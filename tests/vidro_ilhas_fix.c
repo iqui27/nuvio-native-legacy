@@ -37,8 +37,14 @@ int main(void) {
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+#ifdef NV_LINUX_DESKTOP
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
   SDL_Window *w = SDL_CreateWindow("frost regression", 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
   assert(w && SDL_GL_CreateContext(w));
   glGenTextures(1, &tex); glBindTexture(GL_TEXTURE_2D, tex);
@@ -80,7 +86,8 @@ int main(void) {
       if (q == 70) {
         snprintf(name, sizeof name, "%s-%s", phase, names[m]); ilhaPng(out, name);
         if (getenv("NUVIO_FIX_MATERIAL")) {
-          int x = m == 0 ? 1470 : m == 1 ? 1445 : 1855;
+          float es = gfx_escala_ui();
+          int x = m == 0 ? (int)(960.0f + 510.0f * es) : m == 1 ? (int)(960.0f + 485.0f * es) : 1855;
           failures += !ilhaConfere(names[m], x, 440, 20, 200);
           failures += gfx_vidro_com_fonte < 2;
         }

@@ -1,31 +1,35 @@
-// COMEÇAR. Ver comecar.h.
+// COMEÇAR [spec] (Fluxo 00, Lote 3). Ver comecar.h.
 //
-// O FOCO E GEOMETRICO: cada passo monta uma lista de retangulos (montar) e
-// CIMA/BAIXO/ESQUERDA/DIREITA vao para o mais proximo na direcao. O desenho, o
-// foco por teclado e os alvos do ponteiro usam a mesma lista, entao nenhum dos
-// tres desencontra. Nada depende de medir texto antes de existir.
+// GEOMETRIA FIXA: as 21 pranchas do Pencil em px de 1920x1080, como o login
+// [spec]. Os textos usam os papeis NV_TXT_* e as cores os tokens NV_*.
+//
+// O FOCO E GEOMETRICO E SEM VOLTA: cada passo monta uma lista de retangulos
+// (montar) e CIMA/BAIXO/ESQUERDA/DIREITA vao para o mais proximo na direcao;
+// sem vizinho, o foco fica. O desenho, o foco por teclado e os alvos do
+// ponteiro usam a mesma lista.
 #include "comecar.h"
 #include "comecarregra.h"
 #include "ajustes.h"
 #include "anim.h"
-#include "revela.h"
 #include "teclavoltar.h"
-#include "botoes.h"
+#include "okgesto.h"
 #include "dados.h"
 #include "gfx.h"
 #include "idioma.h"
 #include "importarfluxo.h"
 #include "celbotao.h"
+#include "celular.h"
 #include "layout.h"
+#include "login.h"
 #include "catalogo.h"
 #include "colecoes.h"
 #include "descoberta.h"
 #include "addons.h"
 #include "idiomacod.h"
 #include "linguas.h"
+#include "nv_tokens.h"
 #include "perfilinfantil.h"
 #include "perfis.h"
-#include "plrui.h"
 #include "tex_cache.h"
 #include "ponteiro.h"
 #include "salvos.h"
@@ -35,7 +39,6 @@
 #include "text.h"
 #include "trakt.h"
 #include "traktauth.h"
-#define NV_TXT_TELA
 #include "tela21.h"
 #include <ctype.h>
 #include <math.h>
@@ -43,44 +46,173 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MARGEM      120.0f
-#define PASSOS        4
-#define MAX_ITENS    20
-#define BACK_LONGO_MS 700   // Voltar segurado por tanto tempo pula o fluxo todo
-#define BACK_DEBOUNCE_MS 250
+#ifdef AJUSTES_TESTE
+// Medidas do desenho para tests/comecar_regras.c (as matrizes nav21 da base):
+// limites de pintura, retangulo da mini Home e o passo das linhas do resumo.
+static int cmTLimites, cmTFora, cmTLinhas;
+static GfxRect cmTForaR, cmTMini;
+static float cmTLinhaY[8];
+static void cm_teste_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
+  float k = gfx_escala_tela_txt();
+  if (cmTLimites && ca > 0 && (r.w <= 0 || r.h <= 0 || r.x * k < -.01f || r.y * k < -.01f ||
+                               (r.x + r.w) * k > NV_LAYOUT_REAL_W + .01f || (r.y + r.h) * k > NV_LAYOUT_REAL_H + .01f)) {
+    if (!cmTFora) cmTForaR = (GfxRect){ r.x * k, r.y * k, r.w * k, r.h * k };
+    cmTFora++;
+  }
+  gfx_cor(r, raio, cr, cg, cb, ca);
+}
+#define gfx_cor cm_teste_cor
+#define CM_TESTE_MINI(r) (cmTMini = (r))
+#define CM_TESTE_LINHA(y) do { if (cmTLinhas < 8) cmTLinhaY[cmTLinhas++] = (y) * gfx_escala_tela_txt(); } while (0)
+// Caixas dos textos do painel do Stremio (largura e altura efetivas, ja com o
+// corte): o teste confere que cabem na tela e no painel e nao se sobrepoem.
+static int cmTCaixas, cmTCorte;
+static GfxRect cmTCaixaR[16];
+static const char *cmTCaixaN[16];
+#define CM_TESTE_CAIXAS() (cmTCaixas = cmTCorte = 0)
+#define CM_TESTE_CAIXA(n, x, y, w, h) do { float k_ = gfx_escala_tela_txt(); if (cmTCaixas < 16) { \
+    cmTCaixaN[cmTCaixas] = (n); cmTCaixaR[cmTCaixas++] = (GfxRect){ (x) * k_, (y) * k_, (w) * k_, (h) * k_ }; } } while (0)
+#define CM_TESTE_CORTE() (cmTCorte++)
+#else
+#define CM_TESTE_CAIXAS() ((void)0)
+#define CM_TESTE_CAIXA(n, x, y, w, h) ((void)0)
+#define CM_TESTE_CORTE() ((void)0)
+#define CM_TESTE_MINI(r) ((void)0)
+#define CM_TESTE_LINHA(y) ((void)0)
+#endif
+
+#define PASSOS            4
+#define MAX_ITENS        20
+#define CM_X            120.0f // margem das pranchas
+// Camada Shade das pranchas ($bg-neutral sobre os veus e a vinheta). O Pencil
+// nao exporta a opacidade: 0,54 e o ajuste linear ref = (1 - a) * veus + a * bg
+// em regioes so de fundo da a3a55 (ganho 0,465 nos tres canais).
+#define CM_SHADE         0.54f
+#define CM_FIM         1800.0f // borda direita do conteudo
+#define CM_TXT(P) txt_papel(NV_TXT_##P##_SIZE, NV_TXT_##P##_WEIGHT)
+// $txt-row (25/500) nao e papel do Pencil: TXT_BODY usa NV_TXT_ROW_SIZE/WEIGHT (text.c).
+#define CM_ROW TXT_BODY
+// Caixa de uma linha: o "auto" do Pencil (corpo x 1,2109375), como no login.
+#define CM_LEAD 1.2109375f
+#define CM_CAIXA(P) ((float)NV_TXT_##P##_SIZE * CM_LEAD)
+#define CM_CAIXA_ROW ((float)NV_TXT_ROW_SIZE * CM_LEAD)
+#define CM_STATUS_H 42.0f      // linha de status: icone 26 + rotulo body-l-strong
 
 // Ids de foco. Os de campo valem dentro do passo; os botoes valem em todos.
-enum { I_NOME = 0, I_COR0 = 1, I_INFANTIL = 7, I_IDIOMA = 8 };       // passo 0
-enum { I_STREMIO = 0, I_AIO, I_NUVIO, I_ZERO };                        // passo 1
-enum { I_TRAKT = 0, I_SIMKL, I_TV, I_CH_CW, I_CH_SALVA, I_CH_HIST }; // passo 2
+enum { I_NOME = 0, I_COR0 = 1, I_INFANTIL = 7, I_IDIOMA = 8 };       // passo 1
+enum { I_STREMIO = 0, I_AIO, I_NUVIO, I_ZERO };                        // passo 2
+enum { I_TRAKT = 0, I_SIMKL, I_TV, I_CH_CW, I_CH_SALVA, I_CH_HIST }; // passo 3
 enum { B_VOLTAR = 100, B_PRINC, B_SEC, B_PULAR };
 
 typedef struct { int id; GfxRect r; } Item;
 
 static int   aberto, passo, foco = B_PRINC, pedido, esperaTeclado, decidido, temDados;
-static int focoAnterior[PASSOS];
-static Uint32 backDesde, backUltimo;   // relogio proprio: main.c zera o evento LG
-static int backPressionado, backVisto;
+static int   focoAnterior[PASSOS];
 static float entrada, pagina, tempoPasso, focoAnim[B_PULAR + 1];
-static GfxMini paginaAnterior;
-static char ultimoCodigo[24], ultimoLink[200];
+static char  ultimoCodigo[24], ultimoLink[200];
+// O QR e o codigo do Stremio so valem na espera ativa: na saida dela (erro,
+// cancelado, pronto) o cache e a textura somem, e nenhum painel desenha um
+// codigo morto nem "Esperando o celular".
+static void soltar_codigo_stremio(void) {
+  if (ultimoCodigo[0] || ultimoLink[0]) celb_qr_soltar();
+  ultimoCodigo[0] = ultimoLink[0] = 0;
+}
+static int codigo_stremio_ativo(void) {
+  if (importarfluxo_fonte() != IMPF_STREMIO || importarfluxo_estado() != IMPF_ESPERA) {
+    soltar_codigo_stremio();
+    return 0;
+  }
+  if (!importarfluxo_codigo()[0] && ultimoCodigo[0]) celb_qr_soltar();   // tentativa nova, codigo ainda nao veio
+  snprintf(ultimoCodigo, sizeof ultimoCodigo, "%s", importarfluxo_codigo());
+  snprintf(ultimoLink, sizeof ultimoLink, "%s", importarfluxo_link());
+  return ultimoCodigo[0] != 0;
+}
 static ComecarSalvo dados;   // o que a pessoa esta preenchendo (so vai ao disco no fim)
 static ComecarSalvo antes;   // o que ja estava gravado quando a tela abriu
 
-// Profile identity colors; never used for navigation focus.
-static const SDL_Color CORES[COMECAR_CORES] = {
-  {124,92,255,255}, {224,86,91,255}, {0,168,143,255},
-  {240,160,48,255}, {61,139,255,255}, {224,90,160,255}
+// Cores de identidade do perfil; nunca marcam foco.
+static const unsigned CORES[COMECAR_CORES] = {
+  NV_C_PROFILE_1, NV_C_PROFILE_2, NV_C_PROFILE_3, NV_C_PROFILE_4, NV_C_PROFILE_5, NV_C_PROFILE_6
 };
 
+// ------------------------------------------------------------- estado vivo
+// Um item da mini Home (a fileira real de Continuar assistindo).
+typedef struct { const char *titulo, *img, *meta; int temporada, episodio, restanteMin; } CmMini;
+
+#ifdef AJUSTES_TESTE
+static ComecarTeste cmT;
+static int cmTAtivo;
+#define CM_T(campo, real) (cmTAtivo ? (cmT.campo) : (real))
+void comecar_teste_estado(const ComecarTeste *t) {
+  cmTAtivo = t != NULL;
+  if (t) cmT = *t;
+}
+void comecar_teste_nome(const char *nome) { snprintf(dados.nome, sizeof dados.nome, "%s", nome ? nome : ""); }
+#else
+#define CM_T(campo, real) (real)
+#endif
+
+static int cmTrakt(void) { return CM_T(traktLigado, trakt_ativo()); }
+static int cmSimkl(void) { return CM_T(simklLigado, simkl_ativo()); }
+static TraEstado cmTraEstado(void) { return CM_T(traEstado, traktauth_estado()); }
+static SmkEstado cmSmkEstado(void) { return CM_T(smkEstado, simklauth_estado()); }
+static const char *cmTraCodigo(void) { return CM_T(traCodigo, traktauth_codigo()); }
+static const char *cmTraUrl(void) { return CM_T(traUrl, traktauth_url()); }
+static const char *cmSmkCodigo(void) { return CM_T(smkCodigo, simklauth_codigo()); }
+static const char *cmSmkUrl(void) { return CM_T(smkUrl, simklauth_url()); }
+static int cmAddons(void) { return CM_T(addons, addons_n()); }
+static int cmColecoes(void) { return CM_T(colecoes, col_n()); }
+static int cmSalvos(void) { return CM_T(salvos, salvos_n()); }
+static int cmPularAbertura(void) { return CM_T(pularAbertura, ajustes_pular_abertura()); }
+static int cmTravado(void) {
+  const ContaPerfil *p = perfis_item_ativo();
+  return CM_T(infantilTravado, p && perfis_acesso_protegido(p));
+}
+static int cmInfantil(void) { return CM_T(infantil, perfil_infantil_ativo()); }
+static void cmInfantilTrocar(void) {
+#ifdef AJUSTES_TESTE
+  if (cmTAtivo) { cmT.infantil = !cmT.infantil; return; }
+#endif
+  perfil_infantil_definir(perfis_ativo(), !perfil_infantil_ativo());
+}
+static int cmVistos(void) {
+  static int vistos;
+  static Uint32 contado;
+#ifdef AJUSTES_TESTE
+  if (cmTAtivo) return cmT.vistos;
+#endif
+  if (!contado || SDL_GetTicks() - contado > 1000) {   // o import segue chegando: reconta a cada segundo
+    contado = SDL_GetTicks() | 1;
+    vistos = 0;
+    for (int k = 0; k < cat_n(); k++) vistos += cat_visto(cat_item(k)) != 0;
+  }
+  return vistos;
+}
+static int cmMini(CmMini *m, int max) {
+  static CatItem cw[4];
+  int n, i;
+#ifdef AJUSTES_TESTE
+  if (cmTAtivo) {
+    for (i = 0; i < cmT.miniN && i < max; i++)
+      m[i] = (CmMini){ cmT.mini[i].titulo, cmT.mini[i].img, "", cmT.mini[i].temporada,
+                       cmT.mini[i].episodio, cmT.mini[i].restanteMin };
+    return i;
+  }
+#endif
+  n = cat_copiar_fileira("continue_watching", cw, max < 4 ? max : 4, NULL);
+  for (i = 0; i < n; i++)
+    m[i] = (CmMini){ cw[i].titulo, cw[i].backdrop[0] ? cw[i].backdrop : cw[i].poster, cw[i].meta,
+                     cw[i].temporada, cw[i].episodio, cw[i].restanteMin };
+  return n < 0 ? 0 : n;
+}
+
 int comecar_aberto(void) { return aberto; }
-// Still painting: open or fading out over the app (T21_EXIT_MS).
+// Ainda pintando: aberto ou esmaecendo por cima do app (T21_EXIT_MS).
 int comecar_visivel(void) { return aberto || entrada >= 0.002f; }
 int comecar_passo(void) { return passo; }
 int comecar_foco(void) { return foco; }
 void comecar_teste_esquecer(void) {
   aberto = 0; entrada = 0.0f; decidido = 0; temDados = 0;
-  backPressionado = backVisto = 0;
   memset(&dados, 0, sizeof dados);
   memset(&antes, 0, sizeof antes);
 }
@@ -92,8 +224,8 @@ int comecar_pedido(void) {
 }
 
 // ------------------------------------------------------------------ gravacao
-// So duas coisas gravam comecar.txt: concluir (o resumo) e pular. Nada de
-// "andamento" nem de gravar a cada escolha: fechar o app no meio nao deixa rastro.
+// So duas coisas gravam comecar.txt: concluir (o resumo) e Pular tudo. Fechar
+// pelo Back do passo 1 ou fechar o app no meio nao deixa rastro.
 static void gravar_feito(void) {
   char buf[256];
   dados.estado = COMECAR_ESTADO_FEITO;
@@ -121,22 +253,19 @@ static void carregar(void) {
 }
 
 // ------------------------------------------------------------------- estado
+// Foco inicial de cada passo (parecer UX): nome vazio no campo, senao
+// Continuar; passo 2 na primeira opcao; passo 3 em Continuar; passo 4 em Ir
+// para a Home.
 static int foco_padrao(void) {
   if (passo == 0) return dados.nome[0] ? B_PRINC : I_NOME;
-  if (passo == 1 || passo == 2) return B_PRINC;
+  if (passo == 1) return I_STREMIO;
   return B_PRINC;
 }
 
 static void ir_passo(int p) {
-  if (p != passo && entrada > .99f && !gfx_mini_ativo() &&
-      !ajustes_animacoes_reduzidas() && gfx_mini_alvo(&paginaAnterior, 1920, 1080)) {
-    gfx_mini_comecar(&paginaAnterior, 0, 0, 1);
-    comecar_desenhar(SDL_GetTicks());
-    gfx_mini_terminar();
-  }
   int voltando = p < passo;
   focoAnterior[passo] = foco;
-  if (p != passo) importarfluxo_cancelar();
+  if (p != passo) { importarfluxo_cancelar(); soltar_codigo_stremio(); }   // Pular este passo: o QR sai junto
   passo = p < 0 ? 0 : p >= PASSOS ? PASSOS - 1 : p;
   foco = voltando ? focoAnterior[passo] : foco_padrao();
   pagina = tempoPasso = 0;
@@ -145,13 +274,11 @@ static void ir_passo(int p) {
 
 static void abrir(void) {
   aberto = 1;
-  gfx_mini_liberar(&paginaAnterior);
   ultimoCodigo[0] = ultimoLink[0] = 0;
   entrada = pagina = tempoPasso = 0.0f;
   memset(focoAnim, 0, sizeof focoAnim);
   pedido = COMECAR_PEDIU_NADA;
   esperaTeclado = 0;
-  backPressionado = backVisto = 0;
   antes = dados;
   passo = 0;
   for (int i = 0; i < PASSOS; i++) focoAnterior[i] = B_PRINC;
@@ -175,39 +302,58 @@ void comecar_decidir(int loginNovo) {
 
 static void concluir(int oQue) {
   aberto = 0;
+  importarfluxo_cancelar();
   pedido = oQue;
   gravar_feito();
 }
 
-// Pular: marca como feito e nada mais. O que foi digitado nesta passada se
-// perde; o que ja estava gravado (reabrir por Ajustes) fica como estava.
+// Pular tudo: marca como feito e nada mais. O que foi digitado nesta passada
+// se perde; o que ja estava gravado (reabrir por Ajustes) fica como estava.
 static void pular(void) {
   aberto = 0;
+  importarfluxo_cancelar();   // fecha tambem o QR da AIO
   pedido = COMECAR_PEDIU_NADA;
   dados = antes;
   gravar_feito();
 }
 
+// Back no passo 1: volta para a tela de onde veio, sem gravar nada.
+static void fechar(void) {
+  aberto = 0;
+  pedido = COMECAR_PEDIU_NADA;
+  dados = antes;
+  importarfluxo_cancelar();
+}
+
+static int importando(void) {
+  ImpfEstado e = importarfluxo_estado();
+  return importarfluxo_fonte() != IMPF_NENHUM && (e == IMPF_ESPERA || e == IMPF_TRABALHA);
+}
+
+// Back (tecla ou botao): passo 1 fecha; passo 2 com importacao em curso
+// cancela e fica; nos demais, volta um passo.
+static void voltar(void) {
+  if (passo == 0) fechar();
+  else if (passo == 1 && importando()) importarfluxo_cancelar();
+  else ir_passo(passo - 1);
+}
+
 // ------------------------------------------------------------------- rotulos
 static const char *rotulo_botao(int id) {
   if (id == B_PULAR) return i18n("Pular tudo");
+  if (id == B_VOLTAR) return i18n("Voltar");
   switch (passo) {
-    case 0: return id == B_VOLTAR ? i18n("Voltar") : i18n("Continuar");
-    case 1: return id == B_VOLTAR ? i18n("Voltar") :
-      i18n(importarfluxo_estado() == IMPF_OK ? "Continuar" : "Pular este passo");
-    case 2: return id == B_VOLTAR ? i18n("Voltar") : i18n("Continuar");
-    default: return id == B_PRINC ? i18n("Ir para a Home") : i18n("Fazer o tour · 1 min");
+    case 1: return i18n(importarfluxo_estado() == IMPF_OK ? "Continuar" : "Pular este passo");
+    case 3: return id == B_PRINC ? i18n("Ir para a Home") : i18n("Fazer o tour · 1 min");
+    default: return i18n("Continuar");
   }
 }
 
 static const char *botao_icone(int id) {
-  if (passo != PASSOS - 1 || id == B_PULAR) return NULL;
-  return id == B_PRINC ? "aj_house" : "aj_sparkles";
+  if (passo != PASSOS - 1) return NULL;
+  return id == B_PRINC ? "aj_house" : id == B_SEC ? "aj_sparkles" : NULL;
 }
 
-// Defaults filled for the person (mock 3C): the first two chips step the real
-// setting; "Importar o que já foi visto" is on while a tracker is linked (its
-// watched history feeds the catalogue) and OK pulls it again right now.
 static int op_chip(int id) {
   return ajustes_rapido_op(id == I_CH_CW ? "cwFonteLocal" : "salvosDestino");
 }
@@ -217,11 +363,6 @@ static int chip_ativo(int id) {
   return id == I_CH_HIST || op_chip(id) >= 0;
 }
 
-// ------------------------------------------------------------------- layout
-// Mock 2.1 (design/2.1/comecar.html): 120 px margins, title at 200, footer
-// 72 px from the bottom. Anchors are REAL px (ANC); components grow with text.
-static float ox, oy, largura, coluna, lateral;
-
 static const char *const SUB[PASSOS] = {
   "Cada perfil tem o próprio Continuar, as próprias listas e os próprios Ajustes. Dá para criar outros depois.",
   "Add-ons, catálogos e o que estava assistindo. Escolha uma; dá para juntar outra depois.",
@@ -229,119 +370,84 @@ static const char *const SUB[PASSOS] = {
   "Arrumamos isto enquanto você lia:",
 };
 
-static void origem(void) {
-  ox = ANC(MARGEM) - MARGEM;   // the mock's 120 px on both sides at every text scale
-  oy = 0;
-  largura = NV_TELA_W - 2.0f * ANC(MARGEM);
-  coluna = fminf(passo == 0 ? 820.0f : 860.0f, (largura - T21_GAP_BIG) * 0.55f);
-  lateral = largura - coluna - T21_GAP_BIG;
+// ------------------------------------------------------------------- layout
+static float txt_w(TxtEstilo est, const char *s) { return (float)txt_largura(est, s); }
+
+// Pilulas do rodape: 32 px de cada lado do rotulo $txt-label; o icone (24) e o
+// vao entram quando ha.
+static float pilula_w(int id) {
+  const char *ic = botao_icone(id);
+  return 64.0f + txt_w(CM_TXT(LABEL), rotulo_botao(id)) + (ic ? 24.0f + (float)NV_SP_BUTTONS : 0.0f);
 }
 
-// Mock .rodape: 64 px controls centred 72 px above the bottom edge.
-static float rodape_centro(void) { return ANC(NV_LAYOUT_REAL_H - 72.0f) - 32.0f; }
-static float rodape_topo(void) { return rodape_centro() - BOTAO_H_PRIMARIO * 0.5f; }
-
-// Body starts under title + measured subtitle + the mock's per-step gap, so a
-// long or wrapped subtitle pushes the body instead of meeting the first row.
-static float titulo_y(void) { return ANC(200.0f); }
-static float sub_y(void)    { return titulo_y() + 67.0f + 18.0f; }
-static float titulo_largura(void) { return passo == 2 ? largura : coluna; }
-static float corpo_y(void) {
-  static const float VAO[PASSOS] = { 30.0f, 34.0f, 40.0f, 20.0f };
-  return sub_y() + txt_bloco(TXT_V2_26, i18n(SUB[passo]), 0, 0, 0, 0, 0, titulo_largura(), 34.0f, 0, 3) + VAO[passo];
+static const char *rotulo_chip_valor(int id) { return i18n(ajustes_rapido_valor(op_chip(id))); }
+static const char *rotulo_chip(int id) {
+  if (id == I_CH_HIST) return i18n("Importar o histórico já visto");
+  return i18n(id == I_CH_CW ? "Continuar assistindo vem de" : "O + salva em");
 }
-// Right column of the mock (.dir): flush with the right margin.
-static float dir_x(float w) { return ox + MARGEM + largura - w; }
-
-// Step 1 stacks field, colours and two rows; the gap shrinks before anything leaves the safe area.
-static float p0_vao(void) {
-  float livre = rodape_topo() - T21_GAP_CARD - corpo_y() - (84.0f + 72.0f + 2.0f * 108.0f + 10.0f);
-  return fminf(34.0f, fmaxf(12.0f, livre / 2.0f));
+static const char *chip_consequencia(void) {
+  return i18n(cmTrakt() || cmSimkl() ? "· OK importa de novo agora" : "· OK liga o Trakt e depois importa");
 }
-
-static const char *rotulo_chip(int id, char *buf, size_t tam);
-// Mock .chip: 20 px sides, 18/600 label (+ 7 px dot and 10 px gap when "on").
-static float chip_largura(int id, char *buf, size_t tam) {
-  return 40.0f + (id == I_CH_HIST ? 17.0f : 0) + (float)txt_linha(TXT_AJ_SEG, rotulo_chip(id, buf, tam), 0, 0, 0, 255).w;
-}
-
-// Chip lines once wrapped to the content width (1 at 100%, more at large text).
-static int linhas_chips(void) {
-  char b[160];
-  float x = 0;
-  int l = 1;
-  for (int i = I_CH_CW; i <= I_CH_HIST; i++) {
-    float cw;
-    if (!chip_ativo(i)) continue;
-    cw = fminf(largura, chip_largura(i, b, sizeof b));
-    if (x > 0 && x + cw > largura) { l++; x = 0; }
-    x += cw + 14.0f;
-  }
-  return l;
-}
-
-static float tracker_altura(void) {
-  float livre = rodape_topo() - T21_GAP_CARD - corpo_y() - (46.0f + 34.0f + linhas_chips() * (BOTAO_H_SECUNDARIO + 14.0f) - 14.0f);
-  return fminf(330.0f, livre);
+// Chip h56: 20 px de cada lado; rotulo body-l + 8 + valor (ou icone 22 + 8 +
+// rotulo + 8 + consequencia, no historico).
+static float chip_w(int id) {
+  float w = 40.0f + txt_w(CM_TXT(BODY_L), rotulo_chip(id)) + 8.0f;
+  if (id == I_CH_HIST) return w + 30.0f + txt_w(CM_TXT(BODY_L), chip_consequencia());
+  return w + txt_w(CM_TXT(BODY_L), rotulo_chip_valor(id));
 }
 
 static void poe(Item *it, int *n, int id, float x, float y, float w, float h) {
   if (*n >= MAX_ITENS) return;
   it[*n].id = id;
-  it[*n].r = (GfxRect){ ox + x, oy + y, w, h };
+  it[*n].r = (GfxRect){ x, y, w, h };
   (*n)++;
 }
 
-// Rodape: os botoes da esquerda para a direita; o ultimo e o primario, salvo
-// no resumo, onde o primario vem primeiro.
 static void rodape(Item *it, int *n) {
-  float x = MARGEM, yc = rodape_centro();
-  int ids[3], k = 0, i;
-  if (passo == PASSOS - 1) { ids[k++] = B_PRINC; ids[k++] = B_SEC; }
-  else {
-    ids[k++] = B_VOLTAR;   // on step 1 it leaves, like the Back key there
-    ids[k++] = B_PRINC;
+  if (passo == PASSOS - 1) {
+    poe(it, n, B_PRINC, CM_X, 944.0f, 300.0f, 64.0f);
+    poe(it, n, B_SEC, CM_X + 300.0f + 16.0f, 948.0f, pilula_w(B_SEC), 56.0f);
+    return;
   }
-  for (i = 0; i < k; i++) {
-    int prim = ids[i] == B_PRINC;
-    float w = botao_largura(rotulo_botao(ids[i]), botao_icone(ids[i]), prim);
-    float h = prim ? BOTAO_H_PRIMARIO : BOTAO_H_SECUNDARIO;
-    poe(it, n, ids[i], x, yc - h * 0.5f, w, h);
-    x += w + BOTAO_GAP;
-  }
-  if (passo < PASSOS - 1) {
-    float w = botao_largura(rotulo_botao(B_PULAR), NULL, 0);
-    poe(it, n, B_PULAR, MARGEM + largura - w, yc - BOTAO_H_SECUNDARIO * 0.5f, w, BOTAO_H_SECUNDARIO);   // quiet, far from Continue
-  }
+  { float wv = pilula_w(B_VOLTAR), wp = pilula_w(B_PULAR);
+    poe(it, n, B_VOLTAR, CM_X, 948.0f, wv, 56.0f);
+    poe(it, n, B_PRINC, CM_X + wv + (float)NV_SP_BUTTONS, 944.0f, fmaxf(300.0f, pilula_w(B_PRINC)), 64.0f);
+    poe(it, n, B_PULAR, CM_FIM - wp, 948.0f, wp, 56.0f); }
 }
+
+// A prancha so vale na geometria de TV 1920x1080 com texto a 100%; fora dela
+// (retrato, desktop estreito, texto maior) fica o layout adaptativo da base.
+static int cm_spec(void) {
+  return NV_LAYOUT_REAL_W == 1920.0f && NV_LAYOUT_REAL_H == 1080.0f && fabsf(gfx_escala_txt() - 1.0f) < 0.01f;
+}
+
+#include "comecar_legado.inc"
 
 static int montar(Item *it) {
   int n = 0, i;
-  origem();
+  if (!cm_spec()) {
+    TXT_INI();
+    n = lg_montar(it);
+    TXT_FIM();
+    return n;
+  }
   if (passo == 0) {
-    float y = corpo_y(), v = p0_vao();
-    float h = fminf(108.0f, (rodape_topo() - T21_GAP_CARD - y - 84.0f - 72.0f - 2.0f * v - 10.0f) * .5f);
-    poe(it, &n, I_NOME, MARGEM, y, coluna, 84.0f);
-    y += 84.0f + v;
-    for (i = 0; i < COMECAR_CORES; i++) poe(it, &n, I_COR0 + i, MARGEM + (float)i * 90.0f, y, 72.0f, 72.0f);
-    y += 72.0f + v;
-    poe(it, &n, I_INFANTIL, MARGEM, y, coluna, h);
-    poe(it, &n, I_IDIOMA, MARGEM, y + h + 10.0f, coluna, h);
+    poe(it, &n, I_NOME, CM_X, 392.0f, 820.0f, 84.0f);
+    for (i = 0; i < COMECAR_CORES; i++) poe(it, &n, I_COR0 + i, CM_X + (float)i * 96.0f, 508.0f, 80.0f, 80.0f);
+    poe(it, &n, I_INFANTIL, CM_X, 620.0f, 820.0f, 104.0f);
+    poe(it, &n, I_IDIOMA, CM_X, 748.0f, 820.0f, 104.0f);
   } else if (passo == 1) {
-    float h = fminf(118.0f, (rodape_topo() - T21_GAP_CARD - corpo_y()) / 4.0f);
-    for (i = 0; i < 4; i++) poe(it, &n, i, MARGEM, corpo_y() + (float)i * h, coluna, h - 10.0f);
+    for (i = 0; i < 4; i++) poe(it, &n, i, CM_X, 392.0f + (float)i * 120.0f, 860.0f, 104.0f);
   } else if (passo == 2) {
-    float w = (largura - 2.0f * 28.0f) / 3.0f, th = tracker_altura(), x = MARGEM;
-    float cy = corpo_y() + th + 46.0f + 34.0f;
-    char b[160];
-    for (i = 0; i < 3; i++) poe(it, &n, i, MARGEM + (float)i * (w + 28.0f), corpo_y(), w, th);
-    for (i = I_CH_CW; i <= I_CH_HIST; i++) {
-      float cw;
+    float x = CM_X;
+    for (i = 0; i < 3; i++) poe(it, &n, i, CM_X + (float)i * 568.0f, 400.0f, 544.0f, 300.0f);
+    float y = 786.0f;
+    for (i = I_CH_CW; i <= I_CH_HIST; i++) {   // traducao longa (ru, el): quebra, nao corta
       if (!chip_ativo(i)) continue;
-      cw = fminf(largura, chip_largura(i, b, sizeof b));
-      if (x > MARGEM && x + cw > MARGEM + largura) { x = MARGEM; cy += BOTAO_H_SECUNDARIO + 14.0f; }   // wrap at large text
-      poe(it, &n, i, x, cy, cw, BOTAO_H_SECUNDARIO);
-      x += cw + 14.0f;
+      float w = fminf(chip_w(i), CM_FIM - CM_X);
+      if (x > CM_X && x + w > CM_FIM) { x = CM_X; y += 56.0f + (float)NV_SP_BUTTONS; }
+      poe(it, &n, i, x, y, w, 56.0f);
+      x += w + (float)NV_SP_BUTTONS;
     }
   }
   rodape(it, &n);
@@ -363,29 +469,74 @@ static void mover(int dx, int dy) {
     ax = it[i].r.x + it[i].r.w * 0.5f - cx;
     ay = it[i].r.y + it[i].r.h * 0.5f - cy;
     along = ax * (float)dx + ay * (float)dy;
-    cross = dx ? fabsf(ay) : fabsf(ax);
-    if (along < 1.0f) continue;
-    s = along + 3.0f * cross;
+    // Vao no eixo de lado entre os dois retangulos (0 quando se sobrepoem):
+    // uma linha larga e vizinha de quem esta embaixo de qualquer ponto dela.
+    cross = dx ? fmaxf(0.0f, fmaxf(it[i].r.y - (it[cur].r.y + it[cur].r.h), it[cur].r.y - (it[i].r.y + it[i].r.h)))
+               : fmaxf(0.0f, fmaxf(it[i].r.x - (it[cur].r.x + it[cur].r.w), it[cur].r.x - (it[i].r.x + it[i].r.w)));
+    if (along < 1.0f || cross > 2.0f * along) continue;   // fora do cone da seta: nao e vizinho
+    s = along + 3.0f * cross + 0.1f * (dx ? fabsf(ay) : fabsf(ax));
     if (s < bs) { bs = s; melhor = i; }
   }
-  if (melhor >= 0) foco = it[melhor].id;
+  if (melhor >= 0) foco = it[melhor].id;   // sem vizinho: fica (sem volta)
 }
 
-// A profile with a PIN changes the kids mark only in Settings, behind the PIN.
-static int infantil_travado(void) {
-  const ContaPerfil *p = perfis_item_ativo();
-  return p && p->temPin;
+#ifdef AJUSTES_TESTE
+int comecar_teste_itens(int *ids, int max) {
+  Item it[MAX_ITENS];
+  int n = montar(it), i;
+  for (i = 0; i < n && i < max; i++) ids[i] = it[i].id;
+  return i;
 }
+// Os controles do passo em px reais da tela (o legado monta na camada do texto).
+int comecar_teste_retangulos(GfxRect *r, int max) {
+  Item it[MAX_ITENS];
+  int n = montar(it), i;
+  float k = cm_spec() ? 1.0f : gfx_escala_txt();
+  for (i = 0; i < n && i < max; i++)
+    r[i] = (GfxRect){ it[i].r.x * k, it[i].r.y * k, it[i].r.w * k, it[i].r.h * k };
+  return i;
+}
+int comecar_teste_spec(void) { return cm_spec(); }
+// Desligar nao apaga a contagem: o teste le comecar_teste_fora depois.
+void comecar_teste_limites(int liga) { cmTLimites = liga; if (liga) cmTFora = 0; }
+int comecar_teste_caixas(GfxRect *r, const char **n, int max, int *cortes) {
+  int i;
+  for (i = 0; i < cmTCaixas && i < max; i++) { r[i] = cmTCaixaR[i]; n[i] = cmTCaixaN[i]; }
+  if (cortes) *cortes = cmTCorte;
+  return i;
+}
+int comecar_teste_fora(GfxRect *r) { if (r) *r = cmTForaR; return cmTFora; }
+void comecar_teste_medir(void) { cmTLinhas = 0; cmTMini = (GfxRect){ 0, 0, 0, 0 }; cmTCaixas = cmTCorte = 0; }
+int comecar_teste_medidas(GfxRect *mini, float *linhas, int max) {
+  int i;
+  if (mini) *mini = cmTMini;
+  for (i = 0; i < cmTLinhas && i < max; i++) linhas[i] = cmTLinhaY[i];
+  return cmTLinhas;
+}
+void comecar_teste_ir(int p, int f) {
+  passo = p < 0 ? 0 : p >= PASSOS ? PASSOS - 1 : p;
+  foco = f < 0 ? foco_padrao() : f;
+}
+#endif
 
 static void abrir_teclado(void) {
   teclado_abrir_fluxo00(TECLADO_TIPO_TEXTO, "Seu nome", "Só o nome pede ação; o resto já vem preenchido.",
                        COMECAR_NOME_MAX, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -", dados.nome);
   esperaTeclado = 1;
-  backPressionado = backVisto = 0;
+}
+
+static void importar(int fonte) {
+  if (fonte == IMPF_AIOM && importarfluxo_fonte() == IMPF_AIOM && importarfluxo_estado() == IMPF_ESPERA &&
+      celb_sem_qr(CELB_IMPORTAR)) {
+    celb_regerar(CELB_IMPORTAR);   // QR vencido ou bloqueado: o OK gera outro no mesmo bloco
+    return;
+  }
+  if (importarfluxo_fonte() == fonte && importando()) return;   // ja esperando ou trabalhando
+  importarfluxo_comecar(fonte);
 }
 
 static void ok(void) {
-  if (foco == B_VOLTAR) { if (passo == 0) pular(); else ir_passo(passo - 1); return; }
+  if (foco == B_VOLTAR) { voltar(); return; }
   if (foco == B_PULAR) { pular(); return; }
   if (foco == B_PRINC || foco == B_SEC) {
     if (passo == 0) { if (!dados.nome[0]) abrir_teclado(); else ir_passo(1); }
@@ -396,54 +547,66 @@ static void ok(void) {
   if (passo == 0) {
     if (foco == I_NOME) abrir_teclado();
     else if (foco >= I_COR0 && foco < I_COR0 + COMECAR_CORES) dados.cor = foco - I_COR0;
-    else if (foco == I_INFANTIL && !infantil_travado()) perfil_infantil_definir(perfis_ativo(), !perfil_infantil_ativo());
+    else if (foco == I_INFANTIL && !cmTravado()) cmInfantilTrocar();
     else if (foco == I_IDIOMA) ajustes_idioma_passo(1);
   } else if (passo == 1) {
     if (foco == I_NUVIO || foco == I_ZERO) ir_passo(2);
-    else if (foco == I_STREMIO) importarfluxo_comecar(IMPF_STREMIO);
-    else if (foco == I_AIO) importarfluxo_comecar(IMPF_AIOM);
+    else if (foco == I_STREMIO) importar(IMPF_STREMIO);
+    else if (foco == I_AIO) importar(IMPF_AIOM);
   } else if (passo == 2) {
-    if (foco == I_TRAKT && !trakt_ativo()) traktauth_comecar();
-    else if (foco == I_SIMKL && !simkl_ativo()) simklauth_comecar();
+    if (foco == I_TRAKT && !cmTrakt()) traktauth_comecar();
+    else if (foco == I_SIMKL && !cmSimkl()) simklauth_comecar();
     else if (foco == I_TV) ir_passo(3);
-    else if (foco == I_CH_HIST) { if (trakt_ativo() || simkl_ativo()) desc_refazer_continuar(); else traktauth_comecar(); }
+    else if (foco == I_CH_HIST) { if (cmTrakt() || cmSimkl()) desc_refazer_continuar(); else traktauth_comecar(); }
     else if (foco >= I_CH_CW) ajustes_rapido_passo(op_chip(foco), 1);
   }
 }
 
-static void comecar_evento_(const SDL_Event *e) {
+// OK E BACK SEGURADOS SAO UM GESTO SO (okgesto.h), por tecla fisica e sem
+// relogio: o que vier da mesma tecla ate o KEYUP real (ou a perda real de
+// foco) e engolido, inclusive a rajada da TV com repeat 0. app_evento chama
+// isto antes do teclado da TV e do cartao do celular, entao o Back que fecha o
+// teclado ou o QR ja arma o gesto. O gesto que fecha o Comecar segue preso ate
+// o KEYUP, que tambem e engolido: nada vaza para a Home.
+// Backspace e Delete com o teclado aberto sao do texto (apagar segurado), mas
+// ja armam a posse da tecla: se o teclado fechar com ela retida, o resto da
+// rajada e engolido ate o KEYUP em vez de fechar o Comecar.
+static int voltar_id(const SDL_Event *e) {
+  SDL_Keycode k = e->key.keysym.sym;
+  if (!nv_tecla_voltar(e)) return 0;
+  if (e->key.keysym.scancode != SDL_SCANCODE_UNKNOWN) return (int)e->key.keysym.scancode;
+  return 2000 + (k == SDLK_ESCAPE ? 0 : k == SDLK_AC_BACK ? 1 : k == SDLK_BACKSPACE ? 2 : 3);
+}
+
+static int apaga_texto(const SDL_Event *e) {
+  SDL_Keycode k = e->key.keysym.sym;
+  return e->type == SDL_KEYDOWN && (k == SDLK_BACKSPACE || k == SDLK_DELETE) && (teclado_aberto() || esperaTeclado);
+}
+
+int comecar_gesto(const SDL_Event *e) {
+  static OkGesto okG, voltarG;
+  int dono = aberto ? 0 : -1, camada = aberto ? 0 : 1, id;
+  if (okgesto_filtrar(&okG, e, dono, camada)) return 1;
+  id = voltar_id(e);
+  if (id && apaga_texto(e)) { okgesto_filtrar_id(&voltarG, e, id, dono, camada); return 0; }
+  return okgesto_filtrar_id(&voltarG, e, id, dono, camada);
+}
+
+void comecar_evento(const SDL_Event *e) {
   SDL_Keycode k;
   if (!aberto) return;
+  k = e->key.keysym.sym;
   // O teclado da TV e modal: com ele aberto, toda tecla e dele (digitar,
   // Voltar cancela, Pronto confirma). Quem le o resultado e comecar_atualizar.
   if (teclado_aberto() || esperaTeclado) { teclado_evento(e); return; }
-  if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return;
-  k = e->key.keysym.sym;
-  if (nv_tecla_voltar(e)) {
-    Uint32 agora = SDL_GetTicks();
-    if (e->type == SDL_KEYUP) { backPressionado = 0; return; }
-    if (e->key.repeat && !backPressionado) return;
-    // O Back LG traduzido nao tem repeat/timestamp. Descida volta uma vez;
-    // rajadas apos soltar ficam no debounce, e segurar usa nosso relogio.
-    if (!backPressionado) {
-      if (backVisto && agora - backUltimo < BACK_DEBOUNCE_MS) {
-        backUltimo = agora;
-        return;
-      }
-      backPressionado = backVisto = 1;
-      backDesde = agora;
-      if (passo == 0) pular();
-      else ir_passo(passo - 1);
-    } else if (agora - backDesde >= BACK_LONGO_MS) pular();
-    backUltimo = agora;
-    return;
-  }
   if (e->type != SDL_KEYDOWN) return;
+  // Uma descida, um passo: o resto do gesto nem chega aqui (comecar_gesto).
+  if (nv_tecla_voltar(e)) { if (!e->key.repeat) voltar(); return; }
   if (k == SDLK_LEFT)  { mover(-1, 0); return; }
   if (k == SDLK_RIGHT) { mover(1, 0); return; }
   if (k == SDLK_UP)    { mover(0, -1); return; }
   if (k == SDLK_DOWN)  { mover(0, 1); return; }
-  if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat) ok();
+  if (okgesto_tecla_ok(k) && !e->key.repeat) ok();
 }
 
 void comecar_atualizar(float dt, Uint32 agora) {
@@ -462,114 +625,154 @@ void comecar_atualizar(float dt, Uint32 agora) {
   if (!aberto && entrada < 0.002f) { entrada = 0.0f; return; }
   entrada = t21_entrada(entrada, dt, aberto);
   pagina = red ? 1 : anim_rampa(pagina, 1, dt, 180);
-  if (pagina >= 1) gfx_mini_liberar(&paginaAnterior);
   tempoPasso += dt;
   for (int i = 0; i <= B_PULAR; i++) {
-    float target = aberto && foco == i ? 1 : 0;
-    focoAnim[i] = red ? target : anim_mola(focoAnim[i], target, dt,
-                         target > focoAnim[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+    float alvo = aberto && foco == i && !esperaTeclado ? 1 : 0;   // o teclado da TV detem o foco
+    focoAnim[i] = red ? alvo : anim_mola(focoAnim[i], alvo, dt,
+                         alvo > focoAnim[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   }
 }
 
 // ------------------------------------------------------------------- desenho
-typedef struct { int r, g, b; } Tinta;
-
-static void txt_em(TxtEstilo est, const char *s, float x, float y, float maxW, int r, int g, int b, float a) {
-  TxtLinha l = txt_linha_corta(est, s, r, g, b, 255, maxW);
-  txt_desenhar_alpha(l, x, y, a);
+static void corRet(GfxRect r, float raio, unsigned cor, float a) {
+  if (r.h <= 0.0f) return;
+  gfx_cor(r, raio / r.h, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+}
+static void vidro(GfxRect r, float raio, float a) { login_vidro_desenhar(r, raio, a, CM_SHADE); }
+static void aro(GfxRect r, float raio, unsigned cor, float a) {
+  if (r.h <= 0.0f) return;
+  gfx_anel(r, raio / r.h, (float)NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+}
+static void anelFoco(GfxRect r, float raio, float k, float a) {
+  float ar, ag, ab;
+  if (k <= 0.01f || r.h <= 0.0f) return;
+  ajustes_acento(&ar, &ag, &ab);
+  gfx_anel(r, raio / r.h, (float)NV_FOCUS_RING_W, ar, ag, ab, k * a);
+}
+// Sobre uma amostra de cor o acento pode ser da mesma familia (rosa sob rosa,
+// 1,15:1): um fio $bg-neutral separa a amostra do anel, e o anel contrasta
+// com ele, nao com a cor.
+static void anelFocoSeparado(GfxRect r, float raio, float k, float a) {
+  float w = (float)NV_FOCUS_RING_W;
+  GfxRect f = { r.x - w, r.y - w, r.w + 2.0f * w, r.h + 2.0f * w };
+  GfxRect o = { f.x - w, f.y - w, f.w + 2.0f * w, f.h + 2.0f * w };
+  if (k <= 0.01f) return;
+  gfx_anel(f, (raio + w) / f.h, w, GFX_TOK_RGB(NV_C_BG_NEUTRAL), k * a);
+  anelFoco(o, raio + 2.0f * w, k, a);
+}
+static void icone(const char *nome, float x, float y, float lado, unsigned cor, float a) {
+  gfx_icone((GfxRect){ x, y, lado, lado }, nome, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
 }
 
-static float txt_w(TxtEstilo est, const char *s) { return (float)txt_linha(est, s, 0, 0, 0, 255).w; }
-
-// Mock .kick: short caps label, tracked, muted.
+// ALINHA: 0 esquerda, 1 centro (em larg), 2 direita (termina em x + larg).
+enum { AL_ESQ = 0, AL_CENTRO, AL_DIR };
+static void pinta(TxtLinha l, float caixa, unsigned cor, float x, float y, float larg, int al, float a) {
+  float px = al == AL_CENTRO ? x + (larg - l.w) * 0.5f : al == AL_DIR ? x + larg - l.w : x;
+  txt_desenhar_alpha(l, px, y + (caixa - l.h) * 0.5f, a * GFX_TOK_A(cor));
+}
+// Texto da interface (ja traduzido) numa caixa de uma linha.
+static void linha(TxtEstilo est, float caixa, const char *s, unsigned cor, float x, float y, float larg, int al, float a) {
+  pinta(txt_linha_corta(est, s, GFX_TOK_BYTES(cor), 255, larg), caixa, cor, x, y, larg, al, a);
+}
+// Conteudo da pessoa ou do servidor (nome, codigo, link, titulo): sem traducao.
+static void linha_bruta(TxtEstilo est, float caixa, const char *s, unsigned cor, float x, float y, float larg, int al, float a) {
+  pinta(txt_linha_corta_bruta(est, s, GFX_TOK_BYTES(cor), 255, larg), caixa, cor, x, y, larg, al, a);
+}
+static float paragrafo(TxtEstilo est, float lead, const char *s, unsigned cor, float x, float y, float larg, float a, int max) {
+  return txt_bloco_corta(est, s, GFX_TOK_BYTES(cor), x, y, larg, lead, a * GFX_TOK_A(cor), max);
+}
 static void kicker(const char *s, float x, float y, float a) {
   char up[200];
+  TxtLinha l;
   idioma_maiusc_em(ajustes_idioma(), up, sizeof up, i18n(s));
-  txt_tracking(T21_KICKER, up, 150, 156, 168, x, y, a, 2.5f);
+  l = txt_linha(CM_TXT(LABEL_S), up, GFX_TOK_BYTES(NV_C_GLASS_FG_55), 255);
+  txt_tracking(CM_TXT(LABEL_S), up, GFX_TOK_BYTES(NV_C_GLASS_FG_55), x, y + (CM_CAIXA(LABEL_S) - l.h) * 0.5f,
+               a * GFX_TOK_A(NV_C_GLASS_FG_55), (float)NV_TRACKING_FLOW00_KICKER);
 }
-
-static void cor_perfil(SDL_Color c, float *r, float *g, float *b) {
-  *r = c.r / 255.0f; *g = c.g / 255.0f; *b = c.b / 255.0f;
+static void com_tracking(TxtEstilo est, float caixa, const char *s, unsigned cor, float x, float y, float tracking, float a) {
+  TxtLinha l = txt_linha_bruta(est, s, GFX_TOK_BYTES(cor), 255);
+  txt_tracking(est, s, GFX_TOK_BYTES(cor), x, y + (caixa - l.h) * 0.5f, a * GFX_TOK_A(cor), tracking);
 }
 
 static void pt_foco(int id, int nada) { (void)nada; foco = id; }
-
 static void alvo(GfxRect r, int id) {
   if (aberto) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, NULL, id, 0);
 }
 
-// Enter: rows rise 24 px and fade in a 28 ms stagger (revela_onda_atraso).
-static float entrada_item(GfxRect *r, int i) {
-  float p = ajustes_animacoes_reduzidas() ? 1 :
-    revela_entra(1, revela_onda_atraso(i, 0), 1 + (Uint32)(tempoPasso * 1000));
-  float a = gfx_opacidade_grupo;
-  gfx_opacidade_grupo *= p;
-  r->y += (1 - p) * NV_ENTRA_DY;
-  return a;
+// Superficie focavel: $glass-key com fio $glass-divider em repouso; no foco,
+// $glass-seg-on com o anel do acento. A tinta nunca inverte.
+static void superficie(GfxRect r, float raio, float k, float a) {
+  corRet(r, raio, NV_C_GLASS_KEY, (1.0f - k) * a);
+  corRet(r, raio, NV_C_GLASS_SEG_ON, k * a);
+  aro(r, raio, NV_C_GLASS_DIVIDER, (1.0f - k) * a);
+  anelFoco(r, raio, k, a);
 }
 
-// Mock .vid row: island surface at rest, the shared lighter step on focus,
-// plus the focus spring lift (1 + .02 f). Ink never inverts.
-static GfxRect superficie(GfxRect r, float raioPx, float f, float a, Tinta *pri, Tinta *sec) {
-  float k = 1.0f + 0.02f * f;
-  GfxRect s = { r.x - r.w * (k - 1) * .5f, r.y - r.h * (k - 1) * .5f, r.w * k, r.h * k };
-  t21_ilha(s, raioPx, a);
-  plrui_linha_foco(s, raioPx, f * a);
-  *pri = (Tinta){243, 242, 239};
-  *sec = (Tinta){186, 192, 204};
-  return s;
-}
-
-static void bola(float x, float y, float lado, const char *letra, const char *icone, Tinta t, float focado, float a) {
+// Disco $glass-chip com letra (section) ou icone (26).
+static void disco(float x, float y, float lado, const char *letra, const char *ic, float a) {
   GfxRect b = { x, y, lado, lado };
-  gfx_cor(b, 0.31f, 1, 1, 1, (.07f + .09f * focado) * a);
-  if (icone) gfx_icone((GfxRect){ x + lado * 0.28f, y + lado * 0.28f, lado * 0.44f, lado * 0.44f }, icone,
-                       (float)t.r / 255.0f, (float)t.g / 255.0f, (float)t.b / 255.0f, a);
-  else if (letra) {
-    TxtLinha l = txt_linha(TXT_ILHA_NOME, letra, t.r, t.g, t.b, 255);
-    txt_desenhar_alpha(l, x + (lado - (float)l.w) * 0.5f, y + (lado - (float)l.h) * 0.5f, a);
-  }
+  corRet(b, lado * 0.5f, NV_C_GLASS_CHIP, a);
+  if (ic) icone(ic, x + (lado - 26.0f) * 0.5f, y + (lado - 26.0f) * 0.5f, 26.0f, NV_C_GLASS_FG, a);
+  else if (letra) linha_bruta(CM_TXT(SECTION), lado, letra, NV_C_GLASS_FG, x, y, lado, AL_CENTRO, a);
 }
 
-// Row of the mock .opc: icon tile, title, description, trailing piece.
-static void linha_opcao(GfxRect r, float f, const char *letra, const char *icone, const char *t, const char *d, float a) {
-  Tinta p, s;
-  r = superficie(r, 24.0f, f, a, &p, &s);
-  bola(r.x + 26.0f, r.y + (r.h - 64.0f) * .5f, 64.0f, letra, icone, p, f, a);
-  txt_em(TXT_ILHA_NOME, t, r.x + 112.0f, r.y + r.h * .5f - 32.0f, r.w - 250.0f, p.r, p.g, p.b, a);
-  txt_em(TXT_ILHA_SUB, d, r.x + 112.0f, r.y + r.h * .5f + 4.0f, r.w - 220.0f, s.r, s.g, s.b, a);
-}
+static void chevron(float x, float y, float a) { icone("aj_chevron-right", x, y, 28.0f, NV_C_GLASS_FG_45, a); }
 
-static void seta(GfxRect r, float a) {
-  gfx_icone((GfxRect){ r.x + r.w - 28.0f - 26.0f, r.y + (r.h - 26.0f) * 0.5f, 26.0f, 26.0f }, "aj_chevron-right",
-            186 / 255.0f, 192 / 255.0f, 204 / 255.0f, a);
-}
-
-// Mock .lig: 64x36 switch; accent track with contrast knob when on.
+// Interruptor 64x36: desligado = trilho $glass-seg-on e botao $glass-fg-66;
+// ligado = trilho $glass-fg e botao $glass-bg.
 static void interruptor(float x, float y, int ligado, float a) {
-  float ar, ag, ab;
-  GfxRect botao = { x + (ligado ? 32.0f : 4.0f), y + 4, 28, 28 };
-  ajustes_acento(&ar, &ag, &ab);
-  if (ligado) {
-    unsigned tinta = ajustes_tinta_preenchimento(18, 255);
-    gfx_cor((GfxRect){ x, y, 64, 36 }, .5f, ar, ag, ab, a);
-    gfx_cor(botao, .5f, GFX_RGB_NORMALIZADO(tinta), a);
-  } else {
-    gfx_cor((GfxRect){ x, y, 64, 36 }, .5f, 1, 1, 1, .14f * a);
-    gfx_cor(botao, .5f, .73f, .73f, .73f, a);
-  }
+  corRet((GfxRect){ x, y, 64.0f, 36.0f }, 18.0f, ligado ? NV_C_GLASS_FG : NV_C_GLASS_SEG_ON, a);
+  corRet((GfxRect){ x + (ligado ? 32.0f : 4.0f), y + 4.0f, 28.0f, 28.0f }, 14.0f,
+         ligado ? NV_C_GLASS_BG : NV_C_GLASS_FG_66, a);
 }
 
-// Three waiting dots of the mock .espera (shared breathing point).
-static float espera(float x, float y, const char *s, float a) {
-  for (int j = 0; j < 3; j++) plrui_respira(x + 5 + j * 22, y + 14, 10, SDL_GetTicks() + j * 180, a);
-  txt_em(TXT_ILHA_SUB, s, x + 80, y, 900, 186, 192, 204, a);
-  return y + 30;
+// Giro do status: arco que roda; com movimento reduzido, parado.
+static void giro(float x, float y, float lado, unsigned cor, float a) {
+  float ini = ajustes_animacoes_reduzidas() ? 0.0f : fmodf((float)SDL_GetTicks() / 900.0f, 1.0f);
+  gfx_arco((GfxRect){ x + 2.0f, y + 2.0f, lado - 4.0f, lado - 4.0f }, 2.5f, ini, 0.75f, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
+}
+
+enum { ST_ESPERA = 0, ST_TRABALHA, ST_OK, ST_ERRO };
+// Linha de status (h 42): icone 26 e rotulo body-l-strong 38 px a direita.
+static void status(float x, float y, float larg, int tipo, const char *s, float a) {
+  unsigned cor = tipo == ST_ERRO ? NV_C_STATUS_RED : tipo == ST_OK ? NV_C_GLASS_FG
+               : tipo == ST_TRABALHA ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66;
+  float iy = y + (CM_STATUS_H - 26.0f) * 0.5f;
+  if (tipo == ST_OK) icone("aj_circle-check", x, iy, 26.0f, cor, a);
+  else if (tipo == ST_ERRO) icone("aj_circle-alert", x, iy, 26.0f, cor, a);
+  else giro(x, iy, 26.0f, cor, a);
+  linha(CM_TXT(BODY_L_STRONG), CM_STATUS_H, s, cor, x + 38.0f, y, larg - 38.0f, AL_ESQ, a);
+}
+
+// Pilula de acao: vidro $glass-chip em repouso; no foco, o acento cheio com a
+// tinta adaptativa e o brilho do acento por tras (o cta() do login).
+static void pilula(GfxRect r, const char *rot, const char *ic, float k, unsigned repouso, float a) {
+  float ar, ag, ab, iw = ic ? 24.0f + (float)NV_SP_BUTTONS : 0.0f, x;
+  unsigned tinta = ajustes_tinta_sobre_acento();
+  int cr, cg, cb;
+  TxtLinha l;
+  ajustes_acento(&ar, &ag, &ab);
+  if (k > 0.01f) {
+    GfxRect luz = { r.x - r.h * 0.9f, r.y - r.h * 0.9f, r.w + r.h * 1.8f, r.h * 2.8f };
+    gfx_rect(luz, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, ar, ag, ab, GFX_TOK_A(NV_C_ACCENT_GLOW) * k * a);
+  }
+  corRet(r, r.h * 0.5f, NV_C_GLASS_CHIP, (1.0f - k) * a);
+  if (k > 0.01f) gfx_cor(r, 0.5f, ar, ag, ab, k * a);
+  // A cor do texto troca em DEGRAU em 0,5: ela faz parte da chave do cache.
+  if (k >= 0.5f) { cr = (int)((tinta >> 16) & 255u); cg = (int)((tinta >> 8) & 255u); cb = (int)(tinta & 255u); }
+  else { cr = (int)((repouso >> 24) & 255u); cg = (int)((repouso >> 16) & 255u); cb = (int)((repouso >> 8) & 255u); }
+  l = txt_linha_corta(CM_TXT(LABEL), rot, cr, cg, cb, 255, r.w - 32.0f - iw);
+  x = r.x + (r.w - iw - l.w) * 0.5f;
+  if (ic) {
+    gfx_icone((GfxRect){ x, r.y + (r.h - 24.0f) * 0.5f, 24.0f, 24.0f }, ic, cr / 255.0f, cg / 255.0f, cb / 255.0f, a);
+    x += iw;
+  }
+  txt_desenhar_alpha(l, x, r.y + (r.h - l.h) * 0.5f, a * (k >= 0.5f ? 1.0f : GFX_TOK_A(repouso)));
 }
 
 // A inicial do nome (um caractere UTF-8), em maiuscula quando e ASCII.
-static void inicial(char *dst, size_t tam) {
-  const unsigned char *p = (const unsigned char *)dados.nome;
+static void inicial(const char *nome, char *dst, size_t tam) {
+  const unsigned char *p = (const unsigned char *)nome;
   size_t n = 1;
   if (!*p) { snprintf(dst, tam, "?"); return; }
   if (*p >= 0xF0) n = 4; else if (*p >= 0xE0) n = 3; else if (*p >= 0xC0) n = 2;
@@ -579,147 +782,165 @@ static void inicial(char *dst, size_t tam) {
   if (n == 1) dst[0] = (char)toupper(dst[0]);
 }
 
-static void avatar(float cx, float cy, float lado, int cor, TxtEstilo est, float a) {
-  float r, g, b;
-  char ini[8];
-  TxtLinha l;
-  cor_perfil(CORES[cor], &r, &g, &b);
-  gfx_cor((GfxRect){ cx - lado * 0.5f, cy - lado * 0.5f, lado, lado }, 0.5f, r, g, b, a);
-  inicial(ini, sizeof ini);
-  l = txt_linha(est, ini, 255, 255, 255, 255);
-  txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, cy - (float)l.h * 0.5f, a);
+static float luminancia(unsigned c) {
+  float v[3] = { GFX_TOK_R(c), GFX_TOK_G(c), GFX_TOK_B(c) }, l = 0.0f;
+  static const float k[3] = { 0.2126f, 0.7152f, 0.0722f };
+  for (int i = 0; i < 3; i++)
+    l += k[i] * (v[i] <= 0.03928f ? v[i] / 12.92f : powf((v[i] + 0.055f) / 1.055f, 2.4f));
+  return l;
+}
+// A tinta da inicial: $glass-bg ou $glass-fg, a de maior contraste com a cor.
+static unsigned tinta_inicial(unsigned cor) {
+  float lc = luminancia(cor), lb = luminancia(NV_C_GLASS_BG), lf = luminancia(NV_C_GLASS_FG);
+  return (lc + 0.05f) / (lb + 0.05f) >= (lf + 0.05f) / (lc + 0.05f) ? NV_C_GLASS_BG : NV_C_GLASS_FG;
 }
 
 static const char *nome_exibido(void) { return dados.nome[0] ? dados.nome : i18n("Perfil principal"); }
 
+static void avatar(GfxRect r, float raio, int cor, TxtEstilo est, float a) {
+  char ini[8];
+  corRet(r, raio, CORES[cor], a);
+  inicial(nome_exibido(), ini, sizeof ini);
+  linha_bruta(est, r.h, ini, tinta_inicial(CORES[cor]), r.x, r.y, r.w, AL_CENTRO, a);
+}
+
+// Progresso: 4 segmentos 311x5 em x = 520 + i*323, y 70, rotulo caption 17 abaixo.
 static void cabecalho(float a) {
   static const char *const ROT[PASSOS] = { "1 · Perfil", "2 · Trazer suas coisas", "3 · Acompanhar", "4 · Pronto" };
-  // Mock .marca at (120, 64); .passos from x 520 to the right margin, top 70.
-  float inicio = fminf(ANC(520.0f) - ANC(MARGEM), largura * .3f);
-  float ar, ag, ab, segW = (largura - inicio - 3.0f * 12.0f) / 4.0f;
   int i;
-  txt_em(TXT_LOG_T34, "nuvio", ox + MARGEM, ANC(64.0f) - 2.0f, inicio - 24.0f, 243, 242, 239, a);
-  ajustes_acento(&ar, &ag, &ab);
   for (i = 0; i < PASSOS; i++) {
-    float x = ox + MARGEM + inicio + (float)i * (segW + 12.0f);
-    GfxRect s = { x, ANC(70.0f), segW, 5.0f };
-    if (i < passo) gfx_cor(s, 0.5f, 1, 1, 1, 0.55f * a);
-    else if (i == passo) {
-      gfx_cor(s, .5f, 1, 1, 1, .12f * a);
-      s.w *= anim_saida(anim_atraso(tempoPasso, 0, 0, T21_ENTER_MS));
-      if (s.w > .01f) gfx_cor(s, .5f, ar, ag, ab, a);
+    float x = 520.0f + (float)i * 323.0f;
+    GfxRect s = { x, 70.0f, 311.0f, 5.0f };
+    if (i < passo) corRet(s, 2.5f, NV_C_GLASS_FG_55, a);
+    else {
+      corRet(s, 2.5f, NV_C_GLASS_SEG_ON, a);
+      if (i == passo) {
+        float p = ajustes_animacoes_reduzidas() ? 1.0f : anim_saida(anim_atraso(tempoPasso, 0, 0, T21_ENTER_MS));
+        s.w = 150.0f * p;
+        if (s.w > 0.5f) corRet(s, 2.5f, NV_C_GLASS_FG, a);
+      }
     }
-    else gfx_cor(s, 0.5f, 1, 1, 1, 0.12f * a);
-    txt_em(TXT_CAPTION, i18n(ROT[i]), x, ANC(70.0f) + 13.0f, segW, i <= passo ? 186 : 120, i <= passo ? 192 : 126, i <= passo ? 204 : 138, a);
+    linha(CM_TXT(CAPTION), CM_CAIXA(CAPTION), i18n(ROT[i]), i <= passo ? NV_C_GLASS_FG_66 : NV_C_GLASS_FG_55,
+          x, 87.0f, 311.0f, AL_ESQ, a);
   }
 }
 
-// Mock .h1 64/800 and .sub (muted), at the step's column width.
-static void titulo(const char *t, float a) {
-  float w = titulo_largura();
-  if (txt_tracking(TXT_AJ_NUM64, t, 0, 0, 0, -1, 0, 0, -1.28f) <= w)   // mock letter-spacing -.02em
-    txt_tracking(TXT_AJ_NUM64, t, 248, 249, 252, ox + MARGEM, titulo_y(), a, -1.28f);
-  else txt_em(TXT_AJ_NUM64, t, ox + MARGEM, titulo_y(), w, 248, 249, 252, a);
-  txt_bloco(TXT_V2_26, i18n(SUB[passo]), 160, 160, 158, ox + MARGEM, sub_y(), w, 34.0f, a, 3);
+// Titulo hero 52/700 em (120,184) com tracking -1; subtitulo body-l em 263.
+static void titulo(const char *t, int bruto, float a) {
+  if (bruto) com_tracking(CM_TXT(HERO), CM_CAIXA(HERO), t, NV_C_GLASS_FG, CM_X, 184.0f, (float)NV_TRACKING_FLOW00_HERO, a);
+  else com_tracking(CM_TXT(HERO), CM_CAIXA(HERO), i18n(t), NV_C_GLASS_FG, CM_X, 184.0f, (float)NV_TRACKING_FLOW00_HERO, a);
+  paragrafo(CM_TXT(BODY_L), 30.0f, i18n(SUB[passo]), NV_C_GLASS_FG_62, CM_X, 263.0f,
+            passo == 2 ? 1680.0f : 820.0f, a, 2);
+}
+
+// Linha de opcao (passos 1 e 2): disco 56 em (28,24), titulo row em x+108,
+// subtitulo body $glass-fg-55.
+static void linha_opcao(GfxRect r, float k, const char *letra, const char *ic, const char *t, const char *d, float a) {
+  superficie(r, (float)NV_R_CONTAINER, k, a);
+  disco(r.x + 28.0f, r.y + 24.0f, 56.0f, letra, ic, a);
+  linha(CM_ROW, CM_CAIXA_ROW, t, NV_C_GLASS_FG, r.x + 108.0f, r.y + 22.5f, r.w - 200.0f, AL_ESQ, a);
+  linha(CM_TXT(BODY), CM_CAIXA(BODY), d, NV_C_GLASS_FG_55, r.x + 108.0f, r.y + 56.5f, r.w - 200.0f, AL_ESQ, a);
 }
 
 static void desenha_passo0(float a) {
   Item it[MAX_ITENS];
   int n = montar(it), i;
-  Tinta p, s;
   char lng[160];
-  titulo(i18n("Quem vai assistir?"), a);
+  titulo("Quem vai assistir?", 0, a);
   for (i = 0; i < n; i++) {
     GfxRect r = it[i].r;
     int id = it[i].id;
-    float f = focoAnim[id];
+    float k = esperaTeclado ? 0.0f : focoAnim[id];   // o anel e do teclado aberto
     if (id >= B_VOLTAR) continue;
-    float grupo = entrada_item(&r, id >= I_INFANTIL ? id - 5 : id >= I_COR0 ? 1 : 0);
     if (id == I_NOME) {
-      float ar, ag, ab, tx = r.x + 28.0f;
-      GfxRect q = superficie(r, 24.0f, f, a, &p, &s);
+      superficie(r, (float)NV_R_CONTAINER, k, a);
       if (dados.nome[0]) {
-        txt_em(TXT_ILHA_TITULO, dados.nome, tx, q.y + (q.h - 48.0f) * 0.5f, q.w - 380.0f, p.r, p.g, p.b, a);
-        tx += fminf(txt_w(TXT_ILHA_TITULO, dados.nome), q.w - 380.0f) + 10.0f;
-      } else txt_em(TXT_ILHA_TITULO, i18n("Seu nome"), tx, q.y + (q.h - 48.0f) * 0.5f, q.w - 380.0f, s.r, s.g, s.b, 0.7f * a);
-      ajustes_acento(&ar, &ag, &ab);   // mock .cur: caret in the accent while focused
-      if (f > .01f && dados.nome[0]) gfx_cor((GfxRect){ tx, q.y + (q.h - 38.0f) * .5f, 3, 38 }, 0, ar, ag, ab, f * a);
-      { const char *dica = i18n("ou digite pelo celular");
-        txt_em(TXT_ILHA_SUB, dica, q.x + q.w - 28.0f - fminf(txt_w(TXT_ILHA_SUB, dica), 340.0f),
-               q.y + (q.h - 26.0f) * 0.5f, 340.0f, 150, 156, 168, a); }
-      alvo(r, id);
+        float ar, ag, ab, tw = fminf(txt_w(CM_TXT(TITLE), dados.nome), 560.0f);
+        linha_bruta(CM_TXT(TITLE), CM_CAIXA(TITLE), dados.nome, NV_C_GLASS_FG, r.x + 28.0f, r.y + 25.0f, 560.0f, AL_ESQ, a);
+        ajustes_acento(&ar, &ag, &ab);   // cursor no acento enquanto o campo tem foco
+        if (k > 0.01f) gfx_cor((GfxRect){ r.x + 28.0f + tw + 6.0f, r.y + 23.0f, 3.0f, 38.0f }, 0, ar, ag, ab, k * a);
+      } else linha(CM_TXT(TITLE), CM_CAIXA(TITLE), i18n("Seu nome"), NV_C_GLASS_FG_62, r.x + 28.0f, r.y + 25.0f, 560.0f, AL_ESQ, a);
+      linha(CM_TXT(CAPTION), CM_CAIXA(CAPTION), i18n("ou digite pelo celular"), NV_C_GLASS_FG_55,
+            r.x + 452.0f, r.y + 32.5f, 340.0f, AL_DIR, a);
     } else if (id >= I_COR0 && id < I_COR0 + COMECAR_CORES) {
       int c = id - I_COR0;
-      float g = f * 5.0f;   // mock: scale 1.14 on focus
-      GfxRect d = { r.x - g, r.y - g, r.w + 2 * g, r.h + 2 * g };
-      if (f > .01f) gfx_rect((GfxRect){ d.x - 10, d.y + 4, d.w + 20, d.h + 22 }, 0, GFX_SOMBRA, 1, 0, 0, .5f, 0, 0, 0, .5f * f * a);
-      avatar(d.x + d.w * .5f, d.y + d.h * .5f, d.w, c, TXT_ILHA_TITULO, a);
-      if (c == dados.cor)   // chosen colour: tick badge, no ring (DESIGN focus rule)
-        gfx_icone((GfxRect){ d.x + d.w - 22, d.y - 4, 26, 26 }, "aj_circle-check", 1, 1, 1, a);
-      alvo(r, id);
+      float g = r.w * ((float)NV_FOCUS_SCALE - 1.0f) * 0.5f * k;
+      GfxRect d = { r.x - g, r.y - g, r.w + 2.0f * g, r.h + 2.0f * g };
+      avatar(d, (float)NV_R_TILE, c, CM_TXT(TITLE), a);
+      anelFocoSeparado(d, (float)NV_R_TILE, k, a);
+      if (c == dados.cor) {   // cor escolhida: selo, nunca anel (o anel e do foco)
+        GfxRect s = { d.x + 58.0f + 2.0f * g, d.y - 6.0f, 28.0f, 28.0f };
+        corRet(s, 14.0f, NV_C_GLASS_BG, a);
+        icone("aj_circle-check", s.x + 2.0f, s.y + 2.0f, 24.0f, NV_C_GLASS_FG, a);
+      }
     } else if (id == I_INFANTIL) {
-      linha_opcao(r, f, NULL, "aj_lock", i18n("Perfil infantil"),
-                  i18n(infantil_travado() ? "Este perfil tem PIN: mude em Ajustes › Interface e conta"
-                                          : "Só classificação livre e 10 anos; sem TV ao vivo"), a);
-      interruptor(r.x + r.w - 28.0f - 64.0f, r.y + (r.h - 36.0f) * .5f, perfil_infantil_ativo(), a);
-      alvo(r, id);
+      int trav = cmTravado();
+      superficie(r, (float)NV_R_CONTAINER, k, a);
+      disco(r.x + 28.0f, r.y + 24.0f, 56.0f, NULL, "aj_lock", a);
+      if (trav) {   // PIN: o sub quebra em ate duas linhas de 596
+        linha(CM_ROW, CM_CAIXA_ROW, i18n("Perfil infantil"), NV_C_GLASS_FG, r.x + 108.0f, r.y + 10.0f, 596.0f, AL_ESQ, a);
+        paragrafo(CM_TXT(BODY), 25.0f, i18n("Este perfil tem PIN: mude em Ajustes › Interface e conta"),
+                  NV_C_GLASS_FG_55, r.x + 108.0f, r.y + 44.5f, 596.0f, a, 2);
+      } else {
+        linha(CM_ROW, CM_CAIXA_ROW, i18n("Perfil infantil"), NV_C_GLASS_FG, r.x + 108.0f, r.y + 22.5f, 596.0f, AL_ESQ, a);
+        linha(CM_TXT(BODY), CM_CAIXA(BODY), i18n("Só classificação livre e 10 anos; sem TV ao vivo"),
+              NV_C_GLASS_FG_55, r.x + 108.0f, r.y + 56.5f, 596.0f, AL_ESQ, a);
+      }
+      interruptor(r.x + 728.0f, r.y + 34.0f, cmInfantil(), trav ? a * GFX_TOK_A(NV_C_GLASS_FG_45) : a);
     } else if (id == I_IDIOMA) {
       const char *leg = ling_legenda();
       if (leg && *leg) snprintf(lng, sizeof lng, i18n("%s · legendas em %s"), i18n(ajustes_idioma_nome()), i18n(ling_nome(leg)));
       else snprintf(lng, sizeof lng, "%s", i18n(ajustes_idioma_nome()));
-      linha_opcao(r, f, NULL, "aj_languages", i18n("Idioma e legendas"), lng, a);
-      seta(r, a);
-      alvo(r, id);
+      linha_opcao(r, k, NULL, "aj_languages", i18n("Idioma e legendas"), lng, a);
+      chevron(r.x + 764.0f, r.y + 38.0f, a);
     }
-    gfx_opacidade_grupo = grupo;
+    alvo(r, id);
   }
-  // O painel da direita: o perfil como vai ficar.
-  // Mock: a 520 card centred in the 760 right column, top 250, sized by its content.
-  { float dw = fminf(760.0f, lateral), w = fminf(520.0f, dw), px = dir_x(dw) + (dw - w) * .5f;
-    float y = titulo_y() + 50.0f, h = fminf(395.0f, rodape_topo() - T21_GAP_CARD - y - 110.0f);
-    float lado = fminf(200.0f, h - 195.0f);
-    GfxRect r = {px, y, w, h};
-    float grupo = entrada_item(&r, 2);
-    t21_ilha(r, T21_R_MODAL, a);
-    avatar(px + w * .5f, r.y + 44.0f + lado * .5f, lado, dados.cor, TXT_TITULO1, a);
-    { const char *nm = nome_exibido(); float nw = fminf(txt_w(TXT_ILHA_TITULO, nm), w - 64.0f);
-      txt_em(TXT_ILHA_TITULO, nm, px + (w - nw) * .5f, r.y + 44.0f + lado + 22.0f, w - 64.0f, 248, 249, 252, a); }
-    { const char *sb = i18n("Perfil principal · desta TV"); float sw = fminf(txt_w(TXT_ILHA_SUB, sb), w - 64.0f);
-      txt_em(TXT_ILHA_SUB, sb, px + (w - sw) * .5f, r.y + 44.0f + lado + 80.0f, w - 64.0f, 150, 156, 168, a); }
-    txt_bloco(TXT_ILHA_SUB, i18n("Já usa o Nuvio em outra TV? No próximo passo, “Conta Nuvio” traz os perfis de lá."),
-              130, 136, 148, px, r.y + h + 28.0f, w, 28.0f, a, 3);
-    gfx_opacidade_grupo = grupo; }
+  // A previa: o perfil como vai ficar.
+  { GfxRect p = { 1160.0f, 250.0f, 520.0f, 379.0f };
+    vidro(p, (float)NV_R_ISLAND, a);
+    avatar((GfxRect){ p.x + 160.0f, p.y + 44.0f, 200.0f, 200.0f }, (float)NV_R_PANEL_LG, dados.cor, txt_papel(NV_TXT_FLOW00_INITIAL_SIZE, NV_TXT_HERO_WEIGHT), a);
+    if (dados.nome[0]) linha_bruta(CM_TXT(TITLE), CM_CAIXA(TITLE), dados.nome, NV_C_GLASS_FG, p.x + 32.0f, p.y + 260.0f, p.w - 64.0f, AL_CENTRO, a);
+    else linha(CM_TXT(TITLE), CM_CAIXA(TITLE), nome_exibido(), NV_C_GLASS_FG, p.x + 32.0f, p.y + 260.0f, p.w - 64.0f, AL_CENTRO, a);
+    linha(CM_TXT(BODY), CM_CAIXA(BODY), i18n("Perfil principal · desta TV"), NV_C_GLASS_FG_55,
+          p.x + 32.0f, p.y + 310.0f, p.w - 64.0f, AL_CENTRO, a);
+    paragrafo(CM_TXT(CAPTION), 22.0f, i18n("Já usa o Nuvio em outra TV? No próximo passo, “Conta Nuvio” traz os perfis de lá."),
+              NV_C_GLASS_FG_62, 1160.0f, 653.0f, 520.0f, a, 3); }
 }
 
-// "K7QX2M" -> "K7Q X2M", as on the mock; other lengths stay as they are.
+// "K7QX2M" -> "K7Q X2M"; outros tamanhos ficam como estao.
 static void codigo_espacado(const char *c, char *dst, size_t tam) {
   if (strlen(c) == 6) snprintf(dst, tam, "%.3s %.3s", c, c + 3);
   else snprintf(dst, tam, "%s", c);
 }
 
-// Mock 3B side panel while Stremio waits: QR, link, spaced code, waiting dots, footnote.
-static void painel_stremio(float x, float y, float w, float ph, ImpfEstado e, const char *d, float a) {
-  // Mock 3B: 300 px QR card, text column centred beside it.
-  float lado = fminf(fminf(300.0f, ph - 286.0f), (w - 124.0f) * .5f);
-  float qy = y + 86.0f, tx = x + 44.0f + lado + 36.0f, tw = w - (tx - x) - 44.0f, sy;
-  const char *aponte = i18n("Aponte a câmera do celular e entre na sua conta lá.");
+static void texto_importado(char *b, size_t n, int fonte) {
+  int ad = importarfluxo_addons(), sv = importarfluxo_titulos();
+  const char *k;
+  if (fonte == IMPF_AIOM) k = ad == 1 ? "Entrou %d add-on." : "Entraram %d add-ons.";   // AIOManager: so add-ons
+  else k = ad == 1 ? (sv == 1 ? "Entrou %d add-on e %d salvo." : "Entrou %d add-on e %d salvos.")
+                   : (sv == 1 ? "Entraram %d add-ons e %d salvo." : "Entraram %d add-ons e %d salvos.");
+  snprintf(b, n, i18n(k), ad, sv);
+}
+
+// Stremio esperando o celular: QR 260, coluna de texto, codigo, status, nota.
+static void painel_stremio(GfxRect p, float a) {
+  float x = p.x + 44.0f, tx = p.x + 340.0f, ty = p.y + 115.5f;
   char cod[32];
-  kicker("Conta Stremio · pelo celular", x + 44.0f, y + 44.0f, a);
-  celb_qr_desenhar_lado(ultimoLink, x + 44.0f, qy, lado, a);
-  sy = txt_bloco(TXT_AJ_TEXTO, aponte, 0, 0, 0, 0, 0, tw, 32.0f, 0, 3);
-  sy = qy + fmaxf(0, (lado - (sy + 20.0f + 28.0f + 28.0f + 64.0f)) * .5f);
-  sy += txt_bloco(TXT_AJ_TEXTO, aponte, 220, 224, 230, tx, sy, tw, 32.0f, a, 3) + 20.0f;
-  txt_em(TXT_ILHA_SUB, i18n("ou digite no endereço"), tx, sy, tw, 150, 156, 168, a);
-  txt_em(TXT_ILHA_SUB, ultimoLink, tx, sy + 28.0f, tw, 186, 192, 204, a);
+  CM_TESTE_CAIXAS();
+  CM_TESTE_CAIXA("painel", p.x, p.y, p.w, p.h);
+  kicker("Conta Stremio · pelo celular", x, p.y + 44.0f, a);
+  celb_qr_desenhar_placa(ultimoLink, x, p.y + 98.0f, 260.0f, (float)NV_R_COMPACT, a);
+  paragrafo(CM_TXT(BODY_L), 30.0f, i18n("Aponte a câmera do celular e entre na sua conta lá."), NV_C_GLASS_FG_88,
+            tx, ty, 316.0f, a, 3);
+  linha(CM_TXT(CAPTION), CM_CAIXA(CAPTION), i18n("ou digite no endereço"), NV_C_GLASS_FG_66, tx, ty + 102.0f, 316.0f, AL_ESQ, a);
+  linha_bruta(CM_TXT(BODY_L_STRONG), CM_CAIXA(BODY_L_STRONG), ultimoLink, NV_C_GLASS_FG, tx, ty + 133.0f, 316.0f, AL_ESQ, a);
   codigo_espacado(ultimoCodigo, cod, sizeof cod);
-  txt_tracking(TXT_V2_TIT, cod, 248, 249, 252, tx, sy + 62.0f, a, 4.0f);
-  sy = qy + lado + 30.0f;
-  espera(x + 44.0f, sy, e == IMPF_OK ? d : i18n("Esperando o celular · código vale 10 min"), a);
-  if (sy + 70.0f < y + ph - 60.0f) {
-    gfx_cor((GfxRect){ x + 44.0f, sy + 54.0f, w - 88.0f, 1 }, 0, 1, 1, 1, .08f * a);
-    txt_bloco(TXT_ILHA_SUB, i18n("Sua senha fica no celular; a TV recebe só a chave da conta. Os add-ons chegam na ordem em que estão no Stremio."),
-              186, 192, 204, x + 44.0f, sy + 74.0f, w - 88.0f, 28.0f, a, 2);
-  }
+  com_tracking(CM_TXT(STAT), CM_CAIXA(STAT), cod, NV_C_GLASS_FG, tx, ty + 172.0f, (float)NV_TRACKING_FLOW00_CODE_COMPACT, a);
+  status(x, p.y + 374.0f, 612.0f, ST_ESPERA, i18n("Esperando o celular · código vale 10 min"), a);
+  corRet((GfxRect){ x, p.y + 425.0f, 612.0f, (float)NV_BORDER_FLOW00_HAIRLINE }, 0, NV_C_GLASS_DIVIDER, a);
+  paragrafo(CM_TXT(BODY), 28.0f, i18n("Sua senha fica no celular; a TV recebe só a chave da conta. Os add-ons chegam na ordem em que estão no Stremio."),
+            NV_C_GLASS_FG_66, x, p.y + 442.0f, 612.0f, a, 2);
 }
 
 static void desenha_passo1(float a) {
@@ -730,106 +951,88 @@ static void desenha_passo1(float a) {
     { "Começar do zero", "Um conjunto pequeno de add-ons públicos para experimentar", NULL, "aj_sparkles" },
   };
   Item it[MAX_ITENS];
-  int n = montar(it), i;
-  titulo(i18n("Traga o que você já usa"), a);
+  int n = montar(it), i, fonte = importarfluxo_fonte(), opcao, ativo, codigoVivo;
+  ImpfEstado e = importarfluxo_estado();
+  GfxRect p = { 1100.0f, 220.0f, 700.0f, 586.0f };
+  float x = p.x + 44.0f;
+  titulo("Traga o que você já usa", 0, a);
   for (i = 0; i < n; i++) {
-    GfxRect r = it[i].r;
     int id = it[i].id;
     if (id >= 4) continue;
-    float grupo = entrada_item(&r, i);
-    linha_opcao(r, focoAnim[id], OP[id].letra, OP[id].icone, i18n(OP[id].nome), i18n(OP[id].desc), a);
-    seta(r, a);
-    alvo(r, id);
-    gfx_opacidade_grupo = grupo;
+    linha_opcao(it[i].r, focoAnim[id], OP[id].letra, OP[id].icone, i18n(OP[id].nome), i18n(OP[id].desc), a);
+    chevron(it[i].r.x + 804.0f, it[i].r.y + 38.0f, a);
+    alvo(it[i].r, id);
   }
-  // O painel da direita explica a opcao em foco; as apagadas dizem a verdade.
-  // Mock: 700 wide at the right margin, top 220, the same height for every option.
-  { float w = fminf(700.0f, lateral), x = dir_x(w), y = titulo_y() + 20.0f;
+  // O painel explica a opcao em foco; com o foco no rodape, a importacao em
+  // curso; sem nenhuma, o painel neutro.
+  ativo = fonte != IMPF_NENHUM && e != IMPF_PARADO;
+  opcao = foco <= I_ZERO ? foco : !ativo ? -1 : fonte == IMPF_STREMIO ? I_STREMIO : I_AIO;
+  if (!((opcao == I_STREMIO && fonte == IMPF_STREMIO) || (opcao == I_AIO && fonte == IMPF_AIOM))) e = IMPF_PARADO;
+  vidro(p, (float)NV_R_ISLAND, a);
+  codigoVivo = codigo_stremio_ativo();
+  if (opcao < 0) {
+    linha(CM_TXT(TITLE), CM_CAIXA(TITLE), i18n("Escolha uma opção à esquerda"), NV_C_GLASS_FG, x, p.y + 44.0f, 612.0f, AL_ESQ, a);
+    paragrafo(CM_TXT(BODY_L), 32.0f, i18n("O painel explica cada opção quando você passa por ela. Pular este passo segue sem importar."),
+              NV_C_GLASS_FG_66, x, p.y + 94.0f, 612.0f, a, 4);
+  } else if (opcao == I_STREMIO && e == IMPF_ESPERA && codigoVivo) {
+    painel_stremio(p, a);
+  } else {
     const char *t, *d;
-    int extra = 0;
-    int opcao = foco <= I_ZERO ? foco : importarfluxo_fonte() == IMPF_STREMIO ? I_STREMIO :
-                importarfluxo_fonte() == IMPF_AIOM ? I_AIO : I_NUVIO;
-    int ativo = (opcao == I_STREMIO && importarfluxo_fonte() == IMPF_STREMIO) ||
-                (opcao == I_AIO && importarfluxo_fonte() == IMPF_AIOM);
-    ImpfEstado e = ativo ? importarfluxo_estado() : IMPF_PARADO;
     char msg[200];
-    if (opcao == I_STREMIO || opcao == I_AIO) {
-      t = i18n(opcao == I_STREMIO ? "Conta Stremio" : "AIOManager");
-      if (e == IMPF_OK) {
-        snprintf(msg, sizeof msg, i18n("Entraram %d add-ons e %d salvos."), importarfluxo_addons(), importarfluxo_titulos());
-        d = msg;
-      } else if (e == IMPF_ERRO) d = i18n("Não deu certo. OK para tentar de novo.");
-      else if (e == IMPF_TRABALHA) d = i18n("Importando…");
-      else if (e == IMPF_ESPERA)
-        d = i18n(opcao == I_STREMIO ? "Abra este endereço no celular e digite o código:"
-                                   : "Cole no celular o link de exportação do AIOManager.");
-      else d = i18n(opcao == I_STREMIO ? "Entre com a sua conta Stremio pelo celular. Os add-ons e a biblioteca vêm para cá."
-                                      : "Cole no celular o link de exportação do AIOManager. Só os add-ons entram.");
-      extra = e == IMPF_ESPERA;
+    float hd;
+    if (opcao == I_STREMIO) {
+      t = "Conta Stremio";
+      d = "Entre com a sua conta Stremio pelo celular. Os add-ons e a biblioteca vêm para cá.";
+    } else if (opcao == I_AIO) {
+      t = "AIOManager";
+      d = e == IMPF_PARADO ? "Cole no celular o link de exportação do AIOManager. Só os add-ons entram."
+                           : "Cole no celular o link de exportação do AIOManager.";
     } else if (opcao == I_NUVIO) {
-      t = i18n("Conta Nuvio");
-      d = i18n("Você já entrou na sua conta Nuvio. Perfis, Ajustes e salvos de outras TVs chegam por ela.");
+      t = "Conta Nuvio";
+      d = "Você já entrou na sua conta Nuvio. Perfis, Ajustes e salvos de outras TVs chegam por ela.";
     } else {
-      t = i18n("Começar do zero");
-      d = i18n("Você segue com o que já está nesta TV e junta o resto quando quiser.");
+      t = "Começar do zero";
+      d = "Você segue com o que já está nesta TV e junta o resto quando quiser.";
     }
-    float ph = fminf(586.0f, rodape_topo() - T21_GAP_CARD - y);
-    GfxRect r = {x, y, w, ph};
-    float grupo = entrada_item(&r, 4);
-    y = r.y;
-    t21_ilha(r, T21_R_MODAL, a);
-    if (ativo && opcao == I_STREMIO && importarfluxo_codigo()[0]) {
-      snprintf(ultimoCodigo, sizeof ultimoCodigo, "%s", importarfluxo_codigo());
-      snprintf(ultimoLink, sizeof ultimoLink, "%s", importarfluxo_link());
+    kicker(opcao == I_NUVIO || opcao == I_ZERO ? "Nesta TV" : "Pelo celular", x, p.y + 44.0f, a);
+    linha(CM_TXT(TITLE), CM_CAIXA(TITLE), i18n(t), NV_C_GLASS_FG, x, p.y + 82.0f, 612.0f, AL_ESQ, a);
+    hd = paragrafo(CM_TXT(BODY_L), 32.0f, i18n(d), NV_C_GLASS_FG_88, x, p.y + 132.0f, 612.0f, a, 4);
+    if (opcao == I_AIO && e == IMPF_ESPERA) {
+      if (celb_embutido(CELB_IMPORTAR))
+        celb_desenhar_em_aviso(CELB_IMPORTAR, (GfxRect){ x, p.y + 180.0f, 612.0f, 300.0f }, a,
+                               foco != I_AIO ? celb_aviso_curto(CELB_IMPORTAR) : NULL);
+      if (celular_estado() == CEL_ESPERANDO && celular_url()[0])
+        status(x, p.y + 496.0f, 612.0f, ST_ESPERA, i18n("Esperando o celular"), a);
+    } else if (e == IMPF_ESPERA) {   // Stremio antes do codigo: o celular ainda nao entra
+      status(x, p.y + 132.0f + hd + 16.0f, 612.0f, ST_TRABALHA, i18n("Pedindo o código…"), a);
+    } else if (e == IMPF_TRABALHA) {
+      status(x, p.y + 132.0f + hd + 16.0f, 612.0f, ST_TRABALHA, i18n("Importando…"), a);
+    } else if (e == IMPF_OK) {
+      texto_importado(msg, sizeof msg, fonte);
+      status(x, p.y + 132.0f + hd + 16.0f, 612.0f, ST_OK, msg, a);
+    } else if (e == IMPF_ERRO) {
+      status(x, p.y + 132.0f + hd + 16.0f, 612.0f, ST_ERRO,   // OK so tenta de novo com o foco na opcao
+             i18n(foco == opcao ? "Não deu certo. OK para tentar de novo." : "Não deu certo com esta."), a);
     }
-    if (opcao == I_STREMIO && ultimoCodigo[0] && ativo) painel_stremio(x, y, w, ph, e, d, a);
-    else {
-      kicker(opcao == I_NUVIO || opcao == I_ZERO ? "Nesta TV" : "Pelo celular", x + 44.0f, y + 44.0f, a);
-      txt_em(TXT_ILHA_TITULO, t, x + 44.0f, y + 80.0f, w - 88.0f, 248, 249, 252, a);
-      txt_bloco(TXT_V2_26, d, 200, 205, 215, x + 44.0f, y + 140.0f, w - 88.0f, 36.0f, 0.9f * a, extra ? 2 : 5);
-      if (extra && opcao == I_AIO && celb_embutido(CELB_IMPORTAR))
-        celb_desenhar_em(CELB_IMPORTAR, (GfxRect){ x + 44.0f, y + 220.0f, w - 88.0f, ph - 250.0f }, a);
-      if (e == IMPF_OK) espera(x + 44.0f, y + ph - 70.0f, d, a);
-    }
-    gfx_opacidade_grupo = grupo; }
+  }
 }
 
-static const char *rotulo_chip(int id, char *buf, size_t tam) {
-  if (id == I_CH_HIST) return i18n("Importar o que já foi visto");
-  snprintf(buf, tam, "%s %s", i18n(id == I_CH_CW ? "Continuar assistindo vem de" : "O + salva em"),
-           i18n(ajustes_rapido_valor(op_chip(id))));
-  return buf;
-}
-
-// Mock .chip: 56 high pill, label + muted value; focus = the shared accent pill.
-static void chip(GfxRect r, int id, float f, float a) {
-  char b[160];
-  unsigned tinta = ajustes_tinta_preenchimento(18, 255);
-  Tinta canais = { GFX_RGB_BYTES(tinta) };
-  int tr = (int)(243 + (canais.r - 243) * f);
-  int tg = (int)(243 + (canais.g - 243) * f);
-  int tb = (int)(243 + (canais.b - 243) * f);
-  const char *pre = i18n(id == I_CH_CW ? "Continuar assistindo vem de" : "O + salva em");
-  float x = r.x + 20.0f;
-  plrui_botao_repouso(r, a);
-  plrui_pilula_foco(r, f * a);
+// Chip h56: $glass-key e fio em repouso; no foco, $glass-seg-on e o anel.
+static void chip(GfxRect r, int id, float k, float a) {
+  float x = r.x + 20.0f, fim = r.x + r.w - 20.0f;
+  superficie(r, r.h * 0.5f, k, a);
   if (id == I_CH_HIST) {
-    int on = trakt_ativo() || simkl_ativo();
-    float ar, ag, ab;
-    ajustes_acento(&ar, &ag, &ab);
-    if (on) gfx_cor((GfxRect){ x, r.y + r.h * .5f - 4, 8, 8 }, .5f,
-                    ar + (canais.r / 255.0f - ar) * f,
-                    ag + (canais.g / 255.0f - ag) * f,
-                    ab + (canais.b / 255.0f - ab) * f, a);
-    txt_em(TXT_AJ_SEG, rotulo_chip(id, b, sizeof b), x + 17.0f, r.y + (r.h - 26.0f) * .5f, r.w - 57.0f, tr, tg, tb, a);
+    const char *rot = rotulo_chip(id);
+    icone("aj_download", x, r.y + 17.0f, 22.0f, NV_C_GLASS_FG, a);
+    x += 30.0f;
+    linha(CM_TXT(BODY_L), r.h, rot, NV_C_GLASS_FG, x, r.y, fim - x, AL_ESQ, a);
+    x += txt_w(CM_TXT(BODY_L), rot) + 8.0f;
+    if (x < fim) linha(CM_TXT(BODY_L), r.h, chip_consequencia(), NV_C_GLASS_FG_66, x, r.y, fim - x, AL_ESQ, a);
     return;
   }
-  txt_em(TXT_AJ_SEG, pre, x, r.y + (r.h - 26.0f) * .5f, r.w, tr, tg, tb, a);
-  x += txt_w(TXT_AJ_SEG, pre) + txt_w(TXT_AJ_SEG, " ");
-  tinta = ajustes_tinta_preenchimento(60, 238);
-  canais = (Tinta){ GFX_RGB_BYTES(tinta) };
-  txt_em(TXT_AJ_SEG, i18n(ajustes_rapido_valor(op_chip(id))), x, r.y + (r.h - 26.0f) * .5f, r.x + r.w - x,
-         (int)(150 + (canais.r - 150) * f), (int)(150 + (canais.g - 150) * f), (int)(150 + (canais.b - 150) * f), a);
+  linha(CM_TXT(BODY_L), r.h, rotulo_chip(id), NV_C_GLASS_FG, x, r.y, fim - x, AL_ESQ, a);
+  x += txt_w(CM_TXT(BODY_L), rotulo_chip(id)) + 8.0f;
+  if (x < fim) linha(CM_TXT(BODY_L), r.h, rotulo_chip_valor(id), NV_C_GLASS_FG_55, x, r.y, fim - x, AL_ESQ, a);
 }
 
 static void desenha_passo2(float a) {
@@ -840,193 +1043,214 @@ static void desenha_passo2(float a) {
   };
   Item it[MAX_ITENS];
   int n = montar(it), i;
-  float ar, ag, ab;
-  ajustes_acento_marca(&ar, &ag, &ab);
-  titulo(i18n("Onde marcar o que você assiste"), a);
+  titulo("Onde marcar o que você assiste", 0, a);
   for (i = 0; i < n; i++) {
     GfxRect r = it[i].r;
-    int id = it[i].id;
-    float f = focoAnim[id];
-    Tinta p, s;
-    const char *st = NULL, *cod = "", *url = "";
-    int ligado = 0, aguarda = 0;
+    int id = it[i].id, ligado = 0, aguarda = 0, pedindo = 0, erro = 0;
+    float k = focoAnim[id];
+    const char *cod = "", *url = "";
     if (id >= B_VOLTAR) continue;
-    float grupo = entrada_item(&r, id >= I_CH_CW ? 3 + id - I_CH_CW : i);
-    if (id >= I_CH_CW) { chip(r, id, f, a); alvo(r, id); gfx_opacidade_grupo = grupo; continue; }
+    if (id >= I_CH_CW) { chip(r, id, k, a); alvo(r, id); continue; }
     if (id == I_TRAKT) {
-      TraEstado e = traktauth_estado();
-      ligado = trakt_ativo();
-      st = ligado ? "Ligado" : e == TRA_PEDINDO ? "Pedindo o código…" : e == TRA_AGUARDANDO ? "Esperando"
-         : (e == TRA_ERRO || e == TRA_INVALIDO) ? "Não deu certo. OK para tentar de novo." : "Aperte OK para ligar";
-      if (!ligado && e == TRA_AGUARDANDO) { aguarda = 1; cod = traktauth_codigo(); url = traktauth_url(); }
+      TraEstado e = cmTraEstado();
+      ligado = cmTrakt();
+      pedindo = !ligado && e == TRA_PEDINDO;
+      aguarda = !ligado && e == TRA_AGUARDANDO;
+      erro = !ligado && (e == TRA_ERRO || e == TRA_INVALIDO);
+      if (aguarda) { cod = cmTraCodigo(); url = cmTraUrl(); }
     } else if (id == I_SIMKL) {
-      SmkEstado e = simklauth_estado();
-      ligado = simkl_ativo();
-      st = ligado ? "Ligado" : e == SMK_PEDINDO ? "Pedindo o código…" : e == SMK_AGUARDANDO ? "Esperando"
-         : e == SMK_ERRO ? "Não deu certo. OK para tentar de novo." : "Aperte OK para ligar";
-      if (!ligado && e == SMK_AGUARDANDO) { aguarda = 1; cod = simklauth_codigo(); url = simklauth_url(); }
-    } else st = "Sempre ligado";
-    r = superficie(r, 28.0f, f, a, &p, &s);
-    bola(r.x + 30.0f, r.y + 30.0f, 64.0f, TK[id].letra, TK[id].icone, p, f, a);
-    { float tw = aguarda ? r.w - 60.0f - fminf(160.0f, r.w * .38f) - 20.0f : r.w - 60.0f;
-      float ty = r.y + 30.0f + 64.0f + 22.0f;
-      txt_em(TXT_G30B, i18n(TK[id].nome), r.x + 30.0f, ty, tw, p.r, p.g, p.b, a);
-      if (aguarda) {   // mock Simkl card: code + small QR inside the card
-        float q = fminf(160.0f, r.w * .38f), k = q / celb_qr_lado();
-        txt_bloco(TXT_CAPTION, i18n("Entre pelo celular com o código:"), s.r, s.g, s.b, r.x + 30.0f, ty + 44.0f, tw, 28.0f, a, 2);
-        char ce[32]; codigo_espacado(cod, ce, sizeof ce);
-        txt_tracking(TXT_ILHA_TITULO, ce, 248, 249, 252, r.x + 30.0f, ty + 116.0f, a, 5.0f);
-        gfx_transformar(r.x + r.w - 30.0f - q, r.y + (r.h - q) * .5f, k, 0, 0);
-        celb_qr_desenhar(url, r.x + r.w - 30.0f - q, r.y + (r.h - q) * .5f, a);
-        gfx_sem_transformar();
-      } else txt_bloco(TXT_CAPTION, i18n(TK[id].desc), s.r, s.g, s.b, r.x + 30.0f, ty + 44.0f, tw, 30.0f, a, 3);
+      SmkEstado e = cmSmkEstado();
+      ligado = cmSimkl();
+      pedindo = !ligado && e == SMK_PEDINDO;
+      aguarda = !ligado && e == SMK_AGUARDANDO;
+      erro = !ligado && e == SMK_ERRO;
+      if (aguarda) { cod = cmSmkCodigo(); url = cmSmkUrl(); }
     }
-    { float sy = r.y + r.h - 30.0f - 26.0f;
-      if (aguarda) espera(r.x + 30.0f, sy - 2.0f, i18n(st), a);
+    superficie(r, (float)NV_R_PANEL, k, a);
+    disco(r.x + 30.0f, r.y + 30.0f, 64.0f, TK[id].letra, TK[id].icone, a);
+    linha(CM_TXT(TITLE), CM_CAIXA(TITLE), i18n(TK[id].nome), NV_C_GLASS_FG, r.x + 30.0f, r.y + 110.0f, r.w - 60.0f, AL_ESQ, a);
+    if (aguarda) {
+      char ce[32];
+      celb_qr_desenhar_placa(url, r.x + 384.0f, r.y + 30.0f, 120.0f, (float)NV_R_COMPACT, a);
+      linha(CM_TXT(BODY), CM_CAIXA(BODY), i18n("Entre pelo celular com o código:"), NV_C_GLASS_FG_55,
+            r.x + 30.0f, r.y + 160.0f, 338.0f, AL_ESQ, a);
+      codigo_espacado(cod, ce, sizeof ce);
+      com_tracking(CM_TXT(TITLE), CM_CAIXA(TITLE), ce, NV_C_GLASS_FG, r.x + 30.0f, r.y + 204.0f,
+                   (float)NV_TRACKING_FLOW00_CODE_COMPACT, a);
+      linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Esperando"), NV_C_GLASS_FG_88, r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, a);
+    } else {
+      paragrafo(CM_TXT(BODY), 28.0f, i18n(TK[id].desc), NV_C_GLASS_FG_55, r.x + 30.0f, r.y + 160.0f, r.w - 60.0f, a, 2);
+      if (id == I_TV)
+        linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Sempre ligado"), NV_C_GLASS_FG_62, r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, a);
       else if (ligado) {
-        gfx_icone((GfxRect){ r.x + 30.0f, sy, 24.0f, 24.0f }, "aj_circle-check", ar, ag, ab, a);
-        txt_em(TXT_ILHA_NOME, i18n(st), r.x + 64.0f, sy - 4.0f, r.w - 94.0f, (int)(ar * 255), (int)(ag * 255), (int)(ab * 255), a);
-      } else txt_em(TXT_ILHA_NOME, i18n(st), r.x + 30.0f, sy - 4.0f, r.w - 60.0f, id == I_TV ? 150 : p.r, id == I_TV ? 156 : p.g, id == I_TV ? 168 : p.b, a); }
+        icone("aj_circle-check", r.x + 30.0f, r.y + 243.0f + 1.0f, 24.0f, NV_C_GLASS_FG, a);
+        linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Ligado"), NV_C_GLASS_FG, r.x + 62.0f, r.y + 243.0f, r.w - 92.0f, AL_ESQ, a);
+      } else if (erro)
+        linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n(foco == id ? "Não deu certo. OK para tentar de novo." : "Não deu certo com esta."), NV_C_STATUS_RED,
+              r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, a);
+      else if (pedindo)
+        linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Pedindo o código…"), NV_C_GLASS_FG, r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, a);
+      else if (foco == id)
+        linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Aperte OK para ligar"), NV_C_GLASS_FG, r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, a);
+      else
+        linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Desligado"), NV_C_GLASS_FG_66, r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, a);
+    }
     alvo(r, id);
-    gfx_opacidade_grupo = grupo;
   }
-  kicker("Escolhemos por você · mude se quiser", ox + MARGEM, corpo_y() + tracker_altura() + 46.0f - 4.0f, a);
+  kicker("Escolhemos por você · mude se quiser", CM_X, 748.0f, a);
 }
 
-// Mock 3D check (status, never focusable): accent disc with tick (or ring while working), title, detail, hairline.
-static float resumo_feito(float x, float y, float w, float h, const char *t, const char *d, int vai, int i, float a) {
-  float ar, ag, ab;
-  GfxRect r = {x, y, w, h};
-  float grupo = entrada_item(&r, i);
-  y = r.y;
-  ajustes_acento(&ar, &ag, &ab);
-  if (vai) plrui_anel(x + 18.0f, y + 16.0f + 18.0f, 36.0f, 0, SDL_GetTicks(), a);
-  else {
-    unsigned tinta = ajustes_tinta_preenchimento(18, 255);
-    gfx_cor((GfxRect){ x, y + 16.0f, 36.0f, 36.0f }, .5f, ar, ag, ab, a);
-    gfx_icone((GfxRect){ x + 8.0f, y + 24.0f, 20.0f, 20.0f }, "aj_check", GFX_RGB_NORMALIZADO(tinta), a);
-  }
-  txt_em(TXT_ILHA_NOME, t, x + 54.0f, y + 12.0f, w - 54.0f, 243, 242, 239, a);
-  txt_em(TXT_ILHA_SUB, d, x + 54.0f, y + 46.0f, w - 54.0f, 150, 156, 168, a);
-  if (i < 4) gfx_cor((GfxRect){ x, y + h - 1.0f, w, 1.0f }, 0, 1, 1, 1, 0.07f * a);
-  gfx_opacidade_grupo = grupo;
-  return h;
+// Resultado (nunca focavel): marcador 36 (aplicado: $glass-seg-on com check;
+// vazio ou zero: $glass-seg com traco), titulo row e detalhe body.
+static void resultado(int i, const char *t, const char *d, int aplicado, unsigned corDetalhe, float a) {
+  float y = 392.0f + (float)i * 96.0f;
+  CM_TESTE_LINHA(y);
+  GfxRect m = { CM_X, y + 30.0f, 36.0f, 36.0f };
+  corRet(m, 18.0f, aplicado ? NV_C_GLASS_SEG_ON : NV_C_GLASS_SEG, a);
+  icone(aplicado ? "aj_check" : "aj_minus", m.x + 8.0f, m.y + 8.0f, 20.0f, aplicado ? NV_C_GLASS_FG : NV_C_GLASS_FG_55, a);
+  if (d && *d) {
+    linha(CM_ROW, CM_CAIXA_ROW, t, NV_C_GLASS_FG, CM_X + 52.0f, y + 18.5f, 768.0f, AL_ESQ, a);
+    linha(CM_TXT(BODY), CM_CAIXA(BODY), d, corDetalhe, CM_X + 52.0f, y + 52.5f, 768.0f, AL_ESQ, a);
+  } else linha(CM_ROW, CM_CAIXA_ROW, t, NV_C_GLASS_FG, CM_X + 52.0f, y + 33.0f, 768.0f, AL_ESQ, a);
+  if (i < 4) corRet((GfxRect){ CM_X, y + 96.0f - (float)NV_BORDER_FLOW00_HAIRLINE, 820.0f, (float)NV_BORDER_FLOW00_HAIRLINE },
+                    0, NV_C_GLASS_DIVIDER, a);
 }
 
-// The real Continue watching row the Home will open with (no invented titles).
-static void mini_home(float x, float y, float w, float a) {
-  static CatItem cw[4];
-  int n = cat_copiar_fileira("continue_watching", cw, 4, NULL), i;
-  float h = w * 428.0f / 760.0f;
-  GfxRect r = {x, y, w, h};
-  float grupo = entrada_item(&r, 1);
-  y = r.y;
-  gfx_rect((GfxRect){ x - 20, y + 10, w + 40, h + 50 }, 0, GFX_SOMBRA, 1, 0, 0, .5f, 0, 0, 0, .5f * a);
+// A mini Home: a fileira real de Continuar assistindo (sem titulos inventados).
+static void mini_home(float a) {
+  CmMini cw[4];
+  GfxRect r = { 1040.0f, 210.0f, 760.0f, 428.0f };
+  int n = cmMini(cw, 4), i;
+  CM_TESTE_MINI(r);
+  char m[160];
   if (n <= 0) {
-    t21_ilha(r, T21_R_SHEET, a);
-    txt_bloco(TXT_V2_26, i18n("O que você começar a ver aparece aqui."), 186, 192, 204, x + 44, y + h * .5f - 20, w - 88, 34, a, 2);
-  } else {
-    const CatItem *c = &cw[0];
-    GLuint t = tex_obter_larg(c->backdrop[0] ? c->backdrop : c->poster, w);
-    char m[160];
-    if (t) gfx_rect(r, t, GFX_CARD, 0, 0, 0, 24.0f / h, 0, 0, 0, a);
-    else gfx_esqueleto(r, 24.0f / h, .14f, .15f, .17f, a);
-    gfx_veu_base(r, 24.0f / h, .78f, .9f * a);
-    gfx_veu_css(r, 2, 0, .75f, .6f * a);
-    txt_em(TXT_TITULO3, c->titulo, x + 44, y + h * .28f, w - 88, 248, 249, 252, a);
-    if (c->temporada > 0 && c->restanteMin > 0)
-      snprintf(m, sizeof m, i18n("Continuar T%d:E%d · faltam %d min"), c->temporada, c->episodio, c->restanteMin);
-    else if (c->restanteMin > 0) snprintf(m, sizeof m, i18n("faltam %d min"), c->restanteMin);
-    else snprintf(m, sizeof m, "%s", c->meta);
-    txt_em(TXT_ILHA_SUB, m, x + 44, y + h * .28f + 62, w - 88, 200, 205, 215, a);
-    { float cw2 = fminf(150.0f * w / 760.0f, (w - 88 - 3 * 12) / 4.0f), ch = cw2 * 84.0f / 150.0f;   // mock 150x84 tiles
-      for (i = 0; i < n; i++) {
-        GfxRect q = { x + 44 + i * (cw2 + 12), y + h - 30 - ch, cw2, ch };
-        GLuint qt = tex_obter_larg(cw[i].backdrop[0] ? cw[i].backdrop : cw[i].poster, cw2);
-        if (qt) gfx_rect(q, qt, GFX_CARD, 0, 0, 0, 10.0f / ch, 0, 0, 0, a);
-        else gfx_esqueleto(q, 10.0f / ch, .2f, .21f, .23f, a);
-      } }
+    vidro(r, (float)NV_R_ISLAND, a);
+    linha(CM_TXT(SECTION), CM_CAIXA(SECTION), i18n("O que você começar a ver aparece aqui."), NV_C_GLASS_FG_66,
+          r.x + 44.0f, r.y + 199.5f, r.w - 88.0f, AL_ESQ, a);
+    return;
   }
-  txt_em(TXT_ILHA_SUB, i18n("Sua Home, já com o que você estava vendo."), x, y + h + 18, w, 130, 136, 148, a);
-  gfx_opacidade_grupo = grupo;
+  { GLuint t = cw[0].img && cw[0].img[0] ? tex_obter_larg(cw[0].img, r.w) : 0;
+    vidro(r, (float)NV_R_ISLAND, a);
+    if (t) gfx_rect(r, t, GFX_CARD, 0, 0, 0, (float)NV_R_ISLAND / r.h, 0, 0, 0, a);
+    gfx_veu_base(r, (float)NV_R_ISLAND / r.h, .78f, .9f * a);
+    aro(r, (float)NV_R_ISLAND, NV_C_GLASS_DIVIDER, a); }
+  linha_bruta(CM_TXT(TITLE), CM_CAIXA(TITLE), cw[0].titulo, NV_C_GLASS_FG, r.x + 44.0f, r.y + 197.0f, r.w - 88.0f, AL_ESQ, a);
+  if (cw[0].temporada > 0 && cw[0].restanteMin > 0)
+    snprintf(m, sizeof m, i18n("Continuar T%d:E%d · faltam %d min"), cw[0].temporada, cw[0].episodio, cw[0].restanteMin);
+  else if (cw[0].restanteMin > 0)
+    snprintf(m, sizeof m, i18n(cw[0].restanteMin == 1 ? "falta %d min" : "faltam %d min"), cw[0].restanteMin);
+  else snprintf(m, sizeof m, "%s", cw[0].meta ? cw[0].meta : "");
+  linha_bruta(CM_TXT(BODY), CM_CAIXA(BODY), m, NV_C_GLASS_FG_88, r.x + 44.0f, r.y + 247.0f, r.w - 88.0f, AL_ESQ, a);
+  for (i = 0; i < 4; i++) {
+    GfxRect q = { r.x + 44.0f + (float)i * 162.0f, r.y + 300.0f, 150.0f, 84.0f };
+    GLuint qt = i < n && cw[i].img && cw[i].img[0] ? tex_obter_larg(cw[i].img, q.w) : 0;
+    if (qt) gfx_rect(q, qt, GFX_CARD, 0, 0, 0, (float)NV_R_COMPACT / q.h, 0, 0, 0, a);
+    else { corRet(q, (float)NV_R_COMPACT, NV_C_GLASS_SOLID, a); aro(q, (float)NV_R_COMPACT, NV_C_GLASS_DIVIDER, a); }
+  }
+  linha(CM_TXT(CAPTION), CM_CAIXA(CAPTION), i18n("Sua Home, já com o que você estava vendo."), NV_C_GLASS_FG_62,
+        r.x, r.y + 444.0f, r.w, AL_ESQ, a);
 }
 
 static void desenha_passo3(float a) {
   char t[200], d[200];
-  static int vistos;
-  static Uint32 contado;
-  int tr = trakt_ativo(), sk = simkl_ativo(), na = addons_n(), nc = col_n(), i = 0;
-  float x = ox + MARGEM, y = corpo_y(), w = coluna;
-  float h = fminf(ANC(84.0f), (rodape_topo() - T21_GAP_CARD - y) / 5.0f);
-  if (!contado || SDL_GetTicks() - contado > 1000) {   // the import keeps landing: recount each second
-    contado = SDL_GetTicks() | 1; vistos = 0;
-    for (int k = 0; k < cat_n(); k++) vistos += cat_visto(cat_item(k)) != 0;
-  }
-  snprintf(t, sizeof t, i18n("Pronto, %s."), nome_exibido());
-  titulo(t, a);
-  // Mock 3D: five independent outcomes, each from live state.
-  snprintf(t, sizeof t, i18n("%d add-ons ativos"), na);
-  y += resumo_feito(x, y, w, h, t, i18n(na ? "Na ordem em que chegaram. Mude em Ajustes › Fontes e addons."
-                                           : "Nenhum ainda. Junte em Ajustes › Fontes e addons."), 0, i++, a);
-  snprintf(t, sizeof t, i18n("Biblioteca: %d para ver, %d assistidos"), salvos_n(), vistos);
-  y += resumo_feito(x, y, w, h, t, i18n(tr && sk ? "Trakt e Simkl juntos, sem repetir título."
-                                        : tr || sk ? "Dá para mudar em Ajustes › Contas."
-                                        : "Você liga o Trakt ou o Simkl depois, em Ajustes › Contas."), 0, i++, a);
-  if (nc > 0) snprintf(t, sizeof t, i18n("%d coleções viraram fileiras na Home"), nc);
-  else snprintf(t, sizeof t, "%s", i18n("Nenhuma coleção na Home ainda"));
-  y += resumo_feito(x, y, w, h, t, i18n("Fixe, mova ou esconda segurando OK."), 0, i++, a);
-  snprintf(d, sizeof d, "%s%s%s", ajustes_4k() ? "4K · " : "", ajustes_dolby_vision() ? "Dolby Vision · " : "",
-           i18n(ajustes_dts_ac3() ? "DTS vira 5.1 compatível." : "Áudio no formato que a TV aceita."));
-  y += resumo_feito(x, y, w, h, i18n("Fonte automática ajustada a esta TV"), d, 0, i++, a);
-  resumo_feito(x, y, w, h, i18n("Pular abertura e créditos"),
-               i18n(ajustes_pular_abertura() ? "Ligado. As marcas chegam junto com cada título."
-                                             : "Desligado. Ligue em Ajustes › Reprodução."), 0, i++, a);
-  mini_home(dir_x(fminf(ANC(760.0f), lateral)), ANC(210.0f), fminf(ANC(760.0f), lateral), a);   // mock: 760 real px at the right margin, top 210
+  int tr = cmTrakt(), sk = cmSimkl(), na = cmAddons(), nc = cmColecoes(), ns = cmSalvos(), nv = cmVistos();
+  if (dados.nome[0]) { snprintf(t, sizeof t, i18n("Pronto, %s."), dados.nome); titulo(t, 1, a); }
+  else titulo("Tudo pronto.", 0, a);
+  snprintf(t, sizeof t, i18n(na == 1 ? "%d add-on ativo" : "%d add-ons ativos"), na);
+  resultado(0, t, i18n(na ? "Na ordem em que chegaram. Mude em Ajustes › Fontes e addons."
+                          : "Nenhum ainda. Junte em Ajustes › Fontes e addons."), na > 0, NV_C_GLASS_FG_55, a);
+  snprintf(t, sizeof t, i18n(nv == 1 ? "Biblioteca: %d para ver, %d assistido" : "Biblioteca: %d para ver, %d assistidos"), ns, nv);
+  resultado(1, t, i18n(tr && sk ? "Trakt e Simkl juntos, sem repetir título."
+                       : tr || sk ? "Dá para mudar em Ajustes › Contas."
+                       : "Você liga o Trakt ou o Simkl depois, em Ajustes › Contas."), ns + nv > 0, NV_C_GLASS_FG_55, a);
+  if (nc > 0) {
+    snprintf(t, sizeof t, i18n(nc == 1 ? "%d coleção virou fileira na Home" : "%d coleções viraram fileiras na Home"), nc);
+    resultado(2, t, i18n("Fixe, mova ou esconda segurando OK."), 1, NV_C_GLASS_FG_62, a);   // a dica so com colecoes
+  } else resultado(2, i18n("Nenhuma coleção na Home ainda"), NULL, 0, NV_C_GLASS_FG_55, a);
+  // So o que a TV de fato faz: 4K e Dolby Vision aqui seriam a preferencia,
+  // nao a capacidade da tela (nao ha sonda dela fora da reproducao).
+  snprintf(d, sizeof d, "%s", i18n(ajustes_dts_ac3() ? "DTS vira 5.1 compatível." : "Áudio no formato que a TV aceita."));
+  resultado(3, i18n("Fonte automática ajustada a esta TV"), d, 1, NV_C_GLASS_FG_55, a);
+  resultado(4, i18n("Pular abertura e créditos"),
+            i18n(cmPularAbertura() ? "Ligado. As marcas chegam junto com cada título."
+                                   : "Desligado. Ligue em Ajustes › Reprodução."), cmPularAbertura(), NV_C_GLASS_FG_55, a);
+  mini_home(a);
 }
 
 static void desenha_rodape(float a) {
   static const char *const DICA[PASSOS] = {
     "Leva uns 2 minutos · tudo pode mudar depois em Ajustes",
-    "Back volta um passo, nada é perdido",
+    "Voltar · passo anterior",
     "Simkl pode ser ligado depois em Ajustes › Contas",
     "O tour mostra o menu, a ilha do relógio e o botão de Fontes",
   };
   Item it[MAX_ITENS];
   int n = montar(it), i;
-  float fim = 0, dx = ox + MARGEM + largura;
+  float fim = CM_X, skipX = CM_FIM;
+  const char *dica = passo == 1 && importando() ? "Voltar · cancela esta importação" : DICA[passo];
   for (i = 0; i < n; i++) {
-    int id = it[i].id, prim = id == B_PRINC;
+    int id = it[i].id;
     if (id < B_VOLTAR) continue;
-    botao_pilula(it[i].r, rotulo_botao(id), botao_icone(id), focoAnim[id], prim, 0, a * (id == B_PULAR ? .72f + .28f * focoAnim[id] : 1));
+    pilula(it[i].r, rotulo_botao(id), botao_icone(id), focoAnim[id], id == B_VOLTAR ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG, a);
     alvo(it[i].r, id);
-    if (id != B_PULAR) fim = fmaxf(fim, it[i].r.x + it[i].r.w);
-    else dx = it[i].r.x - T21_GAP_BIG;   // the hint sits left of "Skip all"
+    if (id == B_PULAR) skipX = it[i].r.x;
+    else fim = fmaxf(fim, it[i].r.x + it[i].r.w);
   }
-  { const char *d = i18n(DICA[passo]);
-    float lw = dx - fim - T21_GAP_BIG, w = fminf(txt_w(TXT_ILHA_SUB, d), lw);
-    if (lw > 120.0f) txt_em(TXT_ILHA_SUB, d, dx - w, rodape_centro() - 13.0f, lw, 130, 136, 148, a); }
+  if (passo == PASSOS - 1) {   // selo "Voltar" + "Rever o passo anterior"
+    TxtLinha b = txt_linha(CM_TXT(MIN), i18n("Voltar"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    GfxRect s = { fim + 16.0f, 965.5f, (float)b.w + 2.0f * (float)NV_SP_IN_BADGE, 22.0f };
+    corRet(s, (float)NV_R_BADGE, NV_C_GLASS_CHIP, a);
+    pinta(b, s.h, NV_C_GLASS_FG, s.x, s.y, s.w, AL_CENTRO, a);
+    linha(CM_TXT(CAPTION), CM_CAIXA(CAPTION), i18n("Rever o passo anterior"), NV_C_GLASS_FG_66,
+          s.x + s.w + 8.0f, 966.5f, 360.0f, AL_ESQ, a);
+    fim = s.x + s.w + 8.0f + txt_w(CM_TXT(CAPTION), i18n("Rever o passo anterior"));
+  }
+  { float dir = passo == PASSOS - 1 ? CM_FIM : skipX - 16.0f, larg = dir - fim - 24.0f;
+    if (larg > 120.0f) linha(CM_TXT(CAPTION), CM_CAIXA(CAPTION), i18n(dica), NV_C_GLASS_FG_66, dir - larg, 966.5f, larg, AL_DIR, a); }
 }
 
 void comecar_desenhar(Uint32 agora) {
-  float a = anim_suave(entrada);
+  float a = anim_suave(entrada), p;
+  int acentoAnterior;
   if (entrada < 0.002f) return;
-  TXT_INI();
-  origem();
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.051f, 0.051f, 0.051f, entrada);
+  if (!cm_spec()) {
+    TXT_INI();
+    gfx_cor((GfxRect){ 0, 0, LG_W, LG_H }, 0.0f, 0.051f, 0.051f, 0.051f, entrada);
+    if (aberto) {
+      ponteiro_camada();
+      ponteiro_alvo(0, 0, LG_W, LG_H, NULL, NULL, 0, 0);
+    }
+    lg_cabecalho(a);
+    p = anim_saida(pagina);
+    gfx_transformar(0, 0, 1, (1 - p) * T21_GAP_CARD, 0);
+    if (passo == PASSOS - 1) lg_desenha_passo3(a * p);
+    else if (passo == 0) lg_desenha_passo0(a * p);
+    else if (passo == 1) lg_desenha_passo1(a * p);
+    else lg_desenha_passo2(a * p);
+    gfx_sem_transformar();
+    lg_desenha_rodape(a);
+    TXT_FIM();
+    if (esperaTeclado && teclado_aberto()) teclado_desenhar(agora);
+    return;
+  }
+  acentoAnterior = ajustes_acento_entrada(AJ_ACENTO_ENTRADA_CONTRASTE);
+  login_fundo_spec_desenhar(a);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), CM_SHADE * a);
+  if (aberto) {   // a tela inteira e a camada: nada de tras recebe toque
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
+  }
+  login_logo_desenhar(a);
   cabecalho(a);
-  float p = paginaAnterior.tex ? 1 : anim_saida(pagina);
+  p = anim_saida(pagina);
   gfx_transformar(0, 0, 1, (1 - p) * T21_GAP_CARD, 0);
-  if (passo == PASSOS - 1) desenha_passo3(a * p);
-  else if (passo == 0) desenha_passo0(a * p);
+  if (passo == 0) desenha_passo0(a * p);
   else if (passo == 1) desenha_passo1(a * p);
-  else desenha_passo2(a * p);
+  else if (passo == 2) desenha_passo2(a * p);
+  else desenha_passo3(a * p);
   gfx_sem_transformar();
   desenha_rodape(a);
-  if (paginaAnterior.tex && !gfx_mini_ativo())
-    gfx_mini_desenhar(&paginaAnterior, (GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, a * (1 - anim_saida(pagina)));
-  TXT_FIM();
   // O teclado da TV cuida da propria escala e vai por cima de tudo.
   if (esperaTeclado && teclado_aberto()) teclado_desenhar(agora);
+  ajustes_acento_entrada(acentoAnterior);
 }
-
-void comecar_evento(const SDL_Event *e) { TXT_INI(); comecar_evento_(e); TXT_FIM(); }

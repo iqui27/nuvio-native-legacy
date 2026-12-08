@@ -24,7 +24,8 @@
 // proprio KEYUP. A identidade e o scancode (o .tpk manda Return, KP_Enter e
 // Select como a mesma ACAO SDLK_RETURN, com o scancode da tecla fisica:
 // tpkteclas.c); sem scancode, a tecla (sym).
-#define OKGESTO_TECLAS 4
+// Perfis tambem retém as teclas Voltar e os dois conjuntos de dígitos.
+#define OKGESTO_TECLAS 32
 typedef struct {
   int id[OKGESTO_TECLAS];      // tecla fisica do gesto em curso (0 = livre)
   int dono[OKGESTO_TECLAS];    // a tela onde ele comecou
@@ -35,6 +36,7 @@ static inline int okgesto_tecla_ok(SDL_Keycode k) {
 }
 // Identidade fisica de um evento de OK (> 0), ou 0 se nao e OK.
 static inline int okgesto_id(const SDL_Event *e) {
+  if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return 0;
   SDL_Keycode k = e->key.keysym.sym;
   if (!okgesto_tecla_ok(k)) return 0;
   if (e->key.keysym.scancode != SDL_SCANCODE_UNKNOWN) return (int)e->key.keysym.scancode;
@@ -58,14 +60,15 @@ static inline int okgesto_algum_preso(const OkGesto *g) {
 
 // 1 = engolir o evento. `dono` = a tela atual se ela estiver no escopo, ou -1;
 // `tela` = a tela atual (para saber se o gesto atravessou uma troca).
-static inline int okgesto_filtrar(OkGesto *g, const SDL_Event *e, int dono, int tela) {
-  int i, id, livre = -1;
+// O mesmo nucleo serve a outra tecla fisica (o Back do Comecar): `id` e a
+// identidade dela no evento (> 0), ou 0 se o evento nao e dessa tecla.
+static inline int okgesto_filtrar_id(OkGesto *g, const SDL_Event *e, int id, int dono, int tela) {
+  int i, livre = -1;
   if (okgesto_perdeu_foco(e)) {
     for (i = 0; i < OKGESTO_TECLAS; i++) g->id[i] = 0;
     return 0;
   }
   if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return 0;
-  id = okgesto_id(e);
   if (!id) return 0;
   for (i = 0; i < OKGESTO_TECLAS && g->id[i] != id; i++)
     if (!g->id[i] && livre < 0) livre = i;
@@ -81,5 +84,8 @@ static inline int okgesto_filtrar(OkGesto *g, const SDL_Event *e, int dono, int 
     g->dono[livre] = dono;
   }
   return 0;
+}
+static inline int okgesto_filtrar(OkGesto *g, const SDL_Event *e, int dono, int tela) {
+  return okgesto_filtrar_id(g, e, okgesto_id(e), dono, tela);
 }
 #endif

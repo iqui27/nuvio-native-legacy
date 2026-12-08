@@ -28,7 +28,29 @@ void player_morph_de(GfxRect logo, GfxRect play);
 void player_definir_episodio(int temporada, int episodio);
 int player_reassistindo(void);
 void player_rewatch(int sim); // 0: retomada normal mesmo com reprise ativa
+// Abre sem retomar (API legada: Minha Noite passiva, cenas, partes, Juntos).
+// NAO guarda o ponto antigo: a sessao grava o ponto novo, mesmo abaixo dele.
 void player_do_inicio(void);
+// START OVER CONFIRMADO: player_do_inicio + o guarda do ponto antigo (nenhum
+// ponto de persistencia grava abaixo dele ate a sessao passar dele).
+void player_recomecar(void);
+// 1 = o guarda do Start over desta sessao ainda vale (nao passou do ponto antigo).
+int  player_recomeco_ativo(void);
+// 1 = a sessao aberta tocou de fato; *pos = a posicao (s) do arquivo agora.
+int  player_tocou_real(double *pos);
+#ifdef NV_SHOT_HOOKS
+// Capturas: o ponto antigo guardado pelo Start over (sessao normal) e o guarda.
+int player_shot_recomeco(double *pos, double *dur);
+int player_shot_recomeco_segura(double pos, double dur);
+// A fracao do ponto antigo (registro local ou, sem ele, o % do catalogo); -1 sem guarda.
+double player_shot_recomeco_frac(void);
+void player_shot_tocou(const char *url, double pos, double dur);
+// O checkpoint local de 30 s (gravarProgressoParcial), com as guardas de sempre.
+void player_shot_checkpoint(void);
+#endif
+// O parcial da reassistida gravado na saida: `doInicio` (sessao do Start over)
+// guarda o parcial anterior do mesmo episodio ate `pct` passar dele.
+void player_rewatch_parcial_saida(const char *imdb, int t, int e, int pct, int doInicio);
 // 1 depois de player_do_inicio nesta abertura ("Do inicio"): sem ponto salvo.
 int  player_sem_retomada(void);
 // Minha noite (minhanoite.h): sessao aberta pelo canal pessoal. Passiva = nao
@@ -163,6 +185,7 @@ void player_limpar_erro_fonte(void);   // fonte "morta" que voltou a entregar
 // FAROL (6B): o erro nativo ja normalizado do ultimo player_erro_fonte
 // (mesma idade da falha de resolverregra_falha_recente). `*foiDebrid` diz se a
 // fonte que falhou era de um servico de cache. 0 = nenhum registrado.
+void player_registrar_erro_farol_silencioso(void);
 int  player_ultimo_erro_farol(FarolErro *out, int *foiDebrid);
 // FAROL (6D): identidade da tentativa em que player_ultimo_erro_farol foi gravado (0 = nenhuma).
 uint64_t player_ultimo_erro_tentativa(void);
@@ -447,6 +470,9 @@ int  player_leg_estilo_tocado(int campo);
 void player_dir(const char *dir);
 
 #ifdef NV_SHOT_HOOKS
+// Capturas (Fluxo 02): o ponto de retomada desta abertura (% do episodio).
+int player_shot_retomada_pct(void);
+double player_shot_retomada_fonte(void);   // s do arquivo; -1 = nenhum
 // Capturas (tests/player_glass_shot.c): estado de tela sem pipeline.
 void player_shot_estado(Uint32 agora, float pos, float dur, int tocando, int botao,
                         int barraFoco, int soBarra);

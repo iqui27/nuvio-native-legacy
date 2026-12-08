@@ -10,8 +10,24 @@ void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's to
 #include "diario.h"
 #include "farolsinal.h"
 #include "farolcompor.h"
+#include "farol.h"
+#include "faroldica.h"
+#include "homekitapp.h"
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((weak)) void farolcompor_esquecer(void) {}
+__attribute__((weak)) void farol_esquecer(void) {}
+__attribute__((weak)) void faroldica_esquecer_disco(void) {}
+__attribute__((weak)) void homekit_esquecer_disco(void) {}
+__attribute__((weak)) void farol_fileiras_usuario_esquecer(void) {}
+#endif
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void senseregras_esquecer(void) __attribute__((weak_import));
+extern void sensebyok_esquecer_tudo(void) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak senseregras_esquecer
+#pragma weak sensebyok_esquecer_tudo
+extern void senseregras_esquecer(void);
+extern void sensebyok_esquecer_tudo(void);
 #endif
 #include "trava.h"
 #include <time.h>
@@ -254,6 +270,7 @@ static int perfilDoCiclo, cicloInterrompido, pedidoComFioVivo;
 // desde a ultima troca). Ver sync_perfil_pronto.
 static int perfilAplicado;
 static char *colBlob;       // sync_pull_collections, lido por colecoes.c no fio principal
+static int colBlobFresco;
 static int   temColBlob;
 // sync_pull_library e sync_pull_watched_items, crus, lidos por contalib.c no
 // fio principal. Guardar o corpo em vez de contar e o conserto deste issue: as
@@ -1270,6 +1287,7 @@ static void puxarSoLeitura(void) {
 
   snprintf(corpo, sizeof corpo, "{\"p_profile_id\":%d}", perfil);
   cColecoes = puxarBlob("sync_pull_collections", corpo, &colBlob);
+  colBlobFresco = cColecoes >= 0 && ultimoSt >= 200 && ultimoSt < 300;
   cColecoes = guardarOuCopia(CC_COLECOES, perfil, cColecoes, &colBlob);
   // Collections RPC may return an object: a zero array count is still a successful blob.
   if (cColecoes >= 0 && colBlob) temColBlob = 1;
@@ -1325,6 +1343,7 @@ static void puxarSoLeitura(void) {
 // sobe — subir exige a base que o servidor nao deu.
 static void soLeituraDaCopia(int st) {
   int perfil = perfis_ativo();
+  colBlobFresco = 0;
   cColecoes = copiaBlob(CC_COLECOES, perfil, st, &colBlob);
   // Collections RPC may return an object: a zero array count is still a successful blob.
   if (cColecoes >= 0 && colBlob) temColBlob = 1;
@@ -1686,7 +1705,8 @@ static int aplicarEstruturaDaConta(int medir) {
   if (medir) spMarcar(SP_ORDEM);
   if (temColBlob && colBlob) {
     unsigned antes = col_revisao();
-    colfileiras_receber(colBlob);
+    if (colBlobFresco) colfileiras_receber(colBlob);
+    else colfileiras_receber_cache(colBlob);
     if (antes != col_revisao()) mudou = 1;
     free(colBlob); colBlob = NULL; temColBlob = 0;
   }
@@ -2411,7 +2431,7 @@ void sync_abrir_sessao(int antes) {
   c = contacache_ler(CC_VISTOS, perfis_ativo(), sessao_usuario(), NULL);
   if (c) { contalib_ler_vistos(c); if (!trakt_ativo()) contalib_aplicar_vistos(); free(c); }
   c = contacache_ler(CC_COLECOES, perfis_ativo(), sessao_usuario(), NULL);
-  if (c) { colfileiras_receber(c); free(c); }
+  if (c) { colfileiras_receber_cache(c); free(c); }
   contapend_aplicar_local();
 }
 
@@ -2478,7 +2498,13 @@ void sync_esquecer_usuario(void) {
   // O gosto do Farol: modelo, estado de processamento, cache de fichas e a
   // marca "notas do Trakt ja lidas" — tudo e da conta que saiu (issue 43).
   farolsinal_esquecer();
+  farol_fileiras_usuario_esquecer();
+  if (senseregras_esquecer) senseregras_esquecer();
+  if (sensebyok_esquecer_tudo) sensebyok_esquecer_tudo();
   farolcompor_esquecer();
+  farol_esquecer();
+  faroldica_esquecer_disco();
+  homekit_esquecer_disco();
   trava_esquecer();
   trava_definir_conta("");
   // O jornal da conta sai da MEMORIA; o arquivo (por usuario, so ids) fica

@@ -10,6 +10,14 @@
 // Idempotente; chamar no arranque (e o primeiro wsenvio_emitir tambem chama).
 void wsenvio_iniciar(void);
 
+// Suprime o empurrao manual de visto durante stop(played=true) do player.
+void wsenvio_suprimir_visto(int ativar);
+// Emite played/unplayed manual para filme (n==0) ou episodios (n>0).
+void wsenvio_marcar_visto(const char *imdb, const char *tipo,
+                          const short *temps, const short *eps, int n, int visto);
+// Puxa `items` de watch_state pull v2 com cache TTL e `?since=`.
+int  wsenvio_puxar_items(WsPullItem *out, int max);
+
 // Entrega `e` a todo addon instalado cujo manifesto pede esse evento. Volta na
 // hora: so enfileira. Nao faz nada sem rede com POST (WGT), em perfil que usa os
 // addons de outro, nem para evento invalido.

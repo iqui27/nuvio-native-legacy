@@ -436,8 +436,11 @@ static void montarFarolInfo(const CatItem *ci, const Modelo *m, char *dst, size_
       struct tm tmv;
       if (localtime_r(&tv, &tmv) &&
           farolinfo_tempo(&l, &tmv, ajustes_relogio_12h(), min, 0) == 1 &&
-          ctxiFormatarInfo(&l, dst, cap))
+          ctxiFormatarInfo(&l, dst, cap)) {
+        size_t len = strlen(dst);
+        if (len > 0 && dst[len - 1] == '.') dst[len - 1] = 0;
         return;
+      }
     }
   }
 

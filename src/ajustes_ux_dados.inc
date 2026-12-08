@@ -28,6 +28,7 @@ static int uxValorAtual(int op) {
   if (ajLegendaPrincipal(op)) return ajLegendaValor(op);
   if (ajFalhaBackend(op)) return ajFalhaValor(op);
   if (op == AJ_SEEKR_LIGADO && !previaCredencial()) return 1;
+  if (op == AJ_VIDRO && ajVidroTvModo()) return valor[op] == 1 ? 1 : 2;
   return op == AJ_FIL_LIMITE ? fil_limite_gravado() : valor[op];
 }
 
@@ -146,6 +147,10 @@ static void uxValorTexto(int op, int v, char *buf, size_t tam) {
     texValorTexto(v, t, sizeof t);
     uxTextoCopiar(buf, tam, t);
     return;
+  } else if (op == AJ_VIDRO && ajVidroTvModo()) {
+    texto = i18n(v == 1 ? "Sólido" : "Automática");
+  } else if (op == AJ_FUNDO && layout_tv_ativo()) {
+    texto = i18n(V_FUNDO_TV[(v >= 0 && v < 3) ? v : 0]);
   } else if (o->valores && o->n > 0) {
     /* Nao resolve Automatico nem o modo seguro: mostra o que foi salvo. */
     if (v < 0 || v >= o->n) v = 0;
@@ -289,6 +294,7 @@ static const char *uxSinonimos(int op) {
     case AJ_CW_MINIMO: return "minimo continuar assistindo porcentagem percentual entrar fileira retomada progresso quanto assistir comecou piso minimum percent continue watching threshold row";
     case AJ_FONTE_PREPARAR: return "preparar fonte ao abrir titulo antecipar resolver antecipado play instantaneo inicio rapido debrid painel arquivo prepare source ahead instant start";
     case AJ_KIT_HOME: return "kit home importar link url endereco json fileiras colecoes comunidade pronto starter import rows collections community";
+    case AJ_KIT_HOME_REMOVER: return "remover apagar limpar kit home colecoes remove clear";
     case AJ_COLECAO_EXIBICAO: return "colecao colecoes exibicao padrao automatico grade linha tempo ranking saga decadas mural vitrine global collection collections default view automatic grid timeline showcase";
     case AJ_VAITOCAR: return "compatibilidade vai tocar nesta tv registro anonimo codec hdr modelo privacidade compartilhar compatibility will it play anonymous share privacy";
     case AJ_LOG_REDE: return "registro rede local pagina log ip navegador local network log page browser seek";
@@ -353,7 +359,7 @@ static const char *uxSinonimos(int op) {
     case AJ_TRAILER_AUDIO: return "trailer trailers audio idioma dublado dublagem original";
     case AJ_TRAILER_QUAL: return "trailer trailers qualidade resolucao definicao";
     case AJ_TRAILER_ASPECTO: return "trailer trailers formato proporcao zoom tarja";
-    case AJ_VIDRO: return "lento lenta lentidao travando trava desempenho vidro blur transparencia";
+    case AJ_VIDRO: return "lento lenta lentidao travando trava desempenho vidro blur transparencia material solido translucido automatico";
     case AJ_RESOLUCAO: return "lento lenta lentidao travando desempenho resolucao 4k 1080p 720p";
     case AJ_QUALIDADE_IMG: return "lento lenta lentidao travando desempenho imagem cartaz poster memoria ram";
     case AJ_FIL_LIMITE: case AJ_ITENS_FILEIRA:
@@ -388,17 +394,23 @@ static const char *uxSinonimos(int op) {
     case AJ_ASS_MOTOR:
       return "ass ssa legenda legenda estilizada typeset motor novo antigo libass travando lentidao subtitle engine";
     case AJ_FAROL:
-      return "farol problema erro registro diagnostico video beacon resolver um problema log";
+      return "sense nuvio farol problema erro registro diagnostico video beacon resolver um problema log";
     case AJ_FAROL_AVISOS:
-      return "farol avisos notificacoes silenciar ajuda beacon alerts";
+      return "sense nuvio farol avisos notificacoes silenciar ajuda beacon alerts";
     case AJ_FAROL_RECOMENDAR:
-      return "farol gosto recomendar tv recomendacoes beacon";
+      return "sense nuvio farol gosto recomendar tv recomendacoes beacon";
     case AJ_FAROL_APRENDEU:
-      return "farol gosto aprendeu generos pessoas temas preferencias";
+      return "sense nuvio farol gosto aprendeu generos pessoas temas preferencias";
     case AJ_FAROL_ZERAR:
-      return "farol gosto zerar apagar limpar resetar";
+      return "sense nuvio farol gosto zerar apagar limpar resetar";
     case AJ_FAROL_LLM_SO_ESTA_TV:
-      return "farol gosto llm ia privacidade tv consentimento infantil";
+      return "sense nuvio farol gosto llm ia privacidade tv consentimento infantil";
+    case AJ_SENSE_SEGURAR_ILHA:
+      return "sense nuvio segurar ch ilha central controle voz assistente";
+    case AJ_SENSE_BYOK_PROVEDOR:
+    case AJ_SENSE_BYOK_CHAVE:
+    case AJ_SENSE_BYOK_APAGAR:
+      return "sense byok ia api chave provedor gemini openai claude groq";
     case AJ_GUIA_NOMES_LIMPOS:
       return "guia tv nomes limpos make beautiful limpar prefixos br uk hd 4k h265";
     case AJ_GUIA_TRANSPARENTE:
@@ -627,10 +639,10 @@ int ajustes_buscar(const char *consulta, AjusteBuscaResultado *resultados, int c
       uxIndiceAcrescentar(indice, sizeof indice, ajudaOpcao(op));
       uxIndiceAcrescentar(indice, sizeof indice, i18n(ajudaOpcao(op)));
       if (OPCOES[op].tipo == OP_ESCOLHA) {
-        int n = op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2 || op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 ? ling_opcao_n() : nValores(op);
+        int n = op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2 || op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 ? ling_opcao_n() : nOpcoesLista(op);
         for (j = 0; j < n; j++) {
           char texto[160];
-          uxValorTexto(op, j, texto, sizeof texto);
+          uxValorTexto(op, op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2 || op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 ? j : ajOpcoesListaVal(op, j), texto, sizeof texto);
           uxIndiceAcrescentar(indice, sizeof indice, texto);
         }
       }

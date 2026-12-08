@@ -321,7 +321,7 @@ static void startSubTextKbd(int kind, const char *path, const char *titulo, cons
 }
 
 static void startSubPhoneInput(int kind, const char *path, const char *titulo, const char *dica,
-                               int maxLen, const char *inicial) {
+                               int maxLen, int secret, const char *inicial) {
   if (!aio_transporte_permite_edicao()) {
     snprintf(mensagem, sizeof mensagem, "%s", i18n("Edição autenticada indisponível neste transporte (.wgt)."));
     return;
@@ -340,7 +340,24 @@ static void startSubPhoneInput(int kind, const char *path, const char *titulo, c
     }
     celb_fechar_dono(CELB_TECLADO);
   }
-  startSubTextKbd(kind, path, titulo, dica, maxLen, 0, inicial);
+  startSubTextKbd(kind, path, titulo, dica, maxLen, secret, inicial);
+}
+
+static int customPresetDisabled(void) {
+  const AioStatusCatalog *sc = editState.statusCat;
+  if (!sc || !sc->loaded) return 0;
+  for (int i = 0; i < sc->nPresets; i++)
+    if (!strcasecmp(sc->presets[i].type, "custom")) return sc->presets[i].disabled;
+  return 0;
+}
+
+static void startCustomAddonInput(void) {
+  if (customPresetDisabled()) {
+    snprintf(mensagem, sizeof mensagem, "%s", i18n("Desativado pela instância"));
+    return;
+  }
+  startSubPhoneInput(25, "presets", i18n("Add-on personalizado (URL)"),
+                    i18n("Cole pelo celular. O link pessoal permanece oculto."), 512, 1, NULL);
 }
 
 static void startQueryPedidoArg(int op, const char *arg) {
@@ -353,7 +370,8 @@ static void startQueryPedidoArg(int op, const char *arg) {
   if (rateCooldownRemaining(ep, 1, SDL_GetTicks()) > 0) return;
   size_t udLen = 0;
   const char *udSrc = editViewSrc(&udLen);
-  if (!udSrc || !udLen) { udSrc = "{}"; udLen = 2; }
+  int hasUd = (udSrc && udLen > 0);
+  if (!hasUd) { udSrc = "{}"; udLen = 2; }
   pthread_mutex_lock(&trava);
   if (ocupado) { pthread_mutex_unlock(&trava); return; }
   Pedido *p = calloc(1, sizeof *p);
@@ -361,6 +379,8 @@ static void startQueryPedidoArg(int op, const char *arg) {
   p->op = op;
   p->geracao = ++geracao;
   p->authMode = authMode;
+  p->hasUserData = hasUd;
+  if (!hasUd && snap.configurada) p->fallbackUsenet = snap.usenet;
   snprintf(p->base, sizeof p->base, "%s", base);
   snprintf(p->host, sizeof p->host, "%s", host);
   snprintf(p->apiBase, sizeof p->apiBase, "%s", ep);
@@ -438,9 +458,18 @@ typedef struct {
   char id[32];
   int enabled;
   int credCount;
-  char credKeys[8][32];
-  int credHasVal[8];
+  char credKeys[AIO_SERVICE_CREDENTIALS_MAX][32];
+  int credHasVal[AIO_SERVICE_CREDENTIALS_MAX];
 } EditServiceInfo;
+
+static void addServiceCredential(EditServiceInfo *s, const AioJsonNode *creds, const char *key) {
+  if (s->credCount >= AIO_SERVICE_CREDENTIALS_MAX) return;
+  for (int i = 0; i < s->credCount; i++) if (!strcmp(s->credKeys[i], key)) return;
+  int idx = s->credCount++;
+  snprintf(s->credKeys[idx], sizeof s->credKeys[idx], "%s", key);
+  const AioJsonNode *value = aiojson_obj_get(creds, key);
+  s->credHasVal[idx] = value && value->type == AIOJSON_STRING && value->u.str.len > 0;
+}
 
 static int readServiceList(EditServiceInfo *out, int max) {
   size_t len = 0;
@@ -464,40 +493,57 @@ static int readServiceList(EditServiceInfo *out, int max) {
         int si = findStatusService(s->id);
         if (si >= 0) {
           const AioStatusService *ss = &editState.statusCat->services[si];
-          for (int k = 0; k < ss->credCount && s->credCount < 8; k++) {
-            snprintf(s->credKeys[s->credCount], sizeof s->credKeys[0], "%s", ss->credKeys[k]);
-            if (creds && creds->type == AIOJSON_OBJECT) {
-              const AioJsonNode *cv = aiojson_obj_get(creds, ss->credKeys[k]);
-              s->credHasVal[s->credCount] = (cv && cv->type == AIOJSON_STRING && cv->u.str.len > 0);
-            }
-            s->credCount++;
+          for (int k = 0; k < ss->credCount; k++) addServiceCredential(s, creds, ss->credKeys[k]);
+        } else {
+          // Credential IDs from AIOStreams for services with nonstandard fields.
+          static const char *const webdav[] = {"url", "publicUrl", "apiKey", "username", "password", "aiostreamsAuth"};
+          if (!strcasecmp(s->id, "nzbdav") || !strcasecmp(s->id, "altmount")) {
+            for (size_t k = 0; k < sizeof webdav / sizeof *webdav; k++) addServiceCredential(s, creds, webdav[k]);
+          } else if (!strcasecmp(s->id, "stremio_nntp") || !strcasecmp(s->id, "nntp")) {
+            addServiceCredential(s, creds, "servers");
+          } else if (!strcasecmp(s->id, "stremthru_newz")) {
+            addServiceCredential(s, creds, "url");
+            addServiceCredential(s, creds, "authToken");
+          } else if (!strcasecmp(s->id, "putio")) {
+            addServiceCredential(s, creds, "clientId");
+            addServiceCredential(s, creds, "token");
+          } else if (!strcasecmp(s->id, "seedr")) {
+            addServiceCredential(s, creds, "encodedToken");
+          } else if (!strcasecmp(s->id, "easynews")) {
+            addServiceCredential(s, creds, "username");
+            addServiceCredential(s, creds, "password");
+          } else if (!strcasecmp(s->id, "pikpak") || !strcasecmp(s->id, "offcloud")) {
+            if (!strcasecmp(s->id, "offcloud")) addServiceCredential(s, creds, "apiKey");
+            addServiceCredential(s, creds, "email");
+            addServiceCredential(s, creds, "password");
           }
         }
         if (creds && creds->type == AIOJSON_OBJECT) {
-          for (const AioJsonMember *m = creds->u.obj.first; m && s->credCount < 8; m = m->next) {
-            int dup = 0;
-            for (int k = 0; k < s->credCount; k++) if (!strcmp(s->credKeys[k], m->key)) { dup = 1; break; }
-            if (dup) continue;
-            snprintf(s->credKeys[s->credCount], sizeof s->credKeys[0], "%s", m->key);
-            s->credHasVal[s->credCount] = (m->val && m->val->type == AIOJSON_STRING && m->val->u.str.len > 0);
-            s->credCount++;
-          }
+          for (const AioJsonMember *m = creds->u.obj.first; m && s->credCount < AIO_SERVICE_CREDENTIALS_MAX; m = m->next)
+            addServiceCredential(s, creds, m->key);
         }
-        if (s->credCount == 0) {
-          snprintf(s->credKeys[0], sizeof s->credKeys[0], "apiKey");
-          s->credCount = 1;
-          if (!strcasecmp(s->id, "easynews")) {
-            snprintf(s->credKeys[0], sizeof s->credKeys[0], "username");
-            snprintf(s->credKeys[1], sizeof s->credKeys[1], "password");
-            s->credCount = 2;
-          }
-        }
+        if (s->credCount == 0) addServiceCredential(s, creds, "apiKey");
         n++;
       }
     }
   }
   aiojson_arena_free(&a);
   return n;
+}
+
+static int isNntpServersCredential(const EditServiceInfo *svc, const char *key) {
+  return svc && key && !strcmp(key, "servers") &&
+         (!strcmp(svc->id, "stremio_nntp") || !strcmp(svc->id, "nntp"));
+}
+
+static int isNntpServersPath(const char *path) {
+  if (!path || strncmp(path, "services.", 9)) return 0;
+  char *end = NULL;
+  long idx = strtol(path + 9, &end, 10);
+  if (end == path + 9 || idx < 0 || strcmp(end, ".credentials.servers")) return 0;
+  EditServiceInfo svcs[AIO_STATUS_SERVICES_MAX];
+  int count = readServiceList(svcs, AIO_STATUS_SERVICES_MAX);
+  return idx < count && isNntpServersCredential(&svcs[idx], "servers");
 }
 
 typedef struct {
@@ -518,6 +564,19 @@ static void joinArrStr(const AioJsonNode *arr, char *dst, size_t n) {
     if (cur && cur + 2 < n) { dst[cur++] = ','; dst[cur] = 0; }
     snprintf(dst + cur, n - cur, "%s", tmp);
   }
+}
+
+static void editReadArrJoin(const char *path, char *dst, size_t n) {
+  if (!dst || !n) return;
+  dst[0] = 0;
+  size_t len = 0;
+  const char *src = editViewSrc(&len);
+  if (!src || !len) return;
+  AioJsonArena a; AioJsonDoc d;
+  if (!aiojson_arena_init(&a, 256 * 1024)) return;
+  if (aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root)
+    joinArrStr(aiojson_path(d.root, path), dst, n);
+  aiojson_arena_free(&a);
 }
 
 static int readPresetList(EditPresetInfo *out, int max) {
@@ -555,7 +614,10 @@ static int readPresetList(EditPresetInfo *out, int max) {
   return n;
 }
 
-static int buildPresetAddJson(const char *type, const char *name, const char *customUrl, char *out, size_t n) {
+static int buildPresetAddJson(const AioMarketplacePreset *mp, const char *type, const char *name,
+                              const char *customUrl, char *out, size_t n) {
+  if (out && n) out[0] = 0;
+  if (!type || !*type || !out || !n || (mp && mp->disabled)) return 0;
   Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w);
   jsw_cs(&w, "type", type);
   char iid[40];
@@ -564,22 +626,130 @@ static int buildPresetAddJson(const char *type, const char *name, const char *cu
   jsw_cb(&w, "enabled", 1);
   jsw_chave(&w, "options"); jsw_obj_ini(&w);
   jsw_cs(&w, "name", name && *name ? name : type);
-  jsw_ci(&w, "timeout", 15000);
-  if (customUrl && *customUrl) jsw_cs(&w, "url", customUrl);
-  jsw_chave(&w, "resources"); jsw_arr_ini(&w);
-  jsw_str(&w, "stream");
-  jsw_arr_fim(&w);
+  const AioPresetOption *timeoutDefault = NULL;
+  if (mp) for (int i = 0; i < mp->nOptions; i++) {
+    const AioPresetOption *o = &mp->options[i];
+    if (!o->secret && o->hasDefault && !strcmp(o->id, "timeout")) { timeoutDefault = o; break; }
+  }
+  if (timeoutDefault && timeoutDefault->defaultJson[0]) {
+    jsw_chave(&w, "timeout"); jsw_bruto(&w, timeoutDefault->defaultJson);
+  } else jsw_ci(&w, "timeout", 15000);
+  if (customUrl && *customUrl) {
+    // Keep the native URL field and the upstream custom preset's manifest field.
+    jsw_cs(&w, "url", customUrl);
+    jsw_cs(&w, "manifestUrl", customUrl);
+  }
+  int resourcesDefault = 0;
+  if (mp) for (int i = 0; i < mp->nOptions; i++) {
+    const AioPresetOption *o = &mp->options[i];
+    if (!o->hasDefault || !o->defaultJson[0] || o->secret || !o->id[0] ||
+        !strcmp(o->id, "name") || !strcmp(o->id, "timeout")) continue;
+    if (customUrl && *customUrl && (!strcmp(o->id, "url") || !strcmp(o->id, "manifestUrl"))) continue;
+    if (!strcmp(o->id, "resources")) resourcesDefault = 1;
+    jsw_chave(&w, o->id); jsw_bruto(&w, o->defaultJson);
+  }
+  if (!resourcesDefault && mp && mp->nResources > 0) {
+    jsw_chave(&w, "resources"); jsw_arr_ini(&w);
+    for (int i = 0; i < mp->nResources; i++) jsw_str(&w, mp->supportedResources[i]);
+    jsw_arr_fim(&w);
+  } else if (!resourcesDefault && strcasecmp(type, "custom")) {
+    jsw_chave(&w, "resources"); jsw_arr_ini(&w);
+    jsw_str(&w, "stream");
+    jsw_arr_fim(&w);
+  }
   jsw_obj_fim(&w);
   jsw_obj_fim(&w);
   const char *txt = jsw_texto_final(&w);
   int ok = txt && strlen(txt) < n;
   if (ok) snprintf(out, n, "%s", txt);
+  if (customUrl) wipeBuf(w.p, w.n);
   jsw_livre(&w);
   return ok;
 }
 
+static int presetResourceBit(const AioJsonNode *node, const char *const *resources, int count) {
+  if (node->type != AIOJSON_STRING) return 0;
+  for (int i = 0; i < count; i++) {
+    if (strlen(resources[i]) == node->u.str.len && !memcmp(resources[i], node->u.str.text, node->u.str.len))
+      return 1 << i;
+  }
+  return 0;
+}
+
+static void togglePresetResources(const char *path, const AioMarketplacePreset *mp) {
+  static const char *const legacy[] = {"stream", "catalog", "subtitles"};
+  const char *resources[AIO_PRESET_RESOURCES_MAX];
+  int fromStatus = mp && mp->nResources > 0;
+  int n = 0;
+  if (fromStatus) {
+    for (int i = 0; i < mp->nResources; i++) {
+      int j = 0;
+      while (j < n && strcmp(resources[j], mp->supportedResources[i])) j++;
+      if (j == n) resources[n++] = mp->supportedResources[i];
+    }
+  } else {
+    for (size_t i = 0; i < sizeof legacy / sizeof *legacy; i++) resources[n++] = legacy[i];
+  }
+
+  size_t len = 0;
+  const char *src = editViewSrc(&len);
+  AioJsonArena arena;
+  AioJsonDoc doc;
+  if (!src || !aiojson_arena_init(&arena, 256 * 1024)) return;
+  if (aiojson_parse(&arena, src, len, &doc) != AIOJSON_OK) {
+    aiojson_arena_free(&arena);
+    return;
+  }
+  const AioJsonNode *arr = aiojson_path(doc.root, path);
+  const AioJsonElem *first = arr && arr->type == AIOJSON_ARRAY ? arr->u.arr.first : NULL;
+  int current = 0;
+  for (const AioJsonElem *el = first; el; el = el->next) {
+    current |= presetResourceBit(el->val, resources, n);
+  }
+
+  // Cycle through nonempty subsets of the declared resources. Old servers
+  // retain the three resource selections that were available without status.
+  int next;
+  if (fromStatus) next = current == (1 << n) - 1 ? 1 : current + 1;
+  else {
+    const int stream = 1 << 0, catalog = 1 << 1, subtitles = 1 << 2;
+    if (!(current & catalog)) next = stream | catalog;
+    else if (!(current & subtitles)) next = stream | catalog | subtitles;
+    else next = stream;
+  }
+  Jsw w;
+  jsw_iniciar(&w);
+  jsw_arr_ini(&w);
+  for (int i = 0; i < n; i++) {
+    if (next & (1 << i)) jsw_str(&w, resources[i]);
+  }
+  for (const AioJsonElem *el = first; el; el = el->next) {
+    if (presetResourceBit(el->val, resources, n)) continue;
+    const char *raw;
+    size_t rawLen;
+    if (!aiojson_node_raw(&doc, el->val, &raw, &rawLen)) { w.erro = 1; break; }
+    const char *copy = aiojson_arena_strndup(&arena, raw, rawLen);
+    if (!copy) { w.erro = 1; break; }
+    jsw_bruto(&w, copy);
+  }
+  jsw_arr_fim(&w);
+  const char *raw = jsw_texto_final(&w);
+  if (raw) editSetRawPath(path, raw);
+  jsw_livre(&w);
+  aiojson_arena_free(&arena);
+}
+
+static void cyclePresetMediaTypes(int idx, const char *cur) {
+  static const char *const kMediaSets[] = {"[]", "[\"movie\"]", "[\"series\"]", "[\"anime\"]", "[\"movie\",\"series\"]"};
+  int next = (!cur || !cur[0]) ? 1 : !strcmp(cur, "movie") ? 2 : !strcmp(cur, "series") ? 3 : !strcmp(cur, "anime") ? 4 : 0;
+  char p[160];
+  snprintf(p, sizeof p, "presets.%d.options.mediaTypes", idx);
+  editSetRawPath(p, kMediaSets[next]);
+}
+
 static const char *const kFallbackSvcIds[] = {
-  "realdebrid", "alldebrid", "torbox", "premiumize", "debridlink", "easynews", "pikpak", "offcloud"
+  "realdebrid", "alldebrid", "torbox", "premiumize", "debridlink", "easynews", "pikpak", "offcloud",
+  "easydebrid", "putio", "seedr", "debrider", "nzbdav", "altmount", "stremthru_newz", "stremio_nntp"
 };
 
 static int serviceAddCount(void) {
@@ -860,12 +1030,29 @@ static int countContaExportRows(void) {
   return cnt;
 }
 
-static int isProxyForced(void) {
-  return editState.statusCat && editState.statusCat->loaded && editState.statusCat->proxyForced == 1;
+static unsigned int proxyFieldMask(const char *path) {
+  if (!path) return 0;
+  if (!strcmp(path, "proxy.enabled")) return AIO_PROXY_FIELD_ENABLED;
+  if (!strcmp(path, "proxy.id")) return AIO_PROXY_FIELD_ID;
+  if (!strcmp(path, "proxy.url")) return AIO_PROXY_FIELD_URL;
+  if (!strcmp(path, "proxy.publicUrl")) return AIO_PROXY_FIELD_PUBLIC_URL;
+  if (!strcmp(path, "proxy.credentials")) return AIO_PROXY_FIELD_CREDENTIALS;
+  if (!strcmp(path, "proxy.publicIp")) return AIO_PROXY_FIELD_PUBLIC_IP;
+  if (!strcmp(path, "proxy.proxiedServices")) return AIO_PROXY_FIELD_PROXIED_SERVICES;
+  if (!strcmp(path, "proxy.proxiedAddons")) return AIO_PROXY_FIELD_PROXIED_ADDONS;
+  return 0;
 }
 
-static int guardProxyWritable(void) {
-  if (isProxyForced()) {
+static int isProxyFieldForced(const char *path) {
+  const AioStatusCatalog *sc = editState.statusCat;
+  if (!sc || !sc->loaded) return 0;
+  unsigned int bit = proxyFieldMask(path);
+  if (sc->proxyForcedFields) return bit && (sc->proxyForcedFields & bit) != 0;
+  return sc->proxyForced == 1;
+}
+
+static int guardProxyWritable(const char *path) {
+  if (isProxyFieldForced(path)) {
     snprintf(mensagem, sizeof mensagem, "%s", i18n("Bloqueado pela instância (proxy.forced)."));
     return 0;
   }
@@ -1043,7 +1230,7 @@ static int editContainsNoCase(const char *haystack, const char *needle) {
 static int countMatchingPresets(const char *needle) {
   if (!needle || !*needle) return 0;
   int found = 0;
-  EditPresetInfo prs[64]; int pn = readPresetList(prs, 64);
+  EditPresetInfo prs[AIO_MARKETPLACE_MAX]; int pn = readPresetList(prs, AIO_MARKETPLACE_MAX);
   for (int i = 0; i < pn; i++) {
     if (editContainsNoCase(prs[i].type, needle) || editContainsNoCase(prs[i].name, needle)) found++;
   }
@@ -1117,19 +1304,19 @@ static int subNConteudo(void) {
   if (subModo == SUB_FONTES_SERVICOS) return editArrCount("services") + 2;
   if (subModo == SUB_FONTES_SERVICO_ADD) return serviceAddCount() + 1;
   if (subModo == SUB_FONTES_SERVICO_DET) {
-    EditServiceInfo svcs[32]; int sn = readServiceList(svcs, 32);
+    EditServiceInfo svcs[AIO_STATUS_SERVICES_MAX]; int sn = readServiceList(svcs, AIO_STATUS_SERVICES_MAX);
     return 4 + ((subIdx >= 0 && subIdx < sn) ? svcs[subIdx].credCount : 0) + 1;
   }
   if (subModo == SUB_FONTES_POSTERS) return 6;
   if (subModo == SUB_FONTES_PRESETS) return editArrCount("presets") + 2;
   if (subModo == SUB_FONTES_PRESET_DET) {
-    EditPresetInfo prs[64]; int pn = readPresetList(prs, 64);
+    EditPresetInfo prs[AIO_MARKETPLACE_MAX]; int pn = readPresetList(prs, AIO_MARKETPLACE_MAX);
     int mpi = (subIdx >= 0 && subIdx < pn) ? findStatusPreset(prs[subIdx].type) : -1;
     return 8 + (mpi >= 0 ? editState.statusCat->presets[mpi].nOptions : 0) + 1;
   }
   if (subModo == SUB_FONTES_MARKETPLACE) {
     int n = (editState.statusCat && editState.statusCat->loaded) ? editState.statusCat->nPresets : 0;
-    return (n > 0 ? n : 1) + 1;
+    return (n > 0 ? n : 1) + 2;
   }
   if (subModo == SUB_FILTROS_LISTAS) return NUM_FILTER_CATS + 1;
   if (subModo == SUB_FILTROS_BUCKET) {
@@ -1208,7 +1395,7 @@ static int subEvento(SDL_Keycode k) {
     }
     if (subModo == SUB_AV_SYNC_LIST) {
       const char *ap = syncListPath(subGrupo);
-      if (subGrupo >= 100 && !guardProxyWritable()) return 1;
+      if (subGrupo >= 100 && !guardProxyWritable(ap)) return 1;
       int cnt = editArrCount(ap);
       if (foco >= 0 && foco < cnt && foco + delta >= 0 && foco + delta < cnt && editArrMoveIdx(ap, foco, foco + delta)) foco += delta;
       return 1;
@@ -1244,7 +1431,7 @@ static void subAcaoFontes(void) {
       if (elem[0] && editArrInsertRaw("services", pos, elem)) openSub(SUB_FONTES_SERVICO_DET, pos, pos);
     } else subVoltar();
   } else if (subModo == SUB_FONTES_SERVICO_DET) {
-    EditServiceInfo svcs[32]; int sn = readServiceList(svcs, 32);
+    EditServiceInfo svcs[AIO_STATUS_SERVICES_MAX]; int sn = readServiceList(svcs, AIO_STATUS_SERVICES_MAX);
     if (subIdx < 0 || subIdx >= sn) { subVoltar(); return; }
     EditServiceInfo *s = &svcs[subIdx];
     char p[128];
@@ -1255,14 +1442,19 @@ static void subAcaoFontes(void) {
       if (!subConfirmDel) { subConfirmDel = 1; snprintf(mensagem, sizeof mensagem, "%s", i18n("Toque novamente para confirmar remoção")); }
       else if (editArrRemoveIdx("services", subIdx)) { subConfirmDel = 0; subVoltar(); }
     } else if (foco - 4 < s->credCount) {
-      snprintf(p, sizeof p, "services.%d.credentials.%s", subIdx, s->credKeys[foco - 4]);
-      startSubTextKbd(20, p, s->credKeys[foco - 4], i18n("Credenciais ocultas"), 512, 1, NULL);
+      const char *key = s->credKeys[foco - 4];
+      if (isNntpServersCredential(s, key)) {
+        snprintf(mensagem, sizeof mensagem, "%s", i18n("Configure servidores NNTP no editor web do AIOStreams."));
+        return;
+      }
+      snprintf(p, sizeof p, "services.%d.credentials.%s", subIdx, key);
+      startSubPhoneInput(20, p, key, i18n("Credenciais ocultas"), 512, 1, NULL);
     } else subVoltar();
   } else if (subModo == SUB_FONTES_POSTERS) {
     static const char *const kPosterSvcs[] = {"none", "rpdb", "top-poster"};
     if (foco == 0) editCycleStr("posterService", kPosterSvcs, 3, "none");
-    else if (foco == 1) startSubTextKbd(21, "rpdbApiKey", "RPDB API Key", i18n("Credenciais ocultas"), 256, 1, NULL);
-    else if (foco == 2) startSubTextKbd(21, "topPosterApiKey", "Top Poster API Key", i18n("Credenciais ocultas"), 256, 1, NULL);
+    else if (foco == 1) startSubPhoneInput(21, "rpdbApiKey", "RPDB API Key", i18n("Credenciais ocultas"), 256, 1, NULL);
+    else if (foco == 2) startSubPhoneInput(21, "topPosterApiKey", "Top Poster API Key", i18n("Credenciais ocultas"), 256, 1, NULL);
     else if (foco == 3) editToggleBool("usePosterRedirectApi");
     else if (foco == 4) editToggleBool("usePosterServiceForMeta");
     else subVoltar();
@@ -1272,7 +1464,7 @@ static void subAcaoFontes(void) {
     else if (foco == cnt) openSub(SUB_FONTES_MARKETPLACE, 0, foco);
     else subVoltar();
   } else if (subModo == SUB_FONTES_PRESET_DET) {
-    EditPresetInfo prs[64]; int pn = readPresetList(prs, 64);
+    EditPresetInfo prs[AIO_MARKETPLACE_MAX]; int pn = readPresetList(prs, AIO_MARKETPLACE_MAX);
     if (subIdx < 0 || subIdx >= pn) { subVoltar(); return; }
     EditPresetInfo *pr = &prs[subIdx];
     int mpi = findStatusPreset(pr->type);
@@ -1291,22 +1483,26 @@ static void subAcaoFontes(void) {
       snprintf(p, sizeof p, "presets.%d.options.timeout", subIdx);
       startSubTextKbd(24, p, "Timeout (ms)", "1000..60000", 12, 0, num);
     } else if (foco == 6) {
-      static const char *const kResSets[] = {"[\"stream\"]", "[\"stream\",\"catalog\"]", "[\"stream\",\"catalog\",\"subtitles\"]"};
-      int next = !strstr(pr->resources, "catalog") ? 1 : !strstr(pr->resources, "subtitles") ? 2 : 0;
       snprintf(p, sizeof p, "presets.%d.options.resources", subIdx);
-      editSetRawPath(p, kResSets[next]);
+      togglePresetResources(p, mp);
     } else if (foco == 7) {
-      static const char *const kMediaSets[] = {"[]", "[\"movie\"]", "[\"series\"]", "[\"anime\"]", "[\"movie\",\"series\"]"};
-      int next = !pr->mediaTypes[0] ? 1 : !strcmp(pr->mediaTypes, "movie") ? 2 : !strcmp(pr->mediaTypes, "series") ? 3 : !strcmp(pr->mediaTypes, "anime") ? 4 : 0;
-      snprintf(p, sizeof p, "presets.%d.options.mediaTypes", subIdx);
-      editSetRawPath(p, kMediaSets[next]);
+      cyclePresetMediaTypes(subIdx, pr->mediaTypes);
     } else if (mp && foco - 8 < opts) {
       const AioPresetOption *o = &mp->options[foco - 8];
       snprintf(p, sizeof p, "presets.%d.options.%s", subIdx, o->id);
+      int secret = o->secret || aiojson_path_is_secret(p);
       if (!strcmp(o->type, "boolean")) editToggleBoolDef(p, !strcmp(o->defaultVal, "true"));
-      else if (o->nChoices > 0) {
-        const char *cPtrs[10]; for (int c = 0; c < o->nChoices && c < 10; c++) cPtrs[c] = o->choices[c];
-        editCycleStr(p, cPtrs, o->nChoices < 10 ? o->nChoices : 10, o->defaultVal);
+      else if (secret) {
+        snprintf(subInputStrVal, sizeof subInputStrVal, "string");
+        startSubPhoneInput(26, p, o->name[0] ? o->name : o->id, i18n("Credenciais ocultas"), 256, 1, NULL);
+      } else if (!strcasecmp(o->type, "multi-select") || !strcasecmp(o->type, "multiselect")) {
+        if (!strcmp(o->id, "resources")) togglePresetResources(p, mp);
+        else if (!strcmp(o->id, "mediaTypes")) cyclePresetMediaTypes(subIdx, pr->mediaTypes);
+        else snprintf(mensagem, sizeof mensagem, "%s", i18n("Edite pelo celular"));
+      } else if (o->nChoices > 0) {
+        const char *cPtrs[AIO_PRESET_CHOICES_MAX];
+        for (int c = 0; c < o->nChoices; c++) cPtrs[c] = o->choices[c];
+        editCycleStr(p, cPtrs, o->nChoices, o->defaultVal);
       } else if (!strcmp(o->type, "number")) {
         int64_t cur = 0; char num[32];
         editReadInt64(p, &cur, o->defaultVal[0] ? strtoll(o->defaultVal, NULL, 10) : 0);
@@ -1314,23 +1510,30 @@ static void subAcaoFontes(void) {
         snprintf(subInputStrVal, sizeof subInputStrVal, "number");
         startSubTextKbd(26, p, o->name[0] ? o->name : o->id, o->description, 24, 0, num);
       } else {
-        int sec = o->secret || !strcmp(o->type, "password") || aiojson_path_is_secret(p);
-        char cur[128] = ""; if (!sec) editReadStr(p, cur, sizeof cur, o->defaultVal);
+        char cur[128];
+        editReadStr(p, cur, sizeof cur, o->defaultVal);
         snprintf(subInputStrVal, sizeof subInputStrVal, "string");
-        startSubTextKbd(26, p, o->name[0] ? o->name : o->id, sec ? i18n("Credenciais ocultas") : o->description, 256, sec, sec ? NULL : cur);
+        startSubTextKbd(26, p, o->name[0] ? o->name : o->id, o->description, 256, 0, cur);
       }
     } else subVoltar();
   } else if (subModo == SUB_FONTES_MARKETPLACE) {
     int n = (editState.statusCat && editState.statusCat->loaded) ? editState.statusCat->nPresets : 0;
-    if (n <= 0) { if (foco == 0) { geracao++; atualizarRede(0); } else subVoltar(); }
+    if (n <= 0) {
+      if (foco == 0) { geracao++; atualizarRede(0); }
+      else if (foco == 1) startCustomAddonInput();
+      else subVoltar();
+    }
     else if (foco < n) {
       const AioMarketplacePreset *mp = &editState.statusCat->presets[foco];
-      char elem[512];
-      if (buildPresetAddJson(mp->type, mp->name, NULL, elem, sizeof elem)) {
+      if (mp->disabled) { snprintf(mensagem, sizeof mensagem, "%s", i18n("Desativado pela instância")); return; }
+      if (!strcasecmp(mp->type, "custom")) { startCustomAddonInput(); return; }
+      char elem[1024];
+      if (buildPresetAddJson(mp, mp->type, mp->name, NULL, elem, sizeof elem)) {
         int pos = editArrCount("presets");
         if (editArrInsertRaw("presets", pos, elem)) { subModo = SUB_FONTES_PRESETS; openSub(SUB_FONTES_PRESET_DET, pos, pos); }
       }
-    } else subVoltar();
+    } else if (foco == n) startCustomAddonInput();
+    else subVoltar();
   }
 }
 
@@ -1415,11 +1618,13 @@ static void subAcaoFiltros(void) {
   } else if (subModo == SUB_FILTROS_PROXY) {
     static const char *const pIds[] = {"mediaflow", "stremthru", "builtin", "custom"};
     if (foco == 4) { subVoltar(); return; }
-    if (!guardProxyWritable()) return;
+    const char *path = foco == 0 ? "proxy.enabled" : foco == 1 ? "proxy.id" :
+                       foco == 2 ? "proxy.url" : foco == 3 ? "proxy.credentials" : NULL;
+    if (path && !guardProxyWritable(path)) return;
     if (foco == 0) editToggleBool("proxy.enabled");
     else if (foco == 1) editCycleStr("proxy.id", pIds, 4, "mediaflow");
-    else if (foco == 2) startSubTextKbd(21, "proxy.url", "Proxy URL", i18n("Credenciais ocultas"), 256, 1, NULL);
-    else if (foco == 3) startSubTextKbd(21, "proxy.credentials", "Proxy Credentials", i18n("Credenciais ocultas"), 256, 1, NULL);
+    else if (foco == 2) startSubPhoneInput(21, "proxy.url", "Proxy URL", i18n("Credenciais ocultas"), 256, 1, NULL);
+    else if (foco == 3) startSubPhoneInput(21, "proxy.credentials", "Proxy Credentials", i18n("Credenciais ocultas"), 256, 1, NULL);
   }
 }
 
@@ -1542,7 +1747,7 @@ static void subAcaoAvancado(void) {
   if (subModo == SUB_AV_SEL_SYNC) {
     if (foco < NUM_SEL_SYNC_SPECS) { subGrupo = foco; openSub(SUB_AV_SYNC_LIST, 0, foco); }
     else if (foco == NUM_SEL_SYNC_SPECS) openSub(SUB_CATALOGOS_FORMATTER, 0, foco);
-    else if (foco == NUM_SEL_SYNC_SPECS + 1) startSubPhoneInput(27, "preferredStreamExpressions", "Stream Expression", "cached && hdr", 384, NULL);
+    else if (foco == NUM_SEL_SYNC_SPECS + 1) startSubPhoneInput(27, "preferredStreamExpressions", "Stream Expression", "cached && hdr", 384, 0, NULL);
     else if (foco == NUM_SEL_SYNC_SPECS + 2) startQueryPedido(AIO_OP_SYNC_RESOLVE);
     else subVoltar();
   } else if (subModo == SUB_AV_SYNC_LIST) {
@@ -1552,12 +1757,12 @@ static void subAcaoAvancado(void) {
     int sk = syncListKind(subGrupo);
     int kk = sk == 1 ? 27 : sk == 2 ? 28 : sk == 3 ? 32 : sk == 4 ? 33 : 23;
     if (foco < cnt) {
-      if (!isPx || guardProxyWritable()) editArrRemoveIdx(ap, foco);
+      if (!isPx || guardProxyWritable(ap)) editArrRemoveIdx(ap, foco);
     } else if (foco == cnt) {
-      if (!isPx || guardProxyWritable())
+      if (!isPx || guardProxyWritable(ap))
         startSubTextKbd(kk, ap, syncListLabel(subGrupo), syncListHint(subGrupo), 384, 0, NULL);
     } else if (!isPx && foco == cnt + 1) {
-      startSubPhoneInput(kk, ap, syncListLabel(subGrupo), syncListHint(subGrupo), 512, NULL);
+      startSubPhoneInput(kk, ap, syncListLabel(subGrupo), syncListHint(subGrupo), 512, 0, NULL);
     } else subVoltar();
   } else if (subModo == SUB_AV_GROUPS) {
     static const char *const gBeh[] = {"parallel", "sequential"};
@@ -1583,21 +1788,30 @@ static void subAcaoAvancado(void) {
       startSubTextKbd(22, p, i18n("Condição"), "true", 256, 0, gs[subIdx].condition);
     } else if (foco == 2) {
       snprintf(p, sizeof p, "groups.groupings.%d.condition", subIdx);
-      startSubPhoneInput(22, p, i18n("Condição"), "true", 256, gs[subIdx].condition);
+      startSubPhoneInput(22, p, i18n("Condição"), "true", 256, 0, gs[subIdx].condition);
     } else if (foco == 3) startSubTextKbd(23, aPath, "Add-on", "instanceId", 96, 0, NULL);
     else if (foco - 4 < nAdd) editArrRemoveIdx(aPath, foco - 4);
     else subVoltar();
   } else if (subModo == SUB_AV_PROXY) {
     static const char *const pIds[] = {"mediaflow", "stremthru", "builtin", "custom"};
     if (foco == 8) { subVoltar(); return; }
-    if (foco == 6) { subGrupo = 100; openSub(SUB_AV_SYNC_LIST, 0, foco); return; }
-    if (foco == 7) { subGrupo = 101; openSub(SUB_AV_SYNC_LIST, 0, foco); return; }
-    if (!guardProxyWritable()) return;
+    if (foco == 6) {
+      if (!guardProxyWritable("proxy.proxiedServices")) return;
+      subGrupo = 100; openSub(SUB_AV_SYNC_LIST, 0, foco); return;
+    }
+    if (foco == 7) {
+      if (!guardProxyWritable("proxy.proxiedAddons")) return;
+      subGrupo = 101; openSub(SUB_AV_SYNC_LIST, 0, foco); return;
+    }
+    const char *path = foco == 0 ? "proxy.enabled" : foco == 1 ? "proxy.id" :
+                       foco == 2 ? "proxy.url" : foco == 3 ? "proxy.publicUrl" :
+                       foco == 4 ? "proxy.credentials" : foco == 5 ? "proxy.publicIp" : NULL;
+    if (path && !guardProxyWritable(path)) return;
     if (foco == 0) editToggleBool("proxy.enabled");
     else if (foco == 1) editCycleStr("proxy.id", pIds, 4, "mediaflow");
-    else if (foco == 2) startSubTextKbd(21, "proxy.url", "Proxy URL", i18n("Credenciais ocultas"), 256, 1, NULL);
-    else if (foco == 3) startSubTextKbd(21, "proxy.publicUrl", "Proxy Public URL", i18n("Credenciais ocultas"), 256, 1, NULL);
-    else if (foco == 4) startSubTextKbd(21, "proxy.credentials", "Proxy Credentials", i18n("Credenciais ocultas"), 256, 1, NULL);
+    else if (foco == 2) startSubPhoneInput(21, "proxy.url", "Proxy URL", i18n("Credenciais ocultas"), 256, 1, NULL);
+    else if (foco == 3) startSubPhoneInput(21, "proxy.publicUrl", "Proxy Public URL", i18n("Credenciais ocultas"), 256, 1, NULL);
+    else if (foco == 4) startSubPhoneInput(21, "proxy.credentials", "Proxy Credentials", i18n("Credenciais ocultas"), 256, 1, NULL);
     else if (foco == 5) {
       char ip[64] = ""; editReadStr("proxy.publicIp", ip, sizeof ip, "");
       startSubTextKbd(22, "proxy.publicIp", "Proxy Public IP", "203.0.113.10", 64, 0, ip);
@@ -1661,7 +1875,7 @@ static void subAcaoAvancado(void) {
       startSubTextKbd(22, p, i18n("Condição"), "true", 256, 0, vs[subIdx].condition);
     } else if (foco == 4) {
       snprintf(p, sizeof p, "variants.%d.when", subIdx);
-      startSubPhoneInput(22, p, i18n("Condição"), "true", 256, vs[subIdx].condition);
+      startSubPhoneInput(22, p, i18n("Condição"), "true", 256, 0, vs[subIdx].condition);
     } else subVoltar();
   } else if (subModo == SUB_AV_COMMUNITY) {
     static const char *const kKinds[] = {"templates", "formats", "regex"};
@@ -1727,7 +1941,12 @@ static void subReceber(const char *texto) {
   int kind = entrada;
   if (kind == 30) kind = subInputKind;
   if (!texto || !*texto) { wipeBuf(subInputStrVal, sizeof subInputStrVal); return; }
-  if (!strncmp(subInputPath, "proxy.", 6) && !guardProxyWritable()) {
+  if (kind == 20 && isNntpServersPath(subInputPath)) {
+    snprintf(mensagem, sizeof mensagem, "%s", i18n("Configure servidores NNTP no editor web do AIOStreams."));
+    wipeBuf(subInputStrVal, sizeof subInputStrVal);
+    return;
+  }
+  if (!strncmp(subInputPath, "proxy.", 6) && !guardProxyWritable(subInputPath)) {
     wipeBuf(subInputStrVal, sizeof subInputStrVal);
     return;
   }
@@ -1745,12 +1964,20 @@ static void subReceber(const char *texto) {
       else editSetIntPath(subInputPath, (int64_t)v);
     } else snprintf(mensagem, sizeof mensagem, "%s", i18n("Valor numérico inválido."));
   } else if (kind == 25) {
-    char elem[1024];
-    if ((!strncmp(texto, "https://", 8) || !strncmp(texto, "http://", 7)) && !strchr(texto, ' ') &&
-        buildPresetAddJson("custom", "Custom", texto, elem, sizeof elem)) {
-      editArrInsertRaw("presets", editArrCount("presets"), elem);
+    if (customPresetDisabled()) {
+      snprintf(mensagem, sizeof mensagem, "%s", i18n("Desativado pela instância"));
+      wipeBuf(subInputStrVal, sizeof subInputStrVal);
+      return;
+    }
+    char elem[2 * 2048 + 512];
+    int mpi = findStatusPreset("custom");
+    const AioMarketplacePreset *mp = mpi >= 0 ? &editState.statusCat->presets[mpi] : NULL;
+    size_t scheme = !strncasecmp(texto, "https://", 8) ? 8 : !strncasecmp(texto, "http://", 7) ? 7 : 0;
+    if (scheme && strcspn(texto + scheme, "/?#") > 0 && !strpbrk(texto, " \t\r\n\\") &&
+        buildPresetAddJson(mp, "custom", "Custom", texto, elem, sizeof elem)) {
+      int inserted = editArrInsertRaw(subInputPath, editArrCount(subInputPath), elem);
       wipeBuf(elem, sizeof elem);
-      snprintf(mensagem, sizeof mensagem, "%s", i18n("Rascunho"));
+      if (inserted) snprintf(mensagem, sizeof mensagem, "%s", i18n("Rascunho"));
     } else snprintf(mensagem, sizeof mensagem, "%s", i18n("URL inválida."));
   } else if (kind == 26) {
     if (!strcmp(subInputStrVal, "number")) {
@@ -1775,6 +2002,28 @@ static void subReceber(const char *texto) {
   wipeBuf(subInputStrVal, sizeof subInputStrVal);
 }
 
+static void aioStatusAppendLimit(char *dst, size_t cap, const char *label, int value) {
+  if (!dst || !cap || value < 0) return;
+  size_t used = strlen(dst);
+  if (used >= cap) return;
+  snprintf(dst + used, cap - used, "%s%s:%d", used ? " · " : "", label, value);
+}
+
+static void aioStatusLimitsText(const AioStatusCatalog *sc, char *dst, size_t cap) {
+  if (!dst || !cap) return;
+  dst[0] = 0;
+  if (!sc) return;
+  if (sc->maxMergedCatalogSources < 0 && sc->maxAddons >= 0 && sc->maxCatalogs >= 0 && sc->maxFilters >= 0) {
+    snprintf(dst, cap, i18n("add-ons:%d · catálogos:%d · filtros:%d"),
+             sc->maxAddons, sc->maxCatalogs, sc->maxFilters);
+    return;
+  }
+  aioStatusAppendLimit(dst, cap, i18n("Add-ons"), sc->maxAddons);
+  aioStatusAppendLimit(dst, cap, i18n("Fontes mescladas"), sc->maxMergedCatalogSources);
+  aioStatusAppendLimit(dst, cap, i18n("Catálogos"), sc->maxCatalogs);
+  aioStatusAppendLimit(dst, cap, i18n("Filtros"), sc->maxFilters);
+}
+
 static void subSecoesConta(void) {
   char tmp[256];
   if (subModo == SUB_CONTA_STATUS) {
@@ -1784,27 +2033,25 @@ static void subSecoesConta(void) {
       rows = 7;
       secAdd(0, i18n("Instância"), "aj_server", NULL, i18n("Versão"), sc->version[0] ? sc->version : "—");
       secAdd(1, i18n("Instância"), "aj_info", NULL, i18n("Canal"), sc->channel[0] ? sc->channel : "—");
-      secAdd(2, i18n("Capacidades"), "aj_search", NULL, "/api/v1/search", i18n(sc->searchApiDisabled ? "Desativado pela instância" : "Disponível"));
-      secAdd(3, i18n("Capacidades"), "aj_layers", NULL, "P2P", i18n(sc->allowP2P ? "Permitido" : "Desativado"));
-      snprintf(tmp, sizeof tmp, "%s%s%s", sc->proxyForced ? i18n("Obrigatório") : i18n(sc->proxyEnabled ? "Ativado" : "Desativado"),
+      secAdd(2, i18n("Capacidades"), "aj_search", NULL, "/api/v1/search", i18n(sc->searchApiDisabled == 1 ? "Desativado pela instância" : sc->searchApiDisabled == 0 ? "Disponível" : "Não informado"));
+      secAdd(3, i18n("Capacidades"), "aj_layers", NULL, "P2P", i18n(sc->allowP2P < 0 ? "Não informado" : sc->allowP2P ? "Permitido" : "Desativado"));
+      const char *proxyState = sc->proxyForced == 1 ? i18n("Obrigatório") : sc->proxyEnabled == 1 ? i18n("Ativado") : sc->proxyEnabled == 0 ? i18n("Desativado") : i18n("Não informado");
+      snprintf(tmp, sizeof tmp, "%s%s%s", proxyState,
                sc->forcedProxyId[0] ? " · " : "", sc->forcedProxyId);
       secAdd(4, i18n("Capacidades"), "aj_network", NULL, "Proxy", tmp);
       snprintf(tmp, sizeof tmp, "%d %s · %d %s", sc->nPresets, i18n("Add-ons"), sc->nServices, i18n("Serviços"));
       secAdd(5, i18n("Capacidades"), "aj_puzzle", NULL, "Marketplace", tmp);
       { char limTxt[192] = "";
-        if (sc->maxAddons >= 0 || sc->maxCatalogs >= 0 || sc->maxFilters >= 0)
-          snprintf(limTxt, sizeof limTxt, i18n("add-ons:%d · catálogos:%d · filtros:%d"),
-                   sc->maxAddons >= 0 ? sc->maxAddons : 0, sc->maxCatalogs >= 0 ? sc->maxCatalogs : 0, sc->maxFilters >= 0 ? sc->maxFilters : 0);
+        aioStatusLimitsText(sc, limTxt, sizeof limTxt);
         secAdd(6, i18n("Limites"), "aj_sliders-horizontal", NULL, i18n("Cotas e limites"), limTxt[0] ? limTxt : i18n("Não informado")); }
     } else secAdd(0, i18n("Instância"), "aj_info", NULL, i18n("Não informado"), i18n("Atualize para carregar /api/v1/status."));
     int ids[] = {rows, rows + 1}; const char *nomes[] = {i18n("Atualizar"), i18n("Voltar")};
     secLista(secBotoes(ids, nomes, 2));
     secTopo(i18n("Status e capacidades"), sc && sc->loaded ? sc->version : NULL, NULL, 0, host);
     secFato(i18n("Sessão"), authMode == AIO_AUTH_SESSION ? i18n("Cookie em RAM") : authMode == AIO_AUTH_BASIC ? i18n("Basic em RAM") : i18n("Somente leitura"), NULL);
-    if (sc && sc->loaded && (sc->maxAddons >= 0 || sc->maxCatalogs >= 0 || sc->maxFilters >= 0)) {
+    if (sc && sc->loaded && (sc->maxAddons >= 0 || sc->maxMergedCatalogSources >= 0 || sc->maxCatalogs >= 0 || sc->maxFilters >= 0)) {
       char limTxt[192];
-      snprintf(limTxt, sizeof limTxt, i18n("add-ons:%d · catálogos:%d · filtros:%d"),
-               sc->maxAddons >= 0 ? sc->maxAddons : 0, sc->maxCatalogs >= 0 ? sc->maxCatalogs : 0, sc->maxFilters >= 0 ? sc->maxFilters : 0);
+      aioStatusLimitsText(sc, limTxt, sizeof limTxt);
       secFato(i18n("Limites"), limTxt, NULL);
     }
     return;
@@ -1842,7 +2089,7 @@ static void subSecoesConta(void) {
 static void subSecoesFontes(void) {
   char tmp[224];
   if (subModo == SUB_FONTES_SERVICOS) {
-    EditServiceInfo svcs[32]; int sn = readServiceList(svcs, 32);
+    EditServiceInfo svcs[AIO_STATUS_SERVICES_MAX]; int sn = readServiceList(svcs, AIO_STATUS_SERVICES_MAX);
     for (int i = 0; i < sn; i++) {
       int hasCred = 0; for (int k = 0; k < svcs[i].credCount; k++) hasCred += svcs[i].credHasVal[k];
       snprintf(tmp, sizeof tmp, "%s · %d/%d %s", i18n(svcs[i].enabled ? "Ativado" : "Desligado"), hasCred, svcs[i].credCount, i18n("Credenciais ocultas"));
@@ -1861,7 +2108,7 @@ static void subSecoesFontes(void) {
     secLista(secBotoes(ids, nomes, 1));
     secTopo(i18n("Adicionar serviço"), NULL, NULL, 0, i18n("Adiciona ao rascunho."));
   } else if (subModo == SUB_FONTES_SERVICO_DET) {
-    EditServiceInfo svcs[32]; int sn = readServiceList(svcs, 32);
+    EditServiceInfo svcs[AIO_STATUS_SERVICES_MAX]; int sn = readServiceList(svcs, AIO_STATUS_SERVICES_MAX);
     const EditServiceInfo *s = (subIdx >= 0 && subIdx < sn) ? &svcs[subIdx] : NULL;
     if (s) {
       SecLinha *e0 = secAdd(0, s->id, "aj_power", NULL, i18n("Ativado"), i18n(s->enabled ? "Ativado" : "Desligado"));
@@ -1869,8 +2116,12 @@ static void subSecoesFontes(void) {
       secAdd(1, s->id, "aj_chevron-up", NULL, i18n("Mover para cima"), NULL)->tipo = SV_SETA;
       secAdd(2, s->id, "aj_chevron-down", NULL, i18n("Mover para baixo"), NULL)->tipo = SV_SETA;
       secAdd(3, s->id, "aj_trash-2", NULL, i18n("Remover serviço"), subConfirmDel ? i18n("Toque novamente para confirmar remoção") : NULL)->tipo = SV_SETA;
-      for (int k = 0; k < s->credCount; k++)
-        secAdd(4 + k, i18n("Credenciais ocultas"), "aj_lock", NULL, s->credKeys[k], s->credHasVal[k] ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+      for (int k = 0; k < s->credCount; k++) {
+        const char *hint = isNntpServersCredential(s, s->credKeys[k]) ?
+          i18n("Configure servidores NNTP no editor web do AIOStreams.") :
+          s->credHasVal[k] ? "***" : i18n("Não informado");
+        secAdd(4 + k, i18n("Credenciais ocultas"), "aj_lock", NULL, s->credKeys[k], hint)->tipo = SV_SETA;
+      }
       int ids[] = {4 + s->credCount}; const char *nomes[] = {i18n("Voltar")};
       secLista(secBotoes(ids, nomes, 1));
       secTopo(s->id, i18n(s->enabled ? "Ativado" : "Desligado"), s->enabled ? aioOk : NULL, 0, i18n("Credenciais ocultas"));
@@ -1890,9 +2141,10 @@ static void subSecoesFontes(void) {
     secLista(secBotoes(ids, nomes, 1));
     secTopo(i18n("Pôsteres"), pSvc, NULL, 0, i18n("Chaves ficam mascaradas."));
   } else if (subModo == SUB_FONTES_PRESETS) {
-    EditPresetInfo prs[64]; int pn = readPresetList(prs, 64);
+    EditPresetInfo prs[AIO_MARKETPLACE_MAX]; int pn = readPresetList(prs, AIO_MARKETPLACE_MAX);
     for (int i = 0; i < pn; i++) {
-      snprintf(tmp, sizeof tmp, "%s · %lld ms · %s", prs[i].type, (long long)prs[i].timeout, prs[i].resources[0] ? prs[i].resources : "stream");
+      snprintf(tmp, sizeof tmp, "%.48s · %lld ms · %.96s", prs[i].type, (long long)prs[i].timeout,
+               prs[i].resources[0] ? prs[i].resources : (!strcasecmp(prs[i].type, "custom") ? i18n("Todos") : "stream"));
       SecLinha *e = secAdd(i, i18n("Add-ons"), "aj_puzzle", NULL, prs[i].name, tmp);
       e->tipo = SV_SELO; e->on = prs[i].enabled; snprintf(e->val, sizeof e->val, "%s", i18n(prs[i].enabled ? "Ativado" : "Desligado"));
     }
@@ -1900,7 +2152,7 @@ static void subSecoesFontes(void) {
     secLista(secBotoes(ids, nomes, 2));
     secTopo(i18n("Add-ons"), NULL, NULL, 0, i18n("PageUp/PageDown reordena."));
   } else if (subModo == SUB_FONTES_PRESET_DET) {
-    EditPresetInfo prs[64]; int pn = readPresetList(prs, 64);
+    EditPresetInfo prs[AIO_MARKETPLACE_MAX]; int pn = readPresetList(prs, AIO_MARKETPLACE_MAX);
     if (subIdx >= 0 && subIdx < pn) {
       EditPresetInfo *pr = &prs[subIdx];
       SecLinha *e0 = secAdd(0, pr->name, "aj_power", NULL, i18n("Ativado"), i18n(pr->enabled ? "Ativado" : "Desligado"));
@@ -1911,7 +2163,8 @@ static void subSecoesFontes(void) {
       secAdd(4, i18n("Opções"), "aj_type", NULL, i18n("Nome"), pr->name)->tipo = SV_SETA;
       snprintf(tmp, sizeof tmp, "%lld ms", (long long)pr->timeout);
       secAdd(5, i18n("Opções"), "aj_clock", NULL, "Timeout (ms)", tmp)->tipo = SV_SETA;
-      secAdd(6, i18n("Opções"), "aj_layers", NULL, i18n("Recursos"), pr->resources[0] ? pr->resources : "stream")->tipo = SV_SETA;
+      secAdd(6, i18n("Opções"), "aj_layers", NULL, i18n("Recursos"),
+             pr->resources[0] ? pr->resources : (!strcasecmp(pr->type, "custom") ? i18n("Todos") : "stream"))->tipo = SV_SETA;
       secAdd(7, i18n("Opções"), "aj_film", NULL, i18n("Tipos de mídia"), pr->mediaTypes[0] ? pr->mediaTypes : i18n("Todos"))->tipo = SV_SETA;
       int mpi = findStatusPreset(pr->type);
       const AioMarketplacePreset *mp = mpi >= 0 ? &editState.statusCat->presets[mpi] : NULL;
@@ -1919,7 +2172,7 @@ static void subSecoesFontes(void) {
       for (int o = 0; o < opts; o++) {
         const AioPresetOption *op = &mp->options[o];
         char pPath[160], valStr[96]; snprintf(pPath, sizeof pPath, "presets.%d.options.%s", subIdx, op->id);
-        int isSec = op->secret || !strcmp(op->type, "password") || aiojson_path_is_secret(pPath);
+        int isSec = op->secret || aiojson_path_is_secret(pPath);
         if (!strcmp(op->type, "boolean")) {
           int b = editReadBool(pPath, !strcmp(op->defaultVal, "true"));
           SecLinha *eo = secAdd(8 + o, i18n("Marketplace"), "aj_sliders-horizontal", NULL, op->name[0] ? op->name : op->id, op->description);
@@ -1930,6 +2183,8 @@ static void subSecoesFontes(void) {
           if (!strcmp(op->type, "number")) {
             int64_t iv = 0; editReadInt64(pPath, &iv, op->defaultVal[0] ? strtoll(op->defaultVal, NULL, 10) : 0);
             snprintf(valStr, sizeof valStr, "%lld", (long long)iv);
+          } else if (!strcasecmp(op->type, "multi-select") || !strcasecmp(op->type, "multiselect")) {
+            editReadArrJoin(pPath, valStr, sizeof valStr);
           } else editReadStr(pPath, valStr, sizeof valStr, op->defaultVal);
           secAdd(8 + o, i18n("Marketplace"), "aj_settings-2", NULL, op->name[0] ? op->name : op->id, valStr[0] ? valStr : op->description)->tipo = SV_SETA;
         }
@@ -1942,15 +2197,17 @@ static void subSecoesFontes(void) {
     int n = (editState.statusCat && editState.statusCat->loaded) ? editState.statusCat->nPresets : 0;
     if (n <= 0) {
       secAdd(-1, "Marketplace", "aj_info", NULL, i18n("Não informado"), i18n("Atualize para carregar /api/v1/status."));
-      int ids[] = {0, 1}; const char *nomes[] = {i18n("Atualizar"), i18n("Voltar")};
-      secLista(secBotoes(ids, nomes, 2));
+      int ids[] = {0, 1, 2};
+      const char *nomes[] = {i18n("Atualizar"), i18n("Add-on personalizado (URL)"), i18n("Voltar")};
+      secLista(secBotoes(ids, nomes, 3));
     } else {
       for (int i = 0; i < n; i++) {
         const AioMarketplacePreset *mp = &editState.statusCat->presets[i];
         secAdd(i, mp->category[0] ? mp->category : "Marketplace", "aj_plus", NULL, mp->name[0] ? mp->name : mp->type, mp->description)->tipo = SV_SETA;
       }
-      int ids[] = {n}; const char *nomes[] = {i18n("Voltar")};
-      secLista(secBotoes(ids, nomes, 1));
+      int ids[] = {n, n + 1};
+      const char *nomes[] = {i18n("Add-on personalizado (URL)"), i18n("Voltar")};
+      secLista(secBotoes(ids, nomes, 2));
     }
     secTopo("Marketplace", NULL, NULL, 0, i18n("Adiciona ao rascunho."));
   }
@@ -2069,14 +2326,18 @@ static void subSecoesFiltros(void) {
     secLista(secBotoes(ids, nomes, 1));
     secTopo(i18n("Adicionar critério"), kSortScopes[subScopeIdx], NULL, 0, i18n("Rascunho"));
   } else if (subModo == SUB_FILTROS_PROXY) {
-    int forced = isProxyForced();
+    int forced = isProxyFieldForced("proxy.enabled");
     int pEn = editReadBool("proxy.enabled", 0); char pId[48]; editReadStr("proxy.id", pId, sizeof pId, "mediaflow");
     SecLinha *e0 = secAdd(0, "Proxy", forced ? "aj_lock" : "aj_power", NULL, "proxy.enabled",
                           forced ? i18n("Bloqueado pela instância (proxy.forced)") : i18n("Rascunho"));
     e0->tipo = SV_SELO; e0->on = pEn; snprintf(e0->val, sizeof e0->val, "%s", i18n(pEn ? "Ativado" : "Desligado"));
-    secAdd(1, "Proxy", forced ? "aj_lock" : "aj_network", NULL, "proxy.id", pId)->tipo = SV_SETA;
-    secAdd(2, "Proxy", "aj_lock", NULL, "proxy.url", editHasNonEmptyPath("proxy.url") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
-    secAdd(3, "Proxy", "aj_lock", NULL, "proxy.credentials", editHasNonEmptyPath("proxy.credentials") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(1, "Proxy", isProxyFieldForced("proxy.id") ? "aj_lock" : "aj_network", NULL, "proxy.id", pId)->tipo = SV_SETA;
+    secAdd(2, "Proxy", "aj_lock", NULL, "proxy.url",
+           isProxyFieldForced("proxy.url") ? i18n("Bloqueado pela instância (proxy.forced)") :
+           editHasNonEmptyPath("proxy.url") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(3, "Proxy", "aj_lock", NULL, "proxy.credentials",
+           isProxyFieldForced("proxy.credentials") ? i18n("Bloqueado pela instância (proxy.forced)") :
+           editHasNonEmptyPath("proxy.credentials") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
     int ids[] = {4}; const char *nomes[] = {i18n("Voltar")};
     secLista(secBotoes(ids, nomes, 1));
     secTopo("Proxy", forced ? i18n("Obrigatório") : pId, forced ? aioWarn : pEn ? aioOk : NULL, 0,
@@ -2178,9 +2439,12 @@ static void subSecoesCatalogosSaude(void) {
     int rows = hr ? hr->count : 1;
     if (hr) {
       for (int i = 0; i < hr->count; i++) {
-        snprintf(tmp, sizeof tmp, "%.20s · %.0f ms · %.140s", hr->items[i].status, hr->items[i].elapsedMs, hr->items[i].message);
+        if (hr->items[i].elapsedMs >= 0)
+          snprintf(tmp, sizeof tmp, "%.20s · %.0f ms · %.140s", hr->items[i].status, hr->items[i].elapsedMs, hr->items[i].message);
+        else
+          snprintf(tmp, sizeof tmp, "%.20s · %.140s", hr->items[i].status, hr->items[i].message);
         SecLinha *e = secAdd(i, i18n("Teste de saúde"), NULL, NULL, hr->items[i].name, tmp);
-        e->ponto = hr->items[i].ok ? 1 : 2;
+        e->ponto = hr->items[i].ok ? 1 : !strcmp(hr->items[i].status, "uncertain") ? 4 : 2;
       }
       snprintf(tmp, sizeof tmp, "%d OK · %d %s · %.0f ms", hr->passed, hr->failed, i18n("Falhas"), hr->totalMs);
     } else {
@@ -2193,6 +2457,15 @@ static void subSecoesCatalogosSaude(void) {
     if (hr) {
       char n[24]; snprintf(n, sizeof n, "%d/%d", hr->passed, hr->count);
       secFato("OK", n, hr->failed == 0 ? aioOk : aioWarn);
+      if (hr->usenet.status == AIO_USENET_BRIDGE_OK) {
+        secFato("Usenet", hr->usenet.bridges[0] ? hr->usenet.bridges : "OK", aioOk);
+      } else if (hr->usenet.status == AIO_USENET_UNCERTAIN) {
+        secFato("Usenet", hr->usenet.bridges[0] ? hr->usenet.bridges : i18n("Aviso"), aioWarn);
+        if (hr->usenet.summary[0]) secTexto(hr->usenet.summary, secFY, 4);
+      } else if (hr->usenet.status == AIO_USENET_NO_BRIDGE) {
+        secFato("Usenet", hr->usenet.indexers[0] ? hr->usenet.indexers : "!", aioErr);
+        if (hr->usenet.summary[0]) secTexto(hr->usenet.summary, secFY, 4);
+      }
     }
   }
 }
@@ -2225,7 +2498,7 @@ static void subSecoesAvancado(void) {
     }
   } else if (subModo == SUB_AV_SYNC_LIST) {
     const char *ap = syncListPath(subGrupo);
-    int isPx = subGrupo >= 100, forced = isPx && isProxyForced();
+    int isPx = subGrupo >= 100, forced = isPx && isProxyFieldForced(ap);
     char items[64][96]; int cnt = readStrArrItems(ap, items, 64);
     for (int i = 0; i < cnt; i++) {
       secAdd(i, syncListLabel(subGrupo), forced ? "aj_lock" : "aj_trash-2", NULL, items[i],
@@ -2275,7 +2548,14 @@ static void subSecoesAvancado(void) {
       secTopo(gNome, NULL, NULL, 0, gs[subIdx].condition);
     } else secLista(1008);
   } else if (subModo == SUB_AV_PROXY) {
-    int forced = isProxyForced();
+    int forced = isProxyFieldForced("proxy.enabled");
+    int idForced = isProxyFieldForced("proxy.id");
+    int urlForced = isProxyFieldForced("proxy.url");
+    int publicUrlForced = isProxyFieldForced("proxy.publicUrl");
+    int credentialsForced = isProxyFieldForced("proxy.credentials");
+    int publicIpForced = isProxyFieldForced("proxy.publicIp");
+    int servicesForced = isProxyFieldForced("proxy.proxiedServices");
+    int addonsForced = isProxyFieldForced("proxy.proxiedAddons");
     int pEn = editReadBool("proxy.enabled", 0);
     char pId[48], pIp[64];
     editReadStr("proxy.id", pId, sizeof pId, "mediaflow");
@@ -2283,16 +2563,22 @@ static void subSecoesAvancado(void) {
     SecLinha *e0 = secAdd(0, "Proxy", forced ? "aj_lock" : "aj_power", NULL, "proxy.enabled",
                           forced ? i18n("Bloqueado pela instância (proxy.forced)") : i18n("Rascunho"));
     e0->tipo = SV_SELO; e0->on = pEn; snprintf(e0->val, sizeof e0->val, "%s", i18n(pEn ? "Ativado" : "Desligado"));
-    secAdd(1, "Proxy", forced ? "aj_lock" : "aj_network", NULL, "proxy.id", pId)->tipo = SV_SETA;
-    secAdd(2, "Proxy", "aj_lock", NULL, "proxy.url", editHasNonEmptyPath("proxy.url") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
-    secAdd(3, "Proxy", "aj_lock", NULL, "proxy.publicUrl", editHasNonEmptyPath("proxy.publicUrl") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
-    secAdd(4, "Proxy", "aj_lock", NULL, "proxy.credentials", editHasNonEmptyPath("proxy.credentials") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
-    secAdd(5, "Proxy", forced ? "aj_lock" : "aj_server", NULL, "proxy.publicIp", pIp[0] ? pIp : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(1, "Proxy", idForced ? "aj_lock" : "aj_network", NULL, "proxy.id", pId)->tipo = SV_SETA;
+    secAdd(2, "Proxy", "aj_lock", NULL, "proxy.url",
+           urlForced ? i18n("Bloqueado pela instância (proxy.forced)") :
+           editHasNonEmptyPath("proxy.url") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(3, "Proxy", "aj_lock", NULL, "proxy.publicUrl",
+           publicUrlForced ? i18n("Bloqueado pela instância (proxy.forced)") :
+           editHasNonEmptyPath("proxy.publicUrl") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(4, "Proxy", "aj_lock", NULL, "proxy.credentials",
+           credentialsForced ? i18n("Bloqueado pela instância (proxy.forced)") :
+           editHasNonEmptyPath("proxy.credentials") ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+    secAdd(5, "Proxy", publicIpForced ? "aj_lock" : "aj_server", NULL, "proxy.publicIp", pIp[0] ? pIp : i18n("Não informado"))->tipo = SV_SETA;
     char sN[32], aN[32];
     snprintf(sN, sizeof sN, "%d %s", editArrCount("proxy.proxiedServices"), i18n("itens"));
     snprintf(aN, sizeof aN, "%d %s", editArrCount("proxy.proxiedAddons"), i18n("itens"));
-    secAdd(6, "Proxy", "aj_database", NULL, "proxy.proxiedServices", sN)->tipo = SV_SETA;
-    secAdd(7, "Proxy", "aj_puzzle", NULL, "proxy.proxiedAddons", aN)->tipo = SV_SETA;
+    secAdd(6, "Proxy", servicesForced ? "aj_lock" : "aj_database", NULL, "proxy.proxiedServices", sN)->tipo = SV_SETA;
+    secAdd(7, "Proxy", addonsForced ? "aj_lock" : "aj_puzzle", NULL, "proxy.proxiedAddons", aN)->tipo = SV_SETA;
     int ids[] = {8}; const char *nomes[] = {i18n("Voltar")};
     secLista(secBotoes(ids, nomes, 1));
     secTopo("Proxy", forced ? i18n("Obrigatório") : pId, forced ? aioWarn : pEn ? aioOk : NULL, 0,

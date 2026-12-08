@@ -1,7 +1,7 @@
 // FAROLCOMPOR — compositor remoto FarolCena v1 (PLANO-GOSTO §5.3, §5.4, issue 52).
 //
 // Consulta POST /v1/farol/compor em fio proprio (prazo rigido de 6 s, cancelavel
-// em < 300 ms, sem SDL nem _Thread_local), valida a resposta contra o contrato
+// em < 300 ms, sem SDL nem armazenamento por thread), valida a resposta contra o contrato
 // estrito FarolCena v1 (`farolpeca_ler` <= 8 KB, vinculacao `c<n>`->candidato e
 // resolucao de referencias), aplica privacidade/supressao e ADOTA somente no fio
 // principal (`farolcompor_passo()`), com cache por perfil de 24 h em

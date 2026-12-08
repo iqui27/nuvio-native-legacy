@@ -20,6 +20,7 @@
 #include "salvos.h"
 #include "perfis.h"
 #include "seguro.h"
+#include "sensepolitica.h"
 #include "idioma.h"
 #include "mapa.h"
 #include <pthread.h>
@@ -28,9 +29,21 @@
 #include <string.h>
 #include <time.h>
 
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void sensepolitica_atual(SensePoliticaSnap *snap) __attribute__((weak_import));
+extern int sensepolitica_permite(const SensePolitica *p, const CatItem *ci) __attribute__((weak_import));
+extern int sensepolitica_tem_restricao_dura(const SensePolitica *p) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak sensepolitica_atual
+#pragma weak sensepolitica_permite
+#pragma weak sensepolitica_tem_restricao_dura
+#endif
+
 #ifndef NV_FAROLDICA_PURO
 #include "ajustes.h"
 #include "text.h"
+#include "focoprof.h"
+#include "ponteiro.h"
 #include <math.h>
 #endif
 
@@ -88,6 +101,10 @@ static int perfilAtivo(void) {
 
 static void bumpGeracao(void) {
   __atomic_add_fetch(&dicaGeracao, 1u, __ATOMIC_ACQ_REL);
+}
+
+void faroldica_regras_atualizadas(void) {
+  bumpGeracao();
 }
 
 unsigned faroldica_geracao(void) {
@@ -485,6 +502,17 @@ static int resolverAlvo(int perfil, const FarolPeca *pc,
   return 1;
 }
 
+static int alvoPermitido(const FarolDica *d) {
+  SensePoliticaSnap snap;
+  CatItem ci;
+  if (!d->alvo[0] || !sensepolitica_atual || !sensepolitica_permite ||
+      !sensepolitica_tem_restricao_dura) return 1;
+  sensepolitica_atual(&snap);
+  if (!sensepolitica_tem_restricao_dura(&snap.pol)) return 1;
+  return cat_copiar_por_id(d->alvo, d->alvoTipo, &ci) &&
+         sensepolitica_permite(&snap.pol, &ci);
+}
+
 // ------------------------------------------------ adocao a partir da cena --
 static int adotarPecaDica(const FarolCena *cena, const FarolPeca *pc,
                           int nCand, const char *const *candImdb,
@@ -537,6 +565,7 @@ static int adotarPecaDica(const FarolCena *cena, const FarolPeca *pc,
       return 0;
   }
 
+  if (!alvoPermitido(&nova)) return 0;
   nova.ativa = 1;
   cotaRegistrar(perfil, dia, nova.id);
 
@@ -549,6 +578,24 @@ static int adotarPecaDica(const FarolCena *cena, const FarolPeca *pc,
   return 1;
 }
 
+int faroldica_adotar_cena(const FarolCena *cena, int nCand,
+                          const char *const *candImdb,
+                          const char *const *candTipo,
+                          const char *const *candTitulo) {
+  int p, perfil, dia;
+  if (!cena || cena->nPecas <= 0) return 0;
+  if (!farolsinal_recomendar() || seguro_perfil_ativo()) return 0;
+  perfil = perfilAtivo();
+  dia = diaDe(agoraS());
+  for (p = 0; p < cena->nPecas; p++) {
+    if (cena->pecas[p].tipo != FP_DICA) continue;
+    if (adotarPecaDica(cena, &cena->pecas[p], nCand, candImdb, candTipo,
+                       candTitulo, perfil, dia))
+      return 1;
+  }
+  return 0;
+}
+
 int faroldica_adotar_cena_json(const char *json, int nCand,
                                const char *const *candImdb,
                                const char *const *candTipo,
@@ -557,20 +604,12 @@ int faroldica_adotar_cena_json(const char *json, int nCand,
   // 26 KB cabe folgado no fio principal/teste; no caminho de preparar() fica
   // sob travaCompor ou no chamador.
   FarolCena cena;
-  int rc, p, perfil, dia;
+  int rc;
   if (!json || !json[0]) return 0;
   if (!farolsinal_recomendar() || seguro_perfil_ativo()) return 0;
-  perfil = perfilAtivo();
-  dia = diaDe(agoraS());
   rc = farolpeca_ler(&cena, json, nCand);
   if (rc <= 0) return 0;
-  for (p = 0; p < cena.nPecas; p++) {
-    if (cena.pecas[p].tipo != FP_DICA) continue;
-    if (adotarPecaDica(&cena, &cena.pecas[p], nCand, candImdb, candTipo,
-                       candTitulo, perfil, dia))
-      return 1;
-  }
-  return 0;
+  return faroldica_adotar_cena(&cena, nCand, candImdb, candTipo, candTitulo);
 }
 
 int faroldica_adotar_fatos(const FarolDicaFato *fatos, int nFatos,
@@ -578,6 +617,7 @@ int faroldica_adotar_fatos(const FarolDicaFato *fatos, int nFatos,
   FarolDicaFato elig[FD_FATOS_MAX];
   FarolGosto gFake;
   FarolCenaCtx ctx;
+  FarolCena cena;
   char json[FAROL_CENA_MAX + 1];
   int i, nElig = 0, perfil, dia;
   long long agora;
@@ -611,8 +651,22 @@ int faroldica_adotar_fatos(const FarolDicaFato *fatos, int nFatos,
   ctx.perfil = perfil;
   ctx.feita = agora;
   ctx.valeS = 86400;
-  if (farolcena_home(json, sizeof json, &ctx, elig, nElig) <= 0) return 0;
-  return faroldica_adotar_cena_json(json, 0, NULL, NULL, NULL);
+  while (nElig > 0) {
+    if (farolcena_home(json, sizeof json, &ctx, elig, nElig) <= 0 ||
+        farolpeca_ler(&cena, json, 0) <= 0 ||
+        cena.nPecas != 1 || cena.pecas[0].tipo != FP_DICA)
+      return 0;
+    if (faroldica_adotar_cena(&cena, 0, NULL, NULL, NULL)) return 1;
+
+    // A cota so e registrada na adocao; se a dica foi barrada, tenta
+    // as demais na mesma ordem de prioridade da cena.
+    for (i = 0; i < nElig; i++)
+      if (!strcmp(elig[i].id, cena.pecas[0].u.dica.id)) break;
+    if (i == nElig) return 0;
+    nElig--;
+    memmove(&elig[i], &elig[i + 1], (size_t)(nElig - i) * sizeof elig[0]);
+  }
+  return 0;
 }
 
 // -------------------------------------------- coleta de fatos locais -------
@@ -652,10 +706,19 @@ static void fmtDuracao(int min, char *dst, size_t cap) {
 }
 
 static void fmtTempoDias(long dd, char *dst, size_t cap) {
-  if (dd < 14)       snprintf(dst, cap, "%ldd", dd > 0 ? dd : 1);
-  else if (dd < 63)  snprintf(dst, cap, "%ldw", dd / 7);
-  else if (dd < 730) snprintf(dst, cap, "%ldM", dd / 30);
-  else               snprintf(dst, cap, "%ldy", dd / 365);
+  if (dd < 14) {
+    int v = dd > 0 ? (int)dd : 1;
+    snprintf(dst, cap, v == 1 ? i18n("1 dia") : i18n("%d dias"), v);
+  } else if (dd < 63) {
+    int v = (int)(dd / 7);
+    snprintf(dst, cap, v == 1 ? i18n("1 semana") : i18n("%d semanas"), v);
+  } else if (dd < 730) {
+    int v = (int)(dd / 30);
+    snprintf(dst, cap, v == 1 ? i18n("1 mês") : i18n("%d meses"), v);
+  } else {
+    int v = (int)(dd / 365);
+    snprintf(dst, cap, v == 1 ? i18n("1 ano") : i18n("%d anos"), v);
+  }
 }
 
 int faroldica_preparar(void) {
@@ -878,6 +941,7 @@ int faroldica_atual(FarolDica *out) {
     bumpGeracao();
     return 0;
   }
+  if (!alvoPermitido(&snap)) return 0;
   if (out) *out = snap;
   return 1;
 }
@@ -996,6 +1060,7 @@ FarolDicaExec faroldica_executar(const FarolDica *d) {
   if (d->perfil != perfilAtivo() || d->dia != diaDe(agoraS())) return res;
   if (faroldica_dispensada(d->id)) return res;
   if (!faroldica_acao_disponivel(d->acao)) return res;
+  if (!alvoPermitido(d)) return res;
 
   switch (d->acao) {
     case FP_ACAO_ABRIR: {
@@ -1157,6 +1222,9 @@ void faroldica_desenhar(const FarolDica *d, GfxRect r, float raio,
                                  : (foco < 0.0f ? 0.0f : (foco > 1.0f ? 1.0f : foco)))
                      : 0.0f;
 
+  // Elevacao por tras do cartao (#852) antes do vidro.
+  if (kFoco > 0.01f) gfx_vidro_elevacao(r, kFoco, alpha);
+
   // Superficie --ilha (ALMA 4): vidro frio ou solido #121316 sem FBO extra.
   gfx_vidro_ou_solido(r, raio, GFX_VIDRO_DENS, alpha,
                       0.071f, 0.075f, 0.086f, 0.94f * alpha);
@@ -1164,59 +1232,71 @@ void faroldica_desenhar(const FarolDica *d, GfxRect r, float raio,
   // Luz suave no canto superior no acento (assinatura Glass 2.1 do Farol).
   gfx_cor(r, raio, ar, ag, ab, (0.06f + 0.08f * kFoco) * alpha);
 
-  // Borda sutil em repouso; anel branco/acento quando focavel e focado.
-  gfx_anel(r, raio, 1.5f, 1.0f, 1.0f, 1.0f, (0.10f + 0.14f * kFoco) * alpha);
-  if (kFoco > 0.01f)
-    gfx_anel(r, raio, 3.0f, ar, ag, ab, 0.85f * kFoco * alpha);
+  // Borda sutil 1px em repouso; desktop recebe anel de acento apenas sob teclado.
+  gfx_anel(r, raio, 1.0f, 1.0f, 1.0f, 1.0f, 0.12f * alpha);
+  if (kFoco > 0.01f && layout_desktop_ativo() && !ponteiro_mouse())
+    foco_anel(r, raio, kFoco, alpha);
 
-  pad = fmaxf(14.0f, r.w * 0.08f);
-  innerW = r.w - pad * 2.0f;
-  if (innerW <= 16.0f) return;
-
-  // Cabecalho: ponto de luz de 10 px (PONTO_ENQ, ALMA 4) + "Farol" + icone.
-  y = r.y + pad;
   {
-    TxtLinha lt = txt_linha_corta(TXT_MINI, i18n(FT_NOME),
-                                  243, 242, 239, 255, innerW - 36.0f);
-    float cy = y + lt.h * 0.5f;
-    gfx_cor((GfxRect){ r.x + pad, cy - 5.0f, 10.0f, 10.0f }, 5.0f,
-            ar, ag, ab, (0.85f + 0.15f * kFoco) * alpha);
-    txt_desenhar_alpha(lt, r.x + pad + 16.0f, y, 0.92f * alpha);
-    if (d->icone[0]) {
-      float isz = 18.0f;
-      gfx_icone((GfxRect){ r.x + r.w - pad - isz, cy - isz * 0.5f, isz, isz },
-                d->icone, ar, ag, ab, 0.85f * alpha);
+    int horiz = r.w > r.h;
+    pad = horiz ? fminf(18.0f, fmaxf(12.0f, r.h * 0.08f)) : fmaxf(14.0f, r.w * 0.08f);
+    innerW = r.w - pad * 2.0f;
+    if (innerW <= 16.0f) return;
+
+    // Cabecalho: ponto de luz de 10 px (PONTO_ENQ, ALMA 4) + "Farol" + icone.
+    y = r.y + pad;
+    {
+      TxtLinha lt = txt_linha_corta(TXT_MINI, i18n(FT_NOME),
+                                    243, 242, 239, 255, innerW - 36.0f);
+      float cy = y + lt.h * 0.5f;
+      gfx_cor((GfxRect){ r.x + pad, cy - 5.0f, 10.0f, 10.0f }, 0.5f,
+              ar, ag, ab, (0.85f + 0.15f * kFoco) * alpha);
+      txt_desenhar_alpha(lt, r.x + pad + 16.0f, y, 0.92f * alpha);
+      if (d->icone[0]) {
+        float isz = 18.0f;
+        gfx_icone((GfxRect){ r.x + r.w - pad - isz, cy - isz * 0.5f, isz, isz },
+                  d->icone, ar, ag, ab, 0.85f * alpha);
+      }
+      y += lt.h + (horiz ? 8.0f : 14.0f);
     }
-    y += lt.h + 14.0f;
-  }
 
-  // Corpo: linha 1 (primaria #F3F2EF) e linha 2 opcional (secundaria).
-  if (d->l1[0] && y < r.y + r.h - pad - 24.0f) {
-    float h1 = txt_bloco_corta(TXT_ILHA_ITEM, d->l1, 243, 242, 239,
-                               r.x + pad, y, innerW, 28.0f, alpha, 3);
-    y += h1 + 8.0f;
-  }
-  if (d->l2[0] && y < r.y + r.h - pad - 36.0f) {
-    txt_bloco_corta(TXT_MINI, d->l2, 168, 173, 181,
-                    r.x + pad, y, innerW, 22.0f, 0.92f * alpha, 2);
-  }
+    // Corpo: modo paisagem compacto (2 linhas + CTA) para nao colidir com a pilula.
+    {
+      float rodH = d->focavel ? (horiz ? 34.0f : 42.0f) : 0.0f;
+      float botLim = r.y + r.h - pad - rodH;
+      if (d->l1[0] && y < botLim - 16.0f) {
+        float h1 = txt_bloco_corta(TXT_ILHA_ITEM, d->l1, 243, 242, 239,
+                                   r.x + pad, y, innerW, horiz ? 22.0f : 28.0f,
+                                   alpha, horiz ? 2 : 3);
+        y += h1 + (horiz ? 4.0f : 8.0f);
+      }
+      if (d->l2[0] && y + 18.0f <= botLim) {
+        txt_bloco_corta(TXT_MINI, d->l2, 168, 173, 181,
+                        r.x + pad, y, innerW, horiz ? 18.0f : 22.0f,
+                        0.92f * alpha, horiz ? 1 : 2);
+      }
+    }
 
-  // Rodape de acao: apenas para cartoes focaveis (acao != FP_ACAO_NADA).
-  if (d->focavel) {
-    rot = (d->acao == FP_ACAO_SALVAR && salvo)
-        ? i18n("Salvo") : faroldica_rotulo_acao(d->acao);
-    if (rot && rot[0]) {
-      TxtLinha la = txt_linha_corta(TXT_MINI, rot, 243, 242, 239, 255,
-                                    innerW - 20.0f);
-      float ph = la.h + 10.0f;
-      float pw = fminf(innerW, la.w + 22.0f);
-      GfxRect pill = { r.x + pad, r.y + r.h - pad - ph, pw, ph };
-      if (kFoco > 0.5f)
-        gfx_cor(pill, 0.5f, ar, ag, ab, 0.92f * alpha);
-      else
-        gfx_cor(pill, 0.5f, 1.0f, 1.0f, 1.0f, 0.14f * alpha);
-      txt_desenhar_alpha(la, pill.x + (pill.w - la.w) * 0.5f,
-                         pill.y + (pill.h - la.h) * 0.5f, alpha);
+    // Rodape de acao: apenas para cartoes focaveis (acao != FP_ACAO_NADA).
+    if (d->focavel) {
+      rot = (d->acao == FP_ACAO_SALVAR && salvo)
+          ? i18n("Salvo") : faroldica_rotulo_acao(d->acao);
+      if (rot && rot[0]) {
+        int tf = kFoco > 0.5f ? ajustes_tinta_foco() : 243;
+        int tg = kFoco > 0.5f ? tf : 242;
+        int tb = kFoco > 0.5f ? tf : 239;
+        TxtLinha la = txt_linha_corta(TXT_MINI, rot, tf, tg, tb, 255,
+                                      innerW - 20.0f);
+        float ph = la.h + (horiz ? 6.0f : 10.0f);
+        float pw = fminf(innerW, la.w + 22.0f);
+        GfxRect pill = { r.x + pad, r.y + r.h - pad - ph, pw, ph };
+        if (kFoco > 0.5f)
+          gfx_cor(pill, 0.5f, ar, ag, ab, 0.92f * alpha);
+        else
+          gfx_cor(pill, 0.5f, 1.0f, 1.0f, 1.0f, 0.14f * alpha);
+        txt_desenhar_alpha(la, pill.x + (pill.w - la.w) * 0.5f,
+                           pill.y + (pill.h - la.h) * 0.5f, alpha);
+      }
     }
   }
 }

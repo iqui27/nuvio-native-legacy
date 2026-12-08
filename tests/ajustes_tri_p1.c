@@ -725,7 +725,13 @@ static void r2TravaInfantil(void) {
   ajustes_abrir_opcao_acao(AJ_DEBRID_RD + 10000, 0);
   ajustes_iniciar(); quadros(10);
   confere(pfTela == PF_BLOQUEIO, "r2: perfil infantil travado abre em PF_BLOQUEIO");
-  confere(!addonguia_aberto() && atomic_load(&adTeste) != 1 && triBuscaAuthOp < 0 && triSheetModo == 0,
+#ifdef AJUSTES_TESTE_DEBRID_LEGADO
+  int debridFechado = atomic_load(&adTeste) != 1;
+#else
+  int debridFechado = !debFolhaOp && !debTesteSlot[DEBRID_RD].fioVivo &&
+                      atomic_load(&debTesteSlot[DEBRID_RD].est) != 1;
+#endif
+  confere(!addonguia_aberto() && debridFechado && triBuscaAuthOp < 0 && triSheetModo == 0,
           "r2: Spotlight AJ_DEBRID_RD+10000 no perfil travado nao abre AG_CONECTAR, teste, folha nem autorizacao");
   triBuscaAuthOp = AJ_DEBRID_RD; triBuscaAuthSub = 1;
   triBuscaAutorizarExecutar(); quadros(4);

@@ -20,7 +20,7 @@ fi
 # nasceu. A lista e escrita a mao, entao ela nao acompanha sozinha: o teste
 # ficou sem linkar ("_fil_unir referenced from _sincronizarFileiras") e o
 # script morria antes de rodar um caso sequer.
-cc ${flags[@]+"${flags[@]}"} src/catalogo.c src/progresso.c src/focus.c src/ajustes.c src/posterprov.c src/redeurl.c src/colecoes.c src/js.c src/catordem.c src/fileiras.c src/homefil.c src/artehero.c src/homem6.c src/corviva.c tests/home_tex_duble.c src/cwordem.c src/cwretido.c src/curadoria.c src/buscanorm.c tests/home_layout.c tests/amigosfil_stub.c tests/home_boundary_stub.c \
+cc ${flags[@]+"${flags[@]}"} src/catalogo.c src/progresso.c src/focus.c src/ajustes.c src/fontefalha.c src/posterprov.c src/redeurl.c src/colecoes.c src/js.c src/catordem.c src/fileiras.c src/homefil.c src/artehero.c src/homem6.c src/corviva.c tests/home_tex_duble.c src/cwordem.c src/cwretido.c src/curadoria.c src/buscanorm.c tests/home_layout.c tests/amigosfil_stub.c tests/dados_ler_estado_stub.c tests/home_boundary_stub.c \
   -Isrc -o ${TMPDIR:-/tmp}/nuvio-home-tests -O1 -g -ffunction-sections -fdata-sections \
   -DCURADORIA_TESTE -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -Wno-deprecated-declarations -Wno-macro-redefined ${libs[@]+"${libs[@]}"}

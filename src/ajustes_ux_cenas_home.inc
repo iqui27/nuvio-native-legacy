@@ -617,7 +617,8 @@ static void ajcHVidroPainel(float x, float y, float w, float h, float opac, int 
   ajc_barras(px + 16, py + 38, pw * 0.8f, 2, 1);
 }
 static void ajcHVidro(int op) {
-  int on = ajcLig(AJ_VIDRO) > 0.5f, lado;
+  (void)op;
+  int on = ajcVidro() > 0.5f, lado;
   float o = 0.6f + 0.08f * ajcValor(AJ_VIDRO_OPAC);
   for (lado = 0; lado < 2; lado++) {
     float x = 24 + lado * 312;

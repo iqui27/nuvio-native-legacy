@@ -152,17 +152,33 @@ int legendasui_cand_secundaria_ok(const LegUiCand *c) {
 // --- the live snapshot -------------------------------------------------------------
 static LegUiCand cand[LEGUI_MAX_CAND];
 static int nCand;
+static int capOk, capCanal;
+static uint64_t capVersao, capEmb, candVersao;
 
 static int nEmbVivo(void) { int n = video_n_legenda(); return n > NV_FAIXA_MAX ? NV_FAIXA_MAX : n < 0 ? 0 : n; }
 static void capturar(void) {
   const VideoFaixa *emb[NV_FAIXA_MAX];
   Legenda *add = NULL;
-  int nE = nEmbVivo(), nA = 0, i;
-  for (i = 0; i < nE; i++) emb[i] = video_legenda(i);
+  int nE = nEmbVivo(), nA = 0, i, canal = player_id_canal()[0] != 0;
+  uint64_t versao = canal ? 0 : addons_legendas_versao();
+  uint64_t h = 14695981039346656037ULL ^ (uint64_t)nE;
+  // Embedded tracks may change in place after the MKV probe, even at the same count.
+  for (i = 0; i < nE; i++) {
+    const VideoFaixa *f = emb[i] = video_legenda(i);
+    h = (h ^ (f != NULL)) * 1099511628211ULL;
+    if (!f) continue;
+    h = (h ^ (unsigned)f->numero) * 1099511628211ULL;
+    h = (h ^ (unsigned)f->tipoLeg) * 1099511628211ULL;
+    h = (h ^ (unsigned)f->letreiro) * 1099511628211ULL;
+    h = fnv(fnv(fnv(fnv(h, f->idioma), f->rotulo), f->nome), f->codec);
+  }
+  if (capOk && canal == capCanal && versao == capVersao && h == capEmb) return;
   // Live channels have no addon subtitles (faixas.c, tests/faixas_canal).
-  if (!player_id_canal()[0] && (add = malloc(sizeof *add * LEG_MAX)))
+  if (!canal && (add = malloc(sizeof *add * LEG_MAX)))
     nA = addons_legendas_copiar(add, LEG_MAX, NULL, NULL);
   nCand = legendasui_montar(emb, nE, add, nA, cand, LEGUI_MAX_CAND);
+  capOk = canal || add != NULL; capCanal = canal; capVersao = versao; capEmb = h;
+  candVersao++;
   free(add);
 }
 
@@ -289,20 +305,10 @@ static int recomendada(const char *pref, int secundaria) {
 static uint64_t recHashStr(uint64_t h, const char *s) { while (*s) h = h * 33u + (unsigned char)*s++; return h; }
 static uint64_t recAssinatura(void) {
   uint64_t h = 5381u;
-  int i;
   h = recHashStr(h, prefLinha(0)); h = recHashStr(h, prefLinha(1));
   h = recHashStr(h, legauto_midia(video_url_atual()));
   h = h * 33u + (uint64_t)(ajustes_legenda_evitar_sdh() ? 1 : 0);
-  h = h * 33u + (uint64_t)nCand;
-  for (i = 0; i < nCand; i++) {
-    h = h * 33u + (uint64_t)(cand[i].embutida ? 1 : 0) * 3u + (uint64_t)(cand[i].tipo + 1);
-    h = recHashStr(h, cand[i].idioma); h = recHashStr(h, cand[i].id);
-    if (!cand[i].embutida) {
-      h = recHashStr(h, cand[i].leg.url); h = recHashStr(h, cand[i].leg.arquivo);
-      h = recHashStr(h, cand[i].formato);
-    }
-  }
-  return h;
+  return h * 33u + candVersao;
 }
 static int recP = -2, recQ = -2;   // cache de montarLinhas; -2 = nunca calculado
 static uint64_t recAssin;

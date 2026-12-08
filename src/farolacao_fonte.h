@@ -39,6 +39,10 @@ typedef struct {
   unsigned char ok;     // 1 = o automatico poderia tocar (fora do auto = 0)
   unsigned char dv;
   unsigned char dts;
+  unsigned char hdr;
+  unsigned char hevc;
+  unsigned char av1;
+  unsigned char mkv;
 } FarolFonteLinha;
 
 typedef struct { int outra, menor, semDv, semDts; } FarolFonteElegib;

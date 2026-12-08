@@ -9,7 +9,7 @@
 // cobre o arquivo inteiro e, sem a linha, o fio rele ate um prazo — e o
 // proximo iniciar() recoleta em vez de congelar a leitura sem [tv].
 //
-// Modulo puro: sem SDL, sem rede, sem dados.h, sem _Thread_local (seguro no
+// Modulo puro: sem SDL, sem rede, sem dados.h, sem armazenamento por thread (seguro no
 // carregador ELF proprio do TPK40). Depende apenas de farolredator.h para a
 // escrita no JSON por lista branca.
 #ifndef NV_FAROLPERFIL_H

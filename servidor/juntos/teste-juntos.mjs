@@ -97,7 +97,7 @@ class Par {
       const w = { f, ok };
       this.esperas.push(w);
       setTimeout(() => erro(new Error(`${this.nome}: tempo esgotado esperando ${String(f).slice(0, 90)}; ` +
-        `chegou: ${this.caixa.map((m) => m.t + (m.k ? ":" + m.k : "")).join(",")}`)), ms);
+        `chegou: ${this.caixa.map((m) => m.t).join(",")}`)), ms);
     });
   }
   limpar() { this.caixa = []; }
@@ -167,11 +167,12 @@ test("tres TVs com rede ruim e relogios errados: depois do play agendado, todas 
   for (const p of [h, r, f]) p.mandar({ t: "ola", plat: "mac", nivel: "A", rtt: p.rtt });
   for (const p of [h, r, f]) p.mandar({ t: "estado", st: "pronto" });
   await dorme(800);
-  r.mandar({ t: "cmd", op: "comecar", seqBase: r.sala.seq });
+  h.mandar({ t: "cmd", op: "comecar", seqBase: h.sala.seq });
   await Promise.all([h, r, f].map((p) => p.esperar((m) => m.t === "sala" && m.rel.estado === "tocando")));
   // O t0 tem de estar no futuro para quem tem a pior rede tambem.
   assert.ok(r.sala.rel.t0 > Date.now() - 50, "t0 do play agendado ja passou");
-  await dorme(1500);
+  // O lobby agenda três segundos de contagem. Amostra depois do t0 da sala.
+  await dorme(Math.max(0, h.sala.rel.t0 - (h.agora() + h.offset)) + 650);
   const pos = [h, r, f].map((p) => p.posAlvo());
   const spread = (Math.max(...pos) - Math.min(...pos)) * 1000;
   // Erro do relogio <= rtt/2 da melhor amostra: com 150-300 ms de ida, ~150 ms.

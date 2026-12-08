@@ -6,5 +6,5 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 bin="$(mktemp "${TMPDIR:-/tmp}/nuvio-ordemperfil.XXXXXXXX")"
 dir="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-ordemperfil-dir.XXXXXXXX")"
 trap 'rm -rf "$dir" "$bin"' EXIT
-cc "${flags[@]}" src/fileiras.c tests/ordemperfil.c -o "$bin"
+cc "${flags[@]}" src/fileiras.c tests/dados_ler_estado_stub.c tests/ordemperfil.c -o "$bin"
 NV_T_DIR="$dir" "$bin"

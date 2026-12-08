@@ -17,4 +17,9 @@ int importar_aiom_addons(const char *txt, AddonRemoto *dst, int max);
 // Host of a URL ("" when not a URL). Safe to show.
 void importar_host(const char *url, char *dst, size_t n);
 
+#ifdef AJUSTES_TESTE
+// Hook de teste para sincronizar importações AIO concorrentes sem rede externa.
+void importar_aiom_teste_hook(void (*hook)(int fase));
+#endif
+
 #endif

@@ -836,9 +836,9 @@ static void montar_ws_url_grupo(const char *wsBase, const char *webBase, const c
       copiar_str(base, sizeof base, webBase);
   } else if (JUNTOS_URL[0]) {
     if (strncmp(JUNTOS_URL, "https://", 8) == 0)
-      snprintf(base, sizeof base, "wss://%s", JUNTOS_URL + 8);
+      snprintf(base, sizeof base, "wss://%s", &JUNTOS_URL[8]);
     else if (strncmp(JUNTOS_URL, "http://", 7) == 0)
-      snprintf(base, sizeof base, "ws://%s", JUNTOS_URL + 7);
+      snprintf(base, sizeof base, "ws://%s", &JUNTOS_URL[7]);
     else
       copiar_str(base, sizeof base, JUNTOS_URL);
   }

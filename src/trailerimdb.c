@@ -108,6 +108,19 @@ static int valido(const Entrada *e) {
   // Uma hora de folga: a URL nao pode vencer no meio do trailer.
   return e->respondeu && e->expira > (long)time(NULL) + 3600;
 }
+#ifdef NV_SHOT_HOOKS
+// Capturas: a resposta do IMDb para `imdb` (um MP4 de `alt` linhas), sem rede.
+void trailerimdb_shot_definir(const char *imdb, const char *nome, const char *url, int alt) {
+  Entrada *e;
+  trancar();
+  e = reservar(imdb);
+  e->n = 1; e->alt[0] = alt;
+  snprintf(e->url[0], sizeof e->url[0], "%s", url ? url : "");
+  snprintf(e->nome, sizeof e->nome, "%s", nome ? nome : "");
+  e->respondeu = 1; e->emVoo = 0; e->expira = (long)time(NULL) + 7200;
+  destrancar();
+}
+#endif
 
 // Recolhe todos os MP4 de playbackURLs (uma URL por definicao) em `e`, em
 // ordem decrescente de altura. Devolve a maior altura, 0 sem MP4.

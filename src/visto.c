@@ -193,16 +193,16 @@ static int lancar(Envio *e) {
   return 1;
 }
 
-static VistoOuvinte ouvintes[4];
+static VistoOuvinte ouvintes[8];
 void visto_ao_marcar(VistoOuvinte fn) {
   int i;
-  for (i = 0; i < 4; i++) if (ouvintes[i] == fn) return;
-  for (i = 0; i < 4; i++) if (!ouvintes[i]) { ouvintes[i] = fn; return; }
+  for (i = 0; i < 8; i++) if (ouvintes[i] == fn) return;
+  for (i = 0; i < 8; i++) if (!ouvintes[i]) { ouvintes[i] = fn; return; }
 }
 static void avisar(const char *imdb, const char *tipo, const VistoPar *pares,
                    int n, int visto) {
   int i;
-  for (i = 0; i < 4; i++) if (ouvintes[i]) ouvintes[i](imdb, tipo, pares, n, visto);
+  for (i = 0; i < 8; i++) if (ouvintes[i]) ouvintes[i](imdb, tipo, pares, n, visto);
 }
 
 static void capturarDestinos(Envio *e) { // caller holds the profile opening gate

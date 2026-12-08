@@ -1,6 +1,6 @@
 // Camada de entrada (voz, IME da TV e QR celular) e revisao de frase do Farol
 // (ADENDO-2.1.md #31 e #32). Ver farolvozui.h.
-// Sem _Thread_local, sem printf/log de frase/token/perfil.
+// Sem armazenamento por thread, sem printf/log de frase/token/perfil.
 #include "farolvozui.h"
 #include "farolachaui.h"
 #include "farolbusca.h"

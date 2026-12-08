@@ -134,6 +134,14 @@ static char aviso[200];
 static int espT, espE, espQuem[TRAVA_MEMBROS], espN, espComPin, espTemAmigo;
 static int licPedidaEsp;
 static char espFeedback[180];
+// A IDENTIDADE DA ESPERA aberta pela pagina do titulo: o id do titulo e o ciclo
+// da pagina (detail_ciclo) de quando a trava segurou. "Assistir mesmo assim" so
+// vale para ESSA pagina; a liberacao sai com ela (travaui_pediu_liberacao).
+static char espImdb[64];
+static unsigned espCiclo;
+static int libTem, libT, libE;
+static char libImdb[64];
+static unsigned libCiclo;
 static int pinEstado, pinPos, pinAlvo;
 static char pin[5];
 // O pedido de PIN no fio
@@ -590,6 +598,8 @@ int travaui_abrir_espera(int idxCat, int t, int e) {
     }
   }
   if (!escolhida && ni > 0) escolhida = trava_i(ix[0]);
+  snprintf(espImdb, sizeof espImdb, "%s", ci->imdb);
+  espCiclo = detail_aberto() && detail_indice() == idxCat ? detail_ciclo() : 0;
   espComPin = !espTemAmigo && membrosComPin(com, TRAVA_MEMBROS) > 0;
   comecar(TU_ESPERA);
   linha = R_ACOES; coluna = 0;
@@ -853,20 +863,44 @@ static void conferirPin(void) {
 static void assistirMesmoAssim(void) {
   int alvo, t, e;
   if (sincronizarIdentidade()) { fechar(); return; }
+  // ESPERA DE UMA PAGINA QUE JA NAO E ESTA (outra ficha abriu, ou a mesma em
+  // outro ciclo): libera o episodio da trava, mas nenhum pedido sai para a
+  // pagina de agora — ele tocaria o titulo errado.
+  if (espCiclo && !player_aberto()) {
+    const CatItem *ci = detail_aberto() ? cat_item(detail_indice()) : NULL;
+    if (!ci || detail_ciclo() != espCiclo || strcmp(ci->imdb, espImdb)) {
+      printf("[trava] assistir mesmo assim: a pagina mudou, nada toca (%s T%dE%d)\n", espImdb, espT, espE);
+      fechar();
+      return;
+    }
+  }
   alvo = idx; t = espT; e = espE;
   liberar(serie, t, e);
   printf("[trava] assistir mesmo assim: %s T%dE%d\n", serie, t, e);
   fechar();
   // Dentro do player retoma por travaui_pediu_reproduzir; fora do player,
-  // registra callback/retomada com (idx, t, e) para funcionar tambem fora
-  // do foco da pagina de Detalhe (Home/Continuar, Farol, Sala, Fontes).
+  // registra callback/retomada com (idx, t, e) e a identidade da espera
+  // (id, T/E, ciclo) para funcionar na pagina do titulo e fora dela.
   if (player_aberto()) { retomarIdx = alvo; retomarT = t; retomarE = e; }
   else if (liberarCb) liberarCb(alvo, t, e, liberarCtx);
   else {
     ultimoLibIdx = alvo; ultimoLibT = t; ultimoLibE = e;
-    if (detail_aberto()) detail_pedir_reproduzir();
-    else { foraIdx = alvo; foraT = t; foraE = e; }
+    if (detail_aberto()) {
+      snprintf(libImdb, sizeof libImdb, "%s", espImdb);
+      libT = t; libE = e; libCiclo = espCiclo; libTem = 1;
+      detail_pedir_reproduzir();
+    } else { foraIdx = alvo; foraT = t; foraE = e; }
   }
+}
+int travaui_pediu_liberacao(char *imdb, size_t n, int *t, int *e, unsigned *ciclo) {
+  int v = libTem;
+  libTem = 0;
+  if (!v) return 0;
+  if (imdb && n) snprintf(imdb, n, "%s", libImdb);
+  if (t) *t = libT;
+  if (e) *e = libE;
+  if (ciclo) *ciclo = libCiclo;
+  return 1;
 }
 
 static void abrirPinPara(int destino) {

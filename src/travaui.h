@@ -65,6 +65,10 @@ int  travaui_ultimo_liberado(int *idxCat, int *t, int *e);
 // Optional callback invoked when "Assistir mesmo assim" unlocks outside the player.
 typedef void (*TravaLiberarFn)(int idxCat, int t, int e, void *ctx);
 void travaui_ao_liberar(TravaLiberarFn fn, void *ctx);
+// "Assistir mesmo assim" na espera aberta pela pagina do titulo: o id, T/E e o
+// ciclo da pagina da espera liberada. 1 uma vez (o roteador casa com o pedido
+// que a trava segurou); 0 sem liberacao.
+int  travaui_pediu_liberacao(char *imdb, size_t n, int *t, int *e, unsigned *ciclo);
 // posplay.c: o proximo episodio esta segurado? Se sim, guarda o aviso "Voce
 // alcancou Jerry" para a volta do player e devolve 1 (o cartao nao oferece).
 int  travaui_proximo_segura(const char *imdb, int idxCat, int t, int e);

@@ -73,6 +73,8 @@ typedef struct {
 // Leitura atomica, sem trava: sobe a cada adocao, dispensa ou invalidacao.
 // A Home checa apenas isto + faroldica_dia_atual() por quadro.
 unsigned faroldica_geracao(void);
+// Invalida a copia da Home sem dispensar a dica nem alterar a cota.
+void faroldica_regras_atualizadas(void);
 // Dia corrente (dias desde 1/1/2026) pelo relogio real ou injetado, sem trava
 // nem copia. Permite virar a validade diaria na Home sem mudar a cena.
 int faroldica_dia_atual(void);
@@ -81,8 +83,8 @@ int faroldica_dia_atual(void);
 int faroldica_acao_disponivel(uint8_t acao);
 
 // Copia a dica ativa para `out` se ela vale para o perfil ativo e para o dia
-// atual (e nao foi dispensada). Devolve 1 se ativa, 0 caso contrario (e zera
-// `out`). Chamar somente quando faroldica_geracao() mudou.
+// atual (e nao foi dispensada nem bloqueada pelas regras). Devolve 1 se ativa,
+// 0 caso contrario (e zera `out`). Chamar quando a geracao ou o dia mudarem.
 int faroldica_atual(FarolDica *out);
 
 // 1 = o cartao entra na ordem de foco; 0 = acao == FP_ACAO_NADA (ou inativo).
@@ -107,6 +109,10 @@ int faroldica_adotar_fatos(const FarolDicaFato *fatos, int nFatos, int nivelFrio
 // avisodisp e aplica a cota 1/dia/perfil. `candImdb`/`candTipo`/`candTitulo`
 // podem ser NULL quando nCand == 0 ou todas as refs sao "tt...".
 // Devolve 1 se adotou, 0 caso contrario.
+int faroldica_adotar_cena(const FarolCena *cena, int nCand,
+                          const char *const *candImdb,
+                          const char *const *candTipo,
+                          const char *const *candTitulo);
 int faroldica_adotar_cena_json(const char *json, int nCand,
                                const char *const *candImdb,
                                const char *const *candTipo,

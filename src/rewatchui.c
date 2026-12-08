@@ -18,6 +18,10 @@
 #include "ponteiro.h"
 #include "ilha.h"
 #include "ajustes.h"
+#include "dethero.h"
+#include "okgesto.h"
+#include "detrotulo.h"
+#include "nv_tokens.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -173,4 +177,142 @@ int rewatchui_tocar(char *id,size_t tam,int *t,int *e) {
   snprintf(id,tam,"%s",rwTocarId);
   *t=rwAlvoT; *e=rwAlvoE;
   return 1;
+}
+
+// ---- confirmacao "Play from the beginning?" (vcR3S) -----------------------
+#define RWC_X     560.0f
+#define RWC_Y     330.0f
+#define RWC_W     800.0f
+#define RWC_LEAD  1.4f
+#define RWC_BOTAO_H 64.0f
+#define RWC_TEXTO_LINHAS 3
+// rwcArmado: a tecla fisica (okgesto_id) do OK descido aqui; rwcItem o botao
+// focado nesse KEYDOWN.
+static int rwcAberta, rwcFoco, rwcArmado, rwcItem, rwcPedido, rwcT, rwcE, rwcMin;
+static char rwcKicker[96], rwcRestante[32], rwcAlvo[64];
+
+void rewatchui_confirmar_abrir(const char *alvo, const char *kicker, int restMin, int t, int e) {
+  snprintf(rwcAlvo, sizeof rwcAlvo, "%s", alvo ? alvo : "");
+  snprintf(rwcKicker, sizeof rwcKicker, "%s", kicker ? kicker : "");
+  // Menos de uma hora: as frases com %dmin (en "22m"); uma hora ou mais: a
+  // duracao curta de sempre ("1h05") nas frases com %s.
+  rwcMin = restMin > 0 ? restMin : 0;
+  rwcRestante[0] = 0;
+  if (rwcMin >= 60) desc_duracao_min_curta(rwcMin, rwcRestante, sizeof rwcRestante);
+  rwcT = t; rwcE = e;
+  rwcAberta = 1; rwcFoco = RWC_BOTAO_RECOMECAR; rwcArmado = 0; rwcPedido = RWC_NADA;
+}
+int rewatchui_confirmar_aberta(void) { return rwcAberta; }
+void rewatchui_confirmar_fechar(void) { rwcAberta = rwcArmado = 0; }
+void rewatchui_confirmar_soltar_ok(void) { rwcArmado = 0; }
+int rewatchui_confirmar_foco(void) { return rwcFoco; }
+int rewatchui_confirmar_pedido(void) { int p = rwcPedido; rwcPedido = RWC_NADA; return p; }
+int rewatchui_confirmar_alvo(char *alvo, size_t n, int *t, int *e) {
+  if (alvo && n) snprintf(alvo, n, "%s", rwcAlvo);
+  if (t) *t = rwcT;
+  if (e) *e = rwcE;
+  return rwcAlvo[0] != 0;
+}
+static void rwcEscolher(int botao) {
+  rwcPedido = botao == RWC_BOTAO_RECOMECAR ? RWC_RECOMECAR : RWC_RETOMAR;
+  rewatchui_confirmar_fechar();
+}
+void rewatchui_confirmar_evento(const SDL_Event *ev) {
+  SDL_Keycode k;
+  if (!rwcAberta || (ev->type != SDL_KEYDOWN && ev->type != SDL_KEYUP)) return;
+  k = ev->key.keysym.sym;
+  if (ev->type == SDL_KEYUP) {
+    // So o OK descido aqui conta: o KEYUP do OK que abriu a modal nao escolhe.
+    if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && rwcArmado && okgesto_id(ev) == rwcArmado)
+      rwcEscolher(rwcItem);
+    return;
+  }
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (!ev->key.repeat && !rwcArmado) { rwcArmado = okgesto_id(ev); rwcItem = rwcFoco; }
+  } else if (rwcArmado && (k == SDLK_LEFT || k == SDLK_RIGHT)) return;   // o OK descido segura o botao
+  else if (k == SDLK_LEFT) rwcFoco = det_mover(rwcFoco, RWC_BOTOES, -1);
+  else if (k == SDLK_RIGHT) rwcFoco = det_mover(rwcFoco, RWC_BOTOES, 1);
+  else if (nv_tecla_voltar(ev)) rewatchui_confirmar_fechar();
+}
+static void rwcFocar(int a, int b) { (void)b; if (rwcAberta) rwcFoco = a; }
+static void rwcTocar(int a, int b) { (void)b; if (rwcAberta) rwcEscolher(a); }
+static void rwcFora(int a, int b) { (void)a; (void)b; rewatchui_confirmar_fechar(); }
+
+// As frases da confirmacao (texto e o botao Resume) para o alvo aberto.
+static void rwcTextos(char *texto, size_t nt, char *retomar, size_t nr) {
+  // Serie (tem EPISODIO: T0 e a temporada de especiais, ainda serie) ou filme
+  // (sem episodio), com ou sem o tempo que falta: cada caso tem a sua frase.
+  if (rwcE > 0) {
+    if (rwcMin > 0 && rwcMin < 60)
+      snprintf(texto, nt,
+               i18n("Faltam %dmin. Recomeçar mantém T%d:E%d em Continuar assistindo até você passar do ponto antigo."),
+               rwcMin, rwcT, rwcE);
+    else if (rwcRestante[0])
+      snprintf(texto, nt,
+               i18n("Faltam %s. Recomeçar mantém T%d:E%d em Continuar assistindo até você passar do ponto antigo."),
+               rwcRestante, rwcT, rwcE);
+    else
+      snprintf(texto, nt,
+               i18n("Recomeçar mantém T%d:E%d em Continuar assistindo até você passar do ponto antigo."), rwcT, rwcE);
+  } else if (rwcMin > 0 && rwcMin < 60)
+    snprintf(texto, nt,
+             i18n("Faltam %dmin. Recomeçar mantém este filme em Continuar assistindo até você passar do ponto antigo."),
+             rwcMin);
+  else if (rwcRestante[0])
+    snprintf(texto, nt,
+             i18n("Faltam %s. Recomeçar mantém este filme em Continuar assistindo até você passar do ponto antigo."),
+             rwcRestante);
+  else
+    snprintf(texto, nt, "%s",
+             i18n("Recomeçar mantém este filme em Continuar assistindo até você passar do ponto antigo."));
+  if (rwcMin > 0 && rwcMin < 60) snprintf(retomar, nr, i18n("Retomar · faltam %dmin"), rwcMin);
+  else if (rwcRestante[0]) snprintf(retomar, nr, i18n("Retomar · faltam %s"), rwcRestante);
+  else snprintf(retomar, nr, "%s", i18n("Retomar"));
+}
+int rewatchui_confirmar_texto(char *texto, size_t nt, char *retomar, size_t nr) {
+  if (!rwcAberta) return 0;
+  rwcTextos(texto, nt, retomar, nr);
+  return 1;
+}
+
+void rewatchui_confirmar_desenhar(float a) {
+  const float pad = (float)NV_SP_COLUMNS, gap = (float)NV_SP_ITEMS, in = RWC_W - 2.0f * pad;
+  char texto[384], retomar[96];
+  const char *rot[RWC_BOTOES], *ico[RWC_BOTOES] = { "aj_rotate-ccw", "aj_play" };
+  float hTexto, x, y;
+  GfxRect p;
+  int i;
+  if (!rwcAberta || a <= 0.002f) return;
+  rwcTextos(texto, sizeof texto, retomar, sizeof retomar);
+  rot[RWC_BOTAO_RECOMECAR] = i18n("Recomeçar");
+  rot[RWC_BOTAO_RETOMAR] = retomar;
+  hTexto = dethero_paragrafo(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT, NV_C_GLASS_FG_88, 0, 0, in,
+                             RWC_LEAD, texto, RWC_TEXTO_LINHAS, 0.0f);
+  p.x = RWC_X; p.y = RWC_Y; p.w = RWC_W;
+  p.h = 2.0f * pad + dethero_kicker(0, 0, rwcKicker, 0.0f) + gap +
+        dethero_linha(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT, NV_C_GLASS_FG, 0, 0, in,
+                      i18n("Assistir do começo?"), 0.0f) + gap + hTexto + gap + RWC_BOTAO_H;
+  // Numa camada ampliada (escala de texto) a tela encolhe: centrado na
+  // largura (560 em 1920) e sem passar da margem de baixo.
+  p.x = (NV_TELA_W - p.w) * 0.5f;
+  if (p.y + p.h > NV_TELA_H - (float)NV_SP_COLUMNS) p.y = NV_TELA_H - (float)NV_SP_COLUMNS - p.h;
+  if (p.y < (float)NV_SP_COLUMNS) p.y = (float)NV_SP_COLUMNS;
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, rwcFora, 0, 0);
+  ponteiro_alvo(p.x, p.y, p.w, p.h, NULL, NULL, 0, 0);
+  dethero_veu_modal(a);
+  dethero_painel(p, a);
+  x = p.x + pad; y = p.y + pad;
+  y += dethero_kicker(x, y, rwcKicker, a) + gap;
+  y += dethero_linha(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT, NV_C_GLASS_FG, x, y, in,
+                     i18n("Assistir do começo?"), a) + gap;
+  dethero_paragrafo(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT, NV_C_GLASS_FG_88, x, y, in, RWC_LEAD,
+                    texto, RWC_TEXTO_LINHAS, a);
+  y += hTexto + gap;
+  for (i = 0; i < RWC_BOTOES; i++) {
+    GfxRect r = { x, y, dethero_pilula((GfxRect){ 0 }, ico[i], rot[i], 0.0f, 0.0f), RWC_BOTAO_H };
+    dethero_pilula(r, ico[i], rot[i], i == rwcFoco ? 1.0f : 0.0f, a);
+    ponteiro_alvo(r.x, r.y, r.w, r.h, rwcFocar, rwcTocar, i, 0);
+    x += r.w + gap;
+  }
 }

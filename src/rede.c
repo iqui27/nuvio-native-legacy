@@ -3715,6 +3715,8 @@ static char *rede_baixar_interno3(const char *url, int segundos, long *tam,
     curl_setopt(c, OPT_WRITEFUNCTION, receber);
     curl_setopt(c, OPT_WRITEDATA, &b);
     curl_setopt(c, OPT_FOLLOWLOCATION, (long)1);
+    curl_setopt(c, OPT_MAXREDIRS, (long)5);
+    curl_setopt(c, OPT_REDIR_PROTOCOLS, (long)3 /* CURLPROTO_HTTP | CURLPROTO_HTTPS */);
     opcoesComuns(c, resta);
     // Pedido que leva credencial (Authorization, apikey, token) NO CABECALHO
     // OU NA QUERY: TLS verificado e nenhum redirect — um 3xx reenviaria os

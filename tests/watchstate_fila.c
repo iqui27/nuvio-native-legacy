@@ -82,8 +82,9 @@ int main(void) {
   OK(ws_url("https://a.example/cfg/", &e, url, sizeof url));
   STR(url, "https://a.example/cfg/watch_state/push/series/tt0903747:3:7.json");
   strcpy(e.videoId, "kitsu:42/7 x");
-  OK(ws_url("http://h:7000", &e, url, sizeof url));
-  STR(url, "http://h:7000/watch_state/push/series/kitsu:42%2F7%20x.json");
+  OK(ws_url("http://127.0.0.1:7000", &e, url, sizeof url));
+  STR(url, "http://127.0.0.1:7000/watch_state/push/series/kitsu:42%2F7%20x.json");
+  OK(!ws_url("http://h:7000", &e, url, sizeof url));
   OK(!ws_url("ftp://a", &e, url, sizeof url));
   OK(!ws_url("https://a", &e, url, 20));
 

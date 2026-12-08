@@ -26,61 +26,65 @@ gcc $CFLAGS_BASE -DGRUPO_MOTOR_PURO \
   -lm -o "$OUT_DIR/grupo_onda5_puro"
 ASAN_OPTIONS="detect_leaks=${SANITIZE:-0}" "$OUT_DIR/grupo_onda5_puro"
 
-echo "[3/4] Compilando e rodando suite UI + GLES2 (1920x1080)..."
-JOBS="$(nproc 2>/dev/null || echo 8)"
-export OUT_DIR SDL_CFLAGS SAN_FLAGS CFLAGS_BASE JUNTOS_URL_VAL
-compile_one() {
-  set -e
-  src="$1"
-  base="${src//\//_}"
-  obj="$OUT_DIR/${base%.c}.o"
-  if [ "$src" = "src/grupo.c" ] || [ "$src" = "src/grupoui.c" ]; then
-    gcc $CFLAGS_BASE -DNV_LINUX_DESKTOP -D_GNU_SOURCE -DJUNTOS_URL="\"$JUNTOS_URL_VAL\"" -c "$src" -o "$obj"
-  else
-    gcc -std=gnu99 -O1 -g -w -Isrc $SDL_CFLAGS -DNV_LINUX_DESKTOP -D_GNU_SOURCE -DJUNTOS_URL="\"$JUNTOS_URL_VAL\"" $SAN_FLAGS -c "$src" -o "$obj"
-  fi
-}
-export -f compile_one
+if [ "$(uname -s)" = "Linux" ]; then
+  echo "[3/4] Compilando e rodando suite UI + GLES2 (1920x1080)..."
+  JOBS="$(nproc 2>/dev/null || echo 8)"
+  export OUT_DIR SDL_CFLAGS SAN_FLAGS CFLAGS_BASE JUNTOS_URL_VAL
+  compile_one() {
+    set -e
+    src="$1"
+    base="${src//\//_}"
+    obj="$OUT_DIR/${base%.c}.o"
+    if [ "$src" = "src/grupo.c" ] || [ "$src" = "src/grupoui.c" ]; then
+      gcc $CFLAGS_BASE -DNV_LINUX_DESKTOP -D_GNU_SOURCE -DJUNTOS_URL="\"$JUNTOS_URL_VAL\"" -c "$src" -o "$obj"
+    else
+      gcc -std=gnu99 -O1 -g -w -Isrc $SDL_CFLAGS -DNV_LINUX_DESKTOP -DJUNTOS_URL="\"$JUNTOS_URL_VAL\"" $SAN_FLAGS -c "$src" -o "$obj"
+    fi
+  }
+  export -f compile_one
 
-printf '%s\n' src/*.c src/dts/*.c | grep -v '^src/main\.c$' | \
-  xargs -P "$JOBS" -I{} bash -c 'compile_one "$1"' _ {}
+  printf '%s\n' src/*.c src/dts/*.c | grep -v '^src/main\.c$' | \
+    xargs -P "$JOBS" -I{} bash -c 'compile_one "$1"' _ {}
 
-OBJS=$(printf '%s\n' src/*.c src/dts/*.c | grep -v '^src/main\.c$' | \
-  sed 's/\//_/g; s/\.c$/.o/' | awk -v d="$OUT_DIR" '{print d "/" $0}')
+  OBJS=$(printf '%s\n' src/*.c src/dts/*.c | grep -v '^src/main\.c$' | \
+    sed 's/\//_/g; s/\.c$/.o/' | awk -v d="$OUT_DIR" '{print d "/" $0}')
 
-gcc $CFLAGS_BASE -DNV_LINUX_DESKTOP -D_GNU_SOURCE -DJUNTOS_URL="\"$JUNTOS_URL_VAL\"" -c tests/grupo_onda5.c -o "$OUT_DIR/test_ui.o"
-gcc $SAN_FLAGS "$OUT_DIR/test_ui.o" $OBJS \
-  -lSDL2 -lSDL2_image -lSDL2_ttf -lGLESv2 -lcurl -lcrypto -lssl -lz -lm -lpthread -ldl \
-  -o "$OUT_DIR/grupo_onda5_ui"
+  gcc $CFLAGS_BASE -DNV_LINUX_DESKTOP -D_GNU_SOURCE -DJUNTOS_URL="\"$JUNTOS_URL_VAL\"" -c tests/grupo_onda5.c -o "$OUT_DIR/test_ui.o"
+  gcc $SAN_FLAGS "$OUT_DIR/test_ui.o" $OBJS \
+    -lSDL2 -lSDL2_image -lSDL2_ttf -lGLESv2 -lcurl -lcrypto -lssl -lz -lm -lpthread -ldl \
+    -o "$OUT_DIR/grupo_onda5_ui"
 
-DISP_NUM=98
-for d in 98 97 96 95 94; do
-  if [ ! -e "/tmp/.X11-unix/X$d" ] && [ ! -e "/tmp/.X${d}-lock" ]; then
-    DISP_NUM="$d"
-    break
-  fi
-done
-XVFB_PID=""
-limpar_xvfb() {
-  if [ -n "$XVFB_PID" ]; then
-    kill "$XVFB_PID" 2>/dev/null || true
-    wait "$XVFB_PID" 2>/dev/null || true
-  fi
-}
-trap limpar_xvfb EXIT
+  DISP_NUM=98
+  for d in 98 97 96 95 94; do
+    if [ ! -e "/tmp/.X11-unix/X$d" ] && [ ! -e "/tmp/.X${d}-lock" ]; then
+      DISP_NUM="$d"
+      break
+    fi
+  done
+  XVFB_PID=""
+  limpar_xvfb() {
+    if [ -n "$XVFB_PID" ]; then
+      kill "$XVFB_PID" 2>/dev/null || true
+      wait "$XVFB_PID" 2>/dev/null || true
+    fi
+  }
+  trap limpar_xvfb EXIT
 
-Xvfb ":$DISP_NUM" -screen 0 1920x1080x24 -ac +extension GLX +render -noreset >/tmp/xvfb_grupo.log 2>&1 &
-XVFB_PID="$!"
-for i in $(seq 1 30); do
-  [ -S "/tmp/.X11-unix/X$DISP_NUM" ] && break
-  sleep 0.1
-done
+  Xvfb ":$DISP_NUM" -screen 0 1920x1080x24 -ac +extension GLX +render -noreset >/tmp/xvfb_grupo.log 2>&1 &
+  XVFB_PID="$!"
+  for i in $(seq 1 30); do
+    [ -S "/tmp/.X11-unix/X$DISP_NUM" ] && break
+    sleep 0.1
+  done
 
-DISPLAY=":$DISP_NUM" SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy \
-  LIBGL_ALWAYS_SOFTWARE=1 ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" \
-  "$OUT_DIR/grupo_onda5_ui"
-limpar_xvfb
-trap - EXIT
+  DISPLAY=":$DISP_NUM" SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy \
+    LIBGL_ALWAYS_SOFTWARE=1 ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0}" \
+    "$OUT_DIR/grupo_onda5_ui"
+  limpar_xvfb
+  trap - EXIT
+else
+  echo "[3/4] Pulado fora do Linux ($(uname -s))."
+fi
 
 echo "[4/4] Conferindo ausencia de jargao tecnico na UI..."
 python3 - <<'PY'

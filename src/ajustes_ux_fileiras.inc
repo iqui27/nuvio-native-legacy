@@ -559,10 +559,11 @@ static void ajFilPainel(GfxRect pr, int n, int lim) {
     for (k = 0; k < 2; k++) ajImg(ajArte(AJA_FUNDO, k ? 15 : ajArteFundoN), (GfxRect){ x + 16 + k * 260, y + 24, 250, 140 }, 10, k ? 0.6f : 1);
   } else if (idx >= 0) {
     char k[220], sb[160];
-    const char *cont = fil_linha_conteudo(idx);
+    const char *cont = fil_linha_conteudo(idx), *chIdx = fil_chave(idx);
+    int ehKit = chIdx && (!strncmp(chIdx, "collection_kit_home_", 20) || !strncmp(chIdx, "colpin_kit_", 11));
     int it = fil_linha_itens(idx), tipo = fil_aceita_tipo(idx) ? fil_linha_tipo(idx) : FIL_TIPO_AUTO;
     int len = snprintf(k, sizeof k, "%s", fil_titulo(idx));
-    if (filAba == 1) len = snprintf(k, sizeof k, "%s", i18n(fil_origem_rotulo(fil_linha_origem(idx))));
+    if (filAba == 1) len = snprintf(k, sizeof k, "%s", ehKit ? i18n("Kit de Home") : i18n(fil_origem_rotulo(fil_linha_origem(idx))));
     if (fil_linha_addon(idx)[0]) len += snprintf(k + len, sizeof k - len, " · %s", fil_linha_addon(idx));
     if (cont && cont[0]) len += snprintf(k + len, sizeof k - len, " · %s", i18n(cont));
     if (it >= 0) snprintf(k + len, sizeof k - len, it == 1 ? i18n(" · %d título") : i18n(" · %d títulos"), it);
@@ -572,7 +573,7 @@ static void ajFilPainel(GfxRect pr, int n, int lim) {
       int j;
       TxtLinha l = ajTxtC(TXT_AJ_TIT28, fil_titulo(idx), w);
       txt_desenhar(l, x, y); y += 40;
-      y += ajBloco(TXT_AJ_ESTADO, fil_origem_ajuda(fil_linha_origem(idx)), x, y, w, 27, 0.62f, 3) + 26;
+      y += ajBloco(TXT_AJ_ESTADO, ehKit ? "Grupo de coleções trazido por um Kit de Home local deste perfil. Não altera a sua conta." : fil_origem_ajuda(fil_linha_origem(idx)), x, y, w, 27, 0.62f, 3) + 26;
       ajKickerC("Do catálogo, quando ele já foi lido", x, y, 1, w);
       y += 18 + 14;
       { float pw = (w - 36) / 4.0f, ph = pw * 1.5f;
@@ -594,7 +595,9 @@ static void ajFilPainel(GfxRect pr, int n, int lim) {
       { TxtLinha l = ajTxtC(TXT_AJ_TIT28, t, w); txt_desenhar(l, x, y); y += 40; }
       y += ajBloco(TXT_AJ_ESTADO, frase, x, y, w, 27, 0.62f, 3) + 22;
       // COMO FICA NA HOME: tres titulos da propria fileira na forma escolhida.
-      { int deit = ajFormaDeitada(tipo) || (tipo == FIL_TIPO_AUTO && fil_linha_origem(idx) != FIL_ORIGEM_CATALOGO);
+      { const char *chF = fil_chave(idx);
+        int appDeitada = !strcmp(chF, "continue_watching") || !strcmp(chF, "social_activity");
+        int deit = ajFormaDeitada(tipo) || (tipo == FIL_TIPO_AUTO && appDeitada);
         float fh = 120, fw = deit ? fh * 16.0f / 9.0f : fh * 2.0f / 3.0f, s = fil_tam_escala(fil_linha_tam(idx));
         int j;
         if (filCampo == 3) { fh *= s; fw *= s; }

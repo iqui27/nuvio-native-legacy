@@ -11,7 +11,7 @@ int tvhome_select(const ProgRegistro *records, int count, const CatItem *cards, 
   for (int i = 0; i < count; i++) {
     const ProgRegistro *r = &records[i];
     int newer = 0;
-    if (r->perfil != profile || !isfinite(r->durSeg) || !isfinite(r->posSeg) || r->durSeg < 60) continue;
+    if (r->perfil != profile || !r->tocou || !isfinite(r->durSeg) || !isfinite(r->posSeg) || r->durSeg < 60) continue;
     /* A finished newer episode must suppress an older unfinished episode. */
     for (int j = 0; j < count; j++)
       if (j != i && records[j].perfil == profile && !strcmp(records[j].contentId, r->contentId) &&
@@ -37,9 +37,12 @@ int tvhome_select(const ProgRegistro *records, int count, const CatItem *cards, 
     snprintf(item.id, sizeof item.id, "%s", r->contentId);
     snprintf(item.type, sizeof item.type, "%s", r->tipo);
     snprintf(item.title, sizeof item.title, "%s", c->titulo);
-    snprintf(item.episodeTitle, sizeof item.episodeTitle, "%s", c->nomeEpisodio);
+    if (next || (c->temporada == r->temporada && c->episodio == r->episodio))
+      snprintf(item.episodeTitle, sizeof item.episodeTitle, "%s", c->nomeEpisodio);
     snprintf(item.poster, sizeof item.poster, "%s", c->poster);
-    snprintf(item.backdrop, sizeof item.backdrop, "%s", c->backdrop);
+    const char *bd = c->backdrop[0] ? c->backdrop
+                   : c->backdropTmdb[0] ? c->backdropTmdb : c->backdropCatalogo;
+    snprintf(item.backdrop, sizeof item.backdrop, "%s", bd);
     item.season = next ? c->temporada : r->temporada;
     item.episode = next ? c->episodio : r->episodio;
     item.next = next;
