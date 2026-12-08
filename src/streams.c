@@ -629,7 +629,8 @@ static int motivoForaDoAuto(int i, const FonteFiltroConfig *filtro) {
     return MOT_EXCLUIDA;
   if (i < 0 || i >= n) return MOT_FICA;
   if (!canalFolha && (filtro ? !filtroPermiteStream(filtro, &lista[i]) : !stream_filtro_permite(&lista[i]))) return MOT_FILTRO;
-  if (!lista[i].filtro.naoVod && foraCacheNoAuto(&lista[i])) return MOT_FORA_CACHE;
+  if (stream_nzb_pendente(&lista[i]) ||
+      (!lista[i].filtro.naoVod && foraCacheNoAuto(&lista[i]))) return MOT_FORA_CACHE;
   if (ehInformativa(&lista[i])) return MOT_INFORMATIVA;
   if (incompatOculta(&lista[i]) || excedeDecoder(&lista[i])) return MOT_DECODER;
   if (fontesmortas_idade(&lista[i]) >= 0) return MOT_MORTA;
@@ -828,7 +829,7 @@ static int pedeP2P(const Stream *s) {
 }
 
 static int fonteOferecida(const Stream *s) {
-  return (!pedeP2P(s) || p2p_ativo()) &&
+  return !stream_nzb_pendente(s) && (!pedeP2P(s) || p2p_ativo()) &&
          (s->url[0] || debrid_ativo() || p2p_ativo());
 }
 
@@ -940,7 +941,7 @@ void stream_definir_lista_idade(const Stream *l, int qtd, Uint32 idade) {
   for (i = 0; i < qtd && nova; i++)
     // #505: tambem o notWebReady, que pede P2P — a folha vazia tem de dizer
     // "ligue o P2P", nunca fingir que o addon nao mandou nada.
-    if (!fonteOferecida(&l[i])) contarDescartada(&l[i]);
+    if (!stream_nzb_pendente(&l[i]) && !fonteOferecida(&l[i])) contarDescartada(&l[i]);
   for (i = 0; i < k && nova; i++) { nova[i].selosPacoteVer = 0; filtroCompletar(&nova[i]); filtroEscopo(&nova[i]); }   // os selos saem do fio de fundo (selosAgendar)
   if (nova) dicasDebrid(nova, k);
   pthread_mutex_lock(&verTrava);
@@ -1028,7 +1029,7 @@ void stream_lista_acrescentar(const Stream *l, int qtd, int ordemAddon) {
     }
   if (qtd - k) printf("[fonte] %d fontes indisponiveis descartadas\n", qtd - k);
   for (i = 0; i < qtd; i++)
-    if (!fonteOferecida(&l[i])) contarDescartada(&l[i]);   // #505: idem
+    if (!stream_nzb_pendente(&l[i]) && !fonteOferecida(&l[i])) contarDescartada(&l[i]);   // #505: idem
   if (!k) { free(nova); return; }
   for (i = 0; i < k; i++) { nova[i].selosPacoteVer = 0; filtroCompletar(&nova[i]); filtroEscopo(&nova[i]); }
   // O CARTAO EM FOCO E O QUE FICA PARADO. Guardado pelo indice da lista (que
@@ -2097,6 +2098,7 @@ static int resolverUrl(const char *url, const char *cabecalhos, int segundos,
   const char *vetor[8];
   char copia[512];
   int nc = 0, http = 0;
+  if (stream_url_eh_nzb(url)) return 0;
 #ifdef __EMSCRIPTEN__
   int restrito = 0;
 #endif
@@ -2114,7 +2116,7 @@ static int resolverUrl(const char *url, const char *cabecalhos, int segundos,
   vetor[nc] = NULL;
   // O tipo e o tamanho do corpo vem da MESMA sonda: nenhum pedido a mais.
   if (rede_url_final_tipo(url, segundos, nc ? vetor : NULL, fim, tam, &http,
-                          mime, mimeTam, corpo)) return 1;
+                          mime, mimeTam, corpo)) return !stream_url_eh_nzb(fim);
 #if defined(__EMSCRIPTEN__) && !defined(NV_VIDAA)
   // Fetch status 0 is inconclusive: CORS/TLS in the browser does not prove
   // that the native AVPlay transport cannot open the original URL.
@@ -2141,8 +2143,8 @@ void (*stream_cdn_lembrar)(const char *orig, const char *final, const char *cabe
 void (*stream_foco_demorado)(const Stream *s);
 
 static int verificarUma(int i, Conferencia *c) {
-  char fim[NV_MEDIA_URL_MAX], url[NV_MEDIA_URL_MAX], cab[512], mime[96], addon[sizeof lista->provedor];
-  int fileIdx, ok = 0;
+  char fim[NV_MEDIA_URL_MAX], url[NV_MEDIA_URL_MAX], cab[512], mime[96];
+  int fileIdx, segundos, ok = 0;
   AddonModo modo;
   long corpo = -1;
   char infoHash[48];
@@ -2156,13 +2158,16 @@ static int verificarUma(int i, Conferencia *c) {
     pthread_mutex_unlock(&verTrava);
     return 0;
   }
-  if ((!canalFolha && !filtroPermiteStream(&c->filtro, &lista[i])) || (!lista[i].filtro.naoVod && foraCacheNoAuto(&lista[i])) || incompatOculta(&lista[i]) || excedeDecoder(&lista[i]) || fontesmortas_idade(&lista[i]) >= 0) {
+  if (stream_nzb_pendente(&lista[i]) ||
+      (!canalFolha && !filtroPermiteStream(&c->filtro, &lista[i])) ||
+      (!lista[i].filtro.naoVod && foraCacheNoAuto(&lista[i])) ||
+      incompatOculta(&lista[i]) || excedeDecoder(&lista[i]) || fontesmortas_idade(&lista[i]) >= 0) {
     pthread_mutex_unlock(&verTrava); return 0;
   }
   snprintf(url, sizeof url, "%s", lista[i].url);
   snprintf(cab, sizeof cab, "%s", lista[i].cabecalhos);
   snprintf(infoHash, sizeof infoHash, "%s", lista[i].infoHash);
-  snprintf(addon, sizeof addon, "%s", lista[i].provedor);
+  segundos = stream_usenet_sonda_s(&lista[i]);
   modo = addonmodo_get(lista[i].addonIdentidade);
   fileIdx = lista[i].fileIdx;
   pthread_mutex_unlock(&verTrava);
@@ -2206,21 +2211,20 @@ static int verificarUma(int i, Conferencia *c) {
     // morta. Mesma politica de playlistVazia: sem como conferir, presume viva.
     // Sem tipo/tamanho do corpo ali (mime vazio, corpo -1): naovideo_mime nao pega.
 #ifdef NV_VIDAA
-    int r = rede_url_final_vidaa(url, 10, fim, sizeof fim);
+    int r = rede_url_final_vidaa(url, segundos, fim, sizeof fim);
 #else
-    int r = resolverUrl(url, cab, 10, fim, sizeof fim, mime, sizeof mime, &corpo);
+    int r = resolverUrl(url, cab, segundos, fim, sizeof fim, mime, sizeof mime, &corpo);
 #endif
     if (r < 0) {
       printf("[fonte] %d sem confirmacao (bloqueio de rede na vidaa); presumindo viva\n", i);
       ok = 1;
     } else if (!r) {
       printf("[fonte] %d nao resolveu\n", i);
-    } else if (naovideo_mime(mime, fim, corpo)) {
+    } else if (stream_url_eh_nzb(fim) || naovideo_mime(mime, fim, corpo)) {
       // Linha de aviso do addon (doacao, Discord, "indisponivel"): a URL leva a
       // uma pagina, nao a um video. Fica marcada na folha e o automatico passa
       // para a proxima da ordem da pessoa sem abrir o player.
-      printf("[fonte] nao e video: %s %s\n", addon[0] ? addon : "?",
-             mime[0] ? mime : (corpo >= 0 ? "corpo-minusculo" : "sem-tipo"));
+      printf("[fonte] %d nao e video\n", i);
       fflush(stdout);
       pthread_mutex_lock(&verTrava);
       if (nv_perfil_sessao_atual(c->sessao) && listaGeracao == c->geracao && i < n) {
@@ -2228,7 +2232,7 @@ static int verificarUma(int i, Conferencia *c) {
       }
       pthread_mutex_unlock(&verTrava);
     } else if (enderecoDeAviso(fim)) {
-      printf("[fonte] %d e aviso (%.60s)\n", i, fim);
+      printf("[fonte] %d e aviso\n", i);
     } else if (!nv_perfil_sessao_atual(c->sessao)) { c->abortou = 1;
     } else if (playlistVazia(fim, cab)) {
       printf("[fonte] %d tem playlist vazia (canal fora do ar)\n", i);
@@ -2244,17 +2248,22 @@ static int verificarUma(int i, Conferencia *c) {
 // segue os redirecionamentos com um GET de 64 bytes e recusa o endereco de
 // aviso do debrid e a playlist sem segmento. 5 s e nao 10: quem chama ja esta
 // tocando a URL em paralelo e so quer saber cedo se ela morreu.
-int stream_url_serve(const char *url, const char *cabecalhos) {
+int stream_url_serve_prazo(const char *url, const char *cabecalhos, int prazoS) {
   uint64_t sessao = nv_perfil_sessao_ler();
   char fim[NV_MEDIA_URL_MAX], mime[96];
   long corpo = -1;
+  int segundos = prazoS > 0 ? prazoS : 5;
   if (!url || !*url) return 0;
-  if (!resolverUrl(url, cabecalhos, 5, fim, sizeof fim, mime, sizeof mime, &corpo)) return 0;
+  if (!resolverUrl(url, cabecalhos, segundos, fim, sizeof fim, mime, sizeof mime, &corpo)) return 0;
   if (naovideo_mime(mime, fim, corpo)) return 0;
   if (enderecoDeAviso(fim)) return 0;
   if (playlistVazia(fim, cabecalhos)) return 0;
   if (stream_cdn_lembrar) stream_cdn_lembrar(url, fim, cabecalhos, sessao);
   return 1;
+}
+
+int stream_url_serve(const char *url, const char *cabecalhos) {
+  return stream_url_serve_prazo(url, cabecalhos, 5);
 }
 
 // fonteauto_primeira nao sabe de lista trocada: depois de uma conferencia
@@ -2433,7 +2442,7 @@ int stream_resolver_escolhida(int i, unsigned geracao, char *url, unsigned nu,
   }
   modo = addonmodo_get(lista[i].addonIdentidade);
   if (lista[i].appResolvido && (modo == AM_P2P || modo == AM_DIRETO)) lista[i].url[0] = 0;
-  if (!stream_filtro_permite(&lista[i])) {
+  if (stream_nzb_pendente(&lista[i]) || !stream_filtro_permite(&lista[i])) {
     pthread_mutex_unlock(&verTrava);
     return 0;
   }
@@ -2600,10 +2609,13 @@ static int preferidaValida(void) {
 }
 
 // Fonte pronta no debrid para conferir junto com outras: tem link tocavel, o
-// addon nao a marcou como fora do cache e nao e torrent. Chamada com verTrava.
+// addon nao a marcou como fora do cache e nao e torrent. A ponte Usenet
+// precisa do prazo inteiro da sua sonda, maior que o teto da corrida.
+// Chamada com verTrava.
 static int prontaNoDebrid(int i, void *u) {
   (void)u;
-  return i >= 0 && i < n && lista[i].url[0] && !lista[i].foraCache && !soP2P(&lista[i]);
+  return i >= 0 && i < n && lista[i].url[0] && !lista[i].usenet &&
+         !lista[i].foraCache && !soP2P(&lista[i]);
 }
 
 // A ordem/qualidade continua sendo a das regras de fontes. A politica nova
@@ -2669,6 +2681,7 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
       pref = q; grp[q] = 0;
       excl[q] = incompatOculta(s) || (!primeira && (s->urlP2P || excedeDecoder(s)));
     }
+    if (stream_nzb_pendente(s)) excl[q] = 1;
     rk[q] = fonteregra_ordem_rank(s->provedor);
     if (!excl[q]) livres++;
   }
@@ -2794,7 +2807,7 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escol
       if (!debrid_servico_disponivel(r.servico)) fontefalha_provedor_recusado(sessao, r.servico);
     } else if (s->infoHash[0]) {
       ok = debrid_resolver_cache(s->infoHash, s->fileIdx, resolvida, sizeof resolvida, &fora);
-    } else if (s->url[0] && resolverUrl(s->url, s->cabecalhos, 10, fim, sizeof fim,
+    } else if (s->url[0] && resolverUrl(s->url, s->cabecalhos, stream_usenet_sonda_s(s), fim, sizeof fim,
                                       mime, sizeof mime, &corpo) &&
                !naovideo_mime(mime, fim, corpo) && !enderecoDeAviso(fim) &&
                !playlistVazia(fim, s->cabecalhos)) {
@@ -2834,7 +2847,7 @@ int stream_vod_renovar(const AddonsConsulta *consulta, const char *id, const cha
   int achou = -1;
   for (int i = 0; i < total; i++) {
     const Stream *s = &fontes[i];
-    if (!antiga.addonChave[0] || strcmp(antiga.addonChave, s->addonChave)) continue;
+    if (stream_nzb_pendente(s) || !antiga.addonChave[0] || strcmp(antiga.addonChave, s->addonChave)) continue;
     // A URL is not an identity once its token expires. Require an exact file
     // identity, or an unchanged release label with size/group corroboration.
     int mesmo = antiga.infoHash[0]
@@ -3006,7 +3019,7 @@ StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int pr
   p->fontes = malloc((size_t)total * sizeof *p->fontes);
   if (!p->fontes) goto erro;
   int resolverNativo = debrid_ativo() || p2p_ativo(), preferidaNormal = -1;
-  for (int i = 0; i < total; i++) if (fontes[i].url[0] || resolverNativo) {
+  for (int i = 0; i < total; i++) if (!stream_nzb_pendente(&fontes[i]) && (fontes[i].url[0] || resolverNativo)) {
     if (i == preferidaNext) preferidaNormal = p->n;
     p->fontes[p->n] = fontes[i]; p->fontes[p->n].selosPacoteVer = 0;
     filtroCompletar(&p->fontes[p->n++]);
@@ -3103,7 +3116,7 @@ int stream_preparo_resolver(StreamPreparo *p, int (*cancelado)(void *), void *ct
       ok = debrid_resolver_servico_cache(r.servico, s->infoHash, s->fileIdx, url, sizeof url, &fora);
       if (!debrid_servico_disponivel(r.servico)) fontefalha_provedor_recusado(p->politica, r.servico);
     } else if (s->infoHash[0]) ok = debrid_resolver_cache(s->infoHash, s->fileIdx, url, sizeof url, &fora);
-    else if (s->url[0] && resolverUrl(s->url, s->cabecalhos, 10, fim, sizeof fim, mime, sizeof mime, &corpo) &&
+    else if (s->url[0] && resolverUrl(s->url, s->cabecalhos, stream_usenet_sonda_s(s), fim, sizeof fim, mime, sizeof mime, &corpo) &&
              !naovideo_mime(mime, fim, corpo) && !enderecoDeAviso(fim) && !playlistVazia(fim, s->cabecalhos)) {
       snprintf(url, sizeof url, "%s", fim); ok = 1;
     }
@@ -3143,7 +3156,7 @@ int stream_preparo_renovar(StreamPreparo *p, int indice, int (*cancelado)(void *
     ok = servico >= 0
        ? debrid_resolver_servico_cache(servico, s->infoHash, s->fileIdx, url, sizeof url, &fora)
        : debrid_resolver_cache(s->infoHash, s->fileIdx, url, sizeof url, &fora);
-  } else if (s->url[0] && resolverUrl(s->url, s->cabecalhos, 10, fim, sizeof fim, mime, sizeof mime, &corpo) &&
+  } else if (s->url[0] && resolverUrl(s->url, s->cabecalhos, stream_usenet_sonda_s(s), fim, sizeof fim, mime, sizeof mime, &corpo) &&
              !naovideo_mime(mime, fim, corpo) && !enderecoDeAviso(fim) && !playlistVazia(fim, s->cabecalhos)) {
     snprintf(url, sizeof url, "%s", fim); ok = 1;
   }
@@ -3511,13 +3524,13 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   }
 
   // TOCAR ENQUANTO CONFERE: a primeira da fila so e aberta no player desde ja
-  // quando ja tem link tocavel (nada de torrent a resolver no debrid antes) e
-  // o ajuste esta ligado. A conferencia dela segue logo abaixo, a mesma.
+  // quando ja tem link tocavel e o ajuste esta ligado. A ponte Usenet espera
+  // a confirmacao do tipo da resposta antes de entregar o link ao player.
   c.rodada = fa_rodada_atual();
   if (ajustes_fonte_tocar_conferindo()) {
     pthread_mutex_lock(&verTrava);
     if (nv_perfil_sessao_atual(c.sessao) && listaGeracao == c.geracao && fila[0] < n && lista[fila[0]].url[0] &&
-        !soP2P(&lista[fila[0]]))
+        !lista[fila[0]].usenet && !soP2P(&lista[fila[0]]))
       c.antecipada = fila[0];
     pthread_mutex_unlock(&verTrava);
     if (c.antecipada >= 0 && nv_perfil_sessao_travar(c.sessao)) {

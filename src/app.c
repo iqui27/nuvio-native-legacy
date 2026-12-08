@@ -817,6 +817,7 @@ static void marcarFonteMorta(int indice) {
 static void bingeDaFonteAtual(void);
 // A fonte que vai para o player e outra candidata: a prova recomeca.
 static void definirFonteVOD(const char *url) {
+  if (stream_url_eh_nzb(url)) { player_erro_fonte(); return; }
   fonteVODRetentou = 0;
   vodRenovou = 0;
   bingeDaFonteAtual();
@@ -2019,7 +2020,7 @@ static int tocarFonteGuardada(void) {
   printf("[t] CW local source opened in %u ms; verification async\n",
          (unsigned)(SDL_GetTicks() - started));
   fflush(stdout);
-  fontevolta_conferir(s.url, s.cabecalhos);
+  fontevolta_conferir_fonte(&s);
   preparoEspera = 0; // A late preflight result must not replace local resume.
   voltaAtiva = 1;
   voltaDesde = SDL_GetTicks();
@@ -4465,8 +4466,8 @@ static int aberturaVencida(Uint32 desde) {
   g.desdeMs = desde;
   g.proximaSemPerda = semPerda;
   g.dadoChegando = video_pronto() || video_buffer_fim() > 0.5;
-  { const Stream *s = stream_item(at);
-    g.pesado = s && (s->badges & (badges_bit("r-4k") | badges_bit("v-dv"))); }
+  const Stream *s = stream_item(at);
+  g.pesado = s && (s->badges & (badges_bit("r-4k") | badges_bit("v-dv")));
 #ifdef NV_ANDROID
   g.quadro = video_quadro_visto();
 #endif
@@ -4474,9 +4475,13 @@ static int aberturaVencida(Uint32 desde) {
   // Trilhas do player ja provam resposta antes do primeiro quadro (DV na TCL).
   g.dadoChegando |= video_n_audio() > 0 || video_n_legenda() > 0;
 #endif
-  if (!inicio_abre_vencida(&g)) return 0;
+  unsigned prazo = inicio_abre_prazo_ms(&g);
+  // Deixe a ponte entregar os dados iniciais antes de acionar o fallback.
+  unsigned prazoSonda = (unsigned)stream_usenet_sonda_s(s) * 1000u;
+  if (prazo < prazoSonda) prazo = prazoSonda;
+  if (desde <= prazo || !inicio_abre_vencida(&g)) return 0;
   printf("[fonte] sem sinal de abertura em %u ms (prazo %u ms%s)\n", (unsigned)desde,
-         inicio_abre_prazo_ms(&g), semPerda ? ", proxima nao e pior" : "");
+         prazo, semPerda ? ", proxima nao e pior" : "");
   fflush(stdout);
   return 1;
 }

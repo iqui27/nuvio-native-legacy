@@ -20,6 +20,7 @@ class H(http.server.BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError): pass
             return
         if caminho == "/delay": time.sleep(2)
+        elif caminho == "/delay6-mp4": time.sleep(6)
         status = 200
         corpo = b"m" * 64
         if caminho == "/erro500": status = 500
@@ -31,7 +32,8 @@ class H(http.server.BaseHTTPRequestHandler):
         tipo = None
         if caminho == "/html": corpo = b"<html>" + b"x" * 300; tipo = "text/html; charset=UTF-8"
         elif caminho == "/json": corpo = b'{"e":1}'; tipo = "application/json"
-        elif caminho == "/video": tipo = "video/mp4"
+        elif caminho in ("/video", "/delay6-mp4"): tipo = "video/mp4"
+        elif caminho == "/nzb": corpo = b"<nzb>" + b"x" * 300; tipo = "application/x-nzb"
         self.send_response(status)
         if tipo: self.send_header("Content-Type", tipo)
         self.send_header("Content-Length", "1024" if caminho == "/truncated" else str(len(corpo)))
@@ -49,10 +51,16 @@ PY
 srv=$!
 for i in $(seq 50); do [ -s "$tmp/porta" ] && break; sleep 0.1; done
 flags=(-O1 -g -Wall -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2
-       -ffunction-sections -fdata-sections -Wl,-dead_strip -Wno-deprecated-declarations -pthread)
-if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
-cc "${flags[@]}" tests/rede_sonda.c src/rede.c src/redeurl.c src/streams.c src/naovideo.c -o "$tmp/teste"
+       -ffunction-sections -fdata-sections -Wno-deprecated-declarations -pthread)
+if [[ $(uname -s) == Darwin ]]; then flags+=(-Wl,-dead_strip); else flags+=(-Wl,--gc-sections); fi
+if [[ ${SANITIZE:-0} == 1 ]]; then
+  flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
+  if [[ $(uname -s) == Linux ]]; then flags+=(-no-pie); fi
+fi
+cc "${flags[@]}" tests/rede_sonda.c src/rede.c src/redeurl.c src/streams.c src/naovideo.c src/fontefiltro.c src/linguas.c -lm -o "$tmp/teste"
 "$tmp/teste" "http://127.0.0.1:$(cat "$tmp/porta")"
-cc "${flags[@]}" -D__EMSCRIPTEN__ tests/streams_sonda_wgt.c src/streams.c src/naovideo.c -o "$tmp/wgt"
+# The host fixture exercises the HTTP probe, without the TV model lookup.
+cc "${flags[@]}" -D__EMSCRIPTEN__ -Itests/wgt_stub '-DMAIN_THREAD_EM_ASM_INT(...)=0' tests/streams_sonda_wgt.c \
+  src/streams.c src/naovideo.c -lm -o "$tmp/wgt"
 "$tmp/wgt"
 node tests/rede_sonda_wgt.cjs
