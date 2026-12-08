@@ -173,6 +173,13 @@ int main(void) {
   const int up[]={1,5,5},down[]={5,1,0};
   for(unsigned i=0;i<3;i++){gv_event(SDLK_UP,0);CHECK(gv_zone==up[i],"Up follows grid, pins, actions, tabs");}
   for(unsigned i=0;i<3;i++){gv_event(SDLK_DOWN,0);CHECK(gv_zone==down[i],"Down retraces tabs, actions, pins, grid");}
+  /* App capture 8b7520437: leaving Search with Down kept focus=1104, so OK on
+   * the grid row opened the Search sheet instead of tuning the channel. */
+  CHECK(focus!=1104,"leaving the actions row drops the Search focus");
+  gv_activate();
+  {CatItem none;CHECK(strcmp(screen,"busca-tv")&&guia_pediu_preview(&none),"OK on the grid after the actions row tunes the row");
+   while(guia_pediu_preview(&none));}
+  if(strcmp(screen,"grade"))gv_go("grade");gv_zone=0;gv_top=0;gv_lin=0;
   /* The favourites row stays reachable without pins: «All N» opens the library. */
   gv_npins=0;gv_zone=0;gv_event(SDLK_UP,0);
   CHECK(gv_zone==1&&gv_pin==0,"Up reaches the favourites row even without pins");

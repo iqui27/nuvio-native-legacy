@@ -4080,7 +4080,9 @@ static int gv_event(SDL_Keycode k,int repeat){
     if(gv_zone==1&&gv_pin>gv_npins)gv_pin=gv_npins;
     return 1;}
   if(k==SDLK_DOWN){
-    if(gv_zone==5){if(focus<1104)focus=1104;else gv_zone=gv_zona_ok(1)?1:grid;}
+    /* Sair das pílulas limpa o foco: com 1104 retido, o OK na Grade ou num
+     * favorito caía no ramo `topo` e abria a Busca em vez de sintonizar. */
+    if(gv_zone==5){if(focus<1104)focus=1104;else{gv_zone=gv_zona_ok(1)?1:grid;focus=-1;if(gv_zone==0){gv_lin=gv_top;gv_janela();}}}
     else if(gv_zone==2)gv_zone=gv_zona_ok(1)?1:grid;
     else if(gv_zone==1){
       if(faixa){gv_zone=7;focus=f1;}
