@@ -1022,8 +1022,12 @@ static void gd_busca_folha(void){
   float x=GD_FOLHA_X+GD_PAD,w=GD_FOLHA_W-2*GD_PAD;
   GfxRect campo={x,118,w,64};
   int f=gv_btn_foc(5150);
-  if(f)plrui_linha_foco(gv_foco_folha(campo),NV_R_TILE,1);
-  else gd_cor(campo,NV_R_TILE,NV_C_GLASS_KEY,1);   /* repouso; o foco clareia */
+  if(f){
+    /* Foco do campo (q6vwLw): miolo claro e anel branco de campo, 2 px. */
+    GfxRect fr=gv_foco_folha(campo);
+    plrui_linha_foco(fr,NV_R_TILE,1);
+    if(fr.h>0)gfx_anel(fr,NV_R_TILE/fr.h,NV_BORDER_FLOW00_FIELD,GFX_TOK_RGB(NV_C_EO_TEXT),GFX_TOK_A(NV_C_EO_TEXT));
+  }else gd_cor(campo,NV_R_TILE,NV_C_GLASS_KEY,1);   /* repouso; o foco clareia */
   gd_icone("aj_search",x+20,138,24,NV_C_GLASS_FG);
   float tw=gd_tx(GD_BODYL,query[0]?query:gd_ctx("Canais e programas (guia)"),query[0]?NV_C_GLASS_FG:NV_C_GLASS_FG_66,x+56,137,w-80);
   if(f&&query[0]){float pisca=gv_reduzir_movimento()?1:.55f+.45f*sinf(SDL_GetTicks()/180.0f);gd_cor((GfxRect){x+56+tw+12,136,2,28},0,NV_C_EO_TEXT,pisca);}
