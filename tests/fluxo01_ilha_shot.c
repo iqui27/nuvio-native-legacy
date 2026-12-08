@@ -1,0 +1,667 @@
+// Fixtures offline. A interface, as texturas e os gestos da Ilha são de produção.
+#include "fluxo00_shot_common.h"
+#include "ajustes.h"
+#include "anim.h"
+#include "avisos.h"
+#include "catalogo.h"
+#include "ctxmenu.h"
+#include "corviva.h"
+#include "dados.h"
+#include "detail.h"
+#include "ilha.h"
+#include "ilha_voo.h"
+#include "ilhaacao.h"
+#include "layout.h"
+#include "menu.h"
+#include "perfis.h"
+#include "perfilsel.h"
+#include "player.h"
+#include "plrilha.h"
+#include "salvos.h"
+#include "salvospainel.h"
+#include <time.h>
+
+static const char *const clara = "deploy/app/art/28.jpg";
+static const char *const azul = "deploy/app/art/23.jpg";
+static const char *const escura = "deploy/app/art/04.jpg";
+static const char *const nevoa = "deploy/app/art/19.jpg";
+static const char *const social = "deploy/app/art/08.jpg";
+static const char *const poster = "deploy/app/art/poster/00.jpg";
+static const char *const estreia = "deploy/app/art/11.jpg";
+static const char *const arteEnquete = "tests/fixtures/arte/enquete-logo-480x270.png";
+
+static Uint32 agora = 1000;
+Uint32 __wrap_SDL_GetTicks(void) { return agora; }
+time_t __wrap_time(time_t *out) {
+  const time_t fixo = 1796765580;
+  if (out) *out = fixo;
+  return fixo;
+}
+
+static Fluxo00Shot shot;
+static const char *saida, *fundo;
+static FILE *motion;
+static int contexto, atividade;
+enum { HOME, AJUSTES, MENU, CONTEXTO, PERFIS, DETALHE, PLAYER, PAINEL, CENTRAL, BRANCO };
+enum { AT_NADA, AT_FILEIRAS, AT_PRONTA, AT_SYNC, AT_BUSCA, AT_INSTALA };
+
+static void passo(Uint32 ms) {
+  agora += ms;
+  glClearColor(contexto == BRANCO ? 1.f : .04f, contexto == BRANCO ? 1.f : .04f,
+               contexto == BRANCO ? 1.f : .04f, 1.f);
+  fluxo00_shot_quadro(shot, agora);
+  if (contexto != BRANCO && fundo) {
+    GLuint t = tex_obter(fundo);
+    assert(t);
+    gfx_rect((GfxRect){0, 0, SHOT_W, SHOT_H}, t, GFX_SNAP, 0, 0, 0, 0, 1, 1, 1, 1);
+  }
+  if (contexto == PLAYER) {
+    player_desenhar(agora);
+    plrilha_desenhar(agora);
+    return;
+  }
+  if (contexto == PERFIS) {
+    perfilsel_atualizar(ms / 1000.f, agora);
+    perfilsel_desenhar(agora);
+    return;
+  }
+  if (contexto == AJUSTES) {
+    ajustes_atualizar(ms / 1000.f, agora);
+    ajustes_desenhar(agora);
+  }
+  if (contexto == MENU) {
+    menu_atualizar(ms / 1000.f, agora);
+    menu_desenhar(agora);
+  }
+  if (contexto == DETALHE) {
+    detail_atualizar(ms / 1000.f, agora);
+    detail_desenhar(agora);
+  }
+  if (contexto == CONTEXTO) {
+    ctx_atualizar(ms / 1000.f, agora);
+    ctx_desenhar(agora);
+  }
+  if (atividade == AT_FILEIRAS || atividade == AT_PRONTA) {
+    int carregando = atividade == AT_FILEIRAS;
+    ilha_atividade_detalhes(carregando ? "Home loading" : "Home loaded", carregando ? "Loading rows…" : "Ready");
+    ilha_atividade_carga(&(IlhaAtvCarga){NULL, carregando ? 4000u : 8000u, carregando ? 2 : 4, 4, 18, 0, carregando});
+    ilha_atividade(carregando ? "Loading rows…" : "Home loaded", -1.f);
+  } else if (atividade == AT_SYNC) ilha_atividade("Syncing your account…", -1.f);
+  else if (atividade == AT_BUSCA) ilha_atividade_ex("Checking for updates…", -1.f, "");
+  else if (atividade == AT_INSTALA) ilha_atividade_ex("Installing the update…", .75f, "aj_download");
+  ilha_relogio_visivel(contexto != CONTEXTO && contexto != PAINEL && contexto != CENTRAL);
+  ilha_posicionar(contexto == AJUSTES ? 3 : contexto == DETALHE ? 2 : 1);
+  ilha_coberta(contexto == CONTEXTO || contexto == PAINEL || contexto == CENTRAL);
+  ilha_desenhar(agora);
+  if (contexto == PAINEL) { spainel_atualizar(ms / 1000.f, agora); spainel_desenhar(agora); }
+  if (contexto == CENTRAL) { avisos_atualizar(ms / 1000.f, agora); avisos_desenhar(agora); }
+}
+
+static void assentar(void) {
+  for (int i = 0; i < 22; i++) passo(84);
+}
+
+static void cena(const char *arte) {
+  ilha_abrir_sessao();
+  // A fila de aparelho é preservada no app. Cada caso começa sem seus avisos.
+  while (ilha_aviso_vez()[0]) {
+    char chave[80];
+    snprintf(chave, sizeof chave, "%s", ilha_aviso_vez());
+    ilha_retirar(chave);
+  }
+  ilhaacao_abrir_sessao();
+  ajustes_definir_vidro(1);
+  anim_politica_reduzida = 0;
+  contexto = HOME;
+  atividade = AT_NADA;
+  fundo = arte;
+}
+
+static void capturar(const char *id, const char *rota) {
+  char nome[512];
+  assert(snprintf(nome, sizeof nome, "%s/%s.png", saida, id) < (int)sizeof nome);
+  fluxo00_shot_png(shot, nome);
+  printf("captura\t%s\t%s\n", id, rota);
+}
+
+static SDL_Event tecla(Uint32 tipo, SDL_Keycode k) {
+  SDL_Event e = {0};
+  e.type = tipo;
+  e.key.keysym.sym = k;
+  return e;
+}
+
+static void teclaModal(SDL_Keycode k) {
+  SDL_Event e = tecla(SDL_KEYDOWN, k);
+  assert(ilha_evento(&e));
+  e.type = SDL_KEYUP;
+  ilha_evento(&e);
+}
+
+static void abrirOk(void) {
+  ilha_relogio_focar(1);
+  ilha_ok_armar();
+  assert(!ilha_modal_aberto());
+  assert(ilha_ok_soltar() == ILHA_OK_CONSUMIDO);
+  assert(ilha_modal_aberto());
+  ilha_relogio_focar(0);
+  assentar();
+}
+
+static IlhaCartao cartao(int qual, int longo) {
+  const char *const titulos[] = {"Severance", "Andor", "Past Lives", "Dune: Part Two"};
+  const char *const artes[] = {azul, estreia, social, clara};
+  IlhaCartao c = {.chave = "fixture", .imdb = "tt11280740", .serie = 1, .t = 2, .e = 3,
+                 .restanteMin = 24, .progresso = .43f, .pessoa = "Maya", .quando = "Today"};
+  snprintf(c.chave, sizeof c.chave, "fixture:%d", qual);
+  snprintf(c.titulo, sizeof c.titulo, "%s", longo ? "The Lord of the Rings: The Return of the King — Extended Edition" : titulos[qual]);
+  snprintf(c.arte, sizeof c.arte, "%s", artes[qual]);
+  snprintf(c.poster, sizeof c.poster, "%s", poster);
+  snprintf(c.epNome, sizeof c.epNome, "Who Is Alive?");
+  snprintf(c.sinopse, sizeof c.sinopse, "%s", longo ?
+    "Mark and his team search for answers in the labyrinthine corridors of Lumon. Meanwhile, the mystery outside grows as old alliances are tested. A new threat forces everyone to decide what must be left behind and what can still be saved, even as the rules of the world begin to change around them." :
+    "Mark and his team search for answers as another encounter at Lumon leaves them questioning what they remember.");
+  return c;
+}
+
+static void cartoes(void) {
+  cena(clara);
+  assentar(); capturar("BhYHS", "Ilha");
+  ilha_relogio_focar(1); passo(84); capturar("d3Hey", "Ilha");
+  const char *const ids[] = {"dH3yU", "gSHzx", "EzHTh", "Y3eKNA"};
+  const char *const artes[] = {azul, estreia, social, clara};
+  for (int i = 0; i < ILHA_N_CARTOES; i++) {
+    cena(artes[i]);
+    IlhaCartao c = cartao(i, 0);
+    ilha_cartao(i, &c); assentar();
+    if (i == ILHA_VIVO) {
+      capturar("HIU93", "Ilha");
+      ilha_relogio_focar(1); passo(84); capturar("mjkM6", "Ilha");
+    }
+    abrirOk(); capturar(ids[i], "Ilha");
+    if (i == ILHA_VIVO) {
+      teclaModal(SDLK_RIGHT); teclaModal(SDLK_RIGHT); assentar(); capturar("OwO8e", "Ilha");
+      teclaModal(SDLK_RIGHT);
+      assert(ilha_pediu(NULL, NULL) == ILHA_PEDIU_SALVOS);
+    } else if (i == ILHA_JUNTOS) {
+      teclaModal(SDLK_RIGHT);
+      assert(!ilha_pediu(NULL, NULL));
+    }
+  }
+  cena(azul);
+  IlhaCartao longo = cartao(ILHA_VIVO, 1);
+  ilha_cartao(ILHA_VIVO, &longo); assentar(); abrirOk(); capturar("DAK98", "Ilha");
+}
+
+static IlhaModal modal(const char *titulo, const char *texto, const char *icone, int tipo,
+                       const char *primeiro, const char *segundo, const char *terceiro) {
+  IlhaModal m = {.tipo = tipo, .nBotoes = 1 + !!segundo + !!terceiro};
+  snprintf(m.titulo, sizeof m.titulo, "%s", titulo);
+  snprintf(m.texto, sizeof m.texto, "%s", texto);
+  snprintf(m.icone, sizeof m.icone, "%s", icone ? icone : "");
+  snprintf(m.botao[0], sizeof m.botao[0], "%s", primeiro);
+  if (segundo) snprintf(m.botao[1], sizeof m.botao[1], "%s", segundo);
+  if (terceiro) snprintf(m.botao[2], sizeof m.botao[2], "%s", terceiro);
+  return m;
+}
+
+static void aviso(const IlhaAvisoEx *e, const char *idPilula, const char *idModal) {
+  ilha_avisar_ex(e);
+  assentar();
+  assert(!ilha_modal_aberto());
+  if (idPilula) capturar(idPilula, "Ilha");
+  if (idModal) { abrirOk(); capturar(idModal, "Ilha"); }
+}
+
+static void avisos(void) {
+  cena(escura);
+  ilha_avisar("rede", ILHA_ERRO, "aj_wifi-off", "No internet. Checking what was already saved.", 9000, 0);
+  ilha_avisar("fila1", ILHA_INFO, NULL, "First queued notice", 6000, 0);
+  ilha_avisar("fila2", ILHA_INFO, NULL, "Second queued notice", 6000, 0);
+  assentar(); assert(ilha_esperando() == 2); capturar("SqP1K", "Ilha");
+
+  cena(escura);
+  IlhaModal trakt = modal("Trakt disconnected", "The Trakt session expired. Reconnect to keep your watch history in sync.",
+                          "aj_link-2-off", ILHA_ERRO, "Reconnect", "Later", NULL);
+  ilha_avisar_ex(&(IlhaAvisoEx){.chave = "grupo", .tipo = ILHA_INFO, .grupo = 1, .texto = "A new notice"});
+  ilha_avisar("espera", ILHA_INFO, NULL, "An update is available", 9000, 0);
+  assentar(); ilha_relogio_focar(1); ilha_ok_armar();
+  aviso(&(IlhaAvisoEx){.chave = "trakt", .tipo = ILHA_ERRO, .texto = "Trakt disconnected", .ms = 9000,
+                       .icone = "aj_link-2-off", .modal = &trakt}, "K8uny", NULL);
+  assert(!strcmp(ilha_aviso_vez(), "trakt") && ilha_relogio_focado());
+  assert(ilha_ok_soltar() == ILHA_OK_CONSUMIDO && !ilha_modal_aberto());
+  capturar("gtohH", "Ilha");
+  abrirOk(); capturar("iY79x", "Ilha");
+  teclaModal(SDLK_RIGHT); assentar(); capturar("mW7s5", "Ilha");
+  SDL_Event e = tecla(SDL_KEYDOWN, SDLK_RETURN);
+  e.key.keysym.scancode = SDL_SCANCODE_RETURN;
+  ilha_evento(&e); ilha_evento(&e); assert(ilha_modal_aberto());
+  SDL_Event outro = tecla(SDL_KEYUP, SDLK_RETURN);
+  outro.key.keysym.scancode = SDL_SCANCODE_KP_ENTER;
+  assert(ilha_evento(&outro) && ilha_modal_aberto());
+  e.type = SDL_KEYUP; ilha_evento(&e);
+  char chave[80];
+  assert(ilha_aviso_pediu(chave, sizeof chave) == 2 && !strcmp(chave, "trakt"));
+
+  cena(escura);
+  ilha_avisar("trakt-reconectado", ILHA_OK, "check", "Trakt reconnected", 6000u, 0);
+  assentar(); capturar("qmFBZ", "Ilha, fixture de autenticação confirmada");
+  cena(azul);
+  IlhaCartao vivo = cartao(ILHA_VIVO, 0);
+  ilha_cartao(ILHA_VIVO, &vivo);
+  assentar();
+  ilha_avisar("passivo", ILHA_INFO, "aj_wifi", "Internet is back", 9000u, 0);
+  assentar(); ilha_relogio_focar(1); ilha_ok_armar();
+  assert(ilha_ok_soltar() == ILHA_OK_CONSUMIDO && !ilha_modal_aberto());
+  capturar("D0dQk", "Ilha");
+
+  cena(social);
+  IlhaModal amizade = modal("Maya", "Maya wants to be your friend. Accept to see what she is watching.",
+                            NULL, ILHA_ACENTO, "Accept", "Decline", NULL);
+  snprintf(amizade.rostoNome, sizeof amizade.rostoNome, "Maya");
+  aviso(&(IlhaAvisoEx){.chave = "av:amizade", .texto = "Maya wants to be your friend", .tipo = ILHA_ACENTO,
+                       .rostoNome = "Maya", .modal = &amizade}, NULL, "seYOT");
+  cena(social);
+  IlhaModal rec = modal("Past Lives", "Maya recommended this title.", NULL, ILHA_ACENTO, "View", "Later", "Dismiss");
+  snprintf(rec.arte, sizeof rec.arte, "%s", social); rec.salvos = 1;
+  aviso(&(IlhaAvisoEx){.chave = "av:rec", .texto = "Maya recommended Past Lives", .tipo = ILHA_ACENTO,
+                       .capa = poster, .modal = &rec}, NULL, "kP22I");
+  cena(clara);
+  IlhaModal queda = modal("The app closed on its own last time", "Sending a log helps find the cause.",
+                          "aj_triangle-alert", ILHA_ERRO, "Send log", "Not now", "Dismiss");
+  queda.cabecalho = 1;
+  aviso(&(IlhaAvisoEx){.chave = "av:queda", .tipo = ILHA_ERRO, .texto = "The app closed on its own",
+                       .modal = &queda}, NULL, "rOH9X");
+}
+
+static void sequencias(void) {
+  cena(nevoa);
+  IlhaModal diario = modal("Keep your diary in your account?", "Your diary can follow you to other TVs on this account.",
+                           "aj_book-open", ILHA_ACENTO, "Keep", "Not now", NULL);
+  aviso(&(IlhaAvisoEx){.chave = "diario-cofre", .texto = diario.titulo, .modal = &diario,
+                       .ms = 15000u, .abrir = 1}, "TPLV6", "D3xJQ");
+  teclaModal(SDLK_RETURN);
+  ilha_avisar("diario-ok", ILHA_OK, "check", "Your diary is kept in your account.", 6000u, 0);
+  assentar(); capturar("nmVQg", "Ilha, fixture de confirmação da conta");
+
+  cena(escura);
+  IlhaModal player = modal("Where to play?", "You can change this in Settings.", "aj_circle-play", ILHA_ACENTO,
+                            "Internal", "External", NULL);
+  aviso(&(IlhaAvisoEx){.chave = "extplayer:pergunta", .tipo = ILHA_ACENTO, .texto = player.titulo,
+                       .modal = &player, .ms = 60000u, .abrir = 1}, "txs4z", "we30g");
+
+  cena(clara); ilha_ponto_enquete(1);
+  assentar(); capturar("EZv63", "Ilha");
+  IlhaModal convite = modal("There’s a poll for you", "What should we watch on Friday? Answers are anonymous.",
+                            "aj_bell", ILHA_ACENTO, "Reply", "Not now", "Stop receiving polls");
+  convite.cabecalho = 1;
+  aviso(&(IlhaAvisoEx){.chave = "enquete:convite", .tipo = ILHA_ACENTO, .texto = convite.titulo,
+                       .modal = &convite, .icone = "aj_bell", .ponto = ILHA_PONTO_ENQUETE, .abrir = 1,
+                       .ms = 60000u}, "n9QLvi", "IZMQB");
+  teclaModal(SDLK_ESCAPE); assentar(); ilha_relogio_focar(1); passo(84); capturar("mecIu", "Ilha");
+  ilha_ok_armar(); assert(ilha_ok_soltar() == ILHA_OK_CONSUMIDO && ilha_ponto_pediu());
+  snprintf(convite.botao[1], sizeof convite.botao[1], "Dismiss");
+  assert(ilha_ponto_abrir("enquete:convite", &convite));
+  ilha_relogio_focar(0); assentar(); capturar("o9zQJ", "Ilha");
+  teclaModal(SDLK_RETURN);
+  IlhaModal opcoes = modal("What should we watch on Friday?", "Choose an option below.", NULL, ILHA_ACENTO,
+                            "Dune: Part Two", "Past Lives", "Andor");
+  snprintf(opcoes.arte, sizeof opcoes.arte, "%s", arteEnquete);
+  snprintf(opcoes.rodape, sizeof opcoes.rodape, "Back leaves it for later.");
+  aviso(&(IlhaAvisoEx){.chave = "enquete:opcoes", .tipo = ILHA_ACENTO, .texto = convite.titulo,
+                       .modal = &opcoes, .ms = 60000u, .abrir = 1}, "aVJuV", "N996uM");
+  teclaModal(SDLK_RETURN);
+  IlhaModal resultado = modal("Thanks for voting", "What should we watch on Friday?", NULL, ILHA_OK, "OK", NULL, NULL);
+  resultado.resultado = 1; resultado.escolha = 1;
+  for (int i = 0; i < 3; i++) {
+    snprintf(resultado.lista[i], sizeof resultado.lista[i], "%s", opcoes.botao[i]);
+    resultado.pct[i] = i == 0 ? 52 : 24;
+  }
+  ilha_ponto_enquete(0);
+  aviso(&(IlhaAvisoEx){.chave = "enquete:resultado", .tipo = ILHA_OK, .texto = resultado.titulo,
+                       .modal = &resultado, .ms = 30000u, .abrir = 1}, "ZqVT6", "WRMjh");
+  capturar("W6Mgr", "Ilha, mesma variante de resultado de WRMjh");
+  teclaModal(SDLK_ESCAPE);
+  ilha_avisar("enquete:erro", ILHA_ERRO, NULL, "Couldn't send your vote. Try again.", 6000u, 0);
+  assentar(); capturar("uuB6R", "Ilha, fixture de falha de voto");
+  cena(clara);
+  IlhaModal feito = modal("Done", "You won't receive polls anymore", "check", ILHA_OK, "Undo", "OK", NULL);
+  aviso(&(IlhaAvisoEx){.chave = "enquete:optout", .tipo = ILHA_OK, .texto = feito.texto,
+                       .modal = &feito, .ms = 6000u}, "b0sC2", "bcpkd");
+
+  cena(nevoa);
+  IlhaModal juntos = modal("Severance", "Maya invited you to watch Severance", NULL, ILHA_ACENTO,
+                            "Join", "Not now", "Don't get invites from this person");
+  snprintf(juntos.arte, sizeof juntos.arte, "%s", azul);
+  snprintf(juntos.rostoNome, sizeof juntos.rostoNome, "Maya");
+  aviso(&(IlhaAvisoEx){.chave = "juntos:convite", .tipo = ILHA_ACENTO, .texto = juntos.texto,
+                       .rostoNome = "Maya", .capa = poster, .modal = &juntos, .ms = 12000u}, "Bibyq", "s6Y67");
+
+  const char *const ids[] = {"Z6BBK", "PnzLG", "Qsv97", "Zjuk9"};
+  for (int i = 0; i < 4; i++) {
+    cena(nevoa);
+    IlhaModal salvar = modal("Where does + save?", "Save to your Nuvio list or choose a connected service.",
+                              "aj_bookmark", ILHA_ACENTO, i ? "Nuvio list" : "Save to Nuvio list",
+                              i == 2 ? "Simkl" : i ? "Trakt" : NULL, i == 3 ? "Simkl" : NULL);
+    aviso(&(IlhaAvisoEx){.chave = "salvar:onde", .tipo = ILHA_ACENTO, .texto = salvar.titulo,
+                         .modal = &salvar, .ms = 60000u, .abrir = 1}, i == 3 ? "Pjv7S" : NULL, ids[i]);
+  }
+}
+
+static CatItem catalogo[6];
+static void semearCatalogo(void) {
+  const char *const nomes[] = {"Severance", "Dune: Part Two", "Andor", "Past Lives", "Alien", "The Martian"};
+  const char *const artes[] = {azul, clara, estreia, social, escura, nevoa};
+  for (int i = 0; i < 6; i++) {
+    CatItem *c = &catalogo[i];
+    snprintf(c->titulo, sizeof c->titulo, "%s", nomes[i]);
+    snprintf(c->imdb, sizeof c->imdb, "tt1128074%d", i);
+    snprintf(c->tipo, sizeof c->tipo, "movie");
+    snprintf(c->poster, sizeof c->poster, "deploy/app/art/poster/%02d.jpg", i);
+    snprintf(c->backdrop, sizeof c->backdrop, "%s", artes[i]);
+  }
+  cat_definir(catalogo, 6);
+}
+
+static GfxRect rect(void) {
+  GfxRect r = {0};
+  assert(ilha_rect(&r.x, &r.y, &r.w, &r.h));
+  return r;
+}
+
+static void direita(void) {
+  GfxRect r = rect();
+  assert(fabsf(r.x + r.w - (SHOT_W - NV_ILHA_MARGEM_D)) < 1.f);
+  assert(fabsf(r.y - NV_ILHA_Y) < 1.f);
+}
+
+static void track4(void) {
+  cena(clara);
+  for (int i = 0; i < 6; i++) assert(salvos_definir(&catalogo[i], 1));
+  setenv("NUVIO_AVISOS_DEMO", "1", 0);   // fixture existente da Central
+  avisos_iniciar();
+  assert(avisos_lista_n() > 1);
+  ilha_retirar_grupo();
+  assentar();
+  ilha_ok_armar(); assert(ilha_ok_soltar() == ILHA_OK_SALVOS);
+  GfxRect r = rect();
+  spainel_abrir_de(r.x, r.y, r.w, r.h);
+  contexto = PAINEL; assentar();
+  // A produção abre na primeira aba da faixa (Sense); o estado TrLuV é o da
+  // aba Salvos, então o fixture navega nela antes de capturar.
+  spainel_ir_aba(0);
+  assentar();
+  assert(spainel_aberto() && spainel_da_ilha() && spainel_aba_atual() == 0);
+  capturar("TrLuV", "Track 4, Painel Saved ancorado na Ilha, renderer da base");
+  // Ao entrar na aba Salvos a produção já põe o foco no primeiro cartaz da
+  // grade (spainel_ir_aba). O Baixo seguinte anda na própria grade, como no
+  // estado z3ZBX4; a âncora da Ilha é o que este harness prova.
+  assert(spainel_foco_indice() == 0);
+  capturar("z3ZBX4", "Track 4, foco no primeiro pôster, renderer da base");
+  SDL_Event e = tecla(SDL_KEYDOWN, SDLK_DOWN);
+  spainel_evento(&e); assentar();
+  spainel_ir_aba(3);
+  assentar(); assert(spainel_aba_atual() == 3);
+  capturar("WxfnF", "Track 4, aba Alerts, renderer da base");
+  spainel_fechar(); assentar();
+  contexto = HOME;
+  ilha_avisar("avisos", ILHA_ACENTO, "sino", "3 new notices", 9000u, 1);
+  assentar();
+  ilha_ok_armar(); assert(ilha_ok_soltar() == ILHA_OK_CENTRAL);
+  e = tecla(SDL_KEYDOWN, SDLK_s);
+  assert(avisos_evento(&e));
+  contexto = CENTRAL; assentar();
+  assert(avisos_teste_foco() == 0);
+  capturar("a5yzT", "Track 4, Central independente, renderer da base");
+  e = tecla(SDL_KEYDOWN, SDLK_RETURN);
+  assert(avisos_evento(&e)); passo(84); passo(84);
+  capturar("qNxHT", "Track 4, OK retido por 168 ms na Central, renderer da base");
+  e = tecla(SDL_KEYDOWN, SDLK_ESCAPE);
+  assert(avisos_evento(&e) && !avisos_aberto());
+  avisos_encerrar();
+}
+
+static void contextos(void) {
+  cena(nevoa); contexto = AJUSTES;
+  assert(ajustes_iniciar());
+  assentar(); direita(); capturar("rNe5V", "Ajustes e Ilha, renderers de produção");
+  atividade = AT_BUSCA; assentar(); direita(); capturar("BLP7i", "Ajustes e atividade da Ilha");
+  atividade = AT_INSTALA; assentar(); capturar("yJuTi", "Ajustes e trilho de instalação");
+  atividade = AT_NADA;
+  ilha_avisar_ex(&(IlhaAvisoEx){.chave = "atualizacao", .tipo = ILHA_OK, .icone = "check",
+    .texto = "You're on the latest version (2.1.0)", .kicker = "Up to date", .ms = 6000u});
+  assentar(); direita(); capturar("dRqQn", "Ajustes e aviso de versão da Ilha");
+  ajustes_encerrar();
+
+  cena(clara); contexto = MENU;
+  menu_abrir_sobre(1); assentar(); direita();
+  capturar("HUC6c", "Sidebar e Ilha, renderers de produção");
+  menu_fechar(); assentar(); direita();
+  capturar("j7XW5r", "Rail em repouso e Ilha, renderers da base");
+  const char *dir = getenv("NUVIO_DADOS");
+  assert(dados_gravar("ajustes.txt", "idioma 1\nmenuTopoLocal 1\nescalaTextoVersaoLocal 1\nescalaTextoLocal 2\n"));
+  ajustes_dir(dir);
+  menu_abrir_sobre(1); assentar(); direita(); capturar("AmZpp", "Menu superior e Ilha, renderers da base");
+  menu_fechar();
+
+  cena(escura); contexto = CONTEXTO;
+  // Um aviso enfileirado também fica sob o menu quando a Ilha está coberta.
+  ilha_avisar("ctx-fixture", ILHA_ERRO, NULL, "Should remain hidden", 6000u, 0);
+  ctx_abrir_salvo(&catalogo[0]);
+  assentar(); assert(ctx_aberto() && !ilha_mostrou("ctx-fixture"));
+  capturar("sTCt5", "Menu de contexto da base, Ilha coberta");
+  ctx_abrir_sessao();
+
+  cena(social); contexto = PERFIS;
+  perfilsel_iniciar(); assentar();
+  capturar("yv7WS", "Seletor de perfis da base, fora da camada da Ilha");
+
+  cena(nevoa); contexto = DETALHE;
+  HomeItem item = {.indice = 1, .rect = {64, 420, 384, 216}, .arte = nevoa, .titulo = catalogo[1].titulo};
+  detail_abrir(&item); assentar(); direita();
+  capturar("tozMn", "Detalhe e Ilha, renderers de produção");
+  detail_fechar_seco();
+}
+
+static void playerCapsula(void) {
+  cena(azul); contexto = PLAYER;
+  player_abrir(0, NULL);
+  player_shot_video(1);
+  player_shot_estado(agora, 900.f, 3600.f, 1, 0, 0, 0);
+  assentar();
+  GfxRect r;
+  assert(plrilha_rect(&r) && fabsf(r.h - 56.f) < 1.f);
+  capturar("XfFd3", "Player, OSD e relógio");
+  player_shot_esconder();
+  player_toast("Dolby Vision didn't start. Using HDR10.", 5000u);
+  assentar(); assert(plrilha_rect(&r) && fabsf(r.h - 64.f) < 1.f);
+  capturar("F2Cwo", "Player, chamada real de player_toast com OSD oculto");
+  player_shot_toast(agora, NULL, NULL, 0, PLR_ASP_ORIGINAL);
+  assentar(); assert(plrilha_rect(&r) && fabsf(r.h - 64.f) < 1.f);
+  capturar("zej5X", "Player, ciclo de proporção e pontos do renderer de produção");
+  agora += 60000u;
+  assentar(); assert(!plrilha_rect(&r));
+  capturar("bnBCR", "Player, OSD oculto e toast vencido");
+  capturar("u1hqG", "Player, mesma pose de tela cheia de bnBCR");
+}
+
+static void logRect(const char *nome, unsigned ms, GfxRect r) {
+  fprintf(motion, "%s t=%u ms rect=%.2f,%.2f %.2fx%.2f\n", nome, ms, r.x, r.y, r.w, r.h);
+}
+
+static int desfez;
+// O contexto é uma CÓPIA feita pela ilha no registro (ilhaacao.h): a ação
+// usa a cópia e o harness confere no contador global que rodou uma vez só.
+static void desfazer(const void *ctx) {
+  assert(ctx && *(const int *)ctx == 0);
+  ++desfez;
+}
+
+static void atividadeEVoos(void) {
+  cena(clara); atividade = AT_FILEIRAS;
+  assentar(); capturar("J7lfYx", "Ilha");
+  abrirOk(); capturar("sumw7", "Ilha");
+  atividade = AT_PRONTA; assentar(); capturar("WrR8i", "Ilha");
+  teclaModal(SDLK_RETURN); assert(!ilha_modal_aberto());
+  cena(clara); atividade = AT_SYNC;
+  assentar(); capturar("PEeZO", "Ilha");
+
+  cena(clara); assentar();
+  IlhaAcao feito = {.icone = "aj_bookmark", .frase = "Saved to Nuvio list", .titulo = "Dune: Part Two",
+                    .thumb = poster, .tipo = ILHA_ACENTO, .voar = 1, .desfazer = desfazer, .ctx = &desfez, .ctxN = sizeof desfez};
+  // Representa a ação no cartaz. A partir do aviso, a produção anima a capa.
+  ilhaacao_feita(&feito);
+  passo(16); capturar("motion-acao-000", "Movimento");
+  for (int i = 0; i < 4; i++) passo(60);
+  capturar("vJ3a8", "Ilha, capa em voo");
+  for (int i = 0; i < 3; i++) passo(60);
+  capturar("motion-acao-436", "Movimento");
+  assentar(); abrirOk(); capturar("KwGrm", "Ilha");
+  teclaModal(SDLK_RETURN);
+  char chave[80]; int b = ilha_aviso_pediu(chave, sizeof chave);
+  assert(b == 1 && !strcmp(chave, ILHA_ACAO_CHAVE));
+  ilhaacao_botao(b); ilhaacao_botao(b); assert(desfez == 1);
+  fprintf(motion, "ação feita: voo e Undo único verificados\n");
+
+  cena(azul);
+  feito.voar = 0; feito.desfazer = NULL; feito.frase = "Removed from Continue watching";
+  ilhaacao_feita(&feito); assentar(); abrirOk();
+  capturar("bNd7Y", "Ilha, Done de uma ação sem Undo");
+  teclaModal(SDLK_RIGHT); assert(!ilha_pediu(NULL, NULL));
+  teclaModal(SDLK_RETURN);
+  assert(ilha_aviso_pediu(chave, sizeof chave) == 1);
+
+  cena(clara); IlhaCartao vivo = cartao(ILHA_VIVO, 0);
+  ilha_cartao(ILHA_VIVO, &vivo); assentar();
+  assert(ilha_minimizar(NULL)); passo(16);
+  assert(ilha_minimizando()); capturar("motion-player-000", "Movimento");
+  for (int i = 0; i < 3; i++) passo(80);
+  assert(ilha_minimizando()); capturar("O6QgDN", "Ilha, quadro em voo");
+  for (int i = 0; i < 4; i++) passo(80);
+  assert(!ilha_minimizando()); capturar("motion-player-560", "Movimento");
+  logRect("voo jogador, pouso", 560, rect());
+  assentar(); capturar("R0rZi", "Ilha");
+}
+
+static float luminanciaPixel(int x, int y) {
+  unsigned char rgba[4];
+  glReadPixels(x, SHOT_H - 1 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+  float cor[3] = {rgba[0] / 255.f, rgba[1] / 255.f, rgba[2] / 255.f};
+  const float preto[3] = {0.f, 0.f, 0.f};
+  return .05f * (corviva_contraste(cor, preto) - 1.f);
+}
+
+static void materialERegras(void) {
+  cena(clara); ajustes_definir_vidro(0);
+  assentar(); ilha_relogio_focar(1); passo(84); capturar("CioVG", "Ilha");
+  cena(azul); ajustes_definir_vidro(0);
+  IlhaCartao vivo = cartao(ILHA_VIVO, 0), proximo = cartao(ILHA_ESTREIA, 0);
+  ilha_cartao(ILHA_VIVO, &vivo); assentar(); abrirOk(); capturar("dquB3", "Ilha");
+
+  for (int vidro = 0; vidro <= 1; vidro++) {
+    cena(NULL); contexto = BRANCO; ajustes_definir_vidro(vidro);
+    ilha_relogio_focar(1); assentar(); GfxRect r = rect();
+    int x = (int)(r.x + r.w / 2);
+    float aro = luminanciaPixel(x, (int)r.y - 6);
+    float dentro = luminanciaPixel(x, (int)r.y - 2);
+    float fora = luminanciaPixel(x, (int)r.y - 8);
+    float fundo = luminanciaPixel(x, (int)r.y + 10);
+    float contraste = 1.05f / (fundo + .05f);
+    assert(contraste >= 4.5f);
+    assert((aro + .05f) / (dentro + .05f) >= 3.f && (aro + .05f) / (fora + .05f) >= 3.f);
+    float acento[3]; ajustes_acento(&acento[0], &acento[1], &acento[2]);
+    unsigned tinta = ajustes_tinta_sobre_acento() << 8;
+    float ink[3] = {GFX_TOK_RGB(tinta)};
+    assert(corviva_contraste(acento, ink) >= 4.5f);
+    fprintf(motion, "contraste vidro=%d texto=%.2f foco interno=%.2f externo=%.2f texto no acento=%.2f\n",
+      vidro, contraste, (aro + .05f) / (dentro + .05f), (aro + .05f) / (fora + .05f), corviva_contraste(acento, ink));
+  }
+
+  cena(azul);
+  ilha_cartao(ILHA_VIVO, &vivo); ilha_cartao(ILHA_ESTREIA, &proximo);
+  passo(16); Uint32 inicio = agora;
+  assentar(); passo(inicio + 5999u - agora);
+  ilha_relogio_focar(1); ilha_ok_armar();
+  passo(16); passo(6001); capturar("motion-ok-atravessa-6s", "Movimento");
+  assert(!ilha_modal_aberto() && ilha_ok_soltar() == ILHA_OK_CONSUMIDO);
+  IlhaCartao lido;
+  assert(ilha_retomar_focado(&lido) && !strcmp(lido.chave, vivo.chave));
+  fprintf(motion, "OK armado aos 5999 ms e solto após mais de 6 s: cartão VIVO preservado\n");
+  ilha_modal_fechar(1);
+  passo(16); passo(ILHA_ALTERNA_MS); assentar();
+  capturar("motion-cartao-alternado", "Movimento");
+  abrirOk(); assert(!ilha_retomar_focado(&lido));
+  teclaModal(SDLK_RETURN);
+  int qual = -1;
+  assert(ilha_pediu(NULL, &qual) == ILHA_PEDIU_TOCAR && qual == ILHA_ESTREIA);
+  fprintf(motion, "alternância livre após 6000 ms: ESTREIA confirmou o botão Watch\n");
+
+  cena(azul); ajustes_definir_vidro(0);
+  anim_politica_reduzida = 1;
+  ilha_cartao(ILHA_VIVO, &vivo);
+  assert(ilha_minimizar(NULL) && !ilha_minimizando());
+  assentar();
+  assert(fabsf(rect().h - 64.f) < .1f);
+  ilha_ok_armar(); assert(ilha_ok_soltar() == ILHA_OK_CONSUMIDO && ilha_modal_aberto());
+  passo(16); GfxRect alvo = rect(); assert(alvo.w >= 1119.f);
+  int cx = (int)(alvo.x + alvo.w - 24.f), cy = (int)(alvo.y + 24.f);
+  float l0 = luminanciaPixel(cx, cy);
+  logRect("reduzido abrir", 0, alvo); capturar("motion-reduzido-000", "Movimento");
+  passo(60); float l60 = luminanciaPixel(cx, cy);
+  logRect("reduzido abrir", 60, rect()); capturar("motion-reduzido-060", "Movimento");
+  passo(60); float l120 = luminanciaPixel(cx, cy);
+  assert(fabsf(rect().w - alvo.w) < .1f && fabsf(rect().h - alvo.h) < .1f);
+  assert(l0 > l60 && l60 > l120);
+  logRect("reduzido abrir", NV_MOTION_FADE_REDUCED_MS, rect()); capturar("motion-reduzido-120", "Movimento");
+  fprintf(motion, "reduzido: luminância medida 0/60/120 ms %.4f %.4f %.4f\n", l0, l60, l120);
+  teclaModal(SDLK_ESCAPE); passo(16);
+  assert(fabsf(rect().h - 64.f) < .1f);
+  capturar("motion-reduzido-fecha-000", "Movimento");
+  passo(60); passo(60);
+  logRect("reduzido fechar", NV_MOTION_FADE_REDUCED_MS, rect()); capturar("motion-reduzido-fecha-120", "Movimento");
+  anim_politica_reduzida = 0;
+}
+
+static void carregarArte(const char *url) {
+  for (int i = 0; i < 250; i++) {
+    tex_novo_quadro(); tex_bombear(16);
+    if (tex_obter(url)) return;
+    SDL_Delay(8);
+  }
+  fprintf(stderr, "arte local ausente: %s\n", url);
+  abort();
+}
+
+int main(int argc, char **argv) {
+  assert(argc == 2);
+  setvbuf(stdout, NULL, _IOLBF, 0);
+  saida = argv[1];
+  char caminho[512];
+  assert(snprintf(caminho, sizeof caminho, "%s/motion.log", saida) < (int)sizeof caminho);
+  motion = fopen(caminho, "w"); assert(motion);
+  const char *dados = getenv("NUVIO_DADOS"); assert(dados);
+  dados_iniciar(dados);
+  assert(dados_gravar("aparencia-20.txt", "1\n"));
+  assert(dados_gravar("ajustes.txt", "idioma 1\nescalaTextoVersaoLocal 1\nescalaTextoLocal 2\n"));
+  assert(dados_gravar("perfis.txt", "1\t0\t1\t0\t#4831A1\tMaya\t\t\t0\n2\t1\t0\t0\t#1E88E5\tJake\t\t\t0\n"));
+  assert(dados_gravar("perfil.txt", "1\n"));
+  perfis_carregar_ativo();
+  ajustes_dir(dados);
+  layout_modo_definir(0);
+  assert(layout_tv_ativo() && ajustes_idioma() == 1);
+  layout_tela_definir(SHOT_W, SHOT_H);
+  shot = fluxo00_shot_iniciar("Ilha TV");
+  gfx_escala_ui_definir(1.f); gfx_escala_txt_definir(1.f);
+  gfx_icones_dir("deploy/app/art");
+  assert(gfx_snap_iniciar(SHOT_W, SHOT_H));
+  assert(menu_iniciar());
+  const char *const artes[] = {clara, azul, escura, nevoa, social, estreia, arteEnquete};
+  for (size_t i = 0; i < sizeof artes / sizeof artes[0]; i++) carregarArte(artes[i]);
+  semearCatalogo();
+  for (size_t i = 0; i < sizeof catalogo / sizeof catalogo[0]; i++) carregarArte(catalogo[i].poster);
+  cartoes(); avisos(); sequencias(); atividadeEVoos(); track4(); contextos(); materialERegras(); playerCapsula();
+  fclose(motion);
+  fluxo00_shot_fechar(shot);
+  puts("fluxo01_ilha_shot: ok");
+  return 0;
+}

@@ -176,6 +176,11 @@ static GfxRect svooDe;
 static char svooPoster[NV_ARTE_URL_MAX];
 static Uint32 pousouEm;          // o pulso da pilula conta daqui
 static Uint32 altBase;           // a alternancia dos cartoes conta daqui
+static Uint32 cartaoMudouEm;
+static int cartaoCiclo = -1;
+static IlhaFade fadeVis, fadeModal, fadeCorpo;
+static Uint32 conteudoDesde;
+static int reduziu;
 static struct {
   int alvo, cartao;
   Uint32 desde;
@@ -516,9 +521,21 @@ void ilha_cartao_invalidar(int qual) {
 static int cartaoDaVez(Uint32 agora) {
   int q[ILHA_N_CARTOES], n = 0, i;
   for (i = 0; i < ILHA_N_CARTOES; i++) if (temCartao[i]) q[n++] = i;
-  if (!n) return -1;
-  if (okPilula.alvo == OK_CARTAO) return okPilula.cartao;
-  return q[((agora - altBase) / ILHA_ALTERNA_MS) % (unsigned)n];
+  if (!n) { cartaoCiclo = -1; return -1; }
+  if (!layout_tv_ativo()) return q[((agora - altBase) / ILHA_ALTERNA_MS) % (unsigned)n];
+  if (okPilula.alvo == OK_CARTAO) {
+    cartaoMudouEm = agora;
+    return cartaoCiclo = okPilula.cartao;
+  }
+  if (cartaoCiclo < 0 || !temCartao[cartaoCiclo]) { cartaoCiclo = q[0]; cartaoMudouEm = agora; }
+  if (!relogioQuer || coberta || temCur || atividadeViva(agora) || ilha_modal_visivel() || corpoT > 0.01f)
+    cartaoMudouEm = agora;
+  if (agora - cartaoMudouEm >= ILHA_ALTERNA_MS) {
+    for (i = 0; q[i] != cartaoCiclo; i++) {}
+    cartaoCiclo = q[(i + 1) % n];
+    cartaoMudouEm = agora;
+  }
+  return cartaoCiclo;
 }
 
 int ilha_cartao_na_tela(void) { return relogioQuer && cartaoVez >= 0; }
@@ -704,7 +721,7 @@ int ilha_ok_soltar(void) {
 void ilha_modal_fechar(int seco) {
   modalAberto = 0;
   modalOkFoco = -1;
-  if (seco) { modalT = 0.0f; modalV = 0.0f; }
+  if (seco) { modalT = 0.0f; modalV = 0.0f; fadeModal = (IlhaFade){0}; }
 }
 
 int ilha_modal_aberto(void) { return modalAberto; }
@@ -2084,6 +2101,7 @@ int ilha_minimizar(const char *fundoReserva) {
   // player): quem vale e o do proximo, conferido em ilha_desenhar.
   if (!temCartao[ILHA_VIVO] || !ajustes_relogio_ligado()) return 0;
   altBase = SDL_GetTicks();
+  cartaoCiclo = ILHA_VIVO; cartaoMudouEm = altBase;
   if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { voo = 0; return 1; }
   snprintf(vooArte, sizeof vooArte, "%s", c->arte[0] ? c->arte : fundoReserva ? fundoReserva : "");
   // A arte do episodio pode nunca ter sido decodificada nesta sessao (serie
@@ -2111,6 +2129,7 @@ static void vooFim(const char *por, Uint32 agora) {
   if (!voo) return;
   voo = 0;
   altBase = agora;
+  cartaoCiclo = ILHA_VIVO; cartaoMudouEm = agora;
   pousouEm = strcmp(por, "pousou") ? 0 : agora ? agora : 1;
   printf("[ilha] minimizar: fim (%s, %u ms)\n", por, vooDesde ? (unsigned)(agora - vooDesde) : 0u);
 }
@@ -2212,7 +2231,7 @@ static void salvarVoo(Uint32 agora, float x, float y, int dir) {
   if (mostra != M_AVISO || strcmp(mostraA.chave, SALVAR_CHAVE)) { svoo = 0; svooIconeA = 1.0f; return; }
   if (!svooDesde) svooDesde = agora ? agora : 1;
   svooT = ilha_voo_fracao(agora - svooDesde);
-  cw = larguraAviso(&mostraA, 0, &L);
+  cw = larguraAviso(&mostraA, esperando(), &L);
   pw = PAD_E + PAD_D + cw;
   pf = (GfxRect){ dir ? x - pw : x, y, pw, NV_ILHA_H_ABERTA };
   alvo = (GfxRect){ pf.x + (pf.w - cw) * 0.5f, pf.y + pf.h * 0.5f - ICONE * 0.5f, ICONE, ICONE };
@@ -2268,7 +2287,8 @@ void ilha_desenhar(Uint32 agora) {
 static void ilha_desenharCorpo_(Uint32 agora) {
   float dt = ultQuadro ? (float)(agora - ultQuadro) / 1000.0f : 1.0f / 60.0f;
   int alvo, vis, dir, trocando = 0;
-  float alvoW, alvoH, x, y;
+  int reduz = layout_tv_ativo() && (anim_politica_reduzida || ajustes_animacoes_reduzidas());
+  float alvoW, alvoH, x, y, alfaModal = 0.0f, alfaCorpo = 0.0f;
   TxtLinha t1, t2;
   GfxRect vooPf;
   Uint32 antes = ultQuadro;
@@ -2287,8 +2307,11 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   cartaoVez = cartaoDaVez(agora);
   // EM VOO o cartao e o da sessao que acabou de sair; se ela sumiu, a pilula
   // saiu da tela ou o modal abriu por cima, o voo acaba seco.
+  if (reduz) { svooQuer = svoo = 0; svooIconeA = 1.0f; }
   if (voo) {
-    if (!temCartao[ILHA_VIVO]) vooFim("cartao", agora);
+    if (reduz) vooFim("reduzido", agora);
+    else if (layout_tv_ativo() && (coberta || (temCur && cur.prior == ILHA_P1))) vooFim("coberto", agora);
+    else if (!temCartao[ILHA_VIVO]) vooFim("cartao", agora);
     else if (!relogioQuer && vooDesde && agora - vooDesde > 200u) vooFim("relogio", agora);
     else if (modalAberto) vooFim("modal", agora);
     else cartaoVez = ILHA_VIVO;
@@ -2346,6 +2369,10 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       snprintf(mostraChave, sizeof mostraChave, "%s", ch);
       mostraC = cartoes[cartaoVez]; mostraQual = cartaoVez;
     }
+    if (reduz && (trocando || !reduziu)) {
+      mostra = alvo; conteudoDesde = agora; dsMostra = dsVez; trocando = 0;
+      snprintf(mostraChave, sizeof mostraChave, "%s", ch);
+    }
     if (trocando) {
       conteudoA = ajustes_animacoes_reduzidas() ? 0.0f : anim_mola(conteudoA, 0.0f, dt, 26.0f);
       if (conteudoA < 0.06f) {
@@ -2375,19 +2402,35 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   // Sumindo, ela encolhe para uma gota antes de apagar (e nasce dela).
   if (!vis) alvoW = alvoH = NV_ILHA_H * 0.6f;
   if (W <= 0.0f) { W = NV_ILHA_H * 0.6f; H = W; }
-  W = molaIlha(&vW, W, alvoW, dt);
-  H = molaIlha(&vH, H, alvoH, dt);
-  A = anim_mola(A, vis ? 1.0f : 0.0f, dt, vis ? 9.0f : 12.0f);
+  if (reduz) {
+    if (!reduziu) {
+      fadeVis = (IlhaFade){agora, A, A > 0.0f};
+      fadeModal = (IlhaFade){agora, anim_clamp(modalT, 0.0f, 1.0f), modalT >= 1.0f};
+      fadeCorpo = (IlhaFade){agora, anim_clamp(corpoT, 0.0f, 1.0f), corpoT >= 1.0f};
+    }
+    if (vis || A <= 0.0f) { W = alvoW; H = alvoH; }
+    vW = vH = 0.0f;
+    A = ilha_fade_passo(&fadeVis, agora, vis);
+    conteudoA = anim_clamp((float)(agora - conteudoDesde) / NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f);
+    alfaModal = ilha_fade_passo(&fadeModal, agora, modalAberto);
+    alfaCorpo = ilha_fade_passo(&fadeCorpo, agora, corpoT > 0.0f);
+  } else {
+    W = molaIlha(&vW, W, alvoW, dt);
+    H = molaIlha(&vH, H, alvoH, dt);
+    A = anim_mola(A, vis ? 1.0f : 0.0f, dt, vis ? 9.0f : 12.0f);
+  }
+  reduziu = reduz;
   // TROCANDO DE AVISO PARA AVISO (mesmo modo, outra chave) o texto velho tem
   // de apagar ate o fim antes de o novo entrar. Sem `trocando`, as duas molas
   // puxavam conteudoA para lados opostos assim que a forma chegava perto da
   // largura nova, e ele parava em ~0,4 com o aviso VELHO meio apagado na
   // pilula do novo (visto no erro que fura a fila, 02/10).
-  if (mostra == alvo && vis && !trocando) {
+  if (!reduz && mostra == alvo && vis && !trocando) {
     float perto = fabsf(W - alvoW) < 0.18f * alvoW ? 1.0f : 0.0f;
     conteudoA = anim_mola(conteudoA, perto, dt, 10.0f);
   }
-  modalT = molaIlhaWZ(&modalV, modalT, modalAberto ? 1.0f : 0.0f, dt, MODAL_MOLA_W, MODAL_MOLA_Z);
+  if (reduz) { modalT = modalAberto ? 1.0f : 0.0f; modalV = 0.0f; }
+  else modalT = molaIlhaWZ(&modalV, modalT, modalAberto ? 1.0f : 0.0f, dt, MODAL_MOLA_W, MODAL_MOLA_Z);
   if (!modalAberto && modalT < 0.01f) { modalT = 0.0f; modalV = 0.0f; }
   for (int i = 0; i < ILHA_MODAL_BOTOES; i++)
     modalFocoA[i] = anim_mola(modalFocoA[i], modalAberto && i == modalFoco ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
@@ -2397,7 +2440,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   // Quem ancora em outro x (testes) desliza em vez de saltar; troca de lado ou
   // ilha apagada assenta seco.
   { static float xSuave; static int xDir = -1;
-    if (dir != xDir || A < 0.01f || fabsf(xSuave - x) < 0.5f) { xSuave = x; xDir = dir; }
+    if (reduz || dir != xDir || A < 0.01f || fabsf(xSuave - x) < 0.5f) { xSuave = x; xDir = dir; }
     else { xSuave = anim_mola(xSuave, x, dt, NV_MOLA_TELA); x = xSuave; } }
   // O alvo do voo e a pilula ASSENTADA (a mola da forma e mais rapida que a
   // do voo: quando o quadro pousa, ela ja esta la).
@@ -2405,7 +2448,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     float pw = voo ? PAD_E + PAD_D + larguraCartao(&cartoes[ILHA_VIVO], ILHA_VIVO, &Lv) : alvoW;
     GfxRect pf = { dir ? x - pw : x, y, pw, NV_ILHA_H_ABERTA };
     vooPasso(agora);
-    if (A < 0.01f) {
+    if (A < 0.01f && (!reduz || !vis)) {
       if (!vis) { mostra = alvo; dsMostra = dsVez; conteudoA = 0.0f; W = H = NV_ILHA_H * 0.6f; vW = vH = 0.0f; }
       ancDef = 0; ultRectOk = 0; coberta = 0; ultDesenho = 0;
       if (voo) { desenharVoo(pf, 0); desenharVoo(pf, 1); }
@@ -2418,6 +2461,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     GfxRect r = { dir ? x - w : x, y, w, h }, R = r;
     float raio = 0.5f, cr, cg, cb, fundo = 0.80f, solido = 0.86f, aPil = 1.0f, aMod = 0.0f, aHora = 0.0f;
     int repouso;
+    float camadaA = A;
     // Crescida pelo medidor (Menor/Grande), o raio para em 32 px: a pilula
     // vira um cartao de cantos redondos, nao uma capsula.
     if (h > NV_ILHA_H_ABERTA) raio = 32.0f / h;
@@ -2466,6 +2510,11 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       if (anim_politica_reduzida || ajustes_animacoes_reduzidas() || gfx_efeitos_minimos())
         aMod = corpoT >= 0.5f ? 1.0f : 0.0f;
     }
+    if (reduz) {
+      if (modalT > 0.0f) { aMod = 1.0f; camadaA *= alfaModal; }
+      else if (corpoT > 0.0f) { aMod = aHora = 1.0f; camadaA *= alfaCorpo; }
+      else camadaA *= 1.0f - fmaxf(alfaModal, alfaCorpo);
+    }
     // A PILULA RECEBE O QUADRO: depois do pouso ela cresce ~6% e assenta
     // (ilha_voo_pulso), em volta do proprio centro. So o vidro; o conteudo
     // fica onde estava, para o texto nao tremer.
@@ -2483,8 +2532,8 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     ultDesenho = agora;
     // O MODAL ESCURECE A TELA DE TRAS (veu do mockup, 40% / solido 42%): a
     // ilha crescida e a coisa na frente, a home fica atras.
-    if (modalT > 0.0f || corpoT > 0.0f) {
-      float k = modalT > corpoT ? modalT : corpoT;
+    if (modalT > 0.0f || corpoT > 0.0f || alfaModal > 0.0f || alfaCorpo > 0.0f) {
+      float k = reduz ? fmaxf(alfaModal, alfaCorpo) : fmaxf(modalT, corpoT);
       if (k > 1.0f) k = 1.0f;
       gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, (ajustes_vidro() ? 0.40f : 0.42f) * k * A);
     }
@@ -2494,15 +2543,15 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       k = k > 1.0f ? 1.0f : k < 0.0f ? 0.0f : k;
       if (!(corpoSemSombra && corpoT > 0.0f)) gfx_rect((GfxRect){ R.x - 16.0f - 24.0f * k, R.y - 6.0f - 10.0f * k,
                           R.w + 32.0f + 48.0f * k, R.h + 34.0f + 50.0f * k }, 0, GFX_SOMBRA,
-               1.0f, 0, 0, 0.5f, 0, 0, 0, (0.34f + 0.16f * k) * A); }
+               1.0f, 0, 0, 0.5f, 0, 0, 0, (0.34f + 0.16f * k) * camadaA); }
     // At rest (no modal, no body) the island is the A27 top chrome: the same
     // material and tint as the bar and the avatar chip (gfx_chrome).
-    if (layout_tv_ativo() && !ajustes_vidro()) ilha_material_solido(R, raio, fmaxf(modalT, corpoT), A);
+    if (layout_tv_ativo() && !ajustes_vidro()) ilha_material_solido(R, raio, fmaxf(modalT, corpoT), camadaA);
     else if (repouso && clockSettings && !layout_tv_ativo()) {
-      if(ajustes_vidro())gfx_vidro_miolo(R,raio,.045f,.047f,.058f,.80f,A);
-      else gfx_cor(R,raio,.045f,.047f,.058f,.96f*A);
-    } else if (repouso) gfx_chrome(R, raio, A);
-    else if (ajustes_vidro()) gfx_vidro_material(R, raio, fundo, A);
+      if(ajustes_vidro())gfx_vidro_miolo(R,raio,.045f,.047f,.058f,.80f,camadaA);
+      else gfx_cor(R,raio,.045f,.047f,.058f,.96f*camadaA);
+    } else if (repouso) gfx_chrome(R, raio, camadaA);
+    else if (ajustes_vidro()) gfx_vidro_material(R, raio, fundo, camadaA);
     else {
       // MATERIAL SOLIDO: a pilula em repouso tem de LER como pilula em paginas
       // escuras. Com 0,055 de cinza ela ficava igual ao fundo da pagina (0,051)
@@ -2512,10 +2561,10 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       float mk = modalT > corpoT ? modalT : corpoT;
       float em = mk > 0.0f ? 1.0f - (mk > 1.0f ? 1.0f : mk) : 1.0f;
       float c0 = 0.055f + 0.065f * em, c1 = 0.058f + 0.066f * em, c2 = 0.068f + 0.075f * em;
-      gfx_cor(R, raio, c0, c1, c2, (solido + 0.06f * em) * A);
-      if (em > 0.01f) gfx_anel(R, raio, 1.5f, 1.0f, 1.0f, 1.0f, 0.085f * em * A);
+      gfx_cor(R, raio, c0, c1, c2, (solido + 0.06f * em) * camadaA);
+      if (em > 0.01f) gfx_anel(R, raio, 1.5f, 1.0f, 1.0f, 1.0f, 0.085f * em * camadaA);
     }
-    desenharFocoRelogio(R, raio, A);
+    desenharFocoRelogio(R, raio, camadaA);
     // O "vidro": um brilho largo e fraco por cima, branco no relogio e na cor
     // do aviso quando ele abre.
     // INFO fica com a luz BRANCA do relogio, parada: e estado, nao novidade
@@ -2534,25 +2583,25 @@ static void ilha_desenharCorpo_(Uint32 agora) {
               : 0.14f + 0.10f * (0.5f + 0.5f * sinf((float)agora * (2.0f * 3.14159265f / 1100.0f)));
       // Resting chrome has no white glow; expanded glass has the shared edge light.
       if (tipoLuz >= 0 || (!layout_tv_ativo() && !repouso && !ajustes_vidro()))
-        gfx_luz_canto(R, raio, R.w * 0.25f, -R.h * 0.9f, R.w * 0.85f, cr, cg, cb, luz * A); }
-    central_segurar_desenhar(R, raio, A, agora);
+        gfx_luz_canto(R, raio, R.w * 0.25f, -R.h * 0.9f, R.w * 0.85f, cr, cg, cb, luz * camadaA); }
+    central_segurar_desenhar(R, raio, camadaA, agora);
     gfx_recorte(R.x + 6.0f, R.y, R.w - 12.0f, R.h);
     if (aPil > 0.0f) {
-      if (mostra == M_CARTAO) desenharCartao(&mostraC, mostraQual, r, A * conteudoA * aPil);
-      else desenharConteudo(mostra, r, A * conteudoA * aPil, agora);
+      if (mostra == M_CARTAO) desenharCartao(&mostraC, mostraQual, r, camadaA * conteudoA * aPil);
+      else desenharConteudo(mostra, r, camadaA * conteudoA * aPil, agora);
     }
-    if (aMod > 0.0f && modalT > 0.0f) desenharModal(modalAlvo(r, dir), A * aMod);
+    if (aMod > 0.0f && modalT > 0.0f) desenharModal(modalAlvo(r, dir), camadaA * aMod);
     if (corpoT > 0.0f && corpoFn && modalT <= 0.0f) {
-      horaNoLugar(x, dir, y, A * aHora);
+      horaNoLugar(x, dir, y, camadaA * aHora);
       corpoR = R;
-      if (aMod > 0.0f) corpoFn((GfxRect){ dir ? x - corpoWa : x, y, corpoWa, corpoHa }, A * aMod, corpoU);
+      if (aMod > 0.0f) corpoFn((GfxRect){ dir ? x - corpoWa : x, y, corpoWa, corpoHa }, camadaA * aMod, corpoU);
     }
     gfx_sem_recorte();
     // Magic Remote: o clique na pilula com um cartao abre o modal.
-    if (modalT <= 0.0f && corpoT <= 0.0f && (mostra == M_CARTAO || (mostra == M_ATIVIDADE && ilha_atividade_expansivel())) && A > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, pontPilula, 0, 0);
-    if (modalT <= 0.0f && corpoT <= 0.0f && mostra == M_RELOGIO && relogioQuer && A > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, pontRelogio, 0, 0);
+    if (modalT <= 0.0f && corpoT <= 0.0f && (mostra == M_CARTAO || (mostra == M_ATIVIDADE && ilha_atividade_expansivel())) && camadaA > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, pontPilula, 0, 0);
+    if (modalT <= 0.0f && corpoT <= 0.0f && mostra == M_RELOGIO && relogioQuer && camadaA > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, pontRelogio, 0, 0);
     // E num aviso com modal (ou que abre um cartao), o mesmo clique abre o dele.
-    if (modalT <= 0.0f && corpoT <= 0.0f && mostra == M_AVISO && temCur && (cur.temModal || cur.cartao || cur.acao) && A > 0.5f)
+    if (modalT <= 0.0f && corpoT <= 0.0f && mostra == M_AVISO && temCur && (cur.temModal || cur.cartao || cur.acao) && camadaA > 0.5f)
       ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, pontAviso, 0, 0);
     if (voo) desenharVoo(vooPf, 1);
     salvarVoo(agora, x, y, dir); }
@@ -2598,6 +2647,8 @@ void ilha_abrir_sessao(void) {
   vooArte[0] = vooCapa[0] = svooPoster[0] = 0; svooIconeA = 1.0f;
   pontoEnquete = pontoPediu = coberta = ultRectOk = relogioFocado = 0;
   okPilula.alvo = OK_NADA;
+  cartaoCiclo = -1; cartaoMudouEm = conteudoDesde = 0;
+  fadeVis = fadeModal = fadeCorpo = (IlhaFade){0}; reduziu = 0;
   modalOkFoco = -1;
   W = vW = H = vH = A = conteudoA = 0.0f; ultQuadro = ultDesenho = 0;
   dsMostra = dsVez = dsCartao = 0;

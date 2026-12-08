@@ -7,6 +7,7 @@
 #include "horafmt.h"
 #include "plrilha.h"
 #include "ilha.h"
+#include "ilha_voo.h"
 #include "tela21.h"
 #include "plrui.h"
 #include "ajustes.h"
@@ -49,6 +50,8 @@ static double falta = -1.0;
 // depois do "termina as", no acento.
 static int velCent = VEL_NORMAL;
 static float W, vW, H, vH, A, corpoA, textoA = 1.0f;
+static IlhaFade fadeVis;
+static int reduziu;
 static GfxRect ultRect;
 static int ultOk;
 static Uint32 ultQuadro;
@@ -334,6 +337,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   Linha L;
   float alvoW, alvoH, pilH, pad, x, conteudoW, cresce;
   int corpo, quer;
+  int reduz = layout_tv_ativo() && (anim_politica_reduzida || ajustes_animacoes_reduzidas());
   ultQuadro = agora;
   if (dt > 0.1f) dt = 0.1f;
   memset(&vazio, 0, sizeof vazio);
@@ -371,9 +375,17 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         : anim_mola(dsA, bh > 0.0f && fabsf(H - alvoH) < 0.2f * alvoH ? 1.0f : 0.0f, dt, 12.0f); }
   if (!quer) { alvoW = PIL_H * 0.6f; alvoH = PIL_H * 0.6f; }
   if (W <= 0.0f) { W = alvoW; H = alvoH; }
-  W = mola(&vW, W, alvoW, dt);
-  H = mola(&vH, H, alvoH, dt);
-  A = anim_mola(A, quer ? 1.0f : 0.0f, dt, quer ? 9.0f : 12.0f);
+  if (reduz) {
+    if (!reduziu) fadeVis = (IlhaFade){agora, A, A > 0.0f};
+    if (quer || A <= 0.0f) { W = alvoW; H = alvoH; }
+    vW = vH = 0.0f;
+    A = ilha_fade_passo(&fadeVis, agora, quer);
+  } else {
+    W = mola(&vW, W, alvoW, dt);
+    H = mola(&vH, H, alvoH, dt);
+    A = anim_mola(A, quer ? 1.0f : 0.0f, dt, quer ? 9.0f : 12.0f);
+  }
+  reduziu = reduz;
   // Corpo: entra quando a forma chegou perto do tamanho final, sai antes de ela
   // encolher (a lista nunca e espremida dentro da pilula).
   { float alvoC = 0.0f;
