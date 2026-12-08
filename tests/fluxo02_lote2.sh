@@ -21,7 +21,7 @@ else
   if [ "$saida" != - ]; then mounts+=(-v "$saida":/saida); saida=/saida; fi
   docker run --rm --network none --user "$(id -u):$(id -g)" "${mounts[@]}" -w /work \
     -e HOME=/tmp -e LIBGL_ALWAYS_SOFTWARE=1 -e FLUXO02_LOTE2_ASSETS=/assets \
-    -e FAROL_SHOT_FONTE -e FAROL_SHOT_DEFS -e FAROL_SHOT_JOBS nuvio-build:2.1 \
+    -e FAROL_SHOT_FONTE -e FAROL_SHOT_DEFS -e FAROL_SHOT_CFLAGS -e FAROL_SHOT_JOBS nuvio-build:2.1 \
     bash tests/farol_shot.sh "$saida" | tee "$log"
 fi
 grep -q '^fluxo02_lote2: ok$' "$log"

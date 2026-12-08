@@ -2311,19 +2311,40 @@ const char *extras_ficha_classificacao(void) { return fichaCert; }
 const char *extras_ficha_lancamento(void)    { return fichaLanc; }
 const char *extras_ficha_digital(void)       { return fichaDigital; }
 
-int extras_n_trailers(void) { return nTrailer; }
+int extras_n_trailers(void) {
+  pthread_mutex_lock(&trava);
+  int n = nTrailer;
+  pthread_mutex_unlock(&trava);
+  return n;
+}
 int extras_trailer_idioma_preferido(int i) {
-  if (!nTrailer && extras_carregando()) return idiomaPedido() ? -1 : 0;
-  return i >= 0 && i < nTrailer && trailer[i].idiomaPreferido;
+  pthread_mutex_lock(&trava);
+  int n = nTrailer, vivo = fioVivo;
+  int pref = (i >= 0 && i < n) ? trailer[i].idiomaPreferido : 0;
+  pthread_mutex_unlock(&trava);
+  if (!n && vivo) return idiomaPedido() ? -1 : 0;
+  return pref;
 }
 const char *extras_trailer_yt(int i) {
-  return (i >= 0 && i < nTrailer) ? trailer[i].yt : "";
+  static char copia[sizeof trailer[0].yt];
+  pthread_mutex_lock(&trava);
+  snprintf(copia, sizeof copia, "%s", (i >= 0 && i < nTrailer) ? trailer[i].yt : "");
+  pthread_mutex_unlock(&trava);
+  return copia;
 }
 const char *extras_trailer_nome(int i) {
-  return (i >= 0 && i < nTrailer) ? trailer[i].nome : "";
+  static char copia[sizeof trailer[0].nome];
+  pthread_mutex_lock(&trava);
+  snprintf(copia, sizeof copia, "%s", (i >= 0 && i < nTrailer) ? trailer[i].nome : "");
+  pthread_mutex_unlock(&trava);
+  return copia;
 }
 const char *extras_trailer_miniatura(int i) {
-  return (i >= 0 && i < nTrailer) ? trailer[i].mini : "";
+  static char copia[sizeof trailer[0].mini];
+  pthread_mutex_lock(&trava);
+  snprintf(copia, sizeof copia, "%s", (i >= 0 && i < nTrailer) ? trailer[i].mini : "");
+  pthread_mutex_unlock(&trava);
+  return copia;
 }
 
 static void normalizarHeroId(const char *imdb, char *dst, size_t cap) {
