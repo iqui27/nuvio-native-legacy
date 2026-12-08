@@ -3590,6 +3590,7 @@ static void gv_abrir(const char *name){
   snprintf(gv_pagina,sizeof gv_pagina,"%s",name);
   gv_pag_t=0;gv_tdesl=0;gv_tfoc=0;gv_tmin=0;gv_pfoco=-1;gv_side_t=0;
   gv_zone=!strcmp(name,"cartoes")?6:0;gv_side_open=0;gv_exit_armed=0;gv_prev_trava[0]=0;
+  focus=-1;   /* o foco da tela anterior nao vira pilula: OK na linha sintoniza */
 }
 /* Volta um nivel: da folha para a folha de baixo, da pagina v5 para a tela do
  * guia que a abriu, ou para a pagina do guia; o foco volta para onde estava.
@@ -4114,6 +4115,9 @@ static void gv_tecla_solta(SDL_Keycode k){
     if(!gv_sports()){
       if(gv_zone==3)focus=1300+gv_sb;
       if(gv_zone==4)focus=1200+gv_chipi;
+      /* OK do controle na Grade, favoritos, Cartoes ou faixa: um ID de
+       * pilula, chip ou lateral retido nao pode abrir Busca/Opcoes. */
+      if(gv_zone!=3&&gv_zone!=4&&gv_zone!=5&&!gv_overlay()&&focus>=1100&&focus<1400)focus=-1;
     }
     gv_ok_desde=0;gv_activate();return;}
   gv_ok_desde=0;gv_ok_longo=0;

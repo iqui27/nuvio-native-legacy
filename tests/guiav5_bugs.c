@@ -180,6 +180,14 @@ int main(void) {
   {CatItem none;CHECK(strcmp(screen,"busca-tv")&&guia_pediu_preview(&none),"OK on the grid after the actions row tunes the row");
    while(guia_pediu_preview(&none));}
   if(strcmp(screen,"grade"))gv_go("grade");gv_zone=0;gv_top=0;gv_lin=0;
+  /* App capture 36d8e68b3: the guide opened on row 0 with the previous
+   * screen's focus (1105), and the remote's OK opened Options. */
+  focus=1105;gv_abrir("grade");
+  CHECK(focus==-1&&gv_zone==0,"opening the guide drops the previous screen's focus");
+  focus=1105;gv_zone=0;gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);
+  {CatItem none;CHECK(!strcmp(screen,"grade")&&guia_pediu_preview(&none),"remote OK on a row ignores a stale top-bar focus");
+   while(guia_pediu_preview(&none));}
+  if(strcmp(screen,"grade"))gv_go("grade");gv_zone=0;gv_top=0;gv_lin=0;
   /* The favourites row stays reachable without pins: «All N» opens the library. */
   gv_npins=0;gv_zone=0;gv_event(SDLK_UP,0);
   CHECK(gv_zone==1&&gv_pin==0,"Up reaches the favourites row even without pins");
