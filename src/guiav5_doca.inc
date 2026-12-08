@@ -1017,7 +1017,7 @@ static void gd_busca_folha(void){
   GfxRect campo={x,118,w,64};
   int f=gv_btn_foc(5150);
   if(f)plrui_linha_foco(gv_foco_folha(campo),NV_R_TILE,1);
-  else gd_cor(campo,NV_R_TILE,NV_C_GLASS_ROW_FOCUS,1);
+  else gd_cor(campo,NV_R_TILE,NV_C_GLASS_KEY,1);   /* repouso; o foco clareia */
   gd_icone("aj_search",x+20,138,24,NV_C_GLASS_FG);
   float tw=gd_tx(GD_BODYL,query[0]?query:gd_ctx("Canais e programas (guia)"),query[0]?NV_C_GLASS_FG:NV_C_GLASS_FG_66,x+56,137,w-80);
   if(f&&query[0]){float pisca=gv_reduzir_movimento()?1:.55f+.45f*sinf(SDL_GetTicks()/180.0f);gd_cor((GfxRect){x+56+tw+12,136,2,28},0,NV_C_EO_TEXT,pisca);}

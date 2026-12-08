@@ -3684,7 +3684,16 @@ static int gv_activate(void){
     if(focus==5134){gv_go("ajustes");return 1;}
     return 1;}
   if(!strcmp(screen,"busca-tv")){
-    if(focus==5150){input(5,i18n("Buscar"),query,0);return 1;}
+    /* Campo: no desktop o teclado do app; na TV o teclado de input() nao e
+     * desenhado nem recebe teclas, entao o campo abre a Busca do Spotlight
+     * (teclado proprio, IME e voz), como Voz e Usar o celular. */
+    if(focus==5150){
+#ifdef NV_DESKTOP_UI
+      input(5,i18n("Buscar"),query,0);
+#else
+      gv_voltar();gv_busca_abrir();
+#endif
+      return 1;}
     if(focus>=5151&&focus<5151+gd_nachados){
       GdAchado *h=&gd_achados[focus-5151];
       SpotTVResultado r={.tipo=h->tipo,.indice=-1,.inicio=h->ini};
