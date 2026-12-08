@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "Pakartotinio naudojimo grupė"),
   T("Reusar o grupo entre sessões", "Naudoti binge group tarp seansų"),
   T("Reusar o último link", "Pakartotinai naudoti paskutinę nuorodą"),
+  T("Revelar spoiler", "Atskleisti siužeto detales"),
   T("Rever", "Žiūrėti iš naujo"),
   T("Rever acesso no celular", "Peržiūrėkite prieigą savo mobiliajame telefone"),
   T("Rever do começo", "Peržiūrėti iš pradžių"),

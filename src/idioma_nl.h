@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "Groep hergebruiken"),
   T("Reusar o grupo entre sessões", "Binge group tussen sessies hergebruiken"),
   T("Reusar o último link", "Laatste link hergebruiken"),
+  T("Revelar spoiler", "Spoiler tonen"),
   T("Rever", "Opnieuw kijken"),
   T("Rever acesso no celular", "Controleer de toegang op uw mobiele telefoon"),
   T("Rever do começo", "Opnieuw bekijken vanaf het begin"),

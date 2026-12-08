@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "Grubu yeniden kullan"),
   T("Reusar o grupo entre sessões", "Binge group'u oturumlar arasında kullan"),
   T("Reusar o último link", "Son bağlantıyı yeniden kullan"),
+  T("Revelar spoiler", "Spoileri göster"),
   T("Rever", "Yeniden izle"),
   T("Rever acesso no celular", "Cep telefonunuzdan erişimi inceleyin"),
   T("Rever do começo", "Baştan yeniden izle"),

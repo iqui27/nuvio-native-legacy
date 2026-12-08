@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "إعادة استخدام المجموعة"),
   T("Reusar o grupo entre sessões", "إعادة استخدام مجموعة المشاهدة المتتالية بين الجلسات"),
   T("Reusar o último link", "إعادة استخدام آخر رابط"),
+  T("Revelar spoiler", "كشف حرق الأحداث"),
   T("Rever", "إعادة المشاهدة"),
   T("Rever acesso no celular", "مراجعة الوصول على هاتفك"),
   T("Rever do começo", "المراجعة من البداية"),

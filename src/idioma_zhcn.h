@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "复用组"),
   T("Reusar o grupo entre sessões", "跨会话重用binge group"),
   T("Reusar o último link", "重用上次的链接"),
+  T("Revelar spoiler", "显示剧透"),
   T("Rever", "重看"),
   T("Rever acesso no celular", "在您的手机上查看访问权限"),
   T("Rever do começo", "从头重看"),

@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "Återanvändningsgrupp"),
   T("Reusar o grupo entre sessões", "Återanvänd binge group mellan sessioner"),
   T("Reusar o último link", "Återanvänd senaste länken"),
+  T("Revelar spoiler", "Visa spoiler"),
   T("Rever", "Se igen"),
   T("Rever acesso no celular", "Granska åtkomst på din mobiltelefon"),
   T("Rever do começo", "Se om från början"),

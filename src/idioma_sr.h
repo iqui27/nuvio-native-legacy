@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "Grupa za ponovnu upotrebu"),
   T("Reusar o grupo entre sessões", "Koristi binge group između sesija"),
   T("Reusar o último link", "Ponovo koristi poslednji link"),
+  T("Revelar spoiler", "Otkrij spojler"),
   T("Rever", "Ponovo pogledaj"),
   T("Rever acesso no celular", "Pregledajte pristup na svom mobilnom telefonu"),
   T("Rever do começo", "Pogledaj ponovo od početka"),

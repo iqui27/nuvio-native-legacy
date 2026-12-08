@@ -8620,6 +8620,7 @@
   { "Reusar grupo", "Reuse group" },
   { "Reusar o grupo entre sessões", "Reuse binge group across sessions" },
   { "Reusar o último link", "Reuse last link" },
+  { "Revelar spoiler", "Reveal spoiler" },
   { "Rever", "Rewatch" },
   { "Rever acesso no celular", "Review access on your cell phone" },
   { "Rever do começo", "Review from the start" },

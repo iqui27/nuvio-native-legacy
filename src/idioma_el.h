@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "Ομάδα επαναχρησιμοποίησης"),
   T("Reusar o grupo entre sessões", "Επαναχρήση binge group μεταξύ συνεδριών"),
   T("Reusar o último link", "Επαναχρήση τελευταίου συνδέσμου"),
+  T("Revelar spoiler", "Αποκάλυψη σπόιλερ"),
   T("Rever", "Επανάληψη προβολής"),
   T("Rever acesso no celular", "Ελέγξτε την πρόσβαση στο κινητό σας τηλέφωνο"),
   T("Rever do começo", "Επανάληψη από την αρχή"),

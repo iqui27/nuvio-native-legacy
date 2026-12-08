@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "Nhóm tái sử dụng"),
   T("Reusar o grupo entre sessões", "Dùng lại binge group giữa các phiên"),
   T("Reusar o último link", "Dùng lại liên kết gần nhất"),
+  T("Revelar spoiler", "Hiện nội dung tiết lộ"),
   T("Rever", "Xem lại"),
   T("Rever acesso no celular", "Xem lại quyền truy cập trên điện thoại di động của bạn"),
   T("Rever do começo", "Xem lại từ đầu"),

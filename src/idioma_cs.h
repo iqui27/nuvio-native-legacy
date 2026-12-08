@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "Znovu použít skupinu"),
   T("Reusar o grupo entre sessões", "Používat binge group mezi relacemi"),
   T("Reusar o último link", "Znovu použít poslední odkaz"),
+  T("Revelar spoiler", "Odhalit spoiler"),
   T("Rever", "Sledovat znovu"),
   T("Rever acesso no celular", "Zkontrolujte přístup na svém mobilním telefonu"),
   T("Rever do começo", "Zopakovat od začátku"),

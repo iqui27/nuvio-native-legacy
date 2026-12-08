@@ -8620,6 +8620,7 @@
   T("Reusar grupo", "Gruppe wiederverwenden"),
   T("Reusar o grupo entre sessões", "Binge Group sitzungsübergreifend nutzen"),
   T("Reusar o último link", "Letzten Link wiederverwenden"),
+  T("Revelar spoiler", "Spoiler anzeigen"),
   T("Rever", "Nochmal ansehen"),
   T("Rever acesso no celular", "Überprüfen Sie den Zugriff auf Ihrem Mobiltelefon"),
   T("Rever do começo", "Von vorn ansehen"),

@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "Újrahasználati csoport"),
   T("Reusar o grupo entre sessões", "Binge group használata munkamenetek között"),
   T("Reusar o último link", "Utolsó link újrahasználata"),
+  T("Revelar spoiler", "Spoiler megjelenítése"),
   T("Rever", "Újranézés"),
   T("Rever acesso no celular", "Tekintse át a hozzáférést mobiltelefonján"),
   T("Rever do começo", "Megnézés újra az elejétől"),

@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "Gunakan kembali grup"),
   T("Reusar o grupo entre sessões", "Gunakan binge group antarsesi"),
   T("Reusar o último link", "Gunakan ulang tautan terakhir"),
+  T("Revelar spoiler", "Tampilkan spoiler"),
   T("Rever", "Tonton ulang"),
   T("Rever acesso no celular", "Tinjau akses di ponsel Anda"),
   T("Rever do começo", "Tonton ulang dari awal"),

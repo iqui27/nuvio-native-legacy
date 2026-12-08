@@ -526,13 +526,15 @@ static void cheios(void) {
   mover(SDLK_RETURN,1);
   CONF(sinopse_shot_comentario(&protegido)==1 && !protegido,"OK deliberado revela apenas no leitor");
   gravarPng("prova","comments-leitor-revelado");
-  mover(SDLK_ESCAPE,1);
-  CONF(!sinopse_aberta(),"Back do leitor devolve o foco à lista");
+  mover(SDLK_RETURN,1);
+  CONF(!sinopse_aberta(),"após revelar, OK fecha o leitor e devolve o foco à lista");
   mover(SDLK_RETURN,1);
   CONF(sinopse_shot_comentario(&protegido)==1 && protegido,"reabrir na mesma linha mantém o spoiler protegido");
   CONF(tocarRevelar() && sinopse_shot_comentario(&protegido)==1 && !protegido,
-       "o toque no aviso do leitor revela o spoiler deliberadamente");
-  mover(SDLK_ESCAPE,1); mover(SDLK_ESCAPE,1);
+       "o toque em Revelar spoiler revela o comentário");
+  mover(SDLK_ESCAPE,1);
+  CONF(!sinopse_aberta(),"Back do leitor devolve o foco à lista");
+  mover(SDLK_ESCAPE,1);
   mover(SDLK_LEFT,3); mover(SDLK_RETURN,1);
   CONF(!sinopse_aberta(),"a revelação no leitor não se propaga à órbita");
   mover(SDLK_RIGHT,1);

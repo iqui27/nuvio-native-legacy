@@ -8620,6 +8620,7 @@
   T("Reusar grupo", "Повторне використання групи"),
   T("Reusar o grupo entre sessões", "Використовувати binge group між сеансами"),
   T("Reusar o último link", "Повторно використовувати останнє посилання"),
+  T("Revelar spoiler", "Показати спойлер"),
   T("Rever", "Передивитися"),
   T("Rever acesso no celular", "Перегляньте доступ на своєму мобільному телефоні"),
   T("Rever do começo", "Переглянути з початку"),

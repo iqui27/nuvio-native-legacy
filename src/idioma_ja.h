@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "再利用グループ"),
   T("Reusar o grupo entre sessões", "セッションをまたいでbinge groupを再利用"),
   T("Reusar o último link", "前回のリンクを再利用"),
+  T("Revelar spoiler", "ネタバレを表示"),
   T("Rever", "もう一度観る"),
   T("Rever acesso no celular", "携帯電話でのアクセスを確認する"),
   T("Rever do começo", "最初から見直す"),

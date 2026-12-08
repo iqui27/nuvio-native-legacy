@@ -8621,6 +8621,7 @@
   T("Reusar grupo", "Riutilizzare il gruppo"),
   T("Reusar o grupo entre sessões", "Riusa il binge group tra le sessioni"),
   T("Reusar o último link", "Riusa l'ultimo link"),
+  T("Revelar spoiler", "Mostra spoiler"),
   T("Rever", "Rivedi"),
   T("Rever acesso no celular", "Controlla l'accesso sul tuo cellulare"),
   T("Rever do começo", "Rivedi dall’inizio"),

@@ -8620,6 +8620,7 @@
   T("Reusar grupo", "Grupul de refolosire"),
   T("Reusar o grupo entre sessões", "Refolosește binge group între sesiuni"),
   T("Reusar o último link", "Refolosește ultimul link"),
+  T("Revelar spoiler", "Dezvăluie spoilerul"),
   T("Rever", "Revezi"),
   T("Rever acesso no celular", "Examinați accesul pe telefonul mobil"),
   T("Rever do começo", "Revezi de la început"),

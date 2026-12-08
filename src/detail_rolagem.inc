@@ -563,7 +563,20 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
       }
     } else if (r == SEC_ELENCO || r == SEC_MUSICAS) {
       if (i == c) {
-        if (tocando) rolagemPilula(i18n("Tocando"),box.x+15,box.y+14,36,0,1,-1,0,a);
+        if (tocando) {
+          const float margem = NV_SP_FLOW00_COMPACT, pad = NV_SP_BUTTONS;
+          const float ico = NV_SP_ITEMS, gap = NV_SP_IN_BADGE;
+          TxtLinha selo = txt_linha_corta_bruta(ROL_TXT(CAPTION_STRONG), i18n("Tocando"),
+                                               GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                               box.w - 2 * (margem + pad) - ico - gap);
+          float x = box.x + margem, ySelo = box.y + margem;
+          GfxRect fundo = {x, ySelo, 2 * pad + ico + gap + selo.w, NV_SP_FLOW00_INSET};
+          float cr, cg, cb;
+          ajustes_acento(&cr, &cg, &cb);
+          rolagemCor(fundo, NV_R_BADGE, NV_C_FLOW00_MEDIA_LABEL_SCRIM, alpha);
+          gfx_icone((GfxRect){x + pad, ySelo + (fundo.h - ico) * .5f, ico, ico}, "aj_audio-lines", cr, cg, cb, alpha);
+          txt_desenhar_alpha(selo, x + pad + ico + gap, ySelo + (fundo.h - selo.h) * .5f, alpha);
+        }
         continue;
       }
       if (r==SEC_MUSICAS) {
