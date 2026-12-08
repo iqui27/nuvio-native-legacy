@@ -164,6 +164,9 @@ static float estPag;
 static int estSaindo;   // Voltar da pagina de estilos: o seletor some animado sobre o menu
 static int   operacao, intencao, estadoOperacao;
 static int   espelhoAplicado;
+// Com operacao remota em curso o "Salvo em ..." espera o 2xx (R61Ml: durante
+// o Saving nao ha aviso de concluido na ilha) — 1 = dispara na confirmacao.
+static int   avisoAdiado;
 // A ESCRITA EM ANDAMENTO E DO SIMKL, e nao do Trakt (issue #110): diz a
 // ctx_atualizar qual estado consultar. Os numeros dos dois estados sao os
 // mesmos (SMK_OP_* = CTX_*), entao o resto do jogo de estados nao muda.
@@ -294,7 +297,11 @@ static int observarHold(void *u, SDL_Event *e) {
 #else
 #define CTX_MAX 16
 #endif
-static struct { const char *rot; int acao; } ops[CTX_MAX];
+// tipo 0 = acao; 1 = divisor; 2 = cabecalho "DISCOVER"; 3 = "THIS ROW · <titulo>".
+// Os itens de cromado entram em ops[] como os demais: altura, rolagem e o
+// clique medem tudo no mesmo passo; a navegacao os pula e aplicar() os ignora.
+typedef struct { const char *rot; int acao; int tipo; } CtxOp;
+static CtxOp ops[CTX_MAX];
 static int nOps;
 static float focoAnim[CTX_MAX];
 static int holdObservador;
@@ -399,6 +406,7 @@ static float palcoAnim;
 // Cada passo grava a forma na hora (estAoVivo) e a Home remonta por baixo; o
 // que valia ao abrir fica em estOrig*/estVivo para o Voltar devolver.
 static int   estOrigTipo, estOrigOrdem, estVivo;
+static int   estOrigTam;   // tamanho que valia ao abrir a grade (subtitle/previa)
 // Onde a fileira esta, em pixels da tela virtual: o menu nasce ao lado dele.
 static GfxRect estAncora;
 static int     temAncora;
@@ -490,7 +498,68 @@ static int itemASeguir(const CatItem *ci) {
 // O UNICO CAMINHO PARA DENTRO DE ops[]. Ver a nota em CTX_MAX.
 static void juntar(const char *rot, int acao) {
   if (nOps >= CTX_MAX) return;
-  ops[nOps].rot = rot; ops[nOps].acao = acao; nOps++;
+  ops[nOps].rot = rot; ops[nOps].acao = acao; ops[nOps].tipo = 0; nOps++;
+}
+
+// O cromado do menu da Home (Tj2mp/R61Ml): divisor e os cabecalhos de secao.
+// Nao sao acoes: a navegacao os pula e aplicar() os ignora.
+static void juntarCromado(int tipo) {
+  if (nOps >= CTX_MAX) return;
+  ops[nOps].rot = NULL; ops[nOps].acao = 0; ops[nOps].tipo = tipo; nOps++;
+}
+
+// Acao e do grupo DISCOVER ("More like this", "Not for me", "Compare",
+// "Recommend") — as que o quadro 1 da prancha separa do miolo do titulo.
+static int menuTv(void);
+static int acaoDescobrir(int acao) {
+  return acao == OP_MAIS_ASSIM || acao == OP_NAO_E_PARA_MIM || acao == OP_COMPARAR_COM ||
+         acao == OP_COMPARAR_LIMPAR || acao == OP_RECOMENDAR;
+}
+// Acao da FILEIRA (Row style / Row options / dispensar): o grupo "THIS ROW".
+static int acaoFileiraCtx(int acao) {
+  return acao == OP_ESTILO || acao == OP_F_MENU || acao == OP_DISPENSAR;
+}
+
+// Reorganiza o menu da Home em secoes (Tj2mp): as linhas do titulo, um divisor
+// com o cabecalho DISCOVER (quando ha acoes de descoberta), outro divisor com
+// THIS ROW · <titulo da fileira> (quando ha acoes da fileira). Insercao estavel
+// sobre o vetor montado — cada grupo ja sai contiguo de montar().
+static void secoesHome(void) {
+  CtxOp fonte[CTX_MAX];
+  int nf = 0, i, temDesc = 0, temFil = 0, pos;
+  if (!menuTv() || doSocial || doLista) return;
+  for (i = 0; i < nOps && nf < CTX_MAX; i++)
+    if (!ops[i].tipo) { fonte[nf++] = ops[i];
+      if (acaoDescobrir(ops[i].acao)) temDesc = 1;
+      if (acaoFileiraCtx(ops[i].acao)) temFil = 1; }
+  if (nf < 1 || (!temDesc && !temFil)) return;
+  CtxOp saida[CTX_MAX];
+  int ns = 0;
+  for (i = 0; i < nf && ns < CTX_MAX; i++) {
+    if (!acaoDescobrir(fonte[i].acao) && !acaoFileiraCtx(fonte[i].acao)) saida[ns++] = fonte[i];
+  }
+  if (temDesc && ns < CTX_MAX - 2) {
+    saida[ns++] = (CtxOp){ NULL, 0, 1 };
+    saida[ns++] = (CtxOp){ NULL, 0, 2 };
+    for (i = 0; i < nf && ns < CTX_MAX; i++)
+      if (acaoDescobrir(fonte[i].acao)) saida[ns++] = fonte[i];
+  }
+  if (temFil && ns < CTX_MAX - 2) {
+    saida[ns++] = (CtxOp){ NULL, 0, 1 };
+    saida[ns++] = (CtxOp){ NULL, 0, 3 };
+    for (i = 0; i < nf && ns < CTX_MAX; i++)
+      if (acaoFileiraCtx(fonte[i].acao)) saida[ns++] = fonte[i];
+  }
+  pos = -1;
+  if (foco >= 0 && foco < nOps && !ops[foco].tipo) {
+    int acaoFoco = ops[foco].acao;
+    const char *rotFoco = ops[foco].rot;
+    for (i = 0; i < ns; i++)
+      if (!saida[i].tipo && saida[i].acao == acaoFoco && saida[i].rot == rotFoco) { pos = i; break; }
+  }
+  memcpy(ops, saida, sizeof saida);
+  nOps = ns;
+  foco = pos >= 0 ? pos : 0;
 }
 
 // "MARCAR COMO ASSISTIDO" so existe em filme e serie com IMDb; no painel, serie
@@ -611,6 +680,7 @@ static void montar(void) {
       if (gradeTv()) gradeIniciar(atual);
       estOrigTipo = atual;
       estOrigOrdem = ordemSel;
+      estOrigTam = gradeTv() ? gradeTam : 0;
       estVivo = 0;
       for (estFoco = estSel = 0, k = 0; k < nEstilos; k++) {
         estTam[k] = 0;
@@ -737,6 +807,8 @@ static void montar(void) {
     int k;
     for (k = 0; k < nExtras; k++) if (k != extraJunta()) juntar(extras[k].rot, OP_EXTRA + k);
   }
+  // Tj2mp: as secoes da prancha — DISCOVER e THIS ROW — so na Home de TV.
+  secoesHome();
   // O FOCO TEM DE CABER NA LISTA QUE ACABOU DE SER MONTADA.
   //
   // montar() roda de novo a cada confirmacao, e a lista ENCOLHE em casos
@@ -1192,7 +1264,9 @@ static void gradeTecla(int k) {
   }
   int prox = gradeFoco;
   const int ultimoTam = ajustes_home_layout() == HOME_LAYOUT_DINAMICA ? 8 : 7;
+  int horizontal = 0;
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    horizontal = 1;
     const int passo = k == SDLK_LEFT ? -1 : 1;
     if (prox < EST_CELULAS) {
       int lo = (prox / 3) * 3, hi = lo + 2;
@@ -1206,14 +1280,20 @@ static void gradeTecla(int k) {
     }
   } else if (k == SDLK_DOWN && prox < 3) {
     prox += 3;
-    if (!gradeAceita(gradeTipos[prox])) prox--;
+    // TXZTE/Mo9Ef: uma celula travada nunca recebe o foco nem a previa — a
+    // descida atravessa para a linha de tamanho (e a previa so muda na
+    // horizontal ou quando a descida acerta uma celula valida).
+    if (!gradeAceita(gradeTipos[prox])) prox = EST_TAMANHO + gradeTam;
   } else if (k == SDLK_DOWN && prox < EST_CELULAS) prox = prox == 5 ? EST_MAIS : EST_TAMANHO + gradeTam;
   else if (k == SDLK_UP && prox >= EST_TAMANHO) prox = prox == EST_MAIS ? 5 : 3;
   else if (k == SDLK_UP && prox >= 3) prox -= 3;
   else return;
   gradeFoco = prox;
-  if (prox < EST_CELULAS) gradeTipo = gradeTipos[prox];
-  else if (prox < EST_MAIS) gradeTam = prox - EST_TAMANHO;
+  if (prox < EST_CELULAS) {
+    // TXZTE/Mo9Ef: so a horizontal (ou o OK) atualiza a previa — a descida
+    // pela grade passa pelas celulas sem repintar a fileira de baixo.
+    if (horizontal) gradeTipo = gradeTipos[prox];
+  } else if (prox < EST_MAIS) gradeTam = prox - EST_TAMANHO;
   gradePrever();
 }
 
@@ -1374,17 +1454,18 @@ static void aplicar(void) {
       if (ilhasalvar_perguntar(ci, intencao)) { aberto = 0; return; }
       snprintf(operacaoImdb, sizeof operacaoImdb, "%s", ci->imdb);
       operacao = CTX_OP_LISTA;
+      opItem = *ci;
       fecharAoConfirmar = doPainel && !intencao;
       opSimkl = 0;
       avisoOp = NULL;
       espelhoAplicado = 0;
       estadoOperacao = CTX_PENDENTE;
+      avisoAdiado = 0;
       // LOCAL PRIMEIRO E SEMPRE. E sincrono e nao pode falhar por rede, entao
       // acontece fora do jogo de estados abaixo; ver salvos.h para por que ele
       // e o unico destino que sobrevive ao fechamento do app.
       salvos_definir(ci, intencao);
       atividade_salvo(ci, intencao);   // ev=salvo para o Social (atividade.h)
-      ilhasalvar_aviso(ci, intencao);  // voo da capa + "Salvo em ..." / "Removido da lista"
 
       // TRAKT ESCOLHIDO E SEM VINCULO cai no ramo local, como o Simkl sem
       // vinculo ja caia. Antes era CTX_FALHA com a lista local JA escrita: o
@@ -1395,6 +1476,7 @@ static void aplicar(void) {
       if (ajustes_salvos_no_trakt() && trakt_ativo()) {
         if (!trakt_watchlist_tipo(ci->imdb, ci->tipo, intencao))
           estadoOperacao = CTX_FALHA;
+        else avisoAdiado = 1;
       } else if (ajustes_salvos_no_simkl() && simkl_ativo() &&
                  (intencao || simkl_na_plantowatch(ci->imdb))) {
         // PLAN TO WATCH DO SIMKL. O "-" so vai ao Simkl quando o titulo esta
@@ -1404,6 +1486,7 @@ static void aplicar(void) {
         opSimkl = 1;
         if (!simkl_lista_tipo(ci->imdb, ci->tipo, intencao))
           estadoOperacao = CTX_FALHA;
+        else avisoAdiado = 1;
       } else {
         // Simkl escolhido e sem vinculo: a lista local ja foi escrita, e o
         // modal diz por que o Simkl nao recebeu.
@@ -1420,6 +1503,9 @@ static void aplicar(void) {
         desc_remontar_fileiras();
         if (fecharAoConfirmar) { aberto = 0; fecharAoConfirmar = 0; }
       }
+      // Sem operacao remota para esperar o aviso sai na hora, como antes —
+      // o adiado e so do caminho que fica pendente de verdade.
+      if (!avisoAdiado) ilhasalvar_aviso(ci, intencao);
       montar();
       break;
     case OP_REWATCH:
@@ -1716,12 +1802,16 @@ void ctx_evento(const SDL_Event *e) {
   if (modoInline() && pagina == 0 && k == SDLK_LEFT)  { if (foco > 0) foco--; return; }
   if (modoInline() && pagina == 0 && k == SDLK_RIGHT) { if (foco + 1 < nOps) foco++; return; }
   if (k == SDLK_UP) {
-    if (foco > 0) foco--;
+    int p = foco - 1;
+    while (p >= 0 && ops[p].tipo) p--;
+    if (p >= 0) foco = p;
     else if (pagina == 3 && pickIni > 0) { pickIni--; montar(); }
     return;
   }
   if (k == SDLK_DOWN) {
-    if (foco + 1 < nOps) foco++;
+    int q = foco + 1;
+    while (q < nOps && ops[q].tipo) q++;
+    if (q < nOps) foco = q;
     else if (pagina == 3 && pickIni + pickN < pickTotal) { pickIni++; montar(); }
     return;
   }
@@ -1804,6 +1894,13 @@ void ctx_atualizar(float dt, Uint32 agora) {
     int novo = opSimkl ? simkl_lista_estado() : trakt_operacao_estado(operacao);
     if (novo == CTX_CONFIRMADA || novo == CTX_FALHA) {
       estadoOperacao = novo;
+      if (avisoAdiado && operacao == CTX_OP_LISTA) {
+        // O "Salvo em ..." so sai agora: durante a espera a ilha ficava muda e
+        // o Saving da prancha aparecia sem brinde de concluido (R61Ml).
+        if (novo == CTX_CONFIRMADA && opItem.imdb[0])
+          ilhasalvar_aviso(&opItem, intencao);
+        avisoAdiado = 0;
+      }
       if (pendExtra >= 0) {
         if (novo == CTX_CONFIRMADA) { extraPedido = pendExtra; aberto = 0; pagina = 0; }
         pendExtra = -1;
@@ -2134,6 +2231,33 @@ int ctx_estilo_rect(GfxRect *out) {
   return 1;
 }
 
+// A linha em foco do menu da Home (Tj2mp/R61Ml): pilula cheia no $accent com
+// brilho suave e a tinta de contraste escura — nao o vidro cinza do legado.
+static void linhaCtxAcento(GfxRect r, const char *rot, const char *icone, float f, float a,
+                           float tintaAlfa) {
+  float k = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+  float ar, ag, ab;
+  ajustes_acento(&ar, &ag, &ab);
+  unsigned ink32 = (ajustes_tinta_sobre_acento() << 8) | 255u;
+  int ir = (int)((ink32 >> 24) & 255u), ig = (int)((ink32 >> 16) & 255u), ib = (int)((ink32 >> 8) & 255u);
+  int cr = (int)(243.0f + ((float)ir - 243.0f) * k + 0.5f);
+  int cg = (int)(242.0f + ((float)ig - 242.0f) * k + 0.5f);
+  int cb = (int)(239.0f + ((float)ib - 239.0f) * k + 0.5f);
+  float lum = (.72f + .28f * k) * tintaAlfa;
+  if (k > 0.01f) {
+    unsigned brilho = ((unsigned)(ar * 255.0f + 0.5f) << 24) | ((unsigned)(ag * 255.0f + 0.5f) << 16) |
+                      ((unsigned)(ab * 255.0f + 0.5f) << 8) | ((unsigned)(72.0f * k));
+    gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, (float)NV_SP_BUTTONS, (float)NV_SP_COLUMNS, brilho);
+    gfx_cor(r, 0.5f, ar, ag, ab, k * a);
+  }
+  if (icone && icone[0])
+    gfx_icone((GfxRect){ r.x + 20.0f, r.y + (r.h - CTX_ICONE) * 0.5f, CTX_ICONE, CTX_ICONE },
+              icone, cr / 255.0f, cg / 255.0f, cb / 255.0f, lum * a);
+  { TxtLinha t = txt_linha_corta(TXT_PG_ROTULO, rot, cr, cg, cb, 255,
+                                 r.w - 20.0f - CTX_ICONE - 18.0f - 20.0f);
+    txt_desenhar_alpha(t, r.x + 20.0f + CTX_ICONE + 18.0f, r.y + (r.h - t.h) * 0.5f, lum * a); }
+}
+
 static void corHomeCtx(GfxRect r, float raio, unsigned cor, float a) {
   gfx_cor(r, raio / r.h, ((cor >> 24) & 255u) / 255.0f, ((cor >> 16) & 255u) / 255.0f,
           ((cor >> 8) & 255u) / 255.0f, (cor & 255u) / 255.0f * a);
@@ -2192,8 +2316,77 @@ static void desenhaGrade(float a) {
   estIlhaRect = (GfxRect){x, y, w, h};
   if (!ajustes_animacoes_reduzidas()) y += (1.0f - a) * NV_MOTION_ENTER_DY;
   corHomeCtx((GfxRect){x, y, w, h}, NV_R_CONTAINER, NV_C_GLASS_SOLID, a);
-  textoHomeCtx(TXT_M6_LABEL, "Estilo da fileira", x + pad, y + 24, w - 2 * pad, a);
-  textoHomeCtx(TXT_M6_CAP, filTitulo, x + pad, y + 57, w - 2 * pad, .85f * a);
+  float ar, ag, ab;
+  ajustes_acento(&ar, &ag, &ab);
+  // Nome de exibicao de um tipo: a grade tem rotulo proprio; os de lista vem
+  // de fil_estilos (já traduzidos pela tabela).
+  char nomeTipo[96];
+  { int gi = gradeIndice(gradeTipo), achou = 0;
+    if (gi < EST_CELULAS) snprintf(nomeTipo, sizeof nomeTipo, "%s", i18n(gradeRot[gi])), achou = 1;
+    if (!achou) {
+      int tipos[FIL_TIPO_N];
+      const char *rots[FIL_TIPO_N];
+      int q = fil_estilos(filChave, tipos, rots, FIL_TIPO_N);
+      snprintf(nomeTipo, sizeof nomeTipo, "%s", i18n(gradeRot[1]));
+      for (int z = 0; z < q; z++)
+        if (tipos[z] == gradeTipo) { snprintf(nomeTipo, sizeof nomeTipo, "%s", i18n(rots[z])); break; }
+    } }
+  int salvoTipo = estOrigTipo;
+  char nomeSalvo[96];
+  { int gi = gradeIndice(salvoTipo);
+    if (gi < EST_CELULAS) snprintf(nomeSalvo, sizeof nomeSalvo, "%s", i18n(gradeRot[gi]));
+    else {
+      int tipos[FIL_TIPO_N];
+      const char *rots[FIL_TIPO_N];
+      int q = fil_estilos(filChave, tipos, rots, FIL_TIPO_N);
+      snprintf(nomeSalvo, sizeof nomeSalvo, "%s", i18n("Mais estilos"));
+      for (int z = 0; z < q; z++)
+        if (tipos[z] == salvoTipo) { snprintf(nomeSalvo, sizeof nomeSalvo, "%s", i18n(rots[z])); break; }
+    } }
+  // TITULO: "Row style" na grade, "More styles" na lista; o contador "n / 6"
+  // so existe com uma celula em foco (ou "n / 7" na lista).
+  textoHomeCtx(TXT_M6_LABEL, gradeMais ? "Mais estilos" : "Estilo da fileira", x + pad, y + 24, w - 2 * pad - 90.0f, a);
+  { char cnt[24] = "";
+    if (gradeMais) {
+      int total;
+      gradeListaTipo(gradeLista, NULL, &total);
+      if (total > 0) snprintf(cnt, sizeof cnt, "%d / %d", gradeLista + 1, total);
+    } else if (gradeFoco < EST_CELULAS) snprintf(cnt, sizeof cnt, "%d / 6", gradeFoco + 1);
+    if (cnt[0]) {
+      TxtLinha tc = txt_linha(TXT_M6_CAP, cnt, 243, 242, 239, 255);
+      txt_desenhar_alpha(tc, x + w - pad - (float)tc.w, y + 26, .62f * a);
+    } }
+  // SUBTITULO: neutro "<fileira> · n titles"; com previa diferente do salvo,
+  // "Preview: <tipo>" mais o caminho de saida — na cor do acento.
+  { char sub[220];
+    int emPrevia = gradeTipo != salvoTipo || gradeTam != estOrigTam;
+    if (!emPrevia) {
+      int nTit = home_fileira_n(filChave);
+      snprintf(sub, sizeof sub, i18n("%s · %d títulos"), filTitulo, nTit > 0 ? nTit : 0);
+      TxtLinha ts = txt_linha_corta(TXT_M6_CAP, sub, 243, 242, 239, 255, w - 2 * pad);
+      txt_desenhar_alpha(ts, x + pad, y + 57, .85f * a);
+    } else {
+      char bPrev[112];
+      snprintf(bPrev, sizeof bPrev, i18n("Prévia: %s"), nomeTipo);
+      if (gradeMais) snprintf(sub, sizeof sub, "%s", bPrev);
+      else if (gradeFoco >= EST_TAMANHO && gradeFoco < EST_MAIS) {
+        char b2[80];
+        snprintf(b2, sizeof b2, i18n("OK aplica %s na prévia"),
+                 gradeTam == 0 ? "S" : gradeTam == 1 ? "M" : "L");
+        snprintf(sub, sizeof sub, "%s · %s", bPrev, b2);
+      } else if (gradeTipo != salvoTipo) {
+        char b2[144];
+        snprintf(b2, sizeof b2, i18n("OK salva · Voltar restaura %s"), nomeSalvo);
+        snprintf(sub, sizeof sub, "%s · %s", bPrev, b2);
+      } else snprintf(sub, sizeof sub, "%s", bPrev);
+      if (gradeMais) {
+        char b3[220];
+        snprintf(b3, sizeof b3, "%s · %s", sub, i18n("Voltar retorna a Mais estilos"));
+        snprintf(sub, sizeof sub, "%s", b3);
+      }
+      TxtLinha ts = txt_linha_corta(TXT_M6_CAP, sub, (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255, w - 2 * pad);
+      txt_desenhar_alpha(ts, x + pad, y + 57, a);
+    } }
   if (gradeMais) {
     int total;
     gradeListaTipo(gradeLista, NULL, &total);
@@ -2202,46 +2395,89 @@ static void desenhaGrade(float a) {
     for (int i = ini; i < total && i < ini + visible; ++i) {
       const char *rot = NULL;
       gradeListaTipo(i, &rot, NULL);
-      linhaCtx((GfxRect){x + pad, y + 96 + (i - ini) * 54.0f, w - 2 * pad, 50},
-               i18n(rot), "aj_rows-3", i == gradeLista, a);
+      linhaCtxAcento((GfxRect){x + pad, y + 96 + (i - ini) * 54.0f, w - 2 * pad, 50},
+                     i18n(rot), "aj_rows-3", i == gradeLista, a, 1.0f);
     }
-    return;
+    goto rodape;
   }
-  float ar, ag, ab;
-  ajustes_acento(&ar, &ag, &ab);
   for (int i = 0; i < EST_CELULAS; ++i) {
     GfxRect r = { x + pad + (i % 3) * 209.0f, y + 97 + (i / 3) * 166.0f, 193, 150 };
     int ativa = gradeAceita(gradeTipos[i]);
     corHomeCtx(r, NV_R_CARD, NV_C_GLASS_CHIP, a);
     GfxRect mini = {r.x + 10, r.y + 10, r.w - 20, 96};
     corHomeCtx(mini, NV_R_CARD, NV_C_BG_NEUTRAL, a);
-    int n = i == 1 ? 5 : i == 4 ? 2 : i == 5 ? 4 : 3;
-    float inicio = mini.x + 10, espaco = (mini.w - 20 - (n - 1) * 6) / n;
-    for (int j = 0; j < n; ++j) {
-      float alt = i == 1 ? 72.0f : i == 2 ? 40.0f : i == 5 ? espaco : 60.0f;
-      float larg = i == 4 ? (j == 0 ? 120.0f : 24.0f) : espaco;
-      corHomeCtx((GfxRect){inicio, mini.y + 86 - alt, larg, alt},
-                 i == 5 ? alt * .5f : NV_R_BADGE, NV_C_GLASS_FG_66, ativa ? .75f * a : .38f * a);
-      inicio += larg + 6;
+    // A miniatura imita a forma (Yahxt): o Rico sao faixas com a primeira no
+    // acento quando a celula e a previa; o Top 10 sao os numerais grandes; a
+    // Paisagem leva a linha de progresso; Folders sao discos.
+    float aMini = ativa ? .75f : .30f;
+    if (i == 3) {
+      // Top 10: barras baixas com os numerais 1 2 3 por cima.
+      float espaco = (mini.w - 20 - 2 * 10) / 3.0f, inicio = mini.x + 10;
+      for (int j = 0; j < 3; j++) {
+        corHomeCtx((GfxRect){inicio, mini.y + 86 - 60.0f, espaco, 60.0f}, NV_R_BADGE, NV_C_GLASS_FG_66, .30f * a);
+        char num[4];
+        snprintf(num, sizeof num, "%d", j + 1);
+        TxtLinha tn = txt_linha(TXT_TITULO2, num, 243, 242, 239, 255);
+        txt_desenhar_alpha(tn, inicio + (espaco - (float)tn.w) * 0.5f, mini.y + 86 - 60.0f + (60.0f - (float)tn.h) * 0.5f - 8.0f, aMini * a);
+        inicio += espaco + 10;
+      }
+    } else {
+      int n = i == 1 ? 5 : i == 4 ? 2 : i == 5 ? 4 : 3;
+      float inicio = mini.x + 10, espaco = (mini.w - 20 - (n - 1) * 6) / n;
+      for (int j = 0; j < n; ++j) {
+        // Yahxt: os quadrados da previa sao todos iguais, como a prancha.
+        float alt = i == 1 ? 56.0f : i == 2 ? 40.0f : i == 5 ? espaco : espaco;
+        float larg = i == 4 ? (j == 0 ? 120.0f : 24.0f) : espaco;
+        int acento = j == 0 && gradeIndice(gradeTipo) == i && ativa;
+        if (acento) gfx_cor((GfxRect){inicio, mini.y + 86 - alt, larg, alt},
+                            i == 5 ? alt * .5f : NV_R_BADGE, ar, ag, ab, .92f * a);
+        else corHomeCtx((GfxRect){inicio, mini.y + 86 - alt, larg, alt},
+                        i == 5 ? alt * .5f : NV_R_BADGE, NV_C_GLASS_FG_66, aMini * a);
+        if (i == 2)
+          corHomeCtx((GfxRect){inicio + 2, mini.y + 86 - 6.0f, larg - 4, 3.0f}, 0.5f, NV_C_GLASS_FG_66, aMini * .8f * a);
+        inicio += larg + 6;
+      }
     }
-    textoHomeCtx(TXT_M6_CAP_FORTE, gradeRot[i], r.x + 14, r.y + 116, r.w - 42, (ativa ? 1.0f : .70f) * a);
-    if (gradeIndice(gradeTipo) == i || !ativa)
-      gfx_icone((GfxRect){r.x + r.w - 32, r.y + 119, 16, 16}, ativa ? "check" : "aj_lock",
-                ativa ? ar : 1, ativa ? ag : 1, ativa ? ab : 1, a);
+    if (!ativa) {
+      // Travada fora da Dinamica: cadeado antes do rotulo e o sufixo.
+      char rotTrav[160];
+      snprintf(rotTrav, sizeof rotTrav, "%s \xc2\xb7 %s", i18n(gradeRot[i]), i18n("só na Dinâmica"));
+      gfx_icone((GfxRect){r.x + 12, r.y + 117, 14, 14}, "aj_lock", 1, 1, 1, .45f * a);
+      TxtLinha tt = txt_linha_corta(TXT_M6_CAP_FORTE, rotTrav, 243, 242, 239, 255, r.w - 46.0f);
+      txt_desenhar_alpha(tt, r.x + 32, r.y + 116, .45f * a);
+    } else {
+      textoHomeCtx(TXT_M6_CAP_FORTE, gradeRot[i], r.x + 14, r.y + 116, r.w - 42, a);
+    }
+    // O check marca a forma SALVA (estOrigTipo), nunca a previa em passeio.
+    if (gradeIndice(salvoTipo) == i)
+      gfx_icone((GfxRect){r.x + r.w - 32, r.y + 119, 16, 16}, "check", ar, ag, ab, a);
     if (gradeFoco == i) gfx_anel(r, NV_R_CARD / r.h, NV_FOCUS_RING_W, ar, ag, ab, a);
   }
+rodape:
   corHomeCtx((GfxRect){x + pad, y + 432, w - 2 * pad, 1}, 0, NV_C_GLASS_DIVIDER, a);
-  textoHomeCtx(TXT_M6_CAP, "Tamanho", x + pad, y + 458, 100, a);
+  textoHomeCtx(TXT_M6_CAP, "Tamanho do cartão", x + pad, y + 456, 100, a);
   const char *const tamanhos[] = {"S", "M", "L"};
+  corHomeCtx((GfxRect){x + 112 - 8, y + 442, 46.0f * FIL_TAM_N + 16, 44}, NV_R_PILL, NV_C_GLASS_CHIP, a);
   for (int i = 0; i < FIL_TAM_N; ++i) {
     GfxRect r = {x + 112 + 46.0f * i, y + 444, 44, 40};
-    if (gradeTam == i) corHomeCtx(r, NV_R_PILL, NV_C_GLASS_ROW_FOCUS, a);
+    if (gradeTam == i) corHomeCtx(r, NV_R_PILL, NV_C_GLASS_SEG_ON, a);
     if (gradeFoco == EST_TAMANHO + i) gfx_anel(r, .5f, NV_FOCUS_RING_W, ar, ag, ab, a);
     textoHomeCtx(TXT_M6_CAP_FORTE, tamanhos[i], r.x + 16, r.y + 11, 22, a);
   }
-  GfxRect mais = {x + w - pad - 160, y + 444, 160, 40};
+  // aaxdQ: quando a forma salva so existe na lista, o botao a carrega no
+  // rotulo — "··· More styles · Timeline" com o check no acento.
+  char maisRot[200];
+  int salvoNaLista = gradeIndice(salvoTipo) == EST_MAIS;
+  if (salvoNaLista) snprintf(maisRot, sizeof maisRot, "\xc2\xb7\xc2\xb7\xc2\xb7 %s \xc2\xb7 %s", i18n("Mais estilos"), nomeSalvo);
+  else snprintf(maisRot, sizeof maisRot, "\xc2\xb7\xc2\xb7\xc2\xb7 %s", i18n("Mais estilos"));
+  float largMais = 24.0f + (float)txt_largura(TXT_M6_CAP, maisRot) + (salvoNaLista ? 26.0f : 0.0f) + 12.0f;
+  if (largMais < 160.0f) largMais = 160.0f;
+  GfxRect mais = {x + w - pad - largMais, y + 444, largMais, 40};
   if (gradeFoco == EST_MAIS) gfx_anel(mais, .5f, NV_FOCUS_RING_W, ar, ag, ab, a);
-  textoHomeCtx(TXT_M6_CAP, "Mais estilos", mais.x + 16, mais.y + 11, 128, a);
+  { TxtLinha tm = txt_linha_corta(TXT_M6_CAP, maisRot, 243, 242, 239, 255, largMais - 20);
+    txt_desenhar_alpha(tm, mais.x + 12, mais.y + 11, a); }
+  if (salvoNaLista)
+    gfx_icone((GfxRect){mais.x + largMais - 26, mais.y + 12, 15, 15}, "check", ar, ag, ab, a);
 }
 
 static void desenhaEstilos(float a) {
@@ -2921,11 +3157,13 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   ci = itemAtual();
   if (!ci) return;
   if (pagina == 2) { desenhaConfirmar(ci, a); return; }
-  if (estadoOperacao == CTX_PENDENTE)
+  // No menu da Home (Tj2mp/R61Ml) o cabecalho fica sempre com a meta do
+  // titulo — a espera mora na pilula da linha, nao no lugar do "Movie · ...".
+  if (estadoOperacao == CTX_PENDENTE && !menuTv())
     mensagem = operacao == CTX_OP_LISTA ? "Atualizando biblioteca..."
                                         : (intencao ? "Marcando como assistido..."
                                                     : "Desmarcando como assistido...");
-  else if (estadoOperacao == CTX_CONFIRMADA)
+  else if (estadoOperacao == CTX_CONFIRMADA && !menuTv())
     mensagem = operacao == CTX_OP_LISTA ? "Biblioteca atualizada"
                                         : (intencao ? "Marcado como assistido"
                                                     : "Desmarcado como assistido");
@@ -2943,8 +3181,6 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   }
 
   const int menuHome = menuTv() && pagina == 0;
-  if (menuHome && estadoOperacao == CTX_PENDENTE && operacao == CTX_OP_LISTA)
-    mensagem = intencao ? "Salvando na lista…" : "Removendo dos Salvos...";
   infoOn = !menuHome && pagina == 0 && infoPossivel(ci);
   // The Home stays drawn underneath: one dim veil, and the glass panels frost
   // what the rows show through it. No full-screen art or extra blur here.
@@ -2956,13 +3192,18 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   comLogo = !menuHome && !infoOn && logotitulo_url(ci, CTX_LOGO_W) != NULL;
   cab = menuHome ? 98.0f : infoOn ? CTX_CAB_CURTO : comLogo ? CTX_CAB_LOGO : CTX_CAB;
   { float altCheia = CTX_ILHA_PAD * 2.0f + cab + (float)nOps * (CTX_LINHA + CTX_GAP);
+    // R61Ml: a dica "Back closes the menu" mora dentro da ilha, depois da
+    // ultima linha — e ela tambem entra na altura.
+    if (menuHome && estadoOperacao == CTX_PENDENTE && operacao == CTX_OP_LISTA)
+      altCheia += 44.0f;
     float altMax = NV_TELA_H - 2.0f * CTX_BORDA;
     alt = altCheia > altMax ? altMax : altCheia; }
   // AO LADO DO CARTAZ, alinhada ao topo: tenta a direita, depois a esquerda.
   // Se ambos os lados forem estreitos, ctxXCartaz escolhe o de maior espaco e
   // prende a ilha na viewport para manter todas as opcoes acessiveis.
   // Sem cartaz: no meio da tela, ou do painel de Salvos (dicaCx).
-  if (menuHome) alt = fminf(855.0f, NV_TELA_H - 2 * CTX_BORDA);
+  // Tj2mp: a ilha e tao alta quanto o conteudo. O teto fixo de 855 deixava
+  // ~250 px de vidro vazio embaixo das opcoes.
   x = -1.0f;
   y = (NV_TELA_H - alt) * 0.5f;
   if (temCartaz && !doPainel) {
@@ -3170,6 +3411,26 @@ static void ctx_desenharCorpo_(Uint32 agora) {
       GfxRect r = { x + CTX_ILHA_PAD, by, CTX_W - CTX_ILHA_PAD * 2.0f, CTX_LINHA };
       float f = focoAnim[i];
       if (maxScroll > 0.0f && (r.y + r.h <= listaY || r.y >= listaY + listaH)) continue;
+      if (ops[i].tipo) {
+        // O cromado das secoes (Tj2mp): divisor fino e o rotulo pequeno em
+        // caixa alta — DISCOVER, THIS ROW · <TITULO DA FILEIRA>.
+        if (ops[i].tipo == 1) {
+          float dy = by + (CTX_LINHA - 1.0f) * 0.5f;
+          corHomeCtx((GfxRect){ r.x + 12.0f, dy, r.w - 24.0f, 1.0f }, 0, NV_C_GLASS_DIVIDER, a);
+        } else {
+          char cabSec[160];
+          const char *base = ops[i].tipo == 2 ? "DISCOVER" : NULL;
+          if (base) snprintf(cabSec, sizeof cabSec, "%s", base);
+          else {
+            char up[96];
+            idioma_maiusc_em(ajustes_idioma(), up, sizeof up, filTitulo);
+            snprintf(cabSec, sizeof cabSec, "THIS ROW \xc2\xb7 %s", up);
+          }
+          TxtLinha hs = txt_linha_corta(TXT_MINI, cabSec, 243, 242, 239, 255, r.w - 24.0f);
+          txt_desenhar_alpha(hs, r.x + 20.0f, by + (CTX_LINHA - (float)hs.h) * 0.5f, 0.52f * a);
+        }
+        continue;
+      }
       if (aberto && a > 0.5f && estadoOperacao != CTX_PENDENTE) {
         if (maxScroll > 0.0f) {
           float cy0 = fmaxf(r.y, listaY), cy1 = fminf(r.y + r.h, listaY + listaH);
@@ -3210,9 +3471,42 @@ static void ctx_desenharCorpo_(Uint32 agora) {
       }
       const char *rot = menuHome && operacao == CTX_OP_LISTA && estadoOperacao == CTX_PENDENTE &&
                         ops[i].acao == OP_LISTA && intencao ? i18n("Salvando na lista…") : ops[i].rot;
-      linhaCtx(r, rot, icone, f, menuHome && estadoOperacao == CTX_PENDENTE && i != foco ? .72f * a : a);
+      int salvandoEsta = menuHome && operacao == CTX_OP_LISTA && estadoOperacao == CTX_PENDENTE &&
+                         ops[i].acao == OP_LISTA;
+      float aLinha = menuHome && estadoOperacao == CTX_PENDENTE && i != foco && !salvandoEsta ? .45f * a : a;
+      if (menuHome) {
+        if (salvandoEsta) {
+          // R61Ml: a escrita em curso e uma pilula cheia no acento, com o
+          // spinner no lugar do icone, a barra fina de progresso no pe da
+          // pilula e o cadeado na ponta — as demais linhas esmorecem.
+          linhaCtxAcento(r, rot, "aj_loader-circle", 1.0f, aLinha, 1.0f);
+          float ar2, ag2, ab2;
+          ajustes_acento(&ar2, &ag2, &ab2);
+          unsigned ink32 = (ajustes_tinta_sobre_acento() << 8) | 255u;
+          gfx_icone((GfxRect){ r.x + r.w - 20.0f - 18.0f, r.y + (r.h - 18.0f) * 0.5f, 18.0f, 18.0f },
+                    "aj_lock", ((ink32 >> 24) & 255u) / 255.0f, ((ink32 >> 16) & 255u) / 255.0f,
+                    ((ink32 >> 8) & 255u) / 255.0f, 0.85f * aLinha);
+          gfx_cor((GfxRect){ r.x + 62.0f, r.y + r.h - 8.0f, r.w - 124.0f, 3.0f }, 0.5f,
+                  ((ink32 >> 24) & 255u) / 255.0f, ((ink32 >> 16) & 255u) / 255.0f,
+                  ((ink32 >> 8) & 255u) / 255.0f, 0.32f * aLinha);
+          float prog = (float)((SDL_GetTicks() / 700u) % 100u) / 100.0f;
+          gfx_cor((GfxRect){ r.x + 62.0f, r.y + r.h - 8.0f, (r.w - 124.0f) * prog, 3.0f }, 0.5f,
+                  ((ink32 >> 24) & 255u) / 255.0f, ((ink32 >> 16) & 255u) / 255.0f,
+                  ((ink32 >> 8) & 255u) / 255.0f, 0.9f * aLinha);
+        } else linhaCtxAcento(r, rot, icone, f, aLinha, 1.0f);
+      } else linhaCtx(r, rot, icone, f, menuHome && estadoOperacao == CTX_PENDENTE && i != foco ? .72f * a : a);
     }
     if (maxScroll > 0.0f && listaH > 0.0f) gfx_recorte_voltar(rec);
+    // R61Ml: o rodape da espera — ponto no acento e "Back closes the menu" —
+    // desenhado depois das linhas, dentro da altura reservada na ilha.
+    if (menuHome && estadoOperacao == CTX_PENDENTE && operacao == CTX_OP_LISTA) {
+      float fy = listaY + (float)nOps * (CTX_LINHA + CTX_GAP) + 10.0f - opsScroll;
+      float ar3, ag3, ab3;
+      ajustes_acento(&ar3, &ag3, &ab3);
+      gfx_cor((GfxRect){ x + CTX_ILHA_PAD + 20.0f, fy + 5.0f, 8.0f, 8.0f }, 0.5f, ar3, ag3, ab3, a);
+      TxtLinha dica = txt_linha(TXT_MINI, i18n("Voltar fecha o menu"), 243, 242, 239, 255);
+      txt_desenhar_alpha(dica, x + CTX_ILHA_PAD + 38.0f, fy, 0.72f * a);
+    }
     if (maxScroll > 0.0f) {
       if (opsScroll > 1.0f)
         gfx_icone((GfxRect){ x + CTX_W * 0.5f - 7.0f, listaY - 13.0f, 14.0f, 14.0f },
@@ -3241,6 +3535,7 @@ void ctx_abrir_sessao(void) {
   // O observador SDL continua instalado uma vez; so o gesto era do perfil.
   operacao = CTX_OP_NENHUMA;
   intencao = estadoOperacao = opSimkl = espelhoAplicado = 0;
+  avisoAdiado = 0;
   operacaoImdb[0] = 0;
   avisoOp = NULL;
   opTinhaRetomada = fecharAoConfirmar = 0;

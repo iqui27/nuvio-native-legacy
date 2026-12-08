@@ -228,6 +228,7 @@ static void okLongoHome(void) {
   quadros(30, NULL);
 }
 
+static int heroLigado = 1;
 static void ajusta(int layout, int socialOn, int amigosEstilo, int reduzido, int traktFonte) {
   char cam[700];
   snprintf(cam, sizeof cam, "%s/salvar-perguntado.txt", dirDados);
@@ -239,12 +240,13 @@ static void ajusta(int layout, int socialOn, int amigosEstilo, int reduzido, int
   assert(a);
   fprintf(a,
           "idioma %d\ntrailerHero 1\nhomeLayoutLocal %d\nvidroLocal 1\n"
-          "socialLocal %d\namigosEstiloLocal %d\nfriendsRowStyleVersaoLocal 2\n"
+          "socialLocal %d\nfriendsRowStyleLocal %d\nfriendsRowStyleVersaoLocal 2\n"
+          "heroSectionEnabled %d\n"
           "animacoes %d\nfonteBibliotecaLocal %d\n"
-          "itensFileiraLocal 2\nrelogioTelaLocal %d\nselected_theme 0\n"
+          "itensFileiraLocal 2\nrelogioTelaLocal %d\nselected_theme 6\n"
           "escalaTextoLocal 2\nescalaTextoVersaoLocal 1\n"
           "performanceAutoVersaoLocal 1\nvidroOpacVersaoLocal 1\n",
-          IDIOMA_EN, layout, socialOn ? 0 : 1, amigosEstilo,
+          IDIOMA_EN, layout, socialOn ? 0 : 1, amigosEstilo, heroLigado ? 0 : 1,
           reduzido ? 1 : 0, traktFonte ? 0 : 2, relogio ? 0 : 1);
   fclose(a);
   ajustes_dir(dirDados);
@@ -259,7 +261,7 @@ static void colecoes(int qual) {
   char js[9000], f1[2600], f2[2600];
   static const char *ST[] = { "netflix", "prime-video", "disney", "max", "apple-tv" };
   static const char *STN[] = { "Netflix", "Prime Video", "Disney+", "Max", "Apple TV+" };
-  static const char *SD[] = { "dc-films", "marvel-studios", "pixar", "lucasfilm-ltd", "a24" };
+  static const char *SD[] = { "dc", "marvel-studios", "pixar", "lucasfilm-ltd", "a24" };
   static const char *SDN[] = { "DC", "Marvel Studios", "Pixar", "Lucasfilm", "A24" };
   const char *src = "\"sources\":[{\"addonBaseUrl\":\"https://addon.invalid/x\",\"type\":\"movie\",\"catalogId\":\"k\"}]";
   f1[0] = f2[0] = 0;
@@ -356,7 +358,7 @@ static int montarCena(const Cena *cn) {
       if (rw->tipoLinha == R_PESSOAS) {
         int d = i % 6;
         snprintf(c->titulo, sizeof c->titulo, "%s", DIRETORES[d][0]);
-        snprintf(c->tipo, sizeof c->tipo, "movie");
+        snprintf(c->tipo, sizeof c->tipo, "person");
         if (dirArte) snprintf(c->poster, sizeof c->poster, "%s/f01/person-%s.jpg", dirArte, DIRETORES[d][1]);
         else snprintf(c->poster, sizeof c->poster, "deploy/app/art/poster/%02d.jpg", 20 + d);
         snprintf(c->backdrop, sizeof c->backdrop, "%s", c->poster);
@@ -537,11 +539,12 @@ static const Cena CENAS_LOTE2[] = {
   { "hodR6", "after-dinamica-sem-hero-top-10-em-foco.png", HOME_LAYOUT_DINAMICA,
     { { "continue_watching", "Continue Watching", 0, 0, R_CW, CW5, 6, 0 },
       { "scifi", "Sci-fi picks for you", FIL_TIPO_RICO, 1, R_CAT, SCIFI, 14, 0 },
-      { "top10_movies", "Top 10 Movies today", FIL_TIPO_RANKING, 1, R_CAT, TOP10, 10, 0 } },
+      { "top10_movies", "Top 10 Movies today", FIL_TIPO_RANKING, 1, R_CAT, TOP10, 10, 0 },
+      { "directors", "Directors", FIL_TIPO_REDONDA, 1, R_PESSOAS, "", 6, 0 } },
     0, "top10_movies", 0, 0, 0 },
   { "NBVEE", "after-dinamica-sem-hero-pastas-diretores-e-redondo.png", HOME_LAYOUT_DINAMICA,
-    { { "toprated", "Top Rated", FIL_TIPO_CARTAZ, 1, R_CAT, TOPR, 20, 0 },
-      { "directors", "Directors", FIL_TIPO_REDONDA, 1, R_PESSOAS, "", 6, 0 } },
+    // NBVEE: so colecoes — Studios (foco no DC) -> Directors -> Streaming.
+    { { "directors", "Directors", FIL_TIPO_REDONDA, 1, R_PESSOAS, "", 6, 0 } },
     2, "@studios", 0, 0, 0 },
   { "xJ7IO", "after-dinamica-sem-hero-see-all-no-fim-batida-de-borda.png", HOME_LAYOUT_DINAMICA,
     { { "continue_watching", "Continue Watching", 0, 0, R_CW, CW5, 6, 0 },
@@ -594,8 +597,7 @@ static const Cena CENAS_LOTE2[] = {
       { "toprated", "Top Rated", FIL_TIPO_CARTAZ, 1, R_CAT, TOPR, 20, 0 } },
     0, "featured", 1, 0, 0 },
   { "N7ACm", "after-catalogo-top10-fim-da-fileira.png", HOME_LAYOUT_DINAMICA,
-    { { "continue_watching", "Continue Watching", 0, 0, R_CW, CW5, 6, 0 },
-      { "top10_movies", "Top 10 Movies today", FIL_TIPO_RANKING, 1, R_CAT, TOP10, 10, 0 } },
+    { { "top10_movies", "Top 10 Movies today", FIL_TIPO_RANKING, 1, R_CAT, TOP10, 10, 0 } },
     0, "top10_movies", 9, 0, 0 },
 };
 
@@ -611,12 +613,14 @@ static const Cena CENA_AKQ49 = {
 
 static int rodarCena(const char *saidaApp, const Cena *cn) {
   char png[900];
+  heroLigado = strstr(cn->arquivo, "sem-hero") ? 0 : 1;
   ajusta(cn->layout, 0, 0, 0, 0);
   if (cn->limite) fil_definir_limite(cn->limite);
   if (cn->colecoes) colecoes(cn->colecoes);
   else col_definir_json("{\"collections\":[]}");
   montarCena(cn);
   home_abrir_sessao();
+  home_teste_carrossel_parado(1);
   quadros(4, NULL);
   for (int k = 0; k < 6 && cn->rows[k].chave; k++) {
     if (cn->rows[k].filTipo) {
@@ -715,6 +719,7 @@ static int rodarLote3(const char *saidaApp) {
   col_definir_json("{\"collections\":[]}");
   montarCena(&baseDin);
   home_abrir_sessao();
+  home_teste_carrossel_parado(1);
   quadros(4, NULL);
   defTipo("scifi", FIL_TIPO_RICO);
   quadros(30, NULL);
@@ -811,6 +816,7 @@ static int rodarLote3(const char *saidaApp) {
   ajusta(HOME_LAYOUT_MODERNA, 0, 0, 0, 1);
   montarCena(&baseMod);
   home_abrir_sessao();
+  home_teste_carrossel_parado(1);
   quadros(4, NULL);
   defTipo("toprated", FIL_TIPO_CARTAZ);
   quadros(30, NULL);
@@ -842,6 +848,7 @@ static int rodarLote3(const char *saidaApp) {
   ajusta(HOME_LAYOUT_PADRAO, 0, 0, 0, 1);
   montarCena(&basePad);
   home_abrir_sessao();
+  home_teste_carrossel_parado(1);
   quadros(4, NULL);
   defTipo("scifi", FIL_TIPO_RICO);
   quadros(30, NULL);
@@ -976,16 +983,23 @@ static int rodarLote4(const char *saidaApp) {
   for (int i = 0; i < (int)(sizeof TESTES / sizeof *TESTES); i++) {
     socialvis_definir_feed(NULL, 0);
     amigosfil_definir_carregando(TESTES[i].carregando);
+    // Dinamica do Lote 4 e sempre sem-hero (F5cWJ, P93kf): o destaque some e
+    // a fileira esqueleto/convite ancora no topo livre.
+    heroLigado = TESTES[i].layout == HOME_LAYOUT_DINAMICA ? 0 : 1;
     ajusta(TESTES[i].layout, 1, TESTES[i].estilo, 0, 0);
     col_definir_json("{\"collections\":[]}");
     prepararCatalogoSocial(0);
     home_abrir_sessao();
+    home_teste_carrossel_parado(1);
     quadros(15, NULL);
     for (int m = 0; m < 5; m++) homefil_mover("social_activity", -1);
     quadros(25, NULL);
     if (TESTES[i].carregando) {
       if (TESTES[i].layout == HOME_LAYOUT_DINAMICA) {
-        focarSocial(1, 0);
+        // P93kf: "sem foco na fileira" — o esqueleto de Friends watching fica
+        // montado como primeira fileira, sem navegacao.
+        home_ir_topo();
+        quadros(15, NULL);
       } else {
         home_ir_topo();
       }
@@ -1000,6 +1014,7 @@ static int rodarLote4(const char *saidaApp) {
     printf("[f01] %s %s foco=%s/%s\n", TESTES[i].spec, TESTES[i].arq,
            home_fileira_focada(), home_rastro_foco(), home_scroll_y_dbg());
   }
+  heroLigado = 1;
 
   // Prova extra: vazio secundario ("No recent activity" — amigos sem eventos no feed)
   amigosfil_definir_carregando(0);
@@ -1019,6 +1034,7 @@ static int rodarLote4(const char *saidaApp) {
     ajusta(HOME_LAYOUT_MODERNA, 1, 0, 0, 0);
     prepararCatalogoSocial(0);
     home_abrir_sessao();
+    home_teste_carrossel_parado(1);
     focarSocial(1, 0);
     quadros(60, NULL);
     assert(m6_social_sem_atividade());
@@ -1049,11 +1065,15 @@ static int rodarLote4(const char *saidaApp) {
   };
   for (int i = 0; i < (int)(sizeof CONTAS / sizeof *CONTAS); i++) {
     amigosfil_definir_carregando(0);
+    // JTtzL / X6CLWX / zITbY: a Dinamica social do Pencil abre sem destaque —
+    // a arte fica so no fundo, sem cartao de hero sobre as fileiras.
+    heroLigado = CONTAS[i].layout == HOME_LAYOUT_DINAMICA ? 0 : 1;
     ajusta(CONTAS[i].layout, 1, CONTAS[i].estilo, 0, 0);
     prepararCatalogoSocial(CONTAS[i].vistoSemLogo);
     cat_historico_definir_id("tt13238346", "movie", CONTAS[i].vistoSemLogo ? 1 : 0);
     popularFeedSintetico(CONTAS[i].vistoSemLogo);
     home_abrir_sessao();
+    home_teste_carrossel_parado(1);
     focarSocial(1, CONTAS[i].col);
     quadros(95, NULL);
     snprintf(png, sizeof png, "%s/%s", saidaApp, CONTAS[i].arq);
@@ -1075,6 +1095,7 @@ static int rodarLote4(const char *saidaApp) {
     }
   }
   socialvis_definir_feed(NULL, 0);
+  heroLigado = 1;
   return 1;
 }
 
@@ -1103,6 +1124,7 @@ static int rodarF00L8(const char *saidaApp) {
   prog_gravar_local("tt15239678", 0, 0, 2400.0, 6000.0, 1);
   cat_definir_tudo(NULL, 0, NULL, 0);
   home_abrir_sessao();
+  home_teste_carrossel_parado(1);
   quadros(15, NULL);
   assert(home_fileira_n("continue_watching") >= 1);
   unsetenv("NUVIO_UI_PREVIEW");
@@ -1124,6 +1146,7 @@ static int rodarBackRaiz(const char *saidaApp) {
   col_definir_json("{\"collections\":[]}");
   montarCena(&cn);
   home_abrir_sessao();
+  home_teste_carrossel_parado(1);
   quadros(4, NULL);
   defTipo("scifi", FIL_TIPO_RICO);
   quadros(30, NULL);
@@ -1156,6 +1179,7 @@ static int rodarBackRaiz(const char *saidaApp) {
   if (!home_quer_sair()) teclaHome(SDLK_AC_BACK);
   assert(home_quer_sair());
   home_abrir_sessao();
+  home_teste_carrossel_parado(1);
   printf("[f01] BACK14 after-home-back-raiz-aviso-saida.png foco=hero aviso=1 sair=1\n");
   return 1;
 }
@@ -1184,6 +1208,7 @@ static int rodarMotion(const char *saidaApp, const char *caminhoLog) {
   col_definir_json("{\"collections\":[]}");
   montarCena(&cnMod);
   home_abrir_sessao();
+  home_teste_carrossel_parado(1);
   defTipo("scifi", FIL_TIPO_RICO);
   quadros(30, NULL);
   assert(focarCena(&cnMod));
@@ -1231,6 +1256,7 @@ static int rodarMotion(const char *saidaApp, const char *caminhoLog) {
   // 3. Primeira descida entre fileiras (Auditoria item 12: referencia visual + arte pronta no quadro 1)
   fprintf(log, "\n## 3. Primeira descida vertical Row 0 -> Row 1 (Auditoria item 12)\n");
   home_abrir_sessao();
+  home_teste_carrossel_parado(1);
   quadros(30, NULL);
   assert(focarCena(&cnMod));
   quadros(60, NULL);
@@ -1252,6 +1278,7 @@ static int rodarMotion(const char *saidaApp, const char *caminhoLog) {
   fprintf(log, "\n## 4. Movimento reduzido (snap geometrico + fade 120 ms no brilho)\n");
   ajusta(HOME_LAYOUT_MODERNA, 0, 0, 1, 0);
   home_abrir_sessao();
+  home_teste_carrossel_parado(1);
   quadros(20, NULL);
   assert(focarCena(&cnMod));
   quadros(30, NULL);
@@ -1284,6 +1311,7 @@ static int rodarMotion(const char *saidaApp, const char *caminhoLog) {
   ajusta(HOME_LAYOUT_DINAMICA, 0, 0, 0, 0);
   montarCena(&cnDin);
   home_abrir_sessao();
+  home_teste_carrossel_parado(1);
   defTipo("horror", FIL_TIPO_RICO);
   quadros(30, NULL);
   assert(focarCena(&cnDin));
@@ -1307,6 +1335,7 @@ static int rodarMotion(const char *saidaApp, const char *caminhoLog) {
 
   ajusta(HOME_LAYOUT_DINAMICA, 0, 0, 1, 0);
   home_abrir_sessao();
+  home_teste_carrossel_parado(1);
   quadros(20, NULL);
   assert(focarCena(&cnDin));
   quadros(20, NULL);
@@ -1329,6 +1358,7 @@ static int rodarMotion(const char *saidaApp, const char *caminhoLog) {
   ajusta(HOME_LAYOUT_DINAMICA, 0, 0, 1, 1);
   montarCena(&cnMod);
   home_abrir_sessao();
+  home_teste_carrossel_parado(1);
   quadros(20, NULL);
   assert(focarCena(&cnMod));
   quadros(20, NULL);

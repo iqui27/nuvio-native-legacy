@@ -1009,7 +1009,7 @@ static void afDesenharVazioM5(float x0, float y, int focada, int semAtiv, float 
   afTxtEm(t2, tx, r.y + 74.0f * s, a);
 
   int aceso = focada && f > 0.5f;
-  unsigned tintaBtn = aceso ? ajustes_tinta_sobre_acento() : NV_C_GLASS_FG_88;
+  unsigned tintaBtn = aceso ? (ajustes_tinta_sobre_acento() << 8) | 255u : NV_C_GLASS_FG_88;
   TxtLinha tb = afTxt(TXT_M6_CAP_FORTE, cta, tintaBtn);
   float pw = 18.0f + 18.0f + 8.0f + (float)tb.w + 20.0f;
   GfxRect pil = { tx, r.y + 114.0f * s, pw, 44.0f * s };

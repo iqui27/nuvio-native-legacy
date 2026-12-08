@@ -153,6 +153,7 @@ int  home_hero_focado(void);
 int  home_aviso_saida_ativo(void);
 float home_din_hero_alfa(void);
 float home_scroll_y_dbg(void);   // somente depuracao do harness de provas
+void home_teste_carrossel_parado(int parado);  // harness de provas: para a rotacao automatica do destaque
 int  home_brilhos_ativos(int fileira, float outAlfa[4]);
 int  home_pediu_abrir(void);   // OK pressionado: consome o pedido
 // Botao do destaque em pe (+, fontes, trailer): a acao do detalhe

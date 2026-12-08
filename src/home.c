@@ -1304,7 +1304,15 @@ static M6Estilo m6EstiloFil(int r) {
   // Proximos episodios (upcoming_section) tem forma propria no catalogo r5.
   if (!strcmp(f->chave, "upcoming_section")) return M6_PROXIMOS;
   if (f->tipo == FILEIRA_NORMAL && ajustes_posteres_deitados()) return M6_PAIS_P;
-  return m6_estilo_de(f->tipo, 0, f->stackN > 0, f->tipo == FILEIRA_REDONDA,
+  // REDONDA so e retrato de DIRETOR quando os itens sao pessoas (Q1iDCA): a
+  // mesma forma aplicada a uma fileira de filmes vira os discos claros do
+  // streaming (M6_REDONDO), nunca o retangulo com o nome dentro.
+  int pessoas = 0;
+  if (f->tipo == FILEIRA_REDONDA) {
+    const CatItem *pri = cat_item(fileiraItemIndice(f, 0));
+    pessoas = pri && !strcmp(pri->tipo, "person");
+  }
+  return m6_estilo_de(f->tipo, 0, f->stackN > 0, pessoas,
                       !strcmp(f->chave, "upcoming_section"));
 }
 
@@ -2348,7 +2356,7 @@ static float dinRolagemCentrada(int r, float off) {
   if (r < 0 || r >= nFileiras) return off;
   if (m6_dinamica()) {
     if (r == 0 && ajustes_hero_ligado() && m6FileiraAtiva(r)) return 0.0f;
-    const float ancora = r == 1 && fileiras[0].tipo == FILEIRA_CONTINUE
+    const float ancora = r == 1 && fileiras[0].tipo == FILEIRA_CONTINUE && ajustes_hero_ligado()
                        ? 446.0f : M6_DIN_TOPO_LIVRE;
     return fmaxf(0.0f, topoFileiras() + off - ancora);
   }
@@ -3849,6 +3857,16 @@ static void sincronizarFileiras(void) {
     // nenhum item para representar a consulta.
     { int srv = fil_origem_de(cf->chave) == FIL_ORIGEM_SERVIDOR;
       fileiras[destino].verTudo = cf->n > 0 && (srv || (cf->base[0] && cf->catId[0]));
+      // N7ACm: o "Ver tudo" so promete continuacao quando a janela cortou
+      // itens. Uma fileira curta que ja mostra o catalogo inteiro terminaria
+      // num cartao que abre a mesma lista — e o Top 10 acaba no 10.
+      if (fileiras[destino].n >= cf->n) {
+        // Ranking numerado nunca leva o card: a fileira acaba no ultimo
+        // numero (N7ACm). Nas demais, o Ver tudo da janela cheia continua
+        // sendo a porta do catalogo inteiro.
+        if (sinalRanking(fileiras + destino) || fileiras[destino].tipo == FILEIRA_TOP10)
+          fileiras[destino].verTudo = 0;
+      }
       snprintf(fileiras[destino].base, sizeof fileiras[destino].base, "%s", srv ? "servidores" : cf->base);
       snprintf(fileiras[destino].catId, sizeof fileiras[destino].catId, "%s", srv ? cf->chave : cf->catId);
     }
@@ -5047,7 +5065,11 @@ static void home_atualizar_(float dt, Uint32 agora) {
   } else {
     int r = foco.fileira;
     for (int i = 0; i < r && i < nFileiras; i++)
-      alvoY += HOME_CAB_H + alturaTotalFil(i) + fileiraGap();
+      // A fileira social fica presa embaixo do destaque como o hero (OS04Y):
+      // descer para a fileira seguinte NAO a empurra para fora da tela — ela
+      // nao entra na soma da rolagem e continua visivel em repouso.
+      if (fileiras[i].tipo != FILEIRA_SOCIAL)
+        alvoY += HOME_CAB_H + alturaTotalFil(i) + fileiraGap();
     if (layoutHome() == HOME_LAYOUT_DINAMICA || m6_dinamica())
       alvoY = dinRolagemCentrada(r, alvoY);
   }
@@ -8095,26 +8117,29 @@ static void palcoTexto(int r, int c, GfxRect p, float a) {
   float x = p.x, y = p.y, ar, ag, ab;
   if (!it || a < .004f) return;
   ajustes_acento(&ar, &ag, &ab);
-  if (it->genero[0]) {
-    char up[sizeof it->genero * 2];
-    idioma_maiusc_em(ajustes_idioma(), up, sizeof up, it->genero);
-    TxtLinha g = txt_linha_corta(TXT_CW_META, up, ar * 255, ag * 255, ab * 255, 255, p.w);
-    txt_desenhar_alpha(g, x, y, a); y += g.h + 12;
-  }
-  y += txt_bloco_corta(TXT_TITULO3, it->titulo, 243, 242, 239,
-                       x, y, p.w, 52, a, 3) + 16;
+  (void)ar; (void)ag; (void)ab;
+  // d5PjkV: a marca do titulo (ou o nome em caixa alta espacada) abre a ficha,
+  // no lugar do kicker de genero que vinha primeiro.
+  if (!logotitulo_desenhar(it, it->titulo, TXT_TITULO3, x, y + 4.0f, p.w - 24.0f, 60.0f, p.w - 24.0f, a)) {
+    char up[sizeof it->titulo * 2];
+    idioma_maiusc_em(ajustes_idioma(), up, sizeof up, it->titulo);
+    txt_tracking(TXT_CALLOUT, up, 243, 242, 239, x, y + 8.0f, a, 6.0f);
+    y += 34;
+  } else y += 72.0f;
+  y += 18;
   {
     int nota = imdbnota_obter(it->imdb, it->nota, !strcmp(it->tipo, "series"));
-    float bw = badge_imdb_largura(nota), gap = it->meta[0] && nota > 0 ? 30 : 0;
-    char metaTexto[sizeof it->meta + 4];
-    snprintf(metaTexto, sizeof metaTexto, "%s%s", it->meta, gap ? " |" : "");
-    TxtLinha meta = txt_linha_corta(TXT_CW_META, metaTexto, 184, 186, 193, 255, p.w - bw - gap);
+    char metaTexto[sizeof it->meta + sizeof it->genero + 8];
+    snprintf(metaTexto, sizeof metaTexto, "%s%s%s", it->genero,
+             it->genero[0] && it->meta[0] ? " \xc2\xb7 " : "", it->meta);
+    TxtLinha meta = txt_linha_corta(TXT_CW_META, metaTexto, 214, 216, 224, 255, p.w);
     txt_desenhar_alpha(meta, x, y, a);
-    if (nota > 0) badge_imdb(x + meta.w + gap, y, nota, 0, a);
-    y += fmaxf(meta.h, BADGE_H) + 24;
+    y += meta.h + 14;
+    if (nota > 0) { badge_imdb(x, y, nota, 0, a); y += BADGE_H + 18; }
+    else y += 8;
   }
   if (it->sinopse[0]) {
-    int lines = (int)((p.y + p.h - y) / 38);
+    int lines = (int)((p.y + p.h - y - 8) / 38);
     if (lines > 3) lines = 3;
     if (lines > 0) sinopse_bloco_corta(TXT_DET_SIN, it->sinopse, 214, 218, 228,
                                      x, y, p.w, 38, .95f * a, lines);
@@ -8131,6 +8156,20 @@ static void palcoFicha(int r, float cardY, float lw, float artH) {
   if (palcoMov[r].anterior != c && t < 1)
     palcoTexto(r, palcoMov[r].anterior, p, 1 - t);
   palcoTexto(r, c, p, palcoMov[r].anterior == c ? 1 : t);
+}
+// d5PjkV: a ficha e o poster formam UM cartao arredondado — a placa solida
+// comeca na metade do poster e cobre o vao e a area do texto. Ela tem de sair
+// ANTES dos cartazes da fileira: a arte do poster emenda nela pela esquerda,
+// e pintada depois dela cobriria a metade do poster em foco.
+static void palcoUniao(int r, float cardY, float lw, float artH) {
+  if (r != foco.fileira || focoHero) return;
+  GfxRect p = palcoInfoRect(r, cardY, lw, artH);
+  // A placa comeca na borda ESQUERDA do poster: os cantos dela coincidem com
+  // os dele e o cartao inteiro le como uma peca so. A arte, pintada depois,
+  // cobre a metade do poster — e a emenda some.
+  GfxRect uniao = { p.x - NV_PALCO_INFO_VAO - lw, p.y,
+                    p.w + NV_PALCO_INFO_VAO + lw, p.h };
+  gfx_cor(uniao, 22.0f / uniao.h, 0.071f, 0.075f, 0.086f, 0.97f);
 }
 // O holofote so acende com o foco NA fileira Palco (nem no destaque, nem em
 // outra fileira): fora dela o veu apaga e nada e desenhado.
@@ -10194,8 +10233,11 @@ static void home_desenhar_(Uint32 agora) {
         else snprintf(pos, sizeof pos, "%s", i18n("Ver tudo"));
         TxtLinha lp = txt_linha(TXT_HERO_META, pos, 238, 240, 245, 255);
         float px = homeConteudoDireita() - lp.w, py = y + (tl.h - lp.h)*.5f;
-        gfx_cor((GfxRect){ px - 16.0f, py - 6.0f, lp.w + 32.0f, lp.h + 12.0f }, 0.5f,
-                0.04f, 0.045f, 0.055f, 0.62f);
+        // xJ7IO: o "See all" do cabecalho e texto solto (sem pilula), como o
+        // contador ao lado dele nas demais colunas.
+        if (foco.coluna < fileiras[r].n)
+          gfx_cor((GfxRect){ px - 16.0f, py - 6.0f, lp.w + 32.0f, lp.h + 12.0f }, 0.5f,
+                  0.04f, 0.045f, 0.055f, 0.62f);
         txt_desenhar(lp, px, py);
       }
       if (tipo == FILEIRA_SOCIAL) {
@@ -10216,6 +10258,7 @@ static void home_desenhar_(Uint32 agora) {
       }
 
       if (tipo == FILEIRA_PALCO) palcoPasso(r, agora);
+      if (tipo == FILEIRA_PALCO) palcoUniao(r, cardY, lw, artH);
       // CARD "VER TUDO" no fim da fileira. Desenhado antes do laco dos cartazes
       // para nao herdar as variaveis dele; ele nao e um titulo e nao usa arte.
       //
@@ -10825,6 +10868,11 @@ int home_aviso_saida_ativo(void) {
 }
 float home_din_hero_alfa(void) { return m6DinHeroAlfa(); }
 float home_scroll_y_dbg(void) { return scrollY; }
+// Harness de provas: para o carrossel automatico do destaque (o mesmo efeito
+// de heroAutoDesligado da seta esquerda) sem navegar. As capturas em repouso
+// nao podem cair no meio de um deslize — duas artes abertas na emenda leem
+// como costura vertical na prova.
+void home_teste_carrossel_parado(int parado) { heroAutoDesligado = parado ? 1 : 0; }
 int home_brilhos_ativos(int r, float outAlfa[4]) {
   if (outAlfa) for (int i = 0; i < 4; i++) outAlfa[i] = 0.0f;
   if (r < 0 || r >= nFileiras || r >= MAX_FIL) return 0;

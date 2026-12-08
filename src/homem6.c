@@ -125,7 +125,8 @@ static const M6Medida MED[M6_N] = {
   [M6_Q43_M]    = { 658, 494, 697, 524, 494, 524, 702, NV_R_CONTAINER, 44 },
   [M6_Q43_G]    = { 750, 562, 795, 596, 562, 596, 798, NV_R_CONTAINER, 44 },
   [M6_PG_M]     = { 324, 432, 343, 458, 432, 458, 360, NV_R_CONTAINER, 44 },
-  [M6_PG_G]     = { 360, 480, 382, 509, 480, 509, 397, NV_R_CONTAINER, 44 },
+  // G e M guardam a razao 1.25x da prancha (Jlrpo/H6mAd): 405x540 -> 429x572.
+  [M6_PG_G]     = { 405, 540, 429, 572, 540, 572, 453, NV_R_CONTAINER, 44 },
   [M6_DESTAQUE] = { 662, 372, 702, 394, 372, 394, 707, NV_R_CONTAINER, 44 },
   // Retomar agora (GgRmS): 680x178 -> 721x189, cartao unico.
   [M6_RETOMAR]   = { 680, 178, 721, 189, 178, 189, 720, NV_R_CARD, 44 },
@@ -746,13 +747,17 @@ static void q43(const M6Cartao *k) {
 static void pgp(const M6Cartao *k) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CONTAINER, s = escalaDe(k);
-  float x = r.x + lerp(19.0f, 21.0f, f) * s, tw = lerp(237.0f, 252.0f, f) * s;
+  float x = r.x + lerp(19.0f, 21.0f, f) * s, tw = r.w - (x - r.x) * 2.0f;
   gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
   if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
-  // Veu da ficha: 0 vignette-open -> 0,45 glass-tinta (e tinta ate a base).
-  { float y0 = lerp(213.0f, 226.0f, f) * s;
-    veu2((GfxRect){ r.x, r.y + y0, r.w, r.h - y0 }, raio, 0.0f, NV_C_FLOW00_VIGNETTE_OPEN,
-         0.45f, NV_C_GLASS_TINTA); }
+  // A ficha mora na BASE do cartao, proporcional a altura — medidas fixas em
+  // px punham o texto por cima do logo da arte nos tamanhos M e G (Jlrpo/
+  // H6mAd). Veu em tres paradas: abre cedo e chega a tinta quase solida onde
+  // o texto fica, como na prancha do catalogo.
+  { float y0 = r.h - 236.0f * s;
+    const float pos[3] = { 0.0f, 0.45f, 1.0f };
+    const unsigned cor[3] = { NV_C_FLOW00_VIGNETTE_OPEN, NV_C_GLASS_TINTA, NV_C_GLASS_TINTA };
+    gfx_degrade((GfxRect){ r.x, r.y + y0, r.w, 236.0f * s }, raio, 0, 3, pos, cor); }
   const CatItem *ci = k->item;
   if (ci) {
     // saEGY: "Movie · Sci-fi · 2024" — genero e ano, a meta em uma linha; a
@@ -761,12 +766,15 @@ static void pgp(const M6Cartao *k) {
     int ano = strcmp(ci->tipo, "series") ? nv_ano_meta(ci->meta) : 0;
     if (ano > 0) snprintf(meta, sizeof meta, "%s \xc2\xb7 %d", ci->genero, ano);
     else snprintf(meta, sizeof meta, "%s", ci->genero);
-    txtEm(txtTokCorta(TXT_M6_LABEL, meta, NV_C_GLASS_FG, tw), x, r.y + lerp(250.0f, 272.0f, f) * s, a);
+    int linhas = (k->estilo == M6_PG_G) ? 3 : (k->estilo == M6_PG_P ? 1 : 2);
+    float lead = NV_TXT_BODY_SIZE * NV_LEADING_FLOW00_COPY * s;
+    float ySin = r.y + r.h - (34.0f + (float)linhas * 27.0f) * s;
+    float yMeta = ySin - 32.0f * s;
+    txtEm(txtTokCorta(TXT_M6_LABEL, meta, NV_C_GLASS_FG, tw), x, yMeta, a);
     GfxRecorteAnt ant;
     if (s != 1.0f) ant = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
     txt_bloco(TXT_M6_CORPO, ci->sinopse, canalI(NV_C_GLASS_FG_66, 24), canalI(NV_C_GLASS_FG_66, 16),
-              canalI(NV_C_GLASS_FG_66, 8), x, r.y + lerp(286.0f, 308.0f, f) * s, tw,
-              NV_TXT_BODY_SIZE * NV_LEADING_FLOW00_COPY * s, a, 2);
+              canalI(NV_C_GLASS_FG_66, 8), x, ySin, tw, lead, a, linhas);
     if (s != 1.0f) gfx_recorte_voltar(ant);
   }
   contorno(r, raio, k->f, a);
@@ -1073,7 +1081,7 @@ void m6_hero_coluna(const M6Hero *h) {
                     ((unsigned)(ab * 255.0f + 0.5f) << 8) | glowA;
     gfx_sombra_caixa(bt, NV_R_PILL, 0.0f, (float)NV_SP_BUTTONS, (float)NV_SP_COLUMNS, glow);
     gfx_cor(bt, 0.5f, ar, ag, ab, a);
-    unsigned ink = ajustes_tinta_sobre_acento();
+    unsigned ink = (ajustes_tinta_sobre_acento() << 8) | 255u;
     TxtLinha lt = txtTok(TXT_M6_LABEL, i18n("Ver título"), ink);
     txtEm(lt, bt.x + (bt.w - (float)lt.w) * 0.5f, bt.y + (bt.h - (float)lt.h) * 0.5f, a);
   } else {
