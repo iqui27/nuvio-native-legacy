@@ -15,9 +15,11 @@
 
 /* Alvos de ponteiro das linhas: faixas proprias, longe dos IDs de controle
  * (1100..5199). A Grade chega a G5_CAP canais, entao 1500+i colidia com
- * Cartoes (1650), a faixa da dock (1710/1711), o vazio (1700..1799)... */
+ * canais de Cartoes (200000), tiles (300000), a faixa da dock (1710/1711),
+ * o vazio (1700..1799)... */
 #define GD_ID_LINHA 100000
 #define GD_ID_CARTAO 200000
+#define GD_ID_TILE 300000
 #define GD_TOPO_BAIXA 451.0f
 #define GD_TOPO_FAIXA 456.0f
 #define GD_TOPO_ALTA 147.0f
@@ -592,22 +594,40 @@ static void gd_grade(GfxRect d){
 
 /* --- Cartoes (G-13): canais agora e categorias dentro da dock -------------- */
 typedef struct{const char *icone;char nome[64];int n;const char *grupo;}GdTile;
-static int gd_tiles(GdTile *t,int cap){
-  int n=0;
-  if(n<cap){t[n]=(GdTile){"aj_tv",{0},gv_total_n,""};snprintf(t[n].nome,64,"%s",i18n("Todos os canais"));n++;}
-  if(n<cap){t[n]=(GdTile){"aj_star",{0},gv_favs,GV_FAV};snprintf(t[n].nome,64,"%s",i18n("Favoritos"));n++;}
-  for(int i=0;i<gv_cats&&n<cap;i++){
-    t[n]=(GdTile){gv_cat_icone(gv_cat[i]),{0},gv_cat_n[i],gv_cat[i]};
-    snprintf(t[n].nome,64,"%s",gv_cat[i]);n++;
-  }
-  return n;
+static int gd_tile_count(void){return 2+gv_cats;}
+static int gd_tile_get(int k,GdTile *t){
+  if(!t||k<0||k>=gd_tile_count())return 0;
+  if(k==0){*t=(GdTile){"aj_tv",{0},gv_total_n,""};snprintf(t->nome,64,"%s",i18n("Todos os canais"));}
+  else if(k==1){*t=(GdTile){"aj_star",{0},gv_favs,GV_FAV};snprintf(t->nome,64,"%s",i18n("Favoritos"));}
+  else{int c=k-2;*t=(GdTile){gv_cat_icone(gv_cat[c]),{0},gv_cat_n[c],gv_cat[c]};snprintf(t->nome,64,"%s",gv_cat[c]);}
+  return 1;
 }
-/* Colunas de categorias que cabem ao lado da lista (3 na TV; menos em
- * retrato). Desenho e navegacao usam a mesma conta. */
+/* Colunas e linhas de categorias que cabem ao lado da lista. Desenho e
+ * navegacao usam a mesma conta; gv_card_scroll rola as linhas excedentes. */
 static int gd_cart_cols(GfxRect d){
   float av=d.w-2*GD_PAD;int c=3;
   while(c>1&&av-24-(c*277.0f-12)<560.0f)c--;
   return c;
+}
+static int gd_cart_rows(GfxRect d){
+  int rows=(int)((d.h-134-12+12)/162.0f);
+  return rows<1?1:rows;
+}
+static int gd_cart_scroll_limitado(int nc,int rows){
+  int nt=gd_tile_count(),total_rows=(nt+nc-1)/nc,max=total_rows-rows;
+  if(max<0)max=0;
+  int s=(int)gv_card_scroll;
+  if(s<0)s=0;if(s>max)s=max;
+  gv_card_scroll=(float)s;
+  return s;
+}
+static void gd_cart_revelar(void){
+  GfxRect d=gd_doca();int nc=gd_cart_cols(d),rows=gd_cart_rows(d),nt=gd_tile_count();
+  if(nt<1){gv_card=0;gv_card_scroll=0;return;}
+  if(gv_card<0)gv_card=0;if(gv_card>=nt)gv_card=nt-1;
+  int s=gd_cart_scroll_limitado(nc,rows),row=gv_card/nc;
+  if(row<s)gv_card_scroll=(float)row;
+  else if(row>=s+rows)gv_card_scroll=(float)(row-rows+1);
 }
 static void gd_cartoes(GfxRect d){
   int nc=gd_cart_cols(d);
@@ -631,18 +651,19 @@ static void gd_cartoes(GfxRect d){
     gd_cor((GfxRect){lx,ry+68,lw,1},0,NV_C_GLASS_DIVIDER,1);
     ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,GD_ID_CARTAO+i,0);
   }
-  GdTile t[6];int nt=gd_tiles(t,6);
+  int rows=gd_cart_rows(d),nt=gd_tile_count(),scroll=gd_cart_scroll_limitado(nc,rows);
   float tx0=lx+lw+24;
-  for(int k=0;k<nt;k++){
-    GfxRect r={tx0+(k%nc)*277.0f,y+(k/nc)*162.0f,265,150};
-    if(r.y+r.h>d.y+d.h-12)break;
+  for(int pos=0;pos<rows*nc;pos++){
+    int k=scroll*nc+pos;if(k>=nt)break;
+    GdTile t;if(!gd_tile_get(k,&t))continue;
+    GfxRect r={tx0+(pos%nc)*277.0f,y+(pos/nc)*162.0f,265,150};
     int f=foco&&!gd_cart_lado&&gv_card==k;
     if(f)plrui_linha_foco(gv_foco_folha(r),NV_R_TILE,1);
-    gd_icone(t[k].icone,r.x+16,r.y+16,28,NV_C_GLASS_FG);
-    gd_tx(GD_BODYL,t[k].nome,NV_C_GLASS_FG,r.x+16,r.y+80,r.w-32);
-    char sub[48];snprintf(sub,sizeof sub,i18n("%s canais"),gd_int(t[k].n));
+    gd_icone(t.icone,r.x+16,r.y+16,28,NV_C_GLASS_FG);
+    gd_tx(GD_BODYL,t.nome,NV_C_GLASS_FG,r.x+16,r.y+80,r.w-32);
+    char sub[48];snprintf(sub,sizeof sub,i18n("%s canais"),gd_int(t.n));
     gd_tx(GD_CAP,sub,NV_C_GLASS_FG_66,r.x+16,r.y+115,r.w-32);
-    ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,1650+k,0);
+    ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,GD_ID_TILE+k,0);
   }
 }
 

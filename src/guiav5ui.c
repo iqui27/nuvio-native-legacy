@@ -2493,6 +2493,7 @@ static char gv_fonte[LTV_CHAVE]; /* Stable source selection; empty means all liv
 static char gv_grupo[64];   /* filtro de categoria ("Todos ao vivo" quando vazio) */
 static int gv_zone, gv_lin, gv_pin, gv_sb, gv_chipi, gv_card;
 static float gv_card_scroll;
+static char gv_foco_manter[80];   /* canal cuja linha nao pode trocar de id na proxima republicacao */
 static int gv_tdesl;        /* grade adiantada, em minutos (passos de 30) */
 static time_t gv_tfoc;      /* instante do programa em foco; 0 = agora */
 static char gv_numero[8]; static Uint32 gv_numero_desde;
@@ -2677,6 +2678,7 @@ static void gv_snapshot(void){
   ult=agora;ult_rev=rev;gv_snap_force=0;snprintf(ult_screen,sizeof ult_screen,"%s",screen);
   gv_n=0;gv_match=0;gv_npins=0;gv_favs=0;gv_recent_n=0;gv_cats=0;gv_cats_total=0;gv_total_n=0;
   int rec_idx[64];gv_recent_n=guia_canais_recentes(rec_idx,64);
+  int manter_pos=-1;
   char ord_ids[64][96];int n_ord=strcmp(gv_grupo,GV_RECENT)?edremoto_ordem(ord_ids,64):0;
   const char *id,*nome,*logo,*cat,*base;
   EdremotoCanalEdicao ed;
@@ -2702,6 +2704,7 @@ static void gv_snapshot(void){
     }
     if(!n_ord){
       int k=gv_match++;
+      if(manter_pos<0&&gv_foco_manter[0]&&!strcmp(id,gv_foco_manter))manter_pos=k;
       if(k<gv_off||k>=gv_off+GV_WIN)continue;
       guia_canal_campos(i,NULL,NULL,&logo,NULL,NULL);
       gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
@@ -2716,6 +2719,7 @@ static void gv_snapshot(void){
         if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))break;
         if(!gv_filtra(id,catv))break;
         int k=gv_match++;
+        if(manter_pos<0&&gv_foco_manter[0]&&!strcmp(id,gv_foco_manter))manter_pos=k;
         if(k>=gv_off&&k<gv_off+GV_WIN)gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
         break;
       }
@@ -2729,6 +2733,7 @@ static void gv_snapshot(void){
       if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))continue;
       if(!gv_filtra(id,catv))continue;
       int k=gv_match++;
+      if(manter_pos<0&&gv_foco_manter[0]&&!strcmp(id,gv_foco_manter))manter_pos=k;
       if(k<gv_off||k>=gv_off+GV_WIN)continue;
       gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
     }
@@ -2740,15 +2745,21 @@ static void gv_snapshot(void){
       if(edremoto_obter_edicao(id,&ed)&&ed.oculto)continue;
       if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(idx)))continue;
       int k=gv_match++;
+      if(manter_pos<0&&gv_foco_manter[0]&&!strcmp(id,gv_foco_manter))manter_pos=k;
       if(k<gv_off||k>=gv_off+GV_WIN)continue;
       gv_copia(&gv_ch[gv_n++],idx,id,nome,logo,cat,base,1);
     }
+  }
+  if(gv_foco_manter[0]){
+    if(manter_pos>=0)gv_lin=manter_pos;
+    gv_foco_manter[0]=0;
   }
   gv_cats_total=gv_cats;
   if(gv_lin>=gv_match)gv_lin=gv_match>0?gv_match-1:0;
 }
 /* Mantem o foco dentro da janela copiada (recentra e refaz a copia). */
 static void gv_janela(void){
+  if(!strcmp(gv_pagina,"cartoes"))return;   /* Cartoes mostra sempre o topo da janela preservada */
   if(gv_lin<0)gv_lin=0;
   if(gv_n&&gv_lin>=gv_off+2&&(gv_lin<gv_off+gv_n-2||gv_off+gv_n>=gv_match))return;
   if(!gv_n&&!gv_match)return;
@@ -3652,7 +3663,7 @@ static void gv_numero_confirmar(void){
   if(gv_cartoes()){
     /* Cartoes: so as 4 primeiras linhas da janela estao na tela. */
     for(int k=0;k<gv_n&&k<4;k++)if(!strcmp(gv_ch[k].id,escolhido)){
-      gd_cart_lado=1;gd_cart_lin=gv_lin=gv_off+k;gv_zone=6;achou=1;break;}
+      gd_cart_lado=1;gd_cart_lin=gv_lin=gv_off+k;gv_zone=6;focus=-1;achou=1;break;}
   }else for(int k=0;k<gv_n;k++)if(!strcmp(gv_ch[k].id,escolhido)){gv_lin=gv_off+k;gv_zone=0;gv_janela();achou=1;break;}
   /* Fora da janela copiada (GV_WIN linhas): procura pagina a pagina na lista
    * filtrada e leva o foco ate o canal. Captura 5f30363d7: com 381 canais o
@@ -3661,14 +3672,14 @@ static void gv_numero_confirmar(void){
     for(int o=0;o<gv_match&&pos<0;o+=GV_WIN){gv_off=o;gv_snap_force=1;gv_snapshot();
       for(int k=0;k<gv_n;k++)if(!strcmp(gv_ch[k].id,escolhido)){pos=o+k;break;}}
     if(pos>=0){
-      if(gv_cartoes()){gv_off=pos;gd_cart_lado=1;gd_cart_lin=gv_lin=pos;gv_zone=6;}
+      if(gv_cartoes()){gv_off=pos;gd_cart_lado=1;gd_cart_lin=gv_lin=pos;gv_zone=6;focus=-1;}
       else{gv_off=pos-GV_WIN/3<0?0:pos-GV_WIN/3;gv_lin=pos;gv_zone=0;}
       achou=1;
     }else gv_off=off0;
     gv_snap_force=1;gv_snapshot();
   }
   gv_prev_trava[0]=0;
-  if(!achou){GVCh *f=gv_focus();if(f)snprintf(gv_prev_trava,sizeof gv_prev_trava,"%s",f->id);}
+  if(!achou){GVCh *f=gv_focus();if(f){snprintf(gv_prev_trava,sizeof gv_prev_trava,"%s",f->id);snprintf(gv_foco_manter,sizeof gv_foco_manter,"%s",f->id);gv_snap_force=1;}}
   gv_assistir(escolhido);
 }
 static int gv_activate(void){
@@ -3867,9 +3878,9 @@ static int gv_activate(void){
   if(gv_zone==2){c=gv_hero_channel(gv_cartoes()?gv_canal_cartao():gv_focus());if(c)gv_assistir(c->id);return 1;}
   if(gv_zone==1){if(gv_pin>=gv_npins){gv_side_enter();return 1;}c=gv_canal_focado();if(c)gv_assistir(c->id);return 1;}
   if(gv_zone==6&&!gd_cart_lado){
-    GdTile t[6];int nt=gd_tiles(t,6);
-    if(gv_card>=0&&gv_card<nt){char g[64];snprintf(g,sizeof g,"%s",t[gv_card].grupo);int k=gv_card;
-      gv_fonte[0]=0;gv_filtrar(g,"cartoes");gv_zone=6;gd_cart_lado=0;gv_card=k;}
+    GdTile t;
+    if(gd_tile_get(gv_card,&t)){char g[64];snprintf(g,sizeof g,"%s",t.grupo);int k=gv_card;
+      gv_fonte[0]=0;gv_filtrar(g,"cartoes");gv_zone=6;gd_cart_lado=0;gv_card=k;gd_cart_revelar();}
     return 1;}
   if(gv_zone==6||gv_zone==0){c=gv_canal_focado();
     if(c){EpgProg *p=gv_prog(c);if(!gv_lembrete(c,p))gv_assistir(c->id);}
@@ -3968,7 +3979,7 @@ static void gv_point_focus(int id){
   else if(id==1314)gv_zone=2;
   else if(id>=1400&&id<=1406){gv_zone=1;gv_pin=id==1406?gv_npins:id-1400;}
   else if(((id==1410||id==1411)&&gd_faixa()==1)||((id==1710||id==1711)&&gd_faixa()==2)){gv_zone=7;focus=id;}
-  else if(id>=1650&&id<1656){gv_zone=6;gd_cart_lado=0;gv_card=id-1650;}
+  else if(id>=GD_ID_TILE&&id<GD_ID_TILE+gd_tile_count()){gv_zone=6;gd_cart_lado=0;gv_card=id-GD_ID_TILE;gd_cart_revelar();}
   else if(!gv_cartoes()&&id>=GD_ID_LINHA&&id<GD_ID_LINHA+gv_match){gv_zone=0;gv_lin=id-GD_ID_LINHA;gv_janela();}
   else if(gv_cartoes()&&id>=GD_ID_CARTAO&&id<GD_ID_CARTAO+gv_match){gv_zone=6;gd_cart_lado=1;gd_cart_lin=gv_lin=id-GD_ID_CARTAO;}
 }
@@ -4054,27 +4065,30 @@ static int gv_event(SDL_Keycode k,int repeat){
   int faixa=gv_zona_ok(7)&&grid==0;
   int f1=gd_faixa()==2?1710:1410;
   if(gv_zone==6){
-    GdTile t[6];int nt=gd_tiles(t,6),nl=gv_n<4?gv_n:4;
+    int nt=gd_tile_count(),nl=gv_n<4?gv_n:4;
     if(gd_cart_lado){
       int row=gd_cart_lin-gv_off;
       if(k==SDLK_UP){if(row>0)gd_cart_lin--;else gv_zone=1;}
       else if(k==SDLK_DOWN){if(row+1<nl)gd_cart_lin++;}
-      else if(k==SDLK_RIGHT){gd_cart_lado=0;if(gv_card>=nt)gv_card=0;}
+      else if(k==SDLK_RIGHT){gd_cart_lado=0;if(gv_card>=nt)gv_card=0;gd_cart_revelar();}
       else if(k==SDLK_LEFT)gv_side_enter();
       gv_lin=gd_cart_lin;
     }else{
-      int nc=gd_cart_cols(gd_doca()),col=gv_card%nc;
-      /* So os tiles que cabem na dock (o desenho para no fundo dela). */
-      {int rows=(int)((gd_doca().h-134-12+12)/162.0f);if(rows<1)rows=1;if(nt>rows*nc)nt=rows*nc;}
-      if(gv_card>=nt)gv_card=nt?nt-1:0;
+      GfxRect d=gd_doca();int nc=gd_cart_cols(d),rows=gd_cart_rows(d);
+      if(gv_card<0)gv_card=0;if(gv_card>=nt)gv_card=nt?nt-1:0;
+      int col=nc?gv_card%nc:0;
       if(k==SDLK_UP){if(gv_card>=nc)gv_card-=nc;else gv_zone=1;}
       else if(k==SDLK_DOWN){if(gv_card+nc<nt)gv_card+=nc;}
       else if(k==SDLK_RIGHT){if(col<nc-1&&gv_card+1<nt)gv_card++;}
       else if(k==SDLK_LEFT){
         if(col>0)gv_card--;
-        else if(nl){gd_cart_lado=1;int r=gv_card/nc;gd_cart_lin=gv_off+(r<nl?r:nl-1);gv_lin=gd_cart_lin;}
-        else gv_side_enter();
+        else if(nl){
+          int row=gv_card/nc-(int)gv_card_scroll;
+          if(row<0)row=0;if(row>=rows)row=rows-1;if(row>=nl)row=nl-1;
+          gd_cart_lado=1;gd_cart_lin=gv_off+row;gv_lin=gd_cart_lin;
+        }else gv_side_enter();
       }
+      if(!gd_cart_lado)gd_cart_revelar();
     }
     if(gv_zone==1&&gv_pin>gv_npins)gv_pin=gv_npins;
     return 1;}
