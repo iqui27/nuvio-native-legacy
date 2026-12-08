@@ -1,6 +1,6 @@
 # Continuidade da integração 2.1
 
-> Snapshot: inventário de PRs às 17:54 UTC; branches públicas de #978, #983 e #1008 conferidas até 17:58 UTC; atualizações dos responsáveis recebidas até 20:12 UTC em 2026-12-08. Atualize as referências antes de agir: a fila e os heads mudam durante o dia.
+> Snapshot: inventário de PRs às 17:54 UTC; branches públicas de #978, #983 e #1008 conferidas até 17:58 UTC; atualizações dos responsáveis recebidas até 20:21 UTC em 2026-12-08. Atualize as referências antes de agir: a fila e os heads mudam durante o dia.
 
 Este documento é um handoff público e curado, não uma exportação da memória do Bot. Ele registra decisões técnicas úteis, histórico público verificável e o estado conhecido do trabalho preservado. Não autoriza merge, release ou deploy.
 
@@ -95,7 +95,7 @@ Assim, o trabalho já integrado em #1005/#1018 deve ser retomado a partir da bas
 
 Status informado pelo responsável em 2026-12-08, sem repetir os testes nesta sessão: desktop offline confirmou pôster/lista e foco entre listas fixadas; D-pad no layout TV foi exercitado apenas no harness; a Watchlist do Trakt na TV continua sem validação. Os dois últimos pontos não podem ser tratados como aceitação física.
 
-### Reconstrução de Listas para #1008 — receita, não execução
+### Reconstrução de Listas para #1008 — receita e reprodução reportada
 
 - **Base exata:** `6b21925d2f4845c570a674bac4d684d275d6588e` (`integracao/2.1`); ela já contém a versão final da #1005. Não reaplique o lote antigo da #1005.
 - **Entradas públicas:** commit de implementação [51db6c4e3](https://github.com/iqui27/nuvio-native-legacy/commit/51db6c4e392988a6380eb1a78f774d4a682eacb5) e commit de testes [62c5a5a46](https://github.com/iqui27/nuvio-native-legacy/commit/62c5a5a46675b0b25d0120fb10a71dd428129b06), ambos da branch pública da [#1008](https://github.com/iqui27/nuvio-native-legacy/pull/1008). Os oito mosaicos são públicos em [`deploy/app/art/listas/`](https://github.com/iqui27/nuvio-native-legacy/tree/62c5a5a46675b0b25d0120fb10a71dd428129b06/deploy/app/art/listas); não dependem de anexos privados.
@@ -108,7 +108,7 @@ Status informado pelo responsável em 2026-12-08, sem repetir os testes nesta se
   5. Nos arquivos de idioma, inserir `%d lista` e `%d listas` imediatamente antes de `%d meses`, preservando a tradução preenchida que vem da base; manter todas as 29 línguas.
 - Após concluir o primeiro cherry-pick, aplicar o commit público de testes; a receita indica que ele deve aplicar limpo. Atualizar também a chamada do harness `tests/bibfonte_discovery.c` para passar o terceiro argumento `0` a `listaBuscar("watchlist", &kept, 0)`, pois a assinatura da busca mudou. Esse ajuste de harness não está na PR pública.
 - **Equivalência:** a árvore esperada fornecida para a composição é `9b2746d0b206b7128b1d6b3a68597d3e834970c2`. Depois de concluir e commitar a reconstrução, comparar `git rev-parse 'HEAD^{tree}'` com esse valor; commits cherry-picked podem ter SHAs diferentes. Antes do commit, `git write-tree` calcula somente a árvore do índice preparado, não do worktree: confira `git status`, `git diff` e `git diff --cached`, e prepare apenas os arquivos pretendidos antes de usar seu resultado.
-- A receita veio de uma referência técnica privada, mas a referência, URLs, patches e SHAs de commits privados não foram copiados. Esta sessão não repetiu a reconstrução nem os testes; a árvore é um critério de equivalência, não uma validação realizada aqui.
+- A receita veio de uma referência técnica privada, mas a referência, URLs, patches e SHAs de commits privados não foram copiados. O responsável informa que a repetiu em um repositório novo usando somente a base pública [`6b21925d2`](https://github.com/iqui27/nuvio-native-legacy/commit/6b21925d2f4845c570a674bac4d684d275d6588e), os commits públicos de implementação [`51db6c4e3`](https://github.com/iqui27/nuvio-native-legacy/commit/51db6c4e392988a6380eb1a78f774d4a682eacb5) e testes [`62c5a5a46`](https://github.com/iqui27/nuvio-native-legacy/commit/62c5a5a46675b0b25d0120fb10a71dd428129b06), e a receita acima. O registro do comando reporta a árvore final `9b2746d0b206b7128b1d6b3a68597d3e834970c2`, idêntica à esperada, worktree limpa e `git diff --check` limpo. Nenhum patch ou commit privado foi usado; não houve novos testes nem hardware. Esta sessão não repetiu a reconstrução nem inspecionou o registro.
 
 ## Estado público e validação pendente
 
@@ -122,7 +122,7 @@ Status informado pelo responsável em 2026-12-08, sem repetir os testes nesta se
 
 ### Estado dos insumos
 
-As decisões visuais e a receita de reconstrução de Listas recebidas dos responsáveis foram incorporadas acima e conferidas contra as referências públicas disponíveis no checkout. Não há patch, URL de anexo ou evidência privada anexada; a receita de #1008 e a comparação do fingerprint privado da Home não foram repetidas nesta sessão. As verificações locais reportadas para #1022 e #983 são atribuídas aos responsáveis, não a esta sessão. As questões de design e as lacunas de validação continuam abertas conforme listadas acima; este documento não autoriza merge ou release.
+As decisões visuais e a receita de reconstrução de Listas recebidas dos responsáveis foram incorporadas acima e conferidas contra as referências públicas disponíveis no checkout. Não há patch, URL de anexo ou evidência privada anexada; o responsável relata ter repetido a reconstrução pública de #1008 e confirmado a árvore esperada, mas esta sessão não repetiu nem inspecionou o registro. A comparação do fingerprint privado da Home também não foi repetida aqui. As verificações locais reportadas para #1022, #983 e #1008 são atribuídas aos responsáveis, não a esta sessão. As questões de design e as lacunas de validação continuam abertas conforme listadas acima; este documento não autoriza merge ou release.
 
 ## Próxima retomada segura
 
