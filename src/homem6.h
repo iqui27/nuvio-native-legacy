@@ -153,6 +153,7 @@ typedef struct {
   const CatItem *item;
   GLuint logo; float logoAsp; int logoEscuro;
   const char *meta;      // "Movie · Drama · Romance · 2023 · 1 h 46"
+  const char *linhaContinue; // CvhTB: "CONTINUE WHERE YOU LEFT OFF · 18 MIN"
   const char *linhaSocial; // M5: "5 friends watched · latest S2E4 (Maya)"
   const char *sinopse;   // NULL: o ajuste da sinopse esta desligado
   int semNota;           // o ajuste das notas desligado: sem o selo IMDb

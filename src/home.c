@@ -44,6 +44,7 @@ extern __attribute__((weak)) void farol_registrar_vista(const char *chaveFil);
 extern __attribute__((weak)) void farol_registrar_aberta(const char *chaveFil, int coluna, const CatItem *ci);
 extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "curadoria.h"
+#include "progresso.h"
 #include "continuar.h"
 #include "proximo.h"
 #include "vertudo.h"
@@ -2963,7 +2964,65 @@ static void homeAtualizarReferenciasArte(void) {
   cachearte_estatisticas_pedir();
 }
 
+static char homeDirArte[512];
+
+// NUVIO_UI_PREVIEW=1 (--slot teste): main.c pula desc_iniciar() e sync_iniciar()
+// retorna sem login, entao reabrir a sessao (cat_cache_substituido + home_abrir_sessao)
+// derrubava o catalogo do pacote e nunca publicava o progresso.txt local em
+// "continue_watching". Restaura o catalogo local e projeta o progresso local sem rede.
+static void homePreviewRestaurarLocal(void) {
+  const char *prev = getenv("NUVIO_UI_PREVIEW");
+  if (!prev || strcmp(prev, "1")) return;
+  if (cat_n() == 0 && homeDirArte[0]) {
+    if (!cat_ler_cache(homeDirArte)) cat_carregar(homeDirArte);
+  }
+  if (!ajustes_cw_ligado()) return;
+  for (int r = 0; r < cat_n_fileiras(); r++) {
+    const CatFileira *cf = cat_fileira(r);
+    if (cf && !strcmp(cf->chave, "continue_watching") && cf->n > 0) return;
+  }
+  ProgRegistro reg[40];
+  int nr = prog_ler(reg, 40);
+  if (nr <= 0) return;
+  static CatItem cwLocal[24];
+  int nCw = 0, pctMin = ajustes_cw_minimo(), pctMax = ajustes_cw_concluido();
+  for (int i = 0; i < nr && nCw < 24; i++) {
+    const ProgRegistro *p = &reg[i];
+    if (!p->contentId[0] || p->durSeg < 60.0) continue;
+    if (!prog_inicio_continuar(p, pctMin)) continue;
+    int pct = (int)(p->posSeg * 100.0 / p->durSeg + 0.5);
+    if (pct >= pctMax) continue;
+    if (prog_removido_vence(p->contentId, p->lastWatchedMs) ||
+        prog_oculto_vence(p->contentId, p->lastWatchedMs)) continue;
+    int dup = 0;
+    for (int j = 0; j < nCw; j++) {
+      char b0[48];
+      prog_content_id(b0, sizeof b0, cwLocal[j].imdb, NULL, NULL);
+      if (!strcmp(b0, p->contentId)) { dup = 1; break; }
+    }
+    if (dup) continue;
+    CatItem *it = &cwLocal[nCw];
+    int idx = cat_indice_por_imdb(p->contentId);
+    if (idx >= 0 && cat_item(idx)) *it = *cat_item(idx);
+    else {
+      memset(it, 0, sizeof *it);
+      snprintf(it->imdb, sizeof it->imdb, "%s", p->contentId);
+      snprintf(it->titulo, sizeof it->titulo, "%s", p->contentId);
+      snprintf(it->tipo, sizeof it->tipo, "%s",
+               p->tipo[0] ? p->tipo : (p->episodio > 0 ? "series" : "movie"));
+    }
+    it->temporada = p->temporada;
+    it->episodio = p->episodio;
+    it->progresso = pct < 1 ? 1 : pct;
+    int rest = (int)((p->durSeg - p->posSeg + 59.0) / 60.0);
+    it->restanteMin = rest > 0 ? rest : 0;
+    nCw++;
+  }
+  if (nCw > 0) cat_trocar_continuar(cwLocal, nCw);
+}
+
 int home_iniciar(const char *dirArte) {
+  snprintf(homeDirArte, sizeof homeDirArte, "%s", dirArte ? dirArte : "");
   extras_carregar(dirArte);
   col_carregar(dirArte);
   badges_carregar(dirArte);
@@ -2978,6 +3037,7 @@ int home_iniciar(const char *dirArte) {
     desc_localizar_catalogo_cache();
     marco("catalogo do cache na tela");
   }
+  homePreviewRestaurarLocal();
   carregaDir(dirArte, bd, &nBd, NULL);
   carregaDir(dirArte, pst, &nPst, "poster");
   if (!nBd) { printf("home: nenhum backdrop em %s\n", dirArte); return 0; }
@@ -3551,6 +3611,7 @@ static int heroiCuradoriaIndice(void) {
 }
 
 static void sincronizarFileiras(void) {
+  homePreviewRestaurarLocal();
   desc_ocultar_vistos_atualizar();
   unsigned assistiuRev = home_assistiu_passo(SDL_GetTicks());
   static unsigned ultAssistiuRev;
@@ -6264,7 +6325,25 @@ static void m6HeroMeta(const CatItem *ci, char *dst, size_t n) {
     if (!ajustes_hero_duracao()) dur[0] = 0;
     snprintf(resto, sizeof resto, "%s%s%s", ano, ano[0] && dur[0] ? " \xc2\xb7 " : "", dur);
   }
-  snprintf(dst, n, "%s%s%s", gen, gen[0] && resto[0] ? " \xc2\xb7 " : "", resto);
+  char baseMeta[280];
+  snprintf(baseMeta, sizeof baseMeta, "%s%s%s", gen, gen[0] && resto[0] ? " \xc2\xb7 " : "", resto);
+  if (ci->restanteMin > 0 && ci->temporada > 0 && ci->episodio > 0 && baseMeta[0])
+    snprintf(dst, n, i18n("T%d E%d · %s"), ci->temporada, ci->episodio, baseMeta);
+  else if (ci->restanteMin > 0 && ci->temporada > 0 && ci->episodio > 0)
+    snprintf(dst, n, i18n("T%d:E%d"), ci->temporada, ci->episodio);
+  else
+    snprintf(dst, n, "%s", baseMeta);
+}
+
+static void m6HeroLinhaContinue(const CatItem *ci, char *dst, size_t n) {
+  dst[0] = 0;
+  if (!ci || ci->restanteMin <= 0) return;
+  char t[48];
+  int h = ci->restanteMin / 60, m = ci->restanteMin % 60;
+  if (h && m) snprintf(t, sizeof t, i18n("%dH %dMIN"), h, m);
+  else if (h) snprintf(t, sizeof t, i18n("%dH"), h);
+  else snprintf(t, sizeof t, i18n("%d MIN"), m);
+  snprintf(dst, n, i18n("CONTINUAR DE ONDE PAROU · %s"), t);
 }
 
 // O hero M6 com os textos que os ajustes do destaque deixam: a linha de
@@ -6860,9 +6939,11 @@ static void desenhaHero(Uint32 agora, float saida) {
     // y6BHN: "Movie · Drama · Romance · 2023 · 1 h 46" — genero e a meta do
     // catalogo numa linha so, com o separador " · " das pranchas.
     // Cada campo, o IMDb e a sinopse obedecem aos ajustes do destaque.
-    char meta[sizeof ((CatItem *)0)->genero + 4 + 200], socHero[200] = "";
+    char meta[sizeof ((CatItem *)0)->genero + 4 + 200], socHero[200] = "", contHero[128] = "";
     M6Hero h;
     m6HeroTextos(ci, &h, meta, sizeof meta);
+    m6HeroLinhaContinue(ci, contHero, sizeof contHero);
+    if (contHero[0]) h.linhaContinue = contHero;
     if (!m6_dinamica() && !focoHero && foco.fileira >= 0 && foco.fileira < nFileiras &&
         fileiras[foco.fileira].tipo == FILEIRA_SOCIAL) {
       m6_social_linha_hero(socHero, sizeof socHero);
@@ -7084,20 +7165,11 @@ static void desenhaFundo(Uint32 agora) {
   // So a Dinamica pinta fundo (o vidro fosco); Moderna e Padrao ficam com o
   // clear, como sempre.
   if (layoutHome() == HOME_LAYOUT_DINAMICA && !m6_dinamica()) { desenhaFundoDin(agora); return; }
-  // M6 (efeitos-fundo.md §1): base opaca $bg-neutral. Cor chapada de tela
-  // cheia vira glClear em gfx_rect (nenhum fragmento a mais).
-  if (m6_ativo()) {
-    gfx_cor(tela, 0.0f, ((NV_C_BG_NEUTRAL >> 24) & 255u) / 255.0f, ((NV_C_BG_NEUTRAL >> 16) & 255u) / 255.0f,
-            ((NV_C_BG_NEUTRAL >> 8) & 255u) / 255.0f, 1.0f);
-    if (m6_dinamica()) m6LuzDin(agora);
-    return;
-  }
-  // A tela ja foi limpa com ESTA MESMA COR por glClearColor/glClear em
-  // main.c antes de app_desenhar. Pintar por cima era uma camada de tela
-  // cheia jogada fora por quadro — e o custo dominante nesta GPU e fill
-  // rate (gfx.c registra que DUAS camadas de tela cheia derrubavam a
-  // Mali-G71 para ~40fps). Nao repor sem antes mudar a cor do clear.
-  (void)tela;
+  // CvhTB / M6 (efeitos-fundo.md §1, auditoria F01 item 17): base opaca $bg-neutral.
+  // Cor chapada de tela cheia vira glClear em gfx_rect (nenhum fragmento a mais).
+  gfx_cor(tela, 0.0f, ((NV_C_BG_NEUTRAL >> 24) & 255u) / 255.0f, ((NV_C_BG_NEUTRAL >> 16) & 255u) / 255.0f,
+          ((NV_C_BG_NEUTRAL >> 8) & 255u) / 255.0f, 1.0f);
+  if (m6_ativo() && m6_dinamica()) m6LuzDin(agora);
 }
 
 // PONTEIRO (#99). Poe o foco pelas MESMAS variaveis que as setas mexem em
@@ -10835,6 +10907,7 @@ void home_abrir_sessao(void) {
   dinArteVista[0] = dinArteAssentada[0] = 0; dinVistaDesde = 0;
   for (int i = 0; i < 3; i++) dinCor[i] = dinAlvo[i] = DIN_CINZA[i];
   dinQueda = dinQuedaAlvo = 1.0f;
+  homePreviewRestaurarLocal();
 }
 
 
