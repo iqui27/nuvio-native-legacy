@@ -30,6 +30,8 @@ static void sidebar(void) {
   SDL_GLContext context = SDL_GL_CreateContext(window);
   assert(context && gfx_iniciar() && txt_iniciar("deploy/app", 1));
   biblioteca_up_route_start();
+  // Production loads profile preferences before opening Origens.
+  lerPref();
   for (int phone = 0; phone < 2; phone++) {
     layout_modo_definir(phone);
     layout_tela_definir(phone ? 1080 : 1920, phone ? 1920 : 1080);
@@ -53,7 +55,7 @@ static void sidebar(void) {
             biblioteca_desenhar(1000);
             assert(navigationCount > 0);
             key(SDL_KEYDOWN, SDLK_UP);
-            assert(focoOrigem && origemSel == 0);
+            assert(focoOrigem && origemSel == 0 && origemRetorno == -1);
             biblioteca_desenhar(1000);
             key(SDL_KEYDOWN, SDLK_UP);
             if (focoOrigem || foco.fileira != BIB_FIL_MODO || foco.coluna != tab) {
@@ -61,7 +63,8 @@ static void sidebar(void) {
                       phone, tab, sub, foco.fileira, foco.coluna);
               exit(1);
             }
-            assert(!focoBotaoOrig && !sair && !pediuRelogio && origensAbertas);
+            assert(!focoBotaoOrig && !focoPilula && !sair && !pediuRelogio && origensAbertas);
+            assert(origemRetorno == 0);
             biblioteca_desenhar(1000);
             routeKeys = topMenu;
             key(SDL_KEYDOWN, SDLK_UP);
@@ -81,7 +84,13 @@ static void sidebar(void) {
             assert(foco.fileira == BIB_FIL_MODO && foco.coluna == tab);
             biblioteca_desenhar(1000);
             key(SDL_KEYDOWN, back ? SDLK_AC_BACK : SDLK_DOWN);
-            assert(focoOrigem && origemSel == 0 && origensAbertas);
+            if (!focoOrigem || origemSel != 0 || !origensAbertas) {
+              fprintf(stderr, "sidebar return missed Origens: phone=%d menu=%d tab=%d sub=%d back=%d return=%d selected=%d focus=%d open=%d loading=%d\n",
+                      phone, topMenu, tab, sub, back, origemRetorno, origemSel,
+                      focoOrigem, origensAbertas, bibWatchlistCarregando());
+              exit(1);
+            }
+            assert(origemRetorno == -1);
             assert(modo == tab && listaTab == sub && !sair && !pediuRelogio);
             key(SDL_KEYDOWN, SDLK_DOWN);
             assert(focoOrigem && origemSel == 1);

@@ -2772,10 +2772,22 @@ static void biblioteca_evento_(const SDL_Event *e) {
     else if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && painelSel < n) acaoPainel(ids[painelSel]);
     return;
   }
+  if (focoOrigem && k == SDLK_UP) {
+    montarOrigensVisiveis();
+    if (origemSel > 0) {
+      origemSel--;
+      if (origensOverlay()) origemOverlaySeguirFoco = 1;
+    } else {
+      origemRetorno = origemSel;
+      focoOrigem = focoBotaoOrig = focoPilula = 0;
+      foco.fileira = BIB_FIL_MODO;
+      foco.coluna = modo;
+    }
+    return;
+  }
   if (focoOrigem && origensOverlay()) {
     montarOrigensVisiveis();
-    if (k == SDLK_UP) { if (origemSel > 0) { origemSel--; origemOverlaySeguirFoco = 1; } }
-    else if (k == SDLK_DOWN) { if (origemSel < nOrigVis - 1) { origemSel++; origemOverlaySeguirFoco = 1; } }
+    if (k == SDLK_DOWN) { if (origemSel < nOrigVis - 1) { origemSel++; origemOverlaySeguirFoco = 1; } }
     else if (k == SDLK_LEFT) fecharOrigens();
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
       int log = origemLogicaDeVis(origemSel);
@@ -2795,13 +2807,7 @@ static void biblioteca_evento_(const SDL_Event *e) {
   }
   if (focoOrigem) {
     montarOrigensVisiveis();
-    if (k == SDLK_UP && origemSel > 0) origemSel--;
-    else if (k == SDLK_UP) {
-      origemRetorno = origemSel;
-      focoOrigem = focoBotaoOrig = 0;
-      foco.fileira = BIB_FIL_MODO; foco.coluna = modo;
-    }
-    else if (k == SDLK_DOWN && origemSel < nOrigVis - 1) origemSel++;
+    if (k == SDLK_DOWN && origemSel < nOrigVis - 1) origemSel++;
     else if (k == SDLK_RIGHT) { focoOrigem = 0; foco.fileira = BIB_FIL_GRADE; foco.coluna = 0; }
     else if (k == SDLK_LEFT) sair = 1;
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
