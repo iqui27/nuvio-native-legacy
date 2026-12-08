@@ -226,6 +226,16 @@ typedef enum {
   TXT_M6_NUM,       // relogio da pilula                         $txt-num (26/600)
   TXT_PAPEL_FLOW00_INITIAL,   // inicial do avatar do Comecar, 88/700
   TXT_PAPEL_ROW, TXT_PAPEL_ROW_FOCUS,
+  // FLUXO 02 LOTES 3-6 (E/C/P dos PNGs): os pares corpo/peso que os leitores
+  // e as orbitas pedem por numero e que nenhum papel acima cobre — sem eles
+  // txt_papel caia em silencio no TXT_PAPEL_BODY (21/400) e a hierarquia das
+  // pranchas saia achatada. No FIM do enum, pela mesma regra dos demais.
+  TXT_PAPEL_T34B,   // leitor de spoiler: "This comment contains spoilers" 34/700
+  TXT_PAPEL_T34,    // corpo do leitor de comentario                       34/400
+  TXT_PAPEL_T44,    // corpo do leitor de frase                            44/400
+  TXT_PAPEL_T28M,   // titulo de cartao rico da vitrine                    28/500
+  TXT_PAPEL_T22B,   // titulo forte de cartao rico                         22/700
+  TXT_PAPEL_T16B,   // selo/meta forte minusculo                           16/700
   TXT_NFONTES
 } TxtEstilo;
 

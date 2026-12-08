@@ -30,7 +30,7 @@ ESPERADO = [
     ("comentario-pagina-2", "leitor:3", "C-02"),
     ("spoiler-oculto", "leitor:1:protegido", "C-04"),
     ("spoiler-revelado", "leitor:1:revelado", "C-05"),
-    ("frase-leitor", "frase:1", "C-03"),
+    ("frase-leitor", "frase:2", "C-03"),
     ("tabs-entrada", "Continue S2:E2", "B-01"),
     ("tabs-barra", "Episodes", "B-02"),
     ("tabs-more-50pct", "", "B-03"),

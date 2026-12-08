@@ -68,6 +68,9 @@ time_t time(time_t *dst) {
   return (time_t)1796074380;
 }
 
+void trakt_shot_ativo(int v);
+void nvbackend_shot_rec_ativo(int v);
+
 static void despachar(SDL_Event *e) {
   if (!ponteiro_evento(e,app_evento)) app_evento(e);
 }
@@ -160,9 +163,9 @@ static void publicarExtras(const char *id,int vazio) {
   char arte[7][256]; const char *miniaturas[7];
   for (int i=0;i<7;i++) { caminho(arte[i],sizeof arte[i],arquivos[i]); miniaturas[i]=arte[i]; }
   const char *comentarios="["
-    "{\"username\":\"papaboogy\",\"language\":\"en\",\"created_at\":\"2026-11-23T21:33:00Z\",\"comment\":\"Episode seven has a surprising ending.\",\"likes\":212,\"user_rating\":10,\"spoiler\":true},"
-    "{\"username\":\"toastedzen\",\"language\":\"en\",\"created_at\":\"2026-11-27T21:33:00Z\",\"comment\":\"Not many things on TV I enjoy more than Tom Hardy in full London fixer mode with Guy Ritchie pacing.\",\"likes\":124,\"user_rating\":8},"
-    "{\"username\":\"TrUSP33D\",\"language\":\"en\",\"created_at\":\"2026-11-25T21:33:00Z\",\"comment\":\"The opening episode grabs you by the collar in five minutes and never lets go.\",\"likes\":86,\"user_rating\":8}]";
+    "{\"username\":\"papaboogy\",\"language\":\"en\",\"created_at\":\"2026-11-23T21:33:00Z\",\"comment\":\"Did not see Kevin turning on Conrad at the building site coming. That last shot of Harry walking away from the camera says more than the whole season.\\n\\nThe silence after the siren is the loudest moment on TV this year.\",\"likes\":212,\"user_rating\":10,\"spoiler\":true},"
+    "{\"username\":\"toastedzen\",\"language\":\"en\",\"created_at\":\"2026-11-27T21:33:00Z\",\"comment\":\"Not many things I enjoy more than Tom Hardy with an accent.\",\"likes\":124,\"user_rating\":8},"
+    "{\"username\":\"TrUSP33D\",\"language\":\"en\",\"created_at\":\"2026-11-25T21:33:00Z\",\"comment\":\"I have to say… The 1st episode will grab your attention! Brosnan and Mirren are having the time of their lives, and Guy Ritchie never lets the pace drop for a minute.\",\"likes\":86,\"user_rating\":8}]";
   extras_shot_titulo(id,temporadas,vazio ? 0 : 2,trailers,vazio ? 0 : 7,vazio ? 0 : 11,vazio ? 0 : 17);
   extras_shot_conteudo(id,vazio ? "[]" : comentarios,miniaturas);
   if (!vazio) extras_shot_ficha(id,
@@ -202,11 +205,47 @@ static void abrir(int vazio) {
     const char *const titulos[]={"Old Debts","The Afterhours","The Lion’s Den","Blood & Mortar","Paper Crowns","The Long Table","Kingmaker"};
     const char *const datas[]={"2026-03-12","2026-03-19","2026-03-26","2026-04-02","2026-04-09","2026-04-16","2026-04-23"};
     const int notas[]={81,84,79,86,88,82,91};
-    const int duracao[]={45,44,41,46,48,50,52};
+    const int duracao[]={52,44,41,46,48,50,58};
+    // Sinopses medidas nos refs (ToKX6/eIowM/hYiZf/EPUjR/dBkLb); E3/E6 seguem o mesmo tom.
+    const char *const sinopses[]={
+      "Season 2 opens with the families counting losses and Harry quietly settling a debt nobody admits to.",
+      "Harry tracks a leaking courier through Soho while Conrad forces an uneasy truce between the families.",
+      "A sit-down in the lion’s den goes wrong, and Harry has one night to keep the peace.",
+      "A building site in Bermondsey hides more than concrete, and Kevin decides he is done taking orders.",
+      "Eddie stages a show of loyalty that fools nobody, least of all his mother.",
+      "The long table fills for the first time in years, and every seat is a negotiation.",
+      "The truce breaks for good, and Harry has to choose which family walks out of London.",
+    };
+    // Temporada 1 (refs F6fxTg/hMsWT + prateleira do palco ksVSz): titulos,
+    // datas semanais a partir de 30/03/2025 e arte so em E1..E4 (pacote tcl-ep*).
+    const char *const titulos1[]={"Stick or Twist","Old Ties","The Cotswolds","Harrigans’ War","Blood Money",
+      "The Truce","The Long Game","King’s Road","Smoke and Oak","Half of London"};
+    const char *const datas1[]={"2025-03-30","2025-04-06","2025-04-13","2025-04-20","2025-04-27",
+      "2025-05-04","2025-05-11","2025-05-18","2025-05-25","2025-06-01"};
+    const int notas1[]={81,80,79,84,82,78,83,81,79,85};
+    const int duracao1[]={50,47,44,49,46,43,51,45,48,55};
     const char *const imagens[]={"tcl-ep1.jpg","tcl-ep2.jpg","tcl-ep3.jpg","tcl-ep4.jpg"};
+    const char *const sinopse1[]={
+      "Harry Da Souza is pulled into a war between the Harrigans and the Stevensons after a kidnapping goes wrong.",
+      "Old ties bind the families, and Harry learns what loyalty costs in this house.",
+      "A weekend in the Cotswolds turns into the Harrigans’ most dangerous negotiation.",
+      "Harrigans’ war spills onto the streets, and Harry counts the bodies he can still save.",
+      "Blood money moves through the docks, and someone inside the family is skimming.",
+      "The truce holds for a single evening, long enough for both families to reload.",
+      "The long game ends where it started: a pub, a debt, and a loaded envelope.",
+      "King’s Road lights up as Conrad makes the Stevensons an offer they cannot refuse.",
+      "Smoke and oak hide the evidence while Harry erases the season’s worst mistake.",
+      "Half of London answers to the Harrigans now, and Harry wonders what the other half costs.",
+    };
     CatEp eps[17]={0};
     for (int i=0;i<10;i++) {
       eps[i].temporada=1; eps[i].episodio=i+1;
+      eps[i].nota=eps[i].notaImdb=notas1[i];
+      snprintf(eps[i].nome,sizeof eps[i].nome,"%s",titulos1[i]);
+      snprintf(eps[i].dataIso,sizeof eps[i].dataIso,"%s",datas1[i]);
+      snprintf(eps[i].duracao,sizeof eps[i].duracao,"%dm",duracao1[i]);
+      snprintf(eps[i].sinopse,sizeof eps[i].sinopse,"%s",sinopse1[i]);
+      if (i<4) caminho(eps[i].thumb,sizeof eps[i].thumb,imagens[i]);
       vistoep_definir(id,1,i+1,1);
     }
     for (int i=0;i<7;i++) {
@@ -215,9 +254,9 @@ static void abrir(int vazio) {
       snprintf(ep->nome,sizeof ep->nome,"%s",titulos[i]);
       snprintf(ep->dataIso,sizeof ep->dataIso,"%s",datas[i]);
       snprintf(ep->duracao,sizeof ep->duracao,"%dm",duracao[i]);
+      snprintf(ep->sinopse,sizeof ep->sinopse,"%s",sinopses[i]);
       if (i<4) caminho(ep->thumb,sizeof ep->thumb,imagens[i]);
     }
-    strcpy(eps[11].sinopse,"Harry tracks a leaking courier through Soho while Conrad forces an uneasy truce between the families.");
     cat_definir_episodios(0,eps,17);
     vistoep_definir(id,2,1,1);
   }
@@ -492,9 +531,10 @@ static void lote4Comunidade(void) {
   medir("Eddie Harrigan","primeira frase da orbita de Quotes");
   mover(SDLK_RETURN,1);
   CONF(sinopse_shot_frase()==1,"OK na frase abre o leitor cheio");
-  gravarLivre("frase-leitor","frase:1");
   mover(SDLK_RIGHT,1);
   CONF(sinopse_shot_frase()==2,"Direita pagina o leitor de frases");
+  // C-03 (x22br): a captura e na frase do Harry Da Souza, como na prancha.
+  gravarLivre("frase-leitor","frase:2");
   mover(SDLK_ESCAPE,1);
   CONF(!sinopse_aberta(),"Back fecha o leitor de frases");
   mover(SDLK_ESCAPE,1);
@@ -706,14 +746,32 @@ static void lote6Movimento(void) {
     float a60=-1, a130=-1;
     for (int i=0;i<20;i++) {
       detail_atualizar(1.f/60,SDL_GetTicks());
-      if (a60<0 && i==3) a60=episodios_menu_anim();
+      if (a60<0 && i==3) {
+        a60=episodios_menu_anim();
+        // Prova visual do fade pela metade: rende o quadro AGORA (sem a
+        // capsula de hold, que so existia enquanto o OK estava pressionado).
+        // Antes a captura herdava o ultimo quadro do while de 760 ms — a
+        // capsula em 100% e o menu ainda fechado.
+        Uint32 agora=SDL_GetTicks();
+        txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); ponteiro_quadro(agora);
+        glBindFramebuffer(GL_FRAMEBUFFER,fbo);
+        glViewport(0,0,1920,1080);
+        glClearColor(0,0,0,1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        detail_desenhar(agora);
+        ilha_relogio_visivel(!detail_relogio_oculto());
+        ilha_posicionar(1);
+        ilha_coberta(detail_cobre_ilha());
+        ilha_desenhar(agora);
+        ponteiro_desenhar();
+        gravarPng("prova","motion-menu-e08-reduzido");
+      }
       if (i==7) { a130=episodios_menu_anim(); break; }
       SDL_Delay(1);
     }
     motionTra("menu E-08 reduzido: anim %.3f aos 4 quadros, %.3f aos 8",a60,a130);
     motionAssert(a60>0.3f && a60<0.7f,"menu E-08 reduzido em fade pela metade aos ~67 ms");
     motionAssert(a130>=0.999f,"menu E-08 reduzido completo aos ~133 ms (120 ms de fade)");
-    gravarPng("prova","motion-menu-e08-reduzido");
     mover(SDLK_ESCAPE,1);
   }
   // 6. MENU E-08 NORMAL: mola mais lenta que o fade de 120 ms.
@@ -785,6 +843,11 @@ int main(int argc,char **argv) {
   assert(txt_iniciar("deploy/app",1)); tex_iniciar(96);
   gfx_icones_dir("deploy/app/art"); logoapp_iniciar("deploy/app/art");
   app_shot_sessao_pronta(); ponteiro_teste_janela(1920,1080); ponteiro_teste_toque(1);
+  // B-04/D-04/S-03 (nGLkT/oqBbl/eMZh8): o menu More da prancha tem 10 linhas,
+  // com "Add to a list" (conta Trakt) e "Recommend to a friend" (servico de
+  // recados). Sao os mesmos gates de producao, acesos pelo hook de captura —
+  // nada de desenho falso: a linha so aparece porque o estado existe.
+  trakt_shot_ativo(1); nvbackend_shot_rec_ativo(1);
   CONF(ajustes_escala_texto()==1 && !strcmp(idioma_iso(ajustes_idioma()),"en"),"escala e locale do mapa");
   // Aquecer os arquivos locais pelo cache de produção antes de amostrar a mola.
   const char *const imagens[]={"tcl-ep1.jpg","tcl-ep2.jpg","tcl-ep3.jpg","tcl-ep4.jpg"};

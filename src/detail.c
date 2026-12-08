@@ -188,6 +188,7 @@ static int detalheRetratoFone(void) {
 }
 static int heroServidor(void);
 static int heroSpecAtivo(void);
+static const char *logoDe(int i);
 static int estiloPalco(void);
 static int estiloTabs(void);
 static int estiloVitrine(void);
@@ -790,7 +791,8 @@ static void comAbrirLeitor(int ep, int i) {
   int n=ep ? extras_n_comentarios_ep() : extras_n_comentarios();
   if (i<0 || i>=n) return;
   char data[64];
-  desc_data_extenso(extras_comentario_data(ep,i),data,sizeof data);
+  // C-01..C-05: no leitor a data e relativa ("3 days ago"), como nas pranchas.
+  desc_data_relativa(extras_comentario_data(ep,i),data,sizeof data);
   sinopse_comentario(ep ? extras_comentario_ep_usuario(i) : extras_comentario_usuario(i),
     ep ? extras_comentario_ep_texto(i) : extras_comentario_texto(i),
     data,
@@ -807,7 +809,10 @@ static int fraseLeitor = -1;
 static void fraseAbrirLeitor(int i) {
   int n = seriefrases_n();
   const CatItem *ci = cat_item(idx);
-  if (i < 0 || i >= n || !ci) { fraseLeitor = -1; return; }
+  // Paginando alem da primeira/ultima, fica na borda com o leitor ABERTO —
+  // fechar aqui largava a pessoa na orbita sem aviso (diff C, paginacao).
+  if (!ci || n <= 0) { fraseLeitor = -1; return; }
+  if (i < 0 || i >= n) i = fraseLeitor >= 0 && fraseLeitor < n ? fraseLeitor : (i < 0 ? 0 : n - 1);
   const char *quem = seriefrases_quem(i);
   // O credito do retrato: o ator que faz o personagem, quando o elenco diz.
   char credito[256] = "";
@@ -819,6 +824,7 @@ static void fraseAbrirLeitor(int i) {
   if (!credito[0] && quem[0]) snprintf(credito, sizeof credito, "%s", quem);
   sinopse_frase(quem, seriefrases_texto(i), ci->backdrop[0] ? ci->backdrop : ci->backdropCatalogo,
                 credito, i + 1, n);
+  sinopse_frase_logo(logoDe(idx));
   fraseLeitor = sinopse_frase_aberta() ? i : -1;
 }
 // O EPISODIO DOS COMENTARIOS: o ultimo que o foco pisou na fileira de
@@ -2425,7 +2431,8 @@ unsigned detail_ciclo(void) { return (aberto && !saindo) ? ciclo : 0u; }
 // sobre a pagina inteira: a ilha do relogio fica por baixo (ilha_coberta).
 int detail_cobre_ilha(void) {
   return aberto && heroSpecAtivo() && (dethero_nota_aberta() || rewatchui_confirmar_aberta() ||
-                                       sinopse_ficha_aberta());
+                                       sinopse_ficha_aberta() || sinopse_comentario_aberto() ||
+                                       sinopse_frase_aberta());
 }
 int detail_relogio_oculto(void) { return musicaui_visivel() || (aberto && carro && !carCheia && nivel == 0); }
 // [quadro] do main: a pagina rolando para o heroi (sobe) ou para as fileiras.
@@ -3376,7 +3383,12 @@ static void maisDisponiveis(int d[DMAIS_N]) {
       d[DMAIS_LISTA] = paginaObra(&ob) && ctx_listas_disponivel_item(&ob); }
     d[DMAIS_TRAILER] = 0;
     d[DMAIS_NOTA] = 0;
-    d[DMAIS_ESTILO] = 0;
+    // Lote 5 (P-01): a linha "Page style" passa a existir — e o atalho do
+    // menu para a mesma escolha de Settings › Appearance › Title page.
+    d[DMAIS_ESTILO] = 1;
+    // Sense/Farol: o comparativo de gosto sai do menu da prancha (NLM7t) —
+    // "More like this" e o Explorar, nao o Compare do Farol.
+    d[DMAIS_COMPARAR] = 0;
   }
 }
 static int temMais(void) {
@@ -5930,6 +5942,11 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // cinco telas por quadro e cai para 40 FPS (medido na TCL, 05/10). A ida
   // continua com o tempo do web.
   { alvoPg = nivel >= 1 && !focoNoTopo() ? 1.0f : 0.0f;
+    // B-02/RYnu5: nas Tabs e na vitrine o foco na barra de abas NAO e a pagina
+    // rolada — o hero fica ao fundo (pg 0) com a barra fixa na base. So as
+    // fileiras de conteudo sobem.
+    if (heroSpecAtivo() && (estiloTabs() || estiloVitrine()) && nivel >= 1 &&
+        foco.fileira == SEC_ABAS_INFO && rolagemAba < 0) alvoPg = 0.0f;
 #ifdef NV_TOUCH_UI
     if (toqueDetalhe.livre) alvoPg = scrollY > 1.0f ? 1.0f : 0.0f;
 #endif
@@ -5994,6 +6011,18 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // gesto estava contando. A barra mora na ilha do relogio (ilha_atividade):
   // a pagina nao tem um retangulo de foco unico, e a ilha e o lugar do 2.0
   // para estado em andamento. Os primeiros 150 ms nao contam: e um toque.
+  // E-08: o menu do episodio engole o KEYUP que zeraria o gesto — sem limpar
+  // aqui a pilula "Solte para abrir opcoes 100%" continuava renovada para
+  // sempre por cima do menu aberto.
+  if (episodios_menu_aberto_qualquer()) {
+    // ...e some NA HORA: ilha.c é território de outra pista, então o
+    // cancelamento vai pela API pública — um texto vazio desliga a pilula
+    // no próximo quadro, sem esperar os 400 ms do vencimento. Vale também
+    // quando o KEYUP zerou o gesto antes deste quadro (é o caso do harness:
+    // o menu abre no SOLTE e a pilula de 100% ficava congelada na captura).
+    if (okDesceEm) okLimpar();
+    ilha_atividade("", -1.0f);
+  }
   if (okDesceEm && !okBloqueadoEntrada && !ctx_aberto()) {
     Uint32 dur = agora - okDesceEm;
     int alvoHold = (nivel >= 1 && (foco.fileira == SEC_EPISODIOS || foco.fileira == SEC_TEMPORADAS)) ||
@@ -6149,6 +6178,11 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     // web — `target.closest(".movie-cast-track, ...")`.
     float maxY = docFim - NV_TELA_H;
     alvoY = conteudoSec[foco.fileira] - NV_TELA_H * alvoSec[foco.fileira];
+    // B-02: a barra de abas das Tabs/vitrine nao rola o documento — o hero
+    // fica ao fundo e a barra e desenhada fixa pela estiloBarraAbas. Com uma
+    // aba aberta (rolagemAba >= 0) a rolagem vale normalmente.
+    if (heroSpecAtivo() && (estiloTabs() || estiloVitrine()) &&
+        foco.fileira == SEC_ABAS_INFO && rolagemAba < 0) alvoY = 0.0f;
     if (!heroSpecAtivo() && epModerno() && (foco.fileira==SEC_EPISODIOS || foco.fileira==SEC_TEMPORADAS)) alvoY=topoSec[SEC_TEMPORADAS]-130;
     // AS FRASES SAO UMA LISTA ALTA DENTRO DE UMA FILEIRA SO, e a rolagem desta
     // pagina so sabe mirar o TOPO da fileira focada. Com seis citacoes o painel
@@ -7059,12 +7093,36 @@ static void heroSpec(float a, float desloc) {
   partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
   meta[0] = 0;
   { const char *g = generoDe(idx), *p = g ? strstr(g, "\xc2\xb7") : NULL;
-    if (p) { p += 2; while (*p == ' ') p++; snprintf(meta, sizeof meta, "%s", p); } }
+    // O primeiro pedaco so sai quando e o ROTULO DO TIPO ("Movie"/"TV Show" e
+    // os originais "Filme"/"Programa de TV" do pacote). Catalogo de addon que
+    // ja chega sem o tipo ("Crime · Drama") fica inteiro — o ref da prancha
+    // comeca em "Crime".
+    int ehTipo = 0;
+    if (p) {
+      size_t n = (size_t)(p - g);
+      while (n && (g[n-1] == ' ')) n--;
+      char pedaco[48];
+      if (n < sizeof pedaco) {
+        memcpy(pedaco, g, n); pedaco[n] = 0;
+        ehTipo = !strcmp(pedaco, "Filme") || !strcmp(pedaco, "Programa de TV") ||
+                 !strcmp(pedaco, i18n("Filme")) || !strcmp(pedaco, i18n("Programa de TV"));
+      }
+    }
+    const char *ini = g;
+    if (p && ehTipo) { ini = p + 2; while (*ini == ' ') ini++; }
+    if (ini) snprintf(meta, sizeof meta, "%s", ini); }
   if (ano[0]) snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", ano);
   nt = ehSerie() ? extras_n_temporadas() : 0;
   if (nt > 0) {
     char q[48];
     snprintf(q, sizeof q, i18n(nt == 1 ? "%d temporada" : "%d temporadas"), nt);
+    // Na prancha em ingles o fragmento e titular ("2 Seasons"); o i18n guarda
+    // a forma corrida ("2 seasons") para uso no meio de frase. Ajusta so aqui.
+    if (!strcmp(idioma_iso(ajustes_idioma()), "en")) {
+      char *w = q;
+      while (*w && ((*w >= '0' && *w <= '9') || *w == ' ')) w++;
+      if (*w >= 'a' && *w <= 'z') *w = (char)(*w - 'a' + 'A');
+    }
     snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", q);
   }
   d.meta = meta;
@@ -7075,7 +7133,11 @@ static void heroSpec(float a, float desloc) {
   if (heroSpecEpisodio(&t, &e)) {
     int de = 0;
     episodioAlvo(&t, &e, &de);
-    snprintf(prim, sizeof prim, i18n("%s T%d:E%d"), i18n(de == 2 ? "Continuar" : "Assistir"), t, e);
+    // STAGE (iqYfG): o episodio sai do primario e vira a pilula grudada nele
+    // ("S2:E2 · 22m left"), entao o botao le so "Continue". Orbit/Tabs/
+    // Showcase mantem o rotulo com o episodio (Lotes 1/2).
+    if (estiloPalco()) snprintf(prim, sizeof prim, "%s", i18n(de == 2 ? "Continuar" : "Assistir"));
+    else snprintf(prim, sizeof prim, i18n("%s T%d:E%d"), i18n(de == 2 ? "Continuar" : "Assistir"), t, e);
   } else snprintf(prim, sizeof prim, "%s", i18n(heroSpecPontoSalvo() ? "Continuar" : "Assistir"));
   if (ci && ehSerie() && rewatch_ativa(ci->imdb)) {
     int rt = 0, re = 0;
@@ -7103,14 +7165,29 @@ static void heroSpec(float a, float desloc) {
     else if (rm >= 60) snprintf(resta, sizeof resta, i18n("faltam %dh%02d"), rm / 60, rm % 60); }
   prog[0] = 0;
   d.progressoPct = -1.0f;
+  d.chipEp = NULL;
   if (resta[0] && ci) {
     heroSpecKicker(kick, sizeof kick);
     snprintf(falta, sizeof falta, "%s", resta);
     snprintf(prog, sizeof prog, "%s%s%s", kick, kick[0] ? " · " : "", falta);
     d.progressoPct = (float)heroSpecRetomadaPct(NULL, NULL) / 100.0f;
+    // STAGE: a linha+trilho debaixo dos botoes nao existe no palco — a
+    // retomada mora na pilula grudada no primario, sem duplicar a leitura.
+    if (estiloPalco()) {
+      int tt = 0, ee = 0;
+      char rot[48];
+      static char chip[160];
+      rot[0] = 0;
+      if (heroSpecEpisodio(&tt, &ee)) heroSpecEpRotulo(rot, sizeof rot, tt, ee);
+      snprintf(chip, sizeof chip, "%s%s%s", rot, rot[0] ? " · " : "", falta);
+      d.chipEp = chip;
+      prog[0] = 0;
+      d.progressoPct = -1.0f;
+    }
   }
   d.progresso = prog;
   d.sinopse = sinopseDe(idx);
+  d.vitrine = estiloVitrine();
   // Com um overlay do hero aberto (nota, confirmacao, ficha) o foco mora nele:
   // a linha fica em repouso e sem etiqueta (BExHu, vcR3S, NjJ50).
   { int relogio = ilha_relogio_focado() || dethero_nota_aberta() || rewatchui_confirmar_aberta() ||
@@ -7129,24 +7206,6 @@ static void heroSpec(float a, float desloc) {
     dethero_desenhar(&d, a, &heroSpecSaida);
     if (moveX) gfx_sem_transformar();
     if (move) gfx_sem_transformar(); }
-  // STAGE (iqYfG): o andamento do episodio e o chip grudado no primario —
-  // "S2:E2 · 22m" em vidro, no lugar da linha de progresso de baixo.
-  if (estiloPalco() && a > 0.3f && d.progressoPct >= 0.0f) {
-    GfxRect prim = heroSpecSaida.botao[DET_HERO_CONTINUAR];
-    if (prim.w > 0.0f) {
-      int tt = 0, ee = 0;
-      char rot[48], chip[160];
-      rot[0] = 0;
-      if (heroSpecEpisodio(&tt, &ee)) heroSpecEpRotulo(rot, sizeof rot, tt, ee);
-      snprintf(chip, sizeof chip, "%s%s%s", rot, rot[0] ? " · " : "", falta);
-      TxtLinha cl = txt_linha_corta_bruta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT),
-                                          chip, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 320.0f);
-      GfxRect pilula = { prim.x + prim.w + 4.0f, prim.y, cl.w + 2.0f * NV_SP_BLOCKS, prim.h };
-      gfx_cor(pilula, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * a);
-      txt_desenhar_alpha(cl, pilula.x + NV_SP_BLOCKS, pilula.y + (pilula.h - cl.h) * 0.5f,
-                         a * GFX_TOK_A(NV_C_GLASS_FG_88));
-    }
-  }
   for (b = 0; b < DET_HERO_N; b++) {
     heroSpecSaida.botao[b].y += desloc;
     if (estiloPalco()) heroSpecSaida.botao[b].x += 40.0f;
@@ -10673,7 +10732,15 @@ static void desenhaLowerList(float a) {
 // assume — a barra fixa e so a ponte entre o hero e a primeira secao. Toque
 // e foco usam a propria fileira SEC_ABAS_INFO, que ja existe.
 static void estiloBarraAbas(float a) {
-  if ((!estiloTabs() && !estiloVitrine()) || nivel || rolagemTransitando()) return;
+  if ((!estiloTabs() && !estiloVitrine()) || rolagemTransitando()) return;
+  // Com o foco dentro de uma fileira de conteudo a barra fixa sai: quem manda
+  // e a linha canonica da secao dentro do documento. Na barra (ou no hero)
+  // ela fica — e e la que o foco da aba vive nas Tabs/vitrine.
+  if (nivel && foco.fileira != SEC_ABAS_INFO) return;
+  if (nivel && rolagemAba >= 0) return;
+  // S-01/S-03 (pWA1G/eMZh8): na vitrine a barra são os 7 cartões ricos com
+  // prévia, não os chips de texto — eles substituem o chip como um todo.
+  if (estiloVitrine()) { vitrineCartoes(a); return; }
   const int n = N_ABAS_ROLAGEM - !ehSerie();
   float largura[N_ABAS_ROLAGEM], total = 12 + (n - 1) * NV_SP_ICON_LABEL;
   for (int c = 0; c < n; c++) {
@@ -10687,8 +10754,17 @@ static void estiloBarraAbas(float a) {
   for (int c = 0; c < n; c++) {
     GfxRect chip = { x, y + 6, largura[c] * escala, 56 };
     const char *s = rolagemRotulo(rolagemSecaoDaAba(c));
-    TxtLinha l = txt_linha_corta_bruta(ROL_TXT(LABEL), s, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, chip.w - 12);
-    txt_desenhar_alpha(l, chip.x + (chip.w - l.w) / 2, chip.y + (chip.h - l.h) / 2, a * GFX_TOK_A(NV_C_GLASS_FG_62));
+    int f = nivel && focus_indice(&foco, SEC_ABAS_INFO, c);
+    if (f) {
+      float cr, cg, cb;
+      ajustes_acento(&cr, &cg, &cb);
+      gfx_sombra_caixa(chip, chip.h / 2, 0, 12, NV_BLUR_SURFACE, NV_C_ACCENT_GLOW);
+      gfx_cor(chip, .5f, cr, cg, cb, a);
+    }
+    TxtEstilo estilo = f ? txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT) : ROL_TXT(LABEL);
+    TxtLinha l = txt_linha_corta_bruta(estilo, s, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, chip.w - 12);
+    txt_desenhar_alpha(l, chip.x + (chip.w - l.w) / 2, chip.y + (chip.h - l.h) / 2,
+                       a * (f ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_62)));
     ponteiro_alvo(chip.x, chip.y, chip.w, chip.h, ponteiroDetalhe, NULL, SEC_ABAS_INFO, c);
     x += chip.w + NV_SP_ICON_LABEL;
   }
@@ -11353,7 +11429,7 @@ static void detail_desenhar_(Uint32 agora) {
 #endif
   detalheFundo(s);
   if (heroSpecAtivo() && !carDesenhaFundo()) rolagemVeus(s);
-  if (heroSpecAtivo() && !rolagemTransitando() && pg > .85f)
+  if (heroSpecAtivo() && !estiloPalco() && !estiloVitrine() && !rolagemTransitando() && pg > .85f)
     rolagemLogo(a2 * anim_clamp((pg-.85f)/.15f,0,1));
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo() && !heroServidor() && !carDesenhaFundo() && trailerFade<.005f) {
@@ -11417,8 +11493,24 @@ static void detail_desenhar_(Uint32 agora) {
           dyHero = -rolagemSubida();
           aRola = rolagemTransitando() ? anim_clamp(1-rolagemEntrada/.4f,0,1) : 1-pg;
           if (nivel && !rolagemTransitando() && !anim_politica_reduzida) aRola = 0;
+          // B-02/RYnu5: com o foco na barra de abas das Tabs/vitrine o hero
+          // NAO apaga — ele e o fundo vivo da barra (pg fica em 0).
+          if (nivel && (estiloTabs() || estiloVitrine()) && foco.fileira == SEC_ABAS_INFO &&
+              rolagemAba < 0 && pg < .05f) aRola = 1.0f;
         }
-        heroWeb(a2 * k * f * aCar * aRola, dyHero + (saindo ? (1.0f - a2) * NV_TELA_H * 0.05f : 0.0f) + c * NV_CINEMA_DESCE + dyCar);
+        // B-01/S-01 (UWN9a): nas Tabs e na vitrine o hero sobe 100 px em
+        // repouso, abrindo a faixa da barra/cartoes na base sem cobrir a
+        // sinopse. A rolagem continua mandando assim que entra.
+        // O erguimento vale no hero E na barra de abas: com o foco nos chips a
+        // sinopse nao pode invadir a faixa da barra (RYnu5) — o bloco inteiro
+        // sobe os mesmos 100 px. So a rolagem o devolve.
+        // Tabs: o hero sobe 100 px em repouso e com o foco na barra, abrindo
+        // a faixa dos chips sem cobrir a sinopse. Na vitrine NAO: a coluna
+        // pWA1G ancora no topo (y 190) por si mesma, e os cartoes ricos da
+        // base nunca disputam com ela.
+        float dyEstilo = heroSpecAtivo() && estiloTabs() &&
+                         (!nivel || (foco.fileira == SEC_ABAS_INFO && rolagemAba < 0)) ? -100.0f : 0.0f;
+        heroWeb(a2 * k * f * aCar * aRola, dyHero + dyEstilo + (saindo ? (1.0f - a2) * NV_TELA_H * 0.05f : 0.0f) + c * NV_CINEMA_DESCE + dyCar);
         heroDx = 0.0f;
       } else {
         heroWeb(NV_TXTGATE_AQUECER, -scrollY + NV_TELA_H * 0.05f);

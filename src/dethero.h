@@ -32,10 +32,16 @@ typedef struct {
   int salvo;              // ja esta na Watchlist: o "+" vira o check
   const char *progresso;  // "S2:E2 · The Afterhours · 22m left"; NULL = sem linha
   float progressoPct;     // 0..1; < 0 = sem trilho
+  const char *chipEp;     // STAGE (iqYfG): "S2:E2 · 22m left" na pilula grudada
+                          // no primario; a largura entra na medida da linha
   const char *sinopse;    // texto do provedor (nao traduz); NULL = sem bloco
   float foco[DET_HERO_N]; // 0..1, quanto cada acao esta em foco (anima)
   int focoEtiqueta;       // DET_HERO_* cuja etiqueta aparece; -1 = nenhuma
   int maisOculto;         // a ilha More nasceu do circular: ele nao se desenha
+  int vitrine;            // SHOWCASE (pWA1G): coluna ancorada no topo (x 96,
+                          // y 190), logo 812x156, sinopse ENTRE a meta e as
+                          // acoes (640 de largura, corpo-l, entrelinha 31),
+                          // trilho 448. 0 = a coluna de base da srj7l.
 } DetHeroDados;
 
 typedef struct {

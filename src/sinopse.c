@@ -95,7 +95,7 @@ static struct {
   int spoiler0;              // spoiler original: "Spoilers · revelado" no rodape
   int ficha;
   int frase;                 // leitor de frase (x22br): mesma base, outra folha
-  char arte[512], credito[256];
+  char arte[512], credito[256], logo[512];
   char kicker[96], meta[192], credito1[256], credito2[384];
   float scroll, destino, max, pagina, passo;
   Uint32 tick;
@@ -149,6 +149,10 @@ void sinopse_frase(const char *quem, const char *texto, const char *arte,
   leitor.posicao = posicao; leitor.total = total;
   copiar(leitor.arte, sizeof leitor.arte, arte ? arte : "");
   copiar(leitor.credito, sizeof leitor.credito, credito ? credito : "");
+  leitor.logo[0] = 0;
+}
+void sinopse_frase_logo(const char *logo) {
+  if (sinopse_frase_aberta()) copiar(leitor.logo, sizeof leitor.logo, logo ? logo : "");
 }
 int sinopse_frase_aberta(void) { return sinopse_aberta() && leitor.frase; }
 #ifdef NV_SHOT_HOOKS
@@ -383,8 +387,11 @@ static void comentarioTvDesenhar(void) {
       leitor.data, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, cw - 300.0f), cx + 82.0f, y + 196.0f,
       GFX_TOK_A(NV_C_GLASS_FG_66));
   if (leitor.nota > 0) {
-    float cr, cg, cb;
-    ajustes_acento(&cr, &cg, &cb);
+    // C-01..C-05: a nota do leitor e em $gold (a cor da estrela das notas),
+    // nao na cor de acento da interface.
+    float cr = ((NV_C_GOLD >> 24) & 0xff) / 255.0f;
+    float cg = ((NV_C_GOLD >> 16) & 0xff) / 255.0f;
+    float cb = ((NV_C_GOLD >> 8) & 0xff) / 255.0f;
     int ri = (int)(cr * 255.0f + 0.5f), gi = (int)(cg * 255.0f + 0.5f), bi = (int)(cb * 255.0f + 0.5f);
     char nota[24];
     snprintf(nota, sizeof nota, "%d / 10", leitor.nota);
@@ -458,12 +465,23 @@ static void fraseTvDesenhar(void) {
     gfx_recorte(arte.x, arte.y, arte.w, arte.h);
     gfx_arte_cover(arte, tex, tex_aspecto(leitor.arte), 0, 0, 1);
     gfx_cor((GfxRect){ arte.x, arte.y + arte.h - 220.0f, arte.w, 220.0f }, 0, 0, 0, 0, 0.5f);
+    // x22br: o wordmark do titulo senta na base da lateral, com o credito
+    // (ator · personagem) logo abaixo dele.
+    if (leitor.logo[0]) {
+      GLuint lt = tex_obter_logo_larg(leitor.logo, 320.0f);
+      if (lt) {
+        float asp = tex_aspecto(leitor.logo);
+        if (asp <= 0.0f) asp = 2.5f;
+        float lw = fminf(300.0f, arte.w - 120.0f), lh = lw / asp;
+        gfx_logo((GfxRect){ arte.x + (arte.w - lw) * 0.5f, arte.y + arte.h - 160.0f - lh, lw, lh }, lt, 1);
+      }
+    }
     gfx_sem_recorte();
   } else gfx_cor(arte, 0, 0.051f, 0.059f, 0.075f, 1);
   if (leitor.credito[0]) {
     TxtLinha cr = txt_linha_corta_bruta(txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT),
         leitor.credito, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, arte.w - 60.0f);
-    txt_desenhar_alpha(cr, arte.x + (arte.w - cr.w) * 0.5f, arte.y + arte.h - 96.0f, 0.92f);
+    txt_desenhar_alpha(cr, arte.x + (arte.w - cr.w) * 0.5f, arte.y + arte.h - 84.0f, 0.92f);
   }
   // PAINEL DIREITO: "Memorable quotes", Back/Close, aspas, frase e personagem.
   float px = x + aw, pw = w - aw;
@@ -477,11 +495,13 @@ static void fraseTvDesenhar(void) {
   }
   // A frase ocupa o centro do painel: bloco em 44/400, no maximo 4 linhas.
   GfxRect corpo = { cx, y + 320.0f, cw, 240.0f };
-  txt_bloco_corta_bruto(txt_papel(44, 400), leitor.texto ? leitor.texto : "", 243, 242, 239,
+  float hFrase = txt_bloco_corta_bruto(txt_papel(44, 400), leitor.texto ? leitor.texto : "", 243, 242, 239,
                   corpo.x, corpo.y, corpo.w, 60.0f, 1, 4);
+  // x22br: o personagem senta logo depois do ultimo glifo da frase (medido),
+  // nao num y fixo — frases de 1 linha nao deixam um buraco de 3 linhas.
   if (leitor.titulo[0])
     txt_desenhar_alpha(txt_linha_bruta(txt_papel(NV_TXT_LABEL_SIZE, 500), leitor.titulo,
-        GFX_TOK_BYTES(NV_C_GLASS_FG), 255), cx, y + 620.0f, 1);
+        GFX_TOK_BYTES(NV_C_GLASS_FG), 255), cx, corpo.y + hFrase + 30.0f, 1);
   paginacaoDesenhar(cx, y + h - 96.0f, cw, 1);
   ESCALA_FIM();
 }

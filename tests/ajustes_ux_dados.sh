@@ -22,6 +22,6 @@ else
   libs=$(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)
   objs=("${sources[@]}")
   if [ -n "${NUVIO_TEST_OBJS:-}" ]; then objs=("$NUVIO_TEST_OBJS"/*.o); fi
-  ${CC:-gcc} "${objs[@]}" tests/ajustes_ux_dados.c -Isrc -o "$binary" -Itests -O1 -g -D_GNU_SOURCE $cflags $libs -lm -lpthread -ldl
+  ${CC:-gcc} "${objs[@]}" tests/ajustes_ux_dados.c -Isrc -o "$binary" -Itests -O1 -g -std=gnu11 $cflags $libs -lm -lpthread -ldl
 fi
 "$binary" "$@"

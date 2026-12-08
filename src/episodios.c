@@ -795,7 +795,16 @@ static void menuTvDesenhar(GfxRect area, float a) {
   vmCaixa = m; vmTemCaixa = 1;
   vmResumo = (GfxRect){0};
   // O veu deixa a orbita respirar atras (E-08): mais claro que o do cartaz.
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.78f * a);
+  // O CARTAO FOCADO FICA POR CIMA DELE (ZdKVs): a pessoa nunca perde de
+  // vista qual episodio o menu comanda — o veu e desenhado em quatro faixas
+  // em volta da ancora, nunca sobre ela.
+  if (vmTemAncora && vmAncora.w > 8.0f) {
+    GfxRect c = vmAncora;
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, c.y }, 0, 0, 0, 0, 0.78f * a);
+    gfx_cor((GfxRect){ 0, c.y + c.h, NV_TELA_W, NV_TELA_H - c.y - c.h }, 0, 0, 0, 0, 0.78f * a);
+    gfx_cor((GfxRect){ 0, c.y, c.x, c.h }, 0, 0, 0, 0, 0.78f * a);
+    gfx_cor((GfxRect){ c.x + c.w, c.y, NV_TELA_W - c.x - c.w, c.h }, 0, 0, 0, 0, 0.78f * a);
+  } else gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.78f * a);
   ctx_menu_ilha(m, 32.0f, a);
   float x = m.x + VMTV_PAD, y = m.y + VMTV_PAD, w = m.w - 2.0f * VMTV_PAD;
   // CABECALHO: arte do episodio em retrato do still, titulo forte e meta.

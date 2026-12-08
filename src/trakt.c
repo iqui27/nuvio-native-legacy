@@ -185,7 +185,18 @@ int trakt_operacao_estado(int tipo) {
   return TK_OP_NENHUMA;
 }
 
-int trakt_ativo(void) { return ligado; }
+#ifdef NV_SHOT_HOOKS
+// Flag de captura (tests/fluxo02_3a6_shot.c): o menu More da prancha lista
+// "Add to a list" com a conta Trakt presente, sem rede nenhuma no harness.
+static int shotAtivoTrakt;
+void trakt_shot_ativo(int v) { shotAtivoTrakt = v; }
+#endif
+int trakt_ativo(void) {
+#ifdef NV_SHOT_HOOKS
+  if (shotAtivoTrakt) return 1;
+#endif
+  return ligado;
+}
 int trakt_aguardando(void) { return provedorEspera(); }
 
 void trakt_sessao_morta(void) {

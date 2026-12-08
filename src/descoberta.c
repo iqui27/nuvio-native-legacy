@@ -181,6 +181,33 @@ void desc_data_extenso(const char *iso, char *dst, size_t tam) {
   snprintf(dst, tam, "%s", iso);
 }
 
+// "2026-11-27T21:33:00Z" -> "3 days ago" (Fluxo 02, Lote 4): a data relativa
+// dos comentarios da comunidade. Hoje/ontem saem por extenso; a partir de uma
+// semana muda a unidade; muito antigo cai na data por extenso de sempre.
+void desc_data_relativa(const char *iso, char *dst, size_t tam) {
+  if (!iso || strlen(iso) < 10 || iso[4] != '-') {
+    if (dst && tam) snprintf(dst, tam, "%s", iso ? iso : "");
+    return;
+  }
+  struct tm tmv = { 0 };
+  tmv.tm_year = (iso[0] - '0') * 1000 + (iso[1] - '0') * 100 + (iso[2] - '0') * 10 + (iso[3] - '0') - 1900;
+  tmv.tm_mon = (iso[5] - '0') * 10 + (iso[6] - '0') - 1;
+  tmv.tm_mday = (iso[8] - '0') * 10 + (iso[9] - '0');
+  if (strlen(iso) >= 19 && iso[10] == 'T') {
+    tmv.tm_hour = (iso[11] - '0') * 10 + (iso[12] - '0');
+    tmv.tm_min = (iso[14] - '0') * 10 + (iso[15] - '0');
+    tmv.tm_sec = (iso[17] - '0') * 10 + (iso[18] - '0');
+  }
+  time_t quando = timegm(&tmv), agora = time(NULL);
+  long dias = (long)((agora - quando) / 86400);
+  if (dias < 1) snprintf(dst, tam, "%s", i18n("Hoje"));
+  else if (dias < 2) snprintf(dst, tam, "%s", i18n("há 1 dia"));
+  else if (dias < 7) snprintf(dst, tam, i18n("há %d dias"), (int)dias);
+  else if (dias < 14) snprintf(dst, tam, "%s", i18n("há 1 semana"));
+  else if (dias < 60) snprintf(dst, tam, i18n("há %d semanas"), (int)(dias / 7));
+  else desc_data_extenso(iso, dst, tam);
+}
+
 
 // Chave do TMDB, em art/tmdb.txt. SEGREDO do dono (saiu do dist/nuvio.env.js do
 // app web) — nao versionar. Sem ela o elenco continua so com nomes.

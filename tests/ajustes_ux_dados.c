@@ -254,6 +254,14 @@ static void bloqueadosESegredos(void) {
   /* Prova que a ajuda legada realmente contem um valor privado nesta fixture. */
   assert(strstr(ajudaOpcao(AJ_XTREAM_USUARIO), marcador));
   assert(ajustes_buscar(marcador, resultados, AJ_N) == 0);
+  /* Campos do Xtream so existem com o editor da conta aberto (ver ajIptvLinhaVisivel
+   * e tests/ajustes_iptv.c): a fixture simula exatamente esse estado. Desde a
+   * reorganizacao multi-conta (PR 596), usuario e legivel na linha e a senha
+   * sai mascarada; a privacidade que vale aqui e o segredo nao ser indexado,
+   * provado pelo assert acima. */
+  assert(iptv_conta_adicionar(IPTV_XTREAM));
+  iptvForm.tipo = IPTV_XTREAM;
+  iptvForm.sessao = nv_perfil_sessao_ler();
   n = ajustes_buscar("usuário Xtream", resultados, AJ_N);
   i = indiceResultado(AJ_XTREAM_USUARIO, n);
   assert(i >= 0 && !strcmp(resultados[i].valor, "Abrir"));
@@ -270,6 +278,8 @@ static void bloqueadosESegredos(void) {
   uxValorTexto(AJ_PERFIL_ATIVO, 0, texto, sizeof texto);
   assert(!strcmp(texto, "Ver detalhes"));
   assert(!memcmp(copia, valor, sizeof copia));
+  ajIptvLimparForm();
+  { IptvConta removida; iptv_conta_remover(&removida); }
   xtream_esquecer();
 }
 
@@ -368,6 +378,7 @@ static void artePorSubmenu(void) {
       int sharedOk = (s == AJS_REPRODUCAO && (n == 22 || n == 18 || n == 19)) ||
                      (s == AJS_TVAOVIVO && n == 19) ||
                      (s == AJS_CONTAS && (n == 28 || n == 23)) ||
+                     (s == AJS_APARENCIA && g == 5 && n == 3) ||   // Pagina do titulo promovida: a arte da familia
                      (s == AJS_SOBRE && g == 1 && n == AJ_ARTE_SEC[s][0]);
       assert(!visto[n] || sharedOk);
       visto[n] = 1;
@@ -395,7 +406,9 @@ static void artePorSubmenu(void) {
       if (TELA[k2].tipo != IT_OPC || uxAvancada(TELA[k2].op)) continue;   // "Mais opcoes" repete as cenas do bloco basico
       c = ajCenaSecao(TELA[k2].op);
       if (c < 0 || c == ultimaC) continue;
-      assert(c < AJC_N && (!vistoC[c] || TELA[k2].op == AJ_TMDB_IDIOMA));   // um bloco, uma cena: nada repetido em outro lugar
+      // AJ_TMDB_IDIOMA e AJ_SALVOS_DEST repetem a cena da familia de proposito
+      // (idioma TMDB e o destino dos Salvos repetem a cena da familia em dois blocos).
+      assert(c < AJC_N && (!vistoC[c] || TELA[k2].op == AJ_TMDB_IDIOMA || TELA[k2].op == AJ_SALVOS_DEST));   // um bloco, uma cena: nada repetido em outro lugar
       vistoC[c] = 1; ultimaC = c;
     } }
   assert(ajCenaChave(AJS_CONTAS, -1) != ajCenaChave(AJS_CARTAZES, -1));

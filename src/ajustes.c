@@ -10406,6 +10406,9 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_DET_META_EXT: return "Usa o addon de metadados como fonte da ficha e dos episódios quando ele responde para o título. Sem addon que responda — ou com \"usar sempre o Cinemeta\" ligado — nada muda.";
     case AJ_DET_DATA_CHEIA: return "Escreve a data de estreia por extenso em vez de só o ano.";
     case AJ_DET_VEU: return "Quanto a vinheta escura cobre a arte na tela do título. Cem por cento é o padrão; zero mostra a arte limpa — o texto pode ficar difícil de ler sobre cenas claras.";
+    // Kfdu2 (Fluxo 02, Lote 5): a descrição medida na prancha, já traduzida
+    // para os 29 idiomas na tabela de i18n.
+    case AJ_PAGINA_ESTILO: return "Como a página de um título abre. Órbita: hero completo, uma rolagem. Abas: hero com abas. Palco: uma seção por vez. Vitrine: cada seção como uma vitrine.";
     case AJ_DET_TRAILER_AUTO:
 #if defined(NV_TPK) && NV_TRAILER_CONTINUA_DETALHE
       // O trailer do cartaz continua na pagina (detail_abrir), com o som do

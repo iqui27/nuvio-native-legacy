@@ -256,13 +256,19 @@ static const Item TELA[] = {
       OPC(AJ_ANIM), OPC(AJ_RELOGIO), OPC(AJ_RELOGIO_12H),
     ROT("Tela de descanso"),
       OPC(AJ_ESMAECER), OPC(AJ_DESCANSO_ESTILO), OPC(AJ_DESCANSO_FONTE),
+    // Kfdu2 (Fluxo 02, Lote 5): o estilo da pagina mora em Aparencia, com a
+    // trilha de progresso e o blur de spoilers ao lado — sao escolhas de
+    // apresentacao, nao de dados. A categoria "Pagina do titulo" continua
+    // existindo com o que sobra (veu, datas, notas, TMDB).
+    ROT("Página do título"),
+      OPC(AJ_PAGINA_ESTILO), OPC(AJ_DET_PROG_TRILHA), OPC(AJ_DET_BLUR_NAO_VISTOS),
 
   // NOTAS (decisao do dono, 07/10): as onze "Notas no titulo" ficam a vista.
   // Os oito AJ_MDB_* (qual fonte o MDBList baixa) ficam em Mais opcoes (2.1: nada
   // some da tela); ligar uma nota ainda liga o par dela e o MDBList (notaLigarPar).
   SEC("Página do título", "O que aparece, notas e dados do título", "aj_file-text"),
     ROT("O que aparece"),
-      OPC(AJ_PAGINA_ESTILO), OPC(AJ_DET_VEU), OPC(AJ_DET_PROG_TRILHA), OPC(AJ_DET_DATA_CHEIA), OPC(AJ_DET_BLUR_NAO_VISTOS), OPC(AJ_EP_TAMANHO), OPC(AJ_DET_TOPO), OPC(AJ_DET_ELENCO_VISTO),
+      OPC(AJ_DET_VEU), OPC(AJ_DET_DATA_CHEIA), OPC(AJ_EP_TAMANHO), OPC(AJ_DET_TOPO), OPC(AJ_DET_ELENCO_VISTO),
     ROT("Notas"),
       OPC(AJ_NT_IMDB), OPC(AJ_NT_TOMATES), OPC(AJ_NT_AUDIENCIA), OPC(AJ_NT_META),
       OPC(AJ_NT_METAUSER), OPC(AJ_NT_TRAKT), OPC(AJ_NT_TMDB), OPC(AJ_NT_LETTER),
