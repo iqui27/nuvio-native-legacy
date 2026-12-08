@@ -467,6 +467,7 @@ static HeroAlvo okAlvo;
 static int okBloqueadoEntrada;
 static void okLimpar(void) { okDesceEm = 0u; okTecla = 0; okAcaoArmada = -1; okAlvo.tem = 0; okBloqueadoEntrada = 0; }
 static float pg = 0.0f;              // 0..1: hero -> pagina rolada
+static float palcoRespirarShot = 0.0f; // NV_SHOT_HOOKS: o deslocamento da respiracao do palco no ultimo quadro
 static float alvoPg = 0.0f;         // destino do pg (detail_transicao)
 static float rolagemEntrada, rolagemDestino;
 static int rolagemDoHero;
@@ -1928,6 +1929,9 @@ static void desenhaArteDetalhe(GfxRect alvo, GLuint tex, const char *arte,
   if (!poster && estiloPalco()) {
     float respirar = (ajustes_animacoes_reduzidas() || anim_politica_reduzida) ? 0.0f
                      : sinf((float)(SDL_GetTicks() % 12000u) * (float)(M_PI * 2.0 / 12000.0)) * 6.0f;
+#ifdef NV_SHOT_HOOKS
+    palcoRespirarShot = respirar;
+#endif
     alvo.x += 96.0f + respirar * 0.5f;
     alvo.y += 48.0f;
     alvo.w -= 192.0f + respirar;
@@ -4261,6 +4265,11 @@ void detail_ok_cancelar(void) { okLimpar(); }
 #ifdef NV_SHOT_HOOKS
 static void rolagemMedirFoco(char *dst, size_t n);
 float detail_shot_rolagem(void) { return rolagemEntrada; }
+// Lote 6 (movimento): a mola do hero assentada mede o fade de 120 ms no
+// movimento reduzido; o alvo da orbita (coluna * passo) prova a rotacao.
+float detail_shot_pg(void) { return pg; }
+float detail_shot_scroll_episodios(void) { return scrollSec[SEC_EPISODIOS]; }
+float detail_shot_palco_respirar(void) { return palcoRespirarShot; }
 void detail_shot_foco(char *dst, size_t n) {
   static const char *const reacao[] = { "Amei", "Curti", "Não é para mim", "Lembrete" };
   dst[0] = 0;
@@ -4949,9 +4958,15 @@ static void detail_evento_(const SDL_Event *e) {
       // sobem item -> barra de abas -> hero -> fora; Orbit e Stage vao direto
       // ao hero (no palco, Cima de qualquer fileira volta a ele).
       if ((estiloTabs() || estiloVitrine()) && foco.fileira != SEC_ABAS_INFO) {
+        int origem = foco.fileira;
         foco.colunaLembrada[foco.fileira] = foco.coluna;
         foco.fileira = SEC_ABAS_INFO;
-        foco.coluna = foco.colunaLembrada[SEC_ABAS_INFO];
+        // A aba que corresponde a fileira de onde a pessoa veio (Back de
+        // Episodes pousa no chip Episodes, nao no lembrado de outra secao).
+        int chip = -1;
+        for (int a = 0; a < N_ABAS_ROLAGEM; a++)
+          if (rolagemSecaoDaAba(a) == origem) { chip = a; break; }
+        foco.coluna = chip >= 0 ? chip : foco.colunaLembrada[SEC_ABAS_INFO];
         if (foco.coluna >= secaoColunas(SEC_ABAS_INFO)) foco.coluna = secaoColunas(SEC_ABAS_INFO) - 1;
         if (foco.coluna < 0) foco.coluna = 0;
         rolagemAba = rolagemReacao = -1;
@@ -5157,9 +5172,13 @@ static void detail_evento_(const SDL_Event *e) {
         // Tabs e Showcase (Lote 5): Cima da primeira secao para na barra de
         // abas, um degrau antes do hero — o mesmo degrau do Back.
         if ((estiloTabs() || estiloVitrine()) && foco.fileira != SEC_ABAS_INFO) {
+          int origem = foco.fileira;
           foco.colunaLembrada[foco.fileira] = foco.coluna;
           foco.fileira = SEC_ABAS_INFO;
-          foco.coluna = foco.colunaLembrada[SEC_ABAS_INFO];
+          int chip = -1;
+          for (int a = 0; a < N_ABAS_ROLAGEM; a++)
+            if (rolagemSecaoDaAba(a) == origem) { chip = a; break; }
+          foco.coluna = chip >= 0 ? chip : foco.colunaLembrada[SEC_ABAS_INFO];
           if (foco.coluna >= secaoColunas(SEC_ABAS_INFO)) foco.coluna = secaoColunas(SEC_ABAS_INFO) - 1;
           if (foco.coluna < 0) foco.coluna = 0;
           return;

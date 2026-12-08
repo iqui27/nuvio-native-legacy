@@ -103,6 +103,9 @@ void detail_acao_barra(int acao);
 // Le o estado de producao; nao muda nada.
 void detail_shot_foco(char *dst, size_t n);
 float detail_shot_rolagem(void);
+float detail_shot_pg(void);
+float detail_shot_scroll_episodios(void);
+float detail_shot_palco_respirar(void);
 float detail_shot_numeros_fim(void);
 int detail_shot_aba_vazia(void);
 // O instantaneo do More (id + tipo da obra e o T/E apresentado); 0 sem ele.

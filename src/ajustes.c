@@ -14791,6 +14791,10 @@ int ajustes_teste_focar_opcao(int op) {
   return 0;
 }
 
+// O id interno da opcao "Estilo de página" (P-01), para a captura do Fluxo 02
+// nao copiar o enum privado.
+int ajustes_teste_op_pagina_estilo(void) { return AJ_PAGINA_ESTILO; }
+
 // Inventario das previas: a i-esima opcao visivel da TELA (op, categoria,
 // chave do disco e rotulo) e a cena dela desenhada sozinha num instante fixo.
 int ajustes_teste_cena_item(int i, int *op, int *sec, const char **chave, const char **rot) {

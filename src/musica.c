@@ -341,7 +341,21 @@ int mus_faixas(const char *imdb, int temp) {
 #ifdef NV_SHOT_HOOKS
 int mus_shot_publicar(const char *imdb, int temp, const char *json) {
   MusAlbum album;
-  if (!mus_interpretar(json,&album)) return 0;
+  // O interpretador de producao exige ao menos uma faixa (sem elas o estado e
+  // erro/vazio); a captura precisa publicar um album VAZIO de verdade para a
+  // aba vazia de Music. Aceita o cabecalho mesmo sem faixas.
+  if (!mus_interpretar(json,&album)) {
+    memset(&album, 0, sizeof album);
+    if (!json || !js_tem(json, NULL, "album")) return 0;
+    const char *a = strstr(json, "\"album\"");
+    a = a ? strchr(a, '{') : NULL;
+    const char *fim = a ? js_fim(a) : NULL;
+    if (!fim) return 0;
+    js_texto(a, fim, "titulo", album.titulo, sizeof album.titulo);
+    js_texto(a, fim, "artista", album.artista, sizeof album.artista);
+    js_texto(a, fim, "capa", album.capa, sizeof album.capa);
+    if (!album.titulo[0]) return 0;
+  }
   char chave[24];
   chaveDe(chave,sizeof chave,imdb,temp);
   pthread_mutex_lock(&mtx);

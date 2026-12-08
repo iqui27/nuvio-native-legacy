@@ -1179,6 +1179,11 @@ static void rolagemMedirFoco(char *dst, size_t n) {
   } else if (r==SEC_EPISODIOS || r==SEC_PROGTEMP || (r==SEC_NOTAS && rolagemTemNotasEp())) {
     const CatEp *ep=rolagemEp(c);
     if (ep) rolagemIdEp(dst,n,ep);
+  } else if (r==SEC_TEMPORADAS) {
+    // A pilula da temporada (E-01/E-05): "Season 2" no locale da captura. A
+    // coluna 0 e o aleatorio da temporada; as demais contam pela pilula.
+    if (c > 0 && c <= nTemporadasReais()) snprintf(dst,n,i18n("Temporada %d"),temporadaEm(posTemp(c)));
+    else snprintf(dst,n,"%s",rolagemRotulo(r));
   } else if (r==SEC_ELENCO && ci && c<ci->nElenco) snprintf(dst,n,"%s",ci->elenco[c].nome);
   else if (r==SEC_TRAILERS) snprintf(dst,n,"%s",extras_trailer_nome(c));
   else if (r==SEC_COMENTARIOS && c<nCartoesCom()) snprintf(dst,n,"%s",extras_comentario_usuario(c));
