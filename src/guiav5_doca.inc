@@ -515,7 +515,7 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,int foc,EpgProg *pf,int
         float pulse=gv_reduzir_movimento()?1:.75f+.25f*sinf((float)SDL_GetTicks()/320.0f-(float)linha*.6f);
         gd_cor((GfxRect){l,cy,r-l,ch},foc&&!k?NV_R_CARD:14,NV_C_GLASS_SEG,pulse);
       }
-    }else gd_tx(GD_BODYL,i18n("Sem programação"),NV_C_GLASS_FG_66,gx+20,y+(h-27)*.5f,ge-gx-40);
+    }else gd_tx(GD_BODYL,i18n("Sem programação"),foc?NV_C_GLASS_FG:NV_C_GLASS_FG_66,gx+20,y+(h-27)*.5f,ge-gx-40);
     return;
   }
   for(int j=0;j<c->np;j++){
@@ -573,6 +573,12 @@ static void gd_grade(GfxRect d){
     if(foc&&pf){
       GfxRect fr=gd_cel_rect(d,pf,cur,h);
       if(fr.w>8){fr.x+=gv_edge_x;fr.y+=gv_edge_y;plrui_linha_foco(gv_glide(&gv_gfoco,fr),NV_R_CARD,1);}
+    }else if(foc&&foco_grade&&!(!c->np&&guia_canal_epg_estado(c->id)==-1)){
+      /* Sem programa no ar (canal sem EPG ou intervalo): o foco cobre a faixa
+       * inteira da linha; sem isso a linha focada ficava sem foco visivel. */
+      float gx=gd_grade_x(d),ge=gd_grade_fim(d);
+      GfxRect fr={gx+gv_edge_x,cur+gv_edge_y,ge-gx-10,h};
+      plrui_linha_foco(gv_glide(&gv_gfoco,fr),NV_R_CARD,1);
     }else if(foc)gv_gfoco.ok=0;
     gd_canal(d,cur,h,c,foc);
     gd_celulas(d,cur,h,c,foc,pf,i);
