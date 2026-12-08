@@ -589,7 +589,10 @@ static int tocarRevelar(void) {
   int n=ponteiro_teste_lista(&alvos);
   for (int i=n-1;i>=0;i--) {
     const PonteiroAlvo *a=&alvos[i];
-    if (a->focar || !a->ativar || a->y<400 || a->y>700 || fabsf(a->x+a->w*.5f-954)>2) continue;
+    // Fluxo 02 (Lote 4, uChfo): a pilula "Reveal comment" do leitor novo fica
+    // na base esquerda do painel — estreita e baixa, longe do alvo de tela
+    // cheia que fecha o leitor.
+    if (a->focar || !a->ativar || a->w>600 || a->h<40 || a->h>80 || a->y<600 || a->y>800) continue;
     tocarCentro(a);
     return 1;
   }

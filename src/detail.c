@@ -796,6 +796,27 @@ static void comAbrirLeitor(int ep, int i) {
   comLeitor=sinopse_aberta() ? i : -1;
   comLeitorEp=ep;
 }
+// LEITOR DE FRASE (Fluxo 02, Lote 4 · x22br): a frase em tela cheia com a arte
+// do titulo na lateral. A paginacao Esq/Dir reabre na vizinha (como a do
+// comentario), com o rastreio paralelo fraseLeitor/fraseLeitorN.
+static int fraseLeitor = -1;
+static void fraseAbrirLeitor(int i) {
+  int n = seriefrases_n();
+  const CatItem *ci = cat_item(idx);
+  if (i < 0 || i >= n || !ci) { fraseLeitor = -1; return; }
+  const char *quem = seriefrases_quem(i);
+  // O credito do retrato: o ator que faz o personagem, quando o elenco diz.
+  char credito[256] = "";
+  for (int a = 0; quem[0] && a < ci->nElenco; a++)
+    if (!strcmp(quem, ci->elenco[a].papel)) {
+      snprintf(credito, sizeof credito, "%s · %s", ci->elenco[a].nome, quem);
+      break;
+    }
+  if (!credito[0] && quem[0]) snprintf(credito, sizeof credito, "%s", quem);
+  sinopse_frase(quem, seriefrases_texto(i), ci->backdrop[0] ? ci->backdrop : ci->backdropCatalogo,
+                credito, i + 1, n);
+  fraseLeitor = sinopse_frase_aberta() ? i : -1;
+}
 // O EPISODIO DOS COMENTARIOS: o ultimo que o foco pisou na fileira de
 // episodios (temporada/numero), 0 enquanto o foco nao passou por la. O dono
 // (20/09/2026): "nao ta seguindo o episodio selecionado" — episodioAlvo() so
@@ -4267,13 +4288,17 @@ static void detail_evento_(const SDL_Event *e) {
   pediuRelogio = 0;
   int leitorAberto=sinopse_aberta();
   if (!leitorAberto || !sinopse_comentario_aberto()) comLeitor=-1;
+  if (!leitorAberto || !sinopse_frase_aberta()) fraseLeitor=-1;
   if (okgesto_filtrar(&comLeitorGesto,e,lowerList==1 || comLeitor>=0 ? 0 : -1,0)) return;
   if (leitorAberto) {
     if (comLeitor>=0 && e->type==SDL_KEYDOWN &&
         (e->key.keysym.sym==SDLK_LEFT || e->key.keysym.sym==SDLK_RIGHT)) {
       comAbrirLeitor(comLeitorEp,comLeitor+(e->key.keysym.sym==SDLK_RIGHT ? 1 : -1));
+    } else if (fraseLeitor>=0 && e->type==SDL_KEYDOWN &&
+        (e->key.keysym.sym==SDLK_LEFT || e->key.keysym.sym==SDLK_RIGHT)) {
+      fraseAbrirLeitor(fraseLeitor+(e->key.keysym.sym==SDLK_RIGHT ? 1 : -1));
     } else sinopse_evento(e);
-    if (!sinopse_aberta()) comLeitor=-1;
+    if (!sinopse_aberta()) { comLeitor=-1; fraseLeitor=-1; }
     return;
   }
   // HERO [spec]: a reacao de hoje (BExHu) e a confirmacao de Start over
@@ -4747,6 +4772,11 @@ static void detail_evento_(const SDL_Event *e) {
       if (comentEp && dur >= NV_HOLD_MS) comentariosEscolher();
     } else if (foco.fileira == SEC_FRASES ||
                (foco.fileira == SEC_COMENTARIOS && foco.coluna-nPilulasCom()==nCartoesCom())) {
+      // Fluxo 02 (Lote 4, x22br): no hero [spec] a frase abre o leitor cheio,
+      // sem a lista de baixo — Esq/Dir dentro dele trocam de frase.
+      if (heroSpecAtivo() && foco.fileira == SEC_FRASES && foco.coluna < seriefrases_n()) {
+        fraseAbrirLeitor(foco.coluna);
+      } else {
       lowerList=foco.fileira==SEC_FRASES ? 2 : 1;
       lowerCursor=lowerList==2 ? foco.coluna : 0;
       lowerScroll=lowerScrollVel=lowerTarget=0;
@@ -4756,6 +4786,7 @@ static void detail_evento_(const SDL_Event *e) {
       if (lowerList==1 && !(ehSerie() && comentEp)) {
         const CatItem *ci=cat_item(idx);
         if (ci) extras_pedir_comentarios_ep(ci->imdb,0,0);
+      }
       }
     } else if (foco.fileira == SEC_COMENTARIOS) {
       int ep=ehSerie() && comentEp, c=foco.coluna-nPilulasCom();

@@ -10,6 +10,7 @@
 #include "nv_tokens.h"
 #include "plrui.h"
 #include "ponteiro.h"
+#include "layout.h"
 #include "rolagemtoque.h"
 #include <math.h>
 #include <stdio.h>
@@ -91,7 +92,10 @@ static struct {
   uint64_t sessao;
   char titulo[160], *texto, data[40];
   int comentario, nota, curtidas, respostas, oculto, posicao, total;
+  int spoiler0;              // spoiler original: "Spoilers · revelado" no rodape
   int ficha;
+  int frase;                 // leitor de frase (x22br): mesma base, outra folha
+  char arte[512], credito[256];
   char kicker[96], meta[192], credito1[256], credito2[384];
   float scroll, destino, max, pagina, passo;
   Uint32 tick;
@@ -133,14 +137,27 @@ void sinopse_comentario(const char *autor, const char *texto, const char *data,
                         int posicao, int total) {
   sinopse_abrir(autor, texto);
   leitor.comentario = 1; leitor.nota = nota; leitor.curtidas = curtidas;
-  leitor.respostas = respostas; leitor.oculto = spoiler;
+  leitor.respostas = respostas; leitor.oculto = spoiler; leitor.spoiler0 = spoiler;
   leitor.posicao = posicao; leitor.total = total;
   copiar(leitor.data, sizeof leitor.data, data ? data : "");
 }
+void sinopse_frase(const char *quem, const char *texto, const char *arte,
+                   const char *credito, int posicao, int total) {
+  sinopse_abrir(quem, texto);
+  if (!leitor.aberta) return;
+  leitor.frase = 1;
+  leitor.posicao = posicao; leitor.total = total;
+  copiar(leitor.arte, sizeof leitor.arte, arte ? arte : "");
+  copiar(leitor.credito, sizeof leitor.credito, credito ? credito : "");
+}
+int sinopse_frase_aberta(void) { return sinopse_aberta() && leitor.frase; }
 #ifdef NV_SHOT_HOOKS
 int sinopse_shot_comentario(int *oculto) {
   *oculto = leitor.oculto;
   return sinopse_comentario_aberto() ? leitor.posicao : 0;
+}
+int sinopse_shot_frase(void) {
+  return sinopse_frase_aberta() ? leitor.posicao : 0;
 }
 #endif
 void sinopse_abrir_ficha(const char *kicker, const char *titulo, const char *meta,
@@ -166,8 +183,11 @@ void sinopse_evento(const SDL_Event *e) {
   SDL_Keycode k;
   if (!sinopse_aberta() || e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
+  // Esq/Dir no leitor de frase e paginacao, consumida por detail.c — aqui as
+  // setas nao rolam nada (a frase cabe inteira no painel).
+  if (leitor.frase && (k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_UP || k == SDLK_DOWN)) return;
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE ||
-      (!leitor.comentario && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) || e->key.keysym.scancode == NV_SCANCODE_BACK) {
+      ((!leitor.comentario || leitor.frase) && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) || e->key.keysym.scancode == NV_SCANCODE_BACK) {
     sinopse_fechar(); return;
   }
   if (leitor.comentario && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) {
@@ -251,6 +271,220 @@ static float textoCompleto(TxtEstilo estilo, float x, float y, float w, float le
   }
   return (float)leitor.nLinhas * lead;
 }
+
+// ---- leitores da TV (Fluxo 02 · Lote 4) ------------------------------------
+//
+// RIO4h/DbUQb (comentario) e x22br (frase): o painel e um so, centrado, com o
+// veu da pagina atras. A paginacao "n / total" fica na base a direita, entre
+// as setas — Esq/Dir trocam de pagina (detail.c reabre o leitor na vizinha).
+static int sinopseTv(void) {
+#ifdef NV_TOUCH_UI
+  if (layout_modo_mobile()) return 0;
+#endif
+  return !layout_desktop_ativo();
+}
+// "1,284" / "1.284": o separador de milhar segue o locale (virgula no ingles,
+// ponto nas demais latinas). Numeros menores saem sem separador.
+static void milhar(char *dst, size_t n, int v) {
+  char num[24];
+  snprintf(num, sizeof num, "%d", v);
+  size_t len = strlen(num);
+  if (len <= 3) { snprintf(dst, n, "%s", num); return; }
+  char sep = !strcmp(idioma_iso(ajustes_idioma()), "en") ? ',' : '.';
+  size_t o = 0, grupos = (len - 1) / 3, primeiro = len - grupos * 3;
+  for (size_t i = 0; i < len && o + 2 < n; i++) {
+    if (i && (i - primeiro) % 3 == 0 && o + 2 < n) dst[o++] = sep;
+    dst[o++] = num[i];
+  }
+  dst[o] = 0;
+}
+// a contagem "← 2 / 1,284 →" na base do painel, a direita. Retorna a faixa.
+static void paginacaoDesenhar(float xBase, float yBase, float larg, float a) {
+  char totalTxt[24], contagem[64];
+  milhar(totalTxt, sizeof totalTxt, leitor.total);
+  snprintf(contagem, sizeof contagem, "%d / %s", leitor.posicao, totalTxt);
+  TxtLinha pos = txt_linha_bruta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT),
+                                 contagem, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  float cx = xBase + larg - 24.0f - 18.0f - 12.0f - pos.w - 12.0f - 18.0f;
+  float cy = yBase + 4.0f;
+  gfx_icone((GfxRect){ cx, cy - 1, 18, 18 }, "aj_arrow-left",
+            GFX_TOK_RGB(NV_C_GLASS_FG), (leitor.posicao > 1 ? 1.0f : 0.3f) * a);
+  gfx_icone((GfxRect){ xBase + larg - 24.0f - 18.0f, cy - 1, 18, 18 }, "aj_arrow-right",
+            GFX_TOK_RGB(NV_C_GLASS_FG), (leitor.posicao < leitor.total ? 1.0f : 0.3f) * a);
+  txt_desenhar_alpha(pos, xBase + larg - 24.0f - 18.0f - 12.0f - pos.w, yBase, a);
+  // A dica no rodape da TELA ("2 of 1,284"), centrada, como no desenho.
+  char dica[64];
+  milhar(totalTxt, sizeof totalTxt, leitor.total);
+  snprintf(dica, sizeof dica, i18n("%d de %s"), leitor.posicao, totalTxt);
+  TxtLinha d = txt_linha_bruta(txt_papel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
+                               dica, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  txt_desenhar_alpha(d, (NV_TELA_W - d.w) * 0.5f, NV_TELA_H - 60.0f, 0.38f * a);
+}
+// O chip "Back" + a palavra "Close" no canto superior direito do painel. Os
+// dois fecham (na TV nao ha camada intermediaria entre os dois gestos).
+static float cabecalhoAcoes(float x, float y, float a) {
+  TxtLinha back = txt_linha_bruta(txt_papel(NV_TXT_CAPTION_SIZE, NV_TXT_LABEL_S_WEIGHT),
+                                  i18n("Voltar"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  TxtLinha close = txt_linha_bruta(txt_papel(NV_TXT_CAPTION_SIZE, NV_TXT_LABEL_S_WEIGHT),
+                                   i18n("Fechar"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  float bw = back.w + 40.0f;
+  GfxRect chip = { x - bw - close.w - 30.0f, y, bw, 40.0f };
+  gfx_cor(chip, 0.5f, GFX_TOK_RGBA(NV_C_GLASS_CHIP));
+  txt_desenhar_alpha(back, chip.x + 20.0f, chip.y + (chip.h - back.h) * 0.5f, a);
+  txt_desenhar_alpha(close, x - close.w, y + (40.0f - close.h) * 0.5f, 0.88f * a);
+  ponteiro_alvo(chip.x, chip.y, chip.w + 30.0f + close.w, chip.h, NULL, fecharPonteiro, 0, 0);
+  return 40.0f;
+}
+// A pilula de acento do rodape (Revelar comentario / Marcar como util), com o
+// brilho do acento — e o alvo de foco do leitor de spoiler (uChfo).
+static void pilulaAcento(GfxRect r, const char *icone, const char *rotulo, float a, int alvo) {
+  float cr, cg, cb;
+  ajustes_acento(&cr, &cg, &cb);
+  gfx_sombra_caixa(r, r.h / 2.0f, 0, 10, NV_BLUR_SURFACE, NV_C_ACCENT_GLOW);
+  gfx_cor(r, 0.5f, cr, cg, cb, a);
+  TxtLinha t = txt_linha_bruta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT),
+                               rotulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  float conteudo = 22.0f + 14.0f + t.w;
+  float xi = r.x + (r.w - conteudo) * 0.5f;
+  gfx_icone((GfxRect){ xi, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, icone,
+            GFX_TOK_RGB(NV_C_GLASS_FG), a);
+  txt_desenhar_alpha(t, xi + 22.0f + 14.0f, r.y + (r.h - t.h) * 0.5f, a);
+  if (alvo) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, revelarPonteiro, 0, 0);
+}
+static void comentarioTvDesenhar(void) {
+  ESCALA_INI();
+  float w = 1120.0f, h = 620.0f, pad = 60.0f;
+  float x = (NV_TELA_W - w) * 0.5f, y = (NV_TELA_H - h) * 0.5f;
+  GfxRect folha = { x, y, w, h };
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, fecharPonteiro, 0, 0);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.8f);
+  gfx_cor(folha, 28.0f / fminf(w, h), 0.082f, 0.094f, 0.118f, 1);
+  gfx_anel(folha, 28.0f / fminf(w, h), 1, 1, 1, 1, 0.10f);
+  ponteiro_alvo(folha.x, folha.y, folha.w, folha.h, NULL, NULL, 0, 0);
+  float cx = x + pad, cw = w - 2.0f * pad;
+  // CABECALHO: o papel da folha a esquerda; Back/Close a direita.
+  txt_desenhar_alpha(txt_linha_bruta(txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT),
+      i18n("Comentário da comunidade"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255), cx, y + 44.0f, 1);
+  cabecalhoAcoes(x + w - pad, y + 44.0f, 1);
+  // AUTOR: avatar redondo com a inicial, o nome forte e a data embaixo; a nota
+  // em acento no canto direito da fileira.
+  GfxRect avatar = { cx, y + 160.0f, 56.0f, 56.0f };
+  gfx_cor(avatar, 0.5f, GFX_TOK_RGBA(NV_C_GLASS_CHIP));
+  char inicial[8] = "";
+  size_t ini = leitor.titulo[0] ? proximo(leitor.titulo) : 0;
+  if (ini < sizeof inicial) memcpy(inicial, leitor.titulo, ini);
+  TxtLinha il = txt_linha_bruta(txt_papel(NV_TXT_TITLE_SIZE, 500), inicial,
+                                GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  txt_desenhar_alpha(il, avatar.x + (avatar.w - il.w) * 0.5f, avatar.y + (avatar.h - il.h) * 0.5f, 0.9f);
+  txt_desenhar_alpha(txt_linha_corta_bruta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT),
+      leitor.titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, cw - 300.0f), cx + 82.0f, y + 162.0f, 1);
+  txt_desenhar_alpha(txt_linha_corta_bruta(txt_papel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
+      leitor.data, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, cw - 300.0f), cx + 82.0f, y + 196.0f,
+      GFX_TOK_A(NV_C_GLASS_FG_66));
+  if (leitor.nota > 0) {
+    float cr, cg, cb;
+    ajustes_acento(&cr, &cg, &cb);
+    int ri = (int)(cr * 255.0f + 0.5f), gi = (int)(cg * 255.0f + 0.5f), bi = (int)(cb * 255.0f + 0.5f);
+    char nota[24];
+    snprintf(nota, sizeof nota, "%d / 10", leitor.nota);
+    TxtLinha nt = txt_linha_bruta(txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), nota, ri, gi, bi, 255);
+    txt_desenhar_alpha(nt, x + w - pad - nt.w, y + 168.0f, 1);
+  }
+  // CORPO: o texto inteiro (revelado) ou a chamada de spoiler com a pilula.
+  GfxRect corpo = { cx, y + 300.0f, cw, 220.0f };
+  if (leitor.oculto) {
+    txt_desenhar_alpha(txt_linha_bruta(txt_papel(34, 700), i18n("Este comentário contém spoilers."),
+        GFX_TOK_BYTES(NV_C_GLASS_FG), 255), cx, y + 300.0f, 1);
+    txt_desenhar_alpha(txt_linha_corta_bruta(txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT),
+        i18n("Revele este comentário quando estiver pronto."), GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, cw),
+        cx, y + 370.0f, GFX_TOK_A(NV_C_GLASS_FG_66));
+    TxtLinha rot = txt_linha_bruta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT),
+                                   i18n("Revelar comentário"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    pilulaAcento((GfxRect){ cx, y + h - 96.0f - 64.0f, 22.0f + 14.0f + rot.w + 56.0f, 64.0f },
+                 "aj_eye", i18n("Revelar comentário"), 1, 1);
+  } else {
+    float lead = 52.0f;
+    leitor.pagina = corpo.h; leitor.passo = lead;
+    Uint32 now = SDL_GetTicks();
+    float dt = leitor.tick ? fminf((now - leitor.tick) * .001f, .08f) : 0;
+    leitor.tick = now;
+    leitor.scroll += (leitor.destino - leitor.scroll) *
+      (ajustes_animacoes_reduzidas() ? 1 : 1 - expf(-18 * dt));
+    if (fabsf(leitor.destino - leitor.scroll) < .1f) leitor.scroll = leitor.destino;
+    leitor.max = fmaxf(0, textoCompleto(txt_papel(34, 400), corpo.x, corpo.y, corpo.w, lead, 0) - corpo.h);
+    leitor.destino = fmaxf(0, fminf(leitor.max, leitor.destino));
+    leitor.scroll = fmaxf(0, fminf(leitor.max, leitor.scroll));
+    gfx_recorte(corpo.x, corpo.y, corpo.w, corpo.h);
+    textoCompleto(txt_papel(34, 400), corpo.x, corpo.y, corpo.w, lead, 1);
+    gfx_sem_recorte();
+    if (leitor.spoiler0) {
+      txt_desenhar_alpha(txt_linha_bruta(txt_papel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
+          i18n("Spoilers · revelado"), GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255),
+          cx, y + h - 200.0f, GFX_TOK_A(NV_C_GLASS_FG_66));
+      TxtLinha rot = txt_linha_bruta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT),
+                                     i18n("Marcar como útil"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      pilulaAcento((GfxRect){ cx, y + h - 96.0f - 64.0f, 22.0f + 14.0f + rot.w + 56.0f, 64.0f },
+                   "aj_thumbs-up", i18n("Marcar como útil"), 1, 0);
+    } else {
+      char curt[48];
+      snprintf(curt, sizeof curt, i18n("%d curtidas"), leitor.curtidas);
+      gfx_icone((GfxRect){ cx, y + h - 96.0f - 22.0f, 22.0f, 22.0f }, "aj_thumbs-up",
+                GFX_TOK_RGB(NV_C_GLASS_FG_62), GFX_TOK_A(NV_C_GLASS_FG_62));
+      txt_desenhar_alpha(txt_linha_bruta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT),
+          curt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255), cx + 34.0f, y + h - 96.0f - 22.0f, 0.92f);
+    }
+  }
+  paginacaoDesenhar(cx, y + h - 96.0f - 18.0f, cw, 1);
+  ESCALA_FIM();
+}
+// x22br: a arte do titulo cobre a lateral esquerda do painel (capa em cover,
+// credito embaixo); a frase ocupa a parte direita com as aspas em acento.
+static void fraseTvDesenhar(void) {
+  ESCALA_INI();
+  float w = 1520.0f, h = 820.0f, pad = 60.0f;
+  float x = (NV_TELA_W - w) * 0.5f, y = (NV_TELA_H - h) * 0.5f;
+  GfxRect folha = { x, y, w, h };
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, fecharPonteiro, 0, 0);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.82f);
+  gfx_cor(folha, 30.0f / fminf(w, h), 0.075f, 0.086f, 0.11f, 1);
+  ponteiro_alvo(folha.x, folha.y, folha.w, folha.h, NULL, NULL, 0, 0);
+  // ARTE A ESQUERDA: cover na faixa de 540, com veu de base e o credito.
+  float aw = 540.0f;
+  GfxRect arte = { x, y, aw, h };
+  GLuint tex = leitor.arte[0] ? tex_obter(leitor.arte) : 0;
+  if (tex) {
+    gfx_recorte(arte.x, arte.y, arte.w, arte.h);
+    gfx_arte_cover(arte, tex, tex_aspecto(leitor.arte), 0, 0, 1);
+    gfx_cor((GfxRect){ arte.x, arte.y + arte.h - 220.0f, arte.w, 220.0f }, 0, 0, 0, 0, 0.5f);
+    gfx_sem_recorte();
+  } else gfx_cor(arte, 0, 0.051f, 0.059f, 0.075f, 1);
+  if (leitor.credito[0]) {
+    TxtLinha cr = txt_linha_corta_bruta(txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT),
+        leitor.credito, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, arte.w - 60.0f);
+    txt_desenhar_alpha(cr, arte.x + (arte.w - cr.w) * 0.5f, arte.y + arte.h - 96.0f, 0.92f);
+  }
+  // PAINEL DIREITO: "Memorable quotes", Back/Close, aspas, frase e personagem.
+  float px = x + aw, pw = w - aw;
+  float cx = px + pad, cw = pw - 2.0f * pad;
+  txt_desenhar_alpha(txt_linha_bruta(txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT),
+      i18n("Frases memoráveis"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255), cx, y + 56.0f, 1);
+  cabecalhoAcoes(x + w - pad, y + 52.0f, 1);
+  { float cr, cg, cb;
+    ajustes_acento(&cr, &cg, &cb);
+    gfx_icone((GfxRect){ cx, y + 220.0f, 48.0f, 48.0f }, "aj_quote", cr, cg, cb, 1);
+  }
+  // A frase ocupa o centro do painel: bloco em 44/400, no maximo 4 linhas.
+  GfxRect corpo = { cx, y + 320.0f, cw, 240.0f };
+  txt_bloco_corta_bruto(txt_papel(44, 400), leitor.texto ? leitor.texto : "", 243, 242, 239,
+                  corpo.x, corpo.y, corpo.w, 60.0f, 1, 4);
+  if (leitor.titulo[0])
+    txt_desenhar_alpha(txt_linha_bruta(txt_papel(NV_TXT_LABEL_SIZE, 500), leitor.titulo,
+        GFX_TOK_BYTES(NV_C_GLASS_FG), 255), cx, y + 620.0f, 1);
+  paginacaoDesenhar(cx, y + h - 96.0f, cw, 1);
+  ESCALA_FIM();
+}
 // ---- ficha (NjJ50) ---------------------------------------------------------
 #define SF_X          120.0f   // a coluna do hero
 #define SF_Y          170.0f
@@ -328,6 +562,11 @@ void sinopse_desenhar(void) {
   TxtEstilo estilo = sinopse_estilo(TXT_DET_SIN);
   if (!sinopse_aberta()) return;
   if (leitor.ficha) { fichaDesenhar(); return; }
+  if (leitor.frase) { fraseTvDesenhar(); return; }
+  // Fluxo 02 (Lote 4, RIO4h/DbUQb): na TV o leitor de comentario usa a
+  // composicao propria — painel unico com "Community comment", a nota em
+  // acento no canto e a paginacao na base. Fora da TV segue a folha de sempre.
+  if (leitor.comentario && sinopseTv()) { comentarioTvDesenhar(); return; }
   ESCALA_INI();
   w = fminf(1100, NV_TELA_W - 48);
   h = leitor.comentario ? fminf(860, NV_TELA_H - 96) : NV_TELA_H - 48;

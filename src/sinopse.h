@@ -26,8 +26,16 @@ void sinopse_comentario(const char *autor, const char *texto, const char *data,
                         int nota, int curtidas, int respostas, int spoiler,
                         int posicao, int total);
 int sinopse_comentario_aberto(void);
+// LEITOR DE FRASE (Fluxo 02, Lote 4 · x22br): a frase em destaque sobre a arte
+// do titulo a esquerda, com o personagem embaixo e a paginacao "n / total" na
+// base. `arte` e o caminho da imagem de fundo da lateral; `credito` e a linha
+// do retrato (ator · personagem). Tudo ja chega traduzido/resolvido por detail.
+void sinopse_frase(const char *quem, const char *texto, const char *arte,
+                   const char *credito, int posicao, int total);
+int sinopse_frase_aberta(void);
 #ifdef NV_SHOT_HOOKS
 int sinopse_shot_comentario(int *oculto);
+int sinopse_shot_frase(void);
 #endif
 void sinopse_fechar(void);
 int sinopse_aberta(void);
