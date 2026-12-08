@@ -1185,6 +1185,19 @@ static void irParaTemporada(int c, int moverFoco) {
   epAncora = 0;
   foco.colunaLembrada[SEC_EPISODIOS] = 0;
   if (moverFoco && epVisiveis() > 0) { foco.fileira = SEC_EPISODIOS; foco.coluna = 0; }
+  // ORBITA V2 (Fluxo 02, E-05): trocar de temporada pela pilula nao vai para
+  // o E1 de qualquer jeito — vai para o proximo a ver; se a temporada inteira
+  // ja foi vista, ai sim o foco cai no primeiro episodio.
+  if (moverFoco && heroSpecAtivo() && epVisiveis() > 0) {
+    const CatItem *ci = cat_item(idx);
+    int q = epVisiveis(), alvo = 0, k;
+    for (k = 0; k < q; k++) {
+      const CatEp *e = cat_episodio(idx, epAbsoluto(k));
+      if (e && ci && vistoep_estado(ci->imdb, e->temporada, e->episodio) != 1) { alvo = k; break; }
+    }
+    foco.fileira = SEC_EPISODIOS; foco.coluna = alvo;
+    epAncora = alvo; foco.colunaLembrada[SEC_EPISODIOS] = alvo;
+  }
   // A ABA PEDE A TEMPORADA (#787): ausente ou truncada pelo teto da lista,
   // desc_episodios a completa do /meta guardado; inteira, ele sai na hora.
   if (ehSerie()) desc_episodios(idx, temporadaEm(temporada));
@@ -3685,10 +3698,10 @@ static unsigned pedAlvoCiclo;
 // ciclo da pagina. O pedido leva ESTA identidade ate a entrega: o slot relido
 // no quadro do KEYUP pode ja ser outra copia de mesmo id (o "show" homonimo no
 // lugar do filme realocado), e o tipo dele nao vale.
-static struct { int tem, t, e; unsigned ciclo; char imdb[64], tipo[16]; } confObra;
+static struct { int tem, t, e, orbita; unsigned ciclo; char imdb[64], tipo[16]; } confObra;
 static int maisMesmaObra(const CatItem *agora, const char *baseId, const char *baseTipo);
 static int paginaObra(CatItem *saida);
-static void confObraFixar(const CatItem *ci, int t, int e) {
+static void confObraFixarEx(const CatItem *ci, int t, int e, int orbita) {
   CatItem ob;
   memset(&confObra, 0, sizeof confObra);
   if (!ci || !ci->imdb[0]) return;
@@ -3696,8 +3709,10 @@ static void confObraFixar(const CatItem *ci, int t, int e) {
   snprintf(confObra.tipo, sizeof confObra.tipo, "%s", ci->tipo);
   if (paginaObra(&ob) && idbase_mesmo(ob.imdb, ci->imdb) && ob.tipo[0])
     snprintf(confObra.tipo, sizeof confObra.tipo, "%s", ob.tipo);
-  confObra.t = t; confObra.e = e; confObra.ciclo = detail_ciclo(); confObra.tem = 1;
+  confObra.t = t; confObra.e = e; confObra.orbita = orbita;
+  confObra.ciclo = detail_ciclo(); confObra.tem = 1;
 }
+static void confObraFixar(const CatItem *ci, int t, int e) { confObraFixarEx(ci, t, e, 0); }
 static void heroSpecConfirmacao(void) {
   char alvo[64];
   int p = rewatchui_confirmar_pedido(), t = 0, e = 0, ct, ce, tem = confObra.tem;
@@ -3714,7 +3729,9 @@ static void heroSpecConfirmacao(void) {
   // primario agora (titulo e episodio). O slot virou OUTRA copia (o homonimo
   // republicado entre o KEYUP e este quadro): o pedido segue com a obra da
   // abertura e o roteador a ancora (detail_ancorar_obra) ou o descarta.
-  if (ci && maisMesmaObra(ci, confObra.imdb, confObra.tipo)) {
+  // Quando a confirmacao nasceu da ORBITA (episodio visto, E-06), o episodio
+  // apresentado nao precisa ser o do primario do hero — so a obra.
+  if (ci && maisMesmaObra(ci, confObra.imdb, confObra.tipo) && !confObra.orbita) {
     if (!heroSpecEpisodio(&ct, &ce)) ct = ce = 0;
     if (ct != t || ce != e) return;
   }
@@ -4360,6 +4377,15 @@ static void detail_evento_(const SDL_Event *e) {
       episodios_menu_fontes(&pedFontesT, &pedFontesE);
       pedFontes = 1;
     }
+    // "Play" (E-08, TV): trava o episodio do menu e pede a reproducao, pelo
+    // mesmo caminho do OK no card.
+    if (episodios_menu_pediu_play()) {
+      int mt = 0, me = 0;
+      if (episodios_menu_fontes(&mt, &me)) {
+        detail_selecionar_episodio(mt, me);
+        pedReproduzir = 1; pedReproduzirExterno = 0;
+      }
+    }
     return;
   }
 
@@ -4791,6 +4817,23 @@ static void detail_evento_(const SDL_Event *e) {
       } else if (dur >= NV_HOLD_MS && ep)
         episodios_menu_visto(idx, ep->temporada, ep->episodio, ep->nome);
       else
+      {
+        // ORBITA V2 (Fluxo 02, E-06): episodio JA VISTO pede "Play from the
+        // beginning" antes de recomecar. A confimacao e a mesma do More
+        // (vcR3S), com o alvo travado no episodio do card — nao no primario.
+        const CatItem *ciEp = cat_item(idx);
+        if (heroSpecAtivo() && ep && ciEp && dur < NV_HOLD_MS &&
+            vistoep_estado(ciEp->imdb, ep->temporada, ep->episodio) == 1 &&
+            !(ciEp->progresso > 0 && ciEp->temporada == ep->temporada && ciEp->episodio == ep->episodio) &&
+            !rewatch_ativa(ciEp->imdb)) {
+          char kick[200], erot[48];
+          heroSpecEpRotulo(erot, sizeof erot, ep->temporada, ep->episodio);
+          if (ep->nome[0]) snprintf(kick, sizeof kick, "%s · %s", erot, ep->nome);
+          else snprintf(kick, sizeof kick, "%s", erot);
+          confObraFixarEx(ciEp, ep->temporada, ep->episodio, 1);
+          rewatchui_confirmar_abrir(ciEp->imdb, kick, 0, ep->temporada, ep->episodio);
+          return;
+        }
         // ISSUE #57, SEGUNDA VOLTA. O toque curto no card do episodio abria a
         // folha de fontes SEMPRE — e este e o card em que uma pessoa aperta OK
         // para retomar uma serie. "Retomar" acabava em "escolha um link de
@@ -4823,6 +4866,7 @@ static void detail_evento_(const SDL_Event *e) {
           // Sem CatEp (foco alem da lista) nao ha episodio para travar.
           pedFontesT = ep->temporada; pedFontesE = ep->episodio;
         } else { pedReproduzir = 1; pedReproduzirExterno = 0; }
+      }
     }
     return;
   }
