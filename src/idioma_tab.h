@@ -19,6 +19,7 @@
   { " · sync ±1 s", " · sync ±1 s" },
   { " · À frente: %.0f s", " · Ahead: %.0f s" },
   { " · À frente: indisponível", " · Ahead: unavailable" },
+  { "Trakt reconectado", "Trakt reconnected" },
   { "\"HDR\" do grupo", "Group \"HDR\"" },
   { "\"Mais como este\"", "\"More like this\"" },
   { "\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "\"Only on this TV\" keeps everything calculated on this device and won't ask again." },

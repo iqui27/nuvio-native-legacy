@@ -4,6 +4,7 @@
 #include "dados.h"
 #include "avisodisp.h"
 #include "ilha.h"
+#include "layout.h"
 #include "ilhaacao.h"
 #include "idioma.h"
 #include "js.h"
@@ -306,8 +307,10 @@ static void mostrarConvite(int doPonto) {
   snprintf(m.botaoIcone[2], sizeof m.botaoIcone[2], "aj_x");
   memset(&e, 0, sizeof e);
   e.chave = CH_CONVITE; e.tipo = ILHA_ACENTO; e.icone = "aj_bell";
+  if (layout_tv_ativo()) e.ponto = ILHA_PONTO_ENQUETE;
   e.texto = i18n("Tem uma enquete para você"); e.ms = 60000u; e.modal = &m; e.abrir = 1;
-  ilha_avisar_ex(&e);
+  if (!doPonto || !layout_tv_ativo()) ilha_avisar_ex(&e);
+  else if (!ilha_ponto_abrir(CH_CONVITE, &m)) return;
   posto(CH_CONVITE);
   printf("[enquete] convite na ilha: %s\n", cur.id);
 }

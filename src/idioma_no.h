@@ -20,6 +20,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · Foran: %.0f s"),
   T(" · À frente: indisponível", " · Foran: ikke tilgjengelig"),
+  T("Trakt reconectado", "Trakt er koblet til igjen"),
   T("\"HDR\" do grupo", "Gruppe \"HDR\""),
   T("\"Mais como este\"", "\"Mer som dette\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "\"Bare denne TV-en\" beregner alt lokalt på enheten og spør ikke igjen."),

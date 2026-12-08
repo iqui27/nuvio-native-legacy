@@ -20,6 +20,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · Unapred: %.0f s"),
   T(" · À frente: indisponível", " · Unapred: nedostupno"),
+  T("Trakt reconectado", "Trakt је поново повезан"),
   T("\"HDR\" do grupo", "Grupa \"HDR\""),
   T("\"Mais como este\"", "\"Još ovako\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "„Samo ovaj televizor“ sve računa na uređaju i ne pita ponovo."),

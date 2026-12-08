@@ -20,6 +20,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · Előre: %.0f s"),
   T(" · À frente: indisponível", " · Előre: nem érhető el"),
+  T("Trakt reconectado", "A Trakt újra csatlakozott"),
   T("\"HDR\" do grupo", "\"HDR\" csoport"),
   T("\"Mais como este\"", "\"Még ilyet\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "A „Csak ezen a tévén” mindent a készüléken számol, és nem kérdez rá újra."),

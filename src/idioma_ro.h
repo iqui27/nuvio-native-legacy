@@ -19,6 +19,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · Înainte: %.0f s"),
   T(" · À frente: indisponível", " · Înainte: indisponibil"),
+  T("Trakt reconectado", "Trakt a fost reconectat"),
   T("\"HDR\" do grupo", "Grupul „HDR”"),
   T("\"Mais como este\"", "\"Mai mult ca asta\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "\"Doar pe acest televizor\" păstrează tot calculul pe aparat și nu întreabă din nou."),

@@ -5971,7 +5971,7 @@ static void alternarSalvos(int comModal) {
   if (agoraTecla - ultimoToque < 400) return;   // repeticao do firmware
   ultimoToque = agoraTecla;
   if (spainel_aberto()) spainel_fechar();
-  else if (comModal && (ilha_cartao_na_tela() || ilha_atividade_expansivel()) && ilha_modal_abrir()) {}
+  else if (comModal && !layout_tv_ativo() && (ilha_cartao_na_tela() || ilha_atividade_expansivel()) && ilha_modal_abrir()) {}
   else if (ajustes_relogio_ligado() && ilha_rect(&ix, &iy, &iw, &ih)) spainel_abrir_de(ix, iy, iw, ih);
   else spainel_abrir();
 }
@@ -6097,7 +6097,7 @@ static int relogioFocoPedir(int pedido) {
   ilha_relogio_focar(1);
   return 1;
 }
-static void relogioFocoAcionar(void) {
+static void relogioFocoAcionar(int acaoIlha) {
   SDL_Event atalho;
   SDL_zero(atalho);
   atalho.type = SDL_KEYDOWN;
@@ -6105,16 +6105,18 @@ static void relogioFocoAcionar(void) {
   atalho.key.keysym.scancode = NV_SCANCODE_BLUE;
   // O mesmo toque curto de CH+/AZUL: aviso/enquete tem prioridade sobre o
   // cartao de atividade, que por sua vez tem prioridade sobre Salvos.
-  if (!ilha_evento(&atalho) && !avisos_evento(&atalho)) alternarSalvos(1);
+  if (layout_tv_ativo()) {
+    if (acaoIlha == ILHA_OK_CENTRAL) avisos_evento(&atalho);
+    else if (acaoIlha == ILHA_OK_SALVOS) alternarSalvos(0);
+  } else if (!ilha_evento(&atalho) && !avisos_evento(&atalho)) alternarSalvos(1);
 }
 static int relogioFocoEvento(const SDL_Event *e) {
   SDL_Keycode k;
   int ok;
   relogioFocoValidar();
-  if ((e->type == SDL_WINDOWEVENT &&
-       (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST || e->window.event == SDL_WINDOWEVENT_HIDDEN)) ||
-      e->type == SDL_APP_WILLENTERBACKGROUND) {
+  if (okgesto_perdeu_foco(e)) {
     relogioFoco.devolverTecla = 0;
+    if (layout_tv_ativo()) { relogioFoco.okArmado = 0; ilha_evento(e); }
     relogioFocoLimpar();
     return 1;
   }
@@ -6127,13 +6129,16 @@ static int relogioFocoEvento(const SDL_Event *e) {
   k = e->key.keysym.sym;
   if (e->key.keysym.scancode == NV_SCANCODE_BACK || k == SDLK_DELETE ||
       k == SDLK_AC_BACK || k == SDLK_BACKSPACE) k = SDLK_ESCAPE;
-  ok = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
+  ok = okgesto_id(e);
   if (ok && relogioFoco.okArmado) {
-    if (e->type == SDL_KEYUP && k == relogioFoco.okArmado) {
+    if (e->type == SDL_KEYUP && ok == relogioFoco.okArmado) {
       int acionar = relogioFoco.ativo && relogioFocoPermitido();
+      int naTv = layout_tv_ativo();
+      int acaoIlha = acionar && naTv ? ilha_ok_soltar() : ILHA_OK_CONSUMIDO;
       relogioFoco.okArmado = 0;
-      relogioFocoLimpar();
-      if (acionar) relogioFocoAcionar();
+      if (!naTv || !acionar || ilha_modal_aberto() || acaoIlha != ILHA_OK_CONSUMIDO)
+        relogioFocoLimpar();
+      if (acionar) relogioFocoAcionar(acaoIlha);
     }
     return 1;
   }
@@ -6143,7 +6148,10 @@ static int relogioFocoEvento(const SDL_Event *e) {
   }
   if (!relogioFoco.ativo) return 0;
   if (ok) {
-    if (e->type == SDL_KEYDOWN && !e->key.repeat) relogioFoco.okArmado = k;
+    if (e->type == SDL_KEYDOWN && !e->key.repeat) {
+      relogioFoco.okArmado = ok;
+      if (layout_tv_ativo()) ilha_ok_armar();
+    }
     return 1;
   }
   if (k == SDLK_UP) return 1;
@@ -6367,6 +6375,10 @@ void app_evento(const SDL_Event *e) {
                         guia_overlay_aberta() || avisos_aberto() || player_cima_dele())) return;
   // O MODAL DA ILHA (ilha.h) e uma camada: aberto, come o teclado todo.
   if (ilha_evento(e)) return;
+  if (layout_tv_ativo() && e->type == SDL_KEYDOWN && !e->key.repeat &&
+      (e->key.keysym.sym == SDLK_s || e->key.keysym.sym == SDLK_PAGEUP ||
+       e->key.keysym.scancode == NV_SCANCODE_BLUE || e->key.keysym.scancode == NV_SCANCODE_CH_UP) &&
+      ilha_ok_tem_acao() && relogioFocoPedir(1)) return;
   // A CENTRAL DE AVISOS vem logo depois do painel de log: com o toast na tela
   // AZUL/CH+ abrem a lista, e com a lista aberta ela come o teclado. Fora
   // desses dois estados ela nao toca em nada (ver avisos.h).

@@ -20,6 +20,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · İleride: %.0f s"),
   T(" · À frente: indisponível", " · İleride: kullanılamıyor"),
+  T("Trakt reconectado", "Trakt yeniden bağlandı"),
   T("\"HDR\" do grupo", "Grup \"HDR\""),
   T("\"Mais como este\"", "\"Daha çok bunun gibi\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "\"Yalnızca bu televizyon\" her şeyi cihazda hesaplar ve bir daha sormaz."),

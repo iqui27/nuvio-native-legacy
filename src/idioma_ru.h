@@ -19,6 +19,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · Впереди: %.0f s"),
   T(" · À frente: indisponível", " · Впереди: недоступно"),
+  T("Trakt reconectado", "Подключение к Trakt восстановлено"),
   T("\"HDR\" do grupo", "Группа «ХДР»"),
   T("\"Mais como este\"", "\"Больше такого\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "«Только этот телевизор» оставляет все расчёты на устройстве и больше не спрашивает."),

@@ -108,6 +108,7 @@ typedef struct {
 // em negrito (o nome da pessoa, o titulo) — use ilha_forte para embrulhar o
 // argumento, nunca o formato traduzido.
 #define ILHA_FORTE "\x02"
+enum { ILHA_PONTO_FAROL = 1, ILHA_PONTO_ENQUETE };
 typedef struct {
   const char *chave;
   int tipo;
@@ -142,7 +143,7 @@ typedef struct {
   // PRESENCA DO FAROL (issue 20, ALMA 4): 1 = o PONTO QUE RESPIRA na cor do
   // tipo, no canto do icone (com a luz de canto da pilula que o tipo ja da).
   // Animacoes reduzidas: o ponto fica parado, sem pulsar.
-  int ponto;
+  int ponto;                // ILHA_PONTO_*; 0 = sem ponto
   // 1 = VOLTAR com este aviso na tela o DISPENSA: sai da pilula e
   // ilha_aviso_dispensado entrega a chave uma vez (o Farol cala o veredito
   // por 24 h). So vale com a pilula desenhada no quadro anterior.
@@ -211,6 +212,16 @@ void ilha_relogio_visivel(int visivel);
 // cartoes nem o caminho existente de toque/AZUL/CH+.
 void ilha_relogio_focar(int foco);
 int  ilha_relogio_focado(void);
+
+// OK da TV: guarda o conteúdo visível enquanto a tecla física estiver presa.
+// O roteador da página cuida da posse da tecla e da validade do contexto.
+enum { ILHA_OK_CONSUMIDO, ILHA_OK_CENTRAL, ILHA_OK_SALVOS };
+int  ilha_ok_tem_acao(void);
+void ilha_ok_armar(void);
+int  ilha_ok_soltar(void);
+void ilha_ok_cancelar(void);
+// Abre o convite na confirmação do ponto já feita pela pessoa.
+int  ilha_ponto_abrir(const char *chave, const IlhaModal *modal);
 
 // PONTO UNICO DA POSICAO. Sem chamada, a ilha fica no topo esquerdo, na coluna
 // do conteudo — ou no topo direito no layout Dinamica, onde a pilula fechada

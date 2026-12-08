@@ -20,6 +20,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · Μπροστά: %.0f s"),
   T(" · À frente: indisponível", " · Μπροστά: μη διαθέσιμο"),
+  T("Trakt reconectado", "Το Trakt συνδέθηκε ξανά"),
   T("\"HDR\" do grupo", "Ομάδα \"HDR\""),
   T("\"Mais como este\"", "\"Περισσότερα σαν αυτό\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "Το «Μόνο αυτή η τηλεόραση» τα υπολογίζει όλα στη συσκευή και δεν ξαναρωτά."),

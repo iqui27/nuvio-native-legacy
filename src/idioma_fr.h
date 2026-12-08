@@ -19,6 +19,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · D'avance: %.0f s"),
   T(" · À frente: indisponível", " · D'avance: indisponible"),
+  T("Trakt reconectado", "Trakt reconnecté"),
   T("\"HDR\" do grupo", "Groupe \"HDR\""),
   T("\"Mais como este\"", "\"Plus comme ça\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "« Ce téléviseur seulement » calcule tout sur l'appareil et ne redemande plus."),

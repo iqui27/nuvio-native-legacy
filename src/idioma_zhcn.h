@@ -20,6 +20,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · 预读: %.0f s"),
   T(" · À frente: indisponível", " · 预读: 不可用"),
+  T("Trakt reconectado", "已重新连接 Trakt"),
   T("\"HDR\" do grupo", "“HDR”组"),
   T("\"Mais como este\"", "“还有这样的”"),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "选择“仅这台电视”会完全在本地计算，且不再询问。"),

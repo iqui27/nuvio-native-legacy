@@ -20,6 +20,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · مسبقًا: %.0f s"),
   T(" · À frente: indisponível", " · مسبقًا: غير متاح"),
+  T("Trakt reconectado", "أُعيد الاتصال بـ Trakt"),
   T("\"HDR\" do grupo", "مجموعة \"HDR\""),
   T("\"Mais como este\"", "\"المزيد مثل هذا\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "خيار \"على هذا التلفاز فقط\" يحسب كل شيء على الجهاز ولا يسأل مجددًا."),

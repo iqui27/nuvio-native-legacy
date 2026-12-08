@@ -19,6 +19,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · Наперед: %.0f s"),
   T(" · À frente: indisponível", " · Наперед: недоступно"),
+  T("Trakt reconectado", "З’єднання з Trakt відновлено"),
   T("\"HDR\" do grupo", "Група \"HDR\""),
   T("\"Mais como este\"", "\"Більше подібного\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "«Лише цей телевізор» тримає всі розрахунки на пристрої й більше не питає."),

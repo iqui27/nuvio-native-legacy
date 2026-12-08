@@ -20,6 +20,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · Phía trước: %.0f s"),
   T(" · À frente: indisponível", " · Phía trước: không có"),
+  T("Trakt reconectado", "Đã kết nối lại với Trakt"),
   T("\"HDR\" do grupo", "Nhóm \"HDR\""),
   T("\"Mais como este\"", "\"Như thế này nữa\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "\"Chỉ TV này\" tính toán mọi thứ ngay trên thiết bị và sẽ không hỏi lại."),

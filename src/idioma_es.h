@@ -19,6 +19,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · Por delante: %.0f s"),
   T(" · À frente: indisponível", " · Por delante: no disponible"),
+  T("Trakt reconectado", "Trakt se ha vuelto a conectar"),
   T("\"HDR\" do grupo", "Grupo \"HDR\""),
   T("\"Mais como este\"", "\"Más como esto\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "\"Solo en este televisor\" calcula todo en el dispositivo y no vuelve a preguntar."),

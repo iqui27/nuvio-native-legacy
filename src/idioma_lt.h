@@ -20,6 +20,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · Į priekį: %.0f s"),
   T(" · À frente: indisponível", " · Į priekį: nepasiekiama"),
+  T("Trakt reconectado", "Prie „Trakt“ vėl prisijungta"),
   T("\"HDR\" do grupo", "Grupė \"HDR\""),
   T("\"Mais como este\"", "\"Daugiau taip\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "„Tik šiame televizoriuje“ viską skaičiuoja tik įrenginyje ir daugiau neklausia."),

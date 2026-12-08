@@ -20,6 +20,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · Dopredu: %.0f s"),
   T(" · À frente: indisponível", " · Dopredu: nedostupné"),
+  T("Trakt reconectado", "Trakt je znova pripojený"),
   T("\"HDR\" do grupo", "Skupina \"HDR\""),
   T("\"Mais como este\"", "\"Viac takýchto\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "„Len tento televízor“ počíta všetko len v zariadení a už sa znova neopýta."),

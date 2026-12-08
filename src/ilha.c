@@ -16,6 +16,7 @@
 #include "ajustes.h"
 #include "anim.h"
 #include "movimento.h"
+#include "okgesto.h"
 #include "botoes.h"
 #include "ponteiro.h"
 #include "tex_cache.h"
@@ -47,7 +48,7 @@ typedef struct {
   char chave[80], icone[32], texto[240];
   int tipo, tecla, prior, grupo, vivo, cartao;
   int conta;                    // quantos avisos este representa ("N avisos novos")
-  unsigned ms, ordem;           // ordem: chegada, para o FIFO dentro da prioridade
+  unsigned ms, ordem, revisao;           // ordem: chegada, para o FIFO dentro da prioridade
   char rosto[256], rostoNome[64], capa[NV_ARTE_URL_MAX], meta[64];
   int temModal, abrir;
   IlhaModal modal;
@@ -175,6 +176,21 @@ static GfxRect svooDe;
 static char svooPoster[NV_ARTE_URL_MAX];
 static Uint32 pousouEm;          // o pulso da pilula conta daqui
 static Uint32 altBase;           // a alternancia dos cartoes conta daqui
+static struct {
+  int alvo, cartao;
+  Uint32 desde;
+  unsigned revisao;
+  char chave[sizeof mostraChave];
+} okPilula;
+static int modalOkTecla, modalOkFoco = -1;
+
+enum { OK_NADA, OK_AVISO, OK_ATIVIDADE, OK_CARTAO, OK_PONTO, OK_SALVOS };
+static int atividadeViva(Uint32 agora);
+
+void ilha_ok_cancelar(void) {
+  if (okPilula.alvo == OK_CARTAO) altBase += SDL_GetTicks() - okPilula.desde;
+  okPilula.alvo = OK_NADA;
+}
 
 static int priorDoTipo(int tipo) {
   return tipo == ILHA_ERRO ? ILHA_P1 : tipo == ILHA_ACENTO ? ILHA_P2 : ILHA_P3;
@@ -226,7 +242,7 @@ static void juntarCentral(void) {
   snprintf(m.icone, sizeof m.icone, "sino");
   snprintf(m.texto, sizeof m.texto, soma == 1 ? i18n("%d aviso novo") : i18n("%d avisos novos"), soma);
   m.tipo = ILHA_ACENTO; m.prior = ILHA_P2; m.grupo = 1; m.conta = soma;
-  m.tecla = 1; m.ms = 20000u; m.ordem = ordem;
+  m.tecla = 1; m.ms = 20000u; m.ordem = ordem; m.revisao = ++ordemSeq;
   enfileirar(&m);
 }
 
@@ -256,7 +272,9 @@ void ilha_avisar_ex(const IlhaAvisoEx *e) {
   a.acao = e->acao;
   if (a.acao) a.tecla = 1;
   a.ponto = e->ponto; a.dispensavel = e->dispensavel;
-  a.ordem = ++ordemSeq;
+  a.ordem = a.revisao = ++ordemSeq;
+  if (!temCur || !strcmp(cur.chave, a.chave) ||
+      (a.prior == ILHA_P1 && cur.prior > ILHA_P1)) ilha_ok_cancelar();
   // Mesma chave na tela: troca no lugar e renova o prazo.
   if (temCur && !strcmp(cur.chave, a.chave)) {
     a.ordem = cur.ordem;
@@ -338,11 +356,11 @@ int ilha_mostrou(const char *chave) {
 // do painel e o pedido de amizade sumia sem ninguem ter lido.
 static void vezNaTela(Uint32 agora, Uint32 antes) {
   if (!temCur) return;
-  if (coberta) {
-    if (curAte && antes && agora > antes) curAte += agora - antes;
+  if (coberta || (layout_tv_ativo() && (modalAberto || modalT > 0.01f || corpoT > 0.01f))) {
+    if (curAte && antes) curAte += agora - antes;
     return;
   }
-  if (!curAte) { curAte = agora + cur.ms; marcarMostrado(cur.chave); }
+  if (!curAte && (!layout_tv_ativo() || (mostra == M_AVISO && mostraA.revisao == cur.revisao && conteudoA > 0.5f))) { curAte = agora + cur.ms; marcarMostrado(cur.chave); }
 }
 
 int ilha_tem(const char *chave) {
@@ -367,7 +385,9 @@ int ilha_tecla_central(void) {
   // O episodio novo abre o modal da ESTREIA; sem o cartao na pilula (relogio
   // desligado), a mesma tecla cai na central, onde o item esta.
   int cartaoNaPilula = cur.cartao > 0 && cur.cartao <= ILHA_N_CARTOES && temCartao[cur.cartao - 1];
-  return temCur && curAte && cur.tecla && !cur.temModal && !cur.acao && !cartaoNaPilula && A > 0.5f;
+  return temCur && curAte && cur.tecla && !cur.temModal && !cur.acao && !cartaoNaPilula && A > 0.5f &&
+         (!layout_tv_ativo() || (!coberta && ultDesenho && mostra == M_AVISO &&
+                                 cur.revisao == mostraA.revisao));
 }
 
 int ilha_aviso_pediu(char *chave, size_t tam) {
@@ -434,19 +454,27 @@ int ilha_atividade_expansivel(void) { return atvDetalhes[0] && atvVisto && SDL_G
 
 void ilha_relogio_visivel(int visivel) {
   relogioQuer = visivel;
-  if (!visivel) relogioFocado = 0;
+  if (!visivel) ilha_relogio_focar(0);
 }
 static void desenharFocoRelogio(GfxRect r, float raio, float alpha) {
-  if (relogioFocado && relogioQuer && modalT <= 0.0f && corpoT <= 0.0f)
-    gfx_anel_fora(r, raio, 4.0f, 3.0f, 1.0f, 1.0f, 1.0f, alpha);
+  if (!relogioFocado || !relogioQuer || modalT > 0.0f || corpoT > 0.0f) return;
+  if (layout_tv_ativo())
+    gfx_anel_fora(r, raio, 0.0f, NV_SP_ICON_LABEL + 2 * NV_FOCUS_RING_W,
+                  GFX_TOK_RGB(NV_C_BG_NEUTRAL), alpha);
+  gfx_anel_fora(r, raio, NV_SP_ICON_LABEL, NV_FOCUS_RING_W, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha);
 }
-void ilha_relogio_focar(int foco) { relogioFocado = foco ? 1 : 0; }
+void ilha_relogio_focar(int foco) {
+  relogioFocado = !!foco;
+  if (!foco) ilha_ok_cancelar();
+}
 int ilha_relogio_focado(void) { return relogioFocado; }
 void ilha_ponto_enquete(int aberto) { pontoEnquete = aberto ? 1 : 0; if (!pontoEnquete) pontoPediu = 0; }
 int  ilha_ponto_pediu(void) { int p = pontoPediu; pontoPediu = 0; return p; }
 
 void ilha_cartao(int qual, const IlhaCartao *c) {
   if (qual < 0 || qual >= ILHA_N_CARTOES) return;
+  if (okPilula.alvo == OK_CARTAO && okPilula.cartao == qual &&
+      (!c || strcmp(okPilula.chave, c->chave))) ilha_ok_cancelar();
   if (!c) { temCartao[qual] = 0; return; }
   cartoes[qual] = *c;
   temCartao[qual] = 1;
@@ -454,6 +482,7 @@ void ilha_cartao(int qual, const IlhaCartao *c) {
 
 void ilha_cartao_invalidar(int qual) {
   if (qual < 0 || qual >= ILHA_N_CARTOES) return;
+  if (okPilula.alvo == OK_CARTAO && okPilula.cartao == qual) ilha_ok_cancelar();
   temCartao[qual] = 0;
   memset(&cartoes[qual], 0, sizeof cartoes[qual]);
   if (cartaoVez == qual) cartaoVez = -1;
@@ -463,7 +492,7 @@ void ilha_cartao_invalidar(int qual) {
     if (mostra == M_CARTAO) { mostra = -1; conteudoA = 0.0f; mostraChave[0] = 0; }
     memset(&mostraC, 0, sizeof mostraC);
   }
-  if (modalQual == qual) {
+  if (!modalAviso && !modalAtividade && modalQual == qual) {
     ilha_modal_fechar(1);
     memset(&modalC, 0, sizeof modalC);
   }
@@ -484,12 +513,16 @@ static int cartaoDaVez(Uint32 agora) {
   int q[ILHA_N_CARTOES], n = 0, i;
   for (i = 0; i < ILHA_N_CARTOES; i++) if (temCartao[i]) q[n++] = i;
   if (!n) return -1;
+  if (okPilula.alvo == OK_CARTAO) return okPilula.cartao;
   return q[((agora - altBase) / ILHA_ALTERNA_MS) % (unsigned)n];
 }
 
 int ilha_cartao_na_tela(void) { return relogioQuer && cartaoVez >= 0; }
 
-void ilha_coberta(int c) { coberta = c; }
+void ilha_coberta(int c) {
+  coberta = c;
+  if (c) ilha_ok_cancelar();
+}
 
 int ilha_rect(float *x, float *y, float *w, float *h) {
   if (!ultRectOk) return 0;
@@ -552,11 +585,19 @@ int ilha_modal_abrir(void) {
   modalToqueReiniciar();
 #endif
   modalAtividade = ilha_atividade_expansivel();
+  if (layout_tv_ativo()) {
+    if (temCur || mostra == M_AVISO) return 0;
+    modalAtividade = mostra == M_ATIVIDADE && modalAtividade;
+    if (!modalAtividade && (atividadeViva(SDL_GetTicks()) || mostra != M_CARTAO || mostraQual < 0 ||
+        !temCartao[mostraQual] || strcmp(mostraC.chave, cartoes[mostraQual].chave))) return 0;
+  }
   if (!modalAtividade && cartaoVez < 0) return 0;
-  if (!modalAtividade) abrirCartao(cartaoVez);
+  if (!modalAtividade) abrirCartao(layout_tv_ativo() ? mostraQual : cartaoVez);
   else { atvBarraA = 0.0f; modalAberto = 1; modalAviso = 0; modalFoco = 0; modalDesde = SDL_GetTicks(); memset(modalFocoA, 0, sizeof modalFocoA); }
   return 1;
 }
+
+static void abrirModalAviso(const char *chave, const IlhaModal *modal);
 
 // O AVISO NA TELA ABRE O SEU MODAL (AZUL/CH+ ou o clique): a pilula cresce
 // dele, e o aviso sai da fila — respondido, ele nao volta quando o modal
@@ -578,23 +619,87 @@ static int abrirDoAviso(void) {
     return 1;
   }
   if (!cur.temModal) return 0;
+  abrirModalAviso(cur.chave, &cur.modal);
+  proximo();
+  return 1;
+}
+
+static void abrirModalAviso(const char *chave, const IlhaModal *modal) {
 #ifdef NV_TOUCH_UI
   modalToqueReiniciar();
 #endif
   modalAberto = 1;
   modalAviso = 1;
   modalAvisoMedido = 0;
-  modalM = cur.modal;
-  snprintf(modalChave, sizeof modalChave, "%s", cur.chave);
+  modalAtividade = 0;
+  modalM = *modal;
+  snprintf(modalChave, sizeof modalChave, "%s", chave);
   modalFoco = 0;
   modalDesde = SDL_GetTicks();
   memset(modalFocoA, 0, sizeof modalFocoA);
-  proximo();
+}
+
+int ilha_ponto_abrir(const char *chave, const IlhaModal *modal) {
+  if (modalAberto || coberta || temCur || !pontoEnquete || !relogioQuer || mostra != M_RELOGIO) return 0;
+  abrirModalAviso(chave, modal);
   return 1;
+}
+
+static int avisoInterativo(void) {
+  int q = cur.cartao - 1;
+  return cur.temModal || cur.acao || (q >= 0 && q < ILHA_N_CARTOES && temCartao[q]);
+}
+
+static int alvoOk(void) {
+  Uint32 agora = SDL_GetTicks();
+  if (!relogioQuer || modalAberto || coberta || !ultDesenho ||
+      A <= 0.5f || modalT > 0.01f || corpoT > 0.01f) return OK_NADA;
+  if (temCur) {
+    if (!curAte || (Sint32)(agora - curAte) >= 0 || mostra != M_AVISO || cur.revisao != mostraA.revisao)
+      return OK_NADA;
+    return avisoInterativo() || ilha_tecla_central() ? OK_AVISO : OK_NADA;
+  }
+  if (atividadeViva(agora))
+    return mostra == M_ATIVIDADE && ilha_atividade_expansivel() ? OK_ATIVIDADE : OK_NADA;
+  if (mostra == M_CARTAO) {
+    if (mostraQual >= 0 && temCartao[mostraQual] && !strcmp(mostraC.chave, cartoes[mostraQual].chave))
+      return OK_CARTAO;
+    return OK_NADA;
+  }
+  if (mostra != M_RELOGIO || cartaoVez >= 0) return OK_NADA;
+  return pontoEnquete ? OK_PONTO : OK_SALVOS;
+}
+
+int ilha_ok_tem_acao(void) {
+  int alvo = alvoOk();
+  return alvo == OK_CARTAO || alvo == OK_ATIVIDADE || alvo == OK_PONTO ||
+         (alvo == OK_AVISO && avisoInterativo());
+}
+
+void ilha_ok_armar(void) {
+  ilha_ok_cancelar();
+  okPilula.alvo = alvoOk();
+  okPilula.desde = SDL_GetTicks();
+  okPilula.cartao = mostraQual;
+  okPilula.revisao = cur.revisao;
+  snprintf(okPilula.chave, sizeof okPilula.chave, "%s", mostraC.chave);
+}
+
+int ilha_ok_soltar(void) {
+  int alvo = okPilula.alvo == alvoOk() ? okPilula.alvo : OK_NADA;
+  if (alvo == OK_AVISO && okPilula.revisao != cur.revisao) alvo = OK_NADA;
+  ilha_ok_cancelar();
+  if (alvo == OK_AVISO) {
+    if (!abrirDoAviso() && ilha_tecla_central()) return ILHA_OK_CENTRAL;
+  } else if (alvo == OK_ATIVIDADE || alvo == OK_CARTAO) ilha_modal_abrir();
+  else if (alvo == OK_PONTO) pontoPediu = 1;
+  else if (alvo == OK_SALVOS) return ILHA_OK_SALVOS;
+  return ILHA_OK_CONSUMIDO;
 }
 
 void ilha_modal_fechar(int seco) {
   modalAberto = 0;
+  modalOkFoco = -1;
   if (seco) { modalT = 0.0f; modalV = 0.0f; }
 }
 
@@ -646,7 +751,24 @@ static int teclaAzul(SDL_Keycode k, int sc) {
 int ilha_evento(const SDL_Event *e) {
   SDL_Keycode k;
   int sc;
+  if (layout_tv_ativo()) {
+    int id = okgesto_id(e);
+    if (okgesto_perdeu_foco(e)) { modalOkTecla = 0; modalOkFoco = -1; }
+    if (id && (modalAberto || modalOkTecla == id)) {
+      if (e->type == SDL_KEYDOWN && !e->key.repeat && !modalOkTecla) {
+        modalOkTecla = id;
+        modalOkFoco = modalFoco;
+      } else if (e->type == SDL_KEYUP && modalOkTecla == id) {
+        int confirmar = modalAberto && modalOkFoco == modalFoco;
+        modalOkTecla = 0;
+        modalOkFoco = -1;
+        if (confirmar) acionar(modalFoco);
+      }
+      return 1;
+    }
+  }
   if (!modalAberto) {
+    if (layout_tv_ativo()) return 0;
     // AZUL/CH+ COM UM AVISO QUE TEM MODAL NA TELA: a pilula cresce dele. A
     // tecla da central (aviso sem modal) segue para avisos_evento.
     if (e->type == SDL_KEYDOWN && !e->key.repeat &&
@@ -675,12 +797,12 @@ int ilha_evento(const SDL_Event *e) {
     return 1;
   }
   if (e->key.repeat && k != SDLK_LEFT && k != SDLK_RIGHT) return 1;
-  if (k == SDLK_LEFT) { if (modalFoco > 0) modalFoco--; return 1; }
+  if (k == SDLK_LEFT) { if (modalFoco > 0) { modalFoco--; modalOkFoco = -1; } return 1; }
   // A DIREITA DO ULTIMO BOTAO (ou a AZUL de novo) e o painel de Salvos, que
   // nasce do proprio modal. A seta para o lado e o gesto natural: o painel
   // mora a direita da tela. So nos modais que mostram "Salvos ›".
   if (k == SDLK_RIGHT) {
-    if (modalFoco + 1 < nBotoes()) modalFoco++;
+    if (modalFoco + 1 < nBotoes()) { modalFoco++; modalOkFoco = -1; }
     else if (!modalAtividade && modalTemSalvos()) pedir(ILHA_PEDIU_SALVOS);
     return 1;
   }
@@ -696,7 +818,7 @@ int ilha_evento(const SDL_Event *e) {
 }
 
 // Magic Remote: passar por cima foca, o clique chega como OK (ponteiro.h).
-static void pontFoco(int i, int b) { (void)b; modalFoco = i; }
+static void pontFoco(int i, int b) { (void)b; if (modalFoco != i) modalOkFoco = -1; modalFoco = i; }
 static void pontFora(int a, int b) { (void)a; (void)b; ilha_modal_fechar(0); }
 static void pontSalvos(int a, int b) { (void)a; (void)b; if (modalAberto) pedir(ILHA_PEDIU_SALVOS); }
 // Magic Remote: o clique no relogio parado abre o painel de Salvos/Avisos
@@ -941,7 +1063,7 @@ static void desenharLead(const Aviso *v, float x, float yc, float a) {
   // icone, na cor do tipo, recortado do icone por um aro do material da
   // pilula (#121316 no solido). Animacoes reduzidas: parado, sem mola.
   if (v->ponto) {
-    float p = ajustes_animacoes_reduzidas() || anim_politica_reduzida ? 1.0f
+    float p = v->ponto == ILHA_PONTO_ENQUETE || ajustes_animacoes_reduzidas() || anim_politica_reduzida ? 1.0f
               : 0.60f + 0.40f * sinf((float)SDL_GetTicks() * (6.2831853f / 1400.0f));
     float d = 9.0f, px = x + ICONE - d * 0.35f, py = yc - ICONE * 0.5f - d * 0.15f;
     float fr = 0.071f, fg = 0.075f, fb = 0.086f;          // #121316
@@ -962,6 +1084,17 @@ static void desenharLead(const Aviso *v, float x, float yc, float a) {
 #define V2_AV_H   84.0f
 #define V2_ATV_H  72.0f
 #define V2_BARRA 180.0f
+static void desenharTeclaAviso(const Aviso *v, float x, float yc, float a) {
+  if (!layout_tv_ativo() || (!v->temModal && !v->cartao && !v->acao)) {
+    sintro_tecla_atalho(x, yc - TECLA * 0.5f, TECLA, a);
+    return;
+  }
+  TxtLinha ok = txt_linha(TXT_CAPTION2, i18n("OK"), GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+  GfxRect chip = { x, yc - NV_SP_ITEMS, TECLA, 2 * NV_SP_ITEMS };
+  gfx_cor(chip, 0.5f, GFX_TOK_RGB(NV_C_ISLAND_SOLID_FILL_MODAL), a);
+  gfx_anel(chip, 0.5f, NV_BORDER_FLOW00_HAIRLINE, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+  txt_desenhar_alpha(ok, x + (TECLA - ok.w) * 0.5f, yc - ok.h * 0.5f, a);
+}
 static int avisoV2(const Aviso *v) { return v->titulo[0] || v->kicker[0]; }
 static float v2PadE(const Aviso *v) { return v->titulo[0] ? 16.0f : 22.0f; }
 #define V2_PAD_D 30.0f
@@ -1021,7 +1154,7 @@ static void desenharAvisoV2(const Aviso *v, GfxRect r, float a) {
   }
   if (v->tecla) {
     x += 22.0f;
-    sintro_tecla_atalho(x, yc - TECLA * 0.5f, TECLA, a);
+    desenharTeclaAviso(v, x, yc, a);
     txt_desenhar_alpha(L.dica, x + TECLA + 10.0f, yc - (float)L.dica.h * 0.5f, a * 0.60f);
   }
 }
@@ -1086,7 +1219,7 @@ static void desenharAviso(const Aviso *v, GfxRect r, float a) {
   }
   if (v->tecla) {
     x += 18.0f;
-    sintro_tecla_atalho(x, yc - TECLA * 0.5f, TECLA, a);
+    desenharTeclaAviso(v, x, yc, a);
     txt_desenhar_alpha(L.abre, x + TECLA + 8.0f, yc - (float)L.abre.h * 0.5f, a);
   }
 }
@@ -2110,7 +2243,9 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   vezNaTela(agora, antes);
   if (temCur && curAte && !coberta && (Sint32)(agora - curAte) >= 0) { proximo(); vezNaTela(agora, antes); }
   // Aviso que pediu `abrir`: a pilula cresce ate o modal no primeiro quadro.
-  if (temCur && cur.abrir && curAte) { cur.abrir = 0; abrirDoAviso(); }
+  if (!layout_tv_ativo() && temCur && cur.abrir && curAte) { cur.abrir = 0; abrirDoAviso(); }
+  if (!relogioQuer || (okPilula.alvo != OK_AVISO && okPilula.alvo != OK_ATIVIDADE && atividadeViva(agora)))
+    ilha_ok_cancelar();
   atualizarHora();
 
   cartaoVez = cartaoDaVez(agora);
@@ -2183,7 +2318,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
         if (alvo == M_CARTAO) { mostraC = cartoes[cartaoVez]; mostraQual = cartaoVez; }
         if (alvo == M_AVISO) mostraA = cur;
       }
-    } else if (alvo == M_CARTAO) mostraC = cartoes[cartaoVez];   // tempo e barra ao vivo
+    } else if (alvo == M_CARTAO) { mostraC = cartoes[cartaoVez]; mostraQual = cartaoVez; }
     else if (alvo == M_AVISO) mostraA = cur;                       // texto trocado no lugar
   }
 
@@ -2425,6 +2560,8 @@ void ilha_abrir_sessao(void) {
   vooDesde = svooDesde = pousouEm = altBase = 0; vooT = svooT = 0.0f;
   vooArte[0] = vooCapa[0] = svooPoster[0] = 0; svooIconeA = 1.0f;
   pontoEnquete = pontoPediu = coberta = ultRectOk = relogioFocado = 0;
+  okPilula.alvo = OK_NADA;
+  modalOkFoco = -1;
   W = vW = H = vH = A = conteudoA = 0.0f; ultQuadro = ultDesenho = 0;
   dsMostra = dsVez = dsCartao = 0;
 #ifdef NV_TOUCH_UI

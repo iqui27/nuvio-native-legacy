@@ -20,6 +20,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · 先読み: %.0f s"),
   T(" · À frente: indisponível", " · 先読み: 不明"),
+  T("Trakt reconectado", "Trakt に再接続しました"),
   T("\"HDR\" do grupo", "グループ「HDR」"),
   T("\"Mais como este\"", "「もっとこうして」"),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "「このテレビのみ」にすると端末内だけで計算し、二度と尋ねません。"),

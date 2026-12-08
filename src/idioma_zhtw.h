@@ -20,6 +20,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · 預讀: %.0f s"),
   T(" · À frente: indisponível", " · 預讀: 無法取得"),
+  T("Trakt reconectado", "已重新連線至 Trakt"),
   T("\"HDR\" do grupo", "“HDR”組"),
   T("\"Mais como este\"", "“還有這樣的”"),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "選擇「僅這台電視」會完全在本機計算，且不再詢問。"),

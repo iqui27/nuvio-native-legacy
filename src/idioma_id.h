@@ -20,6 +20,7 @@
   T(" · sync ±1 s", " · sync ±1 s"),
   T(" · À frente: %.0f s", " · Ke depan: %.0f s"),
   T(" · À frente: indisponível", " · Ke depan: tidak tersedia"),
+  T("Trakt reconectado", "Trakt terhubung kembali"),
   T("\"HDR\" do grupo", "Grup \"HDR\""),
   T("\"Mais como este\"", "\"Lebih seperti ini\""),
   T("\"Só nesta TV\" mantém tudo calculado só no aparelho e não pergunta de novo.", "\"Hanya TV ini\" menghitung semuanya di perangkat ini dan tidak bertanya lagi."),
