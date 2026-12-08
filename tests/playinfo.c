@@ -63,6 +63,10 @@ int main(void) {
   snprintf(s.provedor, sizeof s.provedor, "https://example.test/?token=secret");
   playinfo_model(&m, &s, &vs, &vi, 0, 0, "none", NULL, NULL, 0, &p, 0);
   assert(!strcmp(m.value[PI_FILE], "—") && !strcmp(m.value[PI_SOURCE], "—"));
+  snprintf(s.arquivo, sizeof s.arquivo, "/private/library/Film? Extended & Final.mkv");
+  snprintf(s.bingeGroup, sizeof s.bingeGroup, "jellyfin|DirectPlay");
+  playinfo_model(&m, &s, &vs, &vi, 0, 0, "none", NULL, NULL, 0, &p, 0);
+  assert(!strcmp(m.value[PI_FILE], "Film? Extended & Final.mkv"));
   playinfo_model(&m, NULL, &vs, &vi, 0, 0, "", NULL, NULL, 0, NULL, 0);
   assert(!m.p2p && !strcmp(m.value[PI_PEERS], "—"));
   assert(!strcmp(m.value[PI_SUBTITLE], "—"));

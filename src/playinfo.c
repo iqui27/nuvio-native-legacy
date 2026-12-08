@@ -20,12 +20,16 @@
 #endif
 
 // No URL is accepted as display metadata. File paths retain only the basename.
-static void safe(char *dst, size_t n, const char *s) {
+static void safeText(char *dst, size_t n, const char *s, int arquivo) {
   if (!s || !*s || strstr(s, "://") || strstr(s, "magnet:") ||
-      strpbrk(s, "?&=@") || strstr(s, "token=") || strstr(s, "password=")) return;
+      (!arquivo && strpbrk(s, "?&=@")) || strstr(s, "token=") || strstr(s, "password=")) return;
   snprintf(dst, n, "%s", s);
   for (char *p = dst; *p; p++) if ((unsigned char)*p < 32) *p = ' ';
 }
+
+static void safe(char *dst, size_t n, const char *s) { safeText(dst, n, s, 0); }
+
+static void safeFile(char *dst, size_t n, const char *s) { safeText(dst, n, s, 1); }
 
 static int methodEq(const char *m, const char *name) {
   size_t n;
@@ -56,7 +60,8 @@ void playinfo_model(PlayInfo *m, const Stream *s, const VideoStats *stats,
     if (!strstr(file, "://") && !strstr(file, "magnet:")) {
       const char *p = file;
       for (const char *q = file; *q; q++) if (*q == '/' || *q == '\\') p = q + 1;
-      safe(V(PI_FILE), p);
+      if (server) safeFile(V(PI_FILE), p);
+      else safe(V(PI_FILE), p);
     }
     if (original) {
       safe(V(PI_CONTAINER), s->container);
