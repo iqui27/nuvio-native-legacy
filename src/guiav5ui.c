@@ -3781,7 +3781,11 @@ static int gv_activate(void){
         glem_aviso_curto(motivo[0]?motivo:i18n("Indisponível nesta TV"));
       }else{
         time_t now=time(NULL);EpgProg *p=gv_prog(c),nx;
-        if((!p||p->fim<=now)&&guia_programa_proximo(c->id,now,0,&nx))p=&nx;
+        if(p&&p->fim<=now){
+          glem_aviso_curto(i18n("Não foi possível agendar a gravação"));
+          gv_voltar();return 1;
+        }
+        if(!p&&guia_programa_proximo(c->id,now,0,&nx))p=&nx;
         time_t pini=p?p->ini:now,pfim=p?p->fim:now+3600;
         const char *ptit=(p&&p->titulo&&p->titulo[0])?p->titulo:c->nome;
         if(dvr_agendado(c->id,pini)){
