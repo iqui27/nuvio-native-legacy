@@ -443,7 +443,7 @@ static int (*serverContains)(const CatItem *, int);
 // disponibilidade da lista. Teste de captura injeta um falso aqui; sem ele
 // vale o caminho de producao (servidores_info).
 static int (*serverQualidade)(const CatItem *, int *, int *);
-static unsigned char serverMembership[CAT_MAX];
+static unsigned char serverMembership[CAT_CAP_MAX];
 static int serverFilter = -1;
 void biblioteca_servidores_contem(int (*contains)(const CatItem *, int)) { serverContains = contains; }
 void biblioteca_servidores_qualidade(int (*info)(const CatItem *, int *altura, int *hdr)) { serverQualidade = info; }
@@ -575,7 +575,7 @@ static int nAcoes(void) {
 
 // Índices visíveis. >= 0 referencia o catálogo. Os negativos referenciam
 // Salvos (-1 a -SALVOS_MAX) ou o snapshot local de Assistidos do Trakt.
-#define BIB_FILTRO_MAX (CAT_MAX + SALVOS_MAX + TRAKT_VISTOS_MAX)
+#define BIB_FILTRO_MAX (CAT_CAP_MAX + SALVOS_MAX + TRAKT_VISTOS_MAX)
 static int filtro[BIB_FILTRO_MAX];
 static TraktVisto *bibVistos;
 static int nBibVistos;
@@ -662,7 +662,7 @@ static const char *ALFA_TEXTO =
 // ci->naLista/naColecao NO ITEM — nao ha mais tabela por indice aqui: o
 // catalogo e reconstruido da rede e um indice guardado aponta para outro titulo
 // na volta seguinte. `comprado` sobrevive porque nao ha fonte para ele ainda.
-static char comprado[CAT_MAX];
+static char comprado[CAT_CAP_MAX];
 
 // ---------------------------------------------------------------- preferencia
 
@@ -709,7 +709,7 @@ static GfxRect rectArteCelula(const BibTransitionCell *cell);
 static float morphTAtual(void);
 static GLuint bibPoster(const CatItem *ci, float largura, const char **url);
 static float animOrig = 1, velOrig, animBotaoOrig, flipDe = 1;
-static float flipOffset[CAT_MAX + SALVOS_MAX][2];
+static float flipOffset[CAT_CAP_MAX + SALVOS_MAX][2];
 static const char *arquivoPref(void) {
   static char nome[64];
   int p = perfis_ativo();
@@ -1460,10 +1460,10 @@ static int daOrigem(int fontes) {
 // Source selection belongs to this screen; Settings controls where + writes.
 static int noModo(int m, const CatItem *ci, int i) {
   switch (m) {
-    case MODO_PARAVER:    return (ci->naLista || (serverFilter >= 0 && i >= 0 && i < CAT_MAX && serverMembership[i])) && (incluirAndamentoHome || !emAndamento(ci));
+    case MODO_PARAVER:    return (ci->naLista || (serverFilter >= 0 && i >= 0 && i < CAT_CAP_MAX && serverMembership[i])) && (incluirAndamentoHome || !emAndamento(ci));
     case MODO_ANDAMENTO:  return emAndamento(ci);
     case MODO_ASSISTIDOS: return cat_visto(ci);
-    case MODO_COLECOES:   return ci->naColecao || (i >= 0 && i < CAT_MAX && comprado[i]);
+    case MODO_COLECOES:   return ci->naColecao || (i >= 0 && i < CAT_CAP_MAX && comprado[i]);
     default:              return 0;
   }
 }
@@ -1471,7 +1471,7 @@ static int noModo(int m, const CatItem *ci, int i) {
 // 1 quando um item do catalogo ja CONTADO e o mesmo titulo que `id`. Olha os
 // contados, e nao so os de `filtro`: o seletor de tipo esconde alguns, e o
 // contador do modo tambem nao pode contar o mesmo titulo duas vezes.
-static int contados[CAT_MAX];
+static int contados[CAT_CAP_MAX];
 static int nContados;
 #include "bibliotecaids.h"
 
@@ -1555,7 +1555,7 @@ static int bibOrigemAceitaVistosFora(void) {
 }
 static int contarModo(int m) {
   int n = cat_n(), total = 0, anoAtual = bibAnoAtual();
-  if (n > CAT_MAX) n = CAT_MAX;
+  if (n > CAT_CAP_MAX) n = CAT_CAP_MAX;
   bibIdsLimpar();
   for (int i = 0; i < n; i++) {
     const CatItem *ci = cat_item(i);
@@ -1566,7 +1566,7 @@ static int contarModo(int m) {
     if (origem >= BIB_N_ORIG && (origem - BIB_N_ORIG >= nAddonOrigens ||
                                  strcmp(ci->origem, addonOrigens[origem - BIB_N_ORIG].id))) continue;
     if (bibIdJaContado(i)) continue;
-    if (nContados < CAT_MAX) contados[nContados++] = i;
+    if (nContados < CAT_CAP_MAX) contados[nContados++] = i;
     if (!bibFiltroOk(m, ci, anoAtual)) continue;
     total++;
   }
@@ -1630,7 +1630,7 @@ static void reconstruirFonte(int novaFonte, int preservar) {
     struct tm tmv;
     if (gmtime_r(&agora, &tmv)) anoAtual = tmv.tm_year + 1900;
   }
-  if (n > CAT_MAX) n = CAT_MAX;
+  if (n > CAT_CAP_MAX) n = CAT_CAP_MAX;
   bibIdsMontar(n);
   bibFiltrarVistosFora(anoAtual);
   memset(serverMembership, 0, sizeof serverMembership);
@@ -1725,7 +1725,7 @@ static void reconstruirFonte(int novaFonte, int preservar) {
     if (!daOrigem(bibOrigemBits(ci, modo))) continue;
     if (origem >= BIB_N_ORIG && (origem - BIB_N_ORIG >= nAddonOrigens || strcmp(ci->origem, addonOrigens[origem - BIB_N_ORIG].id))) continue;
     if (bibIdJaContado(i)) continue;
-    if (nContados < CAT_MAX) contados[nContados++] = i;
+    if (nContados < CAT_CAP_MAX) contados[nContados++] = i;
     totalModo++;
     if (esconderVistos && modo != MODO_ASSISTIDOS && cat_visto(ci)) continue;
     if (!bibGeneroOk(bibGeneroEfetivo(ci))) continue;   // Assistidos tambem tem Genero (prancha iL4d8)
@@ -1949,7 +1949,7 @@ int biblioteca_na_lista(int i) {
   const CatItem *c = cat_item(i);
   return c ? (c->naLista && (c->listaFontes & (1u << fonteSalvos))) || cat_imdb_na_lista_na_fonte(c->imdb, fonteSalvos) : 0;
 }
-int biblioteca_comprado(int i) { return (i >= 0 && i < CAT_MAX) ? comprado[i] : 0; }
+int biblioteca_comprado(int i) { return (i >= 0 && i < CAT_CAP_MAX) ? comprado[i] : 0; }
 void biblioteca_alternar_lista(int i) {
   // So remonta a lista. Quem vira a marca e cat_definir_na_lista, no mesmo
   // ponto que fala com o Trakt (app.c) — ter DOIS donos do mesmo estado era o
@@ -3861,7 +3861,7 @@ static void bibSourceBadges(const CatItem *ci, GfxRect card, float a) {
   }
   const char *logos[] = { "deploy/app/art/marcas/plex.png", "deploy/app/art/marcas/jellyfin.png", "deploy/app/art/marcas/emby.png" };
   int membership = 0;
-  if (serverContains) for (int i = 0; i < cat_n() && i < CAT_MAX; i++) {
+  if (serverContains) for (int i = 0; i < cat_n() && i < CAT_CAP_MAX; i++) {
     const CatItem *stored = cat_item(i);
     if (stored && !strcmp(stored->imdb, ci->imdb)) { membership = serverMembership[i]; break; }
   }
@@ -4174,7 +4174,7 @@ static int bibSourceBadgesCont(const CatItem *ci) {
   if (ci->origem[0] && strcmp(ci->origem, "plex") && strcmp(ci->origem, "jellyfin")
       && strcmp(ci->origem, "emby")) n++;
   if (serverContains)
-    for (int i = 0; i < cat_n() && i < CAT_MAX; i++) {
+    for (int i = 0; i < cat_n() && i < CAT_CAP_MAX; i++) {
       const CatItem *stored = cat_item(i);
       if (stored && !strcmp(stored->imdb, ci->imdb)) {
         for (int p = 0; p < 3; p++) if (serverContains(ci, p)) membership |= 1 << p;

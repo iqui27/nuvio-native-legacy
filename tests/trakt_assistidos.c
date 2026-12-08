@@ -99,6 +99,65 @@ static void focarCelula(int i) {
   foco.fileira = gradeIni() + i / nc;
   foco.coluna = i % nc;
 }
+static int abrirCelulaComOk(int i) {
+  SDL_Event ev;
+  int idx = -1;
+  focarCelula(i);
+  memset(&ev, 0, sizeof ev);
+  ev.type = SDL_KEYDOWN;
+  ev.key.keysym.sym = SDLK_RETURN;
+  biblioteca_evento_(&ev);
+  ev.type = SDL_KEYUP;
+  biblioteca_evento_(&ev);
+  assert(biblioteca_pediu_abrir(&idx));
+  return idx;
+}
+static void abrirDetalheIndice(int idx) {
+  const CatItem *ci = cat_item(idx);
+  HomeItem hi;
+  assert(ci);
+  memset(&hi, 0, sizeof hi);
+  hi.indice = idx;
+  hi.arte = ci->poster[0] ? ci->poster : ci->backdrop;
+  hi.titulo = ci->titulo;
+  hi.genero = ci->genero;
+  hi.meta = ci->meta;
+  detail_abrir(&hi);
+  assert(detail_aberto());
+  assert(detail_indice() == idx);
+}
+static void voltarDetalhe(void) {
+  SDL_Event ev;
+  memset(&ev, 0, sizeof ev);
+  ev.type = SDL_KEYDOWN;
+  ev.key.keysym.sym = SDLK_ESCAPE;
+  detail_evento(&ev);
+  ev.type = SDL_KEYUP;
+  detail_evento(&ev);
+  detail_atualizar(0.016f, SDL_GetTicks());
+  assert(!detail_aberto());
+}
+static void assertOriginaisAcessiveis(int extras) {
+  assert(cat_n() == CAT_MAX + extras);
+  for (int i = 0; i < CAT_MAX; i++) {
+    char esperado[32];
+    const CatItem *ci;
+    snprintf(esperado, sizeof esperado, "tt9%05d", i);
+    ci = cat_item(i);
+    assert(ci && !strcmp(ci->imdb, esperado));
+  }
+}
+static void assertFileirasInteiras(void) {
+  int total = 0;
+  assert(cat_n_fileiras() == CAT_FIL_MAX);
+  for (int r = 0; r < CAT_FIL_MAX; r++) {
+    const CatFileira *f = cat_fileira(r);
+    assert(f);
+    total += f->n;
+  }
+  assert(total == CAT_MAX);
+  assert(cat_fileira(CAT_FIL_MAX - 1)->n == CAT_MAX / CAT_FIL_MAX);
+}
 static void assertFocoEm(const char *id) {
   int i = celulaEmFoco();
   CatItem tmp;
@@ -129,6 +188,7 @@ static int ocorrencias(const char *id, const char *titulo) {
 }
 int main(void) {
   const char *cab[] = {NULL};
+  assert(SDL_Init(SDL_INIT_TIMER) == 0);
   abrirPerfil(1);
   publicar(sobreposto, "Ficha da descoberta");
   assert(cat_indice_por_imdb(filme) < 0);
@@ -209,23 +269,67 @@ int main(void) {
   reconstruirFonte(0, 1);
   celulaCompleta = celulaPorId(completa);
   assert(celulaCompleta >= 0);
-  int idxCheio = indiceDaCelula(celulaCompleta);
+  int idxCheio = abrirCelulaComOk(celulaCompleta);
   const CatItem *aberto = cat_item(idxCheio);
-  assert(idxCheio >= 0 && cat_n() == CAT_MAX);
+  assert(idxCheio == CAT_MAX && cat_n() == CAT_MAX + 1);
   assert(aberto && !strcmp(aberto->imdb, completa));
+  assertOriginaisAcessiveis(1);
 
-  // Quando até a última posição pertence a uma fileira, a substituição encurta
-  // a janela em vez de deixar o título importado herdar a fileira da vítima.
+  // A ficha real abre nesse índice. A lista sintética já está publicada para
+  // que o carregador de episódios não precise de rede no ensaio offline.
+  { CatEp ep = {0};
+    ep.temporada = ep.episodio = 1;
+    snprintf(ep.nome, sizeof ep.nome, "Episódio sintético");
+    cat_definir_episodios(idxCheio, &ep, 1);
+    assert(cat_n_episodios(idxCheio) == 1);
+    assert(cat_episodio(idxCheio, 0) && cat_episodio(idxCheio, 0)->episodio == 1); }
+  abrirDetalheIndice(idxCheio);
+  voltarDetalhe();
+
+  // Voltar da ficha e deixar a grade se reconstruir não altera o catálogo.
+  // O item passa da projeção Trakt para a entrada real sem duplicar; repetir
+  // o OK reabre o mesmo índice manual em vez de acrescentar ou expulsar alguém.
+  reconstruirFonte(0, 1);
+  assert(ocorrencias(completa, NULL) == 1);
+  celulaCompleta = celulaPorId(completa);
+  assert(celulaCompleta >= 0);
+  assert(abrirCelulaComOk(celulaCompleta) == idxCheio);
+  abrirDetalheIndice(idxCheio);
+  voltarDetalhe();
+  assert(cat_n() == CAT_MAX + 1);
+  assertOriginaisAcessiveis(1);
+
+  // Com até a última posição em fileiras, a cauda manual continua fora das
+  // janelas: as 2.000 referências originais e os limites das fileiras ficam
+  // byte a byte na mesma identidade de índice.
   publicarCheio(1);
   reconstruirFonte(0, 1);
   celulaCompleta = celulaPorId(completa);
   assert(celulaCompleta >= 0);
-  idxCheio = indiceDaCelula(celulaCompleta);
+  idxCheio = abrirCelulaComOk(celulaCompleta);
   aberto = cat_item(idxCheio);
-  assert(idxCheio >= 0 && cat_n() == CAT_MAX);
+  assert(idxCheio == CAT_MAX && cat_n() == CAT_MAX + 1);
   assert(aberto && !strcmp(aberto->imdb, completa));
-  assert(cat_fileira(CAT_FIL_MAX - 1) && cat_fileira(CAT_FIL_MAX - 1)->n == CAT_MAX / CAT_FIL_MAX - 1);
-  puts("caso abrir importado no limite CAT_MAX: PASS");
+  assertOriginaisAcessiveis(1);
+  assertFileirasInteiras();
+  { CatEp ep = {0};
+    ep.temporada = ep.episodio = 1;
+    snprintf(ep.nome, sizeof ep.nome, "Episódio sintético");
+    cat_definir_episodios(idxCheio, &ep, 1); }
+  abrirDetalheIndice(idxCheio);
+  voltarDetalhe();
+  reconstruirFonte(0, 1);
+  assert(ocorrencias(completa, NULL) == 1);
+  celulaCompleta = celulaPorId(completa);
+  assert(celulaCompleta >= 0);
+  assert(abrirCelulaComOk(celulaCompleta) == idxCheio);
+  abrirDetalheIndice(idxCheio);
+  voltarDetalhe();
+  assertOriginaisAcessiveis(1);
+  assertFileirasInteiras();
+  assert(cat_n_episodios(idxCheio) == 1);
+  assert(cat_episodio(idxCheio, 0) && cat_episodio(idxCheio, 0)->episodio == 1);
+  puts("caso abrir-voltar-repetir importado no limite CAT_MAX sem expulsão: PASS");
 
   catalogoVazio();
   FilmesVistos resposta = {0};

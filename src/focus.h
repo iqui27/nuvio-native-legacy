@@ -11,11 +11,11 @@
 // 30 linhas x 6 = 180 titulos navegaveis, e na exibicao de lista (1 coluna) so
 // 30. O que passasse disso existia no contador e nunca aparecia na tela — a
 // outra metade do issue do Owlphibia29. 700 linhas cobrem a grade inteira da
-// Biblioteca (CAT_MAX + SALVOS_MAX = 4000 titulos / 6). A home tem teto proprio
+// Biblioteca (CAT_CAP_MAX + SALVOS_MAX = 4064 titulos / 6). A home tem teto proprio
 // (MAX_FIL, 32) e a busca tambem (BU_MAX_FILEIRAS), entao isto so custa memoria:
 // ~5,6 KB por Foco, e ha cinco no app.
 // ANDROID: CAT_MAX la e 8000 (fileiras ilimitadas), e a grade precisa de
-// (8000 + 2000) / 6 = 1667 linhas. ~13,6 KB por Foco, nunca na pilha.
+// (8064 + 2000) / 6 = 1678 linhas. ~13,6 KB por Foco, nunca na pilha.
 #ifdef NV_ANDROID
 #define FOCUS_MAX_FILEIRAS 1700
 #else

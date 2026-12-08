@@ -1,9 +1,9 @@
 // Title IDs are canonicalized once per rebuild; counters reuse integer slots.
 #ifndef NV_BIBLIOTECAIDS_H
 #define NV_BIBLIOTECAIDS_H
-#define BIB_ID_SLOTS (CAT_MAX * 4 + 1)
+#define BIB_ID_SLOTS (CAT_CAP_MAX * 4 + 1)
 static struct { char id[64]; unsigned seen, addons; } bibIds[BIB_ID_SLOTS];
-static int bibSlot[CAT_MAX];
+static int bibSlot[CAT_CAP_MAX];
 static unsigned bibSeen;
 static unsigned bibIdSlot(const char *id) {
   char key[64]; salvos_id_titulo(id, key, sizeof key);

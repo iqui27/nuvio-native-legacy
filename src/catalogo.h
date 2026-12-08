@@ -31,6 +31,13 @@
 #else
 #define CAT_MAX 2000
 #endif
+// CAT_MAX continua sendo o teto das fontes em lote. A cauda manual existe só
+// para uma abertura explícita de título fora do catálogo quando esse teto já
+// foi atingido: ela preserva os índices e os itens de rede, é transientemente
+// descartada na próxima troca inteira e fica fora das janelas de fileiras.
+// Cheia, a abertura é recusada em vez de expulsar qualquer título válido.
+#define CAT_FOLGA_MANUAL 64
+#define CAT_CAP_MAX (CAT_MAX + CAT_FOLGA_MANUAL)
 #define CAT_FONTE_TRAKT 1
 #define CAT_FONTE_SIMKL 2
 #define CAT_FONTE_NUVIO 4
