@@ -11006,7 +11006,8 @@ void app_desenhar(Uint32 agora) {
 #endif
       ) && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
     ilha_relogio_visivel(relogioCabe() && ajustes_relogio_ligado());
-    ilha_posicionar(tela==TELA_AJUSTES?3:detail_tem_servidores()?2:1);
+    ilha_posicionar(tela == TELA_AJUSTES ? 3 :
+                    (layout_tv_ativo() ? detail_aberto() : detail_tem_servidores()) ? 2 : 1);
     // O painel de Salvos que nasceu da pilula recolhe para ela (o retangulo
     // do quadro anterior) e, enquanto esta na tela, a cobre.
     { float ix = 0, iy = 0, iw = 0, ih = 0;
@@ -11015,7 +11016,8 @@ void app_desenhar(Uint32 agora) {
     // O CARTAO DA ATUALIZACAO e a pilula crescida (atualizacao.c): enquanto
     // ele esta na tela, ela fica por baixo, medindo, sem se desenhar.
     ilha_coberta(spainel_visivel() || atualizacao_cobre_ilha() ||
-                 (detail_aberto() && detail_cobre_ilha()));
+                 (detail_aberto() && detail_cobre_ilha()) ||
+                 (layout_tv_ativo() && (ctx_aberto() || teclado_aberto() || avisos_aberto())));
 #ifdef NV_TOUCH_UI
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());
 #endif

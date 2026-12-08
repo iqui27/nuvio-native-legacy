@@ -1,6 +1,7 @@
 // Acao feita na ilha — ver ilhaacao.h.
 #include "ilhaacao.h"
 #include "ilha.h"
+#include "layout.h"
 #include "idioma.h"
 #include "tex_cache.h"
 #include <stdio.h>
@@ -30,6 +31,11 @@ void ilhaacao_feita(const IlhaAcao *a) {
   snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Feito"));
   snprintf(m.titulo, sizeof m.titulo, "%s", a->titulo && a->titulo[0] ? a->titulo : a->frase);
   if (a->titulo && a->titulo[0]) snprintf(m.linha, sizeof m.linha, "%s", a->frase);
+  if (layout_tv_ativo()) {
+    m.kicker[0] = m.linha[0] = 0;
+    snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Feito"));
+    snprintf(m.texto, sizeof m.texto, "%s", a->frase);
+  }
   if (a->onde) snprintf(m.nota, sizeof m.nota, "%s", a->onde);
   if (a->arte && a->arte[0] && !tex_falhou(a->arte)) {
     snprintf(m.arte, sizeof m.arte, "%s", a->arte);
@@ -53,5 +59,5 @@ void ilhaacao_botao(int botao) {
     fn(c);
     free(c);
     ilha_acao("aj_rotate-cw", i18n("Desfeito"), ILHA_INFO, NULL, NULL, NULL);
-  }
+  } else if (layout_tv_ativo()) ilhaacao_abrir_sessao();
 }

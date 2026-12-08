@@ -6,6 +6,7 @@
 #include "central.h"
 #include "horafmt.h"
 #include "plrilha.h"
+#include "ilha.h"
 #include "tela21.h"
 #include "plrui.h"
 #include "ajustes.h"
@@ -25,14 +26,14 @@
 #include <time.h>
 
 // A mola da ilha (ilha.c, ILHA_MOLA_W/Z; o Spotlight usa a mesma, SP_MOLA).
-#define MOLA_W 10.0f
-#define MOLA_Z 0.72f
+#define MOLA_W NV_MOTION_ISLAND_PILL_W
+#define MOLA_Z NV_MOTION_ISLAND_PILL_Z
 // Mesma margem e mesmo topo da ilha da Home (dono, 12/10: simetrica com os
 // selos do lado oposto em player.c, que seguem a mesma margem).
 #define X_ESQ   NV_ILHA_MARGEM_D
 #define Y_TOPO  NV_ILHA_Y
-#define CAB_H   64.0f      // cabecalho do corpo = a pilula aberta
-#define PIL_H   56.0f
+#define CAB_H   NV_ILHA_H_ABERTA // cabeçalho do corpo = a pílula aberta
+#define PIL_H   (CAB_H - NV_SP_IN_BADGE)
 #define RAIO_CORPO 36.0f
 // A frase do aviso no player: mais larga que a da ilha de fora (760), porque
 // os avisos de fonte do player sao frases inteiras e nao ha nada ao lado.
@@ -173,7 +174,7 @@ static float montar(const PlrIlhaPedido *p, Linha *L) {
   L->temIcone = p && p->icone;
   L->temTxt = p && p->texto;
   L->temFim = (!p || !p->semFim) && fim[0];
-  L->hora = txt_linha(TXT_ILHA_NOME, h, 243, 242, 239, 255);
+  L->hora = txt_linha(TXT_ILHA_NOME, h, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
   if (L->temIcone) w += 24.0f + 12.0f;
   if (p && p->respira) w += 10.0f + 14.0f;
   if (L->temTxt) {
@@ -185,7 +186,8 @@ static float montar(const PlrIlhaPedido *p, Linha *L) {
   if (L->temTxt || (p && p->pontos > 0)) w += 1.0f + 12.0f;   // separador
   w += (float)L->hora.w;
   if (L->temFim) {
-    L->fim = txt_linha(TXT_G19M, fim, 243, 242, 239, 153);
+    L->fim = layout_tv_ativo() ? txt_linha(TXT_G19M, fim, GFX_TOK_BYTES(NV_C_TEXT_SECONDARY), 255)
+                              : txt_linha(TXT_G19M, fim, 243, 242, 239, 153);
     w += 12.0f + 1.0f + 12.0f + (float)L->fim.w;
   }
   if (velCent != VEL_NORMAL) {
@@ -236,6 +238,7 @@ static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float
     for (i = 0; i < p->pontos; i++) {
       GfxRect d = { x, yc - 4.0f, 8.0f, 8.0f };
       if (i == p->ponto) gfx_cor(d, 0.5f, ar, ag, ab, a);
+      else if (layout_tv_ativo()) gfx_cor(d, 0.5f, GFX_TOK_RGB(NV_C_TEXT_MUTED), GFX_TOK_A(NV_C_TEXT_MUTED) * a);
       else gfx_cor(d, 0.5f, 1, 1, 1, 0.25f * a);
       x += 8.0f + 7.0f;
     }
@@ -399,7 +402,9 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     // ele mesmo, na camada da folha, quando a ilha o chama abaixo.
     if (p->ponteiroOk && !corpo && A > 0.99f && fabsf(W - alvoW) < 1.0f && fabsf(H - alvoH) < 1.0f)
       ponteiro_alvo(R.x, R.y, R.w, R.h, p->ponteiroOk, NULL, 0, 0);
-    if (temUlt && ult.video) plrui_material_video(R, raioPx, A);
+    if (layout_tv_ativo() && !ajustes_vidro() && !temUlt)
+      ilha_material_solido(R, raioPx / R.h, 0.0f, A);
+    else if (temUlt && ult.video) plrui_material_video(R, raioPx, A);
     else plrui_material_s(R, raioPx, (temUlt ? ult.modal : 0), A, temUlt ? ult.semSombra : 0);
     central_segurar_desenhar(R, raioPx / (R.h > 1.0f ? R.h : 1.0f), A, agora);
     gfx_recorte(R.x, R.y, R.w, R.h);

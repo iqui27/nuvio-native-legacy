@@ -236,6 +236,8 @@ void ilha_ancorar(float x, float y, int daDireita);
 void ilha_posicionar(int guia);
 
 void ilha_desenhar(Uint32 agora);
+// Material sólido da Ilha de TV. Raio em fração da altura e expansão de 0 a 1.
+void ilha_material_solido(GfxRect r, float raio, float expansao, float a);
 // 1 quando ha aviso ou atividade aberta (o relogio sozinho nao conta).
 int  ilha_ocupada(void);
 
