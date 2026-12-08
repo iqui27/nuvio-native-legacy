@@ -12,9 +12,10 @@ import kotlin.math.max
 /** Media3 PCM order: LFE is omitted; center and matching surrounds reach both outputs. */
 internal object StereoDownmixMatrix {
     fun coefficients(channels: Int): FloatArray {
-        require(channels in 1..8)
-        if (channels == 1) return floatArrayOf(1f, 1f)
-        if (channels == 2) return floatArrayOf(1f, 0f, 0f, 1f)
+        // AudioProcessor receives a channel count, not the input channel mask. Only
+        // the standard 5.1/7.1 orders are safe to infer from that count; ambiguous
+        // layouts such as 4.0 versus quad must pass through unchanged.
+        require(channels == 6 || channels == 8)
 
         val surround = 0.70710677f
         val matrix = FloatArray(channels * 2)
@@ -25,35 +26,15 @@ internal object StereoDownmixMatrix {
 
         channel(0, 1f, 0f)
         channel(1, 0f, 1f)
-        when (channels) {
-            3 -> channel(2, surround, surround)
-            4 -> {
-                channel(2, surround, 0f)
-                channel(3, 0f, surround)
-            }
-            5 -> {
-                channel(2, surround, surround)
-                channel(3, surround, 0f)
-                channel(4, 0f, surround)
-            }
-            6 -> {
-                channel(2, surround, surround)
-                channel(4, surround, 0f)
-                channel(5, 0f, surround)
-            }
-            7 -> {
-                channel(2, surround, surround)
-                channel(4, 0.5f, 0.5f)
-                channel(5, surround, 0f)
-                channel(6, 0f, surround)
-            }
-            8 -> {
-                channel(2, surround, surround)
-                channel(4, surround, 0f)
-                channel(5, 0f, surround)
-                channel(6, surround, 0f)
-                channel(7, 0f, surround)
-            }
+        channel(2, surround, surround)
+        if (channels == 6) {
+            channel(4, surround, 0f)
+            channel(5, 0f, surround)
+        } else {
+            channel(4, surround, 0f)
+            channel(5, 0f, surround)
+            channel(6, surround, 0f)
+            channel(7, 0f, surround)
         }
 
         var left = 0f
@@ -67,20 +48,19 @@ internal object StereoDownmixMatrix {
     }
 }
 
-/** PCM16 processor with a fixed matrix table for supported channel counts. */
+/** PCM16 processor with fixed matrices only where the channel order is unambiguous enough. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal class StereoDownmixProcessor : BaseAudioProcessor() {
-    private val matrices = Array<ChannelMixingMatrix?>(9) { channels ->
-        if (channels == 0) null
-        else ChannelMixingMatrix(channels, 2, StereoDownmixMatrix.coefficients(channels))
-    }
+    private val matrices = mapOf(
+        6 to ChannelMixingMatrix(6, 2, StereoDownmixMatrix.coefficients(6)),
+        8 to ChannelMixingMatrix(8, 2, StereoDownmixMatrix.coefficients(8)),
+    )
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount !in 1..8) {
-            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
-        }
-        val matrix = checkNotNull(matrices[inputAudioFormat.channelCount])
-        return if (matrix.isIdentity) AudioProcessor.AudioFormat.NOT_SET
+        val matrix = if (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT)
+            matrices[inputAudioFormat.channelCount]
+        else null
+        return if (matrix == null || matrix.isIdentity) AudioProcessor.AudioFormat.NOT_SET
         else AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT)
     }
 

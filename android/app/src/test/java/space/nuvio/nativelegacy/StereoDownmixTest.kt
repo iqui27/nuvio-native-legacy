@@ -4,6 +4,7 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
@@ -60,8 +61,8 @@ class StereoDownmixTest {
         assertArrayEquals(shortArrayOf(0, 0), mix(0, 0, 0, 10_000, 0, 0))
     }
 
-    @Test fun allSupportedLayoutsHaveHeadroomAndStereoIsIdentity() {
-        for (channels in 1..8) {
+    @Test fun standardSurroundLayoutsHaveHeadroom() {
+        for (channels in listOf(6, 8)) {
             val coefficients = StereoDownmixMatrix.coefficients(channels)
             for (side in 0..1) {
                 var total = 0f
@@ -73,7 +74,26 @@ class StereoDownmixTest {
                 assertTrue(total <= 1.000001f)
             }
         }
-        assertArrayEquals(floatArrayOf(1f, 0f, 0f, 1f), StereoDownmixMatrix.coefficients(2), 0f)
+    }
+
+    @Test fun ambiguousOrUnsupportedLayoutsPassThroughWithoutFailingPlayback() {
+        for (channels in listOf(1, 2, 3, 4, 5, 7, 9)) {
+            val processor = stereoDownmixProcessor()
+            assertEquals(
+                AudioProcessor.AudioFormat.NOT_SET,
+                processor.configure(AudioProcessor.AudioFormat(48_000, channels, C.ENCODING_PCM_16BIT)),
+            )
+            assertFalse(processor.isActive)
+        }
+    }
+
+    @Test fun nonPcm16PassesThroughWithoutFailingPlayback() {
+        val processor = stereoDownmixProcessor()
+        assertEquals(
+            AudioProcessor.AudioFormat.NOT_SET,
+            processor.configure(AudioProcessor.AudioFormat(48_000, 6, C.ENCODING_PCM_FLOAT)),
+        )
+        assertFalse(processor.isActive)
     }
 
     @Test fun fullScaleSurroundDoesNotWrapOrClip() {
