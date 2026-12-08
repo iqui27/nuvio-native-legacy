@@ -41,6 +41,7 @@ void sessao_iniciar(void);
 
 SesEstado   sessao_estado(void);
 int         sessao_logada(void);          // 1 so com sessao de USUARIO
+int         sessao_convidado(void);       // 1 so com sessao convidado D65 ativa
 const char *sessao_codigo(void);          // codigo a exibir; "" fora do fluxo
 const char *sessao_url_login(void);       // URL a exibir
 const char *sessao_erro(void);            // ultima falha, para a tela mostrar

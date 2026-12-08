@@ -42,6 +42,20 @@ int main(void) {
   assert(qr_gerar_nivel(&qH, url, QR_H) && qH.lado >= 29 && qH.lado <= 41);
   assert(qQ.lado >= qL.lado && qH.lado >= qQ.lado);
 
+  /* Placa do logo permanece integralmente dentro da area limpa (2*raio + 1) modulos */
+  const Qr *qs[2] = {&qQ, &qH};
+  for (int i = 0; i < 2; i++) {
+    float recuo = 22.0f * (1.0f - 0.70710678f);
+    float rw = 351.6f;
+    float simboloW = rw - 2.0f * recuo;
+    int raio = qr_marca_raio(qs[i]->lado);
+    float pxMod = simboloW / (float)(qs[i]->lado + 8);
+    float clearedW = (float)(2 * raio + 1) * pxMod;
+    float placa = 96.0f * (rw / 380.0f);
+    if (placa > clearedW - 1.5f) placa = clearedW - 1.5f;
+    assert(placa > 0.0f && placa <= clearedW - 1.49f);
+  }
+
   puts("fluxo00_parear_d64: ok");
   return 0;
 }

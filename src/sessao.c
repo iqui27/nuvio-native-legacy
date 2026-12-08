@@ -1218,6 +1218,13 @@ int sessao_logada(void) {
   pthread_mutex_unlock(&tokTrava);
   return r;
 }
+int sessao_convidado(void) {
+  int r;
+  pthread_mutex_lock(&tokTrava);
+  r = acesso[0] != 0 && anonima && estado == SES_CONVIDADO;
+  pthread_mutex_unlock(&tokTrava);
+  return r;
+}
 const char *sessao_codigo(void)   { return codigo; }
 const char *sessao_url_login(void){ return urlLogin; }
 const char *sessao_erro(void)     { return erro; }

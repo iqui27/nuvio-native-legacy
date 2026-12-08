@@ -13,7 +13,8 @@ saida="$(cd "$saida" && pwd)"
 
 # 1) Testes unitarios rapidos de Fluxo 00 (Lote 1 logica + D64/QR)
 bash tests/fluxo00_lote1.sh
-cc -O1 -Isrc src/parear.c src/qr.c src/js.c tests/fluxo00_parear_d64.c -o "$saida/.d64_test"
+read -r -a host_cf <<< "${FAROL_SHOT_CFLAGS:-}"
+cc -O1 ${host_cf[@]+"${host_cf[@]}"} -Isrc src/parear.c src/qr.c src/js.c tests/fluxo00_parear_d64.c -o "$saida/.d64_test"
 "$saida/.d64_test"
 rm -f "$saida/.d64_test"
 
@@ -31,6 +32,7 @@ rodar_container() {
     -v "$ccache_dir":/cache/ccache \
     -w /work --user "$(id -u):$(id -g)" \
     -e LIBGL_ALWAYS_SOFTWARE=1 -e HOME=/tmp -e CCACHE_DIR=/cache/ccache \
+    -e FAROL_SHOT_CFLAGS="${FAROL_SHOT_CFLAGS:-}" \
     nuvio-build:2.1 bash -euo pipefail -c '
       unset SDL_VIDEODRIVER
       work=$(mktemp -d /tmp/nuvio-f00-5a7.XXXXXX)
@@ -41,6 +43,10 @@ rodar_container() {
       read -r -a lf <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2)"
       fl=(-O1 -g -Isrc -DAJUSTES_TESTE -DAVISOS_TESTE_ENVIO -DRESOLVER_TESTE
           -Wno-deprecated-declarations "${cf[@]}" -DNV_LINUX_DESKTOP)
+      if [ -n "${FAROL_SHOT_CFLAGS:-}" ]; then
+        read -r -a extra_cf <<< "$FAROL_SHOT_CFLAGS"
+        fl+=("${extra_cf[@]}")
+      fi
       libs=("${lf[@]}" -lz -pthread -lm -ldl)
       ls src/*.c src/dts/*.c | grep -v "/main\.c$" > "$work/fontes"
       export objdir="$work/obj"
@@ -55,7 +61,7 @@ rodar_container() {
       python3 - /lotes /saida "'"$sha"'" <<'\''PY'\''
 import hashlib, json, sys
 from pathlib import Path
-from PIL import Image, ImageDraw
+from PIL import Image
 
 lotes = Path(sys.argv[1])
 saida = Path(sys.argv[2])
@@ -98,16 +104,12 @@ for lote, st, sid, ref_path in specs:
     # Verifica safe zone (nenhum texto/CTA brilhante abaixo de y=1032)
     safe_max = max(hi for (_, hi) in im_app.crop((0, 1033, 1920, 1080)).getextrema())
     assert safe_max <= 64, f"{app_path} violou safe zone y>1032 (max_rgb={safe_max})"
-    bar = 44
-    lado = Image.new("RGB", (1920 * 2, 1080 + bar), (16, 17, 20))
-    draw = ImageDraw.Draw(lado)
-    draw.text((20, 14), f"PENCIL [{lote}] {sid} ({st})", fill=(243, 242, 239))
-    draw.text((1940, 14), f"APP {sha[:9]} {sid} ({st})", fill=(243, 242, 239))
-    lado.paste(im_ref, (0, bar))
-    lado.paste(im_app, (1920, bar))
+    lado = Image.new("RGB", (1920 * 2, 1080), (16, 17, 20))
+    lado.paste(im_ref, (0, 0))
+    lado.paste(im_app, (1920, 0))
     lado_path = saida / "lado" / f"{sid}-{st}.png"
     lado.save(lado_path)
-    thumbs.append(lado.resize((960, 281)))
+    thumbs.append(lado.resize((960, 270)))
     pares_lines.append(f"{lote} | {st} | {sid} | {ref_path.name} | app/{app_path.name} | lado/{lado_path.name}")
 
 (saida / "pares.txt").write_text("\n".join(pares_lines) + "\n", encoding="utf-8")

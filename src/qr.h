@@ -39,4 +39,11 @@ static inline int qr_modulo(const Qr *q, int x, int y) {
   return q->m[y * q->lado + x];
 }
 
+// Raio da area central limpa para a placa da marca (nivel Q/H cobre >=25%).
+static inline int qr_marca_raio(int lado) {
+  if (lado >= 37) return 5;
+  if (lado >= 29) return 4;
+  return 3;
+}
+
 #endif

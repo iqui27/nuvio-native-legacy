@@ -1471,7 +1471,11 @@ static void d64Papel(GfxRect r, int escaneado) {
   gfx_rect(simbolo, texQr, GFX_SNAP, 0, 0, 0, 0, 1, 1, 1, escaneado ? 0.12f : 1);
   if (!escaneado && lgQr.marca && lgQr.q.lado >= 29) {
     float esc = r.w / LG_QR_MOLDURA;
-    float placa = 96.0f * esc, lado = 64.0f * esc;
+    int raio = qr_marca_raio(lgQr.q.lado);
+    float pxMod = simbolo.w / (float)(lgQr.q.lado + 8);
+    float maxPlaca = fmaxf(0.0f, (float)(2 * raio + 1) * pxMod - 1.5f);
+    float placa = fminf(96.0f * esc, maxPlaca);
+    float lado = fminf(64.0f * esc, placa * 0.72f);
     GfxRect fundoLogo = {r.x + (r.w - placa) * 0.5f, r.y + (r.h - placa) * 0.5f, placa, placa};
     GfxRect logo = {r.x + (r.w - lado) * 0.5f, r.y + (r.h - lado) * 0.5f, lado, lado};
     corRet(fundoLogo, NV_R_TILE * esc, NV_C_QR_PAPER, 1);
@@ -1711,7 +1715,7 @@ static void loginConteudo(int visual) {
 void login_desenhar(Uint32 agora) {
   int red = ajustes_animacoes_reduzidas();
   int visual = telaMotion >= 0 ? telaMotion : (int)vista();
-  int acentoAnterior = ajustes_acento_entrada(1);
+  int acentoAnterior = ajustes_acento_entrada(AJ_ACENTO_ENTRADA_CONTRASTE);
   float grupo = gfx_opacidade_grupo;
   desenharArte();
   ponteiro_camada();

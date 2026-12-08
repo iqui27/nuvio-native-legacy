@@ -650,6 +650,9 @@ static void capturarL5Comecar(void) {
   quadroComecar(1.0f / 60.0f);
   salvarPngModo("comecar-3-acompanhar", "Continue", 1);
 
+  comecar_teste_nome("");
+  ct.pularAbertura = 1;
+  comecar_teste_estado(&ct);
   comecar_teste_ir(3, -1);
   for (int i = 0; i < 59; i++) passoComecar(1.0f / 60.0f);
   quadroComecar(1.0f / 60.0f);
@@ -823,6 +826,25 @@ static void capturarL7(void) {
   teclaLogin(SDLK_DOWN);
   teclaLogin(SDLK_RETURN);
   check(login_upgrade_dispensado() == 1, "L7", "Not now dispensa upgrade");
+
+  /* D65 conclusao de convidado em modo LG_CONVIDADO libera login_convidado_concluido() */
+  t = baseLogin(SES_AGUARDANDO);
+  t.codigoD64 = "KQTR-4817";
+  t.d64Restante = 300;
+  t.convidado = 1;
+  login_teste_estado(&t);
+  login_iniciar();
+  passoLogin(1.0f / 60.0f);
+  teclaLogin(SDLK_DOWN);
+  passoLogin(1.0f / 60.0f);
+  teclaLogin(SDLK_RETURN);
+  passoLogin(1.0f / 60.0f);
+  teclaLogin(SDLK_RETURN);
+  passoLogin(1.0f / 60.0f);
+  t.estado = SES_CONVIDADO;
+  login_teste_estado(&t);
+  for (int i = 0; i < 60; i++) passoLogin(1.0f / 60.0f);
+  check(login_convidado_concluido() == 1, "L7", "D65 conclui sessao convidado apos saida");
 }
 
 int main(int argc, char **argv) {

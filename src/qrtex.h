@@ -14,7 +14,7 @@ static inline int qr_textura_q_marca(GLuint *tex, const Qr *qp, int marca) {
   unsigned char *px;
   if (q.lado <= 0) return 0;
   lado = q.lado + 2 * 4;
-  int centro = q.lado / 2, raioMarca = q.lado >= 29 ? 4 : 3;
+  int centro = q.lado / 2, raioMarca = qr_marca_raio(q.lado);
   px = (unsigned char *)malloc((size_t)lado * lado * 3);
   if (!px) return 0;
   memset(px, 255, (size_t)lado * lado * 3);   // fundo claro, inclusive a margem
