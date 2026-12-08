@@ -846,7 +846,7 @@ static void triLinhaUtil(GfxRect r, float f, float a, const char *icone, const c
     // ("Colors and..."). O título tem prioridade: o valor só usa o que sobra
     // depois do rótulo inteiro, e é ele quem elide.
     float tx0 = r.x + (icone ? 62.0f : 22.0f);
-    float titW = (float)txt_largura(TXT_V2_LN, titulo);
+    float titW = (float)txt_largura(AJ_TEXTO(TXT_V2_LN), titulo);
     float capV = xd - tx0 - titW - 26.0f;
     float capMax = r.w * 0.4f;
     if (capV > capMax) capV = capMax;
