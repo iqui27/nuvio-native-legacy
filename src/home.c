@@ -547,6 +547,7 @@ static float animFoco[MAX_FIL][MAX_CARDS];
 // reduzido nao salta: troca por fade de $motion-fade-reduced-ms
 // (efeitos-fundo.md, "Com movimento reduzido").
 static float m6BriA[MAX_FIL][MAX_CARDS];
+static float m6DinHeroRedA = 1.0f;
 // O TITULO DA FILEIRA acende (branco) quando a fileira e a focada e volta ao
 // cinza secundario quando nao e (dono, 14/10: "quando a fileira nao tiver
 // focada deixar o titulo da fileira em cinza") — a mesma mola do foco do card.
@@ -749,10 +750,11 @@ static int palcoMostra = -1, palcoAnterior = -1;
 static CatItem palcoItens[2]; // displayed and outgoing; URLs keep their cache entries warm
 static float palcoItemA = 1.0f;
 static int dinPalcoSplit(void) {
-  return ajustes_home_layout() == HOME_LAYOUT_DINAMICA && !focoHero &&
-         foco.fileira >= 0 && foco.fileira < nFileiras &&
-         (fileiras[foco.fileira].tipo == FILEIRA_PALCO ||
-          fileiras[foco.fileira].tipo == FILEIRA_HEROI_DIVIDIDO);
+  // FLUXO 01 · M6 (Dinâmica): o Palco e o Herói dividido passam a ser fileiras
+  // M6 como as demais — cartões sobre o fundo neutro com a luz da arte, nunca
+  // o modo "split" que escondia as fileiras atrás da arte em tela cheia.
+  // Na Moderna o palco de fundo segue como sempre foi (palcoFundoDestino).
+  return 0;
 }
 static int palcoFundoDestino(void) {
   if (dinPalcoSplit() && fileiras[foco.fileira].tipo == FILEIRA_HEROI_DIVIDIDO) return PALCO_ARTE;
@@ -1284,6 +1286,8 @@ static float m6SobeFim(void) {
 static M6Estilo m6EstiloFil(int r) {
   const Fileira *f = &fileiras[r];
   if (m6_dinamica()) {
+    if (f->tipo == FILEIRA_HEROI) return M6_HEROI;
+    if (f->tipo == FILEIRA_HEROI_DIVIDIDO) return M6_DIVIDIDO;
     if (f->tipo == FILEIRA_DESTAQUE) return M6_DESTAQUE;
     if (f->tipo == FILEIRA_LARGA) return M6_PAIS_L;
     if (f->tipo == FILEIRA_DESTAQUE_QUADRADO) {
@@ -2213,6 +2217,10 @@ static float escalaFil(int r) {
 static int m6FileiraAtiva(int r) {
   if (!m6_ativo()) return 0;
   TipoFileira t = fileiras[r].tipo;
+  // O Herói e o Herói dividido viram fileiras M6 só na Dinâmica (o catálogo
+  // rSH1B é dela); na Moderna e no Padrão eles já viram Pôster na
+  // sincronização (m6TipoEfetivo). Palco e Ficha seguem no desenho clássico.
+  if (m6_dinamica() && (t == FILEIRA_HEROI || t == FILEIRA_HEROI_DIVIDIDO)) return 1;
   return t != FILEIRA_PALCO && t != FILEIRA_FICHA && t != FILEIRA_HEROI && t != FILEIRA_HEROI_DIVIDIDO;
 }
 static float larguraFil(int r) {
@@ -2246,7 +2254,14 @@ static float extraTipo(TipoFileira t) {
 static float alturaTotalFil(int r) {
   if (m6FileiraAtiva(r)) {
     if (fileiras[r].tipo == FILEIRA_SOCIAL) return m6_social_altura_total(m6_dinamica());
-    return m6MedFil(r).h + m6VaoFil(r);
+    float h = m6MedFil(r).h;
+    // Herói dividido: a fileira cobre o painel da ficha, mais alto que os
+    // pôsteres (756x372 sobre cartões de 212x322).
+    if (fileiras[r].tipo == FILEIRA_HEROI_DIVIDIDO) {
+      float ph = M6_DIV_PAINEL_H * m6EscalaFil(r);
+      if (ph > h) h = ph;
+    }
+    return h + m6VaoFil(r);
   }
   int rotulo = temRotulo(fileiras[r].tipo) ||
     (fileiras[r].tipo == FILEIRA_CATALOGOS && fileiras[r].estiloCol == FILEIRA_REDONDA);
@@ -2259,6 +2274,11 @@ static float alfaFileiraHome(int r, float y, float topo, float corte) {
   // passava de y 480 e apagava.
   if (m6_ativo()) topo -= m6SobeFim();
   float fade = anim_clamp((y - (topo - 80.0f)) / 80.0f, 0.0f, 1.0f);
+  if (m6_ativo() && !m6_dinamica()) {
+    float passoV = HOME_CAB_H + alturaTotalFil(r) + fileiraGap();
+    float alcance = fmaxf(passoV * 0.82f, 80.0f);
+    fade = anim_clamp((y - (topo - alcance)) / alcance, 0.0f, 1.0f);
+  }
   if (layoutHome() == HOME_LAYOUT_DINAMICA) {
     float meia = 0.5f * (HOME_CAB_H + alturaTotalFil(r));
     fade = anim_clamp((y + meia) / meia, 0.0f, 1.0f);
@@ -2303,7 +2323,11 @@ static float deslocamentoSlot(int r, int c) {
   const float passo = passoFil(r);
   if (m6_dinamica() && fileiras[r].tipo == FILEIRA_DESTAQUE && c > 0)
     return passo + (c - 1) * m6_medida(M6_RICO)->passo;
-  return c * passo;
+  float x = c * passo;
+  // Herói dividido M6: a fila de pôsteres começa depois do painel da ficha.
+  if (m6_dinamica() && fileiras[r].tipo == FILEIRA_HEROI_DIVIDIDO && m6FileiraAtiva(r))
+    x += M6_DIV_PAINEL_W * m6EscalaFil(r) + M6_DIV_VAO;
+  return x;
 }
 static float homeFileiraX(int r, int c) {
   return homeConteudoX() + deslocamentoSlot(r, c) - scrollX[r] + bordaX(r)
@@ -2395,13 +2419,22 @@ static float alvoScrollFil(int r, int col, float atual, float abre) {
     const float esc = m6EscalaFil(r);
     const int nCol = fileiras[r].n + (fileiras[r].verTudo ? 1 : 0);
     int k = m6_colunas_antes_de_rolar_escala(e, esc);
+    // Destaque grande: o 1o slot e o cartao largo (passo 707) e os demais
+    // Ricos (312). Na medida larga a conta generica fecha em k = 0 e rolaria
+    // a fileira ja no foco da coluna 1 — no xM67d o Destaque e os tres
+    // primeiros Ricos cabem inteiros sem rolagem.
+    if (m6_dinamica() && fileiras[r].tipo == FILEIRA_DESTAQUE) k = 3;
     // No fim, o segundo slot pode mostrar o foco e manter o anterior inteiro.
     if (k == 0 && col >= nCol - 1) {
       const M6Medida m = m6_medida_escala(e, esc);
       if (M6_X + m.passo + 0.5f * (m.w + m.fw) <= NV_TELA_W) k = 1;
     }
     (void)atual; (void)abre;
-    return col > k ? deslocamentoSlot(r, col - k) : 0.0f;
+    float alvoM6 = col > k ? deslocamentoSlot(r, col - k) : 0.0f;
+    // Herói dividido: o painel é fixo; a rolagem cobre só os pôsteres.
+    if (alvoM6 > 0.0f && fileiras[r].tipo == FILEIRA_HEROI_DIVIDIDO)
+      alvoM6 -= M6_DIV_PAINEL_W * esc + M6_DIV_VAO;
+    return alvoM6 < 0.0f ? 0.0f : alvoM6;
   }
   float esq   = (float)col * passo;
   // Cartao de dica nao focavel (acao: nada) mora na coluna 0: ao voltar ao
@@ -3307,15 +3340,13 @@ static void home_evento_(const SDL_Event *e) {
           dicaSincronizarCache();
           return;
         }
-#if !defined(__APPLE__) && !defined(NV_LINUX_DESKTOP)
-        if (!focoHero) {
+        if (!layout_desktop_ativo() && !focoHero) {
           focoHero = 1;
           foco.fileira = 0;
           foco.coluna = 0;
           foco.colunaLembrada[0] = 0;
           sairPerguntadoEm = 0;
         }
-#endif
         return;
       }
     }
@@ -3327,31 +3358,15 @@ static void home_evento_(const SDL_Event *e) {
   // a pilha inteira, no cartao dele — antes de subir ao topo ou sair.
   if ((k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) && m6VoltarGrupo()) return;
 #if defined(__APPLE__) || defined(NV_LINUX_DESKTOP)
-  // Rodando no Mac, o Back na home NAO fecha: fechar a janela no meio de um
-  // teste custa recompilar e reabrir. No aparelho ele sai do app, como deve.
-  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) return;
   if (k == SDLK_q) { sair = 1; return; }
-#else
-  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK) {
-    // UM TOQUE NAO FECHA O APLICATIVO.
-    //
-    // O relato: "na home, se apertar voltar, na LG ele fecha o aplicativo e no
-    // Tizen ele trava". Fechava mesmo — era `sair = 1` direto, no primeiro
-    // toque, sem aviso nenhum. Numa TV o Voltar e a tecla mais usada para
-    // desfazer, e perder a sessao inteira por um toque a mais e o pior
-    // desfecho possivel de um gesto de correcao.
-    //
-    // DOIS DEGRAUS, que e o que as outras telas do aparelho fazem:
-    //   1. Fora do canto superior esquerdo, Voltar SOBE ate ele. E o gesto de
-    //      "voltar um nivel" que o dono ja espera, e cobre o caso mais comum
-    //      (estava no meio da home e queria voltar ao topo).
-    //   2. Ja no canto, o primeiro Voltar so PERGUNTA, por 3 s. So o segundo
-    //      dentro da janela sai.
+  if (layout_desktop_ativo() && (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE)) return;
+#endif
+  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
+    // DOIS DEGRAUS no layout de TV:
+    //   1. Fora do destaque, Voltar sobe ate ele.
+    //   2. No destaque, o primeiro Voltar arma o aviso por HOME_SAIR_MS (3 s);
+    //      o segundo dentro da janela fecha no aparelho (ou via SDLK_AC_BACK).
     if (!focoHero) {
-      // O canto superior esquerdo passou a ser o DESTAQUE: subir ate a fileira
-      // 0 e parar ali deixaria um degrau invisivel entre "o topo" e "o topo de
-      // verdade", e o segundo Voltar fecharia o app com a pessoa achando que
-      // ainda tinha para onde subir.
       focoHero = 1;
       foco.fileira = 0;
       foco.coluna = 0;
@@ -3359,14 +3374,20 @@ static void home_evento_(const SDL_Event *e) {
       sairPerguntadoEm = 0;
       return;
     }
-    if (!sairPerguntadoEm || SDL_GetTicks() - sairPerguntadoEm > HOME_SAIR_MS) {
-      sairPerguntadoEm = SDL_GetTicks();
+    Uint32 agoraEv = SDL_GetTicks();
+    if (! agoraEv) agoraEv = 1u;
+    if (!sairPerguntadoEm || agoraEv - sairPerguntadoEm > HOME_SAIR_MS) {
+      sairPerguntadoEm = agoraEv;
       return;
     }
+#if defined(__APPLE__) || defined(NV_LINUX_DESKTOP)
+    if (k == SDLK_AC_BACK) sair = 1;
+    else sairPerguntadoEm = agoraEv;
+#else
     sair = 1;
+#endif
     return;
   }
-#endif
   // O OK NAO AGE MAIS NO KEYDOWN. Abrir o titulo ali tornava o "segurar"
   // impossivel: quando a tecla subia, o detalhe ja estava aberto ha meio
   // segundo. Toda a decisao — abrir, "Ver tudo" ou menu do cartaz — mora no
@@ -4052,7 +4073,12 @@ static void sincronizarFileiras(void) {
     // PRIMEIRO titulo da fileira — a colecao onde a pessoa aplicou o estilo
     // — e, vazia, o sorteio estavel do catalogo (curadoria.h). O "Ver tudo"
     // sai: nao ha fileira para percorrer atras de um cartao que ja e a dela.
-    if (s->tipo == FILEIRA_HEROI) {
+    // FLUXO 01 · M6 (Dinâmica): o Herói é uma fileira de verdade — um banner
+    // largo por título, percorrido na horizontal como os demais cartões
+    // (n3qP7Z, pager 2/8). Nos demais layouts segue o cartão único de sempre.
+    if (s->tipo == FILEIRA_HEROI && m6_dinamica()) {
+      s->verTudo = 0;
+    } else if (s->tipo == FILEIRA_HEROI) {
       static unsigned semente;   // o sorteio da sessao, guardado
       int c, idx = -1, itens[MAX_CARDS], nIt = 0;
       for (c = 0; c < s->n && c < MAX_CARDS; c++) {
@@ -4400,6 +4426,7 @@ static void sincronizarFileiras(void) {
   prefsAplicadas = assin;
   memset(animFoco, 0, sizeof animFoco);
   memset(m6BriA, 0, sizeof m6BriA);
+  m6DinHeroRedA = 1.0f;
   memset(animFocoFil, 0, sizeof animFocoFil);
   memset(heroEspecialCol, 0, sizeof heroEspecialCol);
   memset(heroEspecialAlpha, 0, sizeof heroEspecialAlpha);
@@ -4501,6 +4528,7 @@ void home_ir_topo(void) {
   for (r = 0; r < MAX_FIL; r++) { scrollX[r] = 0.0f; velX[r] = 0.0f; }
   scrollY = layout_desktop_ativo() ? -empurraHero() : 0.0f;
   velY = 0.0f;
+  m6DinHeroRedA = 1.0f;
   nPosViva = 0;
   posVivaFoco[0] = 0;
   posVivaCol = 0;
@@ -5024,6 +5052,12 @@ static void home_atualizar_(float dt, Uint32 agora) {
       alvoY = dinRolagemCentrada(r, alvoY);
   }
   scrollY = homeScrollYPasso(alvoY, dt, motionReduzido);
+  if (motionReduzido) {
+    float alvoHeroDin = (-dinHeroY() >= M6_DIN_SUBIDA * 0.5f) ? 0.0f : 1.0f;
+    m6DinHeroRedA = anim_rampa(m6DinHeroRedA, alvoHeroDin, dt, (float)NV_MOTION_FADE_REDUCED_MS);
+  } else {
+    m6DinHeroRedA = 1.0f - anim_suave(anim_clamp(-dinHeroY() / M6_DIN_SUBIDA, 0.0f, 1.0f));
+  }
   for (int r = 0; r < nFileiras && r < MAX_FIL; r++)
     (void)anim_borda_passo(&bordaFil[r], dt, motionReduzido);
   (void)anim_borda_passo(&bordaPag, dt, motionReduzido);
@@ -5185,6 +5219,7 @@ static void dinArteColecao(float dt) {
 }
 static float m6DinHeroAlfa(void) {
   if (!ajustes_hero_ligado()) return 0.0f;
+  if (ajustes_animacoes_reduzidas()) return m6DinHeroRedA;
   return 1.0f - anim_suave(anim_clamp(-dinHeroY() / M6_DIN_SUBIDA, 0.0f, 1.0f));
 }
 
@@ -5201,14 +5236,19 @@ static void m6LuzDin(Uint32 agora) {
     sessao = geracao;
   }
   const float luz = 1.0f - m6DinHeroAlfa();
-  if (luz <= .004f || focoHero || foco.fileira < 0 || foco.fileira >= nFileiras) return;
-  const Fileira *f = &fileiras[foco.fileira];
+  if (luz <= .004f) return;
   const char *arte = NULL;
-  if (foco.coluna >= 0 && foco.coluna < f->n) {
-    if (f->tipo == FILEIRA_CATALOGOS) arte = dinColQuer();
-    else if (f->tipo == FILEIRA_SOCIAL) arte = m6_social_arte_foco();
-    else {
-      const int c = f->stackN ? foco.coluna * 3 : foco.coluna;
+  if (!focoHero && foco.fileira >= 0 && foco.fileira < nFileiras) {
+    const Fileira *f = &fileiras[foco.fileira];
+    if (foco.coluna >= 0 && foco.coluna < f->n) {
+      if (f->tipo == FILEIRA_CATALOGOS) arte = dinColQuer();
+      else if (f->tipo == FILEIRA_SOCIAL) arte = m6_social_arte_foco();
+      else {
+        const int c = f->stackN ? foco.coluna * 3 : foco.coluna;
+        arte = arte_por_identidade(fileiraItemIndice(f, c), 2);
+      }
+    } else if (!atual[0] && f->n > 0 && f->tipo != FILEIRA_CATALOGOS && f->tipo != FILEIRA_SOCIAL) {
+      const int c = f->stackN ? (f->n - 1) * 3 : (f->n - 1);
       arte = arte_por_identidade(fileiraItemIndice(f, c), 2);
     }
   }
@@ -6442,10 +6482,12 @@ static void desenhaHero(Uint32 agora, float saida) {
   if (m6_ativo()) {
     r = m6_hero_rect(); modoHero = GFX_ARTE_M6; cheio = 0; aVis = 1.0f;
     if (m6_dinamica()) {
-      r.y = dinHeroY();
+      r.y = ajustes_animacoes_reduzidas() ? 0.0f : dinHeroY();
       aArte = m6DinHeroAlfa();
       if (aArte <= .004f) return;
-      aVis = anim_clamp(1.0f + r.y / (M6_DIN_SUBIDA * .4f), 0.0f, 1.0f);
+      aVis = ajustes_animacoes_reduzidas()
+           ? aArte
+           : anim_clamp(1.0f + r.y / (M6_DIN_SUBIDA * .4f), 0.0f, 1.0f);
     }
   }
   sinW = homeTextoLargura(sinW);
@@ -9435,7 +9477,8 @@ static const char *m6ArteDe(M6Estilo e, int idx) {
   switch (e) {
     case M6_PAISAGEM: return arte_por_identidade(idx, 3);
     case M6_RICO: case M6_PROXIMOS: case M6_PAIS_M: case M6_PAIS_P:
-    case M6_Q43_P: case M6_Q43_M: case M6_Q43_G: case M6_PAIS_L: case M6_DESTAQUE: case M6_RETOMAR: return arte_por_identidade(idx, 1);
+    case M6_Q43_P: case M6_Q43_M: case M6_Q43_G: case M6_PAIS_L: case M6_DESTAQUE: case M6_RETOMAR:
+    case M6_HEROI: return arte_por_identidade(idx, 1);
     default: return arte_por_identidade(idx, 0);
   }
 }
@@ -9459,6 +9502,14 @@ static int m6Montar(int r, int c, float cardY, M6Estilo e, M6Cartao *k, const ch
   // (o marco fica no eixo dos anos).
   float yc = e == M6_LINHA ? (m.artH - (m.artH + (m.fArtH - m.artH) * f)) * 0.5f
                            : (m.h - h) * 0.5f;
+  // Destaque grande (xM67d/LBPZk): a fileira mistura o cartao largo com os
+  // Ricos e todos assentam pela BASE — o Rico em repouso toca a linha de base
+  // do Destaque e o cartao em foco cresce so para cima. A linha de base e a
+  // do maior foco da mistura (372/394 e 372/394 dividem o mesmo teto).
+  if (m6_dinamica() && F->tipo == FILEIRA_DESTAQUE) {
+    const float base = m6_medida(M6_DESTAQUE)->fh;
+    yc = base - h;
+  }
   k->r = (GfxRect){ x0 + (m.w - w) * 0.5f, cardY + yc, w, h };
   if (arteOut) *arteOut = NULL;
   if (c >= F->n) {   // o See all no fim da fileira
@@ -9503,8 +9554,8 @@ static int m6Montar(int r, int c, float cardY, M6Estilo e, M6Cartao *k, const ch
   if (arte) { k->arte = tex_obter_larg(arte, w); k->arteAsp = tex_aspecto(arte); }
   if (arteOut) *arteOut = arte;
   if (ci && ci->logo[0] && e != M6_POSTER && e != M6_TOP10 && e != M6_LINHA &&
-      e != M6_DIRETOR && e != M6_PG_P) {
-    float lw = e == M6_Q43_P ? 260.0f : e == M6_PAIS_M ? 220.0f : 160.0f;
+      e != M6_DIRETOR && e != M6_PG_P && e != M6_DIVIDIDO) {
+    float lw = e == M6_HEROI ? 620.0f : e == M6_Q43_P ? 260.0f : e == M6_PAIS_M ? 220.0f : 160.0f;
     const char *u = artehero_logo_sessao_larg(ci, lw);
     GLuint tl = u ? tex_obter_logo_larg(u, lw) : 0;
     if (tl && tex_aspecto(u) > 0.0f) {
@@ -9625,30 +9676,43 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
   // (B9tD42, MM6l2, J04Sv3). As pastas de logo, sem texto, espiam inteiras
   // pela base (Studios em H2DHpT e m1XN3K).
   const M6Medida me = m6MedFil(r);
-  if (!m6_dinamica() && !focada && cardY + me.h > M6_SEGURO_Y && e != M6_PASTA && e != M6_REDONDO)
+  if (!m6_dinamica() && !focada && cardY + me.h > M6_SEGURO_Y && e != M6_PASTA && e != M6_REDONDO) {
+    // Cabecalho seguinte ja visivel: pre-aquece as capas visiveis para a
+    // primeira descida subir a arte junto com o titulo, sem quadros em branco.
+    if (y < NV_TELA_H) {
+      for (int c = 0; c < nCol && c < 8; c++) {
+        M6Cartao kp; const char *ap = NULL;
+        (void)m6Montar(r, c, cardY, e, &kp, &ap);
+      }
+    }
     return;
+  }
   if (e == M6_LINHA) {
     const M6Medida *mb = m6_medida(e);
     const float escEixo = mb->w > 0.0f ? me.w / mb->w : 1.0f;
     m6_linha_eixo_escala(cardY, escEixo, 1.0f);
   }
   // Primeiro os BRILHOS (efeitos-fundo.md §6), por baixo de todos os cartoes:
-  // o do foco e o do cartao que ele acabou de deixar, cada um com o alfa da
-  // propria mola — o brilho sai de um e entra no outro, sem corte seco. Na
-  // fileira em foco o recorte das fileiras (y 530) nao vale para eles: a
-  // elipse desfocada se dissolve por cima do hero, como no Pencil. Os cartoes
-  // seguem recortados.
+  // o do foco e os residuais que ele acabou de deixar (ate 4 vagas para A->B->C
+  // decair ate alfa zero sem corte precoce). Na fileira em foco o recorte das
+  // fileiras (y 530) nao vale para eles: a elipse desfocada se dissolve por
+  // cima do hero, como no Pencil. Os cartoes seguem recortados.
   int cf = focada ? foco.coluna : -1;
-  { int bc[2] = { -1, -1 }; float bf[2] = { 0.0f, 0.0f };
+  { int bc[4] = { -1, -1, -1, -1 }; float bf[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     for (int c = 0; c < nCol && c < MAX_CARDS; c++) {
       if (fileiraNoDica(F, c)) continue;   // a dica do Farol nao tem arte nem brilho
       float f = c == cf ? 2.0f : m6BriA[r][c];   // o foco primeiro, sempre
       if (f <= 0.004f) continue;
-      if (f > bf[0]) { bc[1] = bc[0]; bf[1] = bf[0]; bc[0] = c; bf[0] = f; }
-      else if (f > bf[1]) { bc[1] = c; bf[1] = f; }
+      for (int k = 0; k < 4; k++) {
+        if (f > bf[k]) {
+          for (int m = 3; m > k; m--) { bc[m] = bc[m - 1]; bf[m] = bf[m - 1]; }
+          bc[k] = c; bf[k] = f;
+          break;
+        }
+      }
     }
     if (focada && bc[0] >= 0) gfx_recorte(0.0f, 0.0f, NV_TELA_W, NV_TELA_H);
-    for (int i = 1; i >= 0; i--) {   // o que sai por baixo do que entra
+    for (int i = 3; i >= 0; i--) {   // os residuais mais antigos por baixo do que entra
       M6Cartao kb; const char *ab = NULL;
       if (bc[i] < 0) continue;
       float bA = m6BriA[r][bc[i]];
@@ -9661,7 +9725,9 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
         M6Cartao ku; const char *au = NULL;
         if (m6Montar(r, F->n - 1, cardY, e, &ku, &au)) { bt = ku.arte; ba = ku.arteAsp; }
       }
-      m6_brilho(m6_capa(kb.estilo, kb.r, kb.f), bt, ba, bA * gfx_opacidade_grupo);
+      GfxRect rFoco = { kb.r.x, kb.r.y, me.fw, me.fh };
+      m6_brilho_estavel(m6_capa(kb.estilo, kb.r, kb.f), m6_capa(kb.estilo, rFoco, 1.0f),
+                        bt, ba, bA * gfx_opacidade_grupo);
     }
     if (focada && bc[0] >= 0) gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte); }
   M6Cartao kf; const char *arteF = NULL; int temF = 0;
@@ -9726,6 +9792,37 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
       publicarItemFoco();
     }
   }
+  // HERÓI DIVIDIDO (RGHxg): o painel da ficha fica à esquerda, fixo, e cobre
+  // os pôsteres que passam para trás dele — por isso sai depois de todos.
+  if (e == M6_DIVIDIDO && F->n > 0) {
+    const float esc = m6EscalaFil(r);
+    GfxRect p = { homeConteudoX() + bordaX(r), cardY,
+                  M6_DIV_PAINEL_W * esc, M6_DIV_PAINEL_H * esc };
+    int cFoco = colunaDaFileira(r);
+    int idx = fileiraItemIndice(F, cFoco);
+    const CatItem *ci = cat_item_exato(idx);
+    const char *arteP = idx >= 0 ? arte_por_identidade(idx, 1) : NULL;
+    GLuint tp = arteP ? tex_obter_larg(arteP, p.w) : 0;
+    float aspP = arteP ? tex_aspecto(arteP) : 0.0f;
+    GLuint lp = 0; float aspL = 0.0f; int escuroL = 0;
+    if (ci && ci->logo[0]) {
+      const char *u = artehero_logo_sessao_larg(ci, 420.0f);
+      if (u) { lp = tex_obter_logo_larg(u, 420.0f); aspL = tex_aspecto(u);
+               escuroL = tex_marca_escura(u); }
+    }
+    if (!lp) aspL = 0.0f;
+    m6_dividido_painel(p, ci, tp, aspP, lp, aspL, escuroL, gfx_opacidade_grupo);
+    if (focada) {
+      ancoraFoco = m6Camada(p); temAncoraFoco = 1;
+      itemFoco.indice = idx;
+      itemFoco.rect   = m6Camada(p);
+      itemFoco.arte   = arteP;
+      itemFoco.titulo = ci ? ci->titulo : NULL;
+      itemFoco.genero = ci ? ci->genero : NULL;
+      itemFoco.meta   = ci ? ci->meta : NULL;
+      publicarItemFoco();
+    }
+  }
 }
 
 static void home_desenhar_(Uint32 agora) {
@@ -9773,7 +9870,7 @@ static void home_desenhar_(Uint32 agora) {
   if (m6_ativo() && !m6_padrao() && ajustes_hero_ligado() && !vazioQr) {
     if (m6_dinamica()) {
       const float a = m6DinHeroAlfa();
-      if (a > .004f) m6_veu_dinamica(dinHeroY(), a);
+      if (a > .004f) m6_veu_dinamica(ajustes_animacoes_reduzidas() ? 0.0f : dinHeroY(), a);
     } else m6_veu_fileiras();
   }
   if (ajustes_hero_ligado() && !vazioQr && heroVisivelToque() > 0.25f) {
@@ -10557,13 +10654,24 @@ static void home_desenhar_(Uint32 agora) {
   // PERGUNTA DE SAIDA. Fica por cima de tudo e some sozinha em 3 s; o segundo
   // Voltar dentro da janela e que fecha (ver home_evento).
   if (sairPerguntadoEm && SDL_GetTicks() - sairPerguntadoEm <= HOME_SAIR_MS) {
-    TxtLinha t = txt_linha(TXT_CAPTION,
-                           "Aperte Voltar de novo para sair do aplicativo",
-                           232, 234, 240, 255);
-    GfxRect caixa = { (NV_TELA_W - t.w - 56.0f) * 0.5f, NV_TELA_H - 118.0f,
-                      t.w + 56.0f, t.h + 28.0f };
-    gfx_vidro_ou_solido(caixa, 14.0f / caixa.h, GFX_VIDRO_DENS, 1.0f, 0.10f, 0.10f, 0.12f, 0.96f);
-    txt_desenhar_alpha(t, caixa.x + 28.0f, caixa.y + 14.0f, 0.98f);
+    Uint32 decorrido = SDL_GetTicks() - sairPerguntadoEm;
+    Uint32 resta = HOME_SAIR_MS - decorrido;
+    float aEntra = anim_clamp((float)decorrido / (float)NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f);
+    float aSai = anim_clamp((float)resta / (float)NV_MOTION_EXIT_MS, 0.0f, 1.0f);
+    float aAviso = fminf(decorrido == 0 ? 1.0f : aEntra, aSai);
+    if (m6_ativo()) {
+      gfx_sem_recorte();
+      m6_aviso_saida(i18n("Aperte Voltar de novo para sair do aplicativo"), aAviso);
+      gfx_recorte(recorteX, corte, NV_TELA_W - recorteX, NV_TELA_H - corte);
+    } else {
+      TxtLinha t = txt_linha(TXT_CAPTION,
+                             "Aperte Voltar de novo para sair do aplicativo",
+                             232, 234, 240, 255);
+      GfxRect caixa = { (NV_TELA_W - t.w - 56.0f) * 0.5f, NV_TELA_H - 118.0f,
+                        t.w + 56.0f, t.h + 28.0f };
+      gfx_vidro_ou_solido(caixa, 14.0f / caixa.h, GFX_VIDRO_DENS, 1.0f, 0.10f, 0.10f, 0.12f, 0.96f * aAviso);
+      txt_desenhar_alpha(t, caixa.x + 28.0f, caixa.y + 14.0f, 0.98f * aAviso);
+    }
   }
 
   gfx_opacidade_grupo=1;
@@ -10711,6 +10819,34 @@ void home_retomar_esquecer(void) {
   cw_retido_definir("");
 }
 int home_quer_sair(void) { return sair; }
+int home_hero_focado(void) { return focoHero; }
+int home_aviso_saida_ativo(void) {
+  return sairPerguntadoEm != 0 && SDL_GetTicks() - sairPerguntadoEm <= HOME_SAIR_MS;
+}
+float home_din_hero_alfa(void) { return m6DinHeroAlfa(); }
+float home_scroll_y_dbg(void) { return scrollY; }
+int home_brilhos_ativos(int r, float outAlfa[4]) {
+  if (outAlfa) for (int i = 0; i < 4; i++) outAlfa[i] = 0.0f;
+  if (r < 0 || r >= nFileiras || r >= MAX_FIL) return 0;
+  float top[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+  int n = 0;
+  int lim = fileiras[r].n + (fileiras[r].verTudo ? 1 : 0);
+  if (lim > MAX_CARDS) lim = MAX_CARDS;
+  for (int c = 0; c < lim; c++) {
+    float v = m6BriA[r][c];
+    if (v <= 0.004f) continue;
+    n++;
+    for (int k = 0; k < 4; k++) {
+      if (v > top[k]) {
+        for (int m = 3; m > k; m--) top[m] = top[m - 1];
+        top[k] = v;
+        break;
+      }
+    }
+  }
+  if (outAlfa) for (int i = 0; i < 4; i++) outAlfa[i] = top[i];
+  return n;
+}
 
 static int home_ancora_foco_(GfxRect *out) {
   if (!temAncoraFoco || !out) return 0;
@@ -10871,6 +11007,7 @@ void home_abrir_sessao(void) {
   filsAplicadas = prefsAplicadas = -1;
   memset(animFoco, 0, sizeof animFoco);
   memset(m6BriA, 0, sizeof m6BriA);
+  m6DinHeroRedA = 1.0f;
   memset(revArte, 0, sizeof revArte); revVarre = (RevelaVarre){ -1, 0, 0 };
   memset(filEntraEm, 0, sizeof filEntraEm); memset(filNAntes, 0, sizeof filNAntes);
   memset(bordaFil, 0, sizeof bordaFil); memset(&bordaPag, 0, sizeof bordaPag);

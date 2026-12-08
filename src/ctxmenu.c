@@ -1737,7 +1737,7 @@ void ctx_atualizar(float dt, Uint32 agora) {
   }
   if (holdAtivo && segurar_venceu(agora, holdDesde ? holdDesde : 1, "menu")) holdPronto = 1;
   if (ajustes_animacoes_reduzidas())
-    anim = aberto ? 1.0f : 0.0f;
+    anim = anim_rampa(anim, aberto ? 1.0f : 0.0f, dt, (float)NV_MOTION_FADE_REDUCED_MS);
   else if (inlineOn && doPainel) {
     // O ACORDEAO do painel Social/Salvos anda na mola da pilula da ilha
     // (movimento.h), como o resto do painel; o repique fica na folga de 1.0.
@@ -1763,11 +1763,18 @@ void ctx_atualizar(float dt, Uint32 agora) {
   // Menu fechado (ou saido da pagina) por qualquer porta: desfaz o que nao foi
   // confirmado com OK.
   if (estSaindo) {
-    estPag = (ajustes_animacoes_reduzidas() || !aberto || pagina == 1) ? 0.0f : anim_mola(estPag, 0.0f, dt, 14.0f);
+    if (!aberto || pagina == 1) estPag = 0.0f;
+    else if (ajustes_animacoes_reduzidas())
+      estPag = anim_rampa(estPag, 0.0f, dt, (float)NV_MOTION_FADE_REDUCED_MS);
+    else estPag = anim_mola(estPag, 0.0f, dt, 14.0f);
     if (estPag < 0.01f) { estPag = 0.0f; estSaindo = 0; }
-  } else
-  estPag = (ajustes_animacoes_reduzidas() || !aberto || pagina != 1) ? (pagina == 1 ? 1.0f : 0.0f)
-         : anim_mola(estPag, 1.0f, dt, 14.0f);
+  } else if (!aberto || pagina != 1) {
+    estPag = pagina == 1 ? 1.0f : 0.0f;
+  } else if (ajustes_animacoes_reduzidas()) {
+    estPag = soFileira ? 1.0f : anim_rampa(estPag, 1.0f, dt, (float)NV_MOTION_FADE_REDUCED_MS);
+  } else {
+    estPag = anim_mola(estPag, 1.0f, dt, 14.0f);
+  }
   if (!aberto && pagina == 1 && gradeTv()) estRestaurar();
   if (aberto && pagina == 1) {
     estAncorar(dt);

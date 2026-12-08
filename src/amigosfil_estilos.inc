@@ -1119,11 +1119,12 @@ static void afDesenharBrilhosM5(float x0, float y, float corte, int focada, int 
     GfxRect base = afRect(idx, x0 - scroll, y);
     if (base.x > NV_TELA_W + 120.0f || base.x + base.w < -120.0f) continue;
     GfxRect capa = afRectCrescido(base, s, afFocus[idx]);
+    GfxRect capaFoco = afRectCrescido(base, s, 1.0f);
     const SvEvento *e = afEvento(idx);
     const char *u = s == 0 ? afArteDeitada(e) : afPosterUrl(e);
     if ((!u || !u[0]) && e) u = afArteDeitada(e);
     GLuint tex = u && u[0] ? tex_obter_larg(u, s == 0 ? base.w : 160.0f) : 0;
-    if (tex) m6_brilho(capa, tex, tex_aspecto(u), ba * a);
+    if (tex) m6_brilho_estavel(capa, capaFoco, tex, tex_aspecto(u), ba * a);
   }
   if (focada) gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte);
 }

@@ -39,6 +39,8 @@ typedef enum {
   M6_PG_P,        // Pôster grande P com a ficha na base
   M6_PAIS_L, M6_Q43_M, M6_Q43_G, M6_PG_M, M6_PG_G, M6_DESTAQUE,
   M6_RETOMAR,     // Retomar agora: faixa unica deitada
+  M6_HEROI,       // Herói: faixa larga com a ficha dentro (só Dinâmica)
+  M6_DIVIDIDO,    // Herói dividido: fileira de pôsteres + painel da ficha à esquerda
   M6_N
 } M6Estilo;
 
@@ -71,6 +73,11 @@ typedef struct {
 #define M6_BRILHO_ALFA  0.80f
 #define M6_BRILHO_LX    1.42f
 #define M6_BRILHO_LY    1.22f
+// Herói dividido (ad1xz/YxjSt): o painel da ficha à esquerda da fila de
+// pôsteres. Os cartões começam M6_DIV_VAO depois da borda direita dele.
+#define M6_DIV_PAINEL_W 756.0f
+#define M6_DIV_PAINEL_H 372.0f
+#define M6_DIV_VAO      36.0f
 
 int  m6_ativo(void);
 int  m6_dinamica(void);
@@ -100,6 +107,7 @@ void m6_cabecalho(float y, const char *titulo, const char *contador, int focado,
 // O brilho: elipse de 142% x 122% da CAPA em foco, centrada nela, com a arte
 // `tex` desfocada. Chame ANTES dos cartoes da fileira (os vizinhos o cobrem).
 void m6_brilho(GfxRect capa, GLuint tex, float texAsp, float alfa);
+void m6_brilho_estavel(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa);
 // Sombra do cartao: repouso 0,12/28, foco 0,18/40, interpolada por `f`.
 void m6_sombra(GfxRect capa, float raio, float f, float alfa);
 
@@ -135,6 +143,12 @@ GfxRect m6_capa(M6Estilo e, GfxRect cartao, float f);
 GfxRect m6_caixa_brilho(GfxRect capa);
 void m6_cartao(const M6Cartao *k);
 
+// --- herói dividido: o painel da ficha (RGHxg) -------------------------------
+// Desenhado uma vez por fileira, depois dos pôsteres (ele cobre o que passou
+// para trás dele). `arte`/`logo` já vêm resolvidos para o item em foco.
+void m6_dividido_painel(GfxRect p, const CatItem *ci, GLuint arte, float arteAsp,
+                        GLuint logo, float logoAsp, int logoEscuro, float alfa);
+
 // --- linha do tempo: o eixo dos anos ---------------------------------------
 void m6_linha_eixo(float yCartoes, float alfa);
 void m6_linha_eixo_escala(float yCartoes, float escala, float alfa);
@@ -147,6 +161,7 @@ float m6_aviso_altura(const char *linha1, const char *linha2);
 // linha com o canto encaixado na grade do drawable (txt_base_desenhada).
 float m6_aviso_base(float yTopo, const char *linha1, const char *linha2);
 void m6_aviso_fim(float yTopo, const char *linha1, const char *linha2, float alfa);
+void m6_aviso_saida(const char *texto, float alfa);
 
 // --- hero fixo: coluna e pager (y6BHN, z1MXH) ------------------------------
 typedef struct {
