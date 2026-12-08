@@ -37,11 +37,12 @@ enum { CF_KIT_AUSENTE, CF_KIT_LEGIVEL, CF_KIT_ILEGIVEL };
 // temKitDisco: 0 ausente, 1 presente, 2 ilegivel. < 0 consulta o arquivo sob a trava de dados.
 int cf_migrar_legado(int temKitDisco);
 // Sob as travas de colecoes, fileiras, fixacoes e dados, com o kit anterior do disco.
-int cf_migrar_legado_no_lote(int perfil, int temKitDisco, const ColFolder *pastasKit, int nPastasKit);
 typedef struct {
   const ColFolder *pastas;
   int n, estado;
 } CfKitAnterior;
+int cf_migrar_legado_no_lote(int perfil, int temKitDisco, const ColFolder *pastasKit, int nPastasKit,
+                             int kitIlegivel, const DadosGravacao *adicional);
 // Chamado apos a migracao sob as mesmas travas. Preserva a memoria se falhar.
 int cf_reconciliar_kit(const FilRemapeamento *mapa, const CfKitAnterior *anterior,
                        const ColFolder *novas, int nNovas, unsigned paresPorId, int removendo,

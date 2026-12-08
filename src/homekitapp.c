@@ -330,7 +330,8 @@ static int reconciliarLote(void *contexto) {
   free(json);
   if (gravacoes->perfil != perfis_ativo() ||
       !cf_migrar_legado_no_lote(gravacoes->perfil, gravacoes->anterior.estado,
-                               gravacoes->anterior.pastas, gravacoes->anterior.n)) return 0;
+                                gravacoes->anterior.pastas, gravacoes->anterior.n,
+                                corrompido, gravacoes->kit)) return 0;
   const char *grupoAntes[HK_GRUPOS_MAX], *grupoDepois[HK_GRUPOS_MAX];
   const char *pastaAntes[HK_PASTAS_MAX], *pastaDepois[HK_PASTAS_MAX];
   int grupos = 0, pastas = 0;
@@ -422,7 +423,7 @@ static int reconciliarLote(void *contexto) {
       }
       pastasDepoisMapeadas[j] = 1;
     }
-  } else if (corrompido) {
+  } else if (corrompido && novo) {
     HkLinha linhas[HK_GRUPOS_MAX];
     linhasGrupos(novo, linhas);
     for (int i = 0; i < novo->nGrupos; i++) {
