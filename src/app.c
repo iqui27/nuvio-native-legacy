@@ -6148,7 +6148,7 @@ static int relogioFocoEvento(const SDL_Event *e) {
         if (acionar) relogioFocoAcionar(acaoIlha);
         return 1;
       }
-      if (e->type == SDL_KEYDOWN) return 1;   // repete segurando: nosso
+      if (e->type == SDL_KEYDOWN && azul == relogioFoco.azulArmado) return 1;   // repete segurando: nosso
     } }
   if (ok && relogioFoco.okArmado) {
     if (e->type == SDL_KEYUP && ok == relogioFoco.okArmado) {
@@ -6169,12 +6169,19 @@ static int relogioFocoEvento(const SDL_Event *e) {
   if (!relogioFoco.ativo) return 0;
   if (ok) {
     if (e->type == SDL_KEYDOWN && !e->key.repeat) {
+      relogioFoco.azulArmado = 0;
       relogioFoco.okArmado = ok;
       if (layout_tv_ativo()) ilha_ok_armar();
     }
     return 1;
   }
-  if (k == SDLK_UP) return 1;
+  if (k == SDLK_UP) {
+    if (e->type == SDL_KEYDOWN && relogioFoco.azulArmado) {
+      relogioFoco.azulArmado = 0;
+      if (layout_tv_ativo()) ilha_ok_cancelar();
+    }
+    return 1;
+  }
   if (k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT ||
       k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
     if (e->type == SDL_KEYDOWN) {

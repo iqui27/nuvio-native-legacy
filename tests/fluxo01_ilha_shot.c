@@ -319,6 +319,19 @@ static void sequencias(void) {
     // O toque abriu o modal e devolveu o foco: nada fica preso no relogio.
     assert(!ilha_relogio_focado());
   }
+  // Outra tecla (UP) enquanto AZUL/CH+ esta armado cancela o gesto:
+  // soltar AZUL/CH+ depois nao pode abrir o modal da ilha.
+  { SDL_Event ev = tecla(SDL_KEYDOWN, SDLK_s);
+    app_evento(&ev);
+    assert(!ilha_modal_aberto() && ilha_relogio_focado());
+    SDL_Event up = tecla(SDL_KEYDOWN, SDLK_UP);
+    app_evento(&up);
+    up.type = SDL_KEYUP;
+    app_evento(&up);
+    ev.type = SDL_KEYUP;
+    app_evento(&ev);
+    assert(!ilha_modal_aberto() && !ilha_relogio_focado());
+  }
   // O mesmo gesto num aviso interativo (o ponto/acao da vez): entrega a acao.
   { ilha_avisar_ex(&(IlhaAvisoEx){.chave = "atalho-acao", .tipo = ILHA_ACENTO,
                                   .texto = "Interactive notice", .ms = 9000u, .acao = 1});
