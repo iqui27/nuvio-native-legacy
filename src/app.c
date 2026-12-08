@@ -5718,6 +5718,7 @@ int app_iniciar(const char *dirArte) {
   } else {
     tela = TELA_LOGIN;
     arranque_etapa("app_iniciar/login_iniciar");
+    login_boot_iniciar();
     login_iniciar();
   }
   arranque_etapa("app_iniciar/fim");

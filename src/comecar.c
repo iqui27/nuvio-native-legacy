@@ -21,6 +21,7 @@
 #include "celular.h"
 #include "layout.h"
 #include "login.h"
+#include "boot.h"
 #include "catalogo.h"
 #include "colecoes.h"
 #include "descoberta.h"
@@ -623,6 +624,7 @@ void comecar_evento(const SDL_Event *e) {
 
 void comecar_atualizar(float dt, Uint32 agora) {
   int red = ajustes_animacoes_reduzidas();
+  if (comecar_visivel() && cm_spec()) boot_atualizar(dt, red);
   dt = anim_clamp(dt, 0, 0.05f);
   if (aberto) importarfluxo_passo();
   if (esperaTeclado) {

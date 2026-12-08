@@ -1,4 +1,5 @@
 #include "login.h"
+#include "boot.h"
 #include "iconeapp.h"
 #include "logoapp.h"
 #include "sessao.h"
@@ -9,6 +10,7 @@
 #include "anim.h"
 #include "layout.h"
 #include "teclado.h"
+#include "teclavoltar.h"
 #include "sistexto.h"
 #include "ponteiro.h"
 #include "ajustes.h"
@@ -358,9 +360,11 @@ void login_recursos(const char *dirArte) {
   snprintf(logoEntrada, sizeof logoEntrada, "%s/marcas/login-logo.png", dirArte ? dirArte : ".");
 }
 
-static void desenharLogo(float alfa) {
+static void desenharLogo(float alfa, int entrada) {
   GfxRect r = { LG_LOGO_X, LG_LOGO_Y, LG_LOGO, LG_LOGO };
   GLuint t;
+  if (entrada) r = boot_logo(r, &alfa);
+  if (alfa <= 0) return;
   if (iconeapp_atual() != 0 || logoapp_atual() != LOGO_NOVO || !logoEntrada[0]) {
     logoapp_marca(r, alfa);
     return;
@@ -370,7 +374,7 @@ static void desenharLogo(float alfa) {
   gfx_tex_aspect_atual = 0.0f;
   gfx_rect(r, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, alfa);
 }
-void login_logo_desenhar(float alfa) { desenharLogo(alfa); }
+void login_logo_desenhar(float alfa) { desenharLogo(alfa, 0); }
 
 static void carregarArte(LgArte *a) {
   SDL_Surface *s, *c;
@@ -426,6 +430,7 @@ static void desenharArteAlfa(float alfa) {
   veusFeitos = 0;
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), alfa);
   if (!fundoVeus.tentou) carregarArte(&fundoVeus);
+  if (boot_desenhar(alfa)) return;
   if (fundoVeus.tex && fundoVeus.w > 0 && fundoVeus.h > 0) {
     float esc = fmaxf((float)NV_TELA_W / fundoVeus.w, (float)NV_TELA_H / fundoVeus.h);
     float w = fundoVeus.w * esc, h = fundoVeus.h * esc;
@@ -454,6 +459,7 @@ void login_fundo_spec_desenhar(float alfa) {
 void login_soltar(void) {
   soltarArte(&fundoLegado);
   soltarArte(&fundoVeus);
+  boot_soltar();
 }
 
 // Sobe o simbolo como textura em vez de desenhar um retangulo por modulo: a
@@ -467,6 +473,10 @@ static int gerarTexQr(void) {
   if (!qr_textura_q(&texQr, &lgQr.q)) return 0;
   snprintf(qrDe, sizeof qrDe, "%s", lgQr.url);
   return 1;
+}
+
+void login_boot_iniciar(void) {
+  if (layout_tv_ativo()) boot_iniciar(ajustes_animacoes_reduzidas());
 }
 
 void login_iniciar(void) {
@@ -585,6 +595,11 @@ void login_evento(const SDL_Event *e) {
   if (lgLogada()) return;
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
+  if (boot_ativo()) {
+    if (!e->key.repeat && (nv_tecla_voltar(e) || k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE))
+      boot_pular();
+    return;
+  }
   // OK RETIDO NUNCA REPETE, em nenhuma camada.
   ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat;
   if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && e->key.repeat) return;
@@ -609,15 +624,16 @@ void login_atualizar(float dt, Uint32 agora) {
                       ajustes_login_codigo());
   }
   qrResolver();
-  dt = anim_clamp(dt, 0.0f, 0.05f);
   int red = ajustes_animacoes_reduzidas();
+  boot_atualizar(dt, red);
+  dt = anim_clamp(dt, 0.0f, 0.05f);
   if (lgCodigo()[0] || lgEstado() != SES_AGUARDANDO)
     renovando = 0;
   else if (renovando == 1 &&
            (lgRedeFalhou() || (int32_t)(agora - renovandoDesde) > 20000))
     renovando = 2;
   pulso = fmodf(pulso + dt, NV_MOTION_BREATHE_MS / 1000.0f);
-  entradaTempo += dt;
+  if (boot_painel_liberado()) entradaTempo += dt;
   if (lgLogada()) {
     sucessoTempo += dt;
     float t = fmaxf(0.0f, sucessoTempo - 0.360f);
@@ -1349,7 +1365,7 @@ void login_desenhar(Uint32 agora) {
   medirPainel = 1;
   loginConteudo(visual);
   medirPainel = 0;
-  if (painelAlvo.w > 0.0f) {
+  if (painelAlvo.w > 0.0f && boot_painel_liberado()) {
     if (red || painelW <= 0) { painelW = painelAlvo.w; painelH = painelAlvo.h; }
     float p = red ? fadeReduzido(entradaTempo) : glideTempo(entradaTempo);
     float sai = red ? saida : anim_saida(saida);
@@ -1394,7 +1410,7 @@ void login_desenhar(Uint32 agora) {
   desenharVeus();
   if (saida > 0.0f && !red)
     gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.35f * anim_saida(saida));
-  desenharLogo(1.0f);
+  desenharLogo(1.0f, 1);
   if (modo == LG_EMAIL && lgNuvem()) teclado_desenhar(agora);
   ajustes_acento_entrada(acentoAnterior);
 }

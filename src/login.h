@@ -20,13 +20,14 @@ int  login_fundo_desenhar(float alfa);
 // Solta a textura do fundo; chamado quando a pessoa passa do login e da
 // escolha de perfil.
 void login_soltar(void);
-// Peças do fundo [spec] reaproveitadas pelo Começar (Fluxo 00, Lote 3): a arte
-// dos véus com halo e vinheta, o logo 64x64 em (64,52) e o painel de vidro
+// Peças do fundo [spec] reaproveitadas pelo Começar (Fluxo 00, Lote 3): o shader
+// dos véus (arte estática no fallback) com halo e vinheta, o logo 64x64 em (64,52) e o painel de vidro
 // (sombra, backdrop desfocado, $glass-modal ou $glass-solid no fallback, fio
 // $glass-divider). `raio` em px.
 void login_fundo_spec_desenhar(float alfa);
 void login_logo_desenhar(float alfa);
 void login_vidro_desenhar(GfxRect r, float raio, float alfa, float sombra);
+void login_boot_iniciar(void);
 void login_iniciar(void);
 void login_evento(const SDL_Event *e);
 void login_atualizar(float dt, Uint32 agora);
