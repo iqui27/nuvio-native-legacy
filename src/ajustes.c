@@ -1726,7 +1726,7 @@ static const char *V_PREVIA_PROV[] = { "Seekr.tv", "OpenSeek (servidor próprio)
 #define NV_PREVIA_N 2
 #endif
 static const char *V_MANTER_PRAZO[] = { "2 min", "5 min", "10 min", "30 min", "Sem limite" };
-static const char *V_AMIGOS_ESTILO[] = { "Feed de cartões", "Ao vivo em destaque", "Histórias com cartaz", "Faixa de presença", "Cartaz primeiro", "Rostos clássicos" };
+static const char *V_AMIGOS_ESTILO[] = { "Em alta entre amigos", "Diário por dia", "Diário por amigo" };
 static const char *V_CONEXOES[] = { "Automático", "Ligado", "Desligado" };
 static const char *V_GUIA_FONTE[] = { "Todas as fontes", "Xtream", "M3U", "Stalker", "Addons" };
 static const char *V_AUTO_LIGA[] = { "Ligado", "Desligado", "Automático" };
@@ -2141,7 +2141,7 @@ static const Opcao OPCOES[AJ_N] = {
 
   ESC("Configuração dos provedores", V_PROVEDORES_ESCOPO, 2),
   ESC("Títulos no Mural", V_LIGA, 2),  // local: muralTitulosLocal (#521)
-  ESC("Estilo da fileira de amigos", V_AMIGOS_ESTILO, 6),
+  ESC("Estilo da fileira de amigos", V_AMIGOS_ESTILO, 3),
   ESC("Preferir o idioma do áudio",    V_LIGA, 2),   // local: fonteIdiomaAudioLocal (fontenota.h)
   ESC("Segundo idioma do áudio",         V_LINGUA, 2),
 #ifdef NV_ANDROID
@@ -5283,7 +5283,45 @@ int ajustes_social_perfil(int perfil) {
   perfilLerVetor(perfil, v, tem);
   return v[AJ_SOCIAL] == 0;
 }
-int ajustes_amigos_estilo(void)       { return valor[AJ_AMIGOS_ESTILO]; }
+static int amigosEstiloPrevia = -1;
+static unsigned amigosEstiloRev = 1;
+static int amigosEstiloMigrar(int v) {
+  switch (v) {
+    case 1: case 2: return 1;
+    case 3: case 5: return 2;
+    default: return 0;
+  }
+}
+int ajustes_amigos_estilo(void) {
+  return amigosEstiloPrevia >= 0 ? amigosEstiloPrevia : valor[AJ_AMIGOS_ESTILO];
+}
+void ajustes_previa_amigos_estilo(int estilo, int salvar);
+unsigned ajustes_amigos_estilo_rev(void);
+void ajustes_previa_amigos_estilo(int estilo, int salvar) {
+  if (estilo < 0 || estilo >= 3) {
+    if (amigosEstiloPrevia >= 0) { amigosEstiloPrevia = -1; amigosEstiloRev++; }
+    return;
+  }
+  if (salvar) {
+    amigosEstiloPrevia = -1;
+    if (valor[AJ_AMIGOS_ESTILO] != estilo) {
+      valor[AJ_AMIGOS_ESTILO] = estilo;
+      if (!edPerfil && perfis_ativo() == herdPerfil) herdado[AJ_AMIGOS_ESTILO] = 0;
+      protegerLocais();
+      gravar();
+      if (!edPerfil && perfis_ativo() > 0) perfilGravarVetor(perfis_ativo(), valor);
+    }
+    amigosEstiloRev++;
+    return;
+  }
+  if (amigosEstiloPrevia != estilo) {
+    amigosEstiloPrevia = estilo;
+    amigosEstiloRev++;
+  }
+}
+unsigned ajustes_amigos_estilo_rev(void) {
+  return amigosEstiloRev ^ ((unsigned)(ajustes_amigos_estilo() + 1) * 2654435761u);
+}
 // Espaco da Home em fracao do valor medido. Fora da faixa do NUM (arquivo torto)
 // volta para dentro dela; 0 (arquivo sem a chave) nao chega aqui: o padrao e 100.
 float ajustes_espaco_fator(int pct) {
@@ -6543,6 +6581,7 @@ void ajustes_dir(const char *dir) {
   snprintf(caminho, sizeof caminho, "%s/ajustes.txt", dirAjustes);
   notaFontes[0] = -1;
   valor[AJ_NT_ORDEM] = 0;
+  int migrarAmigosEstilo = 0;
   f = fopen(caminho, "r");
   if (!f) {
     efeitos720Migrar(0);
@@ -6581,6 +6620,8 @@ void ajustes_dir(const char *dir) {
     int leg2TamanhoAntigo = -1, viuLeg2Escala = 0;
     int leg2OpacidadeAntiga = -1, viuLeg2Opacidade = 0;
     int capAntigo = -1, viuCapTipos = 0;
+    int amigosEstiloVersao = 0, amigosEstiloCru = -1;
+    amigosEstiloPrevia = -1;
   while (fgets(linha, sizeof linha, f)) {
     char chave[64]; int v, i, inicio = 0;
     if (sscanf(linha, "%63s%n", chave, &inicio) != 1) continue;
@@ -6629,6 +6670,7 @@ void ajustes_dir(const char *dir) {
     if (!strcmp(chave, "bibliotecaFonteEscolhidaLocal")) { bibliotecaFonteEscolhida = v == 1; continue; }
     if (!strcmp(chave, "texturasEscolhaLocal")) { memoriaEscolhida = v == 1; continue; }
     if (!strcmp(chave, "escalaTextoVersaoLocal")) { escalaVersao = v; continue; }
+    if (!strcmp(chave, "friendsRowStyleVersaoLocal")) { amigosEstiloVersao = v; continue; }
     if (!strcmp(chave, "vidroOpacVersaoLocal")) { vidroOpacVersao = v; continue; }
     if (!strcmp(chave, "performanceAutoVersaoLocal")) { performanceAutoVersao = v; continue; }
     // "resolucao_ui" (ate a 2.0.1) virou "resolucaoUi" com Automatica na
@@ -6691,6 +6733,7 @@ void ajustes_dir(const char *dir) {
       if (i == AJ_HERO_SINOPSE_TAM) viuSinopse = 1;
       if (i == AJ_DTS_AC3) viuDtsTpk = 1;
       if (i == AJ_LEG2_TAMANHO && v >= 0 && v < 27) viuLeg2Escala = 1;
+      if (i == AJ_AMIGOS_ESTILO) amigosEstiloCru = v;
       if (i == AJ_LEG2_OPACIDADE && v >= 0 && v <= LEG_OPAC_N) viuLeg2Opacidade = 1;
       break;
     }
@@ -6700,6 +6743,8 @@ void ajustes_dir(const char *dir) {
   // choices, including 100%, and other valid legacy scales are preserved.
   if (escalaVersao < 1 && valor[AJ_ESCALA_TEXTO] == 2)
     valor[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
+  if (amigosEstiloVersao < 1 && amigosEstiloCru >= 0)
+    valor[AJ_AMIGOS_ESTILO] = amigosEstiloMigrar(amigosEstiloCru);
   if (!viuSinopse) {
     if (sinopseQuatro >= 0) valor[AJ_HERO_SINOPSE_TAM] = sinopseQuatro > 0;
     else if (sinopseAntiga >= 0) valor[AJ_HERO_SINOPSE_TAM] = sinopseAntiga > 0;
@@ -6764,10 +6809,11 @@ void ajustes_dir(const char *dir) {
     }
     gravar();
   }
+    if (amigosEstiloVersao < 1 && amigosEstiloCru >= 0) migrarAmigosEstilo = 1;
   }
   fclose(f);
   efeitos720Migrar(1);
-  if (escalaVersao < 1) gravar();
+  if (escalaVersao < 1 || migrarAmigosEstilo) gravar();
   // "DINAMICA ESTILIZADA" SAIU (03/10/2026): a base tingida virou o Fundo
   // Frost, que vale para qualquer acento. Quem a tinha abre em Da arte + Frost
   // — a mesma cor viva, o mesmo fundo de um matiz so — e o arquivo e regravado.
@@ -7022,6 +7068,7 @@ static int gravarArquivoVetor(const int *vv) {
   for (i = 0; i < EX_NFONTES; i++) fprintf(f, " %d", ajustes_nota_fonte(i));
   fprintf(f, "\n");
   fprintf(f, "escalaTextoVersaoLocal 1\n");
+  fprintf(f, "friendsRowStyleVersaoLocal 1\n");
   fprintf(f, "vidroOpacVersaoLocal %d\n", vidroOpacVersao);
   fprintf(f, "performanceAutoVersaoLocal %d\n", performanceAutoVersao);
   if (memoriaEscolhida) fprintf(f, "texturasEscolhaLocal 1\n");
@@ -8177,7 +8224,7 @@ static int perfilGravarVetor(int perfil, const int *v) {
   int fonteEscolhida = perfil == perfis_ativo() && !edPerfil ? bibliotecaFonteEscolhida :
                        anterior && strstr(anterior, "bibliotecaFonteEscolhidaLocal 1\n");
   free(anterior);
-  p = (size_t)snprintf(buf, sizeof buf, "bibliotecaFonteEscolhidaLocal %d\n", fonteEscolhida);
+  p = (size_t)snprintf(buf, sizeof buf, "bibliotecaFonteEscolhidaLocal %d\nfriendsRowStyleVersaoLocal 1\n", fonteEscolhida);
   for (i = 0; i < AJ_N; i++) {
     int k, val;
     if (!dePerfil(i)) continue;
@@ -8251,6 +8298,7 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
   t = dados_ler(nome);
   if (!t) return 0;
   int focoAntigo = -1, leg2OpacidadeAntiga = -1;
+  int amigosVersao = 0, amigosCru = -1;
   // Missing V2 means this profile still carries the old mute default.
   v[AJ_GUIA_PREVIA_SOM] = valorPadrao[AJ_GUIA_PREVIA_SOM];
   tem[AJ_GUIA_PREVIA_SOM] = 1;
@@ -8260,6 +8308,8 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
     if (fim) *fim = 0;
     if (sscanf(l, "%63s %d", chave, &x) == 2 && !strcmp(chave, "focusedPosterBackdropTrailerEnabled"))
       focoAntigo = x;
+    else if (sscanf(l, "%63s %d", chave, &x) == 2 && !strcmp(chave, "friendsRowStyleVersaoLocal"))
+      amigosVersao = x;
     else if (sscanf(l, "%63s %d", chave, &x) == 2 && !strcmp(chave, "legenda2OpacidadeLocal")) {
       if (x >= 0 && x <= 4) leg2OpacidadeAntiga = x;
     } else if (sscanf(l, "%63s %d", chave, &x) == 2)
@@ -8267,6 +8317,7 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
         if (!dePerfil(i) || strcmp(CHAVE[i], chave)) continue;
         if (i == AJ_VIDRO_CONTORNO && x == 2) x = 1;
         if (i == AJ_COLECAO_EXIBICAO && (x < VT_LAY_AUTO || x >= VT_LAY_N)) x = VT_LAY_AUTO;
+        if (i == AJ_AMIGOS_ESTILO) amigosCru = x;
         v[i] = i == AJ_TEMA && x == AJ_TEMA_SEGURO ? x : limita(i, x);
         tem[i] = 1;
         break;
@@ -8281,6 +8332,8 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
     v[AJ_LEG2_OPACIDADE] = leg_opacidade_secundaria_migrar(leg2OpacidadeAntiga);
     tem[AJ_LEG2_OPACIDADE] = 1;
   }
+  if (tem[AJ_AMIGOS_ESTILO] && amigosVersao < 1 && amigosCru >= 0)
+    v[AJ_AMIGOS_ESTILO] = amigosEstiloMigrar(amigosCru);
   free(t);
   return 1;
 }

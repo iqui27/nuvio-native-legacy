@@ -1839,6 +1839,19 @@ static void abrirMenuCartaz(void) {
                       s->tipo != FILEIRA_CATALOGOS);
     return;
   }
+  if (s->tipo == FILEIRA_SOCIAL) {
+    const char *ts = m6_social_titulo_fileira();
+    const char *tit = (ts && ts[0]) ? ts : s->titulo;
+    int idx = amigosfil_indice_cat(foco.coluna);
+    if (amigosfil_convite() || m6_social_sem_atividade() || idx < 0 || !cat_item(idx)) {
+      ctx_abrir_fileira(s->chave, tit);
+      return;
+    }
+    ctx_fileira(s->chave, tit);
+    ctx_dispensar_retomar(0);
+    ctx_abrir(idx);
+    return;
+  }
   // A PILHA FECHADA nao e um titulo (sao ate seis num card so): como a pasta
   // de colecao, abre direto no estilo da fileira.
   if (s->tipo == FILEIRA_TOP10 && s->stackN) { ctx_abrir_fileira(s->chave, s->titulo); return; }
@@ -1861,7 +1874,8 @@ static int foco_pode_pressao_longa(void) {
   if (foco.fileira < 0 || foco.fileira >= nFileiras) return 0;
   const Fileira *s = &fileiras[foco.fileira];
   // Pasta de colecao: o menu e so o do estilo da fileira (ctx_abrir_fileira).
-  if (s->tipo == FILEIRA_SOCIAL) return 0;
+  if (s->tipo == FILEIRA_SOCIAL)
+    return !m6_social_carregando() && foco.coluna >= 0 && foco.coluna < s->n;
   if (fileiraNoDica(s, foco.coluna)) return 0;
   // Pilha fechada: so o estilo da fileira, entao so quando ela aceita forma.
   if (s->tipo == FILEIRA_TOP10 && s->stackN)
@@ -2229,7 +2243,10 @@ static float extraTipo(TipoFileira t) {
        : t == FILEIRA_HEROI_DIVIDIDO ? NV_DIV_META_H : 0.0f;
 }
 static float alturaTotalFil(int r) {
-  if (m6FileiraAtiva(r)) return m6MedFil(r).h + m6VaoFil(r);
+  if (m6FileiraAtiva(r)) {
+    if (fileiras[r].tipo == FILEIRA_SOCIAL) return m6_social_altura_total(m6_dinamica());
+    return m6MedFil(r).h + m6VaoFil(r);
+  }
   int rotulo = temRotulo(fileiras[r].tipo) ||
     (fileiras[r].tipo == FILEIRA_CATALOGOS && fileiras[r].estiloCol == FILEIRA_REDONDA);
   return alturaFil(r) + (rotulo && fileiras[r].tipo != FILEIRA_HEROI_DIVIDIDO
@@ -3151,8 +3168,11 @@ static void home_evento_(const SDL_Event *e) {
       // A FILEIRA DE AMIGOS decide o proprio OK: rosto = perfil, cartao =
       // titulo, "+ Adicionar"/convite = tela de amigos ou o QR do celular.
       if(fileiras[foco.fileira].tipo==FILEIRA_SOCIAL) {
-        amigosfil_ok(foco.coluna);
-        if(amigosfil_pediu_ajustes())pedidoSocial=1;
+        if (dur >= NV_HOLD_MS) abrirMenuCartaz();
+        else {
+          amigosfil_ok(foco.coluna);
+          if(amigosfil_pediu_ajustes())pedidoSocial=1;
+        }
         return;
       }
       if (fileiras[foco.fileira].tipo == FILEIRA_CATALOGOS) {
@@ -3403,7 +3423,9 @@ static int assinaturaPrefs(int sofaAtivo) {
        // O M6 (homem6.h) tambem depende do desktop e do telefone: a forma
        // efetiva das fileiras muda com ele (m6TipoEfetivo).
        | (m6_ativo() ? 1 << 15 : 0)
-       | (sofaAtivo ? 1 << 16 : 0);
+       | (sofaAtivo ? 1 << 16 : 0)
+       | ((int)(ajustes_amigos_estilo_rev() & 7u) << 17)
+       | (m6_social_carregando() ? 1 << 20 : 0);
 }
 
 // A PRIMEIRA FILEIRA DE CATALOGO VIRA VITRINE (cartoes 16:9 grandes) so quando
@@ -4544,7 +4566,11 @@ static void home_atualizar_(float dt, Uint32 agora) {
       fileiras[r].n = nc; fileiras[r].verTudo = 0;
       if (r < FOCUS_MAX_FILEIRAS) foco.nColunas[r] = nc;
     }
-    if (focada) {
+    if (focada && nc <= 0) {
+      int p = primeiraFileiraNavegavel();
+      if (p >= 0) { foco.fileira = p; foco.coluna = foco.colunaLembrada[p]; }
+      else focoHero = 1;
+    } else if (focada) {
       if (c >= nc) c = nc - 1;
       if (c < 0) c = 0;
       foco.coluna = c;
@@ -5119,6 +5145,7 @@ static void m6LuzDin(Uint32 agora) {
   const char *arte = NULL;
   if (foco.coluna >= 0 && foco.coluna < f->n) {
     if (f->tipo == FILEIRA_CATALOGOS) arte = dinColQuer();
+    else if (f->tipo == FILEIRA_SOCIAL) arte = m6_social_arte_foco();
     else {
       const int c = f->stackN ? foco.coluna * 3 : foco.coluna;
       arte = arte_por_identidade(fileiraItemIndice(f, c), 2);
@@ -6833,9 +6860,15 @@ static void desenhaHero(Uint32 agora, float saida) {
     // y6BHN: "Movie · Drama · Romance · 2023 · 1 h 46" — genero e a meta do
     // catalogo numa linha so, com o separador " · " das pranchas.
     // Cada campo, o IMDb e a sinopse obedecem aos ajustes do destaque.
-    char meta[sizeof ((CatItem *)0)->genero + 4 + 200];
+    char meta[sizeof ((CatItem *)0)->genero + 4 + 200], socHero[200] = "";
     M6Hero h;
     m6HeroTextos(ci, &h, meta, sizeof meta);
+    if (!m6_dinamica() && !focoHero && foco.fileira >= 0 && foco.fileira < nFileiras &&
+        fileiras[foco.fileira].tipo == FILEIRA_SOCIAL) {
+      m6_social_linha_hero(socHero, sizeof socHero);
+      if (socHero[0]) h.linhaSocial = socHero;
+      h.semBotao = !m6_padrao();
+    }
     h.focoBotao = focoHero; h.alfa = aT;
     h.y = m6_dinamica() ? 36.0f + r.y : 0.0f;
     { const char *u = ci ? artehero_logo_sessao_larg(ci, 380.0f) : NULL;
@@ -9100,6 +9133,15 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
 static int home_cartao_foco_por_cima_(int indice) {
   float og;
   if (m6_ativo()) {
+    if (!m6TemFoco && temItemFoco && itemFoco.indice == indice && !focoHero &&
+        foco.fileira >= 0 && foco.fileira < nFileiras &&
+        fileiras[foco.fileira].tipo == FILEIRA_SOCIAL) {
+      og = gfx_opacidade_grupo;
+      gfx_opacidade_grupo = 1.0f;
+      int ok = m6_social_cartao_foco_por_cima();
+      gfx_opacidade_grupo = og;
+      return ok;
+    }
     if (!m6TemFoco || !temItemFoco || itemFoco.indice != indice) return 0;
     og = gfx_opacidade_grupo;
     gfx_opacidade_grupo = 1.0f;
@@ -9453,10 +9495,17 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
   const int nCol = F->n + (F->verTudo ? 1 : 0);
   char tit[96], cont[48] = "", anoFoco[12] = "";
   const char *rot = m6TituloFil(r, tit, sizeof tit);
+  if (F->tipo == FILEIRA_SOCIAL) {
+    const char *ts = m6_social_titulo_fileira();
+    if (ts && ts[0]) rot = ts;
+  }
   // Contador: "2 / 14" na fileira em foco (pilula), "See all" com o foco no
   // fim, o total em cinza nas outras (Tetvd, A3hG4P, MM6l2).
   int nTit = e == M6_EMPILHADO ? F->n : F->n;
-  if (focada) {
+  if (F->tipo == FILEIRA_SOCIAL &&
+      (m6_social_carregando() || amigosfil_convite() || m6_social_sem_atividade())) {
+    cont[0] = 0;
+  } else if (focada) {
     if (foco.coluna >= F->n) snprintf(cont, sizeof cont, "%s", i18n("Ver tudo"));
     else snprintf(cont, sizeof cont, "%d / %d", foco.coluna + 1, nTit);
   } else if (nTit > 0) snprintf(cont, sizeof cont, "%d", nTit);
@@ -9465,16 +9514,38 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
     int ano = it ? nv_ano_meta(it->meta) : 0;
     if (ano > 0) snprintf(anoFoco, sizeof anoFoco, "%d", ano);
   }
-  m6_cabecalho(y, rot, cont[0] ? cont : NULL, focada, anoFoco[0] ? anoFoco : NULL, 1.0f);
+  m6_cabecalho(y, rot, cont[0] ? cont : NULL,
+               F->tipo == FILEIRA_SOCIAL ? 0 : focada,
+               anoFoco[0] ? anoFoco : NULL, 1.0f);
   if (F->tipo == FILEIRA_SOCIAL) {
-    // A fileira social e do Lote 4: aqui so o cabecalho novo sobre o desenho dela.
 #ifdef NV_TOUCH_UI
     ponteiroSocialFileira = r;
     amigosfil_ponteiro(ponteiroSocial);
 #endif
     amigosfil_desenhar(homeConteudoX() + bordaX(r), cardY, alturaFil(r), corte,
                        focada, foco.coluna, agora);
-    if (focada) temItemFoco = 0;
+    if (focada) {
+      GfxRect q;
+      if (m6_social_ancora_foco(&q)) {
+        ancoraFoco = m6Camada(q);
+        temAncoraFoco = 1;
+        int idx = amigosfil_indice_cat(foco.coluna);
+        const CatItem *ci = cat_item_exato(idx);
+        if (ci && !amigosfil_convite() && !m6_social_sem_atividade()) {
+          itemFoco.indice = idx;
+          itemFoco.rect   = ancoraFoco;
+          itemFoco.arte   = m6_social_arte_foco();
+          itemFoco.titulo = ci->titulo;
+          itemFoco.genero = ci->genero;
+          itemFoco.meta   = ci->meta;
+          publicarItemFoco();
+        } else if (!pedidoAbrir && !pedidoTocar) {
+          temItemFoco = 0;
+        }
+      } else if (!pedidoAbrir && !pedidoTocar) {
+        temItemFoco = 0;
+      }
+    }
     return;
   }
   // Abaixo da fileira em foco so entra o que cabe com capa e rotulo acima da

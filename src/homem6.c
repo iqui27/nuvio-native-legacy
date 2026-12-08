@@ -840,7 +840,13 @@ void m6_hero_coluna(const M6Hero *h) {
     txtEm(m, x, y, a);
   }
   y += 27.0f + 16.0f;
-  if (h->item && h->item->nota > 0 && !h->semNota) {
+  if (h->linhaSocial && h->linhaSocial[0]) {
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    TxtLinha ls = txtTokCorta(TXT_PAPEL_LABEL_S, h->linhaSocial, NV_C_GLASS_FG, 740.0f);
+    gfx_cor((GfxRect){ x, y + ((float)ls.h - 8.0f) * 0.5f, 8.0f, 8.0f }, 0.5f, ar, ag, ab, a);
+    txtEm(ls, x + 16.0f, y, a);
+  } else if (h->item && h->item->nota > 0 && !h->semNota) {
     // Selo IMDb: 57x23 $status-yellow, $r-badge, "IMDb" 16/600 $glass-bg; nota ao lado.
     TxtLinha lb = txtTok(TXT_M6_CAP_FORTE, "IMDb", NV_C_GLASS_BG);
     GfxRect b = { x, y, (float)lb.w + 16.0f, 23.0f };
@@ -855,6 +861,7 @@ void m6_hero_coluna(const M6Hero *h) {
   if (h->sinopse && h->sinopse[0])
     txt_bloco(TXT_M6_CORPO, h->sinopse, canalI(NV_C_GLASS_FG_88, 24), canalI(NV_C_GLASS_FG_88, 16),
               canalI(NV_C_GLASS_FG_88, 8), x, y, 700.0f, NV_TXT_BODY_SIZE * NV_LEADING_FLOW00_NORMAL, a, 2);
+  if (h->semBotao) return;
   y += 56.0f + 16.0f;
   // View title: pilula 269x56 $glass-chip; no foco ganha o contorno do foco.
   GfxRect bt = { x, y, 269.0f, 56.0f };
@@ -862,6 +869,34 @@ void m6_hero_coluna(const M6Hero *h) {
   if (h->focoBotao) anelTok(bt, NV_R_PILL, NV_FOCUS_RING_W, NV_C_GLASS_FG, a);
   TxtLinha lt = txtTok(TXT_M6_LABEL, i18n("Ver título"), NV_C_GLASS_FG_88);
   txtEm(lt, bt.x + (bt.w - (float)lt.w) * 0.5f, bt.y + (bt.h - (float)lt.h) * 0.5f, a);
+}
+
+static M6SocialPonte m6Social;
+void m6_social_vincular(const M6SocialPonte *p) {
+  if (p) m6Social = *p;
+  else memset(&m6Social, 0, sizeof m6Social);
+}
+int m6_social_carregando(void) { return m6Social.carregando ? m6Social.carregando() : 0; }
+int m6_social_sem_atividade(void) { return m6Social.sem_atividade ? m6Social.sem_atividade() : 0; }
+const char *m6_social_titulo_fileira(void) {
+  return m6Social.titulo_fileira ? m6Social.titulo_fileira() : NULL;
+}
+void m6_social_linha_hero(char *dst, size_t tam) {
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (m6Social.linha_hero) m6Social.linha_hero(dst, tam);
+}
+float m6_social_altura_total(int dinamica) {
+  return m6Social.altura_total ? m6Social.altura_total(dinamica) : 386.0f;
+}
+int m6_social_ancora_foco(GfxRect *out) {
+  return m6Social.ancora_foco ? m6Social.ancora_foco(out) : 0;
+}
+const char *m6_social_arte_foco(void) {
+  return m6Social.arte_foco ? m6Social.arte_foco() : NULL;
+}
+int m6_social_cartao_foco_por_cima(void) {
+  return m6Social.cartao_foco_por_cima ? m6Social.cartao_foco_por_cima() : 0;
 }
 
 void m6_pager(int n, int atual, float alfa, float y) {

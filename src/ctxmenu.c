@@ -507,7 +507,10 @@ static int extraJunta(void) {
   return -1;
 }
 
+extern void ajustes_previa_amigos_estilo(int estilo, int salvar);
 static int gradeTv(void) { return layout_tv_ativo() && filChave[0]; }
+static int socialEstiloTv(void) { return layout_tv_ativo() && !strcmp(filChave, "social_activity"); }
+static int socialFoco;
 static int menuTv(void) { return layout_tv_ativo() && !doPainel && !doLista && !cartazFixo; }
 static int gradeAceita(int tipo) {
   if (ajustes_home_layout() == HOME_LAYOUT_DINAMICA) return 1;
@@ -551,7 +554,7 @@ static void montar(void) {
                i18n(ordem == FIL_ORD_LISTA ? "Padrão" : fil_ordem_rotulo(ordem)));
       juntar(rotOrdem, OP_F_ORDEM);
     }
-    if (fil_estilos(filChave, NULL, NULL, FIL_TIPO_N) >= 1) juntar("Estilo da fileira", OP_ESTILO);
+    if (socialEstiloTv() || fil_estilos(filChave, NULL, NULL, FIL_TIPO_N) >= 1) juntar("Estilo da fileira", OP_ESTILO);
     juntar("Ocultar fileira", OP_F_OCULTAR);
     if (foco >= nOps) foco = nOps - 1;
     if (foco < 0) foco = 0;
@@ -591,6 +594,15 @@ static void montar(void) {
     return;
   }
   if (pagina == 1) {
+    if (socialEstiloTv()) {
+      if (estFoco < 0) {
+        socialFoco = ajustes_amigos_estilo();
+        if (socialFoco < 0 || socialFoco > 2) socialFoco = 0;
+        estFoco = 0;
+        gradeMais = 0;
+      }
+      return;
+    }
     int k, j, atual = fil_tipo(filChave);
     nEstilos = fil_estilo_linhas(filChave, estLin, FIL_TIPO_N);
     // O foco nasce na forma que vale agora, no TAMANHO que vale agora; as
@@ -713,7 +725,7 @@ static void montar(void) {
     juntar("Travar série", OP_TRAVA);
   // Mover/ocultar/"vistos ocultos"/estilo: fileira que a Home registrou (ou estilo avulso).
   if (!doPainel && filChave[0]) {
-    int temEstilo = fil_estilos(filChave, NULL, NULL, FIL_TIPO_N) > 0;
+    int temEstilo = socialEstiloTv() || fil_estilos(filChave, NULL, NULL, FIL_TIPO_N) > 0;
     if (temEstilo && (menuTv() || homefil_indice(filChave) < 0))
       juntar("Estilo da fileira", OP_ESTILO);
     if (homefil_indice(filChave) >= 0) juntar("Opções da fileira", OP_F_MENU);
@@ -893,7 +905,7 @@ void ctx_abrir_fileira(const char *chave, const char *titulo) {
     return;
   }
   ctx_fileira(chave, titulo);
-  if (fil_estilos(filChave, NULL, NULL, FIL_TIPO_N) < 1) { filChave[0] = 0; return; }
+  if (!socialEstiloTv() && fil_estilos(filChave, NULL, NULL, FIL_TIPO_N) < 1) { filChave[0] = 0; return; }
   doPainel = 0;
   doSocial = 0;
   soFileira = 1;
@@ -1103,6 +1115,7 @@ static void estAoVivo(void) {
 }
 // Voltar / clique fora / menu fechado por outro caminho: o que valia ao abrir.
 static void estRestaurar(void) {
+  if (socialEstiloTv()) { ajustes_previa_amigos_estilo(-1, 0); return; }
   if (gradeTv()) { fil_previa_estilo(NULL, 0, 0, 0); return; }
   if (!estVivo) return;
   estVivo = 0;
@@ -1134,6 +1147,20 @@ static int gradeListaTipo(int pos, const char **nome, int *total) {
 }
 
 static void gradeTecla(int k) {
+  if (socialEstiloTv()) {
+    if (k == SDLK_UP && socialFoco > 0) {
+      socialFoco--;
+      ajustes_previa_amigos_estilo(socialFoco, 0);
+    } else if (k == SDLK_DOWN && socialFoco < 2) {
+      socialFoco++;
+      ajustes_previa_amigos_estilo(socialFoco, 0);
+    } else if (teclaOk(k)) {
+      sync_proteger_ajustes_locais();
+      ajustes_previa_amigos_estilo(socialFoco, 1);
+      aberto = 0;
+    }
+    return;
+  }
   if (gradeMais) {
     int total;
     gradeListaTipo(gradeLista, NULL, &total);
@@ -2112,6 +2139,40 @@ static void textoHomeCtx(TxtEstilo e, const char *rot, float x, float y, float w
 }
 
 static void desenhaGrade(float a) {
+  if (socialEstiloTv()) {
+    static const char *const opcoes[3] = {
+      "Em alta entre amigos",
+      "Diário por dia",
+      "Diário por amigo"
+    };
+    const float w = 460.0f, h = 286.0f, pad = 24.0f;
+    float x = (NV_TELA_W - w) * .5f, y = (NV_TELA_H - h) * .5f;
+    if (temAncora) {
+      const float direita = estAncora.x + estAncora.w + 48.0f;
+      const float esquerda = estAncora.x - w - 48.0f;
+      if (direita + w <= NV_TELA_W - CTX_BORDA) x = direita;
+      else if (esquerda >= CTX_BORDA) x = esquerda;
+      y = anim_clamp(estAncora.y - 12.0f, CTX_BORDA, NV_TELA_H - CTX_BORDA - h);
+    }
+    estIlhaRect = (GfxRect){x, y, w, h};
+    if (!ajustes_animacoes_reduzidas()) y += (1.0f - a) * NV_MOTION_ENTER_DY;
+    corHomeCtx((GfxRect){x, y, w, h}, NV_R_CONTAINER, NV_C_GLASS_SOLID, a);
+    textoHomeCtx(TXT_M6_LABEL, "Estilo da fileira", x + pad, y + 22.0f, w - 2.0f * pad, a);
+    textoHomeCtx(TXT_M6_CAP, filTitulo, x + pad, y + 54.0f, w - 2.0f * pad, .85f * a);
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    int ativo = ajustes_amigos_estilo();
+    for (int i = 0; i < 3; ++i) {
+      GfxRect r = { x + pad, y + 92.0f + (float)i * 58.0f, w - 2.0f * pad, 50.0f };
+      corHomeCtx(r, NV_R_CARD, socialFoco == i ? NV_C_GLASS_ROW_FOCUS : NV_C_GLASS_CHIP, a);
+      textoHomeCtx(TXT_M6_CAP_FORTE, opcoes[i], r.x + 18.0f, r.y + 14.0f, r.w - 56.0f, a);
+      if (ativo == i)
+        gfx_icone((GfxRect){ r.x + r.w - 34.0f, r.y + 17.0f, 16.0f, 16.0f }, "check", ar, ag, ab, a);
+      if (socialFoco == i)
+        gfx_anel(r, NV_R_CARD / r.h, NV_FOCUS_RING_W, ar, ag, ab, a);
+    }
+    return;
+  }
   const float w = 660.0f, h = 508.0f, pad = 24.0f;
   float x = (NV_TELA_W - w) * .5f, y = (NV_TELA_H - h) * .5f;
   if (temAncora) {

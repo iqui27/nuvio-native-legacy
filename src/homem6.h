@@ -153,8 +153,10 @@ typedef struct {
   const CatItem *item;
   GLuint logo; float logoAsp; int logoEscuro;
   const char *meta;      // "Movie · Drama · Romance · 2023 · 1 h 46"
+  const char *linhaSocial; // M5: "5 friends watched · latest S2E4 (Maya)"
   const char *sinopse;   // NULL: o ajuste da sinopse esta desligado
   int semNota;           // o ajuste das notas desligado: sem o selo IMDb
+  int semBotao;          // M5 Moderna em foco na fileira social: sem View title
   int focoBotao;         // o foco esta no hero (View title)
   float alfa, y;
 } M6Hero;
@@ -162,5 +164,28 @@ void m6_hero_coluna(const M6Hero *h);
 void m6_pager(int n, int atual, float alfa, float y);
 // Arte do hero em cover no retangulo do layout (tela inteira ou faixa).
 GfxRect m6_hero_rect(void);
+
+// --- ponte M5 (fileira social, amigosfil.c <-> home.c) -----------------------
+typedef struct {
+  int  (*carregando)(void);
+  int  (*sem_atividade)(void);
+  const char *(*titulo_fileira)(void);
+  void (*linha_hero)(char *dst, size_t tam);
+  float (*altura_total)(int dinamica);
+  int  (*ancora_foco)(GfxRect *out);
+  const char *(*arte_foco)(void);
+  int  (*cartao_foco_por_cima)(void);
+} M6SocialPonte;
+void m6_social_vincular(const M6SocialPonte *p);
+int  m6_social_carregando(void);
+int  m6_social_sem_atividade(void);
+const char *m6_social_titulo_fileira(void);
+void m6_social_linha_hero(char *dst, size_t tam);
+float m6_social_altura_total(int dinamica);
+int  m6_social_ancora_foco(GfxRect *out);
+const char *m6_social_arte_foco(void);
+int  m6_social_cartao_foco_por_cima(void);
+void ajustes_previa_amigos_estilo(int estilo, int salvar);
+unsigned ajustes_amigos_estilo_rev(void);
 
 #endif
