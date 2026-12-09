@@ -177,12 +177,12 @@ int main(int argc,char **argv){
   assert(SDL_GL_CreateContext(w));SDL_GL_SetSwapInterval(0);glViewport(0,0,1920,1080);gfx_tamanho_alvo(1920,1080);
   assert(gfx_iniciar());assert(txt_iniciar("deploy/app",1));tex_iniciar(64);gfx_icones_dir("deploy/app/art");
   dados_iniciar(getenv("NUVIO_DADOS"));
-  dados_gravar("ajustes.txt","idioma 1\nidiomaAutoLocal 0\nselected_theme 2\nescalaTextoLocal 2\nescalaTextoVersaoLocal 1\nliveGuideDaysLocal 3\n");
+  dados_gravar("ajustes.txt","idioma 0\nidiomaAutoLocal 0\nselected_theme 2\nescalaTextoLocal 2\nescalaTextoVersaoLocal 1\nliveGuideDaysLocal 3\n");
   ajustes_dir(getenv("NUVIO_DADOS"));
   gfx_escala_txt_definir(ajustes_escala_texto());
   int vidro=!getenv("NUVIO_SHOT_VIDRO")||atoi(getenv("NUVIO_SHOT_VIDRO"));
   ajustes_definir_vidro(vidro);
-  assert(ajustes_idioma()==1);   /* en: as pranchas estao em ingles */
+  assert(ajustes_idioma()==0);   /* pt: regra de 08/12, capturas em pt; o Devin traduz no merge */
   context();
   gd_vivo_fixture=fundo!=NULL;
   ajustes_definir_guia_previa_sem_som(1);   /* as pranchas mostram a previa sem som */
