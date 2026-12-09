@@ -795,7 +795,15 @@ static const ColFolder *cfValidarKit(const CfFixa *fixa, const ColFolder *pasta)
 
 static int cfClassificarLegado(const CfFixa *fixa, int p, int *kitEstado, int provisorio, int *ehKitOut) {
   *ehKitOut = 0;
-  if (!idSinteticoKit(fixa->id)) return 1;
+  if (!idSinteticoKit(fixa->id)) {
+    size_t prefixo = sizeof CF_CONTA_ESC - 1;
+    if (strncmp(fixa->id, CF_CONTA_ESC, prefixo)) return 1;
+    if (cfContaPronta(p)) return 1;
+    if (!provisorio) return 0;
+    const ColFolder *pConta, *pKit;
+    cfProcurarOrigens(p, fixa->id, &pConta, &pKit);
+    return cfContaPodeSerDona(fixa, pConta);
+  }
   if (*kitEstado == CF_KIT_CONSULTAR) *kitEstado = cfKitEstado(p);
   if (*kitEstado < 0 || *kitEstado == CF_KIT_ILEGIVEL) return 0;
 
@@ -819,7 +827,11 @@ static int cfClassificarLegado(const CfFixa *fixa, int p, int *kitEstado, int pr
 static int cfClassificarNoKitAnterior(const CfFixa *fixa, int p, int estadoKit,
                                       const ColFolder *pastas, int n, int kitIlegivel, int *ehKitOut) {
   *ehKitOut = 0;
-  if (!idSinteticoKit(fixa->id) || (estadoKit == CF_KIT_AUSENTE && !fixa->destinoKit[0])) return 1;
+  if (!idSinteticoKit(fixa->id)) {
+    size_t prefixo = sizeof CF_CONTA_ESC - 1;
+    return strncmp(fixa->id, CF_CONTA_ESC, prefixo) != 0 || cfContaPronta(p);
+  }
+  if (estadoKit == CF_KIT_AUSENTE && !fixa->destinoKit[0]) return 1;
   const ColFolder *pConta, *pKit;
   int contaPronta = cfContaPronta(p);
   cfProcurarOrigens(p, fixa->id, &pConta, &pKit);
@@ -908,24 +920,56 @@ static int cfIdContaDuplo(const char *id) {
 
 // Recupera uma conta: duplicada por uma versão anterior ao cabeçalho com tab.
 // Só corrige quando o ID e o título da conta fresca confirmam a chave canônica.
-static int cfCorrigirContaDupla(const CfFixa *fixa, int p, char *dst, size_t tam) {
+// Um ID literal existente no caminho bloqueia a descida até haver corroboração.
+static int cfCorrigirContaDupla(const CfFixa *fixa, int p, char *dst, size_t tam, int *bloqueada) {
   size_t prefixo = sizeof CF_CONTA_ESC - 1;
-  char candidato[CF_ID_MAX];
+  char candidato[CF_ID_MAX], encontrado[CF_ID_MAX] = "";
+  int encontrados = 0;
+  if (bloqueada) *bloqueada = 0;
   if (!cfIdContaDuplo(fixa->id) || !fixa->titulo[0] || !cfContaPronta(p) ||
       strlen(fixa->id + prefixo) >= sizeof candidato) return 0;
   snprintf(candidato, sizeof candidato, "%s", fixa->id + prefixo);
   while (candidato[0]) {
     const ColFolder *pConta, *pKit;
     cfProcurarOrigens(p, candidato, &pConta, &pKit);
-    if (pConta && !strcmp(fixa->titulo, pConta->title)) {
+    if (pConta) {
       char canonico[CF_ID_MAX];
       if (!cfPinId(pConta->id, 0, canonico, sizeof canonico)) return 0;
-      if (!strcmp(canonico, fixa->id)) return 0;
-      int n = snprintf(dst, tam, "%s", canonico);
-      return n >= 0 && (size_t)n < tam;
+      if (!strcmp(canonico, fixa->id) && !strcmp(fixa->titulo, pConta->title)) return 0;
+      if (!strcmp(fixa->titulo, pConta->title)) {
+        if (encontrados && strcmp(encontrado, canonico)) return 0;
+        snprintf(encontrado, sizeof encontrado, "%s", canonico);
+        encontrados++;
+      } else if (bloqueada && !encontrados) *bloqueada = 1;
     }
     if (strncmp(candidato, CF_CONTA_ESC, prefixo)) break;
     memmove(candidato, candidato + prefixo, strlen(candidato + prefixo) + 1);
+  }
+  if (encontrados != 1) return 0;
+  int n = snprintf(dst, tam, "%s", encontrado);
+  return n >= 0 && (size_t)n < tam;
+}
+
+static int cfContaDuplaTemLegadoRelacionado(const CfFixa *fixa) {
+  size_t prefixo = sizeof CF_CONTA_ESC - 1;
+  const char *id = fixa->id;
+  while (!strncmp(id, CF_CONTA_ESC, prefixo)) {
+    id += prefixo;
+    for (int i = 0; i < cfN; i++)
+      if (cfFixas[i].legado && !strcmp(cfFixas[i].id, id)) return 1;
+  }
+  return 0;
+}
+
+static int cfContaDuplaCorroborada(int indice, char ids[][CF_ID_MAX]) {
+  const CfFixa *fixa = &cfFixas[indice];
+  if (cfContaDuplaTemLegadoRelacionado(fixa)) return 1;
+  for (int j = 0; j < cfN; j++) {
+    if (j == indice || cfFixas[j].legado || !cfFixas[j].id[0]) continue;
+    if (!ids[j][0] && !strcmp(cfFixas[j].id, ids[indice]) &&
+        !strcmp(cfFixas[j].titulo, fixa->titulo)) return 1;
+    if (ids[j][0] && (!strcmp(cfFixas[j].id, ids[indice]) ||
+                      !strcmp(ids[j], fixa->id))) return 1;
   }
   return 0;
 }
@@ -996,6 +1040,7 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   int ehKit[CF_MAX], decidiu[CF_MAX], descarta[CF_MAX] = {0};
   int ordem[CF_MAX], nLegadas = 0, nDecididas = 0, nCorrigidos = 0;
   char contaCorrigida[CF_MAX][CF_ID_MAX] = {{0}};
+  int contaBloqueada[CF_MAX] = {0};
   char kitCorrigida[CF_MAX][CF_ID_MAX] = {{0}};
   int kitEstado = temKitDisco == 2 ? 2 : CF_KIT_CONSULTAR;
   for (int i = 0; i < cfN; i++) {
@@ -1035,7 +1080,12 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   }
   for (int i = 0; i < cfN; i++)
     if (!cfFixas[i].legado && cfCorrigirContaDupla(&cfFixas[i], p, contaCorrigida[i],
-                                                   sizeof contaCorrigida[i])) nCorrigidos++;
+                                                   sizeof contaCorrigida[i], &contaBloqueada[i])) nCorrigidos++;
+  for (int i = 0; i < cfN; i++) {
+    if (!contaCorrigida[i][0] || !contaBloqueada[i] || cfContaDuplaCorroborada(i, contaCorrigida)) continue;
+    contaCorrigida[i][0] = 0;
+    nCorrigidos--;
+  }
   if (!nDecididas && !nCorrigidos && (!forcarVersao2 || !eraVersao1)) {
     if (estado.versao != cfVersao || cfPerfil != estado.perfil || cfN != estado.n ||
         memcmp(cfFixas, estado.fixas, (size_t)cfN * sizeof *cfFixas)) {

@@ -70,12 +70,14 @@ if [ "$#" -eq 0 ]; then
   set -- "$@" \
     cache-vazio-nao-decide-pin cabecalho-nao-ocupa-vaga cabecalho-misto-usa-formato-seguro \
     remap-preferencias-ciclo refixar-kit-legado-sem-sync \
-    reparar-conta-dupla-apos-rollback preservar-id-literal-prefixo-conta remover-pin-orfao-sync-fresco \
+    reparar-conta-dupla-apos-rollback preservar-id-literal-prefixo-conta \
+    preservar-origem-conta-titulo-antigo cache-nao-migra-id-literal-conta remover-pin-orfao-sync-fresco \
     preservar-pin-kit-renomeado-corrompido pin-exato-prevalece-fallback-titulo \
     recuperar-kit-com-pin-conta-mesmo-id pin-exato-kit-titulo-antigo \
     falha-importacao-nao-move-pin preservar-pin-conta-apos-poda-addon \
     preservar-pins-rollback-sobrepostos ocultar-vistos-reordena-kit \
-    compat16-reimport-reordered-kit compat16-reimport-reordered-renamed-mixed \
+    compat16-reimport-reordered-kit compat16-reimport-reordered-renamed \
+    compat16-reimport-reordered-renamed-mixed \
     compat16-unreadable-kit-preserves-title
   if [ "$(uname -s)" = Linux ]; then set -- "$@" tpk40-sem-tls; fi
 fi

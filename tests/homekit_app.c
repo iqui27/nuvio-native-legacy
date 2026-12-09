@@ -1808,6 +1808,54 @@ static void preservarIdLiteralComPrefixoConta(void) {
   assert(cf_fixada("conta:conta:kit_0_0") && !cf_fixada("conta:kit_0_0"));
 }
 
+static void preservarOrigemContaComTituloAntigo(void) {
+  const char *origem = "conta:conta:kit_0_0";
+  const char *chaveOrigem = "colpin_conta:conta:kit_0_0";
+  const char *chaveDestino = "colpin_conta:kit_0_0";
+  const char *conta = "[" GRUPO("conta", "Conta",
+      PASTA("conta:kit_0_0", "Renomeada", "2") ","
+      PASTA("kit_0_0", "Nome antigo", "3")) "]";
+  const char *fixacoes = "#cf2\nconta:conta:kit_0_0\tNome antigo\n";
+  assert(colfileiras_receber(conta) == 2);
+  assert(dados_gravar("colfixada.txt", fixacoes));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_conta:conta:kit_0_0\n"
+      "linha colpin_conta:conta:kit_0_0\t1\t3\t2\t0\tNome antigo\n"
+      "visibilidade colpin_conta:conta:kit_0_0\n"));
+  fil_definir_perfil(2);
+  cf_definir_perfil(2);
+  fil_definir_perfil(1);
+  cf_definir_perfil(1);
+  assert(cf_fixada(origem));
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  assert(cf_fixada(origem) && !cf_fixada("conta:kit_0_0"));
+  assert(homefil_indice(chaveOrigem) >= 0 && homefil_indice(chaveDestino) < 0);
+  assert(fil_tipo(chaveOrigem) == FIL_TIPO_COLECAO && fil_oculta(chaveOrigem));
+  assert(!strcmp(fil_hero_fonte(), chaveOrigem));
+  verificarTexto("colfixada.txt", fixacoes);
+}
+
+static void cacheNaoMigraIdLiteralConta(void) {
+  const char *cache = "[" GRUPO("conta", "Conta",
+      PASTA("conta:kit_0_0", "Account Favorites", "2")) "]";
+  const char *legado = "conta:kit_0_0\tAccount Favorites\n";
+  assert(colfileiras_receber_cache(cache) == 1);
+  fil_definir_perfil(2);
+  cf_definir_perfil(2);
+  assert(dados_gravar("colfixada.txt", legado));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_conta:conta:kit_0_0\n"
+      "linha colpin_conta:conta:kit_0_0\t1\t3\t2\t0\tAccount Favorites\n"
+      "visibilidade colpin_conta:conta:kit_0_0\n"));
+  fil_definir_perfil(1);
+  cf_definir_perfil(1);
+  assert(cf_fixada("conta:conta:kit_0_0"));
+  assert(homefil_indice("colpin_conta:conta:kit_0_0") >= 0 && cf_precisa_migrar());
+  assert(cf_migrar_legado(-1) && cf_precisa_migrar());
+  verificarTexto("colfixada.txt", legado);
+  assert(colfileiras_receber(cache) == 1);
+  verificarTexto("colfixada.txt", "#cf2\nconta:conta:kit_0_0\tAccount Favorites\n");
+  assert(cf_fixada("conta:conta:kit_0_0"));
+}
+
 static void removerPinOrfaoAposSyncFresco(void) {
   assert(dados_gravar(arquivo, "[{"));
   assert(dados_gravar("colfixada.txt", "kit_9_0\tRemovida\n"));
@@ -3044,6 +3092,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "cabecalho-nao-ocupa-vaga")) cabecalhoNaoOcupaVaga();
   else if (argc == 2 && !strcmp(argv[1], "cabecalho-misto-usa-formato-seguro")) cabecalhoMistoUsaFormatoSeguro();
   else if (argc == 2 && !strcmp(argv[1], "compat16-reimport-reordered-kit")) compat16ReimportaKitReordenado(0, 0);
+  else if (argc == 2 && !strcmp(argv[1], "compat16-reimport-reordered-renamed")) compat16ReimportaKitReordenado(1, 0);
   else if (argc == 2 && !strcmp(argv[1], "compat16-reimport-reordered-renamed-mixed")) compat16ReimportaKitReordenado(1, 1);
   else if (argc == 2 && !strcmp(argv[1], "compat16-unreadable-kit-preserves-title")) compat16RecuperaKitIlegivelSemTrocarTitulo();
   else if (argc == 2 && !strcmp(argv[1], "remap-preferencias-ciclo")) remapPreferenciasEmCiclo();
@@ -3054,6 +3103,8 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "reinstalar-kit-corrompido-legado")) reinstalarKitCorrompidoLegado();
   else if (argc == 2 && !strcmp(argv[1], "reparar-conta-dupla-apos-rollback")) repararContaDuplaAposRollback();
   else if (argc == 2 && !strcmp(argv[1], "preservar-id-literal-prefixo-conta")) preservarIdLiteralComPrefixoConta();
+  else if (argc == 2 && !strcmp(argv[1], "preservar-origem-conta-titulo-antigo")) preservarOrigemContaComTituloAntigo();
+  else if (argc == 2 && !strcmp(argv[1], "cache-nao-migra-id-literal-conta")) cacheNaoMigraIdLiteralConta();
   else if (argc == 2 && !strcmp(argv[1], "remover-pin-orfao-sync-fresco")) removerPinOrfaoAposSyncFresco();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pin-kit-renomeado-corrompido")) preservarPinKitRenomeadoAposCorrupcao();
   else if (argc == 2 && !strcmp(argv[1], "pin-exato-prevalece-fallback-titulo")) pinExatoPrevaleceSobreFallbackDeTitulo();
