@@ -24,7 +24,7 @@ static int probe_yes(void) { return 1; }
 static int probe_no(void) { return 0; }
 
 int main(int argc,char **argv) {
-  assert(argc==4);DtsEngine *e=dts_engine_create();assert(e);
+  assert(argc==5);DtsEngine *e=dts_engine_create();assert(e);
   dts_engine_set_http_workers(4);dts_engine_dv(e,1);
   check(e,dts_engine_open(e,argv[1],HEADERS,1,0,0));
   AVFormatContext *fmt=e->fmt;AVIOContext *io=e->io;
@@ -87,6 +87,33 @@ int main(int argc,char **argv) {
   assert(e->receiver_core && !e->receiver_fit && !e->passthrough && !strcmp(e->info.audio_codec,"aac"));
   check(e,dts_engine_audio(e,1,0,0));
   assert(e->receiver_core && e->receiver_fit && e->passthrough && !strcmp(e->info.audio_codec,NV_DTS_CORE_PCM));
+  dts_engine_destroy(e);
+
+  /* A positive output probe is route state even when playback starts on
+   * 44.1 kHz DTS. Switching to the compatible 48 kHz track activates the
+   * carrier without requiring a second probe or a native reload first. */
+  e=dts_engine_create();dts_engine_dv(e,0);
+  check(e,dts_engine_open(e,argv[3],HEADERS,3,0,0));
+  check(e,dts_engine_receiver_core(e,probe_yes,0,0));
+  assert(e->receiver_core && !e->receiver_fit && !e->passthrough && !strcmp(e->info.audio_codec,"aac"));
+  check(e,dts_engine_audio(e,1,0,0));
+  assert(e->receiver_core && e->receiver_fit && e->passthrough && !strcmp(e->info.audio_codec,NV_DTS_CORE_PCM));
+  dts_engine_destroy(e);
+
+  /* The scan uses the same target cut as playback. Before 0.99 s this file
+   * has half-rate packets, but the frames that actually reach the receiver
+   * after the resume point become full-rate and must keep conversion. */
+  e=dts_engine_create();dts_engine_dv(e,0);
+  check(e,dts_engine_open(e,argv[4],HEADERS,1,0,0.99));
+  check(e,dts_engine_receiver_core(e,probe_yes,0,0.99));
+  assert(e->receiver_core && !e->receiver_fit && !e->passthrough && !strcmp(e->info.audio_codec,"aac"));
+  dts_engine_destroy(e);
+  e=dts_engine_create();dts_engine_dv(e,0);
+  check(e,dts_engine_open(e,argv[4],HEADERS,1,0,0.5));
+  check(e,dts_engine_receiver_core(e,probe_yes,0,0.5));
+  assert(e->receiver_core && e->receiver_fit && e->passthrough && !strcmp(e->info.audio_codec,NV_DTS_CORE_PCM));
+  do { assert(dts_engine_next(e,&burst)>0); } while(burst.kind!=DTS_AUDIO);
+  assert(burst.stream_index==1 && burst.size==2048 && burst.pts_ns+burst.duration_ns>(int64_t)(0.5*1e9));
   dts_engine_destroy(e);
   /* Combined B+C: track reuse keeps B's session audio route snapshot. */
   e=dts_engine_create();dts_engine_dv(e,1);dts_engine_audio_route(e,0,0,NV_DTS_ROUTE_NATIVE);

@@ -2358,13 +2358,20 @@ int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
  * beginning, instead of failing after the native pipeline loaded as PCM. */
 static int receiver_core_packets_fit(DtsEngine *e,int stream,double target) {
   int found=0, bad=0;
-  for(int scanned=0; scanned<256 && found<4 && !bad; scanned++) {
+  int64_t target_ns=(int64_t)(target*1000000000.0);
+  for(int scanned=0; scanned<2048 && found<4 && !bad; scanned++) {
     int r=read_packet(e);
     if(r<0) break;
     if(e->in->stream_index==stream) {
-      unsigned char burst[NV_DTS_CORE_BURST_MAX];
-      found++;
-      if(!nv_dts_core_burst(e->in->data,e->in->size,burst)) bad=1;
+      AVRational tb=e->fmt->streams[stream]->time_base;
+      /* Mirror next_frame_passthrough's target cut exactly: preroll packets
+       * before the resume point never reach the receiver and must not be the
+       * packets that authorize the PCM carrier. */
+      if(e->in->pts!=AV_NOPTS_VALUE && ns(e->in->pts+e->in->duration,tb)>target_ns) {
+        unsigned char burst[NV_DTS_CORE_BURST_MAX];
+        found++;
+        if(!nv_dts_core_burst(e->in->data,e->in->size,burst)) bad=1;
+      }
     }
     av_packet_unref(e->in);
   }
@@ -2378,11 +2385,18 @@ int dts_engine_receiver_core(DtsEngine *e, int (*probe)(void), int core, double 
   int stream=e->info.audio_stream;
   int was=!strcmp(e->info.audio_codec,NV_DTS_CORE_PCM);
   e->receiver_core=0;
-  if(probe && !e->dv && stream>=0 && (unsigned)stream<e->fmt->nb_streams) {
+  int eligible=0;
+  if(stream>=0 && (unsigned)stream<e->fmt->nb_streams) {
     const AVCodecParameters *ap=e->fmt->streams[stream]->codecpar;
-    if(ap->codec_id==AV_CODEC_ID_DTS && ap->sample_rate==48000 && probe())
-      e->receiver_core=1;
+    eligible=ap->codec_id==AV_CODEC_ID_DTS && ap->sample_rate==48000;
   }
+  /* The receiver output is a route property, not a property of the track that
+   * happened to start playback. Remember a positive probe even while a
+   * 44.1 kHz/non-DTS track is converting, so a later seamless switch to an
+   * eligible 48 kHz DTS track can scan its packets in dts_engine_audio. */
+  if(probe && !e->dv && stream>=0 && probe())
+    e->receiver_core=1;
+  if(!eligible) return was?dts_engine_audio(e,stream,core,target):0;
   if(was==e->receiver_core) return 0;
   return dts_engine_audio(e,stream,core,target);
 }
