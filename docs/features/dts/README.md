@@ -16,7 +16,10 @@ Digital Sound Output to Pass Through and use a receiver that decodes DTS. This d
 or an eARC module, and it does not send DTS-HD extensions or TrueHD.
 
 This step wires only the opt-in probe and session plumbing. If the output is not a supported
-receiver output, the normal conversion path remains in use. Receiver refusal, volume changes and
+receiver output, the normal conversion path remains in use. Before selecting the carrier, the
+session inspects the first DTS packets at the playback position; a core that cannot fit IEC 61937
+(for example full-rate 1.536 kb/s DTS-I, whose 2048-byte frame leaves no preamble room) stays on
+the normal conversion path instead of failing after startup. Receiver refusal, volume changes and
 runtime fallback/reconciliation are intentionally left for the following step. Dolby Vision and
 external audio keep their normal routes. Stop playback before changing the TV's sound output.
 This route has not been verified on a physical TV.

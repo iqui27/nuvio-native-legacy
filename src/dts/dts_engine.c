@@ -2336,6 +2336,29 @@ int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
   if(r<0) return -1;
   return dts_engine_seek(e,target);
 }
+/* Receiver-core passthrough is packet format constrained, not just codec
+ * constrained. Before choosing the PCM carrier, look at the first few packets
+ * at the startup/seek position: a full-rate DTS-I core can occupy the whole
+ * IEC period and leave no room for the eight-byte burst preamble. In that
+ * case the session keeps the already configured conversion chain from the
+ * beginning, instead of failing after the native pipeline loaded as PCM. */
+static int receiver_core_packets_fit(DtsEngine *e,int stream,double target) {
+  int found=0, bad=0;
+  for(int scanned=0; scanned<256 && found<4 && !bad; scanned++) {
+    int r=read_packet(e);
+    if(r<0) break;
+    if(e->in->stream_index==stream) {
+      unsigned char burst[NV_DTS_CORE_BURST_MAX];
+      found++;
+      if(!nv_dts_core_burst(e->in->data,e->in->size,burst)) bad=1;
+    }
+    av_packet_unref(e->in);
+  }
+  /* The scan consumed demuxed packets without feeding the conversion chain.
+   * Seek back before deciding; the cache normally serves this second read. */
+  if(dts_engine_seek(e,target)<0) return -1;
+  return found && !bad;
+}
 int dts_engine_receiver_core(DtsEngine *e, int (*probe)(void), int core, double target) {
   if(!e || !e->fmt || e->ext || e->remux || cancelled(e)) return 0;
   int stream=e->info.audio_stream;
@@ -2343,7 +2366,14 @@ int dts_engine_receiver_core(DtsEngine *e, int (*probe)(void), int core, double 
   e->receiver_core=0;
   if(probe && !e->dv && stream>=0 && (unsigned)stream<e->fmt->nb_streams) {
     const AVCodecParameters *ap=e->fmt->streams[stream]->codecpar;
-    e->receiver_core=ap->codec_id==AV_CODEC_ID_DTS && ap->sample_rate==48000 && probe();
+    if(ap->codec_id==AV_CODEC_ID_DTS && ap->sample_rate==48000 && probe()) {
+      int fit=receiver_core_packets_fit(e,stream,target);
+      e->receiver_core=fit==1;
+      if(fit!=1) {
+        printf("[dts] receiver-core disabled: first DTS packets do not fit IEC-61937; using conversion\n");
+        fflush(stdout);
+      }
+    }
   }
   if(was==e->receiver_core) return 0;
   return dts_engine_audio(e,stream,core,target);

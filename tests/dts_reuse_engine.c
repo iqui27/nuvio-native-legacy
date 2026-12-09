@@ -24,7 +24,7 @@ static int probe_yes(void) { return 1; }
 static int probe_no(void) { return 0; }
 
 int main(int argc,char **argv) {
-  assert(argc==3);DtsEngine *e=dts_engine_create();assert(e);
+  assert(argc==4);DtsEngine *e=dts_engine_create();assert(e);
   dts_engine_set_http_workers(4);dts_engine_dv(e,1);
   check(e,dts_engine_open(e,argv[1],HEADERS,1,0,0));
   AVFormatContext *fmt=e->fmt;AVIOContext *io=e->io;
@@ -66,6 +66,21 @@ int main(int argc,char **argv) {
   assert(*last==0 && nv_dts_core_burst(burst.data+8,9,(unsigned char[NV_DTS_CORE_BURST_MAX]){0})==0);
   check(e,dts_engine_receiver_core(e,probe_no,0,1));
   assert(!e->passthrough && !strcmp(e->info.audio_codec,"aac") && e->info.audio_stream==2);
+  dts_engine_destroy(e);
+
+  /* Full-rate DTS-I occupies the complete DTS-I period and leaves no room
+   * for the IEC preamble. The receiver route must stay conversion from the
+   * start; the half-rate track beside it remains valid PCM carrier input. */
+  e=dts_engine_create();dts_engine_dv(e,0);
+  check(e,dts_engine_open(e,argv[3],HEADERS,2,0,0));
+  check(e,dts_engine_receiver_core(e,probe_yes,0,0));
+  assert(!e->receiver_core && !e->passthrough && !strcmp(e->info.audio_codec,"aac"));
+  assert(e->info.audio_stream==2);
+  check(e,dts_engine_audio(e,1,0,0));
+  check(e,dts_engine_receiver_core(e,probe_yes,0,0));
+  assert(e->receiver_core && e->passthrough && !strcmp(e->info.audio_codec,NV_DTS_CORE_PCM));
+  do { assert(dts_engine_next(e,&burst)>0); } while(burst.kind!=DTS_AUDIO);
+  assert(burst.stream_index==1 && burst.size==2048 && !memcmp(burst.data,"\x72\xf8\x1f\x4e\x0b\x00",6));
   dts_engine_destroy(e);
   /* Combined B+C: track reuse keeps B's session audio route snapshot. */
   e=dts_engine_create();dts_engine_dv(e,1);dts_engine_audio_route(e,0,0,NV_DTS_ROUTE_NATIVE);

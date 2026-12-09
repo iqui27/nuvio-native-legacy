@@ -8,7 +8,7 @@ flags=(-std=gnu11 -O1 -g -Wall -Wextra -Werror -Wno-misleading-indentation)
 if [[ $(uname -s) == Darwin ]]; then flags+=(-Wno-implicit-const-int-float-conversion); fi
 if [[ ${SANITIZE:-0} == 1 ]]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 cc "${flags[@]}" -DNV_DTS_WEBOS_RECOVERY -I"$prefix/include" tests/dts_reuse_engine.c \
-  -o "$task_tmp/test" -L"$prefix/lib" -lavformat -lavcodec -lswresample -lavutil -lz -lm -lpthread -ldl
+  -o "$task_tmp/test" -L"$prefix/lib" -lavformat -lavcodec -lswresample -lavutil -lz -lbz2 -lm -lpthread -ldl
 ffmpeg -hide_banner -loglevel error \
   -f lavfi -i 'color=size=64x64:rate=25:duration=4' \
   -f lavfi -i 'sine=frequency=300:sample_rate=44100:duration=4' \
@@ -16,7 +16,14 @@ ffmpeg -hide_banner -loglevel error \
   -map 0:v -map 1:a -map 2:a -map 1:a -map 2:a \
   -c:v libx264 -bf 0 -g 25 -c:a dca -strict -2 -b:a 768000 \
   -c:a:2 ac3 -c:a:3 eac3 "$task_tmp/input.mkv"
-"$task_tmp/test" "$task_tmp/input.mkv" "$task_tmp"
+ffmpeg -hide_banner -loglevel error \
+  -f lavfi -i 'color=size=64x64:rate=25:duration=2' \
+  -f lavfi -i 'sine=frequency=900:sample_rate=48000:duration=2' \
+  -f lavfi -i 'sine=frequency=1200:sample_rate=48000:duration=2' \
+  -map 0:v -map 1:a -map 2:a -c:v libx264 -bf 0 -g 25 \
+  -c:a:0 dca -strict -2 -b:a:0 768000 \
+  -c:a:1 dca -strict -2 -b:a:1 1536000 "$task_tmp/rates.mkv"
+"$task_tmp/test" "$task_tmp/input.mkv" "$task_tmp" "$task_tmp/rates.mkv"
 for pass in 0 1 2 3 4 7 8; do
   ffmpeg -hide_banner -loglevel error -i "$task_tmp/$pass.aac" -f f32le -c:a pcm_f32le "$task_tmp/$pass.f32"
 done
