@@ -1052,49 +1052,90 @@ int fil_perfil_trancado(int p) {
 
 static int temEscolha(const Linha *l);
 
+static int renomearUmaChave(const char *antes, const char *depois) {
+  if (!strcmp(antes, depois) || strlen(depois) >= FIL_CHAVE) return 0;
+  int mudou = 0;
+  int i = achar(antes), j = achar(depois);
+  if (i >= 0 && j >= 0) {
+    const Linha *legada = &linhas[i];
+    Linha *destino = &linhas[j];
+    int manterDestino = temEscolha(destino);
+    if (!destino->visPessoal && destino->oculta != OC_PESSOA && !destino->fila && !destino->addVenceConta) {
+      destino->oculta = legada->oculta;
+      destino->visPessoal = legada->visPessoal;
+      destino->fila = legada->fila;
+      destino->addVenceConta = legada->addVenceConta;
+    }
+    if (destino->tipo == FIL_TIPO_AUTO) destino->tipo = legada->tipo;
+    if (destino->tam == FIL_TAM_PADRAO) destino->tam = legada->tam;
+    if (!destino->ordem) destino->ordem = legada->ordem;
+    if (!destino->palco) destino->palco = legada->palco;
+    destino->nova = legada->nova && destino->nova;
+    destino->vista |= legada->vista;
+    destino->naHome |= legada->naHome;
+    destino->doDisco |= legada->doDisco;
+    destino->gravada |= legada->gravada;
+    if (!destino->titulo[0]) memcpy(destino->titulo, legada->titulo, sizeof destino->titulo);
+    if (!destino->addon[0]) memcpy(destino->addon, legada->addon, sizeof destino->addon);
+    if (!destino->conteudo[0]) memcpy(destino->conteudo, legada->conteudo, sizeof destino->conteudo);
+    if (destino->itens < 0) destino->itens = legada->itens;
+    if (!manterDestino) linhas[i] = *destino;
+    int duplicata = manterDestino ? i : j;
+    nLinhas--;
+    memmove(&linhas[duplicata], &linhas[duplicata + 1], (size_t)(nLinhas - duplicata) * sizeof *linhas);
+    mudou = 1;
+  } else if (i >= 0) {
+    snprintf(linhas[i].chave, sizeof linhas[i].chave, "%s", depois);
+    mudou = 1;
+  }
+  if (!strcmp(heroFonte, antes)) {
+    snprintf(heroFonte, sizeof heroFonte, "%s", depois);
+    mudou = 1;
+  }
+  return mudou;
+}
+
+static int chaveTemporaria(const FilRemapeamento *mapa, int k, char *dst, size_t tam) {
+  static unsigned serial;
+  for (unsigned tentativa = 0; tentativa < 1000; tentativa++) {
+    int n = snprintf(dst, tam, "__cf_migracao_%p_%d_%u", (const void *)mapa, k, ++serial);
+    if (n < 0 || (size_t)n >= tam || achar(dst) >= 0 || !strcmp(dst, heroFonte)) continue;
+    int usada = 0;
+    for (int j = 0; j < mapa->n; j++) {
+      if (!strcmp(dst, mapa->antes[j]) || !strcmp(dst, mapa->depois[j])) { usada = 1; break; }
+    }
+    if (!usada) return 1;
+  }
+  return 0;
+}
+
+// Stage every source before applying destinations. This makes chains and
+// cycles independent of pin order and prevents a destination from consuming
+// another pin's source row.
 static int renomearChaves(const FilRemapeamento *mapa) {
+  if (mapa->n <= 0) return 0;
+  char (*temporarias)[FIL_CHAVE] = calloc((size_t)mapa->n, sizeof *temporarias);
+  unsigned char *movidas = calloc((size_t)mapa->n, sizeof *movidas);
+  if (!temporarias || !movidas) { free(temporarias); free(movidas); return -1; }
   int mudou = 0;
   for (int k = 0; k < mapa->n; k++) {
     const char *antes = mapa->antes[k], *depois = mapa->depois[k];
     if (!strcmp(antes, depois) || strlen(depois) >= FIL_CHAVE) continue;
-    int i = achar(antes), j = achar(depois);
-    if (i >= 0 && j >= 0) {
-      const Linha *legada = &linhas[i];
-      Linha *destino = &linhas[j];
-      int manterDestino = temEscolha(destino);
-      if (!destino->visPessoal && destino->oculta != OC_PESSOA && !destino->fila && !destino->addVenceConta) {
-        destino->oculta = legada->oculta;
-        destino->visPessoal = legada->visPessoal;
-        destino->fila = legada->fila;
-        destino->addVenceConta = legada->addVenceConta;
-      }
-      if (destino->tipo == FIL_TIPO_AUTO) destino->tipo = legada->tipo;
-      if (destino->tam == FIL_TAM_PADRAO) destino->tam = legada->tam;
-      if (!destino->ordem) destino->ordem = legada->ordem;
-      if (!destino->palco) destino->palco = legada->palco;
-      destino->nova = legada->nova && destino->nova;
-      destino->vista |= legada->vista;
-      destino->naHome |= legada->naHome;
-      destino->doDisco |= legada->doDisco;
-      destino->gravada |= legada->gravada;
-      if (!destino->titulo[0]) memcpy(destino->titulo, legada->titulo, sizeof destino->titulo);
-      if (!destino->addon[0]) memcpy(destino->addon, legada->addon, sizeof destino->addon);
-      if (!destino->conteudo[0]) memcpy(destino->conteudo, legada->conteudo, sizeof destino->conteudo);
-      if (destino->itens < 0) destino->itens = legada->itens;
-      if (!manterDestino) linhas[i] = *destino;
-      int duplicata = manterDestino ? i : j;
-      nLinhas--;
-      memmove(&linhas[duplicata], &linhas[duplicata + 1], (size_t)(nLinhas - duplicata) * sizeof *linhas);
-      mudou = 1;
-    } else if (i >= 0) {
-      snprintf(linhas[i].chave, sizeof linhas[i].chave, "%s", depois);
-      mudou = 1;
+    int i = achar(antes);
+    int temHero = !strcmp(heroFonte, antes);
+    if (i < 0 && !temHero) continue;
+    if (!chaveTemporaria(mapa, k, temporarias[k], sizeof temporarias[k])) {
+      free(temporarias); free(movidas); return -1;
     }
-    if (!strcmp(heroFonte, antes)) {
-      snprintf(heroFonte, sizeof heroFonte, "%s", depois);
-      mudou = 1;
-    }
+    if (i >= 0) snprintf(linhas[i].chave, sizeof linhas[i].chave, "%s", temporarias[k]);
+    if (temHero) snprintf(heroFonte, sizeof heroFonte, "%s", temporarias[k]);
+    movidas[k] = 1;
+    mudou = 1;
   }
+  for (int k = 0; k < mapa->n; k++)
+    if (movidas[k]) mudou |= renomearUmaChave(temporarias[k], mapa->depois[k]);
+  free(temporarias);
+  free(movidas);
   return mudou;
 }
 
@@ -1104,18 +1145,23 @@ static int editarLote(const FilRemapeamento *mapas, int n, int preservarKit, int
   if (!antes) return 0;
   int ok = 0;
   if (recarregarMesclando(antes, preservarKit)) {
-    int mudou = gravarSempre;
-    for (int i = 0; i < n; i++)
-      mudou |= mapas[i].prefixo ? reconciliarPrefixo(&mapas[i]) : renomearChaves(&mapas[i]);
-    char *txt = mudou ? serializar() : NULL;
-    DadosGravacao gravacao = { arquivoDoPerfil(), txt };
-    ok = (!mudou || txt) && persistir(contexto, txt ? &gravacao : NULL);
-    free(txt);
-    if (ok && mudou)
-      for (int i = 0; i < nLinhas; i++) linhas[i].gravada = 1;
-    if (ok && (mudou || nLinhas != antes->n || limite != antes->limite ||
-               ordemLocal != antes->ordemLocal || strcmp(heroFonte, antes->heroFonte) ||
-               memcmp(linhas, antes->linhas, (size_t)nLinhas * sizeof *linhas))) revisao++;
+    int mudou = gravarSempre, falha = 0;
+    for (int i = 0; i < n; i++) {
+      int alteracao = mapas[i].prefixo ? reconciliarPrefixo(&mapas[i]) : renomearChaves(&mapas[i]);
+      if (alteracao < 0) { falha = 1; break; }
+      mudou |= alteracao;
+    }
+    if (!falha) {
+      char *txt = mudou ? serializar() : NULL;
+      DadosGravacao gravacao = { arquivoDoPerfil(), txt };
+      ok = (!mudou || txt) && persistir(contexto, txt ? &gravacao : NULL);
+      free(txt);
+      if (ok && mudou)
+        for (int i = 0; i < nLinhas; i++) linhas[i].gravada = 1;
+      if (ok && (mudou || nLinhas != antes->n || limite != antes->limite ||
+                 ordemLocal != antes->ordemLocal || strcmp(heroFonte, antes->heroFonte) ||
+                 memcmp(linhas, antes->linhas, (size_t)nLinhas * sizeof *linhas))) revisao++;
+    }
   }
   if (!ok) restaurarEstado(antes);
   free(antes);

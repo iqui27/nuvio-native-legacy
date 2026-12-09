@@ -135,6 +135,8 @@ typedef struct {
 #define PX_FONTES_MAX 8
 typedef struct {
   char ratingKey[24];
+  char midiaId[24];        // server Media.id, independent of its array position
+  char edicao[128];        // editionTitle of the enclosing metadata item
   int  midia;              // index of the Media entry
   int  metodo;             // PX_METODO_*
   char sessaoId[48];       // X-Plex-Session-Identifier

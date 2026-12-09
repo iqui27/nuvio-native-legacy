@@ -112,6 +112,7 @@ void lst_esquecer_conta(void);
 // refaz o pedido.
 void lst_pedir(int fonte);
 void lst_invalidar_trakt(void);
+void lst_invalidar_mdblist(void);
 void lst_pedir_servidores(int provider, int collections);
 int lst_servidor_chave(const CatItem *item, char *out, size_t n);
 int lst_servidor_entrar(const CatItem *item);
