@@ -1402,7 +1402,10 @@ static void vitrineCartoes(float a) {
   // virtual mede ~1477x831 e a fileira continua dentro dela. Quando a fileira
   // passa da largura, ela rola so o bastante para o cartao em foco caber com a
   // mesma margem direita da prancha (1920 - 1810 = 110); a 100% nao rola.
+  float piso = dethero_piso() + 32.0f;
   float y = NV_TELA_H - 261.0f, passo = 248.0f, dx = 0.0f;
+  if (y < piso) y = piso;
+  if (y + 147.0f > NV_TELA_H - 16.0f) y = NV_TELA_H - 147.0f - 16.0f;
   { int cf = nivel && foco.fileira == SEC_ABAS_INFO ? foco.coluna : 0;
     float fim = 96.0f + cf * passo + 226.0f + 110.0f;
     if (fim > NV_TELA_W) dx = fim - NV_TELA_W; }
@@ -1423,7 +1426,7 @@ static void vitrineCartoes(float a) {
     if (f) {
       float cr, cg, cb;
       ajustes_acento(&cr, &cg, &cb);
-      gfx_cor(card, .5f, cr, cg, cb, a * .35f);
+      gfx_cor(card, fminf(.5f, (float)NV_R_CARD / card.h), cr, cg, cb, a * .35f);
     }
     const char *arte = vitrinePreviaArte(sec, ci);
     GLuint tex = arte[0] ? tex_obter(arte) : 0;

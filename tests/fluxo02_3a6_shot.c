@@ -901,6 +901,7 @@ static void revisaoVitrine130(void) {
     if (a) printf("    130%% foco=<%s> cartao %d: x=%.0f y=%.0f w=%.0f h=%.0f\n",f,c,a->x,a->y,a->w,a->h);
     char msg[160]; snprintf(msg,sizeof msg,"BUG_0004: cartao %d em foco inteiro na tela a 130%%",c);
     CONF(a && a->x>=0 && a->y>=0 && a->x+a->w<=1920.5f && a->y+a->h<=1080.5f,msg);
+    CONF(a && a->y >= dethero_piso() * 1.3f + 24.0f, "BUG_0004: cartao da vitrine a 130% nao sobrepoe o progresso do hero");
     if (c==6) gravarPng("prova","revisao-vitrine-130-music");
     if (c<6) mover(SDLK_RIGHT,1);
   }
