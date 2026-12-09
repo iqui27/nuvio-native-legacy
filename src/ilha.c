@@ -330,6 +330,12 @@ void ilha_retirar(const char *chave) {
     if (strcmp(fila[i].chave, chave)) fila[j++] = fila[i];
   nFila = j;
   if (temCur && !strcmp(cur.chave, chave)) proximo();
+  if (modalAviso && !strcmp(modalChave, chave)) {
+    ilha_modal_fechar(1);
+    modalAviso = 0;
+    modalChave[0] = 0;
+  }
+  if (avPedido && !strcmp(avPedidoChave, chave)) avPedido = 0;
 }
 
 // AS CHAVES QUE APARECERAM (ilha_mostrou). Um anel curto: quem pergunta o faz

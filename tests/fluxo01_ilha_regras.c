@@ -14,6 +14,7 @@
 #include "fluxo00_shot_common.h"
 #include "ajustes.h"
 #include "app.h"
+#include "biblioteca.h"
 #include "catalogo.h"
 #include "dados.h"
 #include "ilha.h"
@@ -142,13 +143,23 @@ static void reabrirApp(void) {
   salvos_iniciar();
 }
 
-static void primeiroSalvar(void) {
-  const CatItem *ci = &catalogo[0];
-  cena(1);
+static void limparEstadoSalvar(void) {
   dados_apagar("salvar-perguntado.txt");
   dados_apagar("salvos-intro.txt");
-  salvos_definir(ci, 0);
-  assert(salvos_n() == 0 && !salvos_tem(ci->imdb));
+  dados_apagar("salvar-pendente.txt");
+  for (int i = 0; i < 2; i++) {
+    salvos_definir(&catalogo[i], 0);
+    cat_definir_na_lista(i, 0);
+  }
+  assert(salvos_n() == 0);
+}
+
+static void primeiroSalvar(void) {
+  const CatItem *ci = &catalogo[0];
+  const CatItem *ci2 = &catalogo[1];
+  cena(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_LOCAL);
+  limparEstadoSalvar();
 
   // O "+" do detalhe (app.c) na primeira vez: a pergunta vai para a ilha.
   assert(ilhasalvar_perguntar(ci, 1));
@@ -156,9 +167,10 @@ static void primeiroSalvar(void) {
   assentar();
   // TV: a pilula espera o OK; o modal nao cresce sozinho (Lote 5).
   assert(!ilha_modal_aberto() && ilha_tem("salvar:onde"));
-  // ...e o titulo ja esta na lista local, no disco.
+  // ...e o titulo ja esta na lista local, no disco, antes da resposta.
   assert(salvos_tem(ci->imdb));
   assert(salvoNoDisco(ci->imdb));
+  { char *s = dados_ler("salvar-perguntado.txt"); assert(!s); }
 
   // Sai do app antes de responder e antes do prazo de 60 s do aviso.
   reabrirApp();
@@ -166,19 +178,130 @@ static void primeiroSalvar(void) {
   assert(salvos_tem(ci->imdb) && salvos_n() == 1);
   puts("regra 1a: primeiro + sobrevive a saida sem resposta");
 
-  // Respondida (Lista do Nuvio), a gravacao adiada nao duplica o titulo.
-  cena(1);
-  dados_apagar("salvar-perguntado.txt");
-  salvos_definir(ci, 0);
-  assert(ilhasalvar_perguntar(ci, 1));
+  // Ao reabrir e salvar outro titulo, a escolha de destino nao pode sumir.
+  assert(ilhasalvar_perguntar(ci2, 1));
+  assert(ilhasalvar_pergunta_aberta());
   assentar();
-  assert(salvos_tem(ci->imdb) && salvos_n() == 1);
+  assert(ilha_tem("salvar:onde"));
+  assert(salvos_tem(ci2->imdb) && salvos_n() == 2);
+  puts("regra 1a-ext: pergunta reaparece apos reiniciar sem resposta");
+
+  // Respondida (Lista do Nuvio), grava a marca e limpa o estado pendente.
   ilhasalvar_acao("salvar:onde", 1);
   assert(!ilhasalvar_pergunta_aberta());
   { char *s = dados_ler("salvar-perguntado.txt"); assert(s); free(s); }
+  { char *s = dados_ler("salvar-pendente.txt"); assert(!s); }
+  assert(salvos_tem(ci->imdb) && salvos_tem(ci2->imdb) && salvos_n() == 2);
+  assert(!ilhasalvar_perguntar(ci, 1));
+  puts("regra 1b: resposta grava a marca sem duplicar e fecha pendencia");
+
+  // Usuario legado com lista preenchida e sem arquivo pendente segue sem reabrir pergunta.
+  cena(1);
+  dados_apagar("salvar-perguntado.txt");
+  dados_apagar("salvos-intro.txt");
+  dados_apagar("salvar-pendente.txt");
+  reabrirApp();
+  assert(salvos_n() == 2);
+  assert(!ilhasalvar_perguntar(ci2, 1));
+  puts("regra 1b-legado: usuario legado com lista nao e reperguntado");
+
+  // Fechar/vencer aviso sem escolher botao (Voltar/timeout -> concluir(-1)).
+  cena(1);
+  limparEstadoSalvar();
+  assert(ilhasalvar_perguntar(ci, 1));
+  { char *s = dados_ler("salvar-pendente.txt"); assert(s); free(s); }
+  assentar();
+  ilha_retirar("salvar:onde");
+  assentar();
+  passo(700);
+  ilhasalvar_passo(agora);
+  assert(!ilhasalvar_pergunta_aberta());
+  { char *s = dados_ler("salvar-perguntado.txt"); assert(s); free(s); }
+  { char *s = dados_ler("salvar-pendente.txt"); assert(!s); }
   assert(salvos_tem(ci->imdb) && salvos_n() == 1);
-  puts("regra 1b: resposta grava a marca sem duplicar");
+  puts("regra 1b-timeout: concluir(-1) limpa pendencia e preserva titulo");
+
+  limparEstadoSalvar();
+  cena(1);
+}
+
+static void removerDurantePergunta(void) {
+  const CatItem *ci = &catalogo[0];
+  const CatItem *ci2 = &catalogo[1];
+  cena(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_LOCAL);
+  limparEstadoSalvar();
+
+  // 1. Lista Nuvio ativa: salva primeiro titulo -> reconciliacao marca no catalogo.
+  assert(ilhasalvar_perguntar(ci, 1));
+  assert(salvos_tem(ci->imdb));
+  salvos_reconciliar();
+  assert(biblioteca_na_lista(0) == 1);
+  assentar();
+  assert(ilha_tem("salvar:onde"));
+
+  // Toca novamente para REMOVER (entrar == 0, igual app.c:rotearDetalhe).
+  int entrar = !biblioteca_na_lista(0);
+  assert(entrar == 0);
+  assert(!ilhasalvar_perguntar(ci, entrar));
+  assert(!ilhasalvar_pergunta_aberta());
+  assert(!ilha_tem("salvar:onde"));
   salvos_definir(ci, 0);
+  cat_definir_na_lista(0, 0);
+  assert(!salvos_tem(ci->imdb) && salvos_n() == 0 && !biblioteca_na_lista(0));
+
+  // Mesmo vencendo 60 s ou chegando acao atrasada, o titulo removido nao volta.
+  passo(61000);
+  ilhasalvar_passo(agora);
+  ilhasalvar_acao("salvar:onde", 1);
+  assert(!salvos_tem(ci->imdb) && salvos_n() == 0);
+  { char *s = dados_ler("salvar-perguntado.txt"); assert(!s); }
+
+  // Proximo salvar continua oferecendo a escolha; sufixo :T:E na remocao tambem cancela.
+  assert(ilhasalvar_perguntar(ci2, 1));
+  assentar();
+  assert(ilhasalvar_pergunta_aberta() && ilha_tem("salvar:onde"));
+  { CatItem ep = *ci2;
+    snprintf(ep.imdb, sizeof ep.imdb, "%.50s:1:1", ci2->imdb);
+    assert(!ilhasalvar_perguntar(&ep, 0)); }
+  assert(!ilhasalvar_pergunta_aberta() && !ilha_tem("salvar:onde"));
+  salvos_definir(ci2, 0);
+  cat_definir_na_lista(1, 0);
+  puts("regra 1c: remover com pergunta pendente nao bloqueia nem ressuscita item");
+
+  // 2. Remover com o modal "Onde o + salva?" ja aberto na tela tambem fecha tudo.
+  cena(1);
+  limparEstadoSalvar();
+  assert(ilhasalvar_perguntar(ci, 1));
+  assentar();
+  toque(teclaSym(SDL_KEYDOWN, SDLK_s));
+  assert(ilha_modal_aberto());
+  assert(!ilhasalvar_perguntar(ci, 0));
+  assert(!ilha_modal_aberto() && !ilhasalvar_pergunta_aberta() && !ilha_tem("salvar:onde"));
+  salvos_definir(ci, 0);
+  cat_definir_na_lista(0, 0);
+  puts("regra 1d: remover fecha modal da pergunta aberto");
+
+  // 3. Remover OUTRO titulo salvo enquanto ci2 espera resposta nao perde a pergunta de ci2.
+  cena(1);
+  limparEstadoSalvar();
+  assert(ilhasalvar_perguntar(ci, 1));
+  assentar();
+  reabrirApp();
+  assert(salvos_tem(ci->imdb) && salvos_n() == 1);
+  assert(ilhasalvar_perguntar(ci2, 1));
+  assentar();
+  assert(ilhasalvar_pergunta_aberta() && ilha_tem("salvar:onde"));
+  assert(!ilhasalvar_perguntar(ci, 0));
+  assert(ilhasalvar_pergunta_aberta() && ilha_tem("salvar:onde"));
+  salvos_definir(ci, 0);
+  cat_definir_na_lista(0, 0);
+  ilhasalvar_acao("salvar:onde", 1);
+  assert(!ilhasalvar_pergunta_aberta());
+  assert(!salvos_tem(ci->imdb) && salvos_tem(ci2->imdb) && salvos_n() == 1);
+  puts("regra 1e: remover outro titulo preserva a pergunta pendente");
+
+  limparEstadoSalvar();
   cena(1);
 }
 
@@ -296,6 +419,7 @@ int main(int argc, char **argv) {
   salvos_perfil(1);
   salvos_iniciar();
   primeiroSalvar();
+  removerDurantePergunta();
   relogioDesligado();
   fluxo00_shot_fechar(shot);
   puts("fluxo01_ilha_regras: ok");

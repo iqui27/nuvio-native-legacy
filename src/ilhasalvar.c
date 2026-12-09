@@ -16,6 +16,7 @@
 #include <string.h>
 
 #define ARQ_PERGUNTADO "salvar-perguntado.txt"
+#define ARQ_PENDENTE   "salvar-pendente.txt"
 #define ARQ_ANTIGO     "salvos-intro.txt"   // o explicador de salvosintro.c
 #define CHAVE_ONDE     "salvar:onde"
 
@@ -30,10 +31,19 @@ static int pendenteEntrar;
 
 int ilhasalvar_pergunta_aberta(void) { return perguntaAberta; }
 
-void ilhasalvar_abrir_sessao(void) {
+static void limparEstadoPergunta(void) {
   perguntaAberta = pendenteEntrar = nOpcao = 0;
   perguntaDesde = 0;
   memset(opcao, 0, sizeof opcao); memset(&pendente, 0, sizeof pendente);
+}
+
+void ilhasalvar_abrir_sessao(void) {
+  limparEstadoPergunta();
+}
+
+static void cancelarPendente(void) {
+  limparEstadoPergunta();
+  ilha_retirar(CHAVE_ONDE);
 }
 
 static int jaFoiPerguntado(void) {
@@ -41,7 +51,9 @@ static int jaFoiPerguntado(void) {
   if (s) { free(s); return 1; }
   s = dados_ler(ARQ_ANTIGO);
   if (s) { free(s); return 1; }
-  return salvos_n() > 0;   // quem ja tem lista usa o "+" faz tempo
+  s = dados_ler(ARQ_PENDENTE);
+  if (s) { free(s); return 0; }   // pergunta aberta antes de sair: vence salvos_n() > 0
+  return salvos_n() > 0;          // quem ja tem lista usa o "+" faz tempo
 }
 
 const char *ilhasalvar_destino(void) {
@@ -98,6 +110,7 @@ static void concluir(int escolha /* AJ_SALVOS_* ou -1 = manter o padrao */) {
   if (escolha == AJ_SALVOS_LOCAL || escolha == AJ_SALVOS_TRAKT || escolha == AJ_SALVOS_SIMKL)
     ajustes_definir_salvos_destino(escolha);
   dados_gravar(ARQ_PERGUNTADO, "1\n");
+  dados_apagar(ARQ_PENDENTE);
   printf("[ilhasalvar] pergunta respondida: destino %d\n", escolha);
   ilhasalvar_executar(&pendente, pendenteEntrar);
 }
@@ -106,7 +119,13 @@ int ilhasalvar_perguntar(const CatItem *ci, int entrar) {
   static IlhaModal m;
   IlhaAvisoEx e;
   int i;
-  if (!ci || !ci->imdb[0] || !entrar || perguntaAberta) return perguntaAberta;
+  if (!ci || !ci->imdb[0]) return 0;
+  if (!entrar) {
+    if (perguntaAberta && salvos_mesmo_titulo(ci->imdb, pendente.imdb))
+      cancelarPendente();
+    return 0;
+  }
+  if (perguntaAberta) return 1;
   if (jaFoiPerguntado()) return 0;
   // Sem pasta de dados nao ha como gravar a marca: perguntaria a cada "+".
   if (!dados_dir()[0]) return 0;
@@ -148,6 +167,7 @@ int ilhasalvar_perguntar(const CatItem *ci, int entrar) {
   // app nesse meio perdia o "+". Toda resposta grava a lista local (gravarLista),
   // entao isto nao antecipa escolha nenhuma — o destino remoto e a animacao
   // seguem para a resposta, e a regravacao local dela nao duplica (salvos.c).
+  dados_gravar(ARQ_PENDENTE, "1\n");
   salvos_definir(ci, entrar);
   printf("[ilhasalvar] primeira vez: pergunta na ilha (%d opcoes)\n", nOpcao);
   return 1;

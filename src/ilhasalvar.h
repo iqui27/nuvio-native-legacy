@@ -16,8 +16,10 @@
 // ha categoria, pasta nem modo de exibir que se escolha ao salvar. O "como" que
 // existe de verdade e o destino, e ele e esta pergunta.
 //
-// A marca e salvar-perguntado.txt. Quem ja respondeu o explicador antigo
-// (salvos-intro.txt) ou ja tem titulos salvos nao e perguntado de novo.
+// A marca e salvar-perguntado.txt (e salvar-pendente.txt enquanto a pergunta
+// ainda aguarda resposta apos reiniciar). Quem ja respondeu o explicador
+// antigo (salvos-intro.txt) ou ja tem titulos salvos sem pendencia nao e
+// perguntado de novo.
 #ifndef NV_ILHASALVAR_H
 #define NV_ILHASALVAR_H
 #include "catalogo.h"
@@ -25,9 +27,11 @@
 
 // A PRIMEIRA vez: devolve 1 = a pergunta esta na ilha e este salvar FICA
 // ADIADO — quem chamou desiste agora (nao grava nada). A lista local ja recebe
-// o titulo aqui (sobrevive a sair do app sem responder); a resposta (ou o
-// Voltar, que mantem o padrao) grava o resto por ilhasalvar_executar. 0 =
-// pode salvar ja. So pergunta ao ENTRAR na lista; tirar nunca pergunta.
+// o titulo aqui (sobrevive a sair do app sem responder, e salvar-pendente.txt
+// garante que a escolha reapareca ao salvar de novo apos reiniciar); a
+// resposta (ou o Voltar, que mantem o padrao) grava o resto por
+// ilhasalvar_executar. 0 = pode salvar ja. Tirar nunca fica bloqueado e, se
+// mirar o titulo pendente, cancela a pergunta e retira o aviso da ilha.
 int  ilhasalvar_perguntar(const CatItem *ci, int entrar);
 
 // O aviso e o voo da capa, para depois de gravar. `entrou` 1 = entrou, 0 = saiu.
