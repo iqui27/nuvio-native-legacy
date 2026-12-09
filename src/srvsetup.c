@@ -1399,7 +1399,7 @@ static int originRows(int index, const char **name, const char **sub, int *count
   static char label[3][96];
   if (index < 0 || index > 3) return 0;
   *name=index<3?providers[index]:i18n("Seus servidores");
-  *count=index<3?libraryProviderCounts[index]:0;
+  *count = index < 3 && connected(index) ? libraryProviderCounts[index] : -1;
   if (index < 3) {
     const char *server = serverName(index);
     if (connected(index) && server[0]) snprintf(label[index], sizeof label[index], "%s · %s", server, i18n("Conectado"));

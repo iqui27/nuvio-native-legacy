@@ -172,7 +172,7 @@ int diario_ler_linha(const char *s, DiarioEntrada *e) {
   if (!id[0] || strlen(id) >= DIARIO_ID_MAX || q < 0 || nota > 10) return 0;
   if (tipo != DIARIO_FILME && tipo != DIARIO_SERIE) return 0;
   if (!diario_regra_confianca(orig)) return 0;
-  snprintf(e->id, sizeof e->id, "%s", id);
+  memcpy(e->id, id, strlen(id) + 1);
   e->tipo = tipo; e->origem = orig;
   e->temporada = (short)t; e->episodio = (short)ep;
   e->quando = q; e->seg = seg < 0 ? 0 : seg;
@@ -654,7 +654,7 @@ static int cmpGrupo(const void *a, const void *b) {
 }
 
 // O mesmo para todos os grupos, O(n log n): usado depois de um lote.
-static void recalcularReverTudo(Loja *L) {
+static void recalcularReverTudo(Loja *L, int marcarNuvem) {
   int i, *ord = malloc(sizeof(int) * ((size_t)L->n + 1)), primeira = 1;
   if (!ord) return;
   for (i = 0; i < L->n; i++) ord[i] = i;
@@ -670,7 +670,7 @@ static void recalcularReverTudo(Loja *L) {
     if (x->flags & DIARIO_F_PARCIAL) x->flags &= (unsigned short)~DIARIO_F_REVER;
     else if (primeira) { x->flags &= (unsigned short)~DIARIO_F_REVER; primeira = 0; }
     else x->flags |= DIARIO_F_REVER;
-    if (x->flags != antes) x->flags |= F_NUVEM;
+    if (x->flags != antes && marcarNuvem) x->flags |= F_NUVEM;
   }
   free(ord);
 }
@@ -822,7 +822,7 @@ static void aplicarTeto(Loja *L) {
 }
 
 // Funde `x` em `y` (y ja existe). Devolve 1 se algo mudou em y.
-static int fundir(Ent *y, const Ent *x) {
+static int fundir(Ent *y, const Ent *x, int marcarNuvem) {
   Ent antes = *y;
   int novoManda = diario_regra_confianca((char)x->origem) > diario_regra_confianca((char)y->origem);
   if (novoManda) {
@@ -847,11 +847,11 @@ static int fundir(Ent *y, const Ent *x) {
   y->flags |= (unsigned short)(x->flags & ~(DIARIO_F_REVER | DIARIO_F_DATA_APROX | DIARIO_F_PARCIAL));
   // PARCIAL so sobrevive se as duas forem parciais (uma vez completa ganha).
   if (!(x->flags & DIARIO_F_PARCIAL)) y->flags &= (unsigned short)~DIARIO_F_PARCIAL;
-  if (memcmp(&antes, y, sizeof antes)) { y->flags |= F_NUVEM; return 1; }
+  if (memcmp(&antes, y, sizeof antes)) { if (marcarNuvem) y->flags |= F_NUVEM; return 1; }
   return 0;
 }
 
-static int deEntrada(Loja *L, const DiarioEntrada *e, Ent *x) {
+static int deEntrada(Loja *L, const DiarioEntrada *e, Ent *x, int marcarNuvem) {
   char id[DIARIO_ID_MAX];
   int t = 0, ep = 0, ti;
   char tipo;
@@ -870,7 +870,7 @@ static int deEntrada(Loja *L, const DiarioEntrada *e, Ent *x) {
   x->hora = (e->hora >= 0 && e->hora <= 167) ? e->hora : -1;
   x->nota = e->nota10 <= 10 ? e->nota10 : 10;
   x->com = e->comPerfis;
-  x->flags = (unsigned short)((e->flags & 0x7fff & ~DIARIO_F_REVER) | F_NUVEM);
+  x->flags = (unsigned short)((e->flags & 0x7fff & ~DIARIO_F_REVER) | (marcarNuvem ? F_NUVEM : 0));
   x->tags = e->tags;
   x->cor = (int)(e->cor & 0xffffffu);
   x->dormiuSeg = e->dormiuSeg; x->durSeg = e->durSeg;
@@ -879,10 +879,10 @@ static int deEntrada(Loja *L, const DiarioEntrada *e, Ent *x) {
 }
 
 // Sem trava: o chamador ja segura. Devolve 1 nova, 0 fundida, -1 erro.
-static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar, int lote) {
+static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar, int lote, int marcarNuvem) {
   Ent x;
   int i, lo, hi;
-  if (deEntrada(L, e, &x) < 0) return -1;
+  if (deEntrada(L, e, &x, marcarNuvem) < 0) return -1;
   // So a janela de +-6 h importa: busca binaria ate o comeco dela.
   lo = 0; hi = L->n;
   while (lo < hi) {
@@ -893,7 +893,7 @@ static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar,
     Ent *y = &L->ent[i];
     if (y->tit != x.tit || y->t != x.t || y->e != x.e) continue;
     {
-      if (fundir(y, &x)) {
+      if (fundir(y, &x, marcarNuvem)) {
         Ent copia = *y;
         // A data pode ter mudado: reposiciona.
         memmove(&L->ent[i], &L->ent[i + 1], sizeof(Ent) * (size_t)(L->n - i - 1));
@@ -932,7 +932,7 @@ int diario_adicionar(int perfil, const DiarioEntrada *e) {
   int p = perfilReal(perfil), r;
   if (!e) return -1;
   pthread_mutex_lock(&trava);
-  r = adicionarSemTrava(p, carregar(p), e, 1, 0);
+  r = adicionarSemTrava(p, carregar(p), e, 1, 0, 1);
   pthread_mutex_unlock(&trava);
   return r;
 }
@@ -941,7 +941,7 @@ int diario_adicionar_lote(int perfil, const DiarioEntrada *v, int n) {
   return diario_adicionar_lote_se_dono(perfil, v, n, diario_dono_geracao());
 }
 
-int diario_adicionar_lote_se_dono(int perfil, const DiarioEntrada *v, int n, unsigned dono) {
+static int adicionarLoteInterno(int perfil, const DiarioEntrada *v, int n, unsigned dono, int marcarNuvem) {
   int p = perfilReal(perfil), i, novas = 0;
   unsigned g;
   Loja *L;
@@ -950,10 +950,19 @@ int diario_adicionar_lote_se_dono(int perfil, const DiarioEntrada *v, int n, uns
   if (dono != donoGeracao) { pthread_mutex_unlock(&trava); return 0; }
   L = carregar(p);
   g = L->geracao;
-  for (i = 0; i < n; i++) if (adicionarSemTrava(p, L, &v[i], 0, 1) > 0) novas++;
-  if (L->geracao != g) { recalcularReverTudo(L); recarregarPend[p] = 1; }
+  for (i = 0; i < n; i++) if (adicionarSemTrava(p, L, &v[i], 0, 1, marcarNuvem) > 0) novas++;
+  if (L->geracao != g) { recalcularReverTudo(L, marcarNuvem); recarregarPend[p] = 1; }
   pthread_mutex_unlock(&trava);
   return novas;
+}
+
+int diario_adicionar_lote_se_dono(int perfil, const DiarioEntrada *v, int n, unsigned dono) {
+  return adicionarLoteInterno(perfil, v, n, dono, 1);
+}
+
+// Restauracao vinda do cofre: entra no historico sem virar envio pendente de novo.
+int diario_adicionar_lote_nuvem(int perfil, const DiarioEntrada *v, int n, unsigned dono) {
+  return adicionarLoteInterno(perfil, v, n, dono, 0);
 }
 
 int diario_trakt_cursor(int perfil, long long cursor, unsigned dono) {

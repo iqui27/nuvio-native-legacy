@@ -516,7 +516,7 @@ static void integracao(void) {
     free(controle("played?fail=1"));
     servidores_marcar_visto("tt0002002", "movie", NULL, 0, 1);
     dormir(200);
-    dados_caminho(jpath, sizeof jpath, "srvvisto-p1-em.txt");
+    dados_caminho(jpath, sizeof jpath, "srvvisto-p1-em-9f8e7d6c.txt");
     assert(servidores_visto_pendentes() >= 1 && stat(jpath, &xs) == 0);
     free(controle("played?fail=0"));
     servidores_sincronizar_visto();
