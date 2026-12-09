@@ -151,17 +151,20 @@ static float gd_pilula(int id,const char *icone,const char *txt,float x,float y,
 }
 /* Linha de folha 584 x 64 (ou 43 sem apoio): icone 24, rotulo Body L, apoio
  * Caption $glass-fg-66 e estado a direita em Caption $glass-fg-88. */
+/* Estado gd_seta: a linha abre outra tela e mostra o chevron (spec jI4gr). */
+static const char gd_seta[]="";
 static void gd_linha(int id,const char *icone,const char *rot,const char *apoio,const char *estado,float x,float y,float w){
   float h=apoio&&apoio[0]?64.0f:43.0f;
   GfxRect r={x,y,w,h};
   int f=id&&gv_btn_foc(id);
   if(f)gv_linha_foco(gv_foco_folha(r),NV_R_TILE,1);
   if(icone)gd_icone(icone,x+20,y+(h-24)*.5f,24,NV_C_GLASS_FG);
-  float ew=estado&&estado[0]?gd_larg(GD_CAP,estado)+28:0;
+  float ew=estado==gd_seta?46.0f:estado&&estado[0]?gd_larg(GD_CAP,estado)+28:0;
   float tw=w-60-20-ew;
   if(h>50){gd_tx(GD_BODYL,rot,NV_C_GLASS_FG,x+60,y+8,tw);gd_tx(GD_CAP,apoio,NV_C_GLASS_FG_66,x+60,y+37,tw);}
   else gd_tx(GD_BODYL,rot,NV_C_GLASS_FG,x+60,y+8,tw);
-  if(ew>0)gd_tx(GD_CAP,estado,NV_C_GLASS_FG_88,x+w-20-(ew-28),y+(h-19)*.5f,ew);
+  if(estado==gd_seta)gd_icone("aj_chevron-right",x+w-20-18,y+(h-18)*.5f,18,NV_C_GLASS_FG_88);
+  else if(ew>0)gd_tx(GD_CAP,estado,NV_C_GLASS_FG_88,x+w-20-(ew-28),y+(h-19)*.5f,ew);
   if(id)gd_alvo(id,x,y,w,h);
 }
 static void gd_grupo(const char *t,float x,float y){gd_tx(GD_CAP,t,NV_C_GLASS_FG_66,x,y,560);}
@@ -895,6 +898,7 @@ static GfxRect gd_ilha_rect(GfxRect alvo){
                    anim_mistura(c.w,alvo.w,gd_ilha_k),anim_mistura(c.h,alvo.h,gd_ilha_k)};
 }
 static float gd_folha_og=1;
+static GfxRecorteAnt gd_folha_clip;static int gd_folha_recorta;
 static GfxRect gd_folha_corpo(float h,const char *titulo){
   GfxRect alvo={GD_FOLHA_X,GD_ILHA_Y,GD_FOLHA_W,h};
   GfxRect r=gd_ilha_rect(alvo);
@@ -908,11 +912,16 @@ static GfxRect gd_folha_corpo(float h,const char *titulo){
   /* Relogio e avatar ficam na linha deles: da capsula (1705) a folha (1720). */
   gd_relogio(anim_mistura(1705,1720,gd_ilha_k)+GD_DX,47,1,1);
   gd_folha_og=gfx_opacidade_grupo;gfx_opacidade_grupo=gd_folha_og*gd_ilha_a;
+  /* O conteudo fica dentro da forma enquanto ela cresce ou encolhe (T5). */
+  gd_folha_clip=gfx_recorte_dentro(r.x,r.y,r.w,r.h);gd_folha_recorta=1;
   gd_tx(GD_TITLE,titulo,NV_C_GLASS_FG,GD_FOLHA_X+GD_PAD,47,420);
   gd_cor((GfxRect){GD_FOLHA_X,97,GD_FOLHA_W,1},0,NV_C_GLASS_DIVIDER,1);
   return alvo;
 }
-static void gd_folha_fim(void){gfx_opacidade_grupo=gd_folha_og;}
+static void gd_folha_fim(void){
+  if(gd_folha_recorta){gfx_recorte_voltar(gd_folha_clip);gd_folha_recorta=0;}
+  gfx_opacidade_grupo=gd_folha_og;
+}
 
 /* G-04 · Opcoes do Guia: filtros (os chips do antigo rodape), grade e fontes. */
 static int gd_filtro_cat(const char *chave){
@@ -1021,11 +1030,11 @@ static void gd_opcoes_folha(void){
    if(sum)snprintf(sub,sizeof sub,i18n("Provedor %d%% · Público %d%% · Manual %d%%"),pv*100/sum,pu*100/sum,ma*100/sum);
    else snprintf(sub,sizeof sub,i18n("%d de %d canais com guia"),com,tot);
    gd_op_marca(5130,y,64);gd_linha(5130,"aj_activity",i18n("Saúde do EPG"),sub,i18n(tot&&com*2>=tot?"Saudável":"Parcial"),x,y,w);y+=76;}
-  gd_op_marca(5131,y,64);gd_linha(5131,"aj_settings-2",i18n("Gerenciar fontes"),i18n("M3U, Xtream e XMLTV"),NULL,x,y,w);y+=76;
+  gd_op_marca(5131,y,64);gd_linha(5131,"aj_settings-2",i18n("Gerenciar fontes"),i18n("M3U, Xtream e XMLTV"),gd_seta,x,y,w);y+=76;
   {char sub[96];snprintf(sub,sizeof sub,i18n("%d agendadas · %d salvas"),dvr_listar_agendados(NULL,0),dvr_listar_gravacoes(NULL,0));
-   gd_op_marca(5132,y,64);gd_linha(5132,"aj_circle-dot",i18n("Gravações"),sub,NULL,x,y,w);y+=76;}
-  gd_op_marca(5133,y,64);gd_linha(5133,"aj_smartphone",i18n("Editor no celular"),i18n("Renomeie, oculte e reordene canais"),NULL,x,y,w);y+=76;
-  gd_op_marca(5134,y,64);gd_linha(5134,"aj_sliders-horizontal",i18n("Mais opções da grade"),i18n("Prévia, vidro, controle parental e diagnóstico"),NULL,x,y,w);
+   gd_op_marca(5132,y,64);gd_linha(5132,"aj_circle-dot",i18n("Gravações"),sub,gd_seta,x,y,w);y+=76;}
+  gd_op_marca(5133,y,64);gd_linha(5133,"aj_smartphone",i18n("Editor no celular"),i18n("Renomeie, oculte e reordene canais"),gd_seta,x,y,w);y+=76;
+  gd_op_marca(5134,y,64);gd_linha(5134,"aj_sliders-horizontal",i18n("Mais opções da grade"),i18n("Prévia, vidro, controle parental e diagnóstico"),gd_seta,x,y,w);
   gd_op_fim=y+64+gd_aj_rolar;
   gd_vis_y0=-1e9f;gd_vis_y1=1e9f;
   gfx_recorte_voltar(clip);
@@ -1243,7 +1252,7 @@ static void gd_ircanal(void){
   gd_cor((GfxRect){1670+GD_DX,50,1,28},0,NV_C_GLASS_DIVIDER,1);
   /* Fio: 460 px a partir de x+40, esvazia em 2 s desde o ultimo digito. */
   float resta=1;
-  if(gv_numero_desde){Uint32 el=SDL_GetTicks()-gv_numero_desde;resta=1-anim_clamp((float)el/(float)GD_IRCANAL_MS,0,1);}
+  if(gv_numero_desde){Uint32 agora=SDL_GetTicks(),el=agora>gv_numero_desde?agora-gv_numero_desde:0;resta=1-anim_clamp((float)el/(float)GD_IRCANAL_MS,0,1);}
   GfxRect fio={alvo.x+40,alvo.y+70,alvo.w-80,2};
   gd_cor(fio,1,NV_C_EO_GLASS,1);
   gd_cor((GfxRect){fio.x,fio.y,fio.w*resta,2},1,NV_C_GLASS_FG_88,1);

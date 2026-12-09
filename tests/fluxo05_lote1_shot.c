@@ -199,7 +199,9 @@ int main(int argc,char **argv){
     guia_sugestao_fixar_dispensar("c106");
   }
   if(quer("JWJ5Q")){base("grade");snprintf(gv_numero,sizeof gv_numero,"102");gv_go("numero");gv_folha_t=1;
-    gv_numero_desde=SDL_GetTicks()+600;captura(w,dir,"JWJ5Q");gv_numero_desde=0;gv_voltar();}
+    /* A prancha mostra 65% do tempo restante: o inicio acompanha cada quadro. */
+    for(int f=0;f<90;f++){gv_numero_desde=SDL_GetTicks()-(Uint32)(GD_IRCANAL_MS*.35f);quadro();if(f==89)salvar(dir,"JWJ5Q");SDL_GL_SwapWindow(w);SDL_Delay(8);}
+    gv_numero_desde=0;gv_voltar();}
   if(quer("q6vwLw")){base("grade");abre("busca-tv",5150);snprintf(query,sizeof query,"sport");gd_achou_q[0]=1;captura(w,dir,"q6vwLw");}
   if(quer("JCjLM")){
     ltvF[0].deCache=1;ltvF[0].saude=LTV_SAUDE_FORA;
