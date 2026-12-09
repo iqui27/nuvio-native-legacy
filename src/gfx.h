@@ -699,6 +699,7 @@ enum {
 };
 void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a);
 void gfx_material_tv(GfxRect r, float raio, int papel, float a);
+void gfx_material_tv_regional(GfxRect r, float raio, int papel, float a, int semCaptura);
 void gfx_cartaz_tv(GfxRect r, float raio, float foco, float a);
 // A27 TOP CHROME (avatar chip, top bar, clock island): one material, one tint.
 // gfx_chrome_tinta = scrim alpha from "Opacidade do vidro", >= the floor;
@@ -902,6 +903,11 @@ void gfx_furo(GfxRect r);
 // gfx_cor): o que fica fora do SDF mantem a alpha da superficie e o plano de
 // video so aparece pela area arredondada.
 void gfx_furo_raio(GfxRect r, float raio);
+#ifdef NV_WEBOS
+// Desenha o furo e os veus da previa em tela cheia. Retorna 0 sem desenhar
+// quando o alvo ou o estado corrente exige as passadas de sempre.
+int gfx_furo_veu_guia(float baixo);
+#endif
 // Furo parcial: cor e alfa do retangulo vezes 1 - a (a >= 0,995 e o gfx_furo).
 void gfx_furo_alfa(GfxRect r, float a);
 // Furo com cantos + veu so-veu do GFX_JANELA (cor 0) numa passada: ver gfx.c.
