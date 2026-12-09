@@ -305,6 +305,7 @@
   T("%s canais", "%s kênh"),
   T("%s canais disponíveis", "%s channels available"),
   T("%s canais · sincronizado há %ld min", "%s kênh · đồng bộ %ld phút trước"),
+  T("%s canal", "%s canal"),
   T("%s começa agora no %s", "%s bắt đầu ngay bây giờ trên %s"),
   T("%s começou a sessão", "%s đã bắt đầu phiên xem"),
   T("%s conectada", ""),

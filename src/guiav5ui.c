@@ -2860,6 +2860,12 @@ static Uint32 gv_ok_desde;static int gv_ok_longo;
 static void gv_registra(int id,float x,float y,float w,float h){if(gv_reg)reg_focus(id,x,y,w,h);}
 /* Focus on sheet and Sports controls glides on one spring, like the pages. */
 static GVGlide gv_gfolha;static int gv_gfolha_visto;
+/* Regra unica de foco (lib 09/12): linha, celula e cartao do Guia ganham o
+ * anel $text-primary de 2 px sobre a superficie de foco. */
+static void gv_linha_foco(GfxRect r,float raioPx,float a){
+  plrui_linha_foco(r,raioPx,a);
+  if(a>.002f&&r.h>0)gfx_anel(r,raioPx/r.h,2.0f,GFX_TOK_RGB(NV_C_TEXT_PRIMARY),GFX_TOK_A(NV_C_TEXT_PRIMARY)*a);
+}
 static GfxRect gv_foco_folha(GfxRect r){if(!gv_reg)return r;gv_gfolha_visto=1;r.x+=gv_edge_x;r.y+=gv_edge_y;return gv_glide(&gv_gfolha,r);}
 static int gv_btn_foc(int id){
   if(!gv_is(screen))return nav>=0&&nav==id-1100;
@@ -3029,7 +3035,7 @@ static void gv_sheet_head(float x,float y,const char *title,const char *sub){
 static void gv_opt(int id,const char *icon,const char *name,const char *sub,float x,float y,float w,int h){
   GfxRect r={x,y,w,h};float rr=20.0f/h;
   int f=gv_btn_foc(id);
-  if(f)plrui_linha_foco(gv_foco_folha(r),20,1);
+  if(f)gv_linha_foco(gv_foco_folha(r),20,1);
   else if(ajustes_vidro())gfx_cor(r,rr,1,1,1,.05f);else gfx_cor(r,rr,.114f,.118f,.137f,1);
   gfx_icone((GfxRect){x+20,y+(h-25)/2,25,25},icon,.953f,.949f,.937f,1);
   if(sub){gv_label(TXT_ILHA_NOME,name,x+60,y+(h-54)/2,w-80,0);gv_label(TXT_ILHA_SUB,sub,x+60,y+(h-54)/2+30,w-80,1);}
@@ -3093,7 +3099,7 @@ static void gv_aj_open(int id){
 }
 static void gv_aj_row(int id,const char *icon,const char *title,const char *caption,const char *value,int toggle,int selected,float x,float y,float w){
   GfxRect r={x,y,w,64};int f=gv_btn_foc(id);
-  if(f)plrui_linha_foco(gv_foco_folha(r),T21_R_ROW,1);
+  if(f)gv_linha_foco(gv_foco_folha(r),T21_R_ROW,1);
   gfx_icone((GfxRect){x+18,y+19,26,26},icon,.953f,.949f,.937f,f?1:.65f);
   float tail=toggle>=0?78:value?fminf(w*.36f,280):48;
   float tw=w-92-tail;

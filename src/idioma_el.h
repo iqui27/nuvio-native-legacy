@@ -305,6 +305,7 @@
   T("%s canais", "%s κανάλια"),
   T("%s canais disponíveis", "%s channels available"),
   T("%s canais · sincronizado há %ld min", "%s κανάλια · συγχρονίστηκε πριν %ld λεπ."),
+  T("%s canal", "%s canal"),
   T("%s começa agora no %s", "Το %s ξεκινά τώρα στο %s"),
   T("%s começou a sessão", "Ο/Η %s ξεκίνησε τη συνεδρία"),
   T("%s conectada", ""),

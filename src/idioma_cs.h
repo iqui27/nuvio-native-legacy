@@ -305,6 +305,7 @@
   T("%s canais", "%s kanálů"),
   T("%s canais disponíveis", "%s channels available"),
   T("%s canais · sincronizado há %ld min", "%s kanálů · synchronizováno před %ld min"),
+  T("%s canal", "%s canal"),
   T("%s começa agora no %s", "%s začíná nyní na %s"),
   T("%s começou a sessão", "%s zahájil sezení"),
   T("%s conectada", ""),

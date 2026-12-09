@@ -305,6 +305,7 @@
   T("%s canais", "%s kanalai"),
   T("%s canais disponíveis", "%s channels available"),
   T("%s canais · sincronizado há %ld min", "%s kanalai · sinchronizuota prieš %ld min"),
+  T("%s canal", "%s canal"),
   T("%s começa agora no %s", "%s prasideda dabar per %s"),
   T("%s começou a sessão", "%s pradėjo seansą"),
   T("%s conectada", ""),

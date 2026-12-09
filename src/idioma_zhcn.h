@@ -305,6 +305,7 @@
   T("%s canais", "%s 个频道"),
   T("%s canais disponíveis", "%s channels available"),
   T("%s canais · sincronizado há %ld min", "%s 个频道 · %ld 分钟前同步"),
+  T("%s canal", "%s canal"),
   T("%s começa agora no %s", "%s 现在开始在 %s 播出"),
   T("%s começou a sessão", "%s开始了这场放映"),
   T("%s conectada", ""),

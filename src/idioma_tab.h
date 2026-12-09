@@ -304,6 +304,7 @@
   { "%s canais", "%s channels" },
   { "%s canais disponíveis", "%s channels available" },
   { "%s canais · sincronizado há %ld min", "%s channels · synced %ld min ago" },
+  { "%s canal", "%s canal" },
   { "%s começa agora no %s", "%s starts now on %s" },
   { "%s começou a sessão", "%s started the session" },
   { "%s conectada", "%s is connected" },

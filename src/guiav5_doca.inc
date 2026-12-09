@@ -155,7 +155,7 @@ static void gd_linha(int id,const char *icone,const char *rot,const char *apoio,
   float h=apoio&&apoio[0]?64.0f:43.0f;
   GfxRect r={x,y,w,h};
   int f=id&&gv_btn_foc(id);
-  if(f)plrui_linha_foco(gv_foco_folha(r),NV_R_TILE,1);
+  if(f)gv_linha_foco(gv_foco_folha(r),NV_R_TILE,1);
   if(icone)gd_icone(icone,x+20,y+(h-24)*.5f,24,NV_C_GLASS_FG);
   float ew=estado&&estado[0]?gd_larg(GD_CAP,estado)+28:0;
   float tw=w-60-20-ew;
@@ -635,13 +635,13 @@ static void gd_grade(GfxRect d){
     EpgProg *pf=foc&&foco_grade?gv_prog(c):NULL;
     if(foc&&pf){
       GfxRect fr=gd_cel_rect(d,pf,cur,h);
-      if(fr.w>8){fr.x+=gv_edge_x;fr.y+=gv_edge_y;plrui_linha_foco(gv_glide(&gv_gfoco,fr),NV_R_CARD,1);}
+      if(fr.w>8){fr.x+=gv_edge_x;fr.y+=gv_edge_y;gv_linha_foco(gv_glide(&gv_gfoco,fr),NV_R_CARD,1);}
     }else if(foc&&foco_grade&&!(!c->np&&guia_canal_epg_estado(c->id)==-1)){
       /* Sem programa no ar (canal sem EPG ou intervalo): o foco cobre a faixa
        * inteira da linha; sem isso a linha focada ficava sem foco visivel. */
       float gx=gd_grade_x(d),ge=gd_grade_fim(d);
       GfxRect fr={gx+gv_edge_x,cur+gv_edge_y,ge-gx-10,h};
-      plrui_linha_foco(gv_glide(&gv_gfoco,fr),NV_R_CARD,1);
+      gv_linha_foco(gv_glide(&gv_gfoco,fr),NV_R_CARD,1);
     }else if(foc)gv_gfoco.ok=0;
     gd_canal(d,cur,h,c,foc);
     gd_celulas(d,cur,h,c,foc,pf,i);
@@ -735,7 +735,7 @@ static void gd_cartoes(GfxRect d){
     float ry=y+k*69.0f;
     char disp[160],meta[300],hi[16];const char *nd=gv_nome_disp(c,disp,sizeof disp);
     GfxRect r={lx,ry,lw,68};
-    if(foco&&gd_cart_lado&&gd_cart_lin==i)plrui_linha_foco(gv_foco_folha(r),NV_R_TILE,1);
+    if(foco&&gd_cart_lado&&gd_cart_lin==i)gv_linha_foco(gv_foco_folha(r),NV_R_TILE,1);
     gd_disco_canal(c,nd,(GfxRect){lx+12,ry+12,44,44},22,1);
     EpgProg *p=gv_prog(c);
     gd_tx(GD_BODYL,p?p->titulo:nd,NV_C_GLASS_FG,lx+72,ry+10,lw-90);
@@ -755,10 +755,10 @@ static void gd_cartoes(GfxRect d){
     GdTile t;if(!gd_tile_get(k,&t))continue;
     GfxRect r={tx0+(pos%nc)*277.0f,y+(pos/nc)*162.0f,265,150};
     int f=foco&&!gd_cart_lado&&gv_card==k;
-    if(f)plrui_linha_foco(gv_foco_folha(r),NV_R_TILE,1);
+    if(f)gv_linha_foco(gv_foco_folha(r),NV_R_TILE,1);
     gd_icone(t.icone,r.x+16,r.y+16,28,NV_C_GLASS_FG);
     gd_tx(GD_BODYL,t.nome,NV_C_GLASS_FG,r.x+16,r.y+80,r.w-32);
-    char sub[48];snprintf(sub,sizeof sub,i18n("%s canais"),gd_int(t.n));
+    char sub[48];snprintf(sub,sizeof sub,i18n(t.n==1?"%s canal":"%s canais"),gd_int(t.n));
     gd_tx(GD_CAP,sub,NV_C_GLASS_FG_66,r.x+16,r.y+115,r.w-32);
     ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,GD_ID_TILE+k,0);
   }
@@ -806,7 +806,7 @@ static void gd_vazio_desenhar(GfxRect d){
 static void gd_lado_linha(int idx,const char *icone,const char *nome,const char *conta,float y){
   GfxRect r={GV_X+24,y,312,43};
   int f=idx==gv_sb_foc();
-  if(f){r.x+=gv_edge_x;r.y+=gv_edge_y;plrui_linha_foco(gv_glide(&gv_gside,r),NV_R_TILE,1);r.x-=gv_edge_x;r.y-=gv_edge_y;}
+  if(f){r.x+=gv_edge_x;r.y+=gv_edge_y;gv_linha_foco(gv_glide(&gv_gside,r),NV_R_TILE,1);r.x-=gv_edge_x;r.y-=gv_edge_y;}
   gd_icone(icone,r.x+20,r.y+10,24,NV_C_GLASS_FG);
   float cw=conta&&conta[0]?gd_larg(GD_CAP,conta):0;
   gd_tx(GD_BODYL,nome,NV_C_GLASS_FG,r.x+60,r.y+8,r.w-80-cw-8);
@@ -984,7 +984,7 @@ static void gd_opcoes_folha(void){
   for(int i=0;i<3&&guia_fonte_saude(i,&f);i++){
     char sub[160];long min=f.atualizada?(long)((time(NULL)-(time_t)f.atualizada)/60):-1;
     if(min>=0)snprintf(sub,sizeof sub,i18n("%s canais · sincronizado há %ld min"),gd_int(f.canais),min);
-    else snprintf(sub,sizeof sub,i18n("%s canais"),gd_int(f.canais));
+    else snprintf(sub,sizeof sub,i18n(f.canais==1?"%s canal":"%s canais"),gd_int(f.canais));
     const char *st=f.saude==LTV_SAUDE_FORA?i18n("Falha"):f.deCache?i18n("Salva"):"OK";
     gd_op_marca(5120+i,y,64);gd_linha(5120+i,"aj_radio-tower",f.nome,sub,st,x,y,w);y+=76;
   }
@@ -1158,7 +1158,7 @@ static void gd_busca_folha(void){
   if(f){
     /* Foco do campo (q6vwLw): miolo claro e anel branco de campo, 2 px. */
     GfxRect fr=gv_foco_folha(campo);
-    plrui_linha_foco(fr,NV_R_TILE,1);
+    gv_linha_foco(fr,NV_R_TILE,1);
     if(fr.h>0)gfx_anel(fr,NV_R_TILE/fr.h,NV_BORDER_FLOW00_FIELD,GFX_TOK_RGB(NV_C_EO_TEXT),GFX_TOK_A(NV_C_EO_TEXT));
   }else gd_cor(campo,NV_R_TILE,NV_C_GLASS_KEY,1);   /* repouso; o foco clareia */
   gd_icone("aj_search",x+20,138,24,NV_C_GLASS_FG);

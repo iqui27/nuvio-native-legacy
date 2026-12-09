@@ -25,6 +25,8 @@ NOVAS = {
     "%d naplánováno · %d uloženo", "%d naplánované · %d uložené", "%d načrtovanih · %d shranjenih", "%d ütemezve · %d mentve", "%d suplanuota · %d išsaugota",
     "%d zakazano · %d sačuvano", "%d zakazano · %d sačuvano", "%d насрочени · %d запазени", "%d προγραμματισμένες · %d αποθηκευμένες", "%d terjadwal · %d tersimpan",
     "%d đã lên lịch · %d đã lưu", "予約 %d 件 · 保存 %d 件", "已预约 %d · 已保存 %d", "已預約 %d · 已儲存 %d", "%d مجدولة · %d محفوظة"],
+  # Singular: valor = chave; o Devin traduz no merge (regra 08/12).
+  "%s canal": ["%s canal"] * 30,
   "%s canais": [
     "%s channels", "%s canale", "%s каналів", "%s каналов", "%s chaînes",
     "%s Sender", "%s canales", "%s canali", "%s zenders", "%s kanałów",

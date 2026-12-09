@@ -305,6 +305,7 @@
   T("%s canais", "%s csatorna"),
   T("%s canais disponíveis", "%s channels available"),
   T("%s canais · sincronizado há %ld min", "%s csatorna · %ld perce szinkronizálva"),
+  T("%s canal", "%s canal"),
   T("%s começa agora no %s", "%s most kezdődik itt: %s"),
   T("%s começou a sessão", "%s elindította a közös nézést"),
   T("%s conectada", ""),

@@ -305,6 +305,7 @@
   T("%s canais", "%s saluran"),
   T("%s canais disponíveis", "%s channels available"),
   T("%s canais · sincronizado há %ld min", "%s saluran · disinkronkan %ld mnt lalu"),
+  T("%s canal", "%s canal"),
   T("%s começa agora no %s", "%s dimulai sekarang di %s"),
   T("%s começou a sessão", "%s memulai sesi"),
   T("%s conectada", ""),
