@@ -370,6 +370,11 @@ NOVAS = {
   "1 dia": ["1 day", "1 zi", "1 день", "1 день", "1 jour", "1 Tag", "1 día", "1 giorno", "1 dag", "1 dzień", "1 gün", "1 dia", "1 dag", "1 dag", "1 dag", "1 den", "1 deň", "1 dan", "1 nap", "1 diena", "1 dan", "1 dan", "1 ден", "1 ημέρα", "1 hari", "1 ngày", "1日", "1天", "1天", "يوم واحد"],
   "3 dias": ["3 days", "3 zile", "3 дні", "3 дня", "3 jours", "3 Tage", "3 días", "3 giorni", "3 dagen", "3 dni", "3 gün", "3 dias", "3 dagar", "3 dage", "3 dager", "3 dny", "3 dni", "3 dni", "3 nap", "3 dienos", "3 dana", "3 dana", "3 дни", "3 ημέρες", "3 hari", "3 ngày", "3日", "3天", "3天", "3 أيام"],
   "%s · %d%% de correspondência": ["%s · %d%% match", "%s · potrivire %d%%", "%s · збіг %d%%", "%s · совпадение %d%%", "%s · correspondance %d %%", "%s · %d %% Übereinstimmung", "%s · coincidencia del %d%%", "%s · corrispondenza %d%%", "%s · %d%% overeenkomst", "%s · zgodność %d%%", "%s · %%%d eşleşme", "%s · %d%% de correspondência", "%s · %d %% matchning", "%s · %d %% match", "%s · %d %% treff", "%s · shoda %d %%", "%s · zhoda %d %%", "%s · ujemanje %d %%", "%s · %d%%-os egyezés", "%s · atitikimas %d %%", "%s · podudarnost %d%%", "%s · podudarnost %d%%", "%s · съвпадение %d%%", "%s · αντιστοιχία %d%%", "%s · cocok %d%%", "%s · khớp %d%%", "%s · 一致度 %d%%", "%s · 匹配度 %d%%", "%s · 符合度 %d%%", "%s · تطابق %d%%"],
+  # G-15 Saude do EPG (3 origens): valor = chave; o Devin traduz no merge.
+  "%s canal vinculado · lista salva": ["%s canal vinculado · lista salva"] * 30,
+  "%s canais vinculados · lista salva": ["%s canais vinculados · lista salva"] * 30,
+  "%s de %s canais com guia · %s": ["%s de %s canais com guia · %s"] * 30,
+  "EPG público (iptv-org)": ["EPG público (iptv-org)"] * 30,
 }
 
 def esc(s):

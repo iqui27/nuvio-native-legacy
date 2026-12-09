@@ -931,6 +931,33 @@ static ToqueRolagem gd_op_touch;
 static int gd_op_rolar_toque(const PonteiroRolagem *e){return !strcmp(screen,"opcoes")&&toquerol_evento(&gd_op_touch,e);}
 #endif
 static void gd_op_marca(int id,float y,float h){if(id>=5100&&id<5140){gd_op_y[id-5100]=y+gd_aj_rolar;gd_op_h[id-5100]=h;}}
+/* Contagens de cobertura EPG por origem (G-04 e G-15), com cache curto. */
+static void gd_epg_resumo(int *com_out,int *tot_out,int *pv_out,int *pu_out,int *ma_out){
+  GuiaFonteSaude f;int com=0,tot=0;
+  for(int i=0;guia_fonte_saude(i,&f);i++){com+=f.comGuia;tot+=f.canais;}
+  static unsigned rev_c;static int tot_c,carr_c,pv_c,pu_c,ma_c,ok_c;
+  static Uint32 t_c;static char tela_c[48];
+  unsigned rev=epg_revisao();int carr=guia_epg_carregando();Uint32 agora=SDL_GetTicks();
+  if(!ok_c||rev!=rev_c||tot!=tot_c||carr!=carr_c||agora-t_c>=500||strcmp(tela_c,screen)){
+    int pv=0,pu=0,ma=0;
+    if(!carr){
+      const char *id;
+      for(int i=0;guia_canal_campos(i,&id,NULL,NULL,NULL,NULL);i++){
+        int t=guia_canal_epg_tier(id,NULL,0);
+        if(t==EPG_TIER_PROVEDOR)pv++;else if(t==EPG_TIER_PUBLICO)pu++;else if(t==EPG_TIER_MANUAL)ma++;
+      }
+    }else{
+      for(int i=0;i<gv_n;i++){
+        int t=guia_canal_epg_tier(gv_ch[i].id,NULL,0);
+        if(t==EPG_TIER_PROVEDOR)pv++;else if(t==EPG_TIER_PUBLICO)pu++;else if(t==EPG_TIER_MANUAL)ma++;
+      }
+    }
+    rev_c=rev;tot_c=tot;carr_c=carr;pv_c=pv;pu_c=pu;ma_c=ma;ok_c=1;t_c=agora;
+    snprintf(tela_c,sizeof tela_c,"%s",screen);
+  }
+  if(com_out)*com_out=com;if(tot_out)*tot_out=tot;
+  if(pv_out)*pv_out=pv_c;if(pu_out)*pu_out=pu_c;if(ma_out)*ma_out=ma_c;
+}
 typedef struct{int id;const char *t,*i;int sel;}GdChip;
 static void gd_opcoes_folha(void){
   float H=864;
@@ -985,16 +1012,15 @@ static void gd_opcoes_folha(void){
     char sub[160];long min=f.atualizada?(long)((time(NULL)-(time_t)f.atualizada)/60):-1;
     if(min>=0)snprintf(sub,sizeof sub,i18n("%s canais · sincronizado há %ld min"),gd_int(f.canais),min);
     else snprintf(sub,sizeof sub,i18n(f.canais==1?"%s canal":"%s canais"),gd_int(f.canais));
-    const char *st=f.saude==LTV_SAUDE_FORA?i18n("Falha"):f.deCache?i18n("Salva"):"OK";
+    const char *st=f.saude==LTV_SAUDE_FORA?i18n("Falha"):f.deCache?i18n("Salva"):i18n("Sincronizada");
     gd_op_marca(5120+i,y,64);gd_linha(5120+i,"aj_radio-tower",f.nome,sub,st,x,y,w);y+=76;
   }
-  {int com=0,tot=0,pv=0,pu=0,ma=0;for(int i=0;guia_fonte_saude(i,&f);i++){com+=f.comGuia;tot+=f.canais;}
-   for(int i=0;i<gv_n;i++){char fn[64];int t=guia_canal_epg_tier(gv_ch[i].id,fn,sizeof fn);
-     if(t==EPG_TIER_PROVEDOR)pv++;else if(t==EPG_TIER_PUBLICO)pu++;else if(t==EPG_TIER_MANUAL)ma++;}
+  {int com=0,tot=0,pv=0,pu=0,ma=0;
+   gd_epg_resumo(&com,&tot,&pv,&pu,&ma);
    int sum=pv+pu+ma;char sub[160];
    if(sum)snprintf(sub,sizeof sub,i18n("Provedor %d%% · Público %d%% · Manual %d%%"),pv*100/sum,pu*100/sum,ma*100/sum);
    else snprintf(sub,sizeof sub,i18n("%d de %d canais com guia"),com,tot);
-   gd_op_marca(5130,y,64);gd_linha(5130,"aj_activity",i18n("Saúde do EPG"),sub,tot&&com*2>=tot?"OK":"",x,y,w);y+=76;}
+   gd_op_marca(5130,y,64);gd_linha(5130,"aj_activity",i18n("Saúde do EPG"),sub,i18n(tot&&com*2>=tot?"Saudável":"Parcial"),x,y,w);y+=76;}
   gd_op_marca(5131,y,64);gd_linha(5131,"aj_settings-2",i18n("Gerenciar fontes"),i18n("M3U, Xtream e XMLTV"),NULL,x,y,w);y+=76;
   {char sub[96];snprintf(sub,sizeof sub,i18n("%d agendadas · %d salvas"),dvr_listar_agendados(NULL,0),dvr_listar_gravacoes(NULL,0));
    gd_op_marca(5132,y,64);gd_linha(5132,"aj_circle-dot",i18n("Gravações"),sub,NULL,x,y,w);y+=76;}
@@ -1082,25 +1108,32 @@ static void gd_vincular_folha(void){
   gd_folha_fim();
 }
 
-/* G-15 · Saude do EPG: uma linha por fonte com Recarregar e Adicionar XMLTV. */
+/* G-15 · Saude do EPG: uma linha por origem (Provedor, Publico, Manual) + XMLTV. */
 static void gd_saude_folha(void){
-  GuiaFonteSaude f;int nf=0;while(nf<3&&guia_fonte_saude(nf,&f))nf++;
-  float H=159+(nf?nf:1)*105.0f+72+19+24-GD_ILHA_Y;
+  int tot=0,pv=0,pu=0,ma=0;
+  gd_epg_resumo(NULL,&tot,&pv,&pu,&ma);
+  GuiaFonteSaude f={0};int tem_fonte=0;
+  for(int i=0;guia_fonte_saude(i,&f);i++)if(guia_fonte_ligada(i)){tem_fonte=1;break;}
+  if(!tem_fonte)tem_fonte=guia_fonte_saude(0,&f);
+  float H=159+3*105.0f+72+19+24-GD_ILHA_Y;
   gd_folha_corpo(H,i18n("Saúde do EPG"));
   float x=GD_FOLHA_X+GD_PAD,w=GD_FOLHA_W-2*GD_PAD,y=159;
   gd_tx(GD_BODY,i18n("Provedor · Público · Manual"),NV_C_GLASS_FG_88,x,118,w);
-  for(int n=0;n<nf&&guia_fonte_saude(n,&f);n++){
-    char t[200];
-    const char *st=f.saude==LTV_SAUDE_CARREGANDO?"Carregando…":f.saude==LTV_SAUDE_FORA?"Falha na conexão":f.deCache?"lista guardada":f.comGuia>0?"Em dia":"Sem programação";
-    snprintf(t,sizeof t,i18n("%s de %s com guia · %s"),gd_int(f.comGuia),gd_int(f.canais),i18n(st));
-    float bw=gd_pilula_w("aj_rotate-cw",i18n("Recarregar EPG"),56);
-    gd_tx(GD_BODYL,f.nome,NV_C_GLASS_FG,x+20,y+12,w-bw-40);
-    gd_tx(GD_CAP,t,NV_C_GLASS_FG_66,x+20,y+41,w-bw-40);
+  const char *st_prov=!tem_fonte?"Atualizado":f.saude==LTV_SAUDE_CARREGANDO?"Carregando…":f.saude==LTV_SAUDE_FORA?"Falha na conexão":f.deCache?"lista guardada":"Atualizado";
+  const char *st_pub=guia_epg_carregando()?"Carregando…":"Atualizado";
+  const char *tit[3]={(tem_fonte&&f.nome&&f.nome[0])?f.nome:i18n("Provedor"),i18n("EPG público (iptv-org)"),i18n("Manual")};
+  char sub[3][200];
+  snprintf(sub[0],sizeof sub[0],i18n("%s de %s com guia · %s"),gd_int(pv),gd_int(tot),i18n(st_prov));
+  snprintf(sub[1],sizeof sub[1],i18n("%s de %s canais com guia · %s"),gd_int(pu),gd_int(tot),i18n(st_pub));
+  snprintf(sub[2],sizeof sub[2],i18n(ma==1?"%s canal vinculado · lista salva":"%s canais vinculados · lista salva"),gd_int(ma));
+  float bw=gd_pilula_w("aj_rotate-cw",i18n("Recarregar EPG"),56);
+  for(int n=0;n<3;n++){
+    gd_tx(GD_BODYL,tit[n],NV_C_GLASS_FG,x+20,y+12,w-bw-40);
+    gd_tx(GD_CAP,sub[n],NV_C_GLASS_FG_66,x+20,y+41,w-bw-40);
     gd_pilula(1970+n,"aj_rotate-cw",i18n("Recarregar EPG"),x+w-8-bw,y+8,56,0);
     gd_cor((GfxRect){x,y+88,w,1},0,NV_C_GLASS_DIVIDER,1);
     y+=105;
   }
-  if(!nf){gd_tx(GD_BODYL,i18n("Nenhuma fonte"),NV_C_GLASS_FG,x+20,y+12,w);y+=105;}
   gd_pilula(1975,"aj_plus",i18n("Adicionar XMLTV"),x,y,56,0);
   gd_tx(GD_CAP,i18n("O guia atual continua se a verificação falhar"),NV_C_GLASS_FG_66,x,y+72,w);
   gd_folha_fim();
