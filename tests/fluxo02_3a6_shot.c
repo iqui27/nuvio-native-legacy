@@ -815,6 +815,189 @@ static void lote6Movimento(void) {
   reabrirEstilo(0);
 }
 
+// --- REVISAO DO PR #1028 (Devin, BUG_0001..BUG_0007) --------------------------
+// Cada cenario reproduz o achado pelo mesmo caminho de producao (D-pad, toque
+// e roteador de app.c). Nenhum deles grava estado= (fora dos 27 pares).
+
+#include "epcoment.h"
+
+static int contarAlvos(float y,float h,int b) {
+  const PonteiroAlvo *alvos;
+  int n=ponteiro_teste_lista(&alvos), k=0;
+  for (int i=0;i<n;i++)
+    if (alvos[i].focar && fabsf(alvos[i].y-y)<1.5f && fabsf(alvos[i].h-h)<1.5f && (b<0 || alvos[i].b==b)) k++;
+  return k;
+}
+static const PonteiroAlvo *alvoCartao(float h,int b) {
+  const PonteiroAlvo *alvos;
+  int n=ponteiro_teste_lista(&alvos);
+  for (int i=n-1;i>=0;i--)
+    if (alvos[i].focar && !alvos[i].ativar && fabsf(alvos[i].h-h)<1.5f && alvos[i].b==b) return &alvos[i];
+  return NULL;
+}
+
+static void reabrirEstiloEscala(int estilo,int escala) {
+  char s[260];
+  snprintf(s,sizeof s,"idioma %d\ntrailerHero 1\ntrailerAuto 1\nescalaTextoLocal %d\nescalaTextoVersaoLocal 1\npaginaEstiloLocal %d\n",IDIOMA_EN,escala,estilo);
+  assert(dados_gravar_leve("ajustes.txt",s));
+  ajustes_dir(dir);
+  detail_fechar_seco();
+  abrir(0);
+}
+
+// BUG_0002: o "Marcar como util" do spoiler revelado (C-05) e o alvo de foco
+// do leitor: OK e toque alternam a marca, Back fecha, Esq/Dir paginam.
+static void revisaoUtil(void) {
+  reabrirEstilo(0);
+  mover(SDLK_DOWN,1);
+  descerAte("papaboogy",10);
+  mover(SDLK_RIGHT,1); mover(SDLK_RETURN,1); mover(SDLK_LEFT,1);
+  int oculto=-1;
+  CONF(sinopse_shot_comentario(&oculto)==1 && oculto,"BUG_0002: leitor no spoiler protegido");
+  mover(SDLK_RETURN,1);
+  CONF(sinopse_shot_comentario(&oculto)==1 && !oculto && sinopse_shot_util()==0,"BUG_0002: spoiler revelado, ainda nao marcado como util");
+  mover(SDLK_RETURN,1);
+  CONF(sinopse_aberta() && sinopse_shot_util()==1,"BUG_0002: OK no Mark as helpful marca o comentario e mantem o leitor");
+  gravarPng("prova","revisao-util-marcado");
+  CONF(tocarRevelar() && sinopse_aberta() && sinopse_shot_util()==0,"BUG_0002: o toque na pilula alterna a marca (alvo de ponteiro)");
+  mover(SDLK_RIGHT,1);
+  CONF(sinopse_shot_comentario(&oculto)==2,"BUG_0002: Direita continua paginando o leitor");
+  mover(SDLK_ESCAPE,1);
+  CONF(!sinopse_aberta(),"BUG_0002: Back continua fechando o leitor");
+  mover(SDLK_ESCAPE,1);
+}
+
+// BUG_0003: no palco, levar o seletor de secoes ate Episodes (sem OK) mantem
+// o palco de episodios e o seletor na tela.
+static void revisaoPalcoSeletor(void) {
+  reabrirEstilo(2);
+  mover(SDLK_DOWN,1);
+  descerAte("Cast",12);
+  medir("Cast","BUG_0003: seletor de secoes do palco alcancado");
+  gravarPng("prova","revisao-palco-seletor-cast");
+  mover(SDLK_LEFT,2);
+  medir("Episodes","BUG_0003: seletor no chip Episodes sem OK");
+  quadros(3);
+  gravarPng("prova","revisao-palco-seletor-episodes");
+  int alvos=contarAlvos(968.0f,52.0f,-1);
+  printf("    alvos do seletor do palco: %d\n",alvos);
+  CONF(alvos>=6,"BUG_0003: o seletor do palco segue desenhado com o foco em Episodes");
+  mover(SDLK_RIGHT,1);
+  gravarPng("prova","revisao-palco-seletor-ratings");
+  mover(SDLK_ESCAPE,1);
+  medir("Continue S2:E2","BUG_0003: Back do seletor do palco volta ao hero");
+}
+
+// BUG_0004: a 130% (~1477x831 virtuais) os cartoes da vitrine ficam na tela e
+// o cartao em foco rola para dentro dela; a 100% nada muda (S-01..S-03).
+static void revisaoVitrine130(void) {
+  reabrirEstiloEscala(3,5);
+  CONF(fabsf(ajustes_escala_texto()-1.3f)<.001f,"BUG_0004: escala de 130% ativa");
+  mover(SDLK_DOWN,1); mover(SDLK_ESCAPE,1);
+  medir("Episodes","BUG_0004: barra da vitrine a 130%");
+  for (int c=0;c<7;c++) {
+    const PonteiroAlvo *a=alvoCartao(147.0f*1.3f,c);
+    char f[256]; detail_shot_foco(f,sizeof f);
+    if (a) printf("    130%% foco=<%s> cartao %d: x=%.0f y=%.0f w=%.0f h=%.0f\n",f,c,a->x,a->y,a->w,a->h);
+    char msg[160]; snprintf(msg,sizeof msg,"BUG_0004: cartao %d em foco inteiro na tela a 130%%",c);
+    CONF(a && a->x>=0 && a->y>=0 && a->x+a->w<=1920.5f && a->y+a->h<=1080.5f,msg);
+    if (c==6) gravarPng("prova","revisao-vitrine-130-music");
+    if (c<6) mover(SDLK_RIGHT,1);
+  }
+  medir("Music","BUG_0004: ultimo cartao da vitrine a 130%");
+  reabrirEstiloEscala(3,2);
+  mover(SDLK_DOWN,1); mover(SDLK_ESCAPE,1); mover(SDLK_RIGHT,6);
+  const PonteiroAlvo *a=alvoCartao(147.0f,6);
+  CONF(a && fabsf(a->x-(96.0f+6*248.0f))<.5f && fabsf(a->y-819.0f)<.5f,"BUG_0004: a 100% o cartao Music fica em x1584 y819 (S-01)");
+  mover(SDLK_ESCAPE,1); mover(SDLK_ESCAPE,1);
+}
+
+// BUG_0005: o menu do episodio da TV (E-08) nao tem painel de comentarios; os
+// comentarios nao podem capturar Direita/Cima/Baixo/OK do menu.
+static void revisaoMenuTvComentarios(void) {
+  reabrirEstilo(0);
+  extras_shot_comentarios_ep(ID_DADOS,2,4,
+    "[{\"username\":\"epfan\",\"language\":\"en\",\"created_at\":\"2026-04-03T21:33:00Z\",\"comment\":\"Great episode.\",\"likes\":3,\"user_rating\":9},"
+    "{\"username\":\"epfan2\",\"language\":\"en\",\"created_at\":\"2026-04-04T21:33:00Z\",\"comment\":\"Loved the ending.\",\"likes\":2,\"user_rating\":7}]");
+  mover(SDLK_DOWN,1);
+  mover(SDLK_RIGHT,2);
+  medir("S2 E4","BUG_0005: cartao S2 E4 para o menu do episodio");
+  segurarOk(760);
+  CONF(episodios_menu_aberto(),"BUG_0005: menu do episodio aberto na TV");
+  int f0=episodios_menu_foco();
+  mover(SDLK_DOWN,1);
+  int f1=episodios_menu_foco();
+  mover(SDLK_UP,1);
+  CONF(f1!=f0 && episodios_menu_foco()==f0,"BUG_0005: Cima/Baixo andam no menu antes de Direita");
+  mover(SDLK_RIGHT,1);
+  CONF(epcoment_foco()<0,"BUG_0005: Direita nao entra num painel de comentarios invisivel");
+  mover(SDLK_DOWN,1);
+  CONF(episodios_menu_foco()==f1,"BUG_0005: Baixo depois de Direita continua no menu do episodio");
+  mover(SDLK_ESCAPE,1);
+  CONF(!episodios_menu_aberto_qualquer(),"BUG_0005: Back fecha o menu do episodio");
+  mover(SDLK_ESCAPE,1);
+}
+
+// BUG_0006: Tabs/Showcase com a aba vazia aberta: o 1o Back fecha so o painel
+// (foco no chip), o 2o volta ao hero.
+static void revisaoBackAbaVazia(int estilo,int passos) {
+  reabrirEstilo(estilo);
+  musicaVazia();
+  mover(SDLK_DOWN,1); mover(SDLK_ESCAPE,1);
+  mover(SDLK_RIGHT,passos);
+  medir("Music","BUG_0006: chip Music na barra");
+  mover(SDLK_RETURN,1);
+  CONF(detail_shot_aba_vazia()==1,"BUG_0006: aba vazia aberta");
+  mover(SDLK_ESCAPE,1);
+  CONF(detail_shot_aba_vazia()==0,"BUG_0006: o 1o Back fecha o painel da aba vazia");
+  medir("Music","BUG_0006: o 1o Back mantem o foco no chip da aba");
+  mover(SDLK_ESCAPE,1);
+  medir("Continue S2:E2","BUG_0006: o 2o Back volta ao hero");
+}
+
+// BUG_0007: com o More aberto na vitrine, os cartoes seguem no quadro (S-03)
+// mas nao registram alvos de ponteiro por cima da ilha.
+static void revisaoVitrineMore(void) {
+  reabrirEstilo(3);
+  quadros(2);
+  CONF(contarAlvos(819.0f,147.0f,-1)==7,"BUG_0007: a vitrine registra os 7 cartoes com o More fechado");
+  abrirMore();
+  for (int i=0;i<90 && !detmais_pronto();i++) quadros(1);
+  assentar();
+  int n=contarAlvos(819.0f,147.0f,-1);
+  printf("    alvos de cartao com o More aberto: %d\n",n);
+  CONF(n==0,"BUG_0007: com o More aberto os cartoes da vitrine nao roubam o ponteiro");
+  mover(SDLK_ESCAPE,1);
+  CONF(!detmais_aberto(),"BUG_0007: Back fecha o More");
+}
+
+// BUG_0001: Page style no More abre Settings › Page style (P-01) pelo roteador.
+static void revisaoMoreEstilo(void) {
+  reabrirEstilo(0);
+  abrirMore();
+  for (int i=0;i<90 && !detmais_pronto();i++) quadros(1);
+  assentar();
+  for (int i=0;i<16 && detmais_acao(detmais_foco())!=DMAIS_ESTILO;i++) mover(SDLK_DOWN,1);
+  CONF(detmais_acao(detmais_foco())==DMAIS_ESTILO,"BUG_0001: linha Page style em foco no More");
+  mover(SDLK_RETURN,1);
+  quadros(30);
+  printf("    tela=<%s> opcao=%d esperada=%d\n",app_tela_nome(),ajustes_opcao_em_foco(),ajustes_teste_op_pagina_estilo());
+  CONF(!strcmp(app_tela_nome(),"ajustes"),"BUG_0001: Page style do More abre a tela de Ajustes");
+  CONF(ajustes_opcao_em_foco()==ajustes_teste_op_pagina_estilo(),"BUG_0001: Ajustes abre com o foco em Page style");
+}
+
+static void revisaoPr1028(void) {
+  anim_politica_reduzida=0;
+  revisaoUtil();
+  revisaoPalcoSeletor();
+  revisaoVitrine130();
+  revisaoMenuTvComentarios();
+  revisaoBackAbaVazia(1,6);
+  revisaoBackAbaVazia(3,6);
+  revisaoVitrineMore();
+  revisaoMoreEstilo();
+}
+
 int main(int argc,char **argv) {
   dir=getenv("NUVIO_DADOS"); assets=getenv("FLUXO02_LOTE2_ASSETS"); saida=argc>1 ? argv[1] : "-";
   assert(dir && assets);
@@ -857,6 +1040,7 @@ int main(int argc,char **argv) {
   }
   motionAbrir();
   lote3Orbita(); lote4Comunidade(); lote5Estilos(); lote5Vazios(); lote5Settings(); lote6Movimento();
+  revisaoPr1028();
   detail_fechar_seco();
   SDL_GL_DeleteContext(gl); SDL_DestroyWindow(janela);
   if (motionLog) fclose(motionLog);

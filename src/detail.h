@@ -132,6 +132,7 @@ int  detail_pediu_fontes(void);       // OK segurado, ou o botao "..."
 // A folha rouba o foco da fileira: ler detail_ep_foco depois apontava o
 // episodio em andamento, nao o escolhido (#513). 0 = folha do titulo.
 int  detail_pediu_explorar(void);     // circular "Explorar": abrir a toca (explorar.h) neste titulo, uma vez
+int  detail_pediu_estilo_pagina(void); // More › Page style: abrir Ajustes › Page style, uma vez
 // idem, devolvendo tipo (FP_SELO_*) e fio do selo do Farol quando houver.
 int  detail_pediu_explorar_selo(int *tipo, char *fio, size_t capFio);
 int  detail_pediu_explorar_selo_id(int *tipo, char *fio, size_t capFio, int32_t *seloId);

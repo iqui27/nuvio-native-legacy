@@ -6811,6 +6811,15 @@ void app_evento(const SDL_Event *e) {
       int32_t seloId = 0;
       if (detail_aberto() && detail_pediu_explorar_selo_id(&seloTipo, fio, sizeof fio, &seloId))
         abrirExplorarSelo(seloTipo, fio, seloId); }
+    // More › Page style (Fluxo 02, P-01): a pagina fecha e Ajustes abre com o
+    // foco na opcao, como o atalho de Ajustes da busca (SPOT_AJUSTE).
+    if (detail_aberto() && detail_pediu_estilo_pagina()) {
+      detail_fechar();
+      ajustes_abrir_no_estilo_pagina();
+      if (tela == TELA_AJUSTES) ajustes_iniciar();
+      else abrirTelaFilha(TELA_AJUSTES);
+      menu_definir_destino(MENU_AJUSTES);
+    }
     return;
   }
   // O MENU DO CARTAZ ABERTO PELO PAINEL (segurar OK numa linha de Salvos)

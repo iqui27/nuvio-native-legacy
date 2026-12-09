@@ -298,6 +298,8 @@ void extras_shot_titulo(const char *id, const int *numTemps, int nTemp, const ch
 void extras_shot_notas_temporada(int temporada, const int *notas, int n);
 void extras_shot_ficha(const char *id, const char *ficha);
 void extras_shot_conteudo(const char *id, const char *comentarios, const char *const *miniaturas);
+// Publica, sem rede, os comentarios do episodio T/E (o mesmo feed do fio).
+void extras_shot_comentarios_ep(const char *imdb, int t, int e, const char *comentarios);
 void extras_shot_relacionados(const char *const *titulo, const char *const *ano,
                               const char *const *poster, int n);
 void extras_shot_relacionados_ids(const char *const *titulo, const char *const *ano,

@@ -93,6 +93,7 @@ static struct {
   char titulo[160], *texto, data[40];
   int comentario, nota, curtidas, respostas, oculto, posicao, total;
   int spoiler0;              // spoiler original: "Spoilers · revelado" no rodape
+  int util;                  // "Marcar como util" registrado nesta sessao
   int ficha;
   int frase;                 // leitor de frase (x22br): mesma base, outra folha
   char arte[512], credito[256], logo[512];
@@ -163,6 +164,9 @@ int sinopse_shot_comentario(int *oculto) {
 int sinopse_shot_frase(void) {
   return sinopse_frase_aberta() ? leitor.posicao : 0;
 }
+int sinopse_shot_util(void) {
+  return sinopse_comentario_aberto() ? leitor.util : -1;
+}
 #endif
 void sinopse_abrir_ficha(const char *kicker, const char *titulo, const char *meta,
                          const char *texto, const char *credito1, const char *credito2) {
@@ -180,9 +184,16 @@ static void revelarPonteiro(int a, int b) {
   (void)a; (void)b;
   if (sinopse_comentario_aberto()) leitor.oculto=0;
 }
+// C-05: "Marcar como util" alterna a marca do comentario revelado. O feed nao
+// traz id de comentario para curtir na origem: a marca vale para esta leitura.
+static void utilPonteiro(int a, int b) {
+  (void)a; (void)b;
+  if (sinopse_comentario_aberto() && leitor.spoiler0 && !leitor.oculto) leitor.util = !leitor.util;
+}
 #ifdef NV_TOUCH_UI
 static int rolar(const PonteiroRolagem *e) { return sinopse_aberta() && toquerol_evento(&leitor.toque, e); }
 #endif
+static int sinopseTv(void);
 void sinopse_evento(const SDL_Event *e) {
   SDL_Keycode k;
   if (!sinopse_aberta() || e->type != SDL_KEYDOWN) return;
@@ -197,6 +208,7 @@ void sinopse_evento(const SDL_Event *e) {
   if (leitor.comentario && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) {
     if (e->key.repeat) return;
     if (leitor.oculto) revelarPonteiro(0,0);
+    else if (leitor.spoiler0 && sinopseTv()) utilPonteiro(0,0);
     else sinopse_fechar();
     return;
   }
@@ -341,7 +353,7 @@ static float cabecalhoAcoes(float x, float y, float a) {
 }
 // A pilula de acento do rodape (Revelar comentario / Marcar como util), com o
 // brilho do acento — e o alvo de foco do leitor de spoiler (uChfo).
-static void pilulaAcento(GfxRect r, const char *icone, const char *rotulo, float a, int alvo) {
+static void pilulaAcento(GfxRect r, const char *icone, const char *rotulo, float a, PonteiroFn ativar) {
   float cr, cg, cb;
   ajustes_acento(&cr, &cg, &cb);
   gfx_sombra_caixa(r, r.h / 2.0f, 0, 10, NV_BLUR_SURFACE, NV_C_ACCENT_GLOW);
@@ -353,7 +365,7 @@ static void pilulaAcento(GfxRect r, const char *icone, const char *rotulo, float
   gfx_icone((GfxRect){ xi, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, icone,
             GFX_TOK_RGB(NV_C_GLASS_FG), a);
   txt_desenhar_alpha(t, xi + 22.0f + 14.0f, r.y + (r.h - t.h) * 0.5f, a);
-  if (alvo) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, revelarPonteiro, 0, 0);
+  if (ativar) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ativar, 0, 0);
 }
 static void comentarioTvDesenhar(void) {
   ESCALA_INI();
@@ -418,7 +430,7 @@ static void comentarioTvDesenhar(void) {
     TxtLinha rot = txt_linha_bruta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT),
                                    i18n("Revelar comentário"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     pilulaAcento((GfxRect){ cx, y + h - 96.0f - 64.0f, 22.0f + 14.0f + rot.w + 56.0f, 64.0f },
-                 "aj_eye", i18n("Revelar comentário"), 1, 1);
+                 "aj_eye", i18n("Revelar comentário"), 1, revelarPonteiro);
   } else {
     float lead = 52.0f;
     leitor.pagina = corpo.h; leitor.passo = lead;
@@ -441,7 +453,7 @@ static void comentarioTvDesenhar(void) {
       TxtLinha rot = txt_linha_bruta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT),
                                      i18n("Marcar como útil"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       pilulaAcento((GfxRect){ cx, y + h - 96.0f - 64.0f, 22.0f + 14.0f + rot.w + 56.0f, 64.0f },
-                   "aj_thumbs-up", i18n("Marcar como útil"), 1, 0);
+                   leitor.util ? "aj_check" : "aj_thumbs-up", i18n("Marcar como útil"), 1, utilPonteiro);
     } else {
       char curt[48];
       snprintf(curt, sizeof curt, i18n("%d curtidas"), leitor.curtidas);

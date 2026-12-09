@@ -39,6 +39,7 @@ int sinopse_frase_aberta(void);
 #ifdef NV_SHOT_HOOKS
 int sinopse_shot_comentario(int *oculto);
 int sinopse_shot_frase(void);
+int sinopse_shot_util(void);
 #endif
 void sinopse_fechar(void);
 int sinopse_aberta(void);

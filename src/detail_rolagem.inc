@@ -1398,10 +1398,20 @@ static void vitrineCartoes(float a) {
   // a seção — o chip de texto puro era o que separava a vitrine das Tabs.
   const CatItem *ci = cat_item(idx);
   const int n = N_ABAS_ROLAGEM - !ehSerie();
-  float y = 819.0f, passo = 248.0f;
+  // Ancorada na base da tela (1080 - 261 = y819 a 100%): a 130% a tela
+  // virtual mede ~1477x831 e a fileira continua dentro dela. Quando a fileira
+  // passa da largura, ela rola so o bastante para o cartao em foco caber com a
+  // mesma margem direita da prancha (1920 - 1810 = 110); a 100% nao rola.
+  float y = NV_TELA_H - 261.0f, passo = 248.0f, dx = 0.0f;
+  { int cf = nivel && foco.fileira == SEC_ABAS_INFO ? foco.coluna : 0;
+    float fim = 96.0f + cf * passo + 226.0f + 110.0f;
+    if (fim > NV_TELA_W) dx = fim - NV_TELA_W; }
+  // S-03 (eMZh8): com o More visivel os cartoes seguem no quadro, mas a ilha
+  // e quem recebe o ponteiro — o mesmo portao da barra de chips das Tabs.
+  int alvos = !rolagemTransitando() && detmais_visivel() < .003f;
   for (int c = 0; c < n; c++) {
     int sec = rolagemSecaoDaAba(c);
-    float x = 96.0f + c * passo;
+    float x = 96.0f + c * passo - dx;
     GfxRect card = {x, y, 226, 147};
     int f = nivel && !rolagemTransitando() && focus_indice(&foco, SEC_ABAS_INFO, c);
     if (f) {
@@ -1468,7 +1478,7 @@ static void vitrineCartoes(float a) {
       rolagemTexto(ROL_TXT(CAPTION), faixas, NV_C_GLASS_FG_66, card.x + 71, card.y + 29, card.w - 87, 0, a);
     }
     rolagemTexto(ROL_TXT(BODY_L_STRONG), rolagemRotulo(sec), NV_C_GLASS_FG, card.x + 16, card.y + card.h - 36, card.w - 32, 0, a);
-    if (!rolagemTransitando())
+    if (alvos)
       ponteiro_alvo(card.x, card.y, card.w, card.h, ponteiroDetalhe, NULL, SEC_ABAS_INFO, c);
   }
 }
@@ -1618,12 +1628,7 @@ static int desenhaRolagem(int r, float a) {
   if (estiloPalco()) {
     // A seção em cena é a do foco — ou a da aba aberta, ou a do chip em que a
     // pessoa está na linha de seções. Tudo o mais sai do quadro.
-    int alvoSec = -1;
-    if (nivel >= 1) {
-      if (foco.fileira == SEC_ABAS_INFO) alvoSec = rolagemSecaoDaAba(foco.coluna);
-      else if (rolagemAba >= 0) alvoSec = rolagemAba;
-      else if (foco.fileira != SEC_TEMPORADAS) alvoSec = foco.fileira;
-    }
+    int alvoSec = palcoSecaoEmCena();
     if (alvoSec >= 0) {
       if (alvoSec == SEC_EPISODIOS && secaoPresente(SEC_EPISODIOS)) {
         if (r == SEC_EPISODIOS) { palcoEpisodios(ci, a); return 1; }
@@ -1636,6 +1641,9 @@ static int desenhaRolagem(int r, float a) {
       // Seção com conteúdo que não é Episodes: o desenho genérico da órbita
       // vale como base — mas só para a seção em cena, nunca empilhada.
       if (r != alvoSec) return 1;
+      // Com o foco no seletor, ele segue na base do palco (a seção em cena
+      // no peso forte), como em Episodes e no palco vazio.
+      if (foco.fileira == SEC_ABAS_INFO) palcoSecoes(alvoSec, a);
     }
   }
   float y=topoSec[r]-scrollY;
@@ -1661,7 +1669,10 @@ static int desenhaRolagem(int r, float a) {
   for (int o=0, passou=0; o<N_ORDEM; o++) {
     if (ordem[o]==r) { passou=1; continue; }
     if (passou && secaoPresente(ordem[o]) && y+1015<=NV_TELA_H-NV_SP_TV_SAFE) {
-      if (r!=SEC_PROGTEMP || !ajustes_detalhe_progresso_trilha()) {
+      // No palco com o foco no seletor de secoes, a base e dele: a dica de
+      // proxima secao sairia por cima dos chips.
+      int seletorPalco=estiloPalco() && nivel && foco.fileira==SEC_ABAS_INFO;
+      if (!seletorPalco && (r!=SEC_PROGTEMP || !ajustes_detalhe_progresso_trilha())) {
         const char *prox=r==SEC_PROGTEMP && ordem[o]==SEC_NOTAS ? i18n("Avaliações") : rolagemRotulo(ordem[o]);
         snprintf(s,sizeof s,i18n("↓ A seguir · %s"),prox);
         rolagemTexto(ROL_TXT(CAPTION_STRONG),s,NV_C_GLASS_FG_62,ROL_X,y+992,ROL_W,0,a);

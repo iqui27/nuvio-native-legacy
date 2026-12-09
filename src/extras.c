@@ -2833,6 +2833,24 @@ void extras_shot_conteudo(const char *id, const char *comentarios, const char *c
   pthread_mutex_unlock(&trava);
   for (int i=0;i<n;i++) free(achado[i].t);
 }
+void extras_shot_comentarios_ep(const char *imdb, int t, int e, const char *comentarios) {
+  ComentAchado achado[EX_COMENT_MAX];
+  int n = comentariosLer(comentarios,achado), k = 0;
+  pthread_mutex_lock(&trava);
+  if (epGrupo) rede_grupo_avancar(epGrupo);
+  for (int i=0;i<nComentEp;i++) { free(comentEp[i].texto); memset(&comentEp[i],0,sizeof comentEp[i]); }
+  snprintf(epShow,sizeof epShow,"%s",imdb ? imdb : "");
+  epPedTemp=epTempAtual=t; epPedNum=epNumAtual=e; epComentSessao=nv_perfil_sessao_ler();
+  epPagina=1; epTmdb=0; epMais=0; epFioVivo=0; nComentEp=0;
+  memset(&epNotas,0,sizeof epNotas);
+  if (n > epCap) {
+    ExComentario *v = realloc(comentEp,(size_t)n*sizeof *v);
+    if (v) { memset(v+epCap,0,(size_t)(n-epCap)*sizeof *v); comentEp=v; epCap=n; }
+  }
+  for (; k<n && k<epCap; k++) comentarioPublicar(&comentEp[nComentEp++],&achado[k]);
+  pthread_mutex_unlock(&trava);
+  for (int i=0;i<n;i++) free(achado[i].t);
+}
 // Capturas: relacionados fixos (titulo, ano, imdb e poster por item).
 void extras_shot_relacionados(const char *const *titulo, const char *const *ano,
                               const char *const *poster, int n) {

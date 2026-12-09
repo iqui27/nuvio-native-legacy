@@ -81,6 +81,8 @@ void ajustes_abrir_na_secao(int s);
 // onde o OK comeca o pareamento.
 void ajustes_abrir_no_trakt(void);
 void ajustes_abrir_no_gosto(void);
+// O atalho do More da pagina do titulo: a proxima abertura foca Page style.
+void ajustes_abrir_no_estilo_pagina(void);
 // Fontes e addons > Escolha da fonte, na linha "Espera pelos add-ons": o destino
 // do OK na explicacao da espera na ilha do player (#202).
 void ajustes_abrir_na_espera_fonte(void);

@@ -355,7 +355,8 @@ static void menuAbrir(int idx, const char *idEsp, const char *tipoEsp, int t, in
   }
   vmIdx = idx; vmT = t; vmE = e; vmSo = so; vmModoTemp = 0;
   vmComentEstado = -2; vmTransicao=1; vmTroca=vmMudar=0;
-  if (so && e > 0) epcoment_abrir(cp.imdb, t, e);
+  // A E-08 da TV nao tem painel de comentarios: nada a pedir nem a navegar.
+  if (so && e > 0 && !vmTv()) epcoment_abrir(cp.imdb, t, e);
   snprintf(vmId, sizeof vmId, "%s", cp.imdb);
   snprintf(vmTipo, sizeof vmTipo, "%s", cp.tipo);
   vmCopia = cp;
@@ -712,14 +713,14 @@ static void menuAtualizar(float dt) {
     vmLarg=width; vmAnim=opening; vmFoco=-1; vmTemAncora=has; vmAncora=anchor;
     vmTroca=1; vmTransicao=phase;
   }
-  if (vmAberto && vmSo && !vmModoTemp) {
+  if (vmAberto && vmSo && !vmModoTemp && !vmTv()) {
     epcoment_atualizar(dt);
     int n = extras_n_comentarios_ep();
     if (!n && extras_comentarios_ep_carregando()) n=-1;
     // Na composicao E-08 da TV nao ha painel lateral de comentarios nem a
     // linha "Comentarios": o painel e um so. A contagem dinamica so remonta
     // as linhas na composicao antiga (desktop / fora da TV).
-    if (n != vmComentEstado && !vmTv()) {
+    if (n != vmComentEstado) {
       if (vmN && vmAcoes[vmN - 1] == VM_COMENT) vmN--;
       if (n != 0) vmAcoes[vmN++] = VM_COMENT;
       if (vmFoco >= vmN) vmFoco = vmN - 1;
@@ -1071,13 +1072,13 @@ static void menuEvento(const SDL_Event *ev) {
   if (ev->type != SDL_KEYDOWN) return;
   if (ehOk && (ev->key.repeat || vmConsumir)) return;
   if (vmSo && !vmModoTemp && !vmFeito) {
-    if (epcoment_evento(ev)) return;
+    if (!vmTv() && epcoment_evento(ev)) return;
     if (vmFoco<0 && (ko==SDLK_RIGHT || ko==SDLK_LEFT)) {
       if (!ev->key.repeat) vmNavegar(ko==SDLK_RIGHT?1:-1);
       return;
     }
     if (ko == SDLK_RIGHT) {
-      if (epcoment_entrar()) for (int i = 0; i < vmN; i++) if (vmAcoes[i] == VM_COMENT) vmFoco = i;
+      if (!vmTv() && epcoment_entrar()) for (int i = 0; i < vmN; i++) if (vmAcoes[i] == VM_COMENT) vmFoco = i;
       return;
     }
     if (ko == SDLK_LEFT) return;

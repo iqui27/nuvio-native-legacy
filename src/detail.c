@@ -190,6 +190,7 @@ static int heroServidor(void);
 static int heroSpecAtivo(void);
 static const char *logoDe(int i);
 static int estiloPalco(void);
+static int palcoSecaoEmCena(void);
 static int estiloTabs(void);
 static int estiloVitrine(void);
 static int rolagemTransitando(void);
@@ -429,6 +430,7 @@ static unsigned srvAvailabilityVersion;
 static void ponteiroServidor(int p, int unused) { (void)unused; nivel = 0; focoVersao = 0; focoAmigos = 0; focoServidor = p; }
 static int  pedAmigos = 0;
 static int  pedExplorar = 0;   // circular "Explorar": o roteador abre a toca neste titulo
+static int  pedEstiloPagina = 0; // More › Page style: o roteador abre Ajustes › Page style
 static int  pedExplorarSelo = -1; // selo do Farol que pediu (FP_SELO_*), -1 = generico
 static int32_t pedExplorarSeloId = 0; // id do selo (TMDB > 0 ou hash local < 0)
 static char pedExplorarFio[64];   // fio cru do selo (kw de tema ou genero local)
@@ -4102,6 +4104,11 @@ static void executarMais(int dm, int doMais) {
     // O roteador (app.c) fecha a pagina e abre a toca neste titulo.
     trailer_fechar();
     pedExplorar = 1;
+  } else if (dm == DMAIS_ESTILO) {
+    // Lote 5 (P-01): o atalho do More para Settings › Page style. O roteador
+    // (app.c) fecha a pagina e abre Ajustes com o foco nessa opcao.
+    trailer_fechar();
+    pedEstiloPagina = 1;
   } else if (dm == DMAIS_ARTE) {
     // A tela de escolha come o teclado ate fechar (topo de detail_evento).
     trailer_fechar();
@@ -4969,7 +4976,11 @@ static void detail_evento_(const SDL_Event *e) {
       // A CADEIA DE BACK DE CADA ESTILO (Fluxo 02, Lote 5): Tabs e Showcase
       // sobem item -> barra de abas -> hero -> fora; Orbit e Stage vao direto
       // ao hero (no palco, Cima de qualquer fileira volta a ele).
-      if ((estiloTabs() || estiloVitrine()) && foco.fileira != SEC_ABAS_INFO) {
+      // A aba vazia aberta (B-05) e o degrau "item" das Tabs/Showcase: o 1o
+      // Back fecha so o painel e o foco fica no chip; o 2o volta ao hero.
+      if ((estiloTabs() || estiloVitrine()) && foco.fileira == SEC_ABAS_INFO && rolagemAba >= 0) {
+        rolagemAba = rolagemReacao = -1;
+      } else if ((estiloTabs() || estiloVitrine()) && foco.fileira != SEC_ABAS_INFO) {
         int origem = foco.fileira;
         foco.colunaLembrada[foco.fileira] = foco.coluna;
         foco.fileira = SEC_ABAS_INFO;
@@ -6183,6 +6194,13 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     // aba aberta (rolagemAba >= 0) a rolagem vale normalmente.
     if (heroSpecAtivo() && (estiloTabs() || estiloVitrine()) &&
         foco.fileira == SEC_ABAS_INFO && rolagemAba < 0) alvoY = 0.0f;
+    // PALCO: no seletor de secoes, o chip de uma secao com conteudo (fora
+    // Episodes, que o palco desenha fixo) mira a rolagem nela, como se o foco
+    // estivesse dentro dela — a secao em cena entra na tela com o seletor.
+    { int palco = palcoSecaoEmCena();
+      if (foco.fileira == SEC_ABAS_INFO && rolagemAba < 0 && palco >= 0 &&
+          palco != SEC_EPISODIOS && secaoPresente(palco))
+        alvoY = conteudoSec[palco] - NV_TELA_H * alvoSec[palco]; }
     if (!heroSpecAtivo() && epModerno() && (foco.fileira==SEC_EPISODIOS || foco.fileira==SEC_TEMPORADAS)) alvoY=topoSec[SEC_TEMPORADAS]-130;
     // AS FRASES SAO UMA LISTA ALTA DENTRO DE UMA FILEIRA SO, e a rolagem desta
     // pagina so sabe mirar o TOPO da fileira focada. Com seis citacoes o painel
@@ -10576,12 +10594,27 @@ static void menuDeVisto(Uint32 agora) {
 }
 
 static float secaoAlpha(int r) { return secA[r]; }
+// PALCO (D-02/D-05): a secao em cena e a do foco — ou a do chip em que a
+// pessoa esta no seletor de secoes, ou a da aba aberta. -1 = fora do palco.
+static int palcoSecaoEmCena(void) {
+  if (!heroSpecAtivo() || !estiloPalco() || nivel < 1) return -1;
+  if (foco.fileira == SEC_ABAS_INFO) return rolagemSecaoDaAba(foco.coluna);
+  if (rolagemAba >= 0) return rolagemAba;
+  return foco.fileira != SEC_TEMPORADAS ? foco.fileira : -1;
+}
 // Shared reveal (revela.h): alpha plus the NV_ENTRA_DY lift, 70 ms per screen
 // row, so the sections on screen at the open arrive as a wave and the ones
 // scrolled into view later still enter instead of popping in.
 static float secaoEntra(int r, Uint32 agora) {
   float y = conteudoSec[r] - scrollY;
   if (heroSpecAtivo()) {
+    // O palco desenha a secao em cena em coordenadas fixas (episodios, painel
+    // vazio, seletor): ela nao depende da rolagem do documento, que fica na
+    // linha Sobre enquanto o foco anda pelos chips do seletor.
+    int palco = palcoSecaoEmCena();
+    if (palco == SEC_EPISODIOS && secaoPresente(SEC_EPISODIOS)) return r == SEC_EPISODIOS;
+    if (palco >= 0 && !secaoPresente(palco)) return r == SEC_ABAS_INFO;
+    if (palco >= 0 && foco.fileira == SEC_ABAS_INFO) return r == palco;
     y = topoSec[r] - scrollY;
     return r != SEC_TEMPORADAS && secaoPresente(r) && y < NV_TELA_H && y + alturaSecao(r) > 0;
   }
@@ -11716,6 +11749,7 @@ int detail_pediu_fontes_ep(int *t, int *e) {
 int detail_pediu_explorar(void)   { int v = pedExplorar;   pedExplorar = 0;
                                     pedExplorarSelo = -1; pedExplorarSeloId = 0;
                                     pedExplorarFio[0] = 0; return v; }
+int detail_pediu_estilo_pagina(void) { int v = pedEstiloPagina; pedEstiloPagina = 0; return v; }
 // Versao com destino: devolve o tipo do selo (FP_SELO_*), o id e o fio que o
 // Farol resolveu, para o roteador abrir a toca filtrada (FAROL46B/F).
 int detail_pediu_explorar_selo_id(int *tipo, char *fio, size_t capFio, int32_t *seloId) {
