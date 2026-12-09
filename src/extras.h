@@ -49,7 +49,7 @@ int  extras_mdblist_tem_chave(void);
 
 // Chave do mdblist vinda da CONTA. Mesmo motivo do TMDB: enquanto sair de
 // art/mdblist.txt (que esta ate com modo 0600), o pacote distribui a chave de
-// quem o montou.
+// quem o montou. Uma string vazia restaura a chave do pacote.
 void extras_definir_chave(const char *chave);
 
 // Copia a chave EM VIGOR (conta ou pacote) para `dst`. Devolve 0 sem chave.

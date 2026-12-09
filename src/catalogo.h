@@ -31,6 +31,13 @@
 #else
 #define CAT_MAX 2000
 #endif
+// CAT_MAX continua sendo o teto das fontes em lote. A cauda manual existe só
+// para uma abertura explícita de título fora do catálogo quando esse teto já
+// foi atingido: ela preserva os índices e os itens de rede, é transientemente
+// descartada na próxima troca inteira e fica fora das janelas de fileiras.
+// Cheia, a abertura é recusada em vez de expulsar qualquer título válido.
+#define CAT_FOLGA_MANUAL 64
+#define CAT_CAP_MAX (CAT_MAX + CAT_FOLGA_MANUAL)
 #define CAT_FONTE_TRAKT 1
 #define CAT_FONTE_SIMKL 2
 #define CAT_FONTE_NUVIO 4
@@ -43,6 +50,10 @@
 // detalhe desenha ate NV_DETF_EL_MAX (18), entao 12 ainda nao enche a fileira
 // inteira — e o teto que cabe sem inchar o CatItem que o cache grava em disco.
 #define CAT_ELENCO_MAX 12
+
+typedef struct {
+  signed char played, favorite, likes; // -1 = absent/null, 0 = false, 1 = true
+} CatServidorUserData;
 
 typedef struct {
   char backdrop[512];
@@ -174,6 +185,8 @@ typedef struct {
   // Mudar o tamanho invalida o cache em disco sozinho (ver sizeof(CatItem)).
   char origem[96];
   int ranking; // Posicao original no catalogo, antes dos filtros.
+  CatServidorUserData servidorUserData;
+  char servidorEdicao[128]; // Plex edition on this server item
 } CatItem;
 
 // Um episodio de serie. Vem de art/episodios.txt, gerado a partir do campo
@@ -217,6 +230,8 @@ typedef struct {
   // CatEp nao tem dump binario; o cache de metadata guarda o JSON original.
   char dataIso[32];
   int  tvdbEp; // exact episode identity published by metadata; 0 = unproven
+  CatServidorUserData servidorUserData;
+  unsigned char filler, recap;
 } CatEp;
 // Called after a server response arrives; the caller owns the returned array.
 typedef CatEp *(*CatEpPreparar)(void *ctx, int capacidade);

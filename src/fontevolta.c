@@ -115,7 +115,8 @@ static void gravarSemTrava(void) {
       k += (size_t)snprintf(buf + k, cap - k, "%d\t%d\t%d\t%d\t%d\t%ld\t%d\t", s->altura, s->dolbyVision,
                             s->dolbyAtmos, s->mp4, s->fileIdx, s->tamanhoMB, s->debridServico);
     esc(tmp, tmpTam, s->audioTexto);
-    if (k + 1 < cap) k += (size_t)snprintf(buf + k, cap - k, "%s\n", tmp);
+    if (k + 1 < cap)
+      k += (size_t)snprintf(buf + k, cap - k, "%s\t%d\t%d\n", tmp, s->usenet ? 1 : 0, s->usenetPonte);
   }
   arqGravar(ARQUIVO, buf);
   free(buf); free(tmp);
@@ -177,6 +178,15 @@ static void carregarSemTrava(void) {
     e->s.tamanhoMB = atol(campo(&p));
     e->s.debridServico = atoi(campo(&p));
     desesc(e->s.audioTexto, sizeof e->s.audioTexto, campo(&p));
+    e->s.nzbUrl[0] = 0;
+    if (p && *p) {
+      int us = atoi(campo(&p));
+      int ponte = atoi(campo(&p));
+      if (ponte < STREAM_USENET_NENHUMA || ponte > STREAM_USENET_STREMTHRU)
+        ponte = us ? STREAM_USENET_GENERICA : STREAM_USENET_NENHUMA;
+      e->s.usenetPonte = ponte;
+      e->s.usenet = (us != 0 || ponte != STREAM_USENET_NENHUMA) ? 1 : 0;
+    }
     if (!e->alvo[0] || !e->conta[0] || !e->s.url[0] || e->obtidoS <= 0) continue;
     nEnt++;
   }
@@ -243,6 +253,7 @@ void fontevolta_guardar(const char *alvo, const char *conta, int perfil,
   snprintf(ent[i].conta, sizeof ent[i].conta, "%s", conta);
   ent[i].perfil = perfil;
   ent[i].s = *s;
+  ent[i].s.nzbUrl[0] = 0;
   ent[i].obtido = agora - idadeLink;
   ent[i].obtidoS = (long long)time(NULL) - (long long)(idadeLink / 1000u);
   gravarSemTrava();
@@ -358,16 +369,20 @@ void fontevolta_esquecer_tudo(void) {
 // --- conferencia --------------------------------------------------------------
 
 static int (*sonda)(const char *, const char *) = NULL;
+static int (*sondaPrazo)(const char *, const char *, int) = NULL;
 static unsigned confGeracao;
 static int confEstado;
 
 void fontevolta_definir_sonda(int (*s)(const char *, const char *)) { sonda = s; }
+void fontevolta_definir_sonda_prazo(int (*s)(const char *, const char *, int)) { sondaPrazo = s; }
 
-typedef struct { unsigned geracao; char url[NV_MEDIA_URL_MAX]; char cab[512]; } Pedido;
+typedef struct { unsigned geracao; int prazoS; char url[NV_MEDIA_URL_MAX]; char cab[512]; } Pedido;
 
 static void *conferir(void *u) {
   Pedido *p = u;
-  int ok = (sonda ? sonda : stream_url_serve)(p->url, p->cab);
+  int ok = sondaPrazo ? sondaPrazo(p->url, p->cab, p->prazoS)
+         : sonda ? sonda(p->url, p->cab)
+         : stream_url_serve_prazo(p->url, p->cab, p->prazoS);
   pthread_mutex_lock(&trava);
   // Um pedido mais novo (ou o fim da tentativa) ja passou por cima deste.
   if (p->geracao == confGeracao) confEstado = ok ? FV_OK : FV_FALHOU;
@@ -376,13 +391,16 @@ static void *conferir(void *u) {
   return NULL;
 }
 
-void fontevolta_conferir(const char *url, const char *cabecalhos) {
+void fontevolta_conferir_prazo(const char *url, const char *cabecalhos, int prazoS) {
   pthread_t t;
   Pedido *p = calloc(1, sizeof *p);
   pthread_mutex_lock(&trava);
   confGeracao++;
   confEstado = FV_CONFERINDO;
-  if (p) p->geracao = confGeracao;
+  if (p) {
+    p->geracao = confGeracao;
+    p->prazoS = prazoS > 0 ? prazoS : 5;
+  }
   pthread_mutex_unlock(&trava);
   // Sem memoria ou sem fio: nao ha conferencia, e o player decide sozinho.
   if (!p) { pthread_mutex_lock(&trava); confEstado = FV_NADA; pthread_mutex_unlock(&trava); return; }
@@ -393,6 +411,16 @@ void fontevolta_conferir(const char *url, const char *cabecalhos) {
     free(p);
     pthread_mutex_lock(&trava); confEstado = FV_NADA; pthread_mutex_unlock(&trava);
   }
+}
+
+void fontevolta_conferir(const char *url, const char *cabecalhos) {
+  fontevolta_conferir_prazo(url, cabecalhos, 5);
+}
+
+void fontevolta_conferir_fonte(const Stream *s) {
+  if (!s) { fontevolta_conferir_prazo("", "", 5); return; }
+  int prazoS = s->usenet ? stream_usenet_sonda_s(s) : 5;
+  fontevolta_conferir_prazo(s->url, s->cabecalhos, prazoS);
 }
 
 int fontevolta_conferencia(void) {

@@ -84,6 +84,7 @@ extern void sensebyok_esquecer_tudo(void);
 #include "homefil.h"
 #include "cachearte.h"
 #include "extras.h"
+#include "mdblist_sync.h"
 #include "arteescolha.h"
 #include "guia.h"
 #include "js.h"
@@ -799,6 +800,9 @@ static void puxarCredenciais(void) {
   if (!ok2xx(r, st) || !perfilDoCicloAtual()) { free(r); return; }
   debrid_conta_iniciar(&debridDoCiclo);
   temDebridRem = 1;
+  // A resposta do perfil tambem pode remover a chave previamente aplicada.
+  mdbKey[0] = 0;
+  temMdb = 1;
 
   // Trakt, debrid e mdblist compartilham as MESMAS RPC, separados so pelo campo
   // `provider`. Uma leitura serve para os tres.
@@ -822,8 +826,7 @@ static void puxarCredenciais(void) {
         temTmdb = 1;
     }
     else if (!strcmp(prov, "mdblist")) {
-      if (js_texto(cred, cred + strlen(cred), "api_key", mdbKey, sizeof mdbKey))
-        temMdb = 1;
+      js_texto(cred, cred + strlen(cred), "api_key", mdbKey, sizeof mdbKey);
     }
     else if (!strcmp(prov, "animeskip")) {
       if (js_texto(cred, cred + strlen(cred), "client_id", animeskipId, sizeof animeskipId))
@@ -1869,7 +1872,16 @@ void sync_passo(unsigned agoraMs) {
   }
   if (temTmdb)      { desc_tmdb_definir(tmdbKey);   temTmdb = 0; }
   if (temAnimeskip) { segfontes_animeskip_id_conta(animeskipId); temAnimeskip = 0; }
-  if (temMdb)       { extras_definir_chave(mdbKey); temMdb = 0; }
+  if (temMdb) {
+    if (perfilDoCicloAtual() && nv_perfil_sessao_travar(sessaoDoCiclo)) {
+      unsigned long long ger = mdblist_sync_contexto(usuarioDoCiclo, perfilDoCiclo, sessaoDoCiclo);
+      if (ger) mdblist_sync_apikey(ger, mdbKey);
+      extras_definir_chave(mdbKey);
+      nv_perfil_sessao_destravar();
+    }
+    memset(mdbKey, 0, sizeof mdbKey);
+    temMdb = 0;
+  }
   spMarcar(SP_CRED);
   // A mesma aplicacao que pode ter ocorrido cedo: as caixas consumidas
   // estao vazias, e nao repetem o parse, a gravacao nem a remontagem.
@@ -2407,6 +2419,8 @@ void sync_abrir_sessao(int antes) {
   if (antes > 0 && antes != perfis_ativo()) sync_trocar_perfil(antes);
   // A fresh opening of the same profile also starts a new history map.
   if (nv_perfil_sessao_travar(sessao)) {
+    if (sessao_logada()) mdblist_sync_contexto(sessao_usuario(), perfis_ativo(), sessao);
+    else mdblist_sync_contexto(NULL, 0, sessao);
     contalib_esquecer();
     vistoep_esquecer();
     cat_historico_contexto("", 0);
@@ -2462,6 +2476,8 @@ void sync_esquecer_usuario(void) {
   ajustesTemLocal = 0;
   // Reject old worker publications before any private cache is purged.
   perfis_invalidar_sessao();
+  mdblist_sync_logout();
+  extras_definir_chave("");
   cat_historico_contexto("", 0);
   // A ordem importa pouco, mas o CONJUNTO nao: cada linha aqui corresponde a
   // uma coisa que sobrevivia ao logout.

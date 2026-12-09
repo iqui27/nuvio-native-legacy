@@ -817,6 +817,7 @@ static void marcarFonteMorta(int indice) {
 static void bingeDaFonteAtual(void);
 // A fonte que vai para o player e outra candidata: a prova recomeca.
 static void definirFonteVOD(const char *url) {
+  if (stream_url_eh_nzb(url)) { player_erro_fonte(); return; }
   fonteVODRetentou = 0;
   vodRenovou = 0;
   bingeDaFonteAtual();
@@ -2019,7 +2020,7 @@ static int tocarFonteGuardada(void) {
   printf("[t] CW local source opened in %u ms; verification async\n",
          (unsigned)(SDL_GetTicks() - started));
   fflush(stdout);
-  fontevolta_conferir(s.url, s.cabecalhos);
+  fontevolta_conferir_fonte(&s);
   preparoEspera = 0; // A late preflight result must not replace local resume.
   voltaAtiva = 1;
   voltaDesde = SDL_GetTicks();
@@ -4465,8 +4466,8 @@ static int aberturaVencida(Uint32 desde) {
   g.desdeMs = desde;
   g.proximaSemPerda = semPerda;
   g.dadoChegando = video_pronto() || video_buffer_fim() > 0.5;
-  { const Stream *s = stream_item(at);
-    g.pesado = s && (s->badges & (badges_bit("r-4k") | badges_bit("v-dv"))); }
+  const Stream *s = stream_item(at);
+  g.pesado = s && (s->badges & (badges_bit("r-4k") | badges_bit("v-dv")));
 #ifdef NV_ANDROID
   g.quadro = video_quadro_visto();
 #endif
@@ -4474,9 +4475,13 @@ static int aberturaVencida(Uint32 desde) {
   // Trilhas do player ja provam resposta antes do primeiro quadro (DV na TCL).
   g.dadoChegando |= video_n_audio() > 0 || video_n_legenda() > 0;
 #endif
-  if (!inicio_abre_vencida(&g)) return 0;
+  unsigned prazo = inicio_abre_prazo_ms(&g);
+  // Deixe a ponte entregar os dados iniciais antes de acionar o fallback.
+  unsigned prazoSonda = (unsigned)stream_usenet_sonda_s(s) * 1000u;
+  if (prazo < prazoSonda) prazo = prazoSonda;
+  if (desde <= prazo || !inicio_abre_vencida(&g)) return 0;
   printf("[fonte] sem sinal de abertura em %u ms (prazo %u ms%s)\n", (unsigned)desde,
-         inicio_abre_prazo_ms(&g), semPerda ? ", proxima nao e pior" : "");
+         prazo, semPerda ? ", proxima nao e pior" : "");
   fflush(stdout);
   return 1;
 }
@@ -5472,6 +5477,18 @@ static void perfilAbrirSessao(int antes) {
   homeestado_iniciar();
   cat_cache_substituido();
   cat_ler_cache(perfilDirArte);
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+  // A troca de perfil limpa o catálogo. Sem descoberta no preview, use os
+  // dados do pacote quando não houver cache com fileiras para este perfil.
+  if (uiPreview && cat_n_fileiras() == 0) {
+    if (cat_n() == 0) cat_carregar(perfilDirArte);
+    if (cat_n() > 0) {
+      CatFileira local = { .chave = "preview_catalog", .n = cat_n() };
+      snprintf(local.titulo, sizeof local.titulo, "%s", i18n("Catálogo"));
+      cat_republicar_fileiras(&local, 1);
+    }
+  }
+#endif
   debrid_abrir_sessao(perfis_sessao_geracao());
   ajustes_provedores_abrir_sessao();
   trocarSalvosDePerfil();
@@ -9123,27 +9140,28 @@ void app_atualizar(float dt, Uint32 agora) {
     } else if (tela == TELA_BUSCA && busca_pediu_abrir(&idx)) {
       if (busca_item_focado(&it) && it.indice == idx) abrirTitulo(&it, 1, 1); else abrirPorIndice(idx);
     } else if (tela == TELA_BIBLIOTECA && biblioteca_pediu_torbox_play(&tbPlayU, &tbPlayItem, &tbPlayArq, &tbPlayTit)) {
-      int titulo = 0;
+      int titulo = -1;
       { CatItem z = {0};
         // Titulo do ITEM escolhido na aba, nao um indice fixo do catalogo:
         // um item valido sempre vira um titulo proprio no fim do catalogo.
         snprintf(z.titulo, sizeof z.titulo, "%s", tbPlayTit && tbPlayTit[0] ? tbPlayTit : "TorBox");
         snprintf(z.tipo, sizeof z.tipo, "movie");
         snprintf(z.imdb, sizeof z.imdb, "torbox:bib:%d", tbPlayItem);
-        titulo = cat_acrescentar(&z);
-        if (titulo < 0) titulo = 0; }
-      stream_definir_atual(-1);
-      limparFonteVOD();
-      // Ordem importa: parteZerar cancela qualquer pedido de link em voo, entao
-      // o pedido do item sai DEPOIS da limpeza — senao ele morre antes de nascer.
-      parteZerar();
-      parteDesde = SDL_GetTicks();
-      parteFase = PF_LINK;
-      partePos = -1;
-      partes_link_pedir(tbPlayU, tbPlayItem, tbPlayArq, 1);
-      reabrirTitulo(titulo);
-      player_abrir(titulo, NULL);
-      trocarTela(TELA_PLAYER);
+        titulo = cat_acrescentar(&z); }
+      if (titulo >= 0) {
+        stream_definir_atual(-1);
+        limparFonteVOD();
+        // Ordem importa: parteZerar cancela qualquer pedido de link em voo, entao
+        // o pedido do item sai DEPOIS da limpeza — senao ele morre antes de nascer.
+        parteZerar();
+        parteDesde = SDL_GetTicks();
+        parteFase = PF_LINK;
+        partePos = -1;
+        partes_link_pedir(tbPlayU, tbPlayItem, tbPlayArq, 1);
+        reabrirTitulo(titulo);
+        player_abrir(titulo, NULL);
+        trocarTela(TELA_PLAYER);
+      }
     } else if (tela == TELA_BIBLIOTECA && biblioteca_pediu_trakt()) {
       // Colecoes sem Trakt (Fluxo 06, B1-05): "Connect Trakt" leva a conta do Trakt em Ajustes.
       menu_fechar();

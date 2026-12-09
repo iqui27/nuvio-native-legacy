@@ -128,6 +128,20 @@ int main(void) {
   assert(acharSemTrava(alvo, "conta-a", 1) >= 0);
   puts("ok teto de entradas, sai a mais antiga");
 
+  // Classificacao Usenet/ponte sobrevive ao disco sem persistir nzbUrl.
+  { Stream us = fonte("https://bridge.invalido/stream.mp4");
+    snprintf(us.nzbUrl, sizeof us.nzbUrl, "https://index.invalido/private.nzb?key=1");
+    us.usenet = 1;
+    us.usenetPonte = STREAM_USENET_NZBDAV;
+    fontevolta_guardar("tt-usenet", "conta-a", 1, &us, 0, t0);
+    assert(temArquivo && !strstr(disco, "private.nzb"));
+    arranqueFrio();
+    assert(fontevolta_pegar("tt-usenet", "conta-a", 1, t0, &g));
+    assert(g.usenet == 1 && g.usenetPonte == STREAM_USENET_NZBDAV);
+    assert(stream_usenet_sonda_s(&g) == 25 && !g.nzbUrl[0]);
+  }
+  puts("ok usenet/ponte persiste no disco sem gravar nzbUrl");
+
   // Sair da conta apaga tudo, inclusive o arquivo.
   apagou = 0;
   fontevolta_esquecer_tudo();

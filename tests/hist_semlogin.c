@@ -227,6 +227,14 @@ void debrid_conta_iniciar(void *p) { (void)p; }
 void debrid_conta_definir(const char *j) { (void)j; }
 void debrid_aplicar_chaves_conta(void) {}
 void extras_definir_chave(const char *c) { (void)c; }
+#include "mdblist_sync.h"
+unsigned long long mdblist_sync_contexto(const char *conta, int perfil, uint64_t sessao) {
+  (void)conta; (void)perfil; (void)sessao; return 0;
+}
+MdbResultado mdblist_sync_apikey(unsigned long long ger, const char *chave) {
+  (void)ger; (void)chave; return (MdbResultado){.estado = MDB_SEM_CREDENCIAL};
+}
+void mdblist_sync_logout(void) {}
 void extras_abrir_sessao(void) {}
 void fontepref_esquecer(void) {}
 void legmem_esquecer(void) {}

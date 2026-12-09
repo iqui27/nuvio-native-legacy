@@ -339,6 +339,23 @@ static void testarParsers(void) {
   assert(!strcmp(it[0].imdb, "tt0000101") && !strcmp(it[1].imdb, "tmdb:5102") && it[1].progresso == 0);
   assert(!strcmp(it[2].tipo, "series") && !strcmp(it[2].meta, "2020"));
 
+  {
+    const char editions[] = "{\"MediaContainer\":{\"Metadata\":["
+        "{\"ratingKey\":\"151\",\"type\":\"movie\",\"editionTitle\":\"Theatrical\",\"Guid\":[{\"id\":\"imdb://tt0000101\"}]} ,"
+        "{\"ratingKey\":\"152\",\"type\":\"movie\",\"editionTitle\":\"Extended\",\"Guid\":[{\"id\":\"imdb://tt0000101\"}]},"
+        "{\"ratingKey\":\"153\",\"type\":\"movie\",\"editionTitle\":\"Director's Cut\",\"Guid\":[{\"id\":\"imdb://tt0000153\"}]},"
+        "{\"ratingKey\":\"154\",\"type\":\"movie\",\"editionTitle\":\"IMAX\",\"Guid\":[{\"id\":\"tmdb://5154\"}]},"
+        "{\"ratingKey\":\"155\",\"type\":\"movie\",\"Guid\":[{\"id\":\"tmdb://5155\"}]},"
+        "{\"ratingKey\":\"156\",\"type\":\"movie\",\"editionTitle\":\"Extended\",\"Guid\":[{\"id\":\"tmdb://5155\"}]}]}}";
+    assert(px_ler_itens(&c, editions, sizeof editions - 1, it, 8, NULL) == 6);
+    assert(!strcmp(it[0].imdb, "px:01234567.151") && !strcmp(it[0].servidorEdicao, "Theatrical"));
+    assert(!strcmp(it[1].imdb, "px:01234567.152") && !strcmp(it[1].servidorEdicao, "Extended"));
+    assert(!strcmp(it[2].imdb, "tt0000153") && !strcmp(it[2].servidorEdicao, "Director's Cut"));
+    assert(!strcmp(it[3].imdb, "tmdb:5154") && !strcmp(it[3].servidorEdicao, "IMAX"));
+    assert(!strcmp(it[4].imdb, "px:01234567.155") && !it[4].servidorEdicao[0]);
+    assert(!strcmp(it[5].imdb, "px:01234567.156") && !strcmp(it[5].servidorEdicao, "Extended"));
+  }
+
   // --- the matching index: imdb + tmdb + tvdb, the show is typed 's', the artist skipped
   srvidx_iniciar(&idx);
   i = px_ler_indice(ITENS, strlen(ITENS), NULL, &idx, &total);
@@ -838,7 +855,7 @@ static void integracao(void) {
     free(controle("played?fail=1"));
     assert(plex_marcar_visto("tmdb:5102", "movie", NULL, 0, 1) > 0);
     dormir(200);
-    dados_caminho(ppath, sizeof ppath, "srvvisto-p1-px.txt");
+    dados_caminho(ppath, sizeof ppath, "srvvisto-p1-px-01234567.txt");
     assert(plex_visto_pendentes() >= 1 && stat(ppath, &xs) == 0);
     free(controle("played?fail=0"));
     plex_sincronizar_visto();
@@ -851,6 +868,26 @@ static void integracao(void) {
     for (wfim = ms() + 5000; PX_VISTO("tt0000101", "movie") != 0 && ms() < wfim;) dormir(20);
     assert(PX_VISTO("tt0000101", "movie") == 0 && nHistDesmarcados >= 1);
     #undef PX_VISTO
+  }
+
+  { PxConta c;
+    int perfil;
+    PxPlayback *edicao = malloc(sizeof *edicao);
+    assert(edicao);
+    px_setup_conta(&c, &perfil);
+    assert(px_fontes(&c, NULL, "101", edicao) == PX_OK && edicao->n >= 3);
+    assert(!strcmp(edicao->sessao[0].edicao, "Director’s Cut"));
+    assert(!strcmp(edicao->sessao[0].midiaId, "501"));
+    int achou = 0;
+    for (int k = 0; k < edicao->n; k++) {
+      if (edicao->sessao[k].midia == 1) {
+        assert(!strcmp(edicao->sessao[k].midiaId, "502") &&
+               strstr(edicao->fonte[k].descricao, "Director’s Cut"));
+        achou = 1;
+      }
+    }
+    assert(achou);
+    free(edicao);
   }
 
   // ---- sign out: file gone, state clean

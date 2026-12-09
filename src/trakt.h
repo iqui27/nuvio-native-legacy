@@ -27,6 +27,17 @@ int  trakt_carregar(const char *dirArte);   // 1 quando ha credencial
 // Existe porque este mesmo bloco estava copiado em cada funcao do trakt.c, e o
 // extras.c seria a quarta copia. Os buffers `aut` e `chave` sao de quem chama:
 // os cabecalhos apontam para eles e precisam viver ate o fim do pedido.
+// Projeção compacta de Assistidos, independente das fileiras da descoberta.
+typedef struct {
+  char imdb[24], titulo[160], genero[128], ano[12];
+  int serie;
+  long long quandoMs;
+} TraktVisto;
+#define TRAKT_VISTOS_MAX 8192
+unsigned trakt_vistos_revisao(void);
+// Cópia de propriedade do chamador, em ordem de IMDb e tipo.
+TraktVisto *trakt_vistos_snapshot(int *n);
+
 int  trakt_cabecalhos(const char **cab, char *aut, size_t nAut,
                       char *chave, size_t nChave);
 // CABECALHOS SEM CONTA, para os endpoints do Trakt que respondem so com a
