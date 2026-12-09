@@ -423,6 +423,9 @@ void ilhasinais_perfil_trocado(void) {
 
 // --- rede e addons -----------------------------------------------------------------
 static void rede(void) {
+#ifdef NV_SHOT_HOOKS
+  if (getenv("NUVIO_UI_PREVIEW")) return;
+#endif
   static unsigned visto;
   unsigned s = rede_saude_seq();
   if (s == visto) return;

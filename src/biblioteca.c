@@ -5456,18 +5456,18 @@ static void desenhaCabListaNuvio(void) {
     txt_desenhar(tit, hdrX(), BIB_FAIXA_Y + (BIB_SEG_H - tit.h) * 0.5f);
   }
   float x = hdrX(), y = BIB_FAIXA_Y + BIB_SEG_H + 14.0f;
-  TxtLinha listas = txt_linha(TXT_HEADLINE, "Listas", BIB_FG, 255);
-  txt_desenhar_alpha(listas, x, y, BIB_FG66);
+  TxtLinha listas = txt_linha(TXT_PAPEL_CAPTION, "Listas", BIB_FG, 255);
+  txt_desenhar_alpha(listas, x, y + 2.0f, BIB_FG66);
   x += listas.w + 8.0f;
-  gfx_icone((GfxRect){x, y + (listas.h - 18.0f) * 0.5f, 18, 18},
+  gfx_icone((GfxRect){x, y + (listas.h - 16.0f) * 0.5f + 2.0f, 16, 16},
             "aj_chevron-right", 1, 1, 1, BIB_FG66);
-  x += 26.0f;
+  x += 22.0f;
   int total = aberta.itens >= 0 ? aberta.itens : nCelulas;
   char resumo[128];
   snprintf(resumo, sizeof resumo, "%s · %d %s · %s", "Nuvio", total,
            i18n(total == 1 ? "título" : "títulos"), i18n("privada"));
   TxtLinha meta = txt_linha(TXT_PAPEL_BODY_L, resumo, BIB_FG, 255);
-  TxtLinha nome = txt_linha_corta(TXT_HEADLINE, aberta.titulo, BIB_FG, 255,
+  TxtLinha nome = txt_linha_corta(TXT_PAPEL_BODY_L_STRONG, aberta.titulo, BIB_FG, 255,
                                  fmaxf(1.0f, hdrDir() - x - meta.w - 18.0f));
   txt_desenhar(nome, x, y);
   txt_desenhar_alpha(meta, x + nome.w + 18.0f, y + (listas.h - meta.h) * 0.5f, BIB_FG66);
