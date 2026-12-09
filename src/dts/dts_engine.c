@@ -189,7 +189,8 @@ struct DtsEngine {
   int64_t range_next;
   long range_bytes;
   int dv, passthrough, range_slots, final_cross, opening;
-  int receiver_core;
+  int receiver_core;     /* output probe/route allows receiver-core on this engine */
+  int receiver_fit;      /* current stream packets fit the IEC burst */
   int source_stream; /* Native HTTP cache, one sequential request. */
   int source_range;  /* Native HTTP cache over 2-4 range lanes. */
   int conv_stream;   /* Conversion Standard (1): one continuous request. */
@@ -1671,6 +1672,7 @@ void dts_engine_external_mismatch(DtsEngine *e,int *cut_s,int *speed) {
 }
 static int configure_external(DtsEngine *e,double start);
 static int configure_audio(DtsEngine *e,int core);
+static int receiver_core_packets_fit(DtsEngine *e,int stream,double target);
 static int reset_encoder(DtsEngine *e);
 int dts_engine_external_replace(DtsEngine *e,const char *url,const char *headers,const char *langs,
                                 int offset_ms,int track,int audio_only,double target) {
@@ -2049,7 +2051,7 @@ static int configure_audio(DtsEngine *e,int core) {
   /* Matis94 0550df28f: the TV decodes DTS, so the DV path hands it the whole
    * DTS stream as in the file (DTS-HD MA/DTS:X), never a core cut. */
   int dts_native=ap->codec_id==AV_CODEC_ID_DTS && e->dv && e->dts_off==NV_DTS_ROUTE_NATIVE && !fixed;
-  int receiver_core=e->receiver_core && !e->dv && ap->codec_id==AV_CODEC_ID_DTS && ap->sample_rate==48000;
+  int receiver_core=e->receiver_fit && !e->dv && ap->codec_id==AV_CODEC_ID_DTS && ap->sample_rate==48000;
   e->passthrough=receiver_core || ((ap->codec_id!=AV_CODEC_ID_DTS || dts_native) && ap->codec_id!=AV_CODEC_ID_TRUEHD && !fixed);
   if(e->passthrough) {
     e->in=av_packet_alloc(); e->out=av_packet_alloc();
@@ -2129,6 +2131,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   }
 #endif
   e->final_url[0]=0; e->final_cross=0; e->passthrough=0; e->remux=0; e->opening=1;
+  e->receiver_core=0; e->receiver_fit=0;
   e->demux_eof=e->decoder_eof=e->resampler_eof=e->encoder_sent_eof=e->timeline=0;
   e->http_workers=__atomic_load_n(&g_conversion_workers,__ATOMIC_RELAXED);
   /* Standard (1): one continuous request; the ring takes the RAM the range
@@ -2321,6 +2324,17 @@ int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
   /* Same feed rule as the open-time selector (route snapshot unchanged). */
   if(ap->codec_type!=AVMEDIA_TYPE_AUDIO ||
      !nv_dts_audio_feeds(avcodec_get_name(ap->codec_id),e->dv,e->truehd,e->dts_off)) return -1;
+  /* The receiver route is per-stream packet evidence, not just a positive
+   * output probe. Scan this target stream before tearing down the old chain;
+   * the helper seeks the container back before the replacement is built. */
+  int receiver_fit=0;
+  if(e->receiver_core && !e->dv && ap->codec_id==AV_CODEC_ID_DTS && ap->sample_rate==48000) {
+    receiver_fit=receiver_core_packets_fit(e,stream,target)==1;
+    if(!receiver_fit) {
+      printf("[dts] receiver-core disabled: first DTS packets do not fit IEC-61937; using conversion\n");
+      fflush(stdout);
+    }
+  }
   /* Free the previous audio chain before allocating its replacement. */
   av_packet_free(&e->in); av_packet_free(&e->out);
   av_frame_free(&e->decoded); av_frame_free(&e->encoded);
@@ -2329,7 +2343,7 @@ int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
   av_channel_layout_uninit(&e->input_layout);
   e->info.audio_stream=stream; e->has_core=0; e->error[0]=0;
   e->demux_eof=e->decoder_eof=e->resampler_eof=e->encoder_sent_eof=e->timeline=0;
-  e->passthrough=0; e->ext_have=e->ext_eof=0;
+  e->passthrough=0; e->ext_have=e->ext_eof=0; e->receiver_fit=receiver_fit;
   /* Always seek, including position zero, to reset libavformat's packet
    * queue and the engine's cached position. */
   int r=configure_audio(e,core);
@@ -2366,14 +2380,8 @@ int dts_engine_receiver_core(DtsEngine *e, int (*probe)(void), int core, double 
   e->receiver_core=0;
   if(probe && !e->dv && stream>=0 && (unsigned)stream<e->fmt->nb_streams) {
     const AVCodecParameters *ap=e->fmt->streams[stream]->codecpar;
-    if(ap->codec_id==AV_CODEC_ID_DTS && ap->sample_rate==48000 && probe()) {
-      int fit=receiver_core_packets_fit(e,stream,target);
-      e->receiver_core=fit==1;
-      if(fit!=1) {
-        printf("[dts] receiver-core disabled: first DTS packets do not fit IEC-61937; using conversion\n");
-        fflush(stdout);
-      }
-    }
+    if(ap->codec_id==AV_CODEC_ID_DTS && ap->sample_rate==48000 && probe())
+      e->receiver_core=1;
   }
   if(was==e->receiver_core) return 0;
   return dts_engine_audio(e,stream,core,target);

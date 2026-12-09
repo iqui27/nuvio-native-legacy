@@ -74,13 +74,19 @@ int main(int argc,char **argv) {
   e=dts_engine_create();dts_engine_dv(e,0);
   check(e,dts_engine_open(e,argv[3],HEADERS,2,0,0));
   check(e,dts_engine_receiver_core(e,probe_yes,0,0));
-  assert(!e->receiver_core && !e->passthrough && !strcmp(e->info.audio_codec,"aac"));
+  assert(e->receiver_core && !e->receiver_fit && !e->passthrough && !strcmp(e->info.audio_codec,"aac"));
   assert(e->info.audio_stream==2);
   check(e,dts_engine_audio(e,1,0,0));
   check(e,dts_engine_receiver_core(e,probe_yes,0,0));
-  assert(e->receiver_core && e->passthrough && !strcmp(e->info.audio_codec,NV_DTS_CORE_PCM));
+  assert(e->receiver_core && e->receiver_fit && e->passthrough && !strcmp(e->info.audio_codec,NV_DTS_CORE_PCM));
   do { assert(dts_engine_next(e,&burst)>0); } while(burst.kind!=DTS_AUDIO);
   assert(burst.stream_index==1 && burst.size==2048 && !memcmp(burst.data,"\x72\xf8\x1f\x4e\x0b\x00",6));
+  /* The same per-packet check applies when the user changes tracks after the
+   * probe: full-rate falls back to conversion, half-rate becomes PCM again. */
+  check(e,dts_engine_audio(e,2,0,0));
+  assert(e->receiver_core && !e->receiver_fit && !e->passthrough && !strcmp(e->info.audio_codec,"aac"));
+  check(e,dts_engine_audio(e,1,0,0));
+  assert(e->receiver_core && e->receiver_fit && e->passthrough && !strcmp(e->info.audio_codec,NV_DTS_CORE_PCM));
   dts_engine_destroy(e);
   /* Combined B+C: track reuse keeps B's session audio route snapshot. */
   e=dts_engine_create();dts_engine_dv(e,1);dts_engine_audio_route(e,0,0,NV_DTS_ROUTE_NATIVE);
