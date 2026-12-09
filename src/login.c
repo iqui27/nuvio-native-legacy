@@ -91,7 +91,10 @@ static int saiu;                 // Exit sem servidor: sai UMA vez
 static float pulso;
 static AnimBorda bordaH, bordaV;
 static float entradaTempo, troca, trocaVel, painelW, painelH, painelVW, painelVH;
-static float sucessoTempo, saida;
+static float sucessoTempo;
+// Arranque com sessao restaurada nao passa por login_iniciar: ja nasce liberado.
+// login_iniciar zera de novo para segurar a troca ate o fim da animacao de saida.
+static float saida = 1.0f;
 static float codigoOp, codigoChegada, codigoVel;
 static char codigoAnterior[16], codigoMostrado[16];
 static int telaMotion, telaAnterior;
@@ -144,6 +147,7 @@ static int lgExpirou(void) {
 }
 static const char *lgCodigo(void) { return LG_T(codigo, parear_rede_codigo()); }
 static const char *lgPagina(void) { return LG_T(pagina, parear_rede_pagina()); }
+static const char *lgPaginaExibicao(void) { return lgPagina()[0] ? lgPagina() : "nuvio.app/tv"; }
 static int lgConvidado(void) { return layout_tv_ativo() && lgNuvem() && LG_T(convidado, convidadoHabilitado); }
 static int lgRedeFalhou(void) { return LG_T(codigoFalhou, parear_rede_falhou()); }
 static const char *lgErroEmail(void) { return LG_T(erroEmail, sessao_erro_email()); }
@@ -1574,8 +1578,9 @@ static void desenharD64(LgVista v) {
     linha(LG_TXT(LABEL_S), selo.h, "Escaneado", NV_C_GLASS_FG, selo.x, selo.y, selo.w, 1, 1);
   }
   const char *codCurto = d64Codigo[0] ? d64Codigo : lgCodigo();
+  const char *paginaCurta = lgPaginaExibicao();
   if (!scan && !expirado)
-    linha(LG_TXT(TITLE), 34, "nuvio.app/tv", NV_C_GLASS_FG_88, x, y + 406.5f, col, 1, 1);
+    linha(LG_TXT(TITLE), 34, paginaCurta, NV_C_GLASS_FG_88, x, y + 406.5f, col, 1, 1);
   d64TextoTracking(LG_TXT(HERO), 63, expirado ? "\xE2\x80\x93\xE2\x80\x93\xE2\x80\x93\xE2\x80\x93-\xE2\x80\x93\xE2\x80\x93\xE2\x80\x93\xE2\x80\x93" : codCurto,
                    scan || expirado ? NV_C_GLASS_FG_38 : NV_C_GLASS_FG,
                    x, y + (scan || expirado ? 411.0f : 452.5f), col, 1, 1.0f, (float)NV_TRACKING_FLOW00_CODE);

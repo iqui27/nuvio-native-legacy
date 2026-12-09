@@ -405,6 +405,11 @@ static void envioImediato(void) {
 
 int main(void) {
   anim_politica_reduzida = 0;
+  // Arranque com sessao restaurada: sem passar por login_iniciar nem pela
+  // animacao de saida, a conta ja esta concluida para os gates da Home.
+  logada = 1;
+  CONF(login_concluido(), "sessao restaurada conclui sem animacao de login");
+  logada = 0;
   semServidor();
   qrAguardando();
   qrErro();

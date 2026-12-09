@@ -5693,7 +5693,8 @@ int app_iniciar(const char *dirArte) {
     printf("[linux] UI preview: no account sync or video playback\n");
   } else
 #endif
-  login_convidado_habilitar(1);
+  // Recorte da entrada normal: a opcao de convidado fica fora da UI ate a
+  // decisao de isolamento/migracao; o formato de dados ja gravado nao muda.
   if (sessao_logada()) {
     tela = TELA_HOME;
     // Com sessao gravada o ciclo comeca no arranque: e ele que traz os addons
