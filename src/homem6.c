@@ -583,7 +583,13 @@ static void paisagem(const M6Cartao *k) {
       if (ci->progresso > 0) barra(x, r.y + r.h - 14.0f, tw, ci->progresso / 100.0f, f > 0.5f, a);
     }
   }
-  contorno(r, raio, k->f, a);
+  if (k->estilo == M6_PAISAGEM && !m6_dinamica() && f > 0.5f) {
+    // Y84Hh/mEmTz: o aro do Continuar assistindo em foco e o $accent — na
+    // Dinamica (OcDC2) o mesmo cartao fica com o filete $glass-row-focus.
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    gfx_anel(r, raio / r.h, 2.0f, ar, ag, ab, a);
+  } else contorno(r, raio, k->f, a);
 }
 
 static void top10(const M6Cartao *k) {
