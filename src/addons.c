@@ -2829,6 +2829,7 @@ static int streamIdsExtras(Consulta *c, const AddonPedido *a, int cobreOriginal,
 // debrid: a URL de playback leva o pedido dentro e muda com o id), o mesmo
 // hashTorrent, ou o mesmo nome de arquivo com o mesmo videoSize.
 static int mesmaFonte(const Stream *x, const Stream *y) {
+  if (stream_nzb_pendente(x) != stream_nzb_pendente(y)) return 0;
   if (x->url[0] && !strcmp(x->url, y->url)) return 1;
   if (x->infoHash[0] && y->infoHash[0])
     return !strcasecmp(x->infoHash, y->infoHash) && x->fileIdx == y->fileIdx;

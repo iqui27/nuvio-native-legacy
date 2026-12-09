@@ -102,6 +102,10 @@ typedef struct {
    * ate o teto, como antes. No WGT so este marcador habilita o transporte
    * fetch; sem ele vale o REDE_INDISPONIVEL de sempre. */
   int sonda;
+  /* Optional veto before sending a followed redirect. The destination is
+   * already absolute, and credentials in the URL may be inspected here. */
+  int (*aceitar_redirect)(const char *destino, void *usuario);
+  void *redirect_usuario;
 } RedePedido;
 #define REDE_CURL_PINO_DIFERENTE 90 /* CURLE_SSL_PINNEDPUBKEYNOTMATCH */
 /* 1 = the string is a well-formed pin list for pino_publico. */
@@ -122,6 +126,8 @@ typedef struct {
 unsigned rede_pedido_capacidades(void);
 int rede_pedir(const RedePedido *pedido, RedeResposta *resposta);
 void rede_resposta_limpar(RedeResposta *resposta);
+/* Validates an absolute HTTP(S) URL and writes its normalised origin. */
+int rede_http_origem(const char *url, char *dst, size_t cap, int *tls);
 
 /* Grupo vive fora do request: avancar ao trocar conta/perfil/titulo invalida
  * todos os jobs anteriores. Jobs retidos impedem UAF; nenhuma geracao volta
