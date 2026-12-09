@@ -8,10 +8,15 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-ilha-regras.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/saida"
-if [[ -n "${NUVIO_SEM_DOCKER:-}" ]] || [[ $(uname -s) == Darwin ]] || ! command -v docker >/dev/null 2>&1; then
+if [[ $(uname -s) == Darwin ]]; then
   FAROL_SHOT_FONTE=tests/fluxo01_ilha_regras.c \
   FAROL_SHOT_DEFS=-DNV_SHOT_HOOKS \
-  FAROL_SHOT_CFLAGS="-Wl,--wrap=SDL_GetTicks -Wl,--wrap=time" \
+  FAROL_SHOT_CFLAGS="${FAROL_SHOT_CFLAGS:-}" \
+    bash tests/farol_shot.sh "$tmp/saida" 2>&1 | tee "$tmp/log"
+elif [[ -n "${NUVIO_SEM_DOCKER:-}" ]] || ! command -v docker >/dev/null 2>&1; then
+  FAROL_SHOT_FONTE=tests/fluxo01_ilha_regras.c \
+  FAROL_SHOT_DEFS=-DNV_SHOT_HOOKS \
+  FAROL_SHOT_CFLAGS="${FAROL_SHOT_CFLAGS:--std=gnu11} -Wl,--wrap=SDL_GetTicks -Wl,--wrap=time" \
     bash tests/farol_shot.sh "$tmp/saida" 2>&1 | tee "$tmp/log"
 else
   shot_cflags="${FAROL_SHOT_CFLAGS:--std=gnu11} -Wl,--wrap=SDL_GetTicks -Wl,--wrap=time"

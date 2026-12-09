@@ -24,12 +24,23 @@
 #include <time.h>
 
 static Uint32 agora = 1000;
+#ifdef __APPLE__
+// No macOS o ld64 usa two-level namespace; definir estes simbolos aqui
+// intercepta as chamadas dos objetos do app sem depender de -Wl,--wrap=.
+Uint32 SDL_GetTicks(void) { return agora; }
+time_t time(time_t *out) {
+  const time_t fixo = 1796765580;
+  if (out) *out = fixo;
+  return fixo;
+}
+#else
 Uint32 __wrap_SDL_GetTicks(void) { return agora; }
 time_t __wrap_time(time_t *out) {
   const time_t fixo = 1796765580;
   if (out) *out = fixo;
   return fixo;
 }
+#endif
 
 static Fluxo00Shot shot;
 static int coberta;
