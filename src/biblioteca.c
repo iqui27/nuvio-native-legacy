@@ -798,6 +798,9 @@ static int estado(void) {
 #define BIB_LM_PASSO   82.0f
 #define BIB_LM_PAINEL 624.0f
 static int bibTv(void) { return !layout_desktop_ativo() && !layout_modo_mobile(); }
+static int listaNuvioAbertaTv(void) {
+  return bibTv() && temAberta && aberta.fonte == LST_NUVIO;
+}
 static int listasTv(void) { return bibTv() && modo == MODO_LISTAS && !temAberta; }
 static int listasMinhas(void) { return modo == MODO_LISTAS && !temAberta && listaTab == 0 && !bibTv(); }
 // At large text scales the panel gives way so the rows keep ~380 for their titles.
@@ -964,14 +967,14 @@ static float bibSubida(void) { return bibCompacto() ? BIB_SUBIDA - (layout_deskt
 static float faixaY(void) {
   if (layout_desktop_ativo()) return (NV_DESKTOP_TOOLBAR_H + 32) / bibHS();
   float px, py, pw, ph;
-  if (!bibCompacto()) return 232.0f / bibHS();
+  if (!bibCompacto() && !listaNuvioAbertaTv()) return 232.0f / bibHS();
   if (menu_pilula_rect(&px, &py, &pw, &ph)) return (py + ph * 0.5f) / bibHS() - BIB_SEG_H * 0.5f;
   return BIB_LINHA1_Y / bibHS();
 }
 // Where the tabs start: right of the pill, or right of the "Biblioteca" title.
 static float modosX(void) {
   float px, py, pw, ph;
-  if (!bibCompacto()) return hdrX();
+  if (!bibCompacto() && !listaNuvioAbertaTv()) return hdrX();
   if (menu_pilula_rect(&px, &py, &pw, &ph)) return (px + pw) / bibHS() + 24.0f;
   return hdrX() + (float)txt_linha(TXT_TITULO2, "Biblioteca", 245, 245, 243, 255).w + 32.0f;
 }
@@ -1058,6 +1061,7 @@ static float passoLinha(void) {
 }
 static float gradeY(void) {
   if (listasTv()) return ANC(BIB_LC_TV_TOPO);
+  if (listaNuvioAbertaTv()) return 272.0f * bibRel();
   // A tabela de titulos comeca mais baixo para caber o cabecalho de colunas
   // (mockup: etiqueta em ~395, primeira linha em ~433).
   if (modoLinha() && estado() == EST_TITULOS) return ANC(BIB_GRADE_Y_TITULOS + BIB_TL_CAB);
@@ -3586,7 +3590,9 @@ static void desenhaModos(void) {
     // escolhido e marcado so pelo peso 700 e pela tinta cheia; o ambar (acento)
     // e so a pilula do FOCO, que desliza pelo trilho. Contagem em Caption 16/500.
     float xs[BIB_N_MODOS], ws[BIB_N_MODOS], y = BIB_FAIXA_Y, h = BIB_SEG_H;
-    float ih = h - BIB_SEG_PAD * 2.0f, ed = anim_clamp(animListaEd, 0.0f, 1.0f);
+    float ih = h - BIB_SEG_PAD * 2.0f;
+    int abertaTv = listaNuvioAbertaTv();
+    float ed = abertaTv ? 0.0f : anim_clamp(animListaEd, 0.0f, 1.0f);
     float x = modosX() + BIB_SEG_PAD, tot = BIB_SEG_PAD * 2.0f;
     int selF = (int)(animModoPos + 0.5f), tinta = ajustes_tinta_foco();
     for (int a = 0; a < BIB_N_MODOS; a++) {
@@ -3616,7 +3622,7 @@ static void desenhaModos(void) {
         txt_desenhar_alpha(ln, xs[a] + BIB_MODO_PADX + (float)l.w + BIB_MODO_N_GAP, ty + (float)l.h - (float)ln.h - 1.0f,
                            focado ? 1.0f : BIB_FG66);
       }
-      ponteiro_alvo(xs[a], y + BIB_SEG_PAD, ws[a], ih, ponteiroModo, NULL, a, 0);
+      if (!abertaTv) ponteiro_alvo(xs[a], y + BIB_SEG_PAD, ws[a], ih, ponteiroModo, NULL, a, 0);
     }
     return;
   }
@@ -3836,6 +3842,30 @@ static float larguraAcao(const char *rot) {
           + BIB_CHIP_PADX * 2.0f + 8.0f;
   return bibRetrato() ? fminf(w, (hdrW() - BIB_FAIXA_GAP * (float)(nAcoes() - 1)) / (float)nAcoes()) : w;
 }
+static void desenhaAcoesListaNuvio(void) {
+  const char *rot[] = { lst_fixada(&aberta) ? "Fixada na Biblioteca" : "Fixar na Biblioteca",
+                        lst_na_home(&aberta) ? "Na Home" : "Adicionar à Home",
+                        "Compartilhar", "Opções" };
+  static const char *const icones[] = { "aj_pin", "aj_house", "aj_share-2", "aj_ellipsis" };
+  int n = nAcoes();
+  float x = hdrX(), y = BIB_FAIXA_Y + BIB_SEG_H + 67.0f;
+  for (int a = 0; a < 4; a++) {
+    // Publicação e edição de Coleções Nuvio dependem do suporte do backend.
+    float f = a < n ? animPick[a] : 0.0f;
+    float alpha = a < n ? 1.0f : BIB_FG66;
+    int c = f > 0.5f ? ajustes_tinta_foco() : BIB_FG_R;
+    int g = f > 0.5f ? c : BIB_FG_G, b = f > 0.5f ? c : BIB_FG_B;
+    TxtLinha l = txt_linha(TXT_PAPEL_BODY_L, rot[a], c, g, b, 255);
+    GfxRect r = { x, y, l.w + 76.0f, BIB_CHIP_H };
+    if (a < n) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroAcao, NULL, a, 0);
+    bibFocoPlano(r, 0.5f, f);
+    gfx_icone((GfxRect){x + 20.0f, y + (r.h - 22.0f) * 0.5f, 22, 22}, icones[a],
+              c / 255.0f, g / 255.0f, b / 255.0f, alpha);
+    txt_desenhar_alpha(l, x + 53.0f, y + (r.h - l.h) * 0.5f, alpha);
+    x += r.w + BIB_FAIXA_GAP;
+  }
+}
+
 static void desenhaAcoes(void) {
   float x = hdrX(), ay = BIB_FAIXA_Y, y0 = ay + 316;
   int ids[ACAO_MAX], n = acoesLista(ids), a;
@@ -5416,6 +5446,38 @@ static void desenhaOrigensPilula(void) {
   gfx_opacidade_grupo = opacity;
 }
 
+static void desenhaCabListaNuvio(void) {
+  // No layout sem a pílula Dinâmica, mantém o título que ancora o trilho.
+  if (!menu_pilula_titulo()) {
+    TxtLinha tit = txt_linha(TXT_TITULO2, "Biblioteca", BIB_FG, 255);
+    txt_desenhar(tit, hdrX(), BIB_FAIXA_Y + (BIB_SEG_H - tit.h) * 0.5f);
+  }
+  float x = hdrX(), y = BIB_FAIXA_Y + BIB_SEG_H + 14.0f;
+  TxtLinha listas = txt_linha(TXT_HEADLINE, "Listas", BIB_FG, 255);
+  txt_desenhar_alpha(listas, x, y, BIB_FG66);
+  x += listas.w + 8.0f;
+  gfx_icone((GfxRect){x, y + (listas.h - 18.0f) * 0.5f, 18, 18},
+            "aj_chevron-right", 1, 1, 1, BIB_FG66);
+  x += 26.0f;
+  int total = aberta.itens >= 0 ? aberta.itens : nCelulas;
+  char resumo[128];
+  snprintf(resumo, sizeof resumo, "%s · %d %s · %s", "Nuvio", total,
+           i18n(total == 1 ? "título" : "títulos"), i18n("privada"));
+  TxtLinha meta = txt_linha(TXT_PAPEL_BODY_L, resumo, BIB_FG, 255);
+  TxtLinha nome = txt_linha_corta(TXT_HEADLINE, aberta.titulo, BIB_FG, 255,
+                                 fmaxf(1.0f, hdrDir() - x - meta.w - 18.0f));
+  txt_desenhar(nome, x, y);
+  txt_desenhar_alpha(meta, x + nome.w + 18.0f, y + (listas.h - meta.h) * 0.5f, BIB_FG66);
+
+  float relogio = ajustes_relogio_ligado() ? ilha_relogio_largura() + 16.0f : 0.0f;
+  TxtLinha marca = txt_linha(TXT_HEADLINE, "Nuvio", BIB_FG, 255);
+  float mx = (NV_LAYOUT_REAL_W - NV_ILHA_MARGEM_D - relogio) / bibHS() - marca.w;
+  float my = BIB_FAIXA_Y + (BIB_SEG_H - marca.h) * 0.5f;
+  gfx_icone((GfxRect){mx - 40.0f, my + (marca.h - 30.0f) * 0.5f, 30, 30},
+            "aj_sparkles", 1, 1, 1, 1);
+  txt_desenhar(marca, mx, my);
+}
+
 // Cabecalho da tela. Com uma lista aberta ele vira caminho de volta ("Listas ›
 // nome"), e nao mais o titulo da tela: quem esta tres niveis dentro precisa ver
 // onde esta, nao o nome do app.
@@ -6120,25 +6182,35 @@ static void biblioteca_desenhar_(Uint32 agora) {
 
   { float headerScale = gfx_escala();
     gfx_escala_sair(bibHS());
-    desenhaCabecalho();
-    if (temAberta) desenhaAcoes();
-    else {
+    if (listaNuvioAbertaTv()) {
       desenhaModos();
-      if (modo == MODO_LISTAS) {
-        int counts[5];
-        int nt = BIB_N_LISTA_TAB;
-        for (int i = 0; i < nt; i++) counts[i] = -1;
-        plrui_seg_ex(ROT_LISTA_TAB, counts, nt, listaTab, animListaTab,
-          anim_clamp(animPick[0] + animPick[1] + animPick[2] + animPick[3] + (nt > 4 ? animPick[4] : 0), 0, 1),
-          pickerX(0) - 5, pickerY() - 1, 1, 1);
+      desenhaCabListaNuvio();
+      desenhaAcoesListaNuvio();
+      if (recadoAte > 0.0f && recado[0]) {
+        TxtLinha aviso = txt_linha_corta(TXT_PAPEL_BODY_L, recado, BIB_FG, 255, hdrW() * 0.38f);
+        txt_desenhar(aviso, hdrDir() - aviso.w, BIB_FAIXA_Y + BIB_SEG_H + 80.0f);
       }
-      // Colecoes sem Trakt (BLanG): sem chips, so a causa e a acao.
-      if (bibWatchlistFalhou() && totalModo) desenhaWatchlistAviso();
-      if (!estadoConectar() && !bibWatchlistFalhou())
-        for (int p = 0; p < bibNPicks(); p++) desenhaPicker(p, animPick[p]);
-      if (botaoOrigens()) desenhaBotaoOrig();
+    } else {
+      desenhaCabecalho();
+      if (temAberta) desenhaAcoes();
+      else {
+        desenhaModos();
+        if (modo == MODO_LISTAS) {
+          int counts[5];
+          int nt = BIB_N_LISTA_TAB;
+          for (int i = 0; i < nt; i++) counts[i] = -1;
+          plrui_seg_ex(ROT_LISTA_TAB, counts, nt, listaTab, animListaTab,
+            anim_clamp(animPick[0] + animPick[1] + animPick[2] + animPick[3] + (nt > 4 ? animPick[4] : 0), 0, 1),
+            pickerX(0) - 5, pickerY() - 1, 1, 1);
+        }
+        // Colecoes sem Trakt (BLanG): sem chips, so a causa e a acao.
+        if (bibWatchlistFalhou() && totalModo) desenhaWatchlistAviso();
+        if (!estadoConectar() && !bibWatchlistFalhou())
+          for (int p = 0; p < bibNPicks(); p++) desenhaPicker(p, animPick[p]);
+        if (botaoOrigens()) desenhaBotaoOrig();
+      }
+      desenhaResumo();
     }
-    desenhaResumo();
     gfx_escala_sair(headerScale); }
   if (origensNaGrade()) desenhaOrigens();
   if (bibWatchlistCarregando()) {
