@@ -74,7 +74,9 @@ if [ "$#" -eq 0 ]; then
     preservar-origem-conta-titulo-antigo cache-nao-migra-id-literal-conta remover-pin-orfao-sync-fresco \
     preservar-pin-kit-renomeado-corrompido pin-exato-prevalece-fallback-titulo \
     recuperar-kit-com-pin-conta-mesmo-id pin-exato-kit-titulo-antigo \
-    falha-importacao-nao-move-pin preservar-pin-conta-apos-poda-addon \
+    falha-importacao-nao-move-pin fonte-editada-pin-conta-offline interromper-primeiro-commit-remanejo \
+    conta-renomeada-sem-kit-mesmo-id destino-kit-salvo-nao-vira-orfao \
+    titulo-compartilhado-nao-mescla-pins preservar-pin-conta-apos-poda-addon \
     preservar-pins-rollback-sobrepostos ocultar-vistos-reordena-kit \
     compat16-reimport-reordered-kit compat16-reimport-reordered-renamed \
     compat16-reimport-reordered-renamed-mixed \

@@ -41,12 +41,22 @@ typedef struct {
   const ColFolder *pastas;
   int n, estado;
 } CfKitAnterior;
-int cf_migrar_legado_no_lote(int perfil, int temKitDisco, const ColFolder *pastasKit, int nPastasKit,
-                             int kitIlegivel, const DadosGravacao *adicional);
+#define CF_CHAVE_MIGRACAO_MAX 256
+typedef struct {
+  char antesTxt[CF_MAX][CF_CHAVE_MIGRACAO_MAX], depoisTxt[CF_MAX][CF_CHAVE_MIGRACAO_MAX];
+  const char *antes[CF_MAX], *depois[CF_MAX];
+  int n, mudou;
+} CfMigracaoLote;
+// Versao adiada: muda a memoria e devolve o remapeamento exato, sem gravar nada.
+int cf_preparar_migracao_no_lote(int perfil, int temKitDisco, const ColFolder *pastasKit, int nPastasKit,
+                                 int kitIlegivel, CfMigracaoLote *migracao);
+void *cf_salvar_estado_lote(void);
+void cf_restaurar_estado_lote(void *estado);
+void cf_descartar_estado_lote(void *estado);
 // Chamado apos a migracao sob as mesmas travas. Preserva a memoria se falhar.
 int cf_reconciliar_kit(const FilRemapeamento *mapa, const CfKitAnterior *anterior,
                        const ColFolder *novas, int nNovas, unsigned paresPorId, int removendo,
-                       DadosPersistir persistir, void *contexto);
+                       int gravarSempre, DadosPersistir persistir, void *contexto);
 int          cf_fixada(const char *pinId);
 int          cf_fixada_pasta(const ColFolder *pasta);
 int          cf_alternar(const ColFolder *pasta);   // devolve o estado NOVO

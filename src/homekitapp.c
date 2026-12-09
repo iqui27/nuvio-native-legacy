@@ -282,7 +282,9 @@ typedef struct {
   unsigned paresPorId;
   int perfil;
   const FilRemapeamento *mapas;
-  int nMapas;
+  int nMapas, indicePastas;
+  CfMigracaoLote migracao;
+  void *cfAntes;
   const DadosGravacao *kit, *fileiras;
   const DadosGravacao *fixadas;
 } HkGravacoes;
@@ -307,9 +309,10 @@ static int gravarLote(void *contexto, const DadosGravacao *fixadas) {
 static int reconciliarFixadas(void *contexto, const DadosGravacao *fileiras) {
   HkGravacoes *h = contexto;
   h->fileiras = fileiras;
-  const FilRemapeamento *pastas = &h->mapas[1];
+  const FilRemapeamento *pastas = &h->mapas[h->indicePastas];
   return cf_reconciliar_kit(pastas, &h->anterior, h->novo ? h->novo->pastas : NULL,
-                           h->novo ? h->novo->nPastas : 0, h->paresPorId, !h->novo, gravarLote, h);
+                           h->novo ? h->novo->nPastas : 0, h->paresPorId, !h->novo,
+                           h->migracao.mudou, gravarLote, h);
 }
 
 static int reconciliarLote(void *contexto) {
@@ -328,10 +331,18 @@ static int reconciliarLote(void *contexto) {
     kitLegivel ? CF_KIT_LEGIVEL : (json ? CF_KIT_ILEGIVEL : CF_KIT_AUSENTE)
   };
   free(json);
-  if (gravacoes->perfil != perfis_ativo() ||
-      !cf_migrar_legado_no_lote(gravacoes->perfil, gravacoes->anterior.estado,
-                                gravacoes->anterior.pastas, gravacoes->anterior.n,
-                                corrompido, gravacoes->kit)) return 0;
+  if (gravacoes->perfil != perfis_ativo()) return 0;
+  // A migracao so pode ir a disco depois que o remanejo posicional estiver
+  // pronto; gravar o kit novo antes disso prenderia o pino a pasta errada.
+  gravacoes->cfAntes = cf_salvar_estado_lote();
+  if (!gravacoes->cfAntes ||
+      !cf_preparar_migracao_no_lote(gravacoes->perfil, gravacoes->anterior.estado,
+                                    gravacoes->anterior.pastas, gravacoes->anterior.n,
+                                    corrompido, &gravacoes->migracao)) {
+    cf_restaurar_estado_lote(gravacoes->cfAntes);
+    gravacoes->cfAntes = NULL;
+    return 0;
+  }
   const char *grupoAntes[HK_GRUPOS_MAX], *grupoDepois[HK_GRUPOS_MAX];
   const char *pastaAntes[HK_PASTAS_MAX], *pastaDepois[HK_PASTAS_MAX];
   int grupos = 0, pastas = 0;
@@ -435,13 +446,21 @@ static int reconciliarLote(void *contexto) {
       pastas++;
     }
   }
-  const FilRemapeamento mapas[] = {
-    { "collection_" HK_GRUPO_PREFIXO, grupoAntes, grupoDepois, grupos },
-    { CF_PREFIXO "kit_", pastaAntes, pastaDepois, pastas }
-  };
+  FilRemapeamento mapas[3];
+  int nMapas = 0;
+  if (gravacoes->migracao.n)
+    mapas[nMapas++] = (FilRemapeamento){ NULL, gravacoes->migracao.antes,
+                                        gravacoes->migracao.depois, gravacoes->migracao.n };
+  mapas[nMapas++] = (FilRemapeamento){ "collection_" HK_GRUPO_PREFIXO, grupoAntes, grupoDepois, grupos };
+  gravacoes->indicePastas = nMapas;
+  mapas[nMapas++] = (FilRemapeamento){ CF_PREFIXO "kit_", pastaAntes, pastaDepois, pastas };
   gravacoes->mapas = mapas;
-  gravacoes->nMapas = 2;
-  return fil_reconciliar_prefixos(mapas, 2, mesmoKit, !novo, reconciliarFixadas, gravacoes);
+  gravacoes->nMapas = nMapas;
+  int ok = fil_reconciliar_prefixos(mapas, nMapas, mesmoKit, !novo, reconciliarFixadas, gravacoes);
+  if (ok) cf_descartar_estado_lote(gravacoes->cfAntes);
+  else cf_restaurar_estado_lote(gravacoes->cfAntes);
+  gravacoes->cfAntes = NULL;
+  return ok;
 }
 
 static int reconciliarSobTrava(void *contexto) {

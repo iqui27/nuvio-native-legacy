@@ -103,22 +103,28 @@ static int ovAplicarMapas(OvEstado *v, const FilRemapeamento *mapas, int n, int 
     const char *chave = v->chaves[i];
     const char *destino = chave;
     char remapeado[OV_CHAVE];
-    int m;
-    for (m = 0; m < n; m++) {
-      if (!mapas[m].prefixo || !mapas[m].antes || !mapas[m].depois || mapas[m].n < 0) return 0;
+    const FilRemapeamento *mapa = NULL;
+    int j = -1;
+    for (int m = 0; m < n && !mapa; m++) {
+      if (!mapas[m].antes || !mapas[m].depois || mapas[m].n < 0) return 0;
+      if (!mapas[m].prefixo) {
+        for (j = 0; j < mapas[m].n; j++) if (!strcmp(chave, mapas[m].antes[j])) break;
+        if (j < mapas[m].n) mapa = &mapas[m];
+        continue;
+      }
       size_t prefixo = strlen(mapas[m].prefixo);
-      if (!strncmp(chave, mapas[m].prefixo, prefixo)) break;
+      if (strncmp(chave, mapas[m].prefixo, prefixo)) continue;
+      for (j = 0; j < mapas[m].n; j++) if (!strcmp(chave + prefixo, mapas[m].antes[j])) break;
+      mapa = &mapas[m];
     }
-    if (m < n) {
-      const FilRemapeamento *mapa = &mapas[m];
-      size_t prefixo = strlen(mapa->prefixo);
-      int j;
-      for (j = 0; j < mapa->n; j++) if (!strcmp(chave + prefixo, mapa->antes[j])) break;
+    if (mapa) {
       if (j == mapa->n) {
         *mudou = 1;
         continue;
       }
-      int tam = snprintf(remapeado, sizeof remapeado, "%s%s", mapa->prefixo, mapa->depois[j]);
+      int tam = mapa->prefixo ?
+          snprintf(remapeado, sizeof remapeado, "%s%s", mapa->prefixo, mapa->depois[j]) :
+          snprintf(remapeado, sizeof remapeado, "%s", mapa->depois[j]);
       if (tam < 0 || (size_t)tam >= sizeof remapeado) return 0;
       destino = remapeado;
       if (strcmp(chave, destino)) *mudou = 1;
@@ -429,6 +435,22 @@ static void cfRestaurarEstado(const CfEstado *antes) {
   cfVersao = antes->versao;
 }
 
+void *cf_salvar_estado_lote(void) {
+  CfEstado *estado = malloc(sizeof *estado);
+  if (estado) cfSalvarEstado(estado);
+  return estado;
+}
+
+void cf_restaurar_estado_lote(void *estado) {
+  if (!estado) return;
+  cfRestaurarEstado(estado);
+  free(estado);
+}
+
+void cf_descartar_estado_lote(void *estado) {
+  free(estado);
+}
+
 int cf_lote_executar(int (*fn)(void *), void *contexto) {
   pthread_mutex_lock(&cfTrava);
   int ok = dados_lote_executar(fn, contexto);
@@ -584,7 +606,7 @@ static int cfReconciliarDestino(CfFixa *fixa, const FilRemapeamento *mapa, const
 
 int cf_reconciliar_kit(const FilRemapeamento *mapa, const CfKitAnterior *anterior,
                        const ColFolder *novas, int nNovas, unsigned paresPorId, int removendo,
-                       DadosPersistir persistir, void *contexto) {
+                       int gravarSempre, DadosPersistir persistir, void *contexto) {
   if (cfVersao == 1) return 0;
   CfEstado estado;
   cfSalvarEstado(&estado);
@@ -623,7 +645,7 @@ int cf_reconciliar_kit(const FilRemapeamento *mapa, const CfKitAnterior *anterio
   cfN = w;
   char nome[64], buf[CF_TXT_MAX];
   DadosGravacao gravacao = { nome, buf };
-  if (mudou || removendo) {
+  if (mudou || removendo || gravarSempre) {
     CfKitCabecalhoAlvo alvo = { novas, nNovas };
     const CfKitCabecalhoAlvo *alvoAnterior = cfKitCabecalhoAlvo;
     cfKitCabecalhoAlvo = !removendo && novas && nNovas > 0 ? &alvo : NULL;
@@ -631,7 +653,7 @@ int cf_reconciliar_kit(const FilRemapeamento *mapa, const CfKitAnterior *anterio
     cfSerializar(buf, sizeof buf);
     cfKitCabecalhoAlvo = alvoAnterior;
   }
-  int ok = persistir(contexto, mudou || removendo ? &gravacao : NULL);
+  int ok = persistir(contexto, mudou || removendo || gravarSempre ? &gravacao : NULL);
   if (!ok) cfRestaurarEstado(&estado);
   else if (mudou) cfRev++;
   return ok;
@@ -774,7 +796,7 @@ static int cfContaPodeSerDona(const CfFixa *fixa, const ColFolder *pConta) {
   if (fixa->destinoKit[0] == '-' && fixa->fontesKit[0]) {
     char fontes[sizeof fixa->fontesKit];
     cfFormatarFontes(fontes, sizeof fontes, pConta);
-    return !strcmp(fixa->fontesKit, fontes);
+    if (!strcmp(fixa->fontesKit, fontes)) return 1;
   }
   return !fixa->titulo[0] || cfTituloConfere(pConta, fixa->titulo);
 }
@@ -815,7 +837,9 @@ static int cfClassificarLegado(const CfFixa *fixa, int p, int *kitEstado, int pr
     cfProcurarOrigens(p, fixa->destinoKit, &ignorada, &pKit);
   }
   pKit = *kitEstado == CF_KIT_LEGIVEL ? cfValidarKit(fixa, pKit) : NULL;
-  if (contaPronta && !cfContaPodeSerDona(fixa, pConta)) pConta = NULL;
+  int contaExataSemKit = contaPronta && pConta && *kitEstado == CF_KIT_AUSENTE &&
+      !fixa->destinoKit[0];
+  if (contaPronta && !contaExataSemKit && !cfContaPodeSerDona(fixa, pConta)) pConta = NULL;
   // Um destino remapeado tem as preferencias na chave legada ate a migracao.
   if ((provisorio && fixa->destinoKit[0]) ||
       (!contaPronta && (!provisorio || cfContaPodeSerDona(fixa, pConta)))) return 0;
@@ -870,6 +894,12 @@ static int cfKitRenomeadoUnico(const CfFixa *fixa, int indice, int p, int temKit
   if (!kitIlegivel || !cfContaPronta(p) ||
       (fixa->destinoKit[0] == '-' && fixa->fontesKit[0]) ||
       (usarTitulo && !fixa->titulo[0]) || n <= 0) return 0;
+  if (usarTitulo)
+    for (int i = 0; i < cfN; i++) {
+      if (i == indice || !cfFixas[i].legado || cfFixas[i].destinoKit[0] ||
+          strcmp(cfFixas[i].titulo, fixa->titulo)) continue;
+      return 0;
+    }
   for (int i = 0; i < n; i++) {
     if (!idSinteticoKit(pastas[i].id) ||
         (usarTitulo ? strcmp(fixa->titulo, pastas[i].title) : !cfDestinoConfere(fixa, &pastas[i])))
@@ -1004,7 +1034,6 @@ typedef struct {
   OvEstado vistos;
   char antes[CF_MAX][CF_CHAVE_MIGRACAO];
   char depois[CF_MAX][CF_CHAVE_MIGRACAO];
-  const DadosGravacao *adicional;
   int n, vistosMudaram;
 } CfMigracao;
 
@@ -1022,7 +1051,6 @@ static int cfPersistirMigracao(void *contexto, const DadosGravacao *fileiras) {
     ovSerializar(&m->vistos, bufOv, sizeof bufOv);
     gravacoes[n++] = (DadosGravacao){ nomeOv, bufOv };
   }
-  if (m->adicional) gravacoes[n++] = *m->adicional;
   return dados_gravar_lote(gravacoes, n);
 }
 
@@ -1030,7 +1058,7 @@ static int cfPersistirMigracao(void *contexto, const DadosGravacao *fileiras) {
 // passiva; a reconciliacao recebe as pastas do JSON anterior em disco.
 static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit,
                             int kitIlegivel, int forcarVersao2, const char *kitDesfixado,
-                            const DadosGravacao *adicional) {
+                            CfMigracaoLote *adiado) {
   if (fil_perfil_trancado && !fil_perfil_trancado(p)) return 0;
   CfEstado estado;
   cfSalvarEstado(&estado);
@@ -1067,6 +1095,7 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
         kitIlegivel && cfKitJaTemPinCanonico(&cfFixas[i], i, p, pastasKit, nPastasKit);
     if (substituidaPorPinCanonico) descarta[i] = 1;
     else if (!decidiu[i] && (!kitIlegivel || kitGrupoConhecido) && !preservarSemOrigem &&
+        !cfTemDestinoKit(&cfFixas[i]) &&
         cfLegadoSemOrigemFresca(&cfFixas[i], p, kitEstado, nPastasKit)) descarta[i] = 1;
     nDecididas += decidiu[i] || descarta[i];
     // As chaves de origem tem o mesmo prefixo. Libera a mais longa primeiro
@@ -1102,7 +1131,6 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
     cfRestaurarEstado(&estado);
     return 0;
   }
-  m->adicional = adicional;
   const char *antes[CF_MAX], *depois[CF_MAX];
   int ok = 0;
   for (int j = 0; j < nLegadas; j++) {
@@ -1157,6 +1185,20 @@ static int cfMigrarTrancado(int p, int temKitDisco, const ColFolder *pastasKit, 
   for (int i = 0; i < cfN; i++)
     if (cfFixas[i].id[0]) cfFixas[w++] = cfFixas[i];
   cfN = w;
+  if (adiado) {
+    adiado->n = m->n;
+    adiado->mudou = 1;
+    for (int k = 0; k < m->n; k++) {
+      snprintf(adiado->antesTxt[k], sizeof adiado->antesTxt[k], "%s", m->antes[k]);
+      snprintf(adiado->depoisTxt[k], sizeof adiado->depoisTxt[k], "%s", m->depois[k]);
+      adiado->antes[k] = adiado->antesTxt[k];
+      adiado->depois[k] = adiado->depoisTxt[k];
+    }
+    cfVersao = 2;
+    cfRev++;
+    free(m);
+    return 1;
+  }
   if (m->n) {
     if (!ovCarregar(p, &m->vistos)) goto fim;
     char temporarias[CF_MAX][OV_CHAVE];
@@ -1214,9 +1256,10 @@ fim:
   return ok;
 }
 
-int cf_migrar_legado_no_lote(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit,
-                             int kitIlegivel, const DadosGravacao *adicional) {
-  return cfMigrarTrancado(p, temKitDisco, pastasKit, nPastasKit, kitIlegivel, 1, NULL, adicional);
+int cf_preparar_migracao_no_lote(int p, int temKitDisco, const ColFolder *pastasKit, int nPastasKit,
+                                 int kitIlegivel, CfMigracaoLote *migracao) {
+  memset(migracao, 0, sizeof *migracao);
+  return cfMigrarTrancado(p, temKitDisco, pastasKit, nPastasKit, kitIlegivel, 1, NULL, migracao);
 }
 
 static int cfMigrarPassivo(void *contexto) {

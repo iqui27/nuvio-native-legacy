@@ -345,7 +345,8 @@ static void falhaAoGravar(const char *nomeTmp) {
 
 enum { APOS_RESERVAS = 71, ANTES_DA_LIMPEZA, PUBLICACAO_PARCIAL,
        DIARIO_TEMPORARIO, DIARIO_PUBLICADO, RESERVAS_ATIVAS, REMOCAO_EM_RESERVA,
-       REMOCAO_CONFIRMADA, ANTES_DE_ESCREVER, FALHA_SYNC_COMMIT, PAUSAR_THREAD_LOTE };
+       REMOCAO_CONFIRMADA, ANTES_DE_ESCREVER, FALHA_SYNC_COMMIT, PAUSAR_THREAD_LOTE,
+       COMMIT_MIGRACAO };
 static int interromperEm, reservas, publicacoes;
 static int falharSync, falhouSync, lotePausado, retomarLote, avulsosProntos;
 static int loteEioEsperado;
@@ -421,7 +422,8 @@ int testeRenomear(const char *de, const char *para) {
   int rc = rename(de, para);
   if (rc == 0 && interromperEm) {
     if ((interromperEm == REMOCAO_EM_RESERVA && terminaCom(para, "kit-home-p1.json.kit-bak")) ||
-        (interromperEm == REMOCAO_CONFIRMADA && terminaCom(para, "/.dados-lote.done")))
+        ((interromperEm == REMOCAO_CONFIRMADA || interromperEm == COMMIT_MIGRACAO) &&
+         terminaCom(para, "/.dados-lote.done")))
       raise(SIGKILL);
     if (interromperEm == FALHA_SYNC_COMMIT &&
         (terminaCom(para, "/.dados-lote.done") ||
@@ -545,6 +547,38 @@ static void interromperGravacao(int ponto) {
   assert(homekit_aplicar_json(kit) == HK_OK);
   assert(homekit_aplicar_json(novo) == HK_OK);
   puts("homekit_app: perfil consistente apos SIGKILL durante a gravacao em lote");
+}
+
+static void interromperPrimeiroCommitRemanejo(void) {
+  const char *antesKit =
+      "[{\"title\":\"Alfa\",\"folders\":[" LEGADO("Movies", "1") "," LEGADO("Series", "2") "]}]";
+  const char *trocado =
+      "[{\"title\":\"Alfa\",\"folders\":[" LEGADO("Series", "2") "," LEGADO("Movies", "1") "]}]";
+  assert(dados_gravar(arquivo, antesKit));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tMovies\n"));
+  recarregarPerfil();
+  assert(homekit_tem() && cf_precisa_migrar());
+  pid_t filho = fork();
+  assert(filho >= 0);
+  if (filho == 0) {
+    interromperEm = COMMIT_MIGRACAO;
+    homekit_aplicar_json(trocado);
+    _exit(1);
+  }
+  int status;
+  assert(waitpid(filho, &status, 0) == filho);
+  assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+  recarregarPerfil();
+  assert(homekit_tem() && cf_fixada("kit_0_1") && !cf_fixada("kit_0_0"));
+  assert(col_folder(0) && !strcmp(col_folder(0)->title, "Series"));
+  char titulo[64];
+  cf_titulo(0, titulo, sizeof titulo);
+  assert(!strcmp(titulo, "Movies"));
+  assert(homekit_aplicar_json(trocado) == HK_OK);
+  assert(cf_fixada("kit_0_1") && !cf_fixada("kit_0_0"));
+  cf_titulo(0, titulo, sizeof titulo);
+  assert(!strcmp(titulo, "Movies"));
+  puts("homekit_app: primeiro commit da migracao ja traz o remanejo atomico");
 }
 
 static void concorrerEntreProcessos(int ponto) {
@@ -2018,6 +2052,85 @@ static void falhaDeImportacaoNaoMovePinSalvo(void) {
   assert(fil_tipo(pinNovo) == FIL_TIPO_COLECAO && ov_ativa(pinNovo) && !ov_ativa(pinAntigo));
 }
 
+static void fonteEditadaNaoBloqueiaPinContaOffline(void) {
+  const char *cache = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Uma", "2")) "]";
+  const char *fresca = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Uma", "3")) "]";
+  assert(dados_gravar(arquivo, kitLegado));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tUma\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_0_0\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "ordem 1\nhero colpin_kit_0_0\n"
+      "linha colpin_kit_0_0\t1\t3\t2\t0\tUma\n"));
+  assert(colfileiras_receber_cache(cache) == 1);
+  recarregarPerfil();
+  assert(homekit_tem() && cf_precisa_migrar());
+  assert(homekit_remover());
+  assert(colfileiras_receber(fresca) == 1);
+  assert(!cf_precisa_migrar() && cf_fixada("conta:kit_0_0"));
+  assert(!strcmp(fil_hero_fonte(), "colpin_conta:kit_0_0"));
+  assert(ov_ativa("colpin_conta:kit_0_0"));
+}
+
+static void contaRenomeadaSemKitMigraPeloId(void) {
+  const char *fresca = "[" GRUPO("conta", "Conta", PASTA("kit_0_0", "Weekend", "2")) "]";
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tFavorites\n"));
+  recarregarPerfil();
+  assert(!homekit_tem() && cf_precisa_migrar());
+  assert(colfileiras_receber(fresca) == 1);
+  assert(!cf_precisa_migrar() && cf_fixada("conta:kit_0_0"));
+  verificarTexto("colfixada.txt", "#cf2\nconta:kit_0_0\tFavorites\n");
+}
+
+static void destinoKitSalvoNaoViraOrfaoEmKitAlheio(void) {
+  const char *antes =
+      "[{\"title\":\"G0\",\"folders\":[" LEGADO("Zero", "10") "]},"
+      "{\"title\":\"G1\",\"folders\":[" LEGADO("Um", "11") "]},"
+      "{\"title\":\"G2\",\"folders\":[" LEGADO("Dois zero", "12") "," LEGADO("Dois um", "13") "," LEGADO("Uma", "1") "]}]";
+  const char *movido =
+      "[{\"title\":\"G0\",\"folders\":[" LEGADO("Zero", "10") "]},"
+      "{\"title\":\"G2\",\"folders\":[" LEGADO("Dois zero", "12") "," LEGADO("Dois um", "13") "," LEGADO("Uma", "1") "]},"
+      "{\"title\":\"G1\",\"folders\":[" LEGADO("Um", "11") "]}]";
+  const char *alheio = "[" COLECAO_LEGADA(LEGADO("Alheia", "9")) "]";
+  const char *cache = "[" GRUPO("conta", "Conta", PASTA("kit_2_4", "Uma", "2")) "]";
+  assert(dados_gravar(arquivo, antes));
+  assert(dados_gravar("colfixada.txt", "kit_2_4\tUma\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_2_4\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "ordem 1\nhero colpin_kit_2_4\n"
+      "linha colpin_kit_2_4\t1\t3\t2\t0\tUma\nlinha last_added\t0\t0\t0\t0\tRecentes\n"
+      "visibilidade colpin_kit_2_4\n"));
+  assert(colfileiras_receber_cache(cache) == 1);
+  recarregarPerfil();
+  assert(homekit_tem() && cf_precisa_migrar());
+  assert(homekit_aplicar_json(movido) == HK_OK);
+  assert(cf_precisa_migrar() && ov_ativa("colpin_legado:kit_2_4"));
+  assert(dados_gravar(arquivo, "[{"));
+  recarregarPerfil();
+  assert(!homekit_tem());
+  assert(colfileiras_receber("{\"collections\":[]}") == 0);
+  assert(homekit_aplicar_json(alheio) == HK_OK);
+  assert(cf_precisa_migrar() && ov_ativa("colpin_legado:kit_2_4"));
+  char *fixadas = dados_ler("colfixada.txt");
+  assert(fixadas && strstr(fixadas, "legado:kit_2_4\tUma\n"));
+  free(fixadas);
+}
+
+static void tituloCompartilhadoNaoMesclaPinsNaRecuperacao(void) {
+  const char *substituto = "[" GRUPO("novo", "Novo", PASTA("renomeada", "Favorites", "5")) "]";
+  col_esquecer_perfil();
+  assert(dados_gravar(arquivo, "[{"));
+  assert(dados_gravar("colfixada.txt", "kit_1_1\tFavorites\nkit_2_2\tFavorites\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_kit_1_1\n"
+      "linha colpin_kit_1_1\t1\t3\t2\t0\tFavorites\n"
+      "linha colpin_kit_2_2\t0\t2\t1\t0\tFavorites\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_1_1\ncolpin_kit_2_2\n"));
+  recarregarPerfil();
+  assert(cf_n() == 2 && cf_precisa_migrar());
+  assert(colfileiras_receber("{\"collections\":[]}") == 0);
+  assert(homekit_aplicar_json(substituto) == HK_OK);
+  assert(cf_n() == 2 && cf_precisa_migrar());
+  assert(!cf_fixada("kit_0_0"));
+  assert(ov_ativa("colpin_legado:kit_1_1") && ov_ativa("colpin_legado:kit_2_2"));
+}
+
 static void preservarPinContaAposPodaAddon(void) {
   static const char contaAddon[] =
       "{\"collections\":[{\"id\":\"conta\",\"title\":\"Conta\",\"folders\":["
@@ -3034,6 +3147,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "reservar-fixadas")) falhaAoGravar("colfixada.txt.kit-bak");
   else if (argc == 2 && !strcmp(argv[1], "interromper-reserva")) interromperGravacao(APOS_RESERVAS);
   else if (argc == 2 && !strcmp(argv[1], "interromper-limpeza")) interromperGravacao(ANTES_DA_LIMPEZA);
+  else if (argc == 2 && !strcmp(argv[1], "interromper-primeiro-commit-remanejo")) interromperPrimeiroCommitRemanejo();
   else if (argc == 2 && !strcmp(argv[1], "interromper-publicacao")) interromperPublicacaoParcial();
   else if (argc == 2 && !strcmp(argv[1], "concorrer-diario")) concorrerEntreProcessos(DIARIO_PUBLICADO);
   else if (argc == 2 && !strcmp(argv[1], "concorrer-diario-tmp")) concorrerEntreProcessos(DIARIO_TEMPORARIO);
@@ -3111,6 +3225,10 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "recuperar-kit-com-pin-conta-mesmo-id")) recuperarPinKitComColisaoDePinConta();
   else if (argc == 2 && !strcmp(argv[1], "pin-exato-kit-titulo-antigo")) pinExatoKitComTituloAntigoPrevaleceAoFallback();
   else if (argc == 2 && !strcmp(argv[1], "falha-importacao-nao-move-pin")) falhaDeImportacaoNaoMovePinSalvo();
+  else if (argc == 2 && !strcmp(argv[1], "fonte-editada-pin-conta-offline")) fonteEditadaNaoBloqueiaPinContaOffline();
+  else if (argc == 2 && !strcmp(argv[1], "conta-renomeada-sem-kit-mesmo-id")) contaRenomeadaSemKitMigraPeloId();
+  else if (argc == 2 && !strcmp(argv[1], "destino-kit-salvo-nao-vira-orfao")) destinoKitSalvoNaoViraOrfaoEmKitAlheio();
+  else if (argc == 2 && !strcmp(argv[1], "titulo-compartilhado-nao-mescla-pins")) tituloCompartilhadoNaoMesclaPinsNaRecuperacao();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pin-conta-apos-poda-addon")) preservarPinContaAposPodaAddon();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pins-rollback-sobrepostos")) preservarPinsComChavesDeRollbackSobrepostas();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
