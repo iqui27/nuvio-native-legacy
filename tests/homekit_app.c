@@ -2113,6 +2113,39 @@ static void destinoKitSalvoNaoViraOrfaoEmKitAlheio(void) {
   free(fixadas);
 }
 
+static void tituloCompartilhadoComDestinoIncertoNaoMesclaPins(void) {
+  const char *alheio =
+      "[{\"title\":\"Alheio\",\"folders\":[" LEGADO("Outra", "9") "]}]";
+  const char *substituto = "[" GRUPO("novo", "Novo", PASTA("renomeada", "Favorites", "5")) "]";
+  col_esquecer_perfil();
+  assert(dados_gravar(arquivo, "[{"));
+  assert(dados_gravar("colfixada.txt", "kit_1_1\tFavorites\nkit_2_2\tFavorites\n"));
+  assert(dados_gravar("fileirasui-p1.txt", "hero colpin_kit_1_1\n"
+      "linha colpin_kit_1_1\t1\t3\t2\t0\tFavorites\n"
+      "linha colpin_kit_2_2\t0\t2\t1\t0\tFavorites\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_1_1\ncolpin_kit_2_2\n"));
+  recarregarPerfil();
+  assert(cf_n() == 2 && cf_precisa_migrar());
+  assert(colfileiras_receber("{\"collections\":[]}") == 0);
+  assert(homekit_aplicar_json(alheio) == HK_OK);
+  assert(cf_n() == 2 && cf_precisa_migrar());
+  char *fixadas = dados_ler("colfixada.txt");
+  assert(fixadas && strstr(fixadas, "#kit:-?"));
+  free(fixadas);
+
+  assert(dados_gravar(arquivo, "[{"));
+  assert(homekit_aplicar_json(substituto) == HK_OK);
+  assert(cf_n() == 2 && cf_precisa_migrar());
+  assert(!cf_fixada("kit_0_0"));
+  assert(ov_ativa("colpin_legado:kit_1_1") && ov_ativa("colpin_legado:kit_2_2"));
+  verificarTexto("colfixada.txt", "#cf2\n\t#kit:-?\nlegado:kit_1_1\tFavorites\n"
+      "\t#kit:-?\nlegado:kit_2_2\tFavorites\n");
+  verificarTexto("ocultavistos.txt", "colpin_legado:kit_1_1\ncolpin_legado:kit_2_2\n");
+  recarregarPerfil();
+  assert(cf_n() == 2 && cf_precisa_migrar());
+  assert(ov_ativa("colpin_legado:kit_1_1") && ov_ativa("colpin_legado:kit_2_2"));
+}
+
 static void tituloCompartilhadoNaoMesclaPinsNaRecuperacao(void) {
   const char *substituto = "[" GRUPO("novo", "Novo", PASTA("renomeada", "Favorites", "5")) "]";
   col_esquecer_perfil();
@@ -2580,6 +2613,57 @@ static void ocultarVistosReordenaKit(void) {
   recarregarPerfil();
   assert(ov_ativa("colpin_kit_0_0") && ov_ativa("colpin_kit_0_1"));
   puts("homekit_app: reordenar pastas preserva ocultar vistos");
+}
+
+static void ocultarVistosSeguePinPendenteReordenado(void) {
+  const char *antes =
+      "[{\"title\":\"Alfa\",\"folders\":[" LEGADO("Movies", "1") "," LEGADO("Series", "2") "]}]";
+  const char *depois =
+      "[{\"title\":\"Alfa\",\"folders\":[" LEGADO("Series", "2") "," LEGADO("Movies", "1") "]}]";
+  assert(dados_gravar(arquivo, antes));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tMovies\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_0_0\n"));
+  recarregarPerfil();
+  assert(homekit_tem() && cf_precisa_migrar());
+  assert(!ov_ativa("colpin_legado:kit_0_0") && ov_ativa("colpin_kit_0_0"));
+  const ColFolder *series = cf_buscar_pasta_qualificada("kit_0_1");
+  assert(series && series->extra && !strcmp(series->title, "Series"));
+  assert(cf_alternar(series));
+  verificarTexto("colfixada.txt", "\t#cf2\nlegado:kit_0_0\tMovies\nkit_0_1\tSeries\n");
+  assert(ov_ativa("colpin_legado:kit_0_0") && !ov_ativa("colpin_kit_0_0"));
+
+  assert(homekit_aplicar_json(depois) == HK_OK);
+  assert(!cf_precisa_migrar() && cf_fixada("kit_0_0") && cf_fixada("kit_0_1"));
+  assert(ov_ativa("colpin_kit_0_1"));
+  assert(!ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_legado:kit_0_0"));
+  verificarTexto("ocultavistos.txt", "colpin_kit_0_1\n");
+  recarregarPerfil();
+  assert(ov_ativa("colpin_kit_0_1"));
+  assert(!ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_legado:kit_0_0"));
+  verificarTexto("ocultavistos.txt", "colpin_kit_0_1\n");
+  puts("homekit_app: ocultar vistos acompanha pin pendente reordenado");
+}
+
+static void ocultarVistosPinPendenteSomeComKitRemovido(void) {
+  const char *antes =
+      "[{\"title\":\"Alfa\",\"folders\":[" LEGADO("Movies", "1") "," LEGADO("Series", "2") "]}]";
+  assert(dados_gravar(arquivo, antes));
+  assert(dados_gravar("colfixada.txt", "kit_0_0\tMovies\n"));
+  assert(dados_gravar("ocultavistos.txt", "colpin_kit_0_0\n"));
+  recarregarPerfil();
+  assert(homekit_tem() && cf_precisa_migrar());
+  const ColFolder *series = cf_buscar_pasta_qualificada("kit_0_1");
+  assert(series && series->extra && !strcmp(series->title, "Series"));
+  assert(cf_alternar(series));
+  assert(ov_ativa("colpin_legado:kit_0_0") && !ov_ativa("colpin_kit_0_0"));
+
+  assert(homekit_remover());
+  assert(!ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_legado:kit_0_0"));
+  verificarTexto("ocultavistos.txt", "");
+  recarregarPerfil();
+  assert(!ov_ativa("colpin_kit_0_0") && !ov_ativa("colpin_legado:kit_0_0"));
+  verificarTexto("ocultavistos.txt", "");
+  puts("homekit_app: ocultar vistos de pin removido nao sobra na posicao antiga");
 }
 
 static void ocultarComGravacaoBloqueada(int vistos) {
@@ -3229,6 +3313,7 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "conta-renomeada-sem-kit-mesmo-id")) contaRenomeadaSemKitMigraPeloId();
   else if (argc == 2 && !strcmp(argv[1], "destino-kit-salvo-nao-vira-orfao")) destinoKitSalvoNaoViraOrfaoEmKitAlheio();
   else if (argc == 2 && !strcmp(argv[1], "titulo-compartilhado-nao-mescla-pins")) tituloCompartilhadoNaoMesclaPinsNaRecuperacao();
+  else if (argc == 2 && !strcmp(argv[1], "titulo-compartilhado-destino-incerto")) tituloCompartilhadoComDestinoIncertoNaoMesclaPins();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pin-conta-apos-poda-addon")) preservarPinContaAposPodaAddon();
   else if (argc == 2 && !strcmp(argv[1], "preservar-pins-rollback-sobrepostos")) preservarPinsComChavesDeRollbackSobrepostas();
   else if (argc == 2 && !strcmp(argv[1], "avulsos-thread")) arquivosIndependentesNaThread();
@@ -3250,6 +3335,8 @@ int main(int argc, char **argv) {
   else if (argc == 2 && !strcmp(argv[1], "ler-apos-nul")) lerAposNul();
   else if (argc == 2 && !strcmp(argv[1], "kit-corrompido")) reimportarKitCorrompido();
   else if (argc == 2 && !strcmp(argv[1], "ocultar-vistos-reordena-kit")) ocultarVistosReordenaKit();
+  else if (argc == 2 && !strcmp(argv[1], "ocultar-vistos-pin-pendente-reordenado")) ocultarVistosSeguePinPendenteReordenado();
+  else if (argc == 2 && !strcmp(argv[1], "ocultar-vistos-pin-removido")) ocultarVistosPinPendenteSomeComKitRemovido();
   else if (argc == 2 && !strcmp(argv[1], "ocultar-fileira-bloqueada")) ocultarComGravacaoBloqueada(0);
   else if (argc == 2 && !strcmp(argv[1], "ocultar-vistos-bloqueado")) ocultarComGravacaoBloqueada(1);
   else if (argc == 2 && !strcmp(argv[1], "download-contencao")) downloadSobContencao();

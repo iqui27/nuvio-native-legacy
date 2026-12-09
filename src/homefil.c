@@ -98,42 +98,44 @@ static void ovRemover(OvEstado *v, int i) {
 }
 
 static int ovAplicarMapas(OvEstado *v, const FilRemapeamento *mapas, int n, int *mudou) {
+  for (int m = 0; m < n; m++)
+    if (!mapas[m].antes || !mapas[m].depois || mapas[m].n < 0) return 0;
   OvEstado resultado = { .perfil = v->perfil };
   for (int i = 0; i < v->n; i++) {
-    const char *chave = v->chaves[i];
-    const char *destino = chave;
-    char remapeado[OV_CHAVE];
-    const FilRemapeamento *mapa = NULL;
-    int j = -1;
-    for (int m = 0; m < n && !mapa; m++) {
-      if (!mapas[m].antes || !mapas[m].depois || mapas[m].n < 0) return 0;
-      if (!mapas[m].prefixo) {
-        for (j = 0; j < mapas[m].n; j++) if (!strcmp(chave, mapas[m].antes[j])) break;
-        if (j < mapas[m].n) mapa = &mapas[m];
-        continue;
-      }
-      size_t prefixo = strlen(mapas[m].prefixo);
-      if (strncmp(chave, mapas[m].prefixo, prefixo)) continue;
-      for (j = 0; j < mapas[m].n; j++) if (!strcmp(chave + prefixo, mapas[m].antes[j])) break;
-      mapa = &mapas[m];
-    }
-    if (mapa) {
-      if (j == mapa->n) {
-        *mudou = 1;
-        continue;
+    char atual[OV_CHAVE], remapeado[OV_CHAVE];
+    snprintf(atual, sizeof atual, "%s", v->chaves[i]);
+    int remove = 0;
+    for (int m = 0; m < n && !remove; m++) {
+      const FilRemapeamento *mapa = &mapas[m];
+      int j = -1;
+      if (!mapa->prefixo) {
+        for (j = 0; j < mapa->n; j++) if (!strcmp(atual, mapa->antes[j])) break;
+        if (j == mapa->n) continue;
+      } else {
+        size_t prefixo = strlen(mapa->prefixo);
+        if (strncmp(atual, mapa->prefixo, prefixo)) continue;
+        for (j = 0; j < mapa->n; j++) if (!strcmp(atual + prefixo, mapa->antes[j])) break;
+        if (j == mapa->n) {
+          remove = 1;
+          break;
+        }
       }
       int tam = mapa->prefixo ?
           snprintf(remapeado, sizeof remapeado, "%s%s", mapa->prefixo, mapa->depois[j]) :
           snprintf(remapeado, sizeof remapeado, "%s", mapa->depois[j]);
       if (tam < 0 || (size_t)tam >= sizeof remapeado) return 0;
-      destino = remapeado;
-      if (strcmp(chave, destino)) *mudou = 1;
+      if (strcmp(atual, remapeado)) *mudou = 1;
+      strcpy(atual, remapeado);
     }
-    if (ovIndice(&resultado, destino) >= 0) {
+    if (remove) {
       *mudou = 1;
       continue;
     }
-    snprintf(resultado.chaves[resultado.n++], OV_CHAVE, "%s", destino);
+    if (ovIndice(&resultado, atual) >= 0) {
+      *mudou = 1;
+      continue;
+    }
+    snprintf(resultado.chaves[resultado.n++], OV_CHAVE, "%s", atual);
   }
   if (resultado.n != v->n) *mudou = 1;
   *v = resultado;
@@ -896,7 +898,8 @@ static int cfKitRenomeadoUnico(const CfFixa *fixa, int indice, int p, int temKit
       (usarTitulo && !fixa->titulo[0]) || n <= 0) return 0;
   if (usarTitulo)
     for (int i = 0; i < cfN; i++) {
-      if (i == indice || !cfFixas[i].legado || cfFixas[i].destinoKit[0] ||
+      if (i == indice || !cfFixas[i].legado || cfTemDestinoKit(&cfFixas[i]) ||
+          (cfFixas[i].destinoKit[0] == '-' && cfFixas[i].fontesKit[0]) ||
           strcmp(cfFixas[i].titulo, fixa->titulo)) continue;
       return 0;
     }
