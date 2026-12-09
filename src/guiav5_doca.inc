@@ -1263,7 +1263,9 @@ static void gd_ircanal(void){
 static void gd_ilha_passo(float t,int abrindo){
   if(gv_reduzir_movimento()){gd_ilha_k=1;gd_ilha_a=anim_clamp(t,0,1);return;}
   if(abrindo){gd_ilha_k=gv_ease_expo(t);gd_ilha_a=anim_clamp((t-.35f)/.4f,0,1);}
-  else{gd_ilha_k=1-gv_ease_in(1-t);gd_ilha_a=anim_clamp((t-.5f)/.5f,0,1);}
+  /* Fechando: o conteudo esmaece recortado enquanto a forma encolhe; a forma
+   * nunca fica vazia sobre a dock que volta. */
+  else{gd_ilha_k=1-gv_ease_in(1-t);gd_ilha_a=anim_clamp(t/.5f,0,1);}
 }
 /* Back no meio da abertura: o ponto da curva de fechamento (1-ease_in) com a
  * mesma forma que a abertura (expo) tinha em t. Sem salto de posicao. */
