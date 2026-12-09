@@ -2359,6 +2359,10 @@ int dts_engine_audio(DtsEngine *e,int stream,int core,double target) {
 static int receiver_core_packets_fit(DtsEngine *e,int stream,double target) {
   int found=0, bad=0;
   int64_t target_ns=(int64_t)(target*1000000000.0);
+  /* Track changes happen while the worker has already read ahead. Rewind the
+   * demux cursor before sampling; otherwise the scan judges future packets and
+   * misses the oversized frames that playback will meet at the switch target. */
+  if(dts_engine_seek(e,target)<0) return -1;
   for(int scanned=0; scanned<2048 && found<4 && !bad; scanned++) {
     int r=read_packet(e);
     if(r<0) break;
@@ -2375,9 +2379,8 @@ static int receiver_core_packets_fit(DtsEngine *e,int stream,double target) {
     }
     av_packet_unref(e->in);
   }
-  /* The scan consumed demuxed packets without feeding the conversion chain.
-   * Seek back before deciding; the cache normally serves this second read. */
-  if(dts_engine_seek(e,target)<0) return -1;
+  /* The caller rebuilds the audio chain and performs the real target seek
+   * after this preflight; only the initial rewind is needed here. */
   return found && !bad;
 }
 int dts_engine_receiver_core(DtsEngine *e, int (*probe)(void), int core, double target) {

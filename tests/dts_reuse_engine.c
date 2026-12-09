@@ -24,7 +24,7 @@ static int probe_yes(void) { return 1; }
 static int probe_no(void) { return 0; }
 
 int main(int argc,char **argv) {
-  assert(argc==5);DtsEngine *e=dts_engine_create();assert(e);
+  assert(argc==6);DtsEngine *e=dts_engine_create();assert(e);
   dts_engine_set_http_workers(4);dts_engine_dv(e,1);
   check(e,dts_engine_open(e,argv[1],HEADERS,1,0,0));
   AVFormatContext *fmt=e->fmt;AVIOContext *io=e->io;
@@ -114,6 +114,25 @@ int main(int argc,char **argv) {
   assert(e->receiver_core && e->receiver_fit && e->passthrough && !strcmp(e->info.audio_codec,NV_DTS_CORE_PCM));
   do { assert(dts_engine_next(e,&burst)>0); } while(burst.kind!=DTS_AUDIO);
   assert(burst.stream_index==1 && burst.size==2048 && burst.pts_ns+burst.duration_ns>(int64_t)(0.5*1e9));
+  dts_engine_destroy(e);
+
+  /* A live switch happens after the worker already read ahead. The scan must
+   * rewind to the switch target before judging packets: this file is full-rate
+   * there, even though the demux cursor is already in the later half-rate part. */
+  e=dts_engine_create();dts_engine_dv(e,0);
+  check(e,dts_engine_open(e,argv[5],HEADERS,2,0,0));
+  check(e,dts_engine_receiver_core(e,probe_yes,0,0));
+  assert(e->receiver_core && !e->receiver_fit && !e->passthrough && !strcmp(e->info.audio_codec,"aac"));
+  int64_t ahead_ns=0;int read_ahead=0;
+  while(read_ahead<350 && ahead_ns<(int64_t)(2.3*1e9) && dts_engine_next(e,&burst)>0) {
+    if(burst.pts_ns>ahead_ns) ahead_ns=burst.pts_ns;
+    read_ahead++;
+  }
+  assert(ahead_ns>=(int64_t)(2.3*1e9));
+  check(e,dts_engine_audio(e,1,0,0.5));
+  assert(e->receiver_core && !e->receiver_fit && !e->passthrough && !strcmp(e->info.audio_codec,"aac"));
+  do { assert(dts_engine_next(e,&burst)>0); } while(burst.kind!=DTS_AUDIO);
+  assert(burst.stream_index==1 && burst.pts_ns+burst.duration_ns>(int64_t)(0.5*1e9));
   dts_engine_destroy(e);
   /* Combined B+C: track reuse keeps B's session audio route snapshot. */
   e=dts_engine_create();dts_engine_dv(e,1);dts_engine_audio_route(e,0,0,NV_DTS_ROUTE_NATIVE);
