@@ -430,7 +430,7 @@ static void afQuandoCurto(long long quando, char *dst, size_t tam) {
   struct tm tq, tn;
   localtime_r(&qT, &tq);
   localtime_r(&agoraT, &tn);
-  if (tq.tm_year == tn.tm_year && tq.tm_yday == tn.tm_yday) {
+  if ((tq.tm_year == tn.tm_year && tq.tm_yday == tn.tm_yday) || d < 18 * 3600) {
     int h = (int)((d + 1800) / 3600);
     if (h < 1) h = 1;
     snprintf(dst, tam, i18n("há %d h"), h);

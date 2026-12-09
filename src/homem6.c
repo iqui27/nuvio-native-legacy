@@ -235,30 +235,17 @@ void m6_cabecalho(float y, const char *titulo, const char *contador, int focado,
   // Tudo o que o cabecalho desenha e medido ANTES de desenhar qualquer coisa.
   TxtLinha t = txtTokCorta(TXT_M6_TITULO, titulo, NV_C_GLASS_FG_88, maxTit), c = { 0 }, a = { 0 };
   const int temCont = contador && contador[0], temExtra = extra && extra[0];
+  const int ehVerTudo = temCont && !strcmp(contador, i18n("Ver tudo"));
+  const int comPilula = focado && !ehVerTudo;
   if (temCont) c = txtTok(TXT_M6_CAP_FORTE, contador, focado ? NV_C_GLASS_FG : NV_C_GLASS_FG_62);
   if (temExtra) a = txtTok(TXT_M6_TITULO, extra, NV_C_GLASS_FG);
-  // Margem segura (LOTES.md, LvEx7): o cabecalho da proxima fileira entra no
-  // quadro com o TOPO da caixa ate y 1030 — e o que as pranchas mostram
-  // (Tetvd, A3hG4P, bjoPF: caixa em 1030..1064, "Top Rated" em 1037..1062).
-  // A caixa M6_CAB_H termina no maximo M6_CAB_BORDA px acima do fim da tela
-  // (teto 1064): y 1030,2 e o cabecalho que entra na rolagem nao se desenham.
-  // Cada texto conta pela base DESENHADA (baseTxt: o encaixe na grade do
-  // drawable, que em 720p desce a linha ate 0,75). Um texto de caixa mais alta
-  // que a do Pencil (Atkinson mede 38 em 720p e terminaria em 1065,5) sobe o
-  // minimo para caber (caberEmBase, ate cabSobe); o que ja cabe — Inter em
-  // 1080p e 720p, e qualquer cabecalho acima de y 1024 — fica onde estava. A
-  // pilula em foco nao sobe: um contador que nao cabe nela e recusado. Depois
-  // a guarda dura: nada se desenha se alguma base passar do teto. So o ruido
-  // da mola (M6_MARGEM_EPS) e tolerado.
   const float teto = NV_TELA_H - M6_CAB_BORDA;
   if (y + M6_CAB_H > teto + M6_MARGEM_EPS) return;
-  // Um px acima do centro: a linha de base cai onde o Pencil a pos (566..592
-  // no cabecalho em foco, 1006..1032 no seguinte).
   float ty = caberEmBase(t, y + (M6_CAB_H - (float)t.h) * 0.5f - 1.0f, teto, cabSobe(t));
   float cy = 0.0f, ay = 0.0f;
   float base = fmaxf(y + M6_CAB_H, baseTxt(t, ty));
   if (temCont) {
-    if (focado) {
+    if (comPilula) {
       cy = y + 1.5f + (31.0f - (float)c.h) * 0.5f;
       base = fmaxf(base, fmaxf(y + 1.5f + 31.0f, baseTxt(c, cy)));
     } else {
@@ -272,8 +259,7 @@ void m6_cabecalho(float y, const char *titulo, const char *contador, int focado,
   }
   if (base > teto + M6_MARGEM_EPS) return;
   if (temCont) {
-    if (focado) {
-      // Pilula do contador: 31 de altura, padding 6/16, canto direito na borda.
+    if (comPilula) {
       float pw = (float)c.w + 32.0f;
       GfxRect p = { xDir - pw, y + 1.5f, pw, 31.0f };
       corTok(p, NV_R_PILL, NV_C_FLOW00_MEDIA_LABEL_SCRIM, alfa);
@@ -652,6 +638,12 @@ static void diretor(const M6Cartao *k) {
 static void pasta(const M6Cartao *k, int redonda) {
   GfxRect r = k->r;
   float a = k->alfa, raio = redonda ? NV_R_PILL : NV_R_CARD;
+  if (redonda && k->item) {
+    if (k->arte) gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
+    else corTok(r, raio, NV_C_GLASS_TINTA, a);
+    contorno(r, raio, k->f, a);
+    return;
+  }
   corTok(r, raio, NV_C_GLASS_FG_88, a);
   if (k->logo || k->arte) {
     GLuint t = k->logo ? k->logo : k->arte;
@@ -741,6 +733,22 @@ static void q43(const M6Cartao *k) {
   if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
   veu2(r, raio, 0.30f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
   const CatItem *ci = k->item;
+  if (k->estilo == M6_PAIS_L) {
+    if (k->logo)
+      logoEm(k->logo, k->logoAsp, k->logoEscuro,
+             (GfxRect){ x, r.y + r.h - 128.0f * s, 250.0f * s, 62.0f * s }, 1, a);
+    else if (ci) {
+      TxtLinha t = txtTokCorta(TXT_M6_TITULO, ci->titulo, NV_C_GLASS_FG, tw);
+      txtEm(t, x, r.y + r.h - 94.0f * s, a);
+    }
+    if (ci) {
+      char meta[200];
+      snprintf(meta, sizeof meta, "%s%s%s", ci->genero, ci->meta[0] ? " \xc2\xb7 " : "", ci->meta);
+      txtEm(txtTokCorta(TXT_M6_LABEL, meta, NV_C_GLASS_FG_88, tw), x, r.y + r.h - 50.0f * s, a);
+    }
+    contorno(r, raio, k->f, a);
+    return;
+  }
   if (k->logo)
     logoEm(k->logo, k->logoAsp, k->logoEscuro,
            (GfxRect){ x, r.y + lerp(243.0f, 257.0f, f) * s,

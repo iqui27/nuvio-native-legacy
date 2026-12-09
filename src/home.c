@@ -905,9 +905,11 @@ static void heroTrailerMarcarTocou(const char *imdb) {
 //      home (heroAutoDesligado, zerado quando as fileiras voltam a aparecer
 //      depois de uma ausencia). Avancar continua so reiniciando os relogios 3 e 4.
 static int heroAutoDesligado;
+#ifdef NV_SHOT_HOOKS
 // Trava do harness de provas (home_teste_carrossel_parado): igual ao desligado
 // mas ninguem rearma — o reentra em render lento devolvia o carrossel.
 static int heroTesteParado;
+#endif
 static char   heroTrailerYoutubeId[16];
 static int heroTrailerSegurando(Uint32 agora);
 static int heroTrailerTocando(void);
@@ -4850,7 +4852,9 @@ static void home_atualizar_(float dt, Uint32 agora) {
     } else if (alvo < 0 && agora >= heroTrocaEm && !m6HeroParado &&
                (!focoHero || agora - heroUltTecla >= HOME_HERO_OCIO_MS) &&
                !heroAutoDesligado &&
+#ifdef NV_SHOT_HOOKS
                !heroTesteParado &&
+#endif
                // Com o trailer tocando, preparando ou ainda dentro da janela
                // finita de fonte, o carrossel espera. Se o ajuste for desligado
                // ou o prazo vencer, heroTrailerSegurando libera a rotacao no
@@ -4897,7 +4901,9 @@ static void home_atualizar_(float dt, Uint32 agora) {
       const int seg = heroTrailerSegurando(agora);
       const int tocando = heroTrailerTocando();
       if (alvo < 0 && heroDesejado < 0 && !heroAutoDesligado && janela && !m6HeroParado &&
+#ifdef NV_SHOT_HOOKS
           !heroTesteParado &&
+#endif
           (!focoHero || agora + NV_HERO_PRE_MS - heroUltTecla >= HOME_HERO_OCIO_MS) &&
           (!seg || !tocando)) {
         int total = heroNLista();
@@ -7013,12 +7019,16 @@ static void desenhaHero(Uint32 agora, float saida) {
     m6HeroTextos(ci, &h, meta, sizeof meta);
     m6HeroLinhaContinue(ci, contHero, sizeof contHero);
     if (contHero[0]) h.linhaContinue = contHero;
+    int temSocial = 0;
+    for (int si = 0; si < nFileiras; si++) {
+      if (fileiras[si].tipo == FILEIRA_SOCIAL) { temSocial = 1; break; }
+    }
     if (!m6_dinamica() && !focoHero && foco.fileira >= 0 && foco.fileira < nFileiras &&
         fileiras[foco.fileira].tipo == FILEIRA_SOCIAL) {
       m6_social_linha_hero(socHero, sizeof socHero);
       if (socHero[0]) h.linhaSocial = socHero;
-      h.semBotao = !m6_padrao();
     }
+    if (!m6_dinamica() && !m6_padrao() && temSocial) h.semBotao = 1;
     h.focoBotao = focoHero; h.alfa = aT;
     h.y = m6_dinamica() ? 36.0f + r.y : 0.0f;
     { const char *u = ci ? artehero_logo_sessao_larg(ci, 380.0f) : NULL;
@@ -9561,7 +9571,7 @@ static int m6Montar(int r, int c, float cardY, M6Estilo e, M6Cartao *k, const ch
     k->verTudoN = F->n;
     return 1;
   }
-  if (e == M6_PASTA || e == M6_REDONDO) {
+  if ((e == M6_PASTA || e == M6_REDONDO) && F->tipo == FILEIRA_CATALOGOS) {
     const ColFolder *fo = col_folder(F->folders[c]);
     if (!fo) return 1;
     k->nome = fo->title;
@@ -10883,10 +10893,12 @@ float home_scroll_y_dbg(void) { return scrollY; }
 // quadros e rearma o carrossel — o Widow's Bay que invadia o ORRNq (que so
 // aceita o Fallout da posicao inicial). A trava propria do harness ninguem
 // rearma.
+#ifdef NV_SHOT_HOOKS
 void home_teste_carrossel_parado(int parado) {
   heroTesteParado = parado ? 1 : 0;
   heroAutoDesligado = parado ? 1 : 0;
 }
+#endif
 int home_brilhos_ativos(int r, float outAlfa[4]) {
   if (outAlfa) for (int i = 0; i < 4; i++) outAlfa[i] = 0.0f;
   if (r < 0 || r >= nFileiras || r >= MAX_FIL) return 0;

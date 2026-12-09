@@ -46,9 +46,20 @@
 // e estado Saving R61Ml) sem chamada externa ao Trakt.
 static int mockTraktAtivo = 0;
 static int mockTraktEstado = 0;
+static int mockDiscoverAtivo = 0;
 int __real_trakt_ativo(void);
 int __real_trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar);
 int __real_trakt_operacao_estado(int tipo);
+#ifndef __APPLE__
+int __real_farolsinal_recomendar(void);
+int __real_recomenda_ativo(void);
+int __wrap_farolsinal_recomendar(void) {
+  return mockDiscoverAtivo ? 1 : __real_farolsinal_recomendar();
+}
+int __wrap_recomenda_ativo(void) {
+  return mockDiscoverAtivo ? 1 : __real_recomenda_ativo();
+}
+#endif
 
 int __wrap_trakt_ativo(void) {
   return mockTraktAtivo ? 1 : __real_trakt_ativo();
@@ -715,6 +726,7 @@ static int rodarLote3(const char *saidaApp) {
   // 1. iinSL, Tj2mp, R61Ml (Menu do cartao)
   mockTraktAtivo = 1;
   mockTraktEstado = 0;
+  mockDiscoverAtivo = 1;
   ajusta(HOME_LAYOUT_DINAMICA, 0, 0, 0, 1);
   col_definir_json("{\"collections\":[]}");
   montarCena(&baseDin);
@@ -734,7 +746,7 @@ static int rodarLote3(const char *saidaApp) {
   printf("[f01] iinSL after-menu-cartao-passo-1-ok-longo-abre.png foco=menu/view-details\n");
 
   // Tj2mp: desce ate Row style
-  for (int i = 0; i < 12; i++) teclaCtx(SDLK_DOWN);
+  for (int i = 0; i < 16; i++) teclaCtx(SDLK_DOWN);
   teclaCtx(SDLK_UP);
   quadros(25, NULL);
   snprintf(png, sizeof png, "%s/after-menu-cartao-passo-2-baixo-ate-row-style.png", saidaApp);
@@ -742,7 +754,7 @@ static int rodarLote3(const char *saidaApp) {
   printf("[f01] Tj2mp after-menu-cartao-passo-2-baixo-ate-row-style.png foco=menu/row-style\n");
 
   // R61Ml: sobe ate Save (indice 1) e dispara Saving (CTX_PENDENTE), validando Back ativo
-  for (int i = 0; i < 12; i++) teclaCtx(SDLK_UP);
+  for (int i = 0; i < 16; i++) teclaCtx(SDLK_UP);
   teclaCtx(SDLK_DOWN);
   quadros(10, NULL);
   teclaCtx(SDLK_RETURN);
@@ -754,6 +766,7 @@ static int rodarLote3(const char *saidaApp) {
   quadros(25, NULL);
   assert(!ctx_aberto());
   mockTraktEstado = 0;
+  mockDiscoverAtivo = 0;
   printf("[f01] R61Ml after-menu-cartao-saving-acoes-travadas-back-ativo.png foco=menu/saving\n");
 
   // 2. Yahxt: Row style Dinamica, Rich em foco
@@ -872,6 +885,18 @@ static int rodarLote3(const char *saidaApp) {
 // --- LOTE 4: 23 specs da Fileira Social M5 (+ vazio secundario + Row style) --
 static void popularFeedSintetico(int semLogoPastLives) {
   long long agora = (long long)time(NULL);
+  struct tm tmAgora;
+  time_t agoraT = (time_t)agora;
+  localtime_r(&agoraT, &tmAgora);
+  int daysBack = (tmAgora.tm_wday - 4 + 7) % 7;
+  if (daysBack < 2 || daysBack > 6) daysBack = 3;
+  struct tm tmThu = tmAgora;
+  tmThu.tm_hour = (daysBack == 2) ? 2 : 12;
+  tmThu.tm_min = 0; tmThu.tm_sec = 0;
+  tmThu.tm_mday -= daysBack;
+  time_t thuNoon = mktime(&tmThu);
+  long long dtThu = agora - (long long)thuNoon;
+  if (dtThu < 46LL * 3600LL || dtThu >= 6LL * 86400LL + 14400LL) dtThu = 3LL * 86400LL;
   SvEvento ev[18];
   memset(ev, 0, sizeof ev);
   int n = 0;
@@ -922,7 +947,10 @@ static void popularFeedSintetico(int semLogoPastLives) {
     e->episodio = dados[i].ep;
     e->pct = -1;
     e->restanteMin = dados[i].resta;
-    e->quando = agora - dados[i].dtSeg;
+    if (dados[i].dtSeg >= 90000)
+      e->quando = agora - (dtThu + (dados[i].dtSeg - 90000) / 100);
+    else
+      e->quando = agora - dados[i].dtSeg;
   }
   socialvis_definir_feed(ev, n);
 }
@@ -1362,6 +1390,10 @@ static int rodarMotion(const char *saidaApp, const char *caminhoLog) {
   quadros(20, NULL);
   assert(focarCena(&cnMod));
   quadros(20, NULL);
+  okLongoHome();
+  quadros(15, NULL);
+  fecharCtxSeAberto();
+  quadros(10, NULL);
   {
     SDL_Event e;
     memset(&e, 0, sizeof e);

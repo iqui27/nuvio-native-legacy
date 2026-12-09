@@ -501,13 +501,6 @@ static void juntar(const char *rot, int acao) {
   ops[nOps].rot = rot; ops[nOps].acao = acao; ops[nOps].tipo = 0; nOps++;
 }
 
-// O cromado do menu da Home (Tj2mp/R61Ml): divisor e os cabecalhos de secao.
-// Nao sao acoes: a navegacao os pula e aplicar() os ignora.
-static void juntarCromado(int tipo) {
-  if (nOps >= CTX_MAX) return;
-  ops[nOps].rot = NULL; ops[nOps].acao = 0; ops[nOps].tipo = tipo; nOps++;
-}
-
 // Acao e do grupo DISCOVER ("More like this", "Not for me", "Compare",
 // "Recommend") — as que o quadro 1 da prancha separa do miolo do titulo.
 static int menuTv(void);
@@ -2259,7 +2252,10 @@ static void linhaCtxAcento(GfxRect r, const char *rot, const char *icone, float 
 }
 
 static void corHomeCtx(GfxRect r, float raio, unsigned cor, float a) {
-  gfx_cor(r, raio / r.h, ((cor >> 24) & 255u) / 255.0f, ((cor >> 16) & 255u) / 255.0f,
+  if (r.w <= 0.0f || r.h <= 0.0f) return;
+  float rf = raio > 0.0f ? raio / r.h : 0.0f;
+  if (rf > 0.5f) rf = 0.5f;
+  gfx_cor(r, rf, ((cor >> 24) & 255u) / 255.0f, ((cor >> 16) & 255u) / 255.0f,
           ((cor >> 8) & 255u) / 255.0f, (cor & 255u) / 255.0f * a);
 }
 
@@ -2390,7 +2386,7 @@ static void desenhaGrade(float a) {
   if (gradeMais) {
     int total;
     gradeListaTipo(gradeLista, NULL, &total);
-    const int visible = 7;
+    const int visible = 6;
     const int ini = gradeLista >= visible ? gradeLista - visible + 1 : 0;
     for (int i = ini; i < total && i < ini + visible; ++i) {
       const char *rot = NULL;
@@ -2429,22 +2425,26 @@ static void desenhaGrade(float a) {
         float alt = i == 1 ? 56.0f : i == 2 ? 40.0f : i == 5 ? espaco : espaco;
         float larg = i == 4 ? (j == 0 ? 120.0f : 24.0f) : espaco;
         int acento = j == 0 && gradeIndice(gradeTipo) == i && ativa;
-        if (acento) gfx_cor((GfxRect){inicio, mini.y + 86 - alt, larg, alt},
-                            i == 5 ? alt * .5f : NV_R_BADGE, ar, ag, ab, .92f * a);
-        else corHomeCtx((GfxRect){inicio, mini.y + 86 - alt, larg, alt},
-                        i == 5 ? alt * .5f : NV_R_BADGE, NV_C_GLASS_FG_66, aMini * a);
+        if (acento) {
+          float rf = i == 5 ? 0.5f : (alt > 0.0f ? (float)NV_R_BADGE / alt : 0.0f);
+          if (rf > 0.5f) rf = 0.5f;
+          gfx_cor((GfxRect){inicio, mini.y + 86 - alt, larg, alt}, rf, ar, ag, ab, .92f * a);
+        } else corHomeCtx((GfxRect){inicio, mini.y + 86 - alt, larg, alt},
+                          i == 5 ? alt * .5f : NV_R_BADGE, NV_C_GLASS_FG_66, aMini * a);
         if (i == 2)
           corHomeCtx((GfxRect){inicio + 2, mini.y + 86 - 6.0f, larg - 4, 3.0f}, 0.5f, NV_C_GLASS_FG_66, aMini * .8f * a);
         inicio += larg + 6;
       }
     }
     if (!ativa) {
-      // Travada fora da Dinamica: cadeado antes do rotulo e o sufixo.
-      char rotTrav[160];
-      snprintf(rotTrav, sizeof rotTrav, "%s \xc2\xb7 %s", i18n(gradeRot[i]), i18n("só na Dinâmica"));
-      gfx_icone((GfxRect){r.x + 12, r.y + 117, 14, 14}, "aj_lock", 1, 1, 1, .45f * a);
-      TxtLinha tt = txt_linha_corta(TXT_M6_CAP_FORTE, rotTrav, 243, 242, 239, 255, r.w - 46.0f);
-      txt_desenhar_alpha(tt, r.x + 32, r.y + 116, .45f * a);
+      // Travada fora da Dinamica: cadeado antes do rotulo em 2 linhas legiveis.
+      char rot1[120];
+      snprintf(rot1, sizeof rot1, "%s \xc2\xb7", i18n(gradeRot[i]));
+      gfx_icone((GfxRect){r.x + 12, r.y + 111, 13, 13}, "aj_lock", 1, 1, 1, .50f * a);
+      TxtLinha t1 = txt_linha_corta(TXT_M6_CAP_FORTE, rot1, 243, 242, 239, 255, r.w - 42.0f);
+      txt_desenhar_alpha(t1, r.x + 30, r.y + 108, .55f * a);
+      TxtLinha t2 = txt_linha_corta(TXT_MINI, i18n("só na Dinâmica"), 243, 242, 239, 255, r.w - 42.0f);
+      txt_desenhar_alpha(t2, r.x + 30, r.y + 129, .48f * a);
     } else {
       textoHomeCtx(TXT_M6_CAP_FORTE, gradeRot[i], r.x + 14, r.y + 116, r.w - 42, a);
     }
@@ -2452,6 +2452,8 @@ static void desenhaGrade(float a) {
     if (gradeIndice(salvoTipo) == i)
       gfx_icone((GfxRect){r.x + r.w - 32, r.y + 119, 16, 16}, "check", ar, ag, ab, a);
     if (gradeFoco == i) gfx_anel(r, NV_R_CARD / r.h, NV_FOCUS_RING_W, ar, ag, ab, a);
+    else if (ativa && gradeIndice(gradeTipo) == i)
+      gfx_anel(r, NV_R_CARD / r.h, 1.5f, 1.0f, 1.0f, 1.0f, 0.72f * a);
   }
 rodape:
   corHomeCtx((GfxRect){x + pad, y + 432, w - 2 * pad, 1}, 0, NV_C_GLASS_DIVIDER, a);
@@ -2466,18 +2468,20 @@ rodape:
   }
   // aaxdQ: quando a forma salva so existe na lista, o botao a carrega no
   // rotulo — "··· More styles · Timeline" com o check no acento.
-  char maisRot[200];
-  int salvoNaLista = gradeIndice(salvoTipo) == EST_MAIS;
-  if (salvoNaLista) snprintf(maisRot, sizeof maisRot, "\xc2\xb7\xc2\xb7\xc2\xb7 %s \xc2\xb7 %s", i18n("Mais estilos"), nomeSalvo);
-  else snprintf(maisRot, sizeof maisRot, "\xc2\xb7\xc2\xb7\xc2\xb7 %s", i18n("Mais estilos"));
-  float largMais = 24.0f + (float)txt_largura(TXT_M6_CAP, maisRot) + (salvoNaLista ? 26.0f : 0.0f) + 12.0f;
-  if (largMais < 160.0f) largMais = 160.0f;
-  GfxRect mais = {x + w - pad - largMais, y + 444, largMais, 40};
-  if (gradeFoco == EST_MAIS) gfx_anel(mais, .5f, NV_FOCUS_RING_W, ar, ag, ab, a);
-  { TxtLinha tm = txt_linha_corta(TXT_M6_CAP, maisRot, 243, 242, 239, 255, largMais - 20);
-    txt_desenhar_alpha(tm, mais.x + 12, mais.y + 11, a); }
-  if (salvoNaLista)
-    gfx_icone((GfxRect){mais.x + largMais - 26, mais.y + 12, 15, 15}, "check", ar, ag, ab, a);
+  if (!gradeMais) {
+    char maisRot[200];
+    int salvoNaLista = gradeIndice(salvoTipo) == EST_MAIS;
+    if (salvoNaLista) snprintf(maisRot, sizeof maisRot, "\xc2\xb7\xc2\xb7\xc2\xb7 %s \xc2\xb7 %s", i18n("Mais estilos"), nomeSalvo);
+    else snprintf(maisRot, sizeof maisRot, "\xc2\xb7\xc2\xb7\xc2\xb7 %s", i18n("Mais estilos"));
+    float largMais = 24.0f + (float)txt_largura(TXT_M6_CAP, maisRot) + (salvoNaLista ? 26.0f : 0.0f) + 12.0f;
+    if (largMais < 160.0f) largMais = 160.0f;
+    GfxRect mais = {x + w - pad - largMais, y + 444, largMais, 40};
+    if (gradeFoco == EST_MAIS) gfx_anel(mais, .5f, NV_FOCUS_RING_W, ar, ag, ab, a);
+    { TxtLinha tm = txt_linha_corta(TXT_M6_CAP, maisRot, 243, 242, 239, 255, largMais - 20);
+      txt_desenhar_alpha(tm, mais.x + 12, mais.y + 11, a); }
+    if (salvoNaLista)
+      gfx_icone((GfxRect){mais.x + largMais - 26, mais.y + 12, 15, 15}, "check", ar, ag, ab, a);
+  }
 }
 
 static void desenhaEstilos(float a) {

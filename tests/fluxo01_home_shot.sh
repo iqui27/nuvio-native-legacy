@@ -89,14 +89,14 @@ if [ -z "$bin" ]; then
     Darwin)
       libs=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL)
       incs=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
-      defs=()
+      defs=(-DNV_SHOT_HOOKS)
       wraps=()
       ;;
     *)
       libs=($(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2 egl zlib) -lm -lpthread -ldl)
       incs=($(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2 egl zlib))
-      defs=(-DNV_LINUX_DESKTOP)
-      wraps=(-Wl,--wrap=trakt_ativo -Wl,--wrap=trakt_watchlist_tipo -Wl,--wrap=trakt_operacao_estado)
+      defs=(-DNV_LINUX_DESKTOP -DNV_SHOT_HOOKS)
+      wraps=(-Wl,--wrap=trakt_ativo -Wl,--wrap=trakt_watchlist_tipo -Wl,--wrap=trakt_operacao_estado -Wl,--wrap=farolsinal_recomendar -Wl,--wrap=recomenda_ativo)
       ;;
   esac
   jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
