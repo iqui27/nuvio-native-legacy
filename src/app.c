@@ -6040,7 +6040,7 @@ static void abrirExplorarSelo(int seloTipo, const char *seloFio, int32_t seloId)
 static int relogioCabe(void);
 static int relogioCamadaAberta(void);
 static struct {
-  int ativo, okArmado, azulArmado, detalhe, colecao, mobile;
+  int ativo, okArmado, azulArmado, soAviso, detalhe, colecao, mobile;
   SDL_Keycode devolverTecla;
   Tela tela;
   NvPerfilSessao sessao;
@@ -6060,28 +6060,41 @@ static int relogioFocoMobile(void) {
 static int shotSessaoPronta;
 void app_shot_sessao_pronta(void) { shotSessaoPronta = 1; homePronta = 1; }
 #endif
-static int relogioFocoPermitido(void) {
+// A PILULA LIVRE: sessao pronta e nenhuma camada por cima. Vale para o aviso
+// interativo nela, com o relogio ligado ou nao em Ajustes.
+static int ilhaPilulaLivre(void) {
   int sessaoPronta = mnAppPronto();
 #ifdef NV_SHOT_HOOKS
   sessaoPronta = sessaoPronta || shotSessaoPronta;
 #endif
-  if (!ajustes_relogio_ligado() || !relogioCabe() || !sessaoPronta ||
-      tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
-      player_aberto() || player_mini_ativo() || menu_aberto() ||
-      spainel_aberto() || central_aberta() || ilha_modal_aberto() ||
-      registro_aberto() || registro_envio_aberto() || estatvivo_aberto() ||
-      spot_aberto() || teclado_aberto() || celb_aberto() || avisos_aberto() ||
-      ctx_aberto() || faixas_aberta() || episodios_aberto() ||
-      stream_folha_aberta() || guia_overlay_aberta() || relogioCamadaAberta()) return 0;
+  return relogioCabe() && sessaoPronta &&
+      tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL &&
+      !player_aberto() && !player_mini_ativo() && !menu_aberto() &&
+      !spainel_aberto() && !central_aberta() && !ilha_modal_aberto() &&
+      !registro_aberto() && !registro_envio_aberto() && !estatvivo_aberto() &&
+      !spot_aberto() && !teclado_aberto() && !celb_aberto() && !avisos_aberto() &&
+      !ctx_aberto() && !faixas_aberta() && !episodios_aberto() &&
+      !stream_folha_aberta() && !guia_overlay_aberta() && !relogioCamadaAberta();
+}
+static int relogioFocoPermitido(void) {
+  if (!ajustes_relogio_ligado() || !ilhaPilulaLivre()) return 0;
   if (detail_aberto()) return detail_relogio_navegavel();
   if (tela == TELA_AJUSTES) return ajustes_relogio_navegavel();
   if (tela == TELA_BUSCA) return busca_relogio_navegavel();
   if (tela == TELA_AGENDA && agendaui_menu_aberto()) return 0;
   return 1;
 }
+// AZUL/CH+ NUM AVISO INTERATIVO SEM O FOCO NO RELOGIO (relogio desligado em
+// Ajustes, ou pagina em que ele nao recebe foco): o aviso na pilula livre
+// atende o mesmo toque curto.
+static int ilhaAvisoAtende(void) {
+  return ilha_ok_aviso() && ilhaPilulaLivre() &&
+      !(tela == TELA_AGENDA && agendaui_menu_aberto());
+}
 static void relogioFocoLimpar(void) {
   relogioFoco.ativo = 0;
   relogioFoco.azulArmado = 0;
+  relogioFoco.soAviso = 0;
   ilha_relogio_focar(0);
   // Um OK ja pressionado continua nosso ate soltar, mesmo se outra camada
   // aparecer: a soltura nao pode confirmar uma escolha nessa nova camada.
@@ -6157,9 +6170,11 @@ static int relogioFocoEvento(const SDL_Event *e) {
              : e->key.keysym.scancode == NV_SCANCODE_CH_UP ? NV_SCANCODE_CH_UP : 0;
     if (azul && relogioFoco.azulArmado) {
       if (e->type == SDL_KEYUP && azul == relogioFoco.azulArmado) {
-        int acionar = relogioFoco.ativo && relogioFocoPermitido();
+        int acionar = relogioFoco.soAviso ? ilhaAvisoAtende()
+                    : relogioFoco.ativo && relogioFocoPermitido();
         int acaoIlha = acionar ? ilha_ok_soltar() : ILHA_OK_CONSUMIDO;
         relogioFoco.azulArmado = 0;
+        relogioFoco.soAviso = 0;
         if (!acionar || ilha_modal_aberto() || acaoIlha != ILHA_OK_CONSUMIDO)
           relogioFocoLimpar();
         if (acionar) relogioFocoAcionar(acaoIlha);
@@ -6182,6 +6197,12 @@ static int relogioFocoEvento(const SDL_Event *e) {
   if (k == relogioFoco.devolverTecla && relogioFoco.devolverTecla) {
     if (e->type == SDL_KEYUP) relogioFoco.devolverTecla = 0;
     return 1;
+  }
+  // Toque so do aviso (sem foco no relogio): outra tecla no meio cancela o
+  // gesto e segue para a pagina, que continua dona da navegacao.
+  if (relogioFoco.soAviso && e->type == SDL_KEYDOWN) {
+    relogioFoco.azulArmado = relogioFoco.soAviso = 0;
+    ilha_ok_cancelar();
   }
   if (!relogioFoco.ativo) return 0;
   if (ok) {
@@ -6422,13 +6443,18 @@ void app_evento(const SDL_Event *e) {
   if (layout_tv_ativo() && e->type == SDL_KEYDOWN && !e->key.repeat &&
       (e->key.keysym.sym == SDLK_s || e->key.keysym.sym == SDLK_PAGEUP ||
        e->key.keysym.scancode == NV_SCANCODE_BLUE || e->key.keysym.scancode == NV_SCANCODE_CH_UP) &&
-      ilha_ok_tem_acao() && relogioFocoPedir(1)) {
+      ilha_ok_tem_acao()) {
     // Mesmo gesto do OK no relogio: armado aqui, solto no KEYUP por
-    // relogioFocoEvento — um toque curto abre o modal/aciona o aviso.
-    relogioFoco.azulArmado = e->key.keysym.sym == SDLK_s || e->key.keysym.sym == SDLK_PAGEUP
-                           ? (int)e->key.keysym.sym : e->key.keysym.scancode;
-    ilha_ok_armar();
-    return;
+    // relogioFocoEvento — um toque curto abre o modal/aciona o aviso. Sem o
+    // foco no relogio (desligado em Ajustes), so o aviso interativo atende.
+    int soAviso = !relogioFocoPedir(1);
+    if (!soAviso || ilhaAvisoAtende()) {
+      relogioFoco.azulArmado = e->key.keysym.sym == SDLK_s || e->key.keysym.sym == SDLK_PAGEUP
+                             ? (int)e->key.keysym.sym : e->key.keysym.scancode;
+      relogioFoco.soAviso = soAviso;
+      ilha_ok_armar();
+      return;
+    }
   }
   // A CENTRAL DE AVISOS vem logo depois do painel de log: com o toast na tela
   // AZUL/CH+ abrem a lista, e com a lista aberta ela come o teclado. Fora

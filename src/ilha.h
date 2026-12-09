@@ -217,6 +217,9 @@ int  ilha_relogio_focado(void);
 // O roteador da página cuida da posse da tecla e da validade do contexto.
 enum { ILHA_OK_CONSUMIDO, ILHA_OK_CENTRAL, ILHA_OK_SALVOS };
 int  ilha_ok_tem_acao(void);
+// 1 = o alvo do OK e um aviso interativo na pilula (modal, acao ou cartao):
+// atende AZUL/CH+ mesmo com o relogio desligado em Ajustes.
+int  ilha_ok_aviso(void);
 void ilha_ok_armar(void);
 int  ilha_ok_soltar(void);
 void ilha_ok_cancelar(void);

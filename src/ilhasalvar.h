@@ -24,8 +24,9 @@
 #include <SDL2/SDL.h>
 
 // A PRIMEIRA vez: devolve 1 = a pergunta esta na ilha e este salvar FICA
-// ADIAMENTO — quem chamou desiste agora (nao grava nada); a resposta (ou o
-// Voltar, que mantem o padrao) grava o titulo por ilhasalvar_executar. 0 =
+// ADIADO — quem chamou desiste agora (nao grava nada). A lista local ja recebe
+// o titulo aqui (sobrevive a sair do app sem responder); a resposta (ou o
+// Voltar, que mantem o padrao) grava o resto por ilhasalvar_executar. 0 =
 // pode salvar ja. So pergunta ao ENTRAR na lista; tirar nunca pergunta.
 int  ilhasalvar_perguntar(const CatItem *ci, int entrar);
 

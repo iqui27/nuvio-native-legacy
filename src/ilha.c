@@ -463,7 +463,10 @@ int ilha_atividade_expansivel(void) { return atvDetalhes[0] && atvVisto && SDL_G
 
 void ilha_relogio_visivel(int visivel) {
   relogioQuer = visivel;
-  if (!visivel) ilha_relogio_focar(0);
+  if (visivel) return;
+  relogioFocado = 0;
+  // O AVISO NAO DEPENDE DO RELOGIO: o toque armado nele segue ate o KEYUP.
+  if (okPilula.alvo != OK_AVISO) ilha_ok_cancelar();
 }
 static void desenharFocoRelogio(GfxRect r, float raio, float alpha) {
   if (!relogioFocado || !relogioQuer || modalT > 0.0f || corpoT > 0.0f) return;
@@ -668,18 +671,21 @@ int ilha_ponto_abrir(const char *chave, const IlhaModal *modal) {
 
 static int avisoInterativo(void) {
   int q = cur.cartao - 1;
-  return cur.temModal || cur.acao || (q >= 0 && q < ILHA_N_CARTOES && temCartao[q]);
+  return cur.temModal || cur.acao || (relogioQuer && q >= 0 && q < ILHA_N_CARTOES && temCartao[q]);
 }
 
+// O ajuste do relogio vale para o relogio em repouso e os cartoes dele; o
+// aviso na pilula aparece (e atende) com ele desligado tambem.
 static int alvoOk(void) {
   Uint32 agora = SDL_GetTicks();
-  if (!relogioQuer || modalAberto || coberta || !ultDesenho ||
+  if (modalAberto || coberta || !ultDesenho ||
       A <= 0.5f || modalT > 0.01f || corpoT > 0.01f) return OK_NADA;
   if (temCur) {
     if (!curAte || (Sint32)(agora - curAte) >= 0 || mostra != M_AVISO || cur.revisao != mostraA.revisao)
       return OK_NADA;
     return avisoInterativo() || ilha_tecla_central() ? OK_AVISO : OK_NADA;
   }
+  if (!relogioQuer) return OK_NADA;
   if (atividadeViva(agora))
     return mostra == M_ATIVIDADE && ilha_atividade_expansivel() ? OK_ATIVIDADE : OK_NADA;
   if (mostra == M_CARTAO) {
@@ -696,6 +702,8 @@ int ilha_ok_tem_acao(void) {
   return alvo == OK_CARTAO || alvo == OK_ATIVIDADE || alvo == OK_PONTO ||
          (alvo == OK_AVISO && avisoInterativo());
 }
+
+int ilha_ok_aviso(void) { return alvoOk() == OK_AVISO && avisoInterativo(); }
 
 void ilha_ok_armar(void) {
   ilha_ok_cancelar();
@@ -2352,7 +2360,8 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   if (temCur && curAte && !coberta && (Sint32)(agora - curAte) >= 0) { proximo(); vezNaTela(agora, antes); }
   // Aviso que pediu `abrir`: a pilula cresce ate o modal no primeiro quadro.
   if (!layout_tv_ativo() && temCur && cur.abrir && curAte) { cur.abrir = 0; abrirDoAviso(); }
-  if (!relogioQuer || (okPilula.alvo != OK_AVISO && okPilula.alvo != OK_ATIVIDADE && atividadeViva(agora)))
+  if ((!relogioQuer && okPilula.alvo != OK_AVISO) ||
+      (okPilula.alvo != OK_AVISO && okPilula.alvo != OK_ATIVIDADE && atividadeViva(agora)))
     ilha_ok_cancelar();
   atualizarHora();
 

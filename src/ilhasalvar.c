@@ -143,6 +143,12 @@ int ilhasalvar_perguntar(const CatItem *ci, int entrar) {
   pendenteEntrar = entrar;
   perguntaAberta = 1;
   perguntaDesde = SDL_GetTicks();
+  // A LISTA LOCAL RECEBE O TITULO JA. Na TV a pergunta espera o OK na pilula
+  // (os modais so abrem com OK) e pode ficar ate 60 s sem resposta: sair do
+  // app nesse meio perdia o "+". Toda resposta grava a lista local (gravarLista),
+  // entao isto nao antecipa escolha nenhuma — o destino remoto e a animacao
+  // seguem para a resposta, e a regravacao local dela nao duplica (salvos.c).
+  salvos_definir(ci, entrar);
   printf("[ilhasalvar] primeira vez: pergunta na ilha (%d opcoes)\n", nOpcao);
   return 1;
 }
