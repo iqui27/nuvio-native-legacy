@@ -99,6 +99,20 @@ static void sidebar(void) {
       }
     }
   }
+  layout_modo_definir(0);
+  layout_tela_definir(1920, 1080);
+  gfx_tamanho_alvo(1920, 1080);
+  modo = MODO_LISTAS; temAberta = 1; aberta.fonte = LST_NUVIO;
+  nCelulas = 4; foco.fileira = 0; foco.coluna = acaoSel = 1;
+  focoOrigem = focoPainel = focoCont = estadoFoco = focoBotaoOrig = 0;
+  navigationCount = 0;
+  navigationTarget(384, 168, 216, 56, ponteiroAcao, NULL, 1, 0);
+  navigationTarget(595, 270, 220, 330, ponteiroCelula, NULL, 2, 0);
+  key(SDL_KEYDOWN, SDLK_RIGHT);
+  assert(foco.fileira == 0 && foco.coluna == 1);
+  key(SDL_KEYDOWN, SDLK_DOWN);
+  assert(foco.fileira == 1 && foco.coluna == 0);
+  puts("Listas Nuvio: limite da faixa de ações e retorno à grade: PASS");
   txt_encerrar(); gfx_encerrar();
   SDL_GL_DeleteContext(context); SDL_DestroyWindow(window); SDL_Quit();
 }

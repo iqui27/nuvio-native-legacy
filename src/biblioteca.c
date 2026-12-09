@@ -5133,6 +5133,9 @@ static int navigationMove(SDL_Keycode key) {
   if(key!=SDLK_UP && key!=SDLK_DOWN && key!=SDLK_LEFT && key!=SDLK_RIGHT)return 0;
   // Header and source rows own their arrows in both Library and Lists.
   if (!temAberta && (modo == MODO_LISTAS || focoOrigem || foco.fileira < BIB_FIL_GRADE)) return 0;
+  // Na faixa de ações da lista Nuvio, Direita não cai num cartaz quando
+  // não há mais ação disponível. Baixo é a passagem explícita para a grade.
+  if (listaNuvioAbertaTv() && foco.fileira == 0 && !estadoFoco) return 0;
   // Grid rows own vertical movement even when the previous row is clipped.
   if((key==SDLK_UP || key==SDLK_DOWN) && !focoOrigem && !focoPainel &&
      !focoCont && !estadoFoco && foco.fileira>=gradeIni())return 0;
