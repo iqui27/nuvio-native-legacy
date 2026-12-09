@@ -60,7 +60,9 @@ enum {
   JF_ERR_ENTRADA = -7,     // bad URL/argument, refused before any I/O
   JF_ERR_EXPIRADO = -8,    // Quick Connect code unknown/expired (404)
   JF_ERR_QC_DESLIGADO = -9,// Quick Connect disabled on the server
-  JF_ERR_OUTRO_SERVIDOR = -10 // item id belongs to another server
+  JF_ERR_OUTRO_SERVIDOR = -10, // item id belongs to another server
+  JF_ERR_FEATURE = -11,      // server did not advertise a supported version
+  JF_ERR_LIMITE = -12        // 429, optional Retry-After in seconds
 };
 
 // Backend used to build the device profile. Declared conservatively from what
@@ -90,6 +92,19 @@ enum { JF_TIPO_JELLYFIN = 0, JF_TIPO_EMBY = 1 };
 // Selected library IDs: JF_FIL_MAX ids of up to 32 chars, '\n' after each.
 #define JF_SELECAO_MAX (32 * 33 + 1)
 
+typedef enum {
+  JF_AIO_USERS, JF_AIO_HISTORY, JF_AIO_PLAYED_UP_TO, JF_AIO_DROPPED,
+  JF_AIO_REFRESH_VERSIONS, JF_AIO_VERSIONS, JF_AIO_GENRE_REQUIRED,
+  JF_AIO_FILLERS, JF_AIO_PARTIES, JF_AIO_REPORTS, JF_AIO_FEATURES
+} JfAioFeature;
+
+typedef struct {
+  char logo[512], configureUrl[512];
+  int pinSignIn, personal, conhecido;
+  struct { char tag[48], channel[24], commit[64]; } version;
+  unsigned features[JF_AIO_FEATURES];
+} JfAio;
+
 // One connection: everything needed to talk to the server as one user.
 typedef struct {
   int  tipo;               // JF_TIPO_*
@@ -106,30 +121,54 @@ typedef struct {
   char connectUser[64], connectKey[128]; // Emby exchange credentials, never logged
   char dispositivoId[80];  // per device + profile (Jellyfin binds tokens to it)
   char dispositivoNome[48];
+  JfAio aio;                // live /System/Info/Public snapshot
+  char aioUsuarioLegado[40]; // which user owns the pre-switch disk journal
 } JfConta;
 
 typedef struct {
   char id[40];
   char nome[96];
   char tipo[16];           // "movie" | "series" (from CollectionType)
+  int genreRequired;
 } JfBiblioteca;
 
+typedef struct { char id[40], nome[128]; } JfGenero;
+typedef CatServidorUserData JfUserData;
+
+enum { JF_AIO_NENHUM, JF_AIO_PIN, JF_AIO_SENHA, JF_AIO_SENHA_PIN };
+typedef struct {
+  char id[40], nome[96], avatar[512];
+  int hidden, needs;
+} JfAioUsuario;
+
 #define JF_FONTES_MAX 8
+typedef struct {
+  char id[128];             // stable id across PlaybackInfo listings
+  char nome[160], descricao[512], bingeGroup[128];
+} JfFonte;
+
 typedef struct {
   char itemId[40];
   char fonteId[64];        // MediaSourceId (Emby: "mediasource_<n>")
   char sessaoId[64];       // PlaySessionId
   int  metodo;             // JF_METODO_*
+  JfFonte versao;
   char url[2048 + JF_TOKEN_MAX]; // absolute, may carry api_key: never log
+  char urlFinal[2048 + JF_TOKEN_MAX]; // optional resolved URL, same session and source id
 } JfSessaoPlay;
 enum { JF_METODO_DIRETO = 0, JF_METODO_STREAM, JF_METODO_TRANSCODE };
 const char *jellyfin_metodo_nome(int metodo);   // DirectPlay/DirectStream/Transcode
 
 typedef struct {
-  int n;
+  int n, mais;
   JfSessaoPlay sessao[JF_FONTES_MAX];
   Stream fonte[JF_FONTES_MAX];
 } JfPlayback;
+
+typedef struct {
+  int fresh, refresh, inicio; // offset in playable outputs
+  const char *fonteId;        // technical MediaSourceId, from a previous listing
+} JfPlaybackOpcoes;
 
 // ------------------------------------------------- blocking protocol layer
 // Pure request/parse functions over an explicit JfConta, used by the worker
@@ -142,6 +181,19 @@ const char *jf_prefixo(const JfConta *c);   // "" Jellyfin, "/emby" Emby
 const char *jf_tipo_nome(int tipo);         // "Jellyfin" / "Emby"
 void jf_cabecalho_auth(const JfConta *c, char *dst, size_t tam);
 int jf_publico(const char *base, RedeJob *job, JfConta *c);
+int jf_aio_tem(const JfConta *c, JfAioFeature feature);
+void jf_ler_aio(const char *corpo, size_t n, JfAio *out);
+int jf_ler_aio_usuarios(const JfConta *, const char *, size_t, JfAioUsuario *, int max);
+int jf_aio_usuarios(const JfConta *, RedeJob *, JfAioUsuario *, int max);
+// `out` is a separate snapshot. `senha` is a mutable NUL-terminated string
+// (empty for a user without a secret), wiped on every path.
+int jf_aio_token(const JfConta *, RedeJob *, const char *id, char *senha, JfConta *out, int *retryAfter);
+// Blocking, with generation checks before publishing into the active profile.
+int jf_aio_trocar_usuario(int emby, const char *id, char *senha, int *retryAfter);
+// Mutations take a private item id bound to the server tag in `c`.
+int jf_aio_played_up_to(const JfConta *, RedeJob *, const char *episodio);
+int jf_aio_dropped(const JfConta *, RedeJob *, const char *serie, int dropped);
+void jf_ler_user_data(const char *, size_t, JfUserData *);
 int jf_qc_habilitado(const JfConta *c, RedeJob *job);
 int jf_qc_iniciar(const JfConta *c, RedeJob *job, char *segredo, size_t ns,
                   char *codigo, size_t nc);
@@ -151,6 +203,9 @@ int jf_qc_autenticar(JfConta *c, RedeJob *job, const char *segredo);
 // Wipes `senha` (and the request body copy) before returning, success or not.
 int jf_autenticar_senha(JfConta *c, RedeJob *job, const char *usuario, char *senha);
 int jf_bibliotecas(const JfConta *c, RedeJob *job, JfBiblioteca *out, int max);
+int jf_generos(const JfConta *, RedeJob *, const char *biblioteca, JfGenero *, int max);
+int jf_itens_filtrar(const JfConta *, RedeJob *, const JfBiblioteca *, const char *genero,
+                     const char *busca, int inicio, int limite, CatItem *, int max, int *total);
 // Items fetched per library row so all rows together stay within JF_ITENS_MAX.
 int jf_por_fileira(int nBibliotecas);
 // Items of one library, newest first. *total = TotalRecordCount (paging).
@@ -177,6 +232,10 @@ int jf_ler_detalhe(const JfConta *c, const char *corpo, size_t n, CatItem *out);
 int jf_ler_episodios(const JfConta *c, const char *corpo, size_t n, CatEp *out, int max);
 int jf_ler_playbackinfo(const JfConta *c, const char *itemLimpo, const char *corpo, size_t n,
                         JfPlayback *out);
+int jf_playbackinfo_ex(const JfConta *, RedeJob *, const char *itemId, JfBackend,
+                       const JfPlaybackOpcoes *, JfPlayback *);
+int jf_aio_resolver_fonte(const JfConta *, RedeJob *, JfBackend,
+                          const JfSessaoPlay *selecionada, JfSessaoPlay *out);
 // Server-indexed text subtitles, delivered through the server extraction endpoint.
 int jf_ler_legendas(const JfConta *c, const char *item, const char *fonte,
                     const char *corpo, size_t n, Legenda *out, int max);

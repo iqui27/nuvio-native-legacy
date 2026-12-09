@@ -3,8 +3,8 @@
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const source = fs.readFileSync('src/rede.c', 'utf8');
-const iniciar = source.match(/EM_JS\(int, nv_http_iniciar_assinc,[\s\S]*?, \{([\s\S]*?)\n\}\);/)[1].replace(/\\\\/g,'\\');
-const colher = source.match(/EM_JS\(char \*, nv_http_colher_assinc,[\s\S]*?, \{([\s\S]*?)\n\}\);/)[1];
+const iniciar = source.match(/EM_JS\(int, nv_http_iniciar_bruto,[\s\S]*?, \{([\s\S]*?)\n\}\);/)[1].replace(/\\\\/g,'\\');
+const colher = source.match(/EM_JS\(char \*, nv_http_colher_bruto,[\s\S]*?, \{([\s\S]*?)\n\}\);/)[1];
 
 function make(resposta) {
   const ints = new Int32Array(32), bytes = new Uint8Array(256);
@@ -31,6 +31,9 @@ function make(resposta) {
   assert.equal(result.mime,'video/mp4');
   assert.equal(ints[1],200); assert.equal(ints[5],9); assert.equal(headers.Range,'bytes=0-63');
   assert.equal(reads,0);
+  const nzb = await make({status:200,url:'https://bridge.example/download',h:{'content-type':'Application/X-NZB; charset=UTF-8'}});
+  assert.equal(nzb.result.mime,'application/x-nzb');
+  assert.equal(nzb.reads,0);
   for (const status of [0,403,404,500]) {
     const r = await make({status,url:'https://media.example/denied'});
     assert.equal(r.value,0); assert.equal(r.result.final,'');

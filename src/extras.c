@@ -54,7 +54,17 @@ static int  notaTrakt, votosTrakt;
 static int  notas[EX_NFONTES];
 static char mdbChave[80];
 static char mdbChavePacote[80];
+static pthread_mutex_t mdbChaveTrava = PTHREAD_MUTEX_INITIALIZER;
 static char dirArteEx[512];
+
+static void limparChaveLocal(void *p, size_t n) {
+  volatile unsigned char *v = p;
+  while (n--) *v++ = 0;
+}
+
+// Weak fallback for tests that compile extras.c without listas.c;
+// in the app and tests with listas.c, src/listas.c provides the strong symbol.
+__attribute__((weak, noinline)) void lst_invalidar_mdblist(void) {}
 
 // Nome do provedor na api do mdbList E nome do arquivo de marca em art/marcas.
 // A ordem e a do enum, que e a do renderExternalRatingsRow do web.
@@ -92,35 +102,65 @@ int extras_fonte_percentual(int fonte) {
 }
 
 void extras_definir_chave(const char *chave) {
-  if (!chave || !*chave) return;
-  snprintf(mdbChave, sizeof mdbChave, "%s", chave);
-  printf("[extras] mdblist: chave da conta\n");
-  fflush(stdout);
+  char nova[sizeof mdbChave];
+  int mudou;
+  if (!chave) return;
+  pthread_mutex_lock(&mdbChaveTrava);
+  snprintf(nova, sizeof nova, "%s", *chave ? chave : mdbChavePacote);
+  mudou = strcmp(mdbChave, nova) != 0;
+  if (mudou) snprintf(mdbChave, sizeof mdbChave, "%s", nova);
+  pthread_mutex_unlock(&mdbChaveTrava);
+  limparChaveLocal(nova, sizeof nova);
+  if (*chave) {
+    printf("[extras] mdblist: chave da conta\n");
+    fflush(stdout);
+  }
+  if (mudou) lst_invalidar_mdblist();
 }
 
-int extras_mdblist_tem_chave(void) { return mdbChave[0] != 0; }
+int extras_mdblist_tem_chave(void) {
+  int tem;
+  pthread_mutex_lock(&mdbChaveTrava);
+  tem = mdbChave[0] != 0;
+  pthread_mutex_unlock(&mdbChaveTrava);
+  return tem;
+}
 
 int extras_mdblist_chave(char *dst, unsigned n) {
+  int tem = 0;
   if (!dst || !n) return 0;
-  if (!mdbChave[0]) { dst[0] = 0; return 0; }
-  snprintf(dst, n, "%s", mdbChave);
-  return 1;
+  pthread_mutex_lock(&mdbChaveTrava);
+  if (!mdbChave[0]) dst[0] = 0;
+  else {
+    snprintf(dst, n, "%s", mdbChave);
+    tem = 1;
+  }
+  pthread_mutex_unlock(&mdbChaveTrava);
+  return tem;
 }
 
 void extras_carregar(const char *dirArte) {
-  char caminho[600];
+  char caminho[600], lida[sizeof mdbChave];
   FILE *f;
+  int mudou;
+  lida[0] = 0;
   snprintf(dirArteEx, sizeof dirArteEx, "%s", dirArte ? dirArte : ".");
   snprintf(caminho, sizeof caminho, "%s/mdblist.txt", dirArte ? dirArte : ".");
   f = fopen(caminho, "r");
   if (!f) { printf("[extras] mdblist ausente\n"); fflush(stdout); return; }
-  if (fgets(mdbChave, sizeof mdbChave, f)) {
-    char *fim = mdbChave + strlen(mdbChave);
-    while (fim > mdbChave && (fim[-1] == '\n' || fim[-1] == '\r')) *--fim = 0;
+  if (fgets(lida, sizeof lida, f)) {
+    char *fim = lida + strlen(lida);
+    while (fim > lida && (fim[-1] == '\n' || fim[-1] == '\r')) *--fim = 0;
   }
   fclose(f);
-  snprintf(mdbChavePacote, sizeof mdbChavePacote, "%s", mdbChave);
-  printf("[extras] mdblist %s\n", mdbChave[0] ? "ok" : "vazio"); fflush(stdout);
+  pthread_mutex_lock(&mdbChaveTrava);
+  mudou = strcmp(mdbChave, lida) != 0;
+  snprintf(mdbChavePacote, sizeof mdbChavePacote, "%s", lida);
+  if (mudou) snprintf(mdbChave, sizeof mdbChave, "%s", lida);
+  pthread_mutex_unlock(&mdbChaveTrava);
+  printf("[extras] mdblist %s\n", lida[0] ? "ok" : "vazio"); fflush(stdout);
+  limparChaveLocal(lida, sizeof lida);
+  if (mudou) lst_invalidar_mdblist();
 }
 
 int extras_nota(int fonte) {
@@ -710,19 +750,6 @@ static int fonteDe(const char *fonte) {
   return -1;
 }
 
-static void amostraCorpo(const char *corpo, char *dst, unsigned tam) {
-  unsigned i, n = 0;
-  if (!dst || !tam) return;
-  dst[0] = 0;
-  if (!corpo) return;
-  for (i = 0; corpo[i] && n + 1 < tam && n < 120; i++) {
-    unsigned char c = (unsigned char)corpo[i];
-    if (c == '\n' || c == '\r' || c == '\t') c = ' ';
-    dst[n++] = (char)c;
-  }
-  dst[n] = 0;
-}
-
 static int publicarMdbNota(const char *id, int fonte, int cru, long tmdbId,
                            int serie) {
   if (fonte < 0 || fonte >= EX_NFONTES || cru <= 0) return 0;
@@ -740,13 +767,16 @@ static int publicarMdbNota(const char *id, int fonte, int cru, long tmdbId,
 
 static int mdblistPostProvedor(const char *id, int fonte, long tmdbId, int serie) {
   const char *cabJ[2] = { "content-type: application/json", NULL };
-  char u[300], corpoPost[80], *rp;
+  char u[300], corpoPost[80], chaveMdb[sizeof mdbChave], *rp;
   double v;
+  if (!extras_mdblist_chave(chaveMdb, sizeof chaveMdb)) return 0;
   snprintf(corpoPost, sizeof corpoPost,
            "{\"ids\":[\"%s\"],\"provider\":\"imdb\"}", id);
   snprintf(u, sizeof u, "https://api.mdblist.com/rating/%s/%s?apikey=%s",
-           serie ? "show" : "movie", FONTE[fonte], mdbChave);
+           serie ? "show" : "movie", FONTE[fonte], chaveMdb);
+  limparChaveLocal(chaveMdb, sizeof chaveMdb);
   rp = rede_postar(u, 12, cabJ, corpoPost);
+  limparChaveLocal(u, sizeof u);
   if (!rp) return 0;
   v = js_num(rp, NULL, "rating", -1.0);
   free(rp);
@@ -1092,37 +1122,42 @@ static void *buscar(void *arg) {
   // O POST por provedor so lia "rating" e voltava 0/11 com o corpo novo.
   // mdblist_enabled corta a CONSULTA — as notas que o app tem por conta
   // propria (Trakt direto, IMDb do catalogo) nao dependem desta chave.
-  if (parte != 0 && mdbChave[0] && ajustes_mdblist_ligado()) {
-    char u[300], amostra[128];
-    int status = 0, pedidas = 0, comNota = 0;
-    snprintf(u, sizeof u, "https://api.mdblist.com/imdb/%s/%s?apikey=%s",
-             serie ? "show" : "movie", id, mdbChave);
-    corpo = rede_baixar_st(u, 12, NULL, &status);
-    if (corpo) {
-      comNota = aplicarMdblist(id, corpo, tmdbId, serie, &pedidas);
+  {
+    char chaveMdb[sizeof mdbChave];
+    int temMdbChave = extras_mdblist_chave(chaveMdb, sizeof chaveMdb);
+    if (parte != 0 && temMdbChave && ajustes_mdblist_ligado()) {
+      char u[300];
+      int status = 0, pedidas = 0, comNota = 0;
+      snprintf(u, sizeof u, "https://api.mdblist.com/imdb/%s/%s?apikey=%s",
+               serie ? "show" : "movie", id, chaveMdb);
+      limparChaveLocal(chaveMdb, sizeof chaveMdb);
+      corpo = rede_baixar_st(u, 12, NULL, &status);
+      limparChaveLocal(u, sizeof u);
+      if (corpo) {
+        comNota = aplicarMdblist(id, corpo, tmdbId, serie, &pedidas);
+        if (!comNota) printf("[extras] %s: mdblist http=%d sem nota\n", id, status);
+        free(corpo);
+      } else {
+        printf("[extras] %s: mdblist http=%d sem resposta\n", id, status);
+      }
       if (!comNota) {
-        amostraCorpo(corpo, amostra, sizeof amostra);
-        printf("[extras] %s: mdblist http=%d sem nota corpo=%s\n",
-               id, status, amostra);
+        int k;
+        for (k = 0; k < EX_NFONTES; k++) {
+          if (k >= EX_METAUSER && !ajustes_nota_titulo(k)) continue;
+          pedidas++;
+          if (mdblistPostProvedor(id, k, tmdbId, serie)) comNota++;
+        }
       }
-      free(corpo);
+      printf("[extras] %s: mdblist pediu %d fontes, %d com nota\n",
+             id, pedidas, comNota);
     } else {
-      printf("[extras] %s: mdblist http=%d sem resposta\n", id, status);
-    }
-    if (!comNota) {
-      int k;
-      for (k = 0; k < EX_NFONTES; k++) {
-        if (k >= EX_METAUSER && !ajustes_nota_titulo(k)) continue;
-        pedidas++;
-        if (mdblistPostProvedor(id, k, tmdbId, serie)) comNota++;
+      limparChaveLocal(chaveMdb, sizeof chaveMdb);
+      if (parte != 0) {
+        // Ate aqui um "notas=0/11" parecia igual com ou sem chave configurada.
+        printf("[extras] %s: mdblist nao consultado (%s)\n", id,
+               !temMdbChave ? "sem chave" : "ajuste desligado");
       }
     }
-    printf("[extras] %s: mdblist pediu %d fontes, %d com nota\n",
-           id, pedidas, comNota);
-  } else if (parte != 0) {
-    // Ate aqui um "notas=0/11" parecia igual com ou sem chave configurada.
-    printf("[extras] %s: mdblist nao consultado (%s)\n", id,
-           !mdbChave[0] ? "sem chave" : "ajuste desligado");
   }
 
   // --- comentarios, os mais curtidos primeiro ---
@@ -1924,7 +1959,7 @@ void extras_pedir(const char *imdb, int serie, long tmdbId) {
   // Antes o teste era so trakt_ativo — e uma conta sem Trakt perdia ate o
   // que nao depende dele.
   if (!trakt_ativo() && !desc_chave_tmdb()[0] &&
-      !(mdbChave[0] && ajustes_mdblist_ligado())) { esquecerPedido(); return; }
+      !(extras_mdblist_tem_chave() && ajustes_mdblist_ligado())) { esquecerPedido(); return; }
   // O campo do catalogo pode vir com episodio ("tt9737326:2:1"), que e o
   // formato que os addons de fonte usam. O Trakt so conhece o id do TITULO —
   // com o sufixo ele responde 404 e as tres abas ficavam vazias em toda serie.
@@ -2932,11 +2967,16 @@ static void *lacoResumo(void *ignorado) {
     if (!nv_perfil_sessao_atual(sessao)) continue;
 
     // 3. MDBList, so o que a linha do titulo mostra.
-    if (mdbChave[0] && ajustes_mdblist_ligado()) {
-      int status = 0, comNota = 0;
-      snprintf(url, sizeof url, "https://api.mdblist.com/imdb/%s/%s?apikey=%s",
-               serie ? "show" : "movie", id, mdbChave);
-      corpo = rede_baixar_st(url, 8, NULL, &status);
+    {
+      char chaveMdb[sizeof mdbChave];
+      int temMdbChave = extras_mdblist_chave(chaveMdb, sizeof chaveMdb);
+      if (temMdbChave && ajustes_mdblist_ligado()) {
+        int status = 0, comNota = 0;
+        snprintf(url, sizeof url, "https://api.mdblist.com/imdb/%s/%s?apikey=%s",
+                 serie ? "show" : "movie", id, chaveMdb);
+        limparChaveLocal(chaveMdb, sizeof chaveMdb);
+        corpo = rede_baixar_st(url, 8, NULL, &status);
+        limparChaveLocal(url, sizeof url);
       if (corpo) {
         const char *p, *fim = corpo + strlen(corpo);
         p = js_array(corpo, fim, "ratings");
@@ -2970,15 +3010,13 @@ static void *lacoResumo(void *ignorado) {
             comNota++;
           }
         }
-        if (!comNota && !cortado) {
-          char amostra[128];
-          amostraCorpo(corpo, amostra, sizeof amostra);
-          printf("[extras] %s: mdblist http=%d sem nota corpo=%s\n",
-                 id, status, amostra);
-        }
+        if (!comNota && !cortado) printf("[extras] %s: mdblist http=%d sem nota\n", id, status);
         free(corpo);
       } else if (!cortado) {
         printf("[extras] %s: mdblist http=%d sem resposta\n", id, status);
+      }
+      } else {
+        limparChaveLocal(chaveMdb, sizeof chaveMdb);
       }
     }
 
@@ -3059,7 +3097,12 @@ void extras_teste_progresso(const char *id, int nVistos, int exibidos, int pt, i
 }
 
 void extras_abrir_sessao(void) {
-  snprintf(mdbChave, sizeof mdbChave, "%s", mdbChavePacote);
+  int mudou;
+  pthread_mutex_lock(&mdbChaveTrava);
+  mudou = strcmp(mdbChave, mdbChavePacote) != 0;
+  if (mudou) snprintf(mdbChave, sizeof mdbChave, "%s", mdbChavePacote);
+  pthread_mutex_unlock(&mdbChaveTrava);
+  if (mudou) lst_invalidar_mdblist();
   pthread_mutex_lock(&trava);
   idPedido[0] = idEmCurso[0] = 0;
   tmdbPedido = tmdbEmCurso = 0;

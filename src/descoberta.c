@@ -6130,7 +6130,8 @@ static void *montar(void *u) {
       int total = 0, raw = 0, count = servidores_pagina(keys[i], 0, 24, items, 24, &total, &raw);
       if (count <= 0) continue;
       GARANTE(count); int begin = n;
-      for (int j = 0; j < count && n < cap; j++) if (items[j].imdb[0] && !jfid_e(items[j].imdb)) lote[n++] = items[j];
+      // Como nas fileiras da Biblioteca, ids opacos de servidor continuam navegáveis localmente.
+      for (int j = 0; j < count && n < cap; j++) if (items[j].imdb[0]) lote[n++] = items[j];
       if (n == begin) continue;
       CatFileira *row = &filsLote[nFilsLote++]; memset(row, 0, sizeof *row);
       snprintf(row->chave, sizeof row->chave, "%s", keys[i]); snprintf(row->titulo, sizeof row->titulo, "%s", names[i]);
