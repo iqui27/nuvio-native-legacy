@@ -612,7 +612,8 @@ static int remotoProntoParaTentar(const RemotoItem *r) {
   // desfaz). Mesmo assim, apos reinicio a guarda do provedor continua certa:
   // enquanto nenhuma leitura completa inicial chegou, esperar nao e falha e
   // nao pode consumir tentativa. Se a leitura concluir e o titulo nao estiver
-  // la, simkl_lista_tipo mantem a recusa protetora normal.
+  // la, a remocao ja esta satisfeita: a fila a descarta sem chamar a escrita
+  // destrutiva.
   if (r->destino == AJ_SALVOS_SIMKL && !r->adicionar &&
       !simkl_na_plantowatch(r->id) && !simkl_plantowatch_pronto())
     return 0;
@@ -628,6 +629,28 @@ static int temRemocaoDepois(int idx) {
         salvos_mesmo_titulo(filaRemota[j].id, filaRemota[idx].id))
       return 1;
   return 0;
+}
+
+// Pares adicao/remocao que sobrevivem ao reinicio representam incerteza de uma
+// escrita em voo. Para o mesmo perfil, conta, provedor e titulo, uma linha mais
+// nova nunca pode passar na frente da linha que prova essa incerteza; titulos,
+// contas e provedores independentes continuam livres.
+static int temRemotoAnteriorMesmoTitulo(int idx) {
+  if (idx < 0 || idx >= nFilaRemota) return 0;
+  for (int j = 0; j < idx; j++)
+    if (filaRemota[j].perfil == filaRemota[idx].perfil &&
+        filaRemota[j].destino == filaRemota[idx].destino &&
+        !strcmp(filaRemota[j].conta, filaRemota[idx].conta) &&
+        salvos_mesmo_titulo(filaRemota[j].id, filaRemota[idx].id))
+      return 1;
+  return 0;
+}
+
+static int remocaoSimklJaSatisfeita(const RemotoItem *r) {
+  return r && r->destino == AJ_SALVOS_SIMKL && !r->adicionar &&
+         provedorAtivo(r->destino) && simkl_plantowatch_pronto() &&
+         !simkl_na_plantowatch(r->id) &&
+         contaRemotoConfere(r->destino, r->conta);
 }
 
 static void drenarFilaRemota(Uint32 agora) {
@@ -692,6 +715,8 @@ static void drenarFilaRemota(Uint32 agora) {
       if (filaRemota[i].perfil == perfil &&
           ((filaRemota[i].adicionar && !salvos_tem(filaRemota[i].id) &&
             !temRemocaoDepois(i)) ||
+           (remocaoSimklJaSatisfeita(&filaRemota[i]) &&
+            !temRemotoAnteriorMesmoTitulo(i)) ||
            !idAceitoRemoto(filaRemota[i].id, filaRemota[i].destino) ||
            (provedorAtivo(filaRemota[i].destino) &&
             contaRemotoPresente(filaRemota[i].destino) &&
@@ -708,6 +733,7 @@ static void drenarFilaRemota(Uint32 agora) {
     for (int i = 0; i < nFilaRemota; i++) {
       if (filaRemota[i].perfil != perfil) continue;
       if (filaRemota[i].tentativas >= REMOTA_TENTATIVAS_SESSAO) continue;
+      if (temRemotoAnteriorMesmoTitulo(i)) continue;
       if (!remotoProntoParaTentar(&filaRemota[i])) continue;
       if (!contaRemotoConfere(filaRemota[i].destino, filaRemota[i].conta)) continue;
       alvo = i;

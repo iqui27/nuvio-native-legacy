@@ -1293,6 +1293,7 @@ static void caso27_reinicio_preserva_adicao_em_voo_antes_da_remocao(void) {
   reiniciarApp(1);
   limparEspioes();
   simklPtwContem = 0;  // Plan to Watch ainda nao carregou no arranque
+  simklPtwPronto = 0;
 
   fakeTicks += 16;
   ilhasalvar_passo(fakeTicks);
@@ -1355,6 +1356,101 @@ static void caso28_remocao_isolada_espera_plantowatch_inicial(void) {
   puts("caso 28 OK: remocao Simkl isolada espera o Plan to Watch inicial");
 }
 
+static void caso29_desfazer_remocao_nao_passa_antes_da_remocao_no_reinicio(void) {
+  resetCenario(1);
+  simklSingleFlight = 1;
+  ajustes_definir_salvos_destino(AJ_SALVOS_SIMKL);
+
+  // O titulo ja estava salvo e presente no Plan to Watch. A remocao sai em voo;
+  // a pessoa desfaz antes da resposta, e um titulo independente tambem entra na
+  // fila para provar que o bloqueio de ordem e por titulo, nao da fila inteira.
+  salvos_definir(&cat[0], 1);
+  ilhasalvar_executar(&cat[0], 0);
+  assert(!salvos_tem(cat[0].imdb));
+  assert(nSimklLog == 1 && !strcmp(simklLog[0].id, cat[0].imdb) && simklLog[0].add == 0);
+  assert(simklOpEstado == SMK_OP_PENDENTE);
+
+  ilhasalvar_executar(&cat[0], 1);
+  assert(salvos_tem(cat[0].imdb));
+  ilhasalvar_executar(&cat[1], 1);
+  assert(salvos_tem(cat[1].imdb));
+  assert(nSimklLog == 1);
+
+  reiniciarApp(1);
+  limparEspioes();
+  simklPtwContem = 0;
+  simklPtwPronto = 0;
+
+  // Antes da leitura inicial, a adicao/desfazer do mesmo titulo nao pode passar
+  // na frente da remocao incerta. Um titulo independente continua drenando.
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 1 && !strcmp(simklLog[0].id, cat[1].imdb) && simklLog[0].add == 1);
+
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 1);
+
+  // A leitura inicial chega com o titulo ainda presente: a remocao antiga sai
+  // antes, e so depois o desfazer/adição restaura a intencao final.
+  simklPtwContem = 1;
+  simklPtwPronto = 1;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 2 && !strcmp(simklLog[1].id, cat[0].imdb) && simklLog[1].add == 0);
+
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  simklPtwContem = 0;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 3 && !strcmp(simklLog[2].id, cat[0].imdb) && simklLog[2].add == 1);
+
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  simklPtwContem = 1;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 29 OK: desfazer remocao nao passa antes da remocao incerta no reinicio");
+}
+
+static void caso30_remocao_ja_aplicada_libera_desfazer_no_reinicio(void) {
+  resetCenario(1);
+  simklSingleFlight = 1;
+  ajustes_definir_salvos_destino(AJ_SALVOS_SIMKL);
+
+  salvos_definir(&cat[0], 1);
+  ilhasalvar_executar(&cat[0], 0);
+  assert(nSimklLog == 1 && simklLog[0].add == 0 && simklOpEstado == SMK_OP_PENDENTE);
+  ilhasalvar_executar(&cat[0], 1);
+  assert(salvos_tem(cat[0].imdb));
+  assert(nSimklLog == 1);
+
+  reiniciarApp(1);
+  limparEspioes();
+  simklPtwContem = 0;
+  simklPtwPronto = 0;
+
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 0);
+
+  // A primeira leitura completa mostra que a remocao em voo ja tinha sido
+  // aplicada antes do reinicio. Ela esta satisfeita e nao pode gastar retries;
+  // so o desfazer/adição precisa sair para restaurar a intencao final.
+  simklPtwPronto = 1;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 1 && !strcmp(simklLog[0].id, cat[0].imdb) && simklLog[0].add == 1);
+
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  simklPtwContem = 1;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 30 OK: remocao ja aplicada libera o desfazer sem retry impossivel");
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   caso1_trakt_apos_reinicio();
@@ -1385,9 +1481,11 @@ int main(void) {
   caso26_trakt_recusada_pausa_ate_renovacao();
   caso27_reinicio_preserva_adicao_em_voo_antes_da_remocao();
   caso28_remocao_isolada_espera_plantowatch_inicial();
+  caso29_desfazer_remocao_nao_passa_antes_da_remocao_no_reinicio();
+  caso30_remocao_ja_aplicada_libera_desfazer_no_reinicio();
   limparArqs();
   ilhasalvar_abrir_sessao();
   salvos_esquecer();
-  puts("PASS: ilhasalvar_retomada (28/28)");
+  puts("PASS: ilhasalvar_retomada (30/30)");
   return 0;
 }
