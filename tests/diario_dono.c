@@ -402,6 +402,17 @@ int main(void) {
     confere("continuidade forte foi gravada para o NUL", arqExiste(novo7), 1);
   }
 
+  printf("\nas duas particoes ilegiveis recusam entrada sem gravacao segura:\n");
+  { entrar("semdestino-a", 9);
+    falharLeituraPrincipal = 1;
+    falharLeituraNovo = 1;
+    confere("erro nos dois arquivos deixa perfil vazio", diario_n(9), 0);
+    e = ent("tt9900009", T0 + 500);
+    confere("entrada sem particao gravavel e recusada", diario_adicionar(9, &e), -1);
+    falharLeituraPrincipal = 0;
+    falharLeituraNovo = 0;
+  }
+
   printf("\nrewatch feito na lateral volta marcado depois do principal retornar:\n");
   { DiarioTitulo ag;
     entrar("rewatch-a", 8);

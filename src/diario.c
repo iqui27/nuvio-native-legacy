@@ -1290,6 +1290,10 @@ static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar,
   Ent x;
   int i, lo, hi;
   if (deEntrada(L, e, &x, marcarNuvem) < 0) return -1;
+  // Quando a particao de destino tambem esta incerta, nao existe gravacao
+  // segura possivel neste formato. Recusar e melhor do que aceitar uma
+  // entrada que morreria apenas em memoria.
+  if (fonteBloqueada(L, &x)) return -1;
   if (x.fonte == FONTE_LATERAL) L->temNovo = 1;
   // So a janela de +-6 h importa: busca binaria ate o comeco dela.
   lo = 0; hi = L->n;
