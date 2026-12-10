@@ -1,6 +1,7 @@
 // PERFIL E STATS SEM TRAKT: produtor unificado e honesto sobre o Diario.
 #include "diarioperfil.h"
 #include "diario.h"
+#include "diarionomes.h"
 #include "idioma.h"
 #include "idiomacod.h"
 #include "perfis.h"
@@ -79,9 +80,9 @@ static int minutosDe(const DiarioEntrada *e) {
   return (s + 30) / 60;
 }
 
-static int resolverObra(const char *base, char *titulo, size_t tt,
+static int resolverObra(const char *base, char tipo, char *titulo, size_t tt,
                         char *poster, size_t tp) {
-  int tem = diario_nome(base, titulo, tt, NULL, poster, tp);
+  int tem = diario_nome_tipo(base, tipo, titulo, tt, NULL, poster, tp);
   if (!tem || !titulo[0]) {
     if (strncmp(base, "tt", 2) != 0) return 0;
     snprintf(titulo, tt, "%s", base);
@@ -108,10 +109,15 @@ static int compararTitUltimoDesc(const void *a, const void *b) {
   return 0;
 }
 
-static TitSlot *acharOuCriarSlot(TitSlot **lista, int *n, int *cap, const char *base) {
+static char tipoDeEntrada(const DiarioEntrada *e) {
+  if (e->tipo == DIARIO_FILME || e->tipo == DIARIO_SERIE) return e->tipo;
+  return (e->temporada || e->episodio) ? DIARIO_SERIE : DIARIO_FILME;
+}
+
+static TitSlot *acharOuCriarSlot(TitSlot **lista, int *n, int *cap, const char *base, char tipo) {
   int i;
   for (i = 0; i < *n; i++) {
-    if (strcmp((*lista)[i].id, base) == 0) return &(*lista)[i];
+    if (strcmp((*lista)[i].id, base) == 0 && (*lista)[i].tipo == tipo) return &(*lista)[i];
   }
   if (*n >= *cap) {
     int ncap = *cap > 0 ? *cap * 2 : 32;
@@ -123,6 +129,7 @@ static TitSlot *acharOuCriarSlot(TitSlot **lista, int *n, int *cap, const char *
   TitSlot *s = &(*lista)[(*n)++];
   memset(s, 0, sizeof *s);
   snprintf(s->id, sizeof s->id, "%s", base);
+  s->tipo = tipo;
   return s;
 }
 
@@ -163,12 +170,13 @@ static int visitaMes(const DiarioEntrada *e, void *ctx) {
     }
   }
 
+  char tipo = tipoDeEntrada(e);
   diario_separar_id(e->id, base, sizeof base, NULL, NULL);
   if (!base[0]) return 1;
   titulo[0] = 0; poster[0] = 0;
-  if (!resolverObra(base, titulo, sizeof titulo, poster, sizeof poster)) return 1;
+  if (!resolverObra(base, tipo, titulo, sizeof titulo, poster, sizeof poster)) return 1;
 
-  s = acharOuCriarSlot(&a->top, &a->nTop, &a->capTop, base);
+  s = acharOuCriarSlot(&a->top, &a->nTop, &a->capTop, base, tipo);
   if (!s) return 1;
   if (!s->titulo[0]) snprintf(s->titulo, sizeof s->titulo, "%s", titulo);
   if (!s->poster[0] && poster[0]) snprintf(s->poster, sizeof s->poster, "%s", poster);
@@ -194,12 +202,13 @@ static int visitaRecentes(const DiarioEntrada *e, void *ctx) {
   char base[64], titulo[128], poster[NV_ARTE_URL_MAX];
   TitSlot *s;
 
+  char tipo = tipoDeEntrada(e);
   diario_separar_id(e->id, base, sizeof base, NULL, NULL);
   if (!base[0]) return 1;
   titulo[0] = 0; poster[0] = 0;
-  if (!resolverObra(base, titulo, sizeof titulo, poster, sizeof poster)) return 1;
+  if (!resolverObra(base, tipo, titulo, sizeof titulo, poster, sizeof poster)) return 1;
 
-  s = acharOuCriarSlot(&r->rec, &r->nRec, &r->capRec, base);
+  s = acharOuCriarSlot(&r->rec, &r->nRec, &r->capRec, base, tipo);
   if (!s) return 1;
   if (!s->titulo[0]) snprintf(s->titulo, sizeof s->titulo, "%s", titulo);
   if (!s->poster[0] && poster[0]) snprintf(s->poster, sizeof s->poster, "%s", poster);
@@ -454,7 +463,7 @@ static int visitaSobreAno(const DiarioEntrada *e, void *ctx) {
     }
     diario_separar_id(e->id, base, sizeof base, NULL, NULL);
     titulo[0] = 0; poster[0] = 0;
-    if (!base[0] || !resolverObra(base, titulo, sizeof titulo, poster, sizeof poster)) {
+    if (!base[0] || !resolverObra(base, tipoDeEntrada(e), titulo, sizeof titulo, poster, sizeof poster)) {
       snprintf(titulo, sizeof titulo, "%s", base[0] ? base : e->id);
     }
     PerfilCor *c = &as->coresBrutas[as->nCores++];
@@ -486,7 +495,7 @@ static int visitaSono(const DiarioEntrada *e, void *ctx) {
     memset(dst, 0, sizeof *dst);
     diario_separar_id(e->id, base, sizeof base, NULL, NULL);
     titulo[0] = 0; poster[0] = 0;
-    if (!base[0] || !diario_nome(base, titulo, sizeof titulo, NULL, poster, sizeof poster) || !titulo[0]) {
+    if (!base[0] || !diario_nome_tipo(base, tipoDeEntrada(e), titulo, sizeof titulo, NULL, poster, sizeof poster) || !titulo[0]) {
       snprintf(titulo, sizeof titulo, "%s", base[0] ? base : e->id);
     }
     snprintf(dst->id, sizeof dst->id, "%s", base[0] ? base : e->id);
@@ -641,7 +650,8 @@ static int visitaDiaAtivo(const DiarioEntrada *e, void *ctx) {
   time_t tx;
   struct tm m;
   int d, i;
-  char base[64], titulo[128];
+  char base[64], chave[72], titulo[128];
+  char tipo = tipoDeEntrada(e);
   DiaResumo *dr;
 
   if (e->flags & DIARIO_F_DATA_APROX) return 1;
@@ -657,11 +667,12 @@ static int visitaDiaAtivo(const DiarioEntrada *e, void *ctx) {
 
   diario_separar_id(e->id, base, sizeof base, NULL, NULL);
   if (!base[0]) snprintf(base, sizeof base, "%s", e->id);
+  snprintf(chave, sizeof chave, "%c:%s", tipo, base);
   for (i = 0; i < dr->nLista; i++) {
-    if (strcmp(dr->ids[i], base) == 0) return 1;
+    if (strcmp(dr->ids[i], chave) == 0) return 1;
   }
   titulo[0] = 0;
-  if (!diario_nome(base, titulo, sizeof titulo, NULL, NULL, 0) || !titulo[0]) {
+  if (!diario_nome_tipo(base, tipo, titulo, sizeof titulo, NULL, NULL, 0) || !titulo[0]) {
     snprintf(titulo, sizeof titulo, "%s", base);
   }
   if (dr->nLista >= dr->capLista) {
@@ -678,7 +689,7 @@ static int visitaDiaAtivo(const DiarioEntrada *e, void *ctx) {
     dr->tits = nt;
     dr->capLista = ncap;
   }
-  char *idDup = dupStr(base);
+  char *idDup = dupStr(chave);
   char *titDup = dupStr(titulo);
   if (!idDup || !titDup) {
     free(idDup);

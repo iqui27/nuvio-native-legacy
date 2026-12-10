@@ -20,7 +20,8 @@ for scenario in tmdb-tv episode-id movie-control known-series-control uncertain-
   untyped-collision tmdb-only-enrichment \
   seed-opposite-movie seed-opposite-series seed-matching-show-control \
   seed-current-session seed-stale-session seed-cached-stale-session \
-  native-tmdb-canonical-alias native-tmdb-wrong-id native-tmdb-wrong-type; do
+  native-tmdb-canonical-alias native-tmdb-wrong-id native-tmdb-wrong-type \
+  tmdb-anime-collision tmdb-anime-movie-fallback tmdb-imdb-cache-typed; do
   if "$dir/teste" "$scenario"; then printf 'PASS %s\n' "$scenario";
   else printf 'FAIL %s\n' "$scenario"; failed=1; fi
 done
