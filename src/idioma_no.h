@@ -7926,7 +7926,7 @@
   T("Programas", "Programmer"),
   T("Programas · %d", "Programmer · %d"),
   T("Programação dos canais que você já tem.", "Programme data for channels you already have."),
-  T("Programação mostrada", "Vist program"),
+  T("Programação exibida", "Vist program"),
   T("Programação por país", "Programoversikt etter land"),
   T("Progresso", "Fremdrift"),
   T("Progresso do servidor unido aos títulos identificados.", ""),

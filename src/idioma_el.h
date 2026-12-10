@@ -7926,7 +7926,7 @@
   T("Programas", "Προγράμματα"),
   T("Programas · %d", "Εκπομπές · %d"),
   T("Programação dos canais que você já tem.", "Programme data for channels you already have."),
-  T("Programação mostrada", "Πρόγραμμα που εμφανίζεται"),
+  T("Programação exibida", "Πρόγραμμα που εμφανίζεται"),
   T("Programação por país", "Πρόγραμμα ανά χώρα"),
   T("Progresso", "Πρόοδος"),
   T("Progresso do servidor unido aos títulos identificados.", ""),

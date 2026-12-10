@@ -7926,7 +7926,7 @@
   T("Programas", "Acara"),
   T("Programas · %d", "Acara · %d"),
   T("Programação dos canais que você já tem.", "Programme data for channels you already have."),
-  T("Programação mostrada", "Jadwal yang ditampilkan"),
+  T("Programação exibida", "Jadwal yang ditampilkan"),
   T("Programação por país", "Jadwal acara per negara"),
   T("Progresso", "Kemajuan"),
   T("Progresso do servidor unido aos títulos identificados.", ""),

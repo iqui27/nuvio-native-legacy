@@ -7925,7 +7925,7 @@
   { "Programas", "Programs" },
   { "Programas · %d", "Shows · %d" },
   { "Programação dos canais que você já tem.", "Programme data for channels you already have." },
-  { "Programação mostrada", "Schedule shown" },
+  { "Programação exibida", "Schedule shown" },
   { "Programação por país", "Program guide by country" },
   { "Progresso", "Progress" },
   { "Progresso do servidor unido aos títulos identificados.", "Server progress joins your matched titles." },

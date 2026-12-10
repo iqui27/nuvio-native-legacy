@@ -7926,7 +7926,7 @@
   T("Programas", "البرامج"),
   T("Programas · %d", "البرامج · %d"),
   T("Programação dos canais que você já tem.", "Programme data for channels you already have."),
-  T("Programação mostrada", "الجدول المعروض"),
+  T("Programação exibida", "الجدول المعروض"),
   T("Programação por país", "دليل البرامج حسب البلد"),
   T("Progresso", "التقدم"),
   T("Progresso do servidor unido aos títulos identificados.", "ينضم تقدم الخادم إلى العناوين المطابقة."),

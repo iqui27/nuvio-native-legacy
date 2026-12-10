@@ -251,13 +251,6 @@ NOVAS = {
     "Pořady", "Relácie", "Oddaje", "Műsorok", "Laidos",
     "Emisije", "Emisije", "Предавания", "Προγράμματα", "Acara",
     "Chương trình", "番組", "节目", "節目", "البرامج"],
-  "Programação mostrada": [
-    "Schedule shown", "Program afișat", "Показана програма", "Показанная программа", "Programme affiché",
-    "Angezeigtes Programm", "Programación mostrada", "Programmazione mostrata", "Getoond programma", "Wyświetlany program",
-    "Gösterilen yayın akışı", "Programação mostrada", "Visad tablå", "Vist program", "Vist program",
-    "Zobrazený program", "Zobrazený program", "Prikazan spored", "Megjelenített műsor", "Rodoma programa",
-    "Prikazani raspored", "Prikazani raspored", "Показана програма", "Πρόγραμμα που εμφανίζεται", "Jadwal yang ditampilkan",
-    "Lịch phát hiển thị", "表示する番組表", "显示的节目单", "顯示的節目表", "الجدول المعروض"],
   "Provedor %d%% · Público %d%% · Manual %d%%": [
     "Provider %d%% · Public %d%% · Manual %d%%", "Furnizor %d%% · Public %d%% · Manual %d%%", "Провайдер %d%% · Публічний %d%% · Ручний %d%%", "Провайдер %d%% · Публичный %d%% · Ручной %d%%", "Fournisseur %d%% · Public %d%% · Manuel %d%%",
     "Anbieter %d%% · Öffentlich %d%% · Manuell %d%%", "Proveedor %d%% · Público %d%% · Manual %d%%", "Provider %d%% · Pubblico %d%% · Manuale %d%%", "Aanbieder %d%% · Openbaar %d%% · Handmatig %d%%", "Dostawca %d%% · Publiczny %d%% · Ręczny %d%%",
@@ -367,6 +360,8 @@ NOVAS = {
   "Período": ["Range", "Interval", "Діапазон", "Диапазон", "Période", "Zeitraum", "Alcance", "Intervallo", "Bereik", "Zakres", "Aralık", "Alcance", "Omfång", "Rækkevidde", "Rekkevidde", "Rozsah", "Rozsah", "Obseg", "Tartomány", "Laikotarpis", "Raspon", "Opseg", "Обхват", "Εύρος", "Rentang", "Phạm vi", "表示期間", "范围", "範圍", "النطاق"],
   # F05 L1 · cópia da folha Opções alinhada à jI4gr (dono, 10/12); tradução no merge.
   "faltam %ld min": ["%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left"],
+  # F05 L1 · cópia da folha Opções alinhada à jI4gr (dono, 10/12); tradução no merge.
+  "Programação exibida": ["Schedule shown", "Program afișat", "Показана програма", "Показанная программа", "Programme affiché", "Angezeigtes Programm", "Programación mostrada", "Programmazione mostrata", "Getoond programma", "Wyświetlany program", "Gösterilen yayın akışı", "Programação mostrada", "Visad tablå", "Vist program", "Vist program", "Zobrazený program", "Zobrazený program", "Prikazan spored", "Megjelenített műsor", "Rodoma programa", "Prikazani raspored", "Prikazani raspored", "Показана програма", "Πρόγραμμα που εμφανίζεται", "Jadwal yang ditampilkan", "Lịch phát hiển thị", "表示する番組表", "显示的节目单", "顯示的節目表", "الجدول المعروض"],
 }
 
 def esc(s):

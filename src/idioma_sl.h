@@ -7926,7 +7926,7 @@
   T("Programas", "Oddaje"),
   T("Programas · %d", "Oddaje · %d"),
   T("Programação dos canais que você já tem.", "Programme data for channels you already have."),
-  T("Programação mostrada", "Prikazan spored"),
+  T("Programação exibida", "Prikazan spored"),
   T("Programação por país", "Spored po državi"),
   T("Progresso", "Napredek"),
   T("Progresso do servidor unido aos títulos identificados.", ""),

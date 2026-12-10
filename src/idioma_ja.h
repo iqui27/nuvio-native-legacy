@@ -7926,7 +7926,7 @@
   T("Programas", "番組"),
   T("Programas · %d", "番組 · %d"),
   T("Programação dos canais que você já tem.", "Programme data for channels you already have."),
-  T("Programação mostrada", "表示する番組表"),
+  T("Programação exibida", "表示する番組表"),
   T("Programação por país", "国別の番組表"),
   T("Progresso", "進行状況"),
   T("Progresso do servidor unido aos títulos identificados.", ""),

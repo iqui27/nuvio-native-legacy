@@ -7926,7 +7926,7 @@
   T("Programas", "Programlar"),
   T("Programas · %d", "Programlar · %d"),
   T("Programação dos canais que você já tem.", "Programme data for channels you already have."),
-  T("Programação mostrada", "Gösterilen yayın akışı"),
+  T("Programação exibida", "Gösterilen yayın akışı"),
   T("Programação por país", "Ülkeye göre program"),
   T("Progresso", "İlerleme"),
   T("Progresso do servidor unido aos títulos identificados.", ""),

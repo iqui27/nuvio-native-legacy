@@ -1013,7 +1013,7 @@ static void gd_opcoes_folha(void){
   gd_grupo(i18n("Grade"),x,y);
   gd_op_marca(5110,y+31,64);gd_op_marca(5111,y+107,64);
   gd_linha(5110,"aj_layers",i18n("Altura do guia"),i18n("Baixa mostra o programa; alta, mais canais"),i18n(gd_doca_alta?"Alta":"Baixa"),x,y+31,w);
-  gd_linha(5111,"aj_calendar-days",i18n("Período"),i18n("Programação mostrada"),i18n(ajustes_guia_dias()==7?"7 dias":ajustes_guia_dias()==3?"3 dias":"1 dia"),x,y+107,w);
+  gd_linha(5111,"aj_calendar-days",i18n("Período"),i18n("Programação exibida"),i18n(ajustes_guia_dias()==7?"7 dias":ajustes_guia_dias()==3?"3 dias":"1 dia"),x,y+107,w);
   y+=183;
   gd_grupo(i18n("Fontes"),x,y);y+=31;
   GuiaFonteSaude f;

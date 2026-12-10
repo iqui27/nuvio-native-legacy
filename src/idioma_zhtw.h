@@ -7926,7 +7926,7 @@
   T("Programas", "節目"),
   T("Programas · %d", "節目 · %d"),
   T("Programação dos canais que você já tem.", "Programme data for channels you already have."),
-  T("Programação mostrada", "顯示的節目表"),
+  T("Programação exibida", "顯示的節目表"),
   T("Programação por país", "按國家的節目表"),
   T("Progresso", "進度"),
   T("Progresso do servidor unido aos títulos identificados.", ""),

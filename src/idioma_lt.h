@@ -7926,7 +7926,7 @@
   T("Programas", "Laidos"),
   T("Programas · %d", "Laidos · %d"),
   T("Programação dos canais que você já tem.", "Programme data for channels you already have."),
-  T("Programação mostrada", "Rodoma programa"),
+  T("Programação exibida", "Rodoma programa"),
   T("Programação por país", "Programa pagal šalį"),
   T("Progresso", "Eiga"),
   T("Progresso do servidor unido aos títulos identificados.", ""),

@@ -7926,7 +7926,7 @@
   T("Programas", "Chương trình"),
   T("Programas · %d", "Chương trình · %d"),
   T("Programação dos canais que você já tem.", "Programme data for channels you already have."),
-  T("Programação mostrada", "Lịch phát hiển thị"),
+  T("Programação exibida", "Lịch phát hiển thị"),
   T("Programação por país", "Lịch phát theo quốc gia"),
   T("Progresso", "Tiến độ"),
   T("Progresso do servidor unido aos títulos identificados.", ""),

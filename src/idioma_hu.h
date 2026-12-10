@@ -7926,7 +7926,7 @@
   T("Programas", "Műsorok"),
   T("Programas · %d", "Műsorok · %d"),
   T("Programação dos canais que você já tem.", "Programme data for channels you already have."),
-  T("Programação mostrada", "Megjelenített műsor"),
+  T("Programação exibida", "Megjelenített műsor"),
   T("Programação por país", "Műsor ország szerint"),
   T("Progresso", "Haladás"),
   T("Progresso do servidor unido aos títulos identificados.", ""),
