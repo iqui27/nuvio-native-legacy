@@ -3,7 +3,7 @@
  *
  * O video fica sempre em cena: a previa ocupa a tela inteira e o Guia e uma
  * dock de vidro flutuante com a base em y 1032. `t` (so na Grade) e a linha
- * «Altura da dock» de Opcoes alternam a dock baixa (topo 451) e a alta (topo
+ * «Altura do guia» de Opcoes alternam a dock baixa (topo 451) e a alta (topo
  * 147) em 500 ms com B(p) = cubic-bezier(.2,.8,.2,1); invertida no meio, o
  * progresso fica onde esta e so o sentido muda (T4). As folhas e o Ir para
  * canal sao a capsula do relogio crescida: topo y 31, borda direita x 1872,
@@ -412,7 +412,7 @@ static void gd_heroi(float a){
     GfxRect bar={69,373,209,4};
     gd_cor(bar,2,NV_C_EO_GLASS_STROKE,1);
     gd_cor((GfxRect){bar.x,bar.y,bar.w*gv_progresso(p),4},2,NV_C_EO_TEXT,1);
-    snprintf(buf,sizeof buf,i18n("%ld min restantes"),(long)((p->fim-now+59)/60));
+    snprintf(buf,sizeof buf,i18n("faltam %ld min"),(long)((p->fim-now+59)/60));
     float w=gd_tx(GD_BODY,buf,NV_C_EO_TEXT_MUTED,292,360,300);
     int mr=marca_resolucao(gv_quali(c->nome));
     if(mr>=0)marca_formato((FormatoMarca)mr,292+w+47,369,16,1,1,1,1);
@@ -1012,8 +1012,8 @@ static void gd_opcoes_folha(void){
   y+=167;
   gd_grupo(i18n("Grade"),x,y);
   gd_op_marca(5110,y+31,64);gd_op_marca(5111,y+107,64);
-  gd_linha(5110,"aj_layers",i18n("Altura da dock"),i18n("Baixa mostra o programa; alta, mais canais"),i18n(gd_doca_alta?"Alta":"Baixa"),x,y+31,w);
-  gd_linha(5111,"aj_calendar-days",i18n("Alcance"),i18n("Programação mostrada"),i18n(ajustes_guia_dias()==7?"7 dias":ajustes_guia_dias()==3?"3 dias":"1 dia"),x,y+107,w);
+  gd_linha(5110,"aj_layers",i18n("Altura do guia"),i18n("Baixa mostra o programa; alta, mais canais"),i18n(gd_doca_alta?"Alta":"Baixa"),x,y+31,w);
+  gd_linha(5111,"aj_calendar-days",i18n("Período"),i18n("Programação mostrada"),i18n(ajustes_guia_dias()==7?"7 dias":ajustes_guia_dias()==3?"3 dias":"1 dia"),x,y+107,w);
   y+=183;
   gd_grupo(i18n("Fontes"),x,y);y+=31;
   GuiaFonteSaude f;

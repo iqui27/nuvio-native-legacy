@@ -118,20 +118,6 @@ NOVAS = {
     "Teď %s", "Teraz %s", "Zdaj %s", "Most %s", "Dabar %s",
     "Sada %s", "Sada %s", "Сега %s", "Τώρα %s", "Sekarang %s",
     "Bây giờ %s", "現在 %s", "现在 %s", "現在 %s", "الآن %s"],
-  "Alcance": [
-    "Range", "Interval", "Діапазон", "Диапазон", "Période",
-    "Zeitraum", "Alcance", "Intervallo", "Bereik", "Zakres",
-    "Aralık", "Alcance", "Omfång", "Rækkevidde", "Rekkevidde",
-    "Rozsah", "Rozsah", "Obseg", "Tartomány", "Laikotarpis",
-    "Raspon", "Opseg", "Обхват", "Εύρος", "Rentang",
-    "Phạm vi", "表示期間", "范围", "範圍", "النطاق"],
-  "Altura da dock": [
-    "Dock height", "Înălțimea dock-ului", "Висота доку", "Высота дока", "Hauteur du dock",
-    "Dock-Höhe", "Altura del dock", "Altezza del dock", "Dockhoogte", "Wysokość docka",
-    "Dock yüksekliği", "Altura da dock", "Dockhöjd", "Dockhøjde", "Dockhøyde",
-    "Výška docku", "Výška docku", "Višina doka", "Dokk magassága", "Doko aukštis",
-    "Visina docka", "Visina docka", "Височина на дока", "Ύψος dock", "Tinggi dock",
-    "Chiều cao dock", "ドックの高さ", "停靠栏高度", "停靠列高度", "ارتفاع الشريط"],
   "Até %s · faltam %ld min": [
     "Until %s · %ld min left", "Până la %s · mai sunt %ld min", "До %s · залишилось %ld хв", "До %s · осталось %ld мин", "Jusqu'à %s · %ld min restantes",
     "Bis %s · noch %ld Min.", "Hasta %s · quedan %ld min", "Fino alle %s · mancano %ld min", "Tot %s · nog %ld min", "Do %s · zostało %ld min",
@@ -375,6 +361,12 @@ NOVAS = {
   "%s canais vinculados · lista salva": ["%s canais vinculados · lista salva"] * 30,
   "%s de %s canais com guia · %s": ["%s de %s canais com guia · %s"] * 30,
   "EPG público (iptv-org)": ["EPG público (iptv-org)"] * 30,
+  # F05 L1 · cópia da folha Opções alinhada à jI4gr (dono, 10/12); tradução no merge.
+  "Altura do guia": ["Dock height", "Înălțimea dock-ului", "Висота доку", "Высота дока", "Hauteur du dock", "Dock-Höhe", "Altura del dock", "Altezza del dock", "Dockhoogte", "Wysokość docka", "Dock yüksekliği", "Altura da dock", "Dockhöjd", "Dockhøjde", "Dockhøyde", "Výška docku", "Výška docku", "Višina doka", "Dokk magassága", "Doko aukštis", "Visina docka", "Visina docka", "Височина на дока", "Ύψος dock", "Tinggi dock", "Chiều cao dock", "ドックの高さ", "停靠栏高度", "停靠列高度", "ارتفاع الشريط"],
+  # F05 L1 · cópia da folha Opções alinhada à jI4gr (dono, 10/12); tradução no merge.
+  "Período": ["Range", "Interval", "Діапазон", "Диапазон", "Période", "Zeitraum", "Alcance", "Intervallo", "Bereik", "Zakres", "Aralık", "Alcance", "Omfång", "Rækkevidde", "Rekkevidde", "Rozsah", "Rozsah", "Obseg", "Tartomány", "Laikotarpis", "Raspon", "Opseg", "Обхват", "Εύρος", "Rentang", "Phạm vi", "表示期間", "范围", "範圍", "النطاق"],
+  # F05 L1 · cópia da folha Opções alinhada à jI4gr (dono, 10/12); tradução no merge.
+  "faltam %ld min": ["%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left"],
 }
 
 def esc(s):
