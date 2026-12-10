@@ -146,6 +146,9 @@ int  ctx_pediu_lista(void);
 // 1 UMA vez quando o menu fixou/desafixou ou ligou/desligou a Home, para a
 // grade de listas se refazer (a aba Fixadas perde a lista que saiu).
 int  ctx_lista_alterou(void);
+// 1 UMA vez quando o menu da lista pediu Compartilhar ou Opcoes.
+int  ctx_pediu_lista_compartilhar(void);
+int  ctx_pediu_lista_opcoes(void);
 // A ILHA DO MENU PARA QUEM NAO E CARTAZ (o menu de visto do episodio, o painel
 // da temporada). Quem abre guarda o proprio estado — foco, molas, teclas — e
 // entrega o que escrever; o desenho, as medidas e o material sao os deste

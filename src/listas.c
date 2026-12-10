@@ -1916,8 +1916,12 @@ int lst_ordem_ids(long *ids, int max) {
 }
 
 int lst_url_publica(const LstLista *l, char *dst, size_t n) {
-  if (!l || !dst || l->fonte != LST_TRAKT || l->privada || !l->autorSlug[0] || !l->slug[0]) return 0;
-  return snprintf(dst, n, "https://trakt.tv/users/%s/lists/%s", l->autorSlug, l->slug) < (int)n;
+  if (!l || !dst || !n || l->fonte != LST_TRAKT || l->privada) return 0;
+  if (l->autorSlug[0] && l->slug[0])
+    return snprintf(dst, n, "https://trakt.tv/users/%s/lists/%s", l->autorSlug, l->slug) < (int)n;
+  if (l->traktId > 0)
+    return snprintf(dst, n, "https://trakt.tv/lists/%ld", l->traktId) < (int)n;
+  return 0;
 }
 
 void lst_itens_mais(void) {

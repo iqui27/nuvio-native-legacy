@@ -164,8 +164,8 @@ static void parseData(const char *json) {
   p = strchr(p, '[');
   if (!p) return;
   p++;
-  while (*p && nItens < TBUI_MAX) {
-    while (*p && *p != '{') p++;
+  while (*p && *p != ']' && nItens < TBUI_MAX) {
+    while (*p && *p != '{' && *p != ']') p++;
     if (*p != '{') break;
     f = js_fim(p);
     if (!f) break;
@@ -188,7 +188,7 @@ static void parseData(const char *json) {
       snprintf(itens[nItens].hash, sizeof itens[nItens].hash, "%s", hash);
       nItens++;
     }
-    p = f + 1;
+    p = f;
   }
 }
 

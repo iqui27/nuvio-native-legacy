@@ -547,7 +547,12 @@ static int  edModo = ED_NADA;
 static int  ordemPega = -1;      // posicao do titulo pego, -1 = solto
 static int  ordemMudou;
 static int  escrevendo;          // 1 = uma escrita DESTA tela esta em voo
-static int  compartilha;         // 1 = o QR do link da lista esta na tela
+static int  compartilha;         // 1 = o QR ou convite de publicacao esta na tela
+static int  compartilhaPrivada, compartilhaSel, compartilhaAposPub;
+static int  opcoesLista, opcoesListaSel;
+static float opcoesListaA, animOpcoesLista[5];
+static LstLista modalLista;
+static int  modalListaDaAberta, ordemAoCarregar;
 static int  apagarConfirm, apagarConfirmSel;
 static int  bibOpcoes;           // iPhone: 1 = Ordenar, 2 = Filtrar (abertos pela barra do sistema)
 static float compartA, compartForma, compartFormaV;  // mola da folha sem relogio
@@ -1154,7 +1159,7 @@ static unsigned long long bibWatchlistPedido;
 static int bibWatchlistEstavaVisivel;
 static float bibWatchlistRevela = 1.0f;
 static Uint32 bibWatchlistRevelaEm;
-static int bibWatchlistPendente;
+static int bibWatchlistPendente, bibWatchlistRetentado;
 static int bibWatchlistVisivel(void) {
   return bibTv() && !temAberta && modo == MODO_PARAVER && trakt_ativo()
       && (origem == ORIG_TODAS || origem == ORIG_TRAKT) && serverFilter < 0;
@@ -1919,7 +1924,17 @@ void biblioteca_abrir_sessao(void) {
   bibWatchlistPedido = 0;
   bibWatchlistEstavaVisivel = 0;
   bibWatchlistPendente = 0;
+  bibWatchlistRetentado = 0;
   bibWatchlistRevela = 1.0f;
+  compartilha = compartilhaPrivada = compartilhaSel = compartilhaAposPub = 0;
+  opcoesLista = opcoesListaSel = 0;
+  opcoesListaA = 0.0f;
+  memset(animOpcoesLista, 0, sizeof animOpcoesLista);
+  memset(&modalLista, 0, sizeof modalLista);
+  modalListaDaAberta = 0;
+  ordemAoCarregar = 0;
+  apagarConfirm = 0;
+  apagarConfirmSel = 0;
   bibWatchlistRevelaEm = 0;
   free(bibVistos);
   bibVistos = NULL;
@@ -1954,8 +1969,14 @@ int biblioteca_iniciar(void) {
   exibicaoAntesAssistidos = -1;
   incluirAndamentoHome = 0;
   pickSel = 0; temAberta = 0; acaoSel = 0; listaTab = 0; recado[0] = 0; recadoAte = 0.0f;
+  bibWatchlistRetentado = 0;
   tecPara = TEC_NADA; abertaPropria = 0; edModo = ED_NADA; ordemPega = -1;
-  ordemMudou = 0; compartilha = 0; apagarConfirm = 0; apagarConfirmSel = 1; bibOpcoes = 0;
+  ordemMudou = 0; compartilha = 0; compartilhaPrivada = 0; compartilhaSel = 0;
+  compartilhaAposPub = 0; opcoesLista = 0; opcoesListaSel = 0; opcoesListaA = 0.0f;
+  memset(animOpcoesLista, 0, sizeof animOpcoesLista);
+  memset(&modalLista, 0, sizeof modalLista);
+  modalListaDaAberta = 0; ordemAoCarregar = 0;
+  apagarConfirm = 0; apagarConfirmSel = 0; bibOpcoes = 0;
   memset(animModo, 0, sizeof animModo);
   memset(animPick, 0, sizeof animPick);
   sair = 0; pedido = -1; pediuRelogio = 0;
@@ -2103,7 +2124,8 @@ static void fecharAberta(void) {
   for (int i = 0; i < n; i++) if (lst_item(i, &preview[got])) got++;
   lst_previa_registrar(&aberta, preview, got);
   { DescItemLista ex; lst_previa_resumo(&aberta, lst_item_extra(0, &ex) ? ex.nota : "", got ? pagVistos : -1); }
-  temAberta = 0; trilha = 0; apagarConfirm = 0;
+  temAberta = 0; trilha = 0; apagarConfirm = 0; opcoesLista = 0;
+  compartilha = 0; compartilhaAposPub = 0; ordemAoCarregar = 0;
   abertaPropria = 0; edModo = ED_NADA; ordemPega = -1; ordemMudou = 0;
   // O recado era da acao feita DENTRO da lista ("Adicionada à Home"). Deixa-lo
   // vivo na lista de listas o faz parecer resposta ao que a pessoa fez agora —
@@ -2125,6 +2147,7 @@ static void abrirLista(int i) {
   snprintf(abertaMidia, sizeof abertaMidia, "%s",
            l->midia[0] ? l->midia : "MOVIE");
   temAberta = 1; trilha = listaTab == 3; apagarConfirm = 0;
+  opcoesLista = 0; compartilha = 0; compartilhaAposPub = 0;
   // "Minhas listas" do Trakt e /users/me/lists: sao as unicas que a pessoa edita.
   abertaPropria = modo == MODO_LISTAS && (fonte == FONTE_TRAKT || aberta.propria) &&
                   aberta.fonte == LST_TRAKT && aberta.traktId > 0;
@@ -2155,6 +2178,9 @@ static void sairEdicao(void) {
   edModo = ED_NADA; ordemPega = -1; ordemMudou = 0;
 }
 
+static void abrirCompartilharLista(const LstLista *l, int daAberta);
+static void abrirConfirmApagar(const LstLista *l, int daAberta);
+
 static void acaoPropria(int a) {
   if (a == ACAO_DESC) {
     tecPara = TEC_DESC;
@@ -2180,16 +2206,11 @@ static void acaoPropria(int a) {
     return;
   }
   if (a == ACAO_APAGAR) {
-    apagarConfirm = 1;
-    apagarConfirmSel = 1;
+    abrirConfirmApagar(&aberta, 1);
     return;
   }
   if (a == ACAO_COMPARTILHAR) {
-    if (!lst_url_publica(&aberta, urlLista, sizeof urlLista)) {
-      dizer("Só listas públicas têm link para compartilhar");
-      return;
-    }
-    compartilha = 1;
+    abrirCompartilharLista(&aberta, 1);
     return;
   }
   if (edModo != ED_NADA) {
@@ -2256,7 +2277,7 @@ static void acaoPainel(int a) {
   int ids[ACAO_MAX], n, pos = 0;
   if (!l) return;
   focoPainel = 0;
-  if (a == ACAO_COMPARTILHAR) { if (lst_url_publica(l, urlLista, sizeof urlLista)) compartilha = 1; return; }
+  if (a == ACAO_COMPARTILHAR) { abrirCompartilharLista(l, 0); return; }
   abrirLista(painelIdx);
   n = acoesLista(ids);
   for (int i = 0; i < n; i++) if (ids[i] == a) { pos = i; break; }
@@ -2276,6 +2297,98 @@ static float pickerLargura(int p);
 static int faixaNoPicker;
 static int pickMin(void);
 static int ctxListaIdx;   // a lista de onde o menu saiu; "Abrir" volta para ela
+
+static void abrirCompartilharLista(const LstLista *l, int daAberta) {
+  if (!l) return;
+  modalLista = *l;
+  modalListaDaAberta = daAberta;
+  opcoesLista = 0;
+  apagarConfirm = 0;
+  compartilhaAposPub = 0;
+  if (lst_url_publica(&modalLista, urlLista, sizeof urlLista)) {
+    compartilhaPrivada = 0;
+    compartilhaSel = 0;
+    compartilha = 1;
+    return;
+  }
+  if (modalLista.fonte == LST_TRAKT && modalLista.propria &&
+      modalLista.traktId > 0 && modalLista.privada) {
+    urlLista[0] = 0;
+    compartilhaPrivada = 1;
+    compartilhaSel = 0;
+    compartilha = 1;
+    return;
+  }
+  dizer("Só listas públicas têm link para compartilhar");
+}
+
+static void abrirOpcoesLista(const LstLista *l, int daAberta) {
+  if (!l || l->fonte != LST_TRAKT || !l->propria || l->traktId <= 0) return;
+  modalLista = *l;
+  modalListaDaAberta = daAberta;
+  compartilha = 0;
+  compartilhaAposPub = 0;
+  apagarConfirm = 0;
+  opcoesLista = 1;
+  opcoesListaSel = 0;
+  memset(animOpcoesLista, 0, sizeof animOpcoesLista);
+}
+
+static void abrirConfirmApagar(const LstLista *l, int daAberta) {
+  if (!l || l->fonte != LST_TRAKT || !l->propria || l->traktId <= 0) return;
+  modalLista = *l;
+  modalListaDaAberta = daAberta;
+  opcoesLista = 0;
+  compartilha = 0;
+  compartilhaAposPub = 0;
+  apagarConfirm = 1;
+  apagarConfirmSel = 0;
+}
+
+static void executarOpcaoLista(int sel) {
+  if (sel == 0) {
+    opcoesLista = 0;
+    tecPara = TEC_RENOMEAR;
+    teclado_abrir_com("Renomear", "", 60, ALFA_TEXTO, modalLista.titulo);
+    teclado_aceitar_utf8(1);
+    return;
+  }
+  if (sel == 1) {
+    opcoesLista = 0;
+    tecPara = TEC_DESC;
+    teclado_abrir_com("Descrição da lista", "Vazio apaga a descrição.", 190,
+                      ALFA_TEXTO, modalLista.descricao);
+    teclado_aceitar_utf8(1);
+    teclado_permitir_vazio(1);
+    return;
+  }
+  if (sel == 2) {
+    if (escrevendo) return;
+    int nova = !modalLista.privada;
+    if (lstesc_privacidade(modalLista.traktId, nova)) {
+      privNova = nova;
+      escrevendo = 1;
+      dizer("Salvando…");
+    } else {
+      dizer("Não foi possível salvar a lista");
+    }
+    return;
+  }
+  if (sel == 3) {
+    opcoesLista = 0;
+    if (temAberta && aberta.fonte == LST_TRAKT && aberta.traktId == modalLista.traktId) {
+      acaoPropria(ACAO_ORDEM);
+    } else if (ctxListaIdx >= 0 && lst_lista(ctxListaIdx) &&
+               lst_lista(ctxListaIdx)->traktId == modalLista.traktId) {
+      abrirLista(ctxListaIdx);
+      ordemAoCarregar = 1;
+    }
+    return;
+  }
+  if (sel == 4) {
+    abrirConfirmApagar(&modalLista, modalListaDaAberta);
+  }
+}
 
 // A coluna da grade que fica embaixo do centro do item da faixa que tem o foco.
 // Descer pela coluna 0 sempre fazia "Ordenar" ou "Exibicao" aterrissarem no
@@ -2629,9 +2742,43 @@ static void biblioteca_evento_(const SDL_Event *e) {
   // as teclas. Deixar a grade responder por baixo foi o defeito que a busca de
   // codigo de amigo ja teve.
   if (teclado_aberto()) { teclado_evento(e); return; }
-  // O QR do link e um aviso: qualquer tecla (nova) o fecha e e so isso.
   if (compartilha) {
-    if (e->type == SDL_KEYDOWN && !e->key.repeat) compartilha = 0;
+    if (e->type == SDL_KEYDOWN) {
+      SDL_Keycode ck = e->key.keysym.sym;
+      if (!compartilhaPrivada) {
+        if (!e->key.repeat) compartilha = 0;
+      } else if (ck == SDLK_LEFT) {
+        compartilhaSel = 0;
+      } else if (ck == SDLK_RIGHT) {
+        compartilhaSel = 1;
+      } else if (nv_tecla_voltar(e)) {
+        compartilha = 0;
+      } else if ((ck == SDLK_RETURN || ck == SDLK_KP_ENTER || ck == SDLK_SPACE) && !e->key.repeat) {
+        int tornarPublica = compartilhaSel == 1;
+        compartilha = 0;
+        if (tornarPublica) {
+          if (!escrevendo && modalLista.traktId > 0 && lstesc_privacidade(modalLista.traktId, 0)) {
+            privNova = 0;
+            escrevendo = 1;
+            compartilhaAposPub = 1;
+            dizer("Salvando…");
+          } else {
+            dizer("Não foi possível salvar a lista");
+          }
+        }
+      }
+    }
+    return;
+  }
+  if (opcoesLista) {
+    if (e->type == SDL_KEYDOWN) {
+      SDL_Keycode okk = e->key.keysym.sym;
+      if (okk == SDLK_UP && opcoesListaSel > 0) opcoesListaSel--;
+      else if (okk == SDLK_DOWN && opcoesListaSel < 4) opcoesListaSel++;
+      else if (nv_tecla_voltar(e)) opcoesLista = 0;
+      else if ((okk == SDLK_RETURN || okk == SDLK_KP_ENTER || okk == SDLK_SPACE) && !e->key.repeat)
+        executarOpcaoLista(opcoesListaSel);
+    }
     return;
   }
   if (apagarConfirm) {
@@ -2639,15 +2786,17 @@ static void biblioteca_evento_(const SDL_Event *e) {
       SDL_Keycode ck = e->key.keysym.sym;
       if (ck == SDLK_LEFT) apagarConfirmSel = 0;
       else if (ck == SDLK_RIGHT) apagarConfirmSel = 1;
-      else if (ck == SDLK_ESCAPE || ck == SDLK_AC_BACK || ck == SDLK_BACKSPACE ||
-               ck == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK)
-        apagarConfirm = 0;
+      else if (nv_tecla_voltar(e)) apagarConfirm = 0;
       else if ((ck == SDLK_RETURN || ck == SDLK_KP_ENTER || ck == SDLK_SPACE) && !e->key.repeat) {
-        int confirma = apagarConfirmSel == 0;
+        int confirma = apagarConfirmSel == 1;
         apagarConfirm = 0;
         if (confirma) {
-          if (lstesc_apagar(aberta.traktId)) { escrevendo = 1; dizer("Salvando…"); }
-          else dizer("Não foi possível salvar a lista");
+          if (modalLista.traktId > 0 && lstesc_apagar(modalLista.traktId)) {
+            escrevendo = 1;
+            dizer("Salvando…");
+          } else {
+            dizer("Não foi possível salvar a lista");
+          }
         }
       }
     }
@@ -2687,6 +2836,7 @@ static void biblioteca_evento_(const SDL_Event *e) {
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
       if (bibWatchlistFalhou()) {
         bibWatchlistPendente = 1;
+        bibWatchlistRetentado = 0;
         bibWatchlist = DESC_WATCHLIST_CARREGANDO;
         foco.fileira = BIB_FIL_MODO; foco.coluna = modo;
         desc_repetir_silencioso();
@@ -2707,6 +2857,12 @@ static void biblioteca_evento_(const SDL_Event *e) {
     }
     if (bibWatchlistFalhou()) {
       if (nv_tecla_voltar(e)) { sair = 1; return; }
+      if (k == SDLK_DOWN && totalModo && nCelulas > 0) {
+        estadoFoco = 0;
+        foco.fileira = BIB_FIL_GRADE;
+        foco.coluna = 0;
+        return;
+      }
       if (!totalModo) return;
     }
     if (k == SDLK_UP || nv_tecla_voltar(e)) {
@@ -2971,6 +3127,12 @@ static void biblioteca_evento_(const SDL_Event *e) {
   else if (k == SDLK_DOWN) focus_mover_grade(&foco, 0, 1);
   else if (k == SDLK_UP) {
     if (foco.fileira == BIB_FIL_GRADE) {
+      if (bibWatchlistFalhou()) {
+        estadoFoco = 1;
+        foco.fileira = BIB_FIL_MODO;
+        foco.coluna = modo;
+        return;
+      }
       if (listasTv()) pickSel = BIB_N_LISTA_TAB + (foco.coluna >= (colunas() + 1) / 2);
       faixaNoPicker = 1;
       subirParaFaixa();
@@ -2992,18 +3154,24 @@ static void tecladoPronto(int para, const char *txt) {
   if (para == TEC_NOVA) {
     if (!txt[0]) { dizer("Dê um nome à lista"); return; }
     ok = lstesc_criar(txt, "", 1);
-  } else if (para == TEC_RENOMEAR && temAberta) {
+  } else if (para == TEC_RENOMEAR) {
+    long tid = temAberta ? aberta.traktId : modalLista.traktId;
     if (!txt[0]) { dizer("Dê um nome à lista"); return; }
-    ok = lstesc_renomear(aberta.traktId, txt);
-    if (ok) snprintf(nomeNovo, sizeof nomeNovo, "%s", txt);
-  } else if (para == TEC_DESC && temAberta) {
+    if (tid > 0) {
+      ok = lstesc_renomear(tid, txt);
+      if (ok) snprintf(nomeNovo, sizeof nomeNovo, "%s", txt);
+    }
+  } else if (para == TEC_DESC) {
+    long tid = temAberta ? aberta.traktId : modalLista.traktId;
     // O texto so fica quando o pedido saiu: lstesc_descricao recusa (0) com
     // outra escrita em voo, e sobrescrever descNova ali destruiria a descricao
     // do pedido ANTERIOR, que ainda vai chegar com 200 e seria espelhada errada
     // na tela e nas tabelas. descNova e o texto do pedido ACEITO, nao o ultimo
     // digitado.
-    ok = lstesc_descricao(aberta.traktId, txt);
-    if (ok) snprintf(descNova, sizeof descNova, "%s", txt);
+    if (tid > 0) {
+      ok = lstesc_descricao(tid, txt);
+      if (ok) snprintf(descNova, sizeof descNova, "%s", txt);
+    }
   } else if (para == TEC_NOTA && temAberta) {
     ok = lstesc_nota(aberta.traktId, notaItemId, txt);
   }
@@ -3020,11 +3188,12 @@ static void pollEscrita(void) {
   if (est == LSTESC_PENDENTE) return;
   if (est != LSTESC_OK && est != LSTESC_FALHA) { escrevendo = 0; return; }
   q = lstesc_qual();
-  mesma = temAberta && aberta.fonte == LST_TRAKT &&
-          aberta.traktId == lstesc_lista_id();
+  long lid = lstesc_lista_id();
+  mesma = temAberta && aberta.fonte == LST_TRAKT && aberta.traktId == lid;
   lstesc_consumir();
   escrevendo = 0;
   if (est == LSTESC_FALHA) {
+    compartilhaAposPub = 0;
     // A ordem na tela nao e a do servidor: recarrega a dele.
     if (q == LSTESC_ORDENAR && mesma) { lst_abrir(&aberta, abertaMidia); remapear(1); }
     dizer("Não foi possível salvar a lista");
@@ -3036,16 +3205,23 @@ static void pollEscrita(void) {
     if (modo == MODO_LISTAS && !temAberta && fonte == FONTE_TRAKT) pedirFonte();
     dizer("Lista criada");
   } else if (q == LSTESC_DESCRICAO) {
-    lst_descricao_atualizar(lstesc_lista_id(), descNova);
+    lst_descricao_atualizar(lid, descNova);
     if (mesma) snprintf(aberta.descricao, sizeof aberta.descricao, "%s", descNova);
+    if (modalLista.traktId == lid) snprintf(modalLista.descricao, sizeof modalLista.descricao, "%s", descNova);
     dizer("Descrição salva");
   } else if (q == LSTESC_RENOMEAR) {
-    lst_nome_atualizar(lstesc_lista_id(), nomeNovo);
+    lst_nome_atualizar(lid, nomeNovo);
     if (mesma) snprintf(aberta.titulo, sizeof aberta.titulo, "%s", nomeNovo);
+    if (modalLista.traktId == lid) snprintf(modalLista.titulo, sizeof modalLista.titulo, "%s", nomeNovo);
     dizer("Salvo");
   } else if (q == LSTESC_PRIVACIDADE) {
-    lst_privacidade_atualizar(lstesc_lista_id(), privNova);
+    lst_privacidade_atualizar(lid, privNova);
     if (mesma) aberta.privada = privNova;
+    if (modalLista.traktId == lid) modalLista.privada = privNova;
+    if (compartilhaAposPub && privNova == 0 && modalLista.traktId == lid) {
+      compartilhaAposPub = 0;
+      abrirCompartilharLista(&modalLista, modalListaDaAberta);
+    }
     dizer("Salvo");
   } else if (q == LSTESC_ORDENAR) {
     // Recarrega: o rank que cada linha mostra vem do servidor.
@@ -3063,8 +3239,12 @@ static void pollEscrita(void) {
     }
     dizer("Removido da lista");
   } else if (q == LSTESC_APAGAR) {
-    lst_remover_local(lstesc_lista_id());
+    lst_remover_local(lid);
     lst_minhas_pedir();
+    opcoesLista = 0;
+    compartilha = 0;
+    compartilhaAposPub = 0;
+    apagarConfirm = 0;
     if (mesma) fecharAberta();
     if (modo == MODO_LISTAS && !temAberta && fonte == FONTE_TRAKT) pedirFonte();
     dizer("Removido da lista");
@@ -3136,6 +3316,10 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
 #endif
   compartA = anim_mola(compartA, compartilha, dt, NV_MOLA_TELA);
   compartForma = mov_mola_assenta(&compartFormaV, compartForma, compartilha, dt, MOV_MODAL_W, MOV_MODAL_Z);
+  opcoesListaA = anim_mola(opcoesListaA, opcoesLista, dt, NV_MOLA_TELA);
+  for (int i = 0; i < 5; i++)
+    animOpcoesLista[i] = anim_mola(animOpcoesLista[i], opcoesLista && opcoesListaSel == i, dt,
+                                   opcoesLista && opcoesListaSel == i ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
   // The tab focus pill slides from tab to tab; off the row it rests on the chosen one.
   if (temAberta || !origensOverlay()) focoPilula = 0;
   animPilula = anim_mola(animPilula, focoPilula && !focoOrigem, dt, focoPilula ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
@@ -3177,15 +3361,41 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
   if (ctx_lista_alterou() && modo == MODO_LISTAS && !temAberta && fonte == FONTE_FIXADAS)
     pedirFonte();
   if (ctx_pediu_lista()) abrirLista(ctxListaIdx);
+  if (ctx_pediu_lista_compartilhar()) {
+    const LstLista *l = lst_lista(ctxListaIdx);
+    if (l) abrirCompartilharLista(l, 0);
+  }
+  if (ctx_pediu_lista_opcoes()) {
+    const LstLista *l = lst_lista(ctxListaIdx);
+    if (l) abrirOpcoesLista(l, 0);
+  }
+  if (ordemAoCarregar) {
+    if (!temAberta) ordemAoCarregar = 0;
+    else if (!lst_itens_carregando()) {
+      ordemAoCarregar = 0;
+      acaoPropria(ACAO_ORDEM);
+    }
+  }
 
   // A GRADE CRESCE SOZINHA quando a rede entrega mais. Sem remapear, as linhas
   // novas existem no modulo e o foco nao alcanca nenhuma delas.
   if (contarCelulas() != nCelulas || colunas() != ncMapa) remapear(1);
   if (tv) {
     DescWatchlistEstado anterior = bibWatchlist;
-    if (!bibWatchlistPendente || pedidoWatchlist != bibWatchlistPedido ||
-        watchlistAtual != DESC_WATCHLIST_FALHOU) {
+    if (bibWatchlistPendente && pedidoWatchlist == bibWatchlistPedido &&
+        watchlistAtual == DESC_WATCHLIST_FALHOU && !desc_montando()) {
+      if (!bibWatchlistRetentado) {
+        bibWatchlistRetentado = 1;
+        desc_repetir_silencioso();
+      } else {
+        bibWatchlistPendente = 0;
+        bibWatchlistRetentado = 0;
+        bibWatchlist = watchlistAtual;
+      }
+    } else if (!bibWatchlistPendente || pedidoWatchlist != bibWatchlistPedido ||
+               watchlistAtual != DESC_WATCHLIST_FALHOU) {
       bibWatchlistPendente = 0;
+      bibWatchlistRetentado = 0;
       bibWatchlist = watchlistAtual;
     }
     int visivel = bibWatchlistVisivel();
@@ -3543,6 +3753,7 @@ static void ponteiroModo(int a, int b) {
 #endif
   (void)b;
   if (estado() == EST_ITENS || a < 0 || a >= BIB_N_MODOS) return;
+  estadoFoco = 0;
   foco.fileira = BIB_FIL_MODO; foco.coluna = a; focoBotaoOrig = focoOrigem = focoPilula = 0;
 }
 static void ponteiroPicker(int p, int b) {
@@ -3551,11 +3762,12 @@ static void ponteiroPicker(int p, int b) {
 #endif
   (void)b;
   if (estado() == EST_ITENS || p < 0 || p >= bibNPicks()) return;
+  estadoFoco = 0;
   pickSel = p; foco.fileira = BIB_FIL_PICK; foco.coluna = p; focoBotaoOrig = focoOrigem = 0;
 }
 static void ponteiroBotaoOrig(int a, int b) {
   (void)a; (void)b;
-  if (botaoOrigens()) { focoOrigem = 0; foco.fileira = BIB_FIL_PICK; focoBotaoOrig = 1; }
+  if (botaoOrigens()) { estadoFoco = 0; focoOrigem = 0; foco.fileira = BIB_FIL_PICK; focoBotaoOrig = 1; }
 }
 static void abrirOrigens(void);
 static void fecharOrigens(void);
@@ -3581,6 +3793,7 @@ static void ponteiroCelula(int i, int b) {
 #ifdef NV_TOUCH_UI
   toqueLivre = 0;
 #endif
+  estadoFoco = 0;
   foco.fileira = gradeIni() + i / nc; foco.coluna = i % nc; focoBotaoOrig = focoOrigem = 0;
 }
 
@@ -3896,7 +4109,7 @@ static void desenhaAcoes(void) {
     else if (id == ACAO_NOTAS)     { ligada = edModo == ED_NOTAS; rot = ligada ? "Concluir notas" : "Notas"; }
     else if (id == ACAO_REMOVER_ITEM) { ligada = edModo == ED_REMOVER; rot = ligada ? "Concluir" : "Remover"; }
     else if (id == ACAO_RENOMEAR)  { ligada = 0; rot = "Renomear"; }
-    else if (id == ACAO_PRIVACIDADE) { ligada = !aberta.privada; rot = aberta.privada ? "Privado" : "Público"; }
+    else if (id == ACAO_PRIVACIDADE) { ligada = !aberta.privada; rot = aberta.privada ? "Privada" : "Pública"; }
     else if (id == ACAO_APAGAR)    { ligada = 0; rot = "Excluir"; }
     else if (id == ACAO_COMPARTILHAR) { ligada = 0; rot = "Compartilhar"; }
     else                           { ligada = trilha; rot = trilha ? "Lista" : "Trilha de filmes"; }
@@ -5093,10 +5306,12 @@ static void desenhaLinhaLista(const LstLista *l, float y, float f, float a) {
 
 static void ponteiroPilula(int a, int b) {
   (void)a; (void)b;
+  estadoFoco = 0;
   focoPilula = 1; focoOrigem = 0; foco.fileira = BIB_FIL_MODO;
 }
 static void ponteiroOrigem(int a, int b) {
   (void)b;
+  estadoFoco = 0;
   focoOrigem = 1; origemSel = a; focoBotaoOrig = 0;
   origemRetorno = -1;
 }
@@ -5912,7 +6127,53 @@ static void barraHold(GfxRect r, float a) {
 // a mesma ilha centrada, na mola de entrada e saida.
 #define COMP_W 900.0f
 #define COMP_H(topo) ((topo) + 214.0f + celb_qr_lado() + 96.0f)
+static void desenhaBotaoModal(GfxRect r, const char *rotulo, const char *icone,
+                            int focado, int destrutivo, float a) {
+  if (!destrutivo) {
+    botao_pilula_plana(r, rotulo, icone, focado ? 1.0f : 0.0f, 0, 0, a);
+    return;
+  }
+  int rr = (int)((NV_C_STATUS_RED >> 24) & 255u);
+  int rg = (int)((NV_C_STATUS_RED >> 16) & 255u);
+  int rb = (int)((NV_C_STATUS_RED >> 8) & 255u);
+  int tr = focado ? BIB_FG_R : rr;
+  int tg = focado ? BIB_FG_G : rg;
+  int tb = focado ? BIB_FG_B : rb;
+  if (focado) {
+    gfx_cor(r, 0.5f, rr / 255.0f, rg / 255.0f, rb / 255.0f, a);
+  } else {
+    plrui_botao_repouso(r, a);
+  }
+  TxtLinha l = txt_linha(TXT_DET_BOTAO, rotulo, tr, tg, tb, 255);
+  float temIcone = (icone && icone[0]) ? 1.0f : 0.0f;
+  float grupo = (float)l.w + temIcone * (BOTAO_ICONE + BOTAO_ICONE_GAP);
+  float x0 = r.x + (r.w - grupo) * 0.5f;
+  if (temIcone > 0.0f) {
+    gfx_icone((GfxRect){ x0, r.y + (r.h - BOTAO_ICONE) * 0.5f, BOTAO_ICONE, BOTAO_ICONE },
+              icone, tr / 255.0f, tg / 255.0f, tb / 255.0f, a);
+    x0 += BOTAO_ICONE + BOTAO_ICONE_GAP;
+  }
+  txt_desenhar_alpha(l, x0, r.y + (r.h - (float)l.h) * 0.5f, a);
+}
+
 static void fechaCompartilhar(int a, int b) { (void)a; (void)b; compartilha = 0; }
+static void ponteiroCompartilha(int a, int b) { (void)b; compartilhaSel = a; }
+static void acionaCompartilha(int a, int b) {
+  (void)b;
+  if (!compartilhaPrivada) { compartilha = 0; return; }
+  compartilha = 0;
+  if (a == 1) {
+    if (!escrevendo && modalLista.traktId > 0 && lstesc_privacidade(modalLista.traktId, 0)) {
+      privNova = 0;
+      escrevendo = 1;
+      compartilhaAposPub = 1;
+      dizer("Salvando…");
+    } else {
+      dizer("Não foi possível salvar a lista");
+    }
+  }
+}
+
 static void corpoCompartilhar(GfxRect r, float a, void *u) {
   float dy = u ? NV_ILHA_H : 0, lado = celb_qr_lado(), y;
   if (a < .01f) return;
@@ -5923,26 +6184,103 @@ static void corpoCompartilhar(GfxRect r, float a, void *u) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, fechaCompartilhar, 0, 0);
     ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, NULL, 0, 0);
   }
-  plrui_kicker(i18n("Compartilhar"), r.x + 48, r.y + dy + 36, 243, 242, 239, .55f);
+  plrui_kicker(i18n("Compartilhar"), r.x + 48, r.y + dy + 36, BIB_FG, .55f);
   { TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO, i18n("Aponte a câmera para abrir a lista"),
-                                 243, 242, 239, 255, r.w - 96);
+                                 BIB_FG, 255, r.w - 96);
     txt_desenhar(t, r.x + 48, r.y + dy + 76); }
   y = r.y + dy + 152;
   celb_qr_desenhar(urlLista, r.x + (r.w - lado) * .5f, y, 1.0f);
-  { TxtLinha url = txt_linha_corta(TXT_ILHA_SUB, urlLista, 243, 242, 239, 255, r.w - 96);
+  { TxtLinha url = txt_linha_corta_bruta(TXT_ILHA_SUB, urlLista, BIB_FG, 255, r.w - 96);
     txt_desenhar_alpha(url, r.x + (r.w - url.w) * .5f, y + lado + 20, .62f); }
   { const char *k[] = { "OK" }, *l[] = { i18n("Fechar") };
     plrui_dicas(k, l, 1, r.x + 48, r.y + r.h - 44, 0, 1); }
   gfx_opacidade_grupo = opacity;
 }
+
+static void desenhaCompartilharTv(float a) {
+  char ttl[200], sub[128];
+  const float w = compartilhaPrivada ? 720.0f : 640.0f;
+  const float h = compartilhaPrivada ? 268.0f : 440.0f;
+  GfxRect r = { (NV_TELA_W - w) * 0.5f, (NV_TELA_H - h) * 0.5f, w, h };
+  gfx_sem_recorte();
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, T21_VEIL * a);
+  float opacity = gfx_opacidade_grupo;
+  gfx_opacidade_grupo *= a;
+  gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f,
+                  anim_mistura(T21_SHEET_SCALE, 1.0f, compartForma), 0, 0);
+  gfx_vidro_sem_aro = 1;
+  t21_ilha(r, NV_R_PANEL_LG, 1.0f);
+  gfx_vidro_sem_aro = 0;
+  if (compartilha && a > 0.5f) {
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, fechaCompartilhar, 0, 0);
+    ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, NULL, 0, 0);
+  }
+  snprintf(ttl, sizeof ttl, i18n("Compartilhar “%s”"), modalLista.titulo);
+  {
+    TxtLinha tl = txt_linha_corta_bruta(TXT_ILHA_NOME_L, ttl, BIB_FG, 255, r.w - 72.0f);
+    txt_desenhar_alpha(tl, r.x + 36.0f, r.y + 32.0f, 1.0f);
+  }
+  if (compartilhaPrivada) {
+    float by = r.y + r.h - 32.0f - BOTAO_H_SECUNDARIO;
+    float w0 = botao_largura(i18n("Cancelar"), NULL, 0);
+    float w1 = botao_largura(i18n("Tornar pública"), "aj_globe", 0);
+    float x0 = r.x + 36.0f, x1 = x0 + w0 + 16.0f;
+    txt_bloco_corta(TXT_ILHA_SUB,
+                    "Esta lista é privada. Torne-a pública para abrir em outro dispositivo com o QR code.",
+                    BIB_FG_R, BIB_FG_G, BIB_FG_B,
+                    r.x + 36.0f, r.y + 84.0f, r.w - 72.0f, 28.0f, BIB_FG66, 3);
+    if (compartilha && a > 0.5f) {
+      ponteiro_alvo(x0, by, w0, BOTAO_H_SECUNDARIO, ponteiroCompartilha, acionaCompartilha, 0, 0);
+      ponteiro_alvo(x1, by, w1, BOTAO_H_SECUNDARIO, ponteiroCompartilha, acionaCompartilha, 1, 0);
+    }
+    desenhaBotaoModal((GfxRect){ x0, by, w0, BOTAO_H_SECUNDARIO }, "Cancelar", NULL,
+                      compartilhaSel == 0, 0, 1.0f);
+    desenhaBotaoModal((GfxRect){ x1, by, w1, BOTAO_H_SECUNDARIO }, "Tornar pública", "aj_globe",
+                      compartilhaSel == 1, 0, 1.0f);
+  } else {
+    const float qrLado = 220.0f;
+    const float qx = r.x + 36.0f, qy = r.y + 92.0f;
+    const float tx = qx + qrLado + 28.0f, tw = r.x + r.w - 36.0f - tx;
+    const float by = r.y + r.h - 32.0f - BOTAO_H_SECUNDARIO;
+    const float bw = botao_largura(i18n("Concluir"), NULL, 0);
+    const char *curta = strncmp(urlLista, "https://", 8) == 0 ? urlLista + 8
+                      : strncmp(urlLista, "http://", 7) == 0 ? urlLista + 7 : urlLista;
+    celb_qr_desenhar_placa(urlLista, qx, qy, qrLado, NV_R_CARD, 1.0f);
+    if (modalLista.itens == 1)
+      snprintf(sub, sizeof sub, i18n("Lista pública · %d título"), 1);
+    else if (modalLista.itens > 1)
+      snprintf(sub, sizeof sub, i18n("Lista pública · %d títulos"), modalLista.itens);
+    else
+      snprintf(sub, sizeof sub, "%s", i18n("Lista pública"));
+    {
+      TxtLinha urlLin = txt_linha_corta_bruta(TXT_PAPEL_BODY_L_STRONG, curta, BIB_FG, 255, tw);
+      TxtLinha subLin = txt_linha_corta_bruta(TXT_ILHA_APOIO, sub, BIB_FG, 255, tw);
+      float sy = qy + (qrLado - ((float)urlLin.h + 6.0f + (float)subLin.h)) * 0.5f;
+      txt_desenhar_alpha(urlLin, tx, sy, 1.0f);
+      txt_desenhar_alpha(subLin, tx, sy + (float)urlLin.h + 6.0f, BIB_FG66);
+    }
+    if (compartilha && a > 0.5f)
+      ponteiro_alvo(r.x + 36.0f, by, bw, BOTAO_H_SECUNDARIO, NULL, fechaCompartilhar, 0, 0);
+    desenhaBotaoModal((GfxRect){ r.x + 36.0f, by, bw, BOTAO_H_SECUNDARIO }, "Concluir", NULL,
+                      1, 0, 1.0f);
+  }
+  gfx_sem_transformar();
+  gfx_opacidade_grupo = opacity;
+}
+
 static void desenhaCompartilhar(void) {
   float ix, iy, iw, ih;
-  if (ajustes_relogio_ligado() && ilha_rect(&ix, &iy, &iw, &ih)) {
+  if (!bibTv() && !compartilhaPrivada && ajustes_relogio_ligado() && ilha_rect(&ix, &iy, &iw, &ih)) {
     // The shared island owns shape, dim and exit; it replays the last body.
     if (compartilha) ilha_corpo(COMP_W, COMP_H(NV_ILHA_H), corpoCompartilhar, urlLista);
     return;
   }
   if (compartA < .005f) return;
+  if (bibTv() || compartilhaPrivada) {
+    desenhaCompartilharTv(compartA);
+    return;
+  }
   GfxRect r = { (NV_TELA_W - COMP_W) * .5f, (NV_TELA_H - COMP_H(0)) * .5f, COMP_W, COMP_H(0) };
   gfx_sem_recorte();
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, T21_VEIL * compartA);
@@ -5955,38 +6293,123 @@ static void desenhaCompartilhar(void) {
   gfx_sem_transformar();
 }
 
+static void fechaOpcoesLista(int a, int b) { (void)a; (void)b; opcoesLista = 0; }
+static void ponteiroOpcoesLista(int a, int b) { (void)b; opcoesListaSel = a; }
+static void acionaOpcoesLista(int a, int b) { (void)b; executarOpcaoLista(a); }
+
+static void desenhaOpcoesLista(void) {
+  if (opcoesListaA < .005f) return;
+  char kick[128];
+  const float w = 472.0f, h = 424.0f;
+  GfxRect r = { (NV_TELA_W - w) * 0.5f, (NV_TELA_H - h) * 0.5f, w, h };
+  const char *rotulos[5] = { "Renomear", "Descrição", "Privacidade", "Editar ordem", "Excluir lista" };
+  const char *icones[5] = {
+    "aj_pencil", "aj_file-text",
+    modalLista.privada ? "aj_lock" : "aj_lock-open",
+    "aj_arrow-up-down", "aj_trash-2"
+  };
+  gfx_sem_recorte();
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, T21_VEIL * opcoesListaA);
+  float opacity = gfx_opacidade_grupo;
+  gfx_opacidade_grupo *= opcoesListaA;
+  gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f,
+                  anim_mistura(T21_SHEET_SCALE, 1.0f, anim_clamp(opcoesListaA, 0.0f, 1.0f)), 0, 0);
+  gfx_vidro_sem_aro = 1;
+  t21_ilha(r, NV_R_PANEL_LG, 1.0f);
+  gfx_vidro_sem_aro = 0;
+  if (opcoesLista && opcoesListaA > 0.5f) {
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, fechaOpcoesLista, 0, 0);
+    ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, NULL, 0, 0);
+  }
+  snprintf(kick, sizeof kick, "%s · Trakt", i18n("Opções da lista"));
+  {
+    TxtLinha kl = txt_linha_corta_bruta(TXT_ILHA_APOIO, kick, BIB_FG, 255, r.w - 56.0f);
+    TxtLinha tl = txt_linha_corta_bruta(TXT_ILHA_NOME_L, modalLista.titulo, BIB_FG, 255, r.w - 56.0f);
+    txt_desenhar_alpha(kl, r.x + 28.0f, r.y + 24.0f, BIB_FG66);
+    txt_desenhar_alpha(tl, r.x + 28.0f, r.y + 48.0f, 1.0f);
+  }
+  {
+    const float rowH = 56.0f, gap = 4.0f, rx = r.x + 20.0f, rw = r.w - 40.0f;
+    float ry = r.y + 104.0f;
+    for (int i = 0; i < 5; i++) {
+      float k = anim_clamp(animOpcoesLista[i], 0.0f, 1.0f);
+      GfxRect row = { rx, ry, rw, rowH };
+      if (opcoesLista && opcoesListaA > 0.5f)
+        ponteiro_alvo(row.x, row.y, row.w, row.h, ponteiroOpcoesLista, acionaOpcoesLista, i, 0);
+      if (k > 0.01f) {
+        if (ajustes_vidro())
+          gfx_cor(row, T21_R_ROW / rowH, 1.0f, 1.0f, 1.0f, k * (NV_C_GLASS_ROW_FOCUS & 255u) / 255.0f);
+        else
+          gfx_cor(row, T21_R_ROW / rowH,
+                  ((NV_C_SOLID_ROW_FOCUS >> 24) & 255u) / 255.0f,
+                  ((NV_C_SOLID_ROW_FOCUS >> 16) & 255u) / 255.0f,
+                  ((NV_C_SOLID_ROW_FOCUS >> 8) & 255u) / 255.0f, k);
+      }
+      gfx_icone((GfxRect){ rx + 16.0f, ry + (rowH - 22.0f) * 0.5f, 22.0f, 22.0f },
+                icones[i], BIB_FG_R / 255.0f, BIB_FG_G / 255.0f, BIB_FG_B / 255.0f,
+                0.78f + 0.22f * k);
+      {
+        float valW = 0.0f;
+        if (i == 2) {
+          TxtLinha val = txt_linha(TXT_PAPEL_BODY_L_STRONG, modalLista.privada ? "Privada" : "Pública",
+                                   BIB_FG, 255);
+          valW = (float)val.w + 12.0f;
+          txt_desenhar_alpha(val, rx + rw - 16.0f - (float)val.w, ry + (rowH - (float)val.h) * 0.5f, 1.0f);
+        }
+        TxtLinha lbl = txt_linha_corta(k > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L,
+                                       rotulos[i], BIB_FG, 255, rw - 70.0f - valW);
+        txt_desenhar_alpha(lbl, rx + 54.0f, ry + (rowH - (float)lbl.h) * 0.5f, 0.80f + 0.20f * k);
+      }
+      ry += rowH + gap;
+    }
+  }
+  gfx_sem_transformar();
+  gfx_opacidade_grupo = opacity;
+}
+
 static void fechaConfirmApagar(int a, int b) { (void)a; (void)b; apagarConfirm = 0; }
 static void ponteiroApagar(int a, int b) { (void)b; apagarConfirmSel = a; }
 static void acionaApagar(int a, int b) {
   (void)b;
   apagarConfirm = 0;
-  if (a == 0) {
-    if (lstesc_apagar(aberta.traktId)) { escrevendo = 1; dizer("Salvando…"); }
+  if (a == 1) {
+    if (modalLista.traktId > 0 && lstesc_apagar(modalLista.traktId)) { escrevendo = 1; dizer("Salvando…"); }
     else dizer("Não foi possível salvar a lista");
   }
 }
 static void desenhaConfirmApagar(void) {
   if (!apagarConfirm) return;
-  char msg[200];
-  GfxRect r = { (NV_TELA_W - 680.0f) * 0.5f, (NV_TELA_H - 260.0f) * 0.5f, 680.0f, 260.0f };
-  float w0 = plrui_botao_largura("Excluir", NULL);
-  float w1 = plrui_botao_largura("Cancelar", NULL);
-  float x0 = r.x + 48.0f, x1 = x0 + w0 + 16.0f, by = r.y + 136.0f;
+  char msg[200], sub[220];
+  GfxRect r = { (NV_TELA_W - 720.0f) * 0.5f, (NV_TELA_H - 252.0f) * 0.5f, 720.0f, 252.0f };
+  float w0 = botao_largura(i18n("Cancelar"), NULL, 0);
+  float w1 = botao_largura(i18n("Excluir lista"), "aj_trash-2", 0);
+  float x0 = r.x + 36.0f, x1 = x0 + w0 + 16.0f, by = r.y + r.h - 32.0f - BOTAO_H_SECUNDARIO;
   gfx_sem_recorte();
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, T21_VEIL);
-  t21_ilha(r, T21_R_MODAL, 1.0f);
+  gfx_vidro_sem_aro = 1;
+  t21_ilha(r, NV_R_PANEL_LG, 1.0f);
+  gfx_vidro_sem_aro = 0;
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, fechaConfirmApagar, 0, 0);
   ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, NULL, 0, 0);
-  snprintf(msg, sizeof msg, i18n("Excluir \xe2\x80\x9c%s\xe2\x80\x9d?"), aberta.titulo);
-  txt_bloco_corta(TXT_ILHA_TITULO, msg, 243, 242, 239,
-                  r.x + 48.0f, r.y + 40.0f, r.w - 96.0f, 44.0f, 1.0f, 2);
-  ponteiro_alvo(x0, by, w0, 60.0f, ponteiroApagar, acionaApagar, 0, 0);
-  ponteiro_alvo(x1, by, w1, 60.0f, ponteiroApagar, acionaApagar, 1, 0);
-  plrui_botao(x0, by, "Excluir", NULL, apagarConfirmSel == 0 ? 1.0f : 0.0f, 1.0f);
-  plrui_botao(x1, by, "Cancelar", NULL, apagarConfirmSel == 1 ? 1.0f : 0.0f, 1.0f);
-  { const char *k[] = { "OK", "Voltar" }, *l[] = { "Confirmar", "Cancelar" };
-    plrui_dicas(k, l, 2, r.x + 48.0f, r.y + r.h - 32.0f, 0, 1.0f); }
+  snprintf(msg, sizeof msg, i18n("Excluir “%s”?"), modalLista.titulo);
+  {
+    TxtLinha tl = txt_linha_corta_bruta(TXT_ILHA_NOME_L, msg, BIB_FG, 255, r.w - 72.0f);
+    txt_desenhar(tl, r.x + 36.0f, r.y + 32.0f);
+  }
+  if (modalLista.itens == 1)
+    snprintf(sub, sizeof sub, "%s", i18n("Isso exclui a lista do Trakt. O título continua na sua Biblioteca."));
+  else if (modalLista.itens > 1)
+    snprintf(sub, sizeof sub, i18n("Isso exclui a lista do Trakt. Os %d títulos continuam na sua Biblioteca."), modalLista.itens);
+  else
+    snprintf(sub, sizeof sub, "%s", i18n("Isso exclui a lista do Trakt. Os títulos continuam na sua Biblioteca."));
+  txt_bloco_corta_bruto(TXT_ILHA_SUB, sub, BIB_FG_R, BIB_FG_G, BIB_FG_B,
+                        r.x + 36.0f, r.y + 84.0f, r.w - 72.0f, 28.0f, BIB_FG66, 3);
+  ponteiro_alvo(x0, by, w0, BOTAO_H_SECUNDARIO, ponteiroApagar, acionaApagar, 0, 0);
+  ponteiro_alvo(x1, by, w1, BOTAO_H_SECUNDARIO, ponteiroApagar, acionaApagar, 1, 0);
+  desenhaBotaoModal((GfxRect){ x0, by, w0, BOTAO_H_SECUNDARIO }, "Cancelar", NULL, apagarConfirmSel == 0, 0, 1.0f);
+  desenhaBotaoModal((GfxRect){ x1, by, w1, BOTAO_H_SECUNDARIO }, "Excluir lista", "aj_trash-2", apagarConfirmSel == 1, 1, 1.0f);
 }
 
 // ORDENAR / FILTRAR NO iPHONE. Os chips saem da tela (a barra do sistema tem os
@@ -6528,6 +6951,7 @@ void biblioteca_desenhar(Uint32 agora) {
   gfx_sem_transformar();
   gfx_opacidade_grupo = opacity;
   desenhaCompartilhar();
+  desenhaOpcoesLista();
   desenhaConfirmApagar();
   desenhaOpcoes();
   TXT_FIM();

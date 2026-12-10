@@ -156,7 +156,7 @@ static int   aberto, idx = -1, foco;
 // MODO LISTA (Biblioteca > Listas): o menu e de uma LISTA, nao de um titulo.
 // `cartazFixo`: o retangulo do cartaz veio de quem abriu (biblioteca.c) e nao
 // deve ser refeito a cada quadro a partir do cartaz focado da HOME.
-static int       doLista, cartazFixo, listaPedida, listaAlterou;
+static int       doLista, cartazFixo, listaPedida, listaAlterou, listaCompartilhar, listaOpcoes;
 static void (*listaDesenharOrigem)(const LstLista *, float);
 static LstLista  lista;
 #define CTXL_CAPAS 6
@@ -323,6 +323,7 @@ static int holdObservador;
 enum { OP_LISTA = 1, OP_ASSISTIDO, OP_TIRAR_CONTINUAR, OP_RECOMENDAR, OP_DISPENSAR,
        OP_MAIS_ASSIM, OP_NAO_E_PARA_MIM, OP_COMPARAR_COM,
        OP_ESTILO, OP_CATEGORIA, OP_DETALHES, OP_L_ABRIR, OP_L_FIXAR, OP_L_HOME,
+       OP_L_COMPARTILHAR, OP_L_OPCOES,
        OP_F_MENU, OP_F_FIXAR, OP_F_SUBIR, OP_F_DESCER, OP_F_OCULTAR, OP_F_VISTOS, OP_F_ORDEM,
        OP_ADD_LISTA, OP_REWATCH, OP_TRAVA, OP_DESKTOP_PLAY, OP_DESKTOP_TRAILER, OP_DESKTOP_COPY,
        OP_COMPARAR_LIMPAR = 40, OP_PICK_LISTA = 50,   // OP_PICK_LISTA + k = a k-esima lista da pessoa
@@ -639,12 +640,17 @@ static void montar(void) {
   }
   if (doLista) {
     const char *porque;
+    char url[200];
+    int editavel = lista.fonte == LST_TRAKT && lista.propria && lista.traktId > 0;
+    int compartilhavel = editavel || lst_url_publica(&lista, url, sizeof url);
     juntar("Abrir lista", OP_L_ABRIR);
     juntar(lst_fixada(&lista) ? "Tirar da Biblioteca" : "Fixar na Biblioteca", OP_L_FIXAR);
     // So onde a Home sabe buscar a lista (o Simkl nao): oferecer a acao que so
     // responde "nao" seria o botao que aparenta funcionar.
     if (lst_aceita_home(&lista, &porque))
       juntar(lst_na_home(&lista) ? "Tirar da Home" : "Adicionar à Home", OP_L_HOME);
+    if (compartilhavel) juntar("Compartilhar", OP_L_COMPARTILHAR);
+    if (editavel) juntar("Opções", OP_L_OPCOES);
     if (foco >= nOps) foco = nOps - 1;
     if (foco < 0) foco = 0;
     return;
@@ -952,6 +958,7 @@ void ctx_abrir_lista(const LstLista *l, GfxRect ancora,
   lista = *l;
   doLista = 1;
   doFil = 0;
+  listaCompartilhar = listaOpcoes = 0;
   listaAncora = ancora;
   listaDesenharOrigem = desenharOrigem;
   listaAbertaEm = SDL_GetTicks();
@@ -965,6 +972,8 @@ void ctx_abrir_lista(const LstLista *l, GfxRect ancora,
 }
 int ctx_pediu_lista(void) { int v = listaPedida; listaPedida = 0; return v; }
 int ctx_lista_alterou(void) { int v = listaAlterou; listaAlterou = 0; return v; }
+int ctx_pediu_lista_compartilhar(void) { int v = listaCompartilhar; listaCompartilhar = 0; return v; }
+int ctx_pediu_lista_opcoes(void) { int v = listaOpcoes; listaOpcoes = 0; return v; }
 
 void ctx_dispensar_retomar(int on) { dispensarPend = on ? 1 : 0; }
 
@@ -1401,6 +1410,8 @@ static void aplicar(void) {
     if (acao == OP_L_ABRIR) { listaPedida = 1; aberto = 0; }
     else if (acao == OP_L_FIXAR) { lst_alternar_fixada(&lista); listaAlterou = 1; montar(); }
     else if (acao == OP_L_HOME) { lst_alternar_home(&lista); listaAlterou = 1; montar(); }
+    else if (acao == OP_L_COMPARTILHAR) { listaCompartilhar = 1; aberto = 0; }
+    else if (acao == OP_L_OPCOES) { listaOpcoes = 1; aberto = 0; }
     return;
   }
   if (acao == OP_ESTILO) {
@@ -2071,8 +2082,15 @@ static void linhaCtxTinta(GfxRect r, const char *rot, const char *icone, float f
     lum = .80f + .20f * k;
     if (k > 0.01f) gfx_cor(r, 0.5f, tinta, tinta, tinta, .12f * k * a);
   } else if (k > 0.01f) {
-    if (listaTv)
-      gfx_cor(r, T21_R_ROW / r.h, 1, 1, 1, k * a * (NV_C_GLASS_ROW_FOCUS & 255u) / 255.0f);
+    if (listaTv) {
+      if (ajustes_vidro())
+        gfx_cor(r, T21_R_ROW / r.h, 1, 1, 1, k * a * (NV_C_GLASS_ROW_FOCUS & 255u) / 255.0f);
+      else
+        gfx_cor(r, T21_R_ROW / r.h,
+                ((NV_C_SOLID_ROW_FOCUS >> 24) & 255u) / 255.0f,
+                ((NV_C_SOLID_ROW_FOCUS >> 16) & 255u) / 255.0f,
+                ((NV_C_SOLID_ROW_FOCUS >> 8) & 255u) / 255.0f, k * a);
+    }
     else if (gfx_foco_placa(r, 0.5f, k, a)) { /* Shared accent plate. */ }
     else if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, .14f * k * a);
     else gfx_cor(r, 0.5f, .19f, .195f, .215f, k * a);
@@ -2817,8 +2835,14 @@ static void desenhaLista(float a) {
     else snprintf(quem, sizeof quem, "%s", c);
   }
   temQuem = !tv && quem[0] != 0;
-  snprintf(kick, sizeof kick, "%s \xc2\xb7 %s", i18n("Lista"),
-           l->fonte == LST_TRAKT ? "Trakt" : l->fonte == LST_SIMKL ? "Simkl" : "Nuvio");
+  {
+    const char *fonteNome = l->fonte == LST_TRAKT ? "Trakt"
+                          : l->fonte == LST_SIMKL ? "Simkl"
+                          : l->fonte == LST_MDB ? "MDBList"
+                          : l->fonte == LST_SERVIDOR ? i18n("Servidores pessoais")
+                          : "Nuvio";
+    snprintf(kick, sizeof kick, "%s \xc2\xb7 %s", i18n("Lista"), fonteNome);
+  }
 
   hw = largura - 2.0f * recuo;
   n = txt_linha_corta(tv ? TXT_ILHA_NOME_L : TXT_ILHA_NOME, l->titulo, 243, 242, 239, 255, hw);
@@ -2854,7 +2878,9 @@ static void desenhaLista(float a) {
     ponteiro_alvo(x, y, largura, alt, NULL, NULL, 0, 0);
   }
   if (tv) {
-    t21_ilha_solida((GfxRect){ x, y, largura, alt }, CTX_ILHA_RAIO, a);
+    gfx_vidro_sem_aro = 1;
+    t21_ilha((GfxRect){ x, y, largura, alt }, CTX_ILHA_RAIO, a);
+    gfx_vidro_sem_aro = 0;
   } else {
     y += (1.0f - a) * 16.0f;
     ilhaCtx((GfxRect){ x, y, largura, alt }, CTX_ILHA_RAIO, a);
@@ -2930,7 +2956,7 @@ static void desenhaLista(float a) {
   }
   if (tv) {
     GfxRect divisor = {hx, hy + capaH + 16.0f, hw, 1.0f};
-    gfx_cor(divisor, 0, 1, 1, 1, .08f * a);
+    gfx_cor(divisor, 0, 1, 1, 1, ((NV_C_GLASS_DIVIDER & 255u) / 255.0f) * a);
   }
   hy += capaH + depoisDasCapas;
 
@@ -2938,7 +2964,9 @@ static void desenhaLista(float a) {
     float by = hy + (float)i * (linha + gap);
     GfxRect r = { x + pad, by, largura - pad * 2.0f, linha };
     const char *icone;
-    if (tv)
+    if (ops[i].acao == OP_L_COMPARTILHAR) icone = "aj_share-2";
+    else if (ops[i].acao == OP_L_OPCOES) icone = "aj_ellipsis";
+    else if (tv)
       icone = ops[i].acao == OP_L_ABRIR ? "aj_list"
             : ops[i].acao == OP_L_FIXAR ? "aj_pin" : "aj_house";
     else
