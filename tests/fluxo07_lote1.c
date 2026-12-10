@@ -1,0 +1,548 @@
+#include "perfil.h"
+#include "perfildados.h"
+#include "diarioperfil.h"
+#include "diario.h"
+void diario_nome_definir(const char *id, const char *titulo, int ano, const char *poster);
+#include "diarionuvem.h"
+#include "ilha.h"
+#include "text.h"
+#include "gfx.h"
+#include "plrui.h"
+#include "ponteiro.h"
+#include "recomenda.h"
+#include "caca.h"
+#include "trava.h"
+#include "companion.h"
+#include "companionui.h"
+#include "conquistasdados.h"
+#include "catalogo.h"
+#include "socialvis.h"
+#include "travaui.h"
+#include "dados.h"
+#include "perfis.h"
+#include "sessao.h"
+#include "rede.h"
+#include "tex_cache.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+// ------------------------------------------------------------------ stubs globais de estado
+float gfx_tex_aspect_atual = 1.0f;
+
+static int gSessaoLogada = 1;
+static int gTraktAtivo = 1;
+static int gSimklAtivo = 0;
+static int gVidro = 1;
+static int gRecAtivo = 1;
+static int gRecN = 0;
+static int gRecNovas = 0;
+static int gAmigosN = 2;
+static CqMapa gMapa = {0};
+static int gCompanionCon = 1;
+static CompDispositivo gCompDisps[COMP_MAX_DISPOSITIVOS];
+static int gCompDispN = 1;
+
+static int gSpinDraws = 0;
+static int gSkelRectDraws = 0;
+static char gTexts[512][160];
+static int gTextN = 0;
+static int gAskPopupCalled = 0;
+static char gAskPopupKicker[128] = "UNSET";
+
+static void gravarTexto(const char *s) {
+  if (!s || !s[0] || gTextN >= 512) return;
+  snprintf(gTexts[gTextN++], 160, "%s", s);
+}
+
+static int contemTexto(const char *sub) {
+  for (int i = 0; i < gTextN; i++) {
+    if (strstr(gTexts[i], sub) != NULL) return 1;
+  }
+  return 0;
+}
+
+static void limparQuadro(void) {
+  gSpinDraws = 0;
+  gSkelRectDraws = 0;
+  gTextN = 0;
+}
+
+// ------------------------------------------------------------------ stubs de sistema / SDL / Rede / Dados
+typedef struct { char nome[64]; unsigned char *dados; size_t tam; } FsArq;
+static FsArq fsArqs[32];
+static int fsN = 0;
+
+static void fsZerar(void) {
+  for (int i = 0; i < fsN; i++) free(fsArqs[i].dados);
+  fsN = 0;
+}
+
+char *dados_ler(const char *nome) {
+  for (int i = 0; i < fsN; i++) {
+    if (!strcmp(fsArqs[i].nome, nome)) {
+      char *cop = malloc(fsArqs[i].tam + 1u);
+      memcpy(cop, fsArqs[i].dados, fsArqs[i].tam);
+      cop[fsArqs[i].tam] = 0;
+      return cop;
+    }
+  }
+  return NULL;
+}
+
+int dados_gravar_leve(const char *nome, const char *conteudo) {
+  return dados_gravar(nome, conteudo);
+}
+
+int dados_apagar(const char *nome) {
+  for (int i = 0; i < fsN; i++) {
+    if (!strcmp(fsArqs[i].nome, nome)) {
+      free(fsArqs[i].dados);
+      fsArqs[i] = fsArqs[--fsN];
+      return 1;
+    }
+  }
+  return 0;
+}
+
+int dados_gravar(const char *nome, const char *conteudo) {
+  size_t tam = conteudo ? strlen(conteudo) : 0u;
+  for (int i = 0; i < fsN; i++) {
+    if (!strcmp(fsArqs[i].nome, nome)) {
+      free(fsArqs[i].dados);
+      fsArqs[i].dados = malloc(tam + 1u);
+      if (tam) memcpy(fsArqs[i].dados, conteudo, tam);
+      fsArqs[i].dados[tam] = 0;
+      fsArqs[i].tam = tam;
+      return 1;
+    }
+  }
+  if (fsN >= 32) return 0;
+  snprintf(fsArqs[fsN].nome, sizeof fsArqs[fsN].nome, "%s", nome);
+  fsArqs[fsN].dados = malloc(tam + 1u);
+  if (tam) memcpy(fsArqs[fsN].dados, conteudo, tam);
+  fsArqs[fsN].dados[tam] = 0;
+  fsArqs[fsN].tam = tam;
+  fsN++;
+  return 1;
+}
+
+Uint32 SDL_GetTicks(void) { return 1000u; }
+
+int sessao_logada(void) { return gSessaoLogada; }
+int sessao_token_copiar(char *dst, size_t n) {
+  if (dst && n) snprintf(dst, n, "%s", gSessaoLogada ? "tok-test" : "");
+  return gSessaoLogada;
+}
+int trakt_ativo(void) { return gTraktAtivo; }
+int simkl_ativo(void) { return gSimklAtivo; }
+
+static ContaPerfil gPerfilAtivo = { .indice = 1, .nome = "Henrique" };
+int perfis_ativo(void) { return 1; }
+int perfis_n(void) { return 1; }
+const ContaPerfil *perfis_item(int i) { return i == 0 ? &gPerfilAtivo : NULL; }
+const ContaPerfil *perfis_item_ativo(void) { return &gPerfilAtivo; }
+
+char *rede_baixar_st(const char *u, int s, const char *const *h, int *st) {
+  (void)u; (void)s; (void)h; if (st) *st = 0; return NULL;
+}
+char *rede_postar_st(const char *u, int s, const char *const *h, const char *c, int *st) {
+  (void)u; (void)s; (void)h; (void)c; if (st) *st = 0; return NULL;
+}
+
+const char *i18n(const char *s) { return s ? s : ""; }
+void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
+int ajustes_animacoes_reduzidas(void) { return 1; }
+int ajustes_idioma(void) { return 0; }
+int ajustes_relogio_12h(void) { return 0; }
+int ajustes_tinta_foco(void) { return 20; }
+int ajustes_vidro(void) { return gVidro; }
+
+int recommends_helper_placeholder = 0;
+int recomenda_ativo(void) { return gRecAtivo; }
+int recomenda_n(void) { return gRecN; }
+int recomenda_n_novas(void) { return gRecNovas; }
+
+int socialvis_n_amigos(void) { return gAmigosN; }
+const SvAmigo *socialvis_amigo(int i) {
+  static SvAmigo a = { .id = "am1", .nome = "Ana" };
+  return (i >= 0 && i < gAmigosN) ? &a : NULL;
+}
+
+int caca_n(void) { return 0; }
+int caca_info(int i, CacaInfo *saida) { (void)i; (void)saida; return 0; }
+
+int trava_n(void) { return 0; }
+int trava_perfil_ativo(void) { return 1; }
+int trava_membro_do_perfil(const Trava *tv, int perfil) { (void)tv; (void)perfil; return -1; }
+const Trava *trava_i(int i) { (void)i; return NULL; }
+void travaui_perfil_entrar(void) {}
+int travaui_perfil_evento(const SDL_Event *e) { (void)e; return 0; }
+void travaui_perfil_atualizar(float dt) { (void)dt; }
+void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
+  (void)x; (void)y; (void)w; (void)h; (void)a;
+}
+
+int companion_conectado_n(void) { return gCompanionCon; }
+int companion_dispositivos(CompDispositivo *out, int max) {
+  int n = gCompDispN < max ? gCompDispN : max;
+  for (int i = 0; i < n; i++) out[i] = gCompDisps[i];
+  return n;
+}
+int companionui_aberta(void) { return 0; }
+void companionui_abrir_gerenciar(void) {}
+void companionui_atualizar(float dt, Uint32 agora) { (void)dt; (void)agora; }
+void companionui_desenhar(Uint32 agora) { (void)agora; }
+int companionui_evento(const SDL_Event *e) { (void)e; return 0; }
+
+void cqd_carregar(CqEstado *s) { memset(s, 0, sizeof *s); }
+void cqd_atualizar_local(void) {}
+void cqd_mapa(CqMapa *m) { if (m) *m = gMapa; }
+
+int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida) {
+  (void)id; (void)tipo; (void)saida; return 0;
+}
+
+void ilha_avisar(const char *chave, int tipo, const char *icone, const char *texto, unsigned ms, int tecla) {
+  (void)chave; (void)tipo; (void)icone; (void)texto; (void)ms; (void)tecla;
+}
+void ilha_avisar_ex(const IlhaAvisoEx *a) {
+  gAskPopupCalled++;
+  if (a && a->modal) snprintf(gAskPopupKicker, sizeof gAskPopupKicker, "%s", a->modal->kicker);
+}
+int ilha_tem(const char *chave) { (void)chave; return 0; }
+
+// ------------------------------------------------------------------ stubs GFX / Texto / PLR / Ponteiro
+void gfx_cor(GfxRect r, float c, float cr, float cg, float cb, float ca) {
+  (void)c; (void)cr; (void)cg; (void)cb; (void)ca;
+  if (r.y >= 490.0f && r.y <= 520.0f && r.w > 350.0f && r.w < 450.0f && r.h > 170.0f) gSkelRectDraws++;
+}
+void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float p0, float p1, float p2, float p3,
+              float cr, float cg, float cb, float ca) {
+  (void)r; (void)tex; (void)modo; (void)p0; (void)p1; (void)p2; (void)p3;
+  (void)cr; (void)cg; (void)cb; (void)ca;
+}
+void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) {
+  (void)r; (void)nome; (void)cr; (void)cg; (void)cb; (void)ca;
+}
+void gfx_anel_fora(GfxRect p, float r, float f, float e, float cr, float cg, float cb, float ca) {
+  (void)p; (void)r; (void)f; (void)e; (void)cr; (void)cg; (void)cb; (void)ca;
+}
+void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; gSpinDraws++; }
+void gfx_sem_girar(void) {}
+void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
+void gfx_sem_recorte(void) {}
+
+GLuint tex_obter_larg(const char *caminho, float largLayout) { (void)caminho; (void)largLayout; return 1u; }
+float tex_aspecto(const char *caminho) { (void)caminho; return 0.67f; }
+
+TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return TXT_G21B; }
+int txt_largura(TxtEstilo estilo, const char *s) { (void)estilo; return s ? (int)strlen(s) * 10 : 0; }
+TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a) {
+  (void)estilo; (void)r; (void)g; (void)b; (void)a; gravarTexto(s);
+  TxtLinha l = {0}; (void)estilo; return l;
+}
+TxtLinha txt_linha_bruta(TxtEstilo estilo, const char *s, int r, int g, int b, int a) {
+  return txt_linha(estilo, s, r, g, b, a);
+}
+TxtLinha txt_linha_corta(TxtEstilo estilo, const char *s, int r, int g, int b, int a, float maxW) {
+  (void)maxW; return txt_linha(estilo, s, r, g, b, a);
+}
+TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g, int b, int a, float maxW) {
+  (void)maxW; return txt_linha(estilo, s, r, g, b, a);
+}
+void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; }
+
+void plrui_limpar_sep(char *s) { (void)s; }
+void plrui_material_plano(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }
+void plrui_linha_foco(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }
+void plrui_pilula_foco(GfxRect r, float a) { (void)r; (void)a; }
+float plrui_seg_ex(const char *const *rotulos, const int *contagem, int n, int escolhido,
+                   float sel, float ed, float x, float y, float a, int leve) {
+  (void)contagem; (void)escolhido; (void)sel; (void)ed; (void)x; (void)y; (void)a; (void)leve;
+  float tot = 8.0f;
+  for (int i = 0; i < n; i++) {
+    if (x >= 0.0f && rotulos[i]) gravarTexto(rotulos[i]);
+    tot += (float)txt_largura(TXT_ILHA_SEG, rotulos[i]) + 38.0f;
+  }
+  return tot;
+}
+
+void ponteiro_ocultar(void) {}
+void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int da, int db) {
+  (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)da; (void)db;
+}
+int ponteiro_evento(const SDL_Event *e, void (*entregar)(const SDL_Event *)) {
+  (void)e; (void)entregar; return 0;
+}
+
+// ------------------------------------------------------------------ helpers
+static long long dataLocal(int ano, int mes, int dia, int hora, int min) {
+  struct tm tm0;
+  memset(&tm0, 0, sizeof tm0);
+  tm0.tm_year = ano - 1900;
+  tm0.tm_mon = mes - 1;
+  tm0.tm_mday = dia;
+  tm0.tm_hour = hora;
+  tm0.tm_min = min;
+  tm0.tm_isdst = -1;
+  return (long long)mktime(&tm0);
+}
+
+static void tecla(SDL_Keycode k) {
+  SDL_Event ev;
+  memset(&ev, 0, sizeof ev);
+  ev.type = SDL_KEYDOWN;
+  ev.key.keysym.sym = k;
+  perfil_evento(&ev);
+}
+
+static void addItem(const char *id, char tipo, long long quando, int durSeg, int dormiuSeg,
+                    unsigned short flags, unsigned cor, const char *titulo, const char *poster) {
+  DiarioEntrada d;
+  memset(&d, 0, sizeof d);
+  snprintf(d.id, sizeof d.id, "%s", id);
+  d.tipo = tipo;
+  if (tipo == DIARIO_SERIE) { d.temporada = 1; d.episodio = 4; }
+  d.origem = DIARIO_ORIG_PLAYER;
+  d.quando = quando;
+  d.durSeg = durSeg;
+  d.dormiuSeg = dormiuSeg;
+  d.flags = flags;
+  d.cor = cor;
+  assert(diario_adicionar(0, &d) >= 0);
+  diario_nome_definir(id, titulo, 2024, poster);
+}
+
+static void iniciarBase(void) {
+  diario_esquecer();
+  fsZerar();
+  diario_dono("f07-dono");
+  diario_iniciar();
+  memset(&gMapa, 0, sizeof gMapa);
+  memset(gCompDisps, 0, sizeof gCompDisps);
+  snprintf(gCompDisps[0].nome, sizeof gCompDisps[0].nome, "iPhone 16");
+  gCompDispN = 1;
+  gCompanionCon = 1;
+  gSessaoLogada = 1;
+  gTraktAtivo = 1;
+  gSimklAtivo = 0;
+  gRecAtivo = 1;
+  gRecN = 0;
+  gRecNovas = 0;
+  gAmigosN = 2;
+  gAskPopupCalled = 0;
+  snprintf(gAskPopupKicker, sizeof gAskPopupKicker, "UNSET");
+}
+
+// ------------------------------------------------------------------ casos de teste
+static void testeItem65DadosPrevias(void) {
+  iniciarBase();
+  long long q1 = dataLocal(2026, 10, 2, 20, 0);
+  long long q2 = dataLocal(2026, 10, 5, 21, 0);
+  long long q3 = dataLocal(2026, 10, 5, 23, 0);
+  long long q4 = dataLocal(2026, 10, 12, 19, 0);
+  addItem("tt1", DIARIO_FILME, q1, 5400, 0, DIARIO_F_CORACAO, 0xD28A42u, "Dune", "https://img/p1.jpg");
+  addItem("tt2", DIARIO_FILME, q2, 7200, 0, 0, 0x3A88F0u, "Blade Runner", "https://img/p2.jpg");
+  addItem("tt3", DIARIO_SERIE, q3, 3600, 1200, DIARIO_F_DORMIU, 0x77AA55u, "Severance", "https://img/p3.jpg");
+  addItem("tt4", DIARIO_FILME, q4, 6000, 0, 0, 0xE05533u, "Heat", "https://img/p4.jpg");
+  addItem("tt9", DIARIO_FILME, dataLocal(2026, 9, 14, 21, 0), 4800, 0, 0, 0, "Setembro", "https://img/p9.jpg");
+
+  PerfilDados d;
+  long long agRef = q4 + 120;
+  assert(diario_perfil_dados_mes(0, 2026, 10, &d, agRef) == 1);
+  assert(d.ultimaSync == agRef);
+  PerfilDados dNow;
+  assert(diario_perfil_dados_mes(0, 2026, 10, &dNow, 0) == 1);
+  assert(dNow.ultimaSync > 0);
+  assert(d.filmes == 3 && d.episodios == 1);
+
+  PerfilDiaAtivo dias[32];
+  int nd = diario_perfil_dias_ativos(0, 2026, 10, dias, 32);
+  assert(nd == 3);
+  int somaMin = 0;
+  for (int i = 0; i < nd; i++) somaMin += dias[i].totalMinutos;
+  assert(somaMin == (5400 + 7200 + 3600 + 6000) / 60);
+
+  char posters[3][NV_ARTE_URL_MAX];
+  int totalMes = -1;
+  int np = diario_perfil_previas_mes(0, 2026, 10, posters, 3, &totalMes);
+  assert(np == 3 && totalMes == 4);
+  assert(!strcmp(posters[0], "https://img/p4.jpg"));
+  assert(!strcmp(posters[1], "https://img/p3.jpg"));
+  assert(!strcmp(posters[2], "https://img/p2.jpg"));
+
+  np = diario_perfil_previas_mes(0, 2026, 8, posters, 3, &totalMes);
+  assert(np == 0 && totalMes == 0);
+  diario_esquecer();
+  fsZerar();
+}
+
+static void testeItem61T9CacheEMapa(void) {
+  iniciarBase();
+  long long epAgora = dataLocal(2026, 10, 25, 18, 0);
+  addItem("tt10", DIARIO_FILME, dataLocal(2026, 10, 10, 21, 0), 5400, 0, 0, 0xD28A42u, "Arrival", "https://img/arr.jpg");
+
+  assert(perfil_iniciar());
+  perfil_teste_definir_agora_ms(1000u, epAgora);
+  perfil_abrir();
+
+  // 1) Item 61: 4o Title "Indicações" presente mesmo quando recomenda_n() == 0; ausente se !recomenda_ativo()
+  gRecAtivo = 1; gRecN = 0; gRecNovas = 0;
+  PerfilDados d10;
+  diario_perfil_dados_mes(0, 2026, 10, &d10, epAgora);
+  snprintf(d10.destaques[0].id, sizeof d10.destaques[0].id, "tt10");
+  snprintf(d10.destaques[0].titulo, sizeof d10.destaques[0].titulo, "Arrival");
+  d10.nDestaques = 1;
+  perfil_definir_dados(&d10);
+  limparQuadro();
+  perfil_atualizar(0.05f, 1000u);
+  perfil_desenhar(1000u);
+  assert(contemTexto("recomendações"));
+
+  gRecAtivo = 0;
+  limparQuadro();
+  perfil_desenhar(1000u);
+  assert(!contemTexto("recomendações"));
+
+  gRecAtivo = 1; gRecN = 5; gRecNovas = 2;
+  limparQuadro();
+  perfil_desenhar(1000u);
+  assert(contemTexto("recomendações") && contemTexto("2 indicações novas"));
+
+  // 2) T9 limiar 200 ms: em mes nao-cacheado (Setembro), <200ms nao desenha esqueleto, >=200ms desenha H-19
+  perfil_focar_chave("perfil:mes");
+  tecla(SDLK_RETURN); // NO-OP xuUkC no mes selecionado
+  int a = 0, m = 0;
+  perfil_mes_selecionado(&a, &m);
+  assert(a == 2026 && m == 10);
+
+  tecla(SDLK_LEFT); // muda para Setembro 2026 (vazio no cache por enquanto)
+  perfil_mes_selecionado(&a, &m);
+  assert(a == 2026 && m == 9);
+  perfil_teste_estado_t9(PERFIL_ESTADO_CARREGANDO, NULL, 1, 2000u);
+  perfil_teste_definir_agora_ms(2150u, epAgora);
+  limparQuadro();
+  perfil_desenhar(2150u); // 150ms < 200ms
+  assert(gSkelRectDraws == 0 && contemTexto("Carregando…"));
+
+  perfil_teste_definir_agora_ms(2260u, epAgora);
+  limparQuadro();
+  perfil_desenhar(2260u); // 260ms >= 200ms
+  assert(gSkelRectDraws == 4);
+
+  // Gravar Setembro no cache e verificar isolamento do cache ao voltar para Outubro
+  PerfilDados d9;
+  diario_perfil_dados_mes(0, 2026, 9, &d9, epAgora);
+  snprintf(d9.destaques[0].id, sizeof d9.destaques[0].id, "tt11");
+  snprintf(d9.destaques[0].titulo, sizeof d9.destaques[0].titulo, "Setembro Unico");
+  d9.nDestaques = 1;
+  perfil_definir_dados(&d9);
+
+  tecla(SDLK_RIGHT); // volta para Outubro (carrega snapshot cacheado de Outubro)
+  perfil_mes_selecionado(&a, &m);
+  assert(a == 2026 && m == 10);
+  limparQuadro();
+  perfil_desenhar(2300u);
+  assert(contemTexto("Arrival") && !contemTexto("Setembro Unico"));
+
+  // Offline com cache -> STALE badge (Atualizado ha 5 min · offline) com dados visiveis (H-09/H-15)
+  perfil_definir_sync_epoch(epAgora - 300);
+  perfil_teste_estado_t9(PERFIL_ESTADO_STALE, "Offline", 0, 0u);
+  perfil_teste_definir_agora_ms(2350u, epAgora);
+  limparQuadro();
+  perfil_desenhar(2350u);
+  assert(contemTexto("Arrival") && contemTexto("Atualizado"));
+
+  // Offline sem cache em Agosto -> ERRO + Tentar novamente (H-16)
+  tecla(SDLK_LEFT); // Setembro
+  tecla(SDLK_LEFT); // Agosto (sem cache)
+  perfil_mes_selecionado(&a, &m);
+  assert(a == 2026 && m == 8);
+  perfil_teste_estado_t9(PERFIL_ESTADO_ERRO, "Sem rede", 0, 0u);
+  limparQuadro();
+  perfil_desenhar(2400u);
+  assert(contemTexto("Não foi possível carregar seu Perfil") && contemTexto("Tentar novamente"));
+  perfil_focar_chave("perfil:tentar");
+  tecla(SDLK_RETURN);
+  assert(perfil_pediu_atualizar() == 1);
+
+  // 3) Porta Celulares bloqueada sem sessao Nuvio -> perfil_pediu_login() (H-18)
+  perfil_focar_chave("perfil:mes");
+  tecla(SDLK_RIGHT); // Setembro
+  tecla(SDLK_RIGHT); // Outubro
+  gSessaoLogada = 0;
+  perfil_focar_chave("porta:celulares");
+  tecla(SDLK_RETURN);
+  assert(perfil_pediu_login() == 1 && perfil_pediu_login() == 0);
+  gSessaoLogada = 1;
+
+  // Focus keys: perfil:aba:geral and destaque:<id>
+  perfil_focar_chave("perfil:aba:geral");
+  assert(!strcmp(perfil_foco_chave(), "perfil:aba:geral"));
+  perfil_focar_chave("des" "taque:tt10");
+  assert(!strcmp(perfil_foco_chave(), "des" "taque:tt10"));
+
+  // Porta Diario -> perfil_pediu_diario()
+  perfil_focar_chave("porta:diario");
+  tecla(SDLK_RETURN);
+  assert(perfil_pediu_diario() == 1);
+
+  // Cache invalidates on auth / Diary owner change (never serves stale Arrival highlights)
+  perfil_fechar();
+  gSessaoLogada = 0;
+  gTraktAtivo = 0;
+  gSimklAtivo = 0;
+  diario_esquecer();
+  diario_dono("f07-cache-vazio");
+  diario_iniciar();
+  perfil_abrir();
+  limparQuadro();
+  perfil_desenhar(2600u);
+  assert(!contemTexto("Arrival"));
+
+  // 4) Aba Sobre voce (H-07) -> Mapa de Descobertas (H-08) + empate de decada + Back restaura "sobre:mapa"
+  gMapa.ok = 1;
+  gMapa.decada[8] = 1; gMapa.decadaQtd[8] = 4;  // 2000
+  gMapa.decada[10] = 1; gMapa.decadaQtd[10] = 4; // 2020 (empate: mais antiga vence = 2000)
+  gMapa.decadas = 2; gMapa.paises = 4; gMapa.idiomas = 3;
+  perfil_teste_definir_aba(1);
+  limparQuadro();
+  perfil_desenhar(2500u);
+  assert(contemTexto("Mapa de Descobertas") && contemTexto("2 décadas · 4 países · 3 idiomas"));
+
+  perfil_focar_chave("sobre:mapa");
+  tecla(SDLK_RETURN); // abre Mapa H-08
+  limparQuadro();
+  perfil_desenhar(2550u);
+  assert(contemTexto("Década mais vista: 2000s (4 títulos) · 8 títulos no total"));
+  assert(contemTexto("Seus anos 2000"));
+  tecla(SDLK_ESCAPE); // fecha Mapa -> foco volta para sobre:mapa
+  assert(!strcmp(perfil_foco_chave(), "sobre:mapa"));
+
+  perfil_fechar();
+  perfil_encerrar();
+  diario_esquecer();
+  fsZerar();
+}
+
+static void testeD12KickerVazio(void) {
+  iniciarBase();
+  gAskPopupCalled = 0;
+  diarionuvem_mostrar_pergunta();
+  assert(gAskPopupCalled == 1);
+  assert(gAskPopupKicker[0] == '\0');
+  diario_esquecer();
+  fsZerar();
+}
+
+int main(void) {
+  testeItem65DadosPrevias();
+  testeItem61T9CacheEMapa();
+  testeD12KickerVazio();
+  printf("tests/fluxo07_lote1: OK\n");
+  return 0;
+}

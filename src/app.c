@@ -1600,6 +1600,7 @@ static int ltdDoGuia;
 // O perfil do amigo aberto pelo DUELO do Perfil e Stats: Voltar nele volta ao
 // Perfil, nao a home. Qualquer outra troca de tela esquece.
 static int socialDoPerfil;
+static int loginRetornoTela = -1;
 // A Caca aberta pelo Perfil volta para o Perfil (como o perfil do amigo).
 static int cacaDoPerfil;
 
@@ -6657,7 +6658,19 @@ void app_evento(const SDL_Event *e) {
   // O login vem antes de tudo, inclusive do player: enquanto nao ha conta o
   // resto do app nao tem dado nenhum para operar. A escolha de perfil vem logo
   // depois, porque e ela que define para QUEM o resto do app vai sincronizar.
-  if (tela == TELA_LOGIN)          { login_evento(e);     return; }
+  if (tela == TELA_LOGIN) {
+    if (loginRetornoTela >= 0 && e->type == SDL_KEYDOWN && !e->key.repeat) {
+      SDL_Keycode lk = e->key.keysym.sym;
+      if (lk == SDLK_ESCAPE || lk == SDLK_AC_BACK || lk == SDLK_BACKSPACE ||
+          e->key.keysym.scancode == NV_SCANCODE_BACK) {
+        tela = (Tela)loginRetornoTela;
+        loginRetornoTela = -1;
+        return;
+      }
+    }
+    login_evento(e);
+    return;
+  }
   if (tela == TELA_ESCOLHA_PERFIL) { perfilsel_evento(e); return; }
 
   // O SPOTLIGHT ABERTO e dono de todo o teclado: e uma caixa modal por cima da
@@ -8988,6 +9001,7 @@ void app_atualizar(float dt, Uint32 agora) {
     // instante em que o servidor respondeu. Assim a home nunca abre com uma
     // sessao pela metade.
     if (login_concluido()) {
+      loginRetornoTela = -1;
       // Logo apos entrar, o primeiro ciclo de sync: e ele que descobre quantos
       // perfis a conta tem, e sem isso a tela de escolha nao teria o que
       // mostrar.
@@ -9394,7 +9408,7 @@ void app_atualizar(float dt, Uint32 agora) {
     if (perfilSimklCredencial && perfilSimklCredencial != simklauth_credencial_copiar(NULL,0)) sucesso=0;
     pthread_mutex_unlock(&perfilTrava);
     if (sucesso) perfil_definir_dados(&snapshot);
-    else if (!trakt_ativo() && !simkl_ativo())
+    else if (!sessao_logada() && !trakt_ativo() && !simkl_ativo())
       perfil_definir_estado(PERFIL_ESTADO_DESCONECTADO,
                             "Seu Diário ainda está vazio.");
     else perfil_definir_estado(PERFIL_ESTADO_INDISPONIVEL,
@@ -9637,7 +9651,19 @@ void app_atualizar(float dt, Uint32 agora) {
       conquistas_abrir_jornadas(-1);
     }
     if (tela == TELA_PERFIL && perfil_pediu_diario()) {
-      ponteiro_ocultar(); diarioui_abrir(); trocarTela(TELA_DIARIO);
+      int pAno = 0, pMes = 0;
+      perfil_mes_selecionado(&pAno, &pMes);
+      ponteiro_ocultar();
+      if (pAno > 0 && pMes >= 1 && pMes <= 12) diarioui_abrir_mes(pAno, pMes);
+      else diarioui_abrir();
+      trocarTela(TELA_DIARIO);
+    }
+    if ((tela == TELA_PERFIL && perfil_pediu_login()) ||
+        (tela == TELA_DIARIO && diarioui_pediu_login())) {
+      loginRetornoTela = (int)tela;
+      ponteiro_ocultar();
+      tela = TELA_LOGIN;
+      login_iniciar();
     }
     if (tela == TELA_CACA && cacaui_pediu_busca()) {
       trocarTela(TELA_BUSCA); menu_definir_destino(MENU_BUSCAR);
@@ -9933,6 +9959,7 @@ void app_atualizar(float dt, Uint32 agora) {
       } else if (tela == TELA_DIARIO) {
         trocarTela(TELA_PERFIL);
         menu_definir_destino(MENU_PERFIL);
+        perfil_focar_chave("porta:diario");
       } else if (tela == TELA_CACA && cacaDoPerfil) {
         trocarTela(TELA_PERFIL);
         menu_definir_destino(MENU_PERFIL);

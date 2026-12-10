@@ -15,5 +15,18 @@ int  diarioui_pediu_relogio(void);
 int  diarioui_pediu_titulo(char *id, size_t tam, char *tipo);
 int  diarioui_pediu_retomar(char *id, size_t tam, int *t, int *e, int *seg, int *dur);
 int  diarioui_pediu_sync(void);
+void diarioui_abrir_mes(int ano, int mes);
+int  diarioui_pediu_login(void);
+const char *diarioui_foco_chave(void);
+
+#ifdef NV_DIARIOUI_TEST
+void diarioui_teste_abrir_dias(void);
+void diarioui_teste_abrir_nota(void);
+void diarioui_teste_abrir_acoes(void);
+void diarioui_teste_abrir_sync(void);
+void diarioui_teste_sync_sim(int temOverride, int ativo, const char *traktMsg,
+                             int traktErr, int traktSync, const char *simklMsg,
+                             int simklErr, int simklSync, int cofreErr, int cofreSync, int pend);
+#endif
 
 #endif
