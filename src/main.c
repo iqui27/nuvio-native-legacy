@@ -549,6 +549,7 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
     rep.type = SDL_KEYDOWN; rep.key.state = SDL_PRESSED; rep.key.repeat = 1;
     rep.key.keysym.sym = soltarTecla;
     if (soltarTecla == SDLK_PAGEUP) rep.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_CH_UP;
+    if (soltarTecla == SDLK_s) rep.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_BLUE;
     if (getenv("NV_CAPTURA")) SDL_PushEvent(&rep);
     else if (!(teclaCh(&rep) && central_tecla(&rep, !app_zap_ativo() && app_central_pode()))) entregar(&rep);
     soltarPulsoEm = SDL_GetTicks() + 180u;
@@ -557,6 +558,7 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
     SDL_Event up; SDL_zero(up);
     up.type = SDL_KEYUP; up.key.state = SDL_RELEASED; up.key.keysym.sym = soltarTecla;
     if (soltarTecla == SDLK_PAGEUP) up.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_CH_UP;
+    if (soltarTecla == SDLK_s) up.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_BLUE;
     if (getenv("NV_CAPTURA")) SDL_PushEvent(&up);
     else if (!(teclaCh(&up) && central_tecla(&up, !app_zap_ativo() && app_central_pode()))) entregar(&up);
     soltarEm = 0;
