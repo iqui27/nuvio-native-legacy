@@ -383,30 +383,34 @@ int main(void) {
    * O retorno do player preserva a linha de origem. */
   stagingZerar();sTeto=30000;
   {int f=sFonte(LTV_M3U,"gap-grid","Gap grid","");
-   const char *ids[]={"gap-none","gap-late","gap-after"};
-   for(int i=0;i<3;i++){
-     GCru c={0};c.id=ids[i];c.nome=ids[i];c.grupo="News";c.epgId=i==1?"xml-late":i==2?"xml-full":"";
+   const char *ids[]={"gap-none","gap-late","gap-after","gap-far"};
+   for(int i=0;i<4;i++){
+     GCru c={0};c.id=ids[i];c.nome=ids[i];c.grupo="News";c.epgId=i==1?"xml-late":i==2?"xml-full":i==3?"xml-far":"";
      c.logo=c.desc=c.tvgNome=c.url=c.ua=c.ref="";
      sGrupoInfo(f,c.grupo,1);sCanalAdd(f,&c);sLtvF[f].total++;
    }}
   adotarStaging();estado=G_PRONTO;aberta=1;
-  {time_t agora=time(NULL);char ini[32],fim[32],curi[32],curf[32],nxi[32],nxf[32],xml[2048];
+  {time_t agora=time(NULL);char ini[32],fim[32],curi[32],curf[32],nxi[32],nxf[32],fari[32],farf[32],xml[2600];
    format_epg_time(agora+3600,ini,sizeof ini);format_epg_time(agora+7200,fim,sizeof fim);
    format_epg_time(agora-600,curi,sizeof curi);format_epg_time(agora+1800,curf,sizeof curf);
    format_epg_time(agora+1800,nxi,sizeof nxi);format_epg_time(agora+3600,nxf,sizeof nxf);
+   format_epg_time(agora+4*3600,fari,sizeof fari);format_epg_time(agora+5*3600,farf,sizeof farf);
    snprintf(xml,sizeof xml,
      "<tv><channel id=\"xml-late\"><display-name>Gap Late</display-name></channel>"
      "<channel id=\"xml-full\"><display-name>Gap Full</display-name></channel>"
+     "<channel id=\"xml-far\"><display-name>Gap Far</display-name></channel>"
      "<programme start=\"%s\" stop=\"%s\" channel=\"xml-late\"><title>Late future</title></programme>"
      "<programme start=\"%s\" stop=\"%s\" channel=\"xml-full\"><title>Full current</title></programme>"
-     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-full\"><title>Full future</title></programme></tv>",
-     ini,fim,curi,curf,nxi,nxf);
-   assert(epg_xml_processar(xml)==3);
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-full\"><title>Full future</title></programme>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-far\"><title>Far future</title></programme></tv>",
+     ini,fim,curi,curf,nxi,nxf,fari,farf);
+   assert(epg_xml_processar(xml)==4);
    guia_epg_manual_definir("gap-late","","xml-late");
-   guia_epg_manual_definir("gap-after","","xml-full");}
+   guia_epg_manual_definir("gap-after","","xml-full");
+   guia_epg_manual_definir("gap-far","","xml-far");}
   snprintf(screen,sizeof screen,"grade");snprintf(gv_pagina,sizeof gv_pagina,"grade");
   gv_grupo[0]=0;gv_fonte[0]=0;gv_off=gv_lin=gv_top=0;gv_zone=0;focus=-1;gv_tfoc=0;gv_snap_force=1;gv_snapshot();
-  CHECK(gv_match==3&&gv_n>=3,"gap fixture publishes three fictional grid channels");
+  CHECK(gv_match==4&&gv_n>=4,"gap fixture publishes four fictional grid channels");
   CHECK(gv_ch[0].np==0&&gv_ch[1].np==1&&gv_ch[1].p[0].ini>time(NULL),"gap fixture has unavailable and delayed guide rows");
   gv_lin=0;gv_zone=0;focus=-1;gv_tfoc=0;
   gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);
@@ -431,9 +435,29 @@ int main(void) {
     "returning from the player keeps the delayed-schedule grid row");}
   player_encerrar();
   {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
+  /* Controle na grade atrasada: DIREITA primeiro foca o primeiro programa
+   * futuro; ESQUERDA devolve o agora antes de abrir a lateral. */
+  gv_lin=1;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_snap_force=1;gv_snapshot();
+  {time_t futuro=gv_ch[1].p[0].ini;
+   gv_event(SDLK_RIGHT,0);
+   CHECK(gv_tfoc==futuro,"remote Right first focuses the delayed channel's first future programme");
+   gv_event(SDLK_LEFT,0);
+   CHECK(gv_tfoc==0&&gv_zone==0&&!gv_side_open,"remote Left returns from future focus to now before opening the sidebar");
+   gv_event(SDLK_LEFT,0);
+   CHECK(gv_side_open&&gv_zone==3,"remote Left at now opens the sidebar");
+   gv_side_leave();}
+  /* Quando a programacao so comeca fora da janela visivel, a linha ainda
+   * precisa manter um foco visivel; o foco nao pode sumir com a celula. */
+  gv_lin=3;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_tmin=0;gv_gfoco.ok=0;gv_snap_force=1;gv_snapshot();
+  gd_grade(gd_doca());
+  CHECK(gv_gfoco.ok&&gv_gfoco.w>100,"Grid keeps visible row focus when the only programme starts beyond the visible window");
+  gv_event(SDLK_RIGHT,0);
+  CHECK(gv_tfoc==gv_ch[3].p[0].ini&&gv_tdesl>0,"remote Right scrolls a far future programme into the grid window");
+  gv_tmin=(float)gv_tdesl;gv_gfoco.ok=0;gd_grade(gd_doca());
+  CHECK(gv_gfoco.ok&&gv_gfoco.w>100,"explicit far future focus remains visible after horizontal scrolling");
   /* Com grade normal, navegar explicitamente para um programa futuro mantem o
    * comportamento de lembrete; a correcao vale apenas para o OK no agora. */
-  gv_lin=2;gv_zone=0;focus=-1;gv_tfoc=0;gv_snap_force=1;gv_snapshot();
+  gv_lin=2;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_tmin=0;gv_snap_force=1;gv_snapshot();
   CHECK(gv_ch[2].np>=2,"gap fixture has current and future programmes for reminder control");
   {time_t futuro=gv_ch[2].p[1].ini;
    gv_event(SDLK_RIGHT,0);
@@ -442,6 +466,17 @@ int main(void) {
    CatItem pick={0};
    CHECK(!guia_pediu_preview(&pick)&&guia_lembrete_achar("gap-after",futuro,"Full future")>=0,
      "OK on an explicitly focused future programme still sets the reminder");}
+  player_encerrar();
+  {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
+  /* Cartoes e uma leitura do agora: ao voltar da navegacao temporal para essa
+   * pagina, OK na linha sintoniza o canal em vez de virar lembrete. */
+  gv_go("cartoes");
+  gd_cart_lado=1;gd_cart_lin=gv_lin=2;gv_zone=6;focus=-1;
+  CHECK(gv_tfoc==0,"entering Cards clears explicit future time focus");
+  gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);
+  {CatItem pick={0};
+   CHECK(guia_pediu_preview(&pick)&&!strcmp(pick.imdb,"gap-after")&&guia_lembrete_achar("gap-after",gv_ch[2].p[1].ini,"Full future")>=0,
+     "Cards OK tunes the channel instead of toggling a stale future reminder");}
   player_encerrar();
   {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
   SDL_Quit();

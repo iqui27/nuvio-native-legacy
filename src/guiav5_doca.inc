@@ -637,15 +637,17 @@ static void gd_grade(GfxRect d){
     /* So a celula com foco de verdade usa o texto «Ate … · faltam»; fora
      * do foco a celula ao vivo alta mostra «Ao vivo · faltam N min». */
     EpgProg *pf=foc&&foco_grade?gv_prog(c):NULL;
-    if(foc&&pf){
-      GfxRect fr=gd_cel_rect(d,pf,cur,h);
-      if(fr.w>8){fr.x+=gv_edge_x;fr.y+=gv_edge_y;gv_linha_foco(gv_glide(&gv_gfoco,fr),NV_R_CARD,1);}
-    }else if(foc&&foco_grade&&!(!c->np&&guia_canal_epg_estado(c->id)==-1)){
-      /* Sem programa no ar (canal sem EPG ou intervalo): o foco cobre a faixa
-       * inteira da linha; sem isso a linha focada ficava sem foco visivel. */
-      float gx=gd_grade_x(d),ge=gd_grade_fim(d);
-      GfxRect fr={gx+gv_edge_x,cur+gv_edge_y,ge-gx-10,h};
-      gv_linha_foco(gv_glide(&gv_gfoco,fr),NV_R_CARD,1);
+    GfxRect fr={0};
+    if(foc&&pf)fr=gd_cel_rect(d,pf,cur,h);
+    if(foc&&foco_grade){
+      if(pf&&fr.w>8){fr.x+=gv_edge_x;fr.y+=gv_edge_y;gv_linha_foco(gv_glide(&gv_gfoco,fr),NV_R_CARD,1);}
+      else if(!(!c->np&&guia_canal_epg_estado(c->id)==-1)){
+        /* Sem programa no ar visivel (canal sem EPG, intervalo ou grade
+         * atrasada): o foco cobre a faixa inteira da linha. */
+        float gx=gd_grade_x(d),ge=gd_grade_fim(d);
+        GfxRect linha={gx+gv_edge_x,cur+gv_edge_y,ge-gx-10,h};
+        gv_linha_foco(gv_glide(&gv_gfoco,linha),NV_R_CARD,1);
+      }
     }else if(foc)gv_gfoco.ok=0;
     gd_canal(d,cur,h,c,foc);
     gd_celulas(d,cur,h,c,foc,pf,i);

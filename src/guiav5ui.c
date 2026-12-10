@@ -3664,7 +3664,7 @@ static void gv_go(const char *name){
   if((gv_zone==5||gv_zone==4)&&!gv_overlay_nome(name))focus=f0;   /* a tab keeps its focus */
   if(!strcmp(name,"dock"))gv_zone=1;
   if(!strcmp(name,"categorias"))gv_side_enter();
-  if(!strcmp(name,"cartoes")&&gv_zone==0)gv_zone=6;
+  if(!strcmp(name,"cartoes")){gv_tdesl=0;gv_tfoc=0;if(gv_zone==0)gv_zone=6;}
   if(!strcmp(name,"grade")&&gv_zone==6)gv_zone=0;
   if(!strncmp(name,"epg-",4)&&strcmp(name,"epg-saude"))gv_verif_estado=!strcmp(name,"epg-adicionado")?1:!strcmp(name,"epg-falha")?2:0;
 }
@@ -4000,27 +4000,7 @@ static int gv_zona_ok(int z){
   if(z==0)return !gv_cartoes()&&gv_match>0;
   return 1;
 }
-/* Proximo programa (dir 1) ou anterior (-1) do canal em foco; a grade anda em
- * passos de meia hora para o programa caber na janela. */
-static int gv_tempo_passo(int dir){
-  GVCh *c=gv_focus();EpgProg *p=gv_prog(c);
-  if(!c||!c->np)return 0;
-  time_t now=time(NULL),alvo=0;
-  if(dir>0){
-    time_t de=p?p->fim:gv_tempo();
-    for(int i=0;i<c->np;i++)if(c->p[i].ini>=de){alvo=c->p[i].ini;break;}
-    if(!alvo)return 0;
-  }else{
-    if(!p)return 0;
-    for(int i=c->np-1;i>=0;i--)if(c->p[i].fim<=p->ini){alvo=c->p[i].ini;break;}
-    if(!alvo)return 0;
-    if(!gv_past()&&alvo<now&&p->ini<=now)return 0;   /* ao vivo: ESQUERDA vai a lateral */
-  }
-  if(alvo>now+(time_t)ajustes_guia_dias()*86400)return 0;
-  gv_tfoc=alvo<=now&&now<alvo+60&&!gv_past()?0:alvo;
-  if(!gv_past()&&alvo<=now){
-    for(int i=0;i<c->np;i++)if(c->p[i].ini==alvo&&c->p[i].fim>now){gv_tfoc=0;break;}
-  }
+static void gv_tempo_ajustar_grade(void){
   time_t t0=gv_tbase();
   int min=(int)((gv_tempo()-t0)/60);
   while(min<gv_tdesl&&gv_tdesl>0)gv_tdesl-=30;
@@ -4029,6 +4009,38 @@ static int gv_tempo_passo(int dir){
   int max_minutes=ajustes_guia_dias()*24*60;
   if(gv_tdesl>max_minutes)gv_tdesl=max_minutes;
   gv_snap_force=1;
+}
+static int gv_tempo_agora(void){
+  if(!gv_tfoc)return 0;
+  gv_tfoc=0;gv_tempo_ajustar_grade();
+  return 1;
+}
+/* Proximo programa (dir 1) ou anterior (-1) do canal em foco; a grade anda em
+ * passos de meia hora para o programa caber na janela. */
+static int gv_tempo_passo(int dir){
+  GVCh *c=gv_focus();EpgProg *p=gv_prog(c);
+  time_t now=time(NULL),alvo=0;
+  if(dir<0&&gv_tfoc&&(!c||!c->np))return gv_tempo_agora();
+  if(!c||!c->np)return 0;
+  if(dir>0){
+    if(p&&p->ini>now&&!gv_tfoc)alvo=p->ini;
+    else{
+      time_t de=p?p->fim:gv_tempo();
+      for(int i=0;i<c->np;i++)if(c->p[i].ini>=de){alvo=c->p[i].ini;break;}
+    }
+    if(!alvo)return 0;
+  }else{
+    if(!p)return gv_tempo_agora();
+    for(int i=c->np-1;i>=0;i--)if(c->p[i].fim<=p->ini){alvo=c->p[i].ini;break;}
+    if(!alvo)return gv_tempo_agora();
+    if(!gv_past()&&alvo<now&&p->ini<=now)return 0;   /* ao vivo: ESQUERDA vai a lateral */
+  }
+  if(alvo>now+(time_t)ajustes_guia_dias()*86400)return 0;
+  gv_tfoc=alvo<=now&&now<alvo+60&&!gv_past()?0:alvo;
+  if(!gv_past()&&alvo<=now){
+    for(int i=0;i<c->np;i++)if(c->p[i].ini==alvo&&c->p[i].fim>now){gv_tfoc=0;break;}
+  }
+  gv_tempo_ajustar_grade();
   return 1;
 }
 static void gv_mover_linha(int d){
