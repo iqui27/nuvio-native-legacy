@@ -104,7 +104,12 @@ int main(void) {
   assert(perfilcont_de(&lista[0], &c));
   pinSnapshotConhecido = 0;
   assert(!perfilcont_de(&lista[0], &c));
+  // Bloqueado: o contrato novo esvazia a saida — nada de cartao stale de
+  // quando o perfil estava aberto.
+  assert(!c.serie && !c.t && !c.e && !c.titulo[0]);
   pinSnapshotConhecido = 1;
+  // Desbloqueio normal: o cartao volta por uma NOVA leitura, nao por sobra.
+  assert(perfilcont_de(&lista[0], &c));
   assert(c.serie && c.t == 2 && c.e == 4);
   assert(!strcmp(c.titulo, "Os Bichos da Mata") && !strcmp(c.epNome, "A toca"));
   assert(!strcmp(c.poster, "http://x/b.jpg"));

@@ -1,6 +1,13 @@
 // Real rendering and key-handler regression coverage for Perfil 2.1, with isolated app data.
 #ifdef PF_BASELINE_FILE
 #include PF_BASELINE_FILE
+// 00fd00ba predates these Perfil 2.1 hooks referenced by current src/app.c.
+void perfil_abrir_aba(int aba) { (void)aba; }
+int perfil_pediu_diario(void) { return 0; }
+int perfil_pediu_retomar_sono(char *id, size_t tam, int *t, int *e, int *seg, int *dur) {
+  (void)id; (void)tam; (void)t; (void)e; (void)seg; (void)dur;
+  return 0;
+}
 #else
 #include "../src/perfil.c"
 #endif
