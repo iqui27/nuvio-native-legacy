@@ -591,9 +591,15 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,int foc,EpgProg *pf,int
     if(r-l<=8||l>=ge)continue;
     int f=pf==p;
     float ch=f?h:GV_ROW_H,cy=y+(h-ch)*.5f;
-    if(r-l<60)continue;
     int past=p->fim<=now&&!gv_past();
     unsigned tc=past&&!f?NV_C_GLASS_FG_45:NV_C_EO_TEXT;
+    if(r-l<60){
+      /* Em retrato um programa curto pode nao caber no formato titulo+hora.
+       * Ainda assim o slot precisa aparecer: titulo compacto, cortado pela
+       * largura real, em vez de uma lacuna na grade. */
+      gd_tx(GD_BODYL,p->titulo,tc,l+4,y+(h-gd_caixa(GD_BODYL))*.5f,r-l-8);
+      continue;
+    }
     float bell=guia_lembrete_achar(c->id,p->ini,p->titulo)>=0&&r-l>90?30:0;
     char hi[16],hf[16],q[96];gd_hora(p->ini,hi,sizeof hi);gd_hora(p->fim,hf,sizeof hf);
     int vivo=p->ini<=now&&now<p->fim;long falta=(long)((p->fim-now+59)/60);

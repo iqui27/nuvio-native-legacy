@@ -3208,8 +3208,11 @@ static int ajIptvLinhaVisivel(int op) {
   if(op==AJ_IPTV_CANCELAR || op==AJ_IPTV_NOME || op==AJ_IPTV_ATIVA)return iptvForm.tipo!=0;
   int tipo=ajIptvCampoTipo(op);
   if(tipo)return iptvForm.tipo==tipo && (!iptvForm.nova || op!=AJ_XTREAM_CONTA);
+  /* A dock do Guia v5 fixa a prévia em tela cheia; a preferência antiga fica
+   * só como valor append-only de migração e não aparece mais como atalho. */
+  if(op==AJ_GUIA_PREVIA_GRANDE)return 0;
   if(op==AJ_LIVETV_AGRUPAR || op==AJ_GUIA_CATEGORIAS || op==AJ_EPG_MEMORIA || op==AJ_GUIA_ORDEM || op==AJ_IPTV_ORDEM || op==AJ_GUIA_FONTE || op==AJ_GUIA_RECARREGAR || op==AJ_EPG_PAIS ||
-     op==AJ_ABRIR_TOCANDO || op==AJ_GUIA_PREVIA_GRANDE || op==AJ_GUIA_PREVIA_DESTACAR || op==AJ_GUIA_PREVIA_SOM || op==AJ_GUIA_DIAS ||
+     op==AJ_ABRIR_TOCANDO || op==AJ_GUIA_PREVIA_DESTACAR || op==AJ_GUIA_PREVIA_SOM || op==AJ_GUIA_DIAS ||
      op==AJ_GUIA_NOMES_LIMPOS || op==AJ_GUIA_TRANSPARENTE || op==AJ_TELA_INICIAL ||
      op==AJ_ESPORTES_SEM_SPOILER || op==AJ_ESPORTES_AUTOSINTONIA ||
      (op>=AJ_DVR_SMB_ATIVO && op<=AJ_DVR_SMB_TESTAR) ||

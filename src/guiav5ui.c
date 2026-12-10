@@ -3103,12 +3103,12 @@ static void gv_aj_target(int id,GfxRect r){
   float k=gv_aj_scale();r.x*=k;r.y*=k;r.w*=k;r.h*=k;
   ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,id,0);gv_registra(id,r.x,r.y,r.w,r.h);
 }
-static const int gv_aj_ids[]={1936,1940,1942,1944,1945,1947,1948,1949,1937,1938,1939,1959};
+static const int gv_aj_ids[]={1936,1940,1944,1945,1947,1948,1949,1937,1938,1939,1959};
 static const char *gv_aj_title(int sub){
-  return i18n(sub==1942?"Tamanho da prévia":sub==1944?"Quando iniciar a prévia":sub==1947?"Alcance do guia":sub==1937?"Gerenciar fontes":sub==1949?"Saúde do EPG":"Opções da grade");
+  return i18n(sub==1944?"Quando iniciar a prévia":sub==1947?"Alcance do guia":sub==1937?"Gerenciar fontes":sub==1949?"Saúde do EPG":"Opções da grade");
 }
 static int gv_aj_selected(int sub){
-  return sub==1942?(ajustes_guia_previa_grande()?1942:1941):sub==1944?(ajustes_guia_previa_destacar()?1943:1944):sub==1947?(ajustes_guia_dias()==7?1958:ajustes_guia_dias()==3?1947:1946):sub==1937?1955:1975;
+  return sub==1944?(ajustes_guia_previa_destacar()?1943:1944):sub==1947?(ajustes_guia_dias()==7?1958:ajustes_guia_dias()==3?1947:1946):sub==1937?1955:1975;
 }
 static void gv_aj_back(void){
   focus=gv_aj_sub;gv_aj_sub=0;gv_gfolha.ok=0;
@@ -3166,13 +3166,13 @@ static void gv_ajustes_sheet(void){
   if(gv_reg)ponteiro_camada();
   gv_aj_target(1936,back);
   gv_aj_body=(GfxRect){x,y+124,w,h-144};
-  float end=gv_aj_sub?(gv_aj_sub==1937||gv_aj_sub==1949?852:gv_aj_sub==1947?476:410):1050;
+  float end=gv_aj_sub?(gv_aj_sub==1937||gv_aj_sub==1949?852:gv_aj_sub==1947?476:410):980;
   float limit=fmaxf(0,end-124-gv_aj_body.h),fy=-1;
   if(!gv_aj_sub){
-    const float rows[]={0,162,232,302,372,504,574,706,776,846,916,986};
-    for(int i=1;i<12;i++)if(gv_aj_ids[i]==focus)fy=rows[i];
-  }else if(gv_aj_sub==1942||gv_aj_sub==1944||gv_aj_sub==1947){
-    int first=gv_aj_sub==1942?1941:gv_aj_sub==1944?1943:1946;
+    const float rows[]={0,162,232,302,434,504,636,706,776,846,916};
+    for(int i=1;i<11;i++)if(gv_aj_ids[i]==focus)fy=rows[i];
+  }else if(gv_aj_sub==1944||gv_aj_sub==1947){
+    int first=gv_aj_sub==1944?1943:1946;
     if(focus==first||focus==first+1)fy=194+(focus-first)*76;
     else if(gv_aj_sub==1947&&focus==1958)fy=194+2*76;
   }else if(focus>=1985&&focus<1991)fy=194+(focus-1985)*76;
@@ -3195,15 +3195,15 @@ static void gv_ajustes_sheet(void){
     gv_label(TXT_ILHA_SUB,i18n("Opções da grade"),x,y+124,w,1);
     gfx_cor((GfxRect){x,y+165,w,1},0,1,1,1,.08f);
     int sub=gv_aj_sub,sel=gv_aj_selected(sub);
-    if(sub==1942||sub==1944||sub==1947){
-      const char *a=sub==1942?"Cartão":sub==1944?"Ao destacar":"Um dia";
-      const char *b=sub==1942?"Grande":sub==1944?"Ao selecionar":"Três dias";
+    if(sub==1944||sub==1947){
+      const char *a=sub==1944?"Ao destacar":"Um dia";
+      const char *b=sub==1944?"Ao selecionar":"Três dias";
       const char *c=sub==1947?"7 dias":NULL;
-      int first=sub==1942?1941:sub==1944?1943:1946;
+      int first=sub==1944?1943:1946;
       gv_aj_row(first,"aj_monitor",i18n(a),NULL,NULL,-1,sel==first,x,y+194,w);
       gv_aj_row(first+1,"aj_monitor",i18n(b),NULL,NULL,-1,sel==first+1,x,y+270,w);
       if(c) gv_aj_row(1958,"aj_monitor",i18n(c),NULL,NULL,-1,sel==1958,x,y+346,w);
-      if(sub!=1942)gv_label(TXT_ILHA_SUB,i18n(sub==1947?"Menos dias usam menos memória.":"Escolha quando um vídeo começa."),x+18,y+(sub==1947?426:374),w-36,1);
+      gv_label(TXT_ILHA_SUB,i18n(sub==1947?"Menos dias usam menos memória.":"Escolha quando um vídeo começa."),x+18,y+(sub==1947?426:374),w-36,1);
     }else{
       GuiaFonteSaude source;int n=0;
       for(;n<6&&guia_fonte_saude(gv_aj_source_off+n,&source);n++){
@@ -3221,20 +3221,19 @@ static void gv_ajustes_sheet(void){
   }
   plrui_kicker(i18n("Prévia"),x+18,y+132,154,156,158,1);
   gv_aj_row(1940,"aj_tv-minimal-play",i18n("Prévia ao vivo no guia"),NULL,NULL,guia_preview_ligado(),0,x,y+162,w);
-  gv_aj_row(1942,"aj_monitor",i18n("Tamanho da prévia"),NULL,i18n(ajustes_guia_previa_grande()?"Grande":"Cartão"),-1,0,x,y+232,w);
-  gv_aj_row(1944,"aj_play",i18n("Quando iniciar a prévia"),NULL,i18n(ajustes_guia_previa_destacar()?"Ao destacar":"Ao selecionar"),-1,0,x,y+302,w);
-  gv_aj_row(1945,"aj_volume-2",i18n("Prévia sem som"),NULL,NULL,ajustes_guia_previa_sem_som(),0,x,y+372,w);
-  gfx_cor((GfxRect){x+18,y+454,w-36,1},0,1,1,1,.08f);
-  plrui_kicker(i18n("Aparência"),x+18,y+474,154,156,158,1);
-  gv_aj_row(1947,"aj_calendar-days",i18n("Alcance do guia"),i18n(epg_memoria_baixa()?"Menos dias usam menos memória. Em Automático com pouca RAM, o guia mostra só as próximas 24 horas.":"Menos dias usam menos memória."),i18n(ajustes_guia_dias()==7?"7 dias":ajustes_guia_dias()==3?"Três dias":"Um dia"),-1,0,x,y+504,w);
-  gv_aj_row(1948,"aj_palette",i18n("Interface de vidro"),NULL,NULL,ajustes_vidro(),0,x,y+574,w);
-  gfx_cor((GfxRect){x+18,y+656,w-36,1},0,1,1,1,.08f);
-  plrui_kicker(i18n("Guia"),x+18,y+676,154,156,158,1);
-  gv_aj_row(1949,"aj_calendar",i18n("Saúde do EPG"),NULL,NULL,-1,0,x,y+706,w);
-  gv_aj_row(1937,"aj_settings-2",i18n("Gerenciar fontes"),NULL,NULL,-1,0,x,y+776,w);
-  gv_aj_row(1938,"aj_shield-check",i18n("Controle parental"),NULL,NULL,-1,0,x,y+846,w);
-  gv_aj_row(1939,"aj_layout-dashboard",i18n("Multiview"),NULL,NULL,-1,0,x,y+916,w);
-  gv_aj_row(1959,"aj_activity",i18n("Diagnóstico da Live TV"),NULL,NULL,-1,0,x,y+986,w);
+  gv_aj_row(1944,"aj_play",i18n("Quando iniciar a prévia"),NULL,i18n(ajustes_guia_previa_destacar()?"Ao destacar":"Ao selecionar"),-1,0,x,y+232,w);
+  gv_aj_row(1945,"aj_volume-2",i18n("Prévia sem som"),NULL,NULL,ajustes_guia_previa_sem_som(),0,x,y+302,w);
+  gfx_cor((GfxRect){x+18,y+384,w-36,1},0,1,1,1,.08f);
+  plrui_kicker(i18n("Aparência"),x+18,y+404,154,156,158,1);
+  gv_aj_row(1947,"aj_calendar-days",i18n("Alcance do guia"),i18n(epg_memoria_baixa()?"Menos dias usam menos memória. Em Automático com pouca RAM, o guia mostra só as próximas 24 horas.":"Menos dias usam menos memória."),i18n(ajustes_guia_dias()==7?"7 dias":ajustes_guia_dias()==3?"Três dias":"Um dia"),-1,0,x,y+434,w);
+  gv_aj_row(1948,"aj_palette",i18n("Interface de vidro"),NULL,NULL,ajustes_vidro(),0,x,y+504,w);
+  gfx_cor((GfxRect){x+18,y+586,w-36,1},0,1,1,1,.08f);
+  plrui_kicker(i18n("Guia"),x+18,y+606,154,156,158,1);
+  gv_aj_row(1949,"aj_calendar",i18n("Saúde do EPG"),NULL,NULL,-1,0,x,y+636,w);
+  gv_aj_row(1937,"aj_settings-2",i18n("Gerenciar fontes"),NULL,NULL,-1,0,x,y+706,w);
+  gv_aj_row(1938,"aj_shield-check",i18n("Controle parental"),NULL,NULL,-1,0,x,y+776,w);
+  gv_aj_row(1939,"aj_layout-dashboard",i18n("Multiview"),NULL,NULL,-1,0,x,y+846,w);
+  gv_aj_row(1959,"aj_activity",i18n("Diagnóstico da Live TV"),NULL,NULL,-1,0,x,y+916,w);
   gfx_recorte_voltar(clip);
 }
 static void gv_pastas_sheet(void){
@@ -3890,7 +3889,7 @@ static int gv_activate(void){
     if(!strcmp(screen,"ajustes")){
       if(focus==1936){gv_voltar();return 1;}
       if(!gv_aj_sub&&focus==1937){sources_options=0;g5ui_open("fontes-gerenciar");return 1;}
-      if(!gv_aj_sub&&(focus==1942||focus==1944||focus==1947||focus==1949)){gv_aj_open(focus);return 1;}
+      if(!gv_aj_sub&&(focus==1944||focus==1947||focus==1949)){gv_aj_open(focus);return 1;}
       if(gv_aj_sub==1937||gv_aj_sub==1949){
         if(focus>=1985&&focus<1991){
           if(gv_aj_sub==1937){guia_fonte_alternar(gv_aj_source_off+focus-1985);gv_snap_force=1;}
@@ -3901,8 +3900,6 @@ static int gv_activate(void){
         return 1;
       }
       if(focus==1940)guia_definir_preview(!guia_preview_ligado());
-      else if(focus==1942)ajustes_definir_guia_previa_grande(1);
-      else if(focus==1941)ajustes_definir_guia_previa_grande(0);
       else if(focus==1943||focus==1944)ajustes_definir_guia_previa_destacar(focus==1943);
       else if(focus==1945)ajustes_definir_guia_previa_sem_som(!ajustes_guia_previa_sem_som());
       else if(focus==1946||focus==1947||focus==1958){ajustes_definir_guia_dias(focus==1958?7:focus==1947?3:1);gv_tdesl=0;gv_tfoc=0;gv_snap_force=1;epg_recarregar();}
@@ -4064,8 +4061,8 @@ static void gv_ajustes_move(SDL_Keycode k){
   if(!gv_aj_sub){memcpy(ids,gv_aj_ids,sizeof gv_aj_ids);n=sizeof gv_aj_ids/sizeof *gv_aj_ids;}
   else{
     ids[n++]=1936;
-    if(gv_aj_sub==1942||gv_aj_sub==1944||gv_aj_sub==1947){
-      int first=gv_aj_sub==1942?1941:gv_aj_sub==1944?1943:1946;ids[n++]=first;ids[n++]=first+1;
+    if(gv_aj_sub==1944||gv_aj_sub==1947){
+      int first=gv_aj_sub==1944?1943:1946;ids[n++]=first;ids[n++]=first+1;
       if(gv_aj_sub==1947)ids[n++]=1958;
     }else{
       GuiaFonteSaude source;

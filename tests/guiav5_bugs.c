@@ -41,7 +41,7 @@ static void guide_audio_tick(void) {
 #include "guide_audio.inc"
 #undef video_volume
 }
-static int saw_channel_a, saw_channel_b, saw_fonte_d;
+static int saw_channel_a, saw_channel_b, saw_fonte_d, saw_short_program;
 static int category_failure, category_calls;
 static char *category_fixture(const char *server,const char *user,const char *password,const char *request,int timeout,int *status){
   (void)server;(void)user;(void)password;(void)timeout;*status=200;
@@ -473,6 +473,19 @@ int main(void) {
      "OK on an explicitly focused future programme still sets the reminder");}
   player_encerrar();
   {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
+  /* Review #983: a dock fixa a prévia em tela cheia; o seletor Cartão/Grande
+   * legado não pode continuar navegável como se ainda tivesse efeito. */
+  { int sem_tamanho=1;for(size_t ai=0;ai<sizeof gv_aj_ids/sizeof *gv_aj_ids;ai++)if(gv_aj_ids[ai]==1942)sem_tamanho=0;
+    CHECK(sem_tamanho,"guide options remove the ineffective preview-size row");
+    gv_aj_sub=0;focus=1940;gv_ajustes_move(SDLK_DOWN);
+    CHECK(focus==1944,"guide options navigation skips the removed preview-size row"); }
+  /* Review #983: em retrato, um programa de 15 min pode ficar abaixo de 60 px,
+   * mas o slot nao pode sumir: o titulo entra em forma compacta cortada. */
+  { EpgProg curto={0};curto.ini=gd_t_base()+3600;curto.fim=curto.ini+900;curto.titulo="Portrait short";curto.desc="";
+    GVCh estreito={0};snprintf(estreito.id,sizeof estreito.id,"portrait-short");snprintf(estreito.nome,sizeof estreito.nome,"Portrait");
+    estreito.np=1;estreito.p[0]=curto;saw_short_program=0;
+    gd_celulas((GfxRect){0,0,900,458},0,GV_ROW_H,&estreito,0,NULL,0);
+    CHECK(saw_short_program,"portrait short programme keeps a compact visible title"); }
   /* Cartoes e uma leitura do agora: ao voltar da navegacao temporal para essa
    * pagina, OK na linha sintoniza o canal em vez de virar lembrete. */
   gv_go("cartoes");
@@ -499,5 +512,6 @@ TxtLinha test_source_text(TxtEstilo e, const char *s, int r, int g, int b, int a
   if (!strcmp(s, "Live addon")) saw_addon = 1;
   if (!strcmp(s, "Fonte D")) saw_fonte_d = 1;
   if (!strcmp(s, "Nenhuma fonte")) saw_empty = 1;
+  if (strstr(s, "Portrait short")) saw_short_program = 1;
   return (TxtLinha){0};
 }
