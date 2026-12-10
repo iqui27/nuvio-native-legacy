@@ -42,7 +42,12 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "idiomacod.h"
 #include "layout.h"
 #include "focoprof.h"
+#include "farolilha.h"
 #include "faroltexto.h"
+#include "farolacha.h"
+#include "sensemix.h"
+#include "farol.h"
+#include "nv_tokens.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -80,6 +85,20 @@ extern int  farolescolhaui_resultado_indice(int i) __attribute__((weak));
 extern int  farolvozui_disponivel(void) __attribute__((weak));
 extern int  farolvozui_abrir(int voltaFase) __attribute__((weak));
 extern void farolvozui_fechar(void) __attribute__((weak));
+// Ganchos fracos da visao sense inline (refs/zmqSv, refs/dTDdm): testes sem
+// sensemix.c/farol.c ligados continuam compilando e a visao simplesmente
+// fica vazia, como o restante do Sense.
+extern void sensepolitica_atual(SensePoliticaSnap *snap) __attribute__((weak));
+extern const char *sensemix_titulo_pt(SenseMixTipo tipo) __attribute__((weak));
+extern const char *sensemix_tag_fileira(SenseMixTipo tipo) __attribute__((weak));
+extern int  sensemix_sortear(SenseMixTipo tipo, unsigned semente,
+                             const SensePolitica *p, SenseMixResultado *out) __attribute__((weak));
+extern int  sensemix_para_usr_itens(const SenseMixResultado *res,
+                                    FarolUsrItem *dst, int cap) __attribute__((weak));
+extern int  farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
+                                                const FarolUsrItem *itens, int n,
+                                                char *chaveOut, size_t chaveCap,
+                                                int *jaExistiaOut) __attribute__((weak));
 extern int  farolvozui_ativo(void) __attribute__((weak));
 extern void farolvozui_evento(const SDL_Event *e, int *pediuVoltar, int *abriuAchados) __attribute__((weak));
 extern void farolvozui_atualizar(float dt, Uint32 agora, int *abriuAchados, int *pediuVoltar) __attribute__((weak));
@@ -146,6 +165,31 @@ static int sair, pediuAbrir, pediuIndice, pediuEpT, pediuEpE, abrindo, pediuRelo
 static float tempo, entrada, focoT;
 static int exDockFoco = -1, exSenseConsentPend, exSenseConsentArg;
 static float exDockAnim[EX_DOCK_N];
+
+// VISAO SENSE INLINE (PARIDADE PENCIL P0 #11, refs/zmqSv e refs/dTDdm): os
+// chips "Curto para hoje", "Ainda não vi", "Me surpreenda" e "Mixes" da dock
+// NAO abrem mais a tela cheia do farolachaui — o resultado mora na propria
+// tela do Explorar, embaixo da dock: cabecalho curto, chips de acao do mix
+// e a grade de cartazes. O modo continua MODO_CLIMAS (a dock segue navegavel
+// no topo); esta maquina so decide o que vai no lugar da grade de climas.
+enum { EXSV_NADA = 0, EXSV_ACHAR, EXSV_MIX };
+#define EXSV_MAX 14
+static int   exsvAtivo;             // EXSV_*
+static int   exsvTipo;              // FA_* no achar, SenseMixTipo no mix
+static unsigned exsvSemente;
+static unsigned exsvRev;            // cat_revisao() da copia
+static int   exsvCarregado;
+static FarolAchado exsvAchados[EXSV_MAX];
+static int   exsvNAchados;
+static SenseMixResultado exsvMix;
+static int   exsvFoco = -1;         // >= EXSV_FOCO_GRID: poster; acao: ver abaixo
+#define EXSV_FOCO_GRID 10
+#define EXSV_FOCO_ACAO 5            // +0 shuffle, +1 pin
+static char  exsvFixada[64];        // chave da fileira fixada na Home ("": nao)
+static int   exsvN(void);
+static int   exsvTemAcoes(void);
+static void  exsvDescerDaDock(void);
+static void  exsvEvento(SDL_Keycode k);
 
 static MapaClimas climas;
 static unsigned climasRev;
@@ -679,16 +723,20 @@ static void eventoClimas(SDL_Keycode k) {
 #endif
   if (!tel && exDockFoco >= 0) {
     if (k == SDLK_LEFT) {
-      if (exDockFoco == 0) { sair = 1; return; }
+      // O slot 0 (campo Ask Sense) nao existe mais na dock desenhada: a
+      // esquerda do primeiro chip visivel (1) sai da tela, nao para nele.
+      if (exDockFoco <= 1) { sair = 1; return; }
       exDockFoco--;
     } else if (k == SDLK_RIGHT) {
       if (exDockFoco + 1 < EX_DOCK_N) exDockFoco++;
+      if (exDockFoco == 0) exDockFoco = 1;
     } else if (k == SDLK_UP) {
       if (ajustes_menu_topo()) sair = 1; else pediuRelogio = 1;
       return;
     } else if (k == SDLK_DOWN) {
       exDockFoco = -1;
       focoT = 0.0f;
+      if (exsvAtivo) { exsvDescerDaDock(); return; }
       return;
     } else if (ehOk(k)) {
       ativarDockSense(exDockFoco);
@@ -696,9 +744,22 @@ static void eventoClimas(SDL_Keycode k) {
     }
     return;
   }
+  if (exsvAtivo) {
+    // Dentro da visao sense: grade e chips de acao tem navegacao propria; o
+    // topo deles devolve o foco para a dock (ver exsvEvento).
+    if (exsvFoco < 0) {
+      if (exsvN() > 0 || exsvTemAcoes()) exsvDescerDaDock();
+      else if (k == SDLK_UP && !tel) { exDockFoco = 1; return; }
+      else if (k == SDLK_LEFT) { sair = 1; return; }
+      else return;
+    } else {
+      exsvEvento(k);
+    }
+    return;
+  }
   int col = clFoco % cols;
   if (climas.n <= 0) {
-    if (k == SDLK_UP && !tel) { exDockFoco = 0; return; }
+    if (k == SDLK_UP && !tel) { exDockFoco = 1; return; }
     if (k == SDLK_LEFT) sair = 1;
     else if (k == SDLK_UP) pediuRelogio = 1;
     return;
@@ -707,7 +768,8 @@ static void eventoClimas(SDL_Keycode k) {
   else if (k == SDLK_RIGHT) { if (col < cols - 1 && clFoco + 1 < climas.n) clFoco++; }
   else if (k == SDLK_UP) {
     if (clFoco >= cols) clFoco -= cols;
-    else if (!tel) { exDockFoco = clFoco < EX_DOCK_N ? clFoco : EX_DOCK_N - 1; focoT = 0.0f; return; }
+    else if (!tel) { int alvo = clFoco < EX_DOCK_N ? clFoco : EX_DOCK_N - 1;
+                     exDockFoco = alvo < 1 ? 1 : alvo; focoT = 0.0f; return; }
     else if (ajustes_menu_topo()) sair = 1;
     else pediuRelogio = 1;
   }
@@ -1102,62 +1164,402 @@ static float exClTopo(void) {
   return EX_CL_TOPO;
 }
 
+// --- VISAO SENSE INLINE (refs/zmqSv, refs/dTDdm) --------------------------
+//
+// A dock fica no TOPO da tela (sem o titulo "Explorar" nem a grade de climas)
+// e o resultado do chip ativo ocupa o miolo: cabecalho curto em uma linha,
+// os chips de acao do mix ("Aleatório", "Fixar na Home") e a grade de
+// cartazes reais do catalogo, 7 por linha, com titulo e meta embaixo de cada
+// um. Nada disto abre a tela cheia do farolachaui: ela continua servindo os
+// fluxos de voz e de busca, que nao tem mockup proprio nesta fileira.
+
+#define EXSV_COLS   7
+#define EXSV_GRIDE_Y 244.0f
+#define EXSV_LABEL_H 66.0f
+
+static int exsvN(void) {
+  if (exsvAtivo == EXSV_ACHAR) return exsvNAchados;
+  if (exsvAtivo == EXSV_MIX) return exsvMix.n;
+  return 0;
+}
+
+static int exsvIndiceCat(int i) {
+  if (exsvAtivo == EXSV_ACHAR && i >= 0 && i < exsvNAchados)
+    return exsvAchados[i].indice;
+  if (exsvAtivo == EXSV_MIX && i >= 0 && i < exsvMix.n)
+    return exsvMix.itens[i].catIdx;
+  return -1;
+}
+
+static const CatItem *exsvItem(int i) {
+  int idx = exsvIndiceCat(i);
+  if (idx < 0 || idx >= cat_n() || cat_revisao() != exsvRev) return NULL;
+  return cat_item(idx);
+}
+
+static void exsvCarregar(void) {
+  unsigned rev = cat_revisao();
+  if (exsvCarregado && rev == exsvRev) return;
+  exsvRev = rev;
+  exsvCarregado = 1;
+  exsvNAchados = 0;
+  memset(&exsvMix, 0, sizeof exsvMix);
+  if (exsvAtivo == EXSV_ACHAR) {
+    exsvNAchados = farolacha_listar_rev((FarolAchaTipo)exsvTipo, 0,
+                                        exsvAchados, EXSV_MAX, exsvSemente, NULL);
+  } else if (exsvAtivo == EXSV_MIX && sensemix_sortear && sensepolitica_atual) {
+    SensePoliticaSnap snap;
+    memset(&snap, 0, sizeof snap);
+    sensepolitica_atual(&snap);
+    sensemix_sortear((SenseMixTipo)exsvTipo, exsvSemente, &snap.pol, &exsvMix);
+  }
+  // A copia nova pode ser menor que a anterior: o foco nunca fica fora.
+  if (exsvFoco >= EXSV_FOCO_GRID && exsvFoco - EXSV_FOCO_GRID >= exsvN())
+    exsvFoco = exsvN() > 0 ? EXSV_FOCO_GRID + exsvN() - 1 : EXSV_FOCO_ACAO;
+}
+
+static void exsvAbrir(int modoSense, int arg) {
+  exsvAtivo = (modoSense == EX_SENSE_MIXES) ? EXSV_MIX : EXSV_ACHAR;
+  exsvTipo = (exsvAtivo == EXSV_MIX)
+           ? ((arg >= 0 && arg < SENSE_MIX_N) ? arg : SENSE_MIX_COMEDIA)
+           : ((arg >= EX_FA_CURTO && arg <= EX_FA_SURPRESA) ? arg : EX_FA_NAO_VI);
+  exsvSemente = 20260120u + (unsigned)exsvTipo * 977u;
+  exsvFixada[0] = 0;
+  exsvCarregado = 0;
+  exsvFoco = -1;
+  exsvCarregar();
+  if (modo != MODO_CLIMAS) trocarModo(MODO_CLIMAS);
+}
+
+static void exsvTitulo(char *dst, size_t cap) {
+  if (exsvAtivo == EXSV_MIX) {
+    snprintf(dst, cap, "%s", i18n("Mix de hoje \xc2\xb7 do Sense"));
+    return;
+  }
+  if (exsvTipo == EX_FA_NAO_VI)
+    snprintf(dst, cap, i18n("Falta ver \xc2\xb7 %d t\xc3\xadtulos nos seus servi\xc3\xa7os"), exsvN());
+  else
+    snprintf(dst, cap, "%s \xc2\xb7 %d", i18n(farolacha_rotulo((FarolAchaTipo)exsvTipo)), exsvN());
+}
+
+// Legenda embaixo do cartaz, na leitura curta dos refs: filme leva a duracao
+// ("2h07"), serie leva "ano · Series".
+static void exsvLegenda(const CatItem *ci, char *dst, size_t cap) {
+  int min = 0, ano = 0;
+  const char *p;
+  if (!ci) { dst[0] = 0; return; }
+  dst[0] = 0;
+  if (!strcmp(ci->tipo, "series") || !strcmp(ci->tipo, "show")) {
+    if (sscanf(ci->meta, "%d", &ano) == 1 && ano > 1900)
+      snprintf(dst, cap, "%d \xc2\xb7 %s", ano, i18n("Séries"));
+    else
+      snprintf(dst, cap, "%s", i18n("Séries"));
+    return;
+  }
+  min = farolacha_minutos_meta(ci->meta);
+  if (min >= 60)
+    snprintf(dst, cap, "%dh%02d", min / 60, min % 60);
+  else if (min > 0)
+    snprintf(dst, cap, i18n("%d min"), min);
+  else {
+    for (p = ci->meta; *p; p++) {
+      if (*p >= '0' && *p <= '9' && sscanf(p, "%d", &ano) == 1 && ano > 1900) {
+        snprintf(dst, cap, "%d", ano);
+        return;
+      }
+    }
+  }
+}
+
+static void exsvCartaz(const CatItem *ci, GfxRect r, float f, float a) {
+  const char *url = ci ? posterprov_card(ci->imdb, ci->tmdb, ci->tipo, ci->poster) : NULL;
+  float raio = 12.0f / r.w;
+  GLuint t = url && url[0] ? tex_obter_larg(url, EX_TEX_LARG) : 0;
+  if (f > 0.01f)
+    gfx_rect((GfxRect){ r.x - 40.0f, r.y - 20.0f, r.w + 80.0f, r.h + 80.0f }, 0,
+             GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.5f * f * a);
+  foco_anel(r, raio, f, a);
+  if (t) {
+    gfx_tex_aspect_atual = tex_aspecto(url);
+    gfx_rect(r, t, GFX_CARD, f, 0, 0, raio, 1, 1, 1, a);
+    gfx_tex_aspect_atual = 0.0f;
+  } else {
+    gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
+  }
+}
+
+static float exsvDockY(void) { return exsvAtivo ? 32.0f : EX_DOCK_Y; }
+static void desenharDockSense(float x0);
+
+// Um chip escuro no estilo da propria dock ("Aleatório" / "Fixar na Home"):
+// anel branco no foco, glifo a esquerda quando ha.
+static void exsvChipAcao(GfxRect r, const char *rotulo, const char *icone, int emFoco, float a) {
+  TxtLinha l = txt_linha(TXT_PAPEL_BODY_L, rotulo, 236, 238, 244, 255);
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), 0.82f * a);
+  if (emFoco) gfx_anel(r, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.95f * a);
+  else gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT), 0.35f * a);
+  if (icone) {
+    gfx_icone((GfxRect){ r.x + 14.0f, r.y + (r.h - 18.0f) * 0.5f, 18.0f, 18.0f },
+              icone, 236.0f / 255.0f, 238.0f / 255.0f, 244.0f / 255.0f, a);
+    txt_desenhar_alpha(l, r.x + 40.0f, r.y + (r.h - (float)l.h) * 0.5f, a);
+  } else {
+    txt_desenhar_alpha(l, r.x + (r.w - (float)l.w) * 0.5f, r.y + (r.h - (float)l.h) * 0.5f, a);
+  }
+}
+
+static void desenharSenseInline(float x0) {
+  char titulo[160];
+  float x = ajustes_conteudo_x();
+  float e = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.35f);
+  int i, n;
+  float largArea, pitch, pw, ph;
+  (void)x0;
+  exsvCarregar();
+  exsvTitulo(titulo, sizeof titulo);
+  { TxtLinha t = txt_linha_corta(TXT_TITULO3, titulo, 246, 246, 248, 255, EX_DIR - x);
+    txt_desenhar_alpha(t, x, 118.0f, e); }
+  if (exsvAtivo == EXSV_MIX) {
+    float cx = x;
+    int focShuf = exsvFoco == EXSV_FOCO_ACAO;
+    int focPin = exsvFoco == EXSV_FOCO_ACAO + 1;
+    TxtLinha l1 = txt_linha(TXT_PAPEL_BODY_L, i18n("Aleatório"), 236, 238, 244, 255);
+    TxtLinha l2 = txt_linha(TXT_PAPEL_BODY_L, i18n("Fixar na Home"), 236, 238, 244, 255);
+    float w1 = (float)l1.w + 58.0f, w2 = (float)l2.w + 58.0f;
+    exsvChipAcao((GfxRect){ cx, 200.0f, w1, 46.0f }, i18n("Aleatório"), "aj_shuffle", focShuf, e);
+    exsvChipAcao((GfxRect){ cx + w1 + 12.0f, 200.0f, w2, 46.0f },
+                 exsvFixada[0] ? i18n("Tirar da Home") : i18n("Fixar na Home"), "aj_pin", focPin, e);
+  }
+  n = exsvN();
+  if (n <= 0) {
+    TxtLinha v = txt_linha(TXT_TITULO3, i18n("Nada encontrado"), 236, 238, 244, 255);
+    txt_desenhar_alpha(v, (NV_TELA_W - v.w) * 0.5f, 500.0f, e);
+    return;
+  }
+  largArea = EX_DIR - x;
+  pitch = largArea / EXSV_COLS;
+  pw = pitch - 20.0f;
+  ph = pw * 1.5f;
+  // O TETO DAS DUAS FILEIRAS (Diff C, P2): com EXSV_MAX 14 sao 2 linhas de 7,
+  // e o rotulo da segunda morre em y > 1080 quando o poster nasce largo demais
+  // (o passo da largura nao olha a tela). Cap no ph faz a linha 2 fechar com
+  // a margem de baixo do ref (refs/dTDdm) em qualquer largura de area.
+  { float yGrade = (exsvAtivo == EXSV_MIX ? 300.0f : 236.0f);
+    float phMax = (NV_TELA_H - 112.0f - yGrade - 2.0f * EXSV_LABEL_H) * 0.5f;
+    if (ph > phMax) {
+      ph = phMax;
+      pw = ph / 1.5f;
+      if (pw > pitch - 20.0f) pw = pitch - 20.0f;
+    } }
+  // Com os chips de acao do mix a grade desce um degrau (refs/dTDdm); sem
+  // eles ela cola no cabecalho (refs/zmqSv).
+  for (i = 0; i < n && i < EXSV_MAX; i++) {
+    const CatItem *ci = exsvItem(i);
+    int col = i % EXSV_COLS, lin = i / EXSV_COLS;
+    GfxRect r = { x + (float)col * pitch + fmaxf(0.0f, (pitch - 20.0f - pw) * 0.5f),
+                  (exsvAtivo == EXSV_MIX ? 300.0f : 236.0f) + (float)lin * (ph + EXSV_LABEL_H), pw, ph };
+    int sel = exsvFoco == EXSV_FOCO_GRID + i;
+    char leg[64];
+    if (!ci) continue;
+    exsvCartaz(ci, r, sel ? focoT : 0.0f, e);
+    { TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY_L, ci->titulo, 243, 242, 239, 255, pw);
+      txt_desenhar_alpha(l, r.x, r.y + r.h + 12.0f, e); }
+    exsvLegenda(ci, leg, sizeof leg);
+    if (leg[0]) {
+      TxtLinha l = txt_linha_corta(TXT_CAPTION2, leg, 186, 190, 202, 255, pw);
+      txt_desenhar_alpha(l, r.x, r.y + r.h + 38.0f, e);
+    }
+  }
+}
+
+// Embaralha de verdade: outra semente, outro sorteio deterministico.
+static void exsvEmbaralhar(void) {
+  exsvSemente = exsvSemente * 1664525u + 1013904223u;
+  exsvCarregado = 0;
+  exsvFixada[0] = 0;
+  exsvCarregar();
+  exsvFoco = EXSV_FOCO_ACAO;
+  focoT = 0.0f;
+}
+
+// Fixa o mix como fileira do usuario na Home (mesmo caminho do farolachaui);
+// chamando de novo, desfaz.
+static void exsvFixarHome(void) {
+  if (!sensemix_para_usr_itens || !farol_fileira_usuario_criar_estrito ||
+      !sensemix_titulo_pt || !sensemix_tag_fileira) return;
+  if (exsvFixada[0]) {
+    extern int farol_fileira_usuario_remover(const char *chave) __attribute__((weak));
+    if (farol_fileira_usuario_remover) farol_fileira_usuario_remover(exsvFixada);
+    exsvFixada[0] = 0;
+    return;
+  }
+  { FarolUsrItem usr[FAROL_USR_FIL_ITENS];
+    char chave[64] = "";
+    int ni, st, ja = 0;
+    ni = sensemix_para_usr_itens(&exsvMix, usr, FAROL_USR_FIL_ITENS);
+    if (ni <= 0) return;
+    st = farol_fileira_usuario_criar_estrito(i18n(sensemix_titulo_pt((SenseMixTipo)exsvTipo)),
+                                             sensemix_tag_fileira((SenseMixTipo)exsvTipo),
+                                             usr, ni, chave, sizeof chave, &ja);
+    if (st == FAROL_USR_OK) snprintf(exsvFixada, sizeof exsvFixada, "%s", chave); }
+}
+
+// Eventos da visao inline, chamados por eventoClimas quando a dock NAO esta
+// focada. O foco desce da dock para os chips de acao do mix (quando existem)
+// ou direto para a grade; da primeira linha da grade volta para cima.
+static int exsvTemAcoes(void) { return exsvAtivo == EXSV_MIX; }
+
+static void exsvDescerDaDock(void) {
+  if (exsvTemAcoes()) exsvFoco = EXSV_FOCO_ACAO;
+  else if (exsvN() > 0) exsvFoco = EXSV_FOCO_GRID;
+  focoT = 0.0f;
+}
+
+static void exsvEvento(SDL_Keycode k) {
+  int n = exsvN();
+  int idx = exsvFoco >= EXSV_FOCO_GRID ? exsvFoco - EXSV_FOCO_GRID : -1;
+  if (exsvFoco == EXSV_FOCO_ACAO || exsvFoco == EXSV_FOCO_ACAO + 1) {
+    if (k == SDLK_LEFT) {
+      if (exsvFoco == EXSV_FOCO_ACAO) { sair = 1; return; }
+      exsvFoco = EXSV_FOCO_ACAO;
+    } else if (k == SDLK_RIGHT) {
+      if (exsvFoco == EXSV_FOCO_ACAO) exsvFoco = EXSV_FOCO_ACAO + 1;
+    } else if (k == SDLK_UP) {
+      exsvFoco = -1;
+      exDockFoco = exsvAtivo == EXSV_MIX ? 5
+                 : exsvTipo == EX_FA_NAO_VI ? 3 : exsvTipo == EX_FA_SURPRESA ? 4 : 2;
+      focoT = 0.0f;
+      return;
+    } else if (k == SDLK_DOWN) {
+      if (n > 0) exsvFoco = EXSV_FOCO_GRID;
+    } else if (ehOk(k)) {
+      if (exsvFoco == EXSV_FOCO_ACAO) exsvEmbaralhar();
+      else exsvFixarHome();
+      return;
+    } else return;
+    focoT = 0.0f;
+    return;
+  }
+  if (idx >= 0) {
+    int col = idx % EXSV_COLS;
+    if (k == SDLK_LEFT) {
+      if (col == 0) { sair = 1; return; }
+      exsvFoco--;
+    } else if (k == SDLK_RIGHT) {
+      if (col < EXSV_COLS - 1 && idx + 1 < n) exsvFoco++;
+    } else if (k == SDLK_UP) {
+      if (idx >= EXSV_COLS) exsvFoco -= EXSV_COLS;
+      else if (exsvTemAcoes()) {
+        exsvFoco = EXSV_FOCO_ACAO + (col >= EXSV_COLS / 2 ? 1 : 0);
+      } else {
+        exsvFoco = -1;
+        exDockFoco = exsvTipo == EX_FA_NAO_VI ? 3 : exsvTipo == EX_FA_SURPRESA ? 4 : 2;
+      }
+    } else if (k == SDLK_DOWN) {
+      if (idx + EXSV_COLS < n) exsvFoco += EXSV_COLS;
+    } else if (ehOk(k)) {
+      int ci = exsvIndiceCat(idx);
+      if (ci >= 0) { pediuIndice = ci; pediuAbrir = 1; }
+      return;
+    } else return;
+    focoT = 0.0f;
+  }
+}
+
 static void desenharDockSense(float x0) {
+  // PARIDADE PENCIL (P0 #11, refs/zmqSv): CINCO chips — "3 questions",
+  // "Short for tonight", "Not seen yet", "Surprise me", "Mix". O slot 0
+  // (FT_SENSE_PEDIR, o campo "Ask Sense") continua existindo no modelo de
+  // foco para compatibilidade interna, mas NAO e desenhado: o pedido abre
+  // pelo proprio campo da aba Sense.
   static const char *const ROOTS[EX_DOCK_N] = {
     FT_SENSE_PEDIR, FT_SENSE_TRES_PERGUNTAS,
-    FT_INTENCAO_CURTO, FT_INTENCAO_NAO_VI, FT_INTENCAO_SURPRESA,
+    FT_INTENCAO_CURTO, "Falta ver", FT_INTENCAO_SURPRESA,
     FT_SENSE_MIX_TITULO
   };
   static const char *const ICONS[EX_DOCK_N] = {
     "aj_sparkles", "aj_compass", NULL, NULL, NULL, NULL
   };
-  float wTotal = EX_DIR - x0, px = x0 + 132.0f, avail = wTotal - 148.0f;
-  float pw[EX_DOCK_N], soma = 0.0f, gap = 10.0f, padX = 18.0f;
+  static const float PRISMA_POS[4] = { 0.0f, 0.33f, 0.67f, 1.0f };
+  static const unsigned PRISMA_COR[4] = {
+    NV_C_SENSE_CYAN, NV_C_SENSE_BLUE, NV_C_SENSE_VIOLET, NV_C_SENSE_MAGENTA
+  };
+  float wTotal = EX_DIR - x0, px = x0 + 68.0f, avail = wTotal - 84.0f;
+  float pw[EX_DOCK_N], soma = 0.0f, gap = 10.0f, padX = 20.0f;
   float e = ajustes_animacoes_reduzidas() ? 1.0f : suave(entrada / 0.35f);
-  int i, tf = ajustes_tinta_foco();
-  GfxRect dock = { x0, EX_DOCK_Y, wTotal, EX_DOCK_H };
+  int i;
+  float ar = 0.0f, ag = 0.0f, ab = 0.0f;
+  float tintaAcento = ajustes_acento_tinta(&ar, &ag, &ab);
+  GfxRect dock = { x0, exsvDockY(), wTotal, EX_DOCK_H };
   if (e <= 0.01f) return;
 
-  painel(dock, 18.0f / dock.h, 0.92f * e);
+  painel(dock, 0.5f, 0.92f * e);
   {
-    float bx = dock.x + 22.0f, bw = (dock.w - 44.0f) * 0.25f;
-    gfx_cor((GfxRect){ bx,            dock.y + 1.0f, bw, 2.0f }, 0.0f, 0.07f, 0.95f, 1.00f, 0.80f * e);
-    gfx_cor((GfxRect){ bx + bw,       dock.y + 1.0f, bw, 2.0f }, 0.0f, 0.24f, 0.55f, 1.00f, 0.80f * e);
-    gfx_cor((GfxRect){ bx + bw * 2.0f,dock.y + 1.0f, bw, 2.0f }, 0.0f, 0.61f, 0.36f, 1.00f, 0.80f * e);
-    gfx_cor((GfxRect){ bx + bw * 3.0f,dock.y + 1.0f, bw, 2.0f }, 0.0f, 0.89f, 0.30f, 1.00f, 0.80f * e);
+    // Recorte interno estrito: sem rastro prismatico vazando 1 px para fora da capsula
+    GfxRecorteAnt ant = gfx_recorte_dentro(dock.x + 1.0f, dock.y + 1.0f, dock.w - 2.0f, dock.h - 2.0f);
+    gfx_luz_canto(dock, 0.5f, 44.0f, dock.h * 0.5f, 180.0f, GFX_TOK_RGB(NV_C_SENSE_VIOLET), 0.24f * e);
+    gfx_luz_canto(dock, 0.5f, dock.w * 0.62f, 0.0f, 240.0f, GFX_TOK_RGB(NV_C_SENSE_CYAN), 0.16f * e);
+    gfx_degrade((GfxRect){ dock.x + 28.0f, dock.y + 1.0f, dock.w - 56.0f, 3.0f },
+                1.5f, 1, 4, PRISMA_POS, PRISMA_COR);
+    gfx_recorte_voltar(ant);
   }
-  gfx_cor((GfxRect){ dock.x + 22.0f, dock.y + (dock.h - 8.0f) * 0.5f, 8.0f, 8.0f },
-          0.5f, 0.07f, 0.95f, 1.00f, 0.92f * e);
-  txt_tracking(TXT_CAPTION2, i18n(FT_NOME), 232, 238, 248, dock.x + 38.0f, dock.y + 23.0f, e, 2.4f);
+
+  // Glifo vivo Sense na esquerda da dock (sem chrome "Nuvio Sense")
+  {
+    GfxRect orb = { dock.x + 20.0f, dock.y + (dock.h - 28.0f) * 0.5f, 28.0f, 28.0f };
+    gfx_cor(orb, 0.5f, GFX_TOK_RGB(NV_C_SENSE_BLUE), 0.92f * e);
+    gfx_luz_canto(orb, 0.5f, 8.0f, 8.0f, 22.0f, GFX_TOK_RGB(NV_C_SENSE_CYAN), 0.85f * e);
+    gfx_luz_canto(orb, 0.5f, 22.0f, 22.0f, 22.0f, GFX_TOK_RGB(NV_C_SENSE_MAGENTA), 0.78f * e);
+  }
 
   for (i = 0; i < EX_DOCK_N; i++) {
-    TxtLinha l = txt_linha(TXT_CAPTION, i18n(ROOTS[i]), 235, 238, 245, 255);
+    if (i == 0) { pw[i] = 0.0f; continue; }
+    TxtLinha l = txt_linha(TXT_PAPEL_BODY_L, i18n(ROOTS[i]), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     pw[i] = (float)l.w + padX * 2.0f + (ICONS[i] ? 26.0f : 0.0f);
     soma += pw[i];
   }
-  if (soma + gap * (EX_DOCK_N - 1) > avail && soma > 1.0f) {
-    float k = (avail - gap * (EX_DOCK_N - 1)) / soma;
+  if (soma + gap * (EX_DOCK_N - 2) > avail && soma > 1.0f) {
+    float k = (avail - gap * (EX_DOCK_N - 2)) / soma;
     for (i = 0; i < EX_DOCK_N; i++) pw[i] *= k;
   }
   for (i = 0; i < EX_DOCK_N; i++) {
-    float f = exDockAnim[i], ph = 42.0f;
+    if (i == 0) continue;
+    float f = exDockAnim[i], ph = 46.0f;
     GfxRect pr = { px, dock.y + (dock.h - ph) * 0.5f, pw[i], ph };
     int emFoco = (exDockFoco == i);
     const char *lbl = i18n(ROOTS[i]);
-    TxtLinha tl = txt_linha_corta(TXT_CAPTION, lbl,
-                                  emFoco ? tf : 235, emFoco ? tf : 238, emFoco ? tf : 245,
-                                  255, pr.w - (ICONS[i] ? 44.0f : 20.0f));
-    ponteiro_alvo(pr.x, pr.y, pr.w, pr.h, ponteiroDockSense, NULL, i, 0);
-    if (i == 0 && !emFoco) {
-      gfx_cor(pr, 0.5f, 0.07f, 0.95f, 1.00f, 0.14f * e);
-      gfx_anel(pr, 0.5f, 1.0f, 0.07f, 0.95f, 1.00f, 0.40f * e);
+    int tr, tg, tb;
+    TxtEstilo est = emFoco ? TXT_PAPEL_LABEL_S : TXT_PAPEL_BODY_L;
+    if (emFoco) {
+      float luma = 0.2126f * ar + 0.7152f * ag + 0.0722f * ab;
+      if (luma < 0.65f) {
+        tr = (int)((NV_C_ACCENT_INK >> 24) & 255u);
+        tg = (int)((NV_C_ACCENT_INK >> 16) & 255u);
+        tb = (int)((NV_C_ACCENT_INK >> 8) & 255u);
+      } else {
+        int iv = (int)(tintaAcento * 255.0f + 0.5f);
+        tr = tg = tb = iv;
+      }
+    } else {
+      tr = (int)((NV_C_GLASS_FG >> 24) & 255u);
+      tg = (int)((NV_C_GLASS_FG >> 16) & 255u);
+      tb = (int)((NV_C_GLASS_FG >> 8) & 255u);
     }
-    painelComFoco(pr, 0.5f, f, e);
+    TxtLinha tl = txt_linha_corta(est, lbl, tr, tg, tb, 255, pr.w - (ICONS[i] ? 44.0f : 20.0f));
+    ponteiro_alvo(pr.x, pr.y, pr.w, pr.h, ponteiroDockSense, NULL, i, 0);
+    if (emFoco) {
+      // FOCO ESCURO + ANEL BRANCO (P0 #11): nada de preenchimento no acento
+      // magenta — o chip focado continua no chip solido do sistema e o foco
+      // le-se no contorno branco nitido, como refs/zmqSv.png.
+      gfx_cor(pr, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), 0.92f * e);
+      gfx_anel(pr, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.95f * f * e);
+    } else {
+      gfx_cor(pr, 0.5f, GFX_TOK_RGB(NV_C_SOLID_CHIP), 0.82f * e);
+      gfx_anel(pr, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_STROKE_SOFT), 0.35f * e);
+    }
     if (ICONS[i]) {
       float ix = pr.x + 14.0f, iy = pr.y + (pr.h - 18.0f) * 0.5f;
-      if (emFoco) gfx_icone((GfxRect){ ix, iy, 18.0f, 18.0f }, ICONS[i], tf / 255.0f, tf / 255.0f, tf / 255.0f, e);
-      else if (i == 0) gfx_icone((GfxRect){ ix, iy, 18.0f, 18.0f }, ICONS[i], 0.07f, 0.95f, 1.00f, e);
-      else gfx_icone((GfxRect){ ix, iy, 18.0f, 18.0f }, ICONS[i], 0.92f, 0.94f, 0.97f, 0.90f * e);
+      gfx_icone((GfxRect){ ix, iy, 18.0f, 18.0f }, ICONS[i],
+                (float)tr / 255.0f, (float)tg / 255.0f, (float)tb / 255.0f, e);
       txt_desenhar_alpha(tl, pr.x + 38.0f, pr.y + (pr.h - (float)tl.h) * 0.5f, e);
     } else {
       txt_desenhar_alpha(tl, pr.x + (pr.w - (float)tl.w) * 0.5f, pr.y + (pr.h - (float)tl.h) * 0.5f, e);
@@ -1174,6 +1576,13 @@ static void desenharClimas(void) {
   float w = (EX_DIR - x0 - EX_CL_GAP * (EX_CL_COLS - 1)) / EX_CL_COLS;
   int i, tr, tg, tb;
   tintaAcento(&tr, &tg, &tb);
+  if (exsvAtivo) {
+    // A visao sense substitui o titulo e a grade de climas: a dock sobe para
+    // o topo da tela e o miolo e do fluxo ativo (refs/zmqSv, refs/dTDdm).
+    desenharDockSense(x0);
+    desenharSenseInline(x0);
+    return;
+  }
   desenharTitulo(i18n("Escolha um clima e puxe o fio de uma história"));
   desenharDockSense(x0);
   if (climas.n <= 0 || cat_n() <= 0) {
@@ -1779,6 +2188,7 @@ void explorar_iniciar(void) {
   exSenseConsentPend = 0;
   exSenseConsentArg = 0;
   for (int i = 0; i < EX_DOCK_N; i++) exDockAnim[i] = 0.0f;
+  exsvAtivo = EXSV_NADA; exsvFoco = -1; exsvCarregado = 0; exsvFixada[0] = 0;
   nTrilha = 0;
   origem = ORIGEM_NADA;
   trocarModo(MODO_CLIMAS);
@@ -1832,6 +2242,14 @@ void explorar_abrir_sense(int modoSense, int arg) {
   }
   exSenseConsentPend = 0;
   exSenseConsentArg = 0;
+  // PARIDADE PENCIL (P0 #11): "Ainda não vi"/"Curto"/"Me surpreenda"/"Mixes"
+  // abrem a visao INLINE do Explorar, com a dock no topo (refs/zmqSv,
+  // refs/dTDdm). A tela cheia do farolachaui continua servindo os resultados
+  // dos fluxos de voz e busca, que nao tem mockup nesta fileira.
+  if (modoSense == EX_SENSE_ACHAR || modoSense == EX_SENSE_MIXES) {
+    exsvAbrir(modoSense, arg);
+    return;
+  }
   entrarModoSense(modoSense, arg);
 }
 
@@ -1844,6 +2262,7 @@ void explorar_encerrar(void) {
   exDockFoco = -1;
   exSenseConsentPend = 0;
   exSenseConsentArg = 0;
+  exsvAtivo = EXSV_NADA; exsvFoco = -1; exsvCarregado = 0;
   if (farolescolhaui_fechar) farolescolhaui_fechar();
   if (farolvozui_fechar) farolvozui_fechar();
 }
@@ -1965,3 +2384,12 @@ int explorar_pediu_abrir_ep(int *indice, int *temporada, int *episodio) {
 int explorar_pediu_abrir(int *indice) {
   return explorar_pediu_abrir_ep(indice, NULL, NULL);
 }
+
+#ifdef NV_SHOT_HOOKS
+void explorar_shot_focar_dock(int idx) {
+  exDockFoco = (idx >= -1 && idx < EX_DOCK_N) ? idx : -1;
+  for (int i = 0; i < EX_DOCK_N; i++)
+    exDockAnim[i] = (exDockFoco == i) ? 1.0f : 0.0f;
+}
+int explorar_shot_dock_foco(void) { return exDockFoco; }
+#endif

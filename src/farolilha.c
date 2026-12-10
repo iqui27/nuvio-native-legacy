@@ -2,10 +2,110 @@
 #include "farolilha.h"
 #include "farolregra.h"     // FAROL_C_*, FAROL_A_* (so constantes)
 #include "faroltexto.h"     // FT_*
+#include "nv_tokens.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+unsigned farolilha_sense_rgb(FarolIlhaSense estado) {
+  switch (estado) {
+    case FAROLILHA_SENSE_PENSANDO: return NV_C_SENSE_VIOLET >> 8;
+    case FAROLILHA_SENSE_PRONTO: return NV_C_SENSE_BLUE >> 8;
+    case FAROLILHA_SENSE_FEITO: return NV_C_SENSE_MAGENTA >> 8;
+    default: return NV_C_SENSE_CYAN >> 8;
+  }
+}
+
+static float fm1Suave(float t) {
+  if (t <= 0.0f) return 0.0f;
+  if (t >= 1.0f) return 1.0f;
+  return t * t * (3.0f - 2.0f * t);
+}
+
+void farolilha_fm1_amostrar(int tempoMs, int reduzido, int idx, FarolFm1Pose *out) {
+  static const float TILTS[FAROL_FM1_CARDS] = { 10.0f, -6.0f, 4.0f, -8.0f, 7.0f, -5.0f };
+  static const float OPEN_TILTS[FAROL_FM1_CARDS] = { 6.0f, -9.0f, 3.0f, -7.0f, 8.0f, -4.0f };
+  int i = (idx >= 0 && idx < FAROL_FM1_CARDS) ? idx : 0;
+  if (!out) return;
+  memset(out, 0, sizeof *out);
+  out->scale = 1.0f;
+
+  if (reduzido) {
+    // Reduzido: sem embaralhar nem giro; fade limpo de 200 ms.
+    int cue = FAROL_FM1_REDUCED_FADE_MS;
+    if (tempoMs <= cue) {
+      out->novaCapaAlpha = 0.0f;
+      out->focoVisivel = 0;
+    } else if (tempoMs < cue + FAROL_FM1_REDUCED_FADE_MS) {
+      out->novaCapaAlpha = (float)(tempoMs - cue) / (float)FAROL_FM1_REDUCED_FADE_MS;
+      out->focoVisivel = 0;
+    } else {
+      out->novaCapaAlpha = 1.0f;
+      out->focoVisivel = (i == 0) ? 1 : 0;
+      if (i == 0) out->scale = NV_FOCUS_SCALE;
+    }
+    return;
+  }
+
+  // Normal: collapse (360ms) -> roll (420ms) -> gather/spread shuffle (280ms) -> settle (240ms).
+  int tRollIni = FAROL_FM1_COLLAPSE_MS;
+  int tRollFim = tRollIni + FAROL_FM1_ROLL_MS;
+  int tGatherIni = tRollFim + i * 40;
+  int tGatherFim = tGatherIni + FAROL_FM1_SHUFFLE_MS;
+  int tSpreadIni = tRollFim + 470 + i * 12;
+  int tSpreadFim = tSpreadIni + FAROL_FM1_SHUFFLE_MS;
+  int tSettleIni = tRollFim + 760 + i * 60;
+  int tSettleFim = tSettleIni + FAROL_FM1_SETTLE_MS;
+  float baseX = 48.0f + 144.0f * (float)i;
+  float gatherX = 296.0f + 36.0f * (float)i;
+  float spreadX = 119.0f + 124.0f * (float)i;
+  float offY = (i % 2) ? 8.0f : -3.0f;
+
+  if (tempoMs < tRollIni) {
+    out->dy = 160.0f;
+  } else if (tempoMs < tRollFim) {
+    float p = fm1Suave((float)(tempoMs - tRollIni) / (float)FAROL_FM1_ROLL_MS);
+    out->dy = 160.0f * (1.0f - p);
+  } else if (tempoMs < tGatherIni) {
+    out->dy = 0.0f;
+  } else if (tempoMs < tGatherFim) {
+    float p = fm1Suave((float)(tempoMs - tGatherIni) / (float)FAROL_FM1_SHUFFLE_MS);
+    out->dx = (gatherX - baseX) * p;
+    out->dy = (3.0f + offY) * p;
+    out->rotDeg = TILTS[i] * p;
+    out->scale = 1.0f + (0.929f - 1.0f) * p;
+  } else if (tempoMs < tSpreadIni) {
+    out->dx = gatherX - baseX;
+    out->dy = 3.0f + offY;
+    out->rotDeg = TILTS[i];
+    out->scale = 0.929f;
+  } else if (tempoMs < tSpreadFim) {
+    float p = fm1Suave((float)(tempoMs - tSpreadIni) / (float)FAROL_FM1_SHUFFLE_MS);
+    out->dx = (gatherX - baseX) + (spreadX - gatherX) * p;
+    out->dy = 4.0f + offY;
+    out->rotDeg = TILTS[i] + (OPEN_TILTS[i] - TILTS[i]) * p;
+    out->scale = 0.929f + (0.965f - 0.929f) * p;
+    out->novaCapaAlpha = fm1Suave((float)(tempoMs - (tSpreadIni - 35)) / 90.0f);
+  } else if (tempoMs < tSettleIni) {
+    out->dx = spreadX - baseX;
+    out->dy = 4.0f + offY;
+    out->rotDeg = OPEN_TILTS[i];
+    out->scale = 0.965f;
+    out->novaCapaAlpha = 1.0f;
+  } else if (tempoMs < tSettleFim) {
+    float p = fm1Suave((float)(tempoMs - tSettleIni) / (float)FAROL_FM1_SETTLE_MS);
+    out->dx = (spreadX - baseX) * (1.0f - p);
+    out->dy = (4.0f + offY) * (1.0f - p);
+    out->rotDeg = OPEN_TILTS[i] * (1.0f - p);
+    out->scale = 0.965f + (1.0f - 0.965f) * p;
+    out->novaCapaAlpha = 1.0f;
+  } else {
+    out->novaCapaAlpha = 1.0f;
+    out->focoVisivel = (i == 0) ? 1 : 0;
+    if (i == 0) out->scale = NV_FOCUS_SCALE;
+  }
+}
 
 static long long relogioSeg(void) { return (long long)time(NULL); }
 static unsigned relogioMs(void) {
