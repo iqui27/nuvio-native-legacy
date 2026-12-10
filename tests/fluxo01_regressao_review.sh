@@ -25,10 +25,61 @@ s = Path('src/home.c').read_text()
 a = s.index('static void m6Fileira(')
 b = s.index('\n}\n\nstatic void home_desenhar_', a)
 corpo = s[a:b]
-assert 'gfx_recorte_dentro(limite, 0.0f, NV_TELA_W - limite, NV_TELA_H)' in corpo
+assert 'gfx_recorte_dentro(limiteDividido, 0.0f, NV_TELA_W - limiteDividido, NV_TELA_H)' in corpo
 assert 'M6_DIV_PAINEL_W * m6EscalaFil(r)' in corpo
-assert corpo.index('gfx_recorte_dentro(limite') < corpo.index('m6_cartao(&kf);') < corpo.index('gfx_recorte_voltar(recorteFila)') < corpo.index('m6_dividido_painel(')
+assert corpo.index('gfx_recorte_dentro(limiteDividido') < corpo.index('m6_cartao(&kf);') < corpo.index('gfx_recorte_voltar(recorteFila)') < corpo.index('m6_dividido_painel(')
+assert corpo.count('m6AlvoCardDividido(') == 2
 print('split-hero-recorte-painel: PASS')
+PY
+
+# Split Hero: o alvo do Magic Remote acompanha a fatia visível do pôster.
+python3 - <<'PY'
+from pathlib import Path
+import subprocess
+import tempfile
+
+s = Path('src/home.c').read_text()
+a = s.index('static void m6AlvoCardDividido(')
+b = s.index('\n}\n', a) + 3
+func = s[a:b]
+with tempfile.TemporaryDirectory() as directory:
+    test = Path(directory) / 'split-target.c'
+    test.write_text('''
+#include <assert.h>
+typedef struct { float x, y, w, h; } GfxRect;
+static int chamadas;
+static GfxRect ultimo;
+static void alvoCard(float x, float y, float w, float h, int r, int c) {
+  (void)r; (void)c;
+  chamadas++;
+  ultimo = (GfxRect){ x, y, w, h };
+}
+''' + func + '''
+int main(void) {
+  GfxRect q = { 900.0f, 100.0f, 212.0f, 322.0f };
+  m6AlvoCardDividido(q, 876.0f, 1, 0, 0);
+  assert(chamadas == 1 && ultimo.x == 900.0f && ultimo.w == 212.0f);
+
+  chamadas = 0;
+  q = (GfxRect){ 700.0f, 100.0f, 200.0f, 322.0f };
+  m6AlvoCardDividido(q, 876.0f, 1, 0, 0);
+  assert(chamadas == 1 && ultimo.x == 876.0f && ultimo.w == 24.0f);
+
+  chamadas = 0;
+  q = (GfxRect){ 600.0f, 100.0f, 200.0f, 322.0f };
+  m6AlvoCardDividido(q, 876.0f, 1, 0, 0);
+  assert(chamadas == 0);
+
+  q = (GfxRect){ 600.0f, 100.0f, 200.0f, 322.0f };
+  m6AlvoCardDividido(q, 876.0f, 0, 0, 0);
+  assert(chamadas == 1 && ultimo.x == 600.0f && ultimo.w == 200.0f);
+  return 0;
+}
+''')
+    exe = Path(directory) / 'split-target'
+    subprocess.run(['cc', str(test), '-o', str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+print('split-hero-alvo-recortado: PASS')
 PY
 
 # Cartões redondos de título abrem; só recipientes reais (catálogos/pastas) ficam sem item.

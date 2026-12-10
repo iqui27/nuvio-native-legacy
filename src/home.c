@@ -9671,6 +9671,19 @@ static void m6Dica(int r, int c, const M6Cartao *k) {
                      gfx_opacidade_grupo, ajustes_animacoes_reduzidas(), dicaSalva);
 }
 
+// No Herói dividido, o alvo do Magic Remote cobre só a fatia do pôster que
+// escapa do painel fixo. Sem o recorte, um cartão já escondido podia receber
+// foco ao passar o controle pela margem/painel.
+static void m6AlvoCardDividido(GfxRect q, float limite, int recorta, int r, int c) {
+  if (recorta) {
+    const float dir = q.x + q.w;
+    if (dir <= limite) return;
+    if (q.x < limite) { q.x = limite; q.w = dir - limite; }
+    if (q.w <= 0.0f) return;
+  }
+  alvoCard(q.x, q.y, q.w, q.h, r, c);
+}
+
 static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
   Fileira *F = &fileiras[r];
   const M6Estilo e = m6EstiloFil(r);
@@ -9803,9 +9816,10 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
   // crescer sem ser cortado.
   GfxRecorteAnt recorteFila = { 0, { 0, 0, 0, 0 } };
   const int recortaDividido = e == M6_DIVIDIDO;
+  float limiteDividido = 0.0f;
   if (recortaDividido) {
-    const float limite = homeConteudoX() + bordaX(r) + M6_DIV_PAINEL_W * m6EscalaFil(r);
-    recorteFila = gfx_recorte_dentro(limite, 0.0f, NV_TELA_W - limite, NV_TELA_H);
+    limiteDividido = homeConteudoX() + bordaX(r) + M6_DIV_PAINEL_W * m6EscalaFil(r);
+    recorteFila = gfx_recorte_dentro(limiteDividido, 0.0f, NV_TELA_W - limiteDividido, NV_TELA_H);
   }
   if (cf >= 0 && cf < nCol && !cfDica && m6Montar(r, cf, cardY, e, &kf, &arteF)) temF = 1;
   for (int c = 0; c < nCol && c < MAX_CARDS; c++) {
@@ -9814,7 +9828,7 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
     if (!m6Montar(r, c, cardY, e, &k, &arte)) continue;
     if (fileiraNoDica(F, c)) { m6Dica(r, c, &k); continue; }
     k.alfa = 1.0f;
-    alvoCard(k.r.x, k.r.y, k.r.w, k.r.h, r, c);
+    m6AlvoCardDividido(k.r, limiteDividido, recortaDividido, r, c);
     m6_cartao(&k);
   }
   if (cfDica) {
@@ -9822,7 +9836,7 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
     if (m6Montar(r, cf, cardY, e, &kd, NULL)) m6Dica(r, cf, &kd);
   }
   if (temF) {
-    alvoCard(kf.r.x, kf.r.y, kf.r.w, kf.r.h, r, cf);
+    m6AlvoCardDividido(kf.r, limiteDividido, recortaDividido, r, cf);
     // TRAILER NO CARTAO (modo No card), como no cartao de sempre: o cartao em
     // foco diz ao passo se recebe o trailer e, com ele tocando, abre o furo
     // na capa. Retangulos na escala 1 do M6 (px de tela).
