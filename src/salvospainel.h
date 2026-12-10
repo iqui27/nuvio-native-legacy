@@ -71,6 +71,8 @@ const char *spainel_pediu_abrir(void);
 int spainel_pediu_perfil(char *id, size_t tam);
 // 1 uma vez quando a pessoa pediu a tela Agenda completa pela aba Agenda.
 int spainel_pediu_agenda(void);
+// 1 uma vez quando a pessoa pediu "Escolher em grupo" pela aba Amigos.
+int spainel_pediu_grupo(void);
 
 enum {
   SP_SENSE_NADA = 0,

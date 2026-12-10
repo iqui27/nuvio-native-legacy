@@ -1,11 +1,14 @@
 // Trava de serie: servidor, conta, Trakt dos outros perfis e ilha. Ver travarede.h.
 #include "travarede.h"
+#include "travajuntos.h"
 #include "trava.h"
+#include "dados.h"
 #include "visto.h"
 #include "contapend.h"
 #include "traktauth.h"
 #include "trakt.h"
 #include "perfis.h"
+#include "perfilinfantil.h"
 #include "sessao.h"
 #include "rede.h"
 #include "js.h"
@@ -14,6 +17,8 @@
 #include "ilhaacao.h"
 #include "idioma.h"
 #include "player.h"
+#include <ctype.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -114,6 +119,7 @@ static void acompanharPerfis(void) {
     v[n].indice = p->indice;
     v[n].primario = p->primario;
     v[n].temPin = p->temPin;
+    v[n].infantil = perfil_infantil(p->indice);
     snprintf(v[n].nome, sizeof v[n].nome, "%s", p->nome);
     snprintf(v[n].avatar, sizeof v[n].avatar, "%s", p->avatarUrl);
     snprintf(v[n].cor, sizeof v[n].cor, "%s", p->corHex);
@@ -227,8 +233,10 @@ static void corpoOp(const TravaOp *op, JobOp *o) {
   const Trava *t = trava_por_id(op->id);
   Jsw w;
   int k;
-  snprintf(o->url, sizeof o->url, "%s/v1/trava%s%s", NV_REC_URL,
-           strcmp(op->op, "criar") ? "/" : "", strcmp(op->op, "criar") ? op->op : "");
+  if (!strcmp(op->op, "criar")) snprintf(o->url, sizeof o->url, "%s/v1/trava", NV_REC_URL);
+  else if (!strcmp(op->op, "licresp"))
+    snprintf(o->url, sizeof o->url, "%s/v1/trava/licenca/responder", NV_REC_URL);
+  else snprintf(o->url, sizeof o->url, "%s/v1/trava/%s", NV_REC_URL, op->op);
   jsw_iniciar(&w);
   jsw_obj_ini(&w);
   if (!strcmp(op->op, "criar") && t) {
@@ -242,7 +250,7 @@ static void corpoOp(const TravaOp *op, JobOp *o) {
     jsw_chave(&w, "membros");
     jsw_arr_ini(&w);
     for (k = 0; k < t->n; k++)
-      if (t->m[k].pessoa[0] && t->m[k].estado == TRAVA_DENTRO) jsw_str(&w, t->m[k].pessoa);
+      if (t->m[k].pessoa[0] && t->m[k].estado != TRAVA_SAIU) jsw_str(&w, t->m[k].pessoa);
     jsw_arr_fim(&w);
   }
   if (!strcmp(op->op, "modo")) jsw_ci(&w, "modo", op->a);
@@ -254,10 +262,28 @@ static void corpoOp(const TravaOp *op, JobOp *o) {
     if (op->pessoa[0]) jsw_cs(&w, "pessoa", op->pessoa);
     if (op->c) jsw_ci(&w, "desfazer", 1);
   }
+  if (!strcmp(op->op, "licenca")) {
+    jsw_ci(&w, "t", op->a);
+    jsw_ci(&w, "e", op->b);
+  }
+  if (!strcmp(op->op, "licresp")) {
+    jsw_cs(&w, "de", op->pessoa);
+    jsw_cs(&w, "ep", op->ep);
+    jsw_ci(&w, "permitir", op->c ? 1 : 0);
+  }
   jsw_obj_fim(&w);
   snprintf(o->corpo, sizeof o->corpo, "%s", jsw_texto_final(&w));
   jsw_livre(&w);
   cabPerfil(op->perfil, o->perfilCab, sizeof o->perfilCab);
+}
+
+static int temCriarNaFila(const char *id, int ate) {
+  int k;
+  for (k = 0; k < ate; k++) {
+    TravaOp o;
+    if (trava_fila_ver(k, &o) && !strcmp(o.op, "criar") && !strcmp(o.id, id)) return 1;
+  }
+  return 0;
 }
 
 static int lancar(Uint32 agora) {
@@ -279,7 +305,10 @@ static int lancar(Uint32 agora) {
       TravaOp op;
       if (!trava_fila_ver(i, &op)) break;
       // Operacao de trava ainda local espera o "criar" dela ser confirmado.
-      if (strcmp(op.op, "criar") && !strncmp(op.id, "l-", 2)) break;
+      if (strcmp(op.op, "criar") && !strncmp(op.id, "l-", 2)) {
+        if (!temCriarNaFila(op.id, i)) { trava_fila_tirar(&op); i--; n--; continue; }
+        break;
+      }
       if (!strcmp(op.op, "criar") && !trava_por_id(op.id)) { trava_fila_tirar(&op); i--; n--; continue; }
       j->ops[j->nOps].op = op;
       corpoOp(&op, &j->ops[j->nOps]);
@@ -335,6 +364,10 @@ static void aplicar(Job *j, Uint32 agora) {
     if (o->status >= 200 && o->status < 300) {
       trava_fila_tirar(&o->op);
       if (!strcmp(o->op.op, "criar") && o->idNovo[0]) trava_confirmar(o->op.id, o->idNovo);
+      if (!strcmp(o->op.op, "aceitar") || !strcmp(o->op.op, "recusar") ||
+          !strcmp(o->op.op, "sair") || !strcmp(o->op.op, "licenca") ||
+          !strcmp(o->op.op, "licresp") || !strcmp(o->op.op, "membros"))
+        pedirJa = 1;
     } else if (o->status >= 400 && o->status < 500 && o->status != 429) {
       // Recusa de verdade (trava que nao existe mais, membro que saiu, conta
       // sem perfis): repetir nao muda nada. A trava continua LOCAL.
@@ -382,40 +415,92 @@ fim:
 
 // ---------------------------------------------------------------- Juntos
 
+#define JUNTOS_PARES_MAX 32
+#define JUNTOS_DEDUP_MAX 32
+
+typedef struct {
+  unsigned ident;
+  int perfil;
+  char serie[24];
+  short t, e;
+} JuntosDedup;
+
+static JuntosDedup juntosDedup[JUNTOS_DEDUP_MAX];
+static int juntosDedupPos;
+
+static int dedupTem(unsigned ident, int perfil, const char *serie, int t, int e) {
+  int i;
+  for (i = 0; i < JUNTOS_DEDUP_MAX; i++)
+    if (juntosDedup[i].ident == ident && juntosDedup[i].perfil == perfil &&
+        juntosDedup[i].t == t && juntosDedup[i].e == e &&
+        !strcmp(juntosDedup[i].serie, serie)) return 1;
+  return 0;
+}
+
+static void dedupMarcar(unsigned ident, int perfil, const char *serie, int t, int e) {
+  if (dedupTem(ident, perfil, serie, t, e)) return;
+  juntosDedup[juntosDedupPos].ident = ident;
+  juntosDedup[juntosDedupPos].perfil = perfil;
+  snprintf(juntosDedup[juntosDedupPos].serie, sizeof juntosDedup[0].serie, "%s", serie);
+  juntosDedup[juntosDedupPos].t = (short)t;
+  juntosDedup[juntosDedupPos].e = (short)e;
+  juntosDedupPos = (juntosDedupPos + 1) % JUNTOS_DEDUP_MAX;
+}
+
+static void dedupLimpar(int perfil, const char *serie, int t, int e) {
+  int i;
+  for (i = 0; i < JUNTOS_DEDUP_MAX; i++)
+    if (juntosDedup[i].perfil == perfil && juntosDedup[i].t == t &&
+        juntosDedup[i].e == e && !strcmp(juntosDedup[i].serie, serie)) {
+      juntosDedup[i].ident = 0;
+      juntosDedup[i].serie[0] = 0;
+      juntosDedup[i].t = 0;
+      juntosDedup[i].e = 0;
+    }
+}
+
 typedef struct {
   char imdb[24], serie[24];
-  VistoPar pares[16];
+  VistoPar pares[JUNTOS_PARES_MAX];
   int n, visto, np;
   int perfis[TRAVA_PERFIS_MAX];
+  uint32_t masks[TRAVA_PERFIS_MAX];
   char toks[TRAVA_PERFIS_MAX][200];
 } TraktLote;
 
 static int fioTrakt(void *u) {
   TraktLote *l = (TraktLote *)u;
   int i;
-  for (i = 0; i < l->np; i++)
-    if (l->toks[i][0])
+  for (i = 0; i < l->np; i++) {
+    VistoPar tp[JUNTOS_PARES_MAX];
+    int q, tn = 0;
+    if (!l->toks[i][0]) continue;
+    for (q = 0; q < l->n; q++)
+      if (!l->masks[i] || (l->masks[i] & (1u << q))) tp[tn++] = l->pares[q];
+    if (tn > 0)
       printf("[trava] trakt do perfil %d: %s\n", l->perfis[i],
-             trakt_episodios_marcar_token(l->toks[i], l->imdb, l->pares, l->n, l->visto)
+             trakt_episodios_marcar_token(l->toks[i], l->imdb, tp, tn, l->visto)
              ? "ok" : "falhou");
+  }
   free(l);
   return 0;
 }
 
 static void traktOutros(const char *imdb, const VistoPar *pares, int n, int visto,
-                        const int *perfis, int np) {
+                        const int *perfis, const uint32_t *masks, int np) {
   TraktLote *l = (TraktLote *)calloc(1, sizeof *l);
   int i, algum = 0;
   SDL_Thread *th;
   if (!l) return;
   snprintf(l->imdb, sizeof l->imdb, "%s", imdb);
-  l->n = n > 16 ? 16 : n;
+  l->n = n > JUNTOS_PARES_MAX ? JUNTOS_PARES_MAX : n;
   memcpy(l->pares, pares, sizeof(VistoPar) * (size_t)l->n);
   l->visto = visto;
   // SO o Trakt de quem e MEMBRO desta trava Juntos e tem o token NESTA TV
   // (decisao do dono). Nunca o de quem nao e membro.
   for (i = 0; i < np && l->np < TRAVA_PERFIS_MAX; i++) {
     l->perfis[l->np] = perfis[i];
+    l->masks[l->np] = masks ? masks[i] : 0u;
     if (traktauth_token_de(perfis[i], l->toks[l->np], sizeof l->toks[0])) algum = 1;
     l->np++;
   }
@@ -426,23 +511,47 @@ static void traktOutros(const char *imdb, const VistoPar *pares, int n, int vist
 
 typedef struct {
   char imdb[24], serie[24];
-  VistoPar pares[16];
-  int n, np;
+  VistoPar pares[JUNTOS_PARES_MAX];
+  int n, np, ativo;
   int perfis[TRAVA_PERFIS_MAX], antT[TRAVA_PERFIS_MAX], antE[TRAVA_PERFIS_MAX];
+  uint32_t alvoMask[TRAVA_PERFIS_MAX];
+  uint32_t diarioMask[TRAVA_PERFIS_MAX];
+  long long diarioQuando;
+  uint32_t ativoDiarioMask;
+  long long ativoQuando[JUNTOS_PARES_MAX];
 } Desfazer;
 
 static void desfazerJuntos(const void *ctx) {
   const Desfazer *d = (const Desfazer *)ctx;
-  int i;
+  int i, q;
   if (!d) return;
+  for (q = 0; q < d->n; q++)
+    dedupLimpar(d->ativo, d->serie, d->pares[q].temporada, d->pares[q].episodio);
   for (i = 0; i < d->np; i++) {
+    VistoPar tp[JUNTOS_PARES_MAX];
+    int tn = 0;
+    for (q = 0; q < d->n; q++)
+      if (d->alvoMask[i] & (1u << q)) tp[tn++] = d->pares[q];
 #if TRAVA_JUNTOS_NA_CONTA
-    contapend_episodios_perfil(d->perfis[i], d->imdb, "series", d->pares, d->n, 0);
+    if (tn > 0)
+      contapend_episodios_perfil(d->perfis[i], d->imdb, "series", tp, tn, 0);
+#endif
+#ifdef TRAVA_COM_DIARIO
+    for (q = 0; q < d->n; q++)
+      if (d->diarioMask[i] & (1u << q))
+        diario_apagar(d->perfis[i], d->serie, d->pares[q].temporada, d->pares[q].episodio,
+                      d->diarioQuando);
 #endif
     trava_passo(d->serie, d->perfis[i], d->antT[i], d->antE[i], 1);
   }
+#ifdef TRAVA_COM_DIARIO
+  for (q = 0; q < d->n; q++)
+    if (d->ativoDiarioMask & (1u << q))
+      diario_definir_flags(d->ativo, d->serie, d->pares[q].temporada, d->pares[q].episodio,
+                           d->ativoQuando[q], 0, DIARIO_F_JUNTOS);
+#endif
   contapend_chutar();
-  traktOutros(d->imdb, d->pares, d->n, 0, d->perfis, d->np);
+  traktOutros(d->imdb, d->pares, d->n, 0, d->perfis, d->alvoMask, d->np);
   printf("[trava] juntos desfeito para %d perfis em %s\n", d->np, d->serie);
 }
 
@@ -453,29 +562,48 @@ static const char *nomePerfil(int indice) {
 
 void travarede_visto(const char *imdb, const VistoPar *pares, int n, int visto) {
   char serie[24];
-  int idx[TRAVA_MAX], ni, i, k, mt = 0, me = 0, ativo = trava_perfil_ativo();
+  int idx[TRAVA_MAX], ni, i, k, q, mt = 0, me = 0, ativo = trava_perfil_ativo();
+  int candPerfis[TRAVA_PERFIS_MAX], candAntT[TRAVA_PERFIS_MAX], candAntE[TRAVA_PERFIS_MAX];
+  int nCand = 0;
+  VistoPar novos[JUNTOS_PARES_MAX];
+  int nNovos = 0;
+  unsigned ident = trava_identidade_geracao();
   Desfazer d;
   const Trava *ultima = NULL;
   serieDe(imdb, serie, sizeof serie);
+  if (!serie[0] || !pares || n < 1) return;
   // DESMARCAR NAO RECUA A TRAVA: a posicao e "o mais adiantado visto", e
   // desmarcar um episodio no meio nao desfaz o resto. So o Desfazer da ilha
-  // volta (ele sabe o ponto de antes).
-  if (!serie[0] || !visto || !pares || n < 1) return;
-  for (i = 0; i < n; i++)
-    if (pares[i].temporada > 0 && trava_ep_cmp(pares[i].temporada, pares[i].episodio, mt, me) > 0) {
+  // volta (ele sabe o ponto de antes), mas desmarcar libera a deduplicacao
+  // caso o episodio volte a ser concluido depois.
+  if (!visto) {
+    for (i = 0; i < n; i++)
+      if (pares[i].temporada > 0 && pares[i].episodio > 0)
+        dedupLimpar(ativo, serie, pares[i].temporada, pares[i].episodio);
+    return;
+  }
+  for (i = 0; i < n; i++) {
+    if (pares[i].temporada <= 0 || pares[i].episodio <= 0) continue;
+    if (trava_ep_cmp(pares[i].temporada, pares[i].episodio, mt, me) > 0) {
       mt = pares[i].temporada; me = pares[i].episodio;
     }
+    if (!dedupTem(ident, ativo, serie, pares[i].temporada, pares[i].episodio) &&
+        nNovos < JUNTOS_PARES_MAX) {
+      int dup = 0;
+      for (k = 0; k < nNovos; k++)
+        if (novos[k].temporada == pares[i].temporada && novos[k].episodio == pares[i].episodio)
+          dup = 1;
+      if (!dup) novos[nNovos++] = pares[i];
+    }
+  }
   if (mt <= 0) return;
   ni = trava_da_serie(serie, ativo, idx, TRAVA_MAX);
   if (!ni) return;
+  trava_passo(serie, ativo, mt, me, 0);
+  if (!nNovos) return;
 
   // Os OUTROS membros das travas JUNTOS desta serie (sem repetir), com o ponto
   // de antes para o Desfazer.
-  memset(&d, 0, sizeof d);
-  snprintf(d.imdb, sizeof d.imdb, "%s", serie);
-  snprintf(d.serie, sizeof d.serie, "%s", serie);
-  d.n = n > 16 ? 16 : n;
-  memcpy(d.pares, pares, sizeof(VistoPar) * (size_t)d.n);
   for (i = 0; i < ni; i++) {
     const Trava *t = trava_i(idx[i]);
     if (!t || t->modo != TRAVA_JUNTOS || t->pausada) continue;
@@ -483,46 +611,98 @@ void travarede_visto(const char *imdb, const VistoPar *pares, int n, int visto) 
     for (k = 0; k < t->n; k++) {
       int p = t->m[k].perfil, j, dup = 0;
       if (p < 1 || p == ativo || t->m[k].estado != TRAVA_DENTRO) continue;
-      for (j = 0; j < d.np; j++) if (d.perfis[j] == p) dup = 1;
-      if (dup || d.np >= TRAVA_PERFIS_MAX) continue;
-      d.perfis[d.np] = p;
-      d.antT[d.np] = t->m[k].t;
-      d.antE[d.np] = t->m[k].e;
-      d.np++;
+      for (j = 0; j < nCand; j++) if (candPerfis[j] == p) dup = 1;
+      if (dup || nCand >= TRAVA_PERFIS_MAX) continue;
+      candPerfis[nCand] = p;
+      candAntT[nCand] = t->m[k].t;
+      candAntE[nCand] = t->m[k].e;
+      nCand++;
     }
   }
-  trava_passo(serie, ativo, mt, me, 0);
+  if (!nCand) return;
+
+  memset(&d, 0, sizeof d);
+  snprintf(d.imdb, sizeof d.imdb, "%s", serie);
+  snprintf(d.serie, sizeof d.serie, "%s", serie);
+  d.ativo = ativo;
+  d.n = nNovos;
+  memcpy(d.pares, novos, sizeof(VistoPar) * (size_t)nNovos);
+
+  for (i = 0; i < nCand; i++) {
+    uint32_t mask = 0;
+    for (q = 0; q < d.n; q++) {
+#ifdef TRAVA_COM_DIARIO
+      long long qExist = 0;
+      if (diario_episodio(candPerfis[i], serie, d.pares[q].temporada, d.pares[q].episodio, &qExist) > 0)
+        continue;
+#endif
+      mask |= (1u << q);
+    }
+    if (!mask) continue;
+    d.perfis[d.np] = candPerfis[i];
+    d.antT[d.np] = candAntT[i];
+    d.antE[d.np] = candAntE[i];
+    d.alvoMask[d.np] = mask;
+    d.np++;
+  }
   if (!d.np) return;
 
-  for (i = 0; i < d.np; i++) {
-    trava_passo(serie, d.perfis[i], mt, me, 0);
+  for (q = 0; q < d.n; q++)
+    dedupMarcar(ident, ativo, serie, d.pares[q].temporada, d.pares[q].episodio);
+
+  d.diarioQuando = (long long)time(NULL);
+  if (d.diarioQuando <= 0) d.diarioQuando = 1;
+
+  { unsigned char bits = (unsigned char)(ativo >= 1 && ativo <= 8 ? 1u << (ativo - 1) : 0);
+    int j;
+    for (j = 0; j < d.np; j++)
+      if (d.perfis[j] >= 1 && d.perfis[j] <= 8) bits |= (unsigned char)(1u << (d.perfis[j] - 1));
+    for (i = 0; i < d.np; i++) {
+      VistoPar tp[JUNTOS_PARES_MAX];
+      int tn = 0;
+      trava_passo(serie, d.perfis[i], mt, me, 0);
+      for (q = 0; q < d.n; q++)
+        if (d.alvoMask[i] & (1u << q)) tp[tn++] = d.pares[q];
 #if TRAVA_JUNTOS_NA_CONTA
-    if (sessao_logada())
-      contapend_episodios_perfil(d.perfis[i], imdb, "series", d.pares, d.n, 1);
+      if (sessao_logada() && tn > 0)
+        contapend_episodios_perfil(d.perfis[i], d.imdb, "series", tp, tn, 1);
 #endif
 #ifdef TRAVA_COM_DIARIO
-    { DiarioEntrada e;
-      int q, j;
-      unsigned char bits = (unsigned char)(ativo >= 1 && ativo <= 8 ? 1u << (ativo - 1) : 0);
-      for (j = 0; j < d.np; j++)
-        if (d.perfis[j] >= 1 && d.perfis[j] <= 8) bits |= (unsigned char)(1u << (d.perfis[j] - 1));
       for (q = 0; q < d.n; q++) {
+        DiarioEntrada e;
+        if (!(d.alvoMask[i] & (1u << q))) continue;
         memset(&e, 0, sizeof e);
         snprintf(e.id, sizeof e.id, "%s", serie);
         e.tipo = DIARIO_SERIE;
         e.origem = DIARIO_ORIG_MANUAL;
         e.temporada = d.pares[q].temporada;
         e.episodio = d.pares[q].episodio;
-        e.quando = (long long)time(NULL);
+        e.quando = d.diarioQuando;
         e.hora = -1;
         e.comPerfis = bits;
         e.flags = DIARIO_F_JUNTOS;
-        diario_adicionar(d.perfis[i], &e);
-      } }
+        if (diario_adicionar(d.perfis[i], &e) > 0) d.diarioMask[i] |= (1u << q);
+      }
+#endif
+    }
+#ifdef TRAVA_COM_DIARIO
+    for (q = 0; q < d.n; q++) {
+      long long qAt = 0;
+      long long diff;
+      if (diario_episodio(ativo, serie, d.pares[q].temporada, d.pares[q].episodio, &qAt) <= 0 || qAt <= 0)
+        continue;
+      diff = d.diarioQuando >= qAt ? d.diarioQuando - qAt : qAt - d.diarioQuando;
+      if (diff < DIARIO_JANELA_S &&
+          diario_definir_flags(ativo, serie, d.pares[q].temporada, d.pares[q].episodio,
+                               qAt, DIARIO_F_JUNTOS, 0)) {
+        d.ativoQuando[q] = qAt;
+        d.ativoDiarioMask |= (1u << q);
+      }
+    }
 #endif
   }
   if (sessao_logada()) contapend_chutar();
-  traktOutros(imdb, d.pares, d.n, 1, d.perfis, d.np);
+  traktOutros(d.imdb, d.pares, d.n, 1, d.perfis, d.alvoMask, d.np);
 
   { char nomes[160], frase[220];
     IlhaAcao a;
@@ -535,7 +715,7 @@ void travarede_visto(const char *imdb, const VistoPar *pares, int n, int visto) 
     a.icone = "aj_users";
     a.frase = frase;
     a.titulo = ultima ? ultima->titulo : "";
-    a.onde = i18n("Trava de série · Juntos");
+    a.onde = i18n("Trava de série · Assistir Juntos");
     a.thumb = ultima && ultima->poster[0] ? ultima->poster : NULL;
     a.tipo = ILHA_ACENTO;
     a.desfazer = desfazerJuntos;
@@ -567,7 +747,37 @@ void travarede_posicao_local(const char *serie) {
   if (mt > 0) trava_passo(s, trava_perfil_ativo(), mt, me, 0);
 }
 
+// ---------------------------------------------------------------- acoes / amigos
+
+void travarede_aceitar(const char *travaId) {
+  if (trava_aceitar(travaId)) proxEnvio = 0;
+}
+
+void travarede_recusar(const char *travaId) {
+  if (trava_recusar(travaId)) proxEnvio = 0;
+}
+
+void travarede_sair(const char *travaId) {
+  if (trava_sair(travaId)) proxEnvio = 0;
+}
+
+void travarede_pedir_licenca(const char *travaId, int t, int e) {
+  if (trava_licenca_pedir(travaId, t, e)) proxEnvio = 0;
+}
+
+void travarede_responder_licenca(const char *travaId, const char *de, const char *ep, int permitir) {
+  if (trava_licenca_responder(travaId, de, ep, permitir)) proxEnvio = 0;
+}
+
 // ---------------------------------------------------------------- ilha
+
+static const char *nomeMembro(const Trava *t, int idx) {
+  if (!t || idx < 0 || idx >= t->n) return "?";
+  if (t->m[idx].perfil > 0) return nomePerfil(t->m[idx].perfil);
+  if (t->m[idx].nome[0]) return t->m[idx].nome;
+  if (t->m[idx].pessoa[0]) return t->m[idx].pessoa;
+  return "?";
+}
 
 // "Sandra alcancou voce em Severance. Proximo: T1E5". Fora do player, no
 // maximo 1 por trava por dia (o plano, T4).
@@ -594,7 +804,7 @@ static int jaDisseHoje(const char *id) {
 
 static void avisarAlcance(const TravaAlcance *ev) {
   const Trava *t = trava_por_id(ev->id);
-  char frase[260], ep[32], forte[96], chave[64];
+  char frase[380], ep[32], forte[96], chave[64];
   IlhaAvisoEx a;
   int eu, lt = 0, le = 0;
   if (!t || ev->membro < 0 || ev->membro >= t->n || jaDisseHoje(t->id)) return;
@@ -604,7 +814,7 @@ static void avisarAlcance(const TravaAlcance *ev) {
   if (!trava_limite(t, eu, NULL, NULL, &lt, &le)) { lt = t->m[eu].t; le = t->m[eu].e + 1; }
   trava_ep_texto(lt, le, ep, sizeof ep);
   snprintf(frase, sizeof frase, i18n("%s alcançou você em %s. Próximo: %s"),
-           ilha_forte(forte, sizeof forte, nomePerfil(t->m[ev->membro].perfil)), t->titulo, ep);
+           ilha_forte(forte, sizeof forte, nomeMembro(t, ev->membro)), t->titulo, ep);
   snprintf(chave, sizeof chave, "trava:alc:%s", t->id);
   memset(&a, 0, sizeof a);
   a.chave = chave;
@@ -617,11 +827,347 @@ static void avisarAlcance(const TravaAlcance *ev) {
   printf("[trava] alcance: membro %d em %s (%s)\n", ev->membro, t->serie, ep);
 }
 
+// Convites, pedidos de licenca e licencas concedidas (fora do player, deduplicados).
+#define ILHA_HIST_MAX 64
+#define LIC_PEND_MAX  16
+static struct { unsigned ident; char chave[80]; } avisosSessao[ILHA_HIST_MAX];
+static int avisosSessaoPos;
+static struct { int perfil; char chave[80]; } licOkDitos[ILHA_HIST_MAX];
+static int nLicOkDitos, licOkCarregado;
+static char avisosConta[80];
+static struct {
+  char chave79[80];
+  char id[TRAVA_ID_MAX];
+  char de[TRAVA_PESSOA_MAX];
+  char ep[20];
+} licPend[LIC_PEND_MAX];
+static int licPendPos;
+static unsigned ilhaGer, ilhaIdent;
+
+static void arquivoAvisos(char *d, size_t tam) {
+  const char *c = trava_conta();
+  char u[64];
+  size_t k = 0, j = 0;
+  while (c && c[k] && j + 1 < sizeof u) {
+    char ch = c[k++];
+    if (isalnum((unsigned char)ch) || ch == '-') u[j++] = ch;
+  }
+  u[j] = 0;
+  snprintf(d, tam, "travas-avisos-%s.txt", u[0] ? u : "local");
+}
+
+static void garantirContaAvisos(void) {
+  const char *c = trava_conta();
+  if (strcmp(avisosConta, c ? c : "")) {
+    snprintf(avisosConta, sizeof avisosConta, "%s", c ? c : "");
+    memset(avisosSessao, 0, sizeof avisosSessao);
+    avisosSessaoPos = 0;
+    nLicOkDitos = 0;
+    licOkCarregado = 0;
+    memset(licPend, 0, sizeof licPend);
+    licPendPos = 0;
+    ilhaGer = 0;
+    ilhaIdent = 0;
+  }
+}
+
+static void carregarLicOk(void) {
+  char nome[96], *s, *l;
+  if (licOkCarregado) return;
+  licOkCarregado = 1;
+  nLicOkDitos = 0;
+  arquivoAvisos(nome, sizeof nome);
+  s = dados_ler(nome);
+  if (!s) return;
+  l = s;
+  while (l && *l && nLicOkDitos < ILHA_HIST_MAX) {
+    char *fim = strchr(l, '\n'), *tab;
+    if (fim) *fim = 0;
+    tab = strchr(l, '\t');
+    if (tab && tab[1]) {
+      *tab = 0;
+      licOkDitos[nLicOkDitos].perfil = atoi(l);
+      snprintf(licOkDitos[nLicOkDitos].chave, sizeof licOkDitos[0].chave, "%s", tab + 1);
+      nLicOkDitos++;
+    }
+    l = fim ? fim + 1 : NULL;
+  }
+  free(s);
+}
+
+static int licOkJaAvisada(int perfil, const char *chave) {
+  int i;
+  carregarLicOk();
+  for (i = 0; i < nLicOkDitos; i++)
+    if (licOkDitos[i].perfil == perfil && !strcmp(licOkDitos[i].chave, chave)) return 1;
+  return 0;
+}
+
+static void licOkMarcar(int perfil, const char *chave) {
+  char nome[96], buf[ILHA_HIST_MAX * 96];
+  int i;
+  size_t off = 0;
+  if (licOkJaAvisada(perfil, chave)) return;
+  if (nLicOkDitos >= ILHA_HIST_MAX) {
+    memmove(&licOkDitos[0], &licOkDitos[1], sizeof licOkDitos[0] * (ILHA_HIST_MAX - 1));
+    nLicOkDitos = ILHA_HIST_MAX - 1;
+  }
+  licOkDitos[nLicOkDitos].perfil = perfil;
+  snprintf(licOkDitos[nLicOkDitos].chave, sizeof licOkDitos[0].chave, "%s", chave);
+  nLicOkDitos++;
+  buf[0] = 0;
+  for (i = 0; i < nLicOkDitos; i++)
+    off += (size_t)snprintf(buf + off, sizeof buf - off, "%d\t%s\n",
+                            licOkDitos[i].perfil, licOkDitos[i].chave);
+  arquivoAvisos(nome, sizeof nome);
+  dados_gravar(nome, buf);
+}
+
+static int sessaoJaAvisou(unsigned ident, const char *chave) {
+  int i;
+  for (i = 0; i < ILHA_HIST_MAX; i++)
+    if (avisosSessao[i].ident == ident && !strcmp(avisosSessao[i].chave, chave)) return 1;
+  return 0;
+}
+
+static void sessaoMarcar(unsigned ident, const char *chave) {
+  if (sessaoJaAvisou(ident, chave)) return;
+  avisosSessao[avisosSessaoPos].ident = ident;
+  snprintf(avisosSessao[avisosSessaoPos].chave, sizeof avisosSessao[0].chave, "%s", chave);
+  avisosSessaoPos = (avisosSessaoPos + 1) % ILHA_HIST_MAX;
+}
+
+static void registrarLicPend(const char *chave79, const char *id, const char *de, const char *ep) {
+  int i;
+  for (i = 0; i < LIC_PEND_MAX; i++)
+    if (!strcmp(licPend[i].chave79, chave79)) {
+      snprintf(licPend[i].id, sizeof licPend[0].id, "%s", id);
+      snprintf(licPend[i].de, sizeof licPend[0].de, "%s", de);
+      snprintf(licPend[i].ep, sizeof licPend[0].ep, "%s", ep);
+      return;
+    }
+  snprintf(licPend[licPendPos].chave79, sizeof licPend[0].chave79, "%s", chave79);
+  snprintf(licPend[licPendPos].id, sizeof licPend[0].id, "%s", id);
+  snprintf(licPend[licPendPos].de, sizeof licPend[0].de, "%s", de);
+  snprintf(licPend[licPendPos].ep, sizeof licPend[0].ep, "%s", ep);
+  licPendPos = (licPendPos + 1) % LIC_PEND_MAX;
+}
+
+static const TravaMembro *membroPorPessoa(const Trava *tv, const char *pessoa) {
+  int k;
+  if (!tv || !pessoa || !pessoa[0]) return NULL;
+  for (k = 0; k < tv->n; k++)
+    if (!strcmp(tv->m[k].pessoa, pessoa)) return &tv->m[k];
+  return NULL;
+}
+
+static const char *nomePessoaTrava(const Trava *tv, const char *pessoa, const char **avatar) {
+  const TravaMembro *m = membroPorPessoa(tv, pessoa);
+  if (avatar) *avatar = "";
+  if (m) {
+    if (m->perfil > 0) {
+      const TravaPerfil *tp = trava_perfil_indice(m->perfil);
+      if (avatar && tp) *avatar = tp->avatar;
+      return tp && tp->nome[0] ? tp->nome : "?";
+    }
+    if (avatar) *avatar = m->avatar;
+    if (m->nome[0]) return m->nome;
+  }
+  return pessoa && pessoa[0] ? pessoa : i18n("Amigo");
+}
+
+static void emitirConvite(const Trava *tv, unsigned ident) {
+  static IlhaModal m;
+  IlhaAvisoEx e;
+  char chave[80], txt[320], f[128];
+  const char *invNome, *invAv = "";
+  const char *tit = tv->titulo[0] ? tv->titulo : tv->serie;
+  int ativo = trava_perfil_ativo();
+  snprintf(chave, sizeof chave, "trava-conv:%s", tv->id);
+  if (sessaoJaAvisou(ident, chave)) return;
+  sessaoMarcar(ident, chave);
+  invNome = nomePessoaTrava(tv, tv->criador, &invAv);
+  if (!strcmp(invNome, tv->criador) && !membroPorPessoa(tv, tv->criador)) {
+    int k;
+    for (k = 0; k < tv->n; k++) {
+      if (tv->m[k].perfil != ativo && tv->m[k].estado != TRAVA_SAIU) {
+        invNome = nomeMembro(tv, k);
+        if (tv->m[k].perfil == 0) invAv = tv->m[k].avatar;
+        break;
+      }
+    }
+  }
+  memset(&m, 0, sizeof m);
+  memset(&e, 0, sizeof e);
+  snprintf(txt, sizeof txt, i18n("%s convidou você para travar %s"),
+           ilha_forte(f, sizeof f, invNome), tit);
+  snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Trava de série"));
+  snprintf(m.titulo, sizeof m.titulo, "%s", tit);
+  snprintf(m.linha, sizeof m.linha, "%s", i18n("Sem passar na frente"));
+  snprintf(m.texto, sizeof m.texto, i18n("%s convidou você para assistir %s no mesmo ritmo."),
+           invNome, tit);
+  snprintf(m.rodape, sizeof m.rodape, "%s",
+           i18n("Os membros veem em que episódio você está nesta série."));
+  snprintf(m.rosto, sizeof m.rosto, "%s", invAv);
+  snprintf(m.rostoNome, sizeof m.rostoNome, "%s", invNome);
+  m.nBotoes = 2;
+  snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Aceitar"));
+  snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "check");
+  snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Recusar"));
+  snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_x");
+  e.chave = chave;
+  e.tipo = ILHA_ACENTO;
+  e.texto = txt;
+  e.ms = 9000u;
+  e.rosto = invAv;
+  e.rostoNome = invNome;
+  e.capa = tv->poster[0] ? tv->poster : NULL;
+  e.modal = &m;
+  ilha_avisar_ex(&e);
+  printf("[trava] ilha: convite %s de %s\n", tv->id, invNome);
+}
+
+static void emitirLicencaPedida(const Trava *tv, const TravaLicenca *lic, unsigned ident) {
+  static IlhaModal m;
+  IlhaAvisoEx e;
+  char chaveFull[180], chave79[80], txt[340], f[128];
+  const char *deNome, *deAv = "";
+  const char *tit = tv->titulo[0] ? tv->titulo : tv->serie;
+  snprintf(chaveFull, sizeof chaveFull, "trava-lic:%s|%s|%s", tv->id, lic->de, lic->ep);
+  {
+    size_t cl = strlen(chaveFull);
+    if (cl >= sizeof chave79) cl = sizeof chave79 - 1;
+    memcpy(chave79, chaveFull, cl);
+    chave79[cl] = 0;
+  }
+  if (sessaoJaAvisou(ident, chave79)) return;
+  sessaoMarcar(ident, chave79);
+  registrarLicPend(chave79, tv->id, lic->de, lic->ep);
+  deNome = nomePessoaTrava(tv, lic->de, &deAv);
+  memset(&m, 0, sizeof m);
+  memset(&e, 0, sizeof e);
+  snprintf(txt, sizeof txt, i18n("%s pediu licença para ver %s em %s"),
+           ilha_forte(f, sizeof f, deNome), lic->ep, tit);
+  snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Trava de série"));
+  snprintf(m.titulo, sizeof m.titulo, "%s", tit);
+  snprintf(m.linha, sizeof m.linha, "%s", lic->ep);
+  snprintf(m.texto, sizeof m.texto, i18n("%s quer assistir ao %s antes de você."),
+           deNome, lic->ep);
+  snprintf(m.rosto, sizeof m.rosto, "%s", deAv);
+  snprintf(m.rostoNome, sizeof m.rostoNome, "%s", deNome);
+  m.nBotoes = 2;
+  snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Deixar"));
+  snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "check");
+  snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Não"));
+  snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_x");
+  e.chave = chaveFull;
+  e.tipo = ILHA_ACENTO;
+  e.texto = txt;
+  e.ms = 12000u;
+  e.rosto = deAv;
+  e.rostoNome = deNome;
+  e.capa = tv->poster[0] ? tv->poster : NULL;
+  e.modal = &m;
+  ilha_avisar_ex(&e);
+  printf("[trava] ilha: pedido de licenca %s (%s %s)\n", tv->id, deNome, lic->ep);
+}
+
+static void emitirLicencaConcedida(const Trava *tv, const TravaLicenca *lic, int perfil) {
+  IlhaAvisoEx e;
+  char chave[80], txt[320], f[200];
+  const char *tit = tv->titulo[0] ? tv->titulo : tv->serie;
+  snprintf(chave, sizeof chave, "trava-lic-ok:%s|%s", tv->id, lic->ep);
+  if (licOkJaAvisada(perfil, chave)) return;
+  licOkMarcar(perfil, chave);
+  memset(&e, 0, sizeof e);
+  snprintf(txt, sizeof txt, i18n("Licença concedida: %s · %s"),
+           ilha_forte(f, sizeof f, tit), lic->ep);
+  e.chave = chave;
+  e.tipo = ILHA_OK;
+  e.icone = "aj_lock-open";
+  e.texto = txt;
+  e.ms = 8000u;
+  e.capa = tv->poster[0] ? tv->poster : NULL;
+  ilha_avisar_ex(&e);
+  printf("[trava] ilha: licenca concedida %s (%s)\n", tv->id, lic->ep);
+}
+
+static void verificarAvisosIlha(void) {
+  int conv[TRAVA_MAX], nc, i, k, ativo = trava_perfil_ativo();
+  unsigned ident = trava_identidade_geracao(), tGer = trava_geracao();
+  char minhaPessoa[TRAVA_PESSOA_MAX];
+  garantirContaAvisos();
+  if (tGer == ilhaGer && ident == ilhaIdent) return;
+  ilhaGer = tGer;
+  ilhaIdent = ident;
+  if (ativo < 1 || !trava_conta()[0]) return;
+  nc = trava_convites(conv, TRAVA_MAX);
+  for (i = 0; i < nc; i++) {
+    const Trava *tv = trava_i(conv[i]);
+    if (tv) emitirConvite(tv, ident);
+  }
+  trava_pessoa_do_perfil(ativo, minhaPessoa, sizeof minhaPessoa);
+  for (i = 0; i < trava_n(); i++) {
+    const Trava *tv = trava_i(i);
+    int eu;
+    if (!tv) continue;
+    eu = trava_membro_do_perfil(tv, ativo);
+    if (eu < 0 || tv->m[eu].estado != TRAVA_DENTRO) continue;
+    for (k = 0; k < tv->nLic && k < TRAVA_LICENCAS; k++) {
+      const TravaLicenca *l = &tv->lic[k];
+      if (!l->de[0] || !l->ep[0]) continue;
+      if (l->resposta == -1 && strcmp(l->de, minhaPessoa) != 0) {
+        int lt = 0, le = 0;
+        if (sscanf(l->ep, "T%dE%d", &lt, &le) == 2 &&
+            trava_licenca_ativa(tv, l->de, lt, le, 0) == -1)
+          emitirLicencaPedida(tv, l, ident);
+      } else if (l->resposta == 1 && !strcmp(l->de, minhaPessoa)) {
+        emitirLicencaConcedida(tv, l, ativo);
+      }
+    }
+  }
+}
+
+void travarede_ilha_acao(const char *chave, int botao) {
+  if (!chave || !chave[0] || (botao != 1 && botao != 2)) return;
+  if (!strncmp(chave, "trava-conv:", 11)) {
+    const char *id = chave + 11;
+    if (!id[0]) return;
+    if (botao == 1) travarede_aceitar(id);
+    else travarede_recusar(id);
+    return;
+  }
+  if (!strncmp(chave, "trava-lic:", 10)) {
+    const char *s = chave + 10, *p1 = strchr(s, '|'), *p2 = p1 ? strchr(p1 + 1, '|') : NULL;
+    char id[TRAVA_ID_MAX] = "", de[TRAVA_PESSOA_MAX] = "", ep[20] = "";
+    int i;
+    if (p1 && p2 && p1 > s && p2 > p1 + 1 && p2[1]) {
+      size_t lid = (size_t)(p1 - s), lde = (size_t)(p2 - (p1 + 1));
+      if (lid < sizeof id && lde < sizeof de) {
+        memcpy(id, s, lid); id[lid] = 0;
+        memcpy(de, p1 + 1, lde); de[lde] = 0;
+        snprintf(ep, sizeof ep, "%s", p2 + 1);
+      }
+    } else {
+      for (i = 0; i < LIC_PEND_MAX; i++) {
+        if (licPend[i].chave79[0] && !strncmp(licPend[i].chave79, chave, 79)) {
+          snprintf(id, sizeof id, "%s", licPend[i].id);
+          snprintf(de, sizeof de, "%s", licPend[i].de);
+          snprintf(ep, sizeof ep, "%s", licPend[i].ep);
+          break;
+        }
+      }
+    }
+    if (id[0] && de[0] && ep[0]) travarede_responder_licenca(id, de, ep, botao == 1);
+  }
+}
+
 // ---------------------------------------------------------------- passo
 
 void travarede_iniciar(void) {
   if (!mtx) mtx = SDL_CreateMutex();
   visto_ao_marcar(ouvinte);
+  travajuntos_executar_com(travarede_visto);
   acompanharPerfis();
   pedirJa = 1; reconciliarJa = 1;
 }
@@ -635,7 +1181,8 @@ void travarede_passo(Uint32 agora) {
     if (feito) { Job *j = emVoo; emVoo = NULL; aplicar(j, agora); }
   }
   if (!emVoo) lancar(agora);
-  // "Alcancou voce": nunca no player; espera a volta.
+  // "Alcancou voce" e avisos de convite/licenca: nunca no player; espera a volta.
   if (!temPendente && trava_alcance_proximo(&pendente)) temPendente = 1;
   if (temPendente && !player_aberto()) { temPendente = 0; avisarAlcance(&pendente); }
+  if (!player_aberto()) verificarAvisosIlha();
 }

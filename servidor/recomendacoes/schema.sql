@@ -169,3 +169,116 @@ CREATE TABLE IF NOT EXISTS ident_hora (
   recusa INTEGER NOT NULL DEFAULT 0,
   local  INTEGER NOT NULL DEFAULT 0
 );
+
+-- Ver migracao-023-diario-sync.sql (tombstones e revisao do diario).
+CREATE TABLE IF NOT EXISTS diario_apagado (
+  pessoa     TEXT NOT NULL,
+  chave      TEXT NOT NULL,
+  quando     INTEGER NOT NULL,
+  atualizado INTEGER NOT NULL,
+  PRIMARY KEY (pessoa, chave, quando)
+);
+CREATE INDEX IF NOT EXISTS diario_apagado_atualizado ON diario_apagado(pessoa, atualizado);
+
+CREATE TABLE IF NOT EXISTS diario_rev (
+  pessoa TEXT PRIMARY KEY,
+  rev    INTEGER NOT NULL DEFAULT 0
+);
+
+-- Ver migracao-024-companion.sql (Nuvio Companion e Web Push).
+CREATE TABLE IF NOT EXISTS companion_tv (
+  tv_id        TEXT PRIMARY KEY,
+  conta        TEXT NOT NULL,
+  nome_tv      TEXT NOT NULL,
+  perfil_ativo INTEGER NOT NULL DEFAULT 0,
+  perfil_nome  TEXT NOT NULL DEFAULT '',
+  inf          INTEGER NOT NULL DEFAULT 0,
+  geracao      INTEGER NOT NULL DEFAULT 1,
+  criado       INTEGER NOT NULL,
+  atualizado   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS companion_tv_conta ON companion_tv (conta);
+
+CREATE TABLE IF NOT EXISTS companion_codigo (
+  codigo      TEXT PRIMARY KEY,
+  tv_id       TEXT NOT NULL,
+  conta       TEXT NOT NULL,
+  nome_tv     TEXT NOT NULL,
+  perfil_dono TEXT NOT NULL DEFAULT '0',
+  escopo      TEXT NOT NULL DEFAULT 'perfil',
+  expira      INTEGER NOT NULL,
+  criado      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS companion_codigo_tv ON companion_codigo (tv_id);
+CREATE INDEX IF NOT EXISTS companion_codigo_expira ON companion_codigo (expira);
+
+CREATE TABLE IF NOT EXISTS companion_dispositivo (
+  tv_id        TEXT NOT NULL,
+  cel_id       TEXT NOT NULL,
+  conta        TEXT NOT NULL,
+  nome         TEXT NOT NULL,
+  escopo       TEXT NOT NULL DEFAULT 'perfil',
+  perfil_dono  TEXT NOT NULL DEFAULT '0',
+  segredo_hash TEXT NOT NULL,
+  estado       TEXT NOT NULL DEFAULT 'pendente',
+  criado       INTEGER NOT NULL,
+  visto_em     INTEGER NOT NULL,
+  revogado     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (tv_id, cel_id)
+);
+CREATE INDEX IF NOT EXISTS companion_dispositivo_tv_estado ON companion_dispositivo (tv_id, revogado, estado);
+CREATE INDEX IF NOT EXISTS companion_dispositivo_revogado ON companion_dispositivo (revogado, visto_em);
+
+CREATE TABLE IF NOT EXISTS companion_push (
+  tv_id      TEXT NOT NULL,
+  cel_id     TEXT NOT NULL,
+  endpoint   TEXT NOT NULL,
+  p256dh     TEXT NOT NULL,
+  auth       TEXT NOT NULL,
+  atualizado INTEGER NOT NULL,
+  PRIMARY KEY (tv_id, cel_id)
+);
+
+-- Ver migracao-025-jornadas-social.sql (Onda 4: resenhas e metadados de titulo).
+CREATE TABLE IF NOT EXISTS resenha (
+  pessoa     TEXT NOT NULL,
+  imdb       TEXT NOT NULL,
+  midia      TEXT NOT NULL DEFAULT 'movie',
+  nota10     INTEGER NOT NULL DEFAULT 0,
+  tags       INTEGER NOT NULL DEFAULT 0,
+  texto      TEXT NOT NULL DEFAULT '',
+  spoiler    INTEGER NOT NULL DEFAULT 0,
+  visivel    INTEGER NOT NULL DEFAULT 1,
+  amei       INTEGER NOT NULL DEFAULT 0,
+  criado     INTEGER NOT NULL,
+  atualizado INTEGER NOT NULL,
+  PRIMARY KEY (pessoa, imdb)
+);
+CREATE INDEX IF NOT EXISTS resenha_imdb_vis ON resenha(imdb, visivel, atualizado DESC);
+CREATE INDEX IF NOT EXISTS resenha_pessoa_vis ON resenha(pessoa, visivel, atualizado DESC);
+
+CREATE TABLE IF NOT EXISTS titulo_meta (
+  imdb       TEXT PRIMARY KEY,
+  ano        INTEGER NOT NULL DEFAULT 0,
+  paises     TEXT NOT NULL DEFAULT '',
+  idiomas    TEXT NOT NULL DEFAULT '',
+  generos    TEXT NOT NULL DEFAULT '',
+  atualizado INTEGER NOT NULL
+);
+
+-- Ver migracao-026-grupo.sql (Onda 5: Escolher em Grupo).
+CREATE TABLE IF NOT EXISTS grupo_rodada (
+  id            TEXT PRIMARY KEY,
+  codigo        TEXT NOT NULL,
+  anfitriao     TEXT NOT NULL,
+  conta         TEXT NOT NULL,
+  filtros_json  TEXT NOT NULL DEFAULT '{}',
+  pilha_json    TEXT NOT NULL DEFAULT '[]',
+  estado        TEXT NOT NULL DEFAULT 'montando',
+  vencedor_imdb TEXT NOT NULL DEFAULT '',
+  criado        INTEGER NOT NULL,
+  expira        INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS grupo_rodada_codigo ON grupo_rodada(codigo);
+CREATE INDEX IF NOT EXISTS grupo_rodada_expira ON grupo_rodada(expira);
+CREATE INDEX IF NOT EXISTS grupo_rodada_anfitriao ON grupo_rodada(anfitriao);

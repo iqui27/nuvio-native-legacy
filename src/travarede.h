@@ -32,6 +32,14 @@ void travarede_posicao_local(const char *serie);
 // O GESTO DE VISTO (visto.c chama, via visto_ao_marcar). Publico para o teste.
 void travarede_visto(const char *imdb, const VistoPar *pares, int n, int visto);
 
+// Acoes de rede para trava com amigos e licencas (Onda 4).
+void travarede_aceitar(const char *travaId);
+void travarede_recusar(const char *travaId);
+void travarede_sair(const char *travaId);
+void travarede_pedir_licenca(const char *travaId, int t, int e);
+void travarede_responder_licenca(const char *travaId, const char *de, const char *ep, int permitir);
+void travarede_ilha_acao(const char *chave, int botao);
+
 // Desligar a escrita na conta dos outros membros no modo Juntos (plano B do
 // STATUS-trava.md). 1 = escreve (padrao).
 #define TRAVA_JUNTOS_NA_CONTA 1

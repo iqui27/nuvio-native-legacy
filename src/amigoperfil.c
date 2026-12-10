@@ -1,4 +1,4 @@
-// Perfil do amigo (tela C). Ver amigoperfil.h.
+// Perfil Único do Amigo 2.1 (mockup-perfil-amigo-21-v2.html). Ver amigoperfil.h.
 #include "amigoperfil.h"
 #include "socialvis.h"
 #include "catalogo.h"
@@ -13,81 +13,253 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "idioma.h"
 #include "recomenda.h"
 #include "badges.h"
+#include "salvos.h"
+#include "conquistasarte.h"
+#include "conquistasregra.h"
+#include "plrui.h"
+#undef NV_ESCALA_TELA_ATIVA
+#undef NV_ESCALA_TELA
+#define NV_TXT_TELA
+#include "tela21.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
-#include "telefoneui.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
-// Tres fileiras de cartazes 2:3. 150x225 cabe as tres com titulo e legenda
-// entre y=96 e y=1040 (medido na captura, amigoperfil no socialui_shot).
-#define AP_PW        150.0f
-#define AP_PH        225.0f
-#define AP_PGAP       26.0f
-#define AP_FILA_TOPO  92.0f
-#define AP_FILA_PASSO 318.0f
-enum { AP_ASSISTINDO = 0, AP_GOSTOU, AP_MANDOU, AP_NFILAS };
+#define AP_PRAT_MAX   6
+#define AP_REV_MAX    6
+#define AP_AMIGO_MAX  SV_AMIGOS_MAX
 
+enum {
+  AP_F_AMIGOS = 0,
+  AP_F_HERO,
+  AP_F_LINK,
+  AP_F_CARTAZ,
+  AP_F_SALVAR,
+  AP_F_N
+};
+
+enum {
+  AP_R_VOLTAR = 0,
+  AP_R_SPOILER,
+  AP_R_ACOES,
+  AP_R_N
+};
+
+typedef struct {
+  char imdb[24], tipo[8], titulo[160], poster[NV_ARTE_URL_MAX], arte[512], sub[160];
+} ApItem;
+
+// Simbolos preservados exatamente para tests/amigoperfil_estados.c.
 static char pessoa[96];
 static SvPerfil perf;
 static int temPerfil;
-static unsigned revPerf = ~0u;
 static int fila, col;
-static float fFoco[AP_NFILAS][SV_FILA_MAX];
 static float entrada;
 static int sair, temPedido, pediuRelogio;
 static char pedido[24];
-static int nFila(int f);
+
+static unsigned apRevPerf = ~0u;
+static int apVisao;
+static ApItem apPrat[AP_PRAT_MAX];
+static int apNPrat, apTodosVistos;
+static int apSpoilerVisivel[AP_REV_MAX];
+static int apRevSel, apIndSel, apJuntosEnviado;
+static int apTemPedidoJuntos, apTemPedidoTrava;
+static char apPedidoJuntos[96], apPedidoTrava[96];
+static float apAmigosScroll;
+static float apFocoAmigo[AP_AMIGO_MAX];
+static float apFocoHero[2];
+static float apFocoLink;
+static float apFocoCartaz[AP_PRAT_MAX];
+static float apFocoSalvar[AP_PRAT_MAX];
+static float apFocoRev[AP_R_N][3];
 #ifdef NV_TOUCH_UI
-static ToqueRolagem toque[AP_NFILAS];
-static float toqueX[AP_NFILAS];
-static int toqueFila = -1;
-static int toqueRolar(const PonteiroRolagem *e) {
-  if (e->fase == PONT_ROL_INICIO) {
-    toqueFila = -1;
-    for (int f = 0; f < AP_NFILAS; f++) if (toquerol_evento(&toque[f], e)) { toqueFila = f; return 1; }
-    return 0;
-  }
-  return toqueFila >= 0 && toqueFila < AP_NFILAS ? toquerol_evento(&toque[toqueFila], e) : 0;
-}
-static void toqueRetomar(void) {
-  if (toqueFila >= 0 && toquerol_livre(&toque[toqueFila])) {
-    fila = toqueFila;
-    col = (int)((toqueX[fila] + toque[fila].regiao.w * 0.35f) / (AP_PW + AP_PGAP));
-    if (col >= nFila(fila)) col = nFila(fila) - 1;
-    if (col < 0) col = 0;
-  }
-  for (int f = 0; f < AP_NFILAS; f++) toquerol_limpar(&toque[f]);
-}
+static ToqueRolagem apToqueShelf;
+static float apToqueX;
 #endif
 
-static int nFila(int f) {
-  if (!temPerfil) return 0;
-  return f == AP_ASSISTINDO ? perf.nAssistindo : f == AP_GOSTOU ? perf.nGostou : perf.nMandou;
+static int nColVisao0(int f) {
+  switch (f) {
+    case AP_F_AMIGOS: return socialvis_n_amigos() > 0 ? socialvis_n_amigos() : 0;
+    case AP_F_HERO:   return temPerfil ? 2 : 0;
+    case AP_F_LINK:   return temPerfil ? 1 : 0;
+    case AP_F_CARTAZ:
+    case AP_F_SALVAR: return apNPrat;
+    default:          return 0;
+  }
+}
+
+static int revAtualTemSpoiler(void) {
+  if (!temPerfil || apRevSel < 0 || apRevSel >= perf.nResenhas) return 0;
+  return perf.resenhas[apRevSel].spoiler != 0;
+}
+
+static int nColVisao1(int f) {
+  switch (f) {
+    case AP_R_VOLTAR:  return (temPerfil && perf.nResenhas > 1) ? 3 : 1;
+    case AP_R_SPOILER: return revAtualTemSpoiler() ? 1 : 0;
+    case AP_R_ACOES:   return 2;
+    default:           return 0;
+  }
+}
+
+static int temColunas(int v, int f) {
+  return v ? nColVisao1(f) : nColVisao0(f);
+}
+
+static void apLimparInteracao(void) {
+  memset(apSpoilerVisivel, 0, sizeof apSpoilerVisivel);
+  apRevSel = 0;
+  apIndSel = 0;
+  apJuntosEnviado = 0;
+}
+
+static void apPreencherDeCat(ApItem *it, const char *imdb) {
+  int k = (imdb && imdb[0]) ? cat_indice_por_imdb(imdb) : -1;
+  const CatItem *ci = k >= 0 ? cat_item(k) : NULL;
+  if (!ci) return;
+  if (!it->titulo[0] && ci->titulo[0]) snprintf(it->titulo, sizeof it->titulo, "%s", ci->titulo);
+  if (!it->poster[0] && ci->poster[0]) snprintf(it->poster, sizeof it->poster, "%s", ci->poster);
+  if (!it->arte[0] && ci->backdrop[0]) snprintf(it->arte, sizeof it->arte, "%s", ci->backdrop);
+  if (!it->tipo[0] && ci->tipo[0]) snprintf(it->tipo, sizeof it->tipo, "%s", ci->tipo);
+  if (!it->sub[0]) {
+    const char *tp = !strcmp(it->tipo, "series") ? i18n("Série") : i18n("Filme");
+    if (ci->meta[0]) snprintf(it->sub, sizeof it->sub, "%s \xc2\xb7 %s", tp, ci->meta);
+    else snprintf(it->sub, sizeof it->sub, "%s", tp);
+  }
+}
+
+static int apAdicionarCandidato(const char *imdb, const char *tipo, const char *titulo,
+                                const char *poster, const char *arte,
+                                int filtrarVistos, int *viuAlgum) {
+  int i;
+  ApItem *it;
+  if (!imdb || strncmp(imdb, "tt", 2) != 0 || apNPrat >= AP_PRAT_MAX) return 0;
+  for (i = 0; i < apNPrat; i++) if (!strcmp(apPrat[i].imdb, imdb)) return 0;
+  if (filtrarVistos && socialvis_meu_estado(imdb, NULL, NULL, NULL) == 2) {
+    if (viuAlgum) *viuAlgum = 1;
+    return 0;
+  }
+  it = &apPrat[apNPrat++];
+  memset(it, 0, sizeof *it);
+  snprintf(it->imdb, sizeof it->imdb, "%s", imdb);
+  snprintf(it->tipo, sizeof it->tipo, "%s", tipo ? tipo : "");
+  snprintf(it->titulo, sizeof it->titulo, "%s", titulo ? titulo : "");
+  snprintf(it->poster, sizeof it->poster, "%s", poster ? poster : "");
+  snprintf(it->arte, sizeof it->arte, "%s", arte ? arte : "");
+  apPreencherDeCat(it, imdb);
+  if (!it->titulo[0]) snprintf(it->titulo, sizeof it->titulo, "%s", imdb);
+  if (!it->sub[0]) {
+    const char *tp = !strcmp(it->tipo, "series") ? i18n("Série") : i18n("Filme");
+    snprintf(it->sub, sizeof it->sub, "%s", tp);
+  }
+  return 1;
+}
+
+static void apColetarPrateleira(int filtrarVistos, int *viuAlgum) {
+  int i;
+  for (i = 0; i < perf.nGostou && apNPrat < AP_PRAT_MAX; i++)
+    apAdicionarCandidato(perf.gostou[i].imdb, perf.gostou[i].tipo,
+                         perf.gostou[i].titulo, perf.gostou[i].poster,
+                         perf.gostou[i].arte, filtrarVistos, viuAlgum);
+  for (i = 0; i < perf.nAssistindo && apNPrat < AP_PRAT_MAX; i++)
+    apAdicionarCandidato(perf.assistindo[i].imdb, perf.assistindo[i].tipo,
+                         perf.assistindo[i].titulo, perf.assistindo[i].poster,
+                         perf.assistindo[i].arte, filtrarVistos, viuAlgum);
+  for (i = 0; i < perf.a.nTit && apNPrat < AP_PRAT_MAX; i++)
+    apAdicionarCandidato(perf.a.tit[i].imdb, perf.a.tit[i].tipo,
+                         perf.a.tit[i].titulo, perf.a.tit[i].poster,
+                         perf.a.tit[i].arte, filtrarVistos, viuAlgum);
+}
+
+static void apMontarPrateleira(void) {
+  int viuAlgum = 0;
+  apNPrat = 0;
+  apTodosVistos = 0;
+  if (!temPerfil || perf.estado == SV_PERFIL_NEGADO || perf.compartilha == 0) return;
+  apColetarPrateleira(1, &viuAlgum);
+  if (apNPrat == 0 && viuAlgum) {
+    apColetarPrateleira(0, NULL);
+    if (apNPrat > 0) apTodosVistos = 1;
+  }
+}
+
+static void apAjustarFoco(void) {
+  if (!apVisao) {
+    if (fila < 0 || fila >= AP_F_N || temColunas(0, fila) == 0) {
+      if (apNPrat > 0) { fila = AP_F_CARTAZ; col = 0; }
+      else if (temPerfil) { fila = AP_F_HERO; col = 0; }
+      else { fila = -1; col = 0; }
+    } else if (col >= temColunas(0, fila)) {
+      col = temColunas(0, fila) - 1;
+    }
+    if (col < 0) col = 0;
+    return;
+  }
+  if (fila < 0 || fila >= AP_R_N || temColunas(1, fila) == 0) {
+    fila = revAtualTemSpoiler() ? AP_R_SPOILER : AP_R_ACOES;
+    col = 0;
+  } else if (col >= temColunas(1, fila)) {
+    col = temColunas(1, fila) - 1;
+  }
+  if (col < 0) col = 0;
 }
 
 static void recarregar(void) {
-  temPerfil = socialvis_perfil(pessoa, &perf);
-  revPerf = socialvis_revisao();
-  if (fila < 0 || fila >= AP_NFILAS || nFila(fila) == 0) {
-    int f;
-    fila = -1;
-    for (f = 0; f < AP_NFILAS; f++) if (nFila(f) > 0) { fila = f; break; }
-    col = 0;
+  int ok = socialvis_perfil(pessoa, &perf);
+  if (!ok) memset(&perf, 0, sizeof perf);
+  temPerfil = ok;
+  apRevPerf = socialvis_revisao();
+  apMontarPrateleira();
+  if (apRevSel >= perf.nResenhas) apRevSel = perf.nResenhas > 0 ? perf.nResenhas - 1 : 0;
+  if (apIndSel >= perf.nMandou) apIndSel = perf.nMandou > 0 ? perf.nMandou - 1 : 0;
+  apAjustarFoco();
+}
+
+static void trocarAmigo(const char *novoId, int manterBarra) {
+  int keepCol = col;
+  if (!novoId || !novoId[0] || !strcmp(novoId, pessoa)) return;
+  snprintf(pessoa, sizeof pessoa, "%s", novoId);
+  apVisao = 0;
+  apLimparInteracao();
+  temPedido = 0;
+  apTemPedidoJuntos = 0;
+  apTemPedidoTrava = 0;
+  socialvis_abrir_perfil(pessoa);
+  recarregar();
+  socialvis_marcar_visto(pessoa);
+  if (manterBarra && nColVisao0(AP_F_AMIGOS) > 0) {
+    fila = AP_F_AMIGOS;
+    col = keepCol < nColVisao0(AP_F_AMIGOS) ? keepCol : nColVisao0(AP_F_AMIGOS) - 1;
   }
-  if (fila >= 0 && col >= nFila(fila)) col = nFila(fila) - 1;
 }
 
 void amigoperfil_abrir(const char *id) {
   snprintf(pessoa, sizeof pessoa, "%s", id ? id : "");
-  fila = -1; col = 0;
-  sair = 0; temPedido = 0; pediuRelogio = 0;
+  fila = -1;
+  col = 0;
+  sair = 0;
+  temPedido = 0;
+  pediuRelogio = 0;
+  apVisao = 0;
+  apTemPedidoJuntos = 0;
+  apTemPedidoTrava = 0;
+  apAmigosScroll = 0.0f;
+  apLimparInteracao();
   entrada = 0.0f;
 #ifdef NV_TOUCH_UI
-  memset(toque, 0, sizeof toque); memset(toqueX, 0, sizeof toqueX); toqueFila = -1;
+  memset(&apToqueShelf, 0, sizeof apToqueShelf);
+  apToqueX = 0.0f;
 #endif
-  memset(fFoco, 0, sizeof fFoco);
+  memset(apFocoAmigo, 0, sizeof apFocoAmigo);
+  memset(apFocoHero, 0, sizeof apFocoHero);
+  apFocoLink = 0.0f;
+  memset(apFocoCartaz, 0, sizeof apFocoCartaz);
+  memset(apFocoSalvar, 0, sizeof apFocoSalvar);
+  memset(apFocoRev, 0, sizeof apFocoRev);
   socialvis_atualizar();
   socialvis_abrir_perfil(pessoa);
   recarregar();
@@ -103,422 +275,807 @@ int amigoperfil_pediu_titulo(char *imdb, size_t tam) {
   if (farolsinal_uso_limpar_alvo) farolsinal_uso_limpar_alvo(NULL);
   return 1;
 }
-
-static const char *imdbDe(int f, int c) {
-  if (f == AP_ASSISTINDO && c < perf.nAssistindo) return perf.assistindo[c].imdb;
-  if (f == AP_GOSTOU && c < perf.nGostou) return perf.gostou[c].imdb;
-  if (f == AP_MANDOU && c < perf.nMandou) return perf.mandou[c].imdb;
-  return "";
+int amigoperfil_pediu_juntos(char *pessoaId, size_t tam) {
+  if (!apTemPedidoJuntos) return 0;
+  apTemPedidoJuntos = 0;
+  if (pessoaId && tam) snprintf(pessoaId, tam, "%s", apPedidoJuntos);
+  return 1;
 }
-
-// PONTEIRO (#99). O cartaz sob o cursor vira o foco pelas MESMAS variaveis
-// das setas (fila, col); o OK do clique abre o titulo pelo caminho de sempre.
-static void ponteiroCartaz(int f, int c) {
-  if (!temPerfil || f < 0 || f >= AP_NFILAS || c < 0 || c >= nFila(f) || c >= SV_FILA_MAX) return;
-#ifdef NV_TOUCH_UI
-  for (int k = 0; k < AP_NFILAS; k++) toquerol_limpar(&toque[k]);
-#endif
-  if (f == fila && c == col) return;
-  fila = f; col = c;
+int amigoperfil_pediu_trava(char *pessoaId, size_t tam) {
+  if (!apTemPedidoTrava) return 0;
+  apTemPedidoTrava = 0;
+  if (pessoaId && tam) snprintf(pessoaId, tam, "%s", apPedidoTrava);
+  return 1;
 }
 int amigoperfil_teste_foco(int *coluna) { if (coluna) *coluna = col; return fila; }
 
+static void apAlternarSalvo(const char *imdb, const char *tipo,
+                            const char *titulo, const char *poster) {
+  CatItem ci;
+  int k;
+  const CatItem *orig;
+  if (!imdb || !imdb[0]) return;
+  memset(&ci, 0, sizeof ci);
+  k = cat_indice_por_imdb(imdb);
+  orig = k >= 0 ? cat_item(k) : NULL;
+  if (orig) ci = *orig;
+  snprintf(ci.imdb, sizeof ci.imdb, "%s", imdb);
+  if (!ci.tipo[0]) snprintf(ci.tipo, sizeof ci.tipo, "%s", (tipo && tipo[0]) ? tipo : "movie");
+  if (!ci.titulo[0]) snprintf(ci.titulo, sizeof ci.titulo, "%s", (titulo && titulo[0]) ? titulo : imdb);
+  if (!ci.poster[0] && poster) snprintf(ci.poster, sizeof ci.poster, "%s", poster);
+  salvos_definir(&ci, !salvos_tem(imdb));
+}
+
+static void apDestaqueIndicacao(ApItem *out) {
+  memset(out, 0, sizeof *out);
+  if (temPerfil && perf.nMandou > 0) {
+    int idx = (apIndSel >= 0 && apIndSel < perf.nMandou) ? apIndSel : 0;
+    snprintf(out->imdb, sizeof out->imdb, "%s", perf.mandou[idx].imdb);
+    snprintf(out->titulo, sizeof out->titulo, "%s", perf.mandou[idx].titulo);
+    snprintf(out->poster, sizeof out->poster, "%s", perf.mandou[idx].poster);
+  } else if (temPerfil && perf.nResenhas > 0) {
+    int idx = (apRevSel >= 0 && apRevSel < perf.nResenhas) ? apRevSel : 0;
+    snprintf(out->imdb, sizeof out->imdb, "%s", perf.resenhas[idx].imdb);
+    snprintf(out->tipo, sizeof out->tipo, "%s", perf.resenhas[idx].midia);
+  } else if (apNPrat > 0) {
+    *out = apPrat[0];
+    return;
+  }
+  apPreencherDeCat(out, out->imdb);
+  if (!out->titulo[0] && out->imdb[0]) {
+    int i;
+    for (i = 0; i < apNPrat; i++) {
+      if (!strcmp(apPrat[i].imdb, out->imdb)) { *out = apPrat[i]; return; }
+    }
+    snprintf(out->titulo, sizeof out->titulo, "%s", out->imdb);
+  }
+}
+
+static void apAbrirSubvisaoReviews(void) {
+  apVisao = 1;
+  apLimparInteracao();
+  fila = revAtualTemSpoiler() ? AP_R_SPOILER : AP_R_ACOES;
+  col = 0;
+}
+
+static void apFecharSubvisaoReviews(void) {
+  apVisao = 0;
+  apLimparInteracao();
+  fila = AP_F_LINK;
+  col = 0;
+}
+
+static void ativarFoco(int f, int c) {
+  if (!apVisao) {
+    if (f == AP_F_AMIGOS) {
+      const SvAmigo *am = socialvis_amigo(c);
+      if (am) trocarAmigo(am->id, 1);
+    } else if (f == AP_F_HERO) {
+      const char *pid = (temPerfil && perf.a.id[0]) ? perf.a.id : pessoa;
+      if (c == 0) { snprintf(apPedidoJuntos, sizeof apPedidoJuntos, "%s", pid); apTemPedidoJuntos = 1; }
+      else        { snprintf(apPedidoTrava,  sizeof apPedidoTrava,  "%s", pid); apTemPedidoTrava = 1; }
+    } else if (f == AP_F_LINK) {
+      apAbrirSubvisaoReviews();
+    } else if (f == AP_F_CARTAZ && c >= 0 && c < apNPrat) {
+      snprintf(pedido, sizeof pedido, "%s", apPrat[c].imdb);
+      temPedido = 1;
+    } else if (f == AP_F_SALVAR && c >= 0 && c < apNPrat) {
+      apAlternarSalvo(apPrat[c].imdb, apPrat[c].tipo, apPrat[c].titulo, apPrat[c].poster);
+    }
+    return;
+  }
+  if (f == AP_R_VOLTAR) {
+    if (c == 0) apFecharSubvisaoReviews();
+    else if (c == 1 && perf.nResenhas > 1)
+      apRevSel = (apRevSel + perf.nResenhas - 1) % perf.nResenhas;
+    else if (c == 2 && perf.nResenhas > 1)
+      apRevSel = (apRevSel + 1) % perf.nResenhas;
+  } else if (f == AP_R_SPOILER && revAtualTemSpoiler()) {
+    apSpoilerVisivel[apRevSel] = !apSpoilerVisivel[apRevSel];
+  } else if (f == AP_R_ACOES) {
+    if (c == 0) {
+      ApItem ind;
+      apDestaqueIndicacao(&ind);
+      apAlternarSalvo(ind.imdb, ind.tipo, ind.titulo, ind.poster);
+    } else if (c == 1) {
+      const char *pid = (temPerfil && perf.a.id[0]) ? perf.a.id : pessoa;
+      apJuntosEnviado = 1;
+      snprintf(apPedidoJuntos, sizeof apPedidoJuntos, "%s", pid);
+      apTemPedidoJuntos = 1;
+    }
+  }
+}
+
+static void ponteiroFocar(int f, int c) {
+  int nc = temColunas(apVisao, f);
+  if (c < 0 || c >= nc) return;
+#ifdef NV_TOUCH_UI
+  toquerol_limpar(&apToqueShelf);
+#endif
+  fila = f;
+  col = c;
+}
+
+static void ponteiroAtivar(int f, int c) {
+  ponteiroFocar(f, c);
+  ativarFoco(f, c);
+}
+
 void amigoperfil_evento(const SDL_Event *e) {
   SDL_Keycode k;
+  int nc;
   pediuRelogio = 0;
   if (!e || e->type != SDL_KEYDOWN) return;
 #ifdef NV_TOUCH_UI
-  if (toquerol_navegacao(e)) toqueRetomar();
+  if (toquerol_navegacao(e)) toquerol_limpar(&apToqueShelf);
 #endif
   k = e->key.keysym.sym;
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
-      e->key.keysym.scancode == NV_SCANCODE_BACK) { sair = 1; return; }
-  if (fila < 0) { if (k == SDLK_UP) pediuRelogio = 1; return; }
-  if (k == SDLK_LEFT && col > 0) col--;
-  else if (k == SDLK_LEFT) { sair = 1; return; }   // comeco da fileira: o app abre a barra
-  else if (k == SDLK_RIGHT && col + 1 < nFila(fila)) col++;
-  else if (k == SDLK_UP || k == SDLK_DOWN) {
-    int d = k == SDLK_UP ? -1 : 1, f;
-    for (f = fila + d; f >= 0 && f < AP_NFILAS; f += d)
-      if (nFila(f) > 0) { fila = f; if (col >= nFila(f)) col = nFila(f) - 1; break; }
-    if (k == SDLK_UP && f < 0) pediuRelogio = 1;
+      e->key.keysym.scancode == NV_SCANCODE_BACK) {
+    if (apVisao) apFecharSubvisaoReviews();
+    else sair = 1;
+    return;
+  }
+  if (fila < 0) {
+    if (k == SDLK_UP) pediuRelogio = 1;
+    return;
+  }
+  nc = temColunas(apVisao, fila);
+  if (k == SDLK_LEFT) {
+    if (col > 0) {
+      col--;
+      if (!apVisao && fila == AP_F_AMIGOS) {
+        const SvAmigo *am = socialvis_amigo(col);
+        if (am) trocarAmigo(am->id, 1);
+      }
+    } else if (!apVisao && (fila == AP_F_CARTAZ || fila == AP_F_SALVAR)) {
+      sair = 1;
+    }
+  } else if (k == SDLK_RIGHT) {
+    if (col + 1 < nc) {
+      col++;
+      if (!apVisao && fila == AP_F_AMIGOS) {
+        const SvAmigo *am = socialvis_amigo(col);
+        if (am) trocarAmigo(am->id, 1);
+      }
+    }
+  } else if (k == SDLK_UP || k == SDLK_DOWN) {
+    int d = (k == SDLK_UP) ? -1 : 1;
+    int maxF = apVisao ? AP_R_N : AP_F_N;
+    int nf;
+    for (nf = fila + d; nf >= 0 && nf < maxF; nf += d) {
+      int ncc = temColunas(apVisao, nf);
+      if (ncc > 0) {
+        int mesmoCol = (!apVisao && ((fila == AP_F_CARTAZ && nf == AP_F_SALVAR) ||
+                                     (fila == AP_F_SALVAR && nf == AP_F_CARTAZ)));
+        fila = nf;
+        if (!mesmoCol && col >= ncc) col = ncc - 1;
+        else if (mesmoCol && col >= ncc) col = ncc - 1;
+        break;
+      }
+    }
+    if (k == SDLK_UP && nf < 0) pediuRelogio = 1;
+  } else if (k == SDLK_s && !apVisao && (fila == AP_F_CARTAZ || fila == AP_F_SALVAR)) {
+    if (col >= 0 && col < apNPrat)
+      apAlternarSalvo(apPrat[col].imdb, apPrat[col].tipo, apPrat[col].titulo, apPrat[col].poster);
   } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
-    const char *id = imdbDe(fila, col);
-    if (id[0]) { snprintf(pedido, sizeof pedido, "%s", id); temPedido = 1; }
+    ativarFoco(fila, col);
   }
 }
 
 void amigoperfil_atualizar(float dt, Uint32 agora) {
-  int f, c, red = ajustes_animacoes_reduzidas();
+  int i, f, c, red = ajustes_animacoes_reduzidas();
+  static Uint32 ult;
   socialvis_atualizar();
-  // O MODELO MUDOU, ou passou um segundo: o perfil do servidor chega no fio
-  // (recomenda_amigo) sem mexer na revisao do modelo.
-  { static Uint32 ult;
-    if (revPerf != socialvis_revisao() || agora - ult > 1000u) { ult = agora; recarregar(); } }
+  if (apRevPerf != socialvis_revisao() || agora - ult > 1000u) { ult = agora; recarregar(); }
   entrada = red ? 1.0f : anim_mola(entrada, 1.0f, dt, NV_MOLA_TELA);
-  for (f = 0; f < AP_NFILAS; f++)
-    for (c = 0; c < SV_FILA_MAX; c++) {
-      float alvo = (f == fila && c == col) ? 1.0f : 0.0f;
-      fFoco[f][c] = red ? alvo : anim_mola(fFoco[f][c], alvo, dt, NV_MOLA_FOCO);
+  for (i = 0; i < AP_AMIGO_MAX; i++) {
+    float alvo = (!apVisao && fila == AP_F_AMIGOS && col == i) ? 1.0f : 0.0f;
+    apFocoAmigo[i] = red ? alvo : anim_mola(apFocoAmigo[i], alvo, dt, NV_MOLA_FOCO);
+  }
+  for (i = 0; i < 2; i++) {
+    float alvo = (!apVisao && fila == AP_F_HERO && col == i) ? 1.0f : 0.0f;
+    apFocoHero[i] = red ? alvo : anim_mola(apFocoHero[i], alvo, dt, NV_MOLA_FOCO);
+  }
+  { float alvo = (!apVisao && fila == AP_F_LINK) ? 1.0f : 0.0f;
+    apFocoLink = red ? alvo : anim_mola(apFocoLink, alvo, dt, NV_MOLA_FOCO); }
+  for (i = 0; i < AP_PRAT_MAX; i++) {
+    float ac = (!apVisao && fila == AP_F_CARTAZ && col == i) ? 1.0f : 0.0f;
+    float as = (!apVisao && fila == AP_F_SALVAR && col == i) ? 1.0f : 0.0f;
+    apFocoCartaz[i] = red ? ac : anim_mola(apFocoCartaz[i], ac, dt, NV_MOLA_FOCO);
+    apFocoSalvar[i] = red ? as : anim_mola(apFocoSalvar[i], as, dt, NV_MOLA_FOCO);
+  }
+  for (f = 0; f < AP_R_N; f++)
+    for (c = 0; c < 3; c++) {
+      float alvo = (apVisao && fila == f && col == c) ? 1.0f : 0.0f;
+      apFocoRev[f][c] = red ? alvo : anim_mola(apFocoRev[f][c], alvo, dt, NV_MOLA_FOCO);
     }
 }
 
-// Same borderless poster lift as the approved TV rows.
-static void cartaz(GfxRect r, const char *url, float f, float a) {
-  GfxRect lifted={r.x-r.w*.04f*f,r.y-r.h*.04f*f,r.w*(1+.08f*f),r.h*(1+.08f*f)};
-  if(f>.01f)gfx_rect(lifted,0,GFX_SOMBRA,1,0,0,NV_RAIO_CARD,0,0,0,.45f*f*a);
-  svd_poster(lifted, url, NV_RAIO_CARD * r.w / r.h, a);
-}
-
-// `estilo` e o MESMO para os quatro rotulos (ver a grade): um corpo por cartao
-// deixaria a grade com dois tamanhos de letra lado a lado. O ROTULO QUEBRA em
-// ate duas linhas em vez de virar "recommendatio…" (Montserrat, a fonte da TV
-// do dono, e mais larga que a Inter): quem dimensiona o cartao e quem decide
-// quantas linhas cabem e a grade (rotuloLinhas / alturaCartao).
-static int rotuloLinhas(TxtEstilo estilo, const char *rotulo, float larg) {
-  return (float)txt_largura(estilo, rotulo) > larg ? 2 : 1;
-}
-static void numero(GfxRect r, const char *valor, const char *rotulo, TxtEstilo estilo, int compacto, float a) {
-  // Cartao compacto (rotulo em duas linhas, ou perfil com "assistindo agora"
-  // que empurra a grade): um corpo menor no numero, para o rotulo nao encostar.
-  TxtLinha v = txt_linha(compacto ? TXT_HEADLINE : TXT_TITULO3, valor, 246, 246, 250, 255);
-  float lw = r.w - 36.0f;
-  TxtLinha um = txt_linha(estilo, "Hg", 167, 164, 178, 255);
-  float lead = (float)um.h + 2.0f;
-  int n = rotuloLinhas(estilo, rotulo, lw);
-  if (ajustes_vidro()) gfx_vidro_painel(r, 18.0f / r.h, 0.72f, a);
-  else gfx_cor(r, 18.0f / r.h, 0.118f, 0.114f, 0.141f, 0.94f * a);
-  txt_desenhar_alpha(v, r.x + 20.0f, r.y + (compacto ? 8.0f : 10.0f), a);
-  txt_bloco_corta(estilo, rotulo, 167, 164, 178,
-                  r.x + 20.0f, r.y + r.h - (compacto ? 10.0f : 12.0f) - lead * (float)n + 2.0f,
-                  lw, lead, a * 0.95f, 2);
-}
-
-static void tituloFila(float x, float y, const char *t, float a) {
-  TxtLinha l = txt_linha(TXT_CALLOUT, t, 207, 205, 216, 255);
-  txt_desenhar_alpha(l, x, y, a);
-}
-
-static void vazioFila(float x, float y, const char *t, float a) {
-#ifdef NV_TOUCH_UI
-  if (telefoneui_ativo()) {
-    float w = fminf(4.0f * (AP_PW + AP_PGAP) - AP_PGAP, NV_TELA_W - 40 - x);
-    float h = txt_bloco_corta(TXT_CAPTION, t, 140, 138, 150, 0, 0, w - 48, 30, 0, 0);
-    h = fmaxf(90, h + 32);
-    gfx_cor((GfxRect){x, y, w, h}, 18 / h, 1, 1, 1, .04f * a);
-    txt_bloco_corta(TXT_CAPTION, t, 140, 138, 150, x + 24, y + 16, w - 48, 30, a, 0);
-    return;
-  }
-#endif
-  TxtLinha l = txt_linha_corta(TXT_CAPTION, t, 140, 138, 150, 255, 4.0f * (AP_PW + AP_PGAP) - AP_PGAP - 48.0f);
-  gfx_cor((GfxRect){ x, y, 4.0f * (AP_PW + AP_PGAP) - AP_PGAP, 90.0f }, 18.0f / 90.0f,
-          1.0f, 1.0f, 1.0f, 0.04f * a);
-  txt_desenhar_alpha(l, x + 24.0f, y + (90.0f - (float)l.h) * 0.5f, a);
-}
-
-// SO O QUE A FONTE DA PESSOA DA: o servidor do Nuvio nao a conhece (404 em
-// /v1/amigo — "trakt:kevin" nao e uma `pessoa` da conta Nuvio), entao so ha o
-// que o feed trouxe daquela fonte. E um estado CORRETO, nao uma falha.
-static int soFonte(void) {
+// Mantido identico para tests/amigoperfil_estados.c (contrato de estado).
+static int __attribute__((unused)) soFonte(void) {
   return perf.estado == SV_PERFIL_NAO_ACHOU && perf.porOnde != SV_FONTE_NUVIO;
 }
-// Nenhum dos quatro numeros do mes existe e nao vai existir enquanto o estado
-// for este (pessoa fora do servidor, perfil negado ou nao compartilhado).
-static int semNumeros(void) {
+static int __attribute__((unused)) semNumeros(void) {
   int final = perf.estado == SV_PERFIL_NAO_ACHOU || perf.estado == SV_PERFIL_NEGADO || perf.compartilha == 0;
   return final && perf.minutosMes < 0 && perf.filmesMes < 0 && perf.seriesCurso < 0 &&
          !(perf.recsVistas >= 0 && perf.recsTotal > 0);
 }
 
-static void legenda(float x, float y, const char *t, int r, int g, int b, float a) {
-  TxtLinha l = txt_linha_corta(TXT_MINI, t, r, g, b, 255, AP_PW + AP_PGAP - 8.0f);
-  txt_desenhar_alpha(l, x, y, a);
+static void vidroPainel(GfxRect r, float a) {
+  if (ajustes_vidro()) gfx_vidro_painel(r, 18.0f / r.h, 0.72f, a);
+  else gfx_cor(r, 18.0f / r.h, 0.118f, 0.114f, 0.141f, 0.94f * a);
 }
 
-void amigoperfil_desenhar(Uint32 agora) {
-  float a = anim_suave(entrada);
-  float R = ajustes_rail_largura_fixa();
-  float lx = 96.0f + R, lw = 500.0f, rx = lx + lw + 80.0f;
-  char buf[200];
-  int f, c;
-  float yBase = 920.0f;   // onde comecam as linhas de estado/foco, abaixo da grade
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, NV_COR_FUNDO_R, NV_COR_FUNDO_G,
-          NV_COR_FUNDO_B, 1.0f);
-  if (!temPerfil) {
-    TxtLinha t = txt_linha(TXT_TITULO3, i18n("Perfil indisponível"), 240, 240, 245, 255);
-    txt_desenhar_alpha(t, lx, 200.0f, a);
+static int cqFamiliaDeChave(const char *chave) {
+  if (!chave) return CQ_FAM_TRILHA;
+  if (!strncmp(chave, "dir:", 4) || !strncmp(chave, "ator:", 5)) return CQ_FAM_DIRETOR;
+  if (!strncmp(chave, "top:", 4) || !strncmp(chave, "trakt:", 6)) return CQ_FAM_PREMIO;
+  if (!strncmp(chave, "trilha:", 7)) return CQ_FAM_TRILHA;
+  return CQ_FAM_EXPLORADOR;
+}
+
+static void desdeTexto(char *dst, size_t tam) {
+  dst[0] = 0;
+  if (!strncmp(pessoa, "perfil:", 7)) {
+    snprintf(dst, tam, "%s", i18n("Perfil desta conta"));
     return;
   }
-  // A ARTE DO QUE ELE ESTA VENDO (ou viu por ultimo) atras, bem baixa: e o
-  // "ambiente" da pessoa. Uma textura so, ja decodificada na fileira da home.
-  { const SvEvento *e = perf.a.nTit > 0 ? &perf.a.tit[0] : NULL;
-    const char *arte = e ? (e->arte[0] ? e->arte : e->poster) : NULL;
-    GLuint t = arte ? tex_obter_larg(arte, 960.0f) : 0;
-    if (t) {
-      gfx_tex_aspect_atual = tex_aspecto(arte);
-      gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H * 0.62f }, t, GFX_HERO, 0, 0, 0, 0,
-               0, 0, 0, 0.22f * a);
-      gfx_tex_aspect_atual = 0.0f;
-    } }
-
-  // --- coluna da pessoa ---
-  { GfxRect av = { lx + 6.0f, 96.0f, 200.0f, 200.0f };
-    float y;
-    svd_rosto(av, &perf.a, 0.0f, a, agora);
-    y = av.y + av.h + 40.0f;
-    // O NOME E O SELO DE CRIADOR (o servidor decide; ver rec_selo_pessoa): o
-    // nome e cortado para o selo caber ao lado.
-    { float sw = rec_selo_pessoa_largura(perf.a.selo);
-      TxtLinha t = txt_linha_corta(TXT_TITULO2, perf.a.nome, 246, 246, 250, 255, sw > 0.0f ? lw - sw - 12.0f : lw);
-      txt_desenhar_alpha(t, lx, y, a);
-      if (sw > 0.0f) rec_selo_pessoa(lx + (float)t.w + 12.0f, y + ((float)t.h - BADGE_H) * 0.5f, perf.a.selo, a);
-      y += (float)t.h + 6.0f; }
-    // "Amigos ha 2 meses · pelo codigo" — a FONTE pequena, so aqui.
-    { char q[80] = "", por[80];
-      if (perf.desde > 0) {
-        long long d = ((long long)time(NULL) - perf.desde) / 86400;
-        if (d >= 60) snprintf(q, sizeof q, i18n("Amigos há %d meses"), (int)(d / 30));
-        else if (d >= 2) snprintf(q, sizeof q, i18n("Amigos há %d dias"), (int)d);
-      }
-      if (perf.porOnde == SV_FONTE_NUVIO) snprintf(por, sizeof por, "%s", i18n("pelo código"));
-      else snprintf(por, sizeof por, i18n("pelo %s"), socialvis_fonte_nome(perf.porOnde));
-      if (q[0]) snprintf(buf, sizeof buf, "%s \xc2\xb7 %s", q, por);
-      else snprintf(buf, sizeof buf, "%s", por);
-      // O @APELIDO na frente, quando a linha de cima e o nome e nao ele mesmo.
-      if (perf.a.apelido[0] && SDL_strcasecmp(perf.a.apelido, perf.a.nome)) {
-        char t2[sizeof buf];
-        snprintf(t2, sizeof t2, "@%s \xc2\xb7 %s", perf.a.apelido, buf);
-        snprintf(buf, sizeof buf, "%s", t2);
-      }
-      { TxtLinha t = txt_linha_corta(TXT_CAPTION, buf, 168, 166, 178, 255, lw);
-        txt_desenhar_alpha(t, lx, y, a); y += (float)t.h + 28.0f; } }
-    if (perf.a.agora && perf.a.nTit > 0) {
-      char st[160];
-      socialvis_status(&perf.a.tit[0], st, sizeof st);
-      snprintf(buf, sizeof buf, "%s \xc2\xb7 %s", st, perf.a.tit[0].titulo);
-      svd_ponto_vivo(lx + 8.0f, y + 15.0f, 14.0f, 0.0f, a, agora);
-      { TxtLinha t = txt_linha_corta(TXT_CAPTION, buf, 163, 230, 186, 255, lw - 26.0f);
-        txt_desenhar_alpha(t, lx + 26.0f, y, a); y += (float)t.h + 22.0f; }
+  if (perf.desde > 0) {
+    long long d = (long long)time(NULL) - perf.desde;
+    int meses = (int)(d / (30 * 86400));
+    int anos = (int)(d / (365 * 86400));
+    if (anos >= 2) snprintf(dst, tam, i18n("Amigos há %d anos"), anos);
+    else if (anos == 1) snprintf(dst, tam, "%s", i18n("Amigos há 1 ano"));
+    else if (meses >= 2) snprintf(dst, tam, i18n("Amigos há %d meses"), meses);
+    else if (meses == 1) snprintf(dst, tam, "%s", i18n("Amigos há 1 mês"));
+    else {
+      int dias = (int)(d / 86400);
+      if (dias < 1) dias = 1;
+      snprintf(dst, tam, dias == 1 ? i18n("Amigos há 1 dia") : i18n("Amigos há %d dias"), dias);
     }
-    // COMPARACAO (F08): os cinco cartoes SEMPRE aparecem, cada um com o dado
-    // ou com o motivo de nao haver dado (privado, poucos pares, servidor
-    // antigo, sem fonte). Nada vira zero: "0 %" seria uma afirmacao falsa sobre
-    // duas pessoas. O tamanho da amostra vai junto do numero.
-    { int q;
-      float rotW = 0.0f;
-      TxtLinha tit = txt_linha(TXT_ILHA_NOME, i18n("Comparação"), 180, 180, 188, 255);
-      txt_desenhar_alpha(tit, lx, y, a);
-      y += (float)tit.h + 6.0f;
-      for (q = 0; q < SV_CMP_N; q++) {
-        TxtLinha l = txt_linha(TXT_ILHA_SUB_L, socialvis_cmp_rotulo(q), 170, 170, 180, 255);
-        if ((float)l.w > rotW) rotW = (float)l.w;
+  } else if (perf.porOnde != SV_FONTE_NUVIO) {
+    snprintf(dst, tam, i18n("Via %s"), socialvis_fonte_nome(perf.porOnde));
+  } else {
+    snprintf(dst, tam, "%s", i18n("Amigo no Nuvio"));
+  }
+  if (perf.estado == SV_PERFIL_INDO) {
+    size_t k = strlen(dst);
+    snprintf(dst + k, tam - k, " \xc2\xb7 %s", i18n("Atualizando…"));
+  } else if (soFonte()) {
+    size_t k = strlen(dst);
+    snprintf(dst + k, tam - k, " \xc2\xb7 %s", socialvis_fonte_nome(perf.porOnde));
+  }
+}
+
+static void desenharCartazTipografico(GfxRect r, const char *titulo, const char *sub,
+                                      const char *imdb, float raio, float a) {
+  static const float PAL[][3] = {
+    {0.19f, 0.12f, 0.13f}, {0.11f, 0.15f, 0.22f}, {0.14f, 0.17f, 0.14f},
+    {0.18f, 0.14f, 0.20f}, {0.13f, 0.14f, 0.17f}, {0.20f, 0.15f, 0.11f}
+  };
+  unsigned h = 2166136261u;
+  const char *s = (imdb && imdb[0]) ? imdb : (titulo ? titulo : "nv");
+  int idx;
+  for (; *s; s++) { h ^= (unsigned char)*s; h *= 16777619u; }
+  idx = (int)(h % 6u);
+  gfx_cor(r, raio, PAL[idx][0], PAL[idx][1], PAL[idx][2], a);
+  gfx_luz_canto(r, raio, r.w * 0.85f, r.h * 0.15f, r.w * 0.85f,
+                1.0f, 0.92f, 0.84f, 0.10f * a);
+  gfx_anel(r, raio, 1.0f, 1.0f, 1.0f, 1.0f, 0.10f * a);
+  if (sub && sub[0]) {
+    TxtLinha ls = txt_linha_corta_bruta(TXT_ILHA_HORA, sub, 224, 214, 206, 220, r.w - 28.0f);
+    txt_desenhar_alpha(ls, r.x + 14.0f, r.y + 14.0f, a);
+  }
+  if (titulo && titulo[0]) {
+    txt_bloco_bruto(TXT_ROW_TITULO, titulo, 245, 241, 234,
+                    r.x + 14.0f, r.y + r.h * 0.34f, r.w - 28.0f, 30.0f, a, 3);
+  }
+}
+
+static void desenharPosterOuTipografia(GfxRect r, const ApItem *it, float f, float a) {
+  GfxRect lifted = {
+    r.x - r.w * 0.03f * f,
+    r.y - r.h * 0.03f * f,
+    r.w * (1.0f + 0.06f * f),
+    r.h * (1.0f + 0.06f * f)
+  };
+  float raio = NV_RAIO_CARD * lifted.w / lifted.h;
+  GLuint tex = it->poster[0] ? tex_obter_larg(it->poster, lifted.w) : 0;
+  svd_aro_foco(lifted, raio, f, a);
+  if (tex) svd_poster(lifted, it->poster, raio, a);
+  else desenharCartazTipografico(lifted, it->titulo, it->sub, it->imdb, raio, a);
+}
+
+static void desenharBarraAmigos(float cx, float cy, float cw, float a) {
+  int n = socialvis_n_amigos();
+  float x = cx - apAmigosScroll, fimX = cx + cw;
+  int i;
+  if (n <= 0) return;
+  GfxRecorteAnt clip = gfx_recorte_dentro(cx - 6.0f, cy - 6.0f, cw + 12.0f, 50.0f);
+  for (i = 0; i < n; i++) {
+    const SvAmigo *am = socialvis_amigo(i);
+    char curto[64];
+    float f = i < AP_AMIGO_MAX ? apFocoAmigo[i] : 0.0f;
+    int ativo = !strcmp(am->id, pessoa);
+    TxtLinha ln;
+    float pw, ph = 38.0f;
+    if (!am) continue;
+    socialvis_nome_curto(am->nome, curto, sizeof curto);
+    ln = txt_linha_bruta(TXT_ILHA_SEG, curto, 243, 242, 239, 255);
+    pw = 12.0f + 22.0f + 8.0f + (float)ln.w + 14.0f;
+    if (ativo && x + pw > fimX) apAmigosScroll += (x + pw - fimX) + 16.0f;
+    if (ativo && x < cx) { apAmigosScroll -= (cx - x); if (apAmigosScroll < 0.0f) apAmigosScroll = 0.0f; }
+    {
+      GfxRect pr = { x, cy, pw, ph };
+      if (pr.x + pr.w >= cx - 4.0f && pr.x <= fimX + 4.0f) {
+        if (f > 0.01f) plrui_pilula_foco(pr, a * f);
+        if (f < 0.99f) {
+          if (ativo) gfx_cor(pr, 0.5f, 1.0f, 1.0f, 1.0f, 0.16f * a * (1.0f - f));
+          else plrui_material_plano(pr, ph * 0.5f, a * (1.0f - f));
+        }
+        svd_avatar((GfxRect){ pr.x + 8.0f, pr.y + 8.0f, 22.0f, 22.0f },
+                   am->avatar, am->nome, am->id, a);
+        {
+          int ink = (f > 0.5f) ? plrui_tinta() : ativo ? 245 : 210;
+          TxtLinha lt = txt_linha_bruta(TXT_ILHA_SEG, curto, ink, ink, ink, 255);
+          txt_desenhar_alpha(lt, pr.x + 38.0f, pr.y + (ph - (float)lt.h) * 0.5f, a);
+        }
+        ponteiro_alvo(pr.x, pr.y, pr.w, pr.h, ponteiroFocar, ponteiroAtivar, AP_F_AMIGOS, i);
       }
-      rotW += 20.0f;
-      for (q = 0; q < SV_CMP_N; q++) {
-        char val[96];
-        int ok = 0;
-        TxtLinha l = txt_linha(TXT_ILHA_SUB_L, socialvis_cmp_rotulo(q), 170, 170, 180, 255), v;
-        socialvis_cmp_texto(q, &perf.cmp[q], val, sizeof val, &ok);
-        v = ok ? txt_linha_corta(TXT_ILHA_SUB_L, val, 246, 246, 250, 255, lw - rotW)
-               : txt_linha_corta(TXT_ILHA_SUB_L, val, 160, 160, 172, 255, lw - rotW);
-        txt_desenhar_alpha(l, lx, y, a);
-        txt_desenhar_alpha(v, lx + rotW, y, a);
-        y += (float)l.h + 2.0f;
-      }
-      y += 12.0f; }
-    // OS QUATRO NUMEROS DO MES, numa grade 2x2. "—" quando nao ha dado.
-    // SEM NENHUM dos quatro e sem ter de onde vir (a pessoa so existe no Trakt,
-    // o servidor nao a conhece, ou ela nao compartilha): a grade some e entra
-    // UMA frase que diz o motivo. Quatro "—" lado a lado nao dizem nada.
-    if (semNumeros()) {
-      const char *msg = soFonte() ? i18n("Aqui só aparece o que %s compartilha.")
-                                  : i18n("Perfil indisponível");
-      if (soFonte()) snprintf(buf, sizeof buf, msg, socialvis_fonte_nome(perf.porOnde));
-      else snprintf(buf, sizeof buf, "%s", msg);
-      { float bh = txt_bloco_corta(TXT_CAPTION, buf, 168, 166, 178, lx, y + 4.0f, lw, 28.0f, a, 3);
-        yBase = y + 4.0f + bh + 18.0f; }
+    }
+    x += pw + 10.0f;
+  }
+  gfx_recorte_voltar(clip);
+}
+
+static void desenharColunaAfinidade(GfxRect r, float a) {
+  TxtLinha rot = txt_linha(TXT_ILHA_SUB, "Afinidade", 172, 171, 178, 255);
+  const SvCmp *m = &perf.cmp[SV_CMP_MATCH];
+  char sub[96] = "", pct[16];
+  txt_desenhar_alpha(rot, r.x, r.y, a);
+  if (m->estado == SV_CMPE_OK) {
+    float ar, ag, ab;
+    TxtLinha val, ls;
+    ajustes_acento(&ar, &ag, &ab);
+    snprintf(pct, sizeof pct, "%d%%", m->pct);
+    val = txt_linha_bruta(TXT_TITULO2, pct, 246, 246, 250, 255);
+    txt_desenhar_alpha(val, r.x, r.y + 30.0f, a);
+    plrui_trilho((GfxRect){ r.x + (float)val.w + 14.0f, r.y + 50.0f, 92.0f, 5.0f },
+                 anim_clamp((float)m->pct / 100.0f, 0.0f, 1.0f), ar, ag, ab, a);
+    ls = txt_linha(TXT_ILHA_SUB, "Gostos em comum", 172, 171, 178, 255);
+    txt_desenhar_alpha(ls, r.x, r.y + 78.0f, a);
+  } else if (m->estado == SV_CMPE_POUCOS) {
+    TxtLinha val = txt_linha(TXT_ILHA_NOME, "Em formação", 243, 242, 239, 255);
+    TxtLinha ls;
+    txt_desenhar_alpha(val, r.x, r.y + 34.0f, a);
+    snprintf(sub, sizeof sub, i18n("%d de %d em comum"), m->total, SV_CMP_MIN);
+    ls = txt_linha_corta_bruta(TXT_ILHA_SUB, sub, 172, 171, 178, 255, r.w - 8.0f);
+    txt_desenhar_alpha(ls, r.x, r.y + 76.0f, a);
+  } else {
+    const char *tit = m->estado == SV_CMPE_CARREGANDO ? i18n("Carregando…")
+                    : (m->estado == SV_CMPE_PRIVADO || m->estado == SV_CMPE_EU_PRIVADO)
+                      ? i18n("Privado") : i18n("Sem dados");
+    const char *ap = m->estado == SV_CMPE_CARREGANDO ? i18n("Calculando afinidade")
+                   : m->estado == SV_CMPE_EU_PRIVADO ? i18n("Ative sua atividade para comparar")
+                   : m->estado == SV_CMPE_PRIVADO    ? i18n("Atividade ocultada por este perfil")
+                   : soFonte()                       ? i18n("Sem perfil Nuvio vinculado")
+                                                     : i18n("Aguardando atividade em comum");
+    TxtLinha val = txt_linha_bruta(TXT_ILHA_NOME, tit, 232, 231, 236, 255);
+    TxtLinha ls  = txt_linha_corta_bruta(TXT_ILHA_SUB, ap, 165, 164, 172, 255, r.w - 8.0f);
+    txt_desenhar_alpha(val, r.x, r.y + 34.0f, a);
+    txt_desenhar_alpha(ls, r.x, r.y + 76.0f, a);
+  }
+}
+
+static void desenharColunaVistos(GfxRect r, float a) {
+  TxtLinha rot = txt_linha(TXT_ILHA_SUB, "Vistos pelos dois", 172, 171, 178, 255);
+  const SvCmp *c = &perf.cmp[SV_CMP_COMUM];
+  txt_desenhar_alpha(rot, r.x, r.y, a);
+  if (c->estado == SV_CMPE_OK) {
+    char pF[32], pS[32], lin[96];
+    TxtLinha val, ls;
+    const char *sub;
+    snprintf(pF, sizeof pF, c->filmes == 1 ? i18n("%d filme") : i18n("%d filmes"), c->filmes);
+    snprintf(pS, sizeof pS, c->series == 1 ? i18n("%d série") : i18n("%d séries"), c->series);
+    snprintf(lin, sizeof lin, "%s \xc2\xb7 %s", pF, pS);
+    val = txt_linha_corta_bruta(TXT_ILHA_NOME, lin, 243, 242, 239, 255, r.w - 8.0f);
+    sub = perf.generosComum[0] ? perf.generosComum
+        : (c->filmes + c->series == 0 ? i18n("Nenhum título em comum ainda")
+                                      : i18n("Títulos em comum"));
+    ls = txt_linha_corta_bruta(TXT_ILHA_SUB, sub, 172, 171, 178, 255, r.w - 8.0f);
+    txt_desenhar_alpha(val, r.x, r.y + 34.0f, a);
+    txt_desenhar_alpha(ls, r.x, r.y + 76.0f, a);
+  } else {
+    const char *tit = c->estado == SV_CMPE_CARREGANDO ? i18n("Carregando…")
+                    : (c->estado == SV_CMPE_PRIVADO || c->estado == SV_CMPE_EU_PRIVADO)
+                      ? i18n("Privado") : "\xe2\x80\x94";
+    const char *ap = (c->estado == SV_CMPE_PRIVADO || c->estado == SV_CMPE_EU_PRIVADO)
+                     ? i18n("Sem histórico compartilhado") : i18n("Sem histórico em comum");
+    TxtLinha val = txt_linha_bruta(TXT_ILHA_NOME, tit, 232, 231, 236, 255);
+    TxtLinha ls  = txt_linha_corta_bruta(TXT_ILHA_SUB, ap, 165, 164, 172, 255, r.w - 8.0f);
+    txt_desenhar_alpha(val, r.x, r.y + 34.0f, a);
+    txt_desenhar_alpha(ls, r.x, r.y + 76.0f, a);
+  }
+}
+
+static void desenharColunaSelos(GfxRect r, const char *shortName, float a) {
+  char hdr[96];
+  TxtLinha rot;
+  int i, n;
+  snprintf(hdr, sizeof hdr, i18n("Selos de %s"), shortName);
+  rot = txt_linha_corta_bruta(TXT_ILHA_SUB, hdr, 172, 171, 178, 255, r.w - 4.0f);
+  txt_desenhar_alpha(rot, r.x, r.y, a);
+  if (perf.estado == SV_PERFIL_NEGADO || perf.compartilha == 0) {
+    TxtLinha ls = txt_linha(TXT_ILHA_SUB, "Privado", 165, 164, 172, 255);
+    txt_desenhar_alpha(ls, r.x, r.y + 42.0f, a);
+    return;
+  }
+  n = perf.nConquistas < 6 ? perf.nConquistas : 6;
+  if (n <= 0) {
+    const char *msg = perf.estado == SV_PERFIL_INDO ? i18n("Carregando…") : i18n("Nenhum selo ainda");
+    TxtLinha ls = txt_linha_bruta(TXT_ILHA_SUB, msg, 165, 164, 172, 255);
+    txt_desenhar_alpha(ls, r.x, r.y + 42.0f, a);
+    return;
+  }
+  for (i = 0; i < n; i++) {
+    char arq[48], sub[80], cam[512];
+    int fam = cqFamiliaDeChave(perf.conquistas[i].chave);
+    int niv = perf.conquistas[i].nivel > 0 ? perf.conquistas[i].nivel : 1;
+    float lado = 52.0f, sx = r.x + (float)i * (lado + 8.0f), sy = r.y + 36.0f;
+    GfxRect sr = { sx, sy, lado, lado };
+    GLuint tex = 0;
+    if (sx + lado > r.x + r.w + 2.0f) break;
+    if (cqarte_arquivo(perf.conquistas[i].chave, fam, niv, arq, sizeof arq)) {
+      snprintf(sub, sizeof sub, "conquistas/%s", arq);
+      gfx_arte_caminho(sub, cam, sizeof cam);
+      tex = tex_obter_larg(cam, lado);
+    }
+    if (tex) {
+      gfx_rect(sr, tex, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
     } else {
-      char v[4][32];
-      const char *rot[4] = { "assistidas neste mês", "filmes vistos", "séries em curso",
-                             "recomendações vistas" };
-      float bw = (lw - 16.0f) * 0.5f, bh = 108.0f;
-      TxtEstilo est = TXT_CAPTION;
-      int i, compacto = 0, k, nl;
-      if (perf.minutosMes >= 0) snprintf(v[0], sizeof v[0], i18n("%d h"), perf.minutosMes / 60);
-      else snprintf(v[0], sizeof v[0], "\xe2\x80\x94");
-      if (perf.filmesMes >= 0) snprintf(v[1], sizeof v[1], "%d", perf.filmesMes);
-      else snprintf(v[1], sizeof v[1], "\xe2\x80\x94");
-      if (perf.seriesCurso >= 0) snprintf(v[2], sizeof v[2], "%d", perf.seriesCurso);
-      else snprintf(v[2], sizeof v[2], "\xe2\x80\x94");
-      if (perf.recsVistas >= 0 && perf.recsTotal > 0)
-        snprintf(v[3], sizeof v[3], i18n("%d de %d"), perf.recsVistas, perf.recsTotal);
-      else snprintf(v[3], sizeof v[3], "\xe2\x80\x94");
-      if (y < 640.0f) y = 640.0f;
-      // O ROTULO INTEIRO, em ate duas linhas, no corpo de legenda: com Montserrat
-      // (a fonte da TV do dono) "recomendações vistas" nao cabe em 206 px numa
-      // linha so, e antes virava "recommendatio…". A grade cabe ate y=920 (onde
-      // comecam as linhas de estado e de foco, que nao podem encostar no
-      // rodape); se duas linhas no corpo de legenda nao cabem, os quatro
-      // descem para o corpo pequeno, e so depois o cartao encolhe (minimo 92).
-      for (k = 0; k < 2; k++) {
-        TxtEstilo e = k == 0 ? TXT_CAPTION : TXT_MINI;
-        float lead = (float)txt_linha(e, "Hg", 167, 164, 178, 255).h + 2.0f, need;
-        nl = 1;
-        for (i = 0; i < 4; i++) { int n = rotuloLinhas(e, i18n(rot[i]), bw - 36.0f); if (n > nl) nl = n; }
-        compacto = nl > 1 || k == 1;
-        need = (compacto ? 8.0f + (float)NV_FT_HEADLINE * 1.15f : 10.0f + (float)NV_FT_TITULO3 * 1.15f)
-               + 4.0f + lead * (float)nl + 12.0f;
-        if (need < 108.0f) need = 108.0f;
-        est = e; bh = need;
-        if (y + 2.0f * bh + 12.0f <= 920.0f) break;
-      }
-      if (y + 2.0f * bh + 12.0f > 920.0f) {
-        bh = (920.0f - 12.0f - y) * 0.5f;
-        if (bh < 92.0f) bh = 92.0f;
-        compacto = 1;
-      }
-      for (i = 0; i < 4; i++) {
-        GfxRect r = { lx + (float)(i % 2) * (bw + 16.0f), y + (float)(i / 2) * (bh + 12.0f), bw, bh };
-        numero(r, v[i], i18n(rot[i]), est, compacto, a);
-      }
-      yBase = y + 2.0f * bh + 12.0f + 18.0f; } }
-  if (yBase < 920.0f) yBase = 920.0f;
-
-  // Cached cards stay visible during refresh, but loading/privacy/network
-  // failures are explicit rather than all looking like an empty history.
-  if (perf.estado == SV_PERFIL_INDO || perf.estado == SV_PERFIL_FALHA || perf.compartilha == 0) {
-    const char *st = perf.estado == SV_PERFIL_INDO ? "Carregando atividade…"
-                   : perf.estado == SV_PERFIL_FALHA ? (perf.compartilha >= 0 ? "Não foi possível atualizar. Mostrando os dados salvos."
-                                                        : "Não foi possível atualizar. Tente novamente.")
-                   : "Esta pessoa não compartilha sua atividade.";
-    TxtLinha t = txt_linha_corta(TXT_CAPTION, i18n(st), 168, 166, 178, 255, lw);
-    txt_desenhar_alpha(t, lx, yBase, a);
-  }
-
-  // Focus on a shared event compares only the progress that is actually known.
-  // A missing local history is unknown, not evidence the viewer never watched.
-  if (fila == AP_ASSISTINDO || fila == AP_GOSTOU) {
-    const SvEvento *e = fila == AP_ASSISTINDO ? &perf.assistindo[col] : &perf.gostou[col];
-    char st[160], meu[160], ep[24];
-    int pct, t, epn, m = socialvis_meu_estado(e->imdb, &pct, &t, &epn);
-    socialvis_status(e, st, sizeof st);
-    snprintf(buf, sizeof buf, "%s: %s", perf.a.nome, st);
-    { TxtLinha l = txt_linha_corta(TXT_MINI, buf, 188, 185, 198, 255, lw);
-      txt_desenhar_alpha(l, lx, yBase + 36.0f, a); }
-    if (m == 2) snprintf(meu, sizeof meu, "%s", i18n("Você viu"));
-    else if (m == 1) {
-      SvEvento eu = {0}; eu.temporada = t; eu.episodio = epn;
-      socialvis_ep(&eu, ep, sizeof ep);
-      snprintf(meu, sizeof meu, "%s%s%s · %d%%", i18n("Você está assistindo"), ep[0] ? " · " : "", ep, pct);
-    } else snprintf(meu, sizeof meu, "%s", i18n("Seu progresso não está disponível"));
-    { TxtLinha l = txt_linha_corta(TXT_MINI, meu, 188, 185, 198, 255, lw);
-      txt_desenhar_alpha(l, lx, yBase + 68.0f, a); }
-  }
-
-  // A RESPOSTA DE QUEM RECEBEU, no cartaz de "Você mandou" em foco: o que ela
-  // fez com o título e, se escreveu, a mensagem curta (so texto limpo, entre aspas).
-  if (fila == AP_MANDOU && col < perf.nMandou) {
-    const SvEnviada *m = &perf.mandou[col];
-    if (m->estado == SV_REC_VIU || m->respondido > 0) {
-      snprintf(buf, sizeof buf, "%s: %s", perf.a.nome, socialvis_enviada_rotulo(m, NULL));
-      { TxtLinha l = txt_linha_corta(TXT_MINI, buf, 188, 185, 198, 255, lw);
-        txt_desenhar_alpha(l, lx, yBase + 36.0f, a); }
-      if (m->resposta[0]) {
-        snprintf(buf, sizeof buf, "\xe2\x80\x9c%s\xe2\x80\x9d", m->resposta);
-        { TxtLinha l = txt_linha_corta(TXT_MINI, buf, 247, 192, 138, 255, lw);
-          txt_desenhar_alpha(l, lx, yBase + 68.0f, a); }
-      }
+      CqTinta t = cqarte_tinta(perf.conquistas[i].chave, fam, niv);
+      gfx_cor(sr, 0.32f, t.r / 255.0f, t.g / 255.0f, t.b / 255.0f, 0.90f * a);
+      gfx_icone((GfxRect){ sx + 13.0f, sy + 13.0f, 26.0f, 26.0f }, "aj_star", 1, 1, 1, a);
     }
   }
+}
 
-  // --- as tres fileiras ---
-#ifdef NV_TOUCH_UI
-  ponteiro_rolagem(toqueRolar);
-#endif
-  for (f = 0; f < AP_NFILAS; f++) {
-    float y = AP_FILA_TOPO + (float)f * AP_FILA_PASSO;
-    const char *tit = f == AP_ASSISTINDO ? "Assistindo" : f == AP_GOSTOU ? "Gostou recentemente"
-                                                                       : "Você mandou";
-    int n = nFila(f);
-#ifdef NV_TOUCH_UI
-    float util = fmaxf(0.0f, NV_TELA_W - 40.0f - rx);
-    float maxX = fmaxf(0.0f, (n - 1) * (AP_PW + AP_PGAP) + AP_PW - util);
-    if (layout_modo_mobile()) {
-    toquerol_vincular(&toque[f], (GfxRect){ rx, y + 46.0f, util, AP_PH + 40.0f }, gfx_escala(), 0.0f, maxX, 0, &toqueX[f]);
-    if (f == fila && !toquerol_livre(&toque[f])) {
-      float esq = col * (AP_PW + AP_PGAP), dir = esq + AP_PW;
-      if (esq < toqueX[f]) toqueX[f] = esq;
-      if (dir > toqueX[f] + util) toqueX[f] = dir - util;
-      toqueX[f] = toquerol_clamp(toqueX[f], 0.0f, maxX);
+static void desenharVisaoPerfil(float cx, float cw, float a, Uint32 agora) {
+  char shortNome[64], subHero[96], titShelf[128];
+  float ar, ag, ab;
+  ajustes_acento(&ar, &ag, &ab);
+  // 1. Breadcrumb e barra horizontal de troca rapida.
+  {
+    TxtLinha p1 = txt_linha(TXT_ILHA_SUB, "Perfil", 160, 159, 166, 255);
+    TxtLinha sep = txt_linha_bruta(TXT_ILHA_SUB, "\xe2\x80\xba", 125, 124, 132, 255);
+    TxtLinha p2 = txt_linha(TXT_ILHA_SUB, "Amigos", 218, 217, 222, 255);
+    txt_desenhar_alpha(p1, cx, 42.0f, a);
+    txt_desenhar_alpha(sep, cx + (float)p1.w + 10.0f, 42.0f, a);
+    txt_desenhar_alpha(p2, cx + (float)p1.w + 20.0f + (float)sep.w, 42.0f, a);
+  }
+  desenharBarraAmigos(cx, 78.0f, cw - (ajustes_relogio_ligado() ? ANC(132.0f) : 0.0f), a);
+  if (!temPerfil) {
+    TxtLinha v = txt_linha(TXT_TITULO2, "Perfil indisponível", 240, 240, 244, 255);
+    txt_desenhar_alpha(v, cx, 210.0f, a);
+    return;
+  }
+  socialvis_nome_curto(perf.a.nome[0] ? perf.a.nome : pessoa, shortNome, sizeof shortNome);
+  // 2. Hero.
+  {
+    GfxRect avR = { cx, 132.0f, 78.0f, 78.0f };
+    TxtLinha nm = txt_linha_bruta(TXT_TITULO2, shortNome, 246, 246, 250, 255);
+    TxtLinha ds;
+    float wJ = plrui_botao_largura("Assistir Juntos", "aj_users");
+    float wT = plrui_botao_largura("Travar série", "aj_lock");
+    float bxT = cx + cw - wT, bxJ = bxT - 14.0f - wJ, by = 141.0f;
+    svd_avatar(avR, perf.a.avatar, perf.a.nome, perf.a.id, a);
+    if (perf.a.agora) svd_ponto_vivo(avR.x + 68.0f, avR.y + 68.0f, 12.0f, 3.0f, a, agora);
+    txt_desenhar_alpha(nm, cx + 96.0f, 126.0f, a);
+    if (perf.a.selo[0]) {
+      const char *sl = !strcmp(perf.a.selo, "criador") ? i18n("Criador") : perf.a.selo;
+      TxtLinha ls = txt_linha_bruta(TXT_ILHA_HORA, sl, 245, 224, 165, 255);
+      GfxRect sr = { cx + 96.0f + (float)nm.w + 14.0f, 138.0f, (float)ls.w + 20.0f, 26.0f };
+      gfx_cor(sr, 0.5f, ar, ag, ab, 0.18f * a);
+      gfx_anel(sr, 0.5f, ar, ag, ab, 0.45f * a, 1.0f);
+      txt_desenhar_alpha(ls, sr.x + 10.0f, sr.y + (sr.h - (float)ls.h) * 0.5f, a);
     }
-    }
-#endif
-    tituloFila(rx, y, i18n(tit), a);
-    y += 46.0f;
-    if (n == 0) {
-      const char *st = f == AP_MANDOU ? "Você ainda não mandou nada para essa pessoa."
-                    : perf.estado == SV_PERFIL_INDO ? "Carregando atividade…"
-                    : soFonte() ? "Nada compartilhado por aqui ainda"
-                    : (perf.estado == SV_PERFIL_NAO_ACHOU || perf.estado == SV_PERFIL_NEGADO) ? "Perfil indisponível"
-                    : perf.estado == SV_PERFIL_FALHA ? (perf.compartilha >= 0 ? "Não foi possível atualizar. Mostrando os dados salvos."
-                                                        : "Não foi possível atualizar. Tente novamente.")
-                    : perf.compartilha == 0 ? "Esta pessoa não compartilha sua atividade."
-                    : "Nada compartilhado por aqui ainda";
-      vazioFila(rx, y, i18n(st), a);
-      continue;
-    }
-#ifdef NV_TOUCH_UI
-    if (layout_modo_mobile()) gfx_recorte(rx, y - 4.0f, util, AP_PH + 48.0f);
-#endif
-    for (c = 0; c < n && c < SV_FILA_MAX; c++) {
-      float x = rx + (float)c * (AP_PW + AP_PGAP);
-#ifdef NV_TOUCH_UI
-      if (layout_modo_mobile()) x -= toqueX[f];
-#endif
-      GfxRect r = { x, y, AP_PW, AP_PH };
-      float fc = fFoco[f][c];
-#ifdef NV_TOUCH_UI
-      if (layout_modo_mobile()) {
-      if (x >= rx + util || x + AP_PW <= rx) continue;
-      if (a > 0.99f) {
-        float ax = fmaxf(r.x, rx), dir = fminf(r.x + r.w, rx + util);
-        ponteiro_alvo(ax, r.y, dir - ax, r.h, ponteiroCartaz, NULL, f, c);
-      }
-      } else
-#endif
+    desdeTexto(subHero, sizeof subHero);
+    ds = txt_linha_corta_bruta(TXT_ILHA_SUB, subHero, 172, 171, 178, 255, bxJ - (cx + 112.0f));
+    txt_desenhar_alpha(ds, cx + 96.0f, 190.0f, a);
+    plrui_botao(bxJ, by, "Assistir Juntos", "aj_users", apFocoHero[0], a);
+    ponteiro_alvo(bxJ, by, wJ, 60.0f, ponteiroFocar, ponteiroAtivar, AP_F_HERO, 0);
+    plrui_botao(bxT, by, "Travar série", "aj_lock", apFocoHero[1], a);
+    ponteiro_alvo(bxT, by, wT, 60.0f, ponteiroFocar, ponteiroAtivar, AP_F_HERO, 1);
+  }
+  // 3. Faixa comparativa em vidro de 3 colunas.
+  {
+    GfxRect strip = { cx, 232.0f, cw, 130.0f };
+    float w1 = cw * 0.28f, w2 = cw * 0.35f, w3 = cw - w1 - w2;
+    vidroPainel(strip, a);
+    desenharColunaAfinidade((GfxRect){ strip.x + 24.0f, strip.y + 16.0f, w1 - 36.0f, 98.0f }, a);
+    gfx_cor((GfxRect){ strip.x + w1, strip.y + 18.0f, 1.0f, strip.h - 36.0f }, 0, 1, 1, 1, 0.09f * a);
+    desenharColunaVistos((GfxRect){ strip.x + w1 + 24.0f, strip.y + 16.0f, w2 - 36.0f, 98.0f }, a);
+    gfx_cor((GfxRect){ strip.x + w1 + w2, strip.y + 18.0f, 1.0f, strip.h - 36.0f }, 0, 1, 1, 1, 0.09f * a);
+    desenharColunaSelos((GfxRect){ strip.x + w1 + w2 + 24.0f, strip.y + 16.0f, w3 - 38.0f, 98.0f },
+                       shortNome, a);
+  }
+  // 4. Fileira inferior + link Avaliacoes e indicacoes.
+  {
+    TxtLinha lLink = txt_linha(TXT_ILHA_SEG, "Avaliações e indicações \xe2\x86\x92",
+                               apFocoLink > 0.5f ? plrui_tinta() : 214,
+                               apFocoLink > 0.5f ? plrui_tinta() : 213,
+                               apFocoLink > 0.5f ? plrui_tinta() : 220, 255);
+    GfxRect rLink = { cx + cw - ((float)lLink.w + 28.0f), 390.0f, (float)lLink.w + 28.0f, 40.0f };
+    TxtLinha tSec;
+    snprintf(titShelf, sizeof titShelf,
+             apTodosVistos ? i18n("O que %s curtiu")
+                           : i18n("O que %s gostou e você ainda não viu"),
+             shortNome);
+    tSec = txt_linha_corta_bruta(TXT_V2_GRUPO, titShelf, 243, 242, 239, 255,
+                                 rLink.x - cx - 24.0f);
+    txt_desenhar_alpha(tSec, cx, 396.0f, a);
+    if (apFocoLink > 0.01f) plrui_pilula_foco(rLink, a * apFocoLink);
+    if (apFocoLink < 0.99f) plrui_material_plano(rLink, rLink.h * 0.5f, a * (1.0f - apFocoLink));
+    txt_desenhar_alpha(lLink, rLink.x + 14.0f, rLink.y + (rLink.h - (float)lLink.h) * 0.5f, a);
+    ponteiro_alvo(rLink.x, rLink.y, rLink.w, rLink.h, ponteiroFocar, ponteiroAtivar, AP_F_LINK, 0);
+  }
+  // 5. Cartazes 2:3 + chip Salvar / ✓ Salvo.
+  if (apNPrat <= 0) {
+    GfxRect vaz = { cx, 452.0f, cw, 160.0f };
+    const char *msg = (perf.estado == SV_PERFIL_NEGADO || perf.compartilha == 0)
+                      ? i18n("Este perfil não compartilha atividade com você")
+                      : i18n("Nenhum título curtido ou recomendado ainda");
+    TxtLinha lm = txt_linha_bruta(TXT_ILHA_NOME, msg, 182, 181, 188, 255);
+    vidroPainel(vaz, a);
+    txt_desenhar_alpha(lm, vaz.x + 28.0f, vaz.y + (vaz.h - (float)lm.h) * 0.5f, a);
+  } else {
+    float cardW = 212.0f, cardH = 318.0f;
+    float gap = (cw - (float)AP_PRAT_MAX * cardW) / (float)(AP_PRAT_MAX - 1);
+    float y0 = 452.0f;
+    int i;
+    if (gap < 18.0f) gap = 18.0f;
+    if (gap > 56.0f) gap = 56.0f;
+    for (i = 0; i < apNPrat; i++) {
+      const ApItem *it = &apPrat[i];
+      GfxRect r = { cx + (float)i * (cardW + gap), y0, cardW, cardH };
+      int salvo = salvos_tem(it->imdb);
+      float fc = apFocoCartaz[i], fs = apFocoSalvar[i];
+      const char *rotChip = salvo ? i18n("Salvo") : i18n("Salvar");
+      TxtLinha lc = txt_linha_bruta(TXT_ILHA_HORA, rotChip,
+                              fs > 0.5f ? plrui_tinta() : salvo ? 245 : 230,
+                              fs > 0.5f ? plrui_tinta() : salvo ? 244 : 229,
+                              fs > 0.5f ? plrui_tinta() : salvo ? 242 : 235, 255);
+      float chipW = 10.0f + 15.0f + 5.0f + (float)lc.w + 10.0f, chipH = 30.0f;
+      GfxRect chipR = { r.x + r.w - chipW - 9.0f, r.y + r.h - chipH - 9.0f, chipW, chipH };
+      TxtLinha lt = txt_linha_corta_bruta(TXT_ILHA_SUB, it->titulo, 240, 240, 244, 255, cardW);
+      TxtLinha lm = txt_linha_corta_bruta(TXT_ILHA_HORA, it->sub, 162, 161, 168, 255, cardW);
+      desenharPosterOuTipografia(r, it, fc, a);
+      ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroFocar, ponteiroAtivar, AP_F_CARTAZ, i);
+      if (fs > 0.01f) plrui_pilula_foco(chipR, a * fs);
+      if (fs < 0.99f) gfx_cor(chipR, 0.5f, 0.043f, 0.047f, 0.067f, 0.86f * a * (1.0f - fs));
+      if (fs > 0.05f) gfx_anel(chipR, 0.5f, ar, ag, ab, fs * a, 2.0f);
       {
-      if (x + AP_PW > NV_TELA_W - 40.0f) break;
-      if (a > 0.99f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCartaz, NULL, f, c);
+        float ic = fs > 0.5f ? (float)plrui_tinta() / 255.0f : salvo ? ar : 0.90f;
+        float ig = fs > 0.5f ? (float)plrui_tinta() / 255.0f : salvo ? ag : 0.90f;
+        float ib = fs > 0.5f ? (float)plrui_tinta() / 255.0f : salvo ? ab : 0.92f;
+        gfx_icone((GfxRect){ chipR.x + 10.0f, chipR.y + 7.5f, 15.0f, 15.0f },
+                  salvo ? "aj_check" : "aj_bookmark", ic, ig, ib, a);
       }
-      if (f == AP_MANDOU) {
-        const SvEnviada *m = &perf.mandou[c];
-        cartaz(r, m->poster, fc, a);
-        // O ESTADO, que e o motivo desta fileira existir.
-        { int ok = 0;
-          const char *st = socialvis_enviada_rotulo(m, &ok);
-          legenda(x, y + AP_PH + 10.0f, st,
-                  ok ? 111 : 160, ok ? 207 : 158, ok ? 151 : 170, a); }
+      txt_desenhar_alpha(lc, chipR.x + 30.0f, chipR.y + (chipH - (float)lc.h) * 0.5f, a);
+      ponteiro_alvo(chipR.x, chipR.y, chipR.w, chipR.h, ponteiroFocar, ponteiroAtivar, AP_F_SALVAR, i);
+      txt_desenhar_alpha(lt, r.x, r.y + r.h + 12.0f, a);
+      txt_desenhar_alpha(lm, r.x, r.y + r.h + 40.0f, a);
+    }
+  }
+}
+
+static void desenharVisaoReviews(float cx, float cw, float a) {
+  char shortNome[64], titCard[128], notaTxt[32];
+  ApItem ind;
+  float artW = cw * 0.36f, rx = cx + artW + 28.0f, rw = cw - artW - 28.0f;
+  float cardY = 104.0f;
+  const SvResenha *rv = (temPerfil && perf.nResenhas > 0 && apRevSel >= 0 && apRevSel < perf.nResenhas)
+                        ? &perf.resenhas[apRevSel] : NULL;
+  socialvis_nome_curto(perf.a.nome[0] ? perf.a.nome : pessoa, shortNome, sizeof shortNome);
+  apDestaqueIndicacao(&ind);
+  // 1. Breadcrumb e voltar.
+  {
+    float bw = plrui_botao_largura("Perfil", "aj_arrow-left");
+    TxtLinha sep = txt_linha_bruta(TXT_ILHA_SUB, "  /  ", 130, 129, 136, 255);
+    TxtLinha dst = txt_linha(TXT_ILHA_SUB, "Avaliações e indicações", 220, 219, 224, 255);
+    GfxRect br = { cx, 34.0f, bw, 52.0f };
+    float f = apFocoRev[AP_R_VOLTAR][0];
+    if (f > 0.01f) plrui_pilula_foco(br, a * f);
+    if (f < 0.99f) plrui_material_plano(br, br.h * 0.5f, a * (1.0f - f));
+    {
+      int ink = f > 0.5f ? plrui_tinta() : 230;
+      float k = (float)ink / 255.0f;
+      TxtLinha lp = txt_linha(TXT_ILHA_SEG, "Perfil", ink, ink, ink, 255);
+      gfx_icone((GfxRect){ br.x + 18.0f, br.y + 16.0f, 20.0f, 20.0f }, "aj_arrow-left", k, k, k, a);
+      txt_desenhar_alpha(lp, br.x + 46.0f, br.y + (br.h - (float)lp.h) * 0.5f, a);
+      ponteiro_alvo(br.x, br.y, br.w, br.h, ponteiroFocar, ponteiroAtivar, AP_R_VOLTAR, 0);
+      txt_desenhar_alpha(sep, br.x + br.w + 8.0f, 48.0f, a);
+      txt_desenhar_alpha(dst, br.x + br.w + 8.0f + (float)sep.w, 48.0f, a);
+    }
+    if (temPerfil && perf.nResenhas > 1) {
+      char pag[32];
+      TxtLinha lp;
+      float px = cx + cw - 110.0f;
+      snprintf(pag, sizeof pag, "%d / %d", apRevSel + 1, perf.nResenhas);
+      lp = txt_linha_bruta(TXT_ILHA_NUM, pag, 180, 179, 186, 255);
+      {
+        GfxRect rP = { px - 44.0f, 40.0f, 38.0f, 38.0f };
+        GfxRect rN = { px + 56.0f, 40.0f, 38.0f, 38.0f };
+        float fp = apFocoRev[AP_R_VOLTAR][1], fn = apFocoRev[AP_R_VOLTAR][2];
+        if (fp > 0.01f) plrui_pilula_foco(rP, a * fp); else plrui_material_plano(rP, 19.0f, a);
+        gfx_icone((GfxRect){ rP.x + 9.0f, rP.y + 9.0f, 20.0f, 20.0f }, "aj_chevron-left",
+                  fp > 0.5f ? (float)plrui_tinta() / 255.0f : 0.9f,
+                  fp > 0.5f ? (float)plrui_tinta() / 255.0f : 0.9f,
+                  fp > 0.5f ? (float)plrui_tinta() / 255.0f : 0.9f, a);
+        ponteiro_alvo(rP.x, rP.y, rP.w, rP.h, ponteiroFocar, ponteiroAtivar, AP_R_VOLTAR, 1);
+        txt_desenhar_alpha(lp, px + (50.0f - (float)lp.w) * 0.5f, 48.0f, a);
+        if (fn > 0.01f) plrui_pilula_foco(rN, a * fn); else plrui_material_plano(rN, 19.0f, a);
+        gfx_icone((GfxRect){ rN.x + 9.0f, rN.y + 9.0f, 20.0f, 20.0f }, "aj_chevron-right",
+                  fn > 0.5f ? (float)plrui_tinta() / 255.0f : 0.9f,
+                  fn > 0.5f ? (float)plrui_tinta() / 255.0f : 0.9f,
+                  fn > 0.5f ? (float)plrui_tinta() / 255.0f : 0.9f, a);
+        ponteiro_alvo(rN.x, rN.y, rN.w, rN.h, ponteiroFocar, ponteiroAtivar, AP_R_VOLTAR, 2);
+      }
+    }
+  }
+  // 2. Esquerda: arte do titulo em destaque.
+  {
+    GfxRect arR = { cx, cardY, artW, 740.0f };
+    const char *img = ind.poster[0] ? ind.poster : ind.arte;
+    GLuint tex = img[0] ? tex_obter_larg(img, arR.w) : 0;
+    float raio = 20.0f / arR.h;
+    if (tex) {
+      gfx_card_forcar_cover_atual = 1.0f;
+      svd_poster(arR, img, raio, a);
+      gfx_card_forcar_cover_atual = 0.0f;
+      gfx_veu_base(arR, raio, 0.68f, 0.94f * a);
+    } else {
+      desenharCartazTipografico(arR, ind.titulo[0] ? ind.titulo : shortNome,
+                                ind.sub, ind.imdb, raio, a);
+      gfx_veu_base(arR, raio, 0.55f, 0.72f * a);
+    }
+    if (ind.titulo[0]) {
+      TxtLinha ey = txt_linha_bruta(TXT_V2_KICK,
+                                    !strcmp(ind.tipo, "series") ? i18n("SÉRIE") : i18n("FILME"),
+                                    210, 208, 214, 255);
+      TxtLinha tt = txt_linha_corta_bruta(TXT_TITULO2, ind.titulo, 246, 246, 250, 255, arR.w - 48.0f);
+      TxtLinha sb = txt_linha_corta_bruta(TXT_ILHA_SUB, ind.sub, 198, 197, 204, 255, arR.w - 48.0f);
+      txt_desenhar_alpha(ey, arR.x + 24.0f, arR.y + arR.h - 140.0f, a);
+      txt_desenhar_alpha(tt, arR.x + 24.0f, arR.y + arR.h - 110.0f, a);
+      txt_desenhar_alpha(sb, arR.x + 24.0f, arR.y + arR.h - 54.0f, a);
+    }
+  }
+  // 3. Direita superior: Avaliacao de <Nome>.
+  {
+    GfxRect revR = { rx, cardY, rw, 392.0f };
+    float tx = revR.x + 28.0f, ty = revR.y + 24.0f, tw = revR.w - 56.0f;
+    vidroPainel(revR, a);
+    snprintf(titCard, sizeof titCard, i18n("Avaliação de %s"), shortNome);
+    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_ILHA_NOME, titCard, 243, 242, 239, 255, tw - 140.0f),
+                       tx, ty, a);
+    if (rv && rv->nota10 > 0) {
+      socialvis_nota_texto(rv->nota10, notaTxt, sizeof notaTxt);
+      {
+        TxtLinha ln = txt_linha_bruta(TXT_ILHA_SEG, notaTxt, 243, 207, 133, 255);
+        txt_desenhar_alpha(ln, tx + tw - (float)ln.w, ty + 3.0f, a);
+      }
+    }
+    ty += 44.0f;
+    if (!rv) {
+      TxtLinha lv = txt_linha(TXT_ILHA_SUB, "Sem avaliações escritas ainda", 172, 171, 178, 255);
+      txt_desenhar_alpha(lv, tx, ty + 20.0f, a);
+    } else {
+      // Tag pills
+      float px = tx;
+      int bit, nTags = 0;
+      for (bit = 0; bit < 15 && nTags < 4; bit++) {
+        const char *tn;
+        if (!(rv->tags & (1 << bit))) continue;
+        tn = socialvis_tag_nome(bit);
+        if (!tn || !tn[0]) continue;
+        {
+          TxtLinha lt = txt_linha_bruta(TXT_ILHA_HORA, tn, 210, 209, 216, 255);
+          float pw = (float)lt.w + 22.0f;
+          if (px + pw > tx + tw) break;
+          plrui_material_plano((GfxRect){ px, ty, pw, 28.0f }, 14.0f, a);
+          txt_desenhar_alpha(lt, px + 11.0f, ty + (28.0f - (float)lt.h) * 0.5f, a);
+          px += pw + 8.0f;
+          nTags++;
+        }
+      }
+      if (nTags > 0) ty += 40.0f;
+      if (rv->spoiler && !apSpoilerVisivel[apRevSel]) {
+        GfxRect spR = { tx, ty + 4.0f, tw, 180.0f };
+        float wb = plrui_botao_largura("Mostrar spoiler", "aj_eye");
+        float bx = spR.x + (spR.w - wb) * 0.5f, by = spR.y + 84.0f;
+        plrui_material_plano(spR, 14.0f, a);
+        gfx_cor((GfxRect){ spR.x + 20.0f, spR.y + 24.0f, tw * 0.72f, 16.0f }, 0.5f, 1, 1, 1, 0.08f * a);
+        gfx_cor((GfxRect){ spR.x + 20.0f, spR.y + 50.0f, tw * 0.54f, 16.0f }, 0.5f, 1, 1, 1, 0.06f * a);
+        {
+          TxtLinha av = txt_linha(TXT_ILHA_HORA, "Contém spoiler", 220, 198, 152, 255);
+          txt_desenhar_alpha(av, spR.x + (spR.w - (float)av.w) * 0.5f, spR.y + 42.0f, a);
+        }
+        plrui_botao(bx, by, "Mostrar spoiler", "aj_eye", apFocoRev[AP_R_SPOILER][0], a);
+        ponteiro_alvo(bx, by, wb, 60.0f, ponteiroFocar, ponteiroAtivar, AP_R_SPOILER, 0);
       } else {
-        const SvEvento *e = f == AP_ASSISTINDO ? &perf.assistindo[c] : &perf.gostou[c];
-        char ep[24];
-        cartaz(r, e->poster[0] ? e->poster : e->arte, fc, a);
-        if (e->pct >= 0 && f == AP_ASSISTINDO)
-          svd_barra((GfxRect){ x + 10.0f, y + AP_PH - 14.0f, AP_PW - 20.0f, 5.0f }, e->pct, a);
-        socialvis_ep(e, ep, sizeof ep);
-        if (f == AP_ASSISTINDO && e->acao == SV_AGORA) {
-          snprintf(buf, sizeof buf, "%s%s%s", i18n("Agora"), ep[0] ? " \xc2\xb7 " : "", ep);
-          legenda(x, y + AP_PH + 10.0f, buf, 138, 225, 168, a);
-        } else if (f == AP_ASSISTINDO) {
-          legenda(x, y + AP_PH + 10.0f, ep[0] ? ep : e->titulo, 190, 188, 200, a);
+        if (rv->texto[0]) {
+          txt_bloco_bruto(TXT_V2_26, rv->texto, 240, 239, 237, tx, ty + 8.0f, tw, 32.0f, a, 5);
         } else {
-          legenda(x, y + AP_PH + 10.0f, e->titulo, 190, 188, 200, a);
+          TxtLinha sn = txt_linha(TXT_ILHA_SUB, "Avaliou sem comentário escrito", 172, 171, 178, 255);
+          txt_desenhar_alpha(sn, tx, ty + 16.0f, a);
+        }
+        if (rv->spoiler) {
+          float wb = plrui_botao_largura("Ocultar", "aj_eye-off");
+          float by = revR.y + revR.h - 76.0f;
+          plrui_botao(tx, by, "Ocultar", "aj_eye-off", apFocoRev[AP_R_SPOILER][0], a);
+          ponteiro_alvo(tx, by, wb, 60.0f, ponteiroFocar, ponteiroAtivar, AP_R_SPOILER, 0);
         }
       }
     }
-#ifdef NV_TOUCH_UI
-    if (layout_modo_mobile()) gfx_sem_recorte();
-#endif
   }
-
+  // 4. Direita inferior: Indicacoes.
+  {
+    GfxRect indR = { rx, cardY + 412.0f, rw, 328.0f };
+    float tx = indR.x + 28.0f, ty = indR.y + 24.0f, tw = indR.w - 56.0f;
+    char hdr[128], msg[256], qTxt[48] = "";
+    int salvo = ind.imdb[0] ? salvos_tem(ind.imdb) : 0;
+    float wS, wJ, by = indR.y + 158.0f;
+    vidroPainel(indR, a);
+    snprintf(hdr, sizeof hdr, i18n("Indicação para %s"), shortNome);
+    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_ILHA_NOME, hdr, 243, 242, 239, 255, tw - 120.0f),
+                       tx, ty, a);
+    if (temPerfil && perf.nMandou > 0) {
+      socialvis_quando(perf.mandou[apIndSel].quando, qTxt, sizeof qTxt);
+      if (qTxt[0]) {
+        TxtLinha lq = txt_linha_bruta(TXT_ILHA_HORA, qTxt, 170, 169, 176, 255);
+        txt_desenhar_alpha(lq, tx + tw - (float)lq.w, ty + 4.0f, a);
+      }
+      if (perf.mandou[apIndSel].resposta[0])
+        snprintf(msg, sizeof msg, "\"%s\"", perf.mandou[apIndSel].resposta);
+      else
+        snprintf(msg, sizeof msg, "%s \xc2\xb7 %s", ind.titulo,
+                 socialvis_enviada_rotulo(&perf.mandou[apIndSel], NULL));
+    } else if (ind.titulo[0]) {
+      snprintf(msg, sizeof msg, i18n("Que tal assistir %s juntos?"), ind.titulo);
+    } else {
+      snprintf(msg, sizeof msg, "%s", i18n("Nenhuma indicação recente"));
+    }
+    txt_bloco_bruto(TXT_V2_26, msg, 232, 231, 229, tx, ty + 48.0f, tw, 32.0f, a, 2);
+    wS = plrui_botao_largura("Salvei", salvo ? "aj_check" : "aj_bookmark");
+    wJ = plrui_botao_largura("Vamos ver juntos!", apJuntosEnviado ? "aj_check" : "aj_users");
+    plrui_botao(tx, by, "Salvei", salvo ? "aj_check" : "aj_bookmark", apFocoRev[AP_R_ACOES][0], a);
+    ponteiro_alvo(tx, by, wS, 60.0f, ponteiroFocar, ponteiroAtivar, AP_R_ACOES, 0);
+    plrui_botao(tx + wS + 14.0f, by, "Vamos ver juntos!",
+                apJuntosEnviado ? "aj_check" : "aj_users", apFocoRev[AP_R_ACOES][1], a);
+    ponteiro_alvo(tx + wS + 14.0f, by, wJ, 60.0f, ponteiroFocar, ponteiroAtivar, AP_R_ACOES, 1);
+    if (salvo || apJuntosEnviado) {
+      char st[192];
+      if (apJuntosEnviado) snprintf(st, sizeof st, i18n("Convite enviado a %s."), shortNome);
+      else snprintf(st, sizeof st, i18n("%s está nos seus salvos."), ind.titulo);
+      txt_desenhar_alpha(txt_linha_corta_bruta(TXT_ILHA_HORA, st, 166, 222, 196, 255, tw),
+                         tx, by + 76.0f, a);
+    }
+  }
 }
 
+void amigoperfil_desenhar(Uint32 agora) {
+  float a = anim_clamp(entrada, 0.0f, 1.0f), cx, cw;
+  if (a <= 0.01f) return;
+  TXT_INI();
+  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0, 0.039f, 0.039f, 0.051f, 0.96f * a);
+  t21_inicio(&cx, &cw);
+  if (apVisao) desenharVisaoReviews(cx, cw, a);
+  else desenharVisaoPerfil(cx, cw, a, agora);
+  {
+    const char *keys[] = {"OK", "Voltar"};
+    const char *lbls[] = {"Selecionar", apVisao ? "Voltar ao perfil" : "Voltar"};
+    plrui_dicas(keys, lbls, 2, cx + cw, NV_TELA_H - ANC(76.0f), 1, a);
+  }
+  TXT_FIM();
+}

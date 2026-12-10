@@ -63,6 +63,7 @@ static float ultX0 = -1.0f, ultAlt = 240.0f;
 static Uint32 abertoDesde;
 static char pedTitulo[24], pedPerfil[96];
 static int temTitulo, temPerfil, temAjustes;
+static int temAdicionar = 0;
 // Cache do indice do catalogo do item em foco (a home pergunta varias vezes
 // por quadro e cat_indice_por_imdb varre o catalogo).
 static unsigned cacheRev = ~0u, cacheCat = ~0u;
@@ -296,6 +297,7 @@ int amigosfil_pediu_perfil(char *id, size_t tam) {
   return 1;
 }
 int amigosfil_pediu_ajustes(void) { int v = temAjustes; temAjustes = 0; return v; }
+int amigosfil_pediu_adicionar(void) { int v = temAdicionar; temAdicionar = 0; return v; }
 
 static float alvoScroll(int coluna, float x0, float alt) {
   float alvo, util = amigosfilDireita();

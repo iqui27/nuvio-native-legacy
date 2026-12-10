@@ -15,6 +15,7 @@
 #include "streams.h"
 
 #define JUNTOS_CONVIDADOS_MAX 10
+#define JUNTOS_FONTE_ESPERA_MS 8000u
 
 typedef enum {
   JF_OCIOSO = 0,
@@ -47,6 +48,8 @@ void juntos_preparar(const char *imdb, int temporada, int episodio, const char *
 // Convidar mais gente para a sala aberta (anfitriao).
 int  juntos_convidar(const char *const *convidados, int n);   // 1 = sent or queued
 int  juntos_controle_anfitriao(int soAnfitriao);   // a trava "So eu controlo"
+int  juntos_definir_espera(int seg);               // anfitriao: 10 / 20 / 60 s de espera
+int  juntos_pedir_pausa(void);                     // convidado sem controle pede pausa ao anfitriao
 int juntos_precisa_auth(void);
 const char *juntos_codigo(void);                   // "K7M2QX" da sala aberta ("" sem)
 
@@ -76,6 +79,7 @@ int  juntos_escolhendo_fonte(void);
 int  juntos_escolher_fonte(const Stream *lista, int n, Uint32 agora, Uint32 desdeMs);
 // Reuse the room fingerprint when the existing VOD watchdog retries.
 void juntos_preferir_reserva(void);
+int  juntos_pediu_trocar_fonte(void);
 
 // --- player.c ---------------------------------------------------------------------------
 // A pessoa pausou/continuou (OK, PAUSE). 1 = a sala cuidou (o player nao mexe
@@ -101,6 +105,12 @@ void juntos_banner_dispensar(void);
 // Source choice is distinct from transport/buffering progress.
 int juntos_aguarda_fonte(void);
 void juntos_fonte_escolhida(void);
+// Marca que nenhuma fonte casou/carregou para o titulo ou episodio atual.
+void juntos_marcar_sem_fonte(void);
+// Anfitriao cancelou a folha inicial de fontes em JF_PREPARADO; sai do preparo sem iniciar sala.
+void juntos_cancelar_preparo(void);
+// Marca o titulo atual da sala com DIARIO_F_JUNTOS no diario do perfil local (sem alterar comPerfis).
+void juntos_registrar_diario(void);
 int  juntos_sou_anfitriao(void);
 int  juntos_pode_controlar(void);
 
