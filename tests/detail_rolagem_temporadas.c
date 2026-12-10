@@ -423,6 +423,173 @@ int main(void) {
     falhas += !f8b;
   }
 
+  // ---- R2: navegacao da secao de avaliacoes no desenho horizontal ----
+  {
+    serieCom(1);
+    // 6 episodios com notas na temporada 1: a fileira de avaliacoes vira os
+    // cartoes de episodio no desenho horizontal da rolagem
+    CatEp ep6[6] = {{0}};
+    for (int i = 0; i < 6; i++) {
+      ep6[i].temporada = 1; ep6[i].episodio = i + 1; ep6[i].nota = 60 + i;
+    }
+    cat_definir_episodios(0, ep6, 6);
+    temporada = 0; aberto = 1; saindo = 0; carro = 0;
+    notaEpImdb = 1; notaEpTmdb = 1;
+    sincronizarColunas(); recalcularLayout();
+    int nNotas = secaoN(SEC_NOTAS);
+    nivel = 1; foco.fileira = SEC_NOTAS; foco.coluna = 0;
+
+    SDL_Event kd = {0}; kd.type = SDL_KEYDOWN;
+    SDL_Event ku = {0}; ku.type = SDL_KEYUP;
+
+    // RIGHT percorre as colunas EXATAMENTE uma a uma: pulo de posicao falha
+    // tanto quanto travamento. A identidade do conteudo de cada coluna e
+    // registrada pelo conteudo que o desenho resolve para ela.
+    int colMax = 0, travou = 0, pulou = 0;
+    int seq[24]; int nSeq = 0;
+    seq[nSeq++] = foco.coluna;
+    for (int i = 0; i < 40; i++) {
+      int antes = foco.coluna;
+      kd.key.keysym.sym = SDLK_RIGHT; ku.key.keysym.sym = SDLK_RIGHT;
+      detail_evento(&kd); detail_evento(&ku);
+      if (foco.fileira != SEC_NOTAS) break;
+      if (foco.coluna == antes && antes < nNotas - 1) { travou = 1; break; }
+      if (foco.coluna != antes + 1 && antes < nNotas - 1) pulou = 1;
+      if (foco.coluna > colMax) colMax = foco.coluna;
+      if (nSeq < 24) seq[nSeq++] = foco.coluna;
+      if (foco.coluna == antes && antes == nNotas - 1) break; // fim da fileira
+    }
+    int percorreTudo = foco.fileira == SEC_NOTAS && colMax >= nNotas - 1 && !travou && !pulou;
+
+    // identidade do conteudo: as colunas da fileira sao os cartoes de episodio
+    // (rolagemNotasBase) seguidos das colunas de Numeros da temporada, um
+    // episodio por coluna — nenhuma posicao pode ser foco excedente sem
+    // conteudo proprio.
+    int nBase = rolagemNotasBase(), nNum = secaoN(SEC_NUMEROS);
+    int epsOk = 1, numsOk = 1;
+    for (int c = 0; c < nBase && c < nNotas; c++) {
+      const CatEp *e = rolagemEp(c);
+      if (!e || e->episodio != c + 1) epsOk = 0;
+    }
+    int epVistos[24] = {0};
+    for (int c = nBase; c < nNotas; c++) {
+      int colNum = rolagemColunaNumeros(c);
+      if (colNum < 0) { numsOk = 0; break; }
+      SaBloco b = dadosNumeros(colNum);
+      if (b.selEp <= 0 || b.selEp >= 24 || epVistos[b.selEp]) { numsOk = 0; break; }
+      epVistos[b.selEp] = 1;
+    }
+    int identidadeOk = epsOk && numsOk && nBase + nNum == nNotas;
+
+    // a orbita acompanha o foco: depois dos quadros, o centro desloca para a coluna
+    int colLonge = foco.coluna;
+    for (int fr = 0; fr < 240; fr++) detail_atualizar(1.f/60, SDL_GetTicks());
+    float desl = scrollSec[SEC_NOTAS];
+    int orbitaSegue = fabsf(desl - colLonge * 460.0f) < 1.0f;
+
+    // movimento reduzido: o deslocamento salta sem deslizar
+    scrollSec[SEC_NOTAS] = 0; velSec[SEC_NOTAS] = 0;
+    foco.coluna = 0;
+    anim_politica_reduzida = 1;
+    kd.key.keysym.sym = SDLK_RIGHT; ku.key.keysym.sym = SDLK_RIGHT;
+    detail_evento(&kd); detail_evento(&ku);
+    detail_atualizar(1.f/60, SDL_GetTicks());
+    int reduzidoSalta = fabsf(scrollSec[SEC_NOTAS] - 460.0f) < 1.0f;
+    anim_politica_reduzida = 0;
+
+    // volta uma coluna com LEFT: dentro da mesma fileira
+    kd.key.keysym.sym = SDLK_LEFT; ku.key.keysym.sym = SDLK_LEFT;
+    int colAntes = foco.coluna;
+    detail_evento(&kd); detail_evento(&ku);
+    int leftVolta = foco.fileira == SEC_NOTAS && foco.coluna == colAntes - 1;
+
+    // DOWN/UP partindo de coluna NAO ZERO: a memoria tem que devolver exatamente
+    // a coluna de partida — um reset para 0 nao pode passar neste teste.
+    foco.coluna = 0;
+    for (int i = 0; i < 4; i++) {
+      kd.key.keysym.sym = SDLK_RIGHT; ku.key.keysym.sym = SDLK_RIGHT;
+      detail_evento(&kd); detail_evento(&ku);
+    }
+    int colMemo = foco.coluna;
+    kd.key.keysym.sym = SDLK_DOWN; ku.key.keysym.sym = SDLK_DOWN;
+    detail_evento(&kd); detail_evento(&ku);
+    int saiuFileira = foco.fileira != SEC_NOTAS;
+    int fileiraAbaixo = foco.fileira;
+    kd.key.keysym.sym = SDLK_UP; ku.key.keysym.sym = SDLK_UP;
+    detail_evento(&kd); detail_evento(&ku);
+    int voltaComMemoria = foco.fileira == SEC_NOTAS && foco.coluna == colMemo && colMemo > 0;
+
+    // UP a partir da primeira coluna nao quebra nem sai para secao inexistente
+    foco.coluna = 0;
+    kd.key.keysym.sym = SDLK_UP; ku.key.keysym.sym = SDLK_UP;
+    detail_evento(&kd); detail_evento(&ku);
+    int upValido = foco.fileira >= 0 && foco.fileira != SEC_NOTAS;
+    int fileiraAcima = foco.fileira;
+
+    printf("SONDA-R2 nNotas=%d colMax=%d travou=%d pulou=%d percorre=%d ident=%d base=%d num=%d leftVolta=%d saiu=%d abaixo=%d colMemo=%d volta=%d acima=%d desl=%.0f\n",
+           nNotas, colMax, travou, pulou, percorreTudo, identidadeOk, nBase, nNum, leftVolta, saiuFileira, fileiraAbaixo, colMemo, voltaComMemoria, fileiraAcima, desl);
+    int r2 = percorreTudo && identidadeOk && leftVolta && saiuFileira && voltaComMemoria && orbitaSegue && reduzidoSalta;
+    printf("%s: R2 avaliacoes alcancam todos os cartoes e voltam com memoria no desenho horizontal\n",
+           r2 ? "PASS" : "FAIL");
+    falhas += !r2;
+  }
+
+  // ---- R3: "Seu progresso" — o que a pessoa ve e aciona com e sem episodios visiveis ----
+  {
+    // R3a: serie COM episodios visiveis — no hero a secao tem uma coluna por
+    // episodio visivel (mesma contagem de SEC_EPISODIOS) e o OK curto salta
+    // para a fileira de episodios ancorado no MESMO episodio, armando a
+    // reproducao. OK segurado nao faz nada (retorno precoce do input).
+    serieCom(1);
+    CatEp ep6b[6] = {{0}};
+    for (int i = 0; i < 6; i++) {
+      ep6b[i].temporada = 1; ep6b[i].episodio = i + 1; ep6b[i].nota = 60 + i;
+    }
+    cat_definir_episodios(0, ep6b, 6);
+    temporada = 0; aberto = 1; saindo = 0; carro = 0;
+    sincronizarColunas(); recalcularLayout();
+    int nProg = secaoN(SEC_PROGTEMP), nEpis = secaoN(SEC_EPISODIOS);
+    nivel = 1; foco.fileira = SEC_PROGTEMP; foco.coluna = 2;
+    SDL_Event kd = {0}; kd.type = SDL_KEYDOWN; kd.key.keysym.sym = SDLK_RETURN;
+    SDL_Event ku = {0}; ku.type = SDL_KEYUP; ku.key.keysym.sym = SDLK_RETURN;
+    pedReproduzir = 0; pedFontes = 0;
+    detail_evento(&kd); detail_evento(&ku);
+    int okSaltaMesmaColuna = foco.fileira == SEC_EPISODIOS && foco.colunaLembrada[SEC_EPISODIOS] == 2 && epAncora == 2;
+    int okPedeReproducao = pedReproduzir || pedFontes;
+
+    // OK segurado: nao salta, nao reproduz
+    nivel = 1; foco.fileira = SEC_PROGTEMP; foco.coluna = 3;
+    pedReproduzir = 0; pedFontes = 0;
+    detail_evento(&kd);
+    okDesceEm = SDL_GetTicks() - NV_HOLD_MS - 2; // simula segurar
+    detail_evento(&ku);
+    int longoSemEfeito = foco.fileira == SEC_PROGTEMP && !pedReproduzir && !pedFontes;
+
+    // R3b: temporada SEM episodios visiveis — os episodios sao todos da
+    // temporada 1; selecionando a temporada 2 epVisiveis zera, a contagem da
+    // secao zera e a navegacao normal (moverFileira) nao para nela.
+    // (cat_definir_episodios com qtd=0 e no-op no catalogo — nao serve para
+    // esvaziar; a temporada vazia e o caso real de "sem episodios visiveis".)
+    serieCom(2);
+    cat_definir_episodios(0, ep6b, 6);
+    temporada = 1; // segunda temporada, sem episodios
+    sincronizarColunas(); recalcularLayout();
+    int nProgVazio = secaoN(SEC_PROGTEMP);
+    nivel = 1; foco.fileira = SEC_EPISODIOS; foco.coluna = 0;
+    SDL_Event kb2 = {0}; kb2.type = SDL_KEYDOWN; kb2.key.keysym.sym = SDLK_DOWN;
+    SDL_Event ku2 = {0}; ku2.type = SDL_KEYUP; ku2.key.keysym.sym = SDLK_DOWN;
+    detail_evento(&kb2); detail_evento(&ku2);
+    int pulouVazia = foco.fileira != SEC_PROGTEMP;
+    int fileiraDestino = foco.fileira;
+
+    printf("SONDA-R3 nProg=%d nEpis=%d salta=%d reproduz=%d longo=%d vazio=%d pulou=%d destino=%d\n",
+           nProg, nEpis, okSaltaMesmaColuna, okPedeReproducao, longoSemEfeito, nProgVazio, pulouVazia, fileiraDestino);
+    int r3 = nProg == nEpis && nProg > 0 && okSaltaMesmaColuna && okPedeReproducao && longoSemEfeito &&
+             nProgVazio == 0 && pulouVazia;
+    printf("%s: R3 progresso navegavel com episodios e pulado sem episodios visiveis\n", r3 ? "PASS" : "FAIL");
+    falhas += !r3;
+  }
+
   printf(falhas ? "RESULT: FAIL (%d)\n" : "RESULT: PASS\n", falhas);
   SDL_Quit();
   return falhas ? 1 : 0;
