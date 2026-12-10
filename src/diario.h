@@ -38,7 +38,9 @@
 #define NV_DIARIO_H
 #include <stddef.h>
 
+#ifndef DIARIO_MAX
 #define DIARIO_MAX        20000   // entradas por perfil
+#endif
 #define DIARIO_JANELA_S   (6 * 3600)
 #define DIARIO_ID_MAX     41      // base de ate 40 chars do contrato da nuvem (sem ":T:E")
 

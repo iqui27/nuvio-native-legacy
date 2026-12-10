@@ -1018,7 +1018,6 @@ static void lerDel(int p, Loja *L) {
 #ifndef DIARIO_PEND_RETRY_S
 #define DIARIO_PEND_RETRY_S 10
 #endif
-#define PEND_MAX 256
 
 static int pendLido[NPERFIS];      // o arquivo do journal ja foi inspecionado
 static int pendN[NPERFIS];         // entradas pendentes conhecidas
@@ -1032,14 +1031,19 @@ static const char *pendNomeArquivo(int p, const char arquivoHex[65], char *buf, 
   return buf;
 }
 
-// Le o journal inteiro. Devolve n>=0 (valido ou inexistente) ou -1 quando o
-// conteudo nao prova dono/integridade: nesse caso ele fica intocado e nem
-// replay nem regravacao acontecem, como nas particoes.
-static int pendLerArquivo(int p, DiarioEntrada *v, int max) {
+// Le o journal inteiro num vetor crescido sob demanda — NAO ha teto fixo:
+// cada pendencia e uma intencao da pessoa que ja foi recusada na cara dela,
+// e descartar a N-esima seria perda silenciosa do mesmo jeito. Devolve n>=0
+// (valido ou inexistente; *out e malloc do chamador, NULL quando vazio) ou
+// -1 quando o conteudo nao prova dono/integridade: nesse caso ele fica
+// intocado e nem replay nem regravacao acontecem, como nas particoes.
+static int pendLerArquivo(int p, DiarioEntrada **out) {
   char nome[128], *b, *s;
   size_t tam = 0;
   DadosLerEstado est = DADOS_LER_ERRO;
-  int n = 0;
+  DiarioEntrada *v = NULL;
+  int n = 0, cap = 0;
+  *out = NULL;
   pendNomeArquivo(p, donoArquivoHex, nome, sizeof nome);
   b = dados_ler_bytes(nome, &tam, &est);
   if (!b) return est == DADOS_LER_ERRO ? -1 : 0;
@@ -1048,13 +1052,21 @@ static int pendLerArquivo(int p, DiarioEntrada *v, int max) {
   s = s ? s + 1 : NULL;
   for (; s && *s;) {
     char *nl = strchr(s, '\n');
-    if (!nl) { free(b); return -1; }       // linha final truncada: arquivo incerto
+    if (!nl) { free(b); free(v); return -1; }   // linha final truncada: arquivo incerto
     *nl = 0;
-    if (n >= max || !diario_ler_linha(s, &v[n])) { free(b); return -1; }
+    if (n == cap) {
+      DiarioEntrada *nv;
+      cap = cap ? cap * 2 : 16;
+      nv = realloc(v, sizeof(DiarioEntrada) * (size_t)cap);
+      if (!nv) { free(b); free(v); return -1; }  // sem memoria: nao inventa conteudo
+      v = nv;
+    }
+    if (!diario_ler_linha(s, &v[n])) { free(b); free(v); return -1; }
     n++;
     s = nl + 1;
   }
   free(b);
+  *out = v;
   return n;
 }
 
@@ -1088,18 +1100,17 @@ static void pendNormalizar(DiarioEntrada *e) {
 }
 
 static void pendAdicionarSemTrava(int p, const DiarioEntrada *e) {
-  DiarioEntrada *v, x;
+  DiarioEntrada *v = NULL, x;
   int n, i;
   if (!donoValido || pendRuim[p] || !e) return;
-  v = malloc(sizeof(DiarioEntrada) * PEND_MAX);
-  if (!v) return;
-  n = pendLerArquivo(p, v, PEND_MAX);
+  n = pendLerArquivo(p, &v);
   if (n < 0) {
     pendRuim[p] = 1;
     pendLido[p] = 1;
-    free(v);
     return;
   }
+  pendLido[p] = 1;
+  pendN[p] = n;
   x = *e;
   pendNormalizar(&x);
   if (!x.quando) x.quando = agora();
@@ -1111,7 +1122,9 @@ static void pendAdicionarSemTrava(int p, const DiarioEntrada *e) {
       break;
     }
   if (i == n) {
-    if (n >= PEND_MAX) { free(v); return; }   // journal cheio: como antes, se perde
+    DiarioEntrada *nv = realloc(v, sizeof(DiarioEntrada) * (size_t)(n + 1));
+    if (!nv) { free(v); return; }   // sem memoria: falha visivel, como antes
+    v = nv;
     v[n++] = x;
   }
   if (pendGravarArquivo(p, v, n)) {
@@ -1122,34 +1135,38 @@ static void pendAdicionarSemTrava(int p, const DiarioEntrada *e) {
   free(v);
 }
 
-// modo 0: mesma chave (id,t,e) em qualquer instante — remocao local da pessoa.
-// modo 1: mesma chave E mesmo instante — tombstone remoto da mesma ocorrencia.
-// modo 2: mesma chave, so pendencias com marca de sono — negou/limpou o sono.
+// Cancelamento preciso: dentro da janela de fusao (DIARIO_JANELA_S) a
+// pendencia E a mesma vez que a pessoa apagou/negou — cancelar e o que impede
+// a ressurreicao. Fora da janela e uma vez DISTINTA (um rewatch legitimo) e
+// fica no journal. `quando` e o instante exato da ocorrencia removida.
+// modo 0/1: qualquer pendencia da mesma vez. modo 2: so as com marca de sono.
 static void pendCancelarSemTrava(int p, const char *id, int t, int e, long long quando, int modo) {
-  DiarioEntrada *v;
+  DiarioEntrada *v = NULL;
   int n, i, w = 0;
   if (!donoValido || pendRuim[p] || !id || !id[0]) return;
   if (pendLido[p] && !pendN[p]) return;
-  v = malloc(sizeof(DiarioEntrada) * PEND_MAX);
-  if (!v) return;
-  n = pendLerArquivo(p, v, PEND_MAX);
+  n = pendLerArquivo(p, &v);
   if (n < 0) {
     pendRuim[p] = 1;
     pendLido[p] = 1;
-    free(v);
     return;
   }
+  pendLido[p] = 1;
+  pendN[p] = n;
   for (i = 0; i < n; i++) {
     int mata = 0;
+    long long d;
     if (!strcmp(v[i].id, id) && v[i].temporada == (short)t && v[i].episodio == (short)e) {
-      if (modo == 0) mata = 1;
-      else if (modo == 1) mata = v[i].quando == quando;
-      else mata = (v[i].flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS)) != 0;
+      d = v[i].quando - quando;
+      if (d < 0) d = -d;
+      if (d < DIARIO_JANELA_S) {
+        if (modo == 2) mata = (v[i].flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS)) != 0;
+        else mata = 1;
+      }
     }
     if (!mata) v[w++] = v[i];
   }
   if (w != n && pendGravarArquivo(p, v, w)) pendN[p] = w;
-  pendLido[p] = 1;
   free(v);
 }
 
@@ -1160,22 +1177,20 @@ static void pendCancelarSemTrava(int p, const char *id, int t, int e, long long 
 // folga de DIARIO_PEND_RETRY_S; os arquivos sao pequenos por natureza.
 static void pendTentarSemTrava(int p) {
   Loja *L = &lojas[p];
-  DiarioEntrada *v;
+  DiarioEntrada *v = NULL;
   int n, i, w = 0;
   if (!donoValido || pendRuim[p] || !L->carregado) return;
   if (pendLido[p] && !pendN[p]) return;
   if (pendLido[p] && pendN[p] && agora() < pendDepois[p]) return;
-  v = malloc(sizeof(DiarioEntrada) * PEND_MAX);
-  if (!v) return;
-  n = pendLerArquivo(p, v, PEND_MAX);
+  n = pendLerArquivo(p, &v);
   if (n < 0) {
     pendRuim[p] = 1;
     pendLido[p] = 1;
-    free(v);
     return;
   }
   pendLido[p] = 1;
-  if (!n) { pendN[p] = 0; free(v); return; }
+  pendN[p] = n;
+  if (!n) { free(v); return; }
   for (i = 0; i < n; i++) {
     int r = adicionarSemTrava(p, L, &v[i], 1, 0, 1);
     if (r < 0) v[w++] = v[i];
@@ -1764,6 +1779,7 @@ typedef enum { M_NOTA, M_FLAGS, M_TAGS, M_DATA, M_APAGAR } Mexida;
 static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
                  Mexida m, unsigned a, unsigned b, long long novo) {
   int p = perfilReal(perfil), i, ok = 0;
+  long long mexidaQuando = 0;
   char id[DIARIO_ID_MAX];
   int t2 = 0, e2 = 0;
   Loja *L;
@@ -1779,6 +1795,7 @@ static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
   if (i >= 0 && fonteBloqueada(L, &L->ent[i])) i = -1;
   if (i >= 0) {
     Ent *x = &L->ent[i], antes = *x;
+    mexidaQuando = antes.quando;
     switch (m) {
       case M_NOTA: x->nota = (unsigned char)(a > 10 ? 10 : a); break;
       case M_FLAGS: {
@@ -1829,12 +1846,13 @@ static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
       ok = 1;
     } else if (x) ok = 1;   // ja estava assim
   }
-  // A pessoa removeu a ocorrencia (ou tirou a marca de sono): pendencias de
-  // escrita da mesma chave morrem junto, senao o replay as ressuscitaria.
+  // A pessoa removeu a ocorrencia (ou tirou a marca de sono): pendencias da
+  // MESMA vez (dentro da janela de fusao do instante exato) morrem junto,
+  // senao o replay as ressuscitaria. Uma vez distinta fora da janela fica.
   if (ok && m == M_APAGAR)
-    pendCancelarSemTrava(p, id, t, e, 0, 0);
+    pendCancelarSemTrava(p, id, t, e, mexidaQuando, 0);
   else if (ok && m == M_FLAGS && (b & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS)))
-    pendCancelarSemTrava(p, id, t, e, 0, 2);
+    pendCancelarSemTrava(p, id, t, e, mexidaQuando, 2);
   { int sujoDel = L->delSujo;
     pthread_mutex_unlock(&trava);
     if (sujoDel) gravarDel(p); }
@@ -1899,8 +1917,8 @@ int diario_apagar_nuvem(int perfil, const char *idEnt, int t, int e, long long q
       break;
     }
   }
-  // A mesma ocorrencia pendente no journal foi apagada remotamente: cancelar
-  // so o instante exato — um rewatch local mais novo (outro `quando`) fica.
+  // A ocorrencia pendente no journal foi apagada remotamente: cancelar a
+  // mesma vez (janela de fusao) — um rewatch local fora da janela fica.
   pendCancelarSemTrava(p, id, t, e, quando, 1);
   pthread_mutex_unlock(&trava);
   if (sujoDel) gravarDel(p);

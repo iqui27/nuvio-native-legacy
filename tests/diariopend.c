@@ -254,6 +254,83 @@ int main(void) {
   diario_gravar_agora();
   assert(!diario_por_titulo(1, "ttmanual3", NULL, 0));
 
+  // ---------------------------------------------------------------
+  // F) Uma vez DISTINTA do mesmo episodio nao morre no cancelamento: a
+  // pendencia antiga esta fora da janela de fusao da ocorrencia apagada.
+  adicionarUm("ttfillw", DIARIO_ORIG_PLAYER, 1790100850LL);
+  assert(diario_n(1) == DIARIO_MAX);
+  memset(&m, 0, sizeof m);
+  snprintf(m.id, sizeof m.id, "ttdist1");
+  m.tipo = DIARIO_SERIE;
+  m.temporada = 3;
+  m.episodio = 2;
+  m.origem = DIARIO_ORIG_MANUAL;
+  m.quando = 1790100900LL;
+  m.hora = -1;
+  assert(diario_adicionar(1, &m) == -1);
+  assert(pendVer() != NULL && strstr(pendVer(), "ttdist1") != NULL);
+  assert(diario_apagar(1, "tt5500006", 0, 0, 1790000006LL) == 1);
+  // Rewatch 8 h DEPOIS: fora da janela de 6 h, e outra vez de verdade.
+  memset(lote, 0, sizeof lote);
+  snprintf(lote[0].id, sizeof lote[0].id, "ttdist1");
+  lote[0].tipo = DIARIO_SERIE;
+  lote[0].temporada = 3;
+  lote[0].episodio = 2;
+  lote[0].origem = DIARIO_ORIG_PLAYER;
+  lote[0].quando = 1790100900LL + 8 * 3600;
+  lote[0].hora = -1;
+  assert(diario_adicionar_lote(1, lote, 1) >= 0);
+  // A pessoa apaga o rewatch: so ele morre; a pendencia antiga fica.
+  assert(diario_apagar(1, "ttdist1", 3, 2, 1790100900LL + 8 * 3600) == 1);
+  assert(pendVer() != NULL && strstr(pendVer(), "ttdist1") != NULL);
+  diario_esquecer();
+  diario_n(1);
+  diario_passo();
+  diario_gravar_agora();
+  memset(&out, 0, sizeof out);
+  assert(diario_por_titulo(1, "ttdist1", &out, 1) == 1);
+  assert(out.quando == 1790100900LL);
+
+  // ---------------------------------------------------------------
+  // G) Sem teto fixo no journal: a pendencia 257+ tambem fica gravada.
+  // Cada uma e uma intencao visivelmente recusada; nenhuma se perde.
+  assert(diario_n(1) == DIARIO_MAX);
+  for (int i = 0; i < 300; i++) {
+    memset(&m, 0, sizeof m);
+    snprintf(m.id, sizeof m.id, "ttmass%04d", i);
+    m.tipo = DIARIO_FILME;
+    m.origem = DIARIO_ORIG_MANUAL;
+    m.quando = 1790110000LL + i;
+    m.hora = -1;
+    assert(diario_adicionar(1, &m) == -1);
+  }
+  {
+    const char *j = pendVer();
+    int linhas = 0;
+    assert(j != NULL);
+    for (const char *s = j; (s = strstr(s, "ttmass")) != NULL; s += 6) linhas++;
+    assert(linhas == 300);
+  }
+  // E o replay entrega todas quando ha espaco: prova de que nao houve
+  // descarte nem truncamento na regravacao.
+  {
+    // Libera 300 vagas removendo preenchedores.
+    for (int i = 100; i < 400; i++) {
+      char fid[24];
+      snprintf(fid, sizeof fid, "tt55%05d", i);
+      diario_apagar(1, fid, 0, 0, 1790000000LL + i);
+    }
+    assert(diario_n(1) == DIARIO_MAX - 300);
+  }
+  diario_esquecer();
+  diario_n(1);
+  diario_passo();
+  diario_gravar_agora();
+  assert(diario_n(1) == DIARIO_MAX);
+  assert(diario_por_titulo(1, "ttmass0000", NULL, 0));
+  assert(diario_por_titulo(1, "ttmass0299", NULL, 0));
+  assert(pendVer() == NULL);
+
   printf("diariopend: ok\n");
   return 0;
 }
