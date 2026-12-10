@@ -43,6 +43,7 @@ static int mandar(JsMotor *m, const char *j) {
 void jsm_iniciar(JsMotor *m, const char *eu, const char *plat, const char *app, char nivel,
                  const JsPlayer *p, JsEnviar enviar, void *envU) {
   memset(m, 0, sizeof *m);
+  m->sala.espera = 20;
   snprintf(m->eu, sizeof m->eu, "%s", eu ? eu : "");
   snprintf(m->plat, sizeof m->plat, "%s", plat ? plat : "");
   snprintf(m->app, sizeof m->app, "%s", app ? app : "");
@@ -417,6 +418,13 @@ int jsm_controle(JsMotor *m, int soAnfitriao) {
   char b[160];
   if (!jsm_sou_anfitriao(m)) return 0;
   return jsp_cmd(b, sizeof b, "controle", -1, m->sala.seq, NULL, soAnfitriao ? "anfitriao" : "todos") > 0 ? mandar(m, b) : -1;
+}
+int jsm_espera(JsMotor *m, int seg) {
+  char b[160], v[8];
+  if (!jsm_sou_anfitriao(m)) return 0;
+  if (seg != 10 && seg != 20 && seg != 60) return -1;
+  snprintf(v, sizeof v, "%d", seg);
+  return jsp_cmd(b, sizeof b, "espera", -1, m->sala.seq, NULL, v) > 0 ? mandar(m, b) : -1;
 }
 int jsm_sair(JsMotor *m) {
   char b[32];

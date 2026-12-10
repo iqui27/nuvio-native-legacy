@@ -33,6 +33,7 @@ int  perfil_iniciar(void);
 void perfil_encerrar(void);
 
 void perfil_abrir(void);
+void perfil_abrir_aba(int aba);
 // perfil_abrir_lateral / perfil_lateral / perfil_pediu_completo FORAM REMOVIDAS.
 //
 // Eram o painel "Sua atividade": um cartao de 776px na direita, com "Fechar",
@@ -78,5 +79,10 @@ int perfil_pediu_amigo(char *id, size_t tam);
 int perfil_pediu_caca(void);
 // Depois de perfil_abrir, na volta do perfil do amigo: reabre o duelo.
 void perfil_voltar_ao_duelo(void);
+
+// Retorna 1 uma vez apos OK em "Diario" dentro da folha "Mais do perfil".
+int perfil_pediu_diario(void);
+// Retorna 1 uma vez apos OK em uma entrada de "Pegou no sono" ("Sobre voce").
+int perfil_pediu_retomar_sono(char *id, size_t tam, int *t, int *e, int *seg, int *dur);
 
 #endif

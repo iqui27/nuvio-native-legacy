@@ -1,14 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tmp=$(mktemp -d)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-perfilstats-XXXXXX")
 trap 'rc=$?; if [ "$rc" = 0 ]; then rm -rf "$tmp"; else echo "Failed test artifacts: $tmp"; fi' EXIT
 sources=()
 for f in src/*.c src/dts/*.c; do
   case "$f" in src/main.c|src/perfil.c) continue;; esac
   sources+=("$f")
 done
-out=/Volumes/ExternalSSD/tmp/rev/perfilstats
+out="${1:-${NV_PERFILSTATS_OUT:-$tmp/out}}"
 mkdir -p "$out" "$tmp/data"
 cc -O0 -Isrc tests/perfilstats_flush.c -pthread -lm -o "$tmp/flush"
 "$tmp/flush"

@@ -2628,7 +2628,17 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       if(ajustes_vidro())gfx_vidro_miolo(R,raio,.045f,.047f,.058f,.80f,camadaA);
       else gfx_cor(R,raio,.045f,.047f,.058f,.96f*camadaA);
     } else if (repouso) gfx_chrome(R, raio, camadaA);
-    else if (ajustes_vidro()) gfx_vidro_material(R, raio, fundo, camadaA);
+    else if (ajustes_vidro()) {
+      int camAnt = gfx_vidro_camada;
+      float mk = modalT > corpoT ? modalT : corpoT;
+      float tr = mk > 1.0f ? 1.0f : mk < 0.0f ? 0.0f : mk;
+      // Layer over page glass (Profile cards/buttons) so gfx.c does not flatten blur.
+      gfx_vidro_camada = 1;
+      gfx_vidro_material(R, raio, fundo, camadaA);
+      gfx_vidro_camada = camAnt;
+      // Minimum dark readability backing matching t21_ilha_folha.
+      if (tr > 0.01f) gfx_cor(R, raio, 0.055f, 0.059f, 0.071f, 0.91f * tr * camadaA);
+    }
     else {
       // MATERIAL SOLIDO: a pilula em repouso tem de LER como pilula em paginas
       // escuras. Com 0,055 de cinza ela ficava igual ao fundo da pagina (0,051)

@@ -1,8 +1,11 @@
 // "Mais opcoes" da pagina do titulo — ver detmais.h.
 #include "detmais.h"
+#include "catalogo.h"
 #include "faroltexto.h"
 #include "desktop_native.h"
+#include "detail.h"
 #include "detail_acoes.h"
+#include "travaui.h"
 #include "ajustes.h"
 #include "anim.h"
 #include "idioma.h"
@@ -94,10 +97,14 @@ const char *detmais_rotulo(int acao) {
     case DMAIS_REWATCH_FIM: return "Encerrar reassistida";
     case DMAIS_SINOPSE:    return "Ler sinopse";
     case DMAIS_TRILHA:     return "Siga esta trilha";
+    case DMAIS_RESENHA_CELULAR: return "Escrever no celular";
     case DMAIS_INICIO:     return "Assistir do começo";
     case DMAIS_LEMBRAR:    return "Lembrar-me";
     case DMAIS_JUNTOS:     return "Assistir Juntos";
-    case DMAIS_TRAVAR:     return "Travar série";
+    case DMAIS_TRAVAR: {
+      const CatItem *ci = detail_aberto() ? cat_item(detail_indice()) : NULL;
+      return (ci && travaui_tem_trava(ci->imdb)) ? "Gerenciar trava" : "Travar série";
+    }
     case DMAIS_COMPARAR:   return FT_COMPARAR_COM;
     case DMAIS_MAIS_ASSIM: return FT_MAIS_ASSIM;
     case DMAIS_NAO_PARA_MIM: return FT_NAO_E_PARA_MIM;
@@ -123,6 +130,7 @@ const char *detmais_icone(int acao) {
     case DMAIS_REWATCH_FIM: return "aj_x";
     case DMAIS_SINOPSE:    return "aj_file-text";
     case DMAIS_TRILHA:     return "aj_list-ordered";
+    case DMAIS_RESENHA_CELULAR: return "aj_smartphone";
     case DMAIS_INICIO:     return "aj_rotate-ccw";
     case DMAIS_LEMBRAR:    return "aj_bell";
     case DMAIS_JUNTOS:     return "aj_users";
@@ -216,7 +224,7 @@ void detmais_desenhar(GfxRect anc, float a) {
     DesktopMenuItem items[DMAIS_N];
     for(int i=0;i<n;i++) {
       int action=linhas[i];
-      const char *symbol=action==DMAIS_TRAILER?"film":action==DMAIS_RECOMENDAR?"person.2":action==DMAIS_VISTO||action==DMAIS_VISTO_SAI?"eye":"ellipsis";
+      const char *symbol=action==DMAIS_TRAILER?"film":action==DMAIS_RECOMENDAR?"person.2":action==DMAIS_VISTO||action==DMAIS_VISTO_SAI?"eye":action==DMAIS_RESENHA_CELULAR?"iphone":"ellipsis";
       items[i]=(DesktopMenuItem){i18n(detmais_rotulo(action)),symbol,action+1,action==DMAIS_VISTO_SAI,0};
     }
     SDL_Window *window=SDL_GL_GetCurrentWindow();int w=1280,h=800;

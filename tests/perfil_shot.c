@@ -201,38 +201,31 @@ int main(int argc, char **argv) {
   snprintf(nome, sizeof nome, "%s-carregando.bmp", prefixo);
   captura(nome);
 
-  // 2. PRONTO, foco no calendario (a primeira parada).
+  // 2. PRONTO, foco no seletor de mes (padrao na abertura do Perfil 2.1).
   perfil_definir_dados(&d);
   snprintf(nome, sizeof nome, "%s-calendario.bmp", prefixo);
   captura(nome);
 
-  // 3. Andando pelo calendario: uma semana para baixo e tres dias a direita,
-  //    para o anel cair num dia aceso no meio da grade.
-  tecla(SDLK_DOWN); tecla(SDLK_DOWN);
-  for (i = 0; i < 4; i++) tecla(SDLK_RIGHT);
+  // 3. Descendo para Ritmo do mes (parada unica de D-pad!).
+  tecla(SDLK_DOWN);
   snprintf(nome, sizeof nome, "%s-dia.bmp", prefixo);
   captura(nome);
 
-  // 4. A segunda parada: direita ate o fim do mes passa para os destaques.
-  // O dia em foco e o 19 (indice 18): 11 setas ate o dia 30 e a 12a passa
-  // para os destaques. (Com a terceira parada, setas a mais seguiriam ate o
-  // cartao Amigos.)
-  for (i = 0; i < 12; i++) tecla(SDLK_RIGHT);
+  // 4. Direita no Ritmo pula direto para os destaques.
+  tecla(SDLK_RIGHT);
   tecla(SDLK_DOWN);
   snprintf(nome, sizeof nome, "%s-destaques.bmp", prefixo);
   captura(nome);
 
-  // 4b. A TERCEIRA PARADA (2.0): direita no fim dos destaques vai ao cartao
-  //     Amigos, que vira superficie clara com o anel no primeiro rosto.
+  // 4b. Direita nos destaques vai ao cartao Amigos.
   tecla(SDLK_RIGHT);
   snprintf(nome, sizeof nome, "%s-amigos.bmp", prefixo);
   captura(nome);
 
 #ifdef NV_SOCIALVIS_DEMO
-  // 4c. O DUELO com o Pedro (o amigo de exemplo com perfil do servidor). A
-  //     comparacao de exemplo SO existe aqui, na captura: a do app vem de
-  //     recomenda_amigo e nunca de numero fixo.
+  // 4c. Comparar com ... pede o perfil unico do amigo e restaura Z1_COMP na volta.
   { SvPerfil pp;
+    char amigoId[96] = "";
     int k = socialvis_amigo_indice("nuvio:pedro");
     assert(k >= 0 && socialvis_perfil("nuvio:pedro", &pp));
     pp.estado = SV_PERFIL_OK; pp.compartilha = 1;
@@ -241,23 +234,13 @@ int main(int argc, char **argv) {
     pp.cmp[SV_CMP_COMUM].estado = SV_CMPE_OK;
     pp.cmp[SV_CMP_COMUM].filmes = 9; pp.cmp[SV_CMP_COMUM].series = 5;
     socialvis_definir_perfil_extra("nuvio:pedro", &pp);
-    for (i = 0; i < k; i++) tecla(SDLK_RIGHT);
+    for (i = 0; i < k; i++) tecla(SDLK_DOWN);
     snprintf(nome, sizeof nome, "%s-amigos-pedro.bmp", prefixo);
-    captura(nome); }
-  tecla(SDLK_RETURN);
-  snprintf(nome, sizeof nome, "%s-duelo.bmp", prefixo);
-  captura(nome);
-  tecla(SDLK_DOWN);
-  snprintf(nome, sizeof nome, "%s-duelo-cartazes.bmp", prefixo);
-  captura(nome);
-  // Um amigo SEM perfil do servidor: os numeros dele sao "—" com o motivo.
-  tecla(SDLK_UP); tecla(SDLK_LEFT);
-  snprintf(nome, sizeof nome, "%s-duelo-sem-dado.bmp", prefixo);
-  captura(nome);
-  // Voltar sai do duelo para o resumo, e nao da tela.
-  { SDL_Event e = { 0 };
-    e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE;
-    perfil_evento(&e);
+    captura(nome);
+    for (i = 0; i < 4; i++) tecla(SDLK_DOWN); // chega ao botao Comparar com ...
+    tecla(SDLK_RETURN);
+    assert(perfil_pediu_amigo(amigoId, sizeof amigoId) && amigoId[0]);
+    perfil_voltar_ao_duelo();
     assert(perfil_aberto()); }
 #endif
 

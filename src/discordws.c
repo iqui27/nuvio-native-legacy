@@ -9,12 +9,17 @@
 // ---------------------------------------------------------------- navegador
 #include <emscripten/websocket.h>
 
-typedef struct Msg { struct Msg *prox; char *texto; } Msg;
+#define DWS_WASM_MAX_MSGS  64u
+#define DWS_WASM_MAX_BYTES (256u * 1024u)
+#define DWS_WASM_MSG_MAX   (64u * 1024u)
+
+typedef struct Msg { struct Msg *prox; size_t len; char *texto; } Msg;
 
 struct DiscordWs {
   EMSCRIPTEN_WEBSOCKET_T s;
   int estado, codigo, morto;
   Msg *ini, *fim;
+  size_t nMsgs, nBytes;
 };
 
 static EM_BOOL aoAbrir(int t, const EmscriptenWebSocketOpenEvent *e, void *u) {
@@ -26,16 +31,26 @@ static EM_BOOL aoAbrir(int t, const EmscriptenWebSocketOpenEvent *e, void *u) {
 static EM_BOOL aoMensagem(int t, const EmscriptenWebSocketMessageEvent *e, void *u) {
   DiscordWs *w = (DiscordWs *)u;
   Msg *m;
+  size_t len;
   (void)t;
-  if (!e->isText) return EM_TRUE;   // o gateway com encoding=json so manda texto
+  if (!w || !e || !e->isText) return EM_TRUE;   // o gateway com encoding=json so manda texto
+  len = (size_t)e->numBytes;
+  if (len > DWS_WASM_MSG_MAX || (!e->data && len > 0) ||
+      w->nMsgs >= DWS_WASM_MAX_MSGS || w->nBytes > DWS_WASM_MAX_BYTES ||
+      len > DWS_WASM_MAX_BYTES - w->nBytes) {
+    return EM_TRUE;
+  }
   m = (Msg *)calloc(1, sizeof *m);
   if (!m) return EM_TRUE;
-  m->texto = (char *)malloc(e->numBytes + 1);
+  m->texto = (char *)malloc(len + 1);
   if (!m->texto) { free(m); return EM_TRUE; }
-  memcpy(m->texto, e->data, e->numBytes);
-  m->texto[e->numBytes] = 0;
+  if (len > 0) memcpy(m->texto, e->data, len);
+  m->texto[len] = 0;
+  m->len = len;
   if (w->fim) w->fim->prox = m; else w->ini = m;
   w->fim = m;
+  w->nMsgs++;
+  w->nBytes += len;
   return EM_TRUE;
 }
 static EM_BOOL aoFechar(int t, const EmscriptenWebSocketCloseEvent *e, void *u) {
@@ -56,6 +71,7 @@ DiscordWs *dws_abrir(const char *url) {
   EmscriptenWebSocketCreateAttributes a;
   DiscordWs *w = (DiscordWs *)calloc(1, sizeof *w);
   if (!w) return NULL;
+  if (!url || !url[0]) { w->estado = DWS_CAIU; return w; }
   emscripten_websocket_init_create_attributes(&a);
   a.url = url;
   // Callbacks no fio que criou — o principal, o mesmo que chama dws_receber.
@@ -73,7 +89,7 @@ int dws_estado(DiscordWs *w) { return w ? w->estado : DWS_CAIU; }
 int dws_codigo_fechamento(DiscordWs *w) { return w ? w->codigo : 0; }
 
 int dws_enviar(DiscordWs *w, const char *texto) {
-  if (!w || w->estado != DWS_ABERTO) return -1;
+  if (!w || w->estado != DWS_ABERTO || !texto) return -1;
   return emscripten_websocket_send_utf8_text(w->s, texto) == EMSCRIPTEN_RESULT_SUCCESS ? 0 : -1;
 }
 
@@ -84,6 +100,9 @@ char *dws_receber(DiscordWs *w) {
   m = w->ini;
   w->ini = m->prox;
   if (!w->ini) w->fim = NULL;
+  if (w->nMsgs > 0) w->nMsgs--;
+  if (w->nBytes >= m->len) w->nBytes -= m->len;
+  else w->nBytes = 0;
   t = m->texto;
   free(m);
   return t;
@@ -97,6 +116,8 @@ void dws_fechar(DiscordWs *w) {
     emscripten_websocket_delete(w->s);
   }
   while ((t = dws_receber(w))) free(t);
+  w->nMsgs = 0;
+  w->nBytes = 0;
   free(w);
 }
 

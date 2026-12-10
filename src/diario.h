@@ -10,13 +10,14 @@
 //   'p' player   — fim de reproducao (90% ou creditos), com seg, hora e cor
 //   'c' conta    — sync_pull_watched_items (contalib), no perfil ativo
 //   't' Trakt    — watched/* + history do ano corrente
+//   's' Simkl    — /sync/all-items/all/completed
 //   'l' Letterboxd — importacao feita pela propria pessoa (celular)
 //   'm' manual   — a pessoa marcou como assistido na TV
 // FUSAO: a mesma (id, temporada, episodio) com `quando` a menos de 6 h e a
-// MESMA vez; fica a fonte de mais confianca (p > t > c > l > m) e os campos
+// MESMA vez; fica a fonte de mais confianca (p > t/s > c > l > m) e os campos
 // que ela nao tem vem da outra (nota, cor, seg...). Fora da janela e outra vez.
 //
-// ARQUIVO: diario-p<N>.txt (dados_gravar, atomico), uma linha por entrada.
+// ARQUIVO: diario-u<sha256-da-conta>-p<N>.txt (dados_gravar, atomico), uma linha por entrada.
 // Teto de DIARIO_MAX entradas por perfil: passou, saem as mais antigas.
 // Na memoria, so os perfis consultados (cada um carregado sob demanda).
 //
@@ -38,9 +39,10 @@
 #define DIARIO_JANELA_S   (6 * 3600)
 #define DIARIO_ID_MAX     41      // base de ate 40 chars do contrato da nuvem (sem ":T:E")
 
-// Origem (DiarioEntrada.origem). Ordem de confianca na fusao: p > t > c > l > m.
+// Origem (DiarioEntrada.origem). Ordem de confianca na fusao: p > t = s > c > l > m.
 #define DIARIO_ORIG_PLAYER     'p'
 #define DIARIO_ORIG_TRAKT      't'
+#define DIARIO_ORIG_SIMKL      's'
 #define DIARIO_ORIG_CONTA      'c'
 #define DIARIO_ORIG_LETTERBOXD 'l'
 #define DIARIO_ORIG_MANUAL     'm'
@@ -129,10 +131,16 @@ void diario_iniciar(void);          // depois de dados_iniciar
 // anda a fila do cofre. Custo de quadro ocioso: duas leituras atomicas.
 void diario_passo(void);
 void diario_esquecer(void);         // logout: solta a memoria (NAO apaga arquivos)
-// A CONTA dona dos arquivos (sessao_usuario()). Gravado como hash no cabecalho
-// do diario-p<N>.txt; arquivo de OUTRA conta e ignorado (e sobrescrito na
-// proxima gravacao) — os perfis sao por indice, e o perfil 1 de quem entrou
-// nao pode ler o diario do perfil 1 de quem saiu. "" = sem conta.
+// A CONTA dona dos arquivos (sessao_usuario(), sub de ate 79 bytes). O nome
+// usa SHA-256 da conta; o cabecalho grava a conta inteira em hexadecimal e so
+// uma igualdade estrita autoriza a leitura. Os perfis sao por indice, e o
+// perfil 1 de quem entrou nao pode ler nem sobrescrever o diario do perfil 1
+// de quem saiu. Arquivo com cabecalho invalido/fraco ou leitura incerta fica
+// preservado e bloqueia regravacao por cima; entradas novas da conta confirmada
+// vao para diario-u<sha256>-p<N>-novo.txt, particao lateral do mesmo dono que
+// nunca copia nem cobre o arquivo incerto. O diario-p<N>.txt anterior nunca e
+// apagado nem importado automaticamente: ate um fluxo assistido provar o dono, ele fica
+// preservado fora da tela (decisao de produto). "" = sem conta.
 void diario_dono(const char *conta);
 void diario_gravar_agora(void);     // saida do app
 
@@ -145,8 +153,11 @@ int  diario_adicionar(int perfil, const DiarioEntrada *e);
 int  diario_adicionar_lote(int perfil, const DiarioEntrada *v, int n);
 // Reject stale imports while holding the same mutex as insertion.
 int  diario_adicionar_lote_se_dono(int perfil, const DiarioEntrada *v, int n, unsigned dono);
-// Persist the Trakt cursor under the account mutex; reject stale workers.
+// Cloud restore variant: inserts/merges without marking entries with F_NUVEM.
+int  diario_adicionar_lote_nuvem(int perfil, const DiarioEntrada *v, int n, unsigned dono);
+// Persist the Trakt/Simkl cursors under the account mutex; reject stale workers.
 int  diario_trakt_cursor(int perfil, long long cursor, unsigned dono);
+int  diario_simkl_cursor(int perfil, long long cursor, unsigned dono);
 
 // Uma entrada e identificada por (id, temporada, episodio, quando).
 // `quando` = 0 escolhe a MAIS RECENTE desse (id,T,E).
@@ -157,6 +168,8 @@ int  diario_definir_tags(int perfil, const char *id, int t, int e, long long qua
 int  diario_definir_data(int perfil, const char *id, int t, int e, long long quando, long long novo);
 // Apaga a entrada do DIARIO (nunca o "visto" do catalogo/conta/Trakt).
 int  diario_apagar(int perfil, const char *id, int t, int e, long long quando);
+// Aplica tombstone remoto da nuvem sem reenfileirar exclusao; rejeita trabalhador velho.
+int  diario_apagar_nuvem(int perfil, const char *id, int t, int e, long long quando, unsigned dono);
 
 // Nota de TITULO (pagina do titulo, reacao dos creditos): grava na entrada de
 // nivel de titulo mais recente; sem nenhuma, nao cria uma vez assistida.
@@ -211,7 +224,12 @@ int  diario_nuvem_consent_pendente(int perfil);
 void diario_nuvem_consent_confirmar(int perfil, int estado);
 int  diario_nuvem_estado(int perfil);
 void diario_nuvem_definir(int perfil, int estado);
-int  diario_nuvem_pendentes(int perfil);       // entradas esperando envio
+// Persists local vault choice (e.g. "Agora nao" or 409 from server) without
+// arming consentPendente or deleting the cloud backup.
+void diario_nuvem_definir_local(int perfil, int estado);
+int  diario_nuvem_pendentes(int perfil);       // entradas esperando envio (e exclusoes)
+int  diario_nuvem_apagados(int perfil, DiarioEntrada *v, int max);
+void diario_nuvem_confirmar_apagados(int perfil, const DiarioEntrada *v, int n);
 // 1 se o pacote tem servidor (NUVIO_REC_URL) e o perfil disse sim.
 int  diario_nuvem_ativa(int perfil);
 

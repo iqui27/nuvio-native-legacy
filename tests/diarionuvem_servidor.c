@@ -16,6 +16,7 @@ int perfis_ativo(void) { return 1; }
 const ContaPerfil *perfis_item_ativo(void) { return NULL; }
 char *dados_ler(const char *n) { (void)n; return NULL; }
 int dados_gravar(const char *n, const char *c) { (void)n; (void)c; return 1; }
+int dados_apagar(const char *n) { (void)n; return 1; }
 const char *i18n(const char *s) { return s; }
 int sessao_logada(void) { return 0; }
 int sessao_token_copiar(char *dst, size_t n) { if (n) dst[0] = 0; return 0; }
