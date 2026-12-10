@@ -59,10 +59,17 @@ typedef struct {
 } Tit;
 
 typedef struct {
+  char id[DIARIO_ID_MAX];
+  short t, e;
+  long long quando;
+} DelEnt;
+
+typedef struct {
   int carregado;
   Ent *ent; int n, cap;
   Tit *tit; int nTit, capTit;
   int *hash; int capHash;          // indice em tit, -1 vazio
+  DelEnt *del; int nDel, capDel, delSujo;
   int agSujo;
   int sujo; long long sujoDesde;
   int bloqueado;                   // arquivo incerto/corrompido: nunca sobrescrever
@@ -82,6 +89,7 @@ static int fonteBloqueada(const Loja *L, const Ent *x) {
 typedef struct { int perfil, ev, temE; DiarioEntrada e; } Evento;
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t delArqTrava = PTHREAD_MUTEX_INITIALIZER;
 static Loja lojas[NPERFIS];
 static Evento fila[EV_MAX];
 static int nFila;
@@ -156,7 +164,8 @@ void diario_separar_id(const char *src, char *id, size_t tam, int *t, int *e) {
 int diario_regra_confianca(char o) {
   switch (o) {
     case DIARIO_ORIG_PLAYER: return 5;
-    case DIARIO_ORIG_TRAKT: return 4;
+    case DIARIO_ORIG_TRAKT:
+    case DIARIO_ORIG_SIMKL: return 4;
     case DIARIO_ORIG_CONTA: return 3;
     case DIARIO_ORIG_LETTERBOXD: return 2;
     case DIARIO_ORIG_MANUAL: return 1;
@@ -746,7 +755,7 @@ static void recalcular(Loja *L) {
   L->agSujo = 0;
 }
 
-static void reverGrupo(Loja *L, int de, char *feito) {
+static void reverGrupo(Loja *L, int de, char *feito, int marcarNuvem) {
   int j, primeira = 1;
   const Ent *a = &L->ent[de];
   int tit = a->tit, t = a->t, e = a->e;
@@ -759,15 +768,22 @@ static void reverGrupo(Loja *L, int de, char *feito) {
     if (x->flags & DIARIO_F_PARCIAL) x->flags &= (unsigned short)~DIARIO_F_REVER;
     else if (primeira) { x->flags &= (unsigned short)~DIARIO_F_REVER; primeira = 0; }
     else x->flags |= DIARIO_F_REVER;
-    if (x->flags != antes) x->flags |= F_NUVEM;
+    if (marcarNuvem && x->flags != antes) x->flags |= F_NUVEM;
   }
 }
 
 // REVER: dentro de cada (tit,t,e), so a primeira vez completa nao e rever.
-static void recalcularRever(Loja *L, int tit, int t, int e) {
+static void recalcularReverCfg(Loja *L, int tit, int t, int e, int marcarNuvem) {
   int i;
   for (i = 0; i < L->n; i++)
-    if (L->ent[i].tit == tit && L->ent[i].t == t && L->ent[i].e == e) { reverGrupo(L, i, NULL); return; }
+    if (L->ent[i].tit == tit && L->ent[i].t == t && L->ent[i].e == e) {
+      reverGrupo(L, i, NULL, marcarNuvem);
+      return;
+    }
+}
+
+static void recalcularRever(Loja *L, int tit, int t, int e) {
+  recalcularReverCfg(L, tit, t, e, 1);
 }
 
 static const Loja *ordLoja;   // so durante o qsort, com a trava
@@ -797,7 +813,7 @@ static void recalcularReverTudo(Loja *L, int marcarNuvem) {
     if (x->flags & DIARIO_F_PARCIAL) x->flags &= (unsigned short)~DIARIO_F_REVER;
     else if (primeira) { x->flags &= (unsigned short)~DIARIO_F_REVER; primeira = 0; }
     else x->flags |= DIARIO_F_REVER;
-    if (x->flags != antes && marcarNuvem) x->flags |= F_NUVEM;
+    if (marcarNuvem && x->flags != antes) x->flags |= F_NUVEM;
   }
   free(ord);
 }
@@ -833,7 +849,7 @@ void diario_dono(const char *conta) {
     // Outra conta/identidade invalida: o que estava carregado nao vale mais.
     for (p = 0; p < NPERFIS; p++) {
       unsigned g = lojas[p].geracao;
-      free(lojas[p].ent); free(lojas[p].tit); free(lojas[p].hash);
+      free(lojas[p].ent); free(lojas[p].tit); free(lojas[p].hash); free(lojas[p].del);
       memset(&lojas[p], 0, sizeof lojas[p]);
       lojas[p].geracao = g + 1;
     }
@@ -875,6 +891,115 @@ static int donoDoArquivo(const char *b, const char *esperadoHex) {
   if (nTok != nEsp || (nTok % 2) != 0 || nTok > DIARIO_DONO_HEX_MAX) return 0;
   for (i = 0; i < nTok; i++) if (!hexMinusculo(p[i])) return 0;
   return memcmp(p, esperadoHex, nTok) == 0;
+}
+
+static const char *delNomeArquivo(int p, unsigned dono, char *buf, size_t tam) {
+  snprintf(buf, tam, "diario-del-%08x-p%d.txt", dono, p);
+  return buf;
+}
+
+static int acharDel(const Loja *L, const char *id, int t, int e, long long quando) {
+  int i;
+  if (!L || !id || !id[0]) return -1;
+  for (i = 0; i < L->nDel; i++) {
+    if (L->del[i].t == (short)t && L->del[i].e == (short)e &&
+        L->del[i].quando == quando && !strcmp(L->del[i].id, id)) return i;
+  }
+  return -1;
+}
+
+static void registrarDel(Loja *L, const char *id, int t, int e, long long quando) {
+  DelEnt *v;
+  if (!L || !id || !id[0] || quando <= 0) return;
+  if (acharDel(L, id, t, e, quando) >= 0) return;
+  if (L->nDel == L->capDel) {
+    int cap = L->capDel ? L->capDel * 2 : 32;
+    v = realloc(L->del, sizeof(DelEnt) * (size_t)cap);
+    if (!v) return;
+    L->del = v; L->capDel = cap;
+  }
+  v = &L->del[L->nDel++];
+  memset(v, 0, sizeof *v);
+  snprintf(v->id, sizeof v->id, "%s", id);
+  v->t = (short)t; v->e = (short)e; v->quando = quando;
+  L->delSujo = 1;
+}
+
+static void removerDel(Loja *L, const char *id, int t, int e, long long quando) {
+  int i = acharDel(L, id, t, e, quando);
+  if (i < 0) return;
+  memmove(&L->del[i], &L->del[i + 1], sizeof(DelEnt) * (size_t)(L->nDel - i - 1));
+  L->nDel--;
+  L->delSujo = 1;
+}
+
+static char *montarDel(const Loja *L, unsigned dono) {
+  size_t cap = 64 + (size_t)L->nDel * 64, k;
+  char *b = malloc(cap);
+  int i;
+  if (!b) return NULL;
+  k = (size_t)snprintf(b, cap, "# nuvio diario del v1 dono=%08x\n", dono);
+  for (i = 0; i < L->nDel; i++) {
+    if (cap - k < 80) {
+      char *n = realloc(b, cap * 2);
+      if (!n) { free(b); return NULL; }
+      b = n; cap *= 2;
+    }
+    k += (size_t)snprintf(b + k, cap - k, "%s\t%d\t%d\t%lld\n",
+                          L->del[i].id, (int)L->del[i].t, (int)L->del[i].e, L->del[i].quando);
+  }
+  return b;
+}
+
+static void gravarDel(int p) {
+  char *b = NULL, nome[64];
+  unsigned dono = 0;
+  Loja *L = &lojas[p];
+  pthread_mutex_lock(&delArqTrava);
+  pthread_mutex_lock(&trava);
+  if (donoValido && L->carregado && L->delSujo) {
+    dono = donoHash;
+    b = L->nDel ? montarDel(L, dono) : strdup("");
+    if (b) L->delSujo = 0;
+  }
+  pthread_mutex_unlock(&trava);
+  if (b) {
+    delNomeArquivo(p, dono, nome, sizeof nome);
+    if (!dados_gravar(nome, b)) {
+      pthread_mutex_lock(&trava);
+      if (dono == donoHash && L->carregado) L->delSujo = 1;
+      pthread_mutex_unlock(&trava);
+    }
+    free(b);
+  }
+  pthread_mutex_unlock(&delArqTrava);
+}
+
+static void lerDel(int p, Loja *L) {
+  char nome[64], *b, *s;
+  if (!donoValido) return;
+  delNomeArquivo(p, donoHash, nome, sizeof nome);
+  b = dados_ler(nome);
+  if (!b) return;
+  if (!strncmp(b, "# nuvio diario del v1", 21)) {
+    const char *d = strstr(b, "dono="), *nl = strchr(b, '\n');
+    unsigned dono = 0;
+    if (d && (!nl || d < nl)) dono = (unsigned)strtoul(d + 5, NULL, 16);
+    if (dono != donoHash) { free(b); return; }
+  }
+  for (s = b; s && *s;) {
+    char *nl = strchr(s, '\n'), id[64];
+    int t = 0, e = 0;
+    long long q = 0;
+    if (nl) *nl = 0;
+    if (*s && *s != '#' && sscanf(s, "%63[^\t]\t%d\t%d\t%lld", id, &t, &e, &q) == 4 &&
+        id[0] && strlen(id) < DIARIO_ID_MAX && q > 0) {
+      registrarDel(L, id, t, e, q);
+    }
+    s = nl ? nl + 1 : NULL;
+  }
+  L->delSujo = 0;
+  free(b);
 }
 
 static void lerNuvem(void) {
@@ -1068,6 +1193,7 @@ static Loja *carregar(int p) {
   if (!L->geracao) L->geracao = 1;
   if (!donoValido) return L;
   refazerHash(L);
+  lerDel(p, L);
 
   // As particoes sao independentes e disjuntas. O principal legivel entra como
   // FONTE_PRINCIPAL; a lateral valida entra como FONTE_LATERAL. Nao ha espelho
@@ -1223,6 +1349,22 @@ static int inserirEnt(Loja *L, const Ent *x) {
 static int fundir(Ent *y, const Ent *x, int marcarNuvem) {
   Ent antes = *y;
   int novoManda = diario_regra_confianca((char)x->origem) > diario_regra_confianca((char)y->origem);
+  if (!marcarNuvem && !(y->flags & F_NUVEM) && y->quando == x->quando) {
+    // Atualizacao vinda da nuvem sobre entrada ja sincronizada: merge por campo
+    // (nao zera campos preenchidos quando a nuvem vier 0/vazio).
+    if (diario_regra_confianca((char)x->origem) >= diario_regra_confianca((char)y->origem))
+      y->origem = x->origem;
+    if (x->seg) y->seg = x->seg;
+    if (x->hora >= 0) y->hora = x->hora;
+    if (x->cor) y->cor = x->cor;
+    if (x->durSeg) y->durSeg = x->durSeg;
+    if (x->nota) y->nota = x->nota;
+    if (x->tags) y->tags = x->tags;
+    if (x->dormiuSeg) y->dormiuSeg = x->dormiuSeg;
+    y->com |= x->com;
+    y->flags = (unsigned short)((x->flags & 0x7fff & ~DIARIO_F_REVER) | (y->flags & DIARIO_F_REVER));
+    return memcmp(&antes, y, sizeof antes) != 0;
+  }
   if (novoManda) {
     y->origem = x->origem;
     if (x->quando) y->quando = x->quando;
@@ -1289,6 +1431,8 @@ static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar,
   // entrada que morreria apenas em memoria.
   if (fonteBloqueada(L, &x)) return ADICIONAR_SEM_DESTINO;
   if (x.fonte == FONTE_LATERAL) L->temNovo = 1;
+  if (!marcarNuvem && L->nDel > 0 && acharDel(L, L->tit[x.tit].id, x.t, x.e, x.quando) >= 0) return 0;
+  if (marcarNuvem && L->nDel > 0) removerDel(L, L->tit[x.tit].id, x.t, x.e, x.quando);
   // So a janela de +-6 h importa: busca binaria ate o comeco dela.
   lo = 0; hi = L->n;
   while (lo < hi) {
@@ -1335,20 +1479,20 @@ void diario_iniciar(void) {
 }
 
 int diario_adicionar(int perfil, const DiarioEntrada *e) {
-  int p = perfilReal(perfil), r;
+  int p = perfilReal(perfil), r, sujoDel;
+  Loja *L;
   if (!e) return -1;
   pthread_mutex_lock(&trava);
-  r = adicionarSemTrava(p, carregar(p), e, 1, 0, 1);
+  L = carregar(p);
+  r = adicionarSemTrava(p, L, e, 1, 0, 1);
+  sujoDel = L->delSujo;
   pthread_mutex_unlock(&trava);
+  if (sujoDel) gravarDel(p);
   return r == ADICIONAR_SEM_DESTINO ? -1 : r;
 }
 
-int diario_adicionar_lote(int perfil, const DiarioEntrada *v, int n) {
-  return diario_adicionar_lote_se_dono(perfil, v, n, diario_dono_geracao());
-}
-
 static int adicionarLoteInterno(int perfil, const DiarioEntrada *v, int n, unsigned dono, int marcarNuvem) {
-  int p = perfilReal(perfil), i, novas = 0, erro = 0;
+  int p = perfilReal(perfil), i, novas = 0, erro = 0, sujoDel;
   unsigned g;
   Loja *L;
   if (!v || n <= 0) return 0;
@@ -1362,10 +1506,16 @@ static int adicionarLoteInterno(int perfil, const DiarioEntrada *v, int n, unsig
     else if (r == ADICIONAR_SEM_DESTINO) erro = 1;
   }
   if (L->geracao != g) { recalcularReverTudo(L, marcarNuvem); recarregarPend[p] = 1; }
+  sujoDel = L->delSujo;
   pthread_mutex_unlock(&trava);
+  if (sujoDel) gravarDel(p);
   // Duplicata fundida nao e erro; recusa de gravacao segura sim. O importador
   // precisa desse sinal para nao transformar itens nao persistidos em cursor.
   return erro ? -1 : novas;
+}
+
+int diario_adicionar_lote(int perfil, const DiarioEntrada *v, int n) {
+  return diario_adicionar_lote_se_dono(perfil, v, n, diario_dono_geracao());
 }
 
 int diario_adicionar_lote_se_dono(int perfil, const DiarioEntrada *v, int n, unsigned dono) {
@@ -1378,17 +1528,31 @@ int diario_adicionar_lote_nuvem(int perfil, const DiarioEntrada *v, int n, unsig
 }
 
 int diario_trakt_cursor(int perfil, long long cursor, unsigned dono) {
-  char nome[40], valor[32];
+  char nome[48], valor[32];
   int p = perfilReal(perfil), ok = 0;
-  snprintf(nome, sizeof nome, "diario-trakt-p%d.txt", p);
   snprintf(valor, sizeof valor, "%lld\n", cursor);
   pthread_mutex_lock(&trava);
   // Cursor e Diario precisam andar juntos. Se as duas particoes estao
   // incertas, as entradas foram recusadas; avancar aqui as pularia para
   // sempre na proxima importacao.
-  if (dono == donoGeracao &&
-      !(lojas[p].carregado && lojas[p].bloqueado && lojas[p].novoBloqueado))
+  if (donoValido && dono == donoGeracao &&
+      !(lojas[p].carregado && lojas[p].bloqueado && lojas[p].novoBloqueado)) {
+    snprintf(nome, sizeof nome, "diario-trakt-%08x-p%d.txt", donoHash, p);
     ok = dados_gravar(nome, valor);
+  }
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
+int diario_simkl_cursor(int perfil, long long cursor, unsigned dono) {
+  char nome[48], valor[32];
+  int ok = 0;
+  snprintf(valor, sizeof valor, "%lld\n", cursor);
+  pthread_mutex_lock(&trava);
+  if (donoValido && dono == donoGeracao) {
+    snprintf(nome, sizeof nome, "diario-simkl-%08x-p%d.txt", donoHash, perfilReal(perfil));
+    ok = dados_gravar(nome, valor);
+  }
   pthread_mutex_unlock(&trava);
   return ok;
 }
@@ -1428,6 +1592,10 @@ static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
         Ent c = *x;
         int k;
         if (novo <= 0) break;
+        if (L->nuvem == DIARIO_NUVEM_SIM && antes.quando != novo) {
+          registrarDel(L, L->tit[c.tit].id, c.t, c.e, antes.quando);
+          removerDel(L, L->tit[c.tit].id, c.t, c.e, novo);
+        }
         c.quando = novo;
         c.flags &= (unsigned short)~DIARIO_F_DATA_APROX;
         memmove(&L->ent[i], &L->ent[i + 1], sizeof(Ent) * (size_t)(L->n - i - 1));
@@ -1442,6 +1610,7 @@ static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
       }
       case M_APAGAR: {
         Ent c = *x;
+        if (L->nuvem == DIARIO_NUVEM_SIM) registrarDel(L, L->tit[c.tit].id, c.t, c.e, c.quando);
         enfileirar(p, DIARIO_EV_APAGADA, L, &c);
         memmove(&L->ent[i], &L->ent[i + 1], sizeof(Ent) * (size_t)(L->n - i - 1));
         L->n--;
@@ -1458,7 +1627,9 @@ static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
       ok = 1;
     } else if (x) ok = 1;   // ja estava assim
   }
-  pthread_mutex_unlock(&trava);
+  { int sujoDel = L->delSujo;
+    pthread_mutex_unlock(&trava);
+    if (sujoDel) gravarDel(p); }
   return ok;
 }
 
@@ -1478,6 +1649,45 @@ int diario_definir_data(int perfil, const char *id, int t, int e, long long q, l
 }
 int diario_apagar(int perfil, const char *id, int t, int e, long long q) {
   return mexer(perfil, id, t, e, q, M_APAGAR, 0, 0, 0);
+}
+
+int diario_apagar_nuvem(int perfil, const char *idEnt, int t, int e, long long quando, unsigned dono) {
+  int p = perfilReal(perfil), i, ti, ok = 0, sujoDel = 0;
+  char id[DIARIO_ID_MAX];
+  int t2 = 0, e2 = 0;
+  Loja *L;
+  if (!idEnt || !idEnt[0] || quando <= 0) return 0;
+  diario_separar_id(idEnt, id, sizeof id, &t2, &e2);
+  if (!id[0]) return 0;
+  if (!t && !e) { t = t2; e = e2; }
+  pthread_mutex_lock(&trava);
+  if (dono != donoGeracao) { pthread_mutex_unlock(&trava); return 0; }
+  L = carregar(p);
+  if (acharDel(L, id, t, e, quando) >= 0) {
+    removerDel(L, id, t, e, quando);
+    sujoDel = L->delSujo;
+  }
+  ti = acharTit(L, id);
+  if (ti >= 0) {
+    for (i = L->n - 1; i >= 0; i--) {
+      Ent *x = &L->ent[i];
+      if (x->tit != ti || x->t != t || x->e != e || x->quando != quando) continue;
+      if (fonteBloqueada(L, x)) break;
+      {
+        Ent c = *x;
+        enfileirar(p, DIARIO_EV_APAGADA, L, &c);
+        memmove(&L->ent[i], &L->ent[i + 1], sizeof(Ent) * (size_t)(L->n - i - 1));
+        L->n--;
+        recalcularReverCfg(L, c.tit, c.t, c.e, 0);
+        mudou(L);
+        ok = 1;
+      }
+      break;
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  if (sujoDel) gravarDel(p);
+  return ok;
 }
 
 int diario_avaliar(int perfil, const char *idEnt, char tipo, int nota10) {
@@ -1858,7 +2068,7 @@ void diario_nomes_gravar(void);   // diarionomes.c
 void diario_gravar_agora(void) {
   int p;
   esperarFlush();
-  for (p = 1; p < NPERFIS; p++) gravarPerfil(p, 1);
+  for (p = 1; p < NPERFIS; p++) { gravarPerfil(p, 1); gravarDel(p); }
   diario_nomes_gravar();
 }
 
@@ -1907,7 +2117,7 @@ void diario_esquecer(void) {
   pthread_mutex_lock(&trava);
   for (p = 0; p < NPERFIS; p++) {
     unsigned g = lojas[p].geracao;
-    free(lojas[p].ent); free(lojas[p].tit); free(lojas[p].hash);
+    free(lojas[p].ent); free(lojas[p].tit); free(lojas[p].hash); free(lojas[p].del);
     memset(&lojas[p], 0, sizeof lojas[p]);
     lojas[p].geracao = g + 1;   // quem guardou a geracao ve que mudou
   }
@@ -1924,27 +2134,50 @@ int diario_nuvem_estado(int perfil) {
   return v;
 }
 
-void diario_nuvem_definir(int perfil, int estado) {
-  int p = perfilReal(perfil), i;
-  char buf[256], nome[64];
+static void nuvemDefinir(int perfil, int estado, int marcarPendente) {
+  int p = perfilReal(perfil), i, limpaDel = 0;
+  char buf[256], nome[64], delNome[64];
+  unsigned dono;
   size_t k = 0;
   if (estado < 0 || estado > 2) return;
   pthread_mutex_lock(&trava);
   lerNuvem();
-  if (estado == DIARIO_NUVEM_SIM && lojas[p].nuvem != DIARIO_NUVEM_SIM) {
+  if (marcarPendente && estado == DIARIO_NUVEM_SIM && lojas[p].nuvem != DIARIO_NUVEM_SIM) {
     // Ligou agora: o historico inteiro sobe (em lotes, pelo diarionuvem.c).
     Loja *L = carregar(p);
     for (i = 0; i < L->n; i++) L->ent[i].flags |= F_NUVEM;
     if (L->n) mudou(L);
   }
-  if (lojas[p].nuvem != estado) lojas[p].consentPendente = 1;
+  if (estado != DIARIO_NUVEM_SIM) {
+    if (lojas[p].nDel > 0 || lojas[p].nuvem == DIARIO_NUVEM_SIM) limpaDel = 1;
+    lojas[p].nDel = 0;
+    lojas[p].delSujo = 0;
+  }
+  if (!marcarPendente) lojas[p].consentPendente = 0;
+  else if (lojas[p].nuvem != estado) lojas[p].consentPendente = 1;
   lojas[p].nuvem = estado;
-  snprintf(nome, sizeof nome, "diario-nuvem-%08x.txt", donoHash);
+  dono = donoHash;
+  snprintf(nome, sizeof nome, "diario-nuvem-%08x.txt", dono);
+  delNomeArquivo(p, dono, delNome, sizeof delNome);
   buf[0] = 0;
   for (i = 1; i < NPERFIS; i++)
-    if (lojas[i].nuvem) k += (size_t)snprintf(buf + k, sizeof buf - k, "p%d=%d,%d\n", i, lojas[i].nuvem, lojas[i].consentPendente);
+    if (lojas[i].nuvem || lojas[i].consentPendente)
+      k += (size_t)snprintf(buf + k, sizeof buf - k, "p%d=%d,%d\n", i, lojas[i].nuvem, lojas[i].consentPendente);
   pthread_mutex_unlock(&trava);
   dados_gravar(nome, buf);
+  if (limpaDel) {
+    pthread_mutex_lock(&delArqTrava);
+    dados_gravar(delNome, "");
+    pthread_mutex_unlock(&delArqTrava);
+  }
+}
+
+void diario_nuvem_definir(int perfil, int estado) {
+  nuvemDefinir(perfil, estado, 1);
+}
+
+void diario_nuvem_definir_local(int perfil, int estado) {
+  nuvemDefinir(perfil, estado, 0);
 }
 
 int diario_nuvem_consent_pendente(int perfil) {
@@ -1954,11 +2187,19 @@ int diario_nuvem_consent_pendente(int perfil) {
 }
 
 void diario_nuvem_consent_confirmar(int perfil, int estado) {
-  int p = perfilReal(perfil);
+  int p = perfilReal(perfil), i;
+  char buf[256], nome[64];
+  size_t k = 0;
   pthread_mutex_lock(&trava);
+  lerNuvem();
   if (lojas[p].nuvem == estado) lojas[p].consentPendente = 0;
+  snprintf(nome, sizeof nome, "diario-nuvem-%08x.txt", donoHash);
+  buf[0] = 0;
+  for (i = 1; i < NPERFIS; i++)
+    if (lojas[i].nuvem || lojas[i].consentPendente)
+      k += (size_t)snprintf(buf + k, sizeof buf - k, "p%d=%d,%d\n", i, lojas[i].nuvem, lojas[i].consentPendente);
   pthread_mutex_unlock(&trava);
-  diario_nuvem_definir(p, diario_nuvem_estado(p));
+  dados_gravar(nome, buf);
 }
 
 int diario_nuvem_pendentes(int perfil) {
@@ -1967,6 +2208,7 @@ int diario_nuvem_pendentes(int perfil) {
   pthread_mutex_lock(&trava);
   L = carregar(p);
   for (i = 0; i < L->n; i++) if (L->ent[i].flags & F_NUVEM) n++;
+  n += L->nDel;
   pthread_mutex_unlock(&trava);
   return n;
 }
@@ -1984,18 +2226,53 @@ int diario_nuvem_lote(int perfil, DiarioEntrada *v, int max) {
 }
 
 void diario_nuvem_confirmar(int perfil, const DiarioEntrada *v, int n) {
-  int p = perfilReal(perfil), i;
+  int p = perfilReal(perfil), i, limpou = 0;
   Loja *L;
   pthread_mutex_lock(&trava);
   L = carregar(p);
   for (i = 0; i < n; i++) {
     int k = acharEnt(L, v[i].id, v[i].temporada, v[i].episodio, v[i].quando);
-    if (k >= 0) {
+    if (k >= 0 && (L->ent[k].flags & F_NUVEM)) {
       DiarioEntrada atual;
       paraPublica(L, &L->ent[k], &atual);
       // So limpa se nao mudou de novo enquanto subia.
-      if (!memcmp(&atual, &v[i], sizeof atual)) L->ent[k].flags &= (unsigned short)~F_NUVEM;
+      if (!memcmp(&atual, &v[i], sizeof atual)) {
+        L->ent[k].flags &= (unsigned short)~F_NUVEM;
+        limpou = 1;
+      }
     }
   }
+  if (limpou) mudou(L);
   pthread_mutex_unlock(&trava);
+}
+
+int diario_nuvem_apagados(int perfil, DiarioEntrada *v, int max) {
+  int p = perfilReal(perfil), i, n = 0;
+  Loja *L;
+  if (!v || max <= 0) return 0;
+  pthread_mutex_lock(&trava);
+  L = carregar(p);
+  for (i = 0; i < L->nDel && n < max; i++) {
+    DiarioEntrada *d = &v[n++];
+    memset(d, 0, sizeof *d);
+    snprintf(d->id, sizeof d->id, "%s", L->del[i].id);
+    d->temporada = L->del[i].t;
+    d->episodio = L->del[i].e;
+    d->quando = L->del[i].quando;
+    d->tipo = (L->del[i].t || L->del[i].e) ? DIARIO_SERIE : DIARIO_FILME;
+  }
+  pthread_mutex_unlock(&trava);
+  return n;
+}
+
+void diario_nuvem_confirmar_apagados(int perfil, const DiarioEntrada *v, int n) {
+  int p = perfilReal(perfil), i, sujoDel;
+  Loja *L;
+  if (!v || n <= 0) return;
+  pthread_mutex_lock(&trava);
+  L = carregar(p);
+  for (i = 0; i < n; i++) removerDel(L, v[i].id, v[i].temporada, v[i].episodio, v[i].quando);
+  sujoDel = L->delSujo;
+  pthread_mutex_unlock(&trava);
+  if (sujoDel) gravarDel(p);
 }

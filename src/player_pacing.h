@@ -8,6 +8,13 @@ static inline int player_ui_frame(int open, int rects, int others) {
   return open && (rects > 1 || others > (rects == 1 ? 1 : 0));
 }
 
+/* Skip only a repeated bare frame with the same square video hole; rounded or
+ * absent holes have signature zero and must always be presented. */
+static inline int player_skip_present(int open, int ui, int lastBare,
+                                      unsigned hole, unsigned lastHole) {
+  return open && !ui && lastBare && hole && hole == lastHole;
+}
+
 /* Native swaps can follow the video plane's clock. With UI visible, use an
  * unpaced swap and bound the full iteration to 60 Hz, including swap time. */
 static inline unsigned player_frame_wait(int ui, unsigned elapsed) {

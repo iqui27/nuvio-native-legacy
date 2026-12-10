@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "dts/dts_playback.h"
+#include "dts/dts_audio_codec.h"
 #include "dts/dts_engine.h"
 #include "dts/dts_pipeline.h"
 #include "mediaurl.h"
@@ -18,7 +19,7 @@
 static atomic_int pgs_ready;
 #endif
 static pthread_mutex_t fixture = PTHREAD_MUTEX_INITIALIZER;
-static int scenario, opens, loads, creates, destroys, nexts, accepted, feeds, plays, pauses, seeks, flushes, eoses, audio_swaps;
+static int scenario, subtype_title_mode, opens, loads, creates, destroys, nexts, accepted, feeds, plays, pauses, seeks, flushes, eoses, audio_swaps;
 static int last_stream, backpressure_left, pending_serial, bad_retry, last_audio_stream;
 static int resume_requires_reload;
 static double last_seek, last_open_target, last_audio_target;
@@ -31,6 +32,7 @@ static atomic_int refill_info_barrier, refill_info_entered, refill_timestamp;
 static atomic_int recovery_barrier, recovery_entered, refill_decode, freeze_fast_clock;
 static atomic_int change_format, reposition_barrier, reposition_entered;
 static int last_dv, late_dv_fixture;
+static atomic_int last_audio_route_off;
 static const char *expected_url="fixture://movie";
 static int last_p7;
 static int ext_swaps, ext_reject;
@@ -52,7 +54,7 @@ static int64_t fed_audio_pts, fed_video_pts;
 static long fake_wall=100, fake_thread_cpu;
 static void (*native_event)(void *,const char *);
 static void *native_user;
-enum { NORMAL, OPEN_FAIL, BACKPRESSURE, BLOCK_READ, EOF_MODE, MAPPING, MAPPING_BAD, SUBTITLES, CORE_RECOVERY, NO_CORE_FAIL, CPU_BUDGET, DELAYED_ID, PACING, SUSTAINED, SEEK_PREROLL, SEEK_SEGMENT, TIMESTAMP_ONCE, TIMESTAMP_REPEAT, TIMESTAMP_PAUSED, TIMESTAMP_CANCEL, NATIVE_STALL, NATIVE_REPEAT, NATIVE_NO_CLOCK, NATIVE_TRANSIENT, NATIVE_RECOVERY_NO_CLOCK, NATIVE_RECOVERY_UNLOADED, SUB_FLOOD, PGS_REAL, SEAMLESS };
+enum { NORMAL, OPEN_FAIL, BACKPRESSURE, BLOCK_READ, EOF_MODE, MAPPING, MAPPING_BAD, SUBTITLES, CORE_RECOVERY, NO_CORE_FAIL, CPU_BUDGET, DELAYED_ID, PACING, SUSTAINED, SEEK_PREROLL, SEEK_SEGMENT, TIMESTAMP_ONCE, TIMESTAMP_REPEAT, TIMESTAMP_PAUSED, TIMESTAMP_CANCEL, NATIVE_STALL, NATIVE_REPEAT, NATIVE_NO_CLOCK, NATIVE_TRANSIENT, NATIVE_RECOVERY_NO_CLOCK, NATIVE_RECOVERY_UNLOADED, SUB_FLOOD, PGS_REAL, SEAMLESS, DV_STARTUP_NO_DTS, DV_SUBTYPE };
 static atomic_int flush_failure;
 static int timestampScenario(void) { return scenario>=TIMESTAMP_ONCE && scenario<=TIMESTAMP_CANCEL; }
 struct DtsEngine { DtsMediaInfo info; atomic_int cancelled, interrupted; unsigned char packet[98304]; int serial, core, external, follow, automatch; double base; };
@@ -76,7 +78,7 @@ static void emit(const char *json) {
 int dts_engine_available(void) { return 1; }
 void dts_engine_p7_mapping(DtsEngine *e,int on) { (void)e; (void)on; }
 void dts_engine_mp4_test(DtsEngine *e,int on) { (void)e;(void)on; }
-void dts_engine_audio_route(DtsEngine *e,int t,int f,int o) { (void)e;(void)t;(void)f;(void)o; }
+void dts_engine_audio_route(DtsEngine *e,int t,int f,int o) { (void)e;(void)t;(void)f;atomic_store(&last_audio_route_off,o); }
 void dts_engine_allow_p7(DtsEngine *e,int on) { (void)e; (void)on;
  last_p7=on;
 }
@@ -101,6 +103,30 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int stream,
  e->info.tracks[2]=(DtsTrack){.stream_index=4,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"dts");strcpy(e->info.tracks[2].language,"pt");
  e->info.tracks[3]=(DtsTrack){.stream_index=9,.kind=DTS_AUDIO,.channels=2};strcpy(e->info.tracks[3].codec,"dts");strcpy(e->info.tracks[3].language,"ja");
  if(scenario==MAPPING_BAD) { e->info.tracks[4]=e->info.tracks[3];e->info.tracks[4].stream_index=10;e->info.n_tracks=5; }
+ if(scenario==DV_STARTUP_NO_DTS) {
+  e->info.n_tracks=3;
+  e->info.tracks[0]=(DtsTrack){.stream_index=0,.kind=DTS_VIDEO};
+  e->info.tracks[1]=(DtsTrack){.stream_index=1,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[1].codec,"dts");strcpy(e->info.tracks[1].language,"en");
+  e->info.tracks[2]=(DtsTrack){.stream_index=2,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"ac3");strcpy(e->info.tracks[2].language,"en");
+  e->info.audio_stream=stream<0?1:stream;
+  strcpy(e->info.audio_codec,e->info.audio_stream==2?"ac3":"dts");
+ }
+ if(scenario==DV_SUBTYPE) {
+  e->info.tracks[0]=(DtsTrack){.stream_index=0,.kind=DTS_VIDEO};
+  if(subtype_title_mode==4 || subtype_title_mode==6 || subtype_title_mode==7 || subtype_title_mode==10 || subtype_title_mode==14 || subtype_title_mode==16) {
+   e->info.n_tracks=3;
+   e->info.tracks[1]=(DtsTrack){.stream_index=2,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[1].codec,"dts");strcpy(e->info.tracks[1].language,"en");if(subtype_title_mode==6) strcpy(e->info.tracks[1].title,"DTS-HD MA (DTS core 5.1)"); else if(subtype_title_mode==7) strcpy(e->info.tracks[1].title,"DTS-HD 5.1"); else if(subtype_title_mode==10) strcpy(e->info.tracks[1].title,"DTS-HD 5.1 (high bitrate, 24-bit resolution)"); else if(subtype_title_mode==14) strcpy(e->info.tracks[1].title,"English 5.1 (DTS core)"); else if(subtype_title_mode==16) strcpy(e->info.tracks[1].title,"DTS-HD HRA 5.1"); else strcpy(e->info.tracks[1].title,"DTS 5.1");
+   e->info.tracks[2]=(DtsTrack){.stream_index=3,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"ac3");strcpy(e->info.tracks[2].language,"en");
+   e->info.audio_stream=stream<0?2:stream;
+  } else {
+   e->info.n_tracks=4;
+   e->info.tracks[1]=(DtsTrack){.stream_index=1,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[1].codec,"dts");strcpy(e->info.tracks[1].language,"en");if(subtype_title_mode==15) strcpy(e->info.tracks[1].title,"DTS-HD HRA 5.1"); else if(subtype_title_mode==0) strcpy(e->info.tracks[1].title,""); else if(subtype_title_mode==2 || subtype_title_mode==3) strcpy(e->info.tracks[1].title,"English 5.1"); else if(subtype_title_mode==5 || subtype_title_mode==8) strcpy(e->info.tracks[1].title,"DTS 5.1"); else if(subtype_title_mode==9) strcpy(e->info.tracks[1].title,"DTS-HD HRA 5.1"); else if(subtype_title_mode==11) strcpy(e->info.tracks[1].title,"DTS-HD High  Resolution 5.1"); else if(subtype_title_mode==12) strcpy(e->info.tracks[1].title,"DTS 5.1"); else strcpy(e->info.tracks[1].title,"DTS core");
+   e->info.tracks[2]=(DtsTrack){.stream_index=2,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"dts");strcpy(e->info.tracks[2].language,"en");if(subtype_title_mode==15) strcpy(e->info.tracks[2].title,"DTS-HD MA 5.1"); else if(subtype_title_mode==0) strcpy(e->info.tracks[2].title,""); else if(subtype_title_mode==2) strcpy(e->info.tracks[2].title,"English 5.1"); else if(subtype_title_mode==5) strcpy(e->info.tracks[2].title,"DTS 5.1"); else if(subtype_title_mode==8) strcpy(e->info.tracks[2].title,"DTS-HD MA (DTS core 5.1)"); else if(subtype_title_mode==9 || subtype_title_mode==11) strcpy(e->info.tracks[2].title,"DTS 5.1"); else if(subtype_title_mode==12 || subtype_title_mode==13) strcpy(e->info.tracks[2].title,"DTS:X 7.1 (DTS core)"); else strcpy(e->info.tracks[2].title,"DTS-HD MA 5.1");
+   e->info.tracks[3]=(DtsTrack){.stream_index=3,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[3].codec,"ac3");strcpy(e->info.tracks[3].language,"en");
+   e->info.audio_stream=stream<0?1:stream;
+  }
+  strcpy(e->info.audio_codec,"dts");
+ }
  if(scenario==SUBTITLES || scenario==SUB_FLOOD || scenario==PGS_REAL || scenario==SEEK_SEGMENT || timestampScenario()) {
   e->info.tracks[4]=(DtsTrack){.stream_index=20,.kind=DTS_SUBTITLE};strcpy(e->info.tracks[4].codec,"srt");e->info.n_tracks=5;
  }
@@ -379,9 +405,15 @@ static DtsPlaybackStatus wait_status(DtsPlayback *p,int fail,int eof) {
  for(i=0;i<1500;i++) { dts_playback_status(p,&s);if((fail?s.failed:s.prepared) && (!eof || s.eof))return s;nap(); }
  fprintf(stderr,"status prepared=%d failed=%d eof=%d error=%s\n",s.prepared,s.failed,s.eof,s.error);assert(0);return s;
 }
-static DtsPlayback *start(int paused,int stream,const DtsTrack *selected,int ordinal,int total) {
+static DtsPlayback *startx(int paused,int stream,const DtsTrack *selected,int ordinal,int total,int confirmed,int exact) {
  dts_playback_next_p7(!getenv("DV7_OFF"));
- DtsPlayback *p=dts_playback_start("fixture://movie","X-Token: fixture",stream,0,paused,"window",0,selected,ordinal,total);assert(p);return p;
+ DtsPlayback *p=dts_playback_start("fixture://movie","X-Token: fixture",stream,0,paused,"window",0,selected,ordinal,total,confirmed,exact);assert(p);return p;
+}
+static DtsPlayback *startp(int paused,int stream,const DtsTrack *selected,int ordinal,int total,int confirmed) {
+ return startx(paused,stream,selected,ordinal,total,confirmed,0);
+}
+static DtsPlayback *start(int paused,int stream,const DtsTrack *selected,int ordinal,int total) {
+ return startp(paused,stream,selected,ordinal,total,1);
 }
 int main(int argc,char **argv) {
  assert(argc==2);assert(!dts_playback_enabled());DtsPlayback *p;DtsPlaybackStatus s;
@@ -454,14 +486,14 @@ int main(int argc,char **argv) {
    size_t n=lengths[i];memset(url,'a',n);memcpy(url,"https://fixture.invalid/",24);url[n-1]='z';url[n]=0;
    expected_url=url;int before=count(&opens);
    dts_playback_next_dv(dv);
-   p=dts_playback_start(url,"",4,0,1,"window",0,NULL,0,0);assert(p);
+   p=dts_playback_start(url,"",4,0,1,"window",0,NULL,0,0,1,0);assert(p);
    s=wait_status(p,0,0);assert(!s.failed && count(&opens)==before+1);
    assert((s.info.dovi_profile!=0)==dv);dts_playback_close(p);
   }
   int before=count(&creates);memset(url,'b',sizeof url);url[NV_MEDIA_URL_MAX]=0;
-  assert(!dts_playback_start(url,"",4,0,0,"window",0,NULL,0,0));
+  assert(!dts_playback_start(url,"",4,0,0,"window",0,NULL,0,0,1,0));
   url[NV_MEDIA_URL_MAX]='b';url[NV_MEDIA_URL_MAX+1]=0;
-  assert(!dts_playback_start(url,"",4,0,0,"window",0,NULL,0,0));
+  assert(!dts_playback_start(url,"",4,0,0,"window",0,NULL,0,0,1,0));
   assert(count(&creates)==before);
   puts("PASS: full converter URL reaches engine at 1024/4095/4096/8191 bytes; oversize rejected before native creation");return 0;
  }
@@ -841,7 +873,19 @@ int main(int argc,char **argv) {
   s=wait_status(p,scenario==MAPPING_BAD,0);
   if(scenario==MAPPING_BAD)assert(strstr(s.error,"safely identify"));else assert(last_stream==9);
   dts_playback_close(p);
- } else if(!strcmp(argv[1],"audio")) {
+ } else if(!strcmp(argv[1],"nometadata")) {
+  /* Without language and codec, channels alone are not identity: the AAC row
+   * is not feedable, but that must not make the only feedable same-channel
+   * DTS row (another language) win by elimination. */
+  DtsTrack selected={.kind=DTS_AUDIO,.channels=2};
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+  p=startp(0,-1,&selected,0,3,0);s=wait_status(p,1,0);
+  assert(strstr(s.error,"safely identify"));dts_playback_close(p);
+  strcpy(selected.codec,"unknown");
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+  p=startp(0,-1,&selected,0,3,0);s=wait_status(p,1,0);
+  assert(strstr(s.error,"safely identify"));dts_playback_close(p);
+} else if(!strcmp(argv[1],"audio")) {
   p=start(0,4,NULL,0,0);wait_status(p,0,0);dts_playback_audio(p,9);wait_count(&loads,2);s=wait_status(p,0,0);assert(!s.failed);assert(last_stream==9);assert(count(&creates)==2);dts_playback_close(p);
  } else if(!strcmp(argv[1],"audioerror") || !strcmp(argv[1],"eoferror")) {
   scenario=!strcmp(argv[1],"eoferror")?EOF_MODE:NORMAL;
@@ -940,7 +984,7 @@ int main(int argc,char **argv) {
   stall_tick_ns=INT64_C(500000000);
   atomic_store(&stall_wall_ns,INT64_C(100000000000));
   dts_playback_next_dv(1);
-  p=dts_playback_start("fixture://movie","",9,100,0,"window",0,NULL,0,0);
+  p=dts_playback_start("fixture://movie","",9,100,0,"window",0,NULL,0,0,1,0);
   assert(p);
   wait_count(&loads,3);
   wait_count(&accepted,12); /* two automatic loads, each after four packets */
@@ -1045,6 +1089,135 @@ int main(int argc,char **argv) {
   pthread_mutex_lock(&fixture);assert(fed_audio_pts>INT64_C(32152000000));assert(fed_video_pts>INT64_C(32152000000));pthread_mutex_unlock(&fixture);
   atomic_store(&stall_transport,0);atomic_store(&release_transport,1);wait_count(&accepted,760);
   dts_playback_status(p,&s);assert(!s.failed && count(&plays)==1);dts_playback_close(p);
+ } else if(!strcmp(argv[1],"dv-startup-no-dts")) {
+  scenario=DV_STARTUP_NO_DTS;
+  // 1. NV_DTS_ROUTE_NO_STARTUP blocks automatic DTS startup without blocking manual DV DTS switches.
+  DtsTrack dts_sel={.kind=DTS_AUDIO,.channels=6};strcpy(dts_sel.language,"en");strcpy(dts_sel.codec,"dts");
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,NV_DTS_ROUTE_NO_STARTUP);
+  p=start(0,-1,&dts_sel,0,2);s=wait_status(p,1,0);assert(strstr(s.error,"safely identify"));
+  assert(atomic_load(&last_audio_route_off)==0 && count(&loads)==0);dts_playback_close(p);
+  // 2. Empty selected.codec with ambiguous [en dts, en ac3] fails safely instead of guessing AC-3.
+  DtsTrack amb_sel={.kind=DTS_AUDIO,.channels=6};strcpy(amb_sel.language,"en");
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,NV_DTS_ROUTE_NO_STARTUP);
+  p=start(0,-1,&amb_sel,0,1);s=wait_status(p,1,0);assert(strstr(s.error,"safely identify"));
+  assert(count(&loads)==0);dts_playback_close(p);
+  // 3. Startup on AC-3 succeeds and manual switch to DTS works inside the active DV session.
+  DtsTrack ac3_sel={.kind=DTS_AUDIO,.channels=6};strcpy(ac3_sel.language,"en");strcpy(ac3_sel.codec,"ac3");
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,NV_DTS_ROUTE_NO_STARTUP);
+  p=start(0,-1,&ac3_sel,1,2);s=wait_status(p,0,0);assert(!s.failed && last_stream==2);
+  assert(atomic_load(&last_audio_route_off)==0);
+  dts_playback_audio(p,1);wait_count(&loads,2);s=wait_status(p,0,0);
+  assert(!s.failed && s.info.audio_stream==1 && last_stream==1);dts_playback_close(p);
+  // 4. Original + EDID+: NV_DTS_ROUTE_NATIVE still starts on DTS untouched.
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,NV_DTS_ROUTE_NATIVE);
+  p=start(0,-1,&dts_sel,0,2);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==1);
+  assert(atomic_load(&last_audio_route_off)==NV_DTS_ROUTE_NATIVE);dts_playback_close(p);
+ } else if(!strcmp(argv[1],"hd-umbrella")) {
+  scenario=DV_SUBTYPE;
+  /* A TV's plain DTS-HD label is the umbrella. With explicit HRA and Master
+   * Audio rows it does not identify either one: no positional guess. */
+  subtype_title_mode=15;
+  DtsTrack sel={.kind=DTS_AUDIO,.channels=6};strcpy(sel.codec,"dts-hd");
+  dts_playback_next_dv(0);dts_playback_next_audio_route(0,0,0);
+  p=startp(0,-1,&sel,1,3,0);s=wait_status(p,1,0);
+  assert(strstr(s.error,"safely identify"));dts_playback_close(p);
+  strcpy(sel.language,"en");
+  dts_playback_next_dv(0);dts_playback_next_audio_route(0,0,0);
+  p=startp(0,-1,&sel,1,3,0);s=wait_status(p,1,0);
+  assert(strstr(s.error,"safely identify"));dts_playback_close(p);
+  /* The same umbrella accepts a single compatible row, whether it is HRA or
+   * Master Audio. */
+  sel.language[0]=0;
+  subtype_title_mode=16;
+  dts_playback_next_dv(0);dts_playback_next_audio_route(0,0,0);
+  p=startp(0,-1,&sel,0,2,0);s=wait_status(p,0,0);
+  assert(!s.failed && s.info.audio_stream==2);dts_playback_close(p);
+  subtype_title_mode=6;
+  dts_playback_next_dv(0);dts_playback_next_audio_route(0,0,0);
+  p=startp(0,-1,&sel,0,2,0);s=wait_status(p,0,0);
+  assert(!s.failed && s.info.audio_stream==2);dts_playback_close(p);
+  /* Strict non-MA scanned evidence remains strict: HRA wins over MA even
+   * when a count mismatch forces metadata reidentification. */
+  subtype_title_mode=15;
+  dts_playback_next_dv(0);dts_playback_next_audio_route(0,0,0);
+  p=startx(0,-1,&sel,0,2,1,1);s=wait_status(p,0,0);
+  assert(!s.failed && s.info.audio_stream==1);dts_playback_close(p);
+  /* A confirmed ordinal also preserves the identified MA row under the same
+   * generic umbrella label. */
+  dts_playback_next_dv(0);dts_playback_next_audio_route(0,0,0);
+  p=startp(0,-1,&sel,1,3,1);s=wait_status(p,0,0);
+  assert(!s.failed && s.info.audio_stream==2 && last_stream==2);dts_playback_close(p);
+  subtype_title_mode=0;
+ } else if(!strcmp(argv[1],"dv-subtype")) {
+  scenario=DV_SUBTYPE;subtype_title_mode=1;
+  /* The exact MKV subtype is explicit: metadata matching chooses only the
+   * DTS-HD MA row even though FFmpeg reports both DTS variants as "dts". */
+  DtsTrack sel={.kind=DTS_AUDIO,.channels=6};strcpy(sel.language,"en");strcpy(sel.codec,"A_DTS/LOSSLESS");
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+  p=start(0,-1,&sel,0,1);s=wait_status(p,0,0);
+  assert(!s.failed && s.info.audio_stream==2 && last_stream==2);dts_playback_close(p);
+  /* The same rows with a generic DTS label are real ambiguity: no guess. */
+  strcpy(sel.codec,"dts");
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+  p=start(0,-1,&sel,0,1);s=wait_status(p,1,0);assert(strstr(s.error,"safely identify"));dts_playback_close(p);
+  /* Titles are only corroborating evidence. If they are absent, uninformative,
+   * or one row remains indistinct, the exact subtype must not be inferred. */
+  strcpy(sel.codec,"A_DTS/LOSSLESS");
+  int ambiguous_title_modes[] = {0, 2, 3, 5, 8};
+  for(size_t tm=0;tm<sizeof ambiguous_title_modes/sizeof ambiguous_title_modes[0];tm++) {
+   subtype_title_mode=ambiguous_title_modes[tm];
+   dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+   p=start(0,-1,&sel,0,1);s=wait_status(p,1,0);assert(strstr(s.error,"safely identify"));dts_playback_close(p);
+  }
+  /* A generic title such as "DTS 5.1" does not disprove the explicit subtype:
+   * with a single DTS-HD candidate it remains non-discriminating, not a veto. */
+  int single_title_modes[] = {4, 6, 7, 10};
+  for(size_t tm=0;tm<sizeof single_title_modes/sizeof single_title_modes[0];tm++) {
+   subtype_title_mode=single_title_modes[tm];
+   dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+   p=start(0,-1,&sel,0,1);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==2);dts_playback_close(p);
+  }
+  /* HRA is a precise different subtype, not a broad DTS-HD label: it must not
+   * compete with the remaining Master Audio candidate. */
+  int hra_title_modes[] = {9, 11};
+  for(size_t tm=0;tm<sizeof hra_title_modes/sizeof hra_title_modes[0];tm++) {
+   subtype_title_mode=hra_title_modes[tm];
+   dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+   p=start(0,-1,&sel,0,1);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==2);dts_playback_close(p);
+  }
+  /* DTS:X is Master Audio evidence inside the title itself; a parenthetical
+   * core note must not veto it. A generic concurrent DTS row remains real
+   * ambiguity, while a core-titled row can be excluded without guessing. */
+  subtype_title_mode=12;
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+  p=start(0,-1,&sel,0,1);s=wait_status(p,1,0);assert(strstr(s.error,"safely identify"));dts_playback_close(p);
+  subtype_title_mode=13;
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+  p=start(0,-1,&sel,0,1);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==2);dts_playback_close(p);
+  /* A position taken from the TV list is not MKV provenance, even when the
+   * counts match: metadata must reidentify the Master Audio row instead of
+   * accepting the core-titled row at that position. */
+  subtype_title_mode=1;
+  strcpy(sel.codec,"dts-hd ma");
+  dts_playback_next_dv(0);dts_playback_next_audio_route(0,0,0);
+  p=startp(0,-1,&sel,0,3,0);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==2 && last_stream==2);dts_playback_close(p);
+  /* The unconfirmed-position control remains fail-closed when the generic
+   * label or absent titles leave multiple DTS rows indistinguishable. */
+  subtype_title_mode=1;
+  strcpy(sel.codec,"dts");
+  dts_playback_next_dv(0);dts_playback_next_audio_route(0,0,0);
+  p=startp(0,-1,&sel,0,3,0);s=wait_status(p,1,0);assert(strstr(s.error,"safely identify"));dts_playback_close(p);
+  subtype_title_mode=0;
+  strcpy(sel.codec,"dts-hd ma");
+  dts_playback_next_dv(0);dts_playback_next_audio_route(0,0,0);
+  p=startp(0,-1,&sel,0,3,0);s=wait_status(p,1,0);assert(strstr(s.error,"safely identify"));dts_playback_close(p);
+  /* The same weak core note must not veto frame-proven non-MA DTS-HD when the
+   * ordinal is confirmed in the file. */
+  subtype_title_mode=14;
+  strcpy(sel.codec,"dts-hd");
+  dts_playback_next_dv(1);dts_playback_next_audio_route(0,0,0);
+  p=startx(0,-1,&sel,0,2,1,1);s=wait_status(p,0,0);assert(!s.failed && s.info.audio_stream==2);dts_playback_close(p);
+  subtype_title_mode=0;
  } else assert(0);
  assert(count(&creates)==count(&destroys));printf("DTS playback %s passed\n",argv[1]);return 0;
 }

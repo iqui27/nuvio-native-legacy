@@ -17,6 +17,9 @@ void diariofontes_player_saiu(double posSeg, double durSeg, int concluiu);
 void diariofontes_passo(void);
 // Um titulo apareceu na tela (pagina do titulo): guarda nome e capa.
 void diariofontes_nome(const CatItem *ci);
+// Marcacao manual como assistido na TV (seguro de chamar na UI).
+void diariofontes_marcar_manual(const char *id, const char *tipo, int t, int e,
+                                const char *titulo, int ano, const char *poster);
 // "2022 · 3 temporadas" -> 2022; 0 se nao comeca com ano.
 int  diariofontes_ano(const char *meta);
 #endif
