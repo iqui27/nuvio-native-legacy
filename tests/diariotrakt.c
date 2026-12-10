@@ -130,6 +130,25 @@ int main(void) {
   fio(vt);
   assert(diario_n(1) == 5 && cursorWrites == 1);
   assert(notasN == 0);                              // sem pedido do Farol, sem /sync/ratings
+  // Diario sem capacidade segura: o lote devolve erro e o cursor nao avanca,
+  // para a mesma janela ser relida quando houver espaco/destino.
+  { static DiarioEntrada cheio[DIARIO_MAX];
+    diario_dono("account-full");
+    for (int i = 0; i < DIARIO_MAX; i++) {
+      char id[32]; snprintf(id, sizeof id, "tt66%05d", i);
+      memset(&cheio[i], 0, sizeof cheio[i]);
+      snprintf(cheio[i].id, sizeof cheio[i].id, "%s", id);
+      cheio[i].tipo = 'm'; cheio[i].origem = 'p'; cheio[i].quando = 1790000000LL + i;
+      cheio[i].hora = -1;
+    }
+    assert(diario_adicionar_lote(1, cheio, DIARIO_MAX) == DIARIO_MAX);
+    requests = cursorWrites = 0;
+    vt = calloc(1, sizeof *vt);
+    vt->perfil = 1; vt->dono = diario_dono_geracao();
+    fio(vt);
+    assert(diario_n(1) == DIARIO_MAX);
+    assert(cursorWrites == 0);
+  }
   // Farol pede as notas: uma leitura de /sync/ratings, entregue ao perfil certo.
   farolQuer = 1;
   diario_dono("account-c");

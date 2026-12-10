@@ -30,6 +30,7 @@
 
 // Bit so de memoria: entrada mudou e ainda nao subiu ao cofre.
 #define F_NUVEM 0x8000
+#define ADICIONAR_SEM_DESTINO (-2)   // interno: destino incerto/cheio, nao entrada invalida
 
 // Particao de memoria/disco: entradas criadas enquanto o principal esta ilegivel
 // ficam na lateral. As duas particoes sao disjuntas; nunca ha copia espelho.
@@ -1203,7 +1204,7 @@ static int inserirEnt(Loja *L, const Ent *x) {
   if (L->n == L->cap) {
     int cap = L->cap ? L->cap * 2 : 256;
     Ent *v;
-    if (cap > DIARIO_MAX + 1) cap = DIARIO_MAX + 1;
+    if (cap > DIARIO_MAX) cap = DIARIO_MAX;
     if (cap <= L->n) return -1;
     v = realloc(L->ent, sizeof(Ent) * (size_t)cap);
     if (!v) return -1;
@@ -1215,14 +1216,6 @@ static int inserirEnt(Loja *L, const Ent *x) {
   L->ent[i] = *x;
   L->n++;
   return i;
-}
-
-static void aplicarTeto(Loja *L) {
-  if (L->n > DIARIO_MAX) {
-    int sobra = L->n - DIARIO_MAX;
-    memmove(L->ent, L->ent + sobra, sizeof(Ent) * (size_t)DIARIO_MAX);
-    L->n = DIARIO_MAX;
-  }
 }
 
 // Funde `x` em `y` (y ja existe). Devolve 1 se algo mudou em y.
@@ -1293,7 +1286,7 @@ static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar,
   // Quando a particao de destino tambem esta incerta, nao existe gravacao
   // segura possivel neste formato. Recusar e melhor do que aceitar uma
   // entrada que morreria apenas em memoria.
-  if (fonteBloqueada(L, &x)) return -1;
+  if (fonteBloqueada(L, &x)) return ADICIONAR_SEM_DESTINO;
   if (x.fonte == FONTE_LATERAL) L->temNovo = 1;
   // So a janela de +-6 h importa: busca binaria ate o comeco dela.
   lo = 0; hi = L->n;
@@ -1322,9 +1315,8 @@ static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar,
       return 0;
     }
   }
-  if (inserirEnt(L, &x) < 0) return -1;
+  if (inserirEnt(L, &x) < 0) return ADICIONAR_SEM_DESTINO;
   if (!lote) recalcularRever(L, x.tit, x.t, x.e);
-  aplicarTeto(L);
   mudou(L);
   if (avisar) {
     int k = acharEnt(L, L->tit[x.tit].id, x.t, x.e, x.quando);
@@ -1347,7 +1339,7 @@ int diario_adicionar(int perfil, const DiarioEntrada *e) {
   pthread_mutex_lock(&trava);
   r = adicionarSemTrava(p, carregar(p), e, 1, 0, 1);
   pthread_mutex_unlock(&trava);
-  return r;
+  return r == ADICIONAR_SEM_DESTINO ? -1 : r;
 }
 
 int diario_adicionar_lote(int perfil, const DiarioEntrada *v, int n) {
@@ -1355,7 +1347,7 @@ int diario_adicionar_lote(int perfil, const DiarioEntrada *v, int n) {
 }
 
 static int adicionarLoteInterno(int perfil, const DiarioEntrada *v, int n, unsigned dono, int marcarNuvem) {
-  int p = perfilReal(perfil), i, novas = 0;
+  int p = perfilReal(perfil), i, novas = 0, erro = 0;
   unsigned g;
   Loja *L;
   if (!v || n <= 0) return 0;
@@ -1363,10 +1355,16 @@ static int adicionarLoteInterno(int perfil, const DiarioEntrada *v, int n, unsig
   if (dono != donoGeracao) { pthread_mutex_unlock(&trava); return 0; }
   L = carregar(p);
   g = L->geracao;
-  for (i = 0; i < n; i++) if (adicionarSemTrava(p, L, &v[i], 0, 1, marcarNuvem) > 0) novas++;
+  for (i = 0; i < n; i++) {
+    int r = adicionarSemTrava(p, L, &v[i], 0, 1, marcarNuvem);
+    if (r > 0) novas++;
+    else if (r == ADICIONAR_SEM_DESTINO) erro = 1;
+  }
   if (L->geracao != g) { recalcularReverTudo(L, marcarNuvem); recarregarPend[p] = 1; }
   pthread_mutex_unlock(&trava);
-  return novas;
+  // Duplicata fundida nao e erro; recusa de gravacao segura sim. O importador
+  // precisa desse sinal para nao transformar itens nao persistidos em cursor.
+  return erro ? -1 : novas;
 }
 
 int diario_adicionar_lote_se_dono(int perfil, const DiarioEntrada *v, int n, unsigned dono) {
@@ -1380,11 +1378,16 @@ int diario_adicionar_lote_nuvem(int perfil, const DiarioEntrada *v, int n, unsig
 
 int diario_trakt_cursor(int perfil, long long cursor, unsigned dono) {
   char nome[40], valor[32];
-  int ok = 0;
-  snprintf(nome, sizeof nome, "diario-trakt-p%d.txt", perfilReal(perfil));
+  int p = perfilReal(perfil), ok = 0;
+  snprintf(nome, sizeof nome, "diario-trakt-p%d.txt", p);
   snprintf(valor, sizeof valor, "%lld\n", cursor);
   pthread_mutex_lock(&trava);
-  if (dono == donoGeracao) ok = dados_gravar(nome, valor);
+  // Cursor e Diario precisam andar juntos. Se as duas particoes estao
+  // incertas, as entradas foram recusadas; avancar aqui as pularia para
+  // sempre na proxima importacao.
+  if (dono == donoGeracao &&
+      !(lojas[p].carregado && lojas[p].bloqueado && lojas[p].novoBloqueado))
+    ok = dados_gravar(nome, valor);
   pthread_mutex_unlock(&trava);
   return ok;
 }
@@ -1401,6 +1404,10 @@ static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
   if (!t && !e) { t = t2; e = e2; }
   pthread_mutex_lock(&trava);
   L = carregar(p);
+  // Enquanto uma gemea lateral ainda nao saiu do disco, uma edicao no
+  // principal poderia ser revertida por essa copia se a limpeza falhasse no
+  // meio. Recusar devolve 0 ao chamador: nada finge ter sido salvo.
+  if (L->dedupePend) { pthread_mutex_unlock(&trava); return 0; }
   i = acharEnt(L, id, t, e, quando);
   if (i >= 0 && fonteBloqueada(L, &L->ent[i])) i = -1;
   if (i >= 0) {
@@ -1481,6 +1488,7 @@ int diario_avaliar(int perfil, const char *idEnt, char tipo, int nota10) {
   if (!id[0]) return 0;
   pthread_mutex_lock(&trava);
   L = carregar(p);
+  if (L->dedupePend) { pthread_mutex_unlock(&trava); return 0; }
   ti = acharTit(L, id);
   if (ti >= 0) {
     // Preferencia: a vez de nivel de titulo mais recente; senao a mais recente

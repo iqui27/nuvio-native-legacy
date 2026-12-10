@@ -21,6 +21,7 @@ static char pasta[256];
 static int perfilAtivo = 1;
 static int falharGravacao;
 static int falharPrincipal;
+static int falharLateral;
 static int falharLeituraPrincipal;
 static int falharLeituraNovo;
 int perfis_ativo(void) { return perfilAtivo; }
@@ -29,7 +30,8 @@ static void caminho(const char *nome, char out[512]) { snprintf(out, 512, "%s/%s
 int dados_gravar(const char *nome, const char *conteudo) {
   char c[512]; FILE *f;
   if (falharGravacao ||
-      (falharPrincipal && strstr(nome, "diario-u") && !strstr(nome, "-novo"))) return 0;
+      (falharPrincipal && strstr(nome, "diario-u") && !strstr(nome, "-novo")) ||
+      (falharLateral && strstr(nome, "-novo"))) return 0;
   caminho(nome, c); f = fopen(c, "wb");
   if (!f) return 0;
   fputs(conteudo ? conteudo : "", f);
@@ -402,15 +404,111 @@ int main(void) {
     confere("continuidade forte foi gravada para o NUL", arqExiste(novo7), 1);
   }
 
-  printf("\nas duas particoes ilegiveis recusam entrada sem gravacao segura:\n");
-  { entrar("semdestino-a", 9);
+  printf("\nas duas particoes ilegiveis recusam entrada e importacao:\n");
+  { entrar("semdestino-a", 8);
     falharLeituraPrincipal = 1;
     falharLeituraNovo = 1;
-    confere("erro nos dois arquivos deixa perfil vazio", diario_n(9), 0);
+    confere("erro nos dois arquivos deixa perfil vazio", diario_n(8), 0);
     e = ent("tt9900009", T0 + 500);
-    confere("entrada sem particao gravavel e recusada", diario_adicionar(9, &e), -1);
+    confere("entrada sem particao gravavel e recusada", diario_adicionar(8, &e), -1);
+    confere("lote sem particao gravavel devolve erro", diario_adicionar_lote(8, &e, 1), -1);
+    confere("cursor Trakt nao avanca sem particao gravavel", diario_trakt_cursor(8, T0 + 501, diario_dono_geracao()), 0);
+    confere("cursor Trakt recusado nao foi gravado", arqExiste("diario-trakt-p8.txt"), 0);
     falharLeituraPrincipal = 0;
     falharLeituraNovo = 0;
+  }
+
+  printf("\nedicao so e confirmada depois da limpeza da gemea:\n");
+  { char nomeP[96], nomeL[96];
+    entrar("reconcilia-a", 8);
+    nomeDono("reconcilia-a", 8, nomeP, sizeof nomeP);
+    nomeNovoDono("reconcilia-a", 8, nomeL, sizeof nomeL);
+    e = ent("tt9820001", T0 + 700);
+    e.nota10 = 7;
+    confere("base da reconciliacao entra no principal", diario_adicionar(8, &e), 1);
+    diario_gravar_agora();
+
+    entrar("reconcilia-b", 8);
+    entrar("reconcilia-a", 8);
+    falharLeituraPrincipal = 1;
+    confere("principal fora esconde base da reconciliacao", diario_n(8), 0);
+    e = ent("tt9820001", T0 + 700);
+    e.origem = DIARIO_ORIG_TRAKT;
+    e.nota10 = 7;
+    confere("reimportacao gemea entra na lateral", diario_adicionar(8, &e), 1);
+    diario_gravar_agora();
+    falharLeituraPrincipal = 0;
+
+    entrar("reconcilia-b", 8);
+    entrar("reconcilia-a", 8);
+    confere("principal retorna com gemea reconciliada", entradaPublica(8, "tt9820001", T0 + 700, NULL), 1);
+    confere("edicao durante limpeza pendente e recusada", diario_definir_nota(8, "tt9820001", 0, 0, T0 + 700, 9), 0);
+    diario_gravar_agora();
+    confere("edicao apos limpeza confirmada e aceita", diario_definir_nota(8, "tt9820001", 0, 0, T0 + 700, 9), 1);
+    falharLateral = 1;
+    diario_gravar_agora();
+    falharLateral = 0;
+
+    entrar("reconcilia-b", 8);
+    entrar("reconcilia-a", 8);
+    { DiarioEntrada pub;
+      confere("entrada reconciliada sobrevive a falha da lateral", entradaPublica(8, "tt9820001", T0 + 700, &pub), 1);
+      confere("nota confirmada nao volta apos reinicio", pub.nota10, 9); }
+    (void)nomeP; (void)nomeL;
+  }
+
+  printf("\nteto de 20 mil preserva historico e recusa excesso:\n");
+  { static DiarioEntrada muitos[DIARIO_MAX];
+    int i;
+    DiarioEntrada primeira;
+    entrar("teto-a", 8);
+    for (i = 0; i < DIARIO_MAX; i++) {
+      char id[32];
+      snprintf(id, sizeof id, "tt88%05d", i);
+      muitos[i] = ent(id, T0 + 1000 + i);
+    }
+    confere("lote no teto entra inteiro", diario_adicionar_lote(8, muitos, DIARIO_MAX), DIARIO_MAX);
+    confere("diario no teto mostra 20 mil", diario_n(8), DIARIO_MAX);
+    e = ent("tt8899999", T0 + 99999);
+    confere("entrada acima do teto e recusada", diario_adicionar(8, &e), -1);
+    confere("lote acima do teto devolve erro", diario_adicionar_lote(8, &e, 1), -1);
+    confere("teto continua em 20 mil sem descarte", diario_n(8), DIARIO_MAX);
+    confere("primeira entrada continua visivel", diario_entrada(8, 0, &primeira) && !strcmp(primeira.id, "tt8800000"), 1);
+    confere("edicao de entrada existente no teto ainda responde", diario_definir_nota(8, "tt8800000", 0, 0, T0 + 1000, 8), 1);
+    diario_gravar_agora();
+
+    // Com principal fora, uma lateral com uma entrada nova e uma gemea leva o
+    // conjunto a 20.001. Ao voltar, os arquivos ficam preservados e o perfil
+    // mostra apenas as 20 mil mais recentes, sem fingir edicao/escrita segura.
+    entrar("teto-b", 8);
+    entrar("teto-a", 8);
+    falharLeituraPrincipal = 1;
+    confere("principal cheio fora esconde teto temporariamente", diario_n(8), 0);
+    e = ent("tt8800000", T0 + 1000);
+    e.origem = DIARIO_ORIG_TRAKT;
+    confere("gemea de perfil cheio entra na lateral", diario_adicionar(8, &e), 1);
+    e = ent("tt8900001", T0 + 100000);
+    confere("entrada lateral acima do conjunto entra temporariamente", diario_adicionar(8, &e), 1);
+    diario_gravar_agora();
+    falharLeituraPrincipal = 0;
+
+    entrar("teto-b", 8);
+    entrar("teto-a", 8);
+    { char *antP = NULL, *antL = NULL;
+      char nomeP[96], nomeL[96];
+      nomeDono("teto-a", 8, nomeP, sizeof nomeP);
+      nomeNovoDono("teto-a", 8, nomeL, sizeof nomeL);
+      antP = dados_ler(nomeP); antL = dados_ler(nomeL);
+      confere("conjunto acima do teto mostra so 20 mil", diario_n(8), DIARIO_MAX);
+      e = ent("tt8900002", T0 + 100001);
+      confere("entrada nova acima do conjunto e recusada", diario_adicionar(8, &e), -1);
+      confere("edicao acima do conjunto e recusada", diario_definir_nota(8, "tt8800001", 0, 0, T0 + 1001, 8), 0);
+      diario_gravar_agora();
+      { char *depP = dados_ler(nomeP), *depL = dados_ler(nomeL);
+        confere("principal acima do teto ficou intacto", depP && antP && !strcmp(depP, antP), 1);
+        confere("lateral acima do teto ficou intacta", depL && antL && !strcmp(depL, antL), 1);
+        free(depP); free(depL); }
+      free(antP); free(antL); }
   }
 
   printf("\nrewatch feito na lateral volta marcado depois do principal retornar:\n");
@@ -441,8 +539,8 @@ int main(void) {
   printf("\nlinha final sem LF na lateral e truncamento incerto:\n");
   { char nomeLat[96], linha[640];
     int n;
-    entrar("trunc-a", 10);
-    nomeNovoDono("trunc-a", 10, nomeLat, sizeof nomeLat);
+    entrar("trunc-a", 6);
+    nomeNovoDono("trunc-a", 6, nomeLat, sizeof nomeLat);
     hexConta("trunc-a", contaHex, sizeof contaHex);
     n = snprintf(linha, sizeof linha,
       "# nuvio diario v1 dono=%s\n"
@@ -450,10 +548,10 @@ int main(void) {
       contaHex, T0 + 600);
     confere("prepara lateral com linha valida sem LF final", n > 0 && dados_gravar(nomeLat, linha), 1);
     antes = dados_ler(nomeLat);
-    perfilAtivo = 10;
-    confere("linha sem LF nao entra como lateral valida", diario_por_titulo(10, "tt9910010", NULL, 0), 0);
+    perfilAtivo = 6;
+    confere("linha sem LF nao entra como lateral valida", diario_por_titulo(6, "tt9910010", NULL, 0), 0);
     e = ent("tt9910011", T0 + 601);
-    confere("entrada nova usa principal com lateral incerta preservada", diario_adicionar(10, &e), 1);
+    confere("entrada nova usa principal com lateral incerta preservada", diario_adicionar(6, &e), 1);
     diario_gravar_agora();
     { char *depois = dados_ler(nomeLat);
       confere("lateral truncada ficou byte a byte intacta", depois && antes && !strcmp(depois, antes), 1);

@@ -236,16 +236,28 @@ static void *fio(void *u) {
   char aut[400], chave[160], url[320], inicio[40];
   DiarioEntrada *v = calloc(LOTE_TRAKT, sizeof *v);
   long long novo = vt->cursor;
-  int pag, n, total = 0;
+  int pag, n, total = 0, falha = 0;
   if (!v || vt->dono != diario_dono_geracao() || !trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave)) goto fim;
   // 1. Completude: so na primeira volta (sem cursor). Depois o historico basta.
   if (!vt->cursor) {
     char *c = rede_baixar_com("https://api.trakt.tv/sync/watched/movies", 30, cab);
     if (vt->dono != diario_dono_geracao()) { free(c); goto fim; }
-    if (c) { n = diariotrakt_ler_vistos(c, 0, v, LOTE_TRAKT); free(c); if (n > 0) total += diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono); }
+    if (c) {
+      n = diariotrakt_ler_vistos(c, 0, v, LOTE_TRAKT); free(c);
+      if (n > 0) {
+        int r = diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono);
+        if (r < 0) falha = 1; else total += r;
+      }
+    }
     c = rede_baixar_com("https://api.trakt.tv/sync/watched/shows", 45, cab);
     if (vt->dono != diario_dono_geracao()) { free(c); goto fim; }
-    if (c) { n = diariotrakt_ler_vistos(c, 1, v, LOTE_TRAKT); free(c); if (n > 0) total += diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono); }
+    if (c) {
+      n = diariotrakt_ler_vistos(c, 1, v, LOTE_TRAKT); free(c);
+      if (n > 0) {
+        int r = diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono);
+        if (r < 0) falha = 1; else total += r;
+      }
+    }
   }
   // 2/3. Historico: do 1 de janeiro (primeira volta) ou do cursor.
   { long long desde = vt->cursor;
@@ -269,9 +281,12 @@ static void *fio(void *u) {
     if (!c) break;
     n = diariotrakt_ler_historico(c, v, LOTE_TRAKT, &mais);
     free(c);
-    if (n > 0) total += diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono);
+    if (n > 0) {
+      int r = diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono);
+      if (r < 0) falha = 1; else total += r;
+    }
     if (mais > novo) novo = mais;
-    if (n < 100) break;
+    if (falha || n < 100) break;
   }
   // 4. Notas antigas: UMA leitura de /sync/ratings por conta, aqui no fio do
   // Trakt — nunca no da UI (issue 43, PLANO-GOSTO 1.3). A marca so grava
@@ -319,8 +334,13 @@ static void *fio(void *u) {
     if (c) { farolsinal_trakt_notas(vt->perfil, c); free(c); }
   }
   if (vt->dono != diario_dono_geracao()) goto fim;
-  if (novo > vt->cursor) diario_trakt_cursor(vt->perfil, novo, vt->dono);
-  else if (!vt->cursor) diario_trakt_cursor(vt->perfil, (long long)time(NULL) - 86400, vt->dono);
+  // Cursor so avanca quando todos os lotes desta volta foram aceitos. Se
+  // algum item ficou de fora por falta de gravacao segura, a proxima volta
+  // precisa reler a mesma janela em vez de pular atividade.
+  if (!falha) {
+    if (novo > vt->cursor) diario_trakt_cursor(vt->perfil, novo, vt->dono);
+    else if (!vt->cursor) diario_trakt_cursor(vt->perfil, (long long)time(NULL) - 86400, vt->dono);
+  }
   printf("[diariotrakt] perfil %d: %d novas\n", vt->perfil, total);
   fflush(stdout);
 fim:
