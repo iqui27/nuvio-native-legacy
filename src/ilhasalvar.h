@@ -16,8 +16,8 @@
 // ha categoria, pasta nem modo de exibir que se escolha ao salvar. O "como" que
 // existe de verdade e o destino, e ele e esta pergunta.
 //
-// A marca e salvar-perguntado.txt (e salvar-pendente.txt enquanto a pergunta
-// ainda aguarda resposta apos reiniciar). Quem ja respondeu o explicador
+// A marca e salvar-perguntado.txt (e salvar-pendente.txt, que guarda perfil,
+// ID e tipo dos titulos pendentes ate a escolha do destino). Quem ja respondeu
 // antigo (salvos-intro.txt) ou ja tem titulos salvos sem pendencia nao e
 // perguntado de novo.
 #ifndef NV_ILHASALVAR_H

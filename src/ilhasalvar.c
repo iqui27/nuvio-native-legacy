@@ -19,8 +19,22 @@
 #define ARQ_PENDENTE   "salvar-pendente.txt"
 #define ARQ_ANTIGO     "salvos-intro.txt"   // o explicador de salvosintro.c
 #define CHAVE_ONDE     "salvar:onde"
+#define PENDENTE_MAX   16
 
 extern int trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar);
+extern int trakt_operacao_estado(int tipo);
+
+typedef struct {
+  int perfil;
+  char id[24];
+  char tipo[8];
+} PendenteItem;
+
+typedef struct {
+  char id[24];
+  char tipo[8];
+  int destino;
+} RemotoItem;
 
 static int perguntaAberta;
 static Uint32 perguntaDesde;
@@ -28,13 +42,222 @@ static int opcao[3];            // AJ_SALVOS_* de cada botao, na ordem em que sa
 static int nOpcao;
 static CatItem pendente;
 static int pendenteEntrar;
+static RemotoItem filaRemota[PENDENTE_MAX];
+static int nFilaRemota;
+static int remotaTentativas;
+static int remotaEspera;
+static Uint32 remotaDesdeMs;
 
 int ilhasalvar_pergunta_aberta(void) { return perguntaAberta; }
 
 static void limparEstadoPergunta(void) {
   perguntaAberta = pendenteEntrar = nOpcao = 0;
   perguntaDesde = 0;
+  nFilaRemota = remotaTentativas = remotaEspera = 0;
+  remotaDesdeMs = 0;
   memset(opcao, 0, sizeof opcao); memset(&pendente, 0, sizeof pendente);
+  memset(filaRemota, 0, sizeof filaRemota);
+}
+
+static const char *tipoDeItem(const CatItem *ci) {
+  if (!ci) return "movie";
+  return (!strcmp(ci->tipo, "series") || strchr(ci->imdb, ':')) ? "series" : "movie";
+}
+
+static int pendenteLer(PendenteItem *out, int cap) {
+  char *b = dados_ler(ARQ_PENDENTE);
+  int n = 0;
+  if (!b) return 0;
+  for (char *lin = b, *prox; lin && *lin; lin = prox) {
+    char *fim = strchr(lin, '\n');
+    prox = fim ? fim + 1 : NULL;
+    if (fim) *fim = 0;
+    size_t k = strlen(lin);
+    if (k > 0 && lin[k - 1] == '\r') lin[k - 1] = 0;
+    if (!lin[0]) continue;
+    char *t1 = strchr(lin, '\t');
+    if (!t1) continue; // ignora marcador legado "1"
+    *t1++ = 0;
+    char *endp = NULL;
+    long p = strtol(lin, &endp, 10);
+    if (!lin[0] || !endp || *endp != 0 || p < 1 || p > 1024) continue;
+    char *t2 = strchr(t1, '\t');
+    const char *rawTipo = "movie";
+    if (t2) {
+      *t2++ = 0;
+      if (!strcmp(t2, "series")) rawTipo = "series";
+    }
+    char idLimpo[24];
+    salvos_id_titulo(t1, idLimpo, sizeof idLimpo);
+    if (!idLimpo[0]) continue;
+    int dup = -1;
+    for (int i = 0; i < n; i++) {
+      if (out[i].perfil == (int)p && salvos_mesmo_titulo(out[i].id, idLimpo)) {
+        dup = i;
+        break;
+      }
+    }
+    if (dup >= 0) {
+      snprintf(out[dup].tipo, sizeof out[dup].tipo, "%s", rawTipo);
+      continue;
+    }
+    if (n >= cap) continue;
+    memset(&out[n], 0, sizeof out[n]);
+    out[n].perfil = (int)p;
+    snprintf(out[n].id, sizeof out[n].id, "%s", idLimpo);
+    snprintf(out[n].tipo, sizeof out[n].tipo, "%s", rawTipo);
+    n++;
+  }
+  free(b);
+  return n;
+}
+
+static void pendenteGravar(const PendenteItem *itens, int n) {
+  if (n <= 0) {
+    dados_apagar(ARQ_PENDENTE);
+    return;
+  }
+  char buf[PENDENTE_MAX * 64 + 16];
+  size_t us = 0;
+  for (int i = 0; i < n && us + 48 < sizeof buf; i++) {
+    int k = snprintf(buf + us, sizeof buf - us, "%d\t%s\t%s\n",
+                     itens[i].perfil, itens[i].id, itens[i].tipo);
+    if (k > 0 && (size_t)k < sizeof buf - us) us += (size_t)k;
+  }
+  buf[us] = 0;
+  dados_gravar(ARQ_PENDENTE, buf);
+}
+
+static void pendenteRegistrar(const CatItem *ci) {
+  PendenteItem itens[PENDENTE_MAX];
+  int n, perfil = salvos_perfil_atual() >= 1 ? salvos_perfil_atual() : 1;
+  char id[24];
+  const char *tipo;
+  if (!ci || !ci->imdb[0] || !dados_dir()[0]) return;
+  salvos_id_titulo(ci->imdb, id, sizeof id);
+  if (!id[0]) return;
+  tipo = tipoDeItem(ci);
+  n = pendenteLer(itens, PENDENTE_MAX);
+  for (int i = 0; i < n; i++) {
+    if (itens[i].perfil == perfil && salvos_mesmo_titulo(itens[i].id, id)) {
+      snprintf(itens[i].tipo, sizeof itens[i].tipo, "%s", tipo);
+      pendenteGravar(itens, n);
+      return;
+    }
+  }
+  if (n >= PENDENTE_MAX) {
+    memmove(&itens[0], &itens[1], sizeof itens[0] * (size_t)(PENDENTE_MAX - 1));
+    n = PENDENTE_MAX - 1;
+  }
+  memset(&itens[n], 0, sizeof itens[n]);
+  itens[n].perfil = perfil;
+  snprintf(itens[n].id, sizeof itens[n].id, "%s", id);
+  snprintf(itens[n].tipo, sizeof itens[n].tipo, "%s", tipo);
+  n++;
+  pendenteGravar(itens, n);
+}
+
+static void pendenteRemover(const CatItem *ci) {
+  PendenteItem itens[PENDENTE_MAX];
+  int n, novoN = 0, perfil = salvos_perfil_atual() >= 1 ? salvos_perfil_atual() : 1;
+  if (!ci || !ci->imdb[0] || !dados_dir()[0]) return;
+  n = pendenteLer(itens, PENDENTE_MAX);
+  for (int i = 0; i < n; i++) {
+    if (itens[i].perfil == perfil && salvos_mesmo_titulo(itens[i].id, ci->imdb)) continue;
+    itens[novoN++] = itens[i];
+  }
+  if (novoN != n) pendenteGravar(itens, novoN);
+}
+
+static void removerCabecaRemota(void) {
+  if (nFilaRemota <= 0) return;
+  if (nFilaRemota > 1)
+    memmove(&filaRemota[0], &filaRemota[1], sizeof filaRemota[0] * (size_t)(nFilaRemota - 1));
+  nFilaRemota--;
+  remotaTentativas = 0;
+}
+
+static void enfileirarRemoto(const char *id, const char *tipo, int destino) {
+  char idLimpo[24];
+  const char *tp = tipo && !strcmp(tipo, "series") ? "series" : "movie";
+  if (!id || !id[0]) return;
+  salvos_id_titulo(id, idLimpo, sizeof idLimpo);
+  if (!idLimpo[0]) return;
+  for (int i = 0; i < nFilaRemota; i++) {
+    if (filaRemota[i].destino == destino && salvos_mesmo_titulo(filaRemota[i].id, idLimpo)) {
+      snprintf(filaRemota[i].tipo, sizeof filaRemota[i].tipo, "%s", tp);
+      return;
+    }
+  }
+  if (nFilaRemota >= PENDENTE_MAX) {
+    removerCabecaRemota();
+    remotaEspera = 0;
+  }
+  memset(&filaRemota[nFilaRemota], 0, sizeof filaRemota[nFilaRemota]);
+  snprintf(filaRemota[nFilaRemota].id, sizeof filaRemota[nFilaRemota].id, "%s", idLimpo);
+  snprintf(filaRemota[nFilaRemota].tipo, sizeof filaRemota[nFilaRemota].tipo, "%s", tp);
+  filaRemota[nFilaRemota].destino = destino;
+  nFilaRemota++;
+}
+
+static void removerFilaRemota(const char *imdb) {
+  int cabecaMudou = 0, novoN = 0;
+  if (!imdb || !imdb[0] || nFilaRemota <= 0) return;
+  for (int i = 0; i < nFilaRemota; i++) {
+    if (salvos_mesmo_titulo(filaRemota[i].id, imdb)) {
+      if (i == 0) cabecaMudou = 1;
+      continue;
+    }
+    filaRemota[novoN++] = filaRemota[i];
+  }
+  nFilaRemota = novoN;
+  if (cabecaMudou || nFilaRemota == 0) {
+    remotaTentativas = 0;
+    remotaEspera = 0;
+    remotaDesdeMs = 0;
+  }
+}
+
+static void marcarCatalogoItem(const char *imdb, int entrar, int destino) {
+  if (!imdb || !imdb[0]) return;
+  cat_definir_na_lista_imdb(imdb, entrar);
+  if (entrar) {
+    if (destino == AJ_SALVOS_TRAKT && trakt_ativo()) cat_marcar_fonte_imdb(imdb, CAT_FONTE_TRAKT);
+    else if (destino == AJ_SALVOS_SIMKL && simkl_ativo()) cat_marcar_fonte_imdb(imdb, CAT_FONTE_SIMKL);
+  }
+}
+
+static void drenarFilaRemota(Uint32 agora) {
+  if (nFilaRemota <= 0) return;
+  if (remotaEspera && (Uint32)(agora - remotaDesdeMs) < 100u) return;
+  remotaEspera = 0;
+  while (nFilaRemota > 0) {
+    const RemotoItem *r = &filaRemota[0];
+    int ok = 0;
+    if (r->destino == AJ_SALVOS_TRAKT) {
+      if (!trakt_ativo()) { removerCabecaRemota(); continue; }
+      if (trakt_operacao_estado(1) == 1) break;
+      ok = trakt_watchlist_tipo(r->id, r->tipo, 1);
+    } else if (r->destino == AJ_SALVOS_SIMKL) {
+      if (!simkl_ativo()) { removerCabecaRemota(); continue; }
+      if (simkl_lista_estado() == SMK_OP_PENDENTE) break;
+      ok = simkl_lista_tipo(r->id, r->tipo, 1);
+    } else {
+      removerCabecaRemota();
+      continue;
+    }
+    if (ok) {
+      removerCabecaRemota();
+      continue;
+    }
+    if (++remotaTentativas >= 100) {
+      removerCabecaRemota();
+      continue;
+    }
+    remotaEspera = 1;
+    remotaDesdeMs = agora;
+    break;
+  }
 }
 
 void ilhasalvar_abrir_sessao(void) {
@@ -65,6 +288,7 @@ const char *ilhasalvar_destino(void) {
 typedef struct { CatItem ci; int entrou; } SalvarCtx;
 
 static void gravarLista(const CatItem *ci, int entrar) {
+  if (!entrar) removerFilaRemota(ci->imdb);
   salvos_definir(ci, entrar);
   atividade_salvo(ci, entrar);
   if (ajustes_fonte_biblioteca() == AJ_SALVOS_TRAKT) trakt_watchlist_tipo(ci->imdb, ci->tipo, entrar);
@@ -106,13 +330,54 @@ void ilhasalvar_executar(const CatItem *ci, int entrar) {
 }
 
 static void concluir(int escolha /* AJ_SALVOS_* ou -1 = manter o padrao */) {
+  PendenteItem itens[PENDENTE_MAX];
+  int nItens = pendenteLer(itens, PENDENTE_MAX);
+  int perfil = salvos_perfil_atual() >= 1 ? salvos_perfil_atual() : 1;
+  int destino, pendNaFila = 0;
+  char pendId[24] = {0};
+
   perguntaAberta = 0;
   if (escolha == AJ_SALVOS_LOCAL || escolha == AJ_SALVOS_TRAKT || escolha == AJ_SALVOS_SIMKL)
     ajustes_definir_salvos_destino(escolha);
+  destino = ajustes_fonte_biblioteca();
   dados_gravar(ARQ_PERGUNTADO, "1\n");
   dados_apagar(ARQ_PENDENTE);
   printf("[ilhasalvar] pergunta respondida: destino %d\n", escolha);
-  ilhasalvar_executar(&pendente, pendenteEntrar);
+
+  if (pendente.imdb[0]) salvos_id_titulo(pendente.imdb, pendId, sizeof pendId);
+
+  for (int i = 0; i < nItens; i++) {
+    if (itens[i].perfil != perfil) continue;
+    int ehPend = pendId[0] && salvos_mesmo_titulo(itens[i].id, pendId);
+    if (ehPend) {
+      pendNaFila = 1;
+      if (!pendenteEntrar) continue;
+    } else if (!salvos_tem(itens[i].id)) {
+      continue;
+    }
+    if (destino == AJ_SALVOS_TRAKT || destino == AJ_SALVOS_SIMKL)
+      enfileirarRemoto(itens[i].id, itens[i].tipo, destino);
+    marcarCatalogoItem(itens[i].id, 1, destino);
+  }
+
+  if (pendente.imdb[0]) {
+    salvos_definir(&pendente, pendenteEntrar);
+    atividade_salvo(&pendente, pendenteEntrar);
+    if (pendenteEntrar) {
+      if (!pendNaFila && (destino == AJ_SALVOS_TRAKT || destino == AJ_SALVOS_SIMKL))
+        enfileirarRemoto(pendId, tipoDeItem(&pendente), destino);
+      marcarCatalogoItem(pendente.imdb, 1, destino);
+    } else {
+      marcarCatalogoItem(pendente.imdb, 0, destino);
+    }
+    desc_remontar_fileiras();
+    ilhasalvar_aviso(&pendente, pendenteEntrar);
+    memset(&pendente, 0, sizeof pendente);
+    pendenteEntrar = 0;
+  } else if (nItens > 0) {
+    desc_remontar_fileiras();
+  }
+  drenarFilaRemota(SDL_GetTicks());
 }
 
 int ilhasalvar_perguntar(const CatItem *ci, int entrar) {
@@ -121,11 +386,19 @@ int ilhasalvar_perguntar(const CatItem *ci, int entrar) {
   int i;
   if (!ci || !ci->imdb[0]) return 0;
   if (!entrar) {
+    pendenteRemover(ci);
+    removerFilaRemota(ci->imdb);
     if (perguntaAberta && salvos_mesmo_titulo(ci->imdb, pendente.imdb))
       cancelarPendente();
     return 0;
   }
-  if (perguntaAberta) return 1;
+  if (perguntaAberta) {
+    if (dados_dir()[0]) {
+      pendenteRegistrar(ci);
+      salvos_definir(ci, entrar);
+    }
+    return 1;
+  }
   if (jaFoiPerguntado()) return 0;
   // Sem pasta de dados nao ha como gravar a marca: perguntaria a cada "+".
   if (!dados_dir()[0]) return 0;
@@ -167,7 +440,7 @@ int ilhasalvar_perguntar(const CatItem *ci, int entrar) {
   // app nesse meio perdia o "+". Toda resposta grava a lista local (gravarLista),
   // entao isto nao antecipa escolha nenhuma — o destino remoto e a animacao
   // seguem para a resposta, e a regravacao local dela nao duplica (salvos.c).
-  dados_gravar(ARQ_PENDENTE, "1\n");
+  pendenteRegistrar(ci);
   salvos_definir(ci, entrar);
   printf("[ilhasalvar] primeira vez: pergunta na ilha (%d opcoes)\n", nOpcao);
   return 1;
@@ -186,4 +459,5 @@ void ilhasalvar_passo(Uint32 agora) {
   if (perguntaAberta && agora - perguntaDesde > 600u && !ilha_tem(CHAVE_ONDE) &&
       !ilha_modal_aberto() && !ilha_modal_visivel())
     concluir(-1);
+  drenarFilaRemota(agora);
 }

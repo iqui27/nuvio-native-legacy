@@ -181,6 +181,9 @@ static void primeiroSalvar(void) {
   assert(salvos_tem(ci->imdb));
   assert(salvoNoDisco(ci->imdb));
   { char *s = dados_ler("salvar-perguntado.txt"); assert(!s); }
+  { char *p = dados_ler("salvar-pendente.txt");
+    assert(p && strstr(p, ci->imdb));
+    free(p); }
 
   // Sai do app antes de responder e antes do prazo de 60 s do aviso.
   reabrirApp();
@@ -194,6 +197,9 @@ static void primeiroSalvar(void) {
   assentar();
   assert(ilha_tem("salvar:onde"));
   assert(salvos_tem(ci2->imdb) && salvos_n() == 2);
+  { char *p = dados_ler("salvar-pendente.txt");
+    assert(p && strstr(p, ci->imdb) && strstr(p, ci2->imdb));
+    free(p); }
   puts("regra 1a-ext: pergunta reaparece apos reiniciar sem resposta");
 
   // Respondida (Lista do Nuvio), grava a marca e limpa o estado pendente.
