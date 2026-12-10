@@ -438,9 +438,14 @@ int main(void) {
   /* Controle na grade atrasada: DIREITA primeiro foca o primeiro programa
    * futuro; ESQUERDA devolve o agora antes de abrir a lateral. */
   gv_lin=1;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_snap_force=1;gv_snapshot();
+  gv_gfoco.ok=0;gd_grade(gd_doca());
+  float foco_agora_w=gv_gfoco.w;
+  CHECK(gv_gfoco.ok&&foco_agora_w>1000,"delayed grid row starts with full-row now focus");
   {time_t futuro=gv_ch[1].p[0].ini;
    gv_event(SDLK_RIGHT,0);
    CHECK(gv_tfoc==futuro,"remote Right first focuses the delayed channel's first future programme");
+   gv_tmin=(float)gv_tdesl;gv_gfoco.ok=0;gd_grade(gd_doca());
+   CHECK(gv_gfoco.ok&&gv_gfoco.w<foco_agora_w*.75f,"remote Right narrows focus from the row to the first future cell");
    gv_event(SDLK_LEFT,0);
    CHECK(gv_tfoc==0&&gv_zone==0&&!gv_side_open,"remote Left returns from future focus to now before opening the sidebar");
    gv_event(SDLK_LEFT,0);

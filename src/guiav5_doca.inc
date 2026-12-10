@@ -637,6 +637,7 @@ static void gd_grade(GfxRect d){
     /* So a celula com foco de verdade usa o texto «Ate … · faltam»; fora
      * do foco a celula ao vivo alta mostra «Ao vivo · faltam N min». */
     EpgProg *pf=foc&&foco_grade?gv_prog(c):NULL;
+    if(pf&&pf->ini>time(NULL)&&!gv_tfoc)pf=NULL;
     GfxRect fr={0};
     if(foc&&pf)fr=gd_cel_rect(d,pf,cur,h);
     if(foc&&foco_grade){
