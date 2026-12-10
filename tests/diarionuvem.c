@@ -135,6 +135,12 @@ int main(void) {
   assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"tt\\\\u0000x\",\"quando\":1,\"atualizado\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
   assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"tt11111111111111111111111111111111111111\",\"quando\":1,\"atualizado\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == 1);
   assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"tt111111111111111111111111111111111111111\",\"quando\":1,\"atualizado\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"tt11111111111111111111111111111111111111_s12e345\",\"quando\":1,\"atualizado\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == 1 && !strcmp(w[0].id, "tt11111111111111111111111111111111111111") && w[0].temporada == 12 && w[0].episodio == 345);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"tt1_s9999e99999\",\"quando\":1,\"atualizado\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"tt1_s02e5\",\"quando\":1,\"atualizado\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"tt1_s2e05\",\"quando\":1,\"atualizado\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"tt1_s0e0\",\"quando\":1,\"atualizado\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"tt1_s0e1\",\"quando\":1,\"atualizado\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == 1 && w[0].temporada == 0 && w[0].episodio == 1);
   assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttorigem\",\"quando\":1,\"atualizado\":1,\"origem\":\"p\"}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == 1 && w[0].origem == DIARIO_ORIG_PLAYER);
   assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttorigems\",\"quando\":1,\"atualizado\":1,\"origem\":\"s\"}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == 1 && w[0].origem == DIARIO_ORIG_SIMKL);
   assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttorigem\",\"quando\":1,\"atualizado\":1,\"origem\":\"pX\"}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
@@ -590,6 +596,60 @@ int main(void) {
     tratar(&j);
     assert(diario_n(1) == n0 + 300 - 1 && diario_nuvem_pendentes(1) == pend0);
     assert(pullPend[1] == 0 && syncDesde[1] == 650 && erroSync[1] == 0);
+
+    // 12) Erro apos cursor valido nao altera syncRev, syncUltima, ultimoPull nem arquivo de cursor,
+    // e mantem isolamento do perfil 2 (pullPend[2]/syncDesde[2]/erroSync[2]).
+    {
+      char nomeCur[96], curAntes[128];
+      long long revAntes = syncRev[1], ultAntes = syncUltima[1], pullAntes = ultimoPull[1];
+      snprintf(nomeCur, sizeof nomeCur, "diario-sync-desde-%08x-p1.txt", diario_dono_hash());
+      assert(memArqVer(nomeCur) != NULL);
+      snprintf(curAntes, sizeof curAntes, "%s", memArqVer(nomeCur));
+      carregarCursor(2);
+      pullPend[2] = 1; syncDesde[2] = 777; erroSync[2] = 0;
+      pullPend[1] = 2;
+      j.resp = "{\"itens\":[{\"chave\":\"ttquebra\",\"quando\":1790004000,\"atualizado\":700}";
+      tratar(&j);
+      assert(erroSync[1] == 1 && pullPend[1] == 2 && syncDesde[1] == 650);
+      assert(syncRev[1] == revAntes && syncUltima[1] == ultAntes && ultimoPull[1] == pullAntes);
+      assert(!strcmp(memArqVer(nomeCur), curAntes));
+      assert(pullPend[2] == 1 && syncDesde[2] == 777 && erroSync[2] == 0);
+    }
+
+    // 13) Pagina de 500 itens (sem apagados) com mais=1 e pagina cheia exata (500) com mais=0.
+    {
+      int antes500 = diario_n(1);
+      erroSync[1] = 0;
+      j.resp = paginaJson(500, 0, 700, 1, 1199);
+      assert(j.resp != NULL);
+      tratar(&j);
+      assert(diario_n(1) == antes500 + 200); // 300 ja existiam em ttpag_s1e1..300, 200 novas (301..500)
+      assert(pullPend[1] == 2 && syncDesde[1] == 1199 && erroSync[1] == 0);
+      free(j.resp);
+
+      j.resp = paginaJson(500, 0, 1200, 0, 1699);
+      assert(j.resp != NULL);
+      tratar(&j);
+      assert(diario_n(1) == antes500 + 200 && diario_nuvem_pendentes(1) == pend0);
+      assert(pullPend[1] == 0 && syncDesde[1] == 1699 && erroSync[1] == 0);
+      free(j.resp);
+    }
+
+    // 14) Tombstone local pendente bloqueia ressurreicao pelo pull em tratar(J_RESTAURAR).
+    {
+      DiarioEntrada vitima = {0};
+      int antesDel;
+      snprintf(vitima.id, sizeof vitima.id, "ttressurreicao");
+      vitima.origem = DIARIO_ORIG_PLAYER;
+      vitima.quando = 1790008000;
+      assert(diario_adicionar_lote_nuvem(1, &vitima, 1, diario_dono_geracao()) == 1);
+      antesDel = diario_n(1);
+      assert(diario_apagar(1, "ttressurreicao", 0, 0, 1790008000) == 1);
+      assert(diario_n(1) == antesDel - 1);
+      j.resp = "{\"itens\":[{\"chave\":\"ttressurreicao\",\"quando\":1790008000,\"atualizado\":1800}],\"apagados\":[],\"mais\":0,\"ate\":1800,\"rev\":15}";
+      tratar(&j);
+      assert(diario_n(1) == antesDel - 1 && syncDesde[1] == 1800 && erroSync[1] == 0);
+    }
   }
   memArqsZerar();
   printf("diarionuvem: ok\n");

@@ -167,12 +167,14 @@ static int extrairChave(const char *p, const char *f, char *id, size_t tam, int 
   chave[n] = 0;
   for (x = strstr(chave, "_s"); x; x = strstr(x + 1, "_s")) suf = x;
   if (suf) {
-    const char *q = suf + 2;
+    const char *tIni = suf + 2, *q = tIni, *eIni;
     while (*q >= '0' && *q <= '9' && nt < 5) { tv = tv * 10 + (*q - '0'); q++; nt++; }
     if (nt >= 1 && nt <= 4 && *q == 'e') {
-      q++;
+      eIni = ++q;
       while (*q >= '0' && *q <= '9' && ne < 6) { ev = ev * 10 + (*q - '0'); q++; ne++; }
-      if (ne >= 1 && ne <= 5 && !*q && tv <= 32767 && ev <= 32767) {
+      if (ne >= 1 && ne <= 5 && !*q) {
+        if (tv > 32767 || ev > 32767 || (tv == 0 && ev == 0) ||
+            (nt > 1 && tIni[0] == '0') || (ne > 1 && eIni[0] == '0')) return 0;
         *t = (int)tv; *ep = (int)ev;
         *suf = 0;
       }
