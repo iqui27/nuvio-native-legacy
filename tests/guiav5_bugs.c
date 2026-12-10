@@ -59,8 +59,19 @@ static char *category_fixture(const char *server,const char *user,const char *pa
 static void *failed_catalog(void *unused){(void)unused;return NULL;}
 static void finish_catalog(void){
   Uint32 began=SDL_GetTicks();
-  while(atomic_load(&busy)&&SDL_GetTicks()-began<3000){g5ui_update();SDL_Delay(1);}
+  int quiet=0;
+  while(SDL_GetTicks()-began<3000){
+    g5ui_update();
+    if(atomic_load(&busy))quiet=0;
+    else if(++quiet>=4)break;
+    SDL_Delay(1);
+  }
   assert(!atomic_load(&busy));
+}
+static void clear_vod_cache(void){
+  for(int kind=0;kind<2;kind++)for(int categories=0;categories<2;categories++){
+    char file[160];snprintf(file,sizeof file,"guiav5-vod-%s-%d-%d.json",vod_cache_key,kind,categories);dados_apagar(file);
+  }
 }
 #define CHECK(ok, name) do { if (!(ok)) { fprintf(stderr, "FAIL: %s\n", name); failures++; } else puts("PASS: " name); } while (0)
 
@@ -263,6 +274,7 @@ int main(void) {
           !strcmp(inventory[1].group,"Drama")&&!strcmp(inventory[2].group,"Drama"),
           "category retry restores provider names without losing lists");
     category_failure=saved_failure;
+    clear_vod_cache();
   }
   category_failure=0;clear_catalog();stagingZerar();
   for(int i=0;i<2;i++){
@@ -297,6 +309,30 @@ int main(void) {
   gv_off=0;gv_lin=0;gv_zone=0;gv_snap_force=1;gv_snapshot();
   snprintf(gv_numero,sizeof gv_numero,"35");gv_numero_confirmar();
   {GVCh *f=gv_focus();CHECK(gv_lin==34&&f&&!strcmp(f->id,"many-34"),"go to channel beyond the copied window moves the Grid focus");}
+  /* Review #983: a removed source must not keep the filtered grid empty. */
+  snprintf(gv_fonte,sizeof gv_fonte,"removed-source");gv_snap_force=1;gv_snapshot();
+  CHECK(gv_match==40&&!gv_fonte[0],"removed source filter falls back to all channels");
+  /* Review #983: Cards shows four rows, but Down/PageDown must reveal the
+   * following channels instead of stopping on the fourth visible row. */
+  gv_fonte[0]=0;snprintf(gv_pagina,sizeof gv_pagina,"cartoes");snprintf(screen,sizeof screen,"cartoes");
+  gv_off=gv_lin=gd_cart_lin=0;gd_cart_lado=1;gv_zone=6;gv_snap_force=1;gv_snapshot();
+  for(int i=0;i<4;i++)gv_event(SDLK_DOWN,0);
+  CHECK(gd_cart_lin==4&&gv_off==1,"Cards Down reveals the fifth channel");
+  gv_event(SDLK_PAGEDOWN,0);
+  CHECK(gd_cart_lin==8&&gv_off==5,"Cards PageDown advances through the channel list");
+  gv_event(SDLK_PAGEUP,0);
+  CHECK(gd_cart_lin==4&&gv_off==4,"Cards PageUp returns through the channel list");
+  {GfxRect d=gd_doca();int nc=gd_cart_cols(d);
+   float lx=d.x+GD_PAD,lw=d.w-2*GD_PAD-24-(nc*277.0f-12);
+   gd_cart_wheel=0;
+   PonteiroRolagem roll={PONT_ROL_INICIO,1,0,0,lx+10,d.y+160};
+   int aceita=gd_cart_rolar(&roll);
+   roll.fase=PONT_ROL_MOVER;roll.delta=-69.0f;gd_cart_rolar(&roll);
+   CHECK(aceita&&gd_cart_lin==5&&gv_off==4,"Cards wheel scrolls the channel list");}
+  snprintf(gv_numero,sizeof gv_numero,"35");gv_numero_confirmar();
+  {GVCh *f=gv_focus();CHECK(gd_cart_lin==34&&gv_off>0&&gd_cart_lin>=gv_off&&gd_cart_lin<gv_off+4&&f&&!strcmp(f->id,"many-34"),
+    "numeric shortcut reveals its channel inside Cards");}
+  query[0]=0;
   {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
   SDL_Quit();
   return failures ? 1 : 0;

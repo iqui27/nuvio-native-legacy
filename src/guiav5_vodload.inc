@@ -113,6 +113,14 @@ static int vod_fallback_required(void){
 static void vod_begin(void){
   if(atomic_load(&busy)){vod_begin_pending=1;return;}
   use_saved=1;
+  if(categories_missing){
+    /* O reparo de categorias usa a carga completa: o caminho incremental so
+     * cobre filmes/series e nao atualiza o inventario ja publicado. */
+    action[0]=0;
+    if(!committed)draft.movies=draft.series=1;
+    start(2);
+    return;
+  }
   vod_refresh_revision=guia_catalog_refresh_revision();
   vod_snapshot_served=0;
   vod_refresh_stamp=catsnap_refresh_stamp(profile);

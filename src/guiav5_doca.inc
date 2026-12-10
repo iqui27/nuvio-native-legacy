@@ -696,18 +696,40 @@ static void gd_cart_revelar(void){
 /* Trackpad/desktop: rola as linhas de categorias em passos de uma linha. O
  * acumulado guarda os pixels menores que uma linha entre os eventos. */
 static float gd_cart_wheel;
+static int gd_cart_wheel_lista;
 static int gd_cart_rolar(const PonteiroRolagem *e){
   if(!gv_cartoes()||gv_overlay()||gv_side_open||gd_doca_opcoes_sem_input()||!e||!e->eixoY)return 0;
   GfxRect d=gd_doca();int nc=gd_cart_cols(d),rows=gd_cart_rows(d),nt=gd_tile_count();
   int total_rows=(nt+nc-1)/nc,max=total_rows-rows;if(max<0)max=0;
   float lx=d.x+GD_PAD,lw=d.w-2*GD_PAD-24-(nc*277.0f-12),tx0=lx+lw+24;
+  GfxRect lista={lx,d.y+134,lw,4*69.0f-1};
   GfxRect area={tx0,d.y+134,d.x+d.w-GD_PAD-tx0,rows*162.0f-12};
   if(e->fase==PONT_ROL_INICIO){
     /* O saldo fracionado continua valido entre sequencias: passos discretos
      * da roda chegam separados e nao podem zerar uns aos outros. */
+    gd_cart_wheel_lista=e->x>=lista.x&&e->x<lista.x+lista.w&&e->y>=lista.y&&e->y<lista.y+lista.h;
+    if(gd_cart_wheel_lista)return gv_match>4;
     return max>0&&e->x>=area.x&&e->x<area.x+area.w&&e->y>=area.y&&e->y<area.y+area.h;
   }
   if(e->fase==PONT_ROL_MOVER||e->fase==PONT_ROL_INERCIA){
+    if(gd_cart_wheel_lista){
+      gd_cart_wheel+=e->delta;
+      int passos=(int)(gd_cart_wheel/69.0f);
+      if(!passos)return 1;
+      gd_cart_wheel-=passos*69.0f;
+      if(gv_zone==6&&gd_cart_lado){
+        int ns=gd_cart_lin-passos;
+        if(ns<0)ns=0;else if(ns>=gv_match)ns=gv_match>0?gv_match-1:0;
+        if(ns==gd_cart_lin){gd_cart_wheel=0;return 1;}
+        gd_cart_lin=ns;gd_cart_revelar_linha();
+      }else{
+        int maxoff=gv_match>4?gv_match-4:0,ns=gv_off-passos;
+        if(ns<0)ns=0;else if(ns>maxoff)ns=maxoff;
+        if(ns==gv_off){gd_cart_wheel=0;return 1;}
+        gv_off=ns;gv_snap_force=1;gv_snapshot();
+      }
+      return 1;
+    }
     gd_cart_wheel+=e->delta;
     int passos=(int)(gd_cart_wheel/162.0f);
     if(!passos)return 1;
@@ -1151,41 +1173,66 @@ static void gd_saude_folha(void){
 /* G-08 · Buscar: campo e resultados de canais e programas, Voz e Usar o celular. */
 typedef struct{int tipo;char id[96],nome[140],sub[200];time_t ini;int num;}GdAchado;
 static GdAchado gd_achados[5];static int gd_nachados,gd_nach_canais;static char gd_achou_q[140];
+static int gd_busca_fase,gd_busca_pos,gd_busca_completa=1;
+static unsigned gd_busca_canais_rev,gd_busca_epg_rev;static time_t gd_busca_minuto,gd_busca_agora;
+/* A busca percorre todo o inventario em fatias por quadro, como o indice do
+ * Spotlight: canais em lotes maiores, programas em lotes de 32 para nao
+ * congelar a navegacao em listas grandes. Resultados parciais aparecem logo;
+ * "Nada encontrado" so vale quando a varredura termina. */
 static void gd_buscar(void){
-  if(!strcmp(gd_achou_q,query))return;
-  snprintf(gd_achou_q,sizeof gd_achou_q,"%s",query);
-  gd_nachados=gd_nach_canais=0;
-  if(!query[0])return;
-  char q[160];busca_normalizar(query,q,sizeof q);
-  const char *id,*nome;time_t now=time(NULL);
-  /* Canais primeiro (ate 2), depois programas agora e a seguir (ate 3). */
-  for(int i=0;gd_nach_canais<2&&guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
-    if(!guia_canal_campos(i,&id,&nome,NULL,NULL,NULL))continue;
-    char n[160];busca_normalizar(nome,n,sizeof n);
-    if(!strstr(n,q))continue;
-    GdAchado *a=&gd_achados[gd_nachados++];memset(a,0,sizeof *a);a->tipo=SPOT_TV_CANAL;a->num=gv_num_de(i);
-    {char nn[140];snprintf(a->id,sizeof a->id,"%s",id);snprintf(a->nome,sizeof a->nome,"%s",guia_nome_tela(nome,nn,sizeof nn));}
-    EpgProg pa;char nq[48];GVCh m;memset(&m,0,sizeof m);snprintf(m.nome,sizeof m.nome,"%s",nome);m.num=a->num;
-    const char *qq=gv_quali(nome);
-    snprintf(nq,sizeof nq,qq[0]?"%s":"%s",qq);
-    if(guia_programa_agora(id,now,&pa)&&pa.titulo)snprintf(a->sub,sizeof a->sub,i18n("Canal %d · %s · agora: %s"),a->num,qq[0]?qq:"TV",pa.titulo);
-    else snprintf(a->sub,sizeof a->sub,i18n("Canal %d"),a->num);
-    gd_nach_canais++;
+  time_t agora=time(NULL),minuto=agora/60;
+  unsigned cr=guia_busca_revisao(),er=epg_revisao();
+  if(strcmp(gd_achou_q,query)||cr!=gd_busca_canais_rev||er!=gd_busca_epg_rev||
+     (gd_busca_completa&&minuto!=gd_busca_minuto)){
+    snprintf(gd_achou_q,sizeof gd_achou_q,"%s",query);
+    gd_nachados=gd_nach_canais=gd_busca_fase=gd_busca_pos=0;
+    gd_busca_completa=!query[0];gd_busca_canais_rev=cr;gd_busca_epg_rev=er;
+    gd_busca_minuto=minuto;gd_busca_agora=agora;
   }
-  for(int i=0;gd_nachados<5&&i<4000&&guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
-    if(!guia_canal_campos(i,&id,&nome,NULL,NULL,NULL))continue;
-    EpgProg ps[2];int np=0;
-    if(guia_programa_agora(id,now,&ps[np])&&ps[np].titulo)np++;
-    if(guia_programa_proximo(id,now,0,&ps[np])&&ps[np].titulo)np++;
-    for(int k=0;k<np&&gd_nachados<5;k++){
-      char t[260];busca_normalizar(ps[k].titulo,t,sizeof t);
-      if(!strstr(t,q))continue;
-      GdAchado *a=&gd_achados[gd_nachados++];memset(a,0,sizeof *a);a->tipo=SPOT_TV_PROGRAMA;a->ini=ps[k].ini;
-      snprintf(a->id,sizeof a->id,"%s",id);snprintf(a->nome,sizeof a->nome,"%s",ps[k].titulo);
-      char nb[140],nn[140],hi[16],hf[16];snprintf(nn,sizeof nn,"%s",guia_nome_tela(nome,nb,sizeof nb));gd_hora(ps[k].ini,hi,sizeof hi);gd_hora(ps[k].fim,hf,sizeof hf);
-      if(ps[k].ini<=now)snprintf(a->sub,sizeof a->sub,i18n("%s · %s – %s · ao vivo"),nn,hi,hf);
-      else snprintf(a->sub,sizeof a->sub,"%s · %s – %s",nn,hi,hf);
+  if(gd_busca_completa)return;
+  char q[160];busca_normalizar(query,q,sizeof q);
+  const char *id,*nome;time_t now=gd_busca_agora;
+  Uint32 inicio=SDL_GetTicks();
+  /* Sem relogio confiavel nos testes, o limite de quatro lotes mantem cada
+   * chamada finita. Na TV o teto de 2 ms costuma cortar antes. */
+  for(int lote=0;lote<4&&!gd_busca_completa;lote++){
+    if(!gd_busca_fase){
+      int fim=gd_busca_pos+256;
+      for(;gd_busca_pos<fim&&gd_nach_canais<2&&guia_canal_regra_campos(gd_busca_pos,NULL,NULL,NULL,NULL,NULL);gd_busca_pos++){
+        int i=gd_busca_pos;
+        if(!guia_canal_campos(i,&id,&nome,NULL,NULL,NULL))continue;
+        char n[160];busca_normalizar(nome,n,sizeof n);
+        if(!strstr(n,q))continue;
+        GdAchado *a=&gd_achados[gd_nachados++];memset(a,0,sizeof *a);a->tipo=SPOT_TV_CANAL;a->num=gv_num_de(i);
+        {char nn[140];snprintf(a->id,sizeof a->id,"%s",id);snprintf(a->nome,sizeof a->nome,"%s",guia_nome_tela(nome,nn,sizeof nn));}
+        EpgProg pa;
+        const char *qq=gv_quali(nome);
+        if(guia_programa_agora(id,now,&pa)&&pa.titulo)snprintf(a->sub,sizeof a->sub,i18n("Canal %d · %s · agora: %s"),a->num,qq[0]?qq:"TV",pa.titulo);
+        else snprintf(a->sub,sizeof a->sub,i18n("Canal %d"),a->num);
+        gd_nach_canais++;
+      }
+      if(gd_nach_canais>=2||!guia_canal_regra_campos(gd_busca_pos,NULL,NULL,NULL,NULL,NULL)){gd_busca_fase=1;gd_busca_pos=0;}
+    }else{
+      int fim=gd_busca_pos+32;
+      for(;gd_busca_pos<fim&&gd_nachados<5&&guia_canal_regra_campos(gd_busca_pos,NULL,NULL,NULL,NULL,NULL);gd_busca_pos++){
+        int i=gd_busca_pos;
+        if(!guia_canal_campos(i,&id,&nome,NULL,NULL,NULL))continue;
+        EpgProg ps[2];int np=0;
+        if(guia_programa_agora(id,now,&ps[np])&&ps[np].titulo)np++;
+        if(guia_programa_proximo(id,now,0,&ps[np])&&ps[np].titulo)np++;
+        for(int k=0;k<np&&gd_nachados<5;k++){
+          char t[260];busca_normalizar(ps[k].titulo,t,sizeof t);
+          if(!strstr(t,q))continue;
+          GdAchado *a=&gd_achados[gd_nachados++];memset(a,0,sizeof *a);a->tipo=SPOT_TV_PROGRAMA;a->ini=ps[k].ini;
+          snprintf(a->id,sizeof a->id,"%s",id);snprintf(a->nome,sizeof a->nome,"%s",ps[k].titulo);
+          char nb[140],nn[140],hi[16],hf[16];snprintf(nn,sizeof nn,"%s",guia_nome_tela(nome,nb,sizeof nb));gd_hora(ps[k].ini,hi,sizeof hi);gd_hora(ps[k].fim,hf,sizeof hf);
+          if(ps[k].ini<=now)snprintf(a->sub,sizeof a->sub,i18n("%s · %s – %s · ao vivo"),nn,hi,hf);
+          else snprintf(a->sub,sizeof a->sub,"%s · %s – %s",nn,hi,hf);
+        }
+      }
+      if(gd_nachados>=5||!guia_canal_regra_campos(gd_busca_pos,NULL,NULL,NULL,NULL,NULL))gd_busca_completa=1;
     }
+    if(SDL_GetTicks()-inicio>=2)break;
   }
 }
 static void gd_busca_folha(void){
@@ -1215,7 +1262,7 @@ static void gd_busca_folha(void){
     const char *ic=a->tipo==SPOT_TV_CANAL?"aj_tv":a->ini<=time(NULL)?"aj_radio":"aj_calendar";
     gd_linha(5151+i,ic,a->nome,a->sub,NULL,x,y,w);y+=80;
   }
-  if(!n&&query[0]){gd_tx(GD_CAP,i18n("Nada encontrado"),NV_C_GLASS_FG_66,x,y,w);y+=35;}
+  if(!n&&query[0]){gd_tx(GD_CAP,i18n(gd_busca_completa?"Nada encontrado":"Carregando…"),NV_C_GLASS_FG_66,x,y,w);y+=35;}
   float bx=x;
   bx+=gd_pilula(5156,"aj_mic",i18n("Voz"),bx,y,56,0)+12;
   gd_pilula(5157,"aj_smartphone",i18n("Usar o celular"),bx,y,56,0);

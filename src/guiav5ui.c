@@ -2684,12 +2684,23 @@ static void gv_copia(GVCh *c,int i,const char *id,const char *nome,const char *l
  * guia ja publica tudo em memoria; e refeito por tela aberta, quando a janela
  * muda e a cada 2 s (a grade EPG chega depois da lista). A lista inteira e
  * percorrida: um canal bloqueado no meio nao corta o resto. */
+/* A fonte escolhida pode sair do inventario quando a lista e removida ou
+ * substituida. Manter a chave velha filtraria todos os canais e mostraria uma
+ * grade vazia; sem correspondente atual, volta para "todas". */
+static void gv_fonte_validar(void){
+  if(!gv_fonte[0])return;
+  GuiaFonteSaude f;
+  for(int i=0;guia_fonte_saude(i,&f);i++)if(f.chave&&!strcmp(f.chave,gv_fonte))return;
+  gv_fonte[0]=0;gv_off=gv_lin=gv_top=gd_cart_lin=0;gv_snap_force=1;
+}
+
 static void gv_snapshot(void){
   static Uint32 ult; static char ult_screen[48]; static unsigned ult_rev;
   Uint32 agora=SDL_GetTicks();
   unsigned rev=epg_revisao();
   int carregando=guia_epg_carregando();
   Uint32 interval=carregando?250:2000;
+  gv_fonte_validar();
   if(gv_n && !gv_snap_force && rev==ult_rev && agora-ult<interval && !strcmp(ult_screen,screen))return;
   ult=agora;ult_rev=rev;gv_snap_force=0;snprintf(ult_screen,sizeof ult_screen,"%s",screen);
   gv_n=0;gv_match=0;gv_npins=0;gv_favs=0;gv_recent_n=0;gv_cats=0;gv_cats_total=0;gv_total_n=0;
@@ -2796,6 +2807,20 @@ static void gv_snapshot(void){
       gv_snap_force=1;gv_snapshot();return;
     }
   }
+}
+/* Cartoes desenha quatro canais por vez. Como `gv_off` tambem e o inicio da
+ * janela copiada, revelar uma linha fora dessas quatro desloca os dois. */
+static void gd_cart_revelar_linha(void){
+  if(strcmp(gv_pagina,"cartoes"))return;
+  if(gv_match<1){gd_cart_lin=gv_lin=gv_off=0;return;}
+  if(gd_cart_lin<0)gd_cart_lin=0;
+  else if(gd_cart_lin>=gv_match)gd_cart_lin=gv_match-1;
+  int off=gv_off,max=gv_match>4?gv_match-4:0;
+  if(gd_cart_lin<off)off=gd_cart_lin;
+  else if(gd_cart_lin>=off+4)off=gd_cart_lin-3;
+  if(off<0)off=0;else if(off>max)off=max;
+  gv_lin=gd_cart_lin;
+  if(off!=gv_off){gv_off=off;gv_snap_force=1;gv_snapshot();}
 }
 /* Mantem o foco dentro da janela copiada (recentra e refaz a copia). */
 static void gv_janela(void){
@@ -4124,6 +4149,11 @@ static int gv_event(SDL_Keycode k,int repeat){
     return 1;}
   int chp=k==SDLK_PAGEUP||k==SDLK_PAGEDOWN;
   if(chp&&gv_zone==0){gv_mover_linha((k==SDLK_PAGEUP?-1:1)*gd_vis(gd_doca()));return 1;}
+  if(chp&&gv_zone==6&&gd_cart_lado){
+    int salto=(k==SDLK_PAGEUP?-1:1)*4,alvo=gd_cart_lin+salto;
+    if(alvo<0)alvo=0;else if(alvo>=gv_match)alvo=gv_match>0?gv_match-1:0;
+    gd_cart_lin=alvo;gd_cart_revelar_linha();return 1;
+  }
   if(chp)return 1;
   /* Vertical chain: tabs, actions (zone 5), favorites (1), the dock banner
    * (7: Smart Pin or source error), then the grid (0) or the Cards (6). */
@@ -4133,9 +4163,8 @@ static int gv_event(SDL_Keycode k,int repeat){
   if(gv_zone==6){
     int nt=gd_tile_count(),nl=gv_n<4?gv_n:4;
     if(gd_cart_lado){
-      int row=gd_cart_lin-gv_off;
-      if(k==SDLK_UP){if(row>0)gd_cart_lin--;else gv_zone=1;}
-      else if(k==SDLK_DOWN){if(row+1<nl)gd_cart_lin++;}
+      if(k==SDLK_UP){if(gd_cart_lin>0){gd_cart_lin--;gd_cart_revelar_linha();}else gv_zone=1;}
+      else if(k==SDLK_DOWN){if(gd_cart_lin+1<gv_match){gd_cart_lin++;gd_cart_revelar_linha();}}
       else if(k==SDLK_RIGHT){gd_cart_lado=0;if(gv_card>=nt)gv_card=0;gd_cart_revelar();}
       else if(k==SDLK_LEFT)gv_side_enter();
       gv_lin=gd_cart_lin;
