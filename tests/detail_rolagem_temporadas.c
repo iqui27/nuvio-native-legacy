@@ -13,6 +13,7 @@
 #define musicaui_abrir musAbrirFixture
 #define musicaui_previa_faixa musPreviaFaixaFixture
 #define ajustes_nota_episodio ajustesNotaEpFixture
+#define badge_imdb badgeImdbFixture
 #ifdef NV_TESTE_SEM_CORRECAO
 // Estado anterior a correcao: a trilha nao tinha deslocamento nenhum — a pilula
 // focada fora da primeira tela ficava sem desenho e sem alvo.
@@ -29,6 +30,26 @@ static int notaEpImdb = 1, notaEpTmdb = 1;
 int ajustesNotaEpFixture(int fonte) {
   if (fonte == EX_IMDB) return notaEpImdb;
   if (fonte == EX_TMDB) return notaEpTmdb;
+  return 0;
+}
+
+// No estado ANTERIOR a correcao nao existe notaEpVisivel: o stub reproduz a
+// leitura crua que o grafico fazia (imdb direto, sem preferencia), para o
+// antes/depois medir o que cada versao desenha.
+#ifdef NV_TESTE_SEM_F8B
+static int notaEpVisivel(const CatEp *ep) {
+  if (!ep) return 0;
+  return ep->notaImdb > 0 ? ep->notaImdb : ep->nota;
+}
+#endif
+
+// Captura do que e desenhado: a pilula IMDb nao pode aparecer quando a
+// preferencia desligou a fonte — a fixture registra cada chamada de desenho.
+static int badgeImdbChamadas = 0, badgeImdbUltimaNota = 0;
+float badgeImdbFixture(float x, float y, int nota, int escuro, float a) {
+  (void)x; (void)y; (void)escuro; (void)a;
+  badgeImdbChamadas++;
+  badgeImdbUltimaNota = nota;
   return 0;
 }
 #include <assert.h>
@@ -359,6 +380,47 @@ int main(void) {
     printf("%s: R1 coluna trailing alcancavel (lembrete/spoiler) e rota More do lembrete\n",
            r1 ? "PASS" : "FAIL");
     falhas += !r1;
+  }
+
+  // ---- F8b exercitado no DESENHO: a pilula IMDb some com a fonte desligada ----
+  {
+    serieCom(1);
+    CatEp ep8[1] = {{0}};
+    ep8[0].temporada = 1; ep8[0].episodio = 1;
+    ep8[0].notaImdb = 84; ep8[0].nota = 72;
+    cat_definir_episodios(0, ep8, 1);
+    temporada = 0; xtAtivo = 0;
+    aberto = 1; saindo = 0; nivel = 1; carro = 0;
+    foco.fileira = SEC_EPISODIOS; foco.coluna = 0;
+    GfxRect box = {0, 0, 760, 420};
+    const CatItem *ci = cat_item(idx);
+
+    // so TMDB ligada: o numero grande e 7.2 e a pilula IMDb NAO se desenha
+    notaEpImdb = 0; notaEpTmdb = 1;
+    badgeImdbChamadas = 0;
+    rolagemNotaPrincipal(box, ci, ep8, rolagemNota(0), 1.0f);
+    int soTmdbSemPilula = badgeImdbChamadas == 0 && rolagemNota(0) == 72;
+    int notaGraficoTmdb = notaEpVisivel(ep8) == 72;
+
+    // as duas ligadas: a pilula se desenha com 84
+    notaEpImdb = 1;
+    badgeImdbChamadas = 0;
+    rolagemNotaPrincipal(box, ci, ep8, rolagemNota(0), 1.0f);
+    int ambosComPilula = badgeImdbChamadas == 1 && badgeImdbUltimaNota == 84;
+
+    // nenhuma ligada: nem numero nem pilula
+    notaEpImdb = 0; notaEpTmdb = 0;
+    badgeImdbChamadas = 0;
+    rolagemNotaPrincipal(box, ci, ep8, rolagemNota(0), 1.0f);
+    int nenhumLimpo = badgeImdbChamadas == 0 && rolagemNota(0) == 0 && notaEpVisivel(ep8) == 0;
+    notaEpImdb = 1; notaEpTmdb = 1;
+
+    int f8b = soTmdbSemPilula && notaGraficoTmdb && ambosComPilula && nenhumLimpo;
+    printf("SONDA-F8b soTmdbSemPilula=%d notaGraficoTmdb=%d ambosComPilula=%d nenhumLimpo=%d\n",
+           soTmdbSemPilula, notaGraficoTmdb, ambosComPilula, nenhumLimpo);
+    printf("%s: F8b desenho da pilula IMDb respeita a preferencia (reportado F02: 7,2 no cartao com pilula IMDb 8,4)\n",
+           f8b ? "PASS" : "FAIL");
+    falhas += !f8b;
   }
 
   printf(falhas ? "RESULT: FAIL (%d)\n" : "RESULT: PASS\n", falhas);

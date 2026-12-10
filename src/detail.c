@@ -2953,8 +2953,12 @@ static float alturaSecao(int r) {
   return 0.0f;
 }
 
-static int rolagemNota(int c) {
-  const CatEp *ep = cat_episodio(idx, epAbsoluto(c));
+// A nota que um episodio pode MOSTRAR, ja dentro da preferencia da pessoa:
+// IMDb e TMDB passam pelo ajuste de fonte e a reserva de extras fecha quando
+// as duas estao desligadas. Todo desenho de nota de episodio (cartao, grafico
+// do progresso, resumo) passa por aqui — caminho que le o campo direto mostra
+// nota que a pessoa desligou.
+static int notaEpVisivel(const CatEp *ep) {
   if (!ep) return 0;
   if (ep->notaImdb > 0 && ajustes_nota_episodio(EX_IMDB)) return ep->notaImdb;
   if (ep->nota > 0 && ajustes_nota_episodio(EX_TMDB)) return ep->nota;
@@ -2970,6 +2974,9 @@ static int rolagemNota(int c) {
   if (et >= 0) for (int k = 0; k < extras_n_eps(et); k++)
     if (extras_ep_numero(et, k) == ep->episodio) return extras_ep_nota(et, k);
   return 0;
+}
+static int rolagemNota(int c) {
+  return notaEpVisivel(cat_episodio(idx, epAbsoluto(c)));
 }
 
 static int rolagemTemNotasEp(void) {

@@ -519,7 +519,7 @@ static void rolagemNotaPrincipal(GfxRect box, const CatItem *ci, const CatEp *ep
   rolagemTexto(ROL_TXT(HERO),valor,NV_C_GLASS_FG,x,y,155,0,a);
   float w=txt_largura(ROL_TXT(HERO),valor);
   rolagemTexto(ROL_TXT(LABEL_S),"/ 10",NV_C_GLASS_FG_66,x+w+12,y+32,70,0,a);
-  if (ep->notaImdb>0) badge_imdb(x,box.y+box.h-56,ep->notaImdb,0,a);
+  if (ep->notaImdb>0 && ajustes_nota_episodio(EX_IMDB)) badge_imdb(x,box.y+box.h-56,ep->notaImdb,0,a);
 }
 
 static int rolagemRetratoDaFrase(const CatItem *ci,int i,GfxRect r,float a) {
@@ -885,15 +885,7 @@ static void rolagemTrilha(float y, float a, const CatItem *ci) {
   for (int j=0, i=0; j<total && i<n; j++) {
     const CatEp *ep=cat_episodio(idx,j);
     if (!ep || (ci->nTemporadas>0 && ep->temporada!=temporadaNumero)) continue;
-    int nota=ep->notaImdb>0 ? ep->notaImdb : ep->nota;
-    if (nota<=0) {
-      int fonte=notasExtraTemp(ep->temporada);
-      for (int k=0; fonte>=0 && k<extras_n_eps(fonte); k++) {
-        if (extras_ep_numero(fonte,k)!=ep->episodio) continue;
-        nota=extras_ep_nota(fonte,k);
-        break;
-      }
-    }
+    int nota=notaEpVisivel(ep);
     notas[i]=nota;
     if (nota>0) {
       if (vale<0 || nota<notas[vale]) vale=i;
