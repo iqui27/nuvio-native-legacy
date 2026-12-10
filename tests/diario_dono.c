@@ -402,6 +402,31 @@ int main(void) {
     confere("continuidade forte foi gravada para o NUL", arqExiste(novo7), 1);
   }
 
+  printf("\nrewatch feito na lateral volta marcado depois do principal retornar:\n");
+  { DiarioTitulo ag;
+    entrar("rewatch-a", 8);
+    e = ent("tt9810001", T0 + 400);
+    e.tipo = DIARIO_SERIE; e.temporada = 1; e.episodio = 1;
+    confere("primeira vez do episodio entra no principal", diario_adicionar(8, &e), 1);
+    diario_gravar_agora();
+
+    entrar("rewatch-b", 8);
+    entrar("rewatch-a", 8);
+    falharLeituraPrincipal = 1;
+    confere("principal fora esconde primeira vez temporariamente", diario_n(8), 0);
+    e = ent("tt9810001", T0 + 400 + 8 * 3600);
+    e.tipo = DIARIO_SERIE; e.temporada = 1; e.episodio = 1;
+    confere("rewatch com principal fora entra na lateral", diario_adicionar(8, &e), 1);
+    diario_gravar_agora();
+    falharLeituraPrincipal = 0;
+
+    entrar("rewatch-b", 8);
+    entrar("rewatch-a", 8);
+    confere("titulo recuperado depois do rewatch", diario_titulo(8, "tt9810001", &ag), 1);
+    confere("duas entradas continuam contando duas vezes", ag.vezes, 2);
+    confere("rewatch nao conta episodio distinto de novo", ag.episodios, 1);
+  }
+
   printf("\nlinha final sem LF na lateral e truncamento incerto:\n");
   { char nomeLat[96], linha[640];
     int n;

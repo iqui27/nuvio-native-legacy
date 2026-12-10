@@ -1164,7 +1164,13 @@ static Loja *carregar(int p) {
 
   // O arquivo e gravado em ordem, mas uma edicao a mao (ou versao futura) nao
   // pode quebrar o "vetor por data" de que as consultas dependem.
-  if (L->n > 1) qsort(L->ent, (size_t)L->n, sizeof(Ent), cmpEnt);
+  if (L->n > 1) {
+    qsort(L->ent, (size_t)L->n, sizeof(Ent), cmpEnt);
+    // A carga pode reunir um rewatch feito na lateral enquanto o principal
+    // estava fora. Recalcula a invariante depois de ordenar; sem marcar envio
+    // pendente, porque isso apenas reconstroi o estado derivado do arquivo.
+    recalcularReverTudo(L, 0);
+  }
   if (L->n > DIARIO_MAX) {
     memmove(L->ent, L->ent + (L->n - DIARIO_MAX), sizeof(Ent) * DIARIO_MAX);
     L->n = DIARIO_MAX;
