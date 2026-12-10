@@ -8228,10 +8228,7 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
           biblioteca_alternar_lista(idx);
           salvos_definir(c, entrar);
           atividade_salvo(c, entrar);
-          if (c->imdb[0] && ajustes_salvos_no_trakt())
-            trakt_watchlist(c->imdb, entrar);
-          if (c->imdb[0] && ajustes_salvos_no_simkl() && simkl_ativo())
-            simkl_lista_tipo(c->imdb, c->tipo, entrar);
+          if (c->imdb[0]) ilhasalvar_remoto_fila(c, entrar);
           cat_definir_na_lista(idx, entrar);
           if (entrar && c->imdb[0]) {
             if (ajustes_salvos_no_trakt() && trakt_ativo())

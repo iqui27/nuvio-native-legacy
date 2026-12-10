@@ -2459,7 +2459,9 @@ int trakt_perfil(PerfilDados *d) {
     while(p&&*p){
       const char *f,*bm,*bs,*be,*obj,*fo; char watched[32]="",imdb[24]="",titulo[128]="";
       int runtime=0,t=0,e=0,hi=-1;
-      while(*p&&(unsigned char)*p<=' ')p++; if(*p!='{')break; f=js_fim(p);
+      while(*p&&(unsigned char)*p<=' ')p++;
+      if(*p!='{')break;
+      f=js_fim(p);
       js_texto(p,f,"watched_at",watched,sizeof watched);
       bm=strstr(p,"\"movie\""); bs=strstr(p,"\"show\""); be=strstr(p,"\"episode\"");
       obj=(bs&&bs<f)?bs:((bm&&bm<f)?bm:NULL); if(!obj){p=js_prox(f);continue;}
