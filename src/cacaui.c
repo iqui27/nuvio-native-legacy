@@ -10,6 +10,7 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "idioma.h"
 #include "layout.h"
 #include "plrui.h"
+#include "ponteiro.h"
 #include "svdesenho.h"
 #include "tex_cache.h"
 #include "text.h"
@@ -108,19 +109,108 @@ int cacaui_pediu_busca(void) { int v = pediuBusca; pediuBusca = 0; return v; }
 
 static int nPost(void) { return caca_n_filmes(sel); }
 
+static void escolherTrilha(void) {
+  CacaTrilha t;
+  if (caca_n_trilhas() > 0 && caca_trilha(tSel, &t)) {
+    int i = caca_criar(t.tipo, t.alvo, t.lista, t.nome, t.foto);
+    if (i >= 0) { sel = i; zona = Z_LISTA; }
+  }
+  trilhasAberto = 0;
+}
+
+static void focarTrilha(int i, int b) {
+  (void)b;
+  if (trilhasAberto && i >= 0 && i < caca_n_trilhas()) tSel = i;
+}
+
+static void ativarTrilha(int i, int b) {
+  (void)b;
+  if (!trilhasAberto || i < 0 || i >= caca_n_trilhas()) return;
+  tSel = i;
+  escolherTrilha();
+}
+
+static void fecharTrilhas(int a, int b) { (void)a; (void)b; trilhasAberto = 0; }
+
+static void focarSug(int i, int b) {
+  (void)b;
+  if (!trilhasAberto && i >= 0 && i < nPills()) { zona = Z_SUG; sug = i; }
+}
+
+static void ativarSug(int i, int b) {
+  int idx[CU_SUG_MAX], ns = nSug(idx);
+  (void)b;
+  if (trilhasAberto || i < 0 || i >= ns + 2) return;
+  zona = Z_SUG; sug = i;
+  if (i < ns) { sel = idx[i]; zona = Z_POST; pCol = pLin = pLin0 = 0; }
+  else if (i == ns) pediuBusca = 1;
+  else { trilhasAberto = 1; tSel = tIni = 0; fTrilhas = 0.0f; }
+}
+
+static void focarLista(int i, int b) {
+  (void)b;
+  if (trilhasAberto || i < 0 || i >= caca_n()) return;
+  zona = Z_LISTA;
+  if (sel != i) { sel = i; pCol = pLin = pLin0 = 0; }
+}
+
+static void ativarLista(int i, int b) { focarLista(i, b); }
+
+static void abrirPost(int i) {
+  CacaFilme f;
+  if (caca_filme(sel, i, &f) && f.imdb[0]) {
+    pedidoFilme = f; snprintf(pedido, sizeof pedido, "%s", f.imdb); temPedido = 1;
+  }
+}
+
+static void focarPost(int i, int b) {
+  int cols = (int)colunasPost();
+  (void)b;
+  if (trilhasAberto || i < 0 || i >= nPost() || cols <= 0) return;
+  zona = Z_POST;
+  pLin = i / cols;
+  pCol = i % cols;
+}
+
+static void ativarPost(int i, int b) {
+  focarPost(i, b);
+  if (!trilhasAberto && i >= 0 && i < nPost()) abrirPost(i);
+}
+
+static void executarBotao(int id) {
+  switch (id) {
+    case B_FILEIRA: caca_alternar(sel, CACA_F_FILEIRA); break;
+    case B_COLECAO: caca_alternar(sel, CACA_F_COLECAO); break;
+    case B_DOC:     caca_alternar_escopo(sel, CACA_ESC_DOC); break;
+    case B_CURTA:   caca_alternar_escopo(sel, CACA_ESC_CURTA); break;
+    case B_AMIGOS:  caca_alternar(sel, CACA_F_PRIVADA); break;
+    default:
+      caca_parar(sel);
+      if (sel >= caca_n()) sel = caca_n() - 1;
+      if (sel < 0) sel = 0;
+      zona = caca_n() > 0 ? Z_LISTA : Z_SUG;
+      bot = 0;
+      break;
+  }
+}
+
+static void focarBot(int i, int id) {
+  (void)id;
+  if (!trilhasAberto && i >= 0 && i < CU_BOT_MAX) { zona = Z_BOT; bot = i; }
+}
+
+static void ativarBot(int i, int id) {
+  if (trilhasAberto || i < 0 || i >= CU_BOT_MAX) return;
+  zona = Z_BOT; bot = i;
+  executarBotao(id);
+}
+
 static void eventoTrilhas(SDL_Keycode k, int ok, int voltar) {
   int n = caca_n_trilhas();
   if (voltar) { trilhasAberto = 0; return; }
   if (k == SDLK_UP && tSel > 0) tSel--;
   else if (k == SDLK_DOWN && tSel + 1 < n) tSel++;
-  else if (ok && n > 0) {
-    CacaTrilha t;
-    if (caca_trilha(tSel, &t)) {
-      int i = caca_criar(t.tipo, t.alvo, t.lista, t.nome, t.foto);
-      if (i >= 0) { sel = i; zona = Z_LISTA; }
-    }
-    trilhasAberto = 0;
-  }
+  else if (ok && n > 0) escolherTrilha();
   if (tSel < tIni) tIni = tSel;
   if (tSel >= tIni + 9) tIni = tSel - 8;
 }
@@ -158,12 +248,7 @@ void cacaui_evento(const SDL_Event *e) {
       if (k == SDLK_LEFT) { if (sug > 0) sug--; else sair = 1; }
       else if (k == SDLK_RIGHT && sug + 1 < n) sug++;
       else if (k == SDLK_DOWN && caca_n() > 0) zona = Z_LISTA;
-      else if (ok) {
-        int idx[CU_SUG_MAX], ns = nSug(idx);
-        if (sug < ns) { sel = idx[sug]; zona = Z_POST; pCol = pLin = pLin0 = 0; }
-        else if (sug == ns) pediuBusca = 1;
-        else { trilhasAberto = 1; tSel = tIni = 0; fTrilhas = 0.0f; }
-      }
+      else if (ok) ativarSug(sug, 0);
       break;
     case Z_LISTA:
       if (k == SDLK_UP) { if (sel > 0) sel--; else zona = Z_SUG; pCol = pLin = pLin0 = 0; }
@@ -196,10 +281,7 @@ void cacaui_evento(const SDL_Event *e) {
           if (dx<distance) { distance=dx; bot=j; }
         }
         zona=Z_BOT;
-      } else if (ok && i < n) {
-        CacaFilme f;
-        if (caca_filme(sel, i, &f) && f.imdb[0]) { pedidoFilme=f; snprintf(pedido, sizeof pedido, "%s", f.imdb); temPedido = 1; }
-      }
+      } else if (ok && i < n) abrirPost(i);
       if (pLin < pLin0) pLin0 = pLin;
       if (pLin >= pLin0 + CU_PLIN) pLin0 = pLin - CU_PLIN + 1;
       break; }
@@ -231,22 +313,7 @@ void cacaui_evento(const SDL_Event *e) {
           }
         }
       }
-      else if (ok && bot < nb) {
-        switch (ids[bot]) {
-          case B_FILEIRA: caca_alternar(sel, CACA_F_FILEIRA); break;
-          case B_COLECAO: caca_alternar(sel, CACA_F_COLECAO); break;
-          case B_DOC:     caca_alternar_escopo(sel, CACA_ESC_DOC); break;
-          case B_CURTA:   caca_alternar_escopo(sel, CACA_ESC_CURTA); break;
-          case B_AMIGOS:  caca_alternar(sel, CACA_F_PRIVADA); break;
-          default:
-            caca_parar(sel);
-            if (sel >= caca_n()) sel = caca_n() - 1;
-            if (sel < 0) sel = 0;
-            zona = caca_n() > 0 ? Z_LISTA : Z_SUG;
-            bot = 0;
-            break;
-        }
-      }
+      else if (ok && bot < nb) executarBotao(ids[bot]);
       break; }
   }
   if (sel < lista0) lista0 = sel;
@@ -321,7 +388,9 @@ static void desenharSugestoes(float a) {
       rot = buf; ico = "aj_crosshair";
     } else if (i == ns) { rot = i18n("+ Caçar novo"); ico = "aj_search"; }
     else { rot = i18n("+ Nova trilha"); ico = "aj_list-video"; }
-    x += plrui_botao(x, CU_SUG_Y, rot, ico, fSug[i], a) + 14.0f;
+    { float w = plrui_botao(x, CU_SUG_Y, rot, ico, fSug[i], a);
+      ponteiro_alvo(x, CU_SUG_Y, w, 60.0f, focarSug, ativarSug, i, 0);
+      x += w + 14.0f; }
   }
 }
 
@@ -336,6 +405,7 @@ static void desenharLista(float a) {
     float f = fLista[i];
     float frac;
     if (!caca_info(i, &c)) continue;
+    ponteiro_alvo(r.x, r.y, r.w, r.h, focarLista, ativarLista, i, 0);
     if (f > 0.01f) plrui_linha_foco(r, 18.0f, f * a);
     else if (i == sel) gfx_cor(r, 18.0f / r.h, 1, 1, 1, 0.06f * a);
     // Unfocused list rows share the panel background; avoid seven glass passes.
@@ -438,6 +508,7 @@ static void desenharDetalhe(Uint32 agora, float a) {
                     py + (float)lin * (CU_PH + CU_PGAP), CU_PW, CU_PH };
       float ff = focoPoster * (i == foco ? 1.0f : 0.0f);
       if (!caca_filme(sel, i, &f)) continue;
+      ponteiro_alvo(r.x, r.y, r.w, r.h, focarPost, ativarPost, i, 0);
       if (ff > 0.01f) {
         float grow=1.0f+0.08f*ff;
         r.x-=r.w*(grow-1)*.5f; r.y-=r.h*(grow-1)*.5f;
@@ -495,6 +566,7 @@ static void desenharDetalhe(Uint32 agora, float a) {
       bw = plrui_botao_largura(i18n(rot), ico);
       if (bx > x + CU_PAD && bx + bw > x + w - CU_PAD) { bx = x + CU_PAD; by += 72.0f; }
       plrui_botao(bx, by, i18n(rot), ico, fBot[i], a);
+      ponteiro_alvo(bx, by, bw, 60.0f, focarBot, ativarBot, i, ids[i]);
       bx += bw + 12.0f;
     } }
 }
@@ -503,6 +575,11 @@ static void desenharTrilhas(float a) {
   int n = caca_n_trilhas(), i;
   float w = 900.0f, h = 760.0f, x = (NV_TELA_W - w) * 0.5f, y = (1080.0f - h) * 0.5f;
   if (a <= 0.01f) return;
+  if (trilhasAberto) {
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, NV_TELA_W, 1080.0f, NULL, fecharTrilhas, 0, 0);
+    ponteiro_alvo(x, y, w, h, NULL, NULL, 0, 0);
+  }
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, 1080.0f }, 0, 0, 0, 0, 0.55f * a);
   plrui_material((GfxRect){ x, y, w, h }, 32.0f, 1, a);
   texto(TXT_TITULO3, i18n("Nova trilha"), 245, x + 40.0f, y + 32.0f, a);
@@ -513,6 +590,7 @@ static void desenharTrilhas(float a) {
     GfxRect r = { x + 24.0f, y + 150.0f + (float)(i - tIni) * 64.0f, w - 48.0f, 56.0f };
     const char *tipo;
     if (!caca_trilha(i, &t)) continue;
+    if (trilhasAberto) ponteiro_alvo(r.x, r.y, r.w, r.h, focarTrilha, ativarTrilha, i, 0);
     if (i == tSel) plrui_linha_foco(r, 16.0f, a);
     tipo = t.tipo == CACA_SAGA ? "Saga" : t.tipo == CACA_TRILHA ? "Curadoria" : "Lista";
     textoCorta(TXT_ILHA_NOME, t.nome, 240, 240, 246, r.x + 20.0f, r.y + 12.0f, r.w - 220.0f, a);

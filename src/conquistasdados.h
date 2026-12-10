@@ -24,21 +24,43 @@ void cqd_concluir_local(const char *id);
 // Raridade anonima de um emblema, em partes de mil; -1 = nao se sabe.
 int  cqd_raridade(const char *chave);
 
-// "Seu mapa de descobertas": decadas, paises e idiomas ja vistos. O app nao
-// guarda ano, pais nem idioma de um titulo, so o servidor (Wikidata) sabe.
+// "Seu mapa de descobertas": 11 decadas (1920..2020), paises e idiomas
+// calculados pelo Diario + catalogo + farolficha, mesclados com /v1/conquistas.
+#include <stddef.h>
+#define CQD_DECADA_INI 1920
+#define CQD_DECADAS    11
 typedef struct {
-  int ok;                  // 0 = sem dados
-  unsigned char decada[10];   // 1 = viu algum filme da decada (1920..2010)
+  int ok;                            // 0 = sem dados
+  unsigned char decada[11];          // 1 = viu algum filme da decada (1920..2020)
+  int decadaQtd[11];                 // filmes vistos na decada
+  char decadaEx[11][2][64];          // ate 2 titulos exemplo por decada
   int decadas, paises, idiomas;
 } CqMapa;
 void cqd_mapa(CqMapa *m);
 
-// "Amigos nesta trilha": quantos amigos mostram esta trilha. 0 = nenhum dado.
+// "Amigos nesta trilha": quantos amigos mostram esta trilha e seus nomes. 0 = nenhum.
 int  cqd_amigos_na_trilha(const char *chave);
+int  cqd_amigos_na_trilha_nomes(const char *chave, char *dst, size_t tam);
 
-// Comunidade (8I) e temporada (8J): contagem de emblemas que o servidor
-// reconhece. Hoje 0.
+// Comunidade (8I) e temporada (8J): contagem de emblemas que o servidor reconhece.
 int  cqd_comunidade(void);
 int  cqd_temporada(void);
+
+// Busca assincrona nao-bloqueante de GET /v1/conquistas (seguro sem NV_REC_URL).
+void cqd_sincronizar_servidor(void);
+
+// Sugestao baseada no Diario: ate `max` trilhas/sagas nao iniciadas.
+typedef struct {
+  int  tipo;         // CACA_TRILHA ou CACA_SAGA
+  long alvo;         // TMDB id quando saga
+  char lista[64];    // id da trilha
+  char chave[88];    // "trilha:..." ou "saga:..."
+  char nome[96];
+  char lema[64];
+  int  vistos;
+  int  total;
+  int  familia;      // CQ_FAM_PREMIO ou CQ_FAM_TRILHA
+} CqSugestao;
+int  cqd_sugestoes_diario(CqSugestao *dst, int max);
 
 #endif

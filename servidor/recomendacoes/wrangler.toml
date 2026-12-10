@@ -68,6 +68,12 @@ FAROL_LLM = "1"
 # sem ela, <este worker>/c.
 # PAREAR_BASES = "https://<site-da-conta>/tv-login"
 # PAREAR_PAGINA = "https://<dominio-curto>/c"
+#
+# NUVIO COMPANION (Onda 3, src/companion.js + src/webpush.js):
+# Web Push VAPID (P-256 base64url raw: VAPID_PUBLICA 65 bytes 0x04||x||y;
+# nunca colocar chaves reais aqui):
+# VAPID_PUBLICA = "<base64url-raw-65-bytes>"
+# VAPID_CONTATO = "mailto:contato@<dominio>"
 
 # Limpeza da retencao de 90 dias.
 [triggers]
@@ -91,5 +97,7 @@ crons = ["17 4 * * *"]
 #                       /v1/farol/busca; sem ela responde 503). `wrangler secret put TMDB_KEY`
 #   FAROL_SAL           sal do HMAC(conta) das cotas do Farol (nunca guardar id cru)
 #   FAROL_LLM_KEY       chave do provedor LLM de /v1/farol/busca (`wrangler secret put FAROL_LLM_KEY`)
+#   VAPID_PRIVADA       chave privada P-256 VAPID (`wrangler secret put VAPID_PRIVADA`:
+#                       base64url raw scalar `d` 32 bytes, PKCS8 ou JWK)
 # Opcional em [vars]: TRILHA_TRAKT_TOP250 = "<id numerico da lista publica do Trakt>"
 #   (o dono escolhe a lista dos "250 mais bem avaliados"; sem ela so o TMDB).

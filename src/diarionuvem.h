@@ -25,12 +25,26 @@ int  diarionuvem_ligado(void);
 // 1 quando o pacote tem o servico e ha sessao (a opcao faz sentido).
 int  diarionuvem_disponivel(void);
 
+typedef struct {
+  int disponivel, ligado, sincronizando, pendentes, erro;
+  long long ultimaSync, revisao;
+} DiarioNuvemStatus;
+void diarionuvem_status(DiarioNuvemStatus *s);
+void diarionuvem_sincronizar_agora(void);
+void diarionuvem_pedir_desligar(void);
+void diarionuvem_acao_desligar(int botao);
+
 // --- puro, para teste ---------------------------------------------------------
 #include "diario.h"
 // "tt123" ou "tt123_s2e5" (o formato da chave do servidor).
 void diarionuvem_chave(const DiarioEntrada *e, char *dst, unsigned tam);
 // Corpo de POST /v1/diario/lote com `n` entradas. Devolve o tamanho ou 0.
 unsigned diarionuvem_json_lote(const DiarioEntrada *v, int n, char *dst, unsigned tam);
+unsigned diarionuvem_json_lote_ex(const DiarioEntrada *v, int n,
+                                  const DiarioEntrada *apagar, int nApagar,
+                                  char *dst, unsigned tam);
 // Le a resposta de GET /v1/diario. Devolve quantas entradas, `mais` e `ate`.
 int  diarionuvem_ler_itens(const char *json, DiarioEntrada *v, int max, int *mais, long long *ate);
+int  diarionuvem_ler_apagados(const char *json, DiarioEntrada *v, int max);
+long long diarionuvem_ler_rev(const char *json);
 #endif

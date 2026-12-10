@@ -28,16 +28,16 @@ int main(void) {
   assert(PF_TOPO >= py + ph + 20.0f - 0.5f);   // avatar/name start below the pill
   assert(rNumero(0).y == PF_NUM_Y);
   assert(rCartao(0).y == PF_CARD_Y);
-  // Header, numbers and cards keep the mockup's spacing: only the whole block moved.
-  assert(fabsf(PF_NUM_Y - PF_TOPO - (212.0f - 56.0f)) < .01f);
-  assert(fabsf(PF_CARD_Y - PF_NUM_Y - (392.0f - 212.0f)) < .01f);
-  // And the block still ends above the footer notice.
+  // Header, numbers and cards keep the Perfil 2.1 spacing: only the whole block moved.
+  assert(fabsf(PF_NUM_Y - PF_TOPO - (234.0f - 56.0f)) < .01f);
+  assert(fabsf(PF_CARD_Y - PF_NUM_Y - (392.0f - 234.0f)) < .01f);
+  // And the block still ends above the footer margin.
   assert(rCartao(0).y + rCartao(0).h == PF_CONTEUDO_H);
 
   layout(1);   // any other layout: the top left is free
   assert(!menu_pilula_rect(&px, &py, &pw, &ph));
   assert(pfDy() == 0.0f);
-  assert(PF_TOPO == 56.0f && PF_NUM_Y == 212.0f && PF_CARD_Y == 392.0f);
+  assert(PF_TOPO == 56.0f && PF_NUM_Y == 234.0f && PF_CARD_Y == 392.0f);
 
   puts("PASS: perfil_pilula");
   return 0;

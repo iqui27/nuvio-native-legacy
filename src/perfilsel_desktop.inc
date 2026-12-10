@@ -56,7 +56,7 @@ static void psDesktopDesenhar(Uint32 agora, float a, float subida) {
         ponteiro_alvo(av.x,av.y,d,d+120*k,perfilFocar,perfilAtivar,i,p->indice);
         if (perfis_acesso_protegido(p)) desktop_native_profile_text("PIN",cx,filaY()+d+64*k,13*k,1,.72f,a);
         else if (contQuer) {
-          if (contCard[i].tem) contDesenhar(i,cx,filaY()+d+70*k,1,a,d+gap,1);
+          if (contCard[i].tem) contDesenhar(i,cx,filaY()+d+70*k,1,a,d+gap,1,680*ky);
           else desktop_native_profile_text(i18n("Nada a continuar"),cx,
             filaY()+d+64*k+subida,13*k,0,.72f,a);
         }
