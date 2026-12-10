@@ -22,6 +22,7 @@
 #include "sensebyok.h"
 #include "sensemix.h"
 #include "perfis.h"
+#include "video.h"
 
 #include <ctype.h>
 #include <pthread.h>
@@ -160,6 +161,7 @@ extern __attribute__((weak)) int32_t farolgosto_peso(const FarolGosto *g, int di
 #pragma weak sensemix_para_usr_itens
 #pragma weak sensemix_tag_fileira
 #pragma weak sensemix_titulo_pt
+#pragma weak video_estatisticas
 #elif defined(__GNUC__) || defined(__clang__)
 #pragma weak sensesofa_definir
 #pragma weak sensesofa_ativo
@@ -211,6 +213,7 @@ extern __attribute__((weak)) int32_t farolgosto_peso(const FarolGosto *g, int di
 #pragma weak sensemix_para_usr_itens
 #pragma weak sensemix_tag_fileira
 #pragma weak sensemix_titulo_pt
+#pragma weak video_estatisticas
 #endif
 extern int perfil_infantil(int idx);
 
@@ -344,8 +347,22 @@ static SenseMixTipo      mixTipoAtual = SENSE_MIX_COMEDIA;
 static unsigned          mixSeedSeq = 1u;
 static unsigned          mixSemente = 1u;
 static int               mixFixado = 0;
+static int               mixReshuffled = 0;
 static char              mixChaveFixada[64];
 static char              mixStatusMsg[160];
+
+// Z01Irc: cada sorteio pede uma semente ESTRITAMENTE nova. O padrao antigo
+// "(mixSeedSeq++) | 1u" no sorteio inicial contra "(++mixSeedSeq) | 1u" no
+// re-embaralhar colidia: seq par fazia as duas cairem no MESMO numero impar
+// e o cache de sensemix_sortear (lastSeed) devolvia a selecao anterior —
+// o "Sortear outro" virava a mesma pagina do mix original. Aqui o passo de
+// 2 mantem as sementes impares e sempre crescentes, sem colisao possivel
+// entre os dois caminhos.
+static unsigned mixProximaSemente(void) {
+  mixSeedSeq += 2u;
+  if (!mixSeedSeq) mixSeedSeq = 3u;
+  return mixSeedSeq | 1u;
+}
 static SenseMixResultado mixRes;
 static int             byokRespAtiva = 0;
 static uint64_t        byokRespGen = 0;
@@ -375,6 +392,7 @@ static void limparMixSemTrava(void) {
   mixTipoAtual = SENSE_MIX_COMEDIA;
   mixSemente = 1u;
   mixFixado = 0;
+  mixReshuffled = 0;
   mixChaveFixada[0] = 0;
   mixStatusMsg[0] = 0;
   memset(&mixRes, 0, sizeof mixRes);
@@ -2256,7 +2274,17 @@ static void preencherPaginaMix(const SenseMixResultado *mr, int fixado,
   bm->tipo = SENSE_B_MIX;
   bm->acaoTipo = SENSE_AC_MIX;
   bm->acaoExecutada = fixado ? 1 : 0;
-  copiarTxt(bm->cabecalho, sizeof bm->cabecalho, titMix);
+  {
+    char cntBuf[48];
+    snprintf(cntBuf, sizeof cntBuf, txtLoc("%d títulos"), mr->n);
+    // Z01Irc: depois do Sortear outro a manchete distingue a NOVA selecao
+    // da mistura original — sem o selo, O6-01 e O6-02 ficam indistinguiveis.
+    if (mixReshuffled)
+      snprintf(bm->cabecalho, sizeof bm->cabecalho, "%s%s · %s",
+               titMix, txtLoc(" · sorteado de novo"), cntBuf);
+    else
+      snprintf(bm->cabecalho, sizeof bm->cabecalho, "%s · %s", titMix, cntBuf);
+  }
   if (statusMsg && statusMsg[0])
     copiarTxt(bm->corpo, sizeof bm->corpo, statusMsg);
   else if (mr->n <= 0)
@@ -2353,7 +2381,8 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
       SenseMixResultado tmpMix;
       SenseMixTipo mTipo = (pedLoc.arg >= 0 && pedLoc.arg < SENSE_MIX_N)
                          ? (SenseMixTipo)pedLoc.arg : SENSE_MIX_COMEDIA;
-      unsigned seed = (mixSeedSeq++) | 1u;
+      unsigned seed = mixProximaSemente();
+      mixReshuffled = 0;
       executarSorteioMix(mTipo, seed, &tmpMix);
       preencherPaginaMix(&tmpMix, 0, "", 0, out);
     }
@@ -2364,6 +2393,8 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   soSerie = temSubstr(norm, "serie") || temSubstr(norm, "temporada") || temSubstr(norm, "episodio") ||
             temSubstr(norm, "serial") || temSubstr(norm, "seriya");
   soCurto = temSubstr(norm, "curto") || temSubstr(norm, "rapido") || temSubstr(norm, "90 min") || temSubstr(norm, "hoje") ||
+            (temSubstr(norm, "cabe") && temSubstr(norm, "noite")) ||
+            (temSubstr(norm, "fits") && (temSubstr(norm, "night") || temSubstr(norm, "tonight"))) ||
             temSubstr(norm, "kurz") || temSubstr(norm, "korotk");
 
   // 1. Classifica intencao com prioridade clara (mutacoes explicitas primeiro)
@@ -2404,6 +2435,48 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
                 temSubstr(norm, "quem dirige") || temSubstr(norm, "diretor") ||
                 temSubstr(norm, "elenco") || temSubstr(norm, "nota de") ||
                 temSubstr(norm, "sobre o filme") || temSubstr(norm, "sobre a serie");
+
+  // V0kx8c/padeP: a pilula "Ver outras fontes" do diagnostico submete este
+  // pedido de continuacao. Resolver localmente mantem a transicao limpa
+  // (Pensando -> Pronto) mesmo sem servidor — o cartao explica o que acontece
+  // quando se troca de fonte e oferece as proximas acoes em vez de devolver
+  // a resposta generica de fallback.
+  // A pilula submete a frase JA TRADUZIDA (i18n("mostrar outras fontes") —
+  // "show other sources" em ingles), entao o casamento cobre a chave canonica
+  // PT, a traducao do idioma ativo dobrada para o mesmo ASCII da frase e as
+  // variantes EN digitadas a mao ("other sources", caixa livre — norm ja
+  // desce para minusculas no dobrarAscii).
+  {
+    char fontesLoc[SENSE_FRASE_MAX];
+    int ehOutrasFontes = temSubstr(norm, "mostrar outras fontes") ||
+                         temSubstr(norm, "show other sources") ||
+                         temSubstr(norm, "other sources");
+    dobrarAscii(txtLoc("mostrar outras fontes"), fontesLoc, sizeof fontesLoc);
+    if (!ehOutrasFontes && fontesLoc[0]) ehOutrasFontes = temSubstr(norm, fontesLoc);
+    if (ehOutrasFontes) {
+      copiarTxt(out->intencao, sizeof out->intencao, "outras_fontes");
+      copiarTxt(out->fala, sizeof out->fala,
+                txtLoc("Vou conferir as fontes alternativas deste título."));
+
+      SenseBloco *ba = &out->blocos[out->nBlocos++];
+      ba->tipo = SENSE_B_ACAO;
+      ba->acaoTipo = SENSE_AC_DIAGNOSTICAR;
+      copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc("Fontes alternativas"));
+      copiarTxt(ba->acaoAlvo, sizeof ba->acaoAlvo, "diagnostico");
+      copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo,
+                txtLoc("Ao voltar a tocar, escolha outra fonte na lista — o diagnóstico acompanha se a nova também falhar."));
+
+      SenseBloco *bt = &out->blocos[out->nBlocos++];
+      bt->tipo = SENSE_B_TEXTO;
+      copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc("O que muda"));
+      copiarTxt(bt->corpo, sizeof bt->corpo,
+                txtLoc("A reserva de reprodução e medida de novo a cada fonte: fontes mais lentas enchem menos e travam antes. Prefira as primeiras da lista, com melhor taxa."));
+
+      adicionarSugestao(out, FT_SENSE_OV_SUG4);
+      adicionarSugestao(out, FT_SENSE_OV_SUG5);
+      return;
+    }
+  }
 
   if (ehLista) {
     static const char *const MARCAS[] = { "lista de ", "lista ", "categoria de ", "categoria " };
@@ -2540,21 +2613,43 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   }
 
   if (ehDiag) {
+    VideoStats vs;
+    video_stats_vazio(&vs);
+    if (video_estatisticas) video_estatisticas(&vs);
+
     copiarTxt(out->intencao, sizeof out->intencao, "diagnosticar");
     copiarTxt(out->fala, sizeof out->fala, txtLoc("Posso abrir o diagnóstico completo ou testar outra fonte agora."));
 
     SenseBloco *ba = &out->blocos[out->nBlocos++];
     ba->tipo = SENSE_B_ACAO;
     ba->acaoTipo = SENSE_AC_DIAGNOSTICAR;
-    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc("Diagnóstico do Nuvio Sense"));
+    copiarTxt(ba->cabecalho, sizeof ba->cabecalho, txtLoc(FT_SENSE_DIAG_TITULO));
     copiarTxt(ba->acaoAlvo, sizeof ba->acaoAlvo, "diagnostico");
     copiarTxt(ba->acaoResumo, sizeof ba->acaoResumo, txtLoc("Verifica rede, cache e add-ons e abre o reparo em 6 etapas."));
 
     SenseBloco *bt = &out->blocos[out->nBlocos++];
     bt->tipo = SENSE_B_TEXTO;
-    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc("O que o Sense corrige automaticamente"));
-    copiarTxt(bt->corpo, sizeof bt->corpo,
-              txtLoc("Durante a reprodução, o Sense troca fontes com falha, ajusta o áudio, amplia o buffer e evita formatos incompatíveis com a TV antes de interromper o filme."));
+    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc("Reserva de reprodução"));
+    if (vs.bufferSeg >= 0.0) {
+      int seg = (int)(vs.bufferSeg + 0.5);
+      snprintf(bt->corpo, sizeof bt->corpo,
+               txtLoc("Reserva medida nesta sessão: %d s."), seg);
+    } else if (vs.bufferPct >= 0 && vs.bufferPct <= 100) {
+      time_t agoraSeg = testeRelogioFn ? (time_t)testeRelogioFn() : time(NULL);
+      struct tm tmv;
+      int hh = 0, mm = 0;
+#if defined(_WIN32)
+      if (localtime_s(&tmv, &agoraSeg) == 0) { hh = tmv.tm_hour; mm = tmv.tm_min; }
+#else
+      if (localtime_r(&agoraSeg, &tmv)) { hh = tmv.tm_hour; mm = tmv.tm_min; }
+#endif
+      snprintf(bt->corpo, sizeof bt->corpo,
+               txtLoc("Sem leitura em segundos nesta TV; faixa EV_BUFFER: %d%% às %02d:%02d."),
+               vs.bufferPct, hh, mm);
+    } else {
+      copiarTxt(bt->corpo, sizeof bt->corpo,
+                txtLoc("Sem amostras da reserva nesta sessão."));
+    }
 
     adicionarSugestao(out, FT_SENSE_OV_SUG4);
     adicionarSugestao(out, FT_SENSE_OV_SUG5);
@@ -3983,7 +4078,8 @@ uint64_t senseacao_pedir_local(SensePedidoLocal pedido) {
     ehMix = 1;
     mixTipoPed = (pedido.arg >= 0 && pedido.arg < SENSE_MIX_N)
                ? (SenseMixTipo)pedido.arg : SENSE_MIX_COMEDIA;
-    mixSeed = (++mixSeedSeq) | 1u;
+    mixSeed = mixProximaSemente();
+    mixReshuffled = 0;
     executarSorteioMix(mixTipoPed, mixSeed, &tmpMix);
     preencherPaginaMix(&tmpMix, 0, "", 0, &resp);
   } else {
@@ -4065,6 +4161,7 @@ uint64_t senseacao_pedir_local(SensePedidoLocal pedido) {
     mixTipoAtual = mixTipoPed;
     mixSemente = mixSeed;
     mixFixado = 0;
+    mixReshuffled = 0;
     mixChaveFixada[0] = 0;
     mixStatusMsg[0] = 0;
     mixRes = tmpMix;
@@ -4367,7 +4464,12 @@ int senseacao_pagina_mover(int delta) {
       geracaoAtual++;
       if (e5Ativo) e5PreencherPagina(e5Pool, e5PoolN, paginaAtual, e5SelN, &respAtual);
       else if (tvAtivo) preencherPaginaTv(&tvMatriz, tvAplicado, tvStatusMsg, paginaAtual, &respAtual);
-      else if (mixAtivo) preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, &respAtual);
+      else if (mixAtivo) {
+        // o aviso de fixado/desfeito e da acao, nao da pagina — virar a
+        // pagina deixa a area limpa como nas pranchas (xL4PF).
+        mixStatusMsg[0] = 0;
+        preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, &respAtual);
+      }
       else preencherPaginaSaude(saudeCache, saudeCacheN, saudeModo, paginaAtual, &respAtual);
       respAtual.geracao = geracaoAtual;
       estadoAtual = SENSE_EST_PRONTO;
@@ -5145,7 +5247,7 @@ static int mixRedesenharLocked(SenseMixTipo tipo) {
     pthread_mutex_unlock(&trava);
     return 0;
   }
-  seed = (++mixSeedSeq) | 1u;
+  seed = mixProximaSemente();
   pthread_mutex_unlock(&trava);
 
   executarSorteioMix(tipo, seed, &tmp);
@@ -5159,6 +5261,7 @@ static int mixRedesenharLocked(SenseMixTipo tipo) {
   mixTipoAtual = tipo;
   mixSemente = seed;
   mixFixado = 0;
+  mixReshuffled = 1;
   mixChaveFixada[0] = 0;
   mixStatusMsg[0] = 0;
   mixRes = tmp;
@@ -5584,3 +5687,27 @@ int senseacao_titulos_ctx(SenseTitulo *out, int max) {
 
 void senseacao_teste_rede_desligada(int off) { testeRedeOff = off; }
 void senseacao_teste_relogio(long long (*fn)(void)) { testeRelogioFn = fn; }
+
+#ifdef NV_SHOT_HOOKS
+// As capturas do Pensando (nX81D) precisam da fala/legenda do job mesmo com
+// senseacao_estado() esvaziando `out` fora do PRONTO — contrato de producao
+// intocado: este gancho so existe em builds de captura.
+void senseacao_shot_resp(SenseResposta *out) {
+  if (!out) return;
+  pthread_mutex_lock(&trava);
+  *out = respAtual;
+  pthread_mutex_unlock(&trava);
+}
+void senseacao_shot_definir_estado(SenseEstado estado, const SenseResposta *resp) {
+  pthread_mutex_lock(&trava);
+  if (jobAtual) jobAtual->cancelar = 1;
+  estadoAtual = estado;
+  if (resp) respAtual = *resp;
+  else memset(&respAtual, 0, sizeof respAtual);
+  geracaoAtual = respAtual.geracao;
+  sessaoPerfilAtual = perfis_ativo ? perfis_ativo() : 0;
+  sessaoGenAtual = nv_perfil_sessao_ler();
+  acaoExecutadaGen = (estado == SENSE_EST_PRONTO);
+  pthread_mutex_unlock(&trava);
+}
+#endif
