@@ -110,6 +110,10 @@ int simkl_e_a_seguir(const char *id);
 
 // O Plan to Watch inteiro (filmes e series), com naLista = 1.
 int simkl_plantowatch(CatItem *saida, int max);
+// 1 depois que uma leitura completa do Plan to Watch desta sessao foi aplicada
+// a `ptw`. Escritas locais marcam o titulo escrito, mas nao substituem essa
+// leitura inicial como prova para remover outros titulos.
+int simkl_plantowatch_pronto(void);
 // 1 quando `imdb` estava no Plan to Watch na ultima leitura (ou foi posto la
 // por este app depois dela). E a GUARDA do "-": ver simkl_lista_tipo.
 int simkl_na_plantowatch(const char *imdb);

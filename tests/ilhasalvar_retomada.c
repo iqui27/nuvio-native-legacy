@@ -184,6 +184,7 @@ static int simklAtivo = 1;
 static int traktSessaoMortaTeste;
 static int traktRecusadaTeste;
 static int simklPtwContem = 1;
+static int simklPtwPronto = 1;
 
 int ajustes_fonte_biblioteca(void) {
   return ajustes_fonte_resolver(ajDest, traktAtivo, simklAtivo);
@@ -196,6 +197,7 @@ int trakt_sessao_e_morta(void) { return traktSessaoMortaTeste; }
 int trakt_recusada(void) { return traktRecusadaTeste; }
 int simkl_ativo(void) { return simklAtivo; }
 int simkl_na_plantowatch(const char *imdb) { (void)imdb; return simklPtwContem; }
+int simkl_plantowatch_pronto(void) { return simklPtwPronto; }
 int sessao_logada(void) { return 1; }
 const char *i18n(const char *s) { return s ? s : ""; }
 void desc_remontar_fileiras(void) {}
@@ -342,6 +344,7 @@ static void resetCenario(int perfil) {
   traktSessaoMortaTeste = 0;
   traktRecusadaTeste = 0;
   simklPtwContem = 1;
+  simklPtwPronto = 1;
   fakeTicks = 1000u;
   ilhaTemAviso = 0;
   ilhaChave[0] = 0;
@@ -1310,6 +1313,48 @@ static void caso27_reinicio_preserva_adicao_em_voo_antes_da_remocao(void) {
   puts("caso 27 OK: reinicio preserva adicao incerta antes da remocao Simkl");
 }
 
+static void caso28_remocao_isolada_espera_plantowatch_inicial(void) {
+  resetCenario(1);
+  simklSingleFlight = 1;
+  ajustes_definir_salvos_destino(AJ_SALVOS_SIMKL);
+
+  // O titulo ja estava nos Salvos e no Plan to Watch antes desta sessao. Nao
+  // passa por nenhuma adicao: o estado local e so o fixture restaurado.
+  salvos_definir(&cat[0], 1);
+  simklOpEstado = SMK_OP_PENDENTE;  // outra escrita Simkl segura a fila nesta sessao
+  ilhasalvar_executar(&cat[0], 0);
+  assert(!salvos_tem(cat[0].imdb));
+  assert(nSimklLog == 0);
+  assert(arqTem("salvar-fila-remota.txt"));
+
+  reiniciarApp(1);
+  limparEspioes();
+  simklPtwContem = 0;  // o arranque ainda nao leu o Plan to Watch
+  simklPtwPronto = 0;
+
+  // A janela inteira de backoff antiga cabe nestes 10 s. Uma remocao persistida
+  // nao pode virar tentativa falha so porque a lista inicial ainda nao chegou.
+  for (int i = 0; i < 6; i++) {
+    fakeTicks += 2000;
+    ilhasalvar_passo(fakeTicks);
+  }
+  assert(nSimklLog == 0);
+  assert(nFilaRemota == 1 && filaRemota[0].tentativas == 0);
+
+  // Quando a leitura real chega e confirma o titulo, a mesma remocao sai.
+  simklPtwContem = 1;
+  simklPtwPronto = 1;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 1 && !strcmp(simklLog[0].id, cat[0].imdb) && simklLog[0].add == 0);
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  simklPtwContem = 0;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 28 OK: remocao Simkl isolada espera o Plan to Watch inicial");
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   caso1_trakt_apos_reinicio();
@@ -1339,9 +1384,10 @@ int main(void) {
   caso25_desconexao_libera_outro_provedor();
   caso26_trakt_recusada_pausa_ate_renovacao();
   caso27_reinicio_preserva_adicao_em_voo_antes_da_remocao();
+  caso28_remocao_isolada_espera_plantowatch_inicial();
   limparArqs();
   ilhasalvar_abrir_sessao();
   salvos_esquecer();
-  puts("PASS: ilhasalvar_retomada (27/27)");
+  puts("PASS: ilhasalvar_retomada (28/28)");
   return 0;
 }

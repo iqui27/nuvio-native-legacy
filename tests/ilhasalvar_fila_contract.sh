@@ -25,5 +25,9 @@ rg -q 'trakt_conta_assinatura' src/ilhasalvar.c
 rg -q 'simklauth_credencial_copiar' src/ilhasalvar.c
 rg -q 'trakt_watchlist_tipo\(r->id, r->tipo, r->adicionar\)' src/ilhasalvar.c
 rg -q 'simkl_lista_tipo\(r->id, r->tipo, r->adicionar\)' src/ilhasalvar.c
+rg -q 'simkl_plantowatch_pronto' src/ilhasalvar.c
+rg -q 'remotoProntoParaTentar' src/ilhasalvar.c
+rg -q 'ptwPronto = 1' src/simkl.c
+rg -q 'ptwPronto = 0' src/simkl.c
 
 echo 'ilhasalvar fila contract: PASS'

@@ -605,6 +605,20 @@ static void marcarCatalogoItem(const char *imdb, int entrar, int destino) {
   }
 }
 
+static int remotoProntoParaTentar(const RemotoItem *r) {
+  if (!r || !provedorUtilizavel(r->destino)) return 0;
+  // Uma remocao persistida do Simkl so foi enfileirada depois de prova local
+  // de que o titulo estava no Plan to Watch (ou de uma adicao em voo que ela
+  // desfaz). Mesmo assim, apos reinicio a guarda do provedor continua certa:
+  // enquanto nenhuma leitura completa inicial chegou, esperar nao e falha e
+  // nao pode consumir tentativa. Se a leitura concluir e o titulo nao estiver
+  // la, simkl_lista_tipo mantem a recusa protetora normal.
+  if (r->destino == AJ_SALVOS_SIMKL && !r->adicionar &&
+      !simkl_na_plantowatch(r->id) && !simkl_plantowatch_pronto())
+    return 0;
+  return 1;
+}
+
 static int temRemocaoDepois(int idx) {
   if (idx < 0 || idx >= nFilaRemota) return 0;
   for (int j = idx + 1; j < nFilaRemota; j++)
@@ -694,7 +708,7 @@ static void drenarFilaRemota(Uint32 agora) {
     for (int i = 0; i < nFilaRemota; i++) {
       if (filaRemota[i].perfil != perfil) continue;
       if (filaRemota[i].tentativas >= REMOTA_TENTATIVAS_SESSAO) continue;
-      if (!provedorUtilizavel(filaRemota[i].destino)) continue;
+      if (!remotoProntoParaTentar(&filaRemota[i])) continue;
       if (!contaRemotoConfere(filaRemota[i].destino, filaRemota[i].conta)) continue;
       alvo = i;
       break;

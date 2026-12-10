@@ -1275,6 +1275,7 @@ static int nProx;
 // pos depois dela. E so a guarda do "-" (ver simkl.h).
 static char ptw[SMK_PTW_MAX][24];
 static int nPtw;
+static int ptwPronto;
 
 // CACHE PELO /sync/activities. A doc e explicita: "For continuous sync, do NOT
 // call /sync/all-items on a timer", e ameaca suspender o client_id. A regra
@@ -1311,6 +1312,7 @@ void simkl_esquecer(void) {
   listaFioVivo = 0;
   __atomic_store_n(&listaEstado, SMK_OP_NENHUMA, __ATOMIC_RELEASE);
   nPlay = nProx = nPtw = 0;
+  ptwPronto = 0;
   memset(vistosCache, 0, sizeof vistosCache);
   __atomic_add_fetch(&vistosRev, 1, __ATOMIC_RELEASE);
   assCw = 0;
@@ -2478,11 +2480,20 @@ int simkl_plantowatch(CatItem *saida, int max) {
     nPtw = 0;
     for (i = 0; i < n && nPtw < SMK_PTW_MAX; i++)
       snprintf(ptw[nPtw++], sizeof ptw[0], "%s", saida[i].imdb);
+    ptwPronto = 1;
     pedidoDestravar();
   }
   free(cF); free(cS); free(cA);
   printf("[simkl] plantowatch: %d\n", n); fflush(stdout);
   return pedidoAtual(pedido) ? n : 0;
+}
+
+int simkl_plantowatch_pronto(void) {
+  int r;
+  pthread_mutex_lock(&trava);
+  r = ptwPronto;
+  pthread_mutex_unlock(&trava);
+  return r;
 }
 
 int simkl_na_plantowatch(const char *imdb) {
