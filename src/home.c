@@ -2432,6 +2432,15 @@ static float alvoScrollFil(int r, int col, float atual, float abre) {
     const float esc = m6EscalaFil(r);
     const int nCol = fileiras[r].n + (fileiras[r].verTudo ? 1 : 0);
     int k = m6_colunas_antes_de_rolar_escala(e, esc);
+    // Herói dividido: o painel da ficha é fixo e não rola. O slot seguro tem
+    // de sair da largura que SOBRA depois dele; usando a largura inteira, os
+    // pôsteres do meio/fim ficam escondidos atrás do painel ou fora da tela.
+    if (fileiras[r].tipo == FILEIRA_HEROI_DIVIDIDO) {
+      const M6Medida m = m6_medida_escala(e, esc);
+      const float livre = (M6_X_DIR - M6_X) - (M6_DIV_PAINEL_W * esc + M6_DIV_VAO);
+      k = (int)(livre / m.passo) - 2;
+      if (k < 1) k = 2.0f * m.passo + m.w <= livre ? 1 : 0;
+    }
     // Destaque grande: o 1o slot e o cartao largo (passo 707) e os demais
     // Ricos (312). Na medida larga a conta generica fecha em k = 0 e rolaria
     // a fileira ja no foco da coluna 1 — no xM67d o Destaque e os tres
@@ -3862,16 +3871,10 @@ static void sincronizarFileiras(void) {
     // nenhum item para representar a consulta.
     { int srv = fil_origem_de(cf->chave) == FIL_ORIGEM_SERVIDOR;
       fileiras[destino].verTudo = cf->n > 0 && (srv || (cf->base[0] && cf->catId[0]));
-      // N7ACm: o "Ver tudo" so promete continuacao quando a janela cortou
-      // itens. Uma fileira curta que ja mostra o catalogo inteiro terminaria
-      // num cartao que abre a mesma lista — e o Top 10 acaba no 10.
-      if (fileiras[destino].n >= cf->n) {
-        // Ranking numerado nunca leva o card: a fileira acaba no ultimo
-        // numero (N7ACm). Nas demais, o Ver tudo da janela cheia continua
-        // sendo a porta do catalogo inteiro.
-        if (sinalRanking(fileiras + destino) || fileiras[destino].tipo == FILEIRA_TOP10)
-          fileiras[destino].verTudo = 0;
-      }
+      // A janela cheia NAO prova fim de catalogo: uma pagina de "Trending"
+      // pode caber inteira na fileira e ainda ter continuacao. Por isso o
+      // Ver tudo so sai depois, quando a fileira realmente vira ranking
+      // numerado/pilha (N7ACm); cartaz comum continua sendo porta do resto.
       snprintf(fileiras[destino].base, sizeof fileiras[destino].base, "%s", srv ? "servidores" : cf->base);
       snprintf(fileiras[destino].catId, sizeof fileiras[destino].catId, "%s", srv ? cf->chave : cf->catId);
     }
@@ -4074,6 +4077,10 @@ static void sincronizarFileiras(void) {
   if (ajustes_home_layout() == HOME_LAYOUT_DINAMICA) dinAtribuirTipos(destino);
   for (int i = 0; i < destino; i++) {
     Fileira *s = &fileiras[i];
+    // So a forma numerada encerra a fileira no ultimo numero. A decisao fica
+    // depois de dinAtribuirTipos para valer tanto a escolha explicita quanto
+    // o ranking inferido da Dinamica, sem esconder paginacao de cartazes comuns.
+    if (s->tipo == FILEIRA_TOP10_NUM) s->verTudo = 0;
     s->stackN = 0;
     s->grupoAberto = 0;
     s->pilhaN = 0;
@@ -5076,11 +5083,10 @@ static void home_atualizar_(float dt, Uint32 agora) {
   } else {
     int r = foco.fileira;
     for (int i = 0; i < r && i < nFileiras; i++)
-      // A fileira social fica presa embaixo do destaque como o hero (OS04Y):
-      // descer para a fileira seguinte NAO a empurra para fora da tela — ela
-      // nao entra na soma da rolagem e continua visivel em repouso.
-      if (fileiras[i].tipo != FILEIRA_SOCIAL)
-        alvoY += HOME_CAB_H + alturaTotalFil(i) + fileiraGap();
+      // A fileira social nasce presa embaixo do destaque (OS04Y), mas sai da
+      // tela com as demais quando o foco desce. Exclui-la da soma reservava o
+      // espaco dela duas vezes e deixava so uma faixa da fileira focada visivel.
+      alvoY += HOME_CAB_H + alturaTotalFil(i) + fileiraGap();
     if (layoutHome() == HOME_LAYOUT_DINAMICA || m6_dinamica())
       alvoY = dinRolagemCentrada(r, alvoY);
   }
@@ -9790,6 +9796,17 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
   // caminho classico, e nunca um cartao M6 vazio. Com o foco nela ela e
   // desenhada por ultimo, por cima das vizinhas.
   const int cfDica = cf >= 0 && fileiraNoDica(F, cf);
+  // No Herói dividido a fila rola por trás do painel fixo. Cobrir com o painel
+  // não basta: depois de alguns passos o primeiro cartaz atravessa o painel e
+  // uma fatia reaparece fora da margem esquerda da tela. O recorte começa na
+  // borda direita real do painel; o vão continua livre para o cartão em foco
+  // crescer sem ser cortado.
+  GfxRecorteAnt recorteFila = { 0, { 0, 0, 0, 0 } };
+  const int recortaDividido = e == M6_DIVIDIDO;
+  if (recortaDividido) {
+    const float limite = homeConteudoX() + bordaX(r) + M6_DIV_PAINEL_W * m6EscalaFil(r);
+    recorteFila = gfx_recorte_dentro(limite, 0.0f, NV_TELA_W - limite, NV_TELA_H);
+  }
   if (cf >= 0 && cf < nCol && !cfDica && m6Montar(r, cf, cardY, e, &kf, &arteF)) temF = 1;
   for (int c = 0; c < nCol && c < MAX_CARDS; c++) {
     if (c == cf && (temF || cfDica)) continue;
@@ -9833,7 +9850,8 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
     m6_cartao(&kf);
     m6Foco = kf; m6TemFoco = 1;
     ancoraFoco = m6Camada(kf.r); temAncoraFoco = 1;
-    if (kf.verTudo || e == M6_EMPILHADO || e == M6_PASTA || e == M6_REDONDO) {
+    const int recipiente = (e == M6_PASTA || e == M6_REDONDO) && F->tipo == FILEIRA_CATALOGOS;
+    if (kf.verTudo || e == M6_EMPILHADO || recipiente) {
       if (!pedidoAbrir && !pedidoTocar) temItemFoco = 0;
     } else {
       const CatItem *ci = kf.item;
@@ -9846,6 +9864,7 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
       publicarItemFoco();
     }
   }
+  if (recortaDividido) gfx_recorte_voltar(recorteFila);
   // HERÓI DIVIDIDO (RGHxg): o painel da ficha fica à esquerda, fixo, e cobre
   // os pôsteres que passam para trás dele — por isso sai depois de todos.
   if (e == M6_DIVIDIDO && F->n > 0) {

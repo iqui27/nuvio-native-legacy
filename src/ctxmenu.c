@@ -292,10 +292,13 @@ static int observarHold(void *u, SDL_Event *e) {
 // juntava contava UMA linha para o contrato e escrevia sete — e o teto de sete
 // era exatamente o que deixava o Destaque 4:3 e a faixa com titulo de fora do
 // menu. Agora elas moram em estLin[FIL_TIPO_N], do tamanho do enum.
+// VINTE na TV tambem: as secoes DISCOVER/THIS ROW gastam ate quatro linhas de
+// cromado alem das acoes. O teto tem de cobrir acoes + cromado, senao o proprio
+// agrupamento expulsa "Row options" do menu.
 #ifdef NV_DESKTOP_UI
 #define CTX_MAX 20
 #else
-#define CTX_MAX 16
+#define CTX_MAX 20
 #endif
 // tipo 0 = acao; 1 = divisor; 2 = cabecalho "DISCOVER"; 3 = "THIS ROW · <titulo>".
 // Os itens de cromado entram em ops[] como os demais: altura, rolagem e o
@@ -329,7 +332,7 @@ static char pedCategoriaImdb[24];
 // "Ver detalhes" so no card de RETOMADA da home com "OK = tocar" (#350): ali o
 // OK nao abre a pagina e nao havia outra porta. Nos demais cartoes o toque ja
 // abre o titulo (dono, 06/10/2026).
-static int detalhesOk, detalhesPend, deOutraTela;
+static int detalhesOk, detalhesPend, deOutraTela, origemForaHome;
 
 // --- ESTILO DA FILEIRA -------------------------------------------------------
 //
@@ -573,7 +576,7 @@ extern void ajustes_previa_amigos_estilo(int estilo, int salvar);
 static int gradeTv(void) { return layout_tv_ativo() && filChave[0]; }
 static int socialEstiloTv(void) { return layout_tv_ativo() && !strcmp(filChave, "social_activity"); }
 static int socialFoco;
-static int menuTv(void) { return layout_tv_ativo() && !doPainel && !doLista && !cartazFixo; }
+static int menuTv(void) { return layout_tv_ativo() && !origemForaHome && !doPainel && !doLista && !cartazFixo; }
 static int gradeAceita(int tipo) {
   if (ajustes_home_layout() == HOME_LAYOUT_DINAMICA) return 1;
   switch (tipo) {
@@ -993,6 +996,10 @@ static void abrirComum(int indice) {
   dispensarOp = dispensarPend; dispensarPend = 0;
   detalhesOk = detalhesPend; detalhesPend = 0;
   temCartaz = 0; cartazFixo = 0;
+  // ctx_abrir_cartaz marca deOutraTela apenas durante a chamada. Registrar a
+  // origem aqui impede que um menu aberto na Biblioteca receba acoes que so a
+  // Home consome (Ver detalhes/estilo de fileira) so porque nao tem cartaz fixo.
+  origemForaHome = deOutraTela;
   pagina = soFileira ? 1 : 0;
   opsScroll = 0.0f;
   estPag = 0.0f; estSaindo = 0;
@@ -1233,7 +1240,16 @@ static void gradeTecla(int k) {
       gradeLista = (int)anim_clamp(gradeLista + (k == SDLK_UP ? -1 : 1), 0, total - 1);
       int tipo = gradeListaTipo(gradeLista, NULL, NULL);
       if (tipo >= 0) { gradeTipo = tipo; gradePrever(); }
-    } else if (teclaOk(k)) gradeMais = 0;
+    } else if (teclaOk(k)) {
+      int tipo = gradeListaTipo(gradeLista, NULL, NULL);
+      if (tipo >= 0) {
+        gradeTipo = tipo;
+        gradePrever();
+        sync_proteger_ajustes_locais();
+        fil_previa_estilo(filChave, gradeTipo, gradeTam, 1);
+        aberto = 0;
+      }
+    }
     return;
   }
   if (teclaOk(k)) {
@@ -3551,7 +3567,7 @@ void ctx_abrir_sessao(void) {
   nExtras = 0;
   extraPedido = confExtra = pendExtra = -1;
   pedCategoriaImdb[0] = 0;
-  detalhesOk = detalhesPend = deOutraTela = 0;
+  detalhesOk = detalhesPend = deOutraTela = origemForaHome = 0;
   dispensarPend = dispensarOp = 0;
   ctx_comparar_limpar();
   filChave[0] = filTitulo[0] = 0;

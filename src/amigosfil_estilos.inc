@@ -20,6 +20,9 @@ typedef struct {
   char imdb[24], titulo[160], tipo[8];
   char poster[NV_ARTE_URL_MAX], arte[512];
   int nAmigos, nGostou, temVivo, vivoIdx;
+  int nRostos;
+  char identidades[SV_AMIGOS_MAX][96];
+  char gostaram[SV_AMIGOS_MAX];
   int amigoIdx[AF_B_AMIGOS_MAX];
   char nomes[AF_B_AMIGOS_MAX][64];
   char ids[AF_B_AMIGOS_MAX][96];
@@ -143,7 +146,7 @@ static const SvAmigo *afAmigo(int i) {
   int est = ajustes_amigos_estilo();
   if (i < 0 || i >= afN) return NULL;
   if (est == 0) {
-    int ai = afGrupos[i].nAmigos > 0 ? afGrupos[i].amigoIdx[0] : -1;
+    int ai = afGrupos[i].nRostos > 0 ? afGrupos[i].amigoIdx[0] : -1;
     return ai >= 0 ? socialvis_amigo(ai) : NULL;
   }
   if (est == 1) return afDiarioAmigo[i] >= 0 ? socialvis_amigo(afDiarioAmigo[i]) : NULL;
@@ -207,30 +210,43 @@ static void afAcumularB(const SvEvento *e, int idxAmigoFallback) {
   const char *pnome = e->pessoaNome[0] ? e->pessoaNome : (am ? am->nome : "");
   const char *pavatar = e->pessoaAvatar[0] ? e->pessoaAvatar : (am ? am->avatar : "");
 
-  int ja = -1;
-  for (int k = 0; k < b->nAmigos && k < AF_B_AMIGOS_MAX; k++) {
-    if ((pid[0] && !strcmp(b->ids[k], pid)) || (pnome[0] && !strcmp(b->nomes[k], pnome))) {
-      ja = k; break;
-    }
+  // A contagem que ordena Em alta nao cabe nos oito rostos exibidos. O id e a
+  // identidade primaria; o nome so entra porque `pid` ja cai nele quando nao
+  // ha id nenhum. Assim dois amigos com o mesmo nome continuam separados, e a
+  // segunda atividade da mesma pessoa nao vira um amigo a mais.
+  int idIdx = -1;
+  for (int k = 0; k < b->nAmigos; k++) {
+    if (!strcmp(b->identidades[k], pid)) { idIdx = k; break; }
   }
-  if (ja < 0) {
-    if (b->nAmigos < AF_B_AMIGOS_MAX) {
-      int k = b->nAmigos;
-      b->amigoIdx[k] = ai;
-      snprintf(b->ids[k], sizeof b->ids[k], "%s", pid);
-      snprintf(b->nomes[k], sizeof b->nomes[k], "%s", pnome);
-      snprintf(b->avatares[k], sizeof b->avatares[k], "%s", pavatar);
-      b->aoVivo[k] = (e->acao == SV_AGORA);
-      if (afEventoGostou(e)) b->nGostou++;
-    }
+  if (idIdx < 0 && b->nAmigos < SV_AMIGOS_MAX) {
+    idIdx = b->nAmigos;
+    snprintf(b->identidades[idIdx], sizeof b->identidades[idIdx], "%s", pid);
     b->nAmigos++;
-  } else {
-    if (e->acao == SV_AGORA) b->aoVivo[ja] = 1;
+  }
+  if (idIdx >= 0 && afEventoGostou(e) && !b->gostaram[idIdx]) {
+    b->gostaram[idIdx] = 1;
+    b->nGostou++;
+  }
+
+  int ja = -1;
+  for (int k = 0; k < b->nRostos && k < AF_B_AMIGOS_MAX; k++) {
+    if (!strcmp(b->ids[k], pid)) { ja = k; break; }
+  }
+  if (ja < 0 && b->nRostos < AF_B_AMIGOS_MAX) {
+    int k = b->nRostos++;
+    b->amigoIdx[k] = ai;
+    snprintf(b->ids[k], sizeof b->ids[k], "%s", pid);
+    snprintf(b->nomes[k], sizeof b->nomes[k], "%s", pnome);
+    snprintf(b->avatares[k], sizeof b->avatares[k], "%s", pavatar);
+    b->aoVivo[k] = (e->acao == SV_AGORA);
+    ja = k;
+  } else if (ja >= 0 && e->acao == SV_AGORA) {
+    b->aoVivo[ja] = 1;
   }
 
   if (e->acao == SV_AGORA && !b->temVivo) {
     b->temVivo = 1;
-    b->vivoIdx = ja >= 0 ? ja : (b->nAmigos - 1 < AF_B_AMIGOS_MAX ? b->nAmigos - 1 : 0);
+    b->vivoIdx = ja;
     b->vivoTemp = e->temporada;
     b->vivoEp = e->episodio;
     b->vivoPct = e->pct;
