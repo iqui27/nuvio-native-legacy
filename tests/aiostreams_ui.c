@@ -23,7 +23,8 @@ int aiopair_take(char *a,size_t n,char *o,size_t no) { return 0; }
 void ajustes_acento(float *r,float *g,float *b) { *r=*g=*b=.9f; }
 float ajustes_acento_tinta(float *r,float *g,float *b) { ajustes_acento(r,g,b); return .071f; }
 void plrui_material(GfxRect r,float radius,int modal,float a) {
-  if(dashboardDrawing && r.y==248 && r.h==132) summarySurfaces++;
+  if(dashboardDrawing && r.x==HUB_LIST_X && r.y==HUB_ISLAND_Y && r.w==HUB_WIDE_W && r.h==HUB_ISLAND_H) summarySurfaces++;
+  if(r.x==HUB_RAIL_X && r.y==HUB_ISLAND_Y && r.w==HUB_RAIL_W && r.h==HUB_ISLAND_H) { sidebarDrawn++; sidebarOpaque=1; }
 }
 GfxRecorteAnt gfx_recorte_dentro(float x,float y,float w,float h) { return (GfxRecorteAnt){0}; }
 void gfx_recorte_voltar(GfxRecorteAnt r) { }
@@ -41,6 +42,8 @@ void gfx_sombra_sob(GfxRect r,float a,float b,float c,float d,float e,float f,fl
 void gfx_vidro(GfxRect r,float a,int b,float c,float d,float e) { }
 void gfx_luz_canto(GfxRect r,float a,float b,float c,float d,float e,float f,float g,float h) { }
 void gfx_cor(GfxRect r,float a,float b,float c,float d,float e) {
+  if(dashboardDrawing && r.x==212 && r.y==152 && r.w==68 && r.h==68) dashboardLogo++;
+  if(r.x==238 && r.y==268) return;
   if(dashboardDrawing && r.w==48 && r.h==48 && e>.9f) accentHeaders++;
   // The open rail: its own lighter surface, then the focused item filled in the accent.
   if(r.x==72 && r.w==320 && e>0) {
@@ -65,9 +68,20 @@ static void captureText(const char *s) {
 }
 TxtLinha txt_linha_corta(TxtEstilo e,const char *s,int r,int g,int b,int a,float w) {
   captureText(s);
-  if(dashboardDrawing && !strcmp(s,"Configuração do manifesto")) manifestLabel++;
+  if(dashboardDrawing && strstr(s,"Configuração do manifesto")) manifestLabel++;
   return (TxtLinha){0};
 }
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
+void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) { (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca; if(dashboardDrawing && r.w>300 && r.h>=150 && ca>.8f) cardFocus++; if(r.x==72 && r.y==240 && r.w==56 && r.h==56 && ca>.8f) sidebarHighlight++; }
+TxtEstilo txt_papel(int corpo, int peso) { (void)peso; return corpo >= 28 ? TXT_ILHA_TITULO : TXT_ILHA_SUB; }
+TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) { (void)e; (void)r; (void)g; (void)b; (void)a; captureText(s); return (TxtLinha){0}; }
+TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) { return txt_linha_corta(e, s, r, g, b, a, w); }
+void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; }
+float plrui_dicas(const char *const *teclas, const char *const *rotulos, int n, float x, float yc, int alinhaDir, float a) { (void)x; (void)yc; (void)alinhaDir; (void)a; for (int i = 0; i < n; i++) { if (teclas) captureText(teclas[i]); if (rotulos) captureText(rotulos[i]); } return 0; }
+void plrui_anel(float cx, float cy, float d, int cinza, Uint32 agora, float a) { (void)cx; (void)cy; (void)d; (void)cinza; (void)agora; (void)a; }
+void gfx_textura(GfxRect r, GLuint t) { (void)r; (void)t; }
+GLuint tex_obter_hero(const char *p) { (void)p; return 0; }
+const ContaPerfil *perfis_item_ativo(void) { return NULL; }
 void txt_desenhar(TxtLinha l,float x,float y) { }
 float txt_bloco_corta(TxtEstilo e,const char *s,int r,int g,int b,float x,float y,float w,float leading,float alpha,int lines) { captureText(s); return leading; }
 float botao_largura(const char *s,const char *icon,int primary) { return 200; }
@@ -1016,7 +1030,7 @@ int main(void) {
   for(int i=0;i<20;i++)movimento(.01f);
   mudar(CATALOGOS); movimento(.02f);
   assert(paginaAnterior==PAINEL && corpo>0 && corpo<1);
-  for(int i=0;i<20;i++)movimento(.01f);
+  for(int i=0;i<35;i++)movimento(.01f);
   assert(paginaAnterior==CATALOGOS && corpo==1);
   foco=3; movimento(.02f);
   assert(focoDe(3,0)>0 && focoDe(3,0)<1);
@@ -1066,11 +1080,11 @@ int main(void) {
   worker(embedded);
   assert(entrega.configurada && entrega.addons==2 && entrega.servicos==1);
   assert(entrega.detalhes>15 && entrega.regraUncached==1 && configFetches==2 && entrega.configEmbedded);
-  snap=entrega; pagina=PAINEL; lateral=0; foco=2; memset(dashboardLinha,0,sizeof dashboardLinha);
+  snap=entrega; pagina=PAINEL; lateral=0; foco=1; memset(dashboardLinha,0,sizeof dashboardLinha);
   navigationCount=0; down.key.keysym.sym=SDLK_DOWN;
-  aioui_evento(&down); assert(foco==2 && dashboardLinha[2]==1);
-  down.key.keysym.sym=SDLK_LEFT; aioui_evento(&down); assert(foco==1);
-  down.key.keysym.sym=SDLK_DOWN; aioui_evento(&down); assert(foco==4);
+  aioui_evento(&down); assert(foco==1 && dashboardLinha[1]==1);
+  down.key.keysym.sym=SDLK_LEFT; aioui_evento(&down); assert(foco==0);
+  down.key.keysym.sym=SDLK_DOWN; aioui_evento(&down); assert(foco==3);
   strcpy(host,"https://example.invalid");
   strcpy(base,"https://example.invalid/manifest.json");
   pairStatus=AIOPAIR_STARTING;
@@ -1084,7 +1098,7 @@ int main(void) {
   down.key.keysym.sym=SDLK_RETURN; aioui_evento(&down); assert(!connectOpen && entrada==4 && keyboardMasked && keyboardType==TECLADO_TIPO_SENHA);
   receber("sample-uuid"); assert(entrada==5 && keyboardMasked && keyboardType==TECLADO_TIPO_SENHA);
   receber("sample-password"); assert(!entrada && configAuth[0] && !configUuid[0]);
-  pagina=PAINEL; lateral=0; foco=3; acao();
+  pagina=PAINEL; lateral=0; foco=2; acao();
   assert(pagina==CATALOGOS);
   // Both first-column cards reach the distinct sidebar and restore their card.
   for(glassEnabled=0;glassEnabled<2;glassEnabled++) for(int row=0;row<2;row++) {
@@ -1136,9 +1150,9 @@ int main(void) {
   char title[192],value[384];
   snap.catalogos=1;
   strcpy(snap.catalogo[0].tipo,"movie");
-  dashboardRow(3,0,title,sizeof title,value,sizeof value); assert(!strcmp(value,i18n("Filmes")));
+  dashboardRow(2,0,title,sizeof title,value,sizeof value); assert(!strcmp(value,i18n("Filmes")));
   strcpy(snap.catalogo[0].tipo,"series");
-  dashboardRow(3,0,title,sizeof title,value,sizeof value); assert(!strcmp(value,i18n("Séries")));
+  dashboardRow(2,0,title,sizeof title,value,sizeof value); assert(!strcmp(value,i18n("Séries")));
   pendente=0;
   static AioSnapshot malformed; assert(!manifestConfig(&malformed,"https://example.invalid/not-json/manifest.json"));
   assert(!manifestConfig(&malformed,"https://example.invalid/eyJ0IjoiYWlvRW5jcnlwdCJ9/manifest.json"));
@@ -1172,11 +1186,12 @@ int main(void) {
     }
     if(!snap.valida) {
       for(int j=0;j<navigationCount;j++) if(!navigationTargets[j].lateral && navigationTargets[j].foco==4) {
-        assert(navigationRects[j].w==1660);
+        assert(navigationRects[j].w==531 && navigationRects[j].h==150);
       }
-      foco=0; down.key.keysym.sym=SDLK_DOWN; dashboardTecla(SDLK_DOWN); assert(foco==4);
-      dashboardTecla(SDLK_DOWN); assert(foco==5);
-      dashboardTecla(SDLK_UP); assert(foco==4);
+      foco=0; dashboardTecla(SDLK_DOWN); assert(foco==3);
+      dashboardTecla(SDLK_RIGHT); assert(foco==4);
+      dashboardTecla(SDLK_RIGHT); assert(foco==5);
+      dashboardTecla(SDLK_UP); assert(foco==2);
     }
   }
   // Wave 3 tests: Multi-instance getters, guardarInstalacao long URL + Nuvio sync,
