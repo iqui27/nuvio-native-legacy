@@ -227,7 +227,14 @@ class Handler(BaseHTTPRequestHandler):
         if m and method == "GET":
             i = m.group(1)
             if i == "2001":
-                return self.reply(200, SERIES)
+                d = dict(SERIES)
+                if "providerids" in q.get("fields", [""])[0].lower():
+                    d["ProviderIds"] = {"Tmdb": "4242"}
+                return self.reply(200, d)
+            if i == "3021":
+                return self.reply(200, {"Id": "3021", "Type": "Episode", "Name": "Ep 2-1",
+                                        "ParentIndexNumber": 2, "IndexNumber": 1, "SeriesId": "2001",
+                                        "MediaSources": [media_source("3021")]})
             if i in ("1001", "1002"):
                 d = movie(int(i) - 1000)
                 d["People"] = [{"Name": "Mov Actor", "Id": "88", "Type": "Actor", "Role": "R"}]

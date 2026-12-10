@@ -129,6 +129,22 @@ static int serverFixture(const char *url, Legenda *out, int max, char *id, size_
   snprintf(id, tam, "tt7654321:2:3");
   return 1;
 }
+static const char *serverFixtureId = "";
+static int serverCalls;
+static int serverFixtureLoopback(const char *url, Legenda *out, int max, char *id, size_t tam) {
+  assert(!strcmp(url, "http://127.0.0.1:8096/emby/Videos/1001/stream?api_key=PRIVATE_TOKEN") && max >= 1);
+  serverCalls++;
+  memset(out, 0, sizeof *out);
+  strcpy(out->url, "http://127.0.0.1:8096/emby/Videos/1001/mediasource_1001/Subtitles/5/Stream.srt");
+  strcpy(out->provedor, "Emby"); out->addonIndice = -11;
+  snprintf(id, tam, "%s", serverFixtureId ? serverFixtureId : "");
+  return 1;
+}
+static void waitSubWorker(void) {
+  assert(fioLegCriado);
+  pthread_join(fioLeg, NULL);
+  fioLegCriado = 0;
+}
 int main(void) {
   // Adapted from 2a7858b24: public Subtitle Sync manifest compatibility,
   // with synthetic episode responses and no configured provider requests.
@@ -379,6 +395,44 @@ int main(void) {
     addons_buscar_legendas("em:12345678.2003", "movie");
     assert(nLegs == 0 && !strcmp(legId, "em:12345678.2003")); fioLegVivo = 0;
     assert(addons_legendas_versao() != versao);
+
+    // #1001: loopback Emby servers resolve through addons_legendas_fonte, clear
+    // stale pre-fetched addon subtitles, keep canonical ids if server ProviderIds
+    // are missing, block addons for opaque ids, and survive language restarts.
+    memset(&legExt, 0, sizeof legExt);
+    responses[0] = "{\"subtitles\":[{\"lang\":\"eng\",\"url\":\"https://fixture.invalid/movie.srt\"}]}";
+    run(1, "tt0002002", "movie");
+    assert(nLegs == 1 && !strcmp(legs[0].provedor, "OpenSubtitles"));
+    addons_legendas_servidor(serverFixtureLoopback);
+    serverFixtureId = "";
+    before = requests; int beforeSrv = serverCalls;
+    addons_legendas_fonte("tt0002002", "movie", "", 0, "",
+                          "http://127.0.0.1:8096/emby/Videos/1001/stream?api_key=PRIVATE_TOKEN", 1);
+    waitSubWorker();
+    assert(serverCalls == beforeSrv + 1 && requests == before + 1 && nLegs == 2);
+    assert(!strcmp(legs[0].provedor, "Emby") && !strcmp(legs[1].provedor, "OpenSubtitles"));
+    assert(strstr(ultimaUrl[0], "/subtitles/movie/tt0002002.json"));
+
+    before = requests;
+    addons_legendas_fonte("em:12345678.1001", "movie", "", 0, "",
+                          "http://127.0.0.1:8096/emby/Videos/1001/stream?api_key=PRIVATE_TOKEN", 1);
+    waitSubWorker();
+    assert(requests == before && nLegs == 1 && !strcmp(legs[0].provedor, "Emby"));
+
+    serverFixtureId = "tt7654321:2:3";
+    responses[0] = "{\"subtitles\":[{\"lang\":\"eng\",\"url\":\"https://fixture.invalid/current.srt\",\"season\":2,\"episode\":3}]}";
+    addons_legendas_fonte("em:12345678.1001", "series", "", 0, "",
+                          "http://127.0.0.1:8096/emby/Videos/1001/stream?api_key=PRIVATE_TOKEN", 1);
+    waitSubWorker();
+    assert(nLegs == 2 && !strcmp(legs[0].provedor, "Emby"));
+    before = requests; beforeSrv = serverCalls;
+    addons_legendas_reiniciar();
+    waitSubWorker();
+    assert(serverCalls == beforeSrv + 1 && requests == before + 1 && nLegs == 2);
+    assert(!strcmp(legs[0].provedor, "Emby") && strstr(ultimaUrl[0], "/subtitles/series/tt7654321:2:3.json"));
+
+    addons_legendas_servidor(NULL);
+    memset(&legExt, 0, sizeof legExt);
   }
   puts("addon subtitles: provider fairness, real origin, ordered languages, empty/missing/HTTP and episode checks ok");
   return 0;

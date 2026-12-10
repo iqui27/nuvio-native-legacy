@@ -1,6 +1,7 @@
 // Shared parser fixtures: both server shapes, sidecars, extraction and item identity.
 #include "jellyfin.h"
 #include <assert.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 void testarEmbyBib(void) {
@@ -19,6 +20,35 @@ void testarEmbyBib(void) {
     assert(jf_legenda_id(body, strlen(body), id, sizeof id) && !strcmp(id, "tt1234567:2:3"));
     const char *tmdb = "{\"Type\":\"Movie\",\"ProviderIds\":{\"Tmdb\":\"42\"}}";
     assert(jf_legenda_id(tmdb, strlen(tmdb), id, sizeof id) && !strcmp(id, "tmdb:42"));
+  }
+  // Mixed-case codecs and sidecar preservation when embedded subtitles exceed LEG_MAX.
+  {
+    JfConta c = {0};
+    c.tipo = JF_TIPO_EMBY;
+    strcpy(c.base, "http://fixture.invalid/media");
+    strcpy(c.token, "fixture-secret");
+    size_t cap = 16384;
+    char *big = malloc(cap);
+    assert(big);
+    int off = snprintf(big, cap, "{\"MediaSources\":[{\"Id\":\"mediasource_1001\",\"MediaStreams\":[");
+    for (int i = 0; i < 40; i++) {
+      off += snprintf(big + off, cap - (size_t)off,
+                      "%s{\"Type\":\"Subtitle\",\"Index\":%d,\"Codec\":\"%s\",\"IsExternal\":false,\"Language\":\"eng\"}",
+                      i ? "," : "", 2 + i, i == 0 ? "SubRip" : i == 1 ? "VTT" : "subrip");
+    }
+    off += snprintf(big + off, cap - (size_t)off,
+                    ",{\"Type\":\"Subtitle\",\"Index\":42,\"Codec\":\"SRT\",\"IsExternal\":true,\"Language\":\"por\",\"Path\":\"/private/folder/Movie.pt.srt\"}"
+                    ",{\"Type\":\"Subtitle\",\"Index\":43,\"Codec\":\"ASS\",\"IsExternal\":true,\"Language\":\"eng\",\"Path\":\"C:\\\\media\\\\Movie.en.ass\"}"
+                    "]}]}");
+    assert(off > 0 && (size_t)off < cap);
+    assert(jf_ler_legendas(&c, "1001", "mediasource_1001", big, (size_t)off, subs, LEG_MAX) == LEG_MAX);
+    assert(strstr(subs[LEG_MAX - 2].url, "/emby/Videos/1001/mediasource_1001/Subtitles/42/Stream.srt"));
+    assert(!strcmp(subs[LEG_MAX - 2].arquivo, "Movie.pt.srt"));
+    assert(strstr(subs[LEG_MAX - 1].url, "/emby/Videos/1001/mediasource_1001/Subtitles/43/Stream.ass"));
+    assert(!strcmp(subs[LEG_MAX - 1].arquivo, "Movie.en.ass"));
+    assert(jf_ler_legendas(&c, "1001", "mediasource_1001", big, (size_t)off, NULL, LEG_MAX) == 0);
+    assert(jf_ler_legendas(&c, "1001", "mediasource_1001", big, (size_t)off, subs, 0) == 0);
+    free(big);
   }
   free(subs);
 }

@@ -1872,7 +1872,8 @@ static void *buscarLegendas(void *u) {
     int ns = server ? legServidor(selected.video, server, LEG_MAX, serverId, sizeof serverId) : -1;
     if (ns >= 0) {
       B.extras[0] = 0;
-      snprintf(B.id, sizeof B.id, "%s", serverId);
+      if (serverId[0]) snprintf(B.id, sizeof B.id, "%s", serverId);
+      else if (jfid_e(B.id)) B.id[0] = 0;
       episodioPedido(B.id, &B.temporada, &B.episodio);
       int current = nv_perfil_sessao_travar(B.sessao);
       pthread_mutex_lock(&legTrava);
@@ -2594,7 +2595,7 @@ void addons_buscar_legendas(const char *imdb, const char *tipo) {
     pthread_mutex_unlock(&legTrava);
     return;
   }
-  if (strcmp(id, legId)) memset(&legExt, 0, sizeof legExt);
+  if (strcmp(id, legExt.id)) memset(&legExt, 0, sizeof legExt);
   snprintf(legId, sizeof legId, "%s", id);
   snprintf(legTipo, sizeof legTipo, "%s", tp);
   legGeracao++; legSessao = nv_perfil_sessao_ler();
@@ -2628,8 +2629,10 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
   snprintf(novo.hash, sizeof novo.hash, "%s", hash ? hash : "");
   snprintf(novo.video, sizeof novo.video, "%s", urlVideo ? urlVideo : "");
   novo.exigeCab = exigeCabecalhos != 0;
+  int servidor = legServidor && novo.video[0] &&
+                 (jfid_e(id) || (novo.exigeCab && !novo.arquivo[0] && !novo.tamanho && !novo.hash[0]));
   // Nada que um addon possa usar: o pedido sem extras ja e o que esta feito.
-  if (!novo.arquivo[0] && !novo.tamanho && !novo.hash[0] &&
+  if (!servidor && !novo.arquivo[0] && !novo.tamanho && !novo.hash[0] &&
       !legextras_url_remota(novo.video)) return;
 
   pthread_mutex_lock(&legTrava);
@@ -2639,7 +2642,9 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
   }
   legExt = novo;
   // Mesmo titulo: soma resultados, mesmo se a primeira busca ainda roda.
-  manter = !strcmp(id, legId) && !strcmp(tp, legTipo);
+  // Personal-server sources clear pre-fetched addon subtitles so auto-select
+  // waits for in-folder server subtitles first.
+  manter = !servidor && !strcmp(id, legId) && !strcmp(tp, legTipo);
   snprintf(legId, sizeof legId, "%s", id);
   snprintf(legTipo, sizeof legTipo, "%s", tp);
   legGeracao++; legSessao = nv_perfil_sessao_ler();
