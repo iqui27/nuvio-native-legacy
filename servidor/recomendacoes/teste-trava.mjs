@@ -217,3 +217,160 @@ test("limites: 30 travas ativas por pessoa", async (t) => {
   const r = await api("nuvio", "tok-a", "POST", "/v1/trava", { serie: "tt0001", modo: 1, membros: [A2] });
   assert.equal(r.status, 429);
 });
+
+const B = "nuvio:bbb", C = "nuvio:ccc", E = "nuvio:eee", TP = "trakt:pedrinho";
+
+function ligarAmigos(sqlite, a, b) {
+  sqlite.prepare("INSERT OR IGNORE INTO contato (a, b, criado) VALUES (?, ?, 100)").run(a, b);
+  sqlite.prepare("INSERT OR IGNORE INTO contato (a, b, criado) VALUES (?, ?, 100)").run(b, a);
+}
+
+test("amigos: convite (estado 0), nome/av, forca modo 1 e pin 0, bloqueio de modo 0, aceitar e recusar", async (t) => {
+  const { api, sqlite } = cenario(t);
+  // Registra nomes e avatares reais via POST /v1/eu (como a TV faz).
+  await api("nuvio", "tok-a", "POST", "/v1/eu", { nome: "Henrique", avatar: "https://walter.trakt.tv/a.jpg" });
+  await api("nuvio", "tok-b", "POST", "/v1/eu", { nome: "Gustavo", avatar: "https://walter.trakt.tv/b.jpg" });
+  await api("nuvio", "tok-c", "POST", "/v1/eu", { nome: "Carolina", avatar: "https://walter.trakt.tv/c.jpg" });
+
+  // Contato so num sentido ou bloqueado nao vale.
+  sqlite.prepare("INSERT INTO contato (a, b, criado) VALUES (?, ?, 100)").run(A, E);
+  assert.equal((await api("nuvio", "tok-a", "POST", "/v1/trava", { serie: "tt0001", modo: 1, membros: [E] })).status, 400);
+
+  ligarAmigos(sqlite, A, C);
+  sqlite.prepare("INSERT INTO bloqueio (quem, alvo, criado) VALUES (?, ?, 100)").run(C, A);
+  assert.equal((await api("nuvio", "tok-a", "POST", "/v1/trava", { serie: "tt0001", modo: 1, membros: [C] })).status, 400);
+
+  // Amigo confirmado: entra com estado 0, forca modo 1 e pin 0.
+  ligarAmigos(sqlite, A, B);
+  const c = await api("nuvio", "tok-a", "POST", "/v1/trava", {
+    serie: "tt0001", titulo: "Severance", modo: 0, pin: 1, membros: [B],
+  });
+  assert.equal(c.status, 200);
+  const id = c.body.id;
+  assert.equal(c.body.trava.modo, 1);
+  assert.equal(c.body.trava.pin, 0);
+  const mB = c.body.trava.membros.find((m) => m.pessoa === B);
+  assert.equal(mB.estado, 0);
+  assert.equal(mB.nome, "Gustavo");
+  assert.equal(mB.av, "https://walter.trakt.tv/b.jpg");
+
+  // Rejeita mudar para modo 0 com amigo.
+  assert.equal((await api("nuvio", "tok-a", "POST", "/v1/trava/modo", { id, modo: 0 })).status, 400);
+  // Tentar ligar pin com amigo mantem pin = 0.
+  const pinR = await api("nuvio", "tok-a", "POST", "/v1/trava/pin", { id, pin: 1 });
+  assert.equal(pinR.status, 200);
+  assert.equal(pinR.body.trava.pin, 0);
+
+  // B ve o convite em GET /v1/travas com nome/av do criador.
+  const gB0 = await api("nuvio", "tok-b", "GET", "/v1/travas");
+  assert.equal(gB0.body.travas.length, 1);
+  assert.equal(gB0.body.travas[0].id, id);
+  const mA = gB0.body.travas[0].membros.find((m) => m.pessoa === A);
+  assert.equal(mA.nome, "Henrique");
+  assert.equal(mA.av, "https://walter.trakt.tv/a.jpg");
+
+  // Aceitar: estado 0 -> 1 e sobe travaRev.
+  const recA0 = (await api("nuvio", "tok-a", "GET", "/v1/rec")).body.travaRev;
+  const ac = await api("nuvio", "tok-b", "POST", "/v1/trava/aceitar", { id });
+  assert.equal(ac.status, 200);
+  assert.equal(ac.body.trava.membros.find((m) => m.pessoa === B).estado, 1);
+  const recA1 = (await api("nuvio", "tok-a", "GET", "/v1/rec")).body.travaRev;
+  assert.ok(recA1 > recA0);
+
+  // Amigo aceito avanca o proprio passo, mas nao apaga trava de outro criador.
+  assert.equal((await api("nuvio", "tok-b", "POST", "/v1/trava/passo", { id, t: 1, e: 2 })).body.mudou, 1);
+  assert.equal((await api("nuvio", "tok-b", "POST", "/v1/trava/apagar", { id })).status, 403);
+
+  // Recusar em trava de 2 apaga a trava e sobe travaRev.
+  const c2 = await api("nuvio", "tok-a", "POST", "/v1/trava", { serie: "tt0002", modo: 1, membros: [B] });
+  const id2 = c2.body.id;
+  const recA2 = (await api("nuvio", "tok-a", "GET", "/v1/rec")).body.travaRev;
+  const recu = await api("nuvio", "tok-b", "POST", "/v1/trava/recusar", { id: id2 });
+  assert.equal(recu.status, 200);
+  assert.equal(recu.body.apagada, 1);
+  assert.ok((await api("nuvio", "tok-a", "GET", "/v1/rec")).body.travaRev > recA2);
+  assert.equal((await api("nuvio", "tok-a", "GET", "/v1/travas")).body.travas.length, 1);
+
+  // /trava/membros: com 3 pessoas (A, A2, B) forca modo 1 / pin 0; se B recusar, A e A2 ficam.
+  const c3 = await api("nuvio", "tok-a", "POST", "/v1/trava", { serie: "tt0003", modo: 0, pin: 1, membros: [A2] });
+  const id3 = c3.body.id;
+  assert.equal(c3.body.trava.modo, 0);
+  assert.equal(c3.body.trava.pin, 1);
+  const addB = await api("nuvio", "tok-a", "POST", "/v1/trava/membros", { id: id3, membros: [A2, B] });
+  assert.equal(addB.status, 200);
+  assert.equal(addB.body.trava.modo, 1);
+  assert.equal(addB.body.trava.pin, 0);
+  assert.equal(addB.body.trava.membros.find((m) => m.pessoa === B).estado, 0);
+  const recu3 = await api("nuvio", "tok-b", "POST", "/v1/trava/recusar", { id: id3 });
+  assert.equal(recu3.status, 200);
+  assert.equal(recu3.body.apagada, undefined);
+  assert.deepEqual(recu3.body.trava.membros.map((m) => m.pessoa), [A, A2]);
+
+  // Amigo Trakt confirmado pode aceitar e dar passo.
+  ligarAmigos(sqlite, A, TP);
+  const c4 = await api("nuvio", "tok-a", "POST", "/v1/trava", { serie: "tt0004", modo: 1, membros: [TP] });
+  assert.equal(c4.status, 200);
+  assert.equal((await api("trakt", "tt-p", "POST", "/v1/trava/aceitar", { id: c4.body.id })).status, 200);
+  assert.equal((await api("trakt", "tt-p", "POST", "/v1/trava/passo", { id: c4.body.id, t: 1, e: 1 })).body.mudou, 1);
+});
+
+test("licenca entre amigos: pedir, bloquear auto-resposta, responder 1|0 e janela de 10 min", async (t) => {
+  const { api, sqlite } = cenario(t);
+  ligarAmigos(sqlite, A, B);
+  const c = await api("nuvio", "tok-a", "POST", "/v1/trava", { serie: "tt0010", titulo: "Dark", modo: 1, membros: [B] });
+  const id = c.body.id;
+  await api("nuvio", "tok-b", "POST", "/v1/trava/aceitar", { id });
+
+  // A pede licenca para T1E4.
+  const recB0 = (await api("nuvio", "tok-b", "GET", "/v1/rec")).body.travaRev;
+  const p = await api("nuvio", "tok-a", "POST", "/v1/trava/licenca", { id, t: 1, e: 4 });
+  assert.equal(p.status, 200);
+  assert.equal(p.body.licenca.ep, "T1E4");
+  assert.equal(p.body.licenca.resposta, -1);
+  assert.ok((await api("nuvio", "tok-b", "GET", "/v1/rec")).body.travaRev > recB0);
+
+  // B ve em GET /v1/travas.
+  const gB = await api("nuvio", "tok-b", "GET", "/v1/travas");
+  assert.equal(gB.body.travas[0].licencas.length, 1);
+  assert.equal(gB.body.travas[0].licencas[0].de, A);
+  assert.equal(gB.body.travas[0].licencas[0].ep, "T1E4");
+  assert.equal(gB.body.travas[0].licencas[0].resposta, -1);
+
+  // A nao pode responder o proprio pedido; C nao-membro nao pode responder.
+  assert.equal((await api("nuvio", "tok-a", "POST", "/v1/trava/licenca/responder", {
+    id, de: A, ep: "T1E4", permitir: 1,
+  })).status, 403);
+  assert.equal((await api("nuvio", "tok-c", "POST", "/v1/trava/licenca/responder", {
+    id, de: A, ep: "T1E4", permitir: 1,
+  })).status, 404);
+
+  // B permite T1E4 e nega T1E5.
+  const recA0 = (await api("nuvio", "tok-a", "GET", "/v1/rec")).body.travaRev;
+  const r1 = await api("nuvio", "tok-b", "POST", "/v1/trava/licenca/responder", {
+    id, de: A, ep: "T1E4", permitir: 1,
+  });
+  assert.equal(r1.status, 200);
+  assert.equal(r1.body.licenca.resposta, 1);
+  assert.ok((await api("nuvio", "tok-a", "GET", "/v1/rec")).body.travaRev > recA0);
+
+  await api("nuvio", "tok-a", "POST", "/v1/trava/licenca", { id, t: 1, e: 5 });
+  const r0 = await api("nuvio", "tok-b", "POST", "/v1/trava/licenca/responder", {
+    id, de: A, ep: "T1E5", permitir: 0,
+  });
+  assert.equal(r0.status, 200);
+  assert.equal(r0.body.licenca.resposta, 0);
+
+  // Janela: pedido pendente > 10 min nao sai, mas ja respondido antigo continua saindo.
+  const antigo = Math.floor(Date.now() / 1000) - 700;
+  sqlite.prepare("INSERT INTO trava_licenca (trava, de, ep, criado, resposta) VALUES (?, ?, ?, ?, -1)")
+    .run(id, A, "T1E6", antigo);
+  sqlite.prepare("INSERT INTO trava_licenca (trava, de, ep, criado, resposta) VALUES (?, ?, ?, ?, 0)")
+    .run(id, A, "T1E3", antigo);
+
+  const gA = await api("nuvio", "tok-a", "GET", "/v1/travas");
+  const eps = gA.body.travas[0].licencas.map((x) => `${x.ep}:${x.resposta}`);
+  assert.ok(eps.includes("T1E4:1"));
+  assert.ok(eps.includes("T1E5:0"));
+  assert.ok(eps.includes("T1E3:0"));
+  assert.ok(!eps.includes("T1E6:-1"));
+});

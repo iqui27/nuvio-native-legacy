@@ -10,13 +10,33 @@ compatibility_date = "2026-09-01"
 name = "SALA"
 class_name = "Sala"
 
+[[durable_objects.bindings]]
+name = "TV"
+class_name = "Tv"
+
+[[durable_objects.bindings]]
+name = "GRUPO"
+class_name = "Grupo"
+
 [[migrations]]
 tag = "v1-sala"
 new_sqlite_classes = ["Sala"]
 
+[[migrations]]
+tag = "v2-tv"
+new_sqlite_classes = ["Tv"]
+
+[[migrations]]
+tag = "v3-grupo"
+new_sqlite_classes = ["Grupo"]
+
 [vars]
 # TVs por sala, anfitriao incluido (decisao 6). Celulares nao contam.
 SALA_MAX = "5"
+# URL default da API social (nuvio-recomendacoes) para o PWA em /c resgatar
+# codigos de pareamento, renovar sessao e assinar Web Push (opcional; permite
+# override seguro via ?api= em testes locais HTTP/HTTPS quando valido).
+REC_URL = "https://nuvio-recomendacoes.henriquef29.workers.dev"
 
 # Segredos (wrangler secret put, NUNCA aqui):
 #   SALA_SEGREDO          o MESMO valor do nuvio-recomendacoes (assina os bilhetes)

@@ -28,22 +28,33 @@
 // mutex interno (trava_copiar).
 #ifndef NV_TRAVA_H
 #define NV_TRAVA_H
+#include <stddef.h>
 
 #define TRAVA_MAX       30     // travas ativas por conta (o teto do servidor)
 #define TRAVA_MEMBROS    8     // membros por trava (o teto do servidor)
 #define TRAVA_ID_MAX    40
 #define TRAVA_PESSOA_MAX 96
+#define TRAVA_LICENCAS   4
 
 enum { TRAVA_JUNTOS = 0, TRAVA_SEPARADOS = 1 };
 enum { TRAVA_CONVIDADO = 0, TRAVA_DENTRO = 1, TRAVA_SAIU = 2 };
 
 typedef struct {
   char pessoa[TRAVA_PESSOA_MAX];  // id do servico social; "" = ainda sem conta
+  char nome[64];
+  char avatar[256];
   int  perfil;                    // profile_index na conta; 0 = amigo (onda 4)
   int  estado;                    // TRAVA_CONVIDADO | DENTRO | SAIU
   int  t, e;                      // o episodio MAIS ADIANTADO visto (0,0 = nao comecou)
   long long em;                   // quando chegou nele (s)
 } TravaMembro;
+
+typedef struct {
+  char de[TRAVA_PESSOA_MAX];
+  char ep[20];
+  long long criado;
+  int resposta;                   // -1 pendente, 0 negado, 1 permitido
+} TravaLicenca;
 
 typedef struct {
   char id[TRAVA_ID_MAX];          // do servidor; "l-<hex>" enquanto so local
@@ -58,6 +69,8 @@ typedef struct {
   int  local;                     // 1 = ainda nao confirmada pelo servidor
   int  n;
   TravaMembro m[TRAVA_MEMBROS];
+  TravaLicenca lic[4];
+  int  nLic;
 } Trava;
 
 // O que a trava precisa saber de cada perfil da conta (copiado de perfis.c
@@ -96,6 +109,12 @@ int  trava_limite(const Trava *tv, int eu, TravaNEps nEps, void *ctx, int *t, in
 int  trava_membro_do_perfil(const Trava *tv, int perfil);
 // Membros dentro (estado DENTRO).
 int  trava_n_dentro(const Trava *tv);
+// 1 se a trava tem ao menos um membro amigo de outra conta (perfil == 0).
+int  trava_tem_amigo(const Trava *tv);
+// Licenca do membro `pessoa` para (t, e): 1 permitido ou pendente > 600s, -1 pendente, 0 negado/nenhuma.
+int  trava_licenca_ativa(const Trava *tv, const char *pessoa, int t, int e, long long agora);
+// 1 se todos os membros estao prontos para (t, e) nesta serie.
+int  trava_todos_prontos(const char *serie, int perfil, int t, int e, TravaNEps nEps, void *ctx);
 
 // LINHA DE ESTADO (T1 e T6). Monta em `dst` a frase JA TRADUZIDA, vista por
 // `eu`. `nomeDe(ctx, i)` da o nome curto do membro i. Formas:
@@ -104,7 +123,7 @@ int  trava_n_dentro(const Trava *tv);
 //   um atras de voce           "Sandra está 2 episódios atrás: você espera por ela no T1E5."
 //   varios atras               "Você espera por Jerry e Sandra no T1E5."
 //   voce atras                 "Você está atrás: Jerry está no T1E5."
-//   juntos                     "Juntos: o próximo é o T1E5 para todos."
+//   juntos                     "Assistir Juntos: vocês estão no T1E5."
 // Devolve o tipo da frase (TRAVA_FRASE_*), para o teste e para a cor.
 typedef const char *(*TravaNome)(void *ctx, int i);
 enum { TRAVA_FRASE_NADA = 0, TRAVA_FRASE_NAO_COMECARAM, TRAVA_FRASE_MESMO,
@@ -136,18 +155,33 @@ const Trava *trava_por_id(const char *id);
 // Travas desta serie em que o perfil esta DENTRO. Devolve quantas; `idx`
 // recebe os indices (trava_i).
 int  trava_da_serie(const char *serie, int perfil, int *idx, int max);
+// Travas em que o perfil ativo esta CONVIDADO. Devolve quantas; `idx` recebe os indices.
+int  trava_convites(int *idx, int max);
+// Se ha trava em que `perfil` atrasa outros membros, devolve 1 e preenche os campos.
+int  trava_esperando_perfil(int perfil, char *serie, size_t ns, char *titulo, size_t nt,
+                            char *quem, size_t nq, int *t, int *e);
 
 // Cria (local, pendente do servidor). `perfis` sao os profile_index dos
 // membros; o ativo entra sempre. Devolve o indice, ou -1 (teto, serie vazia,
 // menos de dois membros).
 int  trava_criar(const char *serie, const char *titulo, const char *poster,
                  int modo, int pin, const int *perfis, int n);
+int  trava_criar_com_amigos(const char *serie, const char *titulo, const char *poster,
+                            int modo, int pin, const int *perfis, int nPerfis,
+                            const char *const *amigos, const char *const *nomes, int nAmigos);
 // Gestao. Devolve 1 quando mudou.
 int  trava_definir_modo(const char *id, int modo);
 int  trava_definir_pin(const char *id, int pin);
 int  trava_definir_pausada(const char *id, int pausada);
 int  trava_definir_membros(const char *id, const int *perfis, int n);
+int  trava_definir_membros_ext(const char *id, const int *perfis, int nPerfis,
+                               const char *const *amigos, const char *const *nomes, int nAmigos);
+int  trava_aceitar(const char *id);
+int  trava_recusar(const char *id);
+int  trava_sair(const char *id);
 int  trava_apagar(const char *id);
+int  trava_licenca_pedir(const char *id, int t, int e);
+int  trava_licenca_responder(const char *id, const char *de, const char *ep, int permitir);
 // O perfil chegou a (t, e) nesta serie: anda a posicao dele em TODAS as
 // travas da serie (so avanca; `desfazer` = 1 volta para (t, e) exato, que e o
 // Desfazer da ilha). Devolve quantas travas mudaram.
@@ -174,12 +208,13 @@ void trava_definir_rev(long long rev);
 // FILA DE OPERACOES para o servidor (persistida junto). Cada gesto vira uma
 // linha; travarede.c envia em ordem e tira com trava_fila_feita.
 typedef struct {
-  char op[12];                    // "criar" "modo" "pin" "pausar" "membros" "apagar" "passo"
+  char op[12];                    // "criar" "modo" "pin" "pausar" "membros" "apagar" "passo" "aceitar" "recusar" "sair" "licenca" "licresp"
   char id[TRAVA_ID_MAX];
-  char pessoa[TRAVA_PESSOA_MAX];  // so "passo": de quem e a posicao
+  char pessoa[TRAVA_PESSOA_MAX];  // "passo": de quem; "licenca"/"licresp": de quem
+  char ep[20];                    // "licresp": "T<t>E<e>"
   int  perfil;                    // QUEM FEZ o gesto (o X-Nuvio-Perfil do envio):
                                   // o ativo pode ter mudado ate a fila andar
-  int  a, b, c;                   // passo: t, e, desfazer; modo/pin/pausar: valor
+  int  a, b, c;                   // passo: t, e, desfazer; licenca: t, e; licresp: permitir; modo/pin/pausar: valor
 } TravaOp;
 #define TRAVA_FILA_MAX 64
 int  trava_fila_n(void);

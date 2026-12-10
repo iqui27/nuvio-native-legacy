@@ -14,6 +14,10 @@ static inline int nv_dts_truehd_codec(const char *c) {
  * "Original" and the TV declares DTS (tv.model.edidType): the Dolby Vision
  * path passes the whole DTS stream (DTS-HD MA, DTS:X) through untouched. */
 #define NV_DTS_ROUTE_NATIVE 2
+/* Flag OR'd into dts_off for dts_playback_next_audio_route when native DTS won
+ * on startup: rejects DTS automatic startup tracks (stream < 0) without
+ * blocking manual DTS selection inside an active Dolby Vision session. */
+#define NV_DTS_ROUTE_NO_STARTUP 4
 static inline int nv_dts_audio_feeds(const char *c, int dv, int truehd, int off) {
   if (!c) return 0;
   if (!strcmp(c, "dts")) return off != 1;

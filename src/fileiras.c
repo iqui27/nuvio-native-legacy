@@ -120,6 +120,11 @@ static int   registroSujo;   // ver fil_gravar_registro
 static char  heroFonte[FIL_CHAVE];
 static char donoAuto[128];
 static unsigned revisao;
+static struct {
+  char chave[FIL_CHAVE];
+  unsigned geracao;
+  int tipo, tamanho;
+} previaEstilo;
 // Lista COMPLETA e identificada da conta deste perfil. So em memoria: impede
 // que uma foto antiga da Home recrie catalogos que acabamos de apagar.
 #define FIL_ADDONS_MAX ADDONS_MAX
@@ -296,6 +301,7 @@ static const FilEstiloLinha LINHAS_CAT[] = {
   { "Pôster grande",     3, { FIL_TIPO_POSTER_GRANDE_P, FIL_TIPO_POSTER_GRANDE, FIL_TIPO_POSTER_GRANDE_G },
                            { "Pôster grande menor", "Pôster grande", "Pôster grande maior" } },
   { "Herói dividido",    1, { FIL_TIPO_HEROI_DIVIDIDO }, { "Herói dividido" } },
+  { "Rico", 1, { FIL_TIPO_RICO }, { "Rico" } },
 };
 #define N_LINHAS_CAT (int)(sizeof LINHAS_CAT / sizeof *LINHAS_CAT)
 
@@ -1494,6 +1500,10 @@ static unsigned perfilGeracao;
 // mesmo indice) e no logout; perfilGeracao so sobe na troca real, porque
 // colfileiras.c a usa para saber de quem sao as colecoes em memoria.
 static unsigned passadaGeracao;
+static int previaDaFileira(const char *chave) {
+  return previaEstilo.chave[0] && previaEstilo.geracao == passadaGeracao &&
+         !strcmp(previaEstilo.chave, chave);
+}
 unsigned fil_perfil_geracao(void) {
   unsigned g; pthread_mutex_lock(&trava); g = perfilGeracao; pthread_mutex_unlock(&trava); return g;
 }
@@ -2207,6 +2217,44 @@ int fil_definir_tipo(const char *chave, int t) {
   return ok;
 }
 
+int fil_tamanho(const char *chave) {
+  int tam = FIL_TAM_PADRAO;
+  pthread_mutex_lock(&trava);
+  garantir();
+  int i = achar(chave);
+  if (i >= 0) tam = linhas[i].tam;
+  pthread_mutex_unlock(&trava);
+  return tam;
+}
+
+// A prévia só muda as consultas da montagem. O arquivo e o sync recebem a
+// escolha final uma vez, mesmo quando estilo e tamanho mudam juntos.
+void fil_previa_estilo(const char *chave, int tipo, int tamanho, int salvar) {
+  pthread_mutex_lock(&trava);
+  garantir();
+  if (chave && tipoValido(chave, tipo) && !formaFixa(chave) &&
+      tamanho >= 0 && tamanho < FIL_TAM_N) {
+    int i = achar(chave);
+    if (i >= 0 && salvar && previaDaFileira(chave)) {
+      linhas[i].tipo = tipo;
+      linhas[i].tam = tamanho;
+      previaEstilo.chave[0] = 0;
+      gravar();
+    } else if (i >= 0 && !salvar &&
+               (!previaDaFileira(chave) || previaEstilo.tipo != tipo || previaEstilo.tamanho != tamanho)) {
+      snprintf(previaEstilo.chave, sizeof previaEstilo.chave, "%s", chave);
+      previaEstilo.geracao = passadaGeracao;
+      previaEstilo.tipo = tipo;
+      previaEstilo.tamanho = tamanho;
+      revisao++;
+    }
+  } else if (!chave && previaEstilo.chave[0]) {
+    previaEstilo.chave[0] = 0;
+    revisao++;
+  }
+  pthread_mutex_unlock(&trava);
+}
+
 int fil_definir_servidor(const char *chave, int ordem, int ocultarVistos) {
   if (!chave || ordem < 0 || ordem > 1 || fil_origem_de(chave) != FIL_ORIGEM_SERVIDOR) return 0;
   pthread_mutex_lock(&trava); garantir(); int i = achar(chave);
@@ -2510,7 +2558,7 @@ int fil_tipo(const char *chave) {
   pthread_mutex_lock(&trava);
   garantir();
   i = achar(chave);
-  if (i >= 0) v = linhas[i].tipo;
+  if (i >= 0) v = previaDaFileira(chave) ? previaEstilo.tipo : linhas[i].tipo;
   pthread_mutex_unlock(&trava);
   return v;
 }
@@ -2530,7 +2578,8 @@ float fil_escala(const char *chave) {
   pthread_mutex_lock(&trava);
   garantir();
   i = achar(chave);
-  if (i >= 0) v = escalaCom(linhas[i].tam, linhas[i].tipo);
+  if (i >= 0) v = previaDaFileira(chave) ? escalaCom(previaEstilo.tamanho, previaEstilo.tipo)
+                                        : escalaCom(linhas[i].tam, linhas[i].tipo);
   pthread_mutex_unlock(&trava);
   return v;
 }
@@ -2540,7 +2589,7 @@ float fil_escala_tipo(const char *chave, int t) {
     pthread_mutex_lock(&trava);
     garantir();
     i = achar(chave);
-    if (i >= 0) tam = linhas[i].tam;
+    if (i >= 0) tam = previaDaFileira(chave) ? previaEstilo.tamanho : linhas[i].tam;
     pthread_mutex_unlock(&trava);
   }
   return escalaCom(tam, t);

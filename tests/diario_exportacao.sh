@@ -7,7 +7,7 @@ trap 'rm -rf "$work"' EXIT
 flags=()
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 "${CC:-cc}" -std=gnu11 -Wall -Wextra -Werror -O1 -g -pthread ${flags[@]+"${flags[@]}"} \
-  -Isrc src/diario.c src/jsw.c tests/diario_exportacao.c -o "$work/diario_exportacao"
+  -Isrc src/diario.c src/jsw.c tests/diario_exportacao.c tests/dados_ler_estado_stub.c -o "$work/diario_exportacao"
 cd "$work"
 TZ=UTC "$work/diario_exportacao"
 python3 - <<'PY'

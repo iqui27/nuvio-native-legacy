@@ -66,6 +66,9 @@ const MkvDiag *mkv_diag(void);
 // DTS kind (mkv_dts.h NV_DTS_KIND_*) of an audio track of the last probe, by
 // TrackNumber, from its first frames in the probed bytes; 0 = not known.
 int mkv_dts_kind(int numero);
+/* Strict subtype evidence only: explicit CodecID or scanned frames, never the
+ * track-name fallback used for menu labels. 0 = not established. */
+int mkv_dts_kind_estrito(int numero);
 // DTS tracks still unknown after a short probe (the prefetched head): ONE
 // Range of the 320 KB the network probe reads, only to look at their first
 // frames. Returns 1 when it read. fx/nf: the final track list.

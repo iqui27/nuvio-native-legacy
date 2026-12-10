@@ -700,15 +700,15 @@ static void contMontar(PSCont *k) {
 static void contAtualizar(void) {
   int i, m = perfis_n(), quer = ajustes_ps_continuar();
   // #303: "Continuar na escolha de perfil" desligado = nenhum cartao montado
-  // (nem a textura do cartaz pedida). Trocar o ajuste refaz o conjunto.
+  // (nem a textura do cartaz pedida). O aviso discreto de trava (T4) continua
+  // sendo preenchido respeitando p->temPin.
   if (contN != m || quer != contQuer) {
     memset(contCard, 0, sizeof contCard);
-    if (quer) {
-      perfilcont_registrar();
-      for (i = 0; i < m && i < CONTA_PERFIL_MAX; i++) {
-        contCard[i].tem = perfilcont_de(perfis_item(i), &contCard[i].c);
-        if (contCard[i].tem) contMontar(&contCard[i]);
-      }
+    if (quer) perfilcont_registrar();
+    for (i = 0; i < m && i < CONTA_PERFIL_MAX; i++) {
+      int tem = perfilcont_de(perfis_item(i), &contCard[i].c);
+      contCard[i].tem = quer ? tem : 0;
+      if (contCard[i].tem) contMontar(&contCard[i]);
     }
     contN = m;
     contQuer = quer;
@@ -723,22 +723,55 @@ static void contAtualizar(void) {
 // Altura do bloco, para o alvo de toque.
 static float contAltura(void) { return PS_CONT_H; }
 
+static float contAvisoY(float yTopo) { return yTopo + PS_CONT_PAD; }
+
+static float contAlturaComAviso(float yTopo, float rodapeY) {
+  const float minH = PS_CONT_H - 2.0f * NV_SP_IN_BADGE;
+  float ch = PS_CONT_H;
+  float sobra = yTopo + ch + 30.0f - (rodapeY - NV_SP_ICON_LABEL);
+  if (sobra <= 0.0f) return ch;
+  if (sobra > PS_CONT_H - minH) sobra = PS_CONT_H - minH;
+  ch -= sobra;
+  if (ch < minH) ch = minH;
+  return ch;
+}
+
 // Desenha o cartao do perfil i centrado em cx, com o topo em yTopo. `f` e o foco
 // (0..1): apagado a PS_CONT_APAGADO sem foco, cheio com foco. `larg` e a largura
 // da coluna do perfil (diametro + vao), o teto do texto.
+static void travaAvisoDesenhar(const char *aviso, float cx, float y, float af, float larg) {
+  float ic = 14.0f, gap = 6.0f, maxTxt, totW, lx;
+  TxtLinha l;
+  if (!aviso || !aviso[0] || af < 0.01f) return;
+  maxTxt = (larg > 64.0f ? larg - 16.0f : 240.0f) - ic - gap;
+  if (maxTxt < 60.0f) maxTxt = 60.0f;
+  l = txt_linha_corta(TXT_MINI, aviso, 196, 202, 216, 255, maxTxt);
+  totW = ic + gap + (float)l.w;
+  lx = cx - totW * 0.5f;
+  gfx_icone((GfxRect){ lx, y + ((float)l.h - ic) * 0.5f, ic, ic },
+            "aj_lock", 0.77f, 0.79f, 0.85f, 0.90f * af);
+  txt_desenhar_alpha(l, lx + ic + gap, y, 0.90f * af);
+}
+
 static void contDesenhar(int i, float cx, float yTopo, float f, float a, float larg,
-                         int nada) {
+                         int nada, float rodapeY) {
   const PSCont *k = &contCard[i];
   float af = a * (PS_CONT_APAGADO + (1.0f - PS_CONT_APAGADO) * (f > 1.0f ? 1.0f : f));
-  float w = PS_CONT_W, x, y, livre;
+  float w = PS_CONT_W, ch = PS_CONT_H, x, y, livre;
   TxtLinha tit, meta;
   if (af < 0.01f) return;
   if (!k->tem) {
     if (nada) {
       TxtLinha l = txt_linha_bruta(PERFIS_TXT(CAPTION), i18n("Nada a continuar"),
                                   GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255);
-      txt_desenhar_alpha(l, cx - (float)l.w * 0.5f,
-                         yTopo + (PS_CONT_H - (float)l.h) * 0.5f, af);
+      if (k->c.travaAviso[0]) {
+        float yn = yTopo + PS_CONT_H * 0.25f;
+        txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, yn, af);
+        travaAvisoDesenhar(k->c.travaAviso, cx, yn + (float)l.h + 10.0f, af, larg);
+      } else {
+        txt_desenhar_alpha(l, cx - (float)l.w * 0.5f,
+                           yTopo + (PS_CONT_H - (float)l.h) * 0.5f, af);
+      }
     }
     return;
   }
@@ -747,9 +780,11 @@ static void contDesenhar(int i, float cx, float yTopo, float f, float a, float l
   // dono reprovou no cartao antigo era ele parecer legenda; agora ele parece
   // o que a Home ja ensinou a pessoa a clicar.
   if (larg - 24.0f < w) w = larg - 24.0f;
+  if (k->c.travaAviso[0] && rodapeVisivel())
+    ch = contAlturaComAviso(yTopo, rodapeY);
   x = cx - w * 0.5f;
-  { GfxRect card = { x, yTopo, w, PS_CONT_H };
-    GfxRect sombra = { x - 16.0f, yTopo - 8.0f, w + 32.0f, PS_CONT_H + 32.0f };
+  { GfxRect card = { x, yTopo, w, ch };
+    GfxRect sombra = { x - 16.0f, yTopo - 8.0f, w + 32.0f, ch + 32.0f };
     gfx_rect(sombra, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.55f * af);
     if (k->tex) {
       gfx_tex_aspect_atual = tex_aspecto(k->c.poster);
@@ -766,18 +801,20 @@ static void contDesenhar(int i, float cx, float yTopo, float f, float a, float l
   tit = txt_linha_corta_bruta(PERFIS_TXT(CAPTION_STRONG), k->c.titulo,
                               GFX_TOK_BYTES(NV_C_GLASS_FG), 255, livre);
   meta = txt_linha_corta_bruta(PERFIS_TXT(MIN), k->meta, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, livre);
-  y = yTopo + PS_CONT_H - PS_CONT_PAD - PS_CONT_BAR - 6.0f
+  y = yTopo + ch - PS_CONT_PAD - PS_CONT_BAR - 6.0f
       - (float)meta.h - 4.0f - (float)tit.h;
   txt_desenhar_alpha(tit, x + PS_CONT_PAD, y, af);
   y += (float)tit.h + 4.0f;
   txt_desenhar_alpha(meta, x + PS_CONT_PAD, y, af);
   { float pr = k->c.progresso > 1.0f ? 1.0f : (k->c.progresso < 0.0f ? 0.0f : k->c.progresso);
-    float h = PS_CONT_BAR, bh = yTopo + PS_CONT_H - PS_CONT_PAD - h;
+    float h = PS_CONT_BAR, bh = yTopo + ch - PS_CONT_PAD - h;
     gfx_cor((GfxRect){ x + PS_CONT_PAD, bh, livre, h }, 0.5f, 1, 1, 1, 0.25f * af);
     if (pr > 0.0f) {
       float cheio = livre * pr;
       if (cheio < h) cheio = h;
       gfx_cor((GfxRect){ x + PS_CONT_PAD, bh, cheio, h }, 0.5f, 1, 1, 1, 0.98f * af); } }
+  if (k->c.travaAviso[0])
+    travaAvisoDesenhar(k->c.travaAviso, cx, contAvisoY(yTopo), af, larg);
 }
 
 // --- AMBIENTE DO PERFIL (2.0, variante A) ------------------------------------
@@ -1741,6 +1778,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
 
   float d = diametro(total), gap = vaoDe(total, d);
   float y = filaY();
+  float rodapeY = y + d + ((modal || total == CONTA_PERFIL_MAX) ? 175.0f : 235.0f);
   float largura = total * d + (total - 1) * gap;
   float x = (NV_TELA_W - largura) * 0.5f;
 #ifdef NV_TOUCH_UI
@@ -1788,17 +1826,25 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
                                          GFX_TOK_BYTES(tinta), 255, d + gap - NV_SP_IN_BADGE);
     float ny = av.y + lado + PS_NOME_GAP;
     txt_desenhar_alpha(nome, coluna - nome.w * 0.5f, ny, op * (0.66f + 0.34f * f));
-    if (!preparando && !modal)
-      ponteiro_alvo(av.x, av.y, av.w, av.h + PS_NOME_GAP + nome.h +
-                    (p ? PS_CONT_NOME_GAP + contAltura() : 0),
+    if (!preparando && !modal) {
+      float alt = av.h + PS_NOME_GAP + nome.h +
+                  (p ? PS_CONT_NOME_GAP + contAltura() : 0);
+      if (rodapeVisivel() && av.y + alt > rodapeY - NV_SP_ITEMS)
+        alt = rodapeY - NV_SP_ITEMS - av.y;
+      if (alt < av.h) alt = av.h;
+      ponteiro_alvo(av.x, av.y, av.w, alt,
                     p ? perfilFocar : tileFocar, p ? perfilAtivar : tileAtivar, i, p ? p->indice : 0);
+    }
     if (p && perfis_acesso_protegido(p)) {
       perfis_ui_selo_pin(coluna, ny + nome.h + PS_SELO_GAP, 0, op);
     } else if (p && contQuer && !modal && !preparando && !p->temPin && perfis_acao(i) == PERFIL_ACAO_ENTRAR) {
       float dy = ajustes_animacoes_reduzidas() ? 0 : (1 - previaY[i].x) * (NV_MOTION_ENTER_DY * 0.5f);
       if (contCard[i].tem || (total < CONTA_PERFIL_MAX && previaOp[i] > 0.01f))
         contDesenhar(i, coluna, ny + nome.h + PS_CONT_NOME_GAP + dy * previaOp[i], previaOp[i], op,
-                    d + gap, previaAtual == i && previaOp[i] > 0.01f);
+                    d + gap, previaAtual == i && previaOp[i] > 0.01f, rodapeY);
+    } else if (p && !modal && !preparando && !perfis_acesso_protegido(p) && contCard[i].c.travaAviso[0]) {
+      float af = op * (PS_CONT_APAGADO + (1.0f - PS_CONT_APAGADO) * (f > 1.0f ? 1.0f : f));
+      travaAvisoDesenhar(contCard[i].c.travaAviso, coluna, ny + nome.h + PS_SELO_GAP, af, d + gap);
     }
   }
   if (preparando || rodapeVisivel()) {
@@ -1810,8 +1856,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
     TxtLinha rot = txt_linha_corta_bruta(PERFIS_TXT(LABEL), i18n("Gerenciar perfis"), GFX_TOK_BYTES(tinta),
                                         255, NV_TELA_W - 4 * NV_SP_TV_SAFE);
     float w = rot.w + icone + NV_SP_BUTTONS + 2 * NV_SP_FLOW00_ROW;
-    float ry = preparando ? PS_MANAGE_PREPARO_Y + subida :
-                             y + d + ((modal || total == CONTA_PERFIL_MAX) ? 175 : 235);
+    float ry = preparando ? PS_MANAGE_PREPARO_Y + subida : rodapeY;
     GfxRect r = { cx - w * 0.5f, ry + (1 - entra) * NV_MOTION_ENTER_DY, w, PS_ILHA_H };
     if (f > 0.5f) {
       perfis_ui_brilho(r, r.h * 0.5f, NV_SP_FLOW00_IME, NV_TXT_LABEL_S_SIZE, f * op);

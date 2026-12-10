@@ -67,7 +67,7 @@ static const CqPassoG G_OSCAR_MELHOR_FILME[] = {
   { "The Silence of the Lambs", "tt0102926", 274, 1991 },
   { "Unforgiven", "tt0105695", 33, 1992 },
   { "Schindler's List", "tt0108052", 424, 1993 },
-  { "Q134773", "tt0109830", 13, 1994 },
+  { "Forrest Gump", "tt0109830", 13, 1994 },
   { "Braveheart", "tt0112573", 197, 1995 },
   { "The English Patient", "tt0116209", 409, 1996 },
   { "Titanic", "tt0120338", 597, 1997 },

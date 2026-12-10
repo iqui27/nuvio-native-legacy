@@ -111,13 +111,17 @@ int main(int argc, char **argv) {
   for (int i = 0; i < count; i++) if (tracks[i].tipo == 2) track = tracks[i].numero;
   assert(track > 0);
   int before = mkv_dts_kind(track);
+  int before_strict = mkv_dts_kind_estrito(track);
   assert(before == NV_DTS_KIND_MA);
+  assert(before_strict != NV_DTS_KIND_MA);   /* title-only DTS-HD is label evidence, not selection evidence */
   wait_at(&release_worker);
   assert(!pthread_join(thread, NULL));
   int after = mkv_dts_kind(track);
+  int after_strict = mkv_dts_kind_estrito(track);
   assert(!stored_tracks);
-  printf("%s: active track=%d before=%d after=%d tracks_published_by_obsolete_worker=%d\n",
-         argv[1], track, before, after, stored_tracks);
+  assert(before_strict == after_strict);
+  printf("%s: active track=%d before=%d after=%d strict=%d tracks_published_by_obsolete_worker=%d\n",
+         argv[1], track, before, after, after_strict, stored_tracks);
   pthread_barrier_destroy(&worker_entered);
   pthread_barrier_destroy(&release_worker);
   return before == after ? 0 : 1;

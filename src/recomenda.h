@@ -656,6 +656,12 @@ enum { REC_REC_ENTREGUE = 0, REC_REC_ABERTA, REC_REC_COMECOU, REC_REC_TERMINOU,
 #define REC_AMIGO_GOSTOU 10
 #define REC_AMIGO_RECS   20
 typedef struct {
+  char pessoaId[96], pessoaNome[64], pessoaAvatar[256], imdb[24], midia[8], texto[512];
+  int  nota10, tags, spoiler;
+  long long atualizado;
+} RecResenha;
+
+typedef struct {
   char id[96];          // o que foi pedido (contato) ou "pub:<handle>"
   char nome[64];
   char avatar[256];     // vazio para amigo de amigo
@@ -682,6 +688,13 @@ typedef struct {
   // (antigo) — a tela mostra "desconhecido", nunca zero.
   int  temCmp, filmesTotal, filmesIguais, seriesTotal, seriesIguais;
   int  comumFilmes, comumSeries, cobEu, cobEle;
+  // Onda 4: conquistas, resenhas e generos em comum (quando compartilha).
+  int  nConquistas;
+  struct { char chave[88], nome[96]; int nivel, vistos, total; long long quando; } conquistas[6];
+  int  nResenhas;
+  RecResenha resenhas[6];
+  char generos[2][48];
+  int  nGeneros;
 } RecAmigo;
 
 // Enfileira a leitura. Se o cache em disco for desta pessoa, ele ja fica
@@ -692,6 +705,12 @@ void recomenda_fundir_respostas(const char *corpo);
 int  recomenda_amigo_pedir(const char *id);
 int  recomenda_amigo(RecAmigo *saida);    // 1 = ha dados (cache ou novos)
 int  recomenda_amigo_estado(void);        // REC_SOC_* (NADA/INDO/OK/FALHA/NAO_ACHOU/NEGADO)
+
+// Resenhas por titulo (GET /v1/resenhas?imdb=tt... e POST /v1/resenha).
+void recomenda_resenhas_pedir(const char *imdb);
+int  recomenda_resenhas(const char *imdb, RecResenha *saida, int max);
+int  recomenda_resenha_enviar(const char *imdb, const char *midia, int nota10, int tags,
+                              const char *texto, int spoiler, int visivel);
 
 // --- IDENTIDADE UNIFICADA (F08) -----------------------------------------------
 // Contrato: docs/releases/1.8.0/F08-SOCIAL-IDENTIDADE.md. A pessoa canonica e o

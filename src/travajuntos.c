@@ -9,7 +9,8 @@
 #include <stdio.h>
 #include <string.h>
 
-// O que o Desfazer precisa para tirar a marca dos alvos.
+// O que o Desfazer precisa para tirar a marca dos alvos (usado apenas no modo
+// autonomo sem travarede registrado, como em testes puros).
 typedef struct {
   char serie[DIARIO_ID_MAX];
   char titulo[64];
@@ -18,6 +19,10 @@ typedef struct {
   int perfil[TRAVA_MEMBROS];
   int n;
 } Marca;
+
+static TravaJuntosExecutor executor;
+
+void travajuntos_executar_com(TravaJuntosExecutor fn) { executor = fn; }
 
 static void nomeDe(int perfil, char *saida, size_t n) {
   int i;
@@ -79,6 +84,18 @@ static void ouvinte(int perfil, int evento, const DiarioEntrada *e, void *ctx) {
   if (e->origem != DIARIO_ORIG_PLAYER || e->tipo != DIARIO_SERIE) return;
   if (e->temporada < 1 || e->episodio < 1) return;
   if (e->flags & (DIARIO_F_PARCIAL | DIARIO_F_JUNTOS)) return;
+  // Quando travarede esta ativo, ele e o dono autoritativo de Juntos
+  // (contapend, Diario dos alvos, Trakt dos alvos, toast e desfazer atomico).
+  // Delegamos de forma idempotente para cobrir casos em que o Diario dispara
+  // antes de visto_episodios() na saida do player.
+  if (executor) {
+    if (perfil == trava_perfil_ativo()) {
+      par.temporada = e->temporada;
+      par.episodio = e->episodio;
+      executor(e->id, &par, 1, 1);
+    }
+    return;
+  }
   na = 0;
   ni = trava_da_serie(e->id, perfil, ids, TRAVA_MAX);
   for (i = 0; i < ni; i++) {
@@ -97,8 +114,9 @@ static void ouvinte(int perfil, int evento, const DiarioEntrada *e, void *ctx) {
   snprintf(m.serie, sizeof m.serie, "%s", e->id);
   m.t = e->temporada; m.e = e->episodio; m.quando = e->quando;
   par.temporada = e->temporada; par.episodio = e->episodio;
-  bits = (unsigned char)(1u << (perfil - 1));
-  for (i = 0; i < na; i++) bits |= (unsigned char)(1u << (alvos[i] - 1));
+  bits = (unsigned char)(perfil >= 1 && perfil <= 8 ? (1u << (perfil - 1)) : 0);
+  for (i = 0; i < na; i++)
+    if (alvos[i] >= 1 && alvos[i] <= 8) bits |= (unsigned char)(1u << (alvos[i] - 1));
 
   for (i = 0; i < na; i++) {
     DiarioEntrada d = *e;
