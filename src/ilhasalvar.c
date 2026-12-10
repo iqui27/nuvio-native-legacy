@@ -607,15 +607,14 @@ static void marcarCatalogoItem(const char *imdb, int entrar, int destino) {
 
 static int remotoProntoParaTentar(const RemotoItem *r) {
   if (!r || !provedorUtilizavel(r->destino)) return 0;
-  // Uma remocao persistida do Simkl so foi enfileirada depois de prova local
-  // de que o titulo estava no Plan to Watch (ou de uma adicao em voo que ela
-  // desfaz). Mesmo assim, apos reinicio a guarda do provedor continua certa:
-  // enquanto nenhuma leitura completa inicial chegou, esperar nao e falha e
-  // nao pode consumir tentativa. Se a leitura concluir e o titulo nao estiver
-  // la, a remocao ja esta satisfeita: a fila a descarta sem chamar a escrita
-  // destrutiva.
+  // Uma remocao persistida do Simkl so pode sair com prova de presenca: uma
+  // leitura atual e integralmente parseada que contem o titulo, ou uma adicao
+  // confirmada nesta sessao. Esperar essa prova nao e falha e nao consome
+  // tentativa. Ausencia so satisfaz a remocao em leitura conclusiva (ver
+  // remocaoSimklJaSatisfeita): cache pronto mas velho, truncado ou nao
+  // conferido com o provedor nao autoriza descarte nem escrita destrutiva.
   if (r->destino == AJ_SALVOS_SIMKL && !r->adicionar &&
-      !simkl_na_plantowatch(r->id) && !simkl_plantowatch_pronto())
+      !simkl_plantowatch_remocao_provada(r->id))
     return 0;
   return 1;
 }
@@ -648,7 +647,7 @@ static int temRemotoAnteriorMesmoTitulo(int idx) {
 
 static int remocaoSimklJaSatisfeita(const RemotoItem *r) {
   return r && r->destino == AJ_SALVOS_SIMKL && !r->adicionar &&
-         provedorAtivo(r->destino) && simkl_plantowatch_pronto() &&
+         provedorAtivo(r->destino) && simkl_plantowatch_conclusivo() &&
          !simkl_na_plantowatch(r->id) &&
          contaRemotoConfere(r->destino, r->conta);
 }

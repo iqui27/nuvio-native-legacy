@@ -7,13 +7,19 @@ void bibfonte_repeat(void) {}
 #include "../src/agenda.h"
 int test_simkl_write(const char *, const char *, int);
 int test_simkl_na_plantowatch(const char *);
+int test_simkl_plantowatch_conclusivo(void);
+int test_simkl_plantowatch_remocao_provada(const char *);
 #define trakt_watchlist_tipo test_trakt_write
 #define simkl_lista_tipo test_simkl_write
 #define simkl_na_plantowatch test_simkl_na_plantowatch
+#define simkl_plantowatch_conclusivo test_simkl_plantowatch_conclusivo
+#define simkl_plantowatch_remocao_provada test_simkl_plantowatch_remocao_provada
 #include "../src/ilhasalvar.c"
 #undef trakt_watchlist_tipo
 #undef simkl_lista_tipo
 #undef simkl_na_plantowatch
+#undef simkl_plantowatch_conclusivo
+#undef simkl_plantowatch_remocao_provada
 #include "nvtmp.h"
 #include <assert.h>
 #include <unistd.h>
@@ -28,6 +34,10 @@ int test_simkl_write(const char *id, const char *type, int add) {
   simklWrites += add ? 1 : -1; simklPtw = !!add; return 1;
 }
 int test_simkl_na_plantowatch(const char *id) {
+  assert(!strcmp(id, "tt1234567")); return simklPtw;
+}
+int test_simkl_plantowatch_conclusivo(void) { return 1; }
+int test_simkl_plantowatch_remocao_provada(const char *id) {
   assert(!strcmp(id, "tt1234567")); return simklPtw;
 }
 int bibfonte_library_count(void);

@@ -295,6 +295,52 @@ int main(void) {
     simkl_esquecer(); }
   printf("ok  max_items even with original: no library, nothing saved\n");
 
+  // Plan to Watch confidence for destructive removals: only a complete parse
+  // of a copy checked with Simkl in this session is conclusive. The output cap
+  // does not truncate the membership scan, which reads the full filtered lists;
+  // a saved copy kept because activities are unavailable is only a cache: it
+  // can feed the UI, never prove absence.
+  { CatItem v[12];
+    int completo = -1;
+    tokenAtual = TOKEN;
+    bibEsperar();
+    simkl_esquecer();
+    free(bibTexto); bibTexto = NULL;
+    assert(simkl_plantowatch(v, 12) == 3);
+    assert(simkl_plantowatch_pronto() && simkl_plantowatch_conclusivo());
+    assert(simkl_plantowatch(v, 3) == 3);
+    assert(simkl_plantowatch_pronto() && simkl_plantowatch_conclusivo());
+    assert(simkl_plantowatch_remocao_provada("tt1160419"));
+    assert(simkl_plantowatch(v, 12) == 3);
+    assert(simkl_plantowatch_conclusivo());
+
+    r = bibListaEx("{\"shows\":[{\"status\":\"plantowatch\",\"show\":{}},"
+                   "{\"status\":\"plantowatch\"", "shows", "plantowatch", &completo);
+    assert(r && !completo);
+    free(r);
+    completo = -1;
+    r = bibListaEx("{\"shows\":[]}", "shows", "plantowatch", &completo);
+    assert(r && completo);
+    free(r);
+
+    assert(bibTexto);
+    bibEsperar();
+    simkl_esquecer();
+    atividadesFalham = 1;
+    assert(simkl_plantowatch(v, 12) == 3);
+    assert(simkl_plantowatch_pronto() && !simkl_plantowatch_conclusivo());
+    assert(simkl_na_plantowatch("tt1160419"));
+    assert(simkl_lista_tipo("tt1160419", "movie", 0) == 0);
+    atividadesFalham = 0;
+    pthread_mutex_lock(&trava);
+    bibTentarApos = 0;
+    pthread_mutex_unlock(&trava);
+    assert(simkl_plantowatch(v, 12) == 3);
+    assert(simkl_plantowatch_conclusivo());
+    bibEsperar();
+    simkl_esquecer(); }
+  printf("ok  plantowatch confidence: current complete read only; stale cache inconclusive\n");
+
   printf("simkl_biblioteca: tudo ok\n");
   return 0;
 }

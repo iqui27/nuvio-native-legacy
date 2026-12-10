@@ -110,12 +110,21 @@ int simkl_e_a_seguir(const char *id);
 
 // O Plan to Watch inteiro (filmes e series), com naLista = 1.
 int simkl_plantowatch(CatItem *saida, int max);
-// 1 depois que uma leitura completa do Plan to Watch desta sessao foi aplicada
-// a `ptw`. Escritas locais marcam o titulo escrito, mas nao substituem essa
-// leitura inicial como prova para remover outros titulos.
+// 1 depois que uma leitura do Plan to Watch desta sessao foi aplicada a `ptw`.
+// Escritas locais marcam o titulo escrito, mas nao substituem essa leitura
+// inicial como prova para remover outros titulos.
 int simkl_plantowatch_pronto(void);
+// 1 so quando essa leitura e completa, sem corte de capacidade/parse, e a copia
+// da biblioteca foi conferida com o Simkl nesta sessao. Ausencia so e prova
+// de remocao ja satisfeita com este bit; cache velho ou indisponivel nao vale.
+int simkl_plantowatch_conclusivo(void);
+// 1 quando a presenca de `imdb` tem prova suficiente para uma remocao
+// destrutiva: presenca em leitura atual e integralmente parseada, mesmo que
+// a saida da tela esteja cortada, ou escrita de adicao confirmada nesta sessao.
+int simkl_plantowatch_remocao_provada(const char *imdb);
 // 1 quando `imdb` estava no Plan to Watch na ultima leitura (ou foi posto la
-// por este app depois dela). E a GUARDA do "-": ver simkl_lista_tipo.
+// por este app depois dela). E so indice local; para escrita destrutiva ver
+// simkl_plantowatch_remocao_provada.
 int simkl_na_plantowatch(const char *imdb);
 
 // --- historico visto do Simkl de OUTRO perfil desta TV (issue #643) ----------

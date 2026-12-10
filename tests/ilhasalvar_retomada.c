@@ -185,6 +185,8 @@ static int traktSessaoMortaTeste;
 static int traktRecusadaTeste;
 static int simklPtwContem = 1;
 static int simklPtwPronto = 1;
+static int simklPtwConclusivo = 1;
+static int simklPtwEscrito;
 
 int ajustes_fonte_biblioteca(void) {
   return ajustes_fonte_resolver(ajDest, traktAtivo, simklAtivo);
@@ -198,6 +200,11 @@ int trakt_recusada(void) { return traktRecusadaTeste; }
 int simkl_ativo(void) { return simklAtivo; }
 int simkl_na_plantowatch(const char *imdb) { (void)imdb; return simklPtwContem; }
 int simkl_plantowatch_pronto(void) { return simklPtwPronto; }
+int simkl_plantowatch_conclusivo(void) { return simklPtwPronto && simklPtwConclusivo; }
+int simkl_plantowatch_remocao_provada(const char *imdb) {
+  (void)imdb;
+  return simklPtwContem && (simkl_plantowatch_conclusivo() || simklPtwEscrito);
+}
 int sessao_logada(void) { return 1; }
 const char *i18n(const char *s) { return s ? s : ""; }
 void desc_remontar_fileiras(void) {}
@@ -304,7 +311,8 @@ int trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar) {
 }
 
 int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar) {
-  if (!simklAtivo || !imdbValidoSimklStub(imdb) || (!adicionar && !simklPtwContem)) {
+  if (!simklAtivo || !imdbValidoSimklStub(imdb) ||
+      (!adicionar && !simkl_plantowatch_remocao_provada(imdb))) {
     simklOpEstado = SMK_OP_FALHA;
     return 0;
   }
@@ -345,6 +353,8 @@ static void resetCenario(int perfil) {
   traktRecusadaTeste = 0;
   simklPtwContem = 1;
   simklPtwPronto = 1;
+  simklPtwConclusivo = 1;
+  simklPtwEscrito = 0;
   fakeTicks = 1000u;
   ilhaTemAviso = 0;
   ilhaChave[0] = 0;
@@ -363,6 +373,7 @@ static void resetCenario(int perfil) {
 }
 
 static void reiniciarApp(int perfil) {
+  simklPtwEscrito = 0;
   ilhaTemAviso = 0;
   ilhaChave[0] = 0;
   ilhaModalAberto = 0;
@@ -1302,12 +1313,14 @@ static void caso27_reinicio_preserva_adicao_em_voo_antes_da_remocao(void) {
 
   simklOpEstado = SMK_OP_CONFIRMADA;
   simklPtwContem = 1;  // a adicao confirmada entrou no Plan to Watch
+  simklPtwEscrito = 1;
   fakeTicks += 16;
   ilhasalvar_passo(fakeTicks);
   assert(nSimklLog == 2 && !strcmp(simklLog[1].id, cat[0].imdb) && simklLog[1].add == 0);
 
   simklOpEstado = SMK_OP_CONFIRMADA;
   simklPtwContem = 0;  // a remocao confirmada saiu do Plan to Watch
+  simklPtwEscrito = 0;
   fakeTicks += 16;
   ilhasalvar_passo(fakeTicks);
   assert(!arqTem("salvar-fila-remota.txt"));
@@ -1451,6 +1464,125 @@ static void caso30_remocao_ja_aplicada_libera_desfazer_no_reinicio(void) {
   puts("caso 30 OK: remocao ja aplicada libera o desfazer sem retry impossivel");
 }
 
+static void caso31_cache_inconclusivo_nao_descarta_remocao_isolada(void) {
+  resetCenario(1);
+  simklSingleFlight = 1;
+  ajustes_definir_salvos_destino(AJ_SALVOS_SIMKL);
+
+  // Remocao isolada persistida: o titulo ja estava no provedor antes da sessao.
+  salvos_definir(&cat[0], 1);
+  simklOpEstado = SMK_OP_PENDENTE;
+  ilhasalvar_executar(&cat[0], 0);
+  assert(!salvos_tem(cat[0].imdb));
+  assert(nSimklLog == 0 && arqTem("salvar-fila-remota.txt"));
+
+  reiniciarApp(1);
+  limparEspioes();
+  // O cache local ja tem uma resposta pronta, mas ela e velha/truncada ou de
+  // outra sessao: pronta nao significa prova atual de ausencia.
+  simklPtwContem = 0;
+  simklPtwPronto = 1;
+  simklPtwConclusivo = 0;
+
+  for (int i = 0; i < 6; i++) {
+    fakeTicks += 2000;
+    ilhasalvar_passo(fakeTicks);
+  }
+  assert(nSimklLog == 0);
+  assert(nFilaRemota == 1 && filaRemota[0].tentativas == 0);
+  assert(arqTem("salvar-fila-remota.txt"));
+
+  // Um titulo independente continua drenando enquanto a remocao espera prova.
+  ilhasalvar_executar(&cat[1], 1);
+  assert(nSimklLog == 1 && !strcmp(simklLog[0].id, cat[1].imdb) && simklLog[0].add == 1);
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 1 && nFilaRemota == 1);
+
+  // Leitura completa e atual: o titulo esta la, entao a remocao sai uma vez.
+  simklPtwContem = 1;
+  simklPtwConclusivo = 1;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 2 && !strcmp(simklLog[1].id, cat[0].imdb) && simklLog[1].add == 0);
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  simklPtwContem = 0;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 31 OK: cache inconclusivo nao descarta nem executa remocao isolada");
+}
+
+static void caso32_cache_inconclusivo_preserva_ordem_do_desfazer(void) {
+  resetCenario(1);
+  simklSingleFlight = 1;
+  ajustes_definir_salvos_destino(AJ_SALVOS_SIMKL);
+
+  salvos_definir(&cat[0], 1);
+  ilhasalvar_executar(&cat[0], 0);
+  assert(nSimklLog == 1 && simklLog[0].add == 0 && simklOpEstado == SMK_OP_PENDENTE);
+  ilhasalvar_executar(&cat[0], 1);
+  ilhasalvar_executar(&cat[1], 1);
+
+  reiniciarApp(1);
+  limparEspioes();
+  simklPtwContem = 0;
+  simklPtwPronto = 1;
+  simklPtwConclusivo = 0;
+
+  // Mesmo com o cache pronto, ele nao prova ausencia. O titulo independente
+  // passa, mas nenhuma escrita do par remocao/desfazer pode sair por palpite.
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 1 && !strcmp(simklLog[0].id, cat[1].imdb) && simklLog[0].add == 1);
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 1 && nFilaRemota == 2);
+
+  // A leitura completa confirma o titulo: remocao antiga antes, desfazer depois.
+  simklPtwContem = 1;
+  simklPtwConclusivo = 1;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 2 && !strcmp(simklLog[1].id, cat[0].imdb) && simklLog[1].add == 0);
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  simklPtwContem = 0;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 3 && !strcmp(simklLog[2].id, cat[0].imdb) && simklLog[2].add == 1);
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  simklPtwContem = 1;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 32 OK: cache inconclusivo preserva ordem remover/desfazer por titulo");
+}
+
+static void caso33_ausente_so_satisfaz_com_leitura_conclusiva(void) {
+  resetCenario(1);
+  simklSingleFlight = 1;
+  ajustes_definir_salvos_destino(AJ_SALVOS_SIMKL);
+
+  salvos_definir(&cat[0], 1);
+  simklOpEstado = SMK_OP_PENDENTE;
+  ilhasalvar_executar(&cat[0], 0);
+  assert(nSimklLog == 0 && arqTem("salvar-fila-remota.txt"));
+
+  reiniciarApp(1);
+  limparEspioes();
+  simklPtwContem = 0;
+  simklPtwPronto = 1;
+  simklPtwConclusivo = 1;
+
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 0);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 33 OK: ausencia em leitura completa/atual satisfaz remocao sem retry");
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   caso1_trakt_apos_reinicio();
@@ -1483,9 +1615,12 @@ int main(void) {
   caso28_remocao_isolada_espera_plantowatch_inicial();
   caso29_desfazer_remocao_nao_passa_antes_da_remocao_no_reinicio();
   caso30_remocao_ja_aplicada_libera_desfazer_no_reinicio();
+  caso31_cache_inconclusivo_nao_descarta_remocao_isolada();
+  caso32_cache_inconclusivo_preserva_ordem_do_desfazer();
+  caso33_ausente_so_satisfaz_com_leitura_conclusiva();
   limparArqs();
   ilhasalvar_abrir_sessao();
   salvos_esquecer();
-  puts("PASS: ilhasalvar_retomada (30/30)");
+  puts("PASS: ilhasalvar_retomada (33/33)");
   return 0;
 }
