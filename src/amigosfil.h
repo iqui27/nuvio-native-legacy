@@ -61,6 +61,9 @@ int  amigosfil_pediu_ajustes(void);
 
 // Para os testes: em que cartao esta o foco (-1 = no rosto).
 int  amigosfil_dentro(void);
+// M5 (Lote 4): estado de carregamento inicial da fileira social (-1 = auto, 0 = pronto, 1 = esqueleto).
+void amigosfil_definir_carregando(int estado);
+void amigosfil_definir_codigo_proprio(const char *codigo);
 #ifdef NV_AMIGOSFIL_TESTE
 void amigosfil_teste_conferir(int w, int h);
 // Rect of card `i` in the last frame; 1 = title card, 0 = people card, -1 = none.

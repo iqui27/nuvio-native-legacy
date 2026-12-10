@@ -85,9 +85,9 @@ int m6_ativo(void) {
   if (telefoneui_ativo()) return 0;
 #endif
   int l = ajustes_home_layout();
-  if (l != HOME_LAYOUT_MODERNA && l != HOME_LAYOUT_PADRAO) return 0;
-  return 1;
+  return l == HOME_LAYOUT_MODERNA || l == HOME_LAYOUT_PADRAO || l == HOME_LAYOUT_DINAMICA;
 }
+int m6_dinamica(void) { return m6_ativo() && ajustes_home_layout() == HOME_LAYOUT_DINAMICA; }
 int m6_padrao(void) { return ajustes_home_layout() == HOME_LAYOUT_PADRAO; }
 
 // --- medidas -----------------------------------------------------------------
@@ -120,8 +120,21 @@ static const M6Medida MED[M6_N] = {
   [M6_Q43_P]     = { 540, 405, 572, 429, 405, 429, 580, NV_R_CONTAINER, 44 },
   // Pôster grande P (saEGY): 276x368 -> 293x390, +310.
   [M6_PG_P]      = { 276, 368, 293, 390, 368, 390, 310, NV_R_CONTAINER, 44 },
+  // Catálogo da Dinâmica. O passo reserva 24 px além do crescimento.
+  [M6_PAIS_L]    = { 642, 361, 681, 383, 361, 383, 686, NV_R_CARD, 44 },
+  [M6_Q43_M]    = { 658, 494, 697, 524, 494, 524, 702, NV_R_CONTAINER, 44 },
+  [M6_Q43_G]    = { 750, 562, 795, 596, 562, 596, 798, NV_R_CONTAINER, 44 },
+  [M6_PG_M]     = { 324, 432, 343, 458, 432, 458, 360, NV_R_CONTAINER, 44 },
+  // G e M guardam a razao 1.25x da prancha (Jlrpo/H6mAd): 405x540 -> 429x572.
+  [M6_PG_G]     = { 405, 540, 429, 572, 540, 572, 453, NV_R_CONTAINER, 44 },
+  [M6_DESTAQUE] = { 662, 372, 702, 394, 372, 394, 707, NV_R_CONTAINER, 44 },
   // Retomar agora (GgRmS): 680x178 -> 721x189, cartao unico.
   [M6_RETOMAR]   = { 680, 178, 721, 189, 178, 189, 720, NV_R_CARD, 44 },
+  // Herói (n3qP7Z/PCpa1): 1680x358 -> 1781x379; o passo largo deixa um
+  // título por vez na tela (catálogo rSH1B).
+  [M6_HEROI]     = { 1680, 358, 1781, 379, 358, 379, 1805, NV_R_CONTAINER, 44 },
+  // Herói dividido: a fileira são pôsteres 2:3 (o painel mora fora deles).
+  [M6_DIVIDIDO]  = { 212, 322, 225, 341, 322, 341, 244, NV_R_CARD, 64 },
 };
 const M6Medida *m6_medida(M6Estilo e) { return &MED[e >= 0 && e < M6_N ? e : M6_POSTER]; }
 
@@ -196,6 +209,16 @@ void m6_hero_veus(GfxRect hero) {
     gfx_degrade(hero, 0.0f, 0, 3, pos, cor); }
 }
 
+void m6_veu_dinamica(float y, float alfa) {
+  const float pos[] = {0.0f, .30f, .62f, 1.0f};
+  const unsigned cor[] = {NV_C_FLOW00_HERO_SCRIM_OPEN, NV_C_FLOW00_HERO_SCRIM_65,
+                          NV_C_FLOW00_HERO_SCRIM_95, NV_C_FLOW00_HERO_SCRIM_95};
+  const float grupo = gfx_opacidade_grupo;
+  gfx_opacidade_grupo *= alfa;
+  gfx_degrade((GfxRect){0, y + 360.0f, NV_TELA_W, 720.0f}, 0, 0, 4, pos, cor);
+  gfx_opacidade_grupo = grupo;
+}
+
 void m6_veu_fileiras(void) {
   // Ri2qY: 0,420 1920x660 — 0 open, 0,25 scrim-65, 0,55 scrim-95, 1 scrim-95.
   const float pos[4] = { 0.0f, 0.25f, 0.55f, 1.0f };
@@ -212,30 +235,17 @@ void m6_cabecalho(float y, const char *titulo, const char *contador, int focado,
   // Tudo o que o cabecalho desenha e medido ANTES de desenhar qualquer coisa.
   TxtLinha t = txtTokCorta(TXT_M6_TITULO, titulo, NV_C_GLASS_FG_88, maxTit), c = { 0 }, a = { 0 };
   const int temCont = contador && contador[0], temExtra = extra && extra[0];
+  const int ehVerTudo = temCont && !strcmp(contador, i18n("Ver tudo"));
+  const int comPilula = focado && !ehVerTudo;
   if (temCont) c = txtTok(TXT_M6_CAP_FORTE, contador, focado ? NV_C_GLASS_FG : NV_C_GLASS_FG_62);
   if (temExtra) a = txtTok(TXT_M6_TITULO, extra, NV_C_GLASS_FG);
-  // Margem segura (LOTES.md, LvEx7): o cabecalho da proxima fileira entra no
-  // quadro com o TOPO da caixa ate y 1030 — e o que as pranchas mostram
-  // (Tetvd, A3hG4P, bjoPF: caixa em 1030..1064, "Top Rated" em 1037..1062).
-  // A caixa M6_CAB_H termina no maximo M6_CAB_BORDA px acima do fim da tela
-  // (teto 1064): y 1030,2 e o cabecalho que entra na rolagem nao se desenham.
-  // Cada texto conta pela base DESENHADA (baseTxt: o encaixe na grade do
-  // drawable, que em 720p desce a linha ate 0,75). Um texto de caixa mais alta
-  // que a do Pencil (Atkinson mede 38 em 720p e terminaria em 1065,5) sobe o
-  // minimo para caber (caberEmBase, ate cabSobe); o que ja cabe — Inter em
-  // 1080p e 720p, e qualquer cabecalho acima de y 1024 — fica onde estava. A
-  // pilula em foco nao sobe: um contador que nao cabe nela e recusado. Depois
-  // a guarda dura: nada se desenha se alguma base passar do teto. So o ruido
-  // da mola (M6_MARGEM_EPS) e tolerado.
   const float teto = NV_TELA_H - M6_CAB_BORDA;
   if (y + M6_CAB_H > teto + M6_MARGEM_EPS) return;
-  // Um px acima do centro: a linha de base cai onde o Pencil a pos (566..592
-  // no cabecalho em foco, 1006..1032 no seguinte).
   float ty = caberEmBase(t, y + (M6_CAB_H - (float)t.h) * 0.5f - 1.0f, teto, cabSobe(t));
   float cy = 0.0f, ay = 0.0f;
   float base = fmaxf(y + M6_CAB_H, baseTxt(t, ty));
   if (temCont) {
-    if (focado) {
+    if (comPilula) {
       cy = y + 1.5f + (31.0f - (float)c.h) * 0.5f;
       base = fmaxf(base, fmaxf(y + 1.5f + 31.0f, baseTxt(c, cy)));
     } else {
@@ -249,8 +259,7 @@ void m6_cabecalho(float y, const char *titulo, const char *contador, int focado,
   }
   if (base > teto + M6_MARGEM_EPS) return;
   if (temCont) {
-    if (focado) {
-      // Pilula do contador: 31 de altura, padding 6/16, canto direito na borda.
+    if (comPilula) {
       float pw = (float)c.w + 32.0f;
       GfxRect p = { xDir - pw, y + 1.5f, pw, 31.0f };
       corTok(p, NV_R_PILL, NV_C_FLOW00_MEDIA_LABEL_SCRIM, alfa);
@@ -275,11 +284,44 @@ GfxRect m6_caixa_brilho(GfxRect c) {
   return b;
 }
 
-void m6_brilho(GfxRect capa, GLuint tex, float texAsp, float alfa) {
+void m6_brilho_estavel(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa) {
   if (!tex || alfa <= 0.003f) return;
   GfxRect b = m6_caixa_brilho(capa);
-  int vaga = gfx_brilho_gerar(tex, texAsp, b.w, b.h, M6_BRILHO_BLUR);
+  GfxRect bf = m6_caixa_brilho(capaFoco.w > 1.0f && capaFoco.h > 1.0f ? capaFoco : capa);
+  float gw = floorf(bf.w + 0.5f), gh = floorf(bf.h + 0.5f);
+  int vaga = gfx_brilho_gerar(tex, texAsp, gw, gh, M6_BRILHO_BLUR);
   if (vaga) gfx_brilho_desenhar(vaga, b, M6_BRILHO_BLUR, M6_BRILHO_ALFA * alfa);
+}
+
+void m6_brilho(GfxRect capa, GLuint tex, float texAsp, float alfa) {
+  m6_brilho_estavel(capa, capa, tex, texAsp, alfa);
+}
+
+static void sombraFora(GfxRect capa, float raio, float f, float alfa) {
+  // Cartao translúcido (See all / capsula de vidro): recorta o interior para
+  // a sombra externa nao escurecer a superficie nem apagar o brilho sob ela.
+  float x0 = floorf(capa.x), y0 = floorf(capa.y);
+  float x1 = ceilf(capa.x + capa.w), y1 = ceilf(capa.y + capa.h);
+  if (y0 > 0.0f) {
+    GfxRecorteAnt ant = gfx_recorte_dentro(0.0f, 0.0f, NV_TELA_W, y0);
+    m6_sombra(capa, raio, f, alfa);
+    gfx_recorte_voltar(ant);
+  }
+  if (y1 < NV_TELA_H) {
+    GfxRecorteAnt ant = gfx_recorte_dentro(0.0f, y1, NV_TELA_W, NV_TELA_H - y1);
+    m6_sombra(capa, raio, f, alfa);
+    gfx_recorte_voltar(ant);
+  }
+  if (x0 > 0.0f && y1 > y0) {
+    GfxRecorteAnt ant = gfx_recorte_dentro(0.0f, y0, x0, y1 - y0);
+    m6_sombra(capa, raio, f, alfa);
+    gfx_recorte_voltar(ant);
+  }
+  if (x1 < NV_TELA_W && y1 > y0) {
+    GfxRecorteAnt ant = gfx_recorte_dentro(x1, y0, NV_TELA_W - x1, y1 - y0);
+    m6_sombra(capa, raio, f, alfa);
+    gfx_recorte_voltar(ant);
+  }
 }
 
 void m6_sombra(GfxRect capa, float raio, float f, float alfa) {
@@ -362,18 +404,20 @@ static void selo(GfxRect cartao, float dir, const char *txt, float a) {
   txtEm(l, s.x + (s.w - (float)l.w) * 0.5f, s.y + (s.h - (float)l.h) * 0.5f, a);
 }
 
-// "1h 26min left" / "S1E1 · 18min left": as mesmas chaves do CW (continuar.c).
+// "1h 26min left" / "18min left" (CvhTB: temporada/episodio desce para o subtitulo).
 static void textoRestam(const CatItem *ci, char *out, size_t n) {
-  char t[48];
   int h = ci->restanteMin / 60, m = ci->restanteMin % 60;
+  char resto[64];
   out[0] = 0;
   if (ci->restanteMin <= 0) return;
-  if (h && m) snprintf(t, sizeof t, i18n("%dh %dmin Restantes"), h, m);
-  else if (h) snprintf(t, sizeof t, i18n("%dh Restantes"), h);
-  else snprintf(t, sizeof t, i18n("%dmin Restantes"), m);
-  if (!strcmp(ci->tipo, "series") && ci->temporada > 0 && ci->episodio > 0)
-    snprintf(out, n, i18n("T%dE%d · %s"), ci->temporada, ci->episodio, t);
-  else snprintf(out, n, "%s", t);
+  resto[0] = 0;
+  if (h && m) snprintf(resto, sizeof resto, i18n("%dh %dmin Restantes"), h, m);
+  else if (h) snprintf(resto, sizeof resto, i18n("%dh Restantes"), h);
+  else snprintf(resto, sizeof resto, i18n("%dmin Restantes"), m);
+  // OcDC2/j1iCL: em serie o selo abre com "S1E1 ·" antes do tempo que falta.
+  if (m6_dinamica() && !strcmp(ci->tipo, "series") && ci->temporada > 0 && ci->episodio > 0)
+    snprintf(out, n, "S%dE%d \xc2\xb7 %s", ci->temporada, ci->episodio, resto);
+  else snprintf(out, n, "%s", resto);
 }
 
 // --- os estilos ---------------------------------------------------------------
@@ -453,12 +497,40 @@ static void poster(const M6Cartao *k, GfxRect capa) {
   contorno(capa, NV_R_CARD, k->f, a);
 }
 
+static void iconePosterAusente(GfxRect box, float a) {
+  gfx_icone(box, "aj_image",
+            canal(NV_C_GLASS_FG_45, 24), canal(NV_C_GLASS_FG_45, 16), canal(NV_C_GLASS_FG_45, 8),
+            canal(NV_C_GLASS_FG_45, 0) * a);
+  for (int i = 0; i <= 14; i++) {
+    float t = (float)i / 14.0f;
+    float px = box.x + 3.0f + t * (box.w - 6.0f);
+    float py = box.y + 3.0f + t * (box.h - 6.0f);
+    corTok((GfxRect){ px - 2.4f, py - 2.4f, 4.8f, 4.8f }, NV_R_PILL, NV_C_GLASS_SOLID, a);
+  }
+  for (int i = 0; i <= 16; i++) {
+    float t = (float)i / 16.0f;
+    float px = box.x + 3.0f + t * (box.w - 6.0f);
+    float py = box.y + 3.0f + t * (box.h - 6.0f);
+    corTok((GfxRect){ px - 1.1f, py - 1.1f, 2.2f, 2.2f }, NV_R_PILL, NV_C_GLASS_FG_45, a);
+  }
+}
+
 static void paisagem(const M6Cartao *k) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CARD;
   float x = r.x + 18.0f, tw = r.w - 36.0f;
-  gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
-  if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
+  if (k->arte) {
+    gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
+  } else {
+    corTok(r, raio, NV_C_GLASS_SOLID, a);
+    if (k->estilo != M6_PROXIMOS) {
+      float s = r.h / 236.0f;
+      float iy = r.y + 53.5f * s;
+      iconePosterAusente((GfxRect){ r.x + (r.w - 32.0f) * 0.5f, iy, 32.0f, 32.0f }, a);
+      TxtLinha pu = txtTok(TXT_M6_CAP, i18n("Pôster desconhecido"), NV_C_GLASS_FG_62);
+      txtEm(pu, r.x + (r.w - (float)pu.w) * 0.5f, iy + 32.0f + (float)NV_SP_IN_BADGE, a);
+    }
+  }
   veu2(r, raio, 0.34f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
   const CatItem *ci = k->item;
   if (ci) {
@@ -479,12 +551,31 @@ static void paisagem(const M6Cartao *k) {
       char rest[96];
       textoRestam(ci, rest, sizeof rest);
       selo(r, 18.0f, rest, a);
-      TxtLinha t = txtTokCorta(TXT_M6_LABEL, ci->titulo, NV_C_GLASS_FG, tw);
-      txtEm(t, x, r.y + r.h - lerp(60.0f, 64.0f, f), a);
-      if (ci->progresso > 0) barra(x, r.y + r.h - 18.0f, tw, ci->progresso / 100.0f, f > 0.5f, a);
+      unsigned corTit = k->arte ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
+      TxtLinha t = txtTokCorta(TXT_M6_LABEL, ci->titulo, corTit, tw);
+      // Dinamica (OcDC2/j1iCL): o "S1E1 ·" ja mora no selo de tempo, entao a
+      // linha "Season x · Episode y" embaixo do titulo nao se repete.
+      if (ci->temporada > 0 && ci->episodio > 0 && !m6_dinamica()) {
+        char tTemp[48], tEp[48], sub[112];
+        snprintf(tTemp, sizeof tTemp, i18n("Temporada %d"), ci->temporada);
+        snprintf(tEp, sizeof tEp, i18n("Episódio %d"), ci->episodio);
+        snprintf(sub, sizeof sub, "%s \xc2\xb7 %s", tTemp, tEp);
+        TxtLinha e = txtTokCorta(TXT_M6_CAP, sub, NV_C_GLASS_FG_88, tw);
+        txtEm(t, x, r.y + r.h - 88.0f, a);
+        txtEm(e, x, r.y + r.h - 57.0f, a);
+      } else {
+        txtEm(t, x, r.y + r.h - 60.0f, a);
+      }
+      if (ci->progresso > 0) barra(x, r.y + r.h - 14.0f, tw, ci->progresso / 100.0f, f > 0.5f, a);
     }
   }
-  contorno(r, raio, k->f, a);
+  if (k->estilo == M6_PAISAGEM && !m6_dinamica() && f > 0.5f) {
+    // Y84Hh/mEmTz: o aro do Continuar assistindo em foco e o $accent — na
+    // Dinamica (OcDC2) o mesmo cartao fica com o filete $glass-row-focus.
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    gfx_anel(r, raio / r.h, 2.0f, ar, ag, ab, a);
+  } else contorno(r, raio, k->f, a);
 }
 
 static void top10(const M6Cartao *k) {
@@ -547,6 +638,12 @@ static void diretor(const M6Cartao *k) {
 static void pasta(const M6Cartao *k, int redonda) {
   GfxRect r = k->r;
   float a = k->alfa, raio = redonda ? NV_R_PILL : NV_R_CARD;
+  if (redonda && k->item) {
+    if (k->arte) gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
+    else corTok(r, raio, NV_C_GLASS_TINTA, a);
+    contorno(r, raio, k->f, a);
+    return;
+  }
   corTok(r, raio, NV_C_GLASS_FG_88, a);
   if (k->logo || k->arte) {
     GLuint t = k->logo ? k->logo : k->arte;
@@ -636,6 +733,22 @@ static void q43(const M6Cartao *k) {
   if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
   veu2(r, raio, 0.30f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
   const CatItem *ci = k->item;
+  if (k->estilo == M6_PAIS_L) {
+    if (k->logo)
+      logoEm(k->logo, k->logoAsp, k->logoEscuro,
+             (GfxRect){ x, r.y + r.h - 128.0f * s, 250.0f * s, 62.0f * s }, 1, a);
+    else if (ci) {
+      TxtLinha t = txtTokCorta(TXT_M6_TITULO, ci->titulo, NV_C_GLASS_FG, tw);
+      txtEm(t, x, r.y + r.h - 94.0f * s, a);
+    }
+    if (ci) {
+      char meta[200];
+      snprintf(meta, sizeof meta, "%s%s%s", ci->genero, ci->meta[0] ? " \xc2\xb7 " : "", ci->meta);
+      txtEm(txtTokCorta(TXT_M6_LABEL, meta, NV_C_GLASS_FG_88, tw), x, r.y + r.h - 50.0f * s, a);
+    }
+    contorno(r, raio, k->f, a);
+    return;
+  }
   if (k->logo)
     logoEm(k->logo, k->logoAsp, k->logoEscuro,
            (GfxRect){ x, r.y + lerp(243.0f, 257.0f, f) * s,
@@ -656,13 +769,17 @@ static void q43(const M6Cartao *k) {
 static void pgp(const M6Cartao *k) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CONTAINER, s = escalaDe(k);
-  float x = r.x + lerp(19.0f, 21.0f, f) * s, tw = lerp(237.0f, 252.0f, f) * s;
+  float x = r.x + lerp(19.0f, 21.0f, f) * s, tw = r.w - (x - r.x) * 2.0f;
   gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
   if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
-  // Veu da ficha: 0 vignette-open -> 0,45 glass-tinta (e tinta ate a base).
-  { float y0 = lerp(213.0f, 226.0f, f) * s;
-    veu2((GfxRect){ r.x, r.y + y0, r.w, r.h - y0 }, raio, 0.0f, NV_C_FLOW00_VIGNETTE_OPEN,
-         0.45f, NV_C_GLASS_TINTA); }
+  // A ficha mora na BASE do cartao, proporcional a altura — medidas fixas em
+  // px punham o texto por cima do logo da arte nos tamanhos M e G (Jlrpo/
+  // H6mAd). Veu em tres paradas: abre cedo e chega a tinta quase solida onde
+  // o texto fica, como na prancha do catalogo.
+  { float y0 = r.h - 236.0f * s;
+    const float pos[3] = { 0.0f, 0.45f, 1.0f };
+    const unsigned cor[3] = { NV_C_FLOW00_VIGNETTE_OPEN, NV_C_GLASS_TINTA, NV_C_GLASS_TINTA };
+    gfx_degrade((GfxRect){ r.x, r.y + y0, r.w, 236.0f * s }, raio, 0, 3, pos, cor); }
   const CatItem *ci = k->item;
   if (ci) {
     // saEGY: "Movie · Sci-fi · 2024" — genero e ano, a meta em uma linha; a
@@ -671,12 +788,15 @@ static void pgp(const M6Cartao *k) {
     int ano = strcmp(ci->tipo, "series") ? nv_ano_meta(ci->meta) : 0;
     if (ano > 0) snprintf(meta, sizeof meta, "%s \xc2\xb7 %d", ci->genero, ano);
     else snprintf(meta, sizeof meta, "%s", ci->genero);
-    txtEm(txtTokCorta(TXT_M6_LABEL, meta, NV_C_GLASS_FG, tw), x, r.y + lerp(250.0f, 272.0f, f) * s, a);
+    int linhas = (k->estilo == M6_PG_G) ? 3 : (k->estilo == M6_PG_P ? 1 : 2);
+    float lead = NV_TXT_BODY_SIZE * NV_LEADING_FLOW00_COPY * s;
+    float ySin = r.y + r.h - (34.0f + (float)linhas * 27.0f) * s;
+    float yMeta = ySin - 32.0f * s;
+    txtEm(txtTokCorta(TXT_M6_LABEL, meta, NV_C_GLASS_FG, tw), x, yMeta, a);
     GfxRecorteAnt ant;
     if (s != 1.0f) ant = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
     txt_bloco(TXT_M6_CORPO, ci->sinopse, canalI(NV_C_GLASS_FG_66, 24), canalI(NV_C_GLASS_FG_66, 16),
-              canalI(NV_C_GLASS_FG_66, 8), x, r.y + lerp(286.0f, 308.0f, f) * s, tw,
-              NV_TXT_BODY_SIZE * NV_LEADING_FLOW00_COPY * s, a, 2);
+              canalI(NV_C_GLASS_FG_66, 8), x, ySin, tw, lead, a, linhas);
     if (s != 1.0f) gfx_recorte_voltar(ant);
   }
   contorno(r, raio, k->f, a);
@@ -709,14 +829,106 @@ static void retomar(const M6Cartao *k) {
   contorno(r, raio, k->f, a);
 }
 
+// HERÓI (n3qP7Z/PCpa1, catálogo rSH1B): a faixa larga é o cartão inteiro —
+// arte cover por trás e, no lado esquerdo, a ficha sobre o véu de leitura:
+// o logo grande (ou o título espaçado), a meta em uma linha e a sinopse.
+static void heroi(const M6Cartao *k) {
+  GfxRect r = k->r;
+  float a = k->alfa, f = clamp01(k->f), s = escalaDe(k);
+  float raio = NV_R_CONTAINER;
+  gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
+  if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
+  // Véu lateral de leitura: 0 scrim-95 -> 0,45 scrim-65 -> 1 vignette-open.
+  { const float pos[3] = { 0.0f, 0.45f, 1.0f };
+    const unsigned cor[3] = { NV_C_FLOW00_HERO_SCRIM_95, NV_C_FLOW00_HERO_SCRIM_65,
+                              NV_C_FLOW00_VIGNETTE_OPEN };
+    gfx_degrade((GfxRect){ r.x, r.y, r.w * 0.62f, r.h }, raio, 1, 3, pos, cor); }
+  // Véu base, como no hero fixo (a arte emenda com o fundo).
+  veu2((GfxRect){ r.x, r.y + r.h * 0.5f, r.w, r.h * 0.5f }, raio, 0.0f,
+       NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  const CatItem *ci = k->item;
+  float pad = lerp(48.0f, 52.0f, f) * s, x = r.x + pad;
+  float tw = fminf(700.0f * s, r.w * 0.5f);
+  if (!ci) { contorno(r, raio, k->f, a); return; }
+  float yBase = r.y + r.h - lerp(40.0f, 42.0f, f) * s;
+  TxtLinha sin = txtTokCorta(TXT_M6_CORPO, ci->sinopse, NV_C_GLASS_FG_88, tw);
+  if (sin.tex) { yBase -= (float)sin.h; txtEm(sin, x, yBase, a); }
+  yBase -= 14.0f * s;
+  { char meta[200];
+    snprintf(meta, sizeof meta, "%s%s%s", ci->genero, ci->meta[0] ? " \xc2\xb7 " : "", ci->meta);
+    TxtLinha m = txtTokCorta(TXT_M6_META, meta, NV_C_GLASS_FG, tw);
+    if (m.tex) { yBase -= (float)m.h; txtEm(m, x, yBase, a); } }
+  yBase -= 22.0f * s;
+  if (k->logo) {
+    float lh = fminf(96.0f, r.h * 0.26f) * s, lw = lh * k->logoAsp;
+    float maxW = fminf(620.0f * s, tw);
+    if (lw > maxW) { lw = maxW; lh = lw / k->logoAsp; }
+    logoEm(k->logo, k->logoAsp, k->logoEscuro,
+           (GfxRect){ x, yBase - lh, lw, lh }, 1, a);
+  } else {
+    // N3qP7Z sem marca: o título em texto espaçado, como no painel da Palco.
+    TxtLinha t = txt_linha_corta(TXT_M6_TITULO, ci->titulo,
+                                 canalI(NV_C_GLASS_FG, 24), canalI(NV_C_GLASS_FG, 16),
+                                 canalI(NV_C_GLASS_FG, 8), canalI(NV_C_GLASS_FG, 0), tw);
+    if (t.tex) txt_desenhar_alpha(t, x, yBase - (float)t.h, a);
+  }
+  contorno(r, raio, k->f, a);
+}
+
+// HERÓI DIVIDIDO (RGHxg/YxjSt): o painel da ficha do título em foco, à
+// esquerda da fila de pôsteres — a arte em cover, o logo, a meta e a sinopse,
+// exatamente o miolo do Herói. `idx` é o item sob o foco da fileira.
+void m6_dividido_painel(GfxRect p, const CatItem *ci, GLuint arte, float arteAsp,
+                        GLuint logo, float logoAsp, int logoEscuro, float alfa) {
+  if (alfa <= 0.003f || p.w <= 0.0f) return;
+  float raio = NV_R_CONTAINER, a = alfa;
+  gfx_arte_cover(p, arte, arteAsp, raio, 0, a);
+  if (!arte) corTok(p, raio, NV_C_GLASS_TINTA, a);
+  { const float pos[3] = { 0.0f, 0.45f, 1.0f };
+    const unsigned cor[3] = { NV_C_FLOW00_HERO_SCRIM_95, NV_C_FLOW00_HERO_SCRIM_65,
+                              NV_C_FLOW00_VIGNETTE_OPEN };
+    gfx_degrade((GfxRect){ p.x, p.y, p.w * 0.80f, p.h }, raio, 1, 3, pos, cor); }
+  veu2((GfxRect){ p.x, p.y + p.h * 0.5f, p.w, p.h * 0.5f }, raio, 0.0f,
+       NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  if (!ci) { contorno(p, raio, 1.0f, a); return; }
+  float pad = 40.0f, x = p.x + pad;
+  float tw = p.w - pad * 2.0f;
+  float yBase = p.y + p.h - 30.0f;
+  TxtLinha sin = txtTokCorta(TXT_M6_CORPO, ci->sinopse, NV_C_GLASS_FG_88, tw);
+  if (sin.tex) { yBase -= (float)sin.h; txtEm(sin, x, yBase, a); }
+  yBase -= 12.0f;
+  { char meta[200];
+    snprintf(meta, sizeof meta, "%s%s%s", ci->genero, ci->meta[0] ? " \xc2\xb7 " : "", ci->meta);
+    TxtLinha m = txtTokCorta(TXT_M6_META, meta, NV_C_GLASS_FG, tw);
+    if (m.tex) { yBase -= (float)m.h; txtEm(m, x, yBase, a); } }
+  yBase -= 18.0f;
+  if (logo) {
+    float lh = fminf(84.0f, p.h * 0.24f), lw = lh * logoAsp;
+    float maxW = fminf(560.0f, tw);
+    if (lw > maxW) { lw = maxW; lh = lw / logoAsp; }
+    logoEm(logo, logoAsp, logoEscuro, (GfxRect){ x, yBase - lh, lw, lh }, 1, a);
+  } else {
+    TxtLinha t = txt_linha_corta(TXT_M6_TITULO, ci->titulo,
+                                 canalI(NV_C_GLASS_FG, 24), canalI(NV_C_GLASS_FG, 16),
+                                 canalI(NV_C_GLASS_FG, 8), canalI(NV_C_GLASS_FG, 0), tw);
+    if (t.tex) txt_desenhar_alpha(t, x, yBase - (float)t.h, a);
+  }
+  contorno(p, raio, 1.0f, a);
+}
+
 void m6_cartao(const M6Cartao *k) {
   if (!k || k->alfa <= 0.003f) return;
   const M6Medida *m = m6_medida(k->estilo);
   GfxRect capa = m6_capa(k->estilo, k->r, k->f);
   // Sombra antes do cartao, presa a capa (o rotulo de baixo nao tem sombra).
   const float raioCapa = m->raio >= NV_R_PILL ? capa.h * 0.5f : m->raio;
+  if (k->verTudo) {
+    float rv = m->raio >= NV_R_PILL ? NV_R_CARD : m->raio;
+    sombraFora(k->r, rv, k->f, k->alfa);
+    verTudo(k, rv);
+    return;
+  }
   m6_sombra(capa, raioCapa, k->f, k->alfa);
-  if (k->verTudo) { verTudo(k, m->raio >= NV_R_PILL ? NV_R_CARD : m->raio); return; }
   // TRAILER NO CARTAO: o furo na capa depois da sombra e antes da arte, que
   // sai com 1 - trailer por cima do video, como no cartao de sempre. Com o
   // quadro encaixado (.tpk), o resto da capa fica preto.
@@ -742,9 +954,12 @@ void m6_cartao(const M6Cartao *k) {
     case M6_PAIS_M: paisLogo(k, 1); break;
     case M6_PAIS_P: paisLogo(k, 0); break;
     case M6_LINHA: linha(k); break;
-    case M6_Q43_P: q43(k); break;
-    case M6_PG_P: pgp(k); break;
+    case M6_Q43_P: case M6_Q43_M: case M6_Q43_G: q43(k); break;
+    case M6_PG_P: case M6_PG_M: case M6_PG_G: pgp(k); break;
+    case M6_PAIS_L: case M6_DESTAQUE: q43(k); break;
     case M6_RETOMAR: retomar(k); break;
+    case M6_HEROI: heroi(k); break;
+    case M6_DIVIDIDO: poster(k, capa); break;
     default: poster(k, capa); break;
   }
   gfx_opacidade_grupo = og;
@@ -809,10 +1024,44 @@ void m6_aviso_fim(float yTopo, const char *linha1, const char *linha2, float alf
   if (linha2) txtEm(c, (NV_TELA_W - (float)c.w) * 0.5f, yTopo + 36.0f, alfa);
 }
 
+void m6_aviso_saida(const char *texto, float alfa) {
+  if (!texto || !texto[0] || alfa <= 0.003f) return;
+  float esc = gfx_escala();
+  gfx_escala_sair(1.0f);
+  TxtLinha t = txtTok(TXT_M6_CORPO, texto, NV_C_TEXT_PRIMARY);
+  float w = (float)t.w + 56.0f, h = 56.0f;
+  float y = M6_SEGURO_Y - h - 16.0f;
+  GfxRect caixa = { (NV_TELA_W - w) * 0.5f, y, w, h };
+  if (ajustes_vidro()) {
+    sombraFora(caixa, h * 0.5f, 1.0f, alfa);
+    gfx_vidro_folha(caixa, 0.5f, alfa);
+    corTok(caixa, NV_R_PILL, NV_C_GLASS_ISLAND, alfa);
+    anelTok(caixa, NV_R_PILL, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_ROW_FOCUS, alfa);
+  } else {
+    m6_sombra(caixa, h * 0.5f, 1.0f, alfa);
+    corTok(caixa, NV_R_PILL, NV_C_ISLAND_SOLID_FILL_MODAL, alfa);
+    anelTok(caixa, NV_R_PILL, NV_BORDER_FLOW00_HAIRLINE, NV_C_ISLAND_SOLID_STROKE, alfa);
+  }
+  float ty = caberEmBase(t, caixa.y + (caixa.h - (float)t.h) * 0.5f, M6_SEGURO_Y, 8.0f);
+  txtEm(t, caixa.x + 28.0f, ty, alfa);
+  gfx_escala_sair(esc);
+}
+
+static void seloImdbHero(float x, float y, int nota10, float a) {
+  TxtLinha lb = txtTok(TXT_M6_CAP_FORTE, "IMDb", NV_C_GLASS_BG);
+  GfxRect b = { x, y, (float)lb.w + 16.0f, 23.0f };
+  corTok(b, NV_R_BADGE, NV_C_STATUS_YELLOW, a);
+  txtEm(lb, b.x + 8.0f, b.y + (b.h - (float)lb.h) * 0.5f, a);
+  char nota[16];
+  snprintf(nota, sizeof nota, "%d.%d", nota10 / 10, nota10 % 10);
+  TxtLinha ln = txtTok(TXT_M6_CAP_FORTE, nota, NV_C_GLASS_FG_88);
+  txtEm(ln, b.x + b.w + 8.0f, b.y + (b.h - (float)ln.h) * 0.5f, a);
+}
+
 // --- hero fixo ----------------------------------------------------------------
 void m6_hero_coluna(const M6Hero *h) {
   if (!h || h->alfa <= 0.003f) return;
-  float a = h->alfa, x = M6_X, y = 64.0f;
+  float a = h->alfa, x = M6_X, y = 64.0f + h->y;
   // Logo 380x120 (contain, a esquerda) ou o titulo em texto.
   if (h->logo) logoEm(h->logo, h->logoAsp, h->logoEscuro, (GfxRect){ x, y, 380.0f, 120.0f }, 1, a);
   else if (h->item) tituloFallback(h->item->titulo, x, y + 20.0f, 760.0f, 2, TXT_G52B, 60.0f, a);
@@ -822,36 +1071,82 @@ void m6_hero_coluna(const M6Hero *h) {
     txtEm(m, x, y, a);
   }
   y += 27.0f + 16.0f;
-  if (h->item && h->item->nota > 0 && !h->semNota) {
-    // Selo IMDb: 57x23 $status-yellow, $r-badge, "IMDb" 16/600 $glass-bg; nota ao lado.
-    TxtLinha lb = txtTok(TXT_M6_CAP_FORTE, "IMDb", NV_C_GLASS_BG);
-    GfxRect b = { x, y, (float)lb.w + 16.0f, 23.0f };
-    corTok(b, NV_R_BADGE, NV_C_STATUS_YELLOW, a);
-    txtEm(lb, b.x + 8.0f, b.y + (b.h - (float)lb.h) * 0.5f, a);
-    char nota[16];
-    snprintf(nota, sizeof nota, "%d.%d", h->item->nota / 10, h->item->nota % 10);
-    TxtLinha ln = txtTok(TXT_M6_CAP_FORTE, nota, NV_C_GLASS_FG_88);
-    txtEm(ln, b.x + b.w + 8.0f, b.y + (b.h - (float)ln.h) * 0.5f, a);
+  if (h->linhaSocial && h->linhaSocial[0]) {
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    TxtLinha ls = txtTokCorta(TXT_PAPEL_LABEL_S, h->linhaSocial, NV_C_GLASS_FG, 740.0f);
+    gfx_cor((GfxRect){ x, y + ((float)ls.h - 8.0f) * 0.5f, 8.0f, 8.0f }, 0.5f, ar, ag, ab, a);
+    txtEm(ls, x + 16.0f, y, a);
+  } else if (h->linhaContinue && h->linhaContinue[0]) {
+    float wCont = txt_tracking(TXT_PAPEL_LABEL_S, h->linhaContinue,
+                               canalI(NV_C_GLASS_FG, 24), canalI(NV_C_GLASS_FG, 16), canalI(NV_C_GLASS_FG, 8),
+                               x, y, a, NV_TRACKING_FLOW00_BADGE);
+    if (h->item && h->item->nota > 0 && !h->semNota)
+      seloImdbHero(x + wCont + (float)NV_SP_BUTTONS, y - 0.5f, h->item->nota, a);
+  } else if (h->item && h->item->nota > 0 && !h->semNota) {
+    seloImdbHero(x, y, h->item->nota, a);
   }
   y += 23.0f + 16.0f;
   if (h->sinopse && h->sinopse[0])
     txt_bloco(TXT_M6_CORPO, h->sinopse, canalI(NV_C_GLASS_FG_88, 24), canalI(NV_C_GLASS_FG_88, 16),
               canalI(NV_C_GLASS_FG_88, 8), x, y, 700.0f, NV_TXT_BODY_SIZE * NV_LEADING_FLOW00_NORMAL, a, 2);
+  if (h->semBotao) return;
   y += 56.0f + 16.0f;
-  // View title: pilula 269x56 $glass-chip; no foco ganha o contorno do foco.
+  // View title: pilula 269x56 $glass-chip em repouso; em foco (ORRNq) $accent + $accent-ink + $accent-glow.
   GfxRect bt = { x, y, 269.0f, 56.0f };
-  corTok(bt, NV_R_PILL, h->focoBotao ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP, a);
-  if (h->focoBotao) anelTok(bt, NV_R_PILL, NV_FOCUS_RING_W, NV_C_GLASS_FG, a);
-  TxtLinha lt = txtTok(TXT_M6_LABEL, i18n("Ver título"), NV_C_GLASS_FG_88);
-  txtEm(lt, bt.x + (bt.w - (float)lt.w) * 0.5f, bt.y + (bt.h - (float)lt.h) * 0.5f, a);
+  if (h->focoBotao) {
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    unsigned glowA = (unsigned)((float)(NV_C_ACCENT_GLOW & 255u) * a + 0.5f);
+    unsigned glow = ((unsigned)(ar * 255.0f + 0.5f) << 24) |
+                    ((unsigned)(ag * 255.0f + 0.5f) << 16) |
+                    ((unsigned)(ab * 255.0f + 0.5f) << 8) | glowA;
+    gfx_sombra_caixa(bt, NV_R_PILL, 0.0f, (float)NV_SP_BUTTONS, (float)NV_SP_COLUMNS, glow);
+    gfx_cor(bt, 0.5f, ar, ag, ab, a);
+    unsigned ink = (ajustes_tinta_sobre_acento() << 8) | 255u;
+    TxtLinha lt = txtTok(TXT_M6_LABEL, i18n("Ver título"), ink);
+    txtEm(lt, bt.x + (bt.w - (float)lt.w) * 0.5f, bt.y + (bt.h - (float)lt.h) * 0.5f, a);
+  } else {
+    corTok(bt, NV_R_PILL, NV_C_GLASS_CHIP, a);
+    TxtLinha lt = txtTok(TXT_M6_LABEL, i18n("Ver título"), NV_C_GLASS_FG_88);
+    txtEm(lt, bt.x + (bt.w - (float)lt.w) * 0.5f, bt.y + (bt.h - (float)lt.h) * 0.5f, a);
+  }
 }
 
-void m6_pager(int n, int atual, float alfa) {
+static M6SocialPonte m6Social;
+void m6_social_vincular(const M6SocialPonte *p) {
+  if (p) m6Social = *p;
+  else memset(&m6Social, 0, sizeof m6Social);
+}
+int m6_social_carregando(void) { return m6Social.carregando ? m6Social.carregando() : 0; }
+int m6_social_sem_atividade(void) { return m6Social.sem_atividade ? m6Social.sem_atividade() : 0; }
+const char *m6_social_titulo_fileira(void) {
+  return m6Social.titulo_fileira ? m6Social.titulo_fileira() : NULL;
+}
+void m6_social_linha_hero(char *dst, size_t tam) {
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (m6Social.linha_hero) m6Social.linha_hero(dst, tam);
+}
+float m6_social_altura_total(int dinamica) {
+  return m6Social.altura_total ? m6Social.altura_total(dinamica) : 386.0f;
+}
+int m6_social_ancora_foco(GfxRect *out) {
+  return m6Social.ancora_foco ? m6Social.ancora_foco(out) : 0;
+}
+const char *m6_social_arte_foco(void) {
+  return m6Social.arte_foco ? m6Social.arte_foco() : NULL;
+}
+int m6_social_cartao_foco_por_cima(void) {
+  return m6Social.cartao_foco_por_cima ? m6Social.cartao_foco_por_cima() : 0;
+}
+
+void m6_pager(int n, int atual, float alfa, float y) {
   // z1MXH: 1596,488; setas 18 $glass-fg-66, pontos 6 $glass-fg-45 a cada 14,
   // o atual 22x6 $glass-fg, $r-flow00-dot.
   if (n < 2 || alfa <= 0.003f) return;
   if (n > 10) n = 10;
-  float x = 1596.0f, y = 488.0f;
+  float x = 1596.0f;
   gfx_icone((GfxRect){ x, y, 18.0f, 18.0f }, "pl_chevron-left",
             canal(NV_C_GLASS_FG_66, 24), canal(NV_C_GLASS_FG_66, 16), canal(NV_C_GLASS_FG_66, 8),
             canal(NV_C_GLASS_FG_66, 0) * alfa);

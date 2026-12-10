@@ -25,8 +25,14 @@ static void desktopSocialMenu(int index,int unused) {
 #include "ponteiro.h"
 #include "idioma.h"
 #include "rolagemtoque.h"
+#include "homem6.h"
+#include "nv_tokens.h"
+#include "sessao.h"
+#include "sync.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 // MEDIDAS, em px de layout (1920x1080).
 //   AF_D    o rosto: 8 % da largura da tela, como no desenho aprovado.
@@ -81,10 +87,22 @@ static int afNum(void);
 static GfxRect afRect(int i,float x0,float y);
 #endif
 int amigosfil_dentro(void) { return dentro; }
-int amigosfil_convite(void) { return socialvis_n_amigos() == 0; }
+static int afCarregando(void);
+static int afSemAtividade(void);
+static void afRegistrarPonte(void);
+int amigosfil_convite(void) {
+  afRegistrarPonte();
+  if (afCarregando()) return 0;
+  return socialvis_n_amigos() == 0;
+}
 int amigosfil_n_colunas(void) {
+  afRegistrarPonte();
+  if (afCarregando()) return 0;
   int n = socialvis_n_amigos();
-  if (ajustes_amigos_estilo() != 5) return n > 0 ? afNum() : 1;
+  if (ajustes_amigos_estilo() != 5) {
+    int m = afNum();
+    return n > 0 && m > 0 ? m : 1;
+  }
   return n > 0 ? n : 1;
 }
 
@@ -231,8 +249,16 @@ int amigosfil_tecla(SDL_Keycode k, int *coluna) {
 
 void amigosfil_ok(int coluna) {
   const SvAmigo *a;
+  if (afCarregando()) return;
   if (ajustes_amigos_estilo() != 5 && !amigosfil_convite()) {
     afMontar();
+    if (afSemAtividade()) {
+      const SvAmigo *am0 = socialvis_amigo(0);
+      if (am0 && am0->id[0]) { snprintf(pedPerfil, sizeof pedPerfil, "%s", am0->id); temPerfil = 1; }
+      else if (recomenda_ativo() && recenviar_abrir_amigos()) {}
+      else temAjustes = 1;
+      return;
+    }
     const SvEvento *ev = afEvento(coluna);
     const SvAmigo *am = afAmigo(coluna);
     if (ev && ev->imdb[0]) { snprintf(pedTitulo, sizeof pedTitulo, "%s", ev->imdb); temTitulo = 1; }
@@ -240,11 +266,6 @@ void amigosfil_ok(int coluna) {
     return;
   }
   if (amigosfil_convite()) {
-    if (ajustes_amigos_estilo() == 0 && recomenda_ativo() && celb_digitar_disponivel()) {
-      celb_abrir_embutido(CELB_AMIGO, i18n("Código do amigo")); return;
-    }
-    // O QR DO CELULAR quando o pacote tem o servidor dele; senao a tela de
-    // amigos com o codigo; sem o servico de recomendacoes, Ajustes.
     if (recomenda_ativo() && celb_digitar_disponivel()) { celb_abrir(CELB_AMIGO, "Código do amigo"); return; }
     if (recomenda_ativo() && recenviar_abrir_amigos()) return;
     temAjustes = 1;
