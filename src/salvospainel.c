@@ -186,7 +186,7 @@
 // lista local vem primeiro na ordem de insercao, sumia justamente o mais novo.
 // Agora cabe tudo que pode existir (lista local + catalogo inteiro); o vetor de
 // linhas mora no heap e cresce so ate o que a lista de verdade tem.
-#define SP_MAX (SALVOS_MAX + CAT_MAX)
+#define SP_MAX (SALVOS_MAX + CAT_CAP_MAX)
 
 // Linha ja resolvida: o desenho nao volta ao catalogo nem a lista local por
 // quadro.

@@ -1,4 +1,5 @@
 // Exercise the production source gate with browser/native transport fixtures.
+#define SDL_MAIN_HANDLED
 #include "streams.h"
 #include "rede.h"
 #include <assert.h>
@@ -8,11 +9,14 @@
 #include <string.h>
 
 static int statusSonda;
+static int chamadas;
+static const char *destinoSonda, *mimeSonda;
 static char cabEnviado[512];
 int rede_url_final_tipo(const char *u, int seg, const char *const *cab,
                         char *dst, unsigned n, int *status,
                         char *mime, unsigned mimeTam, long *corpo) {
-  if (mime && mimeTam) mime[0] = 0;
+  chamadas++;
+  if (mime && mimeTam) snprintf(mime, mimeTam, "%s", mimeSonda ? mimeSonda : "");
   if (corpo) *corpo = -1;
   int i;
   assert(seg > 0); cabEnviado[0] = 0; dst[0] = 0; *status = statusSonda;
@@ -20,7 +24,7 @@ int rede_url_final_tipo(const char *u, int seg, const char *const *cab,
     assert(strlen(cabEnviado) + strlen(cab[i]) + 2 < sizeof cabEnviado);
     strcat(cabEnviado, cab[i]); strcat(cabEnviado, "\n");
   }
-  if (statusSonda >= 200 && statusSonda < 300) { snprintf(dst, n, "%s", u); return 1; }
+  if (statusSonda >= 200 && statusSonda < 300) { snprintf(dst, n, "%s", destinoSonda ? destinoSonda : u); return 1; }
   return 0;
 }
 char *rede_baixar_st(const char *u, int seg, const char *const *cab, int *st) {
@@ -55,6 +59,17 @@ int main(void) {
 #endif
   statusSonda = 200;
   assert(stream_url_serve(url, headers));
-  puts("streams_sonda_wgt: PASS (HTTP refusal, browser restrictions, transport policy)");
+  int antes = chamadas;
+  assert(!stream_url_serve("https://example.invalid/list.NZB?key=fixture", NULL));
+  assert(chamadas == antes);
+  destinoSonda = "https://example.invalid/list.nzb";
+  mimeSonda = "application/octet-stream";
+  assert(!stream_url_serve("https://example.invalid/bridge", NULL));
+  destinoSonda = "https://example.invalid/file";
+  mimeSonda = "text/xml";
+  assert(!stream_url_serve("https://example.invalid/bridge", NULL));
+  mimeSonda = "video/mp4";
+  assert(stream_url_serve("https://example.invalid/bridge", NULL));
+  puts("streams_sonda_wgt: PASS (HTTP refusal, browser restrictions, transport policy, NZB)");
   return 0;
 }

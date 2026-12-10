@@ -65,6 +65,25 @@ void ilha_avisar_ex(const IlhaAvisoEx *a) {
 void ilha_avisar(const char *c, int t, const char *i, const char *x, unsigned ms, int k) { (void)c; (void)t; (void)i; (void)x; (void)ms; (void)k; }
 int ilha_tem(const char *c) { (void)c; return 0; }
 
+static char *paginaJson(int nItens, int nDel, long long primeiroAtualizado, int mais, long long ate) {
+  size_t cap = 262144;
+  char *s = malloc(cap);
+  size_t off = 0;
+  if (!s) return NULL;
+  off += (size_t)snprintf(s + off, cap - off, "{\"itens\":[");
+  for (int i = 0; i < nItens; i++) {
+    off += (size_t)snprintf(s + off, cap - off, "%s{\"chave\":\"ttpag_s1e%d\",\"quando\":%lld,\"atualizado\":%lld}",
+                            i ? "," : "", i + 1, 1790004100LL + i, primeiroAtualizado + i);
+  }
+  off += (size_t)snprintf(s + off, cap - off, "],\"apagados\":[");
+  for (int i = 0; i < nDel; i++) {
+    off += (size_t)snprintf(s + off, cap - off, "%s{\"chave\":\"ttdel_s1e%d\",\"quando\":%lld,\"atualizado\":%lld}",
+                            i ? "," : "", i + 1, 1790000100LL + i, primeiroAtualizado + nItens + i);
+  }
+  off += (size_t)snprintf(s + off, cap - off, "],\"mais\":%d,\"ate\":%lld}", mais, ate);
+  return s;
+}
+
 int main(void) {
   DiarioEntrada v[3], w[4];
   char chave[64], corpo[8192];
@@ -89,14 +108,14 @@ int main(void) {
       "{\"chave\":\"tt0111161\",\"quando\":1790000000,\"nota10\":9,\"flags\":133,\"tags\":16,\"cor\":1122867,"
       "\"seg\":8000,\"hora\":118,\"origem\":\"p\",\"tmdb\":278,\"dormiu\":0,\"dur\":8500,\"com\":0,"
       "\"titulo\":\"\",\"ano\":0,\"link\":\"https://boxd.it/abc\",\"atualizado\":7},"
-      "{\"chave\":\"kitsu:1_sX\",\"quando\":1790002000,\"nota10\":99,\"origem\":\"l\"}],\"mais\":1,\"ate\":7}";
+      "{\"chave\":\"kitsu:1_sX\",\"quando\":1790002000,\"origem\":\"l\",\"atualizado\":8}],\"mais\":1,\"ate\":8}";
     char t[64]; int ano;
-    assert(diarionuvem_ler_itens(r, w, 4, &mais, &ate) == 3 && mais == 1 && ate == 7);
+    assert(diarionuvem_ler_itens(r, w, 4, &mais, &ate) == 3 && mais == 1 && ate == 8);
     assert(!strcmp(w[0].id, "tt0900") && w[0].temporada == 2 && w[0].episodio == 5 && w[0].tipo == 's');
     assert(w[0].flags == DIARIO_F_DATA_APROX && w[0].hora == -1 && w[0].origem == 'c');
     assert(!strcmp(w[1].id, "tt0111161") && w[1].tmdb == 278 && w[1].cor == 0x112233 && w[1].durSeg == 8500);
     assert((w[1].flags & DIARIO_F_REVIEW) && w[1].tags == 16 && w[1].nota10 == 9);
-    assert(!strcmp(w[2].id, "kitsu:1_sX") && w[2].temporada == 0 && w[2].nota10 == 0);   // nota invalida zera
+    assert(!strcmp(w[2].id, "kitsu:1_sX") && w[2].temporada == 0 && w[2].nota10 == 0);   // campos opcionais caem no padrao
     assert(diario_nome("tt0900", t, sizeof t, &ano, NULL, 0) && !strcmp(t, "Ruptura") && ano == 2022); }
   assert(diarionuvem_ler_itens("{\"erro\":\"cofre\"}", w, 4, &mais, &ate) == -1);
   { const char *vazio = "{\"itens\":[],\"apagados\":[],\"mais\":0,\"ate\":0,\"rev\":0}";
@@ -105,6 +124,47 @@ int main(void) {
     assert(diarionuvem_ler_itens("{\"itens\":[", w, 4, &mais, &ate) == -1);
     assert(diarionuvem_ler_itens("{\"itens\":null}", w, 4, &mais, &ate) == -1);
     assert(diarionuvem_ler_itens("{\"apagados\":[]}", w, 4, &mais, &ate) == -1); }
+  assert(diarionuvem_ler_itens("{\"itens\":[],\"mais\":0,\"ate\":0}", w, 4, &mais, &ate) == 0 && ate == 0);
+  assert(diarionuvem_ler_itens("{\"itens\":null,\"mais\":0,\"ate\":0}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[1],\"mais\":0,\"ate\":0}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("[{\"itens\":[],\"mais\":0,\"ate\":0}]", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttcorte\",\"quando\":1,\"atualizado\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttsemcolchete\",\"quando\":1,\"atualizado\":1},\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttsematual\",\"quando\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttnum\",\"quando\":1.5,\"atualizado\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"tt\\\\u0000x\",\"quando\":1,\"atualizado\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"tt11111111111111111111111111111111111111\",\"quando\":1,\"atualizado\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == 1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"tt111111111111111111111111111111111111111\",\"quando\":1,\"atualizado\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttorigem\",\"quando\":1,\"atualizado\":1,\"origem\":\"p\"}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == 1 && w[0].origem == DIARIO_ORIG_PLAYER);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttorigems\",\"quando\":1,\"atualizado\":1,\"origem\":\"s\"}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == 1 && w[0].origem == DIARIO_ORIG_SIMKL);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttorigem\",\"quando\":1,\"atualizado\":1,\"origem\":\"pX\"}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttorigem\",\"quando\":1,\"atualizado\":1,\"origem\":\"p\\u0000x\"}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttorigem\",\"quando\":1,\"atualizado\":1,\"origem\":\"x\"}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttorigem\",\"quando\":1,\"atualizado\":1,\"origem\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+  { char tituloParcial[64] = "";
+    assert(diarionuvem_ler_itens("{\"itens\":[{\"chave\":\"ttcacheparcial\",\"quando\":1,\"atualizado\":1,\"titulo\":\"Nao Cachear\"},{\"chave\":\"ttquebrado\",\"quando\":1}],\"mais\":0,\"ate\":1}", w, 4, &mais, &ate) == -1);
+    assert(!diario_nome("ttcacheparcial", tituloParcial, sizeof tituloParcial, NULL, NULL, 0) && !tituloParcial[0]);
+  }
+  { char jsonFuturo[320];
+    long long q1 = (long long)time(NULL) + 86400, q3 = (long long)time(NULL) + 3 * 86400;
+    snprintf(jsonFuturo, sizeof jsonFuturo, "{\"itens\":[{\"chave\":\"ttfuturook\",\"quando\":%lld,\"atualizado\":1}],\"mais\":0,\"ate\":1}", q1);
+    assert(diarionuvem_ler_itens(jsonFuturo, w, 4, &mais, &ate) == 1);
+    snprintf(jsonFuturo, sizeof jsonFuturo, "{\"itens\":[{\"chave\":\"ttfuturobad\",\"quando\":%lld,\"atualizado\":1}],\"mais\":0,\"ate\":1}", q3);
+    assert(diarionuvem_ler_itens(jsonFuturo, w, 4, &mais, &ate) == -1);
+  }
+  // Validacao estrita de diarionuvem_ler_apagados: ausente/vazio -> 0; truncado/malformado -> -1.
+  { DiarioEntrada dOut[2];
+    assert(diarionuvem_ler_apagados("{\"itens\":[],\"mais\":0,\"ate\":0}", dOut, 2) == 0);
+    assert(diarionuvem_ler_apagados("{\"itens\":[],\"apagados\":[],\"mais\":0,\"ate\":0}", dOut, 2) == 0);
+    assert(diarionuvem_ler_apagados("{\"itens\":[],\"apagados\":null,\"mais\":0,\"ate\":0}", dOut, 2) == -1);
+    assert(diarionuvem_ler_apagados("{\"itens\":[],\"apagados\":[1],\"mais\":0,\"ate\":0}", dOut, 2) == -1);
+    assert(diarionuvem_ler_apagados("{\"itens\":[],\"apagados\":[{\"chave\":\"ttdel1\",\"quando\":1,\"atualizado\":1}", dOut, 2) == -1);
+    assert(diarionuvem_ler_apagados("{\"itens\":[],\"apagados\":[{\"chave\":\"ttdel1\",\"quando\":1,\"atualizado\":1},{\"chave\":\"ttdel2\",\"quando\":2", dOut, 2) == -1);
+    assert(diarionuvem_ler_apagados("{\"itens\":[],\"apagados\":[{\"chave\":\"ttdel1\",\"quando\":1}],\"mais\":0,\"ate\":1}", dOut, 2) == -1);
+    assert(diarionuvem_ler_apagados("{\"itens\":[],\"apagados\":[{\"chave\":\"ttdel1\",\"atualizado\":1}],\"mais\":0,\"ate\":1}", dOut, 2) == -1);
+    assert(diarionuvem_ler_apagados("{\"itens\":[],\"apagados\":[{\"chave\":\"tt\\\\u0000d\",\"quando\":1,\"atualizado\":1}],\"mais\":0,\"ate\":1}", dOut, 2) == -1);
+    assert(diarionuvem_ler_apagados("{\"itens\":[],\"apagados\":[{\"chave\":\"ttd1\",\"quando\":1,\"atualizado\":1},{\"chave\":\"ttd2\",\"quando\":2,\"atualizado\":2},{\"chave\":\"ttd3\",\"quando\":3,\"atualizado\":3}],\"mais\":0,\"ate\":3}", dOut, 2) == -1);
+  }
   assert(!diarionuvem_disponivel());     // sem sessao: nada sai
   // An empty valid pull must not clear a pending local upload; malformed data stays an error.
   {
@@ -138,7 +198,7 @@ int main(void) {
     diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
     j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_RESTAURAR;
     j.status = 200;
-    j.resp = "{\"itens\":[{\"chave\":\"ttprivate\",\"quando\":1790000000,\"titulo\":\"Private\"}]}";
+    j.resp = "{\"itens\":[{\"chave\":\"ttprivate\",\"quando\":1790000000,\"atualizado\":1,\"titulo\":\"Private\"}],\"mais\":0,\"ate\":1}";
     diario_dono("account-b");
     tratar(&j);
     assert(diario_n(1) == 0);
@@ -215,8 +275,8 @@ int main(void) {
     diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
     j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_RESTAURAR;
     j.status = 200;
-    j.resp = "{\"itens\":[{\"chave\":\"tt6001\",\"quando\":1790000000,\"titulo\":\"Filme A\"},"
-             "{\"chave\":\"tt6001\",\"quando\":1790090000,\"flags\":1,\"titulo\":\"Filme A\"}],\"mais\":0,\"ate\":10}";
+    j.resp = "{\"itens\":[{\"chave\":\"tt6001\",\"quando\":1790000000,\"atualizado\":9,\"titulo\":\"Filme A\"},"
+             "{\"chave\":\"tt6001\",\"quando\":1790090000,\"flags\":1,\"atualizado\":10,\"titulo\":\"Filme A\"}],\"mais\":0,\"ate\":10}";
     tratar(&j);
     assert(diario_n(1) == 2);
     assert(diario_nuvem_pendentes(1) == 0);
@@ -264,8 +324,8 @@ int main(void) {
     assert(diarionuvem_json_lote_ex(NULL, 0, del, 1, body, sizeof body) > 0);
     assert(strstr(body, "\"itens\":[]") && strstr(body, "\"apagar\":[{\"chave\":\"tt0111161\""));
 
-    const char *pullJson = "{\"itens\":[{\"chave\":\"tt7001\",\"quando\":1790000000,\"origem\":\"s\",\"titulo\":\"Novo Remoto\"}],"
-      "\"apagados\":[{\"chave\":\"tt7002\",\"quando\":1790000500},{\"chave\":\"tt0900_s1e3\",\"quando\":1790000600}],\"mais\":0,\"ate\":4200,\"rev\":9}";
+    const char *pullJson = "{\"itens\":[{\"chave\":\"tt7001\",\"quando\":1790000000,\"origem\":\"s\",\"titulo\":\"Novo Remoto\",\"atualizado\":4100}],"
+      "\"apagados\":[{\"chave\":\"tt7002\",\"quando\":1790000500,\"atualizado\":4150},{\"chave\":\"tt0900_s1e3\",\"quando\":1790000600,\"atualizado\":4200}],\"mais\":0,\"ate\":4200,\"rev\":9}";
     assert(diarionuvem_ler_apagados(pullJson, outDel, 4) == 2);
     assert(!strcmp(outDel[0].id, "tt7002") && outDel[0].quando == 1790000500 && outDel[0].temporada == 0);
     assert(!strcmp(outDel[1].id, "tt0900") && outDel[1].temporada == 1 && outDel[1].episodio == 3);
@@ -368,6 +428,168 @@ int main(void) {
     diarionuvem_status(&st);
     assert(st.revisao == 0 && st.ultimaSync == 0);
     atomic_store(&ocupado, 0);
+  }
+  // Atomicidade e paginacao estrita no J_RESTAURAR:
+  // pagina truncada, "itens" sem "]", "apagados" truncado/malformado, "mais":1 com ate
+  // ausente/zero/nao-crescente/incompleto nao aplicam nada, nao cacheiam titulo, nao
+  // avancam cursor e mantem pullPend + erroSync=1.
+  {
+    Job j = {0};
+    DiarioEntrada localEnt, apagarAlvo;
+    char tituloInvalido[64] = "";
+    int n0, pend0;
+    memArqsZerar();
+    memset(&localEnt, 0, sizeof localEnt);
+    memset(&apagarAlvo, 0, sizeof apagarAlvo);
+    diario_dono("integrity-owner");
+    active = 1; logged = 1;
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+    carregarCursor(1);
+    pullPend[1] = 2;
+    syncDesde[1] = 0;
+    erroSync[1] = 0;
+    snprintf(localEnt.id, sizeof localEnt.id, "ttlocalpendente");
+    localEnt.origem = DIARIO_ORIG_PLAYER;
+    localEnt.quando = 1790000000;
+    assert(diario_adicionar(1, &localEnt) == 1);
+    snprintf(apagarAlvo.id, sizeof apagarAlvo.id, "ttapagaremoto");
+    apagarAlvo.origem = DIARIO_ORIG_PLAYER;
+    apagarAlvo.quando = 1790000500;
+    assert(diario_adicionar_lote_nuvem(1, &apagarAlvo, 1, diario_dono_geracao()) == 1);
+    n0 = diario_n(1);
+    pend0 = diario_nuvem_pendentes(1);
+    assert(n0 == 2 && pend0 == 1);
+    j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_RESTAURAR; j.status = 200;
+
+    // 1) Pagina truncada apos 1 item (sem "]" nem "}").
+    j.resp = "{\"itens\":[{\"chave\":\"ttparcial\",\"quando\":1790004000,\"atualizado\":1,\"titulo\":\"Nao Cachear\"}";
+    tratar(&j);
+    assert(diario_n(1) == n0 && diario_nuvem_pendentes(1) == pend0);
+    assert(pullPend[1] == 2 && syncDesde[1] == 0 && erroSync[1] == 1);
+    assert(!diario_nome("ttparcial", tituloInvalido, sizeof tituloInvalido, NULL, NULL, 0) && !tituloInvalido[0]);
+
+    // 2) "itens" sem colchete de fechamento "]".
+    erroSync[1] = 0;
+    j.resp = "{\"itens\":[{\"chave\":\"ttsemcol\",\"quando\":1790004000,\"atualizado\":1,\"titulo\":\"Nao Cachear\"},\"mais\":0,\"ate\":1}";
+    tratar(&j);
+    assert(diario_n(1) == n0 && diario_nuvem_pendentes(1) == pend0);
+    assert(pullPend[1] == 2 && syncDesde[1] == 0 && erroSync[1] == 1);
+    assert(!diario_nome("ttsemcol", tituloInvalido, sizeof tituloInvalido, NULL, NULL, 0) && !tituloInvalido[0]);
+
+    // 3) "apagados" truncado apos 1 item valido e 1 tombstone valido: nada entra nem apaga.
+    erroSync[1] = 0;
+    j.resp = "{\"itens\":[{\"chave\":\"ttokantesdel\",\"quando\":1790004000,\"atualizado\":1,\"titulo\":\"Nao Cachear\"}],"
+             "\"apagados\":[{\"chave\":\"ttapagaremoto\",\"quando\":1790000500,\"atualizado\":2},{\"chave\":\"ttdelcortado\"";
+    tratar(&j);
+    assert(diario_n(1) == n0 && diario_nuvem_pendentes(1) == pend0);
+    assert(pullPend[1] == 2 && syncDesde[1] == 0 && erroSync[1] == 1);
+    assert(!diario_nome("ttokantesdel", tituloInvalido, sizeof tituloInvalido, NULL, NULL, 0) && !tituloInvalido[0]);
+
+    // 4) JSON completo, mas "apagados" malformado (null ou elemento sem quando/atualizado): nada aplica.
+    erroSync[1] = 0;
+    j.resp = "{\"itens\":[{\"chave\":\"ttokantesdel2\",\"quando\":1790004000,\"atualizado\":1,\"titulo\":\"Nao Cachear\"}],"
+             "\"apagados\":[{\"chave\":\"ttapagaremoto\",\"quando\":1790000500,\"atualizado\":2},{\"chave\":\"ttdelsemquando\"}],\"mais\":0,\"ate\":2}";
+    tratar(&j);
+    assert(diario_n(1) == n0 && diario_nuvem_pendentes(1) == pend0);
+    assert(pullPend[1] == 2 && syncDesde[1] == 0 && erroSync[1] == 1);
+    assert(!diario_nome("ttokantesdel2", tituloInvalido, sizeof tituloInvalido, NULL, NULL, 0) && !tituloInvalido[0]);
+
+    erroSync[1] = 0;
+    j.resp = "{\"itens\":[{\"chave\":\"ttokantesdel3\",\"quando\":1790004000,\"atualizado\":1,\"titulo\":\"Nao Cachear\"}],"
+             "\"apagados\":null,\"mais\":0,\"ate\":1}";
+    tratar(&j);
+    assert(diario_n(1) == n0 && diario_nuvem_pendentes(1) == pend0);
+    assert(pullPend[1] == 2 && syncDesde[1] == 0 && erroSync[1] == 1);
+    assert(!diario_nome("ttokantesdel3", tituloInvalido, sizeof tituloInvalido, NULL, NULL, 0) && !tituloInvalido[0]);
+
+    // 5) "mais":1 com ate ausente, 0 ou nao crescente (ate <= desdeAntes).
+    syncDesde[1] = 100;
+    erroSync[1] = 0;
+    j.resp = "{\"itens\":[{\"chave\":\"ttsemate\",\"quando\":1790004000,\"atualizado\":101}],\"mais\":1}";
+    tratar(&j);
+    assert(diario_n(1) == n0 && pullPend[1] == 2 && syncDesde[1] == 100 && erroSync[1] == 1);
+
+    erroSync[1] = 0;
+    j.resp = "{\"itens\":[],\"apagados\":[],\"mais\":1,\"ate\":0}";
+    tratar(&j);
+    assert(diario_n(1) == n0 && pullPend[1] == 2 && syncDesde[1] == 100 && erroSync[1] == 1);
+
+    erroSync[1] = 0;
+    j.resp = "{\"itens\":[],\"apagados\":[],\"mais\":1,\"ate\":100}";
+    tratar(&j);
+    assert(diario_n(1) == n0 && pullPend[1] == 2 && syncDesde[1] == 100 && erroSync[1] == 1);
+
+    erroSync[1] = 0;
+    j.resp = paginaJson(500, 0, 101, 1, 100);
+    assert(j.resp != NULL);
+    tratar(&j);
+    assert(diario_n(1) == n0 && pullPend[1] == 2 && syncDesde[1] == 100 && erroSync[1] == 1);
+    free(j.resp);
+
+    // 6) "mais":1 com menos de 500 registros na pagina (pagina cortada).
+    erroSync[1] = 0;
+    j.resp = paginaJson(10, 5, 101, 1, 115);
+    assert(j.resp != NULL);
+    tratar(&j);
+    assert(diario_n(1) == n0 && pullPend[1] == 2 && syncDesde[1] == 100 && erroSync[1] == 1);
+    free(j.resp);
+
+    // 7) Item com atualizado <= desdeAntes, tombstone com atualizado <= desdeAntes, ou ate inflado.
+    erroSync[1] = 0;
+    j.resp = "{\"itens\":[{\"chave\":\"ttvelho\",\"quando\":1790004000,\"atualizado\":100}],\"mais\":0,\"ate\":100}";
+    tratar(&j);
+    assert(diario_n(1) == n0 && diario_nuvem_pendentes(1) == pend0);
+    assert(pullPend[1] == 2 && syncDesde[1] == 100 && erroSync[1] == 1);
+
+    erroSync[1] = 0;
+    j.resp = "{\"itens\":[],\"apagados\":[{\"chave\":\"ttapagaremoto\",\"quando\":1790000500,\"atualizado\":100}],\"mais\":0,\"ate\":100}";
+    tratar(&j);
+    assert(diario_n(1) == n0 && diario_nuvem_pendentes(1) == pend0);
+    assert(pullPend[1] == 2 && syncDesde[1] == 100 && erroSync[1] == 1);
+
+    erroSync[1] = 0;
+    j.resp = "{\"itens\":[{\"chave\":\"ttinflado\",\"quando\":1790004001,\"atualizado\":102,\"titulo\":\"Nao Cachear\"}],\"mais\":0,\"ate\":999999999999999}";
+    tratar(&j);
+    assert(diario_n(1) == n0 && diario_nuvem_pendentes(1) == pend0);
+    assert(pullPend[1] == 2 && syncDesde[1] == 100 && erroSync[1] == 1);
+    assert(!diario_nome("ttinflado", tituloInvalido, sizeof tituloInvalido, NULL, NULL, 0) && !tituloInvalido[0]);
+
+    // 8) Overflow de total (itens + apagados > 500) e "rev" invalido sao rejeitados atomicamente.
+    erroSync[1] = 0;
+    j.resp = paginaJson(300, 201, 101, 1, 601);
+    assert(j.resp != NULL);
+    tratar(&j);
+    assert(diario_n(1) == n0 && pullPend[1] == 2 && syncDesde[1] == 100 && erroSync[1] == 1);
+    free(j.resp);
+
+    erroSync[1] = 0;
+    j.resp = "{\"itens\":[],\"apagados\":[],\"mais\":0,\"ate\":100,\"rev\":\"invalida\"}";
+    tratar(&j);
+    assert(diario_n(1) == n0 && pullPend[1] == 2 && syncDesde[1] == 100 && erroSync[1] == 1);
+
+    // 9) Pagina mista cheia valida (300 itens + 200 apagados = 500, mais=1, ate=maxAt) -> aceita e continua pull.
+    syncDesde[1] = 99;
+    erroSync[1] = 0;
+    j.resp = paginaJson(300, 200, 100, 1, 599);
+    assert(j.resp != NULL);
+    tratar(&j);
+    assert(diario_n(1) == n0 + 300 && diario_nuvem_pendentes(1) == pend0);
+    assert(pullPend[1] == 2 && syncDesde[1] == 599 && erroSync[1] == 0);
+    free(j.resp);
+
+    // 10) Pagina somente de apagados valida (itens=[], apagados=[1], mais=0, ate=650) -> apaga e conclui pull.
+    j.resp = "{\"itens\":[],\"apagados\":[{\"chave\":\"ttapagaremoto\",\"quando\":1790000500,\"atualizado\":650}],\"mais\":0,\"ate\":650,\"rev\":12}";
+    tratar(&j);
+    assert(diario_n(1) == n0 + 300 - 1 && diario_nuvem_pendentes(1) == pend0);
+    assert(pullPend[1] == 0 && syncDesde[1] == 650 && syncRev[1] == 12 && erroSync[1] == 0);
+
+    // 11) Pagina vazia valida com ate == desdeAntes conclui pull preservando historico e pendentes.
+    pullPend[1] = 1;
+    j.resp = "{\"itens\":[],\"mais\":0,\"ate\":650}";
+    tratar(&j);
+    assert(diario_n(1) == n0 + 300 - 1 && diario_nuvem_pendentes(1) == pend0);
+    assert(pullPend[1] == 0 && syncDesde[1] == 650 && erroSync[1] == 0);
   }
   memArqsZerar();
   printf("diarionuvem: ok\n");

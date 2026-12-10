@@ -37,7 +37,7 @@
 
 #define DIARIO_MAX        20000   // entradas por perfil
 #define DIARIO_JANELA_S   (6 * 3600)
-#define DIARIO_ID_MAX     32      // "tt0111161", "tmdb:123", "kitsu:..." (sem ":T:E")
+#define DIARIO_ID_MAX     41      // base de ate 40 chars do contrato da nuvem (sem ":T:E")
 
 // Origem (DiarioEntrada.origem). Ordem de confianca na fusao: p > t = s > c > l > m.
 #define DIARIO_ORIG_PLAYER     'p'

@@ -181,7 +181,7 @@ int diario_ler_linha(const char *s, DiarioEntrada *e) {
   if (!id[0] || strlen(id) >= DIARIO_ID_MAX || q < 0 || nota > 10) return 0;
   if (tipo != DIARIO_FILME && tipo != DIARIO_SERIE) return 0;
   if (!diario_regra_confianca(orig)) return 0;
-  snprintf(e->id, sizeof e->id, "%s", id);
+  memcpy(e->id, id, strlen(id) + 1);
   e->tipo = tipo; e->origem = orig;
   e->temporada = (short)t; e->episodio = (short)ep;
   e->quando = q; e->seg = seg < 0 ? 0 : seg;
@@ -1109,6 +1109,7 @@ int diario_adicionar_lote_se_dono(int perfil, const DiarioEntrada *v, int n, uns
   return adicionarLoteInterno(perfil, v, n, dono, 1);
 }
 
+// Restauracao vinda do cofre: entra no historico sem virar envio pendente de novo.
 int diario_adicionar_lote_nuvem(int perfil, const DiarioEntrada *v, int n, unsigned dono) {
   return adicionarLoteInterno(perfil, v, n, dono, 0);
 }

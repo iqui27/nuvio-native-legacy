@@ -112,7 +112,6 @@ static int receber(const char *json, int fresco) {
 
 int colfileiras_receber(const char *json) { return receber(json, 1); }
 int colfileiras_receber_cache(const char *json) { return receber(json, 0); }
-
 void colfileiras_sincronizar(void) {
   colfileiras_contexto();
   if (!colDoPerfil()) {

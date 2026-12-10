@@ -9,13 +9,12 @@ static int terminaCom(const char *s, size_t n, const char *suf) {
   return n >= k && !strncasecmp(s + n - k, suf, k);
 }
 
-// Caminho da URL sem query nem fragmento, para olhar a extensao.
+// Manifesto identificado pela extensao, sem query nem fragmento.
 static int urlDeManifesto(const char *url) {
   size_t n;
   if (!url) return 0;
   n = strcspn(url, "?#");
-  return terminaCom(url, n, ".m3u8") || terminaCom(url, n, ".mpd") || terminaCom(url, n, ".m3u") ||
-         strstr(url, "m3u8") != NULL || strstr(url, "M3U8") != NULL;
+  return terminaCom(url, n, ".m3u8") || terminaCom(url, n, ".mpd") || terminaCom(url, n, ".m3u");
 }
 
 int naovideo_mime(const char *mime, const char *url, long corpo) {
@@ -23,18 +22,22 @@ int naovideo_mime(const char *mime, const char *url, long corpo) {
     "text/json", "text/javascript", "application/javascript" };
   char m[96];
   size_t k = 0;
-  int manifesto = urlDeManifesto(nv_media_url(url));
+  url = nv_media_url(url);
+  int manifesto = urlDeManifesto(url);
+  // Links antigos de HLS tambem anunciam o formato fora da extensao.
+  int hls = manifesto || (url && (strstr(url, "m3u8") || strstr(url, "M3U8")));
   if (mime) for (; *mime && *mime != ';' && k + 1 < sizeof m; mime++)
     if (*mime != ' ') m[k++] = (char)tolower((unsigned char)*mime);
   m[k] = 0;
   // Corpo inteiro e minusculo: nenhum video cabe em 63 bytes. Manifesto fica de
   // fora porque a playlist sem segmento tem o proprio veredito (playlistVazia).
-  if (corpo >= 0 && corpo < 64 && !manifesto) return 1;
+  if (corpo >= 0 && corpo < 64 && !hls) return 1;
   if (!m[0]) return 0;
   for (size_t i = 0; i < sizeof ruins / sizeof *ruins; i++)
     if (!strncmp(m, ruins[i], strlen(ruins[i]))) return 1;
-  // text/plain so e video quando e manifesto servido com tipo errado.
-  if (!strcmp(m, "text/plain")) return !manifesto;
+  if (!strcmp(m, "application/x-nzb") || !strcmp(m, "application/nzb")) return 1;
+  if (!strcmp(m, "application/xml") || !strcmp(m, "text/xml")) return !manifesto;
+  if (!strcmp(m, "text/plain")) return !hls;
   return 0;
 }
 

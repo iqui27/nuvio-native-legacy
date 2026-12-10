@@ -1163,6 +1163,113 @@ static int lerSemeadores(const char *t, int *qtd) {
   return 0;
 }
 
+static int nzbUrlValida(const char *url) {
+  const char *host;
+  if (!strncasecmp(url, "https://", 8)) host = url + 8;
+  else if (!strncasecmp(url, "http://", 7)) host = url + 7;
+  else return 0;
+  const char *fim = host + strcspn(host, "/?#");
+  for (const char *p = host; p < fim; p++)
+    if (*p == '@') host = p + 1;
+  if (host == fim || *host == ':') return 0;
+  for (const unsigned char *p = (const unsigned char *)url; *p; p++)
+    if (*p <= ' ' || *p == 0x7f || *p == '\\' || *p == '"') return 0;
+  return 1;
+}
+
+static int lerNzbUrl(const char *obj, const char *fim, const char *chave,
+                     char *dst, size_t tam) {
+  const char *v = valorRaiz(obj, fim, chave);
+  if (!v || *v != '"') return 0;
+  // js_cadeia normaliza escapes de texto e permite NUL embutido. Valide os
+  // escapes antes de usa-lo para que uma URL invalida nao vire outra URL.
+  char url[4096];
+  size_t maxCodificado = 6 * (tam - 1);
+  const char *p = v + 1;
+  for (; p < fim && *p != '"' && (size_t)(p - v) <= maxCodificado; p++) {
+    if (*p != '\\') continue;
+    if (++p >= fim) return 0;
+    if (*p == '/') continue;
+    if (*p != 'u' || fim - p < 5 || !memcmp(p + 1, "0000", 4)) return 0;
+    for (int i = 1; i <= 4; i++)
+      if (!isxdigit((unsigned char)p[i])) return 0;
+    p += 4;
+  }
+  if (p >= fim || *p != '"' || (size_t)(p - v - 1) > maxCodificado ||
+      !js_texto_raiz_em(obj, p + 1, chave, url, sizeof url) ||
+      !nzbUrlValida(url) || strlen(url) >= tam)
+    return 0;
+  memcpy(dst, url, strlen(url) + 1);
+  return 1;
+}
+
+static void extrairNzbUrl(const char *p, const char *fim, const char *cr, Stream *s) {
+  if (!lerNzbUrl(p, fim, "nzbUrl", s->nzbUrl, sizeof s->nzbUrl) && cr)
+    lerNzbUrl(cr, js_fim(cr), "nzbUrl", s->nzbUrl, sizeof s->nzbUrl);
+  if (stream_url_eh_nzb(s->url)) {
+    if (!s->nzbUrl[0]) lerNzbUrl(p, fim, "url", s->nzbUrl, sizeof s->nzbUrl);
+    s->url[0] = 0;
+  }
+  if (s->nzbUrl[0] && !strcmp(s->url, s->nzbUrl)) s->url[0] = 0;
+}
+
+// Hosts e rotas ajudam quando o addon omite streamData. A query pode levar
+// nomes de arquivos ou chaves e nao identifica o servico.
+static int enderecoContem(const char *url, const char *termo) {
+  const char *fim = url + strcspn(url, "?#");
+  size_t n = strlen(termo);
+  for (; (size_t)(fim - url) >= n; url++)
+    if (!strncasecmp(url, termo, n)) return 1;
+  return 0;
+}
+
+static int ponteUsenet(const char *p, const char *fim, const Stream *s, const char *texto) {
+  const char *sd = objetoRaiz(p, fim, "streamData");
+  const char *bh = objetoRaiz(p, fim, "behaviorHints");
+  const char *u = s->url[0] ? s->url : s->nzbUrl;
+  char tipo[32] = "", servico[64] = "";
+  if (sd) {
+    const char *sdf = js_fim(sd);
+    const char *sv = objetoRaiz(sd, sdf, "service");
+    js_texto_raiz_em(sd, sdf, "type", tipo, sizeof tipo);
+    if (sv) js_texto_raiz_em(sv, js_fim(sv), "id", servico, sizeof servico);
+  }
+  if (!s->nzbUrl[0] && (s->infoHash[0] || !strcasecmp(tipo, "torrent")))
+    return STREAM_USENET_NENHUMA;
+  int usenet = !strcasecmp(tipo, "usenet") || s->nzbUrl[0] ||
+               boolEm(bh, "usenet") > 0 || boolEm(bh, "nzb") > 0 ||
+               token(texto, "usenet") || token(texto, "nzb") ||
+               contem(s->bingeGroup, "usenet") || contem(s->bingeGroup, "nzb") ||
+               contem(s->provedor, "usenet") || contem(s->provedor, "streamnzb") ||
+               contem(s->provedor, "nzbhydra") || contem(s->provedor, "easynews") ||
+               enderecoContem(u, "/usenet/") || enderecoContem(u, "/nzb/");
+
+  if (!strcasecmp(servico, "nzbdav")) return STREAM_USENET_NZBDAV;
+  if (!strcasecmp(servico, "altmount")) return STREAM_USENET_ALTMOUNT;
+  if (!strcasecmp(servico, "stremthru_newz") || !strcasecmp(servico, "stremthru-newz") ||
+      !strcasecmp(servico, "stremthrunewz") || (usenet && !strcasecmp(servico, "stremthru")))
+    return STREAM_USENET_STREMTHRU;
+  if (!strcasecmp(servico, "torbox_usenet") || !strcasecmp(servico, "torbox-usenet") ||
+      (usenet && !strcasecmp(servico, "torbox")))
+    return STREAM_USENET_TORBOX;
+  if (!strcasecmp(servico, "easynews")) return STREAM_USENET_GENERICA;
+
+  if (enderecoContem(u, "nzbdav") || contem(s->bingeGroup, "nzbdav") ||
+      contem(s->provedor, "nzbdav") || token(texto, "nzbdav")) return STREAM_USENET_NZBDAV;
+  if (enderecoContem(u, "altmount") || contem(s->bingeGroup, "altmount") ||
+      contem(s->provedor, "altmount") || token(texto, "altmount")) return STREAM_USENET_ALTMOUNT;
+  if (enderecoContem(u, "/v0/store/newz") || enderecoContem(u, "/newz/") ||
+      ((usenet || enderecoContem(u, "newz") || contem(s->bingeGroup, "newz") || token(texto, "newz")) &&
+       (enderecoContem(u, "stremthru") || contem(s->bingeGroup, "stremthru") ||
+        contem(s->provedor, "stremthru") || token(texto, "stremthru"))))
+    return STREAM_USENET_STREMTHRU;
+  if (usenet && (enderecoContem(u, "torbox") || enderecoContem(u, "tb-cdn") ||
+                 contem(s->bingeGroup, "torbox") || contem(s->provedor, "torbox") ||
+                 token(texto, "torbox") || token(texto, "tb")))
+    return STREAM_USENET_TORBOX;
+  return usenet ? STREAM_USENET_GENERICA : STREAM_USENET_NENHUMA;
+}
+
 int stream_extrair(const char *json, const char *provedor, Stream **saida) {
   const char *p, *fim;
   int n = 0, cap = 0;
@@ -1198,13 +1305,18 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
       s.notWebReady = hint && fim - hint >= 4 && !memcmp(hint, "true", 4) &&
         (hint + 4 == fim || hint[4] == ',' || hint[4] == '}' || isspace((unsigned char)hint[4]));
     }
+    const char *cr = objetoRaiz(p, fim, "clientResolve");
+    extrairNzbUrl(p, fim, cr, &s);
+    if (s.nzbUrl[0] && !nzbUrlValida(s.url)) {
+      s.url[0] = s.infoHash[0] = 0;
+      s.fileIdx = -1;
+    }
     if (s.infoHash[0] == 0) s.fileIdx = -1;   // o magnet longo acima ja pode ter lido
     // Torrent puro: sem url, com infoHash (no topo ou dentro de clientResolve,
     // como o AIOStreams manda), ou com o torrent num magnet/"torrent:" em url,
     // externalUrl ou clientResolve.magnetUri (como o NuvioTV le). A url nasce
     // depois, no debrid.
-    if (!s.url[0] || strncmp(s.url, "http", 4)) {
-      const char *cr = objetoRaiz(p, fim, "clientResolve");
+    if (!s.nzbUrl[0] && (!s.url[0] || strncmp(s.url, "http", 4))) {
       char hashTopo[sizeof s.infoHash] = "", cru[4096];
       Stream t = {0};
       t.fileIdx = -1;
@@ -1242,15 +1354,13 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
           q = f + 1;
         }
       }
-    } else {
+    } else if (s.url[0]) {
       // Fonte com link: o hash, quando o addon manda, so serve para achar o
       // torrent na conta TorBox (partes.h). Nao vira infoHash.
-      const char *cr = objetoRaiz(p, fim, "clientResolve");
       if (!js_texto(p, fim, "infoHash", s.hashTorrent, sizeof s.hashTorrent) && cr)
         js_texto(cr, fim, "infoHash", s.hashTorrent, sizeof s.hashTorrent);
     }
-    // Without a complete URL/hash there is nothing to play.
-    if (s.infoHash[0] || !strncmp(s.url, "http", 4)) {
+    if (s.infoHash[0] || s.nzbUrl[0] || !strncmp(s.url, "http", 4)) {
       textoRaizLinhas(p, fim, "name", s.rotulo, sizeof s.rotulo);
       // So o name da PROPRIA fonte, inteiro, conta para o FHD (#402): o
       // rotulo de 192 bytes pode cortar "...FHDx" em "...FHD", e o provedor
@@ -1299,6 +1409,8 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
       snprintf(s.provedor, sizeof s.provedor, "%s", provedor);
       snprintf(texto, sizeof texto, "%s %s %s %s", s.rotulo, s.descricao, titulo, s.arquivo);
       for (char *q = texto; *q; q++) if (*q == '\n') *q = ' ';
+      s.usenetPonte = ponteUsenet(p, fim, &s, texto);
+      s.usenet = s.usenetPonte != STREAM_USENET_NENHUMA;
       s.altura = contem(texto, "4320") || token(texto, "8k") ? 4320 :
                  contem(texto, "2160") || token(texto, "4k") || token(texto, "uhd") ? 2160 :
                  contem(texto, "1440") ? 1440 : contem(texto, "1080") ? 1080 :
@@ -1339,7 +1451,8 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
             free(nomeTodo);
           }
         }
-        if (cache > 0) { s.emCache = 1; s.foraCache = 0; }
+        if (stream_nzb_pendente(&s)) { s.emCache = 0; s.foraCache = 1; }
+        else if (cache > 0) { s.emCache = 1; s.foraCache = 0; }
         else if (cache < 0) {
           // A negativa declarada e visual quando ha URL direta (pode tocar);
           // so o torrent sem URL fica fora de vez — ou o texto tambem diz.
