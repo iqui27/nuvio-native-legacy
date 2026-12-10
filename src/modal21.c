@@ -1,0 +1,529 @@
+#include "modal21.h"
+#include "ajustes.h"
+#include "anim.h"
+#include "idioma.h"
+#include "layout.h"
+#include "okgesto.h"
+#include "text.h"
+#include <math.h>
+#include <string.h>
+
+static int teclaVoltarM21(const SDL_Event *e) {
+  SDL_Keycode k = e->key.keysym.sym;
+  return k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+         (int)e->key.keysym.scancode == NV_SCANCODE_BACK;
+}
+
+float modal21_botao_largura(const char *rotulo, const char *icone) {
+  float txtW = 0.0f;
+  if (rotulo && rotulo[0]) {
+    TxtLinha l = txt_linha(TXT_PAPEL_BODY_L_STRONG, rotulo, 255, 255, 255, 255);
+    txtW = (float)l.w;
+  }
+  float w = txtW + MODAL21_BOTAO_PAD_X * 2.0f;
+  if (icone && icone[0])
+    w += MODAL21_BOTAO_ICONE + (txtW > 0.0f ? MODAL21_BOTAO_ICONE_GAP : 0.0f);
+  return w;
+}
+
+float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
+                    int focado, int estilo, float a) {
+  int ativoFoco = focado && estilo != MODAL21_BTN_DESABILITADO;
+  if (r.h <= 0.0f) r.h = MODAL21_BOTAO_H;
+  if (r.w <= 0.0f) r.w = modal21_botao_largura(rotulo, icone);
+  if (a <= 0.002f) return r.w;
+
+  unsigned corTxt = NV_C_GLASS_FG;
+  float alfaTxt = a;
+  if (ativoFoco) {
+    gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
+    corTxt = (ajustes_tinta_sobre_acento() << 8) | 255u;
+  } else {
+    if (estilo == MODAL21_BTN_PERIGO) corTxt = NV_C_PRESSURE_CRIT;
+    else if (estilo == MODAL21_BTN_DESABILITADO) corTxt = NV_C_GLASS_FG_38;
+    alfaTxt = a * GFX_TOK_A(corTxt);
+  }
+
+  TxtEstilo est = ativoFoco ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
+  TxtLinha l = (rotulo && rotulo[0])
+    ? txt_linha(est, rotulo, GFX_TOK_BYTES(corTxt), 255)
+    : (TxtLinha){ 0 };
+  float conteudoW = (float)l.w;
+  int temIc = icone && icone[0];
+  if (temIc) conteudoW += MODAL21_BOTAO_ICONE + (l.w > 0 ? MODAL21_BOTAO_ICONE_GAP : 0.0f);
+  float cx = r.x + (r.w - conteudoW) * 0.5f;
+  if (temIc) {
+    gfx_icone((GfxRect){ cx, r.y + (r.h - MODAL21_BOTAO_ICONE) * 0.5f,
+                         MODAL21_BOTAO_ICONE, MODAL21_BOTAO_ICONE },
+              icone, GFX_TOK_RGB(corTxt), alfaTxt);
+    cx += MODAL21_BOTAO_ICONE + MODAL21_BOTAO_ICONE_GAP;
+  }
+  if (l.w > 0) txt_desenhar_alpha(l, cx, r.y + (r.h - (float)l.h) * 0.5f, alfaTxt);
+  return r.w;
+}
+
+void modal21_p6_resetar(Modal21P6 *p) {
+  if (!p) return;
+  p->armado = 0;
+  p->armadoEm = 0;
+  p->esperandoSoltura = 0;
+  p->esperandoSolturaId = 0;
+}
+
+int modal21_p6_foco(Modal21P6 *p, int focado) {
+  if (!p) return MODAL21_P6_NADA;
+  p->focado = focado ? 1 : 0;
+  if (!p->focado && p->armado) {
+    modal21_p6_resetar(p);
+    return MODAL21_P6_DESARMOU;
+  }
+  return MODAL21_P6_NADA;
+}
+
+int modal21_p6_atualizar(Modal21P6 *p, Uint32 agora) {
+  if (!p || !p->armado) return MODAL21_P6_NADA;
+  if ((Sint32)(agora - p->armadoEm) >= (Sint32)MODAL21_P6_PRAZO_MS) {
+    modal21_p6_resetar(p);
+    return MODAL21_P6_EXPIROU;
+  }
+  return MODAL21_P6_NADA;
+}
+
+float modal21_p6_fio_frac(const Modal21P6 *p, Uint32 agora, int reduzida) {
+  if (!p || !p->armado) return 0.0f;
+  Sint32 dec = (Sint32)(agora - p->armadoEm);
+  if (dec >= (Sint32)MODAL21_P6_PRAZO_MS) return 0.0f;
+  if (reduzida) return 1.0f;
+  if (dec <= 0) return 1.0f;
+  return 1.0f - (float)dec / (float)MODAL21_P6_PRAZO_MS;
+}
+
+int modal21_p6_evento(Modal21P6 *p, const SDL_Event *e, Uint32 agora) {
+  if (!p || !e) return MODAL21_P6_NADA;
+  if (okgesto_perdeu_foco(e)) {
+    p->esperandoSoltura = 0;
+    p->esperandoSolturaId = 0;
+    return MODAL21_P6_NADA;
+  }
+  int okId = okgesto_id(e);
+  if (!okId) return MODAL21_P6_NADA;
+  if (e->type == SDL_KEYUP) {
+    if (p->esperandoSoltura && (!p->esperandoSolturaId || p->esperandoSolturaId == okId)) {
+      p->esperandoSoltura = 0;
+      p->esperandoSolturaId = 0;
+    }
+    return MODAL21_P6_NADA;
+  }
+  if (e->type != SDL_KEYDOWN) return MODAL21_P6_NADA;
+  if (!p->focado || e->key.repeat || p->esperandoSoltura) return MODAL21_P6_NADA;
+  if (modal21_p6_atualizar(p, agora) == MODAL21_P6_EXPIROU || !p->armado) {
+    p->armado = 1;
+    p->armadoEm = agora;
+    p->esperandoSoltura = 1;
+    p->esperandoSolturaId = okId;
+    return MODAL21_P6_ARMOU;
+  }
+  p->armado = 0;
+  p->armadoEm = 0;
+  p->esperandoSoltura = 1;
+  p->esperandoSolturaId = okId;
+  return MODAL21_P6_CONFIRMOU;
+}
+
+float modal21_p6_largura(const char *rotRepouso, const char *rotArmado) {
+  float w0 = modal21_botao_largura(rotRepouso, NULL);
+  float w1 = modal21_botao_largura(rotArmado, NULL);
+  return w0 > w1 ? w0 : w1;
+}
+
+void modal21_p6_desenhar(const Modal21P6 *p, GfxRect r, const char *rotRepouso,
+                          const char *rotArmado, int focado, Uint32 agora, float a) {
+  int armado = p && p->armado && focado &&
+               (Sint32)(agora - p->armadoEm) < (Sint32)MODAL21_P6_PRAZO_MS;
+  const char *rot = armado ? rotArmado : rotRepouso;
+  if (r.h <= 0.0f) r.h = MODAL21_BOTAO_H;
+  if (r.w <= 0.0f) r.w = modal21_p6_largura(rotRepouso, rotArmado);
+  modal21_botao(r, rot, NULL, focado, MODAL21_BTN_NORMAL, a);
+  if (armado && a > 0.002f) {
+    int red = anim_politica_reduzida || ajustes_animacoes_reduzidas();
+    float frac = modal21_p6_fio_frac(p, agora, red);
+    float maxW = r.w - 2.0f * MODAL21_P6_FIO_INSET;
+    if (frac > 0.0f && maxW > 1.0f) {
+      unsigned ink = (ajustes_tinta_sobre_acento() << 8) | 255u;
+      GfxRect fio = {
+        r.x + MODAL21_P6_FIO_INSET,
+        r.y + r.h - MODAL21_P6_FIO_MARGEM - MODAL21_P6_FIO_H,
+        maxW * frac,
+        MODAL21_P6_FIO_H
+      };
+      gfx_cor(fio, 0.5f, GFX_TOK_RGB(ink), 0.90f * a);
+    }
+  }
+}
+
+static float bezierComp(float a1, float a2, float u) {
+  float inv = 1.0f - u;
+  return 3.0f * inv * inv * u * a1 + 3.0f * inv * u * u * a2 + u * u * u;
+}
+
+static float bezierDeriv(float a1, float a2, float u) {
+  float inv = 1.0f - u;
+  return 3.0f * inv * inv * a1 + 6.0f * inv * u * (a2 - a1) + 3.0f * u * u * (1.0f - a2);
+}
+
+float modal21_bezier(float x1, float y1, float x2, float y2, float t) {
+  if (t <= 0.0f) return 0.0f;
+  if (t >= 1.0f) return 1.0f;
+  float lo = 0.0f, hi = 1.0f, u = t;
+  for (int i = 0; i < 6; i++) {
+    float x = bezierComp(x1, x2, u) - t;
+    if (fabsf(x) < 1e-5f) return bezierComp(y1, y2, u);
+    if (x < 0.0f) lo = u; else hi = u;
+    float d = bezierDeriv(x1, x2, u);
+    if (fabsf(d) < 1e-5f) break;
+    float next = u - x / d;
+    u = (next > lo && next < hi) ? next : 0.5f * (lo + hi);
+  }
+  for (int i = 0; i < 12; i++) {
+    float x = bezierComp(x1, x2, u);
+    if (fabsf(x - t) < 1e-5f) break;
+    if (x < t) lo = u; else hi = u;
+    u = 0.5f * (lo + hi);
+  }
+  return bezierComp(y1, y2, u);
+}
+
+float modal21_curva_abrir(float t)  { return modal21_bezier(0.16f, 1.0f, 0.30f, 1.0f, t); }
+float modal21_curva_fechar(float t) { return modal21_bezier(0.40f, 0.0f, 1.00f, 1.0f, t); }
+float modal21_curva_tela(float t)   { return modal21_bezier(0.20f, 0.80f, 0.20f, 1.0f, t); }
+
+GfxRect modal21_p5_origem_padrao(void) {
+  return (GfxRect){ 1709.0f, 31.0f, 163.0f, 64.0f };
+}
+
+GfxRect modal21_p5_destino_pergunta(float altura) {
+  return (GfxRect){
+    (NV_TELA_W - MODAL21_PERGUNTA_W) * 0.5f,
+    roundf((NV_TELA_H - altura) * 0.5f),
+    MODAL21_PERGUNTA_W,
+    altura
+  };
+}
+
+GfxRect modal21_p5_destino_folha(float largura, float altura) {
+  float w = largura > 0.0f ? largura : MODAL21_FOLHA_W;
+  return (GfxRect){ NV_TELA_W - MODAL21_FOLHA_MARGEM - w, MODAL21_FOLHA_TOPO, w, altura };
+}
+
+int modal21_p5_abrir(Modal21P5 *m, int forma, GfxRect origem, float rOrigem,
+                     GfxRect destino, float rDestino,
+                     int origemOculta, int viaOk, int reduzida) {
+  if (!m) return 0;
+  if (m->estado == M21_FECHANDO) return 0;
+  memset(m, 0, sizeof *m);
+  if (origem.w <= 0.0f || origem.h <= 0.0f) origem = modal21_p5_origem_padrao();
+  if (rOrigem <= 0.0f) rOrigem = origem.h * 0.5f;
+  m->forma = forma;
+  m->origem = origem;
+  m->rOrigem = rOrigem;
+  m->destino = destino;
+  m->rDestino = rDestino;
+  m->origemOculta = origemOculta ? 1 : 0;
+  m->reduzida = reduzida ? 1 : 0;
+  m->esperandoSolturaAbrir = viaOk ? 1 : 0;
+  m->estado = M21_ABRINDO;
+  if (m->reduzida) {
+    m->durMs = (float)NV_MOTION_FADE_REDUCED_MS;
+    m->curRect = destino;
+    m->curRaio = rDestino;
+    m->p = 1.0f;
+    m->formaA = 0.0f;
+    m->veuA = 0.0f;
+    m->alfaConteudo = 0.0f;
+  } else {
+    m->durMs = (forma == MODAL21_FORMA_TELA) ? 500.0f : 320.0f;
+    m->curRect = origem;
+    m->curRaio = rOrigem;
+    m->p = 0.0f;
+    m->formaA = 1.0f;
+    m->veuA = 0.0f;
+    m->alfaConteudo = 0.0f;
+  }
+  return 1;
+}
+
+int modal21_p5_fechar(Modal21P5 *m) {
+  if (!m) return 0;
+  if (m->estado == M21_FECHADO || m->estado == M21_FECHANDO) return 0;
+  m->revRect = m->curRect;
+  m->revRaio = m->curRaio;
+  m->revVeu = m->veuA;
+  m->revAlfa = m->alfaConteudo;
+  m->revFormaA = m->formaA;
+  m->revP = m->p;
+  m->quadrosLentosSeguidos = 0;
+  if (m->reduzida) {
+    float baseA = anim_clamp(m->formaA, 0.0f, 1.0f);
+    m->snapFechando = 1;
+    m->revAlfa = baseA;
+    m->revFormaA = baseA;
+    m->revVeu = baseA;
+    m->durMs = (float)NV_MOTION_FADE_REDUCED_MS * baseA;
+  } else if (m->estado == M21_SNAP_ABRINDO) {
+    float baseA = anim_clamp(m->formaA, 0.0f, 1.0f);
+    m->snapFechando = 1;
+    m->revAlfa = m->alfaConteudo;
+    m->revFormaA = baseA;
+    m->revVeu = m->veuA;
+    m->durMs = (float)NV_MOTION_FADE_REDUCED_MS * baseA;
+  } else {
+    float frac = (m->estado == M21_ABRINDO) ? m->revP : 1.0f;
+    m->snapFechando = 0;
+    m->durMs = (float)NV_MOTION_EXIT_MS * frac;
+  }
+  m->tMs = 0.0f;
+  m->estado = M21_FECHANDO;
+  if (m->durMs < 1.0f) {
+    m->estado = M21_FECHADO;
+    m->curRect = m->origem;
+    m->curRaio = m->rOrigem;
+    m->p = 0.0f;
+    m->veuA = 0.0f;
+    m->alfaConteudo = 0.0f;
+    m->formaA = 0.0f;
+  }
+  return 1;
+}
+
+void modal21_p5_atualizar(Modal21P5 *m, float dt) {
+  if (!m || m->estado == M21_FECHADO || m->estado == M21_ABERTO) return;
+  if (dt > 0.0333f) m->quadrosLentosSeguidos++;
+  else m->quadrosLentosSeguidos = 0;
+
+  if (m->quadrosLentosSeguidos > 2) {
+    m->quadrosLentosSeguidos = 0;
+    if (m->estado == M21_ABRINDO) {
+      m->estado = M21_SNAP_ABRINDO;
+      m->curRect = m->destino;
+      m->curRaio = m->rDestino;
+      m->p = 1.0f;
+      m->veuA = 1.0f;
+      m->formaA = 1.0f;
+      m->durMs = (float)NV_MOTION_FADE_REDUCED_MS;
+      m->tMs = m->alfaConteudo * m->durMs;
+      return;
+    }
+    if (m->estado == M21_SNAP_ABRINDO) {
+      m->estado = M21_ABERTO;
+      m->alfaConteudo = 1.0f;
+      return;
+    }
+    m->estado = M21_FECHADO;
+    m->curRect = m->origem;
+    m->curRaio = m->rOrigem;
+    m->p = 0.0f;
+    m->veuA = 0.0f;
+    m->alfaConteudo = 0.0f;
+    m->formaA = 0.0f;
+    return;
+  }
+
+  m->tMs += (dt > 0.0f ? dt * 1000.0f : 0.0f);
+  float u = m->durMs > 0.0f ? anim_clamp(m->tMs / m->durMs, 0.0f, 1.0f) : 1.0f;
+  if (m->estado == M21_ABRINDO) {
+    if (m->reduzida) {
+      m->formaA = u;
+      m->veuA = u;
+      m->alfaConteudo = u;
+      m->curRect = m->destino;
+      m->curRaio = m->rDestino;
+      m->p = 1.0f;
+    } else {
+      float p = (m->forma == MODAL21_FORMA_TELA) ? modal21_curva_tela(u) : modal21_curva_abrir(u);
+      m->p = p;
+      m->veuA = p;
+      m->formaA = 1.0f;
+      m->curRect.x = anim_mistura(m->origem.x, m->destino.x, p);
+      m->curRect.y = anim_mistura(m->origem.y, m->destino.y, p);
+      m->curRect.w = anim_mistura(m->origem.w, m->destino.w, p);
+      m->curRect.h = anim_mistura(m->origem.h, m->destino.h, p);
+      m->curRaio = anim_mistura(m->rOrigem, m->rDestino, p);
+      m->alfaConteudo = anim_clamp((p - 0.6f) / 0.4f, 0.0f, 1.0f);
+    }
+    if (u >= 1.0f) {
+      m->estado = M21_ABERTO;
+      m->curRect = m->destino;
+      m->curRaio = m->rDestino;
+      m->p = 1.0f;
+      m->veuA = 1.0f;
+      m->alfaConteudo = 1.0f;
+      m->formaA = 1.0f;
+    }
+  } else if (m->estado == M21_SNAP_ABRINDO) {
+    m->alfaConteudo = u;
+    if (u >= 1.0f) {
+      m->estado = M21_ABERTO;
+      m->alfaConteudo = 1.0f;
+    }
+  } else if (m->estado == M21_FECHANDO) {
+    if (m->snapFechando || m->reduzida) {
+      float rem = 1.0f - u;
+      m->formaA = m->revFormaA * rem;
+      m->veuA = m->revVeu * rem;
+      m->alfaConteudo = m->revAlfa * rem;
+      m->curRect = m->destino;
+      m->curRaio = m->rDestino;
+    } else {
+      float k = modal21_curva_fechar(u);
+      float rem = 1.0f - k;
+      m->p = m->revP * rem;
+      m->veuA = m->revVeu * rem;
+      m->formaA = 1.0f;
+      m->curRect.x = anim_mistura(m->origem.x, m->revRect.x, rem);
+      m->curRect.y = anim_mistura(m->origem.y, m->revRect.y, rem);
+      m->curRect.w = anim_mistura(m->origem.w, m->revRect.w, rem);
+      m->curRect.h = anim_mistura(m->origem.h, m->revRect.h, rem);
+      m->curRaio = anim_mistura(m->rOrigem, m->revRaio, rem);
+      m->alfaConteudo = anim_clamp((m->p - 0.6f) / 0.4f, 0.0f, 1.0f);
+    }
+    if (u >= 1.0f) {
+      m->estado = M21_FECHADO;
+      m->curRect = m->origem;
+      m->curRaio = m->rOrigem;
+      m->p = 0.0f;
+      m->veuA = 0.0f;
+      m->alfaConteudo = 0.0f;
+      m->formaA = 0.0f;
+    }
+  }
+}
+
+int modal21_p5_pode_ativar(const Modal21P5 *m) {
+  return m && m->estado == M21_ABERTO && m->alfaConteudo >= 1.0f &&
+         !m->esperandoSolturaAbrir && !m->okBloqueadoAntesAlfa1;
+}
+
+int modal21_p5_evento(Modal21P5 *m, const SDL_Event *e, int *acaoAtivar, int *acaoVoltar) {
+  if (acaoAtivar) *acaoAtivar = 0;
+  if (acaoVoltar) *acaoVoltar = 0;
+  if (!m || !e || m->estado == M21_FECHADO) return 0;
+
+  if (okgesto_perdeu_foco(e)) {
+    m->esperandoSolturaAbrir = 0;
+    m->okBloqueadoAntesAlfa1 = 0;
+    m->okBloqueadoId = 0;
+    return 0;
+  }
+
+  int okId = okgesto_id(e);
+  if (e->type == SDL_KEYUP) {
+    if (okId && (!m->okBloqueadoId || m->okBloqueadoId == okId)) {
+      m->esperandoSolturaAbrir = 0;
+      m->okBloqueadoAntesAlfa1 = 0;
+      m->okBloqueadoId = 0;
+    }
+    return 0;
+  }
+
+  if (e->type != SDL_KEYDOWN) return 0;
+
+  if (m->estado == M21_FECHANDO) return 1;
+
+  if (teclaVoltarM21(e)) {
+    if (e->key.repeat) return 1;
+    int abertoAntes = (m->estado == M21_ABERTO && m->alfaConteudo >= 1.0f);
+    if (modal21_p5_fechar(m) && abertoAntes && acaoVoltar) *acaoVoltar = 1;
+    return 1;
+  }
+
+  if (m->alfaConteudo < 1.0f) {
+    if (okId) {
+      m->okBloqueadoAntesAlfa1 = 1;
+      if (!m->okBloqueadoId) m->okBloqueadoId = okId;
+    }
+    return 1;
+  }
+
+  if (okId) {
+    if (!e->key.repeat && modal21_p5_pode_ativar(m)) {
+      if (acaoAtivar) *acaoAtivar = 1;
+    }
+    return 1;
+  }
+
+  return 0;
+}
+
+void modal21_p5_relogio_inset(const Modal21P5 *m, float *dx, float *dy) {
+  float p = m ? anim_clamp(m->p, 0.0f, 1.0f) : 1.0f;
+  float alvoX = (m && m->forma == MODAL21_FORMA_FOLHA) ? 32.0f : 48.0f;
+  float alvoY = (m && m->forma == MODAL21_FORMA_FOLHA) ? 12.0f : 48.0f;
+  if (dx) *dx = anim_mistura(22.0f, alvoX, p);
+  if (dy) *dy = anim_mistura(12.0f, alvoY, p);
+}
+
+int modal21_p5_capsula_oculta(const Modal21P5 *m) {
+  return m && m->origemOculta && m->estado != M21_FECHADO;
+}
+
+void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a) {
+  if (!m || m->estado == M21_FECHADO || a <= 0.002f) return;
+  int modoVidro = ajustes_vidro();
+  int usarBlur = modoVidro && !gfx_efeitos_leves() && !gfx_efeitos_minimos();
+  GLuint blur = usarBlur ? gfx_modal_blur_obter() : 0;
+
+  unsigned veuTok = modoVidro
+    ? (m->forma == MODAL21_FORMA_TELA ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_PERGUNTA_VIDRO)
+    : NV_C_VEU_TELA_SOLIDO;
+  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f,
+          GFX_TOK_RGB(veuTok), GFX_TOK_A(veuTok) * m->veuA * a);
+  if (modoVidro) gfx_vidro_cobrir();
+
+  GfxRect r = m->curRect;
+  if (r.w <= 0.0f || r.h <= 0.0f || m->formaA <= 0.002f) return;
+  float fa = m->formaA * a;
+  float raio = m->curRaio > 0.0f ? m->curRaio / r.h : 0.0f;
+  if (raio > 0.5f) raio = 0.5f;
+
+  if (m->forma != MODAL21_FORMA_TELA)
+    gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f },
+                   1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.38f * fa, r, m->curRaio, fa);
+
+  int papel = (m->forma == MODAL21_FORMA_TELA || m->p >= 0.5f) ? GFX_MAT_MODAL : GFX_MAT_ILHA;
+  if (usarBlur) {
+    GLuint ant = gfx_vidro_fonte_fixa(blur);
+    gfx_material_tv(r, raio, papel, fa);
+    gfx_vidro_fonte_fixa(ant);
+  } else if (modoVidro) {
+    unsigned fundoTok = (papel == GFX_MAT_MODAL) ? NV_C_GLASS_MODAL : NV_C_GLASS_ISLAND;
+    gfx_cor(r, raio, GFX_TOK_RGB(fundoTok), GFX_TOK_A(fundoTok) * fa);
+    if (ajustes_vidro_contorno() && !gfx_vidro_sem_aro)
+      gfx_anel(r, raio, 1.0f, 1.0f, 1.0f, 1.0f, (papel == GFX_MAT_MODAL ? 0.16f : 0.14f) * fa);
+  } else {
+    gfx_material_tv(r, raio, papel, fa);
+  }
+}
+
+GfxRecorteAnt modal21_p5_recorte_iniciar(const Modal21P5 *m) {
+  if (!m || m->curRect.w <= 0.0f || m->curRect.h <= 0.0f)
+    return gfx_recorte_dentro(0.0f, 0.0f, 0.0f, 0.0f);
+  return gfx_recorte_dentro(m->curRect.x, m->curRect.y, m->curRect.w, m->curRect.h);
+}
+
+void modal21_p5_recorte_encerrar(GfxRecorteAnt ant) {
+  gfx_recorte_voltar(ant);
+}
+
+float modal21_crossfade(float tMs, float durMs, int reduzida) {
+  if (reduzida) return tMs > 0.0f ? 1.0f : 0.0f;
+  if (durMs <= 0.0f) return 1.0f;
+  return anim_clamp(tMs / durMs, 0.0f, 1.0f);
+}
+
+float modal21_pulso(Uint32 agora, int reduzida) {
+  if (reduzida) return 0.66f;
+  float periodo = (float)NV_MOTION_BREATHE_MS;
+  float fase = fmodf((float)agora, periodo) / periodo;
+  float s = 0.5f - 0.5f * cosf(fase * 6.2831853f);
+  return 0.45f + 0.55f * s;
+}

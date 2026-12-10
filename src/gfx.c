@@ -2421,6 +2421,11 @@ void gfx_vidro_fundo_passo(int passo) { fundoPasso = passo; }
 static int retidoValido, retidoQuadro, retidoFalhou;
 static unsigned retidoHash, retidoDep[VID_DEP_WORDS];
 static GLuint ultimoFundoCanalTex, canalFonteQuadro;
+static GLuint vidModalTmp, vidModalTmpFbo, vidModalTex, vidModalFbo;
+static unsigned vidBackdropScreenHash = 2166136261u, vidModalHash;
+static unsigned vidModalDep[VID_DEP_WORDS];
+static int vidModalW, vidModalH, vidModalValido, vidModalCapturadoQuadro;
+int gfx_modal_blur_capturas, gfx_modal_blur_passadas, gfx_modal_blur_w, gfx_modal_blur_h;
 static void vidroFundoFechar(void);
 static int vidroFundoModo(GfxRect r, GfxModo m) {
   static const unsigned long long FUNDO =
@@ -2440,6 +2445,10 @@ static void vidroSomaPar(const void *p, const void *modal, size_t n) {
   }
 }
 static void vidroSoma(const void *p, size_t n) { vidroSomaPar(p, p, n); }
+static void vidroBackdropSoma(const void *p, size_t n) {
+  const unsigned char *b = p;
+  while (n--) vidBackdropScreenHash = (vidBackdropScreenHash ^ *b++) * 16777619u;
+}
 static void vidroUne(float a[4], float x0, float y0, float x1, float y1) {
   if (a[2] <= a[0]) { a[0] = x0; a[1] = y0; a[2] = x1; a[3] = y1; return; }
   if (x0 < a[0]) a[0] = x0;
@@ -2484,14 +2493,17 @@ static int vidroDentro(GfxRect r) {
 }
 // Conteudo que muda sem passar pelo hash (textura reenviada no lugar, nome
 // de textura reaproveitado): nenhum vidro reaproveita a captura antiga.
+void gfx_modal_blur_invalidar(void) { vidModalValido = 0; vidModalCapturadoQuadro = 0; }
 void gfx_vidro_sujar(void) {
   memset(vidroSlotValido, 0, sizeof vidroSlotValido); fundoValido = 0;
   retidoValido = retidoQuadro = 0;
+  vidModalValido = 0; vidModalCapturadoQuadro = 0;
 }
 static void vidroEsquecerFonte(GLuint tex) {
   unsigned word = (tex / 32) % VID_DEP_WORDS, bit = 1u << (tex % 32);
   if (fundoDep[word] & bit) fundoValido = 0;
   if (retidoDep[word] & bit) retidoValido = retidoQuadro = 0;
+  if (vidModalDep[word] & bit) { vidModalValido = 0; vidModalCapturadoQuadro = 0; }
   for (int i = 0; i < VID_NSLOTS; i++)
     if (vidroSlotDep[i][word] & bit) vidroSlotValido[i] = 0;
 }
@@ -2537,12 +2549,43 @@ static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float 
     if (modo == GFX_CEU) v[4] = v[5] = floorf(v[4] * 2.0f);   // sky: twice a second
     for (i = 0; i < 24; i++) v[i] = floorf(v[i] * 256.0f + 0.5f);
   }
-  if (conta) {
+  {
     int texEhAmb = ambTex && P->tex >= 0 && tex == ambTex;
     int usaAmb = texEhAmb || (comAmbLigado && ambTex && ambFonte == ambTex);
     // O assado alterna texturas. A chave do vidro segue a luz que elas carregam.
     if (texEhAmb) e[1] = -1;
-    else if (P->tex >= 0) vidroDepAnotar(tex);
+    if (modo != GFX_VIDRO && modo != GFX_SOMBRA && !snapAtivo && !miniAtiva && !giroOn &&
+        telaW == telaRealW && telaH == telaRealH) {
+      if (!texEhAmb && P->tex >= 0) vidroDepAnotar(tex);
+      if (P->texB >= 0) vidroDepAnotar(camTexB);
+      if (comAmbLigado && ambFonte && ambFonte != ambTex) {
+        vidroDepAnotar(ambFonte);
+        vidroBackdropSoma(&ambFonte, sizeof ambFonte);
+      }
+      vidroBackdropSoma(v, sizeof v);
+      vidroBackdropSoma(e, sizeof e);
+      if (recorteAtivo) vidroBackdropSoma(recorteBox, sizeof recorteBox);
+      if (P->jan >= 0) vidroBackdropSoma(modo == GFX_TEXTURA ? txUv : gfx_janela_atual, sizeof txUv);
+      if (P->veu >= 0) vidroBackdropSoma(gfx_veu_card_atual, sizeof gfx_veu_card_atual);
+      if (P->heroiVeu >= 0) vidroBackdropSoma(gfx_card_heroi_veu_atual, sizeof gfx_card_heroi_veu_atual);
+      if (P->tempo >= 0 || usaAmb) {
+        float tqModal = floorf(nv_tempo_viva);
+        vidroBackdropSoma(&tqModal, sizeof tqModal);
+      }
+      if (usaAmb) {
+        float luz[] = { nv_ambiente_forca, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B };
+        vidroBackdropSoma(luz, sizeof luz);
+      }
+      if (P->reg0 >= 0 || usaAmb) vidroBackdropSoma(nv_ambiente_viva, sizeof nv_ambiente_viva);
+      if (P->grad0 >= 0) vidroBackdropSoma(nv_grad_viva, sizeof nv_grad_viva);
+      if (P->din >= 0) vidroBackdropSoma(dinPend, sizeof dinPend);
+      if (P->texB >= 0) {
+        vidroBackdropSoma(&camTexB, sizeof camTexB);
+        vidroBackdropSoma(&camAlfaB, sizeof camAlfaB);
+      }
+    }
+    if (conta) {
+      if (!texEhAmb && P->tex >= 0) vidroDepAnotar(tex);
     if (P->texB >= 0) vidroDepAnotar(camTexB);
     if (comAmbLigado && ambFonte && ambFonte != ambTex) {
       vidroDepAnotar(ambFonte);
@@ -2569,6 +2612,7 @@ static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float 
     if (P->grad0 >= 0) vidroSoma(nv_grad_viva, sizeof nv_grad_viva);
     if (P->din >= 0) vidroSoma(dinPend, sizeof dinPend);
     if (P->texB >= 0) { vidroSoma(&camTexB, sizeof camTexB); vidroSoma(&camAlfaB, sizeof camAlfaB); }
+    }
   }
   // So o que cai na TELA (nao num assado, snapshot ou miniatura) e nao o
   // proprio vidro: dois vidros que se cruzam ja vao chapados. Nem a SOMBRA
@@ -2622,7 +2666,7 @@ void gfx_novo_quadro(void) {
   desfGeradosQuadro = 0;
   ambPendente = 0; ambIntacta = 0; foscoBloq = 0;
   memset(vidroDesde, 0, sizeof vidroDesde);
-  vidroHash = vidroHashModal = 2166136261u; vidroNVidros = 0; vidroNFuros = 0;
+  vidroHash = vidroHashModal = vidBackdropScreenHash = 2166136261u; vidroNVidros = 0; vidroNFuros = 0;
   memset(vidroDep, 0, sizeof vidroDep);
   memcpy(vidroLeAnt, vidroLeCur, sizeof vidroLeAnt); memset(vidroLeCur, 0, sizeof vidroLeCur);
   memcpy(vidroRegAnt, vidroRegCur, sizeof vidroRegAnt); vidroNRegAnt = vidroNRegCur; vidroNRegCur = 0;
@@ -2632,6 +2676,8 @@ void gfx_novo_quadro(void) {
   fundoFim = fundoDepois = 0; fundoPasso = -1; retidoQuadro = 0;
   ultimoFundoCanalTex = 0; canalFonteQuadro = 0;
   gfx_vidro_capturas = 0; gfx_vidro_passadas = 0; gfx_vidro_com_fonte = 0; gfx_vidro_chapados = 0; gfx_vidro_area = 0;
+  vidModalCapturadoQuadro = 0;
+  gfx_modal_blur_capturas = 0; gfx_modal_blur_passadas = 0;
   gfx_vidro_fill = gfx_vidro_copia = 0.0;
   ambFonte = 0; dinPendente = 0; dinAdiado = 0; dinNOp = 0;
   gfx_n_assados = 0;
@@ -3948,6 +3994,10 @@ static void vidLiberar(void) {
   memset(vidroSlotNReg, 0, sizeof vidroSlotNReg);
   glDeleteTextures(1, &vidFundo); glDeleteFramebuffers(1, &vidFundoFbo);
   vidFundo = vidFundoFbo = 0; fundoValido = 0;
+  glDeleteTextures(1, &vidModalTmp); glDeleteFramebuffers(1, &vidModalTmpFbo);
+  glDeleteTextures(1, &vidModalTex); glDeleteFramebuffers(1, &vidModalFbo);
+  vidModalTmp = vidModalTmpFbo = vidModalTex = vidModalFbo = 0;
+  vidModalW = vidModalH = vidModalValido = vidModalCapturadoQuadro = 0;
   glDeleteTextures(1, &vidBackdrop); vidBackdrop = 0;
   retidoValido = retidoQuadro = retidoFalhou = 0;
   gfx_tex_esquecer(0);
@@ -4512,7 +4562,9 @@ static void vidroEmitir(GfxRect r, float raio, int tipo, int chapadoForc,
   memset(&vidPend, 0, sizeof vidPend);
   vidPend.tipo = tipo; vidPend.raio = raio;
   vidRuidoPreparar();
-  if (vidroFonteFixa && !chapadoForc) vidPend.fonte = vidroFonteFixa;
+  if (vidroFonteFixa && !chapadoForc && !fumaca && ajustes_vidro_fosco() &&
+      !efeitosMinimos && !snapAtivo && !miniAtiva && !giroOn)
+    vidPend.fonte = vidroFonteFixa;
   else if (!chapado) {
     gfx_ambiente_descarregar();
     vidPend.fonte = vidroFonte(t);
@@ -4543,12 +4595,99 @@ static void vidroEmitir(GfxRect r, float raio, int tipo, int chapadoForc,
   gfx_rect(r, vidPend.fonte, GFX_VIDRO, 0, 0, 0, raio, 1, 1, 1, a);
 }
 
+GLuint gfx_modal_blur_obter(void) {
+  static const float uv[1][4] = {{ 0.0f, 0.0f, 1.0f, 1.0f }};
+  int mw, mh, tesoura;
+  GLint fboAnt, vp[4];
+  if (!ajustes_vidro() || !ajustes_vidro_fosco() || !vidroFrost() ||
+      foscoBloq || vidroNFuros > 0 ||
+      efeitosLeves || efeitosMinimos || snapAtivo || miniAtiva || giroOn ||
+      telaW <= 0 || telaH <= 0 || telaW != telaRealW || telaH != telaRealH) {
+    vidModalValido = 0;
+    vidModalCapturadoQuadro = 0;
+    gfx_modal_blur_w = 0; gfx_modal_blur_h = 0;
+    return 0;
+  }
+  gfx_ambiente_descarregar();
+  dinDescarregar();
+  mw = telaW / 4; if (mw > 480) mw = 480; if (mw < 1) mw = 1;
+  mh = telaH / 4; if (mh > 270) mh = 270; if (mh < 1) mh = 1;
+  gfx_modal_blur_w = mw; gfx_modal_blur_h = mh;
+  if (vidModalValido && vidModalTex && vidModalW == telaW && vidModalH == telaH &&
+      (vidModalHash == vidBackdropScreenHash || vidModalCapturadoQuadro))
+    return vidModalTex;
+  if (!vidPreparar()) return 0;
+  if (!vidModalTmp || !vidModalTex || vidModalW != telaW || vidModalH != telaH) {
+    GLint ant = fboLigado();
+    glDeleteTextures(1, &vidModalTmp); glDeleteFramebuffers(1, &vidModalTmpFbo);
+    glDeleteTextures(1, &vidModalTex); glDeleteFramebuffers(1, &vidModalFbo);
+    vidModalTmp = vidModalTmpFbo = vidModalTex = vidModalFbo = 0;
+    if (!vidAlvo(&vidModalTmp, &vidModalTmpFbo, mw, mh) ||
+        !vidAlvo(&vidModalTex, &vidModalFbo, mw, mh)) {
+      glDeleteTextures(1, &vidModalTmp); glDeleteFramebuffers(1, &vidModalTmpFbo);
+      glDeleteTextures(1, &vidModalTex); glDeleteFramebuffers(1, &vidModalFbo);
+      vidModalTmp = vidModalTmpFbo = vidModalTex = vidModalFbo = 0;
+      vidModalValido = 0;
+      glBindTexture(GL_TEXTURE_2D, 0);
+      glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)ant);
+      gfx_tex_esquecer(0);
+      return 0;
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)ant);
+    gfx_tex_esquecer(0);
+  }
+  GFX_OUTRO_INI();
+  fboAnt = fboLigado();
+  glGetIntegerv(GL_VIEWPORT, vp);
+  tesoura = glIsEnabled(GL_SCISSOR_TEST);
+  if (tesoura) glDisable(GL_SCISSOR_TEST);
+  glActiveTexture(GL_TEXTURE0);
+  glBindTexture(GL_TEXTURE_2D, vidGrab);
+  glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, telaW, telaH);
+  glDisable(GL_BLEND);
+  glUseProgram(vidProg);
+  glUniform1i(vidLocT, 0);
+  { float ox = (float)telaW / (float)mw * 0.5f - 1.0f;
+    float oy = (float)telaH / (float)mh * 0.5f - 1.0f;
+    if (ox < 0.0f) ox = 0.0f;
+    if (oy < 0.0f) oy = 0.0f;
+    vidPassada(vidGrab, vidModalTmpFbo, mw, mh, uv, 1, ox / (float)telaW, oy / (float)telaH, 0);
+    vidPassada(vidModalTmp, vidModalFbo, mw, mh, uv, 1, 1.5f / (float)mw, 1.5f / (float)mh, 1); }
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fboAnt);
+  glViewport(vp[0], vp[1], vp[2], vp[3]);
+  if (tesoura) glEnable(GL_SCISSOR_TEST);
+  if (blendLigado) glEnable(GL_BLEND);
+  progAtual = -1; texAtual = 0;
+  vidModalHash = vidBackdropScreenHash;
+  vidModalW = telaW; vidModalH = telaH;
+  vidModalValido = 1;
+  vidModalCapturadoQuadro = 1;
+  memcpy(vidModalDep, vidroDep, sizeof vidModalDep);
+  gfx_vidro_capturas++;
+  gfx_vidro_copia += (double)telaW * telaH / ((double)telaRealW * telaRealH);
+  gfx_modal_blur_capturas++;
+  gfx_modal_blur_passadas += 2;
+  GFX_OUTRO_FIM();
+  return vidModalTex;
+}
+
 void gfx_material_tv(GfxRect r, float raio, int papel, float a) {
   GfxRect t = r;
   float tela[4];
   int video, contorno = ajustes_vidro_contorno();
-  GfxMatPerfil m = matPerfilTv(papel);
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.001f) return;
+  if (papel == GFX_MAT_FOCO) {
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    if (!efeitosMinimos)
+      gfx_rect((GfxRect){ r.x - 22.0f, r.y - 4.0f, r.w + 44.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
+               1.0f, 0, 0, 0.5f, ar, ag, ab, GFX_TOK_A(NV_C_ACCENT_GLOW) * a);
+    gfx_cor(r, raio, ar, ag, ab, a);
+    return;
+  }
+  GfxMatPerfil m = matPerfilTv(papel);
   if (!ajustes_vidro()) {
     GFX_TR_RECT(t.x, t.y, t.w, t.h);
     if (escAtiva != 1.0f) { t.x *= escAtiva; t.y *= escAtiva; t.w *= escAtiva; t.h *= escAtiva; }
@@ -5124,8 +5263,8 @@ void gfx_furo(GfxRect r) {
   if (ambPendente) { if (cheia) ambPendente = 0; else gfx_ambiente_descarregar(); }
   ambIntacta = 0;
   gfx_n_rect++;
-  vidroDesenho(r, 0, GFX_COR, 0, 0, 0, -1.0f, 0, 0, 0, 0, 0);
   vidroFuro(r);
+  vidroDesenho(r, 0, GFX_COR, 0, 0, 0, -1.0f, 0, 0, 0, 0, 0);
   { float area = (r.w * r.h) / (NV_TELA_W * NV_TELA_H) *
                  (subAtual[2] - subAtual[0]) * (subAtual[3] - subAtual[1]);
     if (gfx_rastro_grandes) printf("[qd-rect] furo %.0fx%.0f@%.0f,%.0f\n", r.w, r.h, r.x, r.y);
