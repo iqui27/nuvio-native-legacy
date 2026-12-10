@@ -18,6 +18,7 @@ int ajustes_farol_avisos(void);
 #include "enquete.h"
 #include "juntos.h"
 #include "juntosui.h"
+#include "travarede.h"
 #include "ilhaacao.h"
 #include "addons.h"
 #include "avisos.h"
@@ -112,8 +113,13 @@ static void acoes(void) {
 #endif
   if (!strncmp(chave, "enquete:", 8)) { enquete_acao(chave, b); return; }
   if (!strncmp(chave, "juntos:", 7)) { juntos_acao(chave, b); return; }
+  if (!strncmp(chave, "trava-conv:", 11) || !strncmp(chave, "trava-lic:", 10)) {
+    travarede_ilha_acao(chave, b);
+    return;
+  }
   if (!strncmp(chave, "dormiu:", 7)) { dormiu_acao(chave, b); return; }
   if (!strcmp(chave, "diario-cofre")) { diarionuvem_acao(b); return; }
+  if (!strcmp(chave, "diario-cofre-desligar")) { diarionuvem_acao_desligar(b); return; }
   if (!strncmp(chave, "pedido:", 7)) {
     // O fio social pode estar ocupado (uma releitura em voo): a resposta fica
     // guardada e sai na proxima volta, em vez de se perder em silencio.

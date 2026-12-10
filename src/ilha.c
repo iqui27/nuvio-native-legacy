@@ -2337,9 +2337,17 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       else gfx_cor(R,raio,.045f,.047f,.058f,.96f*A);
     } else if (repouso) gfx_chrome(R, raio, A);
     else if (ajustes_vidro()) {
+      int camAnt = gfx_vidro_camada;
+      float mk = modalT > corpoT ? modalT : corpoT;
+      float tr = mk > 1.0f ? 1.0f : mk < 0.0f ? 0.0f : mk;
       GLuint ant = blurFonte ? gfx_vidro_fonte_fixa(blurFonte) : 0;
+      // Layer over page glass (Profile cards/buttons) so gfx.c does not flatten blur.
+      gfx_vidro_camada = 1;
       gfx_vidro_material(R, raio, fundo, A);
       if (blurFonte) gfx_vidro_fonte_fixa(ant);
+      gfx_vidro_camada = camAnt;
+      // Minimum dark readability backing matching t21_ilha_folha (non-TV only).
+      if (!layout_tv_ativo() && tr > 0.01f) gfx_cor(R, raio, 0.055f, 0.059f, 0.071f, 0.91f * tr * A);
     }
     else {
       // MATERIAL SOLIDO: a pilula em repouso tem de LER como pilula em paginas

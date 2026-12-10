@@ -13,9 +13,23 @@
 #include "simkl.h"
 #include "cwordem.h"
 #include "descoberta.h"
+#include "travaui.h"
+#include "trava.h"
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+
+#ifdef NV_TRAVA_STUBS_TESTE
+int trava_todos_prontos(const char *serie, int perfil, int t, int e,
+                        TravaNEps nEps, void *ctx);
+#elif defined(__GNUC__) || defined(__clang__)
+__attribute__((weak)) int trava_todos_prontos(const char *serie, int perfil, int t, int e,
+                                              TravaNEps nEps, void *ctx) {
+  (void)serie; (void)perfil; (void)t; (void)e; (void)nEps; (void)ctx;
+  return 0;
+}
+#endif
 
 // A lista de episodios do card terminado. O catalogo so recebe episodios
 // quando o titulo e ABERTO (app.c), entao o card do Continuar — uma copia sem
@@ -49,9 +63,62 @@ static void pedirEpisodios(int idx, const char *imdb) {
   desc_episodios(idx, 0);
 }
 
+static int nEpsCat(void *ctx, int temporada) {
+  int i, n, k = 0, ic = (int)(intptr_t)ctx;
+  if (ic < 0) return 0;
+  n = cat_n_episodios(ic);
+  for (i = 0; i < n; i++) {
+    const CatEp *ep = cat_episodio(ic, i);
+    if (ep && ep->temporada == temporada && ep->episodio > k) k = ep->episodio;
+  }
+  return k;
+}
+
+static const CatItem *resolverAlvo(const CatItem *ci, int idx, int pedir,
+                                   CatItem *copia) {
+  ProxSugestao prox;
+  if (!ci) return NULL;
+  if (!ci->rewatch && idx >= 0 && !strcmp(ci->tipo, "series") && ci->temporada > 0 &&
+      ci->episodio > 0 && ci->progresso >= ajustes_cw_concluido()) {
+    if (cat_n_episodios(idx) <= 0) {
+      if (pedir) pedirEpisodios(idx, ci->imdb);
+    } else if (prox_seguinte(ci, cat_episodio(idx, 0), cat_n_episodios(idx),
+                           ajustes_cw_concluido(),
+                           (long long)time(NULL) * 1000LL, &prox)) {
+      *copia = *ci;
+      copia->temporada = prox.temporada;
+      copia->episodio  = prox.episodio;
+      snprintf(copia->nomeEpisodio, sizeof copia->nomeEpisodio, "%s", prox.nome);
+      // O selo de "restam N min" e da duracao do episodio ANTERIOR e a barra e
+      // do progresso dele; nenhum dos dois descreve um episodio que nao comecou.
+      copia->restanteMin = 0;
+      copia->progresso = 0;
+      return copia;
+    }
+  }
+  return ci;
+}
+
+int continuar_trava_peso(const CatItem *ci, int idx) {
+  CatItem copia;
+  const CatItem *alvo;
+  int idxRes;
+  if (!ci || !ci->imdb[0] || strcmp(ci->tipo, "series") != 0) return 0;
+  idxRes = cat_indice_titulo(ci->imdb, idx >= 0 ? idx : cat_indice_por_imdb(ci->imdb));
+  alvo = resolverAlvo(ci, idxRes, 0, &copia);
+  if (!alvo || alvo->temporada <= 0 || alvo->episodio <= 0) return 0;
+  if (travaui_segura(alvo->imdb, idxRes, alvo->temporada, alvo->episodio, NULL, NULL))
+    return 1;
+  if (!alvo->rewatch &&
+      trava_todos_prontos(alvo->imdb, trava_perfil_ativo(),
+                          alvo->temporada, alvo->episodio,
+                          nEpsCat, (void *)(intptr_t)idxRes))
+    return -1;
+  return 0;
+}
+
 void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   CatItem copia;
-  ProxSugestao prox;
   int idx;
   if (!ci) return;
   // Episodio ja terminado (ajuste Percentual assistido): o card passa a
@@ -62,23 +129,7 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   // A copia COM episodios, quando ha (cat_indice_titulo): a do card costuma
   // nao ter lista, e a do detalhe aberto antes tem.
   idx = cat_indice_titulo(ci->imdb, cat_indice_por_imdb(ci->imdb));
-  if (!ci->rewatch && idx >= 0 && !strcmp(ci->tipo, "series") && ci->temporada > 0 &&
-      ci->episodio > 0 && ci->progresso >= ajustes_cw_concluido()) {
-    if (cat_n_episodios(idx) <= 0) pedirEpisodios(idx, ci->imdb);
-    else if (prox_seguinte(ci, cat_episodio(idx, 0), cat_n_episodios(idx),
-                           ajustes_cw_concluido(),
-                           (long long)time(NULL) * 1000LL, &prox)) {
-      copia = *ci;
-      copia.temporada = prox.temporada;
-      copia.episodio  = prox.episodio;
-      snprintf(copia.nomeEpisodio, sizeof copia.nomeEpisodio, "%s", prox.nome);
-      // O selo de "restam N min" e da duracao do episodio ANTERIOR e a barra e
-      // do progresso dele; nenhum dos dois descreve um episodio que nao comecou.
-      copia.restanteMin = 0;
-      copia.progresso = 0;
-      ci = &copia;
-    }
-  }
+  ci = resolverAlvo(ci, idx, 1, &copia);
 
   {
   float esc = r.w / NV_DESTAQUE_W;
@@ -93,10 +144,27 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   gfx_veu_base(r, raio, NV_CW_VEU_F, NV_CW_VEU_A);
 
   // Um retangulo compacto, nao uma pilula. Nunca inventar status de estreia.
+  int serie = !strcmp(ci->tipo, "series") && ci->temporada > 0 && ci->episodio > 0;
+  int travQuem[8], travN = 0;
+  int travado = serie && ci->imdb[0] &&
+    travaui_segura(ci->imdb, idx, ci->temporada, ci->episodio, travQuem, &travN);
+  int todosProntos = !travado && serie && ci->imdb[0] && !ci->rewatch &&
+    trava_todos_prontos(ci->imdb, trava_perfil_ativo(),
+                        ci->temporada, ci->episodio,
+                        nEpsCat, (void *)(intptr_t)idx);
+  float rightBw = 0.0f;
   if (ci->rewatch && rewatch_ativa(ci->imdb)) {
     badge_desenhar(r.x+pad,r.y+pad,"Reassistindo",BADGE_REALCE,1);
   }
-  if (!ci->rewatch && (ci->restanteMin > 0 || (ci->progresso == 0 && (trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb))))) {
+  if (travado && !(ci->rewatch && rewatch_ativa(ci->imdb))) {
+    const char *selo = i18n("Trava de série");
+    float bw = badge_largura(selo);
+    if (bw <= largura) {
+      badge_desenhar(r.x + r.w - pad - bw, r.y + pad, selo,
+                     BADGE_NEUTRO, 1.0f);
+      rightBw = bw;
+    }
+  } else if (!ci->rewatch && (ci->restanteMin > 0 || (ci->progresso == 0 && (trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb))))) {
     char selo[48];
     int h = ci->restanteMin / 60, m = ci->restanteMin % 60;
     // "A SEGUIR" e nao "53min Restantes": o item de progresso 0 e o proximo
@@ -117,9 +185,17 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
     else if (h) snprintf(selo, sizeof selo, i18n("%dh Restantes"), h);
     else snprintf(selo, sizeof selo, i18n("%dmin Restantes"), m);
     float bw = badge_largura(selo);
-    if (bw <= largura)
+    if (bw <= largura) {
       badge_desenhar(r.x + r.w - pad - bw, r.y + pad, selo,
                      BADGE_NEUTRO, 1.0f);
+      rightBw = bw;
+    }
+  }
+  if (todosProntos) {
+    const char *prontoSelo = i18n("Todos prontos");
+    float pbw = badge_largura(prontoSelo);
+    if (pbw + (rightBw > 0.0f ? rightBw + 8.0f * esc : 0.0f) <= largura)
+      badge_desenhar(r.x + pad, r.y + pad, prontoSelo, BADGE_REALCE, 1.0f);
   }
 
   // O selo do IMDb, no CANTO INFERIOR DIREITO (issue #87): o card ja tinha a
@@ -138,8 +214,16 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   if (livre < 40.0f) livre = 40.0f;   // texto sempre ganha um minimo de pista
 
   float base = r.y + r.h - 30*esc;
-  int serie = !strcmp(ci->tipo, "series") && ci->temporada > 0 && ci->episodio > 0;
-  if (serie && ci->nomeEpisodio[0]) {
+  if (travado) {
+    char esp[96];
+    travaui_esperando(travQuem, travN, esp, sizeof esp);
+    if (esp[0]) {
+      TxtLinha ep = txt_linha_corta(TXT_CW_META, esp, 230, 232, 238, 255, livre);
+      base -= ep.h;
+      txt_desenhar_alpha(ep, r.x + pad, base, 1);
+      base -= 4*esc;
+    }
+  } else if (serie && ci->nomeEpisodio[0]) {
     TxtLinha ep = txt_linha_corta(TXT_CW_META, ci->nomeEpisodio, 230, 232, 238, 255, livre);
     base -= ep.h;
     txt_desenhar_alpha(ep, r.x + pad, base, 1);
