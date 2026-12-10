@@ -44,7 +44,7 @@ trap 'rm -rf "$work"' EXIT
   "${politica_srcs[@]}" \
   src/farolrec.c src/farolgosto.c src/farolficha.c src/farolinfo.c \
   src/farolacha.c src/avisodisp.c src/catalogo.c src/progresso.c \
-  src/salvos.c src/diario.c src/diarionomes.c src/dados.c src/js.c src/mapa.c \
+  src/salvos.c src/diario.c src/diarionomes.c src/jsw.c src/dados.c src/js.c src/mapa.c \
   -Isrc -O1 -g -pthread -lm \
   -Wall -Wno-deprecated-declarations -Wno-unused-function \
   -o "$bin1"
@@ -66,7 +66,7 @@ if [ "$SAN" != thread ]; then
     src/faroldica.c src/farolcena.c src/farolpeca.c src/faroltexto.c
     src/farolrec.c src/farolgosto.c src/farolficha.c src/farolinfo.c
     src/farolacha.c src/avisodisp.c src/catalogo.c src/progresso.c
-    src/salvos.c src/diario.c src/diarionomes.c src/dados.c src/js.c src/mapa.c
+    src/salvos.c src/diario.c src/diarionomes.c src/jsw.c src/dados.c src/js.c src/mapa.c
     src/homeassistiu.c
     src/focus.c src/posterprov.c src/redeurl.c
     src/colecoes.c src/catordem.c src/fileiras.c src/homefil.c

@@ -7,6 +7,7 @@
 // Falha de rede: espera 60 s e tenta de novo; 409 "cofre" = o servidor nao tem
 // o consentimento (outra TV desligou): o estado local volta a "nao".
 #include "diarionuvem.h"
+#include "dados.h"
 #include "diario.h"
 #include "idioma.h"
 #include "ilha.h"
@@ -15,6 +16,7 @@
 #include "perfis.h"
 #include "rede.h"
 #include "sessao.h"
+#include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -30,29 +32,107 @@
 #define LOTE_MAX 100          // 200 e o teto do servidor; titulos longos passam de 64 KB
 #define ESPERA_FALHA_S 60
 #define FOLGA_S 10
+#define PULL_PERIODO_S (15 * 60)
 
 enum { J_NADA, J_COFRE, J_LOTE, J_RESTAURAR };
 
 typedef struct {
   int tipo, perfil, ligado;
   unsigned dono;
-  char url[512], aut[1200], via[40], pf[40];
+  char url[512], aut[4128], via[40], pf[40];
   char *corpo;
   // resultado
   int status;
   char *resp;
   int n; DiarioEntrada *env;       // o que subiu (para confirmar)
+  int nDel; DiarioEntrada *del;    // tombstones enviados (para confirmar)
 } Job;
 
 static _Atomic int ocupado;        // 1 = fio em voo
 static _Atomic(Job *) pronto;      // resultado esperando o laco principal
 static long long esperarAte;
-static int restaurarPend[CONTA_PERFIL_MAX + 1];
-static long long restaurarDesde[CONTA_PERFIL_MAX + 1];
+static long long ultimoPasso;
+static int forcarAgora;
+static unsigned cursorDono;
+static int cursorCarregado[CONTA_PERFIL_MAX + 1];
+static int pullPend[CONTA_PERFIL_MAX + 1];
+static int erroSync[CONTA_PERFIL_MAX + 1];
+static long long syncDesde[CONTA_PERFIL_MAX + 1];
+static long long syncRev[CONTA_PERFIL_MAX + 1];
+static long long syncUltima[CONTA_PERFIL_MAX + 1];
+static long long ultimoPull[CONTA_PERFIL_MAX + 1];
 
 // Declaradas em diario.c, fora da API publica (so o cofre usa).
 int  diario_nuvem_lote(int perfil, DiarioEntrada *v, int max);
 void diario_nuvem_confirmar(int perfil, const DiarioEntrada *v, int n);
+int  diario_adicionar_lote_nuvem(int perfil, const DiarioEntrada *v, int n, unsigned dono);
+
+static int perfilValido(int p) {
+  int r = p ? p : perfis_ativo();
+  return (r >= 1 && r <= CONTA_PERFIL_MAX) ? r : 1;
+}
+
+static void arquivoCursor(int perfil, char *dst, size_t tam) {
+  snprintf(dst, tam, "diario-sync-desde-%08x-p%d.txt", diario_dono_hash(), perfil);
+}
+
+static void resetEstadoMemoria(void) {
+  cursorDono = diario_dono_geracao();
+  memset(cursorCarregado, 0, sizeof cursorCarregado);
+  memset(pullPend, 0, sizeof pullPend);
+  memset(erroSync, 0, sizeof erroSync);
+  memset(syncDesde, 0, sizeof syncDesde);
+  memset(syncRev, 0, sizeof syncRev);
+  memset(syncUltima, 0, sizeof syncUltima);
+  memset(ultimoPull, 0, sizeof ultimoPull);
+  esperarAte = 0;
+  ultimoPasso = 0;
+  forcarAgora = 0;
+}
+
+static void conferirDonoCursor(void) {
+  if (cursorDono != diario_dono_geracao()) resetEstadoMemoria();
+}
+
+static void carregarCursor(int perfil) {
+  int p = perfilValido(perfil);
+  char nome[96], *txt;
+  long long d = 0, rev = 0, ult = 0;
+  conferirDonoCursor();
+  if (cursorCarregado[p]) return;
+  cursorCarregado[p] = 1;
+  arquivoCursor(p, nome, sizeof nome);
+  txt = dados_ler(nome);
+  if (!txt) return;
+  if (sscanf(txt, "%lld %lld %lld", &d, &rev, &ult) >= 1) {
+    if (d > 0) syncDesde[p] = d;
+    if (rev > 0) syncRev[p] = rev;
+    if (ult > 0) syncUltima[p] = ult;
+  }
+  free(txt);
+}
+
+static void gravarCursor(int perfil) {
+  int p = perfilValido(perfil);
+  char nome[96], buf[96];
+  conferirDonoCursor();
+  cursorCarregado[p] = 1;
+  arquivoCursor(p, nome, sizeof nome);
+  snprintf(buf, sizeof buf, "%lld %lld %lld\n", syncDesde[p], syncRev[p], syncUltima[p]);
+  dados_gravar(nome, buf);
+}
+
+static void zerarCursor(int perfil) {
+  int p = perfilValido(perfil);
+  conferirDonoCursor();
+  pullPend[p] = 0;
+  erroSync[p] = 0;
+  syncDesde[p] = 0;
+  syncRev[p] = 0;
+  syncUltima[p] = 0;
+  ultimoPull[p] = 0;
+  gravarCursor(p);
+}
 
 // ------------------------------------------------------------------ puro
 
@@ -61,10 +141,58 @@ void diarionuvem_chave(const DiarioEntrada *e, char *d, unsigned t) {
   else snprintf(d, t, "%s", e->id);
 }
 
-unsigned diarionuvem_json_lote(const DiarioEntrada *v, int n, char *dst, unsigned tam) {
+static int chaveCharOk(unsigned char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+         (c >= '0' && c <= '9') || c == ':' || c == '.' || c == '_' || c == '-';
+}
+
+// A chave do contrato e ASCII simples. Ler o valor cru impede que \u0000 ou
+// outro escape decodificado vire um prefixo de C string ou esconda truncamento.
+static int extrairChave(const char *p, const char *f, char *id, size_t tam, int *t, int *ep) {
+  const char *v;
+  char *suf = NULL, *x;
+  char chave[64];
+  size_t n = 0;
+  int nt = 0, ne = 0;
+  long tv = 0, ev = 0;
+  *t = *ep = 0;
+  v = js_valor_raiz_em(p, f, "chave");
+  if (!v || *v != '"') return 0;
+  for (v++; v < f && *v && *v != '"'; v++) {
+    unsigned char c = (unsigned char)*v;
+    if (!chaveCharOk(c) || n + 1 >= sizeof chave) return 0;
+    chave[n++] = (char)c;
+  }
+  if (v >= f || *v != '"' || !n) return 0;
+  chave[n] = 0;
+  for (x = strstr(chave, "_s"); x; x = strstr(x + 1, "_s")) suf = x;
+  if (suf) {
+    const char *tIni = suf + 2, *q = tIni, *eIni;
+    while (*q >= '0' && *q <= '9' && nt < 5) { tv = tv * 10 + (*q - '0'); q++; nt++; }
+    if (nt >= 1 && nt <= 4 && *q == 'e') {
+      eIni = ++q;
+      while (*q >= '0' && *q <= '9' && ne < 6) { ev = ev * 10 + (*q - '0'); q++; ne++; }
+      if (ne >= 1 && ne <= 5 && !*q) {
+        if (tv > 32767 || ev > 32767 || (tv == 0 && ev == 0) ||
+            (nt > 1 && tIni[0] == '0') || (ne > 1 && eIni[0] == '0')) return 0;
+        *t = (int)tv; *ep = (int)ev;
+        *suf = 0;
+      }
+    }
+  }
+  if (!chave[0] || strlen(chave) > 40 || strlen(chave) >= tam) return 0;
+  snprintf(id, tam, "%s", chave);
+  return id[0] != 0;
+}
+
+unsigned diarionuvem_json_lote_ex(const DiarioEntrada *v, int n,
+                                  const DiarioEntrada *apagar, int nApagar,
+                                  char *dst, unsigned tam) {
   Jsw w;
   int i;
   unsigned r = 0;
+  if (!dst || !tam || (n <= 0 && nApagar <= 0)) return 0;
+  if ((n > 0 && !v) || (nApagar > 0 && !apagar)) return 0;
   jsw_iniciar(&w);
   jsw_obj_ini(&w);
   jsw_chave(&w, "itens");
@@ -94,65 +222,430 @@ unsigned diarionuvem_json_lote(const DiarioEntrada *v, int n, char *dst, unsigne
     jsw_obj_fim(&w);
   }
   jsw_arr_fim(&w);
+  if (nApagar > 0) {
+    jsw_chave(&w, "apagar");
+    jsw_arr_ini(&w);
+    for (i = 0; i < nApagar; i++) {
+      const DiarioEntrada *e = &apagar[i];
+      char chave[64];
+      diarionuvem_chave(e, chave, sizeof chave);
+      jsw_obj_ini(&w);
+      jsw_cs(&w, "chave", chave);
+      jsw_ci(&w, "quando", e->quando);
+      jsw_obj_fim(&w);
+    }
+    jsw_arr_fim(&w);
+  }
   jsw_obj_fim(&w);
   if (!w.erro && jsw_texto_final(&w) && w.n < tam) { memcpy(dst, jsw_texto_final(&w), w.n + 1); r = (unsigned)w.n; }
   jsw_livre(&w);
   return r;
 }
 
-int diarionuvem_ler_itens(const char *json, DiarioEntrada *v, int max, int *mais, long long *ate) {
+unsigned diarionuvem_json_lote(const DiarioEntrada *v, int n, char *dst, unsigned tam) {
+  return diarionuvem_json_lote_ex(v, n, NULL, 0, dst, tam);
+}
+
+static const char *pulaBranco(const char *p) {
+  while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+  return p;
+}
+
+// O pull do diario e uma unidade atomica: um prefixo bem-formado seguido de
+// corte na rede nunca pode virar meia restauracao. O js.c e tolerante de
+// proposito; aqui o cofre valida o documento inteiro antes de aplicar algo.
+static const char *jsonValorFim(const char *p, int prof);
+
+static int jsonHex4(const char *p) {
+  for (int i = 0; i < 4; i++) {
+    char c = p[i];
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return 0;
+  }
+  return 1;
+}
+
+static const char *jsonTextoFim(const char *p) {
+  if (*p != '"') return NULL;
+  for (p++; *p; p++) {
+    unsigned char c = (unsigned char)*p;
+    if (c == '"') return p + 1;
+    if (c < 0x20) return NULL;
+    if (c == '\\') {
+      p++;
+      if (!*p) return NULL;
+      if (*p == 'u') {
+        if (!jsonHex4(p + 1)) return NULL;
+        p += 4;
+      } else if (!strchr("\"\\/bfnrt", *p)) {
+        return NULL;
+      }
+    }
+  }
+  return NULL;
+}
+
+static const char *jsonNumeroFim(const char *p) {
+  if (*p == '-') p++;
+  if (*p == '0') p++;
+  else {
+    if (*p < '1' || *p > '9') return NULL;
+    while (*p >= '0' && *p <= '9') p++;
+  }
+  if (*p == '.') {
+    p++;
+    if (*p < '0' || *p > '9') return NULL;
+    while (*p >= '0' && *p <= '9') p++;
+  }
+  if (*p == 'e' || *p == 'E') {
+    p++;
+    if (*p == '+' || *p == '-') p++;
+    if (*p < '0' || *p > '9') return NULL;
+    while (*p >= '0' && *p <= '9') p++;
+  }
+  return p;
+}
+
+static const char *jsonArrayFim(const char *p, int prof) {
+  p = pulaBranco(p + 1);
+  if (*p == ']') return p + 1;
+  for (;;) {
+    p = jsonValorFim(p, prof + 1);
+    if (!p) return NULL;
+    p = pulaBranco(p);
+    if (*p == ']') return p + 1;
+    if (*p != ',') return NULL;
+    p = pulaBranco(p + 1);
+  }
+}
+
+static const char *jsonObjetoFim(const char *p, int prof) {
+  p = pulaBranco(p + 1);
+  if (*p == '}') return p + 1;
+  for (;;) {
+    p = jsonTextoFim(p);
+    if (!p) return NULL;
+    p = pulaBranco(p);
+    if (*p != ':') return NULL;
+    p = jsonValorFim(pulaBranco(p + 1), prof + 1);
+    if (!p) return NULL;
+    p = pulaBranco(p);
+    if (*p == '}') return p + 1;
+    if (*p != ',') return NULL;
+    p = pulaBranco(p + 1);
+  }
+}
+
+static const char *jsonValorFim(const char *p, int prof) {
+  if (prof > 96) return NULL;
+  p = pulaBranco(p);
+  if (*p == '{') return jsonObjetoFim(p, prof);
+  if (*p == '[') return jsonArrayFim(p, prof);
+  if (*p == '"') return jsonTextoFim(p);
+  if (*p == '-' || (*p >= '0' && *p <= '9')) return jsonNumeroFim(p);
+  if (!strncmp(p, "true", 4)) return p + 4;
+  if (!strncmp(p, "false", 5)) return p + 5;
+  if (!strncmp(p, "null", 4)) return p + 4;
+  return NULL;
+}
+
+static int jsonDocumentoCompleto(const char *json) {
+  const char *p;
+  if (!json) return 0;
+  p = pulaBranco(json);
+  if (*p != '{') return 0;
+  p = jsonValorFim(p, 0);
+  return p && *pulaBranco(p) == 0;
+}
+
+static int jsonInteiroValor(const char *p, long long *out) {
+  unsigned long long x = 0, lim = (unsigned long long)LLONG_MAX;
+  int neg = 0;
+  if (*p == '-') { neg = 1; p++; lim++; }
+  if (*p < '0' || *p > '9') return 0;
+  while (*p >= '0' && *p <= '9') {
+    unsigned d = (unsigned)(*p - '0');
+    if (x > (lim - d) / 10) return 0;
+    x = x * 10 + d;
+    p++;
+  }
+  if (*p == '.' || *p == 'e' || *p == 'E') return 0;
+  if (neg) *out = x == lim ? LLONG_MIN : -(long long)x;
+  else *out = (long long)x;
+  return 1;
+}
+
+static int jsonInteiroRaiz(const char *json, const char *fim, const char *chave, long long *out) {
+  const char *p = js_valor_raiz_em(json, fim, chave);
+  return p && jsonInteiroValor(p, out) && *out >= 0;
+}
+
+static int jsonInteiroCampo(const char *json, const char *fim, const char *chave,
+                            long long padrao, long long *out) {
+  const char *p = js_valor_raiz_em(json, fim, chave);
+  if (!p) { *out = padrao; return 1; }
+  return jsonInteiroValor(p, out);
+}
+
+#define DIARIO_MS_MAX 999999999999999LL
+
+static int pullMetaLer(const char *json, const char *fim, long long *mais, long long *ate) {
+  if (!jsonInteiroRaiz(json, fim, "mais", mais) || (*mais != 0 && *mais != 1) ||
+      !jsonInteiroRaiz(json, fim, "ate", ate) || *ate > DIARIO_MS_MAX) return 0;
+  return 1;
+}
+
+typedef struct {
+  long long quando, nota10, flags, tags, cor, seg, hora, tmdb, dormiu, dur, com, ano, atualizado;
+} DiarioNumeros;
+
+static int entradaNumerosLer(const char *p, const char *f, DiarioNumeros *n) {
+  long long agora = (long long)time(NULL);
+  if (!jsonInteiroCampo(p, f, "quando", 0, &n->quando) || n->quando <= 0 || n->quando > agora + 2 * 86400 + 300) return 0;
+  if (!jsonInteiroCampo(p, f, "atualizado", 0, &n->atualizado) || n->atualizado <= 0 || n->atualizado > DIARIO_MS_MAX) return 0;
+  if (!jsonInteiroCampo(p, f, "nota10", 0, &n->nota10) || n->nota10 < 0 || n->nota10 > 10) return 0;
+  if (!jsonInteiroCampo(p, f, "flags", 0, &n->flags) || n->flags < 0 || n->flags > 511) return 0;
+  if (!jsonInteiroCampo(p, f, "tags", 0, &n->tags) || n->tags < 0 || n->tags > 4095) return 0;
+  if (!jsonInteiroCampo(p, f, "cor", 0, &n->cor) || n->cor < 0 || n->cor > 16777215) return 0;
+  if (!jsonInteiroCampo(p, f, "seg", 0, &n->seg) || n->seg < 0 || n->seg > INT_MAX) return 0;
+  if (!jsonInteiroCampo(p, f, "hora", -1, &n->hora) || n->hora < -1 || n->hora > 10000000) return 0;
+  if (!jsonInteiroCampo(p, f, "tmdb", 0, &n->tmdb) || n->tmdb < 0 || n->tmdb > 2000000000) return 0;
+  if (!jsonInteiroCampo(p, f, "dormiu", 0, &n->dormiu) || n->dormiu < 0 || n->dormiu > INT_MAX) return 0;
+  if (!jsonInteiroCampo(p, f, "dur", 0, &n->dur) || n->dur < 0 || n->dur > INT_MAX) return 0;
+  if (!jsonInteiroCampo(p, f, "com", 0, &n->com) || n->com < 0 || n->com > INT_MAX) return 0;
+  if (!jsonInteiroCampo(p, f, "ano", 0, &n->ano) || n->ano < 0 || n->ano > 3000) return 0;
+  return 1;
+}
+
+static int origemCampoLer(const char *p, const char *f, char *out) {
+  const char *ov = js_valor_raiz_em(p, f, "origem");
+  if (!ov) { *out = DIARIO_ORIG_PLAYER; return 1; }
+  if (*ov != '"' || ov + 2 >= f || ov[2] != '"' || !diario_regra_confianca(ov[1])) return 0;
+  *out = ov[1];
+  return 1;
+}
+
+// estado: 0 ausente, 1 vazio presente, 2 com objetos, -1 malformado.
+static const char *arrayRaiz(const char *json, const char *fim, const char *chave, int *estado) {
+  const char *v = js_valor_raiz_em(json, fim, chave), *p;
+  *estado = -1;
+  if (!v) { *estado = 0; return NULL; }
+  if (*v != '[') return NULL;
+  p = pulaBranco(v + 1);
+  if (*p == ']') { *estado = 1; return NULL; }
+  if (*p != '{') return NULL;
+  *estado = 2;
+  return p;
+}
+
+// Confere todos os elementos antes do preenchimento real: a leitura nao pode
+// deixar nem titulo em cache quando um item posterior invalida a resposta.
+static int arrayEntradasValido(const char *a, int max, long long *maxAtualizado, long long minAtualizado) {
+  const char *p;
+  int n = 0;
+  if (maxAtualizado) *maxAtualizado = 0;
+  if (!a || *a != '{') return -1;
+  for (p = a; p && *p; ) {
+    const char *f;
+    char id[DIARIO_ID_MAX], origem = 0;
+    int t = 0, ep = 0;
+    if (*p != '{' || n >= max) return -1;
+    f = js_fim(p);
+    if (!f || !*f) return -1;
+    { DiarioNumeros dn;
+      if (!extrairChave(p, f, id, sizeof id, &t, &ep) || !id[0] || !entradaNumerosLer(p, f, &dn) ||
+          dn.atualizado <= minAtualizado || !origemCampoLer(p, f, &origem)) return -1;
+      if (maxAtualizado && dn.atualizado > *maxAtualizado) *maxAtualizado = dn.atualizado;
+    }
+    n++;
+    p = pulaBranco(f);
+    if (*p == ',') {
+      p = pulaBranco(p + 1);
+      if (*p != '{') return -1;
+      continue;
+    }
+    if (*p == ']') break;
+    return -1;
+  }
+  return n;
+}
+
+static int apagadoCampoLer(const char *p, const char *f, char *id, size_t tam,
+                           int *t, int *ep, long long *quando, long long *atualizado,
+                           long long minAtualizado) {
+  long long agora = (long long)time(NULL);
+  if (!extrairChave(p, f, id, tam, t, ep) || !id[0]) return 0;
+  if (!jsonInteiroCampo(p, f, "quando", 0, quando) || *quando <= 0 || *quando > agora + 2 * 86400 + 300) return 0;
+  if (!jsonInteiroCampo(p, f, "atualizado", 0, atualizado) ||
+      *atualizado <= 0 || *atualizado > DIARIO_MS_MAX || *atualizado <= minAtualizado) return 0;
+  return 1;
+}
+
+static int arrayApagadosValido(const char *a, int max, long long *maxAtualizado, long long minAtualizado) {
+  const char *p;
+  int n = 0;
+  if (maxAtualizado) *maxAtualizado = 0;
+  if (!a || *a != '{') return -1;
+  for (p = a; p && *p; ) {
+    const char *f;
+    char id[DIARIO_ID_MAX];
+    int t = 0, ep = 0;
+    long long quando = 0, atualizado = 0;
+    if (*p != '{' || n >= max) return -1;
+    f = js_fim(p);
+    if (!f || !*f) return -1;
+    if (!apagadoCampoLer(p, f, id, sizeof id, &t, &ep, &quando, &atualizado, minAtualizado)) return -1;
+    if (maxAtualizado && atualizado > *maxAtualizado) *maxAtualizado = atualizado;
+    n++;
+    p = pulaBranco(f);
+    if (*p == ',') {
+      p = pulaBranco(p + 1);
+      if (*p != '{') return -1;
+      continue;
+    }
+    if (*p == ']') break;
+    return -1;
+  }
+  return n;
+}
+
+static void cacheTitulosResposta(const char *json) {
+  const char *a, *p, *fimC = json + strlen(json);
+  int estado = 0;
+  a = arrayRaiz(json, fimC, "itens", &estado);
+  if (!a) return;
+  for (p = a; p && *p; ) {
+    const char *f;
+    char id[DIARIO_ID_MAX], titulo[160];
+    int t = 0, ep = 0;
+    long long ano = 0;
+    if (*p != '{') return;
+    f = js_fim(p);
+    if (!f || !*f || !extrairChave(p, f, id, sizeof id, &t, &ep)) return;
+    if (!jsonInteiroCampo(p, f, "ano", 0, &ano)) return;
+    if (js_texto_raiz_em(p, f, "titulo", titulo, sizeof titulo) && titulo[0])
+      diario_nome_definir(id, titulo, (int)ano, NULL);
+    p = pulaBranco(f);
+    if (*p == ',') { p = pulaBranco(p + 1); continue; }
+    if (*p == ']') return;
+    return;
+  }
+}
+
+static int lerItensInterno(const char *json, DiarioEntrada *v, int max, int *mais, long long *ate,
+                           long long *maxAtualizado, long long minAtualizado, int cacheTitulos) {
   const char *a, *p, *fimC;
   int n = 0;
   if (mais) *mais = 0;
   if (ate) *ate = 0;
-  if (!json) return -1;
+  if (maxAtualizado) *maxAtualizado = 0;
+  if (!json || !jsonDocumentoCompleto(json)) return -1;
   fimC = json + strlen(json);
-  if (mais) *mais = (int)js_num(json, fimC, "mais", 0);
-  if (ate) *ate = (long long)js_num(json, fimC, "ate", 0);
-  a = js_array(json, fimC, "itens");
-  if (!a) return -1;
-  for (p = a; p && *p && n < max; ) {
+  { long long maisV, ateV;
+    if (!pullMetaLer(json, fimC, &maisV, &ateV)) return -1;
+    if (mais) *mais = (int)maisV;
+    if (ate) *ate = ateV;
+  }
+  { int estadoArr;
+    a = arrayRaiz(json, fimC, "itens", &estadoArr);
+    if (!a) return estadoArr == 1 ? 0 : -1;
+  }
+  if (!v || arrayEntradasValido(a, max, maxAtualizado, minAtualizado) < 0) return -1;
+  for (p = a; p && *p; ) {
     const char *f;
-    char chave[64], orig[4], titulo[160], id[DIARIO_ID_MAX];
+    char id[DIARIO_ID_MAX], titulo[160];
     DiarioEntrada *e;
+    DiarioNumeros dn;
     int t = 0, ep = 0;
-    while (*p && *p != '{' && *p != ']') p++;
-    if (*p != '{') break;
+    if (*p != '{' || n >= max) return -1;
     f = js_fim(p);
-    if (!f) break;
+    if (!f || !*f) return -1;
+    if (!extrairChave(p, f, id, sizeof id, &t, &ep) || !entradaNumerosLer(p, f, &dn)) return -1;
     e = &v[n];
     memset(e, 0, sizeof *e);
-    if (js_texto(p, f, "chave", chave, sizeof chave)) {
-      char *s = strstr(chave, "_s");
-      // "tt123_s2e5": o sufixo so vale se for exatamente _s<n>e<n> no fim.
-      if (s && sscanf(s, "_s%de%d", &t, &ep) == 2) {
-        char fim[24]; snprintf(fim, sizeof fim, "_s%de%d", t, ep);
-        if (!strcmp(s, fim)) *s = 0; else t = ep = 0;
-      }
-      snprintf(id, sizeof id, "%s", chave);
-      snprintf(e->id, sizeof e->id, "%s", id);
-      e->temporada = (short)t; e->episodio = (short)ep;
-      e->tipo = (t || ep) ? DIARIO_SERIE : DIARIO_FILME;
-      e->quando = (long long)js_num(p, f, "quando", 0);
-      e->nota10 = (unsigned char)js_num(p, f, "nota10", 0);
-      e->flags = (unsigned short)js_num(p, f, "flags", 0);
-      e->tags = (unsigned short)js_num(p, f, "tags", 0);
-      e->cor = (unsigned)js_num(p, f, "cor", 0);
-      e->seg = (int)js_num(p, f, "seg", 0);
-      e->hora = (short)js_num(p, f, "hora", -1);
-      e->tmdb = (int)js_num(p, f, "tmdb", 0);
-      e->dormiuSeg = (int)js_num(p, f, "dormiu", 0);
-      e->durSeg = (int)js_num(p, f, "dur", 0);
-      e->comPerfis = (unsigned char)js_num(p, f, "com", 0);
-      e->origem = js_texto(p, f, "origem", orig, sizeof orig) && orig[0] ? orig[0] : DIARIO_ORIG_PLAYER;
-      if (e->nota10 > 10) e->nota10 = 0;
-      if (js_texto(p, f, "titulo", titulo, sizeof titulo) && titulo[0])
-        diario_nome_definir(e->id, titulo, (int)js_num(p, f, "ano", 0), NULL);
-      if (e->id[0] && e->quando > 0) n++;
+    snprintf(e->id, sizeof e->id, "%s", id);
+    e->temporada = (short)t; e->episodio = (short)ep;
+    e->tipo = (t || ep) ? DIARIO_SERIE : DIARIO_FILME;
+    e->quando = dn.quando;
+    e->nota10 = (unsigned char)dn.nota10;
+    e->flags = (unsigned short)dn.flags;
+    e->tags = (unsigned short)dn.tags;
+    e->cor = (unsigned)dn.cor;
+    e->seg = (int)dn.seg;
+    e->hora = dn.hora > 167 ? -1 : (short)dn.hora;
+    e->tmdb = (int)dn.tmdb;
+    e->dormiuSeg = (int)dn.dormiu;
+    e->durSeg = (int)dn.dur;
+    e->comPerfis = (unsigned char)(dn.com & 255);
+    if (!origemCampoLer(p, f, &e->origem)) return -1;
+    if (!e->id[0] || e->quando <= 0) return -1;
+    if (cacheTitulos && js_texto_raiz_em(p, f, "titulo", titulo, sizeof titulo) && titulo[0])
+      diario_nome_definir(e->id, titulo, (int)dn.ano, NULL);
+    n++;
+    p = pulaBranco(f);
+    if (*p == ',') {
+      p = pulaBranco(p + 1);
+      if (*p != '{') return -1;
+      continue;
     }
-    p = f;
+    if (*p == ']') break;
+    return -1;
   }
   return n;
+}
+
+static int lerApagadosInterno(const char *json, DiarioEntrada *v, int max,
+                              long long *maxAtualizado, long long minAtualizado) {
+  const char *a, *p, *fimC;
+  int n = 0, estadoArr = -1;
+  if (maxAtualizado) *maxAtualizado = 0;
+  if (!json || !jsonDocumentoCompleto(json)) return -1;
+  fimC = json + strlen(json);
+  a = arrayRaiz(json, fimC, "apagados", &estadoArr);
+  if (!a) return (estadoArr == 0 || estadoArr == 1) ? 0 : -1;
+  if (!v || arrayApagadosValido(a, max, maxAtualizado, minAtualizado) < 0) return -1;
+  for (p = a; p && *p; ) {
+    const char *f;
+    char id[DIARIO_ID_MAX];
+    DiarioEntrada *e;
+    int t = 0, ep = 0;
+    long long quando = 0, atualizado = 0;
+    if (*p != '{' || n >= max) return -1;
+    f = js_fim(p);
+    if (!f || !*f) return -1;
+    if (!apagadoCampoLer(p, f, id, sizeof id, &t, &ep, &quando, &atualizado, minAtualizado)) return -1;
+    e = &v[n];
+    memset(e, 0, sizeof *e);
+    snprintf(e->id, sizeof e->id, "%s", id);
+    e->temporada = (short)t; e->episodio = (short)ep;
+    e->tipo = (t || ep) ? DIARIO_SERIE : DIARIO_FILME;
+    e->quando = quando;
+    n++;
+    p = pulaBranco(f);
+    if (*p == ',') {
+      p = pulaBranco(p + 1);
+      if (*p != '{') return -1;
+      continue;
+    }
+    if (*p == ']') break;
+    return -1;
+  }
+  return n;
+}
+
+int diarionuvem_ler_itens(const char *json, DiarioEntrada *v, int max, int *mais, long long *ate) {
+  return lerItensInterno(json, v, max, mais, ate, NULL, 0, 1);
+}
+
+int diarionuvem_ler_apagados(const char *json, DiarioEntrada *v, int max) {
+  return lerApagadosInterno(json, v, max, NULL, 0);
+}
+
+long long diarionuvem_ler_rev(const char *json) {
+  long long rev = 0;
+  if (!json || !jsonDocumentoCompleto(json)) return 0;
+  if (!jsonInteiroCampo(json, json + strlen(json), "rev", 0, &rev) ||
+      rev <= 0 || rev > DIARIO_MS_MAX) return 0;
+  return rev;
 }
 
 // ------------------------------------------------------------------ rede
@@ -194,7 +687,7 @@ static int disparar(Job *j) {
 
 static void jobLivre(Job *j) {
   if (!j) return;
-  free(j->corpo); free(j->resp); free(j->env); free(j);
+  free(j->corpo); free(j->resp); free(j->env); free(j->del); free(j);
 }
 
 static void pedirCofre(int perfil, int ligado) {
@@ -225,10 +718,18 @@ static void pedirLote(void) {
   if (!j) return;
   if (!cabecalhos(j)) { free(j); return; }
   j->env = calloc(LOTE_MAX, sizeof *j->env);
+  j->del = calloc(LOTE_MAX, sizeof *j->del);
   j->corpo = malloc(cap);
-  if (!j->env || !j->corpo) { jobLivre(j); return; }
+  if (!j->env || !j->del || !j->corpo) { jobLivre(j); return; }
   j->n = diario_nuvem_lote(j->perfil, j->env, LOTE_MAX);
-  if (j->n <= 0 || !diarionuvem_json_lote(j->env, j->n, j->corpo, cap)) { jobLivre(j); return; }
+  j->nDel = diario_nuvem_apagados(j->perfil, j->del, LOTE_MAX);
+  while ((j->n > 0 || j->nDel > 0) &&
+         !diarionuvem_json_lote_ex(j->env, j->n, j->del, j->nDel, j->corpo, cap)) {
+    if (j->n >= j->nDel && j->n > 0) j->n /= 2;
+    else if (j->nDel > 0) j->nDel /= 2;
+    else break;
+  }
+  if (j->n <= 0 && j->nDel <= 0) { jobLivre(j); return; }
   j->tipo = J_LOTE;
   snprintf(j->url, sizeof j->url, "%s/v1/diario/lote", NV_REC_URL);
   if (!disparar(j)) jobLivre(j);
@@ -236,68 +737,116 @@ static void pedirLote(void) {
 
 static void pedirRestaurar(int perfil) {
   Job *j = calloc(1, sizeof *j);
+  int p = perfilValido(perfil);
   if (!j) return;
-  if (!cabecalhos(j) || j->perfil != perfil) { free(j); return; }
+  if (!cabecalhos(j) || j->perfil != p) { free(j); return; }
+  carregarCursor(p);
   j->tipo = J_RESTAURAR;
-  snprintf(j->url, sizeof j->url, "%s/v1/diario?desde=%lld&limite=500", NV_REC_URL, restaurarDesde[perfil]);
+  snprintf(j->url, sizeof j->url, "%s/v1/diario?desde=%lld&limite=500", NV_REC_URL, syncDesde[p]);
   if (!disparar(j)) jobLivre(j);
 }
-
 
 static void tratar(Job *j) {
   long long agora = (long long)time(NULL);
   int ok = j->status >= 200 && j->status < 300 && j->resp;
+  int p = perfilValido(j->perfil);
   if (j->dono != diario_dono_geracao()) return;
   if (j->tipo != J_COFRE && diario_nuvem_estado(j->perfil) != DIARIO_NUVEM_SIM) return;
+  conferirDonoCursor();
   if (j->status == 409 && j->resp && strstr(j->resp, "cofre")) {
     // O servidor nao tem o consentimento: nada mais sobe ate a pessoa ligar.
-    diario_nuvem_definir(j->perfil, DIARIO_NUVEM_NAO);
+    diario_nuvem_definir_local(j->perfil, DIARIO_NUVEM_NAO);
+    zerarCursor(p);
+    forcarAgora = 0;
     printf("[diarionuvem] cofre desligado no servidor\n");
   } else if (!ok) {
+    erroSync[p] = 1;
+    forcarAgora = 0;
     esperarAte = agora + ESPERA_FALHA_S;
     printf("[diarionuvem] falhou (%d), tenta em %d s\n", j->status, ESPERA_FALHA_S);
   } else if (j->tipo == J_COFRE) {
     diario_nuvem_consent_confirmar(j->perfil, j->ligado ? DIARIO_NUVEM_SIM : DIARIO_NUVEM_NAO);
     printf("[diarionuvem] cofre %s\n", j->ligado ? "ligado" : "desligado (apagado no servidor)");
-    if (j->ligado && j->perfil >= 1 && j->perfil <= CONTA_PERFIL_MAX) {
-      restaurarPend[j->perfil] = 1; restaurarDesde[j->perfil] = 0;
+    erroSync[p] = 0;
+    if (j->ligado) {
+      zerarCursor(p);
+      pullPend[p] = 2;
+    } else {
+      zerarCursor(p);
+      forcarAgora = 0;
     }
   } else if (j->tipo == J_LOTE) {
-    diario_nuvem_confirmar(j->perfil, j->env, j->n);
-    printf("[diarionuvem] subiram %d\n", j->n);
-    esperarAte = agora + 1;
+    long long rev = diarionuvem_ler_rev(j->resp);
+    carregarCursor(p);
+    if (j->n > 0) diario_nuvem_confirmar(j->perfil, j->env, j->n);
+    if (j->nDel > 0) diario_nuvem_confirmar_apagados(j->perfil, j->del, j->nDel);
+    if (rev > syncRev[p]) syncRev[p] = rev;
+    syncUltima[p] = agora;
+    erroSync[p] = 0;
+    gravarCursor(p);
+    printf("[diarionuvem] subiram %d (apagou %d)\n", j->n, j->nDel);
+    esperarAte = (forcarAgora || pullPend[p] == 2) ? 0 : (agora + 1);
   } else if (j->tipo == J_RESTAURAR) {
     static DiarioEntrada v[500];
-    int mais = 0, n;
-    long long ate = 0;
-    n = diarionuvem_ler_itens(j->resp, v, 500, &mais, &ate);
-    if (n > 0) diario_adicionar_lote(j->perfil, v, n);
-    printf("[diarionuvem] restaurou %d%s\n", n > 0 ? n : 0, mais ? " (continua)" : "");
-    if (mais && ate > restaurarDesde[j->perfil]) restaurarDesde[j->perfil] = ate;
-    else restaurarPend[j->perfil] = 0;
+    static DiarioEntrada del[500];
+    int mais = 0, n, nDel = -1, total, revOk = 0;
+    long long ate = 0, rev = 0, maxItemAt = 0, maxDelAt = 0, maxAt = 0, desdeAntes;
+    const char *fimC = j->resp + strlen(j->resp);
+    carregarCursor(p);
+    desdeAntes = syncDesde[p];
+    n = lerItensInterno(j->resp, v, 500, &mais, &ate, &maxItemAt, desdeAntes, 0);
+    if (n >= 0) nDel = lerApagadosInterno(j->resp, del, 500, &maxDelAt, desdeAntes);
+    if (n >= 0 && nDel >= 0)
+      revOk = jsonInteiroCampo(j->resp, fimC, "rev", 0, &rev) && rev >= 0 && rev <= DIARIO_MS_MAX;
+    total = (n >= 0 && nDel >= 0) ? (n + nDel) : -1;
+    maxAt = maxItemAt > maxDelAt ? maxItemAt : maxDelAt;
+    if (n < 0 || nDel < 0 || !revOk || total > 500 ||
+        (total == 0 && (mais || ate != desdeAntes)) ||
+        (total > 0 && (ate != maxAt || ate <= desdeAntes || (mais && total < 500)))) {
+      erroSync[p] = 1;
+      forcarAgora = 0;
+      esperarAte = agora + ESPERA_FALHA_S;
+      printf("[diarionuvem] resposta invalida no pull\n");
+    } else {
+      if (n > 0) {
+        cacheTitulosResposta(j->resp);
+        diario_adicionar_lote_nuvem(j->perfil, v, n, j->dono);
+      }
+      for (int i = 0; i < nDel; i++)
+        diario_apagar_nuvem(j->perfil, del[i].id, del[i].temporada, del[i].episodio, del[i].quando, j->dono);
+      if (ate > syncDesde[p]) syncDesde[p] = ate;
+      if (rev > syncRev[p]) syncRev[p] = rev;
+      syncUltima[p] = agora;
+      ultimoPull[p] = agora;
+      erroSync[p] = 0;
+      gravarCursor(p);
+      printf("[diarionuvem] restaurou %d, apagou %d%s\n", n, nDel, mais ? " (continua)" : "");
+      if (mais && ate > desdeAntes) {
+        pullPend[p] = 2;
+        esperarAte = 0;
+      } else {
+        pullPend[p] = 0;
+        if (!diario_nuvem_pendentes(j->perfil)) forcarAgora = 0;
+      }
+    }
   }
   fflush(stdout);
 }
 
 void diarionuvem_passo(void) {
-  static long long ultimo;
-  static unsigned dono;
-  if (dono != diario_dono_geracao()) {
-    dono = diario_dono_geracao();
-    memset(restaurarPend, 0, sizeof restaurarPend);
-    memset(restaurarDesde, 0, sizeof restaurarDesde);
-    esperarAte = ultimo = 0;
-  }
+  conferirDonoCursor();
   Job *j = atomic_exchange(&pronto, NULL);
   long long agora;
-  int p;
+  int p, pa;
   if (j) { tratar(j); jobLivre(j); atomic_store(&ocupado, 0); }
   if (atomic_load(&ocupado) || !NV_REC_URL[0]) return;
   agora = (long long)time(NULL);
-  if (agora < esperarAte || agora == ultimo) return;     // no maximo 1 decisao por segundo
-  ultimo = agora;
-  if (!diarionuvem_disponivel()) return;
   p = perfis_ativo();
+  pa = perfilValido(p);
+  if (agora < esperarAte) return;
+  if (agora == ultimoPasso && !forcarAgora && pullPend[pa] != 2) return; // no maximo 1 decisao por segundo
+  ultimoPasso = agora;
+  if (!diarionuvem_disponivel()) return;
   for (int perfil = 1; perfil <= CONTA_PERFIL_MAX; perfil++) {
     if (diario_nuvem_consent_pendente(perfil)) {
       pedirCofre(perfil, diario_nuvem_estado(perfil) == DIARIO_NUVEM_SIM);
@@ -305,19 +854,55 @@ void diarionuvem_passo(void) {
     }
   }
   if (diario_nuvem_estado(p) != DIARIO_NUVEM_SIM) return;
-  if (p >= 1 && p <= CONTA_PERFIL_MAX && restaurarPend[p]) { pedirRestaurar(p); return; }
-  if (diario_nuvem_pendentes(p) > 0) { esperarAte = agora + FOLGA_S; pedirLote(); }
+  carregarCursor(pa);
+  if (pullPend[pa] == 2) { pedirRestaurar(pa); return; }
+  if (diario_nuvem_pendentes(p) > 0) {
+    esperarAte = forcarAgora ? 0 : (agora + FOLGA_S);
+    pedirLote();
+    return;
+  }
+  if (pullPend[pa] || agora >= ultimoPull[pa] + PULL_PERIODO_S) pedirRestaurar(pa);
 }
 
 int diarionuvem_ligado(void) { return diario_nuvem_estado(0) == DIARIO_NUVEM_SIM; }
 
 void diarionuvem_definir(int ligado) {
+  int p;
   if (!!ligado == diarionuvem_ligado()) return;
   diario_nuvem_definir(0, ligado ? DIARIO_NUVEM_SIM : DIARIO_NUVEM_NAO);
   // Desired consent stays pending on disk until the server acknowledges it.
   esperarAte = 0;
-  if (!ligado) { int p = perfis_ativo(); restaurarPend[p] = 0; restaurarDesde[p] = 0; }
+  forcarAgora = 0;
+  p = perfilValido(0);
+  zerarCursor(p);
   if (diarionuvem_disponivel()) pedirCofre(perfis_ativo(), ligado);
+}
+
+void diarionuvem_status(DiarioNuvemStatus *s) {
+  int p;
+  if (!s) return;
+  memset(s, 0, sizeof *s);
+  p = perfilValido(0);
+  carregarCursor(p);
+  s->disponivel = diarionuvem_disponivel();
+  s->ligado = diarionuvem_ligado();
+  s->sincronizando = atomic_load(&ocupado) ? 1 : 0;
+  s->pendentes = diario_nuvem_pendentes(p);
+  s->erro = erroSync[p];
+  s->ultimaSync = syncUltima[p];
+  s->revisao = syncRev[p];
+}
+
+void diarionuvem_sincronizar_agora(void) {
+  int p;
+  if (!diarionuvem_disponivel() || !diarionuvem_ligado()) return;
+  p = perfilValido(0);
+  carregarCursor(p);
+  pullPend[p] = 1;
+  erroSync[p] = 0;
+  esperarAte = 0;
+  forcarAgora = 1;
+  diarionuvem_passo();
 }
 
 void diarionuvem_perguntar_se_preciso(void) {
@@ -349,7 +934,32 @@ void diarionuvem_acao(int botao) {
     diarionuvem_definir(1);
     ilha_avisar("diario-cofre-ok", ILHA_OK, "aj_shield-check", i18n("Seu diário fica guardado na sua conta."), 4000u, 0);
   } else if (botao == 2) {
-    // "Agora nao" e resposta: nao pergunta de novo. Ajustes continua tendo a opcao.
-    diario_nuvem_definir(0, DIARIO_NUVEM_NAO);
+    // "Agora nao" e resposta local: nao pergunta de novo e nao apaga a nuvem.
+    diario_nuvem_definir_local(0, DIARIO_NUVEM_NAO);
+  }
+}
+
+void diarionuvem_pedir_desligar(void) {
+  static IlhaModal m;
+  IlhaAvisoEx a;
+  memset(&m, 0, sizeof m);
+  memset(&a, 0, sizeof a);
+  snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Diário"));
+  snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Apagar diário da conta?"));
+  snprintf(m.texto, sizeof m.texto, "%s",
+           i18n("Desligar remove a cópia guardada na sua conta. Seu diário neste aparelho continua intacto."));
+  snprintf(m.icone, sizeof m.icone, "aj_shield");
+  m.tipo = ILHA_ERRO; m.nBotoes = 2;
+  snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Apagar da nuvem"));
+  snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Manter ligado"));
+  a.chave = "diario-cofre-desligar"; a.tipo = ILHA_ERRO; a.icone = "aj_shield";
+  a.texto = i18n("Apagar diário da conta?"); a.ms = 15000u; a.modal = &m; a.abrir = 1;
+  ilha_avisar_ex(&a);
+}
+
+void diarionuvem_acao_desligar(int botao) {
+  if (botao == 1) {
+    diarionuvem_definir(0);
+    ilha_avisar("diario-cofre-off", ILHA_INFO, "aj_shield", i18n("Cópia da nuvem apagada."), 4000u, 0);
   }
 }

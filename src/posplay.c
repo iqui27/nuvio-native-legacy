@@ -31,7 +31,11 @@
 #include "ponteiro.h"
 #include "rolagemtoque.h"
 #include "telefoneui.h"
+#include "juntos.h"
+#include "recomenda.h"
 #include <stdio.h>
+
+#define JUNTOS_PROXIMO_S 15
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
@@ -130,10 +134,13 @@ int posplay_visivel(void) { return visivel; }
 // Give the card time at EOF, including a full configured autoplay countdown.
 int posplay_aguarda_escolha(double eofSeg) {
   if (temPedidoEpisodio()) return 1;
+  if (juntos_no_player() && !juntos_pode_controlar() && !dispensado)
+    return eofSeg < (double)JUNTOS_PROXIMO_S + 2.0;
   if (dispensado && !visivel) return 0;
   double limite = 10.0;
-  if (visivel && fecharEm && ajustes_proximo_contagem() + 1.0 > limite)
-    limite = ajustes_proximo_contagem() + 1.0;
+  int cont = juntos_no_player() ? JUNTOS_PROXIMO_S : ajustes_proximo_contagem();
+  if (visivel && fecharEm && cont + 1.0 > limite)
+    limite = cont + 1.0;
   return eofSeg < limite;
 }
 // Cartao do proximo episodio: SOBRE o video em tela cheia (o video nao recua).
@@ -566,20 +573,25 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
     }
   }
 
+  int emSala = juntos_no_player();
   // Arma ao abrir o cartao. Desligado, espera OK.
   // Recuo e busca pendente suspendem a mesma contagem configuravel.
   if (visivel && serie && janelaSerie && !recuou && !aguardaBusca) {
     // #202: a 1,5x os segundos do arquivo passam mais depressa que os do relogio.
     double resta = vel_tempo_real(durSeg - posSeg, player_velocidade_efetiva());
     if (aguardaCena) fecharEm = 0;
+    else if (emSala)
+      fecharEm = juntos_pode_controlar() ? posplay_contagem(agora, fecharEm, resta, 1, JUNTOS_PROXIMO_S) : 0;
     else fecharEm = posplay_contagem(agora, fecharEm, resta, ajustes_proximo_auto(), ajustes_proximo_contagem());
   }
 
   // A contagem so vale para o proximo episodio.
   if (visivel && fecharEm && agora >= fecharEm) {
-    pedT = proxT; pedE = proxE;
-    pedAutomatico = 1;
-    esconder();
+    if (!emSala || juntos_pode_controlar()) {
+      pedT = proxT; pedE = proxE;
+      pedAutomatico = 1;
+      esconder();
+    } else fecharEm = 0;
   }
 }
 
@@ -615,6 +627,10 @@ int posplay_evento(const SDL_Event *e) {
     if (temProx && k == SDLK_RIGHT && foco == 0) { foco = 1; return 1; }
     if (temProx && k == SDLK_LEFT && foco == 1)  { foco = 0; return 1; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      if (temProx && foco == 1 && juntos_no_player() && !juntos_pode_controlar()) {
+        juntos_ao_proximo("");
+        return 1;
+      }
       if (temProx && foco == 1) { player_aprender_creditos(); pedT = proxT; pedE = proxE; }
       else cenaPendente = 1;
       esconder(); return 1;
@@ -623,6 +639,10 @@ int posplay_evento(const SDL_Event *e) {
   }
   if (serie) {
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      if (juntos_no_player() && !juntos_pode_controlar()) {
+        juntos_ao_proximo("");
+        return 1;
+      }
       player_aprender_creditos(); pedT = proxT; pedE = proxE; pedAutomatico = 0; esconder(); return 1;
     }
     return 0;
@@ -803,10 +823,20 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       else gfx_cor(chip, 0.5f, 0.082f, 0.086f, 0.102f, a);
       txt_desenhar_alpha(l, chip.x + 12.0f, chip.y + (32.0f - (float)l.h) * 0.5f, a); }
     { float tx = tr.x + tr.w + 30.0f, tw = ilha.x + ilha.w - 28.0f - tx, ty = ilha.y + 28.0f;
+      int emSala = juntos_no_player(), podeCtrl = !emSala || juntos_pode_controlar();
+      const JsMotor *jm = emSala ? juntos_motor() : NULL;
+      int temMembros = emSala && jm && jm->temSala && jm->sala.n > 0;
+      int denom = emSala ? JUNTOS_PROXIMO_S : ajustes_proximo_contagem();
       if (aguardaCena) snprintf(cab, sizeof cab, "%s", i18n("Cena pós-créditos"));
-      else if (resta > 0) snprintf(cab, sizeof cab, i18n("A seguir em %d s"), resta);
+      else if (emSala && !podeCtrl) {
+        const char *anfNome = "";
+        if (temMembros) {
+          for (int j = 0; j < jm->sala.n; j++) if (jm->sala.m[j].anf) { anfNome = jm->sala.m[j].nome; break; }
+        }
+        snprintf(cab, sizeof cab, i18n("Aguardando %s"), anfNome[0] ? anfNome : i18n("o anfitrião"));
+      } else if (resta > 0) snprintf(cab, sizeof cab, i18n(emSala ? "Próximo juntos em %d s" : "A seguir em %d s"), resta);
       else snprintf(cab, sizeof cab, "%s", i18n("A seguir"));
-      anelContagem(tx + 13.0f, ty + 13.0f, resta > 0 ? (float)resta / (float)ajustes_proximo_contagem() : 1.0f, a);
+      anelContagem(tx + 13.0f, ty + 13.0f, (resta > 0 && denom > 0) ? (float)resta / (float)denom : 1.0f, a);
       plrui_kicker(cab, tx + 26.0f + 12.0f, ty + 4.0f, 243, 242, 239, a * 0.62f);
       ty += 26.0f + 12.0f;
       { TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO, (px && px->nome[0]) ? px->nome : num, 243, 242, 239, 255, tw);
@@ -817,18 +847,41 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
         { TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, est, 243, 242, 239, 140, tw);
           txt_desenhar_alpha(l, tx, ty, a); ty += (float)l.h + 10.0f; } }
       if (px && px->sinopse[0])
-        sinopse_bloco_corta(TXT_ILHA_SUB, px->sinopse, 243, 242, 239, tx, ty, tw, 28.5f, a * 0.68f, 2);
+        sinopse_bloco_corta(TXT_ILHA_SUB, px->sinopse, 243, 242, 239, tx, ty, tw, 28.5f, a * 0.68f, temMembros ? 1 : 2);
       { float by = ilha.y + ilha.h - 28.0f - 60.0f - (wrap ? 52 : 0);
+        if (temMembros) {
+          float my = by - 38.0f, mx = tx;
+          int nm = jm->sala.n < 5 ? jm->sala.n : 5, ativos = 0, prontos = 0;
+          for (int j = 0; j < nm; j++) {
+            const JsMembro *p = &jm->sala.m[j];
+            int pronto = p->on && (!strcmp(p->st, "pronto") || !strcmp(p->st, "tocando"));
+            if (p->on) { ativos++; if (pronto) prontos++; }
+            rec_avatar((GfxRect){ mx, my, 26.0f, 26.0f }, p->av, p->nome, p->id, (p->on ? 1.0f : 0.45f) * a);
+            gfx_cor((GfxRect){ mx + 18.0f, my + 18.0f, 8.0f, 8.0f }, 0.5f,
+                    !p->on ? 0.5f : pronto ? 0.35f : 0.95f,
+                    !p->on ? 0.5f : pronto ? 0.88f : 0.72f,
+                    !p->on ? 0.5f : pronto ? 0.52f : 0.25f, a);
+            mx += 32.0f;
+          }
+          { char mst[64];
+            snprintf(mst, sizeof mst, i18n("%d de %d na sala"), ativos ? prontos : nm, ativos ? ativos : nm);
+            TxtLinha ml = txt_linha_corta(TXT_MINI, mst, 243, 242, 239, 190, tw - (mx - tx) - 8.0f);
+            txt_desenhar_alpha(ml, mx + 6.0f, my + (26.0f - (float)ml.h) * 0.5f, a);
+          }
+        }
         if (aguardaCena && temProximo()) {   // continuar | proximo episodio, foco no OK
           float b0 = plrui_botao_video(tx, by, "Continuar assistindo", "pl_play-f", foco == 0 ? 1.0f : 0.0f, a);
-          float b1 = plrui_botao_video(tx + b0 + 16.0f, by, "Próximo episódio", NULL, foco == 1 ? 1.0f : 0.0f, a);
+          float b1 = plrui_botao_video(tx + b0 + 16.0f, by, podeCtrl ? "Próximo episódio" : "Aguardando anfitrião", NULL, foco == 1 ? 1.0f : 0.0f, a);
           if (visivel && a > 0.99f && a < 1.01f) {
             ponteiro_alvo(tx, by, b0, 60.0f, ponteiroCena, NULL, 0, 0);
             ponteiro_alvo(tx + b0 + 16.0f, by, b1, 60.0f, ponteiroCena, NULL, 1, 0);
           }
           return;
         }
-        float bw = plrui_botao_video(tx, by, aguardaCena ? "Cena pós-créditos — continuar assistindo" : "Começar agora", "pl_play-f", 1.0f, a);
+        float bw = plrui_botao_video(tx, by,
+                                     aguardaCena ? "Cena pós-créditos — continuar assistindo"
+                                                 : (podeCtrl ? "Começar agora" : "Aguardando anfitrião"),
+                                     "pl_play-f", 1.0f, a);
         if (visivel && a > 0.99f && a < 1.01f)   // so assentado (sem a subida)
           ponteiro_alvo(tx, by, bw, 60.0f, ponteiroComecar, NULL, 0, 0);
         plrui_dicas_video(dicasTeclas, dicasRotulos, 2,

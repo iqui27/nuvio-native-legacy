@@ -350,6 +350,59 @@ int main(void) {
     confere("cache antigo foi apagado", !cacheEmDisco(dirDados, dirPacote));
     confere("novo formato gravado de novo", cat_gravar_cache(dirPacote)); }
 
+  // A cauda manual aberta com o catálogo no teto é transitória: o cache grava
+  // o retrato de rede em CAT_MAX e continua legível, em vez de rejeitar tudo.
+  printf("\n==> cauda manual no teto nao invalida o cache da rede\n");
+  {
+    CatItem *lote = calloc((size_t)CAT_MAX, sizeof *lote);
+    CatItem manual = {0};
+    assert(lote);
+    for (int i = 0; i < CAT_MAX; i++) {
+      snprintf(lote[i].imdb, sizeof lote[i].imdb, "tt8%05d", i);
+      snprintf(lote[i].titulo, sizeof lote[i].titulo, "Rede %d", i);
+      snprintf(lote[i].tipo, sizeof lote[i].tipo, "movie");
+    }
+    cat_definir_tudo(lote, CAT_MAX, NULL, 0);
+    free(lote);
+    snprintf(manual.imdb, sizeof manual.imdb, "ttmanual");
+    snprintf(manual.titulo, sizeof manual.titulo, "Manual");
+    snprintf(manual.tipo, sizeof manual.tipo, "movie");
+    confere("abertura manual entra sem expulsar", cat_acrescentar(&manual) == CAT_MAX && cat_n() == CAT_MAX + 1);
+    confere("cache no teto gravou", cat_gravar_cache(dirPacote));
+    cat_definir_tudo(NULL, 0, NULL, 0);
+    confere("cache continua legivel", cat_ler_cache(dirPacote) == 1);
+    confere("releitura tem so o catalogo de rede", cat_n() == CAT_MAX &&
+            cat_item(CAT_MAX - 1) && !strcmp(cat_item(CAT_MAX - 1)->imdb, "tt801999") &&
+            cat_indice_por_imdb("ttmanual") < 0);
+    // A folga inteira é finita e explícita: depois dela a abertura é recusada,
+    // sem expulsar nem reetiquetar qualquer título já referenciado.
+    for (int i = 0; i < CAT_FOLGA_MANUAL; i++) {
+      CatItem x = {0};
+      snprintf(x.imdb, sizeof x.imdb, "ttm%05d", i);
+      snprintf(x.titulo, sizeof x.titulo, "Manual %d", i);
+      snprintf(x.tipo, sizeof x.tipo, "movie");
+      int idx = cat_acrescentar(&x);
+      assert(idx == CAT_MAX + i);
+    }
+    { CatItem x = {0};
+      snprintf(x.imdb, sizeof x.imdb, "ttmfora");
+      snprintf(x.titulo, sizeof x.titulo, "Manual fora");
+      snprintf(x.tipo, sizeof x.tipo, "movie");
+      confere("cauda cheia recusa sem expulsar", cat_acrescentar(&x) < 0 && cat_n() == CAT_CAP_MAX); }
+    int intactos = 1;
+    for (int i = 0; i < CAT_MAX; i++) {
+      char esperado[32];
+      const CatItem *ci;
+      snprintf(esperado, sizeof esperado, "tt8%05d", i);
+      ci = cat_item(i);
+      if (!ci || strcmp(ci->imdb, esperado)) intactos = 0;
+    }
+    confere("originais continuam acessiveis com a cauda cheia", intactos);
+    confere("manuais da cauda preservam identidade", cat_indice_por_imdb("ttm00000") == CAT_MAX &&
+            cat_indice_por_imdb("ttm00063") == CAT_CAP_MAX - 1 &&
+            cat_indice_por_imdb("ttmfora") < 0);
+  }
+
 #ifndef NV_CACHE_SEM_APAGAR
   // cat_apagar_cache: a metade do logout que mora aqui. Compile com
   // -DNV_CACHE_SEM_APAGAR para rodar este teste contra a versao ANTERIOR ao

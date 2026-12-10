@@ -28,7 +28,7 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 if [ "${SANITIZE:-0}" = thread ]; then flags+=(-fsanitize=thread -fno-omit-frame-pointer); fi
 # plex.tv is the fake too: the override is compile-time only.
 flags+=("-DNV_PX_TV=\"$base\"")
-cc "${flags[@]}" tests/plex.c src/plex.c src/jellyfin.c src/servidores.c src/srvcache.c src/srvsetup_net.c src/srvidx.c src/rede.c src/redeurl.c src/js.c src/jsw.c \
+"${CC:-cc}" "${flags[@]}" tests/plex.c src/plex.c src/jellyfin.c src/servidores.c src/srvcache.c src/srvsetup_net.c src/srvidx.c src/rede.c src/redeurl.c src/js.c src/jsw.c \
   -lz -o "$tmp/teste"
 "$tmp/teste" "$base" "$tmp/dados" > "$tmp/log" 2>&1 || { cat "$tmp/log"; exit 1; }
 # tests/servidores_log.sh collects every server test's log and scans it.

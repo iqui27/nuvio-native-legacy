@@ -64,6 +64,8 @@ typedef enum { DADOS_LER_OK = 0, DADOS_LER_AUSENTE, DADOS_LER_ERRO } DadosLerEst
 char *dados_ler_estado(const char *nome, DadosLerEstado *estado);
 // `tam` exclui o NUL final acrescentado ao buffer.
 char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado);
+// Rejeita arquivos maiores que max antes de alocar o buffer.
+char *dados_ler_bytes_ate(const char *nome, size_t max, size_t *tam, DadosLerEstado *estado);
 
 int dados_apagar(const char *nome);
 

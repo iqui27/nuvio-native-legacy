@@ -25,6 +25,7 @@ typedef struct {
   char  titulo[160];
   char  poster[NV_ARTE_URL_MAX];     // vazio: cartao so de texto
   char  epNome[96];      // so serie, e so quando se sabe o nome deste episodio
+  char  travaAviso[120]; // lembrete discreto de trava esperando (!temPin)
   int   serie, t, e;
   float progresso;       // 0..1
   int   restanteMin;

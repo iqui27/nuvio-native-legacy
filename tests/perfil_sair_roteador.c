@@ -25,7 +25,7 @@ int main(void) {
   ajustes_dir(dados_dir());
   perfil_iniciar();
 
-  // Perfil aberto pelo roteador com dados; ESQUERDA no primeiro dia e a borda.
+  // Perfil aberto pelo roteador com dados; Down vai ao Ritmo (borda esquerda) e Esquerda pede a barra.
   PerfilDados d;
   memset(&d, 0, sizeof d);
   snprintf(d.nome, sizeof d.nome, "Test");
@@ -33,6 +33,7 @@ int main(void) {
   tela = TELA_PERFIL;
   perfil_abrir();
   perfil_definir_dados(&d);
+  tecla(SDLK_DOWN);
   tecla(SDLK_LEFT);
   assert(perfil_quer_sair());
   assert(perfil_aberto());           // #371: ainda vivo, a barra pode abrir por cima

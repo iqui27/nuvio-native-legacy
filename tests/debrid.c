@@ -51,7 +51,7 @@ static int   bateuRDUnrestrict, rdListas, adListas;
 static char  corpoUnrestrictRD[2000];
 static int   pedidosServico[DEBRID_N];
 static int contaModo, contaPedidos[3]; // 0 active, 1 expired, 2 bad key, 3 malformed, 4 offline, 5 free
-static int contaTrocarChave;
+static int contaTrocarChave, contaTrocarPerfil;
 static char *contaResposta(int q, const char *const *cab, const char *corpo, int *st) {
   static const char *ids[] = { "rd", "tb", "pm" };
   static const char *modos[] = { "active", "expired", "badkey", "", "", "free" };
@@ -60,6 +60,10 @@ static char *contaResposta(int q, const char *const *cab, const char *corpo, int
   if (contaTrocarChave) {
     contaTrocarChave = 0;
     debrid_definir_chave(debrid_servico_id(q), q == DEBRID_RD ? K_RD "2" : q == DEBRID_TB ? K_TB "2" : K_PM "2");
+  }
+  if (contaTrocarPerfil) {
+    contaTrocarPerfil = 0;
+    debrid_abrir_sessao(42);
   }
   if (q == DEBRID_PM) assert(corpo && strstr(corpo, "apikey=" K_PM));
   else assert(cab && cab[0] && strstr(cab[0], q == DEBRID_RD ? K_RD : K_TB));
@@ -184,11 +188,11 @@ static char *adResp(const char *url, const char *const *cab, const char *corpo, 
   }
   if (strstr(url, "/v4/magnet/delete")) { adRegistra(4); return dup2s("{\"status\":\"success\",\"data\":{}}"); }
   if (strstr(url, "/v4/user")) {
-    adRegistra(5);
+    bateuAD[5]++;
     if (adUserRuim) return dup2s("{\"status\":\"error\",\"error\":{\"code\":\"AUTH_BAD_APIKEY\",\"message\":\"bad\"}}");
     return dup2s(adUserPremium
       ? "{\"status\":\"success\",\"data\":{\"user\":{\"username\":\"fulano-segredo\",\"email\":\"f@x.com\","
-        "\"isPremium\":true,\"premiumUntil\":1798761600}}}"
+        "\"isPremium\":true,\"premiumUntil\":4070908800}}}"
       : "{\"status\":\"success\",\"data\":{\"user\":{\"username\":\"fulano-segredo\",\"isPremium\":false,\"premiumUntil\":0}}}");
   }
   return dup2s("{}");
@@ -287,6 +291,7 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
   (void)s; *st = 200;
   if (strstr(url, "/rest/1.0/user")) return contaResposta(DEBRID_RD, cab, NULL, st);
   if (strstr(url, "/user/me?settings=false")) return contaResposta(DEBRID_TB, cab, NULL, st);
+  if (strstr(url, "api.alldebrid.com/v4/user")) return adResp(url, cab, NULL, st);
   registrarServico(url);
 
   if (strstr(url, "api.alldebrid.com")) return adResp(url, cab, NULL, st);
@@ -874,6 +879,7 @@ static void alldebrid(void) {
   assert(debrid_resolver("DEADBEEF", -1, url, sizeof url));
   assert(!strcmp(url, "https://s1.debrid.it/dl/UNL5/Show.S02E05.mkv"));
   assert(adNOrdem == 4 && adOrdem[0] == 0 && adOrdem[1] == 1 && adOrdem[2] == 2 && adOrdem[3] == 3);
+  assert(bateuAD[5] == 1);
   assert(!strcmp(adAuthVisto, "Authorization: Bearer " K_AD));     // chave no cabecalho
   // o link do arquivo (\/ do JSON ja desfeito) vai urlencoded ao unlock
   assert(strstr(adCorpoUnlock, "link=https%3A%2F%2Falldebrid.com%2Ff%2FBBB"));
@@ -883,6 +889,7 @@ static void alldebrid(void) {
   adZera(0, 4, -1, -1); url[0] = 0; debrid_definir_episodio(0, 0);
   assert(debrid_resolver("deadbeef", -1, url, sizeof url));
   assert(strstr(url, "UNL4"));
+  assert(bateuAD[5] == 0);
   OK("AllDebrid: filme escolhe o maior video");
 
   // fileIdx do addon (indice 1 na lista plana = E05) vence o maior
@@ -1033,10 +1040,15 @@ static void alldebridTeste(void) {
   assert(!strcmp(msg, "premium") && data[2] == '/' && data[5] == '/' && strlen(data) == 10);
   assert(!strstr(msg, "fulano") && !strstr(data, "fulano"));
   assert(strstr(adUrlVista, "/v4/user") && !strcmp(adAuthVisto, "Authorization: Bearer " K_AD_LOCAL));
+  assert(debrid_testar_alldebrid(msg, sizeof msg, data, sizeof data) && bateuAD[5] == 1);
+  time_t consultado = contaAgora;
   adUserPremium = 0;
+  contaAgora += 301;
   assert(!debrid_testar_alldebrid(msg, sizeof msg, data, sizeof data) && !strcmp(msg, "conta sem premium"));
   adUserPremium = 1; adUserRuim = 1;
+  contaAgora += 301;
   assert(!debrid_testar_alldebrid(msg, sizeof msg, data, sizeof data) && !strcmp(msg, "chave recusada"));
+  contaAgora = consultado;
   adUserRuim = 0;
   debrid_definir_chave_local("alldebrid", "");
   debrid_esquecer();
@@ -1294,6 +1306,14 @@ static void contas(void) {
     assert(!debrid_sem_plano());
     contaModo = 0;
     assert(debrid_testar_conta(q, msg, sizeof msg, data, sizeof data));
+    // A mesma chave local tambem precisa descartar o resultado do perfil anterior.
+    debrid_abrir_sessao(42); debrid_definir_chave_local(ids[q], keys[q]);
+    contaModo = 1; contaTrocarPerfil = 1;
+    DebridStatusConta status;
+    assert(!debrid_testar_conta(q, msg, sizeof msg, data, sizeof data));
+    assert(!debrid_status_cache(q, &status) && !debrid_sem_plano());
+    assert(debrid_origem(ids[q]) == 2);
+    debrid_definir_chave_local(ids[q], "");
   }
   contaModo = 0; debrid_esquecer();
   OK("contas RD/TB/PM: fixtures active/expired/badkey, cache, offline, play e troca de chave");
@@ -1489,6 +1509,7 @@ int main(void) {
   assert(!strstr(capt, K_PM));
   assert(!strstr(capt, "CHAVE-AD"));               // AllDebrid: conta, "2" e local
   assert(!strstr(capt, "fulano-segredo"));         // nem o usuario da conta
+  assert(!strstr(capt, "f@x.com"));
   assert(!strstr(capt, "token="));
   assert(strstr(urlRequestdl, "token=" K_TB));   // o teste de fato passou por la
   // nem o caminho das URLs resolvidas dos tres servicos

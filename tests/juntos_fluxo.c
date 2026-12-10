@@ -61,6 +61,10 @@ DiscordWs *dws_abrir(const char *u) { (void)u; return socketPending ? (DiscordWs
 void dws_fechar(DiscordWs *w) { (void)w; }
 int perfil_infantil_ativo(void) { return 0; }
 const char *rede_ultimo_erro(void) { return "fixture"; }
+int diario_definir_flags(int perfil, const char *id, int t, int e, long long quando, unsigned ligar, unsigned desligar) {
+  (void)perfil; (void)id; (void)t; (void)e; (void)quando; (void)ligar; (void)desligar;
+  return 0;
+}
 #ifndef JUNTOS_AUTH_INTEGRATION
 int recomenda_cabecalhos(const char **c, char *a, size_t na, char *v, size_t nv, char *p, size_t np) { (void)c; (void)a; (void)na; (void)v; (void)nv; (void)p; (void)np;
 #ifdef JUNTOS_AUTH

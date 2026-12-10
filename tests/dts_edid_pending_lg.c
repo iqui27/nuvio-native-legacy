@@ -80,9 +80,9 @@ static DtsPlayback *dts_started;
 DtsPlayback *dts_playback_start(const char *url, const char *headers, int audio_stream,
                                 double position, int paused, const char *window,
                                 int webos_major, const DtsTrack *selected, int ordinal,
-                                int count) {
+                                int count, int ordinal_confirmed, int subtype_exact) {
   (void)url; (void)headers; (void)audio_stream; (void)position; (void)paused;
-  (void)window; (void)webos_major; (void)selected; (void)ordinal; (void)count;
+  (void)window; (void)webos_major; (void)selected; (void)ordinal; (void)count; (void)ordinal_confirmed; (void)subtype_exact;
   dts_started = (DtsPlayback *)(uintptr_t)1;
   return dts_started;
 }

@@ -2,6 +2,7 @@
 #include "caca.h"
 #include "cacavisto.h"
 #include "conquista.h"
+#include "trilhasdados.h"
 #include "catalogo.h"
 #include "colecoes.h"
 #include "dados.h"
@@ -12,6 +13,7 @@
 #include "js.h"
 #include "nuvem.h"
 #include "perfis.h"
+#include "perfilinfantil.h"
 #include "recomenda.h"
 #include "rede.h"
 #include "sessao.h"
@@ -21,6 +23,26 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+// Opcionais em binarios de teste puros (sem ajustes.c / perfilinfantil.c / conquistas.c).
+int ajustes_conquistas(void);
+int ajustes_conquistas_aviso(void);
+int conquistas_aviso_aberto(void);
+int conquistas_aviso_recente(const char *chave, unsigned janelaMs);
+__attribute__((weak)) int perfil_infantil_ativo(void) { return 0; }
+__attribute__((weak)) int ajustes_conquistas(void) { return 1; }
+__attribute__((weak)) int ajustes_conquistas_aviso(void) { return 1; }
+__attribute__((weak)) int conquistas_aviso_aberto(void) { return 0; }
+__attribute__((weak)) int conquistas_aviso_recente(const char *chave, unsigned janelaMs) {
+  (void)chave; (void)janelaMs;
+  return 0;
+}
+__attribute__((weak)) int cqd_trilha_n(void) { return 0; }
+__attribute__((weak)) const CqTrilha *cqd_trilha(int i) { (void)i; return NULL; }
+__attribute__((weak)) const CqTrilha *cqd_trilha_buscar(const char *chave) {
+  (void)chave;
+  return NULL;
+}
 
 #include "nvbackend.h"
 #ifndef NV_REC_URL
@@ -58,6 +80,23 @@ static unsigned recalcEm, ultimoPasso;
 static int sujo;                       // pedir recalculo
 static ConqAviso aviso;
 static int extrasSujos;
+static char avisoUltimaChave[96];
+static unsigned avisoUltimoTempoMs;
+
+static unsigned agoraMonoMs(void) {
+#if !defined(__STRICT_ANSI__) && defined(CLOCK_MONOTONIC)
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+    unsigned ms = (unsigned)((unsigned long long)ts.tv_sec * 1000ULL +
+                             (unsigned long long)(ts.tv_nsec / 1000000L));
+    return ms ? ms : 1u;
+  }
+#endif
+  {
+    unsigned ms = (unsigned)((unsigned long long)time(NULL) * 1000ULL);
+    return ms ? ms : 1u;
+  }
+}
 
 // Trilhas (catalogo de "+ Nova trilha").
 #define TRILHAS_MAX 40
@@ -318,6 +357,29 @@ static void ordenarData(CacaFilme *v, int n) {
   }
 }
 
+static int trilhaLocalFilmes(const char *lista, CacaFilme *v, int max,
+                             char *nome, size_t tn) {
+  const CqTrilha *t;
+  const char *id = lista;
+  int i, n;
+  if (!id || !id[0] || !v || max <= 0) return 0;
+  t = cqd_trilha_buscar(id);
+  if (!t && !strncmp(id, "trilha:", 7)) t = cqd_trilha_buscar(id + 7);
+  if (!t || !t->p || t->n <= 0) return 0;
+  n = t->n < max ? t->n : max;
+  for (i = 0; i < n; i++) {
+    memset(&v[i], 0, sizeof v[i]);
+    snprintf(v[i].titulo, sizeof v[i].titulo, "%s", t->p[i].titulo ? t->p[i].titulo : "");
+    snprintf(v[i].imdb, sizeof v[i].imdb, "%s", t->p[i].imdb ? t->p[i].imdb : "");
+    v[i].tmdb = t->p[i].tmdb;
+    v[i].data = t->p[i].ano > 0 ? (long)t->p[i].ano * 10000L + 101L : (long)(i + 1);
+    v[i].classe = CACA_LONGA;
+  }
+  if (nome && tn > 0 && t->nome && !nome[0]) snprintf(nome, tn, "%s", i18n(t->nome));
+  ordenarData(v, n);
+  return n;
+}
+
 // Le uma lista de resultados TMDB ("results" ou "parts").
 static int lerResultados(const char *c, const char *arr, CacaFilme *v, int n, int max, long hoje) {
   const char *p = js_array(c, NULL, arr);
@@ -432,7 +494,11 @@ static int baixarLista(const Job *j, CacaFilme *v, int max, char *nome, size_t t
     char cam[128];
     snprintf(url, sizeof url, "/v1/trilha?id=%s", j->lista);
     c = pedirServico(url, &st);
-    if (!c || st != 200) { free(c); return -1; }
+    if (!c || st != 200) {
+      free(c);
+      n = trilhaLocalFilmes(j->lista, v, max, nome, tn);
+      return n > 0 ? n : -1;
+    }
     n = caca_ler_filmes(c, v, max);
     js_texto(c, NULL, "nome", nome, tn);
     if (js_texto(c, NULL, "foto", cam, sizeof cam)) snprintf(foto, tf, "%s", cam);
@@ -510,9 +576,35 @@ static const struct { long id; const char *nome; } SAGAS[] = {
   { 230,   "The Godfather" },         { 263,   "The Dark Knight" },
 };
 
+static void adicionarTrilhasBase(CacaTrilha *t, int *pn) {
+  int i, nt = cqd_trilha_n();
+  for (i = 0; i < nt && *pn < TRILHAS_MAX; i++) {
+    const CqTrilha *tr = cqd_trilha(i);
+    int k, dup = 0;
+    if (!tr || !tr->id || !tr->id[0] || !tr->nome || !tr->nome[0]) continue;
+    for (k = 0; k < *pn; k++)
+      if (t[k].tipo == CACA_TRILHA && !strcmp(t[k].lista, tr->id)) { dup = 1; break; }
+    if (dup) continue;
+    memset(&t[*pn], 0, sizeof t[*pn]);
+    t[*pn].tipo = CACA_TRILHA;
+    snprintf(t[*pn].lista, sizeof t[*pn].lista, "%s", tr->id);
+    snprintf(t[*pn].nome, sizeof t[*pn].nome, "%s", tr->nome);
+    (*pn)++;
+  }
+  for (i = 0; i < (int)(sizeof SAGAS / sizeof SAGAS[0]) && *pn < TRILHAS_MAX; i++) {
+    int k, dup = 0;
+    for (k = 0; k < *pn; k++) if (t[k].tipo == CACA_SAGA && t[k].alvo == SAGAS[i].id) dup = 1;
+    if (dup) continue;
+    memset(&t[*pn], 0, sizeof t[*pn]);
+    t[*pn].tipo = CACA_SAGA; t[*pn].alvo = SAGAS[i].id;
+    snprintf(t[*pn].nome, sizeof t[*pn].nome, "%s", SAGAS[i].nome);
+    (*pn)++;
+  }
+}
+
 static void fazerTrilhas(void) {
   CacaTrilha t[TRILHAS_MAX];
-  int n = 0, st, i;
+  int n = 0, st;
   char *c;
   memset(t, 0, sizeof t);
   t[n].tipo = CACA_TOP_TMDB;
@@ -556,14 +648,7 @@ static void fazerTrilhas(void) {
     }
   }
   free(c);
-  for (i = 0; i < (int)(sizeof SAGAS / sizeof SAGAS[0]) && n < TRILHAS_MAX; i++) {
-    int k, dup = 0;
-    for (k = 0; k < n; k++) if (t[k].tipo == CACA_SAGA && t[k].alvo == SAGAS[i].id) dup = 1;
-    if (dup) continue;
-    t[n].tipo = CACA_SAGA; t[n].alvo = SAGAS[i].id;
-    snprintf(t[n].nome, sizeof t[n].nome, "%s", SAGAS[i].nome);
-    n++;
-  }
+  adicionarTrilhasBase(t, &n);
   pthread_mutex_lock(&trava);
   memcpy(trilhasNovas, t, sizeof t);
   nTrilhasNovas = n;
@@ -729,7 +814,7 @@ static void recalcular(Slot *s) {
 
 static void postarConquista(const Slot *s, int degrau) {
   Job j;
-  int vis = conq_visivel_amigos(recomenda_alcance(), !(s->i.flags & CACA_F_PRIVADA), 0, 0);
+  int vis = conq_visivel_amigos(recomenda_alcance(), !(s->i.flags & CACA_F_PRIVADA), 0, perfil_infantil_ativo());
   char nome[96], *q;
   memset(&j, 0, sizeof j);
   j.tipo = JOB_POSTAR;
@@ -746,7 +831,9 @@ static void postarConquista(const Slot *s, int degrau) {
 }
 
 static void verDesbloqueios(void) {
-  int i, mudou = 0;
+  int i, mudou = 0, avisarNovos;
+  if (!ajustes_conquistas()) return;
+  avisarNovos = ajustes_conquistas_aviso();
   for (i = 0; i < nSlots; i++) {
     Slot *s = &slots[i];
     int novos;
@@ -767,7 +854,7 @@ static void verDesbloqueios(void) {
     if (novos & CONQ_COMPLETA) s->completaEm = (long long)time(NULL);
     printf("[caca] %s: novo degrau %s (%d/%d)\n", s->chave, conq_rotulo(conq_maior(novos)),
            s->i.vistos, s->i.total);
-    conq_aviso_somar(&aviso, i);
+    if (avisarNovos) conq_aviso_somar(&aviso, i);
     postarConquista(s, conq_maior(novos));
     mudou = 1;
   }
@@ -780,7 +867,13 @@ static void avisar(int i, int extras) {
   const Slot *s;
   int d;
   if (i < 0 || i >= nSlots) return;
+  if (!ajustes_conquistas() || !ajustes_conquistas_aviso()) return;
   s = &slots[i];
+  if (conquistas_aviso_aberto() ||
+      conquistas_aviso_recente(s->chave, 5000u) ||
+      conquistas_aviso_recente(NULL, 1500u)) return;
+  snprintf(avisoUltimaChave, sizeof avisoUltimaChave, "%s", s->chave);
+  avisoUltimoTempoMs = agoraMonoMs();
   d = conq_maior(s->i.ganhos);
   snprintf(frase, sizeof frase, i18n("Conquista: %s · %s"), i18n(conq_rotulo(d)), s->i.nome);
   if (extras > 0)
@@ -871,6 +964,8 @@ static void aplicarExtras(void) {
 // ---------------------------------------------------------------------------
 void caca_iniciar(void) {
   conq_aviso_zerar(&aviso);
+  avisoUltimaChave[0] = 0;
+  avisoUltimoTempoMs = 0;
   lerCacas();
 }
 
@@ -879,6 +974,17 @@ void caca_perfil_trocado(void) {
   lerCacas();
   // O aviso pendente era do perfil anterior.
   aviso.pendentes = 0; aviso.primeiro = -1;
+  avisoUltimaChave[0] = 0;
+  avisoUltimoTempoMs = 0;
+}
+
+int caca_aviso_recente(const char *chave, unsigned janelaMs) {
+  unsigned dt;
+  if (!avisoUltimoTempoMs) return 0;
+  dt = agoraMonoMs() - avisoUltimoTempoMs;
+  if (dt > janelaMs) return 0;
+  if (chave && chave[0] && strcmp(avisoUltimaChave, chave)) return 0;
+  return 1;
 }
 
 unsigned caca_revisao(void) { return revisao; }
@@ -930,7 +1036,8 @@ void caca_passo(unsigned agora, int momentoBom) {
   if (extrasSujos) { extrasSujos = 0; aplicarExtras(); }
   // O aviso: um por sessao, so sem player (depois dos creditos / na Home).
   { int id, extras;
-    if (conq_aviso_tirar(&aviso, momentoBom, &id, &extras)) avisar(id, extras); }
+    if (ajustes_conquistas() && ajustes_conquistas_aviso() &&
+        conq_aviso_tirar(&aviso, momentoBom, &id, &extras)) avisar(id, extras); }
   // Uma vez por hora: refaz as listas vencidas (o fio decide pelo TTL).
   if (agora - ultimoPasso > 3600000u) {
     ultimoPasso = agora;
@@ -972,6 +1079,21 @@ int caca_filme(int i, int k, CacaFilme *saida) {
   return 0;
 }
 
+int caca_proximo_filme(int i, CacaFilme *saida) {
+  const Slot *s = slotIdx(i);
+  int j, n = 0;
+  if (!s || !s->f) return -1;
+  for (j = 0; j < s->nf; j++) {
+    if (!caca_no_escopo(s->f[j].classe, s->i.escopo)) continue;
+    if (!s->f[j].visto) {
+      if (saida) *saida = s->f[j];
+      return n;
+    }
+    n++;
+  }
+  return -1;
+}
+
 int caca_achar(int tipo, long alvo, const char *lista) {
   char ch[96];
   int i;
@@ -989,7 +1111,7 @@ int caca_por_chave(const char *chave) {
 
 int caca_criar(int tipo, long alvo, const char *lista, const char *nome, const char *foto) {
   Slot *s;
-  int i = caca_achar(tipo, alvo, lista);
+  int i = caca_achar(tipo, alvo, lista), usouLocal = 0;
   if (i >= 0) return i;
   if (nSlots >= CACA_MAX || tipo <= CACA_NADA || tipo >= CACA_TIPO_N) return -1;
   s = &slots[nSlots];
@@ -1010,10 +1132,24 @@ int caca_criar(int tipo, long alvo, const char *lista, const char *nome, const c
       s->i.estado = CACA_PRONTA;
     }
   }
+  if (!s->f && tipo == CACA_TRILHA && s->i.lista[0]) {
+    const CqTrilha *tr = cqd_trilha_buscar(s->i.lista);
+    if (!tr && !strncmp(s->i.lista, "trilha:", 7)) tr = cqd_trilha_buscar(s->i.lista + 7);
+    if (tr && tr->n > 0) {
+      s->f = calloc((size_t)tr->n, sizeof *s->f);
+      if (s->f) {
+        s->nf = trilhaLocalFilmes(s->i.lista, s->f, tr->n, s->i.nome, sizeof s->i.nome);
+        if (s->nf > 0) { s->i.estado = CACA_PRONTA; usouLocal = 1; }
+        else { free(s->f); s->f = NULL; s->nf = 0; }
+      }
+    }
+  }
   nSlots++;
-  if (!s->f) pedirLista(s);
+  if (!s->f || (usouLocal && NV_REC_URL[0])) pedirLista(s);
+  if (s->f) { recalcular(s); verDesbloqueios(); }
   gravarCacas();
-  sujo = 1; recalcEm = 0; revisao++;
+  aplicarExtras();
+  sujo = 0; recalcEm = 0; extrasSujos = 0; revisao++;
   printf("[caca] comecou %s (%s)\n", s->chave, s->i.nome);
   return nSlots - 1;
 }
@@ -1026,16 +1162,26 @@ void caca_parar(int i) {
   nSlots--;
   memset(&slots[nSlots], 0, sizeof slots[0]);
   gravarCacas();
-  extrasSujos = 1; revisao++;
+  aplicarExtras();
+  extrasSujos = 0; revisao++;
 }
 
 void caca_alternar_escopo(int i, int bit) {
+  Slot *s;
   if (i < 0 || i >= nSlots) return;
-  slots[i].i.escopo ^= bit;
+  s = &slots[i];
+  s->i.escopo ^= bit;
   // Mudar o escopo nao e conquista: os degraus do escopo novo sao semeados.
-  slots[i].i.flags &= ~CACA_F_SEMEADA;
+  s->i.flags &= ~CACA_F_SEMEADA;
+  recalcular(s);
+  if (s->i.estado == CACA_PRONTA && s->i.total > 0 && s->i.resolvendo == 0) {
+    s->i.ganhos = conq_guardar(s->i.ganhos, s->i.degraus);
+    if ((s->i.degraus & CONQ_COMPLETA) && !s->completaEm) s->completaEm = (long long)time(NULL);
+    s->i.flags |= CACA_F_SEMEADA;
+  }
   gravarCacas();
-  sujo = 1; recalcEm = 0; revisao++;
+  aplicarExtras();
+  sujo = 0; recalcEm = 0; extrasSujos = 0; revisao++;
 }
 
 int caca_alternar(int i, int marca) {
@@ -1044,7 +1190,8 @@ int caca_alternar(int i, int marca) {
   if ((marca & CACA_F_PRIVADA) && slots[i].i.ganhos)
     postarConquista(&slots[i], conq_maior(slots[i].i.ganhos));
   gravarCacas();
-  extrasSujos = 1; revisao++;
+  aplicarExtras();
+  extrasSujos = 0; revisao++;
   return (slots[i].i.flags & marca) != 0;
 }
 
@@ -1101,6 +1248,13 @@ int caca_sugestoes(int *idx, int max) {
 }
 
 int caca_n_trilhas(void) {
+  if (nTrilhas == 0) {
+    memset(trilhas, 0, sizeof trilhas);
+    trilhas[0].tipo = CACA_TOP_TMDB;
+    snprintf(trilhas[0].nome, sizeof trilhas[0].nome, "%s", i18n("250 mais bem avaliados (TMDB)"));
+    nTrilhas = 1;
+    adicionarTrilhasBase(trilhas, &nTrilhas);
+  }
   if (!trilhasPedidas) {
     Job j;
     trilhasPedidas = 1;

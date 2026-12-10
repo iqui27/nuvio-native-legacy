@@ -165,7 +165,7 @@ static CatFileira fils[CAT_FIL_MAX];
 // Janelas do Sense continuam pertencendo à conta quando a Home oculta a fileira.
 // Os marcadores seguem os índices de itens e são escritos sob pubTrava.
 enum { ITEM_SENSE = 1, ITEM_OUTRA_FILEIRA = 2 };
-static unsigned char itensSense[CAT_MAX];
+static unsigned char itensSense[CAT_CAP_MAX];
 
 static int fileiraSense(const char *chave) {
   return !strncmp(chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1);
@@ -201,7 +201,7 @@ static int garantirEspaco(int quero) {
   CatItem *novo;
   int alvo;
   if (quero <= nAlocado) return 1;
-  if (quero > CAT_MAX) quero = CAT_MAX;
+  if (quero > CAT_CAP_MAX) quero = CAT_CAP_MAX;
   alvo = nAlocado ? nAlocado * 2 : 64;
   while (alvo < quero) alvo *= 2;
   novo = realloc(itens, sizeof(CatItem) * (size_t)alvo);
@@ -1156,7 +1156,9 @@ int cat_gravar_cache_se_sessao(const char *dirArte, const char *donoEsperado,
   // A copia custa um memcpy do catalogo (o mesmo de cada troca de bloco) e
   // tira a codificacao de dentro da trava. tests/catcachecorrida.sh.
   catTravar();
-  qtd = n; qf = nFils;
+  // A cauda manual e transitória e fica fora das fileiras; persisti-la faria o
+  // cache exceder o teto de leitura e invalidaria o retrato inteiro da rede.
+  qtd = n > CAT_MAX ? CAT_MAX : n; qf = nFils;
   copia = malloc(sizeof(CatItem) * (size_t)(qtd > 0 ? qtd : 1));
   copiaFils = malloc(sizeof(CatFileira) * (size_t)(qf > 0 ? qf : 1));
   if (!copia || !copiaFils) {
@@ -1336,7 +1338,7 @@ int cat_ler_cache(const char *dirArte) {
   fclose(f);
   // Fileiras do Farol so aparecem quando o compositor as reentrega na volta;
   // a copia do disco nunca e desenhada antes disso.
-  unsigned char marcas[CAT_MAX] = {0};
+  unsigned char marcas[CAT_CAP_MAX] = {0};
   int manter = 0;
   for (int r = 0; r < nLidas; r++) {
     int dinamica = fileiraDinamica(lidas[r].chave);
@@ -1391,7 +1393,7 @@ static int removerFileirasLocked(const char *chave, size_t prefixo) {
   static CatFileira manter[CAT_FIL_MAX];
   CatItem *novo = NULL;
   int m = 0, tiradas = 0;
-  unsigned char marcas[CAT_MAX] = {0};
+  unsigned char marcas[CAT_CAP_MAX] = {0};
   int limparOrfas = prefixo == sizeof CAT_PREFIXO_SENSE_USR - 1 && fileiraSense(chave);
   unsigned char mascara = ITEM_OUTRA_FILEIRA | (limparOrfas ? ITEM_SENSE : 0);
   for (int i = 0; i < n; i++) marcas[i] = itensSense[i] & mascara;
@@ -3125,31 +3127,61 @@ int cat_mesclar_listas(const CatItem *v, int qtd) {
   return novos;
 }
 
+// Vaga vazia que já não pertence a nenhuma janela. Ela pode ser reutilizada
+// sem deslocar índices; um item válido jamais é sacrificado por uma abertura.
+static int vagaVaziaForaFileiraLocked(void) {
+  int i, r;
+  for (i = n - 1; i >= 0; i--) {
+    int emFileira = 0;
+    if (!vagaExtra(&itens[i])) continue;
+    for (r = 0; r < nFils; r++)
+      if (i >= fils[r].ini && i < fils[r].ini + fils[r].n) { emFileira = 1; break; }
+    if (!emFileira) return i;
+  }
+  return -1;
+}
+
+// Como CAT_MAX segue sendo o teto de TODA publicação em lote, os índices a
+// partir dele só podem ser da cauda manual. Quando ela enche, a abertura é
+// recusada: nenhum item válido, de rede ou manual, é sacrificado.
+
 int cat_acrescentar(const CatItem *item) {
   CatItem *novo;
-  int novoN;
+  int novoN, destino, substituindo = 0;
   if (!item) return -1;
   // Mesma regra de cat_acrescentar_lote: `n` so com a trava.
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
-  if (n < 1 || n >= CAT_MAX) { pthread_mutex_unlock(&pubTrava); return -1; }
-  novoN = n + 1;
+  if (n < 1) { novoN = 1; destino = 0; }
+  else {
+    int vaga = vagaVaziaForaFileiraLocked();
+    if (vaga >= 0) {
+      novoN = n; destino = vaga; substituindo = 1;
+    } else if (n < CAT_CAP_MAX) {
+      novoN = n + 1; destino = n;
+    } else { pthread_mutex_unlock(&pubTrava); return -1; }
+  }
   novo = malloc(sizeof(CatItem) * (size_t)novoN);
   if (!novo) { pthread_mutex_unlock(&pubTrava); return -1; }
-  memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
-  memcpy(&novo[n], item, sizeof(CatItem));
+  if (n > 0) memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
+  memcpy(&novo[destino], item, sizeof(CatItem));
   aposentar(itens);
   __atomic_store_n(&itens, novo, __ATOMIC_RELEASE);
   nAlocado = novoN;
   pthread_mutex_lock(&epTrava);
   garantirFaixas(nAlocado);
+  if (substituindo && destino < nFaixas) {
+    epIni[destino] = epQtd[destino] = 0;
+    epVersaoSobe();
+  }
   pthread_mutex_unlock(&epTrava);
+  itensSense[destino] = 0;
   __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
   mudou();
-  if (novo[novoN - 1].poster[0]) arte_reserva_registrar(novo[novoN - 1].poster, novo[novoN - 1].imdb, 1);
-  if (novo[novoN - 1].backdrop[0]) arte_reserva_registrar(novo[novoN - 1].backdrop, novo[novoN - 1].imdb, 0);
+  if (item->poster[0]) arte_reserva_registrar(item->poster, item->imdb, 1);
+  if (item->backdrop[0]) arte_reserva_registrar(item->backdrop, item->imdb, 0);
   pthread_mutex_unlock(&pubTrava);
-  return novoN - 1;
+  return destino;
 }
 
 void cat_definir(const CatItem *lista, int qtd) {
@@ -3348,7 +3380,7 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
   // static (40 KB): so e usado depois de pubTrava, que serializa as chamadas.
   static CatFileira novas[CAT_FIL_MAX];
   CatItem *novo;
-  int r, cw = -1, cwIni = 0, cwN = 0, delta, novoN, nv = 0, nRegs;
+  int r, cw = -1, cwIni = 0, cwN = 0, delta, novoN, nv = 0, nRegs, baseN;
   double tTrava, tProg;
   // O disco e lido ANTES da trava (#203); a aplicacao e no bloco novo, antes
   // de ele ser publicado. Ver aplicarProgressoEm.
@@ -3361,17 +3393,22 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
     if (!strcmp(fils[r].chave, "continue_watching")) {
       cw = r; cwIni = fils[r].ini; cwN = fils[r].n; break;
     }
+  // A cauda manual não participa de fileiras nem pode deslocar a janela do
+  // CW. A cirurgia opera sobre o catálogo de rede (no máximo CAT_MAX); a cauda
+  // é descartada junto desta revisão e o detalhe a recria pela cópia se ainda
+  // estiver aberto.
+  baseN = n > CAT_MAX ? CAT_MAX : n;
   delta = qtd - cwN;
-  novoN = n + delta;
+  novoN = baseN + delta;
   if (novoN > CAT_MAX) { qtd -= novoN - CAT_MAX; delta = qtd - cwN; novoN = CAT_MAX; }
   if (novoN < 0) { pthread_mutex_unlock(&pubTrava); free(regs); return; }
   novo = malloc(sizeof(CatItem) * (size_t)(novoN > 0 ? novoN : 1));
   if (!novo) { pthread_mutex_unlock(&pubTrava); free(regs); return; }
   if (cwIni) memcpy(novo, itens, sizeof(CatItem) * (size_t)cwIni);
   if (qtd) memcpy(novo + cwIni, lista, sizeof(CatItem) * (size_t)qtd);
-  if (n - cwIni - cwN > 0)
+  if (baseN - cwIni - cwN > 0)
     memcpy(novo + cwIni + qtd, itens + cwIni + cwN,
-           sizeof(CatItem) * (size_t)(n - cwIni - cwN));
+           sizeof(CatItem) * (size_t)(baseN - cwIni - cwN));
   for (r = 0; r < nFils; r++) {
     CatFileira f = fils[r];
     if (r == cw) { f.n = qtd; }
@@ -3408,7 +3445,7 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
   memmove(itensSense + cwIni + qtd, itensSense + cwIni + cwN,
           (size_t)(novoN - cwIni - qtd));
   memset(itensSense + cwIni, 0, (size_t)qtd);
-  memset(itensSense + novoN, 0, (size_t)(CAT_MAX - novoN));
+  memset(itensSense + novoN, 0, (size_t)(CAT_CAP_MAX - novoN));
   memcpy(fils, novas, sizeof *novas * (size_t)nv);
   nFils = nv;
   // A REFACAO NAO TRAZ DE VOLTA O QUE FOI TIRADO. montarContinuar ja filtra,
