@@ -21,6 +21,7 @@
 #include "tex_cache.h"
 #include "gfx.h"
 #include "layout.h"
+#include "nv_tokens.h"
 #include "menu.h"
 #include "recomenda.h"
 #include "salvosintro.h"
@@ -2310,12 +2311,17 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     if (coberta) { coberta = 0; ultDesenho = 0; return; }
     // Passou pelo corte de cobertura: a pilula vai aparecer neste quadro.
     ultDesenho = agora;
-    // O MODAL ESCURECE A TELA DE TRAS (veu do mockup, 40% / solido 42%): a
-    // ilha crescida e a coisa na frente, a home fica atras.
+    // O MODAL ESCURECE A TELA DE TRAS (veu do mockup, 45% vidro / 42% solido):
+    // a captura 480x270 (<= 2 passadas) roda antes do veu e alimenta o morph.
+    GLuint blurFonte = 0;
     if (modalT > 0.0f || corpoT > 0.0f) {
       float k = modalT > corpoT ? modalT : corpoT;
       if (k > 1.0f) k = 1.0f;
-      gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, (ajustes_vidro() ? 0.40f : 0.42f) * k * A);
+      int vidro = ajustes_vidro();
+      if (vidro) blurFonte = gfx_modal_blur_obter();
+      unsigned veuTok = vidro ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
+      gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, GFX_TOK_A(veuTok) * k * A);
+      if (vidro) gfx_vidro_cobrir();
     }
     // Sombra caida, curta: separa a pilula de arte clara sem virar halo. No
     // modal ela cresce junto (e o tamanho dele + folga, nunca a tela).
@@ -2330,7 +2336,11 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       if(ajustes_vidro())gfx_vidro_miolo(R,raio,.045f,.047f,.058f,.80f,A);
       else gfx_cor(R,raio,.045f,.047f,.058f,.96f*A);
     } else if (repouso) gfx_chrome(R, raio, A);
-    else if (ajustes_vidro()) gfx_vidro_material(R, raio, fundo, A);
+    else if (ajustes_vidro()) {
+      GLuint ant = blurFonte ? gfx_vidro_fonte_fixa(blurFonte) : 0;
+      gfx_vidro_material(R, raio, fundo, A);
+      if (blurFonte) gfx_vidro_fonte_fixa(ant);
+    }
     else {
       // MATERIAL SOLIDO: a pilula em repouso tem de LER como pilula em paginas
       // escuras. Com 0,055 de cinza ela ficava igual ao fundo da pagina (0,051)
