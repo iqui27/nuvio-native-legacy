@@ -482,7 +482,12 @@ int main(void) {
     // mostra apenas as 20 mil mais recentes, sem fingir edicao/escrita segura.
     entrar("teto-b", 8);
     entrar("teto-a", 8);
+    e = ent("tt8899998", T0 + 99998);
+    confere("entrada nova depois de recarregar o teto e recusada", diario_adicionar(8, &e), -1);
+    confere("teto recarregado continua em 20 mil", diario_n(8), DIARIO_MAX);
     falharLeituraPrincipal = 1;
+    entrar("teto-b", 8);
+    entrar("teto-a", 8);
     confere("principal cheio fora esconde teto temporariamente", diario_n(8), 0);
     e = ent("tt8800000", T0 + 1000);
     e.origem = DIARIO_ORIG_TRAKT;

@@ -198,6 +198,34 @@ int main(void) {
     assert(diario_n(1) == n0 + 500 && diario_nuvem_pendentes(1) == pend0);
     assert(restaurarPend[1] == 0 && restaurarDesde[1] == 599);
   }
+  // Restore recusado por destino cheio/incerto nao pode avançar nem terminar:
+  // a mesma pagina fica pendente para uma nova tentativa.
+  {
+    static DiarioEntrada cheios[DIARIO_MAX];
+    Job j = {0};
+    int i;
+    diario_dono("restore-full-owner");
+    active = 1;
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    memset(restaurarPend, 0, sizeof restaurarPend);
+    memset(restaurarDesde, 0, sizeof restaurarDesde);
+    for (i = 0; i < DIARIO_MAX; i++) {
+      memset(&cheios[i], 0, sizeof cheios[i]);
+      snprintf(cheios[i].id, sizeof cheios[i].id, "tt66%05d", i);
+      cheios[i].tipo = DIARIO_FILME;
+      cheios[i].origem = DIARIO_ORIG_PLAYER;
+      cheios[i].quando = 1790000000LL + i;
+      cheios[i].hora = -1;
+    }
+    assert(diario_adicionar_lote(1, cheios, DIARIO_MAX) == DIARIO_MAX);
+    restaurarPend[1] = 1;
+    restaurarDesde[1] = 599;
+    j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_RESTAURAR; j.status = 200;
+    j.resp = "{\"itens\":[{\"chave\":\"ttcheio\",\"quando\":1790004000,\"atualizado\":700}],\"mais\":0,\"ate\":700}";
+    tratar(&j);
+    assert(restaurarPend[1] == 1 && restaurarDesde[1] == 599);
+    assert(!diario_por_titulo(1, "ttcheio", NULL, 0));
+  }
   printf("diarionuvem: ok\n");
   return 0;
 }

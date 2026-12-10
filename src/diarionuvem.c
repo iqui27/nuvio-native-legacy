@@ -578,12 +578,19 @@ static void tratar(Job *j) {
       esperarAte = agora + ESPERA_FALHA_S;
       printf("[diarionuvem] resposta invalida no pull\n");
     } else {
+      int aceitou = 1;
       if (n > 0) {
         cacheTitulosResposta(j->resp);
-        diario_adicionar_lote_nuvem(j->perfil, v, n, j->dono);
+        aceitou = diario_adicionar_lote_nuvem(j->perfil, v, n, j->dono) >= 0;
       }
-      printf("[diarionuvem] restaurou %d%s\n", n > 0 ? n : 0, mais ? " (continua)" : "");
-      if (mais && ate > restaurarDesde[j->perfil]) restaurarDesde[j->perfil] = ate;
+      printf("[diarionuvem] restaurou %d%s%s\n", n > 0 ? n : 0, mais ? " (continua)" : "",
+             aceitou ? "" : " (destino cheio/incerto)");
+      if (!aceitou) {
+        // Sem cursor novo: a mesma pagina precisa voltar ate caber com
+        // seguranca. Marcar como restaurado aqui perderia os itens recusados.
+        esperarAte = agora + ESPERA_FALHA_S;
+      }
+      else if (mais && ate > restaurarDesde[j->perfil]) restaurarDesde[j->perfil] = ate;
       else restaurarPend[j->perfil] = 0;
     }
   }

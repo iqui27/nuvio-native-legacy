@@ -1201,6 +1201,7 @@ static int acharEnt(Loja *L, const char *id, int t, int e, long long quando) {
 // Insere mantendo a ordem por data. Devolve o indice.
 static int inserirEnt(Loja *L, const Ent *x) {
   int i;
+  if (L->n >= DIARIO_MAX) return -1;
   if (L->n == L->cap) {
     int cap = L->cap ? L->cap * 2 : 256;
     Ent *v;
