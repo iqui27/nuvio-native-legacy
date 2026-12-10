@@ -11,13 +11,20 @@
 #include "avisos.h"
 #include "redesaude.h"
 #include "tex_cache.h"
+#include "modal21.h"
+#include "nv_tokens.h"
+#include "perfis.h"
+#include "sessao.h"
+#include "logcloud.h"
+#include "logexport.h"
+#include "celular.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
 #include "telefonecartao.h"
 #include "celbotao.h"
-#include "celular.h"
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,35 +43,15 @@
 // ARM (SDL_webOS.h: SDL_WEBOS_SCANCODE_RED 486, na mesma tabela de onde
 // layout.h tirou BACK=482 e BLUE=489). Nao esta em layout.h porque este arquivo
 // nao e dono dela.
-//
-// O que NAO foi conferido: se a tecla chega ao app no aparelho. O BACK precisou
-// de um hint proprio na criacao da janela (SDL_WEBOS_ACCESS_POLICY_KEYS_BACK);
-// para as coloridas nao existe hint equivalente. Se o vermelho nao abrir o
-// painel na TV da LG, a causa mais provavel e essa e nao o numero — e por isso
-// existe Ajustes > Sobre e ajuda > "Ver o registro na tela" (registro_abrir).
 #define REG_SCANCODE_VERMELHA 486
 
 // A MESMA tecla precisa existir sem controle de TV: no Mac nao ha vermelha, e
-// no Tizen a vermelha e traduzida pelo shell (keyCode 403 -> F9). F9 e nao uma
-// letra: o painel e roteado ANTES de todas as telas, e uma letra abriria o
-// painel no meio de quem estivesse digitando na busca.
+// no Tizen a vermelha e traduzida pelo shell (keyCode 403 -> F9).
 #define REG_TECLA_TECLADO SDLK_F9
 
-// Quantos bytes do FIM do arquivo sao lidos, e quantas linhas ficam guardadas.
-// O que interessa e sempre o fim. As linhas que nao cabem nas 200 ainda entram
-// nas CONTAGENS das areas ("Tudo 214"): o painel mostra 200 das ultimas N.
-//
-// REG_COL e 512 e nao a largura que CABE na tela: guardar a linha inteira e o
-// que permite ao ehFalha achar o "<<< SEM PERSISTENCIA" que vive no FIM da
-// linha de FPS, e ao detalhe mostrar a linha toda.
 #define REG_JANELA 40960
 #define REG_MAX    200
 #define REG_COL    512
-
-// AO VIVO (dono, 03/10): com o painel aberto o arquivo e relido a cada
-// segundo — so quando o tamanho mudou. Rolar para cima PAUSA (a lista para de
-// andar debaixo do foco) e conta as linhas novas; descer ate o fim volta a
-// seguir.
 #define REG_RELER_MS 1000u
 
 static int aberto;
@@ -72,10 +59,6 @@ static int aviso;
 static int legal; // 1: aviso curto; 2: leitura em Ajustes
 static int legalVisto;
 static int avisoDecidido;
-// A soltura do MESMO toque que abriu/fechou algo aqui. ARMADILHA JA PAGA NESTE
-// REPO: o KEYUP de um toque que fechou uma camada vaza para a tela de tras
-// (issue #8). Toda vez que este modulo age num KEYDOWN ele guarda a tecla e
-// engole o KEYUP. SYM E SCANCODE: as coloridas do webOS chegam por SCANCODE.
 static SDL_Keycode soltarSym;
 static int soltarScan = -1;
 static void engolirSoltura(const SDL_Event *e) {
@@ -83,17 +66,80 @@ static void engolirSoltura(const SDL_Event *e) {
   soltarScan = e->key.keysym.scancode;
 }
 
+// --- B4: PLATFORM LABEL RESOLVER ---------------------------------------------
+void registro_plataforma_rotulo(const char *host, const char *modelo,
+                                char *marca, size_t nMarca,
+                                char *os, size_t nOs) {
+  const char *h = host ? host : "";
+  const char *m = modelo ? modelo : "";
+  const char *defMarca =
+#if defined(NV_WEBOS)
+    "LG";
+#elif defined(NV_TPK) || defined(__EMSCRIPTEN__)
+    "Samsung";
+#elif defined(NV_ANDROID)
+    "Android TV";
+#elif defined(__APPLE__)
+    "macOS";
+#elif defined(_WIN32)
+    "Windows";
+#elif defined(NV_LINUX_DESKTOP) || defined(__linux__)
+    "Linux";
+#else
+    "Desktop";
+#endif
+  const char *defOs =
+#if defined(NV_WEBOS)
+    "webOS";
+#elif defined(NV_TPK) || defined(__EMSCRIPTEN__)
+    "Tizen";
+#elif defined(NV_ANDROID)
+    "Android";
+#elif defined(__APPLE__)
+    "macOS";
+#elif defined(_WIN32)
+    "Windows";
+#elif defined(NV_LINUX_DESKTOP) || defined(__linux__)
+    "Linux";
+#else
+    "SDL2";
+#endif
+
+  if (marca && nMarca) {
+    if (!strncmp(h, "webos-", 6)) snprintf(marca, nMarca, "LG");
+    else if (!strncmp(h, "tizen-", 6)) snprintf(marca, nMarca, "Samsung");
+    else if (!strncmp(h, "android-", 8))
+      snprintf(marca, nMarca, "%s", (m[0] && strcmp(m, "-")) ? "" : "Android TV");
+    else if (!strncmp(h, "linux-", 6)) snprintf(marca, nMarca, "Linux");
+    else if (!strncmp(h, "macos-", 6) || !strncmp(h, "darwin-", 7)) snprintf(marca, nMarca, "macOS");
+    else if (!strncmp(h, "windows-", 8) || !strncmp(h, "win32-", 6)) snprintf(marca, nMarca, "Windows");
+    else snprintf(marca, nMarca, "%s", defMarca);
+  }
+  if (os && nOs) {
+    if (!strncmp(h, "webos-", 6)) snprintf(os, nOs, "webOS %s", h + 6);
+    else if (!strncmp(h, "tizen-", 6)) snprintf(os, nOs, "Tizen %s", h + 6);
+    else if (!strncmp(h, "android-", 8)) snprintf(os, nOs, "Android %s", h + 8);
+    else if (!strncmp(h, "linux-", 6)) snprintf(os, nOs, "Linux %s", h + 6);
+    else if (!strncmp(h, "macos-", 6)) snprintf(os, nOs, "macOS %s", h + 6);
+    else if (!strncmp(h, "darwin-", 7)) snprintf(os, nOs, "macOS %s", h + 7);
+    else if (!strncmp(h, "windows-", 8)) snprintf(os, nOs, "Windows %s", h + 8);
+    else if (!strncmp(h, "win32-", 6)) snprintf(os, nOs, "Windows %s", h + 6);
+    else if (h[0] && strcmp(h, "-")) snprintf(os, nOs, "%s", h);
+    else snprintf(os, nOs, "%s", defOs);
+  }
+}
+
 // --- AS LINHAS ---------------------------------------------------------------
-// Areas: a etiqueta entre colchetes do printf ([rede], [video]...) agrupada em
-// cinco. Toda linha cai em exatamente uma (o que nao se reconhece vai para
-// Sistema), entao as contagens das cinco somam o "Tudo".
-enum { RG_TUDO = 0, RG_PROB, RG_VIDEO, RG_REDE, RG_FONTES, RG_IMAGENS, RG_SISTEMA, RG_N };
+enum { RG_TUDO = 0, RG_PLAYER, RG_REDE, RG_ERROS, RG_SISTEMA, RG_N };
+#define RG_PROB RG_ERROS
 typedef struct {
   char t[REG_COL];          // a linha inteira, com as URLs cortadas no host
   short msg;                // onde o texto comeca, depois de "[area] "
-  char area[24];            // "video", "quadros" (a linha FPS=), "" sem etiqueta
+  char area[24];            // "player", "net", "quadros", "" sem etiqueta
+  char hora[16];            // "HH:MM:SS"
+  char horaMs[24];          // "HH:MM:SS.mmm"
   unsigned char sev;        // 0 normal, 1 aviso, 2 erro
-  unsigned char grupo;      // RG_VIDEO..RG_SISTEMA
+  unsigned char grupo;      // RG_PLAYER..RG_SISTEMA
   unsigned char fps;        // linha FPS= de main.c
 } RegLinha;
 static RegLinha lin[REG_MAX];
@@ -109,8 +155,6 @@ static char cru[REG_JANELA + 1];
 
 const char *registro_arquivo(void) {
 #ifdef __EMSCRIPTEN__
-  // Nao ha arquivo util no navegador: o "sistema de arquivos" e MEMFS, morre a
-  // cada recarga, e o log ja esta no console. NULL faz main.c pular o freopen.
   return NULL;
 #else
   static char caminho[256];
@@ -120,8 +164,6 @@ const char *registro_arquivo(void) {
     resolvido = 1;
     if (env && env[0]) snprintf(caminho, sizeof caminho, "%s", env);
 #if defined(__APPLE__) || defined(NV_LINUX_DESKTOP)
-    // No Mac o log vai para o TERMINAL e continua assim. Para exercitar o
-    // painel na previa:  NUVIO_LOG=/tmp/nuvio.log bash tools/mac.sh
     else caminho[0] = 0;
 #elif defined(NV_ANDROID)
     else snprintf(caminho, sizeof caminho, "%s/nuvio.log",
@@ -138,10 +180,6 @@ const char *registro_arquivo(void) {
 #endif
 }
 
-// Corta a URL no HOST. Ver a nota de privacidade em registro.h: a chave do
-// debrid viaja no CAMINHO da URL, e este painel aparece na TV da sala. So
-// mascara quando o caminho tem 4 bytes ou mais (o tamanho de "/…" em UTF-8):
-// a substituicao nunca cresce a linha.
 static void mascarar(char *s) {
   char *p = s;
   while ((p = strstr(p, "://")) != NULL) {
@@ -157,8 +195,6 @@ static void mascarar(char *s) {
   }
 }
 
-// Corta lixo de UTF-8 no FIM: snprintf trunca por BYTE, e uma sequencia
-// invalida faz o SDL_ttf devolver linha VAZIA.
 static void aparaUtf8(char *s) {
   size_t n = strlen(s), i;
   unsigned char c;
@@ -172,15 +208,10 @@ static void aparaUtf8(char *s) {
   if ((int)(n - i + 1) < quer) s[i - 1] = 0;
 }
 
-// ERRO: o que o painel ja pintava de vermelho, sem mudar (heuristica, nao
-// classificacao: o C nao sabe qual printf era erro; "Homem de Ferro" sai
-// vermelho. Falso positivo custa uma linha colorida; falso negativo, o
-// defeito passar batido numa foto da tela).
 static int ehFalha(const char *s) {
   return strstr(s, "<<<") || strstr(s, "FALH") || strstr(s, "falh") ||
          strstr(s, "erro") || strstr(s, "Erro") || strstr(s, "ERRO");
 }
-// "HTTP 4xx" ou "HTTP 5xx" em qualquer ponto da linha; devolve o codigo.
 static int httpErro(const char *s) {
   const char *p = s;
   while ((p = strstr(p, "HTTP ")) != NULL) {
@@ -190,65 +221,79 @@ static int httpErro(const char *s) {
   }
   return 0;
 }
-// AVISO (ambar, decisao do dono de 03/10): o servidor ou a conexao reclamou,
-// mas o app seguiu. A lista e curta de proposito: cada palavra e uma que os
-// printf do app usam para isso.
 static int ehAviso(const char *s) {
   return strstr(s, "sem resposta") || strstr(s, "caiu") || strstr(s, "corte") ||
-         strstr(s, "nao se despediu") ||
-         strstr(s, "recusou") || httpErro(s);
+         strstr(s, "nao se despediu") || strstr(s, "recusou") ||
+         strstr(s, "descartad") || strstr(s, "recarregando") ||
+         strstr(s, "atras") || strstr(s, "WARN") || strstr(s, "warning") ||
+         httpErro(s);
 }
 
-static const char *const AREA_VIDEO[] = {
+static const char *const AREA_PLAYER[] = {
   "video", "player", "mkv", "mkvass", "legenda", "legendas", "ass", "serieaud",
   "posplay", "pg", "seekr", "trailer", "4k", "vazao", "proxy-ts", "livetv",
   "livetv-diag", "xtream", "xtepg", "stalker", "epg", "guia", "faixas", NULL };
 static const char *const AREA_REDE[] = {
-  "rede", "addons", "sync", "avisos", "trakt", "simkl", "recomenda", "nuvem",
+  "net", "rede", "addons", "sync", "avisos", "trakt", "simkl", "recomenda", "nuvem",
   "atualizacao", "noticia", "noticias", "tmdb", "sessao", "login", "celular",
-  "telemetria", "diagnostico", NULL };
-static const char *const AREA_FONTES[] = {
-  "fonte", "voltafonte", "fontecache", "fontes", "debrid", "desc", "p2p",
-  "streams", "extras", NULL };
-static const char *const AREA_IMAGENS[] = {
-  "tex", "tex-trace", "tex-nitidez", "arte", "poster", "webp", "jpeg", "gif",
-  "hero", "cor", "desfoque", "logo", NULL };
+  "telemetria", "diagnostico", "fonte", "voltafonte", "fontecache", "fontes",
+  "debrid", "desc", "p2p", "streams", "extras", "tex", "tex-trace", "tex-nitidez",
+  "arte", "poster", "webp", "jpeg", "gif", "hero", "cor", "desfoque", "logo", NULL };
 static int naLista(const char *const *l, const char *a) {
   for (; *l; l++) if (!strcmp(*l, a)) return 1;
   return 0;
 }
 static int grupoDe(const char *a) {
-  if (naLista(AREA_VIDEO, a)) return RG_VIDEO;
+  if (naLista(AREA_PLAYER, a)) return RG_PLAYER;
   if (naLista(AREA_REDE, a)) return RG_REDE;
-  if (naLista(AREA_FONTES, a)) return RG_FONTES;
-  if (naLista(AREA_IMAGENS, a)) return RG_IMAGENS;
   return RG_SISTEMA;
 }
 
-// Etiqueta, gravidade e area de uma linha ja mascarada.
+static int ehDigito(char c) { return c >= '0' && c <= '9'; }
+
 static void classificar(RegLinha *L) {
-  const char *s = L->t;
+  const char *s = L->t, *cur = s;
   L->msg = 0; L->area[0] = 0; L->fps = 0;
-  if (s[0] == '[') {
-    const char *f = strchr(s, ']');
-    if (f && f - s - 1 > 0 && f - s - 1 < (long)sizeof L->area) {
-      memcpy(L->area, s + 1, (size_t)(f - s - 1));
-      L->area[f - s - 1] = 0;
+  L->hora[0] = 0; L->horaMs[0] = 0;
+  // Optional leading HH:MM:SS or HH:MM:SS.mmm timestamp before [module].
+  if (ehDigito(cur[0]) && ehDigito(cur[1]) && cur[2] == ':' &&
+      ehDigito(cur[3]) && ehDigito(cur[4]) && cur[5] == ':' &&
+      ehDigito(cur[6]) && ehDigito(cur[7])) {
+    size_t tl = 8;
+    if (cur[8] == '.' && ehDigito(cur[9])) {
+      tl = 9;
+      while (ehDigito(cur[tl]) && tl < 12) tl++;
+    }
+    snprintf(L->hora, sizeof L->hora, "%.8s", cur);
+    snprintf(L->horaMs, sizeof L->horaMs, "%.*s", (int)tl, cur);
+    cur += tl;
+    while (*cur == ' ') cur++;
+    L->msg = (short)(cur - s);
+  }
+  if (cur[0] == '[') {
+    const char *f = strchr(cur, ']');
+    if (f && f - cur - 1 > 0 && f - cur - 1 < (long)sizeof L->area) {
+      memcpy(L->area, cur + 1, (size_t)(f - cur - 1));
+      L->area[f - cur - 1] = 0;
       f++;
       while (*f == ' ') f++;
       L->msg = (short)(f - s);
     }
-  } else if (!strncmp(s, "FPS=", 4)) {
+  } else if (!strncmp(cur, "FPS=", 4)) {
     snprintf(L->area, sizeof L->area, "quadros");
     L->fps = 1;
+  }
+  if (!L->hora[0]) {
+    time_t tt = time(NULL);
+    struct tm tmv;
+    localtime_r(&tt, &tmv);
+    snprintf(L->hora, sizeof L->hora, "%02d:%02d:%02d", tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+    snprintf(L->horaMs, sizeof L->horaMs, "%s", L->hora);
   }
   L->sev = ehFalha(s) ? 2 : ehAviso(s) ? 1 : 0;
   L->grupo = (unsigned char)(L->fps ? RG_SISTEMA : grupoDe(L->area));
 }
 
-// Quebra o bloco lido em linhas e guarda as ultimas REG_MAX. `parcial` = a
-// primeira linha pode estar cortada no meio (o arquivo foi lido do fim) e e
-// descartada — meia linha de log confunde mais do que ajuda.
 static void fatiar(char *texto, int parcial) {
   static char *ptr[REG_JANELA / 2];
   int n = 0, i, k;
@@ -279,16 +324,13 @@ static void fatiar(char *texto, int parcial) {
     mascarar(L->t);
     classificar(L);
     cont[L->grupo]++;
-    if (L->sev) { cont[RG_PROB]++; if (L->sev == 2) nErros++; else nAvisos++; }
+    if (L->sev) { cont[RG_ERROS]++; if (L->sev == 2) nErros++; else nAvisos++; }
   }
   nLin = n - k;
   cont[RG_TUDO] = nLidas;
 }
 
 #ifdef __EMSCRIPTEN__
-// As linhas que o shell (tools/tizen-shell.html) guarda em texto puro, a mesma
-// lista que alimenta o painel DOM. -1 = a lista nem existe (shell antigo), 0 =
-// existe e esta vazia: o painel tem frases diferentes para cada um.
 EM_JS(int, nv_registro_js, (char *dst, int tam, int *total), {
   try {
     var a = (typeof window !== "undefined") ? window.__nvLinhas : null;
@@ -303,7 +345,6 @@ EM_JS(int, nv_registro_js, (char *dst, int tam, int *total), {
 });
 #endif
 
-// Tamanho atual da fonte (bytes do arquivo, ou linhas no wasm); -1 sem fonte.
 static long marcaAtual(void) {
 #ifdef __EMSCRIPTEN__
   int total = 0;
@@ -318,8 +359,12 @@ static long marcaAtual(void) {
 }
 
 #ifdef REGISTRO_TESTE
-static const char *regTesteTexto;   // linhas fixas do harness (tests/registro_shot.c)
+static const char *regTesteTexto;
 static int regTesteSemFonte;
+static const char *regTesteQrUrl;
+static char regTestePausaHora[16];
+static char regTesteRelogio[16];
+static char regTesteInicial[8];
 #endif
 
 static void carregar(void) {
@@ -364,18 +409,34 @@ static void carregar(void) {
 }
 
 // --- O ESTADO DO PAINEL ------------------------------------------------------
+enum { RG_ZONA_FILTROS = 0, RG_ZONA_ACOES = 1, RG_ZONA_LISTA = 2 };
+enum { RG_ACAO_PAUSA = 0, RG_ACAO_ENVIAR = 1, RG_ACAO_QR = 2, RG_ACAO_N = 3 };
+
 static int area;            // RG_* da aba
-static int segEd;           // escolhendo a area (o segmentado no acento)
-static int pausado;         // ↑ pausou: a lista nao anda
-static int foco = -1;       // linha em foco (indice em vis), pausado
-static int detalhe;         // a linha em foco aberta por inteiro
-static int focoEnviar;      // foco no "Enviar agora" do inspetor
+static int zona;            // RG_ZONA_*
+static int acaoFoco;        // RG_ACAO_*
+static int erroFoco;        // S08: 0 = Tentar de novo, 1 = Fechar
+static int pausado;         // 1 = pausado (S07)
+static int foco = -1;       // linha selecionada (indice em vis)
+static int detalhe;         // legado para registro_shot
 static int novas;           // linhas que chegaram desde a pausa
 static long marcaPausa;
-static int focoEtapa;       // Sistema com rastro de etapas: a etapa em foco
+static char pausadoHora[16];
+static int focoEtapa;       // Tizen 4/5 [etapa]
 
-// A lista filtrada: indice em lin e se e linha de CONTEXTO (apagada, na aba
-// Problemas: a linha de antes de cada problema).
+// S09 Folha (overlay sobre Tela do log)
+static int envFolha;        // 1 = aberta
+static int envFolhaFase;    // 0 = confirmar ("Agora nao" / "Enviar registro"), 1 = andamento/resultado
+static int envFolhaFoco;    // 0 = Agora nao (seguro), 1 = Enviar registro
+
+// S10 Folha (B2: overlay desenhada ACIMA do painel do log)
+static int qrFolha;         // 1 = aberta
+static int qrFolhaFoco;     // 0 = Concluido, 1 = Tentar de novo (em falha)
+static int qrFolhaNuvem;    // 1 = upload nuvem iniciado
+
+// Contadores de ordem Z para verificacao automatizada de B2
+static int rgZOrdemSeq, rgZPainel, rgZQr, rgZEnviar;
+
 static int vis[REG_MAX * 2];
 static unsigned char visCtx[REG_MAX * 2];
 static int nVis;
@@ -384,6 +445,10 @@ static ToqueRolagem toqueRegistro, toqueEtapas, toqueAreas;
 static float toqueRegistroOffset, toqueEtapasOffset, toqueAreasOffset;
 static ToqueRolagem *toqueRegAtiva;
 #endif
+
+static int etapasN(void);   // registro_ilha.inc
+static int maxAreasVis(void) { return etapasN() > 0 ? RG_N : RG_SISTEMA; }
+
 static void filtrar(void) {
 #ifdef NV_TOUCH_UI
   toquerol_limpar(&toqueRegistro); toquerol_limpar(&toqueEtapas);
@@ -393,38 +458,59 @@ static void filtrar(void) {
   for (i = 0; i < nLin; i++) {
     const RegLinha *L = &lin[i];
     if (area == RG_TUDO) { vis[nVis] = i; visCtx[nVis++] = 0; continue; }
-    if (area == RG_PROB) {
-      if (!L->sev) continue;
-      if (i > 0 && !lin[i - 1].sev && !lin[i - 1].fps && (!nVis || vis[nVis - 1] != i - 1)) {
-        vis[nVis] = i - 1; visCtx[nVis++] = 1;
-      }
-      vis[nVis] = i; visCtx[nVis++] = 0;
+    if (area == RG_ERROS) {
+      if (L->sev) { vis[nVis] = i; visCtx[nVis++] = 0; }
       continue;
     }
     if (L->grupo == area) { vis[nVis] = i; visCtx[nVis++] = 0; }
   }
 }
 
+static int escolherLinhaPadrao(void) {
+  int i;
+  if (nVis <= 0) return -1;
+  for (i = nVis - 1; i >= 0; i--) if (lin[vis[i]].sev) return i;
+  return nVis - 1;
+}
+
 static void recarregar(void) {
   carregar();
   filtrar();
-  if (foco >= nVis) foco = nVis - 1;
+  if (foco < 0 || foco >= nVis) foco = escolherLinhaPadrao();
+}
+
+static void atualizarHoraPausa(void) {
+#ifdef REGISTRO_TESTE
+  if (regTestePausaHora[0]) { snprintf(pausadoHora, sizeof pausadoHora, "%s", regTestePausaHora); return; }
+#endif
+  if (nVis > 0 && lin[vis[nVis - 1]].hora[0]) {
+    snprintf(pausadoHora, sizeof pausadoHora, "%s", lin[vis[nVis - 1]].hora);
+    return;
+  }
+  time_t tt = time(NULL);
+  struct tm tmv;
+  localtime_r(&tt, &tmv);
+  snprintf(pausadoHora, sizeof pausadoHora, "%02d:%02d:%02d", tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
 }
 
 static void pausar(int focoEm) {
   pausado = 1;
   novas = 0;
   marcaPausa = marcaLida;
-  foco = focoEm < 0 ? 0 : focoEm >= nVis ? nVis - 1 : focoEm;
-  detalhe = 1;
+  atualizarHoraPausa();
+  if (nVis > 0) foco = focoEm < 0 ? 0 : focoEm >= nVis ? nVis - 1 : focoEm;
+  else foco = -1;
 }
+
 static void seguir(void) {
 #ifdef NV_TOUCH_UI
   toquerol_limpar(&toqueRegistro);
 #endif
-  pausado = 0; foco = -1; detalhe = 0; novas = 0;
+  pausado = 0; pausadoHora[0] = 0; novas = 0;
   recarregar();
+  foco = escolherLinhaPadrao();
 }
+
 #ifdef NV_TOUCH_UI
 static int toqueRegistroRolar(const PonteiroRolagem *e) {
   if (e->fase == PONT_ROL_INICIO) {
@@ -432,7 +518,7 @@ static int toqueRegistroRolar(const PonteiroRolagem *e) {
     if (telefoneui_ativo() && toquerol_evento(&toqueAreas, e)) { toqueRegAtiva = &toqueAreas; return 1; }
     if (toquerol_evento(&toqueEtapas, e)) toqueRegAtiva = &toqueEtapas;
     else if (toquerol_evento(&toqueRegistro, e)) toqueRegAtiva = &toqueRegistro;
-    if (toqueRegAtiva) { pausado = 1; marcaPausa = marcaLida; return 1; }
+    if (toqueRegAtiva) { pausado = 1; marcaPausa = marcaLida; atualizarHoraPausa(); return 1; }
     return 0;
   }
   return toqueRegAtiva ? toquerol_evento(toqueRegAtiva, e) : 0;
@@ -440,19 +526,49 @@ static int toqueRegistroRolar(const PonteiroRolagem *e) {
 static void toqueRegLinha(int i, int b) {
   (void)b;
   if (i < 0 || i >= nVis) return;
-  pausar(i); detalhe = 0; segEd = focoEnviar = 0;
+  pausar(i); zona = RG_ZONA_LISTA;
 }
 static void toqueRegArea(int i, int b) {
   (void)b;
-  if (i < 0 || i >= RG_N) return;
-  area = i; segEd = 1; focoEnviar = 0; seguir();
+  if (i < 0 || i >= maxAreasVis()) return;
+  area = i; zona = RG_ZONA_FILTROS; seguir();
 }
-static void toqueRegSeguir(int a, int b) { (void)a; (void)b; seguir(); }
-static void toqueRegEnviar(int a, int b) { (void)a; (void)b; segEd = 0; focoEnviar = 1; }
-static void toqueRegEtapa(int a, int b) { (void)b; focoEtapa = a; segEd = focoEnviar = 0; }
+static void toqueRegSeguir(int a, int b) { (void)a; (void)b; if (pausado) seguir(); else pausar(foco); }
+static void toqueRegEtapa(int a, int b) { (void)b; focoEtapa = a; zona = RG_ZONA_LISTA; }
 #endif
 
-// Chamado por quadro com o painel aberto: rele ao vivo, ou conta as novas.
+static void fecharQrFolha(void) {
+  if (!qrFolha) return;
+  qrFolha = 0;
+  qrFolhaFoco = 0;
+  qrFolhaNuvem = 0;
+  celb_fechar_dono(CELB_LOG);
+  logcloud_esquecer();
+}
+
+static void abrirQrFolha(void) {
+  envFolha = 0;
+  qrFolha = 1;
+  qrFolhaFoco = 0;
+  qrFolhaNuvem = 0;
+#ifdef REGISTRO_TESTE
+  if (regTesteQrUrl && regTesteQrUrl[0]) return;
+#endif
+  if (!celb_abrir_embutido(CELB_LOG, i18n("Baixar via QR"))) {
+    qrFolhaNuvem = 1;
+    logcloud_enviar();
+  }
+}
+
+static void fecharPainel(void) {
+  aberto = 0;
+  semFonte = 0;
+  envFolha = 0;
+  fecharQrFolha();
+}
+
+static void envMedir(void); // registro_envio.inc
+
 static void passoAoVivo(void) {
   Uint32 agora = SDL_GetTicks();
   long m;
@@ -465,7 +581,6 @@ static void passoAoVivo(void) {
   m = marcaAtual();
   if (m == marcaLida) return;
   if (!pausado) { recarregar(); return; }
-  // Pausado: conta as linhas que chegaram depois da pausa, sem mexer na lista.
 #ifdef __EMSCRIPTEN__
   novas = (int)(m - marcaPausa);
 #else
@@ -487,18 +602,32 @@ static void passoAoVivo(void) {
 }
 
 int registro_aberto(void) { return aberto; }
+int registro_qr_aberto(void) { return aberto && qrFolha; }
+int registro_enviar_folha_aberta(void) { return aberto && envFolha; }
 
 static void abrir(void) {
 #ifdef NV_TOUCH_UI
   toquerol_limpar(&toqueAreas); toqueAreasOffset = 0;
 #endif
   aberto = 1;
-  area = RG_TUDO; segEd = 0; pausado = 0; foco = -1; detalhe = 0; focoEnviar = 0;
-  novas = 0; focoEtapa = 0;
-  fflush(stdout);   // o que este fio ja imprimiu entra no arquivo antes da leitura
+  area = RG_TUDO;
+  zona = RG_ZONA_ACOES;
+  acaoFoco = RG_ACAO_PAUSA;
+  erroFoco = 0;
+  pausado = 0;
+  pausadoHora[0] = 0;
+  foco = -1;
+  detalhe = 0;
+  novas = 0;
+  focoEtapa = 0;
+  envFolha = 0;
+  envFolhaFase = 0;
+  envFolhaFoco = 0;
+  fecharQrFolha();
+  fflush(stdout);
   recarregar();
 }
-// "NOVO" na linha de Ajustes ate a primeira abertura (a marca e um arquivo).
+
 static int jaAberto = -1;
 int registro_ja_aberto(void) {
   if (jaAberto < 0) { char *s = dados_ler("registro-aberto.txt"); jaAberto = s != NULL; free(s); }
@@ -513,8 +642,6 @@ void registro_abrir(void) {
 static void fecharAviso(void) {
   if (!aviso) return;
   aviso = 0;
-  // Grava DEPOIS de ter sido visto: se o app morrer com o cartao na tela, a
-  // pessoa ve o aviso de novo. Sem pasta gravavel e no-op e o aviso volta.
   dados_gravar("aviso-log.txt", "1\n");
 }
 
@@ -542,22 +669,22 @@ void registro_aviso_legal(void) {
 static int ehAlternar(const SDL_Event *e) {
   if (e->key.repeat) return 0;
   if (e->key.keysym.sym == REG_TECLA_TECLADO) return 1;
-  // A AZUL (489) fica de fora de proposito: e o atalho do perfil em app.c.
   if (e->key.keysym.scancode == REG_SCANCODE_VERMELHA) return 1;
   return 0;
 }
 
 static int ehOk(SDL_Keycode k) { return k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE; }
 
-static int etapasN(void);   // registro_ilha.inc
 static int temEtapas(void) { return area == RG_SISTEMA && etapasN() > 0; }
 
 static void trocarArea(int d) {
+  int maxA = maxAreasVis();
   int a = area + d;
-  if (a < 0 || a >= RG_N) return;
+  if (a < 0 || a >= maxA) return;
   area = a; focoEtapa = 0;
-  if (pausado) { pausado = 0; foco = -1; detalhe = 0; }
+  if (pausado) { pausado = 0; pausadoHora[0] = 0; }
   filtrar();
+  foco = escolherLinhaPadrao();
 }
 
 int registro_envio_aberto(void);
@@ -567,9 +694,9 @@ int registro_evento(const SDL_Event *e) {
 #ifdef NV_TOUCH_UI
   if (toquerol_navegacao(e)) {
     if (toquerol_livre(&toqueRegistro) && nVis > 0) {
-      foco = (int)(toqueRegistroOffset / 32.0f);
+      foco = (int)(toqueRegistroOffset / 48.0f);
       if (foco >= nVis) foco = nVis - 1;
-      segEd = 0;
+      zona = RG_ZONA_LISTA;
     }
     toquerol_limpar(&toqueRegistro); toquerol_limpar(&toqueEtapas); toquerol_limpar(&toqueAreas);
   }
@@ -592,15 +719,14 @@ int registro_evento(const SDL_Event *e) {
   }
 
   if (e->type == SDL_KEYDOWN && ehAlternar(e)) {
-    fecharAviso();   // quem faz o gesto nao precisa mais do aviso que o ensina
-    if (aberto) aberto = 0;
+    fecharAviso();
+    if (aberto) fecharPainel();
     else abrir();
     engolirSoltura(e);
     return 1;
   }
 
   if (!aberto && aviso) {
-    // CARTAO, nao tela: QUALQUER tecla o dispensa, e a tecla morre aqui.
     if (e->type == SDL_KEYDOWN) { fecharAviso(); engolirSoltura(e); return 1; }
     return ehTecla;
   }
@@ -610,62 +736,187 @@ int registro_evento(const SDL_Event *e) {
   // Daqui para baixo o painel e MODAL: nenhuma tecla chega a tela de tras.
   if (e->type == SDL_KEYDOWN) {
     SDL_Keycode k = e->key.keysym.sym;
-    if (nv_tecla_voltar(e)) { aberto = 0; engolirSoltura(e); return 1; }
-    // AZUL (489 no controle da TV, F10 no teclado): cartao de download do
-    // registro (Matis94). So existe com a chave Diagnostics QR ligada; e um
-    // cartao sobre o painel, entao vale em qualquer estado dele.
+
+    // S10 Folha ("Baixar via QR") acima do painel do log (B2).
+    if (qrFolha) {
+      int falhouNuvem = qrFolhaNuvem && logcloud_estado() == LOGCLOUD_FALHOU;
+      if (nv_tecla_voltar(e)) {
+        fecharQrFolha();
+        engolirSoltura(e);
+        return 1;
+      }
+      if (k == SDLK_RIGHT && !qrFolhaNuvem && celb_embutido(CELB_LOG) && !e->key.repeat) {
+        qrFolhaNuvem = 1;
+        logcloud_enviar();
+        return 1;
+      }
+      if (falhouNuvem && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+        qrFolhaFoco = !qrFolhaFoco;
+        return 1;
+      }
+      if (ehOk(k) && !e->key.repeat) {
+        if (falhouNuvem && qrFolhaFoco == 1) {
+          logcloud_enviar();
+        } else {
+          fecharQrFolha();
+        }
+        engolirSoltura(e);
+        return 1;
+      }
+      return 1;
+    }
+
+    // S09 Folha ("Enviar registro") sobre a Tela do log.
+    if (envFolha) {
+      if (nv_tecla_voltar(e)) {
+        envFolha = 0;
+        engolirSoltura(e);
+        return 1;
+      }
+      if (envFolhaFase == 0) {
+        if (k == SDLK_LEFT || k == SDLK_RIGHT) { envFolhaFoco = !envFolhaFoco; return 1; }
+        if (ehOk(k) && !e->key.repeat) {
+          if (envFolhaFoco == 0) {
+            envFolha = 0;
+          } else {
+            envFolhaFase = 1;
+            envFolhaFoco = 0;
+            envMedir();
+            avisos_enviar_registro_atual();
+          }
+          engolirSoltura(e);
+        }
+        return 1;
+      }
+      {
+        AvisosEnvio env;
+        avisos_envio_info(&env);
+        int podeTentar = env.estado == 3 &&
+                         env.motivo != AVISOS_ENVIO_OFFLINE &&
+                         env.motivo != AVISOS_ENVIO_INDISPONIVEL;
+        if (podeTentar && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+          envFolhaFoco = !envFolhaFoco;
+          return 1;
+        }
+        if (ehOk(k) && !e->key.repeat) {
+          if (podeTentar && envFolhaFoco == 0) {
+            envMedir();
+            avisos_enviar_registro_atual();
+          } else {
+            envFolha = 0;
+          }
+          engolirSoltura(e);
+        }
+        return 1;
+      }
+    }
+
+    if (nv_tecla_voltar(e)) { fecharPainel(); engolirSoltura(e); return 1; }
+
+    // Atalho Azul / F10 abre S10 acima do painel (B2).
     if (ajustes_diagnostics_qr() &&
         ((int)e->key.keysym.scancode == NV_SCANCODE_BLUE || k == SDLK_F10)) {
-      celb_abrir(CELB_LOG, i18n("Baixar registro"));
+      abrirQrFolha();
       engolirSoltura(e);
       return 1;
     }
+
+    // S08: erro de leitura do arquivo de log.
     if (semFonte || !nLin) {
-      if (ehOk(k)) { recarregar(); engolirSoltura(e); }
-      return 1;
-    }
-    if (focoEnviar) {
-      if (k == SDLK_LEFT || k == SDLK_UP) { focoEnviar = 0; segEd = 1; }
-      else if (ehOk(k)) {
-        aberto = 0;
-        registro_envio_abrir();
+      if (k == SDLK_LEFT || k == SDLK_RIGHT) { erroFoco = !erroFoco; return 1; }
+      if (ehOk(k) && !e->key.repeat) {
+        if (erroFoco == 0) {
+          recarregar();
+          if (!semFonte && nLin) {
+            zona = RG_ZONA_ACOES;
+            acaoFoco = RG_ACAO_PAUSA;
+          }
+        } else {
+          fecharPainel();
+        }
         engolirSoltura(e);
       }
       return 1;
     }
-    if (segEd) {
-      if (k == SDLK_LEFT) trocarArea(-1);
+
+    // Zona 0: Barra de filtros segmentada.
+    if (zona == RG_ZONA_FILTROS) {
+      int maxA = maxAreasVis();
+      if (k == SDLK_LEFT) { trocarArea(-1); }
       else if (k == SDLK_RIGHT) {
-        if (area == RG_N - 1) { segEd = 0; focoEnviar = 1; }
-        else trocarArea(1);
+        if (area < maxA - 1) trocarArea(1);
+        else { zona = RG_ZONA_ACOES; acaoFoco = RG_ACAO_PAUSA; }
+      } else if (k == SDLK_DOWN || ehOk(k)) {
+        if (temEtapas()) { zona = RG_ZONA_LISTA; }
+        else if (nVis > 0) { zona = RG_ZONA_LISTA; if (foco < 0) foco = escolherLinhaPadrao(); }
+        if (ehOk(k)) engolirSoltura(e);
       }
-      else if (ehOk(k) || k == SDLK_DOWN) { segEd = 0; engolirSoltura(e); }
       return 1;
     }
+
+    // Zona 1: Botoes da barra (Pausar/Retomar, Enviar, Baixar via QR).
+    if (zona == RG_ZONA_ACOES) {
+      if (k == SDLK_LEFT) {
+        if (acaoFoco > 0) acaoFoco--;
+        else zona = RG_ZONA_FILTROS;
+      } else if (k == SDLK_RIGHT) {
+        if (acaoFoco < RG_ACAO_N - 1) acaoFoco++;
+      } else if (k == SDLK_DOWN) {
+        if (nVis > 0 || temEtapas()) {
+          zona = RG_ZONA_LISTA;
+          if (foco < 0 && nVis > 0) foco = escolherLinhaPadrao();
+        }
+      } else if (ehOk(k) && !e->key.repeat) {
+        if (acaoFoco == RG_ACAO_PAUSA) {
+          if (pausado) seguir();
+          else pausar(foco >= 0 ? foco : nVis - 1);
+        } else if (acaoFoco == RG_ACAO_ENVIAR) {
+          envFolha = 1;
+          envFolhaFase = 0;
+          envFolhaFoco = 0;
+        } else if (acaoFoco == RG_ACAO_QR) {
+          abrirQrFolha();
+        }
+        engolirSoltura(e);
+      }
+      return 1;
+    }
+
+    // Tizen 4/5: lista de etapas.
     if (temEtapas()) {
       int n = etapasN();
-      if (k == SDLK_UP) { if (focoEtapa > 0) focoEtapa--; else segEd = 1; }
+      if (k == SDLK_UP) { if (focoEtapa > 0) focoEtapa--; else zona = RG_ZONA_FILTROS; }
       else if (k == SDLK_DOWN) { if (focoEtapa < n - 1) focoEtapa++; }
-      else if (k == SDLK_LEFT) { segEd = 1; trocarArea(-1); }
-      else if (k == SDLK_RIGHT) focoEnviar = 1;
+      else if (k == SDLK_LEFT) { zona = RG_ZONA_FILTROS; trocarArea(-1); }
+      else if (k == SDLK_RIGHT) { zona = RG_ZONA_ACOES; acaoFoco = RG_ACAO_ENVIAR; }
       return 1;
     }
-    if (!pausado) {
-      if (k == SDLK_UP || ehOk(k)) { if (nVis) pausar(nVis - 1); if (ehOk(k)) engolirSoltura(e); }
-      else if (k == SDLK_LEFT) { segEd = 1; trocarArea(-1); }
-      else if (k == SDLK_RIGHT) {
-        if (area == RG_N - 1) focoEnviar = 1;
-        else { segEd = 1; trocarArea(1); }
+
+    // Zona 2: Lista de linhas do log.
+    if (k == SDLK_UP) {
+      if (foco > 0) {
+        if (!pausado) pausar(foco);
+        foco--;
+      } else {
+        zona = RG_ZONA_FILTROS;
       }
-      return 1;
+    } else if (k == SDLK_DOWN) {
+      if (foco < nVis - 1) foco++;
+      else if (pausado) seguir();
+    } else if (k == SDLK_LEFT || k == SDLK_PAGEUP) {
+      if (!pausado && nVis) pausar(foco >= 0 ? foco : nVis - 1);
+      foco -= 10;
+      if (foco < 0) foco = 0;
+    } else if (k == SDLK_RIGHT || k == SDLK_PAGEDOWN) {
+      if (foco < nVis - 1) {
+        foco += 10;
+        if (foco >= nVis) foco = nVis - 1;
+      }
+    } else if (ehOk(k) && !e->key.repeat) {
+      if (pausado) seguir();
+      else if (nVis) pausar(foco >= 0 ? foco : nVis - 1);
+      engolirSoltura(e);
     }
-    // Pausado: ↑ ↓ andam de linha, ← → de pagina, OK abre/fecha o detalhe, e
-    // descer alem da ultima volta a seguir o fim.
-    if (k == SDLK_UP) { if (foco > 0) foco--; else { segEd = 1; } }
-    else if (k == SDLK_DOWN) { if (foco < nVis - 1) foco++; else seguir(); }
-    else if (k == SDLK_LEFT || k == SDLK_PAGEUP) { foco -= 16; if (foco < 0) foco = 0; }
-    else if (k == SDLK_RIGHT || k == SDLK_PAGEDOWN) { foco += 16; if (foco >= nVis) seguir(); }
-    else if (ehOk(k)) { detalhe = !detalhe; engolirSoltura(e); }
     return 1;
   }
   return ehTecla;
@@ -674,26 +925,37 @@ int registro_evento(const SDL_Event *e) {
 #include "registro_ilha.inc"
 #include "registro_envio.inc"
 
-// Leitura legal com as mesmas pecas de texto longo do painel de registro.
+// S12: Aviso legal (840 px Pergunta sobre a tela).
 static void legalPonteiro(int a, int b) { (void)a; (void)b; }
 static void desenhaLegal(void) {
+  const char *titulo = legal == 1
+    ? "As fontes são sua responsabilidade"
+    : "Aviso legal";
   const char *texto = legal == 1
-    ? "Nuvio Legacy é um player: addons e listas são de terceiros e você é responsável pelo que adiciona.\nAjustes › Sobre e ajuda › Aviso legal."
+    ? "O Nuvio não hospeda nem fornece conteúdo. Você escolhe e executa as fontes que adiciona, e é responsável por usá-las legalmente."
     : "Nuvio Legacy é apenas um player. Não hospeda, armazena, indexa, envia nem distribui conteúdo.\nNão vem com fontes: tudo que toca vem de addons, listas, servidores e contas de terceiros que você escolhe.\nVocê é responsável pelo que adiciona e assiste e por ter direito de acesso onde mora.\nO projeto não controla, recomenda nem verifica addons, listas ou serviços e não fornece links para conteúdo sem licença.\nAvisos de direitos autorais devem ir a quem hospeda o conteúdo.\nNão é afiliado ao Stremio, ao Nuvio oficial, a serviços de streaming ou debrid, nem a fabricantes de TV.";
-  float w = fminf(1500, NV_VTELA_W - 96), x = (NV_VTELA_W - w) * 0.5f;
-  float h = rgBlocoAltura(TXT_AJ_TEXTO, texto, w - 88, 30, 24) + 200;
-  float y = (NV_VTELA_H - h) * 0.5f, by, bw;
-  TxtLinha titulo = rgT(TXT_LOG_T34, "Aviso legal");
-  rgIlha((GfxRect){ x, y, w, h }, 36, 1, 0.055f, 0.059f, 0.071f);
-  txt_desenhar(titulo, x + 44, y + 36);
-  rgBloco(TXT_AJ_TEXTO, texto, x + 44, y + 96, w - 88, 30, 0.85f, 24);
-  by = y + h - 84;
-  bw = rgBotao("OK", NULL, x + 44, by, 1, 1);
-  ponteiro_alvo(x + 44, by, bw, 56, legalPonteiro, NULL, 0, 0);
+  float textW = MODAL21_PERGUNTA_W - 88.0f;
+  float bodyH = txt_bloco(TXT_PAPEL_BODY, texto, 0, 0, 0, 0, -4000, textW, 28.0f, 0.0f, 24);
+  float h = legal == 1 ? 314.0f : fminf(NV_TELA_H - 96.0f, fmaxf(314.0f, 224.0f + bodyH));
+  GfxRect r = modal21_p5_destino_pergunta(h);
+  float pad = 44.0f;
+  float bx = r.x + pad;
+  float by = r.y + r.h - pad - MODAL21_BOTAO_H;
+  float bw;
+
+  rgTelaVeu();
+  rgFolhaCard(r, (float)NV_R_PANEL_LG, 1.0f);
+  rgRelogioAvatar(r.x + r.w - pad, r.y + pad + 18.0f, 1.0f);
+  { TxtLinha t = txt_linha_corta(TXT_PAPEL_TITLE, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, r.w - pad * 2.0f - 170.0f);
+    txt_desenhar_alpha(t, bx, r.y + pad, 1.0f); }
+  txt_bloco(TXT_PAPEL_BODY, texto, GFX_TOK_BYTES(NV_C_GLASS_FG_66),
+            bx, r.y + 104.0f, textW, 28.0f, GFX_TOK_A(NV_C_GLASS_FG_66), legal == 1 ? 4 : 20);
+  bw = modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
+                     "Entendi", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
+  ponteiro_alvo(bx, by, bw, MODAL21_BOTAO_H, legalPonteiro, NULL, 0, 0);
 }
 
 static void registro_desenharCorpo_(void);
-// Camada ampliada (escala.h): o corpo desenha na tela virtual.
 void registro_desenhar(void) {
   ESCALA_INI();
   registro_desenharCorpo_();
@@ -704,12 +966,7 @@ static void registro_desenharCorpo_(void) {
   toqueRegistro.offset = toqueEtapas.offset = toqueAreas.offset = NULL;
 #endif
   if (!aberto && !aviso && !legal) return;
-  // RECORTE DESLIGADO ANTES DE DESENHAR: se uma tela esquecer o recorte ligado,
-  // o unico sintoma seria o painel de DIAGNOSTICO nao aparecer.
   gfx_sem_recorte();
-  // PONTEIRO (#99): o aviso e um cartao que qualquer tecla dispensa — camada
-  // sem alvos, o clique e o OK (registro_evento o fecha) e nao vaza para a
-  // tela de tras. O painel aberto ja e camada em app.c.
   if (legal) { ponteiro_camada(); desenhaLegal(); return; }
   if (!aberto && aviso) ponteiro_camada();
   if (aberto) { passoAoVivo(); desenhaPainel(); }
@@ -717,12 +974,27 @@ static void registro_desenharCorpo_(void) {
 }
 
 #ifdef REGISTRO_TESTE
-void registro_teste_texto(const char *t) { regTesteTexto = t; regTesteSemFonte = 0; }
+void registro_teste_texto(const char *t) { regTesteTexto = t; regTesteSemFonte = 0; semFonte = 0; }
 void registro_teste_sem_fonte(int s) { regTesteSemFonte = s; }
 void registro_teste_estado(int a, int ed, int pausa, int focoLinha, int det, int nov) {
-  area = a; segEd = ed; focoEnviar = 0; focoEtapa = 0; filtrar();
-  if (pausa) { pausado = 1; foco = focoLinha < 0 ? nVis + focoLinha : focoLinha; detalhe = det; novas = nov; }
-  else { pausado = 0; foco = -1; detalhe = 0; novas = 0; }
+  area = a;
+  zona = ed ? RG_ZONA_FILTROS : RG_ZONA_ACOES;
+  acaoFoco = RG_ACAO_PAUSA;
+  focoEtapa = 0;
+  detalhe = det;
+  filtrar();
+  if (pausa) {
+    pausado = 1;
+    foco = focoLinha < 0 ? nVis + focoLinha : focoLinha;
+    if (foco < 0 || foco >= nVis) foco = escolherLinhaPadrao();
+    novas = nov;
+    atualizarHoraPausa();
+  } else {
+    pausado = 0;
+    pausadoHora[0] = 0;
+    foco = escolherLinhaPadrao();
+    novas = 0;
+  }
 }
 int registro_teste_achar(const char *trecho, int ultima) {
   int i, r = -1;
@@ -731,4 +1003,50 @@ int registro_teste_achar(const char *trecho, int ultima) {
 }
 void registro_teste_aviso(int a) { aviso = a; }
 void registro_teste_foco_etapa(int f) { focoEtapa = f; }
+void registro_teste_qr_url(const char *u) { regTesteQrUrl = u; }
+void registro_teste_pausa_hora(const char *h) {
+  snprintf(regTestePausaHora, sizeof regTestePausaHora, "%s", h ? h : "");
+  if (pausado && regTestePausaHora[0])
+    snprintf(pausadoHora, sizeof pausadoHora, "%s", regTestePausaHora);
+}
+void registro_teste_relogio(const char *hhmm, const char *inicial) {
+  snprintf(regTesteRelogio, sizeof regTesteRelogio, "%s", hhmm ? hhmm : "");
+  snprintf(regTesteInicial, sizeof regTesteInicial, "%s", inicial ? inicial : "");
+}
+void registro_teste_abrir_s09(void) {
+  if (!aberto) abrir();
+  fecharQrFolha();
+  envFolha = 1; envFolhaFase = 0; envFolhaFoco = 0;
+}
+void registro_teste_abrir_s10(void) {
+  if (!aberto) abrir();
+  envFolha = 0;
+  abrirQrFolha();
+}
+void registro_teste_z_ordem(int *zPainel, int *zQr, int *zEnviar) {
+  if (zPainel) *zPainel = rgZPainel;
+  if (zQr) *zQr = rgZQr;
+  if (zEnviar) *zEnviar = rgZEnviar;
+}
+void registro_teste_estado_foco(int *z, int *a, int *ef, int *qf) {
+  if (z) *z = zona;
+  if (a) *a = acaoFoco;
+  if (ef) *ef = envFolhaFoco;
+  if (qf) *qf = qrFolhaFoco;
+}
+void registro_teste_info(int *outArea, int *outPausado, int *outErroFoco,
+                         int *outNVis, int *outEnvFase, int *outFoco,
+                         int *outCont, int maxCont) {
+  if (outArea) *outArea = area;
+  if (outPausado) *outPausado = pausado;
+  if (outErroFoco) *outErroFoco = erroFoco;
+  if (outNVis) *outNVis = nVis;
+  if (outEnvFase) *outEnvFase = envFolhaFase;
+  if (outFoco) *outFoco = foco;
+  if (outCont && maxCont > 0) {
+    int n = maxCont < RG_N ? maxCont : RG_N;
+    for (int i = 0; i < n; i++) outCont[i] = cont[i];
+  }
+}
+int registro_teste_aviso_ativo(void) { return aviso; }
 #endif
