@@ -154,7 +154,7 @@ static float muralLuzTempo;
 #define PS_PIN_MAX       8
 #define PS_PIN_LEN       4
 #define PS_TECLA        96.0f
-#define PS_TECLA_H      82.0f
+#define PS_TECLA_H      80.0f
 #define PS_TECLA_GAP    NV_SP_BUTTONS
 #define PS_TECLA_COLS       3
 #define PS_TECLA_LINS       4
@@ -1698,9 +1698,6 @@ static void desenhaPin(Uint32 agora) {
     }
   }
 
-  float ar, ag, ab;
-  ajustes_acento(&ar, &ag, &ab);
-  unsigned tintaAcento = ajustes_tinta_sobre_acento();
   float teclaW = fminf(PS_TECLA, (w - 2 * NV_SP_ITEMS - 2 * PS_TECLA_GAP) / 3);
   float x = cx - (3 * teclaW + 2 * PS_TECLA_GAP) * 0.5f;
   for (int i = 0; i < PS_TECLA_COLS * PS_TECLA_LINS; i++) {
@@ -1711,20 +1708,19 @@ static void desenhaPin(Uint32 agora) {
                   teclaW, PS_TECLA_H };
     if (f) { r.x += pinBorda.x; r.y += pinBordaY.x; }
     float op = a * (verificando ? 0.35f : 1.0f);
-    if (f) {
-      if (!verificando) perfis_ui_brilho(r, NV_R_TILE, NV_BLUR_CAPSULE, NV_SP_FLOW00_CAPTION, op);
-      gfx_cor(r, (float)NV_R_TILE / r.h, ar, ag, ab, op);
-    }
-    else perfis_ui_cor(r, NV_R_TILE, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY, op);
+    perfis_ui_cor(r, NV_R_TILE,
+                  f ? NV_C_OSK_FOCUS_PAPER : (ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY), op);
+    // Fusao: visual Material da #1032; guardas funcionais do fluxo00 — sem alvo
+    // de ponteiro quando nao ha digito (pinDe < 0) nem durante a transformacao.
     if (pinDe >= 0 && !verificando && !preparando && !gfx_transformado())
       ponteiro_alvo(r.x, r.y, r.w, r.h, pinFocar, NULL, i, pinDe);
     if (i == PS_PIN_APAGAR) {
       const float lado = NV_TXT_SECTION_SIZE;
       perfis_ui_icone((GfxRect){ r.x + (r.w - lado) * 0.5f, r.y + (r.h - lado) * 0.5f, lado, lado },
-                       "aj_delete", NV_C_GLASS_FG, op);
+                       "aj_delete", f ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG, op);
     } else {
-      TxtLinha rot = txt_linha_bruta(TXT_M6_NUM, teclas[i],
-                                     GFX_RGB_BYTES(f ? tintaAcento : (NV_C_GLASS_FG >> 8)), 255);
+      TxtLinha rot = txt_linha_bruta(f ? TXT_PAPEL_OSK_GLYPH_FOCUS : TXT_PAPEL_OSK_GLYPH, teclas[i],
+                                     GFX_TOK_BYTES(f ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG), 255);
       perfis_ui_texto(rot, r, op);
     }
   }
