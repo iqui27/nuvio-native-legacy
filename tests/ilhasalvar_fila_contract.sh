@@ -18,6 +18,9 @@ comp_salvar=$(sed -n '/case COMP_CMD_SALVAR:/,/case COMP_CMD_PEDIR_SALA:/p' src/
 printf '%s\n' "$comp_salvar" | rg -q 'ilhasalvar_perguntar\(c, entrar\)'
 printf '%s\n' "$comp_salvar" | rg -q 'ilhasalvar_aviso\(c, entrar\)'
 printf '%s\n' "$comp_salvar" | rg -q 'player_toast_ex'
+rg -q 'ilhasalvar_perguntar\(&ci, entrar\)' src/amigoperfil.c
+rg -q 'ilhasalvar_remoto_fila\(&ci, entrar\)' src/amigoperfil.c
+rg -q 'ilhasalvar_aviso\(&ci, entrar\)' src/amigoperfil.c
 rg -q 'ilhasalvar_remoto_fila\(ci, intencao\)' src/ctxmenu.c
 rg -q 'ilhasalvar_remoto_fila\(ci, 1\)' src/avisos.c
 
