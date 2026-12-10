@@ -1296,17 +1296,22 @@ typedef struct {
   char video[4096];
   int exigeCab;
 } LegExtras;
+static pthread_mutex_t legTrava = PTHREAD_MUTEX_INITIALIZER;
 static LegExtras legExt;
 static int (*legServidor)(const char *, Legenda *, int, char *, size_t);
-void addons_legendas_servidor(int (*resolver)(const char *, Legenda *, int, char *, size_t)) {
+static int (*legServidorUrl)(const char *);
+void addons_legendas_servidor(int (*resolver)(const char *, Legenda *, int, char *, size_t),
+                              int (*ehSessaoUrl)(const char *)) {
+  pthread_mutex_lock(&legTrava);
   legServidor = resolver;
+  legServidorUrl = resolver ? ehSessaoUrl : NULL;
+  pthread_mutex_unlock(&legTrava);
 }
 // A busca com extras soma resultados a lista anterior ao terminar.
 static int legManter;
 // Hash ja medido, para a mesma fonte nao ir de novo ao CDN a cada busca.
 static char hashDeUrl[4096], hashMedido[20];
 static unsigned long long hashTam;
-static pthread_mutex_t legTrava = PTHREAD_MUTEX_INITIALIZER;
 
 int addons_n_legendas(void) {
   int n;
@@ -1855,9 +1860,11 @@ static void *buscarLegendas(void *u) {
     snprintf(B.tipo, sizeof B.tipo, "%s", legTipo);
     B.geracao = legGeracao; B.sessao = legSessao;
     B.manter = legManter;
+    int (*srv)(const char *, Legenda *, int, char *, size_t) = legServidor;
+    int (*srvUrl)(const char *) = legServidorUrl;
     pthread_mutex_unlock(&legTrava);
     // Server URLs must not enter the addon hash/extras path.
-    if (!legServidor) prepararExtras(&B);
+    if (!srv) prepararExtras(&B);
     episodioPedido(B.id, &B.temporada, &B.episodio);
     B.nGrupos = gruposIdioma(B.grupos);
     for (i = 0; i < B.nGrupos; i++) {
@@ -1866,10 +1873,11 @@ static void *buscarLegendas(void *u) {
     }
     LegExtras selected;
     pthread_mutex_lock(&legTrava); selected = legExt; pthread_mutex_unlock(&legTrava);
-    Legenda *server = legServidor && !strcmp(selected.id, B.id) && selected.video[0]
-      ? calloc(LEG_MAX, sizeof *server) : NULL;
+    int ehSrvUrl = srv && !strcmp(selected.id, B.id) && selected.video[0] &&
+                   (!srvUrl || srvUrl(selected.video));
+    Legenda *server = ehSrvUrl ? calloc(LEG_MAX, sizeof *server) : NULL;
     char serverId[64] = "";
-    int ns = server ? legServidor(selected.video, server, LEG_MAX, serverId, sizeof serverId) : -1;
+    int ns = server ? srv(selected.video, server, LEG_MAX, serverId, sizeof serverId) : -1;
     if (ns >= 0) {
       B.extras[0] = 0;
       if (serverId[0]) snprintf(B.id, sizeof B.id, "%s", serverId);
@@ -1883,7 +1891,7 @@ static void *buscarLegendas(void *u) {
       B.manter = 1;
     }
     free(server);
-    if (legServidor && ns < 0 && !jfid_e(B.id)) prepararExtras(&B);
+    if (srv && ns < 0 && !jfid_e(B.id)) prepararExtras(&B);
     B.origens = B.id[0] && !jfid_e(B.id) ? capturarPedidos(B.sessao, &B.nLotes, NULL) : NULL;
     B.lotes = calloc((size_t)(B.nLotes > 0 ? B.nLotes : 1), sizeof *B.lotes);
     if (!B.lotes) printf("[legendas] candidatos: memoria indisponivel\n");
@@ -2629,8 +2637,13 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
   snprintf(novo.hash, sizeof novo.hash, "%s", hash ? hash : "");
   snprintf(novo.video, sizeof novo.video, "%s", urlVideo ? urlVideo : "");
   novo.exigeCab = exigeCabecalhos != 0;
-  int servidor = legServidor && novo.video[0] &&
-                 (jfid_e(id) || (novo.exigeCab && !novo.arquivo[0] && !novo.tamanho && !novo.hash[0]));
+  int (*srv)(const char *, Legenda *, int, char *, size_t);
+  int (*srvUrl)(const char *);
+  pthread_mutex_lock(&legTrava);
+  srv = legServidor;
+  srvUrl = legServidorUrl;
+  pthread_mutex_unlock(&legTrava);
+  int servidor = srv && srvUrl && novo.video[0] && srvUrl(novo.video);
   // Nada que um addon possa usar: o pedido sem extras ja e o que esta feito.
   if (!servidor && !novo.arquivo[0] && !novo.tamanho && !novo.hash[0] &&
       !legextras_url_remota(novo.video)) return;
