@@ -69,12 +69,12 @@ with tempfile.TemporaryDirectory() as d:
     falhas += r.returncode
 
 # 2. The row on the .tpk: three values, its own saved key, both old keys read.
-tpk = re.search(r'#ifdef NV_TPK\nstatic const char \*V_DTS_SAIDA\[\] = \{([^}]*)\};\n#define N_DTS_SAIDA 3\n#else\n'
-                r'static const char \*V_DTS_SAIDA\[\] = \{([^}]*)\};\n#define N_DTS_SAIDA 3', src)
+tpk = re.search(r'#ifdef NV_TPK\nstatic const char \*V_DTS_SAIDA\[\] = \{([^}]*)\};\n#define N_DTS_SAIDA 3\n#else\n(?://[^\n]*\n)?'
+                r'static const char \*V_DTS_SAIDA\[\] = \{([^}]*)\};\n#define N_DTS_SAIDA 4', src)
 confere(tpk is not None and tpk.group(1).strip() == '"Desligado", "5.1 (Dolby Digital)", "Estéreo (AAC)"',
         '.tpk values: Desligado / 5.1 (Dolby Digital) / Estereo (AAC)')
-confere(tpk is not None and tpk.group(2).strip() == '"Original", "Estéreo (AAC)", "5.1 (Dolby Digital)"',
-        'LG values: Original / Estereo (AAC) / 5.1 (Dolby Digital)')
+confere(tpk is not None and tpk.group(2).strip() == '"Original", "Estéreo (AAC)", "5.1 (Dolby Digital)", "Desligado"',
+        'LG values: Original / Estereo (AAC) / 5.1 (Dolby Digital) / Desligado')
 confere(re.search(r'#ifdef NV_TPK\n  "dtsTpkLocal",[^\n]*\n#else\n  "dtsLgLocal",[^\n]*\n#endif', src) is not None,
         '.tpk saves the row as dtsTpkLocal, LG as dtsLgLocal')
 confere('if (!viuDtsTpk && dtsSaidaAntiga >= 0) valor[AJ_DTS_AC3] = dtsSaidaAntiga == 1 ? 2 : 1;' in src,

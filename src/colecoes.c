@@ -117,9 +117,9 @@ static unsigned long long assinatura(void) {
 // continuar vazio — mostrar o pacote ali seria mostrar as colecoes de outro.
 static char dirPacote[600];
 static int semConta;
+static int contaFresca;
 static int contaAplicada;
 static int contaPerfil = -1;
-static int contaFresca;
 extern int perfis_ativo(void) __attribute__((weak));
 static void localiza(char *value,size_t cap,const char *dir) {
   if(!value[0]||strstr(value,"://")||value[0]=='/')return;
@@ -309,6 +309,15 @@ void col_pastas_fixacao_trancado(int perfil, const char *id, const ColFolder **c
     if (mesmoPerfil && !p->extra && !*conta) *conta = p;
     if (p->extra && !*kit) *kit = p;
   }
+}
+
+int col_titulo_conta_existe_trancado(const char *titulo) {
+  if (!titulo || !titulo[0]) return 0;
+  for (int i = 0; i < count; i++) {
+    const ColFolder *p = &PASTA(i);
+    if (!p->extra && !strcmp(p->title, titulo)) return 1;
+  }
+  return 0;
 }
 
 // deKit < 0 mantem a busca por ID de col_copiar_pasta().
@@ -1263,8 +1272,8 @@ static int definirJson(const char *json, int fresco) {
   free(antigas);
   semConta = nConta == 0;
   contaAplicada = 1;
-  contaPerfil = perfis_ativo ? perfis_ativo() : 1;
   contaFresca = fresco;
+  contaPerfil = perfis_ativo ? perfis_ativo() : 1;
   { char *copia = strdup(original);
     if (copia) { free(ultimoJson); ultimoJson = copia; } }
   ultimoComConta = nConta > 0;
@@ -1337,8 +1346,8 @@ void col_esquecer_perfil(void) {
   ultimoJson = NULL;
   ultimoComConta = 0;
   contaAplicada = 0;
-  contaPerfil = -1;
   contaFresca = 0;
+  contaPerfil = -1;
   count = 0;
   semConta = 1;
   aplicarExtras();
