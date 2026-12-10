@@ -293,13 +293,6 @@ NOVAS = {
     "Uloženo", "Uložené", "Shranjeno", "Mentve", "Išsaugota",
     "Sačuvano", "Sačuvano", "Запазена", "Αποθηκευμένη", "Tersimpan",
     "Đã lưu", "保存済み", "已保存", "已儲存", "محفوظة"],
-  "Todos %s": [
-    "All %s", "Toate %s", "Усі %s", "Все %s", "Tous %s",
-    "Alle %s", "Todos %s", "Tutti %s", "Alle %s", "Wszystkie %s",
-    "Tümü %s", "Todos %s", "Alla %s", "Alle %s", "Alle %s",
-    "Vše %s", "Všetky %s", "Vsi %s", "Mind %s", "Visi %s",
-    "Svi %s", "Svi %s", "Всички %s", "Όλα %s", "Semua %s",
-    "Tất cả %s", "すべて %s", "全部 %s", "全部 %s", "الكل %s"],
   "Todos os canais": [
     "All channels", "Toate canalele", "Усі канали", "Все каналы", "Toutes les chaînes",
     "Alle Sender", "Todos los canales", "Tutti i canali", "Alle zenders", "Wszystkie kanały",
@@ -362,6 +355,8 @@ NOVAS = {
   "faltam %ld min": ["%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left"],
   # F05 L1 · cópia da folha Opções alinhada à jI4gr (dono, 10/12); tradução no merge.
   "Programação exibida": ["Schedule shown", "Program afișat", "Показана програма", "Показанная программа", "Programme affiché", "Angezeigtes Programm", "Programación mostrada", "Programmazione mostrata", "Getoond programma", "Wyświetlany program", "Gösterilen yayın akışı", "Programação mostrada", "Visad tablå", "Vist program", "Vist program", "Zobrazený program", "Zobrazený program", "Prikazan spored", "Megjelenített műsor", "Rodoma programa", "Prikazani raspored", "Prikazani raspored", "Показана програма", "Πρόγραμμα που εμφανίζεται", "Jadwal yang ditampilkan", "Lịch phát hiển thị", "表示する番組表", "显示的节目单", "顯示的節目表", "الجدول المعروض"],
+  # F05 L1 · cópia da folha Opções alinhada à jI4gr (dono, 10/12); tradução no merge.
+  "Todos os %s": ["All %s", "Toate %s", "Усі %s", "Все %s", "Tous %s", "Alle %s", "Todos %s", "Tutti %s", "Alle %s", "Wszystkie %s", "Tümü %s", "Todos %s", "Alla %s", "Alle %s", "Alle %s", "Vše %s", "Všetky %s", "Vsi %s", "Mind %s", "Visi %s", "Svi %s", "Svi %s", "Всички %s", "Όλα %s", "Semua %s", "Tất cả %s", "すべて %s", "全部 %s", "全部 %s", "الكل %s"],
 }
 
 def esc(s):

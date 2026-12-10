@@ -455,7 +455,7 @@ static void gd_favoritos(GfxRect d){
   gd_icone("aj_star",d.x+GD_PAD,d.y+90,22,NV_C_EO_TEXT_MUTED);
   gd_tx(GD_BODYL,i18n("Favoritos"),NV_C_EO_TEXT,d.x+GD_PAD+36,d.y+88,160);
   float cx=d.x+GD_PAD+147;
-  char todos[48];snprintf(todos,sizeof todos,i18n("Todos %s"),gd_int(gv_total_n));
+  char todos[48];snprintf(todos,sizeof todos,i18n("Todos os %s"),gd_int(gv_total_n));
   float tw=38+gd_larg(GD_BODYL,todos)+12;
   float lim=d.x+d.w-GD_PAD-tw-16;
   for(int i=0;i<gv_npins;i++){
@@ -476,13 +476,14 @@ static void gd_favoritos(GfxRect d){
     ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,1400+i,0);
     cx+=w+14;
   }
-  /* «Todos N»: abre a biblioteca lateral. */
+  /* «Todos os N»: abre a biblioteca lateral. */
   GfxRect t={d.x+d.w-GD_PAD-tw,d.y+81,tw,40};
   int f=gv_zone==1&&gv_pin==gv_npins&&!gv_overlay()&&!gd_doca_opcoes_sem_input();
   if(f)plrui_pilula_foco(gv_foco_folha(t),1);
   unsigned ink=f?gd_tinta_foco():NV_C_EO_TEXT;
-  gd_icone("aj_chevron-right",t.x+12,t.y+11,18,f?ink:NV_C_GLASS_FG_88);
-  gd_tx(GD_BODYL,todos,ink,t.x+38,t.y+7,tw-40);
+  /* Texto e depois o chevron, como em eg21Y: «Todos os 24 ›». */
+  float txw=gd_tx(GD_BODYL,todos,ink,t.x+12,t.y+7,tw-40);
+  gd_icone("aj_chevron-right",t.x+12+txw+8,t.y+11,18,f?ink:NV_C_GLASS_FG_88);
   ponteiro_alvo(t.x,t.y,t.w,t.h,point_focus,point_activate,1406,0);
 }
 /* Faixa dentro da dock (Smart Pin ou erro de fonte), 72 px, raio 20. */
