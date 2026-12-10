@@ -31,6 +31,11 @@
 // Bit so de memoria: entrada mudou e ainda nao subiu ao cofre.
 #define F_NUVEM 0x8000
 
+// Particao de memoria/disco: entradas criadas enquanto o principal esta ilegivel
+// ficam na lateral. As duas particoes sao disjuntas; nunca ha copia espelho.
+#define FONTE_PRINCIPAL 0
+#define FONTE_LATERAL   1
+
 typedef struct {
   long long quando;
   int  tit;
@@ -38,6 +43,7 @@ typedef struct {
   short t, e, hora;
   unsigned short flags, tags;
   unsigned char nota, com, origem;
+  unsigned char fonte;             // FONTE_*; nao entra no formato textual
 } Ent;
 
 typedef struct {
@@ -65,12 +71,19 @@ typedef struct {
   DelEnt *del; int nDel, capDel, delSujo;
   int agSujo;
   int sujo; long long sujoDesde;
-  int legadoMigrado;               // gravou do diario-p<N> unico; falta apagar a copia
   int bloqueado;                   // arquivo incerto/corrompido: nunca sobrescrever
+  int novoBloqueado;               // lateral incerta: preservar sem regravar
+  int temNovo;                     // lateral existe e precisa ser regravada mesmo vazia
+  int dedupePend;                  // gemea lateral so pode sair depois do principal confirmar
   unsigned geracao;
   int nuvem;                       // DIARIO_NUVEM_*
   int consentPendente;
 } Loja;
+
+static int fonteBloqueada(const Loja *L, const Ent *x) {
+  if (!L || !x) return 1;
+  return x->fonte == FONTE_LATERAL ? L->novoBloqueado : L->bloqueado;
+}
 
 typedef struct { int perfil, ev, temE; DiarioEntrada e; } Evento;
 
@@ -172,8 +185,20 @@ int diario_nota_da_reacao(int r) {
   return r == 1 ? 8 : r == 0 ? 5 : r == -1 ? 2 : 0;
 }
 
+static int diario_id_linha_valido(const char *id) {
+  size_t i, n;
+  if (!id || !id[0]) return 0;
+  n = strlen(id);
+  if (n >= DIARIO_ID_MAX) return 0;
+  for (i = 0; i < n; i++)
+    if ((unsigned char)id[i] < 32 || (unsigned char)id[i] == 127) return 0;
+  return 1;
+}
+
 size_t diario_linha(const DiarioEntrada *e, char *dst, size_t tam) {
-  int n = snprintf(dst, tam, "%s\t%c\t%c\t%d\t%d\t%lld\t%d\t%d\t%u\t%u\t%u\t%u\t%d\t%06x\t%d\t%d\n",
+  int n;
+  if (!e || !diario_id_linha_valido(e->id)) return 0;
+  n = snprintf(dst, tam, "%s\t%c\t%c\t%d\t%d\t%lld\t%d\t%d\t%u\t%u\t%u\t%u\t%d\t%06x\t%d\t%d\n",
                    e->id, e->tipo ? e->tipo : DIARIO_FILME, e->origem ? e->origem : DIARIO_ORIG_MANUAL,
                    e->temporada, e->episodio, e->quando, e->seg, e->hora,
                    (unsigned)e->nota10, (unsigned)e->comPerfis,
@@ -182,27 +207,93 @@ size_t diario_linha(const DiarioEntrada *e, char *dst, size_t tam) {
   return (n > 0 && (size_t)n < tam) ? (size_t)n : 0;
 }
 
+static int campoDecimal(const char *s, size_t n, long long *out) {
+  unsigned long long v = 0, lim = 9223372036854775807ULL;
+  int neg = 0;
+  size_t i = 0;
+  if (!n || !out) return 0;
+  if (s[0] == '-') {
+    neg = 1; i = 1; lim++;
+    if (i == n) return 0;
+  }
+  if (n - i > 19) return 0;
+  for (; i < n; i++) {
+    unsigned d;
+    if (s[i] < '0' || s[i] > '9') return 0;
+    d = (unsigned)(s[i] - '0');
+    if (v > (lim - d) / 10) return 0;
+    v = v * 10 + d;
+  }
+  if (neg) {
+    if (v == lim) *out = (-9223372036854775807LL - 1);
+    else *out = -(long long)v;
+  } else *out = (long long)v;
+  return 1;
+}
+
+static int campoHexa(const char *s, size_t n, unsigned *out) {
+  unsigned v = 0;
+  size_t i;
+  if (!n || n > 8 || !out) return 0;
+  for (i = 0; i < n; i++) {
+    unsigned d;
+    if (s[i] >= '0' && s[i] <= '9') d = (unsigned)(s[i] - '0');
+    else if (s[i] >= 'a' && s[i] <= 'f') d = (unsigned)(s[i] - 'a' + 10);
+    else if (s[i] >= 'A' && s[i] <= 'F') d = (unsigned)(s[i] - 'A' + 10);
+    else return 0;
+    v = (v << 4) | d;
+  }
+  *out = v;
+  return 1;
+}
+
+// Leitor estrito do formato proprio: exatamente 16 campos TAB, sem lixo no
+// fim, sem espaco/sinal escondido nos numericos e sem id com controle. O
+// escritor nunca emite outra coisa; aceitar menos do que isso transformava
+// corrupcao parcial em entrada "valida".
 int diario_ler_linha(const char *s, DiarioEntrada *e) {
-  char id[64], tipo, orig;
-  int t, ep, seg, hora, tmdb, dorm, dur;
-  unsigned nota, com, fl, tags, cor;
-  long long q;
+  const char *campo[16], *cur, *tab;
+  size_t len[16];
+  long long v[13];
+  unsigned cor;
+  int i, j;
   memset(e, 0, sizeof *e);
   if (!s || *s == '#' || *s == '\n' || !*s) return 0;
-  if (sscanf(s, "%63[^\t]\t%c\t%c\t%d\t%d\t%lld\t%d\t%d\t%u\t%u\t%u\t%u\t%d\t%x\t%d\t%d",
-             id, &tipo, &orig, &t, &ep, &q, &seg, &hora, &nota, &com, &fl, &tags,
-             &tmdb, &cor, &dorm, &dur) != 16) return 0;
-  if (!id[0] || strlen(id) >= DIARIO_ID_MAX || q < 0 || nota > 10) return 0;
-  if (tipo != DIARIO_FILME && tipo != DIARIO_SERIE) return 0;
-  if (!diario_regra_confianca(orig)) return 0;
-  memcpy(e->id, id, strlen(id) + 1);
-  e->tipo = tipo; e->origem = orig;
-  e->temporada = (short)t; e->episodio = (short)ep;
-  e->quando = q; e->seg = seg < 0 ? 0 : seg;
-  e->hora = (short)(hora < -1 || hora > 167 ? -1 : hora);
-  e->nota10 = (unsigned char)nota; e->comPerfis = (unsigned char)com;
-  e->flags = (unsigned short)fl; e->tags = (unsigned short)tags;
-  e->tmdb = tmdb; e->cor = cor & 0xffffffu; e->dormiuSeg = dorm; e->durSeg = dur;
+  cur = s;
+  for (i = 0; i < 15; i++) {
+    tab = strchr(cur, '\t');
+    if (!tab) return 0;
+    campo[i] = cur; len[i] = (size_t)(tab - cur);
+    cur = tab + 1;
+  }
+  if (strchr(cur, '\t')) return 0;
+  campo[15] = cur; len[15] = strlen(cur);
+  // diario_linha termina com LF; dentro do arquivo esse LF e cortado antes do
+  // parser. Aceita so esse LF final, nunca espaco, CR ou lixo depois dos campos.
+  if (len[15] && campo[15][len[15] - 1] == '\n') len[15]--;
+  if (!len[0] || len[0] >= DIARIO_ID_MAX) return 0;
+  for (i = 0; i < (int)len[0]; i++)
+    if ((unsigned char)campo[0][i] < 32 || (unsigned char)campo[0][i] == 127) return 0;
+  if (len[1] != 1 || len[2] != 1) return 0;
+  if (campo[1][0] != DIARIO_FILME && campo[1][0] != DIARIO_SERIE) return 0;
+  if (!diario_regra_confianca(campo[2][0])) return 0;
+  // Campos numericos decimais: T, E, quando, seg, hora, nota, comum, flags,
+  // tags, tmdb, dormiu e duracao. O campo 13 e a cor hexadecimal.
+  for (i = 0, j = 0; i < 16; i++) {
+    if (i < 3 || i == 13) continue;
+    if (!campoDecimal(campo[i], len[i], &v[j++])) return 0;
+  }
+  if (!campoHexa(campo[13], len[13], &cor)) return 0;
+  if (v[2] < 0 || v[5] < 0 || v[5] > 10) return 0;
+  memcpy(e->id, campo[0], len[0]); e->id[len[0]] = 0;
+  e->tipo = campo[1][0]; e->origem = campo[2][0];
+  e->temporada = (short)v[0]; e->episodio = (short)v[1];
+  e->quando = v[2]; e->seg = v[3] < 0 ? 0 : (int)v[3];
+  e->hora = (short)(v[4] < -1 || v[4] > 167 ? -1 : v[4]);
+  e->nota10 = (unsigned char)v[5]; e->comPerfis = (unsigned char)v[6];
+  e->flags = (unsigned short)v[7]; e->tags = (unsigned short)v[8];
+  e->tmdb = (int)v[9]; e->cor = cor & 16777215u;
+  e->dormiuSeg = (int)v[10]; e->durSeg = (int)v[11];
   return 1;
 }
 
@@ -766,13 +857,16 @@ void diario_dono(const char *conta) {
   pthread_mutex_unlock(&trava);
 }
 
-static const char *nomeArquivoLegado(int p, char *buf, size_t tam) {
-  snprintf(buf, tam, "diario-p%d.txt", p);
+static const char *nomeArquivo(int p, const char arquivoHex[65], char *buf, size_t tam) {
+  snprintf(buf, tam, "diario-u%s-p%d.txt", arquivoHex, p);
   return buf;
 }
 
-static const char *nomeArquivo(int p, const char arquivoHex[65], char *buf, size_t tam) {
-  snprintf(buf, tam, "diario-u%s-p%d.txt", arquivoHex, p);
+// Particao lateral do MESMO dono forte. Ela nunca substitui nem copia o
+// principal; guarda apenas entradas criadas enquanto o principal estava
+// ilegivel/incerto, ate uma decisao de reparo.
+static const char *nomeArquivoNovo(int p, const char arquivoHex[65], char *buf, size_t tam) {
+  snprintf(buf, tam, "diario-u%s-p%d-novo.txt", arquivoHex, p);
   return buf;
 }
 
@@ -928,11 +1022,167 @@ static void lerNuvem(void) {
   free(b);
 }
 
+typedef struct {
+  int *v;                         // indice em L->ent + 1; 0 = vazio
+  int cap;                        // potencia de dois, transitorio do carregamento
+  int n;
+} EntIdx;
+
+static unsigned long long entChaveHash(const Ent *x) {
+  unsigned long long h = 1469598103934665603ULL;
+  h = (h ^ (unsigned)x->tit) * 1099511628211ULL;
+  h = (h ^ (unsigned)(unsigned short)x->t) * 1099511628211ULL;
+  h = (h ^ (unsigned)(unsigned short)x->e) * 1099511628211ULL;
+  h = (h ^ (unsigned long long)x->quando) * 1099511628211ULL;
+  h = (h ^ (unsigned)x->fonte) * 1099511628211ULL;
+  return h;
+}
+
+static int entIdxInserirTodos(EntIdx *idx, Loja *L) {
+  int i;
+  for (i = 0; i < L->n; i++) {
+    unsigned long long h = entChaveHash(&L->ent[i]) & (unsigned long long)(idx->cap - 1);
+    while (idx->v[h]) h = (h + 1) & (unsigned long long)(idx->cap - 1);
+    idx->v[h] = i + 1;
+  }
+  idx->n = L->n;
+  return 1;
+}
+
+static int entIdxGarantir(EntIdx *idx, Loja *L) {
+  int cap = idx->cap;
+  if (!cap) cap = 1024;
+  while ((idx->n + 1) * 2 >= cap) cap *= 2;
+  if (cap == idx->cap) return 1;
+  { int *v = calloc((size_t)cap, sizeof(int));
+    if (!v) return 0;
+    free(idx->v);
+    idx->v = v; idx->cap = cap;
+    return entIdxInserirTodos(idx, L);
+  }
+}
+
+// Acha exatamente (titulo interno, temporada, episodio, instante, particao).
+// Devolve o
+// indice ou -1; `vazio` recebe a posicao de insercao quando nao achou.
+static int entIdxAchar(EntIdx *idx, Loja *L, const Ent *x, unsigned long long *vazio) {
+  unsigned long long h;
+  if (!idx->v || !idx->cap) return -1;
+  h = entChaveHash(x) & (unsigned long long)(idx->cap - 1);
+  while (idx->v[h]) {
+    Ent *a = &L->ent[idx->v[h] - 1];
+    if (a->tit == x->tit && a->t == x->t && a->e == x->e && a->quando == x->quando &&
+        a->fonte == x->fonte)
+      return idx->v[h] - 1;
+    h = (h + 1) & (unsigned long long)(idx->cap - 1);
+  }
+  if (vazio) *vazio = h;
+  return -1;
+}
+
+// Insere uma linha lida de arquivo. Se o mesmo par exato aparecer nas duas
+// particoes por edicao externa, as duas permanecem porque o conflito e incerto;
+// em operacao normal as particoes sao disjuntas. O indice evita custo quadratico.
+static int inserirEntLida(Loja *L, EntIdx *idx, const Ent *x) {
+  unsigned long long h = 0;
+  int i;
+  if (!entIdxGarantir(idx, L)) return 0;
+  i = entIdxAchar(idx, L, x, &h);
+  if (i >= 0) {
+    L->ent[i] = *x;
+    return 1;
+  }
+  if (L->n == L->cap) {
+    int cap = L->cap ? L->cap * 2 : 256;
+    Ent *v = realloc(L->ent, sizeof(Ent) * (size_t)cap);
+    if (!v) return 0;
+    L->ent = v; L->cap = cap;
+  }
+  L->ent[L->n] = *x;
+  idx->v[h] = L->n + 1;
+  idx->n++;
+  L->n++;
+  return 1;
+}
+
+static int linhasDiarioValidas(char *s) {
+  for (; s && *s;) {
+    char *nl = strchr(s, '\n');
+    DiarioEntrada d;
+    if (nl) *nl = 0;
+    if (!*s || !diario_ler_linha(s, &d)) return 0;
+    s = nl ? nl + 1 : NULL;
+  }
+  return 1;
+}
+
+// Le entradas depois do cabecalho. `s` pertence ao buffer e pode ser cortado
+// nos fins de linha. Linhas invalidas marcam `ruim`, mas nao impedem a parte
+// valida de aparecer em memoria.
+static void carregarLinhas(Loja *L, EntIdx *idx, char *s, int *ruim, int fonte) {
+  for (; s && *s;) {
+    char *nl = strchr(s, '\n');
+    DiarioEntrada d;
+    if (nl) *nl = 0;
+    if (!*s || !diario_ler_linha(s, &d)) {
+      *ruim = 1;
+    } else {
+      Ent x; int ti;
+      memset(&x, 0, sizeof x);
+      ti = criarTit(L, d.id, d.tipo);
+      if (ti < 0) *ruim = 1;
+      else {
+        if (d.tmdb && !L->tit[ti].tmdb) L->tit[ti].tmdb = d.tmdb;
+        x.tit = ti; x.fonte = (unsigned char)fonte;
+        x.quando = d.quando; x.seg = d.seg; x.cor = (int)d.cor;
+        x.dormiuSeg = d.dormiuSeg; x.durSeg = d.durSeg;
+        x.t = d.temporada; x.e = d.episodio; x.hora = d.hora;
+        x.flags = d.flags; x.tags = d.tags; x.nota = d.nota10; x.com = d.comPerfis;
+        x.origem = (unsigned char)d.origem;
+        if (!inserirEntLida(L, idx, &x)) { *ruim = 1; break; }
+      }
+    }
+    s = nl ? nl + 1 : NULL;
+  }
+}
+
+// Fusao propria da dedupe de carga: nao usa a semantica de pull da nuvem.
+// A gemea nasceu mais tarde, entao seus campos preenchidos prevalecem, mas
+// marcas do principal nunca sao apagadas. Bits sao unidos; REVER/F_NUVEM do
+// arquivo lateral nunca atravessam para o principal.
+static int fundirGemea(Ent *y, const Ent *x) {
+  Ent antes = *y;
+  int novoManda = diario_regra_confianca((char)x->origem) > diario_regra_confianca((char)y->origem);
+  if (novoManda) {
+    y->origem = x->origem;
+    if (x->seg) y->seg = x->seg;
+    if (x->hora >= 0) y->hora = x->hora;
+    if (x->cor) y->cor = x->cor;
+    if (x->durSeg) y->durSeg = x->durSeg;
+  } else {
+    if (!y->seg) y->seg = x->seg;
+    if (y->hora < 0) y->hora = x->hora;
+    if (!y->cor) y->cor = x->cor;
+    if (!y->durSeg) y->durSeg = x->durSeg;
+  }
+  if (x->nota) y->nota = x->nota;
+  if (x->dormiuSeg) y->dormiuSeg = x->dormiuSeg;
+  y->com |= x->com;
+  y->tags |= x->tags;
+  y->flags |= (unsigned short)(x->flags & 0x7fff & ~(DIARIO_F_REVER | DIARIO_F_DATA_APROX | DIARIO_F_PARCIAL));
+  // Estados negativos nunca se propagam de uma so versao: uma sessao completa
+  // nao vira parcial/aproximada por causa da gemea menos confiavel.
+  if (!(x->flags & DIARIO_F_PARCIAL)) y->flags &= (unsigned short)~DIARIO_F_PARCIAL;
+  if (!(x->flags & DIARIO_F_DATA_APROX)) y->flags &= (unsigned short)~DIARIO_F_DATA_APROX;
+  return memcmp(&antes, y, sizeof antes) != 0;
+}
+
 static Loja *carregar(int p) {
   Loja *L = &lojas[p];
   char nome[96], *b = NULL, *s;
+  size_t tamB = 0;
   DadosLerEstado est = DADOS_LER_ERRO;
-  int ruim = 0;
+  EntIdx idx = {0};
   lerNuvem();
   if (L->carregado) return L;
   L->carregado = 1;
@@ -940,80 +1190,109 @@ static Loja *carregar(int p) {
   if (!donoValido) return L;
   refazerHash(L);
   lerDel(p, L);
-  b = dados_ler_estado(nomeArquivo(p, donoArquivoHex, nome, sizeof nome), &est);
-  if (!b) {
-    if (est == DADOS_LER_ERRO) {
-      // Existe algo ilegivel/indeterminado no caminho deste dono. Um novo
-      // arquivo nao pode cobrir um historico que talvez esteja ali.
-      L->bloqueado = 1;
-      return L;
-    }
-    // Migracao do arquivo unico anterior: agora exige a identidade inteira em
-    // hexadecimal no cabecalho. O hash antigo de 32 bits nao prova dono; esse
-    // arquivo fica intacto e fora da leitura ate uma decisao explicita.
-    if (est == DADOS_LER_AUSENTE) {
-      char legadoNome[32], *legado;
-      DadosLerEstado estLegado = DADOS_LER_ERRO;
-      legado = dados_ler_estado(nomeArquivoLegado(p, legadoNome, sizeof legadoNome), &estLegado);
-      if (legado) {
-        if (donoDoArquivo(legado, donoTextoHex)) {
-          b = legado;
-          L->legadoMigrado = 1;
-          L->sujo = 1;
-          L->sujoDesde = agora();
-        } else free(legado);
-      }
-    }
-  }
-  if (!b) return L;
-  if (!donoDoArquivo(b, donoTextoHex)) {
-    // Cabecalho invalido, fraco ou de outra conta: preservar sempre e impedir
-    // que uma gravacao posterior transforme incerteza em perda.
-    free(b);
-    L->bloqueado = 1;
-    return L;
-  }
 
-  s = strchr(b, '\n');
-  s = s ? s + 1 : NULL;
-  for (; s && *s;) {
-    char *nl = strchr(s, '\n');
-    DiarioEntrada d;
-    if (nl) *nl = 0;
-    if (!*s || !diario_ler_linha(s, &d)) {
-      ruim = 1;
+  // As particoes sao independentes e disjuntas. O principal legivel entra como
+  // FONTE_PRINCIPAL; a lateral valida entra como FONTE_LATERAL. Nao ha espelho
+  // nem autoridade de um sobre o outro: uma falha passageira de leitura em um
+  // arquivo nunca transforma o outro em substituto completo.
+  b = dados_ler_bytes(nomeArquivo(p, donoArquivoHex, nome, sizeof nome), &tamB, &est);
+  if (!b) {
+    if (est == DADOS_LER_ERRO) L->bloqueado = 1;
+  } else {
+    if (!donoDoArquivo(b, donoTextoHex) || memchr(b, 0, tamB)) {
+      L->bloqueado = 1;
     } else {
-      Ent x; int ti;
-      memset(&x, 0, sizeof x);
-      ti = criarTit(L, d.id, d.tipo);
-      if (ti < 0) ruim = 1;
-      else {
-        if (d.tmdb && !L->tit[ti].tmdb) L->tit[ti].tmdb = d.tmdb;
-        x.tit = ti; x.quando = d.quando; x.seg = d.seg; x.cor = (int)d.cor;
-        x.dormiuSeg = d.dormiuSeg; x.durSeg = d.durSeg;
-        x.t = d.temporada; x.e = d.episodio; x.hora = d.hora;
-        x.flags = d.flags; x.tags = d.tags; x.nota = d.nota10; x.com = d.comPerfis;
-        x.origem = (unsigned char)d.origem;
-        if (L->n == L->cap) {
-          int cap = L->cap ? L->cap * 2 : 256;
-          Ent *v = realloc(L->ent, sizeof(Ent) * (size_t)cap);
-          if (!v) { ruim = 1; break; }
-          L->ent = v; L->cap = cap;
-        }
-        L->ent[L->n++] = x;
-      }
+      int ruim = 0;
+      char *prova;
+      s = strchr(b, '\n');
+      prova = strdup(s ? s + 1 : "");
+      // Com linha ruim, a parte valida ainda pode aparecer porque o principal
+      // e insubstituivel; `bloqueado` impede qualquer gravacao por cima.
+      if (!prova || !linhasDiarioValidas(prova)) L->bloqueado = 1;
+      carregarLinhas(L, &idx, s ? s + 1 : NULL, &ruim, FONTE_PRINCIPAL);
+      if (ruim) L->bloqueado = 1;
+      free(prova);
     }
-    s = nl ? nl + 1 : NULL;
   }
   free(b);
-  if (ruim) L->bloqueado = 1;   // le o que da para mostrar, mas nunca regrava por cima
+
+  { char novoNome[96], *novo, *sn;
+    size_t tamNovo = 0;
+    DadosLerEstado estNovo = DADOS_LER_ERRO;
+    novo = dados_ler_bytes(nomeArquivoNovo(p, donoArquivoHex, novoNome, sizeof novoNome), &tamNovo, &estNovo);
+    if (novo) {
+      if (!donoDoArquivo(novo, donoTextoHex) || memchr(novo, 0, tamNovo)) {
+        L->novoBloqueado = 1;
+      } else {
+        char *prova;
+        sn = strchr(novo, '\n');
+        prova = strdup(sn ? sn + 1 : "");
+        // A lateral so contem entradas da propria particao. Se qualquer linha
+        // esta ruim, ela inteira fica so preservada: validade parcial nao pode
+        // criar uma segunda versao parcial do historico.
+        if (!prova || !linhasDiarioValidas(prova)) L->novoBloqueado = 1;
+        else {
+          int ruimNovo = 0;
+          L->temNovo = 1;
+          carregarLinhas(L, &idx, sn ? sn + 1 : NULL, &ruimNovo, FONTE_LATERAL);
+          if (ruimNovo) L->novoBloqueado = 1;
+        }
+        free(prova);
+      }
+    } else if (estNovo == DADOS_LER_ERRO) {
+      L->novoBloqueado = 1;
+    }
+    free(novo);
+  }
+
+  // Uma reimportacao feita enquanto o principal estava ilegivel pode ter
+  // criado na lateral a mesma ocorrencia exata que ja existia no principal.
+  // Quando o principal volta sao e gravavel, fundir os campos na copia dele e
+  // remover a gemea lateral e seguro: a ocorrencia permanece no principal e a
+  // lateral sera regravada sem o duplicado. Com principal bloqueado/incerto,
+  // nada e descartado.
+  if (!L->bloqueado && L->n > 1) {
+    unsigned char *remover = calloc((size_t)L->n, 1);
+    int i, w = 0, limpar = 0;
+    if (remover) {
+      for (i = 0; i < L->n; i++) {
+        Ent chave, *lat = &L->ent[i];
+        unsigned long long h = 0;
+        int j;
+        if (lat->fonte != FONTE_LATERAL) continue;
+        chave = *lat;
+        chave.fonte = FONTE_PRINCIPAL;
+        j = entIdxAchar(&idx, L, &chave, &h);
+        if (j >= 0) {
+          if (fundirGemea(&L->ent[j], lat)) L->ent[j].flags |= F_NUVEM;
+          remover[i] = 1;
+          limpar = 1;
+        }
+      }
+      if (limpar) {
+        for (i = 0; i < L->n; i++) {
+          if (remover[i]) continue;
+          if (w != i) L->ent[w] = L->ent[i];
+          w++;
+        }
+        L->n = w;
+        L->dedupePend = 1;
+        mudou(L);
+      }
+      free(remover);
+    }
+  }
+
+  free(idx.v);
+
   // O arquivo e gravado em ordem, mas uma edicao a mao (ou versao futura) nao
   // pode quebrar o "vetor por data" de que as consultas dependem.
-  qsort(L->ent, (size_t)L->n, sizeof(Ent), cmpEnt);
+  if (L->n > 1) qsort(L->ent, (size_t)L->n, sizeof(Ent), cmpEnt);
   if (L->n > DIARIO_MAX) {
     memmove(L->ent, L->ent + (L->n - DIARIO_MAX), sizeof(Ent) * DIARIO_MAX);
     L->n = DIARIO_MAX;
     L->bloqueado = 1;           // havia mais historico do que a memoria representa
+    L->novoBloqueado = 1;       // lateral truncada nunca pode ser regravada por cima
   }
   L->agSujo = 1;
   return L;
@@ -1114,7 +1393,7 @@ static int deEntrada(Loja *L, const DiarioEntrada *e, Ent *x, int marcarNuvem) {
   int t = 0, ep = 0, ti;
   char tipo;
   diario_separar_id(e->id, id, sizeof id, &t, &ep);
-  if (!id[0]) return -1;
+  if (!diario_id_linha_valido(id)) return -1;
   if (e->temporada || e->episodio) { t = e->temporada; ep = e->episodio; }
   tipo = e->tipo ? e->tipo : ((t || ep) ? DIARIO_SERIE : DIARIO_FILME);
   ti = criarTit(L, id, tipo);
@@ -1133,6 +1412,9 @@ static int deEntrada(Loja *L, const DiarioEntrada *e, Ent *x, int marcarNuvem) {
   x->cor = (int)(e->cor & 0xffffffu);
   x->dormiuSeg = e->dormiuSeg; x->durSeg = e->durSeg;
   x->origem = (unsigned char)(diario_regra_confianca(e->origem) ? e->origem : DIARIO_ORIG_MANUAL);
+  // Entrada criada com o principal ilegivel/incerto nasce na lateral. Com o
+  // principal sao ela nasce nele; as particoes nunca se misturam na fusao.
+  x->fonte = L->bloqueado ? FONTE_LATERAL : FONTE_PRINCIPAL;
   return 0;
 }
 
@@ -1141,6 +1423,7 @@ static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar,
   Ent x;
   int i, lo, hi;
   if (deEntrada(L, e, &x, marcarNuvem) < 0) return -1;
+  if (x.fonte == FONTE_LATERAL) L->temNovo = 1;
   if (!marcarNuvem && L->nDel > 0 && acharDel(L, L->tit[x.tit].id, x.t, x.e, x.quando) >= 0) return 0;
   if (marcarNuvem && L->nDel > 0) removerDel(L, L->tit[x.tit].id, x.t, x.e, x.quando);
   // So a janela de +-6 h importa: busca binaria ate o comeco dela.
@@ -1151,6 +1434,7 @@ static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar,
   }
   for (i = lo; i < L->n && L->ent[i].quando < x.quando + DIARIO_JANELA_S; i++) {
     Ent *y = &L->ent[i];
+    if (fonteBloqueada(L, y)) continue;
     if (y->tit != x.tit || y->t != x.t || y->e != x.e) continue;
     {
       if (fundir(y, &x, marcarNuvem)) {
@@ -1270,6 +1554,7 @@ static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
   pthread_mutex_lock(&trava);
   L = carregar(p);
   i = acharEnt(L, id, t, e, quando);
+  if (i >= 0 && fonteBloqueada(L, &L->ent[i])) i = -1;
   if (i >= 0) {
     Ent *x = &L->ent[i], antes = *x;
     switch (m) {
@@ -1367,6 +1652,7 @@ int diario_apagar_nuvem(int perfil, const char *idEnt, int t, int e, long long q
     for (i = L->n - 1; i >= 0; i--) {
       Ent *x = &L->ent[i];
       if (x->tit != ti || x->t != t || x->e != e || x->quando != quando) continue;
+      if (fonteBloqueada(L, x)) break;
       {
         Ent c = *x;
         enfileirar(p, DIARIO_EV_APAGADA, L, &c);
@@ -1400,6 +1686,7 @@ int diario_avaliar(int perfil, const char *idEnt, char tipo, int nota10) {
     for (i = L->n - 1; i >= 0; i--) if (L->ent[i].tit == ti && !L->ent[i].t && !L->ent[i].e) { alvo = i; break; }
     if (alvo < 0) for (i = L->n - 1; i >= 0; i--) if (L->ent[i].tit == ti) { alvo = i; break; }
   }
+  if (alvo >= 0 && fonteBloqueada(L, &L->ent[alvo])) alvo = -1;
   if (alvo >= 0) {
     Ent *x = &L->ent[alvo];
     if (x->nota != nota10) {
@@ -1670,7 +1957,7 @@ void diario_parar_de_ouvir(DiarioOuvinte fn, void *ctx) {
 }
 
 // Monta o arquivo inteiro. Chamado com uma copia da identidade do dono.
-static char *montarArquivo(Loja *L, const char *donoHex) {
+static char *montarArquivo(Loja *L, const char *donoHex, int fonte) {
   size_t cap = 256 + (size_t)L->n * 96, k;
   char *b = malloc(cap);
   int i;
@@ -1678,6 +1965,7 @@ static char *montarArquivo(Loja *L, const char *donoHex) {
   k = (size_t)snprintf(b, cap, "# nuvio diario v1 dono=%s\n", donoHex);
   for (i = 0; i < L->n; i++) {
     DiarioEntrada d;
+    if (L->ent[i].fonte != fonte) continue;
     paraPublica(L, &L->ent[i], &d);
     d.flags = L->ent[i].flags;           // com a marca de envio pendente
     if (cap - k < 200) {
@@ -1692,14 +1980,14 @@ static char *montarArquivo(Loja *L, const char *donoHex) {
 
 static int gravarPerfil(int p, int forcar) {
   Loja *L = &lojas[p];
-  char *b = NULL, nome[96];
+  char *bPrincipal = NULL, *bLateral = NULL, nome[96], novoNome[96];
   char textoHex[DIARIO_DONO_HEX_MAX + 1] = "";
   char arquivoHex[65] = "";
   Loja copia = {0};
   unsigned geracao = 0;
-  int migrarLegado = 0;
+  int bloqueado = 0, novoBloqueado = 0, temNovo = 0, dedupePend = 0;
   pthread_mutex_lock(&trava);
-  if (donoValido && L->carregado && !L->bloqueado && L->sujo &&
+  if (donoValido && L->carregado && L->sujo &&
       (forcar || agora() - L->sujoDesde >= GRAVAR_FOLGA_S)) {
     copia = *L;
     copia.ent = malloc(sizeof(Ent) * (size_t)(L->n + 1));
@@ -1710,29 +1998,47 @@ static int gravarPerfil(int p, int forcar) {
       snprintf(textoHex, sizeof textoHex, "%s", donoTextoHex);
       snprintf(arquivoHex, sizeof arquivoHex, "%s", donoArquivoHex);
       geracao = L->geracao;
-      migrarLegado = L->legadoMigrado;
+      bloqueado = L->bloqueado;
+      novoBloqueado = L->novoBloqueado;
+      temNovo = L->temNovo;
+      dedupePend = L->dedupePend;
     }
   }
   pthread_mutex_unlock(&trava);
-  if (geracao) b = montarArquivo(&copia, textoHex);
+  if (geracao) {
+    bPrincipal = montarArquivo(&copia, textoHex, FONTE_PRINCIPAL);
+    if (temNovo) bLateral = montarArquivo(&copia, textoHex, FONTE_LATERAL);
+  }
   free(copia.ent); free(copia.tit);
-  if (b) {
-    int ok = dados_gravar(nomeArquivo(p, arquivoHex, nome, sizeof nome), b);
-    free(b);
-    if (ok && migrarLegado) {
-      char legadoNome[32];
-      // A copia forte ja esta gravada e confirmada; so aqui o legado sai. Se
-      // a remocao falhar, ele permanece — preservar duplicado e seguro.
-      dados_apagar(nomeArquivoLegado(p, legadoNome, sizeof legadoNome));
-    }
+  if (bPrincipal && (!temNovo || bLateral)) {
+    int principal = 0, lateral = 0, persistiu;
+    nomeArquivo(p, arquivoHex, nome, sizeof nome);
+    nomeArquivoNovo(p, arquivoHex, novoNome, sizeof novoNome);
+
+    // Principal e lateral sao particoes disjuntas, nao copias. Cada arquivo so
+    // recebe as entradas da propria particao; por isso nao existe ordem capaz
+    // de ressuscitar apagados ou reverter edicoes. Arquivo incerto nunca e
+    // regravado; se ambos estiverem bons, os dois precisam confirmar.
+    if (!bloqueado) principal = dados_gravar(nome, bPrincipal);
+    // Uma gemea lateral removida na carga so pode sair do disco depois que o
+    // principal confirmou a versao que a incorporou. Se o principal falha, a
+    // lateral inteira permanece intocada; assim nenhum metadado da gemea some
+    // numa queda entre as duas gravacoes independentes.
+    if (temNovo && !novoBloqueado && (bloqueado || principal || !dedupePend))
+      lateral = dados_gravar(novoNome, bLateral);
+    persistiu = (bloqueado || principal) && (!temNovo || lateral);
+
+    free(bPrincipal); free(bLateral);
     pthread_mutex_lock(&trava);
-    if (ok && L->geracao == geracao) {
+    if (persistiu && L->geracao == geracao) {
       L->sujo = 0;
-      if (migrarLegado) L->legadoMigrado = 0;
+      if (lateral) L->temNovo = 1;
+      L->dedupePend = 0;
     }
     pthread_mutex_unlock(&trava);
-    return ok;
+    return persistiu;
   }
+  free(bPrincipal); free(bLateral);
   return 0;
 }
 

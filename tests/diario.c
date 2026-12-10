@@ -224,6 +224,18 @@ int main(void) {
   assert(diario_linha(&e, linha, sizeof linha) > 0);
   { DiarioEntrada b; assert(diario_ler_linha(linha, &b) && !memcmp(&e, &b, sizeof e)); }
   assert(!diario_ler_linha("lixo", &e) && !diario_ler_linha("# x", &e));
+  { char ruim[256]; size_t n = strlen(linha);
+    memcpy(ruim, linha, n + 1);
+    ruim[n - 1] = 0;                 // tira o LF e adiciona lixo depois dos 16 campos
+    strcat(ruim, " lixo");
+    assert(!diario_ler_linha(ruim, &e));
+    memcpy(ruim, linha, n + 1);
+    ruim[n - 1] = ' ';
+    assert(!diario_ler_linha(ruim, &e)); }
+  { DiarioEntrada ruimId = e;
+    snprintf(ruimId.id, sizeof ruimId.id, "tt011\tcontrol");
+    assert(diario_linha(&ruimId, linha, sizeof linha) == 0);
+    assert(diario_adicionar(1, &ruimId) == -1); }
   e = ent("tt0111161", 'p', T0); e.nota10 = 9; e.tmdb = 278; e.flags = DIARIO_F_REVER;
   e.tags = (1u << DIARIO_TAG_FINAL);
   assert(diario_csv_letterboxd(&e, "Um \"Sonho\", de Liberdade", 1994, 1, linha, sizeof linha) > 0);
@@ -338,9 +350,9 @@ int main(void) {
     assert(diario_por_titulo(1, "tt9001", v, 16) == 0);
     diario_dono(""); }
 
-  // 16b. Migracao do arquivo unico anterior: so sobe para a conta cujo dono
-  // do cabecalho bate exatamente. Sem dono comprovado, o arquivo fica intacto
-  // e fora da leitura; nao ha importacao automatica nem destruicao.
+  // 16b. Arquivo unico anterior: decisao de produto e preservar sem importar
+  // automaticamente, porque o formato antigo nao prova o dono. Mesmo um
+  // cabecalho forte colado nesse nome nao e confiavel (colide com o formato).
   { char nome[96], *atual;
     diario_dono("mig-a");
     nomeDiarioDonoArq("mig-a", 7, nome, sizeof nome);
@@ -353,19 +365,15 @@ int main(void) {
     assert(dados_apagar(nome));
     diario_dono("mig-b");
     diario_dono("mig-a");
-    assert(diario_por_titulo(7, "tt9107", v, 16) == 1);
+    assert(diario_por_titulo(7, "tt9107", v, 16) == 0);
+    e = ent("tt9108", 'p', T0 + 201);
+    assert(diario_adicionar(7, &e) == 1);
     diario_gravar_agora();
     { char *rele = dados_ler(nome);
       assert(rele != NULL);
+      assert(strstr(rele, "tt9108") != NULL);
+      assert(strstr(rele, "tt9107") == NULL);
       free(rele); }
-    { FILE *f; char caminho[512];
-      snprintf(caminho, sizeof caminho, "%s/diario-p7.txt", pasta);
-      f = fopen(caminho, "rb");
-      assert(f == NULL); }
-
-    assert(dados_gravar("diario-p7.txt", atual));
-    diario_dono("mig-b");
-    assert(diario_n(7) == 0);
     { FILE *f; char caminho[512];
       snprintf(caminho, sizeof caminho, "%s/diario-p7.txt", pasta);
       f = fopen(caminho, "rb");
@@ -375,6 +383,7 @@ int main(void) {
     { const char *semCabecalho = strchr(atual, '\n');
       assert(semCabecalho != NULL);
       assert(dados_gravar("diario-p8.txt", semCabecalho + 1)); }
+    diario_dono("mig-b");
     diario_dono("mig-a");
     assert(diario_n(8) == 0);
     { FILE *f; char caminho[512];

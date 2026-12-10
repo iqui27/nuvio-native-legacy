@@ -136,9 +136,11 @@ void diario_esquecer(void);         // logout: solta a memoria (NAO apaga arquiv
 // uma igualdade estrita autoriza a leitura. Os perfis sao por indice, e o
 // perfil 1 de quem entrou nao pode ler nem sobrescrever o diario do perfil 1
 // de quem saiu. Arquivo com cabecalho invalido/fraco ou leitura incerta fica
-// preservado e bloqueia regravacao por cima. O diario-p<N>.txt anterior so
-// migra com dono forte exato; hash antigo de 32 bits ou ausencia de dono nao
-// importam automaticamente nem autorizam apagar. "" = sem conta.
+// preservado e bloqueia regravacao por cima; entradas novas da conta confirmada
+// vao para diario-u<sha256>-p<N>-novo.txt, particao lateral do mesmo dono que
+// nunca copia nem cobre o arquivo incerto. O diario-p<N>.txt anterior nunca e
+// apagado nem importado automaticamente: ate um fluxo assistido provar o dono, ele fica
+// preservado fora da tela (decisao de produto). "" = sem conta.
 void diario_dono(const char *conta);
 void diario_gravar_agora(void);     // saida do app
 
