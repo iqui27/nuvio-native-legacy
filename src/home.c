@@ -3034,6 +3034,16 @@ static void homePreviewRestaurarLocal(void) {
   if (cat_n() == 0 && homeDirArte[0]) {
     if (!cat_ler_cache(homeDirArte)) cat_carregar(homeDirArte);
   }
+  if (cat_n() > 0 && cat_n_fileiras() == 0) {
+    CatFileira f;
+    memset(&f, 0, sizeof f);
+    snprintf(f.chave, sizeof f.chave, "preview_catalog");
+    snprintf(f.titulo, sizeof f.titulo, "%s", i18n("Populares"));
+    snprintf(f.tipo, sizeof f.tipo, "movie");
+    f.ini = 0;
+    f.n = cat_n();
+    cat_republicar_fileiras(&f, 1);
+  }
   if (!ajustes_cw_ligado()) return;
   for (int r = 0; r < cat_n_fileiras(); r++) {
     const CatFileira *cf = cat_fileira(r);
