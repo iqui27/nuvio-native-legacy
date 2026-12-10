@@ -3976,7 +3976,12 @@ static int gv_activate(void){
       gv_fonte[0]=0;gv_filtrar(g,"cartoes");gv_zone=6;gd_cart_lado=0;gv_card=k;gd_cart_revelar();}
     return 1;}
   if(gv_zone==6||gv_zone==0){c=gv_canal_focado();
-    if(c){EpgProg *p=gv_prog(c);if(!gv_lembrete(c,p))gv_assistir(c->id);}
+    if(c){EpgProg *p=gv_prog(c);
+      /* Sem programa no ar, uma grade atrasada pode expor so o proximo
+       * programa. Ele nao vira lembrete no OK do agora; isso so vale depois
+       * de a pessoa navegar explicitamente no tempo. */
+      if(p&&p->ini>time(NULL)&&!gv_tfoc)p=NULL;
+      if(!gv_lembrete(c,p))gv_assistir(c->id);}
     return 1;}
   return 1;
 }

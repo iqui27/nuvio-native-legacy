@@ -73,6 +73,11 @@ static void clear_vod_cache(void){
     char file[160];snprintf(file,sizeof file,"guiav5-vod-%s-%d-%d.json",vod_cache_key,kind,categories);dados_apagar(file);
   }
 }
+static void format_epg_time(time_t t, char *out, size_t cap) {
+  struct tm tm;
+  gmtime_r(&t, &tm);
+  strftime(out, cap, "%Y%m%d%H%M%S +0000", &tm);
+}
 #define CHECK(ok, name) do { if (!(ok)) { fprintf(stderr, "FAIL: %s\n", name); failures++; } else puts("PASS: " name); } while (0)
 
 int main(void) {
@@ -371,6 +376,73 @@ int main(void) {
   stagingZerar();adotarStaging();estado=G_PRONTO;snprintf(screen,sizeof screen,"vazio");focus=1703;gv_activate();
   CHECK(!strcmp(screen,"setup-celular-tv"),"empty-guide phone action opens phone pairing");
   celular_fechar();
+  {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
+  /* Grade: EPG indisponivel ou atrasado nao pode prender a navegacao. O canal
+   * sem grade sintoniza direto; se a grade so chegou mais adiante (sem programa
+   * no ar, mas com um programa futuro), OK no agora tambem sintoniza o canal.
+   * O retorno do player preserva a linha de origem. */
+  stagingZerar();sTeto=30000;
+  {int f=sFonte(LTV_M3U,"gap-grid","Gap grid","");
+   const char *ids[]={"gap-none","gap-late","gap-after"};
+   for(int i=0;i<3;i++){
+     GCru c={0};c.id=ids[i];c.nome=ids[i];c.grupo="News";c.epgId=i==1?"xml-late":i==2?"xml-full":"";
+     c.logo=c.desc=c.tvgNome=c.url=c.ua=c.ref="";
+     sGrupoInfo(f,c.grupo,1);sCanalAdd(f,&c);sLtvF[f].total++;
+   }}
+  adotarStaging();estado=G_PRONTO;aberta=1;
+  {time_t agora=time(NULL);char ini[32],fim[32],curi[32],curf[32],nxi[32],nxf[32],xml[2048];
+   format_epg_time(agora+3600,ini,sizeof ini);format_epg_time(agora+7200,fim,sizeof fim);
+   format_epg_time(agora-600,curi,sizeof curi);format_epg_time(agora+1800,curf,sizeof curf);
+   format_epg_time(agora+1800,nxi,sizeof nxi);format_epg_time(agora+3600,nxf,sizeof nxf);
+   snprintf(xml,sizeof xml,
+     "<tv><channel id=\"xml-late\"><display-name>Gap Late</display-name></channel>"
+     "<channel id=\"xml-full\"><display-name>Gap Full</display-name></channel>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-late\"><title>Late future</title></programme>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-full\"><title>Full current</title></programme>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-full\"><title>Full future</title></programme></tv>",
+     ini,fim,curi,curf,nxi,nxf);
+   assert(epg_xml_processar(xml)==3);
+   guia_epg_manual_definir("gap-late","","xml-late");
+   guia_epg_manual_definir("gap-after","","xml-full");}
+  snprintf(screen,sizeof screen,"grade");snprintf(gv_pagina,sizeof gv_pagina,"grade");
+  gv_grupo[0]=0;gv_fonte[0]=0;gv_off=gv_lin=gv_top=0;gv_zone=0;focus=-1;gv_tfoc=0;gv_snap_force=1;gv_snapshot();
+  CHECK(gv_match==3&&gv_n>=3,"gap fixture publishes three fictional grid channels");
+  CHECK(gv_ch[0].np==0&&gv_ch[1].np==1&&gv_ch[1].p[0].ini>time(NULL),"gap fixture has unavailable and delayed guide rows");
+  gv_lin=0;gv_zone=0;focus=-1;gv_tfoc=0;
+  gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);
+  {CatItem pick={0};CHECK(guia_pediu_preview(&pick)&&!strcmp(pick.imdb,"gap-none"),
+    "Grid OK selects a channel whose schedule is unavailable");}
+  player_mini_no_guia(0,0,NV_TELA_W,NV_TELA_H);player_manter_mini();
+  {CatItem tv0={.tipo="channel",.imdb="gap-none",.titulo="gap-none"};
+   cat_definir(&tv0,1);player_abrir(0,NULL);player_marcar_canal(&tv0);}
+  player_restaurar();player_minimizar_para_guia(0,0,NV_TELA_W,NV_TELA_H);guia_adotar_canal("gap-none");
+  {GVCh *f=gv_focus();CHECK(!strcmp(screen,"grade")&&gv_zone==0&&gv_lin==0&&f&&!strcmp(f->id,"gap-none"),
+    "returning from the player keeps the unavailable-schedule grid row");}
+  player_encerrar();
+  {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
+  gv_lin=1;gv_zone=0;focus=-1;gv_tfoc=0;gv_snap_force=1;gv_snapshot();
+  gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);
+  {CatItem pick={0};CHECK(guia_pediu_preview(&pick)&&!strcmp(pick.imdb,"gap-late"),
+    "Grid OK selects a channel whose only programme starts later");}
+  {CatItem tv1={.tipo="channel",.imdb="gap-late",.titulo="gap-late"};
+   cat_definir(&tv1,1);player_abrir(0,NULL);player_marcar_canal(&tv1);}
+  player_restaurar();player_minimizar_para_guia(0,0,NV_TELA_W,NV_TELA_H);guia_adotar_canal("gap-late");
+  {GVCh *f=gv_focus();CHECK(!strcmp(screen,"grade")&&gv_zone==0&&gv_lin==1&&f&&!strcmp(f->id,"gap-late"),
+    "returning from the player keeps the delayed-schedule grid row");}
+  player_encerrar();
+  {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
+  /* Com grade normal, navegar explicitamente para um programa futuro mantem o
+   * comportamento de lembrete; a correcao vale apenas para o OK no agora. */
+  gv_lin=2;gv_zone=0;focus=-1;gv_tfoc=0;gv_snap_force=1;gv_snapshot();
+  CHECK(gv_ch[2].np>=2,"gap fixture has current and future programmes for reminder control");
+  {time_t futuro=gv_ch[2].p[1].ini;
+   gv_event(SDLK_RIGHT,0);
+   CHECK(gv_tfoc==futuro,"remote Right reaches the future programme cell");
+   gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);
+   CatItem pick={0};
+   CHECK(!guia_pediu_preview(&pick)&&guia_lembrete_achar("gap-after",futuro,"Full future")>=0,
+     "OK on an explicitly focused future programme still sets the reminder");}
+  player_encerrar();
   {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
   SDL_Quit();
   return failures ? 1 : 0;
