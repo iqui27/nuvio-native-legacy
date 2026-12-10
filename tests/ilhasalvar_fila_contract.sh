@@ -42,4 +42,16 @@ rg -q 'ptwPronto = 0' src/simkl.c
 rg -q 'ptwConclusivo' src/simkl.c
 rg -q 'ptwEscrito' src/simkl.c
 
+# A confirmacao imediata e local-first: ela pode dizer que entrou na
+# biblioteca/lista local, mas nunca nomear Trakt/Simkl como sucesso antes do
+# 2xx da fila duravel.
+aviso=$(sed -n '/^void ilhasalvar_aviso/,/^}/p' src/ilhasalvar.c)
+printf '%s
+' "$aviso" | rg -q 'i18n\("Salvo na biblioteca"\)'
+if printf '%s
+' "$aviso" | rg -q 'ilhasalvar_destino\('; then
+  echo 'ilhasalvar fila: confirmacao imediata ainda afirma destino remoto' >&2
+  exit 1
+fi
+
 echo 'ilhasalvar fila contract: PASS'

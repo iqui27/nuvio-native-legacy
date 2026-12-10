@@ -8898,6 +8898,10 @@ static void rotearDetalhe(void) {
 }
 #ifdef NV_SHOT_HOOKS
 void app_shot_rotear_detalhe(void) { rotearDetalhe(); }
+void app_shot_abrir_amigo(const char *pessoaId) {
+  amigoperfil_abrir(pessoaId);
+  trocarTela(TELA_SOCIAL);
+}
 #endif
 
 void app_atualizar(float dt, Uint32 agora) {

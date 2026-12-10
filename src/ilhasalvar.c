@@ -896,7 +896,7 @@ void ilhasalvar_aviso(const CatItem *ci, int entrou) {
   static SalvarCtx c;
   IlhaAcao a;
   if (!ci) return;
-  if (entrou) snprintf(txt, sizeof txt, i18n("Salvo em %s"), ilhasalvar_destino());
+  if (entrou) snprintf(txt, sizeof txt, "%s", i18n("Salvo na biblioteca"));
   else snprintf(txt, sizeof txt, "%s", i18n("Removido da lista"));
   c.ci = *ci; c.entrou = entrou;
   memset(&a, 0, sizeof a);

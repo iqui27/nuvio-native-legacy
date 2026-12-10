@@ -741,6 +741,13 @@ void ilha_modal_fechar(int seco) {
 int ilha_modal_aberto(void) { return modalAberto; }
 int ilha_modal_visivel(void) { return modalAberto || modalT > 0.01f; }
 
+#ifdef NV_SHOT_HOOKS
+const char *ilha_shot_modal_texto(void) {
+  if (!modalAberto || !modalAviso) return "";
+  return modalM.texto[0] ? modalM.texto : modalM.linha;
+}
+#endif
+
 static void pedir(int o) {
   pedido = o; pedidoC = modalC; pedidoQual = modalQual;
 }

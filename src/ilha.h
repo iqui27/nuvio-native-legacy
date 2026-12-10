@@ -284,6 +284,10 @@ int  ilha_modal_abrir(void);
 void ilha_modal_fechar(int seco);   // seco = 1: some sem recolher (virou o painel)
 int  ilha_modal_aberto(void);
 int  ilha_modal_visivel(void);
+#ifdef NV_SHOT_HOOKS
+// Texto do modal de aviso aberto (so leitura; bancada NV_SHOT_HOOKS).
+const char *ilha_shot_modal_texto(void);
+#endif
 // Teclado do modal (come tudo enquanto aberto) e a AZUL que abre o modal
 // do aviso. Fora dele devolve 0.
 int  ilha_evento(const SDL_Event *e);
