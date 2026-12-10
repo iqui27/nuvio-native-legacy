@@ -42,6 +42,7 @@ typedef struct {
   int    armado;
   Uint32 armadoEm;
   int    esperandoSoltura;
+  int    esperandoSolturaId;
   int    focado;
 } Modal21P6;
 
@@ -64,9 +65,9 @@ typedef struct {
   int     estado;
   int     reduzida;
   int     origemOculta;
-  int     sobreTela;
   int     esperandoSolturaAbrir;
   int     okBloqueadoAntesAlfa1;
+  int     okBloqueadoId;
   int     snapFechando;
   int     quadrosLentosSeguidos;
 
@@ -117,7 +118,7 @@ GfxRect modal21_p5_destino_pergunta(float altura);
 GfxRect modal21_p5_destino_folha(float largura, float altura);
 
 int  modal21_p5_abrir(Modal21P5 *m, int forma, GfxRect origem, float rOrigem,
-                      GfxRect destino, float rDestino, int sobreTela,
+                      GfxRect destino, float rDestino,
                       int origemOculta, int viaOk, int reduzida);
 int  modal21_p5_fechar(Modal21P5 *m);
 void modal21_p5_atualizar(Modal21P5 *m, float dt);
@@ -126,6 +127,8 @@ int  modal21_p5_evento(Modal21P5 *m, const SDL_Event *e, int *acaoAtivar, int *a
 void modal21_p5_relogio_inset(const Modal21P5 *m, float *dx, float *dy);
 int  modal21_p5_capsula_oculta(const Modal21P5 *m);
 void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a);
+GfxRecorteAnt modal21_p5_recorte_iniciar(const Modal21P5 *m);
+void          modal21_p5_recorte_encerrar(GfxRecorteAnt ant);
 
 // Shared motion helpers for C2-C5 state crossfades (160 ms) and breathing dot (A6).
 float modal21_crossfade(float tMs, float durMs, int reduzida);

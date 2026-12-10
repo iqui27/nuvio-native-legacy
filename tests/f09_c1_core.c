@@ -10,8 +10,12 @@
 
 static int stVidro = 1, stContorno = 1, stReduzida = 0, stLeves = 0, stMinimos = 0;
 static unsigned stTintaAcento = NV_C_OSK_FOCUS_INK >> 8;
-static int cntFocoDraw = 0, cntBlurObter = 0, cntCor = 0, cntTxtDraw = 0;
+int gfx_vidro_sem_aro = 0;
+static int cntFocoDraw = 0, cntMatTv = 0, cntBlurObter = 0, cntCor = 0, cntTxtDraw = 0;
+static int cntRecortePush = 0, cntRecortePop = 0;
+static GfxRect lastRecorte = {0};
 static int lastTxtEstilo = -1;
+static char lastTxtStr[128] = "";
 static unsigned lastVeuCor = 0;
 static float lastVeuAlpha = 0.0f;
 static float lastFioW = 0.0f;
@@ -27,10 +31,22 @@ GLuint gfx_modal_blur_obter(void) { cntBlurObter++; return 77u; }
 void gfx_vidro_cobrir(void) {}
 GLuint gfx_vidro_fonte_fixa(GLuint tex) { (void)tex; return 0u; }
 
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  cntRecortePush++;
+  lastRecorte = (GfxRect){ x, y, w, h };
+  return (GfxRecorteAnt){ 1, { 11, 22, 33, 44 } };
+}
+
+void gfx_recorte_voltar(GfxRecorteAnt ant) {
+  (void)ant;
+  cntRecortePop++;
+}
+
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
   (void)raio;
   cntCor++;
-  if (r.w >= NV_TELA_W - 1.0f && r.h >= NV_TELA_H - 1.0f) {
+  if (r.w >= NV_TELA_W - 1.0f && r.h >= NV_TELA_H - 1.0f &&
+      cr == 0.0f && cg == 0.0f && cb == 0.0f) {
     lastVeuAlpha = a;
     lastVeuCor = ((unsigned)lroundf(cr * 255.0f) << 24) |
                  ((unsigned)lroundf(cg * 255.0f) << 16) |
@@ -50,6 +66,7 @@ void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float 
 
 void gfx_material_tv(GfxRect r, float raio, int papel, float a) {
   (void)r; (void)raio; (void)a;
+  cntMatTv++;
   if (papel == GFX_MAT_FOCO) cntFocoDraw++;
 }
 
@@ -63,6 +80,7 @@ void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio,
 TxtLinha txt_linha(TxtEstilo est, const char *texto, int r, int g, int b, int a) {
   (void)r; (void)g; (void)b; (void)a;
   lastTxtEstilo = (int)est;
+  snprintf(lastTxtStr, sizeof lastTxtStr, "%s", texto ? texto : "");
   int pesoMult = (est == TXT_PAPEL_BODY_L_STRONG) ? 12 : 10;
   TxtLinha l = { 1u, (int)(texto ? strlen(texto) * (size_t)pesoMult : 0u), 24, 0, 0 };
   return l;
@@ -89,6 +107,11 @@ static void testarBotoesD25Comp1(void) {
   assert(wEst > 100.0f);
   assert(wP6 >= modal21_botao_largura("Remover da fileira", NULL));
   assert(wP6 >= modal21_botao_largura("Remover?", NULL));
+  float wIcoNull = modal21_botao_largura(NULL, "aj_play");
+  float wIcoVazio = modal21_botao_largura("", "aj_play");
+  float wExpIco = MODAL21_BOTAO_PAD_X * 2.0f + MODAL21_BOTAO_ICONE;
+  assert(fabsf(wIcoNull - wExpIco) < 0.01f);
+  assert(fabsf(wIcoVazio - wExpIco) < 0.01f);
 
   cntFocoDraw = cntCor = cntTxtDraw = 0;
   modal21_botao((GfxRect){ 100.0f, 100.0f, 0.0f, MODAL21_BOTAO_H },
@@ -132,7 +155,10 @@ static void testarP6(void) {
   /* Reduced Motion keeps static 100% hairline while armed */
   assert(fabsf(modal21_p6_fio_frac(&p, 2500u, 1) - 1.0f) < 1e-4f);
 
-  /* Held repeat or keydown before keyup must NEVER confirm */
+  /* Held repeat, unrelated OK keyup, or keydown before matching keyup must NEVER confirm */
+  SDL_Event spaceUp = mkKey(SDL_KEYUP, SDLK_SPACE, 0);
+  assert(modal21_p6_evento(&p, &spaceUp, 1350u) == MODAL21_P6_NADA);
+  assert(p.esperandoSoltura == 1);
   assert(modal21_p6_evento(&p, &okRep, 1400u) == MODAL21_P6_NADA);
   assert(modal21_p6_evento(&p, &okDown, 1500u) == MODAL21_P6_NADA);
   assert(p.armado == 1);
@@ -145,9 +171,11 @@ static void testarP6(void) {
   float maxW = 300.0f - 2.0f * MODAL21_P6_FIO_INSET;
   assert(fabsf(lastFioW - maxW * 0.5f) < 0.05f);
 
-  /* Release key, then 2nd deliberate OK confirms */
+  /* Release key, then 2nd deliberate OK confirms while keeping release lock */
   assert(modal21_p6_evento(&p, &okUp, 1600u) == MODAL21_P6_NADA);
   assert(modal21_p6_evento(&p, &okDown, 2600u) == MODAL21_P6_CONFIRMOU);
+  assert(!p.armado && p.esperandoSoltura == 1);
+  assert(modal21_p6_evento(&p, &okDown, 2650u) == MODAL21_P6_NADA);
   assert(!p.armado);
 
   /* Dry expiration at 3000 ms */
@@ -159,9 +187,30 @@ static void testarP6(void) {
   assert(!p.armado);
   assert(modal21_p6_evento(&p, &okDown, 8100u) == MODAL21_P6_ARMOU);
 
-  /* Focus loss immediately disarms */
+  /* Window focus loss clears release lock; draw enforces 3 s expiry before atualizar() */
+  assert(p.esperandoSoltura == 1);
+  SDL_Event focoLost = {0};
+  focoLost.type = SDL_WINDOWEVENT;
+  focoLost.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+  assert(modal21_p6_evento(&p, &focoLost, 8150u) == MODAL21_P6_NADA);
+  assert(p.esperandoSoltura == 0 && p.esperandoSolturaId == 0);
   assert(modal21_p6_foco(&p, 0) == MODAL21_P6_DESARMOU);
   assert(!p.armado);
+
+  assert(modal21_p6_foco(&p, 1) == MODAL21_P6_NADA);
+  assert(modal21_p6_evento(&p, &okDown, 9000u) == MODAL21_P6_ARMOU);
+  assert(modal21_p6_evento(&p, &okUp, 9050u) == MODAL21_P6_NADA);
+  assert(fabsf(modal21_p6_fio_frac(&p, 12000u, 1) - 0.0f) < 1e-4f);
+  stReduzida = 0; lastFioW = 0.0f; lastTxtStr[0] = 0;
+  modal21_p6_desenhar(&p, (GfxRect){ 200.0f, 300.0f, 300.0f, MODAL21_BOTAO_H },
+                      "Remover da fileira", "Remover?", 1, 12000u, 1.0f);
+  assert(strcmp(lastTxtStr, "Remover da fileira") == 0 && lastFioW == 0.0f);
+  stReduzida = 1; lastFioW = 0.0f; lastTxtStr[0] = 0;
+  modal21_p6_desenhar(&p, (GfxRect){ 200.0f, 300.0f, 300.0f, MODAL21_BOTAO_H },
+                      "Remover da fileira", "Remover?", 1, 12000u, 1.0f);
+  assert(strcmp(lastTxtStr, "Remover da fileira") == 0 && lastFioW == 0.0f);
+  stReduzida = 0;
+  assert(modal21_p6_foco(&p, 0) == MODAL21_P6_DESARMOU);
 }
 
 static void testarP5(void) {
@@ -183,7 +232,7 @@ static void testarP5(void) {
   Modal21P5 m;
   memset(&m, 0, sizeof m);
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_PERGUNTA, orig, orig.h * 0.5f,
-                          dest, NV_R_ISLAND, 0, 1, 1, 0) == 1);
+                          dest, NV_R_ISLAND, 1, 1, 0) == 1);
   assert(m.estado == M21_ABRINDO);
   assert(m.durMs == 320.0f);
   assert(modal21_p5_capsula_oculta(&m) == 1);
@@ -215,8 +264,9 @@ static void testarP5(void) {
 
   /* Mid-open Back reversal: proportional 180*p, <= 1 px visual jump, no reopen while closing */
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_PERGUNTA, orig, orig.h * 0.5f,
-                          dest, NV_R_ISLAND, 0, 1, 0, 0) == 1);
+                          dest, NV_R_ISLAND, 1, 0, 0) == 1);
   for (int i = 0; i < 6; i++) modal21_p5_atualizar(&m, 0.016f); /* 96 ms */
+  assert(modal21_p5_capsula_oculta(&m) == 1);
   GfxRect antes = m.curRect;
   float pAntes = m.p;
   SDL_Event backDown = mkKey(SDL_KEYDOWN, SDLK_AC_BACK, 0);
@@ -224,14 +274,15 @@ static void testarP5(void) {
   assert(m.estado == M21_FECHANDO);
   assert(fabsf(m.durMs - 180.0f * pAntes) < 0.1f);
   assert(fabsf(m.curRect.x - antes.x) < 0.01f && fabsf(m.curRect.w - antes.w) < 0.01f);
+  assert(modal21_p5_capsula_oculta(&m) == 1);
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_PERGUNTA, orig, orig.h * 0.5f,
-                          dest, NV_R_ISLAND, 0, 1, 0, 0) == 0);
+                          dest, NV_R_ISLAND, 1, 0, 0) == 0);
   for (int i = 0; i < 15; i++) modal21_p5_atualizar(&m, 0.016f);
   assert(m.estado == M21_FECHADO && modal21_p5_capsula_oculta(&m) == 0);
 
   /* Dropped frames (>2 consecutive dt > 33.3 ms) */
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_PERGUNTA, orig, orig.h * 0.5f,
-                          dest, NV_R_ISLAND, 0, 1, 0, 0) == 1);
+                          dest, NV_R_ISLAND, 1, 0, 0) == 1);
   modal21_p5_atualizar(&m, 0.040f);
   modal21_p5_atualizar(&m, 0.040f);
   modal21_p5_atualizar(&m, 0.040f);
@@ -247,7 +298,7 @@ static void testarP5(void) {
 
   /* Reduced Motion (120 ms linear fade, no geometry morph) */
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_FOLHA, orig, orig.h * 0.5f,
-                          modal21_p5_destino_folha(640.0f, 920.0f), NV_R_ISLAND, 0, 1, 0, 1) == 1);
+                          modal21_p5_destino_folha(640.0f, 920.0f), NV_R_ISLAND, 1, 0, 1) == 1);
   assert(m.durMs == 120.0f && fabsf(m.curRect.w - 640.0f) < 0.1f);
   modal21_p5_atualizar(&m, 0.060f);
   assert(fabsf(m.alfaConteudo - 0.5f) < 0.02f);
@@ -258,10 +309,11 @@ static void testarP5(void) {
 
   /* Tela morph (500 ms) + Blur budget Glass vs Solido + Veil tokens */
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_TELA, orig, orig.h * 0.5f,
-                          (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, 0) == 1);
+                          (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0) == 1);
   assert(m.durMs == 500.0f);
+  assert(modal21_p5_capsula_oculta(&m) == 0);
   modal21_p5_atualizar(&m, 0.500f);
-  assert(m.estado == M21_ABERTO);
+  assert(m.estado == M21_ABERTO && modal21_p5_capsula_oculta(&m) == 0);
 
   stVidro = 1; cntBlurObter = 0; lastVeuAlpha = 0.0f;
   modal21_p5_desenhar_fundo(&m, 1.0f);
@@ -272,6 +324,53 @@ static void testarP5(void) {
   modal21_p5_desenhar_fundo(&m, 1.0f);
   assert(cntBlurObter == 0);
   assert(fabsf(lastVeuAlpha - GFX_TOK_A(NV_C_VEU_TELA_SOLIDO)) < 0.005f);
+
+  /* Light effects tier: zero blur captures, zero material_tv pass-through, keeps Glass veil */
+  assert(modal21_p5_abrir(&m, MODAL21_FORMA_PERGUNTA, orig, orig.h * 0.5f,
+                          dest, NV_R_ISLAND, 1, 0, 0) == 1);
+  modal21_p5_atualizar(&m, 0.400f);
+  assert(m.estado == M21_ABERTO);
+  stVidro = 1; stLeves = 1; stMinimos = 0;
+  cntBlurObter = 0; cntMatTv = 0; lastVeuAlpha = 0.0f;
+  modal21_p5_desenhar_fundo(&m, 1.0f);
+  assert(cntBlurObter == 0 && cntMatTv == 0);
+  assert(lastVeuCor == 0u && fabsf(lastVeuAlpha - GFX_TOK_A(NV_C_VEU_PERGUNTA_VIDRO)) < 0.005f);
+  stLeves = 0;
+
+  /* P5 content clip helpers + edge cases (reduzida t=0, snap a=0, keyup/focus) */
+  cntRecortePush = cntRecortePop = 0;
+  GfxRecorteAnt recAnt = modal21_p5_recorte_iniciar(&m);
+  assert(cntRecortePush == 1 && fabsf(lastRecorte.w - dest.w) < 0.01f);
+  modal21_p5_recorte_encerrar(recAnt);
+  assert(cntRecortePop == 1);
+
+  assert(modal21_p5_abrir(&m, MODAL21_FORMA_PERGUNTA, orig, orig.h * 0.5f,
+                          dest, NV_R_ISLAND, 0, 0, 1) == 1);
+  assert(modal21_p5_capsula_oculta(&m) == 0);
+  assert(modal21_p5_fechar(&m) == 1 && m.estado == M21_FECHADO);
+
+  assert(modal21_p5_abrir(&m, MODAL21_FORMA_PERGUNTA, orig, orig.h * 0.5f,
+                          dest, NV_R_ISLAND, 0, 0, 0) == 1);
+  m.estado = M21_SNAP_ABRINDO; m.formaA = 1.0f; m.alfaConteudo = 0.0f;
+  assert(modal21_p5_fechar(&m) == 1 && m.estado == M21_FECHANDO && fabsf(m.durMs - 120.0f) < 0.1f);
+  assert(modal21_p5_capsula_oculta(&m) == 0);
+  SDL_Event arrowUp = mkKey(SDL_KEYUP, SDLK_DOWN, 0);
+  SDL_Event focoLost = {0}; focoLost.type = SDL_WINDOWEVENT; focoLost.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+  assert(modal21_p5_evento(&m, &arrowUp, &act, &back) == 0);
+  assert(modal21_p5_evento(&m, &okUp, &act, &back) == 0);
+  assert(modal21_p5_evento(&m, &focoLost, &act, &back) == 0);
+  assert(modal21_p5_evento(&m, &arrowDown, &act, &back) == 1);
+  modal21_p5_atualizar(&m, 0.200f);
+  assert(m.estado == M21_FECHADO);
+
+  assert(modal21_p5_abrir(&m, MODAL21_FORMA_PERGUNTA, orig, orig.h * 0.5f,
+                          dest, NV_R_ISLAND, 1, 1, 0) == 1);
+  modal21_p5_atualizar(&m, 0.016f);
+  assert(modal21_p5_evento(&m, &okDown, &act, &back) == 1);
+  SDL_Event spaceUp = mkKey(SDL_KEYUP, SDLK_SPACE, 0);
+  assert(modal21_p5_evento(&m, &spaceUp, &act, &back) == 0 && m.okBloqueadoAntesAlfa1 == 1);
+  assert(modal21_p5_evento(&m, &focoLost, &act, &back) == 0);
+  assert(!m.esperandoSolturaAbrir && !m.okBloqueadoAntesAlfa1);
 
   /* Crossfade & breathing pulse */
   assert(fabsf(modal21_crossfade(80.0f, 160.0f, 0) - 0.5f) < 1e-4f);

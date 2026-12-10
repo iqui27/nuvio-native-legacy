@@ -78,6 +78,7 @@ static void desenhaPerguntaCena(const Modal21P5 *m, Modal21P6 *p6, int focadoBot
     desenhaCapsulaRelogioMock(modal21_p5_origem_padrao(), 1.0f);
   modal21_p5_desenhar_fundo(m, 1.0f);
 
+  GfxRecorteAnt rec = modal21_p5_recorte_iniciar(m);
   float dx = 0.0f, dy = 0.0f;
   modal21_p5_relogio_inset(m, &dx, &dy);
   float ac = m->alfaConteudo;
@@ -109,6 +110,7 @@ static void desenhaPerguntaCena(const Modal21P5 *m, Modal21P6 *p6, int focadoBot
     modal21_botao((GfxRect){ pxX + w0 + w1 + 2.0f * MODAL21_BOTAO_GAP, by, w2, MODAL21_BOTAO_H },
                   "Use QR code", NULL, focadoBotao == 2, MODAL21_BTN_NORMAL, ac);
   }
+  modal21_p5_recorte_encerrar(rec);
   salvarPng(dir, pngNome);
 }
 
@@ -171,7 +173,7 @@ static void testarD25Comp1P6(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, c
   GfxRect dest = modal21_p5_destino_pergunta(330.0f);
   Modal21P5 m;
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_PERGUNTA, orig, orig.h * 0.5f,
-                          dest, NV_R_ISLAND, 0, 1, 0, 0) == 1);
+                          dest, NV_R_ISLAND, 1, 0, 0) == 1);
   for (int i = 0; i < 24; i++) modal21_p5_atualizar(&m, 0.016f);
   assert(m.estado == M21_ABERTO);
 
@@ -240,13 +242,41 @@ static void testarP5Blur(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const
   Modal21P6 p6 = {0};
   modal21_p6_resetar(&p6);
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_PERGUNTA, orig, orig.h * 0.5f,
-                          dest, NV_R_ISLAND, 0, 1, 0, 0) == 1);
+                          dest, NV_R_ISLAND, 1, 0, 0) == 1);
 
-  /* Frame 1: mid-open (cold blur capture at 480x270 <= 2 passes) */
+  /* Frame 1: mid-open (dt = 48 ms, cold blur capture + zero button bleed outside curRect) */
   modal21_p5_atualizar(&m, 0.048f);
+  int belowX0 = (int)roundf(m.curRect.x + 88.0f);
+  int belowX1 = (int)roundf(m.curRect.x + 150.0f);
+  int belowY0 = (int)ceilf(m.curRect.y + m.curRect.h) + 8;
+  int belowY1 = (int)ceilf(m.curRect.y + m.curRect.h) + 20;
+  int belowY2 = (int)ceilf(m.curRect.y + m.curRect.h) + 34;
+  int inBtnY = (int)roundf(m.curRect.y + 234.0f);
+  unsigned char refBelow[4][3], refInBtn[3];
+  quadroIni();
+  desenhaFundoRico(t0, t1, t2, 1.0f);
+  modal21_p5_desenhar_fundo(&m, 1.0f);
+  px(belowX0, belowY0, refBelow[0]);
+  px(belowX0, belowY1, refBelow[1]);
+  px(belowX0, belowY2, refBelow[2]);
+  px(belowX1, belowY1, refBelow[3]);
+  px(belowX0, inBtnY, refInBtn);
+  SDL_GL_SwapWindow(win);
+  gfx_modal_blur_invalidar();
+
   desenhaPerguntaCena(&m, &p6, 0, 1000u, t0, t1, t2, dir, "c1_p5_open_50_glass");
   assert(gfx_modal_blur_w == 480 && gfx_modal_blur_h == 270);
   assert(gfx_modal_blur_capturas == 1 && gfx_modal_blur_passadas == 2);
+  {
+    unsigned char gotBelow[4][3], gotInBtn[3];
+    px(belowX0, belowY0, gotBelow[0]);
+    px(belowX0, belowY1, gotBelow[1]);
+    px(belowX0, belowY2, gotBelow[2]);
+    px(belowX1, belowY1, gotBelow[3]);
+    px(belowX0, inBtnY, gotInBtn);
+    for (int k = 0; k < 4; k++) assert(memcmp(gotBelow[k], refBelow[k], 3) == 0);
+    assert(memcmp(gotInBtn, refInBtn, 3) != 0);
+  }
   SDL_GL_SwapWindow(win);
 
   /* Frames 2-4: hot morph frames -> 0 captures, 0 blur passes */
@@ -275,23 +305,96 @@ static void testarP5Blur(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const
   assert(gfx_modal_blur_capturas == 1 && gfx_modal_blur_passadas == 2);
   SDL_GL_SwapWindow(win);
 
-  /* Solido mode -> 0 blur captures, 0 passes, gfx_modal_blur_obter() == 0 */
+  /* Solido mode -> 0 blur captures, 0 vidro passes, gfx_modal_blur_obter() == 0 */
   valor[AJ_VIDRO] = 1;
   desenhaPerguntaCena(&m, &p6, 0, 1600u, t0, t1, t2, dir, "c1_p5_open_100_solido");
   assert(gfx_modal_blur_capturas == 0 && gfx_modal_blur_passadas == 0);
+  assert(gfx_vidro_capturas == 0 && gfx_vidro_passadas == 0);
   assert(gfx_modal_blur_obter() == 0);
   SDL_GL_SwapWindow(win);
 
-  /* Light effects tier -> 0 blur captures */
+  /* Light effects tier -> 0 modal blur passes AND 0 regional vidro passes from modal21 */
   valor[AJ_VIDRO] = 0;
   gfx_definir_efeitos_leves(1);
   quadroIni();
   desenhaFundoRico(t0, t1, t2, 1.0f);
+  {
+    int capAntes = gfx_vidro_capturas, pasAntes = gfx_vidro_passadas;
+    modal21_p5_desenhar_fundo(&m, 1.0f);
+    assert(gfx_modal_blur_capturas == 0 && gfx_modal_blur_passadas == 0);
+    assert(gfx_vidro_capturas == capAntes && gfx_vidro_passadas == pasAntes);
+    assert(gfx_modal_blur_obter() == 0);
+  }
+  SDL_GL_SwapWindow(win);
+  quadroIni();
+  desenhaFundoRico(t0, t1, t2, 1.0f);
   modal21_p5_desenhar_fundo(&m, 1.0f);
   assert(gfx_modal_blur_capturas == 0 && gfx_modal_blur_passadas == 0);
+  assert(gfx_vidro_capturas == 0 && gfx_vidro_passadas == 0);
   assert(gfx_modal_blur_obter() == 0);
   SDL_GL_SwapWindow(win);
   gfx_definir_efeitos_leves(0);
+
+  /* Intra-frame invalidation of gfx_modal_blur_obter */
+  quadroIni();
+  desenhaFundoRico(t0, t1, t2, 1.0f);
+  gfx_modal_blur_invalidar();
+  assert(gfx_modal_blur_obter() != 0);
+  assert(gfx_modal_blur_capturas == 1 && gfx_modal_blur_passadas == 2);
+  gfx_modal_blur_invalidar();
+  assert(gfx_modal_blur_obter() != 0);
+  assert(gfx_modal_blur_capturas == 2 && gfx_modal_blur_passadas == 4);
+  SDL_GL_SwapWindow(win);
+
+  /* Live video / punch-through safety: foscoBloq != 0 and vidroNFuros > 0 */
+  gfx_modal_blur_invalidar();
+  quadroIni();
+  gfx_vidro_fosco_bloquear();
+  desenhaFundoRico(t0, t1, t2, 1.0f);
+  assert(gfx_modal_blur_obter() == 0);
+  modal21_p5_desenhar_fundo(&m, 1.0f);
+  assert(gfx_modal_blur_capturas == 0 && gfx_modal_blur_passadas == 0);
+  assert(gfx_vidro_capturas == 0 && gfx_vidro_passadas == 0);
+  assert(gfx_vidro_com_fonte == 0 && gfx_vidro_chapados >= 1);
+  SDL_GL_SwapWindow(win);
+
+  {
+    GLuint fboTex = 0, fbo = 0;
+    glGenTextures(1, &fboTex);
+    glBindTexture(GL_TEXTURE_2D, fboTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fboTex, 0);
+    assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    gfx_tex_esquecer(0);
+
+    quadroIni();
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    gfx_furo(dest);
+    assert(gfx_modal_blur_obter() == 0);
+    assert(gfx_modal_blur_capturas == 0 && gfx_modal_blur_passadas == 0);
+    GLuint ant = gfx_vidro_fonte_fixa(t0);
+    gfx_material_tv(dest, NV_R_ISLAND / dest.h, GFX_MAT_MODAL, 1.0f);
+    gfx_vidro_fonte_fixa(ant);
+    assert(gfx_vidro_com_fonte == 0 && gfx_vidro_chapados >= 1);
+    assert(gfx_vidro_capturas == 0 && gfx_vidro_passadas == 0);
+    unsigned char rgba[4] = { 0, 0, 0, 0 };
+    glFinish();
+    glReadPixels((int)(dest.x + dest.w * 0.5f), H - 1 - (int)(dest.y + dest.h * 0.5f),
+                 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    assert(glGetError() == GL_NO_ERROR);
+    assert(rgba[3] > 89 && rgba[3] < 224);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteTextures(1, &fboTex);
+    gfx_tex_esquecer(0);
+  }
   printf("P5 480x270 <=2-pass blur cache OK\n");
 }
 
@@ -357,6 +460,44 @@ static void testarD31Pin(SDL_Window *win, const char *dir) {
       }
       SDL_GL_SwapWindow(win);
     }
+  }
+  /* Focus aj_delete (index 11: right -> down -> down from "5"): x=[1020..1116], y=[738..818] */
+  valor[AJ_VIDRO] = 0;
+  SDL_Keycode nav[3] = { SDLK_RIGHT, SDLK_DOWN, SDLK_DOWN };
+  for (int n = 0; n < 3; n++) {
+    SDL_Event kd = {0}, ku = {0};
+    kd.type = SDL_KEYDOWN; kd.key.state = SDL_PRESSED; kd.key.keysym.sym = nav[n];
+    ku.type = SDL_KEYUP; ku.key.state = SDL_RELEASED; ku.key.keysym.sym = nav[n];
+    perfilsel_evento(&kd);
+    perfilsel_evento(&ku);
+  }
+  for (int i = 0; i < 45; i++) {
+    quadroIni();
+    perfilsel_atualizar(1.0f / 60.0f, 3000u + (Uint32)(i * 16));
+    perfilsel_desenhar(3000u + (Uint32)(i * 16));
+    if (i == 44) {
+      unsigned char paper[3], minDel[3] = { 255, 255, 255 };
+      px(1030, 750, paper);
+      int expR = (int)((NV_C_OSK_FOCUS_PAPER >> 24) & 255u);
+      int expG = (int)((NV_C_OSK_FOCUS_PAPER >> 16) & 255u);
+      int expB = (int)((NV_C_OSK_FOCUS_PAPER >> 8) & 255u);
+      assert(abs((int)paper[0] - expR) <= 8 &&
+             abs((int)paper[1] - expG) <= 8 &&
+             abs((int)paper[2] - expB) <= 8);
+      for (int gy = 756; gy <= 800; gy++) {
+        for (int gx = 1046; gx <= 1090; gx++) {
+          unsigned char c[3];
+          px(gx, gy, c);
+          if ((int)c[0] + (int)c[1] + (int)c[2] <
+              (int)minDel[0] + (int)minDel[1] + (int)minDel[2]) {
+            memcpy(minDel, c, 3);
+          }
+        }
+      }
+      assert(minDel[0] < 95 && minDel[1] < 95 && minDel[2] < 95);
+      salvarPng(dir, "c1_d31_pin_del_glass");
+    }
+    SDL_GL_SwapWindow(win);
   }
   printf("D31 P-06 PIN Glass + Solido OK\n");
 }

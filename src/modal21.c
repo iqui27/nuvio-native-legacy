@@ -3,13 +3,10 @@
 #include "anim.h"
 #include "idioma.h"
 #include "layout.h"
+#include "okgesto.h"
 #include "text.h"
 #include <math.h>
 #include <string.h>
-
-static int teclaOkM21(SDL_Keycode k) {
-  return k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
-}
 
 static int teclaVoltarM21(const SDL_Event *e) {
   SDL_Keycode k = e->key.keysym.sym;
@@ -17,18 +14,15 @@ static int teclaVoltarM21(const SDL_Event *e) {
          (int)e->key.keysym.scancode == NV_SCANCODE_BACK;
 }
 
-static int teclaSetaM21(SDL_Keycode k) {
-  return k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT;
-}
-
 float modal21_botao_largura(const char *rotulo, const char *icone) {
-  float w = 0.0f;
+  float txtW = 0.0f;
   if (rotulo && rotulo[0]) {
     TxtLinha l = txt_linha(TXT_PAPEL_BODY_L_STRONG, rotulo, 255, 255, 255, 255);
-    w = (float)l.w;
+    txtW = (float)l.w;
   }
-  w += MODAL21_BOTAO_PAD_X * 2.0f;
-  if (icone && icone[0]) w += MODAL21_BOTAO_ICONE + MODAL21_BOTAO_ICONE_GAP;
+  float w = txtW + MODAL21_BOTAO_PAD_X * 2.0f;
+  if (icone && icone[0])
+    w += MODAL21_BOTAO_ICONE + (txtW > 0.0f ? MODAL21_BOTAO_ICONE_GAP : 0.0f);
   return w;
 }
 
@@ -73,6 +67,7 @@ void modal21_p6_resetar(Modal21P6 *p) {
   p->armado = 0;
   p->armadoEm = 0;
   p->esperandoSoltura = 0;
+  p->esperandoSolturaId = 0;
 }
 
 int modal21_p6_foco(Modal21P6 *p, int focado) {
@@ -96,34 +91,42 @@ int modal21_p6_atualizar(Modal21P6 *p, Uint32 agora) {
 
 float modal21_p6_fio_frac(const Modal21P6 *p, Uint32 agora, int reduzida) {
   if (!p || !p->armado) return 0.0f;
-  if (reduzida) return 1.0f;
   Sint32 dec = (Sint32)(agora - p->armadoEm);
-  if (dec <= 0) return 1.0f;
   if (dec >= (Sint32)MODAL21_P6_PRAZO_MS) return 0.0f;
+  if (reduzida) return 1.0f;
+  if (dec <= 0) return 1.0f;
   return 1.0f - (float)dec / (float)MODAL21_P6_PRAZO_MS;
 }
 
 int modal21_p6_evento(Modal21P6 *p, const SDL_Event *e, Uint32 agora) {
   if (!p || !e) return MODAL21_P6_NADA;
-  if (e->type == SDL_KEYUP && teclaOkM21(e->key.keysym.sym)) {
+  if (okgesto_perdeu_foco(e)) {
     p->esperandoSoltura = 0;
+    p->esperandoSolturaId = 0;
     return MODAL21_P6_NADA;
   }
-  if (e->type != SDL_KEYDOWN || !teclaOkM21(e->key.keysym.sym)) return MODAL21_P6_NADA;
+  int okId = okgesto_id(e);
+  if (!okId) return MODAL21_P6_NADA;
+  if (e->type == SDL_KEYUP) {
+    if (p->esperandoSoltura && (!p->esperandoSolturaId || p->esperandoSolturaId == okId)) {
+      p->esperandoSoltura = 0;
+      p->esperandoSolturaId = 0;
+    }
+    return MODAL21_P6_NADA;
+  }
+  if (e->type != SDL_KEYDOWN) return MODAL21_P6_NADA;
   if (!p->focado || e->key.repeat || p->esperandoSoltura) return MODAL21_P6_NADA;
-  if (modal21_p6_atualizar(p, agora) == MODAL21_P6_EXPIROU) {
+  if (modal21_p6_atualizar(p, agora) == MODAL21_P6_EXPIROU || !p->armado) {
     p->armado = 1;
     p->armadoEm = agora;
     p->esperandoSoltura = 1;
+    p->esperandoSolturaId = okId;
     return MODAL21_P6_ARMOU;
   }
-  if (!p->armado) {
-    p->armado = 1;
-    p->armadoEm = agora;
-    p->esperandoSoltura = 1;
-    return MODAL21_P6_ARMOU;
-  }
-  modal21_p6_resetar(p);
+  p->armado = 0;
+  p->armadoEm = 0;
+  p->esperandoSoltura = 1;
+  p->esperandoSolturaId = okId;
   return MODAL21_P6_CONFIRMOU;
 }
 
@@ -135,7 +138,8 @@ float modal21_p6_largura(const char *rotRepouso, const char *rotArmado) {
 
 void modal21_p6_desenhar(const Modal21P6 *p, GfxRect r, const char *rotRepouso,
                           const char *rotArmado, int focado, Uint32 agora, float a) {
-  int armado = p && p->armado && focado;
+  int armado = p && p->armado && focado &&
+               (Sint32)(agora - p->armadoEm) < (Sint32)MODAL21_P6_PRAZO_MS;
   const char *rot = armado ? rotArmado : rotRepouso;
   if (r.h <= 0.0f) r.h = MODAL21_BOTAO_H;
   if (r.w <= 0.0f) r.w = modal21_p6_largura(rotRepouso, rotArmado);
@@ -212,7 +216,7 @@ GfxRect modal21_p5_destino_folha(float largura, float altura) {
 }
 
 int modal21_p5_abrir(Modal21P5 *m, int forma, GfxRect origem, float rOrigem,
-                     GfxRect destino, float rDestino, int sobreTela,
+                     GfxRect destino, float rDestino,
                      int origemOculta, int viaOk, int reduzida) {
   if (!m) return 0;
   if (m->estado == M21_FECHANDO) return 0;
@@ -224,7 +228,6 @@ int modal21_p5_abrir(Modal21P5 *m, int forma, GfxRect origem, float rOrigem,
   m->rOrigem = rOrigem;
   m->destino = destino;
   m->rDestino = rDestino;
-  m->sobreTela = sobreTela ? 1 : 0;
   m->origemOculta = origemOculta ? 1 : 0;
   m->reduzida = reduzida ? 1 : 0;
   m->esperandoSolturaAbrir = viaOk ? 1 : 0;
@@ -259,13 +262,20 @@ int modal21_p5_fechar(Modal21P5 *m) {
   m->revFormaA = m->formaA;
   m->revP = m->p;
   m->quadrosLentosSeguidos = 0;
-  if (m->estado == M21_SNAP_ABRINDO || m->reduzida) {
-    float baseA = m->reduzida ? m->formaA : m->alfaConteudo;
+  if (m->reduzida) {
+    float baseA = anim_clamp(m->formaA, 0.0f, 1.0f);
     m->snapFechando = 1;
-    m->revAlfa = m->reduzida ? baseA : m->alfaConteudo;
-    m->revFormaA = m->reduzida ? baseA : 1.0f;
-    m->revVeu = m->reduzida ? baseA : m->veuA;
-    m->durMs = (float)NV_MOTION_FADE_REDUCED_MS * (baseA > 0.0f ? baseA : 1.0f);
+    m->revAlfa = baseA;
+    m->revFormaA = baseA;
+    m->revVeu = baseA;
+    m->durMs = (float)NV_MOTION_FADE_REDUCED_MS * baseA;
+  } else if (m->estado == M21_SNAP_ABRINDO) {
+    float baseA = anim_clamp(m->formaA, 0.0f, 1.0f);
+    m->snapFechando = 1;
+    m->revAlfa = m->alfaConteudo;
+    m->revFormaA = baseA;
+    m->revVeu = m->veuA;
+    m->durMs = (float)NV_MOTION_FADE_REDUCED_MS * baseA;
   } else {
     float frac = (m->estado == M21_ABRINDO) ? m->revP : 1.0f;
     m->snapFechando = 0;
@@ -358,7 +368,7 @@ void modal21_p5_atualizar(Modal21P5 *m, float dt) {
   } else if (m->estado == M21_FECHANDO) {
     if (m->snapFechando || m->reduzida) {
       float rem = 1.0f - u;
-      m->formaA = m->reduzida ? m->revFormaA * rem : rem;
+      m->formaA = m->revFormaA * rem;
       m->veuA = m->revVeu * rem;
       m->alfaConteudo = m->revAlfa * rem;
       m->curRect = m->destino;
@@ -398,15 +408,26 @@ int modal21_p5_evento(Modal21P5 *m, const SDL_Event *e, int *acaoAtivar, int *ac
   if (acaoVoltar) *acaoVoltar = 0;
   if (!m || !e || m->estado == M21_FECHADO) return 0;
 
-  if (e->type == SDL_KEYUP && teclaOkM21(e->key.keysym.sym)) {
+  if (okgesto_perdeu_foco(e)) {
     m->esperandoSolturaAbrir = 0;
     m->okBloqueadoAntesAlfa1 = 0;
-    return m->estado == M21_FECHANDO ? 1 : 0;
+    m->okBloqueadoId = 0;
+    return 0;
   }
 
-  if (m->estado == M21_FECHANDO) return 1;
+  int okId = okgesto_id(e);
+  if (e->type == SDL_KEYUP) {
+    if (okId && (!m->okBloqueadoId || m->okBloqueadoId == okId)) {
+      m->esperandoSolturaAbrir = 0;
+      m->okBloqueadoAntesAlfa1 = 0;
+      m->okBloqueadoId = 0;
+    }
+    return 0;
+  }
 
   if (e->type != SDL_KEYDOWN) return 0;
+
+  if (m->estado == M21_FECHANDO) return 1;
 
   if (teclaVoltarM21(e)) {
     if (e->key.repeat) return 1;
@@ -416,12 +437,14 @@ int modal21_p5_evento(Modal21P5 *m, const SDL_Event *e, int *acaoAtivar, int *ac
   }
 
   if (m->alfaConteudo < 1.0f) {
-    if (teclaOkM21(e->key.keysym.sym)) m->okBloqueadoAntesAlfa1 = 1;
-    if (teclaSetaM21(e->key.keysym.sym) || teclaOkM21(e->key.keysym.sym)) return 1;
+    if (okId) {
+      m->okBloqueadoAntesAlfa1 = 1;
+      if (!m->okBloqueadoId) m->okBloqueadoId = okId;
+    }
     return 1;
   }
 
-  if (teclaOkM21(e->key.keysym.sym)) {
+  if (okId) {
     if (!e->key.repeat && modal21_p5_pode_ativar(m)) {
       if (acaoAtivar) *acaoAtivar = 1;
     }
@@ -440,21 +463,21 @@ void modal21_p5_relogio_inset(const Modal21P5 *m, float *dx, float *dy) {
 }
 
 int modal21_p5_capsula_oculta(const Modal21P5 *m) {
-  return m && m->estado != M21_FECHADO;
+  return m && m->origemOculta && m->estado != M21_FECHADO;
 }
 
 void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a) {
   if (!m || m->estado == M21_FECHADO || a <= 0.002f) return;
-  int vidro = ajustes_vidro() && !gfx_efeitos_leves() && !gfx_efeitos_minimos();
-  GLuint blur = 0;
-  if (vidro) blur = gfx_modal_blur_obter();
+  int modoVidro = ajustes_vidro();
+  int usarBlur = modoVidro && !gfx_efeitos_leves() && !gfx_efeitos_minimos();
+  GLuint blur = usarBlur ? gfx_modal_blur_obter() : 0;
 
-  unsigned veuTok = vidro
+  unsigned veuTok = modoVidro
     ? (m->forma == MODAL21_FORMA_TELA ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_PERGUNTA_VIDRO)
     : NV_C_VEU_TELA_SOLIDO;
   gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f,
           GFX_TOK_RGB(veuTok), GFX_TOK_A(veuTok) * m->veuA * a);
-  if (vidro) gfx_vidro_cobrir();
+  if (modoVidro) gfx_vidro_cobrir();
 
   GfxRect r = m->curRect;
   if (r.w <= 0.0f || r.h <= 0.0f || m->formaA <= 0.002f) return;
@@ -467,13 +490,28 @@ void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a) {
                    1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.38f * fa, r, m->curRaio, fa);
 
   int papel = (m->forma == MODAL21_FORMA_TELA || m->p >= 0.5f) ? GFX_MAT_MODAL : GFX_MAT_ILHA;
-  if (vidro) {
+  if (usarBlur) {
     GLuint ant = gfx_vidro_fonte_fixa(blur);
     gfx_material_tv(r, raio, papel, fa);
     gfx_vidro_fonte_fixa(ant);
+  } else if (modoVidro) {
+    unsigned fundoTok = (papel == GFX_MAT_MODAL) ? NV_C_GLASS_MODAL : NV_C_GLASS_ISLAND;
+    gfx_cor(r, raio, GFX_TOK_RGB(fundoTok), GFX_TOK_A(fundoTok) * fa);
+    if (ajustes_vidro_contorno() && !gfx_vidro_sem_aro)
+      gfx_anel(r, raio, 1.0f, 1.0f, 1.0f, 1.0f, (papel == GFX_MAT_MODAL ? 0.16f : 0.14f) * fa);
   } else {
     gfx_material_tv(r, raio, papel, fa);
   }
+}
+
+GfxRecorteAnt modal21_p5_recorte_iniciar(const Modal21P5 *m) {
+  if (!m || m->curRect.w <= 0.0f || m->curRect.h <= 0.0f)
+    return gfx_recorte_dentro(0.0f, 0.0f, 0.0f, 0.0f);
+  return gfx_recorte_dentro(m->curRect.x, m->curRect.y, m->curRect.w, m->curRect.h);
+}
+
+void modal21_p5_recorte_encerrar(GfxRecorteAnt ant) {
+  gfx_recorte_voltar(ant);
 }
 
 float modal21_crossfade(float tMs, float durMs, int reduzida) {
