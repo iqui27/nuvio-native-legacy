@@ -56,6 +56,9 @@ enum { LST_TAB_SERVIDOR = LST_TAB_N, LST_N_SERVIDORES = 3 };
 static int servidorTab = -1;
 static int nListasServidor[LST_N_SERVIDORES];
 static char termoBusca[96];
+static LstLista minhas[LST_MAX];
+static int      nMinhas, fioMinhas;
+static unsigned minhasGeracao;
 
 // --------------------------------------------------------------- fixadas
 
@@ -363,6 +366,13 @@ void lst_esquecer(void) {
     memset(&tabs[i], 0, sizeof tabs[i]);
     tabs[i].geracao = ger ? ger : 1;
   }
+  {
+    unsigned mger = minhasGeracao + 1;
+    memset(minhas, 0, sizeof minhas);
+    nMinhas = 0;
+    fioMinhas = 0;
+    minhasGeracao = mger ? mger : 1;
+  }
   memset(nListasServidor, 0, sizeof nListasServidor);
   servidorTab = -1;
   fonteAtual = LST_TAB_TRAKT;
@@ -545,36 +555,79 @@ int lst_ler_trakt(const char *json, int envelope) {
 // "Adicionar a uma lista" (menu do titulo) precisa das listas proprias do Trakt
 // sem pisar na tabela que a Biblioteca esta mostrando (uma busca publica, por
 // exemplo). Tabela propria, um pedido por abertura do menu.
-static LstLista minhas[LST_MAX];
-static int      nMinhas, fioMinhas;
+typedef struct {
+  unsigned geracao;
+  uint64_t sessao;
+  char aut[200], chave[200];
+  int temCab;
+} MinhasTarefa;
 
 static void *fioMinhasListas(void *u) {
-  const char *cab[4];
-  char aut[200], chave[160];
+  MinhasTarefa *t = u;
   char *corpo = NULL;
   static LstLista tmp[LST_MAX];
   int n = 0;
-  (void)u;
-  if (trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave))
+  if (t->temCab && perfis_sessao_atual(t->sessao)) {
+    const char *cab[4] = { t->aut, "trakt-api-version: 2", t->chave, NULL };
     corpo = rede_baixar_com("https://api.trakt.tv/users/me/lists", 15, cab);
-  pthread_mutex_lock(&trava);
-  n = lerVetor(corpo, 0, tmp, LST_MAX);
-  memcpy(minhas, tmp, sizeof(LstLista) * (size_t)n);
-  nMinhas = n;
-  fioMinhas = 0;
-  pthread_mutex_unlock(&trava);
+  }
+  if (perfis_sessao_travar(t->sessao)) {
+    pthread_mutex_lock(&trava);
+    if (t->geracao == minhasGeracao) {
+      n = lerVetor(corpo, 0, tmp, LST_MAX);
+      memset(minhas, 0, sizeof minhas);
+      if (n > 0) memcpy(minhas, tmp, sizeof(LstLista) * (size_t)n);
+      nMinhas = n;
+      fioMinhas = 0;
+    }
+    pthread_mutex_unlock(&trava);
+    perfis_sessao_destravar();
+  } else {
+    pthread_mutex_lock(&trava);
+    if (t->geracao == minhasGeracao) fioMinhas = 0;
+    pthread_mutex_unlock(&trava);
+  }
   free(corpo);
+  memset(t, 0, sizeof *t);
+  free(t);
   return NULL;
 }
 
 void lst_minhas_pedir(void) {
-  pthread_t t;
+  pthread_t fio;
+  uint64_t sessao = perfis_sessao_geracao();
+  MinhasTarefa *t = calloc(1, sizeof *t);
+  if (!t || !perfis_sessao_travar(sessao)) { free(t); return; }
+  {
+    const char *cab[4];
+    t->temCab = trakt_cabecalhos(cab, t->aut, sizeof t->aut, t->chave, sizeof t->chave);
+  }
+  t->sessao = sessao;
   pthread_mutex_lock(&trava);
-  if (fioMinhas) { pthread_mutex_unlock(&trava); return; }
+  if (fioMinhas) {
+    pthread_mutex_unlock(&trava);
+    perfis_sessao_destravar();
+    memset(t, 0, sizeof *t);
+    free(t);
+    return;
+  }
+  {
+    unsigned mger = minhasGeracao + 1;
+    minhasGeracao = mger ? mger : 1;
+    t->geracao = minhasGeracao;
+  }
   fioMinhas = 1;
-  if (pthread_create(&t, NULL, fioMinhasListas, NULL) != 0) fioMinhas = 0;
-  else pthread_detach(t);
+  if (pthread_create(&fio, NULL, fioMinhasListas, t) != 0) {
+    fioMinhas = 0;
+    pthread_mutex_unlock(&trava);
+    perfis_sessao_destravar();
+    memset(t, 0, sizeof *t);
+    free(t);
+    return;
+  }
+  pthread_detach(fio);
   pthread_mutex_unlock(&trava);
+  perfis_sessao_destravar();
 }
 int lst_minhas_carregando(void) {
   int v;
@@ -680,6 +733,7 @@ void lst_remover_local(long id) {
 
 void lst_minhas_teste(const char *json) {
   pthread_mutex_lock(&trava);
+  memset(minhas, 0, sizeof minhas);
   nMinhas = lerVetor(json, 0, minhas, LST_MAX);
   pthread_mutex_unlock(&trava);
 }
