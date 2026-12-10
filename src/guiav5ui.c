@@ -2936,7 +2936,7 @@ static void gv_dim(float top,float a){
 
 /* --- barra de cima das paginas v5 fora do Guia (setup, fontes, VOD) --------- */
 static void gv_topbar(void){
-  gv_label(TXT_ILHA_TITULO,i18n("Guia de TV"),GV_X,GV_TOP_Y+4,210,0);
+  gv_label(TXT_ILHA_TITULO,i18n("Guia TV"),GV_X,GV_TOP_Y+4,210,0);
   const char *names[]={"Grade","Cartões","Esportes","Filmes e séries"};
   const char *icons[]={"aj_layout-list","aj_layout-dashboard","aj_activity","aj_film"};
   int g=gv_is(screen),ativa=!g?(!strncmp(screen,"vod-",4)?3:-1):gv_sports()?2:!strcmp(gv_pagina,"cartoes")?1:0;

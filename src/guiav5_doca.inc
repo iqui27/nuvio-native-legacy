@@ -224,11 +224,11 @@ static void gd_video(void){
 /* --- cabecalho: Guia TV + abas + capsula ----------------------------------- */
 static void gd_cabecalho(void){
   int g=gv_is(screen);
-  gd_tx(GD_TITLE,i18n("Guia TV"),NV_C_EO_TEXT,56,47,180);
+  gd_tx(GD_TITLE,i18n("Guia de TV"),NV_C_EO_TEXT,56,47,180);
   const char *nomes[]={"Grade","Cartões","Esportes","Filmes e séries (guia)"};
   const char *icones[]={"aj_layout-grid","aj_layout-dashboard","aj_activity","aj_film"};
   int ativa=!g?(!strncmp(screen,"vod-",4)?3:-1):gv_sports()?2:!strcmp(gv_pagina,"cartoes")?1:0;
-  float x=56+gd_larg(GD_TITLE,i18n("Guia TV"))+18;
+  float x=56+gd_larg(GD_TITLE,i18n("Guia de TV"))+18;
   /* Tela estreita (retrato): as abas sem foco nem selecao ficam so no icone
    * para nao invadir a capsula do relogio. Na TV a fileira inteira cabe. */
   float total=x;for(int i=0;i<4;i++)total+=46+gd_larg(GD_BODYL,gd_ctx(nomes[i]))+16+18;
