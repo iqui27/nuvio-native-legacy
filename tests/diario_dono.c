@@ -402,6 +402,29 @@ int main(void) {
     confere("continuidade forte foi gravada para o NUL", arqExiste(novo7), 1);
   }
 
+  printf("\nlinha final sem LF na lateral e truncamento incerto:\n");
+  { char nomeLat[96], linha[640];
+    int n;
+    entrar("trunc-a", 10);
+    nomeNovoDono("trunc-a", 10, nomeLat, sizeof nomeLat);
+    hexConta("trunc-a", contaHex, sizeof contaHex);
+    n = snprintf(linha, sizeof linha,
+      "# nuvio diario v1 dono=%s\n"
+      "tt9910010	m	p	0	0	%lld	0	-1	0	0	0	0	0	000000	0	0",
+      contaHex, T0 + 600);
+    confere("prepara lateral com linha valida sem LF final", n > 0 && dados_gravar(nomeLat, linha), 1);
+    antes = dados_ler(nomeLat);
+    perfilAtivo = 10;
+    confere("linha sem LF nao entra como lateral valida", diario_por_titulo(10, "tt9910010", NULL, 0), 0);
+    e = ent("tt9910011", T0 + 601);
+    confere("entrada nova usa principal com lateral incerta preservada", diario_adicionar(10, &e), 1);
+    diario_gravar_agora();
+    { char *depois = dados_ler(nomeLat);
+      confere("lateral truncada ficou byte a byte intacta", depois && antes && !strcmp(depois, antes), 1);
+      free(depois); }
+    free(antes);
+  }
+
   diario_dono("");
   printf(falhas ? "diario_dono: %d falha(s)\n" : "diario_dono: ok\n", falhas);
   return falhas ? 1 : 0;

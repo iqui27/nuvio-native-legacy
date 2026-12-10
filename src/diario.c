@@ -984,9 +984,12 @@ static int linhasDiarioValidas(char *s) {
   for (; s && *s;) {
     char *nl = strchr(s, '\n');
     DiarioEntrada d;
-    if (nl) *nl = 0;
+    // Toda linha gravada termina em LF. Uma linha final sem LF pode ser
+    // truncamento mesmo quando os campos visiveis ainda parecem validos.
+    if (!nl) return 0;
+    *nl = 0;
     if (!*s || !diario_ler_linha(s, &d)) return 0;
-    s = nl ? nl + 1 : NULL;
+    s = nl + 1;
   }
   return 1;
 }
