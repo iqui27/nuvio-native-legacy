@@ -75,6 +75,15 @@ unsigned contalib_vistos_revisao(void) { return revVistos; }
 int contalib_n_vistos(void) { return nVistos; }
 const ContaVisto *contalib_visto(int i) { return i >= 0 && i < nVistos ? &vistos[i] : NULL; }
 
+// O journal usa o hex completo do dono no nome; em vez de recomputar o
+// SHA-256, procuramos o prefixo unico entre os arquivos do duple.
+static const char *pendVer(void) {
+  for (int i = 0; i < nMemArqs; i++)
+    if (!strncmp(memArqs[i].nome, "diario-pend-u", 13) && memArqs[i].txt)
+      return memArqs[i].txt;
+  return NULL;
+}
+
 static void encherDiario(void) {
   static DiarioEntrada cheio[DIARIO_MAX];
   for (int i = 0; i < DIARIO_MAX; i++) {
@@ -127,6 +136,28 @@ int main(void) {
   sleep(2);
   diariofontes_passo();
   assert(diario_por_titulo(1, "ttcontafull", NULL, 0));
+
+  // Lacuna do reinicio: o player conclui com o Diario no teto e o app morre
+  // antes de qualquer nova tentativa. O journal duravel entrega a vez depois
+  // do arranque, sem a pessoa fazer nada — e sem furar o teto enquanto cheio.
+  assert(diario_n(1) == DIARIO_MAX);
+  memset(&ci, 0, sizeof ci);
+  snprintf(ci.imdb, sizeof ci.imdb, "ttplayerrestart");
+  snprintf(ci.tipo, sizeof ci.tipo, "series");
+  snprintf(ci.titulo, sizeof ci.titulo, "Serie do restart");
+  diariofontes_player_passo(&ci, 1, 7, 900, 1000, 1, 1, 1.0f);
+  diariofontes_player_saiu(900, 1000, 1);   // o app fecha em seguida
+  assert(!diario_por_titulo(1, "ttplayerrestart", NULL, 0));
+  assert(pendVer() != NULL && strstr(pendVer(), "ttplayerrestart") != NULL);
+  assert(diario_apagar(1, "tt5500004", 0, 0, 1790000004LL) == 1);
+  diario_esquecer();                        // memoria do processo morre; arquivos ficam
+  assert(!diario_por_titulo(1, "ttplayerrestart", NULL, 0));
+  diario_passo();                           // arranque: replay do journal
+  diario_gravar_agora();
+  memset(&out, 0, sizeof out);
+  assert(diario_por_titulo(1, "ttplayerrestart", &out, 1) == 1);
+  assert(out.temporada == 1 && out.episodio == 7);
+  assert(out.origem == DIARIO_ORIG_PLAYER);
 
   printf("diariofontes: ok\n");
   return 0;
