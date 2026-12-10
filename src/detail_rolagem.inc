@@ -108,6 +108,48 @@ static void rolagemDataEp(const CatEp *ep,char *data,size_t n) {
   else snprintf(data,n,"%s",ep->data);
 }
 
+// Desenha a linha de metadados do episodio com a nota na preferencia do usuario:
+// IMDb (pilula), TMDB ou reserva Trakt de extras — nunca vaza fonte desligada.
+static void rolagemDesenhaMetaEp(const CatEp *ep, const char *meta,
+                                 float x, float y, float maxW, int centro, float a) {
+  int temImdb = ep && ep->notaImdb > 0 && ajustes_nota_episodio(EX_IMDB);
+  int temTmdb = !temImdb && ep && ep->nota > 0 && ajustes_nota_episodio(EX_TMDB);
+  int notaRes = (!temImdb && !temTmdb) ? notaEpVisivel(ep) : 0;
+  int temTxtNota = temTmdb || notaRes > 0;
+  char notaTxt[40] = "", notaSuf[48] = "";
+  float notaW = 0.0f;
+  TxtEstilo est = ROL_TXT(BODY_L);
+  if (temImdb) notaW = badge_imdb_largura(ep->notaImdb);
+  else if (temTxtNota) {
+    char valor[24]; badge_nota_texto(valor, sizeof valor, temTmdb ? ep->nota : notaRes);
+    snprintf(notaTxt, sizeof notaTxt, "%s %s", temTmdb ? "TMDB" : "Trakt", valor);
+    snprintf(notaSuf, sizeof notaSuf, " · %s", notaTxt);
+    notaW = txt_largura(est, notaSuf);
+  }
+  if ((temImdb || temTxtNota) && meta && meta[0]) {
+    float gap = temImdb ? 14.0f : 0.0f;
+    float metaMax = maxW - notaW - gap;
+    if (metaMax < 40.0f) metaMax = 40.0f;
+    TxtLinha ml = txt_linha_corta_bruta(est, meta, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, metaMax);
+    float total = ml.w + gap + notaW;
+    float xs = centro ? x + (maxW - total) * 0.5f : x;
+    txt_desenhar_alpha(ml, xs, y, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+    if (temImdb) {
+      badge_imdb(xs + ml.w + gap, y + (ml.h - BADGE_H) * 0.5f, ep->notaImdb, 0, a);
+    } else {
+      TxtLinha nl = txt_linha_bruta(est, notaSuf, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
+      txt_desenhar_alpha(nl, xs + ml.w, y, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+    }
+  } else if (temImdb) {
+    float xs = centro ? x + (maxW - notaW) * 0.5f : x;
+    badge_imdb(xs, y, ep->notaImdb, 0, a);
+  } else if (temTxtNota) {
+    rolagemTexto(est, notaTxt, NV_C_GLASS_FG_88, x, y, maxW, centro, a);
+  } else if (meta && meta[0]) {
+    rolagemTexto(est, meta, NV_C_GLASS_FG_88, x, y, maxW, centro, a);
+  }
+}
+
 // Faixa visivel da trilha de pilulas: da margem do documento ate o bloco de
 // dicas a direita (o mesmo corte de 210 que a fileira ja usava).
 #define ROL_TEMP_DIR ((float)NV_TELA_W - 210)
@@ -867,17 +909,8 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
     rolagemTexto(ROL_TXT(CAPTION),i18n("Wikiquote"),NV_C_GLASS_FG_62,cx,y+795,960,1,a);
   }
   rolagemTexto(ROL_TXT(DISPLAY),nome,NV_C_GLASS_FG,cx,ficha,960,1,a);
-  { const CatEp *epMetaImdb = (r == SEC_EPISODIOS) ? rolagemEp(c) : NULL;
-    if (epMetaImdb && epMetaImdb->notaImdb > 0 && sub[0]) {
-      TxtEstilo estiloSub = ROL_TXT(BODY_L);
-      TxtLinha sl = txt_linha_corta_bruta(estiloSub, sub, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 960);
-      float bw = badge_imdb_largura(epMetaImdb->notaImdb);
-      float total = sl.w + 14.0f + bw;
-      float xs = cx + (960.0f - total) * 0.5f;
-      txt_desenhar_alpha(sl, xs, ficha + 53.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
-      badge_imdb(xs + sl.w + 14.0f, ficha + 53.0f + (sl.h - BADGE_H) * 0.5f, epMetaImdb->notaImdb, 0, a);
-    } else rolagemTexto(ROL_TXT(BODY_L),sub,NV_C_GLASS_FG_88,cx,ficha+53,960,1,a);
-  }
+  if (r == SEC_EPISODIOS) rolagemDesenhaMetaEp(rolagemEp(c), sub, cx, ficha + 53.0f, 960.0f, 1, a);
+  else rolagemTexto(ROL_TXT(BODY_L), sub, NV_C_GLASS_FG_88, cx, ficha + 53.0f, 960.0f, 1, a);
   if (corpo[0]) txt_bloco_centro_bruto(ROL_TXT(BODY),corpo,GFX_TOK_BYTES(NV_C_GLASS_FG_66),
                                       cx+115,ficha+87,730,27,a*GFX_TOK_A(NV_C_GLASS_FG_66),2);
   if (y+998<NV_TELA_H-NV_SP_TV_SAFE) {
@@ -1243,10 +1276,7 @@ static void palcoEpisodios(const CatItem *ci, float a) {
   { char data[64], meta[192];
     rolagemDataEp(ep, data, sizeof data);
     epMeta(meta, sizeof meta, ep->duracao, data, NULL);
-    TxtLinha ml = txt_linha_corta_bruta(ROL_TXT(BODY_L), meta, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, fw);
-    txt_desenhar_alpha(ml, fx, fy, a * GFX_TOK_A(NV_C_GLASS_FG_88));
-    if (ep->notaImdb > 0)
-      badge_imdb(fx + ml.w + 14.0f, fy + (ml.h - BADGE_H) * .5f, ep->notaImdb, 0, a);
+    rolagemDesenhaMetaEp(ep, meta, fx, fy, fw, 0, a);
     fy += 44; }
   if (!epOculto(ep) && ep->sinopse[0]) {
     rolagemBloco(ROL_TXT(BODY), ep->sinopse, NV_C_GLASS_FG_66, (GfxRect){fx, fy, fw, 0}, 27, 4, a);
@@ -1498,15 +1528,18 @@ static void vitrineCartoes(float a) {
       { int n = epVisiveis();
         for (int i = 0; i < n && !notaEp; i++) {
           const CatEp *ep = rolagemEp(i);
-          int bruta = ep ? (ep->notaImdb > 0 ? ep->notaImdb : ep->nota) : 0;
+          int bruta = notaEpVisivel(ep);
           if (ep && !epOculto(ep) && bruta > 0 && rolagemEpAtual(ci, ep)) notaEp = bruta / 10.0f;
         }
         for (int i = 0; i < n && !notaEp; i++) {
           const CatEp *ep = rolagemEp(i);
-          int bruta = ep ? (ep->notaImdb > 0 ? ep->notaImdb : ep->nota) : 0;
+          int bruta = notaEpVisivel(ep);
           if (ep && !epOculto(ep) && bruta > 0) notaEp = bruta / 10.0f;
         }
-        if (!notaEp && ci && ci->nota > 0) notaEp = ci->nota / 10.0f; }
+        if (!n && !notaEp && ci && ci->nota > 0 &&
+            (ajustes_nota_titulo(EX_IMDB) || ajustes_nota_titulo(EX_TMDB) ||
+             ajustes_nota_titulo(EX_TRAKT)))
+          notaEp = ci->nota / 10.0f; }
       if (notaEp > 0.0f) {
         char nota[16];
         snprintf(nota, sizeof nota, "%.1f", notaEp);
@@ -1608,10 +1641,7 @@ static void vitrineEpisodios(const CatItem *ci, float a) {
     if (rolagemEpAtual(ci, ep) && ci->restanteMin > 0)
       snprintf(resto, sizeof resto, i18n("Faltam %d min"), ci->restanteMin);
     epMeta(meta, sizeof meta, ep->duracao, data, resto);
-    TxtLinha ml = txt_linha_corta_bruta(ROL_TXT(BODY_L), meta, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, 620);
-    txt_desenhar_alpha(ml, fx, fy, a * GFX_TOK_A(NV_C_GLASS_FG_88));
-    if (ep->notaImdb > 0)
-      badge_imdb(fx + ml.w + 14.0f, fy + (ml.h - BADGE_H) * .5f, ep->notaImdb, 0, a);
+    rolagemDesenhaMetaEp(ep, meta, fx, fy, 620.0f, 0, a);
     fy += 46; }
   if (!epOculto(ep) && ep->sinopse[0])
     rolagemBloco(ROL_TXT(BODY), ep->sinopse, NV_C_GLASS_FG_66, (GfxRect){fx, fy, 600, 0}, 27, 4, a);
