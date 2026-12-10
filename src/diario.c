@@ -1139,7 +1139,11 @@ static void pendAdicionarSemTrava(int p, const DiarioEntrada *e) {
 // pendencia E a mesma vez que a pessoa apagou/negou — cancelar e o que impede
 // a ressurreicao. Fora da janela e uma vez DISTINTA (um rewatch legitimo) e
 // fica no journal. `quando` e o instante exato da ocorrencia removida.
-// modo 0/1: qualquer pendencia da mesma vez. modo 2: so as com marca de sono.
+// modo 0: qualquer pendencia da mesma vez (janela de fusao em torno do
+// instante da ocorrencia apagada/negada). modo 1: tombstone remoto — so o
+// instante exato, seguindo o contrato do registro de apagados: uma marcacao
+// local com outro instante e outra ocorrencia e fica. modo 2: so as com
+// marca de sono da mesma vez.
 static void pendCancelarSemTrava(int p, const char *id, int t, int e, long long quando, int modo) {
   DiarioEntrada *v = NULL;
   int n, i, w = 0;
@@ -1159,7 +1163,8 @@ static void pendCancelarSemTrava(int p, const char *id, int t, int e, long long 
     if (!strcmp(v[i].id, id) && v[i].temporada == (short)t && v[i].episodio == (short)e) {
       d = v[i].quando - quando;
       if (d < 0) d = -d;
-      if (d < DIARIO_JANELA_S) {
+      if (modo == 1) mata = v[i].quando == quando;
+      else if (d < DIARIO_JANELA_S) {
         if (modo == 2) mata = (v[i].flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS)) != 0;
         else mata = 1;
       }
@@ -1917,8 +1922,9 @@ int diario_apagar_nuvem(int perfil, const char *idEnt, int t, int e, long long q
       break;
     }
   }
-  // A ocorrencia pendente no journal foi apagada remotamente: cancelar a
-  // mesma vez (janela de fusao) — um rewatch local fora da janela fica.
+  // A ocorrencia pendente no journal foi apagada remotamente: cancelar so o
+  // instante exato do tombstone — uma marcacao local com outro instante e
+  // outra ocorrencia e fica.
   pendCancelarSemTrava(p, id, t, e, quando, 1);
   pthread_mutex_unlock(&trava);
   if (sujoDel) gravarDel(p);

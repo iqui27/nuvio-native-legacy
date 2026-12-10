@@ -331,6 +331,57 @@ int main(void) {
   assert(diario_por_titulo(1, "ttmass0299", NULL, 0));
   assert(pendVer() == NULL);
 
+
+  // ---------------------------------------------------------------
+  // H) Tombstone remoto com instante DIFERENTE dentro da janela de 6 h
+  // nao cancela a pendencia: o contrato do registro de apagados e a
+  // identidade exata do instante — outro instante e outra ocorrencia.
+  adicionarUm("ttfillx", DIARIO_ORIG_PLAYER, 1790100860LL);
+  assert(diario_n(1) == DIARIO_MAX);
+  memset(&m, 0, sizeof m);
+  snprintf(m.id, sizeof m.id, "tttomb1");
+  m.tipo = DIARIO_SERIE;
+  m.temporada = 1;
+  m.episodio = 4;
+  m.origem = DIARIO_ORIG_MANUAL;
+  m.quando = 1790101000LL;
+  m.hora = -1;
+  assert(diario_adicionar(1, &m) == -1);
+  assert(pendVer() != NULL && strstr(pendVer(), "tttomb1") != NULL);
+  assert(diario_apagar(1, "tt5500007", 0, 0, 1790000007LL) == 1);
+  // O remoto apaga uma ocorrencia 2 h DEPOIS da pendente: dentro da
+  // janela de fusao, mas instante diferente — a pendente local fica.
+  assert(diario_apagar_nuvem(1, "tttomb1", 1, 4, 1790101000LL + 2 * 3600,
+                             diario_dono_geracao()) == 1);
+  assert(pendVer() != NULL && strstr(pendVer(), "tttomb1") != NULL);
+  // Ja o instante EXATO cancela: segunda pendencia do mesmo episodio no
+  // instante exato do tombstone morre; a primeira continua. Enche de novo
+  // para a adicao ser recusada e ir ao journal.
+  adicionarUm("ttfilly", DIARIO_ORIG_PLAYER, 1790100870LL);
+  assert(diario_n(1) == DIARIO_MAX);
+  memset(&m, 0, sizeof m);
+  snprintf(m.id, sizeof m.id, "tttomb2");
+  m.tipo = DIARIO_SERIE;
+  m.temporada = 1;
+  m.episodio = 5;
+  m.origem = DIARIO_ORIG_MANUAL;
+  m.quando = 1790101100LL;
+  m.hora = -1;
+  assert(diario_adicionar(1, &m) == -1);
+  assert(diario_apagar_nuvem(1, "tttomb2", 1, 5, 1790101100LL,
+                             diario_dono_geracao()) == 1);
+  assert(pendVer() == NULL || strstr(pendVer(), "tttomb2") == NULL);
+  assert(pendVer() != NULL && strstr(pendVer(), "tttomb1") != NULL);
+  assert(diario_apagar(1, "tt5500008", 0, 0, 1790000008LL) == 1);
+  diario_esquecer();
+  diario_n(1);
+  diario_passo();
+  diario_gravar_agora();
+  memset(&out, 0, sizeof out);
+  assert(diario_por_titulo(1, "tttomb1", &out, 1) == 1);
+  assert(out.quando == 1790101000LL);
+  assert(!diario_por_titulo(1, "tttomb2", NULL, 0));
+
   printf("diariopend: ok\n");
   return 0;
 }
