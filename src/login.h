@@ -61,6 +61,7 @@ void login_teste_campos(const char *email, const char *senha);
 void login_teste_renovando(int r);
 int  login_teste_contador(const char *nome);
 int  login_teste_modo_email(void);
+const char *login_teste_codigo_mostrado(void);
 const char *login_teste_foco(void);
 typedef struct {
   float entradaTempo, painelW, painelH, painelAlvoW, painelAlvoH;

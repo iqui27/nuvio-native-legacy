@@ -56,7 +56,7 @@ rodar_container() {
         f=(); while IFS= read -r -d "" x; do f+=("$x"); done < "$0"
         o="$objdir/$(echo "{}" | tr / _).o"
         cc "${f[@]}" -c "{}" -o "$o"'\'' "$work/flags" < "$work/fontes"
-      cc "${fl[@]}" -Wall -Wextra tests/fluxo00_5a7_shot.c "$work/obj"/*.o -o "$work/f00-5a7-shot" "${libs[@]}"
+      cc "${fl[@]}" -Wall -Wextra -Wl,--wrap=SDL_GetTicks tests/fluxo00_5a7_shot.c "$work/obj"/*.o -o "$work/f00-5a7-shot" "${libs[@]}"
       xvfb-run -a -s "-screen 0 1920x1080x24" "$work/f00-5a7-shot" /saida/app /saida/motion.log
       python3 - /lotes /saida "'"$sha"'" <<'\''PY'\''
 import hashlib, json, sys

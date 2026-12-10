@@ -46,6 +46,10 @@ static Fluxo00Shot shot;
 static const char *pastaApp, *dirDados;
 static FILE *fMotion;
 static Uint32 relogio = 1000;
+// Relogio dirigido so neste binario (-Wl,--wrap=SDL_GetTicks): todo o codigo
+// que consulta SDL_GetTicks (timeout da renovacao do QR inclusive) passa a
+// viver no mesmo tempo simulado que o `agora` dos passos — producao intacta.
+Uint32 __wrap_SDL_GetTicks(void) { return relogio; }
 static int falhas;
 static char arteMartian[1024], fotoHenrique[512];
 
@@ -367,6 +371,7 @@ static void testarT2aT6(float dt, int red, float *traceOut) {
   login_teste_estado(&t);
   login_iniciar();
   for (int i = 0; i < (int)ceilf(0.6f / dt); i++) passoLogin(dt);
+  check(!strcmp(login_teste_codigo_mostrado(), "123 456"), "T4", "codigo A visivel antes de renovar");
   teclaLogin(SDLK_RIGHT);
   teclaLogin(SDLK_RETURN);
   t.codigo = "";
@@ -381,6 +386,15 @@ static void testarT2aT6(float dt, int red, float *traceOut) {
   login_teste_motion(&m);
   mlog("TRACE T4 mode=%s hz=%d op_ren=%.3f chegada=%.3f", modo, hz, opRen, m.codigoChegada);
   check(opRen < 0.65f && m.codigoChegada > 0.40f, "T4", "renovacao atenua antigo e desliza codigo novo");
+  // Resultado final: tempo de sobra e a renovacao assenta — codigo novo opaco,
+  // chegada completa e tela utilizavel (foco permanece num alvo de verdade).
+  for (int i = 0; i < (int)ceilf(1.0f / dt); i++) passoLogin(dt);
+  login_teste_motion(&m);
+  check(m.codigoOp > 0.99f && m.codigoChegada > 0.99f && login_teste_foco()[0],
+        "T4", "renovacao assenta com codigo novo opaco e tela utilizavel");
+  // A substituicao de verdade: o valor exibido e o novo "987 654" — falha se o
+  // antigo "123 456" permanecer na tela.
+  check(!strcmp(login_teste_codigo_mostrado(), "987 654"), "T4", "codigo B substitui o A na tela");
 
   /* T5: Respiracao do ponto (0/500/1000/1500/2000 ms) */
   t = baseLogin(SES_AGUARDANDO);

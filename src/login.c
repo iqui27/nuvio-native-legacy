@@ -1809,6 +1809,8 @@ int login_teste_contador(const char *nome) {
   return -1;
 }
 int login_teste_modo_email(void) { return modo == LG_EMAIL; }
+// O codigo que a tela mostra neste instante — para o teste distinguir A de B.
+const char *login_teste_codigo_mostrado(void) { return codigoMostrado; }
 // O rotulo (no idioma da tela) do alvo com foco; "" quando nada recebe foco.
 const char *login_teste_foco(void) {
   if (modo == LG_EMAIL && lgNuvem()) {
