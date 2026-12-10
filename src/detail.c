@@ -3000,7 +3000,10 @@ static int secaoN(int r) {
       // O seletor nao some com a temporada vazia: esconder as abas quando a
       // temporada escolhida nao tem episodios listados deixava a pessoa presa
       // nela, sem caminho de volta para uma temporada com episodios.
-      case SEC_TEMPORADAS: return ehSerie() && nTemporadasReais() ? nTemporadasReais() + colTemp(0) : 0;
+      // +1: a coluna trailing (lembrete de temporada ou interruptor de
+      // spoilers) que o input e o rotuloTemporada ja esperam — sem ela na
+      // contagem a coluna existia no codigo mas ninguem alcancava pelo controle.
+      case SEC_TEMPORADAS: return ehSerie() && nTemporadasReais() ? nTemporadasReais() + colTemp(0) + 1 : 0;
       case SEC_EPISODIOS: case SEC_PROGTEMP: return ehSerie() ? (int)fminf(epVisiveis(), N_ITENS) : 0;
       case SEC_ABAS_INFO: return N_ABAS_ROLAGEM - !ehSerie();
       case SEC_NOTAS: return rolagemNotasBase() + secaoN(SEC_NUMEROS);

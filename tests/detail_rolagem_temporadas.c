@@ -271,6 +271,96 @@ int main(void) {
     falhas += !f8;
   }
 
+  // ---- R1: rotas de spoiler e lembrete por eventos de controle ----
+  {
+    serieCom(2);
+    cat_definir_episodios(0, eps, 2);
+    temporada = 0; aberto = 1; saindo = 0; carro = 0;
+    agenda_iniciar();
+    agenda_definir_hoje("2026-10-22");
+    agenda_registrar("tt9000011", "Fixture", NULL, "Returning Series", 2, 1,
+                     "Premiere", "2027-01-01", "");
+
+    // R1a: a fileira de temporadas alcanca a coluna trailing (lembrete/spoiler)?
+    nivel = 1; foco.fileira = SEC_TEMPORADAS; foco.coluna = 0;
+    sincronizarColunas();
+    SDL_Event kr = {0}; kr.type = SDL_KEYDOWN; kr.key.keysym.sym = SDLK_RIGHT;
+    SDL_Event ku = {0}; ku.type = SDL_KEYUP; ku.key.keysym.sym = SDLK_RIGHT;
+    for (int i = 0; i < 12; i++) { detail_evento(&kr); detail_evento(&ku); }
+    int colTrailing = colTemp(nTemporadasReais());
+    int trailingAlcancavel = foco.coluna >= colTrailing;
+
+    // se alcancavel, o OK nela alterna o lembrete (temporadaLembrete) —
+    // exercitado como acao, nao inspecionado
+    int lembreteAntes = agenda_lembrete("tt9000011");
+    int lembreteTrocou = 0;
+    if (trailingAlcancavel) {
+      SDL_Event kd2 = {0}; kd2.type = SDL_KEYDOWN; kd2.key.keysym.sym = SDLK_RETURN;
+      SDL_Event ku2 = {0}; ku2.type = SDL_KEYUP; ku2.key.keysym.sym = SDLK_RETURN;
+      detail_evento(&kd2); detail_evento(&ku2);
+      lembreteTrocou = agenda_lembrete("tt9000011") != lembreteAntes;
+    }
+
+    // R1b: o lembrete tem rota pelo More mesmo assim?
+    nivel = 0; botao = 0; saindo = 0;
+    SDL_Event kd = {0}; kd.type = SDL_KEYDOWN; kd.key.keysym.sym = SDLK_RIGHT;
+    SDL_Event kb = {0}; kb.type = SDL_KEYUP; kb.key.keysym.sym = SDLK_RIGHT;
+    for (int i = 0; i < 8 && acaoEm(botao) != ACAO_MAIS; i++) { detail_evento(&kd); detail_evento(&kb); }
+    int chegouMais = acaoEm(botao) == ACAO_MAIS;
+    kd.key.keysym.sym = SDLK_RETURN; kb.key.keysym.sym = SDLK_RETURN;
+    detail_evento(&kd); detail_evento(&kb);
+    int maisAbriu = chegouMais && detmais_aberto();
+    for (int fr = 0; fr < 240; fr++) detmais_avancar(1.f/60);  // assenta a mola da ilha
+    int temLembrarNoMore = 0, lembreteViaMore = 0;
+    if (maisAbriu) {
+      int guard = 0;
+      while (detmais_acao(detmais_foco()) != DMAIS_LEMBRAR && guard++ < 40) {
+        SDL_Event kdn = {0}; kdn.type = SDL_KEYDOWN; kdn.key.keysym.sym = SDLK_DOWN;
+        SDL_Event kun = {0}; kun.type = SDL_KEYUP; kun.key.keysym.sym = SDLK_DOWN;
+        detail_evento(&kdn); detail_evento(&kun);
+      }
+      temLembrarNoMore = detmais_acao(detmais_foco()) == DMAIS_LEMBRAR;
+      printf("SONDA-MORE n=%d foco=%d acaoFoco=%d rows:", detmais_n(), detmais_foco(), detmais_acao(detmais_foco()));
+      for (int z = 0; z < detmais_n(); z++) printf(" %d", detmais_acao(z));
+      printf("\n");
+      if (temLembrarNoMore) {
+        int antes = agenda_lembrete("tt9000011");
+        detail_evento(&kd); detail_evento(&kb);
+        lembreteViaMore = agenda_lembrete("tt9000011") != antes;
+      }
+      SDL_Event ke = {0}; ke.type = SDL_KEYDOWN; ke.key.keysym.sym = SDLK_ESCAPE;
+      SDL_Event keu = {0}; keu.type = SDL_KEYUP; keu.key.keysym.sym = SDLK_ESCAPE;
+      detail_evento(&ke); detail_evento(&keu);
+      for (int fr = 0; fr < 240; fr++) detmais_avancar(1.f/60);  // termina de fechar a ilha
+    }
+
+    printf("SONDA-R1x temLembrar=%d podeLembrar=%d reg=%d dataProx=%s dmaisLembrar=%d\n", temLembrar(), agenda_pode_lembrar("tt9000011"), agenda_registro("tt9000011")!=0, agenda_registro("tt9000011")?agenda_registro("tt9000011")->dataProx:"?", ({int dd[DMAIS_N]; maisDisponiveis(dd); dd[DMAIS_LEMBRAR];}));
+    // R1c: sem lembrete elegivel a coluna trailing e o interruptor de spoilers
+    serie.imdb[5] = '2';  // tt9000021: serie sem registro na agenda
+    cat_definir_tudo(&serie, 1, NULL, 0); idx = 0;
+    aberto = 1; saindo = 0; carro = 0; temporada = 0;
+    nivel = 1; foco.fileira = SEC_TEMPORADAS; foco.coluna = 0;
+    sincronizarColunas();
+    for (int i = 0; i < 12; i++) { detail_evento(&kr); detail_evento(&ku); }
+    int blurAntes = ajustes_desfocar_nao_assistidos();
+    int spoilerTrocou = 0;
+    if (foco.coluna >= colTemp(nTemporadasReais()) && !temporadaLembrete(foco.coluna)) {
+      SDL_Event kd3 = {0}; kd3.type = SDL_KEYDOWN; kd3.key.keysym.sym = SDLK_RETURN;
+      SDL_Event ku3 = {0}; ku3.type = SDL_KEYUP; ku3.key.keysym.sym = SDLK_RETURN;
+      detail_evento(&kd3); detail_evento(&ku3);
+      spoilerTrocou = ajustes_desfocar_nao_assistidos() != blurAntes;
+      if (spoilerTrocou) { detail_evento(&kd3); detail_evento(&ku3); }  // restaura
+    }
+    printf("SONDA-R1c spoilerCol=%d spoilerTrocou=%d\n", foco.coluna, spoilerTrocou);
+
+    printf("SONDA-R1 trailingAlcancavel=%d lembreteTrocou=%d chegouMais=%d maisAbriu=%d temLembrarNoMore=%d lembreteViaMore=%d\n",
+           trailingAlcancavel, lembreteTrocou, chegouMais, maisAbriu, temLembrarNoMore, lembreteViaMore);
+    int r1 = trailingAlcancavel && lembreteTrocou && lembreteViaMore && spoilerTrocou;
+    printf("%s: R1 coluna trailing alcancavel (lembrete/spoiler) e rota More do lembrete\n",
+           r1 ? "PASS" : "FAIL");
+    falhas += !r1;
+  }
+
   printf(falhas ? "RESULT: FAIL (%d)\n" : "RESULT: PASS\n", falhas);
   SDL_Quit();
   return falhas ? 1 : 0;

@@ -130,11 +130,19 @@ static void rolagemTemporadas(float y, float a) {
   float larg[ROL_TEMP_NMAX], pos[ROL_TEMP_NMAX];
   TxtEstilo estilo = ROL_TXT(BODY_L_STRONG);
   float x = ROL_X;
-  for (int c = 0; c < n; c++) {
-    int numero = temporadaEm(c), k = tgraf_coluna(d, numero);
-    snprintf(rot[c], sizeof rot[c], i18n("Temporada %d"), numero);
-    size_t len = strlen(rot[c]);
-    if (k >= 0 && d->sabe) snprintf(rot[c]+len, sizeof rot[c]-len, " · %d/%d", d->t[k].vistos, d->t[k].total);
+  int nTrilha = n;
+  if (ehSerie() && nTemporadasReais()) nTrilha = n + 1;  // posicao n: a coluna trailing
+  for (int c = 0; c < nTrilha; c++) {
+    if (c == n) {
+      // Lembrete da proxima temporada ou interruptor de spoilers, na coluna
+      // que o input (detail.c) e o rotuloTemporada ja tratavam sem alcancar.
+      rotuloTemporada(colTemp(n), rot[c], sizeof rot[c]);
+    } else {
+      int numero = temporadaEm(c), k = tgraf_coluna(d, numero);
+      snprintf(rot[c], sizeof rot[c], i18n("Temporada %d"), numero);
+      size_t len = strlen(rot[c]);
+      if (k >= 0 && d->sabe) snprintf(rot[c]+len, sizeof rot[c]-len, " · %d/%d", d->t[k].vistos, d->t[k].total);
+    }
     TxtLinha l = txt_linha_bruta(estilo, rot[c], GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     larg[c] = l.w + NV_SP_BLOCKS;
     pos[c] = x;
@@ -146,7 +154,7 @@ static void rolagemTemporadas(float y, float a) {
   int alvoCol = nivel && foco.fileira == SEC_TEMPORADAS ? foco.coluna : foco.colunaLembrada[SEC_TEMPORADAS];
   int alvo = posTemp(alvoCol);
   if (alvo < 0) alvo = 0;
-  if (alvo >= n) alvo = n - 1;
+  if (alvo >= nTrilha) alvo = nTrilha - 1;
   float dest = rolagemTempDesl;
   if (n > 0) dest = rolagemTempDeslPara(pos[alvo], pos[alvo] + larg[alvo], dest);
   // Movimento reduzido: a trilha salta para o lugar em vez de deslizar, a
@@ -157,7 +165,7 @@ static void rolagemTemporadas(float y, float a) {
     if (fabsf(dest - rolagemTempDesl) < .5f) rolagemTempDesl = dest;
   }
   GfxRecorteAnt recorte = gfx_recorte_dentro(ROL_X, y - 4, ROL_TEMP_DIR - ROL_X, 56 + 8);
-  for (int c = 0; c < n; c++) {
+  for (int c = 0; c < nTrilha; c++) {
     float px = pos[c] - rolagemTempDesl;
     int coluna = colTemp(c);
     if (px + larg[c] < ROL_X - 60 || px > ROL_TEMP_DIR + 60) continue;
