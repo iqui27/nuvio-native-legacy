@@ -4807,7 +4807,10 @@ void video_janela(int x, int y, int w, int h) {
   if (x + w > 1920) w = 1920 - x;
   if (y + h > 1080) h = 1080 - y;
   if (w < 1 || h < 1) return;
-  if (x == janX && y == janY && w == janW && h == janH) return;  // sem repetir o mesmo rect a cada quadro
+  // Com recorte custom ativo, mesmo o MESMO destino precisa ir ao backend:
+  // video_janela_fonte tambem grava janX/janY/janW/janH, entao deduplicar aqui
+  // antes de limpar fonX engoliria a janela simples que desfaz o recorte.
+  if (fonX < 0 && x == janX && y == janY && w == janW && h == janH) return;  // sem repetir o mesmo rect a cada quadro
   janX = x; janY = y; janW = w; janH = h;
   // A janela simples muda o plano sem passar pelo par fonte/destino — o cache
   // deixaria de refletir o aplicado e engoliria a proxima chamada identica

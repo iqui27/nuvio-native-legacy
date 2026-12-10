@@ -152,6 +152,14 @@ static int fake_state(long h,int app,int play,long *task) { assert(h==acb && app
 static int fake_window(long h,long x,long y,long w,long height,int full,long *task) {
   (void)x;(void)y;(void)full;assert(h==acb && w && height && task);windows++;return 1;
 }
+static int custom_windows;
+static long cw_sx,cw_sy,cw_sw,cw_sh,cw_dx,cw_dy,cw_dw,cw_dh;
+static int fake_window_custom(long h,long sx,long sy,long sw,long sh,
+                              long dx,long dy,long dw,long dh,int full,long *task) {
+  (void)full;assert(h==acb && sw && sh && dw && dh && task);
+  cw_sx=sx;cw_sy=sy;cw_sw=sw;cw_sh=sh;cw_dx=dx;cw_dy=dy;cw_dw=dw;cw_dh=dh;
+  custom_windows++;return 1;
+}
 static int fake_connect(long h,int sink,long *task) { assert(h==acb && !sink && task);connects++;return 1; }
 static int fake_data(long h,const char *data,long *task) { assert(h==acb && data && task);return 1; }
 static AcbBind *snapshot(void) {
@@ -435,6 +443,29 @@ int main(void) {
   dtsSessao=NULL;
   pararSessao();
   assert(!video_webos_hdr_observado());
+
+  /* #701 bench boundary: video_janela_fonte passes source+destination through
+   * to AcbAPI_setCustomDisplayWindow without knowing whether the source size
+   * belongs to the current decoder. A stale 1920x1080 "full frame" is thus
+   * passed verbatim even when the real new frame will be 3840x1606. */
+  acb=777;snprintf(midia,sizeof midia,"rect-media");ligado=1;expWin[0]=0;semUms=0;
+  fonX=-1;dstX=-1;janX=janY=janW=janH=0;vidW=3840;vidH=1606;
+  acbJanela=fake_window;acbJanelaCustom=fake_window_custom;
+  windows=custom_windows=0;
+  video_janela_fonte(0,0,1920,1080,0,139,1920,803);
+  assert(custom_windows==1 && cw_sx==0 && cw_sy==0 && cw_sw==1920 && cw_sh==1080);
+  assert(cw_dx==0 && cw_dy==139 && cw_dw==1920 && cw_dh==803);
+  assert(fonX==0 && fonW==1920 && fonH==1080 && dstY==139 && dstH==803);
+  /* A simple window is a different backend call: it carries only destination
+   * and clears the module's custom source/destination cache. Existing TV
+   * measurements in this file's production comments say this simple window
+   * over a crop restores the whole frame; this bench proves the boundary and
+   * cache transition, not the physical scaler. */
+  video_janela(0,139,1920,803);
+  assert(windows==1 && custom_windows==1 && fonX<0 && dstX<0);
+  assert(janX==0 && janY==139 && janW==1920 && janH==803);
+  acbJanelaCustom=NULL;acb=0;ligado=0;midia[0]=0;
+
   puts("webOS ACB dispatch snapshot, stale generations, deferred VIDEO/MSE transitions, overrides and failed-init retry, early webOS 6 exported-window events and replacement pipeline tests passed");
   return 0;
 }

@@ -2858,6 +2858,11 @@ static float  encolhe = 1.0f;     // 1 = tela cheia
 static float  encolheAlvo = 1.0f;
 static float  encolheT;           // 0 = tela cheia, 1 = recuado
 static Uint32 encolheEm;
+// Prontidao/anuncio vistos pelo aplicador de aspecto. Uma recarga/reconexao
+// com as mesmas dimensoes zera o retangulo do pipeline sem mudar
+// video_largura(): so as transicoes de pronto/videoInfo revelam que o modo
+// precisa ser reenviado, agora com o quadro da sessao nova.
+static int    aspProntoVisto, aspDecoderVisto;
 
 // Aceleracao e desaceleracao simetricas (smoothstep). Sem ela os degraus sao
 // todos do mesmo tamanho e o olho le cada um deles.
@@ -2957,7 +2962,10 @@ static void aplicarAspecto(void) {
   // Sem as dimensoes do quadro nao da para falar em coordenadas de fonte. Cai
   // no caminho antigo, que serve ao caso sem recorte — e o unico em que ele
   // funciona. Assim que o videoInfo chegar, aplicarAspecto roda de novo.
-  if (qw < 2.0f || qh < 2.0f) {
+  if (!video_decoder_anunciou() || qw < 2.0f || qh < 2.0f) {
+    // Antes do videoInfo da sessao ATUAL, video_largura/altura ainda podem ser
+    // da midia anterior. Um recorte calculado nesse quadro errado amplia/corta
+    // a imagem; a janela simples espera o anuncio e o modo entra completo ali.
     PlrRect o = destinoComRecuo(d);
     video_janela((int)(o.x + 0.5f), (int)(o.y + 0.5f),
                  (int)(o.w + 0.5f), (int)(o.h + 0.5f));
@@ -3250,6 +3258,8 @@ void player_abrir(int indiceCatalogo, const char *url) {
   legsync_iniciar(comVideo && !xtream_url_limitada(video_url_atual()) ? video_url_atual() : "");   // F05: geracao nova, sem rede nem espera
   legsync_ui_ligar();   // F05: a linha de AutoSync do seletor de legendas (legendasui.c)
   aspArmar();
+  aspProntoVisto = 0;
+  aspDecoderVisto = 0;
   aplicarAspecto();
 
   const CatItem *c = item();
@@ -7385,9 +7395,17 @@ void player_atualizar(float dt, Uint32 agora) {
 #endif
   if (comVideo) {
     static int ultLarg, ultAlt;
+    int prontoAgora = video_pronto();
+    int decoderAgora = video_decoder_anunciou();
     int lw = video_largura(), lh = video_altura();
-    if (lw != ultLarg || lh != ultAlt) { ultLarg = lw; ultAlt = lh; aplicarAspecto(); }
-  }
+    if ((prontoAgora && !aspProntoVisto) || (decoderAgora && !aspDecoderVisto) ||
+        lw != ultLarg || lh != ultAlt) {
+      ultLarg = lw; ultAlt = lh;
+      aplicarAspecto();
+    }
+    aspProntoVisto = prontoAgora;
+    aspDecoderVisto = decoderAgora;
+  } else aspProntoVisto = aspDecoderVisto = 0;
 
   // RECUO DO VIDEO: alvo pelo painel de creditos, e o caminho ate ele em poucos
   // degraus espacados. `encolheEm` e o proximo instante permitido — sem ele
