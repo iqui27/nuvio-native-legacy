@@ -14,6 +14,10 @@ for f in src/app.c src/ctxmenu.c src/avisos.c; do
   fi
 done
 rg -q 'ilhasalvar_remoto_fila\(c, entrar\)' src/app.c
+comp_salvar=$(sed -n '/case COMP_CMD_SALVAR:/,/case COMP_CMD_PEDIR_SALA:/p' src/app.c)
+printf '%s\n' "$comp_salvar" | rg -q 'ilhasalvar_perguntar\(c, entrar\)'
+printf '%s\n' "$comp_salvar" | rg -q 'ilhasalvar_aviso\(c, entrar\)'
+printf '%s\n' "$comp_salvar" | rg -q 'player_toast_ex'
 rg -q 'ilhasalvar_remoto_fila\(ci, intencao\)' src/ctxmenu.c
 rg -q 'ilhasalvar_remoto_fila\(ci, 1\)' src/avisos.c
 

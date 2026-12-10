@@ -8225,24 +8225,22 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
         const CatItem *c = cat_item(idx);
         if (c) {
           int entrar = !biblioteca_na_lista(idx);
-          biblioteca_alternar_lista(idx);
-          salvos_definir(c, entrar);
-          atividade_salvo(c, entrar);
-          if (c->imdb[0]) ilhasalvar_remoto_fila(c, entrar);
-          cat_definir_na_lista(idx, entrar);
-          if (entrar && c->imdb[0]) {
-            if (ajustes_salvos_no_trakt() && trakt_ativo())
-              cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_TRAKT);
-            if (ajustes_salvos_no_simkl() && simkl_ativo())
-              cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_SIMKL);
-          }
-          {
-            const char *msg = entrar ? i18n("Salvo na biblioteca")
-                                     : i18n("Removido da biblioteca");
+          if (!ilhasalvar_perguntar(c, entrar)) {
+            biblioteca_alternar_lista(idx);
+            salvos_definir(c, entrar);
+            atividade_salvo(c, entrar);
+            if (c->imdb[0]) ilhasalvar_remoto_fila(c, entrar);
+            cat_definir_na_lista(idx, entrar);
+            if (entrar && c->imdb[0]) {
+              if (ajustes_salvos_no_trakt() && trakt_ativo())
+                cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_TRAKT);
+              if (ajustes_salvos_no_simkl() && simkl_ativo())
+                cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_SIMKL);
+            }
+            ilhasalvar_aviso(c, entrar);
             if (player_aberto() && !juntosui_cobre_tela())
-              player_toast_ex(msg, 2500u, "aj_smartphone", 0);
-            else
-              ilha_avisar("companion", ILHA_INFO, "aj_smartphone", msg, 2500u, 0);
+              player_toast_ex(entrar ? i18n("Salvo na biblioteca") : i18n("Removido da biblioteca"),
+                              2500u, "aj_smartphone", 0);
           }
         }
       }
