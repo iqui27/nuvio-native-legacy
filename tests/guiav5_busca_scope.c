@@ -101,8 +101,12 @@ static void seed_mass_guide(void) {
   format_epg_time(now + 1800, end, sizeof end);
   snprintf(xml, sizeof xml,
     "<tv><channel id=\"mass-4050\"><display-name>Mass 4050</display-name></channel>"
-    "<programme start=\"%s\" stop=\"%s\" channel=\"mass-4050\"><title>Far Beyond Programme</title></programme></tv>",
-    start, end);
+    "<channel id=\"alpha-low\"><display-name>Alpha Low</display-name></channel>"
+    "<channel id=\"alpha-high\"><display-name>Alpha High</display-name></channel>"
+    "<programme start=\"%s\" stop=\"%s\" channel=\"mass-4050\"><title>Far Beyond Programme</title></programme>"
+    "<programme start=\"%s\" stop=\"%s\" channel=\"alpha-low\"><title>Alpha filler</title></programme>"
+    "<programme start=\"%s\" stop=\"%s\" channel=\"alpha-high\"><title>Alpha filler</title></programme></tv>",
+    start, end, start, end, start, end);
   assert(epg_xml_processar(xml) >= 1);
 }
 
@@ -129,6 +133,31 @@ int main(void) {
   int found = 0;
   for (int i = 0; i < gd_nachados; i++) if (!strcmp(gd_achados[i].nome, "Far Beyond Programme")) found = 1;
   CHECK(found, "search finds a programme after channel 4000");
+
+  snprintf(query, sizeof query, "4051");
+  gd_buscar();
+  for (int passo = 0; passo < 100 && !gd_busca_completa; passo++) gd_buscar();
+  found = 0;
+  for (int i = 0; i < gd_nachados; i++)
+    if (gd_achados[i].tipo == SPOT_TV_CANAL && gd_achados[i].num == 4051 && !strcmp(gd_achados[i].nome, "Mass 4050")) found = 1;
+  CHECK(found, "numeric search matches the provider channel number");
+
+  { int sug[1] = {-1}, pct[1] = {-1};
+    int *seed = malloc(sizeof *seed); assert(seed); *seed = 1000; free(seed);
+    int ns = epg_sugerir_pct("Alpha High", sug, pct, 1);
+    CHECK(ns == 1 && sug[0] >= 0 && !strcmp(epg_canal_id(sug[0]), "alpha-high") && pct[0] >= 0,
+          "full manual suggestion list replaces the lowest score deterministically"); }
+
+  snprintf(screen, sizeof screen, "cartoes");
+  snprintf(gv_pagina, sizeof gv_pagina, "cartoes");
+  gv_zone = 6; gd_cart_lado = 0; gv_card = 0; gv_lin = gd_cart_lin = gv_off = 0;
+  gv_snap_force = 1; gv_snapshot(); guia_definir_preview(1); ajustes_definir_guia_previa_destacar(1);
+  { CatItem it; while (guia_pediu_preview(&it)) {} }
+  gv_tick(); test_now_ms += 700; gv_tick();
+  { CatItem it; CHECK(!guia_pediu_preview(&it), "category tile focus does not retune the live preview"); }
+  gd_cart_lado = 1; gd_cart_lin = gv_lin = 0;
+  gv_tick(); test_now_ms += 700; gv_tick();
+  { CatItem it; CHECK(guia_pediu_preview(&it) && !strcmp(it.imdb, "mass-0"), "channel row focus still starts the live preview"); }
   SDL_Quit();
   return failures ? 1 : 0;
 }

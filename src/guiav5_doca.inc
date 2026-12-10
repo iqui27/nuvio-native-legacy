@@ -957,12 +957,17 @@ static float gd_aj_rolar,gd_aj_rolar_v;
 /* Posicao (sem rolagem) e altura de cada controle de Opcoes, do quadro
  * anterior: a rolagem revela o foco a partir da altura REAL do conteudo
  * (o numero de fontes muda a lista). */
-static float gd_op_y[40],gd_op_h[40],gd_op_fim;
+static float gd_op_y[40+GD_OP_FONTE_MAX],gd_op_h[40+GD_OP_FONTE_MAX],gd_op_fim;
 #ifdef NV_TOUCH_UI
 static ToqueRolagem gd_op_touch;
 static int gd_op_rolar_toque(const PonteiroRolagem *e){return !strcmp(screen,"opcoes")&&toquerol_evento(&gd_op_touch,e);}
 #endif
-static void gd_op_marca(int id,float y,float h){if(id>=5100&&id<5140){gd_op_y[id-5100]=y+gd_aj_rolar;gd_op_h[id-5100]=h;}}
+static int gd_op_indice(int id){
+  if(id>=5100&&id<5140)return id-5100;
+  if(id>=GD_OP_FONTE_ID&&id<GD_OP_FONTE_ID+GD_OP_FONTE_MAX)return 40+id-GD_OP_FONTE_ID;
+  return -1;
+}
+static void gd_op_marca(int id,float y,float h){int i=gd_op_indice(id);if(i>=0){gd_op_y[i]=y+gd_aj_rolar;gd_op_h[i]=h;}}
 /* Contagens de cobertura EPG por origem (G-04 e G-15), com cache curto. */
 static void gd_epg_resumo(int *com_out,int *tot_out,int *pv_out,int *pu_out,int *ma_out){
   GuiaFonteSaude f;int com=0,tot=0;
@@ -1007,8 +1012,9 @@ static void gd_opcoes_folha(void){
   if(revela){
     /* Revela o controle focado inteiro dentro do recorte. */
     float alvo=gd_aj_rolar;
-    if(focus>=5100&&focus<5140&&gd_op_h[focus-5100]>0){
-      float fy=gd_op_y[focus-5100],fh=gd_op_h[focus-5100];
+    int fi=gd_op_indice(focus);
+    if(fi>=0&&gd_op_h[fi]>0){
+      float fy=gd_op_y[fi],fh=gd_op_h[fi];
       if(fy+fh-alvo>bot-12)alvo=fy+fh-(bot-12);
       if(fy-alvo<top+20)alvo=fy-(top+20);
     }
@@ -1040,12 +1046,12 @@ static void gd_opcoes_folha(void){
   y+=183;
   gd_grupo(i18n("Fontes"),x,y);y+=31;
   GuiaFonteSaude f;
-  for(int i=0;i<3&&guia_fonte_saude(i,&f);i++){
+  for(int i=0;i<GD_OP_FONTE_MAX&&guia_fonte_saude(i,&f);i++){
     char sub[160];long min=f.atualizada?(long)((time(NULL)-(time_t)f.atualizada)/60):-1;
     if(min>=0)snprintf(sub,sizeof sub,i18n("%s canais · sincronizado há %ld min"),gd_int(f.canais),min);
     else snprintf(sub,sizeof sub,i18n(f.canais==1?"%s canal":"%s canais"),gd_int(f.canais));
     const char *st=f.saude==LTV_SAUDE_FORA?i18n("Falha"):f.deCache?i18n("Salva"):i18n("Sincronizada");
-    gd_op_marca(5120+i,y,64);gd_linha(5120+i,"aj_radio-tower",f.nome,sub,st,x,y,w);y+=76;
+    gd_op_marca(GD_OP_FONTE_ID+i,y,64);gd_linha(GD_OP_FONTE_ID+i,"aj_radio-tower",f.nome,sub,st,x,y,w);y+=76;
   }
   {int com=0,tot=0,pv=0,pu=0,ma=0;
    gd_epg_resumo(&com,&tot,&pv,&pu,&ma);
@@ -1063,8 +1069,6 @@ static void gd_opcoes_folha(void){
   gfx_recorte_voltar(clip);
   gd_folha_fim();
 }
-static const int gd_opcoes_ids[]={5100,5101,5102,5103,5104,5105,5110,5111,5120,5121,5122,5130,5131,5132,5133,5134};
-
 /* G-14 · Opcoes do canal (OK longo): acoes do canal; Vincular EPG abre G-05. */
 static void gd_canal_folha(void){
   GVCh *c=gv_canal_focado_ou_primeiro();
@@ -1202,7 +1206,7 @@ static void gd_buscar(void){
       for(;gd_busca_pos<fim&&gd_nach_canais<2&&guia_canal_regra_campos(gd_busca_pos,NULL,NULL,NULL,NULL,NULL);gd_busca_pos++){
         int i=gd_busca_pos;
         if(!guia_canal_campos(i,&id,&nome,NULL,NULL,NULL))continue;
-        char n[160];busca_normalizar(nome,n,sizeof n);
+        char rot[192],n[192];snprintf(rot,sizeof rot,"%d %s",gv_num_de(i),nome);busca_normalizar(rot,n,sizeof n);
         if(!strstr(n,q))continue;
         GdAchado *a=&gd_achados[gd_nachados++];memset(a,0,sizeof *a);a->tipo=SPOT_TV_CANAL;a->num=gv_num_de(i);
         {char nn[140];snprintf(a->id,sizeof a->id,"%s",id);snprintf(a->nome,sizeof a->nome,"%s",guia_nome_tela(nome,nn,sizeof nn));}

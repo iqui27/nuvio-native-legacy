@@ -701,9 +701,11 @@ static void activate(int id);
 static void gv_point_focus(int id);
 static int gd_doca_opcoes_sem_input(void);
 static int gd_doca_opcoes_oculta(void);
+#define GD_OP_FONTE_ID 5200
+#define GD_OP_FONTE_MAX 64
 static int gv_bloqueia_ponteiro(int id){
   if(!gv_is(screen))return 0;
-  if(!strcmp(screen,"opcoes")&&gd_doca_opcoes_oculta())return id<5100||id>5134;
+  if(!strcmp(screen,"opcoes")&&gd_doca_opcoes_oculta())return (id<5100||id>5134)&&(id<GD_OP_FONTE_ID||id>=GD_OP_FONTE_ID+GD_OP_FONTE_MAX);
   return !gv_overlay_nome(screen)&&gd_doca_opcoes_sem_input();
 }
 static void point_focus(int id,int unused){(void)unused;if(gv_bloqueia_ponteiro(id))return;if(!strcmp(screen,"fontes-gerenciar")&&id!=focus)sources_key[0]=0;focus=id;nav=-1;if(gv_is(screen))gv_point_focus(id);}
@@ -3793,7 +3795,7 @@ static int gv_activate(void){
       gv_filtrar(grupo,gv_cartoes()?"cartoes":"grade");return 1;}
     if(focus==5110){gd_doca_alta=!gd_doca_alta;return 1;}
     if(focus==5111){int d=ajustes_guia_dias();ajustes_definir_guia_dias(d==1?3:d==3?7:1);gv_tdesl=0;gv_tfoc=0;gv_snap_force=1;epg_recarregar();return 1;}
-    if(focus>=5120&&focus<=5122){GuiaFonteSaude f;if(guia_fonte_saude(focus-5120,&f)){gv_voltar();snprintf(gv_fonte,sizeof gv_fonte,"%s",f.chave);gv_filtrar("",gv_cartoes()?"cartoes":"grade");}return 1;}
+    if(focus>=GD_OP_FONTE_ID&&focus<GD_OP_FONTE_ID+GD_OP_FONTE_MAX){GuiaFonteSaude f;if(guia_fonte_saude(focus-GD_OP_FONTE_ID,&f)){gv_voltar();snprintf(gv_fonte,sizeof gv_fonte,"%s",f.chave);gv_filtrar("",gv_cartoes()?"cartoes":"grade");}return 1;}
     if(focus==5130){gv_go("epg-saude");focus=1970;return 1;}
     if(focus==5131){sources_options=0;g5ui_open("fontes-gerenciar");return 1;}
     if(focus==5132){gv_go("dvr-lista");return 1;}
@@ -3937,7 +3939,7 @@ static int gv_activate(void){
     else if(focus==1710){guia_recarregar(0);gv_snap_force=1;}
     else if(focus==1700||focus==1701){use_saved=0;draft.type=focus==1700?1:0;draft.live=draft.movies=draft.series=draft.epg=1;g5ui_open("setup-credenciais");}
     else if(focus==1702){input(4,"URL XMLTV",draft.xmltv,1);}
-    else if(focus==1703){use_saved=0;draft.type=1;draft.live=draft.movies=draft.series=draft.epg=1;g5ui_open("setup-credenciais");}
+    else if(focus==1703){use_saved=0;draft.live=draft.movies=draft.series=draft.epg=1;phone();}
     else g5ui_open("fontes-gerenciar");
     return 1;
   }
@@ -4252,7 +4254,7 @@ static void gv_tecla_solta(SDL_Keycode k){
 }
 static void gv_tick(void){
   static char preview_focus[80];static Uint32 preview_since;
-  GVCh *c=gv_focus();
+  GVCh *c=gv_canal_focado();
   if(gv_prev_trava[0]&&(!c||strcmp(c->id,gv_prev_trava)))gv_prev_trava[0]=0;
   if(!gv_prev_trava[0]&&!gv_overlay()&&!gv_sports()&&(gv_zone==0||gv_zone==6)&&c&&guia_preview_ligado()&&ajustes_guia_previa_destacar()){
     if(strcmp(preview_focus,c->id)){snprintf(preview_focus,sizeof preview_focus,"%s",c->id);preview_since=SDL_GetTicks();}

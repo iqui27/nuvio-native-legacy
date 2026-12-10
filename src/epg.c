@@ -1636,8 +1636,12 @@ int epg_sugerir_pct(const char *nome, int *out, int *pct, int max) {
     if (nb && na && !strncmp(a[0], b[0], 3)) s += 3;
     if (s <= 0) continue;
     // insercao ordenada, os `max` melhores
-    { int k = n < max ? n++ : max - 1;
-      if (k == max - 1 && n == max && pts[k] >= s) continue;
+    { int k;
+      if (n < max) k = n++;
+      else {
+        if (pts[max - 1] >= s) continue;
+        k = max - 1;
+      }
       while (k > 0 && pts[k - 1] < s) { pts[k] = pts[k - 1]; out[k] = out[k - 1]; k--; }
       pts[k] = s; out[k] = i; }
   }

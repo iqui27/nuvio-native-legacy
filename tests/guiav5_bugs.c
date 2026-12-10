@@ -41,7 +41,7 @@ static void guide_audio_tick(void) {
 #include "guide_audio.inc"
 #undef video_volume
 }
-static int saw_channel_a, saw_channel_b;
+static int saw_channel_a, saw_channel_b, saw_fonte_d;
 static int category_failure, category_calls;
 static char *category_fixture(const char *server,const char *user,const char *password,const char *request,int timeout,int *status){
   (void)server;(void)user;(void)password;(void)timeout;*status=200;
@@ -333,6 +333,24 @@ int main(void) {
   {GVCh *f=gv_focus();CHECK(gd_cart_lin==34&&gv_off>0&&gd_cart_lin>=gv_off&&gd_cart_lin<gv_off+4&&f&&!strcmp(f->id,"many-34"),
     "numeric shortcut reveals its channel inside Cards");}
   query[0]=0;
+  /* Review #983: a folha Opcoes nao pode parar na terceira fonte. */
+  stagingZerar();sTeto=30000;char chave_d[LTV_CHAVE]="";
+  for(int s=0;s<4;s++){
+    char ref[32],nome[32],id[32];snprintf(ref,sizeof ref,"filter-%c",'a'+s);snprintf(nome,sizeof nome,"Fonte %c",'A'+s);snprintf(id,sizeof id,"filter-%c-1",'a'+s);
+    int f=sFonte(LTV_M3U,ref,nome,"");
+    if(s==3)snprintf(chave_d,sizeof chave_d,"%s",sLtvF[f].chave);
+    GCru c={0};c.id=id;c.nome=nome;c.grupo="News";c.logo=c.desc=c.epgId=c.tvgNome=c.url=c.ua=c.ref="";
+    sGrupoInfo(f,c.grupo,1);sCanalAdd(f,&c);sLtvF[f].total++;
+  }
+  adotarStaging();estado=G_PRONTO;gv_grupo[0]=0;gv_fonte[0]=0;
+  saw_fonte_d=0;gv_go("opcoes");gd_opcoes_folha();
+  CHECK(saw_fonte_d,"Options draws the fourth source filter");
+  focus=GD_OP_FONTE_ID+3;gv_activate();
+  CHECK(!strcmp(gv_fonte,chave_d),"Options activates the fourth source filter");
+  /* Review #983: «Digitar no celular» abre o pareamento, nao o formulario da TV. */
+  stagingZerar();adotarStaging();estado=G_PRONTO;snprintf(screen,sizeof screen,"vazio");focus=1703;gv_activate();
+  CHECK(!strcmp(screen,"setup-celular-tv"),"empty-guide phone action opens phone pairing");
+  celular_fechar();
   {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
   SDL_Quit();
   return failures ? 1 : 0;
@@ -347,6 +365,7 @@ TxtLinha test_source_text(TxtEstilo e, const char *s, int r, int g, int b, int a
   if (strstr(s,"Channel B")) saw_channel_b=1;
   if (!strcmp(s, "IPTV playlist")) saw_iptv = 1;
   if (!strcmp(s, "Live addon")) saw_addon = 1;
+  if (!strcmp(s, "Fonte D")) saw_fonte_d = 1;
   if (!strcmp(s, "Nenhuma fonte")) saw_empty = 1;
   return (TxtLinha){0};
 }
