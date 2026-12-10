@@ -113,10 +113,14 @@ static int vod_fallback_required(void){
 static void vod_begin(void){
   if(atomic_load(&busy)){vod_begin_pending=1;return;}
   use_saved=1;
+  /* Once a scoped load fell back to the full list, keep that account on the
+   * full-list path for the session: re-entering the lazy pipeline would serve
+   * category snapshots without ever publishing the inventory. */
+  if(vod_cache_checked&&!vod_lazy){if(!source_loaded||categories_missing){action[0]=0;start(2);}return;}
   vod_refresh_revision=guia_catalog_refresh_revision();
   vod_snapshot_served=0;
   vod_refresh_stamp=catsnap_refresh_stamp(profile);
-  vod_cache_checked=0;vod_failed=0;
+  vod_failed=0;
   memset(vod_done_count,0,sizeof vod_done_count);
   vod_lazy=1;
   if(!committed)draft.movies=draft.series=1;
