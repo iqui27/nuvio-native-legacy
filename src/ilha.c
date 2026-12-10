@@ -330,11 +330,8 @@ void ilha_retirar(const char *chave) {
     if (strcmp(fila[i].chave, chave)) fila[j++] = fila[i];
   nFila = j;
   if (temCur && !strcmp(cur.chave, chave)) proximo();
-  if (modalAviso && !strcmp(modalChave, chave)) {
+  if (modalAberto && modalAviso && !strcmp(modalChave, chave))
     ilha_modal_fechar(1);
-    modalAviso = 0;
-    modalChave[0] = 0;
-  }
   if (avPedido && !strcmp(avPedidoChave, chave)) avPedido = 0;
 }
 
@@ -735,7 +732,10 @@ int ilha_ok_soltar(void) {
 void ilha_modal_fechar(int seco) {
   modalAberto = 0;
   modalOkFoco = -1;
-  if (seco) { modalT = 0.0f; modalV = 0.0f; fadeModal = (IlhaFade){0}; }
+  if (seco) {
+    modalT = 0.0f; modalV = 0.0f; fadeModal = (IlhaFade){0};
+    modalAviso = 0; modalChave[0] = 0;
+  }
 }
 
 int ilha_modal_aberto(void) { return modalAberto; }
@@ -2501,7 +2501,10 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   }
   if (reduz) { modalT = modalAberto ? 1.0f : 0.0f; modalV = 0.0f; }
   else modalT = molaIlhaWZ(&modalV, modalT, modalAberto ? 1.0f : 0.0f, dt, MODAL_MOLA_W, MODAL_MOLA_Z);
-  if (!modalAberto && modalT < 0.01f) { modalT = 0.0f; modalV = 0.0f; }
+  if (!modalAberto && modalT < 0.01f) {
+    modalT = 0.0f; modalV = 0.0f;
+    modalAviso = 0; modalChave[0] = 0;
+  }
   for (int i = 0; i < ILHA_MODAL_BOTOES; i++)
     modalFocoA[i] = anim_mola(modalFocoA[i], modalAberto && i == modalFoco ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
   // POSICAO, num ponto so (ilha_ancorar ou o padrao, que e a direita).

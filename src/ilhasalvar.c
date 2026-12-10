@@ -49,10 +49,10 @@ static void cancelarPendente(void) {
 static int jaFoiPerguntado(void) {
   char *s = dados_ler(ARQ_PERGUNTADO);
   if (s) { free(s); return 1; }
+  s = dados_ler(ARQ_PENDENTE);
+  if (s) { free(s); return 0; }   // pergunta aberta antes de sair: vence salvos-intro.txt e salvos_n() > 0
   s = dados_ler(ARQ_ANTIGO);
   if (s) { free(s); return 1; }
-  s = dados_ler(ARQ_PENDENTE);
-  if (s) { free(s); return 0; }   // pergunta aberta antes de sair: vence salvos_n() > 0
   return salvos_n() > 0;          // quem ja tem lista usa o "+" faz tempo
 }
 

@@ -14,11 +14,13 @@
 #include "fluxo00_shot_common.h"
 #include "ajustes.h"
 #include "app.h"
+#include "avisodisp.h"
 #include "biblioteca.h"
 #include "catalogo.h"
 #include "dados.h"
 #include "ilha.h"
 #include "ilhasalvar.h"
+#include "ilhasinais.h"
 #include "layout.h"
 #include "perfis.h"
 #include "salvos.h"
@@ -95,6 +97,14 @@ static void toque(SDL_Event ev) {
   app_evento(&ev);
   assert(!ilha_modal_aberto());
   passo(16); passo(16); passo(16);
+  ev.type = SDL_KEYUP;
+  app_evento(&ev);
+}
+
+static void pulsoTecla(SDL_Keycode k) {
+  SDL_Event ev = teclaSym(SDL_KEYDOWN, k);
+  app_evento(&ev);
+  passo(16);
   ev.type = SDL_KEYUP;
   app_evento(&ev);
 }
@@ -277,7 +287,7 @@ static void removerDurantePergunta(void) {
   toque(teclaSym(SDL_KEYDOWN, SDLK_s));
   assert(ilha_modal_aberto());
   assert(!ilhasalvar_perguntar(ci, 0));
-  assert(!ilha_modal_aberto() && !ilhasalvar_pergunta_aberta() && !ilha_tem("salvar:onde"));
+  assert(!ilha_modal_aberto() && !ilha_modal_visivel() && !ilhasalvar_pergunta_aberta() && !ilha_tem("salvar:onde"));
   salvos_definir(ci, 0);
   cat_definir_na_lista(0, 0);
   puts("regra 1d: remover fecha modal da pergunta aberto");
@@ -391,6 +401,164 @@ static void relogioDesligado(void) {
   cena(1);
 }
 
+static void pendenciaComLegadoETrocaDePerfil(void) {
+  const CatItem *ci = &catalogo[0];
+  const CatItem *ci2 = &catalogo[1];
+  cena(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_LOCAL);
+  limparEstadoSalvar();
+
+  // Legado (salvos-intro.txt) sem pendencia nao pergunta.
+  assert(dados_gravar("salvos-intro.txt", "1\n"));
+  assert(!ilhasalvar_perguntar(ci, 1));
+  assert(!ilhasalvar_pergunta_aberta() && !salvos_tem(ci->imdb));
+
+  // Coexistencia: salvar-pendente.txt vence salvos-intro.txt ate concluir().
+  assert(dados_gravar("salvar-pendente.txt", "1\n"));
+  assert(ilhasalvar_perguntar(ci, 1));
+  assert(ilhasalvar_pergunta_aberta() && ilha_tem("salvar:onde"));
+  ilhasalvar_acao("salvar:onde", 1);
+  assert(!ilhasalvar_pergunta_aberta());
+  { char *s = dados_ler("salvar-perguntado.txt"); assert(s); free(s); }
+  { char *s = dados_ler("salvar-pendente.txt"); assert(!s); }
+  assert(!ilhasalvar_perguntar(ci2, 1));
+
+  // Ja perguntado (salvar-perguntado.txt) vence mesmo se houver pendencia residual.
+  assert(dados_gravar("salvar-pendente.txt", "1\n"));
+  assert(!ilhasalvar_perguntar(ci2, 1));
+  assert(!ilhasalvar_pergunta_aberta());
+  puts("regra 1f: pendencia vence marcador legado e respeita salvar-perguntado");
+
+  // Troca de perfil com pendencia aberta no perfil 1: nao vaza para o perfil 2.
+  limparEstadoSalvar();
+  cena(1);
+  assert(ilhasalvar_perguntar(ci, 1));
+  assentar();
+  assert(ilhasalvar_pergunta_aberta() && ilha_tem("salvar:onde"));
+  assert(salvos_tem(ci->imdb) && salvoNoDisco(ci->imdb));
+
+  // Mesmo fluxo de app.c:5451-5456 ao trocar para o perfil 2.
+  ilha_modal_fechar(1);
+  ilhasalvar_abrir_sessao();
+  ilha_abrir_sessao();
+  perfis_definir_ativo(2);
+  salvos_perfil(2);
+  salvos_iniciar();
+  assert(salvos_perfil_atual() == 2);
+  assert(!ilhasalvar_pergunta_aberta() && !ilha_tem("salvar:onde"));
+  assert(!salvos_tem(ci->imdb) && salvos_n() == 0 && !salvoNoDisco(ci->imdb));
+
+  // Frame/timeout e acao tardia apos trocar nao vazam titulo nem gravam perguntado.
+  passo(700);
+  ilhasalvar_passo(agora);
+  ilhasalvar_acao("salvar:onde", 1);
+  assert(!salvos_tem(ci->imdb) && salvos_n() == 0 && !salvoNoDisco(ci->imdb));
+  { char *s = dados_ler("salvar-perguntado.txt"); assert(!s); }
+  { char *s = dados_ler("salvar-pendente.txt"); assert(s); free(s); }
+
+  // Perfil 2 abre sua pergunta sem herdar ci do perfil 1 e conclui com ci2.
+  assert(ilhasalvar_perguntar(ci2, 1));
+  assentar();
+  assert(ilhasalvar_pergunta_aberta() && ilha_tem("salvar:onde"));
+  assert(salvos_tem(ci2->imdb) && !salvos_tem(ci->imdb) && salvos_n() == 1);
+  ilhasalvar_acao("salvar:onde", 1);
+  assert(!ilhasalvar_pergunta_aberta());
+  assert(salvos_tem(ci2->imdb) && !salvos_tem(ci->imdb) && salvos_n() == 1);
+  assert(salvoNoDisco(ci2->imdb) && !salvoNoDisco(ci->imdb));
+  { char *s = dados_ler("salvar-perguntado.txt"); assert(s); free(s); }
+  { char *s = dados_ler("salvar-pendente.txt"); assert(!s); }
+
+  // Perfil 1 preservou ci intacto e sem ci2.
+  perfis_definir_ativo(1);
+  salvos_perfil(1);
+  salvos_iniciar();
+  assert(salvos_tem(ci->imdb) && !salvos_tem(ci2->imdb) && salvos_n() == 1);
+
+  // Limpeza completa de ambos os perfis.
+  perfis_definir_ativo(2);
+  salvos_perfil(2);
+  salvos_iniciar();
+  salvos_definir(ci2, 0);
+  cat_definir_na_lista(1, 0);
+  assert(salvos_n() == 0);
+  perfis_definir_ativo(1);
+  salvos_perfil(1);
+  salvos_iniciar();
+  limparEstadoSalvar();
+  cena(1);
+  puts("regra 1g: troca de perfil isola pendencia aberta sem vazar titulo");
+}
+
+static void fecharOutroAvisoPorBotao(int relogio, const char *chaveIlha, const char *dispId) {
+  static IlhaModal m;
+  cena(relogio);
+  memset(&m, 0, sizeof m);
+  m.tipo = ILHA_INFO;
+  m.nBotoes = 2;
+  snprintf(m.kicker, sizeof m.kicker, "System");
+  snprintf(m.titulo, sizeof m.titulo, "Notice");
+  snprintf(m.texto, sizeof m.texto, "Body text.");
+  snprintf(m.icone, sizeof m.icone, "sino");
+  snprintf(m.botao[0], sizeof m.botao[0], "Close");
+  snprintf(m.botao[1], sizeof m.botao[1], "Dismiss");
+  ilha_avisar_ex(&(IlhaAvisoEx){.chave = chaveIlha, .tipo = ILHA_INFO, .icone = "sino",
+                                .texto = "Notice", .ms = 9000u, .modal = &m});
+  assentar();
+  assert(!ilha_modal_aberto());
+  assert(!avisodisp_tem(dispId));
+
+  // 1. Abrir modal pelo gesto real AZUL/S e focar o botao 2 ("Dismiss").
+  toque(teclaSym(SDL_KEYDOWN, SDLK_s));
+  assentar();
+  assert(ilha_modal_aberto() && ilha_modal_visivel());
+  pulsoTecla(SDLK_RIGHT);
+
+  // 2. Acionar botao 2 via OK real (KEYDOWN -> KEYUP): fecha modal suavemente e arma avPedido.
+  pulsoTecla(SDLK_RETURN);
+  assert(!ilha_modal_aberto() && ilha_modal_visivel());
+  assert(!avisodisp_tem(dispId));
+
+  // 3. Quadro seguinte: ilhasinais_passo consome avPedido -> avisos_dispensar -> ilha_retirar(chaveIlha).
+  passo(16);
+  ilhasinais_passo(agora);
+  assert(avisodisp_tem(dispId));
+  assert(!ilha_modal_aberto());
+  // Critico: o recolhimento suave (mola ~0,7s) NAO pode ser cortado a seco por ilha_retirar().
+  assert(ilha_modal_visivel());
+  passo(16);
+  assert(!ilha_modal_aberto() && ilha_modal_visivel());
+
+  // 4. Ao terminar a mola naturalmente, o modal deixa de estar visivel.
+  assentar();
+  assert(!ilha_modal_aberto() && !ilha_modal_visivel());
+}
+
+static void fechamentoSuaveOutroAviso(void) {
+  static IlhaModal m;
+  fecharOutroAvisoPorBotao(1, "av:teste-fechar-1", "teste-fechar-1");
+  fecharOutroAvisoPorBotao(0, "av:teste-fechar-0", "teste-fechar-0");
+
+  // Contraste: se o modal ainda estiver ABERTO (modalAberto == 1), ilha_retirar() fecha seco.
+  cena(1);
+  memset(&m, 0, sizeof m);
+  m.tipo = ILHA_INFO;
+  m.nBotoes = 1;
+  snprintf(m.titulo, sizeof m.titulo, "Open notice");
+  snprintf(m.texto, sizeof m.texto, "Will be removed while open.");
+  snprintf(m.icone, sizeof m.icone, "sino");
+  snprintf(m.botao[0], sizeof m.botao[0], "Close");
+  ilha_avisar_ex(&(IlhaAvisoEx){.chave = "av:teste-aberto", .tipo = ILHA_INFO, .icone = "sino",
+                                .texto = "Open notice", .ms = 9000u, .modal = &m});
+  assentar();
+  toque(teclaSym(SDL_KEYDOWN, SDLK_s));
+  assentar();
+  assert(ilha_modal_aberto() && ilha_modal_visivel());
+  ilha_retirar("av:teste-aberto");
+  assert(!ilha_modal_aberto() && !ilha_modal_visivel());
+  cena(1);
+  puts("regra 3: fechamento suave de outros avisos ate o quadro seguinte e contraste aberto");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   (void)argv;
@@ -399,7 +567,9 @@ int main(int argc, char **argv) {
   dados_iniciar(dados);
   assert(dados_gravar("aparencia-20.txt", "1\n"));
   assert(dados_gravar("ajustes.txt", "idioma 1\nescalaTextoVersaoLocal 1\nescalaTextoLocal 2\n"));
-  assert(dados_gravar("perfis.txt", "1\t0\t1\t0\t#4831A1\tMaya\t\t\t0\n"));
+  assert(dados_gravar("perfis.txt",
+                      "1\t0\t1\t0\t#4831A1\tMaya\t\t\t0\n"
+                      "2\t0\t1\t0\t#2B6CB0\tAlex\t\t\t0\n"));
   assert(dados_gravar("perfil.txt", "1\n"));
   perfis_carregar_ativo();
   ajustes_dir(dados);
@@ -420,6 +590,8 @@ int main(int argc, char **argv) {
   salvos_iniciar();
   primeiroSalvar();
   removerDurantePergunta();
+  pendenciaComLegadoETrocaDePerfil();
+  fechamentoSuaveOutroAviso();
   relogioDesligado();
   fluxo00_shot_fechar(shot);
   puts("fluxo01_ilha_regras: ok");
