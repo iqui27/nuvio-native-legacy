@@ -415,6 +415,43 @@ static int enfileirarRemotoAssinado(int perfil, const char *id, const char *tipo
   return 1;
 }
 
+// Linha lida do disco: nao coalescer pares adicao/remocao do mesmo titulo.
+// Eles so coexistem porque a primeira escrita estava em voo quando a pessoa
+// mudou a intencao; a ordem e a unica prova local de que a remocao desfaz uma
+// adicao que pode ter chegado ao provedor.
+static int adicionarFilaRemotaCarregada(int perfil, const char *id, const char *tipo,
+                                        int destino, int adicionar, const char *conta) {
+  char idLimpo[24];
+  const char *tp;
+  int nPerfil = 0;
+  if (perfil < 1 || !id || !id[0]) return 0;
+  salvos_id_titulo(id, idLimpo, sizeof idLimpo);
+  if (!idAceitoRemoto(idLimpo, destino)) return 0;
+  tp = normalizarTipo(tipo, id);
+  for (int i = 0; i < nFilaRemota; i++)
+    if (filaRemota[i].perfil == perfil) nPerfil++;
+  if (nPerfil >= ILHASALVAR_LIMITE_PERFIL || nFilaRemota >= ILHASALVAR_LIMITE_TOTAL) return 0;
+  if (nFilaRemota >= capFilaRemota) {
+    int novoCap = capFilaRemota > 0 ? capFilaRemota * 2 : 32;
+    if (novoCap > ILHASALVAR_LIMITE_TOTAL) novoCap = ILHASALVAR_LIMITE_TOTAL;
+    if (novoCap <= nFilaRemota) return 0;
+    RemotoItem *nv = (RemotoItem *)realloc(filaRemota, sizeof *nv * (size_t)novoCap);
+    if (!nv) return 0;
+    filaRemota = nv;
+    capFilaRemota = novoCap;
+  }
+  memset(&filaRemota[nFilaRemota], 0, sizeof filaRemota[nFilaRemota]);
+  filaRemota[nFilaRemota].perfil = perfil;
+  snprintf(filaRemota[nFilaRemota].id, sizeof filaRemota[nFilaRemota].id, "%s", idLimpo);
+  snprintf(filaRemota[nFilaRemota].tipo, sizeof filaRemota[nFilaRemota].tipo, "%s", tp);
+  filaRemota[nFilaRemota].destino = destino;
+  filaRemota[nFilaRemota].adicionar = !!adicionar;
+  snprintf(filaRemota[nFilaRemota].conta, sizeof filaRemota[nFilaRemota].conta, "%s", conta ? conta : "");
+  filaRemota[nFilaRemota].tentativas = 0;
+  nFilaRemota++;
+  return 1;
+}
+
 static int enfileirarRemoto(int perfil, const char *id, const char *tipo,
                             int destino, int adicionar, int resetTentativas) {
   char conta[65];
@@ -475,7 +512,7 @@ static void filaRemotaGarantirCarregada(void) {
       }
       if (!strcmp(t3, "series")) rawTipo = "series";
     }
-    enfileirarRemotoAssinado(p, t2, rawTipo, (int)d, adicionar, 1, conta);
+    adicionarFilaRemotaCarregada(p, t2, rawTipo, (int)d, adicionar, conta);
   }
   free(b);
 }
@@ -541,7 +578,8 @@ static int provedorAtivo(int destino) {
 
 static int provedorUtilizavel(int destino) {
   if (!provedorAtivo(destino)) return 0;
-  if (destino == AJ_SALVOS_TRAKT && trakt_sessao_e_morta()) return 0;
+  if (destino == AJ_SALVOS_TRAKT &&
+      (trakt_sessao_e_morta() || trakt_recusada())) return 0;
   return 1;
 }
 
@@ -567,6 +605,17 @@ static void marcarCatalogoItem(const char *imdb, int entrar, int destino) {
   }
 }
 
+static int temRemocaoDepois(int idx) {
+  if (idx < 0 || idx >= nFilaRemota) return 0;
+  for (int j = idx + 1; j < nFilaRemota; j++)
+    if (filaRemota[j].perfil == filaRemota[idx].perfil &&
+        filaRemota[j].destino == filaRemota[idx].destino &&
+        !filaRemota[j].adicionar &&
+        salvos_mesmo_titulo(filaRemota[j].id, filaRemota[idx].id))
+      return 1;
+  return 0;
+}
+
 static void drenarFilaRemota(Uint32 agora) {
   int perfil = perfilAtual();
   filaRemotaGarantirCarregada();
@@ -578,11 +627,12 @@ static void drenarFilaRemota(Uint32 agora) {
     }
     char contaAtual[65];
     if (!contaAssinatura(emVoo.destino, contaAtual)) {
-      // Sem credencial carregada nao da para distinguir pausa de renovacao de
-      // substituicao. Segurar localmente e seguro; nada sai para destino incerto.
-      return;
-    }
-    if (strcmp(contaAtual, emVoo.conta)) {
+      // Sem credencial nada sai para destino incerto, mas a vaga single-flight
+      // tambem nao pode ficar refem: a linha deste provedor continua persistida
+      // e o outro provedor ligado pode drenar. Se a mesma credencial voltar, a
+      // escrita e idempotente e sai de novo da fila.
+      memset(&emVoo, 0, sizeof emVoo);
+    } else if (strcmp(contaAtual, emVoo.conta)) {
       int idx = acharFilaRemota(emVoo.perfil, emVoo.destino, emVoo.id, emVoo.adicionar);
       memset(&emVoo, 0, sizeof emVoo);
       if (idx >= 0) {
@@ -626,7 +676,8 @@ static void drenarFilaRemota(Uint32 agora) {
     int mudou = 0;
     for (int i = 0; i < nFilaRemota; ) {
       if (filaRemota[i].perfil == perfil &&
-          ((filaRemota[i].adicionar && !salvos_tem(filaRemota[i].id)) ||
+          ((filaRemota[i].adicionar && !salvos_tem(filaRemota[i].id) &&
+            !temRemocaoDepois(i)) ||
            !idAceitoRemoto(filaRemota[i].id, filaRemota[i].destino) ||
            (provedorAtivo(filaRemota[i].destino) &&
             contaRemotoPresente(filaRemota[i].destino) &&

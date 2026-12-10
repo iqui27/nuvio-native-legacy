@@ -89,6 +89,8 @@ static char accessFio[300], refreshFio[300], deviceCodeFio[128];
 // 1 quando o fio acabou de conseguir o token e o laco principal ainda nao o
 // aplicou. Aplicar dentro do fio mexeria em trakt.c enquanto a UI le dele.
 static int tokenNovo;
+static int tokenNovoLer(void) { return __atomic_load_n(&tokenNovo, __ATOMIC_ACQUIRE); }
+static void tokenNovoEscrever(int v) { __atomic_store_n(&tokenNovo, v, __ATOMIC_RELEASE); }
 static long criadoEm, expiraSeg;   // do token: o web exige os dois na conta
 static int  pushGeracaoAtual, pushGeracao; // geracao do token (a cada vinculo) e a do push no ar
 static int  pushPendente;          // a conta ainda nao tem este token (push falhou ou nunca saiu)
@@ -157,15 +159,26 @@ static void descartarMigracoesRenovacao(void) {
 
 // Roda no laco principal. A fila de Salvos nao e segura para mexer no fio de
 // rede; por isso a resposta do refresh so marca a migracao, e este caminho a
-// aplica antes de `trakt_definir` ligar a credencial nova.
-static void aplicarMigracoesRenovacao(void) {
-  RenovacaoMigracao copia[TRA_MIGRACOES_MAX];
-  int n;
+// aplica antes de `trakt_definir` ligar a credencial nova. A decisao fica sob
+// a mesma trava do fio: uma renovacao do perfil ativo cuja ativacao ainda esta
+// pendente nao pode ser aplicada cedo demais; migracao de outro perfil pode,
+// porque aquele perfil nao esta drenando.
+static void aplicarMigracoesRenovacao(const char *ativacaoNova) {
+  RenovacaoMigracao copia[TRA_MIGRACOES_MAX], restantes[TRA_MIGRACOES_MAX];
+  int n = 0, nRestantes = 0;
   pthread_mutex_lock(&trava);
-  n = nMigracoes;
-  memcpy(copia, migracoes, sizeof copia);
-  memset(migracoes, 0, sizeof migracoes);
-  nMigracoes = 0;
+  for (int i = 0; i < nMigracoes; i++) {
+    if (tokenNovoLer() && migracoes[i].perfil == perfil) {
+      restantes[nRestantes++] = migracoes[i];
+    } else if (!ativacaoNova || migracoes[i].perfil != perfil ||
+               !strcmp(migracoes[i].nova, ativacaoNova)) {
+      copia[n++] = migracoes[i];
+    } else {
+      printf("[trakt] reassinatura de Salvos descartada: a ativacao nao e a renovacao que provou continuidade\n");
+    }
+  }
+  memcpy(migracoes, restantes, sizeof restantes);
+  nMigracoes = nRestantes;
   pthread_mutex_unlock(&trava);
   for (int i = 0; i < n; i++) {
     int migrados = ilhasalvar_remoto_reassinar_renovacao(
@@ -294,7 +307,7 @@ static void zerarEstado(void) {
   criadoEm = expiraSeg = 0;
   pushPendente = 0;
   renovacaoPend = desconectado = 0;
-  tokenNovo = 0;
+  tokenNovoEscrever(0);
   comecouMs = 0;
   pollMs = recuoMs = TRA_POLL_PADRAO;
   esperaMs = retomarEm = proximoPoll = 0;
@@ -609,7 +622,7 @@ static void *fioPoll(void *u) {
       // fica so nesta TV.
       criadoEm  = (long)js_num(r, r + strlen(r), "created_at", (double)time(NULL));
       expiraSeg = (long)js_num(r, r + strlen(r), "expires_in", 86400);
-      tokenNovo = 1;
+      tokenNovoEscrever(1);
       esquecerFluxo();
       printf("[trakt] autorizado\n"); fflush(stdout);
       estado = TRA_LIGADO;
@@ -731,7 +744,7 @@ static void *fioRenovar(void *u) {
         refresh[0] = 0;
       criadoEm  = (long)js_num(r, fim, "created_at", (double)time(NULL));
       expiraSeg = (long)js_num(r, fim, "expires_in", 86400);
-      tokenNovo = 1;
+      tokenNovoEscrever(1);
       estado = TRA_LIGADO;
       printf("[trakt] credencial renovada pelo refresh token\n");
     } else {
@@ -795,7 +808,7 @@ void traktauth_passo(unsigned agoraMs) {
   // trocar a credencial abriria uma janela em que a fila nova parece estranha
   // a conta antiga ainda ativa. Sem token novo (renovacao de outro perfil),
   // aplicar ja e seguro porque aquele perfil nao esta drenando.
-  if (!tokenNovo) aplicarMigracoesRenovacao();
+  aplicarMigracoesRenovacao(NULL);
   { int res;   // resultado do push de credencial que saiu em fio proprio (#203)
     if (credfio_resultado("trakt", &res) && res != 0 && pushGeracao == pushGeracaoAtual) {
       pushPendente = 0; gravar();
@@ -857,9 +870,9 @@ void traktauth_passo(unsigned agoraMs) {
         && agoraMs - ultimaTentativa > 60000u) { ultimaTentativa = agoraMs; empurrarParaConta(); } }
 
   // Aplicar o token no LACO PRINCIPAL, nunca no fio: trakt.c e lido pela UI.
-  if (tokenNovo) {
-    aplicarMigracoesRenovacao();
-    tokenNovo = 0;
+  if (tokenNovoLer()) {
+    tokenNovoEscrever(0);
+    aplicarMigracoesRenovacao(token);
     desconectado = 0;
     renovacaoPend = 0;
     trakt_definir(token, nuvem_trakt_cliente());

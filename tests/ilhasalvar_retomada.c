@@ -182,6 +182,8 @@ static int ajDest = AJ_SALVOS_LOCAL;
 static int traktAtivo = 1;
 static int simklAtivo = 1;
 static int traktSessaoMortaTeste;
+static int traktRecusadaTeste;
+static int simklPtwContem = 1;
 
 int ajustes_fonte_biblioteca(void) {
   return ajustes_fonte_resolver(ajDest, traktAtivo, simklAtivo);
@@ -191,8 +193,9 @@ int ajustes_salvos_no_trakt(void) { return ajustes_fonte_biblioteca() == AJ_SALV
 int ajustes_salvos_no_simkl(void) { return ajustes_fonte_biblioteca() == AJ_SALVOS_SIMKL; }
 int trakt_ativo(void) { return traktAtivo; }
 int trakt_sessao_e_morta(void) { return traktSessaoMortaTeste; }
+int trakt_recusada(void) { return traktRecusadaTeste; }
 int simkl_ativo(void) { return simklAtivo; }
-int simkl_na_plantowatch(const char *imdb) { (void)imdb; return 1; }
+int simkl_na_plantowatch(const char *imdb) { (void)imdb; return simklPtwContem; }
 int sessao_logada(void) { return 1; }
 const char *i18n(const char *s) { return s ? s : ""; }
 void desc_remontar_fileiras(void) {}
@@ -299,7 +302,7 @@ int trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar) {
 }
 
 int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar) {
-  if (!simklAtivo || !imdbValidoSimklStub(imdb)) {
+  if (!simklAtivo || !imdbValidoSimklStub(imdb) || (!adicionar && !simklPtwContem)) {
     simklOpEstado = SMK_OP_FALHA;
     return 0;
   }
@@ -337,6 +340,8 @@ static void resetCenario(int perfil) {
   traktSingleFlight = 0;
   simklSingleFlight = 0;
   traktSessaoMortaTeste = 0;
+  traktRecusadaTeste = 0;
+  simklPtwContem = 1;
   fakeTicks = 1000u;
   ilhaTemAviso = 0;
   ilhaChave[0] = 0;
@@ -1191,6 +1196,8 @@ static void caso24_sessao_morta_pausa_mas_nao_perde_envios(void) {
            1, AJ_SALVOS_TRAKT, "trakt-conta-a", "trakt-conta-a-renovada") > 0);
   snprintf(traktTokenTest, sizeof traktTokenTest, "trakt-conta-a-renovada");
   traktSessaoMortaTeste = 0;
+  traktRecusadaTeste = 0;
+  simklPtwContem = 1;
   traktOpEstado = 2;
   fakeTicks += 16;
   ilhasalvar_passo(fakeTicks);
@@ -1202,6 +1209,106 @@ static void caso24_sessao_morta_pausa_mas_nao_perde_envios(void) {
   puts("caso 24 OK: sessao morta pausa envios e renovacao retoma sem perda");
 }
 
+
+
+static void caso25_desconexao_libera_outro_provedor(void) {
+  resetCenario(1);
+  traktSingleFlight = 1;
+  simklSingleFlight = 1;
+
+  salvos_definir(&cat[0], 1);
+  salvos_definir(&cat[1], 1);
+  filaRemotaGarantirCarregada();
+  assert(enfileirarRemoto(1, cat[0].imdb, cat[0].tipo, AJ_SALVOS_TRAKT, 1, 1));
+  assert(enfileirarRemoto(1, cat[1].imdb, cat[1].tipo, AJ_SALVOS_SIMKL, 1, 1));
+  filaRemotaGravar();
+
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb));
+  assert(nSimklLog == 0 && traktOpEstado == 1);
+
+  // Trakt desconecta com a escrita em voo. A vaga single-flight nao pode ficar
+  // refem de uma credencial ausente: a fila continua pausada para o Trakt, mas
+  // o item do Simkl tem de sair na conta dele.
+  traktAtivo = 0;
+  traktTokenTest[0] = 0;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+
+  assert(nSimklLog == 1 && !strcmp(simklLog[0].id, cat[1].imdb));
+  assert(nTraktLog == 1);
+  puts("caso 25 OK: desconexao de um provedor libera a fila do outro sem reprova cruzada");
+}
+
+static void caso26_trakt_recusada_pausa_ate_renovacao(void) {
+  resetCenario(1);
+  traktSingleFlight = 1;
+
+  salvos_definir(&cat[0], 1);
+  filaRemotaGarantirCarregada();
+  assert(enfileirarRemoto(1, cat[0].imdb, cat[0].tipo, AJ_SALVOS_TRAKT, 1, 1));
+  filaRemotaGravar();
+
+  // Um 401 marcado na credencial significa renovacao pendente. A fila nao pode
+  // continuar gastando tentativas com esse access token ate a renovacao voltar.
+  traktRecusadaTeste = 1;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 0 && arqTem("salvar-fila-remota.txt"));
+
+  assert(ilhasalvar_remoto_reassinar_renovacao(
+           1, AJ_SALVOS_TRAKT, "trakt-conta-a", "trakt-conta-a-renovada") > 0);
+  snprintf(traktTokenTest, sizeof traktTokenTest, "trakt-conta-a-renovada");
+  traktRecusadaTeste = 0;
+
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb) && traktLog[0].add == 1);
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 26 OK: Trakt recusado pausa sem gastar tentativas e renovacao retoma");
+}
+
+static void caso27_reinicio_preserva_adicao_em_voo_antes_da_remocao(void) {
+  resetCenario(1);
+  simklSingleFlight = 1;
+
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  ilhasalvar_acao("salvar:onde", 3); // Simkl: adicao sai em voo
+  assert(nSimklLog == 1 && simklLog[0].add == 1 && simklOpEstado == SMK_OP_PENDENTE);
+
+  // A pessoa desfaz antes da resposta. O arquivo precisa lembrar que a remocao
+  // desfaz uma adicao que pode ter chegado ao servidor; apos reinicio nao ha
+  // como inferir isso so da ultima linha.
+  simklPtwContem = 0;
+  ilhasalvar_executar(&cat[0], 0);
+  assert(!salvos_tem(cat[0].imdb));
+
+  reiniciarApp(1);
+  limparEspioes();
+  simklPtwContem = 0;  // Plan to Watch ainda nao carregou no arranque
+
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 1 && !strcmp(simklLog[0].id, cat[0].imdb) && simklLog[0].add == 1);
+  assert(simklOpEstado == SMK_OP_PENDENTE);
+
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  simklPtwContem = 1;  // a adicao confirmada entrou no Plan to Watch
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 2 && !strcmp(simklLog[1].id, cat[0].imdb) && simklLog[1].add == 0);
+
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  simklPtwContem = 0;  // a remocao confirmada saiu do Plan to Watch
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 27 OK: reinicio preserva adicao incerta antes da remocao Simkl");
+}
 
 int main(void) {
   setvbuf(stdout, NULL, _IOLBF, 0);
@@ -1229,9 +1336,12 @@ int main(void) {
   caso22_renovacao_legitima_preserva_fila();
   caso23_prova_errada_nao_reassina_fila();
   caso24_sessao_morta_pausa_mas_nao_perde_envios();
+  caso25_desconexao_libera_outro_provedor();
+  caso26_trakt_recusada_pausa_ate_renovacao();
+  caso27_reinicio_preserva_adicao_em_voo_antes_da_remocao();
   limparArqs();
   ilhasalvar_abrir_sessao();
   salvos_esquecer();
-  puts("PASS: ilhasalvar_retomada (24/24)");
+  puts("PASS: ilhasalvar_retomada (27/27)");
   return 0;
 }
