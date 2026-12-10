@@ -332,6 +332,26 @@ int main(void) {
   snprintf(gv_numero,sizeof gv_numero,"35");gv_numero_confirmar();
   {GVCh *f=gv_focus();CHECK(gd_cart_lin==34&&gv_off>0&&gd_cart_lin>=gv_off&&gd_cart_lin<gv_off+4&&f&&!strcmp(f->id,"many-34"),
     "numeric shortcut reveals its channel inside Cards");}
+  /* Compact G-14 preview: the four remaining actions form one uninterrupted
+   * D-pad path and Back returns to the originating channel row. */
+  gv_off=gv_lin=gd_cart_lin=2;gd_cart_lado=1;gv_zone=6;gv_snap_force=1;gv_snapshot();
+  gv_ok_segurado();
+  CHECK(!strcmp(screen,"canal-opcoes")&&focus==1923,"compact channel menu opens on EPG action");
+  num_focus=0;gv_folha_t=1;gv_screen();
+  gv_event(SDLK_UP,0);
+  CHECK(focus==1920,"compact channel menu reaches favorite action");
+  gv_event(SDLK_DOWN,0);
+  CHECK(focus==1923,"compact channel menu returns to EPG action");
+  gv_event(SDLK_DOWN,0);
+  CHECK(focus==1926,"compact channel menu reaches reminder action");
+  gv_event(SDLK_DOWN,0);
+  CHECK(focus==1916,"compact channel menu reaches recording action");
+  gv_event(SDLK_DOWN,0);
+  CHECK(focus==1916,"compact channel menu stops after the fourth action");
+  gv_event(SDLK_ESCAPE,0);
+  {GVCh *f=gv_canal_focado();
+   CHECK(!strcmp(screen,"cartoes")&&gv_zone==6&&gd_cart_lado==1&&gd_cart_lin==2&&f&&!strcmp(f->id,"many-2"),
+    "Back from compact channel menu returns to the originating channel");}
   query[0]=0;
   /* Review #983: a folha Opcoes nao pode parar na terceira fonte. */
   stagingZerar();sTeto=30000;char chave_d[LTV_CHAVE]="";
