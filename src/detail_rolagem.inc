@@ -123,11 +123,11 @@ static void rolagemDesenhaMetaEp(const CatEp *ep, const char *meta,
   else if (temTxtNota) {
     char valor[24]; badge_nota_texto(valor, sizeof valor, temTmdb ? ep->nota : notaRes);
     snprintf(notaTxt, sizeof notaTxt, "%s %s", temTmdb ? "TMDB" : "Trakt", valor);
-    snprintf(notaSuf, sizeof notaSuf, " · %s", notaTxt);
+    snprintf(notaSuf, sizeof notaSuf, "· %s", notaTxt);
     notaW = txt_largura(est, notaSuf);
   }
   if ((temImdb || temTxtNota) && meta && meta[0]) {
-    float gap = temImdb ? 14.0f : 0.0f;
+    float gap = temImdb ? 14.0f : (float)txt_largura(est, " ");
     float metaMax = maxW - notaW - gap;
     if (metaMax < 40.0f) metaMax = 40.0f;
     TxtLinha ml = txt_linha_corta_bruta(est, meta, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, metaMax);
@@ -138,7 +138,7 @@ static void rolagemDesenhaMetaEp(const CatEp *ep, const char *meta,
       badge_imdb(xs + ml.w + gap, y + (ml.h - BADGE_H) * 0.5f, ep->notaImdb, 0, a);
     } else {
       TxtLinha nl = txt_linha_bruta(est, notaSuf, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
-      txt_desenhar_alpha(nl, xs + ml.w, y, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+      txt_desenhar_alpha(nl, xs + ml.w + gap, y, a * GFX_TOK_A(NV_C_GLASS_FG_88));
     }
   } else if (temImdb) {
     float xs = centro ? x + (maxW - notaW) * 0.5f : x;
