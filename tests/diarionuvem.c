@@ -52,6 +52,17 @@ int dados_gravar(const char *n, const char *c) {
   }
   return 1;
 }
+int dados_apagar(const char *n) {
+  for (int i = 0; i < nMemArqs; i++) {
+    if (!strcmp(memArqs[i].nome, n)) {
+      free(memArqs[i].txt);
+      memArqs[i].txt = NULL;
+      memArqs[i].nome[0] = 0;
+      return 1;
+    }
+  }
+  return 1;
+}
 const char *i18n(const char *s) { return s; }
 int sessao_logada(void) { return logged; }
 int sessao_token_copiar(char *dst, size_t n) { snprintf(dst, n, "%s", logged ? "test" : ""); return logged; }

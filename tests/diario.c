@@ -2,6 +2,7 @@
 // nota/flags/tags, consultas por titulo/periodo/lista, ouvintes, arquivo por
 // perfil e o CSV do Letterboxd. Disco e perfil sao trocados por dubles.
 #include "diario.h"
+#include "sha256.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +14,16 @@
 static pthread_t renderThread;
 static _Atomic int slowWrites, workerWrite;
 
+
+static void nomeDiarioDonoArq(const char *conta, int perfil, char *out, size_t tam) {
+  Sha sh;
+  unsigned char resumo[32], hx[65];
+  sha_ini(&sh);
+  sha_add(&sh, (const unsigned char *)conta, (unsigned long)strlen(conta));
+  sha_fim(&sh, resumo);
+  hex(resumo, 32, (char *)hx);
+  snprintf(out, tam, "diario-u%s-p%d.txt", hx, perfil);
+}
 // ---- dubles de dados.c e perfis.c
 static char pasta[256];
 static int perfilAtivo = 1;
@@ -35,6 +46,12 @@ int dados_gravar(const char *nome, const char *conteudo) {
   snprintf(c, sizeof c, "%s/%s", pasta, nome);
   f = fopen(c, "wb"); if (!f) return 0;
   fputs(conteudo, f); fclose(f); return 1;
+}
+int dados_apagar(const char *nome) {
+  char c[512];
+  snprintf(c, sizeof c, "%s/%s", pasta, nome);
+  remove(c);
+  return 1;
 }
 extern long long diario_relogio_teste;
 int diario_nuvem_lote(int perfil, DiarioEntrada *v, int max);
@@ -306,8 +323,66 @@ int main(void) {
     assert(diario_nuvem_estado(1) == DIARIO_NUVEM_NAO);
     assert(diario_nuvem_consent_pendente(1));
     assert(diario_n(0) == 0);
+    // Mesmo sem ler o arquivo da conta A, a conta B pode gravar no mesmo
+    // numero de perfil. Essa gravacao nao pode destruir o diario da conta A.
+    e = ent("tt9002", 'p', T0 + 100);
+    assert(diario_adicionar(0, &e) == 1);
+    assert(diario_n(0) == 1);
+    diario_gravar_agora();
     diario_dono("conta-a");
     assert(diario_n(0) == n1);
+    assert(diario_por_titulo(1, "tt9001", v, 16) == 1);
+    assert(diario_por_titulo(1, "tt9002", v, 16) == 0);
+    diario_dono("conta-b");
+    assert(diario_por_titulo(1, "tt9002", v, 16) == 1);
+    assert(diario_por_titulo(1, "tt9001", v, 16) == 0);
+    diario_dono(""); }
+
+  // 16b. Migracao do arquivo unico anterior: so sobe para a conta cujo dono
+  // do cabecalho bate exatamente. Sem dono comprovado, o arquivo fica intacto
+  // e fora da leitura; nao ha importacao automatica nem destruicao.
+  { char nome[96], *atual;
+    diario_dono("mig-a");
+    nomeDiarioDonoArq("mig-a", 7, nome, sizeof nome);
+    e = ent("tt9107", 'p', T0 + 200);
+    assert(diario_adicionar(7, &e) == 1);
+    diario_gravar_agora();
+    atual = dados_ler(nome);
+    assert(atual != NULL);
+    assert(dados_gravar("diario-p7.txt", atual));
+    assert(dados_apagar(nome));
+    diario_dono("mig-b");
+    diario_dono("mig-a");
+    assert(diario_por_titulo(7, "tt9107", v, 16) == 1);
+    diario_gravar_agora();
+    { char *rele = dados_ler(nome);
+      assert(rele != NULL);
+      free(rele); }
+    { FILE *f; char caminho[512];
+      snprintf(caminho, sizeof caminho, "%s/diario-p7.txt", pasta);
+      f = fopen(caminho, "rb");
+      assert(f == NULL); }
+
+    assert(dados_gravar("diario-p7.txt", atual));
+    diario_dono("mig-b");
+    assert(diario_n(7) == 0);
+    { FILE *f; char caminho[512];
+      snprintf(caminho, sizeof caminho, "%s/diario-p7.txt", pasta);
+      f = fopen(caminho, "rb");
+      assert(f != NULL);
+      fclose(f); }
+
+    { const char *semCabecalho = strchr(atual, '\n');
+      assert(semCabecalho != NULL);
+      assert(dados_gravar("diario-p8.txt", semCabecalho + 1)); }
+    diario_dono("mig-a");
+    assert(diario_n(8) == 0);
+    { FILE *f; char caminho[512];
+      snprintf(caminho, sizeof caminho, "%s/diario-p8.txt", pasta);
+      f = fopen(caminho, "rb");
+      assert(f != NULL);
+      fclose(f); }
+    free(atual);
     diario_dono(""); }
 
   // 17. Origem Simkl, cursor Simkl, tombstones (diario-del-*), apagar_nuvem e merge por campo.

@@ -17,7 +17,7 @@
 // MESMA vez; fica a fonte de mais confianca (p > t/s > c > l > m) e os campos
 // que ela nao tem vem da outra (nota, cor, seg...). Fora da janela e outra vez.
 //
-// ARQUIVO: diario-p<N>.txt (dados_gravar, atomico), uma linha por entrada.
+// ARQUIVO: diario-u<sha256-da-conta>-p<N>.txt (dados_gravar, atomico), uma linha por entrada.
 // Teto de DIARIO_MAX entradas por perfil: passou, saem as mais antigas.
 // Na memoria, so os perfis consultados (cada um carregado sob demanda).
 //
@@ -131,10 +131,14 @@ void diario_iniciar(void);          // depois de dados_iniciar
 // anda a fila do cofre. Custo de quadro ocioso: duas leituras atomicas.
 void diario_passo(void);
 void diario_esquecer(void);         // logout: solta a memoria (NAO apaga arquivos)
-// A CONTA dona dos arquivos (sessao_usuario()). Gravado como hash no cabecalho
-// do diario-p<N>.txt; arquivo de OUTRA conta e ignorado (e sobrescrito na
-// proxima gravacao) — os perfis sao por indice, e o perfil 1 de quem entrou
-// nao pode ler o diario do perfil 1 de quem saiu. "" = sem conta.
+// A CONTA dona dos arquivos (sessao_usuario(), sub de ate 79 bytes). O nome
+// usa SHA-256 da conta; o cabecalho grava a conta inteira em hexadecimal e so
+// uma igualdade estrita autoriza a leitura. Os perfis sao por indice, e o
+// perfil 1 de quem entrou nao pode ler nem sobrescrever o diario do perfil 1
+// de quem saiu. Arquivo com cabecalho invalido/fraco ou leitura incerta fica
+// preservado e bloqueia regravacao por cima. O diario-p<N>.txt anterior so
+// migra com dono forte exato; hash antigo de 32 bits ou ausencia de dono nao
+// importam automaticamente nem autorizam apagar. "" = sem conta.
 void diario_dono(const char *conta);
 void diario_gravar_agora(void);     // saida do app
 

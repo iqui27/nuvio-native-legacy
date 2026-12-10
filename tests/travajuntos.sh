@@ -74,10 +74,10 @@ EOF
   sdl_flags+=(-I"$inc")
 fi
 
-cc ${flags[@]+"${flags[@]}"} src/travajuntos.c src/trava.c src/diario.c src/diarionomes.c src/jsw.c src/js.c tests/travajuntos.c \
+cc ${flags[@]+"${flags[@]}"} src/travajuntos.c src/trava.c src/diario.c src/diarionomes.c src/jsw.c src/js.c tests/travajuntos.c tests/dados_ler_estado_stub.c \
   -Isrc "${sdl_flags[@]}" -o "$out" -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations
 "$out"
 
-cc ${flags[@]+"${flags[@]}"} -DTESTE_TRAVAREDE src/travarede.c src/travajuntos.c src/trava.c src/diario.c src/diarionomes.c src/js.c src/jsw.c tests/travajuntos.c \
+cc ${flags[@]+"${flags[@]}"} -DTESTE_TRAVAREDE src/travarede.c src/travajuntos.c src/trava.c src/diario.c src/diarionomes.c src/js.c src/jsw.c tests/travajuntos.c tests/dados_ler_estado_stub.c \
   -Isrc "${sdl_flags[@]}" -o "$out_rede" -O1 -g -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations
 "$out_rede"

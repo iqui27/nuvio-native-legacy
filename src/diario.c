@@ -12,6 +12,7 @@
 #include "dados.h"
 #include "jsw.h"
 #include "perfis.h"
+#include "sha256.h"
 #include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -64,6 +65,8 @@ typedef struct {
   DelEnt *del; int nDel, capDel, delSujo;
   int agSujo;
   int sujo; long long sujoDesde;
+  int legadoMigrado;               // gravou do diario-p<N> unico; falta apagar a copia
+  int bloqueado;                   // arquivo incerto/corrompido: nunca sobrescrever
   unsigned geracao;
   int nuvem;                       // DIARIO_NUVEM_*
   int consentPendente;
@@ -89,8 +92,19 @@ static void esperarFlush(void) {
 }
 
 unsigned diario_dono_geracao(void) { return donoGeracao; }
-static unsigned donoHash;       // 0 = sem conta
+static unsigned donoHash;       // cursor/cofre legados; 0 = sem conta
 unsigned diario_dono_hash(void) { return donoHash; }
+
+// sessao_usuario() vem de sub[80] em sessao.c. A identidade gravada no
+// cabecalho e o sub inteiro em hexadecimal; o nome do arquivo usa SHA-256 do
+// mesmo sub so para caber no sistema de arquivos. Se o conteudo lido nao prova
+// exatamente a mesma identidade, ele nao e atribuido nem sobrescrito.
+#define DIARIO_DONO_MAX 79
+#define DIARIO_DONO_HEX_MAX (DIARIO_DONO_MAX * 2)
+static int donoValido = 1;
+static char donoTextoHex[DIARIO_DONO_HEX_MAX + 1];
+// SHA-256 da cadeia vazia: identidade local sem conta.
+static char donoArquivoHex[65] = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 long long diario_relogio_teste;     // != 0 congela o relogio (testes)
 static long long agora(void) {
@@ -524,6 +538,27 @@ static unsigned hashStr(const char *s) {
   return h;
 }
 
+static int identidadeDono(const char *conta, char textoHex[DIARIO_DONO_HEX_MAX + 1],
+                          char arquivoHex[65], unsigned *hash32) {
+  static const char H[] = "0123456789abcdef";
+  const unsigned char *u = (const unsigned char *)(conta ? conta : "");
+  size_t i, n = strlen((const char *)u);
+  Sha sh;
+  unsigned char resumo[32];
+  if (n > DIARIO_DONO_MAX) return 0;
+  for (i = 0; i < n; i++) {
+    textoHex[i * 2] = H[u[i] >> 4];
+    textoHex[i * 2 + 1] = H[u[i] & 15];
+  }
+  textoHex[n * 2] = 0;
+  sha_ini(&sh);
+  sha_add(&sh, u, (unsigned long)n);
+  sha_fim(&sh, resumo);
+  hex(resumo, 32, arquivoHex);
+  if (hash32) *hash32 = n ? hashStr((const char *)u) : 0;
+  return 1;
+}
+
 static void refazerHash(Loja *L) {
   int cap = 64, i;
   while (cap < L->nTit * 2 + 2) cap *= 2;
@@ -693,14 +728,33 @@ static void recalcularReverTudo(Loja *L, int marcarNuvem) {
 
 static unsigned hashStr(const char *s);
 void diario_dono(const char *conta) {
-  unsigned h = (conta && conta[0]) ? hashStr(conta) : 0;
-  if (h != donoHash) esperarFlush();
+  char textoHex[DIARIO_DONO_HEX_MAX + 1] = "";
+  char arquivoHex[65] = "";
+  unsigned h = 0;
+  int valido = identidadeDono(conta, textoHex, arquivoHex, &h);
+  int mudou;
+
   pthread_mutex_lock(&trava);
-  if (h != donoHash) {
-    donoGeracao++;
+  mudou = valido != donoValido || strcmp(textoHex, donoTextoHex) != 0;
+  pthread_mutex_unlock(&trava);
+  if (!mudou) return;
+  esperarFlush();
+
+  pthread_mutex_lock(&trava);
+  if (valido != donoValido || strcmp(textoHex, donoTextoHex) != 0) {
     int p;
-    donoHash = h;
-    // Outra conta: o que estava carregado nao vale mais.
+    donoGeracao++;
+    donoValido = valido;
+    if (valido) {
+      snprintf(donoTextoHex, sizeof donoTextoHex, "%s", textoHex);
+      snprintf(donoArquivoHex, sizeof donoArquivoHex, "%s", arquivoHex);
+      donoHash = h;
+    } else {
+      donoTextoHex[0] = 0;
+      donoArquivoHex[0] = 0;
+      donoHash = h;
+    }
+    // Outra conta/identidade invalida: o que estava carregado nao vale mais.
     for (p = 0; p < NPERFIS; p++) {
       unsigned g = lojas[p].geracao;
       free(lojas[p].ent); free(lojas[p].tit); free(lojas[p].hash); free(lojas[p].del);
@@ -712,9 +766,36 @@ void diario_dono(const char *conta) {
   pthread_mutex_unlock(&trava);
 }
 
-static const char *nomeArquivo(int p, char *buf, size_t tam) {
+static const char *nomeArquivoLegado(int p, char *buf, size_t tam) {
   snprintf(buf, tam, "diario-p%d.txt", p);
   return buf;
+}
+
+static const char *nomeArquivo(int p, const char arquivoHex[65], char *buf, size_t tam) {
+  snprintf(buf, tam, "diario-u%s-p%d.txt", arquivoHex, p);
+  return buf;
+}
+
+static int hexMinusculo(char c) {
+  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+}
+
+// Cabecalho estrito: exatamente "# nuvio diario v1 dono=<hex>" + LF. O hex e o
+// sub inteiro da conta, byte a byte; ate comprimento/forma errados tornam o
+// arquivo incerto. Nada de strtoul parcial: um prefixo valido nunca prova dono.
+static int donoDoArquivo(const char *b, const char *esperadoHex) {
+  static const char prefixo[] = "# nuvio diario v1 dono=";
+  const char *p, *nl;
+  size_t i, nTok, nEsp;
+  if (!b || !esperadoHex || strncmp(b, prefixo, sizeof(prefixo) - 1)) return 0;
+  p = b + sizeof(prefixo) - 1;
+  nl = strchr(p, '\n');
+  if (!nl) return 0;
+  nTok = (size_t)(nl - p);
+  nEsp = strlen(esperadoHex);
+  if (nTok != nEsp || (nTok % 2) != 0 || nTok > DIARIO_DONO_HEX_MAX) return 0;
+  for (i = 0; i < nTok; i++) if (!hexMinusculo(p[i])) return 0;
+  return memcmp(p, esperadoHex, nTok) == 0;
 }
 
 static const char *delNomeArquivo(int p, unsigned dono, char *buf, size_t tam) {
@@ -781,7 +862,7 @@ static void gravarDel(int p) {
   Loja *L = &lojas[p];
   pthread_mutex_lock(&delArqTrava);
   pthread_mutex_lock(&trava);
-  if (L->carregado && L->delSujo) {
+  if (donoValido && L->carregado && L->delSujo) {
     dono = donoHash;
     b = L->nDel ? montarDel(L, dono) : strdup("");
     if (b) L->delSujo = 0;
@@ -801,6 +882,7 @@ static void gravarDel(int p) {
 
 static void lerDel(int p, Loja *L) {
   char nome[64], *b, *s;
+  if (!donoValido) return;
   delNomeArquivo(p, donoHash, nome, sizeof nome);
   b = dados_ler(nome);
   if (!b) return;
@@ -829,6 +911,7 @@ static void lerNuvem(void) {
   char *b, *s;
   if (nuvemLida) return;
   nuvemLida = 1;
+  if (!donoValido) return;
   { char nome[64];
     snprintf(nome, sizeof nome, "diario-nuvem-%08x.txt", donoHash);
     b = dados_ler(nome);
@@ -847,32 +930,64 @@ static void lerNuvem(void) {
 
 static Loja *carregar(int p) {
   Loja *L = &lojas[p];
-  char nome[32], *b, *s;
+  char nome[96], *b = NULL, *s;
+  DadosLerEstado est = DADOS_LER_ERRO;
+  int ruim = 0;
   lerNuvem();
   if (L->carregado) return L;
   L->carregado = 1;
   if (!L->geracao) L->geracao = 1;
+  if (!donoValido) return L;
   refazerHash(L);
   lerDel(p, L);
-  b = dados_ler(nomeArquivo(p, nome, sizeof nome));
-  if (!b) return L;
-  { unsigned dono = 0;
-    if (!strncmp(b, "# nuvio diario v1", 17)) {
-      const char *d = strstr(b, "dono=");
-      const char *nl = strchr(b, '\n');
-      if (d && (!nl || d < nl)) dono = (unsigned)strtoul(d + 5, NULL, 16);
+  b = dados_ler_estado(nomeArquivo(p, donoArquivoHex, nome, sizeof nome), &est);
+  if (!b) {
+    if (est == DADOS_LER_ERRO) {
+      // Existe algo ilegivel/indeterminado no caminho deste dono. Um novo
+      // arquivo nao pode cobrir um historico que talvez esteja ali.
+      L->bloqueado = 1;
+      return L;
     }
-    if (dono != donoHash) { free(b); return L; }   // de outra conta: nao e deste perfil
+    // Migracao do arquivo unico anterior: agora exige a identidade inteira em
+    // hexadecimal no cabecalho. O hash antigo de 32 bits nao prova dono; esse
+    // arquivo fica intacto e fora da leitura ate uma decisao explicita.
+    if (est == DADOS_LER_AUSENTE) {
+      char legadoNome[32], *legado;
+      DadosLerEstado estLegado = DADOS_LER_ERRO;
+      legado = dados_ler_estado(nomeArquivoLegado(p, legadoNome, sizeof legadoNome), &estLegado);
+      if (legado) {
+        if (donoDoArquivo(legado, donoTextoHex)) {
+          b = legado;
+          L->legadoMigrado = 1;
+          L->sujo = 1;
+          L->sujoDesde = agora();
+        } else free(legado);
+      }
+    }
   }
-  for (s = b; s && *s;) {
+  if (!b) return L;
+  if (!donoDoArquivo(b, donoTextoHex)) {
+    // Cabecalho invalido, fraco ou de outra conta: preservar sempre e impedir
+    // que uma gravacao posterior transforme incerteza em perda.
+    free(b);
+    L->bloqueado = 1;
+    return L;
+  }
+
+  s = strchr(b, '\n');
+  s = s ? s + 1 : NULL;
+  for (; s && *s;) {
     char *nl = strchr(s, '\n');
     DiarioEntrada d;
     if (nl) *nl = 0;
-    if (diario_ler_linha(s, &d)) {
+    if (!*s || !diario_ler_linha(s, &d)) {
+      ruim = 1;
+    } else {
       Ent x; int ti;
       memset(&x, 0, sizeof x);
       ti = criarTit(L, d.id, d.tipo);
-      if (ti >= 0) {
+      if (ti < 0) ruim = 1;
+      else {
         if (d.tmdb && !L->tit[ti].tmdb) L->tit[ti].tmdb = d.tmdb;
         x.tit = ti; x.quando = d.quando; x.seg = d.seg; x.cor = (int)d.cor;
         x.dormiuSeg = d.dormiuSeg; x.durSeg = d.durSeg;
@@ -882,7 +997,7 @@ static Loja *carregar(int p) {
         if (L->n == L->cap) {
           int cap = L->cap ? L->cap * 2 : 256;
           Ent *v = realloc(L->ent, sizeof(Ent) * (size_t)cap);
-          if (!v) break;
+          if (!v) { ruim = 1; break; }
           L->ent = v; L->cap = cap;
         }
         L->ent[L->n++] = x;
@@ -891,12 +1006,14 @@ static Loja *carregar(int p) {
     s = nl ? nl + 1 : NULL;
   }
   free(b);
+  if (ruim) L->bloqueado = 1;   // le o que da para mostrar, mas nunca regrava por cima
   // O arquivo e gravado em ordem, mas uma edicao a mao (ou versao futura) nao
   // pode quebrar o "vetor por data" de que as consultas dependem.
   qsort(L->ent, (size_t)L->n, sizeof(Ent), cmpEnt);
   if (L->n > DIARIO_MAX) {
     memmove(L->ent, L->ent + (L->n - DIARIO_MAX), sizeof(Ent) * DIARIO_MAX);
     L->n = DIARIO_MAX;
+    L->bloqueado = 1;           // havia mais historico do que a memoria representa
   }
   L->agSujo = 1;
   return L;
@@ -1119,7 +1236,7 @@ int diario_trakt_cursor(int perfil, long long cursor, unsigned dono) {
   int ok = 0;
   snprintf(valor, sizeof valor, "%lld\n", cursor);
   pthread_mutex_lock(&trava);
-  if (dono == donoGeracao) {
+  if (donoValido && dono == donoGeracao) {
     snprintf(nome, sizeof nome, "diario-trakt-%08x-p%d.txt", donoHash, perfilReal(perfil));
     ok = dados_gravar(nome, valor);
   }
@@ -1132,7 +1249,7 @@ int diario_simkl_cursor(int perfil, long long cursor, unsigned dono) {
   int ok = 0;
   snprintf(valor, sizeof valor, "%lld\n", cursor);
   pthread_mutex_lock(&trava);
-  if (dono == donoGeracao) {
+  if (donoValido && dono == donoGeracao) {
     snprintf(nome, sizeof nome, "diario-simkl-%08x-p%d.txt", donoHash, perfilReal(perfil));
     ok = dados_gravar(nome, valor);
   }
@@ -1552,13 +1669,13 @@ void diario_parar_de_ouvir(DiarioOuvinte fn, void *ctx) {
   pthread_mutex_unlock(&trava);
 }
 
-// Monta o arquivo inteiro. Chamado com a trava.
-static char *montarArquivo(Loja *L, unsigned dono) {
-  size_t cap = 64 + (size_t)L->n * 96, k;
+// Monta o arquivo inteiro. Chamado com uma copia da identidade do dono.
+static char *montarArquivo(Loja *L, const char *donoHex) {
+  size_t cap = 256 + (size_t)L->n * 96, k;
   char *b = malloc(cap);
   int i;
   if (!b) return NULL;
-  k = (size_t)snprintf(b, cap, "# nuvio diario v1 dono=%08x\n", dono);
+  k = (size_t)snprintf(b, cap, "# nuvio diario v1 dono=%s\n", donoHex);
   for (i = 0; i < L->n; i++) {
     DiarioEntrada d;
     paraPublica(L, &L->ent[i], &d);
@@ -1575,29 +1692,44 @@ static char *montarArquivo(Loja *L, unsigned dono) {
 
 static int gravarPerfil(int p, int forcar) {
   Loja *L = &lojas[p];
-  char *b = NULL, nome[32];
+  char *b = NULL, nome[96];
+  char textoHex[DIARIO_DONO_HEX_MAX + 1] = "";
+  char arquivoHex[65] = "";
   Loja copia = {0};
-  unsigned dono, geracao = 0;
+  unsigned geracao = 0;
+  int migrarLegado = 0;
   pthread_mutex_lock(&trava);
-  dono = donoHash;
-  if (L->carregado && L->sujo && (forcar || agora() - L->sujoDesde >= GRAVAR_FOLGA_S)) {
+  if (donoValido && L->carregado && !L->bloqueado && L->sujo &&
+      (forcar || agora() - L->sujoDesde >= GRAVAR_FOLGA_S)) {
     copia = *L;
     copia.ent = malloc(sizeof(Ent) * (size_t)(L->n + 1));
     copia.tit = malloc(sizeof(Tit) * (size_t)(L->nTit + 1));
     if (copia.ent && copia.tit) {
       memcpy(copia.ent, L->ent, sizeof(Ent) * (size_t)L->n);
       memcpy(copia.tit, L->tit, sizeof(Tit) * (size_t)L->nTit);
+      snprintf(textoHex, sizeof textoHex, "%s", donoTextoHex);
+      snprintf(arquivoHex, sizeof arquivoHex, "%s", donoArquivoHex);
       geracao = L->geracao;
+      migrarLegado = L->legadoMigrado;
     }
   }
   pthread_mutex_unlock(&trava);
-  if (geracao) b = montarArquivo(&copia, dono);
+  if (geracao) b = montarArquivo(&copia, textoHex);
   free(copia.ent); free(copia.tit);
   if (b) {
-    int ok = dados_gravar(nomeArquivo(p, nome, sizeof nome), b);
+    int ok = dados_gravar(nomeArquivo(p, arquivoHex, nome, sizeof nome), b);
     free(b);
+    if (ok && migrarLegado) {
+      char legadoNome[32];
+      // A copia forte ja esta gravada e confirmada; so aqui o legado sai. Se
+      // a remocao falhar, ele permanece — preservar duplicado e seguro.
+      dados_apagar(nomeArquivoLegado(p, legadoNome, sizeof legadoNome));
+    }
     pthread_mutex_lock(&trava);
-    if (ok && L->geracao == geracao) L->sujo = 0;
+    if (ok && L->geracao == geracao) {
+      L->sujo = 0;
+      if (migrarLegado) L->legadoMigrado = 0;
+    }
     pthread_mutex_unlock(&trava);
     return ok;
   }

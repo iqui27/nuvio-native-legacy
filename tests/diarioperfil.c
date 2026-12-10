@@ -11,6 +11,7 @@
 int perfis_ativo(void) { return 1; }
 char *dados_ler(const char *n) { (void)n; return NULL; }
 int dados_gravar(const char *n, const char *c) { (void)n; (void)c; return 1; }
+int dados_apagar(const char *n) { (void)n; return 1; }
 const char *i18n(const char *s) { return s; }
 
 static long long em(int a, int m, int d, int h) {

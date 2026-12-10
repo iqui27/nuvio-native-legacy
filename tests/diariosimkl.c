@@ -45,6 +45,7 @@ int dados_gravar(const char *n, const char *c) {
   }
   return 1;
 }
+int dados_apagar(const char *n) { (void)n; return 1; }
 const char *nuvem_simkl_cliente(void) { return "simkl-client-id"; }
 const char *nuvem_simkl_app(void) { return "nuvio"; }
 void nuvem_url_escapar(const char *v, char *d, unsigned t) { snprintf(d, t, "%s", v ? v : ""); }

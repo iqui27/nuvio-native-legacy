@@ -145,9 +145,10 @@ $CC -Isrc -Wall -Wextra $SAN -c src/jsw.c -o "$TMP/jsw.o"
 $CC -Isrc -Wall -Wextra $SAN -c src/diarionomes.c -o "$TMP/diarionomes.o"
 $CC -Isrc -Wall -Wextra $SAN -c src/corviva.c -o "$TMP/corviva.o"
 $CC -Isrc -Wall -Wextra $SAN -c src/dormiu.c -o "$TMP/dormiu.o"
+$CC -Isrc -Wall -Wextra $SAN -c tests/dados_ler_estado_stub.c -o "$TMP/dados_ler_estado_stub.o"
 
 $CC $SAN "$TMP/tests_diarioui.o" "$TMP/diarioui_test_u.o" \
-  "$TMP/diario.o" "$TMP/jsw.o" "$TMP/diarionomes.o" "$TMP/corviva.o" "$TMP/dormiu.o" \
+  "$TMP/diario.o" "$TMP/jsw.o" "$TMP/diarionomes.o" "$TMP/corviva.o" "$TMP/dormiu.o" "$TMP/dados_ler_estado_stub.o" \
   -o "$TMP/diarioui_test" -pthread -lm
 
 "$TMP/diarioui_test"

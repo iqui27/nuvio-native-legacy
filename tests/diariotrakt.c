@@ -41,6 +41,7 @@ int dados_gravar(const char *n, const char *c) {
   }
   return 1;
 }
+int dados_apagar(const char *n) { (void)n; return 1; }
 int trakt_ativo(void) { return traktAtivoMock; }
 int trakt_cabecalhos(const char **c, char *a, size_t na, char *k, size_t nk) { (void)c; (void)a; (void)na; (void)k; (void)nk; return 1; }
 char *rede_baixar_com(const char *u, int s, const char *const *c);

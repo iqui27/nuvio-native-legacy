@@ -43,7 +43,7 @@ EOF
   sdl_flags=(-I"$inc" -I"$inc/SDL2")
 fi
 
-cc ${flags[@]+"${flags[@]}"} src/diarioperfil.c src/diario.c src/diarionomes.c src/jsw.c tests/diarioperfil.c \
+cc ${flags[@]+"${flags[@]}"} src/diarioperfil.c src/diario.c src/diarionomes.c src/jsw.c tests/diarioperfil.c tests/dados_ler_estado_stub.c \
   -Isrc "${sdl_flags[@]}" -o "$out" -O1 -g -Wall -Wextra \
   -Wno-unused-parameter -Wno-deprecated-declarations
 TZ=America/Sao_Paulo "$out"
