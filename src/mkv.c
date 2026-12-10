@@ -1170,6 +1170,14 @@ int mkv_dts_kind(int numero) {
   pthread_mutex_unlock(&dtsLock);
   return r;
 }
+int mkv_dts_kind_estrito(int numero) {
+  int j, r = NV_DTS_KIND_UNKNOWN;
+  pthread_mutex_lock(&dtsLock);
+  for (j = 0; j < dtsPub.n; j++)
+    if (dtsPub.num[j] == numero) { r = dtsPub.kind[j]; break; }
+  pthread_mutex_unlock(&dtsLock);
+  return r;
+}
 int mkv_dts_alem(const char *url, const MkvFaixa *fx, int nf) {
   int j, left = 0;
   long n = 0, lidos;
