@@ -190,6 +190,8 @@ int main(void) {
     fio(vt);
     assert(diario_n(1) == DIARIO_MAX);
     assert(cursorWrites == 0);
+    assert(atomic_load(&erroPendente) == 1);
+    atomic_store(&erroPendente, 0);
   }
   // Farol pede as notas: uma leitura de /sync/ratings, entregue ao perfil certo.
   farolQuer = 1;

@@ -176,6 +176,9 @@ int  diario_definir_data(int perfil, const char *id, int t, int e, long long qua
 // Apaga a entrada do DIARIO (nunca o "visto" do catalogo/conta/Trakt).
 int  diario_apagar(int perfil, const char *id, int t, int e, long long quando);
 // Aplica tombstone remoto da nuvem sem reenfileirar exclusao; rejeita trabalhador velho.
+// Devolve 1 quando o estado final esta confirmado (apagou ou ja estava ausente),
+// 0 para entrada invalida/geracao velha e -1 quando particao incerta/reconciliacao
+// pendente impede provar a remocao; nesse caso o chamador nao pode avancar cursor.
 int  diario_apagar_nuvem(int perfil, const char *id, int t, int e, long long quando, unsigned dono);
 
 // Nota de TITULO (pagina do titulo, reacao dos creditos): grava na entrada de

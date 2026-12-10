@@ -366,7 +366,7 @@ static void *fio(void *u) {
          erroRede ? " (erro rede)" : "", falha ? " (destino cheio/incerto)" : "");
   fflush(stdout);
 fim:
-  if ((erroRede || erroNotas) && vt->dono == diario_dono_geracao()) {
+  if ((erroRede || erroNotas || falha) && vt->dono == diario_dono_geracao()) {
     atomic_store(&erroPerfil, vt->perfil);
     atomic_store(&erroDono, vt->dono);
     atomic_store(&erroPendente, 1);

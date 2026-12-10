@@ -1535,8 +1535,9 @@ int diario_trakt_cursor(int perfil, long long cursor, unsigned dono) {
   // Cursor e Diario precisam andar juntos. Se as duas particoes estao
   // incertas, as entradas foram recusadas; avancar aqui as pularia para
   // sempre na proxima importacao.
+  if (donoValido && dono == donoGeracao) carregar(p);
   if (donoValido && dono == donoGeracao &&
-      !(lojas[p].carregado && lojas[p].bloqueado && lojas[p].novoBloqueado)) {
+      !(lojas[p].bloqueado && lojas[p].novoBloqueado)) {
     snprintf(nome, sizeof nome, "diario-trakt-%08x-p%d.txt", donoHash, p);
     ok = dados_gravar(nome, valor);
   }
@@ -1546,11 +1547,15 @@ int diario_trakt_cursor(int perfil, long long cursor, unsigned dono) {
 
 int diario_simkl_cursor(int perfil, long long cursor, unsigned dono) {
   char nome[48], valor[32];
-  int ok = 0;
+  int p = perfilReal(perfil), ok = 0;
   snprintf(valor, sizeof valor, "%lld\n", cursor);
   pthread_mutex_lock(&trava);
-  if (donoValido && dono == donoGeracao) {
-    snprintf(nome, sizeof nome, "diario-simkl-%08x-p%d.txt", donoHash, perfilReal(perfil));
+  // Mesma regra do cursor Trakt: sem particao segura, avancar aqui pularia
+  // na proxima importacao os itens que acabaram de ser recusados.
+  if (donoValido && dono == donoGeracao) carregar(p);
+  if (donoValido && dono == donoGeracao &&
+      !(lojas[p].bloqueado && lojas[p].novoBloqueado)) {
+    snprintf(nome, sizeof nome, "diario-simkl-%08x-p%d.txt", donoHash, p);
     ok = dados_gravar(nome, valor);
   }
   pthread_mutex_unlock(&trava);
@@ -1652,7 +1657,7 @@ int diario_apagar(int perfil, const char *id, int t, int e, long long q) {
 }
 
 int diario_apagar_nuvem(int perfil, const char *idEnt, int t, int e, long long quando, unsigned dono) {
-  int p = perfilReal(perfil), i, ti, ok = 0, sujoDel = 0;
+  int p = perfilReal(perfil), i, ti, sujoDel = 0;
   char id[DIARIO_ID_MAX];
   int t2 = 0, e2 = 0;
   Loja *L;
@@ -1663,6 +1668,14 @@ int diario_apagar_nuvem(int perfil, const char *idEnt, int t, int e, long long q
   pthread_mutex_lock(&trava);
   if (dono != donoGeracao) { pthread_mutex_unlock(&trava); return 0; }
   L = carregar(p);
+  // Um tombstone remoto so pode ser confirmado quando as duas particoes
+  // provaram o que contem. Se alguma esta incerta, ou se uma gemea ainda nao
+  // saiu do disco, a ausencia na memoria nao prova que o estado final ja foi
+  // atingido; o chamador precisa manter a pagina pendente.
+  if (L->dedupePend || L->bloqueado || L->novoBloqueado) {
+    pthread_mutex_unlock(&trava);
+    return -1;
+  }
   if (acharDel(L, id, t, e, quando) >= 0) {
     removerDel(L, id, t, e, quando);
     sujoDel = L->delSujo;
@@ -1672,7 +1685,6 @@ int diario_apagar_nuvem(int perfil, const char *idEnt, int t, int e, long long q
     for (i = L->n - 1; i >= 0; i--) {
       Ent *x = &L->ent[i];
       if (x->tit != ti || x->t != t || x->e != e || x->quando != quando) continue;
-      if (fonteBloqueada(L, x)) break;
       {
         Ent c = *x;
         enfileirar(p, DIARIO_EV_APAGADA, L, &c);
@@ -1680,14 +1692,15 @@ int diario_apagar_nuvem(int perfil, const char *idEnt, int t, int e, long long q
         L->n--;
         recalcularReverCfg(L, c.tit, c.t, c.e, 0);
         mudou(L);
-        ok = 1;
       }
       break;
     }
   }
   pthread_mutex_unlock(&trava);
   if (sujoDel) gravarDel(p);
-  return ok;
+  // Entrada ja ausente com as particoes integras e o estado desejado: a
+  // confirmacao remota e idempotente. Erro/estado incerto saiu como -1 acima.
+  return 1;
 }
 
 int diario_avaliar(int perfil, const char *idEnt, char tipo, int nota10) {

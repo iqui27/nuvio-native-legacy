@@ -405,7 +405,8 @@ int main(void) {
   }
 
   printf("\nas duas particoes ilegiveis recusam entrada e importacao:\n");
-  { entrar("semdestino-a", 8);
+  { char curTrakt[64], curSimkl[64];
+    entrar("semdestino-a", 8);
     falharLeituraPrincipal = 1;
     falharLeituraNovo = 1;
     confere("erro nos dois arquivos deixa perfil vazio", diario_n(8), 0);
@@ -413,7 +414,11 @@ int main(void) {
     confere("entrada sem particao gravavel e recusada", diario_adicionar(8, &e), -1);
     confere("lote sem particao gravavel devolve erro", diario_adicionar_lote(8, &e, 1), -1);
     confere("cursor Trakt nao avanca sem particao gravavel", diario_trakt_cursor(8, T0 + 501, diario_dono_geracao()), 0);
-    confere("cursor Trakt recusado nao foi gravado", arqExiste("diario-trakt-p8.txt"), 0);
+    confere("cursor Simkl nao avanca sem particao gravavel", diario_simkl_cursor(8, T0 + 501, diario_dono_geracao()), 0);
+    snprintf(curTrakt, sizeof curTrakt, "diario-trakt-%08x-p8.txt", diario_dono_hash());
+    snprintf(curSimkl, sizeof curSimkl, "diario-simkl-%08x-p8.txt", diario_dono_hash());
+    confere("cursor Trakt recusado nao foi gravado", arqExiste(curTrakt), 0);
+    confere("cursor Simkl recusado nao foi gravado", arqExiste(curSimkl), 0);
     falharLeituraPrincipal = 0;
     falharLeituraNovo = 0;
   }

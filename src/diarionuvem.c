@@ -814,7 +814,9 @@ static void tratar(Job *j) {
         aceitou = diario_adicionar_lote_nuvem(j->perfil, v, n, j->dono) >= 0;
       }
       for (int i = 0; i < nDel; i++)
-        diario_apagar_nuvem(j->perfil, del[i].id, del[i].temporada, del[i].episodio, del[i].quando, j->dono);
+        if (diario_apagar_nuvem(j->perfil, del[i].id, del[i].temporada, del[i].episodio,
+                                del[i].quando, j->dono) < 0)
+          aceitou = 0;
       printf("[diarionuvem] restaurou %d, apagou %d%s%s\n", n, nDel,
              mais ? " (continua)" : "", aceitou ? "" : " (destino cheio/incerto)");
       if (!aceitou) {

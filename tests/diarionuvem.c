@@ -18,6 +18,7 @@ static int nMemArqs;
 static IlhaModal ultModal;
 static char ultChave[64];
 static int nAvisosEx;
+static int corromperDiarioPrincipal;
 
 static void memArqsZerar(void) {
   for (int i = 0; i < nMemArqs; i++) { free(memArqs[i].txt); memArqs[i].txt = NULL; memArqs[i].nome[0] = 0; }
@@ -34,7 +35,10 @@ int perfis_n(void) { return 2; }
 const ContaPerfil *perfis_item(int i) { return i >= 0 && i < 2 ? &profiles[i] : NULL; }
 const ContaPerfil *perfis_item_ativo(void) { return &profiles[active - 1]; }
 char *dados_ler(const char *n) {
-  const char *s = memArqVer(n);
+  const char *s;
+  if (corromperDiarioPrincipal && !strncmp(n, "diario-u", 8) && !strstr(n, "-novo"))
+    return strdup("# nuvio diario v1 dono=00\nlinha-quebrada");
+  s = memArqVer(n);
   return s ? strdup(s) : NULL;
 }
 int dados_gravar(const char *n, const char *c) {
@@ -692,6 +696,27 @@ int main(void) {
     tratar(&j);
     assert(pullPend[1] == 2 && syncDesde[1] == 599 && erroSync[1] == 1);
     assert(!diario_por_titulo(1, "ttcheio", NULL, 0));
+  }
+
+  // Tombstone remoto tambem segura o cursor quando a particao local esta
+  // incerta: ausencia na memoria nao prova remocao nem autoriza avanco.
+  {
+    Job j = {0};
+    diario_dono("restore-delete-blocked-owner");
+    corromperDiarioPrincipal = 1;
+    active = 1; logged = 1;
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+    carregarCursor(1);
+    pullPend[1] = 2;
+    syncDesde[1] = 699;
+    erroSync[1] = 0;
+    j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_RESTAURAR; j.status = 200;
+    j.resp = "{\"itens\":[],\"apagados\":[{\"chave\":\"ttdelbloq\",\"quando\":1790004100,\"atualizado\":700}],\"mais\":0,\"ate\":700,\"rev\":17}";
+    tratar(&j);
+    assert(pullPend[1] == 2 && syncDesde[1] == 699 && erroSync[1] == 1);
+    assert(diario_apagar_nuvem(1, "ttdelbloq", 0, 0, 1790004100, diario_dono_geracao()) == -1);
+    corromperDiarioPrincipal = 0;
   }
   printf("diarionuvem: ok\n");
   return 0;
