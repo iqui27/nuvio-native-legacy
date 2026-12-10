@@ -9521,7 +9521,7 @@
   T("Sólido", "Sólido"),
   T("Sólido · âmbar", "Sólido · ámbar"),
   T("T%d", "T%d"),
-  T("T%d E%d", "T%d E%d"),
+  T("T%d E%d", "S%d E%d"),
   T("T%d E%d · %s", "T%d E%d · %s"),
   T("T%d · E%d · %s", "T%d · E%d · %s"),
   T("T%d:E%d", "T%d:E%d"),

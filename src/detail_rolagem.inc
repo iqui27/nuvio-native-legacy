@@ -108,18 +108,73 @@ static void rolagemDataEp(const CatEp *ep,char *data,size_t n) {
   else snprintf(data,n,"%s",ep->data);
 }
 
+// Faixa visivel da trilha de pilulas: da margem do documento ate o bloco de
+// dicas a direita (o mesmo corte de 210 que a fileira ja usava).
+#define ROL_TEMP_DIR ((float)NV_TELA_W - 210)
+#define ROL_TEMP_NMAX 128
+
+// Deslocamento que deixa a pilula [x0,x1] inteira na faixa [ROL_X,ROL_TEMP_DIR].
+// Conteudo mais estreito que a faixa nunca desloca: a primeira pilula ja nasce
+// na margem.
+static float rolagemTempDeslPara(float x0, float x1, float dest) {
+  if (x1 - dest > ROL_TEMP_DIR) dest = x1 - ROL_TEMP_DIR;
+  if (x0 - dest < ROL_X) dest = x0 - ROL_X;
+  return dest < 0 ? 0 : dest;
+}
+
 static void rolagemTemporadas(float y, float a) {
   const TgDados *d = tgraf_dados(idx);
+  int n = nTemporadasReais();
+  if (n > ROL_TEMP_NMAX) n = ROL_TEMP_NMAX;
+  static char rot[ROL_TEMP_NMAX][96];
+  float larg[ROL_TEMP_NMAX], pos[ROL_TEMP_NMAX];
+  TxtEstilo estilo = ROL_TXT(BODY_L_STRONG);
   float x = ROL_X;
-  for (int c=0; c<nTemporadasReais() && x < NV_TELA_W-210; c++) {
-    char s[96];
-    int numero = temporadaEm(c), k = tgraf_coluna(d, numero), coluna = colTemp(c);
-    snprintf(s, sizeof s, i18n("Temporada %d"), numero);
-    size_t len = strlen(s);
-    if (k >= 0 && d->sabe) snprintf(s+len, sizeof s-len, " · %d/%d", d->t[k].vistos, d->t[k].total);
-    x += rolagemPilula(s, x, y, 56, c == temporada,
-                      nivel && focus_indice(&foco, SEC_TEMPORADAS, coluna), SEC_TEMPORADAS, coluna, a);
+  int nTrilha = n;
+  if (ehSerie() && nTemporadasReais()) nTrilha = n + 1;  // posicao n: a coluna trailing
+  for (int c = 0; c < nTrilha; c++) {
+    if (c == n) {
+      // Lembrete da proxima temporada ou interruptor de spoilers, na coluna
+      // que o input (detail.c) e o rotuloTemporada ja tratavam sem alcancar.
+      rotuloTemporada(colTemp(n), rot[c], sizeof rot[c]);
+    } else {
+      int numero = temporadaEm(c), k = tgraf_coluna(d, numero);
+      snprintf(rot[c], sizeof rot[c], i18n("Temporada %d"), numero);
+      size_t len = strlen(rot[c]);
+      if (k >= 0 && d->sabe) snprintf(rot[c]+len, sizeof rot[c]-len, " · %d/%d", d->t[k].vistos, d->t[k].total);
+    }
+    TxtLinha l = txt_linha_bruta(estilo, rot[c], GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    larg[c] = l.w + NV_SP_BLOCKS;
+    pos[c] = x;
+    x += larg[c] + NV_SP_ICON_LABEL;
   }
+  // A trilha segue a pilula focada (ou a lembrada) em vez de cortar as
+  // temporadas que passam da primeira tela — sem alvo nem desenho elas eram
+  // inalcançaveis pelo controle em series longas.
+  int alvoCol = nivel && foco.fileira == SEC_TEMPORADAS ? foco.coluna : foco.colunaLembrada[SEC_TEMPORADAS];
+  int alvo = posTemp(alvoCol);
+  if (alvo < 0) alvo = 0;
+  if (alvo >= nTrilha) alvo = nTrilha - 1;
+  float dest = rolagemTempDesl;
+  if (n > 0) dest = rolagemTempDeslPara(pos[alvo], pos[alvo] + larg[alvo], dest);
+  // Movimento reduzido: a trilha salta para o lugar em vez de deslizar, a
+  // mesma politica das molas de foco e secao.
+  if (anim_politica_reduzida) rolagemTempDesl = dest;
+  else {
+    rolagemTempDesl += (dest - rolagemTempDesl) * .35f;
+    if (fabsf(dest - rolagemTempDesl) < .5f) rolagemTempDesl = dest;
+  }
+  GfxRecorteAnt recorte = gfx_recorte_dentro(ROL_X, y - 4, ROL_TEMP_DIR - ROL_X, 56 + 8);
+  for (int c = 0; c < nTrilha; c++) {
+    float px = pos[c] - rolagemTempDesl;
+    int coluna = colTemp(c);
+    if (px + larg[c] < ROL_X - 60 || px > ROL_TEMP_DIR + 60) continue;
+    int visivel = px + larg[c] > ROL_X + 20 && px < ROL_TEMP_DIR - 20;
+    rolagemPilula(rot[c], px, y, 56, c == temporada,
+                  nivel && focus_indice(&foco, SEC_TEMPORADAS, coluna),
+                  visivel ? SEC_TEMPORADAS : -1, coluna, a);
+  }
+  gfx_recorte_voltar(recorte);
 }
 
 static float rolagemSubida(void) {
@@ -471,7 +526,7 @@ static void rolagemNotaPrincipal(GfxRect box, const CatItem *ci, const CatEp *ep
   rolagemTexto(ROL_TXT(HERO),valor,NV_C_GLASS_FG,x,y,155,0,a);
   float w=txt_largura(ROL_TXT(HERO),valor);
   rolagemTexto(ROL_TXT(LABEL_S),"/ 10",NV_C_GLASS_FG_66,x+w+12,y+32,70,0,a);
-  if (ep->notaImdb>0) badge_imdb(x,box.y+box.h-56,ep->notaImdb,0,a);
+  if (ep->notaImdb>0 && ajustes_nota_episodio(EX_IMDB)) badge_imdb(x,box.y+box.h-56,ep->notaImdb,0,a);
 }
 
 static int rolagemRetratoDaFrase(const CatItem *ci,int i,GfxRect r,float a) {
@@ -865,15 +920,7 @@ static void rolagemTrilha(float y, float a, const CatItem *ci) {
   for (int j=0, i=0; j<total && i<n; j++) {
     const CatEp *ep=cat_episodio(idx,j);
     if (!ep || (ci->nTemporadas>0 && ep->temporada!=temporadaNumero)) continue;
-    int nota=ep->notaImdb>0 ? ep->notaImdb : ep->nota;
-    if (nota<=0) {
-      int fonte=notasExtraTemp(ep->temporada);
-      for (int k=0; fonte>=0 && k<extras_n_eps(fonte); k++) {
-        if (extras_ep_numero(fonte,k)!=ep->episodio) continue;
-        nota=extras_ep_nota(fonte,k);
-        break;
-      }
-    }
+    int nota=notaEpVisivel(ep);
     notas[i]=nota;
     if (nota>0) {
       if (vale<0 || nota<notas[vale]) vale=i;

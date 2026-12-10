@@ -15,6 +15,7 @@
 #define travaui_disponivel lockAvailableFixture
 #define juntosui_abrir_folha togetherOpenFixture
 #define travaui_abrir lockOpenFixture
+#include "ilhaacao.h"
 #include "../src/detail.c"
 static int studios, studioVisible;
 static long openedStudio;
@@ -52,7 +53,6 @@ int comCountFixture(void) { return 3; }
 const char *relFixture(int i) { (void)i; return "tt9000011"; }
 #include <assert.h>
 #include "dados.h"
-#include "ilhaacao.h"
 
 static void press(SDL_Keycode code) {
   SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = code;
@@ -159,7 +159,7 @@ int main(int argc, char **argv) {
   assert(nBotoes()==3 && acaoEm(0)==ACAO_PRIMARIO && acaoEm(1)==ACAO_LISTA && acaoEm(2)==ACAO_MAIS);
   int available[DMAIS_N]; maisDisponiveis(available);
   assert(available[DMAIS_VISTO] && !available[DMAIS_VISTO_SAI] && available[DMAIS_NOTA]);
-  executarMais(DMAIS_VISTO); assert(detail_pediu_assistido());
+  executarMais(DMAIS_VISTO, 0); assert(detail_pediu_assistido());
   servidoresDisponiveis=1;
   assert(nBotoes()==3 && acaoEm(1)==ACAO_LISTA);
   maisDisponiveis(available); assert(available[DMAIS_NOTA]);
@@ -222,11 +222,11 @@ int main(int argc, char **argv) {
       cat_definir_tudo(&itemTeste,1,NULL,0);
       int d[DMAIS_N]; maisDisponiveis(d);
       assert(d[DMAIS_JUNTOS] && d[DMAIS_TRAVAR] && d[DMAIS_INICIO]);
-      executarMais(DMAIS_JUNTOS); assert(roomT==2 && roomE==9);
-      executarMais(DMAIS_TRAVAR); assert(lockIdx==0);
-      executarMais(DMAIS_INICIO); assert(pedDoInicio);
+      executarMais(DMAIS_JUNTOS, 0); assert(roomT==2 && roomE==9);
+      executarMais(DMAIS_TRAVAR, 0); assert(lockIdx==0);
+      executarMais(DMAIS_INICIO, 0); assert(pedDoInicio);
       int before=agenda_lembrete(itemTeste.imdb);
-      executarMais(DMAIS_LEMBRAR); assert(agenda_lembrete(itemTeste.imdb)!=before);
+      executarMais(DMAIS_LEMBRAR, 0); assert(agenda_lembrete(itemTeste.imdb)!=before);
       int found = 0;
       detmais_abrir(d);
       for (int i=0; i<detmais_n(); i++)
@@ -276,9 +276,8 @@ int main(int argc, char **argv) {
   grid[2].temporada=2; grid[2].episodio=1; grid[2].nota=90;
   grid[3].temporada=2; grid[3].episodio=2; grid[3].nota=79;
   cat_definir_episodios(0, grid, 4);
-  assert(progVizinho(1, 1) == 3);
-  assert(progVizinho(2, -1) == 0);
-  assert(progVizinho(0, -1) == -1);
+  // a grade navegavel de notas por episodio no progresso foi removida pelo
+  // proprio lote (5b5a15b8c); a cobertura que resta e a contagem da secao.
   assert(secaoN(SEC_PROGTEMP) == 4);
   char mono[12];
   elencoMonograma("Ryan Gosling", mono, sizeof mono); assert(!strcmp(mono,"RG"));
@@ -346,12 +345,11 @@ int main(int argc, char **argv) {
   agenda_registrar(itemTeste.imdb,"Fixture",NULL,"Returning Series",2,1,"Premiere","2027-01-01","");
   assert(temLembreteTemporada() && secaoN(SEC_TEMPORADAS)==4);
   assert(temporadaLembrete(2));
-  int bestT=0,bestE=0;
+  // a grade navegavel de notas por episodio no progresso (progMelhorNaoVisto)
+  // foi removida pelo proprio lote em 5b5a15b8c; sem sucessora no head.
   grid[0].nota=72; grid[1].nota=81; grid[2].nota=90; grid[3].nota=79;
   cat_definir_episodios(0,grid,4);
-  assert(progMelhorNaoVisto(&bestT,&bestE)==90 && bestT==2 && bestE==1);
   vistoep_definir(itemTeste.imdb,2,1,1);
-  assert(progMelhorNaoVisto(&bestT,&bestE)==81 && bestT==1 && bestE==2);
   vaiTocar.tem=1; stream_invalidar("fixture target changed");
   assert(!topoFonteDisponivel()); // stale rendered source cannot take focus
   nivel=0; focoVersao=1; pedFontes=0; botao=0;

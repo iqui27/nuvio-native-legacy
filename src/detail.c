@@ -473,6 +473,7 @@ static float pg = 0.0f;              // 0..1: hero -> pagina rolada
 static float palcoRespirarShot = 0.0f; // NV_SHOT_HOOKS: o deslocamento da respiracao do palco no ultimo quadro
 static float alvoPg = 0.0f;         // destino do pg (detail_transicao)
 static float rolagemEntrada, rolagemDestino;
+static float rolagemTempDesl;
 static int rolagemDoHero;
 static int rolagemAba = -1;          // aba aberta pelos chips de About
 static int rolagemReacao = -1;       // -1: cartão de nota; demais: ação da fileira
@@ -2049,6 +2050,7 @@ static void abrirInterno(const HomeItem *it) {
   memset(lowerFocus,0,sizeof lowerFocus);
   t = 0.0f; pg = 0.0f; scrollY = 0.0f; velY = 0.0f; abaInfo = 0; pessoaAberta = 0;
   rolagemAba = rolagemReacao = -1; rolagemDoHero = 0; rolagemEntrada = rolagemDestino = 0;
+  rolagemTempDesl = 0;
   musicaui_previa_sair();
   extras_comentarios_ep_cancelar();
   for (int r = 0; r < N_SECOES; r++) secA[r] = 1.0f, secVisto[r] = 0;
@@ -3014,20 +3016,47 @@ static float alturaSecao(int r) {
   return 0.0f;
 }
 
-static int rolagemNota(int c) {
-  const CatEp *ep = cat_episodio(idx, epAbsoluto(c));
+// A nota que um episodio pode MOSTRAR, ja dentro da preferencia da pessoa:
+// IMDb e TMDB passam pelo ajuste de fonte e a reserva de extras fecha quando
+// as duas estao desligadas. Todo desenho de nota de episodio (cartao, grafico
+// do progresso, resumo) passa por aqui — caminho que le o campo direto mostra
+// nota que a pessoa desligou.
+static int notaEpVisivel(const CatEp *ep) {
   if (!ep) return 0;
-  if (ep->notaImdb > 0) return ep->notaImdb;
-  if (ep->nota > 0) return ep->nota;
-  return notasCatNota(temporada, c);
+  if (ep->notaImdb > 0 && ajustes_nota_episodio(EX_IMDB)) return ep->notaImdb;
+  if (ep->nota > 0 && ajustes_nota_episodio(EX_TMDB)) return ep->nota;
+  // A reserva casa a nota do extras PELO NUMERO do episodio. Passar a coluna
+  // para notasCatNota interpretava a posicao do catalogo na enumeracao unida
+  // (extras primeiro), e uma ordem ou uma lista diferente punha no cartao a
+  // nota de outro episodio.
+  // A reserva tambem respeita a preferencia: com as notas de episodio
+  // desligadas nas duas fontes o cartao nao mostra nota vinda de lado nenhum —
+  // sem a trava, desligar a opcao nao tirava a nota da tela.
+  // A trava cobre as TRES fontes: a reserva do extras e Trakt (endpoint
+  // seasons do api.trakt.tv), e na configuracao "seguir a linha do titulo" com
+  // so Trakt ligada IMDb/TMDB ficam desligadas — sem o EX_TRAKT aqui a reserva
+  // morria junto e as notas de episodio sumiam da tela (revisao da ponta
+  // 4e7c4b809).
+  if (!ajustes_nota_episodio(EX_IMDB) && !ajustes_nota_episodio(EX_TMDB) &&
+      !ajustes_nota_episodio(EX_TRAKT)) return 0;
+  int et = notasExtraTemp(ep->temporada);
+  if (et >= 0) for (int k = 0; k < extras_n_eps(et); k++)
+    if (extras_ep_numero(et, k) == ep->episodio) return extras_ep_nota(et, k);
+  return 0;
+}
+static int rolagemNota(int c) {
+  return notaEpVisivel(cat_episodio(idx, epAbsoluto(c)));
 }
 
 static int rolagemTemNotasEp(void) {
   int t = temporadaEm(temporada), n = cat_n_episodios(idx);
   for (int i=0; i<n; i++) {
     const CatEp *ep=cat_episodio(idx,i);
-    if (ep && ep->temporada==t && (ep->nota || ep->notaImdb)) return 1;
+    if (ep && ep->temporada==t && ((ep->nota && ajustes_nota_episodio(EX_TMDB)) ||
+        (ep->notaImdb && ajustes_nota_episodio(EX_IMDB)))) return 1;
   }
+  if (!ajustes_nota_episodio(EX_IMDB) && !ajustes_nota_episodio(EX_TMDB) &&
+      !ajustes_nota_episodio(EX_TRAKT)) return 0;
   int fonte = notasExtraTemp(t);
   for (int i=0; fonte>=0 && i<extras_n_eps(fonte); i++) if (extras_ep_nota(fonte,i)>0) return 1;
   return 0;
@@ -3045,7 +3074,13 @@ static int secaoN(int r) {
   const CatItem *ci = cat_item(idx);
   if (heroSpecAtivo()) {
     switch (r) {
-      case SEC_TEMPORADAS: return ehSerie() && epVisiveis() ? nTemporadasReais() + colTemp(0) : 0;
+      // O seletor nao some com a temporada vazia: esconder as abas quando a
+      // temporada escolhida nao tem episodios listados deixava a pessoa presa
+      // nela, sem caminho de volta para uma temporada com episodios.
+      // +1: a coluna trailing (lembrete de temporada ou interruptor de
+      // spoilers) que o input e o rotuloTemporada ja esperam — sem ela na
+      // contagem a coluna existia no codigo mas ninguem alcancava pelo controle.
+      case SEC_TEMPORADAS: return ehSerie() && nTemporadasReais() ? nTemporadasReais() + colTemp(0) + 1 : 0;
       case SEC_EPISODIOS: case SEC_PROGTEMP: return ehSerie() ? (int)fminf(epVisiveis(), N_ITENS) : 0;
       case SEC_ABAS_INFO: return N_ABAS_ROLAGEM - !ehSerie();
       case SEC_NOTAS: return rolagemNotasBase() + secaoN(SEC_NUMEROS);
@@ -3715,7 +3750,10 @@ static int heroSpecLinha(int *v) {
   v[n++] = ACAO_LISTA;
   if (alvo) v[n++] = ACAO_ASSISTIDO;
   if (temTrailer()) v[n++] = ACAO_TRAILER;
-  if (alvo) v[n++] = ACAO_NOTA;
+  // Rate existe sempre: com episodio elegivel mira o episodio; sem ele mira a
+  // serie (filme mira o filme). Nao ha controle separado para a serie quando
+  // ha episodio — o alvo e um so por desenho do dono do lote.
+  v[n++] = ACAO_NOTA;
   if (temMais()) v[n++] = ACAO_MAIS;
   return n;
 }
@@ -4252,7 +4290,6 @@ static void heroSpecAgir(int acao, const HeroAlvo *alvoGesto) {
     // ainda mostra ESSE titulo; texto e gravacao usam o mesmo alvo.
     char chave[96];
     if (!a->tem || !ci || strcmp(ci->imdb, a->imdb) || strcmp(ci->tipo, a->tipo)) return;
-    if (serie && !a->temEp) return;   // a nota da serie nao e deste botao
     heroSpecNotaTemEp = serie && a->temEp;
     heroSpecNotaT = a->t; heroSpecNotaE = a->e;
     if (heroSpecNotaTemEp) {
@@ -4772,8 +4809,14 @@ static void detail_evento_(const SDL_Event *e) {
       const CatItem *ci = cat_item(idx);
       static MusAlbum album;
       if (!heroSpecAtivo()) musAbrir();
-      else if (ci && dur < NV_HOLD_MS && musEstadoAtual(&album) == MUS_PRONTO &&
-               !musicaui_previa_faixa(&album,ci->imdb,musTemp(),foco.coluna)) musAbrir();
+      // OK curto toca a previa da faixa (ou abre o album quando ela nao tem);
+      // OK SEGURADO abre o album sempre — sem ele, um album com todas as
+      // faixas tocaveis ficava sem caminho pelo controle: o curto so tocava e
+      // o longo nao fazia nada.
+      else if (ci && musEstadoAtual(&album) == MUS_PRONTO &&
+               (dur >= NV_HOLD_MS ||
+                (dur < NV_HOLD_MS && !musicaui_previa_faixa(&album,ci->imdb,musTemp(),foco.coluna))))
+        musAbrir();
     } else if (foco.fileira == SEC_COLECAO) {
       abrirListaColecao();
     } else if (foco.fileira == SEC_PROGTEMP) {
