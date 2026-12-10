@@ -1033,7 +1033,7 @@ static void gd_opcoes_folha(void){
   gd_op_marca(5131,y,64);gd_linha(5131,"aj_settings-2",i18n("Gerenciar fontes"),i18n("M3U, Xtream e XMLTV"),gd_seta,x,y,w);y+=76;
   {char sub[96];snprintf(sub,sizeof sub,i18n("%d agendadas · %d salvas"),dvr_listar_agendados(NULL,0),dvr_listar_gravacoes(NULL,0));
    gd_op_marca(5132,y,64);gd_linha(5132,"aj_circle-dot",i18n("Gravações"),sub,gd_seta,x,y,w);y+=76;}
-  gd_op_marca(5133,y,64);gd_linha(5133,"aj_smartphone",i18n("Editor no celular"),i18n("Renomeie, oculte e reordene canais"),gd_seta,x,y,w);y+=76;
+  gd_op_marca(5133,y,64);gd_linha(5133,"aj_smartphone",i18n("Editar no celular"),i18n("Renomeie, oculte e reordene canais"),gd_seta,x,y,w);y+=76;
   gd_op_marca(5134,y,64);gd_linha(5134,"aj_sliders-horizontal",i18n("Mais opções da grade"),i18n("Prévia, vidro, controle parental e diagnóstico"),gd_seta,x,y,w);
   gd_op_fim=y+64+gd_aj_rolar;
   gd_vis_y0=-1e9f;gd_vis_y1=1e9f;
