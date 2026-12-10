@@ -169,6 +169,8 @@ static int buscandoConvites;
 static char vistos[16][40]; static int nVistos;
 // celular
 static char urlCelular[200];
+static Uint32 urlCelularEm;
+static int lobbyCaiu;
 static Uint32 entrouEm;   // primeiro "conectado" desta sala (para o feed)
 static int juntoMandado, maxMembros;
 
@@ -211,6 +213,19 @@ void juntos_fonte_escolhida(void) {
 const char *juntos_codigo(void) { return codigo; }
 int juntos_precisa_auth(void) { return salaFalhou == 2; }
 const char *juntos_url_celular(void) { return urlCelular; }
+Uint32 juntos_url_celular_em(void) { return urlCelular[0] ? urlCelularEm : 0u; }
+int juntos_conexao_caiu(void) { return lobbyCaiu; }
+int juntos_reconectando(void) { return fase == JF_RECONECTANDO && !lobbyCaiu; }
+void juntos_tentar_reconectar(void) {
+  if (!juntos_ativo()) return;
+  lobbyCaiu = 0;
+  caiuEm = 0;
+  atrasoConexao = 0;
+  proxConexao = 0;
+  pedindoBilhete = 0;
+  fase = JF_RECONECTANDO;
+  if (temMotor) jsm_estado_app(&motor, "procurando", 0);
+}
 int juntos_sou_anfitriao(void) { return temMotor && jsm_sou_anfitriao(&motor); }
 int juntos_pode_controlar(void) { return !temMotor || jsm_pode_controlar(&motor); }
 
@@ -291,6 +306,8 @@ static void zerar(void) {
   temMotor = salaFalhou = 0;
   repetirSalaEm = 0;
   salaId[0] = codigo[0] = bilhete[0] = tituloSala[0] = urlCelular[0] = 0;
+  urlCelularEm = 0;
+  lobbyCaiu = 0;
   pedindoBilhete = 0;
   fonteSolicitada = 0;
   semFonte = 0;
@@ -522,6 +539,7 @@ int juntos_pedir_pausa(void) { return temMotor ? jsm_pedir_pausa(&motor) : -1; }
 
 void juntos_pedir_celular(void) {
   urlCelular[0] = 0;
+  urlCelularEm = 0;
   // Perfil infantil: chat livre desligado (o responsavel liga em outro lugar).
   if (temMotor) jsm_pedir_celular(&motor, perfil_infantil_ativo() ? 0 : 1);
 }
@@ -705,7 +723,11 @@ static void eventos(void) {
         pedirBilhete();
         break;
       case JSV_CELULAR:
-        if (webBase[0] && salaId[0]) snprintf(urlCelular, sizeof urlCelular, "%s%s%s", webBase, salaId, e.k);
+        if (webBase[0] && salaId[0]) {
+          snprintf(urlCelular, sizeof urlCelular, "%s%s%s", webBase, salaId, e.k);
+          urlCelularEm = SDL_GetTicks();
+          if (!urlCelularEm) urlCelularEm = 1;
+        }
         break;
       case JSV_FIM:
         juntosui_evento(&e);
@@ -727,8 +749,14 @@ static void eventos(void) {
 static void websocket(Uint32 agora) {
   char *m;
   if (!ws) {
+    if (lobbyCaiu) return;
     if ((fase == JF_RECONECTANDO || fase == JF_CONECTANDO) && !pedindoBilhete && agora >= proxConexao) {
       if (caiuEm && agora - caiuEm > RECONECTA_TETO) {
+        if (temMotor && (!motor.temSala || motor.sala.rel.estado == JSE_LOBBY)) {
+          lobbyCaiu = 1;
+          printf("[juntos] lobby sem conexao ha 60 s: congelado em T28b\n");
+          return;
+        }
         printf("[juntos] fora da sala ha mais de 60 s: saindo\n");
         juntosui_erro("caiu");
         zerar();
@@ -738,6 +766,7 @@ static void websocket(Uint32 agora) {
     }
     return;
   }
+  if (dws_estado(ws) == DWS_ABERTO) lobbyCaiu = 0;
   if (dws_estado(ws) == DWS_ABERTO && !motor.conectado) {
     jsm_conectou(&motor, agoraLocal());
     if (fase != JF_AGUARDANDO) fase = JF_DENTRO;
@@ -975,6 +1004,7 @@ void juntos_cancelar_preparo(void) {
   if (fase != JF_PREPARADO && !(fase == JF_CRIANDO && !salaId[0])) return;
   printf("[juntos] preparo cancelado pelo anfitriao\n");
   zerar();
+  juntosui_sala_descartada();
 }
 
 void juntos_registrar_diario(void) {
