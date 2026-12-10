@@ -1510,8 +1510,8 @@ void avisos_ilha_acao(const char *chave, int botao) {
       // Primeira vez: a ilha pergunta onde o + salva e grava depois (ilhasalvar.c).
       if (!ilhasalvar_perguntar(ci, 1)) {
         salvos_definir(ci, 1);
-        // O Trakt so se a pessoa pediu (o mesmo criterio do "+", app.c).
-        if (ajustes_salvos_no_trakt()) trakt_watchlist(ci->imdb, 1);
+        // O provedor remoto segue a mesma fila duravel do "+" da pagina.
+        ilhasalvar_remoto_fila(ci, 1);
         ilhasalvar_aviso(ci, 1);
       }
     }

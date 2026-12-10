@@ -84,7 +84,6 @@ static void desfazerNaoEParaMim(const void *p) {
 // Mantem o header publico de Trakt estavel: estas leituras sao o contrato
 // interno entre a modal e as escritas assincronas do proprio port.
 extern int trakt_operacao_estado(int tipo);
-extern int trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar);
 extern int trakt_assistido_tipo(const char *imdb, const char *tipo, int marcar);
 extern int cat_historico_estado_item(int indice);
 extern int cat_historico_estado_id(const char *imdb, const char *tipo);
@@ -1246,40 +1245,19 @@ static void aplicar(void) {
       atividade_salvo(ci, intencao);   // ev=salvo para o Social (atividade.h)
       ilhasalvar_aviso(ci, intencao);  // voo da capa + "Salvo em ..." / "Removido da lista"
 
-      // TRAKT ESCOLHIDO E SEM VINCULO cai no ramo local, como o Simkl sem
-      // vinculo ja caia. Antes era CTX_FALHA com a lista local JA escrita: o
-      // titulo saia do arquivo, a marca do catalogo ficava, e o "Remover" do
-      // painel de Salvos (o padrao de "Onde o + salva" e o Trakt) deixava a
-      // linha na tela com "Nao foi possivel". O "+" do detalhe (app.c) sempre
-      // marcou o local nesse caso; agora as duas portas concordam.
-      if (ajustes_salvos_no_trakt() && trakt_ativo()) {
-        if (!trakt_watchlist_tipo(ci->imdb, ci->tipo, intencao))
-          estadoOperacao = CTX_FALHA;
-      } else if (ajustes_salvos_no_simkl() && simkl_ativo() &&
-                 (intencao || simkl_na_plantowatch(ci->imdb))) {
-        // PLAN TO WATCH DO SIMKL. O "-" so vai ao Simkl quando o titulo esta
-        // no Plan to Watch conhecido: /sync/history/remove apaga o historico
-        // do titulo inteiro (ver simkl.h). Fora dele o "-" e so local, pelo
-        // ramo de baixo — o mesmo de quem salva na lista do Nuvio.
-        opSimkl = 1;
-        if (!simkl_lista_tipo(ci->imdb, ci->tipo, intencao))
-          estadoOperacao = CTX_FALHA;
-      } else {
-        // Simkl escolhido e sem vinculo: a lista local ja foi escrita, e o
-        // modal diz por que o Simkl nao recebeu.
-        avisoOp = simkl_aviso_sem_vinculo(ajustes_salvos_no_simkl());
-        // SEM TRAKT NAO HA O QUE ESPERAR, e deixar CTX_PENDENTE aqui seria um
-        // modal travado para sempre: ctx_atualizar so sai da espera consultando
-        // trakt_operacao_estado, e nenhuma operacao foi aberta la. A escrita
-        // local ja terminou, entao o estado correto e "confirmada" — e e ele
-        // que faz o espelho (cat_definir_na_lista) rodar no proximo quadro.
-        estadoOperacao = CTX_CONFIRMADA;
-        espelhoAplicado = 1;
-        cat_definir_na_lista(atual, intencao);
-        cat_definir_na_lista_imdb(operacaoImdb, intencao);
-        desc_remontar_fileiras();
-        if (fecharAoConfirmar) { aberto = 0; fecharAoConfirmar = 0; }
+      // O provedor remoto entra na fila duravel da ilha. O menu nao espera a
+      // rede: a intencao final fica gravada localmente e a fila serializa a
+      // confirmacao/remocao na conta certa, inclusive sobre uma retomada em
+      // andamento.
+      { int remoto = ilhasalvar_remoto_fila(ci, intencao);
+        if (!remoto) avisoOp = simkl_aviso_sem_vinculo(ajustes_salvos_no_simkl());
       }
+      estadoOperacao = CTX_CONFIRMADA;
+      espelhoAplicado = 1;
+      cat_definir_na_lista(atual, intencao);
+      cat_definir_na_lista_imdb(operacaoImdb, intencao);
+      desc_remontar_fileiras();
+      if (fecharAoConfirmar) { aberto = 0; fecharAoConfirmar = 0; }
       montar();
       break;
     case OP_REWATCH:

@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+
+# Toda escrita de lista Trakt/Simkl fora do provedor passa pela fila duravel.
+# A fila e quem serializa com retomadas, guarda add/remove e impede replay em
+# outra conta vinculada.
+for f in src/app.c src/ctxmenu.c src/avisos.c; do
+  if rg -n 'trakt_watchlist(_tipo)?\(|simkl_lista_tipo\(' "$f"; then
+    echo "ilhasalvar fila: escrita remota direta em $f" >&2
+    exit 1
+  fi
+done
+rg -q 'ilhasalvar_remoto_fila\(c, entrar\)' src/app.c
+rg -q 'ilhasalvar_remoto_fila\(ci, intencao\)' src/ctxmenu.c
+rg -q 'ilhasalvar_remoto_fila\(ci, 1\)' src/avisos.c
+
+# O item persistido carrega a intencao e a assinatura da credencial autora.
+rg -q 'int adicionar;' src/ilhasalvar.c
+rg -q 'char conta\[65\];' src/ilhasalvar.c
+rg -q '%d\\t%d\\t%s\\t%s\\t%d\\t%s\\n' src/ilhasalvar.c
+rg -q 'trakt_conta_assinatura' src/ilhasalvar.c
+rg -q 'simklauth_credencial_copiar' src/ilhasalvar.c
+rg -q 'trakt_watchlist_tipo\(r->id, r->tipo, r->adicionar\)' src/ilhasalvar.c
+rg -q 'simkl_lista_tipo\(r->id, r->tipo, r->adicionar\)' src/ilhasalvar.c
+
+echo 'ilhasalvar fila contract: PASS'

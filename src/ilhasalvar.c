@@ -10,7 +10,9 @@
 #include "idioma.h"
 #include "salvos.h"
 #include "simkl.h"
+#include "simklauth.h"
 #include "trakt.h"
+#include "sha256.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,15 +54,19 @@ typedef struct {
   char id[24];
   char tipo[8];
   int destino;
+  int adicionar;
   int tentativas;
+  char conta[65];
 } RemotoItem;
 
 typedef struct {
   int ativo;
   int perfil;
   int destino;
+  int adicionar;
   int cancelado;
   char id[24];
+  char conta[65];
 } RemotoEmVoo;
 
 static int perguntaAberta;
@@ -113,6 +119,80 @@ static const char *normalizarTipo(const char *tipo, const char *id) {
   if (tipo && !strcmp(tipo, "series")) return "series";
   if (id && strchr(id, ':')) return "series";
   return "movie";
+}
+
+static void assinaturaSha256(const char *segredo, char out[65]) {
+  Sha s;
+  unsigned char dig[32];
+  sha_ini(&s);
+  sha_add(&s, (const unsigned char *)segredo, strlen(segredo));
+  sha_fim(&s, dig);
+  hex(dig, 32, out);
+  memset(dig, 0, sizeof dig);
+  memset(&s, 0, sizeof s);
+}
+
+static int contaAssinatura(int destino, char out[65]) {
+  out[0] = 0;
+  if (destino == AJ_SALVOS_TRAKT) {
+    return trakt_conta_assinatura(out);
+  }
+  if (destino == AJ_SALVOS_SIMKL) {
+    char token[400] = {0};
+    simklauth_credencial_copiar(token, sizeof token);
+    if (token[0]) assinaturaSha256(token, out);
+    memset(token, 0, sizeof token);
+    return out[0] != 0;
+  }
+  return 0;
+}
+
+static int contaRemotoConfere(int destino, const char *conta) {
+  char atual[65];
+  return conta && conta[0] && contaAssinatura(destino, atual) && !strcmp(atual, conta);
+}
+
+static void filaRemotaGarantirCarregada(void);
+static int filaRemotaGravar(void);
+
+// Reassinatura permitida SOMENTE depois de uma renovacao OAuth comprovada pelo
+// provedor. Ela nao decide identidade: quem chama ja provou continuidade com o
+// refresh token. Qualquer item sem assinatura ou com hash divergente fica de
+// fora, porque ai o vinculo e incerto.
+int ilhasalvar_remoto_reassinar_renovacao(int perfil, int destino,
+                                          const char *credencialAntiga,
+                                          const char *credencialNova) {
+  char antiga[65] = {0}, nova[65] = {0};
+  int migrados = 0, mudou = 0;
+  if (perfil <= 0 || (destino != AJ_SALVOS_TRAKT && destino != AJ_SALVOS_SIMKL) ||
+      !credencialAntiga || !credencialAntiga[0] || !credencialNova || !credencialNova[0])
+    return 0;
+  assinaturaSha256(credencialAntiga, antiga);
+  assinaturaSha256(credencialNova, nova);
+  if (!strcmp(antiga, nova)) {
+    memset(antiga, 0, sizeof antiga);
+    memset(nova, 0, sizeof nova);
+    return 0;
+  }
+  filaRemotaGarantirCarregada();
+  if (emVoo.ativo && emVoo.perfil == perfil && emVoo.destino == destino &&
+      !strcmp(emVoo.conta, antiga)) {
+    snprintf(emVoo.conta, sizeof emVoo.conta, "%s", nova);
+    migrados++;
+    mudou = 1;
+  }
+  for (int i = 0; i < nFilaRemota; i++) {
+    if (filaRemota[i].perfil == perfil && filaRemota[i].destino == destino &&
+        !strcmp(filaRemota[i].conta, antiga)) {
+      snprintf(filaRemota[i].conta, sizeof filaRemota[i].conta, "%s", nova);
+      migrados++;
+      mudou = 1;
+    }
+  }
+  memset(antiga, 0, sizeof antiga);
+  memset(nova, 0, sizeof nova);
+  if (mudou && !filaRemotaGravar()) return -1;
+  return migrados;
 }
 
 static int parsePerfilTab(const char *s) {
@@ -259,11 +339,12 @@ static int idAceitoRemoto(const char *id, int destino) {
   return 0;
 }
 
-static int acharFilaRemota(int perfil, int destino, const char *id) {
+static int acharFilaRemota(int perfil, int destino, const char *id, int adicionar) {
   if (!id || !id[0]) return -1;
   for (int i = 0; i < nFilaRemota; i++) {
     if (filaRemota[i].perfil == perfil &&
         filaRemota[i].destino == destino &&
+        filaRemota[i].adicionar == adicionar &&
         salvos_mesmo_titulo(filaRemota[i].id, id))
       return i;
   }
@@ -278,7 +359,17 @@ static void removerFilaRemotaIdx(int idx) {
   nFilaRemota--;
 }
 
-static int enfileirarRemoto(int perfil, const char *id, const char *tipo, int destino, int resetTentativas) {
+static int filaIdxEmVoo(int idx) {
+  return idx >= 0 && idx < nFilaRemota && emVoo.ativo &&
+         filaRemota[idx].perfil == emVoo.perfil &&
+         filaRemota[idx].destino == emVoo.destino &&
+         filaRemota[idx].adicionar == emVoo.adicionar &&
+         salvos_mesmo_titulo(filaRemota[idx].id, emVoo.id);
+}
+
+static int enfileirarRemotoAssinado(int perfil, const char *id, const char *tipo,
+                                    int destino, int adicionar, int resetTentativas,
+                                    const char *conta) {
   char idLimpo[24];
   const char *tp;
   int nPerfil = 0;
@@ -289,7 +380,13 @@ static int enfileirarRemoto(int perfil, const char *id, const char *tipo, int de
   for (int i = 0; i < nFilaRemota; i++) {
     if (filaRemota[i].perfil == perfil) {
       if (filaRemota[i].destino == destino && salvos_mesmo_titulo(filaRemota[i].id, idLimpo)) {
+        if (filaIdxEmVoo(i)) {
+          nPerfil++;
+          continue;
+        }
         snprintf(filaRemota[i].tipo, sizeof filaRemota[i].tipo, "%s", tp);
+        filaRemota[i].adicionar = !!adicionar;
+        snprintf(filaRemota[i].conta, sizeof filaRemota[i].conta, "%s", conta ? conta : "");
         if (resetTentativas) filaRemota[i].tentativas = 0;
         return 1;
       }
@@ -311,9 +408,24 @@ static int enfileirarRemoto(int perfil, const char *id, const char *tipo, int de
   snprintf(filaRemota[nFilaRemota].id, sizeof filaRemota[nFilaRemota].id, "%s", idLimpo);
   snprintf(filaRemota[nFilaRemota].tipo, sizeof filaRemota[nFilaRemota].tipo, "%s", tp);
   filaRemota[nFilaRemota].destino = destino;
+  filaRemota[nFilaRemota].adicionar = !!adicionar;
+  snprintf(filaRemota[nFilaRemota].conta, sizeof filaRemota[nFilaRemota].conta, "%s", conta ? conta : "");
   filaRemota[nFilaRemota].tentativas = 0;
   nFilaRemota++;
   return 1;
+}
+
+static int enfileirarRemoto(int perfil, const char *id, const char *tipo,
+                            int destino, int adicionar, int resetTentativas) {
+  char conta[65];
+  int ok;
+  if (!contaAssinatura(destino, conta)) return 0;
+  ok = enfileirarRemotoAssinado(perfil, id, tipo, destino, adicionar,
+                                resetTentativas, conta);
+  // Uma acao nova da pessoa substitui a intencao; nao faz sentido deixar o
+  // backoff da versao anterior esconder essa decisao ate o temporizador abrir.
+  if (ok && resetTentativas) { remotaEspera = 0; remotaEsperaMs = 0; }
+  return ok;
 }
 
 static void filaRemotaGarantirCarregada(void) {
@@ -342,11 +454,28 @@ static void filaRemotaGarantirCarregada(void) {
     if (!t1[0] || !endd || *endd != 0 || (d != AJ_SALVOS_TRAKT && d != AJ_SALVOS_SIMKL)) continue;
     char *t3 = strchr(t2, '\t');
     const char *rawTipo = "movie";
+    int adicionar = 1;
+    char conta[65] = {0};
     if (t3) {
       *t3++ = 0;
+      char *t4 = strchr(t3, '\t');
+      if (t4) {
+        *t4++ = 0;
+        char *t5 = strchr(t4, '\t');
+        if (t5) {
+          char *endc = NULL;
+          long a;
+          *t5++ = 0;
+          a = strtol(t4, &endc, 10);
+          if (endc && *endc == 0 && (a == 0 || a == 1) && strlen(t5) == 64) {
+            adicionar = (int)a;
+            snprintf(conta, sizeof conta, "%s", t5);
+          }
+        }
+      }
       if (!strcmp(t3, "series")) rawTipo = "series";
     }
-    enfileirarRemoto(p, t2, rawTipo, (int)d, 1);
+    enfileirarRemotoAssinado(p, t2, rawTipo, (int)d, adicionar, 1, conta);
   }
   free(b);
 }
@@ -357,15 +486,16 @@ static int filaRemotaGravar(void) {
     dados_apagar(ARQ_FILA_REMOTA);
     return 1;
   }
-  size_t cap = (size_t)nFilaRemota * 56u + 32u;
+  size_t cap = (size_t)nFilaRemota * 136u + 32u;
   char *buf = (char *)malloc(cap);
   size_t us = 0;
   int ok;
   if (!buf) return 0;
   for (int i = 0; i < nFilaRemota; i++) {
-    int k = snprintf(buf + us, cap - us, "%d\t%d\t%s\t%s\n",
+    int k = snprintf(buf + us, cap - us, "%d\t%d\t%s\t%s\t%d\t%s\n",
                      filaRemota[i].perfil, filaRemota[i].destino,
-                     filaRemota[i].id, filaRemota[i].tipo);
+                     filaRemota[i].id, filaRemota[i].tipo,
+                     filaRemota[i].adicionar, filaRemota[i].conta);
     if (k <= 0 || (size_t)k >= cap - us) {
       free(buf);
       return 0;
@@ -382,10 +512,12 @@ static void removerFilaRemota(int perfil, const char *imdb) {
   int novoN = 0;
   if (!imdb || !imdb[0]) return;
   filaRemotaGarantirCarregada();
-  if (emVoo.ativo && emVoo.perfil == perfil && salvos_mesmo_titulo(emVoo.id, imdb))
+  if (emVoo.ativo && emVoo.perfil == perfil && emVoo.adicionar &&
+      salvos_mesmo_titulo(emVoo.id, imdb))
     emVoo.cancelado = 1;
   for (int i = 0; i < nFilaRemota; i++) {
-    if (filaRemota[i].perfil == perfil && salvos_mesmo_titulo(filaRemota[i].id, imdb))
+    if (filaRemota[i].perfil == perfil && filaRemota[i].adicionar &&
+        salvos_mesmo_titulo(filaRemota[i].id, imdb) && !filaIdxEmVoo(i))
       continue;
     filaRemota[novoN++] = filaRemota[i];
   }
@@ -393,14 +525,6 @@ static void removerFilaRemota(int perfil, const char *imdb) {
     nFilaRemota = novoN;
     filaRemotaGravar();
   }
-}
-
-static int temPendenciaRemotaPerfil(int perfil, int destino) {
-  if (emVoo.ativo && emVoo.perfil == perfil && emVoo.destino == destino) return 1;
-  for (int i = 0; i < nFilaRemota; i++) {
-    if (filaRemota[i].perfil == perfil && filaRemota[i].destino == destino) return 1;
-  }
-  return 0;
 }
 
 static int estadoRemoto(int destino) {
@@ -415,11 +539,23 @@ static int provedorAtivo(int destino) {
   return 0;
 }
 
+static int provedorUtilizavel(int destino) {
+  if (!provedorAtivo(destino)) return 0;
+  if (destino == AJ_SALVOS_TRAKT && trakt_sessao_e_morta()) return 0;
+  return 1;
+}
+
 static Uint32 backoffParaTentativas(int tentativas) {
   int shift = tentativas - 1;
   if (shift < 0) shift = 0;
   if (shift > 4) shift = 4;
   return 200u << shift;
+}
+
+
+static int contaRemotoPresente(int destino) {
+  char atual[65];
+  return contaAssinatura(destino, atual);
 }
 
 static void marcarCatalogoItem(const char *imdb, int entrar, int destino) {
@@ -440,28 +576,44 @@ static void drenarFilaRemota(Uint32 agora) {
       memset(&emVoo, 0, sizeof emVoo);
       return;
     }
-    int st = estadoRemoto(emVoo.destino);
-    if (st == OP_PENDENTE) return;
-    int cancelado = emVoo.cancelado;
-    int vooDest = emVoo.destino;
-    char vooId[24];
-    snprintf(vooId, sizeof vooId, "%s", emVoo.id);
-    int idx = acharFilaRemota(emVoo.perfil, vooDest, vooId);
-    memset(&emVoo, 0, sizeof emVoo);
-    if (!cancelado && idx >= 0) {
-      if (st == OP_CONFIRMADA) {
+    char contaAtual[65];
+    if (!contaAssinatura(emVoo.destino, contaAtual)) {
+      // Sem credencial carregada nao da para distinguir pausa de renovacao de
+      // substituicao. Segurar localmente e seguro; nada sai para destino incerto.
+      return;
+    }
+    if (strcmp(contaAtual, emVoo.conta)) {
+      int idx = acharFilaRemota(emVoo.perfil, emVoo.destino, emVoo.id, emVoo.adicionar);
+      memset(&emVoo, 0, sizeof emVoo);
+      if (idx >= 0) {
         removerFilaRemotaIdx(idx);
         filaRemotaGravar();
-        if (salvos_tem(vooId)) {
-          marcarCatalogoItem(vooId, 1, vooDest);
-          desc_remontar_fileiras();
+      }
+    } else {
+      int st = estadoRemoto(emVoo.destino);
+      if (st == OP_PENDENTE) return;
+      int cancelado = emVoo.cancelado;
+      int vooDest = emVoo.destino;
+      char vooId[24];
+      snprintf(vooId, sizeof vooId, "%s", emVoo.id);
+      int idx = acharFilaRemota(emVoo.perfil, vooDest, vooId, emVoo.adicionar);
+      int acao = emVoo.adicionar;
+      memset(&emVoo, 0, sizeof emVoo);
+      if (idx >= 0) {
+        if (cancelado || st == OP_CONFIRMADA) {
+          removerFilaRemotaIdx(idx);
+          filaRemotaGravar();
+          if (!cancelado && st == OP_CONFIRMADA && acao && salvos_tem(vooId)) {
+            marcarCatalogoItem(vooId, 1, vooDest);
+            desc_remontar_fileiras();
+          }
+        } else {
+          filaRemota[idx].tentativas++;
+          remotaEspera = 1;
+          remotaEsperaMs = backoffParaTentativas(filaRemota[idx].tentativas);
+          remotaDesdeMs = agora;
+          return;
         }
-      } else {
-        filaRemota[idx].tentativas++;
-        remotaEspera = 1;
-        remotaEsperaMs = backoffParaTentativas(filaRemota[idx].tentativas);
-        remotaDesdeMs = agora;
-        return;
       }
     }
   }
@@ -474,8 +626,11 @@ static void drenarFilaRemota(Uint32 agora) {
     int mudou = 0;
     for (int i = 0; i < nFilaRemota; ) {
       if (filaRemota[i].perfil == perfil &&
-          (!salvos_tem(filaRemota[i].id) ||
-           !idAceitoRemoto(filaRemota[i].id, filaRemota[i].destino))) {
+          ((filaRemota[i].adicionar && !salvos_tem(filaRemota[i].id)) ||
+           !idAceitoRemoto(filaRemota[i].id, filaRemota[i].destino) ||
+           (provedorAtivo(filaRemota[i].destino) &&
+            contaRemotoPresente(filaRemota[i].destino) &&
+            !contaRemotoConfere(filaRemota[i].destino, filaRemota[i].conta)))) {
         removerFilaRemotaIdx(i);
         mudou = 1;
         continue;
@@ -488,7 +643,8 @@ static void drenarFilaRemota(Uint32 agora) {
     for (int i = 0; i < nFilaRemota; i++) {
       if (filaRemota[i].perfil != perfil) continue;
       if (filaRemota[i].tentativas >= REMOTA_TENTATIVAS_SESSAO) continue;
-      if (!provedorAtivo(filaRemota[i].destino)) continue;
+      if (!provedorUtilizavel(filaRemota[i].destino)) continue;
+      if (!contaRemotoConfere(filaRemota[i].destino, filaRemota[i].conta)) continue;
       alvo = i;
       break;
     }
@@ -504,26 +660,29 @@ static void drenarFilaRemota(Uint32 agora) {
     int ok = 0, st;
     RemotoItem *r = &filaRemota[alvo];
     if (r->destino == AJ_SALVOS_TRAKT)
-      ok = trakt_watchlist_tipo(r->id, r->tipo, 1);
+      ok = trakt_watchlist_tipo(r->id, r->tipo, r->adicionar);
     else if (r->destino == AJ_SALVOS_SIMKL)
-      ok = simkl_lista_tipo(r->id, r->tipo, 1);
+      ok = simkl_lista_tipo(r->id, r->tipo, r->adicionar);
     st = estadoRemoto(r->destino);
 
     if (ok && st == OP_PENDENTE) {
       emVoo.ativo = 1;
       emVoo.perfil = perfil;
       emVoo.destino = r->destino;
+      emVoo.adicionar = r->adicionar;
       emVoo.cancelado = 0;
       snprintf(emVoo.id, sizeof emVoo.id, "%s", r->id);
+      snprintf(emVoo.conta, sizeof emVoo.conta, "%s", r->conta);
       break;
     }
     if (ok && st == OP_CONFIRMADA) {
       char okId[24];
       int okDest = r->destino;
+      int okAdd = r->adicionar;
       snprintf(okId, sizeof okId, "%s", r->id);
       removerFilaRemotaIdx(alvo);
       filaRemotaGravar();
-      if (salvos_tem(okId)) {
+      if (okAdd && salvos_tem(okId)) {
         marcarCatalogoItem(okId, 1, okDest);
         desc_remontar_fileiras();
       }
@@ -540,8 +699,34 @@ static void drenarFilaRemota(Uint32 agora) {
     remotaEspera = 1;
     remotaEsperaMs = backoffParaTentativas(r->tentativas);
     remotaDesdeMs = agora;
+    filaRemotaGravar();
     break;
   }
+}
+
+static int temAdicaoRemota(int perfil, int destino, const char *imdb) {
+  if (emVoo.ativo && emVoo.perfil == perfil && emVoo.destino == destino &&
+      emVoo.adicionar && salvos_mesmo_titulo(emVoo.id, imdb)) return 1;
+  for (int i = 0; i < nFilaRemota; i++)
+    if (filaRemota[i].perfil == perfil && filaRemota[i].destino == destino &&
+        filaRemota[i].adicionar && salvos_mesmo_titulo(filaRemota[i].id, imdb)) return 1;
+  return 0;
+}
+
+int ilhasalvar_remoto_fila(const CatItem *ci, int entrar) {
+  int perfil, destino;
+  if (!ci || !ci->imdb[0]) return 0;
+  destino = ajustes_fonte_biblioteca();
+  if (destino != AJ_SALVOS_TRAKT && destino != AJ_SALVOS_SIMKL) return 0;
+  if (!provedorAtivo(destino) || !idAceitoRemoto(ci->imdb, destino)) return 0;
+  perfil = perfilAtual();
+  filaRemotaGarantirCarregada();
+  if (!entrar && destino == AJ_SALVOS_SIMKL && !simkl_na_plantowatch(ci->imdb) &&
+      !temAdicaoRemota(perfil, destino, ci->imdb)) return 0;
+  if (!enfileirarRemoto(perfil, ci->imdb, tipoDeItem(ci), destino, entrar, 1)) return 0;
+  filaRemotaGravar();
+  drenarFilaRemota(SDL_GetTicks());
+  return 1;
 }
 
 void ilhasalvar_abrir_sessao(void) {
@@ -598,33 +783,10 @@ typedef struct { CatItem ci; int entrou; } SalvarCtx;
 
 static void gravarLista(const CatItem *ci, int entrar) {
   int perfil = perfilAtual();
-  int destino = ajustes_fonte_biblioteca();
-  int enviadoPelaFila = 0;
   if (!entrar) removerFilaRemota(perfil, ci->imdb);
   salvos_definir(ci, entrar);
   atividade_salvo(ci, entrar);
-  if (entrar && (destino == AJ_SALVOS_TRAKT || destino == AJ_SALVOS_SIMKL)) {
-    filaRemotaGarantirCarregada();
-    if (temPendenciaRemotaPerfil(perfil, destino) && idAceitoRemoto(ci->imdb, destino)) {
-      if (enfileirarRemoto(perfil, ci->imdb, tipoDeItem(ci), destino, 1))
-        filaRemotaGravar();
-      drenarFilaRemota(SDL_GetTicks());
-      enviadoPelaFila = 1;
-    }
-  }
-  if (!enviadoPelaFila) {
-    int ok = 1;
-    if (destino == AJ_SALVOS_TRAKT)
-      ok = trakt_watchlist_tipo(ci->imdb, ci->tipo, entrar);
-    else if (destino == AJ_SALVOS_SIMKL)
-      ok = simkl_lista_tipo(ci->imdb, ci->tipo, entrar);
-    if (!ok && entrar && (destino == AJ_SALVOS_TRAKT || destino == AJ_SALVOS_SIMKL) &&
-        idAceitoRemoto(ci->imdb, destino)) {
-      if (enfileirarRemoto(perfil, ci->imdb, tipoDeItem(ci), destino, 1))
-        filaRemotaGravar();
-      drenarFilaRemota(SDL_GetTicks());
-    }
-  }
+  ilhasalvar_remoto_fila(ci, entrar);
   cat_definir_na_lista_imdb(ci->imdb, entrar);
   if (entrar) {
     if (ajustes_salvos_no_trakt() && trakt_ativo()) cat_marcar_fonte_imdb(ci->imdb, CAT_FONTE_TRAKT);
@@ -693,17 +855,16 @@ static void concluir(int escolha /* AJ_SALVOS_* ou -1 = manter o padrao */) {
       continue;
     }
     if ((destino == AJ_SALVOS_TRAKT || destino == AJ_SALVOS_SIMKL) &&
-        enfileirarRemoto(perfil, lista.v[i].id, lista.v[i].tipo, destino, 1))
+        enfileirarRemoto(perfil, lista.v[i].id, lista.v[i].tipo, destino, 1, 1))
       enfileirados++;
     marcarCatalogoItem(lista.v[i].id, 1, destino);
   }
 
   if (pendente.imdb[0]) {
     salvos_definir(&pendente, pendenteEntrar);
-    atividade_salvo(&pendente, pendenteEntrar);
     if (pendenteEntrar) {
       if (!pendNaFila && (destino == AJ_SALVOS_TRAKT || destino == AJ_SALVOS_SIMKL) &&
-          enfileirarRemoto(perfil, pendId, tipoDeItem(&pendente), destino, 1))
+          enfileirarRemoto(perfil, pendId, tipoDeItem(&pendente), destino, 1, 1))
         enfileirados++;
       marcarCatalogoItem(pendente.imdb, 1, destino);
     } else {
@@ -751,6 +912,7 @@ int ilhasalvar_perguntar(const CatItem *ci, int entrar) {
     if (dados_dir()[0]) {
       pendenteRegistrar(ci);
       salvos_definir(ci, entrar);
+      atividade_salvo(ci, entrar);
     }
     return 1;
   }
@@ -797,6 +959,7 @@ int ilhasalvar_perguntar(const CatItem *ci, int entrar) {
   // seguem para a resposta, e a regravacao local dela nao duplica (salvos.c).
   pendenteRegistrar(ci);
   salvos_definir(ci, entrar);
+  atividade_salvo(ci, entrar);
   printf("[ilhasalvar] primeira vez: pergunta na ilha (%d opcoes)\n", nOpcao);
   return 1;
 }

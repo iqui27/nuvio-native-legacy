@@ -16,6 +16,7 @@
 #include "traktult.h"
 #include "metaep.h"
 #include "simkl.h"
+#include "sha256.h"
 
 extern int simkl_e_a_seguir(const char *) NV_PERFIL_OPCIONAL;
 #include <stdio.h>
@@ -265,6 +266,26 @@ int trakt_operacao_estado(int tipo) {
   if (tipo == TK_OP_LISTA) return estadoLer(&listaEstado);
   if (tipo == TK_OP_HISTORICO) return estadoLer(&historicoEstado);
   return TK_OP_NENHUMA;
+}
+
+int trakt_conta_assinatura(char out[65]) {
+  char copia[128];
+  Sha s;
+  unsigned char dig[32];
+  if (!out) return 0;
+  out[0] = 0;
+  pthread_mutex_lock(&travaCred);
+  snprintf(copia, sizeof copia, "%s", ligado ? token : "");
+  pthread_mutex_unlock(&travaCred);
+  if (!copia[0]) return 0;
+  sha_ini(&s);
+  sha_add(&s, (const unsigned char *)copia, strlen(copia));
+  sha_fim(&s, dig);
+  hex(dig, 32, out);
+  memset(copia, 0, sizeof copia);
+  memset(dig, 0, sizeof dig);
+  memset(&s, 0, sizeof s);
+  return 1;
 }
 
 int trakt_ativo(void) { return ligado; }

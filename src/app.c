@@ -7937,18 +7937,9 @@ static void rotearDetalhe(void) {
       // isto, quem nao tem Trakt vinculado apertava "+" e nao guardava nada.
       if (c) salvos_definir(c, entrar);
       if (c) atividade_salvo(c, entrar);   // ev=salvo para o Social (atividade.h)
-      // O TRAKT SO SE A PESSOA PEDIU. A escolha vem do explicador de primeira
-      // vez e continua em Ajustes › Interface e conta ("Onde o + salva"). O
-      // padrao e ligado, entao para quem ja usava o app nada muda.
-      if (c && c->imdb[0] && ajustes_salvos_no_trakt())
-        trakt_watchlist(c->imdb, entrar);
-      // O SIMKL, pelo mesmo criterio (issue #110). Sem vinculo nao sai nada e o
-      // log diz — a Biblioteca e o painel de Salvos dizem "Vincule o Simkl em
-      // Ajustes" (simkl.h), e o titulo ficou na lista desta TV de qualquer jeito.
-      if (c && c->imdb[0] && ajustes_salvos_no_simkl()) {
-        if (!simkl_ativo()) printf("[simkl] + sem vinculo: so na lista desta TV\n");
-        else simkl_lista_tipo(c->imdb, c->tipo, entrar);
-      }
+      // O provedor remoto passa pela fila duravel da ilha: ela serializa a
+      // escrita com as retomadas, guarda a intencao final e assina a conta.
+      if (c) ilhasalvar_remoto_fila(c, entrar);
       if (c) cat_definir_na_lista(i, entrar);
       // Marca de Origem do servico que recebeu o pedido, para o filtro da
       // Biblioteca ja mostrar o titulo sem esperar o proximo ciclo.

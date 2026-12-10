@@ -13,6 +13,7 @@
 #include "ilhaacao.h"
 #include "sessao.h"
 #include "simkl.h"
+#include "simklauth.h"
 #include "trakt.h"
 #include <assert.h>
 #include <stdio.h>
@@ -180,6 +181,7 @@ int cat_marcar_fonte_imdb(const char *imdb, int fonte) {
 static int ajDest = AJ_SALVOS_LOCAL;
 static int traktAtivo = 1;
 static int simklAtivo = 1;
+static int traktSessaoMortaTeste;
 
 int ajustes_fonte_biblioteca(void) {
   return ajustes_fonte_resolver(ajDest, traktAtivo, simklAtivo);
@@ -188,11 +190,21 @@ void ajustes_definir_salvos_destino(int destino) { ajDest = destino; }
 int ajustes_salvos_no_trakt(void) { return ajustes_fonte_biblioteca() == AJ_SALVOS_TRAKT; }
 int ajustes_salvos_no_simkl(void) { return ajustes_fonte_biblioteca() == AJ_SALVOS_SIMKL; }
 int trakt_ativo(void) { return traktAtivo; }
+int trakt_sessao_e_morta(void) { return traktSessaoMortaTeste; }
 int simkl_ativo(void) { return simklAtivo; }
+int simkl_na_plantowatch(const char *imdb) { (void)imdb; return 1; }
 int sessao_logada(void) { return 1; }
 const char *i18n(const char *s) { return s ? s : ""; }
 void desc_remontar_fileiras(void) {}
-void atividade_salvo(const CatItem *ci, int salvar) { (void)ci; (void)salvar; }
+static char atividadeLog[256][24];
+static int atividadeAdd[256];
+static int nAtividadeLog;
+void atividade_salvo(const CatItem *ci, int salvar) {
+  if (!ci || nAtividadeLog >= 256) return;
+  salvos_id_titulo(ci->imdb, atividadeLog[nAtividadeLog], sizeof atividadeLog[nAtividadeLog]);
+  atividadeAdd[nAtividadeLog] = !!salvar;
+  nAtividadeLog++;
+}
 
 // ------------------------------------------------------------------ ilha stubs
 static int ilhaTemAviso;
@@ -237,6 +249,26 @@ static int traktOpEstado;
 static int simklOpEstado;
 static int traktFalharSync;
 static int simklFalharSync;
+static char traktTokenTest[128];
+static char simklTokenTest[400];
+
+int trakt_conta_assinatura(char out[65]) {
+  Sha s;
+  unsigned char dig[32];
+  if (!traktTokenTest[0]) return 0;
+  sha_ini(&s);
+  sha_add(&s, (const unsigned char *)traktTokenTest, strlen(traktTokenTest));
+  sha_fim(&s, dig);
+  hex(dig, 32, out);
+  memset(dig, 0, sizeof dig);
+  memset(&s, 0, sizeof s);
+  return 1;
+}
+
+unsigned long long simklauth_credencial_copiar(char *dst, size_t tam) {
+  if (dst && tam) snprintf(dst, tam, "%s", simklTokenTest);
+  return 1;
+}
 
 int trakt_operacao_estado(int tipo) { return tipo == 1 ? traktOpEstado : 0; }
 int simkl_lista_estado(void) { return simklOpEstado; }
@@ -304,11 +336,15 @@ static void resetCenario(int perfil) {
   simklAtivo = 1;
   traktSingleFlight = 0;
   simklSingleFlight = 0;
+  traktSessaoMortaTeste = 0;
   fakeTicks = 1000u;
   ilhaTemAviso = 0;
   ilhaChave[0] = 0;
   ilhaModalAberto = 0;
   ilhaModalVisivel = 0;
+  nAtividadeLog = 0;
+  snprintf(traktTokenTest, sizeof traktTokenTest, "trakt-conta-a");
+  snprintf(simklTokenTest, sizeof simklTokenTest, "simkl-conta-a");
   limparEspioes();
   ilhasalvar_abrir_sessao();
   salvos_esquecer();
@@ -959,6 +995,214 @@ static void caso17_desfazer_ou_logout_limpa_fila_persistida(void) {
   puts("caso 17 OK: remocao e logout limpam fila persistida sem reenvio fantasma");
 }
 
+
+static void caso18_social_recebe_todos_os_primeiros_salvos(void) {
+  resetCenario(1);
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[2], 1) == 1);
+
+  ilhasalvar_acao("salvar:onde", 2);
+
+  assert(nAtividadeLog == 3);
+  assert(!strcmp(atividadeLog[0], cat[0].imdb) && atividadeAdd[0] == 1);
+  assert(!strcmp(atividadeLog[1], cat[1].imdb) && atividadeAdd[1] == 1);
+  assert(!strcmp(atividadeLog[2], cat[2].imdb) && atividadeAdd[2] == 1);
+  puts("caso 18 OK: Social registra os tres primeiros salvos, nao so o pendente");
+}
+
+static void caso19_remocao_enquanto_adicao_esta_em_voo(void) {
+  resetCenario(1);
+  traktSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  limparEspioes();
+
+  ilhasalvar_acao("salvar:onde", 2);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb) && traktLog[0].add == 1);
+  assert(traktOpEstado == 1);
+
+  ilhasalvar_executar(&cat[0], 0);
+  assert(!salvos_tem(cat[0].imdb));
+
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  fakeTicks += 150;
+  ilhasalvar_passo(fakeTicks);
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  fakeTicks += 150;
+  ilhasalvar_passo(fakeTicks);
+
+  int temRemocao = 0;
+  for (int i = 0; i < nTraktLog; i++)
+    if (!strcmp(traktLog[i].id, cat[0].imdb) && traktLog[i].add == 0) temRemocao = 1;
+  assert(temRemocao);
+  puts("caso 19 OK: remocao cancela a adicao em voo e vai para o provedor");
+}
+
+static void caso20_troca_de_conta_nao_reprova_fila(void) {
+  resetCenario(1);
+  traktSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  limparEspioes();
+
+  ilhasalvar_acao("salvar:onde", 2);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb));
+  assert(arqTem("salvar-fila-remota.txt"));
+
+  reiniciarApp(1);
+  limparEspioes();
+  snprintf(traktTokenTest, sizeof traktTokenTest, "trakt-conta-b");
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+
+  assert(nTraktLog == 0);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 20 OK: fila assinada nao e reproduzida na conta substituta");
+}
+
+static void caso21_escrita_externa_entra_na_fila_durante_replay(void) {
+  resetCenario(1);
+  traktSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  limparEspioes();
+
+  ilhasalvar_acao("salvar:onde", 2);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb));
+  assert(traktOpEstado == 1);
+
+  salvos_definir(&cat[2], 1);
+  assert(ilhasalvar_remoto_fila(&cat[2], 1) == 1);
+  assert(nTraktLog == 1);   // nao corta a frente da retomada em voo
+
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 2 && !strcmp(traktLog[1].id, cat[1].imdb));
+  assert(traktOpEstado == 1);
+
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 3 && !strcmp(traktLog[2].id, cat[2].imdb));
+  assert(traktLog[2].add == 1);
+  puts("caso 21 OK: escrita da pagina entra na fila atras da retomada");
+}
+
+
+static void caso22_renovacao_legitima_preserva_fila(void) {
+  // 22a: reinicio com a fila persistida; a renovacao comprovada reassina antes
+  // de o provedor novo voltar a drenar.
+  resetCenario(1);
+  traktSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  limparEspioes();
+  ilhasalvar_acao("salvar:onde", 2);
+  assert(nTraktLog == 1 && traktOpEstado == 1);
+  assert(arqTem("salvar-fila-remota.txt"));
+
+  reiniciarApp(1);
+  limparEspioes();
+  assert(ilhasalvar_remoto_reassinar_renovacao(
+           1, AJ_SALVOS_TRAKT, "trakt-conta-a", "trakt-conta-a-renovada") > 0);
+  snprintf(traktTokenTest, sizeof traktTokenTest, "trakt-conta-a-renovada");
+
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb) && traktLog[0].add == 1);
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 2 && !strcmp(traktLog[1].id, cat[1].imdb) && traktLog[1].add == 1);
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+
+  // 22b: a mesma renovacao tambem atualiza a operacao ja em voo, nao so as
+  // linhas ainda paradas no arquivo.
+  resetCenario(1);
+  traktSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  limparEspioes();
+  ilhasalvar_acao("salvar:onde", 2);
+  assert(nTraktLog == 1 && traktOpEstado == 1);
+
+  assert(ilhasalvar_remoto_reassinar_renovacao(
+           1, AJ_SALVOS_TRAKT, "trakt-conta-a", "trakt-conta-a-renovada") > 0);
+  snprintf(traktTokenTest, sizeof traktTokenTest, "trakt-conta-a-renovada");
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 2 && !strcmp(traktLog[1].id, cat[1].imdb) && traktLog[1].add == 1);
+  puts("caso 22 OK: renovacao legitima reassina fila persistida e operacao em voo");
+}
+
+static void caso23_prova_errada_nao_reassina_fila(void) {
+  resetCenario(1);
+  traktSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  limparEspioes();
+  ilhasalvar_acao("salvar:onde", 2);
+  assert(nTraktLog == 1 && traktOpEstado == 1);
+
+  assert(ilhasalvar_remoto_reassinar_renovacao(
+           1, AJ_SALVOS_TRAKT, "nao-e-a-credencial-antiga", "trakt-conta-b") == 0);
+  snprintf(traktTokenTest, sizeof traktTokenTest, "trakt-conta-b");
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+
+  assert(nTraktLog == 1);   // so a adicao antiga ja enviada; nada novo sai na conta incerta
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 23 OK: prova divergente nao reassina nem reprova a fila");
+}
+
+
+static void caso24_sessao_morta_pausa_mas_nao_perde_envios(void) {
+  resetCenario(1);
+  traktSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  limparEspioes();
+  ilhasalvar_acao("salvar:onde", 2);
+  assert(nTraktLog == 1 && traktOpEstado == 1);
+
+  // Um 401 marca a sessao como morta antes da renovacao terminar. A fila nao
+  // pode sair com a credencial recusada, mas tambem nao pode ser descartada.
+  traktSessaoMortaTeste = 1;
+  salvos_definir(&cat[1], 1);
+  assert(ilhasalvar_remoto_fila(&cat[1], 1) == 1);
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  fakeTicks += 1000;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1);
+  assert(arqTem("salvar-fila-remota.txt"));
+
+  assert(ilhasalvar_remoto_reassinar_renovacao(
+           1, AJ_SALVOS_TRAKT, "trakt-conta-a", "trakt-conta-a-renovada") > 0);
+  snprintf(traktTokenTest, sizeof traktTokenTest, "trakt-conta-a-renovada");
+  traktSessaoMortaTeste = 0;
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 2 && !strcmp(traktLog[1].id, cat[1].imdb) && traktLog[1].add == 1);
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 24 OK: sessao morta pausa envios e renovacao retoma sem perda");
+}
+
+
 int main(void) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   caso1_trakt_apos_reinicio();
@@ -978,9 +1222,16 @@ int main(void) {
   caso15_troca_perfil_enquanto_fila_escoa();
   caso16_falha_sincrona_e_id_nao_imdb();
   caso17_desfazer_ou_logout_limpa_fila_persistida();
+  caso18_social_recebe_todos_os_primeiros_salvos();
+  caso19_remocao_enquanto_adicao_esta_em_voo();
+  caso20_troca_de_conta_nao_reprova_fila();
+  caso21_escrita_externa_entra_na_fila_durante_replay();
+  caso22_renovacao_legitima_preserva_fila();
+  caso23_prova_errada_nao_reassina_fila();
+  caso24_sessao_morta_pausa_mas_nao_perde_envios();
   limparArqs();
   ilhasalvar_abrir_sessao();
   salvos_esquecer();
-  puts("PASS: ilhasalvar_retomada (17/17)");
+  puts("PASS: ilhasalvar_retomada (24/24)");
   return 0;
 }

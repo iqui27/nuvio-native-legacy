@@ -61,6 +61,10 @@ int  trakt_cabecalhos(const char **cab, char *aut, size_t nAut,
 int  trakt_cabecalhos_publicos(const char **cab, char *chave, size_t nChave);
 int  trakt_ativo(void);
 int  trakt_aguardando(void);
+// Assinatura da credencial atual, sem expor o token; 0 quando nao ha credencial.
+// Ela identifica o vinculo mesmo durante uma sessao morta em renovacao; quem
+// envia rede deve checar trakt_sessao_e_morta() antes de usar a credencial.
+int  trakt_conta_assinatura(char out[65]);
 // Outros workers (extras) capturam ambas as geracoes antes da rede. Troca do
 // Trakt no mesmo perfil invalida resposta sem limpar provas da conta/local.
 unsigned long long trakt_credencial_geracao(void);

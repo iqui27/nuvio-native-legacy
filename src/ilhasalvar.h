@@ -47,6 +47,12 @@ void ilhasalvar_passo(Uint32 agora);
 // Grava como o "+" do detalhe faz (lista local, Trakt/Simkl conforme Ajustes,
 // marca do catalogo) e anima. E o caminho do salvar adiado.
 void ilhasalvar_executar(const CatItem *ci, int entrar);
+// Enfileira a escrita remota da intencao final; devolve 0 quando nao ha provedor valido.
+int  ilhasalvar_remoto_fila(const CatItem *ci, int entrar);
+// Reassina itens apos renovacao OAuth comprovada; devolve migrados, 0 ou -1 em erro de gravacao.
+int  ilhasalvar_remoto_reassinar_renovacao(int perfil, int destino,
+                                           const char *credencialAntiga,
+                                           const char *credencialNova);
 
 // 1 enquanto a pergunta esta na tela (testes).
 int  ilhasalvar_pergunta_aberta(void);

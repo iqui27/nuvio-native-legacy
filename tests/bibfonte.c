@@ -6,23 +6,29 @@ void bibfonte_repeat(void) {}
 #include "../src/contalib.h"
 #include "../src/agenda.h"
 int test_simkl_write(const char *, const char *, int);
+int test_simkl_na_plantowatch(const char *);
 #define trakt_watchlist_tipo test_trakt_write
 #define simkl_lista_tipo test_simkl_write
+#define simkl_na_plantowatch test_simkl_na_plantowatch
 #include "../src/ilhasalvar.c"
 #undef trakt_watchlist_tipo
 #undef simkl_lista_tipo
+#undef simkl_na_plantowatch
 #include "nvtmp.h"
 #include <assert.h>
 #include <unistd.h>
 
-static int traktWrites, simklWrites, failures;
+static int traktWrites, simklWrites, simklPtw, failures;
 int test_trakt_write(const char *id, const char *type, int add) {
   assert(!strcmp(id, "tt1234567") && !strcmp(type, "series"));
   traktWrites += add ? 1 : -1; return 1;
 }
 int test_simkl_write(const char *id, const char *type, int add) {
   assert(!strcmp(id, "tt1234567") && !strcmp(type, "series"));
-  simklWrites += add ? 1 : -1; return 1;
+  simklWrites += add ? 1 : -1; simklPtw = !!add; return 1;
+}
+int test_simkl_na_plantowatch(const char *id) {
+  assert(!strcmp(id, "tt1234567")); return simklPtw;
 }
 int bibfonte_library_count(void);
 int bibfonte_library_frame(int count, const char *id, const char *expectedBadge);
@@ -154,6 +160,7 @@ int main(int argc, char **argv) {
   // Discovery marks only the first catalog copy with Simkl membership.
   CatItem duplicates[2] = {remote, remote};
   duplicates[0].listaFontes |= 1u << AJ_SALVOS_SIMKL;
+  simklPtw = 1;
   cat_definir_tudo(duplicates, 2, NULL, 0);
   CHECK("duplicate title appears once in Simkl Library", bibfonte_library_count() == 1);
   CHECK("Detail sees Simkl membership on every copy", biblioteca_na_lista(0) && biblioteca_na_lista(1));
