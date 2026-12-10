@@ -331,7 +331,6 @@ static void testePerfilAfinidadeSalvosSpoiler(void) {
 
 static void testeAmtuiEASlotsHome(void) {
   AmigosTitulo at = {0};
-  int c = 0;
 
   // Resenha com spoiler em amigostitulo_ui: OK revela/oculta sem fechar a folha
   SDL_LockMutex(mtx);
@@ -372,33 +371,26 @@ static void testeAmtuiEASlotsHome(void) {
   enviarTeclaAmtui(SDLK_RETURN);
   assert(amtui_aberta() == 0);
 
-  // Slot "+ Adicionar" na fileira da Home (classic style 5 e card styles 0..4)
+  // Estilos M5 (0..2) na fileira da Home (sem card "+ Adicionar")
   socialvis_atualizar();
   assert(!amigosfil_convite());
   {
     int op = ajustes_rapido_op("friendsRowStyleLocal");
     int style;
     assert(op >= 0);
-    // Estilo 0 (Feed)
+    // Estilo 0 (Em alta entre amigos)
     assert(ajustes_amigos_estilo() == 0);
-    {
-      int nc = amigosfil_n_colunas();
-      assert(nc >= 1);
-      amigosfil_ok(nc - 1);
-      assert(amigosfil_pediu_adicionar() == 1);
-      assert(amigosfil_pediu_adicionar() == 0);
-    }
-    // Passa por todos os estilos ate o 5 (Classico)
-    for (style = 1; style <= 5; style++) {
+    assert(amigosfil_n_colunas() >= 1);
+    amigosfil_ok(0);
+    assert(amigosfil_pediu_adicionar() == 0);
+    // Passa pelos demais estilos M5 (1..2)
+    for (style = 1; style <= 2; style++) {
       assert(ajustes_rapido_passo(op, 1));
       assert(ajustes_amigos_estilo() == style);
+      assert(amigosfil_n_colunas() >= 1);
+      amigosfil_ok(0);
+      assert(amigosfil_pediu_adicionar() == 0);
     }
-    assert(amigosfil_n_colunas() == 3); // 2 amigos + "+ Adicionar"
-    c = 2;
-    assert(amigosfil_tecla(SDLK_RIGHT, &c) == 0);
-    amigosfil_ok(2);
-    assert(amigosfil_pediu_adicionar() == 1);
-    assert(amigosfil_pediu_adicionar() == 0);
   }
 }
 
