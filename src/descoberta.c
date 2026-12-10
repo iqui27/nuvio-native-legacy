@@ -9601,11 +9601,11 @@ static char *cinemetaMeta(const char *tipoItem, const char *tt, int *ehFilme) {
 // The IMDb id a title page found for an id from another space (tmdb:/tvdb:), kept so OpenSeek can ask the
 // owner's server by it later (it only knows IMDb ids). Without it, a friend who opened Law & Order from a Nuvio
 // row (tmdb:2734) got "not in the shared library" without the server ever being asked.
-static void imdbLembrar(const char *id, const char *tt) {
+static void imdbLembrar(const char *id, int serie, const char *tt) {
   char base[64], chave[96];
   idbase_copiar(id, base, sizeof base);
   if (!tt || strncmp(tt, "tt", 2) || (strncmp(base, "tmdb:", 5) && strncmp(base, "tvdb:", 5))) return;
-  snprintf(chave, sizeof chave, "imdb-de/%s", base);
+  snprintf(chave, sizeof chave, "imdb-type/%s/%s", serie ? "series" : "movie", base);
   metaCacheGuardar(chave, tt);
 }
 
@@ -9617,7 +9617,7 @@ int desc_imdb_para(const char *id, int serie, char *tt, size_t n) {
   idbase_copiar(id, base, sizeof base);
   if (idbase_e_imdb(base)) { snprintf(tt, n, "%s", base); return 1; }
   if (strncmp(base, "tmdb:", 5) && strncmp(base, "tvdb:", 5)) return 0;
-  snprintf(chave, sizeof chave, "imdb-de/%s", base);
+  snprintf(chave, sizeof chave, "imdb-type/%s/%s", serie ? "series" : "movie", base);
   c = metaCacheObter(chave);
   if (c) {
     if (!strncmp(c, "tt", 2)) snprintf(tt, n, "%s", c);
@@ -9631,7 +9631,7 @@ int desc_imdb_para(const char *id, int serie, char *tt, size_t n) {
     if (c && js_texto_raiz_em(c, NULL, "imdb_id", v, sizeof v) && !strncmp(v, "tt", 2)) snprintf(tt, n, "%s", v);
     free(c);
   }
-  if (tt[0]) imdbLembrar(base, tt);
+  if (tt[0]) imdbLembrar(base, serie, tt);
   return tt[0] != 0;
 }
 
@@ -9838,7 +9838,7 @@ static int metaCatalogoResolver(const CatItem *orig, MetaFontes *mf, int indice)
     if (!armFeito) { armFeito = 1; arm_consultar(id, orig->tipo, &arm); }
     snprintf(mf->tt, sizeof mf->tt, "%s", arm.imdb);
   }
-  if (!ehImdb) imdbLembrar(id, mf->tt);
+  /* imdbLembrar deferred until mf->ehFilme is resolved below. */
   // c) o Cinemeta completa o que faltar (ou e a base, se nenhum addon serviu).
   // #794: com addon preferido, episodios vêm só do addon — sem Cinemeta. Mas a
   // preferencia so dispensa o provedor geral quando um addon respondeu com
@@ -9877,6 +9877,7 @@ static int metaCatalogoResolver(const CatItem *orig, MetaFontes *mf, int indice)
     else if (!strcmp(orig->tipo, "series")) mf->ehFilme = 0;
     else mf->ehFilme = !desc_meta_tem_temporadas(mf->corpo[0]);
   }
+  if (!ehImdb && mf->tt[0]) imdbLembrar(id, !mf->ehFilme, mf->tt);
   // Id do IMDb so com Cinemeta na base nao muda o caminho antigo.
   if (ehImdb && mf->cine[0] && !prefAddon794) return 0;
   return 1;
@@ -11741,54 +11742,70 @@ static int sobIndiceDoTipo(const char *id) {
   return sobTipo[0] ? cat_indice_por_imdb_tipo(id, sobTipo) : cat_indice_por_imdb(id);
 }
 
+static void sobTraduzirTmdb(long tmdbId, const char *tipo, char *id, size_t nId) {
+  // TRADUCAO DE ID NAO E INTEGRACAO (#187), a mesma regra da reserva de arte:
+  // com o ajuste TMDB desligado a chave era "" e toda estrela do Explorar
+  // (o mapa monta com a reserva) morria em "sem imdb" sem pedido nenhum.
+  const char *chave = desc_chave_tmdb()[0] ? desc_chave_tmdb() : desc_chave_tmdb_reserva();
+  char url[200], *corpo;
+  if (!nId) return;
+  id[0] = 0;
+  if (chave && chave[0]) {
+    snprintf(url, sizeof url, "%s/%s/%ld/external_ids?api_key=%s", TMDB,
+             !strcmp(tipo, "series") ? "tv" : "movie", tmdbId, chave);
+    corpo = rede_baixar(url, 15);
+    if (corpo) { js_texto(corpo, NULL, "imdb_id", id, nId); free(corpo); }
+  }
+  // No IMDb mapping: Nuvio still serves the native TMDB id and its videos.
+  if (!idbase_e_imdb(id)) snprintf(id, nId, "tmdb:%ld", tmdbId);
+}
+
+static int sobMetaAceita(const CatItem *it, const char *tipoEsp, const char *reqId, int deTmdb) {
+  if (tipoEsp && tipoEsp[0]) {
+    if (strcmp(it->tipo, tipoEsp)) return 0;
+    if (!it->imdb[0] || !strcmp(it->imdb, reqId)) return 1;
+    return deTmdb && !strncmp(reqId, "tmdb:", 5) && idbase_e_imdb(it->imdb) &&
+           it->imdb[2] && strspn(it->imdb + 2, "0123456789") == strlen(it->imdb + 2);
+  }
+  return 1;
+}
+
 static void *buscarTitulo(void *arg) {
-  char url[200], id[24], *corpo;
+  char id[24], *corpo;
   int achou = -1, passo;
+  const char *tiposPedido[2];
+  int nTipos = sobTipo[0] ? 1 : desc_meta_tipos("", tiposPedido);
   (void)arg;
   if (!descSessaoVincular(sobSessao)) { sobFioVivo = 0; return NULL; }
   snprintf(id, sizeof id, "%s", sobId);
+  if (sobTipo[0]) tiposPedido[0] = sobTipo;
 
   // O credito de um ator chega com o id do TMDB, nao com o do IMDb — o
   // combined_credits nao traz imdb_id. `external_ids` faz a traducao, e e uma
-  // chamada so, feita apenas quando o dono abre o credito.
-  if (sobTmdb > 0) {
-    // TRADUCAO DE ID NAO E INTEGRACAO (#187), a mesma regra da reserva de arte:
-    // com o ajuste TMDB desligado a chave era "" e toda estrela do Explorar
-    // (o mapa monta com a reserva) morria em "sem imdb" sem pedido nenhum.
-    const char *chave = desc_chave_tmdb()[0] ? desc_chave_tmdb() : desc_chave_tmdb_reserva();
-    id[0] = 0;
-    if (chave && chave[0]) {
-      snprintf(url, sizeof url, "%s/%s/%ld/external_ids?api_key=%s", TMDB,
-               !strcmp(sobTipo, "series") ? "tv" : "movie", sobTmdb, chave);
-      corpo = rede_baixar(url, 15);
-      if (corpo) { js_texto(corpo, NULL, "imdb_id", id, sizeof id); free(corpo); }
-    }
-    // No IMDb mapping: Nuvio still serves the native TMDB id and its videos.
-    if (!idbase_e_imdb(id)) snprintf(id, sizeof id, "tmdb:%ld", sobTmdb);
-    // Ja temos? Entao e so abrir.
-    { int j = sobIndiceDoTipo(id);
-      if (j >= 0) { sobIndice = j; sobFioVivo = 0; return NULL; } }
-    // Com a semente, o /meta NAO e esperado aqui: o titulo entra no catalogo
-    // so com o que o clique sabia, a pagina abre, e o buscarEps (disparado na
-    // abertura) busca a ficha uma vez so — e a cache dele evita repetir.
-    if (sobTemSemente) {
-      CatItem s = sobSemente;
-      snprintf(s.imdb, sizeof s.imdb, "%s", id);
-      s.tmdb = sobTmdb;
-      sobIndice = descCatAcrescentar(&s);
-      printf("[desc] sob demanda tmdb %ld -> %s com semente, indice %d\n", sobTmdb, id, sobIndice);
-      fflush(stdout);
-      sobFioVivo = 0;
-      return NULL;
-    }
-  }
-
-  const char *tiposPedido[2];
-  int nTipos = sobTipo[0] ? 1 : desc_meta_tipos("", tiposPedido);
-  if (sobTipo[0]) tiposPedido[0] = sobTipo;
+  // chamada so, feita apenas quando o dono abre o credito. Com tipo incerto
+  // ("anime", vazio), consulta primeiro /tv e so cai para /movie sem temporadas.
   for (passo = 0; passo < nTipos && achou < 0; passo++) {
     const char *tipo = tiposPedido[passo];
     int ultimo = passo == nTipos - 1;
+    if (sobTmdb > 0) {
+      int j;
+      sobTraduzirTmdb(sobTmdb, tipo, id, sizeof id);
+      // Ja temos? Entao e so abrir.
+      j = sobTipo[0] ? sobIndiceDoTipo(id) : cat_indice_por_imdb_tipo(id, tipo);
+      if (j >= 0) { achou = j; break; }
+      // Com a semente, o /meta NAO e esperado aqui: o titulo entra no catalogo
+      // so com o que o clique sabia, a pagina abre, e o buscarEps (disparado na
+      // abertura) busca a ficha uma vez so — e a cache dele evita repetir.
+      if (sobTemSemente) {
+        CatItem s = sobSemente;
+        snprintf(s.imdb, sizeof s.imdb, "%s", id);
+        s.tmdb = sobTmdb;
+        achou = descCatAcrescentar(&s);
+        printf("[desc] sob demanda tmdb %ld -> %s com semente, indice %d\n", sobTmdb, id, achou);
+        fflush(stdout);
+        break;
+      }
+    }
     corpo = metaprov_meta(tipo, id, 20, NULL);   // Nuvio, depois Cinemeta
     if (!corpo) continue;
     // Serie sem temporada nao prova o tipo (o filme cai no passo seguinte).
@@ -11796,12 +11813,8 @@ static void *buscarTitulo(void *arg) {
     if (!ultimo && !desc_meta_tem_temporadas(corpo)) { free(corpo); continue; }
     { const char *m = strstr(corpo, "\"meta\"");
       CatItem it;
-      if (m && deMeta(m, NULL, tipo, &it) &&
-          (!sobTipo[0] || (!strcmp(it.tipo, sobTipo) &&
-                          (!it.imdb[0] || !strcmp(it.imdb, id) ||
-                           (sobTmdb > 0 && !strncmp(id, "tmdb:", 5) &&
-                            idbase_e_imdb(it.imdb) && it.imdb[2] &&
-                            strspn(it.imdb + 2, "0123456789") == strlen(it.imdb + 2)))))) {
+      const char *tipoEsp = sobTmdb > 0 ? tipo : sobTipo;
+      if (m && deMeta(m, NULL, tipo, &it) && sobMetaAceita(&it, tipoEsp, id, sobTmdb > 0)) {
         // O id do proprio pedido manda: o Cinemeta as vezes devolve o campo
         // vazio, e sem ele o titulo entraria no catalogo sem chave e nao
         // poderia ser reaberto nem casar com progresso.
@@ -11817,11 +11830,13 @@ static void *buscarTitulo(void *arg) {
 }
 
 static void pedirTmdb(long tmdbId, const char *tipo, int semente) {
+  const char *norm = "";
   if (tmdbId <= 0 || sobFioVivo) return;
+  if (tipo && (!strcmp(tipo, "tv") || !strcmp(tipo, "series") || !strcmp(tipo, "show"))) norm = "series";
+  else if (tipo && !strcmp(tipo, "movie")) norm = "movie";
   sobTemSemente = semente;
   sobTmdb = tmdbId;
-  snprintf(sobTipo, sizeof sobTipo, "%s", tipo &&
-           (!strcmp(tipo, "tv") || !strcmp(tipo, "series") || !strcmp(tipo, "show")) ? "series" : "movie");
+  snprintf(sobTipo, sizeof sobTipo, "%s", norm);
   sobId[0] = 0;
   sobIndice = -1;
   sobFioVivo = 1;
