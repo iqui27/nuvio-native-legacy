@@ -157,6 +157,7 @@ static void limparEstadoSalvar(void) {
   dados_apagar("salvar-perguntado.txt");
   dados_apagar("salvos-intro.txt");
   dados_apagar("salvar-pendente.txt");
+  dados_apagar("salvar-fila-remota.txt");
   for (int i = 0; i < 2; i++) {
     salvos_definir(&catalogo[i], 0);
     cat_definir_na_lista(i, 0);
@@ -472,7 +473,9 @@ static void pendenciaComLegadoETrocaDePerfil(void) {
   assert(salvos_tem(ci2->imdb) && !salvos_tem(ci->imdb) && salvos_n() == 1);
   assert(salvoNoDisco(ci2->imdb) && !salvoNoDisco(ci->imdb));
   { char *s = dados_ler("salvar-perguntado.txt"); assert(s); free(s); }
-  { char *s = dados_ler("salvar-pendente.txt"); assert(!s); }
+  { char *s = dados_ler("salvar-pendente.txt");
+    assert(s && strstr(s, ci->imdb) && !strstr(s, ci2->imdb));
+    free(s); }
 
   // Perfil 1 preservou ci intacto e sem ci2.
   perfis_definir_ativo(1);

@@ -89,22 +89,40 @@ int dados_apagar(const char *nome) {
 static int arqTem(const char *nome) { return achaArq(nome) >= 0; }
 
 // ------------------------------------------------------------------ catalogo
-#define CAT_N 4
-static CatItem cat[CAT_N];
+#define TEST_CAT_CAP 64
+static CatItem cat[TEST_CAT_CAP];
+static int catN = 4;
+
+static CatItem fazerItem(int num, const char *tipo) {
+  CatItem ci;
+  memset(&ci, 0, sizeof ci);
+  snprintf(ci.imdb, sizeof ci.imdb, "tt9%06d", num);
+  snprintf(ci.tipo, sizeof ci.tipo, "%s", tipo && tipo[0] ? tipo : "movie");
+  snprintf(ci.titulo, sizeof ci.titulo, "Ficticio %d", num);
+  return ci;
+}
+
+static void registrarCatalogo(const CatItem *ci) {
+  if (!ci || !ci->imdb[0]) return;
+  if (cat_indice_por_imdb(ci->imdb) >= 0) return;
+  assert(catN < TEST_CAT_CAP);
+  cat[catN++] = *ci;
+}
 
 static void iniciarCatalogo(void) {
   static const struct {
     const char *imdb;
     const char *tipo;
     const char *titulo;
-  } seed[CAT_N] = {
+  } seed[4] = {
     {"tt2543164", "movie",  "Arrival"},
     {"tt0078748", "series", "Alien"},
     {"tt0133093", "movie",  "Matrix"},
     {"tt0816692", "movie",  "Interstellar"},
   };
   memset(cat, 0, sizeof cat);
-  for (int i = 0; i < CAT_N; i++) {
+  catN = 4;
+  for (int i = 0; i < 4; i++) {
     snprintf(cat[i].imdb, sizeof cat[i].imdb, "%s", seed[i].imdb);
     snprintf(cat[i].tipo, sizeof cat[i].tipo, "%s", seed[i].tipo);
     snprintf(cat[i].titulo, sizeof cat[i].titulo, "%s", seed[i].titulo);
@@ -112,31 +130,31 @@ static void iniciarCatalogo(void) {
 }
 
 static void zerarMarcasCatalogo(void) {
-  for (int i = 0; i < CAT_N; i++) {
+  for (int i = 0; i < catN; i++) {
     cat[i].naLista = 0;
     cat[i].listaFontes = 0;
   }
 }
 
-int cat_n(void) { return CAT_N; }
-const CatItem *cat_item(int i) { return i >= 0 && i < CAT_N ? &cat[i] : NULL; }
+int cat_n(void) { return catN; }
+const CatItem *cat_item(int i) { return i >= 0 && i < catN ? &cat[i] : NULL; }
 
 int cat_indice_por_imdb(const char *imdb) {
   if (!imdb || !imdb[0]) return -1;
-  for (int i = 0; i < CAT_N; i++)
+  for (int i = 0; i < catN; i++)
     if (salvos_mesmo_titulo(cat[i].imdb, imdb)) return i;
   return -1;
 }
 
 void cat_definir_na_lista(int i, int naLista) {
-  if (i < 0 || i >= CAT_N) return;
+  if (i < 0 || i >= catN) return;
   cat[i].naLista = !!naLista;
   if (!naLista) cat[i].listaFontes = 0;
 }
 
 int cat_definir_na_lista_imdb(const char *imdb, int naLista) {
   int mud = 0;
-  for (int i = 0; i < CAT_N; i++) {
+  for (int i = 0; i < catN; i++) {
     if (salvos_mesmo_titulo(cat[i].imdb, imdb)) {
       cat[i].naLista = !!naLista;
       if (!naLista) cat[i].listaFontes = 0;
@@ -148,7 +166,7 @@ int cat_definir_na_lista_imdb(const char *imdb, int naLista) {
 
 int cat_marcar_fonte_imdb(const char *imdb, int fonte) {
   int mud = 0;
-  for (int i = 0; i < CAT_N; i++) {
+  for (int i = 0; i < catN; i++) {
     if (salvos_mesmo_titulo(cat[i].imdb, imdb)) {
       cat[i].naLista = 1;
       cat[i].listaFontes |= 1u << fonte;
@@ -209,22 +227,36 @@ typedef struct {
   int add;
 } RemoteWrite;
 
-static RemoteWrite traktLog[32];
-static RemoteWrite simklLog[32];
+static RemoteWrite traktLog[256];
+static RemoteWrite simklLog[256];
 static int nTraktLog;
 static int nSimklLog;
 static int traktSingleFlight;
 static int simklSingleFlight;
 static int traktOpEstado;
 static int simklOpEstado;
+static int traktFalharSync;
+static int simklFalharSync;
 
 int trakt_operacao_estado(int tipo) { return tipo == 1 ? traktOpEstado : 0; }
 int simkl_lista_estado(void) { return simklOpEstado; }
 
+static int imdbValidoSimklStub(const char *s) {
+  int i;
+  if (!s || s[0] != 't' || s[1] != 't' || !s[2]) return 0;
+  for (i = 2; s[i] && s[i] != ':'; i++) if (s[i] < '0' || s[i] > '9') return 0;
+  return i < 20;
+}
+
 int trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar) {
-  if (!traktAtivo || !imdb || !imdb[0]) return 0;
+  if (!traktAtivo || !imdb || imdb[0] != 't') return 0;
   if (traktSingleFlight && traktOpEstado == 1) return 0;
-  assert(nTraktLog < 32);
+  if (traktFalharSync > 0) {
+    traktFalharSync--;
+    traktOpEstado = 3;
+    return 0;
+  }
+  assert(nTraktLog < 256);
   salvos_id_titulo(imdb, traktLog[nTraktLog].id, sizeof traktLog[nTraktLog].id);
   snprintf(traktLog[nTraktLog].tipo, sizeof traktLog[nTraktLog].tipo, "%s",
            tipo && tipo[0] ? tipo : "movie");
@@ -235,9 +267,17 @@ int trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar) {
 }
 
 int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar) {
-  if (!simklAtivo || !imdb || !imdb[0]) return 0;
+  if (!simklAtivo || !imdbValidoSimklStub(imdb)) {
+    simklOpEstado = SMK_OP_FALHA;
+    return 0;
+  }
   if (simklSingleFlight && simklOpEstado == SMK_OP_PENDENTE) return 0;
-  assert(nSimklLog < 32);
+  if (simklFalharSync > 0) {
+    simklFalharSync--;
+    simklOpEstado = SMK_OP_FALHA;
+    return 0;
+  }
+  assert(nSimklLog < 256);
   salvos_id_titulo(imdb, simklLog[nSimklLog].id, sizeof simklLog[nSimklLog].id);
   snprintf(simklLog[nSimklLog].tipo, sizeof simklLog[nSimklLog].tipo, "%s",
            tipo && tipo[0] ? tipo : "movie");
@@ -252,6 +292,8 @@ static void limparEspioes(void) {
   nTraktLog = nSimklLog = 0;
   traktOpEstado = 0;
   simklOpEstado = SMK_OP_NENHUMA;
+  traktFalharSync = 0;
+  simklFalharSync = 0;
 }
 
 static void resetCenario(int perfil) {
@@ -300,8 +342,8 @@ static void trocarPerfil(int novoPerfil) {
 }
 
 static int uniaoTem(const char *imdb) {
-  SalvosEntrada ent[16];
-  int n = salvos_uniao(ent, 16);
+  SalvosEntrada ent[64];
+  int n = salvos_uniao(ent, 64);
   for (int i = 0; i < n; i++) {
     if (ent[i].local >= 0) {
       const SalvoItem *si = salvos_item(ent[i].local);
@@ -542,6 +584,381 @@ static void caso10_marcador_legado(void) {
   puts("caso 10 OK: marcador legado 1\\n compatibilizado sem fantasma");
 }
 
+static void caso11_acima_do_limite_antigo_e_perfis(void) {
+  resetCenario(1);
+  CatItem p1[25], p2[6];
+  for (int i = 0; i < 24; i++) {
+    p1[i] = fazerItem(i + 1, (i % 2) ? "series" : "movie");
+    registrarCatalogo(&p1[i]);
+    assert(ilhasalvar_perguntar(&p1[i], 1) == 1);
+    if (i == 11) reiniciarApp(1);
+  }
+
+  trocarPerfil(2);
+  limparEspioes();
+  for (int i = 0; i < 6; i++) {
+    p2[i] = fazerItem(101 + i, (i % 2) ? "movie" : "series");
+    registrarCatalogo(&p2[i]);
+    assert(ilhasalvar_perguntar(&p2[i], 1) == 1);
+  }
+  assert(ilhasalvar_pergunta_aberta());
+  ilhasalvar_acao("salvar:onde", 2); // Trakt no Perfil 2
+
+  assert(nTraktLog == 6 && nSimklLog == 0);
+  for (int i = 0; i < 6; i++) {
+    assert(!strcmp(traktLog[i].id, p2[i].imdb));
+    assert(uniaoTem(p2[i].imdb));
+  }
+  assert(!arqTem("salvar-fila-remota.txt"));
+  // Pendencias do Perfil 1 nao podem ter sido apagadas pela resposta do Perfil 2.
+  assert(arqTem("salvar-pendente.txt"));
+  {
+    char *pend = dados_ler("salvar-pendente.txt");
+    assert(pend);
+    for (int i = 0; i < 24; i++) assert(strstr(pend, p1[i].imdb) != NULL);
+    for (int i = 0; i < 6; i++) assert(strstr(pend, p2[i].imdb) == NULL);
+    free(pend);
+  }
+
+  // Perfil 1 retorna, salva o 25o item e a pergunta ainda deve abrir para ele.
+  trocarPerfil(1);
+  limparEspioes();
+  simklSingleFlight = 1;
+  p1[24] = fazerItem(25, "series");
+  registrarCatalogo(&p1[24]);
+  assert(ilhasalvar_perguntar(&p1[24], 1) == 1);
+  assert(ilhasalvar_pergunta_aberta());
+  ilhasalvar_acao("salvar:onde", 3); // Simkl no Perfil 1
+
+  assert(nSimklLog == 1 && nTraktLog == 0);
+  for (int step = 0; step < 30 && nSimklLog < 25; step++) {
+    simklOpEstado = SMK_OP_CONFIRMADA;
+    fakeTicks += 16;
+    ilhasalvar_passo(fakeTicks);
+  }
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+
+  assert(nTraktLog == 0 && nSimklLog == 25);
+  for (int i = 0; i < 25; i++) {
+    assert(!strcmp(simklLog[i].id, p1[i].imdb));
+    assert(!strcmp(simklLog[i].tipo, p1[i].tipo));
+    assert(simklLog[i].add == 1);
+    assert(uniaoTem(p1[i].imdb));
+  }
+  assert(!arqTem("salvar-pendente.txt") && !arqTem("salvar-fila-remota.txt"));
+  puts("caso 11 OK: >16 pendencias entre dois perfis preservam e drenam 25 + 6 itens");
+}
+
+static void caso12_falha_envio_assincrono_e_recuperacao(void) {
+  resetCenario(1);
+  traktSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  reiniciarApp(1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[2], 1) == 1);
+  limparEspioes();
+
+  ilhasalvar_acao("salvar:onde", 2); // Trakt
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, "tt2543164"));
+  assert(arqTem("salvar-fila-remota.txt"));
+
+  // Envio assincrono de A falha: precisa permanecer no disco e esperar 200 ms.
+  traktOpEstado = 3;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1);
+  assert(arqTem("salvar-fila-remota.txt"));
+
+  fakeTicks += 100;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1);
+
+  fakeTicks += 110;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 2 && !strcmp(traktLog[1].id, "tt2543164") && traktOpEstado == 1);
+
+  // Confirma A, depois B, depois C.
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 3 && !strcmp(traktLog[2].id, "tt0078748"));
+
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 4 && !strcmp(traktLog[3].id, "tt0133093"));
+
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  for (int i = 0; i < 3; i++) {
+    assert((cat[i].listaFontes & (1u << AJ_SALVOS_TRAKT)) != 0);
+    assert(uniaoTem(cat[i].imdb));
+  }
+  puts("caso 12 OK: falha assincrona retem A no disco, aguarda backoff e drena A/B/C");
+}
+
+static void caso13_falha_persistente_nao_bloqueia_proximo_e_retoma_reinicio(void) {
+  resetCenario(1);
+  simklSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  limparEspioes();
+
+  ilhasalvar_acao("salvar:onde", 3); // Simkl: A sai (#1)
+  assert(nSimklLog == 1 && !strcmp(simklLog[0].id, "tt2543164"));
+
+  const Uint32 backoffs[5] = {200u, 400u, 800u, 1600u, 3200u};
+  for (int tent = 0; tent < 5; tent++) {
+    simklOpEstado = SMK_OP_FALHA;
+    fakeTicks += 16;
+    ilhasalvar_passo(fakeTicks);
+    assert(arqTem("salvar-fila-remota.txt"));
+    int logsAntes = nSimklLog;
+    fakeTicks += backoffs[tent] / 2u;
+    ilhasalvar_passo(fakeTicks);
+    assert(nSimklLog == logsAntes);
+    fakeTicks += backoffs[tent] / 2u + 5u;
+    ilhasalvar_passo(fakeTicks);
+    if (tent < 4) {
+      assert(nSimklLog == logsAntes + 1);
+      assert(!strcmp(simklLog[nSimklLog - 1].id, "tt2543164"));
+    } else {
+      // Apos 5 falhas na sessao, A fica salvo para o proximo arranque e B avanca.
+      assert(nSimklLog == logsAntes + 1);
+      assert(!strcmp(simklLog[nSimklLog - 1].id, "tt0078748"));
+    }
+  }
+
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 6); // Nao retenta A na mesma sessao.
+  assert(uniaoTem(cat[1].imdb));
+  {
+    char *q = dados_ler("salvar-fila-remota.txt");
+    assert(q && strstr(q, cat[0].imdb) != NULL && strstr(q, cat[1].imdb) == NULL);
+    free(q);
+  }
+
+  // Ao reiniciar o app, A volta a tentar automaticamente no primeiro passo.
+  reiniciarApp(1);
+  limparEspioes();
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nSimklLog == 1 && !strcmp(simklLog[0].id, "tt2543164"));
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert((cat[0].listaFontes & (1u << AJ_SALVOS_SIMKL)) != 0);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 13 OK: 5 falhas em A nao travam B e retomam A apos reinicio");
+}
+
+static void caso14_fechar_app_enquanto_fila_escoa(void) {
+  resetCenario(1);
+  traktSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  reiniciarApp(1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[2], 1) == 1);
+  reiniciarApp(1);
+  limparEspioes();
+
+  assert(ilhasalvar_perguntar(&cat[3], 1) == 1);
+  ilhasalvar_acao("salvar:onde", 2); // Trakt: A sai em voo (#1)
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb) && traktOpEstado == 1);
+
+  // Fecha app com A ainda em voo: fila inteira precisa reiniciar do item A.
+  reiniciarApp(1);
+  limparEspioes();
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb));
+
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 2 && !strcmp(traktLog[1].id, cat[1].imdb));
+
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 3 && !strcmp(traktLog[2].id, cat[2].imdb) && traktOpEstado == 1);
+  assert(uniaoTem(cat[0].imdb) && uniaoTem(cat[1].imdb));
+  {
+    char *q = dados_ler("salvar-fila-remota.txt");
+    assert(q && !strstr(q, cat[0].imdb) && !strstr(q, cat[1].imdb) &&
+           strstr(q, cat[2].imdb) && strstr(q, cat[3].imdb));
+    free(q);
+  }
+
+  // Novo fechamento com C em voo; reabre com traktAtivo ainda 0 no arranque.
+  reiniciarApp(1);
+  limparEspioes();
+  traktAtivo = 0;
+  for (int i = 0; i < 5; i++) {
+    fakeTicks += 100;
+    ilhasalvar_passo(fakeTicks);
+    assert(nTraktLog == 0);
+    assert(arqTem("salvar-fila-remota.txt"));
+  }
+
+  traktAtivo = 1;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[2].imdb));
+
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 2 && !strcmp(traktLog[1].id, cat[3].imdb));
+
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  assert((cat[2].listaFontes & (1u << AJ_SALVOS_TRAKT)) != 0);
+  assert((cat[3].listaFontes & (1u << AJ_SALVOS_TRAKT)) != 0);
+  assert(uniaoTem(cat[2].imdb) && uniaoTem(cat[3].imdb));
+  for (int i = 0; i < 4; i++) assert(salvos_tem(cat[i].imdb));
+  puts("caso 14 OK: fechamento/reabertura no meio da fila retoma exatamente o que faltou");
+}
+
+static void caso15_troca_perfil_enquanto_fila_escoa(void) {
+  resetCenario(1);
+  traktSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[2], 1) == 1);
+  limparEspioes();
+
+  ilhasalvar_acao("salvar:onde", 2); // Trakt: Perfil 1 inicia A em voo
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb));
+
+  // Troca para Perfil 2 enquanto fila do Perfil 1 ainda escoa.
+  trocarPerfil(2);
+  limparEspioes();
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 0);
+
+  // Perfil 2 remover A nao pode cancelar nem apagar A do Perfil 1.
+  assert(!ilhasalvar_perguntar(&cat[0], 0));
+  assert(arqTem("salvar-fila-remota.txt"));
+
+  trocarPerfil(1);
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb));
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 2 && !strcmp(traktLog[1].id, cat[1].imdb));
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 3 && !strcmp(traktLog[2].id, cat[2].imdb));
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 15 OK: troca de perfil pausa fila do perfil 1 sem perder nem vazar ao perfil 2");
+}
+
+static void caso16_falha_sincrona_e_id_nao_imdb(void) {
+  // (a) Falha sincrona 2x em A retenta apos backoff e confirma na 3a tentativa.
+  resetCenario(1);
+  traktSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  limparEspioes();
+  traktFalharSync = 2;
+
+  ilhasalvar_acao("salvar:onde", 2);
+  assert(nTraktLog == 0 && arqTem("salvar-fila-remota.txt"));
+
+  fakeTicks += 205;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 0 && arqTem("salvar-fila-remota.txt"));
+
+  fakeTicks += 405;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb));
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+
+  // (b) tmdb:555 fica salvo localmente sem travar Simkl para tt0078748.
+  resetCenario(1);
+  simklSingleFlight = 1;
+  CatItem tmdb;
+  memset(&tmdb, 0, sizeof tmdb);
+  snprintf(tmdb.imdb, sizeof tmdb.imdb, "tmdb:555");
+  snprintf(tmdb.tipo, sizeof tmdb.tipo, "movie");
+  snprintf(tmdb.titulo, sizeof tmdb.titulo, "Tmdb Local Only");
+  registrarCatalogo(&tmdb);
+
+  assert(ilhasalvar_perguntar(&tmdb, 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  limparEspioes();
+  ilhasalvar_acao("salvar:onde", 3); // Simkl
+
+  assert(salvos_tem("tmdb:555") && salvos_tem(cat[1].imdb));
+  assert(nSimklLog == 1 && !strcmp(simklLog[0].id, cat[1].imdb));
+  simklOpEstado = SMK_OP_CONFIRMADA;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 16 OK: falha sincrona recupera e ID tmdb:555 nao trava fila Simkl");
+}
+
+static void caso17_desfazer_ou_logout_limpa_fila_persistida(void) {
+  // (a) Remover B enquanto fila escoa evita reenvio de B mesmo apos reiniciar.
+  resetCenario(1);
+  traktSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  limparEspioes();
+
+  ilhasalvar_acao("salvar:onde", 2);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb));
+  assert(!ilhasalvar_perguntar(&cat[1], 0));
+  salvos_definir(&cat[1], 0);
+  assert(!salvos_tem(cat[1].imdb));
+
+  reiniciarApp(1);
+  limparEspioes();
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb));
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1 && !arqTem("salvar-fila-remota.txt"));
+
+  // (b) Logout (salvos_esquecer) limpa entradas orfas em salvar-fila-remota.txt.
+  resetCenario(1);
+  traktSingleFlight = 1;
+  assert(ilhasalvar_perguntar(&cat[0], 1) == 1);
+  assert(ilhasalvar_perguntar(&cat[1], 1) == 1);
+  limparEspioes();
+  ilhasalvar_acao("salvar:onde", 2);
+  assert(arqTem("salvar-fila-remota.txt"));
+
+  salvos_esquecer();
+  reiniciarApp(1);
+  limparEspioes();
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 0 && nSimklLog == 0);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 17 OK: remocao e logout limpam fila persistida sem reenvio fantasma");
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   caso1_trakt_apos_reinicio();
@@ -554,8 +971,16 @@ int main(void) {
   caso8_desfazer_cancela_fila_remota();
   caso9_multiplos_reinicios_single_flight();
   caso10_marcador_legado();
+  caso11_acima_do_limite_antigo_e_perfis();
+  caso12_falha_envio_assincrono_e_recuperacao();
+  caso13_falha_persistente_nao_bloqueia_proximo_e_retoma_reinicio();
+  caso14_fechar_app_enquanto_fila_escoa();
+  caso15_troca_perfil_enquanto_fila_escoa();
+  caso16_falha_sincrona_e_id_nao_imdb();
+  caso17_desfazer_ou_logout_limpa_fila_persistida();
   limparArqs();
+  ilhasalvar_abrir_sessao();
   salvos_esquecer();
-  puts("PASS: ilhasalvar_retomada (10/10)");
+  puts("PASS: ilhasalvar_retomada (17/17)");
   return 0;
 }
