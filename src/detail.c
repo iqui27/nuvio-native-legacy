@@ -2969,7 +2969,13 @@ static int notaEpVisivel(const CatEp *ep) {
   // A reserva tambem respeita a preferencia: com as notas de episodio
   // desligadas nas duas fontes o cartao nao mostra nota vinda de lado nenhum —
   // sem a trava, desligar a opcao nao tirava a nota da tela.
-  if (!ajustes_nota_episodio(EX_IMDB) && !ajustes_nota_episodio(EX_TMDB)) return 0;
+  // A trava cobre as TRES fontes: a reserva do extras e Trakt (endpoint
+  // seasons do api.trakt.tv), e na configuracao "seguir a linha do titulo" com
+  // so Trakt ligada IMDb/TMDB ficam desligadas — sem o EX_TRAKT aqui a reserva
+  // morria junto e as notas de episodio sumiam da tela (revisao da ponta
+  // 4e7c4b809).
+  if (!ajustes_nota_episodio(EX_IMDB) && !ajustes_nota_episodio(EX_TMDB) &&
+      !ajustes_nota_episodio(EX_TRAKT)) return 0;
   int et = notasExtraTemp(ep->temporada);
   if (et >= 0) for (int k = 0; k < extras_n_eps(et); k++)
     if (extras_ep_numero(et, k) == ep->episodio) return extras_ep_nota(et, k);
@@ -2986,7 +2992,8 @@ static int rolagemTemNotasEp(void) {
     if (ep && ep->temporada==t && ((ep->nota && ajustes_nota_episodio(EX_TMDB)) ||
         (ep->notaImdb && ajustes_nota_episodio(EX_IMDB)))) return 1;
   }
-  if (!ajustes_nota_episodio(EX_IMDB) && !ajustes_nota_episodio(EX_TMDB)) return 0;
+  if (!ajustes_nota_episodio(EX_IMDB) && !ajustes_nota_episodio(EX_TMDB) &&
+      !ajustes_nota_episodio(EX_TRAKT)) return 0;
   int fonte = notasExtraTemp(t);
   for (int i=0; fonte>=0 && i<extras_n_eps(fonte); i++) if (extras_ep_nota(fonte,i)>0) return 1;
   return 0;

@@ -26,10 +26,11 @@ static float rolagemTempDeslPara(float x0, float x1, float dest) {
 #include "../src/detail.c"
 
 // Preferencia de nota de episodio controlada pelos testes: um global por fonte.
-static int notaEpImdb = 1, notaEpTmdb = 1;
+static int notaEpImdb = 1, notaEpTmdb = 1, notaEpTrakt = 0;
 int ajustesNotaEpFixture(int fonte) {
   if (fonte == EX_IMDB) return notaEpImdb;
   if (fonte == EX_TMDB) return notaEpTmdb;
+  if (fonte == EX_TRAKT) return notaEpTrakt;
   return 0;
 }
 
@@ -588,6 +589,39 @@ int main(void) {
              nProgVazio == 0 && pulouVazia;
     printf("%s: R3 progresso navegavel com episodios e pulado sem episodios visiveis\n", r3 ? "PASS" : "FAIL");
     falhas += !r3;
+  }
+
+  // ---- R5: a reserva Trakt sobrevive na configuracao so-Trakt (revisao da
+  // ponta 4e7c4b809 — a trava das duas fontes matava a reserva junto) ----
+  {
+    serieCom(1);
+    CatEp epT[2] = {{0}};
+    epT[0].temporada = 1; epT[0].episodio = 1; // sem notas no catalogo — so a reserva
+    epT[1].temporada = 1; epT[1].episodio = 2;
+    cat_definir_episodios(0, epT, 2);
+    temporada = 0; xtAtivo = 1; // extras: E1=70 E2=90 (notas Trakt)
+
+    // follow-title so-Trakt: IMDb e TMDB desligadas, Trakt ligada — a reserva
+    // TEM que aparecer (sao notas Trakt, a fonte ligada)
+    notaEpImdb = 0; notaEpTmdb = 0; notaEpTrakt = 1;
+    int traktReserva = notaEpVisivel(&epT[0]) == 70 && notaEpVisivel(&epT[1]) == 90;
+    int traktTemNotas = rolagemTemNotasEp() == 1;
+
+    // tudo desligado: nem reserva — o vazamento original do F8 continua fechado
+    notaEpTrakt = 0;
+    int tudoOffZero = notaEpVisivel(&epT[0]) == 0 && rolagemTemNotasEp() == 0;
+
+    // so IMDb ligada sem nota no catalogo: a reserva continua valendo como antes
+    notaEpImdb = 1;
+    int imdbReserva = notaEpVisivel(&epT[0]) == 70;
+    notaEpImdb = 1; notaEpTmdb = 1; notaEpTrakt = 0;
+
+    printf("SONDA-R5 traktReserva=%d traktTemNotas=%d tudoOffZero=%d imdbReserva=%d\n",
+           traktReserva, traktTemNotas, tudoOffZero, imdbReserva);
+    int r5 = traktReserva && traktTemNotas && tudoOffZero && imdbReserva;
+    printf("%s: R5 reserva Trakt respeita a preferencia por fonte (so-Trakt visivel, tudo-off oculto)\n",
+           r5 ? "PASS" : "FAIL");
+    falhas += !r5;
   }
 
   printf(falhas ? "RESULT: FAIL (%d)\n" : "RESULT: PASS\n", falhas);
