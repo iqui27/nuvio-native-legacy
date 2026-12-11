@@ -36,8 +36,11 @@ char *dados_ler(const char *nome) {
   b = malloc((size_t)n + 1); fread(b, 1, (size_t)n, f); b[n] = 0; fclose(f);
   return b;
 }
+static int falharDel, falharPendDepoisDaPrimeira, pendGravacoes;
 int dados_gravar(const char *nome, const char *conteudo) {
   char c[512]; FILE *f;
+  if (falharDel && !strncmp(nome, "diario-del", 10)) return 0;
+  if (!strncmp(nome, "diario-pend", 11) && falharPendDepoisDaPrimeira && pendGravacoes++ > 0) return 0;
   if (atomic_load(&slowWrites)) {
     assert(!pthread_equal(pthread_self(), renderThread));
     atomic_store(&workerWrite, 1);
@@ -173,6 +176,68 @@ int main(void) {
   assert(diario_avaliar(0, "tt5555", 'm', 6));
   assert(diario_titulo(0, "tt5555", &t) && t.vezes == 1 && t.nota10 == 6);
   assert(diario_apagar(0, "tt5555", 0, 0, 0));
+
+  // 5b. Achado 0005 — mudanca de data recusada NAO pode reaparecer no replay.
+  // Ocorrencia com tombstone na data original: voltar para ela com a gravacao
+  // do arquivo de deletados falhando faz a aplicacao falhar DEPOIS do journal
+  // gravado. O contrato: recusa real (0) e o replay nao ressuscita a edicao.
+  { long long A2 = T0 + 70000, B2 = T0 + 80000;
+    DiarioEntrada x5 = ent("tt0005", 'p', A2); x5.temporada = 1; x5.episodio = 1;
+    assert(diario_adicionar(0, &x5) == 1);
+    assert(diario_apagar(0, "tt0005", 1, 1, A2) == 1);
+    DiarioEntrada y5 = ent("tt0005", 'p', B2); y5.temporada = 1; y5.episodio = 1;
+    assert(diario_adicionar(0, &y5) == 1);
+    falharDel = 1;
+    int r5 = diario_definir_data(0, "tt0005", 1, 1, B2, A2);
+    falharDel = 0;
+    assert(r5 == 0);   // cancelamento conseguiu: recusa limpa e real
+    long long q5 = -1;
+    assert(diario_episodio(0, "tt0005", 1, 1, &q5) == 1 && q5 == B2);   // visivel: ainda B
+    for (int rp = 0; rp < 20; rp++) { diario_relogio_teste += 3600; diario_passo(); }
+    q5 = -1;
+    assert(diario_episodio(0, "tt0005", 1, 1, &q5) == 1 && q5 == B2);   // depois do replay: continua B
+
+    // 5c. Falha tambem no cancelamento (journal nao regrava): a edicao e
+    // duravel mas nao aplicada — nem recusa (0) nem fato consumado (1);
+    // o contrato visivel e 2 (pendente), data antiga antes do replay,
+    // data nova depois que o replay aplica.
+    long long A3 = T0 + 90000, B3 = T0 + 99999;
+    DiarioEntrada x6 = ent("tt0006", 'p', A3); x6.temporada = 1; x6.episodio = 1;
+    assert(diario_adicionar(0, &x6) == 1);
+    assert(diario_apagar(0, "tt0006", 1, 1, A3) == 1);
+    DiarioEntrada y6 = ent("tt0006", 'p', B3); y6.temporada = 1; y6.episodio = 1;
+    assert(diario_adicionar(0, &y6) == 1);
+    falharDel = 1; falharPendDepoisDaPrimeira = 1; pendGravacoes = 0;
+    int r6 = diario_definir_data(0, "tt0006", 1, 1, B3, A3);
+    falharDel = 0; falharPendDepoisDaPrimeira = 0;
+    assert(r6 == 2);   // pendente duravel — nem recusa nem alteracao consumada
+    long long q6 = -1;
+    assert(diario_episodio(0, "tt0006", 1, 1, &q6) == 1 && q6 == B3);   // visivel: ainda a antiga
+    for (int rp = 0; rp < 20; rp++) { diario_relogio_teste += 3600; diario_passo(); }
+    q6 = -1;
+    assert(diario_episodio(0, "tt0006", 1, 1, &q6) == 1 && q6 == A3);   // replay aplica o que era duravel
+  }
+
+  // 5d. Pendencia anterior valida do MESMO episodio nao e apagada pelo
+  // cancelamento exato: uma nota pendente em data distinta sobrevive a uma
+  // mudanca de data recusada do mesmo episodio.
+  { long long A4 = T0 + 110000, B4 = T0 + 120000;
+    DiarioEntrada x7 = ent("tt0007", 'p', A4); x7.temporada = 1; x7.episodio = 1;
+    assert(diario_adicionar(0, &x7) == 1);
+    assert(diario_apagar(0, "tt0007", 1, 1, A4) == 1);
+    DiarioEntrada y7 = ent("tt0007", 'p', B4); y7.temporada = 1; y7.episodio = 1;
+    assert(diario_adicionar(0, &y7) == 1);
+    assert(diario_definir_nota(0, "tt0007", 1, 1, B4, 8) == 1);   // pendencia valida (nota)
+    falharDel = 1;
+    int r7 = diario_definir_data(0, "tt0007", 1, 1, B4, A4);
+    falharDel = 0;
+    assert(r7 == 0);
+    long long q7 = -1;
+    assert(diario_episodio(0, "tt0007", 1, 1, &q7) == 1 && q7 == B4);
+    DiarioEntrada v7[4];
+    assert(diario_por_titulo(0, "tt0007", v7, 4) >= 1);
+    assert(v7[0].nota10 == 8);   // a nota anterior sobreviveu ao cancelamento
+  }
 
   // 6. Sono PARCIAL nao conta como vez nem como episodio.
   e = ent("tt0900:3:1", 'p', T0 + 20000); e.flags = DIARIO_F_PARCIAL | DIARIO_F_DORMIU_SUS; e.dormiuSeg = 1500;

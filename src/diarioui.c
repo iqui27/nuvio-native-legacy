@@ -694,6 +694,12 @@ static void sincronizarFolhaEntrada(void) {
   }
 }
 
+static void avisarPendenteFolha(void) {
+  // Edicao duravel no journal mas ainda nao aplicada: nem recusa nem fato
+  // consumado — o replay aplica e o recarregar do ouvinte atualiza a tela.
+  ilha_avisar("diario:pendente", ILHA_INFO, "aj_refresh-cw", i18n("Na fila"), 3000u, 0);
+}
+
 static void avisarRecusaFolha(int apagar) {
   ilha_avisar("diario:recusa", ILHA_ERRO, "aj_triangle-alert",
               i18n(apagar ? "Não foi possível apagar"
@@ -704,8 +710,10 @@ static void avisarRecusaFolha(int apagar) {
 static void definirNotaEntrada(int nota10) {
   if (nota10 < 0) nota10 = 0;
   if (nota10 > 10) nota10 = 10;
-  if (diario_definir_nota(0, S.folhaEnt.id, S.folhaEnt.temporada,
-                          S.folhaEnt.episodio, S.folhaEnt.quando, nota10)) {
+  { int rNota = diario_definir_nota(0, S.folhaEnt.id, S.folhaEnt.temporada,
+                          S.folhaEnt.episodio, S.folhaEnt.quando, nota10);
+  if (rNota == 2) { avisarPendenteFolha(); return; }
+  if (rNota == 1) {
     char idNota[64];
     int ehEp = S.folhaEnt.tipo == DIARIO_SERIE && S.folhaEnt.episodio > 0;
     S.folhaEnt.nota10 = (unsigned char)nota10;
@@ -719,33 +727,37 @@ static void definirNotaEntrada(int nota10) {
     sincronizarFolhaEntrada();
   } else {
     avisarRecusaFolha(0);
-  }
+  } }
 }
 
 static void alternarCoracaoEntrada(void) {
   unsigned tem = (S.folhaEnt.flags & DIARIO_F_CORACAO) != 0;
-  if (diario_definir_flags(0, S.folhaEnt.id, S.folhaEnt.temporada,
+  { int rCor = diario_definir_flags(0, S.folhaEnt.id, S.folhaEnt.temporada,
                            S.folhaEnt.episodio, S.folhaEnt.quando,
                            tem ? 0u : DIARIO_F_CORACAO,
-                           tem ? DIARIO_F_CORACAO : 0u)) {
+                           tem ? DIARIO_F_CORACAO : 0u);
+  if (rCor == 2) { avisarPendenteFolha(); return; }
+  if (rCor == 1) {
     recarregar(1);
     sincronizarFolhaEntrada();
   } else {
     avisarRecusaFolha(0);
-  }
+  } }
 }
 
 static void alternarTagEntrada(int tagIdx) {
   unsigned novas = alternarTagComLimite(S.folhaEnt.tags, tagIdx, TAG_LIMITE);
   if (novas == (unsigned)S.folhaEnt.tags) return;
-  if (diario_definir_tags(0, S.folhaEnt.id, S.folhaEnt.temporada,
-                          S.folhaEnt.episodio, S.folhaEnt.quando, novas)) {
+  { int rTag = diario_definir_tags(0, S.folhaEnt.id, S.folhaEnt.temporada,
+                          S.folhaEnt.episodio, S.folhaEnt.quando, novas);
+  if (rTag == 2) { avisarPendenteFolha(); return; }
+  if (rTag == 1) {
     S.folhaEnt.tags = (unsigned short)novas;
     recarregar(1);
     sincronizarFolhaEntrada();
   } else {
     avisarRecusaFolha(0);
-  }
+  } }
 }
 
 static int podeMudarDataMais(const DiarioEntrada *e) {
@@ -757,11 +769,13 @@ static void mudarDataEntrada(int deltaDias) {
   int aNovo, mNovo, i;
   if (deltaDias > 0 && !podeMudarDataMais(&S.folhaEnt)) return;
   if (novo <= 0) return;
-  if (!diario_definir_data(0, S.folhaEnt.id, S.folhaEnt.temporada,
-                           S.folhaEnt.episodio, S.folhaEnt.quando, novo)) {
+  { int rData = diario_definir_data(0, S.folhaEnt.id, S.folhaEnt.temporada,
+                           S.folhaEnt.episodio, S.folhaEnt.quando, novo);
+  if (rData == 2) { avisarPendenteFolha(); return; }
+  if (!rData) {
     avisarRecusaFolha(0);
     return;
-  }
+  } }
   S.folhaEnt.quando = novo;
   S.folhaEnt.flags &= (unsigned short)~DIARIO_F_DATA_APROX;
   dataDeEpoch(novo, &aNovo, &mNovo, NULL);
@@ -779,11 +793,13 @@ static void mudarDataEntrada(int deltaDias) {
 
 static void limparSonoEntrada(void) {
   unsigned mask = DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS | DIARIO_F_PARCIAL;
-  if (!diario_definir_flags(0, S.folhaEnt.id, S.folhaEnt.temporada,
-                            S.folhaEnt.episodio, S.folhaEnt.quando, 0u, mask)) {
+  { int rSono = diario_definir_flags(0, S.folhaEnt.id, S.folhaEnt.temporada,
+                            S.folhaEnt.episodio, S.folhaEnt.quando, 0u, mask);
+  if (rSono == 2) { avisarPendenteFolha(); return; }
+  if (!rSono) {
     avisarRecusaFolha(0);
     return;
-  }
+  } }
   recarregar(1);
   if (S.filtro == DF_SONO) { fecharFolha(); return; }
   sincronizarFolhaEntrada();

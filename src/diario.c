@@ -2580,7 +2580,17 @@ static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
         ok = gravou;
         goto fim;
       }
-      if (!pendAplicarEdicaoSemTrava(p, L, &ed)) goto fim;
+      if (!pendAplicarEdicaoSemTrava(p, L, &ed)) {
+        // A copia duravel foi gravada antes da aplicacao; se a aplicacao
+        // falha, a intencao tem de sair do journal na mesma transacao, senao
+        // o replay executaria uma edicao que a pessoa viu ser recusada.
+        // Se o cancelamento tambem falha, a intencao continua duravel e o
+        // replay vai aplica-la: devolver 2 (pendente) em vez de mentir recusa
+        // ou confirmacao — a data visivel ainda e a antiga ate o replay.
+        if (pendCancelarSemTrava(p, ed.id, ed.temporada, ed.episodio, ed.quando, 1)) goto fim;
+        ok = 2;
+        goto fim;
+      }
       if (ed.provPend) provDispararSemTrava(p, &ed);
     }
     ok = 1;

@@ -235,6 +235,8 @@ int  diario_definir_nota_local(int perfil, const char *id, int t, int e, long lo
 int  diario_definir_flags(int perfil, const char *id, int t, int e, long long quando,
                           unsigned ligar, unsigned desligar);
 int  diario_definir_tags(int perfil, const char *id, int t, int e, long long quando, unsigned tags);
+// Devolve 1 aplicada, 0 recusada (nada duravel ficou), 2 duravel no journal
+// mas ainda nao aplicada — o replay aplica; a data visivel segue a antiga ate la.
 int  diario_definir_data(int perfil, const char *id, int t, int e, long long quando, long long novo);
 // Apaga a entrada do DIARIO (nunca o "visto" do catalogo/conta/Trakt).
 int  diario_apagar(int perfil, const char *id, int t, int e, long long quando);
