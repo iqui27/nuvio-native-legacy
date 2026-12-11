@@ -14,6 +14,7 @@
 #include "estatvivoui.h"
 #include "playinfo.h"
 #include "gfx.h"
+#include "farolilha.h"
 #include "horafmt.h"
 #include "idioma.h"
 #include "idiomacod.h"
@@ -61,7 +62,7 @@
 #define CC_COR_NOME_H 26.0f
 #define CC_TETO     (NV_TELA_H - NV_ILHA_Y - 36.0f)
 
-static int aberta, editando;
+static int aberta, editando, origemOpcoes, retornoOpcoes;
 static int escolhendoCor, focoCor;   // o seletor da cor de destaque (so os 18 fixos)
 static CentralHoldFn holdFn;
 static int holdCorSense;
@@ -190,6 +191,8 @@ void central_abrir(void) {
   aberta = 1;
   editando = 0;
   escolhendoCor = 0;
+  origemOpcoes = 0;
+  retornoOpcoes = 0;
   foco = 0;
   memset(animFoco, 0, sizeof animFoco);   // o foco acende com a abertura da ilha
   memset(animLig, 0, sizeof animLig);
@@ -201,7 +204,13 @@ void central_abrir(void) {
   printf("[central] aberta (%d atalhos)\n", botoes(NULL, NULL));
   fflush(stdout);
 }
-void central_fechar(void) { aberta = 0; editando = 0; escolhendoCor = 0; }
+void central_definir_origem_opcoes(int ativo) {
+  origemOpcoes = ativo ? 1 : 0;
+  if (origemOpcoes) retornoOpcoes = 0;
+}
+int  central_veio_de_opcoes(void) { return origemOpcoes; }
+int  central_consumir_retorno_opcoes(void) { int r = retornoOpcoes; retornoOpcoes = 0; return r; }
+void central_fechar(void) { aberta = 0; editando = 0; escolhendoCor = 0; origemOpcoes = 0; }
 int  central_aberta(void) { return aberta; }
 
 static void avisar(const char *s) {
@@ -317,7 +326,7 @@ void central_evento(const SDL_Event *e) {
   {
     int n = botoes(NULL, NULL) + 1;   // + "Editar atalhos"
     if (foco >= n) foco = n - 1;
-    if (nv_tecla_voltar(e)) { central_fechar(); return; }
+    if (nv_tecla_voltar(e)) { if (origemOpcoes) retornoOpcoes = 1; central_fechar(); return; }
     if (k == SDLK_LEFT && foco % CC_COLS > 0) foco--;
     else if (k == SDLK_RIGHT && foco % CC_COLS < CC_COLS - 1 && foco + 1 < n) foco++;
     else if (k == SDLK_UP && foco >= CC_COLS) foco -= CC_COLS;
@@ -361,7 +370,13 @@ void central_desenhar(Uint32 agora) {
   if (aberta && player_aberto()) {
     PlrIlhaPedido p;
     memset(&p, 0, sizeof p);
-    p.texto = i18n("Central de controle");
+    if (origemOpcoes) {
+      static char cab[96];
+      snprintf(cab, sizeof cab, "\xe2\x80\xb9 %s", i18n("Opções"));
+      p.texto = cab;
+    } else {
+      p.texto = i18n("Central de controle");
+    }
     p.w = CC_W;
     p.h = altura(0);
     p.corpo = corpo;
@@ -416,11 +431,16 @@ float central_segurar_progresso(Uint32 agora) {
 void central_segurar_desenhar(GfxRect r, float raio, float a, Uint32 agora) {
   float p = central_segurar_progresso(agora), cr, cg, cb;
   if (p <= 0.0f || a <= 0.0f) return;
-  if (holdCorSense) { cr = 0.22f; cg = 0.85f; cb = 0.98f; }
-  else ajustes_acento(&cr, &cg, &cb);
-  gfx_recorte(r.x, r.y, r.w * p, r.h);
-  gfx_cor(r, raio, cr, cg, cb, a);
-  gfx_sem_recorte();
+  GfxRecorteAnt ant = gfx_recorte_dentro(r.x, r.y, r.w * p, r.h);
+  if (holdCorSense && layout_tv_ativo()) {
+    unsigned cor = farolilha_sense_rgb(FAROLILHA_SENSE_OUVINDO);
+    gfx_luz_canto(r, raio, r.h * 0.5f, r.h * 0.5f, r.w * 0.9f, GFX_RGB_NORMALIZADO(cor), a);
+  } else {
+    if (holdCorSense) { cr = 0.22f; cg = 0.85f; cb = 0.98f; }
+    else ajustes_acento(&cr, &cg, &cb);
+    gfx_cor(r, raio, cr, cg, cb, a);
+  }
+  gfx_recorte_voltar(ant);
 }
 
 int central_tecla(const SDL_Event *e, int pode) {

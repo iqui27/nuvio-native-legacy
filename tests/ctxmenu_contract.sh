@@ -10,19 +10,17 @@ cc -Wall -Wextra -Werror -fsyntax-only \
   -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -Wno-deprecated-declarations -Wno-macro-redefined
 
-# Regressao da intencao: ela tem de ser capturada antes do POST e o mesmo
-# valor tem de chegar ao espelho local quando a resposta confirmar.
+# Regressao da intencao: ela tem de ser capturada antes da escrita remota, e
+# toda escrita remota de lista passa pela fila duravel da ilha. O mesmo valor
+# chega ao espelho local junto da escrita local-first.
 linha_intencao=$(rg -n 'intencao = !tituloSalvo\(ci\);' src/ctxmenu.c | cut -d: -f1)
-linha_post=$(rg -n 'trakt_watchlist_tipo\(ci->imdb, ci->tipo, intencao\)' src/ctxmenu.c | cut -d: -f1)
-# AGORA HA DOIS ESPELHOS, e por isso o `head -1`. Com "Onde o + salva" na
-# Lista do Nuvio nao existe POST para esperar: a escrita local ja terminou, o
-# estado vai direto para CONFIRMADA e o espelho e aplicado ali mesmo. O outro
-# espelho continua sendo o da resposta 2xx do Trakt, em ctx_atualizar. O que o
-# teste cobra e a ORDEM — intencao capturada antes do POST, espelho depois —, e
-# ela vale para os dois; o primeiro e o mais restritivo dos dois.
+linha_fila=$(rg -n 'ilhasalvar_remoto_fila\(ci, intencao\)' src/ctxmenu.c | cut -d: -f1)
 linha_espelho=$(rg -n 'cat_definir_na_lista\(atual, intencao\)' src/ctxmenu.c | cut -d: -f1 | head -1)
-[ "$linha_intencao" -lt "$linha_post" ]
-[ "$linha_post" -lt "$linha_espelho" ]
+[ "$linha_intencao" -lt "$linha_fila" ]
+[ "$linha_fila" -lt "$linha_espelho" ]
+if rg -n 'trakt_watchlist(_tipo)?\(|simkl_lista_tipo\(' src/ctxmenu.c; then
+  echo 'ctxmenu: escrita remota de lista fora da fila duravel' >&2; exit 1
+fi
 
 # Resposta nao nula sozinha nunca pode virar sucesso: o contrato exige HTTP
 # 2xx e usa a variante que devolve o status.
@@ -78,7 +76,9 @@ rg -q 'if \(confFoco == 0\) aplicar\(\); else \{ pagina = 0; confExtra = -1; \}'
 rg -q 'if \(direita <= maxX\) return direita;' src/ctxmenu.c
 rg -q 'if \(esquerda >= minX\) return esquerda;' src/ctxmenu.c
 rg -q 'if \(maxX - direita >= esquerda - minX\)' src/ctxmenu.c
-rg -q 'x = ctxXCartaz\(cartazRect\);' src/ctxmenu.c
+rg -Fq 'x = ctxXCartaz(cartazRect, CTX_W, CTX_AO_LADO);' src/ctxmenu.c
+# A previa de lista ancora ao mesmo lado, usando suas proprias medidas.
+rg -Fq 'x = ctxXCartaz(ancora, largura, pad);' src/ctxmenu.c
 if rg -q 'CTX_CARTAO_LARGO|sobreArte' src/ctxmenu.c; then
   echo 'ctxmenu: ilha ancorada sobre a arte do cartaz' >&2; exit 1
 fi

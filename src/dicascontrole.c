@@ -7,18 +7,18 @@
 //      segurar mostra o ANEL enchendo pelo tempo do gesto;
 //   2. o COMPONENTE DE VERDADE abre pela mesma funcao da tecla de verdade
 //      (spainel_abrir, spot_abrir, central_abrir, ctx_abrir, menu_abrir),
-//      enquanto o controle encolhe para o canto;
-//   3. a legenda (titulo + uma frase) esmaece ao lado do componente;
+//      enquanto o controle se acomoda no palco dedicado;
+//   3. a legenda (titulo + uma frase) esmaece ao lado do componente com T7b (160 ms);
 //   4. o componente fecha e a proxima dica entra.
 //
-// Avanca sozinho (~5-6 s por dica), ← → pula, OK/Voltar termina e grava a
+// Avanca sozinho (~5-6 s por dica), <- -> pula, OK/Voltar termina e grava a
 // marca. Com animacoes reduzidas nada desliza nem pulsa: cada dica e um
 // quadro parado na mesma ordem. Sem blur e sem FBO proprio (TV fraca): o
-// app continua sendo desenhado por baixo e esta camada so esmaece o fundo.
+// app continua sendo desenhado por baixo e esta camada usa veu e cartoes
+// pelos tokens de nv_tokens.h.
 #include "dicascontrole.h"
 #include "ajustes.h"
 #include "anim.h"
-#include "botoes.h"
 #include "catalogo.h"
 #include "central.h"
 #include "ctxmenu.h"
@@ -29,13 +29,17 @@
 #include "ilha.h"
 #include "layout.h"
 #include "menu.h"
+#include "modal21.h"
+#include "nv_tokens.h"
 #include "ponteiro.h"
 #include "salvospainel.h"
 #include "spotlight.h"
 #include "telefoneui.h"
 #include "text.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 // O QUE CADA DICA ABRE. A ordem e a verificada em docs/dicas-controle-205.md.
 enum { COMP_SALVOS, COMP_SPOT, COMP_CENTRAL, COMP_CTX, COMP_MENU };
@@ -57,8 +61,8 @@ static int ehSegurar(int modo, int pagina) {
 #endif
 #define OCIOSO_S 1.5f // Home quieta e desenhada antes de abrir sozinho
 
-static int aberto, pagina, modoTeste = -1, secoTeste, compAberto = -1, automatico;
-static float entrada, espera, tempo, ocioso;
+static int aberto, pagina, prevPagina = -1, modoTeste = -1, secoTeste, compAberto = -1, automatico;
+static float entrada, espera, tempo, ocioso, trocaMs = 160.0f, troca = 1.0f;
 static int compPedido; // ja mandou abrir o componente nesta dica
 
 int dicascontrole_modo(void) {
@@ -78,6 +82,7 @@ int dicascontrole_aberto(void) { return aberto; }
 int dicascontrole_visivel(void) { return entrada > .002f || aberto; }
 int dicascontrole_ocupado(void) { return aberto || entrada > .002f || espera > 0; }
 int dicascontrole_pagina(void) { return pagina; }
+float dicascontrole_troca_alfa(void) { return troca; }
 
 // TEMPOS DE CADA DICA (segundos). Toque: 5,4; segurar: 6,0.
 #define T_PRENSA   1.05f  // tecla encolhe (toque) / anel comeca (segurar)
@@ -102,10 +107,12 @@ static void compAbrir(int comp) {
   switch (comp) {
     case COMP_SALVOS: {
       float ix, iy, iw, ih;
-      if (spainel_aberto()) break;
-      if (ajustes_relogio_ligado() && ilha_rect(&ix, &iy, &iw, &ih))
-        spainel_abrir_de(ix, iy, iw, ih);
-      else spainel_abrir();
+      if (!spainel_aberto()) {
+        if (ajustes_relogio_ligado() && ilha_rect(&ix, &iy, &iw, &ih))
+          spainel_abrir_de(ix, iy, iw, ih);
+        else spainel_abrir();
+      }
+      spainel_ir_aba(0);
       break;
     }
     // Demo: abre sem o teclado nativo (spot_abrir chamaria o IME no Android).
@@ -136,7 +143,9 @@ static void compFechar(int comp) {
   }
 }
 void dicascontrole_abrir(void) {
-  aberto = 1; automatico = 0; pagina = 0; entrada = 0; tempo = 0; espera = 0;
+  aberto = 1; automatico = 0; pagina = 0; prevPagina = -1;
+  entrada = 0; tempo = 0; espera = 0;
+  trocaMs = 160.0f; troca = 1.0f;
   compAberto = -1; compPedido = 0;
 }
 // Marker holds the app version that last showed the tips (per device).
@@ -164,7 +173,7 @@ static void concluir(int a, int b) {
   (void)a; (void)b;
   if (!aberto) return;
   if (compAberto >= 0) { compFechar(compAberto); compAberto = -1; }
-  aberto = 0; automatico = 0;
+  aberto = 0; automatico = 0; prevPagina = -1; trocaMs = 160.0f; troca = 1.0f;
   {
     char v[64];
     snprintf(v, sizeof v, "%s\n", NV_VERSAO);
@@ -176,10 +185,25 @@ static void ir(int p, int b) {
   (void)b;
   if (!aberto || p < 0 || p > 3 || p == pagina) return;
   if (compAberto >= 0) { compFechar(compAberto); compAberto = -1; }
-  pagina = p; tempo = 0; compPedido = 0;
+  if (ajustes_animacoes_reduzidas()) {
+    prevPagina = -1;
+    pagina = p;
+    trocaMs = 160.0f;
+    troca = 1.0f;
+  } else {
+    prevPagina = pagina;
+    pagina = p;
+    trocaMs = (troca < 1.0f) ? (troca * 160.0f) : 0.0f;
+    troca = modal21_crossfade(trocaMs, 160.0f, 0);
+  }
+  tempo = 0; compPedido = 0;
+}
+static void ptProximo(int a, int b) {
+  (void)a; (void)b;
+  ir((pagina + 1) % 4, 0);
 }
 void dicascontrole_evento(const SDL_Event *e) {
-  if (!aberto || e->type != SDL_KEYDOWN || e->key.repeat) return;
+  if (!aberto || !e || e->type != SDL_KEYDOWN || e->key.repeat) return;
   SDL_Keycode k = e->key.keysym.sym;
   if (automatico) { concluir(0, 0); return; } // any key closes, none reaches Home
   if (k == SDLK_LEFT) ir(pagina - 1, 0);
@@ -196,6 +220,15 @@ void dicascontrole_atualizar(float dt, Uint32 agora) {
   }
   int red = ajustes_animacoes_reduzidas();
   entrada = red ? (float)aberto : anim_rampa(entrada, (float)aberto, dt, aberto ? 320 : 180);
+  if (red) {
+    troca = 1.0f;
+    trocaMs = 160.0f;
+    prevPagina = -1;
+  } else if (troca < 1.0f) {
+    trocaMs += (dt > 0.0f ? dt * 1000.0f : 0.0f);
+    troca = modal21_crossfade(trocaMs, 160.0f, 0);
+    if (troca >= 1.0f) prevPagina = -1;
+  }
   if (!aberto) return;
   int m = dicascontrole_modo();
   tempo += dt;
@@ -248,12 +281,30 @@ static const char *frase(int p) {
   };
   return tv[p];
 }
+static const char *platNome(int m) {
+  switch (m) {
+    case DICAS_TV_LG:  return "LG webOS";
+    case DICAS_TV_SAM: return "Samsung Tizen";
+    case DICAS_TOQUE:  return "Mobile";
+    default:           return "Android TV";
+  }
+}
 
 // ---- desenho ---------------------------------------------------------------
 
 static void texto(const char *s, TxtEstilo estilo, float x, float y, float w, float a) {
-  TxtLinha l = txt_linha_corta(estilo, i18n(s), 243, 242, 239, 255, w);
+  TxtLinha l = txt_linha_corta(estilo, i18n(s), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w);
   txt_desenhar_alpha(l, x + (w - l.w) * .5f, y, a);
+}
+static void superficieCard(GfxRect r, float raioPx, int modalForte, float a) {
+  int vid = ajustes_vidro();
+  unsigned fill = vid ? (modalForte ? NV_C_GLASS_MODAL : NV_C_GLASS_INFO)
+                      : (modalForte ? NV_C_ISLAND_SOLID_FILL_MODAL : NV_C_SOLID_INFO);
+  unsigned rim = vid ? NV_C_GLASS_HIGHLIGHT : NV_C_ISLAND_SOLID_STROKE;
+  float raio = r.h > 0.0f ? raioPx / r.h : 0.0f;
+  if (raio > 0.5f) raio = 0.5f;
+  gfx_cor(r, raio, GFX_TOK_RGB(fill), GFX_TOK_A(fill) * a);
+  gfx_anel(r, raio, 1.0f, GFX_TOK_RGB(rim), GFX_TOK_A(rim) * a);
 }
 
 // Desenha uma forma miuda sem depender de cobertura de fonte:
@@ -355,8 +406,7 @@ static void anelSegurar(GfxRect r, float p, float a) {
   }
 }
 
-// Geometria da dica: qual tecla acende nesta pagina. As coordenadas sao de
-// uma prancheta de 260x640 e cada controle as usa do seu jeito.
+// Geometria da dica: qual tecla acende nesta pagina.
 enum { TK_CHMAIS, TK_CHMENOS, TK_OK, TK_NENHUMA };
 static int teclaDaDica(int modo, int p) {
   if (modo == DICAS_TOQUE) return TK_NENHUMA;
@@ -365,20 +415,18 @@ static int teclaDaDica(int modo, int p) {
   return TK_OK;
 }
 
-// LG MAGIC REMOTE (MR24): corpo alto com as pontas redondas, roda/OK com o
-// anel direcional em cima, Voltar e Inicio em pilulas, e os dois ROCKERs —
-// VOL a esquerda, CH a direita, o CH dividido em CH+ (cima) e CH- (baixo).
+// LG MAGIC REMOTE (MR24).
 static void remotoLG(float x, float y, float s, int tk, float prensa, float a) {
   GfxRect corpo = {x, y, 250 * s, 600 * s};
   gfx_cor(corpo, .17f, .105f, .11f, .125f, a);
   gfx_anel(corpo, .17f, 1.5f, 1, 1, 1, .10f * a);
-  gfx_cor((GfxRect){x + 18 * s, y + 22 * s, 26 * s, 26 * s}, .5f, .30f, .12f, .12f, .7f * a); // power
-  gfx_cor((GfxRect){x + 206 * s, y + 22 * s, 26 * s, 26 * s}, .5f, .20f, .21f, .24f, a);     // microfone
+  gfx_cor((GfxRect){x + 18 * s, y + 22 * s, 26 * s, 26 * s}, .5f, .30f, .12f, .12f, .7f * a);
+  gfx_cor((GfxRect){x + 206 * s, y + 22 * s, 26 * s, 26 * s}, .5f, .20f, .21f, .24f, a);
   float cx = x + 125 * s;
   GfxRect roda = {cx - 88 * s, y + 82 * s, 176 * s, 176 * s};
   gfx_cor(roda, .5f, .19f, .20f, .23f, a);
   gfx_anel((GfxRect){roda.x + 12 * s, roda.y + 12 * s, roda.w - 24 * s, roda.h - 24 * s},
-           .5f, 2, 1, 1, 1, .14f * a); // a roda de rolagem
+           .5f, 2, 1, 1, 1, .14f * a);
   tecla((GfxRect){cx - 42 * s, y + 128 * s, 84 * s, 84 * s}, "OK", tk == TK_OK, prensa, a);
   GfxRect volta = {x + 22 * s, y + 292 * s, 92 * s, 48 * s}, inicio = {x + 136 * s, y + 292 * s, 92 * s, 48 * s};
   gfx_cor(volta, .5f, .16f, .17f, .20f, a); gfx_cor(inicio, .5f, .16f, .17f, .20f, a);
@@ -394,15 +442,13 @@ static void remotoLG(float x, float y, float s, int tk, float prensa, float a) {
   tecla((GfxRect){x + 142 * s, y + 470 * s, 86 * s, 88 * s}, "CH-", tk == TK_CHMENOS, prensa, a);
 }
 
-// SAMSUNG SMART REMOTE SOLARCELL (TM2361E): fininho e minimo, d-pad em anel
-// com OK no meio, Voltar/Inicio/Play em circulos, rockers VOL e CH lado a
-// lado e a faixa solar embaixo (o detalhe do modelo novo).
+// SAMSUNG SMART REMOTE SOLARCELL (TM2361E).
 static void remotoSAM(float x, float y, float s, int tk, float prensa, float a) {
   GfxRect corpo = {x, y, 230 * s, 620 * s};
   gfx_cor(corpo, .16f, .09f, .095f, .11f, a);
   gfx_anel(corpo, .16f, 1.5f, 1, 1, 1, .10f * a);
-  gfx_cor((GfxRect){x + 20 * s, y + 24 * s, 24 * s, 24 * s}, .5f, .30f, .12f, .12f, .7f * a); // power
-  gfx_cor((GfxRect){x + 186 * s, y + 24 * s, 24 * s, 24 * s}, .5f, .20f, .21f, .24f, a);      // microfone
+  gfx_cor((GfxRect){x + 20 * s, y + 24 * s, 24 * s, 24 * s}, .5f, .30f, .12f, .12f, .7f * a);
+  gfx_cor((GfxRect){x + 186 * s, y + 24 * s, 24 * s, 24 * s}, .5f, .20f, .21f, .24f, a);
   float cx = x + 115 * s;
   GfxRect dpad = {cx - 80 * s, y + 74 * s, 160 * s, 160 * s};
   gfx_cor(dpad, .5f, .18f, .19f, .22f, a);
@@ -428,9 +474,7 @@ static void remotoSAM(float x, float y, float s, int tk, float prensa, float a) 
     gfx_cor((GfxRect){solar.x + i * solar.w / 6, solar.y + 3 * s, 1.5f, solar.h - 6 * s}, 0, 1, 1, 1, .07f * a);
 }
 
-// GOOGLE TV (controle do Google TV Streamer): pilula clara com as pontas
-// redondas, d-pad redondo em cima, Voltar/Assistente/Inicio em circulos e
-// os rockers VOL e CH na metade de baixo.
+// GOOGLE TV (Google TV Streamer).
 static void remotoGTV(float x, float y, float s, int tk, float prensa, float a) {
   GfxRect corpo = {x, y, 240 * s, 600 * s};
   gfx_cor(corpo, .2f, .88f, .89f, .91f, a);
@@ -454,21 +498,27 @@ static void remotoGTV(float x, float y, float s, int tk, float prensa, float a) 
   rockerCH((GfxRect){x + 128 * s, y + 330 * s, 84 * s, 90 * s}, (GfxRect){x + 128 * s, y + 430 * s, 84 * s, 90 * s}, .82f, .83f, .85f, a);
   tecla((GfxRect){x + 128 * s, y + 330 * s, 84 * s, 90 * s}, "CH+", tk == TK_CHMAIS, prensa, a);
   tecla((GfxRect){x + 128 * s, y + 430 * s, 84 * s, 90 * s}, "CH-", tk == TK_CHMENOS, prensa, a);
-  gfx_cor((GfxRect){x + 74 * s, y + 544 * s, 42 * s, 42 * s}, .5f, .82f, .83f, .85f, a); // power
-  gfx_cor((GfxRect){x + 128 * s, y + 544 * s, 42 * s, 42 * s}, .5f, .82f, .83f, .85f, a); // entrada
+  gfx_cor((GfxRect){x + 74 * s, y + 544 * s, 42 * s, 42 * s}, .5f, .82f, .83f, .85f, a);
+  gfx_cor((GfxRect){x + 128 * s, y + 544 * s, 42 * s, 42 * s}, .5f, .82f, .83f, .85f, a);
 }
 
-// O TOQUE: um celular com a ilha do relogio em cima. Cada dica mostra o
-// gesto: toque no relogio, segurar a linha Buscar, segurar um cartaz e o
-// deslize da borda esquerda (a trilha com o dedo andando).
+// O TOQUE: um celular com a ilha do relogio em cima. A pilula larga impede truncamento ("12:...").
 static void celular(float x, float y, float s, int p, float g, float a) {
   GfxRect corpo = {x, y, 320 * s, 620 * s};
   gfx_cor(corpo, .12f, .24f, .25f, .28f, a);
   GfxRect tela = {x + 10 * s, y + 10 * s, 300 * s, 600 * s};
   gfx_cor(tela, .10f, .06f, .065f, .09f, a);
-  GfxRect ilhaP = {x + 95 * s, y + 26 * s, 130 * s, 44 * s};
+  GfxRect ilhaP = {x + 72 * s, y + 26 * s, 176 * s, 46 * s};
   gfx_cor(ilhaP, .5f, p == 0 ? .30f : .16f, p == 0 ? .31f : .17f, p == 0 ? .34f : .20f, a);
-  texto("12:34", TXT_CAPTION, ilhaP.x, ilhaP.y + 8 * s, ilhaP.w, .8f * a);
+  {
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    gfx_cor((GfxRect){ilhaP.x + 16 * s, ilhaP.y + 19 * s, 8 * s, 8 * s}, .5f, ar, ag, ab, a);
+    TxtLinha h = txt_linha_bruta(s < 0.5f ? TXT_PAPEL_MIN : TXT_PAPEL_CAPTION_STRONG,
+                                 "12:34", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    txt_desenhar_alpha(h, ilhaP.x + (ilhaP.w - (float)h.w) * 0.5f + 4.0f,
+                       ilhaP.y + (ilhaP.h - (float)h.h) * 0.5f, 0.9f * a);
+  }
   if (p == 1) {
     GfxRect busca = {x + 24 * s, y + 100 * s, 200 * s, 56 * s};
     gfx_cor(busca, .28f, .16f, .17f, .20f, a);
@@ -505,27 +555,38 @@ static void remoto(int modo, float x, float y, float s, int p, float prensa, flo
   }
 }
 
-// A pose do controle neste instante: entra de baixo crescendo (0-0,8 s),
-// fica no centro ate o componente abrir e entao encolhe para o canto. Com
-// animacoes reduzidas cada trecho vale o quadro parado do fim dele.
-static void pose(int modo, float t, int red, float *x, float *y, float *s, float *a) {
+static void poseRetrato(int modo, float t, int red, float *x, float *y, float *s, float *a) {
   int toque = modo == DICAS_TOQUE;
   float rw = toque ? 320 : (modo == DICAS_TV_SAM ? 230 : 250);
   float rh = toque ? 620 : (modo == DICAS_TV_SAM ? 620 : 600);
   float sCheio = fminf(1.0f, (NV_TELA_H * .52f) / rh);
-  float sCanto = sCheio * .38f;
+  float sCanto = fmaxf(0.42f, sCheio * .42f);
   float entra = red ? 1 : anim_suave(fminf(t / .8f, 1));
   float sai = red ? (t > tAbre(modo, pagina) ? 1 : 0)
                   : anim_suave(anim_clamp((t - tAbre(modo, pagina)) / .9f, 0, 1));
-  float cxCheio = toque ? NV_TELA_W * .5f : NV_TELA_W * .21f;
-  float cxCanto = toque ? NV_TELA_W - rw * sCanto * .5f - 70
-                        : rw * sCanto * .5f + 90;
+  float cxCheio = NV_TELA_W * .5f;
+  float cxCanto = rw * sCanto * .5f + 48.0f;
   float yCheio = NV_TELA_H * .5f - rh * sCheio * .5f;
-  float yCanto = NV_TELA_H - rh * sCanto - 96;
+  float yCanto = NV_TELA_H - rh * sCanto - 170.0f;
   float cx = anim_mistura(cxCheio, cxCanto, sai);
   *s = anim_mistura(sCheio, sCanto, sai);
   *x = cx - rw * *s * .5f;
   *y = anim_mistura(yCheio + (1 - entra) * 90, yCanto, sai);
+  *a = entra;
+}
+
+static void posePalco(int modo, float t, int red, GfxRect palco, float *x, float *y, float *s, float *a) {
+  int toque = modo == DICAS_TOQUE;
+  float rw = toque ? 320 : (modo == DICAS_TV_SAM ? 230 : 250);
+  float rh = toque ? 620 : (modo == DICAS_TV_SAM ? 620 : 600);
+  float sCheio = 0.84f;
+  float sCanto = 0.78f;
+  float entra = red ? 1.0f : anim_suave(fminf(t / .8f, 1.0f));
+  float sai = red ? (t > tAbre(modo, pagina) ? 1.0f : 0.0f)
+                  : anim_suave(anim_clamp((t - tAbre(modo, pagina)) / .9f, 0.0f, 1.0f));
+  *s = anim_mistura(sCheio, sCanto, sai);
+  *x = palco.x + (palco.w - rw * *s) * 0.5f;
+  *y = palco.y + 40.0f + (1.0f - entra) * 56.0f + (620.0f - rh) * *s * 0.5f;
   *a = entra;
 }
 
@@ -538,6 +599,175 @@ static int deslizar(const PonteiroRolagem *e) {
   return 1;
 }
 
+static void desenhaEditorialDica(int p, float colX, float colW, float a) {
+  float aTxt = a;
+  if (aTxt <= 0.002f || p < 0 || p > 3) return;
+  float th = txt_bloco_corta(TXT_PAPEL_HERO, titulo(p), GFX_TOK_BYTES(NV_C_GLASS_FG),
+                             colX, 190.0f, colW, 54.0f, aTxt, 2);
+  txt_bloco_corta(TXT_PAPEL_BODY, frase(p), GFX_TOK_BYTES(NV_C_GLASS_FG),
+                  colX, 190.0f + th + 12.0f, colW, 30.0f,
+                  aTxt * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+}
+
+static void desenharPaisagem(int modo, int red, float t, float prensa, float gesto, float a) {
+  int comp = compDaDica(modo, pagina);
+  int vid = ajustes_vidro();
+  float colX = 72.0f, colW = 588.0f;
+  GfxRect palco = { 696.0f, 148.0f, 368.0f, 724.0f };
+  int modoCentro = (comp == COMP_SPOT || comp == COMP_CTX);
+  int modoMenu = (comp == COMP_MENU);
+
+  if (modoCentro) {
+    float veu = red ? (compPedido ? .18f : .42f)
+                    : anim_mistura(.42f, .18f,
+                          anim_suave(anim_clamp((t - tAbre(modo, pagina)) / .9f, 0, 1)));
+    gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0,
+            GFX_TOK_RGB(vid ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO), veu * a);
+    colX = 56.0f;
+    colW = 420.0f;
+    palco = (GfxRect){ NV_TELA_W - 44.0f - 368.0f, 148.0f, 368.0f, 724.0f };
+    superficieCard((GfxRect){ 36.0f, 36.0f, 460.0f, 896.0f }, (float)NV_R_PANEL, 1, a);
+  } else if (modoMenu) {
+    colX = 396.0f;
+    colW = 580.0f;
+    palco = (GfxRect){ 1012.0f, 148.0f, 368.0f, 724.0f };
+    float bx = 360.0f;
+    gfx_cor((GfxRect){ bx, 0.0f, NV_TELA_W - bx, NV_TELA_H }, 0.0f,
+            GFX_TOK_RGB(NV_C_BG_NEUTRAL), (vid ? 0.90f : 1.0f) * a);
+    gfx_cor((GfxRect){ bx, 0.0f, 1.0f, NV_TELA_H }, 0.0f,
+            GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
+  } else {
+    float veu = red ? 0.0f : (1.0f - anim_suave(anim_clamp((t - tAbre(modo, pagina)) / .9f, 0, 1))) * 0.36f;
+    if (veu > 0.002f)
+      gfx_cor((GfxRect){ 1096.0f, 0.0f, NV_TELA_W - 1096.0f, NV_TELA_H }, 0.0f,
+              GFX_TOK_RGB(NV_C_BG_NEUTRAL), veu * a);
+    gfx_cor((GfxRect){ 0.0f, 0.0f, 1096.0f, NV_TELA_H }, 0.0f,
+            GFX_TOK_RGB(NV_C_BG_NEUTRAL), (vid ? 0.92f : 1.0f) * a);
+    gfx_cor((GfxRect){ 1095.0f, 0.0f, 1.0f, NV_TELA_H }, 0.0f,
+            GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
+  }
+
+  /* Cabecalho no topo esquerdo */
+  {
+    char countBuf[32], metaBuf[128];
+    snprintf(countBuf, sizeof countBuf, i18n("%d de %d"), pagina + 1, 4);
+    snprintf(metaBuf, sizeof metaBuf, "%s %s · %s", i18n("Dica"), countBuf, i18n(platNome(modo)));
+    TxtLinha tit = txt_linha_corta(TXT_PAPEL_DISPLAY, "Dicas do controle",
+                                   GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 620.0f);
+    txt_desenhar_alpha(tit, colX, 44.0f, a);
+    if (!modoCentro) {
+      TxtLinha meta = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, metaBuf,
+                                            GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 420.0f);
+      float my = 44.0f + ((float)tit.h - (float)meta.h) * 0.5f + 4.0f;
+      txt_desenhar_alpha(meta, colX + (float)tit.w + 20.0f, my, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+    }
+  }
+
+  /* Selo da plataforma */
+  {
+    const char *ic = (modo == DICAS_TOQUE) ? "aj_smartphone" : "aj_tv";
+    TxtLinha pl = txt_linha_corta(TXT_PAPEL_MIN, platNome(modo), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 220.0f);
+    GfxRect chip = { colX, 140.0f, 16.0f + 16.0f + 8.0f + (float)pl.w + 16.0f, 34.0f };
+    unsigned cbg = vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
+    unsigned crim = vid ? NV_C_GLASS_HIGHLIGHT : NV_C_ISLAND_SOLID_STROKE;
+    gfx_cor(chip, 0.5f, GFX_TOK_RGB(cbg), GFX_TOK_A(cbg) * a);
+    gfx_anel(chip, 0.5f, 1.0f, GFX_TOK_RGB(crim), GFX_TOK_A(crim) * a);
+    gfx_icone((GfxRect){ chip.x + 14.0f, chip.y + 9.0f, 16.0f, 16.0f }, ic,
+              GFX_TOK_RGB(NV_C_GLASS_FG), a);
+    txt_desenhar_alpha(pl, chip.x + 38.0f, chip.y + (chip.h - (float)pl.h) * 0.5f, a);
+  }
+
+  /* Titulo e frase com T7b (160 ms) */
+  if (prevPagina >= 0 && prevPagina != pagina && troca < 1.0f) {
+    float aA = a * anim_clamp(2.0f * (1.0f - troca), 0.0f, 1.0f);
+    float aB = a * troca;
+    desenhaEditorialDica(prevPagina, colX, colW, aA);
+    desenhaEditorialDica(pagina, colX, colW, aB);
+  } else {
+    desenhaEditorialDica(pagina, colX, colW, a);
+  }
+
+  /* Lista das 4 dicas */
+  for (int i = 0; i < 4; i++) {
+    GfxRect row = { colX, 432.0f + (float)i * 60.0f, colW, 52.0f };
+    int ativo = (i == pagina);
+    if (ativo) {
+      superficieCard(row, (float)NV_R_CARD, 0, a);
+      gfx_cor((GfxRect){ row.x + 12.0f, row.y + 14.0f, 3.0f, 26.0f }, 0.5f,
+              GFX_TOK_RGB(NV_C_GLASS_FG), a);
+    }
+    if (aberto) ponteiro_alvo(row.x, row.y, row.w, row.h, NULL, ir, i, 0);
+    char num[8];
+    snprintf(num, sizeof num, "%02d", i + 1);
+    TxtLinha ln = txt_linha_bruta(TXT_PAPEL_MIN, num, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    txt_desenhar_alpha(ln, row.x + 24.0f, row.y + (row.h - (float)ln.h) * 0.5f,
+                       a * GFX_TOK_A(NV_C_GLASS_FG_66));
+    TxtLinha lk = txt_linha_corta(ativo ? TXT_PAPEL_CAPTION_STRONG : TXT_PAPEL_CAPTION,
+                                  dicascontrole_tecla(i), GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                  colW * 0.45f);
+    txt_desenhar_alpha(lk, row.x + 56.0f, row.y + (row.h - (float)lk.h) * 0.5f,
+                       ativo ? a : a * GFX_TOK_A(NV_C_GLASS_FG_66));
+    TxtLinha lt = txt_linha_corta(TXT_PAPEL_CAPTION, titulo(i), GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                  colW * 0.44f);
+    txt_desenhar_alpha(lt, row.x + row.w - 18.0f - (float)lt.w,
+                       row.y + (row.h - (float)lt.h) * 0.5f,
+                       a * GFX_TOK_A(NV_C_GLASS_FG_66));
+  }
+
+  /* Botoes padronizados modal21_botao (56 px, D25/COMP-1) */
+  {
+    float by = 712.0f;
+    float bw0 = modal21_botao_largura("Concluir", NULL);
+    float bw1 = modal21_botao_largura("Próximo", NULL);
+    modal21_botao((GfxRect){ colX, by, bw0, MODAL21_BOTAO_H },
+                  "Concluir", NULL, 1, MODAL21_BTN_NORMAL, a);
+    modal21_botao((GfxRect){ colX + bw0 + 16.0f, by, bw1, MODAL21_BOTAO_H },
+                  "Próximo", NULL, 0, MODAL21_BTN_NORMAL, a);
+    if (aberto) {
+      ponteiro_alvo(colX, by, bw0, MODAL21_BOTAO_H, NULL, concluir, 0, 0);
+      ponteiro_alvo(colX + bw0 + 16.0f, by, bw1, MODAL21_BOTAO_H, NULL, ptProximo, 0, 0);
+    }
+  }
+
+  /* Palco isolado para o controle / celular animado */
+  {
+    superficieCard(palco, (float)NV_R_PANEL, 1, a);
+    float rx, ry, rs, ra;
+    posePalco(modo, t, red, palco, &rx, &ry, &rs, &ra);
+    remoto(modo, rx, ry, rs, pagina, prensa, gesto, a * ra);
+
+    TxtLinha tk = txt_linha_corta(TXT_PAPEL_CAPTION_STRONG, dicascontrole_tecla(pagina),
+                                  GFX_TOK_BYTES(NV_C_GLASS_FG), 255, palco.w - 48.0f);
+    GfxRect pill = { palco.x + (palco.w - ((float)tk.w + 40.0f)) * 0.5f,
+                     palco.y + palco.h - 62.0f, (float)tk.w + 40.0f, 38.0f };
+    unsigned pbg = vid ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
+    unsigned prim = vid ? NV_C_GLASS_HIGHLIGHT : NV_C_ISLAND_SOLID_STROKE;
+    gfx_cor(pill, 0.5f, GFX_TOK_RGB(pbg), GFX_TOK_A(pbg) * a);
+    gfx_anel(pill, 0.5f, 1.0f, GFX_TOK_RGB(prim), GFX_TOK_A(prim) * a);
+    txt_desenhar_alpha(tk, pill.x + 20.0f, pill.y + (pill.h - (float)tk.h) * 0.5f, a);
+  }
+
+  /* Rodape esquerdo: dica de teclas e trilho de progresso (4 passos) */
+  {
+    const char *dicaTxt = modo == DICAS_TOQUE
+      ? "Deslize para trocar · Concluir termina"
+      : "← → páginas · OK ou Voltar conclui";
+    TxtLinha dl = txt_linha_corta(TXT_PAPEL_CAPTION, dicaTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                  colW + 240.0f);
+    txt_desenhar_alpha(dl, colX, 956.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+
+    float dx = colX;
+    for (int i = 0; i < 4; i++) {
+      float dw = (i == pagina) ? 44.0f : 20.0f;
+      unsigned dcor = (i == pagina) ? NV_C_GLASS_FG : (i < pagina ? NV_C_GLASS_FG_45 : NV_C_GLASS_HIGHLIGHT);
+      float dal = a * (i == pagina ? 1.0f : GFX_TOK_A(dcor));
+      gfx_cor((GfxRect){ dx, 1020.0f, dw, 4.0f }, 0.5f, GFX_TOK_RGB(dcor), dal);
+      if (aberto) ponteiro_alvo(dx - 2.0f, 1006.0f, dw + 4.0f, 32.0f, NULL, ir, i, 0);
+      dx += dw + 8.0f;
+    }
+  }
+}
+
 void dicascontrole_desenhar(Uint32 agora) {
   (void)agora;
   if (entrada <= .002f) return;
@@ -547,20 +777,12 @@ void dicascontrole_desenhar(Uint32 agora) {
   float t = tempo;
 
   gfx_sem_recorte();
-  // O VEU recua quando o componente abre: ele fica nítido (como no
-  // onboarding da Apple, o que se explica nunca fica sob o esmaecer).
-  float veu = red ? (compPedido ? .10f : .38f)
-                  : anim_mistura(.38f, .10f,
-                        anim_suave(anim_clamp((t - tAbre(modo, pagina)) / .9f, 0, 1)));
-  gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, 0, 0, 0, veu * a);
   if (aberto) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
     if (modo == DICAS_TOQUE) ponteiro_rolagem(deslizar);
   }
 
-  // A TECLA E O GESTO DESTA DICA: a prensa do toque (ou o enchimento do
-  // segurar) acontece antes de o componente abrir.
   float prensa = 0, gesto = 0;
   if (aberto) {
     if (ehSegurar(modo, pagina)) {
@@ -568,7 +790,6 @@ void dicascontrole_desenhar(Uint32 agora) {
       gesto = p;
       prensa = p >= 1 ? .8f : 0;
     } else if (modo == DICAS_TOQUE && pagina == 3) {
-      // O deslize da borda: o dedo cruza a tela uma vez, devagar.
       gesto = anim_clamp((t - .9f) / 1.3f, 0, 1);
     } else if (t >= T_PRENSA && t < T_ONDA + .55f) {
       float f = (t - T_PRENSA) / .2f;
@@ -577,43 +798,49 @@ void dicascontrole_desenhar(Uint32 agora) {
     }
     if (red) { prensa = 0; gesto = modo == DICAS_TOQUE && pagina == 3 ? 1 : 0; }
   }
-  float rx, ry, rs, ra;
-  pose(modo, t, red, &rx, &ry, &rs, &ra);
-  remoto(modo, rx, ry, rs, pagina, prensa, gesto, a * ra);
 
-  // A LEGENDA, ao lado do componente aberto (o painel de Salvos fica a
-  // direita, entao a legenda dele vai a esquerda; a da Central vai embaixo
-  // da ilha; as demais a esquerda do centro).
-  int comp = compDaDica(modo, pagina);
-  float ca = red ? (t >= T_LEGENDA ? 1 : 0) * a
-                 : a * anim_suave(anim_clamp((t - T_LEGENDA) / .5f, 0, 1)) *
-                       (1 - anim_suave(anim_clamp((t - tFecha(modo, pagina)) / .4f, 0, 1)));
-  if (ca > .003f) {
-    float cw = fminf(560, NV_TELA_W - 96);
-    float cx2 = NV_TELA_W * .5f - cw * .5f, cy2 = NV_TELA_H * .62f;
-    if (modo != DICAS_TOQUE) {
-      if (comp == COMP_SALVOS) { cx2 = 130; cy2 = NV_TELA_H * .5f - 150; }
-      else if (comp == COMP_CENTRAL) { cx2 = NV_TELA_W * .5f - cw * .5f + 260; cy2 = NV_TELA_H * .56f; }
-      else { cx2 = 130; cy2 = NV_TELA_H * .5f - 150; }
+  if (NV_TELA_W >= NV_TELA_H) {
+    desenharPaisagem(modo, red, t, prensa, gesto, a);
+    return;
+  }
+
+  /* Modo retrato (Mobile Touch 1080x1920): preserva alvos em NV_TELA_H-92 / NV_TELA_H-50 */
+  {
+    int vid = ajustes_vidro();
+    float veu = red ? (compPedido ? .10f : .38f)
+                    : anim_mistura(.38f, .10f,
+                          anim_suave(anim_clamp((t - tAbre(modo, pagina)) / .9f, 0, 1)));
+    gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0,
+            GFX_TOK_RGB(vid ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO), veu * a);
+
+    float rx, ry, rs, ra;
+    poseRetrato(modo, t, red, &rx, &ry, &rs, &ra);
+    remoto(modo, rx, ry, rs, pagina, prensa, gesto, a * ra);
+
+    float ca = red ? (t >= T_LEGENDA ? 1 : 0) * a
+                   : a * anim_suave(anim_clamp((t - T_LEGENDA) / .5f, 0, 1)) *
+                         (1 - anim_suave(anim_clamp((t - tFecha(modo, pagina)) / .4f, 0, 1)));
+    if (ca > .003f) {
+      float cw = fminf(560, NV_TELA_W - 96);
+      float cx2 = NV_TELA_W * .5f - cw * .5f, cy2 = NV_TELA_H * .64f;
+      GfxRect scrim = { cx2 - 28.0f, cy2 - 22.0f, cw + 56.0f, 168.0f };
+      superficieCard(scrim, (float)NV_R_PANEL, 1, ca);
+      float th = txt_bloco_corta(TXT_PAPEL_TITLE, titulo(pagina),
+                                 GFX_TOK_BYTES(NV_C_GLASS_FG), cx2, cy2, cw, 44, ca, 0);
+      txt_bloco_corta(TXT_PAPEL_BODY, frase(pagina), GFX_TOK_BYTES(NV_C_GLASS_FG),
+                      cx2, cy2 + th + 12, cw, 32, ca * GFX_TOK_A(NV_C_GLASS_FG_66), 0);
     }
-    float th = txt_bloco_corta(TXT_ILHA_TITULO, i18n(titulo(pagina)), 243, 242, 239,
-                               cx2, cy2, cw, 52, ca, 0);
-    txt_bloco_corta(TXT_BODY, i18n(frase(pagina)), 198, 202, 212,
-                    cx2, cy2 + th + 16, cw, 40, .92f * ca, 0);
-  }
 
-  // PONTINHOS E O BOTAO DE CONCLUIR (toque precisa de um alvo de toque para
-  // terminar; na TV OK/Voltar do controle fazem isso).
-  float dy = NV_TELA_H - 92;
-  for (int i = 0; i < 4; i++) {
-    GfxRect dot = {NV_TELA_W * .5f - 66 + i * 36, dy, 12, 12};
-    gfx_cor(dot, .5f, 1, 1, 1, (i == pagina ? .95f : .25f) * a);
-    if (aberto) ponteiro_alvo(dot.x - 16, dot.y - 16, 44, 44, NULL, ir, i, 0);
+    float dy = NV_TELA_H - 92;
+    for (int i = 0; i < 4; i++) {
+      GfxRect dot = {NV_TELA_W * .5f - 66 + i * 36, dy, 12, 12};
+      gfx_cor(dot, .5f, 1, 1, 1, (i == pagina ? .95f : .25f) * a);
+      if (aberto) ponteiro_alvo(dot.x - 16, dot.y - 16, 44, 44, NULL, ir, i, 0);
+    }
+    GfxRect fim = {NV_TELA_W * .5f - 130, NV_TELA_H - 76, 260, MODAL21_BOTAO_H};
+    modal21_botao(fim, "Concluir", NULL, 1, MODAL21_BTN_NORMAL, a);
+    if (aberto) ponteiro_alvo(fim.x, fim.y, fim.w, fim.h, NULL, concluir, 0, 0);
+    texto("Deslize para trocar · Concluir termina",
+          TXT_PAPEL_CAPTION, 0, NV_TELA_H - 132, NV_TELA_W, .6f * a);
   }
-  GfxRect fim = {NV_TELA_W * .5f - 130, NV_TELA_H - 78, 260, 58};
-  botao_pilula(fim, "Concluir", NULL, 1, 1, 0, a);
-  if (aberto) ponteiro_alvo(fim.x, fim.y, fim.w, fim.h, NULL, concluir, 0, 0);
-  texto(modo == DICAS_TOQUE ? "Deslize para trocar · Concluir termina"
-                            : "← → páginas · OK ou Voltar conclui",
-        TXT_CAPTION, 0, NV_TELA_H - 132, NV_TELA_W, .5f * a);
 }

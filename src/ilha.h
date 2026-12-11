@@ -96,18 +96,26 @@ typedef struct {
   // cabecalho de 64 com o icone, o `kicker` e a hora, e embaixo titulo, texto
   // e botoes, sem ladrilho. A queda da sessao anterior usa.
   int  cabecalho;
+  unsigned prazoMs;
+  // ACAO FEITA opt-in: Voltar recolhe sem consumir o aviso, que pode reabrir
+  // o Desfazer ate vencer. Um botao do modal sempre o responde de vez.
+  int  voltarMantem;
   // RESULTADO (enquete, N3): com `resultado` = 1, `lista[i]` vira linha de
   // resultado — texto, `pct[i]` (0..100) na ponta e um trilho de 6 px; `escolha`
   // (1..3, 0 = nenhuma) destaca a opcao da pessoa.
   int  resultado;
   int  pct[3];
   int  escolha;
+  // Fluxo 09 C2: foco inicial (0..ILHA_MODAL_BOTOES-1) e estilo MODAL21_BTN_*.
+  int  focoInicial;
+  int  botaoEstilo[ILHA_MODAL_BOTOES];
 } IlhaModal;
 
 // O aviso completo. `texto` aceita ENFASE: o trecho entre dois ILHA_FORTE sai
 // em negrito (o nome da pessoa, o titulo) — use ilha_forte para embrulhar o
 // argumento, nunca o formato traduzido.
 #define ILHA_FORTE "\x02"
+enum { ILHA_PONTO_FAROL = 1, ILHA_PONTO_ENQUETE };
 typedef struct {
   const char *chave;
   int tipo;
@@ -142,7 +150,7 @@ typedef struct {
   // PRESENCA DO FAROL (issue 20, ALMA 4): 1 = o PONTO QUE RESPIRA na cor do
   // tipo, no canto do icone (com a luz de canto da pilula que o tipo ja da).
   // Animacoes reduzidas: o ponto fica parado, sem pulsar.
-  int ponto;
+  int ponto;                // ILHA_PONTO_*; 0 = sem ponto
   // 1 = VOLTAR com este aviso na tela o DISPENSA: sai da pilula e
   // ilha_aviso_dispensado entrega a chave uma vez (o Farol cala o veredito
   // por 24 h). So vale com a pilula desenhada no quadro anterior.
@@ -212,6 +220,19 @@ void ilha_relogio_visivel(int visivel);
 void ilha_relogio_focar(int foco);
 int  ilha_relogio_focado(void);
 
+// OK da TV: guarda o conteúdo visível enquanto a tecla física estiver presa.
+// O roteador da página cuida da posse da tecla e da validade do contexto.
+enum { ILHA_OK_CONSUMIDO, ILHA_OK_CENTRAL, ILHA_OK_SALVOS };
+int  ilha_ok_tem_acao(void);
+// 1 = o alvo do OK e um aviso interativo na pilula (modal, acao ou cartao):
+// atende AZUL/CH+ mesmo com o relogio desligado em Ajustes.
+int  ilha_ok_aviso(void);
+void ilha_ok_armar(void);
+int  ilha_ok_soltar(void);
+void ilha_ok_cancelar(void);
+// Abre o convite na confirmação do ponto já feita pela pessoa.
+int  ilha_ponto_abrir(const char *chave, const IlhaModal *modal);
+
 // PONTO UNICO DA POSICAO. Sem chamada, a ilha fica no topo esquerdo, na coluna
 // do conteudo — ou no topo direito no layout Dinamica, onde a pilula fechada
 // da barra lateral ocupa o canto esquerdo. Quem expuser uma area (ex. a pilula
@@ -225,6 +246,8 @@ void ilha_ancorar(float x, float y, int daDireita);
 void ilha_posicionar(int guia);
 
 void ilha_desenhar(Uint32 agora);
+// Material sólido da Ilha de TV. Raio em fração da altura e expansão de 0 a 1.
+void ilha_material_solido(GfxRect r, float raio, float expansao, float a);
 // 1 quando ha aviso ou atividade aberta (o relogio sozinho nao conta).
 int  ilha_ocupada(void);
 
@@ -267,7 +290,12 @@ int  ilha_cartao_na_tela(void);
 int  ilha_modal_abrir(void);
 void ilha_modal_fechar(int seco);   // seco = 1: some sem recolher (virou o painel)
 int  ilha_modal_aberto(void);
+int  ilha_modal_teste_foco(void);
 int  ilha_modal_visivel(void);
+#ifdef NV_SHOT_HOOKS
+// Texto do modal de aviso aberto (so leitura; bancada NV_SHOT_HOOKS).
+const char *ilha_shot_modal_texto(void);
+#endif
 // Teclado do modal (come tudo enquanto aberto) e a AZUL que abre o modal
 // do aviso. Fora dele devolve 0.
 int  ilha_evento(const SDL_Event *e);

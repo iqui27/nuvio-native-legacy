@@ -660,6 +660,7 @@ typedef struct {
   int dvCandidato;          // video_dv_candidato
   VideoDvFase dvFase;       // video_dv_fase
   int buscaMove;            // 1: video_buscar move `pos` (0 = o coto mudo de sempre)
+  int ativaAoTocar;         // simula aquisição/liberação do plano por tocar/parar
 } VideoSimulacao;
 // Capturas/testes: o que video_dv_tela e video_dv_recusar receberam (contagem
 // de chamadas e ultimo valor), para provar o mudo e a escolha do HDR10.

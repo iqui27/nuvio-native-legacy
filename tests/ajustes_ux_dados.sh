@@ -24,4 +24,4 @@ else
   if [ -n "${NUVIO_TEST_OBJS:-}" ]; then objs=("$NUVIO_TEST_OBJS"/*.o); fi
   ${CC:-gcc} "${objs[@]}" tests/ajustes_ux_dados.c -Isrc -o "$binary" -Itests -O1 -g -D_GNU_SOURCE $cflags $libs -lm -lpthread -ldl
 fi
-"$binary"
+"$binary" "$@"

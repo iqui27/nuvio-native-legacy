@@ -542,7 +542,7 @@ const char *ling_tipo_legenda_rotulo(int tipo) {
 static const struct { const char *radical, *cod; } NOME_IDIOMA[] = {
   { "brazil", "pob" }, { "brasil", "pob" }, { "portugu", "por" },
   { "english", "eng" }, { "ingl", "eng" },
-  { "spanish", "spa" }, { "espa\xc3\xb1ol", "spa" }, { "espanol", "spa" }, { "espanhol", "spa" },
+  { "spanish", "spa" }, { "espa\xc3\xb1ol", "spa" }, { "espa\xc3\x91ol", "spa" }, { "espanol", "spa" }, { "espanhol", "spa" },
   { "castellano", "spa" }, { "castilian", "spa" },
   { "french", "fre" }, { "fran", "fre" },      // Français, Francês
   { "german", "ger" }, { "deutsch", "ger" }, { "alem", "ger" },   // Alemão

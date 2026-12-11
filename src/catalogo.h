@@ -428,6 +428,9 @@ void cat_marcar_fonte(int i, int fonte);
 int  cat_marcar_fonte_imdb(const char *imdb, int fonte);
 // Por TITULO, em todas as copias do catalogo (ver catalogo.c).
 int  cat_definir_na_lista_imdb(const char *imdb, int naLista);
+// Idem usando a fonte efetiva capturada por quem iniciou a acao
+// (mesmos valores 0/1/2 de ajustes_fonte_biblioteca).
+int  cat_definir_na_lista_na_fonte_imdb(const char *imdb, int naLista, int fonte);
 int  cat_imdb_na_lista(const char *imdb);   // alguma copia do titulo esta salva
 int  cat_imdb_na_lista_fonte(const char *imdb); // salvo pela fonte da Biblioteca
 // Membership using the caller's captured effective source.

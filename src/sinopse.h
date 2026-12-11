@@ -26,6 +26,9 @@ void sinopse_comentario(const char *autor, const char *texto, const char *data,
                         int nota, int curtidas, int respostas, int spoiler,
                         int posicao, int total);
 int sinopse_comentario_aberto(void);
+#ifdef NV_SHOT_HOOKS
+int sinopse_shot_comentario(int *oculto);
+#endif
 void sinopse_fechar(void);
 int sinopse_aberta(void);
 void sinopse_evento(const SDL_Event *e);

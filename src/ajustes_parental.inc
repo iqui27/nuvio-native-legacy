@@ -25,7 +25,7 @@ static void ajPenPinOpen(void) {
   if(ajPenPinRepeat<0)teclado_abrir_com("PIN do perfil","Use o mesmo PIN do perfil.",8,"0123456789",NULL);
   else if(ajPenPinRepeat)teclado_abrir_com("Repita o PIN do perfil","Digite o mesmo PIN de novo.",4,"0123456789",NULL);
   else teclado_abrir_com("PIN do perfil","Um código de 4 dígitos",4,"0123456789",NULL);
-  teclado_tipo(TECLADO_TIPO_SENHA);teclado_mascarar(1);
+  teclado_tipo(TECLADO_TIPO_SENHA);teclado_mascarar(1);teclado_ocultar_contador(1);
 }
 static int ajPenPinDigitado(const char *pin) {
   if(ajPenPinProfile!=perfis_ativo() || perfil_infantil_ativo() || pfTravado()) { memset(ajPenPinDraft,0,sizeof ajPenPinDraft);ajPenPinAsk=ajPenPinRepeat=0;return 0; }

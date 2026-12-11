@@ -6,6 +6,7 @@
 //   NUVIO_DADOS=<tmpdir> ./shot <saida_dir> <modo> [specId ...]
 // Modos:
 //   lote2 | akq49 | lote3 | lote4 | f00l8 | back | motion
+#include <stdint.h>
 #include "addons.h"
 #include "ajustes.h"
 #include "amigosfil.h"
@@ -27,6 +28,7 @@
 #include "nv_tokens.h"
 #include "okgesto.h"
 #include "posterprov.h"
+#include "salvos.h"
 #include "progresso.h"
 #include "socialvis.h"
 #include "tex_cache.h"
@@ -43,13 +45,17 @@
 #include <unistd.h>
 
 // Wrappers de link (-Wl,--wrap=...) para provar Menu do cartao ("Add to a list"
-// e estado Saving R61Ml) sem chamada externa ao Trakt.
+// e o contrato local-first do R61Ml: o salvo entra de imediato na lista local
+// enquanto a escrita do Trakt ficticio continua pendente.
 static int mockTraktAtivo = 0;
 static int mockTraktEstado = 0;
 static int mockDiscoverAtivo = 0;
 int __real_trakt_ativo(void);
 int __real_trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar);
+int __real_trakt_watchlist_tipo_autoria(const char *imdb, const char *tipo, int adicionar,
+                                         uint64_t autoria);
 int __real_trakt_operacao_estado(int tipo);
+int __real_trakt_conta_assinatura(char out[65]);
 #ifndef __APPLE__
 int __real_farolsinal_recomendar(void);
 int __real_recomenda_ativo(void);
@@ -72,9 +78,24 @@ int __wrap_trakt_watchlist_tipo(const char *imdb, const char *tipo, int adiciona
   }
   return __real_trakt_watchlist_tipo(imdb, tipo, adicionar);
 }
+int __wrap_trakt_watchlist_tipo_autoria(const char *imdb, const char *tipo, int adicionar,
+                                         uint64_t autoria) {
+  if (mockTraktAtivo) {
+    (void)imdb; (void)tipo; (void)adicionar; (void)autoria;
+    mockTraktEstado = 1; // CTX_PENDENTE
+    return 1;
+  }
+  return __real_trakt_watchlist_tipo_autoria(imdb, tipo, adicionar, autoria);
+}
 int __wrap_trakt_operacao_estado(int tipo) {
   if (mockTraktAtivo) return mockTraktEstado;
   return __real_trakt_operacao_estado(tipo);
+}
+int __wrap_trakt_conta_assinatura(char out[65]) {
+  if (!mockTraktAtivo) return __real_trakt_conta_assinatura(out);
+  if (!out) return 0;
+  snprintf(out, 65, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+  return 1;
 }
 
 typedef struct {
@@ -738,6 +759,12 @@ static int rodarLote3(const char *saidaApp) {
   assert(focarCena(&baseDin));
   quadros(90, NULL);
 
+  HomeItem focoAntes;
+  char imdbFoco[64] = "";
+  assert(home_item_focado(&focoAntes));
+  if (focoAntes.indice >= 0 && cat_item(focoAntes.indice))
+    snprintf(imdbFoco, sizeof imdbFoco, "%s", cat_item(focoAntes.indice)->imdb);
+  assert(imdbFoco[0] && !salvos_tem(imdbFoco));
   okLongoHome();
   assert(ctx_aberto());
   quadros(35, NULL);
@@ -753,21 +780,25 @@ static int rodarLote3(const char *saidaApp) {
   quadros(1, png);
   printf("[f01] Tj2mp after-menu-cartao-passo-2-baixo-ate-row-style.png foco=menu/row-style\n");
 
-  // R61Ml: sobe ate Save (indice 1) e dispara Saving (CTX_PENDENTE), validando Back ativo
+  // R61Ml: sobe ate Save (indice 1). O contrato vigente nao e mais um estado
+  // visual "Saving": a confirmacao local e imediata e o POST remoto segue na
+  // fila duravel. Prova funcional: com o Trakt ficticio ainda PENDENTE, o
+  // titulo ja entrou nos Salvos locais e Back continua ativo no menu.
   for (int i = 0; i < 16; i++) teclaCtx(SDLK_UP);
   teclaCtx(SDLK_DOWN);
   quadros(10, NULL);
   teclaCtx(SDLK_RETURN);
   quadros(25, NULL);
-  snprintf(png, sizeof png, "%s/after-menu-cartao-saving-acoes-travadas-back-ativo.png", saidaApp);
+  assert(salvos_tem(imdbFoco));
+  assert(mockTraktEstado == 1);
+  snprintf(png, sizeof png, "%s/after-menu-cartao-confirmacao-local-back-ativo.png", saidaApp);
   quadros(1, png);
-  // Prova funcional: Back continua ativo durante Saving!
   teclaCtx(SDLK_ESCAPE);
   quadros(25, NULL);
   assert(!ctx_aberto());
   mockTraktEstado = 0;
   mockDiscoverAtivo = 0;
-  printf("[f01] R61Ml after-menu-cartao-saving-acoes-travadas-back-ativo.png foco=menu/saving\n");
+  printf("[f01] R61Ml after-menu-cartao-confirmacao-local-back-ativo.png foco=menu/confirmacao-local\n");
 
   // 2. Yahxt: Row style Dinamica, Rich em foco
   abrirRowStyleDoMenu();

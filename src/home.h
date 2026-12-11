@@ -193,3 +193,10 @@ const char *home_rastro_foco(void);
 int  home_fileira_titulos(int *out, int max, int *pos);
 // Poe o foco da fileira atual no titulo `indice` (a volta do carrossel).
 void home_focar_titulo(int indice);
+int  home_cobre_ilha(void);
+const char *home_texto_aviso_saida(void);
+void home_sair_modal_abrir(void);
+void home_sair_modal_fechar(void);
+int  home_sair_modal_aberto(void);
+int  home_sair_modal_foco(void);
+void home_sair_modal_desenhar(Uint32 agora);
