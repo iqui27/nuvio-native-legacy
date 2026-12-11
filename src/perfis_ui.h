@@ -25,7 +25,10 @@ static inline void perfis_ui_painel(GfxRect r, float a) {
     gfx_vidro_material(r, (float)NV_R_ISLAND / r.h, GFX_VIDRO_DENS_MODAL, a);
     gfx_vidro_sem_aro = aro;
   }
-  perfis_ui_cor(r, NV_R_ISLAND, vidro ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, a);
+  if (!vidro && !ajustes_vidro() && a >= 0.9995f && gfx_opt_a4_ativo())
+    gfx_cor_painel(r, (float)NV_R_ISLAND / r.h, GFX_TOK_RGB(NV_C_GLASS_SOLID),
+                   GFX_TOK_A(NV_C_GLASS_SOLID) * a);
+  else perfis_ui_cor(r, NV_R_ISLAND, vidro ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, a);
   gfx_anel(r, (float)NV_R_ISLAND / r.h, NV_BORDER_FLOW00_HAIRLINE,
            GFX_TOK_RGBA(NV_C_GLASS_DIVIDER) * a);
 }

@@ -135,6 +135,7 @@ void teclado_teste_quebra(int f0, int f1, int f2);
 void teclado_evento(const SDL_Event *e);
 void teclado_atualizar(float dt, Uint32 agora);
 void teclado_desenhar(Uint32 agora);
+int  teclado_painel_furo(float *x, float *y, float *w, float *h);
 
 // O que aconteceu, CONSUMIDO NA LEITURA (mesmo contrato de
 // recomenda_pediu_abrir): quem pergunta duas vezes recebe TECLADO_NADA na

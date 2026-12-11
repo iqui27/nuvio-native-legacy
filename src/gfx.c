@@ -2643,6 +2643,10 @@ static void vidroAplicar(Programa *P, GfxRect r);
 static int ultimoVeto = -1, vetoEmTransicao, vetoParaB;
 static Uint32 trocaVetoMs;
 static float vetoCf;
+static int furoAtivo;
+static GfxRect furoTela;
+static int misturaEspecial;
+
 void gfx_novo_quadro(void) {
   gfx_quadro_n++;
   {
@@ -2671,6 +2675,7 @@ void gfx_novo_quadro(void) {
   memset(gfx_fill_modo, 0, sizeof gfx_fill_modo);
   desfGeradosQuadro = 0;
   ambPendente = 0; ambIntacta = 0; foscoBloq = 0;
+  furoAtivo = 0; misturaEspecial = 0;
   memset(vidroDesde, 0, sizeof vidroDesde);
   vidroHash = vidroHashModal = vidBackdropScreenHash = 2166136261u; vidroNVidros = 0; vidroNFuros = 0;
   memset(vidroDep, 0, sizeof vidroDep);
@@ -2793,6 +2798,62 @@ void gfx_ambiente_descarregar_fora(const GfxRect *furos, int n) {
 static void ambPintarVeu(float cr, float cg, float cb, float va);
 
 
+
+static int optA4Contem(const char *s, const char *chave) {
+  if (!s || !*s) return 0;
+  size_t klen = strlen(chave);
+  while (*s) {
+    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r' || *s == ',' || *s == ';') s++;
+    if (!*s) break;
+    const char *ini = s;
+    while (*s && *s != ' ' && *s != '\t' && *s != '\n' && *s != '\r' && *s != ',' && *s != ';') s++;
+    size_t len = (size_t)(s - ini);
+    if (len == klen || len == 3) {
+      int igualK = len == klen, igualAll = len == 3;
+      for (size_t i = 0; i < len; i++) {
+        unsigned char ch = (unsigned char)ini[i];
+        if (ch >= 'A' && ch <= 'Z') ch = (unsigned char)(ch + ('a' - 'A'));
+        if (igualK && ch != (unsigned char)chave[i]) igualK = 0;
+        if (igualAll && ch != (unsigned char)"all"[i]) igualAll = 0;
+      }
+      if (igualK || igualAll) return 1;
+    }
+  }
+  return 0;
+}
+
+int gfx_opt_a4_ativo(void) {
+  static unsigned arqQuadro = ~0u;
+  static int arqDesliga = 0;
+  if (optA4Contem(getenv("NUVIO_OPT_OFF"), "a4")) return 0;
+  if (arqQuadro != gfx_quadro_n) {
+    arqQuadro = gfx_quadro_n;
+    arqDesliga = 0;
+    FILE *arq = fopen("/tmp/nuvio-opt-off", "r");
+    if (arq) {
+      char buf[256];
+      size_t lido = fread(buf, 1, sizeof buf - 1, arq);
+      buf[lido] = '\0';
+      fclose(arq);
+      arqDesliga = optA4Contem(buf, "a4");
+    }
+  }
+  return !arqDesliga;
+}
+
+void gfx_furo_definir(const GfxRect *furo) {
+  if (!furo || furo->w <= 0.0f || furo->h <= 0.0f || !gfx_opt_a4_ativo()) {
+    furoAtivo = 0;
+    return;
+  }
+  furoTela = *furo;
+  furoAtivo = 1;
+}
+
+void gfx_furo_limpar(void) {
+  furoAtivo = 0;
+}
+
 int gfx_cortar_invisiveis;
 void gfx_rect_furos(GfxRect r, GLuint tex, GfxModo modo, float foco,
                     float parx, float pary, float raio, float cr, float cg,
@@ -2850,6 +2911,10 @@ static void arteMedir(GfxRect r, GLuint tex, GfxModo modo) {
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
               float parx, float pary, float raio,
               float cr, float cg, float cb, float ca) {
+  GfxRect rOrig = r;
+  GfxModo modoOrig = modo;
+  float focoOrig = foco, parxOrig = parx, paryOrig = pary;
+  float crOrig = cr, cgOrig = cg, cbOrig = cb, caOrig = ca;
   int comAmb = 0, veuAmb = 0, opaco = 0, cheia, clearCor, duplo = 0;
   float din[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, dinResto = -1.0f;
   if ((int)modo < 0 || (int)modo >= GFX_NMODOS) return;
@@ -2885,6 +2950,78 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   GFX_TR_RECT(r.x, r.y, r.w, r.h);
   if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; }
   if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && fillGpuArea(r, subAtual) == 0.0) return;
+  if (furoAtivo && !giroOn && !miniAtiva && !snapAtivo &&
+      telaW == telaRealW && telaH == telaRealH) {
+    int ehClear = modo == GFX_COR && !misturaEspecial && raio <= 0.0f &&
+                  ca * gfx_opacidade_grupo >= 0.999f &&
+                  r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H &&
+                  subAtual[0] == 0.0f && subAtual[1] == 0.0f &&
+                  subAtual[2] == 1.0f && subAtual[3] == 1.0f;
+    if (!ehClear && r.w > 0.0f && r.h > 0.0f) {
+      if (r.x >= furoTela.x + 2.0f && r.y >= furoTela.y + 2.0f &&
+          r.x + r.w <= furoTela.x + furoTela.w - 2.0f &&
+          r.y + r.h <= furoTela.y + furoTela.h - 2.0f)
+        return;
+      float ex = (float)telaW / NV_TELA_W, ey = (float)telaH / NV_TELA_H;
+      int cx0 = recorteAtivo ? (int)recorteBox[0] : 0;
+      int cy0 = recorteAtivo ? (int)recorteBox[1] : 0;
+      int cx1 = recorteAtivo ? (int)(recorteBox[0] + recorteBox[2]) : telaW;
+      int cy1 = recorteAtivo ? (int)(recorteBox[1] + recorteBox[3]) : telaH;
+      int hx0 = (int)ceilf(furoTela.x * ex);
+      int hx1 = (int)floorf((furoTela.x + furoTela.w) * ex);
+      int hy0 = (int)ceilf((NV_TELA_H - (furoTela.y + furoTela.h)) * ey);
+      int hy1 = (int)floorf((NV_TELA_H - furoTela.y) * ey);
+      if (hx0 < cx0) hx0 = cx0;
+      if (hy0 < cy0) hy0 = cy0;
+      if (hx1 > cx1) hx1 = cx1;
+      if (hy1 > cy1) hy1 = cy1;
+      int rx0 = (int)floorf((r.x + r.w * subAtual[0]) * ex);
+      int rx1 = (int)ceilf((r.x + r.w * subAtual[2]) * ex);
+      int ry0 = (int)floorf((NV_TELA_H - (r.y + r.h * subAtual[3])) * ey);
+      int ry1 = (int)ceilf((NV_TELA_H - (r.y + r.h * subAtual[1])) * ey);
+      if (rx0 < cx0) rx0 = cx0;
+      if (ry0 < cy0) ry0 = cy0;
+      if (rx1 > cx1) rx1 = cx1;
+      if (ry1 > cy1) ry1 = cy1;
+      int ix0 = rx0 > hx0 ? rx0 : hx0, iy0 = ry0 > hy0 ? ry0 : hy0;
+      int ix1 = rx1 < hx1 ? rx1 : hx1, iy1 = ry1 < hy1 ? ry1 : hy1;
+      if (ix1 > ix0 && iy1 > iy0 && (double)(ix1 - ix0) * (double)(iy1 - iy0) >= 16384.0) {
+        const int faixas[4][4] = {
+          { cx0, hy1, cx1, cy1 },
+          { cx0, cy0, cx1, hy0 },
+          { cx0, hy0, hx0, hy1 },
+          { hx1, hy0, cx1, hy1 }
+        };
+        int recAnt = recorteAtivo;
+        GLint boxAnt[4];
+        memcpy(boxAnt, recorteBox, sizeof boxAnt);
+        furoAtivo = 0;
+        if (ambPendente) gfx_ambiente_descarregar();
+        for (int k = 0; k < 4; k++) {
+          int bx0 = faixas[k][0], by0 = faixas[k][1], bx1 = faixas[k][2], by1 = faixas[k][3];
+          if (bx1 <= bx0 || by1 <= by0) continue;
+          if (bx1 <= rx0 || bx0 >= rx1 || by1 <= ry0 || by0 >= ry1) continue;
+          recorteAtivo = 1;
+          recorteBox[0] = (GLint)bx0; recorteBox[1] = (GLint)by0;
+          recorteBox[2] = (GLint)(bx1 - bx0); recorteBox[3] = (GLint)(by1 - by0);
+          glEnable(GL_SCISSOR_TEST);
+          glScissor(recorteBox[0], recorteBox[1], recorteBox[2], recorteBox[3]);
+          gfx_rect(rOrig, tex, modoOrig, focoOrig, parxOrig, paryOrig, raio,
+                   crOrig, cgOrig, cbOrig, caOrig);
+        }
+        recorteAtivo = recAnt;
+        memcpy(recorteBox, boxAnt, sizeof recorteBox);
+        if (recAnt) {
+          glEnable(GL_SCISSOR_TEST);
+          glScissor(boxAnt[0], boxAnt[1], boxAnt[2], boxAnt[3]);
+        } else {
+          glDisable(GL_SCISSOR_TEST);
+        }
+        furoAtivo = 1;
+        return;
+      }
+    }
+  }
   // A COR DO DESTAQUE E A ASSINATURA. Com o degrade ligado, todo retangulo ou
   // anel pintado EXATAMENTE com o destaque vivo (os tres floats que
   // ajustes_acento devolveu, sem conta no meio) e superficie de destaque, e
@@ -3008,6 +3145,15 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
              nv_ambiente_forca <= 0.001f && parx <= 0.0f)) &&
            ca * gfx_opacidade_grupo >= 0.999f)
     opaco = 1;
+  else if (modo == GFX_COR && !misturaEspecial && !snapAtivo &&
+           ca * gfx_opacidade_grupo >= 0.9999f && gfx_opt_a4_ativo() &&
+           (raio <= 0.0f ||
+            (r.w > 0.0f && r.h > 0.0f &&
+             subAtual[0] * r.w >= raio * r.h + 2.0f &&
+             (1.0f - subAtual[2]) * r.w >= raio * r.h + 2.0f &&
+             subAtual[1] * r.h >= raio * r.h + 2.0f &&
+             (1.0f - subAtual[3]) * r.h >= raio * r.h + 2.0f)))
+    opaco = 1;
   // CAMADAS DO DESTAQUE (gfx_hero_camadas): a passada e opaca e o fragmento
   // compoe fundo + B + A. A luz entra como uAmb quando e ela o fundo (as
   // condicoes ja foram conferidas em gfx_hero_camadas).
@@ -3021,7 +3167,10 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   // telas pintam por cima do clear): e um glClear com essa cor — o mesmo
   // pixel (a mistura de alfa 1 devolve a cor e alfa 1), sem passar dois
   // milhoes de fragmentos pelo pipeline. Respeita a tesoura, como o quad.
-  clearCor = modo == GFX_COR && cheia && raio <= 0.0f && ca * gfx_opacidade_grupo >= 0.999f;
+  clearCor = modo == GFX_COR && !misturaEspecial && cheia && raio <= 0.0f &&
+             ca * gfx_opacidade_grupo >= 0.999f &&
+             subAtual[0] == 0.0f && subAtual[1] == 0.0f &&
+             subAtual[2] == 1.0f && subAtual[3] == 1.0f;
   if (ambPendente) {
     // Tela cheia e opaco: a luz por baixo nao apareceria. Senao, ela primeiro.
     // A ARTE OPACA DE TELA CHEIA (o fundo dos Ajustes e da pagina do titulo,
@@ -3782,19 +3931,93 @@ void gfx_cor_painel(GfxRect r, float raio, float cr, float cg, float cb, float c
   float m, sub[4], ex, ey, area, x0, y0, x1, y1;
   int sx0, sy0, sx1, sy1;
   if (r.w <= 0.0f || r.h <= 0.0f) return;
+  if (furoAtivo) { gfx_cor(r0, raio, cr, cg, cb, ca); return; }
   GFX_TR_RECT(r.x, r.y, r.w, r.h);
   if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; }
   m = raio * r.h + 2.0f;
-  if (raio <= 0.0f || ca * gfx_opacidade_grupo != 1.0f || snapAtivo || miniAtiva || giroOn ||
-      gfxTr.on || recorteAtivo || progs[GFX_COR].sub < 0 ||
+  if (raio <= 0.0f || ca * gfx_opacidade_grupo < 0.9999f || snapAtivo || miniAtiva || giroOn ||
+      gfxTr.on || subAtual[0] != 0.0f || subAtual[1] != 0.0f ||
+      subAtual[2] != 1.0f || subAtual[3] != 1.0f ||
       (nv_grad_ativo && cr == nv_acento_viva[0] && cg == nv_acento_viva[1] && cb == nv_acento_viva[2]) ||
       gfx_osd_mult < 0.999f || gfx_hdr_ui < 0.999f ||
       r.w - 2.0f * m < 64.0f || r.h - 2.0f * m < 64.0f) {
     gfx_cor(r0, raio, cr, cg, cb, ca);
     return;
   }
-  // O clear e as faixas so se encontram sem fresta com o miolo alinhado em pixels.
   ex = (float)telaW / NV_TELA_W; ey = (float)telaH / NV_TELA_H;
+  if (gfx_opt_a4_ativo()) {
+    int cx0 = recorteAtivo ? (int)recorteBox[0] : 0;
+    int cy0 = recorteAtivo ? (int)recorteBox[1] : 0;
+    int cx1 = recorteAtivo ? (int)(recorteBox[0] + recorteBox[2]) : telaW;
+    int cy1 = recorteAtivo ? (int)(recorteBox[1] + recorteBox[3]) : telaH;
+    int ty0 = (int)ceilf((r.y + m) * ey), ty1 = (int)floorf((r.y + r.h - m) * ey);
+    sx0 = (int)ceilf((r.x + m) * ex);
+    sx1 = (int)floorf((r.x + r.w - m) * ex);
+    sy0 = telaH - ty1;
+    sy1 = telaH - ty0;
+    if (sx0 < cx0) sx0 = cx0;
+    if (sy0 < cy0) sy0 = cy0;
+    if (sx1 > cx1) sx1 = cx1;
+    if (sy1 > cy1) sy1 = cy1;
+    if (sx1 - sx0 < 32 || sy1 - sy0 < 32) {
+      gfx_cor(r0, raio, cr, cg, cb, ca);
+      return;
+    }
+    int rx0 = (int)floorf(r.x * ex) - 1;
+    int rx1 = (int)ceilf((r.x + r.w) * ex) + 1;
+    int ry0 = (int)floorf((NV_TELA_H - (r.y + r.h)) * ey) - 1;
+    int ry1 = (int)ceilf((NV_TELA_H - r.y) * ey) + 1;
+    if (rx0 < cx0) rx0 = cx0;
+    if (ry0 < cy0) ry0 = cy0;
+    if (rx1 > cx1) rx1 = cx1;
+    if (ry1 > cy1) ry1 = cy1;
+    dinDescarregar();
+    if (ambPendente) gfx_ambiente_descarregar();
+    { int recAnt = recorteAtivo;
+      GLint boxAnt[4];
+      float cc[4];
+      memcpy(boxAnt, recorteBox, sizeof boxAnt);
+      glGetFloatv(GL_COLOR_CLEAR_VALUE, cc);
+      glEnable(GL_SCISSOR_TEST);
+      glScissor(sx0, sy0, sx1 - sx0, sy1 - sy0);
+      glClearColor(cr, cg, cb, 1.0f);
+      glClear(GL_COLOR_BUFFER_BIT);
+      glClearColor(cc[0], cc[1], cc[2], cc[3]);
+      area = ((float)(sx1 - sx0) / ex * (float)(sy1 - sy0) / ey) / (NV_TELA_W * NV_TELA_H);
+      gfx_fill += area; gfx_fill_modo[GFX_COR] += area;
+      if (area >= 0.5f) gfx_n_cheio++;
+      ambIntacta = 0;
+      { const int faixas[4][4] = {
+          { rx0, sy1, rx1, ry1 },
+          { rx0, ry0, rx1, sy0 },
+          { rx0, sy0, sx0, sy1 },
+          { sx1, sy0, rx1, sy1 }
+        };
+        for (int k = 0; k < 4; k++) {
+          int bx0 = faixas[k][0], by0 = faixas[k][1], bx1 = faixas[k][2], by1 = faixas[k][3];
+          if (bx1 <= bx0 || by1 <= by0) continue;
+          recorteAtivo = 1;
+          recorteBox[0] = (GLint)bx0; recorteBox[1] = (GLint)by0;
+          recorteBox[2] = (GLint)(bx1 - bx0); recorteBox[3] = (GLint)(by1 - by0);
+          glEnable(GL_SCISSOR_TEST);
+          glScissor(recorteBox[0], recorteBox[1], recorteBox[2], recorteBox[3]);
+          gfx_rect(r0, 0, GFX_COR, 0, 0, 0, raio, cr, cg, cb, ca);
+        } }
+      recorteAtivo = recAnt;
+      memcpy(recorteBox, boxAnt, sizeof recorteBox);
+      if (recAnt) {
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(boxAnt[0], boxAnt[1], boxAnt[2], boxAnt[3]);
+      } else {
+        glDisable(GL_SCISSOR_TEST);
+      } }
+    return;
+  }
+  if (recorteAtivo || progs[GFX_COR].sub < 0) {
+    gfx_cor(r0, raio, cr, cg, cb, ca);
+    return;
+  }
+  // O clear e as faixas so se encontram sem fresta com o miolo alinhado em pixels.
   x0 = (r.x + m) * ex; x1 = (r.x + r.w - m) * ex;
   y0 = (NV_TELA_H - (r.y + r.h - m)) * ey;
   y1 = (NV_TELA_H - (r.y + m)) * ey;
@@ -5337,9 +5560,11 @@ void gfx_furo_alfa(GfxRect r, float a) {
   GFX_TR_RECT(t.x, t.y, t.w, t.h);
   if (escAtiva != 1.0f) { t.x *= escAtiva; t.y *= escAtiva; t.w *= escAtiva; t.h *= escAtiva; }
   vidroFuro(t);
+  misturaEspecial = 1;
   glBlendFuncSeparate(GL_ZERO, GL_SRC_ALPHA, GL_ZERO, GL_SRC_ALPHA);
   gfx_rect(r, 0, GFX_COR, 0, 0, 0, 0.0f, 0, 0, 0, 1.0f - a);
   glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  misturaEspecial = 0;
 }
 
 // Multiplica TUDO o que ja foi desenhado neste quadro (cor e alfa, que e
@@ -5349,11 +5574,13 @@ void gfx_dissolver_tela(float a) {
   GfxRect t = { 0, 0, NV_TELA_W, NV_TELA_H };
   if (a >= 0.999f) return;
   if (a < 0.0f) a = 0.0f;
+  misturaEspecial = 1;
   glBlendFuncSeparate(GL_ZERO, GL_SRC_ALPHA, GL_ZERO, GL_SRC_ALPHA);
   { ESC_REAL_INI();
     gfx_rect(t, 0, GFX_COR, 0, 0, 0, 0.0f, 0, 0, 0, a);
     ESC_REAL_FIM(); }
   glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  misturaEspecial = 0;
 }
 
 void gfx_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float ca) {

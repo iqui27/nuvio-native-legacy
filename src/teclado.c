@@ -2177,15 +2177,26 @@ static void teSpecDesenhar(void) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, telaW, telaH, NULL, NULL, 0, 0);
   }
+  int opacoA4 = gfx_opt_a4_ativo() && !ajustes_vidro() && !fechandoFluxo00 &&
+                a >= 0.9995f && gfx_opacidade_grupo >= 0.9995f && !gfx_transformado();
+  float margemFuro = raio + 3.0f;
+  GfxRect furoLocal = { (p.x + margemFuro) * escala, (p.y + margemFuro) * escala,
+                        (p.w - 2.0f * margemFuro) * escala, (p.h - 2.0f * margemFuro) * escala };
+  int comFuroLocal = opacoA4 && furoLocal.w >= 64.0f && furoLocal.h >= 64.0f;
+  if (comFuroLocal) gfx_furo_definir(&furoLocal);
   teSpecCor((GfxRect){ 0, 0, telaW, telaH }, 0.0f,
             perfilNome ? NV_C_BG_NEUTRAL : NV_C_FLOW00_PREVIEW_SCRIM, perfilNome ? 0.72f * a : a);
   const float blur = 60.0f;
   GfxRect sombra = { p.x - blur, p.y + NV_SP_BLOCKS - blur, p.w + 2 * blur, p.h + 2 * blur };
   gfx_rect(sombra, 0, GFX_SOMBRA, 1.0f, 2 * blur, 0, (raio + blur) / sombra.h,
            GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW) * a);
+  if (comFuroLocal) gfx_furo_limpar();
   if (perfilNome) perfis_ui_painel(p, a);
   else {
-    teSpecCor(p, raio, ajustes_vidro() ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, a);
+    if (opacoA4)
+      gfx_cor_painel(p, raio / p.h, GFX_TOK_RGB(NV_C_GLASS_SOLID),
+                     GFX_TOK_A(NV_C_GLASS_SOLID) * a);
+    else teSpecCor(p, raio, ajustes_vidro() ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, a);
     teSpecAro(p, raio, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
   }
 
@@ -2250,14 +2261,25 @@ static void teDesenhar(Uint32 agora) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
   }
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, (folhaDireita ? 0.18f : 0.84f) * anim);
   { GfxRect p = { teX(), teY() + dy, teW(), teH() };
     float raio = 36.0f / p.h;
+    int opacoA4 = gfx_opt_a4_ativo() && !ajustes_vidro() && aberto &&
+                  a >= 0.9995f && anim >= 0.9995f &&
+                  gfx_opacidade_grupo >= 0.9995f && !gfx_transformado();
+    float escLocal = gfx_escala();
+    float margemFuro = 39.0f;
+    GfxRect furoLocal = { (p.x + margemFuro) * escLocal, (p.y + margemFuro) * escLocal,
+                          (p.w - 2.0f * margemFuro) * escLocal, (p.h - 2.0f * margemFuro) * escLocal };
+    int comFuroLocal = opacoA4 && furoLocal.w >= 64.0f && furoLocal.h >= 64.0f;
+    if (comFuroLocal) gfx_furo_definir(&furoLocal);
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, (folhaDireita ? 0.18f : 0.84f) * anim);
     gfx_rect((GfxRect){ p.x - 20, p.y - 6, p.w + 40, p.h + 46 }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.40f * a);
+    if (comFuroLocal) gfx_furo_limpar();
     if (ajustes_vidro()) {
       gfx_vidro_material(p, raio, GFX_VIDRO_DENS_MODAL, a);
       gfx_luz_canto(p, raio, p.w * 0.22f, -p.h * 0.40f, p.h * 0.62f, 1, 1, 1, 0.10f * a);
-    } else gfx_cor(p, raio, 0.082f, 0.086f, 0.102f, a); }
+    } else if (opacoA4) gfx_cor_painel(p, raio, 0.082f, 0.086f, 0.102f, a);
+    else gfx_cor(p, raio, 0.082f, 0.086f, 0.102f, a); }
 
   // COLUNA DA ESQUERDA
   x = teX() + TE_ILHA_PX; ew = teEsqW();
@@ -2490,4 +2512,62 @@ static void teDesenhar(Uint32 agora) {
         txt_desenhar_alpha(l, lx + iw, t.y + (t.h - l.h) * 0.5f, (k >= 0.5f ? 1.0f : alfaTxt) * a); }
     }
   }
+}
+
+int teclado_painel_furo(float *x, float *y, float *w, float *h) {
+  if (!x || !y || !w || !h) return 0;
+  if (!gfx_opt_a4_ativo() || teNativo()) return 0;
+#ifdef NV_DESKTOP_UI
+  return 0;
+#else
+#ifdef NV_TOUCH_UI
+  if (teTelefoneIme()) return 0;
+#endif
+  if (ajustes_vidro() || !aberto || fechandoFluxo00 || imeCredencial) return 0;
+  if (gfx_transformado() || gfx_opacidade_grupo < 0.9995f ||
+      gfx_osd_mult < 0.999f || gfx_hdr_ui < 0.999f)
+    return 0;
+  float px, py, pw, ph, margem;
+  if (fluxo00) {
+    float a = anim_suave(anim);
+    if (a < 0.9995f) return 0;
+    TXT_INI();
+    float esq = semCel || perfilNome ? TE_SPEC_CRED_W : TE_SPEC_NOME_W;
+    float gradeH = teSpecTecla(nFileiras - 1, 0).y + TE_SPEC_TECLA;
+    float pad = NV_SP_FLOW00_PANEL;
+    float lw = esq + NV_SP_COLUMNS + teSpecGradeW() + 2.0f * pad;
+    float lh = gradeH + 2.0f * pad;
+    float escala = fminf(gfx_escala(),
+                         fminf((NV_LAYOUT_REAL_W - 2.0f * NV_SP_TV_SAFE) / lw,
+                               (NV_LAYOUT_REAL_H - 2.0f * NV_SP_TV_SAFE) / lh));
+    TXT_FIM();
+    pw = lw * escala;
+    ph = lh * escala;
+    px = (NV_LAYOUT_REAL_W - pw) * 0.5f;
+    py = (NV_LAYOUT_REAL_H - ph) * 0.5f;
+    margem = (float)NV_R_ISLAND * escala + 3.0f;
+  } else {
+    float a = anim_suave(anim);
+    if (a < 0.9995f || anim < 0.9995f) return 0;
+    TXT_INI();
+    teMedir();
+    float escala = gfx_escala();
+    px = teX() * escala;
+    py = teY() * escala;
+    pw = teW() * escala;
+    ph = teH() * escala;
+    margem = 36.0f * escala + 3.0f;
+    TXT_FIM();
+  }
+  float x0 = ceilf(px + margem);
+  float y0 = ceilf(py + margem);
+  float x1 = floorf(px + pw - margem);
+  float y1 = floorf(py + ph - margem);
+  if (x1 - x0 < 64.0f || y1 - y0 < 64.0f) return 0;
+  *x = x0;
+  *y = y0;
+  *w = x1 - x0;
+  *h = y1 - y0;
+  return 1;
+#endif
 }
