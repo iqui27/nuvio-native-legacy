@@ -1677,16 +1677,10 @@ static int pendAdicionarSemTrava(int p, const DiarioEntrada *e, long long movida
   }
   for (i = 0; i < n; i++)
     if (pendMesmaChave(&v[i], &x, movidaDe ? movidaDe : x.quando)) {
-      if (movidaDe) {
-        // Qualquer registro na chave de origem — nao so outra movida: a fusao
-        // incorporaria o conteudo dele ao registro da movida, e um cancelamento
-        // posterior da movida (aplicacao recusada) apagaria o registro inteiro,
-        // perdendo edicoes anteriores que so existiam ali. Como a fusao e
-        // irreversivel, a movida espera o journal esvaziar: recusa limpa e
-        // temporaria — nada duravel muda; a pessoa pode tentar de novo em
-        // instantes, quando o replay/sync esvaziar o registro pendente.
+      if (movidaDe && v[i].movidaDe) {
+        // A primeira movida ainda depende do journal para ser recuperada.
         free(v);
-        return 0;
+        return -1;
       }
       if (!x.seg) x.seg = v[i].seg;
       if (!x.durSeg) x.durSeg = v[i].durSeg;
@@ -1752,6 +1746,13 @@ static int pendCancelarSemTrava(int p, const char *id, int t, int e, long long q
   n = pendLerArquivo(p, &v);
   if (n < 0) return -1;
   pendAtualizarContagem(p, v, n);
+  DiarioEntrada *res = NULL;
+  int nRes = 0;
+  if (modo == 1) {
+    res = malloc(sizeof(DiarioEntrada) * (size_t)(n ? n : 1));
+    if (!res) { free(v); return -1; }
+  }
+  int matou = 0;
   for (i = 0; i < n; i++) {
     int mata = 0;
     long long d;
@@ -1765,12 +1766,32 @@ static int pendCancelarSemTrava(int p, const char *id, int t, int e, long long q
         else mata = 1;
       }
     }
-    if (!mata) v[w++] = v[i];
+    if (!mata) { v[w++] = v[i]; continue; }
+    matou = 1;
+    // Cancelamento exato de movida fusionada: a fusao incorporou ao registro
+    // da movida as edicoes que existiam na chave de origem (nota/tags/intencao
+    // de envio) — apagar o registro inteiro perderia essas edicoes se a copia
+    // duravel delas so existia no journal. O desfazimento e simetrico: reemite
+    // o conteudo de edicao como registro proprio na chave de origem, sem os
+    // campos de movimentacao. Movidas sem fusao nao carregam intencao de envio
+    // (revEd/provPend so entram pela fusao ou pela propria nota), entao o
+    // residuo e inocuo — reaplica na origem o estado que ja esta la.
+    if (modo == 1 && res && v[i].movidaDe) {
+      DiarioEntrada r = v[i];
+      r.quando = v[i].movidaDe;
+      r.movidaDe = 0;
+      r.flags &= (unsigned short)~(J_MOVIDA | J_RESTAURA);
+      res[nRes++] = r;
+    }
   }
+  for (i = 0; i < nRes; i++) v[w++] = res[i];
+  free(res);
   // O cancelamento so vale se a regravacao persistiu: confirmar com o
   // journal velho intacto no disco faria a pendencia reaparecer no restart
   // depois de um desfazer que "deu certo". Falha de escrita = nada confirmado.
-  if (w != n) {
+  // O residuo reemitido compensa a contagem — o que decide e ter MORTO
+  // alguma pendencia, nao o total final de registros.
+  if (matou) {
     if (pendGravarArquivo(p, v, w)) { pendAtualizarContagem(p, v, w); free(v); return 1; }
     free(v);
     return -1;
