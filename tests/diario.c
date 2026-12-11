@@ -181,7 +181,8 @@ int main(void) {
   // Ocorrencia com tombstone na data original: voltar para ela com a gravacao
   // do arquivo de deletados falhando faz a aplicacao falhar DEPOIS do journal
   // gravado. O contrato: recusa real (0) e o replay nao ressuscita a edicao.
-  { long long A2 = T0 + 70000, B2 = T0 + 80000;
+  { long long relogioSalvo = diario_relogio_teste;
+    long long A2 = T0 + 70000, B2 = T0 + 80000;
     DiarioEntrada x5 = ent("tt0005", 'p', A2); x5.temporada = 1; x5.episodio = 1;
     assert(diario_adicionar(0, &x5) == 1);
     assert(diario_apagar(0, "tt0005", 1, 1, A2) == 1);
@@ -216,6 +217,7 @@ int main(void) {
     for (int rp = 0; rp < 20; rp++) { diario_relogio_teste += 3600; diario_passo(); }
     q6 = -1;
     assert(diario_episodio(0, "tt0006", 1, 1, &q6) == 1 && q6 == A3);   // replay aplica o que era duravel
+    diario_relogio_teste = relogioSalvo;   // os avancos do replay sao locais ao cenario: sem deslocar a janela dos testes seguintes
   }
 
   // 5d. Pendencia anterior valida do MESMO episodio nao e apagada pelo
