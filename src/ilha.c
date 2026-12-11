@@ -21,6 +21,7 @@
 #include "tex_cache.h"
 #include "gfx.h"
 #include "layout.h"
+#include "nv_tokens.h"
 #include "menu.h"
 #include "recomenda.h"
 #include "salvosintro.h"
@@ -1322,6 +1323,7 @@ static void desenharCartao(const IlhaCartao *c, int qual, GfxRect r, float a) {
 #define MD_H       414.0f
 #define MD_PAD      32.0f
 #define MC_W       880.0f   // modal com cabecalho (layoutModalCabecalho)
+#define MC_PERG_W  840.0f   // modal pergunta D-12 (E2GrNp)
 #define MD_ARTE_W  480.0f
 #define MD_ARTE_H  270.0f
 #define MD_RAIO     30.0f
@@ -1335,9 +1337,14 @@ static float modalSinopseExtra(void) {
        ? fmaxf(0, sinopse_entrelinha(TXT_CAPTION, 30) - 30) : 0;
 }
 
+static float larguraModalAviso(void) {
+  if (!modalM.cabecalho) return MD_W;
+  return modalM.cabecalho == 2 ? MC_PERG_W : MC_W;
+}
+
 static GfxRect modalAlvo(GfxRect p, int dir) {
   int compacto = modalAtividade && atvTemCarga;
-  float mw = compacto ? AT_W : modalAviso && modalM.cabecalho ? MC_W : MD_W;
+  float mw = compacto ? AT_W : modalAviso && modalM.cabecalho ? larguraModalAviso() : MD_W;
   GfxRect m = { dir ? p.x + p.w - mw : p.x, p.y, mw, compacto ? AT_H : modalAviso ? modalAvisoH : MD_H };
   if (!telefoneui_ativo()) m.h += modalSinopseExtra();
   if (telefoneui_ativo()) {
@@ -1509,6 +1516,69 @@ static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
     } }
   return by + 60.0f + 32.0f - m.y;
 }
+
+// D-12 (E2GrNp / tzd90): 840 px, r=36, hora+avatar no topo direito, escudo 32 px + titulo, corpo, botoes, barra 15 s.
+static float layoutModalPergunta(GfxRect m, float a, int desenha) {
+  const IlhaModal *c = &modalM;
+  float x = m.x + 48.0f, cw = m.w - 96.0f, y = m.y + 18.0f, th, by, barY;
+  float ad = desenha ? a : 0.0f;
+  int i;
+  if (desenha) {
+    char hora[16];
+    time_t tt = time(NULL);
+    struct tm tmv;
+    localtime_r(&tt, &tmv);
+    hora_tela(hora, sizeof hora, &tmv);
+    float avX = m.x + m.w - 20.0f - 36.0f;
+    TxtLinha ht = txt_linha(TXT_ILHA_NOME, hora, 243, 242, 239, 255);
+    txt_desenhar_alpha(ht, avX - 14.0f - (float)ht.w, y + 18.0f - (float)ht.h * 0.5f, ad);
+    menu_avatar(avX, y, 36.0f, ad);
+  }
+  y = m.y + 68.0f;
+  if (desenha && c->icone[0]) {
+    float cr, cg, cb;
+    corDoTipo(c->tipo == ILHA_ERRO ? ILHA_ERRO : ILHA_ACENTO, &cr, &cg, &cb);
+    gfx_icone((GfxRect){ x, y + 3.0f, 32.0f, 32.0f }, c->icone, cr, cg, cb, ad);
+  }
+  {
+    float tx = c->icone[0] ? x + 44.0f : x;
+    float tw = c->icone[0] ? cw - 44.0f : cw;
+    TxtLinha t = txt_linha_corta(TXT_LOG_T34, c->titulo, 243, 242, 239, 255, tw);
+    if (desenha) txt_desenhar_alpha(t, tx, y, ad);
+  }
+  y += 48.0f;
+  th = txt_bloco_corta(TXT_AJ_TEXTO, c->texto, 243, 242, 239, x, desenha ? y : -4000.0f, cw, 30.0f, 0.72f * ad, 4);
+  y += th + 24.0f;
+  by = y;
+  barY = by + 60.0f + 22.0f;
+  if (!desenha) return barY + 2.0f + 26.0f - m.y;
+  if (a > 0.3f) {
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, pontFora, 0, 0);
+    ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
+  }
+  {
+    float bx = x;
+    for (i = 0; i < nBotoes(); i++) {
+      const char *rot = rotuloBotao(i), *ic = iconeBotao(i);
+      float w = plrui_botao_largura(rot, ic);
+      plrui_botao(bx, by, rot, ic, modalFocoA[i], a);
+      if (a > 0.3f) ponteiro_alvo(bx, by, w, 60.0f, pontFoco, NULL, i, 0);
+      bx += w + 14.0f;
+    }
+  }
+  if (c->prazoMs > 0) {
+    Uint32 dec = SDL_GetTicks() - modalDesde;
+    float frac = 1.0f - (float)dec / (float)c->prazoMs;
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    gfx_cor((GfxRect){ x, barY, cw, 2.0f }, 0.5f, 1.0f, 1.0f, 1.0f, 0.14f * ad);
+    if (frac > 0.005f) {
+      gfx_cor((GfxRect){ x, barY, cw * frac, 2.0f }, 0.5f, 1.0f, 1.0f, 1.0f, 0.78f * ad);
+    }
+  }
+  return barY + 2.0f + 26.0f - m.y;
+}
 // A moldura da arte do modal segue a PROPORCAO DA IMAGEM: paisagem (still,
 // fundo) nos 480x270 de sempre; cartaz em pe (< 1) numa moldura 2:3 da mesma
 // altura (180x270). Nunca um cartaz espremido/recortado dentro do 16:9.
@@ -1521,6 +1591,7 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) return modalTelefone(m, c, a, desenha, 0);
 #endif
+  if (c->cabecalho == 2) return layoutModalPergunta(m, a, desenha);
   if (c->cabecalho) return layoutModalCabecalho(m, a, desenha);
   float ax = m.x + MD_PAD, ay = m.y + MD_PAD;
   int arte = c->arte[0] != 0, rosto = !arte && (c->rosto[0] || c->rostoNome[0]);
@@ -2126,12 +2197,15 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   // abriu pelo "Retomar", outra camada entrou): some seco, sem recolher por
   // cima dela. O de AVISO nao depende do relogio — o aviso que o abriu aparece
   // em qualquer tela fora do player, e o modal dele tambem.
+  if (modalAviso && modalAberto && modalM.prazoMs > 0 && SDL_GetTicks() - modalDesde >= modalM.prazoMs) {
+    ilha_modal_fechar(0);
+  }
   if (!relogioQuer && !modalAviso && (modalAberto || modalT > 0.0f)) ilha_modal_fechar(1);
   if (modalAviso && modalAberto && !modalAvisoMedido) {
     // Linha que o orcamento de texto do quadro recusou mede 0: mede de novo
     // no quadro seguinte, senao o modal nasceria curto para sempre.
     int antes = txt_pendentes;
-    modalAvisoH = layoutModalAviso((GfxRect){ 0, 0, telefoneui_largura(modalM.cabecalho ? MC_W : MD_W, NV_TELA_W, 40), MD_H }, 0.0f, 0);
+    modalAvisoH = layoutModalAviso((GfxRect){ 0, 0, telefoneui_largura(modalM.cabecalho ? larguraModalAviso() : MD_W, NV_TELA_W, 40), MD_H }, 0.0f, 0);
     modalAvisoMedido = txt_pendentes == antes;
   }
   alvo = temCur ? M_AVISO : atividadeViva(agora) ? M_ATIVIDADE
@@ -2258,9 +2332,10 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     if (modalT > 0.0f) {
       GfxRect M = modalAlvo(r, dir);
       float t = modalT > 1.06f ? 1.06f : modalT, tr = t > 1.0f ? 1.0f : t, rpx;
+      float mRaio = (modalAviso && modalM.cabecalho == 2) ? 36.0f : MD_RAIO;
       R.x = r.x + (M.x - r.x) * t; R.y = r.y + (M.y - r.y) * t;
       R.w = r.w + (M.w - r.w) * t; R.h = r.h + (M.h - r.h) * t;
-      rpx = r.h * 0.5f + (MD_RAIO - r.h * 0.5f) * tr;
+      rpx = r.h * 0.5f + (mRaio - r.h * 0.5f) * tr;
       // O raio e fracao da ALTURA do retangulo (o SDF de gfx.c mede por ela).
       raio = rpx / (R.h > 1.0f ? R.h : 1.0f);
       fundo = 0.80f + 0.08f * tr;
@@ -2310,12 +2385,17 @@ static void ilha_desenharCorpo_(Uint32 agora) {
     if (coberta) { coberta = 0; ultDesenho = 0; return; }
     // Passou pelo corte de cobertura: a pilula vai aparecer neste quadro.
     ultDesenho = agora;
-    // O MODAL ESCURECE A TELA DE TRAS (veu do mockup, 40% / solido 42%): a
-    // ilha crescida e a coisa na frente, a home fica atras.
+    // O MODAL ESCURECE A TELA DE TRAS (veu do mockup, 45% vidro / 42% solido):
+    // a captura 480x270 (<= 2 passadas) roda antes do veu e alimenta o morph.
+    GLuint blurFonte = 0;
     if (modalT > 0.0f || corpoT > 0.0f) {
       float k = modalT > corpoT ? modalT : corpoT;
       if (k > 1.0f) k = 1.0f;
-      gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, (ajustes_vidro() ? 0.40f : 0.42f) * k * A);
+      int vidro = ajustes_vidro();
+      if (vidro) blurFonte = gfx_modal_blur_obter();
+      unsigned veuTok = vidro ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
+      gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, GFX_TOK_A(veuTok) * k * A);
+      if (vidro) gfx_vidro_cobrir();
     }
     // Sombra caida, curta: separa a pilula de arte clara sem virar halo. No
     // modal ela cresce junto (e o tamanho dele + folga, nunca a tela).
@@ -2330,7 +2410,19 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       if(ajustes_vidro())gfx_vidro_miolo(R,raio,.045f,.047f,.058f,.80f,A);
       else gfx_cor(R,raio,.045f,.047f,.058f,.96f*A);
     } else if (repouso) gfx_chrome(R, raio, A);
-    else if (ajustes_vidro()) gfx_vidro_material(R, raio, fundo, A);
+    else if (ajustes_vidro()) {
+      int camAnt = gfx_vidro_camada;
+      float mk = modalT > corpoT ? modalT : corpoT;
+      float tr = mk > 1.0f ? 1.0f : mk < 0.0f ? 0.0f : mk;
+      GLuint ant = blurFonte ? gfx_vidro_fonte_fixa(blurFonte) : 0;
+      // Layer over page glass (Profile cards/buttons) so gfx.c does not flatten blur.
+      gfx_vidro_camada = 1;
+      gfx_vidro_material(R, raio, fundo, A);
+      if (blurFonte) gfx_vidro_fonte_fixa(ant);
+      gfx_vidro_camada = camAnt;
+      // Minimum dark readability backing matching t21_ilha_folha (non-TV only).
+      if (!layout_tv_ativo() && tr > 0.01f) gfx_cor(R, raio, 0.055f, 0.059f, 0.071f, 0.91f * tr * A);
+    }
     else {
       // MATERIAL SOLIDO: a pilula em repouso tem de LER como pilula em paginas
       // escuras. Com 0,055 de cinza ela ficava igual ao fundo da pagina (0,051)
@@ -2341,7 +2433,8 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       float em = mk > 0.0f ? 1.0f - (mk > 1.0f ? 1.0f : mk) : 1.0f;
       float c0 = 0.055f + 0.065f * em, c1 = 0.058f + 0.066f * em, c2 = 0.068f + 0.075f * em;
       gfx_cor(R, raio, c0, c1, c2, (solido + 0.06f * em) * A);
-      if (em > 0.01f) gfx_anel(R, raio, 1.5f, 1.0f, 1.0f, 1.0f, 0.085f * em * A);
+      float aro = 0.085f + 0.035f * (1.0f - em);
+      if (em > 0.01f || modalT > 0.01f) gfx_anel(R, raio, 1.5f, 1.0f, 1.0f, 1.0f, aro * A);
     }
     desenharFocoRelogio(R, raio, A);
     // O "vidro": um brilho largo e fraco por cima, branco no relogio e na cor

@@ -427,6 +427,7 @@ static SDL_Keycode codigoDaTecla(const char *nome) {
   // "guia" abre o Guia de TV de qualquer lugar (F10, roteado em app.c). Ver la
   // por que uma porta direta vale mais que navegar ate ele por setas.
   if (!strcmp(nome, "guia"))  return SDLK_F10;
+  if (!strcmp(nome, "menu"))  return SDLK_MENU;
   // "ch+" / "ch-": o zapping (PageUp/PageDown sao o CH+/CH- de teclado).
   if (!strcmp(nome, "ch+"))   return SDLK_PAGEUP;
   if (!strcmp(nome, "ch-"))   return SDLK_PAGEDOWN;
@@ -549,6 +550,7 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
     rep.type = SDL_KEYDOWN; rep.key.state = SDL_PRESSED; rep.key.repeat = 1;
     rep.key.keysym.sym = soltarTecla;
     if (soltarTecla == SDLK_PAGEUP) rep.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_CH_UP;
+    if (soltarTecla == SDLK_s) rep.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_BLUE;
     if (getenv("NV_CAPTURA")) SDL_PushEvent(&rep);
     else if (!(teclaCh(&rep) && central_tecla(&rep, !app_zap_ativo() && app_central_pode()))) entregar(&rep);
     soltarPulsoEm = SDL_GetTicks() + 180u;
@@ -557,6 +559,7 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
     SDL_Event up; SDL_zero(up);
     up.type = SDL_KEYUP; up.key.state = SDL_RELEASED; up.key.keysym.sym = soltarTecla;
     if (soltarTecla == SDLK_PAGEUP) up.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_CH_UP;
+    if (soltarTecla == SDLK_s) up.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_BLUE;
     if (getenv("NV_CAPTURA")) SDL_PushEvent(&up);
     else if (!(teclaCh(&up) && central_tecla(&up, !app_zap_ativo() && app_central_pode()))) entregar(&up);
     soltarEm = 0;
@@ -625,6 +628,9 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
     if (!strcmp(linha, "minhanoite")) { app_minha_noite(0); continue; }
     if (dp && !strcmp(linha, "minhanoite:oferta")) { app_minha_noite(1); continue; }
     if (!strcmp(linha, "sessao:abrir")) { app_abrir_sessao_sala(); continue; }
+#ifdef NV_SHOT_HOOKS
+    if (!strcmp(linha, "sessao:pronta")) { app_shot_sessao_pronta(); continue; }
+#endif
     // "ime:abrir", "ime:voz", "ime:fechar": teclado do sistema direto
     // (entrada_texto.h), para medir na TV sem depender da tela que o liga.
     if (dp && !strncmp(linha, "ime:", 4)) {

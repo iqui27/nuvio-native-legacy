@@ -9,6 +9,9 @@
 #include <stdint.h>
 #include <assert.h>
 #define NV_TEST_STUB_PERFISESSAO_H
+// Esta fixture implementa a sessao ela mesma; a declaracao forte evita que
+// o duble fraco de tests/discovery_boundary_stub.c vença a troca de perfil.
+#define NV_PERFIL_SESSAO_FORTE
 static void cwprov_wait(void);
 #define CWPROV_WAIT
 #define main cwordem_regression_main
@@ -72,7 +75,7 @@ int main(void) {
   prog_esquecer_tudo();
   agoraMs = (long long)time(NULL) * 1000LL;
   cat_definir(NULL, 0);
-  CatItem lote[CONT_MAX];
+  static CatItem lote[CONT_MAX];
 
   // 1. No snapshot: the local row is visible while the remote call blocks.
   gravarLocal("ttProv", 1, 2, 120, 300);

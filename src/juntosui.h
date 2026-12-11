@@ -29,6 +29,7 @@ void juntosui_evento(const JsEvento *e);
 void juntosui_erro(const char *k);
 void juntosui_sala_abriu(void);
 void juntosui_sala_fechou(void);
+void juntosui_sala_descartada(void);
 void juntosui_fonte_diferente(int veredito, int pal);
 void juntosui_perguntar_sair(void);
 void juntosui_acao(const char *chave, int botao);
@@ -36,11 +37,18 @@ void juntosui_acao(const char *chave, int botao);
 // --- de app.c ---------------------------------------------------------------------------
 // O botao "Assistir juntos" do detalhe: abre a folha para este titulo/episodio.
 void juntosui_abrir_folha(int indiceCatalogo, int temporada, int episodio);
+void juntosui_abrir_folha_amigos(int idxCat, int t, int e, const char (*amigos)[96], int nAmigos);
+void juntosui_abrir_convidar_player(void);
+// Entrada direta sem titulo (ex.: MENU_JUNTOS): abre apenas a entrada por codigo de 6 digitos.
+void juntosui_abrir_codigo(void);
 int  juntosui_evento_sdl(const SDL_Event *e);   // 1 = consumiu
 void juntosui_atualizar(Uint32 agora);
 void juntosui_desenhar(Uint32 agora);
 int  juntosui_cobre_tela(void);                  // Settled opaque lobby hides page/player draws.
+int  juntosui_cobre_ilha(void);                  // 1 quando o lobby ou aviso T39 ocupa a cápsula do relógio.
 int  juntosui_aberta(void);                      // alguma camada nossa com foco
+// Desenha relogio + avatar padrao da ilha (TEvQG) quando shared sheets (Fontes) precisam compor no header.
+void juntosui_desenhar_relogio(float rightEdge, float y, float a);
 // "Sair da sessao" confirmado com o player aberto: 1 uma vez, e o app fecha o
 // player pelo caminho normal do VOLTAR.
 int  juntosui_pediu_fechar_player(void);
@@ -51,5 +59,40 @@ int  juntosui_escolhendo_filme(void);             // Browse without player prese
 int  juntosui_voltar_filme(void);                 // Restore lobby when browsing exits.
 int  juntosui_pediu_escolher_filme(void);          // "Escolher um filme" no cinema: abrir a busca
 int  juntosui_pediu_fontes(void);                 // Local source picker, consumed by app.c.
+int  juntosui_pediu_escolher_grupo(void);         // "Escolher em grupo" from CAMADA_CODIGO.
+
+#ifdef NV_SHOT_HOOKS
+void juntosui_shot_osd(int sim);
+float juntosui_shot_cinema(void);
+const char *juntosui_shot_ilha(void);
+void juntosui_shot_player(int sim);
+void juntosui_shot_folha(int idx, const char *const *nomes, int n);
+void juntosui_shot_bolhas(void);
+void juntosui_shot_camada(int c, int f);
+float juntosui_shot_entrada(void);
+float juntosui_shot_foco(int i);
+int juntosui_shot_foco_atual(void);
+int juntosui_shot_camada_atual(void);
+void juntosui_shot_arte(const char *caminho);
+void juntosui_shot_contagem(int n);
+void juntosui_shot_reset(void);
+void juntosui_shot_hora(const char *hhmm);
+void juntosui_shot_perfil(const char *inicial);
+void juntosui_shot_meta(const char *logoCaminho, const char *metaLinha);
+void juntosui_shot_arte_fundo(int ligado);
+void juntosui_shot_t28(int modo);
+void juntosui_shot_t38(int modo);
+void juntosui_shot_qr_estado(int modo, const char *nomeCelular);
+void juntosui_shot_t39(int ativo, float progresso);
+void juntosui_shot_ajustes(int focoLinha);
+void juntosui_shot_pergunta_entrar(int focoBtn);
+void juntosui_shot_cinema_frame(const char *caminho);
+void juntosui_shot_membro_disp(int idx, const char *disp);
+int juntosui_shot_arte_fundo_atual(void);
+int juntosui_shot_t28b_ativo(void);
+int juntosui_shot_conv_modo_atual(void);
+int juntosui_shot_foco_conv_atual(void);
+int juntosui_shot_ilha_aviso_tipo(void);
+#endif
 
 #endif

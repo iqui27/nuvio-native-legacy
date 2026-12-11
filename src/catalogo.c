@@ -2624,7 +2624,7 @@ int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida) {
   catTravar();
   for (i = 0; itens && i < n; i++) {
     if (idbase_len(itens[i].imdb) != tam || strncmp(itens[i].imdb, id, tam) ||
-        (tipo && *tipo && strcmp(tipo_base(itens[i].tipo), tipo_base(tipo)))) continue;
+        (tipo && *tipo && !espelhoMesmoTipo(itens[i].tipo, tipo))) continue;
     if (melhor < 0 || (!itens[melhor].poster[0] && itens[i].poster[0])) melhor = i;
   }
   if (melhor >= 0) *saida = itens[melhor];

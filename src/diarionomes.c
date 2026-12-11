@@ -2,14 +2,14 @@
 // diario.c porque e compartilhado entre perfis e porque nao tem regra nenhuma:
 // e um cache. Strings alocadas no tamanho certo (a capa costuma ter ~90 bytes,
 // e um vetor fixo de 512 por item gastaria 2 MB a toa no teto).
-#include "diario.h"
+#include "diarionomes.h"
 #include "dados.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { char *id, *titulo, *poster; int ano; unsigned uso; } Nome;
+typedef struct { char *id, *titulo, *poster; int ano; unsigned uso; char tipo; } Nome;
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static Nome *nomes;
@@ -23,14 +23,37 @@ static char *dupNome(const char *s) {
   return d;
 }
 
-static int achar(const char *id) {
+static char normTipo(char tipo) {
+  return (tipo == DIARIO_FILME || tipo == DIARIO_SERIE) ? tipo : 0;
+}
+
+static int acharExato(const char *id, char tipo) {
   int i;
-  for (i = 0; i < n; i++) if (!strcmp(nomes[i].id, id)) return i;
+  tipo = normTipo(tipo);
+  for (i = 0; i < n; i++)
+    if (nomes[i].tipo == tipo && !strcmp(nomes[i].id, id)) return i;
   return -1;
 }
 
-static int pore(const char *id, const char *titulo, int ano, const char *poster) {
-  int i = achar(id);
+static int acharPorTipo(const char *id, char tipo) {
+  int i;
+  tipo = normTipo(tipo);
+  if (tipo) {
+    i = acharExato(id, tipo);
+    if (i >= 0) return i;
+    return acharExato(id, 0);
+  }
+  i = acharExato(id, 0);
+  if (i >= 0) return i;
+  i = acharExato(id, DIARIO_SERIE);
+  if (i >= 0) return i;
+  return acharExato(id, DIARIO_FILME);
+}
+
+static int pore(const char *id, char tipo, const char *titulo, int ano, const char *poster) {
+  int i;
+  tipo = normTipo(tipo);
+  i = acharExato(id, tipo);
   if (i < 0) {
     if (n >= DIARIO_NOMES_MAX) {             // sai o usado ha mais tempo
       int k, velho = 0;
@@ -48,6 +71,7 @@ static int pore(const char *id, const char *titulo, int ano, const char *poster)
     memset(&nomes[i], 0, sizeof nomes[i]);
     nomes[i].id = dupNome(id);
     nomes[i].titulo = dupNome(""); nomes[i].poster = dupNome("");
+    nomes[i].tipo = tipo;
   }
   if (titulo && titulo[0] && strcmp(nomes[i].titulo, titulo)) { free(nomes[i].titulo); nomes[i].titulo = dupNome(titulo); sujo = 1; }
   if (poster && poster[0] && strcmp(nomes[i].poster, poster)) { free(nomes[i].poster); nomes[i].poster = dupNome(poster); sujo = 1; }
@@ -63,13 +87,24 @@ static void ler(void) {
   b = dados_ler("diario-nomes.txt");
   if (!b) return;
   for (s = b; s && *s;) {
-    char *nl = strchr(s, '\n'), *c[4];
+    char *nl = strchr(s, '\n'), *c[5];
     int k = 0;
     if (nl) *nl = 0;
     c[0] = s;
-    while (k < 3 && (c[k + 1] = strchr(c[k], '\t')) != NULL) { *c[k + 1]++ = 0; k++; }
-    if (k == 3 && c[0][0] && c[0][0] != '#' && strlen(c[0]) < DIARIO_ID_MAX)
-      pore(c[0], c[1], atoi(c[2]), c[3]);
+    while (k < 4 && (c[k + 1] = strchr(c[k], '\t')) != NULL) { *c[k + 1]++ = 0; k++; }
+    if (k >= 3 && c[0][0] && c[0][0] != '#' && strlen(c[0]) < DIARIO_ID_MAX) {
+      char tipo = 0;
+      if (k == 4) {
+        size_t lt = strlen(c[4]);
+        if (lt && c[4][lt - 1] == '\r') c[4][--lt] = 0;
+        if (lt == 1 && (c[4][0] == DIARIO_FILME || c[4][0] == DIARIO_SERIE))
+          tipo = c[4][0];
+      } else {
+        size_t lp = strlen(c[3]);
+        if (lp && c[3][lp - 1] == '\r') c[3][--lp] = 0;
+      }
+      pore(c[0], tipo, c[1], atoi(c[2]), c[3]);
+    }
     s = nl ? nl + 1 : NULL;
   }
   free(b);
@@ -82,7 +117,7 @@ static void limpo(char *d, size_t t, const char *s) {
   d[i] = 0;
 }
 
-void diario_nome_definir(const char *idEnt, const char *titulo, int ano, const char *poster) {
+void diario_nome_definir_tipo(const char *idEnt, char tipo, const char *titulo, int ano, const char *poster) {
   char id[DIARIO_ID_MAX], tl[160], pl[512];
   diario_separar_id(idEnt, id, sizeof id, NULL, NULL);
   if (!id[0]) return;
@@ -90,8 +125,12 @@ void diario_nome_definir(const char *idEnt, const char *titulo, int ano, const c
   limpo(pl, sizeof pl, poster);
   pthread_mutex_lock(&trava);
   ler();
-  pore(id, tl, ano, pl);
+  pore(id, tipo, tl, ano, pl);
   pthread_mutex_unlock(&trava);
+}
+
+void diario_nome_definir(const char *idEnt, const char *titulo, int ano, const char *poster) {
+  diario_nome_definir_tipo(idEnt, 0, titulo, ano, poster);
 }
 
 int diario_nomes_lido(void) {
@@ -102,13 +141,13 @@ int diario_nomes_lido(void) {
   return v;
 }
 
-int diario_nome(const char *idEnt, char *titulo, size_t tt, int *ano, char *poster, size_t tp) {
+int diario_nome_tipo(const char *idEnt, char tipo, char *titulo, size_t tt, int *ano, char *poster, size_t tp) {
   char id[DIARIO_ID_MAX];
   int i, ok = 0;
   diario_separar_id(idEnt, id, sizeof id, NULL, NULL);
   pthread_mutex_lock(&trava);
   ler();
-  i = achar(id);
+  i = acharPorTipo(id, tipo);
   if (i >= 0) {
     if (titulo && tt) snprintf(titulo, tt, "%s", nomes[i].titulo);
     if (poster && tp) snprintf(poster, tp, "%s", nomes[i].poster);
@@ -121,6 +160,10 @@ int diario_nome(const char *idEnt, char *titulo, size_t tt, int *ano, char *post
   }
   pthread_mutex_unlock(&trava);
   return ok;
+}
+
+int diario_nome(const char *idEnt, char *titulo, size_t tt, int *ano, char *poster, size_t tp) {
+  return diario_nome_tipo(idEnt, 0, titulo, tt, ano, poster, tp);
 }
 
 // Chamado por diario_gravar_agora / diario_passo (diario.c), sem a trava dele.
@@ -148,12 +191,18 @@ void diario_nomes_gravar(void) {
   }
   pthread_mutex_unlock(&trava);
   if (copia) {
-    for (i = 0; i < qtd; i++) c += strlen(copia[i].id) + strlen(copia[i].titulo) + strlen(copia[i].poster) + 24;
+    for (i = 0; i < qtd; i++) c += strlen(copia[i].id) + strlen(copia[i].titulo) + strlen(copia[i].poster) + 32;
     b = malloc(c + 32);
     if (b) {
       k = (size_t)snprintf(b, c + 32, "# nuvio diario nomes v1\n");
-      for (i = 0; i < qtd; i++)
-        k += (size_t)snprintf(b + k, c + 32 - k, "%s\t%s\t%d\t%s\n", copia[i].id, copia[i].titulo, copia[i].ano, copia[i].poster);
+      for (i = 0; i < qtd; i++) {
+        if (copia[i].tipo == DIARIO_FILME || copia[i].tipo == DIARIO_SERIE)
+          k += (size_t)snprintf(b + k, c + 32 - k, "%s\t%s\t%d\t%s\t%c\n",
+                                copia[i].id, copia[i].titulo, copia[i].ano, copia[i].poster, copia[i].tipo);
+        else
+          k += (size_t)snprintf(b + k, c + 32 - k, "%s\t%s\t%d\t%s\n",
+                                copia[i].id, copia[i].titulo, copia[i].ano, copia[i].poster);
+      }
     }
   }
   if (!b || !dados_gravar("diario-nomes.txt", b)) {
