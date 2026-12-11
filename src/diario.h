@@ -18,7 +18,10 @@
 // que ela nao tem vem da outra (nota, cor, seg...). Fora da janela e outra vez.
 //
 // ARQUIVO: diario-u<sha256-da-conta>-p<N>.txt (dados_gravar, atomico), uma linha por entrada.
-// Teto de DIARIO_MAX entradas por perfil: passou, saem as mais antigas.
+// Teto de DIARIO_MAX entradas por perfil: no teto, entradas novas sao recusadas;
+// nada descarta historico automaticamente. Se os arquivos preservados somam mais
+// do que a memoria representa, so as 20 mil mais recentes aparecem e o perfil
+// fica sem escrita segura ate uma decisao/limpeza explicita.
 // Na memoria, so os perfis consultados (cada um carregado sob demanda).
 //
 // FIOS: toda funcao publica e segura de qualquer fio (mutex interno). Os
@@ -35,7 +38,9 @@
 #define NV_DIARIO_H
 #include <stddef.h>
 
+#ifndef DIARIO_MAX
 #define DIARIO_MAX        20000   // entradas por perfil
+#endif
 #define DIARIO_JANELA_S   (6 * 3600)
 #define DIARIO_ID_MAX     41      // base de ate 40 chars do contrato da nuvem (sem ":T:E")
 
@@ -145,11 +150,15 @@ void diario_dono(const char *conta);
 void diario_gravar_agora(void);     // saida do app
 
 // --- escrita ---------------------------------------------------------------
+// Enquanto uma gemea lateral reconciliada ainda nao saiu do disco, as funcoes
+// de edicao/apagar devolvem 0: a pessoa ve que nao foi salvo, em vez de arriscar
+// uma copia antiga reverter a edicao depois de uma falha de escrita.
 // Acrescenta (ou funde). Devolve 1 nova, 0 fundida numa existente, -1 erro.
 // `e->id` pode vir com ":T:E" — e truncado, e T/E vem do proprio id se os
 // campos estiverem zerados. REVER e calculado aqui (nao precisa vir).
 int  diario_adicionar(int perfil, const DiarioEntrada *e);
-// Muitas de uma vez (importacao): um evento RECARREGADO no fim. Devolve novas.
+// Muitas de uma vez (importacao): um evento RECARREGADO no fim. Devolve novas,
+// ou -1 se alguma entrada foi recusada por falta de gravacao segura.
 int  diario_adicionar_lote(int perfil, const DiarioEntrada *v, int n);
 // Reject stale imports while holding the same mutex as insertion.
 int  diario_adicionar_lote_se_dono(int perfil, const DiarioEntrada *v, int n, unsigned dono);
@@ -169,6 +178,9 @@ int  diario_definir_data(int perfil, const char *id, int t, int e, long long qua
 // Apaga a entrada do DIARIO (nunca o "visto" do catalogo/conta/Trakt).
 int  diario_apagar(int perfil, const char *id, int t, int e, long long quando);
 // Aplica tombstone remoto da nuvem sem reenfileirar exclusao; rejeita trabalhador velho.
+// Devolve 1 quando o estado final esta confirmado (apagou ou ja estava ausente),
+// 0 para entrada invalida/geracao velha e -1 quando particao incerta/reconciliacao
+// pendente impede provar a remocao; nesse caso o chamador nao pode avancar cursor.
 int  diario_apagar_nuvem(int perfil, const char *id, int t, int e, long long quando, unsigned dono);
 
 // Nota de TITULO (pagina do titulo, reacao dos creditos): grava na entrada de

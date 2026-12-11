@@ -277,9 +277,11 @@ int main(void) {
   perfilAtivo = 3;
   { static DiarioEntrada muitos[DIARIO_MAX + 50]; int i;
     for (i = 0; i < DIARIO_MAX + 50; i++) { muitos[i] = ent("tt3000", 'p', T0 + (long long)i * DIARIO_JANELA_S * 2); }
-    diario_adicionar_lote(0, muitos, DIARIO_MAX + 50);
+    assert(diario_adicionar_lote(0, muitos, DIARIO_MAX + 50) == -1);
     assert(diario_n(0) == DIARIO_MAX);
-    assert(diario_entrada(0, 0, &e) && e.quando == T0 + 50LL * DIARIO_JANELA_S * 2);
+    // Sem descarte silencioso: o excesso novo e recusado e a primeira entrada
+    // continua visivel ate a pessoa apagar algo explicitamente.
+    assert(diario_entrada(0, 0, &e) && e.quando == T0);
     assert(!(e.flags & DIARIO_F_REVER)); }
 
   // 14. Importacao grande do Trakt (mais nova primeiro, titulos distintos):

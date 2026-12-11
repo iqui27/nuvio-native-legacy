@@ -96,6 +96,7 @@ typedef struct {
   // cabecalho de 64 com o icone, o `kicker` e a hora, e embaixo titulo, texto
   // e botoes, sem ladrilho. A queda da sessao anterior usa.
   int  cabecalho;
+  unsigned prazoMs;
   // RESULTADO (enquete, N3): com `resultado` = 1, `lista[i]` vira linha de
   // resultado — texto, `pct[i]` (0..100) na ponta e um trilho de 6 px; `escolha`
   // (1..3, 0 = nenhuma) destaca a opcao da pessoa.
