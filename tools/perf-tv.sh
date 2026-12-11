@@ -5,9 +5,9 @@
 # The final player/stats samples are WAITING UI, not video decode/playback.
 # Use the same profile, seeded content, UI resolution/theme and cache warmness
 # on both runs. Dismiss first-run cards; disable fps-cena automation beforehand.
-# Outputs: numeric-only perf.log, window-level perf.csv, summary.txt (MISSING
+# Outputs: numeric-only perf.log, window-level perf.csv, optional frames.csv, summary.txt (MISSING
 # lists unobserved screens). Check coverage before using a comparison.
-# C9: create perf-tv in dados_dir(), navigate manually, collect [perf-tv] lines,
+# C9: create perf-tv in dados_dir(), navigate manually, collect [perf-tv-ms] and [perf-tv] lines,
 # then: python3 tools/perf-compara.py --capture perf.log output-dir
 # Remove perf-tv to stop. Android: property is restored automatically.
 set -euo pipefail
@@ -27,7 +27,7 @@ command -v python3 >/dev/null
 root=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$out"
 # Refuse overwriting evidence. Reusing the route never clears application data.
-if [[ -e $out/perf.log || -e $out/perf.csv || -e $out/summary.txt ]]; then
+if [[ -e $out/perf.log || -e $out/perf.csv || -e $out/frames.csv || -e $out/summary.txt ]]; then
   echo 'Output already contains evidence; choose an empty directory' >&2
   exit 2
 fi
@@ -78,9 +78,10 @@ with open(source, encoding="utf-8", errors="replace") as stream:
         if line == marker:
             active = True
         elif active and re.fullmatch(
-            r"\[perf-tv\] screen=[a-z-]+ frames=\d+ "
+            r"\[perf-tv-ms\] screen=[a-z0-9-]+ ms=[0-9]+(?:\.[0-9]+)?(?:,[0-9]+(?:\.[0-9]+)?)*|"
+            r"\[perf-tv\] screen=[a-z0-9-]+ frames=\d+ "
             r"p50_ms=\d+\.\d+ p95_ms=\d+\.\d+ max_ms=\d+\.\d+ over33=\d+ "
-            r"uploads_pf=\d+\.\d+ text_pf=\d+\.\d+ blur_pf=\d+\.\d+ glass_pf=\d+\.\d+", line
+            r"uploads_pf=\d+\.\d+ text_pf=\d+\.\d+ blur_pf=\d+\.\d+ glass_pf=\d+\.\d+", line, re.ASCII
         ):
             print(line, flush=True)
 PY

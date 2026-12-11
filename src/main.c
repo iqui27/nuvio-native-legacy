@@ -135,16 +135,18 @@
 // idioma novo: i18n le ajustes_idioma().
 static PerfTv perfTv;
 static char perfScreen[64];
+static void perfTvEmit(const char *line, void *ctx) {
+  (void)ctx;
+  puts(line);
+  fflush(stdout);
+}
 static void perfTvFrame(Uint32 now, double ms) {
   static Uint32 checked;
   static int ready;
-  char line[320];
   if (!perftv_enabled && now - checked < 1000u) return;
-  if (perftv_enabled && ready && perfScreen[0] &&
-      perftv_frame(&perfTv, perfScreen, ms, perftv_uploads, txt_rasterizadas,
-                   perftv_blur, perftv_glass, line, sizeof line)) {
-    puts(line); fflush(stdout);
-  }
+  if (perftv_enabled && ready && perfScreen[0])
+    perftv_frame_emit(&perfTv, perfScreen, ms, perftv_uploads, txt_rasterizadas,
+                      perftv_blur, perftv_glass, perfTvEmit, NULL);
   if (now - checked >= 1000u) {
     char path[1024];
     int enabled = dados_caminho(path, sizeof path, "perf-tv") && access(path, F_OK) == 0;
@@ -152,9 +154,7 @@ static void perfTvFrame(Uint32 now, double ms) {
     char value[PROP_VALUE_MAX];
     enabled |= __system_property_get("debug.nuvio.perf", value) > 0 && !strcmp(value, "1");
 #endif
-    if (!enabled && perftv_enabled && perftv_flush(&perfTv, line, sizeof line)) {
-      puts(line); fflush(stdout);
-    }
+    if (!enabled && perftv_enabled) perftv_flush_emit(&perfTv, perfTvEmit, NULL);
     perftv_enabled = enabled;
     checked = now;
   }
@@ -2463,7 +2463,7 @@ int main(int argc, char **argv) {
     // janela; para achar o que causa cada tranco da navegacao e preciso ver
     // todos, na ordem, ao lado das teclas.
     if (rastroQuadros && dtms > 25.0)
-      printf("[qd] %.1fms ev=%.1f bomb=%.1f(%d tex %.1fMB) upd=%.1f clr=%.1f des=%.1f aux=%.1f swap=%.1f"
+      printf("[qd] %.3fms ev=%.1f bomb=%.1f(%d tex %.1fMB) upd=%.1f clr=%.1f des=%.1f aux=%.1f swap=%.1f"
              " [prep=%.1f glclear=%.1f] txt=%.1fms/%d rects=%d fill=%.2f assados=%d gpu~=%.1f %s\n", dtms, fEv, fBomb, fUplN, fUplB / 1048576.0,
              fUpd, fClr, fDes, fAux, fSwap, fPrep, fGlClr, txtMsQuadro, txtNQuadro, fNRect, fFill, gfx_n_assados, gputempo_ultimo(), home_rastro_foco());
     if (rastroQuadros && dtms > 25.0) {
@@ -3094,10 +3094,7 @@ int main(int argc, char **argv) {
   // envio do progresso segue permitido ate o player fechar (app_encerrar).
   sync_parar_fundo();
 #endif
-  if (perftv_enabled) {
-    char line[320];
-    if (perftv_flush(&perfTv, line, sizeof line)) { puts(line); fflush(stdout); }
-  }
+  if (perftv_enabled) perftv_flush_emit(&perfTv, perfTvEmit, NULL);
   gfx_borrao_encerrar();
   gfx_snap_encerrar();
   app_encerrar();
