@@ -869,14 +869,14 @@ const char *ilhasalvar_destino(void) {
   return i18n("Lista do Nuvio");
 }
 
-typedef struct { CatItem ci; int entrou; } SalvarCtx;
+typedef struct { CatItem ci; int entrou; int destino; } SalvarCtx;
 
-static void gravarLista(const CatItem *ci, int entrar) {
+static void gravarListaModo(const CatItem *ci, int entrar, int escreverRemoto) {
   int perfil = perfilAtual();
   if (!entrar) removerFilaRemota(perfil, ci->imdb);
   salvos_definir(ci, entrar);
   atividade_salvo(ci, entrar);
-  ilhasalvar_remoto_fila(ci, entrar);
+  if (escreverRemoto) ilhasalvar_remoto_fila(ci, entrar);
   cat_definir_na_lista_imdb(ci->imdb, entrar);
   if (entrar) {
     if (ajustes_salvos_no_trakt() && trakt_ativo()) cat_marcar_fonte_imdb(ci->imdb, CAT_FONTE_TRAKT);
@@ -885,10 +885,25 @@ static void gravarLista(const CatItem *ci, int entrar) {
   desc_remontar_fileiras();
 }
 
+static void gravarLista(const CatItem *ci, int entrar) {
+  gravarListaModo(ci, entrar, 1);
+}
+
 // DESFAZER do salvar/remover: o inverso exato, pelo mesmo caminho de gravacao.
 static void desfazerSalvar(const void *p) {
   const SalvarCtx *c = p;
-  gravarLista(&c->ci, !c->entrou);
+  int fontePre = c->destino == AJ_SALVOS_TRAKT ? CAT_FONTE_TRAKT :
+                    c->destino == AJ_SALVOS_SIMKL ? CAT_FONTE_SIMKL : 0;
+  int preexistia = c->entrou &&
+                   (c->destino == AJ_SALVOS_TRAKT || c->destino == AJ_SALVOS_SIMKL) &&
+                   c->ci.naLista &&
+                   ((c->ci.listaFontes & (1u << c->destino)) || (c->ci.fontes & fontePre));
+  // A marca na copia anterior prova que a entrada remota nao nasceu deste
+  // salvar. O desfazer ainda cancela uma adicao pendente, mas nao pode virar
+  // remocao dessa entrada preexistente.
+  gravarListaModo(&c->ci, !c->entrou, !preexistia);
+  if (preexistia)
+    cat_marcar_fonte_imdb(c->ci.imdb, fontePre);
 }
 
 void ilhasalvar_aviso(const CatItem *ci, int entrou) {
@@ -898,7 +913,7 @@ void ilhasalvar_aviso(const CatItem *ci, int entrou) {
   if (!ci) return;
   if (entrou) snprintf(txt, sizeof txt, "%s", i18n("Salvo na biblioteca"));
   else snprintf(txt, sizeof txt, "%s", i18n("Removido da lista"));
-  c.ci = *ci; c.entrou = entrou;
+  c.ci = *ci; c.entrou = entrou; c.destino = ajustes_fonte_biblioteca();
   memset(&a, 0, sizeof a);
   a.icone = "aj_bookmark"; a.frase = txt; a.titulo = ci->titulo;
   a.onde = "";   // a frase ja diz onde

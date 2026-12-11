@@ -23,6 +23,7 @@
 // Stubs e implementacao real de ilhasalvar.c.
 int trakt_operacao_estado(int tipo);
 #include "../src/ilhasalvar.c"
+#include "../src/amigoperfil.c"
 
 // ------------------------------------------------------------------ relogio
 static Uint32 fakeTicks = 1000u;
@@ -242,7 +243,18 @@ int ilha_tem(const char *chave) {
 
 int ilha_modal_aberto(void) { return ilhaModalAberto; }
 int ilha_modal_visivel(void) { return ilhaModalVisivel; }
-void ilhaacao_feita(const IlhaAcao *a) { (void)a; }
+static IlhaAcao ultimaAcao;
+static int temUltimaAcao;
+void ilhaacao_feita(const IlhaAcao *a) {
+  if (!a) return;
+  ultimaAcao = *a;
+  temUltimaAcao = 1;
+}
+static void desfazerAgora(void) {
+  assert(temUltimaAcao && ultimaAcao.desfazer);
+  temUltimaAcao = 0;
+  ultimaAcao.desfazer(ultimaAcao.ctx);
+}
 
 // ------------------------------------------------------------------ remote spies
 typedef struct {
@@ -360,6 +372,7 @@ static void resetCenario(int perfil) {
   ilhaChave[0] = 0;
   ilhaModalAberto = 0;
   ilhaModalVisivel = 0;
+  temUltimaAcao = 0;
   nAtividadeLog = 0;
   snprintf(traktTokenTest, sizeof traktTokenTest, "trakt-conta-a");
   snprintf(simklTokenTest, sizeof simklTokenTest, "simkl-conta-a");
@@ -1560,6 +1573,39 @@ static void caso32_cache_inconclusivo_preserva_ordem_do_desfazer(void) {
   puts("caso 32 OK: cache inconclusivo preserva ordem remover/desfazer por titulo");
 }
 
+static void caso34_desfazer_amigo_preserva_trakt_preexistente(void) {
+  resetCenario(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
+  assert(dados_gravar("salvar-perguntado.txt", "1\n"));
+
+  // A descoberta ja sabia que o titulo estava na Watchlist do Trakt antes da
+  // acao; a lista local desta TV ainda nao tinha o salvo.
+  cat[0].naLista = 1;
+  cat[0].fontes = CAT_FONTE_TRAKT;
+  cat[0].listaFontes = 1u << AJ_SALVOS_TRAKT;
+  assert(!salvos_tem(cat[0].imdb));
+
+  apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
+  assert(salvos_tem(cat[0].imdb));
+  desfazerAgora();
+  assert(!salvos_tem(cat[0].imdb));
+
+  for (int i = 0; i < nTraktLog; i++)
+    assert(!(salvos_mesmo_titulo(traktLog[i].id, cat[0].imdb) && !traktLog[i].add));
+  assert(cat[0].naLista && (cat[0].listaFontes & (1u << AJ_SALVOS_TRAKT)));
+
+  // Sem marca remota preexistente, o mesmo desfazer continua sendo o inverso
+  // exato: cancela/remove a adicao que ele mesmo causou.
+  limparEspioes();
+  apAlternarSalvo(cat[1].imdb, cat[1].tipo, cat[1].titulo, cat[1].poster);
+  assert(salvos_tem(cat[1].imdb));
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[1].imdb) && traktLog[0].add == 1);
+  desfazerAgora();
+  assert(!salvos_tem(cat[1].imdb));
+  assert(nTraktLog == 2 && !strcmp(traktLog[1].id, cat[1].imdb) && traktLog[1].add == 0);
+  puts("caso 34 OK: desfazer no perfil de amigo preserva entrada Trakt preexistente");
+}
+
 static void caso33_ausente_so_satisfaz_com_leitura_conclusiva(void) {
   resetCenario(1);
   simklSingleFlight = 1;
@@ -1618,9 +1664,10 @@ int main(void) {
   caso31_cache_inconclusivo_nao_descarta_remocao_isolada();
   caso32_cache_inconclusivo_preserva_ordem_do_desfazer();
   caso33_ausente_so_satisfaz_com_leitura_conclusiva();
+  caso34_desfazer_amigo_preserva_trakt_preexistente();
   limparArqs();
   ilhasalvar_abrir_sessao();
   salvos_esquecer();
-  puts("PASS: ilhasalvar_retomada (33/33)");
+  puts("PASS: ilhasalvar_retomada (34/34)");
   return 0;
 }

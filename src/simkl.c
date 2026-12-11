@@ -2651,7 +2651,7 @@ int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar) {
     dentro = strlen(ptw[i]) == k && !strncmp(ptw[i], imdb, k);
     if (dentro) escrito = ptwEscrito[i];
   }
-  if ((!adicionar && (!dentro || (!ptwConclusivo && !escrito))) ||
+  if ((!adicionar && (!dentro || (!ptwIntegro && !escrito))) ||
       (listaFioVivo && listaSessao == a->pedido.sessao)) {
     if (!adicionar) __atomic_store_n(&listaEstado, SMK_OP_FALHA, __ATOMIC_RELEASE);
     pedidoDestravar(); free(a); return 0;

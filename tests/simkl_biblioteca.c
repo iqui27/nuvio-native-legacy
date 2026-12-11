@@ -341,6 +341,42 @@ int main(void) {
     simkl_esquecer(); }
   printf("ok  plantowatch confidence: current complete read only; stale cache inconclusive\n");
 
+  // Com mais de 400 entradas o cache interno trunca a lista e nao prova
+  // ausencia. Mas um titulo visivel dentro das 400 primeiras entradas de uma
+  // copia fresca/integra esta comprovadamente presente, entao a remocao dele
+  // nao depende da lista inteira caber no cache.
+  { CatItem v[4];
+    size_t cap = 1024 + 401 * 150;
+    char *grande = malloc(cap), *p = grande;
+    size_t resto = cap;
+    int w;
+    assert(grande);
+    w = snprintf(p, resto, "{\"shows\":[");
+    p += w; resto -= (size_t)w;
+    for (int i = 0; i < 401; i++) {
+      w = snprintf(p, resto, "%s{\"status\":\"plantowatch\",\"show\":{\"title\":\"Ficticio %d\",\"ids\":{\"simkl\":%d,\"imdb\":\"tt%07d\"}}}",
+                   i ? "," : "", i, 7000000 + i, 7000000 + i);
+      p += w; resto -= (size_t)w;
+    }
+    snprintf(p, resto, "],\"anime\":[],\"movies\":[]}");
+    tokenAtual = TOKEN;
+    bibEsperar();
+    simkl_esquecer();
+    free(bibTexto); bibTexto = NULL;
+    historicoCorpo = grande;
+    assert(simkl_plantowatch(v, 4) >= 1);
+    assert(simkl_plantowatch_pronto());
+    assert(!simkl_plantowatch_conclusivo());
+    assert(simkl_na_plantowatch("tt7000000"));
+    assert(simkl_plantowatch_remocao_provada("tt7000000"));
+    assert(simkl_lista_tipo("tt7000000", "series", 0) == 1);
+    assert(esperarEscrita() == SMK_OP_CONFIRMADA);
+    historicoCorpo = NULL;
+    free(grande);
+    bibEsperar();
+    simkl_esquecer(); }
+  printf("ok  plantowatch >400: presenca fresca/integra permite remover o titulo\n");
+
   printf("simkl_biblioteca: tudo ok\n");
   return 0;
 }
