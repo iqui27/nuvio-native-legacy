@@ -25,8 +25,13 @@ NOVAS = {
     "%d naplánováno · %d uloženo", "%d naplánované · %d uložené", "%d načrtovanih · %d shranjenih", "%d ütemezve · %d mentve", "%d suplanuota · %d išsaugota",
     "%d zakazano · %d sačuvano", "%d zakazano · %d sačuvano", "%d насрочени · %d запазени", "%d προγραμματισμένες · %d αποθηκευμένες", "%d terjadwal · %d tersimpan",
     "%d đã lên lịch · %d đã lưu", "予約 %d 件 · 保存 %d 件", "已预约 %d · 已保存 %d", "已預約 %d · 已儲存 %d", "%d مجدولة · %d محفوظة"],
-  # Singular: valor = chave; o Devin traduz no merge (regra 08/12).
-  "%s canal": ["%s canal"] * 30,
+  "%s canal": [
+    "%s channel", "%s canal", "%s канал", "%s канал", "%s chaîne",
+    "%s Sender", "%s canal", "%s canale", "%s zender", "%s kanał",
+    "%s kanal", "%s canal", "%s kanal", "%s kanal", "%s kanal",
+    "%s kanál", "%s kanál", "%s kanal", "%s csatorna", "%s kanalas",
+    "%s kanal", "%s kanal", "%s канал", "%s κανάλι", "%s saluran",
+    "%s kênh", "%s チャンネル", "%s 个频道", "%s 個頻道", "%s قناة"],
   "%s canais": [
     "%s channels", "%s canale", "%s каналів", "%s каналов", "%s chaînes",
     "%s Sender", "%s canales", "%s canali", "%s zenders", "%s kanałów",
@@ -342,17 +347,46 @@ NOVAS = {
   "1 dia": ["1 day", "1 zi", "1 день", "1 день", "1 jour", "1 Tag", "1 día", "1 giorno", "1 dag", "1 dzień", "1 gün", "1 dia", "1 dag", "1 dag", "1 dag", "1 den", "1 deň", "1 dan", "1 nap", "1 diena", "1 dan", "1 dan", "1 ден", "1 ημέρα", "1 hari", "1 ngày", "1日", "1天", "1天", "يوم واحد"],
   "3 dias": ["3 days", "3 zile", "3 дні", "3 дня", "3 jours", "3 Tage", "3 días", "3 giorni", "3 dagen", "3 dni", "3 gün", "3 dias", "3 dagar", "3 dage", "3 dager", "3 dny", "3 dni", "3 dni", "3 nap", "3 dienos", "3 dana", "3 dana", "3 дни", "3 ημέρες", "3 hari", "3 ngày", "3日", "3天", "3天", "3 أيام"],
   "%s · %d%% de correspondência": ["%s · %d%% match", "%s · potrivire %d%%", "%s · збіг %d%%", "%s · совпадение %d%%", "%s · correspondance %d %%", "%s · %d %% Übereinstimmung", "%s · coincidencia del %d%%", "%s · corrispondenza %d%%", "%s · %d%% overeenkomst", "%s · zgodność %d%%", "%s · %%%d eşleşme", "%s · %d%% de correspondência", "%s · %d %% matchning", "%s · %d %% match", "%s · %d %% treff", "%s · shoda %d %%", "%s · zhoda %d %%", "%s · ujemanje %d %%", "%s · %d%%-os egyezés", "%s · atitikimas %d %%", "%s · podudarnost %d%%", "%s · podudarnost %d%%", "%s · съвпадение %d%%", "%s · αντιστοιχία %d%%", "%s · cocok %d%%", "%s · khớp %d%%", "%s · 一致度 %d%%", "%s · 匹配度 %d%%", "%s · 符合度 %d%%", "%s · تطابق %d%%"],
-  # G-15 Saude do EPG (3 origens): valor = chave; o Devin traduz no merge.
-  "%s canal vinculado · lista salva": ["%s canal vinculado · lista salva"] * 30,
-  "%s canais vinculados · lista salva": ["%s canais vinculados · lista salva"] * 30,
-  "%s de %s canais com guia · %s": ["%s de %s canais com guia · %s"] * 30,
-  "EPG público (iptv-org)": ["EPG público (iptv-org)"] * 30,
+  # G-15 · Saúde do EPG (3 origens).
+  "%s canal vinculado · lista salva": [
+    "%s linked channel · saved list", "%s canal asociat · listă salvată", "%s прив’язаний канал · збережений список", "%s привязанный канал · сохранённый список", "%s chaîne associée · liste enregistrée",
+    "%s verknüpfter Sender · gespeicherte Liste", "%s canal vinculado · lista guardada", "%s canale associato · elenco salvato", "%s gekoppelde zender · opgeslagen lijst", "%s powiązany kanał · zapisana lista",
+    "%s eşlenen kanal · kayıtlı liste", "%s canal associado · lista guardada", "%s länkad kanal · sparad lista", "%s tilknyttet kanal · gemt liste", "%s tilknyttet kanal · lagret liste",
+    "%s propojený kanál · uložený seznam", "%s prepojený kanál · uložený zoznam", "%s povezan kanal · shranjen seznam", "%s társított csatorna · mentett lista", "%s susietas kanalas · išsaugotas sąrašas",
+    "%s povezani kanal · sačuvana lista", "%s povezani kanal · sačuvana lista", "%s свързан канал · запазен списък", "%s συνδεδεμένο κανάλι · αποθηκευμένη λίστα", "%s saluran tertaut · daftar tersimpan",
+    "%s kênh đã liên kết · danh sách đã lưu", "%s チャンネル紐付け済み · 保存済みリスト", "已关联 %s 个频道 · 已保存的列表", "已連結 %s 個頻道 · 已儲存的清單", "%s قناة مرتبطة · قائمة محفوظة"],
+  "%s canais vinculados · lista salva": [
+    "%s linked channels · saved list", "%s canale asociate · listă salvată", "Прив’язано каналів: %s · збережений список", "Привязано каналов: %s · сохранённый список", "%s chaînes associées · liste enregistrée",
+    "%s verknüpfte Sender · gespeicherte Liste", "%s canales vinculados · lista guardada", "%s canali associati · elenco salvato", "%s gekoppelde zenders · opgeslagen lijst", "Powiązane kanały: %s · zapisana lista",
+    "%s eşlenen kanal · kayıtlı liste", "%s canais associados · lista guardada", "%s länkade kanaler · sparad lista", "%s tilknyttede kanaler · gemt liste", "%s tilknyttede kanaler · lagret liste",
+    "Propojené kanály: %s · uložený seznam", "Prepojené kanály: %s · uložený zoznam", "Povezani kanali: %s · shranjen seznam", "%s társított csatorna · mentett lista", "Susieti kanalai: %s · išsaugotas sąrašas",
+    "Povezani kanali: %s · sačuvana lista", "Povezani kanali: %s · sačuvana lista", "%s свързани канала · запазен списък", "%s συνδεδεμένα κανάλια · αποθηκευμένη λίστα", "%s saluran tertaut · daftar tersimpan",
+    "%s kênh đã liên kết · danh sách đã lưu", "%s チャンネル紐付け済み · 保存済みリスト", "已关联 %s 个频道 · 已保存的列表", "已連結 %s 個頻道 · 已儲存的清單", "القنوات المرتبطة: %s · قائمة محفوظة"],
+  "%s de %s canais com guia · %s": [
+    "%s of %s channels with guide · %s", "%s din %s canale cu ghid · %s", "%s з %s каналів із програмою · %s", "%s из %s каналов с программой · %s", "%s sur %s chaînes avec guide · %s",
+    "%s von %s Sendern mit Programm · %s", "%s de %s canales con guía · %s", "%s di %s canali con guida · %s", "%s van %s zenders met gids · %s", "%s z %s kanałów z programem · %s",
+    "%s/%s kanalda rehber var · %s", "%s de %s canais com guia · %s", "%s av %s kanaler med guide · %s", "%s af %s kanaler med guide · %s", "%s av %s kanaler med guide · %s",
+    "%s z %s kanálů s programem · %s", "%s z %s kanálov s programom · %s", "%s od %s kanalov z vodnikom · %s", "%s / %s csatornához van műsor · %s", "%s iš %s kanalų su programa · %s",
+    "%s od %s kanala s vodičem · %s", "%s od %s kanala sa vodičem · %s", "%s от %s канала с програма · %s", "%s από %s κανάλια με οδηγό · %s", "%s dari %s saluran dengan panduan · %s",
+    "%s/%s kênh có lịch phát sóng · %s", "番組表あり %s / %s チャンネル · %s", "%s / %s 个频道有节目单 · %s", "%s / %s 個頻道有節目表 · %s", "%s من %s قناة بها دليل · %s"],
+  "EPG público (iptv-org)": [
+    "Public EPG (iptv-org)", "EPG public (iptv-org)", "Публічний EPG (iptv-org)", "Публичный EPG (iptv-org)", "EPG public (iptv-org)",
+    "Öffentlicher EPG (iptv-org)", "EPG público (iptv-org)", "EPG pubblico (iptv-org)", "Openbare EPG (iptv-org)", "Publiczne EPG (iptv-org)",
+    "Genel EPG (iptv-org)", "EPG público (iptv-org)", "Offentlig EPG (iptv-org)", "Offentlig EPG (iptv-org)", "Offentlig EPG (iptv-org)",
+    "Veřejné EPG (iptv-org)", "Verejné EPG (iptv-org)", "Javni EPG (iptv-org)", "Nyilvános EPG (iptv-org)", "Viešas EPG (iptv-org)",
+    "Javni EPG (iptv-org)", "Javni EPG (iptv-org)", "Публичен EPG (iptv-org)", "Δημόσιο EPG (iptv-org)", "EPG publik (iptv-org)",
+    "EPG công khai (iptv-org)", "公開 EPG (iptv-org)", "公共 EPG (iptv-org)", "公開 EPG (iptv-org)", "دليل EPG عام (iptv-org)"],
   # F05 L1 · cópia da folha Opções alinhada à jI4gr (dono, 10/12); tradução no merge.
   "Altura do guia": ["Dock height", "Înălțimea dock-ului", "Висота доку", "Высота дока", "Hauteur du dock", "Dock-Höhe", "Altura del dock", "Altezza del dock", "Dockhoogte", "Wysokość docka", "Dock yüksekliği", "Altura da dock", "Dockhöjd", "Dockhøjde", "Dockhøyde", "Výška docku", "Výška docku", "Višina doka", "Dokk magassága", "Doko aukštis", "Visina docka", "Visina docka", "Височина на дока", "Ύψος dock", "Tinggi dock", "Chiều cao dock", "ドックの高さ", "停靠栏高度", "停靠列高度", "ارتفاع الشريط"],
   # F05 L1 · cópia da folha Opções alinhada à jI4gr (dono, 10/12); tradução no merge.
   "Período": ["Range", "Interval", "Діапазон", "Диапазон", "Période", "Zeitraum", "Alcance", "Intervallo", "Bereik", "Zakres", "Aralık", "Alcance", "Omfång", "Rækkevidde", "Rekkevidde", "Rozsah", "Rozsah", "Obseg", "Tartomány", "Laikotarpis", "Raspon", "Opseg", "Обхват", "Εύρος", "Rentang", "Phạm vi", "表示期間", "范围", "範圍", "النطاق"],
-  # F05 L1 · cópia da folha Opções alinhada à jI4gr (dono, 10/12); tradução no merge.
-  "faltam %ld min": ["%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left", "%ld min left"],
+  "faltam %ld min": [
+    "%ld min left", "Mai sunt %ld min", "Залишилося %ld хв", "Осталось %ld мин", "Encore %ld min",
+    "Noch %ld Min.", "Quedan %ld min", "Mancano %ld min", "Nog %ld min", "Zostało %ld min",
+    "%ld dk kaldı", "Faltam %ld min", "%ld min kvar", "%ld min tilbage", "%ld min igjen",
+    "Zbývá %ld min", "Zostáva %ld min", "Še %ld min", "Még %ld perc", "Liko %ld min",
+    "Još %ld min", "Još %ld min", "Остават %ld мин", "Απομένουν %ld λεπ.", "Sisa %ld mnt",
+    "Còn %ld phút", "残り %ld 分", "剩余 %ld 分钟", "剩餘 %ld 分鐘", "متبقٍ %ld د"],
   # F05 L1 · cópia da folha Opções alinhada à jI4gr (dono, 10/12); tradução no merge.
   "Programação exibida": ["Schedule shown", "Program afișat", "Показана програма", "Показанная программа", "Programme affiché", "Angezeigtes Programm", "Programación mostrada", "Programmazione mostrata", "Getoond programma", "Wyświetlany program", "Gösterilen yayın akışı", "Programação mostrada", "Visad tablå", "Vist program", "Vist program", "Zobrazený program", "Zobrazený program", "Prikazan spored", "Megjelenített műsor", "Rodoma programa", "Prikazani raspored", "Prikazani raspored", "Показана програма", "Πρόγραμμα που εμφανίζεται", "Jadwal yang ditampilkan", "Lịch phát hiển thị", "表示する番組表", "显示的节目单", "顯示的節目表", "الجدول المعروض"],
   # F05 L1 · cópia da folha Opções alinhada à jI4gr (dono, 10/12); tradução no merge.
