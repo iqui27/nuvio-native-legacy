@@ -15,6 +15,11 @@
 #include "badges.h"
 #include "video.h"
 #include "idioma.h"
+#include "seekr.h"
+#include "intro.h"
+#include "parental.h"
+#include "artehero.h"
+#include "descoberta.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include <assert.h>
@@ -33,8 +38,15 @@ typedef struct {
   int a, b;
 } SpyAlvo;
 
-static SpyAlvo spyAlvos[128];
+static SpyAlvo spyAlvos[256];
 static int spyN = 0;
+static int spyCamadaCount = 0;
+
+static void spyPonteiroCamada(void) {
+  spyCamadaCount++;
+  spyN = 0;
+  ponteiro_camada();
+}
 
 static void spyPonteiroAlvo(float x, float y, float w, float h,
                             PonteiroFn focar, PonteiroFn ativar, int a, int b) {
@@ -44,13 +56,86 @@ static void spyPonteiroAlvo(float x, float y, float w, float h,
   ponteiro_alvo(x, y, w, h, focar, ativar, a, b);
 }
 
+static void spyPonteiroAlvoFaixa(float x, float y, float w, float h, float y0, float y1,
+                                 PonteiroFn focar, PonteiroFn ativar, int a, int b) {
+  float cx = x, cy = y, cw = w, ch = h;
+  if (cy < y0) { ch -= y0 - cy; cy = y0; }
+  if (cy + ch > y1) ch = y1 - cy;
+  if (ch > 0.0f && spyN < (int)(sizeof spyAlvos / sizeof spyAlvos[0])) {
+    spyAlvos[spyN++] = (SpyAlvo){ cx, cy, cw, ch, focar, ativar, a, b };
+  }
+  ponteiro_alvo_faixa(x, y, w, h, y0, y1, focar, ativar, a, b);
+}
+
+static int spyCapReq[16], spyCapReqN = 0;
+static GLuint spyCapAvail[MKV_MAX_CAPS];
+static int spyCapQuadros(const int *idx, int n, GLuint *texs) {
+  spyCapReqN = n < 16 ? n : 16;
+  for (int i = 0; i < n; i++) {
+    int k = idx[i];
+    if (i < 16) spyCapReq[i] = k;
+    texs[i] = (k >= 0 && k < MKV_MAX_CAPS) ? spyCapAvail[k] : 0;
+  }
+  return 1;
+}
+
+static void fxIntroPedirIds(const char *imdb, long tmdb, int t, int e, double da, double dp) {
+  (void)imdb; (void)tmdb; (void)t; (void)e; (void)da; (void)dp;
+}
+static void fxIntroPedirIdsMap(const char *imdb, long tmdb, int t, int e, int it, int ie, double da, double dp) {
+  (void)imdb; (void)tmdb; (void)t; (void)e; (void)it; (void)ie; (void)da; (void)dp;
+}
+static void fxParentalPedir(const char *imdb) { (void)imdb; }
+static void fxDescEpisodios(int idxItem, int temporada) {
+  (void)idxItem; (void)temporada;
+}
+static void fxDescEpisodiosGarantir(int idxItem) { (void)idxItem; }
+static void fxSeekrPedir(const char *imdb, int t, int e, long durMs) {
+  (void)imdb; (void)t; (void)e; (void)durMs;
+}
+static void fxSeekrPedirFonte(const SeekrFonte *f) { (void)f; }
+static void fxSeekprobeIniciar(const char *u, const char *h) { (void)u; (void)h; }
+static void fxArteheroLogoIni(const CatItem *item) { (void)item; }
+static const char *fxArteheroLogo(const CatItem *item) { (void)item; return NULL; }
+static const char *fxArteheroDestaque(const CatItem *item, int fonte, int dif) {
+  (void)item; (void)fonte; (void)dif; return NULL;
+}
+
 #define SDL_GetTicks() mockNow
+#define ponteiro_camada spyPonteiroCamada
 #define ponteiro_alvo spyPonteiroAlvo
+#define ponteiro_alvo_faixa spyPonteiroAlvoFaixa
 #define ponteiro_ativo() mockPonteiro
+#define seekr_capitulo_quadros spyCapQuadros
+#define intro_pedir_ids fxIntroPedirIds
+#define intro_pedir_ids_mapeados fxIntroPedirIdsMap
+#define parental_pedir fxParentalPedir
+#define desc_episodios fxDescEpisodios
+#define desc_episodios_garantir fxDescEpisodiosGarantir
+#define seekr_pedir fxSeekrPedir
+#define seekr_pedir_fonte fxSeekrPedirFonte
+#define seekprobe_iniciar fxSeekprobeIniciar
+#define artehero_logo_sessao_iniciar fxArteheroLogoIni
+#define artehero_logo_sessao fxArteheroLogo
+#define artehero_url_destaque fxArteheroDestaque
 #include "../src/player.c"
 #undef SDL_GetTicks
+#undef ponteiro_camada
 #undef ponteiro_alvo
+#undef ponteiro_alvo_faixa
 #undef ponteiro_ativo
+#undef seekr_capitulo_quadros
+#undef intro_pedir_ids
+#undef intro_pedir_ids_mapeados
+#undef parental_pedir
+#undef desc_episodios
+#undef desc_episodios_garantir
+#undef seekr_pedir
+#undef seekr_pedir_fonte
+#undef seekprobe_iniciar
+#undef artehero_logo_sessao_iniciar
+#undef artehero_logo_sessao
+#undef artehero_url_destaque
 
 static GLuint fbo = 0, fboTex = 0;
 static void renderFrame(float dt);
@@ -71,6 +156,7 @@ static void stepFrames(int n, float dt) {
 static void renderFrame(float dt) {
   stepFrames(1, dt);
   spyN = 0;
+  spyCamadaCount = 0;
   ponteiro_quadro(1);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
   glViewport(0, 0, NV_TELA_W, NV_TELA_H);
@@ -113,7 +199,7 @@ static void setupSeries(CatItem *out, int isSeries) {
   memset(out, 0, sizeof *out);
   snprintf(out->imdb, sizeof out->imdb, "tt11280740");
   snprintf(out->tipo, sizeof out->tipo, "%s", isSeries ? "series" : "movie");
-  snprintf(out->titulo, sizeof out->titulo, "%s", isSeries ? "Ruptura" : "Project Hail Mary");
+  snprintf(out->titulo, sizeof out->titulo, "%s", isSeries ? "Severance" : "Project Hail Mary");
   snprintf(out->meta, sizeof out->meta, "2022 · Drama · Ficção · 16");
   if (isSeries) {
     out->temporada = 1;
@@ -121,6 +207,18 @@ static void setupSeries(CatItem *out, int isSeries) {
     snprintf(out->nomeEpisodio, sizeof out->nomeEpisodio, "O Você Que Você É");
   }
   cat_definir(out, 1);
+  if (isSeries) {
+    CatEp eps[5] = {0};
+    for (int i = 0; i < 5; i++) {
+      eps[i].temporada = 1;
+      eps[i].episodio = i + 1;
+      snprintf(eps[i].duracao, sizeof eps[i].duracao, "57 min");
+      snprintf(eps[i].nome, sizeof eps[i].nome, "Episódio %d", i + 1);
+    }
+    snprintf(eps[3].nome, sizeof eps[3].nome, "O Você Que Você É");
+    snprintf(eps[4].nome, sizeof eps[4].nome, "A Sinistra Barbárie da Óptica e Design");
+    cat_definir_episodios(0, eps, 5);
+  }
   player_abrir(0, NULL);
   if (isSeries) {
     player_definir_episodio(1, 4);
@@ -138,12 +236,18 @@ static void setupSeries(CatItem *out, int isSeries) {
     v.altura = 1606;
     v.dv = 1;
     v.atmos = 1;
+    v.aceita = 1;
     v.pronto = 1;
+    v.tocando = 1;
+    v.buscaMove = 1;
     v.duracao = 3430.0;
     v.pos = 1122.0;
     video_simular(&v);
   }
+  player_shot_tocou("fixture://severance-s01e04.mp4", 1122.0, 3430.0);
   player_shot_video(1);
+  intro_shot_definir(NULL, 0);
+  parental_shot(NULL, NULL, 0);
   renderFrame(1.0f / 60.0f);
   renderFrame(1.0f / 60.0f);
 }
@@ -371,32 +475,88 @@ int main(void) {
   assert(opcoes.ultimoItens[opcoes.foco] == OP_COMECAR);
   sendKey(SDLK_RETURN, 0);
   assert(posSeg == 0.0f);
+  video_buscar(1122.0);
   for (int i = 0; i < 30; i++) renderFrame(1.0f / 60.0f);
   assert(!opcoesAberta());
 
-  // Reopen Opcoes, toggle OP_ESTAT, open Central via OP_MAIS, test "< Opcoes" + opcoesvoltar
+  // P1-05: Pointer layer, absorber, row hover callback + OP_ESTAT sheet/pin integration
+  mockPonteiro = 1;
   player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_OPTIONS, 0, 0);
   for (int i = 0; i < 10; i++) renderFrame(1.0f / 60.0f);
   sendKey(SDLK_RETURN, 0);
   for (int i = 0; i < 30; i++) renderFrame(1.0f / 60.0f);
-  int estAntes = estatvivo_aberto();
+  assert(opcoes.p5.estado == M21_ABERTO);
+  assert(spyCamadaCount > 0);
+  assert(spyN >= 3);
+  assert(spyAlvos[0].ativar == opcoesPonteiroFechar);
+  assert(spyAlvos[1].focar == NULL && spyAlvos[1].ativar == NULL);
+  assert(fabsf(spyAlvos[1].x - opcoes.ultimoRect.x) < 0.5f);
+  assert(fabsf(spyAlvos[1].w - opcoes.ultimoRect.w) < 0.5f);
+  {
+    int foundRow = 0;
+    for (int i = 2; i < spyN; i++) {
+      if (spyAlvos[i].ativar == opcoesPonteiroAtivar) {
+        assert(spyAlvos[i].focar == opcoesPonteiroFocar);
+        if (spyAlvos[i].a == 3) {
+          spyAlvos[i].focar(spyAlvos[i].a, 0);
+          assert(opcoes.foco == 3);
+          foundRow = 1;
+          break;
+        }
+      }
+    }
+    assert(foundRow == 1);
+  }
+  mockPonteiro = 0;
+
+  while (opcoes.ultimoItens[opcoes.foco] != OP_ESTAT) {
+    sendKey(opcoes.ultimoItens[opcoes.foco] < OP_ESTAT ? SDLK_DOWN : SDLK_UP, 0);
+  }
+  assert(!estatvivo_aberto() && !estatvivo_fixado());
+  sendKey(SDLK_RETURN, 0);
+  assert(!opcoesAberta());
+  assert(estatvivo_aberto());
+  {
+    SDL_Event evPin;
+    memset(&evPin, 0, sizeof evPin);
+    evPin.type = SDL_KEYDOWN;
+    evPin.key.keysym.sym = SDLK_DOWN;
+    SDL_Delay(620);
+    assert(estatvivo_evento(&evPin, 0));
+    assert(!estatvivo_aberto() && estatvivo_fixado());
+  }
+  player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_OPTIONS, 0, 0);
+  for (int i = 0; i < 10; i++) renderFrame(1.0f / 60.0f);
+  sendKey(SDLK_RETURN, 0);
+  for (int i = 0; i < 30; i++) renderFrame(1.0f / 60.0f);
   while (opcoes.ultimoItens[opcoes.foco] != OP_ESTAT) sendKey(SDLK_DOWN, 0);
   sendKey(SDLK_RETURN, 0);
-  assert(estatvivo_aberto() != estAntes);
-  if (estatvivo_aberto()) estatvivo_fechar();
+  assert(!estatvivo_aberto() && !estatvivo_fixado());
+  assert(opcoesAberta());
 
+  // P1-07 + P1-03: OP_MAIS hides OSD behind Central, "< Opcoes" + opcoesvoltar keeps x1872 fixed
   while (opcoes.ultimoItens[opcoes.foco] != OP_MAIS) sendKey(SDLK_DOWN, 0);
   sendKey(SDLK_RETURN, 0);
   assert(!opcoesAberta());
   assert(central_aberta());
   assert(central_veio_de_opcoes() == 1);
-  renderFrame(1.0f / 60.0f);
+  assert(!visivel && anim <= 0.001f);
+  for (int i = 0; i < 15; i++) {
+    renderFrame(1.0f / 60.0f);
+    assert(anim <= 0.001f);
+    assert(seekAnim <= 0.001f);
+  }
   sendKey(SDLK_ESCAPE, 0);
   assert(!central_aberta());
   renderFrame(1.0f / 60.0f);
   assert(opcoesAberta());
   assert(opcoes.ultimoItens[opcoes.foco] == OP_MAIS);
   assert(opcoes.voltarAtivo == 1);
+  assert(anim <= 0.001f);
+  renderFrame(0.06f);
+  assert(opcoes.voltarAtivo == 1);
+  assert(fabsf(opcoes.ultimoRect.x - 1232.0f) < 0.01f);
+  assert(fabsf((opcoes.ultimoRect.x + opcoes.ultimoRect.w) - 1872.0f) < 0.01f);
   for (int i = 0; i < 20; i++) renderFrame(1.0f / 60.0f);
   assert(opcoes.voltarAtivo == 0);
   sendKey(SDLK_ESCAPE, 0);
@@ -431,7 +591,7 @@ int main(void) {
     MkvCap caps[5] = {
       { 0.0,   "Cold Open" },
       { 310.0, "Despertar" },
-      { 754.0, "Relatório Matinal" },
+      { 754.0, "Refinamento de Macrodados" },
       { 1420.0,"Bem-estar" },
       { 2180.0,"Contingência" },
     };
@@ -450,38 +610,112 @@ int main(void) {
     assert(mockNow - capFocoDesde < 150u);
     renderFrame(0.12f);
     assert(mockNow - capFocoDesde >= 150u);
+
+    // P1-04: 150ms hold only gates uncached capSel requests, never omits base or cached textures
+    GLuint dummyCapTex[4] = {0};
+    glGenTextures(4, dummyCapTex);
+    for (int di = 0; di < 4; di++) {
+      unsigned char px[4] = {200, 210, 220, 255};
+      glBindTexture(GL_TEXTURE_2D, dummyCapTex[di]);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    memset(spyCapAvail, 0, sizeof spyCapAvail);
+    spyCapAvail[1] = dummyCapTex[0];
+    spyCapAvail[2] = dummyCapTex[1];
+    spyCapAvail[4] = dummyCapTex[2];
+    player_shot_thumbs(0, 0, 0, NULL, 0);
+    player_shot_capitulos(mockNow, caps, 5, 1, 2);
+    renderFrame(1.0f / 60.0f);
+    assert(capTexConhecido[1] == 1 && capTexConhecido[2] == 1 && capTexConhecido[3] == 0);
+
+    sendKey(SDLK_RIGHT, 0);
+    assert(capSel == 3);
+    renderFrame(1.0f / 60.0f);
+    {
+      int hasBase2 = 0, hasTarget3 = 0;
+      for (int k = 0; k < spyCapReqN; k++) {
+        if (spyCapReq[k] == 2) hasBase2 = 1;
+        if (spyCapReq[k] == 3) hasTarget3 = 1;
+      }
+      assert(hasBase2 == 1);
+      assert(hasTarget3 == 0);
+    }
+    spyCapAvail[3] = dummyCapTex[3];
+    renderFrame(0.16f);
+    {
+      int hasTarget3 = 0;
+      for (int k = 0; k < spyCapReqN; k++) if (spyCapReq[k] == 3) hasTarget3 = 1;
+      assert(hasTarget3 == 1);
+      assert(capTexConhecido[3] == 1);
+    }
+
+    sendKey(SDLK_LEFT, 0);
+    sendKey(SDLK_LEFT, 0);
+    assert(capSel == 1);
+    renderFrame(1.0f / 60.0f);
+    {
+      int hasCached1 = 0;
+      for (int k = 0; k < spyCapReqN; k++) if (spyCapReq[k] == 1) hasCached1 = 1;
+      assert(hasCached1 == 1);
+    }
+
+    // P2-06: capFoco OK repeat guard
+    sendKey(SDLK_RETURN, 1);
+    assert(capFoco == 1);
+    sendKey(SDLK_RETURN, 0);
+    assert(capFoco == 0);
+
+    memset(spyCapAvail, 0, sizeof spyCapAvail);
     player_shot_capitulos(mockNow, caps, 5, 0, 2);
+    glDeleteTextures(4, dummyCapTex);
   }
 
-  // 7. Timed motion contracts (M1/M2/M3/M4 normal + reduced 120ms linear fade)
+  // 7. Timed motion contracts (P2-03 M1/M2 NV_MOLA_FOCO/DESFOCO + P1-02 + P1-06 + P2-06)
   {
     float aVal = 0.0f, cVal = 0.0f, sVal = 0.0f, capVal = 0.0f, opP = 0.0f, opV = 0.0f;
     int opEst = 0;
 
-    // Normal M1 220/180 (expo-out reaches ~0.82 at 55ms, ~0.97 at 110ms, 1.0 at >=220ms)
+    // P1-02: Zero overlap between regular, scrub, and solo-bar time labels across 0..1
+    for (int s = 0; s <= 100; s++) {
+      float f = (float)s / 100.0f;
+      float rA = 0.0f, scA = 0.0f, soA = 0.0f;
+      plrTempoAlfas(f, 0, 0.0f, &rA, &scA, &soA);
+      assert(!((rA > 0.0f) && (soA > 0.0f)));
+      assert(scA == 0.0f);
+      plrTempoAlfas(1.0f, 1, f, &rA, &scA, &soA);
+      assert(!((rA > 0.0f) && (scA > 0.0f)));
+      assert(soA == 0.0f);
+    }
+
+    assert(fabsf(PLR_DESLIZE - 46.0f) < 0.01f);
+
+    // Normal M1 NV_MOLA_FOCO/DESFOCO (25/s): ~75% at 55ms, ~95% at 120ms, settled by 320ms
     player_shot_esconder();
     for (int i = 0; i < 20; i++) renderFrame(1.0f / 60.0f);
     visivel = 1; ultimoInput = mockNow;
     stepFrames(1, 0.055f);
     player_shot_motion_ler(&aVal, &cVal, &sVal, &capVal, &opEst, &opP, &opV);
-    assert(aVal > 0.70f && aVal < 0.90f);
-    stepFrames(1, 0.055f);
+    assert(aVal > 0.65f && aVal < 0.85f);
+    stepFrames(1, 0.065f);
     player_shot_motion_ler(&aVal, &cVal, &sVal, &capVal, &opEst, &opP, &opV);
-    assert(aVal > 0.92f && aVal < 0.995f);
-    stepFrames(3, 0.05f);
+    assert(aVal > 0.90f && aVal < 0.99f);
+    stepFrames(4, 0.05f);
     player_shot_motion_ler(&aVal, &cVal, &sVal, &capVal, &opEst, &opP, &opV);
-    assert(aVal >= 0.999f);
+    assert(aVal > 0.999f);
 
     visivel = 0;
-    stepFrames(2, 0.045f);
+    stepFrames(1, 0.045f);
     player_shot_motion_ler(&aVal, &cVal, &sVal, &capVal, &opEst, &opP, &opV);
-    assert(aVal > 0.15f && aVal < 0.40f);
-    stepFrames(3, 0.045f);
+    assert(aVal > 0.20f && aVal < 0.45f);
+    stepFrames(6, 0.05f);
     player_shot_motion_ler(&aVal, &cVal, &sVal, &capVal, &opEst, &opP, &opV);
-    assert(aVal <= 0.001f);
+    assert(aVal < 0.001f);
 
     // Normal M4 320/180
-    capFoco = 1; visivel = 1; ultimoInput = mockNow; anim = 1.0f; osdCurva = (PlrCurvaAnim){1, 1, 1};
+    capFoco = 1; visivel = 1; ultimoInput = mockNow; anim = 1.0f;
     renderFrame(0.08f);
     player_shot_motion_ler(&aVal, &cVal, &sVal, &capVal, &opEst, &opP, &opV);
     assert(capVal > 0.70f && capVal < 0.90f);
@@ -495,7 +729,7 @@ int main(void) {
     renderFrame(0.08f);
     renderFrame(0.08f);
 
-    // Reduced motion: 120ms linear fade, no hard cut, voltarReduzida == 1
+    // P1-06: Reduced motion 120ms linear fade in player, plrilha, fileiraFormato, voltarReduzida
     assert(ajustes_shot_valor("animacoes", 1));
     assert(playerAnimReduzida() == 1);
     player_shot_esconder();
@@ -507,15 +741,75 @@ int main(void) {
     stepFrames(2, 0.04f);
     player_shot_motion_ler(&aVal, &cVal, &sVal, &capVal, &opEst, &opP, &opV);
     assert(aVal >= 0.99f);
+    fileiraFormato(mockNow, 24.0f, 30.0f, 0.5f, 0, NULL);
+
+    // P1-06: plrilha 120ms fade (no hard cut)
+    {
+      GfxRect rp = {0};
+      plrilha_shot_reset();
+      mockNow += 20;
+      plrilha_desenhar(mockNow);
+      assert(plrilha_rect(&rp) == 0);
+      mockNow += 60;
+      plrilha_relogio_p0(1.0f);
+      plrilha_desenhar(mockNow);
+      assert(plrilha_rect(&rp) == 1);
+      mockNow += 70;
+      plrilha_relogio_p0(1.0f);
+      plrilha_desenhar(mockNow);
+      assert(plrilha_rect(&rp) == 1);
+      // Stop requesting: at +60ms (~50% alpha) must still be active, at +130ms must vanish
+      mockNow += 60;
+      plrilha_desenhar(mockNow);
+      assert(plrilha_rect(&rp) == 1);
+      mockNow += 70;
+      plrilha_desenhar(mockNow);
+      assert(plrilha_rect(&rp) == 0);
+    }
 
     opcoesReabrirDeCentral();
     assert(opcoes.voltarReduzida == 1);
     opcoesFecharAgora();
     assert(ajustes_shot_valor("animacoes", 0));
+
+    // P2-06: OP_COMECAR context/duration guard + Folha Opcoes clamp/scroll under reduced NV_VTELA_H
+    video_buscar(500.0);
+    player_shot_estado(mockNow, 500.0f, 3430.0f, 1, PLR_OPTIONS, 0, 0);
+    for (int i = 0; i < 15; i++) renderFrame(1.0f / 60.0f);
+    sendKey(SDLK_RETURN, 0);
+    for (int i = 0; i < 20; i++) renderFrame(1.0f / 60.0f);
+    esperandoFonte = 1;
+    sendKey(SDLK_DOWN, 0);
+    assert(opcoes.ultimoItens[opcoes.foco] == OP_COMECAR);
+    sendKey(SDLK_RETURN, 0);
+    assert(fabsf(posSeg - 500.0f) < 1.0f);
+    assert(opcoesAberta());
+    esperandoFonte = 0;
+    sendKey(SDLK_RETURN, 0);
+    assert(posSeg == 0.0f);
+    video_buscar(1122.0);
+    for (int i = 0; i < 20; i++) renderFrame(1.0f / 60.0f);
+    assert(!opcoesAberta());
+
+    gfx_escala_ui_definir(1.5f);
+    player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_OPTIONS, 0, 0);
+    for (int i = 0; i < 10; i++) renderFrame(1.0f / 60.0f);
+    sendKey(SDLK_RETURN, 0);
+    for (int i = 0; i < 20; i++) renderFrame(1.0f / 60.0f);
+    assert(opcoesAberta());
+    assert(opcoes.p5.destino.h <= 720.0f - 60.0f);
+    while (opcoes.ultimoItens[opcoes.foco] != OP_MAIS) sendKey(SDLK_DOWN, 0);
+    assert(opcoes.scrollAlvo > 0.0f);
+    for (int i = 0; i < 15; i++) renderFrame(1.0f / 60.0f);
+    assert(opcoes.scroll > 0.0f);
+    opcoesFecharAgora();
+    gfx_escala_ui_definir(1.0f);
   }
 
   // 8. #56 keyboard shortcuts (Space play/pause, 0 aspect, m mark scene)
   {
+    player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 0, 0);
+    video_buscar(1122.0);
     int prevToc = tocando;
     sendKey(SDLK_SPACE, 0);
     assert(tocando != prevToc);

@@ -493,6 +493,14 @@ void plrilha_desenhar(Uint32 agora) {
   ESCALA_FIM();
 }
 
+static float fadeReduzido(float atual, float alvo, float dt) {
+  float passo = (NV_MOTION_FADE_REDUCED_MS > 0 && dt > 0.0f)
+              ? (dt * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS) : 1.0f;
+  if (atual < alvo) { atual += passo; if (atual > alvo) atual = alvo; }
+  else if (atual > alvo) { atual -= passo; if (atual < alvo) atual = alvo; }
+  return anim_clamp(atual, 0.0f, 1.0f);
+}
+
 static void plrilha_desenharCorpo_(Uint32 agora) {
   float dt = ultQuadro ? (float)(agora - ultQuadro) / 1000.0f : 1.0f / 60.0f;
   const PlrIlhaPedido *p;
@@ -531,7 +539,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     // Keep P0 at 173 px with only clock + avatar unless OSD/toast supplies left content.
     capturarConteudoD21(temPed ? p : NULL, relA > 0.01f || (horaAte && (int)(horaAte - agora) > 0), &novoPil);
     leftW = larguraEsquerdaD21(&novoPil);
-    alvoW = (leftW > 0.0f ? 24.0f + leftW + 20.0f : 28.0f) + clockW + 29.0f + PIL_AVATAR_D + PIL_AVATAR_PAD_D;
+    alvoW = (leftW > 0.0f ? 24.0f + leftW + 29.0f : 28.0f) + clockW + 29.0f + PIL_AVATAR_D + PIL_AVATAR_PAD_D;
     if (alvoW < PIL_MIN_W) alvoW = PIL_MIN_W;
     alvoH = CAB_H;
 
@@ -576,7 +584,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       H = CAB_H;
       vH = 0.0f;
     } else {
-      if (!quer) { alvoW = PIL_H * 0.6f; alvoH = PIL_H * 0.6f; pilMorphAtivo = 0; }
+      if (!quer) { alvoW = (red && W > 0.0f) ? W : PIL_H * 0.6f; alvoH = (red && H > 0.0f) ? H : PIL_H * 0.6f; pilMorphAtivo = 0; }
       if (W <= 0.0f) { W = alvoW; H = alvoH; }
       W = mola(&vW, W, alvoW, dt);
       H = mola(&vH, H, alvoH, dt);
@@ -599,13 +607,13 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       if (bh > 0.0f) { if (bw > alvoW) alvoW = bw; alvoH = CAB_H + bh; }
       dsA = red ? (bh > 0.0f ? 1.0f : 0.0f)
           : anim_mola(dsA, bh > 0.0f && fabsf(H - alvoH) < 0.2f * alvoH ? 1.0f : 0.0f, dt, 12.0f); }
-    if (!quer) { alvoW = PIL_H * 0.6f; alvoH = PIL_H * 0.6f; }
+    if (!quer) { alvoW = (red && W > 0.0f) ? W : PIL_H * 0.6f; alvoH = (red && H > 0.0f) ? H : PIL_H * 0.6f; }
     if (W <= 0.0f) { W = alvoW; H = alvoH; }
     W = mola(&vW, W, alvoW, dt);
     H = mola(&vH, H, alvoH, dt);
   }
 
-  if (red) A = quer ? 1.0f : 0.0f;
+  if (red) A = fadeReduzido(A, quer ? 1.0f : 0.0f, dt);
   else A = anim_mola(A, quer ? 1.0f : 0.0f, dt, quer ? 9.0f : 12.0f);
 
   { float alvoC = 0.0f;
@@ -653,7 +661,8 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       float ay = R.y + (h - PIL_AVATAR_D) * 0.5f;
       float sepX = ax - PIL_AVATAR_GAP - 1.0f;
       float hx = sepX - PIL_AVATAR_GAP - (float)L.hora.w;
-      float xLeftEnd = hx - 20.0f;
+      float leftSepX = hx - PIL_AVATAR_GAP - 1.0f;
+      float xLeftEnd = leftSepX - PIL_AVATAR_GAP;
 #ifdef NV_SHOT_HOOKS
       shotTxtX = hx; shotFimX = hx + (float)L.hora.w; shotTemFim = 0;
 #endif
@@ -661,10 +670,22 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       gfx_cor((GfxRect){ sepX, yc - 11.0f, 1.0f, 22.0f }, 0.0f,
               GFX_TOK_RGB(NV_C_GLASS_DIVIDER), fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * A);
       menu_avatar(ax, ay, PIL_AVATAR_D, A);
-      if (pilMorphAtivo && pilSaindo.ativa && pilFadeSai > 0.01f)
-        desenharEsquerdaD21(&pilSaindo, xLeftEnd, yc, A * pilFadeSai);
-      if (pilAtual.ativa && pilFadeEntra > 0.01f)
-        desenharEsquerdaD21(&pilAtual, xLeftEnd, yc, A * pilFadeEntra);
+      {
+        float leftA = 0.0f;
+        if (pilMorphAtivo && pilSaindo.ativa && pilFadeSai > 0.01f) {
+          desenharEsquerdaD21(&pilSaindo, xLeftEnd, yc, A * pilFadeSai);
+          if (pilFadeSai > leftA) leftA = pilFadeSai;
+        }
+        if (pilAtual.ativa && pilFadeEntra > 0.01f) {
+          desenharEsquerdaD21(&pilAtual, xLeftEnd, yc, A * pilFadeEntra);
+          if (pilFadeEntra > leftA) leftA = pilFadeEntra;
+        }
+        if (leftA > 0.01f) {
+          gfx_cor((GfxRect){ leftSepX, yc - 11.0f, 1.0f, 22.0f }, 0.0f,
+                  GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
+                  fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * A * leftA);
+        }
+      }
     } else {
       float cabH = h < CAB_H ? h : CAB_H;
       float yc = R.y + cabH * 0.5f;

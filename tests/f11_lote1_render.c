@@ -10,6 +10,10 @@
 #include "perfis.h"
 #include "dados.h"
 #include "seekr.h"
+#include "intro.h"
+#include "parental.h"
+#include "artehero.h"
+#include "descoberta.h"
 #include "layout.h"
 #include "gfx.h"
 #include "text.h"
@@ -37,7 +41,7 @@ static GLuint texCap[5] = { 0, 0, 0, 0, 0 };
 static MkvCap capsFixture[5] = {
   { 0.0,    "Cold Open" },
   { 310.0,  "Despertar" },
-  { 754.0,  "Relatório Matinal" },
+  { 754.0,  "Refinamento de Macrodados" },
   { 1420.0, "Bem-estar" },
   { 2180.0, "Contingência" },
 };
@@ -61,21 +65,59 @@ static int fxSeekrCapQuadros(const int *idx, int n, GLuint *t) {
   }
   return 1;
 }
+static void fxIntroPedirIds(const char *imdb, long tmdb, int t, int e, double da, double dp) {
+  (void)imdb; (void)tmdb; (void)t; (void)e; (void)da; (void)dp;
+}
+static void fxIntroPedirIdsMap(const char *imdb, long tmdb, int t, int e, int it, int ie, double da, double dp) {
+  (void)imdb; (void)tmdb; (void)t; (void)e; (void)it; (void)ie; (void)da; (void)dp;
+}
+static void fxParentalPedir(const char *imdb) { (void)imdb; }
+static void fxDescEpisodios(int idxItem, int temporada) {
+  (void)idxItem; (void)temporada;
+}
+static void fxDescEpisodiosGarantir(int idxItem) { (void)idxItem; }
+static void fxSeekrPedirFonte(const SeekrFonte *f) { (void)f; }
+static void fxSeekprobeIniciar(const char *u, const char *h) { (void)u; (void)h; }
+static void fxArteheroLogoIni(const CatItem *item) { (void)item; }
+static const char *fxArteheroLogo(const CatItem *item) { (void)item; return NULL; }
+static const char *fxArteheroDestaque(const CatItem *item, int fonte, int dif) {
+  (void)item; (void)fonte; (void)dif; return NULL;
+}
 #define SDL_GetTicks() mockNow
 #define seekr_estado fxSeekrEstado
 #define seekr_tem_chave fxSeekrTemChave
 #define seekr_pedir fxSeekrPedir
+#define seekr_pedir_fonte fxSeekrPedirFonte
+#define seekprobe_iniciar fxSeekprobeIniciar
 #define seekr_quadros fxSeekrQuadros
 #define seekr_quadro_velho fxSeekrVelho
 #define seekr_capitulo_quadros fxSeekrCapQuadros
+#define intro_pedir_ids fxIntroPedirIds
+#define intro_pedir_ids_mapeados fxIntroPedirIdsMap
+#define parental_pedir fxParentalPedir
+#define desc_episodios fxDescEpisodios
+#define desc_episodios_garantir fxDescEpisodiosGarantir
+#define artehero_logo_sessao_iniciar fxArteheroLogoIni
+#define artehero_logo_sessao fxArteheroLogo
+#define artehero_url_destaque fxArteheroDestaque
 #include "../src/player.c"
 #undef SDL_GetTicks
 #undef seekr_estado
 #undef seekr_tem_chave
 #undef seekr_pedir
+#undef seekr_pedir_fonte
+#undef seekprobe_iniciar
 #undef seekr_quadros
 #undef seekr_quadro_velho
 #undef seekr_capitulo_quadros
+#undef intro_pedir_ids
+#undef intro_pedir_ids_mapeados
+#undef parental_pedir
+#undef desc_episodios
+#undef desc_episodios_garantir
+#undef artehero_logo_sessao_iniciar
+#undef artehero_logo_sessao
+#undef artehero_url_destaque
 
 static GLuint makeSceneTex(int tw, int th, int variant, const char *savePath) {
   unsigned char *px = malloc((size_t)tw * (size_t)th * 4u);
@@ -205,13 +247,25 @@ static void setupFixture(void) {
   memset(&c, 0, sizeof c);
   snprintf(c.imdb, sizeof c.imdb, "tt11280740");
   snprintf(c.tipo, sizeof c.tipo, "series");
-  snprintf(c.titulo, sizeof c.titulo, "Ruptura");
+  snprintf(c.titulo, sizeof c.titulo, "Severance");
   snprintf(c.meta, sizeof c.meta, "2022 · Drama · Ficção · 16");
   if (bdPath[0]) snprintf(c.backdrop, sizeof c.backdrop, "%s", bdPath);
   c.temporada = 1;
   c.episodio = 4;
   snprintf(c.nomeEpisodio, sizeof c.nomeEpisodio, "O Você Que Você É");
   cat_definir(&c, 1);
+  {
+    CatEp eps[5] = {0};
+    for (int i = 0; i < 5; i++) {
+      eps[i].temporada = 1;
+      eps[i].episodio = i + 1;
+      snprintf(eps[i].duracao, sizeof eps[i].duracao, "57 min");
+      snprintf(eps[i].nome, sizeof eps[i].nome, "Episódio %d", i + 1);
+    }
+    snprintf(eps[3].nome, sizeof eps[3].nome, "O Você Que Você É");
+    snprintf(eps[4].nome, sizeof eps[4].nome, "A Sinistra Barbárie da Óptica e Design");
+    cat_definir_episodios(0, eps, 5);
+  }
   player_abrir(0, NULL);
   player_definir_episodio(1, 4);
   player_shot_ep(1, 4, "O Você Que Você É", c.meta);
@@ -224,11 +278,17 @@ static void setupFixture(void) {
   v.altura = 2160;
   v.dv = 1;
   v.atmos = 1;
+  v.aceita = 1;
   v.pronto = 1;
+  v.tocando = 1;
+  v.buscaMove = 1;
   v.duracao = 3430.0;
   v.pos = 1122.0;
   video_simular(&v);
+  player_shot_tocou("fixture://severance-s01e04.mp4", 1122.0, 3430.0);
   player_shot_video(1);
+  intro_shot_definir(NULL, 0);
+  parental_shot(NULL, NULL, 0);
   player_shot_thumbs(texStrip[1], texStrip[0], texStrip[2], texCap, 5);
   player_shot_capitulos(mockNow, capsFixture, 5, 0, 2);
 }
@@ -364,13 +424,13 @@ int main(int argc, char **argv) {
     player_shot_capitulos(mockNow, capsFixture, 5, 0, 2);
     player_shot_esconder();
     renderN(win, 25, 1.0f / 60.0f);
-    snprintf(fn, sizeof fn, "after-f11-01-%s.png", m);
+    snprintf(fn, sizeof fn, "after-f11-01-L5ZDt-%s.png", m);
     savePng(win, outDir, "", fn);
 
     // F11-02: P1 OSD + 6-action IXmfO row + segmented bar + Island
     player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 0, 0);
     renderN(win, 30, 1.0f / 60.0f);
-    snprintf(fn, sizeof fn, "after-f11-02-%s.png", m);
+    snprintf(fn, sizeof fn, "after-f11-02-wAFLe-%s.png", m);
     savePng(win, outDir, "", fn);
 
     // F11-03: P1b Folha Opcoes (#1032 blur in Vidro, solid in Solido)
@@ -386,7 +446,7 @@ int main(int argc, char **argv) {
       assert(gfx_modal_blur_w == 480 && gfx_modal_blur_h == 270);
       assert(gfx_modal_blur_passadas <= 2);
     }
-    snprintf(fn, sizeof fn, "after-f11-03-%s.png", m);
+    snprintf(fn, sizeof fn, "after-f11-03-suuRr-%s.png", m);
     savePng(win, outDir, "", fn);
     player_shot_opcoes(mockNow, 0, 0, 0);
     renderN(win, 8, 1.0f / 60.0f);
@@ -396,7 +456,7 @@ int main(int argc, char **argv) {
     player_shot_buscando(1);
     scrubInicio = 1122.0f;
     renderN(win, 30, 1.0f / 60.0f);
-    snprintf(fn, sizeof fn, "after-f11-04-%s.png", m);
+    snprintf(fn, sizeof fn, "after-f11-04-nXSJg-%s.png", m);
     savePng(win, outDir, "", fn);
     player_shot_buscando(0);
 
@@ -404,7 +464,7 @@ int main(int argc, char **argv) {
     player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 1, 0);
     player_shot_capitulos(mockNow, capsFixture, 5, 1, 2);
     renderN(win, 30, 1.0f / 60.0f);
-    snprintf(fn, sizeof fn, "after-f11-05-%s.png", m);
+    snprintf(fn, sizeof fn, "after-f11-05-Y9qcH-%s.png", m);
     savePng(win, outDir, "", fn);
     player_shot_capitulos(mockNow, capsFixture, 5, 0, 2);
 
@@ -413,7 +473,7 @@ int main(int argc, char **argv) {
     renderN(win, 25, 1.0f / 60.0f);
     player_shot_toast(mockNow, "Dolby Vision não abriu nesta fonte. Continuando em HDR10.", "aj_sparkles", 1, 0);
     renderN(win, 35, 1.0f / 60.0f);
-    snprintf(fn, sizeof fn, "after-f11-06-%s.png", m);
+    snprintf(fn, sizeof fn, "after-f11-06-j2Y4s-%s.png", m);
     savePng(win, outDir, "", fn);
     toastAte = 0; toastTexto[0] = 0;
   }
@@ -430,15 +490,17 @@ int main(int argc, char **argv) {
   float aV = 0.0f, cV = 0.0f, sV = 0.0f, capV = 0.0f, opP = 0.0f, opVeu = 0.0f;
   int opEst = 0;
 
-  // M1 OSD open mid (220ms)
+  // M1 OSD open mid (NV_MOLA_FOCO)
   player_shot_esconder();
   renderN(win, 25, 1.0f / 60.0f);
+  barraFoco = 0; soBarra = 0; cheio = 1.0f; fileira = 1.0f; botao = PLR_PLAY;
+  for (int i = 0; i < PLR_NBTNS; i++) focoB[i] = (i == PLR_PLAY) ? 1.0f : 0.0f;
   visivel = 1; ultimoInput = mockNow;
   renderN(win, 1, 0.055f);
   player_shot_motion_ler(&aV, &cV, &sV, &capV, &opEst, &opP, &opVeu);
   fprintf(lf, "M1_open_55ms: anim=%.3f cheio=%.3f\n", aV, cV);
   savePng(win, outDir, "motion", "m1-osd-open-mid.png");
-  renderN(win, 12, 1.0f / 60.0f);
+  renderN(win, 20, 1.0f / 60.0f);
 
   // M2 solo-bar y=900
   soBarra = 1; barraFoco = 1; ultimoInput = mockNow;
@@ -518,6 +580,8 @@ int main(int argc, char **argv) {
   // Reduced motion (120ms linear fade, dy=0)
   assert(ajustes_shot_valor("animacoes", 1));
   player_shot_esconder();
+  barraFoco = 0; soBarra = 0; cheio = 1.0f; fileira = 1.0f; botao = PLR_PLAY;
+  for (int i = 0; i < PLR_NBTNS; i++) focoB[i] = (i == PLR_PLAY) ? 1.0f : 0.0f;
   renderN(win, 20, 1.0f / 60.0f);
   visivel = 1; ultimoInput = mockNow;
   renderN(win, 2, 0.03f);
