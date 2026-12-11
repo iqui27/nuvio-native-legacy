@@ -11,6 +11,8 @@
 // O conserto: vencido no papel + refresh na mao = nao definir o token (as
 // chamadas falham de graca, local) e renovar ja no primeiro passo.
 #include "traktauth.h"
+#include "trakt.h"
+#include "prov_auth_stub.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -27,7 +29,8 @@ static int  nDefinir, nRepetir, nPostar, recusadaFake, ativoFake;
 static int  postarStatus = 200;
 static char postarCorpo[400];
 
-int trakt_definir(const char *tk, const char *cli) {
+int trakt_definir_restauracao(const char *tk, const char *cli, int perfil, const char *epoca) {
+  (void)perfil; (void)epoca;
   (void)cli;
   snprintf(definidoToken, sizeof definidoToken, "%s", tk ? tk : "");
   nDefinir++;
@@ -39,6 +42,7 @@ int trakt_recusada(void) { return recusadaFake; }
 static int nMorta;
 void trakt_sessao_morta(void) { nMorta++; }
 void trakt_esquecer(void) { ativoFake = 0; }
+void trakt_descartar_sessao(void) { trakt_esquecer(); }
 
 const char *nuvem_trakt_cliente(void) { return "cliente-teste"; }
 const char *nuvem_trakt_segredo(void) { return "segredo-teste"; }

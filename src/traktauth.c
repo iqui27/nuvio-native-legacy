@@ -5,6 +5,8 @@
 #include "dados.h"
 #include "rede.h"
 #include "trakt.h"
+#include "diario.h"
+#include "provvinculo.h"
 #include "sync.h"
 #include "sessao.h"
 #include "descoberta.h"
@@ -14,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include "credfio.h"
 #include <time.h>
 
@@ -65,7 +68,8 @@ static unsigned pollsPendentes;
 static long expiraEm;
 
 static pthread_t fio;
-static int fioVivo, fioPronto;
+static int fioVivo;
+static atomic_int fioPronto;
 
 // DE QUEM E O ESTADO ACIMA. `perfil` escolhe os arquivos; `geracao` sobe a
 // cada troca de perfil. Um fio que saiu antes da troca (poll do codigo,
@@ -83,9 +87,13 @@ static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static unsigned gerFio;
 static int perfilFio;
 static char refreshFio[300], deviceCodeFio[128];
+static char origemRefreshFio[PROV_VINCULO_TAM], vinculoRefreshFio[PROV_VINCULO_TAM];
 // 1 quando o fio acabou de conseguir o token e o laco principal ainda nao o
 // aplicou. Aplicar dentro do fio mexeria em trakt.c enquanto a UI le dele.
-static int tokenNovo;
+static int tokenNovo, tokenNovoPareamento;
+static char notaVinculo[PROV_VINCULO_TAM];
+static char notaEpocaLegada[PROV_EPOCA_TAM];
+static int notaRenovavel;
 static long criadoEm, expiraSeg;   // do token: o web exige os dois na conta
 static int  pushGeracaoAtual, pushGeracao; // geracao do token (a cada vinculo) e a do push no ar
 static int  pushPendente;          // a conta ainda nao tem este token (push falhou ou nunca saiu)
@@ -196,22 +204,81 @@ static void migrarLegado(void) {
   migrarUm(TRA_FLUXO_LEGADO, arqFluxo(1).s);
 }
 
-static void gravarLinha(int p, const char *tk, const char *rf, long criado,
-                        long expira, int pendente) {
-  char buf[800];
+// O selo confere se o par de tokens ainda é o que recebeu a prova local.
+// Nenhum token novo é guardado aqui: o par continua nas colunas 1 e 3.
+static void notaSelo(int p, const char *vinculo, const char *tk, const char *rf,
+                     char out[PROV_VINCULO_TAM]) {
+  char contexto[32];
+  snprintf(contexto, sizeof contexto, "trakt-notas-v1/p%d", p);
+  const char *campos[] = {contexto, vinculo, nuvem_trakt_cliente(), tk, rf};
+  Sha sha;
+  unsigned char digest[32];
+  sha_ini(&sha);
+  for (size_t i = 0; i < sizeof campos / sizeof campos[0]; i++)
+    sha_add(&sha, (const unsigned char *)campos[i], strlen(campos[i]) + 1);
+  sha_fim(&sha, digest);
+  hex(digest, sizeof digest, out);
+}
+
+static void separarColunas(char *b, char *col[7]) {
+  char *fim = b + strlen(b);
+  while (fim > b && (fim[-1] == '\n' || fim[-1] == '\r')) *--fim = 0;
+  col[0] = b;
+  for (int i = 1; i < 7 && col[i - 1]; i++) {
+    col[i] = strchr(col[i - 1], '\t');
+    if (col[i]) *col[i]++ = 0;
+  }
+}
+
+static int notaProvaLer(int p, char *const col[7], char out[PROV_VINCULO_TAM]) {
+  const char *prova = col[6];
+  out[0] = 0;
+  if (!prova || !col[0][0] || strcmp(col[1], nuvem_trakt_cliente()) ||
+      strlen(col[0]) >= sizeof token || strlen(col[2]) >= sizeof refresh) return 0;
+  // Formato anterior: prova somente o bearer exato, sem atestar o refresh.
+  if (prov_epoca_valida(prova)) {
+    prov_vinculo("trakt", prova, col[0], col[1], out);
+    return -1;
+  }
+  size_t n = PROV_VINCULO_TAM - 1;
+  if (strlen(prova) != 2 * n + 1 || prova[n] != '.' ||
+      strspn(prova, "0123456789abcdef") != n) return 0;
+  char vinculo[PROV_VINCULO_TAM], selo[PROV_VINCULO_TAM];
+  memcpy(vinculo, prova, n);
+  vinculo[n] = 0;
+  notaSelo(p, vinculo, col[0], col[2], selo);
+  if (strcmp(selo, prova + n + 1)) return 0;
+  memcpy(out, vinculo, sizeof vinculo);
+  return 1;
+}
+
+static int gravarLinha(int p, const char *tk, const char *rf, long criado,
+                       long expira, int pendente, const char *vinculo) {
+  char buf[1024];
+  char prova[2 * PROV_VINCULO_TAM] = "";
   // Mesmo formato do art/trakt.txt de antes ("token<TAB>clientId"), para o
   // arquivo continuar legivel por quem ja conhecia o de la. A diferenca e o
   // LUGAR: aqui e a pasta da instalacao, nao o pacote.
   // Colunas 3-6 (refresh, created_at, expires_in, pendente) sao novas: sem o
   // refresh guardado o token nao pode ser reenviado a conta depois de um
   // reinicio, e o push falhado ficava perdido para sempre.
-  snprintf(buf, sizeof buf, "%s\t%s\t%s\t%ld\t%ld\t%d\n", tk, nuvem_trakt_cliente(),
-           rf, criado, expira, pendente);
-  dados_gravar(arqToken(p).s, buf);
+  if (strpbrk(tk, "\t\r\n") || strpbrk(rf, "\t\r\n")) return 0;
+  if (prov_epoca_valida(vinculo)) {
+    snprintf(prova, sizeof prova, "%s", vinculo);
+  } else if (vinculo && vinculo[0]) {
+    char selo[PROV_VINCULO_TAM];
+    notaSelo(p, vinculo, tk, rf, selo);
+    snprintf(prova, sizeof prova, "%s.%s", vinculo, selo);
+  }
+  int n = snprintf(buf, sizeof buf, "%s\t%s\t%s\t%ld\t%ld\t%d\t%s\n",
+                   tk, nuvem_trakt_cliente(), rf, criado, expira, pendente, prova);
+  if (n < 0 || (size_t)n >= sizeof buf) return 0;
+  return dados_gravar(arqToken(p).s, buf);
 }
 
-static void gravar(void) {
-  gravarLinha(perfil, token, refresh, criadoEm, expiraSeg, pushPendente);
+static int gravar(void) {
+  return gravarLinha(perfil, token, refresh, criadoEm, expiraSeg, pushPendente,
+                    notaRenovavel ? notaVinculo : notaEpocaLegada);
 }
 
 // Zera o que e do perfil em memoria. NAO apaga arquivo nem mexe em trakt.c.
@@ -222,7 +289,10 @@ static void zerarEstado(void) {
   criadoEm = expiraSeg = 0;
   pushPendente = 0;
   renovacaoPend = desconectado = 0;
-  tokenNovo = 0;
+  tokenNovo = tokenNovoPareamento = 0;
+  notaVinculo[0] = 0;
+  notaEpocaLegada[0] = 0;
+  notaRenovavel = 0;
   comecouMs = 0;
   pollMs = recuoMs = TRA_POLL_PADRAO;
   esperaMs = retomarEm = proximoPoll = 0;
@@ -230,18 +300,18 @@ static void zerarEstado(void) {
   estado = TRA_PARADO;
 }
 
-int traktauth_carregar(void) {
+static int carregarSemTrava(void) {
   char *b;
-  char *col[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
+  char *col[7] = {0};
   usuarioCopiar(usuarioEstado);
   migrarLegado();
   b = dados_ler(arqToken(perfil).s);
   if (!b) goto fluxo;
   if (!strcmp(b, "!")) { desconectado = 1; free(b); return 0; }
-  { char *fim = b + strlen(b);
-    while (fim > b && (fim[-1] == '\n' || fim[-1] == '\r')) *--fim = 0; }
-  { int i; col[0] = b;
-    for (i = 1; i < 6 && col[i - 1]; i++) { col[i] = strchr(col[i - 1], '\t'); if (col[i]) *col[i]++ = 0; } }
+  separarColunas(b, col);
+  int prova = notaProvaLer(perfil, col, notaVinculo);
+  notaRenovavel = prova > 0;
+  snprintf(notaEpocaLegada, sizeof notaEpocaLegada, "%s", prova < 0 ? col[6] : "");
   if (col[2]) snprintf(refresh, sizeof refresh, "%s", col[2]);
   criadoEm  = col[3] ? atol(col[3]) : 0;
   expiraSeg = col[4] ? atol(col[4]) : 0;
@@ -260,7 +330,7 @@ int traktauth_carregar(void) {
       renovacaoPend = 1;
       printf("[trakt] token vencido no arquivo — renovando antes do 401\n");
     } else {
-      trakt_definir(token, nuvem_trakt_cliente());
+      trakt_definir_restauracao(token, nuvem_trakt_cliente(), perfil, notaVinculo);
     }
     estado = TRA_LIGADO;
   }
@@ -298,13 +368,21 @@ fluxo:
   return 0;
 }
 
+int traktauth_carregar(void) {
+  pthread_mutex_lock(&trava);
+  int ligado = carregarSemTrava();
+  pthread_mutex_unlock(&trava);
+  return ligado;
+}
+
 int traktauth_carregar_perfil(int p) {
   pthread_mutex_lock(&trava);
   perfil = p > 0 ? p : 1;
   geracao++;
   zerarEstado();
+  int ligado = carregarSemTrava();
   pthread_mutex_unlock(&trava);
-  return traktauth_carregar();
+  return ligado;
 }
 
 int traktauth_trocar_perfil(int p) {
@@ -313,10 +391,10 @@ int traktauth_trocar_perfil(int p) {
   if (p == perfil) return 0;
   antes = trakt_ativo() || token[0];
   // A credencial EM USO sai inteira, venha ela deste arquivo ou da conta
-  // (sync.c, temTraktRem): trakt_esquecer zera o token de trakt.c e as tabelas
+  // (sync.c, temTraktRem): descartar zera o token de trakt.c e as tabelas
   // da ultima leitura. O que o perfil novo tiver chega por traktauth_carregar
   // (vinculo local) ou pelo proximo ciclo de sync (credencial da conta dele).
-  trakt_esquecer();
+  trakt_descartar_sessao();
   traktauth_carregar_perfil(p);
   printf("[trakt] perfil %d: %s\n", perfil,
          token[0] ? "vinculo deste perfil carregado" : "sem vinculo neste perfil");
@@ -327,17 +405,14 @@ int traktauth_trocar_perfil(int p) {
 int traktauth_perfil(void) { return perfil; }
 
 int traktauth_token_de(int p, char *tok, size_t tam) {
-  char *b, *col[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
+  char *b, *col[7] = {0};
   long criado, expira;
-  int ok = 0, i;
+  int ok = 0;
   if (!tok || tam < 2 || p < 1) return 0;
   tok[0] = 0;
   b = dados_ler(arqToken(p).s);
   if (!b) return 0;
-  { char *fim = b + strlen(b);
-    while (fim > b && (fim[-1] == '\n' || fim[-1] == '\r')) *--fim = 0; }
-  col[0] = b;
-  for (i = 1; i < 6 && col[i - 1]; i++) { col[i] = strchr(col[i - 1], '\t'); if (col[i]) *col[i]++ = 0; }
+  separarColunas(b, col);
   criado = col[3] ? atol(col[3]) : 0;
   expira = col[4] ? atol(col[4]) : 0;
   if (b[0] && strlen(b) < tam) {
@@ -354,6 +429,9 @@ int traktauth_desconectado(void) { return desconectado; }
 void traktauth_desconectar(void) {
   pthread_mutex_lock(&trava);
   geracao++;
+  // Mesmo se o disco recusar o opt-out, este refresh não pode regravar
+  // o par de tokens do perfil desconectado.
+  if (perfil == perfilFio) origemRefreshFio[0] = vinculoRefreshFio[0] = 0;
   pushGeracaoAtual++;
   zerarEstado();
   desconectado = 1;
@@ -365,8 +443,11 @@ void traktauth_desconectar(void) {
 
 void traktauth_esquecer(void) {
   int p;
+  if (diario_provedor_revogar(0, 0) < 0)
+    printf("[trakt] reenvio de notas isolado: revogacao sem marca confirmada\n");
   pthread_mutex_lock(&trava);
   geracao++;
+  origemRefreshFio[0] = vinculoRefreshFio[0] = 0;
   zerarEstado();
   // LOGOUT: o vinculo de TODOS os perfis sai, e o arquivo antigo tambem. O
   // proximo a entrar comeca no perfil 1 da conta dele (perfis_esquecer), e um
@@ -504,7 +585,7 @@ static void *fioPoll(void *u) {
       js_texto(r, r + strlen(r), "refresh_token", rf, sizeof rf);
       gravarLinha(perfilFio, t, rf,
                   (long)js_num(r, r + strlen(r), "created_at", (double)time(NULL)),
-                  (long)js_num(r, r + strlen(r), "expires_in", 86400), 1);
+                  (long)js_num(r, r + strlen(r), "expires_in", 86400), 1, "");
       dados_apagar(arqFluxo(perfilFio).s);
       printf("[trakt] autorizacao do perfil %d chegou depois da troca; guardada no arquivo dele\n",
              perfilFio);
@@ -531,6 +612,7 @@ static void *fioPoll(void *u) {
       criadoEm  = (long)js_num(r, r + strlen(r), "created_at", (double)time(NULL));
       expiraSeg = (long)js_num(r, r + strlen(r), "expires_in", 86400);
       tokenNovo = 1;
+      tokenNovoPareamento = 1;
       esquecerFluxo();
       printf("[trakt] autorizado\n"); fflush(stdout);
       estado = TRA_LIGADO;
@@ -595,6 +677,24 @@ static void empurrarParaConta(void) {
 // trakt.txt) mas nunca usado — um access token vencido ficava para sempre,
 // e a tela dizia "conectado" com tudo voltando 401. grant_type padrao OAuth;
 // o Trakt responde com um refresh NOVO (rotacao), que vai junto para a conta.
+static int refreshOrigemEmDisco(int *comProva) {
+  char *b = dados_ler(arqToken(perfilFio).s);
+  int mesma = 0;
+  *comProva = 0;
+  if (b) {
+    char *col[7] = {0}, origem[PROV_VINCULO_TAM], prova[PROV_VINCULO_TAM];
+    separarColunas(b, col);
+    if (col[2] && !strcmp(col[1], nuvem_trakt_cliente())) {
+      notaSelo(perfilFio, "", col[0], col[2], origem);
+      mesma = !strcmp(origem, origemRefreshFio);
+      *comProva = mesma && vinculoRefreshFio[0] &&
+                  notaProvaLer(perfilFio, col, prova) > 0 && !strcmp(prova, vinculoRefreshFio);
+    }
+    free(b);
+  }
+  return mesma;
+}
+
 static void *fioRenovar(void *u) {
   Jsw w;
   char *r;
@@ -621,45 +721,51 @@ static void *fioRenovar(void *u) {
   if (fioDesconectado()) {
     pthread_mutex_unlock(&trava); free(r); fioPronto = 1; return NULL;
   }
-  if (!fioAtual()) {
-    // Renovacao do perfil ANTERIOR. O refresh velho morreu nesta resposta, entao
-    // descartar mataria o vinculo daquele perfil: o par novo vai para o arquivo
-    // dele, com pendencia de envio a conta (sai quando ele voltar a ser o ativo).
-    char t[300], rf[300] = "";
-    if (r && st >= 200 && st < 300 &&
-        js_texto(r, r + strlen(r), "access_token", t, sizeof t)) {
-      js_texto(r, r + strlen(r), "refresh_token", rf, sizeof rf);
-      gravarLinha(perfilFio, t, rf,
-                  (long)js_num(r, r + strlen(r), "created_at", (double)time(NULL)),
-                  (long)js_num(r, r + strlen(r), "expires_in", 86400), 1);
-      printf("[trakt] renovacao do perfil %d chegou depois da troca; guardada no arquivo dele\n",
-             perfilFio);
-    }
-    pthread_mutex_unlock(&trava);
-    free(r);
-    fioPronto = 1;
-    return NULL;
-  }
   if (r && st >= 200 && st < 300) {
-    char t[300];
+    char t[300], rf[300] = "";
     const char *fim = r + strlen(r);
-    if (js_texto(r, fim, "access_token", t, sizeof t)) {
-      snprintf(token, sizeof token, "%s", t);
-      // O refresh ROTACIONA: o velho morre nesta resposta.
-      if (!js_texto(r, fim, "refresh_token", refresh, sizeof refresh))
-        refresh[0] = 0;
-      criadoEm  = (long)js_num(r, fim, "created_at", (double)time(NULL));
-      expiraSeg = (long)js_num(r, fim, "expires_in", 86400);
-      tokenNovo = 1;
-      estado = TRA_LIGADO;
-      printf("[trakt] credencial renovada pelo refresh token\n");
-    } else {
+    if (js_texto(r, fim, "access_token", t, sizeof t) && t[0]) {
+      int comProva, mesmaOrigem = refreshOrigemEmDisco(&comProva);
+      int atual = fioAtual();
+      if (!atual && perfil == perfilFio && mesmaOrigem) {
+        // Ida e volta ao perfil enquanto o refresh estava no transporte.
+        char origem[PROV_VINCULO_TAM];
+        notaSelo(perfil, "", token, refresh, origem);
+        atual = !strcmp(origem, origemRefreshFio);
+      }
+      // Uma origem comprovada não pode ser sobrescrita se o par mudou no
+      // disco. Uma credencial sem prova ainda pode se renovar normalmente.
+      if (mesmaOrigem || (atual && !vinculoRefreshFio[0])) {
+        js_texto(r, fim, "refresh_token", rf, sizeof rf);
+        long criado = (long)js_num(r, fim, "created_at", (double)time(NULL));
+        long expira = (long)js_num(r, fim, "expires_in", 86400);
+        // Persiste no perfil de origem mesmo se a UI ainda não consumiu a
+        // resposta. Uma troca de perfil ou queda nesse intervalo é segura.
+        int salvo = gravarLinha(perfilFio, t, rf, criado, expira, 1,
+                                comProva ? vinculoRefreshFio : NULL);
+        if (atual && estado != TRA_PEDINDO && estado != TRA_AGUARDANDO) {
+          snprintf(token, sizeof token, "%s", t);
+          snprintf(refresh, sizeof refresh, "%s", rf);
+          criadoEm = criado;
+          expiraSeg = expira;
+          notaRenovavel = salvo && comProva;
+          snprintf(notaVinculo, sizeof notaVinculo, "%s", notaRenovavel ? vinculoRefreshFio : "");
+          notaEpocaLegada[0] = 0;
+          tokenNovo = 1;
+          tokenNovoPareamento = 0;
+          estado = TRA_LIGADO;
+          printf("[trakt] credencial renovada pelo refresh token\n");
+        } else if (salvo) {
+          printf("[trakt] renovacao guardada no perfil de origem %d\n", perfilFio);
+        }
+      }
+    } else if (fioAtual()) {
       snprintf(erro, sizeof erro, "a renovacao veio sem token");
       estado = TRA_INVALIDO; trakt_sessao_morta();
     }
-  } else if (st == 429) {
+  } else if (fioAtual() && st == 429) {
     esperar429(retry);
-  } else if (st == 400 || st == 401 || st == 403 || st == 404) {
+  } else if (fioAtual() && (st == 400 || st == 401 || st == 403 || st == 404)) {
     // invalid_grant: o refresh tambem morreu — so re-pareando.
     snprintf(erro, sizeof erro, "%s",
              i18n("a sessão do Trakt expirou — conecte de novo"));
@@ -681,6 +787,10 @@ static void soltar(void *(*rotina)(void *)) {
   gerFio = geracao;
   perfilFio = perfil;
   snprintf(refreshFio, sizeof refreshFio, "%s", refresh);
+  if (rotina == fioRenovar) {
+    notaSelo(perfil, "", token, refresh, origemRefreshFio);
+    snprintf(vinculoRefreshFio, sizeof vinculoRefreshFio, "%s", notaRenovavel ? notaVinculo : "");
+  }
   snprintf(deviceCodeFio, sizeof deviceCodeFio, "%s", deviceCode);
   if (pthread_create(&fio, NULL, rotina, NULL) == 0) { pthread_detach(fio); fioVivo = 1; }
   else {
@@ -708,12 +818,13 @@ void traktauth_passo(unsigned agoraMs) {
     if (fioVivo && fioPronto) { fioVivo = 0; fioPronto = 0; }
     return;
   }
-  { int res;   // resultado do push de credencial que saiu em fio proprio (#203)
-    if (credfio_resultado("trakt", &res) && res != 0 && pushGeracao == pushGeracaoAtual) {
-      pushPendente = 0; gravar();
-    } }
   if (fioVivo && fioPronto) { fioVivo = 0; fioPronto = 0; }
   if (fioVivo) return;
+  { int res;   // resultado do push de credencial que saiu em fio proprio (#203)
+    if (credfio_resultado("trakt", &res) && res != 0 &&
+        !tokenNovo && pushGeracao == pushGeracaoAtual) {
+      pushPendente = 0; gravar();
+    } }
   if (estado == TRA_AGUARDANDO && expiraEm && (long)time(NULL) >= expiraEm) {
     snprintf(erro, sizeof erro, "o código expirou");
     printf("[trakt] erro: codigo expirou\n"); fflush(stdout);
@@ -743,7 +854,7 @@ void traktauth_passo(unsigned agoraMs) {
   // A guarda nao e `estado == TRA_LIGADO`: um token carregado do pacote deixa
   // o estado em PARADO com trakt_ativo() ligado, e era justamente esse o caso
   // que mostrava "conectado" com tudo falhando.
-  if (((trakt_recusada() && trakt_ativo()) || renovacaoPend) &&
+  if (!tokenNovo && ((trakt_recusada() && trakt_ativo()) || renovacaoPend) &&
       estado != TRA_PEDINDO && estado != TRA_AGUARDANDO &&
       estado != TRA_INVALIDO) {
     // ultimaRenovacao==0 e "nunca tentei", nao "tentei no instante zero" —
@@ -754,6 +865,7 @@ void traktauth_passo(unsigned agoraMs) {
       if (!ultimaRenovacao || agoraMs - ultimaRenovacao > 60000u) {
         ultimaRenovacao = agoraMs;
         soltar(fioRenovar);
+        if (fioVivo) return;
       }
     } else {
       snprintf(erro, sizeof erro, "%s",
@@ -773,11 +885,22 @@ void traktauth_passo(unsigned agoraMs) {
     tokenNovo = 0;
     desconectado = 0;
     renovacaoPend = 0;
-    trakt_definir(token, nuvem_trakt_cliente());
+    if (tokenNovoPareamento) {
+      tokenNovoPareamento = 0;
+      notaVinculo[0] = notaEpocaLegada[0] = 0;
+      notaRenovavel = 0;
+      if (diario_provedor_revogar(0, perfil) >= 0) {
+        char epoca[PROV_EPOCA_TAM];
+        dados_uuid(epoca, sizeof epoca);
+        notaRenovavel = prov_vinculo("trakt", epoca, token, nuvem_trakt_cliente(), notaVinculo);
+      }
+      pushPendente = 1;
+      if (!gravar()) { notaRenovavel = 0; notaVinculo[0] = 0; }
+    }
     pushPendente = 1;
     pushGeracaoAtual++;
+    trakt_definir_restauracao(token, nuvem_trakt_cliente(), perfil, notaVinculo);
     empurrarParaConta();
-    gravar();
     // O catalogo foi montado SEM Trakt: continuar assistindo, "entre amigos" e
     // as listas dele nao existem nas fileiras que estao na tela. Sem esta
     // remontagem, vincular so tinha efeito visivel no proximo arranque.

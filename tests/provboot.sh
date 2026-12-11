@@ -1,0 +1,217 @@
+#!/bin/bash
+# Arranque normal com modulos reais e transporte ficticio: a intencao aceita
+# chega ao destino elegivel sem abrir o Diario. Uso: provboot.sh
+set -eu
+cd "$(dirname "$0")/.."
+flags=()
+if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
+out="${TMPDIR:-/tmp}/nuvio-provboot-tests"
+cc ${flags[@]+"${flags[@]}"} src/trakt.c src/traktauth.c src/simkl.c src/simklauth.c src/provnota.c src/diario.c src/diarionomes.c tests/stub_fichameta.c src/js.c src/jsw.c src/metaprov.c src/metaep.c \
+  tests/provboot.c tests/prov_rede_stub.c tests/dados_ler_estado_stub.c \
+  -Isrc -o "$out" -O1 -g -w -lpthread 2>/dev/null || {
+  cc ${flags[@]+"${flags[@]}"} src/trakt.c src/traktauth.c src/simkl.c src/simklauth.c src/provnota.c src/diario.c src/diarionomes.c tests/stub_fichameta.c src/js.c src/jsw.c src/metaprov.c src/metaep.c \
+    tests/provboot.c tests/prov_rede_stub.c tests/dados_ler_estado_stub.c \
+    -Isrc -o "$out" -O1 -g -lpthread
+}
+seed() {
+  RUN="${TMPDIR:-/tmp}/provboot-$1"
+  rm -rf "$RUN"; mkdir -p "$RUN/dados"
+  printf 'tok-simkl-ficticio\t00000000-0000-4000-8000-000000000002\n' > "$RUN/dados/simkl-p1.txt"
+  printf 'tok-ficticio\tclient-ficticio\t\t0\t0\t0\t00000000-0000-4000-8000-000000000001\n' > "$RUN/dados/trakt-p1.txt"
+  PROVBOOT_DIR="$RUN" PROVBOOT_TRAVAR=1 "$out" 1 2>/dev/null
+  CAP="$RUN/dados/captura.txt"
+}
+sem_post() {
+  if test -f "$CAP" && grep -q "$1" "$CAP"; then
+    echo "FALHOU: POST inesperado ($1)"
+    exit 1
+  fi
+}
+
+# 1) mesma conta: os dois POSTs saem no arranque, sem abrir o Diario
+seed t1
+PROVBOOT_DIR="$RUN" "$out" 2 >/dev/null 2>/dev/null
+CAP="$RUN/dados/captura.txt"
+test -f "$CAP" || { echo "FALHOU: nenhum POST no arranque — perda permanente"; exit 1; }
+grep -q 'api.trakt.tv/sync/ratings' "$CAP" || { echo "FALHOU: sem POST trakt no arranque"; exit 1; }
+grep -q 'api.simkl.com/sync/ratings' "$CAP" || { echo "FALHOU: sem POST simkl no arranque"; exit 1; }
+grep -q 'Bearer tok-ficticio' "$CAP" || { echo "FALHOU: trakt sem a conta"; exit 1; }
+grep -q 'Bearer tok-simkl-ficticio' "$CAP" || { echo "FALHOU: simkl sem a conta"; exit 1; }
+grep -q '"rating":8' "$CAP" || { echo "FALHOU: sem a ultima nota aceita"; exit 1; }
+grep -q 'tt6601' "$CAP" || { echo "FALHOU: payload sem o titulo"; exit 1; }
+cp "$CAP" "${TMPDIR:-/tmp}/provboot-captura.txt"
+echo "cenario 1 (arranque normal, dois destinos, sem abrir o Diario): OK"
+
+# 2) conta Trakt trocada por ativacao nova: trakt revogado; simkl sai
+seed t2
+PROVBOOT_DIR="$RUN" "$out" 3 >/dev/null 2>/dev/null
+CAP="$RUN/dados/captura.txt"
+if test -f "$CAP" && grep -q 'api.trakt.tv' "$CAP"; then
+  echo "FALHOU: trakt reenviou para conta trocada — consentimento reaproveitado"; exit 1
+fi
+grep -q 'api.simkl.com/sync/ratings' "$CAP" || { echo "FALHOU: simkl da mesma conta devia sair"; exit 1; }
+echo "cenario 2 (conta trakt trocada: revogado; simkl da mesma conta sai): OK"
+
+
+# 3) journal corrompido antes do arranque: pareamento novo nao e refem —
+# ativa para as demais funcoes; reenvio incerto isolado; arquivo intacto
+seed t3
+JOURNAL=$(ls "$RUN/dados"/diario-pend-u*-p1.txt 2>/dev/null | head -1)
+test -f "$JOURNAL" || { echo "FALHOU: sem journal para corromper"; exit 1; }
+printf '# nuvio diario v1 dono=xx\nlinha corrompida sem campos\n' > "$JOURNAL"
+SUMANTES=$(sha256sum "$JOURNAL" | cut -d' ' -f1)
+rm -f "$RUN/dados/captura.txt"
+PROVBOOT_DIR="$RUN" "$out" 4 >/dev/null 2>/dev/null || { echo "FALHOU: pareamento recusado por journal ilegivel"; exit 1; }
+CAP="$RUN/dados/captura.txt"
+if test -f "$CAP" && grep -q 'sync/ratings' "$CAP"; then
+  echo "FALHOU: reenvio incerto saiu com journal ilegivel"; exit 1
+fi
+SUMDEPOIS=$(sha256sum "$JOURNAL" | cut -d' ' -f1)
+test "$SUMANTES" = "$SUMDEPOIS" || { echo "FALHOU: journal ilegivel foi regravado"; exit 1; }
+ls "$RUN/dados"/diario-revog-u*-d0.txt >/dev/null 2>&1 || { echo "FALHOU: marca dagua duravel ausente"; exit 1; }
+echo "cenario 3 (journal ilegivel: pareamento livre, reenvio isolado, arquivo intacto, marca duravel): OK"
+
+# 4) substituir a credencial no disco sem revogar, antes de qualquer replay
+seed t4
+sed -i 's/^tok-ficticio/tok-trocado/' "$RUN/dados/trakt-p1.txt"
+sed -i 's/^tok-simkl-ficticio/tok-simkl-trocado/' "$RUN/dados/simkl-p1.txt"
+PROVBOOT_DIR="$RUN" "$out" 2
+sem_post 'sync/ratings'
+echo "cenario 4 (credenciais diferentes restauradas sem marca, nenhum POST, nota local recuperada): OK"
+
+# 5) o mesmo bearer em outra epoca tambem perde o vinculo antigo
+seed t5
+sed -i 's/000000000001$/000000000091/' "$RUN/dados/trakt-p1.txt"
+sed -i 's/000000000002$/000000000092/' "$RUN/dados/simkl-p1.txt"
+PROVBOOT_DIR="$RUN" "$out" 2
+sem_post 'sync/ratings'
+echo "cenario 5 (bearers identicos em novos pareamentos, nenhum POST): OK"
+
+# 6) diario de versao anterior tem R/P mas nenhuma prova dos destinos
+seed t6
+JOURNAL=$(ls "$RUN/dados"/diario-pend-u*-p1.txt)
+sed -i 's/\tV0.*$//' "$JOURNAL"
+PROVBOOT_DIR="$RUN" "$out" 2
+sem_post 'sync/ratings'
+echo "cenario 6 (R/P legado sem prova, nenhum POST, nota local recuperada): OK"
+
+# 7) a marca corrompida ou ilegivel bloqueia so seu destino
+for tipo in corrompida io; do
+  seed "t7-$tipo"
+  J=$(ls "$RUN/dados"/diario-pend-u*-p1.txt)
+  M="${J/diario-pend-/diario-revog-}"
+  M="${M%.txt}-d0.txt"
+  if [ "$tipo" = io ]; then mkdir "$M"; else printf '1lixo\n' > "$M"; fi
+  PROVBOOT_DIR="$RUN" "$out" 2
+  sem_post 'api.trakt.tv'
+  grep -q 'api.simkl.com/sync/ratings' "$CAP"
+  if [ "$tipo" = io ]; then test -d "$M"; else test "$(cat "$M")" = '1lixo'; fi
+  echo "cenario 7/$tipo (marca desconhecida preservada, somente Simkl enviou): OK"
+done
+
+# 8) pareamento de verdade com transportes ficticios e escrita da marca falha
+seed t8
+PROVBOOT_DIR="$RUN" PROVBOOT_FALHAR_MARCA=1 "$out" 5
+sem_post 'sync/ratings'
+PROVBOOT_DIR="$RUN" "$out" 2
+sem_post 'sync/ratings'
+echo "cenario 8 (falha de escrita da marca, os dois pareamentos seguem, nenhum POST antes ou apos restart): OK"
+
+# 9) controles de pareamento sem falha, publicando novas epocas locais
+seed t9
+PROVBOOT_DIR="$RUN" "$out" 5
+sem_post 'sync/ratings'
+PROVBOOT_DIR="$RUN" "$out" 2
+sem_post 'sync/ratings'
+echo "cenario 9 (pareamentos locais confirmam epocas novas, pendencias anteriores ficam isoladas): OK"
+
+# 10) os leitores aceitam arquivos de credenciais antigos sem liberar notas
+seed t10
+printf 'tok-ficticio\tclient-ficticio\n' > "$RUN/dados/trakt-p1.txt"
+printf 'tok-simkl-ficticio\n' > "$RUN/dados/simkl-p1.txt"
+PROVBOOT_DIR="$RUN" "$out" 2
+sem_post 'sync/ratings'
+echo "cenario 10 (credenciais legadas ativas sem epoca, nenhum POST): OK"
+
+seed_refresh() {
+  RUN="${TMPDIR:-/tmp}/provboot-$1"
+  rm -rf "$RUN"; mkdir -p "$RUN/dados"
+  PROVBOOT_DIR="$RUN" PROVBOOT_TRAVAR=1 "$out" 6
+  CAP="$RUN/dados/captura.txt"
+  # Ajusta só o relógio da linha: os tokens e a prova vieram do pareamento.
+  sed -i 's/^\([^[:space:]]*\t[^[:space:]]*\t[^[:space:]]*\t\)[0-9]*\t[0-9]*\t/\11\t2\t/' "$RUN/dados/trakt-p1.txt"
+}
+
+for corrida in normal perfil volta; do
+  seed_refresh "t11-$corrida"
+  flags_refresh=()
+  if [ "$corrida" != normal ]; then
+    printf 'tok-perfil-2\tclient-ficticio\n' > "$RUN/dados/trakt-p2.txt"
+    flags_refresh=(PROVBOOT_SEGURAR_REFRESH="$corrida")
+  fi
+  env PROVBOOT_DIR="$RUN" "${flags_refresh[@]}" "$out" 7
+  sem_post 'sync/ratings'
+  PROVBOOT_DIR="$RUN" "$out" 2
+  grep -q 'api.trakt.tv/sync/ratings' "$CAP"
+  test "$(grep -c 'api.trakt.tv/sync/ratings' "$CAP")" = 1
+  awk '
+    /^POST / {trakt = /api[.]trakt[.]tv\/sync\/ratings$/}
+    trakt && /Authorization: Bearer tok-ficticio-renovado$/ {bearer = 1}
+    trakt && /"rating":8.*"imdb":"tt6601"/ {nota = 1}
+    END {exit !(bearer && nota)}
+  ' "$CAP"
+  echo "cenario 11/$corrida (refresh legítimo, reinício e replay com bearer renovado): OK"
+done
+
+for origem in refresh-trocado importado epoca-antiga; do
+  seed_refresh "t12-$origem"
+  if [ "$origem" = refresh-trocado ]; then
+    sed -i 's/\trf-ficticio\t/\trf-outra\t/' "$RUN/dados/trakt-p1.txt"
+    token_esperado=tok-outra-renovado
+  else
+    cut -f1-6 "$RUN/dados/trakt-p1.txt" > "$RUN/credencial-importada"
+    mv "$RUN/credencial-importada" "$RUN/dados/trakt-p1.txt"
+    if [ "$origem" = epoca-antiga ]; then
+      sed -i 's/$/\t00000000-0000-4000-8000-000000000099/' "$RUN/dados/trakt-p1.txt"
+    fi
+    token_esperado=tok-ficticio-renovado
+  fi
+  PROVBOOT_DIR="$RUN" "$out" 7
+  grep -q "^$token_esperado" "$RUN/dados/trakt-p1.txt"
+  PROVBOOT_DIR="$RUN" "$out" 2
+  sem_post 'api.trakt.tv'
+  grep -q 'api.simkl.com/sync/ratings' "$CAP"
+  echo "cenario 12/$origem (token novo ativo com origem incerta, sem replay Trakt): OK"
+done
+
+seed_refresh t13
+PROVBOOT_DIR="$RUN" "$out" 7
+sed -i 's/^tok-ficticio-renovado/tok-trocado/' "$RUN/dados/trakt-p1.txt"
+PROVBOOT_DIR="$RUN" "$out" 2
+sem_post 'api.trakt.tv'
+echo "cenario 13 (bearer substituído depois do refresh, mesmo selo no arquivo, sem replay Trakt): OK"
+
+seed_refresh t14
+PROVBOOT_DIR="$RUN" PROVBOOT_SEGURAR_REFRESH=perfil "$out" 8
+test "$(cat "$RUN/dados/trakt-p1.txt")" = '!'
+PROVBOOT_DIR="$RUN" "$out" 9
+sem_post 'api.trakt.tv'
+echo "cenario 14 (desconexão em paralelo com refresh, opt-out persiste e a nota local sobrevive): OK"
+
+seed_refresh t14-falha-optout
+PROVBOOT_DIR="$RUN" PROVBOOT_SEGURAR_REFRESH=perfil PROVBOOT_FALHAR_OPTOUT=1 "$out" 8
+grep -q '^tok-ficticio[[:space:]]' "$RUN/dados/trakt-p1.txt"
+PROVBOOT_DIR="$RUN" "$out" 7
+PROVBOOT_DIR="$RUN" "$out" 2
+sem_post 'api.trakt.tv'
+echo "cenario 14/falha-optout (resposta em trânsito descartada e marca mantém nota revogada no reinício): OK"
+
+seed_refresh t15
+PROVBOOT_DIR="$RUN" "$out" 7
+PROVBOOT_DIR="$RUN" PROVBOOT_NOVA_EPOCA=1 "$out" 5
+sem_post 'api.trakt.tv'
+PROVBOOT_DIR="$RUN" "$out" 2
+sem_post 'api.trakt.tv'
+echo "cenario 15 (novo pareamento depois do refresh, sem replay da autorização anterior): OK"
+
+echo "tests/provboot: OK"

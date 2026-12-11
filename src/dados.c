@@ -1023,7 +1023,15 @@ static int gravarInterno(const char *nome, const char *conteudo, int leve) {
   if (dados_caminho(caminho, sizeof caminho, nome)) {
     // Progress must survive power loss, including the directory entry rename.
     if (lote) ok = recuperarLote() != LOTE_BLOQUEADO && gravarArquivoDeLote(caminho, conteudo);
-    else ok = gravarAvulso(caminho, conteudo, !strcmp(nome, "progresso.txt"));
+    else {
+      int duravel = !strcmp(nome, "progresso.txt") ||
+                    !strncmp(nome, "diario-pend-u", sizeof "diario-pend-u" - 1) ||
+                    !strncmp(nome, "diario-rev-u", sizeof "diario-rev-u" - 1) ||
+                    !strncmp(nome, "diario-revog-u", sizeof "diario-revog-u" - 1) ||
+                    !strncmp(nome, "trakt-p", sizeof "trakt-p" - 1) ||
+                    !strncmp(nome, "simkl-p", sizeof "simkl-p" - 1);
+      ok = gravarAvulso(caminho, conteudo, duravel);
+    }
     if (ok) dados_marcar_sujo(leve);
   }
   destravarArquivo(lote);

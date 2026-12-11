@@ -58,7 +58,7 @@ int diarioui_teste_acoes_folha(int *ids, int max);
 // ------------------------------------------------------------------ stubs
 
 typedef struct {
-  char nome[64];
+  char nome[128];
   char *dados;
 } ArqMem;
 
@@ -73,6 +73,9 @@ static DiarioNuvemStatus gNuvemSt = { 1, 1, 0, 2, 0, 1700000000LL, 1 };
 static int gSyncChamadas = 0;
 static int gPonteiroOcultarChamadas = 0;
 static int gPonteiroCamadas = 0;
+static int gFalharNovo = 0;
+static int gIlhaAvisos = 0;
+static char gIlhaTexto[256];
 
 typedef struct {
   float x, y, w, h;
@@ -109,11 +112,14 @@ char *dados_ler(const char *nome) {
   return NULL;
 }
 
+static int gGravDiario;
 int dados_gravar(const char *nome, const char *conteudo) {
   int i;
   size_t n;
   char *c;
   if (!nome || !conteudo) return 0;
+  if (!strncmp(nome, "diario-u", 8)) gGravDiario++;
+  if (gFalharNovo && strstr(nome, "-novo")) return 0;
   n = strlen(conteudo);
   c = malloc(n + 1);
   if (!c) return 0;
@@ -161,15 +167,72 @@ int trakt_ativo(void) { return gTraktAtivo; }
 int trakt_aguardando(void) { return gTraktAg; }
 int trakt_recusada(void) { return gTraktRec; }
 int trakt_sessao_e_morta(void) { return gTraktMorta; }
-int trakt_avaliar(const char *imdb, const char *tipo, int nota) { (void)imdb; (void)tipo; (void)nota; return 1; }
+static int gSyncTrakt, gSyncSimkl, gSyncReacao;
+static int outboxTem(const char *destino, const char *imdb, int nota) {
+  // a intencao duravel agora vive no journal do Diario: linha da ocorrencia
+  // com a nota E revisao/bit de provedor gravados no mesmo registro
+  char chave[160], notaStr[10];
+  int i;
+  snprintf(chave, sizeof chave, "%s\t", imdb);
+  snprintf(notaStr, sizeof notaStr, "\t%d\t", nota);
+  for (i = 0; i < fsN; i++)
+    if (!strncmp(fsArqs[i].nome, "diario-pend-u", 13) && fsArqs[i].dados &&
+        strstr(fsArqs[i].dados, chave) && strstr(fsArqs[i].dados, notaStr)) {
+      char *pb = strstr(fsArqs[i].dados, "\tP");
+      char *pr = strstr(fsArqs[i].dados, "\tR");
+      if (pb && pr && pb[2] != '0') {
+        int bits = atoi(pb + 2);
+        int quer = !strcmp(destino, "trakt") ? 1 : 2;
+        if (bits & quer) return 1;
+      }
+    }
+  return 0;
+}
+// Prova de ordenacao do write-ahead: no instante em que o provedor e
+// chamado, a intencao ja esta duravel — fechar o app antes desta chamada
+// nao perde a nota. Conta tambem quantas vezes o outbox ainda NAO tinha a
+// intencao quando o provedor foi chamado (tem de ser zero no fluxo da ficha).
+static int gForaDeOrdem;
+int trakt_avaliar(const char *imdb, const char *tipo, int nota) {
+  (void)tipo; (void)imdb; (void)nota;
+  gSyncTrakt++; return 1;
+}
+int trakt_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil, unsigned long long rev,
+                      const char *hexDono, const char *vinculo) {
+  (void)tipo; (void)perfil; (void)hexDono; (void)vinculo;
+  // prova de ordenacao: quando o Diario despacha, a intencao ja esta duravel
+  // no journal com ESTA revisao — o id aqui pode vir com ":T:E"
+  { char base[64]; snprintf(base, sizeof base, "%s", imdb);
+    { char *c = strchr(base, ':'); if (c) *c = 0; }
+    if (!outboxTem("trakt", base, nota) || !rev) gForaDeOrdem++; }
+  gSyncTrakt++; return 1;
+}
 int simkl_ativo(void) { return gSimklAtivo; }
 int simkl_aguardando(void) { return gSimklAg; }
-int simkl_avaliar(const char *imdb, const char *tipo, int nota) { (void)imdb; (void)tipo; (void)nota; return 1; }
+int simkl_avaliar(const char *imdb, const char *tipo, int nota) {
+  (void)tipo; (void)imdb; (void)nota;
+  gSyncSimkl++; return 1;
+}
+int simkl_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil, unsigned long long rev,
+                      const char *hexDono, const char *vinculo) {
+  (void)tipo; (void)perfil; (void)hexDono; (void)vinculo;
+  { char base[64]; snprintf(base, sizeof base, "%s", imdb);
+    { char *c = strchr(base, ':'); if (c) *c = 0; }
+    if (!outboxTem("simkl", base, nota) || !rev) gForaDeOrdem++; }
+  gSyncSimkl++; return 1;
+}
 
 // diarioui.c importa reacao_nota_sincronizar como opcional (weak_import no
 // Mach-O). O ld do macOS ainda exige o simbolo ao ligar este executavel de
 // teste, que nao liga reacao.c; o stub cobre os dois sistemas.
-void reacao_nota_sincronizar(const char *imdb, int nota) { (void)imdb; (void)nota; }
+void reacao_nota_sincronizar(const char *imdb, int nota) { (void)imdb; (void)nota; gSyncReacao++; }
+
+void ilha_avisar(const char *chave, int tipo, const char *icone,
+                 const char *texto, unsigned ms, int tecla) {
+  (void)chave; (void)tipo; (void)icone; (void)ms; (void)tecla;
+  gIlhaAvisos++;
+  snprintf(gIlhaTexto, sizeof gIlhaTexto, "%s", texto ? texto : "");
+}
 
 const char *i18n(const char *s) { return s ? s : ""; }
 
@@ -426,6 +489,9 @@ static void iniciarCenario(const char *dono) {
   gMenuTopo = 0;
   gEscalaTxt = 1.0f;
   gSyncChamadas = 0;
+  gFalharNovo = 0;
+  gIlhaAvisos = 0;
+  gIlhaTexto[0] = 0;
   diario_dono(dono);
   diario_iniciar();
   diarioui_relogio_teste = dataLocal(2026, 10, 30, 18, 0);
@@ -694,8 +760,31 @@ static void testeNotaETags(void) {
   assert(diarioui_teste_item(0, &it));
   assert(it.nota10 == 7);
 
-  // Linha 1: ♥ Gostei
-  tecla(SDLK_DOWN);
+  // Ordem vertical nova: estrelas -> Limpar -> Gostei. Um DOWN vai ao
+  // Limpar sem tocar na nota; outro DOWN vai ao Gostei.
+  {
+    int g0 = gGravDiario, s0 = gSyncTrakt + gSyncSimkl + gSyncReacao;
+    tecla(SDLK_DOWN); // Limpar
+    assert(diarioui_teste_item(0, &it));
+    assert(it.nota10 == 7);
+    tecla(SDLK_UP);   // de volta as estrelas
+    tecla(SDLK_DOWN); // Limpar de novo
+    tecla(SDLK_DOWN); // Gostei
+    assert(gGravDiario == g0);   // navegar nao grava
+    assert(gSyncTrakt + gSyncSimkl + gSyncReacao == s0);  // nem sincroniza
+    // E ajustar a nota continua gravando/sincronizando a cada passo (hoje):
+    // a sincronizacao sai na hora; a gravacao local e postergada ao flush.
+    tecla(SDLK_UP); tecla(SDLK_UP); // estrelas
+    {
+      int s1 = gSyncTrakt + gSyncSimkl + gSyncReacao;
+      tecla(SDLK_RIGHT);            // nota 8
+      assert(gSyncTrakt + gSyncSimkl + gSyncReacao > s1);
+      diario_gravar_agora();
+      assert(gGravDiario > g0);
+    }
+    tecla(SDLK_LEFT);             // volta a 7
+    tecla(SDLK_DOWN); tecla(SDLK_DOWN); // Gostei de novo
+  }
   tecla(SDLK_RETURN);
   assert(diarioui_teste_item(0, &it));
   assert((it.flags & DIARIO_F_CORACAO) != 0);
@@ -734,6 +823,44 @@ static void testeNotaETags(void) {
   assert(diarioui_teste_folha() == 0);
   assert(diarioui_aberto() == 1);
 
+  diarioui_fechar();
+}
+
+// Sem nota, o Limpar nao existe e a ordem vertical pula a linha: um DOWN
+// das estrelas cai direto no Gostei, e UP do Gostei volta as estrelas.
+static void testeNavegacaoSemNota(void) {
+  DiarioEntrada it;
+  // Garante entrada sem nota: zera via API antes de abrir a folha.
+  diarioui_abrir();
+  assert(diarioui_teste_item(0, &it));
+  if (it.nota10 != 0)
+    diario_definir_nota(0, it.id, it.temporada, it.episodio, it.quando, 0);
+  diarioui_fechar();
+
+  diarioui_abrir();
+  tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_LEFT);
+  tecla(SDLK_RETURN);
+  assert(diarioui_teste_folha() == 1);
+  assert(diarioui_teste_item(0, &it));
+  assert(it.nota10 == 0);
+  // Sem nota o Limpar nao existe: um DOWN das estrelas cai direto no
+  // Gostei (OK alterna o coracao), e UP dele volta direto as estrelas.
+  // O coracao pode vir ligado do teste anterior: o que importa e que o
+  // OK no Gostei alterna — ou seja, o DOWN caiu mesmo na linha do Gostei.
+  assert(diarioui_teste_item(0, &it));
+  {
+    unsigned short f0 = it.flags;
+    tecla(SDLK_DOWN);
+    tecla(SDLK_RETURN);
+    assert(diarioui_teste_item(0, &it));
+    assert((it.flags & DIARIO_F_CORACAO) != (f0 & DIARIO_F_CORACAO));
+    tecla(SDLK_UP);
+    tecla(SDLK_DOWN);
+    tecla(SDLK_RETURN); // desfaz
+    assert(diarioui_teste_item(0, &it));
+    assert((it.flags & DIARIO_F_CORACAO) == (f0 & DIARIO_F_CORACAO));
+  }
+  tecla(SDLK_ESCAPE);
   diarioui_fechar();
 }
 
@@ -884,10 +1011,148 @@ static void testeFolhaAcoesESyncESinais(void) {
   fsZerar();
 }
 
+
+static int acharPrincipalMem(char *out, size_t tam) {
+  int i;
+  for (i = 0; i < fsN; i++) {
+    if (!strncmp(fsArqs[i].nome, "diario-u", 8) && !strstr(fsArqs[i].nome, "-novo") &&
+        strstr(fsArqs[i].nome, "-p1.txt")) {
+      snprintf(out, tam, "%s", fsArqs[i].nome);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void ciclarDono(const char *dono) {
+  diario_dono("ui-outra-conta");
+  diario_dono(dono);
+}
+
+static void testeRecusaComAviso(void) {
+  DiarioEntrada it;
+  char nomeP[128];
+  char *valido, *incerto;
+  long long q = dataLocal(2026, 10, 15, 20, 0);
+
+  iniciarCenario("ui-recusa");
+  addEntrada("tt6601", DIARIO_FILME, 0, 0, q,
+             7, 0, 0, 0, 6000, DIARIO_ORIG_PLAYER, 0xCC4433u, 0, "Filme Recusa");
+  diario_gravar_agora();
+  assert(acharPrincipalMem(nomeP, sizeof nomeP));
+  valido = dados_ler(nomeP);
+  assert(valido != NULL);
+  incerto = malloc(strlen(valido) + 1);
+  assert(incerto != NULL);
+  strcpy(incerto, valido);
+  incerto[0] = 'X';
+  assert(dados_gravar(nomeP, incerto));
+
+  ciclarDono("ui-recusa");
+  assert(diario_n(0) == 0);
+  {
+    DiarioEntrada d;
+    memset(&d, 0, sizeof d);
+    snprintf(d.id, sizeof d.id, "%s", "tt6601");
+    d.tipo = DIARIO_FILME;
+    d.quando = q;
+    d.origem = DIARIO_ORIG_TRAKT;
+    d.hora = -1;
+    assert(diario_adicionar(0, &d) == 1);
+  }
+  diario_gravar_agora();
+  assert(dados_gravar(nomeP, valido));
+
+  ciclarDono("ui-recusa");
+  assert(diario_n(0) == 1);
+  gFalharNovo = 1;
+  diario_gravar_agora();
+  gFalharNovo = 0;
+
+  diarioui_abrir();
+  assert(diarioui_teste_n() == 1);
+  assert(diarioui_teste_item(0, &it) && it.nota10 == 7);
+
+  // Nota recusada: dados permanecem, folha segue aberta para retry e ha aviso.
+  // E o provedor ficticio NAO recebe a nota recusada — nada foi salvo.
+  {
+    int sAntes = gSyncTrakt + gSyncSimkl + gSyncReacao;
+    tecla(SDLK_LEFT);
+    tecla(SDLK_LEFT);
+    tecla(SDLK_LEFT);
+    tecla(SDLK_RETURN);
+    assert(diarioui_teste_folha() == 1);
+    tecla(SDLK_RIGHT);
+    assert(diarioui_teste_item(0, &it) && it.nota10 == 7);
+    assert(diarioui_teste_folha() == 1);
+    assert(gIlhaAvisos == 1);
+    assert(strstr(gIlhaTexto, "Não foi possível salvar") != NULL);
+    assert(gSyncTrakt + gSyncSimkl + gSyncReacao == sAntes);   // recusada nao sai ao provedor
+    assert(!outboxTem("trakt", it.id, 8));   // nem entra no outbox:
+    assert(!outboxTem("simkl", it.id, 8));   // nada vaza para um envio atrasado
+    tecla(SDLK_ESCAPE);
+    assert(diarioui_teste_folha() == 0);
+  }
+
+  // Remocao recusada: dados permanecem, folha segue aberta e o aviso e de apagar.
+  tecla(SDLK_RIGHT);
+  assert(diarioui_teste_zona(NULL) == 2);
+  tecla(SDLK_RETURN);
+  assert(diarioui_teste_folha() == 2);
+  tecla(SDLK_DOWN); // de Data para Apagar
+  tecla(SDLK_RETURN);
+  assert(diarioui_teste_folha() == 2);
+  assert(diarioui_teste_n() == 1);
+  assert(diarioui_teste_item(0, &it) && !strcmp(it.id, "tt6601"));
+  assert(gIlhaAvisos == 2);
+  assert(strstr(gIlhaTexto, "Não foi possível apagar") != NULL);
+
+  diarioui_fechar();
+  diario_esquecer();
+  fsZerar();
+  free(valido);
+  free(incerto);
+}
+
+
+// Cola de bancada equivalente ao provnota.c do arranque: sem ela o Diario
+// nao despacha e a prova de ordenacao ficaria vacua.
+static int cbUiVinculo(int destino, int perfil, char *out) {
+  (void)perfil;
+  if (destino ? !simkl_ativo() : !trakt_ativo()) return 0;
+  memset(out, 'a' + destino, DIARIO_PROV_VINCULO_TAM - 1);
+  out[DIARIO_PROV_VINCULO_TAM - 1] = 0;
+  return 1;
+}
+static int cbUiAplicavel(int destino, char tipo, int t, int e, int nota) {
+  (void)nota; (void)t;
+  if (destino == 0) return 1;
+  if (destino == 1) return !(tipo == DIARIO_SERIE && e > 0);
+  return 0;
+}
+static int cbUiEnviar(int destino, int perfil, const char *id, char tipo, int t, int e,
+                      int nota, unsigned long long rev, const char *hexDono, const char *vinculo) {
+  char idNota[64];
+  assert(vinculo[0] == 'a' + destino);
+  const char *midia = tipo == DIARIO_FILME ? "movie" : "series";
+  if (tipo == DIARIO_SERIE && e > 0) snprintf(idNota, sizeof idNota, "%s:%d:%d", id, t, e);
+  else snprintf(idNota, sizeof idNota, "%s", id);
+  if (destino == 0) return trakt_avaliar_rev(idNota, midia, nota, perfil, rev, hexDono, vinculo);
+  if (destino == 1) return simkl_avaliar_rev(id, midia, nota, perfil, rev, hexDono, vinculo);
+  return 0;
+}
+
 int main(void) {
+  { DiarioProvedores cb;
+    extern void diario_provedores_registrar(const DiarioProvedores *);
+    cb.vinculo = cbUiVinculo; cb.aplicavel = cbUiAplicavel; cb.enviar = cbUiEnviar;
+    diario_provedores_registrar(&cb); }
   testeFiltragemOrdenacaoPaginacao();
   testeNotaETags();
+  testeNavegacaoSemNota();
   testeFolhaAcoesESyncESinais();
+  testeRecusaComAviso();
+  assert(gForaDeOrdem == 0);   // write-ahead: provedor nunca chamado antes da intencao duravel
   printf("tests/diarioui: OK\n");
   return 0;
 }

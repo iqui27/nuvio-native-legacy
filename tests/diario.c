@@ -247,9 +247,14 @@ int main(void) {
   diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
   assert(diario_nuvem_estado(1) == DIARIO_NUVEM_SIM);
   n = diario_nuvem_pendentes(1);
-  assert(n == diario_n(1));
+  // Remocoes locais agora deixam tombstone duravel (write-ahead) e entram
+  // na conta de pendencias do cofre junto com as entradas.
+  { DiarioEntrada ap[32]; int na = diario_nuvem_apagados(1, ap, 32);
+    assert(n == diario_n(1) + na); }
   { DiarioEntrada lote[200]; int k = diario_nuvem_lote(1, lote, 200);
-    diario_nuvem_confirmar(1, lote, k); }
+    diario_nuvem_confirmar(1, lote, k);
+    DiarioEntrada ap[32]; int na = diario_nuvem_apagados(1, ap, 32);
+    diario_nuvem_confirmar_apagados(1, ap, na); }
   assert(diario_nuvem_pendentes(1) == 0);
   // Sem editar mais nada: confirmar deve ter sujado a loja para gravar F_NUVEM limpa.
   diario_esquecer();
