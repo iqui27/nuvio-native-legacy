@@ -1,5 +1,8 @@
 #include "../src/ajustes.c"
+#include "app.h"
 #include "dicascontrole.h"
+#include "modal21.h"
+#include "text.h"
 #include "novidades20.h"
 #include "novidadesfila.h"
 #include "dados.h"
@@ -10,13 +13,27 @@
 #include <stdlib.h>
 #include <string.h>
 
-static void enviarTecla(SDL_Keycode sym, int scancode, void (*handler)(const SDL_Event *)) {
+static Uint32 agoraN20 = 10000u;
+
+static void enviarTeclaTipo(Uint32 tipo, SDL_Keycode sym, int scancode, void (*handler)(const SDL_Event *)) {
   SDL_Event e = {0};
-  e.type = SDL_KEYDOWN;
-  e.key.state = SDL_PRESSED;
+  e.type = tipo;
+  e.key.state = (tipo == SDL_KEYUP) ? SDL_RELEASED : SDL_PRESSED;
   e.key.keysym.sym = sym;
   e.key.keysym.scancode = (SDL_Scancode)scancode;
   handler(&e);
+}
+
+static void enviarTecla(SDL_Keycode sym, int scancode, void (*handler)(const SDL_Event *)) {
+  enviarTeclaTipo(SDL_KEYDOWN, sym, scancode, handler);
+  enviarTeclaTipo(SDL_KEYUP, sym, scancode, handler);
+}
+
+static void assentarN20(void) {
+  for (int i = 0; i < 45; i++) {
+    agoraN20 += 16u;
+    novidades20_atualizar(1.0f / 60.0f, agoraN20);
+  }
 }
 
 static void enviarRepeat(SDL_Keycode sym, void (*handler)(const SDL_Event *)) {
@@ -67,6 +84,7 @@ static void testarB5ContadoresENav(void) {
   dados_apagar(N20_ARQ);
   dados_apagar(NF_ARQ_180);
   novidades20_primeira_vez();
+  assentarN20();
   assert(novidades20_aberto() == 1);
   assert(novidades20_telas() == 14);
   assert(novidades20_caps_total() == 11);
@@ -106,6 +124,7 @@ static void testarB5ContadoresENav(void) {
 
   /* Essential guide: 9 chapters, exact B5 counters 1..9 */
   novidades20_abrir(0);
+  assentarN20();
   enviarTecla(SDLK_DOWN, 0, novidades20_evento);
   enviarTecla(SDLK_RETURN, 0, novidades20_evento);
   assert(novidades20_essencial() == 1);
@@ -144,16 +163,29 @@ static void testarB5ContadoresENav(void) {
   assert(novidades20_tela_tipo(novidades20_tela()) == N20_HERO);
 
   novidades20_abrir(0);
-  novidades20_ir(13);
-  enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
-  enviarTecla(SDLK_RETURN, 0, novidades20_evento);
-  assert(!novidades20_aberto() && novidades20_pedido() == N20_PEDIU_GUIA);
-
-  novidades20_abrir(1);
+  assentarN20();
   novidades20_ir(13);
   assert(novidades20_foco() == 0);
   enviarTecla(SDLK_RETURN, 0, novidades20_evento);
+  assentarN20();
   assert(!novidades20_aberto() && novidades20_pedido() == N20_PEDIU_NADA);
+
+  novidades20_abrir(0);
+  assentarN20();
+  novidades20_ir(13);
+  enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
+  enviarTecla(SDLK_RETURN, 0, novidades20_evento);
+  assentarN20();
+  assert(!novidades20_aberto() && novidades20_pedido() == N20_PEDIU_GUIA);
+
+  /* F4: novo == 1 prioritizes Abrir guia de uso at focus 0 */
+  novidades20_abrir(1);
+  assentarN20();
+  novidades20_ir(13);
+  assert(novidades20_foco() == 0);
+  enviarTecla(SDLK_RETURN, 0, novidades20_evento);
+  assentarN20();
+  assert(!novidades20_aberto() && novidades20_pedido() == N20_PEDIU_GUIA);
 
   printf("PASS: B5 chapter counters and V01-V03 navigation\n");
 }
@@ -166,6 +198,7 @@ static void testarV04C1ESaida(void) {
   for (int i = 0; i < 40; i++) novidades20_atualizar(1.0f / 60.0f, 1000u + (Uint32)(i * 16));
 
   enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
+  assentarN20();
   assert(novidades20_saindo() == 1);
   assert(novidades20_foco() == 0); /* Continuar */
   enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
@@ -179,21 +212,26 @@ static void testarV04C1ESaida(void) {
 
   /* OK on Continuar resumes guide */
   enviarTecla(SDLK_RETURN, 0, novidades20_evento);
+  assentarN20();
   assert(novidades20_saindo() == 0 && novidades20_aberto() == 1);
 
   /* Back inside dialog resumes guide */
   enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
+  assentarN20();
   assert(novidades20_saindo() == 1);
   enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
+  assentarN20();
   assert(novidades20_saindo() == 0 && novidades20_aberto() == 1);
 
   /* OK on Sair assim mesmo closes guide */
   enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
+  assentarN20();
   enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
   assert(novidades20_foco() == 1);
   enviarTecla(SDLK_RETURN, 0, novidades20_evento);
   assert(novidades20_aberto() == 0 && novidades20_saindo() == 0);
   assert(novidades20_pedido() == N20_PEDIU_NADA);
+  assentarN20();
 
   printf("PASS: V04-C1 exit dialog strictly 2 actions\n");
 }
@@ -228,6 +266,11 @@ static void testarT7aCrossfade(void) {
   assert(novidades20_tela() == 12);
   assert(fabsf(novidades20_troca_alfa() - 1.0f) < 0.001f);
   valor[AJ_ANIM] = 0;
+  enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
+  assentarN20();
+  enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
+  enviarTecla(SDLK_RETURN, 0, novidades20_evento);
+  assentarN20();
 
   printf("PASS: T7a 160 ms crossfade, mid-flight continuity, and reduced motion\n");
 }
@@ -287,6 +330,122 @@ static void testarDicasControleD01D04(void) {
   printf("PASS: D01-D04 remote tips timeline, navigation, and reduced motion\n");
 }
 
+
+static void testarF1AppCaminho(void) {
+  valor[AJ_ANIM] = 0;
+  assert(!novidades20_aberto() && !novidades20_visivel());
+  assert(novidades20_tela_estado() == M21_FECHADO);
+
+  novidades20_abrir(0);
+  assert(novidades20_aberto() == 1);
+  assert(novidades20_visivel() == 1);
+  assert(novidades20_tela_estado() == M21_ABRINDO);
+  assert(app_home_recebe_teclas() == 0);
+
+  assentarN20();
+  assert(novidades20_tela_estado() == M21_ABERTO && novidades20_visivel() == 1);
+
+  enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
+  assentarN20();
+  enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
+  enviarTecla(SDLK_RETURN, 0, novidades20_evento);
+  assert(novidades20_aberto() == 0);
+  assert(novidades20_tela_estado() == M21_FECHANDO);
+  assert(novidades20_visivel() == 1);
+
+  assentarN20();
+  assert(novidades20_tela_estado() == M21_FECHADO);
+  assert(novidades20_visivel() == 0);
+  printf("PASS: F1 visibility and M21_ABRINDO/FECHANDO handoff\n");
+}
+
+static void testarF2P5MaquinaEstados(void) {
+  valor[AJ_ANIM] = 0;
+  novidades20_abrir(0);
+  assert(novidades20_aberto() == 1 && novidades20_tela_estado() == M21_ABRINDO);
+
+  /* Pressing OK while alfaConteudo < 1.0f must block and require KEYUP */
+  enviarTeclaTipo(SDL_KEYDOWN, SDLK_RETURN, 0, novidades20_evento);
+  assert(novidades20_tela() == 0);
+  assentarN20();
+  assert(novidades20_tela_estado() == M21_ABERTO && novidades20_tela() == 0);
+
+  enviarTeclaTipo(SDL_KEYDOWN, SDLK_RETURN, 0, novidades20_evento);
+  assert(novidades20_tela() == 0);
+  enviarTeclaTipo(SDL_KEYUP, SDLK_RETURN, 0, novidades20_evento);
+  enviarTecla(SDLK_RETURN, 0, novidades20_evento);
+  assert(novidades20_tela() == 1);
+
+  /* sairP5 M21_FECHANDO rejects immediate abrirSair() */
+  enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
+  assentarN20();
+  assert(novidades20_saindo() == 1 && novidades20_sair_estado() == M21_ABERTO);
+  enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
+  assert(novidades20_saindo() == 0 && novidades20_sair_estado() == M21_FECHANDO);
+  enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
+  assert(novidades20_saindo() == 0 && novidades20_sair_estado() == M21_FECHANDO);
+  assentarN20();
+  assert(novidades20_sair_estado() == M21_FECHADO);
+
+  /* telaP5 M21_FECHANDO rejects immediate novidades20_abrir() */
+  enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
+  assentarN20();
+  enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
+  enviarTecla(SDLK_RETURN, 0, novidades20_evento);
+  assert(novidades20_aberto() == 0 && novidades20_tela_estado() == M21_FECHANDO);
+  novidades20_abrir(0);
+  assert(novidades20_aberto() == 0 && novidades20_tela_estado() == M21_FECHANDO);
+  assentarN20();
+  assert(novidades20_tela_estado() == M21_FECHADO);
+
+  novidades20_abrir(0);
+  assert(novidades20_aberto() == 1);
+  assentarN20();
+  enviarTecla(SDLK_ESCAPE, 0, novidades20_evento);
+  assentarN20();
+  enviarTecla(SDLK_RIGHT, 0, novidades20_evento);
+  enviarTecla(SDLK_RETURN, 0, novidades20_evento);
+  assentarN20();
+  printf("PASS: F2 Modal21P5 state machine, KEYUP guard, and M21_FECHANDO rejections\n");
+}
+
+static void testarF6TipografiaNegrito(void) {
+  int cReg = 0, pReg = 0, cNeg = 0, pNeg = 0;
+  txt_estilo_medidas(TXT_PAPEL_BODY, &cReg, &pReg);
+  txt_estilo_medidas(TXT_G21B, &cNeg, &pNeg);
+  assert(cReg == cNeg && pNeg > pReg);
+  printf("PASS: F6 bold inline run size matches TXT_PAPEL_BODY (%d px, weight %d > %d)\n",
+         cReg, pNeg, pReg);
+}
+
+static void testarT7bDicasCrossfade(void) {
+  dicascontrole_teste_seco(1);
+  dicascontrole_teste_modo(DICAS_TV_GTV);
+  valor[AJ_ANIM] = 0;
+  dados_apagar(DICASCONTROLE_ARQUIVO);
+  dicascontrole_abrir();
+  for (int i = 0; i < 20; i++) dicascontrole_atualizar(1.0f / 60.0f, 11000u + (Uint32)(i * 16));
+  assert(dicascontrole_troca_alfa() > 0.99f);
+
+  enviarTecla(SDLK_RIGHT, 0, dicascontrole_evento);
+  assert(dicascontrole_pagina() == 1 && dicascontrole_troca_alfa() < 0.01f);
+  dicascontrole_atualizar(0.080f, 12000u);
+  float mid = dicascontrole_troca_alfa();
+  assert(mid > 0.45f && mid < 0.55f);
+  dicascontrole_atualizar(0.100f, 12100u);
+  assert(dicascontrole_troca_alfa() > 0.99f);
+
+  valor[AJ_ANIM] = 1;
+  enviarTecla(SDLK_RIGHT, 0, dicascontrole_evento);
+  assert(dicascontrole_pagina() == 2 && dicascontrole_troca_alfa() > 0.99f);
+
+  enviarTecla(SDLK_ESCAPE, 0, dicascontrole_evento);
+  valor[AJ_ANIM] = 0;
+  for (int i = 0; i < 30; i++) dicascontrole_atualizar(1.0f / 60.0f, 13000u + (Uint32)(i * 16));
+  dicascontrole_teste_modo(-1);
+  printf("PASS: T7b 160 ms crossfade and reduced motion\n");
+}
+
 int main(void) {
   char dir[1024];
   snprintf(dir, sizeof dir, "%s/f09-c6-core-XXXXXX", nvt_dir());
@@ -301,6 +460,10 @@ int main(void) {
   testarV04C1ESaida();
   testarT7aCrossfade();
   testarDicasControleD01D04();
+  testarF1AppCaminho();
+  testarF2P5MaquinaEstados();
+  testarF6TipografiaNegrito();
+  testarT7bDicasCrossfade();
 
   printf("f09_c6_core: tudo ok\n");
   return 0;

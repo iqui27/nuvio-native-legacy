@@ -39,6 +39,9 @@ static void enviarTecla(SDL_Keycode sym, void (*handler)(const SDL_Event *)) {
   e.key.state = SDL_PRESSED;
   e.key.keysym.sym = sym;
   handler(&e);
+  e.type = SDL_KEYUP;
+  e.key.state = SDL_RELEASED;
+  handler(&e);
 }
 
 static void salvarPng(const char *dir, const char *nome) {
@@ -149,16 +152,24 @@ static void aquecerHome(SDL_Window *win, int quadros) {
   }
 }
 
+static int totalBlurCapturas = 0;
+
 static void desenharCenaNovidades(SDL_Window *win, int quadros, const char *dir,
                                   const char *pngNome, int vidro) {
   for (int i = 0; i < quadros; i++) {
     quadroIni();
     home_atualizar(1.0f / 60.0f, gAg);
     home_desenhar(gAg);
+    ilha_relogio_visivel(1);
+    ilha_posicionar(1);
+    ilha_coberta(novidades20_visivel());
+    ilha_desenhar(gAg);
     novidades20_atualizar(1.0f / 60.0f, gAg);
     novidades20_desenhar(gAg);
     ponteiro_desenhar();
+    assert(gfx_modal_blur_passadas <= 2);
     if (!vidro) assert(gfx_modal_blur_capturas == 0 && gfx_modal_blur_passadas == 0);
+    totalBlurCapturas += gfx_modal_blur_capturas;
     if (i == quadros - 1 && pngNome) salvarPng(dir, pngNome);
     SDL_GL_SwapWindow(win);
   }
@@ -196,12 +207,35 @@ static void capturarGuiaV01V04(SDL_Window *win, const char *dir) {
     snprintf(nome, sizeof nome, "v02_%s", suf);
     desenharCenaNovidades(win, 24, dir, nome, vidro);
 
+    if (vidro) {
+      /* F3: peekEm slot isolation across Cap 1 <-> Cap 2 and cold Cap 3 */
+      novidades20_ir(1);
+      desenharCenaNovidades(win, 6, NULL, NULL, vidro);
+      novidades20_mini_renders_zerar();
+      novidades20_ir_animado(2);
+      desenharCenaNovidades(win, 10, NULL, NULL, vidro);
+      assert(novidades20_mini_renders() == 0);
+
+      novidades20_ir_animado(3);
+      novidades20_mini_renders_zerar();
+      desenharCenaNovidades(win, 4, NULL, NULL, vidro);
+      novidades20_mini_renders_zerar();
+      desenharCenaNovidades(win, 6, NULL, NULL, vidro);
+      assert(novidades20_mini_renders() == 0);
+
+      /* Restore V02 Cap 2 before opening V04 over live V02 */
+      novidades20_ir(2);
+      desenharCenaNovidades(win, 12, NULL, NULL, vidro);
+    }
+
     /* V04 Exit dialog (V04-C1: strictly 2 actions, single clock) */
     assert(novidades20_sair_acoes() == 2);
+    int blurAntesV04 = totalBlurCapturas;
     enviarTecla(SDLK_ESCAPE, novidades20_evento);
     assert(novidades20_saindo() == 1);
     snprintf(nome, sizeof nome, "v04_%s", suf);
     desenharCenaNovidades(win, 40, dir, nome, vidro);
+    if (vidro) assert(totalBlurCapturas > blurAntesV04);
 
     /* Close V04 dialog back into guide */
     enviarTecla(SDLK_ESCAPE, novidades20_evento);
@@ -218,19 +252,24 @@ static void capturarGuiaV01V04(SDL_Window *win, const char *dir) {
     snprintf(nome, sizeof nome, "v03_%s", suf);
     desenharCenaNovidades(win, 36, dir, nome, vidro);
 
-    /* T7a mid-flight crossfade capture in Glass */
+    /* T7a mid-flight V02 -> V03 crossfade capture in Glass (F7) */
     if (vidro) {
-      novidades20_ir(11);
-      desenharCenaNovidades(win, 6, NULL, NULL, vidro);
-      enviarTecla(SDLK_RETURN, novidades20_evento);
-      assert(novidades20_tela() == 12);
+      novidades20_ir(2);
+      desenharCenaNovidades(win, 12, NULL, NULL, vidro);
+      novidades20_ir_animado(13);
+      assert(novidades20_tela_tipo(novidades20_tela()) == N20_FIM);
       quadroIni();
       home_atualizar(1.0f / 60.0f, gAg);
       home_desenhar(gAg);
+      ilha_relogio_visivel(1);
+      ilha_posicionar(1);
+      ilha_coberta(novidades20_visivel());
+      ilha_desenhar(gAg);
       novidades20_atualizar(0.080f, gAg);
       assert(novidades20_troca_alfa() > 0.45f && novidades20_troca_alfa() < 0.55f);
       novidades20_desenhar(gAg);
       ponteiro_desenhar();
+      assert(gfx_modal_blur_passadas <= 2);
       salvarPng(dir, "t7a_v02_to_v03_mid_glass");
       SDL_GL_SwapWindow(win);
       desenharCenaNovidades(win, 12, NULL, NULL, vidro);
@@ -247,6 +286,7 @@ static void capturarGuiaV01V04(SDL_Window *win, const char *dir) {
       home_desenhar(gAg);
       ilha_relogio_visivel(1);
       ilha_posicionar(0);
+      ilha_coberta(novidades20_visivel());
       ilha_desenhar(gAg);
       novidades20_atualizar(1.0f / 60.0f, gAg);
       novidades20_desenhar(gAg);
@@ -305,8 +345,10 @@ static void capturarDicasD01D04(SDL_Window *win, const char *dir) {
         spot_desenhar(gAg, 0);
         dicascontrole_desenhar(gAg);
         ponteiro_desenhar();
+        assert(gfx_modal_blur_passadas <= 2);
         if (!vidro) assert(gfx_modal_blur_capturas == 0 && gfx_modal_blur_passadas == 0);
         if (f == 194) {
+          assert(spainel_visivel() && spainel_aba_atual() == 0);
           char nome[96];
           snprintf(nome, sizeof nome, "%s_%s", CASOS[m].nome, vidro ? "glass" : "solido");
           salvarPng(dir, nome);

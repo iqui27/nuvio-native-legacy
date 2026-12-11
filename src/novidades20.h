@@ -66,4 +66,9 @@ int  novidades20_cap_atual(void);     // 1..novidades20_caps_total() nos capitul
 int  novidades20_caps_total(void);    // 11 no modo completo, 9 no essencial
 int  novidades20_sair_acoes(void);    // 2 (V04-C1: Continuar / Sair assim mesmo)
 float novidades20_troca_alfa(void);   // 0..1 progresso do crossfade (T7a, 160 ms)
+void  novidades20_ir_animado(int tela);
+int   novidades20_mini_renders(void);
+void  novidades20_mini_renders_zerar(void);
+int   novidades20_tela_estado(void);
+int   novidades20_sair_estado(void);
 #endif
