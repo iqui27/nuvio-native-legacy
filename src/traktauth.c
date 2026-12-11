@@ -129,6 +129,11 @@ static int mesmaConta(const char *usuario) {
 // access tokens (velho -> novo) para o laco principal reassinar a fila antes de
 // ativar a credencial nova. Autorizacao nova por device code e credencial vinda
 // de sync NAO entram aqui: elas podem ser outra conta.
+// Migracao de reassinatura de Salvos DURAVEL: uma linha "antiga<TAB>nova" por
+// renovacao comprovada ainda nao consumida. Sem este arquivo, uma queda entre
+// a gravacao do par rotacionado e a reassinatura deixava a fila assinada com
+// a credencial velha — e o dreno a purgava como conta estranha no arranque.
+#define TRA_MIG_FMT "trakt-mig-p%d.txt"
 #define TRA_MIGRACOES_MAX 4
 typedef struct {
   int perfil;
@@ -136,6 +141,54 @@ typedef struct {
 } RenovacaoMigracao;
 static RenovacaoMigracao migracoes[TRA_MIGRACOES_MAX];
 static int nMigracoes;
+
+// Espelho em disco da fila em memoria, por perfil. Reescrita atomica pelo
+// dados_gravar de sempre; falha so faz a migracao continuar volatil — o
+// consumo verifica o pareamento com a credencial em disco antes de reassinar.
+// Chamada somente com `trava` presa.
+static void gravarMigracoesPerfilTravado(int p) {
+  char buf[4 * 620 + 1];
+  int n = 0;
+  buf[0] = 0;
+  for (int i = 0; i < nMigracoes; i++) {
+    if (migracoes[i].perfil != p) continue;
+    if (strpbrk(migracoes[i].antiga, "\t\r\n") || strpbrk(migracoes[i].nova, "\t\r\n")) continue;
+    int w = snprintf(buf + n, sizeof buf - (size_t)n, "%s\t%s\n",
+                     migracoes[i].antiga, migracoes[i].nova);
+    if (w < 0 || (size_t)w >= sizeof buf - (size_t)n) break;
+    n += w;
+  }
+  { char nome[40]; snprintf(nome, sizeof nome, TRA_MIG_FMT, p);
+    if (n) dados_gravar(nome, buf);
+    else dados_apagar(nome); }
+}
+
+// Carrega as migracoes duraveis do perfil para a memoria, sem duplicar as que
+// ja estao na fila. Roda no caminho que relê a credencial do perfil.
+// Chamada somente com `trava` presa.
+static void carregarMigracoesPerfilTravado(int p) {
+  char nome[40]; snprintf(nome, sizeof nome, TRA_MIG_FMT, p);
+  char *b = dados_ler(nome);
+  if (!b) return;
+  char *save = NULL;
+  for (char *linha = strtok_r(b, "\n", &save); linha; linha = strtok_r(NULL, "\n", &save)) {
+    char *tab = strchr(linha, '\t');
+    if (!tab) continue;
+    *tab = 0;
+    const char *antiga = linha, *nova = tab + 1;
+    if (!antiga[0] || !nova[0]) continue;
+    int achou = 0;
+    for (int i = 0; i < nMigracoes; i++)
+      if (migracoes[i].perfil == p && !strcmp(migracoes[i].antiga, antiga) &&
+          !strcmp(migracoes[i].nova, nova)) { achou = 1; break; }
+    if (achou || nMigracoes >= TRA_MIGRACOES_MAX) continue;
+    migracoes[nMigracoes].perfil = p;
+    snprintf(migracoes[nMigracoes].antiga, sizeof migracoes[nMigracoes].antiga, "%s", antiga);
+    snprintf(migracoes[nMigracoes].nova, sizeof migracoes[nMigracoes].nova, "%s", nova);
+    nMigracoes++;
+  }
+  free(b);
+}
 
 // Chamada somente com `trava` presa, no fio de renovacao.
 static void enfileirarMigracaoRenovacao(int p, const char *antiga, const char *nova) {
@@ -153,11 +206,24 @@ static void enfileirarMigracaoRenovacao(int p, const char *antiga, const char *n
   snprintf(migracoes[nMigracoes].antiga, sizeof migracoes[nMigracoes].antiga, "%s", antiga);
   snprintf(migracoes[nMigracoes].nova, sizeof migracoes[nMigracoes].nova, "%s", nova);
   nMigracoes++;
+  gravarMigracoesPerfilTravado(p);
 }
 
 static void descartarMigracoesRenovacaoTravado(void) {
+  int perfis[TRA_PERFIS + 1], nP = 0;
+  for (int i = 0; i < nMigracoes; i++) {
+    int achou = 0;
+    for (int j = 0; j < nP; j++) if (perfis[j] == migracoes[i].perfil) achou = 1;
+    if (!achou && nP < TRA_PERFIS) perfis[nP++] = migracoes[i].perfil;
+  }
   memset(migracoes, 0, sizeof migracoes);
   nMigracoes = 0;
+  // Autorizacao nova pode ser outra conta: o duravel tambem morre, senao uma
+  // reassinatura da encarnacao anterior renasceria no arranque seguinte.
+  for (int j = 0; j < nP; j++) {
+    char nome[40]; snprintf(nome, sizeof nome, TRA_MIG_FMT, perfis[j]);
+    dados_apagar(nome);
+  }
 }
 
 static void descartarMigracoesRenovacao(void) {
@@ -189,19 +255,39 @@ static void aplicarMigracoesRenovacao(const char *ativacaoNova) {
   memcpy(migracoes, restantes, sizeof restantes);
   nMigracoes = nRestantes;
   pthread_mutex_unlock(&trava);
+  int perfisTocados[TRA_PERFIS + 1], nTocados = 0;
   for (int i = 0; i < n; i++) {
-    int migrados = ilhasalvar_remoto_reassinar_renovacao(
-      copia[i].perfil, AJ_SALVOS_TRAKT, copia[i].antiga, copia[i].nova);
-    if (migrados > 0) {
-      printf("[trakt] %d envio(s) de Salvos preservado(s) na renovacao do perfil %d\n",
-             migrados, copia[i].perfil);
-    } else if (migrados < 0) {
-      printf("[trakt] erro ao preservar a fila de Salvos na renovacao do perfil %d\n",
+    // Salvaguarda do duravel: a reassinatura so vale se a credencial nova e a
+    // que esta em disco para aquele perfil. Uma gravacao de credencial que
+    // falhou depois da migracao duravel (ou um pareamento refeito) deixa o
+    // par obsoleto — aplicar seria reassinar para uma credencial inexistente.
+    char tokDisco[300];
+    if (!traktauth_token_de(copia[i].perfil, tokDisco, sizeof tokDisco) ||
+        strcmp(tokDisco, copia[i].nova)) {
+      printf("[trakt] reassinatura de Salvos descartada: a credencial em disco nao e a da renovacao (perfil %d)\n",
              copia[i].perfil);
+    } else {
+      int migrados = ilhasalvar_remoto_reassinar_renovacao(
+        copia[i].perfil, AJ_SALVOS_TRAKT, copia[i].antiga, copia[i].nova);
+      if (migrados > 0) {
+        printf("[trakt] %d envio(s) de Salvos preservado(s) na renovacao do perfil %d\n",
+               migrados, copia[i].perfil);
+      } else if (migrados < 0) {
+        printf("[trakt] erro ao preservar a fila de Salvos na renovacao do perfil %d\n",
+               copia[i].perfil);
+      }
     }
     fflush(stdout);
+    int achou = 0;
+    for (int j = 0; j < nTocados; j++) if (perfisTocados[j] == copia[i].perfil) achou = 1;
+    if (!achou && nTocados < TRA_PERFIS) perfisTocados[nTocados++] = copia[i].perfil;
   }
   memset(copia, 0, sizeof copia);
+  if (nTocados) {
+    pthread_mutex_lock(&trava);
+    for (int j = 0; j < nTocados; j++) gravarMigracoesPerfilTravado(perfisTocados[j]);
+    pthread_mutex_unlock(&trava);
+  }
 }
 
 // The worker records a delay; the frame loop starts it after the response.
@@ -253,6 +339,7 @@ static TraNome arqFluxo(int p) {
   snprintf(n.s, sizeof n.s, TRA_FLUXO_FMT, p);
   return n;
 }
+
 
 static void gravarFluxo(void) {
   char buf[600];
@@ -422,6 +509,10 @@ static int carregarSemTrava(void) {
     estado = TRA_LIGADO;
   }
   free(b);
+  // Migracoes duraveis deste perfil sobreviveram a quedas: entram na fila em
+  // memoria e o passo as consome na ordem certa. Perfis nunca abertos nao
+  // correm risco: o dreno so purga a fila do perfil ativo.
+  carregarMigracoesPerfilTravado(perfil);
   if (token[0]) return 1;
 
 fluxo:
@@ -841,13 +932,15 @@ static void *fioRenovar(void *u) {
         js_texto(r, fim, "refresh_token", rf, sizeof rf);
         long criado = (long)js_num(r, fim, "created_at", (double)time(NULL));
         long expira = (long)js_num(r, fim, "expires_in", 86400);
+        // A resposta 2xx do grant refresh_token prova continuidade do vinculo:
+        // o par de access tokens (velho -> novo) reassina a fila de Salvos.
+        // A migracao vai para o disco ANTES da credencial: uma queda no meio
+        // deixa prova duravel da continuidade, e o consumo confere o pareamento.
+        enfileirarMigracaoRenovacao(perfilFio, accessFio, t);
         // Persiste no perfil de origem mesmo se a UI ainda não consumiu a
         // resposta. Uma troca de perfil ou queda nesse intervalo é segura.
         int salvo = gravarLinha(perfilFio, t, rf, criado, expira, 1,
                                 comProva ? vinculoRefreshFio : NULL);
-        // A resposta 2xx do grant refresh_token prova continuidade do vinculo:
-        // o par de access tokens (velho -> novo) reassina a fila de Salvos.
-        enfileirarMigracaoRenovacao(perfilFio, accessFio, t);
         if (atual && estado != TRA_PEDINDO && estado != TRA_AGUARDANDO) {
           snprintf(token, sizeof token, "%s", t);
           snprintf(refresh, sizeof refresh, "%s", rf);

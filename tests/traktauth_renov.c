@@ -49,13 +49,26 @@ void trakt_descartar_sessao(void) { trakt_esquecer(); }
 const char *nuvem_trakt_cliente(void) { return "cliente-teste"; }
 const char *nuvem_trakt_segredo(void) { return "segredo-teste"; }
 
+// Disco em memoria POR NOME: a migracao duravel de Salvos traz arquivos
+// auxiliares (trakt-mig-p<N>.txt) e a reassinatura confere a credencial em
+// disco — um gravar que some no nada mascararia exatamente o que se testa.
+static char arquivoMig[8192];
 char *dados_ler(const char *nome) {
   // O vinculo e por perfil (trakt-p<N>.txt); o carregar le o do perfil 1.
   if (!strcmp(nome, "trakt-p1.txt") && arquivoTrakt[0]) return strdup(arquivoTrakt);
+  if (!strncmp(nome, "trakt-mig-p", 11) && arquivoMig[0]) return strdup(arquivoMig);
   return NULL;
 }
-int dados_gravar(const char *n, const char *c) { (void)n; (void)c; return 1; }
-int dados_apagar(const char *n)                { (void)n; return 1; }
+int dados_gravar(const char *n, const char *c) {
+  if (!strcmp(n, "trakt-p1.txt")) { snprintf(arquivoTrakt, sizeof arquivoTrakt, "%s", c); return 1; }
+  if (!strncmp(n, "trakt-mig-p", 11)) { snprintf(arquivoMig, sizeof arquivoMig, "%s", c); return 1; }
+  return 1;
+}
+int dados_apagar(const char *n) {
+  if (!strcmp(n, "trakt-p1.txt")) { arquivoTrakt[0] = 0; return 1; }
+  if (!strncmp(n, "trakt-mig-p", 11)) { arquivoMig[0] = 0; return 1; }
+  return 1;
+}
 
 char *rede_postar_st(const char *url, int segundos, const char *const *cab,
                      const char *corpo, int *status) {
@@ -99,6 +112,7 @@ char *rede_postar_st_retry(const char *url, int segundos, const char *const *cab
 
 static void zera(void) {
   arquivoTrakt[0] = 0;
+  arquivoMig[0] = 0;
   definidoToken[0] = 0;
   nDefinir = nRepetir = nPostar = 0;
   nMigracoesMock = migracaoAntesDeDefinir = 0;
@@ -177,6 +191,33 @@ int main(void) {
   assert(traktauth_carregar() == 1);
   assert(nDefinir == 1 && !strcmp(definidoToken, "VELHO"));
   printf("ok  arquivo de 2 colunas: define, nada de renovacao proativa\n");
+
+  // 5. QUEDA ENTRE RENOVACAO E REASSINATURA: o arranque seguinte encontra o
+  //    par duravel e reassina — sem ele a fila assinada com a credencial velha
+  //    era purgada como conta estranha no dreno. Antes do conserto nao havia
+  //    arquivo nenhum: esta semeadura e o estado pos-queda exato.
+  zera();
+  snprintf(arquivoTrakt, sizeof arquivoTrakt,
+           "NOVO\tcliente-teste\tR2\t%ld\t7776000\t0", agora);
+  snprintf(arquivoMig, sizeof arquivoMig, "MORTO\tNOVO\n");
+  assert(traktauth_carregar() == 1);
+  traktauth_passo(1000u);
+  assert(nMigracoesMock == 1);
+  assert(!strcmp(migracaoAntiga, "MORTO") && !strcmp(migracaoNova, "NOVO"));
+  assert(arquivoMig[0] == 0);                  // consumido: nao reaplica no proximo arranque
+  printf("ok  queda pos-renovacao: migracao duravel reassina no arranque e se apaga\n");
+
+  // 5b. PAR OBSOLETO: credencial em disco nao e a da renovacao (gravacao
+  //     falhou ou conta repareada) — a reassinatura NAO pode acontecer.
+  zera();
+  snprintf(arquivoTrakt, sizeof arquivoTrakt,
+           "OUTRO\tcliente-teste\tR9\t%ld\t7776000\t0", agora);
+  snprintf(arquivoMig, sizeof arquivoMig, "MORTO\tNOVO\n");
+  assert(traktauth_carregar() == 1);
+  traktauth_passo(1000u);
+  assert(nMigracoesMock == 0);                 // descartado, nunca aplicado
+  assert(arquivoMig[0] == 0);                  // obsoleto tambem sai do disco
+  printf("ok  par obsoleto: reassinatura descartada sem tocar na fila\n");
 
   printf("traktauth_renov: tudo ok\n");
   return 0;
