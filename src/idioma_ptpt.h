@@ -7983,6 +7983,7 @@
   T("Para começar, pelo que você já viu", "Para começar, pelo que já viste"),
   T("Para desempatar", "Para desempatar"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "Para escrever, continua o teclado do Nuvio: o da Samsung só abre por este botão."),
+  T("Para enviar novas notas, reconecte em Ajustes", "Volte a ligar nas Definições para enviar novas classificações"),
   T("Para esta hora", "Para esta hora"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "Para este servidor e perfil. Aplica-se à próxima pesquisa de fontes."),

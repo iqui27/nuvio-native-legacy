@@ -7983,6 +7983,7 @@
   T("Para começar, pelo que você já viu", "Untuk mulai, dari yang sudah kamu tonton"),
   T("Para desempatar", "Untuk menentukan seri"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "Untuk mengetik tetap keyboard Nuvio: keyboard Samsung hanya terbuka lewat tombol ini."),
+  T("Para enviar novas notas, reconecte em Ajustes", "Hubungkan ulang di Pengaturan untuk mengirim penilaian baru"),
   T("Para esta hora", "Untuk jam ini"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "Untuk sumber ini, pilih P2P di TV ini atau layanan yang terhubung dengan Nuvio."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "Untuk server dan profil ini. Berlaku pada pencarian sumber berikutnya."),

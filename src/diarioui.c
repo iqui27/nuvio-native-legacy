@@ -12,6 +12,7 @@
 #include "modal21.h"
 #include "idioma.h"
 #include "idiomacod.h"
+#include "ilha.h"
 #include "menu.h"
 #include "perfis.h"
 #include "plrui.h"
@@ -23,6 +24,7 @@
 #include "perfisessao.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -133,6 +135,8 @@ enum {
   ACT_RETOMAR,
   ACT_NAO_DORMI,
   ACT_APAGAR,
+  ACT_ENVIAR_TRAKT,
+  ACT_ENVIAR_SIMKL,
   ACT_MAX
 };
 
@@ -178,8 +182,12 @@ typedef struct {
   float folhaInicioAnim; // ponto inicial da transicao atual para reversao continua
 
   DiarioEntrada folhaEnt;
+  NvPerfilSessao folhaSessao;
+  unsigned folhaDono;
+  int folhaPerfil;
   int notaLinha, notaCol;
   int acaoLinha;
+  int envioAberto, envioFoco, envioVisto;
   int syncFoco;       // 0 = botao principal, 1 = interruptor Cofre (quando conectado)
 
   PerfilDiaAtivo diasFolha[32];
@@ -210,6 +218,32 @@ typedef struct {
 } Estado;
 
 static Estado S;
+
+typedef struct {
+  unsigned seq;
+  int destino, perfil;
+  char vinculo[DIARIO_PROV_VINCULO_TAM];
+} EnvioContaJob;
+
+static pthread_mutex_t envioTrava = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+  // Cada abertura ganha uma sequencia nova; respostas antigas descartam sob trava.
+  int estado, destino, perfil;
+  unsigned dono, seq;
+  NvPerfilSessao sessao;
+  DiarioEntrada nota;
+  char vinculo[DIARIO_PROV_VINCULO_TAM], conta[96];
+} envioNota;
+
+static void cancelarEnvio(void) {
+  S.envioAberto = 0;
+  S.envioFoco = S.envioVisto = 0;
+  pthread_mutex_lock(&envioTrava);
+  if (++envioNota.seq == 0) envioNota.seq = 1;
+  envioNota.estado = 0;
+  envioNota.conta[0] = 0;
+  pthread_mutex_unlock(&envioTrava);
+}
 
 typedef struct {
   int ids[ACT_MAX];
@@ -503,6 +537,26 @@ static void formatarDuracaoCol(int minutos, char *dst, size_t tam) {
 }
 
 // --- Acoes e folhas --------------------------------------------------------
+static int vinculoEnvio(int destino, int perfil, char *out) {
+#ifndef __EMSCRIPTEN__
+  if (destino == 0)
+    return !trakt_recusada() && trakt_nota_vinculo(perfil, out);
+  return simkl_nota_vinculo(perfil, out);
+#else
+  (void)destino; (void)perfil; (void)out;
+  return 0;
+#endif
+}
+
+static const char *provedorEnvio(int destino) {
+  return i18n(destino == 0 ? "Trakt" : "Simkl");
+}
+
+static int folhaEnvioAtual(void) {
+  return S.folhaDono == diario_dono_geracao() && S.folhaPerfil == perfis_ativo() &&
+         nv_perfil_sessao_atual(S.folhaSessao);
+}
+
 static void montarAcoesFolha(const DiarioEntrada *e, ListaAcoes *out) {
   out->n = 0;
   if (!e) return;
@@ -513,12 +567,20 @@ static void montarAcoesFolha(const DiarioEntrada *e, ListaAcoes *out) {
   if (e->flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS | DIARIO_F_PARCIAL)) {
     out->ids[out->n++] = ACT_NAO_DORMI;
   }
+  if (e->nota10 && !strncmp(e->id, "tt", 2) && folhaEnvioAtual()) {
+    char vinculo[DIARIO_PROV_VINCULO_TAM];
+    int perfil = S.folhaPerfil;
+    if (vinculoEnvio(0, perfil, vinculo)) out->ids[out->n++] = ACT_ENVIAR_TRAKT;
+    if (!(e->tipo == DIARIO_SERIE && e->episodio > 0) &&
+        vinculoEnvio(1, perfil, vinculo)) out->ids[out->n++] = ACT_ENVIAR_SIMKL;
+  }
   out->ids[out->n++] = ACT_APAGAR;
 }
 
 static void fecharFolha(void) {
   if (S.folha == FOLHA_NADA) return;
   S.folha = FOLHA_NADA;
+  cancelarEnvio();
   S.folhaAbrindo = 0;
   S.folhaInicioAnim = S.folhaAnim;
   S.folhaProg = 0.0f;
@@ -543,10 +605,14 @@ static void abrirFolha(int qual) {
   S.folhaProg = 0.0f;
   if (e) S.folhaEnt = *e;
   else memset(&S.folhaEnt, 0, sizeof S.folhaEnt);
+  S.folhaDono = S.ultDono;
+  S.folhaPerfil = S.ultPerfil;
+  S.folhaSessao = nv_perfil_sessao_ler();
 
   S.notaLinha = 0;
   S.notaCol = e && e->nota10 <= 10 ? (int)e->nota10 : 0;
   S.acaoLinha = 0;
+  cancelarEnvio();
   S.syncFoco = 0;
   if (qual == FOLHA_SYNC) {
     DiarioNuvemStatus st;
@@ -641,48 +707,70 @@ static void sincronizarFolhaEntrada(void) {
   }
 }
 
+static void avisarPendenteFolha(void) {
+  // Edicao duravel no journal mas ainda nao aplicada: nem recusa nem fato
+  // consumado — o replay aplica e o recarregar do ouvinte atualiza a tela.
+  ilha_avisar("diario:pendente", ILHA_INFO, "aj_refresh-cw", i18n("Na fila"), 3000u, 0);
+}
+
+static void avisarRecusaFolha(int apagar) {
+  ilha_avisar("diario:recusa", ILHA_ERRO, "aj_triangle-alert",
+              i18n(apagar ? "Não foi possível apagar"
+                          : "Não foi possível salvar. O valor anterior foi mantido."),
+              6000u, 0);
+}
+
 static void definirNotaEntrada(int nota10) {
   if (nota10 < 0) nota10 = 0;
   if (nota10 > 10) nota10 = 10;
-  if (diario_definir_nota(0, S.folhaEnt.id, S.folhaEnt.temporada,
-                          S.folhaEnt.episodio, S.folhaEnt.quando, nota10)) {
+  { int rNota = diario_definir_nota(0, S.folhaEnt.id, S.folhaEnt.temporada,
+                          S.folhaEnt.episodio, S.folhaEnt.quando, nota10);
+  if (rNota == 2) { avisarPendenteFolha(); return; }
+  if (rNota == 1) {
     char idNota[64];
     int ehEp = S.folhaEnt.tipo == DIARIO_SERIE && S.folhaEnt.episodio > 0;
-    const char *midia = S.folhaEnt.tipo == DIARIO_FILME ? "movie" : "series";
     S.folhaEnt.nota10 = (unsigned char)nota10;
     if (!ehEp) diario_avaliar(0, S.folhaEnt.id, S.folhaEnt.tipo, nota10);
     if (ehEp) snprintf(idNota, sizeof idNota, "%s:%d:%d", S.folhaEnt.id, S.folhaEnt.temporada, S.folhaEnt.episodio);
     else snprintf(idNota, sizeof idNota, "%s", S.folhaEnt.id);
     if (reacao_nota_sincronizar) reacao_nota_sincronizar(idNota, nota10);
-    if (nota10 > 0) {
-      if (trakt_ativo()) trakt_avaliar(idNota, midia, nota10);
-      if (!ehEp && simkl_ativo()) simkl_avaliar(S.folhaEnt.id, midia, nota10);
-    }
+    // o envio aos provedores e despachado pelo proprio Diario na edicao
+    // aceita — intencao e edicao no mesmo registro duravel (ver diario.h)
     recarregar(1);
     sincronizarFolhaEntrada();
-  }
+  } else {
+    avisarRecusaFolha(0);
+  } }
 }
 
 static void alternarCoracaoEntrada(void) {
   unsigned tem = (S.folhaEnt.flags & DIARIO_F_CORACAO) != 0;
-  if (diario_definir_flags(0, S.folhaEnt.id, S.folhaEnt.temporada,
+  { int rCor = diario_definir_flags(0, S.folhaEnt.id, S.folhaEnt.temporada,
                            S.folhaEnt.episodio, S.folhaEnt.quando,
                            tem ? 0u : DIARIO_F_CORACAO,
-                           tem ? DIARIO_F_CORACAO : 0u)) {
+                           tem ? DIARIO_F_CORACAO : 0u);
+  if (rCor == 2) { avisarPendenteFolha(); return; }
+  if (rCor == 1) {
     recarregar(1);
     sincronizarFolhaEntrada();
-  }
+  } else {
+    avisarRecusaFolha(0);
+  } }
 }
 
 static void alternarTagEntrada(int tagIdx) {
   unsigned novas = alternarTagComLimite(S.folhaEnt.tags, tagIdx, TAG_LIMITE);
   if (novas == (unsigned)S.folhaEnt.tags) return;
-  if (diario_definir_tags(0, S.folhaEnt.id, S.folhaEnt.temporada,
-                          S.folhaEnt.episodio, S.folhaEnt.quando, novas)) {
+  { int rTag = diario_definir_tags(0, S.folhaEnt.id, S.folhaEnt.temporada,
+                          S.folhaEnt.episodio, S.folhaEnt.quando, novas);
+  if (rTag == 2) { avisarPendenteFolha(); return; }
+  if (rTag == 1) {
     S.folhaEnt.tags = (unsigned short)novas;
     recarregar(1);
     sincronizarFolhaEntrada();
-  }
+  } else {
+    avisarRecusaFolha(0);
+  } }
 }
 
 static int podeMudarDataMais(const DiarioEntrada *e) {
@@ -694,8 +782,13 @@ static void mudarDataEntrada(int deltaDias) {
   int aNovo, mNovo, i;
   if (deltaDias > 0 && !podeMudarDataMais(&S.folhaEnt)) return;
   if (novo <= 0) return;
-  if (!diario_definir_data(0, S.folhaEnt.id, S.folhaEnt.temporada,
-                           S.folhaEnt.episodio, S.folhaEnt.quando, novo)) return;
+  { int rData = diario_definir_data(0, S.folhaEnt.id, S.folhaEnt.temporada,
+                           S.folhaEnt.episodio, S.folhaEnt.quando, novo);
+  if (rData == 2) { avisarPendenteFolha(); return; }
+  if (!rData) {
+    avisarRecusaFolha(0);
+    return;
+  } }
   S.folhaEnt.quando = novo;
   S.folhaEnt.flags &= (unsigned short)~DIARIO_F_DATA_APROX;
   dataDeEpoch(novo, &aNovo, &mNovo, NULL);
@@ -713,8 +806,13 @@ static void mudarDataEntrada(int deltaDias) {
 
 static void limparSonoEntrada(void) {
   unsigned mask = DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS | DIARIO_F_PARCIAL;
-  if (!diario_definir_flags(0, S.folhaEnt.id, S.folhaEnt.temporada,
-                            S.folhaEnt.episodio, S.folhaEnt.quando, 0u, mask)) return;
+  { int rSono = diario_definir_flags(0, S.folhaEnt.id, S.folhaEnt.temporada,
+                            S.folhaEnt.episodio, S.folhaEnt.quando, 0u, mask);
+  if (rSono == 2) { avisarPendenteFolha(); return; }
+  if (!rSono) {
+    avisarRecusaFolha(0);
+    return;
+  } }
   recarregar(1);
   if (S.filtro == DF_SONO) { fecharFolha(); return; }
   sincronizarFolhaEntrada();
@@ -726,7 +824,10 @@ static void limparSonoEntrada(void) {
 
 static void apagarEntradaDiario(void) {
   if (!diario_apagar(0, S.folhaEnt.id, S.folhaEnt.temporada,
-                      S.folhaEnt.episodio, S.folhaEnt.quando)) return;
+                      S.folhaEnt.episodio, S.folhaEnt.quando)) {
+    avisarRecusaFolha(1);
+    return;
+  }
   recarregar(0);
   fecharFolha();
   if (S.nItens <= 0) {
@@ -871,12 +972,27 @@ static void consultarSync(DiarioNuvemStatus *st, char *coS, size_t coN,
     if (trakt_recusada() || trakt_sessao_e_morta()) {
       *trErr = 1;
       snprintf(trS, trN, "%s", i18n("Erro · sua sessão do Trakt expirou"));
-    } else snprintf(trS, trN, "%s", i18n("Conectado"));
+    } else {
+      const char *status = i18n("Conectado");
+#ifndef __EMSCRIPTEN__
+      char vinculo[DIARIO_PROV_VINCULO_TAM];
+      if (!trakt_nota_vinculo(perfis_ativo(), vinculo))
+        status = i18n("Para enviar novas notas, reconecte em Ajustes");
+#endif
+      snprintf(trS, trN, "%s", status);
+    }
   } else if (trakt_aguardando()) snprintf(trS, trN, "%s", i18n("Sincronizando…"));
   else snprintf(trS, trN, "%s", i18n("Desconectado"));
 
-  if (simkl_ativo()) snprintf(siS, siN, "%s", i18n("Conectado"));
-  else if (simkl_aguardando()) snprintf(siS, siN, "%s", i18n("Sincronizando…"));
+  if (simkl_ativo()) {
+    const char *status = i18n("Conectado");
+#ifndef __EMSCRIPTEN__
+    char vinculo[DIARIO_PROV_VINCULO_TAM];
+    if (!simkl_nota_vinculo(perfis_ativo(), vinculo))
+      status = i18n("Para enviar novas notas, reconecte em Ajustes");
+#endif
+    snprintf(siS, siN, "%s", status);
+  } else if (simkl_aguardando()) snprintf(siS, siN, "%s", i18n("Sincronizando…"));
   else snprintf(siS, siN, "%s", i18n("Desconectado"));
 
   if (semConta) *semConta = (!st->disponivel && !trakt_ativo() && !simkl_ativo());
@@ -893,7 +1009,7 @@ static int syncDisponivel(void) {
 }
 
 static void desenharCabecalho(float a, int ptr) {
-  char per[64], coS[128], trS[96], siS[96];
+  char per[64], coS[128], trS[128], siS[128];
   DiarioNuvemStatus st;
   int coErr, trErr, siErr, semConn, emMes, emCofre, noLim;
   float hr, hg, hb, ha;
@@ -1364,12 +1480,163 @@ static void desenharFolhaNota(GfxRect sh, float a, int ptr) {
   }
 }
 
+static void *lerContaEnvio(void *ctx) {
+  EnvioContaJob *job = ctx;
+  char conta[sizeof envioNota.conta] = "";
+  int ok = job->destino == 0
+    ? trakt_nota_conta(job->perfil, job->vinculo, conta, sizeof conta)
+    : simkl_nota_conta(job->perfil, job->vinculo, conta, sizeof conta);
+  pthread_mutex_lock(&envioTrava);
+  if (envioNota.seq == job->seq) {
+    if (ok) {
+      snprintf(envioNota.conta, sizeof envioNota.conta, "%s", conta);
+      envioNota.estado = 2;
+    } else {
+      envioNota.conta[0] = 0;
+      envioNota.estado = 0;
+    }
+  }
+  pthread_mutex_unlock(&envioTrava);
+  memset(conta, 0, sizeof conta);
+  memset(job, 0, sizeof *job);
+  free(job);
+  return NULL;
+}
+
+static void abrirEnvio(int destino) {
+  pthread_t fio;
+  char vinculo[DIARIO_PROV_VINCULO_TAM];
+  if (!folhaEnvioAtual() || !vinculoEnvio(destino, S.folhaPerfil, vinculo)) return;
+  EnvioContaJob *job = calloc(1, sizeof *job);
+  if (!job) return;
+  pthread_mutex_lock(&envioTrava);
+  if (++envioNota.seq == 0) envioNota.seq = 1;
+  unsigned seq = envioNota.seq;
+  envioNota.estado = 1;
+  envioNota.perfil = S.folhaPerfil;
+  envioNota.destino = destino;
+  envioNota.dono = S.folhaDono;
+  envioNota.sessao = S.folhaSessao;
+  envioNota.nota = S.folhaEnt;
+  snprintf(envioNota.vinculo, sizeof envioNota.vinculo, "%s", vinculo);
+  envioNota.conta[0] = 0;
+  job->seq = seq;
+  job->destino = destino;
+  job->perfil = S.folhaPerfil;
+  snprintf(job->vinculo, sizeof job->vinculo, "%s", vinculo);
+  pthread_mutex_unlock(&envioTrava);
+  S.envioAberto = 1;
+  S.envioFoco = S.envioVisto = 0;
+  if (pthread_create(&fio, NULL, lerContaEnvio, job) == 0) {
+    pthread_detach(fio);
+  } else {
+    memset(job, 0, sizeof *job);
+    free(job);
+    pthread_mutex_lock(&envioTrava);
+    if (envioNota.seq == seq) envioNota.estado = 0;
+    pthread_mutex_unlock(&envioTrava);
+  }
+  ponteiro_ocultar();
+}
+
+static int envioContaValida(int destino, int perfil, unsigned dono,
+                            NvPerfilSessao sessao, const char *vinculo) {
+  char atual[DIARIO_PROV_VINCULO_TAM];
+  return perfil == perfis_ativo() && nv_perfil_sessao_atual(sessao) &&
+         dono == diario_dono_geracao() &&
+         vinculoEnvio(destino, perfil, atual) &&
+         !strcmp(atual, vinculo);
+}
+
+static void clickEnvio(int enviar, int b) {
+  (void)b;
+  if (!S.envioAberto) return;
+  if (enviar) {
+    int estado, destino, perfil;
+    unsigned dono;
+    NvPerfilSessao sessao;
+    DiarioEntrada nota;
+    char vinculo[DIARIO_PROV_VINCULO_TAM];
+    pthread_mutex_lock(&envioTrava);
+    estado = envioNota.estado;
+    destino = envioNota.destino;
+    perfil = envioNota.perfil;
+    dono = envioNota.dono;
+    sessao = envioNota.sessao;
+    nota = envioNota.nota;
+    snprintf(vinculo, sizeof vinculo, "%s", envioNota.vinculo);
+    pthread_mutex_unlock(&envioTrava);
+    if (!S.envioVisto || estado != 2 ||
+        !envioContaValida(destino, perfil, dono, sessao, vinculo)) return;
+    int r = diario_provedor_confirmar(destino, perfil, dono, &nota, vinculo);
+    if (r == 1) {
+      char msg[96];
+      snprintf(msg, sizeof msg, "%s · %s", provedorEnvio(destino), i18n("Na fila"));
+      ilha_avisar("diario:envio", ILHA_INFO, "aj_refresh-cw", msg, 3000u, 0);
+    } else if (r == 2) {
+      char msg[96];
+      snprintf(msg, sizeof msg, "%s · %s", provedorEnvio(destino), i18n("Confirmado"));
+      ilha_avisar("diario:envio", ILHA_OK, "aj_check", msg, 3000u, 0);
+    } else {
+      ilha_avisar("diario:envio", ILHA_ERRO, "aj_triangle-alert",
+                  i18n("Não foi possível confirmar agora."), 6000u, 0);
+    }
+  }
+  cancelarEnvio();
+  ponteiro_ocultar();
+}
+
+static void desenharConfirmarEnvio(float x, float y, float w, float a, int ptr) {
+  char texto[160], valor[96], contaBuf[sizeof envioNota.conta];
+  char vinculo[DIARIO_PROV_VINCULO_TAM];
+  int estado, destino, perfil, nota10;
+  unsigned dono;
+  NvPerfilSessao sessao;
+  pthread_mutex_lock(&envioTrava);
+  estado = envioNota.estado;
+  destino = envioNota.destino;
+  perfil = envioNota.perfil;
+  dono = envioNota.dono;
+  sessao = envioNota.sessao;
+  nota10 = envioNota.nota.nota10;
+  snprintf(vinculo, sizeof vinculo, "%s", envioNota.vinculo);
+  snprintf(contaBuf, sizeof contaBuf, "%s", envioNota.conta);
+  pthread_mutex_unlock(&envioTrava);
+
+  int pronto = estado == 2 && envioContaValida(destino, perfil, dono, sessao, vinculo);
+  if (pronto && txt_largura_familia(papelBodyL(), contaBuf, txt_fonte_interface()) > w)
+    pronto = 0;  // Uma conta cortada nao serve para pedir consentimento.
+  const char *conta = pronto ? contaBuf : estado == 1 ? i18n("Carregando…")
+                                        : i18n("Não foi possível confirmar agora.");
+  if (!pronto) S.envioFoco = 0;
+  snprintf(texto, sizeof texto, "%s · %s", i18n("Conta"), provedorEnvio(destino));
+  snprintf(valor, sizeof valor, "%s %d / 10", i18n("Nota"), nota10);
+  escreverTokBruta(papelCap(), texto, NV_C_GLASS_FG_45, x, y, w, a);
+  escreverTokBruta(papelBodyL(), conta, NV_C_GLASS_FG, x, y + 30.0f, w, a);
+  escreverTokBruta(papelBody(), valor, NV_C_GLASS_FG, x, y + 74.0f, w, a);
+
+  const char *cancelar = "Cancelar", *enviar = "Enviar";
+  float wc = modal21_botao_largura(cancelar, NULL), we = modal21_botao_largura(enviar, NULL);
+  GfxRect bc = { x, y + 144.0f, wc, MODAL21_BOTAO_H };
+  GfxRect be = { x + wc + MODAL21_BOTAO_GAP, bc.y, we, bc.h };
+  modal21_botao(bc, cancelar, NULL, S.envioFoco == 0 || !pronto, MODAL21_BTN_NORMAL, a);
+  modal21_botao(be, enviar, NULL, S.envioFoco == 1 && pronto,
+                pronto ? MODAL21_BTN_NORMAL : MODAL21_BTN_DESABILITADO, a);
+  S.envioVisto = pronto && ptr;
+  if (ptr) {
+    ponteiro_alvo(bc.x, bc.y, bc.w, bc.h, NULL, clickEnvio, 0, 0);
+    if (pronto) ponteiro_alvo(be.x, be.y, be.w, be.h, NULL, clickEnvio, 1, 0);
+  }
+}
+
 static void clickAcaoItem(int act, int b) {
   (void)b;
   if (act == ACT_DATA) mudarDataEntrada(-1);
   else if (act == ACT_RETOMAR) pedirRetomar(&S.folhaEnt);
   else if (act == ACT_NAO_DORMI) limparSonoEntrada();
   else if (act == ACT_APAGAR) apagarEntradaDiario();
+  else if (act == ACT_ENVIAR_TRAKT || act == ACT_ENVIAR_SIMKL)
+    abrirEnvio(act == ACT_ENVIAR_SIMKL);
 }
 
 static void desenharFolhaAcoes(GfxRect sh, float a, int ptr) {
@@ -1400,6 +1667,10 @@ static void desenharFolhaAcoes(GfxRect sh, float a, int ptr) {
   }
 
   y += 88.0f;
+  if (S.envioAberto) {
+    desenharConfirmarEnvio(x, y, w, a, ptr);
+    return;
+  }
   for (int i = 0; i < la.n; i++) {
     int id = la.ids[i];
     GfxRect lr = { x, y + (float)i * 84.0f, w, 74.0f };
@@ -1428,6 +1699,10 @@ static void desenharFolhaAcoes(GfxRect sh, float a, int ptr) {
       ico = "aj_moon";
       rot = i18n("Não dormi");
       desc = i18n("remove a marca de sono");
+    } else if (id == ACT_ENVIAR_TRAKT || id == ACT_ENVIAR_SIMKL) {
+      ico = "aj_send";
+      rot = i18n("Enviar");
+      desc = provedorEnvio(id == ACT_ENVIAR_SIMKL);
     } else {
       ico = "aj_trash-2";
       rot = i18n("Apagar do Diário");
@@ -1481,7 +1756,7 @@ static void clickCofreSwitch(int a, int b) {
 static void desenharFolhaSync(GfxRect sh, float a, int ptr) {
   float x = sh.x + 40.0f, y = sh.y + 40.0f, w = sh.w - 80.0f;
   DiarioNuvemStatus st;
-  char coS[128], trS[96], siS[96];
+  char coS[128], trS[128], siS[128];
   int coErr, trErr, siErr, semConn, semConta;
   consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
                 &coErr, &trErr, &siErr, &semConn, &semConta);
@@ -1577,7 +1852,7 @@ static void desenharFolhaOverlay(float a) {
     ListaAcoes la;
     montarAcoesFolha(&S.folhaEnt, &la);
     fw = 720.0f;
-    fh = 180.0f + (float)la.n * 84.0f;
+    fh = S.envioAberto ? 360.0f : 180.0f + (float)la.n * 84.0f;
   } else if (fVis == FOLHA_SYNC) {
     fw = 760.0f;
     fh = 520.0f;
@@ -1631,6 +1906,13 @@ static void desenharFolhaOverlay(float a) {
 
 // --- Eventos e teclado -----------------------------------------------------
 static void eventoFolha(SDL_Keycode k, int ok, int voltar) {
+  if (S.folha == FOLHA_ACOES && S.envioAberto) {
+    if (voltar) clickEnvio(0, 0);
+    else if (k == SDLK_LEFT) S.envioFoco = 0;
+    else if (k == SDLK_RIGHT && S.envioVisto) S.envioFoco = 1;
+    else if (ok) clickEnvio(S.envioFoco, 0);
+    return;
+  }
   if (voltar) { fecharFolha(); return; }
 
   if (S.folha == FOLHA_DIAS) {
@@ -1688,7 +1970,7 @@ static void eventoFolha(SDL_Keycode k, int ok, int voltar) {
 
   if (S.folha == FOLHA_SYNC) {
     DiarioNuvemStatus st;
-    char coS[128], trS[96], siS[96];
+    char coS[128], trS[128], siS[128];
     int coErr, trErr, siErr, semConn, semConta;
     consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
                   &coErr, &trErr, &siErr, &semConn, &semConta);
@@ -1862,6 +2144,7 @@ void diarioui_abrir(void) {
 }
 
 void diarioui_fechar(void) {
+  cancelarEnvio();
   S.aberto = 0;
   S.folha = FOLHA_NADA;
   S.folhaVisivel = FOLHA_NADA;
@@ -1923,12 +2206,15 @@ const char *diarioui_foco_chave(void) {
     return S.focoChave;
   }
   if (S.folha == FOLHA_ACOES) {
+    if (S.envioAberto) return S.envioFoco ? "envio:confirmar" : "envio:cancelar";
     ListaAcoes la;
     montarAcoesFolha(&S.folhaEnt, &la);
     int id = (S.acaoLinha >= 0 && S.acaoLinha < la.n) ? la.ids[S.acaoLinha] : ACT_DATA;
     if (id == ACT_DATA) return "acao:data";
     if (id == ACT_RETOMAR) return "acao:retomar";
     if (id == ACT_NAO_DORMI) return duChave("acao", "na", "o-dormiu");
+    if (id == ACT_ENVIAR_TRAKT) return "acao:enviar-trakt";
+    if (id == ACT_ENVIAR_SIMKL) return "acao:enviar-simkl";
     return "acao:apagar";
   }
   if (S.folha == FOLHA_SYNC) {

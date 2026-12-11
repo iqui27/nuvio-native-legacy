@@ -7983,6 +7983,7 @@
   T("Para começar, pelo que você já viu", "Để bắt đầu — theo những gì bạn đã xem"),
   T("Para desempatar", "Để phân định khi bằng nhau"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "Để gõ chữ vẫn dùng bàn phím Nuvio: bàn phím Samsung chỉ mở bằng nút này."),
+  T("Para enviar novas notas, reconecte em Ajustes", "Kết nối lại trong Cài đặt để gửi điểm đánh giá mới"),
   T("Para esta hora", "Cho giờ này"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "Đối với các nguồn này, hãy chọn P2P trên TV này hoặc dịch vụ được kết nối với Nuvio."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "Cho máy chủ và hồ sơ này. Áp dụng từ lần tìm nguồn tiếp theo."),

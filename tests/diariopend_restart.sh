@@ -23,4 +23,22 @@ ls "$tmp"/diario-pend-u*-p1.txt 2>/dev/null || echo "  (ausente — FALHA)"
 echo prova-diario-real-apos-replay:
 ls "$tmp"/diario-u*-p1.txt 2>/dev/null || echo "  (ausente — FALHA)"
 "$out" fase3
+NUVIO_FALHAR_GRAV=1 "$out" fase4
+NUVIO_FALHAR_GRAV=1 "$out" fase5
+"$out" fase6
+"$out" fase7
+mkdir "$tmp/nova"
+export NUVIO_DIARIO_RESTART_DADOS="$tmp/nova"
+"$out" nova-crash
+NUVIO_FALHAR_LEITURA=1 "$out" nova-incerta
+"$out" nova-replay
+"$out" nova-disco
+mkdir "$tmp/remota" "$tmp/local"
+export NUVIO_DIARIO_RESTART_DADOS="$tmp/remota"
+"$out" nova-crash
+NUVIO_FALHAR_CANCELAR=1 "$out" nova-remocao-remota
+"$out" nova-ausente
+export NUVIO_DIARIO_RESTART_DADOS="$tmp/local"
+NUVIO_FALHAR_CANCELAR=1 "$out" nova-crash-apagada
+"$out" nova-ausente
 echo "diariopend_restart: ok"

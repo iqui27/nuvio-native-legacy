@@ -7982,6 +7982,7 @@
   T("Para começar, pelo que você já viu", "Pentru început, după ce ai văzut"),
   T("Para desempatar", "Pentru departajare"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "Pentru tastare rămâne tastatura Nuvio: cea Samsung se deschide doar din acest buton."),
+  T("Para enviar novas notas, reconecte em Ajustes", "Reconectează-te din Setări pentru a trimite evaluări noi"),
   T("Para esta hora", "Pentru acum"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "Pentru aceste surse, alegeți P2P pe acest televizor sau un serviciu conectat la Nuvio."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "Pentru acest server și profil. Se aplică la următoarea căutare de surse."),

@@ -436,7 +436,7 @@ void reacao_nota_definir(const char *imdb, int nota) {
   if (nota < 1 || !trakt_nota_corpo(corpo, sizeof corpo, imdb, "movie", nota)) return;
   if (strchr(imdb, ':')) {
     salvarNota(imdb, nota);
-    diario_definir_nota(0, imdb, 0, 0, 0, nota);
+    diario_definir_nota_local(0, imdb, 0, 0, 0, nota);
     if (trakt_ativo()) trakt_avaliar(imdb, "series", nota);
     // Simkl ratings support titles; never overwrite a show's score with an episode.
     return;
