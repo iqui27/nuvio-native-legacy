@@ -2150,11 +2150,20 @@ int gfx_iniciar(void) {
 }
 
 static GfxMini warmAlvo;
+#ifdef NV_WEBOS
+static GfxMini veuGuia;
+static float veuGuiaBaixo, veuGuiaDither;
+static int veuGuiaEfeitosLeves, veuGuiaFalhou;
+#endif
 static void desfEncerrar(void);
 static void iconesEncerrar(void);
 static void vidLiberar(void);
 void gfx_encerrar(void) {
   gfx_mini_liberar(&warmAlvo);
+#ifdef NV_WEBOS
+  gfx_mini_liberar(&veuGuia);
+  veuGuiaFalhou = 0;
+#endif
   iconesEncerrar();
   desfEncerrar();
   vidLiberar();
@@ -4127,7 +4136,7 @@ static void vidPassada(GLuint src, GLuint fbo, int w, int h, const float uv[][4]
 // Captura e desfoca as `n` regioes `reg` (layout de tela) da tela atual em
 // `dst` (vidFundo or a slot, 1/4 of the 1080p chain). Each pass binds its
 // target once and draws every region.
-static int vidCapturar(const float reg[][4], int n, GLuint dst, GLuint dstFbo, GLuint source) {
+static int vidCapturar(const float reg[][4], int n, GLuint dst, GLuint dstFbo, GLuint source, int ateTresPassadas) {
   float ex = (float)telaW / NV_TELA_W, ey = (float)telaH / NV_TELA_H, uv[VID_NREG][4], fq;
   int x0, y0, x1, y1, qw, qh, ew, eh, tesoura, i, k = 0;
   double copia = 0.0;
@@ -4176,7 +4185,7 @@ static int vidCapturar(const float reg[][4], int n, GLuint dst, GLuint dstFbo, G
   // Down to 1/4 of the 1080p chain as box filters: four bilinear taps at +-o
   // texels average a 2o+2 square. Uncapped, the old 2x2 to 1/2 then 2x2 to
   // 1/4 is one 4x4 box (one pass); capped (4K) a 4x4 box to 960x540 first.
-  if (telaW > 2 * vidBw) {
+  if (!ateTresPassadas && telaW > 2 * vidBw) {
     float o = (float)telaW / vidBw * 0.5f - 1.0f;
     vidPassada(source ? source : vidGrab, vidH2Fbo, vidBw, vidBh, uv, k, o / telaW, o / telaH, 0);
     vidPassada(vidH2, vidQaFbo, qw, qh, uv, k, 0.0f, 0.0f, 0);
@@ -4285,7 +4294,7 @@ static void vidroFundoFechar(void) {
     // Copy only the regions it blurs: a full-screen copy on every changed
     // frame (each Home hero crossfade frame) cost a screen of bandwidth.
     GLuint src = canalFonteQuadro ? canalFonteQuadro : (retidoQuadro ? vidBackdrop : 0);
-    if (n && !vidCapturar((const float (*)[4])reg, n, vidFundo, vidFundoFbo, src)) return;
+    if (n && !vidCapturar((const float (*)[4])reg, n, vidFundo, vidFundoFbo, src, 0)) return;
     memcpy(fundoReg, reg, n * sizeof fundoReg[0]); fundoNReg = n;
     for (i = 0; i < n; i++) {   // past a screen edge there is nothing to read
       float *f = fundoReg[i];
@@ -4309,7 +4318,7 @@ static void vidroRegModal(float reg[4], const float lido[4], float folga) {
 }
 
 // O backdrop desfocado para o vidro `r` (layout de tela), ou 0 = chapado.
-static GLuint vidroFonte(GfxRect r) {
+static GLuint vidroFonte(GfxRect r, int somenteRegiao) {
   // The home chrome can draw between glass regions: its bounding box defeats
   // region sharing and causes four copies + twenty blur draws per frame.
   // Share the backdrop only until an intervening backdrop draw reaches the
@@ -4328,16 +4337,18 @@ static GLuint vidroFonte(GfxRect r) {
   GLuint *tex, *fbo;
   if (gfx_quadro_n < 3) return 0;
   vidroUne(vidroLeCur, lido[0], lido[1], lido[2], lido[3]);
-  if (fundoDepois) vidroRegUne(vidroModalRegCur, &vidroNModalRegCur, lido);
-  else vidroRegUne(vidroRegCur, &vidroNRegCur, lido);
+  if (!somenteRegiao) {
+    if (fundoDepois) vidroRegUne(vidroModalRegCur, &vidroNModalRegCur, lido);
+    else vidroRegUne(vidroRegCur, &vidroNRegCur, lido);
+  }
   // Backdrop-only source; the old path below only for a glass over a
   // full-screen draw after the backdrop (modal veil) or without a copy.
-  if (gfx_vidro_so_fundo) {
+  if (gfx_vidro_so_fundo && !somenteRegiao) {
     if (!fundoFim) vidroFundoFechar();
     // A new region misses for one frame and takes the slot path below.
     if (fundoFim == 1 && !fundoDepois && vidroRegContem(fundoReg, fundoNReg, lido)) return vidFundo;
   }
-  if (fundoDepois) vidroRegModal(lido, lido, 0.0f);
+  if (fundoDepois || somenteRegiao) vidroRegModal(lido, lido, 0.0f);
   if (!vidH2 || vidW != telaW || vidH != telaH) { if (!vidPreparar()) return 0; }
   else if (vidroSlot >= 0 && vidroSlotValido[vidroSlot] &&
            vidroRegContem(vidroSlotReg[vidroSlot], vidroSlotNReg[vidroSlot], lido) &&
@@ -4359,12 +4370,12 @@ static GLuint vidroFonte(GfxRect r) {
         vidroRegContem(vidroSlotReg[sl], vidroSlotNReg[sl], lido))) {
     float reg[VID_NREG][4] = {{ 0, 0, NV_TELA_W, NV_TELA_H }};
     int n = 1;
-    if (fundoDepois) {
-      float folga = vidroSlot < 0 ? VID_FOLGA : 0.0f;
+    if (fundoDepois || somenteRegiao) {
+      float folga = !somenteRegiao && vidroSlot < 0 ? VID_FOLGA : 0.0f;
       vidroRegModal(reg[0], lido, folga);
       // The first modal glass can capture the previous frame's neighboring
       // panels too. A draw that reaches the next glass still forces its own slot.
-      if (vidroSlot < 0) {
+      if (!somenteRegiao && vidroSlot < 0) {
         for (int i = 0; i < vidroNModalRegAnt; i++) {
           float ant[4];
           vidroRegModal(ant, vidroModalRegAnt[i], VID_FOLGA);
@@ -4374,9 +4385,9 @@ static GLuint vidroFonte(GfxRect r) {
     }
     vidroSlotValido[sl] = 0;
     // Modal veils need the live framebuffer, limited to the panels' sampling regions.
-    GLuint source = (gfx_vidro_so_fundo && fundoFim == 1 && !fundoDepois)
+    GLuint source = (!somenteRegiao && gfx_vidro_so_fundo && fundoFim == 1 && !fundoDepois)
                     ? (canalFonteQuadro ? canalFonteQuadro : (retidoQuadro ? vidBackdrop : 0)) : 0;
-    if (!vidCapturar((const float (*)[4])reg, n, *tex, *fbo, source)) return 0;
+    if (!vidCapturar((const float (*)[4])reg, n, *tex, *fbo, source, somenteRegiao)) return 0;
     memcpy(vidroSlotReg[sl], reg, n * sizeof reg[0]); vidroSlotNReg[sl] = n;
     memcpy(vidroSlotDep[sl], vidroDep, sizeof vidroDep);
     vidroSlotHash[sl] = hash; vidroSlotValido[sl] = 1; vidroRecapturou = 1;
@@ -4536,7 +4547,7 @@ static int vidroChapado(GfxRect t, const float tela[4], int forcar) {
   return 0;
 }
 
-static void vidroEmitir(GfxRect r, float raio, int tipo, int chapadoForc,
+static void vidroEmitir(GfxRect r, float raio, int tipo, int chapadoForc, int semOclusao,
                         float tr, float tg, float tb, float ta,
                         float br, float bg, float bb, float ba,
                         float dens0, float dens1, float dens2,
@@ -4561,7 +4572,7 @@ static void vidroEmitir(GfxRect r, float raio, int tipo, int chapadoForc,
   if (fumaca) chapado = 1;
   semAro = gfx_vidro_sem_aro || (!contorno && layout_tv_ativo()) ||
            (!layout_tv_ativo() && (tipo == GFX_VIDRO_ILHA || vidroNaIlha(tela)));
-  if (vidroNVidros < VID_N) {
+  if (!semOclusao && vidroNVidros < VID_N) {
     vidroIlhas[vidroNVidros] = tipo == GFX_VIDRO_ILHA;
     memcpy(vidroVidros[vidroNVidros++], tela, sizeof tela);
   }
@@ -4573,7 +4584,7 @@ static void vidroEmitir(GfxRect r, float raio, int tipo, int chapadoForc,
     vidPend.fonte = vidroFonteFixa;
   else if (!chapado) {
     gfx_ambiente_descarregar();
-    vidPend.fonte = vidroFonte(t);
+    vidPend.fonte = vidroFonte(t, semOclusao);
   } else if (vetoEmTransicao && vetoParaB && !chapadoForc && !video && !efeitosMinimos && !snapAtivo && !miniAtiva && !giroOn && vidFundo) {
     vidPend.fonte = vidFundo;
   }
@@ -4679,10 +4690,12 @@ GLuint gfx_modal_blur_obter(void) {
   return vidModalTex;
 }
 
-void gfx_material_tv(GfxRect r, float raio, int papel, float a) {
+static void materialTv(GfxRect r, float raio, int papel, float a, int semCaptura, int semOclusao) {
   GfxRect t = r;
   float tela[4];
   int video, contorno = ajustes_vidro_contorno();
+  GfxMatPerfil m = matPerfilTv(papel);
+  m.forcarChapado |= semCaptura;
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.001f) return;
   if (papel == GFX_MAT_FOCO) {
     float ar, ag, ab;
@@ -4693,7 +4706,6 @@ void gfx_material_tv(GfxRect r, float raio, int papel, float a) {
     gfx_cor(r, raio, ar, ag, ab, a);
     return;
   }
-  GfxMatPerfil m = matPerfilTv(papel);
   if (!ajustes_vidro()) {
     GFX_TR_RECT(t.x, t.y, t.w, t.h);
     if (escAtiva != 1.0f) { t.x *= escAtiva; t.y *= escAtiva; t.w *= escAtiva; t.h *= escAtiva; }
@@ -4716,11 +4728,20 @@ void gfx_material_tv(GfxRect r, float raio, int papel, float a) {
       if (!foscoProv && al < 0.72f) al = 0.72f;
       if (foscoProv) { ta = 0.90f * al; ba = 1.06f * al; if (ta < 0.52f) ta = 0.52f; if (ba < 0.62f) ba = 0.62f; }
     }
-    vidroEmitir(r, raio, m.tipo, m.forcarChapado,
+    vidroEmitir(r, raio, m.tipo, m.forcarChapado, semOclusao,
                 m.scrR, m.scrG, m.scrB, ta, m.scrR, m.scrG, m.scrB, ba,
                 d0, d1, d2, m.luzBroad, m.ambFator * nv_ambiente_forca, m.vib, m.knee,
                 m.aroAlfa, m.vidVideoA, a);
   }
+}
+
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) {
+  materialTv(r, raio, papel, a, 0, 0);
+}
+
+void gfx_material_tv_regional(GfxRect r, float raio, int papel, float a, int semCaptura) {
+  // A superficie em movimento nao veda a captura da folha acima.
+  materialTv(r, raio, papel, a, semCaptura, 1);
 }
 
 void gfx_cartaz_tv(GfxRect r, float raio, float foco, float a) {
@@ -4751,7 +4772,7 @@ void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a
     if (video) al = vidroVideoAlfa();
     else if (claro && al < 0.62f) al = 0.62f;
     semAro = gfx_vidro_sem_aro || (layout_tv_ativo() && !contorno);
-    vidroEmitir(r, raio, tipo, 0,
+    vidroEmitir(r, raio, tipo, 0, 0,
                 0x12 / 255.0f, 0x14 / 255.0f, 0x18 / 255.0f, 0.90f * al,
                 0x12 / 255.0f, 0x14 / 255.0f, 0x18 / 255.0f, 1.06f * al,
                 cd[0], cd[1], cd[2],
@@ -4766,7 +4787,7 @@ void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a
     if (fumaca) d = d < 0.50f ? 0.50f : d > 0.86f ? 0.86f : d;
     if (k < 1.0f) k = 1.0f;
     d0 = d0 / (k * k); d1 *= k; d2 *= k;
-    vidroEmitir(r, raio, tipo, 0,
+    vidroEmitir(r, raio, tipo, 0, 0,
                 c, c, c, fumaca ? d : d * 0.85f,
                 c, c, c, d,
                 d0, d1, d2,
@@ -5071,7 +5092,7 @@ void gfx_vidro_folha_com_sombra(GfxRect r, float raioPx, float a) {
       // The sheet's own shadow is chrome. Take the backdrop before drawing
       // it so a growing sheet can reuse its blur while the shadow follows it.
       gfx_ambiente_descarregar();
-      vidroFonteFixa = vidroFonte(t);
+      vidroFonteFixa = vidroFonte(t, 0);
     }
   }
   gfx_sombra_sob((GfxRect){ r.x - 18.0f, r.y - 8.0f, r.w + 36.0f, r.h + 40.0f }, 1.0f, 0, 0.5f,
@@ -5179,7 +5200,7 @@ void gfx_vidro_pilula_cheia(GfxRect r, float raio, float foco, float a) {
     float mn = cr < cg ? (cr < cb ? cr : cb) : (cg < cb ? cg : cb);
     if (mx - mn > 0.1f) {
       if (layout_tv_ativo())
-        vidroEmitir(r, raio, GFX_VIDRO_PAINEL, 0,
+        vidroEmitir(r, raio, GFX_VIDRO_PAINEL, 0, 0,
                     0.067f, 0.075f, 0.094f, 0.55f,
                     0.067f, 0.075f, 0.094f, 0.55f,
                     1.0f, 0.55f, 0.55f,
@@ -5196,6 +5217,13 @@ void gfx_vidro_pilula_cheia(GfxRect r, float raio, float foco, float a) {
 }
 // Texto sobre a pilula cheia: a tinta que contrasta com o realce (escura sobre
 // realce claro, branca sobre escuro); fora do foco, o cinza claro de sempre.
+// 1 quando o vidro deste quadro desfoca o fundo de verdade; 0 no chapado
+// (efeitos minimos, sem fosco, captura, mini, giro): ai o fundo passa nitido
+// pelo scrim e quem desenha uma folha opaca precisa cobri-lo.
+int gfx_vidro_fosco_efetivo(void) {
+  return ajustes_vidro() && ajustes_vidro_fosco() && vidroFrost() && !efeitosMinimos &&
+         !snapAtivo && !miniAtiva && !giroOn;
+}
 int gfx_vidro_tinta(float foco) {
   if (layout_desktop_ativo() || foco < 0.5f) return 235;
   return ajustes_acento_tinta(NULL, NULL, NULL) < 0.5f ? 20 : 255;
@@ -5304,6 +5332,48 @@ void gfx_furo_raio(GfxRect r, float raio) {
   gfx_rect(r, 0, GFX_COR, 0, 0, 0, raio, 0, 0, 0, 0);
   gfxBlend(1);
 }
+
+#ifdef NV_WEBOS
+int gfx_furo_veu_guia(float baixo) {
+  GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+  // A copia substitui a tela inteira. Recortes e transformacoes ficam no
+  // caminho que desenha o furo e os dois veus no alvo corrente.
+  if (veuGuiaFalhou || !progs[GFX_COPIA].prog || !progs[GFX_VEU_CSS].prog ||
+      gfx_modos_desligados || miniAtiva || snapAtivo || giroOn || recorteAtivo ||
+      gfxTr.on || escAtiva != 1.0f || gfx_opacidade_grupo != 1.0f ||
+      gfx_hdr_ui < 0.999f || !blendLigado ||
+      subAtual[0] != 0.0f || subAtual[1] != 0.0f || subAtual[2] != 1.0f || subAtual[3] != 1.0f ||
+      telaW != (int)NV_TELA_W || telaH != (int)NV_TELA_H) return 0;
+
+  float dither = ajustes_suavizar_degrades();
+  int refazer = !veuGuia.fbo || veuGuiaBaixo != baixo ||
+                veuGuiaDither != dither || veuGuiaEfeitosLeves != efeitosLeves;
+  if (refazer && !gfx_mini_alvo(&veuGuia, telaW, telaH)) {
+    veuGuiaFalhou = 1;
+    return 0;
+  }
+  dinPendente = ambPendente = ambIntacta = 0;
+  if (refazer) {
+    // Compoe as duas rampas sobre RGBA zero, com a mesma ordem e quantizacao
+    // do furo seguido pelos veus. O alfa final abre o plano de video.
+    GLfloat clear[4];
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+    gfx_mini_comecar(&veuGuia, 0.0f, 0.0f, 1.0f);
+    gfx_veu_css(tela, 0, 0, 1.0f, baixo);
+    gfx_veu_css(tela, 2, 0, 0.76f, 1.0f);
+    gfx_mini_terminar();
+    glClearColor(clear[0], clear[1], clear[2], clear[3]);
+    veuGuiaBaixo = baixo;
+    veuGuiaDither = dither;
+    veuGuiaEfeitosLeves = efeitosLeves;
+  }
+  vidroFuro(tela);
+  gfxBlend(0);
+  gfx_rect(tela, veuGuia.tex, GFX_COPIA, 0, 0, 1, 0, 1, 1, 1, 1);
+  gfxBlend(1);
+  return 1;
+}
+#endif
 
 // O furo com cantos E o veu do cartao numa passada so. gfx_furo_raio + o
 // GFX_JANELA so-veu eram duas camadas do tamanho do cartao sobre o video vivo:
