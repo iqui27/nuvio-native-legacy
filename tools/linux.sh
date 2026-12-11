@@ -25,6 +25,9 @@ ENVF=$(mktemp)
 trap 'rm -f "$ENVF"' EXIT
 bash tools/env.sh --env-file "$ENVF"
 DEFINES=(-DNV_LINUX_DESKTOP)
+if [ "${NUVIO_CAPTURE_SHOT_HOOKS:-0}" = 1 ]; then
+  DEFINES+=(-DNV_SHOT_HOOKS)
+fi
 while IFS='=' read -r name value; do
   # Pass each definition as one argument, including literal C string quotes.
   value=${value//\\/\\\\}

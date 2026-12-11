@@ -68,6 +68,10 @@ void plrui_pilula_foco_video(GfxRect r, float a) {
 static void pilulaFoco(GfxRect r, float a, int video) {
   float ar, ag, ab;
   if (a <= 0.002f) return;
+  if (!video && layout_tv_ativo()) {
+    gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
+    return;
+  }
   ajustes_acento(&ar, &ag, &ab);
   gfx_rect((GfxRect){ r.x - 22.0f, r.y - 4.0f, r.w + 44.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
            1.0f, 0, 0, 0.5f, ar, ag, ab, 0.42f * a);

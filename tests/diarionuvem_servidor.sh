@@ -26,7 +26,7 @@ else
     || { tail -20 "$work/prep.log" >&2; exit 1; }
 fi
 out="$CC_TMP/nuvio-diarionuvem-servidor"
-cc src/diarionuvem.c src/diario.c src/diarionomes.c src/js.c src/jsw.c tests/diarionuvem_servidor.c \
+cc src/diarionuvem.c src/diario.c src/diarionomes.c src/js.c src/jsw.c tests/diarionuvem_servidor.c tests/dados_ler_estado_stub.c \
   -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -o "$out" -O1 -g -Wall \
   -Wno-deprecated-declarations -DNV_REC_URL='""'
 H=(-H "authorization: Bearer tok-a" -H "x-nuvio-auth: nuvio" -H "x-nuvio-perfil: 3" -H "content-type: application/json")

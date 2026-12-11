@@ -18,6 +18,7 @@ int dicascontrole_ocupado(void);
 int dicascontrole_pagina(void);
 int dicascontrole_modo(void);
 const char *dicascontrole_tecla(int pagina);
+float dicascontrole_troca_alfa(void);
 void dicascontrole_evento(const SDL_Event *e);
 void dicascontrole_atualizar(float dt, Uint32 agora);
 // Desenha por cima do app (app_desenhar chama por ultimo): a dica abre o

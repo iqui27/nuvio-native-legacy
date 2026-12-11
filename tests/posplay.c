@@ -13,6 +13,9 @@
 #include "intro.h"
 #include "descoberta.h"
 #include "extras.h"
+#include "nvbackend.h"
+#include "recomenda.h"
+#include "dados.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -708,6 +711,45 @@ int main(void) {
     player_encerrar(); posplay_fechar();
   }
   puts("ok  #556: S00 Next por OK, contagem, recuo, cena e toque");
+
+  // Watch Together: 15 s synchronized barrier overrides local autoplay settings (both off and short local timeout).
+  { CatItem u = {0}; CatEp esp[2] = {0};
+    char recDir[NVT_MAX + 64];
+    int t = 0, e = 0;
+    nvt_set(recDir, sizeof recDir, "/nuvio-posplay-juntos-XXXXXX");
+    assert(mkdtemp(recDir) != NULL);
+    setenv("NUVIO_DADOS", recDir, 1);
+    dados_iniciar(recDir);
+    assert(nvbackend_definir_url("https://test.invalid") == 1);
+    assert(dados_gravar("recomendacoes-eu.txt", "me\tCODE\n") == 1);
+    recomenda_iniciar();
+    assert(juntos_disponivel() == 1);
+    snprintf(u.imdb, sizeof u.imdb, "tt9990001"); snprintf(u.tipo, sizeof u.tipo, "series");
+    snprintf(u.titulo, sizeof u.titulo, "Serie Juntos");
+    esp[0].temporada = 1; esp[0].episodio = 1;
+    esp[1].temporada = 1; esp[1].episodio = 2;
+    cat_definir(&u, 1); cat_definir_episodios(0, esp, 2);
+    player_abrir(0, NULL); player_definir_episodio(1, 1);
+    ajustes_shot_valor("proximoAutoLocal", 0);
+    assert(ajustes_proximo_auto() && ajustes_proximo_contagem() == 5);
+    juntos_preparar("tt9990001", 1, 1, "Serie Juntos", "", NULL, 0, 1);
+    assert(juntos_no_player() == 1);
+    posplay_fechar(); aquecer(2400, 1);
+    posplay_atualizar(.016f, 1000, 2380, 2400, 1, 0, 1);
+    assert(posplay_visivel() && fecharEm == 16000u);
+    posplay_atualizar(.016f, 7000, 2386, 2400, 1, 0, 1);
+    assert(!posplay_pediu_episodio(NULL, NULL)); // Local 5 s must not fire solo.
+    posplay_atualizar(.016f, 16000, 2395, 2400, 1, 0, 1);
+    assert(posplay_pediu_episodio(&t, &e) && t == 1 && e == 2);
+    ajustes_shot_valor("proximoAutoLocal", 1);
+    juntos_sair(); player_encerrar(); posplay_fechar();
+    dados_apagar("recomendacoes-eu.txt");
+    dados_apagar("recomendacoes-dono.txt");
+    dados_apagar("nuvio-backend.txt");
+    unsetenv("NUVIO_DADOS");
+    rmdir(recDir);
+  }
+  puts("ok  Watch Together: barreira de 15 s no proximo episodio sem autoplay local fora de sincronia");
   puts("posplay: tudo ok");
   return 0;
 }

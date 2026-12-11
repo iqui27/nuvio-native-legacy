@@ -64,6 +64,10 @@ void dts_engine_p7_mapping(DtsEngine *, int enabled);
 /* Snapshot before open (dts_audio_codec.h): TrueHD conversion allowed, fixed
  * DV audio (0 pass through, 1 AAC stereo, 2 AC-3 5.1), DTS row Off. */
 void dts_engine_audio_route(DtsEngine *, int truehd, int fixed, int dts_off);
+/* Next-session opt-in probe: when it accepts a 48 kHz DTS core outside the
+ * Dolby Vision path, the engine sends it as IEC-61937 stereo PCM. NULL or 0
+ * keeps the normal conversion path. */
+int dts_engine_receiver_core(DtsEngine *, int (*probe)(void), int core, double target);
 /* Opt-in (#605): strip SMPTE ST 2094-40 (HDR10+) SEI from HEVC packets of
  * the next open (raw BUFFERSTREAM feed), so TVs without HDR10+ decode it as
  * plain HDR10. Static mastering display / content light SEI is kept. */

@@ -1,0 +1,205 @@
+// Core Fluxo 09 (2.1) modal vocabulary: standardized pill buttons (D25/COMP-1),
+// two-step destructive confirmation (P6), clock-origin modal/sheet morph & 500 ms
+// Tela morph (P5), crossfade, and breathing pulse.
+#ifndef NV_MODAL21_H
+#define NV_MODAL21_H
+#include <SDL2/SDL.h>
+#include "gfx.h"
+#include "nv_tokens.h"
+
+#define MODAL21_BOTAO_H          56.0f
+#define MODAL21_BOTAO_PAD_X      28.0f
+#define MODAL21_BOTAO_GAP        12.0f
+#define MODAL21_BOTAO_ICONE      22.0f
+#define MODAL21_BOTAO_ICONE_GAP  10.0f
+
+#define MODAL21_P6_PRAZO_MS      3000u
+#define MODAL21_P6_FIO_H         2.0f
+#define MODAL21_P6_FIO_INSET     28.0f
+#define MODAL21_P6_FIO_MARGEM    6.0f
+
+#define MODAL21_PERGUNTA_W       840.0f
+#define MODAL21_FOLHA_W          640.0f
+#define MODAL21_FOLHA_LISTA_W    760.0f
+#define MODAL21_FOLHA_MARGEM     48.0f
+#define MODAL21_FOLHA_TOPO       31.0f
+
+enum {
+  MODAL21_BTN_NORMAL = 0,
+  MODAL21_BTN_PERIGO = 1,
+  MODAL21_BTN_DESABILITADO = 2
+};
+
+enum {
+  MODAL21_P6_NADA = 0,
+  MODAL21_P6_ARMOU = 1,
+  MODAL21_P6_CONFIRMOU = 2,
+  MODAL21_P6_EXPIROU = 3,
+  MODAL21_P6_DESARMOU = 4
+};
+
+typedef struct {
+  int    armado;
+  Uint32 armadoEm;
+  int    esperandoSoltura;
+  int    esperandoSolturaId;
+  int    focado;
+} Modal21P6;
+
+enum {
+  MODAL21_FORMA_PERGUNTA = 0,
+  MODAL21_FORMA_FOLHA = 1,
+  MODAL21_FORMA_TELA = 2
+};
+
+enum {
+  M21_FECHADO = 0,
+  M21_ABRINDO = 1,
+  M21_ABERTO = 2,
+  M21_SNAP_ABRINDO = 3,
+  M21_FECHANDO = 4
+};
+
+typedef struct {
+  int     forma;
+  int     estado;
+  int     reduzida;
+  int     origemOculta;
+  int     esperandoSolturaAbrir;
+  int     okBloqueadoAntesAlfa1;
+  int     okBloqueadoId;
+  int     snapFechando;
+  int     quadrosLentosSeguidos;
+
+  GfxRect origem;
+  float   rOrigem;
+  GfxRect destino;
+  float   rDestino;
+
+  float   tMs;
+  float   durMs;
+  float   p;
+  float   veuA;
+  float   alfaConteudo;
+  float   formaA;
+  GfxRect curRect;
+  float   curRaio;
+
+  GfxRect revRect;
+  float   revRaio;
+  float   revVeu;
+  float   revAlfa;
+  float   revFormaA;
+  float   revP;
+} Modal21P5;
+
+// Standardized 56 px pill button (D25: 700 focused / 500 rest; COMP-1: no rest surface).
+float modal21_botao_largura(const char *rotulo, const char *icone);
+float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
+                    int focado, int estilo, float a);
+
+// Split up to N button widths inside `areaW`. Uses equal columns when all natural
+// widths fit inside `avail / n`, distributes slack when `sum <= avail`, and shrinks
+// only overflowing columns while keeping narrower ones intact.
+static inline void modal21_botoes_dividir(float areaW, int n, const float *natW, float *outW) {
+  if (n <= 0 || !outW) return;
+  float gap = MODAL21_BOTAO_GAP;
+  float avail = areaW - gap * (float)(n - 1);
+  if (avail < (float)n) avail = (float)n;
+  float eq = avail / (float)n;
+  float sum = 0.0f;
+  int cabeIgual = 1;
+  for (int i = 0; i < n; i++) {
+    float nw = (natW && natW[i] > 0.0f) ? natW[i] : 0.0f;
+    sum += nw;
+    if (nw > eq) cabeIgual = 0;
+  }
+  if (cabeIgual) {
+    for (int i = 0; i < n; i++) outW[i] = eq;
+    return;
+  }
+  if (sum <= avail) {
+    float slack = (avail - sum) / (float)n;
+    for (int i = 0; i < n; i++) {
+      float nw = (natW && natW[i] > 0.0f) ? natW[i] : 0.0f;
+      outW[i] = nw + slack;
+    }
+    return;
+  }
+  float fixedSum = 0.0f, overSum = 0.0f;
+  for (int i = 0; i < n; i++) {
+    float nw = (natW && natW[i] > 0.0f) ? natW[i] : 0.0f;
+    if (nw <= eq) fixedSum += nw;
+    else overSum += nw;
+  }
+  float rem = avail - fixedSum;
+  if (rem < 0.0f) rem = 0.0f;
+  for (int i = 0; i < n; i++) {
+    float nw = (natW && natW[i] > 0.0f) ? natW[i] : 0.0f;
+    if (nw <= eq) outW[i] = nw;
+    else outW[i] = overSum > 0.0f ? nw * (rem / overSum) : eq;
+  }
+}
+
+static inline void modal21_botoes_caber(float areaW, int n, const float *natW, float *outW) {
+  if (n <= 0 || !outW) return;
+  float avail = areaW - MODAL21_BOTAO_GAP * (float)(n - 1);
+  float sum = 0.0f;
+  for (int i = 0; i < n; i++) {
+    float nw = (natW && natW[i] > 0.0f) ? natW[i] : 0.0f;
+    sum += nw;
+  }
+  if (sum <= avail) {
+    for (int i = 0; i < n; i++) outW[i] = (natW && natW[i] > 0.0f) ? natW[i] : 0.0f;
+    return;
+  }
+  modal21_botoes_dividir(areaW, n, natW, outW);
+}
+
+// P6: two-step confirmation button (safe initial focus, 3 s hairline, repeat-proof).
+void  modal21_p6_resetar(Modal21P6 *p);
+int   modal21_p6_foco(Modal21P6 *p, int focado);
+int   modal21_p6_atualizar(Modal21P6 *p, Uint32 agora);
+float modal21_p6_fio_frac(const Modal21P6 *p, Uint32 agora, int reduzida);
+int   modal21_p6_evento(Modal21P6 *p, const SDL_Event *e, Uint32 agora);
+float modal21_p6_largura(const char *rotRepouso, const char *rotArmado);
+void  modal21_p6_desenhar(const Modal21P6 *p, GfxRect r, const char *rotRepouso,
+                          const char *rotArmado, int focado, Uint32 agora, float a);
+
+// P5: curves, morph state machine, input gating, backdrop blur & clock handoff.
+float   modal21_bezier(float x1, float y1, float x2, float y2, float t);
+float   modal21_curva_abrir(float t);
+float   modal21_curva_fechar(float t);
+float   modal21_curva_tela(float t);
+GfxRect modal21_p5_origem_padrao(void);
+GfxRect modal21_p5_destino_pergunta(float altura);
+GfxRect modal21_p5_destino_folha(float largura, float altura);
+
+int  modal21_p5_abrir(Modal21P5 *m, int forma, GfxRect origem, float rOrigem,
+                      GfxRect destino, float rDestino,
+                      int origemOculta, int viaOk, int reduzida);
+int  modal21_p5_fechar(Modal21P5 *m);
+void modal21_p5_atualizar(Modal21P5 *m, float dt);
+int  modal21_p5_pode_ativar(const Modal21P5 *m);
+int  modal21_p5_evento(Modal21P5 *m, const SDL_Event *e, int *acaoAtivar, int *acaoVoltar);
+void modal21_p5_relogio_inset(const Modal21P5 *m, float *dx, float *dy);
+int  modal21_p5_capsula_oculta(const Modal21P5 *m);
+void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a);
+// Static modal backdrop (#1032 blur in Glass, 100% opaque GFX_MAT_MODAL in Solid).
+void modal21_desenhar_fundo(GfxRect tela, GfxRect box, float raioPx, float a);
+GfxRecorteAnt modal21_p5_recorte_iniciar(const Modal21P5 *m);
+void          modal21_p5_recorte_encerrar(GfxRecorteAnt ant);
+
+// Modal / sheet header with title on the left and single clock + profile badge on the right.
+float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
+                        const char *hora, const char *inicial, unsigned corBadge, float a);
+// Generic error dialog (G02): header + body + two pills with caller-provided i18n labels.
+void modal21_desenhar_erro_rotulos(GfxRect box, const char *titulo, const char *mensagem,
+                                   const char *hora, const char *inicial, unsigned corBadge,
+                                   const char *rot0, const char *rot1, int foco, float a);
+
+// Shared motion helpers for C2-C5 state crossfades (160 ms) and breathing dot (A6).
+float modal21_crossfade(float tMs, float durMs, int reduzida);
+float modal21_pulso(Uint32 agora, int reduzida);
+
+#endif

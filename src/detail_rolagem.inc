@@ -1561,8 +1561,12 @@ static void vitrineCartoes(float a) {
       rolagemTexto(ROL_TXT(CAPTION), faixas, NV_C_GLASS_FG_66, card.x + 71, card.y + 29, card.w - 87, 0, a);
     }
     rolagemTexto(ROL_TXT(BODY_L_STRONG), rolagemRotulo(sec), NV_C_GLASS_FG, card.x + 16, card.y + card.h - 36, card.w - 32, 0, a);
-    if (alvos)
-      ponteiro_alvo(card.x, card.y, card.w, card.h, ponteiroDetalhe, NULL, SEC_ABAS_INFO, c);
+    if (alvos && card.x + card.w > 0.0f && card.x < NV_TELA_W) {
+      float px0 = card.x < 0.0f ? 0.0f : card.x;
+      float px1 = card.x + card.w > NV_TELA_W ? NV_TELA_W : card.x + card.w;
+      if (px1 > px0)
+        ponteiro_alvo(px0, card.y, px1 - px0, card.h, ponteiroDetalhe, NULL, SEC_ABAS_INFO, c);
+    }
   }
 }
 

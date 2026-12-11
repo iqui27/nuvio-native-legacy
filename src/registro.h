@@ -33,6 +33,7 @@
 // respondeu"), o caminho e credencial.
 #ifndef NV_REGISTRO_H
 #define NV_REGISTRO_H
+#include <stddef.h>
 #include <SDL2/SDL.h>
 
 // Caminho do arquivo para onde o app despeja stdout/stderr, ou NULL quando esta
@@ -40,6 +41,11 @@
 // lugar so decide o caminho, e e o mesmo que o painel le. Sem isso os dois
 // lados combinariam "/tmp/nuvio.log" por coincidencia.
 const char *registro_arquivo(void);
+
+// B4: resolve platform brand & OS label (never falls back to LG webOS on Linux).
+void registro_plataforma_rotulo(const char *host, const char *modelo,
+                                char *marca, size_t nMarca,
+                                char *os, size_t nOs);
 
 // 1 quando o evento foi CONSUMIDO. O chamador tem de devolver na hora — e a
 // mesma convencao das outras camadas de app.c.
@@ -57,6 +63,8 @@ void registro_aviso_primeira_vez(void);
 // painel e vidro (Glass UI, 03/10), entao o ultimo quadro da tela e pintado UMA
 // vez numa textura ao abrir e os quadros seguintes so copiam essa textura.
 int  registro_aberto(void);
+int  registro_qr_aberto(void);
+int  registro_enviar_folha_aberta(void);
 
 // Abre o painel sem a tecla vermelha (Ajustes > Sobre e ajuda > "Ver o
 // registro na tela"): nem todo controle LG tem a fileira de cores.
@@ -84,4 +92,29 @@ int  registro_envio_teste_foco(void);
 // `n` = quantas linhas; `rotDir` e o texto a direita do nome do arquivo.
 void registro_pacote(float x, float y, float w, float h, int n, const char *rotDir, float a);
 
+
+#ifdef REGISTRO_TESTE
+void registro_teste_texto(const char *t);
+void registro_teste_sem_fonte(int s);
+void registro_teste_estado(int a, int ed, int pausa, int focoLinha, int det, int nov);
+int  registro_teste_achar(const char *trecho, int ultima);
+void registro_teste_aviso(int a);
+void registro_teste_foco_etapa(int f);
+void registro_teste_qr_url(const char *u);
+void registro_teste_pausa_hora(const char *h);
+void registro_teste_relogio(const char *hhmm, const char *inicial);
+void registro_teste_abrir_s09(void);
+void registro_teste_abrir_s10(void);
+void registro_teste_z_ordem(int *zPainel, int *zQr, int *zEnviar);
+void registro_teste_estado_foco(int *z, int *a, int *ef, int *qf);
+void registro_teste_info(int *outArea, int *outPausado, int *outErroFoco,
+                         int *outNVis, int *outEnvFase, int *outFoco,
+                         int *outCont, int maxCont);
+int  registro_teste_aviso_ativo(void);
+int  registro_teste_carregar_cont(void);
+void registro_teste_resetar_carregar_cont(void);
+int  registro_teste_etapas_builds(void);
+void registro_teste_resetar_etapas_builds(void);
+void registro_teste_n_erros_avisos(int *outErros, int *outAvisos);
+#endif
 #endif

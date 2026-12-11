@@ -60,7 +60,7 @@ static void pfWipePin(void) { memset(admPin, 0, sizeof admPin); memset(pfPinNovo
 static void pfAbrirPin(const char *titulo, const char *dica) {
   teclado_abrir_com(titulo, dica, ADMIN_PIN_MAX, "0123456789", NULL);
   teclado_tipo(TECLADO_TIPO_SENHA);
-  teclado_mascarar(1);
+  teclado_mascarar(1);teclado_ocultar_contador(1);
   stCampo = PF_CAMPO;
 }
 

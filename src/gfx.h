@@ -590,6 +590,7 @@ extern int    gfx_n_text;   // text texture draws in this frame
 extern int    gfx_n_rect;   // chamadas de gfx_rect
 extern int    gfx_n_prog;   // trocas de programa GL (glUseProgram)
 extern int    gfx_n_bind;   // trocas de textura (glBindTexture)
+extern unsigned gfx_furo_assin;  // holes drawn this frame (player_skip_present)
 extern double gfx_ms_rect;  // ms de CPU dentro de gfx_rect
 extern int    gfx_n_outros;  // chamadas de recorte/FBO/desfoque
 extern double gfx_ms_outros; // ms de CPU nesses pontos de GL
@@ -697,7 +698,8 @@ enum {
   GFX_MAT_MODAL = 1,
   GFX_MAT_CHROME = 2,
   GFX_MAT_CONTROLE = 3,
-  GFX_MAT_CONTROLE_ANINHADO = 4
+  GFX_MAT_CONTROLE_ANINHADO = 4,
+  GFX_MAT_FOCO = 5
 };
 void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a);
 void gfx_material_tv(GfxRect r, float raio, int papel, float a);
@@ -733,6 +735,10 @@ void gfx_vidro_sujar(void);
 void gfx_vidro_fundo_passo(int passo);
 // Capturas e passadas de desfoque do quadro corrente (zeradas em gfx_novo_quadro).
 extern int gfx_vidro_capturas, gfx_vidro_passadas;
+// Cache de blur 480x270 (<= 2 passadas) para abertura/morph de Pergunta/Folha (P5).
+GLuint gfx_modal_blur_obter(void);
+void   gfx_modal_blur_invalidar(void);
+extern int gfx_modal_blur_capturas, gfx_modal_blur_passadas, gfx_modal_blur_w, gfx_modal_blur_h;
 // Blur writes and framebuffer copy area, in drawable screens per frame.
 extern double gfx_vidro_fill, gfx_vidro_copia;
 // O quadro tem video vivo (furo) por baixo: o vidro sai chapado ate o proximo

@@ -5,6 +5,13 @@ static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile=1, m
 static int phoneAvailable, phoneServer, phoneEmbedded, phoneDraws;
 static const char *phoneText;
 int fontefalha_filtro_ativo(void) { return mockLocalFilterActive; }
+void fontefalha_filtro(FonteFiltroConfig *saida) { if (saida) memset(saida, 0, sizeof *saida); }
+int ajustes_tamanho_max_gb(void) { return 0; }
+int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada = 0;
+GLuint gfx_modal_blur_obter(void) { return 0; }
+void gfx_vidro_cobrir(void) {}
+GLuint gfx_vidro_fonte_fixa(GLuint tex) { return tex; }
 static int sidebarDrawn, sidebarHighlight, sidebarOpaque, glassEnabled;
 static int pairStarts, pairStatus=AIOPAIR_UNAVAILABLE;
 static int dashboardDrawing, summarySurfaces, dashboardLogo, cardFocus, accentHeaders, manifestLabel;
@@ -23,7 +30,8 @@ int aiopair_take(char *a,size_t n,char *o,size_t no) { return 0; }
 void ajustes_acento(float *r,float *g,float *b) { *r=*g=*b=.9f; }
 float ajustes_acento_tinta(float *r,float *g,float *b) { ajustes_acento(r,g,b); return .071f; }
 void plrui_material(GfxRect r,float radius,int modal,float a) {
-  if(dashboardDrawing && r.y==248 && r.h==132) summarySurfaces++;
+  if(dashboardDrawing && r.x==HUB_LIST_X && r.y==HUB_ISLAND_Y && r.w==HUB_WIDE_W && r.h==HUB_ISLAND_H) summarySurfaces++;
+  if(r.x==HUB_RAIL_X && r.y==HUB_ISLAND_Y && r.w==HUB_RAIL_W && r.h==HUB_ISLAND_H) { sidebarDrawn++; sidebarOpaque=1; }
 }
 GfxRecorteAnt gfx_recorte_dentro(float x,float y,float w,float h) { return (GfxRecorteAnt){0}; }
 void gfx_recorte_voltar(GfxRecorteAnt r) { }
@@ -41,6 +49,8 @@ void gfx_sombra_sob(GfxRect r,float a,float b,float c,float d,float e,float f,fl
 void gfx_vidro(GfxRect r,float a,int b,float c,float d,float e) { }
 void gfx_luz_canto(GfxRect r,float a,float b,float c,float d,float e,float f,float g,float h) { }
 void gfx_cor(GfxRect r,float a,float b,float c,float d,float e) {
+  if(dashboardDrawing && r.x==212 && r.y==152 && r.w==68 && r.h==68) dashboardLogo++;
+  if(r.x==238 && r.y==268) return;
   if(dashboardDrawing && r.w==48 && r.h==48 && e>.9f) accentHeaders++;
   // The open rail: its own lighter surface, then the focused item filled in the accent.
   if(r.x==72 && r.w==320 && e>0) {
@@ -65,9 +75,20 @@ static void captureText(const char *s) {
 }
 TxtLinha txt_linha_corta(TxtEstilo e,const char *s,int r,int g,int b,int a,float w) {
   captureText(s);
-  if(dashboardDrawing && !strcmp(s,"Configuração do manifesto")) manifestLabel++;
+  if(dashboardDrawing && strstr(s,"Configuração do manifesto")) manifestLabel++;
   return (TxtLinha){0};
 }
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
+void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) { (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca; if(dashboardDrawing && r.w>300 && r.h>=150 && ca>.8f) cardFocus++; if(r.x==72 && r.y==240 && r.w==56 && r.h==56 && ca>.8f) sidebarHighlight++; }
+TxtEstilo txt_papel(int corpo, int peso) { (void)peso; return corpo >= 28 ? TXT_ILHA_TITULO : TXT_ILHA_SUB; }
+TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) { (void)e; (void)r; (void)g; (void)b; (void)a; captureText(s); return (TxtLinha){0}; }
+TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) { return txt_linha_corta(e, s, r, g, b, a, w); }
+void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; }
+float plrui_dicas(const char *const *teclas, const char *const *rotulos, int n, float x, float yc, int alinhaDir, float a) { (void)x; (void)yc; (void)alinhaDir; (void)a; for (int i = 0; i < n; i++) { if (teclas) captureText(teclas[i]); if (rotulos) captureText(rotulos[i]); } return 0; }
+void plrui_anel(float cx, float cy, float d, int cinza, Uint32 agora, float a) { (void)cx; (void)cy; (void)d; (void)cinza; (void)agora; (void)a; }
+void gfx_textura(GfxRect r, GLuint t) { (void)r; (void)t; }
+GLuint tex_obter_hero(const char *p) { (void)p; return 0; }
+const ContaPerfil *perfis_item_ativo(void) { return NULL; }
 void txt_desenhar(TxtLinha l,float x,float y) { }
 float txt_bloco_corta(TxtEstilo e,const char *s,int r,int g,int b,float x,float y,float w,float leading,float alpha,int lines) { captureText(s); return leading; }
 float botao_largura(const char *s,const char *icon,int primary) { return 200; }
@@ -75,12 +96,20 @@ void botao_pilula(GfxRect r,const char *s,const char *icon,float f,int primary,i
 #undef ponteiro_alvo
 void ponteiro_alvo(float x,float y,float w,float h,PonteiroFn f,PonteiroFn a,int i,int b) { }
 static const char *keyboardText="";
+static char lastKeyboardTitle[128];
 static Stream traceStream;
 int stream_n(void) { return 1; }
 int stream_lista_do_alvo(const char *id) { return !strcmp(id,"tt1"); }
 const Stream *stream_item(int i) { (void)i; return &traceStream; }
 void stream_inspecao_ordem(int *r,int n) { for(int i=0;i<n;i++) r[i]=i+1; }
-int celular_abrir_link(const char *t,const char *d) { (void)t;return d[0]!=0; }
+static int mockLinkFail, phoneLinkCalls, phoneCloseCalls;
+static char lastLinkTitle[128], lastLinkDest[2048];
+int celular_abrir_link(const char *t,const char *d) {
+  phoneLinkCalls++;
+  snprintf(lastLinkTitle, sizeof lastLinkTitle, "%s", t ? t : "");
+  snprintf(lastLinkDest, sizeof lastLinkDest, "%s", d ? d : "");
+  return !mockLinkFail && d && d[0]!=0;
+}
 static AddonRemoto mockAddons[4];
 static int mockAddonsN = 0;
 int addons_n(void) { return mockAddonsN; }
@@ -126,7 +155,7 @@ char *nuvem_post(const char *caminho,const char *corpoJson,const char *bearer,in
   return strdup("[]");
 }
 const char *i18n(const char *s) { return s; }
-void teclado_abrir_com(const char *t,const char *d,int m,const char *a,const char *i) { (void)t;(void)d;(void)m;(void)a;(void)i; }
+void teclado_abrir_com(const char *t,const char *d,int m,const char *a,const char *i) { snprintf(lastKeyboardTitle, sizeof lastKeyboardTitle, "%s", t?t:""); (void)d;(void)m;(void)a;(void)i; }
 void teclado_mascarar(int v) { keyboardMasked=v; }
 void teclado_tipo(int tipo) { keyboardType=tipo; }
 int teclado_aberto(void) { return 0; }
@@ -137,7 +166,7 @@ const char *teclado_texto(void) { return keyboardText; }
 void teclado_esquecer(void) { keyboardText=""; }
 int celular_disponivel(void) { return phoneAvailable; }
 int celular_abrir(const char *t) { (void)t; return phoneServer = phoneAvailable; }
-void celular_fechar(void) { phoneServer = 0; }
+void celular_fechar(void) { phoneServer = 0; phoneCloseCalls++; lastLinkDest[0] = 0; }
 int celular_estado(void) { return phoneServer ? CEL_ESPERANDO : CEL_PARADO; }
 int celular_pegar(char *d,size_t n) {
   if (!phoneServer || !phoneText) return 0;
@@ -145,7 +174,7 @@ int celular_pegar(char *d,size_t n) {
   phoneText = NULL;
   return 1;
 }
-const char *celular_url(void) { return ""; }
+const char *celular_url(void) { return lastLinkDest[0] ? lastLinkDest : ""; }
 float celb_qr_lado(void) { return 64; }
 void celb_qr_desenhar(const char *u,float x,float y,float a) { (void)u;(void)x;(void)y;(void)a; }
 int celb_abrir_embutido(int d, const char *t) { assert(d == CELB_TECLADO); return phoneEmbedded = celular_abrir(t); }
@@ -170,8 +199,11 @@ const char *fil_chave(int i) { (void)i;return ""; }
 void fil_alternar(int i) { (void)i; }
 int fil_mover(int i,int d) { (void)i;(void)d;return 0; }
 const char *ling_nome(const char *c) { return c?c:""; }
-const char *ling_legenda(void) { return "pt"; }
-const char *ling_legenda2(void) { return "en"; }
+static char testMockLeg1[16] = "pt", testMockLeg2[16] = "en";
+const char *ling_legenda(void) { return testMockLeg1; }
+const char *ling_legenda2(void) { return testMockLeg2; }
+void ling_local_legenda(const char *v) { snprintf(testMockLeg1, sizeof testMockLeg1, "%s", v ? v : ""); }
+void ling_local_legenda2(const char *v) { snprintf(testMockLeg2, sizeof testMockLeg2, "%s", v ? v : ""); }
 void desc_remontar_fileiras(void) { catalogResets++; }
 void desc_repetir(void) { descRepeats++; }
 void desc_buscar(const char *termo) { (void)termo; }
@@ -649,7 +681,7 @@ static void testUsenetHealthCheck(void) {
   assertNoUsenetTestSecrets(mensagem);
 
   mudar(AVANCADO);
-  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 3; acao(); assert(subModo == SUB_AV_VARIANTS);
   foco = 7; acao();
   aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore + 1);
@@ -682,7 +714,7 @@ static void testUsenetHealthCheck(void) {
   aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE);
   mudar(AVANCADO);
-  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 3; acao(); assert(subModo == SUB_AV_VARIANTS);
   foco = 7; acao();
   aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore);
@@ -727,7 +759,7 @@ static void testUsenetHealthCheck(void) {
   assert(uncRowFound);
   assertNoSnapshotUsenetSecrets();
   mudar(AVANCADO);
-  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 3; acao(); assert(subModo == SUB_AV_VARIANTS);
   foco = 7; acao();
   aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore + 1);
@@ -770,7 +802,7 @@ static void testUsenetHealthCheck(void) {
   assert(bridgeRowFound);
   assertNoSnapshotUsenetSecrets();
   mudar(AVANCADO);
-  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 3; acao(); assert(subModo == SUB_AV_VARIANTS);
   foco = 7; acao();
   aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore + 1);
@@ -863,7 +895,7 @@ static void testUsenetHealthCheck(void) {
 
     /* Health Check from SUB_AV_VARIANTS preserves read-only embedded diagnosis without r0Json */
     mudar(AVANCADO);
-    foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+    foco = 3; acao(); assert(subModo == SUB_AV_VARIANTS);
     foco = 7; acao();
     aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
     assert(subModo == SUB_SAUDE_TESTE);
@@ -959,7 +991,9 @@ int main(void) {
   foco=5; acao(); assert(pagina==PRONTO && !snap.valida && !pendente);
   foco=1; acao(); assert(pagina==SERVICOS);
   foco=4; acao(); assert(pagina==IMPORTAR);
-  foco=1; acao(); assert(entrada==3 && keyboardMasked && keyboardType==TECLADO_TIPO_SENHA);
+  foco=1; acao(); assert(pagina==SERVICOS);
+  foco=4; acao(); assert(pagina==IMPORTAR);
+  foco=2; acao(); assert(entrada==3 && keyboardMasked && keyboardType==TECLADO_TIPO_SENHA);
   keyboardText="https://self.test/manifest.json/evil"; keyboardResult=TECLADO_PRONTO;
   aioui_atualizar(0,100); assert(!pendente && mensagem[0]);
   pagina=FONTES; foco=0; acao(); assert(p2p);
@@ -998,17 +1032,18 @@ int main(void) {
   pagina=FILTROS; foco=6; down.key.keysym.sym=SDLK_DOWN;
   aioui_evento(&down); assert(foco==7); acao(); assert(regraSelecionada==6);
   regraSelecionada=-1; foco=9; aioui_evento(&down); assert(foco==10);
-  foco=12; pendente=0; acao(); assert(pendente==1);
-  mudar(FILTROS); foco=10;
-  down.key.keysym.sym=SDLK_DOWN; aioui_evento(&down); assert(foco==11);
-  down.key.keysym.sym=SDLK_UP; aioui_evento(&down); assert(foco==10);
+  mudar(CONTA); foco=nLinhas()-1; pendente=0; acao(); assert(pendente==1);
+  mudar(FILTROS); foco=9;
+  down.key.keysym.sym=SDLK_DOWN; aioui_evento(&down); assert(foco==10);
+  down.key.keysym.sym=SDLK_UP; aioui_evento(&down); assert(foco==9);
   pendente=0;
-  pagina=CATALOGOS; foco=nLinhas()-1; pendente=0; acao();
-  assert(pagina==CATALOGOS && pendente==1);
-  pendente=0; foco=snap.catalogos+4; acao(); assert(pagina==SERVICOS);
-  pagina=LEGENDAS; snap.addons=2; snap.addon[0].legenda=1; snap.addon[1].legenda=1;
-  snap.legendas=2; assert(nLinhas()==8);
-  foco=1; acao(); assert(pagina==SERVICOS);
+  pagina=CATALOGOS; pendente=0; foco=snap.catalogos+4; acao(); assert(pagina==SERVICOS);
+  mudar(LEGENDAS); for(int i=0;i<40;i++) movimento(.01f);
+  snap.addons=2; snap.addon[0].legenda=1; snap.addon[1].legenda=1;
+  snap.legendas=2; assert(nLinhas()==2);
+  strcpy(snap.legenda[0].idioma, "pt"); strcpy(snap.legenda[0].nome, "Português");
+  capturedText[0]=0; aioui_desenhar(SDL_GetTicks());
+  assert(strstr(capturedText, "FAIXAS")!=NULL && strstr(capturedText, "Principal")!=NULL);
   pagina=TITULO; evidenciaSelecionada=0; foco=nLinhas()-1; acao(); assert(evidenciaSelecionada);
   foco=nLinhas()-1; acao(); assert(!evidenciaSelecionada);
   // Content swaps retain the old page until its text has faded.
@@ -1016,7 +1051,7 @@ int main(void) {
   for(int i=0;i<20;i++)movimento(.01f);
   mudar(CATALOGOS); movimento(.02f);
   assert(paginaAnterior==PAINEL && corpo>0 && corpo<1);
-  for(int i=0;i<20;i++)movimento(.01f);
+  for(int i=0;i<35;i++)movimento(.01f);
   assert(paginaAnterior==CATALOGOS && corpo==1);
   foco=3; movimento(.02f);
   assert(focoDe(3,0)>0 && focoDe(3,0)<1);
@@ -1066,11 +1101,11 @@ int main(void) {
   worker(embedded);
   assert(entrega.configurada && entrega.addons==2 && entrega.servicos==1);
   assert(entrega.detalhes>15 && entrega.regraUncached==1 && configFetches==2 && entrega.configEmbedded);
-  snap=entrega; pagina=PAINEL; lateral=0; foco=2; memset(dashboardLinha,0,sizeof dashboardLinha);
+  snap=entrega; pagina=PAINEL; lateral=0; foco=1; memset(dashboardLinha,0,sizeof dashboardLinha);
   navigationCount=0; down.key.keysym.sym=SDLK_DOWN;
-  aioui_evento(&down); assert(foco==2 && dashboardLinha[2]==1);
-  down.key.keysym.sym=SDLK_LEFT; aioui_evento(&down); assert(foco==1);
-  down.key.keysym.sym=SDLK_DOWN; aioui_evento(&down); assert(foco==4);
+  aioui_evento(&down); assert(foco==1 && dashboardLinha[1]==1);
+  down.key.keysym.sym=SDLK_LEFT; aioui_evento(&down); assert(foco==0);
+  down.key.keysym.sym=SDLK_DOWN; aioui_evento(&down); assert(foco==3);
   strcpy(host,"https://example.invalid");
   strcpy(base,"https://example.invalid/manifest.json");
   pairStatus=AIOPAIR_STARTING;
@@ -1084,7 +1119,7 @@ int main(void) {
   down.key.keysym.sym=SDLK_RETURN; aioui_evento(&down); assert(!connectOpen && entrada==4 && keyboardMasked && keyboardType==TECLADO_TIPO_SENHA);
   receber("sample-uuid"); assert(entrada==5 && keyboardMasked && keyboardType==TECLADO_TIPO_SENHA);
   receber("sample-password"); assert(!entrada && configAuth[0] && !configUuid[0]);
-  pagina=PAINEL; lateral=0; foco=3; acao();
+  pagina=PAINEL; lateral=0; foco=2; acao();
   assert(pagina==CATALOGOS);
   // Both first-column cards reach the distinct sidebar and restore their card.
   for(glassEnabled=0;glassEnabled<2;glassEnabled++) for(int row=0;row<2;row++) {
@@ -1136,9 +1171,9 @@ int main(void) {
   char title[192],value[384];
   snap.catalogos=1;
   strcpy(snap.catalogo[0].tipo,"movie");
-  dashboardRow(3,0,title,sizeof title,value,sizeof value); assert(!strcmp(value,i18n("Filmes")));
+  dashboardRow(2,0,title,sizeof title,value,sizeof value); assert(!strcmp(value,i18n("Filmes")));
   strcpy(snap.catalogo[0].tipo,"series");
-  dashboardRow(3,0,title,sizeof title,value,sizeof value); assert(!strcmp(value,i18n("Séries")));
+  dashboardRow(2,0,title,sizeof title,value,sizeof value); assert(!strcmp(value,i18n("Séries")));
   pendente=0;
   static AioSnapshot malformed; assert(!manifestConfig(&malformed,"https://example.invalid/not-json/manifest.json"));
   assert(!manifestConfig(&malformed,"https://example.invalid/eyJ0IjoiYWlvRW5jcnlwdCJ9/manifest.json"));
@@ -1172,11 +1207,12 @@ int main(void) {
     }
     if(!snap.valida) {
       for(int j=0;j<navigationCount;j++) if(!navigationTargets[j].lateral && navigationTargets[j].foco==4) {
-        assert(navigationRects[j].w==1660);
+        assert(navigationRects[j].w==531 && navigationRects[j].h==150);
       }
-      foco=0; down.key.keysym.sym=SDLK_DOWN; dashboardTecla(SDLK_DOWN); assert(foco==4);
-      dashboardTecla(SDLK_DOWN); assert(foco==5);
-      dashboardTecla(SDLK_UP); assert(foco==4);
+      foco=0; dashboardTecla(SDLK_DOWN); assert(foco==3);
+      dashboardTecla(SDLK_RIGHT); assert(foco==4);
+      dashboardTecla(SDLK_RIGHT); assert(foco==5);
+      dashboardTecla(SDLK_UP); assert(foco==2);
     }
   }
   // Wave 3 tests: Multi-instance getters, guardarInstalacao long URL + Nuvio sync,
@@ -1199,11 +1235,17 @@ int main(void) {
   waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(nuvioPosts >= 1 && strstr(lastNuvioPost, "https://two.example.invalid/000"));
   // Test Title Search -> TITULO inspection + history + SDLK_LEFT guard
-  mudar(SAUDE); foco=1; acao(); assert(entrada==2);
+  mudar(SAUDE); foco=2; acao(); assert(entrada==2);
   keyboardText="Matrix"; keyboardResult=TECLADO_PRONTO;
   aioui_atualizar(0.01f, SDL_GetTicks());
   assert(pagina==TITULO_BUSCA);
-  lateral=0; down.key.keysym.sym=SDLK_LEFT; aioui_evento(&down); assert(!lateral);
+  lateral=0; foco=0;
+  down.key.keysym.sym=SDLK_LEFT; aioui_evento(&down);
+  assert(lateral && foco==5 && railOriginPage==TITULO_BUSCA && railOriginFoco==0);
+  down.key.keysym.sym=SDLK_LEFT; aioui_evento(&down);
+  assert(lateral && railOriginPage==TITULO_BUSCA && railOriginFoco==0);
+  down.key.keysym.sym=SDLK_ESCAPE; aioui_evento(&down);
+  assert(!lateral && pagina==TITULO_BUSCA && foco==0 && railOriginPage==-1);
   foco=0; acao(); assert(pagina==TITULO && !strcmp(alvo, "tt0133093"));
   aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   // Test HTTP 429 stops spinner, scopes proximaEp by endpoint, and Cancel clears cooldown
@@ -1286,6 +1328,161 @@ int main(void) {
   aioui_atualizar(.2f,SDL_GetTicks()+300); assert(!aioui_aberto() && !base[0]);
   testHubStatusAndPhoneEditors();
   testUsenetHealthCheck();
+  // R2 regressions (N1..N5)
+  {
+    #define R2_OPEN(pg, sp) do { \
+      aioui_abrir(-1); \
+      snap = *(sp); \
+      abertura = 1.0f; corpo = 1.0f; corpoIn = 1.0f; entradaTempo = 10.0f; \
+      pagina = (pg); paginaAnterior = (pg); \
+      foco = ((pg) == TITULO) ? 2 : 0; \
+      mensagem[0] = 0; toastTexto[0] = toastUltimoMsg[0] = 0; \
+    } while (0)
+    AioSnapshot s = {0}; s.valida = 1; s.configurada = 1; s.addons = 2; s.resultados = 2;
+    snprintf(s.addon[0].nome, sizeof s.addon[0].nome, "Torrentio"); s.addon[0].ativo = 1;
+    snprintf(s.resultado[0].nome, sizeof s.resultado[0].nome, "Stream HTTP");
+    strcpy(s.resultado[0].tipo, "HTTP");
+    snprintf(s.resultado[0].destino, sizeof s.resultado[0].destino, "https://media.example/1");
+    snprintf(s.resultado[1].nome, sizeof s.resultado[1].nome, "Link Externo");
+    strcpy(s.resultado[1].tipo, "Externo");
+    snprintf(s.resultado[1].destino, sizeof s.resultado[1].destino, "https://ext.example/video");
+
+    // N1: auto-toast on workspace/setup pages in production, suppressed ONLY on IMPORTAR
+    const int toastPages[] = { PAINEL, SERVICOS, AVANCADO, LINKS };
+    for (size_t i = 0; i < sizeof toastPages / sizeof toastPages[0]; i++) {
+      R2_OPEN(toastPages[i], &s);
+      snprintf(mensagem, sizeof mensagem, "Toast pagina %d", toastPages[i]);
+      capturedText[0] = 0; aioui_desenhar(1000u);
+      assert(strcmp(toastTexto, mensagem) == 0);
+      capturedText[0] = 0; aioui_desenhar(1300u);
+      assert(strstr(capturedText, mensagem) != NULL);
+    }
+    R2_OPEN(IMPORTAR, &s);
+    snprintf(mensagem, sizeof mensagem, "%s", "Erro inline importar R2");
+    capturedText[0] = 0; aioui_desenhar(1000u);
+    assert(toastTexto[0] == 0 && strstr(capturedText, "Erro inline importar R2") != NULL);
+
+    // N4 + N1: Voltar (foco=1) and ESC from IMPORTAR return cleanly and clear mensagem
+    R2_OPEN(SERVICOS, &s);
+    foco = 4; acao(); assert(pagina == IMPORTAR);
+    snprintf(mensagem, sizeof mensagem, "%s", "Erro inline voltar");
+    foco = 1; acao(); assert(pagina == SERVICOS && mensagem[0] == 0);
+    aioui_desenhar(1400u); assert(toastTexto[0] == 0);
+    foco = 4; acao(); assert(pagina == IMPORTAR);
+    snprintf(mensagem, sizeof mensagem, "%s", "Erro inline esc");
+    SDL_Event kev = {0}; kev.type = SDL_KEYDOWN; kev.key.keysym.sym = SDLK_ESCAPE;
+    aioui_evento(&kev);
+    assert(pagina == SERVICOS && mensagem[0] == 0);
+    aioui_desenhar(1500u); assert(toastTexto[0] == 0);
+
+    // N2: LINKS installation link vs external links QR state & real celular_abrir_link
+    R2_OPEN(LINKS, &s);
+    snprintf(base, sizeof base, "%s", "https://aiostreams.elfhosted.com/stremio/u1/k1/manifest.json");
+    assert(nLinksVisiveis() == 1);
+    foco = 1; phoneLinkCalls = 0; phoneCloseCalls = 0; mockLinkFail = 0;
+    acao();
+    assert(phoneLinkCalls == 1 && !strcmp(lastLinkTitle, "Link de instalação") && !strcmp(lastLinkDest, base));
+    assert(linkInstQr == 1 && linkSelecionado == -1 && !strcmp(celular_url(), base));
+    capturedText[0] = 0; aioui_desenhar(1600u);
+    assert(strstr(capturedText, "Credenciais ocultas") != NULL);
+    assert(strstr(capturedText, "/stremio/.../manifest.json") != NULL);
+    assert(strstr(capturedText, "Fechar QR") != NULL);
+    acao();
+    assert(linkInstQr == 0 && linkSelecionado == -1 && phoneCloseCalls >= 1 && celular_url()[0] == 0);
+    // Missing base or celular_abrir_link failure must not open blank QR
+    char savedBase[2048]; strcpy(savedBase, base); base[0] = 0;
+    acao(); assert(linkInstQr == 0);
+    strcpy(base, savedBase); mockLinkFail = 1;
+    acao(); assert(linkInstQr == 0); mockLinkFail = 0;
+    // Collision isolation: opening external link clears linkInstQr and renders external link header
+    acao(); assert(linkInstQr == 1);
+    foco = 0; acao();
+    assert(linkInstQr == 0 && linkSelecionado == 1 && !strcmp(celular_url(), "https://ext.example/video"));
+    capturedText[0] = 0; aioui_desenhar(1700u);
+    assert(strstr(capturedText, "Link Externo") != NULL && strstr(capturedText, "Credenciais ocultas") == NULL);
+    assert(strstr(capturedText, "/stremio/.../manifest.json") == NULL);
+    foco = 1; acao();
+    assert(linkInstQr == 1 && linkSelecionado == -1 && !strcmp(celular_url(), base));
+    kev.key.keysym.sym = SDLK_ESCAPE; aioui_evento(&kev);
+    assert(pagina == LINKS && linkInstQr == 0 && linkSelecionado == -1 && celular_url()[0] == 0);
+
+    // N3: TITULO (HI-01) buttons 0 (Consulta de fontes) & 1 (Escolher título)
+    R2_OPEN(TITULO, &s);
+    evidenciaSelecionada = 1; tituloPointOff = 6; foco = 0; entrada = 0; pendente = 0;
+    unsigned gBefore = geracao;
+    acao();
+    assert(evidenciaSelecionada == 0 && tituloPointOff == 0 && entrada == 0 && geracao == gBefore && pendente == 0);
+    foco = 1; entrada = 0; lastKeyboardTitle[0] = 0;
+    acao();
+    assert(entrada == 2 && !strcmp(lastKeyboardTitle, "Buscar título") && geracao == gBefore && pendente == 0);
+    entrada = 0;
+
+    // N4: LEGENDAS (HX-08) action swaps Primary/Secondary and updates linguas
+    R2_OPEN(LEGENDAS, &s);
+    snap.legendas = 3;
+    strcpy(snap.legenda[0].idioma, "por"); strcpy(snap.legenda[1].idioma, "eng"); strcpy(snap.legenda[2].idioma, "spa");
+    ling_local_legenda("por"); ling_local_legenda2("eng");
+    foco = 0; acao();
+    assert(!strcmp(snap.legenda[0].idioma, "eng") && !strcmp(snap.legenda[1].idioma, "por"));
+    assert(!strcmp(ling_legenda(), "eng") && !strcmp(ling_legenda2(), "por"));
+    foco = 1; acao();
+    assert(!strcmp(snap.legenda[0].idioma, "por") && !strcmp(snap.legenda[1].idioma, "eng"));
+    assert(!strcmp(ling_legenda(), "por") && !strcmp(ling_legenda2(), "eng"));
+    foco = 2; acao();
+    assert(!strcmp(snap.legenda[1].idioma, "spa") && !strcmp(ling_legenda2(), "spa"));
+
+    // N5: Full D-pad nPaio rail navigation on TITULO_BUSCA, LINKS, LEGENDAS, TITULO (with & without prior draw)
+    const int railPages[] = { LINKS, LEGENDAS, TITULO, TITULO_BUSCA };
+    for (int drawn = 0; drawn <= 1; drawn++) {
+      for (size_t i = 0; i < sizeof railPages / sizeof railPages[0]; i++) {
+        int pg = railPages[i];
+        R2_OPEN(pg, &s);
+        snap.legendas = 2;
+        snprintf(buscaTermo, sizeof buscaTermo, "%s", "Matrix");
+        searchNeedsAuth = 0;
+        if (drawn && pg == TITULO) {
+          foco = 2; lateral = 0;
+          abertura = 1.0f; corpo = 1.0f;
+          aioui_desenhar(1800u + (Uint32)(i * 10));
+          kev.key.keysym.sym = SDLK_LEFT; aioui_evento(&kev);
+          assert(!lateral && foco == 1);
+          kev.key.keysym.sym = SDLK_LEFT; aioui_evento(&kev);
+          assert(!lateral && foco == nLinhas() - 1);
+          kev.key.keysym.sym = SDLK_LEFT; aioui_evento(&kev);
+          assert(!lateral && foco == 0);
+          kev.key.keysym.sym = SDLK_LEFT; aioui_evento(&kev);
+          assert(lateral == 1 && railOriginPage == TITULO && railOriginFoco == 0);
+          kev.key.keysym.sym = SDLK_ESCAPE; aioui_evento(&kev);
+          assert(!lateral && pagina == TITULO && foco == 0 && railOriginPage == -1);
+        }
+        int origFoco = (pg == TITULO) ? (drawn ? 0 : 2) : 0;
+        foco = origFoco; lateral = 0;
+        if (drawn) {
+          abertura = 1.0f; corpo = 1.0f;
+          aioui_desenhar(1800u + (Uint32)(i * 10));
+        }
+        kev.key.keysym.sym = SDLK_LEFT; aioui_evento(&kev);
+        assert(lateral == 1 && railOriginPage == pg && railOriginFoco == origFoco);
+        kev.key.keysym.sym = SDLK_LEFT; aioui_evento(&kev);
+        assert(lateral == 1 && railOriginPage == pg && railOriginFoco == origFoco);
+        kev.key.keysym.sym = SDLK_RIGHT; aioui_evento(&kev);
+        assert(lateral == 0 && pagina == pg && foco == origFoco && railOriginPage == -1);
+        kev.key.keysym.sym = SDLK_LEFT; aioui_evento(&kev);
+        assert(lateral == 1 && railOriginPage == pg);
+        int moveKey = (foco < 6) ? SDLK_DOWN : SDLK_UP;
+        int expectRailFoco = foco + (moveKey == SDLK_DOWN ? 1 : -1);
+        kev.key.keysym.sym = moveKey; aioui_evento(&kev);
+        assert(lateral == 1 && foco == expectRailFoco && pagina == PAINEL + expectRailFoco);
+        kev.key.keysym.sym = SDLK_ESCAPE; aioui_evento(&kev);
+        assert(lateral == 0 && pagina == pg && foco == origFoco && railOriginPage == -1);
+        kev.key.keysym.sym = SDLK_LEFT; aioui_evento(&kev);
+        kev.key.keysym.sym = moveKey; aioui_evento(&kev);
+        kev.key.keysym.sym = SDLK_RIGHT; aioui_evento(&kev);
+        assert(lateral == 0 && pagina == PAINEL + expectRailFoco && railOriginPage == -1);
+      }
+    }
+    #undef R2_OPEN
+  }
   puts("aiostreams UI: setup, masked import, P2P, navigation, 429, search, lossless write/undo and profile isolation passed");
   return 0;
 }

@@ -70,6 +70,14 @@ void desc_repetir(void);
 // da ilha: para o que a pessoa nao pediu (sync, remontagem interna). Se ja ha
 // uma volta visivel em curso ela continua visivel.
 void desc_repetir_silencioso(void);
+
+typedef enum {
+  DESC_WATCHLIST_INATIVA, DESC_WATCHLIST_CARREGANDO,
+  DESC_WATCHLIST_OK, DESC_WATCHLIST_FALHOU
+} DescWatchlistEstado;
+DescWatchlistEstado desc_watchlist_estado(unsigned *ultimoOk, unsigned long long *pedido,
+                                         int *falhaHttp);
+
 // Remonta porque a LISTA DE ADDONS mudou (sync). Mais barato que desc_repetir:
 // se a montagem em curso ainda nao leu a lista, ela ja vai ler a nova, e o
 // pedido e atendido por ela — sem jogar fora o Trakt que ela ja buscou. Se ja
@@ -281,6 +289,8 @@ void desc_vertudo_invalidar_lista(long id);
 void desc_vertudo_fonte_desde(const ColSource *s, int pagina);
 void desc_vertudo_filtro_desde(const char *base, const char *tipo, const char *catId, const char *genre, int pagina);
 int desc_vertudo_pagina(void);
+// Total bruto informado pelo servidor pessoal para a consulta atual.
+int desc_vertudo_servidor_total(void);
 // Primeira carga independente de uma fileira da Vitrine. Nao altera o
 // carregador de abas acima. `itens` tem 2*limite vagas (limite de 1 a
 // DESC_ITENS_POR_FILEIRA): prefixo canonico em [0,n), reserva nao vista em

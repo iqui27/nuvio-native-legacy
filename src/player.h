@@ -488,6 +488,15 @@ void player_shot_furo_real(void);
 // painel de Informacoes.
 void player_shot_favorito(int f);   // 1 = botao Favorito na fileira, 2 = e o canal nos favoritos
 void player_shot_canal(const AoVivoEpg *e, int numero, int atrasS, int botaoFoco, int info);   // comVideo sem furo: a arte faz de video
+#include "capmkv.h"
+void player_shot_ep(int t, int e, const char *nomeEp, const char *meta);
+void player_shot_opcoes(Uint32 agora, int abrir, int foco, int deCentral);
+void player_shot_capitulos(Uint32 agora, const MkvCap *caps, int n, int foco, int sel);
+void player_shot_thumbs(GLuint centerTex, GLuint prevTex, GLuint nextTex,
+                        const GLuint *capTex, int nCapTex);
+void player_shot_motion_ler(float *outAnim, float *outCheio, float *outSeek,
+                            float *outCap, int *outOpEstado, float *outOpP,
+                            float *outOpVeu);
 #endif
 
 // #202: a velocidade (centesimos) que o pipeline esta MEDIDO tocando; 100

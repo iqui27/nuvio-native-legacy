@@ -54,6 +54,9 @@ static int legendasServidor(const char *url, Legenda *out, int max, char *id, si
   int n = jellyfin_legendas(url, out, max, id, tam);
   return n >= 0 ? n : emby_legendas(url, out, max, id, tam);
 }
+static int legendasServidorUrl(const char *url) {
+  return jellyfin_eh_sessao_url(url) || emby_eh_sessao_url(url);
+}
 typedef void (*SrvVistoOuvinte)(const char *imdb, const char *tipo, const VistoPar *pares, int n, int visto);
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
 extern void visto_ao_marcar(SrvVistoOuvinte fn) __attribute__((weak_import));
@@ -69,7 +72,7 @@ static void aoMarcarVisto(const char *imdb, const char *tipo, const VistoPar *pa
 
 void servidores_ligar_aos_addons(void) {
   static int vistoLigado;
-  addons_legendas_servidor(legendasServidor);
+  addons_legendas_servidor(legendasServidor, legendasServidorUrl);
   static const OrigemPreparoOps ops = {preparoCapturar, preparoAtual, preparoConsultar, preparoLiberar};
   addons_definir_origem_extra(origem, servidores_casamento_ativo);
   addons_definir_origem_extra_preparo(origem, &ops);

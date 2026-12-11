@@ -37,6 +37,16 @@ int main(void) {
   CHECK(nv_dts_native_agora(0, 0, 500, 10, 50) == 0);
   CHECK(nv_dts_native_agora(1, 0, 20, 10, 50) == 1);
   CHECK(nv_dts_native_agora(-1, 1, 20, 10, 50) == 1);
+  CHECK(nv_dts_dv_nativo_vence(1, 0) == 1);
+  CHECK(nv_dts_dv_nativo_vence(1, 1) == 0);   // Original + EDID: passthrough integral no DV
+  CHECK(nv_dts_dv_nativo_vence(0, 1) == 1);
+  CHECK(nv_dts_dv_nativo_vence(0, 0) == 0);
+  CHECK(nv_dts_dv_nativo_estado(-1, 0, 40, 10, 50) == -1);
+  CHECK(nv_dts_dv_nativo_estado(-1, 0, 60, 10, 50) == 0);
+  CHECK(nv_dts_dv_nativo_estado(-1, 1, 40, 10, 50) == -1);
+  CHECK(nv_dts_dv_nativo_estado(-1, 1, 60, 10, 50) == 1);
+  CHECK(nv_dts_dv_nativo_estado(-1, 0, 10u, 0xfffffff0u, 50) == -1);
+  CHECK(nv_dts_dv_nativo_estado(-1, 0, 40u, 0xfffffff0u, 50) == 0);
   if (!fails) puts("dts_tv ok");
   return fails != 0;
 }

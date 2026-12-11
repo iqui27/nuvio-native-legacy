@@ -172,6 +172,7 @@ object NvPlayer {
     @JvmStatic external fun nativeIniciar()
     @JvmStatic external fun nativeLimitedStatus(): Int
     @JvmStatic external fun nativeTunneling(): Boolean
+    @JvmStatic external fun nativeStereoDownmix(): Boolean
     @JvmStatic external fun nativeBarrasPretas(): Boolean
     @JvmStatic external fun nativeAfr(): Int
     @JvmStatic external fun nativeEvento(tipo: Int, a: Int, b: Int)
@@ -696,7 +697,8 @@ object NvPlayer {
         }
     }
 
-    private class RecursosPlayer(val carga: CargaPlayer, val alvoMs: Int, val idiomaAudio: String = "") {
+    private class RecursosPlayer(val carga: CargaPlayer, val alvoMs: Int, val idiomaAudio: String,
+                                 val stereoDownmix: Boolean) {
         lateinit var p: ExoPlayer
         lateinit var origem: OrigemPlayer
         lateinit var rede: (Long) -> DataSource.Factory
@@ -1027,6 +1029,7 @@ object NvPlayer {
             if (preparoPedido == pedidosPreparo.get() && s != null && r != null && s.token == token &&
                 s.url == url && s.cab == cabecalhos && s.inicioMs == inicio && s.fracao == f &&
                 s.idiomaAudio == idiomaAudio &&
+                r.stereoDownmix == nativeStereoDownmix() &&
                 s.buffer == bufferPreset && s.cacheMb == cacheMbPedido && (!r.construido() || r.p.playerError == null) &&
                 (f == 0 || s.inicioAceito || s.fracaoPendente > 0)) {
                 preparo = null
@@ -1550,7 +1553,8 @@ object NvPlayer {
         val (minMs, maxMs, bytes) = if (preset > 0)
             Triple(50_000, 150_000, minOf(preset.toLong() shl 20, heap / 3).toInt())
         else Triple(50_000, 50_000, autoBytes)
-        val r = RecursosPlayer(CargaPlayer(minMs, maxMs, bytes, preparando), maxMs, if (preparando) idiomaAudio else "")
+        val r = RecursosPlayer(CargaPlayer(minMs, maxMs, bytes, preparando), maxMs,
+            if (preparando) idiomaAudio else "", nativeStereoDownmix())
         try {
             val live = !preparando && nativeLive()
             val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
@@ -1642,7 +1646,10 @@ object NvPlayer {
                     // Sonic needs integer PCM; float output bypasses audio processors.
                     AudioSyncSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(false)
                         .setEnableAudioTrackPlaybackParams(false)
-                        .setAudioProcessors(arrayOf(r.noite, r.proc)).build(), r.tap, { r.velocidadePcm }, { r.adotado })
+                        .setAudioProcessors(if (r.stereoDownmix)
+                            arrayOf(r.noite, stereoDownmixProcessor(), r.proc)
+                        else arrayOf(r.noite, r.proc)).build(), r.tap,
+                        { r.velocidadePcm || r.stereoDownmix }, { r.adotado })
             }.setExtensionRendererMode(if (!preparando && preferirFfmpegAudio)
                 androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
                 else androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -1679,7 +1686,7 @@ object NvPlayer {
         val seletor = if (r.idiomaAudio.isNotEmpty()) SeletorAudioPreparo(act, r.idiomaAudio)
                       else DefaultTrackSelector(act)
         seletor.parameters = seletor.parameters.buildUpon()
-            .setTunnelingEnabled(nativeTunneling()).build()
+            .setTunnelingEnabled(nativeTunneling() && !r.stereoDownmix).build()
         builder.setTrackSelector(seletor)
         r.fioPreparo?.let { builder.setPlaybackLooper(it.looper) }
         r.bandaPreparo?.let { builder.setBandwidthMeter(it) }

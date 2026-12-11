@@ -348,6 +348,33 @@ watchingDropped:
   return n;
 }
 
+static int contarListaGerada(const char *json, const char *lista) {
+  const char *p;
+  int n = 0;
+  for (p = js_array(json, NULL, lista); p && *p == '{'; p = js_prox(js_fim(p))) n++;
+  return n;
+}
+
+static int ptwIdsLista(const char *json, int serie, char ids[][24], int max) {
+  static const char *vetores[] = { "movies", "shows", "anime" };
+  static const char *chaves[]  = { "movie", "show", "anime" };
+  const char *p;
+  int n = 0, k;
+  if (!json || !ids) return 0;
+  for (k = serie ? 1 : 0; k < (serie ? 3 : 1) && n < max; k++)
+  for (p = js_array(json, NULL, vetores[k]); p && *p == '{' && n < max;
+       p = js_prox(js_fim(p))) {
+    const char *f = js_fim(p), *oi, *of;
+    CatItem d;
+    char imdb[24];
+    if (!objetoRaiz(p, f, chaves[k], &oi, &of) &&
+        (k != 2 || !objetoRaiz(p, f, "show", &oi, &of))) continue;
+    if (!lerObra(oi, of, &d, imdb, sizeof imdb)) continue;
+    snprintf(ids[n++], sizeof ids[0], "%s", imdb);
+  }
+  return n;
+}
+
 int simkl_ler_plantowatch(const char *json, int serie, CatItem *dst, int max) {
   static const char *vetores[] = { "movies", "shows", "anime" };
   static const char *chaves[]  = { "movie", "show", "anime" };
@@ -820,7 +847,7 @@ int simkl_perfil_ler(const char *settings, const char *itens,
 static void trocar(char **dst, char *novo) { free(*dst); *dst = novo; }
 
 static int pedidoPerfil(SmkPedido p);
-static char *bibAtualizada(SmkPedido pedido, int perfil, char **ativ);
+static char *bibAtualizada(SmkPedido pedido, int perfil, char **ativ, int *conferida);
 
 static char *perfilSettings;
 static char perfilSettingsQuando[48];
@@ -837,7 +864,7 @@ static int perfilDaBiblioteca(PerfilDados *d, time_t agora) {
   const char *af, *s, *sf;
   int perfil, st = 0, guardado = 0, ok;
   if (!pedido.aut[0] || (perfil = pedidoPerfil(pedido)) < 0) return -1;
-  if (!(lib = bibAtualizada(pedido, perfil, &ativ))) { free(ativ); return -1; }
+  if (!(lib = bibAtualizada(pedido, perfil, &ativ, NULL))) { free(ativ); return -1; }
   if (ativ && (af = js_fim(ativ)) && objetoRaiz(ativ, af, "settings", &s, &sf))
     js_texto_raiz_em(s, sf, "all", quando, sizeof quando);
   if (quando[0] && pedidoTravar(pedido)) {
@@ -1272,9 +1299,13 @@ static int nPlay;
 static char proxIds[SMK_PLAY_MAX][28];
 static int nProx;
 // Plan to Watch conhecido: o que a ultima leitura trouxe e o que o "+" daqui
-// pos depois dela. E so a guarda do "-" (ver simkl.h).
+// pos depois dela, com a confianca dessa prova para a guarda destrutiva.
 static char ptw[SMK_PTW_MAX][24];
+static unsigned char ptwEscrito[SMK_PTW_MAX];
 static int nPtw;
+static int ptwPronto;
+static int ptwIntegro;
+static int ptwConclusivo;
 
 // CACHE PELO /sync/activities. A doc e explicita: "For continuous sync, do NOT
 // call /sync/all-items on a timer", e ameaca suspender o client_id. A regra
@@ -1311,6 +1342,9 @@ void simkl_esquecer(void) {
   listaFioVivo = 0;
   __atomic_store_n(&listaEstado, SMK_OP_NENHUMA, __ATOMIC_RELEASE);
   nPlay = nProx = nPtw = 0;
+  ptwPronto = 0;
+  memset(ptwEscrito, 0, sizeof ptwEscrito);
+  ptwIntegro = ptwConclusivo = 0;
   memset(vistosCache, 0, sizeof vistosCache);
   __atomic_add_fetch(&vistosRev, 1, __ATOMIC_RELEASE);
   assCw = 0;
@@ -1610,11 +1644,13 @@ static int textoItem(SmkTexto *t, const char *ini, const char *fim) {
 
 // One status list of the library, as /sync/all-items/<lista>/<estado> answers
 // it: {"<lista>":[the items with that status]}. NULL without a library.
-static char *bibLista(const char *corpo, const char *lista, const char *estado) {
+static char *bibListaEx(const char *corpo, const char *lista, const char *estado,
+                        int *completo) {
   SmkTexto t = {0};
-  const char *ini = corpo, *fim, *p;
-  int itens = 0, ok;
+  const char *ini = corpo, *fim, *p = NULL;
+  int itens = 0, ok, inteiro = 1;
   char cab[32], st[24];
+  if (completo) *completo = 0;
   if (!corpo) return NULL;
   while ((unsigned char)*ini <= ' ') ini++;
   fim = js_fim(ini);
@@ -1622,21 +1658,33 @@ static char *bibLista(const char *corpo, const char *lista, const char *estado) 
   ok = textoPor(&t, cab, strlen(cab));
   const char *v, *vf;
   if (ok && valorRaiz(ini, fim, lista, &v, &vf) && *v == '[') {
+    if (vf <= v || vf[-1] != ']') inteiro = 0;
     for (p = v + 1; ok && p < vf; ) {
       while (p < vf && ((unsigned char)*p <= ' ' || *p == ',')) p++;
-      if (p >= vf || *p != '{') break;
+      if (p >= vf || *p == ']') break;
+      if (*p != '{') { inteiro = 0; break; }
       const char *f = js_fim(p);
-      if (!f || f > vf) break;
+      if (!f || f > vf || f <= p || f[-1] != '}') { inteiro = 0; break; }
       st[0] = 0;
       js_texto_raiz_em(p, f, "status", st, sizeof st);
       if (!strcmp(st, estado))
         ok = (!itens++ || textoPor(&t, ",", 1)) && textoItem(&t, p, f);
       p = f;
     }
-  }
+    if (p && p < vf) {
+      const char *q = p;
+      while (q < vf && ((unsigned char)*q <= ' ' || *q == ',')) q++;
+      if (q < vf && *q != ']') inteiro = 0;
+    }
+  } else inteiro = 0;
   if (ok) ok = textoPor(&t, "]}", 2);
   if (!ok) { free(t.p); return NULL; }
+  if (completo) *completo = inteiro;
   return t.p;
+}
+
+static char *bibLista(const char *corpo, const char *lista, const char *estado) {
+  return bibListaEx(corpo, lista, estado, NULL);
 }
 
 // A copy of the library of this session, or NULL.
@@ -2278,6 +2326,12 @@ void simkl_biblioteca_iniciar(void) {
 #define SMK_BIB_FRESCA 900
 #endif
 
+static int bibConferidaAtual(SmkPedido p) {   // under trava
+  time_t agora = time(NULL);
+  return bibDoPedido(p) && bibConferida && agora >= bibConferida &&
+         agora - bibConferida <= SMK_BIB_FRESCA;
+}
+
 static int bibFresca(SmkPedido p) {   // under trava
   time_t agora = time(NULL);
   return bibDoPedido(p) && bibConferida && agora >= bibConferida &&
@@ -2286,11 +2340,12 @@ static int bibFresca(SmkPedido p) {   // under trava
 }
 
 // The library and the activities it reflects (copies; either may be NULL).
-static char *bibAtualizada(SmkPedido pedido, int perfil, char **ativ) {
+static char *bibAtualizada(SmkPedido pedido, int perfil, char **ativ, int *conferida) {
   struct timespec ate;
   char *copia = NULL;
   int fresca;
   if (ativ) *ativ = NULL;
+  if (conferida) *conferida = 0;
   pthread_mutex_lock(&trava);
   fresca = bibFresca(pedido);
   pthread_mutex_unlock(&trava);
@@ -2304,6 +2359,7 @@ static char *bibAtualizada(SmkPedido pedido, int perfil, char **ativ) {
   if (bibDoPedido(pedido)) {
     copia = strdup(bibCorpo);
     if (ativ && bibAtiv) *ativ = strdup(bibAtiv);
+    if (conferida) *conferida = copia != NULL && bibConferidaAtual(pedido);
   }
   pthread_mutex_unlock(&trava);
   return copia;
@@ -2314,7 +2370,7 @@ char *simkl_lista_corpo(const char *tipo, const char *estado) {
   char *lib, *r;
   int perfil;
   if (!tipo || !estado || !pedido.aut[0] || (perfil = pedidoPerfil(pedido)) < 0) return NULL;
-  lib = bibAtualizada(pedido, perfil, NULL);
+  lib = bibAtualizada(pedido, perfil, NULL, NULL);
   r = bibLista(lib, tipo, estado);
   free(lib);
   return r;
@@ -2352,7 +2408,7 @@ int simkl_continuar(CatItem *saida, int max) {
   // The lists come from the library (status watching); only playback is not
   // in it. Playback is asked again when its own timestamps move
   // (assinarPlayback) or after a write from this app.
-  lib = bibAtualizada(pedido, perfil, &ativ);
+  lib = bibAtualizada(pedido, perfil, &ativ, NULL);
   h = assinarPlayback(ativ);
   // A write from this app asks again whatever the timestamps say.
   if (!__atomic_exchange_n(&playSujo, 0, __ATOMIC_ACQ_REL) && pedidoTravar(pedido)) {
@@ -2452,18 +2508,25 @@ int simkl_continuar(CatItem *saida, int max) {
 int simkl_plantowatch(CatItem *saida, int max) {
   char *cF, *cS, *cA, *lib;
   int n = 0, nA, i, j, perfil;
+  int conferida = 0, completoF = 0, completoS = 0, completoA = 0, cortado = 0;
   SmkPedido pedido = pedidoCapturar();
   if (!saida || max <= 0 || !pedido.aut[0]) return 0;
   if ((perfil = pedidoPerfil(pedido)) < 0) return 0;
-  lib = bibAtualizada(pedido, perfil, NULL);
-  cF = bibLista(lib, "movies", "plantowatch");
-  cS = bibLista(lib, "shows", "plantowatch");
+  lib = bibAtualizada(pedido, perfil, NULL, &conferida);
+  cF = bibListaEx(lib, "movies", "plantowatch", &completoF);
+  cS = bibListaEx(lib, "shows", "plantowatch", &completoS);
   // Anime e o terceiro tipo do Simkl: vai para o lado das series.
-  cA = bibLista(lib, "anime", "plantowatch");
+  cA = bibListaEx(lib, "anime", "plantowatch", &completoA);
   free(lib);
   if (!cF || !cS || !cA) {
     free(cF); free(cS); free(cA);
     return -1;
+  }
+  {
+    int totF = contarListaGerada(cF, "movies");
+    int totS = contarListaGerada(cS, "shows");
+    int totA = contarListaGerada(cA, "anime");
+    if (totF + totS + totA > SMK_PTW_MAX) cortado = 1;
   }
   n = simkl_ler_plantowatch(cF, 0, saida, max);
   n += simkl_ler_plantowatch(cS, 1, saida + n, max - n);
@@ -2474,15 +2537,60 @@ int simkl_plantowatch(CatItem *saida, int max) {
     if (j < n) memmove(saida + i, saida + i + 1, sizeof saida[0] * (size_t)(n + nA - i - 1)), nA--, i--;
   }
   n += nA;
-  if (cF && cS && cA && pedidoTravar(pedido)) {
-    nPtw = 0;
-    for (i = 0; i < n && nPtw < SMK_PTW_MAX; i++)
-      snprintf(ptw[nPtw++], sizeof ptw[0], "%s", saida[i].imdb);
-    pedidoDestravar();
+  {
+    char ids[SMK_PTW_MAX][24] = {0};
+    int nIds = ptwIdsLista(cF, 0, ids, SMK_PTW_MAX);
+    int nAIds;
+    nIds += ptwIdsLista(cS, 1, ids + nIds, SMK_PTW_MAX - nIds);
+    nAIds = ptwIdsLista(cA, 1, ids + nIds, SMK_PTW_MAX - nIds);
+    for (i = nIds; i < nIds + nAIds; i++) {
+      for (j = 0; j < nIds; j++) if (!strcmp(ids[j], ids[i])) break;
+      if (j < nIds) memmove(ids[i], ids[i + 1], sizeof ids[0] * (size_t)(nIds + nAIds - i - 1)), nAIds--, i--;
+    }
+    nIds += nAIds;
+    if (pedidoTravar(pedido)) {
+      nPtw = 0;
+      memset(ptwEscrito, 0, sizeof ptwEscrito);
+      for (i = 0; i < nIds && nPtw < SMK_PTW_MAX; i++)
+        memcpy(ptw[nPtw++], ids[i], sizeof ptw[0]);
+      ptwPronto = 1;
+      ptwIntegro = conferida && completoF && completoS && completoA;
+      ptwConclusivo = ptwIntegro && !cortado;
+      pedidoDestravar();
+    }
   }
   free(cF); free(cS); free(cA);
   printf("[simkl] plantowatch: %d\n", n); fflush(stdout);
   return pedidoAtual(pedido) ? n : 0;
+}
+
+int simkl_plantowatch_pronto(void) {
+  int r;
+  pthread_mutex_lock(&trava);
+  r = ptwPronto;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int simkl_plantowatch_conclusivo(void) {
+  int r;
+  pthread_mutex_lock(&trava);
+  r = ptwPronto && ptwConclusivo;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int simkl_plantowatch_remocao_provada(const char *imdb) {
+  int i, sim = 0;
+  size_t L;
+  if (!imdb || !imdb[0]) return 0;
+  L = strcspn(imdb, ":");
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < nPtw && !sim; i++)
+    sim = strlen(ptw[i]) == L && !strncmp(ptw[i], imdb, L) &&
+          (ptwIntegro || ptwEscrito[i]);
+  pthread_mutex_unlock(&trava);
+  return sim;
 }
 
 int simkl_na_plantowatch(const char *imdb) {
@@ -2503,8 +2611,15 @@ typedef struct { char id[24], tipo[8]; int adicionar; SmkPedido pedido; } SmkLis
 static void ptwMarcar(const char *id, int dentro) { // caller owns pedidoTravar
   int i;
   for (i = 0; i < nPtw; i++) if (!strcmp(ptw[i], id)) break;
-  if (dentro && i == nPtw && nPtw < SMK_PTW_MAX) snprintf(ptw[nPtw++], sizeof ptw[0], "%s", id);
-  if (!dentro && i < nPtw) { memmove(ptw[i], ptw[i + 1], sizeof ptw[0] * (size_t)(nPtw - i - 1)); nPtw--; }
+  if (dentro && i == nPtw && nPtw < SMK_PTW_MAX) {
+    snprintf(ptw[nPtw], sizeof ptw[0], "%s", id);
+    ptwEscrito[nPtw++] = 1;
+  } else if (dentro && i < nPtw) ptwEscrito[i] = 1;
+  if (!dentro && i < nPtw) {
+    memmove(ptw[i], ptw[i + 1], sizeof ptw[0] * (size_t)(nPtw - i - 1));
+    memmove(ptwEscrito + i, ptwEscrito + i + 1, sizeof ptwEscrito[0] * (size_t)(nPtw - i - 1));
+    nPtw--;
+  }
 }
 static void *fioLista(void *u) {
   SmkLista *a = u; char corpo[200], *r; int st = 0, ok;
@@ -2531,10 +2646,14 @@ int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar) {
     free(a); return 0;
   }
   if (!pedidoTravar(a->pedido)) { free(a); return 0; }
-  int dentro = 0; size_t k = strcspn(imdb, ":");
-  for (int i = 0; i < nPtw && !dentro; i++) dentro = strlen(ptw[i]) == k && !strncmp(ptw[i], imdb, k);
-  if ((!adicionar && !dentro) || (listaFioVivo && listaSessao == a->pedido.sessao)) {
-    if (!adicionar && !dentro) __atomic_store_n(&listaEstado, SMK_OP_FALHA, __ATOMIC_RELEASE);
+  int dentro = 0, escrito = 0; size_t k = strcspn(imdb, ":");
+  for (int i = 0; i < nPtw && !dentro; i++) {
+    dentro = strlen(ptw[i]) == k && !strncmp(ptw[i], imdb, k);
+    if (dentro) escrito = ptwEscrito[i];
+  }
+  if ((!adicionar && (!dentro || (!ptwIntegro && !escrito))) ||
+      (listaFioVivo && listaSessao == a->pedido.sessao)) {
+    if (!adicionar) __atomic_store_n(&listaEstado, SMK_OP_FALHA, __ATOMIC_RELEASE);
     pedidoDestravar(); free(a); return 0;
   }
   if (k >= sizeof a->id) k = sizeof a->id - 1;
@@ -2574,6 +2693,16 @@ int simkl_avaliar(const char *imdb, const char *tipo, int nota) {
   pthread_detach(t); return 1;
 }
 int simkl_lista_estado(void) { return __atomic_load_n(&listaEstado, __ATOMIC_ACQUIRE); }
+
+// A resposta documentada de /sync/add-to-list separa apenas resolvedores em
+// `added` e `not_found`; ela nao distingue "criou agora" de "ja estava na
+// mesma lista". Como essa ambiguidade nao prova autoria, o Simkl nao autoriza
+// um Desfazer destrutivo por esta via ate existir um campo explicito do
+// provedor. HTTP 2xx e presenca posterior tambem nao provam nada.
+int simkl_lista_criou(const char *imdb, const char *tipo) {
+  (void)imdb; (void)tipo;
+  return 0;
+}
 
 // POST do historico, SINCRONO (quem chama ja esta num fio: visto.c). 2xx
 // sozinho nao prova nada: a doc manda olhar `not_found`, que volta com os

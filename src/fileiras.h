@@ -481,6 +481,8 @@ const char *fil_linha_tipo_rotulo(int i);
 // Grava a forma da fileira. 0 quando a chave nao e conhecida, e fixa, ou o
 // tipo nao vale para ela.
 int  fil_definir_tipo(const char *chave, int t);
+int  fil_tamanho(const char *chave);
+void fil_previa_estilo(const char *chave, int tipo, int tamanho, int salvar);
 // Server content: 0 preserves server order, 1 sorts titles; watched hiding is opt-in.
 int fil_definir_servidor(const char *chave, int ordem, int ocultarVistos);
 int fil_servidor_ordem(const char *chave);

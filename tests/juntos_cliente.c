@@ -23,6 +23,10 @@ int stream_automatico_excluida(int i) { return excluded[i]; }
 void stream_preferir(int i) { preferred = i; }
 double video_pos_amostra(Uint64 *t) { *t = 4294967400ULL; return 12.5; }
 void video_taxa_sync(int r) { rate = r; }
+int diario_definir_flags(int perfil, const char *id, int t, int e, long long quando, unsigned ligar, unsigned desligar) {
+  (void)perfil; (void)id; (void)t; (void)e; (void)quando; (void)ligar; (void)desligar;
+  return 0;
+}
 
 int main(void) {
   double stamp;

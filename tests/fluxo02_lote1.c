@@ -405,7 +405,7 @@ static void markEstrutura(void) {
   { char *a = strstr(s, "static int gravarLote("), *b = a ? strstr(a, "static int aplicarVisto(") : NULL;
     char *c = strstr(s, "int episodios_marcar_episodio_id("), *d = c ? strstr(c, "\n}\n") : NULL;
     int limpo = a && b;
-    if (limpo) { char k = *b; *b = 0; limpo = !strstr(a, "cat_item(") && !strstr(a, "vmIdx") && !strstr(a, "cat_copiar"); *b = k; }
+    if (limpo) { char k = *b; *b = 0; limpo = !strstr(a, "cat_item(") && !strstr(a, "vmIdx") && !strstr(a, "cat_copiar_item("); *b = k; }
     CONF(limpo, "gravarLote nao le slot (sem cat_item/vmIdx): so o id/tipo/T/E recebidos");
     limpo = c && d;
     if (limpo) { char k = *d; *d = 0; limpo = !strstr(c, "cat_item(") && strstr(c, "gravarLote(id, tp,"); *d = k; }

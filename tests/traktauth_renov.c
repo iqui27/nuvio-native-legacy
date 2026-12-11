@@ -24,6 +24,8 @@
 static char arquivoTrakt[512];
 static char definidoToken[300];
 static int  nDefinir, nRepetir, nPostar, recusadaFake, ativoFake;
+static int  nMigracoesMock, migracaoAntesDeDefinir;
+static char migracaoAntiga[300], migracaoNova[300];
 static int  postarStatus = 200;
 static char postarCorpo[400];
 
@@ -71,6 +73,15 @@ int  sync_empurrar_credencial(const char *p, const char *j) {
   (void)p; (void)j; return 0;
 }
 void desc_repetir(void)         { nRepetir++; }
+int ilhasalvar_remoto_reassinar_renovacao(int perfil, int destino,
+                                           const char *antiga, const char *nova) {
+  (void)perfil; (void)destino;
+  nMigracoesMock++;
+  if (!nDefinir) migracaoAntesDeDefinir++;
+  snprintf(migracaoAntiga, sizeof migracaoAntiga, "%s", antiga ? antiga : "");
+  snprintf(migracaoNova, sizeof migracaoNova, "%s", nova ? nova : "");
+  return 1;
+}
 const char *i18n(const char *s) { return s; }
 const char *idioma_mes_data(int mes, const char *nomePt) { (void)mes; return nomePt; }
 
@@ -86,6 +97,8 @@ static void zera(void) {
   arquivoTrakt[0] = 0;
   definidoToken[0] = 0;
   nDefinir = nRepetir = nPostar = 0;
+  nMigracoesMock = migracaoAntesDeDefinir = 0;
+  migracaoAntiga[0] = migracaoNova[0] = 0;
   recusadaFake = ativoFake = 0;
   postarStatus = 200;
   snprintf(postarCorpo, sizeof postarCorpo,
@@ -120,6 +133,8 @@ int main(void) {
   assert(nPostar == 1);                        // refresh saiu sem esperar o 401
   rodaAte(definiu, 3000);
   assert(nDefinir == 1 && !strcmp(definidoToken, "NOVO"));
+  assert(nMigracoesMock == 1 && migracaoAntesDeDefinir == 1);
+  assert(!strcmp(migracaoAntiga, "MORTO") && !strcmp(migracaoNova, "NOVO"));
   assert(nRepetir == 1);                       // home remontada com Trakt vivo
   assert(traktauth_estado() == TRA_LIGADO);
   printf("ok  token vencido: renova no primeiro passo, sem definir o morto\n");
