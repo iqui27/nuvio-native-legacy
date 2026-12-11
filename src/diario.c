@@ -1631,6 +1631,28 @@ static int pendMesmaChave(const DiarioEntrada *a, const DiarioEntrada *b, long l
          a->episodio == b->episodio && !strcmp(a->id, b->id);
 }
 
+// O provedor avalia o titulo/episodio, nao a ocorrencia. Na mesma gravacao
+// da nova intencao, retire so os reenvios superados para o mesmo vinculo.
+static void provSubstituirPendencias(DiarioEntrada *v, int n, int nova, unsigned destinos) {
+  const DiarioEntrada *x = &v[nova];
+  if (!destinos) return;
+  int ep = x->tipo == DIARIO_SERIE && x->episodio > 0;
+  for (int i = 0; i < n; i++) {
+    DiarioEntrada *y = &v[i];
+    unsigned bits = y->provPend & destinos;
+    if (i == nova || !bits || y->tipo != x->tipo || strcmp(y->id, x->id) ||
+        ep != (y->tipo == DIARIO_SERIE && y->episodio > 0) ||
+        (ep && (y->temporada != x->temporada || y->episodio != x->episodio))) continue;
+    for (int dest = 0; dest < DIARIO_PROV_N; dest++) {
+      unsigned bit = 1u << dest;
+      if ((bits & bit) && !strcmp(y->provVinculo[dest], x->provVinculo[dest])) {
+        y->provPend &= ~bit;
+        y->flags &= ~J_CONFIRMA(dest);
+      }
+    }
+  }
+}
+
 static int pendAdicionarSemTrava(int p, const DiarioEntrada *e, long long movidaDe,
                                  int substituiNota) {
   DiarioEntrada *v = NULL, x;
@@ -1694,6 +1716,7 @@ static int pendAdicionarSemTrava(int p, const DiarioEntrada *e, long long movida
     v = nv;
     v[n++] = x;
   }
+  if (substituiNota) provSubstituirPendencias(v, n, i, x.provPend);
   if (pendGravarArquivo(p, v, n)) {
     pendAtualizarContagem(p, v, n);
     pendDepois[p] = agora() + DIARIO_PEND_RETRY_S;
@@ -2687,6 +2710,7 @@ int diario_provedor_confirmar(int destino, int perfil, unsigned dono,
   ed.provPend |= bit;
   memcpy(ed.provVinculo[destino], atual, sizeof atual);
   v[i] = ed;
+  provSubstituirPendencias(v, n, i, bit);
   if (!pendGravarArquivo(p, v, n)) goto fim;
   pendAtualizarContagem(p, v, n);
   pendDepois[p] = agora() + DIARIO_PEND_RETRY_S;

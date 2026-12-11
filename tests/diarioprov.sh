@@ -93,7 +93,7 @@ for caso in J K L; do
   for fase in 1 2; do PROV_DIR="$RUN/$caso" "$out" "$caso$fase"; done
 done
 CAP="$RUN/J/dados/captura.txt"
-test "$(wc -l < "$CAP")" = 2
+test "$(wc -l < "$CAP")" -eq 2
 for dest in 0 1; do
   test "$(grep -c "ENVIO d$dest p1 tt6601:0:0 nota=8 rev=1 " "$CAP")" = 1
 done
@@ -105,5 +105,23 @@ RUN_M="$(mktemp -d "${TMPDIR:-/tmp}/dprov-m.XXXXXX")"
 PROV_DIR="$RUN_M" "$out" M
 rm -rf "$RUN_M"
 echo 'cenario M (recibo concluido nao rele journal periodicamente, mantem idempotencia e limpeza): OK'
+
+falhou=0
+for fase1 in N1 N1-explicita; do
+  mkdir "$RUN/$fase1"
+  PROV_DIR="$RUN/$fase1" "$out" "$fase1"
+  PROV_DIR="$RUN/$fase1" "$out" N2
+  CAP="$RUN/$fase1/dados/captura.txt"
+  nota=$(awk '/ENVIO d0 .*tt6601:0:0 nota=/{sub("nota=", "", $5); ultima=$5} END{print ultima}' "$CAP")
+  echo "$fase1: nota final no destino 0 apos reinicio: $nota (esperada: 8)"
+  if test "$nota" != 8 || grep -q 'ENVIO d0 .*tt6601:0:0 nota=5' "$CAP"; then
+    echo "FALHOU-$fase1: reenvio antigo sobrescreveu a nota nova"
+    falhou=1
+  fi
+  grep -q 'ENVIO d1 .*tt6601:0:0 nota=5' "$CAP"
+  test "$(grep -c 'ENVIO d1 ' "$CAP")" -eq 1
+done
+test "$falhou" = 0
+echo 'cenario N (nota nova sincronizada vence reenvio antigo; preserva o outro destino): OK'
 
 echo "tests/diarioprov: OK"

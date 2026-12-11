@@ -547,5 +547,50 @@ int main(int argc, char **argv) {
     assert(!lerJournal());
     return 0;
   }
+  if (!strcmp(argv[1], "N1") || !strcmp(argv[1], "N1-explicita")) {
+    DiarioEntrada antiga, nova;
+    char vinculo[DIARIO_PROV_VINCULO_TAM];
+    extern long long diario_relogio_teste;
+    diario_relogio_teste = 1800000000LL;
+    semear();
+    assert(diario_entrada(0, 0, &nova));
+    nova.quando += 86400;
+    assert(diario_adicionar(0, &nova) == 1);
+    assert(diario_definir_nota_local(0, "tt6601", 0, 0, 1790400000LL, 5));
+    assert(diario_entrada(0, 0, &antiga) && antiga.nota10 == 5);
+    gRecusar = 3;  // A nota antiga fica no journal, sem chegar aos provedores.
+    for (int dest = 0; dest < 2; dest++) {
+      assert(cbVinculo(dest, 1, vinculo));
+      assert(diario_provedor_confirmar(dest, 1, diario_dono_geracao(), &antiga, vinculo) == 1);
+    }
+    assert(!lerCaptura());
+    gRecusar = 0;
+    gAtivo1 = 0;  // O destino 1 nao recebe a nota nova: sua pendencia continua valida.
+    if (!strcmp(argv[1], "N1-explicita")) {
+      assert(diario_definir_nota_local(0, nova.id, 0, 0, nova.quando, 8));
+      assert(diario_entrada(0, 1, &nova) && nova.nota10 == 8);
+      assert(cbVinculo(0, 1, vinculo));
+      assert(diario_provedor_confirmar(0, 1, diario_dono_geracao(), &nova, vinculo) == 1);
+    } else {
+      assert(diario_definir_nota(0, nova.id, 0, 0, nova.quando, 8));
+    }
+    char *cap = lerCaptura();
+    assert(cap && strstr(cap, "ENVIO d0 p1 tt6601:0:0 nota=8 rev="));
+    unsigned long long rev = strtoull(strstr(cap, "rev=") + 4, NULL, 10);
+    free(cap);
+    concluirComHex(0, 1, rev);
+    diario_gravar_agora();
+    return 0;
+  }
+  if (!strcmp(argv[1], "N2")) {
+    DiarioEntrada e;
+    extern long long diario_relogio_teste;
+    diario_relogio_teste = 1800001000LL;
+    assert(diario_n(0) == 2);
+    passo(1);
+    assert(diario_entrada(0, 0, &e) && e.nota10 == 5);
+    assert(diario_entrada(0, 1, &e) && e.nota10 == 8);
+    return 0;
+  }
   return 9;
 }
