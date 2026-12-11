@@ -33,6 +33,10 @@ export NUVIO_DIARIO_RESTART_DADOS="$tmp/nova"
 NUVIO_FALHAR_LEITURA=1 "$out" nova-incerta
 "$out" nova-replay
 "$out" nova-disco
+mkdir "$tmp/transitoria"
+export NUVIO_DIARIO_RESTART_DADOS="$tmp/transitoria"
+"$out" nova-crash
+"$out" nova-leitura-transitoria
 mkdir "$tmp/remota" "$tmp/local"
 export NUVIO_DIARIO_RESTART_DADOS="$tmp/remota"
 "$out" nova-crash

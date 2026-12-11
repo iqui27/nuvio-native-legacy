@@ -14,7 +14,9 @@
 #include <string.h>
 #include <unistd.h>
 
-static int falhas;
+static int falhas, falharLeituraJournal, leiturasComErro;
+extern long long diario_relogio_teste;
+int diario_nuvem_lote(int perfil, DiarioEntrada *v, int max);
 static void confere(const char *o_que, int obtido, int esperado) {
   int ok = obtido == esperado;
   printf("  %-62s %s (%d/%d)\n", o_que, ok ? "ok" : "FALHOU", obtido, esperado);
@@ -53,6 +55,10 @@ char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado) {
   char c[512], *b; FILE *f; long n;
   if (tam) *tam = 0;
   if (estado) *estado = DADOS_LER_ERRO;
+  if (falharLeituraJournal && !strncmp(nome, "diario-pend-u", 13)) {
+    leiturasComErro++;
+    return NULL;
+  }
   if (getenv("NUVIO_FALHAR_LEITURA") && !strncmp(nome, "diario-u", 8)) return NULL;
   caminho(nome, c);
   f = fopen(c, "rb");
@@ -240,6 +246,31 @@ int main(int argc, char **argv) {
     confere("journal em disco antes da queda", arqComPrefixo("diario-pend-u"), 1);
     fflush(NULL);
     _exit(falhas ? 1 : 0);
+  }
+
+  if (!strcmp(fase, "nova-leitura-transitoria")) {
+    DiarioEntrada lote[1] = {0};
+    diario_relogio_teste = 1790200100LL;
+    diario_iniciar();
+    diario_dono("pend-restart-owner");
+    diario_nuvem_definir_local(1, DIARIO_NUVEM_SIM);
+    confere("sem envio pendente antes do replay", diario_nuvem_lote(1, lote, 1), 0);
+    falharLeituraJournal = 1;
+    diario_passo();
+    diario_passo();
+    confere("falha de leitura sem retentar a cada quadro", leiturasComErro, 1);
+    confere("journal preservado durante a falha", arqComPrefixo("diario-pend-u"), 1);
+    confere("nenhum envio com o journal ilegivel", diario_nuvem_lote(1, lote, 1), 0);
+    falharLeituraJournal = 0;
+    diario_relogio_teste += 2;
+    diario_passo();  // Mesmo processo e dono, sem recarregar a loja.
+    confere("lote de sincronizacao volta apos a leitura se recuperar",
+            diario_nuvem_lote(1, lote, 1), 1);
+    confere("lote recuperado conserva titulo, data e nota",
+            !strcmp(lote[0].id, "tt880001") && lote[0].quando == 1790200000LL &&
+            lote[0].nota10 == 8, 1);
+    diario_gravar_agora();
+    return falhas ? 1 : 0;
   }
 
   if (!strcmp(fase, "nova-replay") || !strcmp(fase, "nova-disco")) {

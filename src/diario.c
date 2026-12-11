@@ -1107,10 +1107,10 @@ static void lerDel(int p, Loja *L) {
 #define J_CONFIRMA(dest) (1u << (9 + (dest)))
 #define J_MASCARA (J_EDICAO | J_MOVIDA | J_EXATA | J_ENTREGAR | J_RESTAURA | J_CONFIRMACAO)
 
-static int pendLido[NPERFIS];      // o arquivo do journal ja foi inspecionado
+static int pendLido[NPERFIS];      // a contagem do journal esta valida
 static int pendN[NPERFIS];         // entradas com envio ou gravacao pendente
 static int pendArqN[NPERFIS];      // total de entradas no journal (inclui recibos)
-static int pendRuim[NPERFIS];      // arquivo incerto/corrompido: preservar sem tocar
+static int pendRuim[NPERFIS];      // conteudo invalido: preservar sem tocar
 static long long pendDepois[NPERFIS];
 
 static int pendEntradaAtiva(const DiarioEntrada *e) {
@@ -1143,6 +1143,7 @@ static int acharEntExata(Loja *L, const char *id, int t, int e, long long quando
 }
 
 // --- intencoes de envio a provedores (contrato em diario.h) ----------------
+enum { PEND_LER_INVALIDO = -1, PEND_LER_RETENTAR = -2 };
 static int pendLerArquivoDono(int p, DiarioEntrada **out, const char *hexArq, const char *hexTxt);
 static int pendGravarArquivoDono(int p, const DiarioEntrada *v, int n, const char *hexArq, const char *hexTxt);
 // Leitura de journal de OUTRO dono (conclusao tardia apos troca de conta):
@@ -1151,7 +1152,13 @@ static int pendGravarArquivoDono(int p, const DiarioEntrada *v, int n, const cha
 // regravacao preservar o cabecalho original byte a byte.
 static int pendLerArquivoNeutro(int p, DiarioEntrada **out, const char *hexArq, char *hexTxtOut);
 static int pendLerArquivo(int p, DiarioEntrada **out) {
-  return pendLerArquivoDono(p, out, donoArquivoHex, donoTextoHex);
+  int n = pendLerArquivoDono(p, out, donoArquivoHex, donoTextoHex);
+  if (n < 0) {
+    pendLido[p] = 0;
+    if (n == PEND_LER_INVALIDO) pendRuim[p] = 1;
+    else pendDepois[p] = agora() + DIARIO_PEND_RETRY_S;
+  }
+  return n;
 }
 static int pendGravarArquivo(int p, const DiarioEntrada *v, int n) {
   return pendGravarArquivoDono(p, v, n, donoArquivoHex, donoTextoHex);
@@ -1205,7 +1212,7 @@ static int provLimparBitsSemTrava(int p, int destino, unsigned long long rev, in
   if (pendRuim[p]) return 0;           // ilegivel = desconhecido: nunca finge sucesso
   if (pendLido[p] && !pendN[p]) return 1;
   n = pendLerArquivo(p, &v);
-  if (n < 0) { pendRuim[p] = 1; pendLido[p] = 1; return 0; }
+  if (n < 0) return 0;
   pendAtualizarContagem(p, v, n);
   for (i = 0; i < n; i++) {
     if (!(v[i].provPend & (1u << destino))) continue;
@@ -1306,7 +1313,7 @@ static int revogPurgarSemTrava(int p, int destino, unsigned long long marca) {
   if (pendRuim[p]) return 0;           // ilegivel: desconhecido — retenta depois
   if (pendLido[p] && !pendArqN[p]) return 1;
   n = pendLerArquivo(p, &v);
-  if (n < 0) { pendRuim[p] = 1; pendLido[p] = 1; return 0; }
+  if (n < 0) return 0;
   pendAtualizarContagem(p, v, n);
   for (i = 0; i < n; i++)
     if (((v[i].provPend & (1u << destino)) || (v[i].flags & J_CONFIRMA(destino))) &&
@@ -1464,8 +1471,8 @@ static unsigned long long revEdicaoProxima(int p) {
 // cada pendencia e uma intencao da pessoa que ja foi recusada na cara dela,
 // e descartar a N-esima seria perda silenciosa do mesmo jeito. Devolve n>=0
 // (valido ou inexistente; *out e malloc do chamador, NULL quando vazio) ou
-// -1 quando o conteudo nao prova dono/integridade: nesse caso ele fica
-// intocado e nem replay nem regravacao acontecem, como nas particoes.
+// um erro negativo (temporario ou conteudo invalido). Em ambos os casos
+// o arquivo fica intocado.
 static int pendLerArquivoDono(int p, DiarioEntrada **out, const char *hexArq, const char *hexTxt) {
   char nome[128], *b, *s;
   size_t tam = 0;
@@ -1475,19 +1482,19 @@ static int pendLerArquivoDono(int p, DiarioEntrada **out, const char *hexArq, co
   *out = NULL;
   pendNomeArquivo(p, hexArq, nome, sizeof nome);
   b = dados_ler_bytes(nome, &tam, &est);
-  if (!b) return est == DADOS_LER_ERRO ? -1 : 0;
-  if (!donoDoArquivo(b, hexTxt) || memchr(b, 0, tam)) { free(b); return -1; }
+  if (!b) return est == DADOS_LER_AUSENTE ? 0 : PEND_LER_RETENTAR;
+  if (!donoDoArquivo(b, hexTxt) || memchr(b, 0, tam)) { free(b); return PEND_LER_INVALIDO; }
   s = strchr(b, '\n');
   s = s ? s + 1 : NULL;
   for (; s && *s;) {
     char *nl = strchr(s, '\n');
-    if (!nl) { free(b); free(v); return -1; }   // linha final truncada: arquivo incerto
+    if (!nl) { free(b); free(v); return PEND_LER_INVALIDO; }   // linha final truncada
     *nl = 0;
     if (n == cap) {
       DiarioEntrada *nv;
       cap = cap ? cap * 2 : 16;
       nv = realloc(v, sizeof(DiarioEntrada) * (size_t)cap);
-      if (!nv) { free(b); free(v); return -1; }  // sem memoria: nao inventa conteudo
+      if (!nv) { free(b); free(v); return PEND_LER_RETENTAR; }
       v = nv;
     }
     {
@@ -1504,7 +1511,7 @@ static int pendLerArquivoDono(int p, DiarioEntrada **out, const char *hexArq, co
         errno = 0;
         movidaDe = strtoll(d, &fimD, 10);
         if (errno || *d < '1' || *d > '9' || (tabR ? fimD != tabR : *fimD)) {
-          free(b); free(v); return -1;
+          free(b); free(v); return PEND_LER_INVALIDO;
         }
         *tabD = 0;
       }
@@ -1524,7 +1531,7 @@ static int pendLerArquivoDono(int p, DiarioEntrada **out, const char *hexArq, co
           }
         }
       }
-      if (!diario_ler_linha(s, &v[n])) { free(b); free(v); return -1; }
+      if (!diario_ler_linha(s, &v[n])) { free(b); free(v); return PEND_LER_INVALIDO; }
       v[n].movidaDe = movidaDe;
       v[n].revEd = rev;
       unsigned comVinculo = prov | ((v[n].flags & J_CONFIRMACAO) >> 9);
@@ -1630,11 +1637,7 @@ static int pendAdicionarSemTrava(int p, const DiarioEntrada *e, long long movida
   int n, i;
   if (!donoValido || pendRuim[p] || !e) return 0;
   n = pendLerArquivo(p, &v);
-  if (n < 0) {
-    pendRuim[p] = 1;
-    pendLido[p] = 1;
-    return 0;
-  }
+  if (n < 0) return 0;
   pendAtualizarContagem(p, v, n);
   x = *e;
   pendNormalizar(&x);
@@ -1718,11 +1721,7 @@ static int pendCancelarSemTrava(int p, const char *id, int t, int e, long long q
   if (!id || !id[0]) return 0;
   if (pendLido[p] && !pendArqN[p]) return 0;
   n = pendLerArquivo(p, &v);
-  if (n < 0) {
-    pendRuim[p] = 1;
-    pendLido[p] = 1;
-    return -1;
-  }
+  if (n < 0) return -1;
   pendAtualizarContagem(p, v, n);
   for (i = 0; i < n; i++) {
     int mata = 0;
@@ -1840,14 +1839,9 @@ static void pendTentarSemTrava(int p) {
   int n, i, w = 0;
   if (!donoValido || pendRuim[p] || !L->carregado) return;
   revogRetentarSemTrava(p);
-  if (pendLido[p] && !pendN[p]) return;
-  if (pendLido[p] && pendN[p] && agora() < pendDepois[p]) return;
+  if (pendRuim[p] || agora() < pendDepois[p] || (pendLido[p] && !pendN[p])) return;
   n = pendLerArquivo(p, &v);
-  if (n < 0) {
-    pendRuim[p] = 1;
-    pendLido[p] = 1;
-    return;
-  }
+  if (n < 0) return;
   pendAtualizarContagem(p, v, n);
   if (!n) { free(v); return; }
   for (i = 0; i < n; i++) {
@@ -1885,7 +1879,7 @@ static void pendLimparPersistidasSemTrava(int p) {
   if (!donoValido || pendRuim[p] || !L->carregado) return;
   if (pendLido[p] && !pendArqN[p]) return;
   n = pendLerArquivo(p, &v);
-  if (n < 0) { pendRuim[p] = 1; pendLido[p] = 1; return; }
+  if (n < 0) return;
   pendAtualizarContagem(p, v, n);
   for (i = 0; i < n; i++) {
     DiarioEntrada x = v[i];
@@ -2663,8 +2657,9 @@ int diario_provedor_confirmar(int destino, int perfil, unsigned dono,
   paraPublica(L, &L->ent[k], &ed);
   if (ed.tipo != nota->tipo ||
       !provCb.aplicavel(destino, ed.tipo, ed.temporada, ed.episodio, ed.nota10)) goto fim;
-  int n = pendRuim[p] ? -1 : pendLerArquivo(p, &v);
-  if (n < 0) { pendRuim[p] = 1; goto fim; }
+  if (pendRuim[p]) goto fim;
+  int n = pendLerArquivo(p, &v);
+  if (n < 0) goto fim;
   int i = 0;
   while (i < n && !pendMesmaChave(&v[i], &ed, ed.quando)) i++;
   if (i < n) {
@@ -3212,7 +3207,7 @@ void diario_passo(void) {
   // carregar oito diarios no arranque so para isso.
   for (p = 1; p < NPERFIS; p++)
     if (lojas[p].carregado && !pendRuim[p] &&
-        (!pendLido[p] || (pendN[p] && agora() >= pendDepois[p])))
+        (!pendLido[p] || pendN[p]) && agora() >= pendDepois[p])
       pendTentarSemTrava(p);
   for (p = 0; p < NPERFIS; p++) { rec[p] = recarregarPend[p]; algum |= rec[p] | lojas[p].sujo; }
   memset(recarregarPend, 0, sizeof recarregarPend);
