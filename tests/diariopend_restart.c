@@ -29,6 +29,10 @@ int perfis_ativo(void) { return 1; }
 static void caminho(const char *nome, char out[512]) { snprintf(out, 512, "%s/%s", pasta, nome); }
 int dados_gravar(const char *nome, const char *conteudo) {
   char c[512]; FILE *f;
+  // injecao de falha do principal (NAO do journal) por variavel de ambiente:
+  // cada fase roda num processo novo, entao o shell controla a falha fora.
+  if (getenv("NUVIO_FALHAR_GRAV") && !strncmp(nome, "diario-u", 8) && strncmp(nome, "diario-pend-u", 13))
+    return 0;
   caminho(nome, c); f = fopen(c, "wb");
   if (!f) return 0;
   fputs(conteudo ? conteudo : "", f);
@@ -148,6 +152,69 @@ int main(int argc, char **argv) {
     confere("entrada continua no diario de disco", diario_por_titulo(1, "ttreal1", NULL, 0), 1);
     confere("journal consumido (arquivo removido)", arqComPrefixo("diario-pend-u"), 0);
     confere("teto respeitado", diario_n(1) <= DIARIO_MAX, 1);
+    return falhas ? 1 : 0;
+  }
+
+  if (!strcmp(fase, "fase4")) {
+    // edicao aceita com journal gravado mas o flush principal falhando:
+    // o processo morre sem que a nota nova chegue ao arquivo principal.
+    printf("fase4 (processo: edicao write-ahead, flush principal falha, morre)\n");
+    diario_iniciar();
+    diario_dono("pend-restart-owner");
+    confere("edicao aceita (journal duravel)", diario_definir_nota(1, "ttreal1", 2, 5, 1790101000LL, 9), 1);
+    confere("nota nova em memoria", ({
+      DiarioEntrada o; memset(&o, 0, sizeof o);
+      diario_por_titulo(1, "ttreal1", &o, 1) ? o.nota10 : -1; }), 9);
+    diario_gravar_agora();   // falha injetada: principal nao grava
+    confereMaiorZero("journal com a edicao em disco real", arqComPrefixo("diario-pend-u"));
+    // morre sem flush vencedor — como fechar o app na hora.
+    return falhas ? 1 : 0;
+  }
+
+  if (!strcmp(fase, "fase5")) {
+    // reinicio real 1: o replay devolve a edicao, mas o processo morre
+    // DE NOVO antes de qualquer gravacao vencer.
+    printf("fase5 (processo: reinicio, replay devolve nota, morre antes de gravar)\n");
+    diario_iniciar();
+    diario_dono("pend-restart-owner");
+    confere("disco ainda tem a nota velha antes do replay", ({
+      DiarioEntrada o; memset(&o, 0, sizeof o);
+      diario_por_titulo(1, "ttreal1", &o, 1) ? o.nota10 : -1; }), 0);
+    diario_passo();   // replay: edicao volta para a memoria
+    confere("replay devolveu a nota 9", ({
+      DiarioEntrada o; memset(&o, 0, sizeof o);
+      diario_por_titulo(1, "ttreal1", &o, 1) ? o.nota10 : -1; }), 9);
+    confereMaiorZero("journal NAO consumido pelo replay", arqComPrefixo("diario-pend-u"));
+    // morre ANTES de gravar: segundo reinicio real a caminho.
+    return falhas ? 1 : 0;
+  }
+
+  if (!strcmp(fase, "fase6")) {
+    // reinicio real 2: replay de novo, agora o flush vence e o journal limpa.
+    printf("fase6 (processo: segundo reinicio, replay, flush confirma)\n");
+    diario_iniciar();
+    diario_dono("pend-restart-owner");
+    // a loja so carrega na primeira consulta; o replay do passo seguinte e
+    // o que vale no laco real do app — aqui a consulta vem antes do passo.
+    confere("disco ainda tem a nota velha no segundo arranque", ({
+      DiarioEntrada o; memset(&o, 0, sizeof o);
+      diario_por_titulo(1, "ttreal1", &o, 1) ? o.nota10 : -1; }), 0);
+    diario_passo();
+    confere("replay devolveu a nota 9 de novo", ({
+      DiarioEntrada o; memset(&o, 0, sizeof o);
+      diario_por_titulo(1, "ttreal1", &o, 1) ? o.nota10 : -1; }), 9);
+    diario_gravar_agora();   // sem falha injetada: principal grava
+    confere("journal limpo apos flush confirmado", arqComPrefixo("diario-pend-u"), 0);
+    return falhas ? 1 : 0;
+  }
+
+  if (!strcmp(fase, "fase7")) {
+    printf("fase7 (processo: persistencia real da edicao)\n");
+    diario_iniciar();
+    diario_dono("pend-restart-owner");
+    confere("nota 9 duravel no arquivo principal", ({
+      DiarioEntrada o; memset(&o, 0, sizeof o);
+      diario_por_titulo(1, "ttreal1", &o, 1) ? o.nota10 : -1; }), 9);
     return falhas ? 1 : 0;
   }
 

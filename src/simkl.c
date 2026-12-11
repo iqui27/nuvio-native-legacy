@@ -2,6 +2,8 @@
 // rotas (todas conferidas na documentacao oficial), o que ficou de fora e o
 // modelo de fios.
 #include "simkl.h"
+#include "diario.h"
+#include "provvinculo.h"
 #include "perfisessao.h"
 #include "ajustes.h"
 #include "simklauth.h"
@@ -2550,28 +2552,79 @@ int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar) {
   pedidoDestravar(); return ok;
 }
 // NOTA (/sync/ratings): mesmo corpo do Trakt, um fio solto por resposta.
-typedef struct { char id[24], tipo[8]; int nota; SmkPedido pedido; } SmkNota;
+typedef struct { char id[24], tipo[8]; int nota; SmkPedido pedido;
+  int perfil; unsigned long long rev, cred; char hexDono[65]; } SmkNota;
+
+int simkl_nota_vinculo(int perfil, char *out) {
+  return simklauth_nota_copiar(perfil, nuvem_simkl_cliente(), out, NULL, 0) != 0;
+}
+
+static int pedidoNota(SmkNota *a, const char *vinculo) {
+  char atual[PROV_VINCULO_TAM], token[300], cliente[200];
+  if (snprintf(cliente, sizeof cliente, "%s", nuvem_simkl_cliente()) >= (int)sizeof cliente)
+    return 0;
+  a->pedido.sessao = nv_perfil_sessao_ler();
+  a->cred = simklauth_nota_copiar(a->perfil, cliente, atual, token, sizeof token);
+  if (!a->cred || strcmp(atual, vinculo)) return 0;
+  snprintf(a->pedido.aut, sizeof a->pedido.aut, "Authorization: Bearer %s", token);
+  nuvem_url_escapar(cliente, a->pedido.cid, sizeof a->pedido.cid);
+  nuvem_url_escapar(nuvem_simkl_app()[0] ? nuvem_simkl_app() : "nuvio",
+                     a->pedido.nome, sizeof a->pedido.nome);
+  return 1;
+}
+
 static void *fioNota(void *u) {
   SmkNota *a = u; char corpo[200], *r; int st = 0;
+  if (a->rev) {
+    if (!nv_perfil_sessao_atual(a->pedido.sessao) ||
+        !simklauth_credencial_travar(a->cred, a->perfil, a->pedido.aut)) {
+      diario_provedor_liberar(1, a->perfil, a->rev, a->hexDono);
+      free(a);
+      return NULL;
+    }
+    simklauth_credencial_destravar();
+  }
   snprintf(corpo, sizeof corpo, "{\"%s\":[{\"rating\":%d,\"ids\":{\"imdb\":\"%s\"}}]}",
            !strcmp(a->tipo, "series") ? "shows" : "movies", a->nota, a->id);
   r = pedir(a->pedido, 'P', a->nota ? "/sync/ratings" : "/sync/ratings/remove", NULL, corpo, &st);
   printf("[simkl] nota %d %s (%s) -> HTTP %d\n", a->nota, a->id, a->tipo, st);
-  fflush(stdout); free(r); memset(a, 0, sizeof *a); free(a);
+  fflush(stdout);
+  if (a->rev) diario_provedor_concluir(1, a->perfil, a->rev, a->hexDono);
+  free(r); memset(a, 0, sizeof *a); free(a);
   return NULL;
 }
-int simkl_avaliar(const char *imdb, const char *tipo, int nota) {
+static int avaliarInterno(const char *imdb, const char *tipo, int nota, int perfil,
+                          unsigned long long rev, const char *hexDono, const char *vinculo) {
   pthread_t t;
   if (!imdbValido(imdb) || strchr(imdb, ':') || nota < 0 || nota > 10) return 0;
   SmkNota *a = calloc(1, sizeof *a); if (!a) return 0;
-  a->pedido = pedidoCapturar();
+  a->perfil = perfil;
+  if (vinculo) {
+    if (!pedidoNota(a, vinculo)) { free(a); return 0; }
+  } else {
+    a->pedido = pedidoCapturar();
+  }
   if (!a->pedido.aut[0]) { free(a); return 0; }
   { size_t k = strcspn(imdb, ":"); if (k >= sizeof a->id) k = sizeof a->id - 1;
     memcpy(a->id, imdb, k); a->id[k] = 0; }
   snprintf(a->tipo, sizeof a->tipo, "%s", tipo && !strcmp(tipo, "series") ? "series" : "movie");
   a->nota = nota;
-  if (pthread_create(&t, NULL, fioNota, a) != 0) { free(a); return 0; }
+  a->rev = rev;
+  if (hexDono) snprintf(a->hexDono, sizeof a->hexDono, "%s", hexDono);
+  // a durabilidade da intencao e do journal do Diario (mesma edicao, mesmo
+  // registro); o fio so executa — crash no meio o arranque refaz pelo journal
+  if (pthread_create(&t, NULL, fioNota, a) != 0) {
+    free(a); return 0;
+  }
   pthread_detach(t); return 1;
+}
+int simkl_avaliar(const char *imdb, const char *tipo, int nota) {
+  return avaliarInterno(imdb, tipo, nota, 0, 0, NULL, NULL);
+}
+int simkl_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil,
+                      unsigned long long rev, const char *hexDono, const char *vinculo) {
+  if (!vinculo || !*vinculo) return 0;
+  return avaliarInterno(imdb, tipo, nota, perfil, rev, hexDono, vinculo);
 }
 int simkl_lista_estado(void) { return __atomic_load_n(&listaEstado, __ATOMIC_ACQUIRE); }
 

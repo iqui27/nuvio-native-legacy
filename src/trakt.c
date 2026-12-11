@@ -1,4 +1,6 @@
 #include "trakt.h"
+#include "diario.h"
+#include "provvinculo.h"
 #include "perfisessao.h"
 #include "vistoep.h"
 #include "ajustes.h"
@@ -38,6 +40,9 @@ static _Atomic int sessaoMorta;
 // Trakt no mesmo perfil tambem invalida respostas sem apagar provas da conta.
 static pthread_mutex_t travaCred = PTHREAD_MUTEX_INITIALIZER;
 static unsigned long long credGeracao = 1;
+// Sob travaCred. So a restauracao de uma autorizacao local pode preencher.
+static char notaVinculo[PROV_VINCULO_TAM];
+static int notaPerfil;
 static char filmesAtiv[40];
 static unsigned long long filmesAtivMapa;
 typedef struct {
@@ -349,9 +354,12 @@ void trakt_abrir_sessao(void) {
   trakt_social_reavaliar();
 }
 
-void trakt_esquecer(void) {
+void trakt_descartar_sessao(void) {
   int listaPendente = estadoLer(&listaEstado) == TK_OP_PENDENTE;
   int histPendente = estadoLer(&historicoEstado) == TK_OP_PENDENTE;
+  pthread_mutex_lock(&travaCred);
+  notaVinculo[0] = 0;
+  pthread_mutex_unlock(&travaCred);
   trakt_abrir_sessao();
   if (listaPendente) estadoEscrever(&listaEstado, TK_OP_FALHA);
   if (histPendente) estadoEscrever(&historicoEstado, TK_OP_FALHA);
@@ -361,6 +369,12 @@ void trakt_esquecer(void) {
   ligado = 0;
   pthread_mutex_unlock(&travaCred);
   printf("[trakt] credencial esquecida\n");
+}
+
+void trakt_esquecer(void) {
+  trakt_descartar_sessao();
+  if (diario_provedor_revogar(0, 0) < 0)
+    printf("[trakt] reenvio de notas isolado: revogacao sem marca confirmada\n");
 }
 
 int trakt_credencial_igual(const char *tk, const char *cli) {
@@ -373,8 +387,7 @@ int trakt_credencial_igual(const char *tk, const char *cli) {
   return igual;
 }
 
-// Marca do ultimo /sync/watched/movies aplicado (carregarFilmesVistos).
-int trakt_definir(const char *tk, const char *cli) {
+static int definirInterno(const char *tk, const char *cli, int perfil, const char *vinculo) {
   if (!tk || !*tk || strlen(tk) >= sizeof token ||
       (cli && strlen(cli) >= sizeof cliente)) return 0;
   pthread_mutex_lock(&travaCred);
@@ -385,6 +398,10 @@ int trakt_definir(const char *tk, const char *cli) {
   snprintf(token, sizeof token, "%s", tk);
   if (cli && *cli) snprintf(cliente, sizeof cliente, "%s", cli);
   ligado = token[0] && cliente[0];
+  notaPerfil = perfil;
+  notaVinculo[0] = 0;
+  if (ligado && vinculo && strlen(vinculo) == sizeof notaVinculo - 1)
+    memcpy(notaVinculo, vinculo, sizeof notaVinculo);
   int ativo = ligado;
   nUlt = nProxIds = 0;
   pthread_mutex_lock(&playTrava); nPlay = 0; pthread_mutex_unlock(&playTrava);
@@ -399,6 +416,17 @@ int trakt_definir(const char *tk, const char *cli) {
   printf("[trakt] credencial da conta: %s\n",
          ativo ? "ativa" : "sem client id do aplicativo (ver tools/env.sh)");
   return ativo;
+}
+
+int trakt_definir(const char *tk, const char *cli) {
+  if (!definirInterno(tk, cli, 0, NULL)) return 0;
+  if (diario_provedor_revogar(0, 0) < 0)
+    printf("[trakt] credencial ativa sem reenvio de notas: marca indisponivel\n");
+  return 1;
+}
+
+int trakt_definir_restauracao(const char *tk, const char *cli, int perfil, const char *vinculo) {
+  return definirInterno(tk, cli, perfil, vinculo);
 }
 
 
@@ -2849,7 +2877,30 @@ void trakt_watchlist(const char *imdb, int adicionar) {
 // decisao do dono. Um pedido por resposta, num fio proprio e destacado; o
 // alvo viaja num bloco alocado, entao duas respostas seguidas nao disputam um
 // buffer global (a reacao e rara: no maximo uma por titulo).
-typedef struct { char id[40]; char tipo[8]; int nota; HistoricoPedido pedido; } AlvoNota;
+typedef struct { char id[40]; char tipo[8]; int nota; HistoricoPedido pedido;
+  int perfil; unsigned long long rev; char hexDono[65]; } AlvoNota;
+
+int trakt_nota_vinculo(int perfil, char *out) {
+  pthread_mutex_lock(&travaCred);
+  int ok = ligado && !sessaoMorta && perfil == notaPerfil && notaVinculo[0];
+  if (ok) memcpy(out, notaVinculo, sizeof notaVinculo);
+  pthread_mutex_unlock(&travaCred);
+  return ok;
+}
+
+static HistoricoPedido pedidoNota(int perfil, const char *vinculo) {
+  HistoricoPedido p = {0};
+  p.sessao = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&travaCred);
+  if (ligado && !sessaoMorta && !estadoLer(&credRecusada) && perfil == notaPerfil && notaVinculo[0] &&
+      !strcmp(vinculo, notaVinculo)) {
+    p.credencial = credGeracao;
+    snprintf(p.aut, sizeof p.aut, "Authorization: Bearer %s", token);
+    snprintf(p.chave, sizeof p.chave, "trakt-api-key: %s", cliente);
+  }
+  pthread_mutex_unlock(&travaCred);
+  return p;
+}
 
 int trakt_nota_corpo(char *dst, size_t tam, const char *imdb, const char *tipo, int nota) {
   char id[24], extra; int t, e, n;
@@ -2872,28 +2923,57 @@ static void *enviarNota(void *u) {
   char aut[200], chave[140], corpo[300];
   char *resp;
   int status = 0;
-  if (!cabecalhosCongelados(a->pedido, cab, aut, sizeof aut, chave, sizeof chave)) { free(a); return NULL; }
-  if (!trakt_nota_corpo(corpo, sizeof corpo, a->id, a->tipo, a->nota)) { free(a); return NULL; }
+  int atual = !a->rev || pedidoCredTravar(a->pedido);
+  if (a->rev && atual) {
+    atual = ligado && !sessaoMorta && !estadoLer(&credRecusada);
+    pedidoDestravar();
+  }
+  if (!atual || !cabecalhosCongelados(a->pedido, cab, aut, sizeof aut, chave, sizeof chave) ||
+      !trakt_nota_corpo(corpo, sizeof corpo, a->id, a->tipo, a->nota)) {
+    if (a->rev) diario_provedor_liberar(0, a->perfil, a->rev, a->hexDono);
+    free(a);
+    return NULL;
+  }
   resp = rede_postar_st(a->nota ? "https://api.trakt.tv/sync/ratings" : "https://api.trakt.tv/sync/ratings/remove", 20, cab, corpo, &status);
   printf("[trakt] nota %d %s (%s) -> HTTP %d\n", a->nota, a->id, a->tipo, status);
   fflush(stdout);
+  // a conclusao e vinculada a edicao exata pela revisao e ao dono de origem
+  // que o fio carrega desde o despacho — ver diario.h
+  if (a->rev) diario_provedor_concluir(0, a->perfil, a->rev, a->hexDono);
   free(resp);
   free(a);
   return NULL;
 }
 
-int trakt_avaliar(const char *imdb, const char *tipo, int nota) {
+static int avaliarInterno(const char *imdb, const char *tipo, int nota, int perfil,
+                          unsigned long long rev, const char *hexDono, const char *vinculo) {
   AlvoNota *a;
   pthread_t f;
   char corpo[300];
-  if (!ligado || !trakt_nota_corpo(corpo, sizeof corpo, imdb, tipo, nota)) return 0;
+  if (!trakt_nota_corpo(corpo, sizeof corpo, imdb, tipo, nota)) return 0;
   a = (AlvoNota *)calloc(1, sizeof *a);
   if (!a) return 0;
   snprintf(a->id, sizeof a->id, "%s", imdb);
   snprintf(a->tipo, sizeof a->tipo, "%s", tipo_item(tipo, imdb));
-  a->nota = nota; a->pedido = historicoPedido();
+  a->nota = nota;
+  a->pedido = vinculo ? pedidoNota(perfil, vinculo) : historicoPedido();
+  a->perfil = perfil; a->rev = rev;
+  if (hexDono) snprintf(a->hexDono, sizeof a->hexDono, "%s", hexDono);
   if (!a->pedido.aut[0]) { free(a); return 0; }
-  if (pthread_create(&f, NULL, enviarNota, a) != 0) { free(a); return 0; }
+  // a durabilidade da intencao e do journal do Diario (mesma edicao, mesmo
+  // registro) — quem chama com rev e o proprio Diario; a reacao dos creditos
+  // segue fire-and-forget sem rev, como sempre foi.
+  if (pthread_create(&f, NULL, enviarNota, a) != 0) {
+    free(a); return 0;
+  }
   pthread_detach(f);
   return 1;
+}
+int trakt_avaliar(const char *imdb, const char *tipo, int nota) {
+  return avaliarInterno(imdb, tipo, nota, 0, 0, NULL, NULL);
+}
+int trakt_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil,
+                      unsigned long long rev, const char *hexDono, const char *vinculo) {
+  if (!vinculo || !*vinculo) return 0;
+  return avaliarInterno(imdb, tipo, nota, perfil, rev, hexDono, vinculo);
 }
