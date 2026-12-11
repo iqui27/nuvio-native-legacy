@@ -418,6 +418,36 @@ int main(void) {
   transicoes();
   formulario();
   envioImediato();
+  {
+    puts("-- P1-1 voltar para tela chamadora");
+    entrar(SES_AGUARDANDO, 1);
+    login_permitir_voltar(1);
+    CONF(login_pediu_voltar() == 0, "inicialmente sem pedido de volta");
+    tecla(SDLK_BACKSPACE);
+    CONF(login_pediu_voltar() == 1 && login_pediu_voltar() == 0,
+         "Backspace na raiz QR pede volta uma vez quando permitido");
+    // No formulario de e-mail com campo/OSK aberto, Backspace NAO sai da tela de login
+    tecla(SDLK_RETURN);
+    CONF(modo == LG_EMAIL, "entrou no formulario de e-mail");
+    campoAberto = 0; editando = 1;
+    tecla(SDLK_BACKSPACE);
+    CONF(login_pediu_voltar() == 0, "Backspace com OSK aberto nao aborta TELA_LOGIN");
+    editando = 0; campoAberto = -1;
+    tecla(SDLK_BACKSPACE); // fecha formulario -> volta ao QR
+    CONF(modo == LG_QR && login_pediu_voltar() == 0, "Backspace no formulario volta ao QR, nao aborta login");
+    // Sem servidor, se permitirVoltar==1 pede volta em vez de quit
+    int s0 = saidas;
+    entrar(SES_DESLOGADO, 0);
+    login_permitir_voltar(1);
+    quadro();
+    tecla(SDLK_ESCAPE);
+    CONF(login_pediu_voltar() == 1 && saidas == s0, "sem servidor com retorno volta ao chamador");
+    login_permitir_voltar(0);
+    nuvem = 1;
+    entrar(SES_AGUARDANDO, 1);
+    tecla(SDLK_ESCAPE);
+    CONF(login_pediu_voltar() == 0, "com permitirVoltar=0 Back no QR nao pede retorno");
+  }
   printf("fluxo00_lote1: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;
 }

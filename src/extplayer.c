@@ -118,6 +118,7 @@ int extplayer_tentar(const char *url, const char *titulo, int anime,
     snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Player"));
     snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Onde reproduzir?"));
     snprintf(m.icone, sizeof m.icone, "aj_circle-play");
+    m.cabecalho = 1;
     m.tipo = ILHA_ACENTO;
     m.nBotoes = 2;
     snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Interno"));

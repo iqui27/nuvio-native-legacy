@@ -35,6 +35,8 @@ void login_desenhar(Uint32 agora);
 
 // 1 quando a tela terminou o trabalho dela (ha sessao) e o app deve seguir.
 int  login_concluido(void);
+void login_permitir_voltar(int sim);
+int  login_pediu_voltar(void);
 // O roteador instala a rota local antes de oferecer o D65. A chegada ao
 // destino é confirmada só depois da saída da tela de login.
 void login_convidado_habilitar(int ligado);

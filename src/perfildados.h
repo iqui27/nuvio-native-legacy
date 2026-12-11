@@ -67,6 +67,7 @@ typedef struct PerfilDados {
   int mes;
   int destaquesRecentes;
   int temDataAprox;
+  long long ultimaSync;
 } PerfilDados;
 
 typedef struct {
@@ -115,6 +116,7 @@ typedef struct {
   int mes;
   int nTitulos;
   char resumo[160];
+  int totalMinutos;
 } PerfilDiaAtivo;
 
 #endif

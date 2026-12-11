@@ -4,6 +4,7 @@
 #include "dados.h"
 #include "avisodisp.h"
 #include "ilha.h"
+#include "layout.h"
 #include "ilhaacao.h"
 #include "idioma.h"
 #include "js.h"
@@ -298,16 +299,17 @@ static void mostrarConvite(int doPonto) {
   snprintf(m.texto, sizeof m.texto, "%s", i18n("Leva poucos segundos. Ninguém vê o seu voto, só o total."));
   snprintf(m.icone, sizeof m.icone, "aj_bell");
   m.cabecalho = 1; m.tipo = ILHA_ACENTO; m.nBotoes = 3;
+  m.focoInicial = 1;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Responder"));
-  snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "check");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", doPonto ? i18n("Dispensar") : i18n("Agora não"));
   conviteDoPonto = doPonto;
   snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Não receber mais enquetes"));
-  snprintf(m.botaoIcone[2], sizeof m.botaoIcone[2], "aj_x");
   memset(&e, 0, sizeof e);
   e.chave = CH_CONVITE; e.tipo = ILHA_ACENTO; e.icone = "aj_bell";
+  if (layout_tv_ativo()) e.ponto = ILHA_PONTO_ENQUETE;
   e.texto = i18n("Tem uma enquete para você"); e.ms = 60000u; e.modal = &m; e.abrir = 1;
-  ilha_avisar_ex(&e);
+  if (!doPonto || !layout_tv_ativo()) ilha_avisar_ex(&e);
+  else if (!ilha_ponto_abrir(CH_CONVITE, &m)) return;
   posto(CH_CONVITE);
   printf("[enquete] convite na ilha: %s\n", cur.id);
 }

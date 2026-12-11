@@ -138,12 +138,17 @@ int  ctx_abrir_listas_item(const CatItem *titulo);
 // fez, as capas dos primeiros itens e a arte da pasta quando a fonte tem) e as
 // acoes que existem de verdade: abrir, fixar na Biblioteca e levar para a Home.
 // `l` e COPIADA. Comeca a baixar os itens (lst_abrir) para ter o que mostrar.
-void ctx_abrir_lista(const LstLista *l);
+// A âncora vem em pixels da tela. Largura zero mantém o menu centralizado.
+void ctx_abrir_lista(const LstLista *l, GfxRect ancora,
+                    void (*desenharOrigem)(const LstLista *, float));
 // 1 UMA vez quando a pessoa escolheu "Abrir lista"; quem abriu faz o resto.
 int  ctx_pediu_lista(void);
 // 1 UMA vez quando o menu fixou/desafixou ou ligou/desligou a Home, para a
 // grade de listas se refazer (a aba Fixadas perde a lista que saiu).
 int  ctx_lista_alterou(void);
+// 1 UMA vez quando o menu da lista pediu Compartilhar ou Opcoes.
+int  ctx_pediu_lista_compartilhar(void);
+int  ctx_pediu_lista_opcoes(void);
 // A ILHA DO MENU PARA QUEM NAO E CARTAZ (o menu de visto do episodio, o painel
 // da temporada). Quem abre guarda o proprio estado — foco, molas, teclas — e
 // entrega o que escrever; o desenho, as medidas e o material sao os deste
@@ -178,4 +183,12 @@ void ctx_centro_dica(float cx);
 // Titulos marcados para "Comparar com..." (ate 3 distintos).
 int  ctx_comparar_contar(void);
 void ctx_comparar_limpar(void);
+// F06/F07: menu da fileira "Continuar assistindo" (folha 640 px P5 + P6).
+void ctx_abrir_continuar(int indice);
+int  ctx_cobre_ilha(void);
+int  ctx_pediu_reproduzir(int *indiceOut);
+void ctx_f06_abrir_teste(const CatItem *item, const char *progresso, int armado);
+int  ctx_f06_ativo(void);
+int  ctx_f06_foco(void);
+int  ctx_f06_p6_armado(void);
 #endif

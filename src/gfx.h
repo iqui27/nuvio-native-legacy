@@ -321,7 +321,9 @@ typedef enum {
   // repouso, sem especular e sem virar contain; uPar.y > 0.5 arredonda so os
   // cantos de cima (a arte do topo de um cartao que segue em baixo).
   GFX_ARTE_M6 = 60,
-  GFX_NMODOS = 61
+  // Área sob um segmento. uPar são as alturas normalizadas da borda superior.
+  GFX_AREA_GRAFICO = 61,
+  GFX_NMODOS = 62
 } GfxModo;
 
 // Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.

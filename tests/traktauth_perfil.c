@@ -97,6 +97,11 @@ SyncEstado sync_estado(void) { return SYNC_PRONTO; }
 int  sync_empurrar_credencial(const char *p, const char *j) { (void)p; (void)j; return 0; }
 static int nRepetir;
 void desc_repetir(void)   { nRepetir++; }
+int ilhasalvar_remoto_reassinar_renovacao(int perfil, int destino,
+                                           const char *antiga, const char *nova) {
+  (void)perfil; (void)destino; (void)antiga; (void)nova;
+  return 0;
+}
 const char *i18n(const char *s) { return s; }
 const char *idioma_mes_data(int mes, const char *nomePt) { (void)mes; return nomePt; }
 

@@ -458,6 +458,8 @@ static void testarIntegracao(void) {
   assert(jellyfin_consultar("tt0900001:2:3", "series", NULL, 0, NULL, NULL, &lista) == 2 && lista);
   assert(strstr(lista[0].url, "e90000cb/stream"));    // episode_id(2, 3)
   { Legenda *sub = calloc(LEG_MAX, sizeof *sub); char id[64]; assert(sub);
+    assert(jellyfin_eh_sessao_url(lista[0].url) == 1);
+    assert(!jellyfin_eh_sessao_url("https://unknown.invalid") && !jellyfin_eh_sessao_url(NULL));
     assert(jellyfin_legendas(lista[0].url, sub, LEG_MAX, id, sizeof id) == 1);
     assert(!strcmp(id, "tt0900001:2:3"));
     assert(!strcmp(sub[0].arquivo, "movie.en.srt") && strstr(sub[0].url, "/Subtitles/3/Stream.srt"));

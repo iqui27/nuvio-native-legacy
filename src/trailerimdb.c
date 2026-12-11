@@ -19,6 +19,9 @@
 #define NV_REC_URL ""
 #endif
 
+#ifndef NV_TRAILERIMDB_ERRO_S
+#define NV_TRAILERIMDB_ERRO_S 600
+#endif
 #define TR_MAX 32
 // Ate quatro definicoes por titulo (o IMDb serve 1080p, 720p, 480p e SD);
 // quem le escolhe pelo teto dos Ajustes.
@@ -29,7 +32,8 @@ typedef struct {
   int  alt[DEF_MAX];
   char url[DEF_MAX][1024];
   char nome[64];
-  long expira;        // epoch; 0 = sem trailer (resposta negativa)
+  long expira;        // epoch; 0 = sem resposta 2xx utilizavel
+  long erroAte;       // so memoria: recusa/transporte nao vira ausencia nem repete a cada navegacao
   int  emVoo, respondeu;
 } Entrada;
 static Entrada tab[TR_MAX];
@@ -122,6 +126,121 @@ void trailerimdb_shot_definir(const char *imdb, const char *nome, const char *ur
 }
 #endif
 
+static const char *pulaEspaco(const char *p) {
+  while (*p && (unsigned char)*p <= ' ') p++;
+  return p;
+}
+
+// Objeto JSON fechado. js_fim tambem devolve o NUL de um documento truncado;
+// exigir '}' no final separa resposta completa de texto cortado.
+static int objetoJson(const char *p, const char **fim) {
+  const char *f;
+  if (!p) return 0;
+  p = pulaEspaco(p);
+  if (*p != '{') return 0;
+  f = js_fim(p);
+  if (!f || f <= p || f[-1] != '}') return 0;
+  if (fim) *fim = f;
+  return 1;
+}
+
+static int documentoJson(const char *p, const char **fim) {
+  const char *f;
+  if (!objetoJson(p, &f)) return 0;
+  if (*pulaEspaco(f)) return 0;   // lixo depois da raiz: documento invalido
+  if (fim) *fim = f;
+  return 1;
+}
+
+// GraphQL pode responder HTTP 200 com `errors`. Um array vazio/null nao e
+// erro; qualquer outro conteudo torna a resposta inconclusiva.
+static int temErroLogico(const char *doc, const char *fimDoc) {
+  const char *erros = js_valor_raiz_em(doc, fimDoc, "errors");
+  const char *f, *q;
+  if (!erros) return 0;
+  erros = pulaEspaco(erros);
+  if (!strncmp(erros, "null", 4) && (erros[4] <= ' ' || erros[4] == ',' || erros[4] == '}')) return 0;
+  if (*erros != '[') return 1;
+  f = js_fim(erros);
+  if (!f || f <= erros || f[-1] != ']') return 1;
+  q = pulaEspaco(erros + 1);
+  return q < f - 1 && *q != ']';
+}
+
+typedef int (*ValidaObjeto)(const char *, const char *);
+
+// Percorre um array fechado exigindo objeto JSON valido em todos os elementos.
+// Diferente de js_array_presente, rejeita elemento truncado, virgula errada ou
+// lixo antes do ']': esses corpos nao podem provar ausencia.
+static int arrayCadaObjeto(const char *arr, const char *fimArr, ValidaObjeto valida) {
+  const char *q;
+  if (!arr || !fimArr) return 0;
+  arr = pulaEspaco(arr);
+  if (*arr != '[' || fimArr <= arr || fimArr[-1] != ']') return 0;
+  q = pulaEspaco(arr + 1);
+  if (*q == ']') return q + 1 == fimArr;
+  for (;;) {
+    const char *fimObj;
+    if (!objetoJson(q, &fimObj) || fimObj > fimArr) return 0;
+    if (!valida(q, fimObj)) return 0;
+    q = pulaEspaco(fimObj);
+    if (*q == ',') { q = pulaEspaco(q + 1); continue; }
+    if (*q == ']') return q + 1 == fimArr;
+    return 0;
+  }
+}
+
+static int playbackCompleto(const char *obj, const char *fim) {
+  char url[1024], mime[16], def[16];
+  return js_texto(obj, fim, "url", url, sizeof url) &&
+         js_texto(obj, fim, "videoMimeType", mime, sizeof mime) &&
+         js_texto(obj, fim, "videoDefinition", def, sizeof def);
+}
+
+static int arrayFechado(const char *arr, const char **fimArr) {
+  const char *f;
+  if (!arr) return 0;
+  arr = pulaEspaco(arr);
+  if (*arr != '[') return 0;
+  f = js_fim(arr);
+  if (!f || f <= arr || f[-1] != ']') return 0;
+  if (fimArr) *fimArr = f;
+  return 1;
+}
+
+static int edgeCompleto(const char *obj, const char *fim) {
+  const char *node, *fimNode, *urls, *fimUrls;
+  node = js_valor_raiz_em(obj, fim, "node");
+  if (!objetoJson(node, &fimNode) || fimNode > fim) return 0;
+  urls = js_valor_raiz_em(node, fimNode, "playbackURLs");
+  if (!arrayFechado(urls, &fimUrls) || fimUrls > fimNode) return 0;
+  return arrayCadaObjeto(urls, fimUrls, playbackCompleto);
+}
+
+static int edgesCompleto(const char *videos, const char *fimVideos) {
+  const char *edges, *fimEdges;
+  edges = js_valor_raiz_em(videos, fimVideos, "edges");
+  if (!arrayFechado(edges, &fimEdges) || fimEdges > fimVideos) return 0;
+  return arrayCadaObjeto(edges, fimEdges, edgeCompleto);
+}
+
+// Ausencia so pode ser persistida quando a resposta e COMPLETA para o titulo:
+// raiz fechada, sem erro GraphQL, data.title.primaryVideos.edges presente e
+// cada edge com node.playbackURLs fechado e campos de midia legiveis. Um 200
+// truncado, ilegivel ou com erro logico nao prova que o titulo nao tem trailer.
+static int respostaCompleta(const char *json) {
+  const char *fimDoc, *fimData, *fimTitulo, *fimVideos;
+  const char *data, *titulo, *videos;
+  if (!documentoJson(json, &fimDoc) || temErroLogico(json, fimDoc)) return 0;
+  data = js_valor_raiz_em(json, fimDoc, "data");
+  if (!objetoJson(data, &fimData) || fimData > fimDoc) return 0;
+  titulo = js_valor_raiz_em(data, fimData, "title");
+  if (!objetoJson(titulo, &fimTitulo) || fimTitulo > fimData) return 0;
+  videos = js_valor_raiz_em(titulo, fimTitulo, "primaryVideos");
+  if (!objetoJson(videos, &fimVideos) || fimVideos > fimTitulo) return 0;
+  return edgesCompleto(videos, fimVideos);
+}
+
 // Recolhe todos os MP4 de playbackURLs (uma URL por definicao) em `e`, em
 // ordem decrescente de altura. Devolve a maior altura, 0 sem MP4.
 static int escolher(const char *json, Entrada *e) {
@@ -159,6 +278,7 @@ static void *buscar(void *arg) {
   char imdb[16];
   char consulta[512];
   char *corpo;
+  int statusHttp = 0, respostaOk, respostaCompletaOk;
   Entrada lida;
   static const char *const cabs[] = {
     "Accept: application/json",
@@ -181,14 +301,27 @@ static void *buscar(void *arg) {
   if (NV_REC_URL[0]) snprintf(consulta, sizeof consulta, "%s/v1/trailer/imdb?id=%s", NV_REC_URL, imdb);
   else consulta[0] = 0;
   corpo = consulta[0] ? rede_baixar(consulta, 15) : NULL;
+  if (corpo) statusHttp = 200;   // o servico de recomendacoes nao expoe status
 #else
-  corpo = rede_baixar_com(consulta, 15, cabs);
+  corpo = rede_baixar_st(consulta, 15, cabs, &statusHttp);
 #endif
+  // Respeita a resposta da fonte: so um corpo 2xx prova trailer ou ausencia.
+  // Recusa HTTP/erro de transporte fica fora do cache persistente e gera so
+  // uma espera em memoria, para navegar pela Home/detalhe nao repetir pedido.
+  respostaOk = corpo && statusHttp >= 200 && statusHttp < 300;
+  respostaCompletaOk = respostaOk && respostaCompleta(corpo);
   memset(&lida, 0, sizeof lida);
   snprintf(lida.nome, sizeof lida.nome, "Trailer");
-  { int alt = corpo ? escolher(corpo, &lida) : 0;
-    printf("[trailer] imdb %s: %s%dp (%d definicoes)\n", imdb,
-           !corpo ? "sem resposta " : alt ? "MP4 ate " : "sem trailer ", alt, lida.n);
+  { int alt = respostaCompletaOk ? escolher(corpo, &lida) : 0;
+    if (!corpo || !statusHttp)
+      printf("[trailer] imdb %s: sem resposta 0p (0 definicoes)\n", imdb);
+    else if (!respostaOk)
+      printf("[trailer] imdb %s: HTTP %d 0p (0 definicoes)\n", imdb, statusHttp);
+    else if (!respostaCompletaOk)
+      printf("[trailer] imdb %s: resposta invalida 0p (0 definicoes)\n", imdb);
+    else
+      printf("[trailer] imdb %s: %s%dp (%d definicoes)\n", imdb,
+             alt ? "MP4 ate " : "sem trailer ", alt, lida.n);
     fflush(stdout); }
   trancar();
   e = reservar(imdb);
@@ -197,10 +330,17 @@ static void *buscar(void *arg) {
   memcpy(e->alt, lida.alt, sizeof e->alt);
   memcpy(e->url, lida.url, sizeof e->url);
   snprintf(e->nome, sizeof e->nome, "%s", lida.nome);
-  // Sem resposta: nao grava (tenta de novo na proxima abertura). Sem trailer:
-  // vale um dia. Com trailer: vale ate a assinatura vencer.
-  e->expira = !corpo ? 0 : e->n ? expiraDe(e->url[0]) : (long)time(NULL) + 86400;
-  if (corpo) gravarDisco(e);
+  // Ausencia comprovada (2xx completo sem MP4): vale um dia. Sucesso: vale ate a assinatura
+  // vencer. Erro/recusa: nao grava; uma espera curta em memoria evita martelar
+  // a fonte quando a pessoa apenas continua navegando.
+  if (respostaCompletaOk) {
+    e->erroAte = 0;
+    e->expira = e->n ? expiraDe(e->url[0]) : (long)time(NULL) + 86400;
+    gravarDisco(e);
+  } else {
+    e->expira = 0;
+    e->erroAte = (long)time(NULL) + NV_TRAILERIMDB_ERRO_S;
+  }
   destrancar();
   free(corpo);
   return NULL;
@@ -214,7 +354,7 @@ void trailerimdb_pedir(const char *imdb) {
   trancar();
   e = reservar(imdb);
   if (!e->respondeu && !e->emVoo && lerDisco(e)) e->respondeu = 1;
-  if (e->emVoo || valido(e)) { destrancar(); return; }
+  if (e->emVoo || valido(e) || e->erroAte > (long)time(NULL)) { destrancar(); return; }
   e->emVoo = 1; e->respondeu = 0;
   destrancar();
   arg = strdup(imdb);

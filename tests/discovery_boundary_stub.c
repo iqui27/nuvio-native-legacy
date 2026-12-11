@@ -1,4 +1,5 @@
 #include "catalogo.h"
+#include "addons.h"
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -18,6 +19,21 @@ __attribute__((weak)) const CatEp *cat_episodio(int i, int e) { (void)i;(void)e;
 __attribute__((weak)) int ajustes_fonte_biblioteca(void) { return 0; }
 __attribute__((weak)) int ajustes_nota_episodio(int f) { (void)f;return 1; }
 __attribute__((weak)) int ajustes_ocultar_nao_lancados(void) { return 0; }
+// Padrao da Home (#163); os fixtures nao abrem Ajustes nem mudam a densidade.
+__attribute__((weak)) int ajustes_itens_fileira(void) { return 12; }
+// Fixtures sem sonda de addons tratam a lista como uma unica versao.
+__attribute__((weak)) unsigned addons_versao(void) { return 1; }
+// A geracao de credencial so precisa ser estavel dentro da montagem ficticia;
+// estes testes nao trocam login nem renovam token.
+__attribute__((weak)) unsigned long long trakt_credencial_geracao(void) { return 1; }
+// A identidade do addon pertence a versao da lista e a sessao de perfil que
+// pediram o manifesto. Sem addons.c nestes fixtures, vale a mesma posse
+// logica; uma resposta velha nunca pode ser aplicada.
+__attribute__((weak)) int addons_identidade_recebida(const char *base, unsigned versao,
+                                                     uint64_t sessao, const char *corpo) {
+  (void)base; (void)corpo;
+  return versao == addons_versao() && perfis_sessao_atual(sessao);
+}
 // homeestado.c tem fil_n/fil_chave; aqui o fixture nao monta a home inteira.
 __attribute__((weak)) int fil_n(void) { return 0; }
 __attribute__((weak)) const char *fil_chave(int i) { (void)i; return ""; }

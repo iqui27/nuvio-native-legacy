@@ -5,6 +5,8 @@
 #include "dados.h"
 #include "rede.h"
 #include "trakt.h"
+#include "ilhasalvar.h"
+#include "ajustes.h"
 #include "sync.h"
 #include "sessao.h"
 #include "descoberta.h"
@@ -77,15 +79,18 @@ static int fioVivo, fioPronto;
 // resposta mataria o vinculo do perfil anterior.
 static int perfil = 1;
 static unsigned geracao;
+static unsigned geracaoLogout;
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 // Copiados no fio principal por soltar(), antes do pthread_create: o fio nao
 // le `refresh`/`deviceCode` vivos, que a troca de perfil zera.
 static unsigned gerFio;
 static int perfilFio;
-static char refreshFio[300], deviceCodeFio[128];
+static char accessFio[300], refreshFio[300], deviceCodeFio[128];
 // 1 quando o fio acabou de conseguir o token e o laco principal ainda nao o
 // aplicou. Aplicar dentro do fio mexeria em trakt.c enquanto a UI le dele.
 static int tokenNovo;
+static int tokenNovoLer(void) { return __atomic_load_n(&tokenNovo, __ATOMIC_ACQUIRE); }
+static void tokenNovoEscrever(int v) { __atomic_store_n(&tokenNovo, v, __ATOMIC_RELEASE); }
 static long criadoEm, expiraSeg;   // do token: o web exige os dois na conta
 static int  pushGeracaoAtual, pushGeracao; // geracao do token (a cada vinculo) e a do push no ar
 static int  pushPendente;          // a conta ainda nao tem este token (push falhou ou nunca saiu)
@@ -108,6 +113,86 @@ static int mesmaConta(const char *usuario) {
   char atual[80];
   usuarioCopiar(atual);
   return !strcmp(usuario, atual);
+}
+
+// Uma resposta 2xx do grant refresh_token e a unica prova local de continuidade
+// do vinculo: o refresh usado pertence aquela autorizacao. Guardamos o par de
+// access tokens (velho -> novo) para o laco principal reassinar a fila antes de
+// ativar a credencial nova. Autorizacao nova por device code e credencial vinda
+// de sync NAO entram aqui: elas podem ser outra conta.
+#define TRA_MIGRACOES_MAX 4
+typedef struct {
+  int perfil;
+  char antiga[300], nova[300];
+} RenovacaoMigracao;
+static RenovacaoMigracao migracoes[TRA_MIGRACOES_MAX];
+static int nMigracoes;
+
+// Chamada somente com `trava` presa, no fio de renovacao.
+static void enfileirarMigracaoRenovacao(int p, const char *antiga, const char *nova) {
+  if (p <= 0 || !antiga || !antiga[0] || !nova || !nova[0]) return;
+  for (int i = 0; i < nMigracoes; i++)
+    if (migracoes[i].perfil == p && !strcmp(migracoes[i].antiga, antiga) &&
+        !strcmp(migracoes[i].nova, nova))
+      return;
+  if (nMigracoes >= TRA_MIGRACOES_MAX) {
+    printf("[trakt] renovacao preservada, mas a fila de reassinatura esta cheia; envios antigos nao serao presumidos\n");
+    fflush(stdout);
+    return;
+  }
+  migracoes[nMigracoes].perfil = p;
+  snprintf(migracoes[nMigracoes].antiga, sizeof migracoes[nMigracoes].antiga, "%s", antiga);
+  snprintf(migracoes[nMigracoes].nova, sizeof migracoes[nMigracoes].nova, "%s", nova);
+  nMigracoes++;
+}
+
+static void descartarMigracoesRenovacaoTravado(void) {
+  memset(migracoes, 0, sizeof migracoes);
+  nMigracoes = 0;
+}
+
+static void descartarMigracoesRenovacao(void) {
+  pthread_mutex_lock(&trava);
+  descartarMigracoesRenovacaoTravado();
+  pthread_mutex_unlock(&trava);
+}
+
+// Roda no laco principal. A fila de Salvos nao e segura para mexer no fio de
+// rede; por isso a resposta do refresh so marca a migracao, e este caminho a
+// aplica antes de `trakt_definir` ligar a credencial nova. A decisao fica sob
+// a mesma trava do fio: uma renovacao do perfil ativo cuja ativacao ainda esta
+// pendente nao pode ser aplicada cedo demais; migracao de outro perfil pode,
+// porque aquele perfil nao esta drenando.
+static void aplicarMigracoesRenovacao(const char *ativacaoNova) {
+  RenovacaoMigracao copia[TRA_MIGRACOES_MAX], restantes[TRA_MIGRACOES_MAX];
+  int n = 0, nRestantes = 0;
+  pthread_mutex_lock(&trava);
+  for (int i = 0; i < nMigracoes; i++) {
+    if (tokenNovoLer() && migracoes[i].perfil == perfil) {
+      restantes[nRestantes++] = migracoes[i];
+    } else if (!ativacaoNova || migracoes[i].perfil != perfil ||
+               !strcmp(migracoes[i].nova, ativacaoNova)) {
+      copia[n++] = migracoes[i];
+    } else {
+      printf("[trakt] reassinatura de Salvos descartada: a ativacao nao e a renovacao que provou continuidade\n");
+    }
+  }
+  memcpy(migracoes, restantes, sizeof restantes);
+  nMigracoes = nRestantes;
+  pthread_mutex_unlock(&trava);
+  for (int i = 0; i < n; i++) {
+    int migrados = ilhasalvar_remoto_reassinar_renovacao(
+      copia[i].perfil, AJ_SALVOS_TRAKT, copia[i].antiga, copia[i].nova);
+    if (migrados > 0) {
+      printf("[trakt] %d envio(s) de Salvos preservado(s) na renovacao do perfil %d\n",
+             migrados, copia[i].perfil);
+    } else if (migrados < 0) {
+      printf("[trakt] erro ao preservar a fila de Salvos na renovacao do perfil %d\n",
+             copia[i].perfil);
+    }
+    fflush(stdout);
+  }
+  memset(copia, 0, sizeof copia);
 }
 
 // The worker records a delay; the frame loop starts it after the response.
@@ -222,7 +307,7 @@ static void zerarEstado(void) {
   criadoEm = expiraSeg = 0;
   pushPendente = 0;
   renovacaoPend = desconectado = 0;
-  tokenNovo = 0;
+  tokenNovoEscrever(0);
   comecouMs = 0;
   pollMs = recuoMs = TRA_POLL_PADRAO;
   esperaMs = retomarEm = proximoPoll = 0;
@@ -355,6 +440,7 @@ void traktauth_desconectar(void) {
   pthread_mutex_lock(&trava);
   geracao++;
   pushGeracaoAtual++;
+  descartarMigracoesRenovacaoTravado();
   zerarEstado();
   desconectado = 1;
   dados_gravar(arqToken(perfil).s, "!"); // Persist local opt-out from account sync.
@@ -367,6 +453,8 @@ void traktauth_esquecer(void) {
   int p;
   pthread_mutex_lock(&trava);
   geracao++;
+  geracaoLogout = geracao;
+  descartarMigracoesRenovacaoTravado();
   zerarEstado();
   // LOGOUT: o vinculo de TODOS os perfis sai, e o arquivo antigo tambem. O
   // proximo a entrar comeca no perfil 1 da conta dele (perfis_esquecer), e um
@@ -384,7 +472,11 @@ void traktauth_esquecer(void) {
 // 1 quando o fio ainda fala pelo perfil em vigor. Chamar com a trava.
 static int fioAtual(void) { return gerFio == geracao; }
 static int fioDesconectado(void) {
-  char *b = dados_ler(arqToken(perfilFio).s);
+  char *b;
+  // Um fio iniciado antes do logout nunca prova continuidade para a conta
+  // que entrar depois: mesmo um refresh 2xx fica so no passado do vinculo.
+  if (gerFio < geracaoLogout) return 1;
+  b = dados_ler(arqToken(perfilFio).s);
   int saiu = !fioAtual() && b && !strcmp(b, "!");
   free(b);
   return saiu;
@@ -530,7 +622,7 @@ static void *fioPoll(void *u) {
       // fica so nesta TV.
       criadoEm  = (long)js_num(r, r + strlen(r), "created_at", (double)time(NULL));
       expiraSeg = (long)js_num(r, r + strlen(r), "expires_in", 86400);
-      tokenNovo = 1;
+      tokenNovoEscrever(1);
       esquecerFluxo();
       printf("[trakt] autorizado\n"); fflush(stdout);
       estado = TRA_LIGADO;
@@ -629,6 +721,7 @@ static void *fioRenovar(void *u) {
     if (r && st >= 200 && st < 300 &&
         js_texto(r, r + strlen(r), "access_token", t, sizeof t)) {
       js_texto(r, r + strlen(r), "refresh_token", rf, sizeof rf);
+      enfileirarMigracaoRenovacao(perfilFio, accessFio, t);
       gravarLinha(perfilFio, t, rf,
                   (long)js_num(r, r + strlen(r), "created_at", (double)time(NULL)),
                   (long)js_num(r, r + strlen(r), "expires_in", 86400), 1);
@@ -644,13 +737,14 @@ static void *fioRenovar(void *u) {
     char t[300];
     const char *fim = r + strlen(r);
     if (js_texto(r, fim, "access_token", t, sizeof t)) {
+      enfileirarMigracaoRenovacao(perfilFio, accessFio, t);
       snprintf(token, sizeof token, "%s", t);
       // O refresh ROTACIONA: o velho morre nesta resposta.
       if (!js_texto(r, fim, "refresh_token", refresh, sizeof refresh))
         refresh[0] = 0;
       criadoEm  = (long)js_num(r, fim, "created_at", (double)time(NULL));
       expiraSeg = (long)js_num(r, fim, "expires_in", 86400);
-      tokenNovo = 1;
+      tokenNovoEscrever(1);
       estado = TRA_LIGADO;
       printf("[trakt] credencial renovada pelo refresh token\n");
     } else {
@@ -680,6 +774,7 @@ static void soltar(void *(*rotina)(void *)) {
   fioPronto = 0;
   gerFio = geracao;
   perfilFio = perfil;
+  snprintf(accessFio, sizeof accessFio, "%s", token);
   snprintf(refreshFio, sizeof refreshFio, "%s", refresh);
   snprintf(deviceCodeFio, sizeof deviceCodeFio, "%s", deviceCode);
   if (pthread_create(&fio, NULL, rotina, NULL) == 0) { pthread_detach(fio); fioVivo = 1; }
@@ -705,9 +800,15 @@ void traktauth_passo(unsigned agoraMs) {
   // Inclui tokenNovo e o resultado de um push que esperavam o proximo quadro.
   // Logout nao pode fazer esses caminhos recriarem o arquivo apagado.
   if (!mesmaConta(usuarioEstado)) {
+    descartarMigracoesRenovacao();
     if (fioVivo && fioPronto) { fioVivo = 0; fioPronto = 0; }
     return;
   }
+  // Com tokenNovo pendente, esperar o bloco de ativacao: reassinar antes sem
+  // trocar a credencial abriria uma janela em que a fila nova parece estranha
+  // a conta antiga ainda ativa. Sem token novo (renovacao de outro perfil),
+  // aplicar ja e seguro porque aquele perfil nao esta drenando.
+  aplicarMigracoesRenovacao(NULL);
   { int res;   // resultado do push de credencial que saiu em fio proprio (#203)
     if (credfio_resultado("trakt", &res) && res != 0 && pushGeracao == pushGeracaoAtual) {
       pushPendente = 0; gravar();
@@ -769,8 +870,9 @@ void traktauth_passo(unsigned agoraMs) {
         && agoraMs - ultimaTentativa > 60000u) { ultimaTentativa = agoraMs; empurrarParaConta(); } }
 
   // Aplicar o token no LACO PRINCIPAL, nunca no fio: trakt.c e lido pela UI.
-  if (tokenNovo) {
-    tokenNovo = 0;
+  if (tokenNovoLer()) {
+    tokenNovoEscrever(0);
+    aplicarMigracoesRenovacao(token);
     desconectado = 0;
     renovacaoPend = 0;
     trakt_definir(token, nuvem_trakt_cliente());

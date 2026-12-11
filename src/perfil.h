@@ -52,11 +52,14 @@ int  perfil_pediu_relogio(void);
 // Enquanto carrega, a tela preserva a estrutura com esqueletos. Um snapshot
 // NULL/sem atividade produz o estado vazio, nunca numeros inventados.
 void perfil_definir_carregando(int carregando);
+unsigned perfil_geracao_t9(void);
 void perfil_definir_dados(const PerfilDados *dados);
+void perfil_definir_dados_geracao(const PerfilDados *dados, unsigned geracao);
 // Preserva o ultimo snapshot ao falhar uma atualizacao. Sem snapshot, OK
 // pede nova tentativa. O chamador faz a rede e consome a flag abaixo.
 void perfil_definir_erro(const char *mensagem);
 void perfil_definir_estado(PerfilEstado estado, const char *mensagem);
+void perfil_definir_estado_geracao(PerfilEstado estado, const char *mensagem, unsigned geracao);
 PerfilEstado perfil_estado(void);
 int  perfil_pediu_atualizar(void);
 // Botao Conquistas do cabecalho (resumo): OK nele pede a tela de conquistas;
@@ -84,5 +87,18 @@ void perfil_voltar_ao_duelo(void);
 int perfil_pediu_diario(void);
 // Retorna 1 uma vez apos OK em uma entrada de "Pegou no sono" ("Sobre voce").
 int perfil_pediu_retomar_sono(char *id, size_t tam, int *t, int *e, int *seg, int *dur);
+int perfil_pediu_login(void);
+void perfil_focar_chave(const char *chave);
+const char *perfil_foco_chave(void);
+void perfil_mes_selecionado(int *ano, int *mes);
+void perfil_definir_sync_epoch(long long epoch);
+
+#ifdef NV_PERFIL_TEST
+void perfil_teste_definir_agora_ms(Uint32 agoraMs, long long epochAgora);
+void perfil_teste_estado_t9(PerfilEstado est, const char *msg, int carregando, Uint32 inicioCargaMs);
+void perfil_teste_abrir_mapa(int abrir);
+void perfil_teste_sobre_focar(int zonaSobre, int idxSonos, int idxDecada);
+void perfil_teste_definir_aba(int aba);
+#endif
 
 #endif

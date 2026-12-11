@@ -94,6 +94,8 @@ int main(void) {
     ok("Hebrew (Auto-Subs) vira heb", !strcmp(c, "heb") && ling_casa(c, "he"));
     ling_normalizar("Spanish (Auto-Subs)", c, sizeof c);
     ok("Spanish (Auto-Subs) vira spa", ling_casa(c, "es"));
+    ling_normalizar("ESPA\xc3\x91OL", c, sizeof c);
+    ok("ESPA\xc3\x91OL vira spa", !strcmp(c, "spa") && ling_casa(c, "es"));
     ling_normalizar("Czech", c, sizeof c);
     ok("Czech casa cs", ling_casa(c, "cs"));
     ling_normalizar("ces", c, sizeof c);

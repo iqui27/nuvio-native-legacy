@@ -12,4 +12,6 @@ int diario_perfil_dados(int perfil, PerfilDados *d, long long agora);
 int diario_perfil_dados_mes(int perfil, int ano, int mes, PerfilDados *d, long long agora);
 int diario_perfil_sobre(int perfil, PerfilSobre *s, long long agora);
 int diario_perfil_dias_ativos(int perfil, int ano, int mes, PerfilDiaAtivo *v, int max);
+int diario_perfil_previas_mes(int perfil, int ano, int mes,
+                              char posters[][NV_ARTE_URL_MAX], int maxPosters, int *totalMes);
 #endif
