@@ -40,3 +40,9 @@ int ilhasalvar_remoto_reassinar_renovacao(int perfil, int destino,
   (void)perfil; (void)destino; (void)credencialAntiga; (void)credencialNova;
   return 0;
 }
+
+int ilhasalvar_remoto_reassinar_hashes(int perfil, int destino,
+                                       const char *antigaHex, const char *novaHex) {
+  (void)perfil; (void)destino; (void)antigaHex; (void)novaHex;
+  return 0;
+}

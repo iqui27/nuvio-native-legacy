@@ -231,16 +231,43 @@ static int filaRemotaGravar(void);
 // provedor. Ela nao decide identidade: quem chama ja provou continuidade com o
 // refresh token. Qualquer item sem assinatura ou com hash divergente fica de
 // fora, porque ai o vinculo e incerto.
+static int reassinarHashes(int perfil, int destino, char antiga[65], char nova[65]);
 int ilhasalvar_remoto_reassinar_renovacao(int perfil, int destino,
                                           const char *credencialAntiga,
                                           const char *credencialNova) {
   char antiga[65] = {0}, nova[65] = {0};
-  int migrados = 0, mudou = 0;
+  int r;
   if (perfil <= 0 || (destino != AJ_SALVOS_TRAKT && destino != AJ_SALVOS_SIMKL) ||
       !credencialAntiga || !credencialAntiga[0] || !credencialNova || !credencialNova[0])
     return 0;
   assinaturaSha256(credencialAntiga, antiga);
   assinaturaSha256(credencialNova, nova);
+  r = reassinarHashes(perfil, destino, antiga, nova);
+  memset(antiga, 0, sizeof antiga);
+  memset(nova, 0, sizeof nova);
+  return r;
+}
+
+// Variante por hash: a prova duravel da renovacao guarda so as assinaturas
+// (nao-secretas — sao as mesmas que a fila ja persiste), nunca a credencial.
+int ilhasalvar_remoto_reassinar_hashes(int perfil, int destino,
+                                       const char antigaHex[65], const char novaHex[65]) {
+  char antiga[65] = {0}, nova[65] = {0};
+  int r;
+  if (!antigaHex || !novaHex) return 0;
+  snprintf(antiga, sizeof antiga, "%s", antigaHex);
+  snprintf(nova, sizeof nova, "%s", novaHex);
+  r = reassinarHashes(perfil, destino, antiga, nova);
+  memset(antiga, 0, sizeof antiga);
+  memset(nova, 0, sizeof nova);
+  return r;
+}
+
+static int reassinarHashes(int perfil, int destino, char antiga[65], char nova[65]) {
+  int migrados = 0, mudou = 0;
+  if (perfil <= 0 || (destino != AJ_SALVOS_TRAKT && destino != AJ_SALVOS_SIMKL) ||
+      !antiga[0] || !nova[0])
+    return 0;
   if (!strcmp(antiga, nova)) {
     memset(antiga, 0, sizeof antiga);
     memset(nova, 0, sizeof nova);

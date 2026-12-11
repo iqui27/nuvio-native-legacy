@@ -109,6 +109,11 @@ int ilhasalvar_remoto_reassinar_renovacao(int perfil, int destino,
   (void)perfil; (void)destino; (void)antiga; (void)nova;
   return 0;
 }
+int ilhasalvar_remoto_reassinar_hashes(int perfil, int destino,
+                                       const char *antigaHex, const char *novaHex) {
+  (void)perfil; (void)destino; (void)antigaHex; (void)novaHex;
+  return 0;
+}
 const char *i18n(const char *s) { return s; }
 const char *idioma_mes_data(int mes, const char *nomePt) { (void)mes; return nomePt; }
 

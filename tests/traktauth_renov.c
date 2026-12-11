@@ -13,6 +13,7 @@
 #include "traktauth.h"
 #include "trakt.h"
 #include "prov_auth_stub.h"
+#include "sha256.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -25,6 +26,15 @@
 
 static char arquivoTrakt[512];
 static char definidoToken[300];
+static void testeSha(const char *segredo, char out[65]) {
+  Sha s;
+  unsigned char dig[32];
+  sha_ini(&s);
+  sha_add(&s, (const unsigned char *)segredo, strlen(segredo));
+  sha_fim(&s, dig);
+  hex(dig, 32, out);
+  memset(dig, 0, sizeof dig);
+}
 static int  nDefinir, nRepetir, nPostar, recusadaFake, ativoFake;
 static int  nMigracoesMock, migracaoAntesDeDefinir;
 static char migracaoAntiga[300], migracaoNova[300];
@@ -92,12 +102,18 @@ int  sync_empurrar_credencial(const char *p, const char *j) {
 void desc_repetir(void)         { nRepetir++; }
 int ilhasalvar_remoto_reassinar_renovacao(int perfil, int destino,
                                            const char *antiga, const char *nova) {
+  (void)perfil; (void)destino; (void)antiga; (void)nova;
+  return 1;
+}
+static int falharReassinatura;
+int ilhasalvar_remoto_reassinar_hashes(int perfil, int destino,
+                                       const char *antiga, const char *nova) {
   (void)perfil; (void)destino;
   nMigracoesMock++;
   if (!nDefinir) migracaoAntesDeDefinir++;
   snprintf(migracaoAntiga, sizeof migracaoAntiga, "%s", antiga ? antiga : "");
   snprintf(migracaoNova, sizeof migracaoNova, "%s", nova ? nova : "");
-  return 1;
+  return falharReassinatura ? -1 : 1;
 }
 const char *i18n(const char *s) { return s; }
 const char *idioma_mes_data(int mes, const char *nomePt) { (void)mes; return nomePt; }
@@ -152,7 +168,10 @@ int main(void) {
   rodaAte(definiu, 3000);
   assert(nDefinir == 1 && !strcmp(definidoToken, "NOVO"));
   assert(nMigracoesMock == 1 && migracaoAntesDeDefinir == 1);
-  assert(!strcmp(migracaoAntiga, "MORTO") && !strcmp(migracaoNova, "NOVO"));
+  { char hM[65], hN[65];
+    testeSha("MORTO", hM);
+    testeSha("NOVO", hN);
+    assert(!strcmp(migracaoAntiga, hM) && !strcmp(migracaoNova, hN)); }
   assert(nRepetir == 1);                       // home remontada com Trakt vivo
   assert(traktauth_estado() == TRA_LIGADO);
   printf("ok  token vencido: renova no primeiro passo, sem definir o morto\n");
@@ -194,30 +213,72 @@ int main(void) {
 
   // 5. QUEDA ENTRE RENOVACAO E REASSINATURA: o arranque seguinte encontra o
   //    par duravel e reassina — sem ele a fila assinada com a credencial velha
-  //    era purgada como conta estranha no dreno. Antes do conserto nao havia
-  //    arquivo nenhum: esta semeadura e o estado pos-queda exato.
+  //    era purgada como conta estranha no dreno. O duravel guarda so os
+  //    hashes nao-secretos das credenciais, nunca o segredo cru.
   zera();
-  snprintf(arquivoTrakt, sizeof arquivoTrakt,
-           "NOVO\tcliente-teste\tR2\t%ld\t7776000\t0", agora);
-  snprintf(arquivoMig, sizeof arquivoMig, "MORTO\tNOVO\n");
+  {
+    char hMorto[65], hNovo[65];
+    testeSha("MORTO", hMorto);
+    testeSha("NOVO", hNovo);
+    snprintf(arquivoTrakt, sizeof arquivoTrakt,
+             "NOVO\tcliente-teste\tR2\t%ld\t7776000\t0", agora);
+    snprintf(arquivoMig, sizeof arquivoMig, "%s\t%s\n", hMorto, hNovo);
+  }
   assert(traktauth_carregar() == 1);
   traktauth_passo(1000u);
-  assert(nMigracoesMock == 1);
-  assert(!strcmp(migracaoAntiga, "MORTO") && !strcmp(migracaoNova, "NOVO"));
+  {
+    char hMorto[65], hNovo[65];
+    testeSha("MORTO", hMorto);
+    testeSha("NOVO", hNovo);
+    assert(nMigracoesMock == 1);
+    assert(!strcmp(migracaoAntiga, hMorto) && !strcmp(migracaoNova, hNovo));
+  }
   assert(arquivoMig[0] == 0);                  // consumido: nao reaplica no proximo arranque
-  printf("ok  queda pos-renovacao: migracao duravel reassina no arranque e se apaga\n");
+  printf("ok  queda pos-renovacao: migracao duravel (so hashes) reassina no arranque e se apaga\n");
 
   // 5b. PAR OBSOLETO: credencial em disco nao e a da renovacao (gravacao
   //     falhou ou conta repareada) — a reassinatura NAO pode acontecer.
   zera();
-  snprintf(arquivoTrakt, sizeof arquivoTrakt,
-           "OUTRO\tcliente-teste\tR9\t%ld\t7776000\t0", agora);
-  snprintf(arquivoMig, sizeof arquivoMig, "MORTO\tNOVO\n");
+  {
+    char hMorto[65], hNovo[65];
+    testeSha("MORTO", hMorto);
+    testeSha("NOVO", hNovo);
+    snprintf(arquivoTrakt, sizeof arquivoTrakt,
+             "OUTRO\tcliente-teste\tR9\t%ld\t7776000\t0", agora);
+    snprintf(arquivoMig, sizeof arquivoMig, "%s\t%s\n", hMorto, hNovo);
+  }
   assert(traktauth_carregar() == 1);
   traktauth_passo(1000u);
   assert(nMigracoesMock == 0);                 // descartado, nunca aplicado
   assert(arquivoMig[0] == 0);                  // obsoleto tambem sai do disco
   printf("ok  par obsoleto: reassinatura descartada sem tocar na fila\n");
+
+  // 5c. FALHA AO GRAVAR A FILA REASSINADA: a migracao NAO se consome — fica
+  //     no duravel ate a gravacao ter sucesso, senao o arranque seguinte
+  //     perderia os envios como no achado original. Recuo de 5 s entre
+  //     tentativas para nao martelar disco quebrado a cada quadro.
+  zera();
+  {
+    char hMorto[65], hNovo[65];
+    testeSha("MORTO", hMorto);
+    testeSha("NOVO", hNovo);
+    snprintf(arquivoTrakt, sizeof arquivoTrakt,
+             "NOVO\tcliente-teste\tR2\t%ld\t7776000\t0", agora);
+    snprintf(arquivoMig, sizeof arquivoMig, "%s\t%s\n", hMorto, hNovo);
+  }
+  assert(traktauth_carregar() == 1);
+  falharReassinatura = 1;
+  traktauth_passo(1000u);
+  assert(nMigracoesMock == 1);                 // tentou
+  assert(arquivoMig[0] != 0);                  // e a prova duravel SOBREVIVEU
+  falharReassinatura = 0;
+  traktauth_passo(1100u);
+  assert(nMigracoesMock == 1);                 // recuo: dentro de 5 s nao repete
+  sleep(6);
+  traktauth_passo(1200u);
+  assert(nMigracoesMock == 2);                 // recuperado, reassinou
+  assert(arquivoMig[0] == 0);                  // e so entao o duravel se apaga
+  printf("ok  falha de gravacao da fila: migracao preservada ate o sucesso\n");
 
   printf("traktauth_renov: tudo ok\n");
   return 0;
