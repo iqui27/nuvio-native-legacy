@@ -178,4 +178,12 @@ void ctx_centro_dica(float cx);
 // Titulos marcados para "Comparar com..." (ate 3 distintos).
 int  ctx_comparar_contar(void);
 void ctx_comparar_limpar(void);
+// F06/F07: menu da fileira "Continuar assistindo" (folha 640 px P5 + P6).
+void ctx_abrir_continuar(int indice);
+int  ctx_cobre_ilha(void);
+int  ctx_pediu_reproduzir(int *indiceOut);
+void ctx_f06_abrir_teste(const CatItem *item, const char *progresso, int armado);
+int  ctx_f06_ativo(void);
+int  ctx_f06_foco(void);
+int  ctx_f06_p6_armado(void);
 #endif

@@ -11401,6 +11401,10 @@ void app_atualizar(float dt, Uint32 agora) {
   guia_atualizar(dt, agora);
   if (player_aberto()) epg_passo();
   ctx_atualizar(dt, agora);
+  { int reprodIdx = -1;
+    if (ctx_pediu_reproduzir(&reprodIdx) && reprodIdx >= 0 && abrirPorIndice(reprodIdx))
+      detail_pedir_reproduzir();
+  }
 #ifdef NV_DESKTOP_UI
   { int action,index=ctx_desktop_pedido(&action);
     if(index>=0 && abrirPorIndice(index)) {
@@ -12133,7 +12137,8 @@ void app_desenhar(Uint32 agora) {
     // O CARTAO DA ATUALIZACAO e a pilula crescida (atualizacao.c): enquanto
     // ele esta na tela, ela fica por baixo, medindo, sem se desenhar.
     ilha_coberta(spainel_visivel() || atualizacao_cobre_ilha() ||
-                 (detail_aberto() && detail_cobre_ilha()));
+                 (detail_aberto() && detail_cobre_ilha()) ||
+                 home_cobre_ilha() || ctx_cobre_ilha() || farolgostoui_aberto());
 #ifdef NV_TOUCH_UI
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());
 #endif

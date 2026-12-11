@@ -130,6 +130,14 @@ void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a);
 GfxRecorteAnt modal21_p5_recorte_iniciar(const Modal21P5 *m);
 void          modal21_p5_recorte_encerrar(GfxRecorteAnt ant);
 
+// Modal / sheet header with title on the left and single clock + profile badge on the right.
+float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
+                        const char *hora, const char *inicial, unsigned corBadge, float a);
+// Generic error dialog (G02): header + body + two pills with caller-provided i18n labels.
+void modal21_desenhar_erro_rotulos(GfxRect box, const char *titulo, const char *mensagem,
+                                   const char *hora, const char *inicial, unsigned corBadge,
+                                   const char *rot0, const char *rot1, int foco, float a);
+
 // Shared motion helpers for C2-C5 state crossfades (160 ms) and breathing dot (A6).
 float modal21_crossfade(float tMs, float durMs, int reduzida);
 float modal21_pulso(Uint32 agora, int reduzida);

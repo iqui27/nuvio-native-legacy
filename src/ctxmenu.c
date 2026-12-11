@@ -40,6 +40,8 @@
 #include "colecoes.h"
 #include "listas.h"
 #include "home.h"
+#include "modal21.h"
+#include "modal21_topo.h"
 #ifdef NV_DESKTOP_UI
 static float desktopX,desktopY;
 static int desktopIndex=-1,desktopAction;
@@ -151,7 +153,14 @@ static int tituloSalvo(const CatItem *ci) {
   return 0;
 }
 
-static int   aberto, idx = -1, foco;
+static int       aberto, idx = -1, foco;
+static int       f06Ativo, f06Indice = -1, f06Foco, reprodPedido = -1;
+static CatItem   f06Item;
+static char      f06Prog[128];
+static Modal21P5 f06P5;
+static Modal21P6 f06P6;
+static void tirarContinuarAgora(int catIdx, const CatItem *ci, int tempOverride, int epOverride, const char *fraseIlha);
+
 // MODO LISTA (Biblioteca > Listas): o menu e de uma LISTA, nao de um titulo.
 // `cartazFixo`: o retangulo do cartaz veio de quem abriu (biblioteca.c) e nao
 // deve ser refeito a cada quadro a partir do cartaz focado da HOME.
@@ -970,6 +979,100 @@ void ctx_abrir_filmenu(const char *chave, const char *titulo, const char *pastaI
   abrirComum(-1);
 }
 int ctx_fil_alterou(void) { int v = filAlterou; filAlterou = 0; return v; }
+static void formatarProgF06(const CatItem *ci, char *out, size_t tam) {
+  if (!out || !tam) return;
+  out[0] = 0;
+  if (!ci) return;
+  if (ci->temporada > 0 || ci->episodio > 0) {
+    if (ci->restanteMin > 0)
+      snprintf(out, tam, i18n("T%d · E%d · %d min restantes"), ci->temporada, ci->episodio, ci->restanteMin);
+    else if (ci->progresso > 0)
+      snprintf(out, tam, i18n("T%d · E%d · %d%%"), ci->temporada, ci->episodio, ci->progresso);
+    else
+      snprintf(out, tam, i18n("T%d · E%d"), ci->temporada, ci->episodio);
+  } else if (ci->restanteMin >= 60) {
+    int h = ci->restanteMin / 60, m = ci->restanteMin % 60;
+    if (m > 0) snprintf(out, tam, i18n("Filme · %d h %d min restantes"), h, m);
+    else snprintf(out, tam, i18n("Filme · %d h restantes"), h);
+  } else if (ci->restanteMin > 0) {
+    snprintf(out, tam, i18n("Filme · %d min restantes"), ci->restanteMin);
+  } else if (ci->progresso > 0) {
+    snprintf(out, tam, i18n("Filme · %d%%"), ci->progresso);
+  } else {
+    snprintf(out, tam, "%s", !strcmp(ci->tipo, "series") ? i18n("Série") : i18n("Filme"));
+  }
+}
+static float alturaFolhaF06(const CatItem *ci, const char *prog) {
+  float pad = 32.0f, w = MODAL21_FOLHA_W - 2.0f * pad;
+  float h = pad + 52.0f;
+  const char *sub = (prog && prog[0]) ? prog : "";
+  const char *rot0 = i18n("Reproduzir"), *rot1 = i18n("Remover da fileira"), *rot1b = i18n("Remover?");
+  float w0 = modal21_botao_largura(rot0, NULL);
+  float w1 = modal21_p6_largura(rot1, rot1b);
+  (void)ci;
+  if (sub[0]) h += (float)txt_linha(TXT_PAPEL_CAPTION, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255).h + 24.0f;
+  else h += 12.0f;
+  if (w0 + MODAL21_BOTAO_GAP + w1 > w) h += MODAL21_BOTAO_H * 2.0f + 12.0f;
+  else h += MODAL21_BOTAO_H;
+  return h + pad;
+}
+static void abrirF06Com(int indice, const CatItem *ci, const char *progOverride, int armadoTeste) {
+  float alt;
+  if (!ci) return;
+  aberto = 1;
+  pagina = 0;
+  doPainel = 0; doSocial = 0; soFileira = 0; doLista = 0; doFil = 0;
+  f06Ativo = 1;
+  f06Indice = indice;
+  f06Item = *ci;
+  f06Foco = 0;
+  if (progOverride) snprintf(f06Prog, sizeof f06Prog, "%s", progOverride);
+  else formatarProgF06(&f06Item, f06Prog, sizeof f06Prog);
+  modal21_p6_resetar(&f06P6);
+  alt = alturaFolhaF06(&f06Item, f06Prog);
+  memset(&f06P5, 0, sizeof f06P5);
+  modal21_p5_abrir(&f06P5, MODAL21_FORMA_FOLHA,
+                   modal21_p5_origem_padrao(), NV_ILHA_H_ABERTA * 0.5f,
+                   modal21_p5_destino_folha(MODAL21_FOLHA_W, alt), (float)NV_R_ISLAND_MODAL,
+                   1, (armadoTeste < 0 && holdAtivo) ? 1 : 0,
+                   anim_politica_reduzida || ajustes_animacoes_reduzidas());
+  if (armadoTeste >= 0) {
+    f06P5.estado = M21_ABERTO;
+    f06P5.p = 1.0f; f06P5.veuA = 1.0f; f06P5.alfaConteudo = 1.0f; f06P5.formaA = 1.0f;
+    f06P5.curRect = f06P5.destino; f06P5.curRaio = f06P5.rDestino;
+    f06P5.esperandoSolturaAbrir = 0; f06P5.okBloqueadoAntesAlfa1 = 0;
+    if (armadoTeste > 0) {
+      f06Foco = 1;
+      f06P6.focado = 1;
+      f06P6.armado = 1;
+      f06P6.armadoEm = SDL_GetTicks();
+    }
+  }
+}
+void ctx_abrir_continuar(int indice) {
+  const CatItem *ci;
+  if (holdCancelado) { holdCancelado = 0; holdPronto = 0; return; }
+  ci = cat_item(indice);
+  if (!ci) return;
+  holdPronto = 0; holdAtivo = 0;
+  abrirF06Com(indice, ci, NULL, -1);
+}
+int ctx_cobre_ilha(void) {
+  return (aberto && (f06Ativo || pagina == 2)) || f06P5.estado != M21_FECHADO;
+}
+int ctx_pediu_reproduzir(int *indiceOut) {
+  if (reprodPedido < 0) return 0;
+  if (indiceOut) *indiceOut = reprodPedido;
+  reprodPedido = -1;
+  return 1;
+}
+void ctx_f06_abrir_teste(const CatItem *item, const char *progresso, int armado) {
+  holdCancelado = 0; holdPronto = 0; holdAtivo = 0;
+  abrirF06Com(0, item, progresso, armado ? 1 : 0);
+}
+int ctx_f06_ativo(void) { return aberto && f06Ativo; }
+int ctx_f06_foco(void) { return f06Foco; }
+int ctx_f06_p6_armado(void) { return f06P6.armado; }
 
 void ctx_abrir_fileira(const char *chave, const char *titulo) {
   if (holdCancelado) {
@@ -1574,60 +1677,12 @@ static void aplicar(void) {
       pagina = 0;
       break;
     case OP_TIRAR_CONTINUAR: {
-      // COPIA ANTES: `ci` aponta para dentro do bloco do catalogo, e
-      // desc_tirar_continuar desloca esse bloco (o item seguinte ocupa o
-      // lugar). Depois dela `ci->imdb` ja e OUTRO titulo.
-      TirarRemoto *tr = (TirarRemoto *)calloc(1, sizeof *tr);
-      char imdb[sizeof ci->imdb];
       int temp = ci->temporada, ep = ci->episodio;
-      char tit[sizeof ci->titulo];
       if (doPainel && !temp && !ep && (copiaPainel.temporada || copiaPainel.episodio)) {
         temp = copiaPainel.temporada;
         ep = copiaPainel.episodio;
       }
-      snprintf(imdb, sizeof imdb, "%s", ci->imdb);
-      snprintf(tit, sizeof tit, "%s", ci->titulo);
-      // Efeito local e imediato, ANTES da rede: zera o que a legenda desenha
-      // neste indice (o card pode estar numa fileira de catalogo com barra) e
-      // desc_tirar_continuar apaga o registro, carimba a remocao e tira o card
-      // de "Continuar assistindo" por identidade, subindo a revisao — a home
-      // remonta neste mesmo quadro. Antes a revisao nao subia e a home (guarda
-      // curto da 1.4) seguia com a contagem velha: o card era coberto pelo
-      // vizinho e o ultimo aparecia repetido ate a proxima republicacao
-      // (medido em tests/cwremover.sh; ver tirarDaJanela em catalogo.c).
-      cat_zerar_progresso(atual);
-      desc_tirar_continuar(imdb, temp, ep);
-      prog_ocultar_continuar(imdb);   // em disco; volta com episodio novo (progresso.c)
-      // AS TRES FONTES, e nao so a local — issue #22.
-      //
-      // A fileira de retomada e a fusao do registro local, do /sync/playback
-      // do Trakt (e do Simkl, #110) e do progresso da conta Nuvio. Apagar so a
-      // local fazia a entrada voltar no ciclo seguinte, vinda de qualquer uma
-      // das outras: "seleciono remover, o prompt some e nada e removido".
-      //
-      // EM FIO, e nao aqui: os dois pedidos eram sincronos no fio de DESENHO.
-      // Na Samsung isso e XHR sincrono no fio principal do navegador — a tela
-      // congela ate os dois servidores responderem, e o menu so fechava
-      // depois. Com o carimbo de desc_tirar_continuar a ordem deixou de
-      // importar: uma refacao que leia o Trakt antes do DELETE chegar recebe o
-      // paused_at velho, e a remocao vence (prog_removido_vence).
-      if (tr) {
-        snprintf(tr->imdb, sizeof tr->imdb, "%s", imdb);
-        prog_chave(tr->chave, sizeof tr->chave, imdb, temp, ep);
-        tr->ocultar = 1;   // so o "Tirar de Continuar assistindo" explicito esconde
-        tirarRemotoEmFio(tr);   // sem fio: desiste (log), nunca no quadro
-      }
-      // O Simkl tambem guarda o pausado (issue #110). Ja sai em fio proprio;
-      // sem id conhecido (item que nao veio do Simkl) nao faz nada.
-      simkl_playback_remover(imdb);
-      // SEM DESFAZER: o ponto de retomada foi apagado aqui e nas contas, e nao
-      // ha como restaura-lo; por isso a confirmacao do menu continua.
-      { IlhaAcao a;
-        memset(&a, 0, sizeof a);
-        a.icone = "aj_x"; a.frase = i18n("Removido de Continuar assistindo");
-        a.titulo = tit;
-        a.tipo = ILHA_INFO;
-        ilhaacao_feita(&a); }
+      tirarContinuarAgora(atual, ci, temp, ep, "Removido de Continuar assistindo");
       aberto = 0;
       pagina = 0;
       break;
@@ -1726,9 +1781,93 @@ static void aplicar(void) {
   }
 }
 
+static void tirarContinuarAgora(int catIdx, const CatItem *ci, int tempOverride, int epOverride,
+                                const char *fraseIlha) {
+  if (!ci) return;
+  TirarRemoto *tr = (TirarRemoto *)calloc(1, sizeof *tr);
+  char imdb[sizeof ci->imdb];
+  int temp = tempOverride, ep = epOverride;
+  char tit[sizeof ci->titulo];
+  snprintf(imdb, sizeof imdb, "%s", ci->imdb);
+  snprintf(tit, sizeof tit, "%s", ci->titulo);
+  if (catIdx >= 0) cat_zerar_progresso(catIdx);
+  desc_tirar_continuar(imdb, temp, ep);
+  prog_ocultar_continuar(imdb);
+  if (tr) {
+    snprintf(tr->imdb, sizeof tr->imdb, "%s", imdb);
+    prog_chave(tr->chave, sizeof tr->chave, imdb, temp, ep);
+    tr->ocultar = 1;
+    tirarRemotoEmFio(tr);
+  }
+  simkl_playback_remover(imdb);
+  if (fraseIlha && fraseIlha[0]) {
+    IlhaAcao a;
+    memset(&a, 0, sizeof a);
+    a.icone = "aj_x";
+    a.frase = i18n(fraseIlha);
+    a.titulo = tit;
+    a.tipo = ILHA_INFO;
+    ilhaacao_feita(&a);
+  }
+}
+
 void ctx_evento(const SDL_Event *e) {
   int k;
   if (!aberto) return;
+  if (f06Ativo) {
+    if (!e) return;
+    if (f06P6.armado && e->type == SDL_KEYDOWN && !e->key.repeat) {
+      SDL_Keycode bk = e->key.keysym.sym;
+      if (bk == SDLK_AC_BACK || bk == SDLK_ESCAPE || bk == SDLK_BACKSPACE ||
+          (int)e->key.keysym.scancode == NV_SCANCODE_BACK) {
+        modal21_p6_resetar(&f06P6);
+        return;
+      }
+    }
+    int acaoAtivar = 0, acaoVoltar = 0;
+    modal21_p5_evento(&f06P5, e, &acaoAtivar, &acaoVoltar);
+    if (acaoVoltar) {
+      f06Ativo = 0;
+      aberto = 0;
+      modal21_p6_resetar(&f06P6);
+      return;
+    }
+    if (e->type != SDL_KEYDOWN) {
+      modal21_p6_evento(&f06P6, e, SDL_GetTicks());
+      return;
+    }
+    if (f06P5.estado == M21_FECHANDO) return;
+    k = e->key.keysym.sym;
+    if (k == SDLK_LEFT || k == SDLK_UP) {
+      f06Foco = 0;
+      modal21_p6_foco(&f06P6, 0);
+      return;
+    }
+    if (k == SDLK_RIGHT || k == SDLK_DOWN) {
+      f06Foco = 1;
+      modal21_p6_foco(&f06P6, 1);
+      return;
+    }
+    if (f06Foco == 0 && acaoAtivar) {
+      reprodPedido = f06Indice;
+      f06Ativo = 0;
+      aberto = 0;
+      modal21_p5_fechar(&f06P5);
+      return;
+    }
+    if (f06Foco == 1 && modal21_p5_pode_ativar(&f06P5)) {
+      int ev = modal21_p6_evento(&f06P6, e, SDL_GetTicks());
+      if (ev == MODAL21_P6_CONFIRMOU) {
+        const CatItem *ci = (f06Indice >= 0 && cat_item(f06Indice)) ? cat_item(f06Indice) : &f06Item;
+        tirarContinuarAgora(f06Indice, ci, f06Item.temporada, f06Item.episodio, "Removido da fileira");
+        f06Ativo = 0;
+        aberto = 0;
+        modal21_p5_fechar(&f06P5);
+      }
+      return;
+    }
+    return;
+  }
   // A SOLTURA VEM POR AQUI TAMBEM, e nao so pelo SDL_AddEventWatch de
   // observarHold: com o modal aberto, app.c entrega o evento a esta funcao e
   // nao ha garantia de que o watch tenha visto o mesmo KEYUP (as teclas
@@ -1841,6 +1980,10 @@ void ctx_evento(const SDL_Event *e) {
 void ctx_atualizar(float dt, Uint32 agora) {
   int i;
   int atual;
+  if (f06P5.estado != M21_FECHADO) {
+    modal21_p5_atualizar(&f06P5, dt);
+    modal21_p6_atualizar(&f06P6, agora);
+  }
   if (!holdObservador) {
     SDL_AddEventWatch(observarHold, NULL);
     holdObservador = 1;
@@ -1970,7 +2113,41 @@ static void ponteiroCtxOpcao(int i, int b) { (void)b; if (i >= 0 && i < nOps) fo
 static void ponteiroConfFoco(int i, int b) { (void)b; confFoco = i; }
 static void ponteiroConfOk(int i, int b) {
   (void)b; confFoco = i;
-  if (i == 0) aplicar(); else pagina = 0;
+  if (i == 0) aplicar(); else { pagina = 0; confExtra = -1; }
+}
+static void ponteiroF06Foco(int i, int b) {
+  (void)b;
+  if (!f06Ativo) return;
+  f06Foco = i ? 1 : 0;
+  modal21_p6_foco(&f06P6, f06Foco == 1);
+}
+static void ponteiroF06Ok(int i, int b) {
+  (void)b;
+  if (!f06Ativo || !modal21_p5_pode_ativar(&f06P5)) return;
+  f06Foco = i ? 1 : 0;
+  modal21_p6_foco(&f06P6, f06Foco == 1);
+  if (f06Foco == 0) {
+    reprodPedido = f06Indice;
+    f06Ativo = 0; aberto = 0;
+    modal21_p5_fechar(&f06P5);
+  } else {
+    Uint32 agora = SDL_GetTicks();
+    if (modal21_p6_atualizar(&f06P6, agora) == MODAL21_P6_EXPIROU || !f06P6.armado) {
+      f06P6.armado = 1; f06P6.armadoEm = agora;
+    } else {
+      const CatItem *ci = (f06Indice >= 0 && cat_item(f06Indice)) ? cat_item(f06Indice) : &f06Item;
+      tirarContinuarAgora(f06Indice, ci, f06Item.temporada, f06Item.episodio, "Removido da fileira");
+      modal21_p6_resetar(&f06P6);
+      f06Ativo = 0; aberto = 0;
+      modal21_p5_fechar(&f06P5);
+    }
+  }
+}
+static void ponteiroF06Fora(int a, int b) {
+  (void)a; (void)b;
+  modal21_p6_resetar(&f06P6);
+  f06Ativo = 0; aberto = 0;
+  modal21_p5_fechar(&f06P5);
 }
 static void ponteiroCtxFora(int a, int b) { (void)a; (void)b; aberto = 0; }
 // `b` > 0 e o segmento de tamanho b-1 da linha (o alvo menor, por cima dela).
@@ -2576,30 +2753,7 @@ static void desenhaEstilos(float a) {
 // — nao "fica guardado" —, e o carimbo prog_marcar_removido segura o card fora
 // ate haver um registro MAIS NOVO que a remocao, isto e, ate a pessoa assistir
 // de novo (aqui ou em outro aparelho). Episodio novo sozinho nao o traz.
-#define CONF_W     720.0f
-#define CONF_PAD    44.0f
-#define CONF_BOT_H  60.0f
-static float botaoConf(int i, float x, float y, const char *rot, float f, float a) {
-  TxtLinha t = txt_linha(TXT_HERO_META, rot, 243, 242, 239, 255);
-  GfxRect r = { x, y, t.w + 56.0f, CONF_BOT_H };
-  float ar, ag, ab;
-  int tinta = ajustes_tinta_foco();
-  int c = (int)(243.0f + ((float)tinta - 243.0f) * (f > 0.5f ? 1.0f : 0.0f));
-  ajustes_acento(&ar, &ag, &ab);
-  if (ajustes_vidro()) gfx_cor(r, .5f, 1, 1, 1, .08f * (1.0f - f) * a);
-  else gfx_cor(r, .5f, .125f, .13f, .153f, (1.0f - f) * a);
-  if (f > 0.01f) {
-    if (ajustes_vidro()) gfx_vidro_pilula_cheia(r, .5f, f, a);
-    else { botao_luz(r, .55f * f, a); gfx_cor(r, .5f, ar, ag, ab, f * a); }
-  }
-  t = txt_linha(TXT_HERO_META, rot, c, c, c, 255);
-  txt_desenhar_alpha(t, r.x + 28.0f, r.y + (r.h - t.h) * 0.5f, (f > 0.5f ? 1.0f : .88f) * a);
-  if (aberto && a > 0.5f && ponteiro_ativo())
-    ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroConfFoco, ponteiroConfOk, i, 0);
-  return r.w;
-}
-
-// Question, body, kicker and confirm label of page 2 (GL island or Mac sheet).
+// Question, body, kicker and confirm label of page 2 (GL Pergunta or Mac sheet).
 static const char *confTextos(const CatItem *ci, char *pergunta, size_t n,
                               const char **texto, const char **kicker) {
   const char *botao = "Tirar da fileira";
@@ -2621,31 +2775,94 @@ static const char *confTextos(const CatItem *ci, char *pergunta, size_t n,
 static void desenhaConfirmar(const CatItem *ci, float a) {
   char pergunta[240];
   const char *texto, *kicker, *botao = confTextos(ci, pergunta, sizeof pergunta, &texto, &kicker);
-  float tw = CONF_W - 2.0f * CONF_PAD, hTit, hTxt, alt, x, y, bx;
-  { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-    gfx_cor(tela, 0.0f, 0, 0, 0, 0.55f * a); }
-  // Medir antes de desenhar (alfa 0): a pergunta pode quebrar com um nome
-  // longo, e o texto ocupa mais linhas em alemao que em portugues.
-  hTit = txt_bloco_corta(TXT_ILHA_PERGUNTA, pergunta, 243, 242, 239, 0, 0, tw, 44.0f, 0.0f, 2);
-  hTxt = txt_bloco_corta(TXT_ILHA_TEXTO, texto, 243, 242, 239, 0, 0, tw, 30.0f, 0.0f, 4);
-  alt = CONF_PAD + 18.0f + 8.0f + hTit + 14.0f + hTxt + 34.0f + CONF_BOT_H + CONF_PAD;
-  x = (NV_TELA_W - CONF_W) * 0.5f;
-  y = (NV_TELA_H - alt) * 0.5f;
+  const float pad = 32.0f;
+  const float pw = MODAL21_PERGUNTA_W;
+  const float tw = pw - 2.0f * pad;
+  float hPerg = txt_bloco_corta_bruto(TXT_PAPEL_BODY_L_STRONG, pergunta, GFX_TOK_BYTES(NV_C_GLASS_FG), 0.0f, 0.0f, tw, 34.0f, 0.0f, 2);
+  float hTxt  = txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 0.0f, 0.0f, tw, 30.0f, 0.0f, 4);
+  float alt   = pad + 52.0f + hPerg + 10.0f + hTxt + 28.0f + MODAL21_BOTAO_H + pad;
+  float x = (NV_TELA_W - pw) * 0.5f;
+  float y = (NV_TELA_H - alt) * 0.5f;
+  GfxRect box = { x, y, pw, alt };
+  unsigned vtok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
+  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(vtok), GFX_TOK_A(vtok) * a);
   if (aberto && a > 0.5f && ponteiro_ativo()) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroCtxFora, 0, 0);
-    ponteiro_alvo(x, y, CONF_W, alt, NULL, NULL, 0, 0);
+    ponteiro_alvo(box.x, box.y, box.w, box.h, NULL, NULL, 0, 0);
   }
-  ilhaCtx((GfxRect){ x, y, CONF_W, alt }, 36.0f, a);
-  y += CONF_PAD;
-  kickerCtx(kicker, x + CONF_PAD, y, a);
-  y += 18.0f + 8.0f;
-  txt_bloco_corta(TXT_ILHA_PERGUNTA, pergunta, 243, 242, 239, x + CONF_PAD, y, tw, 44.0f, a, 2);
-  y += hTit + 14.0f;
-  txt_bloco_corta(TXT_ILHA_TEXTO, texto, 243, 242, 239, x + CONF_PAD, y, tw, 30.0f, .62f * a, 4);
-  y += hTxt + 34.0f;
-  bx = x + CONF_PAD;
-  bx += botaoConf(0, bx, y, i18n(botao), confAnim[0], a) + 12.0f;
-  botaoConf(1, bx, y, i18n("Cancelar"), confAnim[1], a);
+  if (ajustes_vidro()) ilhaCtx(box, (float)NV_R_ISLAND_MODAL, a);
+  else {
+    gfx_sombra_sob((GfxRect){ box.x - 16.0f, box.y - 4.0f, box.w + 32.0f, box.h + 30.0f },
+                   1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.38f * a, box, (float)NV_R_ISLAND_MODAL, a);
+    gfx_material_tv(box, (float)NV_R_ISLAND_MODAL / box.h, GFX_MAT_MODAL, a);
+  }
+  y = modal21_cabecalho_relogio(box, pad, box.y + pad, i18n((kicker && kicker[0]) ? kicker : "Confirmar"), a);
+  txt_bloco_corta_bruto(TXT_PAPEL_BODY_L_STRONG, pergunta, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                        box.x + pad, y, tw, 34.0f, a, 2);
+  y += hPerg + 10.0f;
+  txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, texto, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                        box.x + pad, y, tw, 30.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66), 4);
+  {
+    const char *r0 = i18n(botao), *r1 = i18n("Cancelar");
+    float w0 = modal21_botao_largura(r0, NULL), w1 = modal21_botao_largura(r1, NULL);
+    float by = box.y + box.h - pad - MODAL21_BOTAO_H, bx = box.x + pad;
+    modal21_botao((GfxRect){ bx, by, w0, MODAL21_BOTAO_H }, r0, NULL, confFoco == 0, MODAL21_BTN_PERIGO, a);
+    modal21_botao((GfxRect){ bx + w0 + MODAL21_BOTAO_GAP, by, w1, MODAL21_BOTAO_H }, r1, NULL, confFoco == 1, MODAL21_BTN_NORMAL, a);
+    if (aberto && a > 0.5f && ponteiro_ativo()) {
+      ponteiro_alvo(bx, by, w0, MODAL21_BOTAO_H, ponteiroConfFoco, ponteiroConfOk, 0, 0);
+      ponteiro_alvo(bx + w0 + MODAL21_BOTAO_GAP, by, w1, MODAL21_BOTAO_H, ponteiroConfFoco, ponteiroConfOk, 1, 0);
+    }
+  }
+}
+
+static void desenhaFolhaF06(Uint32 agora) {
+  if (f06P5.estado == M21_FECHADO) return;
+  modal21_p5_desenhar_fundo(&f06P5, 1.0f);
+  float ca = f06P5.alfaConteudo;
+  if (ca <= 0.01f) return;
+  GfxRecorteAnt rec = modal21_p5_recorte_iniciar(&f06P5);
+  GfxRect box = f06P5.destino;
+  const float pad = 32.0f;
+  const float rw = box.w - 2.0f * pad;
+  const char *titulo = f06Item.titulo[0] ? f06Item.titulo : i18n("Continuar assistindo");
+  float y = modal21_cabecalho_relogio(box, pad, box.y + pad, titulo, ca);
+  if (f06Prog[0]) {
+    TxtLinha lp = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, f06Prog, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, rw);
+    txt_desenhar_alpha(lp, box.x + pad, y - 4.0f, ca * GFX_TOK_A(NV_C_GLASS_FG_66));
+    y += (float)lp.h + 18.0f;
+  } else {
+    y += 6.0f;
+  }
+  const char *r0 = i18n("Reproduzir");
+  const char *r1 = i18n("Remover da fileira");
+  const char *r1Arm = i18n("Remover?");
+  float w0 = modal21_botao_largura(r0, NULL);
+  float w1 = modal21_p6_largura(r1, r1Arm);
+  float bx = box.x + pad;
+  if (w0 + MODAL21_BOTAO_GAP + w1 <= rw) {
+    GfxRect br0 = { bx, y, w0, MODAL21_BOTAO_H };
+    GfxRect br1 = { bx + w0 + MODAL21_BOTAO_GAP, y, w1, MODAL21_BOTAO_H };
+    modal21_botao(br0, r0, NULL, f06Foco == 0, MODAL21_BTN_NORMAL, ca);
+    modal21_p6_desenhar(&f06P6, br1, r1, r1Arm, f06Foco == 1, agora, ca);
+    if (f06Ativo && ca > 0.5f && ponteiro_ativo()) {
+      ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroF06Fora, 0, 0);
+      ponteiro_alvo(box.x, box.y, box.w, box.h, NULL, NULL, 0, 0);
+      ponteiro_alvo(br0.x, br0.y, br0.w, br0.h, ponteiroF06Foco, ponteiroF06Ok, 0, 0);
+      ponteiro_alvo(br1.x, br1.y, br1.w, br1.h, ponteiroF06Foco, ponteiroF06Ok, 1, 0);
+    }
+  } else {
+    GfxRect br0 = { bx, y, w0, MODAL21_BOTAO_H };
+    GfxRect br1 = { bx, y + MODAL21_BOTAO_H + 12.0f, w1, MODAL21_BOTAO_H };
+    modal21_botao(br0, r0, NULL, f06Foco == 0, MODAL21_BTN_NORMAL, ca);
+    modal21_p6_desenhar(&f06P6, br1, r1, r1Arm, f06Foco == 1, agora, ca);
+    if (f06Ativo && ca > 0.5f && ponteiro_ativo()) {
+      ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroF06Fora, 0, 0);
+      ponteiro_alvo(box.x, box.y, box.w, box.h, NULL, NULL, 0, 0);
+      ponteiro_alvo(br0.x, br0.y, br0.w, br0.h, ponteiroF06Foco, ponteiroF06Ok, 0, 0);
+      ponteiro_alvo(br1.x, br1.y, br1.w, br1.h, ponteiroF06Foco, ponteiroF06Ok, 1, 0);
+    }
+  }
+  modal21_p5_recorte_encerrar(rec);
 }
 
 // --- O MENU DE UMA LISTA ------------------------------------------------------
@@ -3147,6 +3364,7 @@ static int cartaoDaHome(void) {
   return ok;
 }
 static void ctx_desenharCorpo_(Uint32 agora) {
+  if (f06P5.estado != M21_FECHADO) { desenhaFolhaF06(agora); if (f06Ativo) return; }
   const CatItem *ci;
   const char *mensagem = NULL;
   float a = anim, alt, x, y, cab, grupoH;
@@ -3555,6 +3773,8 @@ void ctx_abrir_sessao(void) {
   // desenhava e continuar aberta como uma camada invisivel sobre a Home.
   aberto = 0;
   idx = -1; foco = 0;
+  f06Ativo = 0; f06Indice = -1; f06Foco = 0; reprodPedido = -1;
+  f06Prog[0] = 0; memset(&f06P5, 0, sizeof f06P5); modal21_p6_resetar(&f06P6);
   anim = animV = 0.0f;
   doPainel = doSocial = doLista = doFil = soFileira = cartazFixo = 0;
   filVoltaIdx = -1; filVoltaDisp = 0;

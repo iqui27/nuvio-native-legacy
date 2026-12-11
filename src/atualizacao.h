@@ -46,5 +46,7 @@ void atualizacao_atualizar(float dt, Uint32 agora);
 void atualizacao_desenhar(Uint32 agora);
 // Teste do ponteiro (#99): 0 = "Atualizar agora", 1 = "Depois".
 int  atualizacao_teste_foco(void);
+void atualizacao_teste_f03(int est, float pct, const char *passo, const char *tag,
+                           const char *notasTxt, int encenada, int podeInst);
 
 #endif

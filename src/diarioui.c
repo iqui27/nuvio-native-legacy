@@ -19,6 +19,8 @@
 #include "text.h"
 #include "trakt.h"
 #include "perfisessao.h"
+#include "modal21.h"
+#include "modal21_topo.h"
 #define NV_TXT_TELA
 #include "tela21.h"
 
@@ -431,6 +433,13 @@ static void fecharFolha(void) {
   ponteiro_ocultar();
 }
 
+static int syncDisponivel(void) {
+  DiarioNuvemStatus st;
+  memset(&st, 0, sizeof st);
+  diarionuvem_status(&st);
+  return st.disponivel && st.ligado && !st.sincronizando;
+}
+
 static void abrirFolha(int qual) {
   const DiarioEntrada *e = entradaFoco();
   if (qual != FOLHA_SYNC && !e) return;
@@ -439,7 +448,7 @@ static void abrirFolha(int qual) {
   else memset(&S.folhaEnt, 0, sizeof S.folhaEnt);
   S.notaLinha = 0; S.notaCol = 0;
   S.acaoLinha = 0; S.acaoCol = 0;
-  S.syncFoco = 0;
+  S.syncFoco = (qual == FOLHA_SYNC && !syncDisponivel()) ? 1 : 0;
   if (ajustes_animacoes_reduzidas_usuario()) S.folhaAnim = 1.0f;
   ponteiro_ocultar();
 }
@@ -857,9 +866,14 @@ static void ptrAcaoExec(int act, int sub) {
   else if (act == ACT_FECHAR) fecharFolha();
 }
 
-static void ptrSyncFocar(int id, int b) { (void)b; S.syncFoco = id; }
+static void ptrSyncFocar(int id, int b) {
+  (void)b;
+  if (id == 0 && !syncDisponivel()) { S.syncFoco = 1; return; }
+  S.syncFoco = id;
+}
 static void ptrSyncAtivar(int id, int b) {
   (void)b;
+  if (id == 0 && !syncDisponivel()) { S.syncFoco = 1; return; }
   S.syncFoco = id;
   if (id == 0) { diarionuvem_sincronizar_agora(); S.pediuSync = 1; }
   else fecharFolha();
@@ -930,9 +944,14 @@ static void eventoFolhaAcoes(SDL_Keycode k, int ok) {
 }
 
 static void eventoFolhaSync(SDL_Keycode k, int ok) {
-  if (k == SDLK_LEFT || k == SDLK_UP) S.syncFoco = 0;
+  int disp = syncDisponivel();
+  if (!disp && S.syncFoco == 0) S.syncFoco = 1;
+  if ((k == SDLK_LEFT || k == SDLK_UP) && disp) S.syncFoco = 0;
   else if (k == SDLK_RIGHT || k == SDLK_DOWN) S.syncFoco = 1;
-  else if (ok) ptrSyncAtivar(S.syncFoco, 0);
+  else if (ok) {
+    if (S.syncFoco == 0 && !disp) { S.syncFoco = 1; return; }
+    ptrSyncAtivar(S.syncFoco, 0);
+  }
 }
 
 static void moverMural(SDL_Keycode k) {
@@ -1835,13 +1854,18 @@ static void desenharLinhaSync(float x, float y, float w, const char *ico,
 }
 
 static void desenharFolhaSync(float a, int ptr) {
-  GfxRect r = rectFolha(780.0f, 520.0f);
-  float px = r.x + T21_SHEET_PAD, py = r.y + T21_SHEET_PAD, pw = r.w - 2.0f * T21_SHEET_PAD, y;
   DiarioNuvemStatus st;
   char stCofre[128], stTrakt[64], stSimkl[64];
-
   memset(&st, 0, sizeof st);
   diarionuvem_status(&st);
+  int disp = st.disponivel && st.ligado && !st.sincronizando;
+  if (!disp && S.syncFoco == 0) S.syncFoco = 1;
+
+  float mh = disp ? 448.0f : 292.0f;
+  GfxRect r = { (NV_TELA_W - MODAL21_PERGUNTA_W) * 0.5f, (NV_TELA_H - mh) * 0.5f,
+                MODAL21_PERGUNTA_W, mh };
+  float px = r.x + 32.0f, pw = r.w - 64.0f;
+
   if (!st.disponivel) snprintf(stCofre, sizeof stCofre, "%s", i18n("Indisponível"));
   else if (!st.ligado) snprintf(stCofre, sizeof stCofre, "%s", i18n("Desligado"));
   else if (st.erro) snprintf(stCofre, sizeof stCofre, "%s", i18n("Erro"));
@@ -1859,30 +1883,49 @@ static void desenharFolhaSync(float a, int ptr) {
   else if (simkl_aguardando()) snprintf(stSimkl, sizeof stSimkl, "%s", i18n("Sincronizando…"));
   else snprintf(stSimkl, sizeof stSimkl, "%s", i18n("Desconectado"));
 
-  t21_ilha_folha(r, T21_R_SHEET, a);
+  if (ajustes_vidro()) t21_ilha_folha(r, (float)NV_R_ISLAND_MODAL, a);
+  else gfx_material_tv(r, (float)NV_R_ISLAND_MODAL / r.h, GFX_MAT_MODAL, a);
   if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, NULL, 0, 0);
 
-  plrui_kicker("Diário", px, py, 160, 160, 168, a);
-  y = py + 24.0f;
-  txt_desenhar_alpha(txt_linha_corta(T21_SHEET_TITLE, "Sincronização do Diário", T21_TEXT_R,
-                                     T21_TEXT_G, T21_TEXT_B, 255, pw), px, y, a);
-  y += 58.0f;
-
-  desenharLinhaSync(px, y, pw, "aj_cloud", i18n("Cofre na nuvem"), stCofre, a);
-  y += 86.0f;
-  desenharLinhaSync(px, y, pw, "aj_shield-check", "Trakt", stTrakt, a);
-  y += 86.0f;
-  desenharLinhaSync(px, y, pw, "aj_shield-check", "Simkl", stSimkl, a);
+  float y = modal21_cabecalho_relogio(r, 32.0f, r.y + 32.0f, i18n("Sincronização do Diário"), a);
+  if (disp) {
+    desenharLinhaSync(px, y, pw, "aj_cloud", i18n("Cofre na nuvem"), stCofre, a);
+    y += 82.0f;
+    desenharLinhaSync(px, y, pw, "aj_shield-check", "Trakt", stTrakt, a);
+    y += 82.0f;
+    desenharLinhaSync(px, y, pw, "aj_shield-check", "Simkl", stSimkl, a);
+  } else {
+    const char *msg = st.sincronizando
+      ? i18n("A sincronização já está em andamento. Seu diário continua salvo aqui.")
+      : !st.disponivel
+        ? i18n("Sincronização indisponível no momento. Seu diário continua salvo aqui.")
+        : i18n("Sincronização na nuvem desligada. Seu diário continua salvo aqui.");
+    TxtLinha lm = txt_linha_corta(TXT_PAPEL_BODY_L, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, pw);
+    txt_desenhar_alpha(lm, px, y, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+    y += (float)lm.h + 14.0f;
+    {
+      char sub[256];
+      snprintf(sub, sizeof sub, "%s: %s", i18n("Cofre na nuvem"), stCofre);
+      TxtLinha ls = txt_linha_corta(TXT_PAPEL_CAPTION, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, pw);
+      txt_desenhar_alpha(ls, px, y, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+    }
+  }
 
   {
-    float by = r.y + r.h - T21_SHEET_PAD - 60.0f;
-    float bw0 = plrui_botao_largura("Sincronizar agora", "aj_rotate-ccw-clock");
-    float bw1 = plrui_botao_largura("Fechar", NULL);
-    plrui_botao(px, by, "Sincronizar agora", "aj_rotate-ccw-clock", S.syncFoco == 0 ? 1.0f : 0.0f, a);
-    plrui_botao(px + bw0 + 14.0f, by, "Fechar", NULL, S.syncFoco == 1 ? 1.0f : 0.0f, a);
+    const char *rSync = i18n("Sincronizar agora");
+    const char *rFechar = i18n("Fechar");
+    float by = r.y + r.h - 32.0f - MODAL21_BOTAO_H;
+    float bw0 = modal21_botao_largura(rSync, disp ? "aj_rotate-ccw-clock" : NULL);
+    float bw1 = modal21_botao_largura(rFechar, NULL);
+    modal21_botao((GfxRect){ px, by, bw0, MODAL21_BOTAO_H }, rSync,
+                  disp ? "aj_rotate-ccw-clock" : NULL,
+                  disp && S.syncFoco == 0,
+                  disp ? MODAL21_BTN_NORMAL : MODAL21_BTN_DESABILITADO, a);
+    modal21_botao((GfxRect){ px + bw0 + MODAL21_BOTAO_GAP, by, bw1, MODAL21_BOTAO_H }, rFechar,
+                  NULL, S.syncFoco == 1, MODAL21_BTN_NORMAL, a);
     if (ptr) {
-      ponteiro_alvo(px, by, bw0, 60.0f, ptrSyncFocar, ptrSyncAtivar, 0, 0);
-      ponteiro_alvo(px + bw0 + 14.0f, by, bw1, 60.0f, ptrSyncFocar, ptrSyncAtivar, 1, 0);
+      if (disp) ponteiro_alvo(px, by, bw0, MODAL21_BOTAO_H, ptrSyncFocar, ptrSyncAtivar, 0, 0);
+      ponteiro_alvo(px + bw0 + MODAL21_BOTAO_GAP, by, bw1, MODAL21_BOTAO_H, ptrSyncFocar, ptrSyncAtivar, 1, 0);
     }
   }
 }
@@ -1891,11 +1934,16 @@ static void desenharFolha(float a) {
   float fa = anim_suave(S.folhaAnim) * a;
   int ptr = S.aberto && S.folha != FOLHA_NADA && S.folhaAnim > 0.5f;
   if (fa <= 0.002f || S.folha == FOLHA_NADA) return;
-  gfx_vidro_camada = 1;
-  gfx_vidro((GfxRect){ -8, -8, NV_TELA_W + 16, NV_TELA_H + 16 }, 0.0f,
-            GFX_VIDRO_PAINEL, 0.0f, T21_VEIL_BLUR, fa);
-  gfx_vidro_camada = 0;
-  gfx_vidro_cobrir();
+  if (ajustes_vidro()) {
+    gfx_vidro_camada = 1;
+    gfx_vidro((GfxRect){ -8, -8, NV_TELA_W + 16, NV_TELA_H + 16 }, 0.0f,
+              GFX_VIDRO_PAINEL, 0.0f, T21_VEIL_BLUR, fa);
+    gfx_vidro_camada = 0;
+    gfx_vidro_cobrir();
+  } else {
+    gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f,
+            GFX_TOK_RGB(NV_C_VEU_TELA_SOLIDO), GFX_TOK_A(NV_C_VEU_TELA_SOLIDO) * fa);
+  }
   if (ptr) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFecharFolha, 0, 0);
@@ -1941,6 +1989,9 @@ void diarioui_desenhar(Uint32 agora) {
 }
 
 // ------------------------------------------------------------------ testes
+
+int diarioui_teste_sync_foco(void) { return S.syncFoco; }
+int diarioui_teste_sync_disponivel(void) { return syncDisponivel(); }
 
 #ifdef NV_DIARIOUI_TEST
 int diarioui_teste_n(void) { return S.nItens; }

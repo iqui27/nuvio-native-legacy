@@ -20,6 +20,8 @@
 #include "senseregras.h"
 #include "teclado.h"
 #include "tela21.h"
+#include "modal21.h"
+#include "modal21_topo.h"
 #include "text.h"
 #include <math.h>
 #include <stdio.h>
@@ -562,10 +564,14 @@ void farolgostoui_desenhar(Uint32 agora) {
   if (a <= 0.002f) return;
   s = anim_mistura(T21_SHEET_SCALE, 1.0f, a);
 
-  gfx_cor((GfxRect){ 0, 0, sw, sh }, 0.0f, 0.0f, 0.0f, 0.0f, T21_VEIL_BLUR * a);
+  {
+    unsigned vtok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
+    float va = (modoAtual == FGUI_ZERAR ? GFX_TOK_A(vtok) : T21_VEIL_BLUR) * a;
+    gfx_cor((GfxRect){ 0, 0, sw, sh }, 0.0f, GFX_TOK_RGB(vtok), va);
+  }
 
-  sheetW = modoAtual == FGUI_ZERAR ? 760.0f : 960.0f;
-  sheetH = modoAtual == FGUI_ZERAR ? 340.0f : 680.0f;
+  sheetW = modoAtual == FGUI_ZERAR ? MODAL21_PERGUNTA_W : 960.0f;
+  sheetH = modoAtual == FGUI_ZERAR ? 256.0f : 680.0f;
   if (sheetW > sw - 2.0f * T21_SHEET_MARGIN) sheetW = sw - 2.0f * T21_SHEET_MARGIN;
   if (sheetH > sh - 2.0f * T21_SHEET_MARGIN) sheetH = sh - 2.0f * T21_SHEET_MARGIN;
   sx = (sw - sheetW) * 0.5f;
@@ -578,7 +584,10 @@ void farolgostoui_desenhar(Uint32 agora) {
     r.x = cx - r.w * 0.5f;
     r.y = cy - r.h * 0.5f;
   }
-  t21_ilha_folha(r, T21_R_SHEET, a);
+  if (modoAtual == FGUI_ZERAR && !ajustes_vidro())
+    gfx_material_tv(r, (float)NV_R_ISLAND_MODAL / r.h, GFX_MAT_MODAL, a);
+  else
+    t21_ilha_folha(r, modoAtual == FGUI_ZERAR ? (float)NV_R_ISLAND_MODAL : T21_R_SHEET, a);
 
   px = r.x + T21_SHEET_PAD;
   py = r.y + T21_SHEET_PAD;
@@ -840,33 +849,21 @@ void farolgostoui_desenhar(Uint32 agora) {
       teclado_desenhar(agora);
     }
   } else if (modoAtual == FGUI_ZERAR) {
-    TxtLinha tit = t21_texto_linha(T21_SHEET_TITLE, i18n(FT_GOSTO_ZERAR),
-                                   T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, pw);
-    TxtLinha msg = t21_texto_linha(T21_SHEET_BODY, i18n(FT_GOSTO_ZERAR_CONF),
-                                   T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, pw);
-    const char *labels[2] = { i18n(FT_GOSTO_ZERAR), i18n("Cancelar") };
-    float bx = px, by = r.y + r.h - T21_SHEET_PAD - T21_CTRL_H;
-    int i;
-    t21_texto_desenhar(tit, px, py, a);
-    py += tit.h + 18.0f;
-    t21_texto_desenhar(msg, px, py, .85f * a);
-
-    for (i = 0; i < 2; i++) {
-      TxtLinha bl = t21_texto_linha(T21_CHIP, labels[i], 255, 255, 255, 255, 280.0f);
-      float bw = fmaxf(150.0f, bl.w + 48.0f);
-      GfxRect br = { bx, by, bw, T21_CTRL_H };
-      if (foco == i) {
-        int ink = ajustes_tinta_foco();
-        plrui_pilula_foco(br, a);
-        bl = t21_texto_linha(T21_CHIP, labels[i], ink, ink, ink, 255, bw);
-      } else {
-        gfx_cor(br, T21_R_PILL, 1, 1, 1, T21_CHIP_REST * a);
-      }
-      t21_texto_desenhar(bl, br.x + (br.w - bl.w) * 0.5f,
-                         br.y + (br.h - bl.h) * 0.5f, a);
+    float pad = 32.0f;
+    float y = modal21_cabecalho_relogio(r, pad, r.y + pad, i18n("Zerar o que o Sense aprendeu?"), a);
+    txt_bloco_corta(TXT_PAPEL_BODY_L, i18n(FT_GOSTO_ZERAR_CONF),
+                    GFX_TOK_BYTES(NV_C_GLASS_FG), r.x + pad, y, r.w - 2.0f * pad,
+                    28.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66), 2);
+    const char *labels[2] = { i18n("Zerar o gosto"), i18n("Cancelar") };
+    float bx = r.x + pad, by = r.y + r.h - pad - MODAL21_BOTAO_H;
+    for (int i = 0; i < 2; i++) {
+      float bw = modal21_botao_largura(labels[i], NULL);
+      GfxRect br = { bx, by, bw, MODAL21_BOTAO_H };
+      modal21_botao(br, labels[i], NULL, foco == i,
+                    i == 0 ? MODAL21_BTN_PERIGO : MODAL21_BTN_NORMAL, a);
       if (querAberto && a > 0.5f)
         ponteiro_alvo(br.x, br.y, br.w, br.h, onClickBotao, onHoverBotao, i, 0);
-      bx += bw + T21_GAP_CARD;
+      bx += bw + MODAL21_BOTAO_GAP;
     }
   }
 }

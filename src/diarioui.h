@@ -15,5 +15,7 @@ int  diarioui_pediu_relogio(void);
 int  diarioui_pediu_titulo(char *id, size_t tam, char *tipo);
 int  diarioui_pediu_retomar(char *id, size_t tam, int *t, int *e, int *seg, int *dur);
 int  diarioui_pediu_sync(void);
+int  diarioui_teste_sync_foco(void);
+int  diarioui_teste_sync_disponivel(void);
 
 #endif

@@ -106,6 +106,19 @@ const char *rec_genero_rotulo(int i) { (void)i; return ""; }
 int  perfis_sessao_atual(uint64_t g) { (void)g; return 1; }
 uint64_t perfis_sessao_geracao(void) { return 1; }
 const ContaPerfil *perfis_item_ativo(void) { return NULL; }
+float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
+                        const char *hora, const char *inicial, unsigned corBadge, float a) {
+  (void)box; (void)padX; (void)titulo; (void)hora; (void)inicial; (void)corBadge; (void)a;
+  return topoY + 52.0f;
+}
+float modal21_botao_largura(const char *rotulo, const char *icone) {
+  (void)rotulo; (void)icone; return 120.0f;
+}
+float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
+                    int focado, int estilo, float a) {
+  (void)rotulo; (void)icone; (void)focado; (void)estilo; (void)a;
+  return r.w > 0.0f ? r.w : 120.0f;
+}
 
 void ilhasalvar_acao(const char *c, int b) { (void)c; (void)b; }
 void ilhasalvar_passo(Uint32 a)          { (void)a; }

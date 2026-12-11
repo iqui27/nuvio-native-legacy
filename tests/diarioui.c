@@ -24,6 +24,7 @@
 #include "text.h"
 #include "trakt.h"
 #include "perftv.h"
+#include "modal21.h"
 
 #ifndef DIARIO_ORIG_SIMKL
 #define DIARIO_ORIG_SIMKL 's'
@@ -182,6 +183,23 @@ int ajustes_menu_topo(void) { return gMenuTopo; }
 int ajustes_vidro(void) { return 0; }
 float ajustes_vidro_opacidade(void) { return 0.78f; }
 int ajustes_foco_acento(void) { return 0; }
+int ajustes_relogio_12h(void) { return 0; }
+unsigned ajustes_tinta_sobre_acento(void) { return NV_C_OSK_FOCUS_INK >> 8; }
+const ContaPerfil *perfis_item_ativo(void) { return NULL; }
+float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
+                        const char *hora, const char *inicial, unsigned corBadge, float a) {
+  (void)box; (void)padX; (void)titulo; (void)hora; (void)inicial; (void)corBadge; (void)a;
+  return topoY + 52.0f;
+}
+float modal21_botao_largura(const char *rotulo, const char *icone) {
+  (void)icone;
+  return rotulo ? (float)strlen(rotulo) * 10.0f + 56.0f : 100.0f;
+}
+float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
+                    int focado, int estilo, float a) {
+  (void)icone; (void)focado; (void)estilo; (void)a;
+  return r.w > 0.0f ? r.w : modal21_botao_largura(rotulo, icone);
+}
 void ajustes_area_conteudo(float padEsq, float padDir, float *x, float *w) {
   if (x) *x = padEsq;
   if (w) *w = 1920.0f - padEsq - padDir;
@@ -732,6 +750,7 @@ static void testeNotaETags(void) {
   // Esc fecha soh a folha, tela segue aberta
   tecla(SDLK_ESCAPE);
   assert(diarioui_teste_folha() == 0);
+
   assert(diarioui_aberto() == 1);
 
   diarioui_fechar();
@@ -830,6 +849,23 @@ static void testeFolhaAcoesESyncESinais(void) {
   assert(diarioui_pediu_sync() == 0);
   tecla(SDLK_ESCAPE);
   assert(diarioui_teste_folha() == 0);
+
+  // B14: cofre indisponivel abre FOLHA_SYNC com foco em Fechar (1) e bloqueia "Sincronizar agora" (0).
+  gNuvemSt.disponivel = 0;
+  tecla(SDLK_RETURN);
+  assert(diarioui_teste_folha() == 3);
+  assert(diarioui_teste_sync_disponivel() == 0);
+  assert(diarioui_teste_sync_foco() == 1);
+  tecla(SDLK_LEFT);
+  assert(diarioui_teste_sync_foco() == 1);
+  tecla(SDLK_UP);
+  assert(diarioui_teste_sync_foco() == 1);
+  desenharQuadro();
+  assert(diarioui_teste_sync_foco() == 1);
+  tecla(SDLK_RETURN); // fecha sem sincronizar
+  assert(gSyncChamadas == 1);
+  assert(diarioui_teste_folha() == 0);
+  gNuvemSt.disponivel = 1;
 
   // Seta UP no cabecalho: pede relogio quando menu_topo == 0; pede sair quando menu_topo == 1
   tecla(SDLK_UP);
