@@ -303,6 +303,11 @@ static int traktOpEstado;
 static int simklOpEstado;
 static int traktFalharSync;
 static int simklFalharSync;
+static int traktProximoAddCriou = 1;
+static int traktUltimoCriouValido;
+static int traktUltimoCriou;
+static char traktUltimoCriouId[24];
+static char traktUltimoCriouTipo[8];
 static char traktTokenTest[128];
 static char simklTokenTest[400];
 
@@ -348,8 +353,27 @@ int trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar) {
            tipo && tipo[0] ? tipo : "movie");
   traktLog[nTraktLog].add = !!adicionar;
   nTraktLog++;
+  traktUltimoCriouValido = 0;
+  traktUltimoCriou = 0;
+  traktUltimoCriouId[0] = traktUltimoCriouTipo[0] = 0;
+  if (adicionar) {
+    traktUltimoCriouValido = 1;
+    traktUltimoCriou = traktProximoAddCriou;
+    snprintf(traktUltimoCriouId, sizeof traktUltimoCriouId, "%s", traktLog[nTraktLog - 1].id);
+    snprintf(traktUltimoCriouTipo, sizeof traktUltimoCriouTipo, "%s", traktLog[nTraktLog - 1].tipo);
+    traktProximoAddCriou = 1;
+  }
   traktOpEstado = traktSingleFlight ? 1 : 2;
   return 1;
+}
+
+int trakt_watchlist_criou(const char *imdb, const char *tipo) {
+  char id[24];
+  if (!imdb || traktOpEstado != 2 || !traktUltimoCriouValido || !traktUltimoCriou)
+    return 0;
+  salvos_id_titulo(imdb, id, sizeof id);
+  return !strcmp(id, traktUltimoCriouId) &&
+         !strcmp(tipo && tipo[0] ? tipo : "movie", traktUltimoCriouTipo);
 }
 
 int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar) {
@@ -374,6 +398,11 @@ int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar) {
   return 1;
 }
 
+int simkl_lista_criou(const char *imdb, const char *tipo) {
+  (void)imdb; (void)tipo;
+  return 0;
+}
+
 // ------------------------------------------------------------------ helpers
 static void limparEspioes(void) {
   nTraktLog = nSimklLog = 0;
@@ -393,6 +422,10 @@ static void resetCenario(int perfil) {
   simklSingleFlight = 0;
   traktSessaoMortaTeste = 0;
   traktRecusadaTeste = 0;
+  traktProximoAddCriou = 1;
+  traktUltimoCriouValido = 0;
+  traktUltimoCriou = 0;
+  traktUltimoCriouId[0] = traktUltimoCriouTipo[0] = 0;
   simklPtwContem = 1;
   simklPtwPronto = 1;
   simklPtwConclusivo = 1;
@@ -1727,6 +1760,128 @@ static void caso33_ausente_so_satisfaz_com_leitura_conclusiva(void) {
   puts("caso 33 OK: ausencia em leitura completa/atual satisfaz remocao sem retry");
 }
 
+static void caso38_amigo_lista_parcial_preexistente_nao_remove(void) {
+  resetCenario(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
+  assert(dados_gravar("salvar-perguntado.txt", "1\n"));
+
+  // A watchlist parcial/ainda nao importada nao trouxe prova ao catalogo. No
+  // transporte ficticio o titulo ja existia na conta, entao a resposta da
+  // adicao nao prova criacao por ESTA operacao.
+  assert(cat[0].naLista == 0 && cat[0].listaFontes == 0 && cat[0].fontes == 0);
+  traktProximoAddCriou = 0;
+  apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
+  assert(salvos_tem(cat[0].imdb));
+  assert(nTraktLog == 1 && traktLog[0].add == 1);
+
+  desfazerAgora();
+  assert(!salvos_tem(cat[0].imdb));
+  assert(nTraktLog == 1);   // nenhuma remocao remota saiu
+  for (int i = 0; i < nTraktLog; i++)
+    assert(!(salvos_mesmo_titulo(traktLog[i].id, cat[0].imdb) && !traktLog[i].add));
+  puts("caso 38 OK: amigo com lista parcial/preexistente nao perde entrada remota");
+}
+
+static void caso39_adicao_comprovadamente_nova_pode_desfazer_remoto(void) {
+  resetCenario(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
+  assert(dados_gravar("salvar-perguntado.txt", "1\n"));
+
+  traktProximoAddCriou = 1;  // resposta equivalente a added>0 para este titulo
+  apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
+  assert(nTraktLog == 1 && traktLog[0].add == 1);
+  desfazerAgora();
+
+  assert(!salvos_tem(cat[0].imdb));
+  assert(nTraktLog == 2 && traktLog[1].add == 0);
+  puts("caso 39 OK: prova added>0 preserva Desfazer remoto legitimo");
+}
+
+static void caso40_resultado_desconhecido_nao_remove(void) {
+  resetCenario(1);
+  traktSingleFlight = 1;
+  ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
+  assert(dados_gravar("salvar-perguntado.txt", "1\n"));
+
+  apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
+  assert(nTraktLog == 1 && traktLog[0].add == 1 && traktOpEstado == 1);
+  desfazerAgora();
+  assert(!salvos_tem(cat[0].imdb));
+
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  fakeTicks += 200;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1);   // a resposta chegou tarde demais para provar algo no Desfazer
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 40 OK: resultado desconhecido reverte local sem remover remoto");
+}
+
+static void caso42_conta_substituta_nao_herda_prova_de_criacao(void) {
+  resetCenario(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
+  assert(dados_gravar("salvar-perguntado.txt", "1\n"));
+
+  traktProximoAddCriou = 1;
+  apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
+  assert(nTraktLog == 1 && traktLog[0].add == 1);
+  snprintf(traktTokenTest, sizeof traktTokenTest, "trakt-conta-b");  // conta ficticia substituta
+  desfazerAgora();
+
+  assert(!salvos_tem(cat[0].imdb));
+  assert(nTraktLog == 1);
+  puts("caso 42 OK: prova de criacao nao atravessa troca de conta");
+}
+
+static void caso41_desfazer_cancela_adicao_ainda_nao_enviada(void) {
+  resetCenario(1);
+  traktSingleFlight = 1;
+  ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
+  assert(dados_gravar("salvar-perguntado.txt", "1\n"));
+
+  salvos_definir(&cat[0], 1);
+  assert(ilhasalvar_remoto_fila(&cat[0], 1) == 1);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb) && traktOpEstado == 1);
+
+  apAlternarSalvo(cat[1].imdb, cat[1].tipo, cat[1].titulo, cat[1].poster);
+  assert(salvos_tem(cat[1].imdb));
+  assert(nTraktLog == 1);   // cat[1] ficou apenas na fila, ainda nao foi ao servico
+  desfazerAgora();
+  assert(!salvos_tem(cat[1].imdb));
+
+  traktOpEstado = 2;
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  fakeTicks += 200;
+  ilhasalvar_passo(fakeTicks);
+  for (int i = 0; i < nTraktLog; i++)
+    assert(strcmp(traktLog[i].id, cat[1].imdb) != 0);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 41 OK: adicao ainda nao enviada e cancelada sem tocar no servico");
+}
+
+static void caso43_simkl_ambiguo_nao_remove_mas_remocao_explicita_segue(void) {
+  resetCenario(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_SIMKL);
+  assert(dados_gravar("salvar-perguntado.txt", "1\n"));
+
+  apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
+  assert(nSimklLog == 1 && simklLog[0].add == 1);
+  desfazerAgora();
+  assert(!salvos_tem(cat[0].imdb));
+  assert(nSimklLog == 1);  // 2xx/add-to-list nao prova que criou; nao vira "-"
+
+  salvos_definir(&cat[0], 1);
+  simklPtwContem = 1;
+  simklPtwPronto = 1;
+  simklPtwConclusivo = 1;
+  ilhasalvar_executar(&cat[0], 0);
+  assert(!salvos_tem(cat[0].imdb));
+  assert(nSimklLog == 2 && simklLog[1].add == 0);
+  puts("caso 43 OK: Simkl ambiguo nao desfaz remoto; remocao explicita continua");
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   caso1_trakt_apos_reinicio();
@@ -1766,9 +1921,15 @@ int main(void) {
   caso35_destino_original_estavel_no_desfazer();
   caso36_origem_mista_sem_prova_no_destino_remove_adicao();
   caso37_origem_mista_com_prova_no_destino_preserva_fontes();
+  caso38_amigo_lista_parcial_preexistente_nao_remove();
+  caso39_adicao_comprovadamente_nova_pode_desfazer_remoto();
+  caso40_resultado_desconhecido_nao_remove();
+  caso41_desfazer_cancela_adicao_ainda_nao_enviada();
+  caso42_conta_substituta_nao_herda_prova_de_criacao();
+  caso43_simkl_ambiguo_nao_remove_mas_remocao_explicita_segue();
   limparArqs();
   ilhasalvar_abrir_sessao();
   salvos_esquecer();
-  puts("PASS: ilhasalvar_retomada (37/37)");
+  puts("PASS: ilhasalvar_retomada (43/43)");
   return 0;
 }

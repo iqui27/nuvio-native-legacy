@@ -174,6 +174,9 @@ enum { SMK_OP_NENHUMA = 0, SMK_OP_PENDENTE, SMK_OP_CONFIRMADA, SMK_OP_FALHA };
 // em "completed", apagaria o que a pessoa assistiu.
 int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar);
 int simkl_lista_estado(void);
+// Prova de criacao da ultima adicao. Hoje sempre 0: a resposta documentada do
+// Simkl nao distingue criacao de item que ja estava na mesma lista.
+int simkl_lista_criou(const char *imdb, const char *tipo);
 
 // POST /sync/ratings (1 a 10), num fio. 0 sem vinculo ou imdb/nota invalidos.
 int simkl_avaliar(const char *imdb, const char *tipo, int nota);

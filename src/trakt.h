@@ -190,6 +190,10 @@ int  trakt_lista_cresc(const char *qual, CatItem **saida, int max);
 // o que faltava era escrever de volta: o botao "+" so mexia num vetor local e a
 // lista nos outros aparelhos nunca sabia.
 void trakt_watchlist(const char *imdb, int adicionar);
+// 1 apenas quando a ultima adicao confirmada deste titulo teve contador
+// `added` na resposta do Trakt — prova de que aquela operacao criou a entrada.
+// Resposta ambigua, `existing`, ausencia em cache ou presenca posterior valem 0.
+int  trakt_watchlist_criou(const char *imdb, const char *tipo);
 
 // Marca (ou desmarca) o titulo como ASSISTIDO em /sync/history.
 //

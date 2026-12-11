@@ -2783,6 +2783,15 @@ typedef struct {
 } ComandoTracker;
 static int fioListaVivo, fioHistVivo;
 static uint64_t listaSessao, histSessao;
+// Prova de autoria da ultima adicao da watchlist. O contador `added` do Trakt
+// e a unica parte da resposta que distingue criar de ja existir; HTTP 2xx ou a
+// presenca posterior do titulo nao provam que esta operacao criou a entrada.
+static int listaCriouValida, listaCriou;
+static char listaCriouId[24], listaCriouTipo[8];
+static void listaCriouLimparTrancado(void) {
+  listaCriouValida = listaCriou = 0;
+  listaCriouId[0] = listaCriouTipo[0] = 0;
+}
 static void escritasAbrirSessao(void) {
   pthread_mutex_lock(&travaScr);
   memset(&scrEstado, 0, sizeof scrEstado);
@@ -2791,11 +2800,31 @@ static void escritasAbrirSessao(void) {
   escritasEsquecerOperacoes();
 }
 static void escritasEsquecerOperacoes(void) {
-  pthread_mutex_lock(&travaLista); fioListaVivo = 0; pthread_mutex_unlock(&travaLista);
+  pthread_mutex_lock(&travaLista);
+  fioListaVivo = 0;
+  listaCriouLimparTrancado();
+  pthread_mutex_unlock(&travaLista);
   pthread_mutex_lock(&travaHistorico); fioHistVivo = 0; pthread_mutex_unlock(&travaHistorico);
   estadoEscrever(&listaEstado, TK_OP_NENHUMA);
   estadoEscrever(&historicoEstado, TK_OP_NENHUMA);
 }
+static int watchlistRespostaCriou(const char *resp, const char *tipo) {
+  const char *raiz, *fim, *added, *afim, chave[8];
+  double n;
+  if (!resp) return 0;
+  raiz = strchr(resp, '{');
+  if (!raiz) return 0;
+  fim = js_fim(raiz);
+  if (!fim || fim <= raiz) return 0;
+  added = js_valor_raiz_em(raiz, fim, "added");
+  if (!added || *added != '{') return 0;
+  afim = js_fim(added);
+  if (!afim || afim <= added) return 0;
+  snprintf(chave, sizeof chave, "%s", tipo && !strcmp(tipo, "series") ? "shows" : "movies");
+  n = js_num(added, afim, chave, 0.0);
+  return n >= 1.0;
+}
+
 static void *enviarComando(void *u, int historico) {
   ComandoTracker *a = u;
   const char *cab[4]; char aut[200], chave[140], url[120], corpo[200];
@@ -2813,6 +2842,14 @@ static void *enviarComando(void *u, int historico) {
   if (pedidoCredTravar(a->pedido)) {
     pthread_mutex_t *travaOp = historico ? &travaHistorico : &travaLista;
     pthread_mutex_lock(travaOp);
+    if (!historico) {
+      if (confirmado) {
+        listaCriouValida = 1;
+        listaCriou = a->adicionar && watchlistRespostaCriou(resp, a->tipo);
+        snprintf(listaCriouId, sizeof listaCriouId, "%s", a->id);
+        snprintf(listaCriouTipo, sizeof listaCriouTipo, "%s", a->tipo);
+      } else listaCriouLimparTrancado();
+    }
     estadoEscrever(historico ? &historicoEstado : &listaEstado,
                    confirmado ? TK_OP_CONFIRMADA : TK_OP_FALHA);
     if (historico) fioHistVivo = 0; else fioListaVivo = 0;
@@ -2844,6 +2881,7 @@ static int iniciarComando(const char *imdb, const char *tipo, int adicionar, int
   size_t k = strcspn(imdb, ":"); if (k >= sizeof a->id) k = sizeof a->id - 1;
   memcpy(a->id, imdb, k); a->id[k] = 0;
   snprintf(a->tipo, sizeof a->tipo, "%s", tipo_item(tipo, imdb)); a->adicionar = adicionar;
+  if (!historico) listaCriouLimparTrancado();
   *vivo = 1; *sessao = a->pedido.sessao; estadoEscrever(estado, TK_OP_PENDENTE);
   int ok = pthread_create(&fio, NULL, historico ? enviarHistorico : enviarLista, a) == 0;
   if (ok) pthread_detach(fio);
@@ -2856,6 +2894,26 @@ int trakt_assistido_tipo(const char *imdb, const char *tipo, int marcar) {
 }
 int trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar) {
   return iniciarComando(imdb, tipo, adicionar, 0);
+}
+
+// 1 somente quando a ultima escrita confirmada da watchlist foi uma adicao
+// deste mesmo titulo/tipo e o contador `added` da resposta provou criacao.
+// `existing`, corpo ausente/incompleto, falha ou resposta ambigua voltam 0.
+int trakt_watchlist_criou(const char *imdb, const char *tipo) {
+  char id[24];
+  const char *tp;
+  size_t k;
+  int r;
+  if (!imdb || imdb[0] != 't') return 0;
+  k = strcspn(imdb, ":");
+  if (k >= sizeof id) k = sizeof id - 1;
+  memcpy(id, imdb, k); id[k] = 0;
+  tp = tipo_item(tipo, imdb);
+  pthread_mutex_lock(&travaLista);
+  r = listaCriouValida && listaCriou &&
+      !strcmp(listaCriouId, id) && !strcmp(listaCriouTipo, tp);
+  pthread_mutex_unlock(&travaLista);
+  return r;
 }
 
 void trakt_assistido(const char *imdb, int marcar) {

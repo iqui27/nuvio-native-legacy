@@ -872,7 +872,7 @@ const char *ilhasalvar_destino(void) {
   return i18n("Lista do Nuvio");
 }
 
-typedef struct { CatItem ci; int entrou; int destino; } SalvarCtx;
+typedef struct { CatItem ci; int entrou; int destino; char conta[65]; } SalvarCtx;
 
 static void gravarListaModo(const CatItem *ci, int entrar, int escreverRemoto, int destino) {
   int perfil = perfilAtual();
@@ -889,19 +889,38 @@ static void gravarLista(const CatItem *ci, int entrar) {
   gravarListaModo(ci, entrar, 1, ajustes_fonte_biblioteca());
 }
 
-// DESFAZER do salvar/remover: o inverso exato, pelo mesmo caminho de gravacao.
+static int criacaoRemotaProvada(int destino, const CatItem *ci) {
+  const char *tipo;
+  if (!ci || !ci->imdb[0]) return 0;
+  tipo = tipoDeItem(ci);
+  if (destino == AJ_SALVOS_TRAKT) return trakt_watchlist_criou(ci->imdb, tipo);
+  if (destino == AJ_SALVOS_SIMKL) return simkl_lista_criou(ci->imdb, tipo);
+  return 0;
+}
+
+// DESFAZER do salvar/remover: o inverso local exato. A remocao remota desse
+// inverso e destrutiva, entao so sai quando o provedor provou que ESTA mesma
+// operacao criou a entrada nessa mesma conta. Uma adicao ainda nao enviada
+// continua sendo simplesmente cancelada da fila por gravarListaModo.
 static void desfazerSalvar(const void *p) {
   const SalvarCtx *c = p;
   int fontePre = c->destino == AJ_SALVOS_TRAKT ? CAT_FONTE_TRAKT :
                     c->destino == AJ_SALVOS_SIMKL ? CAT_FONTE_SIMKL : 0;
-  int preexistia = c->entrou &&
-                   (c->destino == AJ_SALVOS_TRAKT || c->destino == AJ_SALVOS_SIMKL) &&
+  int remoto = c->destino == AJ_SALVOS_TRAKT || c->destino == AJ_SALVOS_SIMKL;
+  int preexistia = c->entrou && remoto &&
                    c->ci.naLista &&
                    ((c->ci.listaFontes & (1u << c->destino)) || (c->ci.fontes & fontePre));
-  // A marca na copia anterior prova que a entrada remota nao nasceu deste
-  // salvar. O desfazer ainda cancela uma adicao pendente, mas nao pode virar
-  // remocao dessa entrada preexistente.
-  gravarListaModo(&c->ci, !c->entrou, !preexistia, c->destino);
+  char contaAtual[65];
+  int mesmaConta = c->conta[0] && contaAssinatura(c->destino, contaAtual) &&
+                   !strcmp(contaAtual, c->conta);
+  int criouEstaOperacao = c->entrou && remoto && mesmaConta &&
+                          criacaoRemotaProvada(c->destino, &c->ci);
+  int escreverRemoto = !preexistia;
+  // Sem prova de autoria, o Desfazer de uma adicao reverte apenas o estado
+  // local. Ausencia no catalogo/cache, HTTP 2xx ambiguo ou presenca posterior
+  // no servico nao autorizam apagar uma entrada que pode ser preexistente.
+  if (c->entrou && remoto && !criouEstaOperacao) escreverRemoto = 0;
+  gravarListaModo(&c->ci, !c->entrou, escreverRemoto, c->destino);
   if (preexistia)
     cat_marcar_fonte_imdb(c->ci.imdb, fontePre);
 }
@@ -914,6 +933,7 @@ void ilhasalvar_aviso(const CatItem *ci, int entrou) {
   if (entrou) snprintf(txt, sizeof txt, "%s", i18n("Salvo na biblioteca"));
   else snprintf(txt, sizeof txt, "%s", i18n("Removido da lista"));
   c.ci = *ci; c.entrou = entrou; c.destino = ajustes_fonte_biblioteca();
+  contaAssinatura(c.destino, c.conta);
   memset(&a, 0, sizeof a);
   a.icone = "aj_bookmark"; a.frase = txt; a.titulo = ci->titulo;
   a.onde = "";   // a frase ja diz onde

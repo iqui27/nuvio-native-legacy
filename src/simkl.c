@@ -2694,6 +2694,16 @@ int simkl_avaliar(const char *imdb, const char *tipo, int nota) {
 }
 int simkl_lista_estado(void) { return __atomic_load_n(&listaEstado, __ATOMIC_ACQUIRE); }
 
+// A resposta documentada de /sync/add-to-list separa apenas resolvedores em
+// `added` e `not_found`; ela nao distingue "criou agora" de "ja estava na
+// mesma lista". Como essa ambiguidade nao prova autoria, o Simkl nao autoriza
+// um Desfazer destrutivo por esta via ate existir um campo explicito do
+// provedor. HTTP 2xx e presenca posterior tambem nao provam nada.
+int simkl_lista_criou(const char *imdb, const char *tipo) {
+  (void)imdb; (void)tipo;
+  return 0;
+}
+
 // POST do historico, SINCRONO (quem chama ja esta num fio: visto.c). 2xx
 // sozinho nao prova nada: a doc manda olhar `not_found`, que volta com os
 // objetos que o servidor nao resolveu. Um `"ids"` dentro dele e titulo que o
