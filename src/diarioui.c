@@ -182,6 +182,9 @@ typedef struct {
   float folhaInicioAnim; // ponto inicial da transicao atual para reversao continua
 
   DiarioEntrada folhaEnt;
+  NvPerfilSessao folhaSessao;
+  unsigned folhaDono;
+  int folhaPerfil;
   int notaLinha, notaCol;
   int acaoLinha;
   int envioAberto, envioFoco, envioVisto;
@@ -532,6 +535,11 @@ static const char *provedorEnvio(int destino) {
   return i18n(destino == 0 ? "Trakt" : "Simkl");
 }
 
+static int folhaEnvioAtual(void) {
+  return S.folhaDono == diario_dono_geracao() && S.folhaPerfil == perfis_ativo() &&
+         nv_perfil_sessao_atual(S.folhaSessao);
+}
+
 static void montarAcoesFolha(const DiarioEntrada *e, ListaAcoes *out) {
   out->n = 0;
   if (!e) return;
@@ -543,9 +551,9 @@ static void montarAcoesFolha(const DiarioEntrada *e, ListaAcoes *out) {
     out->ids[out->n++] = ACT_NAO_DORMI;
   }
   out->ids[out->n++] = ACT_APAGAR;
-  if (e->nota10 && !strncmp(e->id, "tt", 2)) {
+  if (e->nota10 && !strncmp(e->id, "tt", 2) && folhaEnvioAtual()) {
     char vinculo[DIARIO_PROV_VINCULO_TAM];
-    int perfil = perfis_ativo();
+    int perfil = S.folhaPerfil;
     if (vinculoEnvio(0, perfil, vinculo)) out->ids[out->n++] = ACT_ENVIAR_TRAKT;
     if (!(e->tipo == DIARIO_SERIE && e->episodio > 0) &&
         vinculoEnvio(1, perfil, vinculo)) out->ids[out->n++] = ACT_ENVIAR_SIMKL;
@@ -575,6 +583,9 @@ static void abrirFolha(int qual) {
   S.folhaProg = 0.0f;
   if (e) S.folhaEnt = *e;
   else memset(&S.folhaEnt, 0, sizeof S.folhaEnt);
+  S.folhaDono = S.ultDono;
+  S.folhaPerfil = S.ultPerfil;
+  S.folhaSessao = nv_perfil_sessao_ler();
 
   S.notaLinha = 0;
   S.notaCol = e && e->nota10 <= 10 ? (int)e->nota10 : 0;
@@ -1425,13 +1436,12 @@ static void *lerContaEnvio(void *ctx) {
 
 static void abrirEnvio(int destino) {
   pthread_t fio;
-  int perfil = perfis_ativo();
-  if (__atomic_load_n(&envioNota.estado, __ATOMIC_ACQUIRE) == 1 ||
-      !vinculoEnvio(destino, perfil, envioNota.vinculo)) return;
-  envioNota.perfil = perfil;
+  if (__atomic_load_n(&envioNota.estado, __ATOMIC_ACQUIRE) == 1 || !folhaEnvioAtual() ||
+      !vinculoEnvio(destino, S.folhaPerfil, envioNota.vinculo)) return;
+  envioNota.perfil = S.folhaPerfil;
   envioNota.destino = destino;
-  envioNota.dono = diario_dono_geracao();
-  envioNota.sessao = nv_perfil_sessao_ler();
+  envioNota.dono = S.folhaDono;
+  envioNota.sessao = S.folhaSessao;
   envioNota.nota = S.folhaEnt;
   envioNota.conta[0] = 0;
   S.envioAberto = 1;

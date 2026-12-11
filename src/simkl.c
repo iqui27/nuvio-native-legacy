@@ -2586,15 +2586,25 @@ static int notaPedidoAtual(const SmkNota *a) {
 
 int simkl_nota_conta(int perfil, const char *vinculo, char *out, size_t tam) {
   SmkNota a = { .perfil = perfil };
-  const char *u, *uf;
-  int st;
+  const char *u, *uf, *conta, *fim, *id, *idFim;
+  char nome[96];
+  int st, n = 0;
   if (!pedidoNota(&a, vinculo)) return 0;
   char *r = pegar(a.pedido, "/users/settings", NULL, &st);
-  int ok = r && st >= 200 && st < 300 && notaPedidoAtual(&a) &&
-           objetoRaiz(r, NULL, "user", &u, &uf) &&
-           js_texto_raiz_em(u, uf, "name", out, tam) && strlen(out) + 1 < tam;
+  if (r && st >= 200 && st < 300 && notaPedidoAtual(&a) &&
+      objetoRaiz(r, NULL, "user", &u, &uf) &&
+      js_texto_raiz_em(u, uf, "name", nome, sizeof nome) && strlen(nome) + 1 < sizeof nome &&
+      objetoRaiz(r, NULL, "account", &conta, &fim) &&
+      valorRaiz(conta, fim, "id", &id, &idFim)) {
+    size_t digitos = strspn(id, "0123456789");
+    if (*id >= '1' && *id <= '9' && digitos <= 20 &&
+        id + digitos + strspn(id + digitos, " \r\n\t") == idFim) {
+      // O nome de exibicao pode se repetir. Mostrar tambem o identificador da conta.
+      n = snprintf(out, tam, "%s · #%.*s", nome, (int)digitos, id);
+    }
+  }
   free(r);
-  return ok;
+  return n > 0 && (size_t)n < tam;
 }
 
 static int notaRemota(const SmkNota *a) {

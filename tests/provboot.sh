@@ -237,7 +237,7 @@ seed_recuperacao() {
   CAP="$RUN/dados/captura.txt"
   printf 'tok-ficticio\tclient-ficticio\trf-ficticio\t0\t0\t0\n' > "$RUN/dados/trakt-p1.txt"
   printf 'tok-simkl-ficticio\n' > "$RUN/dados/simkl-p1.txt"
-  PROVBOOT_DIR="$RUN" "$out" recuperacao-local
+  env PROVBOOT_DIR="$RUN" "$@" "$out" recuperacao-local
   sem_post 'sync/ratings'
 }
 confirmar() {
@@ -267,7 +267,15 @@ sem_post 'tt6602'
 rm -rf "$RUN"
 echo "confirmacao individual (um POST por destino confirmado, outra nota fica local): OK"
 
+seed_recuperacao PROVBOOT_EPISODIO=1
+confirmar PROVBOOT_RECONECTAR=1 PROVBOOT_EPISODIO=1
+confirmar PROVBOOT_EPISODIO=1 PROVBOOT_RECIBO=1
+sem_post 'sync/ratings'
+rm -rf "$RUN"
+echo "confirmacao individual (episodio exato ja avaliado no Trakt, Simkl inaplicavel): OK"
+
 for bloqueio in PROVBOOT_LEITURA_INVALIDA=1 'PROVBOOT_PAUSAR_LEITURA=1' \
+    'PROVBOOT_PAUSAR_LEITURA=1 PROVBOOT_TROCAR_NA_LEITURA=1' \
     'PROVBOOT_PAUSAR_LEITURA=1 PROVBOOT_REVOGAR_NA_LEITURA=1'; do
   seed_recuperacao
   confirmar PROVBOOT_RECONECTAR=1 $bloqueio

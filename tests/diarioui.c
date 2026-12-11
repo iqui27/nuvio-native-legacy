@@ -1267,6 +1267,10 @@ static void testeEnviarNotaSalva(void) {
   tecla(SDLK_RETURN); // a prova sumiu depois de a conta ser exibida
   assert(gSyncSimkl == si);
   gSemProva = 0;
+  tecla(SDLK_ESCAPE);
+  diario_dono("outro-dono");
+  int acoes[8];
+  assert(diarioui_teste_acoes_folha(acoes, 8) == 2); // A folha antiga nao oferece envio.
   diarioui_fechar();
   diario_esquecer();
   fsZerar();

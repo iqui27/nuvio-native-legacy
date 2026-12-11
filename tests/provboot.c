@@ -107,7 +107,7 @@ char *rede_baixar_com(const char *u, int s, const char *const *c) {
   if (strstr(u, "/users/settings")) {
     assert(strstr(c[0], trakt ? "tok-ficticio" : "tok-simkl-ficticio"));
     return strdup(trakt ? "{\"user\":{\"username\":\"trakt-ficticio\"}}"
-                        : "{\"user\":{\"name\":\"simkl-ficticio\"}}");
+                        : "{\"user\":{\"name\":\"simkl-ficticio\"},\"account\":{\"id\":42}}");
   }
   if (!strstr(u, "/sync/ratings")) return NULL;
   assert(strstr(c[0], trakt ? "tok-ficticio" : "tok-simkl-ficticio"));
@@ -115,6 +115,13 @@ char *rede_baixar_com(const char *u, int s, const char *const *c) {
   if (getenv("PROVBOOT_PAUSAR_LEITURA"))
     while (!atomic_load(&leituraLiberada)) usleep(1000);
   if (getenv("PROVBOOT_LEITURA_INVALIDA")) return strdup("{\"error\":\"fixture\"}");
+  if (getenv("PROVBOOT_EPISODIO")) {
+    assert(trakt && strstr(u, "/sync/ratings/episodes"));
+    return strdup("[{\"rating\":5,\"episode\":{\"season\":2,\"number\":7},"
+                  "\"show\":{\"ids\":{\"imdb\":\"tt6601\"}}},"
+                  "{\"rating\":7,\"episode\":{\"season\":2,\"number\":8},"
+                  "\"show\":{\"ids\":{\"imdb\":\"tt6601\"}}}]");
+  }
   int valor = arquivoContem(remotoNota(u), "7") ? 7 : arquivoContem(remotoNota(u), "5") ? 5 : 0;
   if (!valor) return strdup(trakt ? "[]" : "{\"movies\":[]}");
   char corpo[172];
@@ -263,8 +270,15 @@ int main(int argc, char **argv) {
                             .origem = DIARIO_ORIG_MANUAL, .quando = 1790400300LL,
                             .nota10 = 6 };
     arranqueNormal(1);
-    semearOcorrencia();
-    assert(diario_definir_nota(1, "tt6601", 0, 0, 1790400000LL, 7));
+    if (getenv("PROVBOOT_EPISODIO")) {
+      DiarioEntrada ep = { .id = "tt6601", .tipo = DIARIO_SERIE, .temporada = 2,
+                           .episodio = 8, .origem = DIARIO_ORIG_PLAYER, .quando = 1790400000LL };
+      assert(diario_adicionar(1, &ep) == 1);
+      assert(diario_definir_nota(1, ep.id, ep.temporada, ep.episodio, ep.quando, 7));
+    } else {
+      semearOcorrencia();
+      assert(diario_definir_nota(1, "tt6601", 0, 0, 1790400000LL, 7));
+    }
     assert(diario_adicionar(1, &outra) == 1);
     diario_gravar_agora();
     assert(!atomic_load(&postsNota));
@@ -287,13 +301,14 @@ int main(int argc, char **argv) {
     assert(trakt_nota_vinculo(1, vinculo[0]) && simkl_nota_vinculo(1, vinculo[1]));
     assert(trakt_nota_conta(1, vinculo[0], conta[0], sizeof conta[0]));
     assert(simkl_nota_conta(1, vinculo[1], conta[1], sizeof conta[1]));
-    assert(!strcmp(conta[0], "trakt-ficticio") && !strcmp(conta[1], "simkl-ficticio"));
+    assert(!strcmp(conta[0], "trakt-ficticio") && !strcmp(conta[1], "simkl-ficticio · #42"));
     diario_passo();
     assert(!atomic_load(&postsNota));   // reconectar nunca libera o historico
     assert(!diario_provedor_confirmar(0, 1, dono, &e, "vinculo-desconhecido"));
     assert(!diario_provedor_confirmar(0, 2, dono, &e, vinculo[0]));
     assert(!diario_provedor_confirmar(0, 1, dono - 1, &e, vinculo[0]));
-    for (int dest = 0; dest < (sair ? 1 : 2); dest++) {
+    if (e.episodio) assert(!diario_provedor_confirmar(1, 1, dono, &e, vinculo[1]));
+    for (int dest = 0; dest < (sair || e.episodio ? 1 : 2); dest++) {
       assert(diario_provedor_confirmar(dest, 1, dono, &e, vinculo[dest]));
       assert(diario_provedor_confirmar(dest, 1, dono, &e, vinculo[dest]) == 2);
     }
@@ -301,6 +316,8 @@ int main(int argc, char **argv) {
       for (int i = 0; i < 100 && !atomic_load(&leiturasNota); i++) usleep(10000);
       assert(atomic_load(&leiturasNota));
       if (getenv("PROVBOOT_REVOGAR_NA_LEITURA")) traktauth_desconectar();
+      else if (getenv("PROVBOOT_TROCAR_NA_LEITURA"))
+        assert(trakt_definir("tok-OUTRA-conta", "client-ficticio"));
       else diario_dono("outro-dono");
       atomic_store(&leituraLiberada, 1);
     }
