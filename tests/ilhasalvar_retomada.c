@@ -1935,25 +1935,24 @@ static void caso43_simkl_ambiguo_nao_remove_mas_remocao_explicita_segue(void) {
   puts("caso 43 OK: Simkl ambiguo nao desfaz remoto; remocao explicita continua");
 }
 
-static void caso45_aviso_antes_da_fila_mantem_autoria(void) {
+static void caso45_fila_antes_do_aviso_mantem_autoria(void) {
   resetCenario(1);
   ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
   assert(dados_gravar("salvar-perguntado.txt", "1\n"));
 
-  // Mesma ordem do menu contextual de producao: estado local e aviso antes da
-  // fila. O contexto copiado no aviso ainda precisa carregar a autoria usada
-  // pela escrita enfileirada logo depois.
+  // Mesma ordem do menu contextual de producao: estado local, fila duravel e
+  // so entao aviso. O contexto copiado no aviso carrega a autoria da escrita.
   salvos_definir(&cat[0], 1);
   atividade_salvo(&cat[0], 1);
-  ilhasalvar_aviso(&cat[0], 1);
   ilhasalvar_remoto_fila(&cat[0], 1);
+  ilhasalvar_aviso(&cat[0], 1);
   cat_definir_na_lista_na_fonte_imdb(cat[0].imdb, 1, AJ_SALVOS_TRAKT);
 
   assert(nTraktLog == 1 && traktLog[0].add == 1);
   desfazerAgora();
   assert(!salvos_tem(cat[0].imdb));
   assert(nTraktLog == 2 && traktLog[1].add == 0);
-  puts("caso 45 OK: aviso antes da fila conserva a autoria da mesma operacao");
+  puts("caso 45 OK: fila antes do aviso conserva a autoria da mesma operacao");
 }
 
 static void caso44_prova_nao_atravessa_operacao_repetida(void) {
@@ -2056,7 +2055,7 @@ int main(void) {
   caso42_conta_substituta_nao_herda_prova_de_criacao();
   caso43_simkl_ambiguo_nao_remove_mas_remocao_explicita_segue();
   caso44_prova_nao_atravessa_operacao_repetida();
-  caso45_aviso_antes_da_fila_mantem_autoria();
+  caso45_fila_antes_do_aviso_mantem_autoria();
   caso46_prova_de_um_aviso_sobrevive_a_outra_adicao();
   limparArqs();
   ilhasalvar_abrir_sessao();

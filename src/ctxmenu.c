@@ -1510,15 +1510,16 @@ static void aplicar(void) {
       // e o unico destino que sobrevive ao fechamento do app.
       salvos_definir(ci, intencao);
       atividade_salvo(ci, intencao);   // ev=salvo para o Social (atividade.h)
-      ilhasalvar_aviso(ci, intencao);  // voo da capa + "Salvo em ..." / "Removido da lista"
 
       // O provedor remoto entra na fila duravel da ilha. O menu nao espera a
       // rede: a intencao final fica gravada localmente e a fila serializa a
       // confirmacao/remocao na conta certa, inclusive sobre uma retomada em
-      // andamento.
+      // andamento. A fila precisa existir antes do aviso para que o Desfazer
+      // carregue a autoria desta mesma tentativa.
       { int remoto = ilhasalvar_remoto_fila(ci, intencao);
         if (!remoto) avisoOp = simkl_aviso_sem_vinculo(ajustes_salvos_no_simkl());
       }
+      ilhasalvar_aviso(ci, intencao);  // voo da capa + "Salvo em ..." / "Removido da lista"
       estadoOperacao = CTX_CONFIRMADA;
       espelhoAplicado = 1;
       cat_definir_na_lista(atual, intencao);

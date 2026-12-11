@@ -22,6 +22,13 @@ rg -q 'ilhasalvar_perguntar\(&ci, entrar\)' src/amigoperfil.c
 rg -q 'ilhasalvar_remoto_fila\(&ci, entrar\)' src/amigoperfil.c
 rg -q 'ilhasalvar_aviso\(&ci, entrar\)' src/amigoperfil.c
 rg -q 'ilhasalvar_remoto_fila\(ci, intencao\)' src/ctxmenu.c
+bloco_ctx=$(sed -n '/case OP_LISTA:/,/case OP_REWATCH:/p' src/ctxmenu.c)
+linha_fila=$(printf '%s\n' "$bloco_ctx" | grep -n 'ilhasalvar_remoto_fila(ci, intencao)' | cut -d: -f1)
+linha_aviso=$(printf '%s\n' "$bloco_ctx" | grep -n 'ilhasalvar_aviso(ci, intencao)' | cut -d: -f1)
+if [ -z "$linha_fila" ] || [ -z "$linha_aviso" ] || [ "$linha_fila" -ge "$linha_aviso" ]; then
+  echo 'ilhasalvar fila: aviso do menu contextual precisa nascer depois da fila/autoria' >&2
+  exit 1
+fi
 rg -q 'ilhasalvar_remoto_fila\(ci, 1\)' src/avisos.c
 
 # O item persistido carrega a intencao e a assinatura da credencial autora.

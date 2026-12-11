@@ -224,35 +224,6 @@ static void autoriaInvalidar(int perfil, int destino, const char *id,
       memset(&autoriaReg[i], 0, sizeof autoriaReg[i]);
 }
 
-// Quando o aviso é montado ANTES da fila remota (menu contextual), o contexto
-// copiado pelo botao ja precisa nascer com o numero que a fila usara logo em
-// seguida. O slot e de uma passagem e casado por perfil/destino/titulo/conta.
-static AutoriaRegistro autoriaPend;
-
-static void autoriaPredefinir(int perfil, int destino, const char *id,
-                              const char *tipo, const char *conta, uint64_t autoria) {
-  char idLimpo[24];
-  if (!id || !id[0] || !tipo || !conta || !conta[0] || !autoria) return;
-  salvos_id_titulo(id, idLimpo, sizeof idLimpo);
-  memset(&autoriaPend, 0, sizeof autoriaPend);
-  autoriaPend.usado = 1;
-  autoriaPend.perfil = perfil;
-  autoriaPend.destino = destino;
-  snprintf(autoriaPend.id, sizeof autoriaPend.id, "%s", idLimpo);
-  snprintf(autoriaPend.tipo, sizeof autoriaPend.tipo, "%s", tipo);
-  snprintf(autoriaPend.conta, sizeof autoriaPend.conta, "%s", conta);
-  autoriaPend.autoria = autoria;
-}
-
-static uint64_t autoriaPredefinidaTomar(int perfil, int destino, const char *id,
-                                        const char *tipo, const char *conta) {
-  uint64_t r;
-  if (!autoriaMesma(&autoriaPend, perfil, destino, id, tipo, conta)) return 0;
-  r = autoriaPend.autoria;
-  memset(&autoriaPend, 0, sizeof autoriaPend);
-  return r;
-}
-
 static void filaRemotaGarantirCarregada(void);
 static int filaRemotaGravar(void);
 
@@ -567,8 +538,7 @@ static int enfileirarRemoto(int perfil, const char *id, const char *tipo,
     // Uma intencao nova nunca herda o registro de uma operacao anterior. Se a
     // fila nao aceitar a escrita, o aviso tambem fica sem prova reutilizavel.
     autoriaInvalidar(perfil, destino, id, tp, conta);
-    autoria = autoriaPredefinidaTomar(perfil, destino, id, tp, conta);
-    if (!autoria) autoria = autoriaNova();
+    autoria = autoriaNova();
   }
   ok = enfileirarRemotoAssinado(perfil, id, tipo, destino, adicionar,
                                 resetTentativas, conta, autoria);
@@ -1059,10 +1029,6 @@ void ilhasalvar_aviso(const CatItem *ci, int entrou) {
       (c.destino == AJ_SALVOS_TRAKT || c.destino == AJ_SALVOS_SIMKL)) {
     const char *tp = tipoDeItem(&c.ci);
     c.autoria = autoriaBuscar(perfilAtual(), c.destino, c.ci.imdb, tp, c.conta);
-    if (!c.autoria) {
-      c.autoria = autoriaNova();
-      autoriaPredefinir(perfilAtual(), c.destino, c.ci.imdb, tp, c.conta, c.autoria);
-    }
   }
   memset(&a, 0, sizeof a);
   a.icone = "aj_bookmark"; a.frase = txt; a.titulo = ci->titulo;
