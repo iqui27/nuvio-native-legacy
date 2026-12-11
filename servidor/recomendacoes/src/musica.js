@@ -25,6 +25,23 @@ const randomId = () => base64url(crypto.getRandomValues(new Uint8Array(18))).sli
 const tokenOk = (s) => typeof s === "string" && /^[A-Za-z0-9._~-]{20,512}$/.test(s);
 const authResp = (o, status = 200) => resp(o, status, { "cache-control": "no-store" });
 const authIdOk = (id) => /^[A-Za-z0-9_-]{24}$/.test(id);
+const secretOk = (secret) => typeof secret === "string" && /^[A-Za-z0-9._~-]{32,128}$/.test(secret);
+const hashOk = (hash) => typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash);
+
+async function hashSecret(secret) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function sameHash(stored, supplied) {
+  const encoder = new TextEncoder();
+  const valid = hashOk(stored) && hashOk(supplied);
+  const expected = valid ? encoder.encode(stored) : new Uint8Array(64);
+  const actual = valid ? encoder.encode(supplied) : new Uint8Array(64);
+  let difference = valid ? 0 : 1;
+  for (let index = 0; index < 64; index++) difference |= expected[index] ^ actual[index];
+  return difference === 0;
+}
 
 export class MusicaPair {
   constructor(ctx) { this.ctx = ctx; }
@@ -56,10 +73,12 @@ export class MusicaPair {
     let body = {}; try { body = await req.json(); } catch { return authResp({ erro: "json invalido" }, 400); }
     const albumId = String(body.albumId || "").slice(0, 64);
     if (body.op === "create") {
+      if (!hashOk(body.secretHash)) return authResp({ erro: "pareamento invalido" }, 400);
       let expires = 0;
       const out = await this.txResp(async (txn) => {
         if (await this.vivoTxn(txn)) return [{ erro: "pareamento ja existe" }, 409];
-        const session = { state: "pending", albumId, musicUserToken: "", expires: Date.now() + MUSIC_AUTH_TTL * 1000 };
+        const session = { state: "pending", albumId, secretHash: body.secretHash,
+          musicUserToken: "", expires: Date.now() + MUSIC_AUTH_TTL * 1000 };
         await txn.put("session", session);
         expires = session.expires;
         return [{ estado: "pending", handoff: true }];
@@ -105,6 +124,7 @@ export class MusicaPair {
       return this.txResp(async (txn) => {
         const s = await this.vivoTxn(txn);
         if (!s) return [{ erro: "pareamento expirado" }, 404];
+        if (!sameHash(s.secretHash, body.secretHash)) return [{ erro: "nao autorizado" }, 403];
         if (s.state !== "authorized") return [{ erro: "pareamento indisponivel para consumo", estado: s.state }, 409];
         // A leitura, a remocao do token e a transicao ficam na mesma transacao
         // transacional do Durable Object; por isso duas entregas nao podem vencer.
@@ -146,17 +166,19 @@ async function musicAuthState(env, id) {
   catch { return { erro: "pareamento invalido", status: 400 }; }
 }
 
-export async function musicAuthCreate(env, albumId = "") {
+export async function musicAuthCreate(env, albumId = "", secret) {
+  if (!secretOk(secret)) return authResp({ erro: "segredo de pareamento invalido" }, 400);
+  const secretHash = await hashSecret(secret);
   const limpo = String(albumId || "").slice(0, 64);
   const id = randomId();
   if (env?.MUSICA_PAIR) {
     try {
-      const created = await pairCall(env, id, "create", { albumId: limpo });
+      const created = await pairCall(env, id, "create", { albumId: limpo, secretHash });
       if (created.r.ok) return authResp({ id, expiraEm: MUSIC_AUTH_TTL, estado: "pending", handoff: true });
     } catch {}
   }
   if (!env?.MUS) return authResp({ erro: "pareamento indisponivel" }, 503);
-  await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "pending", albumId: limpo, handoff: false }),
+  await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "pending", albumId: limpo, secretHash, handoff: false }),
     { expirationTtl: MUSIC_AUTH_TTL });
   return authResp({ id, expiraEm: MUSIC_AUTH_TTL, estado: "pending", handoff: false });
 }
@@ -197,7 +219,7 @@ export async function musicAuthSubmit(env, id, body, buscar = fetch) {
       if (!done.r.ok) return authResp({ erro: "pareamento indisponivel" }, 503);
       return authResp({ estado: "authorized", salvo: true, handoff: true });
     }
-    await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "authorized", albumId, handoff: false }),
+    await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "authorized", albumId, secretHash: session.secretHash, handoff: false }),
       { expirationTtl: MUSIC_AUTH_TTL });
     return authResp({ estado: "authorized", salvo: true, handoff: false });
   } catch {
@@ -206,20 +228,23 @@ export async function musicAuthSubmit(env, id, body, buscar = fetch) {
   }
 }
 
-export async function musicAuthPoll(env, id, consume = false) {
+export async function musicAuthPoll(env, id, consume = false, secret) {
+  if (consume && !secretOk(secret)) return authResp({ erro: "nao autorizado" }, 403);
   const found = await musicAuthState(env, id);
   if (found.erro) return authResp({ erro: found.erro }, found.status);
   const session = found.session;
   const estado = session.estado || session.state;
   const handoff = found.modo === "do";
-  if (estado !== "authorized") {
-    if (consume && estado === "delivered") return authResp({ erro: "credencial ja entregue", estado, handoff }, 409);
-    return authResp({ estado, handoff });
+  if (!consume) return authResp(estado === "authorized" ? { estado, salvo: true, handoff } : { estado, handoff });
+  const secretHash = await hashSecret(secret);
+  if (!handoff) {
+    if (!sameHash(session.secretHash, secretHash)) return authResp({ erro: "nao autorizado" }, 403);
+    if (estado !== "authorized") return authResp({ estado, handoff });
+    return authResp({ erro: "entrega de credencial desabilitada", estado, salvo: true, handoff }, 409);
   }
-  if (!consume) return authResp({ estado: "authorized", salvo: true, handoff });
-  if (!handoff) return authResp({ erro: "entrega de credencial desabilitada", estado: "authorized", salvo: true, handoff: false }, 409);
-  const taken = await pairCall(env, id, "consume");
+  const taken = await pairCall(env, id, "consume", { secretHash });
   if (!taken.r.ok) {
+    if (taken.r.status === 409 && ["pending", "saving"].includes(taken.body.estado)) return authResp({ estado: taken.body.estado, handoff });
     if (taken.body?.estado === "delivered") return authResp({ erro: "credencial ja entregue", estado: "delivered", handoff: true }, 409);
     return authResp({ erro: taken.body?.erro || "pareamento indisponivel" }, taken.r.status);
   }
@@ -490,11 +515,14 @@ export async function rotaMusicaAuth(url, req, env, buscar = fetch) {
   if (req.method === "POST" && !m[1]) {
     const lido = await authJson(req);
     if (lido.erro) return authResp({ erro: lido.erro }, lido.status);
-    return musicAuthCreate(env, lido.body.albumId);
+    return musicAuthCreate(env, lido.body?.albumId, lido.body?.secret);
   }
   if (!m[1]) return authResp({ erro: "pareamento invalido" }, 400);
-  if (req.method === "GET" && url.searchParams.get("config") === "1") return musicAuthConfig(env, m[1]);
-  if (req.method === "GET") return musicAuthPoll(env, m[1], url.searchParams.get("consume") === "1");
+  if (req.method === "GET") {
+    if (url.searchParams.get("consume") === "1") return musicAuthPoll(env, m[1], true, req.headers.get("x-nuvio-pair-secret"));
+    if (url.searchParams.get("config") === "1") return musicAuthConfig(env, m[1]);
+    return musicAuthPoll(env, m[1]);
+  }
   if (req.method === "POST") {
     const lido = await authJson(req);
     if (lido.erro) return authResp({ erro: lido.erro }, lido.status);

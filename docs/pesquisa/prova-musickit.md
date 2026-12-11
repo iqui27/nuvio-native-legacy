@@ -10,7 +10,7 @@ A prova confirma o caminho servidor + celular para catálogo, prévia, salvar á
 - **Catálogo:** `GET /v1/catalog/{storefront}/search` e `GET /v1/catalog/{storefront}/albums/{id}?include=tracks` funcionam com developer token ES256.
 - **Prévia:** cada faixa pode trazer `attributes.previews[0].url`; o Nuvio usa URL HTTPS e limite de 30 s.
 - **Biblioteca:** `POST /v1/me/library?ids[albums]=<id>` funciona com developer token + `Music-User-Token`; resposta esperada é `202` sem corpo.
-- **Protótipo neste branch:** `POST /musica/v1/auth` cria sessão de 10 min; página `/m/` carrega MusicKit JS, chama `authorize()` e salva álbum; `GET .../auth/<id>?consume=1` entrega token uma vez à TV somente quando o Durable Object `MUSICA_PAIR` está disponível. Sem ele, o álbum ainda pode ser salvo e o token é descartado.
+- **Protótipo neste branch:** `POST /musica/v1/auth` cria uma sessão de 10 min vinculada ao segredo da TV. A página `/m/` carrega MusicKit JS, chama `authorize()` e salva o álbum. A entrega única do token exige o segredo da TV e o Durable Object `MUSICA_PAIR`. Sem o objeto, o álbum ainda pode ser salvo e o token é descartado.
 
 ## Matriz
 
@@ -25,15 +25,15 @@ A coluna “Sim” de prévia significa URL de catálogo, não direito de tocar 
 ## Fluxo de login sem teclado
 
 1. TV resolve álbum no Worker e obtém `album.appleId`.
-2. TV chama `POST /musica/v1/auth` com `{albumId}`.
-3. Worker gera id aleatório, guarda estado `pending` por **10 minutos** no Durable Object `MUSICA_PAIR` quando há handoff, ou em KV apenas com `handoff:false` quando não há armazenamento atômico, e devolve id.
-4. TV mostra QR curto para `/m/#auth=<id>&...`.
+2. A TV gera um segredo novo por sessão com um gerador criptográfico (por exemplo, 32 bytes em base64url sem padding). Envia `{albumId, secret}` em JSON por HTTPS para `POST /musica/v1/auth`. O Worker exige de 32 a 128 caracteres de `[A-Za-z0-9._~-]` e responde `400` se o segredo faltar ou for inválido.
+3. O Worker gera um ID público aleatório. Guarda o estado `pending` por **10 minutos** no Durable Object `MUSICA_PAIR` ou em KV com `handoff:false`. Armazena apenas o SHA-256 do segredo e devolve o ID público.
+4. A TV mantém o segredo em memória e mostra o QR para `/m/#auth=<id>&...`. O segredo e seu hash ficam fora do QR, de URLs, respostas e logs.
 5. Celular abre `/m/`, busca catálogo e carrega MusicKit JS.
 6. Página busca developer token em `GET /musica/v1/auth/<id>?config=1` e chama `MusicKit.getInstance().authorize()`.
 7. Página envia Music User Token ao Worker por `POST /musica/v1/auth/<id>`.
-8. Worker chama `POST /v1/me/library`, sem logar token. Com `MUSICA_PAIR`, guarda o token temporariamente no armazenamento transacional privado do objeto; sem ele, descarta o token e guarda apenas o estado autorizado não sensível.
-9. TV consulta `GET /musica/v1/auth/<id>` até `authorized`.
-10. TV consulta com `consume=1`; com `MUSICA_PAIR`, a transição para `delivered` é serializada no objeto e só uma leitura recebe o token. Sem esse armazenamento adequado, a rota responde que a entrega de credencial está desabilitada. A integração nativa futura usará esse token para chamadas de biblioteca, não para reproduzir sem entitlement.
+8. O Worker chama `POST /v1/me/library` sem registrar o token. Com `MUSICA_PAIR`, guarda o token temporariamente no armazenamento transacional privado do objeto. Sem ele, descarta o token e atualiza o estado em KV, preservando o hash.
+9. A TV consulta `GET /musica/v1/auth/<id>` até `authorized`. A consulta de estado, a configuração e o envio pelo celular usam apenas o ID público e nunca devolvem o Music User Token.
+10. A TV chama `GET /musica/v1/auth/<id>?consume=1` com o segredo no cabeçalho `x-nuvio-pair-secret`. Segredo ausente, inválido, incorreto ou enviado só na URL resulta em `403`, assim como uma sessão antiga sem hash. A recusa preserva o token. O `MUSICA_PAIR` compara os hashes em tempo constante na mesma transação que entrega o token uma única vez e marca `delivered`. Sem o objeto, a entrega permanece desabilitada (`409`).
 
 **Validade:** developer token deste protótipo dura 12 h e é renovado no Worker. A Apple aceita developer tokens com validade limitada; não embutir chave `.p8` no app. Music User Token é credencial do usuário e pode expirar ou ser revogado; tratá-lo como opaco, não assumir renovação silenciosa. Se a API responder `401/403`, apagar sessão e pedir novo QR. A sessão de pareamento vence em 10 min, independente do token Apple.
 
@@ -64,7 +64,7 @@ MusicBrainz e Wikidata continuam fontes de identidade. Não são fonte de previe
 - Roteamento: `servidor/recomendacoes/src/index.js`
 - Teste: `servidor/recomendacoes/teste-musica.mjs`
 - Comando: `node servidor/recomendacoes/teste-musica.mjs`
-- Cobertura: JWT ES256, storefront/cache, fallback, criação de sessão, configuração MusicKit, `POST /v1/me/library`, consume único sob concorrência, durabilidade do estado `delivered` sem reter token, `no-store` nas respostas sensíveis e modo seguro sem `MUSICA_PAIR`.
+- Cobertura: JWT ES256, storefront/cache, fallback, criação de sessão, configuração MusicKit, `POST /v1/me/library`, recusa de consumo sem o segredo correto, ausência de vazamento em respostas públicas e logs, consumo único sob concorrência, durabilidade do estado `delivered` sem reter token, `no-store` nas respostas sensíveis e modo seguro sem `MUSICA_PAIR`.
 
 Resultado em 04/12/2026: todos os checks do teste passaram. Revalidação local em 07/12/2026, ainda sem conta Apple real, deploy, instalação em TV ou reprodução integral: invariantes de `no-store`, consume único sob concorrência, submit único, expiração e modo seguro sem `MUSICA_PAIR` passaram com dados fictícios. Em `wrangler dev --local` 4.171.1 com `--persist-to`, o estado sintético sobreviveu a reinícios do runtime: `pending` continuou `pending`; após seed local fictício de `authorized`, dois consumes concorrentes produziram uma entrega e um `credencial ja entregue`; após novo reinício, o consume continuou `409` e o armazenamento local tinha `delivered` com token vazio.
 
