@@ -1,5 +1,6 @@
 // O SIMKL COMO FONTE DO DIARIO (diariosimkl.h).
 #include "diariosimkl.h"
+#include "diarionomes.h"
 #include "dados.h"
 #include "js.h"
 #include "nuvem.h"
@@ -74,10 +75,10 @@ static void idsDe(const char *o, const char *fo, char *imdb, size_t n, int *tmdb
   *tmdb = (int)js_num(ii, ifim, "tmdb", 0);
 }
 
-static void nomeDe(const char *o, const char *fo, const char *imdb) {
+static void nomeDe(const char *o, const char *fo, const char *imdb, char tipo) {
   char t[160];
   if (imdb[0] && js_texto_raiz_em(o, fo, "title", t, sizeof t) && t[0])
-    diario_nome_definir(imdb, t, (int)js_num(o, fo, "year", 0), NULL);
+    diario_nome_definir_tipo(imdb, tipo, t, (int)js_num(o, fo, "year", 0), NULL);
 }
 
 static int objetoJsonValido(const char *json, const char **iniOut, const char **fimOut) {
@@ -132,7 +133,7 @@ static void lerLista(const char *doc, const char *docFim, const char *lista, int
     }
     idsDe(oi, of, imdb, sizeof imdb, &tmdb);
     if (!imdb[0]) { p = f; continue; }
-    nomeDe(oi, of, imdb);
+    nomeDe(oi, of, imdb, filme ? DIARIO_FILME : DIARIO_SERIE);
     if (filme) {
       long long q;
       DiarioEntrada *d;
