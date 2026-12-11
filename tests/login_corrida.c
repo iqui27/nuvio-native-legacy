@@ -76,6 +76,7 @@ void teclado_evento(const SDL_Event *evento) { (void)evento; }
 void teclado_atualizar(float dt, Uint32 agora) { (void)dt; (void)agora; }
 int teclado_resultado(void) { return TECLADO_NADA; }
 const char *teclado_texto(void) { return ""; }
+void teclado_fechar_imediato(void) {}
 void teclado_esquecer(void) {}
 int layout_modo_mobile(void) { return 0; }
 int ajustes_animacoes_reduzidas(void) { return 0; }

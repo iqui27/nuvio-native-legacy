@@ -1749,7 +1749,7 @@ static void desenhaPin(Uint32 agora) {
   int animando = !red && a < 0.999f;
   if (animando) {
     unsigned vtok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
-    perfis_ui_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, vtok, GFX_TOK_A(vtok) * animPin);
+    perfis_ui_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, vtok, animPin);
     gfx_transformar(cx, painel.y + altura * 0.5f, anim_mistura(NV_MOTION_SHEET_SCALE, 1, a),
                     0, (1 - a) * NV_MOTION_ENTER_DY);
     if (ajustes_vidro()) perfis_ui_painel(painel, a);

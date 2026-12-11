@@ -532,6 +532,7 @@ void login_iniciar(void) {
   d64Visto = 0; d64Codigo[0] = 0; d64Restante = -1;
   painelAlvo = (GfxRect){0};
   modo = LG_QR; foco = LE_EMAIL; focoQr = QF_EMAIL; vistaAnt = -1; campoAberto = -1;
+  teclado_fechar_imediato();
   aviso[0] = 0; esperando = 0; mostrarErroEmail = 0; saiu = 0;
   permitirVoltar = 0; pediuVoltar = 0;
   senhaVisivel = 0;

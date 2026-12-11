@@ -781,7 +781,8 @@ static int teNativo(void) { return 0; }
 #endif
 static void fechar(int r) {
 #ifndef NV_DESKTOP_UI
-  fechandoFluxo00 = fluxo00 && !imeCredencial && anim >= 0.01f;
+  fechandoFluxo00 = fluxo00 && !imeCredencial && anim >= 0.01f &&
+                    !(r == TECLADO_PRONTO && emailCompacto());
 #ifdef NV_TOUCH_UI
   if (teTelefoneIme()) fechandoFluxo00 = 0;
 #endif
@@ -791,6 +792,59 @@ static void fechar(int r) {
   pendIme = imeCredencial = 0;
   celb_fechar_dono(CELB_TECLADO);
   resultado = r;
+  st_fechar(ST_TECLADO);
+}
+
+void teclado_fechar_imediato(void) {
+  aberto = 0;
+  fechandoFluxo00 = 0;
+  fluxo00 = 0;
+  perfilNome = 0;
+  fileira = 0;
+  coluna = 0;
+  voltaF = 0;
+  voltaC = 0;
+  barraAntes = -1;
+  colunaAntes = 0;
+  eixoGrade = -1.0f;
+  anim = 0.0f;
+  animQr = 0.0f;
+  pendIme = 0;
+  imeCredencial = 0;
+  imeIndisponivel = 0;
+  mascarar = 0;
+  ehSenha = 0;
+  ehSegredo = 0;
+  semContador = 0;
+  semCel = 0;
+  aceitaUtf8 = 0;
+  abriuComValor = 0;
+  tipoIme = ST_IME_TEXTO;
+  camada = 0;
+  caixa = 0;
+  confirmarVazio = 0;
+  celRecebido = 0;
+  resultado = TECLADO_NADA;
+  memset(focoAnim, 0, sizeof focoAnim);
+  memset(animBarra, 0, sizeof animBarra);
+#ifdef NV_TOUCH_UI
+  tePhoneFoco = TE_P_CAMPO;
+  tePhoneOffset = 0;
+  tePhoneRol = (ToqueRolagem){0};
+#endif
+#if defined(NV_DESKTOP_UI) && defined(__APPLE__)
+  nativo = 0;
+  nativoPend = 0;
+#endif
+#ifdef NV_DESKTOP_UI
+  deCaret = 0;
+  deAncora = 0;
+  deFoco = TE_D_CAMPO;
+  deRolagem = 0;
+  deComp[0] = 0;
+#endif
+  teclado_esquecer();
+  celb_fechar_dono(CELB_TECLADO);
   st_fechar(ST_TECLADO);
 }
 
@@ -1324,6 +1378,7 @@ static void teclado_atualizar_(float dt, Uint32 agora) {
     if (anim <= 0.0001f) { anim = 0; fechandoFluxo00 = 0; }
     return;
   }
+  if (!aberto && !fechandoFluxo00 && resultado == TECLADO_PRONTO && emailCompacto()) return;
   { float alvo = (aberto && celb_embutido(CELB_TECLADO)) ? 1.0f : 0.0f;
     animQr = ajustes_animacoes_reduzidas() ? alvo : anim_mola(animQr, alvo, dt, NV_MOLA_TELA); }
   for (c = 0; c < TE_B_N; c++)

@@ -127,11 +127,7 @@ void perfisedit_fechar(void) {
   if (!aberto) return;
   invalidar();
   aberto = 0;
-  if (tecladoPara && teclado_aberto()) {
-    SDL_Event e = { .type = SDL_KEYDOWN };
-    e.key.keysym.sym = SDLK_ESCAPE;
-    teclado_evento(&e);
-  }
+  if (tecladoPara) teclado_fechar_imediato();
   tecladoPara = 0;
 }
 
@@ -541,7 +537,11 @@ static void desenharNivel(Uint32 agora, float a, int fundoModal) {
 
 void perfisedit_desenhar(Uint32 agora) {
   if (!aberto || anim < 0.004f) return;
-  if (teclado_aberto()) { teclado_desenhar(agora); return; }
+  int tecAberto = teclado_aberto();
+  if (tecAberto && (teclado_fluxo00_ativo() || (direto && est == PEX_LISTA))) {
+    teclado_desenhar(agora);
+    return;
+  }
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
   int red = ajustes_animacoes_reduzidas();
@@ -552,7 +552,7 @@ void perfisedit_desenhar(Uint32 agora) {
   int fundoModalDireto = est == PEX_CONFIRMA && !temAntigo && fabsf(dx) <= 0.05f;
   if (!fundoModalDireto) {
     unsigned vtok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
-    perfis_ui_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, vtok, GFX_TOK_A(vtok) * anim);
+    perfis_ui_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, vtok, anim);
   }
   if (temAntigo) {
     PEXEstado e = est;
@@ -567,6 +567,7 @@ void perfisedit_desenhar(Uint32 agora) {
   if (fabsf(dx) > 0.05f) gfx_transformar(0, 0, 1, dx, 0);
   desenharNivel(agora, anim * op, fundoModalDireto);
   if (fabsf(dx) > 0.05f) gfx_sem_transformar();
+  if (tecAberto) teclado_desenhar(agora);
 }
 
 #ifdef AJUSTES_TESTE

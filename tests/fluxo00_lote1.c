@@ -106,6 +106,7 @@ int teclado_resultado(void) {
   return resultado;
 }
 const char *teclado_texto(void) { return ""; }
+void teclado_fechar_imediato(void) { editando = 0; resultadoTeclado = TECLADO_NADA; }
 void teclado_esquecer(void) {}
 const char *i18n(const char *texto) { return texto; }
 int layout_modo_mobile(void) { return 0; }
