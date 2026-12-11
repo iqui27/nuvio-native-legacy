@@ -2017,6 +2017,70 @@ static void caso46_prova_de_um_aviso_sobrevive_a_outra_adicao(void) {
   puts("caso 46 OK: prova de um aviso sobrevive a outra adicao confirmada");
 }
 
+
+static int contarOcorrencias(const char *txt, const char *agulha) {
+  int n = 0;
+  const char *p;
+  if (!txt || !agulha || !agulha[0]) return 0;
+  p = txt;
+  while ((p = strstr(p, agulha)) != NULL) {
+    n++;
+    p += strlen(agulha);
+  }
+  return n;
+}
+
+static void caso47_contas_distintas_mesmo_titulo_persistem(void) {
+  char *q;
+  char pad[32], prem[32];
+
+  resetCenario(1);
+  salvos_definir(&cat[0], 1);
+  filaRemotaGarantirCarregada();
+
+  // A conta original deixa uma remocao suspensa. Antes de ela voltar, a conta
+  // substituta muda o mesmo titulo no mesmo perfil. Sao duas intencoes de
+  // contas distintas; a segunda nao pode sobrescrever a primeira.
+  snprintf(prem, sizeof prem, "\t%s\t0\t", cat[0].tipo);
+  snprintf(pad, sizeof pad, "\t%s\t1\t", cat[0].tipo);
+  assert(enfileirarRemoto(1, cat[0].imdb, cat[0].tipo, AJ_SALVOS_TRAKT, 0, 1));
+  filaRemotaGravar();
+
+  snprintf(traktTokenTest, sizeof traktTokenTest, "trakt-conta-b");
+  assert(enfileirarRemoto(1, cat[0].imdb, cat[0].tipo, AJ_SALVOS_TRAKT, 1, 1));
+  filaRemotaGravar();
+
+  q = dados_ler("salvar-fila-remota.txt");
+  assert(q);
+  assert(contarOcorrencias(q, cat[0].imdb) == 2);
+  assert(contarOcorrencias(q, prem) == 1);
+  assert(contarOcorrencias(q, pad) == 1);
+  free(q);
+
+  // Recarrega do disco com a conta substituta ativa: so a intencao dela sai.
+  reiniciarApp(1);
+  limparEspioes();
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 1 && !strcmp(traktLog[0].id, cat[0].imdb) && traktLog[0].add == 1);
+
+  q = dados_ler("salvar-fila-remota.txt");
+  assert(q);
+  assert(contarOcorrencias(q, cat[0].imdb) == 1);
+  assert(contarOcorrencias(q, prem) == 1);
+  assert(contarOcorrencias(q, pad) == 0);
+  free(q);
+
+  // Quando a conta original retorna, a intencao suspensa dela ainda existe e
+  // e reprovada na conta certa, nao entregue a substituta nem descartada.
+  snprintf(traktTokenTest, sizeof traktTokenTest, "trakt-conta-a");
+  fakeTicks += 16;
+  ilhasalvar_passo(fakeTicks);
+  assert(nTraktLog == 2 && !strcmp(traktLog[1].id, cat[0].imdb) && traktLog[1].add == 0);
+  assert(!arqTem("salvar-fila-remota.txt"));
+  puts("caso 47 OK: contas distintas no mesmo titulo persistem e a original retorna");
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   caso1_trakt_apos_reinicio();
@@ -2065,10 +2129,11 @@ int main(void) {
   caso44_prova_nao_atravessa_operacao_repetida();
   caso45_fila_antes_do_aviso_mantem_autoria();
   caso46_prova_de_um_aviso_sobrevive_a_outra_adicao();
+  caso47_contas_distintas_mesmo_titulo_persistem();
   limparArqs();
   ilhasalvar_abrir_sessao();
   salvos_esquecer();
   free(ultimaAcaoCtx);
-  puts("PASS: ilhasalvar_retomada (46/46)");
+  puts("PASS: ilhasalvar_retomada (47/47)");
   return 0;
 }

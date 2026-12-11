@@ -516,7 +516,8 @@ static int enfileirarRemotoAssinado(int perfil, const char *id, const char *tipo
   tp = normalizarTipo(tipo, id);
   for (int i = 0; i < nFilaRemota; i++) {
     if (filaRemota[i].perfil == perfil) {
-      if (filaRemota[i].destino == destino && salvos_mesmo_titulo(filaRemota[i].id, idLimpo)) {
+      if (filaRemota[i].destino == destino && salvos_mesmo_titulo(filaRemota[i].id, idLimpo) &&
+          !strcmp(filaRemota[i].conta, conta ? conta : "")) {
         if (filaIdxEmVoo(i)) {
           nPerfil++;
           continue;
