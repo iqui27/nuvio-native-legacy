@@ -5620,6 +5620,97 @@ static float linhaTextoLarg(void) {
 #endif
   return FOLHA_W - FOLHA_PAD_E - FOLHA_PAD_D - 2 * FOLHA_TXT;
 }
+
+typedef struct { float titulo, completa, fechada; } AlturasCartaoAddon;
+
+static AlturasCartaoAddon medirCartaoAddon(const char *titulo, const char *descricao, float w) {
+  AlturasCartaoAddon a;
+  a.titulo = txt_addon_altura(TXT_CALLOUT, titulo, w - 340, 0);
+  a.completa = txt_addon_altura(TXT_PG_FIM, descricao, w, 0);
+  a.fechada = txt_addon_altura(TXT_PG_FIM, descricao, w, 2);
+  return a;
+}
+
+// Memoria da folha: so alturas intrinsecas e uma chave textual exata.
+// O indice limita a tabela, e o buffer compartilhado limita os textos retidos.
+// Sem espaco, mede pela rotina normal. Fontes importadas tambem seguem por ela.
+#define FOLHA_ALTURAS_MAX 512
+#define FOLHA_ALTURAS_BYTES (96 * 1024)
+typedef struct {
+  AlturasCartaoAddon a;
+  unsigned inicio, tituloBytes, espaco;
+} AlturasCartaoEntrada;
+static struct {
+  AlturasCartaoEntrada fontes[FOLHA_ALTURAS_MAX];
+  char textos[FOLHA_ALTURAS_BYTES];
+  unsigned usados, geracao;
+  float largura, escala;
+  int familia, idioma, piso, desktop;
+} folhaAlturasAddon;
+
+static AlturasCartaoAddon alturasCartaoAddon(int i, float w) {
+  TxtFamilia familia = txt_fonte_interface();
+  if (i >= FOLHA_ALTURAS_MAX || familia < TXT_FAMILIA_INTER || familia >= TXT_FAMILIA_N)
+    return medirCartaoAddon(lista[i].rotulo, lista[i].descricao, w);
+
+  const float escala = gfx_escala();
+  const int piso = escala < 1 && gfx_escala_ui() < 1;
+  const int idioma = ajustes_idioma(), desktop = folhaDesktop();
+  pthread_mutex_lock(&verTrava);
+  const unsigned geracao = listaGeracao;
+  if (folhaAlturasAddon.geracao != geracao || folhaAlturasAddon.largura != w ||
+      folhaAlturasAddon.escala != escala || folhaAlturasAddon.piso != piso ||
+      folhaAlturasAddon.familia != (int)familia || folhaAlturasAddon.idioma != idioma ||
+      folhaAlturasAddon.desktop != desktop) {
+    memset(folhaAlturasAddon.fontes, 0, sizeof folhaAlturasAddon.fontes);
+    folhaAlturasAddon.usados = 0;
+    folhaAlturasAddon.geracao = geracao;
+    folhaAlturasAddon.largura = w;
+    folhaAlturasAddon.escala = escala;
+    folhaAlturasAddon.piso = piso;
+    folhaAlturasAddon.familia = familia;
+    folhaAlturasAddon.idioma = idioma;
+    folhaAlturasAddon.desktop = desktop;
+  }
+
+  const Stream *s = &lista[i];
+  AlturasCartaoEntrada *entrada = &folhaAlturasAddon.fontes[i];
+  char *chave = folhaAlturasAddon.textos + entrada->inicio;
+  AlturasCartaoAddon a;
+  if (entrada->espaco && !strcmp(chave, s->rotulo) &&
+      !strcmp(chave + entrada->tituloBytes, s->descricao)) {
+    a = entrada->a;
+    pthread_mutex_unlock(&verTrava);
+    return a;
+  }
+
+  char titulo[sizeof s->rotulo], descricao[sizeof s->descricao];
+  size_t tituloBytes = strlen(s->rotulo) + 1;
+  size_t descricaoBytes = strlen(s->descricao) + 1;
+  memcpy(titulo, s->rotulo, tituloBytes);
+  memcpy(descricao, s->descricao, descricaoBytes);
+  pthread_mutex_unlock(&verTrava);
+  a = medirCartaoAddon(titulo, descricao, w);
+  // Zero em texto nao vazio pode ser falha de composicao. Deixe tentar de novo.
+  if ((*titulo && !a.titulo) || (*descricao && (!a.completa || !a.fechada)))
+    return a;
+
+  const size_t total = tituloBytes + descricaoBytes;
+  if (total > entrada->espaco) {
+    if (total > sizeof folhaAlturasAddon.textos - folhaAlturasAddon.usados)
+      return a;
+    entrada->inicio = folhaAlturasAddon.usados;
+    entrada->espaco = total;
+    folhaAlturasAddon.usados += total;
+    chave = folhaAlturasAddon.textos + entrada->inicio;
+  }
+  memcpy(chave, titulo, tituloBytes);
+  memcpy(chave + tituloBytes, descricao, descricaoBytes);
+  entrada->tituloBytes = tituloBytes;
+  entrada->a = a;
+  return a;
+}
+
 static float alturaLinha(int i, int automatica, float abertura) {
   int mark=temMarca(i,automatica);
   if(folhaDesktop() && i!=atual && i!=preferida && !fitPesada(i) && !lista[i].foraCache && stream_vod_falhou_ha(i)<0) mark=0;
@@ -5629,10 +5720,11 @@ static float alturaLinha(int i, int automatica, float abertura) {
     const Stream *s=&lista[i];
     // Fallback glyph heights must use the same font scale as the drawing pass.
     ESCALA_INI();
-    float top=fmaxf(txt_addon_altura(TXT_CALLOUT,s->rotulo,w-340,0)+8,72);
-    float full=txt_addon_altura(TXT_PG_FIM,s->descricao,w,0);
-    float closed=txt_addon_altura(TXT_PG_FIM,s->descricao,w,2);
+    AlturasCartaoAddon a = alturasCartaoAddon(i, w);
     ESCALA_FIM();
+    float top = fmaxf(a.titulo + 8, 72);
+    float full = a.completa;
+    float closed = a.fechada;
     if (folhaDesktop()) {
       float desktopMark = (mark && (i==atual || i==preferida || fitPesada(i) || s->foraCache || stream_vod_falhou_ha(i)>=0))
                         ? FOLHA_MARCA_H : 0;
