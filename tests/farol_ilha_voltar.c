@@ -96,6 +96,9 @@ int  debrid_sem_plano(void) { return 0; }
 const char *debrid_sem_plano_nome(int m) { (void)m; return NULL; }
 const char *debrid_sem_plano_frase(int m) { (void)m; return NULL; }
 TraEstado traktauth_estado(void) { return 0; }
+int  trakt_ativo(void) { return 0; }
+int  trakt_sessao_e_morta(void) { return 0; }
+int  trakt_recusada(void) { return 0; }
 int  recomenda_ativo(void) { return 0; }
 int  recomenda_n_pedidos(void) { return 0; }
 int  recomenda_pedido(int i, RecPessoa *s) { (void)i; (void)s; return 0; }

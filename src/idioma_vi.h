@@ -10719,6 +10719,7 @@
   T("Trakt ligado", "Trakt connected"),
   T("Trakt limitou os pedidos; tentando de novo…", "Trakt giới hạn yêu cầu; đang thử lại…"),
   T("Trakt neste perfil", "Trakt trên hồ sơ này"),
+  T("Trakt reconectado", "Đã kết nối lại với Trakt"),
   T("Trakt · cópia salva", "Trakt · bản đã lưu"),
   T("Trakt · offline", "Trakt · ngoại tuyến"),
   T("Trakt · ordenado por curtidas", "Trakt · sorted by likes"),

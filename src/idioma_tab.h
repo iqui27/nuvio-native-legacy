@@ -10718,6 +10718,7 @@
   { "Trakt ligado", "Trakt connected" },
   { "Trakt limitou os pedidos; tentando de novo…", "Trakt rate limit; retrying…" },
   { "Trakt neste perfil", "Trakt on this profile" },
+  { "Trakt reconectado", "Trakt reconnected" },
   { "Trakt · cópia salva", "Trakt · saved copy" },
   { "Trakt · offline", "Trakt · offline" },
   { "Trakt · ordenado por curtidas", "Trakt · sorted by likes" },

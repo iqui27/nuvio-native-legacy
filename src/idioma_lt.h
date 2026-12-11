@@ -10719,6 +10719,7 @@
   T("Trakt ligado", "Trakt connected"),
   T("Trakt limitou os pedidos; tentando de novo…", "Trakt užklausų limitas; bandoma dar kartą…"),
   T("Trakt neste perfil", "Trakt šiame profilyje"),
+  T("Trakt reconectado", "Prie „Trakt“ vėl prisijungta"),
   T("Trakt · cópia salva", "Trakt · išsaugota kopija"),
   T("Trakt · offline", "Trakt · neprisijungęs"),
   T("Trakt · ordenado por curtidas", "Trakt · sorted by likes"),

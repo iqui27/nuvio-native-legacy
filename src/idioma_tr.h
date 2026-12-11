@@ -10719,6 +10719,7 @@
   T("Trakt ligado", "Trakt connected"),
   T("Trakt limitou os pedidos; tentando de novo…", "Trakt istek sınırı; yeniden deneniyor…"),
   T("Trakt neste perfil", "Bu profilde Trakt"),
+  T("Trakt reconectado", "Trakt yeniden bağlandı"),
   T("Trakt · cópia salva", "Trakt · kayıtlı kopya"),
   T("Trakt · offline", "Trakt · çevrimdışı"),
   T("Trakt · ordenado por curtidas", "Trakt · sorted by likes"),

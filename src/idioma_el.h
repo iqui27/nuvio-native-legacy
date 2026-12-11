@@ -10719,6 +10719,7 @@
   T("Trakt ligado", "Trakt connected"),
   T("Trakt limitou os pedidos; tentando de novo…", "Όριο αιτημάτων Trakt· νέα προσπάθεια…"),
   T("Trakt neste perfil", "Trakt σε αυτό το προφίλ"),
+  T("Trakt reconectado", "Το Trakt συνδέθηκε ξανά"),
   T("Trakt · cópia salva", "Trakt · αποθηκευμένο αντίγραφο"),
   T("Trakt · offline", "Trakt · εκτός σύνδεσης"),
   T("Trakt · ordenado por curtidas", "Trakt · sorted by likes"),

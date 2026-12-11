@@ -14,6 +14,10 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "recomenda.h"
 #include "badges.h"
 #include "salvos.h"
+#include "atividade.h"
+#include "ilhasalvar.h"
+#include "trakt.h"
+#include "simkl.h"
 #include "conquistasarte.h"
 #include "conquistasregra.h"
 #include "plrui.h"
@@ -303,7 +307,19 @@ static void apAlternarSalvo(const char *imdb, const char *tipo,
   if (!ci.tipo[0]) snprintf(ci.tipo, sizeof ci.tipo, "%s", (tipo && tipo[0]) ? tipo : "movie");
   if (!ci.titulo[0]) snprintf(ci.titulo, sizeof ci.titulo, "%s", (titulo && titulo[0]) ? titulo : imdb);
   if (!ci.poster[0] && poster) snprintf(ci.poster, sizeof ci.poster, "%s", poster);
-  salvos_definir(&ci, !salvos_tem(imdb));
+  int entrar = !salvos_tem(imdb);
+  if (ilhasalvar_perguntar(&ci, entrar)) return;
+  salvos_definir(&ci, entrar);
+  atividade_salvo(&ci, entrar);
+  ilhasalvar_remoto_fila(&ci, entrar);
+  cat_definir_na_lista_imdb(imdb, entrar);
+  if (entrar) {
+    if (ajustes_salvos_no_trakt() && trakt_ativo())
+      cat_marcar_fonte_imdb(imdb, CAT_FONTE_TRAKT);
+    else if (ajustes_salvos_no_simkl() && simkl_ativo())
+      cat_marcar_fonte_imdb(imdb, CAT_FONTE_SIMKL);
+  }
+  ilhasalvar_aviso(&ci, entrar);
 }
 
 static void apDestaqueIndicacao(ApItem *out) {

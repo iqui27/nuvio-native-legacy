@@ -707,6 +707,7 @@ static void maisMenos(void) {
   assert(!strcmp(v[2].imdb, "tt22248376") && !strcmp(v[2].tipo, "series"));
   assert(simkl_na_plantowatch("tt2788316") && simkl_na_plantowatch("tt1160419"));
   assert(simkl_na_plantowatch("tt22248376"));
+  assert(simkl_plantowatch_pronto());
   assert(simkl_lista_tipo("tt2788316", "series", 0) == 1);
   assert(esperarEscrita() == SMK_OP_CONFIRMADA);
   assert(!strcmp(ultimoCorpo, "{\"shows\":[{\"ids\":{\"imdb\":\"tt2788316\"}}]}"));
@@ -714,6 +715,7 @@ static void maisMenos(void) {
   // No library (download failed, nothing saved): no list, not an empty one.
   bibEsperar();
   simkl_esquecer();
+  assert(!simkl_plantowatch_pronto());
   free(bibTexto); bibTexto = NULL;
   libraryFailure = 1;
   assert(simkl_plantowatch(v, 12) == -1);

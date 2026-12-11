@@ -904,6 +904,9 @@ int perfis_editar_sessao(uint64_t identidade, const char *usuario, const char *j
 void perfis_esquecer(void) {
   admin_pin_esquecer();
   trava_invalidar_autorizacoes();
+  // Sair da conta tambem e mudanca de identidade: a acao com Desfazer da
+  // identidade anterior morre aqui, junto com o resto da sessao de perfil.
+  if (sessaoAntes) sessaoAntes();
   pthread_once(&sessaoUmaVez, sessaoTravaIniciar);
   pthread_mutex_lock(&sessaoTrava);
   identidadeAvancar();

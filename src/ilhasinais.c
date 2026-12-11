@@ -30,6 +30,8 @@ int ajustes_farol_avisos(void);
 #include "rede.h"
 #include "sync.h"
 #include "traktauth.h"
+#include "trakt.h"
+#include "layout.h"
 #include "dados.h"
 #include "farol.h"
 #include "farolanel.h"
@@ -346,7 +348,14 @@ static void trakt(void) {
     e.chave = "trakt"; e.tipo = ILHA_ERRO; e.icone = "aj_link-2-off";
     e.texto = i18n("O Trakt desconectou"); e.ms = 9000u; e.modal = &m;
     ilha_avisar_ex(&e);
-  } else if (st == TRA_LIGADO) traktAvisado = 0;
+  } else if (st == TRA_LIGADO && traktAvisado &&
+             (!layout_tv_ativo() || (trakt_ativo() && !trakt_sessao_e_morta() && !trakt_recusada()))) {
+    traktAvisado = 0;
+    if (layout_tv_ativo()) {
+      ilha_retirar("trakt");
+      ilha_avisar("trakt-reconectado", ILHA_OK, "check", i18n("Trakt reconectado"), 4000u, 0);
+    }
+  }
 }
 
 static void debridSemPlano(void) {

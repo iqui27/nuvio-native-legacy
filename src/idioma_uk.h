@@ -10718,6 +10718,7 @@
   T("Trakt ligado", "Trakt connected"),
   T("Trakt limitou os pedidos; tentando de novo…", "Trakt обмежив запити; повторна спроба…"),
   T("Trakt neste perfil", "Trakt у цьому профілі"),
+  T("Trakt reconectado", "З’єднання з Trakt відновлено"),
   T("Trakt · cópia salva", "Trakt · збережена копія"),
   T("Trakt · offline", "Trakt · офлайн"),
   T("Trakt · ordenado por curtidas", "Trakt · sorted by likes"),

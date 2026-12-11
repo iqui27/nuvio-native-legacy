@@ -10719,6 +10719,7 @@
   T("Trakt ligado", "Trakt connected"),
   T("Trakt limitou os pedidos; tentando de novo…", "Trakt obmedzil požiadavky; skúšame znova…"),
   T("Trakt neste perfil", "Trakt v tomto profile"),
+  T("Trakt reconectado", "Trakt je znova pripojený"),
   T("Trakt · cópia salva", "Trakt · uložená kópia"),
   T("Trakt · offline", "Trakt · offline"),
   T("Trakt · ordenado por curtidas", "Trakt · sorted by likes"),

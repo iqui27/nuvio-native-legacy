@@ -6,6 +6,7 @@
 #include "central.h"
 #include "horafmt.h"
 #include "plrilha.h"
+#include "ilha.h"
 #include "tela21.h"
 #include "plrui.h"
 #include "ajustes.h"
@@ -28,8 +29,8 @@
 #include <time.h>
 
 // A mola da ilha (ilha.c, ILHA_MOLA_W/Z; o Spotlight usa a mesma, SP_MOLA).
-#define MOLA_W 10.0f
-#define MOLA_Z 0.72f
+#define MOLA_W NV_MOTION_ISLAND_PILL_W
+#define MOLA_Z NV_MOTION_ISLAND_PILL_Z
 // D21 player capsule anchor: top 31 px, right edge 1872 px (margin 48 px), height 64 px.
 #define X_ESQ   ((float)NV_SP_TV_SAFE)
 #define Y_TOPO  ((float)MODAL21_FOLHA_TOPO)
@@ -410,6 +411,7 @@ static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float
     for (i = 0; i < p->pontos; i++) {
       GfxRect d = { x, yc - 4.0f, 8.0f, 8.0f };
       if (i == p->ponto) gfx_cor(d, 0.5f, ar, ag, ab, a);
+      else if (layout_tv_ativo()) gfx_cor(d, 0.5f, GFX_TOK_RGB(NV_C_TEXT_MUTED), GFX_TOK_A(NV_C_TEXT_MUTED) * a);
       else gfx_cor(d, 0.5f, 1, 1, 1, 0.25f * a);
       x += 8.0f + 7.0f;
     }
@@ -648,7 +650,9 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
                          0.42f * A, R, raioPx, A);
         gfx_vidro_sem_aro = 1;
       }
-      if (temUlt && ult.video) plrui_material_video(R, raioPx, A);
+      if (!d21Pilula && layout_tv_ativo() && !ajustes_vidro() && !temUlt)
+        ilha_material_solido(R, raioPx / R.h, 0.0f, A);
+      else if (temUlt && ult.video) plrui_material_video(R, raioPx, A);
       else plrui_material_s(R, raioPx, (temUlt ? ult.modal : 0), A, d21Pilula || (temUlt && ult.semSombra));
       gfx_vidro_sem_aro = prevSemAro; }
 

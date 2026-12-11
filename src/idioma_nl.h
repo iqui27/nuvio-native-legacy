@@ -10719,6 +10719,7 @@
   T("Trakt ligado", "Trakt verbonden"),
   T("Trakt limitou os pedidos; tentando de novo…", "Trakt-verzoeklimiet bereikt; opnieuw proberen…"),
   T("Trakt neste perfil", "Trakt op dit profiel"),
+  T("Trakt reconectado", "Trakt opnieuw verbonden"),
   T("Trakt · cópia salva", "Trakt · opgeslagen kopie"),
   T("Trakt · offline", "Trakt · offline"),
   T("Trakt · ordenado por curtidas", "Trakt · sorted by likes"),

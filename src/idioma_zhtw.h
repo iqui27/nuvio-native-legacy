@@ -10719,6 +10719,7 @@
   T("Trakt ligado", "Trakt connected"),
   T("Trakt limitou os pedidos; tentando de novo…", "Trakt 請求受限；正在重試…"),
   T("Trakt neste perfil", "此個人檔案的 Trakt"),
+  T("Trakt reconectado", "已重新連線至 Trakt"),
   T("Trakt · cópia salva", "Trakt · 已儲存複本"),
   T("Trakt · offline", "Trakt · 離線"),
   T("Trakt · ordenado por curtidas", "Trakt · sorted by likes"),

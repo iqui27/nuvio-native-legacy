@@ -61,6 +61,10 @@ int  trakt_cabecalhos(const char **cab, char *aut, size_t nAut,
 int  trakt_cabecalhos_publicos(const char **cab, char *chave, size_t nChave);
 int  trakt_ativo(void);
 int  trakt_aguardando(void);
+// Assinatura da credencial atual, sem expor o token; 0 quando nao ha credencial.
+// Ela identifica o vinculo mesmo durante uma sessao morta em renovacao; quem
+// envia rede deve checar trakt_sessao_e_morta() antes de usar a credencial.
+int  trakt_conta_assinatura(char out[65]);
 // Outros workers (extras) capturam ambas as geracoes antes da rede. Troca do
 // Trakt no mesmo perfil invalida resposta sem limpar provas da conta/local.
 unsigned long long trakt_credencial_geracao(void);
@@ -186,6 +190,14 @@ int  trakt_lista_cresc(const char *qual, CatItem **saida, int max);
 // o que faltava era escrever de volta: o botao "+" so mexia num vetor local e a
 // lista nos outros aparelhos nunca sabia.
 void trakt_watchlist(const char *imdb, int adicionar);
+// Variante da escrita que carrega uma autoria local da operacao. Ela nao vai
+// ao servidor: serve so para ligar a resposta `added` a esta intencao.
+int  trakt_watchlist_tipo_autoria(const char *imdb, const char *tipo, int adicionar,
+                                  uint64_t autoria);
+// 1 apenas quando uma adicao confirmada deste titulo/tipo teve contador
+// `added` e a mesma autoria — prova de que aquela operacao criou a entrada.
+// Resposta ambigua, `existing`, ausencia em cache ou presenca posterior valem 0.
+int  trakt_watchlist_criou(const char *imdb, const char *tipo, uint64_t autoria);
 
 // Marca (ou desmarca) o titulo como ASSISTIDO em /sync/history.
 //

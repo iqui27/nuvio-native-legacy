@@ -81,6 +81,8 @@ int app_teste_consumir_folha(int *temporada, int *episodio);
 // o episodio que ele travou para a folha de fontes e o pedido da confirmacao
 // segurado pela trava de serie (so leem).
 void app_shot_rotear_detalhe(void);
+// Abre o perfil de amigo na rota de tela para exercitar a entrada Salvar em bancada.
+void app_shot_abrir_amigo(const char *pessoaId);
 // Pre-condicao de sessao (logado, perfil escolhido, Home pronta) para a ilha do relogio.
 void app_shot_sessao_pronta(void);
 // A intencao "do inicio" da sessao aberta (titulo e episodio); 0 sem intencao.

@@ -10719,6 +10719,7 @@
   T("Trakt ligado", "Trakt connected"),
   T("Trakt limitou os pedidos; tentando de novo…", "Traktのリクエスト制限。再試行中…"),
   T("Trakt neste perfil", "このプロフィールのTrakt"),
+  T("Trakt reconectado", "Trakt に再接続しました"),
   T("Trakt · cópia salva", "Trakt・保存済みコピー"),
   T("Trakt · offline", "Trakt・オフライン"),
   T("Trakt · ordenado por curtidas", "Trakt · sorted by likes"),

@@ -20,13 +20,35 @@
 //
 //   tests/perfilsel.sh
 #include "perfis.h"
+#include "ilha.h"
+#include "ilhaacao.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "nvtmp.h"
-static int servidoresTrocas, sessoesEncerradas;
-static void encerrarSessao(void) { sessoesEncerradas++; }
+static int servidoresTrocas, sessoesEncerradas, desfazerChamadas;
+static void encerrarSessao(void) { sessoesEncerradas++; ilhaacao_abrir_sessao(); }
+static void desfazerFake(const void *ctx) { (void)ctx; desfazerChamadas++; }
+static void postarAcaoComDesfazer(void) {
+  static int ctx;
+  IlhaAcao a;
+  memset(&a, 0, sizeof a);
+  a.frase = "Salvo";
+  a.desfazer = desfazerFake;
+  a.ctx = &ctx;
+  a.ctxN = sizeof ctx;
+  ilhaacao_feita(&a);
+}
+// ilhaacao.c entra aqui sem SDL nem textura: so a disponibilidade do Desfazer.
+int layout_modo_mobile(void) { return 0; }
+const char *i18n(const char *s) { return s; }
+int tex_falhou(const char *caminho) { (void)caminho; return 0; }
+unsigned int tex_obter_larg(const char *caminho, float largura) { (void)caminho; (void)largura; return 0; }
+void ilha_acao(const char *icone, const char *texto, int tipo, const char *poster,
+               const GfxRect *de, const IlhaModal *modal) {
+  (void)icone; (void)texto; (void)tipo; (void)poster; (void)de; (void)modal;
+}
 void servidores_perfil_trocou(void) { servidoresTrocas++; } // not linked here
 void trava_invalidar_autorizacoes(void) {} // playback lock is outside this profile gate
 int perfil_regra_tempo(float seconds) { (void)seconds; return 0; }
@@ -267,7 +289,12 @@ static void etapaUm(void) {
 
   // G) Escolher encerra a pergunta DESTA sessao, e so dela.
   perfis_ao_abrir_sessao(encerrarSessao);
+  // Troca de perfil: o Desfazer pendente sai da interface antes da identidade
+  // nova. So estado — a operacao que originou o aviso nao entra neste teste.
+  postarAcaoComDesfazer();
+  assert(ilhaacao_tem_desfazer());
   perfis_definir_ativo(2);
+  assert(!ilhaacao_tem_desfazer());
   assert(perfis_ativo() == 2);
   assert(perfis_precisa_escolher() == 0);
   assert(perfis_sem_escolha() == 0);      // a lista nao mudou
@@ -307,6 +334,7 @@ static void etapaUm(void) {
 
 static void etapaDois(void) {
   const ContaPerfil *p;
+  perfis_ao_abrir_sessao(encerrarSessao);
 
   // Processo NOVO: nada em memoria, servidor mudo (avioes no ar, TV religada).
   respPerfis = NULL; respLocks = NULL;
@@ -378,7 +406,17 @@ static void etapaDois(void) {
   perfis_lembrar_ultimo_configurar(1);
   assert(perfis_puxar() == 3);
   assert(perfis_precisa_escolher() == 1); // No saved choice after logout.
-  perfis_esquecer();
+
+  // Mudanca de conta: a acao de interface da conta anterior morre antes da
+  // identidade nova. So estado — este teste nao executa a fila nem o desfazer.
+  postarAcaoComDesfazer();
+  assert(ilhaacao_tem_desfazer());
+  { int encerradas = sessoesEncerradas;
+    perfis_esquecer();
+    assert(sessoesEncerradas == encerradas + 1); }
+  assert(!ilhaacao_tem_desfazer());
+  ilhaacao_botao(1);
+  assert(desfazerChamadas == 0);
 
   puts("etapa 2 (o segundo arranque, sem rede): OK");
 }
