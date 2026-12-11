@@ -2815,11 +2815,11 @@ static int watchlistRespostaCriou(const char *resp, const char *tipo) {
   raiz = strchr(resp, '{');
   if (!raiz) return 0;
   fim = js_fim(raiz);
-  if (!fim || fim <= raiz) return 0;
+  if (!fim || fim <= raiz + 1 || fim[-1] != '}') return 0;
   added = js_valor_raiz_em(raiz, fim, "added");
   if (!added || *added != '{') return 0;
   afim = js_fim(added);
-  if (!afim || afim <= added) return 0;
+  if (!afim || afim <= added + 1 || afim[-1] != '}') return 0;
   snprintf(chave, sizeof chave, "%s", tipo && !strcmp(tipo, "series") ? "shows" : "movies");
   n = js_num(added, afim, chave, 0.0);
   return n >= 1.0;
