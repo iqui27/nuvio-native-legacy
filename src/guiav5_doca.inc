@@ -1056,6 +1056,7 @@ static void gd_opcoes_folha(void){
   gd_grupo(i18n("Fontes"),x,y);y+=31;
   GuiaFonteSaude f;
   for(int i=0;i<GD_OP_FONTE_MAX&&guia_fonte_saude(i,&f);i++){
+    if(!guia_fonte_ligada(i))continue;
     char sub[160];long min=f.atualizada?(long)((time(NULL)-(time_t)f.atualizada)/60):-1;
     if(min>=0)snprintf(sub,sizeof sub,i18n("%s canais · sincronizado há %ld min"),gd_int(f.canais),min);
     else snprintf(sub,sizeof sub,i18n(f.canais==1?"%s canal":"%s canais"),gd_int(f.canais));

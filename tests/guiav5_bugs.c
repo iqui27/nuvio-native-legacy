@@ -81,6 +81,7 @@ static void format_epg_time(time_t t, char *out, size_t cap) {
 #define CHECK(ok, name) do { if (!(ok)) { fprintf(stderr, "FAIL: %s\n", name); failures++; } else puts("PASS: " name); } while (0)
 
 int main(void) {
+  setvbuf(stdout, NULL, _IONBF, 0);
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
   dados_iniciar(getenv("NUVIO_DADOS"));
   context();
@@ -372,6 +373,11 @@ int main(void) {
   CHECK(saw_fonte_d,"Options draws the fourth source filter");
   focus=GD_OP_FONTE_ID+3;gv_activate();
   CHECK(!strcmp(gv_fonte,chave_d),"Options activates the fourth source filter");
+  {LtvPref *pd=ltv_pref(chave_d,1);assert(pd);pd->desligada=1;
+   gv_snap_force=1;gv_snapshot();
+   CHECK(!gv_fonte[0],"disabled source filter falls back to all channels");
+   saw_fonte_d=0;gv_go("opcoes");gd_opcoes_folha();
+   CHECK(!saw_fonte_d,"Options hides a disabled source filter");}
   /* Review #983: «Digitar no celular» abre o pareamento, nao o formulario da TV. */
   stagingZerar();adotarStaging();estado=G_PRONTO;snprintf(screen,sizeof screen,"vazio");focus=1703;gv_activate();
   CHECK(!strcmp(screen,"setup-celular-tv"),"empty-guide phone action opens phone pairing");
@@ -383,34 +389,42 @@ int main(void) {
    * O retorno do player preserva a linha de origem. */
   stagingZerar();sTeto=30000;
   {int f=sFonte(LTV_M3U,"gap-grid","Gap grid","");
-   const char *ids[]={"gap-none","gap-late","gap-after","gap-far"};
-   for(int i=0;i<4;i++){
-     GCru c={0};c.id=ids[i];c.nome=ids[i];c.grupo="News";c.epgId=i==1?"xml-late":i==2?"xml-full":i==3?"xml-far":"";
+   const char *ids[]={"gap-none","gap-late","gap-after","gap-far","gap-mixed"};
+   for(int i=0;i<5;i++){
+     GCru c={0};c.id=ids[i];c.nome=ids[i];c.grupo="News";c.epgId=i==1?"xml-late":i==2?"xml-full":i==3?"xml-far":i==4?"xml-mixed":"";
      c.logo=c.desc=c.tvgNome=c.url=c.ua=c.ref="";
      sGrupoInfo(f,c.grupo,1);sCanalAdd(f,&c);sLtvF[f].total++;
    }}
   adotarStaging();estado=G_PRONTO;aberta=1;
-  {time_t agora=time(NULL);char ini[32],fim[32],curi[32],curf[32],nxi[32],nxf[32],fari[32],farf[32],xml[2600];
+  {time_t agora=time(NULL);char ini[32],fim[32],curi[32],curf[32],nxi[32],nxf[32],fari[32],farf[32],p1i[32],p1f[32],p2i[32],p2f[32],mxi[32],mxf[32],xml[3600];
    format_epg_time(agora+3600,ini,sizeof ini);format_epg_time(agora+7200,fim,sizeof fim);
    format_epg_time(agora-600,curi,sizeof curi);format_epg_time(agora+1800,curf,sizeof curf);
    format_epg_time(agora+1800,nxi,sizeof nxi);format_epg_time(agora+3600,nxf,sizeof nxf);
    format_epg_time(agora+4*3600,fari,sizeof fari);format_epg_time(agora+5*3600,farf,sizeof farf);
+   format_epg_time(agora-5400,p1i,sizeof p1i);format_epg_time(agora-3600,p1f,sizeof p1f);
+   format_epg_time(agora-3000,p2i,sizeof p2i);format_epg_time(agora-1800,p2f,sizeof p2f);
+   format_epg_time(agora+1800,mxi,sizeof mxi);format_epg_time(agora+3600,mxf,sizeof mxf);
    snprintf(xml,sizeof xml,
      "<tv><channel id=\"xml-late\"><display-name>Gap Late</display-name></channel>"
      "<channel id=\"xml-full\"><display-name>Gap Full</display-name></channel>"
      "<channel id=\"xml-far\"><display-name>Gap Far</display-name></channel>"
+     "<channel id=\"xml-mixed\"><display-name>Gap Mixed</display-name></channel>"
      "<programme start=\"%s\" stop=\"%s\" channel=\"xml-late\"><title>Late future</title></programme>"
      "<programme start=\"%s\" stop=\"%s\" channel=\"xml-full\"><title>Full current</title></programme>"
      "<programme start=\"%s\" stop=\"%s\" channel=\"xml-full\"><title>Full future</title></programme>"
-     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-far\"><title>Far future</title></programme></tv>",
-     ini,fim,curi,curf,nxi,nxf,fari,farf);
-   assert(epg_xml_processar(xml)==4);
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-far\"><title>Far future</title></programme>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-mixed\"><title>Mixed past one</title></programme>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-mixed\"><title>Mixed past two</title></programme>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-mixed\"><title>Mixed future</title></programme></tv>",
+     ini,fim,curi,curf,nxi,nxf,fari,farf,p1i,p1f,p2i,p2f,mxi,mxf);
+   assert(epg_xml_processar(xml)==7);
    guia_epg_manual_definir("gap-late","","xml-late");
    guia_epg_manual_definir("gap-after","","xml-full");
-   guia_epg_manual_definir("gap-far","","xml-far");}
+   guia_epg_manual_definir("gap-far","","xml-far");
+   guia_epg_manual_definir("gap-mixed","","xml-mixed");}
   snprintf(screen,sizeof screen,"grade");snprintf(gv_pagina,sizeof gv_pagina,"grade");
   gv_grupo[0]=0;gv_fonte[0]=0;gv_off=gv_lin=gv_top=0;gv_zone=0;focus=-1;gv_tfoc=0;gv_snap_force=1;gv_snapshot();
-  CHECK(gv_match==4&&gv_n>=4,"gap fixture publishes four fictional grid channels");
+  CHECK(gv_match==5&&gv_n>=5,"gap fixture publishes five fictional grid channels");
   CHECK(gv_ch[0].np==0&&gv_ch[1].np==1&&gv_ch[1].p[0].ini>time(NULL),"gap fixture has unavailable and delayed guide rows");
   gv_lin=0;gv_zone=0;focus=-1;gv_tfoc=0;
   gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);
@@ -451,6 +465,24 @@ int main(void) {
    gv_event(SDLK_LEFT,0);
    CHECK(gv_side_open&&gv_zone==3,"remote Left at now opens the sidebar");
    gv_side_leave();}
+  /* Lacuna com passado e futuro: ao voltar do futuro, ESQUERDA atravessa a
+   * lacuna para o agora; nao pode parar num programa que ja terminou. */
+  gv_lin=4;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_snap_force=1;gv_snapshot();
+  CHECK(gv_ch[4].np==3&&gv_ch[4].p[1].fim<time(NULL)&&gv_ch[4].p[2].ini>time(NULL),
+    "mixed gap fixture has two ended programmes and a future programme");
+  gv_event(SDLK_RIGHT,0);
+  CHECK(gv_tfoc==gv_ch[4].p[2].ini,"remote Right focuses the programme after a schedule gap");
+  gv_event(SDLK_LEFT,0);
+  CHECK(gv_tfoc==0&&gv_zone==0&&!gv_side_open,"remote Left across a schedule gap returns to now");
+  /* Rever: no programa mais antigo carregado, ESQUERDA abre a biblioteca em
+   * vez de voltar ao programa mais recente e prender a navegacao em ciclo. */
+  snprintf(screen,sizeof screen,"catchup");
+  gv_lin=4;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_side_open=0;gv_snap_force=1;gv_snapshot();
+  gv_event(SDLK_LEFT,0);
+  CHECK(gv_tfoc==gv_ch[4].p[0].ini&&!gv_side_open,"Catch-up Left reaches the oldest loaded programme");
+  gv_event(SDLK_LEFT,0);
+  CHECK(gv_side_open&&gv_zone==3,"Catch-up Left at the oldest loaded programme opens the library");
+  gv_side_leave();snprintf(screen,sizeof screen,"grade");
   /* Quando a programacao so comeca fora da janela visivel, a linha ainda
    * precisa manter um foco visivel; o foco nao pode sumir com a celula. */
   gv_lin=3;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_tmin=0;gv_gfoco.ok=0;gv_snap_force=1;gv_snapshot();

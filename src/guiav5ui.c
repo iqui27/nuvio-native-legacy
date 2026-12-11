@@ -2686,13 +2686,13 @@ static void gv_copia(GVCh *c,int i,const char *id,const char *nome,const char *l
  * guia ja publica tudo em memoria; e refeito por tela aberta, quando a janela
  * muda e a cada 2 s (a grade EPG chega depois da lista). A lista inteira e
  * percorrida: um canal bloqueado no meio nao corta o resto. */
-/* A fonte escolhida pode sair do inventario quando a lista e removida ou
- * substituida. Manter a chave velha filtraria todos os canais e mostraria uma
- * grade vazia; sem correspondente atual, volta para "todas". */
+/* A fonte escolhida pode sair do inventario ou ser desligada. Manter a chave
+ * velha filtraria todos os canais e mostraria uma grade vazia; sem
+ * correspondente ligado, volta para "todas". */
 static void gv_fonte_validar(void){
   if(!gv_fonte[0])return;
   GuiaFonteSaude f;
-  for(int i=0;guia_fonte_saude(i,&f);i++)if(f.chave&&!strcmp(f.chave,gv_fonte))return;
+  for(int i=0;guia_fonte_saude(i,&f);i++)if(f.chave&&!strcmp(f.chave,gv_fonte)&&guia_fonte_ligada(i))return;
   gv_fonte[0]=0;gv_off=gv_lin=gv_top=gd_cart_lin=0;gv_snap_force=1;
 }
 
@@ -4029,8 +4029,9 @@ static int gv_tempo_passo(int dir){
   }else{
     if(!p)return gv_tempo_agora();
     for(int i=c->np-1;i>=0;i--)if(c->p[i].fim<=p->ini){alvo=c->p[i].ini;break;}
-    if(!alvo)return gv_tempo_agora();
+    if(!alvo)return gv_past()?0:gv_tempo_agora();
     if(!gv_past()&&alvo<now&&p->ini<=now)return 0;   /* ao vivo: ESQUERDA vai a lateral */
+    if(!gv_past()&&alvo<now&&p->ini>now)return gv_tempo_agora();
   }
   if(alvo>now+(time_t)ajustes_guia_dias()*86400)return 0;
   gv_tfoc=alvo<=now&&now<alvo+60&&!gv_past()?0:alvo;
