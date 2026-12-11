@@ -288,6 +288,8 @@ void desc_vertudo_invalidar_lista(long id);
 void desc_vertudo_fonte_desde(const ColSource *s, int pagina);
 void desc_vertudo_filtro_desde(const char *base, const char *tipo, const char *catId, const char *genre, int pagina);
 int desc_vertudo_pagina(void);
+// Total bruto informado pelo servidor pessoal para a consulta atual.
+int desc_vertudo_servidor_total(void);
 // Primeira carga independente de uma fileira da Vitrine. Nao altera o
 // carregador de abas acima. `itens` tem 2*limite vagas (limite de 1 a
 // DESC_ITENS_POR_FILEIRA): prefixo canonico em [0,n), reserva nao vista em
