@@ -54,7 +54,7 @@ typedef struct {
   unsigned long quadroUso;
   int ocupado;
   AtlasPosGlifo *glifos;
-  int nGlifos;
+  int nGlifos, atlasLarguraPx, atlasAlturaPx;
   unsigned char corR, corG, corB;
   unsigned char atlasOk;
 } Entrada;
@@ -187,7 +187,7 @@ int txt_c3_atlas_resets = 0;
 
 #define ATLAS_W 1024
 #define ATLAS_H 1024
-#define ATLAS_PAD 1
+#define ATLAS_PAD 2
 #define ATLAS_MAX_PAGINAS 2
 #define ATLAS_GLIFOS_MAX 4096
 #define ATLAS_TEX_TAG (1u << 30)
@@ -204,7 +204,7 @@ typedef struct {
   unsigned char pagina;
   unsigned char ocupado;
   short x, y, w, h;
-  short offX, offY;
+  short offX, offY, recuoY;
   short adv;
   short minx;
   short maxx;
@@ -213,6 +213,7 @@ typedef struct {
 static AtlasPagina atlasPaginas[ATLAS_MAX_PAGINAS];
 static AtlasGlifo atlasGlifos[ATLAS_GLIFOS_MAX];
 static int atlasNGlifos = 0;
+static int atlasResetPendente = 0;
 static unsigned atlasLinhaGen = 0;
 
 static int c3ArqDesligado = 0;
@@ -288,6 +289,7 @@ static void atlasDestruir(void) {
   memset(atlasPaginas, 0, sizeof atlasPaginas);
   memset(atlasGlifos, 0, sizeof atlasGlifos);
   atlasNGlifos = 0;
+  atlasResetPendente = 0;
 }
 
 static void atlasResetar(void) {
@@ -366,6 +368,7 @@ static double msIniQuadro;
 void txt_novo_quadro(void) {
   rastNesteQuadro = 0; quadroTxt++;
   msIniQuadro = txt_ms;
+  if (atlasResetPendente) atlasResetar();
   c3AtualizarArq();
 }
 static unsigned long relogio = 1;
@@ -2157,6 +2160,8 @@ static int cpComplexoAtlas(Uint32 cp) {
   if (cp >= 0x202Au && cp <= 0x202Eu) return 1;
   if (cp >= 0x2066u && cp <= 0x2069u) return 1;
   if (cp >= 0x20D0u && cp <= 0x20FFu) return 1;
+  if (cp >= 0xA960u && cp <= 0xA97Fu) return 1;
+  if (cp >= 0xD7B0u && cp <= 0xD7FFu) return 1;
   if (cp >= 0xFB1Du && cp <= 0xFEFFu) return 1;
   return 0;
 }
@@ -2164,18 +2169,21 @@ static int cpComplexoAtlas(Uint32 cp) {
 static int atlasCriarPagina(int p) {
   if (p < 0 || p >= ATLAS_MAX_PAGINAS) return 0;
   if (atlasPaginas[p].tex) return 1;
-  unsigned char *zeros = (unsigned char *)calloc((size_t)ATLAS_W * (size_t)ATLAS_H, 4);
-  if (!zeros) return 0;
+  size_t n = (size_t)ATLAS_W * ATLAS_H;
+  Uint32 *fundo = malloc(n * sizeof *fundo);
+  if (!fundo) return 0;
+  // Branco transparente, como no SDL_ttf: GL_LINEAR interpola apenas a cobertura.
+  SDL_memset4(fundo, SDL_SwapLE32(UINT32_MAX >> 8), n);
   GLuint t = 0;
   glGenTextures(1, &t);
-  if (!t) { free(zeros); return 0; }
+  if (!t) { free(fundo); return 0; }
   glBindTexture(GL_TEXTURE_2D, t);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ATLAS_W, ATLAS_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, zeros);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ATLAS_W, ATLAS_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, fundo);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  free(zeros);
+  free(fundo);
   gfx_tex_esquecer(0);
   atlasPaginas[p].tex = t;
   atlasPaginas[p].penX = ATLAS_PAD;
@@ -2200,8 +2208,8 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
     *cheio = 1;
     return NULL;
   }
-  int minx = 0, maxx = 0, miny = 0, maxy = 0, adv = 0;
-  if (TTF_GlyphMetrics(fonte, cp, &minx, &maxx, &miny, &maxy, &adv) != 0)
+  int minx = 0, maxx = 0, maxy = 0, adv = 0;
+  if (TTF_GlyphMetrics(fonte, cp, &minx, &maxx, NULL, &maxy, &adv) != 0)
     return NULL;
   SDL_Surface *sf = TTF_RenderGlyph_Blended(fonte, cp, (SDL_Color){255, 255, 255, 255});
   if (!sf) return NULL;
@@ -2229,6 +2237,9 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
   g->adv = (short)adv;
   g->minx = (short)minx;
   g->maxx = (short)maxx;
+  // SDL_ttf desloca o bitmap isolado para baixo quando excede o ascendente.
+  // Tire esse recuo aqui para depois aplicar um unico recuo a toda a linha.
+  g->recuoY = (short)SDL_max(0, maxy - TTF_FontAscent(fonte));
 
   if (x1 < x0 || y1 < y0) {
     SDL_FreeSurface(cv);
@@ -2246,7 +2257,7 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
 
   int pag = -1, px = 0, py = 0;
   for (int p = 0; p < ATLAS_MAX_PAGINAS; p++) {
-    if (!atlasCriarPagina(p)) break;
+    if (!atlasCriarPagina(p)) { SDL_FreeSurface(cv); return NULL; }
     AtlasPagina *pg = &atlasPaginas[p];
     int tx = pg->penX, ty = pg->penY, th = pg->shelfH;
     if (tx + gw + ATLAS_PAD > ATLAS_W) {
@@ -2288,7 +2299,7 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
   g->w = (short)gw;
   g->h = (short)gh;
   g->offX = (short)((minx < 0 ? minx : 0) + x0);
-  g->offY = (short)y0;
+  g->offY = (short)(y0 - g->recuoY);
   g->ocupado = 1;
   atlasNGlifos++;
   return g;
@@ -2311,12 +2322,16 @@ static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s,
   Uint16 cps[ATLAS_MAX_LINHA_CPS];
   int byteEnd[ATLAS_MAX_LINHA_CPS];
   int nCps = 0;
-  for (const unsigned char *p = (const unsigned char *)s; *p;) {
+  const unsigned char *ini = (const unsigned char *)s;
+  for (const unsigned char *p = ini; *p;) {
     int nb = 1;
     Uint32 cp = decodifica(p, &nb);
+    if (nCps >= ATLAS_MAX_LINHA_CPS || cpComplexoAtlas(cp)) return 0;
+    // A Inter usa variantes contextuais em "(Brasil)", "[Brasil]" e "{Brasil}".
+    // Pontuacao isolada pode usar o glifo em cache; anexada precisa da linha moldada.
+    if (cp < 128 && strchr("()[]{}", (int)cp) &&
+        ((p > ini && p[-1] != ' ') || (p[1] && p[1] != ' '))) return 0;
     p += nb;
-    if (nCps >= ATLAS_MAX_LINHA_CPS) return 0;
-    if (cpComplexoAtlas(cp)) return 0;
     if (!TTF_GlyphIsProvided(fonte, (Uint16)cp)) return 0;
     byteEnd[nCps] = (int)(p - (const unsigned char *)s);
     cps[nCps++] = (Uint16)cp;
@@ -2325,82 +2340,101 @@ static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s,
 
   int lineW = 0, lineH = 0;
   if (TTF_SizeUTF8(fonte, s, &lineW, &lineH) != 0 || lineW <= 0 || lineH <= 0) return 0;
-  int fontH = TTF_FontHeight(fonte);
-  if (lineH < fontH) lineH = fontH;
-
   AtlasGlifo *gs[ATLAS_MAX_LINHA_CPS];
-  for (int tentativa = 0; tentativa < 2; tentativa++) {
-    int cheio = 0, ok = 1;
-    for (int i = 0; i < nCps; i++) {
-      gs[i] = atlasObterGlifo(fonte, cps[i], &cheio);
-      if (!gs[i]) { ok = 0; break; }
+  int nVis = 0, recuoY = 0;
+  for (int i = 0; i < nCps; i++) {
+    int cheio = 0;
+    gs[i] = atlasObterGlifo(fonte, cps[i], &cheio);
+    if (!gs[i]) {
+      // As linhas ja devolvidas continuam validas ate txt_novo_quadro().
+      if (cheio) atlasResetPendente = 1;
+      return 0;
     }
-    if (ok) {
-      int nVis = 0;
-      for (int i = 0; i < nCps; i++) if (gs[i]->w > 0 && gs[i]->h > 0) nVis++;
-      AtlasPosGlifo *pos = NULL;
-      if (nVis > 0) {
-        pos = (AtlasPosGlifo *)malloc((size_t)nVis * sizeof *pos);
-        if (!pos) return 0;
-      }
-      int lead = (gs[0]->minx < 0) ? -gs[0]->minx : 0;
-      char pref[1024];
-      int out = 0;
-      for (int i = 0; i < nCps; i++) {
-        if (gs[i]->w > 0 && gs[i]->h > 0) {
-          int gx;
-          if (i == 0) {
-            gx = lead + gs[0]->offX;
-          } else {
-            int wp = lineW;
-            if (i < nCps - 1) {
-              int bl = byteEnd[i];
-              memcpy(pref, s, (size_t)bl);
-              pref[bl] = 0;
-              if (TTF_SizeUTF8(fonte, pref, &wp, NULL) != 0) wp = lineW;
-            }
-            int over = gs[i]->maxx > gs[i]->adv ? (gs[i]->maxx - gs[i]->adv) : 0;
-            gx = wp - over - gs[i]->adv + gs[i]->offX;
-          }
-          AtlasPosGlifo *q = &pos[out++];
-          q->dx = (float)gx / ESC_T;
-          q->dy = (float)(gs[i]->offY) / ESC_T;
-          q->w  = (float)gs[i]->w / ESC_T;
-          q->h  = (float)gs[i]->h / ESC_T;
-          q->u0 = (float)gs[i]->x / (float)ATLAS_W;
-          q->v0 = (float)gs[i]->y / (float)ATLAS_H;
-          q->u1 = (float)(gs[i]->x + gs[i]->w) / (float)ATLAS_W;
-          q->v1 = (float)(gs[i]->y + gs[i]->h) / (float)ATLAS_H;
-          q->pagina = gs[i]->pagina;
-        }
-      }
-      cache[slot].glifos = pos;
-      cache[slot].nGlifos = out;
-      cache[slot].atlasOk = 1;
-      cache[slot].corR = (unsigned char)(r < 0 ? 0 : r > 255 ? 255 : r);
-      cache[slot].corG = (unsigned char)(g < 0 ? 0 : g > 255 ? 255 : g);
-      cache[slot].corB = (unsigned char)(b < 0 ? 0 : b > 255 ? 255 : b);
-      atlasLinhaGen++;
-      cache[slot].linha.tex = (GLuint)(ATLAS_TEX_TAG | ((atlasLinhaGen & 1023u) << 10) | (unsigned)(slot + 1));
-      cache[slot].linha.w = (int)(lineW / ESC_T + 0.5f);
-      cache[slot].linha.h = (int)(lineH / ESC_T + 0.5f);
-      cache[slot].linha.pw = camada ? lineW : 0;
-      cache[slot].linha.ph = camada ? lineH : 0;
-      txt_c3_atlas_linhas++;
-      return 1;
-    }
-    if (cheio && tentativa == 0) { atlasResetar(); continue; }
-    return 0;
+    if (gs[i]->w > 0 && gs[i]->h > 0) nVis++;
+    if (gs[i]->recuoY > recuoY) recuoY = gs[i]->recuoY;
   }
-  return 0;
+  AtlasPosGlifo *pos = nVis > 0 ? malloc((size_t)nVis * sizeof *pos) : NULL;
+  if (nVis > 0 && !pos) return 0;
+
+  int lead = SDL_max(0, -gs[0]->minx);
+  char pref[1024];
+  int out = 0;
+  for (int i = 0; i < nCps; i++) {
+    const AtlasGlifo *glifo = gs[i];
+    if (glifo->w <= 0 || glifo->h <= 0) continue;
+    int gx = lead + glifo->offX;
+    if (i > 0) {
+      int wp = lineW;
+      if (i < nCps - 1) {
+        int bl = byteEnd[i];
+        memcpy(pref, s, (size_t)bl);
+        pref[bl] = 0;
+        if (TTF_SizeUTF8(fonte, pref, &wp, NULL) != 0) wp = lineW;
+      }
+      int over = SDL_max(0, glifo->maxx - glifo->adv);
+      gx = wp - over - glifo->adv + glifo->offX;
+    }
+    int gy = glifo->offY + recuoY;
+    // Meio texel transparente suporta toda a rampa do GL_LINEAR na escala.
+    // Recorte os quads nos limites da superficie de linha do SDL_ttf.
+    float x0 = SDL_max(0.0f, gx - 0.5f);
+    float y0 = SDL_max(0.0f, gy - 0.5f);
+    float x1 = SDL_min((float)lineW, gx + glifo->w + 0.5f);
+    float y1 = SDL_min((float)lineH, gy + glifo->h + 0.5f);
+    if (x1 <= x0 || y1 <= y0) continue;
+    pos[out++] = (AtlasPosGlifo){
+      .dx = x0, .dy = y0, .w = x1 - x0, .h = y1 - y0,
+      .u0 = (glifo->x + x0 - gx) / ATLAS_W,
+      .v0 = (glifo->y + y0 - gy) / ATLAS_H,
+      .u1 = (glifo->x + x1 - gx) / ATLAS_W,
+      .v1 = (glifo->y + y1 - gy) / ATLAS_H,
+      .pagina = glifo->pagina,
+    };
+  }
+  cache[slot].glifos = pos;
+  cache[slot].nGlifos = out;
+  cache[slot].atlasLarguraPx = lineW;
+  cache[slot].atlasAlturaPx = lineH;
+  cache[slot].atlasOk = 1;
+  cache[slot].corR = (unsigned char)(r < 0 ? 0 : r > 255 ? 255 : r);
+  cache[slot].corG = (unsigned char)(g < 0 ? 0 : g > 255 ? 255 : g);
+  cache[slot].corB = (unsigned char)(b < 0 ? 0 : b > 255 ? 255 : b);
+  atlasLinhaGen++;
+  cache[slot].linha.tex = (GLuint)(ATLAS_TEX_TAG | ((atlasLinhaGen & 1023u) << 10) | (unsigned)(slot + 1));
+  cache[slot].linha.w = (int)(lineW / ESC_T + 0.5f);
+  cache[slot].linha.h = (int)(lineH / ESC_T + 0.5f);
+  cache[slot].linha.pw = camada ? lineW : 0;
+  cache[slot].linha.ph = camada ? lineH : 0;
+  txt_c3_atlas_linhas++;
+  return 1;
 }
 
-static void atlasDesenhar(int slot, TxtLinha l, float x0, float y0,
-                          float cr, float cg, float cb, float alpha) {
+typedef struct { float inicio, fim, uv0, uv1; } AtlasFaixa;
+
+// Nas bordas da linha, reproduz o CLAMP_TO_EDGE da textura inteira.
+// O meio texel de borda tem UV constante no centro do primeiro/ultimo pixel.
+static int atlasFaixas(float inicio, float fim, float limite, float uv0, float uv1,
+                       float meioTexel, AtlasFaixa faixas[3]) {
+  int n = 0;
+  if (inicio == 0.0f) {
+    uv0 += meioTexel;
+    faixas[n++] = (AtlasFaixa){0.0f, 0.5f, uv0, uv0};
+    inicio = 0.5f;
+  }
+  float centroFim = fim, uvCentroFim = uv1;
+  if (fim == limite) {
+    centroFim -= 0.5f;
+    uvCentroFim -= meioTexel;
+  }
+  if (centroFim > inicio) faixas[n++] = (AtlasFaixa){inicio, centroFim, uv0, uvCentroFim};
+  if (fim == limite) faixas[n++] = (AtlasFaixa){centroFim, fim, uvCentroFim, uvCentroFim};
+  return n;
+}
+
+static void atlasDesenhar(int slot, GfxRect r, float cr, float cg, float cb, float alpha) {
   Entrada *e = &cache[slot];
   if (e->nGlifos <= 0 || !e->glifos) return;
-  GfxRect bounds = { x0, y0, (float)l.w, (float)l.h };
-  if (camada && l.pw > 0) { bounds.w = (float)l.pw / ESC_T; bounds.h = (float)l.ph / ESC_T; }
+  float sx = r.w / e->atlasLarguraPx, sy = r.h / e->atlasAlturaPx;
   float fr = cr * (e->corR / 255.0f);
   float fg = cg * (e->corG / 255.0f);
   float fb = cb * (e->corB / 255.0f);
@@ -2408,21 +2442,30 @@ static void atlasDesenhar(int slot, TxtLinha l, float x0, float y0,
   for (int p = 0; p < ATLAS_MAX_PAGINAS; p++) {
     if (!atlasPaginas[p].tex) continue;
     int nq = 0;
-    for (int i = 0; i < e->nGlifos && nq < ATLAS_MAX_LINHA_CPS; i++) {
+    for (int i = 0; i < e->nGlifos; i++) {
       const AtlasPosGlifo *g = &e->glifos[i];
       if (g->pagina != (unsigned char)p) continue;
-      quads[nq].x = x0 + g->dx;
-      quads[nq].y = y0 + g->dy;
-      quads[nq].w = g->w;
-      quads[nq].h = g->h;
-      quads[nq].u0 = g->u0;
-      quads[nq].v0 = g->v0;
-      quads[nq].u1 = g->u1;
-      quads[nq].v1 = g->v1;
-      nq++;
+      AtlasFaixa xs[3], ys[3];
+      int nx = atlasFaixas(g->dx, g->dx + g->w, (float)e->atlasLarguraPx,
+                           g->u0, g->u1, 0.5f / ATLAS_W, xs);
+      int ny = atlasFaixas(g->dy, g->dy + g->h, (float)e->atlasAlturaPx,
+                           g->v0, g->v1, 0.5f / ATLAS_H, ys);
+      if (nq + nx * ny > ATLAS_MAX_LINHA_CPS) {
+        gfx_texto_lote(atlasPaginas[p].tex, quads, nq, r, fr, fg, fb, alpha);
+        nq = 0;
+      }
+      for (int y = 0; y < ny; y++) {
+        for (int x = 0; x < nx; x++) {
+          quads[nq++] = (GfxGlifoQuad){
+            .x = r.x + xs[x].inicio * sx, .y = r.y + ys[y].inicio * sy,
+            .w = (xs[x].fim - xs[x].inicio) * sx, .h = (ys[y].fim - ys[y].inicio) * sy,
+            .u0 = xs[x].uv0, .v0 = ys[y].uv0, .u1 = xs[x].uv1, .v1 = ys[y].uv1,
+          };
+        }
+      }
     }
     if (nq > 0)
-      gfx_texto_lote(atlasPaginas[p].tex, quads, nq, bounds, fr, fg, fb, alpha);
+      gfx_texto_lote(atlasPaginas[p].tex, quads, nq, r, fr, fg, fb, alpha);
   }
 }
 // `trk` != NULL: a linha de txt_tracking, letra a letra com *trk entre elas,
@@ -2538,7 +2581,7 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   }
 
   Uint64 t0 = SDL_GetPerformanceCounter();
-  if (!trk && !enfase && !addonVerbatim && c3_opt_ativo() &&
+  if (!trk && !enfase && !addonVerbatim && !atlasResetPendente && c3_opt_ativo() &&
       atlasMontarLinha(slot, estilo, s, r, g, b, familia)) {
     cache[slot].ocupado = 1;
     cache[slot].hash = h;
@@ -3080,17 +3123,16 @@ void txt_desenhar_peso(TxtLinha l, float x, float y, float alpha, float peso) {
   float x0 = encaixa(x);
   float d1 = peso > .05f ? encaixa(x + peso * .5f) - x0 : -1;
   float d2 = peso > .9f ? encaixa(x + peso) - x0 : -1;
+  GfxRect r = {x0, encaixa(y), (float)l.w, (float)l.h};
+  if (camada && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
   if (texEhAtlas(l.tex)) {
     int slot = slotDeAtlasTex(l.tex);
     if (slot < 0) return;
-    float y0 = encaixa(y);
-    atlasDesenhar(slot, l, x0, y0, 1.0f, 1.0f, 1.0f, alpha);
-    if (d1 >= 0) atlasDesenhar(slot, l, x0 + d1, y0, 1.0f, 1.0f, 1.0f, alpha);
-    if (d2 >= 0) atlasDesenhar(slot, l, x0 + d2, y0, 1.0f, 1.0f, 1.0f, alpha);
+    atlasDesenhar(slot, r, 1, 1, 1, alpha);
+    if (d1 >= 0) { r.x = x0 + d1; atlasDesenhar(slot, r, 1, 1, 1, alpha); }
+    if (d2 >= 0) { r.x = x0 + d2; atlasDesenhar(slot, r, 1, 1, 1, alpha); }
     return;
   }
-  GfxRect r = {x0, encaixa(y), (float)l.w, (float)l.h};
-  if (camada && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
   float width = r.w;
   r.w += d2 >= 0 ? d2 : (d1 >= 0 ? d1 : 0);
   gfx_rect(r, l.tex, GFX_TEXTO, 0, -width / r.w,
@@ -3134,9 +3176,14 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb
   extern void estatvivo_teste_texto(GfxRect r);
   if (alpha > 0.5f) estatvivo_teste_texto(r);
 #endif
+  txt_desenhar_rect(l, r, cr, cg, cb, alpha);
+}
+
+void txt_desenhar_rect(TxtLinha l, GfxRect r, float cr, float cg, float cb, float alpha) {
+  if (!l.tex || alpha <= 0.0f || r.w <= 0.0f || r.h <= 0.0f) return;
   if (texEhAtlas(l.tex)) {
     int slot = slotDeAtlasTex(l.tex);
-    if (slot >= 0) atlasDesenhar(slot, l, r.x, r.y, cr, cg, cb, alpha);
+    if (slot >= 0) atlasDesenhar(slot, r, cr, cg, cb, alpha);
     return;
   }
   gfx_rect(r, l.tex, GFX_TEXTO, 0, cr != 1 || cg != 1 || cb != 1, 0, 0.0f, cr, cg, cb, alpha);

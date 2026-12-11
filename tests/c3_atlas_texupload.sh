@@ -2,6 +2,25 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# TxtLinha.tex pode identificar uma linha do atlas. Apenas text.c interpreta
+# esse valor. LgArte, capa de perfil e alvos do GFX tem texturas GL proprias.
+crus="$(find src -type f \( -name '*.c' -o -name '*.h' -o -name '*.inc' -o -name '*.m' -o -name '*.mm' -o -name '*.cpp' -o -name '*.hpp' \) \
+  ! -path src/text.c -exec perl -0777 -ne '
+    while (/\bgfx_rect\s*\([^;]*?((?:\.|->)\s*tex\b)[^;]*?\)\s*;/g) {
+      my ($chamada, $inicio) = ($&, $-[0]);
+      next if $ARGV eq "src/login.c" && $chamada =~ /,\s*fundo(?:Legado|Veus)\.tex\s*,/;
+      next if $ARGV eq "src/perfilsel.c" && $chamada =~ /,\s*k->tex\s*,\s*GFX_CARD\b/;
+      next if $ARGV eq "src/gfx.c" && $chamada =~ /,\s*(?:b->tex\[[01]\]\s*,\s*GFX_BRILHO|m->tex\s*,\s*GFX_MINI)\b/;
+      my $linha = 1 + (substr($_, 0, $inicio) =~ tr/\n//);
+      print "$ARGV:$linha: $chamada\n";
+    }
+  ' {} +)"
+if [ -n "$crus" ]; then
+  printf 'TxtLinha.tex deve ser desenhado por txt_desenhar_rect ou txt_desenhar_*\n%s\n' "$crus" >&2
+  exit 1
+fi
+printf 'ok  auditoria gfx_rect: 0 TxtLinha.tex crus (excecoes: LgArte em login.c; capa em perfilsel.c; alvos Brilho/Mini em gfx.c)\n'
+
 saida="${1:-}"
 if [ -n "$saida" ]; then
   mkdir -p "$saida"

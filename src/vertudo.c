@@ -3812,7 +3812,7 @@ static void cartazGrade(int i, const CatItem *it, float cx, float cy, float w, f
 }
 
 // RANKING: numeral grande no vao a esquerda, o cartaz por cima da ponta dele
-// (o Top 10 da Dinamica, em pagina inteira). Os tres primeiros no acento.
+// (o Top 10 da Dinamica, em pagina inteira). Os tres primeiros tem mais opacidade.
 static void rankingCard(int i, const CatItem *it, float cx, float cy, float w, float h,
                         float ac, Uint32 agora, int sel) {
   char num[8];
@@ -3822,13 +3822,10 @@ static void rankingCard(int i, const CatItem *it, float cx, float cy, float w, f
   if (nu.tex && nu.w > 0) {
     // Cabe no vao (100 px) mais o pedaco que o cartaz cobre; "100" encolhe.
     float vao = 100.0f + 0.22f * w, e = vao / (float)nu.w, nw, nh;
-    float ar, ag, ab;
     if (e > h * 0.86f / (float)nu.h) e = h * 0.86f / (float)nu.h;
     nw = nu.w * e; nh = nu.h * e;
-    if (i < 3) { ajustes_acento(&ar, &ag, &ab); }
-    else { ar = 0.91f; ag = 0.92f; ab = 0.94f; }
-    gfx_rect((GfxRect){ cx + 0.22f * w - nw, cy + h - nh * NV_TOP10_NUM_BASE, nw, nh },
-             nu.tex, GFX_TEXTO, 0, 0, 0, 0.0f, ar, ag, ab, ac * (i < 3 ? 0.95f : 0.62f));
+    txt_desenhar_rect(nu, (GfxRect){ cx + 0.22f * w - nw, cy + h - nh * NV_TOP10_NUM_BASE, nw, nh },
+                      1, 1, 1, ac * (i < 3 ? 0.95f : 0.62f));
   }
   cartaoArte(i, (GfxRect){ cx, cy, w, h }, artePoster(it), ac, agora, sel);
   marcaEstado((GfxRect){ cx, cy, w, h }, it, ac);

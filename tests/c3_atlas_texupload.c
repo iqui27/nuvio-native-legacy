@@ -1,11 +1,13 @@
 #include "ajustes.h"
 #include "gfx.h"
 #include "idioma.h"
+#include "layout.h"
 #include "perftv.h"
 #include "tex_cache.h"
 #include "text.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
+#include <SDL2/SDL_ttf.h>
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -242,7 +244,8 @@ static void desenharCenaTexto(void) {
 }
 
 static void renderizarCenaTextoCompleta(void) {
-  for (int q = 0; q < 16; q++) {
+  // Sob ASan, o orcamento de tempo pode admitir so quatro linhas por quadro.
+  for (int q = 0; q < 32; q++) {
     int pAntes = txt_pendentes;
     desenharCenaTexto();
     if (txt_pendentes == pAntes) return;
@@ -298,6 +301,146 @@ static void desenharCenaGrade(const GLuint *texs, int n) {
   }
 }
 
+static void renderizarCenaGradeCompleta(const GLuint *texs, int n) {
+  for (int q = 0; q < 16; q++) {
+    int pAntes = txt_pendentes;
+    desenharCenaGrade(texs, n);
+    if (txt_pendentes == pAntes) return;
+  }
+  assert(0 && "texto pendente da grade nao estabilizou");
+}
+
+static void desenharCenaMetricas(int atlas) {
+  const TxtEstilo estilos[] = {TXT_G16B, TXT_G22M, TXT_G28B, TXT_ILHA_TITULO, TXT_G52B};
+  const int tamanhos[] = {16, 22, 28, 40, 52};
+  txt_novo_quadro();
+  gfx_novo_quadro();
+  glClearColor(0, 0, 0, 1);
+  glClear(GL_COLOR_BUFFER_BIT);
+  for (int i = 0; i < 5; i++) {
+    int corpo;
+    txt_estilo_medidas(estilos[i], &corpo, NULL);
+    assert(corpo == tamanhos[i]);
+    TxtLinha l = txt_linha_bruta(estilos[i], "( ) [ ] { } | / Ç Ã Õ É Ú Â Ê Ô À Ü ê · — … › j g p q y",
+                                 245, 228, 207, 255);
+    if (l.tex) {
+      assert(glIsTexture(l.tex) == !atlas);
+      txt_desenhar(l, 24, 24 + 164 * i);
+    }
+    l = txt_linha_bruta(estilos[i], "Português (Brasil) [Brasil] {Brasil}", 245, 228, 207, 255);
+    if (l.tex) {
+      assert(glIsTexture(l.tex));
+      txt_desenhar(l, 24, 100 + 164 * i);
+    }
+  }
+}
+
+static void desenharCenaEscalada(int atlas) {
+  const struct { TxtEstilo e; float sx, sy, a, cr, cg, cb; } casos[] = {
+    {TXT_MINI,        13.0f / NV_FT_MINI, 13.0f / NV_FT_MINI, .78f, 1, 1, 1},
+    {TXT_G22M,        .72f, .72f, .91f, 1, 1, 1},
+    {TXT_G28B,        .93f, .93f, 1, .83f, .91f, .97f},
+    {TXT_ILHA_TITULO, 1.37f, 1.37f, .67f, 1, 1, 1},
+    {TXT_G52B,        1.55f, .82f, .85f, .94f, .86f, .74f},
+  };
+  txt_novo_quadro();
+  gfx_novo_quadro();
+  glClearColor(0, 0, 0, 1);
+  glClear(GL_COLOR_BUFFER_BIT);
+  for (int i = 0; i < 5; i++) {
+    TxtLinha l = txt_linha_bruta(casos[i].e, "Agenda · Ação e Ficção", 227, 211, 189, 255);
+    if (!l.tex) continue;
+    assert(glIsTexture(l.tex) == !atlas);
+    GfxRect r = {24.25f, 24.0f + 96 * i, l.w * casos[i].sx, l.h * casos[i].sy};
+    txt_desenhar_rect(l, r, casos[i].cr, casos[i].cg, casos[i].cb, casos[i].a);
+  }
+}
+
+static void renderizarCenaTesteCompleta(void (*desenhar)(int), int atlas) {
+  for (int q = 0; q < 4; q++) {
+    int pAntes = txt_pendentes;
+    desenhar(atlas);
+    if (txt_pendentes == pAntes) return;
+  }
+  assert(0 && "texto pendente da cena de teste nao estabilizou");
+}
+
+static void testarParidade(void (*desenhar)(int), const char *nome, int altura,
+                          int limite, unsigned char *off, unsigned char *on) {
+  setenv("NUVIO_OPT_OFF", "c3", 1);
+  txt_aliviar();
+  renderizarCenaTesteCompleta(desenhar, 0);
+  lerFbo(off);
+  assert(glGetError() == GL_NO_ERROR);
+
+  unsetenv("NUVIO_OPT_OFF");
+  txt_aliviar();
+  renderizarCenaTesteCompleta(desenhar, 1);
+  lerFbo(on);
+  GLenum erro = glGetError();
+  DiffStats d = compararRegiao(off, on, 0, 0, FB_W, altura);
+  printf("[C3-TEXT] %s: mae=%.4f >24=%.5f%% max=%d ativos=%d erro_gl=%u\n",
+         nome, d.mae, d.fracMaior24 * 100.0, d.maxDiff, d.ativos, (unsigned)erro);
+  fflush(stdout);
+  assert(erro == GL_NO_ERROR && d.ativos > 1000 && d.maxDiff <= limite);
+}
+
+static void testarAtlasCheio(unsigned char *antes, unsigned char *depois) {
+  enum { CPS_POR_LINHA = 24 };
+  TTF_Font *cjk = TTF_OpenFont("deploy/app/fonts/DroidSansFallback-Subset.ttf", 52);
+  assert(cjk);
+  txt_aliviar();
+  int resets = txt_c3_atlas_resets;
+  int atlas = txt_c3_atlas_linhas;
+  Uint16 cp = 0x4E00;
+  for (int n = 0; n < 96; n++) {
+    txt_novo_quadro();
+    gfx_novo_quadro();
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    TxtLinha anterior = txt_linha_bruta(TXT_G28B, "Atlas em uso", 255, 255, 255, 255);
+    assert(anterior.tex && !glIsTexture(anterior.tex));
+    txt_desenhar(anterior, 32, 32);
+    lerFbo(antes);
+
+    // Preenche as paginas com glifos CJK grandes e distintos da fonte empacotada.
+    char s[CPS_POR_LINHA * 3 + 1] = {0};
+    for (int i = 0; i < CPS_POR_LINHA; i++, cp++) {
+      while (cp < 0x9FFF && !TTF_GlyphIsProvided(cjk, cp)) cp++;
+      assert(cp < 0x9FFF);
+      s[i * 3] = (char)(0xE0 | (cp >> 12));
+      s[i * 3 + 1] = (char)(0x80 | ((cp >> 6) & 63));
+      s[i * 3 + 2] = (char)(0x80 | (cp & 63));
+    }
+    TxtLinha l = txt_linha_bruta(TXT_G52B, s, 255, 255, 255, 255);
+    assert(l.tex && txt_c3_atlas_resets == resets);
+    if (!glIsTexture(l.tex)) continue;
+
+    assert(txt_c3_atlas_linhas > atlas + 1);
+    TxtLinha fallback = txt_linha_bruta(TXT_G28B, "Fim do quadro", 255, 255, 255, 255);
+    assert(fallback.tex && glIsTexture(fallback.tex));
+    glClear(GL_COLOR_BUFFER_BIT);
+    txt_desenhar(anterior, 32, 32);
+    lerFbo(depois);
+    DiffStats d = compararRegiao(antes, depois, 0, 0, 320, 100);
+    assert(d.ativos > 100 && d.maxDiff == 0);
+    assert(txt_c3_atlas_resets == resets);
+
+    txt_novo_quadro();
+    assert(txt_c3_atlas_resets == resets + 1);
+    TxtLinha nova = txt_linha_bruta(TXT_G28B, "Atlas em uso", 255, 255, 255, 255);
+    assert(nova.tex && !glIsTexture(nova.tex) && nova.tex != anterior.tex);
+    GLenum erro = glGetError();
+    assert(erro == GL_NO_ERROR);
+    printf("[C3-TEXT] atlas cheio: linhas_cjk=%d fallback_no_quadro=2 max=%d "
+           "mae=%.4f >24=%.5f%% pixels=%d resets_no_quadro=0 resets_no_proximo=1 erro_gl=%u\n",
+           n, d.maxDiff, d.mae, d.fracMaior24 * 100.0, d.ativos, (unsigned)erro);
+    TTF_CloseFont(cjk);
+    return;
+  }
+  assert(0 && "atlas nao encheu");
+}
+
 static void testarChaveC3(void) {
   unsetenv("NUVIO_OPT_OFF");
   assert(txt_c3_ativo() == 1);
@@ -315,6 +458,10 @@ static void testarChaveC3(void) {
   assert(txt_c3_ativo() == 1);
   assert(tex_c3_ativo() == 1);
 
+  setenv("NUVIO_OPT_OFF", "c30", 1);
+  assert(txt_c3_ativo() == 1);
+  assert(tex_c3_ativo() == 1);
+
   setenv("NUVIO_OPT_OFF", "c1,c3", 1);
   assert(txt_c3_ativo() == 0);
   assert(tex_c3_ativo() == 0);
@@ -322,7 +469,7 @@ static void testarChaveC3(void) {
   unsetenv("NUVIO_OPT_OFF");
   assert(txt_c3_ativo() == 1);
   assert(tex_c3_ativo() == 1);
-  puts("ok  chave runtime c3 (NUVIO_OPT_OFF=c3/all/c1,c2/unset)");
+  puts("ok  chave runtime c3 (NUVIO_OPT_OFF=c3/all/c1,c2/c30/c1,c3/unset)");
 }
 
 int main(int argc, char **argv) {
@@ -444,9 +591,9 @@ int main(int argc, char **argv) {
          offTexCriadas, offAtlasLinhas, offFallback, offPerfUploads);
   printf("[C3-TEXT] ON : tex_criadas=%d atlas_linhas=%d fallback=%d glifo_uploads=%d perf_uploads=%d\n",
          onTexCriadas, onAtlasLinhas, onFallback, onGlifoUploads, onPerfUploads);
-  printf("[C3-TEXT] DIFF all: mae=%.4f >24=%.5f%% max=%d | PT: mae=%.4f >24=%.5f%% | RTL: mae=%.4f max=%d | INTL: mae=%.4f >24=%.5f%%\n",
+  printf("[C3-TEXT] DIFF all: mae=%.4f >24=%.5f%% max=%d | PT: mae=%.4f >24=%.5f%% max=%d | RTL: mae=%.4f max=%d | INTL: mae=%.4f >24=%.5f%%\n",
          diffAll.mae, diffAll.fracMaior24 * 100.0, diffAll.maxDiff,
-         diffPt.mae, diffPt.fracMaior24 * 100.0,
+         diffPt.mae, diffPt.fracMaior24 * 100.0, diffPt.maxDiff,
          diffRtl.mae, diffRtl.maxDiff,
          diffIntl.mae, diffIntl.fracMaior24 * 100.0);
   fflush(stdout);
@@ -457,11 +604,16 @@ int main(int argc, char **argv) {
   assert(onFallback >= 2);
   assert(onTexCriadas < offTexCriadas / 8);
   assert(diffPt.ativos > 15000);
+  assert(diffPt.maxDiff <= 2);
   assert(diffRtl.ativos > 500);
   assert(diffRtl.maxDiff == 0);
   assert(diffAll.mae < 1.5);
   assert(diffAll.fracMaior24 < 0.015);
   puts("ok  atlas de glifo C3 OFF vs ON (PT-BR, truncamento/elipse, RTL fallback exato, CJK/cirilico/grego)");
+
+  testarParidade(desenharCenaMetricas, "metricas PT 16/22/28/40/52px", 900, 2, bufOff, bufOn);
+  testarParidade(desenharCenaEscalada, "txt_desenhar_rect", 500, 10, bufOff, bufOn);
+  testarAtlasCheio(bufOff, bufOn);
 
   /* --- PART B: tex_cache.c Pool Reuse + Per-Frame Budget + Pressure + Churn --- */
   char postersA[12][512], postersB[12][512], postersBurst[10][512], postersMix[6][512];
@@ -495,7 +647,8 @@ int main(int argc, char **argv) {
   long offPoolHits = tex_c3_pool_hits;
   long offSubUploads = tex_c3_subuploads;
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-  desenharCenaGrade(texsOff, 12);
+  txt_aliviar();
+  renderizarCenaGradeCompleta(texsOff, 12);
   lerFbo(bufOff);
   if (outDir) {
     char p[1024];
@@ -519,13 +672,19 @@ int main(int argc, char **argv) {
   long onPoolHits = tex_c3_pool_hits;
   long onSubUploads = tex_c3_subuploads;
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-  desenharCenaGrade(texsOn, 12);
+  txt_aliviar();
+  renderizarCenaGradeCompleta(texsOn, 12);
   lerFbo(bufOn);
   if (outDir) {
     char p[1024];
     snprintf(p, sizeof p, "%s/c3-on-grade-pt.png", outDir);
     salvarPng(bufOn, p);
   }
+
+  DiffStats diffGrade = compararRegiao(bufOff, bufOn, 0, 0, FB_W, FB_H);
+  printf("[C3-TEXT] grade PT: mae=%.4f >24=%.5f%% max=%d\n",
+         diffGrade.mae, diffGrade.fracMaior24 * 100.0, diffGrade.maxDiff);
+  assert(diffGrade.maxDiff <= 2);
 
   /* Compare poster pixels (skipping text captions below each poster) */
   int maxPosterDiff = 0;

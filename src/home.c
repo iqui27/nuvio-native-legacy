@@ -8109,8 +8109,7 @@ static void desenhaNumeral(int pos, float px, float py, float h, float vao, floa
     { float nw = (float)nu.w * e, nh = (float)nu.h * e;
       float nx = px + nw * NV_TOP10_NUM_SOB - nw;
       float ny = py + h - nh * NV_TOP10_NUM_BASE;
-      gfx_rect((GfxRect){ nx, ny, nw, nh }, nu.tex, GFX_TEXTO, 0, 0, 0, 0.0f,
-               1, 1, 1, alfa * NUM_ALFA); }
+      txt_desenhar_rect(nu, (GfxRect){ nx, ny, nw, nh }, 1, 1, 1, alfa * NUM_ALFA); }
   }
 }
 
