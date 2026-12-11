@@ -7,6 +7,8 @@
 #   bash tools/tpk-testa.sh [quadros]
 set -euo pipefail
 cd "$(dirname "$0")/.." && source tools/ctr.sh
+# Requires the Debian buster armel runtime/compiler (Mesa, EGL, libcurl).
+TPK_SDK_REQUIRE_ARMEL=1
 source tools/tpk/sdk.sh
 tpk_sdk
 RUNTIME_ARCH=
