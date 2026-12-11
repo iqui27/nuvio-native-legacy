@@ -254,6 +254,9 @@ int main(void) {
     DiarioEntrada v7[4];
     assert(diario_por_titulo(0, "tt0007", v7, 4) >= 1);
     assert(v7[0].nota10 == 8);   // a nota anterior sobreviveu ao cancelamento
+    // remanescente 0005: a movida com pendencia anterior na chave de origem e
+    // recusada ANTES do journal — a fusao irreversivel (que faria o cancelamento
+    // apagar a edicao incorporada) nem chega a acontecer.
   }
 
   // 6. Sono PARCIAL nao conta como vez nem como episodio.

@@ -1677,10 +1677,16 @@ static int pendAdicionarSemTrava(int p, const DiarioEntrada *e, long long movida
   }
   for (i = 0; i < n; i++)
     if (pendMesmaChave(&v[i], &x, movidaDe ? movidaDe : x.quando)) {
-      if (movidaDe && v[i].movidaDe) {
-        // A primeira movida ainda depende do journal para ser recuperada.
+      if (movidaDe) {
+        // Qualquer registro na chave de origem — nao so outra movida: a fusao
+        // incorporaria o conteudo dele ao registro da movida, e um cancelamento
+        // posterior da movida (aplicacao recusada) apagaria o registro inteiro,
+        // perdendo edicoes anteriores que so existiam ali. Como a fusao e
+        // irreversivel, a movida espera o journal esvaziar: recusa limpa e
+        // temporaria — nada duravel muda; a pessoa pode tentar de novo em
+        // instantes, quando o replay/sync esvaziar o registro pendente.
         free(v);
-        return -1;
+        return 0;
       }
       if (!x.seg) x.seg = v[i].seg;
       if (!x.durSeg) x.durSeg = v[i].durSeg;
