@@ -109,6 +109,7 @@ float detail_shot_palco_respirar(void);
 float detail_shot_numeros_fim(void);
 int detail_shot_aba_vazia(void);
 // O instantaneo do More (id + tipo da obra e o T/E apresentado); 0 sem ele.
+int detail_shot_nota_ep(int col, int *fonte);
 int  detail_shot_mais_snap(char *id, size_t n, char *tipo, size_t nt, int *t, int *e);
 // A etiqueta que o circular de assistido do hero mostra AGORA (ja traduzida).
 void detail_shot_etiqueta_assistido(char *dst, size_t n);

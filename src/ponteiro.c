@@ -161,6 +161,10 @@ void ponteiro_teste_cursor_sistema(SDL_bool (*fn)(SDL_bool)) { cursorSistema = f
 
 // Costura de teste, so leitura, INTENCIONAL no release: nenhum codigo de src/ a chama (so tests/menuep.c, ponteiro_telas.c).
 int ponteiro_teste_lista(const PonteiroAlvo **v) { if (v) *v = lista[pronto]; return nLista[pronto]; }
+// Costura de teste, so leitura: o indice que o hit-test acha em (x,y) real,
+// para a sonda de hover diagnosticar alvo sobreposto.
+int ponteiro_teste_hit(float x, float y) { return ponteiro_achar(lista[pronto], nLista[pronto], x, y); }
+
 
 float ponteiro_x(void) { return px; }
 float ponteiro_y(void) { return py; }

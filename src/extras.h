@@ -142,6 +142,8 @@ int  extras_n_eps(int t);
 int  extras_ep_numero(int t, int i);
 // Nota do episodio em DECIMOS (72 = 7.2); 0 = sem nota.
 int  extras_ep_nota(int t, int i);
+int  extras_ep_nota_trakt(int t, int i);
+int  extras_ep_nota_tmdb(int t, int i);
 
 // COLECAO (franquia) do filme, para a aba que o web chama pelo nome dela.
 // Vem de /movie/<id> -> belongs_to_collection -> /collection/<id>. As partes
@@ -296,6 +298,7 @@ const char *extras_relacionado_poster(int i);
 void extras_shot_titulo(const char *id, const int *numTemps, int nTemp, const char *const *trailers,
                         int nTr, int nVistos, int exibidos);
 void extras_shot_notas_temporada(int temporada, const int *notas, int n);
+void extras_shot_notas_temporada_tmdb(int temporada, const int *notas, int n);
 void extras_shot_ficha(const char *id, const char *ficha);
 void extras_shot_conteudo(const char *id, const char *comentarios, const char *const *miniaturas);
 // Publica, sem rede, os comentarios do episodio T/E (o mesmo feed do fio).

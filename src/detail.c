@@ -3071,10 +3071,16 @@ static float alturaSecao(int r) {
 // as duas estao desligadas. Todo desenho de nota de episodio (cartao, grafico
 // do progresso, resumo) passa por aqui — caminho que le o campo direto mostra
 // nota que a pessoa desligou.
-static int notaEpVisivel(const CatEp *ep) {
+static int notaEpVisivelFonte(const CatEp *ep, int *fonteOut) {
   if (!ep) return 0;
-  if (ep->notaImdb > 0 && ajustes_nota_episodio(EX_IMDB)) return ep->notaImdb;
-  if (ep->nota > 0 && ajustes_nota_episodio(EX_TMDB)) return ep->nota;
+  if (ep->notaImdb > 0 && ajustes_nota_episodio(EX_IMDB)) {
+    if (fonteOut) *fonteOut = EX_IMDB;
+    return ep->notaImdb;
+  }
+  if (ep->nota > 0 && ajustes_nota_episodio(EX_TMDB)) {
+    if (fonteOut) *fonteOut = EX_TMDB;
+    return ep->nota;
+  }
   // A reserva casa a nota do extras PELO NUMERO do episodio. Passar a coluna
   // para notasCatNota interpretava a posicao do catalogo na enumeracao unida
   // (extras primeiro), e uma ordem ou uma lista diferente punha no cartao a
@@ -3089,10 +3095,29 @@ static int notaEpVisivel(const CatEp *ep) {
   // 4e7c4b809).
   if (!ajustes_nota_episodio(EX_IMDB) && !ajustes_nota_episodio(EX_TMDB) &&
       !ajustes_nota_episodio(EX_TRAKT)) return 0;
+  // A reserva guarda as duas cadeias separadas por episodio (Trakt pura +
+  // TMDB). A preferencia escolhe por fonte efetiva: com as duas ligadas manda
+  // a do Trakt (a fusao historica); com so uma ligada mostra a dela — mesmo
+  // quando as duas fontes tem nota para o mesmo episodio — e nenhuma nota de
+  // fonte desligada aparece (revisao da ponta 8c05c2373).
   int et = notasExtraTemp(ep->temporada);
   if (et >= 0) for (int k = 0; k < extras_n_eps(et); k++)
-    if (extras_ep_numero(et, k) == ep->episodio) return extras_ep_nota(et, k);
+    if (extras_ep_numero(et, k) == ep->episodio) {
+      int nt = extras_ep_nota_trakt(et, k), nm = extras_ep_nota_tmdb(et, k);
+      if (nt > 0 && ajustes_nota_episodio(EX_TRAKT)) {
+        if (fonteOut) *fonteOut = EX_TRAKT;
+        return nt;
+      }
+      if (nm > 0 && ajustes_nota_episodio(EX_TMDB)) {
+        if (fonteOut) *fonteOut = EX_TMDB;
+        return nm;
+      }
+      return 0;
+    }
   return 0;
+}
+static int notaEpVisivel(const CatEp *ep) {
+  return notaEpVisivelFonte(ep, NULL);
 }
 static int rolagemNota(int c) {
   return notaEpVisivel(cat_episodio(idx, epAbsoluto(c)));
@@ -3108,7 +3133,12 @@ static int rolagemTemNotasEp(void) {
   if (!ajustes_nota_episodio(EX_IMDB) && !ajustes_nota_episodio(EX_TMDB) &&
       !ajustes_nota_episodio(EX_TRAKT)) return 0;
   int fonte = notasExtraTemp(t);
-  for (int i=0; fonte>=0 && i<extras_n_eps(fonte); i++) if (extras_ep_nota(fonte,i)>0) return 1;
+  // Mesma trava por entrada do notaEpVisivelFonte: so nota de fonte ligada
+  // abre a fileira de Ratings.
+  for (int i=0; fonte>=0 && i<extras_n_eps(fonte); i++) {
+    int nt = extras_ep_nota_trakt(fonte,i), nm = extras_ep_nota_tmdb(fonte,i);
+    if ((nt > 0 && ajustes_nota_episodio(EX_TRAKT)) || (nm > 0 && ajustes_nota_episodio(EX_TMDB))) return 1;
+  }
   return 0;
 }
 
@@ -3973,6 +4003,12 @@ static void maisInstantaneo(int t, int e) {
   }
 }
 #ifdef NV_SHOT_HOOKS
+// Costura de teste, so leitura, INTENCIONAL no release como os demais
+// detail_shot_*: a nota de episodio efetiva na coluna e a fonte dela, para a
+// prova objetiva da preferencia por fonte (revisao da ponta 8c05c2373).
+int detail_shot_nota_ep(int col, int *fonte) {
+  return notaEpVisivelFonte(cat_episodio(idx, epAbsoluto(col)), fonte);
+}
 int detail_shot_mais_snap(char *id, size_t n, char *tipo, size_t nt, int *t, int *e) {
   if (id && n) snprintf(id, n, "%s", maisSnap.tem ? maisSnap.copia.imdb : "");
   if (tipo && nt) snprintf(tipo, nt, "%s", maisSnap.tem ? maisSnap.copia.tipo : "");
@@ -4424,6 +4460,14 @@ void detail_acao_barra(int acao) {
   else if (acao == DETAIL_BARRA_LISTA) pedMarcar = 1;
 }
 
+// VITRINE x PONTEIRO (revisao da ponta 8c05c2373): o deslocamento que mantem
+// o cartao focado dentro da margem direita existe para o controle remoto. Com
+// o foco vindo do ponteiro (hover/toque), mover a fileira desloca o alvo de
+// debaixo do cursor parado — o clique caia no cartao vizinho. vitrinePtrFoco
+// marca a origem do foco na vitrine; vitrineDx congela enquanto a origem for
+// o ponteiro. Qualquer seta do remoto devolve o mando ao controle.
+static int vitrinePtrFoco;
+static float vitrineDx;
 static void detail_evento_(const SDL_Event *e) {
   // OUTRA TECLA COM O OK DESCIDO CANCELA O GESTO: a seta muda o foco (ou o
   // nivel: Baixo do hero vai as fileiras) e a soltura do OK nao pode agir no
@@ -4433,6 +4477,11 @@ static void detail_evento_(const SDL_Event *e) {
   if (okgesto_perdeu_foco(e) ||
       (okDesceEm && e->type == SDL_KEYDOWN && !okgesto_tecla_ok(e->key.keysym.sym)))
     okLimpar();
+  if (e->type == SDL_KEYDOWN) {
+    SDL_Keycode kv = e->key.keysym.sym;
+    if (kv == SDLK_LEFT || kv == SDLK_RIGHT || kv == SDLK_UP || kv == SDLK_DOWN)
+      vitrinePtrFoco = 0;
+  }
   if (musicaui_visivel()) { if (musicaui_aberta()) musicaui_evento(e); return; }
   pediuRelogio = 0;
   int leitorAberto=sinopse_aberta();
@@ -10703,6 +10752,7 @@ static void ponteiroDetalhe(int r, int c) {
   rolagemReacao = -1;
   nivel = 1;
   foco.fileira = r; foco.coluna = c; foco.colunaLembrada[r] = c;
+  vitrinePtrFoco = (r == SEC_ABAS_INFO);
 }
 // Altura da area clicavel de um item da secao; 0 = secao que o ponteiro nao
 // foca por item (desenho unico, lista interna com foco proprio).

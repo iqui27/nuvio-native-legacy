@@ -307,7 +307,12 @@ static int epsBase;
 // "proximo episodio" e da matriz `vistos` ficou velho e o mapa manda.
 static unsigned epsRev;
 static int  nRel;
-static struct { int numero; int nEps; struct { int ep, nota; } eps[EX_EP_MAX]; }
+// nota = Trakt pura; notaTmdb = a do TMDB, que chega depois preenchendo a
+// temporada. Antes o TMDB era fundido DENTRO da nota quando o Trakt nao tinha:
+// a mistura perdia a origem — o cartao rotulava tudo de Trakt e vazava fonte
+// desligada nas preferencias — e impedia mostrar a nota TMDB de um episodio
+// que tambem tinha Trakt (revisao da ponta 8c05c2373).
+static struct { int numero; int nEps; struct { int ep, nota, notaTmdb; } eps[EX_EP_MAX]; }
             temps[EX_TEMP_MAX];
 static int  nTemps;
 static char colNome[80];
@@ -1621,7 +1626,7 @@ static void *buscar(void *arg) {
           if (t3 < nTemps && temps[t3].nEps > 0) {
             completa = 1;
             for (e3 = 0; e3 < temps[t3].nEps; e3++)
-              if (!temps[t3].eps[e3].nota) { completa = 0; break; }
+              if (!temps[t3].eps[e3].nota && !temps[t3].eps[e3].notaTmdb) { completa = 0; break; }
           }
           pthread_mutex_unlock(&trava);
           if (completa) continue; }
@@ -1664,13 +1669,13 @@ static void *buscar(void *arg) {
                 for (k = 0; k < temps[t3].nEps; k++)
                   if (temps[t3].eps[k].ep == eps[e2].ep) break;
                 if (k < temps[t3].nEps) {
-                  // Trakt sem nota (0) recebe a do TMDB; nota de verdade
-                  // fica — a do Trakt reflete a comunidade que o app ja usa.
-                  if (!temps[t3].eps[k].nota)
-                    temps[t3].eps[k].nota = eps[e2].nota;
+                  // A do TMDB fica no campo proprio, mesmo quando o Trakt tem
+                  // nota: quem escolhe a fonte nas preferencias precisa das
+                  // duas para honrar a escolha.
+                  temps[t3].eps[k].notaTmdb = eps[e2].nota;
                 } else if (temps[t3].nEps < EX_EP_MAX) {
                   temps[t3].eps[k].ep = eps[e2].ep;
-                  temps[t3].eps[k].nota = eps[e2].nota;
+                  temps[t3].eps[k].notaTmdb = eps[e2].nota;
                   temps[t3].nEps++;
                 }
               }
@@ -2689,7 +2694,16 @@ int extras_ep_numero(int t, int i) {
   return (t >= 0 && t < nTemps && i >= 0 && i < temps[t].nEps) ? temps[t].eps[i].ep : 0;
 }
 int extras_ep_nota(int t, int i) {
+  // Fusao historica, bit a bit a de antes: a do Trakt manda; a do TMDB cobre
+  // a lacuna. Os graficos e rodapes que sempre leram assim nao mudam.
+  if (!(t >= 0 && t < nTemps && i >= 0 && i < temps[t].nEps)) return 0;
+  return temps[t].eps[i].nota ? temps[t].eps[i].nota : temps[t].eps[i].notaTmdb;
+}
+int extras_ep_nota_trakt(int t, int i) {
   return (t >= 0 && t < nTemps && i >= 0 && i < temps[t].nEps) ? temps[t].eps[i].nota : 0;
+}
+int extras_ep_nota_tmdb(int t, int i) {
+  return (t >= 0 && t < nTemps && i >= 0 && i < temps[t].nEps) ? temps[t].eps[i].notaTmdb : 0;
 }
 
 int extras_n_relacionados(void) { return nRel; }
@@ -2814,6 +2828,18 @@ void extras_shot_notas_temporada(int temporada, const int *notas, int n) {
     for (int e=0; e<temps[t].nEps; e++) {
       temps[t].eps[e].ep = e+1;
       temps[t].eps[e].nota = notas[e];
+    }
+    break;
+  }
+  pthread_mutex_unlock(&trava);
+}
+void extras_shot_notas_temporada_tmdb(int temporada, const int *notas, int n) {
+  pthread_mutex_lock(&trava);
+  for (int t=0; t<nTemps; t++) if (temps[t].numero == temporada) {
+    if (n > temps[t].nEps) temps[t].nEps = n < EX_EP_MAX ? n : EX_EP_MAX;
+    for (int e=0; e<n && e<EX_EP_MAX; e++) {
+      temps[t].eps[e].ep = e+1;
+      temps[t].eps[e].notaTmdb = notas[e];
     }
     break;
   }

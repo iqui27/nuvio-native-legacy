@@ -114,7 +114,8 @@ static void rolagemDesenhaMetaEp(const CatEp *ep, const char *meta,
                                  float x, float y, float maxW, int centro, float a) {
   int temImdb = ep && ep->notaImdb > 0 && ajustes_nota_episodio(EX_IMDB);
   int temTmdb = !temImdb && ep && ep->nota > 0 && ajustes_nota_episodio(EX_TMDB);
-  int notaRes = (!temImdb && !temTmdb) ? notaEpVisivel(ep) : 0;
+  int fonteRes = -1;
+  int notaRes = (!temImdb && !temTmdb) ? notaEpVisivelFonte(ep, &fonteRes) : 0;
   int temTxtNota = temTmdb || notaRes > 0;
   char notaTxt[40] = "", notaSuf[48] = "";
   float notaW = 0.0f;
@@ -122,7 +123,9 @@ static void rolagemDesenhaMetaEp(const CatEp *ep, const char *meta,
   if (temImdb) notaW = badge_imdb_largura(ep->notaImdb);
   else if (temTxtNota) {
     char valor[24]; badge_nota_texto(valor, sizeof valor, temTmdb ? ep->nota : notaRes);
-    snprintf(notaTxt, sizeof notaTxt, "%s %s", temTmdb ? "TMDB" : "Trakt", valor);
+    // O rotulo segue a fonte EFETIVA da reserva: a tabela do extras mistura
+    // Trakt com TMDB, e tudo saia como "Trakt" mesmo quando a nota era TMDB.
+    snprintf(notaTxt, sizeof notaTxt, "%s %s", (temTmdb || fonteRes == EX_TMDB) ? "TMDB" : "Trakt", valor);
     snprintf(notaSuf, sizeof notaSuf, "· %s", notaTxt);
     notaW = txt_largura(est, notaSuf);
   }
@@ -1485,7 +1488,12 @@ static void vitrineCartoes(float a) {
   if (y + 147.0f > NV_TELA_H - 16.0f) y = NV_TELA_H - 147.0f - 16.0f;
   { int cf = nivel && foco.fileira == SEC_ABAS_INFO ? foco.coluna : 0;
     float fim = 96.0f + cf * passo + 226.0f + 110.0f;
-    if (fim > NV_TELA_W) dx = fim - NV_TELA_W; }
+    float alvoDx = fim > NV_TELA_W ? fim - NV_TELA_W : 0.0f;
+    // Foco vindo do ponteiro NAO desloca a fileira: o cartao hoverado esta,
+    // por definicao, sob o cursor — mover a fileira troca o alvo do clique.
+    // Fora da vitrine ou com foco de remoto, o acompanhamento e o de sempre.
+    if (!(nivel && foco.fileira == SEC_ABAS_INFO && vitrinePtrFoco)) vitrineDx = alvoDx;
+    dx = vitrineDx; }
   // S-03 (eMZh8): com o More visivel os cartoes seguem no quadro, mas a ilha
   // e quem recebe o ponteiro — o mesmo portao da barra de chips das Tabs.
   int alvos = !rolagemTransitando() && detmais_visivel() < .003f;

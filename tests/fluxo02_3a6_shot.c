@@ -1005,6 +1005,159 @@ static void revisaoMoreEstilo(void) {
   CONF(ajustes_opcao_em_foco()==ajustes_teste_op_pagina_estilo(),"BUG_0001: Ajustes abre com o foco em Page style");
 }
 
+
+// ===========================================================================
+// REVISAO DA PONTA 8c05c2373 — preferencia de fonte das notas de episodio
+// (0001) e hover da vitrine a 130% (0002). Os CONFs codificam o comportamento
+// corrigido; na arvore sem o remendo eles falham com os valores crus impressos.
+// ===========================================================================
+
+static void catalogoSemNotasDiretas(void) {
+  CatEp eps[17]={0};
+  for (int i=0;i<10;i++) { eps[i].temporada=1; eps[i].episodio=i+1; }
+  for (int i=0;i<7;i++) { eps[i+10].temporada=2; eps[i+10].episodio=i+1; }
+  cat_definir_episodios(0,eps,17);
+}
+
+static void notaEpModo(int modo) {
+  char s[260];
+  snprintf(s,sizeof s,"idioma %d\nnotaEpisodio %d\n",IDIOMA_EN,modo);
+  assert(dados_gravar_leve("ajustes.txt",s));
+  ajustes_dir(dir);
+}
+
+static void reservasNotaEp(const int *trakt,const int *tmdb) {
+  if (trakt) extras_shot_notas_temporada(2,trakt,7);
+  if (tmdb) extras_shot_notas_temporada_tmdb(2,tmdb,7);
+  assentar();
+}
+
+static int colNotaEp(int c,int *fonte) { return detail_shot_nota_ep(c,fonte); }
+
+static void revisaoFonteNotaEp(void) {
+  const int trakt7[]={81,84,79,86,88,82,91};
+  const int tmdb7[]={71,74,69,76,78,72,77};
+  // A) reserva so-Trakt com preferencia so-TMDB: nada pode vazar.
+  notaEpModo(2);
+  detail_fechar_seco(); abrir(0);
+  catalogoSemNotasDiretas();
+  reservasNotaEp(trakt7,NULL);
+  int vazou=0;
+  for (int c=0;c<7;c++) { int f=-2,v=colNotaEp(c,&f);
+    printf("    [0001] reserva-Trakt modo-TMDB col %d nota=%d fonte=%d\n",c,v,f);
+    if (v>0) vazou++; }
+  CONF(!vazou,"0001: reserva Trakt invisivel na preferencia so-TMDB");
+  // B) reserva so-TMDB na mesma preferencia: aparece com fonte efetiva TMDB.
+  detail_fechar_seco(); abrir(0);
+  catalogoSemNotasDiretas();
+  reservasNotaEp(NULL,tmdb7);
+  int vis=0, fonteOk=1;
+  for (int c=0;c<7;c++) { int f=-2,v=colNotaEp(c,&f);
+    printf("    [0001] reserva-TMDB modo-TMDB col %d nota=%d fonte=%d\n",c,v,f);
+    if (v>0) { vis++; if (f!=EX_TMDB) fonteOk=0; } }
+  CONF(vis==7,"0001: reserva TMDB visivel nas 7 colunas na preferencia so-TMDB");
+  CONF(fonteOk,"0001: fonte efetiva TMDB reportada como TMDB");
+  // C) as DUAS fontes tem nota para o mesmo episodio e so TMDB esta ligada:
+  // mostra a nota TMDB (71..), nao a Trakt (81..) e nem some com a nota.
+  detail_fechar_seco(); abrir(0);
+  catalogoSemNotasDiretas();
+  reservasNotaEp(trakt7,tmdb7);
+  int certas=0;
+  for (int c=0;c<7;c++) { int f=-2,v=colNotaEp(c,&f);
+    printf("    [0001] duas-fontes modo-TMDB col %d nota=%d fonte=%d (esperada %d)\n",c,v,f,tmdb7[c]);
+    if (v==tmdb7[c] && f==EX_TMDB) certas++; }
+  CONF(certas==7,"0001: duas fontes no mesmo episodio, so-TMDB ligada: mostra a nota TMDB");
+  // D) controle do caminho de sempre: modo seguir-titulo com Trakt ligada, a
+  // reserva Trakt continua mandando — a trava nao mata o caso da 4e7c4b809.
+  notaEpModo(0);
+  detail_fechar_seco(); abrir(0);
+  catalogoSemNotasDiretas();
+  reservasNotaEp(trakt7,tmdb7);
+  int traktWin=0;
+  for (int c=0;c<7;c++) { int f=-2,v=colNotaEp(c,&f);
+    printf("    [0001] duas-fontes seguir-titulo col %d nota=%d fonte=%d (esperada %d)\n",c,v,f,trakt7[c]);
+    if (v==trakt7[c] && f==EX_TRAKT) traktWin++; }
+  CONF(traktWin==7,"0001: seguir-titulo preserva a precedencia Trakt da fusao historica");
+  // Repoe o ambiente para os proximos blocos da suite.
+  notaEpModo(0);
+  detail_fechar_seco(); abrir(0);
+  assentar();
+}
+
+static void injetarMotion(float x,float y) {
+  SDL_Event e={0};
+  e.type=SDL_MOUSEMOTION; e.motion.x=(int)(x+.5f); e.motion.y=(int)(y+.5f);
+  e.motion.which=0; e.motion.timestamp=SDL_GetTicks();
+  despachar(&e);
+}
+static void hoverMouse(float x,float y) {
+  // Depois de teclas o cursor escondido exige 350 ms e 32+ px de deslocamento
+  // do ponto de retomada (filtro de tremor): varre de longe ate o alvo, como
+  // uma mao de verdade, e entao fica parada sobre ele.
+  float x0=x-140.0f; if (x0<8) x0=8;
+  for (int i=0;i<50;i++) {
+    float t=(float)i/49.0f;
+    injetarMotion(x0+(x-x0)*t,y);
+    quadro(1.f/60); SDL_Delay(9);
+  }
+  for (int i=0;i<40;i++) { quadro(1.f/60); SDL_Delay(8); }
+  assentar();
+}
+static void clicarMouse(float x,float y) {
+  SDL_Event e={0};
+  e.type=SDL_MOUSEBUTTONDOWN; e.button.button=SDL_BUTTON_LEFT;
+  e.button.x=(int)(x+.5f); e.button.y=(int)(y+.5f);
+  e.button.which=0; e.button.timestamp=SDL_GetTicks();
+  despachar(&e); quadros(2);
+  memset(&e,0,sizeof e);
+  e.type=SDL_MOUSEBUTTONUP; e.button.button=SDL_BUTTON_LEFT;
+  e.button.x=(int)(x+.5f); e.button.y=(int)(y+.5f);
+  e.button.which=0; e.button.timestamp=SDL_GetTicks();
+  despachar(&e);
+  for (int i=0;i<24;i++) { quadro(1.f/60); SDL_Delay(8); }
+  assentar();
+}
+
+// 0002: a 130%, hover no cartao Quotes (5) nao desloca a fileira; o clique
+// ativa exatamente o cartao sob o ponteiro — o mesmo destino do OK no chip
+// pelo controle remoto (controle), jamais o vizinho Music.
+static void revisaoHoverCliqueVitrine(void) {
+  reabrirEstiloEscala(3,5);
+  mover(SDLK_DOWN,1); mover(SDLK_ESCAPE,1);
+  medir("Episodes","0002: barra da vitrine a 130%");
+  const PonteiroAlvo *a5=alvoCartao(147.0f*1.3f,5);
+  CONF(a5!=NULL,"0002: cartao Quotes registrado parcialmente a 130%");
+  if (!a5) return;
+  float x0=a5->x, mx=a5->x+a5->w*.5f, my=a5->y+a5->h*.5f;
+  if (mx>1900) mx=1900;
+  hoverMouse(mx,my);
+  char f[256]; detail_shot_foco(f,sizeof f);
+  printf("    [0002] pos-hover foco=<%s>\n",f);
+  const PonteiroAlvo *b5=alvoCartao(147.0f*1.3f,5);
+  printf("    [0002] cartao5 x: antes=%.1f depois=%.1f\n",x0,b5?b5->x:-1.f);
+  CONF(strstr(f,"Quotes")!=NULL,"0002: hover foca o cartao Quotes");
+  CONF(b5 && fabsf(b5->x-x0)<1.5f,"0002: a fileira nao se move sob o ponteiro parado");
+  int hit=ponteiro_teste_hit(mx,my);
+  const PonteiroAlvo *alv; int nn=ponteiro_teste_lista(&alv);
+  CONF(hit>=0 && hit<nn && alv[hit].b==5 && alv[hit].focar && !alv[hit].ativar,
+       "0002: o hit-test no ponto do clique resolve o proprio cartao Quotes");
+  clicarMouse(mx,my);
+  char fClick[256]; detail_shot_foco(fClick,sizeof fClick);
+  printf("    [0002] pos-clique foco=<%s> musicaui=%d\n",fClick,musicaui_aberta());
+  CONF(!musicaui_aberta(),"0002: o clique NAO cai no cartao vizinho Music");
+  // Controle: o mesmo destino pelo remoto — descer ate a barra, 5x Direita, OK.
+  reabrirEstiloEscala(3,5);
+  mover(SDLK_DOWN,1); mover(SDLK_ESCAPE,1);
+  mover(SDLK_RIGHT,5);
+  medir("Quotes","0002: controle remoto alcanca o chip Quotes");
+  mover(SDLK_RETURN,1);
+  char fRemoto[256]; detail_shot_foco(fRemoto,sizeof fRemoto);
+  printf("    [0002] clique=<%s> remoto=<%s>\n",fClick,fRemoto);
+  CONF(!strcmp(fClick,fRemoto),"0002: ativacao por clique tem o mesmo destino do controle remoto");
+  mover(SDLK_ESCAPE,1); mover(SDLK_ESCAPE,1);
+  reabrirEstiloEscala(3,2);
+}
+
 static void revisaoPr1028(void) {
   anim_politica_reduzida=0;
   revisaoUtil();
@@ -1015,6 +1168,8 @@ static void revisaoPr1028(void) {
   revisaoBackAbaVazia(3,6);
   revisaoVitrineMore();
   revisaoMoreEstilo();
+  revisaoFonteNotaEp();
+  revisaoHoverCliqueVitrine();
 }
 
 int main(int argc,char **argv) {
