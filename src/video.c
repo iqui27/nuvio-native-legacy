@@ -730,7 +730,17 @@ static SDL_Rect escDst(int x, int y, int w, int h) {
 static int       fonX = -1, fonY, fonW, fonH, dstX = -1, dstY, dstW, dstH;
 // Caracteristicas do fluxo, tiradas do evento videoInfo da assinatura do uMS.
 // O ACB precisa delas para descrever o video ao pipeline de exibicao.
-static int       vidW = 1920, vidH = 1080, vidTaxa = 30;
+static _Atomic int vidW = 1920, vidH = 1080;
+static int       vidTaxa = 30;
+static _Atomic int viuVideo;
+static void dimensoesInvalidar(void) {
+  // Zera as dimensoes ANTES de apagar o sinal antigo: mesmo quem ainda
+  // enxergar decoder=1 da sessao que esta morrendo le dimensoes invalidas e
+  // cai na janela simples, nunca num recorte do quadro anterior.
+  vidW = 0;
+  vidH = 0;
+  viuVideo = 0;
+}
 // Tamanho do quadro usado na ultima SDL_webOSSetExportedWindow (#158). Quando o
 // videoInfo chega depois com outro tamanho, a janela e reaplicada com ele.
 static int       expSrcW, expSrcH;
@@ -750,7 +760,7 @@ static int       vidAtmos, vidDV;
 // Estado do recuo de Dolby Vision (ver o bloco em video_tocar). Declarados
 // AQUI e nao junto da funcao porque o parser do videoInfo, bem acima, marca
 // viuVideo — e no C a ordem de declaracao manda.
-static int       dvNaCarga, dvRecuado, viuVideo;
+static int       dvNaCarga, dvRecuado;
 // A pessoa pediu SEM HDR nesta sessao (ver video_forcar_sdr). Fica ligado ate a
 // proxima fonte: se ela pediu porque a tela estava preta, uma recuperacao
 // automatica nao pode devolver o Dolby Vision e a tela preta junto.
@@ -1598,12 +1608,15 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       }
       publicarHdrObservado(minhaSessao, formato);
     }
-    viuVideo = 1;   // fecha o prazo do recuo de DV
     vidInfo.fps = js_num(p, NULL, "frameRate", 0);
     vidInfo.kbps = (int)(js_num(p, NULL, "bitRate", 0) / 1000);
     double v;
     v = numeroDe(p, "\"width\":");      if (v > 0) vidW = (int)v;
     v = numeroDe(p, "\"height\":");     if (v > 0) vidH = (int)v;
+    // As duas dimensoes atomicas ficam gravadas ANTES do sinal. Quem observar
+    // decoder=1 enxerga o par desta sessao; nunca a metade/publicacao antiga
+    // que podia calcular crop com o quadro da midia anterior.
+    viuVideo = 1;   // fecha o prazo do recuo de DV
     // O quadro real chegou diferente do que a janela exportada recebeu como
     // origem (#158): reaplica, sem recorte de fonte (esse tem caminho proprio).
     if (expWin[0] && fonX < 0 && expSrcW > 0 && (vidW != expSrcW || vidH != expSrcH))
@@ -3779,7 +3792,7 @@ static int tocarInterno(const char *url, int comDV) {
   if (!ligado && !video_iniciar()) return 0;
   pararSessao();
   minhaSessao = __atomic_add_fetch(&sessao, 1, __ATOMIC_ACQ_REL);
-  viuVideo = 0;
+  dimensoesInvalidar();
   // O retangulo aplicado e da SESSAO: sem zerar, uma sessao nova que calcule o
   // mesmo rect cairia no "ja e esse" e nunca chegaria a mandar nada ao plano.
   // (semUms NAO zera: se esta TV nao entende o recorte de fonte, nao passa a
@@ -3968,6 +3981,7 @@ static void pararSessao(void) {
   /* Invalidate native callbacks before closing the DTS worker. A closing
    * pipeline must not queue an error for the replacement source. */
   __atomic_add_fetch(&sessao, 1, __ATOMIC_ACQ_REL);
+  dimensoesInvalidar();
   bufferandoFim();
   dtsRefillMs = 0;
   dtsRefillEm = 0;
@@ -4511,6 +4525,7 @@ static void bombearDts(void) {
            st.info.audio_codec, st.info.channels, st.info.audio_stream);
     fflush(stdout);
     durSeg = st.info.duration_ns / 1e9;
+    if (loaded) viuVideo = 0;
     vidW = st.info.width; vidH = st.info.height;
     vidTaxa = st.info.fps_den ? st.info.fps_num / st.info.fps_den : 30;
     vuiPrim = st.info.color_primaries; vuiTrans = st.info.color_transfer;
@@ -4520,7 +4535,6 @@ static void bombearDts(void) {
      * already reported: paused after a seek, videoInfo only comes back on
      * play, and the Dolby Vision badge used to vanish until then. */
     if (initial) { snprintf(vidHdr, sizeof vidHdr, "%s", "none"); vidAtmos = 0; }
-    if (loaded) viuVideo = 0;
     nAudio = nLeg = 0;
     const DtsTrack *sourceAudio = NULL;
     for (i = 0; i < st.info.n_tracks; i++) {
@@ -4771,9 +4785,9 @@ static void seekAgora(double segundos) {
 // "tipo=0x100" logo depois do erro nos registros 4000 e 4012 (LG C4).
 // `src` e o quadro que o decoder entrega, como no guia de midia do webosbrew
 // e no ss4s: {0, 0, largura, altura}. Quem recorta a fonte e o
-// video_janela_fonte. Antes do videoInfo vidW/vidH ainda sao os da midia
-// anterior (ou 1920x1080); quando ele chega com outro tamanho, a janela e
-// reaplicada (ver o bloco do videoInfo).
+// video_janela_fonte. Antes do videoInfo o par publicado e zero (nunca o da
+// midia anterior); quando ele chega com outro tamanho, a janela e reaplicada
+// (ver o bloco do videoInfo).
 static void expJanelaAplicar(void) {
   SDL_Rect src, dst;
   if (!expWin[0] || !sdlExpJanela || janW < 1 || janH < 1) return;

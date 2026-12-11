@@ -152,13 +152,13 @@ static int fake_state(long h,int app,int play,long *task) { assert(h==acb && app
 static int fake_window(long h,long x,long y,long w,long height,int full,long *task) {
   (void)x;(void)y;(void)full;assert(h==acb && w && height && task);windows++;return 1;
 }
-static int custom_windows;
+static int custom_windows, custom_falha;
 static long cw_sx,cw_sy,cw_sw,cw_sh,cw_dx,cw_dy,cw_dw,cw_dh;
 static int fake_window_custom(long h,long sx,long sy,long sw,long sh,
                               long dx,long dy,long dw,long dh,int full,long *task) {
   (void)full;assert(h==acb && sw && sh && dw && dh && task);
   cw_sx=sx;cw_sy=sy;cw_sw=sw;cw_sh=sh;cw_dx=dx;cw_dy=dy;cw_dw=dw;cw_dh=dh;
-  custom_windows++;return 1;
+  custom_windows++;return !custom_falha;
 }
 static int fake_connect(long h,int sink,long *task) { assert(h==acb && !sink && task);connects++;return 1; }
 static int fake_data(long h,const char *data,long *task) { assert(h==acb && data && task);return 1; }
@@ -464,6 +464,34 @@ int main(void) {
   video_janela(0,139,1920,803);
   assert(windows==1 && custom_windows==1 && fonX<0 && dstX<0);
   assert(janX==0 && janY==139 && janW==1920 && janH==803);
+
+  /* #701 review race: a new playback session invalidates the dimensions of
+   * the previous decoder. Even if a reader still sees the old decoder flag in
+   * flight, width/height are invalid and cannot be mistaken for the old frame. */
+  vidW=3840;vidH=1606;viuVideo=1;
+  assert(video_largura()==3840 && video_altura()==1606 && video_decoder_anunciou());
+  dimensoesInvalidar();
+  assert(video_largura()==0 && video_altura()==0 && !video_decoder_anunciou());
+  /* The next normal videoInfo publishes the complete new pair before opening
+   * the decoder flag consumed by the player. */
+  eventoPayload("{\"videoInfo\":{\"width\":3840,\"height\":1606,\"hdrType\":\"none\"}}",sessao);
+  assert(video_decoder_anunciou() && video_largura()==3840 && video_altura()==1606);
+  /* A metadata-only videoInfo does not resurrect dimensions from the previous
+   * title: without both current dimensions the player stays on simple window. */
+  dimensoesInvalidar();
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"HDR10\"}}",sessao);
+  assert(video_decoder_anunciou() && video_largura()==0 && video_altura()==0);
+
+  /* If the backend rejects the crop, this session stops retrying crop: the
+   * first failure falls back to a simple window and later crop requests do not
+   * reach AcbAPI_setCustomDisplayWindow again. */
+  fonX=-1;dstX=-1;janX=janY=janW=janH=0;semUms=0;
+  windows=custom_windows=0;custom_falha=1;
+  video_janela_fonte(0,0,1920,1080,0,139,1920,803);
+  assert(custom_windows==1 && windows==1 && semUms==1);
+  custom_falha=0;
+  video_janela_fonte(0,0,960,540,0,139,1920,803);
+  assert(custom_windows==1 && semUms==1);
   acbJanelaCustom=NULL;acb=0;ligado=0;midia[0]=0;
 
   puts("webOS ACB dispatch snapshot, stale generations, deferred VIDEO/MSE transitions, overrides and failed-init retry, early webOS 6 exported-window events and replacement pipeline tests passed");
