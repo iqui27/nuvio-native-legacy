@@ -342,7 +342,7 @@ int trakt_enfeitar_lote(CatItem *s, int n) {
 static long long relogioProg(void) { return 1000000; }
 
 static void conferir(const char *rotulo, const char *const *esperado, int n) {
-  CatItem lote[CONT_MAX];
+  static CatItem lote[CONT_MAX];
   int k, nc = montarContinuar(lote, CONT_MAX);
   if (nc != n) { fprintf(stderr, "%s: %d itens, esperado %d\n", rotulo, nc, n); exit(1); }
   for (k = 0; k < n; k++)
@@ -373,7 +373,7 @@ int main(void) {
     puts("ok  separar: mesma ordem, futuros publicados para a home"); }
 
   // Fileira curta: os futuros e que ficam de fora do corte.
-  { CatItem lote[CONT_MAX];
+  { static CatItem lote[CONT_MAX];
     int nc = montarContinuar(lote, 4);
     assert(nc == 4 && !strcmp(lote[3].imdb, "ttA:1:3"));
     assert(cwo_e_futuro("ttA:1:3") && !cwo_e_futuro("ttB:2:1"));
@@ -406,7 +406,7 @@ int main(void) {
     naoExibidosTeste = 1;
 
     // Sugestao mais recente sem prova nao elimina S1E4 pausado.
-    { CatItem lote[CONT_MAX];
+    { static CatItem lote[CONT_MAX];
       int nc;
       modoTeste = CWO_PADRAO;
       nc = montarContinuar(lote, CONT_MAX);
@@ -416,7 +416,7 @@ int main(void) {
       puts("ok  brothers padrao: S1E4 pausado fica; com teto 40 cabem os 9 remotos"); }
 
     // Separar futuros tambem preserva os 12 pausados.
-    { CatItem lote[CONT_MAX];
+    { static CatItem lote[CONT_MAX];
       int nc;
       modoTeste = CWO_SEPARAR;
       nc = montarContinuar(lote, CONT_MAX);
@@ -432,7 +432,7 @@ int main(void) {
       puts("ok  brothers streaming: S1E4 preservado"); }
 
     // showUnairedNextUp desligado: o pausado de Brothers continua.
-    { CatItem lote[CONT_MAX];
+    { static CatItem lote[CONT_MAX];
       int nc;
       naoExibidosTeste = 0;
       modoTeste = CWO_SEPARAR;
@@ -443,7 +443,7 @@ int main(void) {
       puts("ok  brothers nao exibidos desligado: S1E6 fora (mesma obra)"); }
 
     // Sugestao sem data tambem nao vence progresso sem prova.
-    { CatItem lote[CONT_MAX];
+    { static CatItem lote[CONT_MAX];
       int nc;
       naoExibidosTeste = 1;
       modoTeste = CWO_SEPARAR;
@@ -474,7 +474,7 @@ int main(void) {
   // #151: TRAKT SEM RESPOSTA NAO ESVAZIA A FILEIRA. Com a fonte so no Trakt a
   // lista nova sai vazia; o que estava publicado fica. Com o Trakt de volta e
   // de verdade vazio, a fileira esvazia (o guarda e so para "nao sei").
-  { CatItem lote[CONT_MAX], velho[3];
+  { static CatItem lote[CONT_MAX], velho[3];
     int nc, k;
     memset(velho, 0, sizeof velho);
     for (k = 0; k < 3; k++) {
@@ -502,7 +502,7 @@ int main(void) {
       { "ttP:1:3", 0, 40, 700000, 0 },
       { "ttQ:2:1", 0, 30, 690000, 0 },
     };
-    CatItem lote[CONT_MAX];
+    static CatItem lote[CONT_MAX];
     ProgRegistro r;
     int nc;
     memset(&r, 0, sizeof r);
@@ -528,7 +528,7 @@ int main(void) {
 
   // PERCENTUAL ASSISTIDO: 92% conta como assistido com o padrao (90) e como em
   // andamento com 95.
-  { CatItem lote[CONT_MAX];
+  { static CatItem lote[CONT_MAX];
     ProgRegistro r;
     int nc, k, achou;
     memset(&r, 0, sizeof r);
@@ -549,7 +549,7 @@ int main(void) {
   // #199: SO A CONTA, SEM TRAKT NEM SIMKL. As 12 pausadas da conta (Brothers
   // S1E4 e tt7000001..11) continuam no disco; os vistos da conta semeiam o "a
   // seguir". Com 12 pausados, nenhuma sugestao pode tomar o lugar deles.
-  { CatItem lote[CONT_MAX];
+  { static CatItem lote[CONT_MAX];
     int nc, k;
     fonteTeste = 1;               // AJ_CWF_CONTA
     traktAtivoTeste = 0;
@@ -639,7 +639,7 @@ int main(void) {
     contaBaseMs = 0;
     contaSementesTeste = 0;
     fonteTeste = 0; }
-  { CatItem lote[CONT_MAX];
+  { static CatItem lote[CONT_MAX];
     int nc, count;
     nTabela = 0; modoTeste = CWO_PADRAO;
     memset(&srvCw, 0, sizeof srvCw);
@@ -665,7 +665,7 @@ int main(void) {
 
   // #205: teto nativo 40 — lista de 30 itens de progresso entrega 30 cards.
   { static Falso CHEIA[30];
-    CatItem lote[CONT_MAX];
+    static CatItem lote[CONT_MAX];
     int k, nc;
     for (k = 0; k < 30; k++) {
       snprintf(CHEIA[k].id, sizeof CHEIA[k].id, "tt90%02d", k);

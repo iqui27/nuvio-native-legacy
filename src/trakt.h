@@ -177,7 +177,9 @@ int  trakt_scrobble_alvo(int evento, const TraktScrobbleAlvo *alvo, double posSe
 int  trakt_lista(const char *qual, CatItem *saida, int max);
 // A MESMA LEITURA, mas o vetor cresce por realloc (devolve em *saida, liberar
 // com free). Evita reservar TRAKT_LISTA_MAX * sizeof(CatItem) (16 KB cada) de
-// antemao. Pagina a watchlist; para no teto.
+// antemao. Pagina a watchlist; para no teto. Falhas HTTP ou de transporte
+// retornam um valor negativo.
+enum { TRAKT_LISTA_FALHA_REDE = -1, TRAKT_LISTA_FALHA_HTTP = -2 };
 int  trakt_lista_cresc(const char *qual, CatItem **saida, int max);
 // Teto de itens POR LISTA (watchlist, colecao), filmes + series.
 #define TRAKT_LISTA_MAX 400

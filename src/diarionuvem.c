@@ -933,7 +933,9 @@ void diarionuvem_mostrar_pergunta(void) {
   IlhaAvisoEx a;
   memset(&m, 0, sizeof m);
   memset(&a, 0, sizeof a);
-  snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Diário"));
+  m.kicker[0] = 0; // Fluxo 07 D-12 (E2GrNp): ilha sem kicker em caixa alta
+  m.cabecalho = 2;
+  m.prazoMs = 15000u;
   snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Guardar seu diário na sua conta?"));
   snprintf(m.texto, sizeof m.texto, "%s",
            i18n("Para não perder ao trocar de TV. Só você vê. Dá para desligar em Ajustes, e desligar apaga a cópia da conta."));

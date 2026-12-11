@@ -243,6 +243,10 @@ int jf_legenda_id(const char *corpo, size_t n, char *id, size_t tam);
 // Blocking, on subtitle worker. Only a registered playback URL can select credentials.
 int jellyfin_legendas(const char *url, Legenda *out, int max, char *id, size_t tam);
 int emby_legendas(const char *url, Legenda *out, int max, char *id, size_t tam);
+// Lightweight mutex-only check: 1 if `url` belongs to an active playback session
+// of a connected server (no network or disk I/O).
+int jellyfin_eh_sessao_url(const char *url);
+int emby_eh_sessao_url(const char *url);
 int jf_perfil_dispositivo(JfBackend b, char *json, size_t tam);
 // Token in player URLs: "ApiKey=" for Jellyfin 10.8+ and 12.x (12.0 refuses
 // the legacy "api_key=" in the query), "api_key=" for Emby and Jellyfin <10.8.

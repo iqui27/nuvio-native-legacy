@@ -428,6 +428,7 @@ static SDL_Keycode codigoDaTecla(const char *nome) {
   // "guia" abre o Guia de TV de qualquer lugar (F10, roteado em app.c). Ver la
   // por que uma porta direta vale mais que navegar ate ele por setas.
   if (!strcmp(nome, "guia"))  return SDLK_F10;
+  if (!strcmp(nome, "menu"))  return SDLK_MENU;
   // "ch+" / "ch-": o zapping (PageUp/PageDown sao o CH+/CH- de teclado).
   if (!strcmp(nome, "ch+"))   return SDLK_PAGEUP;
   if (!strcmp(nome, "ch-"))   return SDLK_PAGEDOWN;
@@ -628,6 +629,9 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
     if (!strcmp(linha, "minhanoite")) { app_minha_noite(0); continue; }
     if (dp && !strcmp(linha, "minhanoite:oferta")) { app_minha_noite(1); continue; }
     if (!strcmp(linha, "sessao:abrir")) { app_abrir_sessao_sala(); continue; }
+#ifdef NV_SHOT_HOOKS
+    if (!strcmp(linha, "sessao:pronta")) { app_shot_sessao_pronta(); continue; }
+#endif
     // "ime:abrir", "ime:voz", "ime:fechar": teclado do sistema direto
     // (entrada_texto.h), para medir na TV sem depender da tela que o liga.
     if (dp && !strncmp(linha, "ime:", 4)) {

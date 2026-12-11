@@ -1535,9 +1535,14 @@ static void tvDesenhar(void) {
       float sy = cy - seta.h * 0.5f - 2.0f;
       txt_desenhar_alpha(sombra, sx + 1.0f, sy + 2.0f, ap * 0.35f);
       txt_desenhar_alpha(seta, sx, sy, ap * 0.90f);
-      { GfxRect c = { P.x + 7.0f, cy - TV_PIL_CIRC * 0.5f, TV_PIL_CIRC, TV_PIL_CIRC };
-        gfx_cor(c, 0.5f, 1.0f, 1.0f, 1.0f, 0.22f * ap);
-        icone(destino, c.x + TV_PIL_CIRC * 0.5f, cy, 24.0f, 0.97f, 0.97f, 0.98f, ap); }
+      { float icx = P.x + 7.0f + TV_PIL_CIRC * 0.5f;
+        if (destino == MENU_BIBLIOTECA)
+          iconeTraco(destino, icx, cy, 24.0f, 0.97f, 0.97f, 0.98f, ap);
+        else {
+          GfxRect c = { P.x + 7.0f, cy - TV_PIL_CIRC * 0.5f, TV_PIL_CIRC, TV_PIL_CIRC };
+          gfx_cor(c, 0.5f, 1.0f, 1.0f, 1.0f, 0.22f * ap);
+          icone(destino, icx, cy, 24.0f, 0.97f, 0.97f, 0.98f, ap);
+        } }
       { TxtLinha l = txt_linha(TXT_BODY, tvRotulo(destino), 245, 245, 248, 255);
         txt_desenhar_alpha(l, P.x + 7.0f + TV_PIL_CIRC + 14.0f, cy - l.h * 0.5f, ap); }
     } }

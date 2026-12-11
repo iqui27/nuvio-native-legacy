@@ -132,6 +132,9 @@ void lst_minhas_teste(const char *json);   // teste: injeta o JSON de /users/me/
 
 int  lst_carregando(void);
 int  lst_n(void);
+int  lst_n_fonte(LstFonte fonte);
+int  lst_n_servidor(int provider);
+int  lst_n_fixadas(void);
 const LstLista *lst_lista(int i);
 // Espelha uma descricao confirmada pelo Trakt nas tabelas em memoria.
 void lst_descricao_atualizar(long traktId, const char *descricao);
