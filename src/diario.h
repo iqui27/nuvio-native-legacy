@@ -126,8 +126,18 @@ typedef struct {
   // Confere o vinculo com os cabecalhos congelados no proprio despacho.
   // Retorna 1 se criou o trabalho. Chamado sob trava; sem concluir na pilha.
   int (*enviar)(int destino, int perfil, const char *id, char tipo, int t, int e,
-                int nota, unsigned long long rev, const char *hexDono, const char *vinculo);
+                int nota, unsigned long long rev, const char *hexDono, const char *vinculo,
+                int conferirRemota);
 } DiarioProvedores;
+// Confirma so esta ocorrencia, valor e destino. Revalida o dono e a
+// impressao do vinculo mostrado antes de gravar a intencao de entrega.
+// 1: gravou, 2: ja confirmada ou em andamento, 0: recusada.
+int diario_provedor_confirmar(int destino, int perfil, unsigned dono,
+                              const DiarioEntrada *nota, const char *vinculo);
+// O preflight de uma entrega explicita pode demorar. Revalida a intencao
+// depois da leitura remota, antes do POST, sem segurar a trava durante I/O.
+int diario_provedor_envio_atual(int destino, int perfil, unsigned long long rev,
+                                const char *hexDono, const char *vinculo);
 void diario_provedores_registrar(const DiarioProvedores *cb);
 // Conclusao de um envio: limpa o bit do destino SOMENTE na pendencia cuja
 // revisao e exatamente a da edicao concluida (perfil/dono originais vinculam

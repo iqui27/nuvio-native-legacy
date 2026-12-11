@@ -7836,6 +7836,7 @@
   T("Para começar, pelo que você já viu", "Για αρχή — από όσα έχεις δει"),
   T("Para desempatar", "Για ισοπαλίες"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "Για πληκτρολόγηση μένει το πληκτρολόγιο του Nuvio: της Samsung ανοίγει μόνο από αυτό το κουμπί."),
+  T("Para enviar novas notas, reconecte em Ajustes", "Συνδεθείτε ξανά στις Ρυθμίσεις για να στέλνετε νέες βαθμολογίες"),
   T("Para esta hora", "Για αυτή την ώρα"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "Για αυτές τις πηγές, επιλέξτε P2P σε αυτήν την τηλεόραση ή μια υπηρεσία συνδεδεμένη με Nuvio."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "Για αυτόν τον διακομιστή και το προφίλ. Ισχύει στην επόμενη αναζήτηση πηγών."),

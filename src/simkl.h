@@ -165,8 +165,9 @@ int simkl_lista_estado(void);
 // POST /sync/ratings (1 a 10), num fio. 0 sem vinculo ou imdb/nota invalidos.
 int simkl_avaliar(const char *imdb, const char *tipo, int nota);
 int simkl_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil, unsigned long long rev,
-                      const char *hexDono, const char *vinculo);
+                      const char *hexDono, const char *vinculo, int conferirRemota);
 int simkl_nota_vinculo(int perfil, char *out);
+int simkl_nota_conta(int perfil, const char *vinculo, char *out, size_t tam);
 
 // DELETE /sync/playback/<id> do item da fileira, num fio. `imdb` e a chave
 // composta da fileira ("tt:S:E" ou "tt"). 0 quando nao ha id conhecido — o

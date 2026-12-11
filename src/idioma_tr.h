@@ -7836,6 +7836,7 @@
   T("Para começar, pelo que você já viu", "Başlangıç için — izlediklerine göre"),
   T("Para desempatar", "Eşitlikte karar için"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "Yazmak için Nuvio klavyesi kalır: Samsung klavyesi yalnızca bu düğmeyle açılır."),
+  T("Para enviar novas notas, reconecte em Ajustes", "Yeni puanları göndermek için Ayarlar'dan yeniden bağlan"),
   T("Para esta hora", "Bu saat için"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "Bu kaynaklar için bu TV'de P2P'yi veya Nuvio bağlantılı bir hizmeti seçin."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "Bu sunucu ve profil için. Sonraki kaynak aramasında uygulanır."),

@@ -133,6 +133,23 @@ PROVBOOT_DIR="$RUN" "$out" 2
 sem_post 'sync/ratings'
 echo "cenario 10 (credenciais legadas ativas sem epoca, nenhum POST): OK"
 
+# Atualização de quem já usa os serviços. Mesmo bearer antes e depois do
+# novo PIN/código. Só a nova nota, confirmada após o pareamento, pode sair.
+RUN=$(mktemp -d)
+mkdir "$RUN/dados"
+CAP="$RUN/dados/captura.txt"
+printf 'tok-ficticio\tclient-ficticio\trf-ficticio\t0\t0\t0\n' > "$RUN/dados/trakt-p1.txt"
+printf 'tok-simkl-ficticio\n' > "$RUN/dados/simkl-p1.txt"
+PROVBOOT_DIR="$RUN" "$out" nota-legada
+sem_post 'sync/ratings'
+PROVBOOT_DIR="$RUN" "$out" nota-reautorizada
+test "$(grep -c 'api.trakt.tv/sync/ratings' "$CAP")" = 1
+test "$(grep -c 'api.simkl.com/sync/ratings' "$CAP")" = 1
+test "$(grep -c '"rating":8' "$CAP")" = 2
+if grep -q '"rating":7' "$CAP"; then exit 1; fi
+rm -rf "$RUN"
+echo "upgrade (somente a nota nova confirmada depois do pareamento envia): OK"
+
 seed_refresh() {
   RUN="${TMPDIR:-/tmp}/provboot-$1"
   rm -rf "$RUN"; mkdir -p "$RUN/dados"
@@ -213,5 +230,50 @@ sem_post 'api.trakt.tv'
 PROVBOOT_DIR="$RUN" "$out" 2
 sem_post 'api.trakt.tv'
 echo "cenario 15 (novo pareamento depois do refresh, sem replay da autorização anterior): OK"
+
+seed_recuperacao() {
+  RUN=$(mktemp -d)
+  mkdir "$RUN/dados"
+  CAP="$RUN/dados/captura.txt"
+  printf 'tok-ficticio\tclient-ficticio\trf-ficticio\t0\t0\t0\n' > "$RUN/dados/trakt-p1.txt"
+  printf 'tok-simkl-ficticio\n' > "$RUN/dados/simkl-p1.txt"
+  PROVBOOT_DIR="$RUN" "$out" recuperacao-local
+  sem_post 'sync/ratings'
+}
+confirmar() {
+  env PROVBOOT_DIR="$RUN" PROVBOOT_RECUPERACAO=1 "$@" "$out" recuperacao-confirmar
+}
+
+seed_recuperacao
+printf '7' > "$RUN/dados/simkl-remota"
+printf '5' > "$RUN/dados/trakt-remota"
+confirmar PROVBOOT_RECONECTAR=1 PROVBOOT_PERDER_RESPOSTA=1
+test "$(grep -c 'api.trakt.tv/sync/ratings' "$CAP")" = 1
+sem_post 'api.simkl.com/sync/ratings'
+confirmar
+confirmar PROVBOOT_RECIBO=1
+test "$(grep -c 'api.trakt.tv/sync/ratings' "$CAP")" = 1
+sem_post 'api.simkl.com/sync/ratings'
+sem_post 'tt6602'
+rm -rf "$RUN"
+echo "confirmacao individual (Simkl ja tinha a nota, Trakt perdeu resposta, reinicio e cliques sem POST duplicado): OK"
+
+seed_recuperacao
+confirmar PROVBOOT_RECONECTAR=1
+confirmar PROVBOOT_RECIBO=1
+test "$(grep -c 'api.trakt.tv/sync/ratings' "$CAP")" = 1
+test "$(grep -c 'api.simkl.com/sync/ratings' "$CAP")" = 1
+sem_post 'tt6602'
+rm -rf "$RUN"
+echo "confirmacao individual (um POST por destino confirmado, outra nota fica local): OK"
+
+for bloqueio in PROVBOOT_LEITURA_INVALIDA=1 'PROVBOOT_PAUSAR_LEITURA=1' \
+    'PROVBOOT_PAUSAR_LEITURA=1 PROVBOOT_REVOGAR_NA_LEITURA=1'; do
+  seed_recuperacao
+  confirmar PROVBOOT_RECONECTAR=1 $bloqueio
+  sem_post 'sync/ratings'
+  rm -rf "$RUN"
+  echo "confirmacao individual ($bloqueio impede POST): OK"
+done
 
 echo "tests/provboot: OK"

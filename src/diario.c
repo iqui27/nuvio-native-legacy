@@ -1101,7 +1101,11 @@ static void lerDel(int p, Loja *L) {
 #define J_EXATA   0x2000u
 #define J_ENTREGAR 0x1000u
 #define J_RESTAURA 0x0800u
-#define J_MASCARA (J_EDICAO | J_MOVIDA | J_EXATA | J_ENTREGAR | J_RESTAURA)
+// Confirmacao explicita por destino. Depois da conclusao, mantem o recibo
+// da mesma nota/vinculo sem voltar a despachar (provPend fica limpo).
+#define J_CONFIRMACAO (3u << 9)
+#define J_CONFIRMA(dest) (1u << (9 + (dest)))
+#define J_MASCARA (J_EDICAO | J_MOVIDA | J_EXATA | J_ENTREGAR | J_RESTAURA | J_CONFIRMACAO)
 
 static int pendLido[NPERFIS];      // o arquivo do journal ja foi inspecionado
 static int pendN[NPERFIS];         // entradas pendentes conhecidas
@@ -1283,8 +1287,10 @@ static int revogPurgarSemTrava(int p, int destino, unsigned long long marca) {
   pendLido[p] = 1;
   pendN[p] = n;
   for (i = 0; i < n; i++)
-    if ((v[i].provPend & (1u << destino)) && v[i].revEd && v[i].revEd <= marca) {
+    if (((v[i].provPend & (1u << destino)) || (v[i].flags & J_CONFIRMA(destino))) &&
+        v[i].revEd && v[i].revEd <= marca) {
       v[i].provPend &= ~(1u << destino);
+      v[i].flags &= ~J_CONFIRMA(destino);
       mudou = 1;
     }
   if (mudou && !pendGravarArquivo(p, v, n)) { free(v); return 0; }
@@ -1360,7 +1366,8 @@ static void provDispararSemTrava(int p, const DiarioEntrada *e) {
     EnvioNota *item = malloc(sizeof *item);
     if (!item) continue;
     if (!provCb.enviar(dest, p, e->id, e->tipo, e->temporada, e->episodio,
-                       e->nota10, e->revEd, donoArquivoHex, e->provVinculo[dest])) {
+                       e->nota10, e->revEd, donoArquivoHex, e->provVinculo[dest],
+                       (e->flags & J_CONFIRMA(dest)) != 0)) {
       free(item);
       continue;
     }
@@ -1476,9 +1483,10 @@ static int pendLerArquivoDono(int p, DiarioEntrada **out, const char *hexArq, co
       if (!diario_ler_linha(s, &v[n])) { free(b); free(v); return -1; }
       v[n].movidaDe = movidaDe;
       v[n].revEd = rev;
+      unsigned comVinculo = prov | ((v[n].flags & J_CONFIRMACAO) >> 9);
       unsigned validados = 0;
       for (int dest = 0; dest < DIARIO_PROV_N && vinc; dest++) {
-        if (!(prov & (1u << dest))) continue;
+        if (!(comVinculo & (1u << dest))) continue;
         char *prox = strchr(vinc + 1, '\t');
         size_t tamVinc = prox ? (size_t)(prox - vinc) : strlen(vinc);
         if (tamVinc != 3 + DIARIO_PROV_VINCULO_TAM - 1 ||
@@ -1490,7 +1498,8 @@ static int pendLerArquivoDono(int p, DiarioEntrada **out, const char *hexArq, co
         validados |= 1u << dest;
         vinc = prox;
       }
-      if (!vinc && validados == prov) v[n].provPend = validados;
+      if (!vinc && rev && validados == comVinculo) v[n].provPend = prov;
+      else v[n].flags &= ~J_CONFIRMACAO;
     }
     n++;
     s = nl + 1;
@@ -1542,7 +1551,7 @@ static int pendGravarArquivoDono(int p, const DiarioEntrada *v, int n, const cha
       if (v[i].revEd)
         k += (size_t)snprintf(b + k, cap - k, "\tR%llu\tP%u", v[i].revEd, v[i].provPend);
       for (int dest = 0; dest < DIARIO_PROV_N; dest++)
-        if (v[i].provPend & (1u << dest))
+        if ((v[i].provPend & (1u << dest)) || (v[i].flags & J_CONFIRMA(dest)))
           k += (size_t)snprintf(b + k, cap - k, "\tV%d%s", dest, v[i].provVinculo[dest]);
       b[k++] = '\n';
       b[k] = 0;
@@ -1627,8 +1636,9 @@ static int pendAdicionarSemTrava(int p, const DiarioEntrada *e, long long movida
       if (!substituiNota && x.nota10 == v[i].nota10) {
         x.revEd = v[i].revEd;
         x.provPend = v[i].provPend;
+        x.flags |= v[i].flags & J_CONFIRMACAO;
         memcpy(x.provVinculo, v[i].provVinculo, sizeof x.provVinculo);
-      }
+      } else x.flags &= ~J_CONFIRMACAO;
       v[i] = x;
       break;
     }
@@ -1834,7 +1844,7 @@ static void pendLimparPersistidasSemTrava(int p) {
     }
     // A copia local ja foi confirmada. Manter so a entrega impede que a
     // espera pelo provedor reaplique tags/flags antigas em outro replay.
-    if (x.provPend && L->ent[k].nota == x.nota10) {
+    if ((x.provPend || (x.flags & J_CONFIRMACAO)) && L->ent[k].nota == x.nota10) {
       if (!(v[i].flags & J_ENTREGAR)) mudouAlguma = 1;
       v[i].flags = (v[i].flags & ~(J_MOVIDA | J_RESTAURA)) | J_ENTREGAR;
       v[i].movidaDe = 0;
@@ -2554,6 +2564,99 @@ int diario_definir_nota(int perfil, const char *id, int t, int e, long long q, i
 int diario_definir_nota_local(int perfil, const char *id, int t, int e, long long q, int nota10) {
   if (nota10 < 0 || nota10 > 10) return 0;
   return mexer(perfil, id, t, e, q, M_NOTA_LOCAL, (unsigned)nota10, 0, 0, 0);
+}
+
+int diario_provedor_confirmar(int destino, int perfil, unsigned dono,
+                              const DiarioEntrada *nota, const char *vinculo) {
+  DiarioEntrada *v = NULL, ed;
+  int p = perfilReal(perfil), ok = 0;
+  char atual[DIARIO_PROV_VINCULO_TAM];
+  unsigned long long marca;
+  if (destino < 0 || destino >= DIARIO_PROV_N || !nota || !nota->nota10 ||
+      !vinculo || !*vinculo) return 0;
+  unsigned bit = 1u << destino;
+  pthread_mutex_lock(&trava);
+  if (!donoValido || dono != donoGeracao || !provRegistrado ||
+      !provCb.vinculo || !provCb.aplicavel || !provCb.enviar || (revogIncerta & bit) ||
+      !provCb.vinculo(destino, p, atual) || strcmp(vinculo, atual) ||
+      !revogMarcaLer(p, destino, &marca)) goto fim;
+  Loja *L = carregar(p);
+  int k = acharEntExata(L, nota->id, nota->temporada, nota->episodio, nota->quando);
+  if (L->dedupePend || k < 0 || fonteBloqueada(L, &L->ent[k]) ||
+      L->ent[k].nota != nota->nota10 ||
+      acharDel(L, nota->id, nota->temporada, nota->episodio, nota->quando) >= 0) goto fim;
+  paraPublica(L, &L->ent[k], &ed);
+  if (ed.tipo != nota->tipo ||
+      !provCb.aplicavel(destino, ed.tipo, ed.temporada, ed.episodio, ed.nota10)) goto fim;
+  int n = pendRuim[p] ? -1 : pendLerArquivo(p, &v);
+  if (n < 0) { pendRuim[p] = 1; goto fim; }
+  int i = 0;
+  while (i < n && !pendMesmaChave(&v[i], &ed, ed.quando)) i++;
+  if (i < n) {
+    if (v[i].nota10 != ed.nota10) goto fim;
+    ed = v[i];  // Mantem a edicao local e qualquer entrega do outro destino.
+    if (ed.revEd > marca && !strcmp(ed.provVinculo[destino], vinculo) &&
+        ((ed.flags & J_CONFIRMA(destino)) || (ed.provPend & bit))) {
+      ok = 2;
+      goto fim;  // Ja confirmada ou em andamento para este vinculo.
+    }
+  } else {
+    DiarioEntrada *nv = realloc(v, sizeof(*v) * (size_t)(n + 1));
+    if (!nv) goto fim;
+    v = nv;
+    n++;
+    ed.flags |= J_EDICAO | J_EXATA | J_ENTREGAR;
+  }
+  if (ed.revEd <= marca || (ed.provPend & bit)) {
+    // Uma troca de revisao nao pode roubar a conclusao do outro destino.
+    if (ed.provPend & ~bit) goto fim;
+    ed.revEd = revEdicaoProxima(p);
+    if (ed.revEd <= marca) goto fim;
+  }
+  ed.flags |= J_EDICAO | J_EXATA | J_CONFIRMA(destino);
+  ed.provPend |= bit;
+  memcpy(ed.provVinculo[destino], atual, sizeof atual);
+  v[i] = ed;
+  if (!pendGravarArquivo(p, v, n)) goto fim;
+  pendLido[p] = 1;
+  pendN[p] = n;
+  pendDepois[p] = agora() + DIARIO_PEND_RETRY_S;
+  // Este acionamento trata so o destino explicitamente escolhido.
+  ed.provPend = bit;
+  provDispararSemTrava(p, &ed);
+  ok = 1;
+fim:
+  free(v);
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
+int diario_provedor_envio_atual(int destino, int perfil, unsigned long long rev,
+                                const char *hexDono, const char *vinculo) {
+  int p = perfilReal(perfil), ok = 0;
+  unsigned long long marca;
+  DiarioEntrada *v = NULL;
+  if (destino < 0 || destino >= DIARIO_PROV_N || !rev || !hexDono || !vinculo) return 0;
+  unsigned bit = 1u << destino;
+  pthread_mutex_lock(&trava);
+  if (donoValido && !strcmp(hexDono, donoArquivoHex) && !(revogIncerta & bit) &&
+      revogMarcaLer(p, destino, &marca) && rev > marca && !pendRuim[p]) {
+    int n = pendLerArquivo(p, &v);
+    Loja *L = &lojas[p];
+    for (int i = 0; i < n; i++) {
+      const DiarioEntrada *x = &v[i];
+      if (x->revEd != rev || !(x->provPend & bit) ||
+          strcmp(x->provVinculo[destino], vinculo)) continue;
+      int k = acharEntExata(L, x->id, x->temporada, x->episodio, x->quando);
+      ok = L->carregado && k >= 0 && !fonteBloqueada(L, &L->ent[k]) &&
+           L->ent[k].nota == x->nota10 &&
+           acharDel(L, x->id, x->temporada, x->episodio, x->quando) < 0;
+      break;
+    }
+  }
+  free(v);
+  pthread_mutex_unlock(&trava);
+  return ok;
 }
 int diario_definir_flags(int perfil, const char *id, int t, int e, long long q,
                          unsigned ligar, unsigned desligar) {

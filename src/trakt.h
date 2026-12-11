@@ -208,8 +208,10 @@ int trakt_ler_filmes_vistos(const char *corpo);
 // bloqueia; 0 quando o Trakt esta desligado ou o id nao e IMDb.
 int trakt_avaliar(const char *imdb, const char *tipo, int nota);
 int trakt_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil, unsigned long long rev,
-                      const char *hexDono, const char *vinculo);
+                      const char *hexDono, const char *vinculo, int conferirRemota);
 int trakt_nota_vinculo(int perfil, char *out);
+// Consulta bloqueante da identidade da mesma autorizacao mostrada na ficha.
+int trakt_nota_conta(int perfil, const char *vinculo, char *out, size_t tam);
 // Pure payload builder: title or series IMDb:season:episode; zero removes.
 int trakt_nota_corpo(char *dst, size_t tam, const char *imdb, const char *tipo, int nota);
 #endif

@@ -7836,6 +7836,7 @@
   T("Para começar, pelo que você já viu", "Za začetek — po tem, kar si videl"),
   T("Para desempatar", "Za razrešitev izenačenja"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "Za tipkanje ostane tipkovnica Nuvio: tipkovnica Samsung se odpre samo s tem gumbom."),
+  T("Para enviar novas notas, reconecte em Ajustes", "Za pošiljanje novih ocen se znova povežite v nastavitvah"),
   T("Para esta hora", "Za to uro"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "Za te vire izberite P2P na tem televizorju ali storitev, povezano z Nuvio."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "Za ta strežnik in profil. Velja od naslednjega iskanja virov."),

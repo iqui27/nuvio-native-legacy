@@ -7836,6 +7836,7 @@
   T("Para começar, pelo que você já viu", "За начало — според гледаното"),
   T("Para desempatar", "При равенство"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "За писане остава клавиатурата на Nuvio: тази на Samsung се отваря само с този бутон."),
+  T("Para enviar novas notas, reconecte em Ajustes", "Свържете се отново от настройките, за да изпращате нови оценки"),
   T("Para esta hora", "За този час"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "За тези източници изберете P2P на този телевизор или услуга, свързана с Nuvio."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "За този сървър и профил. Важи от следващото търсене на източници."),

@@ -7835,6 +7835,7 @@
   { "Para começar, pelo que você já viu", "To start, from what you've seen" },
   { "Para desempatar", "To break ties" },
   { "Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "Typing still uses the Nuvio keyboard: the Samsung one only opens from this button." },
+  { "Para enviar novas notas, reconecte em Ajustes", "Reconnect in Settings to send new ratings" },
   { "Para esta hora", "For right now" },
   { "Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "For these sources, choose P2P on this TV or a service connected to Nuvio." },
   { "Para este servidor e perfil. Vale na próxima busca de fontes.", "For this server and profile. Applies to the next source search." },

@@ -20,13 +20,14 @@ static int provAplicavel(int destino, char tipo, int t, int e, int nota) {
   return 0;
 }
 static int provEnviar(int destino, int perfil, const char *id, char tipo, int t, int e,
-                      int nota, unsigned long long rev, const char *hexDono, const char *vinculo) {
+                      int nota, unsigned long long rev, const char *hexDono, const char *vinculo,
+                      int conferirRemota) {
   char idNota[64];
   const char *midia = tipo == DIARIO_FILME ? "movie" : "series";
   if (tipo == DIARIO_SERIE && e > 0) snprintf(idNota, sizeof idNota, "%s:%d:%d", id, t, e);
   else snprintf(idNota, sizeof idNota, "%s", id);
-  if (destino == 0) return trakt_avaliar_rev(idNota, midia, nota, perfil, rev, hexDono, vinculo);
-  if (destino == 1) return simkl_avaliar_rev(id, midia, nota, perfil, rev, hexDono, vinculo);
+  if (destino == 0) return trakt_avaliar_rev(idNota, midia, nota, perfil, rev, hexDono, vinculo, conferirRemota);
+  if (destino == 1) return simkl_avaliar_rev(id, midia, nota, perfil, rev, hexDono, vinculo, conferirRemota);
   return 0;
 }
 

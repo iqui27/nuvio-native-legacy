@@ -28,6 +28,12 @@
 
 static char dirDados[512];
 static atomic_int refreshChamadas, refreshLiberar;
+static atomic_int postsNota;
+static atomic_int leiturasNota, leituraLiberada;
+
+static const char *remotoNota(const char *url) {
+  return strstr(url, "api.trakt.tv") ? "trakt-remota" : "simkl-remota";
+}
 void dados_uuid(char *dst, unsigned n) {
   snprintf(dst, n, "00000000-0000-4000-8000-0000000000%02d",
            getenv("PROVBOOT_NOVA_EPOCA") ? 98 : 99);
@@ -78,18 +84,44 @@ char *rede_postar_st(const char *u, int s, const char *const *c, const char *b, 
   if (getenv("PROVBOOT_TRAVAR")) {
     for (;;) usleep(50000);
   }
+  if (getenv("PROVBOOT_RECUPERACAO") && strstr(u, "/sync/ratings")) {
+    assert(strstr(b, "\"rating\":7") && strstr(b, "tt6601") && !strstr(b, "tt6602"));
+    assert(strstr(c[0], strstr(u, "api.trakt.tv") ? "tok-ficticio" : "tok-simkl-ficticio"));
+    assert(dados_gravar(remotoNota(u), "7"));
+  }
   snprintf(cam, sizeof cam, "%s/captura.txt", dirDados);
   f = fopen(cam, "a");
   if (f) {
     fprintf(f, "POST url=%s\n", u ? u : "?");
     if (c) for (int i = 0; c[i]; i++) fprintf(f, "  cab=%s\n", c[i]);
     fprintf(f, "  corpo=%s\n", b ? b : "");
-    fclose(f);
+    if (!fclose(f) && u && strstr(u, "/sync/ratings")) atomic_fetch_add(&postsNota, 1);
   }
-  *st = 200;
+  *st = getenv("PROVBOOT_PERDER_RESPOSTA") ? 0 : 200;
   return strdup("{}");
 }
-char *rede_baixar_com(const char *u, int s, const char *const *c) { (void)u; (void)s; (void)c; return NULL; }
+char *rede_baixar_com(const char *u, int s, const char *const *c) {
+  (void)s; (void)c;
+  if (!getenv("PROVBOOT_RECUPERACAO")) return NULL;
+  int trakt = strstr(u, "api.trakt.tv") != NULL;
+  if (strstr(u, "/users/settings")) {
+    assert(strstr(c[0], trakt ? "tok-ficticio" : "tok-simkl-ficticio"));
+    return strdup(trakt ? "{\"user\":{\"username\":\"trakt-ficticio\"}}"
+                        : "{\"user\":{\"name\":\"simkl-ficticio\"}}");
+  }
+  if (!strstr(u, "/sync/ratings")) return NULL;
+  assert(strstr(c[0], trakt ? "tok-ficticio" : "tok-simkl-ficticio"));
+  atomic_fetch_add(&leiturasNota, 1);
+  if (getenv("PROVBOOT_PAUSAR_LEITURA"))
+    while (!atomic_load(&leituraLiberada)) usleep(1000);
+  if (getenv("PROVBOOT_LEITURA_INVALIDA")) return strdup("{\"error\":\"fixture\"}");
+  int valor = arquivoContem(remotoNota(u), "7") ? 7 : arquivoContem(remotoNota(u), "5") ? 5 : 0;
+  if (!valor) return strdup(trakt ? "[]" : "{\"movies\":[]}");
+  char corpo[172];
+  snprintf(corpo, sizeof corpo, trakt ? "[{\"rating\":%d,\"movie\":{\"ids\":{\"imdb\":\"tt6601\"}}}]"
+    : "{\"movies\":[{\"user_rating\":%d,\"movie\":{\"ids\":{\"imdb\":\"tt6601\"}}}]}", valor);
+  return strdup(corpo);
+}
 
 #include <stdint.h>
 uint32_t SDL_GetTicks(void) { return 0; }
@@ -211,12 +243,78 @@ static void semearOcorrencia(void) {
   diario_gravar_agora();
 }
 
+static DiarioEntrada notaLocal(const char *id) {
+  DiarioEntrada e;
+  for (int i = 0; diario_entrada(1, i, &e); i++)
+    if (!strcmp(id, e.id)) return e;
+  assert(0 && "nota local ausente");
+  return e;
+}
+
 int main(int argc, char **argv) {
   const char *d = getenv("PROVBOOT_DIR");
   assert(d && argc >= 2);
   snprintf(dirDados, sizeof dirDados, "%s/dados", d);
   mkdir(dirDados, 0755);
   diario_dono("provboot-owner");
+
+  if (!strcmp(argv[1], "recuperacao-local")) {
+    DiarioEntrada outra = { .id = "tt6602", .tipo = DIARIO_FILME,
+                            .origem = DIARIO_ORIG_MANUAL, .quando = 1790400300LL,
+                            .nota10 = 6 };
+    arranqueNormal(1);
+    semearOcorrencia();
+    assert(diario_definir_nota(1, "tt6601", 0, 0, 1790400000LL, 7));
+    assert(diario_adicionar(1, &outra) == 1);
+    diario_gravar_agora();
+    assert(!atomic_load(&postsNota));
+    return 0;
+  }
+  if (!strcmp(argv[1], "recuperacao-confirmar")) {
+    char vinculo[2][DIARIO_PROV_VINCULO_TAM], conta[2][96];
+    int sair = getenv("PROVBOOT_PAUSAR_LEITURA") != NULL;
+    arranqueNormal(1);
+    if (getenv("PROVBOOT_RECONECTAR")) {
+      assert(!trakt_nota_vinculo(1, vinculo[0]) && !simkl_nota_vinculo(1, vinculo[1]));
+      traktauth_desconectar();
+      simklauth_desconectar();
+      simkl_esquecer();
+      parear();
+    }
+    DiarioEntrada e = notaLocal("tt6601");
+    assert(e.nota10 == 7 && notaLocal("tt6602").nota10 == 6);
+    unsigned dono = diario_dono_geracao();
+    assert(trakt_nota_vinculo(1, vinculo[0]) && simkl_nota_vinculo(1, vinculo[1]));
+    assert(trakt_nota_conta(1, vinculo[0], conta[0], sizeof conta[0]));
+    assert(simkl_nota_conta(1, vinculo[1], conta[1], sizeof conta[1]));
+    assert(!strcmp(conta[0], "trakt-ficticio") && !strcmp(conta[1], "simkl-ficticio"));
+    diario_passo();
+    assert(!atomic_load(&postsNota));   // reconectar nunca libera o historico
+    assert(!diario_provedor_confirmar(0, 1, dono, &e, "vinculo-desconhecido"));
+    assert(!diario_provedor_confirmar(0, 2, dono, &e, vinculo[0]));
+    assert(!diario_provedor_confirmar(0, 1, dono - 1, &e, vinculo[0]));
+    for (int dest = 0; dest < (sair ? 1 : 2); dest++) {
+      assert(diario_provedor_confirmar(dest, 1, dono, &e, vinculo[dest]));
+      assert(diario_provedor_confirmar(dest, 1, dono, &e, vinculo[dest]) == 2);
+    }
+    if (sair) {
+      for (int i = 0; i < 100 && !atomic_load(&leiturasNota); i++) usleep(10000);
+      assert(atomic_load(&leiturasNota));
+      if (getenv("PROVBOOT_REVOGAR_NA_LEITURA")) traktauth_desconectar();
+      else diario_dono("outro-dono");
+      atomic_store(&leituraLiberada, 1);
+    }
+    for (int i = 0; i < 25; i++) { diario_passo(); usleep(10000); }
+    if (sair || getenv("PROVBOOT_LEITURA_INVALIDA")) assert(!atomic_load(&postsNota));
+    if (getenv("PROVBOOT_RECIBO")) assert(!atomic_load(&leiturasNota));
+    if (getenv("PROVBOOT_PERDER_RESPOSTA")) {
+      assert(atomic_load(&postsNota) == 1 && atomic_load(&leiturasNota) == 2);
+      _exit(0);  // Perde o processo apos aplicar o POST remoto e antes de confirmar o journal.
+    }
+    if (!sair) assert(notaLocal("tt6601").nota10 == 7 && notaLocal("tt6602").nota10 == 6);
+    diario_gravar_agora();
+    return 0;
+  }
 
   if (!strcmp(argv[1], "1")) {
     // arranque com conta ligada + edicao aceita; o envio trava e morre
@@ -352,6 +450,36 @@ int main(int argc, char **argv) {
     DiarioEntrada e;
     assert(diario_entrada(1, 0, &e) && e.nota10 == 8 && !trakt_ativo());
     puts("FASE9-OK");
+    return 0;
+  }
+  if (!strcmp(argv[1], "nota-legada")) {
+    char vinculo[DIARIO_PROV_VINCULO_TAM];
+    arranqueNormal(1);
+    assert(!trakt_nota_vinculo(1, vinculo) && !simkl_nota_vinculo(1, vinculo));
+    semearOcorrencia();
+    assert(diario_definir_nota(0, "tt6601", 0, 0, 1790400000LL, 7));
+    diario_gravar_agora();
+    for (int i = 0; i < 4; i++) { diario_passo(); usleep(100000); }
+    puts("Nota 7 aceita com credenciais antigas");
+    return 0;
+  }
+  if (!strcmp(argv[1], "nota-reautorizada")) {
+    char vinculo[DIARIO_PROV_VINCULO_TAM];
+    DiarioEntrada e;
+    arranqueNormal(1);
+    assert(diario_entrada(1, 0, &e) && e.nota10 == 7);
+    traktauth_desconectar();
+    simklauth_desconectar();
+    simkl_esquecer();
+    parear();
+    assert(trakt_nota_vinculo(1, vinculo) && simkl_nota_vinculo(1, vinculo));
+    for (int i = 0; i < 4; i++) { diario_passo(); usleep(100000); }
+    assert(atomic_load(&postsNota) == 0);
+    assert(diario_definir_nota(0, "tt6601", 0, 0, 1790400000LL, 8));
+    for (int i = 0; i < 100 && atomic_load(&postsNota) < 2; i++) usleep(10000);
+    assert(atomic_load(&postsNota) == 2);
+    assert(diario_entrada(1, 0, &e) && e.nota10 == 8);
+    puts("Nota 8 aceita depois da reautorização local");
     return 0;
   }
   return 9;

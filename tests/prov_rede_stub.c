@@ -15,7 +15,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
   r->n_corpo = r->corpo ? strlen(r->corpo) : 0;
   r->status = r->corpo ? 200 : 0;
   r->erro = r->corpo ? REDE_OK : REDE_TRANSPORTE;
-  return 0;
+  return r->corpo != NULL;
 }
 void rede_resposta_limpar(RedeResposta *r) { free(r->corpo); r->corpo = NULL; }
 

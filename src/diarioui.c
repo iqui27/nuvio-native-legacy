@@ -24,6 +24,7 @@
 #include "perfisessao.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,6 +135,8 @@ enum {
   ACT_RETOMAR,
   ACT_NAO_DORMI,
   ACT_APAGAR,
+  ACT_ENVIAR_TRAKT,
+  ACT_ENVIAR_SIMKL,
   ACT_MAX
 };
 
@@ -181,6 +184,7 @@ typedef struct {
   DiarioEntrada folhaEnt;
   int notaLinha, notaCol;
   int acaoLinha;
+  int envioAberto, envioFoco, envioVisto;
   int syncFoco;       // 0 = botao principal, 1 = interruptor Cofre (quando conectado)
 
   PerfilDiaAtivo diasFolha[32];
@@ -211,6 +215,15 @@ typedef struct {
 } Estado;
 
 static Estado S;
+
+static struct {
+  // Um fio por vez. O estado atomico publica conta apos a leitura remota.
+  int estado, destino, perfil;
+  unsigned dono;
+  NvPerfilSessao sessao;
+  DiarioEntrada nota;
+  char vinculo[DIARIO_PROV_VINCULO_TAM], conta[96];
+} envioNota;
 
 typedef struct {
   int ids[ACT_MAX];
@@ -504,6 +517,21 @@ static void formatarDuracaoCol(int minutos, char *dst, size_t tam) {
 }
 
 // --- Acoes e folhas --------------------------------------------------------
+static int vinculoEnvio(int destino, int perfil, char *out) {
+#ifndef __EMSCRIPTEN__
+  if (destino == 0)
+    return !trakt_recusada() && trakt_nota_vinculo(perfil, out);
+  return simkl_nota_vinculo(perfil, out);
+#else
+  (void)destino; (void)perfil; (void)out;
+  return 0;
+#endif
+}
+
+static const char *provedorEnvio(int destino) {
+  return i18n(destino == 0 ? "Trakt" : "Simkl");
+}
+
 static void montarAcoesFolha(const DiarioEntrada *e, ListaAcoes *out) {
   out->n = 0;
   if (!e) return;
@@ -515,11 +543,19 @@ static void montarAcoesFolha(const DiarioEntrada *e, ListaAcoes *out) {
     out->ids[out->n++] = ACT_NAO_DORMI;
   }
   out->ids[out->n++] = ACT_APAGAR;
+  if (e->nota10 && !strncmp(e->id, "tt", 2)) {
+    char vinculo[DIARIO_PROV_VINCULO_TAM];
+    int perfil = perfis_ativo();
+    if (vinculoEnvio(0, perfil, vinculo)) out->ids[out->n++] = ACT_ENVIAR_TRAKT;
+    if (!(e->tipo == DIARIO_SERIE && e->episodio > 0) &&
+        vinculoEnvio(1, perfil, vinculo)) out->ids[out->n++] = ACT_ENVIAR_SIMKL;
+  }
 }
 
 static void fecharFolha(void) {
   if (S.folha == FOLHA_NADA) return;
   S.folha = FOLHA_NADA;
+  S.envioAberto = 0;
   S.folhaAbrindo = 0;
   S.folhaInicioAnim = S.folhaAnim;
   S.folhaProg = 0.0f;
@@ -543,6 +579,7 @@ static void abrirFolha(int qual) {
   S.notaLinha = 0;
   S.notaCol = e && e->nota10 <= 10 ? (int)e->nota10 : 0;
   S.acaoLinha = 0;
+  S.envioAberto = 0;
   S.syncFoco = 0;
 
   if (qual == FOLHA_DIAS) {
@@ -878,12 +915,27 @@ static void consultarSync(DiarioNuvemStatus *st, char *coS, size_t coN,
     if (trakt_recusada() || trakt_sessao_e_morta()) {
       *trErr = 1;
       snprintf(trS, trN, "%s", i18n("Erro · sua sessão do Trakt expirou"));
-    } else snprintf(trS, trN, "%s", i18n("Conectado"));
+    } else {
+      const char *status = i18n("Conectado");
+#ifndef __EMSCRIPTEN__
+      char vinculo[DIARIO_PROV_VINCULO_TAM];
+      if (!trakt_nota_vinculo(perfis_ativo(), vinculo))
+        status = i18n("Para enviar novas notas, reconecte em Ajustes");
+#endif
+      snprintf(trS, trN, "%s", status);
+    }
   } else if (trakt_aguardando()) snprintf(trS, trN, "%s", i18n("Sincronizando…"));
   else snprintf(trS, trN, "%s", i18n("Desconectado"));
 
-  if (simkl_ativo()) snprintf(siS, siN, "%s", i18n("Conectado"));
-  else if (simkl_aguardando()) snprintf(siS, siN, "%s", i18n("Sincronizando…"));
+  if (simkl_ativo()) {
+    const char *status = i18n("Conectado");
+#ifndef __EMSCRIPTEN__
+    char vinculo[DIARIO_PROV_VINCULO_TAM];
+    if (!simkl_nota_vinculo(perfis_ativo(), vinculo))
+      status = i18n("Para enviar novas notas, reconecte em Ajustes");
+#endif
+    snprintf(siS, siN, "%s", status);
+  } else if (simkl_aguardando()) snprintf(siS, siN, "%s", i18n("Sincronizando…"));
   else snprintf(siS, siN, "%s", i18n("Desconectado"));
 
   if (semConta) *semConta = (!st->disponivel && !trakt_ativo() && !simkl_ativo());
@@ -891,7 +943,7 @@ static void consultarSync(DiarioNuvemStatus *st, char *coS, size_t coN,
 }
 
 static void desenharCabecalho(float a, int ptr) {
-  char per[64], coS[128], trS[96], siS[96];
+  char per[64], coS[128], trS[128], siS[128];
   DiarioNuvemStatus st;
   int coErr, trErr, siErr, semConn, emMes, emCofre, noLim;
   float hr, hg, hb, ha;
@@ -1362,12 +1414,97 @@ static void desenharFolhaNota(GfxRect sh, float a, int ptr) {
   }
 }
 
+static void *lerContaEnvio(void *ctx) {
+  (void)ctx;
+  int ok = envioNota.destino == 0
+    ? trakt_nota_conta(envioNota.perfil, envioNota.vinculo, envioNota.conta, sizeof envioNota.conta)
+    : simkl_nota_conta(envioNota.perfil, envioNota.vinculo, envioNota.conta, sizeof envioNota.conta);
+  __atomic_store_n(&envioNota.estado, ok ? 2 : 0, __ATOMIC_RELEASE);
+  return NULL;
+}
+
+static void abrirEnvio(int destino) {
+  pthread_t fio;
+  int perfil = perfis_ativo();
+  if (__atomic_load_n(&envioNota.estado, __ATOMIC_ACQUIRE) == 1 ||
+      !vinculoEnvio(destino, perfil, envioNota.vinculo)) return;
+  envioNota.perfil = perfil;
+  envioNota.destino = destino;
+  envioNota.dono = diario_dono_geracao();
+  envioNota.sessao = nv_perfil_sessao_ler();
+  envioNota.nota = S.folhaEnt;
+  envioNota.conta[0] = 0;
+  S.envioAberto = 1;
+  S.envioFoco = S.envioVisto = 0;
+  __atomic_store_n(&envioNota.estado, 1, __ATOMIC_RELEASE);
+  if (pthread_create(&fio, NULL, lerContaEnvio, NULL) == 0) pthread_detach(fio);
+  else __atomic_store_n(&envioNota.estado, 0, __ATOMIC_RELEASE);
+  ponteiro_ocultar();
+}
+
+static int envioContaValida(void) {
+  char atual[DIARIO_PROV_VINCULO_TAM];
+  return envioNota.perfil == perfis_ativo() && nv_perfil_sessao_atual(envioNota.sessao) &&
+         envioNota.dono == diario_dono_geracao() &&
+         vinculoEnvio(envioNota.destino, envioNota.perfil, atual) &&
+         !strcmp(atual, envioNota.vinculo);
+}
+
+static void clickEnvio(int enviar, int b) {
+  (void)b;
+  if (!S.envioAberto) return;
+  if (enviar) {
+    if (!S.envioVisto || __atomic_load_n(&envioNota.estado, __ATOMIC_ACQUIRE) != 2 ||
+        !envioContaValida()) return;
+    int r = diario_provedor_confirmar(envioNota.destino, envioNota.perfil, envioNota.dono,
+                                     &envioNota.nota, envioNota.vinculo);
+    if (r == 1)
+      ilha_avisar("diario:envio", ILHA_INFO, "aj_refresh-cw", i18n("Na fila"), 3000u, 0);
+    if (!r)
+      ilha_avisar("diario:envio", ILHA_ERRO, "aj_triangle-alert",
+                  i18n("Não foi possível confirmar agora."), 6000u, 0);
+  }
+  S.envioAberto = 0;
+  ponteiro_ocultar();
+}
+
+static void desenharConfirmarEnvio(float x, float y, float w, float a, int ptr) {
+  char texto[160], valor[96];
+  int estado = __atomic_load_n(&envioNota.estado, __ATOMIC_ACQUIRE);
+  int pronto = estado == 2 && envioContaValida();
+  if (pronto && txt_largura_familia(papelBodyL(), envioNota.conta, txt_fonte_interface()) > w)
+    pronto = 0;  // Uma conta cortada nao serve para pedir consentimento.
+  const char *conta = pronto ? envioNota.conta : estado == 1 ? i18n("Carregando…")
+                                           : i18n("Não foi possível confirmar agora.");
+  if (!pronto) S.envioFoco = 0;
+  snprintf(texto, sizeof texto, "%s · %s", i18n("Conta"), provedorEnvio(envioNota.destino));
+  snprintf(valor, sizeof valor, "%s %d / 10", i18n("Nota"), envioNota.nota.nota10);
+  escreverTokBruta(papelCap(), texto, NV_C_GLASS_FG_45, x, y, w, a);
+  escreverTokBruta(papelBodyL(), conta, NV_C_GLASS_FG, x, y + 30.0f, w, a);
+  escreverTokBruta(papelBody(), valor, NV_C_GLASS_FG, x, y + 74.0f, w, a);
+
+  const char *cancelar = "Cancelar", *enviar = "Enviar";
+  float wc = modal21_botao_largura(cancelar, NULL), we = modal21_botao_largura(enviar, NULL);
+  GfxRect bc = { x, y + 144.0f, wc, MODAL21_BOTAO_H };
+  GfxRect be = { x + wc + MODAL21_BOTAO_GAP, bc.y, we, bc.h };
+  modal21_botao(bc, cancelar, NULL, S.envioFoco == 0 || !pronto, MODAL21_BTN_NORMAL, a);
+  modal21_botao(be, enviar, NULL, S.envioFoco == 1 && pronto,
+                pronto ? MODAL21_BTN_NORMAL : MODAL21_BTN_DESABILITADO, a);
+  S.envioVisto = pronto && ptr;
+  if (ptr) {
+    ponteiro_alvo(bc.x, bc.y, bc.w, bc.h, NULL, clickEnvio, 0, 0);
+    if (pronto) ponteiro_alvo(be.x, be.y, be.w, be.h, NULL, clickEnvio, 1, 0);
+  }
+}
+
 static void clickAcaoItem(int act, int b) {
   (void)b;
   if (act == ACT_DATA) mudarDataEntrada(-1);
   else if (act == ACT_RETOMAR) pedirRetomar(&S.folhaEnt);
   else if (act == ACT_NAO_DORMI) limparSonoEntrada();
   else if (act == ACT_APAGAR) apagarEntradaDiario();
+  else if (act == ACT_ENVIAR_TRAKT || act == ACT_ENVIAR_SIMKL)
+    abrirEnvio(act == ACT_ENVIAR_SIMKL);
 }
 
 static void desenharFolhaAcoes(GfxRect sh, float a, int ptr) {
@@ -1398,6 +1535,10 @@ static void desenharFolhaAcoes(GfxRect sh, float a, int ptr) {
   }
 
   y += 88.0f;
+  if (S.envioAberto) {
+    desenharConfirmarEnvio(x, y, w, a, ptr);
+    return;
+  }
   for (int i = 0; i < la.n; i++) {
     int id = la.ids[i];
     GfxRect lr = { x, y + (float)i * 84.0f, w, 74.0f };
@@ -1426,6 +1567,10 @@ static void desenharFolhaAcoes(GfxRect sh, float a, int ptr) {
       ico = "aj_moon";
       rot = i18n("Não dormi");
       desc = i18n("remove a marca de sono");
+    } else if (id == ACT_ENVIAR_TRAKT || id == ACT_ENVIAR_SIMKL) {
+      ico = "aj_refresh-cw";
+      rot = i18n("Enviar");
+      desc = provedorEnvio(id == ACT_ENVIAR_SIMKL);
     } else {
       ico = "aj_trash-2";
       rot = i18n("Apagar do Diário");
@@ -1479,7 +1624,7 @@ static void clickCofreSwitch(int a, int b) {
 static void desenharFolhaSync(GfxRect sh, float a, int ptr) {
   float x = sh.x + 40.0f, y = sh.y + 40.0f, w = sh.w - 80.0f;
   DiarioNuvemStatus st;
-  char coS[128], trS[96], siS[96];
+  char coS[128], trS[128], siS[128];
   int coErr, trErr, siErr, semConn, semConta;
   consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
                 &coErr, &trErr, &siErr, &semConn, &semConta);
@@ -1573,7 +1718,7 @@ static void desenharFolhaOverlay(float a) {
     ListaAcoes la;
     montarAcoesFolha(&S.folhaEnt, &la);
     fw = 720.0f;
-    fh = 180.0f + (float)la.n * 84.0f;
+    fh = S.envioAberto ? 360.0f : 180.0f + (float)la.n * 84.0f;
   } else if (fVis == FOLHA_SYNC) {
     fw = 760.0f;
     fh = 520.0f;
@@ -1627,6 +1772,13 @@ static void desenharFolhaOverlay(float a) {
 
 // --- Eventos e teclado -----------------------------------------------------
 static void eventoFolha(SDL_Keycode k, int ok, int voltar) {
+  if (S.folha == FOLHA_ACOES && S.envioAberto) {
+    if (voltar) clickEnvio(0, 0);
+    else if (k == SDLK_LEFT) S.envioFoco = 0;
+    else if (k == SDLK_RIGHT && S.envioVisto) S.envioFoco = 1;
+    else if (ok) clickEnvio(S.envioFoco, 0);
+    return;
+  }
   if (voltar) { fecharFolha(); return; }
 
   if (S.folha == FOLHA_DIAS) {
@@ -1684,7 +1836,7 @@ static void eventoFolha(SDL_Keycode k, int ok, int voltar) {
 
   if (S.folha == FOLHA_SYNC) {
     DiarioNuvemStatus st;
-    char coS[128], trS[96], siS[96];
+    char coS[128], trS[128], siS[128];
     int coErr, trErr, siErr, semConn, semConta;
     consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
                   &coErr, &trErr, &siErr, &semConn, &semConta);
@@ -1915,12 +2067,15 @@ const char *diarioui_foco_chave(void) {
     return S.focoChave;
   }
   if (S.folha == FOLHA_ACOES) {
+    if (S.envioAberto) return S.envioFoco ? "envio:confirmar" : "envio:cancelar";
     ListaAcoes la;
     montarAcoesFolha(&S.folhaEnt, &la);
     int id = (S.acaoLinha >= 0 && S.acaoLinha < la.n) ? la.ids[S.acaoLinha] : ACT_DATA;
     if (id == ACT_DATA) return "acao:data";
     if (id == ACT_RETOMAR) return "acao:retomar";
     if (id == ACT_NAO_DORMI) return duChave("acao", "na", "o-dormiu");
+    if (id == ACT_ENVIAR_TRAKT) return "acao:enviar-trakt";
+    if (id == ACT_ENVIAR_SIMKL) return "acao:enviar-simkl";
     return "acao:apagar";
   }
   if (S.folha == FOLHA_SYNC) {

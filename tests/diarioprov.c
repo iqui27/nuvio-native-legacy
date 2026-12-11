@@ -83,9 +83,11 @@ static int cbAplicavel(int destino, char tipo, int t, int e, int nota) {
   return !(tipo == DIARIO_SERIE && e > 0) || t == -999;
 }
 static int cbEnviar(int destino, int perfil, const char *id, char tipo, int t, int e,
-                    int nota, unsigned long long rev, const char *hexDono, const char *vinculo) {
+                    int nota, unsigned long long rev, const char *hexDono, const char *vinculo,
+                    int conferirRemota) {
   char linha[300];
   (void)tipo;
+  (void)conferirRemota;
   assert(vinculo && vinculo[0] == 'a' + destino);
   if (gRecusar & (1 << destino)) return 0;
   // a identidade do dono atravessa o despacho — a captura prova que chega
