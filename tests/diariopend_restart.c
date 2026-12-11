@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int falhas;
 static void confere(const char *o_que, int obtido, int esperado) {
@@ -52,6 +53,7 @@ char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado) {
   char c[512], *b; FILE *f; long n;
   if (tam) *tam = 0;
   if (estado) *estado = DADOS_LER_ERRO;
+  if (getenv("NUVIO_FALHAR_LEITURA") && !strncmp(nome, "diario-u", 8)) return NULL;
   caminho(nome, c);
   f = fopen(c, "rb");
   if (!f) {
@@ -70,7 +72,12 @@ char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado) {
 char *dados_ler_estado(const char *nome, DadosLerEstado *estado) {
   return dados_ler_bytes(nome, NULL, estado);
 }
-int dados_apagar(const char *nome) { char c[512]; caminho(nome, c); return remove(c) == 0; }
+int dados_apagar(const char *nome) {
+  char c[512];
+  if (getenv("NUVIO_FALHAR_CANCELAR") && !strncmp(nome, "diario-pend-u", 13)) return 0;
+  caminho(nome, c);
+  return remove(c) == 0;
+}
 
 static int arqComPrefixo(const char *prefixo) {
   // procura arquivo real do diretorio com o prefixo (o nome tem o sha do dono)
@@ -215,6 +222,63 @@ int main(int argc, char **argv) {
     confere("nota 9 duravel no arquivo principal", ({
       DiarioEntrada o; memset(&o, 0, sizeof o);
       diario_por_titulo(1, "ttreal1", &o, 1) ? o.nota10 : -1; }), 9);
+    return falhas ? 1 : 0;
+  }
+
+  if (!strcmp(fase, "nova-crash") || !strcmp(fase, "nova-crash-apagada")) {
+    DiarioEntrada e = { .id = "tt880001", .tipo = DIARIO_SERIE,
+                        .temporada = 2, .episodio = 8, .origem = DIARIO_ORIG_PLAYER,
+                        .quando = 1790200000LL, .hora = -1, .seg = 1200 };
+    diario_iniciar();
+    diario_dono("pend-restart-owner");
+    confere("sessao nova aceita", diario_adicionar(1, &e), 1);
+    confere("nota 8 aceita antes do primeiro flush", diario_definir_nota(1, e.id, 2, 8, e.quando, 8), 1);
+    if (!strcmp(fase, "nova-crash-apagada")) {
+      confere("remocao local grava o tombstone mesmo sem limpar journal",
+              diario_apagar(1, e.id, 2, 8, e.quando), 1);
+    }
+    confere("journal em disco antes da queda", arqComPrefixo("diario-pend-u"), 1);
+    fflush(NULL);
+    _exit(falhas ? 1 : 0);
+  }
+
+  if (!strcmp(fase, "nova-replay") || !strcmp(fase, "nova-disco")) {
+    DiarioEntrada e = {0};
+    diario_iniciar();
+    diario_dono("pend-restart-owner");
+    if (!strcmp(fase, "nova-replay")) {
+      confere("sessao ainda ausente do arquivo principal", diario_por_titulo(1, "tt880001", NULL, 0), 0);
+      diario_passo();
+    }
+    confere("sessao nova recuperada uma unica vez", diario_por_titulo(1, "tt880001", &e, 1), 1);
+    confere("nota 8 preservada", e.nota10, 8);
+    confere("ocorrencia exata preservada", e.temporada == 2 && e.episodio == 8 && e.quando == 1790200000LL, 1);
+    confere("origem e progresso preservados", e.origem == DIARIO_ORIG_PLAYER && e.seg == 1200, 1);
+    diario_gravar_agora();
+    return falhas ? 1 : 0;
+  }
+
+  if (!strcmp(fase, "nova-remocao-remota")) {
+    diario_iniciar();
+    diario_dono("pend-restart-owner");
+    unsigned dono = diario_dono_geracao();
+    confere("remocao remota aguarda cancelamento duravel",
+            diario_apagar_nuvem(1, "tt880001", 2, 8, 1790200000LL, dono), -1);
+    confere("journal preservado para retentar", arqComPrefixo("diario-pend-u"), 1);
+    unsetenv("NUVIO_FALHAR_CANCELAR");
+    confere("retentativa cancela a edicao", diario_apagar_nuvem(1, "tt880001", 2, 8, 1790200000LL, dono), 1);
+    return falhas ? 1 : 0;
+  }
+
+  if (!strcmp(fase, "nova-ausente") || !strcmp(fase, "nova-incerta")) {
+    diario_iniciar();
+    diario_dono("pend-restart-owner");
+    diario_n(1);
+    diario_passo();
+    int incerta = !strcmp(fase, "nova-incerta");
+    confere(incerta ? "leitura incerta impede reconstruir a sessao" : "ocorrencia apagada nao reaparece no replay",
+            diario_por_titulo(1, "tt880001", NULL, 0), 0);
+    if (incerta) confere("journal preservado", arqComPrefixo("diario-pend-u"), 1);
     return falhas ? 1 : 0;
   }
 

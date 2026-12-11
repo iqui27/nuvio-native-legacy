@@ -1691,16 +1691,18 @@ static int pendAdicionarSemTrava(int p, const DiarioEntrada *e, long long movida
 // instante exato, seguindo o contrato do registro de apagados: uma marcacao
 // local com outro instante e outra ocorrencia e fica. modo 2: so as com
 // marca de sono da mesma vez.
+// Devolve 1 se cancelou, 0 se nao havia o que cancelar, -1 se falhou.
 static int pendCancelarSemTrava(int p, const char *id, int t, int e, long long quando, int modo) {
   DiarioEntrada *v = NULL;
   int n, i, w = 0;
-  if (!donoValido || pendRuim[p] || !id || !id[0]) return 0;
+  if (!donoValido || pendRuim[p]) return -1;
+  if (!id || !id[0]) return 0;
   if (pendLido[p] && !pendArqN[p]) return 0;
   n = pendLerArquivo(p, &v);
   if (n < 0) {
     pendRuim[p] = 1;
     pendLido[p] = 1;
-    return 0;
+    return -1;
   }
   pendAtualizarContagem(p, v, n);
   for (i = 0; i < n; i++) {
@@ -1724,7 +1726,7 @@ static int pendCancelarSemTrava(int p, const char *id, int t, int e, long long q
   if (w != n) {
     if (pendGravarArquivo(p, v, w)) { pendAtualizarContagem(p, v, w); free(v); return 1; }
     free(v);
-    return 0;
+    return -1;
   }
   free(v);
   return 0;
@@ -1748,6 +1750,22 @@ static int pendAplicarEdicaoSemTrava(int p, Loja *L, const DiarioEntrada *x) {
       // distinta, mesmo quando outra sessao cai na janela de fusao.
       return adicionarNovaSemTrava(p, L, &nova, 1, 0) == 1;
     }
+  } else if (k < 0 && (x->flags & J_EXATA) && !(x->flags & J_MOVIDA) && x->nota10) {
+    // A edicao pode ter sido gravada antes do primeiro flush da sessao.
+    // So reconstrui pela copia do journal quando as duas particoes provam
+    // a ausencia e nao existe uma sessao possivelmente fundida em outra data.
+    if (L->bloqueado || L->novoBloqueado || L->dedupePend) return 0;
+    int ti = acharTit(L, x->id);
+    for (int i = 0; ti >= 0 && i < L->n; i++) {
+      const Ent *y = &L->ent[i];
+      if (y->tit == ti && y->t == x->temporada && y->e == x->episodio &&
+          llabs(y->quando - x->quando) < DIARIO_JANELA_S) return 0;
+    }
+    DiarioEntrada restaurada = *x;
+    Ent nova;
+    restaurada.flags &= ~J_MASCARA;
+    if (deEntrada(L, &restaurada, &nova, 1) < 0) return 0;
+    return adicionarNovaSemTrava(p, L, &nova, 1, 0) == 1;
   } else if (k < 0 && !(x->flags & J_EXATA) && !x->revEd) {
     // Compatibilidade com a movida antiga, que so gravava a data nova.
     for (int i = 0; i < L->n; i++) {
@@ -2570,7 +2588,7 @@ static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
   // o replay a adicionaria depois do desfazer. Nada de tombstone nem evento
   // aqui — nunca houve ocorrencia duravel a proteger.
   if (!ok && m == M_APAGAR && i < 0)
-    ok = pendCancelarSemTrava(p, id, t, e, quando, 0);
+    ok = pendCancelarSemTrava(p, id, t, e, quando, 0) > 0;
   else if (ok && m == M_FLAGS && (b & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS)))
     pendCancelarSemTrava(p, id, t, e, mexidaQuando, 2);
 fim:;
@@ -2722,6 +2740,12 @@ int diario_apagar_nuvem(int perfil, const char *idEnt, int t, int e, long long q
     pthread_mutex_unlock(&trava);
     return -1;
   }
+  // Cancele so o instante exato antes de remover a ocorrencia. Se o journal
+  // falhar, retente a pagina: uma edicao antiga ainda pode recriar a sessao.
+  if (pendCancelarSemTrava(p, id, t, e, quando, 1) < 0) {
+    pthread_mutex_unlock(&trava);
+    return -1;
+  }
   if (acharDel(L, id, t, e, quando) >= 0) {
     removerDel(L, id, t, e, quando);
     sujoDel = L->delSujo;
@@ -2742,10 +2766,6 @@ int diario_apagar_nuvem(int perfil, const char *idEnt, int t, int e, long long q
       break;
     }
   }
-  // A ocorrencia pendente no journal foi apagada remotamente: cancelar so o
-  // instante exato do tombstone — uma marcacao local com outro instante e
-  // outra ocorrencia e fica.
-  pendCancelarSemTrava(p, id, t, e, quando, 1);
   pthread_mutex_unlock(&trava);
   if (sujoDel) gravarDel(p);
   // Entrada ja ausente com as particoes integras e o estado desejado: a
