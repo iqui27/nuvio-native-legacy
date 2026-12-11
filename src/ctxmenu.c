@@ -2845,9 +2845,9 @@ static void desenhaLista(float a) {
   }
 
   hw = largura - 2.0f * recuo;
-  n = txt_linha_corta(tv ? TXT_ILHA_NOME_L : TXT_ILHA_NOME, l->titulo, 243, 242, 239, 255, hw);
-  m = txt_linha_corta(TXT_ILHA_APOIO, mix, 243, 242, 239, 255, hw);
-  q = txt_linha_corta(TXT_ILHA_APOIO, quem, 243, 242, 239, 255, hw);
+  n = txt_linha_corta_bruta(tv ? TXT_ILHA_NOME_L : TXT_ILHA_NOME, l->titulo, 243, 242, 239, 255, hw);
+  m = txt_linha_corta_bruta(TXT_ILHA_APOIO, mix, 243, 242, 239, 255, hw);
+  q = txt_linha_corta_bruta(TXT_ILHA_APOIO, quem, 243, 242, 239, 255, hw);
   const int metaH = tv ? 19 : m.h;
   const float metaA = transicao && listaMostrouEsqueleto ? listaRevelacao(listaMetaEm, 120) : 1.0f;
   const float capaGap = tv ? (hw - CTXL_CAPAS * capaW) / (CTXL_CAPAS - 1) : CTXL_CAPA_GAP;

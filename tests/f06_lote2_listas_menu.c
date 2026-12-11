@@ -21,11 +21,16 @@ static int mockEnvio(const char *metodo, const char *url, const char *corpo, cha
   return envStatus;
 }
 
-static void keyEv(Uint32 type, SDL_Keycode sym) {
+static void keyEvRep(Uint32 type, SDL_Keycode sym, Uint8 repeat) {
   SDL_Event e = {0};
   e.type = type;
   e.key.keysym.sym = sym;
+  e.key.repeat = repeat;
   biblioteca_evento(&e);
+}
+
+static void keyEv(Uint32 type, SDL_Keycode sym) {
+  keyEvRep(type, sym, 0);
 }
 
 static void ctxKey(Uint32 type, SDL_Keycode sym) {
@@ -186,7 +191,29 @@ static void testShareAndOptionsModals(void) {
   assert(compartilha == 1 && compartilhaPrivada == 0);
   assert(strcmp(urlLista, "https://trakt.tv/lists/101") == 0);
   assert(lst_lista(0) && lst_lista(0)->privada == 0);
+  // F06L2-05: QR modal E5XM14 must ignore D-pad arrows and repeat Enter, closing only on OK/Back.
+  keyEv(SDL_KEYDOWN, SDLK_UP);
+  assert(compartilha == 1);
+  keyEv(SDL_KEYDOWN, SDLK_DOWN);
+  assert(compartilha == 1);
+  keyEv(SDL_KEYDOWN, SDLK_LEFT);
+  assert(compartilha == 1);
+  keyEv(SDL_KEYDOWN, SDLK_RIGHT);
+  assert(compartilha == 1);
+  keyEvRep(SDL_KEYDOWN, SDLK_RETURN, 1);
+  assert(compartilha == 1);
   keyEv(SDL_KEYDOWN, SDLK_RETURN);
+  assert(compartilha == 0);
+  abrirCompartilharLista(lst_lista(0), 0);
+  assert(compartilha == 1 && compartilhaPrivada == 0);
+  keyEv(SDL_KEYDOWN, SDLK_LEFT);
+  keyEv(SDL_KEYDOWN, SDLK_RIGHT);
+  assert(compartilha == 1);
+  keyEv(SDL_KEYDOWN, SDLK_ESCAPE);
+  assert(compartilha == 0);
+  abrirCompartilharLista(lst_lista(0), 0);
+  assert(compartilha == 1 && compartilhaPrivada == 0);
+  keyEv(SDL_KEYDOWN, SDLK_AC_BACK);
   assert(compartilha == 0);
 
   // Open List Options (j8erx) directly from grid (!temAberta)
@@ -321,6 +348,52 @@ static void testDevinRegressions(void) {
   puts("  [ok] Devin Review Bug 1 & Bug 3 regressions");
 }
 
+static void testPolishRegressions(void) {
+  char buf[96];
+  // F06L2-03: Watchlist failure status avoids "0 min ago" when < 1 min and uses "Trakt · offline" when !totalModo.
+  assert(dados_gravar("ajustes.txt", "idioma 0\nidiomaAutoLocal 0\n"));
+  ajustes_dir(dados_dir());
+  totalModo = 4;
+  bibWatchlistOk = 10000u;
+  bibWatchlistStatusTexto(15000u, buf, sizeof buf);
+  assert(strstr(buf, "0 min") == NULL);
+  assert(strcmp(buf, i18n("Trakt · cópia salva")) == 0);
+  bibWatchlistStatusTexto(10000u + 5u * 60000u, buf, sizeof buf);
+  assert(strstr(buf, "5 min") != NULL);
+  bibWatchlistStatusTexto(10000u + 125u * 60000u, buf, sizeof buf);
+  assert(strstr(buf, "2 h") != NULL);
+  totalModo = 0;
+  bibWatchlistStatusTexto(15000u, buf, sizeof buf);
+  assert(strcmp(buf, i18n("Trakt · offline")) == 0);
+
+  assert(dados_gravar("ajustes.txt", "idioma 1\nidiomaAutoLocal 0\n"));
+  ajustes_dir(dados_dir());
+  totalModo = 4;
+  bibWatchlistOk = 10000u;
+  bibWatchlistStatusTexto(15000u, buf, sizeof buf);
+  assert(strstr(buf, "0 min") == NULL);
+  assert(strcmp(buf, "Trakt · saved copy") == 0);
+  totalModo = 0;
+  bibWatchlistStatusTexto(15000u, buf, sizeof buf);
+  assert(strcmp(buf, "Trakt · offline") == 0);
+  assert(dados_gravar("ajustes.txt", "idioma 0\nidiomaAutoLocal 0\n"));
+  ajustes_dir(dados_dir());
+
+  // F06L2-04: ponteiroAcao and ponteiroCont clear estadoFoco.
+  modo = MODO_LISTAS;
+  temAberta = 1;
+  aberta.fonte = LST_TRAKT;
+  estadoFoco = 1;
+  ponteiroAcao(0, 0);
+  assert(estadoFoco == 0 && foco.fileira == 0 && foco.coluna == 0 && focoCont == 0);
+  estadoFoco = 1;
+  ponteiroCont(0, 0);
+  assert(estadoFoco == 0 && foco.fileira == 0 && focoCont == 1);
+  temAberta = 0;
+  estadoFoco = 0;
+  puts("  [ok] F06L2-03 & F06L2-04 polish regressions");
+}
+
 int main(void) {
   const char *dados = getenv("NUVIO_DADOS");
   assert(dados && dados[0]);
@@ -337,6 +410,7 @@ int main(void) {
   testUrlPublicaAndCtxMenu();
   testShareAndOptionsModals();
   testDevinRegressions();
+  testPolishRegressions();
 
   trakt_esquecer();
   lst_teste_itens(NULL, 0);
