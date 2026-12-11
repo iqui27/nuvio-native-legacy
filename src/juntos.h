@@ -66,6 +66,10 @@ int  juntos_comecar(void);       // "Comecar" no cartao da sala
 int  juntos_encerrar(void);      // anfitriao: "Encerrar sessao"
 void juntos_pedir_celular(void); // pede o codigo do QR; a URL sai em juntos_url_celular
 const char *juntos_url_celular(void);   // "" ate a sala responder; vale 10 min
+Uint32 juntos_url_celular_em(void);     // SDL_GetTicks() quando o QR chegou (validade 10 min)
+int  juntos_conexao_caiu(void);         // 1 no lobby congelado sem conexao (T28b)
+int  juntos_reconectando(void);         // 1 enquanto tenta reconectar no lobby/sessao (T28a)
+void juntos_tentar_reconectar(void);    // tenta reconectar agora a partir de T28b
 
 // --- app.c: abrir o titulo da sala e escolher a fonte pela impressao ---------------------
 // 1 uma vez quando a sala pede que o app abra um titulo (o convidado entrou,

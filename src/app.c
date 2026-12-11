@@ -12175,7 +12175,7 @@ void app_desenhar(Uint32 agora) {
     // ele esta na tela, ela fica por baixo, medindo, sem se desenhar.
     ilha_coberta(spainel_visivel() || atualizacao_cobre_ilha() ||
                  novidades20_visivel() ||
-                 (detail_aberto() && detail_cobre_ilha()));
+                 (detail_aberto() && detail_cobre_ilha()) || juntosui_cobre_ilha());
 #ifdef NV_TOUCH_UI
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());
 #endif
