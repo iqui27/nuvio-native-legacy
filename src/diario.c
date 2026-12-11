@@ -2587,7 +2587,11 @@ static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
         // Se o cancelamento tambem falha, a intencao continua duravel e o
         // replay vai aplica-la: devolver 2 (pendente) em vez de mentir recusa
         // ou confirmacao — a data visivel ainda e a antiga ate o replay.
-        if (pendCancelarSemTrava(p, ed.id, ed.temporada, ed.episodio, ed.quando, 1)) goto fim;
+        // pendCancelarSemTrava e tri-valor desde a reconstrucao do replay:
+        // 1 cancelou, 0 nao havia o que cancelar, -1 falhou. So o cancelamento
+        // comprovado limpa a recusa; qualquer outro resultado deixa a intencao
+        // duravel e o contrato visivel e 2 (pendente).
+        if (pendCancelarSemTrava(p, ed.id, ed.temporada, ed.episodio, ed.quando, 1) > 0) goto fim;
         ok = 2;
         goto fim;
       }
