@@ -356,9 +356,16 @@ static void aplicarMigracoesRenovacao(const char *ativacaoNova) {
       }
     }
     fflush(stdout);
-    int achou = 0;
-    for (int j = 0; j < nTocados; j++) if (perfisTocados[j] == copia[i].perfil) achou = 1;
-    if (!achou && nTocados < TRA_PERFIS) perfisTocados[nTocados++] = copia[i].perfil;
+    // Retencao pura nao muda nem memoria nem disco — regravar aqui seria um
+    // fsync identico por quadro na thread de UI. So perfis com consumo ou
+    // descarte real divergem do arquivo e precisam de sincronia.
+    int retido = 0;
+    for (int j = 0; j < nReter; j++) if (reter[j] == i) retido = 1;
+    if (!retido) {
+      int achou = 0;
+      for (int j = 0; j < nTocados; j++) if (perfisTocados[j] == copia[i].perfil) achou = 1;
+      if (!achou && nTocados < TRA_PERFIS) perfisTocados[nTocados++] = copia[i].perfil;
+    }
   }
   pthread_mutex_lock(&trava);
   for (int i = 0; i < nReter; i++) {
