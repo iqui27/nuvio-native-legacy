@@ -43,8 +43,55 @@ static void guide_audio_tick(void) {
 }
 static int saw_channel_a, saw_channel_b;
 static int category_failure, category_calls;
+static atomic_int vod_reg_mode, vod_reg_version, vod_reg_fail_cat, vod_reg_fail_items, vod_reg_fulllist_calls, vod_reg_total_calls;
 static char *category_fixture(const char *server,const char *user,const char *password,const char *request,int timeout,int *status){
-  (void)server;(void)user;(void)password;(void)timeout;*status=200;
+  (void)server;(void)password;(void)timeout;*status=200;
+  if(atomic_load(&vod_reg_mode)){
+    atomic_fetch_add(&vod_reg_total_calls,1);
+    int acct_b=user&&strstr(user,"acct-b")!=NULL;
+    int v=atomic_load(&vod_reg_version);
+    if(strstr(request,"categories")){
+      category_calls++;
+      if(!acct_b&&atomic_load(&vod_reg_fail_cat)){*status=503;return NULL;}
+      if(acct_b){
+        if(!strcmp(request,"get_series_categories"))return strdup("[{\"category_id\":\"80\",\"category_name\":\"SeriesB\"}]");
+        if(!strcmp(request,"get_live_categories"))return strdup("[{\"category_id\":\"90\",\"category_name\":\"LiveB\"}]");
+        return strdup("[{\"category_id\":\"70\",\"category_name\":\"CinemaB\"}]");
+      }
+      if(!strcmp(request,"get_series_categories"))
+        return strdup(v==2?"[{\"category_id\":\"8\",\"category_name\":\"SeriesA-v2\"}]":"[{\"category_id\":\"8\",\"category_name\":\"SeriesA-v1\"}]");
+      if(!strcmp(request,"get_live_categories"))
+        return strdup(v==2?"[{\"category_id\":\"9\",\"category_name\":\"LiveA-v2\"}]":"[{\"category_id\":\"9\",\"category_name\":\"LiveA-v1\"}]");
+      return strdup(v==2
+        ?"[{\"category_id\":\"7\",\"category_name\":\"DramaA-v2\"},{\"category_id\":\"17\",\"category_name\":\"ActionA-v2\"}]"
+        :"[{\"category_id\":\"7\",\"category_name\":\"DramaA-v1\"},{\"category_id\":\"17\",\"category_name\":\"ActionA-v1\"}]");
+    }
+    if(strstr(request,"category_id=")){
+      int fi=atomic_load(&vod_reg_fail_items);
+      if(!acct_b&&(fi==1||(fi==2&&!strncmp(request,"get_series",10)))){*status=503;return NULL;}
+      if(acct_b){
+        if(!strncmp(request,"get_series",10))return strdup("[{\"series_id\":801,\"name\":\"ShowB\",\"category_id\":\"80\"}]");
+        return strdup("[{\"stream_id\":701,\"name\":\"MovieB\",\"category_id\":\"70\"}]");
+      }
+      if(!strncmp(request,"get_series",10))
+        return strdup(v==2?"[{\"series_id\":201,\"name\":\"ShowA-v2\",\"category_id\":\"8\"}]":"[{\"series_id\":201,\"name\":\"ShowA-v1\",\"category_id\":\"8\"}]");
+      if(strstr(request,"category_id=17"))
+        return strdup(v==2?"[{\"stream_id\":102,\"name\":\"ActionMovieA-v2\",\"category_id\":\"17\"}]":"[{\"stream_id\":102,\"name\":\"ActionMovieA-v1\",\"category_id\":\"17\"}]");
+      return strdup(v==2?"[{\"stream_id\":101,\"name\":\"MovieA-v2\",\"category_id\":\"7\"}]":"[{\"stream_id\":101,\"name\":\"MovieA-v1\",\"category_id\":\"7\"}]");
+    }
+    if(!strncmp(request,"get_vod_streams",15)||!strncmp(request,"get_series",10))
+      atomic_fetch_add(&vod_reg_fulllist_calls,1);
+    if(acct_b){
+      if(!strncmp(request,"get_series",10))return strdup("[{\"series_id\":801,\"name\":\"ShowB\",\"category_id\":\"80\"}]");
+      if(!strncmp(request,"get_live_streams",16))return strdup("[{\"stream_id\":901,\"name\":\"ChannelB\",\"category_id\":\"90\"}]");
+      return strdup("[{\"stream_id\":701,\"name\":\"MovieB\",\"category_id\":\"70\"}]");
+    }
+    if(!strncmp(request,"get_series",10))
+      return strdup(v==2?"[{\"series_id\":201,\"name\":\"ShowA-v2\",\"category_id\":\"8\"}]":"[{\"series_id\":201,\"name\":\"ShowA-v1\",\"category_id\":\"8\"}]");
+    if(!strncmp(request,"get_live_streams",16))
+      return strdup(v==2?"[{\"stream_id\":301,\"name\":\"ChannelA-v2\",\"category_id\":\"9\"}]":"[{\"stream_id\":301,\"name\":\"ChannelA-v1\",\"category_id\":\"9\"}]");
+    return strdup(v==2?"[{\"stream_id\":101,\"name\":\"MovieA-v2\",\"category_id\":\"7\"}]":"[{\"stream_id\":101,\"name\":\"MovieA-v1\",\"category_id\":\"7\"}]");
+  }
   if(strstr(request,"categories")){
     category_calls++;
     if(category_failure==4)return strdup("[{\"category_id\":\"7\",\"category_name\":\"Drama\"}]");
@@ -55,6 +102,27 @@ static char *category_fixture(const char *server,const char *user,const char *pa
   }
   if(category_failure==4&&strstr(request,"category_id=")){*status=503;return NULL;}
   return strdup("[{\"stream_id\":11,\"series_id\":12,\"name\":\"Fixture\",\"category_id\":\"7\"}]");
+}
+static void vod_reg_wait_ready(void){
+  Uint32 began=SDL_GetTicks();
+  while(!atomic_load_explicit(&ready,memory_order_acquire)&&SDL_GetTicks()-began<3000)SDL_Delay(1);
+  assert(atomic_load_explicit(&ready,memory_order_acquire));
+}
+static int vod_reg_has_row(const char *name){
+  for(int r=0;r<vod_data.nrows;r++)if(!strcmp(vod_data.rows[r].name,name))return 1;
+  return 0;
+}
+static int vod_reg_has_item(const char *name){
+  for(int i=0;i<vod_data.count;i++){G5Item *it=vod_item(i);if(it&&!strcmp(it->name,name))return 1;}
+  return 0;
+}
+static int vod_reg_has_group(const char *name){
+  for(int g=0;g<group_count;g++)if(!strcmp(groups[g],name))return 1;
+  return 0;
+}
+static int vod_reg_has_inv(const char *name){
+  for(int i=0;i<count;i++)if(!strcmp(inventory[i].name,name))return 1;
+  return 0;
 }
 static void *failed_catalog(void *unused){(void)unused;return NULL;}
 static void finish_catalog(void){
@@ -232,6 +300,182 @@ int main(void) {
     found[0]+=!strcmp(item->name,"List A title");found[1]+=!strcmp(item->name,"List B title");
   }
   CHECK(found[0]==1&&found[1]==1,"lazy publication keeps both lists with identical item IDs");
+  /* Regression coverage for PR #1031 R1 findings (S1-S4, P2). */
+  stagingZerar();free(mixedVod);mixedVod=NULL;nMixedVod=0;
+  atomic_store(&vod_reg_mode,1);
+
+  /* S1: cross-catalog refresh in lazy mode reloads v2 categories and items. */
+  assert(xtream_conta_definir("http://s1.invalid","acct-a-s1","pass-a"));
+  clear_catalog();group_count=0;catalog_group[0]=0;
+  atomic_store(&vod_reg_version,1);atomic_store(&vod_reg_fail_cat,0);
+  atomic_store(&vod_reg_fail_items,0);atomic_store(&vod_reg_fulllist_calls,0);
+  g5ui_open("vod-filmes");finish_catalog();
+  CHECK(vod_lazy==1&&source_loaded==1&&vod_reg_has_row("DramaA-v1")&&vod_reg_has_item("MovieA-v1")&&
+        atomic_load(&vod_reg_fulllist_calls)==0,
+        "S1 initial lazy load publishes v1 categories and movies");
+  atomic_store(&vod_reg_version,2);
+  guia_recarregar(0);
+  g5ui_update();
+  CHECK(atomic_load(&busy),"S1 guia_recarregar(0) starts refresh on open VOD screen");
+  finish_catalog();
+  int calls_s1=atomic_load(&vod_reg_total_calls);
+  for(int i=0;i<10;i++)g5ui_update();
+  CHECK(vod_lazy==1&&source_loaded==1&&
+        vod_refresh_revision==guia_catalog_refresh_revision()&&
+        vod_refresh_stamp==catsnap_refresh_stamp(profile)&&
+        vod_reg_has_row("DramaA-v2")&&!vod_reg_has_row("DramaA-v1")&&
+        vod_reg_has_item("MovieA-v2")&&!vod_reg_has_item("MovieA-v1")&&
+        atomic_load(&vod_reg_fulllist_calls)==0&&!atomic_load(&busy)&&
+        atomic_load(&vod_reg_total_calls)==calls_s1,
+        "S1 cross-catalog lazy refresh reloads v2 categories and items without full-list or spin");
+
+  /* S2: switching vod-filmes <-> vod-series with fresh snapshot + 503 preserves vod_lazy. */
+  assert(xtream_conta_definir("http://s2.invalid","acct-a-s2","pass-a"));
+  clear_catalog();group_count=0;catalog_group[0]=0;
+  atomic_store(&vod_reg_version,1);atomic_store(&vod_reg_fail_cat,0);
+  atomic_store(&vod_reg_fail_items,0);atomic_store(&vod_reg_fulllist_calls,0);
+  g5ui_open("vod-filmes");finish_catalog();
+  clear_catalog();group_count=0;catalog_group[0]=0;
+  atomic_store(&vod_reg_fulllist_calls,0);
+  g5ui_open("vod-filmes");finish_catalog();
+  CHECK(vod_snapshot_served==1&&vod_lazy==1&&source_loaded==1&&vod_done_count[0]==2,
+        "S2 fresh disk snapshot re-open keeps lazy state and marks movie rows done");
+  atomic_store(&vod_reg_fail_items,2);
+  int calls_before_s2=atomic_load(&vod_reg_total_calls);
+  g5ui_open("vod-series");
+  g5ui_update();
+  assert(atomic_load(&busy));
+  finish_catalog();
+  int calls_after_s2_series=atomic_load(&vod_reg_total_calls);
+  CHECK(calls_after_s2_series>calls_before_s2&&vod_snapshot_served==1&&vod_lazy==1&&
+        atomic_load(&vod_reg_fulllist_calls)==0&&vod_done_count[0]==2,
+        "S2 vod-series with fresh snapshot and 503 series stays lazy without full-list");
+  atomic_store(&vod_reg_fail_items,0);
+  g5ui_open("vod-filmes");
+  for(int i=0;i<5;i++)g5ui_update();
+  finish_catalog();
+  CHECK(atomic_load(&vod_reg_total_calls)==calls_after_s2_series&&vod_lazy==1&&
+        atomic_load(&vod_reg_fulllist_calls)==0&&vod_reg_has_item("MovieA-v1"),
+        "S2 returning to vod-filmes makes zero extra requests and keeps movie items");
+
+  /* S3: cross-catalog refresh in fallback mode reloads v2 without 60 FPS spin. */
+  assert(xtream_conta_definir("http://s3.invalid","acct-a-s3","pass-a"));
+  clear_catalog();group_count=0;catalog_group[0]=0;
+  atomic_store(&vod_reg_version,1);atomic_store(&vod_reg_fail_cat,0);
+  atomic_store(&vod_reg_fail_items,1);atomic_store(&vod_reg_fulllist_calls,0);
+  g5ui_open("vod-filmes");finish_catalog();
+  CHECK(vod_cache_checked==1&&!vod_lazy&&source_loaded==1&&!categories_missing&&
+        count==3&&vod_reg_has_inv("MovieA-v1"),
+        "S3 scoped item 503 transitions account cleanly to full-list fallback");
+  atomic_store(&vod_reg_version,2);
+  guia_recarregar(0);
+  assert(guia_catalog_refresh_revision()!=vod_refresh_revision);
+  g5ui_update();
+  CHECK(atomic_load(&busy),"S3 cross-catalog refresh in fallback starts full-list reload");
+  finish_catalog();
+  int calls_s3=atomic_load(&vod_reg_total_calls);
+  for(int i=0;i<12;i++)g5ui_update();
+  CHECK(!vod_lazy&&source_loaded==1&&!categories_missing&&
+        vod_refresh_revision==guia_catalog_refresh_revision()&&
+        vod_refresh_stamp==catsnap_refresh_stamp(profile)&&
+        vod_reg_has_inv("MovieA-v2")&&!vod_reg_has_inv("MovieA-v1")&&
+        !strcmp(inventory[0].group,"DramaA-v2")&&!atomic_load(&busy)&&
+        atomic_load(&vod_reg_total_calls)==calls_s3,
+        "S3 fallback refresh publishes v2 and clears stale revision without spin");
+
+  /* S4A: Xtream credential swap in healthy account clears Account A and loads Account B. */
+  assert(xtream_conta_definir("http://s4a-a.invalid","acct-a-s4a","pass-a"));
+  clear_catalog();group_count=0;catalog_group[0]=0;
+  atomic_store(&vod_reg_version,1);atomic_store(&vod_reg_fail_cat,0);
+  atomic_store(&vod_reg_fail_items,0);atomic_store(&vod_reg_fulllist_calls,0);
+  g5ui_open("vod-filmes");finish_catalog();
+  CHECK(vod_lazy==1&&source_loaded==1&&vod_reg_has_row("DramaA-v1")&&vod_reg_has_item("MovieA-v1"),
+        "S4A healthy Account A loaded before credential swap");
+  assert(xtream_conta_definir("http://s4a-b.invalid","acct-b-s4a","pass-b"));
+  guia_recarregar(1);
+  g5ui_open("vod-filmes");finish_catalog();
+  CHECK(vod_lazy==1&&source_loaded==1&&atomic_load(&vod_reg_fulllist_calls)==0&&
+        vod_reg_has_row("CinemaB")&&vod_reg_has_item("MovieB")&&vod_reg_has_group("CinemaB")&&
+        !vod_reg_has_row("DramaA-v1")&&!vod_reg_has_item("MovieA-v1")&&
+        !vod_reg_has_group("DramaA-v1")&&!vod_reg_has_inv("MovieA-v1")&&
+        vod_refresh_revision==guia_catalog_refresh_revision(),
+        "S4A healthy credential swap switches cleanly to Account B without Account A leakage");
+
+  /* S4B: Xtream credential swap in fallback account resets fallback and loads Account B. */
+  assert(xtream_conta_definir("http://s4b-a.invalid","acct-a-s4b","pass-a"));
+  clear_catalog();group_count=0;catalog_group[0]=0;
+  atomic_store(&vod_reg_version,1);atomic_store(&vod_reg_fail_cat,0);
+  atomic_store(&vod_reg_fail_items,1);atomic_store(&vod_reg_fulllist_calls,0);
+  g5ui_open("vod-filmes");finish_catalog();
+  CHECK(vod_cache_checked==1&&!vod_lazy&&source_loaded==1&&!categories_missing&&
+        count==3&&vod_reg_has_inv("MovieA-v1"),
+        "S4B fallback Account A loaded before credential swap");
+  atomic_store(&vod_reg_fail_items,0);atomic_store(&vod_reg_fulllist_calls,0);
+  assert(xtream_conta_definir("http://s4b-b.invalid","acct-b-s4b","pass-b"));
+  guia_recarregar(1);
+  g5ui_open("vod-filmes");finish_catalog();
+  int calls_s4b=atomic_load(&vod_reg_total_calls);
+  for(int i=0;i<10;i++)g5ui_update();
+  CHECK(vod_lazy==1&&source_loaded==1&&atomic_load(&vod_reg_fulllist_calls)==0&&
+        count==0&&vod_reg_has_row("CinemaB")&&vod_reg_has_item("MovieB")&&
+        vod_reg_has_group("CinemaB")&&!vod_reg_has_row("DramaA-v1")&&
+        !vod_reg_has_item("MovieA-v1")&&!vod_reg_has_group("DramaA-v1")&&
+        !vod_reg_has_inv("MovieA-v1")&&!atomic_load(&busy)&&
+        atomic_load(&vod_reg_total_calls)==calls_s4b,
+        "S4B fallback credential swap resets fallback and switches to Account B without leakage or spin");
+
+  /* P2 Case 1: transient start(2) failure on op=6 fallback transition allows retry on reopen. */
+  assert(xtream_conta_definir("http://p2-1.invalid","acct-a-p2","pass-a"));
+  clear_catalog();group_count=0;catalog_group[0]=0;
+  atomic_store(&vod_reg_version,1);atomic_store(&vod_reg_fail_cat,1);
+  atomic_store(&vod_reg_fail_items,0);atomic_store(&vod_reg_fulllist_calls,0);
+  g5ui_open("vod-filmes");
+  vod_reg_wait_ready();g5ui_update();
+  assert(atomic_load(&busy));
+  vod_reg_wait_ready();
+  LtvPref *xtp=ltv_pref("xt",1);assert(xtp);xtp->desligada=1;
+  g5ui_update();
+  int calls_p2a=atomic_load(&vod_reg_total_calls);
+  for(int i=0;i<10;i++)g5ui_update();
+  CHECK(!vod_lazy&&!source_loaded&&!atomic_load(&busy)&&
+        atomic_load(&vod_reg_fulllist_calls)==0&&
+        atomic_load(&vod_reg_total_calls)==calls_p2a,
+        "P2 op=6 fallback transition with start(2)==0 leaves source_loaded=0 without spin");
+  xtp->desligada=0;atomic_store(&vod_reg_fail_cat,0);
+  g5ui_open("vod-filmes");
+  CHECK(atomic_load(&busy),"P2 op=6 subsequent reopen retries full-list start(2)");
+  finish_catalog();
+  CHECK(!vod_lazy&&source_loaded==1&&count==3&&vod_reg_has_inv("MovieA-v1")&&
+        !strcmp(inventory[0].group,"DramaA-v1")&&atomic_load(&vod_reg_fulllist_calls)>=2,
+        "P2 op=6 subsequent reopen recovers full catalog");
+
+  /* P2 Case 2: transient start(2) failure on op=7 fallback transition (after op=6 set source_loaded=1). */
+  assert(xtream_conta_definir("http://p2-2.invalid","acct-a-p2b","pass-a"));
+  clear_catalog();group_count=0;catalog_group[0]=0;
+  atomic_store(&vod_reg_version,1);atomic_store(&vod_reg_fail_cat,0);
+  atomic_store(&vod_reg_fail_items,1);atomic_store(&vod_reg_fulllist_calls,0);
+  g5ui_open("vod-filmes");
+  vod_reg_wait_ready();g5ui_update();
+  assert(atomic_load(&busy));
+  vod_reg_wait_ready();g5ui_update();
+  assert(atomic_load(&busy));
+  vod_reg_wait_ready();
+  xtp=ltv_pref("xt",1);assert(xtp);xtp->desligada=1;
+  g5ui_update();
+  int calls_p2b=atomic_load(&vod_reg_total_calls);
+  for(int i=0;i<10;i++)g5ui_update();
+  CHECK(!vod_lazy&&!source_loaded&&!atomic_load(&busy)&&
+        atomic_load(&vod_reg_fulllist_calls)==0&&
+        atomic_load(&vod_reg_total_calls)==calls_p2b,
+        "P2 op=7 fallback transition with start(2)==0 clears prior source_loaded=1 without spin");
+  xtp->desligada=0;atomic_store(&vod_reg_fail_items,0);
+  g5ui_open("vod-filmes");
+  CHECK(atomic_load(&busy),"P2 op=7 subsequent reopen retries full-list start(2)");
+  finish_catalog();
+  CHECK(!vod_lazy&&source_loaded==1&&count==3&&vod_reg_has_inv("MovieA-v1"),
+        "P2 op=7 subsequent reopen recovers full catalog");
+
+  atomic_store(&vod_reg_mode,0);xtp->desligada=0;
   SDL_Quit();
   return failures ? 1 : 0;
 }

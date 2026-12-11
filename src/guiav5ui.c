@@ -230,7 +230,7 @@ static void clear_catalog(void){
   worker_cancel=1;catalog_generation++;vod_begin_pending=0;
   /* Detached worker retains staging until ready; UI never waits for transport. */
   for(int k=0;k<2;k++){free(vod_done[k]);vod_done[k]=NULL;}
-  free(inventory);free(series_catalog);inventory=series_catalog=NULL;count=total=series_count=0;source_loaded=categories_missing=0;vod_lazy=vod_failed=vod_cache_checked=0;memset(vod_done_count,0,sizeof vod_done_count);vod_selected_slot=-1;vod_revision++;vod_free(&vod_data);free(vod_order);free(vod_layout);vod_order=NULL;vod_layout=NULL;vod_size=vod_rows=0;}
+  free(inventory);free(series_catalog);inventory=series_catalog=NULL;count=total=series_count=0;source_loaded=categories_missing=0;vod_lazy=vod_failed=vod_cache_checked=vod_snapshot_served=0;vod_cache_key[0]=0;memset(vod_done_count,0,sizeof vod_done_count);vod_selected_slot=-1;vod_revision++;vod_free(&vod_data);free(vod_order);free(vod_layout);vod_order=NULL;vod_layout=NULL;vod_size=vod_rows=0;}
 static void gs_reset(void);
 static void context(void){
   int p=perfis_ativo();const char *owner=sessao_usuario();if(!owner)owner="";
@@ -2222,14 +2222,14 @@ void g5ui_update(void){
     if(!worker_cancel&&worker_generation==catalog_generation&&worker_profile==profile&&!strcmp(worker_account,account)){
       if(operation==6||operation==7||operation==8){
         vod_snapshot_served|=worker_snapshot_served;
-        if(vod_fallback_required()){vod_lazy=0;fallback_fetch=1;}
+        if(vod_fallback_required()){vod_cache_checked=1;vod_lazy=0;fallback_fetch=1;source_loaded=0;}
         else if(!worker_ok&&(operation==6||operation==7))vod_failed=1;
         if(worker_ok||operation==6){
           int old_focus=focus;float old_scroll=vod_scroll;
           vod_index_inventory(&vod_pending);
           vod_free(&vod_data);vod_data=vod_pending;memset(&vod_pending,0,sizeof vod_pending);
           vod_rebuild();focus=old_focus;vod_scroll=old_scroll;
-          source_loaded=operation!=8||!worker_categories_missing;vod_failed=!worker_ok;
+          source_loaded=!fallback_fetch&&(operation!=8||!worker_categories_missing);vod_failed=!worker_ok;
           if(operation==7){
             int k=vod_request_kind;
             char (*done)[64]=realloc(vod_done[k],(vod_done_count[k]+1)*sizeof *done);
@@ -2262,7 +2262,7 @@ void g5ui_update(void){
       }
     }
     free(staging);staging=NULL;vod_free(&vod_pending);
-    if(fallback_fetch){action[0]=0;start(2);}
+    if(fallback_fetch){action[0]=0;if(!start(2))source_loaded=0;}
     if(phone_fetch&&!start(2)){phone_stage=0;celular_status("{\"s\":\"err\"}");}
   }
   if(vod_begin_pending&&!atomic_load(&busy)){vod_begin_pending=0;vod_begin();}
