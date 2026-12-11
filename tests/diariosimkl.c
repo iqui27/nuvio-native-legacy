@@ -229,6 +229,29 @@ int main(void) {
   fio(vt);
   assert(diario_n(1) == 0 && cursorWrites == 0);
 
+  // Diario no teto: o lote e recusado e o cursor Simkl nao avanca. A proxima
+  // volta relera a mesma janela em vez de pular atividade importada.
+  { static DiarioEntrada cheio[DIARIO_MAX];
+    diario_dono("simkl-full");
+    for (int i = 0; i < DIARIO_MAX; i++) {
+      memset(&cheio[i], 0, sizeof cheio[i]);
+      snprintf(cheio[i].id, sizeof cheio[i].id, "tt77%05d", i);
+      cheio[i].tipo = DIARIO_FILME;
+      cheio[i].origem = DIARIO_ORIG_PLAYER;
+      cheio[i].quando = 1790000000LL + i;
+      cheio[i].hora = -1;
+    }
+    assert(diario_adicionar_lote(1, cheio, DIARIO_MAX) == DIARIO_MAX);
+    storedCursor[0] = 0; cursorWrites = 0;
+    vt = calloc(1, sizeof *vt);
+    vt->perfil = 1; vt->dono = diario_dono_geracao(); vt->cred = simklCredGen;
+    snprintf(vt->tk, sizeof vt->tk, "simkl-tok-1");
+    fio(vt);
+    assert(diario_n(1) == DIARIO_MAX);
+    assert(cursorWrites == 0);
+    assert(atomic_load(&erroPendente) == 1);
+    atomic_store(&erroPendente, 0); }
+
   printf("diariosimkl: ok\n");
   return 0;
 }

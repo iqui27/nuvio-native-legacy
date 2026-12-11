@@ -808,25 +808,42 @@ static void tratar(Job *j) {
       esperarAte = agora + ESPERA_FALHA_S;
       printf("[diarionuvem] resposta invalida no pull\n");
     } else {
+      int aceitou = 1;
       if (n > 0) {
         cacheTitulosResposta(j->resp);
-        diario_adicionar_lote_nuvem(j->perfil, v, n, j->dono);
+        aceitou = diario_adicionar_lote_nuvem(j->perfil, v, n, j->dono) >= 0;
       }
       for (int i = 0; i < nDel; i++)
-        diario_apagar_nuvem(j->perfil, del[i].id, del[i].temporada, del[i].episodio, del[i].quando, j->dono);
-      if (ate > syncDesde[p]) syncDesde[p] = ate;
-      if (rev > syncRev[p]) syncRev[p] = rev;
-      syncUltima[p] = agora;
-      ultimoPull[p] = agora;
-      erroSync[p] = 0;
-      gravarCursor(p);
-      printf("[diarionuvem] restaurou %d, apagou %d%s\n", n, nDel, mais ? " (continua)" : "");
-      if (mais && ate > desdeAntes) {
-        pullPend[p] = 2;
-        esperarAte = 0;
-      } else {
+        if (diario_apagar_nuvem(j->perfil, del[i].id, del[i].temporada, del[i].episodio,
+                                del[i].quando, j->dono) < 0)
+          aceitou = 0;
+      printf("[diarionuvem] restaurou %d, apagou %d%s%s\n", n, nDel,
+             mais ? " (continua)" : "", aceitou ? "" : " (destino cheio/incerto)");
+      if (!aceitou) {
+        // Sem cursor novo: a mesma pagina precisa voltar ate caber com
+        // seguranca. Marcar como restaurado aqui perderia os itens recusados.
+        // A prioridade de continuacao NAO sobrevive a falha: retida, ela
+        // passaria na frente dos uploads a cada passo e, com o destino
+        // persistentemente cheio, edicoes e remocoes locais nunca sairiam.
+        // Como o cursor nao avancou, o pull periodico retenta a mesma
+        // pagina — idempotente pela fusao — depois que os uploads fluirem.
+        erroSync[p] = 1;
         pullPend[p] = 0;
-        if (!diario_nuvem_pendentes(j->perfil)) forcarAgora = 0;
+        esperarAte = agora + ESPERA_FALHA_S;
+      } else {
+        if (ate > syncDesde[p]) syncDesde[p] = ate;
+        if (rev > syncRev[p]) syncRev[p] = rev;
+        syncUltima[p] = agora;
+        ultimoPull[p] = agora;
+        erroSync[p] = 0;
+        gravarCursor(p);
+        if (mais && ate > desdeAntes) {
+          pullPend[p] = 2;
+          esperarAte = 0;
+        } else {
+          pullPend[p] = 0;
+          if (!diario_nuvem_pendentes(j->perfil)) forcarAgora = 0;
+        }
       }
     }
   }
