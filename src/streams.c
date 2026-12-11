@@ -201,8 +201,7 @@ static Stream *lista;
 static int n = 0;
 // Workers publish source mutations; UI caches consume this revision.
 static _Atomic unsigned folhaRevisao;
-static _Atomic int scanValidoAte;   // #705: declaracao adiantada — definicao junto da varredura
-static _Atomic unsigned scanEpoca;
+static _Atomic unsigned long long scanSelo;   // #705: epoca<<32|validade — declaracao adiantada
 static void scanInvalidar(void);
 static unsigned folhaDadosVersao;
 static void folhaDados(void);
@@ -5859,12 +5858,17 @@ static void audioDiagContar(int i, const char *pref, int permitida, int visivel)
 // sem bump imediato (tsContinuo, selosPacote) tambem resetam por seguranca.
 // Linhas com irmaos de copia dependem das outras no teste de dedup e nunca
 // sao cacheadas.
-static _Atomic int scanValidoAte;
-static _Atomic unsigned scanEpoca;
-// #705: invalidacao transacional — zera a validade e marca a epoca, para que
-// folhaDados nao republice o cache se uma mutacao chegar no meio da varredura
-// (fio de debrid/selos escreve concorrente; sem a epoca o reset se perderia).
-static void scanInvalidar(void) { atomic_store(&scanValidoAte, 0); atomic_fetch_add(&scanEpoca, 1); }
+// #705: epoca e validade numa unica palavra atomica — qualquer invalidacao bate a epoca,
+// tornando a validade velha irreconhecivel sem precisar zera-la. A publicacao so vinga
+// por compare-exchange se nenhuma invalidacao chegou no meio da varredura: nao ha janela
+// entre conferir a epoca e publicar, nem com o fio de debrid/selos escrevendo concorrente.
+static _Atomic unsigned long long scanSelo;
+static unsigned long long scanSeloPublicado;
+static void scanInvalidar(void) { atomic_fetch_add(&scanSelo, 1ULL << 32); }
+static int scanValidadeLida(void) {
+  unsigned long long s = atomic_load(&scanSelo);
+  return s == scanSeloPublicado ? (int)(s & 0xffffffffu) : 0;
+}
 static unsigned char *scanBloco;  // dono unico dos quatro arrays abaixo
 static unsigned char *scanPassa, *scanByFarol, *scanByCfg;
 static unsigned *scanEm;          // bitmask: bit 0 = passaFiltroEm(0), bit p = passaFiltroEm(p)
@@ -5949,8 +5953,10 @@ static void folhaDados(void) {
   folhaQuarentenaAddons = qAddons;
   const char *pref = idiomaFiltroAudio();
   int scanOk = scanReservar(n) && nProvedores <= 31;
-  if (scanValidoAte > n) scanInvalidar();
-  const unsigned ep0 = atomic_load(&scanEpoca);
+  if (scanValidadeLida() > n) scanInvalidar();
+  const unsigned long long selo0 = atomic_load(&scanSelo);
+  const unsigned ep0 = (unsigned)(selo0 >> 32);
+  const int scanValidoAte = scanValidadeLida();
   for (int i = 0; i < n; i++) {
     int byFarol, byCfg, passa;
     unsigned em = 0;
@@ -5982,7 +5988,13 @@ static void folhaDados(void) {
     } else if ((canalFolha || stream_filtro_permite(&lista[i])) && !chipsOk(i) &&
         (filtro <= 0 || filtro >= nProvedores || doProvedor(&lista[i], filtro))) folhaOcultos++;
   }
-  atomic_store(&scanValidoAte, scanOk && atomic_load(&scanEpoca) == ep0 ? n : 0);
+  if (scanOk) {
+    unsigned long long s = atomic_load(&scanSelo);
+    while ((unsigned)(s >> 32) == ep0) {
+      unsigned long long quer = ((unsigned long long)ep0 << 32) | (unsigned)n;
+      if (atomic_compare_exchange_weak(&scanSelo, &s, quer)) { scanSeloPublicado = quer; break; }
+    }
+  }
   folhaBloqueada = stream_filtro_bloqueou();
   folhaVisiveis = filtrosVisiveisCalcular();
   folhaAuto = automaticoDaFolhaModoCalcular();
