@@ -2166,6 +2166,28 @@ static int cpComplexoAtlas(Uint32 cp) {
   return 0;
 }
 
+// A GSUB calt da Inter Display pode mudar glifos mesmo com espacos
+// no contexto ("1080 × 720", "≈42 min assistidos"). O atlas usa glifos
+// isolados. O ponto medio (U+00B7) e as reticencias (U+2026) ficam no atlas.
+static int cpGatilhoCaltAtlas(uint32_t cp) {
+  if (cp > 0 && cp < 128u) return strchr("()[]{}:-+<>=*~@", (int)cp) != NULL;
+  if ((cp >= 0x2196u && cp <= 0x2199u) ||
+      (cp >= 0x27F5u && cp <= 0x27FAu) ||
+      (cp >= 0xE000u && cp <= 0xF8FFu)) return 1;
+  switch (cp) {
+    case 0x00B1u: case 0x00D7u: case 0x00F7u:
+    case 0x2012u: case 0x2013u: case 0x2014u:
+    case 0x2022u: case 0x2023u: case 0x2043u: case 0x204Cu: case 0x204Du:
+    case 0x2190u: case 0x2192u: case 0x2194u:
+    case 0x21D0u: case 0x21D2u: case 0x21D4u:
+    case 0x2212u: case 0x2248u: case 0x2260u: case 0x2264u: case 0x2265u:
+    case 0x25AAu: case 0x25E6u:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
 static int atlasCriarPagina(int p) {
   if (p < 0 || p >= ATLAS_MAX_PAGINAS) return 0;
   if (atlasPaginas[p].tex) return 1;
@@ -2325,13 +2347,7 @@ static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s,
   for (const unsigned char *p = (const unsigned char *)s; *p;) {
     int nb = 1;
     Uint32 cp = decodifica(p, &nb);
-    if (nCps >= ATLAS_MAX_LINHA_CPS || cpComplexoAtlas(cp)) return 0;
-    // As variantes contextuais da Inter podem atravessar espacos, como em
-    // "S - E" e "1080 × 720". Esses caracteres precisam da linha moldada.
-    if ((cp < 128 && strchr("()[]{}:-+<>=*~@", (int)cp)) ||
-        cp == 0x00B1 || cp == 0x00D7 || cp == 0x00F7 ||  // ± × ÷
-        cp == 0x2013 || cp == 0x2014 || cp == 0x2022 ||  // – — •
-        cp == 0x2190 || cp == 0x2192 || cp == 0x2212) return 0;  // ← → −
+    if (nCps >= ATLAS_MAX_LINHA_CPS || cpComplexoAtlas(cp) || cpGatilhoCaltAtlas(cp)) return 0;
     p += nb;
     if (!TTF_GlyphIsProvided(fonte, (Uint16)cp)) return 0;
     byteEnd[nCps] = (int)(p - (const unsigned char *)s);

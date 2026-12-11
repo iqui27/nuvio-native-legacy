@@ -394,8 +394,10 @@ static void testarParidade(void (*desenhar)(int), const char *nome, int altura,
 static const char *const CASOS_CALT[] = {
   // Primeira pagina: casos visiveis nas capturas OFF/ON.
   "21:30", "HD-4K", "->", "S - E", "21 : 30", "2024–2026", "4K — HDR",
-  "1080 × 720", "@ABC", "A*B", "A~B", "S01 - E02", "1920×1080",
-  "Chave da API — OK", "4–8 dígitos",
+  "1080 × 720", "@ABC", "A*B", "A~B", "≈42 min assistidos",
+  "A ≤ B · A ≥ B · A ≠ B", "A ⇒ B · A ↔ B", "S01 - E02",
+  // Demais paginas: regressao de paridade em todos os estilos.
+  "1920×1080", "Chave da API — OK", "4–8 dígitos",
   "Hoje 21:30 - 23:45", "T1:E2", "10:30 AM", "M:SS", "S-E", "ABC-DEF",
   "E-MAIL", "+18", "A->B", "Ir -> Voltar", "<- Voltar", "=>", "Wi-Fi",
   "HD - 4K", "ABC - DEF", "A : B", "T2 - E5", "PT - BR", "1 - 2", "NOTA : 8",
@@ -405,6 +407,12 @@ static const char *const CASOS_CALT[] = {
   "A ± B", "8 ÷ 2", "A • B", "A ← B", "A → B", "1 − 2",
   "A ( B", "A ) B", "A [ B", "A ] B", "A { B", "A } B",
   "A + B", "A < B", "A = B", "A > B",
+  "· ≈42 min assistidos",
+  "A ‒ B", "A ‣ B", "A ⁃ B", "A ⁌ B", "A ⁍ B",
+  "A ↔ B", "A ↖ B", "A ↗ B", "A ↘ B", "A ↙ B",
+  "A ⇐ B", "A ⇒ B", "A ⇔ B", "A ≈ B", "A ≠ B", "A ≤ B", "A ≥ B",
+  "A ▪ B", "A ◦ B", "A ⟵ B", "A ⟶ B", "A ⟷ B", "A ⟸ B", "A ⟹ B", "A ⟺ B",
+  "A \xEE\x82\x88 B",  // U+E088
 };
 static const int CALT_X[] = {12, 206, 473, 811, 1292, FB_W};
 enum { CALT_Y = 4, CALT_ALTURA = 67, CALT_LINHAS_PAGINA = 15 };
