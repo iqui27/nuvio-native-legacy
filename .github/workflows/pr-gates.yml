@@ -26,3 +26,11 @@ jobs:
       - name: Run portable PR gates
         run: |
           python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1
+
+      - name: Check generated tokens
+        run: |
+          python3 -I tools/tokens/gen-nv-tokens.py --check
+
+      - name: Check diff loose colors
+        run: |
+          python3 -I tools/tokens/check-diff-cores.py --base origin/integracao/2.1
