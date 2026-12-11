@@ -14,6 +14,7 @@
 #include "bidi.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
+#include <ctype.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2327,10 +2328,10 @@ static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s,
     int nb = 1;
     Uint32 cp = decodifica(p, &nb);
     if (nCps >= ATLAS_MAX_LINHA_CPS || cpComplexoAtlas(cp)) return 0;
-    // A Inter usa variantes contextuais em "(Brasil)", "[Brasil]" e "{Brasil}".
+    // A Inter usa variantes contextuais em "(Brasil)", "21:30", "S-E" e "->".
     // Pontuacao isolada pode usar o glifo em cache; anexada precisa da linha moldada.
-    if (cp < 128 && strchr("()[]{}", (int)cp) &&
-        ((p > ini && p[-1] != ' ') || (p[1] && p[1] != ' '))) return 0;
+    if (nb == 1 && cp < 128 && strchr("()[]{}:-+<>=", (int)cp) &&
+        ((p > ini && !isspace(p[-1])) || (p[1] && !isspace(p[1])))) return 0;
     p += nb;
     if (!TTF_GlyphIsProvided(fonte, (Uint16)cp)) return 0;
     byteEnd[nCps] = (int)(p - (const unsigned char *)s);
