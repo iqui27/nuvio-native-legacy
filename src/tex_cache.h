@@ -301,6 +301,15 @@ int  tex_esquecer(const char *caminho);
 int  tex_historico(long *saida, int max);
 long tex_orcamento_bytes(void);
 
+int  tex_c3_ativo(void);
+extern long tex_c3_pool_hits;
+extern long tex_c3_pool_misses;
+extern long tex_c3_subuploads;
+extern long tex_c3_teximage_calls;
+extern int  tex_c3_pool_itens;
+extern long tex_c3_pool_bytes;
+extern long tex_c3_budget_defer;
+
 #endif
 
 // Quanto o cache de DISCO ocupa. No Tizen o "disco" e MEMFS: isto e RAM que

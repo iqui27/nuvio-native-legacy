@@ -1,0 +1,621 @@
+#include "ajustes.h"
+#include "gfx.h"
+#include "idioma.h"
+#include "perftv.h"
+#include "tex_cache.h"
+#include "text.h"
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define FB_W 1920
+#define FB_H 1080
+
+static void salvarPng(const unsigned char *rgba, const char *caminho) {
+  SDL_Surface *surf = SDL_CreateRGBSurfaceWithFormat(
+      0, FB_W, FB_H, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(surf != NULL);
+  for (int y = 0; y < FB_H; y++) {
+    memcpy((unsigned char *)surf->pixels + (size_t)y * surf->pitch,
+           rgba + (size_t)(FB_H - 1 - y) * FB_W * 4, (size_t)FB_W * 4);
+  }
+  assert(IMG_SavePNG(surf, caminho) == 0);
+  SDL_FreeSurface(surf);
+}
+
+static void lerFbo(unsigned char *dst) {
+  glReadPixels(0, 0, FB_W, FB_H, GL_RGBA, GL_UNSIGNED_BYTE, dst);
+}
+
+typedef struct {
+  double mae;
+  double fracMaior24;
+  int maxDiff;
+  int ativos;
+} DiffStats;
+
+static DiffStats compararRegiao(const unsigned char *a, const unsigned char *b,
+                                int x0, int y0, int w, int h) {
+  DiffStats st;
+  memset(&st, 0, sizeof st);
+  long soma = 0;
+  long total = 0;
+  long acima = 0;
+  for (int y = y0; y < y0 + h && y < FB_H; y++) {
+    int glY = FB_H - 1 - y;
+    for (int x = x0; x < x0 + w && x < FB_W; x++) {
+      size_t off = ((size_t)glY * FB_W + (size_t)x) * 4;
+      int dr = abs((int)a[off + 0] - (int)b[off + 0]);
+      int dg = abs((int)a[off + 1] - (int)b[off + 1]);
+      int db = abs((int)a[off + 2] - (int)b[off + 2]);
+      int dm = dr > dg ? (dr > db ? dr : db) : (dg > db ? dg : db);
+      if (dm > st.maxDiff) st.maxDiff = dm;
+      if (dm > 24) acima++;
+      if (a[off + 0] > 28 || a[off + 1] > 28 || a[off + 2] > 28 ||
+          b[off + 0] > 28 || b[off + 1] > 28 || b[off + 2] > 28) {
+        st.ativos++;
+      }
+      soma += dr + dg + db;
+      total += 3;
+    }
+  }
+  st.mae = total > 0 ? (double)soma / (double)total : 0.0;
+  st.fracMaior24 = (w > 0 && h > 0) ? (double)acima / (double)((long)w * h) : 0.0;
+  return st;
+}
+
+static void criarPosterPng(const char *caminho, int w, int h, int seed) {
+  SDL_Surface *surf = SDL_CreateRGBSurfaceWithFormat(
+      0, w, h, 32, SDL_PIXELFORMAT_ABGR8888);
+  assert(surf != NULL);
+  unsigned char br = (unsigned char)(40 + ((seed * 53) % 160));
+  unsigned char bg = (unsigned char)(45 + ((seed * 97) % 150));
+  unsigned char bb = (unsigned char)(60 + ((seed * 131) % 150));
+  for (int y = 0; y < h; y++) {
+    unsigned char *row = (unsigned char *)surf->pixels + (size_t)y * surf->pitch;
+    for (int x = 0; x < w; x++) {
+      int cx = x - w / 2;
+      int cy = y - h / 2;
+      int dist2 = cx * cx + cy * cy;
+      int r = (int)br + (y * 70) / h;
+      int g = (int)bg + (x * 60) / w;
+      int b = (int)bb + ((x ^ y) & 31);
+      if (dist2 < (w / 4) * (w / 4)) {
+        r = 230 - (seed * 17 % 60);
+        g = 190 - (seed * 29 % 70);
+        b = 90 + (seed * 37 % 100);
+      }
+      if (x < 6 || x >= w - 6 || y < 6 || y >= h - 6) {
+        r = 220; g = 220; b = 235;
+      }
+      row[x * 4 + 0] = (unsigned char)(r > 255 ? 255 : r);
+      row[x * 4 + 1] = (unsigned char)(g > 255 ? 255 : g);
+      row[x * 4 + 2] = (unsigned char)(b > 255 ? 255 : b);
+      row[x * 4 + 3] = 255;
+    }
+  }
+  assert(IMG_SavePNG(surf, caminho) == 0);
+  SDL_FreeSurface(surf);
+}
+
+static const char *TITULOS_PT[36] = {
+  "A Extraordinária Jornada da Estação Espacial Brasileira no Século XXI",
+  "Memórias Póstumas de Brás Cubas — Edição Restaurada em 4K HDR",
+  "Coração de Aço · Temporada 3 · Episódio 8: Último Refúgio",
+  "Crônicas do Atlântico Sul · Aventura & Ficção Científica",
+  "O Mistério da Ilha das Marés · Direção Especial de Cinema",
+  "Sinfonia de São Paulo · Documentário Musical Completo",
+  "Horizonte Perdido na Amazônia · Expedição Internacional",
+  "Guardiões da Constelação Órion · Parte II: Renascimento",
+  "Segredos do Observatório Nacional · Episódio 12 ›",
+  "Café com Poesia em Ouro Preto · Série Original Brasileira",
+  "Além da Nebulosa de Carina · Ciência & Exploração",
+  "Noites de Inverno em Gramado · Drama Contemporâneo",
+  "O Último Relojoeiro de Lisboa · Minissérie em 6 Partes",
+  "Águas Profundas do Pantanal · Natureza em Alta Definição",
+  "Labirinto de Espelhos · Suspense Psicológico Premiado",
+  "A Grande Travessia dos Andes · Relato de Sobrevivência",
+  "Código Vermelho no Atlântico · Ação & Espionagem",
+  "Vozes da Serra da Mantiqueira · Antologia Regional",
+  "Ponte para o Amanhã · Romance & Ficção",
+  "O Arquipélago Esquecido · Mistério Histórico",
+  "Estrelas Sobre o Sertão · Cinema Independente",
+  "A Máquina do Tempo de Recife · Comédia Dramática",
+  "Tempestade Solar 2099 · Thriller Científico",
+  "Cartas de um Verão em Salvador · Drama Biográfico",
+  "Sombra na Cidadela · Fantasia Épica · Capítulo IV",
+  "Rota das Especiarias · Documentário Histórico",
+  "O Violinista da Estação Central · Musical",
+  "Fronteira do Silêncio · Policial & Investigação",
+  "Maré Alta em Florianópolis · Esporte & Superação",
+  "O Jardim das Borboletas Azuis · Animação Familiar",
+  "Crise na Órbita Lunar · Ficção & Suspense",
+  "Lendas do Rio São Francisco · Folclore Brasileiro",
+  "A Última Sessão do Cine Glória · Homenagem",
+  "Ecos da Floresta de Araucárias · Documentário",
+  "Desafio nas Alturas · Aviação & Engenharia",
+  "O Farol do Fim do Mundo · Aventura Clássica"
+};
+
+static const char *METAS_PT[36] = {
+  "2026 · 2h 14min · 4K · Áudio PT-BR",
+  "2025 · 1h 52min · HDR10 · Legendas PT",
+  "2026 · T3 E8 · 54min · Dolby 5.1",
+  "2024 · 2h 05min · Ação · 14+",
+  "2026 · 1h 48min · Suspense · 12+",
+  "2023 · 1h 36min · Documentário · Livre",
+  "2025 · 2h 21min · Aventura · 10+",
+  "2026 · 2h 09min · Ficção · 14+",
+  "2025 · T1 E12 · 49min · 4K UHD",
+  "2024 · T2 E4 · 42min · Drama",
+  "2026 · 1h 58min · Ciência · Livre",
+  "2025 · 1h 44min · Drama · 12+",
+  "2023 · 6 episódios · 4K · PT-PT/BR",
+  "2026 · 1h 30min · Natureza · HDR",
+  "2024 · 2h 01min · Suspense · 16+",
+  "2025 · 1h 55min · Sobrevivência · 14+",
+  "2026 · 2h 12min · Ação · 16+",
+  "2024 · T1 E7 · 38min · Antologia",
+  "2025 · 1h 49min · Romance · 12+",
+  "2023 · 2h 03min · História · 10+",
+  "2026 · 1h 41min · Cinema · 12+",
+  "2025 · 1h 37min · Comédia · Livre",
+  "2026 · 2h 18min · Thriller · 14+",
+  "2024 · 1h 50min · Biografia · 12+",
+  "2026 · Cap. IV · 1h 02min · Fantasia",
+  "2023 · 1h 45min · História · Livre",
+  "2025 · 1h 54min · Musical · Livre",
+  "2026 · T2 E9 · 51min · Policial",
+  "2024 · 1h 39min · Esporte · Livre",
+  "2026 · 1h 32min · Animação · Livre",
+  "2025 · 2h 07min · Ficção · 12+",
+  "2024 · T1 E5 · 46min · Folclore",
+  "2023 · 1h 47min · Clássico · 10+",
+  "2026 · 1h 28min · Ecologia · Livre",
+  "2025 · 1h 56min · Engenharia · Livre",
+  "2024 · 2h 04min · Aventura · 10+"
+};
+
+static void desenharCenaTexto(void) {
+  txt_novo_quadro();
+  gfx_novo_quadro();
+  glClearColor(0.055f, 0.063f, 0.086f, 1.0f);
+  glClear(GL_COLOR_BUFFER_BIT);
+
+  gfx_cor((GfxRect){48, 34, 1824, 146}, 16.0f / 146.0f, 0.10f, 0.12f, 0.16f, 0.96f);
+  TxtLinha l0 = txt_linha_bruta(TXT_TITULO2,
+      "Catálogo em Destaque · Ação & Ficção Científica ›", 245, 248, 255, 255);
+  txt_desenhar(l0, 76, 44);
+
+  TxtLinha l1 = txt_linha_bruta(TXT_HEADLINE,
+      "Ç, Ã, Õ, É, Ú, Â, Ê, Ô, À, Ü · Série Original — Episódio 12 · Português (Brasil)",
+      214, 224, 242, 255);
+  txt_desenhar(l1, 76, 100);
+
+  TxtLinha l2 = txt_linha_bruta(TXT_BODY,
+      "Continuar Assistindo · Coleções · Recomendações · Busca · Ajustes",
+      172, 188, 214, 255);
+  txt_desenhar(l2, 76, 142);
+
+  /* 6x6 grid of truncated PT-BR titles + metadata (72 distinct lines) */
+  for (int idx = 0; idx < 36; idx++) {
+    int col = idx % 6;
+    int row = idx / 6;
+    float x = 48.0f + col * 308.0f;
+    float y = 200.0f + row * 104.0f;
+    gfx_cor((GfxRect){x, y, 292, 90}, 10.0f / 90.0f, 0.09f, 0.11f, 0.15f, 0.95f);
+    TxtLinha tit = txt_linha_corta_bruta(TXT_CALLOUT, TITULOS_PT[idx],
+                                         240, 244, 252, 255, 264.0f);
+    txt_desenhar(tit, x + 14.0f, y + 14.0f);
+    TxtLinha meta = txt_linha_corta_bruta(TXT_CAPTION, METAS_PT[idx],
+                                          162, 178, 204, 255, 264.0f);
+    txt_desenhar(meta, x + 14.0f, y + 52.0f);
+  }
+
+  /* Bottom international & RTL panel (y = 840..1040) */
+  gfx_cor((GfxRect){48, 840, 1824, 204}, 14.0f / 204.0f, 0.09f, 0.10f, 0.14f, 0.96f);
+
+  /* Arabic / RTL (must fall back safely to per-line shaping) */
+  TxtLinha ar1 = txt_linha_bruta(TXT_HEADLINE, "العربية Nuvio 2026 — فيلم وثائقي",
+                                 245, 232, 198, 255);
+  txt_desenhar(ar1, 76, 852);
+  TxtLinha ar2 = txt_linha_bruta(TXT_BODY, "سلام · مرحبا بكم في نوفو",
+                                 230, 215, 180, 255);
+  txt_desenhar(ar2, 76, 896);
+
+  /* Cyrillic, Greek, CJK */
+  TxtLinha cyr = txt_linha_bruta(TXT_BODY, "Космическая станция · Сезон 2 · Серия 5",
+                                 198, 224, 255, 255);
+  txt_desenhar(cyr, 76, 940);
+  TxtLinha grk = txt_linha_bruta(TXT_BODY, "Αστρονομία και Σύμπαν · Επεισόδιο 4",
+                                 198, 242, 224, 255);
+  txt_desenhar(grk, 76, 976);
+  TxtLinha cjk = txt_linha_bruta(TXT_BODY, "宇宙の旅 2026 · 第3話 · 特别篇",
+                                 235, 212, 248, 255);
+  txt_desenhar(cjk, 960, 940);
+}
+
+static void renderizarCenaTextoCompleta(void) {
+  for (int q = 0; q < 16; q++) {
+    int pAntes = txt_pendentes;
+    desenharCenaTexto();
+    if (txt_pendentes == pAntes) return;
+  }
+  assert(0 && "texto pendente nao estabilizou");
+}
+
+static void esperarPosters(const char (*caminhos)[512], int n, float largLayout,
+                           GLuint *saidaTex) {
+  for (int i = 0; i < n; i++) saidaTex[i] = 0;
+  for (int quadro = 0; quadro < 400; quadro++) {
+    int prontos = 0;
+    tex_novo_quadro();
+    tex_bombear(8);
+    for (int i = 0; i < n; i++) {
+      GLuint t = tex_obter_larg(caminhos[i], largLayout);
+      saidaTex[i] = t;
+      if (t) prontos++;
+    }
+    if (prontos == n) return;
+    SDL_Delay(5);
+  }
+  assert(0 && "timeout carregando posters locais no tex_cache");
+}
+
+static void desenharCenaGrade(const GLuint *texs, int n) {
+  txt_novo_quadro();
+  gfx_novo_quadro();
+  glClearColor(0.05f, 0.055f, 0.075f, 1.0f);
+  glClear(GL_COLOR_BUFFER_BIT);
+
+  TxtLinha hdr = txt_linha_bruta(TXT_TITULO2,
+      "Grade de Pôsteres · Reuso de Texturas e Atlas de Glifos (PT-BR)",
+      245, 248, 255, 255);
+  txt_desenhar(hdr, 60, 32);
+
+  for (int i = 0; i < n && i < 12; i++) {
+    int col = i % 6;
+    int row = i / 6;
+    float x = 60.0f + col * 304.0f;
+    float y = 104.0f + row * 476.0f;
+    gfx_cor((GfxRect){x, y, 280, 452}, 12.0f / 452.0f, 0.09f, 0.10f, 0.14f, 0.96f);
+    if (texs[i]) {
+      gfx_rect((GfxRect){x + 12.0f, y + 12.0f, 256.0f, 360.0f}, texs[i],
+               GFX_CARD, 0.0f, 0.0f, 0.0f, 10.0f / 360.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+    }
+    TxtLinha tit = txt_linha_corta_bruta(TXT_CALLOUT, TITULOS_PT[i],
+                                         240, 244, 252, 255, 256.0f);
+    txt_desenhar(tit, x + 12.0f, y + 382.0f);
+    TxtLinha meta = txt_linha_corta_bruta(TXT_CAPTION, METAS_PT[i],
+                                          162, 178, 204, 255, 256.0f);
+    txt_desenhar(meta, x + 12.0f, y + 418.0f);
+  }
+}
+
+static void testarChaveC3(void) {
+  unsetenv("NUVIO_OPT_OFF");
+  assert(txt_c3_ativo() == 1);
+  assert(tex_c3_ativo() == 1);
+
+  setenv("NUVIO_OPT_OFF", "c3", 1);
+  assert(txt_c3_ativo() == 0);
+  assert(tex_c3_ativo() == 0);
+
+  setenv("NUVIO_OPT_OFF", "all", 1);
+  assert(txt_c3_ativo() == 0);
+  assert(tex_c3_ativo() == 0);
+
+  setenv("NUVIO_OPT_OFF", "c1,c2", 1);
+  assert(txt_c3_ativo() == 1);
+  assert(tex_c3_ativo() == 1);
+
+  setenv("NUVIO_OPT_OFF", "c1,c3", 1);
+  assert(txt_c3_ativo() == 0);
+  assert(tex_c3_ativo() == 0);
+
+  unsetenv("NUVIO_OPT_OFF");
+  assert(txt_c3_ativo() == 1);
+  assert(tex_c3_ativo() == 1);
+  puts("ok  chave runtime c3 (NUVIO_OPT_OFF=c3/all/c1,c2/unset)");
+}
+
+int main(int argc, char **argv) {
+  const char *outDir = argc >= 2 && argv[1][0] ? argv[1] : NULL;
+  char tmpDir[] = "/tmp/nuvio-c3-test-XXXXXX";
+  assert(mkdtemp(tmpDir) != NULL);
+
+  char dadosDir[512];
+  snprintf(dadosDir, sizeof dadosDir, "%s/dados", tmpDir);
+  assert(mkdir(dadosDir, 0700) == 0);
+  char ajPath[600];
+  snprintf(ajPath, sizeof ajPath, "%s/ajustes.txt", dadosDir);
+  FILE *ajFile = fopen(ajPath, "w");
+  assert(ajFile != NULL);
+  fprintf(ajFile, "idioma %d\n", IDIOMA_PT);
+  fclose(ajFile);
+  ajustes_dir(dadosDir);
+  ajustes_iniciar();
+  assert(ajustes_idioma() == IDIOMA_PT);
+
+  SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
+  assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
+  assert((IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG) & IMG_INIT_PNG) != 0);
+#if defined(__APPLE__)
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#else
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#endif
+  SDL_Window *win = SDL_CreateWindow("c3-atlas-texupload", 0, 0, 64, 64,
+                                     SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN);
+  assert(win != NULL);
+  SDL_GLContext gl = SDL_GL_CreateContext(win);
+  assert(gl != NULL);
+
+  GLuint fboTex = 0, fbo = 0;
+  glGenTextures(1, &fboTex);
+  glBindTexture(GL_TEXTURE_2D, fboTex);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, FB_W, FB_H, 0, GL_RGBA,
+               GL_UNSIGNED_BYTE, NULL);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glGenFramebuffers(1, &fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                         fboTex, 0);
+  assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+  glViewport(0, 0, FB_W, FB_H);
+  gfx_tamanho_alvo(FB_W, FB_H);
+  assert(gfx_iniciar());
+
+  testarChaveC3();
+
+  unsigned char *bufOff = malloc((size_t)FB_W * FB_H * 4);
+  unsigned char *bufOn = malloc((size_t)FB_W * FB_H * 4);
+  assert(bufOff != NULL && bufOn != NULL);
+
+  /* --- PART A: Glyph Atlas C3 OFF vs ON --- */
+  setenv("NUVIO_OPT_OFF", "c3", 1);
+  assert(txt_iniciar("deploy/app", 1));
+  txt_c3_atlas_linhas = 0;
+  txt_c3_fallback_linhas = 0;
+  txt_c3_glifo_uploads = 0;
+  txt_c3_tex_criadas = 0;
+  txt_c3_atlas_resets = 0;
+  perftv_enabled = 1;
+  perftv_uploads = 0;
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  renderizarCenaTextoCompleta();
+  int offTexCriadas = txt_c3_tex_criadas;
+  int offAtlasLinhas = txt_c3_atlas_linhas;
+  int offFallback = txt_c3_fallback_linhas;
+  int offPerfUploads = perftv_uploads;
+  lerFbo(bufOff);
+  if (outDir) {
+    char p[1024];
+    snprintf(p, sizeof p, "%s/c3-off-texto-pt.png", outDir);
+    salvarPng(bufOff, p);
+  }
+  txt_encerrar();
+
+  unsetenv("NUVIO_OPT_OFF");
+  assert(txt_iniciar("deploy/app", 1));
+  txt_c3_atlas_linhas = 0;
+  txt_c3_fallback_linhas = 0;
+  txt_c3_glifo_uploads = 0;
+  txt_c3_tex_criadas = 0;
+  txt_c3_atlas_resets = 0;
+  perftv_uploads = 0;
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  renderizarCenaTextoCompleta();
+  int onTexCriadas = txt_c3_tex_criadas;
+  int onAtlasLinhas = txt_c3_atlas_linhas;
+  int onFallback = txt_c3_fallback_linhas;
+  int onGlifoUploads = txt_c3_glifo_uploads;
+  int onPerfUploads = perftv_uploads;
+  lerFbo(bufOn);
+  if (outDir) {
+    char p[1024];
+    snprintf(p, sizeof p, "%s/c3-on-texto-pt.png", outDir);
+    salvarPng(bufOn, p);
+  }
+
+  /* Draw a second frame to confirm steady-state zero uploads */
+  int antesFrame2Tex = txt_c3_tex_criadas;
+  int antesFrame2Glifos = txt_c3_glifo_uploads;
+  desenharCenaTexto();
+  assert(txt_c3_tex_criadas == antesFrame2Tex);
+  assert(txt_c3_glifo_uploads == antesFrame2Glifos);
+
+  DiffStats diffAll = compararRegiao(bufOff, bufOn, 0, 0, FB_W, FB_H);
+  DiffStats diffPt = compararRegiao(bufOff, bufOn, 48, 34, 1824, 790);
+  DiffStats diffRtl = compararRegiao(bufOff, bufOn, 48, 845, 1200, 88);
+  DiffStats diffIntl = compararRegiao(bufOff, bufOn, 48, 933, 1824, 100);
+
+  printf("[C3-TEXT] OFF: tex_criadas=%d atlas_linhas=%d fallback=%d perf_uploads=%d\n",
+         offTexCriadas, offAtlasLinhas, offFallback, offPerfUploads);
+  printf("[C3-TEXT] ON : tex_criadas=%d atlas_linhas=%d fallback=%d glifo_uploads=%d perf_uploads=%d\n",
+         onTexCriadas, onAtlasLinhas, onFallback, onGlifoUploads, onPerfUploads);
+  printf("[C3-TEXT] DIFF all: mae=%.4f >24=%.5f%% max=%d | PT: mae=%.4f >24=%.5f%% | RTL: mae=%.4f max=%d | INTL: mae=%.4f >24=%.5f%%\n",
+         diffAll.mae, diffAll.fracMaior24 * 100.0, diffAll.maxDiff,
+         diffPt.mae, diffPt.fracMaior24 * 100.0,
+         diffRtl.mae, diffRtl.maxDiff,
+         diffIntl.mae, diffIntl.fracMaior24 * 100.0);
+  fflush(stdout);
+
+  assert(offAtlasLinhas == 0);
+  assert(offTexCriadas >= 75);
+  assert(onAtlasLinhas >= 75);
+  assert(onFallback >= 2);
+  assert(onTexCriadas < offTexCriadas / 8);
+  assert(diffPt.ativos > 15000);
+  assert(diffRtl.ativos > 500);
+  assert(diffRtl.maxDiff == 0);
+  assert(diffAll.mae < 1.5);
+  assert(diffAll.fracMaior24 < 0.015);
+  puts("ok  atlas de glifo C3 OFF vs ON (PT-BR, truncamento/elipse, RTL fallback exato, CJK/cirilico/grego)");
+
+  /* --- PART B: tex_cache.c Pool Reuse + Per-Frame Budget + Pressure + Churn --- */
+  char postersA[12][512], postersB[12][512], postersBurst[10][512], postersMix[6][512];
+  for (int i = 0; i < 12; i++) {
+    snprintf(postersA[i], sizeof postersA[i], "%s/posterA_%02d.png", tmpDir, i);
+    snprintf(postersB[i], sizeof postersB[i], "%s/posterB_%02d.png", tmpDir, i);
+    criarPosterPng(postersA[i], 300, 450, i + 1);
+    criarPosterPng(postersB[i], 300, 450, i + 101);
+  }
+  for (int i = 0; i < 10; i++) {
+    snprintf(postersBurst[i], sizeof postersBurst[i], "%s/burst_%02d.png", tmpDir, i);
+    criarPosterPng(postersBurst[i], 512, 512, i + 201);
+  }
+  for (int i = 0; i < 6; i++) {
+    snprintf(postersMix[i], sizeof postersMix[i], "%s/mix_%02d.png", tmpDir, i);
+    criarPosterPng(postersMix[i], 400, 225, i + 301);
+  }
+
+  GLuint texsOff[12], texsOn[12];
+
+  /* B1: C3 OFF baseline */
+  setenv("NUVIO_OPT_OFF", "c3", 1);
+  assert(tex_iniciar(96));
+  tex_c3_pool_hits = tex_c3_pool_misses = tex_c3_subuploads = 0;
+  tex_c3_teximage_calls = tex_c3_budget_defer = 0;
+  esperarPosters(postersA, 12, 300.0f, texsOff);
+  for (int i = 0; i < 12; i++) assert(tex_esquecer(postersA[i]) == 1);
+  long offTexImgAntesB = tex_c3_teximage_calls;
+  esperarPosters(postersB, 12, 300.0f, texsOff);
+  long offTexImgFaseB = tex_c3_teximage_calls - offTexImgAntesB;
+  long offPoolHits = tex_c3_pool_hits;
+  long offSubUploads = tex_c3_subuploads;
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  desenharCenaGrade(texsOff, 12);
+  lerFbo(bufOff);
+  if (outDir) {
+    char p[1024];
+    snprintf(p, sizeof p, "%s/c3-off-grade-pt.png", outDir);
+    salvarPng(bufOff, p);
+  }
+  tex_encerrar();
+
+  /* B2: C3 ON reuse + visual parity */
+  unsetenv("NUVIO_OPT_OFF");
+  assert(tex_iniciar(96));
+  tex_c3_pool_hits = tex_c3_pool_misses = tex_c3_subuploads = 0;
+  tex_c3_teximage_calls = tex_c3_budget_defer = 0;
+  esperarPosters(postersA, 12, 300.0f, texsOn);
+  for (int i = 0; i < 12; i++) assert(tex_esquecer(postersA[i]) == 1);
+  assert(tex_c3_pool_itens == 12);
+  assert(tex_c3_pool_bytes > 0);
+  long onTexImgAntesB = tex_c3_teximage_calls;
+  esperarPosters(postersB, 12, 300.0f, texsOn);
+  long onTexImgFaseB = tex_c3_teximage_calls - onTexImgAntesB;
+  long onPoolHits = tex_c3_pool_hits;
+  long onSubUploads = tex_c3_subuploads;
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  desenharCenaGrade(texsOn, 12);
+  lerFbo(bufOn);
+  if (outDir) {
+    char p[1024];
+    snprintf(p, sizeof p, "%s/c3-on-grade-pt.png", outDir);
+    salvarPng(bufOn, p);
+  }
+
+  /* Compare poster pixels (skipping text captions below each poster) */
+  int maxPosterDiff = 0;
+  for (int i = 0; i < 12; i++) {
+    int col = i % 6;
+    int row = i / 6;
+    int px = 60 + col * 304 + 14;
+    int py = 104 + row * 476 + 14;
+    DiffStats dp = compararRegiao(bufOff, bufOn, px, py, 252, 356);
+    if (dp.maxDiff > maxPosterDiff) maxPosterDiff = dp.maxDiff;
+  }
+  printf("[C3-TEX] Fase2 OFF: texImage2D=%ld pool_hits=%ld subUploads=%ld\n",
+         offTexImgFaseB, offPoolHits, offSubUploads);
+  printf("[C3-TEX] Fase2 ON : texImage2D=%ld pool_hits=%ld subUploads=%ld poster_maxDiff=%d\n",
+         onTexImgFaseB, onPoolHits, onSubUploads, maxPosterDiff);
+  assert(offPoolHits == 0);
+  assert(offTexImgFaseB >= 12);
+  assert(onPoolHits >= 12);
+  assert(onSubUploads >= 12);
+  assert(onTexImgFaseB == 0);
+  assert(maxPosterDiff <= 1);
+  puts("ok  tex_cache C3 reuso de textura com glTexSubImage2D (0 glTexImage2D na fase 2, pixels identicos)");
+
+  /* B3: Per-frame upload byte budget (no burst stall) */
+  tex_c3_budget_defer = 0;
+  for (int i = 0; i < 10; i++) {
+    (void)tex_obter_larg(postersBurst[i], 512.0f);
+  }
+  for (int wait = 0; wait < 200; wait++) {
+    int nPend = 0;
+    tex_estatisticas(NULL, &nPend, NULL, NULL, NULL);
+    if (wait > 20 && nPend >= 10) break;
+    SDL_Delay(5);
+  }
+  SDL_Delay(150);
+  int primeiroQuadro = tex_bombear(10);
+  printf("[C3-TEX] Burst 10x(512x512): primeiro_quadro=%d budget_defer=%ld\n",
+         primeiroQuadro, tex_c3_budget_defer);
+  assert(primeiroQuadro >= 1 && primeiroQuadro < 10);
+  assert(tex_c3_budget_defer >= 1);
+  GLuint burstTexs[10];
+  esperarPosters(postersBurst, 10, 512.0f, burstTexs);
+  puts("ok  tex_cache C3 orcamento de bytes por quadro adia rajada sem travar");
+
+  /* B4: Strict 1 GB TV budget / pressure drain via tex_aliviar */
+  for (int i = 0; i < 12; i++) assert(tex_esquecer(postersB[i]) == 1);
+  assert(tex_c3_pool_itens > 0 && tex_c3_pool_bytes > 0);
+  tex_aliviar();
+  assert(tex_c3_pool_itens == 0 && tex_c3_pool_bytes == 0);
+  puts("ok  tex_cache C3 tex_aliviar esvazia pool para 0 bytes sob pressao");
+
+  /* B5: High-churn mixed-size stress test (ASan + UBSan) */
+  tex_encerrar();
+  assert(tex_iniciar(64));
+  for (int ciclo = 0; ciclo < 10; ciclo++) {
+    GLuint tmpA[12], tmpM[6];
+    esperarPosters(postersA, 12, 300.0f, tmpA);
+    for (int i = 0; i < 12; i++) (void)tex_esquecer(postersA[i]);
+    esperarPosters(postersMix, 6, 400.0f, tmpM);
+    for (int i = 0; i < 6; i++) (void)tex_esquecer(postersMix[i]);
+    esperarPosters(postersB, 12, 300.0f, tmpA);
+    for (int i = 0; i < 12; i++) (void)tex_esquecer(postersB[i]);
+    char dyn[128];
+    snprintf(dyn, sizeof dyn, "Rolagem Dinâmica Ciclo %d · Época %d · ÇÃÕ ›",
+             ciclo, ciclo * 17 + 3);
+    TxtLinha ld = txt_linha_bruta(TXT_CALLOUT, dyn, 240, 240, 240, 255);
+    txt_desenhar(ld, 60.0f, 60.0f);
+  }
+  assert(glGetError() == GL_NO_ERROR);
+  puts("ok  churn intenso tex_cache + atlas de glifo sem leak/UAF nem erro GL");
+
+  tex_encerrar();
+  txt_encerrar();
+  gfx_encerrar();
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glDeleteFramebuffers(1, &fbo);
+  glDeleteTextures(1, &fboTex);
+  free(bufOff);
+  free(bufOn);
+  SDL_GL_DeleteContext(gl);
+  SDL_DestroyWindow(win);
+  IMG_Quit();
+  SDL_Quit();
+
+  for (int i = 0; i < 12; i++) { unlink(postersA[i]); unlink(postersB[i]); }
+  for (int i = 0; i < 10; i++) unlink(postersBurst[i]);
+  for (int i = 0; i < 6; i++) unlink(postersMix[i]);
+  unlink(ajPath);
+  rmdir(dadosDir);
+  rmdir(tmpDir);
+  puts("c3_atlas_texupload: PASS");
+  return 0;
+}

@@ -1985,6 +1985,10 @@ static GLuint compila(GLenum tipo, const char *src) {
 // Mali-G52 sem cache o link de todos juntos segurava a tela preta por 12 s e
 // quem desligou o vidro (o padrao) nunca o desenha.
 static GLuint vsProg;
+static GLuint quadVbo = 0;
+static GLuint loteProg = 0, loteVbo = 0;
+static GLint loteTela = -1, loteGiro = -1, loteTex = -1, loteCor = -1, loteFoco = -1;
+static int loteFalhou = 0;
 static int gfxVtex;
 static int linkOcorreu;
 int gfx_link_ocorreu(void) { int r = linkOcorreu; linkOcorreu = 0; return r; }
@@ -2128,9 +2132,8 @@ int gfx_iniciar(void) {
   // restaurar por quadro.
   {
     static const GLfloat quad[] = { 0,0, 1,0, 0,1, 1,1 };
-    GLuint vbo = 0;
-    glGenBuffers(1, &vbo);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glGenBuffers(1, &quadVbo);
+    glBindBuffer(GL_ARRAY_BUFFER, quadVbo);
     glBufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
@@ -2159,6 +2162,11 @@ void gfx_encerrar(void) {
   desfEncerrar();
   vidLiberar();
   gfx_brilho_encerrar();
+  if (loteProg) { glDeleteProgram(loteProg); loteProg = 0; }
+  if (loteVbo) { glDeleteBuffers(1, &loteVbo); loteVbo = 0; }
+  if (quadVbo) { glDeleteBuffers(1, &quadVbo); quadVbo = 0; }
+  loteTela = loteGiro = loteTex = loteCor = loteFoco = -1;
+  loteFalhou = 0;
   for (int m = 0; m < GFX_NMODOS; m++)
     if (progs[m].prog) { glDeleteProgram(progs[m].prog); progs[m].prog = 0; }
   progAtual = -1;
@@ -3233,6 +3241,187 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     memcpy(dinPend, din, sizeof dinPend);
     dinPintar(dinResto);
   }
+}
+
+static const char *LOTE_VS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\nprecision highp float;\n#endif\n"
+  "attribute vec2 aPos;\n"
+  "attribute vec2 aUv;\n"
+  "varying highp vec2 vUv;\n"
+  "uniform vec2 uTela;\n"
+  "uniform vec4 uGiro;\n"
+  "void main(){\n"
+  "  vUv = aUv;\n"
+  "  vec2 dg = aPos - uGiro.zw;\n"
+  "  vec2 p = uGiro.zw + vec2(dg.x*uGiro.x - dg.y*uGiro.y, dg.x*uGiro.y + dg.y*uGiro.x);\n"
+  "  gl_Position = vec4(p.x/uTela.x*2.0-1.0, 1.0-p.y/uTela.y*2.0, 0.0, 1.0);\n"
+  "}\n";
+
+static const char *LOTE_FS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+  "varying highp vec2 vUv;\n"
+  "#else\n"
+  "varying mediump vec2 vUv;\n"
+  "#endif\n"
+  "uniform sampler2D uTex;\n"
+  "uniform vec4 uCor;\n"
+  "uniform float uFoco;\n"
+  "void main(){\n"
+  "  vec4 g = texture2D(uTex, vUv);\n"
+  "  gl_FragColor = vec4(g.rgb * uCor.rgb * (1.0 - uFoco), g.a * uCor.a);\n"
+  "}\n";
+
+static int loteMontar(void) {
+  if (loteProg) return 1;
+  if (loteFalhou) return 0;
+  GLuint vs = compila(GL_VERTEX_SHADER, LOTE_VS);
+  GLuint fs = compila(GL_FRAGMENT_SHADER, LOTE_FS);
+  GLuint p = glCreateProgram();
+  GLint ok = 0;
+  glAttachShader(p, vs);
+  glAttachShader(p, fs);
+  glBindAttribLocation(p, 0, "aPos");
+  glBindAttribLocation(p, 1, "aUv");
+  linkOcorreu = 1;
+  glLinkProgram(p);
+  glGetProgramiv(p, GL_LINK_STATUS, &ok);
+  glDeleteShader(vs);
+  glDeleteShader(fs);
+  if (!ok) {
+    char log[700];
+    glGetProgramInfoLog(p, 700, NULL, log);
+    printf("gfx link lote texto: %s\n", log);
+    glDeleteProgram(p);
+    loteFalhou = 1;
+    return 0;
+  }
+  loteProg = p;
+  loteTela = glGetUniformLocation(p, "uTela");
+  loteGiro = glGetUniformLocation(p, "uGiro");
+  loteTex  = glGetUniformLocation(p, "uTex");
+  loteCor  = glGetUniformLocation(p, "uCor");
+  loteFoco = glGetUniformLocation(p, "uFoco");
+  glUseProgram(p);
+  glUniform1i(loteTex, 0);
+  progAtual = -1;
+  if (!loteVbo) glGenBuffers(1, &loteVbo);
+  return 1;
+}
+
+void gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
+                    GfxRect bounds, float cr, float cg, float cb, float ca) {
+  if (!tex || !quads || nQuads <= 0) return;
+  if (gfx_opacidade_grupo <= 0.0f) return;
+  if (gfx_modos_desligados && ((gfx_modos_desligados >> (unsigned)GFX_TEXTO) & 1ull)) return;
+  if (gfx_osd_mult < 0.999f) {
+    cr *= gfx_osd_mult; cg *= gfx_osd_mult; cb *= gfx_osd_mult;
+  }
+  float foco = 1.0f - gfx_hdr_ui;
+  GFX_TR_RECT(bounds.x, bounds.y, bounds.w, bounds.h);
+  if (escAtiva != 1.0f) {
+    bounds.x *= escAtiva; bounds.y *= escAtiva;
+    bounds.w *= escAtiva; bounds.h *= escAtiva;
+  }
+  if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && fillGpuArea(bounds, subAtual) == 0.0) return;
+  if (dinPendente) dinDescarregar();
+  if (ambPendente) gfx_ambiente_descarregar();
+  if (!loteMontar()) return;
+
+  unsigned qh = 2166136261u;
+  for (int i = 0; i < nQuads; i++) {
+    const unsigned char *bp = (const unsigned char *)&quads[i];
+    for (size_t k = 0; k < sizeof quads[i]; k++) qh = (qh ^ bp[k]) * 16777619u;
+  }
+  gfx_n_rect++;
+  gfx_n_text++;
+  vidroDesenho(bounds, tex, GFX_TEXTO, foco,
+               (float)(qh & 65535u), (float)((qh >> 16) & 65535u),
+               0.0f, cr, cg, cb, ca, 0);
+  {
+    float area = (bounds.w * bounds.h) / (NV_TELA_W * NV_TELA_H);
+    gfx_fill += area;
+    gfx_fill_modo[GFX_TEXTO] += area;
+    float x0 = bounds.x < 0.0f ? 0.0f : bounds.x;
+    float y0 = bounds.y < 0.0f ? 0.0f : bounds.y;
+    float x1 = bounds.x + bounds.w > NV_TELA_W ? NV_TELA_W : bounds.x + bounds.w;
+    float y1 = bounds.y + bounds.h > NV_TELA_H ? NV_TELA_H : bounds.y + bounds.h;
+    if (x1 > x0 && y1 > y0)
+      gfx_fill_vis += (double)((x1 - x0) * (y1 - y0)) / (NV_TELA_W * NV_TELA_H);
+  }
+  if (!miniAtiva) {
+    double ag = fillGpuArea(bounds, subAtual);
+    gfx_fill_gpu += ag;
+    if (blendLigado) gfx_fill_gpu_mist += ag;
+  }
+
+  glUseProgram(loteProg);
+  progAtual = -1;
+  gfx_n_prog++;
+  glUniform2f(loteTela, uTelaW, uTelaH);
+  {
+    float g[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+    if (giroOn) {
+      float e = escAtiva;
+      g[0] = cosf(giroLayout[0]); g[1] = sinf(giroLayout[0]);
+      g[2] = giroLayout[1] * e;   g[3] = giroLayout[2] * e;
+    }
+    glUniform4f(loteGiro, g[0], g[1], g[2], g[3]);
+  }
+  glUniform4f(loteCor, cr, cg, cb, ca * gfx_opacidade_grupo);
+  glUniform1f(loteFoco, foco);
+  if (tex != texAtual) {
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    texAtual = tex;
+    gfx_n_bind++;
+  }
+
+  glBindBuffer(GL_ARRAY_BUFFER, loteVbo);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)0);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat),
+                        (const void *)(2 * sizeof(GLfloat)));
+
+  {
+    GLfloat verts[256 * 6 * 4];
+    int off = 0;
+    while (off < nQuads) {
+      int chunk = nQuads - off;
+      if (chunk > 256) chunk = 256;
+      int nv = 0;
+      for (int i = 0; i < chunk; i++) {
+        GfxGlifoQuad q = quads[off + i];
+        GFX_TR_RECT(q.x, q.y, q.w, q.h);
+        if (escAtiva != 1.0f) {
+          q.x *= escAtiva; q.y *= escAtiva;
+          q.w *= escAtiva; q.h *= escAtiva;
+        }
+        if (q.w <= 0.0f || q.h <= 0.0f) continue;
+        float x0 = q.x, y0 = q.y, x1 = q.x + q.w, y1 = q.y + q.h;
+        GLfloat *d = verts + nv * 4;
+        d[0] = x0; d[1] = y0; d[2] = q.u0; d[3] = q.v0;
+        d[4] = x1; d[5] = y0; d[6] = q.u1; d[7] = q.v0;
+        d[8] = x0; d[9] = y1; d[10] = q.u0; d[11] = q.v1;
+        d[12] = x1; d[13] = y0; d[14] = q.u1; d[15] = q.v0;
+        d[16] = x1; d[17] = y1; d[18] = q.u1; d[19] = q.v1;
+        d[20] = x0; d[21] = y1; d[22] = q.u0; d[23] = q.v1;
+        nv += 6;
+      }
+      if (nv > 0) {
+        glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(nv * 4 * (int)sizeof(GLfloat)),
+                     verts, GL_STREAM_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, nv);
+      }
+      off += chunk;
+    }
+  }
+
+  glDisableVertexAttribArray(1);
+  glBindBuffer(GL_ARRAY_BUFFER, quadVbo);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
+  ambIntacta = 0;
 }
 
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {

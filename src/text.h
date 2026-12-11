@@ -442,4 +442,11 @@ float txt_bloco_dir(TxtEstilo estilo, const char *s, int r, int g, int b,
                     float xDir, float y, float larg, float leading,
                     float alpha, int maxLinhas);
 
+int txt_c3_ativo(void);
+extern int txt_c3_atlas_linhas;
+extern int txt_c3_fallback_linhas;
+extern int txt_c3_glifo_uploads;
+extern int txt_c3_tex_criadas;
+extern int txt_c3_atlas_resets;
+
 #endif
