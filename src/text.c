@@ -14,7 +14,6 @@
 #include "bidi.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_ttf.h>
-#include <ctype.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2323,15 +2322,16 @@ static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s,
   Uint16 cps[ATLAS_MAX_LINHA_CPS];
   int byteEnd[ATLAS_MAX_LINHA_CPS];
   int nCps = 0;
-  const unsigned char *ini = (const unsigned char *)s;
-  for (const unsigned char *p = ini; *p;) {
+  for (const unsigned char *p = (const unsigned char *)s; *p;) {
     int nb = 1;
     Uint32 cp = decodifica(p, &nb);
     if (nCps >= ATLAS_MAX_LINHA_CPS || cpComplexoAtlas(cp)) return 0;
-    // A Inter usa variantes contextuais em "(Brasil)", "21:30", "S-E" e "->".
-    // Pontuacao isolada pode usar o glifo em cache; anexada precisa da linha moldada.
-    if (nb == 1 && cp < 128 && strchr("()[]{}:-+<>=", (int)cp) &&
-        ((p > ini && !isspace(p[-1])) || (p[1] && !isspace(p[1])))) return 0;
+    // As variantes contextuais da Inter podem atravessar espacos, como em
+    // "S - E" e "1080 × 720". Esses caracteres precisam da linha moldada.
+    if ((cp < 128 && strchr("()[]{}:-+<>=*~@", (int)cp)) ||
+        cp == 0x00B1 || cp == 0x00D7 || cp == 0x00F7 ||  // ± × ÷
+        cp == 0x2013 || cp == 0x2014 || cp == 0x2022 ||  // – — •
+        cp == 0x2190 || cp == 0x2192 || cp == 0x2212) return 0;  // ← → −
     p += nb;
     if (!TTF_GlyphIsProvided(fonte, (Uint16)cp)) return 0;
     byteEnd[nCps] = (int)(p - (const unsigned char *)s);

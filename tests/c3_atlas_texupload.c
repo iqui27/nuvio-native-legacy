@@ -109,12 +109,12 @@ static void criarPosterPng(const char *caminho, int w, int h, int seed) {
 static const char *TITULOS_PT[36] = {
   "A Extraordinária Jornada da Estação Espacial Brasileira no Século XXI",
   "Memórias Póstumas de Brás Cubas — Edição Restaurada em 4K HDR",
-  "Coração de Aço · Temporada 3 · Episódio 8 · Último Refúgio",
+  "Coração de Aço · Temporada 3 · Episódio 8: Último Refúgio",
   "Crônicas do Atlântico Sul · Aventura & Ficção Científica",
   "O Mistério da Ilha das Marés · Direção Especial de Cinema",
   "Sinfonia de São Paulo · Documentário Musical Completo",
   "Horizonte Perdido na Amazônia · Expedição Internacional",
-  "Guardiões da Constelação Órion · Parte II · Renascimento",
+  "Guardiões da Constelação Órion · Parte II: Renascimento",
   "Segredos do Observatório Nacional · Episódio 12 ›",
   "Café com Poesia em Ouro Preto · Série Original Brasileira",
   "Além da Nebulosa de Carina · Ciência & Exploração",
@@ -145,45 +145,43 @@ static const char *TITULOS_PT[36] = {
   "O Farol do Fim do Mundo · Aventura Clássica"
 };
 
-// Metadados comuns para medir o reuso da grade. Pontuacao contextual e
-// coberta separadamente em testarCalt, que exige o fallback da linha inteira.
 static const char *METAS_PT[36] = {
-  "2025 · 2h 14min · 4K",
-  "Temporada 2 · Episodio 5",
-  "S01E02",
-  "2024 · 2h 05min · Ação · 14 anos",
-  "2026 · 1h 48min · Suspense · 12 anos",
+  "2026 · 2h 14min · 4K · Áudio PT-BR",
+  "2025 · 1h 52min · HDR10 · Legendas PT",
+  "2026 · T3 E8 · 54min · Dolby 5.1",
+  "2024 · 2h 05min · Ação · 14+",
+  "2026 · 1h 48min · Suspense · 12+",
   "2023 · 1h 36min · Documentário · Livre",
-  "2025 · 2h 21min · Aventura · 10 anos",
-  "2026 · 2h 09min · Ficção · 14 anos",
+  "2025 · 2h 21min · Aventura · 10+",
+  "2026 · 2h 09min · Ficção · 14+",
   "2025 · T1 E12 · 49min · 4K UHD",
   "2024 · T2 E4 · 42min · Drama",
   "2026 · 1h 58min · Ciência · Livre",
-  "2025 · 1h 44min · Drama · 12 anos",
-  "2023 · 6 episódios · 4K · Áudio em Português",
+  "2025 · 1h 44min · Drama · 12+",
+  "2023 · 6 episódios · 4K · PT-PT/BR",
   "2026 · 1h 30min · Natureza · HDR",
-  "2024 · 2h 01min · Suspense · 16 anos",
-  "2025 · 1h 55min · Sobrevivência · 14 anos",
-  "2026 · 2h 12min · Ação · 16 anos",
+  "2024 · 2h 01min · Suspense · 16+",
+  "2025 · 1h 55min · Sobrevivência · 14+",
+  "2026 · 2h 12min · Ação · 16+",
   "2024 · T1 E7 · 38min · Antologia",
-  "2025 · 1h 49min · Romance · 12 anos",
-  "2023 · 2h 03min · História · 10 anos",
-  "2026 · 1h 41min · Cinema · 12 anos",
+  "2025 · 1h 49min · Romance · 12+",
+  "2023 · 2h 03min · História · 10+",
+  "2026 · 1h 41min · Cinema · 12+",
   "2025 · 1h 37min · Comédia · Livre",
-  "2026 · 2h 18min · Thriller · 14 anos",
-  "2024 · 1h 50min · Biografia · 12 anos",
+  "2026 · 2h 18min · Thriller · 14+",
+  "2024 · 1h 50min · Biografia · 12+",
   "2026 · Cap. IV · 1h 02min · Fantasia",
   "2023 · 1h 45min · História · Livre",
   "2025 · 1h 54min · Musical · Livre",
   "2026 · T2 E9 · 51min · Policial",
   "2024 · 1h 39min · Esporte · Livre",
   "2026 · 1h 32min · Animação · Livre",
-  "2025 · 2h 07min · Ficção · 12 anos",
+  "2025 · 2h 07min · Ficção · 12+",
   "2024 · T1 E5 · 46min · Folclore",
-  "2023 · 1h 47min · Clássico · 10 anos",
+  "2023 · 1h 47min · Clássico · 10+",
   "2026 · 1h 28min · Ecologia · Livre",
   "2025 · 1h 56min · Engenharia · Livre",
-  "2024 · 2h 04min · Aventura · 10 anos"
+  "2024 · 2h 04min · Aventura · 10+"
 };
 
 static void desenharCenaTexto(void) {
@@ -219,8 +217,6 @@ static void desenharCenaTexto(void) {
     txt_desenhar(tit, x + 14.0f, y + 14.0f);
     TxtLinha meta = txt_linha_corta_bruta(TXT_CAPTION, METAS_PT[idx],
                                           162, 178, 204, 255, 264.0f);
-    // Os tres primeiros metadados sao os controles do caminho rapido.
-    if (idx < 3 && meta.tex) assert(glIsTexture(meta.tex) == !txt_c3_ativo());
     txt_desenhar(meta, x + 14.0f, y + 52.0f);
   }
 
@@ -326,7 +322,7 @@ static void desenharCenaMetricas(int atlas) {
     int corpo;
     txt_estilo_medidas(ESTILOS_METRICAS[i], &corpo, NULL);
     assert(corpo == tamanhos[i]);
-    TxtLinha l = txt_linha_bruta(ESTILOS_METRICAS[i], "( ) [ ] { } | / Ç Ã Õ É Ú Â Ê Ô À Ü ê · — … › j g p q y",
+    TxtLinha l = txt_linha_bruta(ESTILOS_METRICAS[i], "| / Ç Ã Õ É Ú Â Ê Ô À Ü ê · … › j g p q y",
                                  245, 228, 207, 255);
     if (l.tex) {
       assert(glIsTexture(l.tex) == !atlas);
@@ -396,11 +392,23 @@ static void testarParidade(void (*desenhar)(int), const char *nome, int altura,
 }
 
 static const char *const CASOS_CALT[] = {
-  "21:30", "Hoje 21:30 - 23:45", "T1:E2", "10:30 AM", "M:SS", "S-E", "HD-4K",
-  "ABC-DEF", "E-MAIL", "+18", "A->B", "Ir -> Voltar", "<- Voltar", "=>", "Wi-Fi",
+  // Primeira pagina: casos visiveis nas capturas OFF/ON.
+  "21:30", "HD-4K", "->", "S - E", "21 : 30", "2024–2026", "4K — HDR",
+  "1080 × 720", "@ABC", "A*B", "A~B", "S01 - E02", "1920×1080",
+  "Chave da API — OK", "4–8 dígitos",
+  "Hoje 21:30 - 23:45", "T1:E2", "10:30 AM", "M:SS", "S-E", "ABC-DEF",
+  "E-MAIL", "+18", "A->B", "Ir -> Voltar", "<- Voltar", "=>", "Wi-Fi",
+  "HD - 4K", "ABC - DEF", "A : B", "T2 - E5", "PT - BR", "1 - 2", "NOTA : 8",
+  "A  -  B", "Parte II - Renascimento", "Temporada 2 - Episódio 5",
+  "A–B", "1–2", "2024 – 2026", "18 – 22", "T1 – E2", "F1–F4", "A—B", "NUVIO — TV",
+  "10×20", "3×", "10 × 20", "A × B", "@Henrique", "A ~ B",
+  "A ± B", "8 ÷ 2", "A • B", "A ← B", "A → B", "1 − 2",
+  "A ( B", "A ) B", "A [ B", "A ] B", "A { B", "A } B",
+  "A + B", "A < B", "A = B", "A > B",
 };
-static const int CALT_X[] = {24, 229, 499, 824, 1279, FB_W};
-enum { CALT_Y = 4, CALT_ALTURA = 67 };
+static const int CALT_X[] = {12, 206, 473, 811, 1292, FB_W};
+enum { CALT_Y = 4, CALT_ALTURA = 67, CALT_LINHAS_PAGINA = 15 };
+static size_t caltInicio;
 
 static void desenharCenaPontuacao(const char *const *casos, size_t nCasos, int textura) {
   txt_novo_quadro();
@@ -411,48 +419,62 @@ static void desenharCenaPontuacao(const char *const *casos, size_t nCasos, int t
     for (size_t j = 0; j < nCasos; j++) {
       TxtLinha l = txt_linha_bruta(ESTILOS_METRICAS[i], casos[j], 245, 228, 207, 255);
       if (!l.tex) continue;
+      if (glIsTexture(l.tex) != textura)
+        fprintf(stderr, "pontuacao: rota incorreta no estilo %zu para %s\n", i, casos[j]);
       assert(glIsTexture(l.tex) == textura);
+      if (l.w > CALT_X[i + 1] - CALT_X[i] || l.h > CALT_ALTURA)
+        fprintf(stderr, "pontuacao: estilo %zu, %s, %dx%d excede %dx%d\n", i, casos[j],
+                l.w, l.h, CALT_X[i + 1] - CALT_X[i], CALT_ALTURA);
       assert(l.w <= CALT_X[i + 1] - CALT_X[i] && l.h <= CALT_ALTURA);
       txt_desenhar(l, CALT_X[i], CALT_Y + CALT_ALTURA * j);
     }
   }
 }
 
-static void desenharCenaCalt(int atlas) {
-  (void)atlas;
-  desenharCenaPontuacao(CASOS_CALT, SDL_arraysize(CASOS_CALT), 1);
+static size_t caltLinhasPagina(void) {
+  return SDL_min(CALT_LINHAS_PAGINA, SDL_arraysize(CASOS_CALT) - caltInicio);
 }
 
-static void desenharCenaPontuacaoIsolada(int atlas) {
-  const char *const casos[] = {"Ir - Voltar", "Ir + Voltar", "Ir : Voltar"};
+static void desenharCenaCalt(int atlas) {
+  (void)atlas;
+  desenharCenaPontuacao(CASOS_CALT + caltInicio, caltLinhasPagina(), 1);
+}
+
+static void desenharCenaPontoMedio(int atlas) {
+  const char *const casos[] = {"HD · 4K", "A·B", "A · B", "1·2", "1 · 2"};
   desenharCenaPontuacao(casos, SDL_arraysize(casos), !atlas);
 }
 
 static void testarCalt(unsigned char *off, unsigned char *on, const char *outDir) {
-  capturarParidade(desenharCenaCalt, off, on);
-  assert(glGetError() == GL_NO_ERROR);
-  for (size_t i = 0; i < SDL_arraysize(ESTILOS_METRICAS); i++) {
-    for (size_t j = 0; j < SDL_arraysize(CASOS_CALT); j++) {
-      int largura = CALT_X[i + 1] - CALT_X[i];
-      DiffStats d = compararRegiao(off, on, CALT_X[i], CALT_Y + CALT_ALTURA * j,
-                                   largura, CALT_ALTURA);
-      if (!d.ativos || d.maxDiff)
-        fprintf(stderr, "calt: estilo %zu, %s, maxDiff=%d, MAE=%.4f, ativos=%d\n",
-                i, CASOS_CALT[j], d.maxDiff, d.mae, d.ativos);
-      assert(d.ativos > 0 && d.maxDiff == 0 && d.mae == 0.0);
+  int ativos = 0;
+  for (caltInicio = 0; caltInicio < SDL_arraysize(CASOS_CALT); caltInicio += CALT_LINHAS_PAGINA) {
+    capturarParidade(desenharCenaCalt, off, on);
+    assert(glGetError() == GL_NO_ERROR);
+    for (size_t i = 0; i < SDL_arraysize(ESTILOS_METRICAS); i++) {
+      for (size_t j = 0; j < caltLinhasPagina(); j++) {
+        int largura = CALT_X[i + 1] - CALT_X[i];
+        DiffStats d = compararRegiao(off, on, CALT_X[i], CALT_Y + CALT_ALTURA * j,
+                                     largura, CALT_ALTURA);
+        if (!d.ativos || d.maxDiff)
+          fprintf(stderr, "calt: estilo %zu, %s, maxDiff=%d, MAE=%.4f, ativos=%d\n",
+                  i, CASOS_CALT[caltInicio + j], d.maxDiff, d.mae, d.ativos);
+        assert(d.ativos > 0 && d.maxDiff == 0 && d.mae == 0.0);
+      }
+    }
+    DiffStats total = compararRegiao(off, on, 0, 0, FB_W, FB_H);
+    assert(total.maxDiff == 0 && total.mae == 0.0);
+    ativos += total.ativos;
+    if (outDir && caltInicio == 0) {
+      char p[1024];
+      snprintf(p, sizeof p, "%s/c3-off-calt-pt.png", outDir);
+      salvarPng(off, p);
+      snprintf(p, sizeof p, "%s/c3-on-calt-pt.png", outDir);
+      salvarPng(on, p);
     }
   }
-  DiffStats total = compararRegiao(off, on, 0, 0, FB_W, FB_H);
-  assert(total.maxDiff == 0 && total.mae == 0.0);
-  printf("[C3-TEXT] calt PT 16/22/28/40/52px: 14 casos R2 e Wi-Fi; "
-         "maxDiff=%d MAE=%.4f ativos=%d erro_gl=0\n", total.maxDiff, total.mae, total.ativos);
-  if (outDir) {
-    char p[1024];
-    snprintf(p, sizeof p, "%s/c3-off-calt-pt.png", outDir);
-    salvarPng(off, p);
-    snprintf(p, sizeof p, "%s/c3-on-calt-pt.png", outDir);
-    salvarPng(on, p);
-  }
+  printf("[C3-TEXT] calt PT 16/22/28/40/52px: %zu casos x %zu estilos; "
+         "maxDiff=0 MAE=0.0000 ativos=%d erro_gl=0\n",
+         SDL_arraysize(CASOS_CALT), SDL_arraysize(ESTILOS_METRICAS), ativos);
 }
 
 static void testarAtlasCheio(unsigned char *antes, unsigned char *depois) {
@@ -669,10 +691,11 @@ int main(int argc, char **argv) {
   fflush(stdout);
 
   assert(offAtlasLinhas == 0);
-  assert(offTexCriadas >= 75);
-  assert(onAtlasLinhas >= 75);
+  assert(offTexCriadas == 80 && offFallback == 80);
+  assert(onAtlasLinhas + onFallback == offFallback);
+  assert(onTexCriadas == onFallback + 1);  // Uma pagina do atlas.
+  assert(onAtlasLinhas >= 75 && onTexCriadas <= 5);
   assert(onFallback >= 2);
-  assert(onTexCriadas <= 5);
   assert(diffPt.ativos > 15000);
   assert(diffPt.maxDiff <= 2);
   assert(diffRtl.ativos > 500);
@@ -684,9 +707,7 @@ int main(int argc, char **argv) {
   testarParidade(desenharCenaMetricas, "metricas PT 16/22/28/40/52px", 900, 2, bufOff, bufOn);
   testarParidade(desenharCenaEscalada, "txt_desenhar_rect", 500, 10, bufOff, bufOn);
   testarCalt(bufOff, bufOn, outDir);
-  // Entre espacos, o atlas pode diferir no antialiasing dos glifos adjacentes.
-  testarParidade(desenharCenaPontuacaoIsolada, "pontuacao isolada no atlas",
-                 210, 55, bufOff, bufOn);
+  testarParidade(desenharCenaPontoMedio, "ponto medio no atlas", 350, 55, bufOff, bufOn);
   testarAtlasCheio(bufOff, bufOn);
 
   /* --- PART B: tex_cache.c Pool Reuse + Per-Frame Budget + Pressure + Churn --- */
