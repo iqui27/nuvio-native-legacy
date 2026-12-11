@@ -43,6 +43,7 @@ void ilhaacao_feita(const IlhaAcao *a) {
   } else if (a->thumb && a->thumb[0]) snprintf(m.arte, sizeof m.arte, "%s", a->thumb);
   else snprintf(m.icone, sizeof m.icone, "%s", a->icone && a->icone[0] ? a->icone : "check");
   m.tipo = a->tipo;
+  m.voltarMantem = a->voltarMantem && ultFn != NULL;
   if (ultFn) {
     snprintf(m.botao[m.nBotoes], sizeof m.botao[0], "%s", i18n("Desfazer"));
     snprintf(m.botaoIcone[m.nBotoes++], sizeof m.botaoIcone[0], "aj_rotate-cw");

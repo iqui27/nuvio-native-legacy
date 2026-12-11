@@ -281,6 +281,7 @@ void ilhaacao_feita(const IlhaAcao *a) {
 }
 static void desfazerAgora(void) {
   assert(temUltimaAcao && ultimaAcao.desfazer);
+  assert(ultimaAcao.voltarMantem);
   temUltimaAcao = 0;
   ultimaAcao.desfazer(ultimaAcao.ctx);
 }

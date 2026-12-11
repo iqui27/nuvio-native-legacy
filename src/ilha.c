@@ -324,13 +324,17 @@ static void proximo(void) {
   }
 }
 
-void ilha_retirar(const char *chave) {
+static void retirarDaVezEFila(const char *chave) {
   int i, j;
-  if (!chave || !chave[0]) return;
   for (i = j = 0; i < nFila; i++)
     if (strcmp(fila[i].chave, chave)) fila[j++] = fila[i];
   nFila = j;
   if (temCur && !strcmp(cur.chave, chave)) proximo();
+}
+
+void ilha_retirar(const char *chave) {
+  if (!chave || !chave[0]) return;
+  retirarDaVezEFila(chave);
   if (modalAberto && modalAviso && !strcmp(modalChave, chave))
     ilha_modal_fechar(1);
   if (avPedido && !strcmp(avPedidoChave, chave)) avPedido = 0;
@@ -628,8 +632,11 @@ int ilha_modal_abrir(void) {
 static void abrirModalAviso(const char *chave, const IlhaModal *modal);
 
 // O AVISO NA TELA ABRE O SEU MODAL (AZUL/CH+ ou o clique): a pilula cresce
-// dele, e o aviso sai da fila — respondido, ele nao volta quando o modal
-// recolhe. Com `cartao`, o modal e o do cartao (o episodio novo abre a estreia).
+// dele e, em geral, o aviso sai da fila — respondido, ele nao volta quando o
+// modal recolhe. A excecao opt-in e a confirmacao com Desfazer marcada com
+// `voltarMantem`: ela fica na pilula ate um botao responder, porque Voltar so
+// recolhe o modal. Com `cartao`, o modal e o do cartao (o episodio novo abre
+// a estreia).
 static int abrirDoAviso(void) {
   if (modalAberto || !temCur || !curAte) return 0;
   modalAtividade = 0;
@@ -647,8 +654,11 @@ static int abrirDoAviso(void) {
     return 1;
   }
   if (!cur.temModal) return 0;
-  abrirModalAviso(cur.chave, &cur.modal);
-  proximo();
+  {
+    int manter = cur.modal.voltarMantem;
+    abrirModalAviso(cur.chave, &cur.modal);
+    if (!manter) proximo();
+  }
   return 1;
 }
 
@@ -765,7 +775,11 @@ int ilha_pediu(IlhaCartao *c, int *qual) {
 static void acionar(int i) {
   if (modalAtividade) { ilha_modal_fechar(0); return; }
   if (modalAviso) {
-    // Quem pos o aviso decide o que o botao faz (ilha_aviso_pediu).
+    // Quem pos o aviso decide o que o botao faz (ilha_aviso_pediu). O aviso
+    // opt-in e o unico que ficou na pilula enquanto o modal estava aberto: um
+    // botao o responde de vez; Voltar, que nao passa aqui, so recolhe.
+    if (modalM.voltarMantem)
+      retirarDaVezEFila(modalChave);
     avPedido = i + 1;
     snprintf(avPedidoChave, sizeof avPedidoChave, "%s", modalChave);
     ilha_modal_fechar(0);

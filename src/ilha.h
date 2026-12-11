@@ -97,6 +97,9 @@ typedef struct {
   // e botoes, sem ladrilho. A queda da sessao anterior usa.
   int  cabecalho;
   unsigned prazoMs;
+  // ACAO FEITA opt-in: Voltar recolhe sem consumir o aviso, que pode reabrir
+  // o Desfazer ate vencer. Um botao do modal sempre o responde de vez.
+  int  voltarMantem;
   // RESULTADO (enquete, N3): com `resultado` = 1, `lista[i]` vira linha de
   // resultado — texto, `pct[i]` (0..100) na ponta e um trilho de 6 px; `escolha`
   // (1..3, 0 = nenhuma) destaca a opcao da pessoa.

@@ -9,6 +9,8 @@
 //      desconectado, acao) continua abrindo pelo toque curto de AZUL/CH+
 //      (KEYDOWN arma, KEYUP solta), com quadros no meio. O relogio parado e os
 //      cartoes seguem fora do alcance.
+//   3. DESFAZER DE SALVOS: Voltar so recolhe o modal; a pilula reabre enquanto
+//      o aviso vale. Um botao responde de vez e o Undo continua uma vez so.
 //
 //   bash tests/fluxo01_ilha_regras.sh
 #include "fluxo00_shot_common.h"
@@ -19,6 +21,7 @@
 #include "catalogo.h"
 #include "dados.h"
 #include "ilha.h"
+#include "ilhaacao.h"
 #include "ilhasalvar.h"
 #include "ilhasinais.h"
 #include "layout.h"
@@ -322,6 +325,124 @@ static void removerDurantePergunta(void) {
   cena(1);
 }
 
+static int desfezVoltar;
+static void desfazerVoltar(const void *ctx) {
+  (void)ctx;
+  desfezVoltar++;
+}
+
+static void postarAcaoVoltar(int manter) {
+  int ctx = 0;
+  ilhaacao_feita(&(IlhaAcao){.icone = "aj_bookmark", .frase = "Saved to Nuvio list",
+                             .titulo = "Severance", .tipo = ILHA_ACENTO, .voltarMantem = manter,
+                             .desfazer = desfazerVoltar, .ctx = &ctx, .ctxN = sizeof ctx});
+  assentar();
+}
+
+static void outroAvisoVoltarConsome(void) {
+  cena(1);
+  avisoTrakt("trakt-voltar-consome");
+  toque(teclaSym(SDL_KEYDOWN, SDLK_s));
+  assert(ilha_modal_aberto());
+  pulsoTecla(SDLK_ESCAPE);
+  assentar();
+  assert(!ilha_modal_aberto());
+  assert(strcmp(ilha_aviso_vez(), "trakt-voltar-consome"));
+  assert(!ilha_ok_tem_acao());
+  ilha_retirar("trakt-voltar-consome");
+
+  cena(1);
+  ilhaacao_abrir_sessao();
+  desfezVoltar = 0;
+  postarAcaoVoltar(0);
+  toque(teclaSym(SDL_KEYDOWN, SDLK_s));
+  assert(ilha_modal_aberto());
+  pulsoTecla(SDLK_ESCAPE);
+  assentar();
+  assert(strcmp(ilha_aviso_vez(), ILHA_ACAO_CHAVE));
+  assert(desfezVoltar == 0);
+  ilhaacao_abrir_sessao();
+  puts("regra 4a: Voltar preserva o comportamento dos outros avisos");
+}
+
+static void acaoVoltarReabreDesfazer(void) {
+  char chave[80];
+  cena(1);
+  ilhaacao_abrir_sessao();
+  desfezVoltar = 0;
+  postarAcaoVoltar(1);
+  assert(!strcmp(ilha_aviso_vez(), ILHA_ACAO_CHAVE));
+  assert(ilha_ok_tem_acao());
+
+  toque(teclaSym(SDL_KEYDOWN, SDLK_s));
+  assert(ilha_modal_aberto());
+  pulsoTecla(SDLK_ESCAPE);
+  assentar();
+  assert(!ilha_modal_aberto());
+  assert(desfezVoltar == 0);
+  assert(ilha_aviso_pediu(chave, sizeof chave) == 0);
+  assert(!strcmp(ilha_aviso_vez(), ILHA_ACAO_CHAVE));
+  assert(ilha_ok_tem_acao());
+
+  toque(teclaSym(SDL_KEYDOWN, SDLK_s));
+  assert(ilha_modal_aberto());
+  pulsoTecla(SDLK_RETURN);
+  assert(!ilha_modal_aberto());
+  assert(ilha_aviso_pediu(chave, sizeof chave) == 1 && !strcmp(chave, ILHA_ACAO_CHAVE));
+  ilhaacao_botao(1);
+  ilhaacao_botao(1);
+  assert(desfezVoltar == 1);
+  assert(!ilhaacao_tem_desfazer());
+  assentar();
+  assert(!ilha_ok_tem_acao());
+  ilhaacao_abrir_sessao();
+  puts("regra 4b: Voltar nao executa; reabre Desfazer uma vez e confirmar consome");
+}
+
+static void acaoVoltarOkConsome(void) {
+  char chave[80];
+  cena(1);
+  ilhaacao_abrir_sessao();
+  desfezVoltar = 0;
+  postarAcaoVoltar(1);
+  toque(teclaSym(SDL_KEYDOWN, SDLK_s));
+  assert(ilha_modal_aberto());
+  pulsoTecla(SDLK_ESCAPE);
+  assentar();
+  assert(ilha_ok_tem_acao());
+  toque(teclaSym(SDL_KEYDOWN, SDLK_s));
+  assert(ilha_modal_aberto());
+  pulsoTecla(SDLK_RIGHT);
+  pulsoTecla(SDLK_RETURN);
+  assert(!ilha_modal_aberto());
+  assert(ilha_aviso_pediu(chave, sizeof chave) == 2 && !strcmp(chave, ILHA_ACAO_CHAVE));
+  ilhaacao_botao(2);
+  assert(desfezVoltar == 0);
+  assert(!ilhaacao_tem_desfazer());
+  assentar();
+  assert(!ilha_ok_tem_acao());
+  ilhaacao_abrir_sessao();
+  puts("regra 4c: Ok apos Voltar responde de vez sem executar Desfazer");
+}
+
+static void acaoVoltarExpira(void) {
+  cena(1);
+  ilhaacao_abrir_sessao();
+  desfezVoltar = 0;
+  postarAcaoVoltar(1);
+  toque(teclaSym(SDL_KEYDOWN, SDLK_s));
+  assert(ilha_modal_aberto());
+  pulsoTecla(SDLK_ESCAPE);
+  assentar();
+  assert(!strcmp(ilha_aviso_vez(), ILHA_ACAO_CHAVE));
+  for (int i = 0; i < 60; i++) passo(100);
+  assert(strcmp(ilha_aviso_vez(), ILHA_ACAO_CHAVE));
+  assert(!ilha_ok_tem_acao());
+  assert(desfezVoltar == 0);
+  ilhaacao_abrir_sessao();
+  puts("regra 4d: aviso vencido nao reabre nem executa Desfazer");
+}
+
 static void relogioDesligado(void) {
   // Relogio LIGADO (referencia): o toque abre o modal do aviso.
   cena(1);
@@ -602,6 +723,10 @@ int main(int argc, char **argv) {
   pendenciaComLegadoETrocaDePerfil();
   fechamentoSuaveOutroAviso();
   relogioDesligado();
+  outroAvisoVoltarConsome();
+  acaoVoltarReabreDesfazer();
+  acaoVoltarOkConsome();
+  acaoVoltarExpira();
   fluxo00_shot_fechar(shot);
   puts("fluxo01_ilha_regras: ok");
   return 0;
