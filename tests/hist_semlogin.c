@@ -207,7 +207,10 @@ unsigned col_revisao(void) { return 0; }
 int  col_resposta_valida(const char *j) { return j && *j; }
 void colfileiras_sincronizar(void) {}
 int  colfileiras_receber(const char *j) { return col_definir_json(j); }
+int colfileiras_receber_cache(const char *j) { return col_definir_json(j); }
 void colfileiras_contexto(void) {}
+void senseregras_esquecer(void) {}
+void sensebyok_esquecer_tudo(void) {}
 int  contalib_aplicar_catalogo(void) { return 0; }
 int  contalib_aplicar_vistos(void) { return 0; }
 void contalib_esquecer(void) {}
@@ -224,6 +227,14 @@ void debrid_conta_iniciar(void *p) { (void)p; }
 void debrid_conta_definir(const char *j) { (void)j; }
 void debrid_aplicar_chaves_conta(void) {}
 void extras_definir_chave(const char *c) { (void)c; }
+#include "mdblist_sync.h"
+unsigned long long mdblist_sync_contexto(const char *conta, int perfil, uint64_t sessao) {
+  (void)conta; (void)perfil; (void)sessao; return 0;
+}
+MdbResultado mdblist_sync_apikey(unsigned long long ger, const char *chave) {
+  (void)ger; (void)chave; return (MdbResultado){.estado = MDB_SEM_CREDENCIAL};
+}
+void mdblist_sync_logout(void) {}
 void extras_abrir_sessao(void) {}
 void fontepref_esquecer(void) {}
 void legmem_esquecer(void) {}

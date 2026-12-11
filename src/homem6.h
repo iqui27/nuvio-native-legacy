@@ -1,6 +1,6 @@
 #ifndef NV_HOMEM6_H
 #define NV_HOMEM6_H
-// FLUXO 01 · M6 — fileiras da Home nos layouts de HERO FIXO (Moderna e Padrao).
+// FLUXO 01 · M6 — fileiras da Home de TV.
 //
 // Fonte: atlas v44Kg2 do componentes2.lib.pen (secoes 03 Moderna Kp9hi, 04
 // Padrao ycTHB e 09 Catalogo BR579) e docs/fluxos/fluxo01/efeitos-fundo.md.
@@ -37,7 +37,10 @@ typedef enum {
   M6_LINHA,       // Linha do tempo: poster sobre o eixo dos anos
   M6_Q43_P,       // Destaque 4:3 P
   M6_PG_P,        // Pôster grande P com a ficha na base
+  M6_PAIS_L, M6_Q43_M, M6_Q43_G, M6_PG_M, M6_PG_G, M6_DESTAQUE,
   M6_RETOMAR,     // Retomar agora: faixa unica deitada
+  M6_HEROI,       // Herói: faixa larga com a ficha dentro (só Dinâmica)
+  M6_DIVIDIDO,    // Herói dividido: fileira de pôsteres + painel da ficha à esquerda
   M6_N
 } M6Estilo;
 
@@ -70,8 +73,14 @@ typedef struct {
 #define M6_BRILHO_ALFA  0.80f
 #define M6_BRILHO_LX    1.42f
 #define M6_BRILHO_LY    1.22f
+// Herói dividido (ad1xz/YxjSt): o painel da ficha à esquerda da fila de
+// pôsteres. Os cartões começam M6_DIV_VAO depois da borda direita dele.
+#define M6_DIV_PAINEL_W 756.0f
+#define M6_DIV_PAINEL_H 372.0f
+#define M6_DIV_VAO      36.0f
 
 int  m6_ativo(void);
+int  m6_dinamica(void);
 int  m6_padrao(void);   // Padrao: hero em faixa de 528 px e sem veu de fileiras
 const M6Medida *m6_medida(M6Estilo e);
 M6Medida m6_medida_escala(M6Estilo e, float escala);
@@ -85,7 +94,8 @@ int  m6_colunas_antes_de_rolar_escala(M6Estilo e, float escala);
 
 // --- camadas de fundo (efeitos-fundo.md §2 e §3) ---------------------------
 void m6_hero_veus(GfxRect hero);     // veu lateral (270°) + veu base (180°)
-void m6_veu_fileiras(void);          // Moderna: 0,420 1920x660 (Ri2qY)
+void m6_veu_fileiras(void);
+void m6_veu_dinamica(float y, float alfa);          // Moderna: 0,420 1920x660 (Ri2qY)
 
 // --- cabecalho (pdPvm / XsfgY) ---------------------------------------------
 // `contador` NULL = sem contador. `focado`: pilula $flow00-media-label-scrim.
@@ -97,6 +107,7 @@ void m6_cabecalho(float y, const char *titulo, const char *contador, int focado,
 // O brilho: elipse de 142% x 122% da CAPA em foco, centrada nela, com a arte
 // `tex` desfocada. Chame ANTES dos cartoes da fileira (os vizinhos o cobrem).
 void m6_brilho(GfxRect capa, GLuint tex, float texAsp, float alfa);
+void m6_brilho_estavel(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa);
 // Sombra do cartao: repouso 0,12/28, foco 0,18/40, interpolada por `f`.
 void m6_sombra(GfxRect capa, float raio, float f, float alfa);
 
@@ -132,6 +143,12 @@ GfxRect m6_capa(M6Estilo e, GfxRect cartao, float f);
 GfxRect m6_caixa_brilho(GfxRect capa);
 void m6_cartao(const M6Cartao *k);
 
+// --- herói dividido: o painel da ficha (RGHxg) -------------------------------
+// Desenhado uma vez por fileira, depois dos pôsteres (ele cobre o que passou
+// para trás dele). `arte`/`logo` já vêm resolvidos para o item em foco.
+void m6_dividido_painel(GfxRect p, const CatItem *ci, GLuint arte, float arteAsp,
+                        GLuint logo, float logoAsp, int logoEscuro, float alfa);
+
 // --- linha do tempo: o eixo dos anos ---------------------------------------
 void m6_linha_eixo(float yCartoes, float alfa);
 void m6_linha_eixo_escala(float yCartoes, float escala, float alfa);
@@ -144,20 +161,47 @@ float m6_aviso_altura(const char *linha1, const char *linha2);
 // linha com o canto encaixado na grade do drawable (txt_base_desenhada).
 float m6_aviso_base(float yTopo, const char *linha1, const char *linha2);
 void m6_aviso_fim(float yTopo, const char *linha1, const char *linha2, float alfa);
+void m6_aviso_saida(const char *texto, float alfa);
 
 // --- hero fixo: coluna e pager (y6BHN, z1MXH) ------------------------------
 typedef struct {
   const CatItem *item;
   GLuint logo; float logoAsp; int logoEscuro;
   const char *meta;      // "Movie · Drama · Romance · 2023 · 1 h 46"
+  const char *linhaContinue; // CvhTB: "CONTINUE WHERE YOU LEFT OFF · 18 MIN"
+  const char *linhaSocial; // M5: "5 friends watched · latest S2E4 (Maya)"
   const char *sinopse;   // NULL: o ajuste da sinopse esta desligado
   int semNota;           // o ajuste das notas desligado: sem o selo IMDb
+  int semBotao;          // M5 Moderna em foco na fileira social: sem View title
   int focoBotao;         // o foco esta no hero (View title)
-  float alfa;
+  float alfa, y;
 } M6Hero;
 void m6_hero_coluna(const M6Hero *h);
-void m6_pager(int n, int atual, float alfa);
+void m6_pager(int n, int atual, float alfa, float y);
 // Arte do hero em cover no retangulo do layout (tela inteira ou faixa).
 GfxRect m6_hero_rect(void);
+
+// --- ponte M5 (fileira social, amigosfil.c <-> home.c) -----------------------
+typedef struct {
+  int  (*carregando)(void);
+  int  (*sem_atividade)(void);
+  const char *(*titulo_fileira)(void);
+  void (*linha_hero)(char *dst, size_t tam);
+  float (*altura_total)(int dinamica);
+  int  (*ancora_foco)(GfxRect *out);
+  const char *(*arte_foco)(void);
+  int  (*cartao_foco_por_cima)(void);
+} M6SocialPonte;
+void m6_social_vincular(const M6SocialPonte *p);
+int  m6_social_carregando(void);
+int  m6_social_sem_atividade(void);
+const char *m6_social_titulo_fileira(void);
+void m6_social_linha_hero(char *dst, size_t tam);
+float m6_social_altura_total(int dinamica);
+int  m6_social_ancora_foco(GfxRect *out);
+const char *m6_social_arte_foco(void);
+int  m6_social_cartao_foco_por_cima(void);
+void ajustes_previa_amigos_estilo(int estilo, int salvar);
+unsigned ajustes_amigos_estilo_rev(void);
 
 #endif

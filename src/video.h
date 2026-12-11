@@ -422,6 +422,7 @@ typedef struct {
   char idioma[8];    // "en"; vazio quando o arquivo nao etiqueta
   int  numero;       // indice que o selectTrack espera
   int  ordinalMkv;   // ordinal da legenda (AVPlay; no .tpk, o do arquivo, faixasmkv.c); -1 se nao informado
+  int  ordinalMkvConfirmado; // em audio, ordinalMkv veio da ordem do arquivo, nao da posicao na lista da TV
   // CodecID do Matroska ("S_TEXT/ASS", "S_TEXT/UTF8", "S_HDMV/PGS"), lido do
   // cabecalho do MKV; vazio fora de MKV. A folha de faixas marca a legenda
   // ASS com isto (#92): e a faixa que o pipeline da TV desenha mal.
@@ -575,6 +576,8 @@ int  video_tem_atmos(void);
 // (video_definir_dv) nao entra aqui de proposito: ver o comentario em video.c.
 int  video_tem_dolby_vision(void);
 const char *video_hdr(void);   // hdrType cru: "none", "HDR10", "DolbyVision"...
+// Formato que o uMS reportou para o fluxo atual, nao um teste do painel. NULL se desconhecido.
+const char *video_webos_hdr_observado(void);
 // Dimensoes do QUADRO decodificado, do videoInfo. Sao elas que dao a proporcao
 // usada pelos modos de zoom do player.
 int  video_largura(void);
@@ -656,6 +659,8 @@ typedef struct {
   int tocando, iniciando;   // video_tocando / video_iniciando
   int dvCandidato;          // video_dv_candidato
   VideoDvFase dvFase;       // video_dv_fase
+  int buscaMove;            // 1: video_buscar move `pos` (0 = o coto mudo de sempre)
+  int ativaAoTocar;         // simula aquisição/liberação do plano por tocar/parar
 } VideoSimulacao;
 // Capturas/testes: o que video_dv_tela e video_dv_recusar receberam (contagem
 // de chamadas e ultimo valor), para provar o mudo e a escolha do HDR10.

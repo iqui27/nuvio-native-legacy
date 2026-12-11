@@ -100,8 +100,9 @@ static void ajustesRapido(const char *dir) {
   for (i = 0; i < central_catalogo_n(); i++) {
     const CentralItem *c = central_catalogo(i);
     op = ajustes_rapido_op(c->chave);
-    // A sincronia por audio so existe no Android (escondida nos outros builds).
-    if (op < 0 && !strcmp(c->chave, "legendaSyncAudioLocal")) continue;
+    // A sincronia por audio so existe no Android (escondida nos outros builds);
+    // "celular" e uma acao direta do Companion sem opcao em Ajustes.
+    if (op < 0 && (!strcmp(c->chave, "legendaSyncAudioLocal") || !strcmp(c->chave, "celular"))) continue;
     CONFERE(op >= 0, "catalogo: %s nao vira atalho neste build", c->chave);
     if (op >= 0) { n++; CONFERE(ajustes_rapido_rotulo(op)[0] && ajustes_rapido_valor(op)[0], "%s sem texto", c->chave); }
   }

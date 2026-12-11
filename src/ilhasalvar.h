@@ -16,17 +16,23 @@
 // ha categoria, pasta nem modo de exibir que se escolha ao salvar. O "como" que
 // existe de verdade e o destino, e ele e esta pergunta.
 //
-// A marca e salvar-perguntado.txt. Quem ja respondeu o explicador antigo
-// (salvos-intro.txt) ou ja tem titulos salvos nao e perguntado de novo.
+// A marca e salvar-perguntado.txt (com salvar-pendente.txt guardando perfil,
+// ID e tipo antes da escolha e salvar-fila-remota.txt persistindo por perfil
+// os envios remotos ainda pendentes). Quem ja respondeu
+// antigo (salvos-intro.txt) ou ja tem titulos salvos sem pendencia nao e
+// perguntado de novo.
 #ifndef NV_ILHASALVAR_H
 #define NV_ILHASALVAR_H
 #include "catalogo.h"
 #include <SDL2/SDL.h>
 
 // A PRIMEIRA vez: devolve 1 = a pergunta esta na ilha e este salvar FICA
-// ADIAMENTO — quem chamou desiste agora (nao grava nada); a resposta (ou o
-// Voltar, que mantem o padrao) grava o titulo por ilhasalvar_executar. 0 =
-// pode salvar ja. So pergunta ao ENTRAR na lista; tirar nunca pergunta.
+// ADIADO — quem chamou desiste agora (nao grava nada). A lista local ja recebe
+// o titulo aqui (sobrevive a sair do app sem responder, e salvar-pendente.txt
+// garante que a escolha reapareca ao salvar de novo apos reiniciar); a
+// resposta (ou o Voltar, que mantem o padrao) grava o resto por
+// ilhasalvar_executar. 0 = pode salvar ja. Tirar nunca fica bloqueado e, se
+// mirar o titulo pendente, cancela a pergunta e retira o aviso da ilha.
 int  ilhasalvar_perguntar(const CatItem *ci, int entrar);
 
 // O aviso e o voo da capa, para depois de gravar. `entrou` 1 = entrou, 0 = saiu.
@@ -41,6 +47,12 @@ void ilhasalvar_passo(Uint32 agora);
 // Grava como o "+" do detalhe faz (lista local, Trakt/Simkl conforme Ajustes,
 // marca do catalogo) e anima. E o caminho do salvar adiado.
 void ilhasalvar_executar(const CatItem *ci, int entrar);
+// Enfileira a escrita remota da intencao final; devolve 0 quando nao ha provedor valido.
+int  ilhasalvar_remoto_fila(const CatItem *ci, int entrar);
+// Reassina itens apos renovacao OAuth comprovada; devolve migrados, 0 ou -1 em erro de gravacao.
+int  ilhasalvar_remoto_reassinar_renovacao(int perfil, int destino,
+                                           const char *credencialAntiga,
+                                           const char *credencialNova);
 
 // 1 enquanto a pergunta esta na tela (testes).
 int  ilhasalvar_pergunta_aberta(void);

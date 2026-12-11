@@ -9,5 +9,5 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 bin="$(mktemp "${TMPDIR:-/tmp}/nuvio-colfileiras-sync.XXXXXXXX")"
 dir="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-colfileiras-sync-dir.XXXXXXXX")"
 trap 'rm -rf "$dir" "$bin"' EXIT
-cc "${flags[@]}" src/colfileiras.c src/colecoes.c src/fileiras.c src/catordem.c src/js.c src/redeurl.c tests/colfileiras_sync.c -o "$bin"
+cc "${flags[@]}" src/colfileiras.c src/colecoes.c src/fileiras.c tests/dados_ler_estado_stub.c src/catordem.c src/js.c src/redeurl.c tests/colfileiras_sync.c -o "$bin"
 NV_T_DIR="$dir" "$bin"

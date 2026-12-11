@@ -22,26 +22,40 @@
 #include "teclado.h"
 #include "ponteiro.h"
 #include "app.h"
+#include "trava.h"
 #include "travarede.h"
 #include "travaui.h"
+#include "companion.h"
+#include "companionui.h"
+#include "grupo.h"
+#include "grupoui.h"
+#include "reacao.h"
 #include "teclavoltar.h"
 #include "cenas.h"
 #include "deeplink.h"
 #include "android.h"
+#ifdef NV_ANDROID
+#include "admin.h"
+#endif
 #include "telefoneui.h"
 #include "diario.h"
 #include "travajuntos.h"
 #include "diariofontes.h"
 #include "diarioperfil.h"
 #include "diarionuvem.h"
+#include "diariosimkl.h"
 #include "diariotrakt.h"
+#include "diarioui.h"
 #include "dormiu.h"
+#include "progresso.h"
 #include "farolsinal.h"
 #include "farolpeca.h"
 #include "farol.h"
 #include "faroltexto.h"
 #include "farolcompor.h"
 #include "farolescolha_rede.h"
+#include "senseacao.h"
+#include "senseui.h"
 extern __attribute__((weak)) int player_pediu_farol_acao(void);
 extern __attribute__((weak)) void farol_sessao_reiniciar(void);
 extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
@@ -106,12 +120,18 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "ctxmenu.h"
 #include "rewatch.h"
 #include "rewatchui.h"
+#include "dethero.h"
+#include "detmais.h"
 #include "farolcompara.h"
+#include "faroldica.h"
 #include "farolgostoui.h"
 #include "ctxlista.h"
 #include "marco.h"
 #include <string.h>
 #include "home.h"
+#include "fileiras.h"
+#include "homefil.h"
+#include "homeestado.h"
 #include "trailer.h"
 #include "detail.h"
 #include "musicaui.h"
@@ -155,6 +175,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "novidades142.h"
 #include "comecar.h"
 #include "conquistas.h"
+#include "conquistasdados.h"
 #include "trilhas.h"
 #include "novidades148.h"
 #include "novidades170.h"
@@ -185,6 +206,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "atualizacao.h"
 #include "pipintro.h"
 #include "social.h"
+#include "socialvis.h"
 #include "amigoperfil.h"
 #include "amigosfil.h"
 #include "ajustes.h"
@@ -198,6 +220,12 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "perdifio.h"
 #include "player.h"
 #include "farolacao_rede.h"
+#include "farolanel.h"
+#include "farolconserto.h"
+#include "farolacao_fonte.h"
+#include "farolacao_audio.h"
+#include "farolacao_addon.h"
+#include "farolilha.h"
 #include "dvtela.h"
 #include "legsync.h"
 #include "badges.h"
@@ -264,6 +292,12 @@ void app_abrir_titulo(const char *imdb) {
 }
 
 void app_abrir_sessao_sala(void) { salaui_abrir(); }
+void app_abrir_sense(const char *frase, int iniciarOuvindo) {
+  if (!app_central_pode()) return;
+  if (central_aberta()) central_fechar();
+  if (frase && frase[0]) senseui_abrir_frase(frase);
+  else senseui_abrir(iniciarOuvindo);
+}
 
 static int aguardandoFonte;
 // ESCOLHA AUTOMATICA COM A LISTA AINDA ENCHENDO (#221). A busca publica cada
@@ -373,6 +407,120 @@ static int cenaPainelT, cenaPainelE;
 static unsigned cenaPainelCiclo;
 static char cenaPainelImdb[sizeof(((CatItem *)0)->imdb)];
 static void cenaPainelLimpar(void);
+// O pedido da confirmacao do hero [spec] segurado pela trava de serie
+// (app_atualizar): alvo, intencao e ciclo da pagina, ate a liberacao.
+static struct { int ativo, t, e, doInicio; unsigned ciclo; char imdb[64], tipo[16]; } confPend;
+// A INTENCAO "DO INICIO" DA SESSAO ABERTA (Start over): titulo (id + tipo),
+// episodio e o ciclo da pagina. A escolha manual de fonte reabre o player
+// (tocarFonteInterno -> reabrirTitulo -> player_abrir zera semRetomada); a
+// intencao vale para o titulo EFETIVAMENTE reaberto (o indice que
+// reabrirTitulo devolve, nao o de antes: o catalogo pode republicar o titulo
+// em outro slot enquanto o player fecha) com o mesmo id/tipo/T/E/ciclo.
+// Vale para a tentativa inicial do Start over e as trocas/retries ANTES de
+// tocar (do inicio de novo). Depois de tocar de fato, a troca segue da
+// posicao real (`tocou`/`pos`), com o ponto antigo ainda guardado.
+// Outro titulo, episodio, ciclo ou pedido, a sessao fechada/abandonada e a
+// entrada pelas Sources comuns da pagina a desfazem.
+static struct { int ativo, t, e, tocou; unsigned ciclo; double pos; char imdb[64], tipo[16]; } inicioSessao;
+static void inicioSessaoArmar(const CatItem *ci, int t, int e) {
+  memset(&inicioSessao, 0, sizeof inicioSessao);
+  if (!ci || !ci->imdb[0]) return;
+  inicioSessao.ativo = 1; inicioSessao.t = t; inicioSessao.e = e; inicioSessao.ciclo = detail_ciclo();
+  snprintf(inicioSessao.imdb, sizeof inicioSessao.imdb, "%s", ci->imdb);
+  snprintf(inicioSessao.tipo, sizeof inicioSessao.tipo, "%s", ci->tipo);
+}
+static void inicioSessaoSoltar(const char *porque) {
+  if (!inicioSessao.ativo) return;
+  printf("[app] Start over: intencao descartada %s (%s T%dE%d)\n", porque, inicioSessao.imdb,
+         inicioSessao.t, inicioSessao.e);
+  fflush(stdout);
+  memset(&inicioSessao, 0, sizeof inicioSessao);
+}
+// O mesmo tipo: o mesmo texto, ou serie dos dois lados ("series" = "show").
+static int inicioMesmoTipo(const char *a, const char *b) {
+  if (!strcmp(a, b)) return 1;
+  return (!strcmp(a, "series") || !strcmp(a, "show")) && (!strcmp(b, "series") || !strcmp(b, "show"));
+}
+// O titulo da intencao e `ci`? O id pela base (a copia do Continuar
+// assistindo escreve "tt..:T:E"), o tipo pela base (filme de mesmo id nao e a
+// serie).
+static int inicioMesmoTitulo(const CatItem *ci) {
+  return inicioSessao.ativo && ci && idbase_mesmo(ci->imdb, inicioSessao.imdb) &&
+         inicioMesmoTipo(ci->tipo, inicioSessao.tipo);
+}
+// A SESSAO REABERTA E O TITULO PEDIDO? Id base e tipo: o mesmo texto, os dois
+// do mesmo tipo certo, ou um lado incerto ("anime", vazio — o /meta ainda
+// confirma; o player promove o seu). Filme e serie certos nunca; e um pedido
+// de episodio nunca e um filme certo.
+static int reabertoCompativel(const CatItem *aberto, const CatItem *pedido, int t, int e) {
+  int certoA, certoP;
+  if (!aberto || !pedido || !pedido->imdb[0] || !idbase_mesmo(aberto->imdb, pedido->imdb)) return 0;
+  if (t >= 0 && e > 0 && !strcmp(aberto->tipo, "movie")) return 0;
+  if (!strcmp(aberto->tipo, pedido->tipo)) return 1;
+  certoA = !strcmp(aberto->tipo, "movie") || !strcmp(aberto->tipo, "series") || !strcmp(aberto->tipo, "show");
+  certoP = !strcmp(pedido->tipo, "movie") || !strcmp(pedido->tipo, "series") || !strcmp(pedido->tipo, "show");
+  return !(certoA && certoP) || inicioMesmoTipo(aberto->tipo, pedido->tipo);
+}
+// `ci` = a COPIA da sessao EFETIVAMENTE reaberta (player_ultimo_titulo: o
+// itemFixo do player, do perfil atual), nunca um slot relido do catalogo — a
+// descoberta pode republicar de novo depois de player_abrir. T/E = os do pedido.
+static int inicioSessaoVale(const CatItem *ci, int t, int e) {
+  if (!inicioMesmoTitulo(ci)) return 0;
+  if (t != inicioSessao.t || e != inicioSessao.e) return 0;
+  return !inicioSessao.ciclo || inicioSessao.ciclo == detail_ciclo();
+}
+// START OVER ANTES DE FECHAR A SESSAO PARA UMA TROCA (fonte da folha, arquivo
+// de "Arquivos desta fonte"): so a sessao VIVA da intencao a leva adiante.
+// Tocou de fato? A troca segue da posicao real; o guarda (ponto antigo) e lido
+// antes de fechar — se ja passou dele, a sessao e comum dali em diante.
+static void inicioAntesDaTroca(void) {
+  int sessaoViva = player_aberto() || player_mini_ativo();
+  if (inicioSessao.ativo && !sessaoViva) inicioSessaoSoltar("[sem sessao aberta]");
+  if (inicioSessao.ativo) {
+    // A sessao que vai fechar tem de ser a da intencao (snapshot do player).
+    CatItem antes;
+    if (player_ultimo_titulo(&antes, NULL, NULL) && !inicioMesmoTitulo(&antes))
+      inicioSessaoSoltar("[a sessao aberta e de outro titulo]");
+  }
+  if (inicioSessao.ativo) {
+    double p = 0.0;
+    int guarda;
+    if (player_tocou_real(&p)) { inicioSessao.tocou = 1; inicioSessao.pos = p; }
+    guarda = player_recomeco_ativo();
+    if (inicioSessao.tocou && !guarda) inicioSessaoSoltar("[tocou e passou do ponto antigo]");
+  }
+}
+#ifdef NV_SHOT_HOOKS
+// Capturas: roda entre o fechamento do player e a reabertura da troca de fonte
+// (onde o Continuar assistindo republica o catalogo de verdade).
+static void (*shotAoFecharFonte)(void);
+void app_shot_ao_fechar_fonte(void (*f)(void)) { shotAoFecharFonte = f; }
+// Capturas: roda entre o indice resolvido por reabrirTitulo e o player_abrir
+// (a janela em que outro fio pode republicar o slot ja escolhido).
+static void (*shotAoReabrirIndice)(int indice);
+void app_shot_ao_reabrir_indice(void (*f)(int indice)) { shotAoReabrirIndice = f; }
+int app_shot_inicio_tocou(double *pos) {
+  if (pos) *pos = inicioSessao.pos;
+  return inicioSessao.ativo && inicioSessao.tocou;
+}
+#endif
+#ifdef NV_SHOT_HOOKS
+int app_shot_inicio_sessao(char *imdb, size_t n, int *t, int *e) {
+  if (imdb && n) snprintf(imdb, n, "%s", inicioSessao.imdb);
+  if (t) *t = inicioSessao.t;
+  if (e) *e = inicioSessao.e;
+  return inicioSessao.ativo;
+}
+#endif
+#ifdef NV_SHOT_HOOKS
+int app_shot_conf_pendente(char *imdb, size_t n, int *t, int *e, int *doInicio) {
+  if (imdb && n) snprintf(imdb, n, "%s", confPend.imdb);
+  if (t) *t = confPend.t;
+  if (e) *e = confPend.e;
+  if (doInicio) *doInicio = confPend.doInicio;
+  return confPend.ativo;
+}
+#endif
 static void cenaPainelArmar(const char *imdb, int t, int e);
 static void cenaPainelAssociarFicha(const CatItem *ci);
 static int cenaPainelParaFicha(const CatItem *ci, int *t, int *e);
@@ -389,6 +537,10 @@ static void gravarFolhaTocar(int t, int e, int tem) {
   if (tem && t >= 0 && e > 0) { folhaTocarT = t; folhaTocarE = e; }
   else folhaTocarT = folhaTocarE = 0;
 }
+#ifdef NV_SHOT_HOOKS
+// Capturas: o episodio que o roteador travou para a folha de fontes (so le).
+int app_shot_folha_ep(int *t, int *e) { *t = folhaTocarT; *e = folhaTocarE; return folhaTocarE > 0; }
+#endif
 static int consumirFolhaTocar(int *t, int *e) {
   if (folhaTocarT < 0 || folhaTocarE <= 0) return 0;
   if (t) *t = folhaTocarT; if (e) *e = folhaTocarE;
@@ -625,6 +777,7 @@ static Uint32 fonteManualDesde;   // OK na folha de Fontes: prazo ate o primeiro
 static FonteFalhaSessao *fonteFalha;
 static unsigned fonteFalhaLista;
 static int fonteFalhaEsperando, fonteFalhaN;
+static int fonteFalhaAutoHealMotivo;
 static int fonteFalhaManual = -1;
 static double fonteFalhaPos = -1.0;
 static int vodRenovou;
@@ -638,6 +791,12 @@ static int    antPreAuto, antPreTent;
 static Uint32 antPreDesde;
 static void limparFonteVOD(void);
 static int tocarParteGuardada(void);   // partes.h, mais abaixo
+static int senseTentarAutoHeal(int motivo);
+static int senseTentarAutoHealEsgotamento(int estado, int motivo);
+static void senseAvancarConserto(Uint32 agora);
+static void senseCancelarConserto(void);
+static int farolExecutarAcaoApp(int acao, int persistir);
+static void farolReabrirMesmaFonte(void);
 // FONTE PROVOU TOCAR: a posicao andou >= 2 s reais nesta candidata, seja qual for
 // a duracao da midia e o estado de aguardandoFonte (automatica, manual, aberta
 // antes do veredito). E a UNICA porta da marca de fonte morta: so se grava com
@@ -669,6 +828,7 @@ static void marcarFonteMorta(int indice) {
 static void bingeDaFonteAtual(void);
 // A fonte que vai para o player e outra candidata: a prova recomeca.
 static void definirFonteVOD(const char *url) {
+  if (stream_url_eh_nzb(url)) { player_erro_fonte(); return; }
   fonteVODRetentou = 0;
   vodRenovou = 0;
   bingeDaFonteAtual();
@@ -707,30 +867,52 @@ static void definirFonteVOD(const char *url) {
 
 static PerfilDados perfilPendente;
 static int perfilSucesso;
+static int perfilSemAtiv;
+static unsigned perfilPendenteT9;
 static unsigned long long perfilSimklCredencial;
 static _Atomic int perfilCarga; // 0=ocioso, 1=rede, 2=snapshot pronto
 static _Atomic unsigned perfilGeracao = 1;
 static pthread_mutex_t perfilTrava = PTHREAD_MUTEX_INITIALIZER;
-typedef struct { unsigned geracao; int perfil; char conta[96]; int logado; } PerfilPedido;
+typedef struct { unsigned geracao; unsigned geracaoT9; int perfil; int ano; int mes; char conta[96]; int logado; } PerfilPedido;
 static void *carregarPerfil(void *u) {
   PerfilPedido *pedido=u;
   PerfilDados novo={0};
-  int sucesso=0;
+  int sucesso=0, semAtiv=0;
   unsigned long long skCredencial=0;
-  // A pagina pertence a pessoa, nao ao Trakt. Preferimos o Trakt quando os
-  // dois estao ligados para preservar o snapshot antigo; num perfil so com
-  // Simkl, identidade e historico mensal vem do proprio Simkl.
-  if (trakt_ativo()) sucesso=trakt_perfil(&novo);
-  if (!sucesso && simkl_ativo()) {
-    skCredencial=simklauth_credencial_copiar(NULL,0);
-    sucesso=simkl_perfil(&novo);
+  time_t agTs = time(NULL);
+  struct tm tmAg;
+  int mesAtualPedido = 1;
+  if (pedido->ano > 0 && pedido->mes >= 1 && pedido->mes <= 12 && localtime_r(&agTs, &tmAg)) {
+    mesAtualPedido = (pedido->ano == tmAg.tm_year + 1900 && pedido->mes == tmAg.tm_mon + 1);
   }
-  // SEM TRAKT, O DIARIO: "Perfil e Stats so funciona com Trakt" acabou. O
-  // snapshot vem do que esta TV e a conta ja sabem (diarioperfil.h).
-  if(!sucesso && diario_perfil_dados(pedido->perfil,&novo,(long long)time(NULL))){
+  // Fonte unificada do perfil: o Diario agrega Trakt, Simkl, cofre e
+  // atividade desta TV, preservando nome e avatar do perfil ativo.
+  int okDiario = (pedido->ano > 0 && pedido->mes >= 1 && pedido->mes <= 12)
+               ? diario_perfil_dados_mes(pedido->perfil, pedido->ano, pedido->mes, &novo, (long long)agTs)
+               : diario_perfil_dados(pedido->perfil, &novo, (long long)agTs);
+  if(okDiario){
     const ContaPerfil *cp=perfis_item_ativo();
-    if(cp){snprintf(novo.nome,sizeof novo.nome,"%s",cp->nome);snprintf(novo.avatar,sizeof novo.avatar,"%s",cp->avatarUrl);}
+    if(cp){
+      if(cp->nome[0]) snprintf(novo.nome,sizeof novo.nome,"%s",cp->nome);
+      if(cp->avatarUrl[0]) snprintf(novo.avatar,sizeof novo.avatar,"%s",cp->avatarUrl);
+    }
     sucesso=1;
+  } else if (mesAtualPedido) {
+    // Fallback para Trakt/Simkl quando o Diario ainda nao tem entradas locais.
+    if (trakt_ativo()) sucesso=trakt_perfil(&novo);
+    if (!sucesso && simkl_ativo()) {
+      skCredencial=simklauth_credencial_copiar(NULL,0);
+      sucesso=simkl_perfil(&novo);
+    }
+    if(sucesso){
+      const ContaPerfil *cp=perfis_item_ativo();
+      if(cp){
+        if(!novo.nome[0] && cp->nome[0]) snprintf(novo.nome,sizeof novo.nome,"%s",cp->nome);
+        if(!novo.avatar[0] && cp->avatarUrl[0]) snprintf(novo.avatar,sizeof novo.avatar,"%s",cp->avatarUrl);
+      }
+    }
+  } else {
+    semAtiv = 1;
   }
   pthread_mutex_lock(&perfilTrava);
   // A troca de conta/perfil invalida a resposta — entrar ou sair da conta
@@ -744,8 +926,10 @@ static void *carregarPerfil(void *u) {
      sessao_logada()==pedido->logado &&
      perfis_ativo()==pedido->perfil && !strcmp(sessao_usuario(),pedido->conta)){
     perfilSucesso=sucesso;
+    perfilSemAtiv=semAtiv;
+    perfilPendenteT9=pedido->geracaoT9;
     perfilSimklCredencial=skCredencial;
-    perfilPendente=novo;
+    if(sucesso) perfilPendente=novo;
     atomic_store_explicit(&perfilCarga,2,memory_order_release);
   }
   pthread_mutex_unlock(&perfilTrava);
@@ -765,18 +949,22 @@ static void invalidarPerfil(void) {
 }
 static void pedirPerfil(void) {
   pthread_t t;
-  int esperado = 0;
+  int ano = 0, mes = 0;
   PerfilPedido *pedido;
   perfil_definir_carregando(1);
-  if (!atomic_compare_exchange_strong(&perfilCarga, &esperado, 1)) return;
+  perfil_mes_selecionado(&ano, &mes);
   pedido=calloc(1,sizeof *pedido);
-  if(!pedido){atomic_store(&perfilCarga,0);perfil_definir_erro("Nao foi possivel iniciar a consulta. Tente novamente.");return;}
-  pedido->geracao=atomic_load_explicit(&perfilGeracao,memory_order_acquire);
+  if(!pedido){atomic_store(&perfilCarga,0);perfil_definir_erro("Não foi possível iniciar a consulta. Tente novamente.");return;}
+  pedido->geracao=atomic_fetch_add_explicit(&perfilGeracao,1,memory_order_acq_rel)+1u;
+  pedido->geracaoT9=perfil_geracao_t9();
   pedido->perfil=perfis_ativo();
+  pedido->ano=ano;
+  pedido->mes=mes;
   pedido->logado=sessao_logada();
   snprintf(pedido->conta,sizeof pedido->conta,"%s",sessao_usuario());
+  atomic_store_explicit(&perfilCarga,1,memory_order_release);
   if (pthread_create(&t, NULL, carregarPerfil, pedido) == 0) pthread_detach(t);
-  else { free(pedido); atomic_store(&perfilCarga,0); perfil_definir_erro("Nao foi possivel iniciar a consulta. Tente novamente."); }
+  else { free(pedido); atomic_store(&perfilCarga,0); perfil_definir_erro("Não foi possível iniciar a consulta. Tente novamente."); }
 }
 
 // A verificacao faz uma requisicao por fonte candidata e bloqueia; num fio
@@ -918,6 +1106,7 @@ static void limparFontePendente(void) {
 static void limparFonteVOD(void) {
   fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
   fonteFalhaEsperando = fonteFalhaN = 0;
+  fonteFalhaAutoHealMotivo = 0;
   fonteFalhaManual = -1;
   fonteFalhaPos = -1.0; fonteFalhaLista = 0;
   vodRenovou = 0; vodRenovandoDesde = 0;
@@ -1047,6 +1236,7 @@ static int pedirFonteJob(int tipo, unsigned geracao, const char *id, int renovan
 static int iniciarPoliticaFonte(int preferida, int manual) {
   FonteFalhaConfig cfg;
   unsigned disponiveis = 0;
+  fonteFalhaAutoHealMotivo = 0;
   fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
   fontefalha_config(&cfg);
   for (int servico = 0; servico < DEBRID_N; servico++)
@@ -1112,8 +1302,10 @@ static int sair = 0;
 const char *app_tela_nome(void) {
   static const char *const NOMES[] = {
     "login", "escolha-perfil", "home", "explorar", "guia", "busca", "biblioteca", "perfil",
-    "ajustes", "diagnostico", "player", "social", "addons", "agenda", "livetv-diag", "plugins", "caca", "esportes"
+    "ajustes", "diagnostico", "player", "social", "addons", "agenda", "livetv-diag", "plugins", "caca", "esportes",
+    "diario"
   };
+  if (senseui_aberto()) return "sense";
   if (stream_folha_aberta()) return "fontes";
   if (episodios_aberto()) return "episodios";
   if (faixas_aberta()) return "faixas";
@@ -1133,7 +1325,7 @@ static int sidebar_permitida(void) {
 #ifdef NV_TOUCH_UI
 static int sidebarToquePode(void) {
   return layout_modo_mobile() && sidebar_permitida() && !menu_aberto() && !player_aberto() &&
-         !central_aberta() && !ilha_modal_aberto() && !celb_aberto() &&
+         !central_aberta() && !senseui_aberto() && !ilha_modal_aberto() && !celb_aberto() &&
          !ctx_aberto() && !spainel_aberto() && app_central_pode();
 }
 static void sidebarToqueAbrirTela(Tela origem) {
@@ -1155,6 +1347,7 @@ SIDEBAR_TOQUE_TELA(sidebarToqueAgenda, TELA_AGENDA)
 SIDEBAR_TOQUE_TELA(sidebarToqueEsportes, TELA_ESPORTES)
 SIDEBAR_TOQUE_TELA(sidebarToqueLiveTVDiag, TELA_LIVETV_DIAG)
 SIDEBAR_TOQUE_TELA(sidebarToquePlugins, TELA_PLUGINS)
+SIDEBAR_TOQUE_TELA(sidebarToqueDiario, TELA_DIARIO)
 #undef SIDEBAR_TOQUE_TELA
 static void sidebarToqueDetalhe(void) {
   if (!sidebarToquePode() || !detail_aberto()) return;
@@ -1186,6 +1379,7 @@ static void sidebarToqueRegistrar(int contexto) {
       case TELA_ESPORTES: fn = sidebarToqueEsportes; break;
       case TELA_LIVETV_DIAG: fn = sidebarToqueLiveTVDiag; break;
       case TELA_PLUGINS: fn = sidebarToquePlugins; break;
+      case TELA_DIARIO: fn = sidebarToqueDiario; break;
       default: break;
     }
   }
@@ -1326,6 +1520,77 @@ static void abrirTituloDoPainel(void) {
   } else desc_pedir_titulo(alvo);
 }
 
+typedef struct {
+  const char *imdb, *tipo, *titulo, *poster;
+  int t, e;
+} AmigoTitCand;
+
+static int coletarCandsAmigo(const SvPerfil *sv, AmigoTitCand *out, int max) {
+  int i, n = 0;
+  for (i = 0; i < sv->nMandou && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->mandou[i].imdb, "", sv->mandou[i].titulo, sv->mandou[i].poster, 0, 0 };
+  for (i = 0; i < sv->nGostou && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->gostou[i].imdb, sv->gostou[i].tipo, sv->gostou[i].titulo, sv->gostou[i].poster,
+                               sv->gostou[i].temporada, sv->gostou[i].episodio };
+  for (i = 0; i < sv->nAssistindo && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->assistindo[i].imdb, sv->assistindo[i].tipo, sv->assistindo[i].titulo, sv->assistindo[i].poster,
+                               sv->assistindo[i].temporada, sv->assistindo[i].episodio };
+  for (i = 0; i < sv->nResenhas && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->resenhas[i].imdb, sv->resenhas[i].midia, "", "", 0, 0 };
+  for (i = 0; i < sv->a.nTit && n < max; i++)
+    out[n++] = (AmigoTitCand){ sv->a.tit[i].imdb, sv->a.tit[i].tipo, sv->a.tit[i].titulo, sv->a.tit[i].poster,
+                               sv->a.tit[i].temporada, sv->a.tit[i].episodio };
+  return n;
+}
+
+static int acharTituloAmigo(const char *pid, int soSerie, int *jtOut, int *jeOut) {
+  SvPerfil sv;
+  AmigoTitCand cands[40];
+  int i, n;
+  if (jtOut) *jtOut = 0;
+  if (jeOut) *jeOut = 0;
+  if (!pid || !pid[0] || !socialvis_perfil(pid, &sv)) return -1;
+  n = coletarCandsAmigo(&sv, cands, 40);
+  for (i = 0; i < n; i++) {
+    int idx;
+    const CatItem *ci;
+    if (!cands[i].imdb || !cands[i].imdb[0]) continue;
+    idx = cat_indice_por_imdb(cands[i].imdb);
+    if (idx < 0) continue;
+    ci = cat_item(idx);
+    if (!ci) continue;
+    if (soSerie && strcmp(ci->tipo, "series")) continue;
+    if (!strcmp(ci->tipo, "series")) {
+      if (jtOut) *jtOut = cands[i].t > 0 ? cands[i].t : 1;
+      if (jeOut) *jeOut = cands[i].e > 0 ? cands[i].e : 1;
+    }
+    return idx;
+  }
+  for (i = 0; i < n; i++) {
+    CatItem seed = {0};
+    int idx;
+    const char *tp = (cands[i].tipo && cands[i].tipo[0]) ? cands[i].tipo : "movie";
+    if (!cands[i].imdb || strncmp(cands[i].imdb, "tt", 2) != 0) continue;
+    if (soSerie && strcmp(tp, "series")) continue;
+    snprintf(seed.imdb, sizeof seed.imdb, "%s", cands[i].imdb);
+    snprintf(seed.tipo, sizeof seed.tipo, "%s", tp);
+    snprintf(seed.titulo, sizeof seed.titulo, "%s",
+             (cands[i].titulo && cands[i].titulo[0]) ? cands[i].titulo : cands[i].imdb);
+    if (cands[i].poster && cands[i].poster[0])
+      snprintf(seed.poster, sizeof seed.poster, "%s", cands[i].poster);
+    arte_metahub_preencher(&seed);
+    idx = cat_acrescentar(&seed);
+    if (idx >= 0) {
+      if (!strcmp(seed.tipo, "series")) {
+        if (jtOut) *jtOut = cands[i].t > 0 ? cands[i].t : 1;
+        if (jeOut) *jeOut = cands[i].e > 0 ? cands[i].e : 1;
+      }
+      return idx;
+    }
+  }
+  return -1;
+}
+
 // Monta o id que os addons esperam. Para serie e "tt1234567:temporada:episodio";
 // sem os dois numeros a resposta volta VAZIA com HTTP 200, e era por isso que o
 // addons_buscar cravava ":1:1" — o que fazia toda a serie mostrar as fontes do
@@ -1354,6 +1619,7 @@ static int ltdDoGuia;
 // O perfil do amigo aberto pelo DUELO do Perfil e Stats: Voltar nele volta ao
 // Perfil, nao a home. Qualquer outra troca de tela esquece.
 static int socialDoPerfil;
+static int loginRetornoTela = -1;
 // A Caca aberta pelo Perfil volta para o Perfil (como o perfil do amigo).
 static int cacaDoPerfil;
 
@@ -1388,6 +1654,7 @@ static void trocarTela(Tela nova) {
     glem_aviso_curto(appLiveTvMotivo());
     return;
   }
+  ponteiro_ocultar();
   if(!routeOpening)routeCount=0;
   if (nova != TELA_SOCIAL) socialDoPerfil = 0;
   if (nova != TELA_CACA) cacaDoPerfil = 0;
@@ -1400,6 +1667,7 @@ static void trocarTela(Tela nova) {
   // Stop Profile updates while away; child routes retain focus for Back.
   if (tela == TELA_PERFIL) { if(routeOpening)perfil_suspender();else perfil_fechar(); }
   if (tela == TELA_ESPORTES) esportesui_fechar();
+  if (tela == TELA_DIARIO && nova != TELA_DIARIO) diarioui_fechar();
   // #318: a tela piscava e congelava logo depois de uma troca de tela
   // (Android). A linha fica para o proximo relato, com teto: as 120 primeiras
   // trocas e depois no maximo uma a cada 10 s.
@@ -1419,11 +1687,20 @@ static void trocarTela(Tela nova) {
     case TELA_AGENDA:     agendaui_iniciar();   break;
     case TELA_ESPORTES:   esportesui_iniciar(); break;
     case TELA_PERFIL:     perfil_abrir(); pedirPerfil(); diarionuvem_perguntar_se_preciso(); break;
+    case TELA_DIARIO:     if (!diarioui_aberto()) diarioui_abrir(); break;
     case TELA_AJUSTES:    ajustes_iniciar();    break;
     case TELA_DIAGNOSTICO: diagnostico_iniciar(); break;
     case TELA_LIVETV_DIAG: livetvdiag_iniciar(); break;
     default: break;
   }
+}
+
+void app_abrir_byok_editor(void) {
+  if (central_aberta()) central_fechar();
+  if (senseui_aberto()) senseui_fechar();
+  ajustes_abrir_byok_editor();
+  menu_ir(MENU_AJUSTES);
+  if (tela != TELA_AJUSTES) trocarTela(TELA_AJUSTES);
 }
 
 #ifdef NV_DESKTOP_UI
@@ -1474,7 +1751,10 @@ void app_desktop_preview(const char *screen) {
   }
   else if (!strcmp(screen,"guide")) { trocarTela(TELA_GUIA); }
   else if (!strcmp(screen,"sports")) { trocarTela(TELA_ESPORTES); }
-  else if (!strcmp(screen,"achievements")) { menu_definir_destino(MENU_CONQUISTAS); conquistas_abrir(); }
+  else if (!strcmp(screen,"profile") || !strcmp(screen,"perfil")) { menu_ir(MENU_PERFIL); trocarTela(TELA_PERFIL); }
+  else if (!strcmp(screen,"profile-sobre") || !strcmp(screen,"perfil-sobre")) { menu_ir(MENU_PERFIL); trocarTela(TELA_PERFIL); perfil_abrir_aba(1); }
+  else if (!strcmp(screen,"diary") || !strcmp(screen,"diario")) { menu_ir(MENU_PERFIL); ponteiro_ocultar(); diarioui_abrir(); trocarTela(TELA_DIARIO); }
+  else if (!strcmp(screen,"achievements")) { menu_definir_destino(MENU_CONQUISTAS); ponteiro_ocultar(); cqd_sincronizar_servidor(); conquistas_abrir(); }
   else if (!strcmp(screen,"collapse")) menu_desktop_alternar();
   else if (!strcmp(screen,"expand")) menu_desktop_expandir();
   else if (!strcmp(screen,"streaming")) menu_ir(MENU_STREAMING);
@@ -1497,6 +1777,7 @@ static void abrirTelaFilha(Tela nova) {
 }
 static void voltarTela(void) {
   if(routeCount && routeHistory[routeCount-1].profile==perfis_ativo()){
+    ponteiro_ocultar();
     if(tela==TELA_AJUSTES)ajustes_encerrar();
     if(tela==TELA_PERFIL)perfil_fechar();
     routeCount--;tela=routeHistory[routeCount].page;
@@ -1860,7 +2141,7 @@ static int tocarFonteGuardada(void) {
   printf("[t] CW local source opened in %u ms; verification async\n",
          (unsigned)(SDL_GetTicks() - started));
   fflush(stdout);
-  fontevolta_conferir(s.url, s.cabecalhos);
+  fontevolta_conferir_fonte(&s);
   preparoEspera = 0; // A late preflight result must not replace local resume.
   voltaAtiva = 1;
   voltaDesde = SDL_GetTicks();
@@ -1947,7 +2228,37 @@ static void idBaseDoTitulo(char *dst, size_t tam) {
 // O nome que a folha de Fontes poe no titulo de cada linha: o do item que
 // idBaseDoTitulo usa (o player aberto, senao o detalhe). Canal fica sem nome
 // e a folha cai no addon.
+// A IDENTIDADE DA FOLHA DE FONTES, fixada quando ela abre: a obra (id + tipo)
+// e o T/E para quem ela foi aberta — a sessao do player (o snapshot de
+// player_abrir), ou a obra da pagina (detail_copia_obra), nunca o slot relido.
+// `marca` e a geracao da folha: vai com a folha (stream_folha_marca), volta
+// com a escolha em "Arquivos desta fonte" e e conferida antes da entrega.
+// Escolha de uma folha anterior (outra marca) e obsoleta e cai.
+typedef struct { int tem; CatItem c; int t, e; unsigned marca; } FolhaIdent;
+static FolhaIdent folhaIdent;
+static unsigned folhaMarcas;
+static void folhaIdentAgora(FolhaIdent *f) {
+  int doPlayer = player_aberto() && !juntosui_escolhendo_filme();
+  memset(f, 0, sizeof *f);
+  if (player_id_canal()[0]) return;
+  if (doPlayer) {
+    f->tem = player_ultimo_titulo(&f->c, NULL, NULL);
+    player_episodio_atual(&f->t, &f->e);
+  } else {
+    f->tem = detail_copia_obra(&f->c);
+    if (folhaTocarE > 0) { f->t = folhaTocarT; f->e = folhaTocarE; }
+    else detail_ep_foco(&f->t, &f->e);
+  }
+  if (!f->c.imdb[0]) f->tem = 0;
+}
+static void folhaIdentFixar(void) {
+  folhaIdentAgora(&folhaIdent);
+  folhaIdent.marca = ++folhaMarcas;
+  if (!folhaIdent.marca) folhaIdent.marca = ++folhaMarcas;
+  stream_folha_marca(folhaIdent.marca);
+}
 static void nomeParaFolha(void) {
+  folhaIdentFixar();
   const CatItem *c = player_id_canal()[0] ? NULL
                    : cat_item(player_aberto() && !juntosui_escolhendo_filme() ? player_indice() : detail_indice());
   stream_folha_nome(c ? c->titulo : "");
@@ -2294,6 +2605,12 @@ static void processarFonteJob(void) {
       else fonteEscolhida = resultado >= 0 &&
              stream_falha_aplicar_sessao(resultado, job->listaGeracao, job->servico, url, job->sessaoPerfil)
                                ? resultado : -1;
+      if (!fonteFalhaEsperando) {
+        int motivo = fonteFalhaAutoHealMotivo;
+        fonteFalhaAutoHealMotivo = 0;
+        if (fonteEscolhida < 0)
+          (void)senseTentarAutoHealEsgotamento(job->falhaEstado, motivo);
+      }
     } else if (geracao == fontePedidoGeracao &&
                geracao == atomic_load_explicit(&stalkerGeracao, memory_order_acquire) &&
                aguardandoFonte == 2) {
@@ -2400,6 +2717,27 @@ static void cancelarFonteSeSaiu(void) {
   }
 }
 
+static int motivoDebridExpiracao(char *motivo, size_t n) {
+  int proxima = -1;
+  DebridStatusConta aviso, primeiro = {0};
+  for (int q = 0; q < DEBRID_N; q++) {
+    if (!debrid_aviso_expiracao(q, &aviso)) continue;
+    if (aviso.expirado) {
+      snprintf(motivo, n, "%s", i18n("Sua conta de debrid expirou — renove o plano em seu provedor"));
+      return 1;
+    }
+    if (aviso.data[0] && (proxima < 0 || aviso.tempoExpiracao < primeiro.tempoExpiracao)) {
+      proxima = q;
+      primeiro = aviso;
+    }
+  }
+  if (proxima < 0) return 0;
+  char vencimento[96];
+  snprintf(vencimento, sizeof vencimento, i18n("premium até %s"), primeiro.data);
+  snprintf(motivo, n, "%s · %s", debrid_servico_nome(proxima), vencimento);
+  return 1;
+}
+
 // NENHUMA FONTE, COM A CAUSA NO CARTAO (issue #112). Antes daqui saia sempre
 // o cartao generico: "Nao foi possivel abrir a fonte / Abra Fontes para
 // escolher outra opcao" — num canal cuja lista veio vazia, nada foi aberto e
@@ -2451,6 +2789,8 @@ static void erroSemFonte(void) {
   else if (canal)
     player_erro_fonte_motivo(i18n("Nenhuma fonte deste canal abriu agora"),
         i18n("Escolha outro canal no guia ou tente de novo mais tarde."));
+  else if (motivoDebridExpiracao(motivo, sizeof motivo))
+    player_erro_fonte_motivo(i18n("Não foi possível abrir a fonte"), motivo);
   else player_erro_fonte();
 }
 
@@ -2992,6 +3332,9 @@ static int reabrirTitulo(int titulo) {
   // Reabrir a mesma sessao nao e um gesto; a marca vale para UMA reabertura.
   reabrirMn = reabrirPassiva = 0;
   if (i >= 0) {
+#ifdef NV_SHOT_HOOKS
+    if (shotAoReabrirIndice) shotAoReabrirIndice(i);
+#endif
     if (mn && passiva) player_passivo_armar();
     player_abrir(i, NULL);
     if (mn) player_passivo_repor(mn, passiva);
@@ -3109,8 +3452,9 @@ static void abrirProximoEpisodio(int t, int e, int apontar) {
   } else {
     nv_perfil_sessao_destravar();
     marco("proximo episodio: buscando fontes");
-    snprintf(buscaNextAlvo, sizeof buscaNextAlvo, "%s", alvo);
     buscarParaPlayer();
+    // A busca limpa o alvo anterior junto com o estado da fonte.
+    snprintf(buscaNextAlvo, sizeof buscaNextAlvo, "%s", alvo);
     if (!tocarParteGuardada() && !(ajustes_link_reusar() && tocarFonteGuardada())) aguardandoFonte = 1;
   }
 }
@@ -3223,9 +3567,10 @@ static void vigiarAntecipada(void) {
 }
 // Pede a verificacao da proxima candidata automatica, com a sessao do player
 // aberta. 0 quando nem deu para pedir (ja mostrou o erro).
-static int pedirProximaFonteVOD(int depoisDe) {
+static int pedirProximaFonteVOD(int depoisDe, int motivo) {
   unsigned geracao = novaGeracaoFonte();
   juntos_preferir_reserva();
+  fonteFalhaAutoHealMotivo = fonteFalha ? motivo : 0;
   aguardandoFonte = 2;
   fontePedidoGeracao = geracao;
   fonteEscolhida = -2;
@@ -3329,6 +3674,14 @@ static char parteUrl[NV_MEDIA_URL_MAX];
 static int parteMp4, parteRenovou;   // .mp4; links novos pedidos depois de tocar
 static PartesLista parteArqLista;    // o item do arquivo tocando (sessao ou nao)
 static int parteArqK = -1;
+// A IDENTIDADE (id + tipo + T/E) a que o pedido de link do TorBox esta
+// vinculado: a do titulo reaberto na escolha, ou a da sessao no Retomar da
+// parte guardada. A entrega confere a sessao aberta contra ela; outra = cai.
+// `ger` e a GERACAO DE FOLHA (folhaMarcas) em que o pedido saiu: uma folha de
+// Fontes aberta depois (mesmo da mesma obra e do mesmo T/E) invalida o pedido
+// — o link antigo nao e entregue no lugar da escolha nova. Fechar/trocar/
+// cancelar zeram o pedido inteiro (parteZerar).
+static struct { int tem; CatItem c; int t, e; unsigned ger; } parteIdent;
 // A FONTE QUE TOCA E UMA PARTE? Arquivo bem mais curto que o titulo (o aviso
 // de duracao, player_parece_parte): pergunta ao TorBox pelos outros arquivos
 // do item, uma vez por link. Com 2 partes ou mais, a sessao liga sem reabrir
@@ -3363,6 +3716,7 @@ static int nomeMp4(const char *nome) {
 }
 static void parteZerar(void) {
   parteFase = PF_NADA; parteRetomada = 0; partePos = -1; parteRenovou = 0; parteArqK = -1;
+  memset(&parteIdent, 0, sizeof parteIdent);
   parteSalto = -1; parteForcar = 0; parteContagemFeita = 0; parteFimArqFeito = 0; parteFimPos = -1;
   parteSaltoDepois = -1;
   // A deteccao automatica e "uma vez por link" DENTRO de uma reproducao:
@@ -3389,7 +3743,13 @@ static int parteForcarSegue(double d, double pos) {
   fflush(stdout);
   return 1;
 }
+#ifdef NV_SHOT_HOOKS
+static int shotParteEntregas;
+#endif
 static void parteTocar(const char *url, double pos) {
+#ifdef NV_SHOT_HOOKS
+  shotParteEntregas++;
+#endif
   player_do_inicio();
   if (pos > 1.0) player_definir_retomada_fonte(pos);
   snprintf(parteUrl, sizeof parteUrl, "%s", url);
@@ -3416,13 +3776,31 @@ static void parteTocar(const char *url, double pos) {
   }
 }
 static int perfilPermiteReproduzir(int indice);
-static void abrirParte(int fonte, const PartesLista *l, int k) {
+#ifdef NV_SHOT_HOOKS
+// Capturas: quantos links de arquivo a escolha em "Arquivos desta fonte" pediu
+// ao TorBox (o pedido sai so depois da identidade reaberta conferida).
+static int shotPartePedidos;
+int app_shot_parte_pedidos(void) { return shotPartePedidos; }
+// Capturas: quantos links de arquivo chegaram ao player (parteTocar).
+int app_shot_parte_entregas(void) { return shotParteEntregas; }
+// Capturas: a fase do pedido de arquivo (PF_*; 0 = nada) e o ponto dentro do
+// arquivo com que ele abriria (partePos; -1 = do inicio).
+int app_shot_parte_fase(double *pos) { if (pos) *pos = partePos; return parteFase; }
+// Capturas: o pedido de link fica `ms` mais velho (o prazo de 30 s vence no
+// proximo vigiarPartes, sem esperar o relogio).
+void app_shot_parte_envelhecer(Uint32 ms) { parteDesde -= ms; }
+// Capturas: o player esperando a escolha normal de fonte (o recuo do Retomar).
+int app_shot_aguardando_fonte(void) { return aguardandoFonte; }
+void app_shot_escolher_parte(int fonte, const PartesLista *l, int k);
+#endif
+static void abrirParte(int fonte, const PartesLista *l, int k, const FolhaIdent *ident) {
   int titulo = player_aberto() ? player_indice() : detail_indice();
   if (!perfilPermiteReproduzir(titulo)) { aguardandoFonte = 0; folhaParaTocar = 0; return; }
   const Stream *s = stream_item(fonte);
   Stream escolhida;
+  CatItem pedido;
   char alvo[64];
-  int t = 0, e = 0, serie;
+  int t = 0, e = 0, serie, manterInicio = 0;
   PartesPonto pt;
   if (!l || k < 0 || k >= l->n) return;
   // Sem a fonte do addon (o Retomar abriu a parte guardada direto): o arquivo
@@ -3431,15 +3809,33 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
   else { memset(&escolhida, 0, sizeof escolhida); fonte = -1; }
   s = &escolhida;
   aguardandoFonte = 0;
+  senseCancelarConserto();
   limparFonteVOD();
-  { const CatItem *ci = cat_item(titulo); serie = ci && !strcmp(ci->tipo, "series"); }
+  // A IDENTIDADE DO GESTO veio com a escolha (a da folha, fixada quando ela
+  // abriu: a sessao do player ou a obra da pagina, com o T/E dela), nunca o
+  // slot relido agora — o catalogo pode ter republicado o indice com o filme
+  // homonimo. Serie ou nao sai DELA.
   reabrirGuardar(titulo);
+  consumirFolhaTocar(NULL, NULL);
+  if (ident && ident->tem && ident->c.imdb[0]) {
+    reabrirCopia = ident->c;
+    t = ident->t; e = ident->e;
+  } else memset(&reabrirCopia, 0, sizeof reabrirCopia);
+  pedido = reabrirCopia;
+  if (!pedido.imdb[0]) {
+    // Sem identidade, a reabertura cairia no ocupante do slot: nada abre.
+    printf("[partes] file pick: no title identity for slot %d; nothing opens\n", titulo);
+    fflush(stdout);
+    return;
+  }
+  serie = !strcmp(pedido.tipo, "series") || !strcmp(pedido.tipo, "show");
+  // START OVER da sessao viva segue para o arquivo do MESMO episodio (o guarda
+  // do ponto antigo), lido ANTES de fechar, como na troca de fonte.
+  inicioAntesDaTroca();
   // Save the old file's resume point without completing a manual source switch.
   int retomarSala = juntos_no_player();
-  if (player_aberto()) { player_episodio_atual(&t, &e); player_encerrar_fonte(); }
-  else detail_ep_foco(&t, &e);
+  if (player_aberto()) player_encerrar_fonte();
   parteZerar();
-  consumirFolhaTocar(&t, &e);
   if (serie) {
     const ParteArq *a = &l->arq[k];
     if (a->episodio > 0 && a->tipo != PARTE_EXTRA) {
@@ -3448,7 +3844,36 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
     } else if (k != l->atual || a->tipo != PARTE_EP) t = e = -1;
   }
   diagnostico_cancelar_vazao();
-  if (reabrirTitulo(titulo) < 0) return;
+  if ((titulo = reabrirTitulo(titulo)) < 0) { inicioSessaoSoltar("[arquivo: titulo nao reabriu]"); return; }
+  // O TITULO REALMENTE REABERTO, ANTES DE QUALQUER ENTREGA: outro id, ou o
+  // mesmo id com outro tipo (o filme no lugar da serie), e a escolha cai — o
+  // arquivo do episodio do gesto nunca e pedido para outra identidade.
+  { CatItem aberto;
+    int temAberto = player_ultimo_titulo(&aberto, NULL, NULL);
+    if (!temAberto || !reabertoCompativel(&aberto, &pedido, t, e)) {
+      printf("[partes] file pick: reopened %s/%s is not %s/%s T%dE%d; pick dropped\n",
+             temAberto ? aberto.imdb : "?", temAberto ? aberto.tipo : "?", pedido.imdb, pedido.tipo, t, e);
+      fflush(stdout);
+      inicioSessaoSoltar("[arquivo: identidade incompativel]");
+      player_encerrar();
+      return;
+    }
+    // START OVER: o arquivo do MESMO titulo/episodio/ciclo rearma o guarda
+    // (player_abrir o zerou) ANTES do episodio; outro episodio ou outra obra
+    // desfaz a intencao. A comparacao do guarda na saida e nos checkpoints e
+    // a de sempre (posicao/duracao reais do arquivo, ou virtuais da sessao de
+    // partes do filme).
+    if (inicioSessaoVale(&aberto, t, e)) {
+      player_recomecar();
+      manterInicio = 1;
+      printf("[partes] file pick: Start over kept (%s T%dE%d, %s %.0f s)\n", inicioSessao.imdb, t, e,
+             inicioSessao.tocou ? "from" : "from the start,", inicioSessao.tocou ? inicioSessao.pos : 0.0);
+      fflush(stdout);
+    } else if (inicioSessao.ativo) inicioSessaoSoltar("[arquivo de outra identidade ou episodio]");
+    // A IDENTIDADE A QUE O LINK FICA VINCULADO, conferida na entrega, com a
+    // geracao da folha da escolha (a de agora: a marca ja foi conferida).
+    parteIdent.tem = 1; parteIdent.c = aberto; parteIdent.t = t; parteIdent.e = e;
+    parteIdent.ger = folhaMarcas; }
   if (retomarSala) juntos_retomar_player(0);
   player_definir_episodio(t, e);
   stream_definir_atual(fonte);
@@ -3460,7 +3885,10 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
   video_definir_dv(s->dolbyVision);
   alvoPlayer(alvo, sizeof alvo);
   // O MESMO ARQUIVO do ponto guardado continua de onde parou; outro comeca.
-  if (partes_ponto_pegar(alvo, sessao_usuario(), perfis_ativo(), &pt) &&
+  // START OVER mantido: nunca o ponto guardado (a pessoa recomecou); o arquivo
+  // do episodio sozinho segue da posicao real se a sessao ja tinha tocado.
+  if (manterInicio) partePos = serie && inicioSessao.tocou ? inicioSessao.pos : -1;
+  else if (partes_ponto_pegar(alvo, sessao_usuario(), perfis_ativo(), &pt) &&
       pt.item == l->item && pt.usenet == l->usenet && pt.arquivo == l->arq[k].id)
     partePos = pt.pos;
   // SERIE: o pacote da temporada tem os episodios como "partes", mas episodio
@@ -3468,8 +3896,9 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
   // especial) toca sozinho, sem sessao de partes.
   if (serie) partes_sessao_parar("series episode: the file plays alone");
   else partes_sessao_iniciar(alvo, l, k);
-  // Outro arquivo que o do ponto guardado: o ponto antigo nao vale mais.
-  if (partePos < 0) partes_ponto_esquecer(alvo, sessao_usuario(), perfis_ativo());
+  // Outro arquivo que o do ponto guardado: o ponto antigo nao vale mais. Com
+  // o Start over mantido, o ponto fica (o guarda protege o que existia).
+  if (partePos < 0 && !manterInicio) partes_ponto_esquecer(alvo, sessao_usuario(), perfis_ativo());
   if (!partes_lista_copiar(&parteArqLista, l)) { parteZerar(); return; }
   parteArqK = k;
   parteMp4 = nomeMp4(l->arq[k].nome);
@@ -3479,12 +3908,33 @@ static void abrirParte(int fonte, const PartesLista *l, int k) {
   // e o link chegando 1 s depois).
   parteDesde = SDL_GetTicks();
   parteFase = PF_LINK;
+#ifdef NV_SHOT_HOOKS
+  shotPartePedidos++;
+#endif
   partes_link_pedir(l->usenet, l->item, l->arq[k].id, 0);
   marco("abrir: arquivo da fonte (partes)");
   printf("[partes] playing file %d of %d from source #%d (%s, %s)%s\n", k + 1, l->n, fonte,
          l->arq[k].extra ? "extra" : "part", l->usenet ? "usenet" : "torrent",
          partePos > 1 ? ", from the saved point" : "");
   fflush(stdout);
+}
+// A ESCOLHA EM "ARQUIVOS DESTA FONTE" (streams.c): ela volta com a geracao da
+// folha em que foi feita. So a folha cuja identidade foi fixada na abertura
+// (folhaIdent, mesma marca) entrega; escolha de uma folha anterior, ou de uma
+// folha sem identidade, e obsoleta e cai sem fechar nem pedir nada.
+static void consumirEscolhaParte(void) {
+  int pf, pk;
+  unsigned marca;
+  static PartesLista pl;
+  if (!stream_partes_escolheu_marca(&pf, &pl, &pk, &marca)) return;
+  if (!marca || marca != folhaIdent.marca || !folhaIdent.tem) {
+    printf("[partes] file pick from sheet %u, open sheet is %u (%s): stale, dropped\n", marca, folhaIdent.marca,
+           folhaIdent.tem ? folhaIdent.c.imdb : "no identity");
+    fflush(stdout);
+    consumirFolhaTocar(NULL, NULL);
+    return;
+  }
+  abrirParte(pf, &pl, pk, &folhaIdent);
 }
 // RETOMAR NA PARTE GUARDADA. 1 = assumiu a abertura (o link vem num fio).
 static int tocarParteGuardada(void) {
@@ -3495,7 +3945,17 @@ static int tocarParteGuardada(void) {
   if (!alvo[0] || !partes_ponto_pegar(alvo, sessao_usuario(), perfis_ativo(), &p)) return 0;
   // "Do inicio" (ou o ponto do catalogo ja zerado): o filme comeca na parte 1
   // pela escolha normal, e o ponto da parte nao vale mais.
+  // START OVER CONFIRMADO (o guarda do ponto antigo armado, player_recomecar):
+  // o MESMO contrato do checkpoint, da troca de parte e da saida — o ponto do
+  // arquivo FICA enquanto o guarda vale (sair cedo, o Retomar reabre o mesmo
+  // arquivo no ponto de antes). Passou do ponto antigo em outra fonte, a
+  // saida/checkpoint do player o soltam (arquivoAntigoSoltar).
   if (player_sem_retomada()) {
+    if (player_recomeco_ativo()) {
+      printf("[partes] Start over: the saved file point (%.0f s) stays under the guard\n", p.pos);
+      fflush(stdout);
+      return 0;
+    }
     partes_ponto_esquecer(alvo, sessao_usuario(), perfis_ativo());
     return 0;
   }
@@ -3503,6 +3963,10 @@ static int tocarParteGuardada(void) {
   parteZerar();
   limparFonteVOD();
   stream_definir_atual(-1);
+  // O link fica vinculado a sessao que pediu (id + tipo + T/E).
+  if ((parteIdent.tem = player_ultimo_titulo(&parteIdent.c, NULL, NULL)))
+    player_episodio_atual(&parteIdent.t, &parteIdent.e);
+  parteIdent.ger = folhaMarcas;
   parteFase = PF_RETOMAR; parteRetomada = 1; partePos = p.pos; parteDesde = SDL_GetTicks();
   partes_link_pedir(p.usenet, p.item, p.arquivo, 1);
   marco("abrir: parte guardada, sem busca");
@@ -3587,8 +4051,10 @@ static void parteTrocarPara(const PartesLista *sl, const char *alvo, int k, cons
   char u[NV_MEDIA_URL_MAX];
   PartesPonto pt = { sl->usenet, sl->item, sl->arq[k].id, pos > 1.0 ? pos : 0 };
   snprintf(u, sizeof u, "%s", url);
+  // Com o Start over ainda antes do ponto antigo, o ponto do Retomar fica.
+  int guarda = player_recomeco_ativo();
   partes_sessao_ir(k);
-  partes_ponto_guardar(alvo, sessao_usuario(), perfis_ativo(), &pt);
+  if (!guarda) partes_ponto_guardar(alvo, sessao_usuario(), perfis_ativo(), &pt);
   parteRetomada = 0; parteRenovou = 0;
   parteArqK = k; parteMp4 = nomeMp4(sl->arq[k].nome);
   parteFimPos = -1; parteForcar = 0; parteContagemFeita = 0;
@@ -3650,9 +4116,11 @@ static int parteSaltoVigiar(const PartesLista *sl, const char *alvo) {
 static void abrirArquivoDaLista(int k) {
   static PartesLista copia;
   if (!partes_lista_copiar(&copia, &parteArqLista) || k < 0 || k >= copia.n) return;
+  FolhaIdent agora;
   printf("[partes] file %d of %d picked in the end-of-file bar\n", k + 1, copia.n);
   fflush(stdout);
-  abrirParte(stream_atual(), &copia, k);
+  folhaIdentAgora(&agora);   // a sessao que toca (player aberto)
+  abrirParte(stream_atual(), &copia, k, &agora);
 }
 // FIM DE UM ESPECIAL / OVA / EXTRA aberto pela lista (sem sessao de partes):
 // nos creditos (ou 30 s antes do fim), a fileira dos outros arquivos da fonte.
@@ -3751,6 +4219,36 @@ static void vigiarPartes(void) {
     return;
   }
   if (parteFase == PF_LINK || parteFase == PF_RETOMAR) {
+    // A GERACAO E A IDENTIDADE DO PEDIDO VEM ANTES DE QUALQUER EFEITO: a
+    // entrega, mas tambem a falha e o prazo de 30 s. Um pedido obsoleto (outra
+    // folha aberta depois dele, mesmo da mesma obra e do mesmo T/E; ou a
+    // sessao aberta agora e outra obra/episodio) cai calado: sem cartao de
+    // erro, sem mudar o foco, sem apagar o ponto guardado e sem o recuo para
+    // a escolha normal — o callback atrasado de A nao age sobre B.
+    if (parteIdent.tem) {
+      CatItem ab;
+      int pt = 0, pe = 0, tem;
+      // OUTRA FOLHA ABRIU depois do pedido (a mesma obra e o mesmo T/E nao
+      // bastam): o link e da escolha anterior e cai.
+      if (parteIdent.ger != folhaMarcas) {
+        printf("[partes] link for %s/%s T%dE%d asked under sheet %u, sheet %u opened since; dropped\n",
+               parteIdent.c.imdb, parteIdent.c.tipo, parteIdent.t, parteIdent.e, parteIdent.ger, folhaMarcas);
+        fflush(stdout);
+        partes_sessao_parar("stale file link (newer sheet)");
+        parteZerar();
+        return;
+      }
+      tem = player_ultimo_titulo(&ab, &pt, &pe);
+      if (!tem || !reabertoCompativel(&ab, &parteIdent.c, parteIdent.t, parteIdent.e) ||
+          (parteIdent.e > 0 && (pt != parteIdent.t || pe != parteIdent.e))) {
+        printf("[partes] link for %s/%s T%dE%d with %s/%s T%dE%d open; dropped\n", parteIdent.c.imdb,
+               parteIdent.c.tipo, parteIdent.t, parteIdent.e, tem ? ab.imdb : "?", tem ? ab.tipo : "?", pt, pe);
+        fflush(stdout);
+        partes_sessao_parar("stale file link");
+        parteZerar();
+        return;
+      }
+    }
     r = partes_link_estado(url, sizeof url, &l);
     if (r == 0) {
       if (SDL_GetTicks() - parteDesde > 30000u) {
@@ -3816,6 +4314,7 @@ static void vigiarPartes(void) {
       player_voltar_a_esperar();
       parteFase = PF_LINK; parteDesde = SDL_GetTicks();
       partePos = pos; parteRenovou = ren;
+      parteIdent.ger = folhaMarcas;   // o link novo do MESMO arquivo, pedido agora
       partes_link_pedir(parteArqLista.usenet, parteArqLista.item, parteArqLista.arq[parteArqK].id, 0); }
     return;
   }
@@ -3829,10 +4328,14 @@ static void vigiarPartes(void) {
   alvoPlayer(alvo, sizeof alvo);
   // O ponto para o Retomar, a cada 60 s tocando, de QUALQUER arquivo aberto
   // pela lista (episodio solto tambem); a saida grava o ultimo.
+  // START OVER: o MESMO guarda do progresso geral (player_recomeco_ativo, o
+  // recomecoSegura da sessao, na posicao virtual do filme em partes). Antes do
+  // ponto antigo o ponto do arquivo nao desce — senao o Retomar abriria o
+  // arquivo no ponto baixo, por cima do progresso que o guarda protegeu.
   { PartesPonto pt;
     double pos = video_pos();
     if (video_pronto() && pos > 1 && SDL_GetTicks() - parteGuardouEm > 60000u &&
-        partes_arquivo_de(alvo, &pt)) {
+        partes_arquivo_de(alvo, &pt) && !player_recomeco_ativo()) {
       pt.pos = pos;
       partes_ponto_guardar(alvo, sessao_usuario(), perfis_ativo(), &pt);
       parteGuardouEm = SDL_GetTicks();
@@ -4084,8 +4587,8 @@ static int aberturaVencida(Uint32 desde) {
   g.desdeMs = desde;
   g.proximaSemPerda = semPerda;
   g.dadoChegando = video_pronto() || video_buffer_fim() > 0.5;
-  { const Stream *s = stream_item(at);
-    g.pesado = s && (s->badges & (badges_bit("r-4k") | badges_bit("v-dv"))); }
+  const Stream *s = stream_item(at);
+  g.pesado = s && (s->badges & (badges_bit("r-4k") | badges_bit("v-dv")));
 #ifdef NV_ANDROID
   g.quadro = video_quadro_visto();
 #endif
@@ -4093,9 +4596,13 @@ static int aberturaVencida(Uint32 desde) {
   // Trilhas do player ja provam resposta antes do primeiro quadro (DV na TCL).
   g.dadoChegando |= video_n_audio() > 0 || video_n_legenda() > 0;
 #endif
-  if (!inicio_abre_vencida(&g)) return 0;
+  unsigned prazo = inicio_abre_prazo_ms(&g);
+  // Deixe a ponte entregar os dados iniciais antes de acionar o fallback.
+  unsigned prazoSonda = (unsigned)stream_usenet_sonda_s(s) * 1000u;
+  if (prazo < prazoSonda) prazo = prazoSonda;
+  if (desde <= prazo || !inicio_abre_vencida(&g)) return 0;
   printf("[fonte] sem sinal de abertura em %u ms (prazo %u ms%s)\n", (unsigned)desde,
-         inicio_abre_prazo_ms(&g), semPerda ? ", proxima nao e pior" : "");
+         prazo, semPerda ? ", proxima nao e pior" : "");
   fflush(stdout);
   return 1;
 }
@@ -4347,7 +4854,7 @@ static void tentarProximaFonteVOD(void) {
     if (!tem) { fonteVODAutomatica = 0; return; }
     player_voltar_a_esperar();
     player_toast(i18n("Fonte fora do cache: o debrid começa a baixar. Se tocar um aviso curto, tente de novo em alguns minutos."), 7000);
-    (void)pedirProximaFonteVOD(atual);
+    (void)pedirProximaFonteVOD(atual, 0);
     return;
   }
   // Rede caiu com o video andando: a mesma fonte esta sendo recarregada
@@ -4426,7 +4933,7 @@ static void tentarProximaFonteVOD(void) {
     guardarPosicaoFonteFalha();
     if (fonteFalhaPos >= 0.0) player_definir_retomada_fonte(fonteFalhaPos);
     player_voltar_a_esperar();
-    if (pedirProximaFonteVOD(atual)) {
+    if (pedirProximaFonteVOD(atual, motivo)) {
       player_toast(i18n("Fonte falhou, tentando a próxima"), 3000);
       player_definir_tentativa(fontefalha_tentativas(fonteFalha) + 1, fontefalha_teto(fonteFalha));
       printf("[fonte] failover: fonte %d falhou (motivo=%d); verificando rota seguinte\n", atual, motivo);
@@ -4466,6 +4973,7 @@ static void tentarProximaFonteVOD(void) {
   }
   if (fonteVODTentativas >= VOD_FONTE_MAX_TENTATIVAS ||
       stream_proxima_vod(atual) < 0) {
+    if (senseTentarAutoHeal(motivo)) return;
     printf("[fonte] automatico VOD sem proxima candidata (motivo=%d, %d de %d)\n",
            motivo, fonteVODTentativas, VOD_FONTE_MAX_TENTATIVAS);
     fonteVODAutomatica = 0;
@@ -4480,7 +4988,7 @@ static void tentarProximaFonteVOD(void) {
     return;
   }
   player_voltar_a_esperar();
-  if (!pedirProximaFonteVOD(atual)) return;
+  if (!pedirProximaFonteVOD(atual, 0)) return;
   player_toast(i18n("Fonte falhou, tentando a próxima"), 3000);
   player_definir_tentativa(fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
   printf("[fonte] automatico VOD descartou %d; verificando proxima (%d/%d)\n",
@@ -4517,6 +5025,7 @@ static void tocarCanal(const CatItem *it) {
   ni = cat_indice_por_imdb(it->imdb);
   if (ni < 0) ni = cat_acrescentar(it);
   if (ni < 0) return;
+  senseCancelarConserto();
   limparFonteVOD();
   if (player_aberto() || player_retido()) player_encerrar();
   diagnostico_cancelar_vazao();
@@ -5086,8 +5595,21 @@ static void perfilAbrirSessao(int antes) {
   // #488: a troca espera o ciclo da conta antes de montar a Home nova.
   if (antes > 0 && antes != perfis_ativo()) desc_esperar_conta();
   sync_abrir_sessao(antes);
+  homeestado_iniciar();
   cat_cache_substituido();
   cat_ler_cache(perfilDirArte);
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+  // A troca de perfil limpa o catálogo. Sem descoberta no preview, use os
+  // dados do pacote quando não houver cache com fileiras para este perfil.
+  if (uiPreview && cat_n_fileiras() == 0) {
+    if (cat_n() == 0) cat_carregar(perfilDirArte);
+    if (cat_n() > 0) {
+      CatFileira local = { .chave = "preview_catalog", .n = cat_n() };
+      snprintf(local.titulo, sizeof local.titulo, "%s", i18n("Catálogo"));
+      cat_republicar_fileiras(&local, 1);
+    }
+  }
+#endif
   debrid_abrir_sessao(perfis_sessao_geracao());
   ajustes_provedores_abrir_sessao();
   trocarSalvosDePerfil();
@@ -5110,7 +5632,51 @@ static void perfilAbrirSessao(int antes) {
   perfilSessaoAplicada = sessao;
 }
 
+// OS FILTROS DO JORNAL NO PULL DA CONTA (contalib.h): a linha de visto vai com
+// o TIPO dela (contapend_visto_oculto_tipo) — o titulo do filme e o da serie
+// de mesmo id sao julgados cada um pela entrada da sua obra.
+static void ligarFiltrosConta(void) {
+  contalib_filtros(contapend_lista_oculta, contapend_visto_oculto_tipo);
+}
+#ifdef NV_SHOT_HOOKS
+void app_shot_ligar_filtros_conta(void) { ligarFiltrosConta(); }
+#endif
+
 static void fonteEmFoco(const Stream *s) { tbabrir_procurar_cedo(s, "source focused 1 s"); }
+
+static void onSegurarIlha(void) {
+  if (ajustes_segurar_ilha() == 0) senseui_abrir(1);
+  else central_abrir();
+}
+
+static void dicaComparar(const char *imdb) {
+  int idx0 = imdb && imdb[0] ? cat_indice_por_imdb(imdb) : -1;
+  const CatItem *c0 = idx0 >= 0 ? cat_item(idx0) : NULL;
+  int idx1 = -1;
+  if (!c0) return;
+  for (int r = 0; r < cat_n_fileiras() && idx1 < 0; r++) {
+    const CatFileira *cf = cat_fileira(r);
+    if (!cf || (strcmp(cf->chave, "farol_gosto1") && strcmp(cf->chave, "farol_gosto2"))) continue;
+    for (int c = 0; c < cf->n; c++) {
+      int k = cf->ini + c;
+      const CatItem *ci = cat_item(k);
+      if (ci && ci->imdb[0] && strcmp(ci->imdb, c0->imdb) &&
+          !strcmp(ci->tipo, c0->tipo) && !cat_visto(ci)) { idx1 = k; break; }
+    }
+  }
+  if (idx1 < 0) {
+    for (int k = 0; k < cat_n(); k++) {
+      const CatItem *ci = cat_item(k);
+      if (ci && ci->imdb[0] && strcmp(ci->imdb, c0->imdb) &&
+          !strcmp(ci->tipo, c0->tipo) && !cat_visto(ci)) { idx1 = k; break; }
+    }
+  }
+  if (idx1 >= 0) {
+    int idxs[2] = { idx0, idx1 };
+    farolcompara_abrir_titulos(idxs, 2, NULL, 0);
+  }
+}
+
 int app_iniciar(const char *dirArte) {
   aioui_arte(dirArte);
   esportesui_recursos(dirArte);
@@ -5164,6 +5730,8 @@ int app_iniciar(const char *dirArte) {
   perfil_iniciar();
   caca_iniciar();
   homekit_iniciar();
+  faroldica_ao_comparar(dicaComparar);
+  faroldica_ao_escolha(resolver_abrir_escolha);
   // ANTES do primeiro sync e da primeira descoberta: salvos_aplicar_catalogo
   // marca `naLista` no catalogo do cache, entao o painel e a Biblioteca ja
   // abrem certos no primeiro quadro. Ler depois faria a lista local piscar.
@@ -5174,7 +5742,7 @@ int app_iniciar(const char *dirArte) {
   // O JORNAL DA CONTA (contapend.h): todo "+"/tirar vira entrada por perfil, e
   // o pull da biblioteca e dos vistos respeita o que a pessoa mudou aqui.
   salvos_ao_definir(salvoParaConta);
-  contalib_filtros(contapend_lista_oculta, contapend_visto_oculto);
+  ligarFiltrosConta();
   // DESMARCAR GANHA (vistonao.h): o que a pessoa desmarcou nesta TV fica
   // guardado por perfil e barra o "visto" de qualquer fonte (Trakt, conta,
   // jornal) que nao seja mais novo que o gesto. Antes da primeira leitura.
@@ -5214,15 +5782,22 @@ int app_iniciar(const char *dirArte) {
   recomenda_iniciar();
   arranque_etapa("app_iniciar/ilhasinais_iniciar");
   ilhasinais_iniciar();  // a saude da rede passa a ouvir os pedidos (ilha, 02/10)
+  farolacao_audio_quando_reabrir(farolReabrirMesmaFonte);
+  resolver_ao_executar_extra(farolExecutarAcaoApp);
+  senseacao_iniciar();
+  central_ao_segurar(onSegurarIlha);
   arranque_etapa("app_iniciar/atividade_iniciar");
   atividade_iniciar();   // a fila de POST /v1/atividade que nao saiu (atividade.h)
   diario_dono(sessao_usuario());   // arquivo de outra conta nao e lido
   diario_iniciar();      // o Diario por perfil (diario.h), carregado sob demanda
   travajuntos_iniciar(); // Juntos: o episodio do player vira marca nos outros membros
+  dormiu_definir_ativo(ajustes_dormiu());
   dormiu_iniciar();      // a sessao que morreu tocando vira suspeita de sono
   farolsinal_iniciar();  // os sinais da tabela 2.2 passam a alimentar o gosto
   farolsinal_busca(mapa_detalhe_json);  // a fila de fichas usa o transporte do mapa (FAROL38B)
   travarede_iniciar();   // trava de serie: arquivo da conta, fila e ouvinte do visto
+  companion_iniciar();   // Nuvio Companion (pareamento celular + WebSocket + Web Push)
+  grupo_iniciar();       // Escolher em grupo (/v1/grupo + /grupo/ws)
   // O envio da atividade segue o nivel de privacidade (alcance) do Social: a
   // funcao e chamada agora e a cada mudanca; "nao perguntado" chega como 0.
   recomenda_ao_mudar_alcance(atividade_definir_permitido);
@@ -5232,6 +5807,13 @@ int app_iniciar(const char *dirArte) {
 #if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
   if (uiPreview) {
     tela = TELA_HOME;
+    perfilAntes = perfis_ativo();
+    addons_abrir_sessao();
+    sync_iniciar();
+    ajustes_provedores_abrir_sessao();
+    perfilSessaoAplicada = perfis_sessao_geracao();
+    perfis_manter_ativo();
+    perfilsel_continuar_ativo();
     printf("[linux] UI preview: no account sync or video playback\n");
   } else
 #endif
@@ -5300,7 +5882,8 @@ static int spotAtalho(const SDL_Event *e) {
 }
 static int spotPode(void) {
   return tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL && !player_aberto() &&
-         !spainel_aberto() && !guia_overlay_aberta();
+         !spainel_aberto() && !guia_overlay_aberta() && !companionui_aberta() &&
+         !grupoui_aberta();
 }
 // LINK EXTERNO (deeplink.h, docs/deeplink.md): o titulo/busca/reproducao que
 // outro app, o launcher ou o adb pediu. Fora do player e do detalhe de antes,
@@ -5313,8 +5896,17 @@ static void deeplinkAbrir(const DeepLink *d) {
   int k = -1, i;
 #ifdef NV_ANDROID
   tvHomePending.tipo = DL_NENHUM;
-  if (d->tvProfile && (d->tvProfile != perfis_ativo() || !ajustes_tv_home() || perfil_infantil_ativo())) return;
-  if (d->tvProfile) tvHomePending = *d;
+  if (d->tvProfile) {
+    const ContaPerfil *cpTv = perfis_item_ativo();
+    if (d->tvProfile != perfis_ativo()) {
+      glem_aviso_curto(i18n("Troque para o perfil daquele título para abrir."));
+      return;
+    }
+    if (!ajustes_tv_home() || perfil_infantil_ativo() ||
+        (cpTv && cpTv->temPin) || admin_perfil_pin_definido(perfis_ativo()))
+      return;
+    tvHomePending = *d;
+  }
 #endif
   farolPendCancelar();
   cwTocarT = cwTocarE = 0; cwEspera = 0;
@@ -5335,6 +5927,12 @@ static void deeplinkAbrir(const DeepLink *d) {
   if (player_aberto() || player_retido()) player_encerrar();
   if (detail_aberto()) detail_fechar_seco();
   if (spainel_aberto()) spainel_fechar();
+  if (ctx_aberto()) ctx_abrir_sessao();
+  if (menu_aberto()) menu_fechar();
+  if (vertudo_aberta()) vertudo_fechar_seco();
+  if (spot_aberto()) spot_fechar();
+  if (farolcompara_aberto()) farolcompara_fechar();
+  if (resolver_aberto()) resolver_fechar();
   if (d->tipo == DL_BUSCA) {
     trocarTela(TELA_BUSCA); menu_definir_destino(MENU_BUSCAR);
     busca_definir_consulta(d->consulta);
@@ -5489,7 +6087,7 @@ static int azulPodeAbrirSalvos(const SDL_Event *e) {
   if (player_aberto() || player_mini_ativo() || menu_aberto() || ctx_aberto() ||
       faixas_aberta() || episodios_aberto() || stream_folha_aberta() ||
       guia_overlay_aberta() || pessoas_aberto() || recomenda_aberta() || recenviar_aberto() ||
-      travaui_aberta())
+      travaui_aberta() || companionui_aberta() || grupoui_aberta())
     return 0;
   // So no teclado de verdade (Mac/desktop). No Android a AZUL, o CH+ e o
   // MENU/BOOKMARK CHEGAM como "s" (NuvioActivity/main.c) e o SDL pode deixar o
@@ -5500,7 +6098,7 @@ static int azulPodeAbrirSalvos(const SDL_Event *e) {
 #endif
   switch (tela) {
     case TELA_HOME: case TELA_EXPLORAR: case TELA_BUSCA: case TELA_BIBLIOTECA:
-    case TELA_PERFIL: case TELA_SOCIAL: case TELA_ADDONS: case TELA_PLUGINS:
+    case TELA_PERFIL: case TELA_DIARIO: case TELA_SOCIAL: case TELA_ADDONS: case TELA_PLUGINS:
     case TELA_AGENDA: return 1;
     default: return 0;
   }
@@ -5515,7 +6113,7 @@ static void alternarSalvos(int comModal) {
   if (agoraTecla - ultimoToque < 400) return;   // repeticao do firmware
   ultimoToque = agoraTecla;
   if (spainel_aberto()) spainel_fechar();
-  else if (comModal && (ilha_cartao_na_tela() || ilha_atividade_expansivel()) && ilha_modal_abrir()) {}
+  else if (comModal && !layout_tv_ativo() && (ilha_cartao_na_tela() || ilha_atividade_expansivel()) && ilha_modal_abrir()) {}
   else if (ajustes_relogio_ligado() && ilha_rect(&ix, &iy, &iw, &ih)) spainel_abrir_de(ix, iy, iw, ih);
   else spainel_abrir();
 }
@@ -5567,7 +6165,7 @@ static void abrirExplorarSelo(int seloTipo, const char *seloFio, int32_t seloId)
 static int relogioCabe(void);
 static int relogioCamadaAberta(void);
 static struct {
-  int ativo, okArmado, detalhe, colecao, mobile;
+  int ativo, okArmado, azulArmado, soAviso, detalhe, colecao, mobile;
   SDL_Keycode devolverTecla;
   Tela tela;
   NvPerfilSessao sessao;
@@ -5581,24 +6179,47 @@ static int relogioFocoMobile(void) {
   return 0;
 #endif
 }
+#ifdef NV_SHOT_HOOKS
+// Capturas (Fluxo 02): PRE-CONDICAO de sessao — usuario logado, perfil escolhido
+// e Home pronta — para o roteador real da ilha do relogio. So isto muda.
+static int shotSessaoPronta;
+void app_shot_sessao_pronta(void) { shotSessaoPronta = 1; homePronta = 1; }
+#endif
+// A PILULA LIVRE: sessao pronta e nenhuma camada por cima. Vale para o aviso
+// interativo nela, com o relogio ligado ou nao em Ajustes.
+static int ilhaPilulaLivre(void) {
+  int sessaoPronta = mnAppPronto();
+#ifdef NV_SHOT_HOOKS
+  sessaoPronta = sessaoPronta || shotSessaoPronta;
+#endif
+  return relogioCabe() && sessaoPronta &&
+      tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL &&
+      !player_aberto() && !player_mini_ativo() && !menu_aberto() &&
+      !spainel_aberto() && !central_aberta() && !ilha_modal_aberto() &&
+      !registro_aberto() && !registro_envio_aberto() && !estatvivo_aberto() &&
+      !spot_aberto() && !teclado_aberto() && !celb_aberto() && !avisos_aberto() &&
+      !ctx_aberto() && !faixas_aberta() && !episodios_aberto() &&
+      !stream_folha_aberta() && !guia_overlay_aberta() && !relogioCamadaAberta();
+}
 static int relogioFocoPermitido(void) {
-  if (!ajustes_relogio_ligado() || !relogioCabe() ||
-      !login_concluido() || !perfilsel_concluido() ||
-      tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
-      player_aberto() || player_mini_ativo() || menu_aberto() ||
-      spainel_aberto() || central_aberta() || ilha_modal_aberto() ||
-      registro_aberto() || registro_envio_aberto() || estatvivo_aberto() ||
-      spot_aberto() || teclado_aberto() || celb_aberto() || avisos_aberto() ||
-      ctx_aberto() || faixas_aberta() || episodios_aberto() ||
-      stream_folha_aberta() || guia_overlay_aberta() || relogioCamadaAberta()) return 0;
+  if (!ajustes_relogio_ligado() || !ilhaPilulaLivre()) return 0;
   if (detail_aberto()) return detail_relogio_navegavel();
   if (tela == TELA_AJUSTES) return ajustes_relogio_navegavel();
   if (tela == TELA_BUSCA) return busca_relogio_navegavel();
   if (tela == TELA_AGENDA && agendaui_menu_aberto()) return 0;
   return 1;
 }
+// AZUL/CH+ NUM AVISO INTERATIVO SEM O FOCO NO RELOGIO (relogio desligado em
+// Ajustes, ou pagina em que ele nao recebe foco): o aviso na pilula livre
+// atende o mesmo toque curto.
+static int ilhaAvisoAtende(void) {
+  return ilha_ok_aviso() && ilhaPilulaLivre() &&
+      !(tela == TELA_AGENDA && agendaui_menu_aberto());
+}
 static void relogioFocoLimpar(void) {
   relogioFoco.ativo = 0;
+  relogioFoco.azulArmado = 0;
+  relogioFoco.soAviso = 0;
   ilha_relogio_focar(0);
   // Um OK ja pressionado continua nosso ate soltar, mesmo se outra camada
   // aparecer: a soltura nao pode confirmar uma escolha nessa nova camada.
@@ -5632,7 +6253,7 @@ static int relogioFocoPedir(int pedido) {
   ilha_relogio_focar(1);
   return 1;
 }
-static void relogioFocoAcionar(void) {
+static void relogioFocoAcionar(int acaoIlha) {
   SDL_Event atalho;
   SDL_zero(atalho);
   atalho.type = SDL_KEYDOWN;
@@ -5640,16 +6261,18 @@ static void relogioFocoAcionar(void) {
   atalho.key.keysym.scancode = NV_SCANCODE_BLUE;
   // O mesmo toque curto de CH+/AZUL: aviso/enquete tem prioridade sobre o
   // cartao de atividade, que por sua vez tem prioridade sobre Salvos.
-  if (!ilha_evento(&atalho) && !avisos_evento(&atalho)) alternarSalvos(1);
+  if (layout_tv_ativo()) {
+    if (acaoIlha == ILHA_OK_CENTRAL) avisos_evento(&atalho);
+    else if (acaoIlha == ILHA_OK_SALVOS) alternarSalvos(0);
+  } else if (!ilha_evento(&atalho) && !avisos_evento(&atalho)) alternarSalvos(1);
 }
 static int relogioFocoEvento(const SDL_Event *e) {
   SDL_Keycode k;
   int ok;
   relogioFocoValidar();
-  if ((e->type == SDL_WINDOWEVENT &&
-       (e->window.event == SDL_WINDOWEVENT_FOCUS_LOST || e->window.event == SDL_WINDOWEVENT_HIDDEN)) ||
-      e->type == SDL_APP_WILLENTERBACKGROUND) {
+  if (okgesto_perdeu_foco(e)) {
     relogioFoco.devolverTecla = 0;
+    if (layout_tv_ativo()) { relogioFoco.okArmado = 0; ilha_evento(e); }
     relogioFocoLimpar();
     return 1;
   }
@@ -5662,13 +6285,37 @@ static int relogioFocoEvento(const SDL_Event *e) {
   k = e->key.keysym.sym;
   if (e->key.keysym.scancode == NV_SCANCODE_BACK || k == SDLK_DELETE ||
       k == SDLK_AC_BACK || k == SDLK_BACKSPACE) k = SDLK_ESCAPE;
-  ok = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
+  ok = okgesto_id(e);
+  // TOQUE CURTO DE AZUL/CH+ NA TV: o mesmo gesto do OK no relogio — o KEYDOWN
+  // arma (app_evento, na chamada de relogioFocoPedir + ilha_ok_armar) e o
+  // KEYUP solta e aciona a ilha. Antes disto o KEYUP caia na limpeza final e
+  // o toque curto nunca abria o modal nem acionava o aviso da vez.
+  { int azul = (k == SDLK_s || k == SDLK_PAGEUP) ? (int)k
+             : e->key.keysym.scancode == NV_SCANCODE_BLUE ? NV_SCANCODE_BLUE
+             : e->key.keysym.scancode == NV_SCANCODE_CH_UP ? NV_SCANCODE_CH_UP : 0;
+    if (azul && relogioFoco.azulArmado) {
+      if (e->type == SDL_KEYUP && azul == relogioFoco.azulArmado) {
+        int acionar = relogioFoco.soAviso ? ilhaAvisoAtende()
+                    : relogioFoco.ativo && relogioFocoPermitido();
+        int acaoIlha = acionar ? ilha_ok_soltar() : ILHA_OK_CONSUMIDO;
+        relogioFoco.azulArmado = 0;
+        relogioFoco.soAviso = 0;
+        if (!acionar || ilha_modal_aberto() || acaoIlha != ILHA_OK_CONSUMIDO)
+          relogioFocoLimpar();
+        if (acionar) relogioFocoAcionar(acaoIlha);
+        return 1;
+      }
+      if (e->type == SDL_KEYDOWN && azul == relogioFoco.azulArmado) return 1;   // repete segurando: nosso
+    } }
   if (ok && relogioFoco.okArmado) {
-    if (e->type == SDL_KEYUP && k == relogioFoco.okArmado) {
+    if (e->type == SDL_KEYUP && ok == relogioFoco.okArmado) {
       int acionar = relogioFoco.ativo && relogioFocoPermitido();
+      int naTv = layout_tv_ativo();
+      int acaoIlha = acionar && naTv ? ilha_ok_soltar() : ILHA_OK_CONSUMIDO;
       relogioFoco.okArmado = 0;
-      relogioFocoLimpar();
-      if (acionar) relogioFocoAcionar();
+      if (!naTv || !acionar || ilha_modal_aberto() || acaoIlha != ILHA_OK_CONSUMIDO)
+        relogioFocoLimpar();
+      if (acionar) relogioFocoAcionar(acaoIlha);
     }
     return 1;
   }
@@ -5676,12 +6323,28 @@ static int relogioFocoEvento(const SDL_Event *e) {
     if (e->type == SDL_KEYUP) relogioFoco.devolverTecla = 0;
     return 1;
   }
+  // Toque so do aviso (sem foco no relogio): outra tecla no meio cancela o
+  // gesto e segue para a pagina, que continua dona da navegacao.
+  if (relogioFoco.soAviso && e->type == SDL_KEYDOWN) {
+    relogioFoco.azulArmado = relogioFoco.soAviso = 0;
+    ilha_ok_cancelar();
+  }
   if (!relogioFoco.ativo) return 0;
   if (ok) {
-    if (e->type == SDL_KEYDOWN && !e->key.repeat) relogioFoco.okArmado = k;
+    if (e->type == SDL_KEYDOWN && !e->key.repeat) {
+      relogioFoco.azulArmado = 0;
+      relogioFoco.okArmado = ok;
+      if (layout_tv_ativo()) ilha_ok_armar();
+    }
     return 1;
   }
-  if (k == SDLK_UP) return 1;
+  if (k == SDLK_UP) {
+    if (e->type == SDL_KEYDOWN && relogioFoco.azulArmado) {
+      relogioFoco.azulArmado = 0;
+      if (layout_tv_ativo()) ilha_ok_cancelar();
+    }
+    return 1;
+  }
   if (k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT ||
       k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE) {
     if (e->type == SDL_KEYDOWN) {
@@ -5701,6 +6364,7 @@ static int relogioPedidoPagina(void) {
     case TELA_AGENDA: return agendaui_pediu_relogio();
     case TELA_ESPORTES: return esportesui_pediu_relogio();
     case TELA_PERFIL: return perfil_pediu_relogio();
+    case TELA_DIARIO: return diarioui_pediu_relogio();
     case TELA_SOCIAL: return amigoperfil_pediu_relogio();
     case TELA_ADDONS: return addonsui_pediu_relogio();
     case TELA_PLUGINS: return pluginsui_pediu_relogio();
@@ -5710,6 +6374,44 @@ static int relogioPedidoPagina(void) {
   }
 }
 
+#ifdef AJUSTES_TESTE
+void app_teste_escolha_perfil(void) {
+  tela = TELA_ESCOLHA_PERFIL;
+  perfilsel_iniciar();
+}
+#endif
+
+// O OK CANCELADO DA PAGINA DO TITULO (Fluxo 02): outra tecla com o OK do hero
+// descido cancela o gesto; a tecla fisica fica engolida antes de toda camada.
+static int okCanceladas[OKGESTO_TECLAS];
+static int okCanceladoFiltrar(const SDL_Event *e) {
+  int i, id;
+  if (okgesto_perdeu_foco(e)) {
+    memset(okCanceladas, 0, sizeof okCanceladas);
+    if (detail_aberto()) detail_ok_cancelar();
+    dethero_nota_soltar_ok();
+    rewatchui_confirmar_soltar_ok();
+    detmais_soltar_ok();
+    return 0;
+  }
+  if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return 0;
+  id = okgesto_id(e);
+  if (id) {
+    for (i = 0; i < OKGESTO_TECLAS; i++)
+      if (okCanceladas[i] == id) { if (e->type == SDL_KEYUP) okCanceladas[i] = 0; return 1; }
+    return 0;
+  }
+  if (e->type == SDL_KEYDOWN && detail_aberto()) {
+    int t = detail_ok_tecla_armada();
+    if (t) {
+      detail_ok_cancelar();
+      for (i = 0; i < OKGESTO_TECLAS && okCanceladas[i] && okCanceladas[i] != t; i++) {}
+      if (i < OKGESTO_TECLAS && t > 0) okCanceladas[i] = t;
+    }
+  }
+  return 0;
+}
+
 void app_evento(const SDL_Event *e) {
   // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela
   // (okgesto.h). PRIMEIRO de tudo: nenhum atalho ou painel abaixo pode comer
@@ -5717,8 +6419,17 @@ void app_evento(const SDL_Event *e) {
   { static OkGesto okLogin;
     if (okgesto_filtrar(&okLogin, e, tela == TELA_LOGIN ? (int)TELA_LOGIN : -1, (int)tela))
       return;
+    if (okCanceladoFiltrar(e)) return;
+    // O Comecar segue o mesmo gesto para o OK e o Back, antes do teclado da TV
+    // e do cartao do celular que ele hospeda (comecar.h).
+    if (comecar_gesto(e)) return;
+    if (perfilsel_gesto(e, tela == TELA_ESCOLHA_PERFIL)) return;
     // MINIMIZED so chega aqui para soltar o gesto (main.c): nada mais o via.
     if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_MINIMIZED) return; }
+#ifdef NV_ANDROID
+  if (e->type == SDL_APP_WILLENTERBACKGROUND)
+    android_tv_home_agora(tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL);
+#endif
   // Quem ja pegou o controle nao quer que o app troque de tela sozinho: a
   // primeira tecla na Home cancela o "Abrir tocando" desta abertura.
   if (e->type == SDL_KEYDOWN && !mnAbriu && mnAppPronto()) mnAbriu = 1;
@@ -5839,8 +6550,20 @@ void app_evento(const SDL_Event *e) {
   // O painel de envio do registro (Ajustes > Enviar registro, ou o "Enviar
   // agora" do painel): modal, come o teclado enquanto aberto.
   if (registro_envio_evento(e)) return;
+  if (companionui_aberta()) { companionui_evento(e); return; }
+  if (grupoui_aberta()) {
+    if (travaui_pin_ativo() || perfil_infantil_ativo() || !login_concluido() ||
+        !perfilsel_concluido() || tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL) {
+      grupoui_fechar();
+    } else if (grupoui_evento_sdl(e)) {
+      return;
+    }
+  }
   // A CENTRAL DE CONTROLE (central.h, CH+ segurado) e uma camada: aberta, come
   // o teclado todo, por cima do player, das folhas e das ilhas.
+  // A CENTRAL DE CONTROLE e o NUVIO SENSE OVERLAY (central.h / senseui.h):
+  // abertos, comem o teclado todo por cima do player, das folhas e das ilhas.
+  if (senseui_aberto()) { senseui_evento(e); return; }
   if (central_aberta()) { central_evento(e); return; }
   // WATCH TOGETHER (juntosui.h): a folha, o cartao da sala, a pergunta de
   // sair e a regua de reacoes sao camadas; e o OK segurado no player e dela.
@@ -5854,6 +6577,22 @@ void app_evento(const SDL_Event *e) {
                         guia_overlay_aberta() || avisos_aberto() || player_cima_dele())) return;
   // O MODAL DA ILHA (ilha.h) e uma camada: aberto, come o teclado todo.
   if (ilha_evento(e)) return;
+  if (layout_tv_ativo() && e->type == SDL_KEYDOWN && !e->key.repeat &&
+      (e->key.keysym.sym == SDLK_s || e->key.keysym.sym == SDLK_PAGEUP ||
+       e->key.keysym.scancode == NV_SCANCODE_BLUE || e->key.keysym.scancode == NV_SCANCODE_CH_UP) &&
+      ilha_ok_tem_acao()) {
+    // Mesmo gesto do OK no relogio: armado aqui, solto no KEYUP por
+    // relogioFocoEvento — um toque curto abre o modal/aciona o aviso. Sem o
+    // foco no relogio (desligado em Ajustes), so o aviso interativo atende.
+    int soAviso = !relogioFocoPedir(1);
+    if (!soAviso || ilhaAvisoAtende()) {
+      relogioFoco.azulArmado = e->key.keysym.sym == SDLK_s || e->key.keysym.sym == SDLK_PAGEUP
+                             ? (int)e->key.keysym.sym : e->key.keysym.scancode;
+      relogioFoco.soAviso = soAviso;
+      ilha_ok_armar();
+      return;
+    }
+  }
   // A CENTRAL DE AVISOS vem logo depois do painel de log: com o toast na tela
   // AZUL/CH+ abrem a lista, e com a lista aberta ela come o teclado. Fora
   // desses dois estados ela nao toca em nada (ver avisos.h).
@@ -5873,7 +6612,7 @@ void app_evento(const SDL_Event *e) {
   // antes das Conquistas, que a chamam. Voltar fecha e devolve a tela de baixo.
   if (trilhas_aberta()) { trilhas_evento(e); return; }
   // A TELA DE CONQUISTAS (2.1), aberta pelo Perfil: tela inteira, come o teclado.
-  if (conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando()))) { conquistas_evento(e); return; }
+  if (conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel()))) { conquistas_evento(e); return; }
   // O GUIA DA 2.0 (novidades20.h) e tela inteira e come o teclado todo,
   // inclusive a AZUL (pula para o resumo). "Abrir o Guia de uso" leva a
   // Ajustes › Sobre e ajuda › Guia de uso.
@@ -5952,9 +6691,14 @@ void app_evento(const SDL_Event *e) {
       // vinculada a tentativa diagnosticada.
       player_abrir_externo_tentativa(resolver_tentativa_externo());
     } else if (rped == RESOLVER_PEDIU_FAROL) {
-      // FAROL34B: o resolver so decidiu a acao; a execucao (rede, cache,
-      // buffer, HDR, reabertura do video) mora toda em farolacao_rede.
-      farolacao_rede_executar(resolver_pedido_acao(), resolver_pedido_persistir());
+      // FAROL34B + Sense: rede/cache/buffer/HDR vai direto para farolacao_rede;
+      // fonte/audio/isolamento extra usa resolver_executar_extra (app.c).
+      int ra = resolver_pedido_acao(), rp = resolver_pedido_persistir();
+      if (ra == FAROL_A_RECONECTAR_REDE || ra == FAROL_A_LIMPAR_CACHE ||
+          ra == FAROL_A_BUFFER_MAIOR || ra == FAROL_A_DESLIGAR_HDR)
+        farolacao_rede_executar(ra, rp);
+      else
+        resolver_executar_extra(ra, rp);
     }
     if (resolver_pediu_abrir(&rpedAcha)) {
       if (abrirFarolPedido(&rpedAcha)) {
@@ -6005,7 +6749,17 @@ void app_evento(const SDL_Event *e) {
   // O login vem antes de tudo, inclusive do player: enquanto nao ha conta o
   // resto do app nao tem dado nenhum para operar. A escolha de perfil vem logo
   // depois, porque e ela que define para QUEM o resto do app vai sincronizar.
-  if (tela == TELA_LOGIN)          { login_evento(e);     return; }
+  if (tela == TELA_LOGIN) {
+    login_evento(e);
+    if (loginRetornoTela >= 0 && login_pediu_voltar()) {
+      Tela dest = (Tela)loginRetornoTela;
+      loginRetornoTela = -1;
+      login_permitir_voltar(0);
+      teclado_esquecer();
+      trocarTela(dest);
+    }
+    return;
+  }
   if (tela == TELA_ESCOLHA_PERFIL) { perfilsel_evento(e); return; }
 
   // O SPOTLIGHT ABERTO e dono de todo o teclado: e uma caixa modal por cima da
@@ -6254,7 +7008,7 @@ void app_evento(const SDL_Event *e) {
   // O MENU DO CARTAZ ABERTO DE DENTRO DA PAGINA DO TITULO (segurar OK nas
   // Recomendacoes, na filmografia ou na lista da saga): modal, por cima dela.
   if (detail_aberto() && ctx_aberto()) { ctx_evento(e); return; }
-  if (detail_aberto() && menu_aberto()) { menu_evento(e); return; }
+  if (detail_aberto() && menu_aberto()) { menu_evento(e); relogioFocoPedir(menu_pediu_relogio()); return; }
   if (detail_aberto()) {
     detail_evento(e);
     // CIMA no alto da pagina (controle sem tecla colorida): o mesmo painel.
@@ -6292,7 +7046,7 @@ void app_evento(const SDL_Event *e) {
   // ele ficava em ilha_evento, acima de todas elas, e engolia o Voltar que
   // fecharia a camada da frente (e dispensava um aviso que ninguem via).
   if (ilha_evento_dispensar(e)) return;
-  if (menu_aberto())   { menu_evento(e);   return; }
+  if (menu_aberto())   { menu_evento(e); relogioFocoPedir(menu_pediu_relogio()); return; }
   // "Ver tudo" fica ENTRE a home e o detalhe: ela cobre a home e o detalhe
   // cobre ela. Por isso vem depois do detalhe e antes do roteamento por tela.
   // O menu do cartaz fica ACIMA de tudo que a home mostra: ele e modal.
@@ -6319,6 +7073,7 @@ void app_evento(const SDL_Event *e) {
     case TELA_AGENDA:     agendaui_evento(e);   break;
     case TELA_ESPORTES:   esportesui_evento(e); break;
     case TELA_PERFIL:     perfil_evento(e);     break;
+    case TELA_DIARIO:     diarioui_evento(e);   break;
     case TELA_SOCIAL:     amigoperfil_evento(e); break;
     case TELA_CACA:       cacaui_evento(e);     break;
     case TELA_ADDONS:     addonsui_evento(e);   break;
@@ -6353,51 +7108,86 @@ void app_evento(const SDL_Event *e) {
 // Trakt, e a tela de detalhe nao precisa conhecer nenhum dos dois.
 extern void cat_historico_definir_id(const char *imdb, const char *tipo, int visto);
 static void marcarAssistidoSeSolicitado(void) {
-  const CatItem *c;
-  int i;
-  if (!detail_pediu_assistido()) return;
-  i = detail_indice();
-  c = cat_item(i);
-  if (!c) return;
-  // ALTERNA, e manda para o HISTORICO do Trakt.
+  CatItem copia;
+  const CatItem *c = &copia;
+  char id[64], tipo[8];
+  int marcar, visto, serie;
+  // O TITULO DO PEDIDO (id + tipo) E A INTENCAO DO GESTO (marcar/desmarcar),
+  // COPIADOS: o catalogo pode ser republicado pelo fio da descoberta no meio
+  // desta funcao, e o historico pode sincronizar entre o OK e aqui.
+  if (!detail_pediu_assistido_intencao(id, sizeof id, tipo, sizeof tipo, &marcar)) return;
+  serie = !strcmp(tipo, "series") || !strcmp(tipo, "show");
+  if (!cat_copiar_por_id(id, tipo, &copia) || !copia.imdb[0]) return;
+  // Serie pedida e o que achou nao e serie (o filme homonimo): nada.
+  if (serie && strcmp(copia.tipo, "series") && strcmp(copia.tipo, "show")) return;
+  // Tipo incerto pedido ("anime", vazio): o filme certo de mesmo id nao e ele.
+  if (!serie && tipo[0] && strcmp(tipo, "movie") && !strcmp(copia.tipo, "movie")) return;
+  // Vai para o HISTORICO do Trakt (/sync/history, o endpoint de "assisti");
+  // trakt_marcar (/scrobble/pause) devolvia em `durSeg <= 1.0` e o Trakt nunca
+  // era informado.
   //
-  // Estava chamando trakt_marcar (que e /scrobble/pause) com duracao 1.0 — e
-  // aquela funcao comeca com `durSeg <= 1.0 -> return`. O botao mudava so o
-  // espelho local e o Trakt NUNCA era informado: parecia funcionar e nao
-  // funcionava. Agora vai por /sync/history, que e o endpoint de "assisti".
-  //
-  // E alterna em vez de so marcar: o icone ja mostra os dois estados, entao um
-  // botao que so soma nao teria como desfazer um toque errado.
-  // Antes: cat_salvar_progresso(i, ..., 1.0). A guarda `durSeg <= 1.0` daquela
-  // funcao devolvia antes de gravar — o espelho local nunca mudava, so o Trakt.
-  // Sem duracao conhecida do item, usa-se uma hora inteira como sentinela: o
-  // que importa e a porcentagem (100% ou 0%), e e isso que sync e fileira leem.
-  // O ESTADO DE PARTIDA e o mesmo que o olho desenha (cat_visto, #212). Era
-  // `progresso >= 90`: filme visto no Trakt mas sem progresso local mostrava o
-  // olho aberto e o toque "marcava" de novo em vez de desmarcar.
-  { int visto = cat_visto(c);
-    const double dur = 3600.0;
-    if (!visto) {
+  // A INTENCAO VEM DO GESTO e e aplicada como valor (idempotente): Mark marca,
+  // Unmark desmarca. Antes o roteador relia cat_visto e ALTERNAVA — uma
+  // sincronizacao do historico entre o OK e este quadro fazia um Mark virar
+  // Unmark. Ja no estado pedido, nada sai (nem um segundo play no Trakt).
+  // Sem intencao (chamador legado): alterna pelo estado de agora, como antes.
+  visto = cat_visto(c);
+  if (marcar < 0) marcar = !visto;
+  if ((visto != 0) == (marcar != 0)) {
+    printf("[app] assistido: %s/%s ja esta %s; nada a fazer\n", id, tipo, visto ? "visto" : "nao visto");
+    fflush(stdout);
+    return;
+  }
+  { const double dur = 3600.0;
+    if (marcar) {
       printf("[visto] marcado por detalhe-manual pos=3600 dur=3600 assistido=0s id=%s\n", c->imdb);
       fflush(stdout);
     }
-    cat_salvar_progresso(i, visto ? 0.0 : dur, dur);
-    if (c->imdb[0]) {
-      // SIMKL E CONTA NUVIO tambem (visto.c), cada um se vinculado. O Trakt
-      // segue pela linha acima, que nao mudou; sem ele a unica marca era o
-      // progresso de 100% (que a conta ja entende como concluido), e o
-      // historico do titulo — o que o menu do cartaz le para dizer "Desmarcar"
-      // — nunca era escrito. Com Trakt quem escreve o historico e o 2xx dele.
-      visto_titulo(c->imdb, c->tipo, c->temporadas, c->nTemporadas, !visto,
-                   visto_destinos());
-      // NA HORA, com ou sem Trakt (#212): o olho e o selo leem o historico, e
-      // esperar o 2xx deixava o olho no estado velho por um ou dois segundos
-      // — ou para sempre, se o historico conhecido dizia o contrario do
-      // progresso. O 2xx do Trakt (trakt.c) reescreve o mesmo valor.
-      cat_historico_definir_id(c->imdb, c->tipo, !visto);
+    // FILME: o progresso (100%/0%) no arquivo e no espelho pela IDENTIDADE do
+    // pedido (id + tipo), nunca por slot — a chave legada do filme segue
+    // sendo a dele. SERIE sem T/E: NENHUM registro de progresso. O registro
+    // de titulo sem episodio e o do FILME (progresso.c grava tipo "movie"):
+    // gravar a serie ali criava ou substituia o progresso do filme homonimo,
+    // e a conta o recebia como "filme concluido". O estado da serie inteira e
+    // do historico por id + tipo (cat_visto le ele), as chaves de episodio
+    // ficam como estao.
+    if (!serie) cat_salvar_progresso_id(id, tipo, marcar ? dur : 0.0, dur, 0, 0, -1);
+    // SIMKL E CONTA NUVIO tambem (visto.c), cada um se vinculado, pelo id +
+    // tipo da copia do pedido. O historico do titulo — o que o menu do
+    // cartaz le para dizer "Desmarcar" — e escrito NA HORA, com ou sem Trakt
+    // (#212): o olho e o selo leem o historico; o 2xx do Trakt (trakt.c)
+    // reescreve o mesmo valor.
+    visto_titulo(c->imdb, c->tipo, c->temporadas, c->nTemporadas, marcar, visto_destinos());
+    cat_historico_definir_id(c->imdb, c->tipo, marcar);
+    if (marcar && !serie && c->imdb[0]) {
+      diariofontes_marcar_manual(c->imdb, c->tipo[0] ? c->tipo : "movie",
+                                 0, 0, c->titulo, diariofontes_ano(c->meta),
+                                 c->poster);
     }
-    printf("[app] assistido %s: %s\n", visto ? "desmarcado" : "marcado",
-           c->titulo); fflush(stdout); }
+    printf("[app] assistido %s: %s\n", marcar ? "marcado" : "desmarcado", c->titulo); fflush(stdout); }
+}
+
+static void retomarSonoTitulo(const char *id, int t, int e, int seg, int dur) {
+  char base[DIARIO_ID_MAX], rot[16], txt[160];
+  int idx;
+  double durReal;
+  if (!id || !id[0]) return;
+  diario_separar_id(id, base, sizeof base, NULL, NULL);
+  if (!base[0]) snprintf(base, sizeof base, "%s", id);
+  idx = cat_indice_por_imdb(base);
+  if (idx < 0) idx = cat_indice_por_imdb(id);
+  durReal = dur > 1 ? (double)dur : (seg > 0 ? (double)seg + 600.0 : 0.0);
+  if (seg > 0 && durReal > 1.0) {
+    if (idx >= 0) cat_salvar_progresso_ep(idx, (double)seg, durReal, t, e, 1);
+    else prog_gravar_local(base, t, e, (double)seg, durReal, 1);
+  }
+  if (seg > 0) {
+    dormiu_rotulo(seg, rot, sizeof rot);
+    snprintf(txt, sizeof txt, i18n("Retomada em ~%s"), rot);
+    ilha_avisar("dormiu-ok", ILHA_OK, "aj_rotate-ccw-clock", txt, 4000u, 0);
+  }
+  if (idx >= 0) abrirPorIndice(idx);
+  else desc_pedir_titulo(base);
 }
 
 static void trocaDeTituloSeSolicitada(void) {
@@ -6502,7 +7292,8 @@ static const char *homeTrailerBloqueio(void) {
       novcartao_aberto() || dicascontrole_ocupado()) return "whats-new";
   if (resolver_aberto()) return "resolver";
   if (atualizacao_aberta() || agendaviso_aberto()) return "update-notice";
-  if (recomenda_aberta() || recenviar_aberto() || travaui_aberta() || pessoas_aberto()) return "recommend";
+  if (recomenda_aberta() || recenviar_aberto() || travaui_aberta() ||
+      pessoas_aberto() || companionui_aberta() || grupoui_aberta()) return "recommend";
   if (faixas_aberta() || episodios_aberto() || stream_folha_aberta()) return "sheet";
   if (guia_overlay_aberta()) return "guide";
   if (registro_aberto()) return "log";
@@ -6528,11 +7319,13 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
   // farolReabrir: o titulo alvo e SEMPRE o da reproducao — player_indice()
   // devolve o ultimo titulo mesmo com o player fechado (detail pode estar
   // apontando para outro, ex.: vindo dos Ajustes).
-  int alvo = (farolReabrir || (player_aberto() && !navegando)) ? player_indice() : detail_indice(), t = 0, e = 0;
+  int doPlayer = farolReabrir || (player_aberto() && !navegando);
+  int alvo = doPlayer ? player_indice() : detail_indice(), t = 0, e = 0;
   if (!perfilPermiteReproduzir(alvo)) { aguardandoFonte = 0; folhaParaTocar = 0; return; }
-  if (farolReabrir || (player_aberto() && !navegando)) player_episodio_atual(&t, &e);
+  if (doPlayer) player_episodio_atual(&t, &e);
   else detail_ep_foco(&t, &e);
   if (manual) consumirFolhaTocar(&t, &e);
+  if (travaui_abrir_espera(alvo, t, e)) { aguardandoFonte = 0; folhaParaTocar = 0; return; }
   if (navegando) {
     const JsMotor *m = juntos_motor();
     const CatItem *c = cat_item(alvo);
@@ -6551,13 +7344,21 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
       return;
     }
   }
-  if (travaui_abrir_espera(alvo, t, e)) { aguardandoFonte = 0; folhaParaTocar = 0; return; }
   {
     const Stream *s = stream_item(fonte);
     if (manual) {
+      if (manual == 1) senseCancelarConserto();
       if (partes_sessao_lista() || parteFase != PF_NADA) {
         char alvoP[64];
-        if (player_aberto()) { alvoPlayer(alvoP, sizeof alvoP); partes_ponto_esquecer(alvoP, sessao_usuario(), perfis_ativo()); }
+        // START OVER CONFIRMADO ainda antes do ponto antigo (o guarda vale): o
+        // ponto do arquivo FICA — o mesmo contrato do checkpoint, da troca de
+        // parte e da saida; sair cedo, o Retomar reabre o arquivo de antes. Passou
+        // do ponto antigo, o guarda cai e a troca o esquece como sempre (e a saida
+        // da outra fonte o solta: arquivoAntigoSoltar).
+        if (player_aberto() && !player_recomeco_ativo()) {
+          alvoPlayer(alvoP, sizeof alvoP);
+          partes_ponto_esquecer(alvoP, sessao_usuario(), perfis_ativo());
+        }
         partes_sessao_parar("another source picked"); parteZerar();
       }
       novaGeracaoFonte(); limparFontePendente(); preparoEspera = 0;
@@ -6586,15 +7387,61 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
       limparFonteVOD();
       int titulo = alvo;
       reabrirGuardar(titulo);
+      // A IDENTIDADE A REABRIR (id base + tipo): a da sessao do player quando
+      // o alvo e ela (o snapshot de player_abrir), nunca o slot relido — o
+      // catalogo pode ter republicado o indice com o filme homonimo.
+      { CatItem daSessao;
+        if (doPlayer && player_ultimo_titulo(&daSessao, NULL, NULL)) reabrirCopia = daSessao; }
+      CatItem pedido = reabrirCopia;
       int retomarSala = juntos_no_player(); // Explicit in-session source switch/retry.
+      // START OVER: so a sessao VIVA leva a intencao adiante (inicioAntesDaTroca).
+      inicioAntesDaTroca();
       if (player_aberto()) {
         if (manual || farolReabrir) player_encerrar_fonte();
         else player_encerrar();
       }
       diagnostico_cancelar_vazao();
-      if (reabrirTitulo(titulo) < 0) return;
+#ifdef NV_SHOT_HOOKS
+      if (shotAoFecharFonte) shotAoFecharFonte();
+#endif
+      // A identidade da intencao sai do titulo EFETIVAMENTE reaberto.
+      if ((titulo = reabrirTitulo(titulo)) < 0) return;
+      // O ALVO REALMENTE ABERTO, ANTES DE ENTREGAR A FONTE: outro id, ou o
+      // mesmo id com outro tipo (filme no lugar da serie), invalida a troca —
+      // a URL do episodio nunca vai para outra identidade.
+      { CatItem aberto;
+        int temAberto = player_ultimo_titulo(&aberto, NULL, NULL);
+        // Canal ao vivo nao tem titulo de sessao (player_ultimo_titulo = 0): fica de fora.
+        if (pedido.imdb[0] && !nv_tipo_canal(pedido.tipo) &&
+            (!temAberto || !reabertoCompativel(&aberto, &pedido, t, e))) {
+          printf("[app] escolha de fonte: aberto %s/%s nao e o pedido %s/%s T%dE%d; troca invalidada\n",
+                 temAberto ? aberto.imdb : "?", temAberto ? aberto.tipo : "?", pedido.imdb, pedido.tipo, t, e);
+          fflush(stdout);
+          inicioSessaoSoltar("[identidade incompativel na troca de fonte]");
+          player_encerrar();
+          return;
+        } }
       if (retomarSala) juntos_retomar_player(0);
+      // START OVER sobrevive a escolha de fonte: a intencao da sessao (mesmo
+      // id/tipo, episodio e ciclo) e reaplicada ANTES do episodio, para
+      // player_definir_episodio nao carregar o ponto salvo.
+      double inicioRetomar = -1.0;
+      CatItem reaberto;
+      int temReaberto = player_ultimo_titulo(&reaberto, NULL, NULL);
+      if (temReaberto && inicioSessaoVale(&reaberto, t, e)) {
+        player_recomecar();
+        if (inicioSessao.tocou) inicioRetomar = inicioSessao.pos;
+        printf("[app] escolha de fonte: Start over mantido (%s T%dE%d, %s %.0f s)\n", inicioSessao.imdb, t, e,
+               inicioSessao.tocou ? "segue de" : "do inicio,", inicioSessao.tocou ? inicioSessao.pos : 0.0);
+        fflush(stdout);
+      } else if (inicioSessao.ativo) {
+        printf("[app] escolha de fonte: reaberto %d = %s/%s T%dE%d ciclo %u (intencao %s/%s T%dE%d ciclo %u)\n",
+               titulo, temReaberto ? reaberto.imdb : "?", temReaberto ? reaberto.tipo : "?", t, e, detail_ciclo(), inicioSessao.imdb,
+               inicioSessao.tipo, inicioSessao.t, inicioSessao.e, inicioSessao.ciclo);
+        inicioSessaoSoltar("[outra identidade na troca de fonte]");
+      }
       player_definir_episodio(t,e);
+      if (inicioRetomar > 0.0) player_definir_retomada_fonte(inicioRetomar);
       if (farolReabrir && farolPos >= 0.0) player_definir_retomada_fonte(farolPos);
       if (!manual && !farolReabrir && juntos_no_player()) {
         player_do_inicio(); // The room clock restores position after load.
@@ -6648,10 +7495,220 @@ static void tocarFonteEscolhida(int fonte, int manual) {
   tocarFonteInterno(fonte, manual, 0, -1.0);
 }
 
+static FarolConserto senseConserto;
+static int senseConsertoMotivo;
+static int senseConsertoTitulo = -1;
+static double senseConsertoPosAudio = -1.0;
+
+static void senseCancelarConserto(void) {
+  if (farol_conserto_estado(&senseConserto) != FCS_OCIOSO)
+    farol_conserto_cancelar(&senseConserto);
+  senseConsertoMotivo = 0;
+  senseConsertoTitulo = -1;
+  senseConsertoPosAudio = -1.0;
+}
+
+static double farolPosicaoRetomada(void) {
+  double pos = video_pronto() ? video_pos() : fonteFalhaPos;
+  if (!(pos >= 0.0 && isfinite(pos))) pos = player_posicao_seg();
+  return pos >= 0.0 && isfinite(pos) ? pos : -1.0;
+}
+
+static void farolReabrirMesmaFonte(void) {
+  int atual = stream_atual();
+  if (atual < 0 || !stream_item(atual)) return;
+  double pos = farolPosicaoRetomada();
+  player_voltar_a_esperar();
+  tocarFonteInterno(atual, 0, 1, pos);
+}
+
+static int farolExecutarAcaoApp(int acao, int persistir) {
+  if (farolacao_fonte_acao_valida(acao))
+    return farolacao_fonte_executar(acao, persistir);
+  if (acao == FAROL_A_CONVERTER_AUDIO || acao == FAROL_A_TROCAR_FAIXA ||
+      acao == FAROL_A_ALIVIAR_REABRIR) {
+    FarolFatos f;
+    farol_fatos_ler(&f);
+    return farolacao_audio_executar(acao, &f);
+  }
+  if (farolacao_rede_acao_valida(acao))
+    return farolacao_rede_executar(acao, persistir);
+  if (acao == FAROL_A_ISOLAR_ADDON) {
+    int r = farolacao_addon_isolar_lento();
+    if (r == FAAD_OK && player_aberto() && !player_id_canal()[0]) {
+      if (!farolacao_fonte_executar(FAROL_A_PROXIMA_FONTE, 0)) {
+        player_voltar_a_esperar();
+        buscarParaPlayerModo(1);
+        aguardandoFonte = 1;
+      }
+      return 1;
+    }
+    return r == FAAD_OK ? 1 : 0;
+  }
+  return 0;
+}
+
+static int senseExecutarConserto(int acao) {
+  senseConsertoPosAudio = -1.0;
+  if (!farolExecutarAcaoApp(acao, 0)) return 0;
+  if (acao == FAROL_A_LIMPAR_CACHE || acao == FAROL_A_RECONECTAR_REDE)
+    farolReabrirMesmaFonte();
+  else if (acao == FAROL_A_TROCAR_FAIXA) {
+    player_limpar_erro_fonte();
+    double pos = video_pos_amostra(NULL);
+    senseConsertoPosAudio = isfinite(pos) && pos >= 0.0 ? pos : 0.0;
+  }
+  return 1;
+}
+
+static void senseEscalarErroVOD(int motivo) {
+  fonteVODAutomatica = 0;
+  if (motivo == 2 || motivo == 3)
+    player_erro_fonte_motivo(i18n(motivo == 2 ? "A fonte não respondeu a tempo."
+                                              : "A fonte respondeu, mas não entregou dados suficientes."),
+        i18n("Confira Ajustes > Esta TV > Teste de velocidade e veja se o arquivo é menor que o tamanho recomendado antes de relatar um problema de travamento."));
+  else
+    player_erro_fonte();
+  folhaParaTocar = 1;
+  nomeParaFolha();
+  stream_folha_abrir();
+  stream_folha_contexto(i18n("Abra Fontes para escolher outra opção ou recarregar."));
+}
+
+static void senseAvancarConserto(Uint32 agora) {
+  int st = farol_conserto_estado(&senseConserto);
+  if (st == FCS_OCIOSO) return;
+  if ((!player_aberto() && !player_retido()) || player_id_canal()[0] ||
+      (senseConsertoTitulo >= 0 && player_indice() != senseConsertoTitulo)) {
+    senseCancelarConserto();
+    return;
+  }
+  double pos = video_pronto() && video_tocando() ? video_pos_amostra(NULL) : -1.0;
+  if (senseConsertoPosAudio >= 0.0 && pos <= senseConsertoPosAudio) pos = -1.0;
+  int passo = farol_conserto_passo(&senseConserto, agora, pos);
+  if (passo == FCP_CONSERTOU) {
+    int a = farol_conserto_acao(&senseConserto);
+    player_toast_ex(i18n(farol_conserto_frase_acao(a)), 5000u, "aj_sparkles", 0);
+    (void)farolilha_conserto(a, 1);
+    senseCancelarConserto();
+  } else if (passo == FCP_EXECUTAR_ALT) {
+    int altAcao = farol_conserto_acao(&senseConserto);
+    if (senseExecutarConserto(altAcao)) {
+      player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", 0);
+    } else {
+      int m = senseConsertoMotivo;
+      senseCancelarConserto();
+      senseEscalarErroVOD(m);
+    }
+  } else if (passo == FCP_ESCALAR) {
+    int m = senseConsertoMotivo;
+    senseCancelarConserto();
+    senseEscalarErroVOD(m);
+  }
+}
+
+static int senseTentarAutoHeal(int motivo) {
+  if (player_id_canal()[0] || !player_aberto() || player_quer_sair()) return 0;
+  Uint32 agora = SDL_GetTicks();
+  int st = farol_conserto_estado(&senseConserto);
+  if (st == FCS_OBSERVANDO) {
+    player_registrar_erro_farol_silencioso();
+    senseAvancarConserto(agora);
+    return farol_conserto_estado(&senseConserto) == FCS_OBSERVANDO ? 1 : 0;
+  }
+  if (st == FCS_ESCALOU) return 0;
+  player_registrar_erro_farol_silencioso();
+  int sint = (motivo == 2 || motivo == 3 || motivo == 4) ? RES_S_TRAVA : RES_S_NAO_COMECA;
+  farol_julgar(sint);
+  const FarolVeredito *v = farol_veredito();
+  int acao = (v && v->regra) ? v->regra->acao : FAROL_A_NENHUMA;
+  int alt = (v && v->regra) ? v->regra->acaoAlt : FAROL_A_NENHUMA;
+  if (!farol_conserto_acao_automatica(acao)) {
+    if (farol_conserto_acao_automatica(alt)) {
+      acao = alt;
+      alt = FAROL_A_NENHUMA;
+    } else {
+      acao = FAROL_A_NENHUMA;
+    }
+  }
+  if (!farol_conserto_acao_automatica(alt) || alt == acao) alt = FAROL_A_NENHUMA;
+  if (acao == FAROL_A_NENHUMA) acao = FAROL_A_FONTE_OUTRO_FORMATO;
+  if (alt == FAROL_A_NENHUMA && motivo == 3 && !farolacao_rede_buffer_maior_ativo())
+    alt = FAROL_A_BUFFER_MAIOR;
+  else if (alt == FAROL_A_NENHUMA && acao != FAROL_A_FONTE_OUTRO_FORMATO)
+    alt = FAROL_A_FONTE_OUTRO_FORMATO;
+  if (!farol_conserto_iniciar(&senseConserto, acao, alt, agora, farolanel_seq())) return 0;
+  int execOk = senseExecutarConserto(acao);
+  if (!execOk && alt != FAROL_A_NENHUMA && farol_conserto_acao_automatica(alt)) {
+    farol_conserto_cancelar(&senseConserto);
+    if (!farol_conserto_iniciar(&senseConserto, alt, FAROL_A_NENHUMA, agora, farolanel_seq()))
+      return 0;
+    acao = alt;
+    execOk = senseExecutarConserto(acao);
+  }
+  if (!execOk && acao != FAROL_A_BUFFER_MAIOR && motivo == 3 && !farolacao_rede_buffer_maior_ativo()) {
+    farol_conserto_cancelar(&senseConserto);
+    acao = FAROL_A_BUFFER_MAIOR;
+    if (!farol_conserto_iniciar(&senseConserto, acao, FAROL_A_NENHUMA, agora, farolanel_seq()))
+      return 0;
+    execOk = senseExecutarConserto(acao);
+  }
+  if (!execOk) {
+    farol_conserto_cancelar(&senseConserto);
+    return 0;
+  }
+  senseConsertoMotivo = motivo;
+  senseConsertoTitulo = player_indice();
+  player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", 0);
+  printf("[sense] auto-heal iniciou acao=%d alt=%d motivo=%d\n", acao, alt, motivo);
+  fflush(stdout);
+  return 1;
+}
+
+static int senseTentarAutoHealEsgotamento(int estado, int motivo) {
+  if (estado != FONTEFALHA_FIM || !motivo || aguardandoFonte != 2) return 0;
+  aguardandoFonte = 0;
+  if (senseTentarAutoHeal(motivo)) {
+    fonteVODDesde = SDL_GetTicks() | 1u;
+    return 1;
+  }
+  aguardandoFonte = 2;
+  return 0;
+}
+
 // WATCH TOGETHER: o titulo que a sala pediu (convidado entrando, ou a sala
 // trocou de episodio) abre como o Reproduzir do detalhe; a fonte do convidado
 // sai da impressao do release da sala (juntosfonte), nao do automatico.
 static Uint32 juntosListaDesde;
+static int compRestritoAtual(void);
+
+static int grupoLocalizarOuAdicionar(const char *imdb, const char *titulo,
+                                     const char *poster, const char *tipo) {
+  int idx = (imdb && imdb[0]) ? cat_indice_por_imdb(imdb) : -1;
+  int i, n;
+  if (idx < 0 && titulo && titulo[0]) {
+    n = cat_n();
+    for (i = 0; i < n; i++) {
+      const CatItem *c = cat_item(i);
+      if (c && c->titulo[0] && strcasecmp(c->titulo, titulo) == 0) {
+        idx = i;
+        break;
+      }
+    }
+  }
+  if (idx < 0 && imdb && imdb[0]) {
+    CatItem novo;
+    memset(&novo, 0, sizeof novo);
+    snprintf(novo.imdb, sizeof novo.imdb, "%s", imdb);
+    snprintf(novo.titulo, sizeof novo.titulo, "%s", (titulo && titulo[0]) ? titulo : imdb);
+    snprintf(novo.tipo, sizeof novo.tipo, "%s",
+             (tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "show"))) ? "series" : "movie");
+    if (poster && poster[0]) snprintf(novo.poster, sizeof novo.poster, "%s", poster);
+    idx = cat_acrescentar(&novo);
+  }
+  return idx;
+}
+
 static void juntosAbrirEFonte(Uint32 agora) {
   char imdb[24], titulo[160], poster[512], alvo[64];
   int t, e;
@@ -6661,6 +7718,37 @@ static void juntosAbrirEFonte(Uint32 agora) {
   if (juntosui_pediu_escolher_filme()) {
     detail_fechar_seco();
     trocarTela(TELA_BUSCA);
+  }
+  if (juntosui_pediu_escolher_grupo()) {
+    if (compRestritoAtual()) {
+      if (perfil_infantil_ativo())
+        ilha_avisar("grupo:inf", ILHA_INFO, "aj_users",
+                    i18n("Disponível apenas em perfis adultos."), 3500u, 0);
+    } else {
+      grupoui_abrir();
+    }
+  }
+  {
+    char grImdb[32] = {0}, grTit[160] = {0};
+    if (grupoui_pediu_assistir_juntos(grImdb, sizeof grImdb, grTit, sizeof grTit)) {
+      const GrupoMotor *gm = grupo_motor();
+      const char *grPoster = "";
+      const char *grTipo = "movie";
+      int i, idx;
+      if (gm) {
+        for (i = 0; i < gm->nPilha; i++) {
+          if ((grImdb[0] && strcmp(gm->pilha[i].imdb, grImdb) == 0) ||
+              (!grImdb[0] && gm->vencedorIdx == i)) {
+            grPoster = gm->pilha[i].poster;
+            grTipo = gm->pilha[i].tipo == GR_TIPO_SERIES ? "series" : "movie";
+            break;
+          }
+        }
+      }
+      idx = grupoLocalizarOuAdicionar(grImdb, grTit, grPoster, grTipo);
+      if (idx >= 0 && !travaui_abrir_espera(idx, 0, 0))
+        juntosui_abrir_folha(idx, 0, 0);
+    }
   }
   if (juntos_pediu_abrir(imdb, sizeof imdb, &t, &e, titulo, sizeof titulo, poster, sizeof poster)) {
     int idx = cat_indice_por_imdb(imdb);
@@ -6676,6 +7764,7 @@ static void juntosAbrirEFonte(Uint32 agora) {
     if (idx >= 0) {
       if (travaui_abrir_espera(idx, t, e)) {
         printf("[juntos] source: blocked by series lock\n");
+        juntos_sair();
         return;
       }
       printf("[juntos] source: opening paused player\n");
@@ -6709,22 +7798,68 @@ static void juntosAbrirEFonte(Uint32 agora) {
   }
   if (juntos_escolhendo_fonte() && player_aberto() && aguardandoFonte != 2) {
     int n, i;
+    Uint32 tAgora = agora ? agora : 1;
     alvoPlayer(alvo, sizeof alvo);
     n = stream_lista_do_alvo(alvo) ? stream_n() : 0;
-    if (n > 0 && !juntosListaDesde) juntosListaDesde = agora ? agora : 1;
+    if (!juntosListaDesde) juntosListaDesde = tAgora;
     if (n > 0) {
       // juntos_escolher_fonte le a lista contigua; stream_item devolve dela.
       const Stream *base = stream_item(0);
       if (base && stream_item(n - 1) == base + (n - 1)) {
-        i = juntos_escolher_fonte(base, n, agora, juntosListaDesde);
+        i = juntos_escolher_fonte(base, n, tAgora, juntosListaDesde);
         if (i >= 0) tocarFonteEscolhida(i, 0);
       }
+    } else if (addons_estado() == ADD_VAZIO ||
+               (Uint32)(tAgora - juntosListaDesde) >= JUNTOS_FONTE_ESPERA_MS) {
+      juntos_marcar_sem_fonte();
+    }
+  }
+  if (juntos_pediu_trocar_fonte() && player_aberto()) {
+    char alvoTroca[64];
+    int atual = stream_atual();
+    alvoPlayer(alvoTroca, sizeof alvoTroca);
+    if (atual >= 0) stream_automatico_excluir(atual);
+    if (stream_lista_do_alvo(alvoTroca) && stream_n() > 0) {
+      stream_preferir(-1);
+      juntos_preferir_reserva();
+      int reserva = stream_preferida();
+      if (reserva >= 0 && reserva != atual && stream_item(reserva)) {
+        tocarFonteEscolhida(reserva, 0);
+      } else {
+        int abriuProx = 0;
+        if (stream_proxima_vod(atual) >= 0) {
+          player_voltar_a_esperar();
+          abriuProx = pedirProximaFonteVOD(atual, 0);
+        }
+        if (!abriuProx) {
+          juntos_marcar_sem_fonte();
+          limparFonteVOD();
+          folhaParaTocar = 1;
+          nomeParaFolha();
+          stream_folha_abrir();
+        }
+      }
+    } else {
+      limparFonteVOD();
+      player_voltar_a_esperar();
+      buscarParaPlayerModo(1);
+      aguardandoFonte = 1;
     }
   }
 }
 
 #ifdef NV_SHOT_HOOKS
 void app_shot_escolher_fonte(int fonte) { tocarFonteEscolhida(fonte, 1); }
+void app_shot_escolher_parte(int fonte, const PartesLista *l, int k) {
+  FolhaIdent agora;
+  folhaIdentAgora(&agora);
+  abrirParte(fonte, l, k, &agora);
+}
+void app_shot_consumir_parte(void) { consumirEscolhaParte(); }
+void app_shot_vigiar_partes(void) { vigiarPartes(); }
+void app_shot_abrir_folha(void) { nomeParaFolha(); stream_folha_abrir(); }
+void app_shot_marcar_assistido(void);
+void app_shot_marcar_assistido(void) { marcarAssistidoSeSolicitado(); }
 void app_shot_juntos_abrir(Uint32 agora) { juntosAbrirEFonte(agora); }
 #endif
 
@@ -6750,6 +7885,1055 @@ static void recuperarErroFonte(void) {
   }
 }
 
+static void compCopiar(char *dst, size_t n, const char *src) {
+  size_t k;
+  if (!dst || n == 0) return;
+  if (!src) { dst[0] = '\0'; return; }
+  k = strlen(src);
+  if (k >= n) k = n - 1;
+  memcpy(dst, src, k);
+  dst[k] = '\0';
+}
+
+static int compIgualSemCaso(const char *a, const char *b) {
+  unsigned char ca, cb;
+  if (!a || !b) return 0;
+  while (*a && *b) {
+    ca = (unsigned char)*a++;
+    cb = (unsigned char)*b++;
+    if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
+    if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
+    if (ca != cb) return 0;
+  }
+  return *a == *b;
+}
+
+static int compContemSemCaso(const char *hay, const char *ndl) {
+  size_t i, n;
+  if (!hay || !ndl || !ndl[0]) return 0;
+  n = strlen(ndl);
+  for (i = 0; hay[i]; i++) {
+    size_t j = 0;
+    while (j < n && hay[i + j]) {
+      unsigned char ca = (unsigned char)hay[i + j];
+      unsigned char cb = (unsigned char)ndl[j];
+      if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
+      if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
+      if (ca != cb) break;
+      j++;
+    }
+    if (j == n) return 1;
+  }
+  return 0;
+}
+
+static int compRestritoAtual(void) {
+  return tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
+         !login_concluido() || !perfilsel_concluido() ||
+         perfil_infantil_ativo() || travaui_pin_ativo();
+}
+
+static void companionPublicarEstado(void) {
+  CompEstadoTela st;
+  memset(&st, 0, sizeof st);
+  st.perfil = perfis_ativo();
+  {
+    const ContaPerfil *pa = perfis_item_ativo();
+    if (pa && pa->nome[0]) compCopiar(st.perfilNome, sizeof st.perfilNome, pa->nome);
+  }
+  st.infantil = perfil_infantil_ativo() ? 1 : 0;
+
+  if (tela == TELA_LOGIN || !login_concluido() ||
+      tela == TELA_ESCOLHA_PERFIL || !perfilsel_concluido()) {
+    st.emEscolha = 1;
+    compCopiar(st.tela, sizeof st.tela, "escolha");
+    companion_publicar_estado(&st);
+    return;
+  }
+  if (travaui_pin_ativo()) {
+    st.pinAtivo = 1;
+    compCopiar(st.tela, sizeof st.tela, "pin");
+    companion_publicar_estado(&st);
+    return;
+  }
+  if (st.infantil) {
+    compCopiar(st.tela, sizeof st.tela, "infantil");
+    companion_publicar_estado(&st);
+    return;
+  }
+
+  if (player_aberto() && !juntosui_cobre_tela())
+    compCopiar(st.tela, sizeof st.tela, "player");
+  else if (juntos_ativo())
+    compCopiar(st.tela, sizeof st.tela, "sala");
+  else if (tela == TELA_BUSCA)
+    compCopiar(st.tela, sizeof st.tela, "busca");
+  else if (detail_aberto()) {
+    const CatItem *dci = cat_item(detail_indice());
+    compCopiar(st.tela, sizeof st.tela,
+               (dci && !strcmp(dci->tipo, "series")) ? "serie" : "home");
+  } else if (grupoui_aberta()) {
+    compCopiar(st.tela, sizeof st.tela, "grupo");
+  } else {
+    compCopiar(st.tela, sizeof st.tela, "home");
+  }
+
+  if (tela == TELA_BUSCA)
+    compCopiar(st.consulta, sizeof st.consulta, busca_consulta());
+
+  if (player_aberto()) {
+    if (player_eh_canal()) {
+      compCopiar(st.titulo, sizeof st.titulo, player_titulo_canal());
+    } else {
+      const CatItem *pci = cat_item(player_indice());
+      if (pci) {
+        int ti = 0;
+        compCopiar(st.titulo, sizeof st.titulo, pci->titulo);
+        compCopiar(st.imdb, sizeof st.imdb, pci->imdb);
+        compCopiar(st.poster, sizeof st.poster, pci->poster);
+        if (!strcmp(pci->tipo, "series")) {
+          int pt = 0, pe = 0;
+          player_episodio_atual(&pt, &pe);
+          if (pt > 0 && pe > 0) snprintf(st.ep, sizeof st.ep, "T%dE%d", pt, pe);
+        }
+        if (pci->imdb[0] && trava_da_serie(pci->imdb, trava_perfil_ativo(), &ti, 1) > 0)
+          st.trava = 1;
+      }
+    }
+    if (player_com_video()) {
+      int la = faixas_legenda_ativa();
+      int nEmb = video_n_legenda();
+      int aa = video_audio_atual();
+      st.tocando = player_pausado() ? 0 : 1;
+      st.pos = (int)player_posicao_seg();
+      st.dur = (int)player_duracao_seg();
+      if (la >= 0 && la < nEmb) {
+        const VideoFaixa *lf = video_legenda(la);
+        if (lf) compCopiar(st.legenda, sizeof st.legenda, lf->rotulo[0] ? lf->rotulo : lf->idioma);
+      } else if (la >= nEmb) {
+        const Legenda *ext = addons_legenda(la - nEmb);
+        if (ext && (ext->rotulo[0] || ext->idioma[0]))
+          compCopiar(st.legenda, sizeof st.legenda, ext->rotulo[0] ? ext->rotulo : ext->idioma);
+        else if (faixas_legenda_externa_id()[0])
+          compCopiar(st.legenda, sizeof st.legenda, i18n("Externa"));
+      }
+      if (aa >= 0 && aa < video_n_audio()) {
+        const VideoFaixa *af = video_audio(aa);
+        if (af) compCopiar(st.audio, sizeof st.audio, af->rotulo[0] ? af->rotulo : af->idioma);
+      }
+    }
+  } else if (detail_aberto()) {
+    const CatItem *dci = cat_item(detail_indice());
+    if (dci) {
+      int ti = 0;
+      compCopiar(st.titulo, sizeof st.titulo, dci->titulo);
+      compCopiar(st.imdb, sizeof st.imdb, dci->imdb);
+      compCopiar(st.poster, sizeof st.poster, dci->poster);
+      if (dci->imdb[0] && trava_da_serie(dci->imdb, trava_perfil_ativo(), &ti, 1) > 0)
+        st.trava = 1;
+    }
+  }
+
+  if (juntos_ativo()) {
+    const JsMotor *jm = juntos_motor();
+    compCopiar(st.salaId, sizeof st.salaId, juntos_id());
+    if (jm) {
+      compCopiar(st.salaCod, sizeof st.salaCod, jm->sala.codigo);
+      st.salaMembros = jm->sala.n;
+      st.salaMax = jm->sala.max;
+    }
+    if (!st.titulo[0]) compCopiar(st.titulo, sizeof st.titulo, juntos_titulo());
+  }
+
+  companion_publicar_estado(&st);
+}
+
+static void compTrocarLegenda(const char *valor) {
+  int nEmb, nExt, tot, prox = -2, i;
+  if (!player_aberto() || !player_com_video()) return;
+  nEmb = video_n_legenda();
+  nExt = addons_n_legendas();
+  tot = nEmb + nExt;
+
+  if (valor && (compIgualSemCaso(valor, "off") || compIgualSemCaso(valor, "desligar") ||
+                strcmp(valor, "-1") == 0)) {
+    faixas_escolher_embutida(-1);
+    player_toast_ex(i18n("Legenda desligada"), 2200u, NULL, 0);
+    return;
+  }
+
+  if (valor && valor[0]) {
+    for (i = 0; i < nEmb && prox < 0; i++) {
+      const VideoFaixa *f = video_legenda(i);
+      if (f && (compIgualSemCaso(f->idioma, valor) || compContemSemCaso(f->rotulo, valor)))
+        prox = i;
+    }
+    for (i = 0; i < nExt && prox < 0; i++) {
+      const Legenda *lg = addons_legenda(i);
+      if (lg && (compIgualSemCaso(lg->idioma, valor) || compContemSemCaso(lg->rotulo, valor)))
+        prox = nEmb + i;
+    }
+  }
+
+  if (prox == -2) {
+    int cur = faixas_legenda_ativa();
+    prox = (cur < 0) ? 0 : cur + 1;
+    if (tot <= 0 || prox >= tot) prox = -1;
+  }
+
+  if (prox < 0 || tot <= 0) {
+    faixas_escolher_embutida(-1);
+    player_toast_ex(i18n("Legenda desligada"), 2200u, NULL, 0);
+  } else if (prox < nEmb) {
+    const VideoFaixa *f = video_legenda(prox);
+    faixas_escolher_embutida(prox);
+    if (f) player_toast_ex(f->rotulo[0] ? f->rotulo : f->idioma, 2200u, NULL, 0);
+  } else {
+    const Legenda *lg = addons_legenda(prox - nEmb);
+    if (lg && lg->url[0]) {
+      faixas_escolher_externa(lg);
+      player_toast_ex(lg->rotulo[0] ? lg->rotulo : lg->idioma, 2200u, NULL, 0);
+    } else {
+      faixas_escolher_embutida(-1);
+    }
+  }
+}
+
+static void compTrocarAudio(const char *valor) {
+  int nAud, prox = -1, i;
+  if (!player_aberto() || !player_com_video()) return;
+  nAud = video_n_audio();
+  if (nAud <= 0) return;
+
+  if (valor && valor[0]) {
+    for (i = 0; i < nAud && prox < 0; i++) {
+      const VideoFaixa *f = video_audio(i);
+      if (f && (compIgualSemCaso(f->idioma, valor) || compContemSemCaso(f->rotulo, valor)))
+        prox = i;
+    }
+  }
+  if (prox < 0) prox = (video_audio_atual() + 1) % nAud;
+
+  if (prox >= 0 && prox < nAud) {
+    const VideoFaixa *af = video_audio(prox);
+    legsync_audio_trocou();
+    video_escolher_audio(prox);
+    if (af) player_toast_ex(af->rotulo[0] ? af->rotulo : af->idioma, 2200u, NULL, 0);
+  }
+}
+
+static int compPediuSala = 0;
+static Uint32 compPediuSalaEm = 0;
+static char compUltSalaUrl[200];
+
+static void compPassoSala(Uint32 agora) {
+  if (!juntos_ativo() || !juntos_id()[0]) {
+    compPediuSala = 0;
+    compUltSalaUrl[0] = '\0';
+    return;
+  }
+  if (compPediuSala && (Uint32)(agora - compPediuSalaEm) > 10000u)
+    compPediuSala = 0;
+
+  {
+    const char *url = juntos_url_celular();
+    const char *sid = juntos_id();
+    if (url && url[0] && sid && sid[0] && strcmp(url, compUltSalaUrl) != 0) {
+      const char *p = strstr(url, sid);
+      if (p) {
+        const char *cod = p + strlen(sid);
+        if (cod[0] && (compPediuSala || companion_conectado_n() > 0)) {
+          compCopiar(compUltSalaUrl, sizeof compUltSalaUrl, url);
+          if (companion_enviar_bilhete_sala(sid, cod) && compPediuSala) {
+            compPediuSala = 0;
+            ilha_avisar("companion", ILHA_INFO, "aj_smartphone",
+                        i18n("Convite enviado ao celular."), 2500u, 0);
+          }
+        }
+      }
+    }
+  }
+}
+
+static char compResCmdImdb[COMP_IMDB_MAX];
+static int  compResCmdNota10;
+static int  compResCmdSpoiler;
+static int  compDiaCmdTotal;
+
+static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
+  if (!cmd || compRestritoAtual()) return;
+  switch (cmd->tipo) {
+    case COMP_CMD_PLAY:
+    case COMP_CMD_PAUSA:
+      if (player_aberto() && player_com_video()) {
+        int pausado = player_pausado();
+        if ((cmd->tipo == COMP_CMD_PLAY && pausado) ||
+            (cmd->tipo == COMP_CMD_PAUSA && !pausado)) {
+          SDL_Event ev;
+          memset(&ev, 0, sizeof ev);
+          ev.type = SDL_KEYDOWN;
+          ev.key.keysym.sym = SDLK_PAUSE;
+          player_evento(&ev);
+        }
+      }
+      break;
+    case COMP_CMD_SEEK_REL:
+      if (player_aberto() && player_com_video() && !player_eh_canal()) {
+        double alvo = (double)player_posicao_seg() + (double)cmd->delta;
+        if (alvo < 0.01) alvo = 0.01;
+        player_buscar_para(alvo);
+      }
+      break;
+    case COMP_CMD_SEEK:
+      if (player_aberto() && player_com_video() && !player_eh_canal()) {
+        double alvo = (double)cmd->pos;
+        if (alvo < 0.01) alvo = 0.01;
+        player_buscar_para(alvo);
+      }
+      break;
+    case COMP_CMD_LEGENDA:
+      compTrocarLegenda(cmd->valor);
+      break;
+    case COMP_CMD_AUDIO:
+      compTrocarAudio(cmd->valor);
+      break;
+    case COMP_CMD_ABRIR_BUSCA:
+      if (companionui_aberta()) companionui_fechar();
+      if (central_aberta()) central_fechar();
+      if (spainel_aberto()) spainel_fechar();
+      if (menu_aberto()) menu_fechar();
+      if (player_aberto() || player_retido()) player_encerrar();
+      if (detail_aberto()) detail_fechar_seco();
+      trocarTela(TELA_BUSCA);
+      menu_definir_destino(MENU_BUSCAR);
+      if (cmd->valor[0]) busca_definir_consulta(cmd->valor);
+      break;
+    case COMP_CMD_ASSISTIR:
+      if (!cmd->imdb[0]) {
+        if (detail_aberto() && perfilPermiteReproduzir(detail_indice())) {
+          if (companionui_aberta()) companionui_fechar();
+          if (central_aberta()) central_fechar();
+          detail_pedir_reproduzir();
+        }
+        break;
+      }
+      {
+        int k = cat_indice_por_imdb(cmd->imdb);
+        int epT = 0, epE = 0;
+        if (k >= 0 && !perfilPermiteReproduzir(k)) break;
+        if (cmd->valor[0]) sscanf(cmd->valor, "T%dE%d", &epT, &epE);
+        if (detail_aberto() && !epE) {
+          const CatItem *cur = cat_item(detail_indice());
+          if (cur && !strcmp(cur->imdb, cmd->imdb)) {
+            if (companionui_aberta()) companionui_fechar();
+            if (central_aberta()) central_fechar();
+            if (spainel_aberto()) spainel_fechar();
+            detail_pedir_reproduzir();
+            break;
+          }
+        }
+        {
+          DeepLink dl;
+          memset(&dl, 0, sizeof dl);
+          dl.tipo = DL_TOCAR;
+          compCopiar(dl.imdb, sizeof dl.imdb, cmd->imdb);
+          if (epT > 0 && epE > 0) {
+            dl.temporada = epT;
+            dl.episodio = epE;
+          }
+          if (companionui_aberta()) companionui_fechar();
+          if (central_aberta()) central_fechar();
+          deeplinkAbrir(&dl);
+        }
+      }
+      break;
+    case COMP_CMD_SALVAR:
+      {
+        int idx = cmd->imdb[0] ? cat_indice_por_imdb(cmd->imdb)
+                               : (detail_aberto() ? detail_indice()
+                                                  : (player_aberto() ? player_indice() : -1));
+        const CatItem *c = cat_item(idx);
+        if (c) {
+          int entrar = !biblioteca_na_lista(idx);
+          if (!ilhasalvar_perguntar(c, entrar)) {
+            biblioteca_alternar_lista(idx);
+            salvos_definir(c, entrar);
+            atividade_salvo(c, entrar);
+            if (c->imdb[0]) ilhasalvar_remoto_fila(c, entrar);
+            cat_definir_na_lista(idx, entrar);
+            if (entrar && c->imdb[0]) {
+              if (ajustes_salvos_no_trakt() && trakt_ativo())
+                cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_TRAKT);
+              if (ajustes_salvos_no_simkl() && simkl_ativo())
+                cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_SIMKL);
+            }
+            ilhasalvar_aviso(c, entrar);
+            if (player_aberto() && !juntosui_cobre_tela())
+              player_toast_ex(entrar ? i18n("Salvo na biblioteca") : i18n("Removido da biblioteca"),
+                              2500u, "aj_smartphone", 0);
+          }
+        }
+      }
+      break;
+    case COMP_CMD_PEDIR_SALA:
+      if (juntos_ativo() && juntos_id()[0] &&
+          (!cmd->salaId[0] || strcmp(cmd->salaId, juntos_id()) == 0)) {
+        compUltSalaUrl[0] = '\0';
+        compPediuSala = 1;
+        compPediuSalaEm = agora;
+        juntos_pedir_celular();
+      }
+      break;
+    case COMP_CMD_GRUPO_VOTAR: {
+      const GrupoMotor *gm = grupo_motor();
+      int v = cmd->delta;
+      if (cmd->valor[0]) {
+        if (strcmp(cmd->valor, "super") == 0 || strcmp(cmd->valor, "2") == 0) v = GR_VOTO_SUPER;
+        else if (strcmp(cmd->valor, "topo") == 0 || strcmp(cmd->valor, "sim") == 0 ||
+                 strcmp(cmd->valor, "like") == 0 || strcmp(cmd->valor, "1") == 0) v = GR_VOTO_TOPO;
+        else if (strcmp(cmd->valor, "passo") == 0 || strcmp(cmd->valor, "passar") == 0 ||
+                 strcmp(cmd->valor, "nao") == 0 || strcmp(cmd->valor, "-1") == 0) v = GR_VOTO_PASSO;
+      }
+      if (gm && gm->fase == GR_VOTANDO &&
+          (!cmd->salaId[0] || !gm->codigo[0] || strcasecmp(cmd->salaId, gm->codigo) == 0) &&
+          (v == GR_VOTO_PASSO || v == GR_VOTO_TOPO || v == GR_VOTO_SUPER)) {
+        const char *curImdb = (gm->cartaAtual >= 0 && gm->cartaAtual < gm->nPilha)
+                              ? gm->pilha[gm->cartaAtual].imdb : "";
+        if (!cmd->imdb[0] || (curImdb[0] && strcmp(cmd->imdb, curImdb) == 0)) {
+          grupo_votar(v);
+        } else {
+          GrupoMotor *mut = grupo_motor_mut();
+          if (mut) {
+            int euIdx = -1, cIdx = -1, i;
+            for (i = 0; i < mut->nMembros; i++) {
+              if (mut->membros[i].eu) { euIdx = i; break; }
+            }
+            if (euIdx < 0 && mut->nMembros > 0) euIdx = 0;
+            for (i = 0; i < mut->nPilha; i++) {
+              if (strcmp(mut->pilha[i].imdb, cmd->imdb) == 0) { cIdx = i; break; }
+            }
+            if (euIdx >= 0 && cIdx >= 0)
+              grupo_motor_registrar_voto_membro(mut, euIdx, cIdx, v);
+          }
+        }
+      }
+      break;
+    }
+    case COMP_CMD_GRUPO_ABRIR_SALA: {
+      char imdbSel[32] = {0}, titSel[160] = {0}, posterSel[512] = {0}, tipoSel[16] = {0};
+      const GrupoMotor *gm = grupo_motor();
+      int idx;
+      if (cmd->imdb[0]) snprintf(imdbSel, sizeof imdbSel, "%s", cmd->imdb);
+      if (cmd->valor[0]) snprintf(titSel, sizeof titSel, "%s", cmd->valor);
+      if (gm && gm->vencedorIdx >= 0 && gm->vencedorIdx < gm->nPilha) {
+        const GrupoCarta *vc = &gm->pilha[gm->vencedorIdx];
+        if (!imdbSel[0]) snprintf(imdbSel, sizeof imdbSel, "%s", vc->imdb);
+        if (!titSel[0]) snprintf(titSel, sizeof titSel, "%s", vc->titulo);
+        snprintf(posterSel, sizeof posterSel, "%s", vc->poster);
+        snprintf(tipoSel, sizeof tipoSel, "%s", vc->tipo == GR_TIPO_SERIES ? "series" : "movie");
+      }
+      if (imdbSel[0] || titSel[0]) {
+        if (grupoui_aberta()) grupoui_fechar();
+        idx = grupoLocalizarOuAdicionar(imdbSel, titSel, posterSel, tipoSel);
+        if (idx >= 0 && !travaui_abrir_espera(idx, 0, 0))
+          juntosui_abrir_folha(idx, 0, 0);
+      } else if (gm && gm->fase == GR_MATCH) {
+        grupo_pedir_assistir();
+      }
+      break;
+    }
+    case COMP_CMD_RESENHA_ATUALIZADA: {
+      char lbUsar[COMP_URL_MAX] = {0};
+      const char *msg;
+      if (cmd->imdb[0]) {
+        snprintf(compResCmdImdb, sizeof compResCmdImdb, "%s", cmd->imdb);
+        compResCmdNota10 = cmd->nota10;
+        compResCmdSpoiler = cmd->spoiler ? 1 : 0;
+        if (cmd->linkLb[0]) {
+          snprintf(lbUsar, sizeof lbUsar, "%s", cmd->linkLb);
+          diario_definir_flags(0, cmd->imdb, 0, 0, 0, DIARIO_F_REVIEW, 0);
+        } else {
+          companion_resenha_link_lb(cmd->imdb, lbUsar, sizeof lbUsar);
+        }
+        companion_definir_resenha(cmd->imdb, cmd->nota10, cmd->spoiler, lbUsar);
+        recomenda_resenhas_pedir(cmd->imdb);
+      }
+      msg = cmd->linkLb[0] ? i18n("Link do Letterboxd salvo pelo celular")
+                           : i18n("Resenha atualizada pelo celular");
+      if (player_aberto() && !juntosui_cobre_tela())
+        player_toast_ex(msg, 2500u, "aj_smartphone", 0);
+      else
+        ilha_avisar("companion", ILHA_INFO, "aj_smartphone", msg, 2500u, 0);
+      break;
+    }
+    case COMP_CMD_DIARIO_ATUALIZADO: {
+      const char *msg = i18n("Diário atualizado pelo celular");
+      if (cmd->total > 0) compDiaCmdTotal = cmd->total;
+      diarionuvem_sincronizar_agora();
+      if (cmd->imdb[0]) recomenda_resenhas_pedir(cmd->imdb);
+      {
+        int tot = diario_n_titulos(0);
+        if (compDiaCmdTotal > tot) tot = compDiaCmdTotal;
+        companion_definir_diario(tot);
+      }
+      if (player_aberto() && !juntosui_cobre_tela())
+        player_toast_ex(msg, 2500u, "aj_smartphone", 0);
+      else
+        ilha_avisar("companion", ILHA_INFO, "aj_smartphone", msg, 2500u, 0);
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+static const char *grupoFaseStr(GrupoFase f) {
+  switch (f) {
+    case GR_VOTANDO:   return "votando";
+    case GR_MATCH:     return "match";
+    case GR_DESEMPATE: return "desempate";
+    default:           return "montando";
+  }
+}
+
+static void companionSincronizarContexto(void) {
+  static int  grAtivo, grMembros = -1, grProntos = -1;
+  static char grCod[GR_CODIGO_MAX], grFase[24], grVenc[160];
+  static int  resAtivo, resNota = -1, resSpoiler = -1;
+  static char resImdb[COMP_IMDB_MAX], resLb[COMP_URL_MAX];
+  static int  diaInit, diaTotal = -1;
+  static unsigned diaGen;
+
+  if (compRestritoAtual()) {
+    if (grAtivo) {
+      companion_definir_grupo("", "", "", 0, 0);
+      grAtivo = 0; grCod[0] = grFase[0] = grVenc[0] = '\0'; grMembros = grProntos = -1;
+    }
+    if (resAtivo) {
+      companion_definir_resenha("", 0, 0, "");
+      resAtivo = 0; resImdb[0] = resLb[0] = '\0'; resNota = resSpoiler = -1;
+    }
+    if (diaInit && diaTotal != 0) {
+      companion_definir_diario(0);
+      diaTotal = 0;
+    }
+    compResCmdImdb[0] = '\0';
+    compResCmdNota10 = compResCmdSpoiler = 0;
+    compDiaCmdTotal = 0;
+    return;
+  }
+
+  /* Grupo */
+  {
+    const GrupoMotor *gm = grupo_motor();
+    if (grupoui_aberta() && gm && gm->codigo[0]) {
+      const char *fase = grupoFaseStr(gm->fase);
+      const char *venc = (gm->fase == GR_MATCH && gm->vencedorIdx >= 0 && gm->vencedorIdx < gm->nPilha)
+                         ? gm->pilha[gm->vencedorIdx].titulo : "";
+      int i, prontos = 0;
+      for (i = 0; i < gm->nMembros; i++) if (gm->membros[i].pronto) prontos++;
+      if (!grAtivo || strcmp(grCod, gm->codigo) != 0 || strcmp(grFase, fase) != 0 ||
+          strcmp(grVenc, venc) != 0 || grMembros != gm->nMembros || grProntos != prontos) {
+        companion_definir_grupo(gm->codigo, fase, venc, gm->nMembros, prontos);
+        grAtivo = 1;
+        snprintf(grCod, sizeof grCod, "%s", gm->codigo);
+        snprintf(grFase, sizeof grFase, "%s", fase);
+        snprintf(grVenc, sizeof grVenc, "%s", venc);
+        grMembros = gm->nMembros;
+        grProntos = prontos;
+      }
+    } else if (grAtivo) {
+      companion_definir_grupo("", "", "", 0, 0);
+      grAtivo = 0; grCod[0] = grFase[0] = grVenc[0] = '\0'; grMembros = grProntos = -1;
+    }
+  }
+
+  /* Resenha no detalhe / player */
+  {
+    const char *curImdb = "";
+    const CatItem *ci = NULL;
+    if (player_aberto() && !juntosui_cobre_tela()) ci = cat_item(player_indice());
+    else if (detail_aberto()) ci = cat_item(detail_indice());
+    if (ci && ci->imdb[0]) curImdb = ci->imdb;
+    if (curImdb[0]) {
+      int nota10 = reacao_nota(curImdb);
+      int spoiler = strcmp(curImdb, compResCmdImdb) == 0 ? compResCmdSpoiler : 0;
+      char lb[COMP_URL_MAX] = {0};
+      if (!nota10) {
+        DiarioTitulo dt;
+        if (diario_titulo(0, curImdb, &dt)) nota10 = dt.nota10;
+      }
+      if (!nota10 && strcmp(curImdb, compResCmdImdb) == 0) nota10 = compResCmdNota10;
+      companion_resenha_link_lb(curImdb, lb, sizeof lb);
+      if (!resAtivo || strcmp(resImdb, curImdb) != 0 || resNota != nota10 ||
+          resSpoiler != spoiler || strcmp(resLb, lb) != 0) {
+        companion_definir_resenha(curImdb, nota10, spoiler, lb);
+        resAtivo = 1;
+        snprintf(resImdb, sizeof resImdb, "%s", curImdb);
+        resNota = nota10;
+        resSpoiler = spoiler;
+        snprintf(resLb, sizeof resLb, "%s", lb);
+      }
+    } else if (resAtivo) {
+      companion_definir_resenha("", 0, 0, "");
+      resAtivo = 0; resImdb[0] = resLb[0] = '\0'; resNota = resSpoiler = -1;
+    }
+  }
+
+  /* Diario */
+  {
+    unsigned g = diario_geracao(0);
+    if (!diaInit || g != diaGen) {
+      int tot = diario_n_titulos(0);
+      if (compDiaCmdTotal > 0 && tot >= compDiaCmdTotal) compDiaCmdTotal = 0;
+      if (compDiaCmdTotal > tot) tot = compDiaCmdTotal;
+      if (!diaInit || tot != diaTotal) {
+        companion_definir_diario(tot);
+        diaTotal = tot;
+      }
+      diaGen = g;
+      diaInit = 1;
+    } else if (compDiaCmdTotal > diaTotal) {
+      companion_definir_diario(compDiaCmdTotal);
+      diaTotal = compDiaCmdTotal;
+    }
+  }
+}
+
+static void companionPasso(float dt, Uint32 agora) {
+  if (compRestritoAtual()) {
+    if (companionui_aberta()) companionui_fechar();
+    if (grupoui_aberta()) grupoui_fechar();
+  }
+
+  companion_atualizar(agora);
+  companionui_atualizar(dt, agora);
+  companionSincronizarContexto();
+  companionPublicarEstado();
+  compPassoSala(agora);
+
+  if (!compRestritoAtual()) {
+    CompConfirmacao conf;
+    CompCmd cmd;
+    if (!companionui_aberta() && !central_aberta() && !registro_aberto() &&
+        companion_pegar_confirmacao(&conf)) {
+      companionui_abrir_confirmacao(&conf);
+    }
+    while (companion_pegar_cmd(&cmd))
+      companionExecutarCmd(&cmd, agora);
+  }
+
+  if (!companionui_aberta()) {
+    char av[COMP_AVISO_MAX];
+    while (companion_pegar_aviso(av, sizeof av)) {
+      if (sessao_logada() && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
+        if (player_aberto() && !juntosui_cobre_tela())
+          player_toast_ex(av, 3000u, "aj_smartphone", 0);
+        else
+          ilha_avisar("companion", ILHA_INFO, "aj_smartphone", av, 3000u, 0);
+      }
+    }
+  }
+}
+
+// O ROTEADOR DA PAGINA DO TITULO: os pedidos que detail.c deixa (reproduzir,
+// do inicio com alvo travado, fontes, marcar, assistido...) viram player,
+// folha de fontes e escritas aqui. E o bloco de app_atualizar, sem mudanca;
+// separado para as capturas do Fluxo 02 chamarem o roteador real.
+static void rotearDetalhe(void) {
+  // Start over: a sessao fechada (ou abandonada antes de tocar) leva a intencao.
+  if (inicioSessao.ativo && !player_aberto() && !player_mini_ativo()) inicioSessaoSoltar("[sessao fechada]");
+  // Botoes do detalhe: quem sabe que existe player e biblioteca e o roteador,
+  // nao a tela de detalhe.
+  if (detail_aberto()) {
+    // Reproduzir sem escolher = modo automatico: a regra do stream_automatico
+    // (MP4 4K Dolby Vision primeiro, senao o primeiro da lista) decide sozinha.
+    // Sem lista, o player abre sem video em vez de nao abrir — a tela dizendo
+    // que nao ha fonte e melhor que um botao que parece nao responder.
+    // Ao abrir um titulo, perguntar as fontes JA — a busca leva segundos e
+    // esperar o usuario apertar Reproduzir para so entao comecar faria a
+    // primeira reproducao parecer travada.
+    // O gatilho e o ID, nao o indice do titulo. Com o indice, mudar de EPISODIO
+    // nao repetia a busca e a lista continuava a do episodio anterior — meia
+    // correcao seria pior que nenhuma, porque a tela mostraria fontes de um
+    // episodio com o nome de outro.
+    // E DE NOVO QUANDO A LISTA DE ADDONS MUDA. Medido na C9 (20/09/2026): o
+    // titulo aberto 3 s depois do arranque consultava os 4 addons do pacote
+    // ("total 0"), a lista da conta chegava aos 5 s com 12, e ninguem repetia
+    // a consulta — a folha de fontes ficava vazia ate trocar de titulo.
+    { static char ultimoAlvo[64] = "";
+      static unsigned ultimaVersao = 0;
+      int i = detail_indice();
+      const CatItem *ci = cat_item(i);
+      char alvo[64];
+      int esperaFoco = 0;
+      idDoAlvo(ci, alvo, sizeof alvo);
+      // ANDAR PELOS EPISODIOS NAO E PEDIR FONTES (PR #567): trocar so o
+      // episodio do mesmo titulo espera o foco parar 1,2 s nele; titulo novo,
+      // folha de Fontes aberta ou lista de addons mudada buscam na hora.
+      { static char pendAlvo[64];
+        static Uint32 pendDesde;
+        char b1[24], b2[24];
+        fontepref_id_base(alvo, b1, sizeof b1);
+        fontepref_id_base(ultimoAlvo, b2, sizeof b2);
+        if (ultimoAlvo[0] && strcmp(alvo, ultimoAlvo) && !strcmp(b1, b2) && !stream_folha_aberta()) {
+          if (strcmp(pendAlvo, alvo)) { snprintf(pendAlvo, sizeof pendAlvo, "%s", alvo); pendDesde = SDL_GetTicks(); }
+          esperaFoco = SDL_GetTicks() - pendDesde < 1200u;
+        } }
+      if (
+#ifdef NV_DESKTOP_UI
+          !uiPreview &&
+#endif
+          detail_ciclo() && !cwEspera && !player_visivel() && aguardandoFonte != 2 && ci && ci->imdb[0] && !esperaFoco &&
+          (strcmp(alvo, ultimoAlvo) || (detail_aberto() && ultimaVersao != addons_versao()))) {
+        if (!strcmp(alvo, ultimoAlvo)) printf("[addons] lista mudou: refazendo a busca de fontes de %s\n", alvo);
+        snprintf(ultimoAlvo, sizeof ultimoAlvo, "%s", alvo);
+        ultimaVersao = addons_versao();
+        // A FICHA (meta) SAI ANTES DAS FONTES (R2): a pagina espera a ficha, nao
+        // a lista de streams; o pedido de fontes segue logo depois, em paralelo.
+        // Episodios do titulo aberto, na temporada onde o dono parou. Sai da
+        // rede na hora: guardar a lista de episodios de 40 titulos no pacote
+        // envelhecia a cada temporada nova.
+        // No FILME o mesmo fio busca o /meta/movie quando o catalogo ainda nao
+        // tem elenco: e de la que saem atores, direcao e generos da pagina.
+        // Tipo incerto ("anime" do AIOMetadata) tambem: e o /meta que diz se
+        // e serie, mesmo quando o catalogo ja trouxe elenco.
+        if (!strcmp(ci->tipo, "series") || strcmp(ci->tipo, "movie") ||
+            ci->nElenco == 0 || desc_elenco_precisa_pessoas(ci)) desc_episodios(i, 0);
+        { stream_definir_alvo(alvo); servidores_dica(alvo, ci->titulo, srvidx_ano_de(ci->meta)); origemFontes(ci); addons_buscar(alvo, ci->tipo); }
+        aquecerAoAbrirTitulo();
+        // Legendas do OpenSubtitles junto: sao dezenas por titulo e a busca
+        // leva segundos. Pedir so quando o dono abre a folha de faixas faria
+        // ele esperar de olho numa lista vazia.
+        addons_buscar_legendas(alvo, ci->tipo);
+      } }
+    aquecerQuandoChegarem();
+    prepararAoAbrir();
+    // "Assistir do comeco" (issue #46) segue o MESMO caminho do primario; a
+    // unica diferenca e a trava de retomada, armada depois de o episodio ficar
+    // definitivo — player_do_inicio sobrevive as re-chamadas tardias de
+    // player_definir_episodio.
+    int doInicio = detail_pediu_do_inicio();
+    int pedidoUsuario = detail_pedido_usuario_pendente();
+    int querTocar = detail_pediu_reproduzir() || doInicio;
+    if (pedidoUsuario) {
+      // Pedido da propria ficha (Reproduzir/do inicio): uma folha de espera
+      // dispensada nao deixa resquicio — o episodio gravado em cwTocar* (ou o
+      // da cena ja segurada) nao pode reativar a trava por cima do episodio
+      // que a pessoa acabou de escolher. "Assistir mesmo assim" volta por
+      // detail_pedir_reproduzir (externo) e mantem o alvo da folha.
+      cwEspera = 0; cwTocarT = cwTocarE = 0; cwRewatch = -1;
+      cwEsperaDesde = 0; memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
+      if (travaSegurouAlvo) cenaPainelLimpar();
+      travaSegurouAlvo = 0;
+    }
+    if (farolPendExec) {
+      unsigned cicloAtual = detail_ciclo();
+      if (doInicio || pedidoUsuario) {
+        cwEspera = 0; cwTocarT = cwTocarE = 0; cwRewatch = -1;
+        cwEsperaDesde = 0; memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
+        farolPendLimpar();
+      } else if (!cicloAtual || cicloAtual != farolPendCiclo) {
+        farolPendCancelar();
+      } else if (querTocar) {
+        if (!farolPendPediu) {
+          farolPendCancelar();
+        } else if (!farolPendValido()) {
+          querTocar = 0;
+          cwTocarT = cwTocarE = 0;
+          cwRewatch = -1;
+          farolPendLimpar();
+        } else if (farolPendE > 0) {
+          cwTocarT = farolPendT;
+          cwTocarE = farolPendE;
+        }
+      } else if (!cwEspera) {
+        cwTocarT = cwTocarE = 0;
+        cwRewatch = -1;
+        farolPendLimpar();
+      }
+    }
+    // ALVO TRAVADO DA CONFIRMACAO (Start over / Resume do hero [spec]): o
+    // episodio que a pessoa viu na pergunta vale sobre o slot do Continuar
+    // assistindo e a cena do painel; se a pagina trocou de ciclo ou de titulo
+    // entre o pedido e aqui, o pedido cai (nada toca o titulo errado).
+    // A TRAVA DE SERIE pode segurar esse pedido (abaixo): o alvo e a intencao
+    // (recomecar ou retomar) ficam em `confPend` ate "Assistir mesmo assim",
+    // que volta como um pedido comum (detail_pedir_reproduzir) — sem eles a
+    // liberacao retomaria do ponto salvo e recalcularia o episodio.
+    int confAplicado = 0;
+    { char aImdb[64], aTipo[16] = "";
+      int aT = 0, aE = 0;
+      unsigned aCiclo = 0;
+      const CatItem *ciA = cat_item(detail_indice());
+      char lImdb[64];
+      int lT = 0, lE = 0;
+      unsigned lCiclo = 0;
+      int lib = travaui_pediu_liberacao(lImdb, sizeof lImdb, &lT, &lE, &lCiclo);
+      if (confPend.ativo && (!ciA || strcmp(ciA->imdb, confPend.imdb) || confPend.ciclo != detail_ciclo() ||
+                             pedidoUsuario))
+        confPend.ativo = 0;   // outra pagina, outro titulo ou outro pedido da pessoa
+      // A espera fechou SEM liberar (Voltar): a intencao morre com ela.
+      if (confPend.ativo && !lib && !travaui_aberta()) confPend.ativo = 0;
+      if (detail_pediu_alvo_travado_obra(aImdb, sizeof aImdb, aTipo, sizeof aTipo, &aT, &aE, &aCiclo) && querTocar) {
+        // A OBRA DO PEDIDO (id + TIPO + ciclo + T/E) ATE A ACAO: republicado o
+        // catalogo entre o OK e aqui, o slot da pagina pode ter o filme
+        // homonimo. A pagina e ancorada na obra realocada; sem ela, cai.
+        if (!aCiclo || aCiclo != detail_ciclo() || detail_ancorar_obra(aImdb, aTipo) < 0) {
+          printf("[detail] pedido da confirmacao descartado: a pagina mudou ou a obra %s/%s nao esta mais aqui\n",
+                 aImdb, aTipo);
+          fflush(stdout);
+          querTocar = 0; doInicio = 0;
+        } else {
+          confAplicado = 1;
+          snprintf(confPend.imdb, sizeof confPend.imdb, "%s", aImdb);
+          snprintf(confPend.tipo, sizeof confPend.tipo, "%s", aTipo);
+          confPend.t = aT; confPend.e = aE; confPend.ciclo = aCiclo; confPend.doInicio = doInicio;
+          if (aE > 0) { cwTocarT = aT; cwTocarE = aE; cwRewatch = -1; cenaPainelLimpar(); }
+        }
+      } else if (confPend.ativo && querTocar && lib && !strcmp(lImdb, confPend.imdb) && lT == confPend.t &&
+                 lE == confPend.e && lCiclo == confPend.ciclo && detail_ancorar_obra(confPend.imdb, confPend.tipo) < 0) {
+        printf("[detail] liberacao da confirmacao descartada: a obra %s/%s nao esta mais aqui\n", confPend.imdb,
+               confPend.tipo);
+        fflush(stdout);
+        querTocar = 0; doInicio = 0; confPend.ativo = 0;
+      } else if (confPend.ativo && querTocar && lib && !strcmp(lImdb, confPend.imdb) && lT == confPend.t &&
+                 lE == confPend.e && lCiclo == confPend.ciclo) {
+        // A liberacao DESTA espera: o pedido externo herda o alvo e a intencao.
+        confAplicado = 1;
+        doInicio = confPend.doInicio;
+        if (confPend.e > 0) { cwTocarT = confPend.t; cwTocarE = confPend.e; cwRewatch = -1; cenaPainelLimpar(); }
+        printf("[detail] confirmacao liberada pela trava: %s T%dE%d %s\n", confPend.imdb, confPend.t,
+               confPend.e, doInicio ? "do inicio" : "retomar");
+        fflush(stdout);
+        confPend.ativo = 0;
+      }
+    }
+    { int libIdx = -1, libT = 0, libE = 0;
+      if (querTocar && travaui_ultimo_liberado(&libIdx, &libT, &libE)) {
+        if (libIdx >= 0 && libIdx != detail_indice()) abrirPorIndice(libIdx);
+        if (libT > 0 && libE > 0) { cwTocarT = libT; cwTocarE = libE; }
+      } }
+    const JsMotor *salaJ = juntos_motor();
+    const CatItem *tituloJ = cat_item(detail_indice());
+    if (querTocar && juntos_no_player() && tituloJ) {
+      char alvoJ[64];
+      int tJ = 0, eJ = 0;
+      if (cwTocarT >= 0 && cwTocarE > 0) {
+        tJ = cwTocarT; eJ = cwTocarE;
+        cat_id_stream(detail_indice(), tJ, eJ, alvoJ, sizeof alvoJ);
+        cwTocarT = cwTocarE = 0;
+      } else {
+        detail_ep_foco(&tJ, &eJ);
+        idDoAlvo(tituloJ, alvoJ, sizeof alvoJ);
+      }
+      if (salaJ && salaJ->temSala && strcmp(salaJ->sala.ep, alvoJ))
+        juntos_escolher_titulo(tituloJ->imdb, tJ, eJ, tituloJ->titulo, tituloJ->poster);
+      juntosui_sala_abriu();
+      querTocar = 0;
+    }
+    // TRAVA DE SERIE: o episodio alvo alem do limite (quem esta a frente
+    // espera) nao toca: abre a folha de espera, que tem "Assistir mesmo assim".
+    if (querTocar && aguardandoFonte != 2) {
+      int travaT = 0, travaE = 0, bloqueado = 0;
+      const CatItem *ciTrava = cat_item(detail_indice());
+      if (cwTocarT > 0 && cwTocarE > 0) {
+        travaT = cwTocarT; travaE = cwTocarE;
+        bloqueado = travaui_abrir_espera_ep(detail_indice(), travaT, travaE);
+      } else if (cenaPainelParaFicha(ciTrava, &travaT, &travaE) && travaE > 0) {
+        bloqueado = travaui_segurar_detalhe_em(travaT, travaE);
+      } else {
+        bloqueado = travaui_segurar_detalhe();
+      }
+      if (bloqueado) {
+        cwTocarT = cwTocarE = 0;
+        querTocar = 0; travaSegurouAlvo = travaE > 0;
+        if (confAplicado) confPend.ativo = 1;   // a confirmacao espera a liberacao
+      }
+    }
+    // PERFIL INFANTIL (perfilinfantil.h): so classificacao livre ou ate 10 anos.
+    if (querTocar && !perfilPermiteReproduzir(detail_indice())) querTocar = 0;
+    if (querTocar && aguardandoFonte != 2) {
+      if (farolPendExec && !doInicio) { cwEspera = 0; farolPendLimpar(); }
+      marco("abrir: reproduzir pedido");
+      // A tela abre JA, no estado "abrindo fonte", e a escolha acontece depois.
+      // Escolher antes deixaria o botao sem resposta por segundos, e escolher
+      // sem verificar entregava o video de aviso do debrid — que toca normal e
+      // por isso passa por sucesso.
+      const CatItem *ci = cat_item(detail_indice());
+      limparFonteVOD();
+      char alvoPreparo[64], basePreparo[24];
+      int idxPreparado = -1;
+      idDoAlvo(ci, alvoPreparo, sizeof alvoPreparo);
+      if (ci && cwTocarT >= 0 && cwTocarE > 0)
+        cat_id_stream(detail_indice(), cwTocarT, cwTocarE, alvoPreparo, sizeof alvoPreparo);
+      else if (ci) {
+        int cenaT = 0, cenaE = 0;
+        if (cenaPainelParaFicha(ci, &cenaT, &cenaE))
+          cat_id_stream(detail_indice(), cenaT, cenaE, alvoPreparo, sizeof alvoPreparo);
+      }
+      idBaseDoTitulo(basePreparo, sizeof basePreparo);
+      int lembradaPreparo = basePreparo[0] ? fontepref_escolher(basePreparo) : -1;
+#ifdef NV_ANDROID
+      if (doInicio && preparo.token) {
+        player_precarregar_cancelar(preparo.token); preparo.token = 0;
+      }
+#endif
+      int usouPreparo = !ajustes_fonte_manual() &&
+                       preparoUsar(alvoPreparo, lembradaPreparo, &idxPreparado);
+      // Armado antes da abertura: o proximo quadro nao cancela o worker
+      // quando a pagina do titulo cede lugar ao player.
+      if (!usouPreparo && preparoEmCurso(alvoPreparo, lembradaPreparo)) {
+        preparoEspera = 1; preparoLembradaPlay = lembradaPreparo;
+      }
+      diagnostico_cancelar_vazao();
+      int abrindoPassivo = mnArmado && SDL_GetTicks() - mnArmadoEm <= 5000;
+      if (abrindoPassivo) player_passivo_armar();
+      player_abrir(detail_indice(), NULL);
+      episodioDoDetalhe();
+      // CW direto (issue #93): o episodio que o card anunciava vale sobre o
+      // que episodioAlvo resolveu — ele e a unica copia fiel do "T/E do card"
+      // quando a lista de episodios ainda esta a caminho.
+      if (cwTocarT >= 0 && cwTocarE > 0) {
+        player_definir_episodio(cwTocarT, cwTocarE);
+        cwTocarT = cwTocarE = 0;
+      }
+      // Cena do painel: so aplica no Play desta mesma pagina deste titulo.
+      if (cenaPainelE > 0) {
+        int cenaT = 0, cenaE = 0;
+        if (cenaPainelParaFicha(ci, &cenaT, &cenaE))
+          player_definir_episodio(cenaT, cenaE);
+        cenaPainelLimpar();
+      }
+      if (cwRewatch >= 0) { player_rewatch(cwRewatch); cwRewatch=-1; }
+      if (doInicio) {
+        int sT = 0, sE = 0;
+        player_recomecar(); cenas_armar(NULL, 0, 0, 0, 0);
+        player_episodio_atual(&sT, &sE);
+        inicioSessaoArmar(ci, sT, sE);
+      } else {
+        inicioSessaoSoltar("[outro pedido]");   // outro pedido: outra intencao
+        if (!abrindoPassivo) cenas_aplicar_ao_abrir();
+      }
+      mnAoAbrirPlayer(abrindoPassivo);
+      // O episodio so fica definitivo DEPOIS de abrir o player. Refaça sempre
+      // o pedido de legenda nesse ponto; a busca de prefetch pode ter comecado
+      // no episodio anteriormente focado e o worker agora troca para o pedido
+      // mais recente sem publicar resultados velhos.
+      if (ci && ci->imdb[0]) {
+        char alvoLeg[64]; alvoPlayer(alvoLeg, sizeof alvoLeg);
+        addons_buscar_legendas(alvoLeg, ci->tipo);
+      }
+      // A busca de fontes sai SEMPRE (renovarListaDoPlayer): com a fonte
+      // guardada ela corre em segundo plano e so serve a folha e ao recuo.
+      char alvoDefinitivo[64]; alvoPlayer(alvoDefinitivo, sizeof alvoDefinitivo);
+      // O ARQUIVO GUARDADO VENCE O PREPARO: um especial/OVA (ou uma parte)
+      // aberto pela lista volta no MESMO arquivo, nao na fonte que a pagina
+      // preparou para o titulo (log da TV, 23/10: o Play do especial abriu a
+      // fonte lembrada do episodio, um arquivo de 4 min).
+      { PartesPonto ptG;
+        if (!doInicio && partes_disponivel() && debrid_tb_disponivel() > 0 &&
+            partes_ponto_pegar(alvoDefinitivo, sessao_usuario(), perfis_ativo(), &ptG)) {
+          if (usouPreparo) { limparFonteVOD(); usouPreparo = 0; }
+          if (preparoEspera) {
+            printf("[partes] Play: the saved file wins over the prepared source\n");
+            fflush(stdout);
+          }
+          preparoEspera = 0;
+        } }
+      if (usouPreparo && !strcmp(alvoDefinitivo, alvoPreparo)) {
+        fontePedidoGeracao = novaGeracaoFonte();
+        limparFontePendente();
+        fonteEscolhida = idxPreparado; aguardandoFonte = 2;
+        if (idxPreparado == -2 && fonteFalha &&
+            pedirFonteJob(FJOB_FALHA, fontePedidoGeracao, NULL, 0) < 0) fonteEscolhida = -1;
+      } else {
+        if (usouPreparo) limparFonteVOD();
+        renovarListaDoPlayer();
+        if (tocarParteGuardada() || tocarFonteGuardada()) { preparoEspera = 0; }
+        else aguardandoFonte = 1;
+      }
+    } else if (farolPendExec && !doInicio && (querTocar || !cwEspera)) {
+      cwTocarT = cwTocarE = 0;
+      cwRewatch = -1;
+      farolPendLimpar();
+    }
+    if (detail_pediu_marcar()) {
+      // Alterna no Trakt E no espelho local. O estado de partida vem de
+      // ci->naLista, que a descoberta preencheu com a watchlist de verdade;
+      // sem ele o botao adicionava de novo um titulo que ja estava la.
+      int i = detail_indice();
+      const CatItem *c = cat_item(i);
+      // A INTENCAO E CAPTURADA ANTES DE QUALQUER ESCRITA, e as tres escritas
+      // usam o MESMO valor. Antes cada linha relia `c->naLista`, e a segunda
+      // ja lia o campo que a primeira tinha mudado — o "+" mandava ao Trakt o
+      // oposto do que gravava no espelho local sempre que a ordem mudasse. E a
+      // mesma disciplina que ctxmenu.c ja aplica (e que o teste de contrato
+      // cobra la).
+      int entrar = c ? !biblioteca_na_lista(i) : 0;
+      // Primeira vez: a ilha pergunta onde o + salva e grava DEPOIS (ilhasalvar.c).
+      if (c && ilhasalvar_perguntar(c, entrar)) c = NULL;
+      // LOCAL SEMPRE, e primeiro. E o unico destino que sobrevive ao
+      // fechamento do app sem depender de conta nenhuma; ver salvos.h. Sem
+      // isto, quem nao tem Trakt vinculado apertava "+" e nao guardava nada.
+      if (c) salvos_definir(c, entrar);
+      if (c) atividade_salvo(c, entrar);   // ev=salvo para o Social (atividade.h)
+      // O provedor remoto passa pela fila duravel da ilha: ela serializa a
+      // escrita com as retomadas, guarda a intencao final e assina a conta.
+      if (c) ilhasalvar_remoto_fila(c, entrar);
+      if (c) cat_definir_na_lista(i, entrar);
+      // Marca de Origem do servico que recebeu o pedido, para o filtro da
+      // Biblioteca ja mostrar o titulo sem esperar o proximo ciclo.
+      if (c && entrar && c->imdb[0]) {
+        if (ajustes_salvos_no_trakt() && trakt_ativo()) cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_TRAKT);
+        if (ajustes_salvos_no_simkl() && simkl_ativo()) cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_SIMKL);
+      }
+      biblioteca_alternar_lista(i);
+      if (c) ilhasalvar_aviso(c, entrar);   // o voo da capa e o "Salvo em ..." na ilha
+    }
+    if (detail_pediu_fontes()) {
+      // Sources comum da pagina: outra entrada, nao a do Start over.
+      inicioSessaoSoltar("[Sources da pagina]");
+      // A lembrada e localizada ANTES de abrir, para a folha ja desenhar a
+      // marca no primeiro quadro. E so uma varredura da lista em memoria.
+      char base[24];
+      int epT, epE;
+      // O pedido pode trazer um episodio travado (toque no card com
+      // "Escolher a fonte ao reproduzir", ou "Fontes deste episodio" no
+      // menu, #513): a folha rouba o foco e detail_ep_foco passa a responder
+      // pelo episodio EM ANDAMENTO. O episodio travado vai por folhaTocarT/E,
+      // NAO por cwTocar: esse e o slot do Continuar assistindo e os ramos de
+      // cima (card, ilha, agenda) o reescrevem no quadro seguinte, com a
+      // folha ainda aberta (#513). Sem trava (folha do titulo) zera, senao
+      // um "Assistir T2E5" da agenda colaria no pedido.
+      int temEp = detail_pediu_fontes_ep(&epT, &epE);
+      gravarFolhaTocar(epT, epE, temEp);
+      // Do not expose the previous episode's list during the focus debounce.
+      if (temEp) {
+        const CatItem *ci = cat_item(detail_indice());
+        char alvo[64];
+        cat_id_stream(detail_indice(), epT, epE, alvo, sizeof alvo);
+        if (ci && alvo[0] && !stream_lista_do_alvo(alvo)) {
+          stream_invalidar("episode selected for sources");
+          stream_definir_alvo(alvo);
+          addons_buscar(alvo, ci->tipo);
+        }
+      }
+      idBaseDoTitulo(base, sizeof base);
+      stream_preferir(base[0] ? fontepref_escolher_manual(base) : -1);
+      nomeParaFolha(); stream_folha_abrir();
+      stream_folha_servidor(detail_fonte_servidor());
+    }
+  }
+}
+#ifdef NV_SHOT_HOOKS
+void app_shot_rotear_detalhe(void) { rotearDetalhe(); }
+void app_shot_abrir_amigo(const char *pessoaId) {
+  amigoperfil_abrir(pessoaId);
+  trocarTela(TELA_SOCIAL);
+}
+#endif
+
 void app_atualizar(float dt, Uint32 agora) {
   static int tbPlayU, tbPlayItem, tbPlayArq;
   static const char *tbPlayTit;
@@ -6766,6 +8950,8 @@ void app_atualizar(float dt, Uint32 agora) {
 #endif
   if(tela!=TELA_LOGIN && tela!=TELA_ESCOLHA_PERFIL && perfil_regra_tempo(dt)) {
     if(player_aberto() || player_mini_ativo()) { player_sair();player_encerrar();video_parar(); }
+    companionui_fechar();
+    grupoui_fechar();
     player_descartar_retido();fontevolta_esquecer("parental time limit");
     invalidarPerfil();tela=TELA_ESCOLHA_PERFIL;perfilAntes=perfis_ativo();perfilsel_iniciar();
     glem_aviso_curto(i18n("Tempo de tela esgotado para este perfil."));
@@ -6796,8 +8982,43 @@ void app_atualizar(float dt, Uint32 agora) {
   // Pausa entre quadros medida uma vez, antes de qualquer tela perguntar se o
   // OK segurado venceu (segurar.h, #387).
   segurar_quadro(agora);
+  central_segurar_cor_sense(ajustes_segurar_ilha() == 0);
   central_atualizar(dt, agora);
+  senseui_atualizar(dt, agora);
+  if (senseui_pediu_central()) central_abrir();
+  {
+    char simdb[64] = "";
+    int sCatIdx = -1, sEpT = 0, sEpE = 0;
+    if (senseui_pediu_titulo_ep(simdb, sizeof simdb, &sCatIdx, &sEpT, &sEpE) &&
+        (simdb[0] || sCatIdx >= 0)) {
+      if (sCatIdx >= 0) abrirPorIndice(sCatIdx);
+      else app_abrir_titulo(simdb);
+      if (sEpE > 0) detail_selecionar_episodio(sEpT, sEpE);
+    }
+  }
+  {
+    int sComp[3], sNc = senseui_pediu_comparar(sComp, 3);
+    if (sNc >= 2) farolcompara_abrir_titulos(sComp, sNc, NULL, 0);
+  }
+  {
+    char sTela[48] = "";
+    if (senseui_pediu_tela(sTela, sizeof sTela)) {
+      if (!strcmp(sTela, "diagnostico")) resolver_abrir_diagnostico();
+      else if (!strcmp(sTela, "central")) central_abrir();
+      else if (!strcmp(sTela, "ajustes")) {
+        if (tela == TELA_AJUSTES) ajustes_iniciar();
+        else { trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
+      } else if (!strcmp(sTela, "explorar")) {
+        trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
+      } else if (!strcmp(sTela, "agenda")) {
+        trocarTela(TELA_AGENDA); menu_definir_destino(MENU_AGENDA);
+      } else if (!strcmp(sTela, "biblioteca")) {
+        trocarTela(TELA_BIBLIOTECA); menu_definir_destino(MENU_BIBLIOTECA);
+      }
+    }
+  }
   estatvivo_atualizar(agora);
+  companionPasso(dt, agora);
   // OK na vitrine da tela de descanso (descanso.h): abre o titulo, so com a
   // Home na frente. Em outra tela o OK so acordou.
   { int k = descanso_pedido_abrir();
@@ -6859,6 +9080,8 @@ void app_atualizar(float dt, Uint32 agora) {
     // instante em que o servidor respondeu. Assim a home nunca abre com uma
     // sessao pela metade.
     if (login_concluido()) {
+      loginRetornoTela = -1;
+      login_permitir_voltar(0);
       // Logo apos entrar, o primeiro ciclo de sync: e ele que descobre quantos
       // perfis a conta tem, e sem isso a tela de escolha nao teria o que
       // mostrar.
@@ -6991,7 +9214,9 @@ void app_atualizar(float dt, Uint32 agora) {
 
   // O fundo das listras (login e escolha de perfil) sai da memoria quando a
   // pessoa passa das duas telas. Sem textura carregada, e um teste e nada mais.
-  login_soltar();
+  // O Comecar usa os mesmos veus (login_fundo_spec_desenhar): soltam quando ele
+  // termina de esmaecer, uma vez, e nao a cada quadro com ele na tela.
+  if (!comecar_visivel()) login_soltar();
 
   // Um ciclo por vez, e so quando a conta existe. O passo e barato: sem fio
   // terminado ele nao faz nada.
@@ -7258,26 +9483,57 @@ void app_atualizar(float dt, Uint32 agora) {
   trocaDeTituloSeSolicitada();
   marcarAssistidoSeSolicitado();
   if (atomic_load_explicit(&perfilCarga, memory_order_acquire) == 2) {
-    PerfilDados snapshot; int sucesso;
-    pthread_mutex_lock(&perfilTrava); snapshot=perfilPendente; sucesso=perfilSucesso;
+    PerfilDados snapshot; int sucesso, semAtiv; unsigned t9;
+    pthread_mutex_lock(&perfilTrava);
+    snapshot=perfilPendente; sucesso=perfilSucesso; semAtiv=perfilSemAtiv; t9=perfilPendenteT9;
     if (perfilSimklCredencial && perfilSimklCredencial != simklauth_credencial_copiar(NULL,0)) sucesso=0;
     pthread_mutex_unlock(&perfilTrava);
-    if (sucesso) perfil_definir_dados(&snapshot);
-    else if (!trakt_ativo() && !simkl_ativo())
-      perfil_definir_estado(PERFIL_ESTADO_DESCONECTADO,
-                            "Seu Diário ainda está vazio.");
-    else perfil_definir_estado(PERFIL_ESTADO_INDISPONIVEL,
-                               "Perfil indisponível. O último resumo continua seguro, se houver.");
+    if (sucesso) perfil_definir_dados_geracao(&snapshot, t9);
+    else if (semAtiv) perfil_definir_estado_geracao(PERFIL_ESTADO_SEM_ATIVIDADE, "", t9);
+    else if (!sessao_logada() && !trakt_ativo() && !simkl_ativo())
+      perfil_definir_estado_geracao(PERFIL_ESTADO_DESCONECTADO,
+                                    "Seu Diário ainda está vazio.", t9);
+    else perfil_definir_estado_geracao(PERFIL_ESTADO_INDISPONIVEL,
+                                       "Perfil indisponível. O último resumo continua seguro, se houver.", t9);
     atomic_store_explicit(&perfilCarga, 0, memory_order_release);
   }
   if (tela == TELA_PERFIL && perfil_pediu_atualizar()) pedirPerfil();
-  if (tela == TELA_PERFIL && perfil_pediu_conquistas()) conquistas_abrir();
+  if (tela == TELA_PERFIL && perfil_pediu_conquistas()) {
+    ponteiro_ocultar();
+    cqd_sincronizar_servidor();
+    conquistas_abrir();
+  }
   { char chave[96];
     if (trilhas_pediu_conquistas(chave, sizeof chave)) {
       emblemaDaTrilha = 1;
+      ponteiro_ocultar();
+      cqd_sincronizar_servidor();
       conquistas_abrir_emblema(chave);
     } }
   if (!conquistas_aberto() || trilhas_aberta()) emblemaDaTrilha = 0;
+  { char si[24]; CacaFilme cf;
+    if (!player_visivel() && conquistas_pediu_titulo(si, sizeof si, &cf) && (si[0] || cf.tmdb > 0)) {
+      int indice = si[0] ? cat_indice_por_imdb(si) : -1;
+      const CatItem *c = indice >= 0 ? cat_item(indice) : NULL;
+      emblemaDaTrilha = 0;
+      if (indice >= 0 && podeAbrirPorIndice(c)) {
+        if (detail_aberto()) detail_volta_notar(indice);
+        abrirItemPorIndice(indice, c);
+      } else {
+        CatItem seed = {0}; char ano[12] = "";
+        if (si[0]) snprintf(seed.imdb, sizeof seed.imdb, "%s", si);
+        if (cf.poster[0]) snprintf(seed.poster, sizeof seed.poster, "%s", cf.poster);
+        if (si[0]) arte_metahub_preencher(&seed);
+        if (cf.data > 0) snprintf(ano, sizeof ano, "%ld", cf.data / 10000);
+        desc_pedir_titulo_semente(si, cf.tmdb, "movie", cf.titulo, ano, seed.poster);
+      }
+    } }
+  if (conquistas_pediu_busca()) {
+    conquistas_ocultar();
+    if (detail_aberto()) detail_fechar_seco();
+    trocarTela(TELA_BUSCA);
+    menu_definir_destino(MENU_BUSCAR);
+  }
   { CqPasso passo;
     if (trilhas_pediu_titulo(&passo)) {
       int indice = cat_indice_por_imdb_tipo(passo.imdb, "movie");
@@ -7317,8 +9573,13 @@ void app_atualizar(float dt, Uint32 agora) {
     diariofontes_passo();
     diarionuvem_passo();
     diariotrakt_passo();
+    diariosimkl_passo();
     if (ab && detail_assentado()) diariofontes_nome(ab);
     dormiu_passo();
+    if (tela == TELA_DIARIO && diarioui_pediu_sync()) {
+      diariotrakt_forcar();
+      diariosimkl_forcar();
+    }
     // pendencias de ficha, varredura e gravacao do gosto — o aquecimento e a
     // fila lenta so andam em momentoBom (sem player), como o caca_passo.
     farolsinal_passo(!player_aberto());
@@ -7458,21 +9719,180 @@ void app_atualizar(float dt, Uint32 agora) {
       if (spainel_aberto()) spainel_fechar();
       amigoperfil_abrir(pid); trocarTela(TELA_SOCIAL);
     }
+    if (tela == TELA_HOME && amigosfil_pediu_adicionar()) {
+      if (!celb_aberto() && !recenviar_aberto()) {
+        if (!recomenda_ativo() || (!recenviar_abrir_amigos() && !pessoas_abrir())) {
+          trocarTela(TELA_AJUSTES);
+          menu_definir_destino(MENU_AJUSTES);
+        }
+      }
+    }
     if (tela == TELA_PERFIL && perfil_pediu_caca()) {
-      cacaui_abrir(-1); trocarTela(TELA_CACA);
-      cacaDoPerfil = 1;
+      ponteiro_ocultar();
+      cqd_sincronizar_servidor();
+      conquistas_abrir_jornadas(-1);
+    }
+    if (tela == TELA_PERFIL && perfil_pediu_diario()) {
+      int pAno = 0, pMes = 0;
+      perfil_mes_selecionado(&pAno, &pMes);
+      ponteiro_ocultar();
+      if (pAno > 0 && pMes >= 1 && pMes <= 12) diarioui_abrir_mes(pAno, pMes);
+      else diarioui_abrir();
+      trocarTela(TELA_DIARIO);
+    }
+    if ((tela == TELA_PERFIL && perfil_pediu_login()) ||
+        (tela == TELA_DIARIO && diarioui_pediu_login())) {
+      loginRetornoTela = (int)tela;
+      ponteiro_ocultar();
+      tela = TELA_LOGIN;
+      login_iniciar();
+      login_permitir_voltar(1);
     }
     if (tela == TELA_CACA && cacaui_pediu_busca()) {
       trocarTela(TELA_BUSCA); menu_definir_destino(MENU_BUSCAR);
     }
     if (tela == TELA_PERFIL && perfil_pediu_amigo(pid, sizeof pid)) {
-      amigoperfil_abrir(pid); trocarTela(TELA_SOCIAL);
+      amigoperfil_abrir(pid);
+      abrirTelaFilha(TELA_SOCIAL);
       socialDoPerfil = 1;
+    }
+    if (tela == TELA_SOCIAL && amigoperfil_pediu_juntos(pid, sizeof pid)) {
+      int jt = 0, je = 0;
+      int idxCat = acharTituloAmigo(pid, 0, &jt, &je);
+      ponteiro_ocultar();
+      if (idxCat >= 0) {
+        char amigos[1][96];
+        snprintf(amigos[0], sizeof amigos[0], "%s", pid);
+        juntosui_abrir_folha_amigos(idxCat, jt, je, (const char (*)[96])amigos, 1);
+      } else if (juntos_ativo()) {
+        if (juntos_no_player()) juntosui_sala_abriu();
+        else juntos_reentrar();
+      } else {
+        juntosui_abrir_codigo();
+      }
+    }
+    if (tela == TELA_SOCIAL && amigoperfil_pediu_trava(pid, sizeof pid)) {
+      if (!travaui_disponivel()) {
+        ilha_avisar("trava:indisp", ILHA_INFO, "aj_lock",
+                    i18n(perfil_infantil_ativo()
+                           ? "Perfil infantil não usa travas de série"
+                           : "Adicione um amigo ou perfil para travar séries"),
+                    4500u, 0);
+      } else {
+        int abriu = 0, i, n = trava_n(), ativo = trava_perfil_ativo();
+        for (i = 0; i < n && !abriu; i++) {
+          const Trava *tv = trava_i(i);
+          int k, eu;
+          if (!tv) continue;
+          eu = trava_membro_do_perfil(tv, ativo);
+          if (eu < 0 || tv->m[eu].estado == TRAVA_SAIU) continue;
+          for (k = 0; k < tv->n; k++) {
+            if (tv->m[k].estado != TRAVA_SAIU && !strcmp(tv->m[k].pessoa, pid)) {
+              ponteiro_ocultar();
+              abriu = travaui_abrir_gerenciar(tv->id);
+              break;
+            }
+          }
+        }
+        if (!abriu) {
+          int jt = 0, je = 0;
+          int idxCat = acharTituloAmigo(pid, 1, &jt, &je);
+          const CatItem *ci = idxCat >= 0 ? cat_item(idxCat) : NULL;
+          if (ci) {
+            ponteiro_ocultar();
+            abriu = travaui_abrir(ci, idxCat);
+          }
+        }
+        if (!abriu) {
+          ponteiro_ocultar();
+          trocarTela(TELA_BUSCA);
+          menu_definir_destino(MENU_BUSCAR);
+          ilha_avisar("trava:sel", ILHA_INFO, "aj_lock",
+                      i18n("Busque a série que vocês querem travar"), 4500u, 0);
+        }
+      }
     } }
   // "ABRIR A AGENDA COMPLETA" da aba Agenda do painel Social.
   if (spainel_pediu_agenda()) {
     if (spainel_aberto()) spainel_fechar();
     trocarTela(TELA_AGENDA); menu_definir_destino(MENU_AGENDA);
+  }
+  if (spainel_pediu_grupo()) {
+    if (spainel_aberto()) spainel_fechar();
+    if (compRestritoAtual()) {
+      if (perfil_infantil_ativo())
+        ilha_avisar("grupo:inf", ILHA_INFO, "aj_users",
+                    i18n("Disponível apenas em perfis adultos."), 3500u, 0);
+    } else {
+      grupoui_abrir();
+    }
+  }
+  {
+    char jimdb[64], jamigos[TRAVA_MEMBROS][96];
+    int jt = 0, je = 0, jn = 0;
+    if (travaui_pediu_juntos(jimdb, sizeof jimdb, &jt, &je, jamigos, &jn) && jimdb[0]) {
+      int ref = detail_aberto() ? detail_indice() : player_aberto() ? player_indice() : -1;
+      int idxCat = cat_indice_titulo(jimdb, ref);
+      if (idxCat < 0) {
+        CatItem seed = {0};
+        int ti = -1;
+        const Trava *tv;
+        snprintf(seed.imdb, sizeof seed.imdb, "%s", jimdb);
+        snprintf(seed.tipo, sizeof seed.tipo, "series");
+        if (trava_da_serie(jimdb, trava_perfil_ativo(), &ti, 1) > 0 && (tv = trava_i(ti)) != NULL) {
+          if (tv->titulo[0]) snprintf(seed.titulo, sizeof seed.titulo, "%s", tv->titulo);
+          if (tv->poster[0]) snprintf(seed.poster, sizeof seed.poster, "%s", tv->poster);
+        }
+        arte_metahub_preencher(&seed);
+        idxCat = cat_acrescentar(&seed);
+      }
+      if (idxCat >= 0) {
+        ponteiro_ocultar();
+        juntosui_abrir_folha_amigos(idxCat, jt, je, (const char (*)[96])jamigos, jn);
+      }
+    }
+  }
+  if (travaui_pediu_nova_trava()) {
+    ponteiro_ocultar();
+    if (spainel_aberto()) spainel_fechar();
+    if (detail_aberto()) detail_fechar_seco();
+    trocarTela(TELA_BUSCA);
+    menu_definir_destino(MENU_BUSCAR);
+  }
+  { int sArg = 0, sAcao = spainel_pediu_sense(&sArg);
+    if (sAcao) {
+      if (spainel_aberto()) spainel_fechar();
+      if (sAcao == SP_SENSE_PEDIR) {
+        senseui_abrir(1);
+      } else if (sAcao == SP_SENSE_PERGUNTAS) {
+        trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
+        explorar_abrir_sense(EX_SENSE_PERGUNTAS, 0);
+      } else if (sAcao == SP_SENSE_VER_MAIS) {
+        trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
+        explorar_abrir_sense(EX_SENSE_ACHAR, sArg);
+      } else if (sAcao == SP_SENSE_COMPARAR) {
+        int idxs[3], n = spainel_sense_comparar_indices(idxs, 3);
+        if (n >= 2) farolcompara_abrir_titulos(idxs, n, NULL, 0);
+      } else if (sAcao == SP_SENSE_DIAGNOSTICAR) {
+        resolver_abrir_diagnostico();
+      } else if (sAcao == SP_SENSE_AVALIAR_TV) {
+        SensePedidoLocal ped = { .tipo = SENSE_PED_AVALIAR_TV };
+        senseui_abrir_pedido(ped);
+      } else if (sAcao == SP_SENSE_ESCOLHA5) {
+        SensePedidoLocal ped = { .tipo = SENSE_PED_ESCOLHA5 };
+        senseui_abrir_pedido(ped);
+      } else if (sAcao == SP_SENSE_SOFA) {
+        SensePedidoLocal ped = { .tipo = SENSE_PED_SOFA };
+        senseui_abrir_pedido(ped);
+      } else if (sAcao == SP_SENSE_FAMILIA) {
+        SensePedidoLocal ped = { .tipo = SENSE_PED_FAMILIA, .arg = sArg ? sArg : 1 };
+        senseui_abrir_pedido(ped);
+      } else if (sAcao == SP_SENSE_GOSTO) {
+        ajustes_abrir_no_gosto();
+        if (tela == TELA_AJUSTES) ajustes_iniciar();
+        else { trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
+      }
+    }
   }
   if (tela==TELA_HOME && home_pediu_social()) {
     trocarTela(TELA_AJUSTES);menu_definir_destino(MENU_AJUSTES);
@@ -7494,6 +9914,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // "Ver tudo" da fileira da Biblioteca (#672) abre a Biblioteca inteira.
   if (tela == TELA_HOME && home_pediu_biblioteca()) {
     trocarTela(TELA_BIBLIOTECA); menu_definir_destino(MENU_BIBLIOTECA);
+    biblioteca_abrir_da_home(ajustes_fonte_biblioteca(), fil_ordem("library"), ov_ativa("library"));
   }
   // A lista de addons foi aberta DE Ajustes, entao o Back dela volta para
   // Ajustes. Cair na home aqui faria a pessoa refazer o caminho inteiro so
@@ -7604,6 +10025,7 @@ void app_atualizar(float dt, Uint32 agora) {
               || (tela == TELA_AGENDA     && agendaui_quer_sair())
               || (tela == TELA_ESPORTES   && esportesui_quer_sair())
               || (tela == TELA_PERFIL      && perfil_quer_sair())
+              || (tela == TELA_DIARIO      && diarioui_quer_sair())
               || (tela == TELA_SOCIAL      && amigoperfil_quer_sair())
               || (tela == TELA_CACA        && cacaui_quer_sair())
               || (tela == TELA_AJUSTES    && ajustes_quer_sair())
@@ -7617,12 +10039,21 @@ void app_atualizar(float dt, Uint32 agora) {
       } else if ((saiuPorEsquerda || saiuPorCima) && sidebar_permitida()) {
         if (tela == TELA_BIBLIOTECA) biblioteca_retomar();
         menu_abrir();
+      } else if (tela == TELA_DIARIO) {
+        trocarTela(TELA_PERFIL);
+        menu_definir_destino(MENU_PERFIL);
+        perfil_focar_chave("porta:diario");
       } else if (tela == TELA_CACA && cacaDoPerfil) {
         trocarTela(TELA_PERFIL);
         menu_definir_destino(MENU_PERFIL);
       } else if (tela == TELA_SOCIAL && socialDoPerfil) {
-        trocarTela(TELA_PERFIL);
-        menu_definir_destino(MENU_PERFIL);
+        if (routeCount && routeHistory[routeCount - 1].page == TELA_PERFIL &&
+            routeHistory[routeCount - 1].profile == perfis_ativo()) {
+          voltarTela();
+        } else {
+          trocarTela(TELA_PERFIL);
+          menu_definir_destino(MENU_PERFIL);
+        }
         perfil_voltar_ao_duelo();
       } else {
         voltarTela();
@@ -7713,9 +10144,16 @@ void app_atualizar(float dt, Uint32 agora) {
       case MENU_PERFIL:     trocarTela(TELA_PERFIL);     break;
 #ifdef NV_DESKTOP_UI
       case MENU_LISTAS:     trocarTela(TELA_BIBLIOTECA); biblioteca_abrir_listas(); break;
-      case MENU_CONQUISTAS: conquistas_abrir(); break;
+      case MENU_CONQUISTAS: ponteiro_ocultar(); cqd_sincronizar_servidor(); conquistas_abrir(); break;
       case MENU_FONTES:     addonsui_abrir(); trocarTela(TELA_ADDONS); break;
-      case MENU_JUNTOS:     juntosui_abrir_folha(-1, 0, 0); break;
+      case MENU_JUNTOS:
+        if (juntos_ativo()) {
+          if (juntos_no_player()) juntosui_sala_abriu();
+          else juntos_reentrar();
+        } else {
+          juntosui_abrir_codigo();
+        }
+        break;
 #endif
       case MENU_AJUSTES:    trocarTela(TELA_AJUSTES);    break;
       default:              trocarTela(TELA_HOME);       break;
@@ -7723,7 +10161,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
   // Pedidos de abrir um titulo, vindos de qualquer tela.
   if (!detail_aberto() && !player_visivel()) {
-    int idx = -1;
+    int idx = -1, eT = 0, eE = 0;
     HomeItem it;
     SpotPedido pedPessoa;
     if (tela == TELA_HOME && home_pediu_abrir()) {
@@ -7733,8 +10171,9 @@ void app_atualizar(float dt, Uint32 agora) {
         abrirTitulo(&it, !(ci && ci->imdb[0]), 1);
         if (acaoDet >= 0) { homeAcaoDet = acaoDet; homeAcaoDetEm = SDL_GetTicks(); }
       }
-    } else if (tela == TELA_EXPLORAR && explorar_pediu_abrir(&idx)) {
+    } else if (tela == TELA_EXPLORAR && (explorar_pediu_abrir_ep(&idx, &eT, &eE))) {
       abrirPorIndice(idx);
+      if (eE > 0) detail_selecionar_episodio(eT, eE);
     } else if (tela == TELA_HOME && home_pediu_tocar()) {
       farolPendCancelar();
       // OK no card da retomada com "OK no card" = Retomar (issue #93): abre a
@@ -7845,34 +10284,56 @@ void app_atualizar(float dt, Uint32 agora) {
     } else if (tela == TELA_BUSCA && busca_pediu_abrir(&idx)) {
       if (busca_item_focado(&it) && it.indice == idx) abrirTitulo(&it, 1, 1); else abrirPorIndice(idx);
     } else if (tela == TELA_BIBLIOTECA && biblioteca_pediu_torbox_play(&tbPlayU, &tbPlayItem, &tbPlayArq, &tbPlayTit)) {
-      int titulo = 0;
+      int titulo = -1;
       { CatItem z = {0};
         // Titulo do ITEM escolhido na aba, nao um indice fixo do catalogo:
         // um item valido sempre vira um titulo proprio no fim do catalogo.
         snprintf(z.titulo, sizeof z.titulo, "%s", tbPlayTit && tbPlayTit[0] ? tbPlayTit : "TorBox");
         snprintf(z.tipo, sizeof z.tipo, "movie");
         snprintf(z.imdb, sizeof z.imdb, "torbox:bib:%d", tbPlayItem);
-        titulo = cat_acrescentar(&z);
-        if (titulo < 0) titulo = 0; }
-      stream_definir_atual(-1);
-      limparFonteVOD();
-      // Ordem importa: parteZerar cancela qualquer pedido de link em voo, entao
-      // o pedido do item sai DEPOIS da limpeza — senao ele morre antes de nascer.
-      parteZerar();
-      parteDesde = SDL_GetTicks();
-      parteFase = PF_LINK;
-      partePos = -1;
-      partes_link_pedir(tbPlayU, tbPlayItem, tbPlayArq, 1);
-      reabrirTitulo(titulo);
-      player_abrir(titulo, NULL);
-      trocarTela(TELA_PLAYER);
+        titulo = cat_acrescentar(&z); }
+      if (titulo >= 0) {
+        stream_definir_atual(-1);
+        limparFonteVOD();
+        // Ordem importa: parteZerar cancela qualquer pedido de link em voo, entao
+        // o pedido do item sai DEPOIS da limpeza — senao ele morre antes de nascer.
+        parteZerar();
+        parteDesde = SDL_GetTicks();
+        parteFase = PF_LINK;
+        partePos = -1;
+        partes_link_pedir(tbPlayU, tbPlayItem, tbPlayArq, 1);
+        reabrirTitulo(titulo);
+        player_abrir(titulo, NULL);
+        trocarTela(TELA_PLAYER);
+      }
+    } else if (tela == TELA_BIBLIOTECA && biblioteca_pediu_trakt()) {
+      // Colecoes sem Trakt (Fluxo 06, B1-05): "Connect Trakt" leva a conta do Trakt em Ajustes.
+      menu_fechar();
+      ajustes_abrir_no_trakt();
+      trocarTela(TELA_AJUSTES);
+      menu_definir_destino(MENU_AJUSTES);
     } else if (tela == TELA_BIBLIOTECA && biblioteca_pediu_abrir(&idx)) {
       abrirPorIndice(idx);
     } else if (tela == TELA_PERFIL) {
       PerfilDestaque p;
+      char sid[DIARIO_ID_MAX];
+      int st = 0, se = 0, sseg = 0, sdur = 0;
       if (perfil_item_selecionado(&p) && p.id[0]) {
         idx = cat_indice_por_imdb(p.id);
         if (idx >= 0) abrirPorIndice(idx); else desc_pedir_titulo(p.id);
+      } else if (perfil_pediu_retomar_sono(sid, sizeof sid, &st, &se, &sseg, &sdur) && sid[0]) {
+        retomarSonoTitulo(sid, st, se, sseg, sdur);
+      }
+    } else if (tela == TELA_DIARIO) {
+      char si[24], stipo = 0;
+      char sid[DIARIO_ID_MAX];
+      int st = 0, se = 0, sseg = 0, sdur = 0;
+      if (diarioui_pediu_titulo(si, sizeof si, &stipo) && si[0]) {
+        (void)stipo;
+        idx = cat_indice_por_imdb(si);
+        if (idx >= 0) abrirPorIndice(idx); else desc_pedir_titulo(si);
+      } else if (diarioui_pediu_retomar(sid, sizeof sid, &st, &se, &sseg, &sdur) && sid[0]) {
+        retomarSonoTitulo(sid, st, se, sseg, sdur);
       }
     } else if (tela == TELA_CACA) {
       char si[24];
@@ -7956,313 +10417,17 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
 
-  // Botoes do detalhe: quem sabe que existe player e biblioteca e o roteador,
-  // nao a tela de detalhe.
-  if (detail_aberto()) {
-    // Reproduzir sem escolher = modo automatico: a regra do stream_automatico
-    // (MP4 4K Dolby Vision primeiro, senao o primeiro da lista) decide sozinha.
-    // Sem lista, o player abre sem video em vez de nao abrir — a tela dizendo
-    // que nao ha fonte e melhor que um botao que parece nao responder.
-    // Ao abrir um titulo, perguntar as fontes JA — a busca leva segundos e
-    // esperar o usuario apertar Reproduzir para so entao comecar faria a
-    // primeira reproducao parecer travada.
-    // O gatilho e o ID, nao o indice do titulo. Com o indice, mudar de EPISODIO
-    // nao repetia a busca e a lista continuava a do episodio anterior — meia
-    // correcao seria pior que nenhuma, porque a tela mostraria fontes de um
-    // episodio com o nome de outro.
-    // E DE NOVO QUANDO A LISTA DE ADDONS MUDA. Medido na C9 (20/09/2026): o
-    // titulo aberto 3 s depois do arranque consultava os 4 addons do pacote
-    // ("total 0"), a lista da conta chegava aos 5 s com 12, e ninguem repetia
-    // a consulta — a folha de fontes ficava vazia ate trocar de titulo.
-    { static char ultimoAlvo[64] = "";
-      static unsigned ultimaVersao = 0;
-      int i = detail_indice();
-      const CatItem *ci = cat_item(i);
-      char alvo[64];
-      int esperaFoco = 0;
-      idDoAlvo(ci, alvo, sizeof alvo);
-      // ANDAR PELOS EPISODIOS NAO E PEDIR FONTES (PR #567): trocar so o
-      // episodio do mesmo titulo espera o foco parar 1,2 s nele; titulo novo,
-      // folha de Fontes aberta ou lista de addons mudada buscam na hora.
-      { static char pendAlvo[64];
-        static Uint32 pendDesde;
-        char b1[24], b2[24];
-        fontepref_id_base(alvo, b1, sizeof b1);
-        fontepref_id_base(ultimoAlvo, b2, sizeof b2);
-        if (ultimoAlvo[0] && strcmp(alvo, ultimoAlvo) && !strcmp(b1, b2) && !stream_folha_aberta()) {
-          if (strcmp(pendAlvo, alvo)) { snprintf(pendAlvo, sizeof pendAlvo, "%s", alvo); pendDesde = SDL_GetTicks(); }
-          esperaFoco = SDL_GetTicks() - pendDesde < 1200u;
-        } }
-      if (
-#ifdef NV_DESKTOP_UI
-          !uiPreview &&
-#endif
-          detail_ciclo() && !cwEspera && !player_visivel() && aguardandoFonte != 2 && ci && ci->imdb[0] && !esperaFoco &&
-          (strcmp(alvo, ultimoAlvo) || (detail_aberto() && ultimaVersao != addons_versao()))) {
-        if (!strcmp(alvo, ultimoAlvo)) printf("[addons] lista mudou: refazendo a busca de fontes de %s\n", alvo);
-        snprintf(ultimoAlvo, sizeof ultimoAlvo, "%s", alvo);
-        ultimaVersao = addons_versao();
-        // A FICHA (meta) SAI ANTES DAS FONTES (R2): a pagina espera a ficha, nao
-        // a lista de streams; o pedido de fontes segue logo depois, em paralelo.
-        // Episodios do titulo aberto, na temporada onde o dono parou. Sai da
-        // rede na hora: guardar a lista de episodios de 40 titulos no pacote
-        // envelhecia a cada temporada nova.
-        // No FILME o mesmo fio busca o /meta/movie quando o catalogo ainda nao
-        // tem elenco: e de la que saem atores, direcao e generos da pagina.
-        // Tipo incerto ("anime" do AIOMetadata) tambem: e o /meta que diz se
-        // e serie, mesmo quando o catalogo ja trouxe elenco.
-        if (!strcmp(ci->tipo, "series") || strcmp(ci->tipo, "movie") ||
-            ci->nElenco == 0 || desc_elenco_precisa_pessoas(ci)) desc_episodios(i, 0);
-        { stream_definir_alvo(alvo); servidores_dica(alvo, ci->titulo, srvidx_ano_de(ci->meta)); origemFontes(ci); addons_buscar(alvo, ci->tipo); }
-        aquecerAoAbrirTitulo();
-        // Legendas do OpenSubtitles junto: sao dezenas por titulo e a busca
-        // leva segundos. Pedir so quando o dono abre a folha de faixas faria
-        // ele esperar de olho numa lista vazia.
-        addons_buscar_legendas(alvo, ci->tipo);
-      } }
-    aquecerQuandoChegarem();
-    prepararAoAbrir();
-    // "Assistir do comeco" (issue #46) segue o MESMO caminho do primario; a
-    // unica diferenca e a trava de retomada, armada depois de o episodio ficar
-    // definitivo — player_do_inicio sobrevive as re-chamadas tardias de
-    // player_definir_episodio.
-    int doInicio = detail_pediu_do_inicio();
-    int pedidoUsuario = detail_pedido_usuario_pendente();
-    int querTocar = detail_pediu_reproduzir() || doInicio;
-    if (pedidoUsuario) {
-      // Pedido da propria ficha (Reproduzir/do inicio): uma folha de espera
-      // dispensada nao deixa resquicio — o episodio gravado em cwTocar* (ou o
-      // da cena ja segurada) nao pode reativar a trava por cima do episodio
-      // que a pessoa acabou de escolher. "Assistir mesmo assim" volta por
-      // detail_pedir_reproduzir (externo) e mantem o alvo da folha.
-      cwEspera = 0; cwTocarT = cwTocarE = 0; cwRewatch = -1;
-      cwEsperaDesde = 0; memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
-      if (travaSegurouAlvo) cenaPainelLimpar();
-      travaSegurouAlvo = 0;
-    }
-    if (farolPendExec) {
-      unsigned cicloAtual = detail_ciclo();
-      if (doInicio || pedidoUsuario) {
-        cwEspera = 0; cwTocarT = cwTocarE = 0; cwRewatch = -1;
-        cwEsperaDesde = 0; memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
-        farolPendLimpar();
-      } else if (!cicloAtual || cicloAtual != farolPendCiclo) {
-        farolPendCancelar();
-      } else if (querTocar) {
-        if (!farolPendPediu) {
-          farolPendCancelar();
-        } else if (!farolPendValido()) {
-          querTocar = 0;
-          cwTocarT = cwTocarE = 0;
-          cwRewatch = -1;
-          farolPendLimpar();
-        } else if (farolPendE > 0) {
-          cwTocarT = farolPendT;
-          cwTocarE = farolPendE;
-        }
-      } else if (!cwEspera) {
-        cwTocarT = cwTocarE = 0;
-        cwRewatch = -1;
-        farolPendLimpar();
-      }
-    }
-    const JsMotor *salaJ = juntos_motor();
-    const CatItem *tituloJ = cat_item(detail_indice());
-    if (querTocar && juntos_no_player() && tituloJ) {
-      char alvoJ[64];
-      int tJ = 0, eJ = 0;
-      detail_ep_foco(&tJ, &eJ);
-      idDoAlvo(tituloJ, alvoJ, sizeof alvoJ);
-      if (salaJ && salaJ->temSala && strcmp(salaJ->sala.ep, alvoJ))
-        juntos_escolher_titulo(tituloJ->imdb, tJ, eJ, tituloJ->titulo, tituloJ->poster);
-      juntosui_sala_abriu();
-      querTocar = 0;
-    }
-    // TRAVA DE SERIE: o episodio alvo alem do limite (quem esta a frente
-    // espera) nao toca: abre a folha de espera, que tem "Assistir mesmo assim".
-    if (querTocar && aguardandoFonte != 2) {
-      int travaT = 0, travaE = 0;
-      const CatItem *ciTrava = cat_item(detail_indice());
-      if (cwTocarT > 0 && cwTocarE > 0) {
-        travaT = cwTocarT; travaE = cwTocarE;
-      } else cenaPainelParaFicha(ciTrava, &travaT, &travaE);
-      if ((travaE > 0 ? travaui_segurar_detalhe_em(travaT, travaE)
-                      : travaui_segurar_detalhe())) { querTocar = 0; travaSegurouAlvo = travaE > 0; }
-    }
-    // PERFIL INFANTIL (perfilinfantil.h): so classificacao livre ou ate 10 anos.
-    if (querTocar && !perfilPermiteReproduzir(detail_indice())) querTocar = 0;
-    if (querTocar && aguardandoFonte != 2) {
-      if (farolPendExec && !doInicio) { cwEspera = 0; farolPendLimpar(); }
-      marco("abrir: reproduzir pedido");
-      // A tela abre JA, no estado "abrindo fonte", e a escolha acontece depois.
-      // Escolher antes deixaria o botao sem resposta por segundos, e escolher
-      // sem verificar entregava o video de aviso do debrid — que toca normal e
-      // por isso passa por sucesso.
-      const CatItem *ci = cat_item(detail_indice());
-      limparFonteVOD();
-      char alvoPreparo[64], basePreparo[24];
-      int idxPreparado = -1;
-      idDoAlvo(ci, alvoPreparo, sizeof alvoPreparo);
-      if (ci && cwTocarT >= 0 && cwTocarE > 0)
-        cat_id_stream(detail_indice(), cwTocarT, cwTocarE, alvoPreparo, sizeof alvoPreparo);
-      else if (ci) {
-        int cenaT = 0, cenaE = 0;
-        if (cenaPainelParaFicha(ci, &cenaT, &cenaE))
-          cat_id_stream(detail_indice(), cenaT, cenaE, alvoPreparo, sizeof alvoPreparo);
-      }
-      idBaseDoTitulo(basePreparo, sizeof basePreparo);
-      int lembradaPreparo = basePreparo[0] ? fontepref_escolher(basePreparo) : -1;
-#ifdef NV_ANDROID
-      if (doInicio && preparo.token) {
-        player_precarregar_cancelar(preparo.token); preparo.token = 0;
-      }
-#endif
-      int usouPreparo = !ajustes_fonte_manual() &&
-                       preparoUsar(alvoPreparo, lembradaPreparo, &idxPreparado);
-      // Armado antes da abertura: o proximo quadro nao cancela o worker
-      // quando a pagina do titulo cede lugar ao player.
-      if (!usouPreparo && preparoEmCurso(alvoPreparo, lembradaPreparo)) {
-        preparoEspera = 1; preparoLembradaPlay = lembradaPreparo;
-      }
-      diagnostico_cancelar_vazao();
-      int abrindoPassivo = mnArmado && SDL_GetTicks() - mnArmadoEm <= 5000;
-      if (abrindoPassivo) player_passivo_armar();
-      player_abrir(detail_indice(), NULL);
-      episodioDoDetalhe();
-      // CW direto (issue #93): o episodio que o card anunciava vale sobre o
-      // que episodioAlvo resolveu — ele e a unica copia fiel do "T/E do card"
-      // quando a lista de episodios ainda esta a caminho.
-      if (cwTocarT >= 0 && cwTocarE > 0) {
-        player_definir_episodio(cwTocarT, cwTocarE);
-        cwTocarT = cwTocarE = 0;
-      }
-      // Cena do painel: so aplica no Play desta mesma pagina deste titulo.
-      if (cenaPainelE > 0) {
-        int cenaT = 0, cenaE = 0;
-        if (cenaPainelParaFicha(ci, &cenaT, &cenaE))
-          player_definir_episodio(cenaT, cenaE);
-        cenaPainelLimpar();
-      }
-      if (cwRewatch >= 0) { player_rewatch(cwRewatch); cwRewatch=-1; }
-      if (doInicio) { player_do_inicio(); cenas_armar(NULL, 0, 0, 0, 0); }
-      else if (!abrindoPassivo) cenas_aplicar_ao_abrir();
-      mnAoAbrirPlayer(abrindoPassivo);
-      // O episodio so fica definitivo DEPOIS de abrir o player. Refaça sempre
-      // o pedido de legenda nesse ponto; a busca de prefetch pode ter comecado
-      // no episodio anteriormente focado e o worker agora troca para o pedido
-      // mais recente sem publicar resultados velhos.
-      if (ci && ci->imdb[0]) {
-        char alvoLeg[64]; alvoPlayer(alvoLeg, sizeof alvoLeg);
-        addons_buscar_legendas(alvoLeg, ci->tipo);
-      }
-      // A busca de fontes sai SEMPRE (renovarListaDoPlayer): com a fonte
-      // guardada ela corre em segundo plano e so serve a folha e ao recuo.
-      char alvoDefinitivo[64]; alvoPlayer(alvoDefinitivo, sizeof alvoDefinitivo);
-      // O ARQUIVO GUARDADO VENCE O PREPARO: um especial/OVA (ou uma parte)
-      // aberto pela lista volta no MESMO arquivo, nao na fonte que a pagina
-      // preparou para o titulo (log da TV, 23/10: o Play do especial abriu a
-      // fonte lembrada do episodio, um arquivo de 4 min).
-      { PartesPonto ptG;
-        if (!doInicio && partes_disponivel() && debrid_tb_disponivel() > 0 &&
-            partes_ponto_pegar(alvoDefinitivo, sessao_usuario(), perfis_ativo(), &ptG)) {
-          if (usouPreparo) { limparFonteVOD(); usouPreparo = 0; }
-          if (preparoEspera) {
-            printf("[partes] Play: the saved file wins over the prepared source\n");
-            fflush(stdout);
-          }
-          preparoEspera = 0;
-        } }
-      if (usouPreparo && !strcmp(alvoDefinitivo, alvoPreparo)) {
-        fontePedidoGeracao = novaGeracaoFonte();
-        limparFontePendente();
-        fonteEscolhida = idxPreparado; aguardandoFonte = 2;
-        if (idxPreparado == -2 && fonteFalha &&
-            pedirFonteJob(FJOB_FALHA, fontePedidoGeracao, NULL, 0) < 0) fonteEscolhida = -1;
+  { int fIdx = -1, fT = 0, fE = 0;
+    if (aguardandoFonte != 2 && travaui_pediu_reproduzir_fora(&fIdx, &fT, &fE)) {
+      if (fIdx >= 0 && abrirPorIndice(fIdx)) {
+        if (fT > 0 && fE > 0) { cwTocarT = fT; cwTocarE = fE; cwEspera = 0; cwRewatch = -1; }
+        detail_pedir_reproduzir();
       } else {
-        if (usouPreparo) limparFonteVOD();
-        renovarListaDoPlayer();
-        if (tocarParteGuardada() || tocarFonteGuardada()) { preparoEspera = 0; }
-        else aguardandoFonte = 1;
+        (void)travaui_ultimo_liberado(NULL, NULL, NULL);
       }
-    } else if (farolPendExec && !doInicio && (querTocar || !cwEspera)) {
-      cwTocarT = cwTocarE = 0;
-      cwRewatch = -1;
-      farolPendLimpar();
-    }
-    if (detail_pediu_marcar()) {
-      // Alterna no Trakt E no espelho local. O estado de partida vem de
-      // ci->naLista, que a descoberta preencheu com a watchlist de verdade;
-      // sem ele o botao adicionava de novo um titulo que ja estava la.
-      int i = detail_indice();
-      const CatItem *c = cat_item(i);
-      // A INTENCAO E CAPTURADA ANTES DE QUALQUER ESCRITA, e as tres escritas
-      // usam o MESMO valor. Antes cada linha relia `c->naLista`, e a segunda
-      // ja lia o campo que a primeira tinha mudado — o "+" mandava ao Trakt o
-      // oposto do que gravava no espelho local sempre que a ordem mudasse. E a
-      // mesma disciplina que ctxmenu.c ja aplica (e que o teste de contrato
-      // cobra la).
-      int entrar = c ? !biblioteca_na_lista(i) : 0;
-      // Primeira vez: a ilha pergunta onde o + salva e grava DEPOIS (ilhasalvar.c).
-      if (c && ilhasalvar_perguntar(c, entrar)) c = NULL;
-      // LOCAL SEMPRE, e primeiro. E o unico destino que sobrevive ao
-      // fechamento do app sem depender de conta nenhuma; ver salvos.h. Sem
-      // isto, quem nao tem Trakt vinculado apertava "+" e nao guardava nada.
-      if (c) salvos_definir(c, entrar);
-      if (c) atividade_salvo(c, entrar);   // ev=salvo para o Social (atividade.h)
-      // O TRAKT SO SE A PESSOA PEDIU. A escolha vem do explicador de primeira
-      // vez e continua em Ajustes › Interface e conta ("Onde o + salva"). O
-      // padrao e ligado, entao para quem ja usava o app nada muda.
-      if (c && c->imdb[0] && ajustes_salvos_no_trakt())
-        trakt_watchlist(c->imdb, entrar);
-      // O SIMKL, pelo mesmo criterio (issue #110). Sem vinculo nao sai nada e o
-      // log diz — a Biblioteca e o painel de Salvos dizem "Vincule o Simkl em
-      // Ajustes" (simkl.h), e o titulo ficou na lista desta TV de qualquer jeito.
-      if (c && c->imdb[0] && ajustes_salvos_no_simkl()) {
-        if (!simkl_ativo()) printf("[simkl] + sem vinculo: so na lista desta TV\n");
-        else simkl_lista_tipo(c->imdb, c->tipo, entrar);
-      }
-      if (c) cat_definir_na_lista(i, entrar);
-      // Marca de Origem do servico que recebeu o pedido, para o filtro da
-      // Biblioteca ja mostrar o titulo sem esperar o proximo ciclo.
-      if (c && entrar && c->imdb[0]) {
-        if (ajustes_salvos_no_trakt() && trakt_ativo()) cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_TRAKT);
-        if (ajustes_salvos_no_simkl() && simkl_ativo()) cat_marcar_fonte_imdb(c->imdb, CAT_FONTE_SIMKL);
-      }
-      biblioteca_alternar_lista(i);
-      if (c) ilhasalvar_aviso(c, entrar);   // o voo da capa e o "Salvo em ..." na ilha
-    }
-    if (detail_pediu_fontes()) {
-      // A lembrada e localizada ANTES de abrir, para a folha ja desenhar a
-      // marca no primeiro quadro. E so uma varredura da lista em memoria.
-      char base[24];
-      int epT, epE;
-      // O pedido pode trazer um episodio travado (toque no card com
-      // "Escolher a fonte ao reproduzir", ou "Fontes deste episodio" no
-      // menu, #513): a folha rouba o foco e detail_ep_foco passa a responder
-      // pelo episodio EM ANDAMENTO. O episodio travado vai por folhaTocarT/E,
-      // NAO por cwTocar: esse e o slot do Continuar assistindo e os ramos de
-      // cima (card, ilha, agenda) o reescrevem no quadro seguinte, com a
-      // folha ainda aberta (#513). Sem trava (folha do titulo) zera, senao
-      // um "Assistir T2E5" da agenda colaria no pedido.
-      int temEp = detail_pediu_fontes_ep(&epT, &epE);
-      gravarFolhaTocar(epT, epE, temEp);
-      // Do not expose the previous episode's list during the focus debounce.
-      if (temEp) {
-        const CatItem *ci = cat_item(detail_indice());
-        char alvo[64];
-        cat_id_stream(detail_indice(), epT, epE, alvo, sizeof alvo);
-        if (ci && alvo[0] && !stream_lista_do_alvo(alvo)) {
-          stream_invalidar("episode selected for sources");
-          stream_definir_alvo(alvo);
-          addons_buscar(alvo, ci->tipo);
-        }
-      }
-      idBaseDoTitulo(base, sizeof base);
-      stream_preferir(base[0] ? fontepref_escolher_manual(base) : -1);
-      nomeParaFolha(); stream_folha_abrir();
-      stream_folha_servidor(detail_fonte_servidor());
-    }
-  }
+    } }
+  // Botoes do detalhe: o roteador (rotearDetalhe, acima).
+  rotearDetalhe();
   if (!detail_aberto() && !cwEspera && farolPendExec) {
     cwTocarT = cwTocarE = 0;
     cwRewatch = -1;
@@ -8502,7 +10667,7 @@ void app_atualizar(float dt, Uint32 agora) {
         printf("[fonte] primeira da lista nao serviu; conferindo a seguinte (%d/%d)\n",
                fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
         player_definir_tentativa(fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
-        (void)pedirProximaFonteVOD(stream_atual());
+        (void)pedirProximaFonteVOD(stream_atual(), 0);
       }
       // AS REGRAS DE AUTO-PLAY NAO DEIXARAM NENHUMA (#202: so add-ons
       // permitidos sem "usar os outros", ou regex exigida que nada casa): a
@@ -8815,7 +10980,7 @@ void app_atualizar(float dt, Uint32 agora) {
     else if (p == AGP_PROXIMA && player_aberto()) {
       int atual = stream_atual();
       if (atual >= 0) stream_automatico_excluir(atual);
-      player_voltar_a_esperar(); (void)pedirProximaFonteVOD(atual);
+      player_voltar_a_esperar(); (void)pedirProximaFonteVOD(atual, 0);
     } else if (p == AGP_REPETIR && player_aberto()) {
       int atual = stream_atual();
       const Stream *s = stream_item(atual);
@@ -8882,7 +11047,7 @@ void app_atualizar(float dt, Uint32 agora) {
         printf("[fonte] duracao: descartou %d; tentando proxima (%s)\n",
                atual, pedido == 2 ? "automatico" : "OK");
         player_voltar_a_esperar();
-        (void)pedirProximaFonteVOD(atual);
+        (void)pedirProximaFonteVOD(atual, 0);
       } else if (pedido == 1) {
         nomeParaFolha(); stream_folha_abrir();
       }
@@ -8891,6 +11056,7 @@ void app_atualizar(float dt, Uint32 agora) {
   renovarVodInterrompido();
   vigiarTbRecuperar();
   tentarProximaFonteVOD();
+  senseAvancarConserto(agora);
   lembrarAutomatica();
   bingeDaFonteAtual();
   lembrarTocando();
@@ -8923,13 +11089,16 @@ void app_atualizar(float dt, Uint32 agora) {
   processarTorrentJob();
 
   // UM ARQUIVO escolhido em "Arquivos desta fonte" (segurar OK na folha).
-  { int pf, pk; static PartesLista pl;
-    if (aguardandoFonte != 2 && stream_partes_escolheu(&pf, &pl, &pk)) abrirParte(pf, &pl, pk); }
+  if (aguardandoFonte != 2) consumirEscolhaParte();
   int fonte;
   if (aguardandoFonte != 2 && stream_folha_escolheu(&fonte)) tocarFonteEscolhida(fonte, 1);
   // Troca pedida pelo Farol (acoes de fonte): abre como escolha manual, mas sem
   // guardar a fonte como preferencia do titulo (manual == 2).
-  if (aguardandoFonte != 2 && stream_farol_troca_escolheu(&fonte)) tocarFonteEscolhida(fonte, 2);
+  if (aguardandoFonte != 2 && stream_farol_troca_escolheu(&fonte)) {
+    double pos = farolPosicaoRetomada();
+    player_voltar_a_esperar();
+    tocarFonteInterno(fonte, 2, 1, pos);
+  }
   // Farol (#34): "Buffer maior" / "Desligar o HDR" pedem para reabrir a MESMA
   // fonte na posicao atual, sem gravar preferencia manual de fonte e mantendo os
   // overrides temporarios desta reproducao.
@@ -8941,6 +11110,7 @@ void app_atualizar(float dt, Uint32 agora) {
       int reabriu = 0;
       if (fonteFarol < 0) fonteFarol = stream_atual();
       if (fonteFarol >= 0 && stream_item(fonteFarol)) {
+        player_voltar_a_esperar();
         tocarFonteInterno(fonteFarol, 0, 1, posFarol);
         reabriu = player_aberto();
       }
@@ -9005,6 +11175,15 @@ void app_atualizar(float dt, Uint32 agora) {
       avisos_enviar_registro_atual();
       player_toast(i18n(FT_ENVIANDO), 3500u);
       if (farol_registrar_resultado) farol_registrar_resultado(fa, 1);
+    } else if (fa > 0) {
+      int ok = farolExecutarAcaoApp(fa, 0);
+      if (ok) {
+        if (farol_sessao_reiniciar) farol_sessao_reiniciar();
+        if (fa == FAROL_A_LIMPAR_CACHE || fa == FAROL_A_RECONECTAR_REDE)
+          farolReabrirMesmaFonte();
+        else if (fa == FAROL_A_TROCAR_FAIXA)
+          player_limpar_erro_fonte();
+      }
     }
   }
 
@@ -9181,7 +11360,10 @@ void app_atualizar(float dt, Uint32 agora) {
   // ja tem saida pela mesma tecla.
   if (folhaParaTocar && !stream_folha_aberta()) {
     folhaParaTocar = 0;
-    if (player_aberto()) player_erro_fonte();
+    if (juntos_fase() == JF_PREPARADO) {
+      juntos_cancelar_preparo();
+      if (player_aberto()) player_encerrar();
+    } else if (player_aberto()) player_erro_fonte();
   }
 
   // SAIR DO PLAYER COLOCA O TITULO NA FRENTE DE "CONTINUAR ASSISTINDO".
@@ -9329,6 +11511,10 @@ void app_atualizar(float dt, Uint32 agora) {
   guia_atualizar(dt, agora);
   if (player_aberto()) epg_passo();
   ctx_atualizar(dt, agora);
+  { int reprodIdx = -1;
+    if (ctx_pediu_reproduzir(&reprodIdx) && reprodIdx >= 0 && abrirPorIndice(reprodIdx))
+      detail_pedir_reproduzir();
+  }
 #ifdef NV_DESKTOP_UI
   { int action,index=ctx_desktop_pedido(&action);
     if(index>=0 && abrirPorIndice(index)) {
@@ -9364,10 +11550,12 @@ void app_atualizar(float dt, Uint32 agora) {
     case TELA_AGENDA:     agendaui_atualizar(dt, agora);   break;
     case TELA_ESPORTES:   if (!player_aberto()) esportesui_atualizar(dt, agora); break;
     case TELA_PERFIL:     break;
+    case TELA_DIARIO:     diarioui_atualizar(dt, agora);   break;
     case TELA_AJUSTES:    ajustes_atualizar(dt, agora);    break;
     case TELA_DIAGNOSTICO: diagnostico_atualizar(dt, agora); break;
     case TELA_LIVETV_DIAG: livetvdiag_atualizar(dt, agora); break;
-    default:              home_painel_aberto(spainel_aberto() || menu_aberto());
+    default:              home_sob_menu(!detail_aberto() && tela == TELA_HOME && menu_aberto() && !ajustes_menu_topo());
+                          home_painel_aberto(spainel_aberto() || menu_aberto());
                           home_atualizar(dt, agora);       break;
   }
   // TRAILER NO DESTAQUE: so com a home na frente de tudo. A lista e a mesma
@@ -9382,11 +11570,13 @@ void app_atualizar(float dt, Uint32 agora) {
   // dos creditos, na volta a Home), nunca durante o filme.
   caca_passo(agora, !player_aberto());
   homekit_passo();
+  { char hkMsg[200]; if (homekit_consumir_aviso(hkMsg, sizeof hkMsg)) glem_aviso_curto(hkMsg); }
   if (tela == TELA_CACA) cacaui_atualizar(dt, agora);
   spainel_atualizar(dt, agora);
   recomenda_atualizar(dt, agora);
   recenviar_atualizar(dt, agora);
   travaui_atualizar(dt, agora);
+  grupoui_atualizar(dt, agora);
   pessoas_atualizar(dt, agora);
   sintro_atualizar(dt, agora);
   novidades_atualizar(dt, agora);
@@ -9494,6 +11684,7 @@ static void desenharAtrasDoPainel(void *ctx) {
       case TELA_AGENDA:     agendaui_desenhar(agora);   break;
       case TELA_ESPORTES:   esportesui_desenhar(agora); break;
       case TELA_PERFIL:     perfil_desenhar(agora);     break;
+      case TELA_DIARIO:     diarioui_desenhar(agora);   break;
       case TELA_SOCIAL:     amigoperfil_desenhar(agora);     break;
       case TELA_CACA:       cacaui_desenhar(agora);     break;
       case TELA_ADDONS:     addonsui_desenhar(agora);   break;
@@ -9512,7 +11703,7 @@ static void desenharAtrasDoPainel(void *ctx) {
   if (!detail_cobre_tela()) vertudo_desenhar(agora);
   // Com o painel de Salvos na tela o menu do cartaz e desenhado DEPOIS dele
   // (desenharTelas): e o painel que o abre, e por baixo ele ficaria sob o veu.
-  if (!spainel_visivel() && !detail_aberto()) {
+  if (!spainel_visivel() && !detail_aberto() && !ctx_cobre_ilha()) {
     CAMADA_SE(ctx_aberto());
     ctx_desenhar(agora);
   }
@@ -9573,6 +11764,14 @@ static void desenharAtrasDoPainel(void *ctx) {
   // Palco: o holofote escurece a home e a barra, nunca um menu ou a pagina.
   if (tela == TELA_HOME && !detail_aberto() && !vertudo_aberta() && !ctx_aberto() && !menu_aberto())
     home_holofote_desenhar(agora);
+  if (!spainel_visivel() && !detail_aberto() && ctx_cobre_ilha()) {
+    CAMADA_SE(ctx_aberto());
+    ctx_desenhar(agora);
+  }
+  if (tela == TELA_HOME && home_cobre_ilha()) {
+    CAMADA_SE(home_sair_modal_aberto());
+    home_sair_modal_desenhar(agora);
+  }
 }
 
 
@@ -9711,13 +11910,14 @@ static int relogioCamadaAberta(void) {
       novidades170_aberto() || novidades180_aberto() || novidades20_aberto() || novidades201_aberto() || novidades202_aberto() || novcartao_aberto() || resolver_aberto() || telemetria_aberto() || recintro_aberto() ||
       atualizacao_aberta() || agendaviso_aberto() || avisos_cartao_aberto() ||
       glem_cartao_aberto() || recenviar_aberto() || pessoas_aberto() ||
-      recomenda_aberta() || pipintro_aberto() || diagnostico_intro_aberto() || travaui_aberta();
+      recomenda_aberta() || pipintro_aberto() || diagnostico_intro_aberto() ||
+      travaui_aberta() || companionui_aberta() || grupoui_aberta();
 }
 // FPS scenes need the Home to own the D-pad, not merely be underneath a modal.
 int app_home_recebe_teclas(void) {
   return app_na_home() && !relogioCamadaAberta() &&
       !ctx_aberto() && !menu_aberto() && !spainel_aberto() && !vertudo_aberta() &&
-      !central_aberta() && !ilha_modal_aberto() && !celb_aberto() && !spot_aberto() &&
+      !central_aberta() && !senseui_aberto() && !ilha_modal_aberto() && !celb_aberto() && !spot_aberto() &&
       !registro_aberto() && !registro_envio_aberto() && !estatvivo_aberto() &&
       !avisos_aberto() && !teclado_aberto() && !texto_sistema_aberto() &&
       !faixas_aberta() && !episodios_aberto() && !stream_folha_aberta() &&
@@ -9742,9 +11942,10 @@ static int relogioCabe(void) {
   // relogio (dono, 04/10). Ele volta, pela animacao da ilha, quando o cartao
   // estica para a pagina.
   if (detail_aberto() && detail_relogio_oculto()) return 0;
+  if (tela == TELA_DIARIO && diarioui_cobre_ilha()) return 0;
   if (tela == TELA_HOME) { if (!homePronta) return 0; }
   else if (tela != TELA_EXPLORAR && tela != TELA_BUSCA &&
-           tela != TELA_BIBLIOTECA && tela != TELA_PERFIL && tela != TELA_SOCIAL &&
+           tela != TELA_BIBLIOTECA && tela != TELA_PERFIL && tela != TELA_DIARIO && tela != TELA_SOCIAL &&
            tela != TELA_ADDONS && tela != TELA_PLUGINS && tela != TELA_AGENDA && tela != TELA_ESPORTES) return 0;
   // O MENU ABERTO NAO ESCONDE MAIS O RELOGIO (Glass UI, mockup "ilha" tela 1):
   // a ilha do menu nasce logo abaixo da do relogio, na mesma margem
@@ -9758,7 +11959,8 @@ static int relogioCabe(void) {
       novidades170_aberto() || novidades180_aberto() || novidades20_aberto() || novidades201_aberto() || telemetria_aberto() || recintro_aberto() ||
       atualizacao_aberta() || agendaviso_aberto() || avisos_cartao_aberto() ||
       glem_cartao_aberto() || recenviar_aberto() || travaui_aberta() || pessoas_aberto() ||
-      recomenda_aberta() || pipintro_aberto() || diagnostico_intro_aberto())
+      recomenda_aberta() || pipintro_aberto() || diagnostico_intro_aberto() ||
+      grupoui_aberta())
     return 0;
   return 1;
 }
@@ -9799,16 +12001,6 @@ void app_desenhar(Uint32 agora) {
     return;
   }
   relogioFocoValidar();
-  // O GUIA DA 2.0 e tela inteira e opaco: nada do app por baixo (uma camada
-  // de tela cheia a menos; o fundo dele e o assado do Borrada).
-  if (novidades20_aberto() && !registro_aberto() && !player_aberto()) {
-    gfx_sem_recorte();
-    gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0,
-            NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
-    ponteiro_camada();
-    novidades20_desenhar(agora);
-    return;
-  }
   // O CARTAO DA 2.0.1 cobre quase a tela inteira: o app por baixo nao e
   // pintado (uma camada de tela cheia a menos na Mali). O esmaecer de saida
   // vem pelo caminho de baixo, por cima do app que ja voltou.
@@ -9940,6 +12132,7 @@ void app_desenhar(Uint32 agora) {
   player_mini_desenhar(agora);
   rewatchui_desenhar();
   farolcompara_desenhar(agora);
+  CAMADA_SE(farolgostoui_aberto());
   farolgostoui_desenhar(agora);
   CAMADA_SE(sintro_aberto());
   if (!registro_aberto()) sintro_desenhar(agora);
@@ -9971,8 +12164,11 @@ void app_desenhar(Uint32 agora) {
   if (!registro_aberto()) novidades170_desenhar(agora);
   CAMADA_SE(novidades180_aberto());
   if (!registro_aberto()) novidades180_desenhar(agora);
-  // O esmaecer de saida do guia da 2.0, por cima do app que ja voltou.
-  if (!registro_aberto() && novidades20_visivel()) novidades20_desenhar(agora);
+  // Guia da 2.0 (V01-C1 + morph P5 + saida): desenha sobre a Home viva.
+  if (!registro_aberto() && !player_aberto() && novidades20_visivel()) {
+    gfx_sem_recorte();
+    novidades20_desenhar(agora);
+  }
   if (!registro_aberto() && comecar_visivel()) comecar_desenhar(agora);   // so o esmaecer de saida
   if (!registro_aberto()) novidades201_desenhar(agora);   // so o esmaecer de saida
   if (!registro_aberto()) novidades202_desenhar(agora);
@@ -10040,12 +12236,13 @@ void app_desenhar(Uint32 agora) {
   } else ilha_atividade_detalhes(NULL, NULL);
   if (guia_atualizando_lista()) ilha_atividade(i18n("Atualizando a lista de canais…"), -1.0f);
   if (!registro_aberto() && !player_aberto() && (sessao_logada()
-#ifdef NV_DESKTOP_UI
+#if defined(NV_DESKTOP_UI) || defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
       || uiPreview
 #endif
       ) && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
     ilha_relogio_visivel(relogioCabe() && ajustes_relogio_ligado());
-    ilha_posicionar(tela==TELA_AJUSTES?3:detail_tem_servidores()?2:1);
+    ilha_posicionar(tela == TELA_AJUSTES ? 3 :
+                    (layout_tv_ativo() ? detail_aberto() : detail_tem_servidores()) ? 2 : 1);
     // O painel de Salvos que nasceu da pilula recolhe para ela (o retangulo
     // do quadro anterior) e, enquanto esta na tela, a cobre.
     { float ix = 0, iy = 0, iw = 0, ih = 0;
@@ -10053,7 +12250,13 @@ void app_desenhar(Uint32 agora) {
       spainel_recolher_para(ok, ix, iy, iw, ih); }
     // O CARTAO DA ATUALIZACAO e a pilula crescida (atualizacao.c): enquanto
     // ele esta na tela, ela fica por baixo, medindo, sem se desenhar.
-    ilha_coberta(spainel_visivel() || atualizacao_cobre_ilha());
+    ilha_coberta(spainel_visivel() || atualizacao_cobre_ilha() ||
+                 novidades20_visivel() ||
+                 (detail_aberto() && detail_cobre_ilha()) ||
+                 (tela == TELA_DIARIO && diarioui_cobre_ilha()) ||
+                 home_cobre_ilha() || ctx_cobre_ilha() || farolgostoui_aberto() ||
+                 juntosui_cobre_ilha() ||
+                 (layout_tv_ativo() && (ctx_aberto() || teclado_aberto() || avisos_aberto())));
 #ifdef NV_TOUCH_UI
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());
 #endif
@@ -10062,8 +12265,8 @@ void app_desenhar(Uint32 agora) {
   // As Conquistas: tela inteira (ou o esmaecer de saida) e, por baixo de tudo
   // que e aviso, o aviso depois dos creditos, que nao e camada do ponteiro.
   if (!registro_aberto()) {
-    CAMADA_SE(conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando())));
-    if (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando())) conquistas_desenhar(agora);
+    CAMADA_SE(conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel())));
+    if (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel())) conquistas_desenhar(agora);
     CAMADA_SE(trilhas_aberta());
     trilhas_desenhar(agora);
     conquistas_aviso_desenhar();
@@ -10103,6 +12306,14 @@ void app_desenhar(Uint32 agora) {
   // propria: e conteudo da ilha do relogio (ilha.c, plrilha.c; desempenho.h).
   // Watch Together: rostos e reacoes no player, folha e cartao da sala.
   if (!registro_aberto() && stream_folha_anim() <= .005f) juntosui_desenhar(agora);
+  if (!registro_aberto()) {
+    CAMADA_SE(grupoui_aberta());
+    grupoui_desenhar(agora);
+  }
+  if (!registro_aberto()) {
+    CAMADA_SE(companionui_aberta());
+    companionui_desenhar(agora);
+  }
   CAMADA_SE(registro_aberto());
   registro_desenhar();
   // A ilha do relogio fica acima do painel de registro, no canto de sempre.
@@ -10113,6 +12324,13 @@ void app_desenhar(Uint32 agora) {
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());
 #endif
     ilha_desenhar(agora);
+  }
+  if (senseui_aberto()) {
+    float osd = gfx_osd_mult, hdr = gfx_hdr_ui;
+    gfx_osd_mult = gfx_hdr_ui = 1.0f;
+    CAMADA_SE(senseui_aberto());
+    senseui_desenhar(agora);
+    gfx_osd_mult = osd; gfx_hdr_ui = hdr;
   }
   // AS DICAS DO CONTROLE por ultimo, por cima de tudo: a dica abre o
   // componente DE VERDADE pelo caminho normal (spainel, Spotlight, Central
@@ -10135,12 +12353,13 @@ int app_zap_ativo(void) {
   return (tela == TELA_PLAYER || player_mini_ativo()) && player_id_canal()[0];
 }
 int app_central_pode(void) {
-  if (central_aberta()) return 1;   // o CH+ que fecha passa pelo mesmo caminho
-  return tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL && login_concluido() &&
-         perfilsel_concluido() && !registro_aberto() && !spot_aberto() &&
+  if (central_aberta() || senseui_aberto()) return 1;   // o CH+ que fecha passa pelo mesmo caminho
+  return tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL && mnAppPronto() &&
+         !registro_aberto() && !spot_aberto() &&
          !teclado_aberto() && !diagnostico_intro_aberto() && !novidades20_aberto() &&
          !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() &&
-         !resolver_aberto() && !comecar_aberto() && !conquistas_aberto() && !trilhas_aberta() && !dicascontrole_ocupado();
+         !resolver_aberto() && !comecar_aberto() && !conquistas_aberto() && !trilhas_aberta() &&
+         !dicascontrole_ocupado() && !companionui_aberta() && !grupoui_aberta();
 }
 
 void app_encerrar(void) {
@@ -10150,6 +12369,8 @@ void app_encerrar(void) {
   farolsinal_sair();     // modelo, estado e fichas do Farol vao para o disco
   farolcompor_encerrar();
   farolescolha_rede_encerrar();
+  senseacao_encerrar();
+  senseui_encerrar();
   preparoInvalidar();
   proximopreparo_encerrar();
   if (fioFonteVivo) {
@@ -10170,6 +12391,7 @@ void app_encerrar(void) {
     atomic_store_explicit(&fonteJob.estado, FJOB_IDLE, memory_order_release);
   }
   aguardandoFonte = 0;
+  senseCancelarConserto();
   limparFonteVOD();
   player_encerrar();
   edremoto_encerrar();
@@ -10177,6 +12399,8 @@ void app_encerrar(void) {
   perdifio_encerrar();   // "O que eu perdi?": cancela o POST ao Gemini e junta o fio
   simkl_scrobble_drenar(3000);   // stop sem resposta fica em disco para retry
   legsync_destruir();   // F05: join dos fios do AutoSync, depois do player
+  grupo_encerrar();
+  companion_encerrar();
   discord_encerrar();   // a atividade some na hora, sem esperar o Discord notar a queda
   video_encerrar();    // solta o nome LS2 antes do processo sumir (deploy mata sem aviso)
   ajustes_encerrar();
@@ -10185,6 +12409,7 @@ void app_encerrar(void) {
   biblioteca_encerrar();
   explorar_encerrar();
   perfil_encerrar();
+  diarioui_fechar();
   busca_encerrar();
   home_encerrar();
 }

@@ -20,6 +20,7 @@ farol_home_fileiras(CatItem *lote, int *n, int cap,
                     CatFileira *fils, int *nFils, int capFils);
 extern __attribute__((weak)) int farol_ativo(void);
 extern __attribute__((weak)) unsigned farol_selo(void);
+extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 #include "homeestado.h"
 #include "sessao.h"
 #include "colecoes.h"
@@ -27,6 +28,7 @@ extern __attribute__((weak)) unsigned farol_selo(void);
 #include "marco.h"
 #include "metaprov.h"
 #include "armids.h"
+#include <limits.h>
 #include <SDL2/SDL.h>
 #include "catalogo.h"
 #include "addons.h"
@@ -53,6 +55,11 @@ extern __attribute__((weak)) unsigned farol_selo(void);
 #include "servidores.h"
 #include "plex.h"
 #include "descdebounce.h"
+#include "watchstate.h"
+
+__attribute__((weak)) int wsenvio_puxar_items(WsPullItem *out, int max) {
+  (void)out; (void)max; return 0;
+}
 #include "nlanc.h"
 #include <stdint.h>   /* uintptr_t: a geracao viaja no argumento do fio */
 #include <stdio.h>
@@ -265,6 +272,12 @@ const char *desc_genero_pt(const char *g) {
     { "War",         "Guerra" },        { "Western",     "Faroeste" },
     { "Kids",        "Infantil" },      { "Soap",        "Novela" },
     { "Adult",       "Adulto" },
+    { "Action & Adventure", "Ação e Aventura" },
+    { "Sci-Fi & Fantasy",   "Ficção científica e Fantasia" },
+    { "TV Movie",           "Telefilme" },
+    { "War & Politics",     "Guerra e Política" },
+    { "Reality",            "Reality" },
+    { "Talk",               "Talk show" },
   };
   size_t i;
   if (!g || !*g) return "";
@@ -1670,9 +1683,19 @@ static int lerCatalogoHome(const char *base, const char *tipo, const char *id,
 // As fixadas moram em homefil.c. Quem liga a descoberta sem homefil.c (os
 // fixtures da montagem) fica com "nenhuma fixada", o comportamento de antes;
 // no app homefil.c entra e estes fracos nao valem (mesma regra de catalogo.c).
+__attribute__((weak)) int cf_precisa_migrar(void) { return 0; }
+__attribute__((weak)) int cf_migrar_legado(int temKitDisco) { (void)temKitDisco; return 0; }
 __attribute__((weak)) int cf_n(void) { return 0; }
-__attribute__((weak)) const ColFolder *cf_pasta(int i) { (void)i; return NULL; }
+__attribute__((weak)) int cf_id(int i, char *dst, unsigned tam) { (void)i; if (dst && tam) dst[0] = 0; return 0; }
 __attribute__((weak)) int cf_fixada(const char *pastaId) { (void)pastaId; return 0; }
+__attribute__((weak)) void cf_decodificar_pin_id(const char *pinId, const char **idOut, int *ehKitOut) {
+  *idOut = pinId;
+  *ehKitOut = 0;
+}
+__attribute__((weak)) int col_copiar_pasta_origem(const char *id, int deKit, ColFolder *dst, ColSource *fontes) {
+  (void)id; (void)deKit; (void)dst; (void)fontes;
+  return 0;
+}
 // A fonte de uma colecao carrega `genre` quando a pasta aponta para UM dos
 // generos do catalogo. cf_itens() devolve 0 para ela (nunca apresenta outro
 // genero como se fosse o da pasta) e a Home mostrava o card da pasta; a
@@ -1693,7 +1716,7 @@ __attribute__((weak)) int cf_fixada(const char *pastaId) { (void)pastaId; return
 // static: montar() roda num fio so; o buffer soma ~1 MB e nao vai pra pilha.
 // `novas`/`nNovas`/`novosItens` sao as fileiras do lote que montar() acabou
 // de buscar (a janela sem genero sai da mesma remessa, nao da volta anterior).
-// `pasta` e uma COPIA (col_copiar_pasta): a rede leva segundos e o sync pode
+// `pasta` e uma COPIA (col_copiar_pasta_origem): a rede leva segundos e o sync pode
 // refazer as pastas no meio. `mortas` sao as bases que ja calaram nesta volta:
 // uma base fora do ar custa UM timeout de 8 s por montagem, nao um por pasta.
 #define COLPIN_MORTAS 8
@@ -1944,7 +1967,7 @@ static int dentroDeColecaoVisivelBase(const char *base, const char *tipo,
   char chaveGrupo[192];
   if (!base || !base[0]) return 0;
   f = col_por_catalogo(base, tipo, id);
-  if (!f) return 0;
+  if (!f || f->extra) return 0;
   col_chave_pasta(f, chaveGrupo, sizeof chaveGrupo);
   if (fil_oculta(chaveGrupo) || (catordem_oculta(chaveGrupo, chaveGrupo) && !fil_adicionada_na_tv(chaveGrupo))) return 0;
   return 1;
@@ -2510,12 +2533,8 @@ static int aceitaSkip(const char *p, const char *f) {
 // Xperience sozinho declara 605, mas os que a cota deixa passar sao os que a
 // conta pode citar, e o anel gira em vez de recusar.
 #define NOMECAT_MAX 512
-// `base` aqui e so IDENTIDADE (nunca vira pedido) e fica em 300: 512 entradas
-// com NV_ADDON_URL_MAX custariam ~900 KB. Por isso a comparacao e por PREFIXO
-// (nomeCatBase): com strcmp, a base cortada de um addon de URL longa nunca
-// casava com a inteira e o nome do catalogo dele nunca era achado (#201).
-static struct { char base[300], tipo[8], id[96], nome[96], extras[768], generos[768]; } nomeCat[NOMECAT_MAX];
-#define nomeCatBase(i, b) (!strncmp(nomeCat[i].base, (b), sizeof nomeCat[i].base - 1))
+static struct { char base[NV_ADDON_URL_MAX], tipo[8], id[96], nome[96], extras[768], generos[768]; } nomeCat[NOMECAT_MAX];
+#define nomeCatBase(i, b) (!strcmp(nomeCat[i].base, (b)))
 static int nNomeCat, nomeCatProx;
 static pthread_mutex_t nomeCatTrava = PTHREAD_MUTEX_INITIALIZER;
 // Junta os `options` do extra `genre` DESTE catalogo em `dst`, separados por
@@ -2623,7 +2642,7 @@ static void catalogoExtras(const char *base, const char *tipo, const char *id,
 }
 static void registrarNomeCatalogo(const char *base, const char *tipo, const char *id, const char *nome) {
   int i;
-  if (!base || !nome || !nome[0]) return;
+  if (!base || strlen(base) >= NV_ADDON_URL_MAX || !nome || !nome[0]) return;
   pthread_mutex_lock(&nomeCatTrava);
   for (i = 0; i < nNomeCat; i++)
     if (nomeCatBase(i, base) && !strcmp(nomeCat[i].tipo, tipo) && !strcmp(nomeCat[i].id, id)) break;
@@ -3148,7 +3167,8 @@ static int fileiraPodeSerPreservada(const CatFileira *f) {
     return cf_fixada(f->chave + sizeof CF_PREFIXO - 1);
   // Fileiras do Farol ("farol_*") sao recalculadas pelo compositor a cada
   // volta; uma falha dele nao reanexa a fileira anterior.
-  if (!strncmp(f->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) return 0;
+  if (!strncmp(f->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1) ||
+      !strncmp(f->chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1)) return 0;
   return !servidores_chave_fileira(f->chave) && homeestado_contexto_valido() &&
          homeestado_tem_fileira(f->chave);
 }
@@ -3185,6 +3205,23 @@ static void posicionarFarolPadrao(CatFileira *fil, int n) {
       para = n - 1 < 5 ? n - 1 : 5;
     }
     memmove(fil + para + 1, fil + para, sizeof *fil * (size_t)(n - 1 - para));
+    fil[para] = f;
+  }
+  // Fileiras de usuario criadas pelo Nuvio Sense ("sense_usr_*"): sem lugar
+  // salvo no snapshot, entram logo apos as recomendacoes / Continuar assistindo.
+  for (int u = 0; u < n; u++) {
+    int i, para = 0;
+    CatFileira f;
+    if (strncmp(fil[u].chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1)) continue;
+    if (homeestado_contexto_valido() && homeestado_ordem_fileira(fil[u].chave) >= 0) continue;
+    for (i = 0; i < n; i++) {
+      if (!strcmp(fil[i].chave, "continue_watching") ||
+          !strcmp(fil[i].chave, "farol_gosto1"))
+        if (i + 1 > para) para = i + 1;
+    }
+    if (u <= para) continue;
+    f = fil[u];
+    memmove(fil + para + 1, fil + para, sizeof *fil * (size_t)(u - para));
     fil[para] = f;
   }
 }
@@ -3351,6 +3388,34 @@ static ProgRegistro contRegs[PROG_MAX];
 
 // `enriquecer` = 1 paga o enfeite remoto (descEnfeitar); 0 entrega a fileira
 // crua, para a publicacao provisoria antes da rede (fioContinuar).
+static void enriquecerContinuar(CatItem *itens, int n) {
+  if (!itens || n <= 0) return;
+  CatItem *enfeitadas = malloc(sizeof *enfeitadas * (size_t)n);
+  if (enfeitadas) {
+    int i, ni, j;
+    memcpy(enfeitadas, itens, sizeof *enfeitadas * (size_t)n);
+    // A reserva exibida na rodada offline nao e um titulo resolvido.
+    // Enfeitar completa somente campos vazios; deixe-o substituir essa
+    // reserva quando a rede voltar, sem apagar a copia que a UI ja tem.
+    for (i = 0; i < n; i++)
+      if (!strcmp(enfeitadas[i].titulo,
+                  i18n(!strcmp(enfeitadas[i].tipo, "series") ? "Programa de TV" : "Filme")))
+        enfeitadas[i].titulo[0] = 0;
+    ni = descEnfeitar(enfeitadas, n);
+    for (i = 0; i < n; i++)
+      for (j = 0; j < ni; j++)
+        if (!strcmp(itens[i].imdb, enfeitadas[j].imdb) &&
+            !strcmp(itens[i].tipo, enfeitadas[j].tipo)) {
+          itens[i] = enfeitadas[j]; break;
+        }
+    free(enfeitadas);
+  }
+  for (int i = 0; i < n; i++)
+    if (!itens[i].titulo[0])
+      snprintf(itens[i].titulo, sizeof itens[i].titulo, "%s",
+               i18n(!strcmp(itens[i].tipo, "series") ? "Programa de TV" : "Filme"));
+}
+
 static int continuarLocalLer(CatItem *saida, int max, int enriquecer) {
   ProgRegistro *regs = contRegs;
   int k, i, n = 0;
@@ -3405,32 +3470,7 @@ static int continuarLocalLer(CatItem *saida, int max, int enriquecer) {
   // isso era perda de registro (#158), sobretudo kitsu/tmdb e providers
   // offline. Enriquece uma copia e reaplica por identidade; uma falha deixa
   // os metadados conhecidos (ou a reserva da UI), sem inventar arte.
-  if (n > 0 && enriquecer) {
-    CatItem *enfeitadas = malloc(sizeof *enfeitadas * (size_t)n);
-    if (enfeitadas) {
-      int ni, j;
-      memcpy(enfeitadas, saida, sizeof *enfeitadas * (size_t)n);
-      // A reserva exibida na rodada offline nao e um titulo resolvido.
-      // Enfeitar completa somente campos vazios; deixe-o substituir essa
-      // reserva quando a rede voltar, sem apagar a copia que a UI ja tem.
-      for (i = 0; i < n; i++)
-        if (!strcmp(enfeitadas[i].titulo,
-                    i18n(!strcmp(enfeitadas[i].tipo, "series") ? "Programa de TV" : "Filme")))
-          enfeitadas[i].titulo[0] = 0;
-      ni = descEnfeitar(enfeitadas, n);
-      for (i = 0; i < n; i++)
-        for (j = 0; j < ni; j++)
-          if (!strcmp(saida[i].imdb, enfeitadas[j].imdb) &&
-              !strcmp(saida[i].tipo, enfeitadas[j].tipo)) {
-            saida[i] = enfeitadas[j]; break;
-          }
-      free(enfeitadas);
-    }
-    for (i = 0; i < n; i++)
-      if (!saida[i].titulo[0])
-        snprintf(saida[i].titulo, sizeof saida[i].titulo, "%s",
-                 i18n(!strcmp(saida[i].tipo, "series") ? "Programa de TV" : "Filme"));
-  }
+  if (n > 0 && enriquecer) enriquecerContinuar(saida, n);
   if (n) printf("[desc] continuar assistindo local: %d\n", n);
   return n;
 }
@@ -3625,7 +3665,7 @@ static int filtrarRemoto(CatItem *v, int n, int (*aSeguir)(const char *),
     // aparecer como "em andamento" por alguns minutos. O desempate e por
     // instante — um registro local mais VELHO que o paused_at remoto nao
     // manda em nada.
-    { ProgRegistro r; char id[24], chave[48];
+    { ProgRegistro r; char id[48], chave[64];
       int tt = v[i].temporada, ee = v[i].episodio;
       prog_content_id(id, sizeof id, v[i].imdb, &tt, &ee);
       prog_chave(chave, sizeof chave, id, tt, ee);
@@ -3810,6 +3850,8 @@ static int contaASeguir(CatItem *lista, int n, int max, int comOutraFonte) {
 }
 
 
+static int wsNuncaASeguir(const char *id) { (void)id; return 0; }
+
 static int montarContinuar(CatItem *saida, int max) {
   // Discovery also runs for tracker-only users, without Nuvio cloud sync.
   if (contapend_reenviar) contapend_reenviar();
@@ -3817,16 +3859,15 @@ static int montarContinuar(CatItem *saida, int max) {
   // num fio so — a mesma razao do vetor de Decl mais abaixo.
   static CatItem doTrakt[CONT_MAX], daConta[CONT_MAX];
   // Tres fontes: conta, Trakt e Simkl, cada uma com ate CONT_MAX.
-  static Cand juntos[CONT_MAX * 4];
-  // Os REMOTOS numa lista so (Trakt e Simkl), por ponteiro. E ela que a conta
-  // enfrenta abaixo: para a regra "a mesma obra entra uma vez, a mais recente
-  // ganha", Trakt e Simkl sao a mesma pergunta feita a dois servicos.
-  static CatItem *remotos[CONT_MAX * 3];
+  static Cand juntos[CONT_MAX * 5];
+  // Os REMOTOS numa lista so (Trakt, Simkl, servidores e watch_state), por ponteiro.
+  static CatItem *remotos[CONT_MAX * 3 + WS_PULL_MAX];
   // O lote do Simkl vai no HEAP e so quando e pedido: 12 CatItem sao ~190 KB,
   // e na Samsung (teto de 128 MiB do WebAssembly) nao se paga isso em BSS para
   // quem nunca vinculou o Simkl.
-  CatItem *doSimkl = NULL, *doServidor = NULL;
-  int nT, nS = 0, nR = 0, nL, nJ = 0, i, j, fora = 0, repetidos = 0;
+  CatItem *doSimkl = NULL, *doServidor = NULL, *doWs = NULL;
+  WsPullItem *doWsRaw = NULL;
+  int nT, nS = 0, nR = 0, nL, nJ = 0, i, j, fora = 0, repetidos = 0, capWs = 0;
 
   // FONTE ESCOLHIDA EM AJUSTES (AJ_CWF_*). 0 = todas, 1 = so a conta Nuvio,
   // 2 = so o Trakt, 3 = so o Simkl. Existe porque quem usa a conta Nuvio e
@@ -3847,6 +3888,7 @@ static int montarContinuar(CatItem *saida, int max) {
   int querConta = fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_CONTA;
   int querTrakt = fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_TRAKT;
   int querSimkl = (fonte == AJ_CWF_AMBAS || fonte == AJ_CWF_SIMKL) && simkl_ativo();
+  int querWs    = (fonte == AJ_CWF_AMBAS);
 
   if (max > CONT_MAX) max = CONT_MAX;
   __atomic_add_fetch(&cwGer, 1u, __ATOMIC_RELAXED);
@@ -3906,6 +3948,95 @@ static int montarContinuar(CatItem *saida, int max) {
         if (achou < 0) remotos[nR++] = &doServidor[i];
         else if (instanteDaConta(&doServidor[i]) > instanteDaConta(remotos[achou]))
           remotos[achou] = &doServidor[i];
+      }
+    }
+  }
+  if (querWs) {
+    doWsRaw = calloc(WS_PULL_MAX, sizeof *doWsRaw);
+    if (doWsRaw) {
+      int nwr = wsenvio_puxar_items(doWsRaw, WS_PULL_MAX);
+      // Process all bounded pull items before dedupe/filtering; a CONT_MAX cut
+      // here lets duplicate episodes consume slots that later works can fill.
+      capWs = nwr < WS_PULL_MAX ? nwr : WS_PULL_MAX;
+      if (capWs > 0) doWs = calloc((size_t)capWs, sizeof *doWs);
+      if (doWs) {
+        int nw = 0;
+        long long agoraS = (long long)time(NULL);
+        for (i = 0; i < nwr && nw < capWs; i++) {
+          const WsPullItem *wi = &doWsRaw[i];
+          CatItem *c;
+          const char *baseId;
+          char cid[48], chave[64];
+          ProgRegistro pr;
+          long long atS, retMs;
+          int pct, catOk, ehSerie;
+          if (wi->played) continue;
+          pct = ws_pull_pct(wi);
+          if (!emAndamento(pct)) continue;
+          ehSerie = !strcmp(wi->tipo, "series");
+          if (ehSerie && (!wi->temSeason || wi->season < 0 || wi->episode <= 0)) continue;
+          baseId = wi->metaId[0] ? wi->metaId : wi->videoId;
+          prog_content_id(cid, sizeof cid, baseId, NULL, NULL);
+          if (!cid[0]) continue;
+          atS = wi->atS;
+          if (atS > agoraS + 86400) atS = agoraS + 86400;
+          retMs = (atS > 0 && atS <= 4102444800LL) ? atS * 1000LL : 0;
+          prog_chave(chave, sizeof chave, cid, ehSerie ? wi->season : 0, ehSerie ? wi->episode : 0);
+          if (prog_por_chave(chave, &pr) && pr.durSeg > 1.0 && pr.lastWatchedMs > retMs &&
+              !emAndamento((int)(100.0 * pr.posSeg / pr.durSeg))) {
+            fora++;
+            continue;
+          }
+          c = &doWs[nw];
+          memset(c, 0, sizeof *c);
+          catOk = cat_copiar_por_id(cid, wi->tipo, c);
+          if (!catOk) c->titulo[0] = 0;
+          c->rewatch = 0;
+          if (ehSerie) {
+            if (catOk && (c->temporada != wi->season || c->episodio != wi->episode)) {
+              c->nomeEpisodio[0] = 0;
+              c->tvdbEp = 0;
+            }
+            snprintf(c->tipo, sizeof c->tipo, "series");
+            c->temporada = wi->season;
+            c->episodio = wi->episode;
+            snprintf(c->imdb, sizeof c->imdb, "%s:%d:%d", cid, wi->season, wi->episode);
+          } else {
+            snprintf(c->tipo, sizeof c->tipo, "movie");
+            snprintf(c->imdb, sizeof c->imdb, "%s", cid);
+            c->temporada = c->episodio = 0;
+            c->nomeEpisodio[0] = 0;
+            c->tvdbEp = 0;
+          }
+          c->progresso = pct;
+          c->retomadoMs = retMs;
+          c->restanteMin = 0;
+          if (wi->durMs > 0 && wi->durMs <= 2592000000LL) {
+            long long pos = wi->posMs >= 0 ? wi->posMs
+                                           : (long long)((double)wi->durMs * pct / 100.0);
+            long long rem = wi->durMs - pos;
+            if (rem > 0 && rem <= 2592000000LL) c->restanteMin = (int)(rem / 60000.0 + 0.5);
+          }
+          nw++;
+        }
+        nw = filtrarRemoto(doWs, nw, wsNuncaASeguir, &fora);
+        { int w = 0;
+          for (i = 0; i < nw; i++)
+            if (emAndamento(doWs[i].progresso)) { if (w != i) doWs[w] = doWs[i]; w++; }
+            else fora++;
+          nw = w;
+        }
+        if (nw > 0) enriquecerContinuar(doWs, nw);
+        for (i = 0; i < nw; i++) {
+          int k, achou = -1;
+          for (k = 0; k < nR && achou < 0; k++)
+            if (mesmaObra(remotos[k], &doWs[i])) achou = k;
+          if (achou < 0) {
+            if (nR < (int)(sizeof remotos / sizeof *remotos)) remotos[nR++] = &doWs[i];
+          } else if (candidatoVence(&doWs[i], remotos[achou])) {
+            remotos[achou] = &doWs[i];
+          }
+        }
       }
     }
   }
@@ -4015,10 +4146,10 @@ static int montarContinuar(CatItem *saida, int max) {
   // "Proximos episodios" com eles. `showUnairedNextUp` desligado os tira de vez
   // (shouldShowNextUpEpisodeForContinueWatching do web): antes esta preferencia
   // tambem nao era lida por ninguem.
-  { static CwoItem cwo[CONT_MAX * 4];
-    static Cand ordenados[CONT_MAX * 4];
-    static int perm[CONT_MAX * 4];
-    static const char *futIds[CONT_MAX * 4];
+  { static CwoItem cwo[CONT_MAX * 5];
+    static Cand ordenados[CONT_MAX * 5];
+    static int perm[CONT_MAX * 5];
+    static const char *futIds[CONT_MAX * 5];
     long long agora = (long long)time(NULL) * 1000LL;
     int modo = ajustes_cw_ordem(), naoExibidos = ajustes_cw_mostrar_nao_exibidos();
     int proxFora = 0, escondidos = 0, semData = 0, principal, nFut = 0, mp, mf, w = 0;
@@ -4123,6 +4254,8 @@ static int montarContinuar(CatItem *saida, int max) {
       fflush(stdout);
       free(doSimkl);
       free(doServidor);
+      free(doWs);
+      free(doWsRaw);
       return k;
     }
   }
@@ -4133,6 +4266,7 @@ static int montarContinuar(CatItem *saida, int max) {
              saida[i].episodio, saida[i].progresso, juntos[i].ms,
              juntos[i].item >= daConta && juntos[i].item < daConta + CONT_MAX ? "conta"
              : doSimkl && juntos[i].item >= doSimkl && juntos[i].item < doSimkl + CONT_MAX ? "simkl"
+             : doWs && juntos[i].item >= doWs && juntos[i].item < doWs + capWs ? "watch_state"
              : "trakt");
   }
   // O que ja foi localizado antes entra AQUI, sem rede: a fileira nao pisca em
@@ -4167,6 +4301,8 @@ static int montarContinuar(CatItem *saida, int max) {
   // O lote do Simkl ja foi COPIADO para `saida` acima; nada mais aponta nele.
   free(doSimkl);
   free(doServidor);
+  free(doWs);
+  free(doWsRaw);
   return nJ;
 }
 
@@ -4358,6 +4494,9 @@ static int podarFarol(const CatFileira *fils, int nf, CatFileira *saida) {
     if (!strncmp(fils[k].chave, CAT_PREFIXO_FAROL,
                  sizeof CAT_PREFIXO_FAROL - 1) &&
         (!ativo || fils[k].farolSelo != selo))
+      continue;
+    if (!strncmp(fils[k].chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1) &&
+        !(farol_fileira_usuario_ativa && farol_fileira_usuario_ativa(fils[k].chave)))
       continue;
     saida[w++] = fils[k];
   }
@@ -4785,8 +4924,36 @@ typedef struct {
   int nWl, nCol;
   int pronto, largado;
   NvPerfilSessao sessao;
+  unsigned montagem;
 } ListasTrakt;
 static pthread_mutex_t listasTrava = PTHREAD_MUTEX_INITIALIZER;
+static struct {
+  NvPerfilSessao sessao;
+  unsigned long long credencial, pedido;
+  unsigned ultimoOk, montagem;
+  int aguardaCatalogo, falhaHttp;
+  DescWatchlistEstado estado;
+} watchlist;
+
+DescWatchlistEstado desc_watchlist_estado(unsigned *ultimoOk, unsigned long long *pedido,
+                                         int *falhaHttp) {
+  NvPerfilSessao sessao = descSessao();
+  unsigned long long credencial = trakt_credencial_geracao();
+  DescWatchlistEstado estado = DESC_WATCHLIST_INATIVA;
+  if (ultimoOk) *ultimoOk = 0;
+  if (pedido) *pedido = 0;
+  if (falhaHttp) *falhaHttp = 0;
+  pthread_mutex_lock(&listasTrava);
+  if (watchlist.sessao == sessao && watchlist.credencial == credencial) {
+    estado = watchlist.estado;
+    if (ultimoOk) *ultimoOk = watchlist.ultimoOk;
+    if (pedido) *pedido = watchlist.pedido;
+    if (falhaHttp) *falhaHttp = watchlist.falhaHttp;
+  }
+  pthread_mutex_unlock(&listasTrava);
+  return estado;
+}
+
 
 static void listasLiberar(ListasTrakt *j) {
   if (!j) return;
@@ -4805,10 +4972,59 @@ static int listaGuardada(CatItem *v, int max, int fonte, int colecao) {
   return n;
 }
 
-static CatItem *listaBuscar(const char *qual, int *n) {
+// A resposta da rede termina antes de os itens ficarem disponiveis na grade.
+static void watchlistPublicar(unsigned montagem) {
+  NvPerfilSessao sessao = descSessao();
+  if (!nv_perfil_sessao_travar(sessao)) return;
+  unsigned long long credencial = trakt_credencial_geracao();
+  pthread_mutex_lock(&listasTrava);
+  if (watchlist.aguardaCatalogo && montagem == montagemGeracao &&
+      watchlist.montagem == montagem && watchlist.sessao == sessao &&
+      watchlist.credencial == credencial) {
+    watchlist.aguardaCatalogo = 0;
+    watchlist.estado = DESC_WATCHLIST_OK;
+    watchlist.ultimoOk = SDL_GetTicks();
+  }
+  pthread_mutex_unlock(&listasTrava);
+  nv_perfil_sessao_destravar();
+}
+
+static CatItem *listaBuscar(const char *qual, int *n, unsigned montagem) {
   CatItem *v = NULL, *menor;
+  NvPerfilSessao sessao = descSessao();
+  unsigned long long credencial = 0, pedido = 0;
+  if (!strcmp(qual, "watchlist") && trakt_ativo() && nv_perfil_sessao_travar(sessao)) {
+    credencial = trakt_credencial_geracao();
+    pthread_mutex_lock(&listasTrava);
+    if (montagemGeracao == montagem) {
+      if (watchlist.sessao != sessao || watchlist.credencial != credencial)
+        watchlist.ultimoOk = 0;
+      watchlist.sessao = sessao;
+      watchlist.credencial = credencial;
+      pedido = ++watchlist.pedido;
+      watchlist.montagem = montagem;
+      watchlist.aguardaCatalogo = 0;
+      watchlist.falhaHttp = 0;
+      watchlist.estado = DESC_WATCHLIST_CARREGANDO;
+    }
+    pthread_mutex_unlock(&listasTrava);
+    nv_perfil_sessao_destravar();
+  }
   *n = trakt_lista_cresc(qual, &v, LISTA_TRAKT_MAX);
   int accepted = *n >= 0;
+  if (pedido && nv_perfil_sessao_travar(sessao)) {
+    unsigned long long atual = trakt_credencial_geracao();
+    pthread_mutex_lock(&listasTrava);
+    if (pedido == watchlist.pedido && atual == credencial && montagem == montagemGeracao) {
+      watchlist.aguardaCatalogo = accepted;
+      if (!accepted) {
+        watchlist.falhaHttp = *n == TRAKT_LISTA_FALHA_HTTP;
+        watchlist.estado = DESC_WATCHLIST_FALHOU;
+      }
+    }
+    pthread_mutex_unlock(&listasTrava);
+    nv_perfil_sessao_destravar();
+  }
   if (*n < 0 && descSessaoAtual()) {
     free(v);
     v = malloc(sizeof *v * (size_t)LISTA_TRAKT_MAX);
@@ -4841,8 +5057,8 @@ static void *fioListas(void *u) {
   int nw = 0, nc = 0;
   CatItem *wl = NULL, *col = NULL;
   if (descSessaoVincular(j->sessao)) {
-    wl = listaBuscar("watchlist", &nw);
-    if (descSessaoAtual()) col = listaBuscar("collection", &nc);
+    wl = listaBuscar("watchlist", &nw, j->montagem);
+    if (descSessaoAtual()) col = listaBuscar("collection", &nc, j->montagem);
   }
   pthread_mutex_lock(&listasTrava);
   if (j->largado) {
@@ -4857,11 +5073,12 @@ static void *fioListas(void *u) {
 }
 
 // NULL se nem o fio deu para criar: montar() busca no fim, no proprio fio.
-static ListasTrakt *listasLargar(void) {
+static ListasTrakt *listasLargar(unsigned montagem) {
   ListasTrakt *j = calloc(1, sizeof *j);
   pthread_t t;
   if (!j) return NULL;
   j->sessao = descSessao();
+  j->montagem = montagem;
   if (pthread_create(&t, NULL, fioListas, j) != 0) { free(j); return NULL; }
   pthread_detach(t);
   return j;
@@ -4912,6 +5129,7 @@ static void publicarParcial(CatItem **lote, int *cap, int n,
     }
   }
   publicarMontagem(*lote, n + extra, fils, nf);
+  if (extra) watchlistPublicar(j->montagem);
   parcialNaTela = 1;
 }
 
@@ -5035,6 +5253,7 @@ static void *montar(void *u) {
   // posicoes do catalogo nessa fileira, entao a ordem aqui e o que define o
   // que aparece la — e o historico tem de ganhar das recomendacoes.
   marco("montar: inicio");
+  int forcada = 0;
   nManiFalhouVolta = 0; nPendSnap = 0; homeNaoFrescasVolta = 0;     // ver salvarSnapshot
   // LIMPEZA UNICA DO #197 (fileiras.c, fil_migrar_197). So com a ordem da conta
   // na mao: ela e a prova de escolha que a limpeza usa; sem ela, fica para a
@@ -5077,7 +5296,7 @@ static void *montar(void *u) {
   cargaFase(1);
   maniLargar();
   // E a watchlist/colecao do Trakt tambem: ver ListasTrakt.
-  listas = listasLargar();
+  listas = listasLargar(minhaGeracao);
   // VOLTA CONDENADA PARA AQUI, e nao no fim. desc_repetir (credencial, idioma,
   // addons depois de a lista ser lida) troca montagemGeracao, e uma volta com a
   // geracao velha ja estava destinada ao descarte do fim — so que chegava la
@@ -5095,6 +5314,7 @@ static void *montar(void *u) {
         listasNaTela = 1; \
         if (listas->nWl) descCatMesclar(listas->wl, listas->nWl); \
         if (listas->nCol) descCatMesclar(listas->col, listas->nCol); \
+        watchlistPublicar(minhaGeracao); \
         marco("listas do trakt na tela"); \
       } else if (n == nPublicado || n == 0) { \
         /* So com o lote igual ao que esta na tela: o rabo de rascunho nao \
@@ -5421,8 +5641,9 @@ static void *montar(void *u) {
       int pedidos = 0, responderam = 0, vazios = 0, duplicados = 0;
       int cursor = 0, rodadas = 0;
       int servidasPre = 0;
+      forcada = __atomic_load_n(&homeForcarRede, __ATOMIC_ACQUIRE);
       const int servirPre =
-          !__atomic_exchange_n(&homeForcarRede, 0, __ATOMIC_ACQ_REL) &&
+          !forcada &&
           cat_home_fresca_valida((long long)time(NULL), NV_HOME_PRE_VALIDADE_S);
       homeNaoFrescasVolta = 0;
       // Zera POR CICLO. Um contador que so cresce diria, na terceira volta, um
@@ -5720,23 +5941,24 @@ static void *montar(void *u) {
       // aqui, depois dos catalogos e do alimento do destaque, porque as fontes
       // sem genero da pasta leem as janelas que o laco acabou de publicar em
       // fil[]/lote — e nao as da tela, que ainda sao as da volta anterior.
-      // A pasta vai COPIADA sob a trava (col_copiar_pasta) antes da rede; troca
+      // A pasta vai COPIADA sob a trava antes da rede; troca
       // de perfil no meio condena a volta (CONDENADA) e nada disto publica.
       // Fileira escondida pela pessoa nao faz pedido nenhum.
+      if (cf_precisa_migrar()) cf_migrar_legado(-1);
       { int ncf = cf_n(), nMortas = 0;
         static ColSource fontesCopia[COL_SOURCE_MAX];
         static CatItem uni[DESC_ITENS_POR_FILEIRA];
         static char mortas[COLPIN_MORTAS][sizeof fontesCopia[0].base];
         static ColFolder copia;
         for (int cf = 0; cf < ncf && nFil < CAT_FIL_MAX; cf++) {
-          const ColFolder *ref = cf_pasta(cf);
           ColFolder *pasta = &copia;
-          char id[sizeof copia.id], chave[sizeof CF_PREFIXO + sizeof copia.id];
-          int got;
-          if (!ref) continue;
-          snprintf(id, sizeof id, "%s", ref->id);
-          if (!col_copiar_pasta(id, &copia, fontesCopia)) continue;
-          snprintf(chave, sizeof chave, "%s%s", CF_PREFIXO, copia.id);
+          char pinId[CF_ID_MAX], chave[sizeof CF_PREFIXO - 1 + CF_ID_MAX];
+          const char *rawId;
+          int ehKit, got;
+          if (!cf_id(cf, pinId, sizeof pinId)) continue;
+          cf_decodificar_pin_id(pinId, &rawId, &ehKit);
+          if (!col_copiar_pasta_origem(rawId, ehKit, &copia, fontesCopia)) continue;
+          snprintf(chave, sizeof chave, CF_PREFIXO "%s", pinId);
           if (fil_oculta(chave)) continue;
           got = colpinItens(pasta, uni, DESC_ITENS_POR_FILEIRA, fil, nFil, lote,
                             mortas, &nMortas);
@@ -5747,7 +5969,7 @@ static void *montar(void *u) {
           if (got <= 0) break;
           CatFileira *f = &fil[nFil++];
           memset(f, 0, sizeof *f);
-          snprintf(f->chave,  sizeof f->chave,  "%s%s", CF_PREFIXO, pasta->id);
+          snprintf(f->chave,  sizeof f->chave,  "%s", chave);
           snprintf(f->titulo, sizeof f->titulo, "%s", pasta->title);
           memcpy(lote + n, uni, sizeof(CatItem) * (size_t)got);
           f->ini = n; f->n = got;
@@ -5841,7 +6063,7 @@ static void *montar(void *u) {
     GARANTE(TRAKT_LISTA_MAX);
     for (int t = 0; t < 2; t++) {
       int count = 0;
-      CatItem *saved = listaBuscar(t ? "collection" : "watchlist", &count);
+      CatItem *saved = listaBuscar(t ? "collection" : "watchlist", &count, minhaGeracao);
       GARANTE(count);
       if (count <= cap - n && count > 0) {
         memcpy(lote + n, saved, sizeof *saved * (size_t)count);
@@ -5906,7 +6128,7 @@ static void *montar(void *u) {
   // em cima, ja recusa reanexar a chave farol_ antiga. Nao gasta o limite:
   // o teto conta so Decl de add-on; o teto das farol_ e CAT_FIL_MAX (com a
   // vaga do Continuar em voo preservada, como acima).
-  GARANTE(FAROL_HOME_ITENS);
+  GARANTE(FAROL_HOME_ITENS + FAROL_USR_FIL_MAX * FAROL_USR_FIL_ITENS);
   if (farol_home_fileiras)
     farol_home_fileiras(lote, &n, cap, filsLote, &nFilsLote,
                         nContinuar ? CAT_FIL_MAX : CAT_FIL_MAX - 1);
@@ -5962,7 +6184,8 @@ static void *montar(void *u) {
       int total = 0, raw = 0, count = servidores_pagina(keys[i], 0, 24, items, 24, &total, &raw);
       if (count <= 0) continue;
       GARANTE(count); int begin = n;
-      for (int j = 0; j < count && n < cap; j++) if (items[j].imdb[0] && !jfid_e(items[j].imdb)) lote[n++] = items[j];
+      // Como nas fileiras da Biblioteca, ids opacos de servidor continuam navegáveis localmente.
+      for (int j = 0; j < count && n < cap; j++) if (items[j].imdb[0]) lote[n++] = items[j];
       if (n == begin) continue;
       CatFileira *row = &filsLote[nFilsLote++]; memset(row, 0, sizeof *row);
       snprintf(row->chave, sizeof row->chave, "%s", keys[i]); snprintf(row->titulo, sizeof row->titulo, "%s", names[i]);
@@ -6035,6 +6258,7 @@ static void *montar(void *u) {
       marco("catalogo da rede igual ao da tela: nao republicado");
       printf("[desc] catalogo montado com %d titulos, igual ao que esta na tela; mantido\n", n);
     }
+    watchlistPublicar(minhaGeracao);
     DESC_PUBLICAR(cat_cache_substituido());
     // Volta com todas as fileiras da rede: a home precomputada vale de novo
     // por NV_HOME_PRE_VALIDADE_S. Servida do snapshot, mantem o horario antigo.
@@ -6110,6 +6334,7 @@ static void *montar(void *u) {
           salvarSnapshot(filsMontadas, nFileirasMontadas, estadoSalvo);
       }
     }
+    if (forcada) __atomic_store_n(&homeForcarRede, 0, __ATOMIC_RELEASE);
     // Grava so o resultado COMPLETO, nao as publicacoes parciais: um cache
     // com tres fileiras faria a proxima abertura nascer pela metade e so
     // completar quando a rede respondesse — exatamente o que o cache existe
@@ -6132,6 +6357,8 @@ static void *montar(void *u) {
         printf("[desc] cache descartado: conta/perfil/addons mudou durante a montagem\n");
     }
   } else {
+    // Uma watchlist vazia tambem conclui a carga, mesmo sem novo catalogo.
+    if (fonteIntacta(&ctxIni)) watchlistPublicar(minhaGeracao);
     printf("[desc] nada veio da rede; segue o catalogo do pacote\n");
   }
   fflush(stdout);
@@ -6265,7 +6492,95 @@ int desc_sessao_aberta(void) {
   return aberta;
 }
 
-void desc_sessao_passo(void) { descTentarAbertura(); }
+static int farolRecomporPend;   // só via __atomic_*; clang recusa _Atomic nesses builtins.
+
+void desc_recompor_farol_agendar(void) {
+  __atomic_store_n(&farolRecomporPend, 1, __ATOMIC_RELEASE);
+}
+
+void desc_recompor_farol(void) {
+  int catN, nf, n = 0, cap, nFilsLote = 0;
+  CatItem *lote = NULL;
+  uint8_t *inFarol = NULL, *inOutro = NULL;
+  int *remap = NULL;
+  CatFileira *filsLote = NULL;
+
+  if (!descSessaoAtual()) return;
+  if (desc_montando()) {
+    __atomic_store_n(&farolRecomporPend, 1, __ATOMIC_RELEASE);
+    return;
+  }
+
+  catN = cat_n();
+  nf = cat_n_fileiras();
+  if (catN <= 0 || nf <= 0) return;
+
+  cap = catN + FAROL_HOME_ITENS + FAROL_USR_FIL_MAX * FAROL_USR_FIL_ITENS + 32;
+  lote = calloc((size_t)cap, sizeof *lote);
+  inFarol = calloc((size_t)catN, 1);
+  inOutro = calloc((size_t)catN, 1);
+  remap = malloc(sizeof(int) * (size_t)catN);
+  filsLote = calloc(CAT_FIL_MAX, sizeof *filsLote);
+  if (!lote || !inFarol || !inOutro || !remap || !filsLote) goto out;
+
+  for (int i = 0; i < catN; i++) remap[i] = -1;
+  for (int r = 0; r < nf; r++) {
+    const CatFileira *cf = cat_fileira(r);
+    int ehFarol;
+    if (!cf) continue;
+    ehFarol = !strncmp(cf->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1);
+    for (int j = 0; j < cf->n; j++) {
+      int idx = cf->ini + j;
+      if (idx >= 0 && idx < catN) {
+        if (ehFarol) inFarol[idx] = 1;
+        else inOutro[idx] = 1;
+      }
+    }
+  }
+
+  for (int i = 0; i < catN && n < cap; i++) {
+    if (inFarol[i] && !inOutro[i]) continue;
+    if (cat_copiar_item(i, &lote[n])) remap[i] = n++;
+  }
+
+  for (int r = 0; r < nf && nFilsLote < CAT_FIL_MAX; r++) {
+    const CatFileira *cf = cat_fileira(r);
+    CatFileira f;
+    if (!cf) continue;
+    if (!strncmp(cf->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) continue;
+    f = *cf;
+    if (f.n > 0) {
+      if (f.ini < 0 || f.ini >= catN || remap[f.ini] < 0) continue;
+      f.ini = remap[f.ini];
+      if (f.ini + f.n > n) f.n = n - f.ini;
+      if (f.n <= 0) continue;
+    } else {
+      f.ini = 0;
+    }
+    filsLote[nFilsLote++] = f;
+  }
+
+  if (farol_home_fileiras)
+    farol_home_fileiras(lote, &n, cap, filsLote, &nFilsLote, CAT_FIL_MAX);
+  ordenarPorSnapshot(filsLote, nFilsLote);
+  nFileirasMontadas = podarFarol(filsLote, nFilsLote, filsMontadas);
+  publicarMontagem(lote, n, filsMontadas, nFileirasMontadas);
+
+out:
+  free(lote);
+  free(inFarol);
+  free(inOutro);
+  free(remap);
+  free(filsLote);
+}
+
+void desc_sessao_passo(void) {
+  descTentarAbertura();
+  if (__atomic_load_n(&farolRecomporPend, __ATOMIC_ACQUIRE) && !desc_montando()) {
+    if (__atomic_exchange_n(&farolRecomporPend, 0, __ATOMIC_ACQ_REL))
+      desc_recompor_farol();
+  }
+}
 
 void desc_sessao_preparada(void) {
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
@@ -6307,6 +6622,7 @@ int desc_catalogos_fora(void) { return catalogosFora; }
 // da ordem, senao a uniao as jogaria para o fim como chaves desconhecidas.
 void desc_remontar_fileiras(void) {
   if (!nv_perfil_sessao_atual(montagemSessao)) return;
+  if (cf_precisa_migrar()) cf_migrar_legado(-1);
   static CatFileira saidaFil[CAT_FIL_MAX];
   const char *chaves[CAT_FIL_MAX];
   int idxCat[CAT_FIL_MAX], ordem[CAT_FIL_MAX], antes[CAT_FIL_MAX];
@@ -6321,16 +6637,39 @@ void desc_remontar_fileiras(void) {
   // republicava o que a memoria guardava (revisao FAROL45 r1). Nem quando
   // o carimbo e de antes do ultimo "Zerar o gosto": a epoca anda no reset
   // e a fileira montada antes dele fica morta (FAROL45C).
+  // 1. fileiras fixas (Continuar, social, colecoes fixadas); farol_* entra com
+  // indices ao vivo do catalogo e vai para seus slots depois dos catalogos.
+  CatFileira farolFils[CAT_FIL_MAX];
+  int nFarol = 0;
   {
     const int ativoFarol = farol_ativo && farol_ativo();
     const unsigned seloFarol = farol_selo ? farol_selo() : 0;
-    for (i = 0; i < nFileirasMontadas && nOut < CAT_FIL_MAX; i++) {
-      const CatFileira *fixa = &filsMontadas[i];
-      if (!fixa->base[0] && !strncmp(fixa->chave, CF_PREFIXO, sizeof CF_PREFIXO - 1) &&
-          !cf_fixada(fixa->chave + sizeof CF_PREFIXO - 1)) continue;
-      if (!strncmp(fixa->chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1) &&
-          (!ativoFarol || fixa->farolSelo != seloFarol)) continue;
-      if (!fixa->base[0]) saidaFil[nOut++] = filsMontadas[i];
+    int liveNF = cat_n_fileiras();
+    for (i = 0; i < nFileirasMontadas; i++) {
+      CatFileira fixa = filsMontadas[i];
+      if (fixa.base[0]) continue;
+      if (!strncmp(fixa.chave, CF_PREFIXO, sizeof CF_PREFIXO - 1) &&
+          !cf_fixada(fixa.chave + sizeof CF_PREFIXO - 1)) continue;
+      if (!strncmp(fixa.chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) {
+        int r, achou = 0;
+        if (!ativoFarol || fixa.farolSelo != seloFarol || fil_oculta(fixa.chave)) continue;
+        for (r = 0; r < liveNF; r++) {
+          const CatFileira *cf = cat_fileira(r);
+          if (cf && !strcmp(cf->chave, fixa.chave) &&
+              cf->farolSelo == seloFarol && cf->n > 0) {
+            fixa.ini = cf->ini;
+            fixa.n = cf->n;
+            fixa.farolSelo = cf->farolSelo;
+            achou = 1;
+            break;
+          }
+        }
+        if (achou && nFarol < CAT_FIL_MAX) farolFils[nFarol++] = fixa;
+        continue;
+      }
+      if (!strncmp(fixa.chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1) &&
+          !(farol_fileira_usuario_ativa && farol_fileira_usuario_ativa(fixa.chave))) continue;
+      if (nOut < CAT_FIL_MAX) saidaFil[nOut++] = fixa;
     }
   }
 
@@ -6419,8 +6758,50 @@ void desc_remontar_fileiras(void) {
 
   teto = fil_limite() + nOut;
   if (teto < 1 || teto > CAT_FIL_MAX) teto = CAT_FIL_MAX;
-  for (k = 0; k < nCat && nOut < teto && nOut < CAT_FIL_MAX; k++)
+  for (k = 0; k < nCat && nOut < teto && nOut + nFarol < CAT_FIL_MAX; k++)
     saidaFil[nOut++] = filsMontadas[idxCat[ordem[k]]];
+  for (i = 0; i < nFarol && nOut < CAT_FIL_MAX; i++)
+    saidaFil[nOut++] = farolFils[i];
+  if (nFarol > 0) {
+    if (homeestado_contexto_valido()) {
+      char fChaves[CAT_FIL_MAX][sizeof saidaFil[0].chave];
+      int fOrd[CAT_FIL_MAX], nf = 0, a, b;
+      for (i = 0; i < nOut; i++) {
+        if (!strncmp(saidaFil[i].chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1)) {
+          int pos = homeestado_ordem_fileira(saidaFil[i].chave);
+          if (pos >= 0 && nf < CAT_FIL_MAX) {
+            snprintf(fChaves[nf], sizeof fChaves[nf], "%s", saidaFil[i].chave);
+            fOrd[nf] = pos;
+            nf++;
+          }
+        }
+      }
+      for (a = 1; a < nf; a++) {
+        char tc[sizeof fChaves[0]];
+        int tp = fOrd[a];
+        memcpy(tc, fChaves[a], sizeof tc);
+        b = a - 1;
+        while (b >= 0 && fOrd[b] > tp) {
+          memcpy(fChaves[b + 1], fChaves[b], sizeof fChaves[b + 1]);
+          fOrd[b + 1] = fOrd[b];
+          b--;
+        }
+        memcpy(fChaves[b + 1], tc, sizeof fChaves[b + 1]);
+        fOrd[b + 1] = tp;
+      }
+      for (a = 0; a < nf; a++) {
+        int de = -1, para = fOrd[a] < nOut - 1 ? fOrd[a] : nOut - 1;
+        for (i = 0; i < nOut; i++) if (!strcmp(saidaFil[i].chave, fChaves[a])) { de = i; break; }
+        if (de >= 0 && de != para) {
+          CatFileira f = saidaFil[de];
+          memmove(saidaFil + de, saidaFil + de + 1, sizeof *saidaFil * (size_t)(nOut - de - 1));
+          memmove(saidaFil + para + 1, saidaFil + para, sizeof *saidaFil * (size_t)(nOut - 1 - para));
+          saidaFil[para] = f;
+        }
+      }
+    }
+    posicionarFarolPadrao(saidaFil, nOut);
+  }
 
   // #327: a fileira so do destaque fica, fora da conta do limite.
   if (heroAlimChave[0] && nOut < CAT_FIL_MAX) {
@@ -6433,9 +6814,13 @@ void desc_remontar_fileiras(void) {
          nOut, nFileirasMontadas,
          engolidas ? " (algumas engolidas por colecao)" : "");
   fflush(stdout);
-  nFileirasMontadas = nOut;
-  memcpy(filsMontadas, saidaFil, sizeof(CatFileira) * (size_t)nOut);
-  DESC_PUBLICAR(cat_republicar_fileiras(saidaFil, nOut));
+  if (nv_perfil_sessao_travar(montagemSessao)) {
+    nOut = podarFarol(saidaFil, nOut, saidaFil);
+    nFileirasMontadas = nOut;
+    memcpy(filsMontadas, saidaFil, sizeof(CatFileira) * (size_t)nOut);
+    cat_republicar_fileiras(saidaFil, nOut);
+    nv_perfil_sessao_destravar();
+  }
 
   // A VAGA QUE A COLECAO LIBEROU TEM DE SER PREENCHIDA, e so a rede tem com que.
   //
@@ -9300,11 +9685,11 @@ static char *cinemetaMeta(const char *tipoItem, const char *tt, int *ehFilme) {
 // The IMDb id a title page found for an id from another space (tmdb:/tvdb:), kept so OpenSeek can ask the
 // owner's server by it later (it only knows IMDb ids). Without it, a friend who opened Law & Order from a Nuvio
 // row (tmdb:2734) got "not in the shared library" without the server ever being asked.
-static void imdbLembrar(const char *id, const char *tt) {
+static void imdbLembrar(const char *id, int serie, const char *tt) {
   char base[64], chave[96];
   idbase_copiar(id, base, sizeof base);
   if (!tt || strncmp(tt, "tt", 2) || (strncmp(base, "tmdb:", 5) && strncmp(base, "tvdb:", 5))) return;
-  snprintf(chave, sizeof chave, "imdb-de/%s", base);
+  snprintf(chave, sizeof chave, "imdb-type/%s/%s", serie ? "series" : "movie", base);
   metaCacheGuardar(chave, tt);
 }
 
@@ -9316,7 +9701,7 @@ int desc_imdb_para(const char *id, int serie, char *tt, size_t n) {
   idbase_copiar(id, base, sizeof base);
   if (idbase_e_imdb(base)) { snprintf(tt, n, "%s", base); return 1; }
   if (strncmp(base, "tmdb:", 5) && strncmp(base, "tvdb:", 5)) return 0;
-  snprintf(chave, sizeof chave, "imdb-de/%s", base);
+  snprintf(chave, sizeof chave, "imdb-type/%s/%s", serie ? "series" : "movie", base);
   c = metaCacheObter(chave);
   if (c) {
     if (!strncmp(c, "tt", 2)) snprintf(tt, n, "%s", c);
@@ -9330,7 +9715,7 @@ int desc_imdb_para(const char *id, int serie, char *tt, size_t n) {
     if (c && js_texto_raiz_em(c, NULL, "imdb_id", v, sizeof v) && !strncmp(v, "tt", 2)) snprintf(tt, n, "%s", v);
     free(c);
   }
-  if (tt[0]) imdbLembrar(base, tt);
+  if (tt[0]) imdbLembrar(base, serie, tt);
   return tt[0] != 0;
 }
 
@@ -9537,7 +9922,7 @@ static int metaCatalogoResolver(const CatItem *orig, MetaFontes *mf, int indice)
     if (!armFeito) { armFeito = 1; arm_consultar(id, orig->tipo, &arm); }
     snprintf(mf->tt, sizeof mf->tt, "%s", arm.imdb);
   }
-  if (!ehImdb) imdbLembrar(id, mf->tt);
+  /* imdbLembrar deferred until mf->ehFilme is resolved below. */
   // c) o Cinemeta completa o que faltar (ou e a base, se nenhum addon serviu).
   // #794: com addon preferido, episodios vêm só do addon — sem Cinemeta. Mas a
   // preferencia so dispensa o provedor geral quando um addon respondeu com
@@ -9576,6 +9961,7 @@ static int metaCatalogoResolver(const CatItem *orig, MetaFontes *mf, int indice)
     else if (!strcmp(orig->tipo, "series")) mf->ehFilme = 0;
     else mf->ehFilme = !desc_meta_tem_temporadas(mf->corpo[0]);
   }
+  if (!ehImdb && mf->tt[0]) imdbLembrar(id, !mf->ehFilme, mf->tt);
   // Id do IMDb so com Cinemeta na base nao muda o caminho antigo.
   if (ehImdb && mf->cine[0] && !prefAddon794) return 0;
   return 1;
@@ -10186,6 +10572,7 @@ static DescItemLista vtExtra[VT_MAX];   // paralela a vtItens; ver descoberta.h
 static int      vtN;
 static char     vtBase[NV_ADDON_URL_MAX], vtTipo[8], vtCat[96], vtGenre[96];
 static int      vtPagina, vtPaginaInicial, vtFim, vtFioVivo, vtErro, vtReplay, vtReload, vtPaginaMudou;
+static int      vtServidorTotal;
 static int      vtPagSemProgresso;   // paginas seguidas sem item novo (prov MDBList)
 static int      vtBrutosVistos;      // itens crus somados nas paginas MDBList
 static uint64_t vtReplayHash;
@@ -10833,10 +11220,10 @@ static void *fioVerTudo(void *u) {
   int paginas = 0;
   for (;;) {
   char url[NV_ADDON_PEDIDO_MAX], base[NV_ADDON_URL_MAX], type[8], id[96], genre[96], encoded[290], *corpo;
-  int raw=0, ocultos=0, skip, cap, prov, antes, status=0, reload; unsigned generation;
+  int raw=0, ocultos=0, skip, inicio, cap, prov, antes, status=0, reload; unsigned generation;
   ColSource fonte;
   pthread_mutex_lock(&vtTrava);
-  skip=vtPagina; generation=vtGeracao; prov=vtProvedor;
+  skip=vtPagina; inicio=vtPaginaInicial; generation=vtGeracao; prov=vtProvedor;
   reload=vtReload && !prov && strcmp(vtBase, "servidores");
   if (reload) { skip = vtPaginaInicial; vtReload = 0; }
   if (geracaoPaginas != generation) { geracaoPaginas = generation; paginas = 0; }
@@ -10854,15 +11241,24 @@ static void *fioVerTudo(void *u) {
   // Personal servers reuse this worker and grid. The sentinel is an internal
   // route, never an address; private items remain confined to this view.
   if (!strcmp(base, "servidores")) {
-    CatItem *lote = calloc(60, sizeof *lote);
-    int total = 0, n = lote ? servidores_pagina(id, skip, 60, lote, 60, &total, &raw) : -1;
+    // A grade reutiliza vtItens a cada página de VT_MAX posições do servidor.
+    // O último pedido cabe inteiro na página, inclusive se houver itens inválidos.
+    int limite = VT_MAX - (skip - inicio);
+    if (limite > 60) limite = 60;
+    CatItem *lote = calloc((size_t)limite, sizeof *lote);
+    int total = 0, n = lote ? servidores_pagina(id, skip, limite, lote, limite, &total, &raw) : -1;
     pthread_mutex_lock(&vtTrava);
-    if (generation != vtGeracao) { pthread_mutex_unlock(&vtTrava); free(lote); continue; }
-    vtErro = n < 0;
-    if (n >= 0) {
-      for (int i = 0; i < n && vtN < VT_MAX; i++) vtItens[vtN++] = lote[i];
+    if (generation != vtGeracao || !descSessaoAtual()) {
+      pthread_mutex_unlock(&vtTrava); free(lote); continue;
+    }
+    vtErro = n < 0 || n > raw || raw > limite || skip > INT_MAX - raw;
+    if (!vtErro) {
+      memcpy(vtItens + vtN, lote, (size_t)n * sizeof *lote);
+      vtN += n;
       vtPagina += raw;
-      vtFim = raw < 60 || vtPagina >= total || vtN >= VT_MAX;
+      vtServidorTotal = total;
+      vtFim = !raw || (total > 0 ? vtPagina >= total : raw < limite) ||
+              vtPagina - inicio >= VT_MAX;
     }
     vtFioVivo = 0;
     pthread_mutex_unlock(&vtTrava);
@@ -11199,6 +11595,7 @@ void desc_vertudo_filtro_desde(const char *base, const char *tipo, const char *c
   snprintf(vtCat,  sizeof vtCat,  "%s", catId);
   snprintf(vtGenre,sizeof vtGenre,"%s",genre?genre:"");
   vtProvedor=0;
+  vtServidorTotal = 0;
   vtN = 0; vtPagina = vtPaginaInicial = pagina; vtReplay = vtReload = vtPaginaMudou = 0; vtPagSemProgresso = 0; vtBrutosVistos = 0; vtFim = 0;vtErro=0;vtGeracao++;
   pthread_mutex_unlock(&vtTrava);
   vtDisparar();
@@ -11262,6 +11659,12 @@ void desc_vertudo_invalidar_lista(long id) {
 }
 
 int desc_vertudo_pagina(void) { pthread_mutex_lock(&vtTrava); int p=vtPagina; pthread_mutex_unlock(&vtTrava); return p; }
+int desc_vertudo_servidor_total(void) {
+  pthread_mutex_lock(&vtTrava);
+  int total = !vtProvedor && !strcmp(vtBase, "servidores") ? vtServidorTotal : 0;
+  pthread_mutex_unlock(&vtTrava);
+  return total;
+}
 void desc_vertudo_mais(void) { vtDisparar(); }
 int  desc_vertudo_n(void) { pthread_mutex_lock(&vtTrava);int n=vtProjetar();pthread_mutex_unlock(&vtTrava);return n; }
 int  desc_vertudo_n_bruto(void) { pthread_mutex_lock(&vtTrava);int n=vtN;pthread_mutex_unlock(&vtTrava);return n; }
@@ -11440,54 +11843,70 @@ static int sobIndiceDoTipo(const char *id) {
   return sobTipo[0] ? cat_indice_por_imdb_tipo(id, sobTipo) : cat_indice_por_imdb(id);
 }
 
+static void sobTraduzirTmdb(long tmdbId, const char *tipo, char *id, size_t nId) {
+  // TRADUCAO DE ID NAO E INTEGRACAO (#187), a mesma regra da reserva de arte:
+  // com o ajuste TMDB desligado a chave era "" e toda estrela do Explorar
+  // (o mapa monta com a reserva) morria em "sem imdb" sem pedido nenhum.
+  const char *chave = desc_chave_tmdb()[0] ? desc_chave_tmdb() : desc_chave_tmdb_reserva();
+  char url[200], *corpo;
+  if (!nId) return;
+  id[0] = 0;
+  if (chave && chave[0]) {
+    snprintf(url, sizeof url, "%s/%s/%ld/external_ids?api_key=%s", TMDB,
+             !strcmp(tipo, "series") ? "tv" : "movie", tmdbId, chave);
+    corpo = rede_baixar(url, 15);
+    if (corpo) { js_texto(corpo, NULL, "imdb_id", id, nId); free(corpo); }
+  }
+  // No IMDb mapping: Nuvio still serves the native TMDB id and its videos.
+  if (!idbase_e_imdb(id)) snprintf(id, nId, "tmdb:%ld", tmdbId);
+}
+
+static int sobMetaAceita(const CatItem *it, const char *tipoEsp, const char *reqId, int deTmdb) {
+  if (tipoEsp && tipoEsp[0]) {
+    if (strcmp(it->tipo, tipoEsp)) return 0;
+    if (!it->imdb[0] || !strcmp(it->imdb, reqId)) return 1;
+    return deTmdb && !strncmp(reqId, "tmdb:", 5) && idbase_e_imdb(it->imdb) &&
+           it->imdb[2] && strspn(it->imdb + 2, "0123456789") == strlen(it->imdb + 2);
+  }
+  return 1;
+}
+
 static void *buscarTitulo(void *arg) {
-  char url[200], id[24], *corpo;
+  char id[24], *corpo;
   int achou = -1, passo;
+  const char *tiposPedido[2];
+  int nTipos = sobTipo[0] ? 1 : desc_meta_tipos("", tiposPedido);
   (void)arg;
   if (!descSessaoVincular(sobSessao)) { sobFioVivo = 0; return NULL; }
   snprintf(id, sizeof id, "%s", sobId);
+  if (sobTipo[0]) tiposPedido[0] = sobTipo;
 
   // O credito de um ator chega com o id do TMDB, nao com o do IMDb — o
   // combined_credits nao traz imdb_id. `external_ids` faz a traducao, e e uma
-  // chamada so, feita apenas quando o dono abre o credito.
-  if (sobTmdb > 0) {
-    // TRADUCAO DE ID NAO E INTEGRACAO (#187), a mesma regra da reserva de arte:
-    // com o ajuste TMDB desligado a chave era "" e toda estrela do Explorar
-    // (o mapa monta com a reserva) morria em "sem imdb" sem pedido nenhum.
-    const char *chave = desc_chave_tmdb()[0] ? desc_chave_tmdb() : desc_chave_tmdb_reserva();
-    id[0] = 0;
-    if (chave && chave[0]) {
-      snprintf(url, sizeof url, "%s/%s/%ld/external_ids?api_key=%s", TMDB,
-               !strcmp(sobTipo, "series") ? "tv" : "movie", sobTmdb, chave);
-      corpo = rede_baixar(url, 15);
-      if (corpo) { js_texto(corpo, NULL, "imdb_id", id, sizeof id); free(corpo); }
-    }
-    // No IMDb mapping: Nuvio still serves the native TMDB id and its videos.
-    if (!idbase_e_imdb(id)) snprintf(id, sizeof id, "tmdb:%ld", sobTmdb);
-    // Ja temos? Entao e so abrir.
-    { int j = sobIndiceDoTipo(id);
-      if (j >= 0) { sobIndice = j; sobFioVivo = 0; return NULL; } }
-    // Com a semente, o /meta NAO e esperado aqui: o titulo entra no catalogo
-    // so com o que o clique sabia, a pagina abre, e o buscarEps (disparado na
-    // abertura) busca a ficha uma vez so — e a cache dele evita repetir.
-    if (sobTemSemente) {
-      CatItem s = sobSemente;
-      snprintf(s.imdb, sizeof s.imdb, "%s", id);
-      s.tmdb = sobTmdb;
-      sobIndice = descCatAcrescentar(&s);
-      printf("[desc] sob demanda tmdb %ld -> %s com semente, indice %d\n", sobTmdb, id, sobIndice);
-      fflush(stdout);
-      sobFioVivo = 0;
-      return NULL;
-    }
-  }
-
-  const char *tiposPedido[2];
-  int nTipos = sobTipo[0] ? 1 : desc_meta_tipos("", tiposPedido);
-  if (sobTipo[0]) tiposPedido[0] = sobTipo;
+  // chamada so, feita apenas quando o dono abre o credito. Com tipo incerto
+  // ("anime", vazio), consulta primeiro /tv e so cai para /movie sem temporadas.
   for (passo = 0; passo < nTipos && achou < 0; passo++) {
     const char *tipo = tiposPedido[passo];
     int ultimo = passo == nTipos - 1;
+    if (sobTmdb > 0) {
+      int j;
+      sobTraduzirTmdb(sobTmdb, tipo, id, sizeof id);
+      // Ja temos? Entao e so abrir.
+      j = sobTipo[0] ? sobIndiceDoTipo(id) : cat_indice_por_imdb_tipo(id, tipo);
+      if (j >= 0) { achou = j; break; }
+      // Com a semente, o /meta NAO e esperado aqui: o titulo entra no catalogo
+      // so com o que o clique sabia, a pagina abre, e o buscarEps (disparado na
+      // abertura) busca a ficha uma vez so — e a cache dele evita repetir.
+      if (sobTemSemente) {
+        CatItem s = sobSemente;
+        snprintf(s.imdb, sizeof s.imdb, "%s", id);
+        s.tmdb = sobTmdb;
+        achou = descCatAcrescentar(&s);
+        printf("[desc] sob demanda tmdb %ld -> %s com semente, indice %d\n", sobTmdb, id, achou);
+        fflush(stdout);
+        break;
+      }
+    }
     corpo = metaprov_meta(tipo, id, 20, NULL);   // Nuvio, depois Cinemeta
     if (!corpo) continue;
     // Serie sem temporada nao prova o tipo (o filme cai no passo seguinte).
@@ -11495,12 +11914,8 @@ static void *buscarTitulo(void *arg) {
     if (!ultimo && !desc_meta_tem_temporadas(corpo)) { free(corpo); continue; }
     { const char *m = strstr(corpo, "\"meta\"");
       CatItem it;
-      if (m && deMeta(m, NULL, tipo, &it) &&
-          (!sobTipo[0] || (!strcmp(it.tipo, sobTipo) &&
-                          (!it.imdb[0] || !strcmp(it.imdb, id) ||
-                           (sobTmdb > 0 && !strncmp(id, "tmdb:", 5) &&
-                            idbase_e_imdb(it.imdb) && it.imdb[2] &&
-                            strspn(it.imdb + 2, "0123456789") == strlen(it.imdb + 2)))))) {
+      const char *tipoEsp = sobTmdb > 0 ? tipo : sobTipo;
+      if (m && deMeta(m, NULL, tipo, &it) && sobMetaAceita(&it, tipoEsp, id, sobTmdb > 0)) {
         // O id do proprio pedido manda: o Cinemeta as vezes devolve o campo
         // vazio, e sem ele o titulo entraria no catalogo sem chave e nao
         // poderia ser reaberto nem casar com progresso.
@@ -11516,11 +11931,13 @@ static void *buscarTitulo(void *arg) {
 }
 
 static void pedirTmdb(long tmdbId, const char *tipo, int semente) {
+  const char *norm = "";
   if (tmdbId <= 0 || sobFioVivo) return;
+  if (tipo && (!strcmp(tipo, "tv") || !strcmp(tipo, "series") || !strcmp(tipo, "show"))) norm = "series";
+  else if (tipo && !strcmp(tipo, "movie")) norm = "movie";
   sobTemSemente = semente;
   sobTmdb = tmdbId;
-  snprintf(sobTipo, sizeof sobTipo, "%s", tipo &&
-           (!strcmp(tipo, "tv") || !strcmp(tipo, "series") || !strcmp(tipo, "show")) ? "series" : "movie");
+  snprintf(sobTipo, sizeof sobTipo, "%s", norm);
   sobId[0] = 0;
   sobIndice = -1;
   sobFioVivo = 1;

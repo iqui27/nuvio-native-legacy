@@ -13,6 +13,7 @@
 #define NV_ADDONS_H
 #include <stddef.h>
 #include "watchstate.h"
+#include "addonstats.h"
 #include "addonurl.h"
 #include "fontefalha.h"
 #include <stdint.h>
@@ -22,6 +23,15 @@
 typedef struct { char id[96], base[NV_ADDON_URL_MAX]; int ativo; } AddonIdentidade;
 // Copia sob a trava; -1 se a lista mudou, e de outro perfil ou nao cabe inteira.
 int addons_copiar_identidades(AddonIdentidade *saida, int max, unsigned versao, int perfil);
+
+typedef struct {
+  char nome[64];
+  char chave[ADDONSTATS_CHAVE_N];
+  int  ativo;
+  int  temFontes;
+} AddonSaudeRef;
+// Copia referencias de saude saneadas (sem base/credenciais). -1 em divergencia/erro.
+int addons_saude_copiar(AddonSaudeRef *out, int max, unsigned versao, int perfil);
 // Publicar a limpeza so enquanto a MESMA lista da conta continua protegida.
 // Ordem das travas: sessao de perfil, lista de addons, fileiras/colecoes.
 int addons_travar_lista(unsigned versao, int perfil);
@@ -256,8 +266,9 @@ typedef struct {
   int addonIndice;   // origem para dedup por id+addon
 } Legenda;
 
-// Optional server resolver, called only on the subtitle worker with the selected URL.
-void addons_legendas_servidor(int (*resolver)(const char *, Legenda *, int, char *, size_t));
+// Optional server resolver (worker thread) and active-session URL predicate (lightweight, mutex-only).
+void addons_legendas_servidor(int (*resolver)(const char *, Legenda *, int, char *, size_t),
+                              int (*ehSessaoUrl)(const char *));
 void addons_buscar_legendas(const char *imdb, const char *tipo);
 
 // O ARQUIVO QUE TOCA, para os extras do Stremio (legextras.h, #201): com a
@@ -299,6 +310,8 @@ const Legenda *addons_legenda(int i);
 // (optional) the same answer as addons_legendas_prontas(), from the same lock.
 // Returns how many entries were copied.
 int  addons_legendas_copiar(Legenda *dst, int max, unsigned *geracao, int *prontas);
+// Subtitle list revision, including results published during the same search.
+uint64_t addons_legendas_versao(void);
 #ifdef NV_SHOT_HOOKS
 void addons_shot_legendas(const Legenda *v, int n);
 #endif
@@ -339,9 +352,9 @@ int  addons_sondado(int i);
 //  -1 = nao da para saber (manifesto nao lido, ou sem idPrefixes).
 // `tipo` vazio nao filtra por tipo.
 int  addons_aceita_id(int i, const char *tipo, const char *id);
-// O addon `i` (ligado, manifesto lido) declara push watch_state v2? Copia a
-// declaracao para `out` e devolve 1; 0 = nao participa. Quem empurra e
-// watchstate.c, que cruza isto com tipo/ids/evento (ws_decl_aceita).
+// O addon `i` (ligado, manifesto lido) declara push ou pull watch_state v2?
+// Copia a declaracao para `out` e devolve 1; 0 = nao participa. Os
+// consumidores decidem push (ws_decl_aceita) ou pull (ws_decl_aceita_pull).
 int  addons_watchstate(int i, WsDecl *out);
 // Protege snapshots de base/identidade/declaracao com a mesma trava dos
 // escritores da lista e do manifesto. Soltar antes de rede ou wsenvio_podar.

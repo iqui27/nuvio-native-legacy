@@ -32,6 +32,7 @@ static int trocasFarol = 0;
 static int ilhas = 0;
 static int manualCfg = 0;
 static int resolverOk = 1;
+static int segundosSonda;
 static unsigned servicosDisp = 1u;
 static unsigned simTicks = 1000;
 
@@ -55,6 +56,9 @@ float gfx_escala_ui(void) { return 1.0f; }
 int partes_disponivel(void) { return 0; }
 
 int debrid_ativo(void) { return 1; }
+void debrid_dica_fonte(const char *h, int i, const char *a, const char *f) {
+  (void)h; (void)i; (void)a; (void)f;
+}
 int p2p_ativo(void) { return 0; }
 const char *debrid_servico_nome(int s) { return s == 0 ? "Real-Debrid" : s == 1 ? "TorBox" : ""; }
 int debrid_servico_por_nome(const char *n) { (void)n; return 0; }
@@ -86,7 +90,8 @@ int addons_parcial_abas(AddonAba *out, int max) { (void)out; (void)max; return 0
 
 int rede_url_final_tipo(const char *u, int s, const char *const *c,
                         char *fim, unsigned t, int *st, char *m, unsigned mt, long *cp) {
-  (void)s; (void)c;
+  (void)c;
+  segundosSonda = s;
   if (!resolverOk) return 0;
   snprintf(fim, t, "%s", u);
   snprintf(m, mt, "video/mp4");
@@ -385,6 +390,37 @@ static void verificar_auto_multi_debrid_mesmo_torrent(void) {
   servicosDisp = 1u;
 }
 
+static void verificar_usenet_e_orcamento_da_sonda(void) {
+  farolacao_fonte_encerrar();
+  manualCfg = 0;
+  resolverOk = 1;
+  FonteFalhaConfig cfg = cfgPadrao(0);
+  Stream l[] = {
+    mkDireta("NZB pendente", "", 2160, 4000, 0),
+    mkDireta("Usenet 1080p", "https://bridge.invalid/stream.mkv", 1080, 2500, 0),
+    mkDireta("HTTP 1080p", "https://cdn.invalid/movie.mp4", 1080, 1500, 0)
+  };
+  strcpy(l[0].nzbUrl, "https://index.invalid/release.nzb");
+  l[0].foraCache = l[0].usenet = l[1].usenet = 1;
+  l[0].usenetPonte = STREAM_USENET_GENERICA;
+  l[1].usenetPonte = STREAM_USENET_NZBDAV;
+  stream_definir_lista(l, 3);
+  assert(stream_n() == 2);
+  assert(!strcmp(stream_item(0)->url, l[1].url));
+  unsigned ger = stream_lista_geracao();
+  static const int prazos[] = {25, 10};
+  for (int i = 0; i < 2; i++) {
+    FonteFalhaSessao *sessao = fontefalha_sessao_nova(&cfg, 0, -1);
+    assert(sessao);
+    int idx = -1, serv = -1;
+    char url[NV_MEDIA_URL_MAX] = "";
+    assert(stream_falha_verificar(sessao, ger, i, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+    assert(idx == i && !strcmp(url, l[i + 1].url));
+    assert(segundosSonda == prazos[i]);
+    fontefalha_sessao_liberar(sessao);
+  }
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   fontefalha_dir(argv[1]);
@@ -393,7 +429,8 @@ int main(int argc, char **argv) {
   reproduzir_p1_2_torrent_escolhida_e_failover();
   verificar_p2_3_e_p2_4();
   verificar_auto_multi_debrid_mesmo_torrent();
+  verificar_usenet_e_orcamento_da_sonda();
   stream_definir_lista(NULL, 0);
-  puts("farol_acao_fonte_streams: PASS (P1-2 PROXIMA_FONTE/FONTE_MENOR + P2-3 + P2-4 + multi-debrid)");
+  puts("farol_acao_fonte_streams: PASS (P1-2 PROXIMA_FONTE/FONTE_MENOR + P2-3 + P2-4 + multi-debrid + Usenet)");
   return 0;
 }

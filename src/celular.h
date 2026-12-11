@@ -92,6 +92,13 @@ const char *celular_motivo(void);
 // 1 UMA VEZ, quando o texto chegou (ja sem espacos nas pontas). `dst` recebe
 // ate n-1 bytes.
 int  celular_pegar(char *dst, size_t n);
+// Entrega unica de chave BYOK: indisponivel sem identidade TLS confiavel.
+int  celular_segredo_disponivel(void);
+int  celular_abrir_segredo(const char *titulo);
+void celular_teste_validade_s(int segundos);
+// 1 quando o endereco vencido/bloqueado/sem rede pode ser trocado por outro
+// (e ja o marca); 0 quando algo foi recebido ou ainda esta no ar.
+int  celular_reivindicar_regen(void);
 
 // --- testes ---
 int  celular_porta(void);

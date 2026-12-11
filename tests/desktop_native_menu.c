@@ -27,7 +27,7 @@ int main(void) {
   assert(lists[11].action==4011 && !strcmp(lists[11].title,"List 11"));
   listsCount=0;assert(desktopLists(lists,names)==1 && lists[0].action==0);
   const int actions[]={OP_DESKTOP_PLAY,OP_DETALHES,OP_DESKTOP_TRAILER,OP_DESKTOP_COPY,OP_LISTA,OP_ASSISTIDO,OP_RECOMENDAR,OP_ESTILO,OP_F_MENU};
-  const int legacy[]={21,8,22,23,1,2,4,6,12};
+  const int legacy[]={25,11,26,27,1,2,4,9,15};
   const char *symbols[]={"play","info.circle","film","link","plus","eye","person.2","rectangle.grid.1x2","slider.horizontal.3"};
   CatItem ci={0};snprintf(ci.imdb,sizeof ci.imdb,"tt0000001");
   nOps=0;

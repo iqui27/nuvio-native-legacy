@@ -22,6 +22,7 @@
 #define NV_FAROLACAO_ADDON_H
 
 #include "addonstats.h"
+#include "aiostreams.h"
 
 #define FAAD_ISOLA_S        86400   // 24 h
 #define FAAD_TETO_ISOLADOS  3
@@ -41,6 +42,24 @@ enum {
 #define FAAD_PEDIU_NADA   0
 #define FAAD_PEDIU_FONTES 1
 #define FAAD_PEDIU_DEBRID 2
+
+enum {
+  FAAD_AIO_MERGE_CONFLITO = 1u << 0,
+  FAAD_AIO_MERGE_PROTEGIDO = 1u << 1,
+  FAAD_AIO_CACHE_EXCLUSAO_DUPLA = 1u << 2,
+  FAAD_AIO_TIPOS_SOBREPOSTOS = 1u << 3,
+  FAAD_AIO_PRESETS_DESLIGADOS = 1u << 4,
+  FAAD_AIO_MERGE_INVALIDO = 1u << 5,
+  FAAD_AIO_MERGE_LIMITE = 1u << 6
+};
+
+// Diagnostico puro do objeto userData resultante. Aponta exclusao global
+// simultanea de cacheadas e nao cacheadas, tipos exigidos e excluidos ao mesmo
+// tempo e lista nao vazia de presets explicitamente desligados. Resultado e
+// combinacao de bits, ou o erro de merge quando presente.
+unsigned int farolacao_addon_aio_diagnosticar(AioJsonErr mergeError,
+                                            const AioTemplateMergeReport *report,
+                                            const AioJsonNode *userData);
 
 // Poe a chave de estatistica do add-on de lado por 24 h. A guarda "nunca o
 // ultimo de fontes" desconta a quarentena de `fontes` (as chaves dos add-ons

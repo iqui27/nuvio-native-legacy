@@ -321,7 +321,9 @@ typedef enum {
   // repouso, sem especular e sem virar contain; uPar.y > 0.5 arredonda so os
   // cantos de cima (a arte do topo de um cartao que segue em baixo).
   GFX_ARTE_M6 = 60,
-  GFX_NMODOS = 61
+  // Área sob um segmento. uPar são as alturas normalizadas da borda superior.
+  GFX_AREA_GRAFICO = 61,
+  GFX_NMODOS = 62
 } GfxModo;
 
 // Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.
@@ -492,6 +494,7 @@ void gfx_borrao_encerrar(void);
 // render indisponivel). Nesse caso NAO desenhe a arte nitida no lugar — o
 // ajuste existe para esconder o spoiler; pinte o fundo do card.
 GLuint gfx_desfocado(GLuint src, const char *chave);
+GLuint gfx_desfocado_tela(GLuint src, const char *chave, float raioPx);
 // Um pixel da copia desfocada (u da esquerda, v de cima). So diagnostico.
 int gfx_desfocado_px(GLuint tex, float u, float v, unsigned char rgb[3]);
 int  gfx_snap_ok(void);        // 1 quando o FBO do snapshot existe
@@ -587,6 +590,7 @@ extern int    gfx_n_text;   // text texture draws in this frame
 extern int    gfx_n_rect;   // chamadas de gfx_rect
 extern int    gfx_n_prog;   // trocas de programa GL (glUseProgram)
 extern int    gfx_n_bind;   // trocas de textura (glBindTexture)
+extern unsigned gfx_furo_assin;  // holes drawn this frame (player_skip_present)
 extern double gfx_ms_rect;  // ms de CPU dentro de gfx_rect
 extern int    gfx_n_outros;  // chamadas de recorte/FBO/desfoque
 extern double gfx_ms_outros; // ms de CPU nesses pontos de GL
@@ -689,7 +693,17 @@ void gfx_ambiente_preparar(void);
 // proprio, escalado pela "Opacidade do vidro"). Chapado (so o scrim) com "Vidro
 // fosco" desligado, efeitos minimos, video por baixo, ou sobre outro vidro.
 enum { GFX_VIDRO_PAINEL = 0, GFX_VIDRO_BARRA = 1, GFX_VIDRO_ILHA = 2 };
+enum {
+  GFX_MAT_ILHA = 0,
+  GFX_MAT_MODAL = 1,
+  GFX_MAT_CHROME = 2,
+  GFX_MAT_CONTROLE = 3,
+  GFX_MAT_CONTROLE_ANINHADO = 4,
+  GFX_MAT_FOCO = 5
+};
 void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a);
+void gfx_material_tv(GfxRect r, float raio, int papel, float a);
+void gfx_cartaz_tv(GfxRect r, float raio, float foco, float a);
 // A27 TOP CHROME (avatar chip, top bar, clock island): one material, one tint.
 // gfx_chrome_tinta = scrim alpha from "Opacidade do vidro", >= the floor;
 // gfx_chrome = the glass (BARRA), or opaque #1A1C21 + 1 px rim .22 without vidro.
@@ -721,6 +735,10 @@ void gfx_vidro_sujar(void);
 void gfx_vidro_fundo_passo(int passo);
 // Capturas e passadas de desfoque do quadro corrente (zeradas em gfx_novo_quadro).
 extern int gfx_vidro_capturas, gfx_vidro_passadas;
+// Cache de blur 480x270 (<= 2 passadas) para abertura/morph de Pergunta/Folha (P5).
+GLuint gfx_modal_blur_obter(void);
+void   gfx_modal_blur_invalidar(void);
+extern int gfx_modal_blur_capturas, gfx_modal_blur_passadas, gfx_modal_blur_w, gfx_modal_blur_h;
 // Blur writes and framebuffer copy area, in drawable screens per frame.
 extern double gfx_vidro_fill, gfx_vidro_copia;
 // O quadro tem video vivo (furo) por baixo: o vidro sai chapado ate o proximo
@@ -733,10 +751,8 @@ void gfx_vidro_cobrir(void);
 extern int gfx_vidro_com_fonte;
 // Smoked (flat tinted) glasses drawn this frame: no capture, no blur (zeroed in gfx_novo_quadro).
 extern int gfx_vidro_chapados;
-extern int gfx_vidro_area;                                // glass area (px^2) drawn this frame (governor workload signature)
-int  gfx_vidro_degradado(void);                           // governor dropped the glass to smoked glass (sticky)
-void gfx_vidro_governar_zerar(void);                      // tests: forget the governor state
-void gfx_vidro_governar(double ms, double alvo_ms);       // once per frame, after the swap
+extern int gfx_vidro_area;                                // glass area (px^2) drawn this frame
+int  gfx_link_ocorreu(void);                              // 1 if a shader linked since the last check (clears flag)
 // CANAIS DE FUNDO DA LUZ ASSADA (fundo.c, "Arte borrada" e "Frost" de tela
 // cheia): o quadro pequeno (320x180, GL_RGB) do `canal` (0..1), pintado por
 // `pintar(ctx)` em coordenadas de layout de tela cheia pelo MESMO assado da luz
@@ -838,6 +854,7 @@ void gfx_cartao_foco_vidro(GfxRect r, float raio, float foco, float alfa,
 // Returns the previous source; restore it after drawing the owning screen.
 GLuint gfx_vidro_fonte_fixa(GLuint tex);
 void gfx_vidro_folha(GfxRect r, float raio, float a);
+void gfx_vidro_folha_com_sombra(GfxRect r, float raioPx, float a);
 // Borda de vidro (Liquid Glass): fio claro de 1 px e a luz que escorre do alto,
 // por cima do miolo. Nada em efeitos minimos (TVs fracas: so translucido liso).
 void gfx_vidro_borda(GfxRect r, float raio, float a);

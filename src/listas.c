@@ -52,8 +52,13 @@ static int trilhasN = -1;
 // ler um pedido que a pessoa ja trocou.
 enum { PED_NADA = 0, PED_TRAKT_MINHAS, PED_TRAKT_BUSCA, PED_SIMKL_ITENS, PED_SERVIDORES,
        PED_MDB_MINHAS };
-enum { LST_TAB_SERVIDOR = LST_TAB_N };
+enum { LST_TAB_SERVIDOR = LST_TAB_N, LST_N_SERVIDORES = 3 };
+static int servidorTab = -1;
+static int nListasServidor[LST_N_SERVIDORES];
 static char termoBusca[96];
+static LstLista minhas[LST_MAX];
+static int      nMinhas, fioMinhas;
+static unsigned minhasGeracao;
 
 // --------------------------------------------------------------- fixadas
 
@@ -344,6 +349,9 @@ int lst_alternar_home(const LstLista *l) {
   return fixas[i].naHome;
 }
 
+static void previaLimparTravado(void);
+static void previaLimparFonteTravado(int fonte);
+
 void lst_iniciar(void) {
   if (perfilLido != perfis_ativo()) lst_previa_limpar();
   fixasLidas = 0;
@@ -353,13 +361,25 @@ void lst_iniciar(void) {
 
 void lst_esquecer(void) {
   pthread_mutex_lock(&trava);
-  memset(tabs, 0, sizeof tabs);
+  for (int i = 0; i <= LST_TAB_N; i++) {
+    unsigned ger = tabs[i].geracao + 1;
+    memset(&tabs[i], 0, sizeof tabs[i]);
+    tabs[i].geracao = ger ? ger : 1;
+  }
+  {
+    unsigned mger = minhasGeracao + 1;
+    memset(minhas, 0, sizeof minhas);
+    nMinhas = 0;
+    fioMinhas = 0;
+    minhasGeracao = mger ? mger : 1;
+  }
+  memset(nListasServidor, 0, sizeof nListasServidor);
+  servidorTab = -1;
   fonteAtual = LST_TAB_TRAKT;
   trilhasN = -1;
-  for (int i = 0; i <= LST_TAB_N; i++) tabs[i].geracao++;
+  previaLimparTravado();
   pthread_mutex_unlock(&trava);
   nFixas = 0; fixasLidas = 0; perfilLido = -1;
-  lst_previa_limpar();
   col_extra_definir(NULL, 0);
 }
 
@@ -522,45 +542,92 @@ static int lerVetor(const char *json, int envelope, LstLista *dst, int max) {
 }
 
 int lst_ler_trakt(const char *json, int envelope) {
+  int n;
+  pthread_mutex_lock(&trava);
   LstFonteTab *tab = &tabs[fonteAtual];
-  tab->n = lerVetor(json, envelope, tab->v, LST_MAX);
-  return tab->n;
+  n = lerVetor(json, envelope, tab->v, LST_MAX);
+  tab->n = n;
+  pthread_mutex_unlock(&trava);
+  return n;
 }
 
 // --- AS LISTAS DO DONO, FORA DA TABELA DA TELA --------------------------------
 // "Adicionar a uma lista" (menu do titulo) precisa das listas proprias do Trakt
 // sem pisar na tabela que a Biblioteca esta mostrando (uma busca publica, por
 // exemplo). Tabela propria, um pedido por abertura do menu.
-static LstLista minhas[LST_MAX];
-static int      nMinhas, fioMinhas;
+typedef struct {
+  unsigned geracao;
+  uint64_t sessao;
+  char aut[200], chave[200];
+  int temCab;
+} MinhasTarefa;
 
 static void *fioMinhasListas(void *u) {
-  const char *cab[4];
-  char aut[200], chave[160];
+  MinhasTarefa *t = u;
   char *corpo = NULL;
   static LstLista tmp[LST_MAX];
   int n = 0;
-  (void)u;
-  if (trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave))
+  if (t->temCab && perfis_sessao_atual(t->sessao)) {
+    const char *cab[4] = { t->aut, "trakt-api-version: 2", t->chave, NULL };
     corpo = rede_baixar_com("https://api.trakt.tv/users/me/lists", 15, cab);
-  pthread_mutex_lock(&trava);
-  n = lerVetor(corpo, 0, tmp, LST_MAX);
-  memcpy(minhas, tmp, sizeof(LstLista) * (size_t)n);
-  nMinhas = n;
-  fioMinhas = 0;
-  pthread_mutex_unlock(&trava);
+  }
+  if (perfis_sessao_travar(t->sessao)) {
+    pthread_mutex_lock(&trava);
+    if (t->geracao == minhasGeracao) {
+      n = lerVetor(corpo, 0, tmp, LST_MAX);
+      memset(minhas, 0, sizeof minhas);
+      if (n > 0) memcpy(minhas, tmp, sizeof(LstLista) * (size_t)n);
+      nMinhas = n;
+      fioMinhas = 0;
+    }
+    pthread_mutex_unlock(&trava);
+    perfis_sessao_destravar();
+  } else {
+    pthread_mutex_lock(&trava);
+    if (t->geracao == minhasGeracao) fioMinhas = 0;
+    pthread_mutex_unlock(&trava);
+  }
   free(corpo);
+  memset(t, 0, sizeof *t);
+  free(t);
   return NULL;
 }
 
 void lst_minhas_pedir(void) {
-  pthread_t t;
+  pthread_t fio;
+  uint64_t sessao = perfis_sessao_geracao();
+  MinhasTarefa *t = calloc(1, sizeof *t);
+  if (!t || !perfis_sessao_travar(sessao)) { free(t); return; }
+  {
+    const char *cab[4];
+    t->temCab = trakt_cabecalhos(cab, t->aut, sizeof t->aut, t->chave, sizeof t->chave);
+  }
+  t->sessao = sessao;
   pthread_mutex_lock(&trava);
-  if (fioMinhas) { pthread_mutex_unlock(&trava); return; }
+  if (fioMinhas) {
+    pthread_mutex_unlock(&trava);
+    perfis_sessao_destravar();
+    memset(t, 0, sizeof *t);
+    free(t);
+    return;
+  }
+  {
+    unsigned mger = minhasGeracao + 1;
+    minhasGeracao = mger ? mger : 1;
+    t->geracao = minhasGeracao;
+  }
   fioMinhas = 1;
-  if (pthread_create(&t, NULL, fioMinhasListas, NULL) != 0) fioMinhas = 0;
-  else pthread_detach(t);
+  if (pthread_create(&fio, NULL, fioMinhasListas, t) != 0) {
+    fioMinhas = 0;
+    pthread_mutex_unlock(&trava);
+    perfis_sessao_destravar();
+    memset(t, 0, sizeof *t);
+    free(t);
+    return;
+  }
+  pthread_detach(fio);
   pthread_mutex_unlock(&trava);
+  perfis_sessao_destravar();
 }
 int lst_minhas_carregando(void) {
   int v;
@@ -666,6 +733,7 @@ void lst_remover_local(long id) {
 
 void lst_minhas_teste(const char *json) {
   pthread_mutex_lock(&trava);
+  memset(minhas, 0, sizeof minhas);
   nMinhas = lerVetor(json, 0, minhas, LST_MAX);
   pthread_mutex_unlock(&trava);
 }
@@ -808,12 +876,14 @@ static void montarMdbAviso(const char *msg) {
 
 int lst_teste_mdblist_listas(const char *json) {
   LstFonteTab *tab = &tabs[LST_TAB_MDB];
+  int n;
   pthread_mutex_lock(&trava);
   fonteAtual = LST_TAB_MDB;
-  tab->n = lerVetorMdblist(json, tab->v, LST_MAX);
+  n = lerVetorMdblist(json, tab->v, LST_MAX);
+  tab->n = n;
   tab->aviso[0] = 0;
   pthread_mutex_unlock(&trava);
-  return tab->n;
+  return n;
 }
 
 static int montarFixadas(void) {
@@ -862,7 +932,7 @@ typedef struct {
   uint64_t sessao;
   int qual, tab;
   char termo[96], aut[200], chave[200];
-  int provider, profile;
+  int provider;
 } ListaTarefa;
 
 typedef struct {
@@ -927,6 +997,43 @@ static void carregarCapas(LstLista *v, int n, const ListaTarefa *t) {
   pthread_mutex_unlock(&trava);
 }
 
+static int publicarMdbTab(unsigned geracao, uint64_t sessao, const LstLista *parsed,
+                          int count, int temCorpo, int semChave, int statusHttp) {
+  LstFonteTab *tab = &tabs[LST_TAB_MDB];
+  int publicado = 0;
+  if (!perfis_sessao_travar(sessao)) {
+    pthread_mutex_lock(&trava);
+    if (geracao == tab->geracao && tab->fioVivo > 0) tab->fioVivo--;
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
+  pthread_mutex_lock(&trava);
+  if (geracao == tab->geracao) {
+    if (temCorpo) {
+      memset(tab->v, 0, sizeof tab->v);
+      if (count > LST_MAX) count = LST_MAX;
+      if (count < 0) count = 0;
+      tab->n = count;
+      if (count && parsed) memcpy(tab->v, parsed, sizeof *parsed * (size_t)count);
+      tab->aviso[0] = 0;
+      if (!tab->n) snprintf(tab->aviso, sizeof tab->aviso,
+                            "Você ainda não criou listas no MDBList");
+      publicado = 1;
+    } else if (!tab->n) {
+      const char *why = semChave
+        ? "Este pacote não tem a chave do MDBList"
+        : statusHttp == 401 ? "A chave do MDBList foi recusada"
+        : "Não foi possível carregar listas. Verifique a conexão e tente novamente.";
+      snprintf(tab->aviso, sizeof tab->aviso, "%s", why);
+      publicado = 1;
+    }
+    if (tab->fioVivo > 0) tab->fioVivo--;
+  }
+  pthread_mutex_unlock(&trava);
+  perfis_sessao_destravar();
+  return publicado;
+}
+
 static void *fioListas(void *u) {
   ListaTarefa *t = u;
   LstFonteTab *tab = &tabs[t->tab];
@@ -948,19 +1055,28 @@ static void *fioListas(void *u) {
         snprintf(l->autor, sizeof l->autor, "%s", t->provider == 0 ? "Plex" : t->provider == 1 ? "Jellyfin" : "Emby"); n++;
       }
     }
-    free(items); pthread_mutex_lock(&trava);
-    if (t->geracao == tab->geracao && t->profile == perfis_ativo()) {
-      memcpy(tab->v, lists, (size_t)n * sizeof *lists); tab->n = n; tab->aviso[0] = 0;
-      if (tab->fioVivo > 0) tab->fioVivo--;
+    free(items);
+    if (perfis_sessao_travar(t->sessao)) {
+      pthread_mutex_lock(&trava);
+      if (t->geracao == tab->geracao) {
+        memcpy(tab->v, lists, (size_t)n * sizeof *lists);
+        tab->n = n;
+        tab->aviso[0] = 0;
+        tab->fioVivo = 0;
+        nListasServidor[t->provider] = n;
+      }
+      pthread_mutex_unlock(&trava);
+      perfis_sessao_destravar();
     }
-    pthread_mutex_unlock(&trava);
     memset(t, 0, sizeof *t); free(t); return NULL;
   }
   if (qual == PED_MDB_MINHAS) {
     LstLista *parsed = NULL;
-    int count = 0;
-    if (!t->chave[0]) montarMdbAviso("Este pacote não tem a chave do MDBList");
-    else if (perfis_sessao_atual(t->sessao)) {
+    int count = 0, atual;
+    pthread_mutex_lock(&trava);
+    atual = t->geracao == tab->geracao;
+    pthread_mutex_unlock(&trava);
+    if (atual && t->chave[0] && perfis_sessao_atual(t->sessao)) {
       snprintf(url, sizeof url,
                "https://api.mdblist.com/lists/user?apikey=%s", t->chave);
       corpo = rede_baixar_st_retry(url, 15, NULL, &st, NULL);
@@ -968,31 +1084,7 @@ static void *fioListas(void *u) {
       parsed = corpo ? calloc(LST_MAX, sizeof *parsed) : NULL;
       count = parsed ? lerVetorMdblist(corpo, parsed, LST_MAX) : 0;
     }
-    if (!perfis_sessao_travar(t->sessao)) {
-      pthread_mutex_lock(&trava);
-      if (t->geracao == tab->geracao && tab->fioVivo > 0) tab->fioVivo--;
-      pthread_mutex_unlock(&trava);
-    } else {
-      pthread_mutex_lock(&trava);
-      if (t->geracao == tab->geracao) {
-        if (corpo) {
-          tab->n = count;
-          if (count) memcpy(tab->v, parsed, sizeof *parsed * (size_t)count);
-          tab->aviso[0] = 0;
-          if (!tab->n) snprintf(tab->aviso, sizeof tab->aviso,
-                                "Você ainda não criou listas no MDBList");
-        } else if (!tab->n) {
-          const char *why = !t->chave[0]
-            ? "Este pacote não tem a chave do MDBList"
-            : st == 401 ? "A chave do MDBList foi recusada"
-            : "Não foi possível carregar listas. Verifique a conexão e tente novamente.";
-          snprintf(tab->aviso, sizeof tab->aviso, "%s", why);
-        }
-        if (tab->fioVivo > 0) tab->fioVivo--;
-      }
-      pthread_mutex_unlock(&trava);
-      perfis_sessao_destravar();
-    }
+    publicarMdbTab(t->geracao, t->sessao, parsed, count, corpo != NULL, !t->chave[0], st);
     free(parsed);
     free(corpo);
     memset(t, 0, sizeof *t);
@@ -1158,10 +1250,9 @@ void lst_pedir(int fonte) {
   if (tab == LST_TAB_NUVIO)      { montarNuvio(); return; }
   if (tab == LST_TAB_SIMKL)      { montarSimkl(); return; }
   if (tab == LST_TAB_MDB) {
-    int pronta, semChave;
+    int pronta, semChave = !extras_mdblist_tem_chave();
     pthread_mutex_lock(&trava);
     pronta = tabs[LST_TAB_MDB].n > 0 || tabs[LST_TAB_MDB].fioVivo;
-    semChave = !extras_mdblist_tem_chave();
     pthread_mutex_unlock(&trava);
     if (pronta) return;
     if (semChave) { montarMdbAviso("Este pacote não tem a chave do MDBList"); return; }
@@ -1179,6 +1270,18 @@ void lst_pedir(int fonte) {
 void lst_invalidar_trakt(void) {
   pthread_mutex_lock(&trava);
   tabs[LST_TAB_TRAKT].n = 0;
+  pthread_mutex_unlock(&trava);
+}
+
+void lst_invalidar_mdblist(void) {
+  pthread_mutex_lock(&trava);
+  LstFonteTab *tab = &tabs[LST_TAB_MDB];
+  memset(tab->v, 0, sizeof tab->v);
+  tab->n = 0;
+  tab->aviso[0] = 0;
+  tab->fioVivo = 0;
+  tab->geracao++;
+  previaLimparFonteTravado(LST_MDB);
   pthread_mutex_unlock(&trava);
 }
 
@@ -1210,20 +1313,25 @@ int lst_servidor_entrar(const CatItem *item) {
 void lst_pedir_servidores(int provider, int collections) {
   ListaTarefa *t;
   uint64_t sessao;
-  if (provider < 0 || provider > 2) return;
+  if (provider < 0 || provider >= LST_N_SERVIDORES) return;
   sessao = perfis_sessao_geracao();
   t = calloc(1, sizeof *t);
   if (!t || !perfis_sessao_travar(sessao)) { free(t); return; }
   t->qual = PED_SERVIDORES; t->sessao = sessao; t->tab = LST_TAB_SERVIDOR;
-  t->provider = provider; t->profile = perfis_ativo();
+  t->provider = provider;
   (void)collections;
   pthread_mutex_lock(&trava);
   fonteAtual = LST_TAB_SERVIDOR;
-  { LstFonteTab *tab = &tabs[t->tab];
-    t->geracao = ++tab->geracao;
-    tab->aviso[0] = 0; tab->fioVivo++;
-    enfileirar(t);
+  LstFonteTab *tab = &tabs[t->tab];
+  if (servidorTab != provider) {
+    // A tabela tem um único dono. Os totais das outras fontes ficam separados.
+    servidorTab = provider;
+    tab->n = 0;
   }
+  t->geracao = ++tab->geracao;
+  tab->aviso[0] = 0;
+  tab->fioVivo = 1;
+  enfileirar(t);
   pthread_mutex_unlock(&trava);
   perfis_sessao_destravar();
 }
@@ -1272,46 +1380,127 @@ int lst_n(void) {
   pthread_mutex_lock(&trava); v = tabs[fonteAtual].n; pthread_mutex_unlock(&trava);
   return v;
 }
+int lst_n_fonte(LstFonte fonte) {
+  if (fonte == LST_SIMKL)
+    return simklauth_token()[0] ? (int)(sizeof SMK / sizeof SMK[0]) : 0;
+  int tab;
+  switch (fonte) {
+    case LST_TRAKT: tab = LST_TAB_TRAKT; break;
+    case LST_MDB: tab = LST_TAB_MDB; break;
+    case LST_NUVIO: tab = LST_TAB_NUVIO; break;
+    default: return 0;
+  }
+  pthread_mutex_lock(&trava);
+  int n = tabs[tab].n;
+  if (fonte == LST_TRAKT && !n) n = nMinhas;
+  pthread_mutex_unlock(&trava);
+  return n;
+}
+int lst_n_servidor(int provider) {
+  if (provider < 0 || provider >= LST_N_SERVIDORES) return 0;
+  pthread_mutex_lock(&trava);
+  int n = nListasServidor[provider];
+  pthread_mutex_unlock(&trava);
+  return n;
+}
+int lst_n_fixadas(void) {
+  lerFixas();
+  return nFixas;
+}
 // COPIA, e nao ponteiro para a tabela: o fio de rede troca `tabela` inteira sob
 // trava, e um ponteiro cru viveria ate o proximo lote chegar no meio de um
 // quadro. O anel de quatro existe porque `lst_lista(0)` e `lst_lista(1)` na
 // MESMA expressao sao normais em quem desenha e comparam duas listas — com um
 // slot so, os dois ponteiros apontariam para a segunda. Nao e teoria: foi o que
 // o teste apanhou. O valor vale ate a QUINTA chamada seguinte.
+// Armazenamento por fio via pthread_key_t (evita PT_TLS no Tizen 4/5).
+typedef struct {
+  LstLista anel[4];
+  int vez;
+  char aviso[160];
+} LstFioBuf;
+static pthread_key_t lstFioKey;
+static pthread_once_t lstFioOnce = PTHREAD_ONCE_INIT;
+static int lstFioKeyOk;
+static void lstFioCriar(void) { lstFioKeyOk = pthread_key_create(&lstFioKey, free) == 0; }
+static LstFioBuf *lstFioBuf(void) {
+  pthread_once(&lstFioOnce, lstFioCriar);
+  if (!lstFioKeyOk) return NULL;
+  LstFioBuf *b = pthread_getspecific(lstFioKey);
+  if (!b) {
+    b = calloc(1, sizeof *b);
+    if (b && pthread_setspecific(lstFioKey, b)) { free(b); b = NULL; }
+  }
+  return b;
+}
 const LstLista *lst_lista(int i) {
-  static LstLista anel[4];
-  static int vez;
+  LstFioBuf *b = lstFioBuf();
   const LstLista *r = NULL;
+  if (!b) return NULL;
   pthread_mutex_lock(&trava);
   if (i >= 0 && i < tabs[fonteAtual].n) {
-    anel[vez] = tabs[fonteAtual].v[i];
-    r = &anel[vez];
-    vez = (vez + 1) & 3;
+    b->anel[b->vez] = tabs[fonteAtual].v[i];
+    r = &b->anel[b->vez];
+    b->vez = (b->vez + 1) & 3;
   }
   pthread_mutex_unlock(&trava);
   return r;
 }
 const char *lst_aviso(void) {
-  static char copia[160];
+  LstFioBuf *b = lstFioBuf();
+  if (!b) return "";
   pthread_mutex_lock(&trava);
-  snprintf(copia, sizeof copia, "%s", tabs[fonteAtual].aviso);
+  snprintf(b->aviso, sizeof b->aviso, "%s", tabs[fonteAtual].aviso);
   pthread_mutex_unlock(&trava);
-  return copia;
+  return b->aviso;
 }
 
 // Bounded to 24 opened lists (about 52 KB of URLs), cleared with the profile.
+// All reads, writes, and clears synchronize on `trava` alongside `tabs[]`.
 static struct { int fonte; long id; char chave[96]; LstPrevia arte; } previas[24];
 static unsigned previaVez;
 static const char *previaChave(const LstLista *l) {
   return (l->fonte == LST_NUVIO || l->fonte == LST_SERVIDOR || l->fonte == LST_MDB)
          ? l->colId : l->estado;
 }
-void lst_previa_limpar(void) { memset(previas, 0, sizeof previas); previaVez = 0; }
-int lst_previa(const LstLista *l, LstPrevia *out) {
-  if (!l || !out) return 0;
+static int previaAcharTravado(int fonte, long id, const char *chave) {
   for (int i = 0; i < 24; i++)
-    if (previas[i].arte.n && previas[i].fonte == l->fonte && previas[i].id == l->traktId &&
-        !strcmp(previas[i].chave, previaChave(l))) { *out = previas[i].arte; return 1; }
+    if (previas[i].arte.n && previas[i].fonte == fonte && previas[i].id == id &&
+        !strcmp(previas[i].chave, chave))
+      return i;
+  return -1;
+}
+static void previaLimparTravado(void) {
+  memset(previas, 0, sizeof previas);
+  previaVez = 0;
+}
+void lst_previa_limpar(void) {
+  pthread_mutex_lock(&trava);
+  previaLimparTravado();
+  pthread_mutex_unlock(&trava);
+}
+static void previaLimparFonteTravado(int fonte) {
+  for (int i = 0; i < 24; i++)
+    if (previas[i].fonte == fonte &&
+        (previas[i].arte.n || previas[i].chave[0] || previas[i].id))
+      memset(&previas[i], 0, sizeof previas[i]);
+}
+int lst_previa(const LstLista *l, LstPrevia *out) {
+  int fonte, achou = 0;
+  long id;
+  char chave[96];
+  if (!l || !out) return 0;
+  fonte = l->fonte;
+  id = l->traktId;
+  snprintf(chave, sizeof chave, "%s", previaChave(l));
+  pthread_mutex_lock(&trava);
+  { int slot = previaAcharTravado(fonte, id, chave);
+    if (slot >= 0) {
+      *out = previas[slot].arte;
+      achou = 1;
+    } }
+  pthread_mutex_unlock(&trava);
+  if (achou) return 1;
   memset(out, 0, sizeof *out);
   for (int i = 0; i < 4; i++) if (l->capas[i][0])
     snprintf(out->poster[out->n++], sizeof out->poster[0], "%s", l->capas[i]);
@@ -1319,26 +1508,54 @@ int lst_previa(const LstLista *l, LstPrevia *out) {
   return out->n > 0;
 }
 void lst_previa_registrar(const LstLista *l, const CatItem *v, int n) {
+  int fonte;
+  long id;
+  char chave[96];
+  LstPrevia novo;
   if (!l || !v || n <= 0) return;
-  int slot = -1;
-  for (int i = 0; i < 24; i++)
-    if (previas[i].arte.n && previas[i].fonte == l->fonte && previas[i].id == l->traktId &&
-        !strcmp(previas[i].chave, previaChave(l))) { slot = i; break; }
-  if (slot < 0) slot = previaVez++ % 24;
-  previas[slot].fonte = l->fonte; previas[slot].id = l->traktId;
-  snprintf(previas[slot].chave, sizeof previas[slot].chave, "%s", previaChave(l));
-  LstPrevia *p = &previas[slot].arte; p->n = 0; p->vistos = -1; p->nota[0] = 0;
-  snprintf(p->titulo, sizeof p->titulo, "%s", v[0].titulo);
-  for (int i = 0; i < n && p->n < 4; i++) if (v[i].poster[0])
-    snprintf(p->poster[p->n++], sizeof p->poster[0], "%s", v[i].poster);
+  fonte = l->fonte;
+  id = l->traktId;
+  snprintf(chave, sizeof chave, "%s", previaChave(l));
+  memset(&novo, 0, sizeof novo);
+  novo.vistos = -1;
+  snprintf(novo.titulo, sizeof novo.titulo, "%s", v[0].titulo);
+  for (int i = 0; i < n && novo.n < 4; i++) if (v[i].poster[0])
+    snprintf(novo.poster[novo.n++], sizeof novo.poster[0], "%s", v[i].poster);
+  pthread_mutex_lock(&trava);
+  { int slot = previaAcharTravado(fonte, id, chave);
+    if (!novo.n) {
+      if (slot >= 0) memset(&previas[slot], 0, sizeof previas[slot]);
+    } else {
+      if (slot < 0) {
+        for (int i = 0; i < 24; i++)
+          if (!previas[i].arte.n) { slot = i; break; }
+        if (slot < 0) slot = (int)(previaVez++ % 24);
+      }
+      memset(&previas[slot], 0, sizeof previas[slot]);
+      previas[slot].fonte = fonte;
+      previas[slot].id = id;
+      snprintf(previas[slot].chave, sizeof previas[slot].chave, "%s", chave);
+      previas[slot].arte = novo;
+    } }
+  pthread_mutex_unlock(&trava);
 }
 void lst_previa_resumo(const LstLista *l, const char *nota, int vistos) {
-  for (int i = 0; l && i < 24; i++)
-    if (previas[i].arte.n && previas[i].fonte == l->fonte && previas[i].id == l->traktId &&
-        !strcmp(previas[i].chave, previaChave(l))) {
-      snprintf(previas[i].arte.nota, sizeof previas[i].arte.nota, "%s", nota ? nota : "");
-      previas[i].arte.vistos = vistos;
-    }
+  int fonte;
+  long id;
+  char chave[96];
+  char notaCopia[sizeof previas[0].arte.nota];
+  if (!l) return;
+  fonte = l->fonte;
+  id = l->traktId;
+  snprintf(chave, sizeof chave, "%s", previaChave(l));
+  snprintf(notaCopia, sizeof notaCopia, "%s", nota ? nota : "");
+  pthread_mutex_lock(&trava);
+  { int slot = previaAcharTravado(fonte, id, chave);
+    if (slot >= 0) {
+      snprintf(previas[slot].arte.nota, sizeof previas[slot].arte.nota, "%s", notaCopia);
+      previas[slot].arte.vistos = vistos;
+    } }
+  pthread_mutex_unlock(&trava);
 }
 
 #endif
@@ -1699,8 +1916,12 @@ int lst_ordem_ids(long *ids, int max) {
 }
 
 int lst_url_publica(const LstLista *l, char *dst, size_t n) {
-  if (!l || !dst || l->fonte != LST_TRAKT || l->privada || !l->autorSlug[0] || !l->slug[0]) return 0;
-  return snprintf(dst, n, "https://trakt.tv/users/%s/lists/%s", l->autorSlug, l->slug) < (int)n;
+  if (!l || !dst || !n || l->fonte != LST_TRAKT || l->privada) return 0;
+  if (l->autorSlug[0] && l->slug[0])
+    return snprintf(dst, n, "https://trakt.tv/users/%s/lists/%s", l->autorSlug, l->slug) < (int)n;
+  if (l->traktId > 0)
+    return snprintf(dst, n, "https://trakt.tv/lists/%ld", l->traktId) < (int)n;
+  return 0;
 }
 
 void lst_itens_mais(void) {

@@ -5,6 +5,7 @@
 #include "farol.h"
 #include "faroldica.h"
 #include "homeassistiu.h"
+#include "openseek.h"
 static float scale = 1.0f;
 __attribute__((weak)) float gfx_escala(void) { return scale; }
 __attribute__((weak)) void gfx_escala_sair(float value) { scale = value; }
@@ -15,6 +16,7 @@ __attribute__((weak)) float gfx_poster_k(void) { return 1.0f; }
 __attribute__((weak)) unsigned addons_versao(void) { return 0; }
 __attribute__((weak)) int contalib_tem_conta(void) { return 0; }
 __attribute__((weak)) int trakt_ativo(void) { return 0; }
+__attribute__((weak)) int openseek_pareado(void) { return 0; }
 __attribute__((weak)) int simkl_ativo(void) { return 0; }
 __attribute__((weak)) int gpun_efeito_ativo(int effect) { (void)effect; return 0; }
 // home.c asks whether the top menu is mid-transition (22e53b627); idle here.
@@ -68,7 +70,20 @@ __attribute__((weak)) int fontefalha_addons(void) { return 0; }
 __attribute__((weak)) void fontefalha_filtro(FonteFiltroConfig *saida) { if (saida) memset(saida, 0, sizeof *saida); }
 __attribute__((weak)) int fontefalha_provedor_limite(int servico) { (void)servico; return 0; }
 __attribute__((weak)) int fontefalha_addon_limite(const char *chave) { (void)chave; return 0; }
-__attribute__((weak)) int openseek_pareado(void) { return 0; }
+
+// Fronteiras de cache/metadata e da trava de episodios que a Home consulta,
+// mas que estes fixtures isolados nunca exercitam.
+__attribute__((weak)) const char *sessao_usuario(void) { return ""; }
+__attribute__((weak)) const char *dados_dir(void) { return ""; }
+__attribute__((weak)) const char *desc_tmdb_idioma(void) { return "pt-BR"; }
+__attribute__((weak)) const char *desc_genero_pt(const char *genero) { return genero; }
+__attribute__((weak)) unsigned trava_geracao(void) { return 0; }
+__attribute__((weak)) unsigned trava_identidade_geracao(void) { return 0; }
+__attribute__((weak)) int trava_n(void) { return 0; }
+__attribute__((weak)) int continuar_trava_peso(const CatItem *ci, int idx) {
+  (void)ci; (void)idx; return 0;
+}
+
 // O aviso de fim do M6 (m6SobeFim) pergunta pela tela vazia e pelos catalogos
 // que a descoberta deixou de fora; o fixture tem catalogo e pediu todos.
 __attribute__((weak)) int homevazio_ativo(int fileiras) { return fileiras <= 0; }

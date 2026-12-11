@@ -21,11 +21,13 @@ typedef struct {
   char chave[24];
   char titulo[128];
   int  ano, temp, estado;
+  unsigned geracao;
   long quando;
   MusAlbum alb;
 } Entrada;
 static Entrada tab[MUS_TAB];
 static int nTab, prox;
+static unsigned geracaoAlbum;
 static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
 
 static void chaveDe(char *dst, unsigned tam, const char *imdb, int temp) {
@@ -77,6 +79,12 @@ int mus_interpretar(const char *json, MusAlbum *out) {
     out->faixa[k].n = (int)js_num(p, f, "n", k + 1);
     js_texto(p, f, "titulo", out->faixa[k].titulo, sizeof out->faixa[k].titulo);
     js_texto(p, f, "artista", out->faixa[k].artista, sizeof out->faixa[k].artista);
+    js_texto(p, f, "arte", out->faixa[k].arte, sizeof out->faixa[k].arte);
+    if (strncmp(out->faixa[k].arte,"https://",8)
+#ifdef NV_SHOT_HOOKS
+        && out->faixa[k].arte[0]!='/'
+#endif
+       ) out->faixa[k].arte[0]=0;
     out->faixa[k].dur = (int)js_num(p, f, "dur", 0);
     js_texto(p, f, "previa", out->faixa[k].previa, sizeof out->faixa[k].previa);
     if (strncmp(out->faixa[k].previa, "https://", 8)) out->faixa[k].previa[0] = 0;
@@ -234,7 +242,7 @@ void mus_url_celular(char *dst, unsigned tam, const char *imdb,
   }
 }
 
-typedef struct { char imdb[16], titulo[128]; int ano, temp; } Pedido;
+typedef struct { char imdb[24], titulo[128]; int ano, temp; unsigned geracao; } Pedido;
 
 static void *buscar(void *arg) {
   Pedido pd = *(Pedido *)arg;
@@ -259,10 +267,12 @@ static void *buscar(void *arg) {
   fflush(stdout);
   chaveDe(chave, sizeof chave, pd.imdb, pd.temp);
   pthread_mutex_lock(&mtx);
-  e = reservar(chave);
-  e->quando = (long)time(NULL);
-  if (achou) { e->alb = alb; e->estado = MUS_PRONTO; }
-  else e->estado = corpo ? (js_tem(corpo, NULL, "vazio") ? MUS_VAZIO : MUS_ERRO) : MUS_ERRO;
+  e = achar(chave);
+  if (e && e->geracao == pd.geracao) {
+    e->quando = (long)time(NULL);
+    if (achou) { e->alb = alb; e->estado = MUS_PRONTO; }
+    else e->estado = corpo && js_tem(corpo, NULL, "vazio") ? MUS_VAZIO : MUS_ERRO;
+  }
   pthread_mutex_unlock(&mtx);
   free(corpo);
   return NULL;
@@ -283,15 +293,22 @@ void mus_pedir(const char *imdb, const char *titulo, int ano, int temp) {
     pthread_mutex_unlock(&mtx);
     return;
   }
-  e->estado = MUS_CARREGANDO;
-  pthread_mutex_unlock(&mtx);
   pd = calloc(1, sizeof *pd);
-  if (!pd) return;
+  if (!pd) { pthread_mutex_unlock(&mtx); return; }
+  e->estado = MUS_CARREGANDO;
+  pd->geracao = e->geracao = ++geracaoAlbum;
+  pthread_mutex_unlock(&mtx);
   snprintf(pd->imdb, sizeof pd->imdb, "%s", imdb);
   snprintf(pd->titulo, sizeof pd->titulo, "%s", titulo);
   pd->ano = ano; pd->temp = temp;
   if (pthread_create(&f, NULL, buscar, pd) == 0) pthread_detach(f);
-  else { free(pd); pthread_mutex_lock(&mtx); e->estado = MUS_ERRO; pthread_mutex_unlock(&mtx); }
+  else {
+    pthread_mutex_lock(&mtx);
+    e = achar(chave);
+    if (e && e->geracao == pd->geracao) { e->estado = MUS_ERRO; e->quando = (long)time(NULL); }
+    pthread_mutex_unlock(&mtx);
+    free(pd);
+  }
 }
 
 MusEstado mus_estado(const char *imdb, int temp, MusAlbum *out) {
@@ -309,6 +326,31 @@ MusEstado mus_estado(const char *imdb, int temp, MusAlbum *out) {
   pthread_mutex_unlock(&mtx);
   return r;
 }
+
+int mus_faixas(const char *imdb, int temp) {
+  char chave[24];
+  if (!imdb || !imdb[0]) return 0;
+  chaveDe(chave, sizeof chave, imdb, temp);
+  pthread_mutex_lock(&mtx);
+  Entrada *e = achar(chave);
+  int n = e && e->estado == MUS_PRONTO ? e->alb.n : 0;
+  pthread_mutex_unlock(&mtx);
+  return n;
+}
+
+#ifdef NV_SHOT_HOOKS
+int mus_shot_publicar(const char *imdb, int temp, const char *json) {
+  MusAlbum album;
+  if (!mus_interpretar(json,&album)) return 0;
+  char chave[24];
+  chaveDe(chave,sizeof chave,imdb,temp);
+  pthread_mutex_lock(&mtx);
+  Entrada *e=reservar(chave);
+  e->geracao=++geracaoAlbum; e->alb=album; e->estado=MUS_PRONTO;
+  pthread_mutex_unlock(&mtx);
+  return 1;
+}
+#endif
 
 // --- Guardadas: uma linha por trilha, "imdb:temp<TAB>album<TAB>artista".
 static const char *arquivo(void) {

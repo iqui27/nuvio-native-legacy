@@ -54,9 +54,9 @@ static void psDesktopDesenhar(Uint32 agora, float a, float subida) {
       desktop_native_profile_text(p->nome,cx,filaY()+d+22*k+subida,18*k,0,1,a);
       if (!preparando && pinDe < 0) {
         ponteiro_alvo(av.x,av.y,d,d+120*k,perfilFocar,perfilAtivar,i,p->indice);
-        if (p->temPin) desktop_native_profile_text("PIN",cx,filaY()+d+64*k,13*k,1,.72f,a);
+        if (perfis_acesso_protegido(p)) desktop_native_profile_text("PIN",cx,filaY()+d+64*k,13*k,1,.72f,a);
         else if (contQuer) {
-          if (contCard[i].tem) contDesenhar(i,cx,filaY()+d+70*k,1,a,d+gap,1);
+          if (contCard[i].tem) contDesenhar(i,cx,filaY()+d+70*k,1,a,d+gap,1,680*ky);
           else desktop_native_profile_text(i18n("Nada a continuar"),cx,
             filaY()+d+64*k+subida,13*k,0,.72f,a);
         }
@@ -83,6 +83,6 @@ static void psDesktopDesenhar(Uint32 agora, float a, float subida) {
   }
   if (preparando) desktop_native_profile_text(i18n("Preparando o perfil…"),
     NV_TELA_W*.5f,680*ky,18*k,0,.85f,a);
-  if (animPin > .004f) desenhaPin();
+  if (animPin > .004f) desenhaPin(agora);
   if (perfisedit_aberto()) perfisedit_desenhar(agora);
 }

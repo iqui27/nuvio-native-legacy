@@ -47,7 +47,15 @@ __attribute__((weak)) void addons_diferenca(const AddonRemoto *a, int na,
 #include <stdio.h>
 #include "sessao.h"
 #include "debrid.h"
+#include "mdblist_sync.h"
 #define WEAK __attribute__((weak))
+WEAK unsigned long long mdblist_sync_contexto(const char *conta, int perfil, uint64_t sessao) {
+  (void)conta; (void)perfil; (void)sessao; return 0;
+}
+WEAK MdbResultado mdblist_sync_apikey(unsigned long long ger, const char *chave) {
+  (void)ger; (void)chave; return (MdbResultado){.estado = MDB_SEM_CREDENCIAL};
+}
+WEAK void mdblist_sync_logout(void) {}
 WEAK void recomenda_esquecer_conta(void) {}
 int perfis_puxar(void);
 WEAK int perfis_puxar_sessao(uint64_t s, const char *u, const char *j) { (void)s; (void)u; (void)j; return perfis_puxar(); }
@@ -84,6 +92,8 @@ WEAK int perfis_sessao_travar(uint64_t g) { return g == 0; }
 WEAK void perfis_sessao_destravar(void) {}
 WEAK void fontevolta_esquecer_tudo(void) {}
 WEAK void farolsinal_esquecer(void) {}
+WEAK void senseregras_esquecer(void) {}
+WEAK void sensebyok_esquecer_tudo(void) {}
 WEAK void guia_fonte_esquecer(const char *id) { (void)id; }
 #include "contalib.h"
 WEAK int ajustes_fonte_biblioteca(void) { return 0; }

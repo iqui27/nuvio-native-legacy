@@ -52,6 +52,7 @@
 #ifndef NV_SIMKL_H
 #define NV_SIMKL_H
 #include "catalogo.h"
+#include "farolsinal.h"
 #include "perfildados.h"
 #include "vistoep.h"
 #include <stddef.h>
@@ -109,8 +110,21 @@ int simkl_e_a_seguir(const char *id);
 
 // O Plan to Watch inteiro (filmes e series), com naLista = 1.
 int simkl_plantowatch(CatItem *saida, int max);
+// 1 depois que uma leitura do Plan to Watch desta sessao foi aplicada a `ptw`.
+// Escritas locais marcam o titulo escrito, mas nao substituem essa leitura
+// inicial como prova para remover outros titulos.
+int simkl_plantowatch_pronto(void);
+// 1 so quando essa leitura e completa, sem corte de capacidade/parse, e a copia
+// da biblioteca foi conferida com o Simkl nesta sessao. Ausencia so e prova
+// de remocao ja satisfeita com este bit; cache velho ou indisponivel nao vale.
+int simkl_plantowatch_conclusivo(void);
+// 1 quando a presenca de `imdb` tem prova suficiente para uma remocao
+// destrutiva: presenca em leitura atual e integralmente parseada, mesmo que
+// a saida da tela esteja cortada, ou escrita de adicao confirmada nesta sessao.
+int simkl_plantowatch_remocao_provada(const char *imdb);
 // 1 quando `imdb` estava no Plan to Watch na ultima leitura (ou foi posto la
-// por este app depois dela). E a GUARDA do "-": ver simkl_lista_tipo.
+// por este app depois dela). E so indice local; para escrita destrutiva ver
+// simkl_plantowatch_remocao_provada.
 int simkl_na_plantowatch(const char *imdb);
 
 // --- historico visto do Simkl de OUTRO perfil desta TV (issue #643) ----------
@@ -130,6 +144,12 @@ typedef struct {
 // (fica o mais novo). ATE 24 titulos por chamada — e a fileira do amigo, nao
 // um arquivo.
 int simkl_ler_vistos(const char *json, SimklVisto *dst, int max);
+
+// Helpers puros (Onda 3 B) para detectar alteracao de rated_at em /sync/activities
+// e extrair notas pessoais de /sync/ratings (-1 em JSON invalido/truncado).
+int simkl_atividades_notas_mudaram(const char *velho, const char *novo);
+int simkl_ler_notas(const char *json, FarolNotaSync *dst, int max,
+                    char *maisNovaOut, size_t maisNovaCap);
 
 // O visto de OUTRO perfil desta conta, LENDO O ARQUIVO DO PERFIL PEDIDO
 // (simkl-p<N>.txt) sem copiar o token para o perfil ativo nem mexer no estado
@@ -154,6 +174,9 @@ enum { SMK_OP_NENHUMA = 0, SMK_OP_PENDENTE, SMK_OP_CONFIRMADA, SMK_OP_FALHA };
 // em "completed", apagaria o que a pessoa assistiu.
 int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar);
 int simkl_lista_estado(void);
+// Prova de criacao da ultima adicao. Hoje sempre 0: a resposta documentada do
+// Simkl nao distingue criacao de item que ja estava na mesma lista.
+int simkl_lista_criou(const char *imdb, const char *tipo);
 
 // POST /sync/ratings (1 a 10), num fio. 0 sem vinculo ou imdb/nota invalidos.
 int simkl_avaliar(const char *imdb, const char *tipo, int nota);

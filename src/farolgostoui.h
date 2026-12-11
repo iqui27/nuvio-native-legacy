@@ -26,11 +26,13 @@ void farolgostoui_resumo(FarolGostoResumo *dst);
 void farolgostoui_abrir_aprendeu(void);
 // Abre o modal de confirmacao "Zerar o gosto" (nao abre se trava parental ativa).
 void farolgostoui_abrir_zerar(void);
+// Abre a folha "Regras" do perfil ativo (nao abre em perfil infantil/travado).
+void farolgostoui_abrir_regras(void);
 void farolgostoui_fechar(void);
 void farolgostoui_abrir_sessao(void);
 
 int  farolgostoui_aberto(void);
-int  farolgostoui_modo(void);   // 0 fechada, 1 aprendeu, 2 confirmar zerar
+int  farolgostoui_modo(void);   // 0 fechada, 1 aprendeu, 2 confirmar zerar, 3 regras
 int  farolgostoui_foco(void);
 void farolgostoui_evento(const SDL_Event *e);
 void farolgostoui_atualizar(float dt, Uint32 agora);

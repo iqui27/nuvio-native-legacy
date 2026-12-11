@@ -6,7 +6,7 @@
 // explicitando tambem os grupos presentes no JSON: estado da rede, add-ons
 // (contagem e tipos) e servicos ligados (debrid, Trakt, Simkl — sem a conta).
 //
-// Modulo puro: sem SDL, sem rede, sem dados.h, sem _Thread_local.
+// Modulo puro: sem SDL, sem rede, sem dados.h, sem armazenamento por thread.
 #ifndef NV_FAROLVAI_H
 #define NV_FAROLVAI_H
 

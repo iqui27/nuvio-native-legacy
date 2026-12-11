@@ -8,6 +8,7 @@
 #define NV_LOGIN_H
 #include <SDL2/SDL.h>
 #include "sessao.h"
+#include "gfx.h"
 
 // Pasta da arte. O login [spec] desenha art/marcas/login-veus.jpg em repouso; o arquivo
 // art/marcas/login-fundo.jpg so serve a login_fundo_desenhar (perfilsel.c).
@@ -19,6 +20,13 @@ int  login_fundo_desenhar(float alfa);
 // Solta a textura do fundo; chamado quando a pessoa passa do login e da
 // escolha de perfil.
 void login_soltar(void);
+// Peças do fundo [spec] reaproveitadas pelo Começar (Fluxo 00, Lote 3): a arte
+// dos véus com halo e vinheta, o logo 64x64 em (64,52) e o painel de vidro
+// (sombra, backdrop desfocado, $glass-modal ou $glass-solid no fallback, fio
+// $glass-divider). `raio` em px.
+void login_fundo_spec_desenhar(float alfa);
+void login_logo_desenhar(float alfa);
+void login_vidro_desenhar(GfxRect r, float raio, float alfa, float sombra);
 void login_iniciar(void);
 void login_evento(const SDL_Event *e);
 void login_atualizar(float dt, Uint32 agora);
@@ -26,6 +34,8 @@ void login_desenhar(Uint32 agora);
 
 // 1 quando a tela terminou o trabalho dela (ha sessao) e o app deve seguir.
 int  login_concluido(void);
+void login_permitir_voltar(int sim);
+int  login_pediu_voltar(void);
 
 #ifdef AJUSTES_TESTE
 // Estado injetado: o harness (tests/fluxo00_lote1_shot.c) e o teste logico

@@ -44,7 +44,7 @@ int  novidades20_visivel(void);
 int novidades20_pedido(void);
 
 // ---- Para a captura e os testes.
-enum { N20_DEV_ANDROID = 0, N20_DEV_LG, N20_DEV_TPK, N20_DEV_WGT, N20_NDEV };
+enum { N20_DEV_ANDROID = 0, N20_DEV_LG, N20_DEV_TPK, N20_DEV_WGT, N20_DEV_LINUX, N20_NDEV };
 enum { N20_HERO = -1, N20_RESUMO = -2, N20_FIM = -3 };
 #define N20_NCAP 11
 void novidades20_aparelho(int dev);   // forca o aparelho (-1 = o da build)
@@ -61,4 +61,14 @@ int  novidades20_foco(void);          // botao em foco (hero, fim ou dialogo)
 int  novidades20_disponivel(int cap, int item);
 const char *novidades20_cap_nome(int cap);
 void novidades20_ir(int tela);        // pula sem transicao (capturas)
+const char *novidades20_dev_nome(void);
+int  novidades20_cap_atual(void);     // 1..novidades20_caps_total() nos capitulos, 0 fora
+int  novidades20_caps_total(void);    // 11 no modo completo, 9 no essencial
+int  novidades20_sair_acoes(void);    // 2 (V04-C1: Continuar / Sair assim mesmo)
+float novidades20_troca_alfa(void);   // 0..1 progresso do crossfade (T7a, 160 ms)
+void  novidades20_ir_animado(int tela);
+int   novidades20_mini_renders(void);
+void  novidades20_mini_renders_zerar(void);
+int   novidades20_tela_estado(void);
+int   novidades20_sair_estado(void);
 #endif

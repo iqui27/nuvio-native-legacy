@@ -54,11 +54,16 @@ void dormiu_perguntar(const char *titulo, const char *poster, const char *arte, 
   IlhaAvisoEx a;
   char chave[48], forte[200], texto[320], rot[16], ep[24];
   conferirIdentidade();
+  if (!dormiu_ativo()) return;
   memset(&m, 0, sizeof m);
   memset(&a, 0, sizeof a);
   dormiu_rotulo(e->dormiuSeg, rot, sizeof rot);
   ep[0] = 0;
-  if (e->temporada || e->episodio) snprintf(ep, sizeof ep, "T%dE%d · ", e->temporada, e->episodio);
+  if (e->temporada || e->episodio) {
+    char te[20];
+    snprintf(te, sizeof te, i18n("T%dE%d"), e->temporada, e->episodio);
+    snprintf(ep, sizeof ep, "%s · ", te);
+  }
   snprintf(chave, sizeof chave, "dormiu:%s", e->id);
   snprintf(texto, sizeof texto, i18n("Você pegou no sono em %s?"), ilha_forte(forte, sizeof forte, titulo));
   snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Pegou no sono"));
@@ -69,9 +74,10 @@ void dormiu_perguntar(const char *titulo, const char *poster, const char *arte, 
   snprintf(m.texto, sizeof m.texto, "%s %s. %s", i18n("Você parou de mexer no controle por volta de"), rot,
            i18n("Voltar põe a retomada ali. Só você vê isto."));
   snprintf(m.arte, sizeof m.arte, "%s", arte && arte[0] ? arte : (poster ? poster : ""));
+  m.cabecalho = 1;
   m.tipo = ILHA_ACENTO;
   m.nBotoes = 2;
-  snprintf(m.botao[0], sizeof m.botao[0], "%s ~%s", i18n("Voltar para"), rot);
+  snprintf(m.botao[0], sizeof m.botao[0], "%s %s", i18n("Voltar para"), rot);
   snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_rotate-ccw-clock");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Não dormi"));
   a.chave = chave; a.tipo = ILHA_ACENTO; a.icone = "aj_moon";
@@ -86,6 +92,17 @@ void dormiu_passo(void) {
   char id[DIARIO_ID_MAX];
   int idx;
   conferirIdentidade();
+  if (!dormiu_ativo()) {
+    if (aberta.ativo) {
+      char chave[48];
+      snprintf(chave, sizeof chave, "dormiu:%s", aberta.e.id);
+      ilha_modal_fechar(1);
+      ilha_retirar(chave);
+      memset(&aberta, 0, sizeof aberta);
+    }
+    idxVisto = -1;
+    return;
+  }
   if (!detail_aberto() || !detail_assentado()) { idxVisto = -1; return; }
   idx = detail_indice();
   if (idx == idxVisto) return;            // um teste por titulo aberto

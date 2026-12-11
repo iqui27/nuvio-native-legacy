@@ -126,17 +126,29 @@ int ctx_estilo_rect(GfxRect *out);
 // menu nasce ao lado e o poster volta por cima do veu, como na home. Sem arte
 // nem caixa valida, o menu abre no meio, como ctx_abrir quando nao ha cartaz.
 void ctx_abrir_cartaz(int indice, GfxRect r, const char *arte);
+// So o seletor "Adicionar a uma lista" do titulo `indice` (a pagina das
+// listas da pessoa, sem o menu do cartaz atras: Voltar fecha). Mesma condicao
+// da linha do menu: Trakt vinculado, filme ou serie com IMDb.
+int  ctx_listas_disponivel(int indice);
+int  ctx_listas_disponivel_item(const CatItem *titulo);
+// Abre com a COPIA do titulo que quem chama ja fez (nada por indice).
+int  ctx_abrir_listas_item(const CatItem *titulo);
 // O MENU DE UMA LISTA (Biblioteca > Listas, segurando OK num cartao): o resumo
 // do que ha nela (nome, quantos titulos, a mistura de filmes e series, quem
 // fez, as capas dos primeiros itens e a arte da pasta quando a fonte tem) e as
 // acoes que existem de verdade: abrir, fixar na Biblioteca e levar para a Home.
 // `l` e COPIADA. Comeca a baixar os itens (lst_abrir) para ter o que mostrar.
-void ctx_abrir_lista(const LstLista *l);
+// A âncora vem em pixels da tela. Largura zero mantém o menu centralizado.
+void ctx_abrir_lista(const LstLista *l, GfxRect ancora,
+                    void (*desenharOrigem)(const LstLista *, float));
 // 1 UMA vez quando a pessoa escolheu "Abrir lista"; quem abriu faz o resto.
 int  ctx_pediu_lista(void);
 // 1 UMA vez quando o menu fixou/desafixou ou ligou/desligou a Home, para a
 // grade de listas se refazer (a aba Fixadas perde a lista que saiu).
 int  ctx_lista_alterou(void);
+// 1 UMA vez quando o menu da lista pediu Compartilhar ou Opcoes.
+int  ctx_pediu_lista_compartilhar(void);
+int  ctx_pediu_lista_opcoes(void);
 // A ILHA DO MENU PARA QUEM NAO E CARTAZ (o menu de visto do episodio, o painel
 // da temporada). Quem abre guarda o proprio estado — foco, molas, teclas — e
 // entrega o que escrever; o desenho, as medidas e o material sao os deste
@@ -171,4 +183,12 @@ void ctx_centro_dica(float cx);
 // Titulos marcados para "Comparar com..." (ate 3 distintos).
 int  ctx_comparar_contar(void);
 void ctx_comparar_limpar(void);
+// F06/F07: menu da fileira "Continuar assistindo" (folha 640 px P5 + P6).
+void ctx_abrir_continuar(int indice);
+int  ctx_cobre_ilha(void);
+int  ctx_pediu_reproduzir(int *indiceOut);
+void ctx_f06_abrir_teste(const CatItem *item, const char *progresso, int armado);
+int  ctx_f06_ativo(void);
+int  ctx_f06_foco(void);
+int  ctx_f06_p6_armado(void);
 #endif

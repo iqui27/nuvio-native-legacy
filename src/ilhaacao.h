@@ -6,6 +6,8 @@
 // (com o voo da capa quando ha `thumb` e `voar`); AZUL/OK/clique nela abre o
 // modal: capa + titulo, a frase, onde, e "Desfazer" (so se `desfazer` existe) e
 // "Ok". Desfazer chama a funcao com a copia do contexto e a ilha diz "Desfeito".
+// Com `voltarMantem`, Voltar so recolhe o modal: a pilula continua valida e
+// reabre ate vencer; escolher um botao responde o aviso de vez.
 //
 // SO SE OFERECE DESFAZER ONDE HA INVERSO DE VERDADE. Quem nao tem passa
 // `desfazer` NULL e o modal fica so com "Ok". Ver a lista no relatorio da
@@ -28,6 +30,7 @@ typedef struct {
   const char *arte;      // opcional: fundo/paisagem do titulo; o modal prefere (senao o cartaz em moldura 2:3)
   int tipo;              // ILHA_ACENTO / ILHA_INFO ...
   int voar;              // 1 = a capa voa ate a pilula
+  int voltarMantem;      // 1 = Voltar recolhe sem consumir; a pilula reabre ate vencer
   IlhaDesfazer desfazer; // NULL = sem Desfazer
   const void *ctx;       // copiado (ctxN bytes) para o desfazer
   size_t ctxN;

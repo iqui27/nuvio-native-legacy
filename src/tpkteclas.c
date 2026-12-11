@@ -46,6 +46,9 @@ int tpkteclas_evento(const char *nome, int apertou, SDL_Event *e) {
   for (i = 0; i < sizeof T / sizeof T[0]; i++)
     if (!strcmp(nome, T[i].n)) { k = T[i].k; break; }
   if (k == SDLK_UNKNOWN && nome[0] >= '0' && nome[0] <= '9' && !nome[1]) k = (SDL_Keycode)nome[0];
+  if (k == SDLK_UNKNOWN && !strncmp(nome, "KP_", 3) &&
+      nome[3] >= '0' && nome[3] <= '9' && !nome[4])
+    k = nome[3] == '0' ? SDLK_KP_0 : SDLK_KP_1 + (nome[3] - '1');
   if (k == SDLK_UNKNOWN) {
     printf("[tecla] tpk sem mapa: %s\n", nome);
     fflush(stdout);
@@ -58,6 +61,9 @@ int tpkteclas_evento(const char *nome, int apertou, SDL_Event *e) {
   e->key.keysym.scancode = SDL_GetScancodeFromKey(k);
   // A AZUL do controle e a AZUL do app, nao a letra "s".
   if (!strcmp(nome, "XF86Blue")) e->key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_BLUE;
+  /* Escape do teclado e XF86Back do controle fazem o mesmo Voltar, mas sao
+   * teclas fisicas diferentes: o gesto retido de uma nao engole a outra. */
+  if (!strcmp(nome, "Escape")) e->key.keysym.scancode = SDL_SCANCODE_ESCAPE;
   // OK: a ACAO e uma so (sym SDLK_RETURN, o que as telas ja tratam), mas a
   // TECLA FISICA segue no scancode. O OK retido (okgesto.h) e por tecla
   // fisica: o KEYUP do KP_Enter nao pode soltar o Return que segue apertado.

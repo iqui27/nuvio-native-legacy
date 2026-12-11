@@ -22,7 +22,7 @@ export const FRASES = ["pausa_rapidinho", "volta_um_pouco", "legenda", "ja_volto
 const ESTADOS_MEMBRO = new Set(["entrando", "procurando", "carregando", "pronto", "tocando",
   "pausado", "semfonte", "erro"]);
 const FONTE_TIPOS = new Set(["mesma", "parecida", "diferente", "nenhuma"]);
-const PLATS = new Set(["lg", "wgt", "tpk", "android", "mac", "linux"]);
+const PLATS = new Set(["lg", "wgt", "tpk", "android", "mac", "linux", "windows"]);
 
 export const LIMITES = {
   carregandoMs: 3000,       // travada curta nao para ninguem (6.6)
@@ -518,13 +518,13 @@ export class SalaLogica {
         if (!ep || ep === r.ep) return;
         s.espera = { quem: [], ate: 0 };
         for (const x of Object.values(s.membros)) { x.alc = false; x.alcAte = 0; x.carregDesde = 0; if (x.on) x.st = "procurando"; }
+        s.cfg.imp = m.imp ? limparImpressao(m.imp) : {};
         if (m.titulo) {
           s.cfg.titulo = txt(m.titulo, 120);
           s.cfg.poster = txt(m.poster, 512);
-          s.cfg.imp = {};
         }
         this.mudarRel({ ep, estado: "lobby", pos0: 0, t0: t,
-          auto: 0 }, autor, "proximo");
+          auto: t + LIMITES.autoProximoMs }, autor, "proximo");
         break;
       }
       case "encerrar":

@@ -50,7 +50,8 @@ int stream_lista_do_alvo(const char *s) { (void)s; return 1; }
 void stream_definir_alvo(const char *s) { (void)s; }
 void addons_buscar(const char *s, const char *t) { (void)s; (void)t; }
 void marco(const char *s) { (void)s; }
-int stream_url_serve(const char *u, const char *c) { (void)u; (void)c; return 0; }
+int stream_url_serve_prazo(const char *u, const char *c, int p) { (void)u; (void)c; (void)p; return 0; }
+int stream_url_serve(const char *u, const char *c) { return stream_url_serve_prazo(u, c, 5); }
 int rede_url_final_tipo(const char *u, int s, const char *const *c, char *d,
                         unsigned t, int *st, char *m, unsigned mt, long *b) {
   (void)u; (void)s; (void)c; (void)d; (void)t; (void)st; (void)m; (void)mt; (void)b;

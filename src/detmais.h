@@ -22,15 +22,24 @@
 #include <SDL2/SDL.h>
 #include "gfx.h"
 
-// Ordem FIXA das linhas (a do uso: o trailer e o que mais se procura).
-// TV keeps Play + Save; watched and rating actions live in More.
-enum { DMAIS_VISTO = 0, DMAIS_VISTO_SAI, DMAIS_NOTA,
-       DMAIS_TRAILER, DMAIS_EXPLORAR, DMAIS_ARTE, DMAIS_RECOMENDAR, DMAIS_REWATCH, DMAIS_REWATCH_FIM, DMAIS_SINOPSE, DMAIS_INICIO, DMAIS_LEMBRAR, DMAIS_JUNTOS, DMAIS_TRAVAR, DMAIS_TRILHA, DMAIS_N };
+// Ordem FIXA das linhas = a da prancha YZKiZ (Fluxo 02, Lote 1), com as
+// acoes Sense/Farol preservadas depois de "Mais assim": a prancha manda a
+// ordem do miolo; as recomendacoes integradas continuam disponiveis sem
+// remover o contrato novo do hero.
+enum { DMAIS_FONTES = 0, DMAIS_LISTA, DMAIS_INICIO, DMAIS_REWATCH, DMAIS_REWATCH_FIM,
+       DMAIS_VISTO, DMAIS_VISTO_SAI, DMAIS_SINOPSE, DMAIS_EXPLORAR, DMAIS_RECOMENDAR,
+       DMAIS_ARTE, DMAIS_ESTILO,
+       DMAIS_COMPARAR, DMAIS_MAIS_ASSIM, DMAIS_NAO_PARA_MIM,
+       DMAIS_TRAILER, DMAIS_NOTA, DMAIS_LEMBRAR, DMAIS_JUNTOS, DMAIS_TRAVAR, DMAIS_TRILHA,
+       DMAIS_RESENHA_CELULAR,
+       DMAIS_N };
 
 // Abre com as acoes que existem neste titulo (`disp[i]` != 0), foco na
 // primeira. Sem nenhuma disponivel, nao abre.
 void detmais_abrir(const int disp[DMAIS_N]);
 void detmais_fechar(void);
+// Perda de foco: o OK descido na ilha deixa de valer; ela fica aberta.
+void detmais_soltar_ok(void);
 // Fecha sem animar (a pagina abriu outro titulo).
 void detmais_zerar(void);
 int  detmais_aberto(void);      // tem o teclado
@@ -46,11 +55,39 @@ int  detmais_evento(const SDL_Event *e);
 // Desenha ancorada no circular `ancora` (o retangulo dele na tela): abaixo
 // quando cabe, senao acima. Registra os alvos do ponteiro (uma camada nova).
 void detmais_desenhar(GfxRect ancora, float a);
+// So o desenho, num ponto FIXO da animacao: `p` e a mola da superficie (k22,
+// 0 = o circular, 1 = a ilha assentada) e `pc` a do conteudo (k26, entra
+// depois da superficie). detmais_desenhar avanca as molas e chama esta; o
+// harness do lote (tests/fluxo02_lote1_shot.c) chama direto para F77sU (50%)
+// e YZKiZ (assentado).
+void detmais_pintar(GfxRect ancora, float a, float p, float pc);
+// Rotulo ja traduzido da linha DMAIS_FONTES ("Sources for S2:E2"). Vazio volta
+// a "Fontes". Quem abre a ilha (detail.c) define antes de detmais_abrir.
+void detmais_definir_fontes(const char *rotulo);
+// As molas da ilha: a superficie segue k22 e o conteudo k26 (spec YZKiZ).
+#define DMAIS_MOLA_SUPERFICIE 22.0f
+#define DMAIS_MOLA_CONTEUDO   26.0f
 
 // Nome (chave i18n em portugues) e icone de cada acao.
 const char *detmais_rotulo(int acao);
 const char *detmais_icone(int acao);
 
+#ifdef NV_SHOT_HOOKS
+// Capturas: para a mola da superficie em `p` (0..1) enquanto aberta; < 0 solta.
+void detmais_shot_mola(float p);
+#endif
+// As molas um passo de `dt` segundos (detmais_desenhar chama a cada quadro).
+void detmais_avancar(float dt);
+// 1 com a superficie assentada: so entao ha linha focavel e Cima/Baixo/OK valem.
+int  detmais_pronto(void);
+// A escolha do menu NATIVO do macOS (NV_DESKTOP_UI): a acao da linha fica
+// pendente para quem abriu (sem fade para esperar, sem Return sintetico) e a
+// ilha fecha como no OK do teclado.
+void detmais_escolha_nativa(int linha);
+// A acao DMAIS_* escolhida no menu nativo, uma vez; -1 = nenhuma.
+int  detmais_pediu_nativa(void);
+// O que o ramo AppKit faz com a resposta de desktop_native_menu (DMAIS_* ou < 0).
+void detmais_resposta_nativa(int acao);
 // Retangulo final da ilha para a ancora (teste e desenho usam a mesma conta).
 GfxRect detmais_caixa(GfxRect ancora);
 

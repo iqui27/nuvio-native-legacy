@@ -345,7 +345,7 @@ static void pedidoNovoEsperaSlotSemHerdarOrcamento(void) {
   fontefalha_sessao_liberar(fonteFalha);
   fonteFalha = fontefalha_sessao_nova(&configuracao, 3, 1); assert(fonteFalha);
   fonteFalhaManual = 1;
-  assert(pedirProximaFonteVOD(0));
+  assert(pedirProximaFonteVOD(0, 0));
   assert(fontePendenteTipo == FJOB_FALHA && !worker);
   processarFonteJob(); // Reject old DONE clone, then give its slot to latest request.
   assert(worker && fioFonteVivo && fontePendenteTipo == FJOB_NONE);

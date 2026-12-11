@@ -224,6 +224,8 @@ typedef enum {
   TXT_M6_CAP_FORTE, // contador, selos, nome, kicker             $txt-caption-strong (16/600)
   TXT_M6_CAP,       // linha de meta curta, contagem do See all  $txt-caption (16/500)
   TXT_M6_NUM,       // relogio da pilula                         $txt-num (26/600)
+  TXT_PAPEL_FLOW00_INITIAL,   // inicial do avatar do Comecar, 88/700
+  TXT_PAPEL_ROW, TXT_PAPEL_ROW_FOCUS,
   TXT_NFONTES
 } TxtEstilo;
 
@@ -424,6 +426,10 @@ float txt_bloco_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
 float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading,
                       float alpha, int maxLinhas);
+// Bloco bruto com linhas centralizadas e reticências no limite de linhas.
+float txt_bloco_centro_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
+                             float x, float y, float larg, float leading,
+                             float alpha, int maxLinhas);
 // txt_bloco_corta sem traducao: para texto ja localizado (montado com i18n).
 float txt_bloco_corta_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
                             float x, float y, float larg, float leading,

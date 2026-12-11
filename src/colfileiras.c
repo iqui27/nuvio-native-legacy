@@ -13,6 +13,8 @@
 // an absent cleanup boundary defers deletion, never invents addon absence.
 extern int fil_addon_ausente(const char *, const char *) NV_PERFIL_OPCIONAL;
 extern int col_podar_fontes_addon(int (*)(const char *, const char *)) NV_PERFIL_OPCIONAL;
+extern int cf_precisa_migrar(void) NV_PERFIL_OPCIONAL;
+extern int cf_migrar_legado(int temKitDisco) NV_PERFIL_OPCIONAL;
 
 static int chaveFonte(const ColSource *s, char *dst) {
   if (!s || s->prov[0] || !s->type[0] || !s->catId[0]) return 0;
@@ -45,14 +47,20 @@ void colfileiras_contexto(void) {
   if (fil_conta_dono(sessao_usuario()) && col_tem_conta()) col_esquecer_perfil();
 }
 
-int colfileiras_receber(const char *json) {
+static int receber(const char *json, int fresco) {
   colfileiras_contexto();
+  // Resolve pending pins against the current snapshot before a fresh reply can
+  // remove their account folder and make a homonymous Kit folder look valid.
+  // Validate early only on this rare legacy path; normal syncs validate once.
+  int migracaoAnteriorOk = 1;
+  if (fresco && col_conta_fresca() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado &&
+      cf_precisa_migrar() && col_resposta_valida(json)) {
+    migracaoAnteriorOk = cf_migrar_legado(-1);
+  }
   unsigned rev = col_revisao();
   int cap = 0, n = 0;
-  // SEM VALIDAR DUAS VEZES. col_definir_json valida a resposta inteira antes de
-  // mexer em qualquer coisa; validar aqui tambem dobrava o custo do ciclo de
-  // sync (tests/sync_aplicar_perf.sh: a validacao era metade do tempo). Resposta
-  // invalida nao muda col_revisao(), e entao `antes` simplesmente nao e usado.
+  // col_definir_json validates the response on the normal path. Only the rare
+  // pending-migration path above validates early, before it can change pins.
   // The removal diff compares the previous snapshot with this one; a previous
   // snapshot from another profile says nothing about this profile's rows.
   int mesmoPerfil = col_tem_conta() && geracaoCol == fil_perfil_geracao();
@@ -75,8 +83,13 @@ int colfileiras_receber(const char *json) {
     for (int j = 0; j < f->nSources && n < cap; j++)
       if (chaveFonte(&f->sources[j], antes[n])) n++;
   }
-  int r = col_definir_json(json);
+  int r = fresco ? col_definir_json(json) : col_definir_json_cache(json);
   if (col_tem_conta()) geracaoCol = fil_perfil_geracao();
+  // A resposta nova pode resolver os pinos que o snapshot anterior deixou
+  // pendentes. Faz isso antes que a poda de addons remova a ultima fonte.
+  if (fresco && migracaoAnteriorOk && col_conta_fresca() && colDoPerfil() && cf_precisa_migrar && cf_migrar_legado &&
+      cf_precisa_migrar())
+    cf_migrar_legado(-1);
   // Todo reimport (inclusive o mesmo JSON em cache) respeita a desinstalacao.
   if (colDoPerfil() && fil_addon_ausente && col_podar_fontes_addon)
     col_podar_fontes_addon(fil_addon_ausente);
@@ -97,6 +110,8 @@ int colfileiras_receber(const char *json) {
   return r;
 }
 
+int colfileiras_receber(const char *json) { return receber(json, 1); }
+int colfileiras_receber_cache(const char *json) { return receber(json, 0); }
 void colfileiras_sincronizar(void) {
   colfileiras_contexto();
   if (!colDoPerfil()) {
@@ -157,7 +172,7 @@ void colfileiras_sincronizar(void) {
   // visibility, or these invisible sources steal catalogue quota (#233).
   for (int i = 0; i < col_n(); i++) {
     const ColFolder *f = col_folder(i);
-    if (!f) continue;
+    if (!f || f->extra) continue;
     char grupo[FIL_CHAVE]; col_chave_pasta(f, grupo, sizeof grupo);
     if (fil_oculta(grupo) || catordem_oculta(grupo, grupo)) continue;
     for (int j = 0; j < f->nSources; j++) {

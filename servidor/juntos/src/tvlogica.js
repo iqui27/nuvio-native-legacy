@@ -1,0 +1,978 @@
+// Motor puro da TV (Nuvio Companion), sem Cloudflare nem I/O.
+// Toda invariante de seguranca, foco de teclado, escopo por perfil, pareamento
+// pendente/revogado, ponte Watch Together e supressao de Web Push mora aqui,
+// testavel instantaneamente em Node (teste-tv.mjs).
+
+export const TELAS_TV = new Set([
+  "home",
+  "busca",
+  "player",
+  "serie",
+  "sala",
+  "grupo",
+  "detalhe",
+  "escolha",
+  "pin",
+  "infantil",
+]);
+
+export const OPS_CMD = new Set([
+  "play",
+  "pausa",
+  "seek_rel",
+  "seek",
+  "legenda",
+  "audio",
+  "assistir",
+  "salvar",
+  "abrir_busca",
+  "pedir_sala",
+  "grupo_votar",
+  "grupo_abrir_sala",
+  "resenha_atualizada",
+  "diario_atualizado",
+]);
+
+const LIMITES_TV = {
+  cmdJanelaMs: 1000,
+  cmdPorS: 15,
+  textoPorS: 25,
+  posTickFolgaS: 5,
+};
+
+const txt = (v, n) =>
+  typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, n) : "";
+
+const bit = (v) => (v === 1 || v === true ? 1 : 0);
+
+const num = (v, min, max, def) => (Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def);
+
+const int = (v, min, max, def) =>
+  Number.isFinite(v) ? Math.min(max, Math.max(min, Math.trunc(v))) : def;
+
+function listaTextos(arr, maxItens, maxLen) {
+  if (!Array.isArray(arr)) return [];
+  const out = [];
+  for (const item of arr) {
+    if (out.length >= maxItens) break;
+    const s = txt(item, maxLen).trim();
+    if (s) out.push(s);
+  }
+  return out;
+}
+
+function listaPopulares(arr) {
+  if (!Array.isArray(arr)) return [];
+  const out = [];
+  for (const item of arr) {
+    if (out.length >= 6) break;
+    if (!item || typeof item !== "object") continue;
+    const titulo = txt(item.titulo, 120).trim();
+    const imdb = typeof item.imdb === "string" && /^tt\d{1,12}$/.test(item.imdb) ? item.imdb : "";
+    const poster = limparPoster(item.poster);
+    if (titulo) out.push({ titulo, imdb, poster });
+  }
+  return out;
+}
+
+function limparPoster(v) {
+  return typeof v === "string" && /^https:\/\/[^\s"'()<>\\]+$/.test(v) ? v.slice(0, 512) : "";
+}
+
+function limparLinkLb(v) {
+  if (typeof v !== "string") return "";
+  const s = v.trim();
+  if (s.length > 200) return "";
+  if (
+    /^https:\/\/letterboxd\.com\/[A-Za-z0-9_-]{1,40}\/film\/[a-z0-9-]{1,100}\/(\d{1,4}\/)?$/i.test(s) ||
+    /^https:\/\/boxd\.it\/[A-Za-z0-9]{1,12}$/i.test(s)
+  ) {
+    return s;
+  }
+  return "";
+}
+
+function normPerfil(v) {
+  if (Number.isInteger(v) && v >= 0) return v;
+  if (typeof v === "string" && v.length > 0 && v.length <= 32) {
+    return /^\d+$/.test(v) ? Number(v) : v;
+  }
+  return 0;
+}
+
+export function mesmoPerfil(a, b) {
+  return String(normPerfil(a)) === String(normPerfil(b));
+}
+
+function estadoVazio() {
+  return {
+    tela: "home",
+    rev: 1,
+    consulta: "",
+    titulo: "",
+    ep: "",
+    imdb: "",
+    poster: "",
+    tocando: 0,
+    pos: 0,
+    dur: 0,
+    legenda: "",
+    audio: "",
+    trava: 0,
+    salvo: 0,
+    salaId: "",
+    salaCod: "",
+    salaMembros: 0,
+    salaMax: 0,
+    grupoCod: "",
+    grupoFase: "",
+    grupoVencedor: "",
+    grupoMembros: 0,
+    grupoProntos: 0,
+    resenhaImdb: "",
+    resenhaNota10: 0,
+    resenhaSpoiler: 0,
+    resenhaLinkLb: "",
+    diarioTotal: 0,
+    legendas: [],
+    audios: [],
+    recentes: [],
+    populares: [],
+  };
+}
+
+function limparContexto(revAtual) {
+  return {
+    ...estadoVazio(),
+    rev: revAtual,
+  };
+}
+
+export class TvLogica {
+  constructor({ agora } = {}) {
+    this.agora = agora || (() => Date.now());
+    this.s = null;
+    this.vivos = { tv: false, cels: {} };
+    this.taxas = {};
+  }
+
+  // ---- persistencia e sincronia pos-hibernacao -----------------------------
+  serializar() {
+    return this.s;
+  }
+
+  restaurar(s) {
+    this.s = s || null;
+    if (this.s && !this.s.estado) this.s.estado = estadoVazio();
+    if (this.s && !this.s.bloqueados) this.s.bloqueados = {};
+    if (this.s && !this.s.aceitos) this.s.aceitos = {};
+    if (this.s && !this.s.celulares) this.s.celulares = {};
+  }
+
+  sincronizarConexoes(attachments) {
+    this.vivos = { tv: false, cels: {} };
+    for (const a of attachments || []) {
+      if (!a || a.morto) continue;
+      if (a.papel === "tv") {
+        this.vivos.tv = true;
+      } else if (a.papel === "cel" && typeof a.celId === "string" && a.celId) {
+        this.vivos.cels[a.celId] = { on: true, visivel: a.visivel ? 1 : 0 };
+        if (this.s && this.s.celulares[a.celId] && a.pendente === 0) {
+          this.s.celulares[a.celId].pendente = 0;
+        }
+      }
+    }
+  }
+
+  tvOn() {
+    return !!this.vivos.tv;
+  }
+
+  celVivo(celId) {
+    return this.vivos.cels[celId] || { on: false, visivel: 0 };
+  }
+
+  restrita() {
+    if (!this.s) return false;
+    return !!(this.s.emEscolha || this.s.pinAtivo || this.s.inf);
+  }
+
+  telaRestrita() {
+    if (!this.s) return "escolha";
+    if (this.s.pinAtivo) return "pin";
+    if (this.s.emEscolha) return "escolha";
+    return "infantil";
+  }
+
+  celElegivel(cel) {
+    if (!this.s || !cel) return false;
+    if (cel.pendente || this.s.bloqueados[cel.celId]) return false;
+    if (this.restrita()) return false;
+    if (cel.escopo === "casa") return true;
+    return mesmoPerfil(this.s.perfil, cel.perfilDono);
+  }
+
+  // ---- visoes / snapshots --------------------------------------------------
+  snapshotPara(cel) {
+    const s = this.s;
+    if (!s || !cel) return null;
+    if (cel.pendente) {
+      return {
+        t: "estado",
+        status: "pendente",
+        tvId: s.tvId,
+        nomeTv: s.nomeTv,
+        celId: cel.celId,
+        geracao: s.geracao,
+      };
+    }
+    if (this.restrita()) {
+      const tela = this.telaRestrita();
+      const perfilNome = tela === "escolha" ? "" : s.perfilNome;
+      return {
+        t: "estado",
+        status: "restrito",
+        tvId: s.tvId,
+        nomeTv: s.nomeTv,
+        tvOnline: this.tvOn() ? 1 : 0,
+        tela,
+        geracao: s.geracao,
+        perfilNome,
+        estado: {
+          tela,
+          geracao: s.geracao,
+          perfilNome,
+        },
+      };
+    }
+    if (cel.escopo === "perfil" && !mesmoPerfil(s.perfil, cel.perfilDono)) {
+      return {
+        t: "estado",
+        status: "pausado_perfil",
+        tvId: s.tvId,
+        nomeTv: s.nomeTv,
+        tvOnline: this.tvOn() ? 1 : 0,
+        tela: "pausado_perfil",
+        geracao: s.geracao,
+        perfilNome: s.perfilNome,
+        estado: {
+          tela: "pausado_perfil",
+          geracao: s.geracao,
+          perfilNome: s.perfilNome,
+        },
+      };
+    }
+    return {
+      t: "estado",
+      status: "ativo",
+      tvId: s.tvId,
+      nomeTv: s.nomeTv,
+      tvOnline: this.tvOn() ? 1 : 0,
+      tela: s.estado.tela,
+      geracao: s.geracao,
+      rev: s.estado.rev,
+      perfil: s.perfil,
+      perfilNome: s.perfilNome,
+      celId: cel.celId,
+      escopo: cel.escopo,
+      focoTeclado: s.focoTeclado ? { celId: s.focoTeclado.celId, nome: s.focoTeclado.nome } : null,
+      temFoco: !!(s.focoTeclado && s.focoTeclado.celId === cel.celId),
+      estado: {
+        ...s.estado,
+        legendas: s.estado.legendas.slice(),
+        audios: s.estado.audios.slice(),
+        recentes: s.estado.recentes.slice(),
+        populares: s.estado.populares.map((p) => ({ ...p })),
+      },
+    };
+  }
+
+  presencaTv() {
+    const s = this.s;
+    const lista = [];
+    let conectados = 0;
+    for (const c of Object.values(s.celulares)) {
+      const v = this.celVivo(c.celId);
+      const on = v.on ? 1 : 0;
+      if (on && !c.pendente) conectados += 1;
+      lista.push({
+        celId: c.celId,
+        nome: c.nome,
+        escopo: c.escopo,
+        perfilDono: String(c.perfilDono),
+        pendente: c.pendente ? 1 : 0,
+        on,
+        visivel: on && v.visivel ? 1 : 0,
+      });
+    }
+    return {
+      t: "presenca",
+      geracao: s.geracao,
+      conectados,
+      focoCelId: s.focoTeclado ? s.focoTeclado.celId : "",
+      focoNome: s.focoTeclado ? s.focoTeclado.nome : "",
+      celulares: lista,
+    };
+  }
+
+  emitirSnapshots(out, apenasCelId = "") {
+    if (!this.s) return;
+    for (const c of Object.values(this.s.celulares)) {
+      if (apenasCelId && c.celId !== apenasCelId) continue;
+      if (!this.celVivo(c.celId).on) continue;
+      out.envios.push({ para: "cel:" + c.celId, msg: this.snapshotPara(c) });
+    }
+  }
+
+  // ---- entrada e saida -----------------------------------------------------
+  inicializarBase(b) {
+    this.s = {
+      tvId: b.tvId,
+      conta: b.conta,
+      nomeTv: txt(b.nomeTv, 64) || "TV",
+      geracao: Number.isInteger(b.geracao) && b.geracao >= 1 ? b.geracao : 1,
+      perfil: normPerfil(b.perfil),
+      perfilNome: txt(b.perfilNome, 64),
+      inf: bit(b.inf),
+      pinAtivo: 0,
+      emEscolha: 0,
+      estado: estadoVazio(),
+      focoTeclado: null,
+      bloqueados: {},
+      aceitos: {},
+      celulares: {},
+    };
+  }
+
+  conectar(b, extras = {}) {
+    const out = { envios: [], fechar: [] };
+    if (!b || (b.tipo !== "tv" && b.tipo !== "cel")) {
+      return { ok: false, codigo: 4401, motivo: "bilhete", ...out };
+    }
+    if (!this.s) this.inicializarBase(b);
+    const s = this.s;
+    if (b.tvId !== s.tvId || b.conta !== s.conta) {
+      return { ok: false, codigo: 4403, motivo: "conta", ...out };
+    }
+
+    if (b.tipo === "tv") {
+      if (this.vivos.tv) out.fechar.push({ para: "tv", codigo: 4001, motivo: "substituido" });
+      this.vivos.tv = true;
+      if (typeof b.nomeTv === "string" && b.nomeTv) s.nomeTv = txt(b.nomeTv, 64);
+      if (Number.isInteger(b.geracao) && b.geracao > s.geracao) s.geracao = b.geracao;
+      if (b.perfil !== undefined || b.perfilNome !== undefined || b.inf !== undefined) {
+        const nextPerfil = b.perfil !== undefined ? normPerfil(b.perfil) : s.perfil;
+        const nextInf = b.inf !== undefined ? bit(b.inf) : s.inf;
+        const perfilMudou = !mesmoPerfil(nextPerfil, s.perfil);
+        const infMudou = nextInf !== s.inf;
+        s.perfil = nextPerfil;
+        if (b.perfilNome !== undefined) s.perfilNome = txt(b.perfilNome, 64);
+        s.inf = nextInf;
+        if (perfilMudou || infMudou) s.focoTeclado = null;
+        if (this.restrita()) s.estado = limparContexto(s.estado.rev + 1);
+      }
+      out.envios.push({ para: "tv", msg: this.presencaTv() });
+      for (const c of Object.values(s.celulares)) {
+        if (c.pendente && this.celVivo(c.celId).on) {
+          out.envios.push({
+            para: "tv",
+            msg: {
+              t: "parear_pendente",
+              celId: c.celId,
+              nome: c.nome,
+              escopo: c.escopo,
+              perfilDono: String(c.perfilDono),
+            },
+          });
+        }
+      }
+      this.emitirSnapshots(out);
+      return { ok: true, cx: { papel: "tv", tvId: s.tvId, conta: s.conta }, ...out };
+    }
+
+    // Conexao de celular
+    const celId = b.celId;
+    if (s.bloqueados[celId]) {
+      return { ok: false, codigo: 4403, motivo: "revogado", ...out };
+    }
+    const ja = s.celulares[celId];
+    if (this.celVivo(celId).on) {
+      out.fechar.push({ para: "cel:" + celId, codigo: 4001, motivo: "substituido" });
+    }
+    const pendente = b.pendente === 1 && !s.aceitos[celId] && (!ja || ja.pendente) ? 1 : 0;
+    const cel = (s.celulares[celId] = {
+      celId,
+      nome: txt(b.nome, 64) || (ja && ja.nome) || "Celular",
+      escopo: b.escopo === "casa" ? "casa" : "perfil",
+      perfilDono: b.perfilDono !== undefined ? normPerfil(b.perfilDono) : ja ? ja.perfilDono : 0,
+      pendente,
+    });
+    if (!pendente) s.aceitos[celId] = 1;
+    const visivel = extras.visivel ? 1 : 0;
+    this.vivos.cels[celId] = { on: true, visivel };
+
+    out.envios.push({ para: "cel:" + celId, msg: this.snapshotPara(cel) });
+    if (this.vivos.tv) {
+      if (cel.pendente) {
+        out.envios.push({
+          para: "tv",
+          msg: {
+            t: "parear_pendente",
+            celId: cel.celId,
+            nome: cel.nome,
+            escopo: cel.escopo,
+            perfilDono: String(cel.perfilDono),
+          },
+        });
+      }
+      out.envios.push({ para: "tv", msg: this.presencaTv() });
+    }
+    return {
+      ok: true,
+      cx: {
+        papel: "cel",
+        tvId: s.tvId,
+        conta: s.conta,
+        celId: cel.celId,
+        escopo: cel.escopo,
+        perfilDono: String(cel.perfilDono),
+        nome: cel.nome,
+        pendente: cel.pendente,
+        visivel,
+      },
+      ...out,
+    };
+  }
+
+  desconectar(cx) {
+    const out = { envios: [], fechar: [] };
+    if (!this.s || !cx) return out;
+    const s = this.s;
+    if (cx.papel === "tv") {
+      this.vivos.tv = false;
+      s.focoTeclado = null;
+      this.emitirSnapshots(out);
+      return out;
+    }
+    if (cx.papel === "cel" && cx.celId) {
+      this.vivos.cels[cx.celId] = { on: false, visivel: 0 };
+      if (s.focoTeclado && s.focoTeclado.celId === cx.celId) {
+        s.focoTeclado = null;
+        this.emitirSnapshots(out);
+      }
+      if (this.vivos.tv) out.envios.push({ para: "tv", msg: this.presencaTv() });
+    }
+    return out;
+  }
+
+  // ---- mensagens -----------------------------------------------------------
+  mensagem(cx, m) {
+    const out = { envios: [], fechar: [] };
+    if (!this.s || !cx || !m || typeof m.t !== "string") return out;
+    const t = this.agora();
+
+    if (m.t === "ping") {
+      const dest = cx.papel === "tv" ? "tv" : "cel:" + cx.celId;
+      out.envios.push({ para: dest, msg: { t: "pong", c: Number.isFinite(m.c) ? m.c : 0, s: t } });
+      return out;
+    }
+
+    if (cx.papel === "tv") {
+      switch (m.t) {
+        case "estado":
+          this.atualizarEstado(m, out);
+          break;
+        case "parear_decisao":
+          this.parearDecisao(m, out);
+          break;
+        case "revogar":
+          this.revogarCel(m.celId, out);
+          break;
+        case "sala_bilhete":
+          this.enviarBilheteSala(m, out);
+          break;
+        case "chamar_celular":
+          this.chamarCelular(m, out);
+          break;
+        default:
+          break;
+      }
+      return out;
+    }
+
+    if (cx.papel === "cel") {
+      const cel = this.s.celulares[cx.celId];
+      if (!cel || this.s.bloqueados[cx.celId]) return out;
+
+      if (m.t === "visivel") {
+        const v = m.v === 1 || m.v === true ? 1 : 0;
+        const atual = this.celVivo(cx.celId);
+        this.vivos.cels[cx.celId] = { on: atual.on, visivel: v };
+        if (this.vivos.tv) out.envios.push({ para: "tv", msg: this.presencaTv() });
+        return out;
+      }
+
+      if (m.t === "assumir_foco" || m.t === "texto" || m.t === "cmd") {
+        if (!this.verificarPermissaoCel(cel, m, out)) return out;
+        if (m.t === "assumir_foco") this.assumirFoco(cel, m, out);
+        else if (m.t === "texto") this.textoCel(cel, m, out, t);
+        else if (m.t === "cmd") this.cmdCel(cel, m, out, t);
+      }
+    }
+    return out;
+  }
+
+  verificarPermissaoCel(cel, m, out) {
+    const s = this.s;
+    if (cel.pendente) {
+      out.envios.push({ para: "cel:" + cel.celId, msg: { t: "recusado", motivo: "pendente", geracao: s.geracao } });
+      out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
+      return false;
+    }
+    if (this.restrita()) {
+      out.envios.push({
+        para: "cel:" + cel.celId,
+        msg: { t: "recusado", motivo: this.telaRestrita(), geracao: s.geracao },
+      });
+      out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
+      return false;
+    }
+    if (cel.escopo === "perfil" && !mesmoPerfil(s.perfil, cel.perfilDono)) {
+      out.envios.push({ para: "cel:" + cel.celId, msg: { t: "recusado", motivo: "perfil", geracao: s.geracao } });
+      out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
+      return false;
+    }
+    if (m.t === "texto" && m.geracao !== s.geracao) {
+      out.envios.push({ para: "cel:" + cel.celId, msg: { t: "recusado", motivo: "geracao", geracao: s.geracao } });
+      out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
+      return false;
+    }
+    if ((m.t === "cmd" || m.t === "assumir_foco") && m.geracao !== undefined && m.geracao !== s.geracao) {
+      out.envios.push({ para: "cel:" + cel.celId, msg: { t: "recusado", motivo: "geracao", geracao: s.geracao } });
+      out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
+      return false;
+    }
+    return true;
+  }
+
+  atualizarEstado(m, out) {
+    const s = this.s;
+    const src = m.estado && typeof m.estado === "object" ? { ...m, ...m.estado } : m;
+    const prevPerfil = s.perfil;
+    const prevPerfilNome = s.perfilNome;
+    const prevInf = s.inf;
+    const prevPin = s.pinAtivo;
+    const prevEscolha = s.emEscolha;
+    const prevRestrito = this.restrita();
+    const prevNomeTv = s.nomeTv;
+    const prevEstado = s.estado;
+
+    const nextPerfil = src.perfil !== undefined ? normPerfil(src.perfil) : s.perfil;
+    const nextPerfilNome = src.perfilNome !== undefined ? txt(src.perfilNome, 64) : s.perfilNome;
+    const nextNomeTv = typeof src.nomeTv === "string" && src.nomeTv ? txt(src.nomeTv, 64) : s.nomeTv;
+
+    let nextTela = typeof src.tela === "string" && TELAS_TV.has(src.tela) ? src.tela : prevEstado.tela;
+    let nextInf = src.inf !== undefined ? bit(src.inf) : s.inf;
+    let nextPin = src.pinAtivo !== undefined ? bit(src.pinAtivo) : s.pinAtivo;
+    let nextEscolha = src.emEscolha !== undefined ? bit(src.emEscolha) : s.emEscolha;
+
+    // Se a TV mandou tela="pin"|"escolha"|"infantil" explicitamente sem repetir flag, garante coerencia.
+    if (src.tela === "pin" && src.pinAtivo === undefined) nextPin = 1;
+    if (src.tela === "escolha" && src.emEscolha === undefined) nextEscolha = 1;
+    if (src.tela === "infantil" && src.inf === undefined) nextInf = 1;
+
+    const nextRestrito = !!(nextEscolha || nextPin || nextInf);
+    const restritoMudou =
+      nextEscolha !== prevEscolha || nextPin !== prevPin || nextInf !== prevInf || (nextRestrito && !prevRestrito);
+    const perfilMudou = !mesmoPerfil(nextPerfil, prevPerfil);
+
+    let nextGeracao = s.geracao;
+    if (Number.isInteger(src.geracao) && src.geracao > nextGeracao) {
+      nextGeracao = src.geracao;
+    } else if (restritoMudou || perfilMudou) {
+      nextGeracao += 1;
+    }
+
+    if (restritoMudou || perfilMudou) {
+      s.focoTeclado = null;
+    } else if (prevEstado.tela === "busca" && nextTela !== "busca") {
+      s.focoTeclado = null;
+    }
+
+    if (nextRestrito) {
+      const telaRestrita = nextPin ? "pin" : nextEscolha ? "escolha" : "infantil";
+      const nadaMudou =
+        !restritoMudou &&
+        !perfilMudou &&
+        nextGeracao === s.geracao &&
+        nextPerfilNome === prevPerfilNome &&
+        nextNomeTv === prevNomeTv &&
+        prevEstado.tela === telaRestrita &&
+        !prevEstado.consulta &&
+        !prevEstado.titulo &&
+        !prevEstado.grupoCod &&
+        !prevEstado.grupoVencedor &&
+        !prevEstado.resenhaImdb &&
+        !prevEstado.diarioTotal;
+      if (nadaMudou) return;
+
+      s.geracao = nextGeracao;
+      s.perfil = nextPerfil;
+      s.perfilNome = nextPerfilNome;
+      s.nomeTv = nextNomeTv;
+      s.inf = nextInf;
+      s.pinAtivo = nextPin;
+      s.emEscolha = nextEscolha;
+      s.estado = { ...limparContexto(prevEstado.rev + 1), tela: telaRestrita };
+      this.emitirSnapshots(out);
+      if (this.vivos.tv) out.envios.push({ para: "tv", msg: this.presencaTv() });
+      return;
+    }
+
+    const nextConsulta = src.consulta !== undefined ? txt(src.consulta, 120) : prevEstado.consulta;
+    const nextTitulo = src.titulo !== undefined ? txt(src.titulo, 120) : prevEstado.titulo;
+    const nextEp = src.ep !== undefined ? txt(src.ep, 80) : prevEstado.ep;
+    const nextImdb = src.imdb !== undefined ? txt(src.imdb, 32) : prevEstado.imdb;
+    const nextPoster = src.poster !== undefined ? limparPoster(src.poster) : prevEstado.poster;
+    const nextTocando = src.tocando !== undefined ? bit(src.tocando) : prevEstado.tocando;
+    const nextPos = src.pos !== undefined ? num(src.pos, 0, 86400, prevEstado.pos) : prevEstado.pos;
+    const nextDur = src.dur !== undefined ? num(src.dur, 0, 86400, prevEstado.dur) : prevEstado.dur;
+    const nextLegenda = src.legenda !== undefined ? txt(src.legenda, 48) : prevEstado.legenda;
+    const nextAudio = src.audio !== undefined ? txt(src.audio, 48) : prevEstado.audio;
+    const nextTrava = src.trava !== undefined ? bit(src.trava) : prevEstado.trava;
+    const nextSalvo = src.salvo !== undefined ? bit(src.salvo) : prevEstado.salvo;
+    const nextSalaId = src.salaId !== undefined ? txt(src.salaId, 64) : prevEstado.salaId;
+    const nextSalaCod = src.salaCod !== undefined ? txt(src.salaCod, 16) : prevEstado.salaCod;
+    const nextSalaMembros =
+      src.salaMembros !== undefined ? int(src.salaMembros, 0, 32, prevEstado.salaMembros) : prevEstado.salaMembros;
+    const nextSalaMax = src.salaMax !== undefined ? int(src.salaMax, 0, 32, prevEstado.salaMax) : prevEstado.salaMax;
+    const nextGrupoCod = src.grupoCod !== undefined ? txt(src.grupoCod, 16) : prevEstado.grupoCod;
+    const nextGrupoFase = src.grupoFase !== undefined ? txt(src.grupoFase, 16) : prevEstado.grupoFase;
+    const nextGrupoVencedor =
+      src.grupoVencedor !== undefined ? txt(src.grupoVencedor, 128) : prevEstado.grupoVencedor;
+    const nextGrupoMembros =
+      src.grupoMembros !== undefined ? int(src.grupoMembros, 0, 32, prevEstado.grupoMembros) : prevEstado.grupoMembros;
+    const nextGrupoProntos =
+      src.grupoProntos !== undefined ? int(src.grupoProntos, 0, 32, prevEstado.grupoProntos) : prevEstado.grupoProntos;
+    const nextResenhaImdb = src.resenhaImdb !== undefined ? txt(src.resenhaImdb, 32) : prevEstado.resenhaImdb;
+    const nextResenhaNota10 =
+      src.resenhaNota10 !== undefined ? int(src.resenhaNota10, 0, 10, prevEstado.resenhaNota10) : prevEstado.resenhaNota10;
+    const nextResenhaSpoiler =
+      src.resenhaSpoiler !== undefined ? bit(src.resenhaSpoiler) : prevEstado.resenhaSpoiler;
+    const nextResenhaLinkLb =
+      src.resenhaLinkLb !== undefined ? limparLinkLb(src.resenhaLinkLb) : prevEstado.resenhaLinkLb;
+    const nextDiarioTotal =
+      src.diarioTotal !== undefined ? int(src.diarioTotal, 0, 1000000, prevEstado.diarioTotal) : prevEstado.diarioTotal;
+    const nextLegendas =
+      src.legendas !== undefined ? listaTextos(src.legendas, 20, 48) : prevEstado.legendas;
+    const nextAudios = src.audios !== undefined ? listaTextos(src.audios, 20, 48) : prevEstado.audios;
+    const nextRecentes =
+      src.recentes !== undefined ? listaTextos(src.recentes, 8, 60) : prevEstado.recentes;
+    const nextPopulares =
+      src.populares !== undefined ? listaPopulares(src.populares) : prevEstado.populares;
+
+    const discretoMudou =
+      restritoMudou ||
+      perfilMudou ||
+      nextGeracao !== s.geracao ||
+      nextPerfilNome !== prevPerfilNome ||
+      nextNomeTv !== prevNomeTv ||
+      nextTela !== prevEstado.tela ||
+      nextConsulta !== prevEstado.consulta ||
+      nextTitulo !== prevEstado.titulo ||
+      nextEp !== prevEstado.ep ||
+      nextImdb !== prevEstado.imdb ||
+      nextPoster !== prevEstado.poster ||
+      nextTocando !== prevEstado.tocando ||
+      nextDur !== prevEstado.dur ||
+      nextLegenda !== prevEstado.legenda ||
+      nextAudio !== prevEstado.audio ||
+      nextTrava !== prevEstado.trava ||
+      nextSalvo !== prevEstado.salvo ||
+      nextSalaId !== prevEstado.salaId ||
+      nextSalaCod !== prevEstado.salaCod ||
+      nextSalaMembros !== prevEstado.salaMembros ||
+      nextSalaMax !== prevEstado.salaMax ||
+      nextGrupoCod !== prevEstado.grupoCod ||
+      nextGrupoFase !== prevEstado.grupoFase ||
+      nextGrupoVencedor !== prevEstado.grupoVencedor ||
+      nextGrupoMembros !== prevEstado.grupoMembros ||
+      nextGrupoProntos !== prevEstado.grupoProntos ||
+      nextResenhaImdb !== prevEstado.resenhaImdb ||
+      nextResenhaNota10 !== prevEstado.resenhaNota10 ||
+      nextResenhaSpoiler !== prevEstado.resenhaSpoiler ||
+      nextResenhaLinkLb !== prevEstado.resenhaLinkLb ||
+      nextDiarioTotal !== prevEstado.diarioTotal ||
+      JSON.stringify(nextLegendas) !== JSON.stringify(prevEstado.legendas) ||
+      JSON.stringify(nextAudios) !== JSON.stringify(prevEstado.audios) ||
+      JSON.stringify(nextRecentes) !== JSON.stringify(prevEstado.recentes) ||
+      JSON.stringify(nextPopulares) !== JSON.stringify(prevEstado.populares);
+
+    const posTick =
+      nextTocando === 1 &&
+      prevEstado.tocando === 1 &&
+      Math.abs(nextPos - prevEstado.pos) <= LIMITES_TV.posTickFolgaS;
+    const posMudouRelevante = nextPos !== prevEstado.pos && !posTick;
+    const revSubiu = Number.isInteger(src.rev) && src.rev > prevEstado.rev;
+
+    // Custo zero de ticks: mudanca pequena de `pos` enquanto tocando nao grava nem emite.
+    if (!discretoMudou && !posMudouRelevante && !revSubiu) return;
+
+    s.geracao = nextGeracao;
+    s.perfil = nextPerfil;
+    s.perfilNome = nextPerfilNome;
+    s.nomeTv = nextNomeTv;
+    s.inf = nextInf;
+    s.pinAtivo = nextPin;
+    s.emEscolha = nextEscolha;
+    const nextRev = revSubiu ? src.rev : prevEstado.rev + 1;
+    s.estado = {
+      tela: nextTela,
+      rev: nextRev,
+      consulta: nextConsulta,
+      titulo: nextTitulo,
+      ep: nextEp,
+      imdb: nextImdb,
+      poster: nextPoster,
+      tocando: nextTocando,
+      pos: nextPos,
+      dur: nextDur,
+      legenda: nextLegenda,
+      audio: nextAudio,
+      trava: nextTrava,
+      salvo: nextSalvo,
+      salaId: nextSalaId,
+      salaCod: nextSalaCod,
+      salaMembros: nextSalaMembros,
+      salaMax: nextSalaMax,
+      grupoCod: nextGrupoCod,
+      grupoFase: nextGrupoFase,
+      grupoVencedor: nextGrupoVencedor,
+      grupoMembros: nextGrupoMembros,
+      grupoProntos: nextGrupoProntos,
+      resenhaImdb: nextResenhaImdb,
+      resenhaNota10: nextResenhaNota10,
+      resenhaSpoiler: nextResenhaSpoiler,
+      resenhaLinkLb: nextResenhaLinkLb,
+      diarioTotal: nextDiarioTotal,
+      legendas: nextLegendas,
+      audios: nextAudios,
+      recentes: nextRecentes,
+      populares: nextPopulares,
+    };
+    this.emitirSnapshots(out);
+    if ((restritoMudou || perfilMudou) && this.vivos.tv) {
+      out.envios.push({ para: "tv", msg: this.presencaTv() });
+    }
+  }
+
+  parearDecisao(m, out) {
+    const s = this.s;
+    const celId = typeof m.celId === "string" ? m.celId : "";
+    if (!celId) return;
+    const aceitar = m.aceitar === 1 || m.aceitar === true;
+    const cel = s.celulares[celId];
+    if (aceitar) {
+      s.aceitos[celId] = 1;
+      delete s.bloqueados[celId];
+      if (cel) {
+        cel.pendente = 0;
+        if (this.celVivo(celId).on) {
+          out.envios.push({ para: "cel:" + celId, msg: { t: "parear_aceito", tvId: s.tvId, celId } });
+          out.envios.push({ para: "cel:" + celId, msg: this.snapshotPara(cel) });
+        }
+      }
+      if (this.vivos.tv) out.envios.push({ para: "tv", msg: this.presencaTv() });
+      return;
+    }
+
+    s.bloqueados[celId] = 1;
+    delete s.aceitos[celId];
+    if (s.focoTeclado && s.focoTeclado.celId === celId) s.focoTeclado = null;
+    if (this.celVivo(celId).on) {
+      out.envios.push({ para: "cel:" + celId, msg: { t: "recusado", motivo: "recusado_tv" } });
+    }
+    out.fechar.push({ para: "cel:" + celId, codigo: 4403, motivo: "recusado" });
+    delete s.celulares[celId];
+    delete this.vivos.cels[celId];
+    if (this.vivos.tv) out.envios.push({ para: "tv", msg: this.presencaTv() });
+  }
+
+  revogarCel(celId, out) {
+    const s = this.s;
+    if (typeof celId !== "string" || !celId) return;
+    s.bloqueados[celId] = 1;
+    delete s.aceitos[celId];
+    const eraFoco = s.focoTeclado && s.focoTeclado.celId === celId;
+    if (eraFoco) s.focoTeclado = null;
+    if (this.celVivo(celId).on) {
+      out.envios.push({ para: "cel:" + celId, msg: { t: "recusado", motivo: "revogado" } });
+    }
+    out.fechar.push({ para: "cel:" + celId, codigo: 4403, motivo: "revogado" });
+    delete s.celulares[celId];
+    delete this.vivos.cels[celId];
+    if (eraFoco) this.emitirSnapshots(out);
+    if (this.vivos.tv) out.envios.push({ para: "tv", msg: this.presencaTv() });
+  }
+
+  assumirFoco(cel, _m, out) {
+    const s = this.s;
+    if (s.focoTeclado && s.focoTeclado.celId === cel.celId) {
+      out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
+      return;
+    }
+    s.focoTeclado = { celId: cel.celId, nome: cel.nome };
+    this.emitirSnapshots(out);
+    if (this.vivos.tv) out.envios.push({ para: "tv", msg: this.presencaTv() });
+  }
+
+  podeTaxa(celId, chave, max, t) {
+    const k = celId + ":" + chave;
+    const arr = (this.taxas[k] || []).filter((x) => t - x < LIMITES_TV.cmdJanelaMs);
+    if (arr.length >= max) {
+      this.taxas[k] = arr;
+      return false;
+    }
+    arr.push(t);
+    this.taxas[k] = arr;
+    return true;
+  }
+
+  textoCel(cel, m, out, t) {
+    const s = this.s;
+    if (!this.podeTaxa(cel.celId, "txt", LIMITES_TV.textoPorS, t)) {
+      out.envios.push({ para: "cel:" + cel.celId, msg: { t: "recusado", motivo: "rapido", geracao: s.geracao } });
+      return;
+    }
+    let atribuiu = false;
+    if (!s.focoTeclado) {
+      s.focoTeclado = { celId: cel.celId, nome: cel.nome };
+      atribuiu = true;
+    } else if (s.focoTeclado.celId !== cel.celId) {
+      out.envios.push({
+        para: "cel:" + cel.celId,
+        msg: { t: "recusado", motivo: "sem_foco", geracao: s.geracao, focoTeclado: s.focoTeclado },
+      });
+      out.envios.push({ para: "cel:" + cel.celId, msg: this.snapshotPara(cel) });
+      return;
+    }
+    const q = txt(m.q ?? "", 120);
+    if (s.estado.tela === "busca") {
+      s.estado.consulta = q;
+      s.estado.rev += 1;
+    }
+    if (this.vivos.tv) {
+      out.envios.push({
+        para: "tv",
+        msg: { t: "busca_texto", geracao: s.geracao, celId: cel.celId, celNome: cel.nome, q },
+      });
+      if (atribuiu) out.envios.push({ para: "tv", msg: this.presencaTv() });
+    }
+    if (atribuiu) this.emitirSnapshots(out);
+  }
+
+  cmdCel(cel, m, out, t) {
+    const s = this.s;
+    if (typeof m.op !== "string" || !OPS_CMD.has(m.op)) return;
+    if (!this.podeTaxa(cel.celId, "cmd", LIMITES_TV.cmdPorS, t)) {
+      out.envios.push({ para: "cel:" + cel.celId, msg: { t: "recusado", motivo: "rapido", geracao: s.geracao } });
+      return;
+    }
+    const cmd = {
+      t: "cmd",
+      geracao: s.geracao,
+      celId: cel.celId,
+      celNome: cel.nome,
+      op: m.op,
+    };
+    if (m.op === "seek_rel") {
+      if (!Number.isFinite(m.delta)) return;
+      cmd.delta = int(m.delta, -3600, 3600, 0);
+    } else if (m.op === "seek") {
+      if (!Number.isFinite(m.pos)) return;
+      cmd.pos = num(m.pos, 0, 86400, 0);
+    } else if (m.op === "legenda" || m.op === "audio") {
+      cmd.valor = txt(m.valor, 48);
+    } else if (m.op === "assistir" || m.op === "salvar") {
+      if (typeof m.imdb === "string" && m.imdb) cmd.imdb = txt(m.imdb, 32);
+    } else if (m.op === "pedir_sala") {
+      if (typeof m.salaId === "string" && m.salaId) cmd.salaId = txt(m.salaId, 64);
+    } else if (m.op === "grupo_votar") {
+      if (typeof m.codigo === "string" && m.codigo) cmd.codigo = txt(m.codigo, 16);
+      if (typeof m.cartaId === "string" && m.cartaId) cmd.cartaId = txt(m.cartaId, 64);
+      if (typeof m.imdb === "string" && m.imdb) cmd.imdb = txt(m.imdb, 32);
+      if (Number.isFinite(m.voto)) cmd.voto = int(m.voto, -1, 2, 0);
+      else if (typeof m.voto === "string" && m.voto) cmd.voto = txt(m.voto, 16);
+      if (typeof m.valor === "string" && m.valor) cmd.valor = txt(m.valor, 64);
+    } else if (m.op === "grupo_abrir_sala") {
+      if (typeof m.imdb === "string" && m.imdb) cmd.imdb = txt(m.imdb, 32);
+      if (typeof m.titulo === "string" && m.titulo) cmd.titulo = txt(m.titulo, 128);
+      if (typeof m.codigo === "string" && m.codigo) cmd.codigo = txt(m.codigo, 16);
+      if (typeof m.valor === "string" && m.valor) cmd.valor = txt(m.valor, 128);
+    } else if (m.op === "resenha_atualizada") {
+      if (typeof m.imdb === "string" && m.imdb) cmd.imdb = txt(m.imdb, 32);
+      if (Number.isFinite(m.nota10)) cmd.nota10 = int(m.nota10, 0, 10, 0);
+      if (m.spoiler !== undefined) cmd.spoiler = bit(m.spoiler);
+      if (m.visivel !== undefined) cmd.visivel = bit(m.visivel);
+      if (m.amei !== undefined) cmd.amei = bit(m.amei);
+      if (typeof m.linkLb === "string") {
+        const limpo = limparLinkLb(m.linkLb);
+        if (limpo) cmd.linkLb = limpo;
+      }
+      if (typeof m.valor === "string" && m.valor) cmd.valor = txt(m.valor, 160);
+    } else if (m.op === "diario_atualizado") {
+      if (Number.isFinite(m.total)) cmd.total = int(m.total, 0, 1000000, 0);
+      if (Number.isFinite(m.casadas)) cmd.casadas = int(m.casadas, 0, 1000000, 0);
+      if (Number.isFinite(m.pendentes)) cmd.pendentes = int(m.pendentes, 0, 1000000, 0);
+      if (typeof m.valor === "string" && m.valor) cmd.valor = txt(m.valor, 160);
+    }
+    if (this.vivos.tv) out.envios.push({ para: "tv", msg: cmd });
+  }
+
+  enviarBilheteSala(m, out) {
+    const salaId = typeof m.salaId === "string" ? m.salaId : "";
+    const codigoCel = typeof m.codigoCel === "string" ? m.codigoCel : "";
+    if (!/^[0-9a-zA-Z_-]{1,64}$/.test(salaId) || !/^[0-9A-Z]{1,16}$/.test(codigoCel)) return;
+    const alvo = typeof m.celId === "string" && m.celId ? m.celId : "";
+    const url = "/j/" + salaId + codigoCel;
+    for (const c of Object.values(this.s.celulares)) {
+      if (alvo && c.celId !== alvo) continue;
+      if (!this.celVivo(c.celId).on || !this.celElegivel(c)) continue;
+      out.envios.push({ para: "cel:" + c.celId, msg: { t: "entrar_sala", salaId, url } });
+    }
+  }
+
+  chamarCelular(m, out) {
+    const s = this.s;
+    const alvo = typeof m.celId === "string" && m.celId ? m.celId : "";
+    const motivo = typeof m.motivo === "string" && /^[a-z0-9_]{1,32}$/.test(m.motivo)
+      ? m.motivo
+      : "chamar_busca";
+    let enviadosWs = 0;
+    for (const c of Object.values(s.celulares)) {
+      if (alvo && c.celId !== alvo) continue;
+      const v = this.celVivo(c.celId);
+      if (!v.on || v.visivel !== 1 || !this.celElegivel(c)) continue;
+      out.envios.push({
+        para: "cel:" + c.celId,
+        msg: {
+          t: "chamado",
+          motivo,
+          tela: s.estado.tela,
+          geracao: s.geracao,
+          tvId: s.tvId,
+          nomeTv: s.nomeTv,
+        },
+      });
+      enviadosWs += 1;
+    }
+    if (this.vivos.tv) {
+      out.envios.push({
+        para: "tv",
+        msg: enviadosWs > 0
+          ? { t: "push_resultado", suprimido: 1, enviadosWs, dispararPush: 0, celId: alvo, motivo }
+          : { t: "push_resultado", suprimido: 0, enviadosWs: 0, dispararPush: 1, celId: alvo, motivo },
+      });
+    }
+  }
+}

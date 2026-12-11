@@ -963,10 +963,8 @@ static void cenaBarra(float x, float y, float t, float a) {
 
   // ---- o veu so do lado esquerdo, como tvSombra: faixas de cor chapada.
   if (s > 0.01f) {
-    float sx = x + 360.0f;
     gfx_cor((GfxRect){ x, y, 360.0f, H }, 0.0f, 0, 0, 0, 0.26f * s * a);
-    for (i = 1; i <= 12; i++, sx += 20.0f)
-      gfx_cor((GfxRect){ sx, y, 20.0f, H }, 0.0f, 0, 0, 0, 0.26f * s * a * (1.0f - (float)i / 13.0f));
+    gfx_rect((GfxRect){ x + 360.0f, y, 240.0f, H }, 0, GFX_VEU_CSS, 1.0f, 2.0f, 1.0f, 0.0f, 0, 0, 0, 0.26f * s * a);
   }
 
   // ---- a superficie: escura translucida, tingida de leve pelo realce.

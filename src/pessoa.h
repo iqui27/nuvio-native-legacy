@@ -13,6 +13,14 @@ const char *pessoa_nome(void);
 const char *pessoa_foto(void);
 // Caller owns the biography snapshot; free after rendering. NULL on allocation failure.
 char *pessoa_bio(void);
+
+// Snapshot curto do elenco. Reutiliza o texto enquanto pessoa e revisão coincidirem.
+typedef struct {
+  long id;
+  unsigned revisao;
+  char texto[2048];
+} PessoaBioResumo;
+void pessoa_bio_resumo(long id, PessoaBioResumo *resumo);
 const char *pessoa_area(void);
 const char *pessoa_nascimento(void);
 const char *pessoa_morte(void);

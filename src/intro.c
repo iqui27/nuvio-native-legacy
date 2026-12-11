@@ -824,6 +824,10 @@ static int tipoDeCap(int t){return t==INTRO_ABERTURA?1:t==INTRO_RESUMO?2:3;}   /
 // o ultimo capitulo. `usado`: um capitulo serve a um trecho so. Com a trava.
 #define INTRO_CASA_DUR_S 5.0
 #define INTRO_CASA_POS_S 30.0
+#define INTRO_FIM_FOLGA_S 10.0
+static int trechoForaDoArquivo(double ini,double fim,double dur){
+  return dur>0.0&&(ini>=dur||fim>dur+INTRO_FIM_FOLGA_S);
+}
 static int casarCapitulo(IntroTrecho *t,unsigned long long *usado){
   int j,melhor=-1;double nota=1e9,ini=t->inicio,len=t->fim-t->inicio;
   // O RESUMO fica com os tempos da fonte (decisao do dono): so abertura,
@@ -832,6 +836,7 @@ static int casarCapitulo(IntroTrecho *t,unsigned long long *usado){
   for(j=0;j<nMarcas;j++){
     double cs=marcas[j],ce=j+1<nMarcas?marcas[j+1]:(durMidia>0.0?durMidia:0.0),d;
     if(usado&&(*usado>>j&1ULL))continue;
+    if(t->tipo==INTRO_CREDITOS&&trechoForaDoArquivo(cs,ce,durMidia))continue;
     if(t->fim>t->inicio){
       if(ce<=cs||fabs((ce-cs)-len)>INTRO_CASA_DUR_S||fabs(cs-ini)>INTRO_CASA_POS_S)continue;
       d=fabs(cs-ini)+fabs((ce-cs)-len);
@@ -868,20 +873,48 @@ static void casarComLog(IntroTrecho *t,unsigned long long *usado){
     fflush(stdout);
   }
 }
+// A CHAPTER THAT DOES NOT FIT THE FILE (Task S1E2, LG 04/12: "Credits" at
+// 7131 s of 3569 s; S1E3: "Credits" 3605.7-3724.8 s of 3688 s, the next chapter
+// starting after the end) used to replace the source's credits and then be
+// refused by valido() ("inicio alem da duracao" / "fim alem da duracao"): no
+// credits marker at all. It no longer replaces anything; with the duration
+// unknown, as before. Same 10 s slack as valido()'s end check.
+// The chapters usually arrive before the duration, so intro_definir_duracao
+// merges again when this changes (once per playback, not per frame).
+static int capForaDoArquivo(const IntroTrecho *c){
+  return trechoForaDoArquivo(c->inicio,c->fim,durMidia);
+}
+static unsigned capForaMascara(void){
+  unsigned m=0;
+  for(int k=0;k<nCapTr;k++)if(capForaDoArquivo(&capTr[k]))m|=1u<<k;
+  return m;
+}
+static unsigned capForaFundido;   // capForaMascara() of the last merge
+static int marcasForaMudaram(double antes){
+  if(antes==durMidia||nRede==0)return 0;
+  for(int i=0;i<nMarcas;i++){
+    double fim=i+1<nMarcas?marcas[i+1]:0.0;
+    if(trechoForaDoArquivo(marcas[i],fim,antes)!=trechoForaDoArquivo(marcas[i],fim,durMidia))return 1;
+  }
+  return 0;
+}
 static void fundirCapitulos(void){
   int i,k,j=0,filme=temUltimo?ultimo.e<=0:ehFilme;
   unsigned long long usado=0;
+  capForaFundido=capForaMascara();
   if(filme&&nRede>0){
     memcpy(trechos,rede,(size_t)nRede*sizeof *rede);nTrechos=nRede;
     for(i=0;i<nTrechos;i++)casarComLog(&trechos[i],&usado);
   }else{
     for(i=0;i<nRede;i++){
       int sub=0;
-      for(k=0;k<nCapTr;k++)if(tipoDeCap(capTr[k].tipo)==tipoDeCap(rede[i].tipo))sub=1;
+      for(k=0;k<nCapTr;k++)
+        if(!capForaDoArquivo(&capTr[k])&&tipoDeCap(capTr[k].tipo)==tipoDeCap(rede[i].tipo))sub=1;
       if(!sub){trechos[j]=rede[i];casarComLog(&trechos[j],&usado);j++;}
     }
     nTrechos=j;
-    for(k=0;k<nCapTr&&nTrechos<8;k++)trechos[nTrechos++]=capTr[k];   // arquivo: capmkv_trechos (strict names only, 2.0.9)
+    for(k=0;k<nCapTr&&nTrechos<8;k++)
+      if(capTr[k].tipo!=INTRO_CREDITOS||!capForaDoArquivo(&capTr[k]))trechos[nTrechos++]=capTr[k];
     // Palpites por duracao (capitulos sem nome): anime, e so o tipo que falta.
     if(ehAnime())
       for(k=0;k<nCapPalp&&nTrechos<8;k++){
@@ -928,7 +961,8 @@ void intro_desligar(void){pthread_mutex_lock(&trava);geracao++;nTrechos=nRede=nC
 // `duration_ms`; uma falha (5xx/rede) tenta de novo a cada INTRO_RETENTA_S.
 void intro_definir_duracao(double dur,int filme){
   Pedido b;int refaz=0;double d=0.0;long agora=(long)time(NULL);
-  pthread_mutex_lock(&trava);durMidia=dur>1.0?dur:0.0;ehFilme=filme;
+  pthread_mutex_lock(&trava);double antes=durMidia;durMidia=dur>1.0?dur:0.0;ehFilme=filme;
+  if((nCapTr>0&&capForaMascara()!=capForaFundido)||marcasForaMudaram(antes))fundirCapitulos();
   if(temUltimo){
     if(durMidia>0.0&&refeitos<INTRO_REFAZ_MAX&&
        (enviadoDur<=0.0||durMidia-enviadoDur>INTRO_REFAZ_DUR_S||enviadoDur-durMidia>INTRO_REFAZ_DUR_S)){
@@ -966,7 +1000,7 @@ int intro_janela_ok_de(int tipo,double ini,double fim,double dur,int filme,int a
   if(dur>0.0&&ini>=dur){if(motivo)*motivo="inicio alem da duracao";return 0;}
   // FIM EXPLICITO DEPOIS DO FIM DA MIDIA: o marcador foi feito sobre um corte
   // mais longo (outro lancamento). 10 s de folga para arredondamento.
-  if(dur>0.0&&fim>dur+10.0){if(motivo)*motivo="fim alem da duracao (outro corte)";return 0;}
+  if(dur>0.0&&fim>dur+INTRO_FIM_FOLGA_S){if(motivo)*motivo="fim alem da duracao (outro corte)";return 0;}
   // O PROPRIO ARQUIVO CONFIRMA (capitulo com nome, ou fonte casada com um
   // capitulo de mesma duracao): ele descreve ESTA copia, as guardas abaixo
   // existem para dado de outro lancamento/episodio. Fica so o impossivel acima.
@@ -1198,21 +1232,37 @@ int intro_cena_pos(double dur,double *ini,double *fim,int *explicita){
   if(ok){if(ini)*ini=a;if(fim)*fim=b;if(explicita)*explicita=ex;}
   return ok;
 }
+static int creditosAceitos(double ini){
+  for(int i=0;i<nTrechos;i++)
+    if(trechos[i].tipo==INTRO_CREDITOS&&fabs(trechos[i].inicio-ini)<=0.5&&valido(i))return 1;
+  return 0;
+}
 int intro_creditos_aceito(double ini){
-  int r=0;pthread_mutex_lock(&trava);
-  for(int i=0;i<nTrechos&&!r;i++)
-    if(trechos[i].tipo==INTRO_CREDITOS&&fabs(trechos[i].inicio-ini)<=0.5&&valido(i))r=1;
+  pthread_mutex_lock(&trava);int r=creditosAceitos(ini);
   pthread_mutex_unlock(&trava);return r;
 }
-double intro_creditos_seg(void){
-  double s=0.0;pthread_mutex_lock(&trava);
+int intro_creditos_substitui_capitulo(double capitulo,double alternativa){
+  int r=0;pthread_mutex_lock(&trava);
+  for(int i=0;i<nCapTr;i++){
+    const IntroTrecho *c=&capTr[i];
+    if(c->tipo==INTRO_CREDITOS&&fabs(c->inicio-capitulo)<=0.5&&
+       c->inicio<durMidia&&capForaDoArquivo(c)){
+      r=creditosAceitos(alternativa);break;
+    }
+  }
+  pthread_mutex_unlock(&trava);return r;
+}
+double intro_creditos_seg(void){return intro_creditos_seg_previa(NULL);}
+double intro_creditos_seg_previa(int *previa){
+  double s=0.0;if(previa)*previa=0;pthread_mutex_lock(&trava);
   for(int i=0;i<nTrechos;i++)
     if(trechos[i].tipo==INTRO_CREDITOS&&trechos[i].inicio>s&&valido(i))s=trechos[i].inicio;
   // SEM CREDITOS MARCADOS, a PREVIA marca o fim do episodio (AoT T1E1: so
   // "preview" aos 1432 s). E o inicio dela que vale para o cartao.
   if(s<=0.0)
     for(int i=0;i<nTrechos;i++)
-      if(trechos[i].tipo==INTRO_PREVIA&&(s<=0.0||trechos[i].inicio<s)&&valido(i))s=trechos[i].inicio;
+      if(trechos[i].tipo==INTRO_PREVIA&&(s<=0.0||trechos[i].inicio<s)&&valido(i)){
+        s=trechos[i].inicio;if(previa)*previa=1;}
   pthread_mutex_unlock(&trava);return s;
 }
 
@@ -1339,4 +1389,3 @@ void intro_contrib_registrar(const char *imdb, int tipo, int iniMs, int fimMs) {
   fclose(f);
   chmod(path, 0600);
 }
-

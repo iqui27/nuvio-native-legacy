@@ -5,7 +5,7 @@
 
 static CatItem catalogo[HIST_LOTE + 2 + HOME_ASSISTIU_MAX];
 static int nCatalogo = 24, consultasHistorico;
-static unsigned versao = 1;
+static unsigned versao = 1, conteudoRev = 1;
 static uint64_t sessao = 1;
 static int perfil = 1;
 static int adulto = 1, ligado = 1, rede, nRegs;
@@ -19,6 +19,7 @@ static int lotes;
 int cat_n(void) { return nCatalogo; }
 const CatItem *cat_item(int i) { return &catalogo[i]; }
 unsigned cat_revisao_itens(void) { return versao; }
+unsigned cat_revisao_conteudo(void) { return conteudoRev; }
 int cat_acrescentar_lote(const CatItem *v, int qtd, int *saida) {
   assert(nCatalogo + qtd <= (int)(sizeof catalogo / sizeof *catalogo));
   for (int i = 0; i < qtd; i++) {
@@ -54,6 +55,12 @@ void perfis_sessao_destravar(void) {}
 int perfis_ativo(void) { return perfil; }
 const char *sessao_usuario(void) { return "conta-teste"; }
 int farolsinal_recomendar(void) { return ligado; }
+static char stubRecusadoImdb[32];
+static unsigned stubRecusaRev;
+int farolsinal_recusado_imdb(const char *imdb) {
+  return stubRecusadoImdb[0] && imdb && !strcmp(stubRecusadoImdb, imdb);
+}
+unsigned farolsinal_recusa_rev(void) { return stubRecusaRev; }
 int perfil_infantil_ativo(void) { return !adulto; }
 const char *desc_chave_tmdb(void) { return rede ? "fake-key" : ""; }
 const char *desc_tmdb_idioma(void) { return "pt-BR"; }
@@ -317,5 +324,66 @@ int main(void) {
     assert(home_assistiu_sem_farol(farol, 3, farol, 3) == 0);
   }
   puts("ok  dedupe porque_assistiu x farol_gosto por indice, IMDb e TMDB do mesmo tipo");
+  {
+    nCatalogo = 3;
+    memset(catalogo, 0, sizeof catalogo[0] * 3);
+    entrada(0, 900, "Drama", 60);
+    entrada(1, 910, "Drama", 95);
+    entrada(2, 911, "Drama", 85);
+    rede = 0;
+    nRegs = 1;
+    regs[0] = (ProgRegistro){ .contentId = "tt900", .tipo = "movie",
+                              .durSeg = 100, .posSeg = 91, .tocou = 1 };
+    versao++;
+    __atomic_add_fetch(&sessao, 1, __ATOMIC_RELEASE);
+    home_assistiu_passo(agora + 10);
+    assert(home_assistiu_itens(out) == 2 && out[0] == 1 && out[1] == 2);
+
+    snprintf(stubRecusadoImdb, sizeof stubRecusadoImdb, "tt910");
+    stubRecusaRev++;
+    unsigned rAntes = home_assistiu_passo(agora + 11);
+    assert(home_assistiu_itens(out) == 1 && out[0] == 2);
+
+    stubRecusadoImdb[0] = 0;
+    stubRecusaRev++;
+    assert(home_assistiu_passo(agora + 12) > rAntes);
+    assert(home_assistiu_itens(out) == 2 && out[0] == 1 && out[1] == 2);
+
+    // #840: cat_revisao_conteudo removes newly watched item immediately
+    snprintf(visto, sizeof visto, "tt910");
+    conteudoRev++;
+    home_assistiu_passo(agora + 13);
+    assert(home_assistiu_itens(out) == 1 && out[0] == 2);
+    visto[0] = 0;
+    conteudoRev++;
+
+    // #840: profile switch bypasses 60s throttle AND remote items fill remaining slots alongside local hits
+    rede = 1;
+    catalogo[1].tmdb = 501;
+    respostaJson = "{\"recommendations\":{\"results\":["
+                   "{\"id\":501,\"title\":\"Local Hit\",\"poster_path\":\"/l.jpg\"},"
+                   "{\"id\":502,\"title\":\"Remote Fill\",\"release_date\":\"2024-01-01\",\"poster_path\":\"/r.jpg\"}]}}";
+    agora += REDE_INTERVALO_MS + 20;
+    perfil++;
+    __atomic_add_fetch(&sessao, 1, __ATOMIC_RELEASE);
+    int pedAntes = pedidos;
+    unsigned remAntes = __atomic_load_n(&remotoRev, __ATOMIC_ACQUIRE);
+    home_assistiu_passo(agora);
+    aguardarResposta(remAntes);
+    assert(pedidos == pedAntes + 1);
+    home_assistiu_passo(agora + 1);
+    assert(home_assistiu_itens(out) == 3 && out[0] == 1 &&
+           !strcmp(catalogo[out[1]].imdb, "tmdb:502") && out[2] == 2);
+
+    // Immediate second profile switch (only 1 ms later) is NOT blocked by 60s throttle
+    perfil++;
+    __atomic_add_fetch(&sessao, 1, __ATOMIC_RELEASE);
+    pedAntes = pedidos;
+    remAntes = __atomic_load_n(&remotoRev, __ATOMIC_ACQUIRE);
+    home_assistiu_passo(agora + 2);
+    aguardarResposta(remAntes);
+    assert(pedidos == pedAntes + 1);
+  }
+  puts("ok  recusa, conteúdo, perfil sem trava e complemento remoto no porque_assistiu");
   return 0;
 }

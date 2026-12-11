@@ -25,15 +25,20 @@ int main(void) {
   assert(nLegs == 8);
   int escolhida = 4;
   Legenda selecionada = legs[escolhida];
+  uint64_t versao = addons_legendas_versao();
   teste_merge_escolher(&selecionada);
   assert(teste_merge_selecionada(&selecionada, escolhida));
   extras("{\"subtitles\":[{\"id\":\"error.[❌] OpenSubtitles V3+\",\"lang\":\"[❌] OpenSubtitles V3+ - 500 - Internal Server Error\",\"url\":\"https://fixture.invalid/error.srt\"}]}");
   assert(nLegs == 8 && !memcmp(&legs[escolhida], &selecionada, sizeof selecionada));
+  assert(addons_legendas_versao() == versao);
   extras("{\"subtitles\":[{\"id\":\"sub0\",\"lang\":\"eng\",\"url\":\"https://fixture.invalid/0.srt\"},{\"id\":\"new1\",\"lang\":\"eng\",\"url\":\"https://fixture.invalid/8.srt\"},{\"id\":\"new2\",\"lang\":\"eng\",\"url\":\"https://fixture.invalid/9.srt\"}]}");
   assert(nLegs == 10 && !memcmp(&legs[escolhida], &selecionada, sizeof selecionada));
+  assert(addons_legendas_versao() != versao);
+  versao = addons_legendas_versao();
   // Mesmo id+addon com URL diferente e mesma URL com id diferente nao duplicam.
   extras("{\"subtitles\":[{\"id\":\"sub0\",\"lang\":\"eng\",\"url\":\"https://fixture.invalid/changed.srt\"},{\"id\":\"other\",\"lang\":\"eng\",\"url\":\"https://fixture.invalid/9.srt\"}]}");
   assert(nLegs == 10 && !memcmp(&legs[escolhida], &selecionada, sizeof selecionada));
+  assert(addons_legendas_versao() == versao);
   extras("{\"subtitles\":[]}"); assert(nLegs == 10);
   extras(NULL); assert(nLegs == 10);
   assert(!memcmp(&legs[escolhida], &selecionada, sizeof selecionada));

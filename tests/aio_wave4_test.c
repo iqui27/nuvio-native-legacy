@@ -131,6 +131,7 @@ void teclado_esquecer(void) { keyboardText = ""; }
 int celular_disponivel(void) { return 0; }
 int celular_abrir(const char *t) { (void)t; return 0; }
 void celular_fechar(void) { }
+int celular_estado(void) { return CEL_PARADO; }
 int celular_pegar(char *d, size_t n) { (void)d; (void)n; return 0; }
 const char *celular_url(void) { return ""; }
 float celb_qr_lado(void) { return 64; }
@@ -196,7 +197,8 @@ int rede_pedir(const RedePedido *p, RedeResposta *r) {
       "{\"id\":\"mode\",\"name\":\"Mode\",\"type\":\"select\",\"default\":\"fast\",\"options\":[\"fast\",\"full\"]},"
       "{\"id\":\"maxHits\",\"name\":\"Max Hits\",\"type\":\"number\",\"default\":\"8\"},"
       "{\"id\":\"vault\",\"name\":\"Secret Key\",\"type\":\"password\",\"secret\":true}]},"
-      "{\"type\":\"comet\",\"name\":\"Comet\",\"description\":\"Debrid scraper\",\"category\":\"Debrid\",\"builtin\":true,\"options\":[]}]}}");
+      "{\"type\":\"comet\",\"name\":\"Comet\",\"description\":\"Debrid scraper\",\"category\":\"Debrid\",\"builtin\":true,"
+      "\"supportedResources\":[\"catalog\",\"meta\",\"subtitles\",\"addon_catalog\"],\"options\":[]}]}}");
   } else if (strstr(p->url, "/api/v1/user/session")) {
     if (p->metodo && !strcmp(p->metodo, "DELETE")) { mockServerUserDelete++; mockCookie[0] = 0; r->corpo = strdup("{\"success\":true}"); }
     else { r->cabecalhos = strdup("Set-Cookie: aiostreams.config-session=w4sess; HttpOnly\r\n"); r->corpo = strdup("{\"success\":true}"); }
@@ -268,6 +270,7 @@ int main(void) {
     "\"proxy\":{\"enabled\":true,\"id\":\"mediaflow\",\"credentials\":\"SECRET_PROXY_123\",\"url\":\"https://proxy.priv.invalid:SECRET_PASS\"},"
     "\"sortCriteria\":{\"global\":[{\"key\":\"cached\",\"direction\":\"desc\"},{\"key\":\"resolution\",\"direction\":\"desc\"}],\"movies\":[{\"key\":\"size\",\"direction\":\"asc\"}]},"
     "\"formatter\":{\"id\":\"gdrive\"},\"catalogModifications\":[],\"mergedCatalogs\":[],"
+    "\"healthChecks\":[{\"id\":\"check1\",\"url\":\"https://addon.invalid/manifest.json\"}],"
     "\"customFutureKey\":{\"bigInt\":9007199254740993,\"keep\":true}"
     "}}}");
 
@@ -283,7 +286,7 @@ int main(void) {
   SDL_Event left = {0}; left.type = SDL_KEYDOWN; left.key.keysym.sym = SDLK_LEFT;
   aioui_evento(&left); assert(!lateral && subModo == SUB_CONTA_STATUS);
   capturedText[0] = 0; secoes();
-  assert(strstr(capturedText, "2.38.1") && strstr(capturedText, "addons:25"));
+  assert(strstr(capturedText, "2.38.1") && strstr(capturedText, "add-ons:25"));
   assertNoSecretsInText(capturedText);
   SDL_Event esc = {0}; esc.type = SDL_KEYDOWN; esc.key.keysym.sym = SDLK_ESCAPE;
   aioui_evento(&esc); assert(subModo == SUB_NENHUM && foco == 7);
@@ -303,6 +306,9 @@ int main(void) {
   keyboardText = "NEW_SECRET_CREDS_XYZ"; keyboardResult = TECLADO_PRONTO;
   aioui_atualizar(0.01f, SDL_GetTicks());
   aioui_evento(&esc); aioui_evento(&esc); assert(subModo == SUB_NENHUM);
+  editState.statusCat->nServices = 0;
+  assert(serviceAddCount() == 16);
+  editState.statusCat->nServices = 1;
 
   // Posters editor
   foco = 5; acao(); assert(subModo == SUB_FONTES_POSTERS);
@@ -317,6 +323,14 @@ int main(void) {
   foco = 7; acao(); assert(subModo == SUB_FONTES_MARKETPLACE);
   foco = 1; acao(); // Comet
   assert(subModo == SUB_FONTES_PRESET_DET && editArrCount("presets") == 2);
+  assert(strstr(editState.draftJson, "\"resources\":[\"catalog\",\"meta\",\"subtitles\",\"addon_catalog\"]"));
+  aioui_evento(&esc); assert(subModo == SUB_FONTES_PRESETS);
+  foco = 2; acao(); assert(subModo == SUB_FONTES_MARKETPLACE);
+  foco = 2; acao(); assert(entrada == 25 && keyboardMasked);
+  keyboardText = "https://custom.example/addon/manifest.json"; keyboardResult = TECLADO_PRONTO;
+  aioui_atualizar(0.01f, SDL_GetTicks());
+  assert(strstr(editState.draftJson, "\"type\":\"custom\"") &&
+         strstr(editState.draftJson, "\"url\":\"https://custom.example/addon/manifest.json\""));
   aioui_evento(&esc); assert(subModo == SUB_FONTES_PRESETS);
   foco = 0; acao(); assert(subModo == SUB_FONTES_PRESET_DET && subIdx == 0); // Torrentio with 4 options
   foco = 8; acao(); // showStats boolean toggle

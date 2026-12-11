@@ -1184,30 +1184,31 @@ static void triEditorRodape(GfxRect m) {
 }
 static void triEditorEscolha(GfxRect m) {
   const Opcao *o = &OPCOES[uxOp];
-  int n = nValores(uxOp), i, primeiro, vis, linhasAjuda = 3;
+  int n = nOpcoesLista(uxOp), penIdx = ajOpcoesListaIdx(uxOp, uxPendente), i, primeiro, vis, linhasAjuda = 3;
   float y = triEditorCabecalho(m), lx = m.x + 16.0f, lw = m.w - 32.0f, passo = 60.0f, base = triEditorBase(m), yAjuda;
   const char *ajuda = ajudaOpcao(uxOp);
   vis = (int)((base - y - linhasAjuda * 28.0f - 16.0f) / passo);
   if (vis < 3) vis = 3;
   if (vis > n) vis = n;
-  primeiro = uxPendente - vis / 2;
+  primeiro = penIdx - vis / 2;
   if (primeiro + vis > n) primeiro = n - vis;
   if (primeiro < 0) primeiro = 0;
   { GfxRecorteAnt ra = gfx_recorte_dentro(lx, y, lw, vis * passo);
     for (i = primeiro; i < n && i < primeiro + vis; i++) {
+      int val = ajOpcoesListaVal(uxOp, i);
       char t[160];
-      int foco = !uxRodape && i == uxPendente, indisp = uxOp == AJ_TEX_MB && texAcima(i), fv;
+      int foco = !uxRodape && val == uxPendente, indisp = uxOp == AJ_TEX_MB && texAcima(val), fv;
       GfxRect r = { lx, y, lw, passo - 4.0f };
       float tx = r.x + 20.0f, dir = r.x + r.w - 20.0f;
-      if (uxOp == AJ_SALVOS_DEST && !ajustes_fonte_oferecida(i, trakt_ativo(), simkl_ativo())) { y += passo; continue; }
-      uxValorTexto(uxOp, i, t, sizeof t);
-      if (indisp) snprintf(t, sizeof t, "%s", i18n(o->valores[i]));
-      if (ajPontEditor) ponteiro_alvo(r.x, r.y, r.w, r.h, indisp ? NULL : ajPontEdValor, NULL, i, 0);
+      if (uxOp == AJ_SALVOS_DEST && !ajustes_fonte_oferecida(val, trakt_ativo(), simkl_ativo())) { y += passo; continue; }
+      uxValorTexto(uxOp, val, t, sizeof t);
+      if (indisp) snprintf(t, sizeof t, "%s", i18n(o->valores[val]));
+      if (ajPontEditor) ponteiro_alvo(r.x, r.y, r.w, r.h, indisp ? NULL : ajPontEdValor, NULL, val, 0);
       if (foco) ajFocoLinha(r, 18.0f, 1, 1);
-      if (uxOp == AJ_ICONE_APP) { iconeapp_desenhar(i, (GfxRect){ r.x + 12.0f, r.y + 6.0f, 44.0f, 44.0f }, 1, foco ? 1.0f : 0.7f); tx = r.x + 70.0f; }
-      if (uxOp == AJ_LOGO_APP) { logoapp_miniatura(i, (GfxRect){ r.x + 12.0f, r.y + 6.0f, 44.0f, 44.0f }, 1, foco ? 1.0f : 0.7f); tx = r.x + 70.0f; }
-      if (i == uxOriginal) { ajIcone("aj_check", dir - 24.0f, r.y + (r.h - 24.0f) * 0.5f, 24.0f, 0.8f); dir -= 36.0f; }
-      fv = marcaDoValor(uxOp, o->valores && i < o->n ? o->valores[i] : NULL);
+      if (uxOp == AJ_ICONE_APP) { iconeapp_desenhar(val, (GfxRect){ r.x + 12.0f, r.y + 6.0f, 44.0f, 44.0f }, 1, foco ? 1.0f : 0.7f); tx = r.x + 70.0f; }
+      if (uxOp == AJ_LOGO_APP) { logoapp_miniatura(val, (GfxRect){ r.x + 12.0f, r.y + 6.0f, 44.0f, 44.0f }, 1, foco ? 1.0f : 0.7f); tx = r.x + 70.0f; }
+      if (val == uxOriginal) { ajIcone("aj_check", dir - 24.0f, r.y + (r.h - 24.0f) * 0.5f, 24.0f, 0.8f); dir -= 36.0f; }
+      fv = marcaDoValor(uxOp, o->valores && val < o->n ? o->valores[val] : NULL);
       if (fv >= 0) marca_formato((FormatoMarca)fv, tx, r.y + (r.h - 30.0f) * 0.5f, 30.0f, 1, 1, 1, foco ? 0.9f : 0.6f);
       else {
         TxtLinha l = ajTxtC(foco ? TXT_V3_LN_B : TXT_V3_LN, t, dir - tx - 8.0f);
@@ -1220,7 +1221,7 @@ static void triEditorEscolha(GfxRect m) {
   if (n > vis) {   // "31 de 34", na linha do kicker, a direita
     char c[48];
     TxtLinha t;
-    snprintf(c, sizeof c, i18n("%d de %d"), uxPendente + 1, n);
+    snprintf(c, sizeof c, i18n("%d de %d"), penIdx + 1, n);
     t = ajTxt(TXT_V2_18, c);
     txt_desenhar_alpha(t, m.x + m.w - 24.0f - t.w, triEditorSubY + 4.0f, 0.42f);
   }

@@ -21,6 +21,7 @@
 // por uma perda de dados silenciosa nos outros aparelhos.
 #ifndef NV_FILEIRAS_H
 #define NV_FILEIRAS_H
+#include "dados.h"
 
 // 64 como o PREF_MAX de descoberta.c e o CATORD_MAX de catordem.c. O Xperience
 // sozinho declara 605 catalogos: a tela de Ajustes lista os 64 PRIMEIROS na
@@ -256,7 +257,26 @@ int  fil_n_capacidade(void); // catalogue slots used, excluding app/collections
 // escreve em `estado` onde ela caiu — NA_HOME quando coube, NA_FILA quando a
 // home estava cheia. Quem chama mostra "home cheia" nesse caso.
 int  fil_adicionar(int i, int *estado);
-void fil_remover(int i);
+int  fil_remover(int i);   // 1 se a ocultacao foi persistida
+void fil_mostrar(const char *chave); // reativa a fileira oculta ao refixar a pasta
+typedef struct {
+  const char *prefixo;
+  const char *const *antes;
+  const char *const *depois;
+  int n;
+} FilRemapeamento;
+
+// A trava de fileiras vem antes da de fixacoes e da de dados.
+int fil_lote_executar(int (*fn)(void *), void *contexto);
+int fil_perfil_trancado(int perfil);
+void fil_kit_carregado(int perfil, const char *json, size_t tam);
+// Comparacao e reconciliacao sob as travas do lote. Registros sem par saem.
+int fil_kit_corresponde(int perfil, const char *json, size_t tam);
+int fil_reconciliar_prefixos(const FilRemapeamento *mapas, int n, int preservarKit, int gravarSempre,
+                             DadosPersistir persistir, void *contexto);
+// Renomeia no lugar sob as mesmas travas, preservando a linha de destino se existir.
+int fil_renomear_chaves(const char *const *antes, const char *const *depois, int n,
+                        DadosPersistir persistir, void *contexto);
 // Ligada alem do limite que NAO foi posta na fila pela pessoa vira "fora".
 // Chamar ao abrir a folha. Ver a definicao para a protecao da vaga garantida.
 void fil_normalizar(void);
@@ -461,6 +481,8 @@ const char *fil_linha_tipo_rotulo(int i);
 // Grava a forma da fileira. 0 quando a chave nao e conhecida, e fixa, ou o
 // tipo nao vale para ela.
 int  fil_definir_tipo(const char *chave, int t);
+int  fil_tamanho(const char *chave);
+void fil_previa_estilo(const char *chave, int tipo, int tamanho, int salvar);
 // Server content: 0 preserves server order, 1 sorts titles; watched hiding is opt-in.
 int fil_definir_servidor(const char *chave, int ordem, int ocultarVistos);
 int fil_servidor_ordem(const char *chave);

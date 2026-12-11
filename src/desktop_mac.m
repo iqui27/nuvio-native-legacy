@@ -493,9 +493,9 @@ static void sidebarRows(void) {
   rows=[NSMutableArray new]; services=[NSMutableArray new];
   serviceScroll=[NSScrollView new];serviceScroll.drawsBackground=NO;serviceScroll.hasVerticalScroller=YES;serviceScroll.autohidesScrollers=YES;
   serviceContent=[NSView new];serviceScroll.documentView=serviceContent;[sidebarControls addSubview:serviceScroll];
-  const int destinations[]={MENU_BUSCAR,MENU_INICIO,MENU_BIBLIOTECA,MENU_GUIA,MENU_LISTAS,MENU_CONQUISTAS,MENU_JUNTOS,MENU_ESPORTES,MENU_STREAMING,MENU_FONTES,MENU_AJUSTES};
+  const int destinations[]={MENU_BUSCAR,MENU_INICIO,MENU_BIBLIOTECA,MENU_GUIA,MENU_LISTAS,MENU_CONQUISTAS,MENU_JUNTOS,MENU_STREAMING,MENU_FONTES,MENU_AJUSTES};
   // mt_* = the TV sidebar's stroke set; aj_* = the same Lucide style for desktop-only rows.
-  const char *icons[]={"mt_busca","mt_inicio","mt_biblioteca","mt_guia","aj_list","aj_ribbon","aj_users","menu_sports","aj_tv-minimal-play","aj_puzzle","mt_ajustes"};
+  const char *icons[]={"mt_busca","mt_inicio","mt_biblioteca","mt_guia","aj_list","aj_ribbon","aj_users","aj_tv-minimal-play","aj_puzzle","mt_ajustes"};
   for(unsigned i=0;i<sizeof destinations/sizeof *destinations;i++) {
     NVSidebarButton *button=[NVSidebarButton new]; button.tag=destinations[i];
     button.title=[NSString stringWithUTF8String:i18n(menu_rotulo(destinations[i]))];

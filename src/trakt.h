@@ -27,6 +27,17 @@ int  trakt_carregar(const char *dirArte);   // 1 quando ha credencial
 // Existe porque este mesmo bloco estava copiado em cada funcao do trakt.c, e o
 // extras.c seria a quarta copia. Os buffers `aut` e `chave` sao de quem chama:
 // os cabecalhos apontam para eles e precisam viver ate o fim do pedido.
+// Projeção compacta de Assistidos, independente das fileiras da descoberta.
+typedef struct {
+  char imdb[24], titulo[160], genero[128], ano[12];
+  int serie;
+  long long quandoMs;
+} TraktVisto;
+#define TRAKT_VISTOS_MAX 8192
+unsigned trakt_vistos_revisao(void);
+// Cópia de propriedade do chamador, em ordem de IMDb e tipo.
+TraktVisto *trakt_vistos_snapshot(int *n);
+
 int  trakt_cabecalhos(const char **cab, char *aut, size_t nAut,
                       char *chave, size_t nChave);
 // CABECALHOS SEM CONTA, para os endpoints do Trakt que respondem so com a
@@ -50,6 +61,10 @@ int  trakt_cabecalhos(const char **cab, char *aut, size_t nAut,
 int  trakt_cabecalhos_publicos(const char **cab, char *chave, size_t nChave);
 int  trakt_ativo(void);
 int  trakt_aguardando(void);
+// Assinatura da credencial atual, sem expor o token; 0 quando nao ha credencial.
+// Ela identifica o vinculo mesmo durante uma sessao morta em renovacao; quem
+// envia rede deve checar trakt_sessao_e_morta() antes de usar a credencial.
+int  trakt_conta_assinatura(char out[65]);
 // Outros workers (extras) capturam ambas as geracoes antes da rede. Troca do
 // Trakt no mesmo perfil invalida resposta sem limpar provas da conta/local.
 unsigned long long trakt_credencial_geracao(void);
@@ -163,7 +178,9 @@ int  trakt_scrobble_alvo(int evento, const TraktScrobbleAlvo *alvo, double posSe
 int  trakt_lista(const char *qual, CatItem *saida, int max);
 // A MESMA LEITURA, mas o vetor cresce por realloc (devolve em *saida, liberar
 // com free). Evita reservar TRAKT_LISTA_MAX * sizeof(CatItem) (16 KB cada) de
-// antemao. Pagina a watchlist; para no teto.
+// antemao. Pagina a watchlist; para no teto. Falhas HTTP ou de transporte
+// retornam um valor negativo.
+enum { TRAKT_LISTA_FALHA_REDE = -1, TRAKT_LISTA_FALHA_HTTP = -2 };
 int  trakt_lista_cresc(const char *qual, CatItem **saida, int max);
 // Teto de itens POR LISTA (watchlist, colecao), filmes + series.
 #define TRAKT_LISTA_MAX 400
@@ -173,6 +190,14 @@ int  trakt_lista_cresc(const char *qual, CatItem **saida, int max);
 // o que faltava era escrever de volta: o botao "+" so mexia num vetor local e a
 // lista nos outros aparelhos nunca sabia.
 void trakt_watchlist(const char *imdb, int adicionar);
+// Variante da escrita que carrega uma autoria local da operacao. Ela nao vai
+// ao servidor: serve so para ligar a resposta `added` a esta intencao.
+int  trakt_watchlist_tipo_autoria(const char *imdb, const char *tipo, int adicionar,
+                                  uint64_t autoria);
+// 1 apenas quando uma adicao confirmada deste titulo/tipo teve contador
+// `added` e a mesma autoria — prova de que aquela operacao criou a entrada.
+// Resposta ambigua, `existing`, ausencia em cache ou presenca posterior valem 0.
+int  trakt_watchlist_criou(const char *imdb, const char *tipo, uint64_t autoria);
 
 // Marca (ou desmarca) o titulo como ASSISTIDO em /sync/history.
 //

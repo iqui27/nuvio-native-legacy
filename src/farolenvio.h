@@ -28,7 +28,7 @@
 // depois de um envio aceito, e sempre a partir de farolenvio_passo (fio da UI).
 // Nenhum token, URL ou corpo vai para log.
 //
-// Portabilidade: sem SDL neste header, sem _Thread_local (TPK40), pthread puro
+// Portabilidade: sem SDL neste header, sem armazenamento por thread (TPK40), pthread puro
 // (fibras no NV_UM_FIO), compativel com webOS/TPK/TPK40/Android/WASM/Linux.
 #ifndef NV_FAROLENVIO_H
 #define NV_FAROLENVIO_H

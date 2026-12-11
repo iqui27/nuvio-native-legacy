@@ -1,0 +1,3091 @@
+// PWA Nuvio Companion (/c, /c/:codigo, /g, /g/:codigo, /c/manifest.webmanifest, /c/sw.js).
+// Autocontido (HTML + CSS + JS inline, zero CDN, zero framework), visual escuro
+// (#0d0d0d / #ffd06c) fiel aos mockups aprovados, PT/EN/ES via navigator.language
+// e zero jargao tecnico exposto ao usuario.
+
+const TEXTOS = {
+  pt: {
+    tituloApp: "Nuvio Companion",
+    tvPadrao: "TV da sala",
+    celPadrao: "Celular",
+    abaControle: "Controle",
+    abaGrupo: "Grupo",
+    abaResenha: "Resenha",
+    abaLetterboxd: "Letterboxd",
+    abasAria: "Módulos do Companion",
+    conectarTitulo: "Conectar a uma TV",
+    conectarSub: "Digite os 6 números que aparecem na tela da TV.",
+    codLabel: "Código de 6 dígitos",
+    nomeLabel: "Nome deste aparelho",
+    conectarBtn: "Conectar à TV",
+    conectarDica: "Abra Configurações › Celulares na TV para ver o código e o QR.",
+    ouIrGrupo: "Ou entrar em votação em grupo por código",
+    irParearTv: "Conectar a uma TV",
+    codInvalido: "Digite os 6 números mostrados na TV.",
+    codExpirado: "Código não encontrado ou vencido. Peça um novo na TV.",
+    muitasTentativas: "Muitas tentativas. Espere alguns minutos.",
+    erroServidor: "Não foi possível falar com a TV agora. Tente de novo.",
+    confirmandoTitulo: "Confirmando na TV…",
+    confirmandoSub: "Confirme esta conexão na tela da TV para continuar.",
+    recusadoTv: "A TV recusou a conexão.",
+    revogado: "Este aparelho foi desconectado da TV.",
+    statusConectado: "Conectado",
+    statusReconectando: "Reconectando…",
+    statusPendente: "Aguardando TV",
+    statusPausado: "Controle pausado",
+    statusOffline: "Sem conexão",
+    statusOutraAba: "Aberto em outra aba",
+    tvDesconectadaTitulo: "TV desconectada",
+    tvDesconectadaSub: "Quando a TV abrir o Nuvio, o controle aparece aqui.",
+    offlineTitulo: "Conexão interrompida",
+    offlineSub: "Ao reconectar, você volta ao que estiver na TV.",
+    tentarAgora: "Tentar agora",
+    outraAbaTitulo: "Aberto em outra janela",
+    outraAbaSub: "O controle está ativo em outra aba deste aparelho.",
+    reconectarAqui: "Usar esta janela",
+    pinTitulo: "Tela de PIN",
+    pinSub: "Por segurança, o PIN é digitado só no controle da TV.",
+    infantilTitulo: "Perfil Infantil",
+    infantilSub: "O celular fica em pausa enquanto uma criança usa a TV.",
+    escolhaTitulo: "Escolha de perfil",
+    escolhaSub: "Escolha um perfil na TV para continuar.",
+    pausadoPerfilTitulo: "Controle em pausa",
+    pausadoPerfilSub: "Outro perfil está usando a TV agora.",
+    buscarTitulo: "Buscar na TV",
+    buscarPlaceholder: "Títulos, pessoas",
+    buscarDica: "O que você escrever aparece na TV.",
+    outroDigitando: "{n} está digitando na TV.",
+    assumirTeclado: "Assumir teclado",
+    buscasRapidas: "Buscas rápidas",
+    popularesNaTv: "Populares na TV",
+    naTvAgora: "Na TV agora",
+    pausar: "Pausar",
+    continuar: "Continuar",
+    voltar10: "−10 s",
+    avancar10: "+10 s",
+    legendas: "Legendas",
+    audio: "Áudio",
+    desligadas: "Desligadas",
+    original: "Original",
+    travaAtiva: "Sem passar na frente",
+    assistirNaTv: "Assistir na TV",
+    salvar: "Salvar",
+    salvo: "✓ Salvo",
+    assistirJuntos: "Assistir Juntos",
+    salaAberta: "Sala aberta na TV",
+    salaSub: "Entre direto pelo celular para conversar e acompanhar.",
+    salaMembros: "{a} de {b} na sala",
+    entrarSala: "Entrar na Sala",
+    abrindoSala: "Abrindo sala…",
+    homeTitulo: "Tudo pronto",
+    homeSub: "Quando você abrir uma busca, um vídeo ou uma sala na TV, os controles aparecem aqui.",
+    abrirBusca: "Abrir busca na TV",
+    tvChamando: "A TV está chamando você.",
+    fecharAviso: "Entendi",
+    ativarAvisos: "Ativar avisos",
+    ativandoAvisos: "Ativando…",
+    avisosAtivos: "Avisos ativados ✓",
+    avisosBloqueados: "Avisos bloqueados no navegador",
+    avisosIosDica: "No iPhone, adicione à Tela de Início para receber avisos.",
+    avisosErro: "Não foi possível ativar os avisos agora.",
+    desconectarTv: "Desconectar esta TV",
+    cancelar: "Cancelar",
+    substituirTitle: "Conectar a outra TV?",
+    substituirSub: "Este celular já está conectado a {n}. Quer trocar usando o código {c}?",
+    usarNovoCodigo: "Conectar com novo código",
+    voltarTvAtual: "Voltar para TV atual",
+
+    // Modulo Grupo
+    grupoEyebrow: "Escolher em grupo",
+    grupoEntrarTitulo: "Votar em grupo",
+    grupoEntrarSub: "Digite o código de 6 dígitos que está na TV para votar com seus amigos.",
+    grupoCodLabel: "Código da rodada",
+    grupoSeuNome: "Seu nome",
+    grupoEntrarBtn: "Entrar na votação",
+    grupoEntrando: "Entrando…",
+    grupoCodInvalido: "Digite os 6 números da rodada mostrados na TV.",
+    grupoNaoEncontrado: "Rodada não encontrada ou encerrada.",
+    grupoErroEntrar: "Não foi possível entrar na rodada agora.",
+    grupoEspelhoAtivo: "Votação acontecendo na TV",
+    grupoEntrarDaTv: "Votar nesta rodada ({c})",
+    grupoMontandoTitulo: "Preparando a rodada",
+    grupoMontandoSub: "Aguarde a TV escolher os filtros e abrir a votação.",
+    grupoPilhaVazia: "Nenhum título combina com os filtros escolhidos na TV.",
+    grupoTitulosPilha: "{n} títulos na rodada",
+    grupoParticipantes: "Participantes",
+    grupoSugerirLabel: "Sugerir um título",
+    grupoSugerirPh: "Nome do filme ou série",
+    grupoSugerirBtn: "Sugerir",
+    grupoVoceTopa: "Você topa?",
+    grupoCartaDe: "Carta {a} de {b}",
+    grupoPasso: "Passo",
+    grupoSuper: "★ Super-voto",
+    grupoTopo: "Topo",
+    grupoDesfazer: "Desfazer",
+    grupoSuperDica: "1 super-voto por rodada (vale 2 pontos).",
+    grupoSuperUsado: "Super-voto já usado nesta rodada.",
+    grupoSuperRecusado: "Você já usou seu super-voto nesta rodada.",
+    grupoVotosEnviados: "Seus votos foram enviados!",
+    grupoAguardandoOutros: "O resultado aparece quando todos terminarem. Seus votos ficam em segredo.",
+    grupoProgressoGrupo: "Andamento do grupo",
+    grupoCartasResp: "{a}/{b} cartas",
+    grupoEmpateTitulo: "Deu empate!",
+    grupoEmpateSub: "Escolha seu favorito para decidir ou acompanhe o sorteio na TV.",
+    grupoEscolherEste: "Votar neste",
+    grupoVotadoEmpate: "Seu voto foi registrado.",
+    grupoMatchTitulo: "Deu match!",
+    grupoMatchSub: "Escolha do grupo",
+    grupoNinguemTopou: "Hoje ninguém topou.",
+    grupoNinguemSub: "Aguardem uma nova rodada na TV.",
+    grupoVotoSuper: "Super-voto",
+    grupoVotoTopo: "Topo",
+    grupoAlternativas: "Também passaram perto",
+    grupoPontos: "{n} pts",
+    grupoAbrirTv: "Assistir agora juntos na TV",
+    grupoAbrindoTv: "Abrindo na TV…",
+    grupoSalaPronta: "Sala pronta para assistir",
+    grupoEncerrado: "Esta rodada foi encerrada.",
+    grupoSairRodada: "Sair desta rodada",
+
+    // Modulo Resenha
+    resenhaEyebrow: "Meu Diário",
+    resenhaTitulo: "Escrever resenha",
+    resenhaPrecisaTv: "Conecte o celular a uma TV para publicar e espelhar suas resenhas.",
+    resenhaSemTitulo: "Abra um filme ou série na TV para avaliar por aqui.",
+    resenhaTituloLabel: "Título",
+    resenhaNotaLabel: "Sua nota",
+    resenhaSemNota: "Sem nota",
+    resenhaAmei: "♥ Amei",
+    resenhaOQueMarcou: "O que marcou?",
+    resenhaTextoLabel: "Sua resenha",
+    resenhaPlaceholder: "O que ficou com você?",
+    resenhaSpoiler: "Contém spoiler",
+    resenhaVeilAviso: "Véu de spoiler ativo na TV",
+    resenhaVisibilidade: "Quem pode ler",
+    resenhaAmigos: "Amigos mútuos",
+    resenhaSoEu: "Só eu",
+    resenhaTraktOk: "Pode levar ao Trakt · {n} palavras.",
+    resenhaTraktPassou: "Passou de 200 palavras ({n}). O Trakt aceita até 200 palavras aqui.",
+    resenhaTraktCurto: "Para levar ao Trakt, escreva até 200 palavras ({n} agora).",
+    resenhaSalvar: "Salvar no Diário",
+    resenhaSalvando: "Salvando…",
+    resenhaSalva: "Salva no Diário ✓",
+    resenhaErro: "Não foi possível salvar a resenha agora.",
+    resenhaLevarLb: "Levar ao Letterboxd",
+    resenhaLbDica: "Copie sua resenha e cole na página do filme no Letterboxd.",
+    resenhaCopiar: "Copiar resenha",
+    resenhaCopiada: "Resenha copiada.",
+    resenhaCopiarFalhou: "Selecione o texto acima e copie manualmente.",
+    resenhaAbrirLb: "Abrir filme no Letterboxd ↗",
+    tags: ["Visual", "Trilha", "Atuações", "Roteiro", "Final", "Ritmo lento",
+      "Chorei", "Ri muito", "Assustador", "Quero rever", "Superestimado", "Subestimado"],
+
+    // Modulo Letterboxd
+    lbEyebrow: "Meu Diário",
+    lbTitulo: "Letterboxd",
+    lbPrecisaTv: "Conecte o celular a uma TV para importar, exportar ou ligar resenhas à sua conta.",
+    lbResumo: "{n} títulos no seu Diário",
+    lbTrazerTitulo: "Trazer meu diário",
+    lbTrazerDesc: "Escolha seu pacote .zip ou os arquivos diary.csv, ratings.csv e reviews.csv. A leitura acontece neste celular.",
+    lbEscolherArqs: "Escolher arquivos",
+    lbLendo: "Lendo arquivos…",
+    lbPrevia: "{n} registros prontos para importar.",
+    lbNenhumReg: "Nenhum registro encontrado. Confira os arquivos escolhidos.",
+    lbErroLer: "Não foi possível ler este arquivo. Escolha o pacote .zip ou os arquivos do diário.",
+    lbZipSemSuporte: "Este navegador não conseguiu abrir o .zip. Extraia e envie os arquivos .csv.",
+    lbLigarCofreCheck: "Guardar meu diário sincronizado nesta conta",
+    lbCofreObrigatorio: "Marque a confirmação acima para guardar os registros na sua conta.",
+    lbConfirmarImport: "Confirmar {n} registros",
+    lbImportando: "Importando…",
+    lbImportOk: "Pronto! {c} ligados ao catálogo e {p} pendentes de título.",
+    lbImportErro: "Não foi possível importar agora. Tente de novo.",
+    lbLevarTitulo: "Levar meu diário",
+    lbLevarDesc: "Baixe seu histórico no formato aceito pelo Letterboxd.",
+    lbBaixarCsv: "Baixar arquivo do diário",
+    lbBaixandoCsv: "Preparando arquivo…",
+    lbCsvPronto: "Download iniciado.",
+    lbCsvErro: "Não foi possível baixar o diário agora.",
+    lbLigarTitulo: "Ligar uma resenha",
+    lbUrlLabel: "Link da resenha publicada",
+    lbUrlPh: "https://letterboxd.com/usuario/film/filme/",
+    lbUrlValida: "Link válido do Letterboxd ✓",
+    lbUrlInvalida: "Use um link oficial de resenha (letterboxd.com/usuario/film/… ou boxd.it/…).",
+    lbSalvarLink: "Salvar link na TV",
+    lbLinkSalvo: "Resenha ligada à TV ✓",
+    lbLinkErro: "Não foi possível salvar o link agora.",
+  },
+  en: {
+    tituloApp: "Nuvio Companion",
+    tvPadrao: "Living room TV",
+    celPadrao: "Phone",
+    abaControle: "Remote",
+    abaGrupo: "Group",
+    abaResenha: "Review",
+    abaLetterboxd: "Letterboxd",
+    abasAria: "Companion modules",
+    conectarTitulo: "Connect to a TV",
+    conectarSub: "Type the 6 digits shown on your TV screen.",
+    codLabel: "6-digit code",
+    nomeLabel: "Device name",
+    conectarBtn: "Connect to TV",
+    conectarDica: "Open Settings › Phones on your TV to see the code and QR.",
+    ouIrGrupo: "Or join a group vote with a code",
+    irParearTv: "Connect to a TV",
+    codInvalido: "Enter the 6 digits shown on your TV.",
+    codExpirado: "Code not found or expired. Get a new one on the TV.",
+    muitasTentativas: "Too many attempts. Wait a few minutes.",
+    erroServidor: "Could not reach the TV right now. Try again.",
+    confirmandoTitulo: "Confirming on TV…",
+    confirmandoSub: "Confirm this connection on your TV screen to continue.",
+    recusadoTv: "The TV declined the connection.",
+    revogado: "This device was disconnected from the TV.",
+    statusConectado: "Connected",
+    statusReconectando: "Reconnecting…",
+    statusPendente: "Waiting for TV",
+    statusPausado: "Control paused",
+    statusOffline: "Disconnected",
+    statusOutraAba: "Open in another tab",
+    tvDesconectadaTitulo: "TV disconnected",
+    tvDesconectadaSub: "When Nuvio opens on the TV, controls will appear here.",
+    offlineTitulo: "Connection lost",
+    offlineSub: "When reconnected, you return to what is on the TV.",
+    tentarAgora: "Try now",
+    outraAbaTitulo: "Open in another window",
+    outraAbaSub: "Control is active in another tab on this device.",
+    reconectarAqui: "Use this window",
+    pinTitulo: "PIN screen",
+    pinSub: "For security, the PIN is only entered with the TV remote.",
+    infantilTitulo: "Kids profile",
+    infantilSub: "Phone control stays paused while a child uses the TV.",
+    escolhaTitulo: "Choose a profile",
+    escolhaSub: "Pick a profile on the TV to continue.",
+    pausadoPerfilTitulo: "Control paused",
+    pausadoPerfilSub: "Another profile is using the TV right now.",
+    buscarTitulo: "Search on TV",
+    buscarPlaceholder: "Titles, people",
+    buscarDica: "What you type appears on the TV.",
+    outroDigitando: "{n} is typing on the TV.",
+    assumirTeclado: "Take over keyboard",
+    buscasRapidas: "Quick searches",
+    popularesNaTv: "Popular on TV",
+    naTvAgora: "On TV now",
+    pausar: "Pause",
+    continuar: "Resume",
+    voltar10: "−10 s",
+    avancar10: "+10 s",
+    legendas: "Subtitles",
+    audio: "Audio",
+    desligadas: "Off",
+    original: "Original",
+    travaAtiva: "No skipping ahead",
+    assistirNaTv: "Watch on TV",
+    salvar: "Save",
+    salvo: "✓ Saved",
+    assistirJuntos: "Watch Together",
+    salaAberta: "Room open on TV",
+    salaSub: "Join directly from your phone to chat and follow along.",
+    salaMembros: "{a} of {b} in room",
+    entrarSala: "Join Room",
+    abrindoSala: "Opening room…",
+    homeTitulo: "All set",
+    homeSub: "When you open search, playback, or a room on the TV, controls appear here.",
+    abrirBusca: "Open search on TV",
+    tvChamando: "Your TV is calling you.",
+    fecharAviso: "Got it",
+    ativarAvisos: "Enable alerts",
+    ativandoAvisos: "Enabling…",
+    avisosAtivos: "Alerts enabled ✓",
+    avisosBloqueados: "Alerts blocked in browser",
+    avisosIosDica: "On iPhone, add to Home Screen to receive alerts.",
+    avisosErro: "Could not enable alerts right now.",
+    desconectarTv: "Disconnect this TV",
+    cancelar: "Cancel",
+    substituirTitle: "Connect to another TV?",
+    substituirSub: "This phone is already connected to {n}. Switch using code {c}?",
+    usarNovoCodigo: "Connect with new code",
+    voltarTvAtual: "Back to current TV",
+
+    // Group module
+    grupoEyebrow: "Group pick",
+    grupoEntrarTitulo: "Group vote",
+    grupoEntrarSub: "Enter the 6-digit code shown on the TV to vote with friends.",
+    grupoCodLabel: "Round code",
+    grupoSeuNome: "Your name",
+    grupoEntrarBtn: "Join vote",
+    grupoEntrando: "Joining…",
+    grupoCodInvalido: "Enter the 6 digits shown on the TV.",
+    grupoNaoEncontrado: "Round not found or ended.",
+    grupoErroEntrar: "Could not join this round right now.",
+    grupoEspelhoAtivo: "Voting active on TV",
+    grupoEntrarDaTv: "Join this round ({c})",
+    grupoMontandoTitulo: "Setting up the round",
+    grupoMontandoSub: "Wait for the TV to choose filters and start voting.",
+    grupoPilhaVazia: "No titles match the selected filters on the TV.",
+    grupoTitulosPilha: "{n} titles in round",
+    grupoParticipantes: "Participants",
+    grupoSugerirLabel: "Suggest a title",
+    grupoSugerirPh: "Movie or series title",
+    grupoSugerirBtn: "Suggest",
+    grupoVoceTopa: "Are you in?",
+    grupoCartaDe: "Card {a} of {b}",
+    grupoPasso: "Pass",
+    grupoSuper: "★ Super-vote",
+    grupoTopo: "Yes",
+    grupoDesfazer: "Undo",
+    grupoSuperDica: "1 super-vote per round (worth 2 points).",
+    grupoSuperUsado: "Super-vote already used this round.",
+    grupoSuperRecusado: "You already used your super-vote this round.",
+    grupoVotosEnviados: "Your votes are in!",
+    grupoAguardandoOutros: "Results appear once everyone finishes. Votes stay private.",
+    grupoProgressoGrupo: "Group progress",
+    grupoCartasResp: "{a}/{b} cards",
+    grupoEmpateTitulo: "It's a tie!",
+    grupoEmpateSub: "Vote for your favorite or watch the tiebreaker on the TV.",
+    grupoEscolherEste: "Vote for this",
+    grupoVotadoEmpate: "Your tiebreaker vote is saved.",
+    grupoMatchTitulo: "It's a match!",
+    grupoMatchSub: "Group choice",
+    grupoNinguemTopou: "No matches this round.",
+    grupoNinguemSub: "Wait for a new round on the TV.",
+    grupoVotoSuper: "Super-vote",
+    grupoVotoTopo: "Yes",
+    grupoAlternativas: "Runners-up",
+    grupoPontos: "{n} pts",
+    grupoAbrirTv: "Watch together on TV",
+    grupoAbrindoTv: "Opening on TV…",
+    grupoSalaPronta: "Room ready to watch",
+    grupoEncerrado: "This round has ended.",
+    grupoSairRodada: "Leave round",
+
+    // Review module
+    resenhaEyebrow: "My Diary",
+    resenhaTitulo: "Write review",
+    resenhaPrecisaTv: "Connect your phone to a TV to save and mirror reviews.",
+    resenhaSemTitulo: "Open a movie or series on your TV to review it here.",
+    resenhaTituloLabel: "Title",
+    resenhaNotaLabel: "Your rating",
+    resenhaSemNota: "No rating",
+    resenhaAmei: "♥ Loved",
+    resenhaOQueMarcou: "What stood out?",
+    resenhaTextoLabel: "Your review",
+    resenhaPlaceholder: "What stayed with you?",
+    resenhaSpoiler: "Contains spoilers",
+    resenhaVeilAviso: "Spoiler veil active on TV",
+    resenhaVisibilidade: "Who can read",
+    resenhaAmigos: "Mutual friends",
+    resenhaSoEu: "Only me",
+    resenhaTraktOk: "Ready for Trakt · {n} words.",
+    resenhaTraktPassou: "Over 200 words ({n}). Trakt accepts up to 200 words here.",
+    resenhaTraktCurto: "For Trakt, keep your review within 200 words ({n} now).",
+    resenhaSalvar: "Save to Diary",
+    resenhaSalvando: "Saving…",
+    resenhaSalva: "Saved to Diary ✓",
+    resenhaErro: "Could not save your review right now.",
+    resenhaLevarLb: "Post on Letterboxd",
+    resenhaLbDica: "Copy your review and paste it on the movie page on Letterboxd.",
+    resenhaCopiar: "Copy review",
+    resenhaCopiada: "Review copied.",
+    resenhaCopiarFalhou: "Select the text above and copy it manually.",
+    resenhaAbrirLb: "Open film on Letterboxd ↗",
+    tags: ["Visual", "Soundtrack", "Acting", "Screenplay", "Ending", "Slow pace",
+      "Cried", "Laughed a lot", "Scary", "Want to rewatch", "Overrated", "Underrated"],
+
+    // Letterboxd module
+    lbEyebrow: "My Diary",
+    lbTitulo: "Letterboxd",
+    lbPrecisaTv: "Connect your phone to a TV to import, export, or link reviews.",
+    lbResumo: "{n} titles in your Diary",
+    lbTrazerTitulo: "Import my diary",
+    lbTrazerDesc: "Pick your .zip export or diary.csv, ratings.csv, and reviews.csv. Parsing stays on this phone.",
+    lbEscolherArqs: "Choose files",
+    lbLendo: "Reading files…",
+    lbPrevia: "{n} entries ready to import.",
+    lbNenhumReg: "No entries found. Check the selected files.",
+    lbErroLer: "Could not read this file. Pick your .zip package or diary files.",
+    lbZipSemSuporte: "This browser could not open the .zip file. Extract it and select the .csv files.",
+    lbLigarCofreCheck: "Keep my diary synced in this account",
+    lbCofreObrigatorio: "Check the confirmation above to store entries in your account.",
+    lbConfirmarImport: "Confirm {n} entries",
+    lbImportando: "Importing…",
+    lbImportOk: "Done! {c} matched to catalog and {p} pending title match.",
+    lbImportErro: "Could not import right now. Try again.",
+    lbLevarTitulo: "Export my diary",
+    lbLevarDesc: "Download your history in Letterboxd's official format.",
+    lbBaixarCsv: "Download diary file",
+    lbBaixandoCsv: "Preparing file…",
+    lbCsvPronto: "Download started.",
+    lbCsvErro: "Could not download diary right now.",
+    lbLigarTitulo: "Link a review",
+    lbUrlLabel: "Published review link",
+    lbUrlPh: "https://letterboxd.com/user/film/title/",
+    lbUrlValida: "Valid Letterboxd link ✓",
+    lbUrlInvalida: "Use an official review link (letterboxd.com/user/film/… or boxd.it/…).",
+    lbSalvarLink: "Save link on TV",
+    lbLinkSalvo: "Review linked to TV ✓",
+    lbLinkErro: "Could not save link right now.",
+  },
+  es: {
+    tituloApp: "Nuvio Companion",
+    tvPadrao: "TV de la sala",
+    celPadrao: "Teléfono",
+    abaControle: "Control",
+    abaGrupo: "Grupo",
+    abaResenha: "Reseña",
+    abaLetterboxd: "Letterboxd",
+    abasAria: "Módulos del Companion",
+    conectarTitulo: "Conectar a una TV",
+    conectarSub: "Escribe los 6 números que aparecen en la TV.",
+    codLabel: "Código de 6 dígitos",
+    nomeLabel: "Nombre de este dispositivo",
+    conectarBtn: "Conectar a la TV",
+    conectarDica: "Abre Ajustes › Teléfonos en la TV para ver el código y el QR.",
+    ouIrGrupo: "O entrar a votación en grupo con código",
+    irParearTv: "Conectar a una TV",
+    codInvalido: "Escribe los 6 números mostrados en la TV.",
+    codExpirado: "Código no encontrado o vencido. Pide uno nuevo en la TV.",
+    muitasTentativas: "Demasiados intentos. Espera unos minutos.",
+    erroServidor: "No se pudo conectar con la TV ahora. Inténtalo de nuevo.",
+    confirmandoTitulo: "Confirmando en la TV…",
+    confirmandoSub: "Confirma esta conexión en la pantalla de la TV para continuar.",
+    recusadoTv: "La TV rechazó la conexión.",
+    revogado: "Este dispositivo se desconectó de la TV.",
+    statusConectado: "Conectado",
+    statusReconectando: "Reconectando…",
+    statusPendente: "Esperando a la TV",
+    statusPausado: "Control en pausa",
+    statusOffline: "Sin conexión",
+    statusOutraAba: "Abierto en otra pestaña",
+    tvDesconectadaTitulo: "TV desconectada",
+    tvDesconectadaSub: "Cuando la TV abra Nuvio, el control aparecerá aquí.",
+    offlineTitulo: "Conexión interrumpida",
+    offlineSub: "Al reconectar, volverás a lo que esté en la TV.",
+    tentarAgora: "Intentar ahora",
+    outraAbaTitulo: "Abierto en otra ventana",
+    outraAbaSub: "El control está activo en otra pestaña de este dispositivo.",
+    reconectarAqui: "Usar esta ventana",
+    pinTitulo: "Pantalla de PIN",
+    pinSub: "Por seguridad, el PIN se ingresa solo con el control de la TV.",
+    infantilTitulo: "Perfil Infantil",
+    infantilSub: "El teléfono queda en pausa mientras un niño usa la TV.",
+    escolhaTitulo: "Elegir perfil",
+    escolhaSub: "Elige un perfil en la TV para continuar.",
+    pausadoPerfilTitulo: "Control en pausa",
+    pausadoPerfilSub: "Otro perfil está usando la TV ahora.",
+    buscarTitulo: "Buscar en la TV",
+    buscarPlaceholder: "Títulos, personas",
+    buscarDica: "Lo que escribas aparece en la TV.",
+    outroDigitando: "{n} está escribiendo en la TV.",
+    assumirTeclado: "Tomar teclado",
+    buscasRapidas: "Búsquedas rápidas",
+    popularesNaTv: "Populares en la TV",
+    naTvAgora: "En la TV ahora",
+    pausar: "Pausar",
+    continuar: "Continuar",
+    voltar10: "−10 s",
+    avancar10: "+10 s",
+    legendas: "Subtítulos",
+    audio: "Audio",
+    desligadas: "Desactivados",
+    original: "Original",
+    travaAtiva: "Sin adelantarse",
+    assistirNaTv: "Ver en la TV",
+    salvar: "Guardar",
+    salvo: "✓ Guardado",
+    assistirJuntos: "Ver Juntos",
+    salaAberta: "Sala abierta en la TV",
+    salaSub: "Entra directo desde tu teléfono para chatear y acompañar.",
+    salaMembros: "{a} de {b} en la sala",
+    entrarSala: "Entrar a la Sala",
+    abrindoSala: "Abriendo sala…",
+    homeTitulo: "Todo listo",
+    homeSub: "Cuando abras una búsqueda, un video o una sala en la TV, los controles aparecerán aquí.",
+    abrirBusca: "Abrir búsqueda en la TV",
+    tvChamando: "La TV te está llamando.",
+    fecharAviso: "Entendido",
+    ativarAvisos: "Activar avisos",
+    ativandoAvisos: "Activando…",
+    avisosAtivos: "Avisos activados ✓",
+    avisosBloqueados: "Avisos bloqueados en el navegador",
+    avisosIosDica: "En iPhone, añádelo a la pantalla de inicio para recibir avisos.",
+    avisosErro: "No se pudieron activar los avisos ahora.",
+    desconectarTv: "Desconectar esta TV",
+    cancelar: "Cancelar",
+    substituirTitle: "¿Conectar a otra TV?",
+    substituirSub: "Este teléfono ya está conectado a {n}. ¿Cambiar usando el código {c}?",
+    usarNovoCodigo: "Conectar con nuevo código",
+    voltarTvAtual: "Volver a la TV actual",
+
+    // Modulo Grupo
+    grupoEyebrow: "Elegir en grupo",
+    grupoEntrarTitulo: "Votar en grupo",
+    grupoEntrarSub: "Escribe el código de 6 dígitos de la TV para votar con tus amigos.",
+    grupoCodLabel: "Código de la ronda",
+    grupoSeuNome: "Tu nombre",
+    grupoEntrarBtn: "Entrar a votar",
+    grupoEntrando: "Entrando…",
+    grupoCodInvalido: "Escribe los 6 números de la ronda mostrados en la TV.",
+    grupoNaoEncontrado: "Ronda no encontrada o terminada.",
+    grupoErroEntrar: "No se pudo entrar a la ronda ahora.",
+    grupoEspelhoAtivo: "Votación activa en la TV",
+    grupoEntrarDaTv: "Votar en esta ronda ({c})",
+    grupoMontandoTitulo: "Preparando la ronda",
+    grupoMontandoSub: "Espera a que la TV ajuste los filtros y abra la votación.",
+    grupoPilhaVazia: "Ningún título coincide con los filtros elegidos en la TV.",
+    grupoTitulosPilha: "{n} títulos en la ronda",
+    grupoParticipantes: "Participantes",
+    grupoSugerirLabel: "Sugerir un título",
+    grupoSugerirPh: "Nombre de la película o serie",
+    grupoSugerirBtn: "Sugerir",
+    grupoVoceTopa: "¿Te apuntas?",
+    grupoCartaDe: "Carta {a} de {b}",
+    grupoPasso: "Paso",
+    grupoSuper: "★ Supervoto",
+    grupoTopo: "Me apunto",
+    grupoDesfazer: "Deshacer",
+    grupoSuperDica: "1 supervoto por ronda (vale 2 puntos).",
+    grupoSuperUsado: "Ya usaste tu supervoto en esta ronda.",
+    grupoSuperRecusado: "Ya usaste tu supervoto en esta ronda.",
+    grupoVotosEnviados: "¡Tus votos fueron enviados!",
+    grupoAguardandoOutros: "El resultado aparece cuando todos terminen. Tus votos son secretos.",
+    grupoProgressoGrupo: "Progreso del grupo",
+    grupoCartasResp: "{a}/{b} cartas",
+    grupoEmpateTitulo: "¡Empate!",
+    grupoEmpateSub: "Elige tu favorito para decidir o sigue el sorteo en la TV.",
+    grupoEscolherEste: "Votar por este",
+    grupoVotadoEmpate: "Tu voto de desempate fue guardado.",
+    grupoMatchTitulo: "¡Hay match!",
+    grupoMatchSub: "Elección del grupo",
+    grupoNinguemTopou: "Nadie coincidió hoy.",
+    grupoNinguemSub: "Espera una nueva ronda en la TV.",
+    grupoVotoSuper: "Supervoto",
+    grupoVotoTopo: "Me apunto",
+    grupoAlternativas: "También estuvieron cerca",
+    grupoPontos: "{n} pts",
+    grupoAbrirTv: "Ver juntos ahora en la TV",
+    grupoAbrindoTv: "Abriendo en la TV…",
+    grupoSalaPronta: "Sala lista para ver",
+    grupoEncerrado: "Esta ronda terminó.",
+    grupoSairRodada: "Salir de la ronda",
+
+    // Modulo Reseña
+    resenhaEyebrow: "Mi Diario",
+    resenhaTitulo: "Escribir reseña",
+    resenhaPrecisaTv: "Conecta el teléfono a una TV para guardar y mostrar reseñas.",
+    resenhaSemTitulo: "Abre una película o serie en la TV para reseñar aquí.",
+    resenhaTituloLabel: "Título",
+    resenhaNotaLabel: "Tu nota",
+    resenhaSemNota: "Sin nota",
+    resenhaAmei: "♥ Me encantó",
+    resenhaOQueMarcou: "¿Qué te marcó?",
+    resenhaTextoLabel: "Tu reseña",
+    resenhaPlaceholder: "¿Qué se quedó contigo?",
+    resenhaSpoiler: "Contiene spoilers",
+    resenhaVeilAviso: "Velo de spoiler activo en la TV",
+    resenhaVisibilidade: "Quién puede leer",
+    resenhaAmigos: "Amigos mutuos",
+    resenhaSoEu: "Solo yo",
+    resenhaTraktOk: "Listo para Trakt · {n} palabras.",
+    resenhaTraktPassou: "Supera 200 palabras ({n}). Trakt acepta hasta 200 palabras aquí.",
+    resenhaTraktCurto: "Para llevar a Trakt, usa hasta 200 palabras ({n} ahora).",
+    resenhaSalvar: "Guardar en Diario",
+    resenhaSalvando: "Guardando…",
+    resenhaSalva: "Guardada en Diario ✓",
+    resenhaErro: "No se pudo guardar la reseña ahora.",
+    resenhaLevarLb: "Llevar a Letterboxd",
+    resenhaLbDica: "Copia tu reseña y pégala en la página de la película en Letterboxd.",
+    resenhaCopiar: "Copiar reseña",
+    resenhaCopiada: "Reseña copiada.",
+    resenhaCopiarFalhou: "Selecciona el texto arriba y cópialo manualmente.",
+    resenhaAbrirLb: "Abrir película en Letterboxd ↗",
+    tags: ["Visual", "Banda sonora", "Actuaciones", "Guion", "Final", "Ritmo lento",
+      "Lloré", "Reí mucho", "De miedo", "Quiero volver a ver", "Sobrevalorada", "Subestimada"],
+
+    // Modulo Letterboxd
+    lbEyebrow: "Mi Diario",
+    lbTitulo: "Letterboxd",
+    lbPrecisaTv: "Conecta el teléfono a una TV para importar, exportar o enlazar reseñas.",
+    lbResumo: "{n} títulos en tu Diario",
+    lbTrazerTitulo: "Traer mi diario",
+    lbTrazerDesc: "Elige tu paquete .zip o los archivos diary.csv, ratings.csv y reviews.csv. La lectura ocurre en este teléfono.",
+    lbEscolherArqs: "Elegir archivos",
+    lbLendo: "Leyendo archivos…",
+    lbPrevia: "{n} registros listos para importar.",
+    lbNenhumReg: "No se encontraron registros. Revisa los archivos elegidos.",
+    lbErroLer: "No se pudo leer este archivo. Elige el paquete .zip o los archivos del diario.",
+    lbZipSemSuporte: "Este navegador no pudo abrir el .zip. Extrae y envía los archivos .csv.",
+    lbLigarCofreCheck: "Guardar mi diario sincronizado en esta cuenta",
+    lbCofreObrigatorio: "Marca la confirmación de arriba para guardar los registros en tu cuenta.",
+    lbConfirmarImport: "Confirmar {n} registros",
+    lbImportando: "Importando…",
+    lbImportOk: "¡Listo! {c} enlazados al catálogo y {p} pendientes de título.",
+    lbImportErro: "No se pudo importar ahora. Inténtalo de nuevo.",
+    lbLevarTitulo: "Llevar mi diario",
+    lbLevarDesc: "Descarga tu historial en el formato oficial de Letterboxd.",
+    lbBaixarCsv: "Descargar archivo del diario",
+    lbBaixandoCsv: "Preparando archivo…",
+    lbCsvPronto: "Descarga iniciada.",
+    lbCsvErro: "No se pudo descargar el diario ahora.",
+    lbLigarTitulo: "Enlazar una reseña",
+    lbUrlLabel: "Enlace de la reseña publicada",
+    lbUrlPh: "https://letterboxd.com/usuario/film/pelicula/",
+    lbUrlValida: "Enlace válido de Letterboxd ✓",
+    lbUrlInvalida: "Usa un enlace oficial de reseña (letterboxd.com/usuario/film/… o boxd.it/…).",
+    lbSalvarLink: "Guardar enlace en TV",
+    lbLinkSalvo: "Reseña enlazada a la TV ✓",
+    lbLinkErro: "No se pudo guardar el enlace ahora.",
+  },
+};
+
+const ICONES_SVG = {
+  search: "M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
+  lock: "M5 10h14v10H5z M8 10V7a4 4 0 0 1 8 0v3",
+  tv: "M2 4h20v13H2z M8 21h8 M12 17v4",
+  people: "M3 20v-2a5 5 0 0 1 10 0v2 M11 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0 M16 5a3 3 0 0 1 0 6 M17 14a4 4 0 0 1 4 4v2",
+  play: "m7 4 13 8-13 8z",
+  pause: "M8 5v14 M16 5v14",
+  bell: "M4 17h16l-2-3V9a6 6 0 0 0-12 0v5z M10 20h4",
+  wifi: "M2 8q10-9 20 0 M5 12q7-6 14 0 M9 16q3-3 6 0 M12 20h.01",
+  phone: "M7 3h10v18H7z M11 17.8h2",
+  star: "m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z",
+  book: "M4 5a2 2 0 0 1 2-2h13v18H6a2 2 0 0 1-2-2z M8 7h8 M8 11h6",
+};
+
+const ICONE_PWA_SVG =
+  "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'>" +
+  "<rect width='512' height='512' rx='112' fill='#141518'/>" +
+  "<rect x='24' y='24' width='464' height='464' rx='96' fill='none' stroke='#ffd06c' stroke-opacity='.25' stroke-width='8'/>" +
+  "<rect x='84' y='128' width='344' height='220' rx='24' fill='none' stroke='#f3f2ef' stroke-width='24'/>" +
+  "<path d='M188 396h136M256 348v48' stroke='#f3f2ef' stroke-width='24' stroke-linecap='round'/>" +
+  "<path d='M224 196l88 42-88 42z' fill='#ffd06c'/>" +
+  "</svg>";
+
+export function manifestCompanion() {
+  const iconeUrl = "data:image/svg+xml," + encodeURIComponent(ICONE_PWA_SVG);
+  return JSON.stringify(
+    {
+      name: "Nuvio Companion",
+      short_name: "Nuvio",
+      description: "Controle a busca, reprodução, votação em grupo, resenhas e salas da sua TV Nuvio.",
+      start_url: "/c",
+      scope: "/c",
+      display: "standalone",
+      background_color: "#0d0d0d",
+      theme_color: "#141518",
+      icons: [
+        {
+          src: iconeUrl,
+          sizes: "192x192",
+          type: "image/svg+xml",
+          purpose: "any maskable",
+        },
+        {
+          src: iconeUrl,
+          sizes: "512x512",
+          type: "image/svg+xml",
+          purpose: "any maskable",
+        },
+      ],
+    },
+    null,
+    2
+  );
+}
+
+// Service Worker do Nuvio Companion (/c/sw.js).
+// Regra obrigatoria Safari iOS: TODO evento "push" chama event.waitUntil(self.registration.showNotification(...)).
+export function swCompanion() {
+  return `"use strict";
+const PADRAO_MSG = {
+  pt: { titulo: "Nuvio", busca: "A TV está chamando para buscar.", central: "A TV está chamando você.", sala: "Convite para assistir juntos na TV.", trava: "Aviso de série na TV.", grupo: "Convite para votar no que assistir em grupo.", resenha: "Escreva sua resenha pelo celular.", diario: "Seu diário está pronto para sincronizar." },
+  en: { titulo: "Nuvio", busca: "Your TV is calling to search.", central: "Your TV is calling you.", sala: "Invite to watch together on TV.", trava: "Series notice on TV.", grupo: "Invite to vote on what to watch together.", resenha: "Write your review from your phone.", diario: "Your diary is ready to sync." },
+  es: { titulo: "Nuvio", busca: "La TV te llama para buscar.", central: "La TV te está llamando.", sala: "Invitación para ver juntos en la TV.", trava: "Aviso de serie en la TV.", grupo: "Invitación para votar qué ver en grupo.", resenha: "Escribe tu reseña desde tu teléfono.", diario: "Tu diario está listo para sincronizar." }
+};
+
+function textosSw() {
+  const lang = ((self.navigator && self.navigator.language) || "en").slice(0, 2).toLowerCase();
+  return PADRAO_MSG[lang] || PADRAO_MSG.en;
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener("activate", (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener("push", (event) => {
+  const T = textosSw();
+  let dados = {};
+  if (event.data) {
+    try { dados = event.data.json() || {}; }
+    catch {
+      try { dados = { body: event.data.text() }; } catch { dados = {}; }
+    }
+  }
+  const titulo = typeof dados.title === "string" && dados.title ? dados.title
+    : (typeof dados.titulo === "string" && dados.titulo ? dados.titulo
+      : (typeof dados.nomeTv === "string" && dados.nomeTv ? dados.nomeTv : T.titulo));
+  let corpo = typeof dados.body === "string" && dados.body ? dados.body : "";
+  if (!corpo) {
+    if (dados.motivo === "chamar_busca") corpo = T.busca;
+    else if (dados.motivo === "convite_sala") corpo = T.sala;
+    else if (dados.motivo === "convite_trava") corpo = T.trava;
+    else if (dados.motivo === "convite_grupo") corpo = T.grupo;
+    else if (dados.motivo === "chamar_resenha") corpo = T.resenha;
+    else if (dados.motivo === "chamar_diario") corpo = T.diario;
+    else corpo = T.central;
+  }
+  const url = typeof dados.url === "string" && (dados.url.startsWith("/c") || dados.url.startsWith("/g")) ? dados.url : "/c";
+  const tag = typeof dados.tag === "string" && dados.tag ? dados.tag : "nuvio-companion";
+  event.waitUntil(
+    self.registration.showNotification(titulo, {
+      body: corpo,
+      tag,
+      renotify: true,
+      data: { url },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const raw = event.notification && event.notification.data && event.notification.data.url;
+  const alvo = typeof raw === "string" && (raw.startsWith("/c") || raw.startsWith("/g")) ? raw : "/c";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((lista) => {
+      for (const c of lista) {
+        try {
+          const u = new URL(c.url);
+          if ((u.pathname.startsWith("/c") || u.pathname.startsWith("/g")) && "focus" in c) return c.focus();
+        } catch {}
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(alvo);
+    })
+  );
+});
+`;
+}
+
+export function paginaCompanion({ codigo = "", apiBase = "", modo = "controle" } = {}) {
+  const codLimpo = String(codigo || "").replace(/\D/g, "").slice(0, 6);
+  const apiLimpa = String(apiBase || "").replace(/\/+$/, "");
+  const modoInicial = modo === "grupo" ? "grupo" : "controle";
+  const iconeUrl = "data:image/svg+xml," + encodeURIComponent(ICONE_PWA_SVG);
+
+  return `<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#141518">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/c/manifest.webmanifest">
+<link rel="icon" href="${iconeUrl}">
+<title>Nuvio Companion</title>
+<style>
+:root{
+  --ink:#f3f2ef;--sub:#b8b9b9;--focus:#ffd06c;--surface:rgba(14,15,18,.91);
+  --bg:#0d0d0d;--card:#141518;--ok:#89d6ab;--warn:#f2debc;--err:#f29b9b;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);color-scheme:dark;
+  font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{min-height:100dvh;display:flex;justify-content:center;
+  padding:max(8px,env(safe-area-inset-top)) 10px max(12px,env(safe-area-inset-bottom))}
+main{width:100%;max-width:420px;display:flex;flex-direction:column}
+.phone{position:relative;flex:1;min-height:calc(100dvh - 24px);display:flex;flex-direction:column;
+  overflow:hidden;border-radius:26px;background:var(--card);
+  background-image:radial-gradient(ellipse at 10% 0,#292920,transparent 46%);
+  box-shadow:inset 0 0 0 1px #ffffff16,0 12px 32px #0008;font-size:14px}
+header{display:flex;gap:10px;align-items:center;justify-content:space-between;
+  padding:15px 18px 12px;border-bottom:1px solid #ffffff12}
+.place{display:flex;align-items:center;gap:7px;font-size:15px;font-weight:650;letter-spacing:-.02em}
+.connection{display:flex;align-items:center;gap:6px;color:#bac3bc;margin-top:3px;font-size:11.5px}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+.dot.warn{background:var(--focus)}
+.dot.off{background:#6d6e72}
+.avatar{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;
+  background:#594936;color:#ffdcac;font-weight:650;flex:none}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:10px 14px;
+  border-bottom:1px solid #ffffff12;background:#111215}
+.tabs button{min-height:36px;padding:6px 4px;border-radius:10px;font-size:12px;font-weight:650;
+  background:#1f2024;color:#c9c8c4;border:0;box-shadow:inset 0 0 0 1px #ffffff14;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tabs button[aria-pressed="true"]{background:var(--focus);color:#241b0c;box-shadow:none}
+.phone-body{flex:1;display:flex;flex-direction:column;gap:15px;padding:18px 17px 18px}
+.ey{font-size:10px;text-transform:uppercase;font-weight:650;letter-spacing:.09em;color:var(--sub)}
+.mut{color:var(--sub);line-height:1.48}
+.stack{display:grid;gap:10px}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.between{justify-content:space-between}
+h1,h2,h3,p,figure{margin:0}
+h2{font-size:clamp(21px,5vw,27px);font-weight:650;letter-spacing:-.04em;line-height:1.12}
+h3{font-size:15px;font-weight:650;letter-spacing:-.02em}
+p{font-size:13px;color:#babbb8;line-height:1.46}
+button,input,select,textarea{font:inherit}
+button,select{cursor:pointer}
+button{touch-action:manipulation;color:inherit;border:0;background:#27282a;border-radius:999px;
+  padding:.6em 1em;font-weight:600;line-height:1.2;min-height:40px;transition:transform .1s ease,background .12s ease}
+button:hover:not(:disabled){background:#37383c}
+button:active:not(:disabled){transform:translateY(1px)}
+button.primary{background:var(--focus);color:#241b0c;min-height:44px}
+button.primary:hover:not(:disabled){background:#ffd985}
+button.ghost{background:transparent;box-shadow:inset 0 0 0 1px #ffffff24;color:#d8d7d3}
+button.textbtn{background:transparent;color:var(--focus);padding:.35em .2em;min-height:34px;border-radius:8px;justify-self:start}
+button.danger{background:#2c1d1e;color:#f3b4b4;box-shadow:inset 0 0 0 1px #ffffff16}
+button[aria-pressed="true"]:not(.tab-btn){background:#3a311e;color:var(--focus);box-shadow:inset 0 0 0 1px #ffd06c66}
+button:disabled,input:disabled,textarea:disabled,select:disabled{cursor:default;opacity:.52}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+select{color:inherit;border:0;background:#27282a;border-radius:12px;padding:.55em .9em;font-weight:600;min-height:38px;max-width:100%}
+.icon{width:1.22em;height:1.22em;vertical-align:-.22em;fill:none;stroke:currentColor;
+  stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button .icon{pointer-events:none}
+.field{display:flex;align-items:center;gap:8px;padding:0 13px;border-radius:12px;
+  background:#252628;box-shadow:inset 0 0 0 1px #ffffff27}
+.field:focus-within{box-shadow:inset 0 0 0 2px #e7c47f}
+.field input,.field textarea{width:100%;min-width:0;font-size:16px;color:#f7f5f1;border:0;padding:12px 0;background:transparent;outline:0}
+.field textarea{min-height:84px;resize:vertical;font-size:14px;line-height:1.45}
+.field input:focus-visible,.field textarea:focus-visible{outline:0}
+.code-input{font-size:26px!important;font-weight:680;letter-spacing:.18em;text-align:center;font-variant-numeric:tabular-nums}
+.suggest{display:flex;gap:6px;flex-wrap:wrap}
+.suggest button,.chips button{font-size:12.5px;min-height:34px;padding:.45em .8em}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.notice{border-radius:12px;background:#332e23;padding:12px;display:grid;gap:8px}
+.notice button{justify-self:start}
+.notice p{color:var(--warn)}
+.call-banner{border-radius:14px;background:linear-gradient(135deg,#3f3218,#262118);
+  box-shadow:inset 0 0 0 1px #ffd06c55;padding:12px 13px;display:flex;align-items:center;
+  justify-content:space-between;gap:10px}
+.call-banner b{font-size:13.5px;color:#fff4dc}
+.call-banner button{min-height:34px;padding:.4em .85em;font-size:12px}
+.erro{color:var(--err);font-size:13px;min-height:18px}
+.status-msg{color:var(--ok);font-size:12.5px;min-height:16px}
+.status-msg.err{color:var(--err)}
+.status-msg.warn{color:var(--warn)}
+.security{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:#2c2d2e;font-size:21px}
+.hero,.artcard{min-height:166px;border-radius:14px;display:flex;flex-direction:column;justify-content:flex-end;
+  align-items:flex-start;gap:4px;padding:14px;
+  background-image:linear-gradient(0deg,#090b0dea 0%,#090b0d44 95%),radial-gradient(circle at 75% 20%,#3d3221,#16171a);
+  background-size:cover;background-position:center;box-shadow:inset 0 0 0 1px #ffffff16}
+.artcard{min-height:212px}
+.hero h2,.artcard h2{font-size:25px}
+.hero p,.artcard p{color:#f1f0eb}
+.transport{display:grid;grid-template-columns:1fr auto 1fr;gap:7px}
+.transport button{font-size:13px;padding:.6em .8em}
+.votes{display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:7px}
+.votes button{font-size:13px;padding:.65em .5em;min-height:44px}
+.line{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px}
+.progress{margin:5px 0;height:5px;background:#ffffff24;border-radius:5px;overflow:hidden}
+.progress i{display:block;background:var(--focus);height:5px;transition:width .25s linear}
+.time{font-variant-numeric:tabular-nums;color:#babbb8;font-size:11px}
+.mini-posters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mini-posters figure{min-width:0}
+.cover{width:100%;aspect-ratio:2/3;display:grid;place-items:center;text-align:center;padding:6px;
+  border-radius:6px;background:linear-gradient(155deg,#2a2b30,#18191d);color:#d7d6d1;font-size:11px;font-weight:600;
+  background-size:cover;background-position:center;box-shadow:inset 0 0 0 1px #ffffff14}
+.mini-posters figcaption{font-size:11px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;margin-top:4px;color:#c8c8c4}
+.room-card,.panel{border-radius:14px;background:#1d1e22;box-shadow:inset 0 0 0 1px #ffffff1c;padding:14px;display:grid;gap:10px}
+.section-sep{border-top:1px solid #ffffff14;padding-top:13px;display:grid;gap:10px}
+.edit-title{display:grid;grid-template-columns:46px minmax(0,1fr);gap:11px;align-items:center}
+.stars-wrap{display:grid;gap:6px}
+.stars{position:relative;width:max-content;color:#57524c;letter-spacing:2px;font-size:24px;line-height:1.1}
+.stars span{position:absolute;inset:0 auto 0 0;overflow:hidden;color:var(--focus)}
+input[type="range"]{width:100%;accent-color:var(--focus);margin:0;min-height:28px}
+.check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink);cursor:pointer;min-height:34px}
+.check input{width:17px;height:17px;accent-color:var(--focus);flex:none}
+.file-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;
+  min-height:42px;padding:.6em 1em;border-radius:999px;background:#27282a;font-weight:600;
+  box-shadow:inset 0 0 0 1px #ffffff24;cursor:pointer;overflow:hidden}
+.file-btn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.action-link{display:inline-flex;align-items:center;justify-content:center;min-height:40px;
+  padding:.55em 1em;border-radius:999px;background:#27282a;color:var(--ink);text-decoration:none;
+  font-weight:600;box-shadow:inset 0 0 0 1px #ffffff24}
+.runner-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;
+  border-radius:10px;background:#24252a;font-size:13px}
+.footer-actions{margin-top:auto;padding-top:12px;border-top:1px solid #ffffff12;display:grid;gap:8px}
+.push-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.push-note{font-size:12px;color:var(--sub)}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+@media(max-width:460px){body{padding:0}.phone{border-radius:0;min-height:100dvh;box-shadow:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<main><article class="phone" id="app"></article></main>
+<script>
+"use strict";
+const TEXTOS = ${JSON.stringify(TEXTOS)};
+const ICONES = ${JSON.stringify(ICONES_SVG)};
+const CODIGO_URL = ${JSON.stringify(codLimpo)};
+const MODO_INICIAL = ${JSON.stringify(modoInicial)};
+const API_BASE = ${JSON.stringify(apiLimpa)};
+const CHAVE_STORAGE = "nuvio_companion_v1";
+const CHAVE_GRUPO_SESSAO = "nuvio_grupo_sessao_v1";
+const LISTA_TAGS_OFICIAIS = ["visual", "soundtrack", "acting", "screenplay", "ending", "slow pace",
+  "cried", "laughed a lot", "scary", "want to rewatch", "overrated", "underrated"];
+
+const lang = (navigator.language || "en").slice(0, 2).toLowerCase();
+const T = TEXTOS[lang] || TEXTOS.en;
+document.documentElement.lang = TEXTOS[lang] ? lang : "en";
+
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const posterOk = (v) => typeof v === "string" && /^https:\\/\\/[^\\s"'()<>\\\\]+$/.test(v);
+const fmt = (s, vars) => String(s).replace(/\\{(\\w+)\\}/g, (_, k) => (vars && vars[k] != null ? String(vars[k]) : ""));
+const ic = (name) => '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="' + (ICONES[name] || "") + '"/></svg>';
+const fmtCod = (c) => {
+  const d = String(c || "").replace(/\\D/g, "").slice(0, 6);
+  return d.length > 3 ? d.slice(0, 3) + " " + d.slice(3) : d;
+};
+const fmtEstrelas = (nota10) => {
+  if (!nota10 || nota10 <= 0) return T.resenhaSemNota;
+  const v = (nota10 / 2).toFixed(1);
+  return (lang === "en" ? v : v.replace(".", ",")) + "★";
+};
+const fmtTempo = (seg) => {
+  const n = Math.max(0, Math.floor(Number(seg) || 0));
+  const h = Math.floor(n / 3600);
+  const m = Math.floor((n % 3600) / 60);
+  const s = String(n % 60).padStart(2, "0");
+  return h ? h + ":" + String(m).padStart(2, "0") + ":" + s : m + ":" + s;
+};
+const nomePadraoCel = () => {
+  const ua = navigator.userAgent || "";
+  if (/iPhone/i.test(ua)) return "iPhone";
+  if (/iPad/i.test(ua)) return "iPad";
+  if (/Android/i.test(ua)) return "Android";
+  return T.celPadrao;
+};
+const contarPalavras = (texto) => {
+  const s = String(texto || "").trim();
+  return s ? s.split(/\\s+/u).length : 0;
+};
+const popcount12 = (m) => {
+  let x = (m || 0) & 4095, c = 0;
+  while (x) { c += x & 1; x >>= 1; }
+  return c;
+};
+
+// ---- Letterboxd: parsing 100% local (.csv e .zip stored/deflate) -----------
+function linkReviewOk(url) {
+  if (typeof url !== "string" || url.length > 200) return false;
+  return /^https:\\/\\/letterboxd\\.com\\/[A-Za-z0-9_-]{1,40}\\/film\\/[a-z0-9-]{1,100}\\/(\\d{1,4}\\/)?$/i.test(url)
+    || /^https:\\/\\/boxd\\.it\\/[A-Za-z0-9]{1,12}$/i.test(url);
+}
+
+function lerCsv(texto) {
+  let s = String(texto ?? "");
+  if (s.charCodeAt(0) === 0xfeff) s = s.slice(1);
+  const linhas = [];
+  let campo = "", linha = [], aspas = false, tocou = false;
+  const fimCampo = () => { linha.push(campo); campo = ""; tocou = true; };
+  const fimLinha = () => {
+    if (!tocou && !linha.length && campo === "") return;
+    linha.push(campo); linhas.push(linha);
+    campo = ""; linha = []; tocou = false;
+  };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (aspas) {
+      if (c === '"') { if (s[i + 1] === '"') { campo += '"'; i++; } else aspas = false; }
+      else campo += c;
+    } else if (c === '"') { aspas = true; tocou = true; }
+    else if (c === ",") fimCampo();
+    else if (c === "\\r") { if (s[i + 1] === "\\n") i++; fimLinha(); }
+    else if (c === "\\n") fimLinha();
+    else campo += c;
+  }
+  fimLinha();
+  return linhas;
+}
+
+function lerCsvObjetos(texto) {
+  const m = lerCsv(texto);
+  if (!m.length) return [];
+  const cab = m[0].map((c) => c.trim());
+  return m.slice(1).map((l) => {
+    const o = {};
+    cab.forEach((k, i) => { o[k] = l[i] ?? ""; });
+    return o;
+  });
+}
+
+function dataValida(d) {
+  const m = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(String(d || ""));
+  if (!m) return false;
+  const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return t.getUTCFullYear() === +m[1] && t.getUTCMonth() === +m[2] - 1 && t.getUTCDate() === +m[3];
+}
+
+function linhasDoExport(partes) {
+  const diary = partes?.diary || "", ratings = partes?.ratings || "", reviews = partes?.reviews || "";
+  const nota10De = (r) => {
+    const n = parseFloat(String(r || "").replace(",", "."));
+    return (n >= 0.5 && n <= 5) ? Math.round(n * 2) : 0;
+  };
+  const chaveFilme = (nome, ano) => String(nome || "").trim().toLowerCase() + "|" + String(ano || "").trim();
+  const saida = [], porDia = new Map(), porFilme = new Set();
+  const poe = (o, data) => {
+    if (!o.Name || !dataValida(data)) return null;
+    const k = chaveFilme(o.Name, o.Year) + "|" + data;
+    let l = porDia.get(k);
+    if (!l) {
+      l = { titulo: o.Name.trim(), ano: parseInt(o.Year, 10) || 0, data, nota10: 0, rever: 0, tags: "", link: "" };
+      porDia.set(k, l); saida.push(l); porFilme.add(chaveFilme(o.Name, o.Year));
+    }
+    return l;
+  };
+  for (const o of lerCsvObjetos(diary)) {
+    const l = poe(o, o["Watched Date"] || o.Date);
+    if (!l) continue;
+    l.nota10 = l.nota10 || nota10De(o.Rating);
+    if (/^yes$/i.test((o.Rewatch || "").trim())) l.rever = 1;
+    if (o.Tags && !l.tags) l.tags = o.Tags.trim();
+  }
+  for (const o of lerCsvObjetos(reviews)) {
+    const l = poe(o, o["Watched Date"] || o.Date);
+    if (!l) continue;
+    l.nota10 = l.nota10 || nota10De(o.Rating);
+    if (/^yes$/i.test((o.Rewatch || "").trim())) l.rever = 1;
+    if (o.Tags && !l.tags) l.tags = o.Tags.trim();
+    if (!l.link && linkReviewOk((o["Letterboxd URI"] || "").trim())) l.link = o["Letterboxd URI"].trim();
+  }
+  for (const o of lerCsvObjetos(ratings)) {
+    const nota = nota10De(o.Rating);
+    if (porFilme.has(chaveFilme(o.Name, o.Year))) {
+      for (const l of saida) if (!l.nota10 && chaveFilme(l.titulo, l.ano) === chaveFilme(o.Name, o.Year)) l.nota10 = nota;
+      continue;
+    }
+    poe(o, o.Date);
+    const l = porDia.get(chaveFilme(o.Name, o.Year) + "|" + o.Date);
+    if (l) l.nota10 = nota;
+  }
+  return saida;
+}
+
+async function inflarDeflate(dados) {
+  if (typeof DecompressionStream !== "function") {
+    const e = new Error("sem_suporte");
+    e.codigo = "sem_suporte";
+    throw e;
+  }
+  const ds = new DecompressionStream("deflate-raw");
+  const w = ds.writable.getWriter();
+  w.write(dados).catch(() => {}); w.close().catch(() => {});
+  return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+}
+
+async function lerZipLocal(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const u16 = (o) => b[o] | (b[o + 1] << 8);
+  const u32 = (o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+  let eocd = -1;
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 65535); i--) {
+    if (u32(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("zip_invalido");
+  const n = u16(eocd + 10);
+  let p = u32(eocd + 16);
+  const dec = new TextDecoder("utf-8");
+  const saida = {};
+  const LIMITE_CSV = 32 * 1024 * 1024;
+  for (let i = 0; i < n; i++) {
+    if (p + 46 > b.length || u32(p) !== 0x02014b50) throw new Error("zip_invalido");
+    const metodo = u16(p + 10), comp = u32(p + 20), real = u32(p + 24);
+    const nl = u16(p + 28), el = u16(p + 30), cl = u16(p + 32), lo = u32(p + 42);
+    const nome = dec.decode(b.subarray(p + 46, p + 46 + nl));
+    p += 46 + nl + el + cl;
+    if (!/\\.csv$/i.test(nome) || nome.endsWith("/") || real > LIMITE_CSV) continue;
+    if (lo + 30 > b.length || u32(lo) !== 0x04034b50) throw new Error("zip_invalido");
+    const ini = lo + 30 + u16(lo + 26) + u16(lo + 28);
+    if (ini + comp > b.length) throw new Error("zip_invalido");
+    const cru = b.subarray(ini, ini + comp);
+    let dados;
+    if (metodo === 0) dados = cru;
+    else if (metodo === 8) dados = await inflarDeflate(cru);
+    else continue;
+    saida[nome] = dec.decode(dados);
+  }
+  return saida;
+}
+
+// ---- Storage local ----------------------------------------------------------
+function lerCredencial() {
+  try {
+    const raw = localStorage.getItem(CHAVE_STORAGE);
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    if (o && o.tvId && o.celId && o.celSegredo) return o;
+  } catch {}
+  return null;
+}
+function salvarCredencial(cred) {
+  try { localStorage.setItem(CHAVE_STORAGE, JSON.stringify(cred)); } catch {}
+}
+function limparCredencial() {
+  try { localStorage.removeItem(CHAVE_STORAGE); } catch {}
+}
+function lerGrupoSessao() {
+  try {
+    const raw = sessionStorage.getItem(CHAVE_GRUPO_SESSAO);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function salvarGrupoSessao(o) {
+  try { if (o) sessionStorage.setItem(CHAVE_GRUPO_SESSAO, JSON.stringify(o)); else sessionStorage.removeItem(CHAVE_GRUPO_SESSAO); } catch {}
+}
+
+const credInicial = lerCredencial();
+const sessaoGrupoSalva = lerGrupoSessao();
+
+const st = {
+  tab: MODO_INICIAL === "grupo" ? "grupo" : "controle",
+  semTvMostrarParear: MODO_INICIAL !== "grupo",
+  cred: credInicial,
+  codigoUrl: MODO_INICIAL === "controle" ? CODIGO_URL : "",
+  substituirConfirmado: MODO_INICIAL === "grupo",
+  codigoForm: (MODO_INICIAL === "controle" && CODIGO_URL) ? fmtCod(CODIGO_URL) : "",
+  nomeForm: credInicial?.nomeCel || nomePadraoCel(),
+  erroParear: "",
+  pareando: false,
+  wsUrl: "",
+  bilhete: "",
+  vapidPublica: "",
+  wsStatus: "idle",
+  tentativa: 0,
+  snap: null,
+  textoLocal: "",
+  posLocal: 0,
+  posBaseEm: 0,
+  chamado: null,
+  salaUrl: "",
+  salaSalaId: "",
+  pedindoSala: false,
+  pushEstado: "idle",
+  avisoErro: "",
+
+  grupo: {
+    codForm: MODO_INICIAL === "grupo" && CODIGO_URL
+      ? fmtCod(CODIGO_URL)
+      : (sessaoGrupoSalva?.codigo ? fmtCod(sessaoGrupoSalva.codigo) : ""),
+    nomeForm: credInicial?.nomeCel || sessaoGrupoSalva?.nome || nomePadraoCel(),
+    conectando: false,
+    erro: "",
+    aviso: "",
+    wsStatus: "idle", // idle | connecting | online | offline | substituido | encerrada
+    tentativa: 0,
+    wsUrl: sessaoGrupoSalva?.ws || "",
+    bilhete: sessaoGrupoSalva?.bilhete || "",
+    codigo: sessaoGrupoSalva?.codigo || "",
+    grupoId: sessaoGrupoSalva?.id || "",
+    pessoaId: sessaoGrupoSalva?.pessoaId || "",
+    snap: null,
+    abrindoTv: false,
+    sugestaoTxt: "",
+  },
+
+  resenha: {
+    imdbAtivo: "",
+    tituloAtivo: "",
+    posterAtivo: "",
+    midia: "movie",
+    rascunhos: {}, // [imdb]: { nota10, amei, tags, texto, spoiler, visivel, salvando, salvo, erro }
+    mostrarLb: false,
+    copiaMsg: "",
+    carregadoImdb: "",
+  },
+
+  lb: {
+    resumoCarregado: false,
+    cofreLigado: 0,
+    totalTitulos: 0,
+    pendentes: null,
+    versaoLeitura: 0,
+    msgImport: "",
+    erroImport: false,
+    ligarCofre: false,
+    importando: false,
+    baixando: false,
+    msgExport: "",
+    linkImdb: "",
+    linkUrl: "",
+    salvandoLink: false,
+    msgLink: "",
+    erroLink: false,
+  },
+};
+
+let ws = null;
+let gWs = null;
+let reconTimer = 0;
+let gReconTimer = 0;
+let pollPendenteTimer = 0;
+let textoTimer = 0;
+let resenhaEspelhoTimer = 0;
+let swReg = null;
+
+function limparTimers() {
+  clearTimeout(reconTimer); reconTimer = 0;
+  clearTimeout(pollPendenteTimer); pollPendenteTimer = 0;
+  clearTimeout(textoTimer); textoTimer = 0;
+  clearTimeout(resenhaEspelhoTimer); resenhaEspelhoTimer = 0;
+}
+
+function fecharWs() {
+  if (ws) {
+    try { ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null; ws.close(); } catch {}
+    ws = null;
+  }
+}
+
+function fecharGrupoWs() {
+  clearTimeout(gReconTimer); gReconTimer = 0;
+  if (gWs) {
+    try { gWs.onopen = gWs.onmessage = gWs.onclose = gWs.onerror = null; gWs.close(); } catch {}
+    gWs = null;
+  }
+}
+
+function enviarWs(obj) {
+  if (ws && ws.readyState === 1) { ws.send(JSON.stringify(obj)); return true; }
+  return false;
+}
+
+function enviarGrupoWs(obj) {
+  if (gWs && gWs.readyState === 1) { gWs.send(JSON.stringify(obj)); return true; }
+  return false;
+}
+
+async function postApi(caminho, corpo) {
+  const base = API_BASE || location.origin;
+  const r = await fetch(base + caminho, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(corpo),
+  });
+  const ct = (r.headers.get("content-type") || "").toLowerCase();
+  if (ct.includes("text/csv")) {
+    return { ok: r.ok, status: r.status, csv: await r.text(), dados: null };
+  }
+  let dados = null;
+  try { dados = await r.json(); } catch {}
+  return { ok: r.ok, status: r.status, dados, csv: "" };
+}
+
+function erroApi(res, padrao) {
+  if (res.status === 429) return T.muitasTentativas;
+  if (res.status === 404 || res.status === 400) return T.codExpirado;
+  if (res.status === 403) return T.revogado;
+  return padrao;
+}
+
+// ---- Pareamento & Sessao Companion (Onda 3) ---------------------------------
+async function resgatarCodigo() {
+  const d = st.codigoForm.replace(/\\D/g, "");
+  if (d.length !== 6) {
+    st.erroParear = T.codInvalido;
+    render();
+    return;
+  }
+  st.pareando = true;
+  st.erroParear = "";
+  render();
+  try {
+    const nomeCel = (st.nomeForm || "").trim() || nomePadraoCel();
+    const res = await postApi("/v1/companion/parear/resgatar", { codigo: d, nomeCel });
+    if (!res.ok || !res.dados || !res.dados.tvId || !res.dados.celId || !res.dados.celSegredo) {
+      st.erroParear = erroApi(res, T.erroServidor);
+      st.pareando = false;
+      render();
+      return;
+    }
+    const d0 = res.dados;
+    st.cred = { tvId: d0.tvId, celId: d0.celId, celSegredo: d0.celSegredo, nomeTv: d0.nomeTv || T.tvPadrao, nomeCel };
+    salvarCredencial(st.cred);
+    st.codigoUrl = "";
+    st.substituirConfirmado = false;
+    st.wsUrl = d0.ws || "";
+    st.bilhete = d0.bilhete || "";
+    st.vapidPublica = d0.vapidPublica || "";
+    st.snap = { t: "estado", status: d0.estado || "pendente", tvId: d0.tvId, nomeTv: d0.nomeTv || T.tvPadrao, celId: d0.celId, geracao: 1 };
+    st.pareando = false;
+    conectarWs();
+    agendarPollPendente();
+  } catch {
+    st.erroParear = T.erroServidor;
+    st.pareando = false;
+    render();
+  }
+}
+
+async function renovarSessao() {
+  if (!st.cred) return false;
+  try {
+    const res = await postApi("/v1/companion/celular/sessao", {
+      tvId: st.cred.tvId,
+      celId: st.cred.celId,
+      celSegredo: st.cred.celSegredo,
+    });
+    if (res.status === 403 || res.status === 404) {
+      desconectarLocal(T.revogado);
+      return false;
+    }
+    if (!res.ok || !res.dados || !res.dados.bilhete) {
+      st.wsStatus = "offline";
+      render();
+      return false;
+    }
+    const d = res.dados;
+    st.cred.nomeTv = d.nomeTv || st.cred.nomeTv;
+    salvarCredencial(st.cred);
+    st.wsUrl = d.ws || st.wsUrl;
+    st.bilhete = d.bilhete;
+    st.vapidPublica = d.vapidPublica || st.vapidPublica;
+    const virouAtivo = st.snap && st.snap.status === "pendente" && d.estado === "ativo";
+    if (!st.snap || virouAtivo) {
+      st.snap = { t: "estado", status: d.estado || "pendente", tvId: d.tvId, nomeTv: st.cred.nomeTv, celId: d.celId, geracao: 1 };
+    }
+    if (virouAtivo) conectarWs();
+    return true;
+  } catch {
+    st.wsStatus = "offline";
+    render();
+    return false;
+  }
+}
+
+function wsDestino() {
+  if (st.wsUrl) {
+    const sep = st.wsUrl.includes("?") ? "&" : "?";
+    return st.wsUrl + sep + "b=" + encodeURIComponent(st.bilhete);
+  }
+  const proto = location.protocol === "https:" ? "wss://" : "ws://";
+  return proto + location.host + "/tv/ws?b=" + encodeURIComponent(st.bilhete);
+}
+
+function agendarPollPendente() {
+  clearTimeout(pollPendenteTimer);
+  if (!st.cred || !st.snap || st.snap.status !== "pendente") return;
+  pollPendenteTimer = setTimeout(async () => {
+    if (!st.cred || !st.snap || st.snap.status !== "pendente") return;
+    if (document.visibilityState === "visible") await renovarSessao();
+    agendarPollPendente();
+  }, 4000);
+}
+
+function agendarReconexao() {
+  clearTimeout(reconTimer);
+  if (!st.cred || st.wsStatus === "substituido") return;
+  st.tentativa += 1;
+  const base = Math.min(30000, 1000 * (2 ** Math.min(st.tentativa - 1, 5)));
+  const jitter = base * (0.75 + Math.random() * 0.5);
+  reconTimer = setTimeout(async () => {
+    const ok = await renovarSessao();
+    if (ok) conectarWs();
+    else if (st.cred) agendarReconexao();
+  }, Math.round(jitter));
+}
+
+function conectarWs() {
+  if (!st.cred || !st.bilhete) return;
+  clearTimeout(reconTimer);
+  fecharWs();
+  st.wsStatus = "connecting";
+  render();
+  try {
+    ws = new WebSocket(wsDestino());
+  } catch {
+    st.wsStatus = "offline";
+    render();
+    agendarReconexao();
+    return;
+  }
+  ws.onopen = () => {
+    st.tentativa = 0;
+    st.wsStatus = "online";
+    enviarWs({ t: "visivel", v: document.visibilityState === "visible" ? 1 : 0 });
+    render();
+  };
+  ws.onmessage = (ev) => {
+    let m;
+    try { m = JSON.parse(ev.data); } catch { return; }
+    tratarMensagemWs(m);
+  };
+  ws.onclose = (ev) => {
+    ws = null;
+    if (!st.cred) return;
+    if (ev.code === 4403) {
+      const msg = st.snap && st.snap.status === "pendente" ? T.recusadoTv : T.revogado;
+      desconectarLocal(msg);
+      return;
+    }
+    if (ev.code === 4001) {
+      st.wsStatus = "substituido";
+      render();
+      return;
+    }
+    st.wsStatus = "offline";
+    render();
+    agendarReconexao();
+  };
+}
+
+function tratarMensagemWs(m) {
+  if (!m || typeof m.t !== "string") return;
+  if (m.t === "parear_aceito") {
+    renovarSessao().catch(() => {});
+    return;
+  }
+  if (m.t === "estado") {
+    const prev = st.snap;
+    const prevTela = prev ? (prev.tela || (prev.estado && prev.estado.tela)) : "";
+    const nextTela = m.tela || (m.estado && m.estado.tela) || "";
+    const prevGer = prev ? prev.geracao : 0;
+    const prevStatus = prev ? prev.status : "";
+    const prevFoco = prev && prev.focoTeclado ? prev.focoTeclado.celId : "";
+    const nextFoco = m.focoTeclado ? m.focoTeclado.celId : "";
+
+    st.snap = m;
+    if (m.status !== "pendente") {
+      clearTimeout(pollPendenteTimer);
+      pollPendenteTimer = 0;
+    } else {
+      agendarPollPendente();
+    }
+    if (m.nomeTv && st.cred) {
+      st.cred.nomeTv = m.nomeTv;
+      salvarCredencial(st.cred);
+    }
+    if (m.status === "ativo" && m.estado) {
+      const e = m.estado;
+      st.posLocal = Number(e.pos) || 0;
+      st.posBaseEm = Date.now();
+      if (e.salaId && st.salaSalaId && e.salaId !== st.salaSalaId) {
+        st.salaUrl = ""; st.salaSalaId = ""; st.pedindoSala = false;
+      }
+      if (prevGer !== m.geracao || prevTela !== nextTela || document.activeElement?.id !== "query") {
+        st.textoLocal = e.consulta || "";
+      }
+      if (e.grupoCod && !st.grupo.codForm && st.grupo.wsStatus === "idle") {
+        st.grupo.codForm = fmtCod(e.grupoCod);
+      }
+      const imdbTv = e.resenhaImdb || e.imdb || "";
+      if (imdbTv && imdbTv !== st.resenha.imdbAtivo && document.activeElement?.id !== "revText") {
+        st.resenha.imdbAtivo = imdbTv;
+        st.resenha.tituloAtivo = e.titulo || imdbTv;
+        st.resenha.posterAtivo = e.poster || "";
+        if (st.tab === "resenha" && st.resenha.carregadoImdb !== imdbTv) {
+          carregarResenhaServidor(imdbTv);
+        }
+      }
+      if (e.resenhaLinkLb && imdbTv && document.activeElement?.id !== "lbUrl") {
+        st.lb.linkImdb = imdbTv;
+        st.lb.linkUrl = e.resenhaLinkLb;
+      }
+      if (Number.isInteger(e.diarioTotal) && e.diarioTotal > 0) {
+        st.lb.totalTitulos = e.diarioTotal;
+      }
+      if (!swReg && st.vapidPublica) detectarPush();
+    } else {
+      st.textoLocal = "";
+      if (m.status === "restrito" || m.status === "pausado_perfil") {
+        st.lb.versaoLeitura += 1;
+        st.lb.pendentes = null;
+        st.lb.msgImport = "";
+      }
+    }
+
+    const inp = $("query");
+    if (
+      inp &&
+      document.activeElement === inp &&
+      st.tab === "controle" &&
+      m.status === "ativo" &&
+      nextTela === "busca" &&
+      prevStatus === "ativo" &&
+      prevTela === "busca" &&
+      prevGer === m.geracao &&
+      prevFoco === nextFoco
+    ) {
+      atualizarCabecalho();
+      return;
+    }
+    if (document.activeElement?.id === "revText" && st.tab === "resenha" && m.status === "ativo") {
+      atualizarCabecalho();
+      return;
+    }
+    render();
+    return;
+  }
+  if (m.t === "chamado") {
+    st.chamado = m;
+    if (m.motivo === "chamar_resenha") st.tab = "resenha";
+    else if (m.motivo === "chamar_diario") st.tab = "letterboxd";
+    else if (m.motivo === "convite_grupo") st.tab = "grupo";
+    render();
+    if (m.motivo === "chamar_busca") $("query")?.focus();
+    return;
+  }
+  if (m.t === "entrar_sala" && typeof m.url === "string" && m.url.startsWith("/j/")) {
+    st.salaUrl = m.url;
+    st.salaSalaId = m.salaId || "";
+    const deviaAbrir = st.pedindoSala;
+    st.pedindoSala = false;
+    if (deviaAbrir) { location.href = m.url; return; }
+    render();
+    return;
+  }
+  if (m.t === "recusado") {
+    if (m.motivo === "revogado" || m.motivo === "recusado_tv") {
+      desconectarLocal(m.motivo === "recusado_tv" ? T.recusadoTv : T.revogado);
+    }
+  }
+}
+
+function desconectarLocal(motivo = "") {
+  limparTimers();
+  fecharWs();
+  limparCredencial();
+  st.cred = null;
+  st.wsUrl = "";
+  st.bilhete = "";
+  st.snap = null;
+  st.textoLocal = "";
+  st.chamado = null;
+  st.salaUrl = "";
+  st.salaSalaId = "";
+  st.pedindoSala = false;
+  st.wsStatus = "idle";
+  st.erroParear = motivo || "";
+  st.lb.pendentes = null;
+  st.lb.resumoCarregado = false;
+  render();
+}
+
+// ---- Grupo (Votar em grupo via /v1/grupo/celular/entrar + /grupo/ws) --------
+async function entrarGrupo(codigoRaw) {
+  const codigo = String(codigoRaw || st.grupo.codForm || "").replace(/\\D/g, "").slice(0, 6);
+  if (codigo.length !== 6) {
+    st.grupo.erro = T.grupoCodInvalido;
+    render();
+    return;
+  }
+  const nome = (st.grupo.nomeForm || st.cred?.nomeCel || "").trim().slice(0, 32) || nomePadraoCel();
+  st.grupo.conectando = true;
+  st.grupo.erro = "";
+  st.grupo.aviso = "";
+  render();
+  try {
+    const corpo = { codigo, nome };
+    if (st.cred) {
+      corpo.tvId = st.cred.tvId;
+      corpo.celId = st.cred.celId;
+      corpo.celSegredo = st.cred.celSegredo;
+    }
+    const res = await postApi("/v1/grupo/celular/entrar", corpo);
+    if (!res.ok || !res.dados || !res.dados.bilhete) {
+      st.grupo.erro = res.status === 429 ? T.muitasTentativas : (res.status === 404 || res.status === 400 ? T.grupoNaoEncontrado : T.grupoErroEntrar);
+      st.grupo.conectando = false;
+      render();
+      return;
+    }
+    const d = res.dados;
+    st.grupo.conectando = false;
+    st.grupo.grupoId = d.id || "";
+    st.grupo.codigo = d.codigo || codigo;
+    st.grupo.codForm = fmtCod(st.grupo.codigo);
+    st.grupo.pessoaId = d.pessoaId || "";
+    st.grupo.nomeForm = d.nome || nome;
+    st.grupo.bilhete = d.bilhete;
+    st.grupo.wsUrl = d.ws || "";
+    st.grupo.snap = null;
+    salvarGrupoSessao({
+      id: st.grupo.grupoId,
+      codigo: st.grupo.codigo,
+      pessoaId: st.grupo.pessoaId,
+      nome: st.grupo.nomeForm,
+      bilhete: st.grupo.bilhete,
+      ws: st.grupo.wsUrl,
+    });
+    conectarGrupoWs();
+  } catch {
+    st.grupo.conectando = false;
+    st.grupo.erro = T.grupoErroEntrar;
+    render();
+  }
+}
+
+function wsDestinoGrupo() {
+  const b = encodeURIComponent(st.grupo.bilhete);
+  if (st.grupo.wsUrl) {
+    const sep = st.grupo.wsUrl.includes("?") ? "&" : "?";
+    return st.grupo.wsUrl + sep + "b=" + b;
+  }
+  const proto = location.protocol === "https:" ? "wss://" : "ws://";
+  return proto + location.host + "/grupo/ws?b=" + b;
+}
+
+function conectarGrupoWs() {
+  if (!st.grupo.bilhete) return;
+  fecharGrupoWs();
+  st.grupo.wsStatus = "connecting";
+  render();
+  try {
+    gWs = new WebSocket(wsDestinoGrupo());
+  } catch {
+    st.grupo.wsStatus = "offline";
+    render();
+    return;
+  }
+  gWs.onopen = () => {
+    st.grupo.tentativa = 0;
+    st.grupo.wsStatus = "online";
+    render();
+  };
+  gWs.onmessage = (ev) => {
+    let m;
+    try { m = JSON.parse(ev.data); } catch { return; }
+    if (!m || typeof m.t !== "string") return;
+    if (m.t === "grupo") {
+      st.grupo.snap = m;
+      st.grupo.abrindoTv = false;
+      render();
+      return;
+    }
+    if (m.t === "recusado") {
+      if (m.motivo === "super_voto_usado") st.grupo.aviso = T.grupoSuperRecusado;
+      else if (m.motivo === "pilha_vazia") st.grupo.aviso = T.grupoPilhaVazia;
+      else if (m.motivo === "encerrada") { st.grupo.wsStatus = "encerrada"; st.grupo.aviso = T.grupoEncerrado; }
+      render();
+      return;
+    }
+    if (m.t === "grupo_fim") {
+      st.grupo.wsStatus = "encerrada";
+      st.grupo.aviso = T.grupoEncerrado;
+      salvarGrupoSessao(null);
+      render();
+      return;
+    }
+    if (m.t === "grupo_sala") {
+      st.grupo.abrindoTv = false;
+      render();
+    }
+  };
+  gWs.onclose = (ev) => {
+    gWs = null;
+    if (!st.grupo.bilhete) return;
+    if (ev.code === 4401 || ev.code === 4403 || ev.code === 4404 || ev.code === 4410) {
+      sairGrupoLocal(ev.code === 4410 ? T.grupoEncerrado : T.grupoNaoEncontrado);
+      return;
+    }
+    if (ev.code === 4001) {
+      st.grupo.wsStatus = "substituido";
+      render();
+      return;
+    }
+    st.grupo.wsStatus = "offline";
+    render();
+    if (st.grupo.tentativa < 5) {
+      st.grupo.tentativa += 1;
+      gReconTimer = setTimeout(() => conectarGrupoWs(), Math.min(15000, 1000 * (2 ** st.grupo.tentativa)));
+    }
+  };
+}
+
+function sairGrupoLocal(erroMsg = "") {
+  fecharGrupoWs();
+  salvarGrupoSessao(null);
+  st.grupo.bilhete = "";
+  st.grupo.wsUrl = "";
+  st.grupo.grupoId = "";
+  st.grupo.snap = null;
+  st.grupo.wsStatus = "idle";
+  st.grupo.erro = erroMsg || "";
+  st.grupo.aviso = "";
+  st.grupo.abrindoTv = false;
+  render();
+}
+
+// ---- Resenha & Letterboxd API -----------------------------------------------
+function titulosDisponiveisResenha() {
+  const lista = [];
+  const vistos = new Set();
+  const add = (imdb, titulo, poster) => {
+    if (!imdb || !/^tt\\d{1,12}$/.test(imdb) || vistos.has(imdb)) return;
+    vistos.add(imdb);
+    lista.push({ imdb, titulo: titulo || imdb, poster: poster || "" });
+  };
+  const e = st.snap?.estado;
+  if (e) {
+    add(e.resenhaImdb || e.imdb, e.titulo || e.grupoVencedor || e.resenhaImdb || e.imdb, e.poster);
+    if (e.imdb && e.imdb !== e.resenhaImdb) add(e.imdb, e.titulo || e.imdb, e.poster);
+    if (Array.isArray(e.populares)) {
+      for (const p of e.populares) add(p.imdb, p.titulo, p.poster);
+    }
+  }
+  if (st.grupo?.snap?.vencedor?.imdb) {
+    add(st.grupo.snap.vencedor.imdb, st.grupo.snap.vencedor.titulo, st.grupo.snap.vencedor.poster);
+  }
+  if (st.resenha.imdbAtivo && !vistos.has(st.resenha.imdbAtivo)) {
+    add(st.resenha.imdbAtivo, st.resenha.tituloAtivo, st.resenha.posterAtivo);
+  }
+  return lista;
+}
+
+function rascunhoAtual(imdb) {
+  const id = imdb || st.resenha.imdbAtivo || "";
+  if (!st.resenha.rascunhos[id]) {
+    st.resenha.rascunhos[id] = { nota10: 8, amei: 0, tags: 0, texto: "", spoiler: 0, visivel: 1, salvando: false, salvo: false, erro: "" };
+  }
+  return st.resenha.rascunhos[id];
+}
+
+async function carregarResenhaServidor(imdb) {
+  if (!st.cred || !imdb || !/^tt\\d{1,12}$/.test(imdb)) return;
+  st.resenha.carregadoImdb = imdb;
+  try {
+    const res = await postApi("/v1/companion/celular/resenha/obter", {
+      tvId: st.cred.tvId,
+      celId: st.cred.celId,
+      celSegredo: st.cred.celSegredo,
+      perfil: st.snap?.perfil || 1,
+      imdb,
+      midia: st.resenha.midia,
+    });
+    if (res.ok && res.dados) {
+      const r = res.dados.resenha;
+      if (r) {
+        const d = rascunhoAtual(imdb);
+        d.nota10 = Number.isInteger(r.nota10) ? r.nota10 : d.nota10;
+        d.amei = r.amei ? 1 : 0;
+        d.tags = Number.isInteger(r.tags) ? (r.tags & 4095) : d.tags;
+        d.texto = typeof r.texto === "string" ? r.texto : d.texto;
+        d.spoiler = r.spoiler ? 1 : 0;
+        d.visivel = r.visivel === 0 ? 0 : 1;
+        d.salvo = true;
+      }
+      if (res.dados.linkLb) {
+        st.lb.linkImdb = imdb;
+        st.lb.linkUrl = res.dados.linkLb;
+      }
+      render();
+    }
+  } catch {}
+}
+
+function notificarResenhaTv(imdb, d, linkLb = "") {
+  if (!st.snap || st.snap.status !== "ativo") return;
+  const msg = {
+    t: "cmd",
+    geracao: st.snap.geracao,
+    op: "resenha_atualizada",
+    imdb,
+    nota10: d.nota10,
+    spoiler: d.spoiler ? 1 : 0,
+    visivel: d.visivel ? 1 : 0,
+    amei: d.amei ? 1 : 0,
+  };
+  if (linkLb) msg.linkLb = linkLb;
+  enviarWs(msg);
+}
+
+async function salvarResenha() {
+  const imdb = st.resenha.imdbAtivo;
+  if (!st.cred || !imdb) return;
+  const d = rascunhoAtual(imdb);
+  if (popcount12(d.tags) > 3) return;
+  d.salvando = true;
+  d.erro = "";
+  render();
+  try {
+    const res = await postApi("/v1/companion/celular/resenha", {
+      tvId: st.cred.tvId,
+      celId: st.cred.celId,
+      celSegredo: st.cred.celSegredo,
+      perfil: st.snap?.perfil || 1,
+      imdb,
+      midia: st.resenha.midia,
+      nota10: d.nota10,
+      amei: d.amei ? 1 : 0,
+      tags: d.tags & 4095,
+      texto: d.texto.slice(0, 500),
+      spoiler: d.spoiler ? 1 : 0,
+      visivel: d.visivel ? 1 : 0,
+    });
+    d.salvando = false;
+    if (!res.ok) {
+      d.erro = T.resenhaErro;
+      render();
+      return;
+    }
+    d.salvo = true;
+    notificarResenhaTv(imdb, d);
+    render();
+  } catch {
+    d.salvando = false;
+    d.erro = T.resenhaErro;
+    render();
+  }
+}
+
+async function carregarResumoDiario() {
+  if (!st.cred || st.lb.resumoCarregado) return;
+  try {
+    const res = await postApi("/v1/companion/celular/diario/resumo", {
+      tvId: st.cred.tvId,
+      celId: st.cred.celId,
+      celSegredo: st.cred.celSegredo,
+      perfil: st.snap?.perfil || 1,
+    });
+    if (res.ok && res.dados) {
+      st.lb.resumoCarregado = true;
+      st.lb.cofreLigado = res.dados.cofreLigado ? 1 : 0;
+      st.lb.totalTitulos = Number(res.dados.totalTitulos) || 0;
+      render();
+    }
+  } catch {}
+}
+
+async function lerArquivosLb(fileList) {
+  const ver = ++st.lb.versaoLeitura;
+  st.lb.pendentes = null;
+  st.lb.erroImport = false;
+  st.lb.msgImport = T.lbLendo;
+  render();
+  try {
+    const partes = {};
+    const coletar = (caminho, txt) => {
+      const segs = String(caminho || "").split("/");
+      if (segs.includes("__MACOSX")) return;
+      const nome = (segs.pop() || "").toLowerCase();
+      if (nome === "diary.csv" || nome === "ratings.csv" || nome === "reviews.csv") {
+        partes[nome.slice(0, -4)] = txt;
+      }
+    };
+    for (const f of fileList) {
+      if (/\\.zip$/i.test(f.name)) {
+        const csvs = await lerZipLocal(await f.arrayBuffer());
+        for (const [n, t] of Object.entries(csvs)) coletar(n, t);
+      } else {
+        coletar(f.name, await f.text());
+      }
+    }
+    if (ver !== st.lb.versaoLeitura) return;
+    const linhas = linhasDoExport(partes);
+    if (!linhas.length) {
+      st.lb.pendentes = null;
+      st.lb.erroImport = true;
+      st.lb.msgImport = T.lbNenhumReg;
+    } else {
+      st.lb.pendentes = linhas;
+      st.lb.erroImport = false;
+      st.lb.msgImport = fmt(T.lbPrevia, { n: linhas.length });
+    }
+  } catch (err) {
+    if (ver !== st.lb.versaoLeitura) return;
+    st.lb.pendentes = null;
+    st.lb.erroImport = true;
+    st.lb.msgImport = err && err.codigo === "sem_suporte" ? T.lbZipSemSuporte : T.lbErroLer;
+  }
+  render();
+}
+
+async function confirmarImportacaoLb() {
+  if (!st.cred || !st.lb.pendentes || !st.lb.pendentes.length) return;
+  if (!st.lb.cofreLigado && !st.lb.ligarCofre) {
+    st.lb.erroImport = true;
+    st.lb.msgImport = T.lbCofreObrigatorio;
+    render();
+    return;
+  }
+  st.lb.importando = true;
+  st.lb.erroImport = false;
+  st.lb.msgImport = T.lbImportando;
+  render();
+  try {
+    const todas = st.lb.pendentes;
+    let casadas = 0, pendentes = 0, totalTitulos = st.lb.totalTitulos;
+    for (let i = 0; i < todas.length; i += 400) {
+      const lote = todas.slice(i, i + 400);
+      const res = await postApi("/v1/companion/celular/letterboxd/importar", {
+        tvId: st.cred.tvId,
+        celId: st.cred.celId,
+        celSegredo: st.cred.celSegredo,
+        perfil: st.snap?.perfil || 1,
+        linhas: lote,
+        ligarCofre: (i === 0 && st.lb.ligarCofre) ? 1 : 0,
+      });
+      if (!res.ok || !res.dados) {
+        st.lb.importando = false;
+        st.lb.erroImport = true;
+        st.lb.msgImport = T.lbImportErro;
+        render();
+        return;
+      }
+      casadas += Number(res.dados.casadas) || 0;
+      pendentes += Number(res.dados.pendentes) || 0;
+      if (Number.isFinite(res.dados.totalTitulos)) totalTitulos = res.dados.totalTitulos;
+      if (st.lb.ligarCofre) st.lb.cofreLigado = 1;
+    }
+    st.lb.importando = false;
+    st.lb.pendentes = null;
+    st.lb.totalTitulos = totalTitulos;
+    st.lb.erroImport = false;
+    st.lb.msgImport = fmt(T.lbImportOk, { c: casadas, p: pendentes });
+    if (st.snap && st.snap.status === "ativo") {
+      enviarWs({ t: "cmd", geracao: st.snap.geracao, op: "diario_atualizado", total: totalTitulos, casadas, pendentes });
+    }
+  } catch {
+    st.lb.importando = false;
+    st.lb.erroImport = true;
+    st.lb.msgImport = T.lbImportErro;
+  }
+  render();
+}
+
+async function baixarCsvLb() {
+  if (!st.cred) return;
+  st.lb.baixando = true;
+  st.lb.msgExport = T.lbBaixandoCsv;
+  render();
+  try {
+    const res = await postApi("/v1/companion/celular/letterboxd/exportar", {
+      tvId: st.cred.tvId,
+      celId: st.cred.celId,
+      celSegredo: st.cred.celSegredo,
+      perfil: st.snap?.perfil || 1,
+    });
+    const csv = res.csv || (res.dados && res.dados.csv) || "";
+    if (!res.ok || !csv) {
+      st.lb.baixando = false;
+      st.lb.msgExport = T.lbCsvErro;
+      render();
+      return;
+    }
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const u = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = u;
+    a.download = "nuvio-letterboxd.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 1000);
+    st.lb.baixando = false;
+    st.lb.msgExport = T.lbCsvPronto;
+  } catch {
+    st.lb.baixando = false;
+    st.lb.msgExport = T.lbCsvErro;
+  }
+  render();
+}
+
+async function salvarLinkLb() {
+  const url = st.lb.linkUrl.trim();
+  const imdb = st.lb.linkImdb || st.resenha.imdbAtivo || st.snap?.estado?.imdb || "";
+  if (!st.cred || !linkReviewOk(url) || !imdb) return;
+  st.lb.salvandoLink = true;
+  st.lb.erroLink = false;
+  st.lb.msgLink = "";
+  render();
+  try {
+    const res = await postApi("/v1/companion/celular/letterboxd/link", {
+      tvId: st.cred.tvId,
+      celId: st.cred.celId,
+      celSegredo: st.cred.celSegredo,
+      perfil: st.snap?.perfil || 1,
+      chave: imdb,
+      imdb,
+      url,
+    });
+    st.lb.salvandoLink = false;
+    if (!res.ok) {
+      st.lb.erroLink = true;
+      st.lb.msgLink = T.lbLinkErro;
+      render();
+      return;
+    }
+    st.lb.erroLink = false;
+    st.lb.msgLink = T.lbLinkSalvo;
+    notificarResenhaTv(imdb, rascunhoAtual(imdb), url);
+  } catch {
+    st.lb.salvandoLink = false;
+    st.lb.erroLink = true;
+    st.lb.msgLink = T.lbLinkErro;
+  }
+  render();
+}
+
+// ---- Web Push ---------------------------------------------------------------
+function urlB64ParaBytes(b64u) {
+  const p = b64u.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(p + "===".slice((p.length + 3) % 4));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function bytesParaB64u(buf) {
+  const bytes = new Uint8Array(buf);
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+}
+function pushSuportado() {
+  return "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;
+}
+
+async function detectarPush() {
+  if (!st.cred || !st.vapidPublica) return;
+  if (!pushSuportado()) {
+    if (/iPhone|iPad|iPod/i.test(navigator.userAgent || "") && navigator.standalone === false) {
+      st.pushEstado = "ios_hint";
+      render();
+    }
+    return;
+  }
+  try {
+    swReg = await navigator.serviceWorker.register("/c/sw.js", { scope: "/c" });
+    if (Notification.permission === "denied") {
+      st.pushEstado = "denied";
+      render();
+      return;
+    }
+    const sub = await swReg.pushManager.getSubscription();
+    if (sub) {
+      await enviarAssinaturaPush(sub);
+      st.pushEstado = "ok";
+      render();
+    }
+  } catch {}
+}
+
+async function enviarAssinaturaPush(sub) {
+  if (!st.cred || !sub) return false;
+  const kP256 = sub.getKey("p256dh");
+  const kAuth = sub.getKey("auth");
+  if (!kP256 || !kAuth) return false;
+  const res = await postApi("/v1/companion/push/assinar", {
+    tvId: st.cred.tvId,
+    celId: st.cred.celId,
+    celSegredo: st.cred.celSegredo,
+    endpoint: sub.endpoint,
+    p256dh: bytesParaB64u(kP256),
+    auth: bytesParaB64u(kAuth),
+  });
+  return res.ok;
+}
+
+async function ativarAvisos() {
+  if (!st.cred || !st.vapidPublica) return;
+  if (!pushSuportado()) {
+    st.pushEstado = "ios_hint";
+    render();
+    return;
+  }
+  st.pushEstado = "busy";
+  st.avisoErro = "";
+  render();
+  try {
+    const reg = swReg || (await navigator.serviceWorker.register("/c/sw.js", { scope: "/c" }));
+    swReg = reg;
+    await navigator.serviceWorker.ready;
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") {
+      st.pushEstado = perm === "denied" ? "denied" : "idle";
+      render();
+      return;
+    }
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlB64ParaBytes(st.vapidPublica),
+      });
+    }
+    const ok = await enviarAssinaturaPush(sub);
+    st.pushEstado = ok ? "ok" : "erro";
+  } catch {
+    st.pushEstado = "erro";
+  }
+  render();
+}
+
+// ---- Renderizacao -----------------------------------------------------------
+function statusCabecalho() {
+  const s = st.snap;
+  if (!st.cred) {
+    if (st.grupo.wsStatus === "online") return { cls: "", txt: T.statusConectado };
+    if (st.grupo.wsStatus === "connecting") return { cls: "warn", txt: T.statusReconectando };
+    return { cls: "off", txt: "" };
+  }
+  if (st.wsStatus === "substituido") return { cls: "warn", txt: T.statusOutraAba };
+  if (st.wsStatus === "offline" || st.wsStatus === "connecting") return { cls: "warn", txt: st.wsStatus === "connecting" ? T.statusReconectando : T.statusOffline };
+  if (s && s.status === "pendente") return { cls: "warn", txt: T.statusPendente };
+  if (s && (s.status === "restrito" || s.status === "pausado_perfil")) return { cls: "off", txt: T.statusPausado };
+  if (s && s.tvOnline === 0) return { cls: "off", txt: T.tvDesconectadaTitulo };
+  return { cls: "", txt: T.statusConectado };
+}
+
+function atualizarCabecalho() {
+  const el = $("connLine");
+  if (!el) return;
+  const info = statusCabecalho();
+  el.innerHTML = '<i class="dot ' + info.cls + '"></i>' + esc(info.txt);
+}
+
+function renderAbas(desabilitadas) {
+  const abas = [
+    ["controle", T.abaControle],
+    ["grupo", T.abaGrupo],
+    ["resenha", T.abaResenha],
+    ["letterboxd", T.abaLetterboxd],
+  ];
+  return '<nav class="tabs" aria-label="' + esc(T.abasAria) + '">' +
+    abas.map(([k, rot]) =>
+      '<button type="button" class="tab-btn" data-act="tab-' + k + '" aria-pressed="' + (st.tab === k ? "true" : "false") + '" ' +
+      (desabilitadas ? "disabled" : "") + '>' + esc(rot) + '</button>'
+    ).join("") +
+    '</nav>';
+}
+
+function renderParear() {
+  return '<div class="stack">' +
+    '<span class="ey">Nuvio</span>' +
+    '<h2>' + esc(T.conectarTitulo) + '</h2>' +
+    '<p>' + esc(T.conectarSub) + '</p>' +
+    '</div>' +
+    '<form id="pairForm" class="stack" autocomplete="off">' +
+    '<label class="stack"><span class="ey">' + esc(T.codLabel) + '</span>' +
+    '<div class="field"><input id="codInput" class="code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" value="' + esc(st.codigoForm) + '"></div></label>' +
+    '<label class="stack"><span class="ey">' + esc(T.nomeLabel) + '</span>' +
+    '<div class="field">' + ic("phone") + '<input id="nomeInput" maxlength="40" placeholder="' + esc(T.celPadrao) + '" value="' + esc(st.nomeForm) + '"></div></label>' +
+    '<button id="pairBtn" class="primary" type="submit" ' + (st.pareando ? "disabled" : "") + '>' + esc(st.pareando ? T.confirmandoTitulo : T.conectarBtn) + '</button>' +
+    '</form>' +
+    '<p class="erro" role="alert">' + esc(st.erroParear) + '</p>' +
+    '<p class="mut">' + esc(T.conectarDica) + '</p>' +
+    '<div class="footer-actions">' +
+    '<button type="button" class="ghost" data-act="tab-grupo">' + ic("people") + ' ' + esc(T.ouIrGrupo) + '</button>' +
+    '</div>';
+}
+
+function renderTrocaCodigo() {
+  return '<div class="security">' + ic("tv") + '</div>' +
+    '<div class="stack">' +
+    '<h2>' + esc(T.substituirTitle) + '</h2>' +
+    '<p>' + esc(fmt(T.substituirSub, { n: st.cred.nomeTv || T.tvPadrao, c: st.codigoUrl })) + '</p>' +
+    '</div>' +
+    '<div class="stack">' +
+    '<button class="primary" type="button" data-act="usar-novo-codigo">' + esc(T.usarNovoCodigo) + '</button>' +
+    '<button class="ghost" type="button" data-act="manter-tv">' + esc(T.voltarTvAtual) + '</button>' +
+    '</div>';
+}
+
+function renderGuarda(icone, titulo, sub, extra = "") {
+  return '<div class="security">' + ic(icone) + '</div>' +
+    '<div class="stack"><h2>' + esc(titulo) + '</h2><p>' + esc(sub) + '</p></div>' + extra;
+}
+
+function renderHero(e) {
+  const hasPoster = posterOk(e.poster);
+  const bg = hasPoster
+    ? 'style="background-image:linear-gradient(0deg,#090b0dea 0%,#090b0d33 95%),url(&quot;' + esc(e.poster) + '&quot;)"'
+    : "";
+  return '<section class="hero" ' + bg + '>' +
+    '<span class="ey">' + esc(T.naTvAgora) + '</span>' +
+    '<h2>' + esc(e.titulo || st.cred?.nomeTv || T.tvPadrao) + '</h2>' +
+    (e.ep ? '<p>' + esc(e.ep) + '</p>' : '') +
+    '</section>';
+}
+
+function renderCardSala(e) {
+  const temSala = !!(e && e.salaId);
+  if (!temSala && !st.salaUrl) return "";
+  const membrosTxt = e && e.salaMax > 0 ? fmt(T.salaMembros, { a: e.salaMembros || 1, b: e.salaMax }) : "";
+  const btnTxt = st.pedindoSala ? T.abrindoSala : T.entrarSala;
+  return '<section class="room-card">' +
+    '<span class="ey">' + esc(T.assistirJuntos) + '</span>' +
+    '<h3>' + esc((e && e.titulo) || T.salaAberta) + '</h3>' +
+    '<p>' + esc(membrosTxt || T.salaSub) + '</p>' +
+    '<button class="primary" type="button" data-act="entrar-sala" ' + (st.pedindoSala ? "disabled" : "") + '>' + esc(btnTxt) + '</button>' +
+    '</section>';
+}
+
+function renderCardEspelhoGrupo(e) {
+  if (!e || !e.grupoCod) return "";
+  const deuMatch = e.grupoFase === "match" && e.grupoVencedor;
+  return '<section class="room-card">' +
+    '<span class="ey">' + esc(T.grupoEspelhoAtivo) + '</span>' +
+    '<h3>' + esc(e.grupoVencedor || fmtCod(e.grupoCod)) + '</h3>' +
+    '<p>' + esc(fmtCod(e.grupoCod)) + (e.grupoMembros ? ' · ' + e.grupoMembros + ' ' + esc(T.grupoParticipantes.toLowerCase()) : '') + '</p>' +
+    '<div class="row">' +
+    '<button type="button" class="' + (deuMatch ? "ghost" : "primary") + '" data-act="ir-grupo-espelho">' + esc(fmt(T.grupoEntrarDaTv, { c: fmtCod(e.grupoCod) })) + '</button>' +
+    (deuMatch ? '<button type="button" class="primary" data-act="g-abrir-tv-espelho">' + esc(T.grupoAbrirTv) + '</button>' : '') +
+    '</div>' +
+    '</section>';
+}
+
+function renderBusca(s, e) {
+  const foco = s.focoTeclado;
+  const bloqueado = !!(foco && foco.celId && foco.celId !== st.cred?.celId);
+  const nomeOutro = foco && foco.nome ? foco.nome : T.celPadrao;
+  const chips = (Array.isArray(e.recentes) && e.recentes.length ? e.recentes : ["Severance", "Fallout", "Matrix"]).slice(0, 6);
+  const pops = Array.isArray(e.populares) ? e.populares.slice(0, 3) : [];
+
+  return '<div class="stack"><span class="ey">' + esc(s.nomeTv || T.tvPadrao) + '</span><h2>' + esc(T.buscarTitulo) + '</h2></div>' +
+    '<label class="field">' + ic("search") +
+    '<input id="query" type="search" aria-label="' + esc(T.buscarPlaceholder) + '" autocomplete="off" placeholder="' + esc(T.buscarPlaceholder) + '" value="' + esc(st.textoLocal) + '" ' + (bloqueado ? "disabled" : "") + '>' +
+    '</label>' +
+    (bloqueado
+      ? '<div class="notice"><p>' + esc(fmt(T.outroDigitando, { n: nomeOutro })) + '</p><button type="button" data-act="assumir-foco">' + esc(T.assumirTeclado) + '</button></div>'
+      : '<p>' + esc(T.buscarDica) + '</p>') +
+    '<div class="stack"><h3>' + esc(T.buscasRapidas) + '</h3><div class="suggest">' +
+    chips.map((c) => '<button type="button" data-quick="' + esc(c) + '" ' + (bloqueado ? "disabled" : "") + '>' + esc(c) + '</button>').join("") +
+    '</div></div>' +
+    (pops.length
+      ? '<div class="stack"><span class="ey">' + esc(T.popularesNaTv) + '</span><div class="mini-posters">' +
+        pops.map((p) => {
+          const okImg = posterOk(p.poster);
+          const capa = okImg
+            ? '<span class="cover" style="background-image:url(&quot;' + esc(p.poster) + '&quot;)"></span>'
+            : '<span class="cover">' + esc(p.titulo) + '</span>';
+          return '<figure>' + capa + '<figcaption>' + esc(p.titulo) + '</figcaption></figure>';
+        }).join("") +
+        '</div></div>'
+      : '') +
+    renderCardEspelhoGrupo(e) +
+    renderCardSala(e);
+}
+
+function renderPlayer(e) {
+  const dur = Math.max(0, Number(e.dur) || 0);
+  const pos = Math.min(dur || Infinity, Math.max(0, Number(st.posLocal) || 0));
+  const pct = dur > 0 ? Math.min(100, Math.round((100 * pos) / dur)) : 0;
+  const legOpts = Array.isArray(e.legendas) && e.legendas.length ? e.legendas : [e.legenda || T.desligadas, T.desligadas].filter((v, i, a) => v && a.indexOf(v) === i);
+  const audOpts = Array.isArray(e.audios) && e.audios.length ? e.audios : [e.audio || T.original, T.original].filter((v, i, a) => v && a.indexOf(v) === i);
+
+  return renderHero(e) +
+    '<div><div class="progress"><i id="progBar" style="width:' + pct + '%"></i></div>' +
+    '<div class="row between time"><span id="progCur">' + fmtTempo(pos) + '</span><span>' + (dur > 0 ? fmtTempo(dur) : "--:--") + '</span></div></div>' +
+    '<div class="transport">' +
+    '<button type="button" data-cmd="seek_rel" data-delta="-10">' + esc(T.voltar10) + '</button>' +
+    '<button type="button" class="primary" data-cmd="' + (e.tocando ? "pausa" : "play") + '">' + ic(e.tocando ? "pause" : "play") + ' ' + esc(e.tocando ? T.pausar : T.continuar) + '</button>' +
+    '<button type="button" data-cmd="seek_rel" data-delta="10">' + esc(T.avancar10) + '</button>' +
+    '</div>' +
+    '<label class="line">' + esc(T.legendas) + '<select id="selLegenda">' +
+    legOpts.map((o) => '<option value="' + esc(o) + '" ' + (o === e.legenda ? "selected" : "") + '>' + esc(o) + '</option>').join("") +
+    '</select></label>' +
+    '<label class="line">' + esc(T.audio) + '<select id="selAudio">' +
+    audOpts.map((o) => '<option value="' + esc(o) + '" ' + (o === e.audio ? "selected" : "") + '>' + esc(o) + '</option>').join("") +
+    '</select></label>' +
+    renderCardSala(e);
+}
+
+function renderSerie(e) {
+  return renderHero(e) +
+    (e.trava ? '<div class="row"><b>' + ic("lock") + ' ' + esc(T.travaAtiva) + '</b></div>' : '') +
+    '<div class="row">' +
+    '<button type="button" class="primary" data-cmd="assistir">' + ic("play") + ' ' + esc(T.assistirNaTv) + '</button>' +
+    '<button type="button" data-cmd="salvar">' + esc(e.salvo ? T.salvo : T.salvar) + '</button>' +
+    '</div>' +
+    renderCardEspelhoGrupo(e) +
+    renderCardSala(e);
+}
+
+function renderHome(s, e) {
+  return '<div class="stack"><span class="ey">' + esc(s.nomeTv || T.tvPadrao) + '</span>' +
+    '<h2>' + esc(T.homeTitulo) + '</h2>' +
+    '<p>' + esc(T.homeSub) + '</p></div>' +
+    '<div class="row"><button type="button" class="primary" data-cmd="abrir_busca">' + ic("search") + ' ' + esc(T.abrirBusca) + '</button></div>' +
+    renderCardEspelhoGrupo(e) +
+    renderCardSala(e);
+}
+
+function renderGrupoModulo() {
+  const g = st.grupo;
+  const gs = g.snap;
+  const eTv = st.snap && st.snap.status === "ativo" ? st.snap.estado : null;
+
+  if (!gs || g.wsStatus === "idle" || g.wsStatus === "encerrada") {
+    const atalhoTv = eTv && eTv.grupoCod
+      ? '<div class="panel"><span class="ey">' + esc(T.grupoEspelhoAtivo) + '</span>' +
+        '<h3>' + esc(fmtCod(eTv.grupoCod)) + (eTv.grupoVencedor ? ' · ' + esc(eTv.grupoVencedor) : '') + '</h3>' +
+        '<button type="button" class="primary" data-act="grupo-entrar-tv">' + esc(fmt(T.grupoEntrarDaTv, { c: fmtCod(eTv.grupoCod) })) + '</button></div>'
+      : "";
+    return '<div class="stack"><span class="ey">' + esc(T.grupoEyebrow) + '</span>' +
+      '<h2>' + esc(T.grupoEntrarTitulo) + '</h2>' +
+      '<p>' + esc(T.grupoEntrarSub) + '</p></div>' +
+      atalhoTv +
+      '<form id="grupoForm" class="stack" autocomplete="off">' +
+      '<label class="stack"><span class="ey">' + esc(T.grupoCodLabel) + '</span>' +
+      '<div class="field"><input id="gCodInput" class="code-input" inputmode="numeric" maxlength="7" placeholder="000 000" value="' + esc(g.codForm) + '"></div></label>' +
+      '<label class="stack"><span class="ey">' + esc(T.grupoSeuNome) + '</span>' +
+      '<div class="field"><input id="gNomeInput" maxlength="32" placeholder="' + esc(T.celPadrao) + '" value="' + esc(g.nomeForm) + '"></div></label>' +
+      '<button type="submit" class="primary" ' + (g.conectando ? "disabled" : "") + '>' + esc(g.conectando ? T.grupoEntrando : T.grupoEntrarBtn) + '</button>' +
+      '</form>' +
+      '<p class="erro" role="alert">' + esc(g.erro || g.aviso) + '</p>' +
+      (!st.cred ? '<button type="button" class="textbtn" data-act="ir-parear">' + esc(T.irParearTv) + '</button>' : '');
+  }
+
+  let corpo = "";
+  const pilha = Array.isArray(gs.pilha) ? gs.pilha : [];
+  const membros = Array.isArray(gs.membros) ? gs.membros : [];
+  const meusVotos = gs.meusVotos || {};
+  const avisoHtml = g.aviso ? '<p class="status-msg warn" role="status">' + esc(g.aviso) + '</p>' : '';
+
+  if (gs.fase === "montando") {
+    corpo = '<div class="stack"><span class="ey">' + esc(T.grupoEyebrow) + ' · ' + esc(fmtCod(gs.codigo)) + '</span>' +
+      '<h2>' + esc(T.grupoMontandoTitulo) + '</h2>' +
+      '<p>' + esc(T.grupoMontandoSub) + '</p></div>' +
+      '<div class="panel"><h3>' + esc(pilha.length ? fmt(T.grupoTitulosPilha, { n: pilha.length }) : T.grupoPilhaVazia) + '</h3>' +
+      (pilha.length ? '<div class="mini-posters">' + pilha.slice(0, 6).map((c) => {
+        const capa = posterOk(c.poster)
+          ? '<span class="cover" style="background-image:url(&quot;' + esc(c.poster) + '&quot;)"></span>'
+          : '<span class="cover">' + esc(c.titulo) + '</span>';
+        return '<figure>' + capa + '<figcaption>' + esc(c.titulo) + '</figcaption></figure>';
+      }).join("") + '</div>' : '') +
+      '<div class="section-sep"><span class="ey">' + esc(T.grupoParticipantes) + ' (' + membros.length + ')</span>' +
+      '<div class="suggest">' + membros.map((m) => '<span>' + esc(m.nome) + '</span>').join(" · ") + '</div></div>' +
+      '<form id="gSugerirForm" class="section-sep" autocomplete="off">' +
+      '<label class="stack" style="gap:4px"><span class="ey">' + esc(T.grupoSugerirLabel) + '</span>' +
+      '<div class="field"><input id="gSugerirInput" maxlength="100" placeholder="' + esc(T.grupoSugerirPh) + '" value="' + esc(g.sugestaoTxt) + '"></div></label>' +
+      '<button type="submit">' + esc(T.grupoSugerirBtn) + '</button>' +
+      '</form>' +
+      '</div>';
+  } else if (gs.fase === "votando") {
+    const proxima = pilha.find((c) => meusVotos[c.id] === undefined);
+    const respondidas = Object.keys(meusVotos).length;
+    const superUsado = !!gs.meuSuperVotoUsado;
+
+    let blocoCarta = "";
+    if (proxima) {
+      const hasPoster = posterOk(proxima.poster);
+      const bg = hasPoster
+        ? 'style="background-image:linear-gradient(0deg,#090b0dea 0%,#090b0d44 95%),url(&quot;' + esc(proxima.poster) + '&quot;)"'
+        : "";
+      const meta = [proxima.ano || "", proxima.durLabel || "", ...(proxima.generos || [])].filter(Boolean).join(" · ");
+      blocoCarta = '<div class="stack"><span class="ey">' + esc(T.grupoEyebrow) + '</span><h2>' + esc(T.grupoVoceTopa) + '</h2></div>' +
+        '<article class="artcard" ' + bg + '>' +
+        '<span class="ey">' + esc(fmt(T.grupoCartaDe, { a: respondidas + 1, b: pilha.length })) + '</span>' +
+        '<h2>' + esc(proxima.titulo) + '</h2>' +
+        (meta ? '<p>' + esc(meta) + '</p>' : '') +
+        '</article>' +
+        '<div class="votes">' +
+        '<button type="button" data-act="g-votar" data-carta="' + esc(proxima.id) + '" data-voto="0">' + esc(T.grupoPasso) + '</button>' +
+        '<button type="button" data-act="g-votar" data-carta="' + esc(proxima.id) + '" data-voto="2" ' + (superUsado ? "disabled" : "") + '>' + esc(T.grupoSuper) + '</button>' +
+        '<button type="button" class="primary" data-act="g-votar" data-carta="' + esc(proxima.id) + '" data-voto="1">' + esc(T.grupoTopo) + '</button>' +
+        '</div>' +
+        '<div class="row between"><small class="mut">' + esc(superUsado ? T.grupoSuperUsado : T.grupoSuperDica) + '</small>' +
+        (respondidas > 0 ? '<button type="button" class="textbtn" data-act="g-desfazer">' + esc(T.grupoDesfazer) + '</button>' : '') +
+        '</div>';
+    } else {
+      blocoCarta = '<div class="stack"><span class="ey">' + esc(T.grupoEyebrow) + '</span>' +
+        '<h2>' + esc(T.grupoVotosEnviados) + '</h2>' +
+        '<p>' + esc(T.grupoAguardandoOutros) + '</p>' +
+        (respondidas > 0 ? '<button type="button" class="textbtn" data-act="g-desfazer">' + esc(T.grupoDesfazer) + '</button>' : '') +
+        '</div>';
+    }
+
+    const progHtml = '<div class="panel"><span class="ey">' + esc(T.grupoProgressoGrupo) + '</span>' +
+      membros.map((m) => {
+        const pct = m.total > 0 ? Math.round((100 * m.respondidas) / m.total) : 0;
+        return '<div class="stack" style="gap:3px"><div class="row between"><small>' + esc(m.nome) + '</small><small class="mut">' + esc(fmt(T.grupoCartasResp, { a: m.respondidas, b: m.total })) + '</small></div>' +
+          '<div class="progress"><i style="width:' + pct + '%"></i></div></div>';
+      }).join("") +
+      '</div>';
+
+    corpo = blocoCarta + avisoHtml + progHtml;
+  } else if (gs.fase === "desempate") {
+    const cands = gs.desempate?.candidatos || [];
+    const cont = gs.desempate?.votosContagem || {};
+    const meuVoto = gs.desempate?.meuVoto || "";
+    corpo = '<div class="stack"><span class="ey">' + esc(T.grupoEyebrow) + '</span>' +
+      '<h2>' + esc(T.grupoEmpateTitulo) + '</h2>' +
+      '<p>' + esc(T.grupoEmpateSub) + '</p></div>' +
+      '<div class="stack">' + cands.map((c) => {
+        const votado = meuVoto === c.id;
+        return '<div class="panel">' +
+          '<div class="row between"><h3>' + esc(c.titulo) + '</h3><small class="mut">' + esc(fmt(T.grupoPontos, { n: cont[c.id] || 0 })) + '</small></div>' +
+          '<button type="button" class="' + (votado ? "primary" : "") + '" data-act="g-desempate" data-carta="' + esc(c.id) + '" aria-pressed="' + votado + '">' + esc(T.grupoEscolherEste) + '</button>' +
+          '</div>';
+      }).join("") + '</div>' +
+      (meuVoto ? '<p class="status-msg">' + esc(T.grupoVotadoEmpate) + '</p>' : '');
+  } else if (gs.fase === "match" || gs.fase === "sala") {
+    const venc = gs.vencedor;
+    if (!venc) {
+      corpo = '<div class="stack"><span class="ey">' + esc(T.grupoEyebrow) + '</span>' +
+        '<h2>' + esc(T.grupoNinguemTopou) + '</h2>' +
+        '<p>' + esc(T.grupoNinguemSub) + '</p></div>';
+    } else {
+      const rankItem = (gs.ranking || []).find((r) => r.cartaId === venc.id);
+      const votosHtml = rankItem && Array.isArray(rankItem.votos)
+        ? rankItem.votos.map((v) => '<div class="row"><small><b>' + (v.valor === 2 ? "★" : "✓") + '</b> ' + esc(v.nome) + ' · ' + esc(v.valor === 2 ? T.grupoVotoSuper : T.grupoVotoTopo) + '</small></div>').join("")
+        : "";
+      const hasPoster = posterOk(venc.poster);
+      const bg = hasPoster
+        ? 'style="background-image:linear-gradient(0deg,#090b0dea 0%,#090b0d44 95%),url(&quot;' + esc(venc.poster) + '&quot;)"'
+        : "";
+      const alts = Array.isArray(gs.alternativas) ? gs.alternativas : [];
+      const podeAbrirTv = !!(st.cred && st.snap && st.snap.status === "ativo" && st.snap.tvOnline !== 0);
+      corpo = '<div class="stack"><span class="ey">' + esc(T.grupoMatchTitulo) + '</span></div>' +
+        '<article class="artcard" ' + bg + '>' +
+        '<span class="ey">' + esc(gs.fase === "sala" ? T.grupoSalaPronta : T.grupoMatchSub) + '</span>' +
+        '<h2>' + esc(venc.titulo) + '</h2>' +
+        (venc.ano ? '<p>' + esc(String(venc.ano) + (venc.durLabel ? " · " + venc.durLabel : "")) + '</p>' : '') +
+        '</article>' +
+        (votosHtml ? '<div class="panel">' + votosHtml + '</div>' : '') +
+        (podeAbrirTv && gs.fase === "match"
+          ? '<button type="button" class="primary" data-act="g-abrir-tv" ' + (g.abrindoTv ? "disabled" : "") + '>' + esc(g.abrindoTv ? T.grupoAbrindoTv : T.grupoAbrirTv) + '</button>'
+          : '') +
+        (alts.length
+          ? '<div class="stack"><span class="ey">' + esc(T.grupoAlternativas) + '</span>' +
+            alts.map((a) => '<div class="runner-row"><span>' + esc(a.carta.titulo) + '</span><small class="mut">' + esc(fmt(T.grupoPontos, { n: a.pontos })) + '</small></div>').join("") +
+            '</div>'
+          : '');
+    }
+  }
+
+  return corpo +
+    '<div class="footer-actions">' +
+    '<button type="button" class="ghost" data-act="g-sair">' + esc(T.grupoSairRodada) + '</button>' +
+    '</div>';
+}
+
+function renderResenhaModulo() {
+  if (!st.cred || !st.snap || st.snap.status !== "ativo") {
+    return '<div class="stack"><span class="ey">' + esc(T.resenhaEyebrow) + '</span>' +
+      '<h2>' + esc(T.resenhaTitulo) + '</h2>' +
+      '<p>' + esc(T.resenhaPrecisaTv) + '</p></div>';
+  }
+  const titulos = titulosDisponiveisResenha();
+  const imdb = st.resenha.imdbAtivo || (titulos[0] && titulos[0].imdb) || "";
+  if (!imdb) {
+    return '<div class="stack"><span class="ey">' + esc(T.resenhaEyebrow) + '</span>' +
+      '<h2>' + esc(T.resenhaTitulo) + '</h2>' +
+      '<p>' + esc(T.resenhaSemTitulo) + '</p></div>';
+  }
+  st.resenha.imdbAtivo = imdb;
+  const atualObj = titulos.find((x) => x.imdb === imdb) || { imdb, titulo: st.resenha.tituloAtivo || imdb, poster: st.resenha.posterAtivo || "" };
+  const d = rascunhoAtual(imdb);
+  const nTags = popcount12(d.tags);
+  const palavras = contarPalavras(d.texto);
+  const traktTxt = palavras > 200
+    ? fmt(T.resenhaTraktPassou, { n: palavras })
+    : (palavras >= 5 ? fmt(T.resenhaTraktOk, { n: palavras }) : fmt(T.resenhaTraktCurto, { n: palavras }));
+  const pctEstrela = Math.min(100, Math.max(0, d.nota10 * 10));
+  const capa = posterOk(atualObj.poster)
+    ? '<span class="cover" style="background-image:url(&quot;' + esc(atualObj.poster) + '&quot;)"></span>'
+    : '<span class="cover">' + esc((atualObj.titulo || "N").slice(0, 1)) + '</span>';
+
+  return '<div class="stack"><span class="ey">' + esc(T.resenhaEyebrow) + '</span><h2>' + esc(T.resenhaTitulo) + '</h2></div>' +
+    '<div class="edit-title">' + capa +
+    '<label class="stack" style="gap:4px"><span class="ey">' + esc(T.resenhaTituloLabel) + '</span>' +
+    '<select id="revTitle">' + titulos.map((x) => '<option value="' + esc(x.imdb) + '" ' + (x.imdb === imdb ? "selected" : "") + '>' + esc(x.titulo) + '</option>').join("") + '</select></label></div>' +
+    '<div class="section-sep">' +
+    '<div class="row between"><span>' + esc(T.resenhaNotaLabel) + ' · <b id="revScore">' + esc(fmtEstrelas(d.nota10)) + '</b></span>' +
+    '<button type="button" data-act="rev-love" aria-pressed="' + (d.amei ? "true" : "false") + '" style="min-height:34px;padding:.4em .85em;font-size:13px">' + esc(T.resenhaAmei) + '</button></div>' +
+    '<div class="stars-wrap">' +
+    '<span class="stars" aria-hidden="true">★★★★★<span id="revStarFill" style="width:' + pctEstrela + '%">★★★★★</span></span>' +
+    '<input type="range" id="revRating" min="0" max="10" step="1" value="' + d.nota10 + '" aria-label="' + esc(T.resenhaNotaLabel) + '">' +
+    '</div></div>' +
+    '<div class="section-sep">' +
+    '<div class="row between"><h3>' + esc(T.resenhaOQueMarcou) + '</h3><small class="mut">' + nTags + '/3</small></div>' +
+    '<div class="chips">' + T.tags.map((rot, i) => {
+      const ativo = !!(d.tags & (1 << i));
+      return '<button type="button" data-act="rev-tag" data-bit="' + i + '" aria-pressed="' + (ativo ? "true" : "false") + '" ' + (!ativo && nTags >= 3 ? "disabled" : "") + '>' + esc(rot) + '</button>';
+    }).join("") + '</div></div>' +
+    '<div class="section-sep">' +
+    '<label class="stack" style="gap:6px"><span class="ey">' + esc(T.resenhaTextoLabel) + '</span>' +
+    '<div class="field"><textarea id="revText" maxlength="500" placeholder="' + esc(T.resenhaPlaceholder) + '">' + esc(d.texto) + '</textarea></div></label>' +
+    '<div class="row between"><label class="check"><input type="checkbox" id="revSpoiler" ' + (d.spoiler ? "checked" : "") + '> ' + esc(T.resenhaSpoiler) + '</label><small id="revCount" class="mut">' + d.texto.length + '/500</small></div>' +
+    (d.spoiler ? '<small class="status-msg warn">' + esc(T.resenhaVeilAviso) + '</small>' : '') +
+    '<label class="line">' + esc(T.resenhaVisibilidade) + '<select id="revVis">' +
+    '<option value="1" ' + (d.visivel ? "selected" : "") + '>' + esc(T.resenhaAmigos) + '</option>' +
+    '<option value="0" ' + (!d.visivel ? "selected" : "") + '>' + esc(T.resenhaSoEu) + '</option>' +
+    '</select></label>' +
+    '<small id="revTrakt" class="mut">' + esc(traktTxt) + '</small>' +
+    '<button type="button" class="primary" data-act="rev-save" ' + (d.salvando ? "disabled" : "") + '>' + esc(d.salvando ? T.resenhaSalvando : (d.salvo ? T.resenhaSalva : T.resenhaSalvar)) + '</button>' +
+    (d.erro ? '<p class="erro" role="alert">' + esc(d.erro) + '</p>' : '') +
+    '<button type="button" class="textbtn" data-act="rev-toggle-lb">' + esc(T.resenhaLevarLb) + '</button>' +
+    (st.resenha.mostrarLb
+      ? '<div class="panel"><p>' + esc(T.resenhaLbDica) + '</p>' +
+        '<button type="button" data-act="rev-copy" ' + (d.texto.trim() ? "" : "disabled") + '>' + esc(T.resenhaCopiar) + '</button>' +
+        '<a class="action-link" target="_blank" rel="noopener noreferrer" href="https://letterboxd.com/imdb/' + encodeURIComponent(imdb) + '/">' + esc(T.resenhaAbrirLb) + '</a>' +
+        (st.resenha.copiaMsg ? '<p class="status-msg">' + esc(st.resenha.copiaMsg) + '</p>' : '') +
+        '</div>'
+      : '') +
+    '</div>';
+}
+
+function renderLetterboxdModulo() {
+  const lb = st.lb;
+  if (!st.cred || !st.snap || st.snap.status !== "ativo") {
+    return '<div class="stack"><span class="ey">' + esc(T.lbEyebrow) + '</span>' +
+      '<h2>' + esc(T.lbTitulo) + '</h2>' +
+      '<p>' + esc(T.lbPrecisaTv) + '</p></div>';
+  }
+  const url = lb.linkUrl.trim();
+  const urlValida = url ? linkReviewOk(url) : false;
+  const titulos = titulosDisponiveisResenha();
+  const linkImdb = lb.linkImdb || (titulos[0] && titulos[0].imdb) || st.snap?.estado?.imdb || "";
+  if (linkImdb && !lb.linkImdb) lb.linkImdb = linkImdb;
+
+  return '<div class="stack"><span class="ey">' + esc(T.lbEyebrow) + '</span>' +
+    '<h2>' + esc(T.lbTitulo) + '</h2>' +
+    (lb.totalTitulos > 0 ? '<small class="mut">' + esc(fmt(T.lbResumo, { n: lb.totalTitulos })) + '</small>' : '') +
+    '</div>' +
+    '<div class="section-sep">' +
+    '<h3>' + esc(T.lbTrazerTitulo) + '</h3>' +
+    '<p>' + esc(T.lbTrazerDesc) + '</p>' +
+    '<label class="file-btn">' + esc(T.lbEscolherArqs) +
+    '<input id="lbFiles" type="file" multiple accept=".csv,.zip" aria-label="' + esc(T.lbEscolherArqs) + '">' +
+    '</label>' +
+    (lb.msgImport ? '<p class="status-msg ' + (lb.erroImport ? "err" : "") + '" role="status">' + esc(lb.msgImport) + '</p>' : '') +
+    (lb.pendentes && !lb.cofreLigado
+      ? '<label class="check"><input type="checkbox" id="lbCofre" ' + (lb.ligarCofre ? "checked" : "") + '> ' + esc(T.lbLigarCofreCheck) + '</label>'
+      : '') +
+    (lb.pendentes
+      ? '<button type="button" class="primary" data-act="lb-confirmar" ' + (lb.importando ? "disabled" : "") + '>' + esc(lb.importando ? T.lbImportando : fmt(T.lbConfirmarImport, { n: lb.pendentes.length })) + '</button>'
+      : '') +
+    '</div>' +
+    '<div class="section-sep">' +
+    '<h3>' + esc(T.lbLevarTitulo) + '</h3>' +
+    '<p>' + esc(T.lbLevarDesc) + '</p>' +
+    '<button type="button" data-act="lb-exportar" ' + (lb.baixando ? "disabled" : "") + '>' + esc(lb.baixando ? T.lbBaixandoCsv : T.lbBaixarCsv) + '</button>' +
+    (lb.msgExport ? '<p class="status-msg">' + esc(lb.msgExport) + '</p>' : '') +
+    '</div>' +
+    '<div class="section-sep">' +
+    '<h3>' + esc(T.lbLigarTitulo) + '</h3>' +
+    (titulos.length
+      ? '<label class="stack" style="gap:4px"><span class="ey">' + esc(T.resenhaTituloLabel) + '</span>' +
+        '<select id="lbTitle">' + titulos.map((x) => '<option value="' + esc(x.imdb) + '" ' + (x.imdb === lb.linkImdb ? "selected" : "") + '>' + esc(x.titulo) + '</option>').join("") + '</select></label>'
+      : '') +
+    '<label class="stack" style="gap:4px"><span class="ey">' + esc(T.lbUrlLabel) + '</span>' +
+    '<div class="field"><input id="lbUrl" type="url" placeholder="' + esc(T.lbUrlPh) + '" value="' + esc(lb.linkUrl) + '" aria-invalid="' + (url && !urlValida ? "true" : "false") + '"></div></label>' +
+    '<small id="lbUrlMsg" class="status-msg ' + (url && !urlValida ? "err" : "") + '">' + esc(url ? (urlValida ? T.lbUrlValida : T.lbUrlInvalida) : lb.msgLink) + '</small>' +
+    '<button type="button" data-act="lb-salvar-link" ' + (!urlValida || !lb.linkImdb || lb.salvandoLink ? "disabled" : "") + '>' + esc(T.lbSalvarLink) + '</button>' +
+    (!lb.linkImdb ? '<small class="mut">' + esc(T.resenhaSemTitulo) + '</small>' : '') +
+    '</div>';
+}
+
+function renderRodapeAcoes() {
+  if (!st.cred) return "";
+  let pushBloco = "";
+  if (st.vapidPublica && st.snap && st.snap.status === "ativo") {
+    if (st.pushEstado === "ok") {
+      pushBloco = '<span class="push-note">' + esc(T.avisosAtivos) + '</span>';
+    } else if (st.pushEstado === "denied") {
+      pushBloco = '<span class="push-note">' + esc(T.avisosBloqueados) + '</span>';
+    } else if (st.pushEstado === "ios_hint") {
+      pushBloco = '<span class="push-note">' + esc(T.avisosIosDica) + '</span>';
+    } else {
+      pushBloco = '<div class="push-row"><button type="button" class="ghost" data-act="ativar-avisos" ' +
+        (st.pushEstado === "busy" ? "disabled" : "") + '>' + ic("bell") + ' ' +
+        esc(st.pushEstado === "busy" ? T.ativandoAvisos : T.ativarAvisos) + '</button>' +
+        (st.pushEstado === "erro" ? '<span class="push-note">' + esc(T.avisosErro) + '</span>' : '') +
+        '</div>';
+    }
+  }
+  return '<div class="footer-actions">' +
+    pushBloco +
+    '<button type="button" class="danger" data-act="desconectar">' + esc(st.snap && st.snap.status === "pendente" ? T.cancelar : T.desconectarTv) + '</button>' +
+    '</div>';
+}
+
+function render() {
+  const app = $("app");
+  if (!app) return;
+  const old = document.activeElement;
+  const oldAct = old?.dataset?.act;
+  const oldId = old?.id;
+
+  if (!st.cred && st.tab === "controle") {
+    app.innerHTML = '<header><div><b class="place">' + ic("tv") + ' ' + esc(T.tituloApp) + '</b></div></header>' +
+      '<div class="phone-body">' + renderParear() + '</div>';
+    if (oldId && $(oldId)) $(oldId).focus({ preventScroll: true });
+    return;
+  }
+
+  if (st.cred && st.codigoUrl && !st.substituirConfirmado) {
+    app.innerHTML = '<header><div><b class="place">' + ic("tv") + ' ' + esc(st.cred.nomeTv || T.tvPadrao) + '</b></div></header>' +
+      '<div class="phone-body">' + renderTrocaCodigo() + '</div>';
+    return;
+  }
+
+  const s = st.snap || { status: st.cred ? "pendente" : "convidado", nomeTv: st.cred ? st.cred.nomeTv : T.tituloApp };
+  const nomeCab = st.cred ? (s.nomeTv || st.cred.nomeTv || T.tvPadrao) : T.tituloApp;
+  const info = statusCabecalho();
+  const inicial = ((s.perfilNome || st.cred?.nomeCel || st.grupo.nomeForm || "N").trim().slice(0, 1) || "N").toUpperCase();
+  const restrito = !!(st.cred && (s.status === "restrito" || s.status === "pausado_perfil"));
+
+  let banner = "";
+  if (st.chamado && st.cred && s.status === "ativo") {
+    banner = '<div class="call-banner" role="status"><b>' + ic("bell") + ' ' + esc(T.tvChamando) + '</b>' +
+      '<button type="button" data-act="fechar-chamado">' + esc(T.fecharAviso) + '</button></div>';
+  }
+
+  let corpo = "";
+  if (st.tab === "grupo" && !restrito) {
+    corpo = renderGrupoModulo();
+  } else if (!st.cred) {
+    corpo = st.tab === "resenha" ? renderResenhaModulo() : (st.tab === "letterboxd" ? renderLetterboxdModulo() : renderParear());
+  } else if (st.wsStatus === "substituido") {
+    corpo = renderGuarda("phone", T.outraAbaTitulo, T.outraAbaSub, '<button type="button" class="primary" data-act="reconectar">' + esc(T.reconectarAqui) + '</button>');
+  } else if (s.status === "pendente") {
+    corpo = '<div class="security pulse">' + ic("tv") + '</div>' +
+      '<div class="stack"><h2>' + esc(T.confirmandoTitulo) + '</h2><p>' + esc(T.confirmandoSub) + '</p></div>';
+  } else if (s.status === "restrito") {
+    const telaR = s.tela || (s.estado && s.estado.tela) || "escolha";
+    if (telaR === "pin") corpo = renderGuarda("lock", T.pinTitulo, T.pinSub);
+    else if (telaR === "infantil") corpo = renderGuarda("lock", T.infantilTitulo, T.infantilSub);
+    else corpo = renderGuarda("people", T.escolhaTitulo, T.escolhaSub);
+  } else if (s.status === "pausado_perfil") {
+    corpo = renderGuarda("lock", T.pausadoPerfilTitulo, T.pausadoPerfilSub);
+  } else if (st.wsStatus === "offline" && !s.estado) {
+    corpo = renderGuarda("wifi", T.offlineTitulo, T.offlineSub, '<button type="button" class="primary" data-act="reconectar">' + esc(T.tentarAgora) + '</button>');
+  } else if (s.tvOnline === 0) {
+    corpo = renderGuarda("tv", T.tvDesconectadaTitulo, T.tvDesconectadaSub);
+  } else if (st.wsStatus === "offline") {
+    corpo = renderGuarda("wifi", T.offlineTitulo, T.offlineSub, '<button type="button" class="primary" data-act="reconectar">' + esc(T.tentarAgora) + '</button>');
+  } else if (st.tab === "resenha") {
+    corpo = renderResenhaModulo();
+  } else if (st.tab === "letterboxd") {
+    corpo = renderLetterboxdModulo();
+  } else {
+    const e = s.estado || {};
+    const tela = s.tela || e.tela || "home";
+    if (tela === "busca") corpo = renderBusca(s, e);
+    else if (tela === "player") corpo = renderPlayer(e);
+    else if (tela === "serie") corpo = renderSerie(e);
+    else if (tela === "sala") corpo = renderCardSala(e) || renderHome(s, e);
+    else corpo = renderHome(s, e);
+  }
+
+  app.innerHTML =
+    '<header><div><b class="place">' + ic("tv") + ' ' + esc(nomeCab) + '</b>' +
+    (info.txt ? '<span class="connection" id="connLine"><i class="dot ' + info.cls + '"></i>' + esc(info.txt) + '</span>' : '') +
+    '</div>' +
+    (restrito ? '' : '<span class="avatar" title="' + esc(s.perfilNome || st.cred?.nomeCel || st.grupo.nomeForm || "") + '">' + esc(inicial) + '</span>') +
+    '</header>' +
+    renderAbas(restrito) +
+    '<div class="phone-body">' + banner + corpo + renderRodapeAcoes() + '</div>';
+
+  if (oldAct) document.querySelector('[data-act="' + CSS.escape(oldAct) + '"]')?.focus({ preventScroll: true });
+  else if (oldId && $(oldId)) $(oldId).focus({ preventScroll: true });
+}
+
+// ---- Eventos de usuario -----------------------------------------------------
+document.addEventListener("input", (ev) => {
+  const id = ev.target.id;
+  if (id === "codInput") {
+    const d = ev.target.value.replace(/\\D/g, "").slice(0, 6);
+    st.codigoForm = fmtCod(d);
+    ev.target.value = st.codigoForm;
+    st.erroParear = "";
+    return;
+  }
+  if (id === "gCodInput") {
+    const d = ev.target.value.replace(/\\D/g, "").slice(0, 6);
+    st.grupo.codForm = fmtCod(d);
+    ev.target.value = st.grupo.codForm;
+    st.grupo.erro = "";
+    return;
+  }
+  if (id === "nomeInput") { st.nomeForm = ev.target.value.slice(0, 40); return; }
+  if (id === "gNomeInput") { st.grupo.nomeForm = ev.target.value.slice(0, 32); return; }
+  if (id === "gSugerirInput") { st.grupo.sugestaoTxt = ev.target.value.slice(0, 100); return; }
+  if (id === "query") {
+    st.textoLocal = ev.target.value;
+    clearTimeout(textoTimer);
+    textoTimer = setTimeout(() => {
+      if (st.snap && st.snap.status === "ativo") {
+        enviarWs({ t: "texto", geracao: st.snap.geracao, q: st.textoLocal });
+      }
+    }, 55);
+    return;
+  }
+  if (id === "revRating") {
+    const imdb = st.resenha.imdbAtivo;
+    const d = rascunhoAtual(imdb);
+    d.nota10 = Math.max(0, Math.min(10, Math.round(Number(ev.target.value) || 0)));
+    d.salvo = false;
+    if ($("revScore")) $("revScore").textContent = fmtEstrelas(d.nota10);
+    if ($("revStarFill")) $("revStarFill").style.width = (d.nota10 * 10) + "%";
+    clearTimeout(resenhaEspelhoTimer);
+    resenhaEspelhoTimer = setTimeout(() => notificarResenhaTv(imdb, d), 120);
+    return;
+  }
+  if (id === "revText") {
+    const imdb = st.resenha.imdbAtivo;
+    const d = rascunhoAtual(imdb);
+    d.texto = ev.target.value.slice(0, 500);
+    if (ev.target.value !== d.texto) ev.target.value = d.texto;
+    d.salvo = false;
+    if ($("revCount")) $("revCount").textContent = d.texto.length + "/500";
+    if ($("revTrakt")) {
+      const p = contarPalavras(d.texto);
+      $("revTrakt").textContent = p > 200 ? fmt(T.resenhaTraktPassou, { n: p })
+        : (p >= 5 ? fmt(T.resenhaTraktOk, { n: p }) : fmt(T.resenhaTraktCurto, { n: p }));
+    }
+    return;
+  }
+  if (id === "lbUrl") {
+    st.lb.linkUrl = ev.target.value;
+    const u = st.lb.linkUrl.trim();
+    const ok = u ? linkReviewOk(u) : false;
+    ev.target.setAttribute("aria-invalid", u && !ok ? "true" : "false");
+    const msg = $("lbUrlMsg");
+    if (msg) {
+      msg.className = "status-msg " + (u && !ok ? "err" : "");
+      msg.textContent = u ? (ok ? T.lbUrlValida : T.lbUrlInvalida) : "";
+    }
+    const btn = document.querySelector('[data-act="lb-salvar-link"]');
+    if (btn) btn.disabled = !ok || !st.lb.linkImdb || st.lb.salvandoLink;
+  }
+});
+
+document.addEventListener("submit", (ev) => {
+  if (ev.target.id === "pairForm") { ev.preventDefault(); resgatarCodigo(); }
+  else if (ev.target.id === "grupoForm") { ev.preventDefault(); entrarGrupo(); }
+  else if (ev.target.id === "gSugerirForm") {
+    ev.preventDefault();
+    const t = (st.grupo.sugestaoTxt || "").trim();
+    if (!t) return;
+    enviarGrupoWs({ t: "sugerir_titulo", carta: { titulo: t } });
+    st.grupo.sugestaoTxt = "";
+    render();
+  }
+});
+
+document.addEventListener("change", (ev) => {
+  const id = ev.target.id;
+  if (id === "lbFiles") {
+    if (ev.target.files && ev.target.files.length) lerArquivosLb([...ev.target.files]);
+    return;
+  }
+  if (id === "lbCofre") { st.lb.ligarCofre = ev.target.checked; return; }
+  if (id === "lbTitle") { st.lb.linkImdb = ev.target.value; render(); return; }
+  if (id === "revTitle") {
+    st.resenha.imdbAtivo = ev.target.value;
+    carregarResenhaServidor(st.resenha.imdbAtivo);
+    render();
+    return;
+  }
+  if (id === "revSpoiler") {
+    const imdb = st.resenha.imdbAtivo;
+    const d = rascunhoAtual(imdb);
+    d.spoiler = ev.target.checked ? 1 : 0;
+    d.salvo = false;
+    notificarResenhaTv(imdb, d);
+    render();
+    return;
+  }
+  if (id === "revVis") {
+    const d = rascunhoAtual(st.resenha.imdbAtivo);
+    d.visivel = ev.target.value === "0" ? 0 : 1;
+    d.salvo = false;
+    render();
+    return;
+  }
+  if (!st.snap || st.snap.status !== "ativo") return;
+  if (id === "selLegenda") enviarWs({ t: "cmd", geracao: st.snap.geracao, op: "legenda", valor: ev.target.value });
+  else if (id === "selAudio") enviarWs({ t: "cmd", geracao: st.snap.geracao, op: "audio", valor: ev.target.value });
+});
+
+document.addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button");
+  if (!b || b.disabled) return;
+  const act = b.dataset.act || "";
+
+  if (act === "desconectar") { desconectarLocal(""); return; }
+  if (act === "ativar-avisos") { ativarAvisos(); return; }
+  if (act === "fechar-chamado") { st.chamado = null; render(); return; }
+  if (act === "ir-parear") { st.tab = "controle"; render(); return; }
+  if (act === "usar-novo-codigo") { desconectarLocal(""); st.codigoForm = fmtCod(CODIGO_URL); render(); return; }
+  if (act === "manter-tv") {
+    st.codigoUrl = "";
+    st.substituirConfirmado = true;
+    render();
+    renovarSessao().then((ok) => {
+      if (ok) { conectarWs(); detectarPush(); agendarPollPendente(); }
+      else if (st.cred) agendarReconexao();
+    });
+    return;
+  }
+  if (act === "reconectar") {
+    st.tentativa = 0;
+    renovarSessao().then((ok) => { if (ok) conectarWs(); });
+    return;
+  }
+
+  if (act.startsWith("tab-")) {
+    const alvo = act.slice(4);
+    st.tab = alvo;
+    if (alvo === "resenha") {
+      const lista = titulosDisponiveisResenha();
+      const imdb = st.resenha.imdbAtivo || (lista[0] && lista[0].imdb) || "";
+      if (imdb) {
+        st.resenha.imdbAtivo = imdb;
+        if (st.resenha.carregadoImdb !== imdb) carregarResenhaServidor(imdb);
+      }
+    }
+    if (alvo === "letterboxd") carregarResumoDiario();
+    render();
+    return;
+  }
+
+  // Acoes do modulo Grupo (podem rodar inclusive sem TV pareada)
+  if (act === "grupo-entrar-tv" && st.snap?.estado?.grupoCod) {
+    entrarGrupo(st.snap.estado.grupoCod);
+    return;
+  }
+  if (act === "ir-grupo-espelho" && st.snap?.estado?.grupoCod) {
+    st.tab = "grupo";
+    st.grupo.codForm = fmtCod(st.snap.estado.grupoCod);
+    render();
+    return;
+  }
+  if (act === "g-abrir-tv-espelho" && st.cred && st.snap?.status === "ativo" && st.snap?.estado?.grupoCod) {
+    const e = st.snap.estado;
+    enviarWs({
+      t: "cmd",
+      geracao: st.snap.geracao,
+      op: "grupo_abrir_sala",
+      titulo: e.grupoVencedor || "",
+      codigo: e.grupoCod,
+    });
+    return;
+  }
+  if (act === "g-votar") {
+    const cartaId = b.dataset.carta || "";
+    const voto = Number(b.dataset.voto);
+    st.grupo.aviso = "";
+    enviarGrupoWs({ t: "votar", cartaId, voto });
+    if (st.cred && st.snap && st.snap.status === "ativo") {
+      enviarWs({ t: "cmd", geracao: st.snap.geracao, op: "grupo_votar", codigo: st.grupo.codigo, cartaId, voto });
+    }
+    return;
+  }
+  if (act === "g-desfazer") { enviarGrupoWs({ t: "desfazer_voto" }); return; }
+  if (act === "g-desempate") {
+    enviarGrupoWs({ t: "desempate_voto", cartaId: b.dataset.carta || "" });
+    return;
+  }
+  if (act === "g-abrir-tv") {
+    const venc = st.grupo.snap?.vencedor;
+    if (!venc || !st.cred || !st.snap || st.snap.status !== "ativo") return;
+    st.grupo.abrindoTv = true;
+    render();
+    enviarWs({
+      t: "cmd",
+      geracao: st.snap.geracao,
+      op: "grupo_abrir_sala",
+      imdb: venc.imdb || "",
+      titulo: venc.titulo || "",
+      codigo: st.grupo.codigo,
+    });
+    if (st.grupo.snap.anfitriao === st.grupo.pessoaId) {
+      enviarGrupoWs({ t: "abrir_sala" });
+    }
+    return;
+  }
+  if (act === "g-sair") { sairGrupoLocal(""); return; }
+
+  // Acoes que exigem TV ativa
+  if (!st.snap || st.snap.status !== "ativo") return;
+
+  if (act === "rev-love") {
+    const d = rascunhoAtual(st.resenha.imdbAtivo);
+    d.amei = d.amei ? 0 : 1;
+    d.salvo = false;
+    notificarResenhaTv(st.resenha.imdbAtivo, d);
+    render();
+    return;
+  }
+  if (act === "rev-tag") {
+    const bitIdx = Number(b.dataset.bit);
+    if (!Number.isInteger(bitIdx) || bitIdx < 0 || bitIdx >= 12) return;
+    const d = rascunhoAtual(st.resenha.imdbAtivo);
+    const mask = 1 << bitIdx;
+    if (!(d.tags & mask) && popcount12(d.tags) >= 3) return;
+    d.tags ^= mask;
+    d.salvo = false;
+    render();
+    return;
+  }
+  if (act === "rev-save") { salvarResenha(); return; }
+  if (act === "rev-toggle-lb") { st.resenha.mostrarLb = !st.resenha.mostrarLb; st.resenha.copiaMsg = ""; render(); return; }
+  if (act === "rev-copy") {
+    const d = rascunhoAtual(st.resenha.imdbAtivo);
+    try {
+      await navigator.clipboard.writeText(d.texto);
+      st.resenha.copiaMsg = T.resenhaCopiada;
+    } catch {
+      try {
+        const ta = $("revText");
+        if (ta) { ta.focus(); ta.select(); }
+        const ok = document.execCommand && document.execCommand("copy");
+        st.resenha.copiaMsg = ok ? T.resenhaCopiada : T.resenhaCopiarFalhou;
+      } catch {
+        st.resenha.copiaMsg = T.resenhaCopiarFalhou;
+      }
+    }
+    render();
+    return;
+  }
+  if (act === "lb-confirmar") { confirmarImportacaoLb(); return; }
+  if (act === "lb-exportar") { baixarCsvLb(); return; }
+  if (act === "lb-salvar-link") { salvarLinkLb(); return; }
+
+  if (act === "assumir-foco") { enviarWs({ t: "assumir_foco", geracao: st.snap.geracao }); return; }
+  if (act === "entrar-sala") {
+    if (st.salaUrl) { location.href = st.salaUrl; return; }
+    const e = st.snap.estado || {};
+    if (e.salaId) {
+      st.pedindoSala = true;
+      enviarWs({ t: "cmd", geracao: st.snap.geracao, op: "pedir_sala", salaId: e.salaId });
+      render();
+    }
+    return;
+  }
+  if (b.dataset.quick !== undefined) {
+    const q = b.dataset.quick;
+    st.textoLocal = q;
+    const inp = $("query");
+    if (inp) inp.value = q;
+    enviarWs({ t: "texto", geracao: st.snap.geracao, q });
+    return;
+  }
+  if (b.dataset.cmd) {
+    const op = b.dataset.cmd;
+    const msg = { t: "cmd", geracao: st.snap.geracao, op };
+    if (op === "seek_rel") msg.delta = Number(b.dataset.delta) || 0;
+    if ((op === "assistir" || op === "salvar") && st.snap.estado?.imdb) msg.imdb = st.snap.estado.imdb;
+    enviarWs(msg);
+  }
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (st.cred) {
+    if (ws && ws.readyState === 1) {
+      enviarWs({ t: "visivel", v: document.visibilityState === "visible" ? 1 : 0 });
+    } else if (document.visibilityState === "visible" && st.wsStatus === "offline") {
+      renovarSessao().then((ok) => { if (ok) conectarWs(); });
+    }
+  }
+  if (document.visibilityState === "visible" && st.grupo.bilhete && st.grupo.wsStatus === "offline") {
+    conectarGrupoWs();
+  }
+});
+
+setInterval(() => {
+  if (!st.snap || st.snap.status !== "ativo" || !st.snap.estado) return;
+  const e = st.snap.estado;
+  if ((st.snap.tela || e.tela) !== "player" || !e.tocando) return;
+  const dur = Number(e.dur) || 0;
+  const decorrido = (Date.now() - st.posBaseEm) / 1000;
+  st.posLocal = Math.min(dur || Infinity, Math.max(0, (Number(e.pos) || 0) + decorrido));
+  const bar = $("progBar");
+  const cur = $("progCur");
+  if (bar && dur > 0) bar.style.width = Math.min(100, Math.round((100 * st.posLocal) / dur)) + "%";
+  if (cur) cur.textContent = fmtTempo(st.posLocal);
+}, 1000);
+
+setInterval(() => {
+  if (ws && ws.readyState === 1) ws.send('{"t":"ping"}');
+  if (gWs && gWs.readyState === 1) gWs.send('{"t":"ping"}');
+}, 30000);
+
+(async function iniciar() {
+  render();
+  if (st.cred && (!st.codigoUrl || st.substituirConfirmado)) {
+    const ok = await renovarSessao();
+    if (ok) {
+      conectarWs();
+      detectarPush();
+      agendarPollPendente();
+    } else if (st.cred) {
+      agendarReconexao();
+    }
+  }
+  if (MODO_INICIAL === "grupo" && st.grupo.bilhete && (!CODIGO_URL || CODIGO_URL === st.grupo.codigo)) {
+    conectarGrupoWs();
+  }
+})();
+</script>
+</body>
+</html>`;
+}
+
+const SEM_CACHE = { "cache-control": "no-store" };
+export const REC_PADRAO = "https://nuvio-recomendacoes.henriquef29.workers.dev";
+
+export function normalizarApi(bruto, apenasLocal) {
+  if (typeof bruto !== "string" || !bruto) return "";
+  let u;
+  try { u = new URL(bruto.trim()); } catch { return ""; }
+  if (u.username || u.password || u.search || u.hash) return "";
+  if (u.pathname && u.pathname !== "/") return "";
+  const local = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
+  if (apenasLocal) {
+    if (!local || (u.protocol !== "http:" && u.protocol !== "https:")) return "";
+  } else {
+    if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) return "";
+  }
+  return u.origin;
+}
+
+export function respostaCompanion(req, url, env = {}) {
+  const rota = url.pathname;
+  if (req.method !== "GET") return null;
+
+  if (rota === "/c/manifest.webmanifest") {
+    return new Response(manifestCompanion(), {
+      headers: {
+        "content-type": "application/manifest+json; charset=utf-8",
+        "cache-control": "public, max-age=3600",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+
+  if (rota === "/c/sw.js") {
+    return new Response(swCompanion(), {
+      headers: {
+        "content-type": "application/javascript; charset=utf-8",
+        ...SEM_CACHE,
+        "service-worker-allowed": "/c",
+        "x-content-type-options": "nosniff",
+      },
+    });
+  }
+
+  const comp = rota.match(/^\/c(?:\/([0-9]{6}|[0-9]{3}-[0-9]{3}))?\/?$/);
+  const grupo = !comp ? rota.match(/^\/g(?:\/([0-9]{6}|[0-9]{3}-[0-9]{3}))?\/?$/) : null;
+  if (!comp && !grupo) return null;
+
+  const apiDefault = normalizarApi(env.REC_URL, false) || REC_PADRAO;
+  const apiOverride = normalizarApi(url.searchParams.get("api"), true);
+  const apiBase = apiOverride || apiDefault;
+  const connectSrc = ["'self'", "wss:", "ws:", apiDefault];
+  if (apiOverride && apiOverride !== apiDefault) connectSrc.push(apiOverride);
+  const codRaw = comp ? comp[1] : grupo[1];
+  const codigo = codRaw ? codRaw.replace("-", "") : "";
+  const modo = grupo ? "grupo" : "controle";
+  return new Response(paginaCompanion({ codigo, apiBase, modo }), {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      ...SEM_CACHE,
+      "referrer-policy": "no-referrer",
+      "content-security-policy":
+        "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; " +
+        `connect-src ${connectSrc.join(" ")}; img-src https: data:; manifest-src 'self'; worker-src 'self'; ` +
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}

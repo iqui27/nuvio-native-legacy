@@ -12,6 +12,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
+import jellyfin_aio_server
 
 SERVER_ID = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
 USER_ID = "aa11bb22cc33dd44ee55ff6677889900"
@@ -129,6 +130,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.dispatch("GET")
 
+    def do_HEAD(self):
+        self.dispatch("HEAD")
+
     def do_POST(self):
         self.dispatch("POST")
 
@@ -177,6 +181,8 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = parse_qs(u.query)
         p = u.path
+        if p.startswith(("/aio/", "/cdn/")):
+            return jellyfin_aio_server.dispatch(self, method, p, q)
         if p.startswith("/control/"):
             return self.control(p, q)
         if not p.startswith("/jf/"):
@@ -492,6 +498,10 @@ class Server(ThreadingHTTPServer):
 def main():
     srv = Server(("127.0.0.1", 0), Handler)
     srv.daemon_threads = True
+    cdn = Server(("127.0.0.1", 0), Handler)
+    srv.cdn_port = cdn.server_address[1]
+    srv.fixture_likes = False
+    threading.Thread(target=cdn.serve_forever, daemon=True).start()
     with open(sys.argv[1], "w") as f:
         f.write("http://127.0.0.1:%d\n" % srv.server_address[1])
     srv.serve_forever()

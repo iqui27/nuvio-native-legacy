@@ -30,9 +30,9 @@ typedef struct { float x,y,w,h; } GfxRect;
 typedef struct { float w,h; } TxtLinha;
 typedef struct { char nome[48]; } Pessoa;
 typedef struct { char poster[64], backdrop[64], logo[64], titulo[64], genero[32], meta[32], sinopse[64],
-  imdb[16], tipo[16], provNome[16], classificacao[8], direcao[48]; int nota; int nElenco; Pessoa elenco[3]; } CatItem;
+  imdb[16], tipo[16], provNome[16], classificacao[8], direcao[48], origem[64]; long tmdb; int nota; int nElenco; Pessoa elenco[3]; } CatItem;
 typedef enum { GFX_CARD, GFX_MARCA, GFX_TEXTO } GfxModo;
-typedef enum { TXT_HEADLINE, TXT_CAPTION, TXT_HERO_META, TXT_DET_META2, TXT_MINI, TXT_TITULO2, TXT_CALLOUT } TxtEstilo;
+typedef enum { TXT_HEADLINE, TXT_CAPTION, TXT_HERO_META, TXT_DET_META2, TXT_MINI, TXT_TITULO2, TXT_CALLOUT, TXT_V2_24 } TxtEstilo;
 #define BADGE_H 28.0f
 #define BADGE_NEUTRO 0
 #define NV_TELA_W 1920.0f
@@ -40,7 +40,13 @@ typedef enum { TXT_HEADLINE, TXT_CAPTION, TXT_HERO_META, TXT_DET_META2, TXT_MINI
 #define NV_ILHA_MARGEM_D 64.0f
 float ajustes_raio_poster_px(void) { return 12.0f; }
 static const void *collection = (void *)1;
-static int foco;
+static int foco, servidorAtivo;
+static float vtTopo(void) { return 332.0f; }
+static float gfx_escala_txt(void) { return 1.0f; }
+static const char *posterprov_card_addon(const char *origem, const char *id, long tmdb,
+                                       const char *tipo, const char *arte) {
+  (void)origem; (void)id; (void)tmdb; (void)tipo; return arte;
+}
 enum { VT_LAY_AUTO, VT_LAY_GRADE, VT_LAY_LINHA, VT_LAY_RANKING, VT_LAY_SAGA, VT_LAY_DECADAS, VT_LAY_MURAL, VT_LAY_VITRINE, VT_LAY_FLUXO };
 static int lay;
 float gfx_tex_aspect_atual;

@@ -4,6 +4,7 @@
 // sheet that really opens the sub-editor. Removals are listed with the reason;
 // the shell proves nothing outside Settings reads them.
 #include "../src/ajustes.c"
+#include "ajustes_mais_reproducao.h"
 #include "nvtmp.h"
 #include "cat21.h"
 #include <assert.h>
@@ -12,7 +13,7 @@
 #define N(a) ((int)(sizeof a / sizeof *a))
 // Rows that exist in TELA but only some builds show (foraDestaPlataforma #ifdef).
 static const int PLATAFORMA[] = {
-  AJ_INTERFACE_MODO,                                  // touch builds
+  AJ_INTERFACE_MODO, AJ_MENU_ESPORTES,                // touch builds
   AJ_TECLADO_ANDROID,                                 // system keyboard builds
   AJ_DV7, AJ_DV7_MAPPING, AJ_MP4_BD_TEST, AJ_HDR10P_STRIP, // webOS / DV7 conversion builds
   AJ_BUFFER_NATIVE_CONNECTIONS, AJ_BUFFER_CONVERSION_CONNECTIONS, AJ_BUFFER_DADOS,
@@ -22,6 +23,7 @@ static const int PLATAFORMA[] = {
   AJ_TRAILER_AUDIO,                                   // web (YouTube id)
   AJ_TRAILER_ZOOM_TPK, AJ_AUDIO_OFFSET,               // .tpk
   AJ_MIC_BUSCA,                                       // .tpk 6+ and .wgt
+  AJ_LEG_ASS_PESO,                                       // libass builds
   AJ_MINIATURA_RES,                                   // Android, .tpk and webOS (#456)
 };
 // Contextual mini-sheet / chip options: omitted from TELA[] on purpose in Wave 2,
@@ -43,6 +45,7 @@ static const int REMOVIDA[] = {
   AJ_DET_TRAILER_SOM,  // #509: one sound switch (AJ_HERO_TRAILER_SOM), migration only
   AJ_RELOGIO_POS,      // 7d69643a: the clock island is always top right
   AJ_HDR_INTERFACE,    // c09e7470a: experimental HDR menus removed, getter returns 0
+  AJ_BORDA_FOCO,       // 2.1: retired in favor of unified scale + elevation focus
   // 2.0.5 (owner, 12/10): depth is one switch plus one intensity. The per-place
   // and edge keys stay for sync; no renderer reads them (only the 2.1 Pencil
   // page listed them, as switches that changed nothing).
@@ -96,16 +99,42 @@ int main(void) {
   assert(setenv("NUVIO_DADOS", dir, 1) == 0);
   dados_iniciar(dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); player_dir(dir); fontefalha_dir(dir);
   ajustes_iniciar(); assert(gravar());
+  layout_modo_definir(0);
+  percorrer();
+  assert(!visto[AJ_MENU_ESPORTES]);
+#ifdef NV_TOUCH_UI
+  AjusteBuscaResultado esportes[AJ_N];
+  assert(!visivel(linha(AJ_MENU_ESPORTES)));
+  int nEsportes = ajustes_buscar("Esportes", esportes, N(esportes));
+  for (int i = 0; i < nEsportes; i++) assert(esportes[i].op != AJ_MENU_ESPORTES);
+  uxAbrirOp = -1;
+  ajustes_abrir_opcao(AJ_MENU_ESPORTES);
+  assert(uxAbrirOp == -1);
+
+  assert(definirValorDireto(AJ_INTERFACE_MODO, 1));
+  assert(layout_modo_mobile());
   percorrer();
   assert(visto[AJ_MENU_ESPORTES]);
+  nEsportes = ajustes_buscar("Esportes", esportes, N(esportes));
+  int achouEsportes = 0;
+  for (int i = 0; i < nEsportes; i++) achouEsportes |= esportes[i].op == AJ_MENU_ESPORTES;
+  assert(achouEsportes);
+  ajustes_abrir_opcao(AJ_MENU_ESPORTES);
+  assert(uxAbrirOp == AJ_MENU_ESPORTES);
+  uxAbrirOp = -1;
+  uxVeioBusca = 0;
   assert(somenteDesteAparelho(AJ_MENU_ESPORTES));
   assert(ajustes_menu_esportes());
   focarOpcao(AJ_MENU_ESPORTES); key(SDLK_RETURN);
   assert(!ajustes_menu_esportes());
   ajustes_dir(dir);
+  assert(layout_modo_mobile());
   assert(!ajustes_menu_esportes());
   focarOpcao(AJ_MENU_ESPORTES); key(SDLK_RETURN);
   assert(ajustes_menu_esportes());
+  assert(definirValorDireto(AJ_INTERFACE_MODO, 0));
+  assert(!layout_modo_mobile());
+#endif
 
   int falhas = 0, rotas = 0;
   for (int c = 0; c < N(CAT21); c++) {
@@ -155,12 +184,12 @@ int main(void) {
   }
   assert(filhos == N(COMPOSTO));
 
-  // Wave 2: zero MAIS() rows in TELA[]; advanced options toggle globally via
-  // TRI_C_AV; Debrid test and server actions live inside contextual mini-sheets
+  // Playback alone has a local shortcut; TRI_C_AV still toggles advanced options
+  // globally. Debrid test and server actions live in contextual mini-sheets
   // and Spotlight aliases.
   for (int op = AJ_MDB_TRAKT; op <= AJ_MDB_MAL; op++)
     assert(linha(op) >= 0 && uxAvancada(op) && visto[op]);
-  for (int i = 0; i < AJ_N_TELA; i++) assert(TELA[i].tipo != IT_MAIS);
+  conferirMaisReproducao();
   valor[AJ_AVANCADAS] = 1;
   assert(!visivel(linha(AJ_MDB_MAL)));
   triIniciar(); triIlha = TRI_CHIPS; triChip = TRI_C_AV; key(SDLK_RETURN);

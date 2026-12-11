@@ -80,7 +80,7 @@ VERBATIM = {"Watchlist Trakt", "S%dE%d", "S%d:E%d", "%s S%dE%d", "%s — S%dE%d%
             "S%dE%d  ·  %s%s%.22s", "S%dE%d · %s", "S%dE%d%s%s", "Português (Brasil)",
             "Português (Portugal)", "Français",
             # Nome de produto, sigla ou formato que a lingua escreve em latim mesmo:
-            "Spotlight 4:3", "SF", "Logo",
+            "Spotlight 4:3", "SF", "Logo", "Sense", "Nuvio Sense",
             # "X de Y" que o japones e o chines escrevem com barra ("3 / 8"):
             "%.1f / %d MB · %d%%", "%d / %d", "%d / 8", "%s  ·  %d / %d"}
 SIMPLES = {"n": 10, "t": 9, "r": 13, "0": 0, '"': 34, "\\": 92, "'": 39}

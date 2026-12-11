@@ -13,6 +13,7 @@
 #define NV_STREAMS_H
 #include <SDL2/SDL.h>
 #include <stdint.h>
+#include <strings.h>
 #include "streamfit.h"
 #include "mediaurl.h"
 #include "fontefalha.h"
@@ -20,6 +21,15 @@
 #include "farolacao_fonte.h"
 
 // A lista cresce conforme a resposta dos addons; a UI virtualiza as linhas.
+
+enum {
+  STREAM_USENET_NENHUMA,
+  STREAM_USENET_GENERICA,
+  STREAM_USENET_TORBOX,
+  STREAM_USENET_NZBDAV,
+  STREAM_USENET_ALTMOUNT,
+  STREAM_USENET_STREMTHRU
+};
 
 typedef struct Stream {
   char rotulo[192];     // Nome curto da fonte
@@ -164,7 +174,30 @@ typedef struct Stream {
   // manda resolver no debrid local). So a lista de arquivos da fonte
   // (partes.h) le este: e um dos tres jeitos de achar o item no TorBox.
   char hashTorrent[48];
+  char nzbUrl[2048]; // Metadado do addon. A URL de reproducao da ponte fica em url.
+  int usenet;
+  int usenetPonte;
 } Stream;
+
+static inline int stream_url_eh_nzb(const char *url) {
+  const char *host, *caminho, *fim;
+  if (!url) return 0;
+  if (!strncasecmp(url, "https://", 8)) host = url + 8;
+  else if (!strncasecmp(url, "http://", 7)) host = url + 7;
+  else return 0;
+  caminho = host + strcspn(host, "/?#");
+  if (caminho == host || *caminho != '/') return 0;
+  fim = caminho + strcspn(caminho, "?#");
+  return fim - caminho >= 5 && !strncasecmp(fim - 4, ".nzb", 4);
+}
+
+static inline int stream_nzb_pendente(const Stream *s) {
+  return (s->nzbUrl[0] && !s->url[0]) || stream_url_eh_nzb(s->url);
+}
+
+static inline int stream_usenet_sonda_s(const Stream *s) {
+  return s && s->usenet ? 25 : 10;
+}
 
 // Parser sem rede: o chamador libera *saida. Retorna -1 se a alocacao falhar.
 int stream_extrair(const char *json, const char *provedor, Stream **saida);
@@ -193,6 +226,10 @@ void stream_folha_nome(const char *nome);
 // Indice no catalogo do conteudo da folha (-1: canal ou nenhum), para a logo
 // do titulo no lugar do nome (Ajustes > Texto das fontes > Logo do titulo).
 void stream_folha_item(int indice);
+// A GERACAO DA FOLHA que quem abre fixou com a identidade dela (app.c: id,
+// tipo, T/E). A escolha em "Arquivos desta fonte" a leva de volta
+// (stream_partes_escolheu_marca) para ser conferida antes da entrega.
+void stream_folha_marca(unsigned marca);
 // Folha de um CANAL ao vivo: a resolucao e o codec saem do nome (UHD/FHD/HD/SD,
 // H.265...) e entram no agrupamento e nos selos. Define tambem o contexto da
 // busca ANTES da selecao: canais ignoram filtros e regras de filme/episodio.
@@ -416,6 +453,7 @@ int stream_fonte_estado(int indice);
 int  stream_urls_para_aquecer(char dst[][256], int max);
 // Conferencia de uma URL avulsa, sem lista (bloqueia; chamar de fio proprio).
 int  stream_url_serve(const char *url, const char *cabecalhos);
+int  stream_url_serve_prazo(const char *url, const char *cabecalhos, int prazoS);
 // Ganchos do endereco final (cdnlink.h): quando a verificacao (ou
 // stream_url_serve) resolve uma URL que serve, chama isto com a original e o
 // endereco final, para o .tpk entregar o link do CDN ao player sem pedir de
@@ -446,6 +484,7 @@ void stream_capacidades(int *hdr,int *dv,int *hevc,int *av1);
 void stream_definir_decoder4k(int hevc, int avc, int vp9, int av1);
 // Effective playback support: decode, conversion or passthrough. -1 unknown.
 void stream_definir_audio_capacidades(int truehd, int dts, int dtshd, int eac3, int ac3);
+void stream_audio_capacidades(int *truehd, int *dts, int *dtshd, int *eac3, int *ac3);
 int stream_incompat_padrao(int regra);
 // Erro Media3 no automatico: nao repetir tamanho/codec nesta lista. `renderer`
 // diz de onde veio o erro: 0 video, 1 audio, 2 desconhecido. Erros de audio
@@ -471,6 +510,7 @@ int  stream_cabe_no_teto(const Stream *s);
 //         P2P experimental (p2p.h) tambem nao; o motivo esta em p2p_ultimo_erro()
 #define STREAM_P2P_FALHOU 3
 unsigned stream_lista_geracao(void);
+unsigned stream_lista_revisao(void);
 // Quantos torrents SEM url (so infoHash) ha na lista: os que so o P2P ou o
 // debrid tocam. Serve ao cartao "nenhuma fonte serve" dizer que ha P2P.
 int  stream_qtd_torrents(void);

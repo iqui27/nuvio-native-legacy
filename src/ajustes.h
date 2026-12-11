@@ -11,6 +11,7 @@
 #define NV_AJUSTES_H
 int ajustes_tv_home(void);
 #include <SDL2/SDL.h>
+#include <stdint.h>
 #include "idiomacod.h"
 #include "gfx.h"
 #include "video.h"
@@ -79,6 +80,7 @@ void ajustes_abrir_na_secao(int s);
 // O "Reconectar" do modal do Trakt na ilha (02/10): pousa na linha do Trakt,
 // onde o OK comeca o pareamento.
 void ajustes_abrir_no_trakt(void);
+void ajustes_abrir_no_gosto(void);
 // Fontes e addons > Escolha da fonte, na linha "Espera pelos add-ons": o destino
 // do OK na explicacao da espera na ilha do player (#202).
 void ajustes_abrir_na_espera_fonte(void);
@@ -88,6 +90,7 @@ void ajustes_abrir_na_espera_fonte(void);
 // (ajustes_pediu_novidades, lido e zerado pelo app.c).
 void ajustes_abrir_no_guia(int daNovidades);
 int  ajustes_pediu_novidades(void);
+void ajustes_abrir_byok_editor(void);
 // O guia esta na tela (por cima das ilhas de Ajustes).
 int  ajustes_guia_aberto(void);
 // Os atalhos "Abrir o Guia de TV / a Biblioteca / a Agenda / o Explorar /
@@ -130,6 +133,7 @@ int ajustes_animacoes_reduzidas_usuario(void);
 int ajustes_esmaecer(void);
 int ajustes_brilho_player(void);
 int ajustes_tunneling(void); // Android-only tunneled playback; default off.
+int ajustes_android_estereo(void); // Android-only optional PCM stereo downmix; default off.
 int ajustes_abrir_tocando(void); // "Abrir tocando" (minhanoite.h); default off.
 int ajustes_barras_pretas(void); // Android-only black letterbox bars; default off.
 int ajustes_afr(void);       // #641 Android-only display refresh-rate match; default off.
@@ -167,6 +171,8 @@ int ajustes_pausa_ambiente(void);
 int ajustes_classif_player(void);   // 1 = mostra a classificacao/guia parental no player (padrao)
 // "O que achou?" nos creditos (reacao.h). Ligado de fabrica.
 int ajustes_reacao_creditos(void);
+// "Pegou no sono" (dormiu.h): detecta sessao que morreu tocando. Ligado de fabrica.
+int ajustes_dormiu(void);
 // Formato do player (4K, HDR, Atmos, idioma do audio). Estilo: PLR_FMT_*; padrao
 // Pilula; a posicao e outro ajuste (PLR_POS_*).
 enum { PLR_FMT_TEXTO = 0, PLR_FMT_PILULA, PLR_FMT_MARCAS, PLR_FMT_SELOS, PLR_FMT_OFF, PLR_FMT_N };
@@ -287,10 +293,11 @@ void ajustes_log_vazar(void);   // imprime as rajadas de mudanca paradas (a cada
 // ajustes.c para o motivo de nao ser a paleta inteira. Branco e o padrao, que
 // e exatamente o anel que sempre existiu.
 void ajustes_acento(float *r, float *g, float *b);
-// Entrada sem perfil (Fluxo 00): 1 em volta do desenho. O destaque nao
-// escolhido (dinamico de fabrica ou reserva) vira NV_C_ACCENT e a tinta segue
-// o contraste dele; um tema fixo escolhido nao muda. Devolve o estado anterior.
-int ajustes_acento_entrada(int ligado);
+// Entrada sem perfil (Fluxo 00): usa NV_C_ACCENT no tema nao escolhido e
+// preserva os temas fixos. Comecar e Perfis exigem tinta com contraste de 4,5:1.
+// Passe 0 para sair. Devolve o estado anterior.
+enum { AJ_ACENTO_ENTRADA_PADRAO = 1, AJ_ACENTO_ENTRADA_CONTRASTE };
+int ajustes_acento_entrada(int modo);
 // 0 = tema fixo; CORVIVA_SIMPLES ("Da arte"), _GRADIENTE, _IMERSIVA,
 // _TEXTURA ou _TEXTURA_SUTIL: o destaque segue a arte do titulo em cena
 // (corviva.h). Sao LOCAIS: nao sobem para a conta e a conta nao os desfaz (ver
@@ -592,6 +599,7 @@ int   ajustes_envio_auto(void);
 int ajustes_detalhe_topo(void);
 int ajustes_detalhe_elenco_visto(void);
 void ajustes_detalhe_alternar_spoilers(void);
+int ajustes_detalhe_progresso_trilha(void);
 float ajustes_detalhe_veu(void);
 int   ajustes_trailer_auto(void);      // trailer mudo no fundo da pagina de titulo
 int   ajustes_trailer_hero(void);      // trailer no destaque da home
@@ -1027,6 +1035,9 @@ unsigned    ajustes_rapido_cor(int i, float *r, float *g, float *b);
 int         ajustes_rapido_cor_atual(void);
 const char *ajustes_rapido_cor_atual_nome(void);
 int         ajustes_rapido_cor_definir(int i);
+// Retrato e restauração usam o índice persistido, inclusive temas dinâmicos.
+int         ajustes_rapido_cor_retrato(void);
+int         ajustes_rapido_cor_restaurar(int tema);
 
 // Contas nativas compartilhadas (legado) ou uma copia separada por conta+perfil.
 int  ajustes_provedores_compartilhados(void);
@@ -1068,6 +1079,34 @@ void ajustes_farol_avisos_definir(int ligado);
 int  ajustes_farol_recomendar(void);
 void ajustes_farol_recomendar_definir(int ligado);
 int  ajustes_farol_llm_ativo(void);
+// Onda 2: 0 = Nuvio Sense (falar), 1 = Central de controle ao segurar CH+.
+int  ajustes_segurar_ilha(void);
+
+// Onda 3 Lote E: aplicacao e desfazer em pacote atomico de ajustes locais da TV.
+#define AJ_SENSE_PACOTE_MAX 4
+typedef enum {
+  AJ_SENSE_OP_NENHUM = 0,
+  AJ_SENSE_OP_FONTE_HDR = 1,
+  AJ_SENSE_OP_FONTE_PRIORIDADE = 2
+} AjSenseOp;
+
+typedef struct {
+  AjSenseOp op;
+  int       antes;
+  int       depois;
+} AjSenseMudanca;
+
+typedef struct {
+  uint64_t       geracao;
+  int            n;
+  AjSenseMudanca itens[AJ_SENSE_PACOTE_MAX];
+} AjSensePacote;
+
+int         ajustes_sense_aplicar(const AjSensePacote *p);
+int         ajustes_sense_desfazer(const AjSensePacote *p);
+uint64_t    ajustes_sense_geracao(void);
+const char *ajustes_sense_op_rotulo(AjSenseOp op);
+const char *ajustes_sense_op_valor_nome(AjSenseOp op, int idx);
 #endif
 
 // External audio uses the webOS converter; disabled by default.

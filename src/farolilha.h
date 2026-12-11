@@ -27,6 +27,34 @@
 #define NV_FAROLILHA_H
 #include <stddef.h>
 
+typedef enum {
+  FAROLILHA_SENSE_OUVINDO,
+  FAROLILHA_SENSE_PENSANDO,
+  FAROLILHA_SENSE_PRONTO,
+  FAROLILHA_SENSE_FEITO
+} FarolIlhaSense;
+
+// Cor RGB do glifo, independente do tema escolhido para os controles.
+unsigned farolilha_sense_rgb(FarolIlhaSense estado);
+
+// Contrato de movimento F-M1 (Fileira do Sense: recolhe -> rola -> embaralha -> assenta).
+#define FAROL_FM1_COLLAPSE_MS      360
+#define FAROL_FM1_ROLL_MS          420
+#define FAROL_FM1_SHUFFLE_MS       280
+#define FAROL_FM1_SETTLE_MS        240
+#define FAROL_FM1_REDUCED_FADE_MS  200
+#define FAROL_FM1_CARDS            6
+
+typedef struct {
+  float dx, dy;
+  float rotDeg;
+  float scale;
+  float novaCapaAlpha;
+  int   focoVisivel;
+} FarolFm1Pose;
+
+void farolilha_fm1_amostrar(int tempoMs, int reduzido, int idx, FarolFm1Pose *out);
+
 #define FAROLILHA_FALHAS_MIN    2
 #define FAROLILHA_PARADAS_MIN   2
 #define FAROLILHA_DISPENSA_S    86400LL     // 24 h

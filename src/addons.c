@@ -756,6 +756,34 @@ int addons_copiar_identidades(AddonIdentidade *saida, int max, unsigned versao, 
   return n;
 }
 
+int addons_saude_copiar(AddonSaudeRef *out, int max, unsigned versao, int perfil) {
+  int n = -1;
+  if (!out || max < 0 || perfil < 0) return -1;
+  pthread_mutex_lock(&addonTrava);
+  if (versao == versaoLista && perfil == addons_perfil_da_lista() && nAddon <= max) {
+    n = nAddon;
+    for (int i = 0; i < n; i++) {
+      const char *nm = addon[i].nome[0] ? addon[i].nome : addon[i].id;
+      size_t j = 0;
+      memset(&out[i], 0, sizeof out[i]);
+      if (nm) {
+        while (nm[j] && j + 1 < sizeof out[i].nome) {
+          unsigned char c = (unsigned char)nm[j];
+          out[i].nome[j] = (c < 0x20 || c == 0x7F) ? ' ' : (char)c;
+          j++;
+        }
+        out[i].nome[j] = 0;
+      }
+      chaveEstatistica(addon[i].base, 0, out[i].chave);
+      out[i].ativo = addon[i].ativo;
+      out[i].temFontes = addon[i].fonte && !addon[i].soVivo;
+    }
+    if (perfil != addons_perfil_da_lista()) n = -1;
+  }
+  pthread_mutex_unlock(&addonTrava);
+  return n;
+}
+
 int addons_n(void) { return nAddon; }
 // Sobe a cada mudanca na LISTA (conta, liga/desliga, adicao, esquecer). Quem
 // ja consultou fontes com a lista antiga refaz a consulta ao ver mudar.
@@ -1256,6 +1284,7 @@ static pthread_t fioLeg;
 static int fioLegVivo, fioLegCriado, legParar;
 static char legId[64], legTipo[16];
 static unsigned legGeracao;
+static uint64_t legVersao;
 static uint64_t legSessao;
 // Extras do Stremio do arquivo que toca (#201). Valem so para `id`: o titulo
 // seguinte nao herda o nome nem o hash do anterior.
@@ -1267,17 +1296,22 @@ typedef struct {
   char video[4096];
   int exigeCab;
 } LegExtras;
+static pthread_mutex_t legTrava = PTHREAD_MUTEX_INITIALIZER;
 static LegExtras legExt;
 static int (*legServidor)(const char *, Legenda *, int, char *, size_t);
-void addons_legendas_servidor(int (*resolver)(const char *, Legenda *, int, char *, size_t)) {
+static int (*legServidorUrl)(const char *);
+void addons_legendas_servidor(int (*resolver)(const char *, Legenda *, int, char *, size_t),
+                              int (*ehSessaoUrl)(const char *)) {
+  pthread_mutex_lock(&legTrava);
   legServidor = resolver;
+  legServidorUrl = resolver ? ehSessaoUrl : NULL;
+  pthread_mutex_unlock(&legTrava);
 }
 // A busca com extras soma resultados a lista anterior ao terminar.
 static int legManter;
 // Hash ja medido, para a mesma fonte nao ir de novo ao CDN a cada busca.
 static char hashDeUrl[4096], hashMedido[20];
 static unsigned long long hashTam;
-static pthread_mutex_t legTrava = PTHREAD_MUTEX_INITIALIZER;
 
 int addons_n_legendas(void) {
   int n;
@@ -1312,6 +1346,21 @@ const Legenda *addons_legenda(int i) {
   return r;
 }
 
+uint64_t addons_legendas_versao(void) {
+  uint64_t v;
+  pthread_mutex_lock(&legTrava); v = legVersao; pthread_mutex_unlock(&legTrava);
+  return v;
+}
+
+// Call under legTrava. A NULL list with count zero clears the snapshot.
+static void legSubstituirLista(const Legenda *v, int n) {
+  size_t bytes = (size_t)n * sizeof *v;
+  if (n == nLegs && (!bytes || !memcmp(legs, v, bytes))) return;
+  if (bytes) memcpy(legs, v, bytes);
+  nLegs = n;
+  legVersao++;
+}
+
 int addons_legendas_copiar(Legenda *dst, int max, unsigned *geracao, int *prontas) {
   int n, i;
   pthread_mutex_lock(&legTrava);
@@ -1330,8 +1379,7 @@ void addons_shot_legendas(const Legenda *v, int n) {
   pthread_mutex_lock(&legTrava);
   if (n > LEG_MAX) n = LEG_MAX;
   if (n < 0) n = 0;
-  memcpy(legs, v, (size_t)n * sizeof *v);
-  nLegs = n;
+  legSubstituirLista(v, n);
   legGeracao++;
   pthread_mutex_unlock(&legTrava);
 }
@@ -1527,14 +1575,12 @@ static void publicarLegendas(LegBusca *B, int final) {
   pthread_mutex_lock(&legTrava);
   if (atual && !legParar && B->geracao == legGeracao) {
     if (B->manter) {
-      int i;
+      int i, antes = nLegs;
       // Mantem ordem e indices atuais: a escolha ativa continua na mesma entrada.
       for (i = 0; i < n && nLegs < LEG_MAX; i++)
         if (!legendaRepetida(legs, nLegs, &achadas[i])) legs[nLegs++] = achadas[i];
-    } else {
-      memcpy(legs, achadas, sizeof legs);
-      nLegs = n;
-    }
+      if (nLegs != antes) legVersao++;
+    } else legSubstituirLista(achadas, n);
   }
   pthread_mutex_unlock(&legTrava);
   if (atual) nv_perfil_sessao_destravar();
@@ -1814,9 +1860,11 @@ static void *buscarLegendas(void *u) {
     snprintf(B.tipo, sizeof B.tipo, "%s", legTipo);
     B.geracao = legGeracao; B.sessao = legSessao;
     B.manter = legManter;
+    int (*srv)(const char *, Legenda *, int, char *, size_t) = legServidor;
+    int (*srvUrl)(const char *) = legServidorUrl;
     pthread_mutex_unlock(&legTrava);
     // Server URLs must not enter the addon hash/extras path.
-    if (!legServidor) prepararExtras(&B);
+    if (!srv) prepararExtras(&B);
     episodioPedido(B.id, &B.temporada, &B.episodio);
     B.nGrupos = gruposIdioma(B.grupos);
     for (i = 0; i < B.nGrupos; i++) {
@@ -1825,25 +1873,25 @@ static void *buscarLegendas(void *u) {
     }
     LegExtras selected;
     pthread_mutex_lock(&legTrava); selected = legExt; pthread_mutex_unlock(&legTrava);
-    Legenda *server = legServidor && !strcmp(selected.id, B.id) && selected.video[0]
-      ? calloc(LEG_MAX, sizeof *server) : NULL;
+    int ehSrvUrl = srv && !strcmp(selected.id, B.id) && selected.video[0] &&
+                   (!srvUrl || srvUrl(selected.video));
+    Legenda *server = ehSrvUrl ? calloc(LEG_MAX, sizeof *server) : NULL;
     char serverId[64] = "";
-    int ns = server ? legServidor(selected.video, server, LEG_MAX, serverId, sizeof serverId) : -1;
+    int ns = server ? srv(selected.video, server, LEG_MAX, serverId, sizeof serverId) : -1;
     if (ns >= 0) {
       B.extras[0] = 0;
-      snprintf(B.id, sizeof B.id, "%s", serverId);
+      if (serverId[0]) snprintf(B.id, sizeof B.id, "%s", serverId);
+      else if (jfid_e(B.id)) B.id[0] = 0;
       episodioPedido(B.id, &B.temporada, &B.episodio);
       int current = nv_perfil_sessao_travar(B.sessao);
       pthread_mutex_lock(&legTrava);
-      if (current && B.geracao == legGeracao && !legParar) {
-        memcpy(legs, server, (size_t)ns * sizeof *server); nLegs = ns;
-      }
+      if (current && B.geracao == legGeracao && !legParar) legSubstituirLista(server, ns);
       pthread_mutex_unlock(&legTrava);
       if (current) nv_perfil_sessao_destravar();
       B.manter = 1;
     }
     free(server);
-    if (legServidor && ns < 0 && !jfid_e(B.id)) prepararExtras(&B);
+    if (srv && ns < 0 && !jfid_e(B.id)) prepararExtras(&B);
     B.origens = B.id[0] && !jfid_e(B.id) ? capturarPedidos(B.sessao, &B.nLotes, NULL) : NULL;
     B.lotes = calloc((size_t)(B.nLotes > 0 ? B.nLotes : 1), sizeof *B.lotes);
     if (!B.lotes) printf("[legendas] candidatos: memoria indisponivel\n");
@@ -2222,7 +2270,8 @@ int addons_aceita_id(int i, const char *tipo, const char *id) {
 }
 
 int addons_watchstate(int i, WsDecl *out) {
-  if (i < 0 || i >= nAddon || !addon[i].ativo || !addon[i].ws.push) return 0;
+  if (!out || i < 0 || i >= nAddon || !addon[i].ativo ||
+      (!addon[i].ws.push && !addon[i].ws.pull)) return 0;
   *out = addon[i].ws;
   return 1;
 }
@@ -2530,7 +2579,7 @@ void addons_legendas_reiniciar(void) {
   // Zerar o alvo e o que desarma a guarda de "mesmo pedido" logo abaixo; a
   // geracao nova faz o fio vivo, se houver, descartar o que ja tinha juntado.
   legId[0] = 0; legTipo[0] = 0;
-  nLegs = 0;
+  legSubstituirLista(NULL, 0);
   legGeracao++;
   pthread_mutex_unlock(&legTrava);
   if (id[0]) addons_buscar_legendas(id, tp[0] ? tp : "movie");
@@ -2554,12 +2603,12 @@ void addons_buscar_legendas(const char *imdb, const char *tipo) {
     pthread_mutex_unlock(&legTrava);
     return;
   }
-  if (strcmp(id, legId)) memset(&legExt, 0, sizeof legExt);
+  if (strcmp(id, legExt.id)) memset(&legExt, 0, sizeof legExt);
   snprintf(legId, sizeof legId, "%s", id);
   snprintf(legTipo, sizeof legTipo, "%s", tp);
   legGeracao++; legSessao = nv_perfil_sessao_ler();
   legManter = 0;
-  nLegs = 0;
+  legSubstituirLista(NULL, 0);
   if (fioLegVivo) { pthread_mutex_unlock(&legTrava); return; }
   juntar = fioLegCriado;
   pthread_mutex_unlock(&legTrava);
@@ -2588,8 +2637,15 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
   snprintf(novo.hash, sizeof novo.hash, "%s", hash ? hash : "");
   snprintf(novo.video, sizeof novo.video, "%s", urlVideo ? urlVideo : "");
   novo.exigeCab = exigeCabecalhos != 0;
+  int (*srv)(const char *, Legenda *, int, char *, size_t);
+  int (*srvUrl)(const char *);
+  pthread_mutex_lock(&legTrava);
+  srv = legServidor;
+  srvUrl = legServidorUrl;
+  pthread_mutex_unlock(&legTrava);
+  int servidor = srv && srvUrl && novo.video[0] && srvUrl(novo.video);
   // Nada que um addon possa usar: o pedido sem extras ja e o que esta feito.
-  if (!novo.arquivo[0] && !novo.tamanho && !novo.hash[0] &&
+  if (!servidor && !novo.arquivo[0] && !novo.tamanho && !novo.hash[0] &&
       !legextras_url_remota(novo.video)) return;
 
   pthread_mutex_lock(&legTrava);
@@ -2599,12 +2655,14 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
   }
   legExt = novo;
   // Mesmo titulo: soma resultados, mesmo se a primeira busca ainda roda.
-  manter = !strcmp(id, legId) && !strcmp(tp, legTipo);
+  // Personal-server sources clear pre-fetched addon subtitles so auto-select
+  // waits for in-folder server subtitles first.
+  manter = !servidor && !strcmp(id, legId) && !strcmp(tp, legTipo);
   snprintf(legId, sizeof legId, "%s", id);
   snprintf(legTipo, sizeof legTipo, "%s", tp);
   legGeracao++; legSessao = nv_perfil_sessao_ler();
   legManter = manter;
-  if (!manter) nLegs = 0;
+  if (!manter) legSubstituirLista(NULL, 0);
   printf("[legendas] fonte conhecida: refazendo a busca com extras%s\n",
          manter ? " (soma a lista atual)" : "");
   fflush(stdout);
@@ -2789,6 +2847,7 @@ static int streamIdsExtras(Consulta *c, const AddonPedido *a, int cobreOriginal,
 // debrid: a URL de playback leva o pedido dentro e muda com o id), o mesmo
 // hashTorrent, ou o mesmo nome de arquivo com o mesmo videoSize.
 static int mesmaFonte(const Stream *x, const Stream *y) {
+  if (stream_nzb_pendente(x) != stream_nzb_pendente(y)) return 0;
   if (x->url[0] && !strcmp(x->url, y->url)) return 1;
   if (x->infoHash[0] && y->infoHash[0])
     return !strcasecmp(x->infoHash, y->infoHash) && x->fileIdx == y->fileIdx;
@@ -4332,7 +4391,7 @@ void addons_encerrar(void) {
   pthread_mutex_unlock(&legTrava);
   if (juntarLeg) pthread_join(fioLeg, NULL);
   pthread_mutex_lock(&legTrava);
-  fioLegCriado = fioLegVivo = 0; nLegs = 0;
+  fioLegCriado = fioLegVivo = 0; legSubstituirLista(NULL, 0);
   pthread_mutex_unlock(&legTrava);
   free(resultado); resultado = NULL; nResultado = 0;
   estado = ADD_PARADO;
@@ -4449,7 +4508,7 @@ void addons_abrir_sessao(void) {
   }
   stream_invalidar("profile opened");
   pthread_mutex_lock(&legTrava);
-  legId[0] = legTipo[0] = 0; nLegs = legManter = 0;
+  legId[0] = legTipo[0] = 0; legManter = 0; legSubstituirLista(NULL, 0);
   memset(legs, 0, sizeof legs); memset(&legExt, 0, sizeof legExt);
   hashDeUrl[0] = hashMedido[0] = 0; hashTam = 0;
   legGeracao++; legSessao = sessao;

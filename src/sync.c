@@ -10,8 +10,24 @@ void servidores_esquecer_todos(void);   // servidores.c: wipe every profile's to
 #include "diario.h"
 #include "farolsinal.h"
 #include "farolcompor.h"
+#include "farol.h"
+#include "faroldica.h"
+#include "homekitapp.h"
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((weak)) void farolcompor_esquecer(void) {}
+__attribute__((weak)) void farol_esquecer(void) {}
+__attribute__((weak)) void faroldica_esquecer_disco(void) {}
+__attribute__((weak)) void homekit_esquecer_disco(void) {}
+__attribute__((weak)) void farol_fileiras_usuario_esquecer(void) {}
+#endif
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern void senseregras_esquecer(void) __attribute__((weak_import));
+extern void sensebyok_esquecer_tudo(void) __attribute__((weak_import));
+#elif defined(__GNUC__) || defined(__clang__)
+#pragma weak senseregras_esquecer
+#pragma weak sensebyok_esquecer_tudo
+extern void senseregras_esquecer(void);
+extern void sensebyok_esquecer_tudo(void);
 #endif
 #include "trava.h"
 #include <time.h>
@@ -68,6 +84,7 @@ __attribute__((weak)) void farolcompor_esquecer(void) {}
 #include "homefil.h"
 #include "cachearte.h"
 #include "extras.h"
+#include "mdblist_sync.h"
 #include "arteescolha.h"
 #include "guia.h"
 #include "js.h"
@@ -254,6 +271,7 @@ static int perfilDoCiclo, cicloInterrompido, pedidoComFioVivo;
 // desde a ultima troca). Ver sync_perfil_pronto.
 static int perfilAplicado;
 static char *colBlob;       // sync_pull_collections, lido por colecoes.c no fio principal
+static int colBlobFresco;
 static int   temColBlob;
 // sync_pull_library e sync_pull_watched_items, crus, lidos por contalib.c no
 // fio principal. Guardar o corpo em vez de contar e o conserto deste issue: as
@@ -782,6 +800,9 @@ static void puxarCredenciais(void) {
   if (!ok2xx(r, st) || !perfilDoCicloAtual()) { free(r); return; }
   debrid_conta_iniciar(&debridDoCiclo);
   temDebridRem = 1;
+  // A resposta do perfil tambem pode remover a chave previamente aplicada.
+  mdbKey[0] = 0;
+  temMdb = 1;
 
   // Trakt, debrid e mdblist compartilham as MESMAS RPC, separados so pelo campo
   // `provider`. Uma leitura serve para os tres.
@@ -805,8 +826,7 @@ static void puxarCredenciais(void) {
         temTmdb = 1;
     }
     else if (!strcmp(prov, "mdblist")) {
-      if (js_texto(cred, cred + strlen(cred), "api_key", mdbKey, sizeof mdbKey))
-        temMdb = 1;
+      js_texto(cred, cred + strlen(cred), "api_key", mdbKey, sizeof mdbKey);
     }
     else if (!strcmp(prov, "animeskip")) {
       if (js_texto(cred, cred + strlen(cred), "client_id", animeskipId, sizeof animeskipId))
@@ -1270,6 +1290,7 @@ static void puxarSoLeitura(void) {
 
   snprintf(corpo, sizeof corpo, "{\"p_profile_id\":%d}", perfil);
   cColecoes = puxarBlob("sync_pull_collections", corpo, &colBlob);
+  colBlobFresco = cColecoes >= 0 && ultimoSt >= 200 && ultimoSt < 300;
   cColecoes = guardarOuCopia(CC_COLECOES, perfil, cColecoes, &colBlob);
   // Collections RPC may return an object: a zero array count is still a successful blob.
   if (cColecoes >= 0 && colBlob) temColBlob = 1;
@@ -1325,6 +1346,7 @@ static void puxarSoLeitura(void) {
 // sobe — subir exige a base que o servidor nao deu.
 static void soLeituraDaCopia(int st) {
   int perfil = perfis_ativo();
+  colBlobFresco = 0;
   cColecoes = copiaBlob(CC_COLECOES, perfil, st, &colBlob);
   // Collections RPC may return an object: a zero array count is still a successful blob.
   if (cColecoes >= 0 && colBlob) temColBlob = 1;
@@ -1686,7 +1708,8 @@ static int aplicarEstruturaDaConta(int medir) {
   if (medir) spMarcar(SP_ORDEM);
   if (temColBlob && colBlob) {
     unsigned antes = col_revisao();
-    colfileiras_receber(colBlob);
+    if (colBlobFresco) colfileiras_receber(colBlob);
+    else colfileiras_receber_cache(colBlob);
     if (antes != col_revisao()) mudou = 1;
     free(colBlob); colBlob = NULL; temColBlob = 0;
   }
@@ -1849,7 +1872,16 @@ void sync_passo(unsigned agoraMs) {
   }
   if (temTmdb)      { desc_tmdb_definir(tmdbKey);   temTmdb = 0; }
   if (temAnimeskip) { segfontes_animeskip_id_conta(animeskipId); temAnimeskip = 0; }
-  if (temMdb)       { extras_definir_chave(mdbKey); temMdb = 0; }
+  if (temMdb) {
+    if (perfilDoCicloAtual() && nv_perfil_sessao_travar(sessaoDoCiclo)) {
+      unsigned long long ger = mdblist_sync_contexto(usuarioDoCiclo, perfilDoCiclo, sessaoDoCiclo);
+      if (ger) mdblist_sync_apikey(ger, mdbKey);
+      extras_definir_chave(mdbKey);
+      nv_perfil_sessao_destravar();
+    }
+    memset(mdbKey, 0, sizeof mdbKey);
+    temMdb = 0;
+  }
   spMarcar(SP_CRED);
   // A mesma aplicacao que pode ter ocorrido cedo: as caixas consumidas
   // estao vazias, e nao repetem o parse, a gravacao nem a remontagem.
@@ -2387,6 +2419,8 @@ void sync_abrir_sessao(int antes) {
   if (antes > 0 && antes != perfis_ativo()) sync_trocar_perfil(antes);
   // A fresh opening of the same profile also starts a new history map.
   if (nv_perfil_sessao_travar(sessao)) {
+    if (sessao_logada()) mdblist_sync_contexto(sessao_usuario(), perfis_ativo(), sessao);
+    else mdblist_sync_contexto(NULL, 0, sessao);
     contalib_esquecer();
     vistoep_esquecer();
     cat_historico_contexto("", 0);
@@ -2411,7 +2445,7 @@ void sync_abrir_sessao(int antes) {
   c = contacache_ler(CC_VISTOS, perfis_ativo(), sessao_usuario(), NULL);
   if (c) { contalib_ler_vistos(c); if (!trakt_ativo()) contalib_aplicar_vistos(); free(c); }
   c = contacache_ler(CC_COLECOES, perfis_ativo(), sessao_usuario(), NULL);
-  if (c) { colfileiras_receber(c); free(c); }
+  if (c) { colfileiras_receber_cache(c); free(c); }
   contapend_aplicar_local();
 }
 
@@ -2442,6 +2476,8 @@ void sync_esquecer_usuario(void) {
   ajustesTemLocal = 0;
   // Reject old worker publications before any private cache is purged.
   perfis_invalidar_sessao();
+  mdblist_sync_logout();
+  extras_definir_chave("");
   cat_historico_contexto("", 0);
   // A ordem importa pouco, mas o CONJUNTO nao: cada linha aqui corresponde a
   // uma coisa que sobrevivia ao logout.
@@ -2478,7 +2514,13 @@ void sync_esquecer_usuario(void) {
   // O gosto do Farol: modelo, estado de processamento, cache de fichas e a
   // marca "notas do Trakt ja lidas" — tudo e da conta que saiu (issue 43).
   farolsinal_esquecer();
+  farol_fileiras_usuario_esquecer();
+  if (senseregras_esquecer) senseregras_esquecer();
+  if (sensebyok_esquecer_tudo) sensebyok_esquecer_tudo();
   farolcompor_esquecer();
+  farol_esquecer();
+  faroldica_esquecer_disco();
+  homekit_esquecer_disco();
   trava_esquecer();
   trava_definir_conta("");
   // O jornal da conta sai da MEMORIA; o arquivo (por usuario, so ids) fica

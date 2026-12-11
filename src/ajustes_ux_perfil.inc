@@ -60,7 +60,7 @@ static void pfWipePin(void) { memset(admPin, 0, sizeof admPin); memset(pfPinNovo
 static void pfAbrirPin(const char *titulo, const char *dica) {
   teclado_abrir_com(titulo, dica, ADMIN_PIN_MAX, "0123456789", NULL);
   teclado_tipo(TECLADO_TIPO_SENHA);
-  teclado_mascarar(1);
+  teclado_mascarar(1);teclado_ocultar_contador(1);
   stCampo = PF_CAMPO;
 }
 
@@ -116,7 +116,7 @@ static void pfExigirAdmin(int acao, int alvo) {
   if (pfAdminOk == perfis_ativo() && acao != PA_DESBLOQ) { pfExecutar(); return; }
   for (i = 0; i < perfis_n(); i++) { const ContaPerfil *p = perfis_item(i); if (p && p->indice == perfis_principal()) pp = p; }
   if(acao==PA_DESBLOQ && admin_perfil_pin_definido(perfis_ativo())) { pfFase=1;admIdx=perfis_ativo();pfAbrirPin("PIN do perfil","Digite o PIN para abrir os ajustes.");return; }
-  if (pp && pp->temPin) { pfFase = 1; admIdx = pp->indice; pfAbrirPin("PIN de administrador", "O PIN do perfil principal da conta."); return; }
+  if (pp && perfis_acesso_protegido(pp)) { pfFase = 1; admIdx = pp->indice; pfAbrirPin("PIN de administrador", "O PIN do perfil principal da conta."); return; }
   if (admin_pin_definido()) { pfFase = 2; pfAbrirPin("PIN de administrador", "O PIN de administrador desta TV."); return; }
   if (pfEhAdmin() && !perfil_infantil_ativo()) {
     pfFase = 3;

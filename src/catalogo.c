@@ -29,6 +29,7 @@ __attribute__((weak)) int servidores_visto(const char *id, const char *tipo) { (
 #include <dirent.h>
 
 static int mesmoTitulo(const char *a, const char *b);
+static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigned tam);
 static ProgRegistro *lerProgresso(int *k);
 static int aplicarProgressoEm(CatItem *v, int m, const ProgRegistro *regs, int k);
 static int removidoVence(const CatItem *c, const void *u);
@@ -161,6 +162,29 @@ int cat_blocos_aposentados(void) {
 static CatItem *itens;
 static int n;
 static CatFileira fils[CAT_FIL_MAX];
+// Janelas do Sense continuam pertencendo à conta quando a Home oculta a fileira.
+// Os marcadores seguem os índices de itens e são escritos sob pubTrava.
+enum { ITEM_SENSE = 1, ITEM_OUTRA_FILEIRA = 2 };
+static unsigned char itensSense[CAT_CAP_MAX];
+
+static int fileiraSense(const char *chave) {
+  return !strncmp(chave, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1);
+}
+
+static int fileiraDinamica(const char *chave) {
+  return fileiraSense(chave) || !strncmp(chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1);
+}
+
+static void marcarJanela(unsigned char *marcas, int qtd, const CatFileira *f,
+                         unsigned char marca) {
+  if (f->ini < 0 || f->ini >= qtd || f->n <= 0) return;
+  int fim = f->ini + (f->n < qtd - f->ini ? f->n : qtd - f->ini);
+  for (int i = f->ini; i < fim; i++) marcas[i] |= marca;
+}
+
+static int vagaExtra(const CatItem *it) {
+  return !it->imdb[0] && !it->titulo[0] && !it->tipo[0];
+}
 static int nFils;
 static int nAlocado;
 // 1 enquanto o catalogo na tela veio do cache em disco, e nao da rede desta
@@ -177,7 +201,7 @@ static int garantirEspaco(int quero) {
   CatItem *novo;
   int alvo;
   if (quero <= nAlocado) return 1;
-  if (quero > CAT_MAX) quero = CAT_MAX;
+  if (quero > CAT_CAP_MAX) quero = CAT_CAP_MAX;
   alvo = nAlocado ? nAlocado * 2 : 64;
   while (alvo < quero) alvo *= 2;
   novo = realloc(itens, sizeof(CatItem) * (size_t)alvo);
@@ -233,6 +257,18 @@ static int  *epIni, *epQtd, nEps;
 // vaga e reescrita na volta le texto misturado por um quadro. Nao e heap
 // liberado e nao cresce; copiar para fora mudaria as 35 chamadas.
 static pthread_mutex_t epTrava = PTHREAD_MUTEX_INITIALIZER;
+
+typedef struct {
+  int  ativo;
+  char chaveFil[64];
+  char imdb[64];
+  int  temporada;
+  int  episodio;
+  char epVid[64];
+} CatEpFixo;
+
+#define CAT_EP_FIXO_MAX 128
+static CatEpFixo epFixos[CAT_EP_FIXO_MAX];
 // SOBE A CADA TROCA DO CATALOGO INTEIRO. Quem guarda um indice (a pagina de
 // detalhe guarda) precisa saber que ele deixou de valer — e, no caso dos
 // episodios, que a faixa dele foi ZERADA junto e ninguem vai repedir sozinho.
@@ -561,6 +597,7 @@ int cat_carregar(const char *dirArte) {
   if (!f) { printf("catalogo: %s ausente, seguindo sem ele\n", caminho); return 0; }
 
   char linha[2048];
+  memset(itensSense, 0, sizeof itensSense);
   n = 0;
   while (n < CAT_MAX && garantirEspaco(n + 1) && fgets(linha, sizeof linha, f)) {
     if (linha[0] == '\n' || linha[0] == '#') continue;
@@ -832,7 +869,9 @@ static const char *cacheMetadataLanguage(void) {
 // Version 9 records metadata language: cached poster URLs are localized too.
 // Version 10 adds exact remote episode identity, even if padding keeps sizeof stable.
 // Version 11 records when the rows last came whole from the network (frescoEm).
-#define CACHE_VERSAO 11
+// Version 12 omits exclusive Sense items even when the Home hides their row.
+// Version 11 has no provenance for items whose Sense row was already hidden.
+#define CACHE_VERSAO 12
 // Mesmo cabecalho, itens CODIFICADOS (zeros em corrida). Um CatItem tem ~16 KB
 // e quase tudo e zero (buffers de URL dimensionados para o pior caso): 1600
 // titulos eram 25,6 MB gravados na MEMFS dentro da trava do sistema de arquivos
@@ -1117,7 +1156,9 @@ int cat_gravar_cache_se_sessao(const char *dirArte, const char *donoEsperado,
   // A copia custa um memcpy do catalogo (o mesmo de cada troca de bloco) e
   // tira a codificacao de dentro da trava. tests/catcachecorrida.sh.
   catTravar();
-  qtd = n; qf = nFils;
+  // A cauda manual e transitória e fica fora das fileiras; persisti-la faria o
+  // cache exceder o teto de leitura e invalidaria o retrato inteiro da rede.
+  qtd = n > CAT_MAX ? CAT_MAX : n; qf = nFils;
   copia = malloc(sizeof(CatItem) * (size_t)(qtd > 0 ? qtd : 1));
   copiaFils = malloc(sizeof(CatFileira) * (size_t)(qf > 0 ? qf : 1));
   if (!copia || !copiaFils) {
@@ -1125,7 +1166,12 @@ int cat_gravar_cache_se_sessao(const char *dirArte, const char *donoEsperado,
     free(copia); free(copiaFils); return 0;
   }
   if (qtd > 0) memcpy(copia, itens, sizeof(CatItem) * (size_t)qtd);
-  if (qf > 0) memcpy(copiaFils, fils, sizeof(CatFileira) * (size_t)qf);
+  int qfCache = 0;
+  for (int r = 0; r < qf; r++)
+    if (!fileiraSense(fils[r].chave)) copiaFils[qfCache++] = fils[r];
+  qf = qfCache;
+  for (int i = 0; i < qtd; i++)
+    if (itensSense[i] == ITEM_SENSE) memset(&copia[i], 0, sizeof copia[i]);
   pthread_mutex_unlock(&pubTrava);
   nv_perfil_sessao_destravar();
   c.nItens = qtd; c.nFileiras = qf;
@@ -1292,11 +1338,18 @@ int cat_ler_cache(const char *dirArte) {
   fclose(f);
   // Fileiras do Farol so aparecem quando o compositor as reentrega na volta;
   // a copia do disco nunca e desenhada antes disso.
-  { int r, w = 0;
-    for (r = 0; r < nLidas; r++)
-      if (strncmp(lidas[r].chave, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1))
-        lidas[w++] = lidas[r];
-    nLidas = w; }
+  unsigned char marcas[CAT_CAP_MAX] = {0};
+  int manter = 0;
+  for (int r = 0; r < nLidas; r++) {
+    int dinamica = fileiraDinamica(lidas[r].chave);
+    marcarJanela(marcas, c.nItens, &lidas[r], dinamica ? 1 : 2);
+    if (!dinamica) lidas[manter++] = lidas[r];
+  }
+  nLidas = manter;
+  for (int i = 0; i < c.nItens; i++)
+    if (marcas[i] == 1) memset(&novo[i], 0, sizeof novo[i]);
+  while (c.nItens > 0 && marcas[c.nItens - 1] < 2 && vagaExtra(&novo[c.nItens - 1]))
+    c.nItens--;
   // Reaproveita o caminho de troca de bloco, que ja e o seguro para o fio de
   // desenho — e o que corta as janelas de fileira pelo tamanho real.
   cat_definir_tudo(novo, c.nItens, lidas, nLidas);
@@ -1311,21 +1364,168 @@ int cat_ler_cache(const char *dirArte) {
 
 int cat_do_cache(void) { return veioDoCache; }
 
-int cat_remover_fileiras_prefixo(const char *dirArte, const char *prefixo) {
-  static CatFileira manter[CAT_FIL_MAX];
-  size_t tam;
-  int r, m = 0, tiradas = 0;
-  if (!prefixo || !(tam = strlen(prefixo))) return 0;
-  catTravar();
-  for (r = 0; r < nFils && r < CAT_FIL_MAX; r++) {
-    if (!strncmp(fils[r].chave, prefixo, tam)) tiradas++;
-    else manter[m++] = fils[r];
+static int janelaExtraExclusiva(int r) {
+  const CatFileira *f = &fils[r];
+  if (f->n <= 0 || f->ini < 0 || f->ini > n - f->n) return 0;
+  for (int i = 0; i < nFils; i++) {
+    if (i != r && fils[i].n > 0 && fils[i].ini < f->ini + f->n &&
+        f->ini < fils[i].ini + fils[i].n) return 0;
   }
-  pthread_mutex_unlock(&pubTrava);
-  if (!tiradas) return 0;
-  cat_republicar_fileiras(manter, m);
-  cat_gravar_cache(dirArte);
+  return 1;
+}
+
+// As vagas são reutilizáveis sem deslocar índices persistidos pelo player e
+// sem mexer nas janelas de fileiras temporariamente ocultas pela Home.
+static void publicarItensExtra(CatItem *novo, int qtd) {
+  int novoN = qtd;
+  while (novoN > 0 && vagaExtra(&novo[novoN - 1])) novoN--;
+  if (novoN > nFaixas) garantirFaixas(novoN);
+  if (nFaixas > novoN) nFaixas = novoN;
+  epVersaoSobe();
+  if (novoN < n) __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
+  aposentar(itens);
+  __atomic_store_n(&itens, novo, __ATOMIC_RELEASE);
+  nAlocado = qtd;
+  __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
+}
+
+static int removerFileirasLocked(const char *chave, size_t prefixo) {
+  static CatFileira manter[CAT_FIL_MAX];
+  CatItem *novo = NULL;
+  int m = 0, tiradas = 0;
+  unsigned char marcas[CAT_CAP_MAX] = {0};
+  int limparOrfas = prefixo == sizeof CAT_PREFIXO_SENSE_USR - 1 && fileiraSense(chave);
+  unsigned char mascara = ITEM_OUTRA_FILEIRA | (limparOrfas ? ITEM_SENSE : 0);
+  for (int i = 0; i < n; i++) marcas[i] = itensSense[i] & mascara;
+  for (int r = 0; r < nFils; r++) {
+    CatFileira *f = &fils[r];
+    int corresponde = prefixo ? !strncmp(f->chave, chave, prefixo) : !strcmp(f->chave, chave);
+    if (!corresponde) {
+      manter[m++] = *f;
+      marcarJanela(marcas, n, f, ITEM_OUTRA_FILEIRA);
+    } else {
+      tiradas++;
+      if (fileiraSense(f->chave)) marcarJanela(marcas, n, f, ITEM_SENSE);
+    }
+  }
+  int limparItens = 0;
+  for (int i = 0; i < n && !limparItens; i++) limparItens = marcas[i] == ITEM_SENSE;
+  if (limparItens) {
+    novo = malloc(sizeof *novo * (size_t)n);
+    if (novo) memcpy(novo, itens, sizeof *novo * (size_t)n);
+  }
+  pthread_mutex_lock(&epTrava);
+  for (int i = 0; i < CAT_EP_FIXO_MAX; i++) {
+    CatEpFixo *ep = &epFixos[i];
+    if (ep->ativo && (prefixo ? !strncmp(ep->chaveFil, chave, prefixo) : !strcmp(ep->chaveFil, chave)))
+      memset(ep, 0, sizeof *ep);
+  }
+  if (limparItens) {
+    // Sob pressão de memória, a limpeza de conta ainda precisa acontecer.
+    CatItem *destino = novo ? novo : itens;
+    nFils = 0;
+    for (int i = 0; i < n; i++) {
+      if (marcas[i] != ITEM_SENSE) continue;
+      memset(&destino[i], 0, sizeof *destino);
+      itensSense[i] = 0;
+      if (i < nFaixas) epQtd[i] = epIni[i] = 0;
+    }
+    if (novo) publicarItensExtra(novo, n);
+    else {
+      int novoN = n;
+      while (novoN > 0 && vagaExtra(&itens[novoN - 1])) novoN--;
+      epVersaoSobe();
+      __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
+    }
+  }
+  pthread_mutex_unlock(&epTrava);
+  if (tiradas || limparItens) {
+    nFils = 0;
+    memcpy(fils, manter, sizeof *manter * (size_t)m);
+    nFils = m;
+    revisaoSobe(); mudou();
+  }
   return tiradas;
+}
+
+int cat_remover_fileiras_prefixo(const char *dirArte, const char *prefixo) {
+  if (!prefixo || !prefixo[0]) return 0;
+  catTravar();
+  int tiradas = removerFileirasLocked(prefixo, strlen(prefixo));
+  pthread_mutex_unlock(&pubTrava);
+  if (tiradas) cat_gravar_cache(dirArte);
+  return tiradas;
+}
+
+void cat_descartar_fileiras_sense(void) {
+  catTravar();
+  (void)removerFileirasLocked(CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1);
+  pthread_mutex_unlock(&pubTrava);
+}
+
+int cat_remover_fileira_chave(const char *chave) {
+  if (!chave || !chave[0]) return 0;
+  catTravar();
+  int tiradas = removerFileirasLocked(chave, 0);
+  pthread_mutex_unlock(&pubTrava);
+  return tiradas != 0;
+}
+
+int cat_publicar_fileira_extra(const CatFileira *meta, const CatItem *novos, int nNovos) {
+  if (!meta || !meta->chave[0] || !novos || nNovos < 1 || nNovos > CAT_MAX) return 0;
+  catTravar();
+  int pos = 0;
+  while (pos < nFils && strcmp(fils[pos].chave, meta->chave)) pos++;
+  int novaFileira = pos == nFils;
+  if (novaFileira && nFils == CAT_FIL_MAX) { pthread_mutex_unlock(&pubTrava); return 0; }
+
+  int iniAntiga = 0, fimAntiga = 0;
+  if (!novaFileira && janelaExtraExclusiva(pos)) {
+    iniAntiga = fils[pos].ini;
+    fimAntiga = iniAntiga + fils[pos].n;
+  }
+  int ini = n, livres = 0;
+  for (int i = 0; i < n; i++) {
+    if ((i >= iniAntiga && i < fimAntiga) || vagaExtra(&itens[i])) livres++;
+    else livres = 0;
+    if (livres == nNovos) { ini = i + 1; break; }
+  }
+  ini -= livres;
+  int qtd = ini + nNovos > n ? ini + nNovos : n;
+  if (qtd > CAT_MAX) { pthread_mutex_unlock(&pubTrava); return 0; }
+  CatItem *novo = malloc(sizeof *novo * (size_t)qtd);
+  if (!novo) { pthread_mutex_unlock(&pubTrava); return 0; }
+  if (n > 0) memcpy(novo, itens, sizeof *novo * (size_t)n);
+  memset(novo + iniAntiga, 0, sizeof *novo * (size_t)(fimAntiga - iniAntiga));
+  memcpy(novo + ini, novos, sizeof *novo * (size_t)nNovos);
+  for (int r = 0; r < nNovos; r++) {
+    if (novos[r].poster[0]) arte_reserva_registrar(novos[r].poster, novos[r].imdb, 1);
+    if (novos[r].backdrop[0]) arte_reserva_registrar(novos[r].backdrop, novos[r].imdb, 0);
+  }
+
+  int v = nFils;
+  nFils = 0;
+  pthread_mutex_lock(&epTrava);
+  for (int i = iniAntiga; i < fimAntiga && i < nFaixas; i++) epQtd[i] = epIni[i] = 0;
+  for (int i = ini; i < ini + nNovos && i < nFaixas; i++) epQtd[i] = epIni[i] = 0;
+  memset(itensSense + iniAntiga, 0, (size_t)(fimAntiga - iniAntiga));
+  memset(itensSense + ini, fileiraSense(meta->chave) ? ITEM_SENSE : ITEM_OUTRA_FILEIRA,
+         (size_t)nNovos);
+  publicarItensExtra(novo, qtd);
+  pthread_mutex_unlock(&epTrava);
+  if (novaFileira) {
+    pos = v > 0 && !strcmp(fils[0].chave, "continue_watching");
+    memmove(fils + pos + 1, fils + pos, sizeof *fils * (size_t)(v - pos));
+    v++;
+  }
+  fils[pos] = *meta;
+  fils[pos].base[0] = 0;
+  fils[pos].ini = ini;
+  fils[pos].n = nNovos;
+  nFils = v;
+  revisaoSobe(); mudou();
+  pthread_mutex_unlock(&pubTrava);
+  return 1;
 }
 
 void cat_home_fresca(long long quando) {
@@ -1437,6 +1637,20 @@ int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo) {
   return achou;
 }
 
+// Os TIPOS das copias de um id (contalib.h): bit 1 = alguma "movie"; bit 2 =
+// alguma serie ou de tipo incerto ("anime", vazio). 0 = o id nao esta aqui.
+int cat_tipos_do_id(const char *id) {
+  int r = 0;
+  if (!id || !id[0]) return 0;
+  catTravar();
+  for (int i = 0; itens && i < n; i++) {
+    if (!itens[i].imdb[0] || !mesmoTitulo(itens[i].imdb, id)) continue;
+    r |= !strcmp(itens[i].tipo, "movie") ? 1 : 2;
+  }
+  pthread_mutex_unlock(&pubTrava);
+  return r;
+}
+
 int cat_tipo_confirmado_por_id(const char *id, char *tipo, unsigned tam) {
   const char *certo = NULL;
   int ok = 0;
@@ -1495,8 +1709,41 @@ int cat_indice_vivo(int indice, const char *imdb) {
   return cat_indice_titulo(imdb, indice);
 }
 
+// A IDENTIDADE DA REABERTURA e id base + TIPO. O filme de mesmo id
+// republicado no slot da serie (ou em qualquer outro) nao e o titulo da
+// sessao: reabrir nele entregava a URL do episodio a um filme. Estrito = o
+// mesmo texto, ou os dois certos e da mesma base ("show" = "series"). Lasso =
+// um dos lados incerto ("anime", vazio: o /meta ainda confirma), nunca dois
+// tipos certos diferentes.
+static int reabrirCompat(const CatItem *c, const CatItem *copia, int estrito) {
+  if (!c || !c->imdb[0] || !mesmoTitulo(c->imdb, copia->imdb)) return 0;
+  if (!strcmp(c->tipo, copia->tipo)) return 1;
+  if (tipo_certo(c->tipo) && tipo_certo(copia->tipo)) return !strcmp(tipo_base(c->tipo), tipo_base(copia->tipo));
+  return !estrito;
+}
+// A ordem de cat_indice_vivo/cat_indice_titulo (#151, #697), so entre as
+// copias compativeis: o slot do chamador com o id exato; senao a que tem
+// episodios (o do chamador primeiro); senao o do chamador; senao a primeira.
+static int reabrirAchar(int indice, const CatItem *copia, int estrito) {
+  int i, m = cat_n(), primeiro = -1, prefOk = 0;
+  const CatItem *c;
+  if (indice >= 0 && indice < m && (c = cat_item(indice)) && reabrirCompat(c, copia, estrito)) {
+    if (!strcmp(c->imdb, copia->imdb) || cat_n_episodios(indice) > 0) return indice;
+    prefOk = 1;
+  }
+  for (i = 0; i < m; i++) {
+    if (!reabrirCompat(cat_item(i), copia, estrito)) continue;
+    if (cat_n_episodios(i) > 0) return i;
+    if (primeiro < 0) primeiro = i;
+  }
+  return prefOk ? indice : primeiro;
+}
 int cat_indice_reabrir(int indice, const CatItem *copia) {
-  int i = cat_indice_vivo(indice, copia ? copia->imdb : NULL);
+  int i;
+  if (!copia || !copia->imdb[0]) return cat_indice_vivo(indice, NULL);
+  // Correspondencia ESTRITA primeiro (a serie, nao o slot homonimo); so
+  // depois a de tipo incerto; sem nenhuma, a copia volta ao catalogo.
+  if ((i = reabrirAchar(indice, copia, 1)) < 0) i = reabrirAchar(indice, copia, 0);
   return i < 0 ? cat_acrescentar(copia) : i;
 }
 
@@ -1555,6 +1802,64 @@ static int mesmaCopiaEm(const CatItem *v, int a, int b) {
   return mesmoTitulo(v[a].imdb, v[b].imdb);
 }
 static int mesmaCopia(int a, int b) { return mesmaCopiaEm(itens, a, b); }
+
+// A COPIA E DA MESMA OBRA DA SESSAO? O mesmo texto de tipo, ou os dois certos
+// e da mesma base ("show" = "series"). NUNCA pela base de um tipo incerto:
+// tipo_base("anime") e tipo_base("") dao "movie", e era assim que gravar 50% do
+// filme espelhava 50% no card anime (ou sem tipo) de mesmo id.
+static int espelhoMesmoTipo(const char *copia, const char *sessao) {
+  if (!strcmp(copia, sessao)) return 1;
+  return tipo_certo(copia) && tipo_certo(sessao) && !strcmp(tipo_base(copia), tipo_base(sessao));
+}
+// O ESPELHO EM MEMORIA por identidade (id + tipo), numa so trava de publicacao:
+// todas as copias do mesmo titulo (mesmoTitulo + espelhoMesmoTipo) recebem a
+// posicao. Nenhum indice de quem chama. 1 = havia ao menos uma copia.
+static int aplicarPorIdTravado(const char *imdb, const char *tipo, double posSeg, double durSeg,
+                               int temporada, int episodio) {
+  int j, primeiro = -1;
+  if (!tipo) tipo = "";
+  for (j = 0; itens && j < n; j++) {
+    if (!itens[j].imdb[0] || !mesmoTitulo(itens[j].imdb, imdb)) continue;
+    if (!espelhoMesmoTipo(itens[j].tipo, tipo)) continue;
+    aplicarUm(j, posSeg, durSeg, temporada, episodio);
+    if (primeiro < 0) primeiro = j;
+    else itens[j].retomadoMs = itens[primeiro].retomadoMs;
+  }
+  if (primeiro >= 0) mudou();
+  return primeiro >= 0;
+}
+// O PROGRESSO DE UM TITULO PELA IDENTIDADE, nunca por slot: a regra dos
+// servidores pessoais (jfid: so a memoria, nunca a conta) e decidida pelo id;
+// o arquivo (progresso.c) e gravado pelo id FORA da trava do catalogo; e o
+// espelho em memoria cobre, sob UMA trava, todas as copias do titulo. Uma
+// republicacao no meio (CAT_TESTE_ANTES_TRAVA) so muda quais slots sao copias.
+int cat_salvar_progresso_id(const char *imdb, const char *tipo, double posSeg, double durSeg,
+                            int temporada, int episodio, int tocou) {
+  char id[sizeof(((CatItem *)0)->imdb)], videoId[64] = "";
+  int ok;
+  if (!imdb || !imdb[0] || durSeg <= 1.0) return 0;
+  snprintf(id, sizeof id, "%s", imdb);
+  if (!jfid_e(id)) {
+    // O id do video do episodio pela copia do MESMO tipo (o filme homonimo
+    // nao e fonte), sob a trava so pelo tempo de copiar o texto: o arquivo
+    // abaixo e gravado FORA da trava do catalogo.
+    if (episodio > 0) {
+      int j, k = -1;
+      catTravar();
+      for (j = 0; itens && j < n && k < 0; j++)
+        if (itens[j].imdb[0] && mesmoTitulo(itens[j].imdb, id) && espelhoMesmoTipo(itens[j].tipo, tipo ? tipo : "")) k = j;
+      if (k >= 0) cat_id_stream_locked(k, temporada, episodio, videoId, sizeof videoId);
+      pthread_mutex_unlock(&pubTrava);
+    }
+    if (!prog_gravar_local_video(id, temporada, episodio, posSeg, durSeg, tocou,
+                                 videoId[0] ? videoId : NULL)) return 0;
+  }
+  CAT_TESTE_ANTES_TRAVA();
+  catTravar();
+  ok = aplicarPorIdTravado(id, tipo, posSeg, durSeg, temporada, episodio);
+  pthread_mutex_unlock(&pubTrava);
+  return ok || !jfid_e(id);
+}
 
 void cat_aplicar_progresso(int indice, double posSeg, double durSeg, int temporada, int episodio) {
   int j;
@@ -1622,7 +1927,19 @@ static int aSeguirAdiante(const CatItem *item, int t, int e, long long ms) {
          item->retomadoMs > 0 && item->retomadoMs >= ms && e > 0 &&
          (item->temporada > t || (item->temporada == t && item->episodio > e));
 }
-static void espalharEm(CatItem *v, int m) {
+// A ORIGEM DO PROGRESSO de cada card no vetor (`origem`, m bytes; NULL = todos
+// nativos): ORIGEM_FILME = o registro de FILME do disco o pos ali (o card
+// "movie", ou o card sem tipo como copia legada dele, #208). O card sem tipo
+// e uma ponte (mesmaCopiaEm o casa com qualquer tipo), entao o progresso que
+// ele so tem POR SER copia do filme nao segue para o card "anime" (ou de outro
+// tipo) de mesmo id: filme -> sem tipo -> anime seria o filme gravado no anime.
+// O que o card sem tipo tem de seu (ORIGEM_NATIVA) espalha como sempre.
+enum { ORIGEM_NATIVA = 0, ORIGEM_FILME = 1 };
+static int origemCabe(const CatItem *v, const unsigned char *origem, int fonte, int alvo) {
+  if (!origem || origem[fonte] != ORIGEM_FILME) return 1;
+  return !v[alvo].tipo[0] || !strcmp(v[alvo].tipo, "movie");
+}
+static void espalharEm(CatItem *v, int m, const unsigned char *origem) {
   int i, j, k, nf = 0, *fontes;
   for (i = 0; i < m; i++) if (v[i].progresso > 0 && v[i].imdb[0]) nf++;
   if (!nf || !(fontes = malloc(sizeof(int) * (size_t)nf))) return;
@@ -1634,7 +1951,7 @@ static void espalharEm(CatItem *v, int m) {
     if (!v[j].imdb[0]) continue;
     for (k = 0; k < nf; k++) {
       i = fontes[k];
-      if (!mesmaCopiaEm(v, i, j)) continue;
+      if (!mesmaCopiaEm(v, i, j) || !origemCabe(v, origem, i, j)) continue;
       if (aSeguirAdiante(&v[j], v[i].temporada, v[i].episodio, v[i].retomadoMs)) continue;
       if (v[j].progresso > 0 && v[i].retomadoMs <= v[j].retomadoMs) continue;
       if (melhor < 0 || v[i].retomadoMs > v[melhor].retomadoMs) melhor = i;
@@ -1664,11 +1981,14 @@ static ProgRegistro *lerProgresso(int *k) {
 // fileira e o "Retomar" querem mostrar.
 static int aplicarProgressoEm(CatItem *v, int m, const ProgRegistro *regs, int k) {
   char *tocado;
+  unsigned char *origem;
   int i, aplicados = 0;
   if (!v || m < 1) return 0;
-  if (k < 1 || !regs) { espalharEm(v, m); return 0; }
+  if (k < 1 || !regs) { espalharEm(v, m, NULL); return 0; }
   tocado = calloc((size_t)m, 1);
   if (!tocado) return 0;
+  origem = calloc((size_t)m, 1);
+  if (!origem) { free(tocado); return 0; }
   for (i = 0; i < k; i++) {
     int j, maisNova = 0;
     // O instante decide pela OBRA, nao por copia: se alguma copia (o card do
@@ -1679,6 +1999,11 @@ static int aplicarProgressoEm(CatItem *v, int m, const ProgRegistro *regs, int k
           v[j].retomadoMs > 0 && v[j].retomadoMs > regs[i].lastWatchedMs) maisNova = 1;
     for (j = 0; j < m; j++) {
       if (tocado[j] || !v[j].imdb[0] || !mesmoTitulo(v[j].imdb, regs[i].contentId)) continue;
+      // O REGISTRO DO FILME (sem T/E) so vai a card de filme: o card "anime"
+      // (ou serie) de mesmo id nunca e normalizado para filme. Card sem tipo
+      // segue como copia de qualquer uma (mesmaCopiaEm, #208).
+      if (regs[i].episodio <= 0 && !strcmp(regs[i].tipo, "movie") && v[j].tipo[0] && strcmp(v[j].tipo, "movie"))
+        continue;
       if (maisNova || aSeguirAdiante(&v[j], regs[i].temporada, regs[i].episodio,
                                    regs[i].lastWatchedMs)) { tocado[j] = 1; continue; }
       // O ITEM QUE JA E MAIS NOVO QUE O DISCO NAO VOLTA NO TEMPO. O item do
@@ -1693,11 +2018,15 @@ static int aplicarProgressoEm(CatItem *v, int m, const ProgRegistro *regs, int k
         aplicarUmEm(v, j, regs[i].posSeg, regs[i].durSeg, regs[i].temporada, regs[i].episodio);
         aplicados++;
       }
+      // O estado deste card e o do registro do FILME (aplicado agora, ou ja
+      // igual a ele numa reaplicacao): ele nao e ponte para outro tipo.
+      if (regs[i].episodio <= 0 && !strcmp(regs[i].tipo, "movie")) origem[j] = ORIGEM_FILME;
       tocado[j] = 1;
     }
   }
   free(tocado);
-  espalharEm(v, m);
+  espalharEm(v, m, origem);
+  free(origem);
   return aplicados;
 }
 
@@ -1743,6 +2072,7 @@ static void tirarDaJanela(int r, int indice) {
   orfao = f->ini + f->n;
   if (quantos > 0) {
     memmove(&itens[indice], &itens[indice + 1], sizeof(CatItem) * (size_t)quantos);
+    memmove(itensSense + indice, itensSense + indice + 1, (size_t)quantos);
   }
   pthread_mutex_lock(&epTrava);
   if (quantos > 0 && epIni && epQtd && orfao < nFaixas) {
@@ -2079,6 +2409,10 @@ int cat_episodios_copiar_token(int item, CatEp *out, int n, CatEpToken token) {
   return ok;
 }
 
+// O chamador já segura pubTrava. A consulta só adquire epTrava.
+static int episodioFixadoLocked(int indice, int *temporada, int *episodio,
+                                char *vidOut, size_t vidCap);
+
 static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigned tam) {
   const CatItem *c = cat_item(indiceItem);
   char base[96];
@@ -2088,7 +2422,15 @@ static int cat_id_stream_locked(int indiceItem, int t, int e, char *dst, unsigne
   if (!c || !c->imdb[0]) return 0;
   idbase_copiar(c->imdb, base, sizeof base);
   if (t < 0 || e <= 0) { snprintf(dst, tam, "%s", c->imdb); return 1; }
-  { // CW copies may have no episodes; reuse the loaded copy's published IDs.
+  {
+    int ft = 0, fe = 0;
+    char fvid[64];
+    if (episodioFixadoLocked(indiceItem, &ft, &fe, fvid, sizeof fvid) &&
+        ft == t && fe == e && fvid[0]) {
+      snprintf(dst, tam, "%s", fvid);
+      return 1;
+    }
+    // CW copies may have no episodes; reuse the loaded copy's published IDs.
     indiceItem = cat_indice_titulo(c->imdb, indiceItem);
     n = cat_n_episodios(indiceItem);
     for (i = 0; i < n; i++) {
@@ -2140,6 +2482,44 @@ static int episodioFaixaValidaEx(int indice, const char *id, int exigirFinal) {
 
 static int episodioFaixaValida(int indice, const char *id) {
   return episodioFaixaValidaEx(indice, id, 1);
+}
+
+// O tipo guardado por quem pede contra o do slot: o mesmo texto, ou os dois
+// certos e da mesma base ("show" = "series"). Filme de mesmo id nao e a serie.
+static int mesmoTipo(const char *slot, const char *pedido) {
+  if (!slot || !pedido || !pedido[0]) return 0;
+  if (!strcmp(slot, pedido)) return 1;
+  return tipo_certo(slot) && tipo_certo(pedido) && !strcmp(tipo_base(slot), tipo_base(pedido));
+}
+
+// UM INSTANTANEO COERENTE do titulo e da faixa de episodios dele: sob a trava
+// de publicacao e a dos episodios (pubTrava -> epTrava), a copia do item e,
+// se a faixa e DESTE id (episodioFaixaValidaEx, sem exigir a faixa final), os
+// T/E dela. Sem I/O dentro. `id` + `tipo` = quem pede (o titulo que o menu
+// abriu); outro ocupante no slot — outro id, ou o MESMO id com outro tipo (o
+// filme homonimo republicado no slot da serie) — = 0. Devolve 1 com o item;
+// *nEps = quantos T/E (0 = sem faixa).
+int cat_titulo_episodios_copiar(int indice, const char *id, const char *tipo, CatItem *item,
+                                short (*te)[2], int cap, int *nEps) {
+  int ok = 0, k = 0;
+  if (nEps) *nEps = 0;
+  if (!id || !id[0] || !tipo || !tipo[0] || !item) return 0;
+  catTravar();
+  if (itens && indice >= 0 && indice < n && idbase_len(itens[indice].imdb) == idbase_len(id) &&
+      !strncmp(itens[indice].imdb, id, idbase_len(id)) && mesmoTipo(itens[indice].tipo, tipo)) {
+    *item = itens[indice];
+    ok = 1;
+    pthread_mutex_lock(&epTrava);
+    if (te && cap > 0 && episodioFaixaValidaEx(indice, id, 0)) {
+      const CatEp *v = eps + epIni[indice];
+      int q = epQtd[indice];
+      for (int i = 0; i < q && k < cap; i++) { te[k][0] = (short)v[i].temporada; te[k][1] = (short)v[i].episodio; k++; }
+    }
+    pthread_mutex_unlock(&epTrava);
+  }
+  pthread_mutex_unlock(&pubTrava);
+  if (nEps) *nEps = k;
+  return ok;
 }
 
 int cat_episodios_finais(int indice, const char *id) {
@@ -2244,12 +2624,41 @@ int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida) {
   catTravar();
   for (i = 0; itens && i < n; i++) {
     if (idbase_len(itens[i].imdb) != tam || strncmp(itens[i].imdb, id, tam) ||
-        (tipo && *tipo && strcmp(tipo_base(itens[i].tipo), tipo_base(tipo)))) continue;
+        (tipo && *tipo && !espelhoMesmoTipo(itens[i].tipo, tipo))) continue;
     if (melhor < 0 || (!itens[melhor].poster[0] && itens[i].poster[0])) melhor = i;
   }
   if (melhor >= 0) *saida = itens[melhor];
   pthread_mutex_unlock(&pubTrava);
   return melhor >= 0;
+}
+
+// A SERIE CONFIRMADA ("series"/"show") da obra `id`, com a IDENTIDADE CANONICA:
+// o id do titulo, nunca o da copia do Continuar assistindo com o episodio
+// grudado ("tt123:2:2"). A copia de id canonico vem antes (duplicadas: a com
+// poster, senao a primeira); sem nenhuma, a copia com sufixo do mesmo titulo
+// serve, com o id dela reduzido ao do titulo. 0 sem serie confirmada.
+int cat_copiar_serie_canonica(const char *id, CatItem *saida) {
+  char base[sizeof(((CatItem *)0)->imdb)];
+  int i, canon = -1, sufixo = -1;
+  if (!id || !*id || !saida) return 0;
+  idbase_copiar(id, base, sizeof base);
+  if (!base[0]) return 0;
+  catTravar();
+  for (i = 0; itens && i < n; i++) {
+    const CatItem *c = &itens[i];
+    int *m;
+    if (!c->imdb[0] || !mesmoTitulo(c->imdb, base) || !tipo_certo(c->tipo) || strcmp(tipo_base(c->tipo), "series"))
+      continue;
+    m = !strcmp(c->imdb, base) ? &canon : &sufixo;
+    if (*m < 0 || (!itens[*m].poster[0] && c->poster[0])) *m = i;
+  }
+  i = canon >= 0 ? canon : sufixo;
+  if (i >= 0) {
+    *saida = itens[i];
+    snprintf(saida->imdb, sizeof saida->imdb, "%s", base);
+  }
+  pthread_mutex_unlock(&pubTrava);
+  return i >= 0;
 }
 
 int cat_n_fileiras(void) { return nFils; }
@@ -2334,9 +2743,10 @@ int cat_fileira_imdb(const char *chave, char (*dst)[64], int max, int tam) {
 //     publicado e seguro, e zerar faria a home piscar a cada titulo aberto.
 // Sob pubTrava; as APIs publicas nao chamam umas as outras com a trava presa.
 int ajustes_fonte_biblioteca(void);
-static void definir_na_lista(int i, int naLista) {
+static void definir_na_lista_fonte(int i, int naLista, int fonte) {
   if (!itens || n <= 0 || i < 0 || i >= n) return;
-  unsigned bit = 1u << ajustes_fonte_biblioteca();
+  if (fonte < 0 || fonte > 2) return;
+  unsigned bit = 1u << fonte;
   // Removal also deletes the local save; retain only unrelated remote sources.
   unsigned fontes = naLista ? itens[i].listaFontes | bit : itens[i].listaFontes & ~(bit | 1u);
   int marcada = fontes != 0;
@@ -2347,6 +2757,10 @@ static void definir_na_lista(int i, int naLista) {
   itens[i].listaFontes = fontes;
   itens[i].naLista = marcada;
   mudou();
+}
+
+static void definir_na_lista(int i, int naLista) {
+  definir_na_lista_fonte(i, naLista, ajustes_fonte_biblioteca());
 }
 
 void cat_marcar_fonte(int i, int fonte) {
@@ -2418,17 +2832,21 @@ void cat_definir_na_lista(int i, int naLista) {
 
 // Um mesmo titulo vive em varias fileiras. A contagem, o ponteiro e cada
 // marca pertencem ao mesmo bloco publicado durante toda a varredura.
-int cat_definir_na_lista_imdb(const char *imdb, int naLista) {
+int cat_definir_na_lista_na_fonte_imdb(const char *imdb, int naLista, int fonte) {
   int i, k = 0;
   char id[64];
-  if (!imdb || !imdb[0]) return 0;
+  if (!imdb || !imdb[0] || fonte < 0 || fonte > 2) return 0;
   snprintf(id, sizeof id, "%s", imdb);
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
   for (i = 0; itens && i < n; i++)
-    if (!strcmp(itens[i].imdb, id)) { definir_na_lista(i, naLista); k++; }
+    if (!strcmp(itens[i].imdb, id)) { definir_na_lista_fonte(i, naLista, fonte); k++; }
   pthread_mutex_unlock(&pubTrava);
   return k;
+}
+
+int cat_definir_na_lista_imdb(const char *imdb, int naLista) {
+  return cat_definir_na_lista_na_fonte_imdb(imdb, naLista, ajustes_fonte_biblioteca());
 }
 int cat_imdb_na_lista(const char *imdb) {
   int i, achou = 0;
@@ -2525,7 +2943,7 @@ int cat_copiar_item(int i, CatItem *saida) {
   int ok = 0;
   if (!saida) return 0;
   catTravar();
-  if (itens && i >= 0 && i < n) { *saida = itens[i]; ok = 1; }
+  if (itens && i >= 0 && i < n && !vagaExtra(&itens[i])) { *saida = itens[i]; ok = 1; }
   pthread_mutex_unlock(&pubTrava);
   return ok;
 }
@@ -2718,31 +3136,61 @@ int cat_mesclar_listas(const CatItem *v, int qtd) {
   return novos;
 }
 
+// Vaga vazia que já não pertence a nenhuma janela. Ela pode ser reutilizada
+// sem deslocar índices; um item válido jamais é sacrificado por uma abertura.
+static int vagaVaziaForaFileiraLocked(void) {
+  int i, r;
+  for (i = n - 1; i >= 0; i--) {
+    int emFileira = 0;
+    if (!vagaExtra(&itens[i])) continue;
+    for (r = 0; r < nFils; r++)
+      if (i >= fils[r].ini && i < fils[r].ini + fils[r].n) { emFileira = 1; break; }
+    if (!emFileira) return i;
+  }
+  return -1;
+}
+
+// Como CAT_MAX segue sendo o teto de TODA publicação em lote, os índices a
+// partir dele só podem ser da cauda manual. Quando ela enche, a abertura é
+// recusada: nenhum item válido, de rede ou manual, é sacrificado.
+
 int cat_acrescentar(const CatItem *item) {
   CatItem *novo;
-  int novoN;
+  int novoN, destino, substituindo = 0;
   if (!item) return -1;
   // Mesma regra de cat_acrescentar_lote: `n` so com a trava.
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
-  if (n < 1 || n >= CAT_MAX) { pthread_mutex_unlock(&pubTrava); return -1; }
-  novoN = n + 1;
+  if (n < 1) { novoN = 1; destino = 0; }
+  else {
+    int vaga = vagaVaziaForaFileiraLocked();
+    if (vaga >= 0) {
+      novoN = n; destino = vaga; substituindo = 1;
+    } else if (n < CAT_CAP_MAX) {
+      novoN = n + 1; destino = n;
+    } else { pthread_mutex_unlock(&pubTrava); return -1; }
+  }
   novo = malloc(sizeof(CatItem) * (size_t)novoN);
   if (!novo) { pthread_mutex_unlock(&pubTrava); return -1; }
-  memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
-  memcpy(&novo[n], item, sizeof(CatItem));
+  if (n > 0) memcpy(novo, itens, sizeof(CatItem) * (size_t)n);
+  memcpy(&novo[destino], item, sizeof(CatItem));
   aposentar(itens);
   __atomic_store_n(&itens, novo, __ATOMIC_RELEASE);
   nAlocado = novoN;
   pthread_mutex_lock(&epTrava);
   garantirFaixas(nAlocado);
+  if (substituindo && destino < nFaixas) {
+    epIni[destino] = epQtd[destino] = 0;
+    epVersaoSobe();
+  }
   pthread_mutex_unlock(&epTrava);
+  itensSense[destino] = 0;
   __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
   mudou();
-  if (novo[novoN - 1].poster[0]) arte_reserva_registrar(novo[novoN - 1].poster, novo[novoN - 1].imdb, 1);
-  if (novo[novoN - 1].backdrop[0]) arte_reserva_registrar(novo[novoN - 1].backdrop, novo[novoN - 1].imdb, 0);
+  if (item->poster[0]) arte_reserva_registrar(item->poster, item->imdb, 1);
+  if (item->backdrop[0]) arte_reserva_registrar(item->backdrop, item->imdb, 0);
   pthread_mutex_unlock(&pubTrava);
-  return novoN - 1;
+  return destino;
 }
 
 void cat_definir(const CatItem *lista, int qtd) {
@@ -2805,6 +3253,8 @@ void cat_republicar_fileiras(const CatFileira *novasFils, int nNovas) {
     CatFileira f = novasFils[k];
     if (f.ini < 0 || f.ini > n || (f.n < 1 && !f.estado)) continue;
     if (f.ini + f.n > n) f.n = n - f.ini;
+    marcarJanela(itensSense, n, &f,
+                 fileiraSense(f.chave) ? ITEM_SENSE : ITEM_OUTRA_FILEIRA);
     fils[v++] = f;
   }
   nFils = v;
@@ -2884,6 +3334,7 @@ void cat_definir_tudo(const CatItem *lista, int qtd,
     pthread_mutex_lock(&epTrava);
     zerarFaixas(nAlocado);
     pthread_mutex_unlock(&epTrava);
+    memset(itensSense, 0, sizeof itensSense);
     __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
     if (novasFils && nNovas > 0) {
       int k, q = nNovas > CAT_FIL_MAX ? CAT_FIL_MAX : nNovas;
@@ -2894,7 +3345,9 @@ void cat_definir_tudo(const CatItem *lista, int qtd,
         // menos itens do que o esperado deixaria a fileira apontando para o
         // vizinho.
         if (f.ini < 0 || f.ini > n || (f.n < 1 && !f.estado)) continue;
-        if (f.ini + f.n > n) f.n = n - f.ini;
+        if (f.n > n - f.ini) f.n = n - f.ini;
+        marcarJanela(itensSense, n, &f,
+                     fileiraSense(f.chave) ? ITEM_SENSE : ITEM_OUTRA_FILEIRA);
         fils[v++] = f;
       }
       nFils = v;
@@ -2936,7 +3389,7 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
   // static (40 KB): so e usado depois de pubTrava, que serializa as chamadas.
   static CatFileira novas[CAT_FIL_MAX];
   CatItem *novo;
-  int r, cw = -1, cwIni = 0, cwN = 0, delta, novoN, nv = 0, nRegs;
+  int r, cw = -1, cwIni = 0, cwN = 0, delta, novoN, nv = 0, nRegs, baseN;
   double tTrava, tProg;
   // O disco e lido ANTES da trava (#203); a aplicacao e no bloco novo, antes
   // de ele ser publicado. Ver aplicarProgressoEm.
@@ -2949,17 +3402,22 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
     if (!strcmp(fils[r].chave, "continue_watching")) {
       cw = r; cwIni = fils[r].ini; cwN = fils[r].n; break;
     }
+  // A cauda manual não participa de fileiras nem pode deslocar a janela do
+  // CW. A cirurgia opera sobre o catálogo de rede (no máximo CAT_MAX); a cauda
+  // é descartada junto desta revisão e o detalhe a recria pela cópia se ainda
+  // estiver aberto.
+  baseN = n > CAT_MAX ? CAT_MAX : n;
   delta = qtd - cwN;
-  novoN = n + delta;
+  novoN = baseN + delta;
   if (novoN > CAT_MAX) { qtd -= novoN - CAT_MAX; delta = qtd - cwN; novoN = CAT_MAX; }
   if (novoN < 0) { pthread_mutex_unlock(&pubTrava); free(regs); return; }
   novo = malloc(sizeof(CatItem) * (size_t)(novoN > 0 ? novoN : 1));
   if (!novo) { pthread_mutex_unlock(&pubTrava); free(regs); return; }
   if (cwIni) memcpy(novo, itens, sizeof(CatItem) * (size_t)cwIni);
   if (qtd) memcpy(novo + cwIni, lista, sizeof(CatItem) * (size_t)qtd);
-  if (n - cwIni - cwN > 0)
+  if (baseN - cwIni - cwN > 0)
     memcpy(novo + cwIni + qtd, itens + cwIni + cwN,
-           sizeof(CatItem) * (size_t)(n - cwIni - cwN));
+           sizeof(CatItem) * (size_t)(baseN - cwIni - cwN));
   for (r = 0; r < nFils; r++) {
     CatFileira f = fils[r];
     if (r == cw) { f.n = qtd; }
@@ -2993,6 +3451,10 @@ void cat_trocar_continuar(const CatItem *lista, int qtd) {
   zerarFaixas(nAlocado);
   pthread_mutex_unlock(&epTrava);
   __atomic_store_n(&n, novoN, __ATOMIC_RELEASE);
+  memmove(itensSense + cwIni + qtd, itensSense + cwIni + cwN,
+          (size_t)(novoN - cwIni - qtd));
+  memset(itensSense + cwIni, 0, (size_t)qtd);
+  memset(itensSense + novoN, 0, (size_t)(CAT_CAP_MAX - novoN));
   memcpy(fils, novas, sizeof *novas * (size_t)nv);
   nFils = nv;
   // A REFACAO NAO TRAZ DE VOLTA O QUE FOI TIRADO. montarContinuar ja filtra,
@@ -3134,4 +3596,91 @@ int cat_similares(int indice, int *saida, int max) {
           t = saida[a]; saida[a] = saida[b]; saida[b] = t;
         } }
   return k;
+}
+
+void cat_fixar_episodio_fileira(const char *chaveFil, const char *imdb,
+                                int temporada, int episodio, const char *epVid) {
+  int i, livre = -1;
+  if (!chaveFil || !chaveFil[0] || !imdb || !imdb[0] || episodio <= 0 || temporada < 0)
+    return;
+  pthread_mutex_lock(&epTrava);
+  for (i = 0; i < CAT_EP_FIXO_MAX; i++) {
+    if (epFixos[i].ativo) {
+      if (!strcmp(epFixos[i].chaveFil, chaveFil) && !strcmp(epFixos[i].imdb, imdb)) {
+        livre = i;
+        break;
+      }
+    } else if (livre < 0) {
+      livre = i;
+    }
+  }
+  if (livre < 0) {
+    memmove(&epFixos[0], &epFixos[1], sizeof epFixos[0] * (CAT_EP_FIXO_MAX - 1));
+    livre = CAT_EP_FIXO_MAX - 1;
+  }
+  memset(&epFixos[livre], 0, sizeof epFixos[livre]);
+  epFixos[livre].ativo = 1;
+  snprintf(epFixos[livre].chaveFil, sizeof epFixos[livre].chaveFil, "%s", chaveFil);
+  snprintf(epFixos[livre].imdb, sizeof epFixos[livre].imdb, "%s", imdb);
+  epFixos[livre].temporada = temporada;
+  epFixos[livre].episodio = episodio;
+  if (epVid && epVid[0])
+    snprintf(epFixos[livre].epVid, sizeof epFixos[livre].epVid, "%s", epVid);
+  pthread_mutex_unlock(&epTrava);
+}
+
+void cat_desfixar_episodio_fileira(const char *chaveFil) {
+  int i;
+  if (!chaveFil || !chaveFil[0]) return;
+  pthread_mutex_lock(&epTrava);
+  for (i = 0; i < CAT_EP_FIXO_MAX; i++) {
+    if (epFixos[i].ativo && !strcmp(epFixos[i].chaveFil, chaveFil))
+      memset(&epFixos[i], 0, sizeof epFixos[i]);
+  }
+  pthread_mutex_unlock(&epTrava);
+}
+
+static int episodioFixadoLocked(int indice, int *temporada, int *episodio,
+                                char *vidOut, size_t vidCap) {
+  int r, i, achou = 0;
+  if (temporada) *temporada = 0;
+  if (episodio) *episodio = 0;
+  if (vidOut && vidCap) vidOut[0] = 0;
+  if (indice >= 0 && indice < n && itens && itens[indice].imdb[0]) {
+    const char *imdb = itens[indice].imdb;
+    const char *chaveFil = NULL;
+    for (r = 0; r < nFils && r < CAT_FIL_MAX; r++) {
+      if (indice >= fils[r].ini && indice < fils[r].ini + fils[r].n) {
+        chaveFil = fils[r].chave;
+        break;
+      }
+    }
+    if (chaveFil && chaveFil[0]) {
+      pthread_mutex_lock(&epTrava);
+      for (i = 0; i < CAT_EP_FIXO_MAX; i++) {
+        if (epFixos[i].ativo &&
+            !strcmp(epFixos[i].chaveFil, chaveFil) &&
+            !strcmp(epFixos[i].imdb, imdb) &&
+            epFixos[i].episodio > 0) {
+          if (temporada) *temporada = epFixos[i].temporada;
+          if (episodio) *episodio = epFixos[i].episodio;
+          if (vidOut && vidCap && epFixos[i].epVid[0])
+            snprintf(vidOut, vidCap, "%s", epFixos[i].epVid);
+          achou = 1;
+          break;
+        }
+      }
+      pthread_mutex_unlock(&epTrava);
+    }
+  }
+  return achou;
+}
+
+int cat_episodio_fixado_item(int indice, int *temporada, int *episodio,
+                            char *vidOut, size_t vidCap) {
+  int achou;
+  catTravar();
+  achou = episodioFixadoLocked(indice, temporada, episodio, vidOut, vidCap);
+  pthread_mutex_unlock(&pubTrava);
+  return achou;
 }

@@ -6,6 +6,8 @@
 #include "gfx.h"
 #include "idioma.h"
 #include "perfis.h"
+#include "dethero.h"
+#include "nv_tokens.h"
 #include "plrui.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
@@ -89,6 +91,8 @@ static struct {
   uint64_t sessao;
   char titulo[160], *texto, data[40];
   int comentario, nota, curtidas, respostas, oculto, posicao, total;
+  int ficha;
+  char kicker[96], meta[192], credito1[256], credito2[384];
   float scroll, destino, max, pagina, passo;
   Uint32 tick;
   float largura, escala;
@@ -133,7 +137,28 @@ void sinopse_comentario(const char *autor, const char *texto, const char *data,
   leitor.posicao = posicao; leitor.total = total;
   copiar(leitor.data, sizeof leitor.data, data ? data : "");
 }
+#ifdef NV_SHOT_HOOKS
+int sinopse_shot_comentario(int *oculto) {
+  *oculto = leitor.oculto;
+  return sinopse_comentario_aberto() ? leitor.posicao : 0;
+}
+#endif
+void sinopse_abrir_ficha(const char *kicker, const char *titulo, const char *meta,
+                         const char *texto, const char *credito1, const char *credito2) {
+  sinopse_abrir(titulo, texto);
+  if (!leitor.aberta) return;
+  leitor.ficha = 1;
+  copiar(leitor.kicker, sizeof leitor.kicker, kicker ? kicker : "");
+  copiar(leitor.meta, sizeof leitor.meta, meta ? meta : "");
+  copiar(leitor.credito1, sizeof leitor.credito1, credito1 ? credito1 : "");
+  copiar(leitor.credito2, sizeof leitor.credito2, credito2 ? credito2 : "");
+}
+int sinopse_ficha_aberta(void) { return sinopse_aberta() && leitor.ficha; }
 static void fecharPonteiro(int a, int b) { (void)a; (void)b; sinopse_fechar(); }
+static void revelarPonteiro(int a, int b) {
+  (void)a; (void)b;
+  if (sinopse_comentario_aberto()) leitor.oculto=0;
+}
 #ifdef NV_TOUCH_UI
 static int rolar(const PonteiroRolagem *e) { return sinopse_aberta() && toquerol_evento(&leitor.toque, e); }
 #endif
@@ -146,7 +171,8 @@ void sinopse_evento(const SDL_Event *e) {
     sinopse_fechar(); return;
   }
   if (leitor.comentario && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) {
-    if (leitor.oculto) leitor.oculto = 0;
+    if (e->key.repeat) return;
+    if (leitor.oculto) revelarPonteiro(0,0);
     else sinopse_fechar();
     return;
   }
@@ -219,16 +245,89 @@ static float textoCompleto(TxtEstilo estilo, float x, float y, float w, float le
     size_t n = leitor.linhas[i].n;
     if (top + lead < leitor.scroll || top > leitor.scroll + leitor.pagina) continue;
     memcpy(linha, leitor.texto + leitor.linhas[i].inicio, n); linha[n] = 0;
-    txt_desenhar_alpha(txt_linha(estilo, linha, 243, 242, 239, 255), x, y + top - leitor.scroll, 1);
+    txt_desenhar_alpha(leitor.ficha ? txt_linha_bruta(estilo, linha, GFX_TOK_BYTES(NV_C_GLASS_FG), 255)
+                                    : txt_linha(estilo, linha, 243, 242, 239, 255),
+                       x, y + top - leitor.scroll, 1);
   }
   return (float)leitor.nLinhas * lead;
 }
+// ---- ficha (NjJ50) ---------------------------------------------------------
+#define SF_X          120.0f   // a coluna do hero
+#define SF_Y          170.0f
+#define SF_W          880.0f
+#define SF_LEAD       1.4f     // entrelinha do texto (corpo * 1,4)
+#define SF_PISO       1032.0f  // nada passa daqui (margem de base da TV), em 1080
+#define SF_CREDITO_LINHAS 2
+static void fichaDesenhar(void) {
+  const float pad = (float)NV_SP_COLUMNS, gap = (float)NV_SP_ITEMS, in = SF_W - 2.0f * pad;
+  const float lead = (float)NV_TXT_BODY_L_SIZE * SF_LEAD;
+  TxtEstilo estilo = txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT);
+  float fixo, altura, vista, hC1, hC2, hDica = dethero_dica_altura(), y, x;
+  GfxRect painel, texto, dica;
+  // Mede o que nao rola: kicker, titulo, meta, divisor, creditos e dicas.
+  hC1 = leitor.credito1[0] ? dethero_linha(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT, NV_C_GLASS_FG_88,
+                                           0, 0, in, leitor.credito1, 0.0f) : 0.0f;
+  hC2 = dethero_paragrafo(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT, NV_C_GLASS_FG_88, 0, 0, in,
+                          1.2109375f, leitor.credito2, SF_CREDITO_LINHAS, 0.0f);
+  fixo = dethero_kicker(0, 0, leitor.kicker, 0.0f) + gap +
+         dethero_linha(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT, NV_C_GLASS_FG, 0, 0, in, leitor.titulo, 0.0f) + gap +
+         (leitor.meta[0] ? dethero_linha(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT, NV_C_GLASS_FG_88, 0, 0, in,
+                                         leitor.meta, 0.0f) + gap : 0.0f) +
+         gap + (float)NV_BORDER_FLOW00_HAIRLINE + gap +
+         (hC1 > 0.0f ? hC1 + gap : 0.0f) + (hC2 > 0.0f ? hC2 + gap : 0.0f) + hDica;
+  altura = textoCompleto(estilo, 0, 0, in, lead, 0);
+  // A ficha desenha na camada do detalhe (escala de texto): o piso acompanha
+  // a base da tela ativa.
+  vista = SF_PISO + (NV_LAYOUT_REAL_H / gfx_escala() - NV_TELA_BASE_H) - SF_Y - 2.0f * pad - fixo;
+  if (vista < lead) vista = lead;
+  if (altura < vista) vista = altura;
+  leitor.pagina = vista; leitor.passo = lead;
+  leitor.max = fmaxf(0, altura - vista);
+  leitor.scroll = fmaxf(0, fminf(leitor.max, leitor.scroll));
+  painel = (GfxRect){ SF_X, SF_Y, SF_W, 2.0f * pad + fixo + vista };
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, NV_LAYOUT_REAL_W / gfx_escala(), NV_LAYOUT_REAL_H / gfx_escala(), NULL, fecharPonteiro, 0, 0);
+  ponteiro_alvo(painel.x, painel.y, painel.w, painel.h, NULL, NULL, 0, 0);
+  dethero_veu_modal(1.0f);
+  dethero_painel(painel, 1.0f);
+  x = painel.x + pad; y = painel.y + pad;
+  y += dethero_kicker(x, y, leitor.kicker, 1.0f) + gap;
+  y += dethero_linha(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT, NV_C_GLASS_FG, x, y, in, leitor.titulo, 1.0f) + gap;
+  if (leitor.meta[0])
+    y += dethero_linha(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT, NV_C_GLASS_FG_88, x, y, in, leitor.meta, 1.0f) + gap;
+  texto = (GfxRect){ x, y, in, vista };
+  gfx_recorte(texto.x, texto.y, texto.w, texto.h);
+  textoCompleto(estilo, texto.x, texto.y, texto.w, lead, 1);
+  gfx_sem_recorte();
+  y += vista + gap;
+  gfx_cor((GfxRect){ x, y, in, (float)NV_BORDER_FLOW00_HAIRLINE }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
+          GFX_TOK_A(NV_C_GLASS_DIVIDER));
+  y += (float)NV_BORDER_FLOW00_HAIRLINE + gap;
+  if (hC1 > 0.0f)
+    y += dethero_linha(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT, NV_C_GLASS_FG_88, x, y, in, leitor.credito1, 1.0f) + gap;
+  if (hC2 > 0.0f) {
+    dethero_paragrafo(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT, NV_C_GLASS_FG_88, x, y, in, 1.2109375f,
+                      leitor.credito2, SF_CREDITO_LINHAS, 1.0f);
+    y += hC2 + gap;
+  }
+  dica.x = x; dica.y = y; dica.h = hDica;
+  dica.w = dethero_dica(x, y, i18n("Voltar"), DETHERO_TECLA_TEXTO, i18n("Fechar"), 1.0f);
+  ponteiro_alvo(dica.x, dica.y, dica.w, dica.h, NULL, fecharPonteiro, 0, 0);
+  x += dica.w + gap;
+  dethero_dica(x, y, NULL, DETHERO_SETAS_CIMA, i18n("Rolar"), 1.0f);
+#ifdef NV_TOUCH_UI
+  toquerol_vincular(&leitor.toque, texto, gfx_escala(), 0, leitor.max, 1, &leitor.scroll);
+  ponteiro_rolagem(rolar);
+#endif
+}
+
 void sinopse_desenhar(void) {
   float w, h, pad, x, y, lead, altura;
   GfxRect folha, texto, fechar, toqueFechar;
   TxtLinha cab, titulo, botao;
   TxtEstilo estilo = sinopse_estilo(TXT_DET_SIN);
   if (!sinopse_aberta()) return;
+  if (leitor.ficha) { fichaDesenhar(); return; }
   ESCALA_INI();
   w = fminf(1100, NV_TELA_W - 48);
   h = leitor.comentario ? fminf(860, NV_TELA_H - 96) : NV_TELA_H - 48;
@@ -266,8 +365,9 @@ void sinopse_desenhar(void) {
   leitor.scroll = fmaxf(0, fminf(leitor.max, leitor.scroll));
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, .65f);
+  GfxRect fundo = { 0, 0, NV_TELA_W, NV_TELA_H };
   if (leitor.comentario) {
+    gfx_cor(fundo, 0, GFX_TOK_RGBA(NV_C_GLASS_BG));
     gfx_cor(folha, 28 / fminf(w, h), .082f, .094f, .118f, 1);
     gfx_anel(folha, 28 / fminf(w, h), 1, 1, 1, 1, .10f);
     GfxRect avatar = {x + pad, y + pad, 64, 64};
@@ -294,13 +394,25 @@ void sinopse_desenhar(void) {
     TxtLinha pos = txt_linha(TXT_ILHA_SUB, counter, 170, 179, 195, 255);
     txt_desenhar_alpha(pos, x + w - pad - pos.w, y + pad + 62, 1);
   } else {
+    gfx_cor(fundo, 0, 0, 0, 0, .65f);
     plrui_material(folha, 28, 1, 1);
     txt_desenhar_alpha(cab, x + pad, y + pad, 1);
     txt_desenhar_alpha(titulo, x + pad, y + pad + cab.h + 8, .65f);
   }
   if (leitor.oculto) {
-    TxtLinha aviso = txt_linha_corta(TXT_DET_SIN, i18n("Spoiler — OK para revelar"), 243, 242, 239, 255, texto.w);
-    txt_desenhar_alpha(aviso, texto.x + (texto.w - aviso.w) * .5f, texto.y + (texto.h - aviso.h) * .5f, 1);
+    TxtLinha aviso = txt_linha_corta_bruta(estilo, i18n("O texto contém detalhes da história."),
+                                          GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, texto.w);
+    TxtLinha acao = txt_linha_corta_bruta(TXT_PG_ROTULO, i18n("Revelar spoiler"),
+                                         GFX_TOK_BYTES(NV_C_GLASS_FG), 255, texto.w - 2 * NV_SP_BLOCKS);
+    float largura = acao.w + 2 * NV_SP_BLOCKS;
+    GfxRect revelar = { texto.x + (texto.w - largura) * .5f, texto.y + (texto.h - fechar.h) * .5f,
+                        largura, fechar.h };
+    txt_desenhar_alpha(aviso, texto.x + (texto.w - aviso.w) * .5f,
+                       revelar.y - NV_SP_ITEMS - aviso.h, GFX_TOK_A(NV_C_GLASS_FG_88));
+    plrui_linha_foco(revelar, NV_R_TILE, 1);
+    txt_desenhar_alpha(acao, revelar.x + NV_SP_BLOCKS, revelar.y + (revelar.h - acao.h) * .5f, 1);
+    ponteiro_alvo(revelar.x, revelar.y - (toqueFechar.h - revelar.h) * .5f, revelar.w, toqueFechar.h,
+                  NULL, revelarPonteiro, 0, 0);
   } else {
     gfx_recorte(texto.x, texto.y, texto.w, texto.h);
     textoCompleto(estilo, texto.x, texto.y, texto.w, lead, 1);
@@ -310,8 +422,11 @@ void sinopse_desenhar(void) {
     float bh = fmaxf(20, texto.h * texto.h / altura);
     gfx_cor((GfxRect){ x + w - pad - 4, texto.y + (texto.h - bh) * leitor.scroll / leitor.max, 4, bh }, .5f, 1, 1, 1, .4f);
   }
-  plrui_linha_foco(fechar, 20, 1);
-  txt_desenhar_alpha(botao, fechar.x + (fechar.w - botao.w) * .5f, fechar.y + (fechar.h - botao.h) * .5f, 1);
+  if (leitor.oculto)
+    gfx_cor(fechar, NV_R_TILE / fechar.h, GFX_TOK_RGBA(NV_C_GLASS_CHIP));
+  else plrui_linha_foco(fechar, NV_R_TILE, 1);
+  txt_desenhar_alpha(botao, fechar.x + (fechar.w - botao.w) * .5f, fechar.y + (fechar.h - botao.h) * .5f,
+                     leitor.oculto ? GFX_TOK_A(NV_C_GLASS_FG_66) : 1);
   ponteiro_alvo(toqueFechar.x, toqueFechar.y, toqueFechar.w, toqueFechar.h, NULL, fecharPonteiro, 0, 0);
 #ifdef NV_TOUCH_UI
   toquerol_vincular(&leitor.toque, texto, gfx_escala(), 0, leitor.max, 1, &leitor.scroll);

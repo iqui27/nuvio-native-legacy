@@ -25,6 +25,7 @@ void desc_sinopse_hero(const int *idx, int n) { (void)idx; (void)n; }
 void desc_ocultar_vistos_atualizar(void) {}
 #include "../src/cwordem.h"
 
+#ifndef NV_TEST_DADOS_REAL
 char *dados_ler(const char *nome) { (void)nome; return NULL; }
 int   dados_gravar(const char *nome, const char *c) { (void)nome; (void)c; return 1; }
 int   dados_gravar_leve(const char *nome, const char *c) { (void)nome; (void)c; return 1; }
@@ -33,6 +34,7 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome) {
 }
 int   dados_apagar(const char *nome) { (void)nome; return 1; }
 void  dados_marcar_sujo(int leve) { (void)leve; }
+#endif
 const char *ling_legenda(void) { return ""; }
 const char *ling_audio(void) { return ""; }
 const char *ling_audio2(void) { return ""; }
@@ -40,12 +42,6 @@ const char *ling_conta_audio2_valor(void) { return ""; }
 void ling_conta_audio2(const char *v) { (void)v; }
 void legenda2_atualizar_offset_manual(int ms) { (void)ms; }
 unsigned addons_versao(void) { return 1; }
-int curadoria_ativa(void) { return 0; }
-const char *curadoria_imdb(void) { return ""; }
-unsigned curadoria_revisao(void) { return 0; }
-void curadoria_passo(void) {}
-int curadoria_escolher(const int *itens, int n, int catN, int curadoria, unsigned *semente) {
-  (void)itens; (void)n; (void)catN; (void)curadoria; (void)semente; return -1; }
 const char *ling_conta_legenda_valor(void) { return ""; }
 const char *ling_conta_legenda2_valor(void) { return ""; }
 const char *ling_conta_audio_valor(void) { return ""; }
