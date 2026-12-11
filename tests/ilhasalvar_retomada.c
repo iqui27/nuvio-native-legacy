@@ -1761,24 +1761,24 @@ static void caso33_ausente_so_satisfaz_com_leitura_conclusiva(void) {
 }
 
 static void caso38_amigo_lista_parcial_preexistente_nao_remove(void) {
+  const char *imdb = "tt8800001";  // fora do catalogo: a lista parcial nao o trouxe
   resetCenario(1);
   ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
   assert(dados_gravar("salvar-perguntado.txt", "1\n"));
 
-  // A watchlist parcial/ainda nao importada nao trouxe prova ao catalogo. No
-  // transporte ficticio o titulo ja existia na conta, entao a resposta da
-  // adicao nao prova criacao por ESTA operacao.
-  assert(cat[0].naLista == 0 && cat[0].listaFontes == 0 && cat[0].fontes == 0);
+  // No transporte ficticio o titulo ja existia na conta, entao a resposta da
+  // adicao equivale a `existing` e nao prova criacao por ESTA operacao.
+  assert(cat_indice_por_imdb(imdb) < 0);
   traktProximoAddCriou = 0;
-  apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
-  assert(salvos_tem(cat[0].imdb));
+  apAlternarSalvo(imdb, "movie", "Amigo remoto preexistente", "poster-amigo");
+  assert(salvos_tem(imdb));
   assert(nTraktLog == 1 && traktLog[0].add == 1);
 
   desfazerAgora();
-  assert(!salvos_tem(cat[0].imdb));
+  assert(!salvos_tem(imdb));
   assert(nTraktLog == 1);   // nenhuma remocao remota saiu
   for (int i = 0; i < nTraktLog; i++)
-    assert(!(salvos_mesmo_titulo(traktLog[i].id, cat[0].imdb) && !traktLog[i].add));
+    assert(!(salvos_mesmo_titulo(traktLog[i].id, imdb) && !traktLog[i].add));
   puts("caso 38 OK: amigo com lista parcial/preexistente nao perde entrada remota");
 }
 
