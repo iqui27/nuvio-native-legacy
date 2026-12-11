@@ -1868,6 +1868,8 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // GFX_BRILHO — tres usos, todos no alvo do brilho, que cobre o quad inteiro
   // (a caixa crescida 3 sigma de cada lado). efeitos-fundo.md §6: a arte e
   // RECORTADA na elipse e so entao desfocada, a elipse inteira.
+  //   uPar.x > 3.5: Dual Kawase upsample de 8 amostras (passo uG4p.xy, ganho uG4p.z).
+  //   uPar.x > 2.5: Dual Kawase downsample de 5 amostras (passo uG4p.xy).
   //   uPar.x > 1.5: uma passada do gaussiano de 9 amostras em RGBA
   //     pre-multiplicado, passo uG4p.xy (a cor e o alfa borram juntos).
   //   uPar.x > 0.5: o PREPARO — a arte (uTex) em cover, janela uG4c0, dentro
@@ -1877,6 +1879,29 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "uniform vec4 uG4c0;\n"
   "uniform vec4 uG4p;\n"
   "void main(){\n"
+  "  if (uPar.x > 3.5) {\n"
+  "    vec2 o = uG4p.xy;\n"
+  "    vec4 c = texture2D(uTex, vUv + vec2(-2.0 * o.x, 0.0));\n"
+  "    c += texture2D(uTex, vUv + vec2( 2.0 * o.x, 0.0));\n"
+  "    c += texture2D(uTex, vUv + vec2(0.0, -2.0 * o.y));\n"
+  "    c += texture2D(uTex, vUv + vec2(0.0,  2.0 * o.y));\n"
+  "    c += 2.0 * texture2D(uTex, vUv + vec2(-o.x, -o.y));\n"
+  "    c += 2.0 * texture2D(uTex, vUv + vec2( o.x, -o.y));\n"
+  "    c += 2.0 * texture2D(uTex, vUv + vec2(-o.x,  o.y));\n"
+  "    c += 2.0 * texture2D(uTex, vUv + vec2( o.x,  o.y));\n"
+  "    gl_FragColor = c * (uG4p.z * (1.0 / 12.0));\n"
+  "    return;\n"
+  "  }\n"
+  "  if (uPar.x > 2.5) {\n"
+  "    vec2 o = uG4p.xy;\n"
+  "    vec4 c = texture2D(uTex, vUv) * 4.0;\n"
+  "    c += texture2D(uTex, vUv - o);\n"
+  "    c += texture2D(uTex, vUv + o);\n"
+  "    c += texture2D(uTex, vUv + vec2(o.x, -o.y));\n"
+  "    c += texture2D(uTex, vUv - vec2(o.x, -o.y));\n"
+  "    gl_FragColor = c * 0.125;\n"
+  "    return;\n"
+  "  }\n"
   "  if (uPar.x > 1.5) {\n"
   "    vec2 d = uG4p.xy;\n"
   "    vec4 c = texture2D(uTex, vUv) * 0.1633;\n"
@@ -5733,19 +5758,61 @@ void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur
 // quando a arte, a caixa ou o desfoque dela mudam; parado, o quadro so
 // desenha os quads.
 #define NV_BRILHO_LADO 128
-#define NV_BRILHO_N 2
+#define NV_BRILHO_N 4
+#define NV_BRILHO_N_BASE 2
+#define NV_BRILHO_KAWASE_GANHO 0.8691f
 typedef struct {
-  GLuint fbo[2], tex[2];
-  int w, h, ok;
-  GLuint src;
+  GLuint fbo[3], tex[3];
+  int w, h, w1, h1, w2, h2, ok, modoB1, alocadoB1, flipY;
+  GLuint src, outTex;
   float chave[4];
   unsigned uso;
 } Brilho;
 static Brilho bri[NV_BRILHO_N];
 static unsigned briUso;
+int gfx_brilho_geracoes, gfx_brilho_fbo_trocas;
+
+static int briOptTokenOff(const char *s) {
+  if (!s) return 0;
+  while (*s) {
+    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r' || *s == ',' || *s == ';' || *s == ':') s++;
+    if (!*s) break;
+    const char *ini = s;
+    while (*s && *s != ' ' && *s != '\t' && *s != '\n' && *s != '\r' && *s != ',' && *s != ';' && *s != ':') s++;
+    size_t len = (size_t)(s - ini);
+    if ((len == 2 && (ini[0] == 'b' || ini[0] == 'B') && ini[1] == '1') ||
+        (len == 3 && (ini[0] == 'a' || ini[0] == 'A') && (ini[1] == 'l' || ini[1] == 'L') &&
+         (ini[2] == 'l' || ini[2] == 'L')))
+      return 1;
+  }
+  return 0;
+}
+
+static int briOptB1Ativo(void) {
+  if (briOptTokenOff(getenv("NUVIO_OPT_OFF"))) return 0;
+  FILE *arq = fopen("/tmp/nuvio-opt-off", "r");
+  if (arq) {
+    char buf[256];
+    size_t lido = fread(buf, 1, sizeof buf - 1, arq);
+    fclose(arq);
+    buf[lido] = '\0';
+    if (briOptTokenOff(buf)) return 0;
+  }
+  return 1;
+}
+
+static int briChaveCompativel(const float c[4], float texAsp, float boxW, float boxH, float sig) {
+  if (fabsf(c[0] - texAsp) > 0.02f) return 0;
+  if (fabsf(c[3] - sig) > fmaxf(1.0f, 0.05f * sig)) return 0;
+  if (c[1] <= 1.0f || c[2] <= 1.0f) return 0;
+  float asp = boxW / boxH, aspCache = c[1] / c[2];
+  if (fabsf(asp - aspCache) > 0.06f * fmaxf(asp, aspCache)) return 0;
+  float escW = boxW / c[1], escH = boxH / c[2];
+  return escW >= 0.72f && escW <= 1.40f && escH >= 0.72f && escH <= 1.40f;
+}
 
 static void briSoltar(Brilho *b) {
-  for (int i = 0; i < 2; i++) {
+  for (int i = 0; i < 3; i++) {
     if (b->fbo[i]) glDeleteFramebuffers(1, &b->fbo[i]);
     if (b->tex[i]) { gfx_tex_esquecer(b->tex[i]); glDeleteTextures(1, &b->tex[i]); }
   }
@@ -5761,31 +5828,41 @@ static void briEsquecerFonte(GLuint tex) {
     if (bri[i].src == tex) { bri[i].ok = 0; bri[i].src = 0; }
 }
 
-static int briAlvo(Brilho *b, int w, int h) {
-  if (b->tex[0] && w == b->w && h == b->h) return 1;
+static int briCriarNivel(GLuint *texOut, GLuint *fboOut, int w, int h) {
+  glGenTextures(1, texOut);
+  glBindTexture(GL_TEXTURE_2D, *texOut);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glGenFramebuffers(1, fboOut);
+  glBindFramebuffer(GL_FRAMEBUFFER, *fboOut);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, *texOut, 0);
+  return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+}
+
+static int briAlvo(Brilho *b, int w, int h, int b1) {
+  if (b->tex[0] && w == b->w && h == b->h && b1 == b->alocadoB1) return 1;
   briSoltar(b);
   GLint ant = fboLigado();
-  for (int i = 0; i < 2; i++) {
-    glGenTextures(1, &b->tex[i]);
-    glBindTexture(GL_TEXTURE_2D, b->tex[i]);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glGenFramebuffers(1, &b->fbo[i]);
-    glBindFramebuffer(GL_FRAMEBUFFER, b->fbo[i]);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, b->tex[i], 0);
-    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-      glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)ant);
-      gfx_tex_esquecer(0);
-      briSoltar(b);
-      return 0;
-    }
-  }
+  int w1 = b1 ? (w + 1) / 2 : w;
+  int h1 = b1 ? (h + 1) / 2 : h;
+  if (b1 && w1 < 8) w1 = 8;
+  if (b1 && h1 < 8) h1 = 8;
+  int w2 = (w1 + 1) / 2, h2 = (h1 + 1) / 2;
+  if (w2 < 4) w2 = 4;
+  if (h2 < 4) h2 = 4;
+  int ok = briCriarNivel(&b->tex[0], &b->fbo[0], w, h) &&
+           briCriarNivel(&b->tex[1], &b->fbo[1], w1, h1) &&
+           (!b1 || briCriarNivel(&b->tex[2], &b->fbo[2], w2, h2));
   glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)ant);
   gfx_tex_esquecer(0);   // os binds acima foram por fora do gfx_rect
+  if (!ok) { briSoltar(b); return 0; }
   b->w = w; b->h = h;
+  b->w1 = w1; b->h1 = h1;
+  b->w2 = b1 ? w2 : 0; b->h2 = b1 ? h2 : 0;
+  b->alocadoB1 = b1;
   return 1;
 }
 
@@ -5794,6 +5871,8 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
   // Com efeitos minimos (ou o modo desligado) o gfx_rect engole as passadas:
   // a vaga ficaria marcada pronta com o conteudo de antes.
   if (efeitosMinimos || ((gfx_modos_desligados >> (unsigned)GFX_BRILHO) & 1ull)) return 0;
+  int optB1 = briOptB1Ativo();
+  int nVagas = optB1 ? NV_BRILHO_N : NV_BRILHO_N_BASE;
   float sig = blur * 0.5f, qW = boxW + 6.0f * sig, qH = boxH + 6.0f * sig;
   int w, h;
   if (qW >= qH) { w = NV_BRILHO_LADO; h = (int)(NV_BRILHO_LADO * qH / qW + 0.5f); }
@@ -5801,16 +5880,20 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
   if (w < 8) w = 8;
   if (h < 8) h = 8;
   float chave[4] = { texAsp, boxW, boxH, sig };
-  for (int i = 0; i < NV_BRILHO_N; i++)
-    if (bri[i].ok && bri[i].src == tex && !memcmp(chave, bri[i].chave, sizeof chave)) {
+  for (int i = 0; i < nVagas; i++) {
+    if (!bri[i].ok || bri[i].src != tex || bri[i].modoB1 != optB1) continue;
+    int bate = optB1 ? briChaveCompativel(bri[i].chave, texAsp, boxW, boxH, sig)
+                     : !memcmp(chave, bri[i].chave, sizeof chave);
+    if (bate) {
       bri[i].uso = ++briUso;
       return i + 1;
     }
+  }
   int k = 0;
-  for (int i = 1; i < NV_BRILHO_N; i++) if (bri[i].uso < bri[k].uso) k = i;
+  for (int i = 1; i < nVagas; i++) if (bri[i].uso < bri[k].uso) k = i;
   Brilho *b = &bri[k];
-  b->ok = 0; b->src = 0;
-  if (!briAlvo(b, w, h)) return 0;
+  b->ok = 0; b->src = 0; b->outTex = 0;
+  if (!briAlvo(b, w, h, optB1)) return 0;
   GfxRect cheio = { 0, 0, NV_TELA_W, NV_TELA_H };
   float A = boxW / boxH, T = texAsp > 0.0f ? texAsp : A, jan[4];
   // Cover: a janela da arte com o aspecto da caixa, centrada.
@@ -5833,20 +5916,50 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
   gfxG4p[2] = boxW / qW;       gfxG4p[3] = boxH / qH;
   memcpy(gfxG4c[0], jan, sizeof jan);
   gfx_rect(cheio, tex, GFX_BRILHO, 0, 1.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
-  // Tres pares do gaussiano de 9 amostras (sigma ~2,45 passos por passada):
-  // sigma total = 2,45 * passo * raiz 3. Tres passadas finas no lugar de uma
-  // larga: passo menor, sem as listras de amostra esparsa.
   float sigT = sig * (float)w / qW;
-  float passo = sigT / (2.45f * 1.7320508f);
-  for (int i = 0; i < 3; i++) {
+  if (optB1) {
+    // Dual Kawase em piramide (4 passadas: preparo 1x -> down 1/2 -> down 1/4 -> up 1/2).
+    float passoK = sqrtf(fmaxf(0.0f, sigT * sigT - 4.0f)) / 3.4f;
+    glViewport(0, 0, b->w1, b->h1);
     glBindFramebuffer(GL_FRAMEBUFFER, b->fbo[1]);
     gpun_descartar_cor(0);
-    gfxG4p[0] = passo / (float)w; gfxG4p[1] = 0.0f;
-    gfx_rect(cheio, b->tex[0], GFX_BRILHO, 0, 2.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
-    glBindFramebuffer(GL_FRAMEBUFFER, b->fbo[0]);
+    gfxG4p[0] = passoK / (float)w; gfxG4p[1] = passoK / (float)h;
+    gfxG4p[2] = 0.0f; gfxG4p[3] = 0.0f;
+    gfx_rect(cheio, b->tex[0], GFX_BRILHO, 0, 3.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
+    glViewport(0, 0, b->w2, b->h2);
+    glBindFramebuffer(GL_FRAMEBUFFER, b->fbo[2]);
     gpun_descartar_cor(0);
-    gfxG4p[0] = 0.0f; gfxG4p[1] = passo / (float)h;
-    gfx_rect(cheio, b->tex[1], GFX_BRILHO, 0, 2.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
+    gfxG4p[0] = passoK / (float)b->w1; gfxG4p[1] = passoK / (float)b->h1;
+    gfx_rect(cheio, b->tex[1], GFX_BRILHO, 0, 3.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
+    glViewport(0, 0, b->w1, b->h1);
+    glBindFramebuffer(GL_FRAMEBUFFER, b->fbo[1]);
+    gpun_descartar_cor(0);
+    gfxG4p[0] = passoK / (float)b->w1; gfxG4p[1] = passoK / (float)b->h1;
+    gfxG4p[2] = NV_BRILHO_KAWASE_GANHO; gfxG4p[3] = 0.0f;
+    gfx_rect(cheio, b->tex[2], GFX_BRILHO, 0, 4.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
+    b->outTex = b->tex[1];
+    b->flipY = 0;
+    gfx_brilho_geracoes++;
+    gfx_brilho_fbo_trocas += 4;
+  } else {
+    // Tres pares do gaussiano de 9 amostras (sigma ~2,45 passos por passada):
+    // sigma total = 2,45 * passo * raiz 3. Tres passadas finas no lugar de uma
+    // larga: passo menor, sem as listras de amostra esparsa.
+    float passo = sigT / (2.45f * 1.7320508f);
+    for (int i = 0; i < 3; i++) {
+      glBindFramebuffer(GL_FRAMEBUFFER, b->fbo[1]);
+      gpun_descartar_cor(0);
+      gfxG4p[0] = passo / (float)w; gfxG4p[1] = 0.0f;
+      gfx_rect(cheio, b->tex[0], GFX_BRILHO, 0, 2.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
+      glBindFramebuffer(GL_FRAMEBUFFER, b->fbo[0]);
+      gpun_descartar_cor(0);
+      gfxG4p[0] = 0.0f; gfxG4p[1] = passo / (float)h;
+      gfx_rect(cheio, b->tex[1], GFX_BRILHO, 0, 2.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
+    }
+    b->outTex = b->tex[0];
+    b->flipY = 1;
+    gfx_brilho_geracoes++;
+    gfx_brilho_fbo_trocas += 7;
   }
   gfxBlend(1);
   glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fboAnt);
@@ -5856,7 +5969,7 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
   GFX_OUTRO_FIM();
   ESC_REAL_FIM();
   memcpy(b->chave, chave, sizeof chave);
-  b->src = tex; b->ok = 1; b->uso = ++briUso;
+  b->src = tex; b->modoB1 = optB1; b->ok = 1; b->uso = ++briUso;
   return k + 1;
 }
 
@@ -5864,10 +5977,10 @@ void gfx_brilho_desenhar(int id, GfxRect box, float blur, float a) {
   float sig = blur * 0.5f;
   if (id < 1 || id > NV_BRILHO_N) return;
   const Brilho *b = &bri[id - 1];
-  if (!b->ok || !b->tex[0] || box.w <= 0.0f || box.h <= 0.0f || a <= 0.0f) return;
+  if (!b->ok || !b->outTex || box.w <= 0.0f || box.h <= 0.0f || a <= 0.0f) return;
   GfxRect q = { box.x - 3.0f * sig, box.y - 3.0f * sig, box.w + 6.0f * sig, box.h + 6.0f * sig };
   gfx_tex_aspect_atual = 0.0f;
-  gfx_rect(q, b->tex[0], GFX_BRILHO, 0, 0.0f, 1.0f, 0.0f, 1, 1, 1, a);
+  gfx_rect(q, b->outTex, GFX_BRILHO, 0, 0.0f, b->flipY ? 1.0f : 0.0f, 0.0f, 1, 1, 1, a);
 }
 
 void gfx_logo(GfxRect r, GLuint tex, float a) {

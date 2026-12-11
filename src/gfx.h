@@ -940,6 +940,7 @@ void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur
 int  gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blur);
 void gfx_brilho_desenhar(int vaga, GfxRect box, float blur, float a);
 void gfx_brilho_encerrar(void);
+extern int gfx_brilho_geracoes, gfx_brilho_fbo_trocas;
 // Arte em cover puro com cantos de `raioPx` (so os de cima com `soTopo`).
 void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a);
 // Logo com a cor e o alfa da propria imagem (r ja no aspecto dela).
