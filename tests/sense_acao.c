@@ -614,7 +614,25 @@ int main(void) {
   senseacao_resolver_local("Comparar Duna e Matrix", &r);
   assert(strstr(r.blocos[0].corpo, "Duna") && strstr(r.blocos[0].corpo, "Matrix"));
   assert(strstr(r.blocos[0].corpo, "check the rating, genre, and summary"));
+
+  // CONTRATO V0kx8c/padeP (locale=en): a pilula "See other sources" do
+  // diagnostico submete a frase JA TRADUZIDA — o resolver local tem de
+  // reconhecer "show other sources" (a traducao exata da chave canonica),
+  // a forma curta "other sources" e a propria i18n da chave no idioma ativo,
+  // senao o pedido de continuacao cai no fallback generico offline.
+  senseacao_resolver_local("show other sources", &r);
+  assert(!strcmp(r.intencao, "outras_fontes"));
+  assert(r.nBlocos >= 2 && r.blocos[0].acaoTipo == SENSE_AC_DIAGNOSTICAR);
+  senseacao_resolver_local("other sources", &r);
+  assert(!strcmp(r.intencao, "outras_fontes"));
+  senseacao_resolver_local(i18n("mostrar outras fontes"), &r);
+  assert(!strcmp(r.intencao, "outras_fontes"));
   mockIdioma = IDIOMA_PT;
+
+  // Em PT a chave canonica segue resolvendo (e as variantes EN tambem, se
+  // digitadas a mao).
+  senseacao_resolver_local("mostrar outras fontes", &r);
+  assert(!strcmp(r.intencao, "outras_fontes"));
 
   // 1. Todas as 10 intencoes locais
   senseacao_resolver_local("Como configurar legendas?", &r);
