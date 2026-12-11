@@ -38,6 +38,7 @@ int desc_vertudo_item(int i, CatItem *out) {
   *out = items[i]; return 1;
 }
 int desc_vertudo_fim(void) { return 1; }
+int desc_vertudo_servidor_total(void) { return count; }
 int desc_vertudo_erro(void) { return 0; }
 void desc_vertudo_mais(void) {}
 void desc_vertudo_filtro(const char *base, const char *type, const char *key, const char *genre) {

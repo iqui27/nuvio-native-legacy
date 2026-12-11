@@ -115,9 +115,11 @@ static ColSource servidorFontes[SRV_VISAO_MAX];
 static char servidorRaiz[96];
 static char servidorChaves[SRV_VISAO_MAX][96];
 static int servidorAtivo, servidorFiltro, servidorOrdem, servidorControle;
+static int servidorInicio;
+enum { SRV_FILTRAR, SRV_ORDENAR, SRV_GENERO, SRV_ANTERIOR, SRV_SEGUINTE, SRV_CONTROLES };
 static char servidorGeneros[32][64];
 static int servidorGeneroN, servidorGenero;
-static float servidorControleAnim[3];
+static float servidorControleAnim[SRV_CONTROLES];
 static int servidorMapa[VT_UI_MAX], servidorN = -1, servidorLidos = -1;
 static const char *const SRV_FILTROS[] = { "Todos", "Filmes", "Séries", "Não assistido", "Fonte HDR", "4K" };
 static const char *const SRV_ORDENS[] = { "Recentes", "Nome (A–Z)", "Ano", "Nota" };
@@ -623,7 +625,6 @@ static void servidorOrdenar(void) {
   }
   free(it);
   if (foco >= servidorN) foco = servidorN > 0 ? servidorN - 1 : 0;
-  if (servidorN < 10 && !desc_vertudo_fim()) desc_vertudo_mais();
 }
 // O ENDERECO DA FONTE, que pode nao existir ainda.
 //
@@ -665,7 +666,10 @@ static void vitFocarLinha(int linha);
 static void openSource(void) {
   const ColSource *s=&collection->sources[source];
   snprintf(catalogId,sizeof catalogId,"%s",s->catId);
-  if (servidorAtivo) servidorGeneroN = servidorGenero = 0;
+  if (servidorAtivo) {
+    servidorGeneroN = servidorGenero = servidorInicio = 0;
+    servidorControle = SRV_FILTRAR;
+  }
   ranked=strstr(s->catId,"top100")||strstr(s->catId,"top250")||strstr(s->catId,"top10");
   genPend=0;
   genCarregar(s);
@@ -740,7 +744,27 @@ static void carregarFonte(void) {
              servidorGenero ? servidorGeneros[servidorGenero - 1] : "");
     key = serverKey;
   }
-  desc_vertudo_filtro_desde(base, s->type, key, genAtivo ? genPedido() : s->genre, vitPaginaFonte());
+  desc_vertudo_filtro_desde(base, s->type, key, genAtivo ? genPedido() : s->genre,
+                            servidorAtivo ? servidorInicio : vitPaginaFonte());
+}
+
+static int servidorControleDisponivel(int controle, int total) {
+  if (controle < SRV_ANTERIOR) return 1;
+  if (controle == SRV_ANTERIOR) return servidorInicio > 0;
+  return total > servidorInicio && total - servidorInicio > VT_MAX;
+}
+
+static void servidorMudarPagina(int controle) {
+  if (!servidorControleDisponivel(controle, desc_vertudo_servidor_total())) return;
+  servidorInicio += controle == SRV_ANTERIOR ? -VT_MAX : VT_MAX;
+  tabFocus = 0; servidorControle = SRV_FILTRAR;
+  limparFocoCatalogo();
+  carregarFonte();
+}
+
+static void ponteiroServidorPagina(int controle, int unused) {
+  (void)unused;
+  servidorMudarPagina(controle);
 }
 
 static int cursorInicial(void);
@@ -2567,16 +2591,24 @@ void vertudo_evento(const SDL_Event *e) {
     vitCancelar(); aberta = 0; return;
   }
   if (servidorAtivo && tabFocus == 2) {
-    if (k == SDLK_LEFT && servidorControle > 0) servidorControle--;
-    if (k == SDLK_RIGHT && servidorControle < 2) servidorControle++;
+    if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+      int total = desc_vertudo_servidor_total(), passo = k == SDLK_LEFT ? -1 : 1;
+      for (int i = servidorControle + passo; i >= 0 && i < SRV_CONTROLES; i += passo) {
+        if (servidorControleDisponivel(i, total)) { servidorControle = i; break; }
+      }
+    }
     if (k == SDLK_UP) tabFocus = 1;
     if (k == SDLK_DOWN) tabFocus = 0;
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-      if (!servidorControle) servidorFiltro = (servidorFiltro + 1) % 6;
-      else if (servidorControle == 1) servidorOrdem = (servidorOrdem + 1) % 4;
+      if (servidorControle >= SRV_ANTERIOR) {
+        if (!e->key.repeat) servidorMudarPagina(servidorControle);
+        return;
+      }
+      if (servidorControle == SRV_FILTRAR) servidorFiltro = (servidorFiltro + 1) % 6;
+      else if (servidorControle == SRV_ORDENAR) servidorOrdem = (servidorOrdem + 1) % 4;
       else servidorGenero = (servidorGenero + 1) % (servidorGeneroN + 1);
       servidorLidos = -1; foco = 0; scrollY = 0;
-      if (servidorControle > 0) carregarFonte();
+      if (servidorControle != SRV_FILTRAR) { servidorInicio = 0; carregarFonte(); }
       servidorOrdenar();
     }
     return;
@@ -2675,13 +2707,19 @@ void vertudo_evento(const SDL_Event *e) {
   if (k == SDLK_RIGHT && foco + 1 < n) foco++;
   else if (k == SDLK_LEFT) foco--;
   else if (k == SDLK_DOWN && lay == VT_LAY_FLUXO) return;
-  else if (k == SDLK_DOWN) { int v = vizinhoNaLinha(n, celLin[foco] + 1);
-                             foco = v >= 0 ? v : n - 1; }
+  else if (k == SDLK_DOWN) {
+    int v = vizinhoNaLinha(n, celLin[foco] + 1);
+    if (v < 0 && servidorAtivo && !e->key.repeat && desc_vertudo_fim() &&
+        servidorControleDisponivel(SRV_SEGUINTE, desc_vertudo_servidor_total())) {
+      tabFocus = 2; servidorControle = SRV_SEGUINTE; return;
+    }
+    foco = v >= 0 ? v : n - 1;
+  }
   else if (k == SDLK_UP) { int v = vizinhoNaLinha(n, celLin[foco] - 1);
                            if (v >= 0) foco = v;
                            else if (genTem()) { tabFocus = 3; }
                            else if (ajustes_menu_topo()) pedMenu = 1; else pedRelogio = 1; }
-  else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) abrirFocado();
+  else if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && (!servidorAtivo || !e->key.repeat)) abrirFocado();
   lembrarFoco();
   // Chegando perto do fim, pede a proxima pagina. Antes de o dono ver o vazio,
   // e nao quando ele ja esta olhando para ele.
@@ -2704,12 +2742,13 @@ void vertudo_atualizar(float dt, Uint32 agora) {
   if (!layout_rolagem_livre()) toqueLivre = toqueNasAbas = 0;
 #endif
   float alvo, maxY;
-  servidorOrdenar();
-  int n = nItens();
   anim = anim_mola(anim, aberta ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (!aberta) { ctxhold_cancelar(&hold); return; }
   if (vitTudo && !nv_perfil_sessao_atual(vitSessao)) { vitTudo = 0; vitCancelar(); aberta = 0; return; }
-  if (lay != VT_LAY_VITRINE) n = atualizarGrade();
+  servidorOrdenar();
+  if (servidorAtivo && servidorN < 10 && !desc_vertudo_fim() && !desc_vertudo_erro())
+    desc_vertudo_mais();
+  int n = lay == VT_LAY_VITRINE ? nItens() : atualizarGrade();
   // SEGUROU OK NUM CARTAO ATE O LIMIAR: o menu do cartaz, com o dedo ainda no
   // botao (ctxlista.h).
   if (ctxhold_passo(&hold, agora, 1) && menuNoFocado()) ctxhold_cancelar(&hold);
@@ -2750,7 +2789,7 @@ void vertudo_atualizar(float dt, Uint32 agora) {
     pillAnim = anim_mola(pillAnim, alvoP, dt, alvoP > pillAnim ? NV_MOLA_FOCO : NV_MOLA_DESFOCO); }
   { float alvoG = genTem() && tabFocus == 3 ? 1.0f : 0.0f;
     genAnim = anim_mola(genAnim, alvoG, dt, alvoG > genAnim ? NV_MOLA_FOCO : NV_MOLA_DESFOCO); }
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < SRV_CONTROLES; i++) {
     float target = servidorAtivo && tabFocus == 2 && servidorControle == i ? 1.f : 0.f;
     servidorControleAnim[i] = anim_mola(servidorControleAnim[i], target, dt, NV_MOLA_FOCO);
   }
@@ -3324,6 +3363,16 @@ static void themeHeader(float a,float x0) {
   else if(desc_vertudo_erro())snprintf(caption,sizeof caption,"%s", n ? i18n("Indisponível") : i18n("Não foi possível carregar. OK para tentar novamente."));
   else if(!n)snprintf(caption,sizeof caption,"%s",desc_vertudo_carregando()?"Carregando títulos…":"Nenhum título nesta lista.");
   else snprintf(caption,sizeof caption,i18n("%d títulos%s  ·  %s"),n,desc_vertudo_fim()?"":i18n(" carregados"),i18n(servidorAtivo ? "Servidores pessoais" : legendaGrupo()));
+  if (servidorAtivo && !semFonte) {
+    int total = desc_vertudo_servidor_total();
+    if (total > VT_MAX && total > servidorInicio) {
+      size_t k = strlen(caption);
+      char pagina[64];
+      snprintf(pagina, sizeof pagina, i18n("Página %d de %d"),
+               servidorInicio / VT_MAX + 1, (total - 1) / VT_MAX + 1);
+      snprintf(caption + k, sizeof caption - k, "  ·  %s", pagina);
+    }
+  }
   // SAGA: quanto da franquia ja foi visto, na mesma linha.
   if(lay==VT_LAY_SAGA&&n>0&&!semFonte&&!desc_vertudo_erro()) {
     char vis[64]; size_t k=strlen(caption);
@@ -3443,17 +3492,29 @@ static void themeHeader(float a,float x0) {
     if (maisEsq) abaSeta(x0 - 16.0f, abY + H * 0.5f, 1, 0.86f, 0.88f, 0.92f, 0.72f * a);
   }
   if (servidorAtivo) {
-    const char *rot[3] = { SRV_FILTROS[servidorFiltro], SRV_ORDENS[servidorOrdem],
-      servidorGenero ? servidorGeneros[servidorGenero - 1] : "Gênero" };
+    const char *rot[SRV_CONTROLES] = { SRV_FILTROS[servidorFiltro], SRV_ORDENS[servidorOrdem],
+      servidorGenero ? servidorGeneros[servidorGenero - 1] : "Gênero",
+      "Página anterior", "Página seguinte" };
+    int total = desc_vertudo_servidor_total();
+    int paginas = (servidorInicio > 0) + servidorControleDisponivel(SRV_SEGUINTE, total);
+    int controles = SRV_ANTERIOR + paginas;
+    float largura = paginas ? fminf(1480.0f, vtFim() - x0 + 18.0f) : 960.0f;
+    float textoLivre = fmaxf(0.0f, largura - controles * 68.0f);
+    float maxPagina = fminf(320.0f, textoLivre / (controles + .25f * paginas) * 1.25f);
+    float maxFiltro = fminf(290.0f, (textoLivre - paginas * maxPagina) / SRV_ANTERIOR);
     float x = x0;
-    if (ajustes_vidro()) gfx_vidro_painel((GfxRect){x0 - 18, 323, 960, 62}, 28, .8f, a);
-    else gfx_cor((GfxRect){x0 - 18, 323, 960, 62}, .45f, .071f, .075f, .086f, a);
-    for (int i = 0; i < 3; i++) {
-      TxtLinha l = txt_linha_corta(TXT_V2_SEG, i18n(rot[i]), 242, 243, 247, 255, 290);
+    GfxRect faixa = {x0 - 18, 323, largura, 62};
+    if (ajustes_vidro()) gfx_vidro_painel(faixa, 28, .8f, a);
+    else gfx_cor(faixa, .45f, .071f, .075f, .086f, a);
+    for (int i = 0; i < SRV_CONTROLES; i++) {
+      if (!servidorControleDisponivel(i, total)) continue;
+      float maxTexto = i >= SRV_ANTERIOR ? maxPagina : maxFiltro;
+      TxtLinha l = txt_linha_corta(TXT_V2_SEG, i18n(rot[i]), 242, 243, 247, 255, maxTexto);
       GfxRect r = {x, 328, l.w + 50, 52};
       if (servidorControleAnim[i] > .001f) { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab); gfx_cor(r, .5f, ar, ag, ab, a * servidorControleAnim[i]);
-        int c = ajustes_tinta_foco(); l = txt_linha_corta(TXT_V2_SEG, i18n(rot[i]), c, c, c, 255, 290); }
+        int c = ajustes_tinta_foco(); l = txt_linha_corta(TXT_V2_SEG, i18n(rot[i]), c, c, c, 255, maxTexto); }
       txt_desenhar_alpha(l, x + 25, r.y + (r.h - l.h) * .5f, a);
+      if (i >= SRV_ANTERIOR) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ponteiroServidorPagina, i, 0);
       x += r.w + 18;
     }
   }

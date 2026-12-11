@@ -28,6 +28,7 @@ extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 #include "marco.h"
 #include "metaprov.h"
 #include "armids.h"
+#include <limits.h>
 #include <SDL2/SDL.h>
 #include "catalogo.h"
 #include "addons.h"
@@ -10571,6 +10572,7 @@ static DescItemLista vtExtra[VT_MAX];   // paralela a vtItens; ver descoberta.h
 static int      vtN;
 static char     vtBase[NV_ADDON_URL_MAX], vtTipo[8], vtCat[96], vtGenre[96];
 static int      vtPagina, vtPaginaInicial, vtFim, vtFioVivo, vtErro, vtReplay, vtReload, vtPaginaMudou;
+static int      vtServidorTotal;
 static int      vtPagSemProgresso;   // paginas seguidas sem item novo (prov MDBList)
 static int      vtBrutosVistos;      // itens crus somados nas paginas MDBList
 static uint64_t vtReplayHash;
@@ -11218,10 +11220,10 @@ static void *fioVerTudo(void *u) {
   int paginas = 0;
   for (;;) {
   char url[NV_ADDON_PEDIDO_MAX], base[NV_ADDON_URL_MAX], type[8], id[96], genre[96], encoded[290], *corpo;
-  int raw=0, ocultos=0, skip, cap, prov, antes, status=0, reload; unsigned generation;
+  int raw=0, ocultos=0, skip, inicio, cap, prov, antes, status=0, reload; unsigned generation;
   ColSource fonte;
   pthread_mutex_lock(&vtTrava);
-  skip=vtPagina; generation=vtGeracao; prov=vtProvedor;
+  skip=vtPagina; inicio=vtPaginaInicial; generation=vtGeracao; prov=vtProvedor;
   reload=vtReload && !prov && strcmp(vtBase, "servidores");
   if (reload) { skip = vtPaginaInicial; vtReload = 0; }
   if (geracaoPaginas != generation) { geracaoPaginas = generation; paginas = 0; }
@@ -11239,15 +11241,24 @@ static void *fioVerTudo(void *u) {
   // Personal servers reuse this worker and grid. The sentinel is an internal
   // route, never an address; private items remain confined to this view.
   if (!strcmp(base, "servidores")) {
-    CatItem *lote = calloc(60, sizeof *lote);
-    int total = 0, n = lote ? servidores_pagina(id, skip, 60, lote, 60, &total, &raw) : -1;
+    // A grade reutiliza vtItens a cada página de VT_MAX posições do servidor.
+    // O último pedido cabe inteiro na página, inclusive se houver itens inválidos.
+    int limite = VT_MAX - (skip - inicio);
+    if (limite > 60) limite = 60;
+    CatItem *lote = calloc((size_t)limite, sizeof *lote);
+    int total = 0, n = lote ? servidores_pagina(id, skip, limite, lote, limite, &total, &raw) : -1;
     pthread_mutex_lock(&vtTrava);
-    if (generation != vtGeracao) { pthread_mutex_unlock(&vtTrava); free(lote); continue; }
-    vtErro = n < 0;
-    if (n >= 0) {
-      for (int i = 0; i < n && vtN < VT_MAX; i++) vtItens[vtN++] = lote[i];
+    if (generation != vtGeracao || !descSessaoAtual()) {
+      pthread_mutex_unlock(&vtTrava); free(lote); continue;
+    }
+    vtErro = n < 0 || n > raw || raw > limite || skip > INT_MAX - raw;
+    if (!vtErro) {
+      memcpy(vtItens + vtN, lote, (size_t)n * sizeof *lote);
+      vtN += n;
       vtPagina += raw;
-      vtFim = raw < 60 || vtPagina >= total || vtN >= VT_MAX;
+      vtServidorTotal = total;
+      vtFim = !raw || (total > 0 ? vtPagina >= total : raw < limite) ||
+              vtPagina - inicio >= VT_MAX;
     }
     vtFioVivo = 0;
     pthread_mutex_unlock(&vtTrava);
@@ -11584,6 +11595,7 @@ void desc_vertudo_filtro_desde(const char *base, const char *tipo, const char *c
   snprintf(vtCat,  sizeof vtCat,  "%s", catId);
   snprintf(vtGenre,sizeof vtGenre,"%s",genre?genre:"");
   vtProvedor=0;
+  vtServidorTotal = 0;
   vtN = 0; vtPagina = vtPaginaInicial = pagina; vtReplay = vtReload = vtPaginaMudou = 0; vtPagSemProgresso = 0; vtBrutosVistos = 0; vtFim = 0;vtErro=0;vtGeracao++;
   pthread_mutex_unlock(&vtTrava);
   vtDisparar();
@@ -11647,6 +11659,12 @@ void desc_vertudo_invalidar_lista(long id) {
 }
 
 int desc_vertudo_pagina(void) { pthread_mutex_lock(&vtTrava); int p=vtPagina; pthread_mutex_unlock(&vtTrava); return p; }
+int desc_vertudo_servidor_total(void) {
+  pthread_mutex_lock(&vtTrava);
+  int total = !vtProvedor && !strcmp(vtBase, "servidores") ? vtServidorTotal : 0;
+  pthread_mutex_unlock(&vtTrava);
+  return total;
+}
 void desc_vertudo_mais(void) { vtDisparar(); }
 int  desc_vertudo_n(void) { pthread_mutex_lock(&vtTrava);int n=vtProjetar();pthread_mutex_unlock(&vtTrava);return n; }
 int  desc_vertudo_n_bruto(void) { pthread_mutex_lock(&vtTrava);int n=vtN;pthread_mutex_unlock(&vtTrava);return n; }
