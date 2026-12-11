@@ -46,6 +46,12 @@ fi
 cd "$(dirname "$0")/.." && source tools/ctr.sh
 source tools/tpk/sdk.sh
 : "${TPK_IMAGE_SUFFIX:=}"
+# Match the selected SDK, even when the caller requests GCC 14 and requires armel.
+if [ "$TPK_IMAGE_SUFFIX" = -gcc14 ]; then
+  export NUVIO_TPK_GCC14=1
+else
+  export NUVIO_TPK_GCC14=0
+fi
 RAIZ="$PWD"
 CACHE="${NUVIO_TPK_CACHE:-$HOME/.cache/nuvio-tpk}"
 TPK_PREFIX_REL="prefix${TPK_IMAGE_SUFFIX}"
@@ -191,7 +197,7 @@ ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
   -e NUVIO_SDK_ID="$(ctr_image_inspect "$TPK_IMAGE"):$TPK_PREFIX:$NV_P2P_DIR" \
   -e NUVIO_P2P_MOTOR="${NV_P2P_DIR:+1}" -e NV_TPK40_DTS_EXPERIMENTAL="${NV_TPK40_DTS_EXPERIMENTAL:-}" \
   -e NUVIO_EXTRA_CFLAGS="${NUVIO_EXTRA_CFLAGS:-}" -e NV_TPK_SEM_ASS="${NV_TPK_SEM_ASS:-}" \
-  -e NUVIO_TPK_GCC14="${NUVIO_TPK_GCC14:-0}" \
+  -e NUVIO_TPK_GCC14="$NUVIO_TPK_GCC14" \
   -v "$RAIZ":/work -v "$TPK_PREFIX":/deps -w /work "$TPK_IMAGE" sh -c '
   set -e
   OBJDUMP="${OBJDUMP:-objdump}"
