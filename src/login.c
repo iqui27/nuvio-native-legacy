@@ -389,6 +389,25 @@ static int qrMarca;
 // O shader animado (T1) e do Lote 6.
 typedef struct { char cam[600]; GLuint tex; int tentou, w, h; } LgArte;
 static LgArte fundoLegado, fundoVeus;
+typedef struct {
+  int valido;
+  int temPainel;
+  int vidro;
+  int vidroConfig;
+  unsigned snapGer;
+  unsigned arteGer;
+  GLuint texArte;
+  int arteW, arteH;
+  int bootAtivo, bootQual;
+  float bootFase, bootFrente;
+  float acento[3];
+  GfxRect painel;
+  float telaW, telaH, pxEscala;
+  int efMin, efLev, hdrUi;
+  unsigned long long modosOff;
+} LgFundoSnap;
+static LgFundoSnap fundoSnap;
+static unsigned fundoArteGer;
 // MARCA DA ENTRADA (OA8yI): o quadro 64x64 inteiro, com o glifo ja na posicao
 // da prancha (~40x44,6 em 13,3/9,7). So no logo padrao; o icone de apoiador e o
 // logo Classico escolhidos em Ajustes continuam vencendo (logoapp_marca).
@@ -398,6 +417,8 @@ void login_recursos(const char *dirArte) {
   snprintf(fundoLegado.cam, sizeof fundoLegado.cam, "%s/marcas/login-fundo.jpg", dirArte ? dirArte : ".");
   snprintf(fundoVeus.cam, sizeof fundoVeus.cam, "%s/marcas/login-veus.jpg", dirArte ? dirArte : ".");
   snprintf(logoEntrada, sizeof logoEntrada, "%s/marcas/login-logo.png", dirArte ? dirArte : ".");
+  fundoArteGer++;
+  fundoSnap.valido = 0;
 }
 
 static void desenharLogo(float alfa, int entrada) {
@@ -466,12 +487,62 @@ int login_fundo_desenhar(float alfa) {
 // depois do backdrop desfocado do cartao (cartao()), por cima dos dois, como
 // as camadas da prancha ficam por baixo do vidro.
 static int veusFeitos;
-static void desenharArteAlfa(float alfa) {
+static int cartao(GfxRect c);
+
+static int optIgual(const char *a, size_t n, const char *b) {
+  for (size_t i = 0; i < n; i++) {
+    char ch = a[i];
+    if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
+    if (ch != b[i]) return 0;
+  }
+  return b[n] == 0;
+}
+
+static int optListaContem(const char *s, const char *chave) {
+  if (!s || !*s) return 0;
+  while (*s) {
+    while (*s == ' ' || *s == '\t' || *s == ',' || *s == ';' || *s == '\n' || *s == '\r') s++;
+    if (!*s) break;
+    const char *fim = s;
+    while (*fim && *fim != ' ' && *fim != '\t' && *fim != ',' && *fim != ';' && *fim != '\n' && *fim != '\r') fim++;
+    size_t len = (size_t)(fim - s);
+    if (optIgual(s, len, chave) || optIgual(s, len, "all")) return 1;
+    s = fim;
+  }
+  return 0;
+}
+
+static int a1Ligada(void) {
+  if (optListaContem(getenv("NUVIO_OPT_OFF"), "a1")) return 0;
+  FILE *f = fopen("/tmp/nuvio-opt-off", "r");
+  if (f) {
+    char buf[256];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    if (optListaContem(buf, "a1")) return 0;
+  }
+  return 1;
+}
+
+static void desenharArteAlfaOpt(float alfa, int a1) {
   veusFeitos = 0;
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), alfa);
   if (!fundoVeus.tentou) carregarArte(&fundoVeus);
-  if (boot_desenhar(alfa)) return;
-  if (fundoVeus.tex && fundoVeus.w > 0 && fundoVeus.h > 0) {
+  int opacoTela = a1 && alfa >= 0.999f && gfx_opacidade_grupo >= 0.999f && !gfx_transformado();
+  BootFundoInfo bi = {0};
+  if (opacoTela) boot_fundo_info(&bi);
+  if (opacoTela && bi.opaco && !(bi.compacto && (gfx_modos_desligados & (1ull << GFX_MINI)))) {
+    if (boot_desenhar(alfa)) return;
+    bi.ativo = 0;
+  }
+  int artePronta = fundoVeus.tex && fundoVeus.w > 0 && fundoVeus.h > 0;
+  int pularBase = opacoTela && !bi.ativo && artePronta && !(gfx_modos_desligados & (1ull << GFX_SNAP));
+  if (!pularBase)
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), alfa);
+  if (bi.ativo || !opacoTela) {
+    if (boot_desenhar(alfa)) return;
+  }
+  if (artePronta) {
     float esc = fmaxf((float)NV_TELA_W / fundoVeus.w, (float)NV_TELA_H / fundoVeus.h);
     float w = fundoVeus.w * esc, h = fundoVeus.h * esc;
     gfx_tex_aspect_atual = 0.0f;
@@ -479,7 +550,6 @@ static void desenharArteAlfa(float alfa) {
              GFX_SNAP, 0, 0, 0, 0.0f, 1, 1, 1, alfa);
   }
 }
-static void desenharArte(void) { desenharArteAlfa(1.0f); }
 static void desenharVeusAlfa(float alfa) {
   if (veusFeitos) return;
   veusFeitos = 1;
@@ -491,8 +561,107 @@ static void desenharVeusAlfa(float alfa) {
            GFX_TOK_RGB(NV_C_FLOW00_VIGNETTE_EDGE), GFX_TOK_A(NV_C_FLOW00_VIGNETTE_EDGE) * alfa);
 }
 static void desenharVeus(void) { desenharVeusAlfa(1.0f); }
+
+static int fundoSnapIgual(const BootFundoInfo *bi, const float acento[3],
+                          int temPainel, GfxRect painel, int vidroConfig) {
+  if (!fundoSnap.valido) return 0;
+  if (fundoSnap.snapGer != gfx_snap_geracao()) return 0;
+  if (fundoSnap.arteGer != fundoArteGer) return 0;
+  if (fundoSnap.texArte != fundoVeus.tex || fundoSnap.arteW != fundoVeus.w || fundoSnap.arteH != fundoVeus.h) return 0;
+  if (fundoSnap.bootAtivo != bi->ativo) return 0;
+  if (bi->ativo) {
+    if (fundoSnap.bootQual != bi->qualidade ||
+        fundoSnap.bootFase != bi->fase ||
+        fundoSnap.bootFrente != bi->frente ||
+        fundoSnap.acento[0] != acento[0] ||
+        fundoSnap.acento[1] != acento[1] ||
+        fundoSnap.acento[2] != acento[2])
+      return 0;
+  }
+  if (fundoSnap.temPainel != temPainel) return 0;
+  if (temPainel) {
+    if (fundoSnap.vidroConfig != vidroConfig ||
+        fundoSnap.painel.x != painel.x || fundoSnap.painel.y != painel.y ||
+        fundoSnap.painel.w != painel.w || fundoSnap.painel.h != painel.h)
+      return 0;
+  }
+  if (fundoSnap.telaW != NV_TELA_W || fundoSnap.telaH != NV_TELA_H ||
+      fundoSnap.pxEscala != gfx_px_por_unidade() ||
+      fundoSnap.efMin != gfx_efeitos_minimos() ||
+      fundoSnap.efLev != gfx_efeitos_leves() ||
+      fundoSnap.hdrUi != gfx_hdr_ui ||
+      fundoSnap.modosOff != gfx_modos_desligados)
+    return 0;
+  return 1;
+}
+
+static int fundoSnapDesenhar(const BootFundoInfo *bi, int temPainel, GfxRect painel, int *vidroOut) {
+  float acento[3] = {0.0f, 0.0f, 0.0f};
+  int vidroConfig = temPainel ? ajustes_vidro() : 0;
+  if (bi->ativo) ajustes_acento(acento, acento + 1, acento + 2);
+  if (!fundoSnapIgual(bi, acento, temPainel, painel, vidroConfig)) {
+    float grupoAnt = gfx_opacidade_grupo;
+    int vidro = 0;
+    gfx_opacidade_grupo = 1.0f;
+    gfx_snap_comecar();
+    desenharArteAlfaOpt(1.0f, 1);
+    if (temPainel) vidro = cartao(painel);
+    desenharVeusAlfa(1.0f);
+    gfx_snap_terminar();
+    gfx_opacidade_grupo = grupoAnt;
+
+    fundoSnap.valido = 1;
+    fundoSnap.temPainel = temPainel;
+    fundoSnap.vidro = vidro;
+    fundoSnap.vidroConfig = vidroConfig;
+    fundoSnap.snapGer = gfx_snap_geracao();
+    fundoSnap.arteGer = fundoArteGer;
+    fundoSnap.texArte = fundoVeus.tex;
+    fundoSnap.arteW = fundoVeus.w;
+    fundoSnap.arteH = fundoVeus.h;
+    fundoSnap.bootAtivo = bi->ativo;
+    fundoSnap.bootQual = bi->qualidade;
+    fundoSnap.bootFase = bi->fase;
+    fundoSnap.bootFrente = bi->frente;
+    fundoSnap.acento[0] = acento[0];
+    fundoSnap.acento[1] = acento[1];
+    fundoSnap.acento[2] = acento[2];
+    fundoSnap.painel = painel;
+    fundoSnap.telaW = NV_TELA_W;
+    fundoSnap.telaH = NV_TELA_H;
+    fundoSnap.pxEscala = gfx_px_por_unidade();
+    fundoSnap.efMin = gfx_efeitos_minimos();
+    fundoSnap.efLev = gfx_efeitos_leves();
+    fundoSnap.hdrUi = gfx_hdr_ui;
+    fundoSnap.modosOff = gfx_modos_desligados;
+  }
+  veusFeitos = 1;
+  if (vidroOut) *vidroOut = fundoSnap.vidro;
+  gfx_snap_desenhar();
+  return 1;
+}
+
 void login_fundo_spec_desenhar(float alfa) {
-  desenharArteAlfa(alfa);
+  int a1 = a1Ligada();
+  if (!a1) {
+    fundoSnap.valido = 0;
+    desenharArteAlfaOpt(alfa, 0);
+    desenharVeusAlfa(alfa);
+    return;
+  }
+  if (alfa >= 0.999f && gfx_opacidade_grupo >= 0.999f && !gfx_transformado() &&
+      gfx_snap_ok() && !gfx_snap_ativo() && !gfx_mini_ativo() &&
+      !(gfx_modos_desligados & (1ull << GFX_SNAP))) {
+    if (!fundoVeus.tentou) carregarArte(&fundoVeus);
+    BootFundoInfo bi = {0};
+    boot_fundo_info(&bi);
+    int fundoEstatico = bi.ativo ? bi.estatico : (fundoVeus.tex && fundoVeus.w > 0 && fundoVeus.h > 0);
+    if (fundoEstatico) {
+      GfxRect semPainel = {0.0f, 0.0f, 0.0f, 0.0f};
+      if (fundoSnapDesenhar(&bi, 0, semPainel, NULL)) return;
+    }
+  }
+  desenharArteAlfaOpt(alfa, 1);
   desenharVeusAlfa(alfa);
 }
 
@@ -500,6 +669,8 @@ void login_soltar(void) {
   soltarArte(&fundoLegado);
   soltarArte(&fundoVeus);
   boot_soltar();
+  fundoArteGer++;
+  fundoSnap.valido = 0;
 }
 
 // Sobe o simbolo como textura em vez de desenhar um retangulo por modulo: a
@@ -1727,26 +1898,51 @@ void login_desenhar(Uint32 agora) {
   int visual = telaMotion >= 0 ? telaMotion : (int)vista();
   int acentoAnterior = ajustes_acento_entrada(AJ_ACENTO_ENTRADA_CONTRASTE);
   float grupo = gfx_opacidade_grupo;
-  desenharArte();
+  int a1 = a1Ligada();
+  if (!a1) fundoSnap.valido = 0;
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
   qrResolver();
   medirPainel = 1;
   loginConteudo(visual);
   medirPainel = 0;
-  if (painelAlvo.w > 0.0f && boot_painel_liberado()) {
+  int temPainel = painelAlvo.w > 0.0f && boot_painel_liberado();
+  float p = 0.0f, sai = 0.0f, dy = 0.0f, op = 0.0f;
+  GfxRect painel = {0.0f, 0.0f, 0.0f, 0.0f};
+  if (temPainel) {
     if (red || painelW <= 0) { painelW = painelAlvo.w; painelH = painelAlvo.h; }
-    float p = red ? fadeReduzido(entradaTempo) : glideTempo(entradaTempo);
-    float sai = red ? saida : anim_saida(saida);
-    float dy = red ? 0 : (1 - p - sai * 0.5f) * NV_MOTION_ENTER_DY;
-    float op = grupo * p * (1 - sai);
-    GfxRect painel = cartaoCentrado(painelW, painelH);
+    p = red ? fadeReduzido(entradaTempo) : glideTempo(entradaTempo);
+    sai = red ? saida : anim_saida(saida);
+    dy = red ? 0 : (1 - p - sai * 0.5f) * NV_MOTION_ENTER_DY;
+    op = grupo * p * (1 - sai);
+    painel = cartaoCentrado(painelW, painelH);
     if (visual == LV_EMAIL_MOTION && teclado_credencial_ime()) painel.y = painelAlvo.y;
     painel.y += dy;
-    /* Halo e vinheta pertencem ao fundo e permanecem durante o fade do painel. */
-    gfx_opacidade_grupo = op;
-    vidroMotion = cartao(painel);
-    gfx_opacidade_grupo = grupo;
+  }
+  int usouSnap = 0;
+  if (a1 && grupo >= 0.999f && !gfx_transformado() &&
+      gfx_snap_ok() && !gfx_snap_ativo() && !gfx_mini_ativo() &&
+      !(gfx_modos_desligados & (1ull << GFX_SNAP)) &&
+      !boot_ativo() && saida <= 0.0001f) {
+    if (!fundoVeus.tentou) carregarArte(&fundoVeus);
+    BootFundoInfo bi = {0};
+    boot_fundo_info(&bi);
+    int fundoEstatico = bi.ativo ? bi.estatico : (fundoVeus.tex && fundoVeus.w > 0 && fundoVeus.h > 0);
+    int painelAssentado = !temPainel ||
+        (p >= 0.999f && op >= 0.999f && fabsf(dy) < 0.05f &&
+         fabsf(painelW - painelAlvo.w) < 0.05f && fabsf(painelH - painelAlvo.h) < 0.05f &&
+         fabsf(painelVW) < 0.5f && fabsf(painelVH) < 0.5f);
+    if (fundoEstatico && painelAssentado)
+      usouSnap = fundoSnapDesenhar(&bi, temPainel, painel, &vidroMotion);
+  }
+  if (!usouSnap) desenharArteAlfaOpt(1.0f, a1);
+  if (temPainel) {
+    if (!usouSnap) {
+      /* Halo e vinheta pertencem ao fundo e permanecem durante o fade do painel. */
+      gfx_opacidade_grupo = op;
+      vidroMotion = cartao(painel);
+      gfx_opacidade_grupo = grupo;
+    }
     for (int i = 0; i < 3; i++)
       entradaColuna[i] = red ? 1 : glideTempo(entradaTempo - i * NV_MOTION_STAGGER_MS / 1000.0f);
     float ant = red ? 1 - troca : fmaxf(0, 1 - 2.5f * troca);
@@ -1776,7 +1972,7 @@ void login_desenhar(Uint32 agora) {
             painel.x + LG_PAD, painel.y + LG_PAD + kicker, painel.w - 2 * LG_PAD, 1, 1);
     gfx_opacidade_grupo = grupo;
   }
-  desenharVeus();
+  if (!usouSnap) desenharVeus();
   if (saida > 0.0f && !red)
     gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.35f * anim_saida(saida));
   desenharLogo(1.0f, 1);
