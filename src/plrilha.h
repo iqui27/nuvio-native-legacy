@@ -65,6 +65,11 @@ void plrilha_pedir(const PlrIlhaPedido *p);
 // A pilula da hora acompanhando o OSD: `a` e a opacidade dos controles.
 // `falta` em segundos ate o fim do titulo (< 0 = sem "termina as": canal).
 void plrilha_relogio(float a, double falta);
+// Clean resting D21 capsule for VOD P0 (clock + avatar only, no "Termina as").
+void plrilha_relogio_p0(float a);
+void plrilha_hora_atual(char *h, size_t n);
+// Suppress island drawing for this frame while a top-right sheet owns the anchor.
+void plrilha_suprimir_quadro(void);
 // #202: a velocidade da reproducao em centesimos (velocidade.h). Fora de
 // 100 a pilula mostra "1,5x" depois do "termina as". Vale ate a proxima chamada.
 void plrilha_velocidade(int cent);
@@ -92,6 +97,7 @@ void plrilha_shot_hora(time_t t);
 int plrilha_shot_centro(GfxRect *r);
 // A linha do ultimo quadro: x do texto, x do fim da linha, se tinha "termina as".
 void plrilha_shot_linha(float *txtX, float *fimX, int *temFim);
+void plrilha_shot_reset(void);
 #endif
 
 #endif

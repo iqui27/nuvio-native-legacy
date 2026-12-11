@@ -7,6 +7,7 @@
 void diarioui_abrir(void);
 void diarioui_fechar(void);
 int  diarioui_aberto(void);
+int  diarioui_cobre_ilha(void);
 void diarioui_evento(const SDL_Event *e);
 void diarioui_atualizar(float dt, Uint32 agora);
 void diarioui_desenhar(Uint32 agora);
@@ -18,6 +19,8 @@ int  diarioui_pediu_sync(void);
 void diarioui_abrir_mes(int ano, int mes);
 int  diarioui_pediu_login(void);
 const char *diarioui_foco_chave(void);
+int  diarioui_teste_sync_foco(void);
+int  diarioui_teste_sync_disponivel(void);
 
 #ifdef NV_DIARIOUI_TEST
 void diarioui_teste_abrir_dias(void);

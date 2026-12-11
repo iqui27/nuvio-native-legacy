@@ -106,6 +106,9 @@ typedef struct {
   int  resultado;
   int  pct[3];
   int  escolha;
+  // Fluxo 09 C2: foco inicial (0..ILHA_MODAL_BOTOES-1) e estilo MODAL21_BTN_*.
+  int  focoInicial;
+  int  botaoEstilo[ILHA_MODAL_BOTOES];
 } IlhaModal;
 
 // O aviso completo. `texto` aceita ENFASE: o trecho entre dois ILHA_FORTE sai
@@ -287,6 +290,7 @@ int  ilha_cartao_na_tela(void);
 int  ilha_modal_abrir(void);
 void ilha_modal_fechar(int seco);   // seco = 1: some sem recolher (virou o painel)
 int  ilha_modal_aberto(void);
+int  ilha_modal_teste_foco(void);
 int  ilha_modal_visivel(void);
 #ifdef NV_SHOT_HOOKS
 // Texto do modal de aviso aberto (so leitura; bancada NV_SHOT_HOOKS).

@@ -86,6 +86,20 @@ TxtLinha txt_linha(TxtEstilo est, const char *texto, int r, int g, int b, int a)
   return l;
 }
 
+TxtLinha txt_linha_corta(TxtEstilo est, const char *texto, int r, int g, int b, int a, float maxW) {
+  (void)maxW;
+  return txt_linha(est, texto, r, g, b, a);
+}
+
+float txt_bloco_corta_bruto(TxtEstilo est, const char *s, int r, int g, int b,
+                            float x, float y, float larg, float leading, float alpha, int maxLinhas) {
+  (void)r; (void)g; (void)b; (void)x; (void)y; (void)larg; (void)leading; (void)maxLinhas;
+  lastTxtEstilo = (int)est;
+  snprintf(lastTxtStr, sizeof lastTxtStr, "%s", s ? s : "");
+  if (alpha > 0.0f) cntTxtDraw++;
+  return 28.0f;
+}
+
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
   (void)l; (void)x; (void)y; (void)alpha;
   cntTxtDraw++;
@@ -384,6 +398,25 @@ int main(void) {
   testarBotoesD25Comp1();
   testarP6();
   testarP5();
+
+  /* G02 error helper + static modal21_desenhar_fundo + modal21_botoes_dividir */
+  {
+    GfxRect tela = { 0.0f, 0.0f, NV_TELA_W, NV_TELA_H };
+    GfxRect box = modal21_p5_destino_pergunta(244.0f);
+    stVidro = 1; stLeves = 0; stMinimos = 0;
+    cntBlurObter = 0; cntMatTv = 0; cntTxtDraw = 0;
+    modal21_desenhar_fundo(tela, box, (float)NV_R_ISLAND_MODAL, 1.0f);
+    assert(cntBlurObter == 1 && cntMatTv == 1);
+    stVidro = 0;
+    modal21_desenhar_fundo(tela, box, (float)NV_R_ISLAND_MODAL, 1.0f);
+    assert(cntMatTv == 2);
+    modal21_desenhar_erro_rotulos(box, "Erro", "Mensagem de erro detalhada", "21:30", "A",
+                                  NV_C_AVATAR_VIOLET, "Tentar de novo", "Fechar", 0, 1.0f);
+    assert(cntTxtDraw > 0);
+    float nat2[2] = { 120.0f, 100.0f }, out2[2] = { 0.0f, 0.0f };
+    modal21_botoes_dividir(576.0f, 2, nat2, out2);
+    assert(fabsf(out2[0] - out2[1]) < 0.01f && fabsf(out2[0] + out2[1] + MODAL21_BOTAO_GAP - 576.0f) < 0.1f);
+  }
   printf("f09_c1_core: tudo ok\n");
   return 0;
 }

@@ -11511,6 +11511,10 @@ void app_atualizar(float dt, Uint32 agora) {
   guia_atualizar(dt, agora);
   if (player_aberto()) epg_passo();
   ctx_atualizar(dt, agora);
+  { int reprodIdx = -1;
+    if (ctx_pediu_reproduzir(&reprodIdx) && reprodIdx >= 0 && abrirPorIndice(reprodIdx))
+      detail_pedir_reproduzir();
+  }
 #ifdef NV_DESKTOP_UI
   { int action,index=ctx_desktop_pedido(&action);
     if(index>=0 && abrirPorIndice(index)) {
@@ -11699,7 +11703,7 @@ static void desenharAtrasDoPainel(void *ctx) {
   if (!detail_cobre_tela()) vertudo_desenhar(agora);
   // Com o painel de Salvos na tela o menu do cartaz e desenhado DEPOIS dele
   // (desenharTelas): e o painel que o abre, e por baixo ele ficaria sob o veu.
-  if (!spainel_visivel() && !detail_aberto()) {
+  if (!spainel_visivel() && !detail_aberto() && !ctx_cobre_ilha()) {
     CAMADA_SE(ctx_aberto());
     ctx_desenhar(agora);
   }
@@ -11760,6 +11764,14 @@ static void desenharAtrasDoPainel(void *ctx) {
   // Palco: o holofote escurece a home e a barra, nunca um menu ou a pagina.
   if (tela == TELA_HOME && !detail_aberto() && !vertudo_aberta() && !ctx_aberto() && !menu_aberto())
     home_holofote_desenhar(agora);
+  if (!spainel_visivel() && !detail_aberto() && ctx_cobre_ilha()) {
+    CAMADA_SE(ctx_aberto());
+    ctx_desenhar(agora);
+  }
+  if (tela == TELA_HOME && home_cobre_ilha()) {
+    CAMADA_SE(home_sair_modal_aberto());
+    home_sair_modal_desenhar(agora);
+  }
 }
 
 
@@ -11930,6 +11942,7 @@ static int relogioCabe(void) {
   // relogio (dono, 04/10). Ele volta, pela animacao da ilha, quando o cartao
   // estica para a pagina.
   if (detail_aberto() && detail_relogio_oculto()) return 0;
+  if (tela == TELA_DIARIO && diarioui_cobre_ilha()) return 0;
   if (tela == TELA_HOME) { if (!homePronta) return 0; }
   else if (tela != TELA_EXPLORAR && tela != TELA_BUSCA &&
            tela != TELA_BIBLIOTECA && tela != TELA_PERFIL && tela != TELA_DIARIO && tela != TELA_SOCIAL &&
@@ -12119,6 +12132,7 @@ void app_desenhar(Uint32 agora) {
   player_mini_desenhar(agora);
   rewatchui_desenhar();
   farolcompara_desenhar(agora);
+  CAMADA_SE(farolgostoui_aberto());
   farolgostoui_desenhar(agora);
   CAMADA_SE(sintro_aberto());
   if (!registro_aberto()) sintro_desenhar(agora);
@@ -12239,6 +12253,9 @@ void app_desenhar(Uint32 agora) {
     ilha_coberta(spainel_visivel() || atualizacao_cobre_ilha() ||
                  novidades20_visivel() ||
                  (detail_aberto() && detail_cobre_ilha()) ||
+                 (tela == TELA_DIARIO && diarioui_cobre_ilha()) ||
+                 home_cobre_ilha() || ctx_cobre_ilha() || farolgostoui_aberto() ||
+                 juntosui_cobre_ilha() ||
                  (layout_tv_ativo() && (ctx_aberto() || teclado_aberto() || avisos_aberto())));
 #ifdef NV_TOUCH_UI
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());

@@ -1529,24 +1529,24 @@ static void desenhaPinCaixa(float bx, float ry, float a, int ptr, Uint32 agora) 
   snprintf(linhaPin, sizeof linhaPin, i18n("PIN de %s"), quem);
   for (j = 0; j < 4; j++) {
     GfxRect b = { bx + (float)j * 76.0f, ry, 64.0f, 76.0f };
-    float ar, ag, ab;
-    acentoRGB(&ar, &ag, &ab);
+    int focado = (j == pinPos && pinEstado == PIN_DIGITANDO);
+    unsigned bg = focado ? NV_C_OSK_FOCUS_PAPER : (ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY);
+    unsigned fg = focado ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG;
     if (ptr) ponteiro_alvo(b.x, b.y, b.w, b.h, NULL, ptrPinCaixa, j, 0);
-    gfx_cor(b, 14.0f / 76.0f, 1, 1, 1, .08f * a);
-    if (j == pinPos && pinEstado == PIN_DIGITANDO) gfx_anel(b, 14.0f / 76.0f, 2.5f, ar, ag, ab, a);
-    if (pin[j]) gfx_cor((GfxRect){ b.x + 22.0f, b.y + 28.0f, 20.0f, 20.0f }, .5f, .95f, .95f, .95f, a);
+    gfx_cor(b, (float)NV_R_TILE / 76.0f, GFX_TOK_RGB(bg), GFX_TOK_A(bg) * a);
+    if (pin[j]) gfx_cor((GfxRect){ b.x + 22.0f, b.y + 28.0f, 20.0f, 20.0f }, .5f, GFX_TOK_RGB(fg), a);
   }
-  { const char *st = pinEstado == PIN_CONFERINDO ? "Conferindo…"
-                   : pinEstado == PIN_ERRADO ? "PIN incorreto. Tente de novo."
-                   : pinEstado == PIN_SEM_REDE ? "Sem conexão para conferir o PIN."
-                   : "Números do controle, ou ↑ ↓ para trocar o dígito.";
-    txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, linhaPin, 243, 242, 239, 255, 560.0f),
+  { const char *st = pinEstado == PIN_CONFERINDO ? i18n("Conferindo…")
+                   : pinEstado == PIN_ERRADO ? i18n("PIN incorreto. Tente de novo.")
+                   : pinEstado == PIN_SEM_REDE ? i18n("Sem conexão para conferir o PIN.")
+                   : i18n("Digite o PIN de 4 dígitos");
+    txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, linhaPin, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 560.0f),
                        bx + 4.0f * 76.0f + 24.0f, ry + 6.0f, a);
     txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, st,
-                                       pinEstado == PIN_ERRADO ? 245 : 243,
-                                       pinEstado == PIN_ERRADO ? 160 : 242,
-                                       pinEstado == PIN_ERRADO ? 140 : 239, 255, 560.0f),
-                       bx + 4.0f * 76.0f + 24.0f, ry + 42.0f, .7f * a);
+                                       GFX_TOK_BYTES(pinEstado == PIN_ERRADO ? NV_C_STATUS_RED : NV_C_GLASS_FG),
+                                       255, 560.0f),
+                       bx + 4.0f * 76.0f + 24.0f, ry + 42.0f,
+                       (pinEstado == PIN_ERRADO ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_66)) * a);
     if (pinEstado == PIN_CONFERINDO)
       plrui_anel_solto(bx + 4.0f * 76.0f + 24.0f + 590.0f, ry + 38.0f, 28.0f, agora, a); }
 }

@@ -901,6 +901,7 @@ static void testeFolhaAcoesESyncESinais(void) {
   tecla(SDLK_RIGHT); // CAB_COFRE
   tecla(SDLK_RETURN);
   assert(diarioui_teste_folha() == 3);
+  assert(diarioui_cobre_ilha() == 1);
   desenharQuadro();
   // Alternar Cofre antes de sincronizar
   tecla(SDLK_UP); // sync:cofre
@@ -915,18 +916,30 @@ static void testeFolhaAcoesESyncESinais(void) {
   assert(diarioui_pediu_sync() == 1);
   assert(diarioui_pediu_sync() == 0);
   assert(diarioui_teste_folha() == 0);
+  assert(diarioui_cobre_ilha() == 0);
 
   // Testar Folha D-11 desconectado (Sync now desabilitado, Entrar -> pediu_login)
   diarioui_teste_sync_sim(1, 0, "Offline", 0, 0, "Offline", 0, 0, 0, 0, 0);
   diarioui_teste_abrir_sync();
   assert(diarioui_teste_folha() == 3);
+  assert(diarioui_cobre_ilha() == 1);
+  assert(diarioui_teste_sync_disponivel() == 0);
   assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
   desenharQuadro();
+  tecla(SDLK_LEFT);
+  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
+  tecla(SDLK_UP);
+  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
   tecla(SDLK_DOWN); // nao move para Sync now
   assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
+  tecla(SDLK_RIGHT);
+  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
   tecla(SDLK_RETURN);
+  assert(gSyncChamadas == 1);
+  assert(diarioui_pediu_sync() == 0);
   assert(diarioui_pediu_login() == 1 && diarioui_pediu_login() == 0);
   assert(diarioui_teste_folha() == 0);
+  assert(diarioui_cobre_ilha() == 0);
   diarioui_teste_sync_sim(0, 0, NULL, 0, 0, NULL, 0, 0, 0, 0, 0);
 
   // Seta UP no cabecalho: pede relogio quando menu_topo == 0; pede sair quando menu_topo == 1
@@ -1067,6 +1080,8 @@ int main(void) {
   gNuvemSt.ligado = 0;
   diarioui_teste_sync_sim_ex(1, 1, 0, "Offline", 0, 0, 0, "Offline", 0, 0, 0, 0, 0, 0);
   diarioui_teste_abrir_sync();
+  assert(diarioui_teste_sync_disponivel() == 0);
+  assert(diarioui_teste_sync_foco() == 1);
   assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
   tecla(SDLK_DOWN);
   assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
