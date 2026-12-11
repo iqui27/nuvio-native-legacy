@@ -43,6 +43,13 @@ int senseui_shot_foco_idx(void);
 int explorar_shot_inline_ativo(void);
 void explorar_shot_chip_foco_rgb(int *r, int *g, int *b);
 void perfis_teste_definir(const char *const *nomes, const int *pin, int quantos, int ativo_);
+int senseui_shot_targ_bloco(int tipo, int idx);
+int senseui_shot_sofa_pills_visiveis(void);
+int senseui_shot_wash_modo(void);
+int senseui_shot_targ_rect(int tipo, int idx, float *x, float *y, float *w, float *h);
+void stream_definir_tela(int hdr, int dv);
+void stream_definir_decoder4k(int hevc, int avc, int vp9, int av1);
+void stream_definir_audio_capacidades(int truehd, int dts, int dtshd, int eac3, int ac3);
 #endif
 extern const char *i18n(const char *s);
 
@@ -419,6 +426,134 @@ void fluxo04_testar_revisao_p1(const char *dados) {
     farolilha_fm1_amostrar(tSpread + 1, 0, 0, &p1);
     assert(fabsf(p0.novaCapaAlpha) < 0.01f);
     assert(fabsf(p1.novaCapaAlpha - p0.novaCapaAlpha) < 0.05f);
+  }
+
+  // R2-P1-01: pilulas da sessao do sofa em O4-04 e O4-06 recebem bloco == 0 e passam no filtro de desenho/hit-test
+  for (int modo = 0; modo < 2; modo++) {
+    SenseResposta rSofa = {0};
+    rSofa.geracao = (uint64_t)(900 + modo);
+    rSofa.nBlocos = 2;
+    rSofa.blocos[0].tipo = SENSE_B_ACAO;
+    rSofa.blocos[0].acaoTipo = SENSE_AC_SOFA;
+    rSofa.blocos[0].acaoExecutada = 1;
+    rSofa.blocos[0].acaoDesfeita = (modo == 1) ? 1 : 0;
+    snprintf(rSofa.fala, sizeof rSofa.fala, "%s",
+             modo ? "Undone: the session continues with You, Ana and Bruno"
+                  : "4 titles all three will like");
+    snprintf(rSofa.blocos[0].cabecalho, sizeof rSofa.blocos[0].cabecalho, "%s", rSofa.fala);
+    snprintf(rSofa.blocos[0].acaoResumo, sizeof rSofa.blocos[0].acaoResumo,
+             "You, Ana and Bruno · session since 20:40");
+    snprintf(rSofa.blocos[0].fatos[0][0], sizeof rSofa.blocos[0].fatos[0][0], "part:Y");
+    snprintf(rSofa.blocos[0].fatos[0][1], sizeof rSofa.blocos[0].fatos[0][1], "You");
+    snprintf(rSofa.blocos[0].fatos[1][0], sizeof rSofa.blocos[0].fatos[1][0], "part:A");
+    snprintf(rSofa.blocos[0].fatos[1][1], sizeof rSofa.blocos[0].fatos[1][1], "Ana");
+    snprintf(rSofa.blocos[0].fatos[2][0], sizeof rSofa.blocos[0].fatos[2][0], "part:B");
+    snprintf(rSofa.blocos[0].fatos[2][1], sizeof rSofa.blocos[0].fatos[2][1], "Bruno");
+    snprintf(rSofa.blocos[0].fatos[3][0], sizeof rSofa.blocos[0].fatos[3][0], "pill:sec");
+    snprintf(rSofa.blocos[0].fatos[3][1], sizeof rSofa.blocos[0].fatos[3][1], "Change who's on the couch");
+    snprintf(rSofa.blocos[0].fatos[4][0], sizeof rSofa.blocos[0].fatos[4][0], "pill:encerrar");
+    snprintf(rSofa.blocos[0].fatos[4][1], sizeof rSofa.blocos[0].fatos[4][1], "End session");
+    rSofa.blocos[0].nFatos = 5;
+
+    rSofa.blocos[1].tipo = SENSE_B_TITULOS;
+    rSofa.blocos[1].nTitulos = 4;
+    for (int ti = 0; ti < 4; ti++) {
+      snprintf(rSofa.blocos[1].titulos[ti].imdb, sizeof rSofa.blocos[1].titulos[ti].imdb, "tt777000%d", ti);
+      snprintf(rSofa.blocos[1].titulos[ti].titulo, sizeof rSofa.blocos[1].titulos[ti].titulo, "Filme %d", ti);
+      rSofa.blocos[1].titulos[ti].catIndice = ti;
+    }
+
+    senseacao_shot_definir_estado(SENSE_EST_PRONTO, &rSofa);
+    senseui_abrir(0);
+    senseui_atualizar(0.016f, (Uint32)(500 + modo * 20));
+    senseui_shot_sync_targets();
+    assert(senseui_shot_sofa_pills_visiveis() == 2);
+    assert(senseui_shot_targ_bloco(26, 3) == 0); // TARG_ACAO_SEC: Change who's on the couch
+    assert(senseui_shot_targ_bloco(26, 4) == 0); // TARG_ACAO_SEC: End session
+    float sx = 0.0f, sy = 0.0f, sw = 0.0f, sh = 0.0f;
+    assert(senseui_shot_targ_rect(26, 3, &sx, &sy, &sw, &sh) == 1 && sw > 0.0f && sh > 0.0f);
+    assert(senseui_shot_targ_rect(26, 4, &sx, &sy, &sw, &sh) == 1 && sw > 0.0f && sh > 0.0f);
+    if (modo == 1) assert(senseui_shot_wash_modo() == 3); // O4-06 ambar desfeito
+    senseui_fechar();
+    senseui_encerrar();
+  }
+
+  // R2-P2-02: estado desfeito (O1-05 ZtwJg) ativa wash ambar (modo 3)
+  {
+    SenseResposta rDesf = {0};
+    rDesf.geracao = 905;
+    rDesf.nBlocos = 1;
+    rDesf.blocos[0].tipo = SENSE_B_ACAO;
+    rDesf.blocos[0].acaoTipo = SENSE_AC_CRIAR_LISTA;
+    rDesf.blocos[0].acaoExecutada = 1;
+    rDesf.blocos[0].acaoDesfeita = 1;
+    snprintf(rDesf.fala, sizeof rDesf.fala, "Undone: Arrival left your list");
+    snprintf(rDesf.blocos[0].cabecalho, sizeof rDesf.blocos[0].cabecalho, "%s", rDesf.fala);
+    snprintf(rDesf.blocos[0].fatos[0][0], sizeof rDesf.blocos[0].fatos[0][0], "pill:desfazer-voltar");
+    snprintf(rDesf.blocos[0].fatos[0][1], sizeof rDesf.blocos[0].fatos[0][1], "Back to the answer");
+    rDesf.blocos[0].nFatos = 1;
+    rDesf.temUndo = 1;
+    rDesf.undoDisponivel = 0;
+    rDesf.undoDesfeito = 1;
+    senseacao_shot_definir_estado(SENSE_EST_PRONTO, &rDesf);
+    senseui_abrir(0);
+    senseui_atualizar(0.016f, 560);
+    assert(senseui_shot_wash_modo() == 3);
+    senseui_fechar();
+    senseui_encerrar();
+  }
+
+  // R2-P2-03: TV Apply changes dentro da caixa (O5-01) e Undo all apos Previous/Next (O5-03)
+  {
+    assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 0\nanimacoes 0\n"));
+    ajustes_dir(dados);
+    stream_definir_decoder4k(1, -1, -1, 1);
+    stream_definir_tela(0, 0);
+    stream_definir_audio_capacidades(0, 0, 0, 1, 1);
+    senseui_abrir_pedido((SensePedidoLocal){ .tipo = SENSE_PED_AVALIAR_TV, .arg = 0 });
+    senseui_atualizar(0.016f, 600);
+    senseui_shot_sync_targets();
+    assert(senseacao_tv_proposta_n() > 0);
+    assert(senseacao_pagina_total() > 1);
+    float ax = 0, ay = 0, aw = 0, ah = 0, px0 = 0, py0 = 0, pw0 = 0, ph0 = 0, nx0 = 0, ny0 = 0, nw0 = 0, nh0 = 0;
+    assert(senseui_shot_targ_rect(14, -1, &ax, &ay, &aw, &ah) == 1); // TARG_TV_APLICAR
+    assert(senseui_shot_targ_rect(21, -1, &px0, &py0, &pw0, &ph0) == 1); // TARG_PAG_ANT
+    assert(senseui_shot_targ_row(14, -1) < senseui_shot_targ_row(21, -1));
+    assert(ay + ah < py0);
+    assert(senseui_shot_foco_tipo() == 14);
+    teclaSenseOverlay(SDLK_DOWN);
+    assert(senseui_shot_foco_tipo() == 21 || senseui_shot_foco_tipo() == 22);
+    teclaSenseOverlay(SDLK_UP);
+    assert(senseui_shot_foco_tipo() == 14);
+
+    assert(senseacao_tv_aplicar() == 1);
+    senseui_atualizar(0.016f, 620);
+    senseui_shot_sync_targets();
+    float ux = 0, uy = 0, uw = 0, uh = 0;
+    assert(senseui_shot_targ_rect(21, -1, &px0, &py0, &pw0, &ph0) == 1);
+    assert(senseui_shot_targ_rect(22, -1, &nx0, &ny0, &nw0, &nh0) == 1);
+    assert(senseui_shot_targ_rect(15, -1, &ux, &uy, &uw, &uh) == 1); // TARG_TV_DESFAZER
+    assert(senseui_shot_targ_row(21, -1) == senseui_shot_targ_row(22, -1));
+    assert(senseui_shot_targ_row(22, -1) == senseui_shot_targ_row(15, -1));
+    assert(px0 < nx0 && nx0 < ux);
+    assert(senseui_shot_foco_tipo() == 15);
+    teclaSenseOverlay(SDLK_LEFT);
+    assert(senseui_shot_foco_tipo() == 22);
+    teclaSenseOverlay(SDLK_LEFT);
+    assert(senseui_shot_foco_tipo() == 21);
+    teclaSenseOverlay(SDLK_RIGHT);
+    assert(senseui_shot_foco_tipo() == 22);
+    teclaSenseOverlay(SDLK_RIGHT);
+    assert(senseui_shot_foco_tipo() == 15);
+
+    assert(senseacao_tv_desfazer_tudo() == 1);
+    senseacao_tv_descartar();
+    senseui_fechar();
+    senseui_encerrar();
+    senseacao_limpar();
+    senseacao_shot_definir_estado(SENSE_EST_LIVRE, NULL);
+    assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 0\nanimacoes 0\n"));
+    ajustes_dir(dados);
   }
 #endif
 }

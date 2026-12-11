@@ -49,6 +49,9 @@ void senseui_shot_definir_frase(const char *txt);
 int  senseui_shot_wash_passes(void);
 int  senseui_shot_dot_overflow(void);
 int  senseui_shot_acionar(int tipo, int idx);
+int  senseui_shot_targ_bloco(int tipo, int idx);
+int  senseui_shot_sofa_pills_visiveis(void);
+int  senseui_shot_wash_modo(void);
 #endif
 void farolsinal_iniciar(void);
 void stream_definir_tela(int hdr, int dv);
@@ -1019,6 +1022,7 @@ int main(int argc, char **argv) {
     fabricarDesfeitoSalvos();
     senseui_shot_definir_foco(SHOT_TARG_ACAO_SEC, -1);
     bombearOverlay(4);
+    assert(senseui_shot_wash_modo() == 3);
     fotoOverlay("O1-05", "ZtwJg");
   }
 
@@ -1220,6 +1224,9 @@ int main(int argc, char **argv) {
     fabricarSofaSessao(0);
     senseui_shot_definir_foco(SHOT_TARG_TITULO, -1);
     bombearOverlay(4);
+    assert(senseui_shot_sofa_pills_visiveis() == 2);
+    assert(senseui_shot_targ_bloco(SHOT_TARG_ACAO_SEC, 3) == 0);
+    assert(senseui_shot_targ_bloco(SHOT_TARG_ACAO_SEC, 4) == 0);
     fotoOverlay("O4-04", "W9f8qA");
   }
 
@@ -1236,6 +1243,10 @@ int main(int argc, char **argv) {
     fabricarSofaSessao(2);
     senseui_shot_definir_foco(SHOT_TARG_TITULO, -1);
     bombearOverlay(4);
+    assert(senseui_shot_sofa_pills_visiveis() == 2);
+    assert(senseui_shot_targ_bloco(SHOT_TARG_ACAO_SEC, 3) == 0);
+    assert(senseui_shot_targ_bloco(SHOT_TARG_ACAO_SEC, 4) == 0);
+    assert(senseui_shot_wash_modo() == 3);
     fotoOverlay("O4-06", "s9twd");
     senseacao_sofa_descartar();
   }

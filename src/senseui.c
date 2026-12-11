@@ -305,6 +305,10 @@ static float alturaAcaoResumo(const SenseBloco *bl) {
 
 // Altura do conteudo de um bloco no fluxo (sem o cabecalho de cena, que a
 // prancha desenha como titulo da resposta).
+static int tvTemStatusCorpo(const SenseBloco *bl) {
+  return bl && bl->corpo[0] && strcmp(bl->corpo, i18n(FT_SENSE_TV_PROPOSTA)) != 0;
+}
+
 static float alturaBlocoNovo(const SenseBloco *bl) {
   if (!bl) return 0.0f;
   switch (bl->tipo) {
@@ -342,11 +346,18 @@ static float alturaBlocoNovo(const SenseBloco *bl) {
     }
     case SENSE_B_TV: {
       int nLin = senseacao_tv_linha_n();
+      int nLinVis = nLin > 8 ? 8 : (nLin > 0 ? nLin : 0);
       int nProp = senseacao_tv_proposta_n();
-      float h = 58.0f + (float)(nLin > 0 ? nLin : 1) * 64.0f + 16.0f;
-      if (nProp > 0) h += 40.0f + (float)nProp * 28.0f + 34.0f;
-      else h += 28.0f;
-      return h;
+      int aplicado = senseacao_tv_aplicado();
+      float ryRel = 40.0f + (float)nLinVis * 64.0f;
+      if (nProp > 0) {
+        float bh = aplicado
+          ? (40.0f + (float)nProp * 28.0f + 16.0f)
+          : (42.0f + (float)nProp * 28.0f + 12.0f + SUIP_PILL_H + 18.0f);
+        float extraStatus = tvTemStatusCorpo(bl) ? 38.0f : 12.0f;
+        return ryRel + 8.0f + bh + extraStatus;
+      }
+      return ryRel + 8.0f + 36.0f;
     }
     case SENSE_B_MIX: {
       float h = 52.0f + 64.0f;
@@ -761,7 +772,8 @@ static void construirTargets(float dt) {
             if (strncmp(bl->fatos[k][0], "pill:", 5)) continue;
             const char *tipo = bl->fatos[k][0] + 5;
             int prim = hero && (k == primIdx) && !bl->acaoBloqueada;
-            int comIco = (!strcmp(tipo, "desfazer") || !strcmp(tipo, "nav") || !strcmp(tipo, "encerrar"));
+            int comIco = (!strcmp(tipo, "desfazer") || !strcmp(tipo, "nav") ||
+                          !strcmp(tipo, "encerrar") || !strcmp(tipo, "desfazer-voltar"));
             float w = pillLarguraTxt(bl->fatos[k][1], 0, prim, comIco, 110.0f, 420.0f);
             if (!strcmp(tipo, "desfazer"))
               addTarget(TARG_DESFAZER, nextRow, 0, (GfxRect){ px, py, w, SUIP_PILL_H }, NULL);
@@ -812,7 +824,16 @@ static void construirTargets(float dt) {
         nextRow += (ns + perRow - 1) / perRow;
         if (sIdx == 0) nextRow++;
       } else if (bl->tipo == SENSE_B_TV) {
-        (void)bl;
+        int nProp = senseacao_tv_proposta_n();
+        if (nProp > 0 && !senseacao_tv_aplicado()) {
+          int nLin = senseacao_tv_linha_n();
+          int nLinVis = nLin > 8 ? 8 : (nLin > 0 ? nLin : 0);
+          float boxY = curY + 40.0f + (float)nLinVis * 64.0f + 8.0f;
+          float btnY = boxY + 42.0f + (float)nProp * 28.0f + 12.0f;
+          float w = pillLarguraTxt(FT_SENSE_TV_APLICAR, 1, 1, 1, 150.0f, 380.0f);
+          addTarget(TARG_TV_APLICAR, nextRow++, 0,
+                    (GfxRect){ SUI_X + SUI_PAD_X + 18.0f, btnY, w, SUIP_PILL_H }, NULL);
+        }
       } else if (bl->tipo == SENSE_B_MIX) {
         // Os chips de tipo ficam acima da grade (curY + 56 vs curY + 116):
         // registrar TARG_MIX_TIPO antes de TARG_MIX_CARD alinha o foco com Y.
@@ -922,6 +943,7 @@ static void construirTargets(float dt) {
       float px = SUI_X + SUI_PAD_X;
       float py = curY + 8.0f;
       int nCriadas = 0;
+      targetsBlocoAtual = 0;
       for (int k = 0; k < bl0->nFatos; k++) {
         if (strncmp(bl0->fatos[k][0], "pill:", 5)) continue;
         const char *tipo = bl0->fatos[k][0] + 5;
@@ -937,6 +959,7 @@ static void construirTargets(float dt) {
         px += w + 16.0f;
         nCriadas++;
       }
+      targetsBlocoAtual = -1;
       if (nCriadas > 0) { nextRow++; curY = py + SUIP_PILL_H + 4.0f; }
     }
 
@@ -947,15 +970,6 @@ static void construirTargets(float dt) {
       int rowBar = nextRow++;
       int pagTot = senseacao_pagina_total();
       int temBarra = 0;
-      if (senseacao_tv_ativo() && senseacao_tv_proposta_n() > 0) {
-        int aplicado = senseacao_tv_aplicado();
-        float w = pillLarguraTxt(aplicado ? FT_SENSE_TV_DESFAZER_TUDO : FT_SENSE_TV_APLICAR,
-                                 1, 1, 1, 150.0f, 380.0f);
-        addTarget(aplicado ? TARG_TV_DESFAZER : TARG_TV_APLICAR, rowBar, 0,
-                  (GfxRect){ px, py, w, SUIP_PILL_H }, NULL);
-        px += w + 16.0f;
-        temBarra = 1;
-      }
       if (senseacao_escolha5_ativo() || senseacao_tv_ativo() || senseacao_mix_ativo()) {
         if (pagTot > 1) {
           float w = pillLarguraTxt(FT_SENSE_PAG_ANTERIOR, 1, 0, 1, 120.0f, 240.0f);
@@ -964,6 +978,13 @@ static void construirTargets(float dt) {
           float w2 = pillLarguraTxt(FT_SENSE_PAG_SEGUINTE, 1, 0, 1, 110.0f, 240.0f);
           addTarget(TARG_PAG_PROX, rowBar, 1, (GfxRect){ px, py + (senseacao_tv_ativo() ? 4.0f : 0.0f), w2, 48.0f }, NULL);
           px += w2 + 12.0f;
+          temBarra = 1;
+        }
+        if (senseacao_tv_ativo() && senseacao_tv_proposta_n() > 0 && senseacao_tv_aplicado()) {
+          if (pagTot > 1) px += 4.0f;
+          float w = pillLarguraTxt(FT_SENSE_TV_DESFAZER_TUDO, 1, 1, 1, 150.0f, 380.0f);
+          addTarget(TARG_TV_DESFAZER, rowBar, 0, (GfxRect){ px, py, w, SUIP_PILL_H }, NULL);
+          px += w + 16.0f;
           temBarra = 1;
         }
         if (pagTot > 1 && senseacao_escolha5_ativo()) {
@@ -1763,16 +1784,19 @@ void senseui_atualizar(float dt, Uint32 agora) {
 }
 
 // ------------------------------------------------------------ desenho --------
-// Estado semantico da lavagem/orbe: 0 = neutro/prismatico, 1 = verde (feito/aplicado), 2 = vermelho (erro/bloqueado)
+// Estado semantico da lavagem/orbe: 0 = neutro/prismatico, 1 = verde (feito/aplicado),
+// 2 = vermelho (erro/bloqueado), 3 = ambar (desfeito)
 static int senseWashEstado(void) {
   if (S.est == SENSE_EST_ERRO) return 2;
   if (S.est == SENSE_EST_PRONTO && S.resp.nBlocos > 0) {
     const SenseBloco *bl = &S.resp.blocos[0];
     if (bl->tipo == SENSE_B_ACAO) {
       if (bl->acaoBloqueada) return 2;
-      if (bl->acaoExecutada && !bl->acaoDesfeita && !S.resp.undoDesfeito) return 1;
-    } else if (bl->tipo == SENSE_B_TV && senseacao_tv_aplicado()) {
-      return 1;
+      if (bl->acaoDesfeita || S.resp.undoDesfeito) return 3;
+      if (bl->acaoExecutada) return 1;
+    } else if (bl->tipo == SENSE_B_TV) {
+      if (S.resp.undoDesfeito) return 3;
+      if (senseacao_tv_aplicado()) return 1;
     } else if (bl->tipo == SENSE_B_MIX && senseacao_mix_fixado()) {
       return 1;
     }
@@ -1807,6 +1831,10 @@ static void desenharAuroraTopo(GfxRect stage, float a, Uint32 agora) {
         gfx_luz_canto(alvo, 0.0f, cx1, 14.0f, 185.0f, GFX_TOK_RGB(NV_C_STATUS_RED), 0.30f);
         gfx_luz_canto(alvo, 0.0f, cx2, 18.0f, 195.0f, GFX_TOK_RGB(NV_C_ROSE), 0.26f);
         gfx_luz_canto(alvo, 0.0f, cx3, 22.0f, 175.0f, GFX_TOK_RGB(NV_C_SENSE_VIOLET), 0.16f);
+      } else if (washModo == 3) {
+        gfx_luz_canto(alvo, 0.0f, cx1, 14.0f, 185.0f, GFX_TOK_RGB(NV_C_AMBER), 0.30f);
+        gfx_luz_canto(alvo, 0.0f, cx2, 18.0f, 195.0f, GFX_TOK_RGB(NV_C_SENSE_BLUE), 0.16f);
+        gfx_luz_canto(alvo, 0.0f, cx3, 20.0f, 185.0f, GFX_TOK_RGB(NV_C_GOLD), 0.28f);
       } else {
         gfx_luz_canto(alvo, 0.0f, cx1, 14.0f, 175.0f, GFX_TOK_RGB(NV_C_SENSE_CYAN), 0.30f);
         gfx_luz_canto(alvo, 0.0f, cx2, 18.0f, 195.0f, GFX_TOK_RGB(NV_C_SENSE_BLUE), 0.28f);
@@ -1821,8 +1849,12 @@ static void desenharAuroraTopo(GfxRect stage, float a, Uint32 agora) {
     gfx_mini_desenhar(&lavagem, (GfxRect){ stage.x, stage.y, stage.w, washH }, (float)NV_R_PANEL_LG, 0.88f * a);
     S.washPasses = 1;
   } else {
-    unsigned c1 = (washModo == 1) ? NV_C_GREEN : ((washModo == 2) ? NV_C_STATUS_RED : NV_C_SENSE_CYAN);
-    unsigned c2 = (washModo == 1) ? NV_C_MINT : ((washModo == 2) ? NV_C_ROSE : NV_C_SENSE_VIOLET);
+    unsigned c1 = (washModo == 1) ? NV_C_GREEN
+                : (washModo == 2) ? NV_C_STATUS_RED
+                : (washModo == 3) ? NV_C_AMBER : NV_C_SENSE_CYAN;
+    unsigned c2 = (washModo == 1) ? NV_C_MINT
+                : (washModo == 2) ? NV_C_ROSE
+                : (washModo == 3) ? NV_C_GOLD : NV_C_SENSE_VIOLET;
     gfx_luz_canto(stage, normR((float)NV_R_PANEL_LG, stage.h), stage.w * 0.30f, -18.0f, 480.0f,
                   GFX_TOK_RGB(c1), 0.22f * a);
     gfx_luz_canto(stage, normR((float)NV_R_PANEL_LG, stage.h), stage.w * 0.72f, -18.0f, 480.0f,
@@ -2128,12 +2160,15 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
   gfx_cor((GfxRect){ gx, gy - 12.0f, 24.0f, 24.0f }, 0.5f, GFX_RGB_NORMALIZADO(corGlifo), a);
   gfx_luz_canto((GfxRect){ gx - 8.0f, gy - 20.0f, 40.0f, 40.0f }, 0.5f,
                 16.0f, 16.0f, 22.0f, GFX_TOK_RGB(NV_C_SENSE_MAGENTA), 0.55f * a);
-  if (washEst == 1 || washEst == 2) {
-    unsigned bTok = (washEst == 1) ? NV_C_GREEN : NV_C_STATUS_RED;
+  if (washEst == 1 || washEst == 2 || washEst == 3) {
+    unsigned bTok = (washEst == 1) ? NV_C_GREEN
+                  : (washEst == 2) ? NV_C_STATUS_RED : NV_C_AMBER;
+    const char *bIco = (washEst == 1) ? "aj_check"
+                     : (washEst == 2) ? "aj_x" : "aj_corner-up-left";
     GfxRect br = { gx + 15.0f, gy + 1.0f, 12.0f, 12.0f };
     gfx_cor(br, 0.5f, GFX_TOK_RGB(bTok), 0.98f * a);
     gfx_icone((GfxRect){ br.x + 2.0f, br.y + 2.0f, 8.0f, 8.0f },
-              washEst == 1 ? "aj_check" : "aj_x", GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
+              bIco, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
   }
   if (S.ouvindo) desenharOndasVoz(gx + 30.0f, gy, a, agora);
 
@@ -2347,7 +2382,9 @@ static void desenharCenaAcao(const SenseBloco *bl, float curY, float a) {
       int prim = hero && t->idx == primeiroPillIdx(bl) && !bl->acaoBloqueada;
       float aPill = inerte ? a * 0.42f : a;
       float fPill = inerte ? 0.0f : f;
-      const char *ico = !strcmp(t->id, "encerrar") ? "aj_x" : NULL;
+      const char *ico = !strcmp(t->id, "encerrar") ? "aj_x"
+                      : !strcmp(t->id, "desfazer-voltar") ? "aj_corner-up-left"
+                      : NULL;
       desenharPilhaVidroIco(t->r, bl->fatos[t->idx][1], 0, fPill, aPill, prim, 0, ico);
       registrarAlvoRecorte(i, t->r);
     }
@@ -2466,7 +2503,10 @@ static void desenharCenaTv(float curY, float a) {
   {
     int nProp = senseacao_tv_proposta_n();
     if (nProp > 0) {
-      float bh = 40.0f + (float)nProp * 28.0f + 16.0f;
+      int aplicadoTvBox = senseacao_tv_aplicado();
+      float bh = aplicadoTvBox
+        ? (40.0f + (float)nProp * 28.0f + 16.0f)
+        : (42.0f + (float)nProp * 28.0f + 12.0f + SUIP_PILL_H + 18.0f);
       GfxRect box = { SUI_X + SUI_PAD_X, ry + 8.0f, SUI_CONT_W, bh };
       corTok(box, normR((float)NV_R_CARD, box.h), tokInfoBg(), mulSup(2.2f) * a);
       {
@@ -2508,7 +2548,7 @@ static void desenharCenaTv(float curY, float a) {
       }
       const SenseBloco *btv = NULL;
       for (int b = 0; b < S.resp.nBlocos; b++) if (S.resp.blocos[b].tipo == SENSE_B_TV) btv = &S.resp.blocos[b];
-      if (btv && btv->corpo[0] && strcmp(btv->corpo, i18n(FT_SENSE_TV_PROPOSTA)) != 0) {
+      if (tvTemStatusCorpo(btv)) {
         TxtLinha ts2 = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, btv->corpo,
                                              GFX_TOK_BYTES(NV_C_GLASS_MUT), 255, SUI_CONT_W - 40.0f);
         txt_desenhar_alpha(ts2, box.x, box.y + box.h + 10.0f, a * 0.95f);
@@ -2686,7 +2726,7 @@ static void desenharGraficoBuffer(GfxRect box, const int *vals, const int *pause
   // trilhas horizontais de referencia
   for (int tr = 1; tr <= 3; tr++) {
     float ty = gy0 + (gy1 - gy0) * (float)tr / 4.0f;
-    corTok((GfxRect){ gx0, ty, gx1 - gx0, 1.0f }, 0.0f, NV_C_GLASS_DIVIDER, 2.0f * a);
+    corTok((GfxRect){ gx0, ty, gx1 - gx0, 1.0f }, 0.0f, tokBorda(), 2.0f * a);
   }
   if (n > 0) {
     float passo = (gx1 - gx0) / (float)n;
@@ -3367,6 +3407,42 @@ int senseui_shot_targ_row(int tipo, int idx) {
 }
 int senseui_shot_primaria_estilo(void) { return (int)TXT_PAPEL_BODY_L_STRONG; }
 void senseui_shot_sync_targets(void) { construirTargets(0.0f); }
+int senseui_shot_targ_bloco(int tipo, int idx) {
+  for (int i = 0; i < S.nTargs; i++) {
+    if ((int)S.targs[i].tipo == tipo && (idx < 0 || S.targs[i].idx == idx))
+      return S.targs[i].bloco;
+  }
+  return -2;
+}
+int senseui_shot_sofa_pills_visiveis(void) {
+  if (S.est != SENSE_EST_PRONTO || S.resp.nBlocos <= 0) return 0;
+  const SenseBloco *bl0 = &S.resp.blocos[0];
+  int vis = 0;
+  for (int i = 0; i < S.nTargs; i++) {
+    const SuiTarg *t = &S.targs[i];
+    if (t->bloco != 0 || t->r.w <= 0.0f || t->r.h <= 0.0f) continue;
+    if (t->tipo == TARG_ACAO_NAV) {
+      vis++;
+    } else if (t->tipo == TARG_ACAO_SEC && t->idx >= 0 && t->idx < bl0->nFatos &&
+               !strncmp(bl0->fatos[t->idx][0], "pill:", 5)) {
+      vis++;
+    }
+  }
+  return vis;
+}
+int senseui_shot_wash_modo(void) { return senseWashEstado(); }
+int senseui_shot_targ_rect(int tipo, int idx, float *x, float *y, float *w, float *h) {
+  for (int i = 0; i < S.nTargs; i++) {
+    if ((int)S.targs[i].tipo == tipo && (idx < 0 || S.targs[i].idx == idx)) {
+      if (x) *x = S.targs[i].r.x;
+      if (y) *y = S.targs[i].r.y;
+      if (w) *w = S.targs[i].r.w;
+      if (h) *h = S.targs[i].r.h;
+      return 1;
+    }
+  }
+  return 0;
+}
 #endif
 
 void senseui_frase_atual(char *dst, size_t cap) {
