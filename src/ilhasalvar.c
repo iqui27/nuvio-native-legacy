@@ -263,34 +263,72 @@ int ilhasalvar_remoto_reassinar_hashes(int perfil, int destino,
   return r;
 }
 
+// Grava a fila como ela ficaria com a migracao, sem publicar essa migracao na
+// memoria. So depois de uma gravacao bem-sucedida reassinarHashes aplica a
+// mesma troca ao estado vivo; se o disco falhar, a assinatura antiga continua
+// visivel para a proxima tentativa.
+static int filaRemotaGravarReassinada(int perfil, int destino,
+                                      const char antiga[65], const char nova[65]) {
+  size_t cap, us = 0;
+  char *buf;
+  int ok;
+  if (!dados_dir()[0]) return 1;
+  if (nFilaRemota <= 0) return 1;
+  cap = (size_t)nFilaRemota * 136u + 32u;
+  buf = (char *)malloc(cap);
+  if (!buf) return 0;
+  for (int i = 0; i < nFilaRemota; i++) {
+    const char *conta = filaRemota[i].conta;
+    int k;
+    if (filaRemota[i].perfil == perfil && filaRemota[i].destino == destino &&
+        !strcmp(conta, antiga))
+      conta = nova;
+    k = snprintf(buf + us, cap - us, "%d\t%d\t%s\t%s\t%d\t%s\n",
+                 filaRemota[i].perfil, filaRemota[i].destino,
+                 filaRemota[i].id, filaRemota[i].tipo,
+                 filaRemota[i].adicionar, conta);
+    if (k <= 0 || (size_t)k >= cap - us) {
+      free(buf);
+      return 0;
+    }
+    us += (size_t)k;
+  }
+  buf[us] = 0;
+  ok = dados_gravar(ARQ_FILA_REMOTA, buf);
+  free(buf);
+  return ok;
+}
+
 static int reassinarHashes(int perfil, int destino, char antiga[65], char nova[65]) {
-  int migrados = 0, mudou = 0;
+  int migrados = 0;
   if (perfil <= 0 || (destino != AJ_SALVOS_TRAKT && destino != AJ_SALVOS_SIMKL) ||
       !antiga[0] || !nova[0])
     return 0;
   if (!strcmp(antiga, nova)) {
-    memset(antiga, 0, sizeof antiga);
-    memset(nova, 0, sizeof nova);
+    memset(antiga, 0, 65);
+    memset(nova, 0, 65);
     return 0;
   }
   filaRemotaGarantirCarregada();
+  if (!filaRemotaGravarReassinada(perfil, destino, antiga, nova)) {
+    memset(antiga, 0, 65);
+    memset(nova, 0, 65);
+    return -1;
+  }
   if (emVoo.ativo && emVoo.perfil == perfil && emVoo.destino == destino &&
       !strcmp(emVoo.conta, antiga)) {
     snprintf(emVoo.conta, sizeof emVoo.conta, "%s", nova);
     migrados++;
-    mudou = 1;
   }
   for (int i = 0; i < nFilaRemota; i++) {
     if (filaRemota[i].perfil == perfil && filaRemota[i].destino == destino &&
         !strcmp(filaRemota[i].conta, antiga)) {
       snprintf(filaRemota[i].conta, sizeof filaRemota[i].conta, "%s", nova);
       migrados++;
-      mudou = 1;
     }
   }
-  memset(antiga, 0, sizeof antiga);
-  memset(nova, 0, sizeof nova);
-  if (mudou && !filaRemotaGravar()) return -1;
+  memset(antiga, 0, 65);
+  memset(nova, 0, 65);
   return migrados;
 }
 
