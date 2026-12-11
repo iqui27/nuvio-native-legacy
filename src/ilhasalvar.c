@@ -803,10 +803,9 @@ static int temAdicaoRemota(int perfil, int destino, const char *imdb) {
   return 0;
 }
 
-int ilhasalvar_remoto_fila(const CatItem *ci, int entrar) {
-  int perfil, destino;
+static int ilhasalvar_remoto_fila_destino(const CatItem *ci, int entrar, int destino) {
+  int perfil;
   if (!ci || !ci->imdb[0]) return 0;
-  destino = ajustes_fonte_biblioteca();
   if (destino != AJ_SALVOS_TRAKT && destino != AJ_SALVOS_SIMKL) return 0;
   if (!provedorAtivo(destino) || !idAceitoRemoto(ci->imdb, destino)) return 0;
   perfil = perfilAtual();
@@ -817,6 +816,10 @@ int ilhasalvar_remoto_fila(const CatItem *ci, int entrar) {
   filaRemotaGravar();
   drenarFilaRemota(SDL_GetTicks());
   return 1;
+}
+
+int ilhasalvar_remoto_fila(const CatItem *ci, int entrar) {
+  return ilhasalvar_remoto_fila_destino(ci, entrar, ajustes_fonte_biblioteca());
 }
 
 void ilhasalvar_abrir_sessao(void) {
@@ -871,22 +874,19 @@ const char *ilhasalvar_destino(void) {
 
 typedef struct { CatItem ci; int entrou; int destino; } SalvarCtx;
 
-static void gravarListaModo(const CatItem *ci, int entrar, int escreverRemoto) {
+static void gravarListaModo(const CatItem *ci, int entrar, int escreverRemoto, int destino) {
   int perfil = perfilAtual();
   if (!entrar) removerFilaRemota(perfil, ci->imdb);
   salvos_definir(ci, entrar);
   atividade_salvo(ci, entrar);
-  if (escreverRemoto) ilhasalvar_remoto_fila(ci, entrar);
-  cat_definir_na_lista_imdb(ci->imdb, entrar);
-  if (entrar) {
-    if (ajustes_salvos_no_trakt() && trakt_ativo()) cat_marcar_fonte_imdb(ci->imdb, CAT_FONTE_TRAKT);
-    else if (ajustes_salvos_no_simkl() && simkl_ativo()) cat_marcar_fonte_imdb(ci->imdb, CAT_FONTE_SIMKL);
-  }
+  if (escreverRemoto) ilhasalvar_remoto_fila_destino(ci, entrar, destino);
+  cat_definir_na_lista_na_fonte_imdb(ci->imdb, entrar, destino);
+  if (entrar) marcarCatalogoItem(ci->imdb, 1, destino);
   desc_remontar_fileiras();
 }
 
 static void gravarLista(const CatItem *ci, int entrar) {
-  gravarListaModo(ci, entrar, 1);
+  gravarListaModo(ci, entrar, 1, ajustes_fonte_biblioteca());
 }
 
 // DESFAZER do salvar/remover: o inverso exato, pelo mesmo caminho de gravacao.
@@ -901,7 +901,7 @@ static void desfazerSalvar(const void *p) {
   // A marca na copia anterior prova que a entrada remota nao nasceu deste
   // salvar. O desfazer ainda cancela uma adicao pendente, mas nao pode virar
   // remocao dessa entrada preexistente.
-  gravarListaModo(&c->ci, !c->entrou, !preexistia);
+  gravarListaModo(&c->ci, !c->entrou, !preexistia, c->destino);
   if (preexistia)
     cat_marcar_fonte_imdb(c->ci.imdb, fontePre);
 }

@@ -2743,9 +2743,10 @@ int cat_fileira_imdb(const char *chave, char (*dst)[64], int max, int tam) {
 //     publicado e seguro, e zerar faria a home piscar a cada titulo aberto.
 // Sob pubTrava; as APIs publicas nao chamam umas as outras com a trava presa.
 int ajustes_fonte_biblioteca(void);
-static void definir_na_lista(int i, int naLista) {
+static void definir_na_lista_fonte(int i, int naLista, int fonte) {
   if (!itens || n <= 0 || i < 0 || i >= n) return;
-  unsigned bit = 1u << ajustes_fonte_biblioteca();
+  if (fonte < 0 || fonte > 2) return;
+  unsigned bit = 1u << fonte;
   // Removal also deletes the local save; retain only unrelated remote sources.
   unsigned fontes = naLista ? itens[i].listaFontes | bit : itens[i].listaFontes & ~(bit | 1u);
   int marcada = fontes != 0;
@@ -2756,6 +2757,10 @@ static void definir_na_lista(int i, int naLista) {
   itens[i].listaFontes = fontes;
   itens[i].naLista = marcada;
   mudou();
+}
+
+static void definir_na_lista(int i, int naLista) {
+  definir_na_lista_fonte(i, naLista, ajustes_fonte_biblioteca());
 }
 
 void cat_marcar_fonte(int i, int fonte) {
@@ -2827,17 +2832,21 @@ void cat_definir_na_lista(int i, int naLista) {
 
 // Um mesmo titulo vive em varias fileiras. A contagem, o ponteiro e cada
 // marca pertencem ao mesmo bloco publicado durante toda a varredura.
-int cat_definir_na_lista_imdb(const char *imdb, int naLista) {
+int cat_definir_na_lista_na_fonte_imdb(const char *imdb, int naLista, int fonte) {
   int i, k = 0;
   char id[64];
-  if (!imdb || !imdb[0]) return 0;
+  if (!imdb || !imdb[0] || fonte < 0 || fonte > 2) return 0;
   snprintf(id, sizeof id, "%s", imdb);
   CAT_TESTE_ANTES_TRAVA();
   catTravar();
   for (i = 0; itens && i < n; i++)
-    if (!strcmp(itens[i].imdb, id)) { definir_na_lista(i, naLista); k++; }
+    if (!strcmp(itens[i].imdb, id)) { definir_na_lista_fonte(i, naLista, fonte); k++; }
   pthread_mutex_unlock(&pubTrava);
   return k;
+}
+
+int cat_definir_na_lista_imdb(const char *imdb, int naLista) {
+  return cat_definir_na_lista_na_fonte_imdb(imdb, naLista, ajustes_fonte_biblioteca());
 }
 int cat_imdb_na_lista(const char *imdb) {
   int i, achou = 0;

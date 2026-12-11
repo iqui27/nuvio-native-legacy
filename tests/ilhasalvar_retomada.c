@@ -134,6 +134,7 @@ static void iniciarCatalogo(void) {
 static void zerarMarcasCatalogo(void) {
   for (int i = 0; i < catN; i++) {
     cat[i].naLista = 0;
+    cat[i].fontes = 0;
     cat[i].listaFontes = 0;
   }
 }
@@ -148,18 +149,44 @@ int cat_indice_por_imdb(const char *imdb) {
   return -1;
 }
 
+int cat_definir_na_lista_na_fonte_imdb(const char *imdb, int naLista, int fonte);
+
+static unsigned bitListaCatFonte(int fonte) {
+  if (fonte == CAT_FONTE_TRAKT) return 1u << AJ_SALVOS_TRAKT;
+  if (fonte == CAT_FONTE_SIMKL) return 1u << AJ_SALVOS_SIMKL;
+  if (fonte == CAT_FONTE_NUVIO) return 1u << AJ_SALVOS_LOCAL;
+  return 0;
+}
+
+static void sincronizarFontesCat(int i) {
+  cat[i].fontes = ((cat[i].listaFontes & (1u << AJ_SALVOS_LOCAL)) ? CAT_FONTE_NUVIO : 0) |
+                  ((cat[i].listaFontes & (1u << AJ_SALVOS_TRAKT)) ? CAT_FONTE_TRAKT : 0) |
+                  ((cat[i].listaFontes & (1u << AJ_SALVOS_SIMKL)) ? CAT_FONTE_SIMKL : 0);
+  cat[i].naLista = cat[i].listaFontes != 0;
+}
+
+static void definirNaListaFonteCat(int i, int naLista, int fonte) {
+  unsigned bit = 1u << fonte;
+  if (naLista) cat[i].listaFontes |= bit;
+  else cat[i].listaFontes &= ~(bit | (1u << AJ_SALVOS_LOCAL));
+  sincronizarFontesCat(i);
+}
+
 void cat_definir_na_lista(int i, int naLista) {
   if (i < 0 || i >= catN) return;
-  cat[i].naLista = !!naLista;
-  if (!naLista) cat[i].listaFontes = 0;
+  definirNaListaFonteCat(i, naLista, ajustes_fonte_biblioteca());
 }
 
 int cat_definir_na_lista_imdb(const char *imdb, int naLista) {
+  return cat_definir_na_lista_na_fonte_imdb(imdb, naLista, ajustes_fonte_biblioteca());
+}
+
+int cat_definir_na_lista_na_fonte_imdb(const char *imdb, int naLista, int fonte) {
   int mud = 0;
+  if (fonte < AJ_SALVOS_LOCAL || fonte > AJ_SALVOS_SIMKL) return 0;
   for (int i = 0; i < catN; i++) {
     if (salvos_mesmo_titulo(cat[i].imdb, imdb)) {
-      cat[i].naLista = !!naLista;
-      if (!naLista) cat[i].listaFontes = 0;
+      definirNaListaFonteCat(i, naLista, fonte);
       mud++;
     }
   }
@@ -168,10 +195,12 @@ int cat_definir_na_lista_imdb(const char *imdb, int naLista) {
 
 int cat_marcar_fonte_imdb(const char *imdb, int fonte) {
   int mud = 0;
+  unsigned bit = bitListaCatFonte(fonte);
+  if (!bit) return 0;
   for (int i = 0; i < catN; i++) {
     if (salvos_mesmo_titulo(cat[i].imdb, imdb)) {
-      cat[i].naLista = 1;
-      cat[i].listaFontes |= 1u << fonte;
+      cat[i].listaFontes |= bit;
+      sincronizarFontesCat(i);
       mud++;
     }
   }
@@ -1606,6 +1635,74 @@ static void caso34_desfazer_amigo_preserva_trakt_preexistente(void) {
   puts("caso 34 OK: desfazer no perfil de amigo preserva entrada Trakt preexistente");
 }
 
+static void caso35_destino_original_estavel_no_desfazer(void) {
+  resetCenario(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
+  assert(dados_gravar("salvar-perguntado.txt", "1\n"));
+
+  apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
+  assert(salvos_tem(cat[0].imdb));
+  assert(nTraktLog == 1 && traktLog[0].add == 1 && nSimklLog == 0);
+  assert((cat[0].listaFontes & (1u << AJ_SALVOS_TRAKT)) != 0);
+
+  // O dono pode trocar a fonte da Biblioteca enquanto o aviso com Desfazer
+  // continua na tela. O inverso tem de usar o destino capturado no salvar.
+  ajustes_definir_salvos_destino(AJ_SALVOS_SIMKL);
+  desfazerAgora();
+
+  assert(!salvos_tem(cat[0].imdb));
+  assert(nSimklLog == 0);
+  assert(nTraktLog == 2 && !strcmp(traktLog[1].id, cat[0].imdb) && traktLog[1].add == 0);
+  assert((cat[0].listaFontes & (1u << AJ_SALVOS_TRAKT)) == 0);
+  puts("caso 35 OK: desfazer usa o destino original mesmo apos trocar a fonte");
+}
+
+static void caso36_origem_mista_sem_prova_no_destino_remove_adicao(void) {
+  resetCenario(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
+  assert(dados_gravar("salvar-perguntado.txt", "1\n"));
+
+  // naLista e compartilhado com a Agenda e com a uniao de origens. Presenca
+  // somente no Simkl nao prova que a Watchlist do Trakt ja tinha o titulo.
+  cat[0].naLista = 1;
+  cat[0].fontes = CAT_FONTE_SIMKL;
+  cat[0].listaFontes = 1u << AJ_SALVOS_SIMKL;
+  assert(!salvos_tem(cat[0].imdb));
+
+  apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
+  assert(nTraktLog == 1 && traktLog[0].add == 1);
+  desfazerAgora();
+
+  assert(!salvos_tem(cat[0].imdb));
+  assert(nTraktLog == 2 && traktLog[1].add == 0);
+  assert((cat[0].listaFontes & (1u << AJ_SALVOS_TRAKT)) == 0);
+  assert((cat[0].listaFontes & (1u << AJ_SALVOS_SIMKL)) != 0);
+  puts("caso 36 OK: origem mista sem prova no destino nao protege a adicao nova");
+}
+
+static void caso37_origem_mista_com_prova_no_destino_preserva_fontes(void) {
+  resetCenario(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
+  assert(dados_gravar("salvar-perguntado.txt", "1\n"));
+
+  // O mesmo titulo pode estar no Simkl e no Trakt. So a marca do destino
+  // original protege a entrada preexistente; a outra fonte nao pode sumir.
+  cat[0].naLista = 1;
+  cat[0].fontes = CAT_FONTE_SIMKL | CAT_FONTE_TRAKT;
+  cat[0].listaFontes = (1u << AJ_SALVOS_SIMKL) | (1u << AJ_SALVOS_TRAKT);
+  assert(!salvos_tem(cat[0].imdb));
+
+  apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
+  assert(nTraktLog == 1 && traktLog[0].add == 1);
+  desfazerAgora();
+
+  assert(!salvos_tem(cat[0].imdb));
+  assert(nTraktLog == 1);
+  assert((cat[0].listaFontes & (1u << AJ_SALVOS_TRAKT)) != 0);
+  assert((cat[0].listaFontes & (1u << AJ_SALVOS_SIMKL)) != 0);
+  puts("caso 37 OK: origem mista com prova preserva destino e fonte independente");
+}
+
 static void caso33_ausente_so_satisfaz_com_leitura_conclusiva(void) {
   resetCenario(1);
   simklSingleFlight = 1;
@@ -1665,9 +1762,12 @@ int main(void) {
   caso32_cache_inconclusivo_preserva_ordem_do_desfazer();
   caso33_ausente_so_satisfaz_com_leitura_conclusiva();
   caso34_desfazer_amigo_preserva_trakt_preexistente();
+  caso35_destino_original_estavel_no_desfazer();
+  caso36_origem_mista_sem_prova_no_destino_remove_adicao();
+  caso37_origem_mista_com_prova_no_destino_preserva_fontes();
   limparArqs();
   ilhasalvar_abrir_sessao();
   salvos_esquecer();
-  puts("PASS: ilhasalvar_retomada (34/34)");
+  puts("PASS: ilhasalvar_retomada (37/37)");
   return 0;
 }
