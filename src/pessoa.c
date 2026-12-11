@@ -356,6 +356,19 @@ char *pessoa_bio(void) {
   pthread_mutex_unlock(&trava);
   return snapshot;
 }
+void pessoa_bio_resumo(long id, PessoaBioResumo *resumo) {
+  pthread_mutex_lock(&trava);
+  if (resumo->id != id || resumo->revisao != revisao) {
+    resumo->id = id;
+    resumo->revisao = revisao;
+    const char *texto = id > 0 && pronta && idAtual == id && bio ? bio : "";
+    size_t n = strnlen(texto, sizeof resumo->texto - 1);
+    while (n && ((unsigned char)texto[n] & 0xc0) == 0x80) n--;
+    memcpy(resumo->texto, texto, n);
+    resumo->texto[n] = 0;
+  }
+  pthread_mutex_unlock(&trava);
+}
 const char *pessoa_area(void) { return area; }
 const char *pessoa_nascimento(void) { return nasc; }
 const char *pessoa_morte(void) { return morte; }

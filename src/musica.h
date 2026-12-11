@@ -17,7 +17,7 @@ typedef enum { MUS_NADA = 0, MUS_CARREGANDO, MUS_PRONTO, MUS_VAZIO, MUS_ERRO } M
 typedef struct {
   char titulo[128], artista[96], capa[256], apple[256], deezer[256];
   int  n, ano;
-  struct { int n; char titulo[96], artista[64], previa[768]; int dur; } faixa[MUS_FAIXAS_MAX];
+  struct { int n; char titulo[96], artista[64], previa[768], arte[256]; int dur; } faixa[MUS_FAIXAS_MAX];
 } MusAlbum;
 
 // Bounded playlist and preview state, independent of platform decoding.
@@ -41,6 +41,7 @@ void mus_cores(const unsigned char *px, int w, int h, int pitch, unsigned char *
 void      mus_pedir(const char *imdb, const char *titulo, int ano, int temp);
 // Copia o album para `out` (pode ser NULL) e devolve o estado.
 MusEstado mus_estado(const char *imdb, int temp, MusAlbum *out);
+int       mus_faixas(const char *imdb, int temp);
 
 // Interpreta a resposta do Worker; 1 se tem album (testavel sem rede).
 int       mus_interpretar(const char *json, MusAlbum *out);
@@ -54,5 +55,8 @@ int       mus_guardado(const char *imdb, int temp);
 int       mus_alternar_guardado(const char *imdb, int temp, const char *album,
                                 const char *artista);
 void      mus_esquecer(void); // memoria apenas (teste / troca de perfil)
+#ifdef NV_SHOT_HOOKS
+int mus_shot_publicar(const char *imdb, int temp, const char *json);
+#endif
 
 #endif
