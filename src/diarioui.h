@@ -7,6 +7,7 @@
 void diarioui_abrir(void);
 void diarioui_fechar(void);
 int  diarioui_aberto(void);
+int  diarioui_cobre_ilha(void);
 void diarioui_evento(const SDL_Event *e);
 void diarioui_atualizar(float dt, Uint32 agora);
 void diarioui_desenhar(Uint32 agora);

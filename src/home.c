@@ -11030,12 +11030,13 @@ int home_sair_modal_foco(void) { return sairFoco; }
 static void sairPontFocar(int id, int b) { (void)b; sairFoco = id; }
 static void sairPontAtivar(int id, int b) {
   (void)b;
+  if (!sairModalAberto || !modal21_p5_pode_ativar(&sairP5)) return;
   sairFoco = id;
   if (id == 0) home_sair_modal_fechar();
   else { modal21_p5_fechar(&sairP5); sairModalAberto = 0; sair = 1; }
 }
 static void sairPontFora(int a, int b) { (void)a; (void)b; home_sair_modal_fechar(); }
-static void homeSairDesenhar(Uint32 agora) {
+void home_sair_modal_desenhar(Uint32 agora) {
   (void)agora;
   if (sairP5.estado == M21_FECHADO) return;
   modal21_p5_desenhar_fundo(&sairP5, 1.0f);
@@ -11044,24 +11045,26 @@ static void homeSairDesenhar(Uint32 agora) {
   GfxRecorteAnt rec = modal21_p5_recorte_iniciar(&sairP5);
   GfxRect box = sairP5.destino;
   float pad = 32.0f;
+  float areaW = box.w - 2.0f * pad;
   float y = modal21_cabecalho_relogio(box, pad, box.y + pad, i18n("Sair do Nuvio?"), ca);
-  TxtLinha sub = txt_linha(TXT_PAPEL_BODY_L, i18n("O que você estava assistindo continua de onde parou."),
-                           GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  txt_desenhar_alpha(sub, box.x + pad, y, ca * GFX_TOK_A(NV_C_GLASS_FG_66));
+  txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, i18n("O que você estava assistindo continua de onde parou."),
+                        GFX_TOK_BYTES(NV_C_GLASS_FG), box.x + pad, y, areaW, 28.0f,
+                        ca * GFX_TOK_A(NV_C_GLASS_FG_66), 2);
   const char *r0 = i18n("Ficar");
   const char *r1 = i18n("Sair");
-  float w0 = modal21_botao_largura(r0, NULL);
-  float w1 = modal21_botao_largura(r1, NULL);
+  float natW[2] = { modal21_botao_largura(r0, NULL), modal21_botao_largura(r1, NULL) };
+  float outW[2] = { natW[0], natW[1] };
+  modal21_botoes_dividir(areaW, 2, natW, outW);
   float by = box.y + box.h - pad - MODAL21_BOTAO_H;
   float bx = box.x + pad;
-  modal21_botao((GfxRect){ bx, by, w0, MODAL21_BOTAO_H }, r0, NULL, sairFoco == 0, MODAL21_BTN_NORMAL, ca);
-  modal21_botao((GfxRect){ bx + w0 + MODAL21_BOTAO_GAP, by, w1, MODAL21_BOTAO_H }, r1, NULL, sairFoco == 1, MODAL21_BTN_NORMAL, ca);
+  modal21_botao((GfxRect){ bx, by, outW[0], MODAL21_BOTAO_H }, r0, NULL, sairFoco == 0, MODAL21_BTN_NORMAL, ca);
+  modal21_botao((GfxRect){ bx + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H }, r1, NULL, sairFoco == 1, MODAL21_BTN_NORMAL, ca);
   if (sairModalAberto && ca > 0.3f) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, sairPontFora, 0, 0);
     ponteiro_alvo(box.x, box.y, box.w, box.h, NULL, NULL, 0, 0);
-    ponteiro_alvo(bx, by, w0, MODAL21_BOTAO_H, sairPontFocar, sairPontAtivar, 0, 0);
-    ponteiro_alvo(bx + w0 + MODAL21_BOTAO_GAP, by, w1, MODAL21_BOTAO_H, sairPontFocar, sairPontAtivar, 1, 0);
+    ponteiro_alvo(bx, by, outW[0], MODAL21_BOTAO_H, sairPontFocar, sairPontAtivar, 0, 0);
+    ponteiro_alvo(bx + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H, sairPontFocar, sairPontAtivar, 1, 0);
   }
   modal21_p5_recorte_encerrar(rec);
 }
@@ -11324,7 +11327,6 @@ void home_desenhar(Uint32 agora) {
   if (m6_ativo()) { float a = gfx_escala(); gfx_escala_sair(1.0f); home_desenhar_(agora); gfx_escala_sair(a); }
   else home_desenhar_(agora);
   TXT_FIM();
-  homeSairDesenhar(agora);
 }
 int home_cartao_foco_por_cima(int indice) {
   int r;

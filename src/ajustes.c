@@ -14701,9 +14701,24 @@ static void byokEditorEvento(const SDL_Event *e) {
 static void byokEditorDesenhar(void) {
   int qrOk = (celular_segredo_disponivel && celular_segredo_disponivel()) ? 1 : 0;
   float pad = 32.0f;
-  float w = ajRetrato() ? (NV_VTELA_W - 80.0f) : MODAL21_PERGUNTA_W;
+  int retrato = ajRetrato();
+  float w = retrato ? (NV_VTELA_W - 80.0f) : MODAL21_PERGUNTA_W;
+  const char *r0 = i18n(FT_SENSE_BYOK_TECLADO);
+  const char *r1 = i18n("Enviar pelo celular");
+  const char *r2 = i18n("Obter uma chave");
+  float natW[3] = {
+    modal21_botao_largura(r0, NULL),
+    modal21_botao_largura(r1, NULL),
+    modal21_botao_largura(r2, NULL)
+  };
+  float areaW = w - 2.0f * pad;
+  float sum1Row = natW[0] + natW[1] + natW[2] + 2.0f * MODAL21_BOTAO_GAP;
+  int modoBotoes = retrato ? 3 : (sum1Row > areaW ? 2 : 1);
+  float extraBtnH = modoBotoes == 3 ? 2.0f * (MODAL21_BOTAO_H + MODAL21_BOTAO_GAP)
+                  : modoBotoes == 2 ? (MODAL21_BOTAO_H + MODAL21_BOTAO_GAP) : 0.0f;
   float h = byokEditorQrAtivo ? 488.0f : (byokEditorMsg[0] ? 284.0f : 244.0f);
-  if (ajRetrato() && byokEditorQrAtivo) h = 580.0f;
+  if (retrato && byokEditorQrAtivo) h = 580.0f;
+  h += extraBtnH;
   if (byokEditorFoco == 1 && !qrOk) byokEditorFoco = 0;
   GfxRect m = { (NV_VTELA_W - w) * 0.5f, (NV_VTELA_H - h) * 0.5f, w, h };
   ajCentraModal(&m);
@@ -14711,12 +14726,8 @@ static void byokEditorDesenhar(void) {
 #ifdef NV_TOUCH_UI
   ajToqueCamada();
 #endif
-  if (ajustes_vidro()) ajVeuModal();
-  else gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f,
-               GFX_TOK_RGB(NV_C_VEU_TELA_SOLIDO), GFX_TOK_A(NV_C_VEU_TELA_SOLIDO));
-  if (ajustes_vidro()) ajIlha(m, (float)NV_R_ISLAND_MODAL, 1, 1);
-  else gfx_material_tv(m, (float)NV_R_ISLAND_MODAL / m.h, GFX_MAT_MODAL, 1.0f);
-  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, byokPontFechar, 0, 0);
+  modal21_desenhar_fundo((GfxRect){ 0.0f, 0.0f, NV_VTELA_W, NV_VTELA_H }, m, (float)NV_R_ISLAND_MODAL, 1.0f);
+  ponteiro_alvo(0.0f, 0.0f, NV_VTELA_W, NV_VTELA_H, NULL, byokPontFechar, 0, 0);
   ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
 
   float x = m.x + pad;
@@ -14725,15 +14736,15 @@ static void byokEditorDesenhar(void) {
   float y = modal21_cabecalho_relogio(m, pad, m.y + pad, cab, 1.0f);
 
   TxtLinha sub = txt_linha_corta(TXT_PAPEL_BODY_L, i18n(FT_SENSE_BYOK_SO_NESTA_TV),
-                                 GFX_TOK_BYTES(NV_C_GLASS_FG), 255, m.w - 2.0f * pad);
+                                 GFX_TOK_BYTES(NV_C_GLASS_FG), 255, areaW);
   txt_desenhar_alpha(sub, x, y, GFX_TOK_A(NV_C_GLASS_FG_66));
   y += (float)sub.h + 22.0f;
 
   if (byokEditorQrAtivo && celular_url && celular_url()[0]) {
-    float qLado = ajRetrato() ? 180.0f : 200.0f;
+    float qLado = retrato ? 180.0f : 200.0f;
     GfxRect tile = { x, y, qLado, qLado };
-    float tx = ajRetrato() ? x : x + qLado + 24.0f;
-    float ty = ajRetrato() ? y + qLado + 14.0f : y + 12.0f;
+    float tx = retrato ? x : x + qLado + 24.0f;
+    float ty = retrato ? y + qLado + 14.0f : y + 12.0f;
     qrVinTex(celular_url());
     gfx_cor(tile, (float)NV_R_CARD / qLado, GFX_TOK_RGB(NV_C_QR_PAPER), 1.0f);
     if (texQrVin) {
@@ -14750,31 +14761,40 @@ static void byokEditorDesenhar(void) {
 
   if (byokEditorMsg[0]) {
     TxtLinha ml = txt_linha_corta(TXT_PAPEL_BODY, byokEditorMsg,
-                                  GFX_TOK_BYTES(NV_C_GLASS_FG), 255, m.w - 2.0f * pad);
+                                  GFX_TOK_BYTES(NV_C_GLASS_FG), 255, areaW);
     txt_desenhar_alpha(ml, x, y, GFX_TOK_A(NV_C_GLASS_FG_88));
   }
 
   {
-    const char *r0 = i18n(FT_SENSE_BYOK_TECLADO);
-    const char *r1 = i18n("Enviar pelo celular");
-    const char *r2 = i18n("Obter uma chave");
-    float by = m.y + m.h - pad - MODAL21_BOTAO_H;
-    float bw0 = modal21_botao_largura(r0, NULL);
-    float bw1 = modal21_botao_largura(r1, NULL);
-    float bw2 = modal21_botao_largura(r2, NULL);
-    float bx = x;
-    modal21_botao((GfxRect){ bx, by, bw0, MODAL21_BOTAO_H }, r0, NULL,
-                  byokEditorFoco == 0, MODAL21_BTN_NORMAL, 1.0f);
-    ponteiro_alvo(bx, by, bw0, MODAL21_BOTAO_H, byokPontBotao, byokPontAtivar, 0, 0);
-    bx += bw0 + MODAL21_BOTAO_GAP;
-    modal21_botao((GfxRect){ bx, by, bw1, MODAL21_BOTAO_H }, r1, NULL,
-                  qrOk && byokEditorFoco == 1,
-                  qrOk ? MODAL21_BTN_NORMAL : MODAL21_BTN_DESABILITADO, 1.0f);
-    if (qrOk) ponteiro_alvo(bx, by, bw1, MODAL21_BOTAO_H, byokPontBotao, byokPontAtivar, 1, 0);
-    bx += bw1 + MODAL21_BOTAO_GAP;
-    modal21_botao((GfxRect){ bx, by, bw2, MODAL21_BOTAO_H }, r2, NULL,
-                  byokEditorFoco == 2, MODAL21_BTN_NORMAL, 1.0f);
-    ponteiro_alvo(bx, by, bw2, MODAL21_BOTAO_H, byokPontBotao, byokPontAtivar, 2, 0);
+    GfxRect br[3];
+    if (modoBotoes == 3) {
+      float by0 = m.y + m.h - pad - 3.0f * MODAL21_BOTAO_H - 2.0f * MODAL21_BOTAO_GAP;
+      for (int i = 0; i < 3; i++)
+        br[i] = (GfxRect){ x, by0 + (float)i * (MODAL21_BOTAO_H + MODAL21_BOTAO_GAP), areaW, MODAL21_BOTAO_H };
+    } else if (modoBotoes == 2) {
+      float by0 = m.y + m.h - pad - 2.0f * MODAL21_BOTAO_H - MODAL21_BOTAO_GAP;
+      float row0W[2] = { natW[0], natW[1] };
+      modal21_botoes_dividir(areaW, 2, natW, row0W);
+      br[0] = (GfxRect){ x, by0, row0W[0], MODAL21_BOTAO_H };
+      br[1] = (GfxRect){ x + row0W[0] + MODAL21_BOTAO_GAP, by0, row0W[1], MODAL21_BOTAO_H };
+      float w2 = fminf(areaW, fmaxf(natW[2], (areaW - MODAL21_BOTAO_GAP) * 0.5f));
+      br[2] = (GfxRect){ x, by0 + MODAL21_BOTAO_H + MODAL21_BOTAO_GAP, w2, MODAL21_BOTAO_H };
+    } else {
+      float by = m.y + m.h - pad - MODAL21_BOTAO_H;
+      float outW[3] = { natW[0], natW[1], natW[2] };
+      modal21_botoes_dividir(areaW, 3, natW, outW);
+      br[0] = (GfxRect){ x, by, outW[0], MODAL21_BOTAO_H };
+      br[1] = (GfxRect){ x + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H };
+      br[2] = (GfxRect){ br[1].x + outW[1] + MODAL21_BOTAO_GAP, by, outW[2], MODAL21_BOTAO_H };
+    }
+    const char *rots[3] = { r0, r1, r2 };
+    for (int i = 0; i < 3; i++) {
+      int hab = (i != 1) || qrOk;
+      int foc = hab && (byokEditorFoco == i);
+      int est = hab ? MODAL21_BTN_NORMAL : MODAL21_BTN_DESABILITADO;
+      modal21_botao(br[i], rots[i], NULL, foc, est, 1.0f);
+      if (hab) ponteiro_alvo(br[i].x, br[i].y, br[i].w, br[i].h, byokPontBotao, byokPontAtivar, i, 0);
+    }
   }
 }
 

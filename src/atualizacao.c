@@ -255,7 +255,8 @@ static int estado;
 // "Reiniciar agora", que encerra o app de verdade (SDL_QUIT -> fim do main ->
 // o host sai e a vigia dele forca o _exit).
 static int soEncenada;
-static int foco;                  // 0 = "Atualizar agora", 1 = "Depois"
+static int foco;                  // U1/U4: 0 = "Depois", 1 = acao; U5: 0 = "Tentar de novo"
+static int anexoMb;               // Tamanho arredondado em MB do anexo da release (0 = desconhecido).
 // ROLAGEM DAS NOTAS. Relato de mackojanko (Samsung Tizen 6.0, 1.4.5): "quando
 // o aviso aparece nao consigo descer e nao vejo o botao de atualizar". As
 // notas da 1.4.4 e da 1.4.5 sao longas, e o laco de desenho so parava de COMECAR itens perto do
@@ -268,11 +269,6 @@ static int foco;                  // 0 = "Atualizar agora", 1 = "Depois"
 static float rolar, rolarAlvo, notasH, vistaH;
 #ifdef NV_TOUCH_UI
 static ToqueRolagem toqueNotas;
-static int toqueNotasRolar(const PonteiroRolagem *e) {
-  int r = toquerol_evento(&toqueNotas, e);
-  if (toquerol_livre(&toqueNotas)) rolarAlvo = rolar;
-  return r;
-}
 #endif
 static SDL_Thread *fioInst;
 
@@ -425,14 +421,11 @@ static char *baixarJsonSeguro(const char *url, int segundos) {
 // a URL, e so a chave "digest" DO NIVEL DELE conta — uma dentro de objeto
 // aninhado (uploader) ou dentro de string nao e o digest do arquivo. Escreve
 // "" quando o anexo nao tem digest proprio ou quando nao da para delimitar.
-static void hashAntesDe(const char *corpo, const char *ini, char *hash, size_t tamHash) {
-  const char *pilha[32], *p, *d = NULL, *obj, *fim = NULL;
+static int objetoAnexoDe(const char *corpo, const char *ini, const char **objOut, const char **fimOut) {
+  const char *pilha[32], *p, *fim = NULL;
   char tipos[32];
-  int topo = 0, extra = 0, emStr = 0, iObj, prof;
-  if (!hash || !tamHash || !corpo || !ini || ini <= corpo) return;
-  hash[0] = 0;
-  // ATE `ini`: sobe a pilha de `{`/`[` fora de string. `extra` conta o que nao
-  // coube na pilha: com estouro nao ha como saber onde o objeto termina.
+  int topo = 0, extra = 0, emStr = 0, iObj;
+  if (!corpo || !ini || ini <= corpo || !objOut || !fimOut) return 0;
   for (p = corpo; p < ini && *p; p++) {
     char c = *p;
     if (emStr) {
@@ -449,13 +442,9 @@ static void hashAntesDe(const char *corpo, const char *ini, char *hash, size_t t
       else if (topo) topo--;
     }
   }
-  if (extra) return;
-  // O objeto do anexo e o `{` mais interno aberto na URL.
+  if (extra) return 0;
   for (iObj = topo - 1; iObj >= 0 && tipos[iObj] != '{'; iObj--) {}
-  if (iObj < 0) return;
-  obj = pilha[iObj];
-  // DE `ini` ATE O `}` QUE FECHA ESSE OBJETO (emStr continua 1: o ini esta
-  // dentro da string da URL). Fechamento com topo == iObj+1 fecha o proprio.
+  if (iObj < 0) return 0;
   for (; *p; p++) {
     char c = *p;
     if (emStr) {
@@ -473,9 +462,16 @@ static void hashAntesDe(const char *corpo, const char *ini, char *hash, size_t t
       else { fim = p; break; }
     }
   }
-  if (!fim) return;
-  // A ultima chave "digest" de nivel 1 dentro de [obj, fim), fora de string.
-  prof = 0;
+  if (!fim) return 0;
+  *objOut = pilha[iObj];
+  *fimOut = fim;
+  return 1;
+}
+
+static const char *campoAnexoDe(const char *obj, const char *fim, const char *chaveAspas) {
+  const char *p, *res = NULL;
+  size_t klen = strlen(chaveAspas);
+  int prof = 0, emStr = 0;
   for (p = obj; p < fim; p++) {
     char c = *p;
     if (emStr) {
@@ -485,16 +481,25 @@ static void hashAntesDe(const char *corpo, const char *ini, char *hash, size_t t
     }
     if (c == '"') {
       emStr = 1;
-      if (prof == 1 && fim - p > 8 && !memcmp(p + 1, "digest\"", 7)) {
-        const char *t = p + 8;
+      if (prof == 1 && (size_t)(fim - p) > klen + 1 && !memcmp(p + 1, chaveAspas, klen)) {
+        const char *t = p + 1 + klen;
         while (t < fim && (*t == ' ' || *t == '\t' || *t == '\r' || *t == '\n')) t++;
-        if (t < fim && *t == ':') d = t + 1;
+        if (t < fim && *t == ':') res = t + 1;
       }
       continue;
     }
     if (c == '{' || c == '[') prof++;
     else if (c == '}' || c == ']') prof--;
   }
+  return res;
+}
+
+static void hashAntesDe(const char *corpo, const char *ini, char *hash, size_t tamHash) {
+  const char *obj = NULL, *fim = NULL, *d;
+  if (!hash || !tamHash) return;
+  hash[0] = 0;
+  if (!objetoAnexoDe(corpo, ini, &obj, &fim)) return;
+  d = campoAnexoDe(obj, fim, "digest\"");
   if (!d) return;
   while (d < fim && (*d == ' ' || *d == '\t' || *d == '\r' || *d == '\n')) d++;
   if (d >= fim || *d != '"') return;
@@ -504,6 +509,22 @@ static void hashAntesDe(const char *corpo, const char *ini, char *hash, size_t t
     if (e && e < fim && (size_t)(e - d) < tamHash) { memcpy(hash, d, (size_t)(e - d)); hash[e - d] = 0; }
     // Um digest que nao seja sha256 hex de 64 caracteres nao e hash: descarta.
     if (hash[0] && !hashHexValido(hash)) hash[0] = 0; }
+}
+
+static int tamanhoPorUrl(const char *corpo, const char *url) {
+  const char *hit, *obj = NULL, *fim = NULL, *d;
+  long long bytes;
+  if (!corpo || !url || !url[0]) return 0;
+  hit = strstr(corpo, url);
+  if (!hit || !objetoAnexoDe(corpo, hit, &obj, &fim)) return 0;
+  d = campoAnexoDe(obj, fim, "size\"");
+  if (!d) return 0;
+  while (d < fim && (*d == ' ' || *d == '\t' || *d == '\r' || *d == '\n')) d++;
+  if (d >= fim || !isdigit((unsigned char)*d)) return 0;
+  bytes = strtoll(d, NULL, 10);
+  if (bytes <= 0) return 0;
+  int mb = (int)((bytes + 524288LL) / 1048576LL);
+  return mb > 0 ? mb : 1;
 }
 
 // `sufixo` obrigatorio. NAO ha reserva para "qualquer .ipk": uma release sem o
@@ -665,6 +686,7 @@ static int fioConsulta(void *arg) {
   static char body[8192];          // so um fio de consulta por vez (emCurso)
   char tag[48] = "";
   char lIpk[512] = "", lIpkH[80] = "";
+  int lMb = 0;
 #ifdef NV_TPK
   char lSo[512] = "", lSoH[80] = "";
 #endif
@@ -686,13 +708,18 @@ static int fioConsulta(void *arg) {
     textoJson(corpo, "body", body, sizeof body);
     // Sem anexo da variante desta build, ipkUrl fica vazio e podeInstalar()
     // devolve 0: o cartao aparece so com a URL da pagina.
-    if (AT_INSTALA) acharIpk(corpo, lIpk, sizeof lIpk, lIpkH, sizeof lIpkH, AT_SUFIXO);
+    if (AT_INSTALA) {
+      acharIpk(corpo, lIpk, sizeof lIpk, lIpkH, sizeof lIpkH, AT_SUFIXO);
+      if (lIpk[0]) lMb = tamanhoPorUrl(corpo, lIpk);
+    }
 #ifdef NV_TPK
     // Anexo libnuvio.so para a auto-atualizacao do .tpk (staging por hash).
     acharSo(corpo, lSo, sizeof lSo, lSoH, sizeof lSoH);
+    if (!lMb && lSo[0]) lMb = tamanhoPorUrl(corpo, lSo);
 #endif
 #ifdef NV_ANDROID
     acharApk(corpo, lApk, sizeof lApk, lApkH, sizeof lApkH);
+    if (!lMb && lApk[0]) lMb = tamanhoPorUrl(corpo, lApk);
 #endif
     free(corpo);
   }
@@ -705,6 +732,7 @@ static int fioConsulta(void *arg) {
       limparNotas(body, notas, sizeof notas);
       snprintf(ipkUrl, sizeof ipkUrl, "%s", lIpk);
       snprintf(ipkHash, sizeof ipkHash, "%s", lIpkH);
+      anexoMb = lMb;
 #ifdef NV_TPK
       snprintf(soUrl, sizeof soUrl, "%s", lSo);
       snprintf(soHash, sizeof soHash, "%s", lSoH);
@@ -1061,15 +1089,18 @@ static int uEstadoVisual(int est, int etapa) {
   if (est == AT_INSTALANDO) return etapa >= 1 ? 3 : 2;
   return 1;
 }
-// Tabela E 10/12: U1 (Disponivel) e U4 (Pronto/reinicio) focam "Depois" (1);
-// U5 (Falhou) foca "Tentar de novo" (0).
+// Tabela E 10/12: U1 e U4 iniciam no botao seguro "Depois" (0); U5 inicia em "Tentar de novo" (0).
 static int focoInicialEstado(int est) {
-  if (est == AT_PARADO && podeAgir()) return 1;
-  if (est == AT_PRONTO && soEncenada) return 1;
-  if (est == AT_FALHOU) return 0;
+  (void)est;
   return 0;
 }
 static int iniciarInstalacaoThread(void) {
+  if (mtx) {
+    SDL_LockMutex(mtx);
+    int jaInst = (estado == AT_INSTALANDO);
+    SDL_UnlockMutex(mtx);
+    if (jaInst) return 0;
+  }
   if (podeInstalar()) {
     SDL_Thread *t;
     SDL_LockMutex(mtx); estado = AT_INSTALANDO; SDL_UnlockMutex(mtx);
@@ -1289,14 +1320,12 @@ void atualizacao_evento(const SDL_Event *e) {
 #endif
   if (!aberto || !e) return;
   int acaoAtivar = 0, acaoVoltar = 0;
-  if (e->type == SDL_KEYDOWN && (e->key.keysym.sym == SDLK_AC_BACK ||
-      e->key.keysym.sym == SDLK_ESCAPE || e->key.keysym.sym == SDLK_BACKSPACE ||
-      e->key.keysym.scancode == NV_SCANCODE_BACK)) {
+  int consumido = modal21_p5_evento(&atP5, e, &acaoAtivar, &acaoVoltar);
+  if (acaoVoltar || (consumido && (atP5.estado == M21_FECHANDO || atP5.estado == M21_FECHADO))) {
     fechar();
     return;
   }
-  modal21_p5_evento(&atP5, e, &acaoAtivar, &acaoVoltar);
-  if (acaoVoltar) { fechar(); return; }
+  if (consumido && !acaoAtivar) return;
   if (e->type != SDL_KEYDOWN) return;
   SDL_Keycode k = e->key.keysym.sym;
   if (k == SDLK_UP || k == SDLK_DOWN) {
@@ -1306,16 +1335,16 @@ void atualizacao_evento(const SDL_Event *e) {
     return;
   }
   if (estado == AT_INSTALANDO) {
-    if (acaoAtivar || k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) fechar();
+    if (acaoAtivar) fechar();
     return;
   }
   if (estado == AT_PRONTO) {
-    if (soEncenada && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+    if (soEncenada && !e->key.repeat && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
       foco = (k == SDLK_LEFT) ? 0 : 1;
       return;
     }
-    if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
-      if (soEncenada && foco == 0) {
+    if (acaoAtivar) {
+      if (soEncenada && foco == 1) {
         SDL_Event q;
         printf("[atualizacao] reiniciar agora: encerrando para o host carregar a lib nova\n");
         fflush(stdout);
@@ -1328,11 +1357,11 @@ void atualizacao_evento(const SDL_Event *e) {
     return;
   }
   if (estado == AT_FALHOU) {
-    if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    if (!e->key.repeat && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
       foco = (k == SDLK_LEFT) ? 0 : 1;
       return;
     }
-    if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
+    if (acaoAtivar) {
       if (foco == 0) {
         SDL_LockMutex(mtx); estado = AT_PARADO; instPct = 0.0f; instPasso[0] = 0; SDL_UnlockMutex(mtx);
         if (!iniciarInstalacaoThread()) {
@@ -1344,12 +1373,12 @@ void atualizacao_evento(const SDL_Event *e) {
     }
     return;
   }
-  if (podeAgir() && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
-    foco = k == SDLK_LEFT ? 0 : 1;
+  if (podeAgir() && !e->key.repeat && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+    foco = (k == SDLK_LEFT) ? 0 : 1;
     return;
   }
-  if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE || k == SDLK_DELETE) {
-    if (foco == 0 && iniciarInstalacaoThread()) return;
+  if (acaoAtivar) {
+    if (podeAgir() && foco == 1 && iniciarInstalacaoThread()) return;
     fechar();
   }
 }
@@ -1386,6 +1415,7 @@ void atualizacao_teste_f03(int est, float pct, const char *passo, const char *ta
   if (!mtx) mtx = SDL_CreateMutex();
   SDL_LockMutex(mtx);
   testePodeAgir = podeInst ? 1 : 0;
+  anexoMb = podeInst ? 340 : 0;
   estado = est;
   instPct = pct;
   snprintf(instPasso, sizeof instPasso, "%s", passo ? passo : "");
@@ -1531,22 +1561,33 @@ static int extrairChangelogItens(char out[3][140], int maxItens) {
     if (len >= sizeof lin) len = sizeof lin - 1;
     memcpy(lin, p, len); lin[len] = 0;
     p = fim ? fim + 1 : p + len;
-    while (*s == ' ' || *s == '	') s++;
-    if (!*s || s[0] == '') continue;
-    if (!strncmp(s, "•", 3)) s += 3;
+    while (*s == ' ' || *s == '\t') s++;
+    if (!*s || (unsigned char)s[0] == 0x01u) continue;
+    if (!strncmp(s, "\xe2\x80\xa2", 3)) s += 3;
     else if ((s[0] == '-' || s[0] == '*') && s[1] == ' ') s += 2;
-    while (*s == ' ' || *s == '	') s++;
+    while (*s == ' ' || *s == '\t') s++;
     if (!*s) continue;
-    snprintf(out[n], 140, "%s", s);
+    {
+      size_t slen = strlen(s);
+      if (slen > 139u) {
+        slen = 139u;
+        while (slen > 0u && ((unsigned char)s[slen] & 0xC0u) == 0x80u) slen--;
+      }
+      memcpy(out[n], s, slen);
+      out[n][slen] = 0;
+    }
     n++;
   }
   return n;
 }
 
+int atualizacao_teste_changelog(char out[3][140], int maxItens) {
+  return extrairChangelogItens(out, maxItens);
+}
+
 static float alturaFolhaF03(int est, float pct) {
-  (void)pct;
   if (est == AT_PRONTO) return 244.0f;
-  if (est == AT_FALHOU) return 284.0f;
+  if (est == AT_FALHOU) return 244.0f;
   char itens[3][140];
   int nIt = extrairChangelogItens(itens, 3);
   float chH = nIt > 0 ? (28.0f + (float)nIt * AT_LEADING + 12.0f) : 0.0f;
@@ -1571,7 +1612,7 @@ static void ponteiroBotaoOk(int i, int b) {
   foco = i;
   if (estado == AT_INSTALANDO) { fechar(); return; }
   if (estado == AT_PRONTO) {
-    if (soEncenada && i == 0) {
+    if (soEncenada && i == 1) {
       SDL_Event q;
       memset(&q, 0, sizeof q);
       q.type = SDL_QUIT;
@@ -1589,7 +1630,7 @@ static void ponteiroBotaoOk(int i, int b) {
     fechar();
     return;
   }
-  if (i == 0 && iniciarInstalacaoThread()) return;
+  if (podeAgir() && i == 1 && iniciarInstalacaoThread()) return;
   fechar();
 }
 static void ponteiroForaF03(int a, int b) { (void)a; (void)b; fechar(); }
@@ -1620,22 +1661,40 @@ void atualizacao_desenhar(Uint32 agora) {
   float visA = ca * (0.35f + 0.65f * cfA);
 
   const char *ver = tagNova[0] ? tagNova : NV_VERSAO;
-  if (est == AT_PRONTO) snprintf(tit, sizeof tit, i18n("%s está pronto"), ver);
-  else if (est == AT_FALHOU) snprintf(tit, sizeof tit, "%s", i18n("Não foi possível atualizar"));
-  else if (est == AT_INSTALANDO) {
-    snprintf(tit, sizeof tit, etapa >= 1 ? i18n("Instalando %s") : i18n("Baixando %s"), ver);
-  } else {
-    snprintf(tit, sizeof tit, i18n("Nuvio %s"), ver);
-  }
-
   float x = box.x + AT_PADX;
   float w = box.w - 2.0f * AT_PADX;
-  float y = modal21_cabecalho_relogio(box, AT_PADX, box.y + AT_PADY, tit, ca);
 
   if (aberto && ca > 0.5f && ponteiro_ativo()) {
+    ponteiro_camada();
     ponteiro_alvo(0.0f, 0.0f, NV_TELA_W, NV_TELA_H, NULL, ponteiroForaF03, 0, 0);
     ponteiro_alvo(box.x, box.y, box.w, box.h, NULL, NULL, 0, 0);
   }
+
+  if (est == AT_FALHOU) {
+    snprintf(tit, sizeof tit, "%s", i18n("Não foi possível atualizar"));
+    snprintf(buf, sizeof buf, i18n("O download parou antes de terminar. Você segue na %s e nada mudou."), NV_VERSAO);
+    modal21_desenhar_erro(box, tit, buf, foco, visA);
+    float by = box.y + box.h - 32.0f - MODAL21_BOTAO_H;
+    float natW[2] = { modal21_botao_largura(i18n("Tentar de novo"), NULL),
+                      modal21_botao_largura(i18n("Fechar"), NULL) };
+    float outW[2] = { natW[0], natW[1] };
+    modal21_botoes_dividir(w, 2, natW, outW);
+    if (aberto && ca > 0.5f && ponteiro_ativo()) {
+      ponteiro_alvo(x, by, outW[0], MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 0, 0);
+      ponteiro_alvo(x + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 1, 0);
+    }
+    modal21_p5_recorte_encerrar(rec);
+    return;
+  }
+
+  if (est == AT_PRONTO) snprintf(tit, sizeof tit, i18n("%s está pronto"), ver);
+  else if (est == AT_INSTALANDO) {
+    snprintf(tit, sizeof tit, etapa >= 1 ? i18n("Instalando %s") : i18n("Baixando %s"), ver);
+  } else {
+    snprintf(tit, sizeof tit, i18n("Nuvio %s disponível"), ver);
+  }
+
+  float y = modal21_cabecalho_relogio(box, AT_PADX, box.y + AT_PADY, tit, ca);
 
   if (est == AT_PRONTO) {
     const char *msg = soEncenada
@@ -1645,13 +1704,15 @@ void atualizacao_desenhar(Uint32 agora) {
                           x, y, w, 30.0f, visA * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
     float by = box.y + box.h - AT_PADY - MODAL21_BOTAO_H;
     if (soEncenada) {
-      const char *r0 = i18n("Reiniciar agora"), *r1 = i18n("Depois");
-      float w0 = modal21_botao_largura(r0, NULL), w1 = modal21_botao_largura(r1, NULL);
-      modal21_botao((GfxRect){ x, by, w0, MODAL21_BOTAO_H }, r0, NULL, foco == 0, MODAL21_BTN_NORMAL, visA);
-      modal21_botao((GfxRect){ x + w0 + MODAL21_BOTAO_GAP, by, w1, MODAL21_BOTAO_H }, r1, NULL, foco == 1, MODAL21_BTN_NORMAL, visA);
+      const char *r0 = i18n("Depois"), *r1 = i18n("Reiniciar agora");
+      float natW[2] = { modal21_botao_largura(r0, NULL), modal21_botao_largura(r1, NULL) };
+      float outW[2] = { natW[0], natW[1] };
+      modal21_botoes_dividir(w, 2, natW, outW);
+      modal21_botao((GfxRect){ x, by, outW[0], MODAL21_BOTAO_H }, r0, NULL, foco == 0, MODAL21_BTN_NORMAL, visA);
+      modal21_botao((GfxRect){ x + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H }, r1, NULL, foco == 1, MODAL21_BTN_NORMAL, visA);
       if (aberto && ca > 0.5f && ponteiro_ativo()) {
-        ponteiro_alvo(x, by, w0, MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 0, 0);
-        ponteiro_alvo(x + w0 + MODAL21_BOTAO_GAP, by, w1, MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 1, 0);
+        ponteiro_alvo(x, by, outW[0], MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 0, 0);
+        ponteiro_alvo(x + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 1, 0);
       }
     } else {
       const char *r0 = i18n("Fechar");
@@ -1664,30 +1725,14 @@ void atualizacao_desenhar(Uint32 agora) {
     return;
   }
 
-  if (est == AT_FALHOU) {
-    snprintf(buf, sizeof buf, i18n("O download parou antes de terminar. Você segue na %s e nada mudou."), NV_VERSAO);
-    float hB = txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, buf, GFX_TOK_BYTES(NV_C_GLASS_FG),
-                                     x, y, w, 28.0f, visA * GFX_TOK_A(NV_C_GLASS_FG_88), 3);
-    y += hB + 10.0f;
-    TxtLinha lu = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, paginaCurta(), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w);
-    txt_desenhar_alpha(lu, x, y, visA * GFX_TOK_A(NV_C_GLASS_FG_55));
-
-    float by = box.y + box.h - AT_PADY - MODAL21_BOTAO_H;
-    const char *r0 = i18n("Tentar de novo"), *r1 = i18n("Fechar");
-    float w0 = modal21_botao_largura(r0, NULL), w1 = modal21_botao_largura(r1, NULL);
-    modal21_botao((GfxRect){ x, by, w0, MODAL21_BOTAO_H }, r0, NULL, foco == 0, MODAL21_BTN_NORMAL, visA);
-    modal21_botao((GfxRect){ x + w0 + MODAL21_BOTAO_GAP, by, w1, MODAL21_BOTAO_H }, r1, NULL, foco == 1, MODAL21_BTN_NORMAL, visA);
-    if (aberto && ca > 0.5f && ponteiro_ativo()) {
-      ponteiro_alvo(x, by, w0, MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 0, 0);
-      ponteiro_alvo(x + w0 + MODAL21_BOTAO_GAP, by, w1, MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 1, 0);
-    }
-    modal21_p5_recorte_encerrar(rec);
-    return;
-  }
-
-  // U1 / U2 / U3: versao atual + ate 3 itens de changelog
+  // U1 / U2 / U3: tamanho/versao + ate 3 itens de changelog
   if (est == AT_PARADO) {
-    snprintf(buf, sizeof buf, i18n("Você está na %s"), NV_VERSAO);
+    if (podeAgir()) {
+      if (anexoMb > 0) snprintf(buf, sizeof buf, i18n("Pronto para baixar · %d MB."), anexoMb);
+      else snprintf(buf, sizeof buf, "%s", i18n("Pronto para baixar."));
+    } else {
+      snprintf(buf, sizeof buf, i18n("Você está na %s"), NV_VERSAO);
+    }
     TxtLinha lVer = txt_linha_corta_bruta(TXT_PAPEL_BODY, buf, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w);
     txt_desenhar_alpha(lVer, x, y, visA * GFX_TOK_A(NV_C_GLASS_FG_66));
     y += 30.0f;
@@ -1718,7 +1763,6 @@ void atualizacao_desenhar(Uint32 agora) {
 
   float by = box.y + box.h - AT_PADY - MODAL21_BOTAO_H;
   if (est == AT_INSTALANDO) {
-    gfx_cor((GfxRect){ x, y, w, 1.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * visA);
     y += 16.0f;
     if (pct >= 0.0f) {
       float p = pctDaEtapa(etapa, pct);
@@ -1742,19 +1786,21 @@ void atualizacao_desenhar(Uint32 agora) {
     if (aberto && ca > 0.5f && ponteiro_ativo())
       ponteiro_alvo(x, by, w0, MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 0, 0);
   } else if (podeAgir()) {
-    const char *r0 = i18n("Atualizar agora"), *r1 = i18n("Depois");
-    float w0 = modal21_botao_largura(r0, "aj_download"), w1 = modal21_botao_largura(r1, NULL);
-    modal21_botao((GfxRect){ x, by, w0, MODAL21_BOTAO_H }, r0, "aj_download", foco == 0, MODAL21_BTN_NORMAL, visA);
-    modal21_botao((GfxRect){ x + w0 + MODAL21_BOTAO_GAP, by, w1, MODAL21_BOTAO_H }, r1, NULL, foco == 1, MODAL21_BTN_NORMAL, visA);
+    const char *r0 = i18n("Depois"), *r1 = i18n("Atualizar agora");
+    float natW[2] = { modal21_botao_largura(r0, NULL), modal21_botao_largura(r1, NULL) };
+    float outW[2] = { natW[0], natW[1] };
+    modal21_botoes_dividir(w, 2, natW, outW);
+    modal21_botao((GfxRect){ x, by, outW[0], MODAL21_BOTAO_H }, r0, NULL, foco == 0, MODAL21_BTN_NORMAL, visA);
+    modal21_botao((GfxRect){ x + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H }, r1, NULL, foco == 1, MODAL21_BTN_NORMAL, visA);
     if (aberto && ca > 0.5f && ponteiro_ativo()) {
-      ponteiro_alvo(x, by, w0, MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 0, 0);
-      ponteiro_alvo(x + w0 + MODAL21_BOTAO_GAP, by, w1, MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 1, 0);
+      ponteiro_alvo(x, by, outW[0], MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 0, 0);
+      ponteiro_alvo(x + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H, ponteiroBotao, ponteiroBotaoOk, 1, 0);
     }
   } else {
     GLuint q = qrPagina();
     float tx = x;
     if (q) {
-      gfx_cor((GfxRect){ x, y, 128.0f, 128.0f }, 12.0f / 128.0f, GFX_TOK_RGB(NV_C_GLASS_FG), visA);
+      gfx_cor((GfxRect){ x, y, 128.0f, 128.0f }, 12.0f / 128.0f, GFX_TOK_RGB(NV_C_QR_PAPER), visA);
       gfx_rect((GfxRect){ x + 6.0f, y + 6.0f, 116.0f, 116.0f }, q, GFX_SNAP, 0, 0, 0, 0, 0, 0, 0, visA);
       tx = x + 128.0f + 18.0f;
     }

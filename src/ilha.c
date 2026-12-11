@@ -729,6 +729,10 @@ int ilha_evento(const SDL_Event *e) {
 
 // Magic Remote: passar por cima foca, o clique chega como OK (ponteiro.h).
 static void pontFoco(int i, int b) { (void)b; if (!modalBotaoDesabilitado(i)) modalFoco = i; }
+static void pontAtivar(int i, int b) {
+  (void)b;
+  if (modalAberto && !modalBotaoDesabilitado(i)) acionar(i);
+}
 static void pontFora(int a, int b) { (void)a; (void)b; ilha_modal_fechar(0); }
 static void pontSalvos(int a, int b) { (void)a; (void)b; if (modalAberto) pedir(ILHA_PEDIU_SALVOS); }
 // Magic Remote: o clique no relogio parado abre o painel de Salvos/Avisos
@@ -1481,7 +1485,7 @@ static float modalTelefone(GfxRect m, const IlhaModal *c, float a, int desenha, 
     if (modalFocoA[i] > .5f) cr = cg = cb = ajustes_tinta_foco();
     TxtLinha l = txt_linha_corta(TXT_G21B, rotuloBotao(i), cr, cg, cb, 255, r.w - 32);
     txt_desenhar_alpha(l, r.x + 16, r.y + (r.h - l.h) * .5f, a);
-    if (a > .3f) ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, NULL, i, 0);
+    if (a > .3f) ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
   }
   if (salvos || c->rodape[0]) {
     GfxRect r = {x, footY + by + 72, w, 40};
@@ -1514,17 +1518,20 @@ static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
       ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
     }
     {
+      int n = nBotoes();
+      float natW[ILHA_MODAL_BOTOES] = {0}, outW[ILHA_MODAL_BOTOES] = {0};
+      for (int i = 0; i < n; i++) natW[i] = modal21_botao_largura(rotuloBotao(i), iconeBotao(i));
+      modal21_botoes_dividir(cw, n, natW, outW);
       float bx = x;
-      for (int i = 0; i < nBotoes(); i++) {
+      for (int i = 0; i < n; i++) {
         const char *rot = rotuloBotao(i);
         const char *ic = iconeBotao(i);
-        float bw = modal21_botao_largura(rot, ic);
-        GfxRect r = { bx, by, bw, MODAL21_BOTAO_H };
+        GfxRect r = { bx, by, outW[i], MODAL21_BOTAO_H };
         int est = modalEstiloBotao(i);
         modal21_botao(r, rot, ic, (i == modalFoco) && est != MODAL21_BTN_DESABILITADO, est, a);
         if (a > 0.3f && est != MODAL21_BTN_DESABILITADO)
-          ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, NULL, i, 0);
-        bx += bw + MODAL21_BOTAO_GAP;
+          ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
+        bx += outW[i] + MODAL21_BOTAO_GAP;
       }
     }
     return by + MODAL21_BOTAO_H + pad - m.y;
@@ -1574,7 +1581,7 @@ static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
       const char *rot = rotuloBotao(i), *ic = iconeBotao(i);
       float w = plrui_botao_largura(rot, ic);
       plrui_botao(bx, by, rot, ic, modalFocoA[i], a);
-      if (a > 0.3f) ponteiro_alvo(bx, by, w, 60.0f, pontFoco, NULL, i, 0);
+      if (a > 0.3f) ponteiro_alvo(bx, by, w, 60.0f, pontFoco, pontAtivar, i, 0);
       bx += w + BOTAO_GAP;
     } }
   return by + 60.0f + 32.0f - m.y;
@@ -1641,10 +1648,10 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
     if (c->lista[0][0] && c->resultado) {
       y += 12.0f;
       for (int i = 0; i < 3 && c->lista[i][0]; i++) {
-        char pc[12];
+        char pc[16];
         int p = c->pct[i] < 0 ? 0 : c->pct[i] > 100 ? 100 : c->pct[i];
         float cr, cg, cb;
-        snprintf(pc, sizeof pc, "%d%%", p);
+        snprintf(pc, sizeof pc, "%u%%", (unsigned)p);
         {
           unsigned ct = (c->escolha == i + 1) ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
           TxtLinha pn = txt_linha(TXT_PAPEL_CAPTION_STRONG, pc, GFX_TOK_BYTES(ct), 255);
@@ -1709,28 +1716,42 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
       ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
     }
     {
+      int temRodape = c->salvos || c->rodape[0];
+      TxtLinha tr = { 0 }, tv = { 0 };
+      float rodapeW = 0.0f;
+      if (temRodape) {
+        tr = txt_linha(TXT_PAPEL_CAPTION, c->salvos ? i18n("Salvos") : c->rodape,
+                       GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+        rodapeW = (float)tr.w;
+        if (c->salvos) {
+          tv = txt_linha(TXT_PAPEL_BODY_L, "\xe2\x80\xba", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+          rodapeW += 8.0f + (float)tv.w;
+        }
+      }
+      int n = nBotoes();
+      float areaW = m.w - 2.0f * pad - (rodapeW > 0.0f ? rodapeW + 24.0f : 0.0f);
+      if (areaW < 120.0f) areaW = 120.0f;
+      float natW[ILHA_MODAL_BOTOES] = {0}, outW[ILHA_MODAL_BOTOES] = {0};
+      for (int i = 0; i < n; i++) natW[i] = modal21_botao_largura(rotuloBotao(i), NULL);
+      modal21_botoes_dividir(areaW, n, natW, outW);
       float bx = x;
-      for (int i = 0; i < nBotoes(); i++) {
+      for (int i = 0; i < n; i++) {
         const char *rot = rotuloBotao(i);
-        float bw = modal21_botao_largura(rot, NULL);
-        GfxRect r = { bx, by, bw, MODAL21_BOTAO_H };
+        GfxRect r = { bx, by, outW[i], MODAL21_BOTAO_H };
         int est = modalEstiloBotao(i);
         modal21_botao(r, rot, NULL, (i == modalFoco) && est != MODAL21_BTN_DESABILITADO, est, a);
         if (a > 0.3f && est != MODAL21_BTN_DESABILITADO)
-          ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, NULL, i, 0);
-        bx += bw + MODAL21_BOTAO_GAP;
+          ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
+        bx += outW[i] + MODAL21_BOTAO_GAP;
       }
-    }
-    if (c->salvos || c->rodape[0]) {
-      TxtLinha tr = txt_linha(TXT_PAPEL_CAPTION, c->salvos ? i18n("Salvos") : c->rodape,
-                              GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      TxtLinha tv = txt_linha(TXT_PAPEL_BODY_L, "›", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      float xr = m.x + m.w - pad, yc = by + MODAL21_BOTAO_H * 0.5f;
-      float x0 = c->salvos ? xr - (float)tv.w - 8.0f - (float)tr.w : xr - (float)tr.w;
-      txt_desenhar_alpha(tr, x0, yc - (float)tr.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
-      if (c->salvos) {
-        txt_desenhar_alpha(tv, xr - (float)tv.w, yc - (float)tv.h * 0.5f - 2.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
-        if (a > 0.3f) ponteiro_alvo(x0 - 10.0f, by, xr - x0 + 20.0f, MODAL21_BOTAO_H, NULL, pontSalvos, 0, 0);
+      if (temRodape) {
+        float xr = m.x + m.w - pad, yc = by + MODAL21_BOTAO_H * 0.5f;
+        float x0 = xr - rodapeW;
+        txt_desenhar_alpha(tr, x0, yc - (float)tr.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+        if (c->salvos) {
+          txt_desenhar_alpha(tv, xr - (float)tv.w, yc - (float)tv.h * 0.5f - 2.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+          if (a > 0.3f) ponteiro_alvo(x0 - 10.0f, by, xr - x0 + 20.0f, MODAL21_BOTAO_H, NULL, pontSalvos, 0, 0);
+        }
       }
     }
     return by + MODAL21_BOTAO_H + pad - m.y;
@@ -2575,11 +2596,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       float mk = modalT > corpoT ? modalT : corpoT;
       float trs = mk > 1.0f ? 1.0f : mk < 0.0f ? 0.0f : mk;
       if (modalAviso && modalT > 0.0f && layout_tv_ativo()) {
-        float c0 = anim_mistura(0.120f, GFX_TOK_R(NV_C_ISLAND_SOLID_FILL_MODAL), trs);
-        float c1 = anim_mistura(0.124f, GFX_TOK_G(NV_C_ISLAND_SOLID_FILL_MODAL), trs);
-        float c2 = anim_mistura(0.143f, GFX_TOK_B(NV_C_ISLAND_SOLID_FILL_MODAL), trs);
-        float sa = anim_mistura(solido, GFX_TOK_A(NV_C_ISLAND_SOLID_FILL_MODAL), trs);
-        gfx_cor(R, raio, c0, c1, c2, sa * A);
+        gfx_material_tv(R, raio, trs >= 0.5f ? GFX_MAT_MODAL : GFX_MAT_ILHA, A);
       } else {
         float em = 1.0f - trs;
         float c0 = 0.055f + 0.065f * em, c1 = 0.058f + 0.066f * em, c2 = 0.068f + 0.075f * em;

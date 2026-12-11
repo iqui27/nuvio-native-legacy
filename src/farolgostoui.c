@@ -564,10 +564,9 @@ void farolgostoui_desenhar(Uint32 agora) {
   if (a <= 0.002f) return;
   s = anim_mistura(T21_SHEET_SCALE, 1.0f, a);
 
-  {
-    unsigned vtok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
-    float va = (modoAtual == FGUI_ZERAR ? GFX_TOK_A(vtok) : T21_VEIL_BLUR) * a;
-    gfx_cor((GfxRect){ 0, 0, sw, sh }, 0.0f, GFX_TOK_RGB(vtok), va);
+  if (querAberto && a > 0.5f) {
+    ponteiro_camada();
+    ponteiro_alvo(0.0f, 0.0f, sw, sh, NULL, NULL, 0, 0);
   }
 
   sheetW = modoAtual == FGUI_ZERAR ? MODAL21_PERGUNTA_W : 960.0f;
@@ -584,22 +583,27 @@ void farolgostoui_desenhar(Uint32 agora) {
     r.x = cx - r.w * 0.5f;
     r.y = cy - r.h * 0.5f;
   }
-  if (modoAtual == FGUI_ZERAR && !ajustes_vidro())
-    gfx_material_tv(r, (float)NV_R_ISLAND_MODAL / r.h, GFX_MAT_MODAL, a);
-  else
-    t21_ilha_folha(r, modoAtual == FGUI_ZERAR ? (float)NV_R_ISLAND_MODAL : T21_R_SHEET, a);
+  if (modoAtual == FGUI_ZERAR) {
+    modal21_desenhar_fundo((GfxRect){ 0.0f, 0.0f, sw, sh }, r, (float)NV_R_ISLAND_MODAL, a);
+  } else {
+    unsigned vtok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
+    gfx_cor((GfxRect){ 0, 0, sw, sh }, 0.0f, GFX_TOK_RGB(vtok), T21_VEIL_BLUR * a);
+    t21_ilha_folha(r, T21_R_SHEET, a);
+  }
 
   px = r.x + T21_SHEET_PAD;
   py = r.y + T21_SHEET_PAD;
   pw = r.w - 2.0f * T21_SHEET_PAD;
 
-  gfx_icone((GfxRect){ px, py + 4.0f, 28.0f, 28.0f }, "aj_farol", 1, 1, 1, .9f * a);
-  {
-    TxtLinha kicker = t21_texto_linha(T21_KICKER, i18n(FT_NOME),
-                                      T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, pw - 40.0f);
-    t21_texto_desenhar(kicker, px + 38.0f, py + 6.0f, .75f * a);
+  if (modoAtual != FGUI_ZERAR) {
+    gfx_icone((GfxRect){ px, py + 4.0f, 28.0f, 28.0f }, "aj_farol", 1, 1, 1, .9f * a);
+    {
+      TxtLinha kicker = t21_texto_linha(T21_KICKER, i18n(FT_NOME),
+                                        T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, pw - 40.0f);
+      t21_texto_desenhar(kicker, px + 38.0f, py + 6.0f, .75f * a);
+    }
+    py += 42.0f;
   }
-  py += 42.0f;
 
   if (modoAtual == FGUI_APRENDEU) {
     float btnY = r.y + r.h - T21_SHEET_PAD - T21_CTRL_H;
@@ -850,20 +854,24 @@ void farolgostoui_desenhar(Uint32 agora) {
     }
   } else if (modoAtual == FGUI_ZERAR) {
     float pad = 32.0f;
+    float areaW = r.w - 2.0f * pad;
     float y = modal21_cabecalho_relogio(r, pad, r.y + pad, i18n("Zerar o que o Sense aprendeu?"), a);
     txt_bloco_corta(TXT_PAPEL_BODY_L, i18n(FT_GOSTO_ZERAR_CONF),
-                    GFX_TOK_BYTES(NV_C_GLASS_FG), r.x + pad, y, r.w - 2.0f * pad,
+                    GFX_TOK_BYTES(NV_C_GLASS_FG), r.x + pad, y, areaW,
                     28.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66), 2);
     const char *labels[2] = { i18n("Zerar o gosto"), i18n("Cancelar") };
+    float natW[2] = { modal21_botao_largura(labels[0], NULL),
+                      modal21_botao_largura(labels[1], NULL) };
+    float outW[2] = { natW[0], natW[1] };
+    modal21_botoes_dividir(areaW, 2, natW, outW);
     float bx = r.x + pad, by = r.y + r.h - pad - MODAL21_BOTAO_H;
     for (int i = 0; i < 2; i++) {
-      float bw = modal21_botao_largura(labels[i], NULL);
-      GfxRect br = { bx, by, bw, MODAL21_BOTAO_H };
+      GfxRect br = { bx, by, outW[i], MODAL21_BOTAO_H };
       modal21_botao(br, labels[i], NULL, foco == i,
                     i == 0 ? MODAL21_BTN_PERIGO : MODAL21_BTN_NORMAL, a);
       if (querAberto && a > 0.5f)
-        ponteiro_alvo(br.x, br.y, br.w, br.h, onClickBotao, onHoverBotao, i, 0);
-      bx += bw + MODAL21_BOTAO_GAP;
+        ponteiro_alvo(br.x, br.y, br.w, br.h, onHoverBotao, onClickBotao, i, 0);
+      bx += outW[i] + MODAL21_BOTAO_GAP;
     }
   }
 }

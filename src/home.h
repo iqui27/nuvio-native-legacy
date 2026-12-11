@@ -199,3 +199,4 @@ void home_sair_modal_abrir(void);
 void home_sair_modal_fechar(void);
 int  home_sair_modal_aberto(void);
 int  home_sair_modal_foco(void);
+void home_sair_modal_desenhar(Uint32 agora);

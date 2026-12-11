@@ -14,6 +14,14 @@
 #include "plrui.h"
 #include "teclado.h"
 #include "tex_cache.h"
+#include "farolgostoui.h"
+#include "farol.h"
+#include "farolsinal.h"
+#include "farolficha.h"
+#include "farolgosto.h"
+#include "modal21_topo.h"
+#include "ponteiro.h"
+#include "sync.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -27,6 +35,10 @@ static Uint32 gAgora = 1000u;
 
 static Uint32 tick(Uint32 dtMs) {
   gAgora += dtMs;
+  return gAgora;
+}
+
+static Uint32 p01RelogioMs(void) {
   return gAgora;
 }
 
@@ -89,7 +101,17 @@ static void desenharIlhaPadrao(GLuint t0, GLuint t1, GLuint t2) {
   ilha_desenhar(gAgora);
 }
 
+static void seedPerfisRender(void) {
+  const char *nomes[2] = { "Ana", "Henrique" };
+  int pins[2] = { 1, 0 };
+  setenv("NUVIO_AJ_QUADROS", "1", 1);
+  perfis_teste_definir(nomes, pins, 2, 1);
+  perfilsel_lote4_teste_rede(SYNC_PRONTO, 0);
+}
+
 static void testarPinF01F02(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const char *dir) {
+  seedPerfisRender();
+  perfilsel_iniciar();
   valor[AJ_IDIOMA] = IDIOMA_PT + 1;
   valor[AJ_TEMA] = 0;
   valor[AJ_ANIM] = 0;
@@ -99,6 +121,16 @@ static void testarPinF01F02(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, co
     char nome[64];
 
     /* F01: PIN normal com foco na tecla 5 */
+    if (vidro == 0) {
+      for (int w = 0; w < 16; w++) {
+        tick(20);
+        quadroIni();
+        desenhaFundoRico(t0, t1, t2, 0.9f);
+        perfilsel_teste_f01_f02("Ana", 2, 0, 0, 4);
+        perfilsel_desenhar(gAgora);
+        SDL_Delay(15);
+      }
+    }
     for (int f = 0; f < 4; f++) {
       tick(20);
       quadroIni();
@@ -140,6 +172,7 @@ static void testarPinF01F02(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, co
     SDL_GL_SwapWindow(win);
   }
   perfilsel_iniciar();
+  seedPerfisRender();
   printf("F01 + F02 render OK\n");
 }
 
@@ -230,10 +263,10 @@ static void testarAtualizacaoF03(SDL_Window *win, GLuint t0, GLuint t1, GLuint t
     "• A Home abre mais rápido\n"
     "• Legendas mantêm o tamanho após avançar\n";
   struct { const char *id; int est; float pct; const char *passo; int enc; int expFoco; } cs[5] = {
-    { "u1", 0, -1.0f, "", 0, 1 },
+    { "u1", 0, -1.0f, "", 0, 0 },
     { "u2", 2, 42.0f, "Downloading", 0, -1 },
     { "u3", 2, 78.0f, "Verificando", 0, -1 },
-    { "u4", 3, 100.0f, "", 1, 1 },
+    { "u4", 3, 100.0f, "", 1, 0 },
     { "u5", 4, 0.0f, "Verificando", 0, 0 },
   };
   valor[AJ_IDIOMA] = IDIOMA_PT + 1;
@@ -303,6 +336,7 @@ static void testarG01eB3(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const
       quadroIni();
       home_atualizar(0.025f, gAgora);
       home_desenhar(gAgora);
+      home_sair_modal_desenhar(gAgora);
     }
     int whiteBtn = 0;
     for (int y = 550; y <= 630; y += 2) {
@@ -334,6 +368,7 @@ static void testarG01eB3(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const
     quadroIni();
     home_atualizar(0.025f, gAgora);
     home_desenhar(gAgora);
+    home_sair_modal_desenhar(gAgora);
   }
   salvarPng(dir, "c2_b3_depois_en");
   SDL_GL_SwapWindow(win);
@@ -367,6 +402,15 @@ static void rodarIlhaCaso(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2,
     }
     assert(ilha_modal_aberto() == 1);
     assert(ilha_modal_teste_foco() == espFoco);
+    if (vidro == 1) {
+      /* P1-5: Sólido 100% opaco nao vaza a fenda vertical escura em x=1250..1280 vs t1 em x=1230 */
+      unsigned char seam[3], adj[3];
+      px(1265, 540, seam);
+      px(1230, 540, adj);
+      assert(abs((int)seam[0] - (int)adj[0]) <= 2 &&
+             abs((int)seam[1] - (int)adj[1]) <= 2 &&
+             abs((int)seam[2] - (int)adj[2]) <= 2);
+    }
     snprintf(nome, sizeof nome, "%s_%s", prefix, suf);
     salvarPng(dir, nome);
     SDL_GL_SwapWindow(win);
@@ -387,7 +431,7 @@ static void testarIlhaG09I04I07(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2
   snprintf(m.kicker, sizeof m.kicker, "%s", "Aviso");
   snprintf(m.titulo, sizeof m.titulo, "%s", "O app fechou sozinho da última vez");
   snprintf(m.texto, sizeof m.texto, "%s", "Você pode enviar o último registro para ajudar a corrigir o problema.");
-  m.nBotoes = 2; m.focoInicial = 0;
+  m.cabecalho = 1; m.nBotoes = 2; m.focoInicial = 0;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", "Agora não");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", "Enviar registro");
   memset(&ex, 0, sizeof ex);
@@ -399,10 +443,10 @@ static void testarIlhaG09I04I07(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2
   snprintf(m.kicker, sizeof m.kicker, "%s", "Enquete");
   snprintf(m.titulo, sizeof m.titulo, "%s", "Como está a fluidez da Home?");
   snprintf(m.texto, sizeof m.texto, "%s", "Leva poucos segundos.");
-  m.nBotoes = 3; m.focoInicial = 1;
+  m.cabecalho = 1; m.nBotoes = 3; m.focoInicial = 1;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", "Responder");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", "Agora não");
-  snprintf(m.botao[2], sizeof m.botao[2], "%s", "Não receber mais");
+  snprintf(m.botao[2], sizeof m.botao[2], "%s", "Não receber mais enquetes");
   memset(&ex, 0, sizeof ex);
   ex.chave = "enquete:v1"; ex.tipo = ILHA_ACENTO; ex.texto = m.kicker; ex.ms = 10000u; ex.abrir = 1;
   rodarIlhaCaso(win, t0, t1, t2, &ex, &m, 1, "i04_enquete", dir);
@@ -506,10 +550,12 @@ static void testarB14DiarySync(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2,
 
   const float bx0 = (NV_TELA_W - MODAL21_PERGUNTA_W) * 0.5f + 32.0f;
   const float by = (NV_TELA_H - 292.0f) * 0.5f + 292.0f - 32.0f - MODAL21_BOTAO_H;
-  const float bw0 = modal21_botao_largura(i18n("Sincronizar agora"), NULL);
-  const float bw1 = modal21_botao_largura(i18n("Fechar"), NULL);
-  int xSync = (int)(bx0 + bw0 * 0.5f);
-  int xClose = (int)(bx0 + bw0 + MODAL21_BOTAO_GAP + bw1 * 0.5f);
+  float natW[2] = { modal21_botao_largura(i18n("Sincronizar agora"), NULL),
+                    modal21_botao_largura(i18n("Fechar"), NULL) };
+  float outW[2] = { natW[0], natW[1] };
+  modal21_botoes_dividir(MODAL21_PERGUNTA_W - 64.0f, 2, natW, outW);
+  int xSync = (int)(bx0 + outW[0] * 0.5f);
+  int xClose = (int)(bx0 + outW[0] + MODAL21_BOTAO_GAP + outW[1] * 0.5f);
   int yBtn = (int)(by + 12.0f);
 
   unsigned char syncBg[3], closeBg[3];
@@ -531,6 +577,7 @@ int main(void) {
   assert(mkdtemp(dir));
   setenv("NUVIO_DADOS", dir, 1);
   dados_iniciar(dir);
+  farolsinal_pasta(dir);
 
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
@@ -562,6 +609,7 @@ int main(void) {
   ajustes_iniciar();
   valor[AJ_VIDRO_FOSCO] = 1;
   valor[AJ_VIDRO_QUALIDADE] = 2;
+  seedPerfisRender();
   home_iniciar("deploy/app/art");
 
   GLuint t0 = 0, t1 = 0, t2 = 0;
@@ -581,6 +629,143 @@ int main(void) {
   testarIlhaG09I04I07(win, t0, t1, t2, outDir);
   testarB7KeyPin(win, t0, t1, t2, outDir);
   testarB14DiarySync(win, t0, t1, t2, outDir);
+
+  /* G02 + G12 + P0-1 (ponteiro hover nao zera gosto; clique/OK zera; camada isolada) */
+  {
+    valor[AJ_IDIOMA] = IDIOMA_PT + 1;
+    valor[AJ_TEMA] = 0;
+    valor[AJ_ANIM] = 0;
+    GfxRect errBox = modal21_p5_destino_pergunta(244.0f);
+    for (int vidro = 0; vidro <= 1; vidro++) {
+      valor[AJ_VIDRO] = vidro;
+      quadroIni();
+      desenhaFundoRico(t0, t1, t2, 0.9f);
+      modal21_desenhar_fundo((GfxRect){ 0.0f, 0.0f, W, H }, errBox, (float)NV_R_ISLAND_MODAL, 1.0f);
+      modal21_desenhar_erro(errBox, "Não foi possível carregar", "Mensagem longa para validar a quebra de linha.", 0, 1.0f);
+      unsigned char c[3];
+      px((int)(errBox.x + errBox.w * 0.5f), (int)(errBox.y + 12.0f), c);
+      assert(c[0] + c[1] + c[2] > 0);
+      SDL_GL_SwapWindow(win);
+
+      farolgostoui_abrir_zerar();
+      for (int f = 0; f < 30; f++) {
+        tick(25);
+        quadroIni();
+        desenhaFundoRico(t0, t1, t2, 0.9f);
+        farolgostoui_atualizar(0.025f, gAgora);
+        farolgostoui_desenhar(gAgora);
+      }
+      SDL_GL_SwapWindow(win);
+      farolgostoui_fechar();
+    }
+
+    farolsinal_iniciar();
+    farol_recomendar_definir(1, NULL);
+    CatItem ciGosto;
+    memset(&ciGosto, 0, sizeof ciGosto);
+    snprintf(ciGosto.imdb, sizeof ciGosto.imdb, "tt0000101");
+    snprintf(ciGosto.titulo, sizeof ciGosto.titulo, "Filme Um");
+    snprintf(ciGosto.tipo, sizeof ciGosto.tipo, "movie");
+    snprintf(ciGosto.genero, sizeof ciGosto.genero, "Drama");
+    ciGosto.tmdb = 70001;
+    FarolFicha fichaGosto;
+    assert(farolficha_ler_item(&ciGosto, &fichaGosto));
+    farolsinal_ficha_ok(farolficha_chave(&fichaGosto), &fichaGosto);
+    farolsinal_mais_assim(&ciGosto);
+    for (int w = 0; w < 200 && farolsinal_teste_trabalho(); w++) SDL_Delay(5);
+
+    char tops[4][64];
+    int nTopAntes = farol_gosto_top(FG_DIM_GENERO, tops, 4);
+    assert(nTopAntes > 0);
+
+    ponteiro_iniciar();
+    ponteiro_teste_relogio(p01RelogioMs);
+    ponteiro_teste_janela(W, H);
+    ponteiro_teste_toque(0);
+    {
+      SDL_Event acorda = {0};
+      acorda.type = SDL_MOUSEMOTION;
+      acorda.motion.x = W / 2;
+      acorda.motion.y = H / 2;
+      ponteiro_evento(&acorda, farolgostoui_evento);
+    }
+    assert(ponteiro_ativo());
+    farolgostoui_abrir_zerar();
+    assert(farolgostoui_aberto() && farolgostoui_modo() == 2 && farolgostoui_foco() == 1);
+    for (int f = 0; f < 30; f++) {
+      tick(25);
+      quadroIni();
+      desenhaFundoRico(t0, t1, t2, 0.9f);
+      ponteiro_alvo(10.0f, 10.0f, 80.0f, 80.0f, NULL, NULL, 99, 0);
+      farolgostoui_atualizar(0.025f, gAgora);
+      farolgostoui_desenhar(gAgora);
+      ponteiro_desenhar();
+    }
+    const PonteiroAlvo *alvos = NULL;
+    int nAlvos = ponteiro_teste_lista(&alvos);
+    int a0 = -1, a1 = -1, vazouFundo = 0;
+    for (int i = 0; i < nAlvos; i++) {
+      if (alvos[i].a == 99) vazouFundo = 1;
+      if (alvos[i].focar && alvos[i].a == 0) a0 = i;
+      if (alvos[i].focar && alvos[i].a == 1) a1 = i;
+    }
+    assert(!vazouFundo);
+    assert(a0 >= 0 && a1 >= 0);
+
+    SDL_Event mv0 = {0}, mv1 = {0}, dn = {0}, up = {0};
+    mv0.type = SDL_MOUSEMOTION;
+    mv0.motion.x = (Sint32)(alvos[a0].x + alvos[a0].w * 0.5f);
+    mv0.motion.y = (Sint32)(alvos[a0].y + alvos[a0].h * 0.5f);
+    ponteiro_evento(&mv0, farolgostoui_evento);
+    assert(farolgostoui_foco() == 0);
+    assert(farolgostoui_aberto() == 1);
+    assert(farol_gosto_top(FG_DIM_GENERO, tops, 4) == nTopAntes);
+
+    mv1.type = SDL_MOUSEMOTION;
+    mv1.motion.x = (Sint32)(alvos[a1].x + alvos[a1].w * 0.5f);
+    mv1.motion.y = (Sint32)(alvos[a1].y + alvos[a1].h * 0.5f);
+    ponteiro_evento(&mv1, farolgostoui_evento);
+    assert(farolgostoui_foco() == 1);
+    assert(farolgostoui_aberto() == 1);
+    assert(farol_gosto_top(FG_DIM_GENERO, tops, 4) == nTopAntes);
+
+    ponteiro_evento(&mv0, farolgostoui_evento);
+    dn.type = SDL_MOUSEBUTTONDOWN; dn.button.button = SDL_BUTTON_LEFT; dn.button.x = mv0.motion.x; dn.button.y = mv0.motion.y;
+    up.type = SDL_MOUSEBUTTONUP; up.button.button = SDL_BUTTON_LEFT; up.button.x = mv0.motion.x; up.button.y = mv0.motion.y;
+    ponteiro_evento(&dn, farolgostoui_evento);
+    ponteiro_evento(&up, farolgostoui_evento);
+    for (int w = 0; w < 200 && farolsinal_teste_trabalho(); w++) SDL_Delay(5);
+    assert(farolgostoui_modo() == 0);
+    for (int f = 0; f < 30 && farolgostoui_aberto(); f++) {
+      tick(25);
+      farolgostoui_atualizar(0.025f, gAgora);
+    }
+    assert(!farolgostoui_aberto());
+    assert(farol_gosto_top(FG_DIM_GENERO, tops, 4) == 0);
+
+    snprintf(ciGosto.imdb, sizeof ciGosto.imdb, "tt0000102");
+    farolsinal_mais_assim(&ciGosto);
+    for (int w = 0; w < 200 && farolsinal_teste_trabalho(); w++) SDL_Delay(5);
+    assert(farol_gosto_top(FG_DIM_GENERO, tops, 4) > 0);
+    farolgostoui_abrir_zerar();
+    assert(farolgostoui_aberto() && farolgostoui_foco() == 1);
+    SDL_Event kLeft = mkKey(SDL_KEYDOWN, SDLK_LEFT);
+    SDL_Event kOk = mkKey(SDL_KEYDOWN, SDLK_RETURN);
+    farolgostoui_evento(&kLeft);
+    assert(farolgostoui_foco() == 0);
+    farolgostoui_evento(&kOk);
+    for (int w = 0; w < 200 && farolsinal_teste_trabalho(); w++) SDL_Delay(5);
+    assert(farolgostoui_modo() == 0);
+    for (int f = 0; f < 30 && farolgostoui_aberto(); f++) {
+      tick(25);
+      farolgostoui_atualizar(0.025f, gAgora);
+    }
+    assert(!farolgostoui_aberto());
+    assert(farol_gosto_top(FG_DIM_GENERO, tops, 4) == 0);
+
+    ponteiro_teste_relogio(NULL);
+    printf("G02 + G12 + P0-1 render OK\n");
+  }
 
   printf("f09_c2_render: tudo ok\n");
   return 0;

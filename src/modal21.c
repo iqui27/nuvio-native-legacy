@@ -45,11 +45,14 @@ float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
   }
 
   TxtEstilo est = ativoFoco ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
+  int temIc = icone && icone[0];
+  float padIc = temIc ? MODAL21_BOTAO_ICONE + MODAL21_BOTAO_ICONE_GAP : 0.0f;
+  float maxTxtW = r.w - 24.0f - padIc;
+  if (maxTxtW < 16.0f) maxTxtW = 16.0f;
   TxtLinha l = (rotulo && rotulo[0])
-    ? txt_linha(est, rotulo, GFX_TOK_BYTES(corTxt), 255)
+    ? txt_linha_corta(est, rotulo, GFX_TOK_BYTES(corTxt), 255, maxTxtW)
     : (TxtLinha){ 0 };
   float conteudoW = (float)l.w;
-  int temIc = icone && icone[0];
   if (temIc) conteudoW += MODAL21_BOTAO_ICONE + (l.w > 0 ? MODAL21_BOTAO_ICONE_GAP : 0.0f);
   float cx = r.x + (r.w - conteudoW) * 0.5f;
   if (temIc) {
@@ -466,30 +469,31 @@ int modal21_p5_capsula_oculta(const Modal21P5 *m) {
   return m && m->origemOculta && m->estado != M21_FECHADO;
 }
 
-void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a) {
-  if (!m || m->estado == M21_FECHADO || a <= 0.002f) return;
+static void desenharSuperficieModal(GfxRect tela, GfxRect r, float raioPx,
+                                    float a, float veuMul, float formaMul,
+                                    int formaTela, int comSombra, int papel) {
+  if (a <= 0.002f) return;
+  if (tela.w <= 0.0f) tela.w = NV_TELA_W;
+  if (tela.h <= 0.0f) tela.h = NV_TELA_H;
   int modoVidro = ajustes_vidro();
   int usarBlur = modoVidro && !gfx_efeitos_leves() && !gfx_efeitos_minimos();
   GLuint blur = usarBlur ? gfx_modal_blur_obter() : 0;
 
   unsigned veuTok = modoVidro
-    ? (m->forma == MODAL21_FORMA_TELA ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_PERGUNTA_VIDRO)
+    ? (formaTela ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_PERGUNTA_VIDRO)
     : NV_C_VEU_TELA_SOLIDO;
-  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f,
-          GFX_TOK_RGB(veuTok), GFX_TOK_A(veuTok) * m->veuA * a);
+  gfx_cor(tela, 0.0f, GFX_TOK_RGB(veuTok), GFX_TOK_A(veuTok) * veuMul * a);
   if (modoVidro) gfx_vidro_cobrir();
 
-  GfxRect r = m->curRect;
-  if (r.w <= 0.0f || r.h <= 0.0f || m->formaA <= 0.002f) return;
-  float fa = m->formaA * a;
-  float raio = m->curRaio > 0.0f ? m->curRaio / r.h : 0.0f;
+  float fa = formaMul * a;
+  if (r.w <= 0.0f || r.h <= 0.0f || fa <= 0.002f) return;
+  float raio = raioPx > 0.0f ? raioPx / r.h : 0.0f;
   if (raio > 0.5f) raio = 0.5f;
 
-  if (m->forma != MODAL21_FORMA_TELA)
+  if (comSombra)
     gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f },
-                   1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.38f * fa, r, m->curRaio, fa);
+                   1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.38f * fa, r, raioPx, fa);
 
-  int papel = (m->forma == MODAL21_FORMA_TELA || m->p >= 0.5f) ? GFX_MAT_MODAL : GFX_MAT_ILHA;
   if (usarBlur) {
     GLuint ant = gfx_vidro_fonte_fixa(blur);
     gfx_material_tv(r, raio, papel, fa);
@@ -502,6 +506,19 @@ void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a) {
   } else {
     gfx_material_tv(r, raio, papel, fa);
   }
+}
+
+void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a) {
+  if (!m || m->estado == M21_FECHADO || a <= 0.002f) return;
+  int formaTela = (m->forma == MODAL21_FORMA_TELA);
+  int papel = (formaTela || m->p >= 0.5f) ? GFX_MAT_MODAL : GFX_MAT_ILHA;
+  desenharSuperficieModal((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H },
+                          m->curRect, m->curRaio, a, m->veuA, m->formaA,
+                          formaTela, !formaTela, papel);
+}
+
+void modal21_desenhar_fundo(GfxRect tela, GfxRect box, float raioPx, float a) {
+  desenharSuperficieModal(tela, box, raioPx, a, 1.0f, 1.0f, 0, 1, GFX_MAT_MODAL);
 }
 
 GfxRecorteAnt modal21_p5_recorte_iniciar(const Modal21P5 *m) {
@@ -557,20 +574,23 @@ void modal21_desenhar_erro_rotulos(GfxRect box, const char *titulo, const char *
                                    const char *hora, const char *inicial, unsigned corBadge,
                                    const char *rot0, const char *rot1, int foco, float a) {
   if (a <= 0.002f) return;
-  float padX = 32.0f;
-  float y = modal21_cabecalho(box, padX, box.y + 32.0f, titulo, hora, inicial, corBadge, a);
+  float padX = 32.0f, padY = 32.0f;
+  float areaW = box.w - 2.0f * padX;
+  float y = modal21_cabecalho(box, padX, box.y + padY, titulo, hora, inicial, corBadge, a);
   if (mensagem && mensagem[0]) {
-    TxtLinha ml = txt_linha(TXT_PAPEL_BODY_L, mensagem, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    txt_desenhar_alpha(ml, box.x + padX, y + 6.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+    txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, mensagem, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                          box.x + padX, y, areaW, 28.0f,
+                          a * GFX_TOK_A(NV_C_GLASS_FG_88), 3);
   }
   const char *r0 = (rot0 && rot0[0]) ? rot0 : "Tentar de novo";
   const char *r1 = (rot1 && rot1[0]) ? rot1 : "Fechar";
-  float w0 = modal21_botao_largura(r0, NULL);
-  float w1 = modal21_botao_largura(r1, NULL);
-  float by = box.y + box.h - 32.0f - MODAL21_BOTAO_H;
+  float natW[2] = { modal21_botao_largura(r0, NULL), modal21_botao_largura(r1, NULL) };
+  float outW[2] = { natW[0], natW[1] };
+  modal21_botoes_dividir(areaW, 2, natW, outW);
+  float by = box.y + box.h - padY - MODAL21_BOTAO_H;
   float bx = box.x + padX;
-  modal21_botao((GfxRect){ bx, by, w0, MODAL21_BOTAO_H }, r0, NULL, foco == 0, MODAL21_BTN_NORMAL, a);
-  modal21_botao((GfxRect){ bx + w0 + MODAL21_BOTAO_GAP, by, w1, MODAL21_BOTAO_H }, r1, NULL, foco == 1, MODAL21_BTN_NORMAL, a);
+  modal21_botao((GfxRect){ bx, by, outW[0], MODAL21_BOTAO_H }, r0, NULL, foco == 0, MODAL21_BTN_NORMAL, a);
+  modal21_botao((GfxRect){ bx + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H }, r1, NULL, foco == 1, MODAL21_BTN_NORMAL, a);
 }
 
 float modal21_pulso(Uint32 agora, int reduzida) {

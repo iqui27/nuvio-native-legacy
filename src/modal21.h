@@ -98,6 +98,64 @@ float modal21_botao_largura(const char *rotulo, const char *icone);
 float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
                     int focado, int estilo, float a);
 
+// Split up to N button widths inside `areaW`. Uses equal columns when all natural
+// widths fit inside `avail / n`, distributes slack when `sum <= avail`, and shrinks
+// only overflowing columns while keeping narrower ones intact.
+static inline void modal21_botoes_dividir(float areaW, int n, const float *natW, float *outW) {
+  if (n <= 0 || !outW) return;
+  float gap = MODAL21_BOTAO_GAP;
+  float avail = areaW - gap * (float)(n - 1);
+  if (avail < (float)n) avail = (float)n;
+  float eq = avail / (float)n;
+  float sum = 0.0f;
+  int cabeIgual = 1;
+  for (int i = 0; i < n; i++) {
+    float nw = (natW && natW[i] > 0.0f) ? natW[i] : 0.0f;
+    sum += nw;
+    if (nw > eq) cabeIgual = 0;
+  }
+  if (cabeIgual) {
+    for (int i = 0; i < n; i++) outW[i] = eq;
+    return;
+  }
+  if (sum <= avail) {
+    float slack = (avail - sum) / (float)n;
+    for (int i = 0; i < n; i++) {
+      float nw = (natW && natW[i] > 0.0f) ? natW[i] : 0.0f;
+      outW[i] = nw + slack;
+    }
+    return;
+  }
+  float fixedSum = 0.0f, overSum = 0.0f;
+  for (int i = 0; i < n; i++) {
+    float nw = (natW && natW[i] > 0.0f) ? natW[i] : 0.0f;
+    if (nw <= eq) fixedSum += nw;
+    else overSum += nw;
+  }
+  float rem = avail - fixedSum;
+  if (rem < 0.0f) rem = 0.0f;
+  for (int i = 0; i < n; i++) {
+    float nw = (natW && natW[i] > 0.0f) ? natW[i] : 0.0f;
+    if (nw <= eq) outW[i] = nw;
+    else outW[i] = overSum > 0.0f ? nw * (rem / overSum) : eq;
+  }
+}
+
+static inline void modal21_botoes_caber(float areaW, int n, const float *natW, float *outW) {
+  if (n <= 0 || !outW) return;
+  float avail = areaW - MODAL21_BOTAO_GAP * (float)(n - 1);
+  float sum = 0.0f;
+  for (int i = 0; i < n; i++) {
+    float nw = (natW && natW[i] > 0.0f) ? natW[i] : 0.0f;
+    sum += nw;
+  }
+  if (sum <= avail) {
+    for (int i = 0; i < n; i++) outW[i] = (natW && natW[i] > 0.0f) ? natW[i] : 0.0f;
+    return;
+  }
+  modal21_botoes_dividir(areaW, n, natW, outW);
+}
+
 // P6: two-step confirmation button (safe initial focus, 3 s hairline, repeat-proof).
 void  modal21_p6_resetar(Modal21P6 *p);
 int   modal21_p6_foco(Modal21P6 *p, int focado);
@@ -127,6 +185,8 @@ int  modal21_p5_evento(Modal21P5 *m, const SDL_Event *e, int *acaoAtivar, int *a
 void modal21_p5_relogio_inset(const Modal21P5 *m, float *dx, float *dy);
 int  modal21_p5_capsula_oculta(const Modal21P5 *m);
 void modal21_p5_desenhar_fundo(const Modal21P5 *m, float a);
+// Static modal backdrop (#1032 blur in Glass, 100% opaque GFX_MAT_MODAL in Solid).
+void modal21_desenhar_fundo(GfxRect tela, GfxRect box, float raioPx, float a);
 GfxRecorteAnt modal21_p5_recorte_iniciar(const Modal21P5 *m);
 void          modal21_p5_recorte_encerrar(GfxRecorteAnt ant);
 

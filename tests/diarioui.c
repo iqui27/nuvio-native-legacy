@@ -186,6 +186,9 @@ int ajustes_foco_acento(void) { return 0; }
 int ajustes_relogio_12h(void) { return 0; }
 unsigned ajustes_tinta_sobre_acento(void) { return NV_C_OSK_FOCUS_INK >> 8; }
 const ContaPerfil *perfis_item_ativo(void) { return NULL; }
+void modal21_desenhar_fundo(GfxRect tela, GfxRect box, float raioPx, float a) {
+  (void)tela; (void)box; (void)raioPx; (void)a;
+}
 float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
                         const char *hora, const char *inicial, unsigned corBadge, float a) {
   (void)box; (void)padX; (void)titulo; (void)hora; (void)inicial; (void)corBadge; (void)a;
@@ -842,6 +845,7 @@ static void testeFolhaAcoesESyncESinais(void) {
   tecla(SDLK_RIGHT); // de CAB_MES_ANT pula CAB_MES_PROX -> CAB_COFRE
   tecla(SDLK_RETURN);
   assert(diarioui_teste_folha() == 3);
+  assert(diarioui_cobre_ilha() == 1);
   desenharQuadro();
   tecla(SDLK_RETURN); // Sincronizar agora
   assert(gSyncChamadas == 1);
@@ -849,6 +853,7 @@ static void testeFolhaAcoesESyncESinais(void) {
   assert(diarioui_pediu_sync() == 0);
   tecla(SDLK_ESCAPE);
   assert(diarioui_teste_folha() == 0);
+  assert(diarioui_cobre_ilha() == 0);
 
   // B14: cofre indisponivel abre FOLHA_SYNC com foco em Fechar (1) e bloqueia "Sincronizar agora" (0).
   gNuvemSt.disponivel = 0;

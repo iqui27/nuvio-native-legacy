@@ -1142,6 +1142,10 @@ void diarioui_fechar(void) {
 
 int diarioui_aberto(void) { return S.aberto; }
 
+int diarioui_cobre_ilha(void) {
+  return (S.aberto || S.entrada > 0.002f) && S.folha == FOLHA_SYNC;
+}
+
 int diarioui_quer_sair(void) { int v = S.querSair; S.querSair = 0; return v; }
 int diarioui_pediu_relogio(void) { int v = S.pediuRelogio; S.pediuRelogio = 0; return v; }
 
@@ -1883,8 +1887,11 @@ static void desenharFolhaSync(float a, int ptr) {
   else if (simkl_aguardando()) snprintf(stSimkl, sizeof stSimkl, "%s", i18n("Sincronizando…"));
   else snprintf(stSimkl, sizeof stSimkl, "%s", i18n("Desconectado"));
 
-  if (ajustes_vidro()) t21_ilha_folha(r, (float)NV_R_ISLAND_MODAL, a);
-  else gfx_material_tv(r, (float)NV_R_ISLAND_MODAL / r.h, GFX_MAT_MODAL, a);
+  if (ptr) {
+    ponteiro_camada();
+    ponteiro_alvo(0.0f, 0.0f, NV_TELA_W, NV_TELA_H, NULL, ptrFecharFolha, 0, 0);
+  }
+  modal21_desenhar_fundo((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, r, (float)NV_R_ISLAND_MODAL, a);
   if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, NULL, 0, 0);
 
   float y = modal21_cabecalho_relogio(r, 32.0f, r.y + 32.0f, i18n("Sincronização do Diário"), a);
@@ -1915,17 +1922,19 @@ static void desenharFolhaSync(float a, int ptr) {
     const char *rSync = i18n("Sincronizar agora");
     const char *rFechar = i18n("Fechar");
     float by = r.y + r.h - 32.0f - MODAL21_BOTAO_H;
-    float bw0 = modal21_botao_largura(rSync, disp ? "aj_rotate-ccw-clock" : NULL);
-    float bw1 = modal21_botao_largura(rFechar, NULL);
-    modal21_botao((GfxRect){ px, by, bw0, MODAL21_BOTAO_H }, rSync,
+    float natW[2] = { modal21_botao_largura(rSync, disp ? "aj_rotate-ccw-clock" : NULL),
+                      modal21_botao_largura(rFechar, NULL) };
+    float outW[2] = { natW[0], natW[1] };
+    modal21_botoes_dividir(pw, 2, natW, outW);
+    modal21_botao((GfxRect){ px, by, outW[0], MODAL21_BOTAO_H }, rSync,
                   disp ? "aj_rotate-ccw-clock" : NULL,
                   disp && S.syncFoco == 0,
                   disp ? MODAL21_BTN_NORMAL : MODAL21_BTN_DESABILITADO, a);
-    modal21_botao((GfxRect){ px + bw0 + MODAL21_BOTAO_GAP, by, bw1, MODAL21_BOTAO_H }, rFechar,
+    modal21_botao((GfxRect){ px + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H }, rFechar,
                   NULL, S.syncFoco == 1, MODAL21_BTN_NORMAL, a);
     if (ptr) {
-      if (disp) ponteiro_alvo(px, by, bw0, MODAL21_BOTAO_H, ptrSyncFocar, ptrSyncAtivar, 0, 0);
-      ponteiro_alvo(px + bw0 + MODAL21_BOTAO_GAP, by, bw1, MODAL21_BOTAO_H, ptrSyncFocar, ptrSyncAtivar, 1, 0);
+      if (disp) ponteiro_alvo(px, by, outW[0], MODAL21_BOTAO_H, ptrSyncFocar, ptrSyncAtivar, 0, 0);
+      ponteiro_alvo(px + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H, ptrSyncFocar, ptrSyncAtivar, 1, 0);
     }
   }
 }
@@ -1934,6 +1943,10 @@ static void desenharFolha(float a) {
   float fa = anim_suave(S.folhaAnim) * a;
   int ptr = S.aberto && S.folha != FOLHA_NADA && S.folhaAnim > 0.5f;
   if (fa <= 0.002f || S.folha == FOLHA_NADA) return;
+  if (S.folha == FOLHA_SYNC) {
+    desenharFolhaSync(fa, ptr);
+    return;
+  }
   if (ajustes_vidro()) {
     gfx_vidro_camada = 1;
     gfx_vidro((GfxRect){ -8, -8, NV_TELA_W + 16, NV_TELA_H + 16 }, 0.0f,
@@ -1950,7 +1963,6 @@ static void desenharFolha(float a) {
   }
   if (S.folha == FOLHA_NOTA) desenharFolhaNota(fa, ptr);
   else if (S.folha == FOLHA_ACOES) desenharFolhaAcoes(fa, ptr);
-  else if (S.folha == FOLHA_SYNC) desenharFolhaSync(fa, ptr);
 }
 
 void diarioui_desenhar(Uint32 agora) {

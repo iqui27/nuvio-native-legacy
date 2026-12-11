@@ -2784,17 +2784,10 @@ static void desenhaConfirmar(const CatItem *ci, float a) {
   float x = (NV_TELA_W - pw) * 0.5f;
   float y = (NV_TELA_H - alt) * 0.5f;
   GfxRect box = { x, y, pw, alt };
-  unsigned vtok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
-  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(vtok), GFX_TOK_A(vtok) * a);
+  modal21_desenhar_fundo((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, box, (float)NV_R_ISLAND_MODAL, a);
   if (aberto && a > 0.5f && ponteiro_ativo()) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroCtxFora, 0, 0);
     ponteiro_alvo(box.x, box.y, box.w, box.h, NULL, NULL, 0, 0);
-  }
-  if (ajustes_vidro()) ilhaCtx(box, (float)NV_R_ISLAND_MODAL, a);
-  else {
-    gfx_sombra_sob((GfxRect){ box.x - 16.0f, box.y - 4.0f, box.w + 32.0f, box.h + 30.0f },
-                   1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.38f * a, box, (float)NV_R_ISLAND_MODAL, a);
-    gfx_material_tv(box, (float)NV_R_ISLAND_MODAL / box.h, GFX_MAT_MODAL, a);
   }
   y = modal21_cabecalho_relogio(box, pad, box.y + pad, i18n((kicker && kicker[0]) ? kicker : "Confirmar"), a);
   txt_bloco_corta_bruto(TXT_PAPEL_BODY_L_STRONG, pergunta, GFX_TOK_BYTES(NV_C_GLASS_FG),
@@ -2804,13 +2797,15 @@ static void desenhaConfirmar(const CatItem *ci, float a) {
                         box.x + pad, y, tw, 30.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66), 4);
   {
     const char *r0 = i18n(botao), *r1 = i18n("Cancelar");
-    float w0 = modal21_botao_largura(r0, NULL), w1 = modal21_botao_largura(r1, NULL);
+    float natW[2] = { modal21_botao_largura(r0, NULL), modal21_botao_largura(r1, NULL) };
+    float outW[2] = { natW[0], natW[1] };
+    modal21_botoes_dividir(tw, 2, natW, outW);
     float by = box.y + box.h - pad - MODAL21_BOTAO_H, bx = box.x + pad;
-    modal21_botao((GfxRect){ bx, by, w0, MODAL21_BOTAO_H }, r0, NULL, confFoco == 0, MODAL21_BTN_PERIGO, a);
-    modal21_botao((GfxRect){ bx + w0 + MODAL21_BOTAO_GAP, by, w1, MODAL21_BOTAO_H }, r1, NULL, confFoco == 1, MODAL21_BTN_NORMAL, a);
+    modal21_botao((GfxRect){ bx, by, outW[0], MODAL21_BOTAO_H }, r0, NULL, confFoco == 0, MODAL21_BTN_PERIGO, a);
+    modal21_botao((GfxRect){ bx + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H }, r1, NULL, confFoco == 1, MODAL21_BTN_NORMAL, a);
     if (aberto && a > 0.5f && ponteiro_ativo()) {
-      ponteiro_alvo(bx, by, w0, MODAL21_BOTAO_H, ponteiroConfFoco, ponteiroConfOk, 0, 0);
-      ponteiro_alvo(bx + w0 + MODAL21_BOTAO_GAP, by, w1, MODAL21_BOTAO_H, ponteiroConfFoco, ponteiroConfOk, 1, 0);
+      ponteiro_alvo(bx, by, outW[0], MODAL21_BOTAO_H, ponteiroConfFoco, ponteiroConfOk, 0, 0);
+      ponteiro_alvo(bx + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H, ponteiroConfFoco, ponteiroConfOk, 1, 0);
     }
   }
 }

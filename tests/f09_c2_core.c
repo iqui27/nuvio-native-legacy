@@ -92,6 +92,7 @@ static void testarB14(void) {
   diarioui_evento(&up);
   diarioui_evento(&right);
   diarioui_evento(&ok);
+  assert(diarioui_cobre_ilha() == 1);
 
   assert(diarioui_teste_sync_foco() == 1); /* Fechar */
   diarioui_evento(&left);
@@ -100,6 +101,7 @@ static void testarB14(void) {
   assert(diarioui_teste_sync_foco() == 1);
   diarioui_evento(&ok);
   assert(diarioui_pediu_sync() == 0);
+  assert(diarioui_cobre_ilha() == 0);
   diarioui_fechar();
   printf("B14 core OK\n");
 }
@@ -110,21 +112,37 @@ static void testarF03TabelaE(void) {
     "• A Home abre mais rápido\n"
     "• Legendas mantêm o tamanho após avançar\n";
 
-  /* U1: AT_PARADO com podeInst = 1 -> foco = 1 (Depois) */
+  /* P1-3: extrairChangelogItens filtra cabecalhos de secao \x01 */
+  {
+    static const char *notasSecao =
+      "\x01Novidades\n"
+      "• A reprodução não trava mais em TVs LG\n"
+      "\x01Correções\n"
+      "• A Home abre mais rápido\n"
+      "• Legendas mantêm o tamanho após avançar\n";
+    atualizacao_teste_f03(0, -1.0f, "", "2.1.4", notasSecao, 0, 1);
+    char itens[3][140];
+    int nIt = atualizacao_teste_changelog(itens, 3);
+    assert(nIt == 3);
+    for (int i = 0; i < nIt; i++) assert((unsigned char)itens[i][0] != 0x01u);
+    assert(strcmp(itens[0], "A reprodução não trava mais em TVs LG") == 0);
+  }
+
+  /* U1: AT_PARADO com podeInst = 1 -> foco = 0 (Depois) */
   atualizacao_teste_f03(0, -1.0f, "", "2.1.4", notas, 0, 1);
   assert(atualizacao_aberta() == 1);
   assert(atualizacao_cobre_ilha() == 1);
-  assert(atualizacao_teste_foco() == 1);
+  assert(atualizacao_teste_foco() == 0);
 
-  /* U4: AT_PRONTO com encenada = 1 -> foco = 1 (Depois) */
+  /* U4: AT_PRONTO com encenada = 1 -> foco = 0 (Depois), RIGHT -> 1, LEFT -> 0 */
   atualizacao_teste_f03(3, 100.0f, "", "2.1.4", notas, 1, 1);
-  assert(atualizacao_teste_foco() == 1);
+  assert(atualizacao_teste_foco() == 0);
   SDL_Event left = mkKey(SDL_KEYDOWN, SDLK_LEFT);
   SDL_Event right = mkKey(SDL_KEYDOWN, SDLK_RIGHT);
-  atualizacao_evento(&left);
-  assert(atualizacao_teste_foco() == 0);
   atualizacao_evento(&right);
   assert(atualizacao_teste_foco() == 1);
+  atualizacao_evento(&left);
+  assert(atualizacao_teste_foco() == 0);
 
   /* U5: AT_FALHOU -> foco = 0 (Tentar de novo) */
   atualizacao_teste_f03(4, 0.0f, "Verificando", "2.1.4", notas, 0, 1);
@@ -133,7 +151,38 @@ static void testarF03TabelaE(void) {
   SDL_Event esc = mkKey(SDL_KEYDOWN, SDLK_ESCAPE);
   atualizacao_evento(&esc);
   assert(atualizacao_aberta() == 0);
-  printf("F03 Tabela E core OK\n");
+
+  /* P1-1: OK bloqueado no morph P5, repeat bloqueado em OK e Voltar, DELETE ignorado */
+  {
+    int animAnt = valor[AJ_ANIM];
+    valor[AJ_ANIM] = 0;
+    atualizacao_teste_f03(0, -1.0f, "", "2.1.4", notas, 0, 0);
+    atualizacao_evento(&esc);
+    assert(atualizacao_aberta() == 0);
+    atualizacao_abrir();
+    assert(atualizacao_aberta() == 1);
+    SDL_Event okD = mkKey(SDL_KEYDOWN, SDLK_RETURN);
+    SDL_Event okU = mkKey(SDL_KEYUP, SDLK_RETURN);
+    atualizacao_evento(&okD); /* Durante morph P5 (alfaConteudo < 1): nao ativa */
+    assert(atualizacao_aberta() == 1);
+    for (int i = 0; i < 40; i++) atualizacao_atualizar(0.02f, (Uint32)(2000 + i * 20));
+    atualizacao_evento(&okU); /* Solta para limpar bloqueio do morph */
+    SDL_Event okRep = mkKey(SDL_KEYDOWN, SDLK_RETURN);
+    okRep.key.repeat = 1;
+    atualizacao_evento(&okRep);
+    assert(atualizacao_aberta() == 1);
+    SDL_Event escRep = mkKey(SDL_KEYDOWN, SDLK_ESCAPE);
+    escRep.key.repeat = 1;
+    atualizacao_evento(&escRep);
+    assert(atualizacao_aberta() == 1);
+    SDL_Event delK = mkKey(SDL_KEYDOWN, SDLK_DELETE);
+    atualizacao_evento(&delK);
+    assert(atualizacao_aberta() == 1);
+    atualizacao_evento(&okD); /* Foco em Depois/Fechar sem repeat apos morph: fecha */
+    assert(atualizacao_aberta() == 0);
+    valor[AJ_ANIM] = animAnt;
+  }
+  printf("F03 Tabela E + P1-1 + P1-3 core OK\n");
 }
 
 static void testarI04I07G09(void) {
@@ -151,7 +200,8 @@ static void testarI04I07G09(void) {
   mEnq.focoInicial = 1;
   snprintf(mEnq.botao[0], sizeof mEnq.botao[0], "%s", "Responder");
   snprintf(mEnq.botao[1], sizeof mEnq.botao[1], "%s", "Agora não");
-  snprintf(mEnq.botao[2], sizeof mEnq.botao[2], "%s", "Não receber mais");
+  mEnq.cabecalho = 1;
+  snprintf(mEnq.botao[2], sizeof mEnq.botao[2], "%s", "Não receber mais enquetes");
   /* Queue + priority (render suite validates opened modal focus inside ilha_desenhar) */
   memset(&ex, 0, sizeof ex);
   ex.chave = "enquete:v1"; ex.tipo = ILHA_ACENTO; ex.texto = "Enquete"; ex.ms = 10000u; ex.modal = &mEnq; ex.abrir = 1;
@@ -178,6 +228,7 @@ static void testarI04I07G09(void) {
   memset(&mCrash, 0, sizeof mCrash);
   snprintf(mCrash.kicker, sizeof mCrash.kicker, "%s", "Aviso");
   snprintf(mCrash.titulo, sizeof mCrash.titulo, "%s", "O app fechou sozinho da última vez");
+  mCrash.cabecalho = 1;
   mCrash.nBotoes = 2;
   mCrash.focoInicial = 0;
   snprintf(mCrash.botao[0], sizeof mCrash.botao[0], "%s", "Agora não");
@@ -202,9 +253,20 @@ static void testarF01F02Pin(void) {
   assert(tecla == 12); /* PS_PIN_CANCELAR alcançavel */
   assert(dig == 1);
 
-  perfilsel_teste_f01_f02("Ana", 4, 1, 2, 4);
+  SDL_Event right = mkKey(SDL_KEYDOWN, SDLK_RIGHT);
+  SDL_Event okD = mkKey(SDL_KEYDOWN, SDLK_RETURN);
+  perfilsel_evento(&right); /* Cancelar (12) -> Mostrar (13) */
   perfilsel_lote4_teste_foco(&slot, &camada, &tecla, &previa, &dig);
-  assert(camada == 2 && tecla == 4 && dig == 4);
+  assert(tecla == 13);
+  perfilsel_evento(&right); /* Pronto desabilitado com <4 digitos: continua em 13 */
+  perfilsel_lote4_teste_foco(&slot, &camada, &tecla, &previa, &dig);
+  assert(tecla == 13);
+  perfilsel_evento(&okD);   /* Alterna Mostrar */
+
+  perfilsel_teste_f01_f02("Ana", 4, 1, 2, 13);
+  perfilsel_evento(&right); /* Com 4 digitos, Pronto (14) fica alcançavel */
+  perfilsel_lote4_teste_foco(&slot, &camada, &tecla, &previa, &dig);
+  assert(camada == 2 && tecla == 14 && dig == 4);
   perfilsel_iniciar();
   printf("F01 + F02 PIN core OK\n");
 }

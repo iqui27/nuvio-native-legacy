@@ -31,6 +31,21 @@ __attribute__((weak)) float modal21_botao_largura(const char *r, const char *i) 
 __attribute__((weak)) float modal21_botao(GfxRect r, const char *rot, const char *ic, int foc, int est, float a) {
   (void)rot; (void)ic; (void)foc; (void)est; (void)a; return r.w;
 }
+__attribute__((weak)) void modal21_desenhar_fundo(GfxRect t, GfxRect b, float r, float a) {
+  (void)t; (void)b; (void)r; (void)a;
+}
+__attribute__((weak)) float modal21_cabecalho(GfxRect b, float px, float ty, const char *tit,
+                                              const char *h, const char *ini, unsigned cor, float a) {
+  (void)b; (void)px; (void)tit; (void)h; (void)ini; (void)cor; (void)a; return ty + 52.0f;
+}
+__attribute__((weak)) GfxRecorteAnt modal21_p5_recorte_iniciar(const void *m) {
+  (void)m; GfxRecorteAnt a; memset(&a, 0, sizeof a); return a;
+}
+__attribute__((weak)) void modal21_p5_recorte_encerrar(GfxRecorteAnt a) { (void)a; }
+__attribute__((weak)) int modal21_p5_evento(void *m, const void *e, int *a, int *v) {
+  (void)m; (void)e; if (a) *a = 0; if (v) *v = 0; return 0;
+}
+__attribute__((weak)) int modal21_p5_pode_ativar(const void *m) { (void)m; return 1; }
 // home.c reads the touch long-press flag; ponteiro.c is not linked into these tests.
 __attribute__((weak)) int ponteiro_ok_longo(void) { return 0; }
 int  amigosfil_n_colunas(void) { return 1; }
