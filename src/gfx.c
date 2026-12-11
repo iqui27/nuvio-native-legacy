@@ -4,6 +4,7 @@
 #include <SDL2/SDL_image.h>
 #include "gfx_smartphone_png.h"
 #include "layout.h"
+#include "nv_tokens.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -4997,8 +4998,7 @@ void gfx_chrome_dens(float out[3]) {
 void gfx_chrome(GfxRect r, float raio, float a) {
   if (layout_tv_ativo()) { gfx_material_tv(r, raio, GFX_MAT_CHROME, a); return; }
   if (ajustes_vidro()) { gfx_vidro(r, raio, GFX_VIDRO_BARRA, 0.0f, 0.0f, a); return; }
-  gfx_cor(r, raio, 0x1a / 255.0f, 0x1c / 255.0f, 0x21 / 255.0f, a);
-  gfx_anel(r, raio, 1.0f, 1.0f, 1.0f, 1.0f, 0.22f * a);
+  gfx_cor(r, raio, GFX_TOK_RGB(NV_C_SOLID_INFO), a);
 }
 void gfx_vidro_material(GfxRect r, float raio, float dens, float a) {
   if (layout_tv_ativo()) { gfx_material_tv(r, raio, dens >= 0.84f ? GFX_MAT_MODAL : GFX_MAT_ILHA, a); return; }

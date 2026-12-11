@@ -27,4 +27,11 @@ rg -q 'plrui_linha_foco\(r, h \* \.5f, k \* a\)' src/recenviar.c
 rg -q '^    gfx_vidro_folha\(m, 30\.0f / m\.h, a\);' src/ctxmenu.c
 rg -q '^  \} else ilhaCtx\(m, 30\.0f, a\);' src/ctxmenu.c
 
+# Top chrome solid fallback uses the $solid-info token with no 1 px rim.
+gfx_chrome_body=$(awk '/^void gfx_chrome\(/,/^}/' src/gfx.c)
+printf '%s\n' "$gfx_chrome_body" | rg -q 'gfx_cor\(r, raio, GFX_TOK_RGB\(NV_C_SOLID_INFO\), a\);'
+! printf '%s\n' "$gfx_chrome_body" | rg -q 'gfx_anel|0x1a'
+rg -q 'NV_C_SOLID_INFO \(\$solid-info\), rimless' src/gfx.h
+! rg -q 'gfx_chrome = .*1A1C21|gfx_chrome = .*1 px rim' src/gfx.h
+
 echo 'glass surface contract: PASS'
