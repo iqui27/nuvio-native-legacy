@@ -84,6 +84,7 @@ static int esperando;            // pedido de e-mail saiu, resposta ainda nao ve
 static int mostrarErroEmail;     // a resposta voltou com erro nesta visita ao formulario
 static int senhaVisivel;         // "Mostrar" na senha (campo e modal)
 static int saiu;                 // Exit sem servidor: sai UMA vez
+static int permitirVoltar, pediuVoltar;
 static float pulso;
 static AnimBorda bordaH, bordaV;
 
@@ -456,6 +457,7 @@ void login_iniciar(void) {
   pulso = 0.0f;
   modo = LG_QR; foco = LE_EMAIL; focoQr = QF_EMAIL; vistaAnt = -1; campoAberto = -1;
   aviso[0] = 0; esperando = 0; mostrarErroEmail = 0; saiu = 0;
+  permitirVoltar = 0; pediuVoltar = 0;
   senhaVisivel = 0;
   for (i = 0; i < LE_N; i++) animFoco[i] = 0.0f;
   for (i = 0; i < QF_N; i++) animFocoQr[i] = 0.0f;
@@ -514,13 +516,14 @@ static void eventoQr(SDL_Keycode k, int ok, int voltar) {
   int novo = focoQr;
   if (v == LV_SEM_SERVIDOR) {
     // Sem servidor nao ha o que tentar de novo: o unico alvo e o Sair, e o
-    // Back faz o mesmo.
+    // Back faz o mesmo (ou volta para a tela chamadora quando permitido).
+    if (voltar && permitirVoltar) { pediuVoltar = 1; return; }
     if (ok || voltar) { sairApp(); return; }
     if (ehSeta(k)) bater(k);
     return;
   }
-  if (voltar) return;   // Back no QR nao herda o Sair
   if (v == LV_TROCANDO || v == LV_PRONTO) return;   // transicao: entrada bloqueada
+  if (voltar) { if (permitirVoltar) pediuVoltar = 1; return; }   // Back no QR nao herda o Sair
   if (!alvoExiste(focoQr)) focoQr = focoInicial(v);
   if (ehSeta(k)) {
     if (v == LV_AGUARDANDO && alvoExiste(QF_NOVO)) {
@@ -559,7 +562,7 @@ void login_evento(const SDL_Event *e) {
   // OK RETIDO NUNCA REPETE, em nenhuma camada.
   ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat;
   if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && e->key.repeat) return;
-  voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || e->key.keysym.scancode == NV_SCANCODE_BACK;
+  voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || (permitirVoltar && k == SDLK_BACKSPACE) || e->key.keysym.scancode == NV_SCANCODE_BACK;
   if (voltar && e->key.repeat) return;
   qrResolver();
   if (modo == LG_EMAIL && lgNuvem()) eventoEmail(k, ok, voltar);
@@ -1278,6 +1281,8 @@ void login_desenhar(Uint32 agora) {
 }
 
 int login_concluido(void) { return sessao_logada(); }
+void login_permitir_voltar(int sim) { permitirVoltar = sim ? 1 : 0; if (!sim) pediuVoltar = 0; }
+int login_pediu_voltar(void) { int r = pediuVoltar; pediuVoltar = 0; return r; }
 
 #ifdef AJUSTES_TESTE
 void login_teste_estado(const LoginTeste *t) {

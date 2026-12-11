@@ -16,6 +16,7 @@ void senseui_abrir(int iniciarOuvindo);
 void senseui_abrir_frase(const char *frase);
 void senseui_abrir_pedido(SensePedidoLocal pedido);
 void senseui_fechar(void);
+void senseui_encerrar(void);
 int  senseui_aberto(void);
 
 void senseui_evento(const SDL_Event *e);
@@ -29,5 +30,9 @@ int  senseui_pediu_titulo_ep(char *imdbOut, size_t cap, int *catIdxOut,
                              int *tempOut, int *epOut);
 int  senseui_pediu_comparar(int *catIndices, int max);
 int  senseui_pediu_tela(char *telaOut, size_t cap);
+
+// A frase digitada no overlay (vazia quando nao ha). A aba Sense do Dock le
+// ela para mostrar o campo preenchido ao voltar do overlay (refs/D8-07/08).
+void senseui_frase_atual(char *dst, size_t cap);
 
 #endif

@@ -34,6 +34,8 @@ void login_desenhar(Uint32 agora);
 
 // 1 quando a tela terminou o trabalho dela (ha sessao) e o app deve seguir.
 int  login_concluido(void);
+void login_permitir_voltar(int sim);
+int  login_pediu_voltar(void);
 
 #ifdef AJUSTES_TESTE
 // Estado injetado: o harness (tests/fluxo00_lote1_shot.c) e o teste logico

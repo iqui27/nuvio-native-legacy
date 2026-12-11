@@ -469,15 +469,43 @@ static void faixasCampo(const char *obj, const char *fim, const char *chave, cha
 // Um campo de texto do addon tambem pode RELATAR idiomas. Exigir uma secao
 // rotulada e um idioma inteiro conhecido evita confundir Audio: Dolby Atmos,
 // nomes de filmes e tags de release com idiomas de faixas.
+// Fold UTF-8 Latin-1 accented letters to ASCII base letters; other UTF-8
+// sequences (emojis, CJK, separators, Turkish ı) pass through untouched.
+static char dobrarLatin1(unsigned char c1) {
+  static const char tab[65] =
+    "AAAAAA\0CEEEEIIIIDNOOOOO\0OUUUUY\0\0"
+    "aaaaaa\0ceeeeiiiidnooooo\0ouuuuy\0y";
+  return (c1 >= 0x80 && c1 <= 0xBF) ? tab[c1 - 0x80] : 0;
+}
+static size_t copiarDobradoLatin1(const char *src, size_t n, char *dst, size_t cap) {
+  size_t o = 0;
+  for (size_t i = 0; i < n && o + 1 < cap; i++) {
+    if ((unsigned char)src[i] == 0xC3 && i + 1 < n) {
+      char f = dobrarLatin1((unsigned char)src[i + 1]);
+      if (f) { dst[o++] = f; i++; continue; }
+    }
+    dst[o++] = src[i];
+  }
+  if (cap) dst[o] = 0;
+  return o;
+}
 static int faixaIdiomaTextoConhecido(const char *p, const char *fim) {
   static const char *const nomes[] = {
     "English", "French", "German", "Italian", "Spanish", "Portuguese",
     "Brazilian Portuguese", "Portuguese (Brazil)", "Portuguese (Portugal)",
     "Portuguese (Brasil)", "Portuguese (BR)", "Portuguese (PT)", "ptbr",
-    "Português", "Portugues", "Português (Brasil)", "Português (BR)",
-    "Português (Portugal)", "Inglês", "Ingles", "Francês",
-    "Frances", "Alemão", "Alemao", "Italiano", "Español", "Espanhol",
-    "Castilian", "Spanish (Latino)", "Spanish (Latin America)", "Latin American Spanish",
+    "Português", "Portugues", "Português (Brasil)", "Portugues (Brasil)",
+    "Português (BR)", "Portugues (BR)", "Português (Portugal)", "Portugues (Portugal)",
+    "Portugues (PT)", "Inglês", "Ingles", "Francês",
+    "Frances", "Alemão", "Alemao", "Italiano", "Español", "Espanol", "Espanhol",
+    "Castilian", "Castellano", "Castilian Spanish", "European Spanish", "Mexican Spanish",
+    "Spanish (Spain)", "Spanish (Castilian)", "Spanish (ES)", "Spanish (MX)",
+    "Spanish (Mexico)", "Spanish (Latam)", "Spanish (LA)", "Spanish (419)",
+    "Spanish (Latino)", "Spanish (Latin America)", "Latin American Spanish",
+    "Espanol (Espana)", "Espanol (Castellano)", "Espanol (Latino)",
+    "Espanol (Latinoamerica)", "Espanol (Latam)", "Espanol (Mexico)",
+    "Espanhol (Espanha)", "Espanhol (Latino)", "Espanhol (Latinoamerica)",
+    "LATAM",
     "Arabic", "Bengali", "Bosnian", "Bulgarian", "Burmese", "Cantonese",
     "Catalan", "Chinese", "Chinese (Simplified)", "Chinese (Traditional)",
     "Croatian", "Czech", "Danish", "Dutch", "Estonian", "Finnish", "Greek",
@@ -487,17 +515,17 @@ static int faixaIdiomaTextoConhecido(const char *p, const char *fim) {
     "Norwegian", "Persian", "Polish", "Punjabi", "Romanian", "Russian",
     "Serbian", "Sinhala", "Slovak", "Slovenian", "Swedish", "Tamil",
     "Telugu", "Thai", "Turkish", "Ukrainian", "Urdu", "Vietnamese",
-    "Basque", "Galician", "Welsh", "Filipino", "Tagalog", "Latino", "Japonês",
+    "Basque", "Galician", "Welsh", "Filipino", "Tagalog", "Latino", "Japonês", "Japones",
     "日本語", "中文", "한국어"
   };
   size_t n = (size_t)(fim - p);
   char alias[128];
   if (n >= sizeof alias) return 0;
-  memcpy(alias, p, n); alias[n] = 0;
+  size_t fn = copiarDobradoLatin1(p, n, alias, sizeof alias);
   // Alias de entrada do addon; comparar sem traduzir os dados recebidos.
-  if (!strcasecmp(alias, "Português (PT)")) return 1;
+  if (!strcasecmp(alias, "Português (PT)") || !strcasecmp(alias, "Portugues (PT)")) return 1;
   for (unsigned k = 0; k < sizeof nomes / sizeof *nomes; k++)
-    if (strlen(nomes[k]) == n && !strncasecmp(p, nomes[k], n)) return 1;
+    if (strlen(nomes[k]) == fn && !strcasecmp(alias, nomes[k])) return 1;
   // ISO 639-1 e os codigos de tres letras usuais dos addons. Validar a familia
   // antes das variantes BCP-47; "AAC", "DTS" e uma extensao .mkv nao contam.
   static const char *const codigos[] = {
@@ -516,7 +544,7 @@ static int faixaIdiomaTextoConhecido(const char *p, const char *fim) {
     "sl", "sm", "sn", "so", "sq", "sr", "ss", "st", "su", "sv", "sw", "ta",
     "te", "tg", "th", "ti", "tk", "tl", "tn", "to", "tr", "ts", "tt", "tw",
     "ty", "ug", "uk", "ur", "uz", "ve", "vi", "vo", "wa", "wo", "xh", "yi",
-    "yo", "za", "zh", "zu", "eng", "fra", "fre", "deu", "ger", "ita", "spa", "por",
+    "yo", "za", "zh", "zu", "eng", "fra", "fre", "deu", "ger", "ita", "spa", "esp", "por",
     "pob", "ptb", "ara", "ben", "bos", "bul", "mya", "bur", "yue", "cat", "zho", "chi",
     "cmn", "hrv", "ces", "cze", "dan", "nld", "dut", "est", "fin", "ell", "gre", "guj",
     "heb", "hin", "hun", "isl", "ice", "ind", "jpn", "kan", "khm", "kor", "lav", "lit",
@@ -553,6 +581,9 @@ static const char *faixasRotuloSubsTexto(const char *p, const char *fim, int *ti
 }
 static const char *faixasRotuloPortuguesTexto(const char *p, const char *fim, int *tipo) {
   char rotulo[64];
+  if (p >= fim) return p;
+  unsigned char c = (unsigned char)*p;
+  if (c != 'a' && c != 'A' && c != 'i' && c != 'I' && c != 's' && c != 'S' && c != 0xC3) return p;
   const char *q = p;
   while (q < fim && *q != ':' && (size_t)(q - p) < sizeof rotulo) q++;
   if (q == fim || *q != ':') return p;
@@ -560,21 +591,31 @@ static const char *faixasRotuloPortuguesTexto(const char *p, const char *fim, in
   while (ate > p && isspace((unsigned char)ate[-1])) ate--;
   size_t n = (size_t)(ate - p);
   if (n >= sizeof rotulo) return p;
-  memcpy(rotulo, p, n); rotulo[n] = 0;
+  copiarDobradoLatin1(p, n, rotulo, sizeof rotulo);
   // Estes sao rotulos recebidos, nao texto de interface a traduzir.
-  if (!strcasecmp(rotulo, "áudio") || !strcasecmp(rotulo, "Áudio") ||
-      !strcasecmp(rotulo, "idiomas de áudio")) {
+  if (!strcasecmp(rotulo, "audio") || !strcasecmp(rotulo, "idiomas de audio")) {
     *tipo = 1;
+    return q + 1;
+  }
+  if (!strcasecmp(rotulo, "subtitulos") || !strcasecmp(rotulo, "subtitulo") ||
+      !strcasecmp(rotulo, "idiomas de subtitulos")) {
+    *tipo = 2;
     return q + 1;
   }
   return p;
 }
 static const char *faixasRotuloTexto(const char *p, const char *fim, int *tipo) {
+  if (p >= fim) return p;
+  unsigned char c = (unsigned char)*p;
+  if (c != 'a' && c != 'A' && c != 'l' && c != 'L' && c != 's' && c != 'S' &&
+      c != 'i' && c != 'I' && c != 'm' && c != 'M' && c != 0xC3) return p;
   static const struct { const char *rotulo; int tipo; } rotulos[] = {
     {"audio languages", 1}, {"audio language", 1}, {"audio", 1},
     {"languages", 1}, {"language", 1},
+    {"idiomas", 1}, {"idioma", 1}, {"langs", 1}, {"lang", 1},
     {"subtitle languages", 2}, {"subtitle language", 2}, {"subtitles", 2},
-    {"subtitle", 2}, {"subs", 2}, {"legendas", 2}, {"legenda", 2}
+    {"subtitle", 2}, {"subs", 2}, {"legendas", 2}, {"legenda", 2},
+    {"subtitulos", 2}, {"subtitulo", 2}
   };
   for (unsigned k = 0; k < sizeof rotulos / sizeof *rotulos; k++) {
     size_t n = strlen(rotulos[k].rotulo);
@@ -604,9 +645,12 @@ static const char *faixaIdiomaEmoji(const char *p, const char *fim) {
     {"🇧🇬", "Bulgarian"}, {"🇷🇸", "Serbian"}, {"🇭🇷", "Croatian"},
     {"🇸🇮", "Slovenian"}, {"🇳🇱", "Dutch"}, {"🇩🇰", "Danish"},
     {"🇫🇮", "Finnish"}, {"🇸🇪", "Swedish"}, {"🇳🇴", "Norwegian"},
-    {"🇲🇾", "Malay"}, {"💃🏻", "Latino"}
+    {"🇲🇾", "Malay"}, {"\xF0\x9F\x87\xB2\xF0\x9F\x87\xBD", "Latino"}, {"💃🏻", "Latino"}
   };
   size_t n = (size_t)(fim - p);
+  if ((n == 4 || (n == 8 && !memcmp(p + 4, "\xF0\x9F\x8F", 3) &&
+                  (unsigned char)p[7] >= 0xBB && (unsigned char)p[7] <= 0xBF)) &&
+      !memcmp(p, "\xF0\x9F\x92\x83", 4)) return "Latino";
   for (unsigned k = 0; k < sizeof idiomas / sizeof *idiomas; k++)
     if (strlen(idiomas[k].emoji) == n && !memcmp(p, idiomas[k].emoji, n)) return idiomas[k].idioma;
   return NULL;
@@ -614,7 +658,8 @@ static const char *faixaIdiomaEmoji(const char *p, const char *fim) {
 static size_t faixasSeparadorTexto(const char *p, const char *fim) {
   if (p >= fim) return 0;
   if (*p == ',' || *p == '|' || *p == ';' || *p == '/') return 1;
-  return (size_t)(fim - p) >= strlen("•") && !memcmp(p, "•", strlen("•")) ? strlen("•") : 0;
+  if ((size_t)(fim - p) >= 3 && !memcmp(p, "\xE2\x80\xA2", 3)) return 3;
+  return (size_t)(fim - p) >= 2 && !memcmp(p, "\xC2\xB7", 2) ? 2 : 0;
 }
 static size_t faixasMarcadorTexto(const char *p, const char *fim, int *tipo) {
   static const struct { const char *emoji; int tipo; } marcadores[] = {
@@ -632,7 +677,7 @@ static size_t faixasMarcadorTexto(const char *p, const char *fim, int *tipo) {
   if (p >= fim || (unsigned char)*p < 0x80) return 0;
   // Qualquer outro icone tecnico encerra a secao (🎧/🔊 sao codec/canais).
   // Indicadores regionais e o valor Latino permanecem valores, nao marcadores.
-  if ((size_t)(fim - p) >= strlen("💃🏻") && !memcmp(p, "💃🏻", strlen("💃🏻"))) return 0;
+  if (fim - p >= 4 && !memcmp(p, "\xF0\x9F\x92\x83", 4)) return 0;
   const unsigned char *q = (const unsigned char *)p;
   unsigned cp; size_t n;
   if (*q >= 0xC2 && *q <= 0xDF) { cp = *q & 31; n = 2; }

@@ -42,12 +42,6 @@ const char *ling_conta_audio2_valor(void) { return ""; }
 void ling_conta_audio2(const char *v) { (void)v; }
 void legenda2_atualizar_offset_manual(int ms) { (void)ms; }
 unsigned addons_versao(void) { return 1; }
-int curadoria_ativa(void) { return 0; }
-const char *curadoria_imdb(void) { return ""; }
-unsigned curadoria_revisao(void) { return 0; }
-void curadoria_passo(void) {}
-int curadoria_escolher(const int *itens, int n, int catN, int curadoria, unsigned *semente) {
-  (void)itens; (void)n; (void)catN; (void)curadoria; (void)semente; return -1; }
 const char *ling_conta_legenda_valor(void) { return ""; }
 const char *ling_conta_legenda2_valor(void) { return ""; }
 const char *ling_conta_audio_valor(void) { return ""; }

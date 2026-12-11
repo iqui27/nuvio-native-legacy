@@ -197,6 +197,18 @@ static void testeIsolamentoPerfil(void) {
     snprintf(esperado, sizeof esperado, "listas-p1.txt");
     CONFERE(!strcmp(lst_arquivo(), esperado),
             "o arquivo do perfil 1 e %s (veio %s)", esperado, lst_arquivo()); }
+
+  lst_minhas_teste("[{\"name\":\"Privada A\",\"ids\":{\"trakt\":9101,\"slug\":\"privada-a\"},\"item_count\":2}]");
+  CONFERE(lst_n_fonte(LST_TRAKT) == 1 && lst_minhas_n() == 1,
+          "perfil 1 ve contagem Trakt via minhas");
+  perfis_definir_ativo(2);
+  lst_abrir_sessao();
+  { LstLista tmp;
+    CONFERE(lst_n_fonte(LST_TRAKT) == 0 && lst_minhas_n() == 0 && !lst_minha(0, &tmp),
+            "troca para perfil 2 limpa nMinhas e minhas[]"); }
+  perfis_definir_ativo(1);
+  lst_esquecer();
+  lst_iniciar();
 }
 
 // ----------------------------------------------- 4. a Home recebe uma fileira
