@@ -53,12 +53,12 @@ void rede_aio_sessao_limpar(const char *escopo);
 
 enum { SEM, INSTANCIA, IMPORTAR, SERVICOS, PRONTO, PAINEL, CONTA, FONTES, FILTROS, CATALOGOS, SAUDE, AVANCADO, LINKS, LEGENDAS, TITULO, TITULO_BUSCA, REVISAR };
 static const char *const titulos[] = {
-  "Conectar", "Escolha uma instância", "Importar configuração", "Serviços e preferências", "Pronto",
-  "Tudo que o AIOStreams traz", "Conta e instância", "Add-ons e serviços", "Filtros e ordenação",
+  "Conectar", "Instâncias", "Link de instalação", "Configurar no celular", "Pronto",
+  "Visão geral", "Conta e instância", "Add-ons e serviços", "Filtros e ordenação",
   "Catálogos e formato", "Diagnóstico", "Avançado", "Links", "Legendas",
-  "Inspeção do título", "Buscar título", "Alterações propostas (segredos ocultos)"
+  "Inspecionar título", "Buscar título", "Revisar e aplicar"
 };
-static const char *const icons[] = {"aj_layout-dashboard","aj_user","aj_layers","aj_sliders-horizontal","aj_library","aj_activity","aj_settings-2"};
+static const char *const icons[] = {"aj_layout-dashboard","aj_user","aj_puzzle","aj_sliders-horizontal","aj_library","aj_activity","aj_settings-2"};
 static const char *const hosts[] = {"https://aiostreams.fortheweak.cloud","https://aiostreamsfortheweebsstable.midnightignite.me","https://aiostreams.elfhosted.com","https://aiostreams.viren070.me","https://aiostreams.stremio.ru","https://aio.atbphosting.com","https://aiostreams.12312023.xyz"};
 static const char *const nomes[] = {"Yeb’s", "Midnight’s", "ElfHosted", "Viren’s", "Kuu’s", "ATBP Hosting", "Omni’s"};
 static const char AIO_ALFA_SENHA[] =
@@ -111,15 +111,172 @@ static int connectShot;
 static char connectUrl[512];
 static int connectState;
 static void manualConnect(void);
-static float abertura, corpo=1, entradaTempo, scrollFoco, scrollVel;
+// HUB-1 layout, typography, surface tokens, motion (MV-01/MV-02/MV-08) & W1WJJ Pergunta.
+#define HUB_RAIL_X           ((float)NV_SP_TV_SAFE)
+#define HUB_RAIL_W           104.0f
+#define HUB_ISLAND_Y         120.0f
+#define HUB_ISLAND_H         880.0f
+#define HUB_LIST_X           176.0f
+#define HUB_LIST_W           760.0f
+#define HUB_INSP_X           960.0f
+#define HUB_INSP_W           912.0f
+#define HUB_WIDE_W           1696.0f
+#define HUB_WIZ_W            1824.0f
+#define HUB_W1WJJ_ACT_SLOT_H 72.0f
+#define HUB_W1WJJ_ACT_TOP_GAP 12.0f
+#define HUB_W1WJJ_BTN_H      60.0f
+#define HUB_TOAST_X          176.0f
+#define HUB_TOAST_BASE_Y     1032.0f
+#define HUB_TOAST_H          48.0f
+#define HUB_TOAST_RISE_DY    ((float)NV_MOTION_ENTER_DY)
+#define HUB_TOAST_ENTER_MS   240u
+#define HUB_TOAST_EXIT_MS    ((unsigned)NV_MOTION_EXIT_MS)
+#define HUB_TOAST_TTL_MS     4000u
+#define HUB_TOAST_TTL_ACT_MS 8000u
+#define HUB_MV01_FOCUS_S     0.160f
+#define HUB_MV01_REPEAT_MS   125u
+#define HUB_MV02_OUT_S       0.090f
+#define HUB_MV02_IN_S        0.220f
+#define HUB_MV02_RED_S       0.120f
+#define HUB_SKELETON_MIN_MS  300u
+
+static float abertura, corpo=1, corpoIn=1, entradaTempo, scrollFoco, scrollVel;
+static float hubShellAlpha = 1.0f;
+static int hubDestinoPagina = -1;
 static float focoAnim[2][AIO_DETAIL_MAX+40];
+static float focoProg[2][AIO_DETAIL_MAX+40];
 static float listaPos, deslocamento;
+static Uint32 skeletonAteMs, lastRepeatMs;
+static char toastTexto[256], toastUltimoMsg[256];
+static Uint32 toastIniMs, toastDurMs;
+static int hubPerguntaOpen, hubPerguntaFocus, hubPerguntaAction;
+static float hubPerguntaAnim;
+static char hubPerguntaTitulo[192], hubPerguntaSub[256], hubPerguntaOrigem[128], hubPerguntaCta[96];
+static int railOriginPage = -1, railOriginFoco = 0;
+
+#ifdef NV_SHOT_HOOKS
+static int hubShotId;
+static AioHub1ShotCfg hubShotCfg;
+#endif
+
+static int hubReduzido(void) {
+#ifdef NV_SHOT_HOOKS
+  if (hubShotId && hubShotCfg.reducedMotion) return 1;
+#endif
+  return anim_politica_reduzida || ajustes_animacoes_reduzidas_usuario();
+}
+static int hubVidro(void) { return ajustes_vidro() != 0; }
+static float hubR(unsigned tok) { return (float)((tok >> 24) & 0xFFu) / 255.0f; }
+static float hubG(unsigned tok) { return (float)((tok >> 16) & 0xFFu) / 255.0f; }
+static float hubB(unsigned tok) { return (float)((tok >> 8) & 0xFFu) / 255.0f; }
+static float hubA(unsigned tok) { return (float)(tok & 0xFFu) / 255.0f; }
+static float hubRaio(float h, float raioPx) {
+  if (h <= 0.0f) return 0.0f;
+  float p = raioPx > h * 0.5f ? h * 0.5f : raioPx;
+  return p / h;
+}
+static void hubCor(GfxRect r, float raioPx, unsigned tok, float a) {
+  float aa = hubA(tok) * a;
+  if (aa <= 0.001f || r.w <= 0.0f || r.h <= 0.0f) return;
+  gfx_cor(r, hubRaio(r.h, raioPx), hubR(tok), hubG(tok), hubB(tok), aa);
+}
+static void hubAnel(GfxRect r, float raioPx, float esp, unsigned tok, float a) {
+  float aa = hubA(tok) * a;
+  if (aa <= 0.001f || r.w <= 0.0f || r.h <= 0.0f) return;
+  gfx_anel(r, hubRaio(r.h, raioPx), esp, hubR(tok), hubG(tok), hubB(tok), aa);
+}
+static TxtEstilo hubPapel(int corpoPx, int peso) { return txt_papel(corpoPx, peso); }
+static float hubCubicFocus(float t) {
+  if (t <= 0.0f) return 0.0f;
+  if (t >= 1.0f) return 1.0f;
+  float lo = 0.0f, hi = 1.0f, u = t;
+  for (int i = 0; i < 12; i++) {
+    u = 0.5f * (lo + hi);
+    float iu = 1.0f - u;
+    float x = 0.6f * iu * iu * u + u * u * u;
+    if (x < t) lo = u; else hi = u;
+  }
+  float iu = 1.0f - u;
+  return 3.0f * iu * u * u + u * u * u;
+}
+static float hubExpoOut(float t) {
+  if (t <= 0.0f) return 0.0f;
+  if (t >= 1.0f) return 1.0f;
+  return 1.0f - powf(2.0f, -10.0f * t);
+}
+static void hubToastMostrar(const char *msg, int comAcao, Uint32 agora) {
+  if (!msg || !msg[0]) return;
+  snprintf(toastTexto, sizeof toastTexto, "%s", msg);
+  snprintf(toastUltimoMsg, sizeof toastUltimoMsg, "%s", msg);
+  toastIniMs = agora ? agora : 1u;
+  toastDurMs = comAcao ? HUB_TOAST_TTL_ACT_MS : HUB_TOAST_TTL_MS;
+}
+static void hubSkeletonIniciar(Uint32 agora) {
+  skeletonAteMs = (agora ? agora : 1u) + HUB_SKELETON_MIN_MS;
+}
+static int hubReadOnlyWgt(void) {
+#ifdef NV_SHOT_HOOKS
+  if (hubShotId && hubShotCfg.readOnlyWgt) return 1;
+#endif
+  return !aio_transporte_permite_edicao();
+}
+#ifdef NV_SHOT_HOOKS
+static void hubPerguntaAbrir(const char *origem, const char *titulo, const char *sub, const char *cta, int action) {
+  snprintf(hubPerguntaOrigem, sizeof hubPerguntaOrigem, "%s", origem ? origem : "AIOStreams");
+  snprintf(hubPerguntaTitulo, sizeof hubPerguntaTitulo, "%s", titulo ? titulo : "");
+  snprintf(hubPerguntaSub, sizeof hubPerguntaSub, "%s", sub ? sub : "");
+  snprintf(hubPerguntaCta, sizeof hubPerguntaCta, "%s", cta ? cta : i18n("Confirmar"));
+  hubPerguntaAction = action;
+  hubPerguntaFocus = 0;
+  hubPerguntaOpen = 1;
+  if (hubReduzido()) hubPerguntaAnim = 1.0f;
+}
+#endif
+static void hubPerguntaFechar(void) {
+  hubPerguntaOpen = 0;
+  if (hubReduzido()) hubPerguntaAnim = 0.0f;
+}
+static int catalogoSelecionado, linkSelecionado=-1, linkInstQr, maisHosts;
+static void hubResetTransientState(void) {
+  hubPerguntaOpen = 0;
+  hubPerguntaFocus = 0;
+  hubPerguntaAction = 0;
+  hubPerguntaAnim = 0.0f;
+  hubPerguntaTitulo[0] = 0;
+  hubPerguntaSub[0] = 0;
+  hubPerguntaOrigem[0] = 0;
+  hubPerguntaCta[0] = 0;
+  toastTexto[0] = 0;
+  toastUltimoMsg[0] = 0;
+  toastIniMs = 0;
+  toastDurMs = 0;
+  skeletonAteMs = 0;
+  lastRepeatMs = 0;
+  railOriginPage = -1;
+  railOriginFoco = 0;
+  abertura = 0.0f;
+  corpo = 1.0f;
+  corpoIn = 1.0f;
+  entradaTempo = 0.0f;
+  scrollFoco = 0.0f;
+  scrollVel = 0.0f;
+  hubShellAlpha = 1.0f;
+  hubDestinoPagina = -1;
+  linkSelecionado = -1;
+  linkInstQr = 0;
+  memset(focoAnim, 0, sizeof focoAnim);
+  memset(focoProg, 0, sizeof focoProg);
+}
+
 static float janela(int manter,int total,int visiveis,int ativo) {
   float pos=ativo ? anim_clamp(scrollFoco-manter,0,fmaxf(0,total-visiveis)) : 0;
   // The spring can settle just below an integer; truncation would hide the focused last row.
   return fabsf(pos-roundf(pos))<.001f ? roundf(pos) : pos;
 }
 // Row at r slots from the window top fades in/out across one slot, so a fractional offset never pops.
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
 static float rolaAlfa(float r,int vis) { return anim_clamp(r+1,0,1)*anim_clamp(vis-r,0,1); }
 static float focoDe(int i,int nav) {
   return i>=0 && i<AIO_DETAIL_MAX+40 ? focoAnim[nav!=0][i] : 0;
@@ -127,40 +284,56 @@ static float focoDe(int i,int nav) {
 static int regraSelecionada=-1, evidenciaSelecionada;
 static void dashboardMovimento(float dt);
 static void movimento(float dt) {
+  int red = hubReduzido();
   abertura=t21_entrada(abertura,dt,!saindo);
   dashboardMovimento(dt);
   sidebarOpen=anim_mola(sidebarOpen,lateral?1:0,dt,NV_MOLA_FOCO);
+  if (hubPerguntaOpen) {
+    hubPerguntaAnim = red ? 1.0f : anim_clamp(hubPerguntaAnim + dt / 0.320f, 0.0f, 1.0f);
+  } else if (hubPerguntaAnim > 0.0f) {
+    hubPerguntaAnim = red ? 0.0f : anim_clamp(hubPerguntaAnim - dt / 0.140f, 0.0f, 1.0f);
+  }
   if(paginaAnterior<0) {
     paginaAnterior=pagina; regraVisivel=regraSelecionada; evidenciaVisivel=evidenciaSelecionada;
-    corpo=0; entradaTempo=0;
+    corpo=1; corpoIn=1; entradaTempo=10.0f;
   }
   int mesma=paginaAnterior==pagina && regraVisivel==regraSelecionada && evidenciaVisivel==evidenciaSelecionada;
-  corpo=anim_rampa(corpo,mesma,dt,90);
-  if(!mesma && corpo<=0) {
-    paginaAnterior=pagina; regraVisivel=regraSelecionada; evidenciaVisivel=evidenciaSelecionada;
-    entradaTempo=0; scrollFoco=0; scrollVel=0;
-    memset(focoAnim,0,sizeof focoAnim);
+  if (!mesma) {
+    float outDur = red ? (HUB_MV02_RED_S * 0.5f) : HUB_MV02_OUT_S;
+    corpo = anim_clamp(corpo - (outDur > 0.0f ? dt / outDur : 1.0f), 0.0f, 1.0f);
+    if (corpo <= 0.0f) {
+      paginaAnterior=pagina; regraVisivel=regraSelecionada; evidenciaVisivel=evidenciaSelecionada;
+      entradaTempo=0; corpoIn=0; scrollFoco=0; scrollVel=0;
+      memset(focoAnim,0,sizeof focoAnim);
+      memset(focoProg,0,sizeof focoProg);
+    }
+  } else if (corpoIn < 1.0f) {
+    float inDur = red ? (HUB_MV02_RED_S * 0.5f) : HUB_MV02_IN_S;
+    corpoIn = anim_clamp(corpoIn + (inDur > 0.0f ? dt / inDur : 1.0f), 0.0f, 1.0f);
+    corpo = red ? corpoIn : hubExpoOut(corpoIn);
+  } else {
+    corpo = 1.0f;
   }
   entradaTempo+=dt;
-  scrollFoco=anim_mola2(&scrollVel,scrollFoco,lateral?0:foco,dt,NV_MOLA2_SCROLL);
+  if (red) { scrollFoco = (float)(lateral ? 0 : foco); scrollVel = 0.0f; }
+  else scrollFoco=anim_mola2(&scrollVel,scrollFoco,lateral?0:foco,dt,NV_MOLA2_SCROLL);
   {
-    float decayFoco = (dt <= 0 || anim_politica_reduzida) ? 1.0f : 1.0f - expf(-NV_MOLA_FOCO * dt);
-    float decayDesfoco = (dt <= 0 || anim_politica_reduzida) ? 1.0f : 1.0f - expf(-NV_MOLA_DESFOCO * dt);
+    float step = (dt <= 0.0f || red) ? 1.0f : dt / HUB_MV01_FOCUS_S;
     for (int nav = 0; nav < 2; nav++) {
       for (int i = 0; i < AIO_DETAIL_MAX + 40; i++) {
-        float cur = focoAnim[nav][i];
         float target = (!saindo && lateral == nav && foco == i) ? 1.0f : 0.0f;
-        if (cur == target) continue;
-        float alpha = target > cur ? decayFoco : decayDesfoco;
-        float nxt = cur + (target - cur) * alpha;
-        focoAnim[nav][i] = fabsf(nxt - target) < 0.0005f ? target : nxt;
+        float curP = focoProg[nav][i];
+        if (curP == target && focoAnim[nav][i] == target) continue;
+        if (target > curP) curP = anim_clamp(curP + step, 0.0f, 1.0f);
+        else curP = anim_clamp(curP - step, 0.0f, 1.0f);
+        focoProg[nav][i] = curP;
+        focoAnim[nav][i] = red ? target : (target > 0.5f ? hubCubicFocus(curP) : 1.0f - hubCubicFocus(1.0f - curP));
       }
     }
   }
 }
 
 static unsigned versao, geracao;
-static int catalogoSelecionado, linkSelecionado=-1, maisHosts;
 static int soManifesto;   // Configuration source is distinct from API authorization.
 static time_t ultimaAtualizacao;
 static int dashboardLinha[6], dashboardFoco;
@@ -352,12 +525,18 @@ static int regraPertence(const AioRegra *r) {
   return regraSelecionada>=0 && regraSelecionada<10 && r->grupo==grupos[regraSelecionada] &&
     (r->grupo!=3 || seed==(regraSelecionada==4));
 }
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
 static int conectada(void) { return snap.valida && !soManifesto; }
 static const char *configStatus(void) {
   return snap.configurada && snap.configEmbedded ? i18n("Configuração do manifesto") :
     snap.configurada && !soManifesto ? i18n("Configuração conectada") :
     snap.configAccess==AIO_RESTRICTED ? i18n("Configuração restrita; streams disponíveis") : i18n("Somente manifesto");
 }
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
 static float janelaCatalogos(void) { return janela(4,snap.catalogos,5,pagina==CATALOGOS); }
 int aioui_detectar(int i) {
   return i >= 0 && (!strncasecmp(addons_nome(i),"AIOStreams",10) ||
@@ -1189,12 +1368,15 @@ static void secLiberar(void);
 static void subEditReset(void);
 static void fechar(void) {
   saindo = 1; geracao++; pendente = 0; celular_fechar(); aiopair_close(); connectOpen = 0;
+  hubPerguntaOpen = 0; hubPerguntaAnim = 0.0f; toastTexto[0] = toastUltimoMsg[0] = 0;
+  skeletonAteMs = 0; railOriginPage = -1; railOriginFoco = 0;
 }
 static void encerrar(void) {
   aberto = 0;
   freeStatusCat();
   subEditReset();
   clearAuthorization();
+  hubResetTransientState();
   secLiberar();
   free(navigationRects); navigationRects = NULL;
   free(navigationTargets); navigationTargets = NULL;
@@ -1440,22 +1622,31 @@ static int collectTitleHits(AioTitleHit *out, int max) {
       if (desc_busca_alvo_item(a, i, &item)) addTitleHit(out, &n, max, &item);
     }
   }
-  char qLow[128]; size_t ql = 0;
-  for (; buscaTermo[ql] && ql < sizeof qLow - 1; ql++) qLow[ql] = (char)tolower((unsigned char)buscaTermo[ql]);
-  qLow[ql] = 0;
+  char qLow[128], qNorm[128]; size_t ql = 0, qnl = 0;
+  for (; buscaTermo[ql] && ql < sizeof qLow - 1; ql++) {
+    unsigned char ch = (unsigned char)buscaTermo[ql];
+    qLow[ql] = (char)tolower(ch);
+    if (isalnum(ch) && qnl < sizeof qNorm - 1) qNorm[qnl++] = (char)tolower(ch);
+  }
+  qLow[ql] = 0; qNorm[qnl] = 0;
   int cn = cat_n();
   for (int i = 0; i < cn && n < max; i++) {
     const CatItem *it = cat_item(i);
     if (!it || !it->imdb[0] || !it->titulo[0]) continue;
-    char tLow[160]; size_t tl = 0;
-    for (; it->titulo[tl] && tl < sizeof tLow - 1; tl++) tLow[tl] = (char)tolower((unsigned char)it->titulo[tl]);
-    tLow[tl] = 0;
-    if (strstr(tLow, qLow)) addTitleHit(out, &n, max, it);
+    char tLow[160], tNorm[160]; size_t tl = 0, tnl = 0;
+    for (; it->titulo[tl] && tl < sizeof tLow - 1; tl++) {
+      unsigned char ch = (unsigned char)it->titulo[tl];
+      tLow[tl] = (char)tolower(ch);
+      if (isalnum(ch) && tnl < sizeof tNorm - 1) tNorm[tnl++] = (char)tolower(ch);
+    }
+    tLow[tl] = 0; tNorm[tnl] = 0;
+    if (strstr(tLow, qLow) || (qnl >= 2 && strstr(tNorm, qNorm))) addTitleHit(out, &n, max, it);
   }
   return n;
 }
 
 void aioui_abrir(int i) {
+  hubResetTransientState();
   abertura=0; saindo=0; paginaAnterior=-1; historyCount=0; navigationCount=0;
   sidebarOpen=0; dashboardReturn=connectOpen=dashboardFoco=0;
   freeStatusCat();
@@ -1464,7 +1655,7 @@ void aioui_abrir(int i) {
   aberto=1; geracao++; foco=0; lateral=0; entrada=pendente=0; indice=i;
   if (i >= 0) { instanciaSelecionada = i; instanciaVersao = addons_versao(); }
   alvo[0]=0; proximaConsulta=0; proximaEp[0]=0; buscaTermo[0]=0; histCount=0; histSel=-1; nuvioSyncState=0;
-  regraSelecionada=linkSelecionado=-1; evidenciaSelecionada=0; soManifesto=0; ultimaAtualizacao=0;
+  regraSelecionada=linkSelecionado=-1; linkInstQr=0; evidenciaSelecionada=0; soManifesto=0; ultimaAtualizacao=0;
   memset(dashboardLinha,0,sizeof dashboardLinha);
   memset(dashboardScroll,0,sizeof dashboardScroll); memset(dashboardVel,0,sizeof dashboardVel);
   memset(&snap,0,sizeof snap); snap.estatisticas=snap.erros=snap.filtrados=-1; mensagem[0]=0;
@@ -1506,7 +1697,7 @@ static void mudar(int p) {
   }
   pagina=p; foco=0; lateral=0; navigationCount=0; mensagem[0]=0;
   subEditReset();
-  regraSelecionada=-1; linkSelecionado=-1; evidenciaSelecionada=0; tituloPointOff=0; celular_fechar();
+  regraSelecionada=-1; linkSelecionado=-1; linkInstQr=0; evidenciaSelecionada=0; tituloPointOff=0; celular_fechar();
 }
 static void campo(int qual) {
   entrada=qual;
@@ -1530,6 +1721,22 @@ static int nLegendas(void) {
   int n=0; for(int i=0;i<snap.addons;i++) if(snap.addon[i].legenda) n++;
   return n;
 }
+static int hubFontesServicosVisiveis(void) {
+  int n = 0;
+  for (int i = 0; i < snap.servicos; i++) {
+    if (!strcasecmp(snap.servico[i].nome, "Usenet")) continue;
+    n++;
+  }
+  return n;
+}
+static int hubFontesAddonRealIdx(int visIdx) {
+  int k = 0;
+  for (int i = 0; i < snap.addons; i++) {
+    if (snap.addon[i].legenda) continue;
+    if (k++ == visIdx) return i;
+  }
+  return -1;
+}
 static const char *serviceAtivo(void) {
   for(int i=0;i<snap.servicos;i++) if(snap.servico[i].ativo) return snap.servico[i].nome;
   return NULL;
@@ -1548,19 +1755,40 @@ static int editCycleTriBool(const char *dotPath);
 static void openRegraEditor(int regraIdx, int retFoco);
 static void startQueryPedido(int op);
 static void startQueryPedidoArg(int op, const char *arg);
+static int linkVisivel(int i) {
+  return i >= 0 && i < snap.resultados
+    && strcmp(snap.resultado[i].tipo, "HTTP")
+    && strcmp(snap.resultado[i].tipo, "P2P")
+    && strcmp(snap.resultado[i].tipo, "Desconhecido");
+}
+static int nLinksVisiveis(void) {
+  int n = 0;
+  for (int i = 0; i < snap.resultados; i++) if (linkVisivel(i)) n++;
+  return n;
+}
+static int hubLinkRealIdx(int visIdx) {
+  int k = 0;
+  for (int i = 0; i < snap.resultados; i++) if (linkVisivel(i)) {
+    if (k++ == visIdx) return i;
+  }
+  return -1;
+}
+static int hubFontesFechada(void) {
+  return snap.valida && !snap.configurada && (snap.addons - nLegendas()) <= 0 && !snap.servicos;
+}
 static int nConteudo(void) {
   if (subModo != SUB_NENHUM) return subNConteudo();
   if(pagina==SEM) return 3;
   if(pagina==INSTANCIA) return 11;
   if(pagina==SERVICOS) return 6;
-  if(pagina==IMPORTAR) return 2;
+  if(pagina==IMPORTAR) return 3;
   if(pagina==PRONTO) return 2;
   if(pagina==PAINEL) return 11;
   if(pagina==CONTA) { int inst[64]; int ni = aioui_instancias(inst, 64); return (ni > 1 ? ni : 0) + 9; }
   if(pagina==CATALOGOS) return snap.catalogos+5;
-  if(pagina==FONTES) return snap.addons-nLegendas()+snap.servicos+9;
-  if(pagina==LEGENDAS) return nLegendas()+snap.legendas+2;
-  if(pagina==LINKS) return snap.links+3;
+  if(pagina==FONTES) return hubFontesFechada() ? 1 : (snap.addons-nLegendas()+hubFontesServicosVisiveis()+9);
+  if(pagina==LEGENDAS) return snap.legendas;
+  if(pagina==LINKS) return nLinksVisiveis()+1;
   if(pagina==FILTROS) {
     if(regraSelecionada>=0) { int n=2; for(int i=0;i<snap.detalhes;i++) if(regraPertence(&snap.detalhe[i])) n++; return n; }
     return 11;
@@ -1568,13 +1796,12 @@ static int nConteudo(void) {
   if(pagina==SAUDE) return 4 + (histCount > 0 ? histCount : 0);
   if(pagina==AVANCADO) return 14;
   if(pagina==REVISAR) return editState.hasConflict ? 3 : 2;
-  if(pagina==TITULO_BUSCA) { AioTitleHit hits[16]; int n = collectTitleHits(hits, 16); return n + 2; }
+  if(pagina==TITULO_BUSCA) { AioTitleHit hits[16]; int n = collectTitleHits(hits, 16); return searchNeedsAuth ? 2 : (n + 1); }
   if(pagina==TITULO) return (evidenciaSelecionada?snap.evidencias:snap.resultados)+3;
   return 2;
 }
 static int temBotoesFatos(void) {
-  if (subModo != SUB_NENHUM) return 0;
-  return (pagina >= CONTA && pagina <= AVANCADO) || pagina == LINKS || pagina == LEGENDAS;
+  return subModo == SUB_NENHUM && pagina == CONTA;
 }
 static int nLinhas(void) {
   return nConteudo()+(temBotoesFatos()?2:0);
@@ -1596,7 +1823,10 @@ static void acao(void) {
   if (entrada == 30) return;
   if(lateral) {
     if(PAINEL+foco!=pagina) previa(foco);
-    lateral=0; foco=pagina==PAINEL?dashboardFoco:0; navigationCount=0;
+    lateral=0;
+    foco=(pagina==PAINEL) ? dashboardFoco
+       : (pagina==railOriginPage && railOriginFoco>=0 && railOriginFoco<nLinhas()) ? railOriginFoco : 0;
+    railOriginPage=-1; navigationCount=0;
     return;
   }
   if(temBotoesFatos() && foco>=nLinhas()-2) {
@@ -1619,22 +1849,43 @@ static void acao(void) {
     if(foco==0) {
       if(celular_disponivel() && celular_abrir(i18n("Link de instalação"))) entrada=3;
       else campo(3);
+    } else if(foco==1) {
+      celular_fechar(); entrada=0; mensagem[0]=0;
+      if(historyCount) {
+        historyCount--; pagina=history[historyCount].page;
+        foco=history[historyCount].focus; lateral=history[historyCount].side;
+        navigationCount=0;
+        if(pagina==PAINEL) dashboardReturn=0;
+      } else mudar(SERVICOS);
     } else campo(3);
   } else if(pagina==PRONTO) mudar(snap.valida?(foco?CATALOGOS:PAINEL):(foco?SERVICOS:IMPORTAR));
   else if(pagina==PAINEL) {
-    if(foco<6 && !snap.valida && foco!=0 && foco!=4) { geracao++; atualizarRede(0); }
-    else if(foco<6 && !snap.configurada && (foco==1 || foco==2)) { foco=9; acao(); }
-    else if(foco<6) {
-      const int pages[]={CONTA, FONTES, FILTROS, CATALOGOS, SAUDE, AVANCADO};
-      mudar(pages[foco]);
+    if(foco<6) {
+      static const int pages[]={FONTES, FILTROS, CATALOGOS, SAUDE, CONTA, AVANCADO};
+      if(!snap.valida && foco!=4) {
+        int cool = rateMaxActive(apiBase[0]?apiBase:host, SDL_GetTicks());
+        if (cool > 0) {
+          rateCooldownClear(apiBase[0]?apiBase:host);
+          snprintf(mensagem, sizeof mensagem, "%s", i18n("Espera cancelada."));
+        }
+        geracao++; hubSkeletonIniciar(SDL_GetTicks()); atualizarRede(0);
+      } else if(!snap.configurada && (foco==0 || foco==1 || foco==5)) {
+        foco=9; acao();
+      } else {
+        mudar(pages[foco]);
+      }
     }
     else if(foco==6) campo(2);
-    else if(foco==7) mudar(FONTES);
+    else if(foco==7) { geracao++; hubSkeletonIniciar(SDL_GetTicks()); atualizarRede(0); }
     else if(foco==8) fechar();   // back to Complementos, where this screen opens from
-    else if(foco==9) {
-      connectOpen=1; connectFocus=0; connectStart();
+    else if(foco==9) { connectOpen=1; connectFocus=0; connectStart(); }
+    else {
+      if (rateMaxActive(apiBase[0]?apiBase:host, SDL_GetTicks()) > 0) {
+        rateCooldownClear(apiBase[0]?apiBase:host);
+        snprintf(mensagem, sizeof mensagem, "%s", i18n("Espera cancelada."));
+      }
+      geracao++; hubSkeletonIniciar(SDL_GetTicks()); atualizarRede(0);
     }
-    else { geracao++; atualizarRede(0); }
   } else if(pagina==CONTA) {
     int inst[64], ni = aioui_instancias(inst, 64);
     int multi = ni > 1 ? (ni > 64 ? 64 : ni) : 0;
@@ -1670,9 +1921,10 @@ static void acao(void) {
       mudar(editPendingCount() > 0 ? REVISAR : SERVICOS);
     }
   } else if(pagina==FONTES) {
+    if (hubFontesFechada() && foco == 0) { connectOpen=1; connectFocus=0; connectStart(); return; }
     int nonLeg = 0;
     for (int i = 0; i < snap.addons; i++) if (!snap.addon[i].legenda) nonLeg++;
-    int n=nonLeg+snap.servicos;
+    int n=nonLeg+hubFontesServicosVisiveis();
     if (foco < nonLeg) {
       int presetIdx = -1, k = 0;
       for (int i = 0; i < snap.addons; i++) {
@@ -1707,20 +1959,20 @@ static void acao(void) {
     else if(regraSelecionada>=0 && foco==nConteudo()-2) openRegraEditor(regraSelecionada, foco);
     else if(foco==nConteudo()-1) mudar(editPendingCount() > 0 ? REVISAR : SERVICOS);
   } else if(pagina==AVANCADO) {
-    if (foco == 0) mudar(REVISAR);
-    else if (foco == 1 && editUndoAvailable(SDL_GetTicks())) startMutationPedido(AIO_OP_UNDO_SAVE, 0);
-    else if (foco == 2) mudar(LEGENDAS);
-    else if (foco == 3) mudar(LINKS);
-    else if (foco == 4) openSub(SUB_AV_SEL_SYNC, 0, foco);
-    else if (foco == 5) openSub(SUB_AV_GROUPS, 0, foco);
-    else if (foco == 6) openSub(SUB_AV_PROXY, 0, foco);
-    else if (foco == 7) openSub(SUB_AV_PLAYBACK, 0, foco);
-    else if (foco == 8) openSub(SUB_AV_VARIANTS, 0, foco);
-    else if (foco == 9) { startQueryPedidoArg(AIO_OP_COMMUNITY_LIST, "templates"); openSub(SUB_AV_COMMUNITY, 0, foco); }
-    else if (foco == 10) openSub(SUB_AV_PROFILES_CLIENTS, 0, foco);
+    if (foco == 0) openSub(SUB_AV_PROXY, 0, foco);
+    else if (foco == 1) { startQueryPedidoArg(AIO_OP_COMMUNITY_LIST, "templates"); openSub(SUB_AV_COMMUNITY, 0, foco); }
+    else if (foco == 2) openSub(SUB_AV_SEL_SYNC, 0, foco);
+    else if (foco == 3) openSub(SUB_AV_VARIANTS, 0, foco);
+    else if (foco == 4) openSub(SUB_AV_PROFILES_CLIENTS, 0, foco);
+    else if (foco == 5) mudar(REVISAR);
+    else if (foco == 6 && editUndoAvailable(SDL_GetTicks())) startMutationPedido(AIO_OP_UNDO_SAVE, 0);
+    else if (foco == 7) mudar(LEGENDAS);
+    else if (foco == 8) mudar(LINKS);
+    else if (foco == 9) openSub(SUB_AV_GROUPS, 0, foco);
+    else if (foco == 10) openSub(SUB_AV_PLAYBACK, 0, foco);
     else if (foco == 11) openSub(SUB_AV_ANALYTICS, 0, foco);
     else if (foco == 12) openSub(SUB_AV_WATCHSTATE, 0, foco);
-    else mudar(SERVICOS);
+    else if (foco == 13) mudar(SERVICOS);
   } else if(pagina==REVISAR) {
     if (editState.hasConflict) {
       if (foco == 0) { geracao++; atualizarRede(0); editDiscard(); mudar(CONTA); }
@@ -1731,17 +1983,42 @@ static void acao(void) {
       else { editDiscard(); mudar(CONTA); }
     }
   } else if(pagina==LINKS) {
-    if(foco<snap.links) {
-      int k=0;
-      for(int i=0;i<snap.resultados;i++) if(strcmp(snap.resultado[i].tipo,"HTTP") && strcmp(snap.resultado[i].tipo,"P2P") && strcmp(snap.resultado[i].tipo,"Desconhecido")) {
-        if(k++==foco) { if(celular_abrir_link(i18n("Abrir no celular"),snap.resultado[i].destino)) linkSelecionado=i; break; }
+    if(foco<nLinksVisiveis()) {
+      int i = hubLinkRealIdx(foco);
+      if(i >= 0) {
+        if(linkSelecionado == i) {
+          celular_fechar(); linkSelecionado = -1; linkInstQr = 0;
+        } else {
+          linkSelecionado = -1; linkInstQr = 0; celular_fechar();
+          if(celular_abrir_link(i18n("Abrir no celular"), snap.resultado[i].destino)) linkSelecionado = i;
+        }
       }
-    } else if(foco==snap.links) campo(2);
-    else mudar(foco==snap.links+1?IMPORTAR:FONTES);
+    } else {
+      if(linkInstQr) {
+        celular_fechar(); linkInstQr = 0;
+      } else {
+        linkSelecionado = -1; celular_fechar();
+        if(base[0] && celular_abrir_link(i18n("Link de instalação"), base)) linkInstQr = 1;
+      }
+    }
   } else if(pagina==LEGENDAS) {
-    if(foco==0) campo(2);
-    else if(foco<=nLegendas() || foco==nConteudo()-1) mudar(SERVICOS);
+    if(foco>=0 && foco<snap.legendas && snap.legenda[foco].idioma[0]) {
+      if((foco==0 || foco==1) && snap.legendas>1) {
+        AioLegenda t = snap.legenda[0]; snap.legenda[0] = snap.legenda[1]; snap.legenda[1] = t;
+        if(snap.legenda[0].idioma[0]) ling_local_legenda(snap.legenda[0].idioma);
+        if(snap.legenda[1].idioma[0]) ling_local_legenda2(snap.legenda[1].idioma);
+      } else if(foco>1) {
+        AioLegenda t = snap.legenda[1]; snap.legenda[1] = snap.legenda[foco]; snap.legenda[foco] = t;
+        if(snap.legenda[1].idioma[0]) ling_local_legenda2(snap.legenda[1].idioma);
+      } else {
+        const char *cod = snap.legenda[0].idioma;
+        const char *p1 = ling_legenda();
+        if(p1[0] && strcmp(p1, cod)) ling_local_legenda2(p1);
+        ling_local_legenda(cod);
+      }
+    }
   } else if(pagina==TITULO_BUSCA) {
+    if (searchNeedsAuth) { if (foco == 0) { connectOpen=1; connectFocus=0; connectStart(); } else campo(2); return; }
     AioTitleHit hits[16]; int nh = collectTitleHits(hits, 16);
     if (foco < nh) {
       snprintf(alvo, sizeof alvo, "%s", hits[foco].imdb);
@@ -1759,7 +2036,7 @@ static void acao(void) {
       }
       return;
     }
-    else if(foco==0) campo(2); else if(foco==1) { geracao++; atualizarRede(0); }
+    else if(foco==0) { evidenciaSelecionada=0; tituloPointOff=0; } else if(foco==1) campo(2);
     else if(foco>=2 && foco-2<snap.resultados && snap.resultado[foco-2].destino[0]) {
       if(celular_abrir_link(i18n("Abrir no celular"),snap.resultado[foco-2].destino)) linkSelecionado=foco-2;
     }
@@ -1769,19 +2046,19 @@ static void acao(void) {
         rateCooldownClear(apiBase[0]?apiBase:host);
         snprintf(mensagem, sizeof mensagem, "%s", i18n("Espera cancelada."));
       } else { geracao++; atualizarRede(0); }
-    } else if (foco == 1) campo(2);
-    else if (foco == 2) mudar(TITULO);
-    else if (foco - 3 >= 0 && foco - 3 < histCount) {
-      histSel = foco - 3;
+    } else if (foco == 1) {
+      startQueryPedido(AIO_OP_HEALTH_TEST);
+      openSub(SUB_SAUDE_TESTE, 0, foco);
+    } else if (foco == 2) campo(2);
+    else if (foco == 3) mudar(TITULO);
+    else if (foco - 4 >= 0 && foco - 4 < histCount) {
+      histSel = foco - 4;
       snap.http[3] = histCache[histSel].http; snap.ms[3] = (int)histCache[histSel].clientMs;
       snap.estatisticas = histCache[histSel].statistics; snap.erros = histCache[histSel].errors;
       snap.playable = histCache[histSel].playable;
       snap.evidencias = histCache[histSel].evidenceCount; snap.evidenceOmitted = histCache[histSel].omitted;
       memcpy(snap.evidencia, histCache[histSel].evidence, sizeof snap.evidencia);
       evidenciaSelecionada = 1; mudar(TITULO); evidenciaSelecionada = 1; foco = 2;
-    } else if (foco == 3 + histCount) {
-      startQueryPedido(AIO_OP_HEALTH_TEST);
-      openSub(SUB_SAUDE_TESTE, 0, foco);
     } else mudar(SERVICOS);
   }
   else mudar(SERVICOS);
@@ -1792,7 +2069,17 @@ static void manualConnect(void) {
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_",NULL);
   teclado_mascarar(1);
 }
-static void irRail(void) { dashboardFoco=foco; lateral=1; foco=0; navigationCount=0; }
+static void irRail(void) {
+  if (pagina == PAINEL) dashboardFoco = foco;
+  railOriginPage = pagina;
+  railOriginFoco = foco;
+  lateral = 1;
+  foco = (pagina >= PAINEL && pagina <= AVANCADO) ? pagina - PAINEL
+       : (pagina == LINKS || pagina == REVISAR) ? 1
+       : (pagina == LEGENDAS) ? 4
+       : (pagina == TITULO || pagina == TITULO_BUSCA) ? 5 : 0;
+  navigationCount = 0;
+}
 // Rail preview: swap the section without stacking history; Back from any section returns to the overview.
 static void previa(int i) {
   int target=PAINEL+i;
@@ -1801,13 +2088,13 @@ static void previa(int i) {
   if(target!=PAINEL) { history[0].page=PAINEL; history[0].focus=dashboardFoco; history[0].side=0; historyCount=1; }
   pagina=target; dashboardReturn=0; mensagem[0]=0;
   subEditReset();
-  regraSelecionada=-1; linkSelecionado=-1; evidenciaSelecionada=0; tituloPointOff=0; celular_fechar();
+  regraSelecionada=-1; linkSelecionado=-1; linkInstQr=0; evidenciaSelecionada=0; tituloPointOff=0; celular_fechar();
 }
 static int dashboardCompleto(void);
 static int cabecalhoIds(int *ids);
 static int dashboardCta(void);
-static int dashboardVis[6]={3,3,3,3,3,3};
-// D-pad follows the drawn grid: header actions, then the banner or the stat row, then cards.
+static int dashboardVis[6]={4,4,4,4,4,4};
+// D-pad follows the 3x2 card grid: header actions, banner CTA (when limited), then 3x2 cards.
 static void dashboardTecla(SDL_Keycode k) {
   int ids[3],n=cabecalhoIds(ids),hi=-1,cta=dashboardCta(),completo=dashboardCompleto();
   for(int i=0;i<n;i++) if(ids[i]==foco) hi=i;
@@ -1815,7 +2102,7 @@ static void dashboardTecla(SDL_Keycode k) {
   if(hi>=0) {
     if(left) { if(hi) foco=ids[hi-1]; else irRail(); }
     else if(right) { if(hi<n-1) foco=ids[hi+1]; }
-    else if(down) foco=completo?(hi<2?hi:2):cta;
+    else if(down) foco=completo?(hi==0?1:2):cta;
     return;
   }
   if(foco==cta) {
@@ -1823,29 +2110,13 @@ static void dashboardTecla(SDL_Keycode k) {
     return;
   }
   if(foco>=6) { foco=completo?0:cta; return; }
-  int rolavel=completo || (foco>=4 && (snap.valida || foco==5));
+  int rolavel=completo;
   int total=dashboardTotal(foco), vis=dashboardVis[foco], step=down-up;
   if(rolavel && step && dashboardLinha[foco]+step>=0 && dashboardLinha[foco]+step<=total-vis) { dashboardLinha[foco]+=step; return; }
-  if(completo) {
-    if(up) foco=foco>=3?foco-3:ids[foco<n?foco:n-1];
-    else if(down) { if(foco<3) foco+=3; }
-    else if(left) { if(foco%3) foco--; else irRail(); }
-    else if(right && foco%3<2) foco++;
-  } else if(foco<4) {
-    if(left) { if(foco) foco--; else irRail(); }
-    else if(right) { if(foco<3) foco++; }
-    else if(up) foco=cta;
-    else if(down) foco=!snap.valida?4:foco<2?4:5;
-  } else if(!snap.valida) {
-    // Unavailable catalogs collapse to a row above the full-width diagnostics.
-    if(left) irRail();
-    else if(up) foco=foco==5?4:0;
-    else if(down && foco==4) foco=5;
-  } else {
-    if(left) { if(foco==5) foco=4; else irRail(); }
-    else if(right) foco=5;
-    else if(up) foco=foco==4?0:2;
-  }
+  if(up) foco=foco>=3?foco-3:(completo?ids[foco<n?foco:n-1]:cta);
+  else if(down) { if(foco<3) foco+=3; }
+  else if(left) { if(foco%3) foco--; else irRail(); }
+  else if(right && foco%3<2) foco++;
 }
 void aioui_evento(const SDL_Event *e) {
   if(!aberto) return;
@@ -1853,6 +2124,27 @@ void aioui_evento(const SDL_Event *e) {
   if(teclado_aberto()) { teclado_evento(e); return; }
   if(e->type!=SDL_KEYDOWN) return;
   SDL_Keycode k=e->key.keysym.sym;
+  if (e->key.repeat && (k == SDLK_UP || k == SDLK_DOWN)) {
+    Uint32 agora = SDL_GetTicks();
+    if (agora - lastRepeatMs < HUB_MV01_REPEAT_MS) return;
+    lastRepeatMs = agora;
+  }
+  if (hubPerguntaOpen) {
+    if (nv_tecla_voltar(e)) { hubPerguntaFechar(); return; }
+    if (k == SDLK_LEFT || k == SDLK_UP) { hubPerguntaFocus = 0; return; }
+    if (k == SDLK_RIGHT || k == SDLK_DOWN) { hubPerguntaFocus = 1; return; }
+    if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !e->key.repeat) {
+      int act = hubPerguntaAction;
+      int foc = hubPerguntaFocus;
+      hubPerguntaFechar();
+      if (foc == 0) {
+        if (act == 1) startMutationPedido(AIO_OP_APPLY_DRAFT, 0);
+        else if (act == 2) { editDiscard(); snprintf(mensagem, sizeof mensagem, "%s", i18n("Rascunho descartado.")); }
+      }
+      return;
+    }
+    return;
+  }
   if (entrada == 30) {
     if (nv_tecla_voltar(e)) {
       celb_fechar_dono(CELB_TECLADO);
@@ -1878,19 +2170,25 @@ void aioui_evento(const SDL_Event *e) {
     navigationCount=0; return;
   }
   if(nv_tecla_voltar(e)) {
-    if(pagina==PAINEL && lateral) { lateral=0; foco=dashboardFoco; navigationCount=0; return; }
+    if (subModo != SUB_NENHUM && subVoltar()) return;
+    if(entrada==3 || linkSelecionado>=0 || linkInstQr) { celular_fechar(); entrada=0; linkSelecionado=-1; linkInstQr=0; return; }
+    if(pagina==FILTROS && regraSelecionada>=0) { foco=regraSelecionada+1; lateral=0; regraSelecionada=-1; railOriginPage=-1; return; }
+    if(lateral && railOriginPage>=0) {
+      pagina=railOriginPage; lateral=0; foco=pagina==PAINEL?dashboardFoco:railOriginFoco;
+      railOriginPage=-1; navigationCount=0; return;
+    }
+    if(pagina==PAINEL && lateral) { lateral=0; foco=dashboardFoco; railOriginPage=-1; navigationCount=0; return; }
     if(dashboardReturn) {
       pagina=PAINEL; lateral=0; foco=dashboardFoco; dashboardReturn=0;
       if(historyCount && history[historyCount-1].page==PAINEL) historyCount--;
       navigationCount=0; return;
     }
-    if(entrada==3 || linkSelecionado>=0) { celular_fechar(); entrada=0; linkSelecionado=-1; return; }
-    if (subModo != SUB_NENHUM && subVoltar()) return;
-    if(pagina==FILTROS && regraSelecionada>=0) { foco=regraSelecionada+1; lateral=0; regraSelecionada=-1; return; }
+    if(pagina==SAUDE && histSel>=0) { histSel=-1; return; }
+    if(pagina==TITULO && evidenciaSelecionada) { evidenciaSelecionada=0; foco=2; return; }
     if(historyCount) {
       historyCount--; pagina=history[historyCount].page;
       foco=history[historyCount].focus; lateral=history[historyCount].side;
-      navigationCount=0; celular_fechar();
+      navigationCount=0; celular_fechar(); mensagem[0]=0;
       if(pagina==PAINEL) dashboardReturn=0;
     } else fechar();
     return;
@@ -1899,26 +2197,31 @@ void aioui_evento(const SDL_Event *e) {
     dashboardTecla(k); return;
   }
   // Moving along the rail previews each section at once, so the rail visibly opens pages.
-  if(lateral && pagina>=PAINEL && pagina<=AVANCADO && (k==SDLK_UP || k==SDLK_DOWN)) {
+  if(lateral && pagina>=PAINEL && pagina!=REVISAR && (k==SDLK_UP || k==SDLK_DOWN)) {
     int next=foco+(k==SDLK_DOWN?1:-1);
     if(next>=0 && next<7) { foco=next; previa(next); }
     return;
   }
-  if(lateral && pagina>=PAINEL && pagina<=AVANCADO && k==SDLK_RIGHT) {
-    lateral=0; foco=pagina==PAINEL?dashboardFoco:0; navigationCount=0; return;
+  if(lateral && pagina>=PAINEL && pagina!=REVISAR && k==SDLK_RIGHT) {
+    lateral=0;
+    foco=(pagina==PAINEL) ? dashboardFoco
+       : (pagina==railOriginPage && railOriginFoco>=0 && railOriginFoco<nLinhas()) ? railOriginFoco
+       : (pagina==TITULO && nLinhas()>2 ? 2 : 0);
+    railOriginPage=-1; navigationCount=0; return;
   }
-  if(pagina==PAINEL && lateral && k==SDLK_RIGHT) { lateral=0; foco=dashboardFoco; navigationCount=0; return; }
   if (subModo != SUB_NENHUM && (k==SDLK_UP || k==SDLK_DOWN || k==SDLK_LEFT || k==SDLK_RIGHT || k==SDLK_PAGEUP || k==SDLK_PAGEDOWN) && subEvento(k)) return;
   if(k==SDLK_UP || k==SDLK_DOWN || k==SDLK_LEFT || k==SDLK_RIGHT) {
     int first=0,total=0,step=(k==SDLK_DOWN)-(k==SDLK_UP);
     if(subModo != SUB_NENHUM) total=subNConteudo();
-    else if(pagina==CATALOGOS) total=snap.catalogos;
+    else if(pagina==CATALOGOS) total=snap.catalogos+1;
     else if(pagina==TITULO) { first=2;total=evidenciaSelecionada?snap.evidencias:snap.resultados; }
-    else if(pagina==FONTES) total=snap.addons-nLegendas()+snap.servicos+7;
-    else if(pagina==LINKS) total=snap.links;
+    else if(pagina==FONTES) total=hubFontesFechada()?1:(snap.addons-nLegendas()+hubFontesServicosVisiveis()+7);
+    else if(pagina==LINKS) total=nConteudo();
     else if(pagina==FILTROS) total=regraSelecionada>=0?nConteudo()-1:11;
-    else if(pagina==LEGENDAS) total=nConteudo()-2;
+    else if(pagina==LEGENDAS) total=nConteudo();
     else if(pagina==SAUDE) total=nConteudo();
+    else if(pagina==AVANCADO) total=nConteudo();
+    else if(pagina==TITULO_BUSCA && !searchNeedsAuth) total=nConteudo();
     int adjacent=foco+step,visible=0;
     for(int i=0;i<navigationCount;i++) if(navigationTargets[i].foco==adjacent && navigationTargets[i].lateral==0) visible=1;
     // Reveal an adjacent hidden row before geometry can select a footer.
@@ -1927,21 +2230,41 @@ void aioui_evento(const SDL_Event *e) {
     for(int i=0;i<navigationCount;i++) if(navigationTargets[i].foco==foco && navigationTargets[i].lateral==lateral) current=i;
     int next=focus_rect_nearest(navigationRects,navigationCount,current,
       (k==SDLK_RIGHT)-(k==SDLK_LEFT),(k==SDLK_DOWN)-(k==SDLK_UP));
-    if(next>=0) { foco=navigationTargets[next].foco; lateral=navigationTargets[next].lateral; return; }
+    if(next>=0) {
+      if(next==current && k==SDLK_LEFT && !lateral && pagina>=PAINEL && pagina!=REVISAR && subModo==SUB_NENHUM) {
+        irRail(); return;
+      }
+      if(!lateral && navigationTargets[next].lateral) {
+        if(pagina==PAINEL) dashboardFoco=foco;
+        railOriginPage=pagina; railOriginFoco=foco;
+      }
+      foco=navigationTargets[next].foco; lateral=navigationTargets[next].lateral; return;
+    }
   }
   if(pagina==CATALOGOS && !lateral && foco<snap.catalogos && (k==SDLK_PAGEUP || k==SDLK_PAGEDOWN)) {
     int f=fileira(foco);
     if(f>=0) { fil_mover(f,k==SDLK_PAGEUP?-1:1); desc_remontar_fileiras(); }
     return;
   }
+  if(pagina==INSTANCIA && (k==SDLK_PAGEUP || k==SDLK_PAGEDOWN)) {
+    maisHosts = !maisHosts; foco = maisHosts ? 4 : 0; return;
+  }
   if(pagina==INSTANCIA && (k==SDLK_UP || k==SDLK_DOWN)) {
-    const int ordem[]={0,1,2,3,10,7,8,9}, outras[]={4,5,6,10,7,8,9};
-    const int *v=maisHosts?outras:ordem; int n=maisHosts?7:8;
+    if (foco == 8 || foco == 9) {
+      if (k == SDLK_UP) foco = 10;
+      return;
+    }
+    const int ordem[]={0,1,2,3,10,7}, outras[]={4,5,6,10,7};
+    const int *v=maisHosts?outras:ordem; int n=maisHosts?5:6;
     for(int i=0;i<n;i++) if(v[i]==foco) {
       int j=i+(k==SDLK_UP?-1:1); if(j>=0 && j<n) foco=v[j]; return;
     }
   }
-  if(k==SDLK_LEFT && pagina>=PAINEL && pagina!=REVISAR && pagina!=TITULO_BUSCA && subModo==SUB_NENHUM) { lateral=1; foco=pagina<=AVANCADO?pagina-PAINEL:0; }
+  if(pagina==INSTANCIA && (k==SDLK_LEFT || k==SDLK_RIGHT) && (foco>=7 && foco<=9)) {
+    int next = foco + (k==SDLK_RIGHT?1:-1);
+    if (next>=7 && next<=9) { foco=next; return; }
+  }
+  if(k==SDLK_LEFT && !lateral && pagina>=PAINEL && pagina!=REVISAR && subModo==SUB_NENHUM) { irRail(); }
   else if(k==SDLK_RIGHT && lateral) { lateral=0; foco=0; }
   else if(k==SDLK_UP && foco>0) foco--;
   else if(k==SDLK_DOWN && foco<(lateral?7:nLinhas())-1) foco++;
@@ -2269,222 +2592,535 @@ void aioui_atualizar(float dt,Uint32 agora) {
 }
 
 // Rendering is fixed-cost per visible page: no network, JSON, regex or allocation.
-static void texto(TxtEstilo e,const char *s,float x,float y,float w,int cor) {
-  float escala=gfx_escala_txt();
-  if(e==TXT_ILHA_SUB)e=TXT_ILHA_SUB_L;
-  TXT_INI();
-  TxtLinha t=txt_linha_corta(e,s,cor,cor,cor,255,w/escala);
-  txt_desenhar(t,x/escala,y/escala);
-  TXT_FIM();
+static const float aioTexto[3] = { GFX_TOK_RGB(NV_C_GLASS_FG) };
+static const float aioOk[3]    = { GFX_TOK_RGB(NV_C_STATUS_GREEN) };
+static const float aioErr[3]   = { GFX_TOK_RGB(NV_C_STATUS_RED) };
+static const float aioWarn[3]  = { GFX_TOK_RGB(NV_C_STATUS_YELLOW) };
+
+static unsigned hubFocusTok(void) { return hubVidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS; }
+static unsigned hubChipTok(void) { return hubVidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP; }
+static unsigned hubKeyTok(void) { return hubVidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY; }
+static unsigned hubSegOnTok(void) { return hubVidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON; }
+static unsigned hubCardTok(void) { return hubVidro() ? NV_C_CARD_SOFT : NV_C_SOLID_INFO; }
+static unsigned hubStrokeTok(void) { return hubVidro() ? NV_C_STROKE_SOFT : NV_C_ISLAND_SOLID_STROKE; }
+
+static void hubFormatMs(int ms, char *out, size_t n) {
+  if (ms >= 1000) {
+    int s = ms / 1000;
+    int d = (ms % 1000) / 100;
+    snprintf(out, n, "%d,%d s", s, d);
+  } else {
+    snprintf(out, n, "%d ms", ms);
+  }
 }
-static float blocoEstilo(TxtEstilo estilo,const char *s,float x,float y,float w,float leading,int linhas) {
-  float scale=gfx_escala_txt();
+static void hubHostCurto(const char *src, char *dst, size_t n) {
+  if (!src || !src[0]) { snprintf(dst, n, "%s", "AIOStreams"); return; }
+  const char *p = src;
+  if (!strncmp(p, "https://", 8)) p += 8;
+  else if (!strncmp(p, "http://", 7)) p += 7;
+  size_t i = 0;
+  while (p[i] && p[i] != '/' && i < n - 1) { dst[i] = p[i]; i++; }
+  dst[i] = 0;
+  if (!dst[0]) snprintf(dst, n, "%s", "AIOStreams");
+}
+static float hubTxtDraw(TxtEstilo e, const char *s, float x, float y, float w, unsigned tok, float a, int direita, int raw) {
+  float scale = gfx_escala_txt();
+  float alpha = hubA(tok) * anim_clamp(a, 0.0f, 1.0f);
+  if (alpha <= 0.002f || !s || !s[0]) return 0.0f;
+  int r = (int)((tok >> 24) & 0xFFu), g = (int)((tok >> 16) & 0xFFu), b = (int)((tok >> 8) & 0xFFu);
   TXT_INI();
-  float h=txt_bloco_corta(estilo,s,238,238,238,x/scale,y/scale,w/scale,leading,1,linhas)*scale;
+  TxtLinha l = raw ? txt_linha_corta_bruta(e, s, r, g, b, 255, w / scale)
+                   : txt_linha_corta(e, s, r, g, b, 255, w / scale);
+  float lw = l.w * scale;
+  txt_desenhar_alpha(l, (direita ? x - lw : x) / scale, y / scale, alpha);
+  TXT_FIM();
+  return lw;
+}
+static float hubTxt(TxtEstilo e, const char *s, float x, float y, float w, unsigned tok, float a, int direita) {
+  return hubTxtDraw(e, s, x, y, w, tok, a, direita, 0);
+}
+static float hubTxtBruta(TxtEstilo e, const char *s, float x, float y, float w, unsigned tok, float a, int direita) {
+  return hubTxtDraw(e, s, x, y, w, tok, a, direita, 1);
+}
+static float largura(TxtEstilo e, const char *s) {
+  if (!s || !s[0]) return 0.0f;
+  float scale = gfx_escala_txt();
+  TXT_INI();
+  TxtLinha l = txt_linha_corta_bruta(e, s, 255, 255, 255, 255, 4000);
+  TXT_FIM();
+  return (float)l.w * scale;
+}
+static void hubTxtCenter(TxtEstilo e, const char *s, float cx, float y, float maxW, unsigned tok, float a) {
+  float w = fminf(largura(e, s), maxW);
+  hubTxtBruta(e, s, cx - w * 0.5f, y, maxW, tok, a, 0);
+}
+static void hubBlocoCenter(TxtEstilo e, const char *s, float cx, float y, float maxW, float leading, int maxLines, unsigned tok, float a) {
+  if (!s || !s[0] || maxLines <= 0) return;
+  char line[256] = "", word[256] = "";
+  const char *p = s;
+  int ln = 0;
+  while (*p && ln < maxLines) {
+    while (*p == ' ') p++;
+    if (!*p) break;
+    size_t wi = 0;
+    while (p[wi] && p[wi] != ' ' && wi < sizeof word - 1) wi++;
+    memcpy(word, p, wi); word[wi] = 0;
+    p += wi;
+    char cand[520];
+    if (line[0]) snprintf(cand, sizeof cand, "%s %s", line, word);
+    else snprintf(cand, sizeof cand, "%s", word);
+    if (line[0] && largura(e, cand) > maxW && ln + 1 < maxLines) {
+      hubTxtCenter(e, line, cx, y + ln * leading, maxW, tok, a);
+      ln++;
+      snprintf(line, sizeof line, "%s", word);
+    } else {
+      size_t clen = strlen(cand);
+      if (clen >= sizeof line) clen = sizeof line - 1;
+      memcpy(line, cand, clen);
+      line[clen] = 0;
+    }
+  }
+  if (line[0] && ln < maxLines) hubTxtCenter(e, line, cx, y + ln * leading, maxW, tok, a);
+}
+static void texto(TxtEstilo e, const char *s, float x, float y, float w, int cor) {
+  if (e == TXT_ILHA_SUB) e = TXT_ILHA_SUB_L;
+  float a = (float)cor / 255.0f;
+  hubTxtBruta(e, s, x, y, w, NV_C_GLASS_FG, a > 0.85f ? 1.0f : a, 0);
+}
+static float txtCor(TxtEstilo e, const char *s, float x, float y, float w, const float *c, float a, int direita) {
+  float alpha = anim_clamp(a, 0.0f, 1.0f);
+  if (alpha <= 0.002f || !s || !s[0]) return 0.0f;
+  float scale = gfx_escala_txt();
+  TXT_INI();
+  TxtLinha l = txt_linha_corta_bruta(e, s, (int)(c[0]*255), (int)(c[1]*255), (int)(c[2]*255), 255, w / scale);
+  float lw = l.w * scale;
+  txt_desenhar_alpha(l, (direita ? x - lw : x) / scale, y / scale, alpha);
+  TXT_FIM();
+  return lw;
+}
+static float blocoEstilo(TxtEstilo estilo, const char *s, float x, float y, float w, float leading, int linhas) {
+  float scale = gfx_escala_txt();
+  TXT_INI();
+  float h = txt_bloco_corta(estilo, s, GFX_TOK_BYTES(NV_C_GLASS_FG), x / scale, y / scale, w / scale, leading, 1, linhas) * scale;
   TXT_FIM();
   return h;
 }
-static void bloco(const char *s,float x,float y,float w,int linhas) {
-  float alpha=gfx_opacidade_grupo; gfx_opacidade_grupo=alpha*.72f;
-  blocoEstilo(TXT_ILHA_SUB,s,x,y,w,28,linhas);
-  gfx_opacidade_grupo=alpha;
-}
-static void painel(float x,float y,float w,float h) {
-  GfxRect r={x,y,w,h};
-  t21_ilha_folha(r,T21_R_MODAL,1);
-}
-static void pointer(int i,int b) {
-  if(pagina==PAINEL && b && !lateral) dashboardFoco=foco;
-  lateral=b; foco=i;
-}
-// Upstream wrapper attribution: a catalog id carries the wrapper addon when it
-// embeds its name. Match is on normalized tokens; without a derivable match the
-// row shows the wrapping addon itself, as the approved mock does.
-static const char *origemCatalogo(int c) {
-  static char out[192];
-  char id[128]; size_t j=0;
-  for(size_t i=0;j<sizeof id-1 && snap.catalogo[c].id[i];i++) {
-    char ch=(char)tolower((unsigned char)snap.catalogo[c].id[i]);
-    id[j++]=(ch=='-'||ch=='_'||ch=='.')?' ':ch;
+static void hubAvatarInicial(const char *src, char *dst, size_t n) {
+  if (!dst || n == 0) return;
+  if (!src || !src[0]) { snprintf(dst, n, "M"); return; }
+  const unsigned char *u = (const unsigned char *)src;
+  while (*u == ' ' || *u == '\t') u++;
+  if (!*u) { snprintf(dst, n, "M"); return; }
+  if (*u < 0x80u) {
+    dst[0] = (char)(isalpha(*u) ? toupper(*u) : *u);
+    if (n > 1) dst[1] = 0;
+    return;
   }
-  id[j]=0;
-  for(int a=0;a<snap.addons;a++) {
-    char nome[96]; size_t k=0;
-    for(size_t i=0;k<sizeof nome-1 && snap.addon[a].nome[i];i++) {
-      char ch=(char)tolower((unsigned char)snap.addon[a].nome[i]);
-      nome[k++]=(ch=='-'||ch=='_'||ch=='.')?' ':ch;
-    }
-    nome[k]=0;
-    if(k>2 && strstr(id,nome)) { snprintf(out,sizeof out,"%s",snap.addon[a].nome); return out; }
+  size_t len = 1;
+  if ((*u & 0xE0u) == 0xC0u) len = 2;
+  else if ((*u & 0xF0u) == 0xE0u) len = 3;
+  else if ((*u & 0xF8u) == 0xF0u) len = 4;
+  for (size_t i = 1; i < len; i++) {
+    if ((u[i] & 0xC0u) != 0x80u) { len = 1; break; }
   }
-  snprintf(out,sizeof out,"AIOStreams");
-  return out;
+  if (len >= n) len = n - 1;
+  memcpy(dst, u, len);
+  dst[len] = 0;
 }
-static void click(int i,int b) { pointer(i,b); acao(); }
-static void voltarClick(int a,int b) {
-  (void)a; (void)b; SDL_Event e={0}; e.type=SDL_KEYDOWN; e.key.keysym.sym=SDLK_ESCAPE;
+static void hubClockAvatarGet(char *hhmm, size_t hn, char *init, size_t in) {
+  time_t now = time(NULL); struct tm clk; localtime_r(&now, &clk);
+  strftime(hhmm, hn, "%H:%M", &clk);
+  const ContaPerfil *prof = perfis_item_ativo();
+  hubAvatarInicial(prof && prof->nome[0] ? prof->nome : NULL, init, in);
+#ifdef NV_SHOT_HOOKS
+  if (hubShotId && hubShotCfg.clockText && hubShotCfg.clockText[0]) snprintf(hhmm, hn, "%s", hubShotCfg.clockText);
+  if (hubShotId && hubShotCfg.avatarInitial && hubShotCfg.avatarInitial[0]) hubAvatarInicial(hubShotCfg.avatarInitial, init, in);
+#endif
+}
+static void bloco(const char *s, float x, float y, float w, int linhas) {
+  float alpha = gfx_opacidade_grupo;
+  gfx_opacidade_grupo = alpha * .72f;
+  blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), s, x, y, w, 28, linhas);
+  gfx_opacidade_grupo = alpha;
+}
+static void pointer(int i, int b) {
+  if (pagina == PAINEL && b && !lateral) dashboardFoco = foco;
+  lateral = b; foco = i;
+}
+static void click(int i, int b) { pointer(i, b); acao(); }
+static void voltarClick(int a, int b) {
+  (void)a; (void)b;
+  SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE;
   aioui_evento(&e);
 }
-static float entradaDe(int coluna,int fila) {
-  return ajustes_animacoes_reduzidas_usuario()?1:revela_entra(1,revela_onda_atraso(coluna,fila),1+(Uint32)(entradaTempo*1000));
+static float entradaDe(int coluna, int fila) {
+  if (hubReduzido()) return anim_clamp(corpo, 0.0f, 1.0f);
+  int f = fila < 0 ? 0 : (fila > 8 ? 8 : fila);
+  (void)coluna;
+  float t = anim_clamp((entradaTempo - f * 0.024f) / HUB_MV02_IN_S, 0.0f, 1.0f);
+  return hubExpoOut(t);
 }
-static float itemInicio(int coluna,int fila,float *y) {
-  float alpha=gfx_opacidade_grupo, entry=entradaDe(coluna,fila);
-  gfx_opacidade_grupo=alpha*entry;
-  *y+=(1-entry)*NV_ENTRA_DY;
+static float itemInicio(int coluna, int fila, float *y) {
+  float alpha = gfx_opacidade_grupo, entry = entradaDe(coluna, fila);
+  gfx_opacidade_grupo = alpha * entry;
+  if (!hubReduzido()) *y += (1.0f - entry) * 16.0f;
   return alpha;
 }
-static void linha(int i,const char *icon,const char *nome,const char *sub,float x,float y,float w) {
-  float h=pagina==SEM?145:94, ty=pagina==SEM?38:17;
-  if(y+h<260 || y>920) return;
-  float alpha=gfx_opacidade_grupo;
-  float edge=anim_clamp(fminf((y+h-260)/24,(920-y)/24),0,1);
-  float entry=entradaDe(pagina==PAINEL?i%2:0,pagina==PAINEL?i/2:(int)((y-263)/94));
-  gfx_opacidade_grupo=alpha*edge*entry;
-  y+=(1-entry)*NV_ENTRA_DY;
-  plrui_linha_foco((GfxRect){x,y,w,h},22,focoDe(i,0));
-  plrui_material((GfxRect){x+20,y+(h-52)/2,52,52},16,0,.45f);
-  gfx_icone((GfxRect){x+32,y+(h-28)/2,28,28},icon,.85f,.88f,.89f,1);
-  texto(pagina==SEM?TXT_ILHA_NOME_L:TXT_ILHA_NOME,nome,x+94,y+ty,w-152,241);
-  texto(TXT_ILHA_SUB,sub,x+94,y+ty+36,w-152,174);
-  gfx_icone((GfxRect){x+w-44,y+(h-22)/2,22,22},"aj_chevron-right",.68f,.73f,.76f,1);
-  ponteiro_alvo(x,y,w,h,pointer,click,i,0);
-  gfx_opacidade_grupo=alpha;
+static void hubFocusSurface(GfxRect r, float raioPx, float f, float alpha, int ringOk) {
+  if (f <= 0.002f) return;
+  hubCor(r, raioPx, hubFocusTok(), f * alpha);
+  if (ringOk) hubAnel(r, raioPx, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * f * alpha);
 }
-static void botaoIc(int i,const char *nome,const char *ic,float x,float y,float w) {
-  float scale=gfx_escala_txt();
-  GfxRect r={x/scale,y/scale,fmaxf(w/scale,botao_largura(nome,ic,0)),T21_CTRL_H};
-  TXT_INI();
-  botao_pilula(r,nome,ic,focoDe(i,0),0,0,1);
-  TXT_FIM();
-  ponteiro_alvo(x,y,r.w*scale,r.h*scale,pointer,click,i,0);
+static void hubCardSurface(GfxRect r, float raioPx, float alpha) {
+  hubCor(r, raioPx, hubCardTok(), alpha);
+  hubAnel(r, raioPx, 1.0f, hubStrokeTok(), 0.45f * alpha);
 }
-static void botao(int i,const char *nome,float x,float y,float w) { botaoIc(i,nome,NULL,x,y,w); }
-static float botaoW(int i,const char *nome,const char *ic,float x,float y) {
-  botaoIc(i,nome,ic,x,y,0); return botao_largura(nome,ic,0)*gfx_escala_txt();
+static float hubSelo(float x, float y, const char *s, unsigned dotTok, int hasDot, unsigned txtTok, unsigned bgTok, float alpha, int direita, int raw) {
+  float h = 30.0f;
+  TxtEstilo est = hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT);
+  float tw = largura(est, s);
+  float w = tw + (hasDot ? 42.0f : 28.0f);
+  if (direita) x -= w;
+  hubCor((GfxRect){x, y, w, h}, NV_R_PILL, bgTok, alpha);
+  if (hasDot) hubCor((GfxRect){x + 12.0f, y + h * 0.5f - 4.0f, 8.0f, 8.0f}, NV_R_PILL, dotTok, alpha);
+  hubTxtDraw(est, s, x + (hasDot ? 27.0f : 14.0f), y + 5.0f, tw + 4.0f, txtTok, alpha, 0, raw);
+  return w;
 }
-static void qrDesenhar(const char *url,float x,float y,float size) {
-  // Shared QR texture: one draw instead of hundreds of modules each frame.
-  float scale=size/celb_qr_lado();
-  gfx_transformar(0,0,scale,x,y);
-  celb_qr_desenhar(url,0,0,1);
-  gfx_sem_transformar();
-  if(deslocamento) gfx_transformar(0,0,1,0,deslocamento);
-}
-static void setup(void) {
-  painel(72,148,1776,824);
-  GLuint logo=tex_obter(arteLogo);
-  if(logo) gfx_rect((GfxRect){124,216,48,48},logo,GFX_MARCA,0,0,0,0,1,1,1,1);
-  texto(TXT_V2_GRUPO,"AIOStreams",199,206,440,242);
-  texto(TXT_ILHA_SUB,i18n("Um addon, todas as suas fontes"),199,248,440,174);
-  gfx_cor((GfxRect){661,156,1,815},0,.8f,.84f,.88f,.08f);
-  static const char *const story[]={"Um lugar.\nTodas as fontes.","Escolha onde\nele roda.","Sua configuração.\nNesta TV.","Configure uma vez.\nAssista do seu jeito.","Conectado.\nPronto para explorar."};
-  int step=pagina==PRONTO?2:pagina==IMPORTAR||pagina==SERVICOS?1:0;
-  char kicker[128]; snprintf(kicker,sizeof kicker,"%s · %d / 3",i18n(titulos[pagina]),step+1);
-  texto(TXT_ILHA_HORA,kicker,124,312,490,174);
-  float storyHeight=blocoEstilo(TXT_V2_A3TIT,i18n(story[pagina]),124,345,490,56,4);
-  bloco(i18n("Reúna addons, catálogos e legendas. Configure os detalhes no celular e acompanhe tudo nesta TV."),124,345+storyHeight+34,485,5);
-  const char *steps[]={i18n("Escolha sua instância"),i18n("Conecte e configure"),i18n("Valide nesta TV")};
-  for(int i=0;i<3;i++) {
-    int done=i<step;
-    gfx_cor((GfxRect){124,800+i*49,30,30},.5f,.35f,.45f,.47f,i==step?.6f:.22f);
-    if(done) gfx_icone((GfxRect){129,805+i*49,20,20},"aj_check",.7f,.76f,.79f,1);
-    else { char number[8]; snprintf(number,sizeof number,"%d",i+1); texto(TXT_ILHA_NUM,number,134,806+i*49,20,200); }
-    texto(TXT_ILHA_SUB,steps[i],169,800+i*49,450,195);
+static void monograma(const char *nome, float x, float y, float d) {
+  char m[3] = {0}; int n = 0, novo = 1;
+  for (const unsigned char *p = (const unsigned char *)nome; *p && n < 2; p++) {
+    if (isalnum(*p)) { if (novo || isupper(*p)) m[n++] = (char)toupper(*p); novo = 0; } else novo = 1;
   }
-  if(pagina!=PRONTO) texto(TXT_ILHA_PERGUNTA,pagina==SEM?i18n("Como deseja conectar?"):pagina==SERVICOS?i18n("Etapas da configuração"):i18n(titulos[pagina]),716,204,pagina==SERVICOS?810:1080,240);
-  if(pagina==SEM) {
-    linha(0,"aj_globe",i18n("Usar uma instância pública"),i18n("Escolha um servidor listado na documentação."),716,263,1078);
-    linha(1,"aj_server",i18n("Conectar meu servidor"),i18n("Informe a origem do seu AIOStreams."),716,421,1078);
-    linha(2,"aj_smartphone",i18n("Importar configuração existente"),i18n("Traga seu link de instalação."),716,579,1078);
-    gfx_cor((GfxRect){716,745,1078,1},0,1,1,1,.08f);
-    bloco(i18n("Debrid é opcional. HTTP, P2P e canais dependem da instância e desta TV."),716,774,1040,4);
-  } else if(pagina==INSTANCIA) {
-    botao(7,i18n("Meu servidor"),716,263,320); botao(8,i18n("Já tenho o link"),1056,263,350);
-    for(int i=0;i<3;i++) gfx_cor((GfxRect){1678+i*42,214,34,4},.5f,.65f,.84f,.86f,i==0?1:.18f);
-    int start=maisHosts?4:0;
-    for(int i=start;i<7 && i<start+4;i++) {
-      float y=345+(i-start)*94;
-      linha(i,i==3?"aj_server":"aj_globe",nomes[i],i==2?i18n("Pública · Sem P2P, HTTP ou ao vivo"):i==3?i18n("Nightly · Instância de desenvolvedor"):i18n("Estável · Hospedagem comunitária"),716,y,1078);
-      const char *badge=i==hostIdx?i18n("Selecionada"):i==2?i18n("Restrita"):i==3?i18n("Nightly"):NULL;
-      if(badge) {
-        gfx_cor((GfxRect){1620,y+29,126,32},.2f,i==2?.36f:.25f,i==2?.29f:.32f,i==2?.18f:.34f,.65f);
-        texto(TXT_ILHA_NUM,badge,1630,y+38,106,216);
-      }
+  if (n < 2) {
+    int seen = 0;
+    for (const unsigned char *p = (const unsigned char *)nome; *p && n < 2; p++) {
+      if (isalnum(*p) && seen++) m[n++] = (char)toupper(*p);
     }
-    plrui_linha_foco((GfxRect){716,727,1078,60},20,focoDe(10,0));
-    texto(TXT_ILHA_SUB,i18n(maisHosts?"Voltar às instâncias principais":"Também na documentação: Kuu’s, ATBP Hosting, Omni’s"),738,745,986,174);
-    gfx_icone((GfxRect){1750,745,22,22},"aj_chevron-right",.68f,.73f,.76f,1);
-    ponteiro_alvo(716,727,1078,60,pointer,click,10,0);
-    bloco(i18n("Cada instância define limites e trata os dados de acesso nela informados. A lista não indica testes realizados."),738,803,1040,2);
-    botao(9,i18n("Continuar"),716,877,360);
-  } else if(pagina==SERVICOS) {
-    const char *check[]={i18n("Serviços"),i18n("Addons"),i18n("Filtros e ordenação"),i18n("Formatador")};
-    const char *sub[]={i18n("1. Serviços: debrid ou Usenet, opcionais"),i18n("2. Addons: escolha suas fontes e catálogos"),i18n("3. Filtros e ordenação: revise suas regras"),i18n("4. Formatador: nomes e descrições das fontes")};
-    const char *ico[]={"aj_cloud","aj_puzzle","aj_sliders-horizontal","aj_file-text"};
-    plrui_material((GfxRect){1668,205,126,34},12,0,.45f);
-    gfx_icone((GfxRect){1678,213,18,18},"aj_smartphone",.8f,.85f,.87f,1);
-    texto(TXT_ILHA_HORA,i18n("No celular"),1702,214,84,195);
-    for(int i=0;i<4;i++) {
-      float y=263+i*88, alpha=itemInicio(0,i,&y);
-      plrui_linha_foco((GfxRect){716,y,1078,84},22,focoDe(i,0));
-      plrui_material((GfxRect){738,y+16,52,52},16,0,.45f);
-      gfx_icone((GfxRect){750,y+28,28,28},ico[i],.8f,.85f,.87f,1);
-      char numero[160];snprintf(numero,sizeof numero,"%d. %s",i+1,check[i]);
-      texto(TXT_ILHA_NOME,numero,810,y+13,920,238);
-      const char *descricao=strchr(sub[i],':');
-      texto(TXT_ILHA_SUB,descricao?descricao+2:sub[i],810,y+49,920,174);
-      gfx_icone((GfxRect){1750,y+31,22,22},"aj_chevron-right",.68f,.73f,.76f,1);
-      ponteiro_alvo(716,y,1078,84,pointer,click,i,0);
-      gfx_opacidade_grupo=alpha;
-    }
-    qrDesenhar(configure,716,640,141);
-    texto(TXT_ILHA_NOME,i18n("Salvar e instalar no AIOStreams"),882,660,900,238);
-    bloco(i18n("Conclua a instalação no celular e volte com o link do manifesto."),882,700,620,2);
-    float x=716+botaoW(4,i18n("Tenho meu link de instalação"),"aj_arrow-right",716,808)+16;
-    botaoW(5,i18n("Ver exemplo de conclusão"),"aj_check",x,808);
-  } else if(pagina==IMPORTAR) {
-    if(entrada!=3) qrDesenhar(configure,716,287,206);
-    bloco(i18n("Abra a configuração oficial, salve e copie o link de instalação. Envie pelo pareamento já usado pelo Nuvio."),970,314,790,5);
-    texto(TXT_ILHA_SUB,i18n("1. Serviços: debrid ou Usenet, opcionais"),716,530,1040,210);
-    texto(TXT_ILHA_SUB,i18n("2. Addons: escolha suas fontes e catálogos"),716,571,1040,210);
-    plrui_material((GfxRect){716,655,1078,66},20,0,.7f);
-    plrui_linha_foco((GfxRect){716,655,1078,66},20,focoDe(1,0));
-    texto(TXT_ILHA_ITEM,i18n("Link de instalação"),738,676,1034,220);
-    bloco(i18n("Links pessoais permanecem ocultos. Exporte ou importe arquivos JSON pelo celular."),716,745,1040,2);
-    if(entrada==3) qrDesenhar(celular_url(),716,305,210);
-    ponteiro_alvo(716,655,1078,66,pointer,click,2,0);
-    botao(0,i18n("Enviar pelo celular"),716,842,380); botao(1,i18n("Colar link"),1116,842,350);
+  }
+  hubCor((GfxRect){x, y, d, d}, NV_R_COMPACT, hubKeyTok(), 1.0f);
+  TxtEstilo est = hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT);
+  hubTxtBruta(est, m, x + (d - largura(est, m)) * 0.5f, y + (d - 20.0f) * 0.5f, d, NV_C_GLASS_FG, 1.0f, 0);
+}
+static void disco(const char *icone, float x, float y, float d) {
+  hubCor((GfxRect){x, y, d, d}, NV_R_COMPACT, hubKeyTok(), 1.0f);
+  gfx_icone((GfxRect){x + d * 0.25f, y + d * 0.25f, d * 0.5f, d * 0.5f}, icone, GFX_TOK_RGB(NV_C_GLASS_FG), .9f);
+}
+static float hubPillButton(int id, const char *nome, const char *ic, float x, float y, float h, int accent, float focusVal, float alpha, int clickable) {
+  TxtEstilo est = hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT);
+  float tw = largura(est, nome);
+  float w = tw + (ic ? 76.0f : 52.0f);
+  GfxRect r = {x, y, w, h};
+  if (accent) {
+    float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
+    gfx_cor(r, hubRaio(h, NV_R_PILL), ar, ag, ab, alpha);
   } else {
-    if(!snap.valida) {
-      texto(TXT_ILHA_PERGUNTA,i18n("Ver exemplo de conclusão"),716,307,1040,240);
-      texto(TXT_ILHA_SUB,i18n("Exemplo"),716,365,1040,174);
-      bloco(i18n("Abra a configuração oficial, salve e copie o link de instalação. Envie pelo pareamento já usado pelo Nuvio."),716,420,1040,3);
-      bloco(i18n("Manifesto reconhecido. A validação não garante a reprodução de cada fonte."),716,555,1040,2);
-      botao(0,i18n("Tenho meu link de instalação"),716,728,550);
-      botao(1,i18n("Voltar"),1286,728,300);
-      return;
+    hubCor(r, NV_R_PILL, hubChipTok(), alpha);
+    hubFocusSurface(r, NV_R_PILL, focusVal, alpha, !hubPerguntaOpen);
+  }
+  float ix = x + 22.0f;
+  if (ic) {
+    gfx_icone((GfxRect){ix, y + (h - 22.0f) * 0.5f, 22.0f, 22.0f}, ic, 1, 1, 1, alpha);
+    ix += 32.0f;
+  }
+  hubTxtBruta(est, nome, ix, y + (h - 26.0f) * 0.5f, tw + 8.0f, NV_C_TEXT_PRIMARY, alpha, 0);
+  if (clickable && id >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, id, 0);
+  return w;
+}
+static float hubTabButton(int id, const char *nome, const char *ic, float x, float y, float h, int selected, float focusVal, float alpha, int clickable) {
+  TxtEstilo est = hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT);
+  float tw = largura(est, nome);
+  float w = tw + (ic ? 76.0f : 52.0f);
+  GfxRect r = {x, y, w, h};
+  hubCor(r, NV_R_PILL, selected ? hubSegOnTok() : hubChipTok(), alpha);
+  hubFocusSurface(r, NV_R_PILL, focusVal, alpha, !hubPerguntaOpen);
+  float ix = x + 22.0f;
+  if (ic) {
+    gfx_icone((GfxRect){ix, y + (h - 22.0f) * 0.5f, 22.0f, 22.0f}, ic, GFX_TOK_RGB(NV_C_GLASS_FG), alpha);
+    ix += 32.0f;
+  }
+  hubTxtBruta(est, nome, ix, y + (h - 26.0f) * 0.5f, tw + 8.0f, NV_C_TEXT_PRIMARY, alpha, 0);
+  if (clickable && id >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, id, 0);
+  return w;
+}
+// P2 TV parity: Ghost / secondary actions have zero resting surface box, and visible row-focus + 2px ring when focused.
+static float hubGhostButton(int id, const char *nome, const char *ic, float x, float y, float h, float focusVal, float alpha, int clickable) {
+  TxtEstilo est = hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT);
+  float tw = largura(est, nome);
+  float w = tw + (ic ? 72.0f : 44.0f);
+  GfxRect r = {x, y, w, h};
+  if (focusVal > 0.002f) {
+    hubCor(r, NV_R_PILL, hubFocusTok(), focusVal * alpha);
+    hubAnel(r, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * focusVal * alpha);
+  }
+  float ix = x + 20.0f;
+  if (ic) {
+    gfx_icone((GfxRect){ix, y + (h - 22.0f) * 0.5f, 22.0f, 22.0f}, ic, GFX_TOK_RGB(NV_C_GLASS_FG), alpha * (0.82f + 0.18f * focusVal));
+    ix += 30.0f;
+  }
+  hubTxtBruta(est, nome, ix, y + (h - 26.0f) * 0.5f, tw + 8.0f, NV_C_TEXT_PRIMARY, alpha * (0.86f + 0.14f * focusVal), 0);
+  if (clickable && id >= 0) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, id, 0);
+  return w;
+}
+static void hubModalButton(GfxRect r, const char *nome, int focused, float alpha) {
+  if (alpha <= 0.002f) return;
+  if (focused) {
+    gfx_sombra_sob((GfxRect){r.x - 10.0f, r.y - 2.0f, r.w + 20.0f, r.h + 20.0f}, 1.0f, 0, 0.5f,
+                   0, 0, 0, 0.35f * alpha, r, hubRaio(r.h, NV_R_PILL) * r.h, alpha);
+    hubCor(r, NV_R_PILL, NV_C_GLASS_FG, alpha);
+  }
+  TxtEstilo est = hubPapel(focused ? NV_TXT_LABEL_SIZE : NV_TXT_BODY_L_SIZE,
+                           focused ? NV_TXT_LABEL_WEIGHT : NV_TXT_BODY_L_WEIGHT);
+  float tw = fminf(largura(est, nome), r.w - 32.0f);
+  hubTxtBruta(est, nome, r.x + (r.w - tw) * 0.5f, r.y + (r.h - 26.0f) * 0.5f, r.w - 32.0f,
+              focused ? NV_C_GLASS_BG : NV_C_TEXT_PRIMARY, focused ? alpha : (0.84f * alpha), 0);
+}
+static void qrDesenhar(const char *url, float x, float y, float size) {
+  float scale = size / celb_qr_lado();
+  gfx_transformar(0, 0, scale, x, y);
+  celb_qr_desenhar(url, 0, 0, 1);
+  gfx_sem_transformar();
+  if (deslocamento) gfx_transformar(0, 0, 1, 0, deslocamento);
+}
+static void hubQrCard(const char *url, float x, float y, float boxSize) {
+#ifdef NV_SHOT_HOOKS
+  if ((!url || !url[0]) && hubShotId) url = "https://aiostreams.elfhosted.com/stremio/demo/manifest.json";
+#endif
+  hubCor((GfxRect){x, y, boxSize, boxSize}, NV_R_COMPACT, NV_C_QR_PAPER, 1.0f);
+  float inner = boxSize - 24.0f;
+  qrDesenhar(url, x + 12.0f, y + 12.0f, inner);
+}
+
+#ifdef NV_SHOT_HOOKS
+static const int hubShotInstOrder[7] = {2, 3, 1, 4, 5, 6, 0};
+static const char *const hubShotInstNames[7] = {"ElfHosted", "Viren070", "Midnight", "Stremio Fan", "Kuu’s", "ATBP Hosting", "Omni’s"};
+static const char *const hubShotInstUrls[7] = {"https://aiostreams.elfhosted.com", "https://aiostreams.viren070.me", "https://aio.midnightignite.me", "https://aiostreams.stremio.fan", "https://aiostreams.stremio.ru", "https://aio.atbphosting.com", "https://aiostreams.12312023.xyz"};
+#endif
+// Onboarding Wizard (HW-01..HW-05): single 1824x880 island at {48, 120}.
+static void setup(void) {
+  GfxRect island = {HUB_RAIL_X, HUB_ISLAND_Y, HUB_WIZ_W, HUB_ISLAND_H};
+  plrui_material(island, NV_R_ISLAND, 0, 1.0f);
+  hubCor((GfxRect){704.0f, 168.0f, 1.0f, 784.0f}, 0, NV_C_GLASS_DIVIDER, 1.0f);
+
+  hubCor((GfxRect){112.0f, 168.0f, 60.0f, 60.0f}, NV_R_CARD, hubKeyTok(), 1.0f);
+  GLuint logo = tex_obter(arteLogo);
+  if (logo) gfx_rect((GfxRect){120.0f, 176.0f, 44.0f, 44.0f}, logo, GFX_MARCA, 0, 0, 0, 0, 1, 1, 1, 1);
+  else gfx_icone((GfxRect){126.0f, 182.0f, 32.0f, 32.0f}, "aj_sparkles", 1, 1, 1, 0.92f);
+  hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), "AIOStreams", 188.0f, 166.0f, 460.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+  hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Um addon, todas as suas fontes"), 188.0f, 206.0f, 460.0f, NV_C_GLASS_MUT, 1.0f, 0);
+
+  int step = pagina == PRONTO ? 2 : (pagina == IMPORTAR || pagina == SERVICOS) ? 1 : 0;
+  char kicker[96];
+  snprintf(kicker, sizeof kicker, "%s · %d / 3", i18n("CONFIGURAR"), step + 1);
+  hubTxtBruta(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), kicker, 112.0f, 266.0f, 520.0f, NV_C_TEXT_DIM, 1.0f, 0);
+
+  const char *heroKey = pagina == SEM ? "Escolha como conectar"
+    : pagina == INSTANCIA ? "Escolha uma instância pública."
+    : pagina == SERVICOS ? "Configure no celular. A TV acompanha."
+    : pagina == IMPORTAR ? (mensagem[0] ? "Quase lá. Falta o link certo." : "Cole seu link de instalação.")
+    : "Pronto. Suas fontes já aparecem nos títulos.";
+  blocoEstilo(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), i18n(heroKey), 112.0f, 304.0f, 540.0f, 48.0f, 4);
+
+  const char *steps[] = {i18n("Escolha sua instância"), i18n("Conecte e configure"), i18n("Valide nesta TV")};
+  for (int i = 0; i < 3; i++) {
+    float sy = 812.0f + i * 48.0f;
+    int done = (pagina == PRONTO) ? 1 : (i < step);
+    int active = (pagina == PRONTO) ? 0 : (i == step);
+    GfxRect cr = {112.0f, sy, 28.0f, 28.0f};
+    if (done) {
+      hubCor(cr, NV_R_PILL, hubSegOnTok(), 1.0f);
+      gfx_icone((GfxRect){118.0f, sy + 6.0f, 16.0f, 16.0f}, "aj_check", hubR(NV_C_TEXT_PRIMARY), hubG(NV_C_TEXT_PRIMARY), hubB(NV_C_TEXT_PRIMARY), 0.95f);
+    } else if (active) {
+      hubAnel(cr, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.95f);
+      char nstr[16]; snprintf(nstr, sizeof nstr, "%d", i + 1);
+      TxtEstilo ns = hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT);
+      hubTxtBruta(ns, nstr, 126.0f - largura(ns, nstr) * 0.5f, sy + 5.0f, 20.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    } else {
+      hubCor(cr, NV_R_PILL, hubKeyTok(), 1.0f);
+      char nstr[16]; snprintf(nstr, sizeof nstr, "%d", i + 1);
+      TxtEstilo ns = hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT);
+      hubTxtBruta(ns, nstr, 126.0f - largura(ns, nstr) * 0.5f, sy + 5.0f, 20.0f, NV_C_TEXT_DIM, 1.0f, 0);
     }
-    gfx_cor((GfxRect){716,195,84,84},.5f,.25f,.32f,.34f,.55f);
-    gfx_icone((GfxRect){736,215,44,44},"aj_check",.65f,.84f,.83f,1);
-    texto(TXT_ILHA_PERGUNTA,i18n("AIOStreams adicionado"),716,307,1040,240);
-    texto(TXT_ILHA_SUB,snap.nome[0]?snap.nome:"AIOStreams",716,361,1040,174);
-    const char *checks[]={i18n("Manifesto"),configStatus(),i18n("Credenciais ocultas")};
-    for(int i=0;i<3;i++) {
-      gfx_icone((GfxRect){716,411+i*43,24,24},"aj_check",.65f,.84f,.83f,1);
-      texto(TXT_ILHA_SUB,checks[i],756,411+i*43,1000,220);
+    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, active ? NV_TXT_LABEL_WEIGHT : NV_TXT_BODY_WEIGHT), steps[i], 154.0f, sy + 1.0f, 500.0f, active ? NV_C_TEXT_PRIMARY : NV_C_TEXT_DIM, 1.0f, 0);
+  }
+
+  float rx = 752.0f, rw = 1056.0f;
+  const char *rTitle = pagina == SEM ? i18n("Como você quer começar?")
+    : pagina == INSTANCIA ? i18n("Instâncias")
+    : pagina == SERVICOS ? i18n("Configurar no celular")
+    : pagina == IMPORTAR ? i18n("Link de instalação")
+    : i18n("AIOStreams adicionado");
+  hubTxtBruta(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), rTitle, rx, 168.0f, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
+
+  if (pagina == SEM) {
+    hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("O celular faz o ajuste fino; a TV só valida e aplica."), rx, 218.0f, rw, NV_C_GLASS_MUT, 1.0f, 0);
+    const char *ic0[] = {"aj_globe", "aj_server"};
+    const char *nm0[] = {i18n("Instância pública"), i18n("Meu servidor")};
+    const char *sb0[] = {i18n("Escolher um servidor pronto · recomendado"), i18n("Digitar URL própria · com HTTPS")};
+    for (int i = 0; i < 2; i++) {
+      float ry = 268.0f + i * 96.0f, alpha = itemInicio(0, i, &ry);
+      GfxRect row = {rx, ry, rw, 84.0f};
+      hubFocusSurface(row, NV_R_CARD, focoDe(i, 0), 1.0f, 1);
+      disco(ic0[i], rx + 18.0f, ry + 18.0f, 48.0f);
+      hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), nm0[i], rx + 84.0f, ry + 15.0f, rw - 160.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), sb0[i], rx + 84.0f, ry + 47.0f, rw - 160.0f, NV_C_GLASS_MUT, 1.0f, 0);
+      gfx_icone((GfxRect){rx + rw - 42.0f, ry + 31.0f, 22.0f, 22.0f}, "aj_chevron-right", 1, 1, 1, 0.65f);
+      ponteiro_alvo(row.x, row.y, row.w, row.h, pointer, click, i, 0);
+      gfx_opacidade_grupo = alpha;
     }
-    const char *labels[]={i18n("Catálogos"),i18n("Fontes e serviços"),i18n("Legendas")};
-    int counts[]={snap.catalogos,snap.addons-nLegendas(),nLegendas()};
-    gfx_cor((GfxRect){716,548,1078,1},0,1,1,1,.08f);
-    for(int i=0;i<3;i++) { char count[24]; snprintf(count,sizeof count,"%d",counts[i]);
-      texto(TXT_V2_GRUPO,count,716+i*180,576,170,240); texto(TXT_ILHA_SUB,labels[i],716+i*180,618,170,174);
+    {
+      float ry = 460.0f, alpha = itemInicio(0, 2, &ry);
+      GfxRect row = {rx, ry, rw, 84.0f};
+      hubFocusSurface(row, NV_R_CARD, focoDe(2, 0), 1.0f, 1);
+      disco("aj_link", rx + 18.0f, ry + 18.0f, 48.0f);
+      hubTxt(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Já tenho o link"), rx + 84.0f, ry + 15.0f, rw - 160.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Colar manifesto em Salvar e instalar"), rx + 84.0f, ry + 47.0f, rw - 160.0f, NV_C_GLASS_MUT, 1.0f, 0);
+      gfx_icone((GfxRect){rx + rw - 42.0f, ry + 31.0f, 22.0f, 22.0f}, "aj_chevron-right", 1, 1, 1, 0.65f);
+      ponteiro_alvo(row.x, row.y, row.w, row.h, pointer, click, 2, 0);
+      gfx_opacidade_grupo = alpha;
     }
-    gfx_cor((GfxRect){716,655,1078,1},0,1,1,1,.08f);
-    bloco(i18n("Manifesto reconhecido. A validação não garante a reprodução de cada fonte."),716,679,1040,2);
-    botao(0,i18n("Abrir painel"),716,728,370); botao(1,i18n("Escolher catálogos"),1106,728,410);
+    if (!hubPerguntaOpen) {
+      const char *k[] = {"OK", "Voltar"}, *l[] = {"Escolher", "Gerenciar add-ons"};
+      plrui_dicas(k, l, 2, rx, 944.0f, 0, 1.0f);
+    }
+  } else if (pagina == INSTANCIA) {
+    hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("7 conhecidas · 4 por página"), rx, 218.0f, rw, NV_C_GLASS_MUT, 1.0f, 0);
+    int start = maisHosts ? 4 : 0;
+    for (int slot = 0; slot < 4 && start + slot < 7; slot++) {
+      int idx = start + slot;
+#ifdef NV_SHOT_HOOKS
+      const char *nm = hubShotId ? hubShotInstNames[idx] : nomes[idx];
+      char hostDom[128];
+      if (hubShotId) hubHostCurto(hubShotInstUrls[idx], hostDom, sizeof hostDom);
+      else hubHostCurto(hosts[idx], hostDom, sizeof hostDom);
+      int realIdx = hubShotId ? hubShotInstOrder[idx] : idx;
+      int isSel = (idx == hostIdx);
+      int isNightly = !isSel && (realIdx == 3);
+      int isRestricted = !isSel && (hubShotId ? (idx == 3) : (realIdx == 2));
+#else
+      const char *nm = nomes[idx];
+      char hostDom[128]; hubHostCurto(hosts[idx], hostDom, sizeof hostDom);
+      int isSel = (idx == hostIdx);
+      int isNightly = !isSel && (idx == 3);
+      int isRestricted = !isSel && (idx == 2);
+#endif
+      float ry = 264.0f + slot * 92.0f, alpha = itemInicio(0, slot, &ry);
+      GfxRect row = {rx, ry, rw, 80.0f};
+      hubFocusSurface(row, NV_R_CARD, focoDe(idx, 0), 1.0f, 1);
+      monograma(nm, rx + 16.0f, ry + 16.0f, 48.0f);
+      hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), nm, rx + 82.0f, ry + 15.0f, rw - 280.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), hostDom, rx + 82.0f, ry + 45.0f, rw - 280.0f, NV_C_GLASS_MUT, 1.0f, 0);
+      if (isSel) hubSelo(rx + rw - 16.0f, ry + 25.0f, i18n("Selecionada"), 0, 0, NV_C_TEXT_PRIMARY, hubSegOnTok(), 1.0f, 1, 0);
+      else if (isNightly) hubSelo(rx + rw - 16.0f, ry + 25.0f, i18n("Nightly"), 0, 0, NV_C_TEXT_PRIMARY, hubChipTok(), 1.0f, 1, 0);
+      else if (isRestricted) hubSelo(rx + rw - 16.0f, ry + 25.0f, i18n("Restrita"), 0, 0, NV_C_STATUS_YELLOW, hubChipTok(), 1.0f, 1, 0);
+      ponteiro_alvo(row.x, row.y, row.w, row.h, pointer, click, idx, 0);
+      gfx_opacidade_grupo = alpha;
+    }
+    float dcx = rx + rw * 0.5f - 14.0f;
+    hubCor((GfxRect){dcx, 650.0f, 10.0f, 10.0f}, NV_R_PILL, !maisHosts ? NV_C_TEXT_PRIMARY : NV_C_GLASS_SEG_ON, 1.0f);
+    hubCor((GfxRect){dcx + 18.0f, 650.0f, 10.0f, 10.0f}, NV_R_PILL, maisHosts ? NV_C_TEXT_PRIMARY : NV_C_GLASS_SEG_ON, 1.0f);
+    {
+      GfxRect docR = {rx, 684.0f, rw, 76.0f};
+      hubFocusSurface(docR, NV_R_CARD, focoDe(10, 0), 1.0f, 1);
+      disco("aj_book-open", rx + 16.0f, 698.0f, 48.0f);
+      hubTxt(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n(maisHosts ? "Voltar às instâncias principais" : "Também na documentação"), rx + 82.0f, 697.0f, rw - 140.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), "Kuu’s, ATBP Hosting, Omni’s", rx + 82.0f, 727.0f, rw - 140.0f, NV_C_GLASS_MUT, 1.0f, 0);
+      gfx_icone((GfxRect){rx + rw - 42.0f, 711.0f, 22.0f, 22.0f}, "aj_chevron-right", 1, 1, 1, 0.65f);
+      ponteiro_alvo(docR.x, docR.y, docR.w, docR.h, pointer, click, 10, 0);
+    }
+    float bx = rx;
+    bx += hubGhostButton(7, i18n("Meu servidor"), "aj_server", bx, 856.0f, 52.0f, focoDe(7, 0), 1.0f, 1) + 12.0f;
+    bx += hubGhostButton(8, i18n("Já tenho o link"), "aj_link", bx, 856.0f, 52.0f, focoDe(8, 0), 1.0f, 1) + 12.0f;
+    hubGhostButton(9, i18n("Continuar"), "aj_arrow-right", bx, 856.0f, 52.0f, focoDe(9, 0), 1.0f, 1);
+    if (!hubPerguntaOpen) {
+      const char *k[] = {"OK", "▼", "Voltar"}, *l[] = {"Escolher", "Próxima página", "Como começar"};
+      plrui_dicas(k, l, 3, rx, 944.0f, 0, 1.0f);
+    }
+  } else if (pagina == SERVICOS) {
+    hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Quatro passos na página oficial do AIOStreams"), rx, 218.0f, rw, NV_C_GLASS_MUT, 1.0f, 0);
+    const char *steps4[] = {i18n("Serviços"), i18n("Add-ons"), i18n("Filtros e ordenação"), i18n("Formatador")};
+    for (int i = 0; i < 4; i++) {
+      float sy = 276.0f + i * 74.0f, alpha = itemInicio(0, i, &sy);
+      GfxRect sr = {rx, sy, rw, 58.0f};
+      hubFocusSurface(sr, NV_R_CARD, focoDe(i, 0), 1.0f, 1);
+      hubCor((GfxRect){rx + 12.0f, sy + 13.0f, 32.0f, 32.0f}, NV_R_PILL, hubKeyTok(), 1.0f);
+      char ns[16]; snprintf(ns, sizeof ns, "%d", i + 1);
+      TxtEstilo ne = hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT);
+      hubTxtBruta(ne, ns, rx + 28.0f - largura(ne, ns) * 0.5f, sy + 18.0f, 20.0f, NV_C_TEXT_DIM, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT), steps4[i], rx + 62.0f, sy + 15.0f, rw - 80.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      ponteiro_alvo(sr.x, sr.y, sr.w, sr.h, pointer, click, i, 0);
+      gfx_opacidade_grupo = alpha;
+    }
+    hubQrCard(configure, rx, 598.0f, 198.0f);
+    hubTxt(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Aponte a câmera e termine no celular."), rx + 230.0f, 668.0f, rw - 240.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    char dom[160]; hubHostCurto(host[0] ? host : hosts[hostIdx], dom, sizeof dom);
+    char cfgUrl[224]; snprintf(cfgUrl, sizeof cfgUrl, "%s/stremio/configure", dom);
+    hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), cfgUrl, rx + 230.0f, 704.0f, rw - 240.0f, NV_C_GLASS_MUT, 1.0f, 0);
+    float bw = hubPillButton(4, i18n("Tenho meu link de instalação"), "aj_link", rx, 856.0f, 56.0f, 1, focoDe(4, 0), 1.0f, 1);
+    hubGhostButton(5, i18n("Ver exemplo de conclusão"), "aj_eye", rx + bw + 16.0f, 856.0f, 56.0f, focoDe(5, 0), 1.0f, 1);
+    if (!hubPerguntaOpen) {
+      const char *k[] = {"OK", "Voltar"}, *l[] = {"Colar link", "Instância"};
+      plrui_dicas(k, l, 2, rx, 944.0f, 0, 1.0f);
+    }
+  } else if (pagina == IMPORTAR) {
+    GfxRect inRow = {rx, 264.0f, rw, 84.0f};
+    hubCardSurface(inRow, NV_R_CARD, 1.0f);
+    hubFocusSurface(inRow, NV_R_CARD, focoDe(2, 0), 1.0f, 1);
+    disco("aj_link", rx + 16.0f, 282.0f, 48.0f);
+    hubTxt(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Link de instalação"), rx + 82.0f, 279.0f, rw - 160.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    if (mensagem[0]) {
+      const char *rawH = host[0] ? host : hosts[hostIdx];
+      const char *sch = !strncmp(rawH, "http://", 7) ? "http://" : "https://";
+      char dom[160]; hubHostCurto(rawH, dom, sizeof dom);
+      char cfgUrl[224]; snprintf(cfgUrl, sizeof cfgUrl, "%s%s/stremio/configure", sch, dom);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), cfgUrl, rx + 82.0f, 311.0f, rw - 160.0f, NV_C_STATUS_RED, 1.0f, 0);
+      gfx_icone((GfxRect){rx + rw - 44.0f, 294.0f, 24.0f, 24.0f}, "aj_circle-alert", hubR(NV_C_STATUS_RED), hubG(NV_C_STATUS_RED), hubB(NV_C_STATUS_RED), 1.0f);
+      GfxRect errBox = {rx, 360.0f, rw, 56.0f};
+      hubCor(errBox, NV_R_CARD, hubChipTok(), 1.0f);
+      gfx_icone((GfxRect){rx + 18.0f, 376.0f, 22.0f, 22.0f}, "aj_circle-alert", hubR(NV_C_STATUS_RED), hubG(NV_C_STATUS_RED), hubB(NV_C_STATUS_RED), 1.0f);
+      hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), mensagem, rx + 54.0f, 375.0f, rw - 72.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    } else {
+      hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Cole o endereço terminado em /manifest.json"), rx + 82.0f, 311.0f, rw - 160.0f, NV_C_GLASS_MUT, 1.0f, 0);
+    }
+    ponteiro_alvo(inRow.x, inRow.y, inRow.w, inRow.h, pointer, click, 2, 0);
+    hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Exemplo: https://.../stremio/<uuid>/<chave>/manifest.json"), rx, 434.0f, rw, NV_C_TEXT_DIM, 1.0f, 0);
+    float bw = hubGhostButton(0, i18n("Enviar pelo celular"), "aj_smartphone", rx, 856.0f, 52.0f, focoDe(0, 0), 1.0f, 1);
+    hubGhostButton(1, i18n("Voltar"), "aj_arrow-left", rx + bw + 20.0f, 856.0f, 52.0f, focoDe(1, 0), 1.0f, 1);
+    if (!hubPerguntaOpen) {
+      const char *k[] = {"OK", "Voltar"}, *l[] = {"Digitar de novo", "Serviços"};
+      plrui_dicas(k, l, 2, rx, 944.0f, 0, 1.0f);
+    }
+  } else {
+    char msBuf[64];
+    if (snap.ms[0] > 0) snprintf(msBuf, sizeof msBuf, "OK · %d ms", snap.ms[0]);
+    else snprintf(msBuf, sizeof msBuf, "%s", snap.valida ? "OK" : i18n("Não informado"));
+    const char *t3[] = {i18n("Manifesto"), i18n("Configuração"), i18n("Credenciais ocultas")};
+    const char *s3[] = {msBuf, i18n(snap.configurada ? "Aberta para editar" : "Somente leitura"), i18n("Nada sensível na tela")};
+    for (int i = 0; i < 3; i++) {
+      float ry = 258.0f + i * 70.0f;
+      hubCor((GfxRect){rx + 4.0f, ry + 8.0f, 44.0f, 44.0f}, NV_R_PILL, hubKeyTok(), 1.0f);
+      gfx_icone((GfxRect){rx + 15.0f, ry + 19.0f, 22.0f, 22.0f}, "aj_check", hubR(NV_C_STATUS_GREEN), hubG(NV_C_STATUS_GREEN), hubB(NV_C_STATUS_GREEN), 1.0f);
+      hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), t3[i], rx + 68.0f, ry + 6.0f, rw - 100.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), s3[i], rx + 68.0f, ry + 36.0f, rw - 100.0f, NV_C_GLASS_MUT, 1.0f, 0);
+    }
+    int counts[] = {snap.catalogos, snap.addons - nLegendas() + snap.servicos, nLegendas()};
+    const char *clab[] = {i18n("Catálogos"), i18n("Fontes e serviços"), i18n("Legendas")};
+    for (int i = 0; i < 3; i++) {
+      float cx = rx + i * 340.0f;
+      GfxRect card = {cx, 480.0f, 322.0f, 114.0f};
+      hubCor(card, NV_R_CARD, hubChipTok(), 1.0f);
+      char cnt[16]; snprintf(cnt, sizeof cnt, "%d", counts[i] < 0 ? 0 : counts[i]);
+      hubTxtBruta(hubPapel(NV_TXT_STAT_SIZE, NV_TXT_STAT_WEIGHT), cnt, cx + 24.0f, 496.0f, 260.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), clab[i], cx + 24.0f, 550.0f, 260.0f, NV_C_GLASS_MUT, 1.0f, 0);
+    }
+    float bw = hubPillButton(0, i18n("Abrir painel"), "aj_layout-dashboard", rx, 856.0f, 56.0f, 1, focoDe(0, 0), 1.0f, 1);
+    hubGhostButton(1, i18n("Escolher catálogos"), "aj_library", rx + bw + 16.0f, 856.0f, 56.0f, focoDe(1, 0), 1.0f, 1);
+    if (!hubPerguntaOpen) {
+      const char *k[] = {"OK"}, *l[] = {"Abrir painel"};
+      plrui_dicas(k, l, 1, rx, 944.0f, 0, 1.0f);
+    }
   }
 }
+
 static const char *valorRegra(const char *value) {
   // Translate complete values only: splitting regexes/keywords on commas changes their meaning.
   if(!strcmp(value,"true")) return i18n("Sim");
@@ -2509,6 +3145,9 @@ static const char *regraNome(const AioRegra *r) {
   snprintf(name,sizeof name,"%s%s%s%s%s%s%s",label,mode[0]?" · ":"",mode,media[0]?" · ":"",media,scope[0]?" · ":"",scope);
   return name;
 }
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((unused))
+#endif
 static const char *decisao(const AioResultado *r) {
   return r->decisao==1?i18n("Destino externo: fora do player da TV."):r->decisao==2?i18n("Oculto pelos filtros locais"):r->decisao==3?i18n("Fora do cache: escolha manual."):r->decisao==4?i18n("Mantido na lista da TV"):i18n("Resultado recebido. Compatibilidade ainda não verificada.");
 }
@@ -2533,52 +3172,65 @@ static const char *evidenciaStatusTxt(int st) {
   if (st == 3) return i18n("Falha");
   return i18n("Não informado");
 }
+
 static void tituloDesenhar(void) {
-  painel(72,148,1362,824); painel(1458,148,390,824);
-  texto(TXT_ILHA_TITULO,i18n("Inspeção do título"),108,184,1080,242);
-  char subHead[256];
-  if (histCount > 0) snprintf(subHead, sizeof subHead, "%s · %s: %d", alvo[0]?alvo:"—", i18n("Histórico (últimas 10)"), histCount);
-  else snprintf(subHead, sizeof subHead, "%s", alvo[0]?alvo:"—");
-  texto(TXT_ILHA_SUB,subHead,108,245,1040,174);
-  botao(0,i18n("Escolher título"),108,283,340); botao(1,i18n("Atualizar"),470,283,240);
-  botao(nLinhas()-1,i18n(evidenciaSelecionada?"Consulta de fontes":"Estatísticas"),730,283,360);
-  if(evidenciaSelecionada) {
-    listaPos=janela(6,snap.evidencias,5,1); int first=(int)listaPos;
-    for(int i=first;i<snap.evidencias && i<first+5;i++) {
-      AioEvidencia *e=&snap.evidencia[i]; float y=380+(i-listaPos)*98, alpha=itemInicio(0,i-first,&y);
-      plrui_linha_foco((GfxRect){108,y,1290,90},22,focoDe(i+2,0));
-      gfx_icone((GfxRect){125,y+18,24,24},e->erro?"aj_info":"aj_activity",.7f,.8f,.82f,1);
-      char rowTitle[224];
-      if (e->provider[0] || e->elapsedMs >= 0) {
-        snprintf(rowTitle, sizeof rowTitle, "%s%s%s%s%.0f ms", e->titulo, e->provider[0]?" · ":"", e->provider,
-                 e->elapsedMs >= 0 ? " · " : "", e->elapsedMs >= 0 ? e->elapsedMs : 0.0);
-      } else snprintf(rowTitle, sizeof rowTitle, "%s", e->titulo);
-      texto(TXT_ILHA_NOME,rowTitle,168,y+12,1200,239);
-      char rowSub[512];
-      if (e->status >= 0 || e->streams >= 0 || e->points > 0) {
-        snprintf(rowSub, sizeof rowSub, "%s%s%s · %d streams · %d pts", e->descricao, e->descricao[0]?" · ":"",
-                 evidenciaStatusTxt(e->status), e->streams >= 0 ? e->streams : 0, e->points);
-      } else snprintf(rowSub, sizeof rowSub, "%s", e->descricao);
-      texto(TXT_ILHA_SUB,rowSub,168,y+48,1200,174);
-      ponteiro_alvo(108,y,1290,90,pointer,click,i+2,0);
-      gfx_opacidade_grupo=alpha;
+  plrui_material((GfxRect){HUB_LIST_X, HUB_ISLAND_Y, HUB_LIST_W, HUB_ISLAND_H}, NV_R_ISLAND, 0, 1.0f);
+  plrui_material((GfxRect){HUB_INSP_X, HUB_ISLAND_Y, HUB_INSP_W, HUB_ISLAND_H}, NV_R_ISLAND, 0, 1.0f);
+
+  float lx = HUB_LIST_X + 36.0f, lw = HUB_LIST_W - 72.0f;
+  float rx = HUB_INSP_X + 36.0f, rw = HUB_INSP_W - 72.0f;
+
+  const char *headTitle = alvo[0] ? alvo : i18n("Inspecionar título");
+#ifdef NV_SHOT_HOOKS
+  if (hubShotId && hubShotCfg.titleLabel && hubShotCfg.titleLabel[0]) headTitle = hubShotCfg.titleLabel;
+#endif
+  hubTxtBruta(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), headTitle, lx, 152.0f, lw, NV_C_TEXT_PRIMARY, 1.0f, 0);
+  char subHead[160];
+  snprintf(subHead, sizeof subHead, i18n("%d fontes recebidas · %d na TV"),
+           snap.estatisticas > 0 ? snap.estatisticas : snap.resultados,
+           snap.playable > 0 ? snap.playable : snap.resultados);
+  hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), subHead, lx, 202.0f, lw, NV_C_GLASS_MUT, 1.0f, 0);
+
+  float px = lx;
+  px += hubTabButton(0, i18n("Consulta de fontes"), "aj_list", px, 238.0f, 44.0f, !evidenciaSelecionada, focoDe(0, 0), 1.0f, 1) + 10.0f;
+  px += hubTabButton(nLinhas() - 1, i18n("Estatísticas"), "aj_circle-alert", px, 238.0f, 44.0f, evidenciaSelecionada, focoDe(nLinhas() - 1, 0), 1.0f, 1) + 10.0f;
+  hubTabButton(1, i18n("Escolher título"), "aj_search", px, 238.0f, 44.0f, 0, focoDe(1, 0), 1.0f, 1);
+
+  if (evidenciaSelecionada) {
+    hubTxt(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), i18n("ESTATÍSTICAS E EVIDÊNCIAS"), lx, 304.0f, lw, NV_C_TEXT_DIM, 1.0f, 0);
+    listaPos = janela(2, snap.evidencias, 6, 1);
+    int first = (int)listaPos;
+    GfxRecorteAnt clip = gfx_recorte_dentro(HUB_LIST_X, 330.0f, HUB_LIST_W, 646.0f);
+    for (int i = first; i < snap.evidencias && i < first + 7; i++) {
+      AioEvidencia *e = &snap.evidencia[i];
+      float y = 336.0f + (i - listaPos) * 86.0f, alpha = itemInicio(0, i - first, &y);
+      GfxRect rr = {HUB_LIST_X + 16.0f, y, HUB_LIST_W - 32.0f, 76.0f};
+      hubFocusSurface(rr, NV_R_CARD, focoDe(i + 2, 0), 1.0f, !hubPerguntaOpen);
+      char nstr[16]; snprintf(nstr, sizeof nstr, "%d", i + 1);
+      hubCor((GfxRect){rr.x + 16.0f, y + 14.0f, 48.0f, 48.0f}, NV_R_COMPACT, hubKeyTok(), 1.0f);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), nstr, rr.x + 34.0f, y + 28.0f, 24.0f, NV_C_TEXT_DIM, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), e->titulo, rr.x + 80.0f, y + 13.0f, rr.w - 180.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), e->descricao, rr.x + 80.0f, y + 43.0f, rr.w - 180.0f, NV_C_GLASS_MUT, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), evidenciaStatusTxt(e->status), rr.x + rr.w - 16.0f, y + 26.0f, 140.0f, e->erro ? NV_C_STATUS_RED : NV_C_STATUS_GREEN, 1.0f, 1);
+      ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, pointer, click, i + 2, 0);
+      gfx_opacidade_grupo = alpha;
     }
-    if(!snap.evidencias) bloco(searchNeedsAuth?i18n("Busca /api/v1/search exige autorização; entre novamente para diagnóstico completo."):i18n("Não informado"),125,390,1100,3);
-    texto(TXT_ILHA_SECAO,i18n("Estatísticas"),1490,184,326,238);
+    gfx_recorte_voltar(clip);
+
     int sel = (foco >= 2 && foco - 2 < snap.evidencias) ? foco - 2 : 0;
+    hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n("Estatísticas"), rx, 152.0f, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
     if (snap.evidencias > 0) {
       AioEvidencia *se = &snap.evidencia[sel];
-      float py = 240;
-      char mline[256];
-      double totMs = se->elapsedMs >= 0 ? se->elapsedMs : (snap.ms[3] >= 0 ? (double)snap.ms[3] : 0.0);
-      snprintf(mline, sizeof mline, "%s: %s · %s · %s: %.0f ms · %d streams",
-               i18n("Provedor"), se->provider[0]?se->provider:"AIOStreams",
-               evidenciaStatusTxt(se->status),
-               i18n("Tempo total"), totMs,
-               se->streams>=0?se->streams:0);
-      texto(TXT_ILHA_SUB, mline, 1490, py, 326, 222); py += 34;
+      blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), se->descricao, rx, 200.0f, rw, 28.0f, 3);
+      char mline[128];
+      snprintf(mline, sizeof mline, "%.0f ms", se->elapsedMs >= 0 ? se->elapsedMs : (double)snap.ms[3]);
+      hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Provedor"), rx, 290.0f, 180.0f, NV_C_TEXT_MUTED, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), se->provider[0] ? se->provider : "AIOStreams", rx + 180.0f, 289.0f, rw - 190.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Tempo total"), rx, 330.0f, 180.0f, NV_C_TEXT_MUTED, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), mline, rx + 180.0f, 329.0f, rw - 190.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      float py = 374.0f;
       int pStart = (tituloPointOff >= 0 && tituloPointOff < se->points) ? tituloPointOff : 0;
-      for (int p = pStart; p < se->points && p < pStart + 6 && py < 710; p++) {
+      for (int p = pStart; p < se->points && p < pStart + 6 && py < 880.0f; p++) {
         AioPoint *pt = &se->point[p];
         char ptxt[320];
         if (pt->unclassified >= 0) {
@@ -2595,87 +3247,140 @@ static void tituloDesenhar(void) {
                    i18n("Fora de cache"), pt->uncached >= 0 ? pt->uncached : 0,
                    i18n("Erros"), pt->error >= 0 ? pt->error : 0);
         }
-        texto(TXT_ILHA_NUM, ptxt, 1490, py, 326, pt->error > 0 ? 230 : 184);
-        py += 28;
+        hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), ptxt, rx, py, rw,
+                    pt->error > 0 ? NV_C_STATUS_RED : NV_C_GLASS_MUT, 1.0f, 0);
+        py += 28.0f;
       }
       if (se->pointsOmitted > 0) {
         snprintf(mline, sizeof mline, i18n("Ocultos · %d"), se->pointsOmitted);
-        texto(TXT_ILHA_NUM, mline, 1490, py, 326, 150);
+        hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), mline, rx, py, rw, NV_C_TEXT_DIM, 1.0f, 0);
       } else if (se->points > 6) {
         snprintf(mline, sizeof mline, "%d-%d/%d", pStart + 1,
                  pStart + 6 < se->points ? pStart + 6 : se->points, se->points);
-        texto(TXT_ILHA_NUM, mline, 1490, py, 326, 150);
+        hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), mline, rx, py, rw, NV_C_TEXT_DIM, 1.0f, 0);
       }
     }
-    char evStats[224];
-    snprintf(evStats, sizeof evStats, i18n("%d estatísticas · %d erros · %d sem campos obrigatórios"),
-             snap.estatisticas >= 0 ? snap.estatisticas : 0,
-             snap.erros >= 0 ? snap.erros : 0,
-             snap.filtrados >= 0 ? snap.filtrados : 0);
-    bloco(evStats, 1490, 740, 326, 3);
-    bloco(i18n("Ordem recebida; rejeições anteriores não são fornecidas pelo manifesto."),1490,840,326,4);
+    if (!hubPerguntaOpen) {
+      const char *k[] = {"OK", "◀ ▶", "Voltar"}, *l[] = {"Detalhes", "Modo", "Diagnóstico"};
+      plrui_dicas(k, l, 3, rx, 952.0f, 0, 1.0f);
+    }
     return;
   }
-  texto(TXT_ILHA_HORA,i18n("AIO # / Fonte recebida"),125,363,800,148);
-  texto(TXT_ILHA_HORA,i18n("Posição na TV"),1025,363,150,148);
-  texto(TXT_ILHA_HORA,i18n("Decisão Nuvio"),1175,363,220,148);
-  listaPos=janela(9,snap.resultados,8,1); int first=(int)listaPos;
-  for(int i=first;i<snap.resultados && i<first+8;i++) {
-    float y=389+(i-listaPos)*60, alpha=itemInicio(0,i-first,&y); AioResultado *r=&snap.resultado[i];
-    plrui_linha_foco((GfxRect){108,y,1290,59},22,focoDe(i+2,0));
-    char num[24]; snprintf(num,sizeof num,"%d",i+1); texto(TXT_ILHA_SUB,num,125,y+20,50,150);
-    texto(TXT_ILHA_SECAO,r->nome[0]?r->nome:i18n("Fonte sem nome"),193,y+7,810,238);
-    char sub[256]; snprintf(sub,sizeof sub,"%s · %s",i18n(r->tipo),r->cache<0?i18n("Cache desconhecido"):r->cache?i18n("Em cache"):i18n("Fora do cache"));
-    texto(TXT_ILHA_NUM,sub,193,y+35,810,174);
-    snprintf(num,sizeof num,r->rank?"%d":"—",r->rank); texto(TXT_ILHA_SUB,num,1034,y+20,120,222);
-    texto(TXT_ILHA_NUM,decisao(r),1160,y+22,230,184);
-    ponteiro_alvo(108,y,1290,60,pointer,click,i+2,0);
-    gfx_opacidade_grupo=alpha;
-  }
-  texto(TXT_ILHA_NUM,i18n("Ordem recebida; rejeições anteriores não são fornecidas pelo manifesto."),124,890,1270,150);
-  int selected=foco>=2?foco-2:0;
-  texto(TXT_ILHA_HORA,i18n("Decisão Nuvio"),1490,184,326,174);
-  if(selected<snap.resultados) {
-    AioResultado *r=&snap.resultado[selected];
-    blocoEstilo(TXT_ILHA_NOME,r->nome,1490,217,326,34,3);
-    static const char *const regras[]={"Equilíbrio","Qualidade máxima","Começar rápido"};
-    int prio=ajustes_fonte_prioridade(); if(prio<0||prio>2) prio=0;
-    char posicao[24]; snprintf(posicao,sizeof posicao,r->rank?"%d":"—",r->rank);
-    const char *chaves[]={i18n("AIOStreams"),i18n("Posição Nuvio"),i18n("Regra automática")};
-    const char *valores[]={i18n("Recebido"),posicao,i18n(regras[prio])};
-    for(int i=0;i<3;i++) {
-      texto(TXT_ILHA_SUB,chaves[i],1490,290+i*34,180,220);
-      texto(TXT_ILHA_SUB,valores[i],1672,290+i*34,114,236);
+
+  hubTxt(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), i18n("AIO # · FONTE RECEBIDA"), lx, 304.0f, 420.0f, NV_C_TEXT_DIM, 1.0f, 0);
+  hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("posição na TV · decisão"), lx + lw, 302.0f, 280.0f, NV_C_TEXT_DIM, 1.0f, 1);
+
+  listaPos = janela(2, snap.resultados, 7, 1);
+  int first = (int)listaPos;
+  GfxRecorteAnt clip = gfx_recorte_dentro(HUB_LIST_X, 330.0f, HUB_LIST_W, 646.0f);
+  for (int i = first; i < snap.resultados && i < first + 8; i++) {
+    float y = 336.0f + (i - listaPos) * 82.0f, alpha = itemInicio(0, i - first, &y);
+    AioResultado *r = &snap.resultado[i];
+    GfxRect rr = {HUB_LIST_X + 16.0f, y, HUB_LIST_W - 32.0f, 74.0f};
+    hubFocusSurface(rr, NV_R_CARD, focoDe(i + 2, 0), 1.0f, !hubPerguntaOpen);
+    char num[12]; snprintf(num, sizeof num, "%d", i + 1);
+    hubCor((GfxRect){rr.x + 16.0f, y + 13.0f, 48.0f, 48.0f}, NV_R_COMPACT, hubKeyTok(), 1.0f);
+    TxtEstilo ns = hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT);
+    hubTxtBruta(ns, num, rr.x + 40.0f - largura(ns, num) * 0.5f, y + 27.0f, 24.0f, NV_C_TEXT_DIM, 1.0f, 0);
+
+    const char *statTxt = NULL;
+    unsigned statTok = NV_C_TEXT_MUTED;
+    char statBuf[64];
+    if (r->decisao == 2 || r->decisao == 3) {
+      statTok = NV_C_STATUS_YELLOW;
+      snprintf(statBuf, sizeof statBuf, "%s", r->provedor[0] && strstr(r->provedor, "qual") ? i18n("Oculta · qualidade") : i18n("Oculta · tamanho"));
+      statTxt = statBuf;
+    } else if (r->decisao == 5 || (r->cache == -2)) {
+      statTok = NV_C_STATUS_RED;
+      statTxt = i18n("Falhou");
+    } else if (r->rank > 0) {
+      snprintf(statBuf, sizeof statBuf, i18n("TV %d · Mostrada"), r->rank);
+      statTxt = statBuf;
+    } else {
+      statTxt = i18n("TV · Mostrada");
     }
-    texto(TXT_ILHA_HORA,i18n("Motivo da decisão"),1490,412,326,174);
-    bloco(motivo(r),1490,436,326,6);
+    float stw = hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), statTxt, rr.x + rr.w - 18.0f, y + 26.0f, 210.0f, statTok, 1.0f, 1);
+    float titleMax = rr.w - 96.0f - stw - 16.0f;
+    hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), r->nome[0] ? r->nome : i18n("Fonte sem nome"), rr.x + 80.0f, y + 13.0f, titleMax, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    char sub[192];
+    if (r->provedor[0] && r->decisao == 4) snprintf(sub, sizeof sub, "%s · %s", r->cache == 1 ? i18n("em cache") : r->cache == 0 ? i18n("sem cache") : r->tipo, r->provedor);
+    else snprintf(sub, sizeof sub, "%s", r->cache == 1 ? i18n("em cache") : r->cache == 0 ? i18n("sem cache") : r->tipo[0] ? r->tipo : i18n("sem resposta"));
+    hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), sub, rr.x + 80.0f, y + 43.0f, titleMax, NV_C_GLASS_MUT, 1.0f, 0);
+    ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, pointer, click, i + 2, 0);
+    gfx_opacidade_grupo = alpha;
   }
-  char stats[192]; snprintf(stats,sizeof stats,i18n("%d estatísticas · %d erros · %d sem campos obrigatórios"),snap.estatisticas,snap.erros,snap.filtrados);
-  bloco(snap.search?stats:(searchNeedsAuth?i18n("Busca /api/v1/search exige autorização; entre novamente para diagnóstico completo."):i18n("Não informado")),1490,706,326,3);
-  bloco(i18n("Ordem e regras dependem desta TV. A inspeção não abre links para verificar reprodução."),1490,780,326,5);
-  if(linkSelecionado>=0) qrDesenhar(celular_url(),1490,580,176);
-  if(!snap.resultados) bloco(searchNeedsAuth?i18n("Busca /api/v1/search exige autorização; entre novamente para diagnóstico completo."):i18n("Escolha um ID de título para consultar as fontes. Nenhum link de reprodução será aberto."),124,420,1100,4);
+  gfx_recorte_voltar(clip);
+
+  if (!snap.resultados) {
+    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), searchNeedsAuth ? i18n("Busca /api/v1/search exige autorização; entre novamente para diagnóstico completo.") : i18n("Escolha um ID de título para consultar as fontes."), lx, 400.0f, lw, NV_C_GLASS_MUT, 1.0f, 0);
+  }
+
+  int selected = (foco >= 2 && foco - 2 < snap.resultados) ? foco - 2 : 0;
+  if (selected < snap.resultados) {
+    AioResultado *r = &snap.resultado[selected];
+    const char *inspH = r->decisao == 2 ? i18n("Oculta pelo filtro de tamanho")
+      : r->decisao == 3 ? i18n("Oculta pelo filtro de qualidade")
+      : r->decisao == 4 ? i18n("Mostrada na TV")
+      : i18n("Decisão Nuvio");
+    hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), inspH, rx, 152.0f, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), motivo(r), rx, 200.0f, rw, 28.0f, 4);
+    char posBuf[48];
+    snprintf(posBuf, sizeof posBuf, i18n("%d de %d"), selected + 1, snap.estatisticas > 0 ? snap.estatisticas : snap.resultados);
+    FonteFiltroConfig ff = {0};
+    fontefalha_filtro(&ff);
+    int maxGb = ff.maxGB > 0 ? (int)ff.maxGB : ajustes_tamanho_max_gb();
+    char regraBuf[96];
+    if (r->decisao == 2 && maxGb > 0) snprintf(regraBuf, sizeof regraBuf, i18n("Tamanho máximo · %d GB"), maxGb);
+    else if (r->decisao == 2) snprintf(regraBuf, sizeof regraBuf, "%s", i18n("Filtro de tamanho"));
+    else if (r->decisao == 3) snprintf(regraBuf, sizeof regraBuf, "%s", i18n("Filtro de qualidade"));
+    else snprintf(regraBuf, sizeof regraBuf, "%s", i18n("Regra local"));
+    const char *chaves[] = {i18n("Regra"), i18n("Origem"), i18n("Posição AIO")};
+    const char *valores[] = {
+      regraBuf,
+      i18n(r->decisao == 2 || r->decisao == 3 ? "Filtro local do Nuvio" : "AIOStreams"),
+      posBuf
+    };
+    for (int i = 0; i < 3; i++) {
+      float fy = 296.0f + i * 38.0f;
+      hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), chaves[i], rx, fy, 170.0f, NV_C_TEXT_MUTED, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), valores[i], rx + 180.0f, fy - 1.0f, rw - 190.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    }
+    gfx_icone((GfxRect){rx + 4.0f, 434.0f, 20.0f, 20.0f}, "aj_smartphone", 1, 1, 1, 0.85f);
+    hubTxt(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Ver no celular"), rx + 34.0f, 431.0f, rw - 60.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    if (linkSelecionado >= 0) hubQrCard(celular_url(), rx, 488.0f, 198.0f);
+  }
+  if (!hubPerguntaOpen) {
+    const char *k[] = {"OK", "◀ ▶", "Voltar"}, *l[] = {"QR com detalhes", "Modo", "Diagnóstico"};
+    plrui_dicas(k, l, 3, rx, 952.0f, 0, 1.0f);
+  }
 }
+
 static int dashboardDetail(int card,int index) {
   for(int i=0;i<snap.detalhes;i++) {
     int g=snap.detalhe[i].grupo;
-    if((card==2 && g<=5) || (card==3 && g==6)) if(!index--) return i;
+    if((card==1 && g<=5) || (card==2 && g==6)) if(!index--) return i;
   }
   return -1;
 }
 static int dashboardTotal(int card) {
-  if(card==0) return 4;
-  if(card==1) return snap.addons+snap.servicos;
-  if(card==3) {
-    int n=snap.catalogos;
-    if (snap.configurada) for(int i=0;i<snap.detalhes;i++) if(snap.detalhe[i].grupo==6) n++;
+  if(card==4) return 4;
+  if(card==0) {
+    int n=0;
+    for(int i=0;i<snap.addons;i++) if(!snap.addon[i].legenda) n++;
+    return n+snap.servicos;
+  }
+  if(card==1 || card==2) {
+    int n=card==2?snap.catalogos:0;
+    for(int i=0;i<snap.detalhes;i++) {
+      int g=snap.detalhe[i].grupo;
+      n+=(card==1 && g<=5) || (card==2 && g==6);
+    }
     return n;
   }
-  if(card==4) return 4+snap.evidencias;
-  if(card==5) return 3+(editState.hasParentConfig?1:0)+(editState.hasVariants?1:0);
-  int n=0; for(int i=0;i<snap.detalhes;i++) if(snap.detalhe[i].grupo<=5) n++;
-  return n;
+  if(card==5) return 4 + (editState.hasParentConfig ? 1 : 0);
+  return 4+snap.evidencias;
 }
+static const char *valorRegra(const char *value);
 static void dashboardLabel(const char *key,char *out,size_t n) {
   const char *prefix[]={"excluded","required","included","preferred"};
   const char *verb[]={"Excluir","Exigir","Incluir","Preferir"};
@@ -2687,371 +3392,393 @@ static void dashboardLabel(const char *key,char *out,size_t n) {
   }
   if(!strncmp(key,"sortCriteria.",13)) snprintf(out,n,"%s · %s",i18n("Ordenação"),key+13);
   else if(!strncmp(key,"formatter.",10)) snprintf(out,n,"%s · %s",i18n("Formatador"),key+10);
+  else if(!strncmp(key,"proxy.",6)) snprintf(out,n,"%s · %s",i18n("Proxy"),key+6);
+  else if(!strncmp(key,"template.",9)) snprintf(out,n,"%s · %s",i18n("Modelo"),key+9);
   else if(!strncmp(key,"resultLimits",12)) snprintf(out,n,"%s · %s",i18n("Limites"),key+12);
   else snprintf(out,n,"%s",key);
 }
 static void dashboardRow(int card,int row,char *title,size_t nt,char *value,size_t nv) {
   title[0]=value[0]=0;
-  if(card==0) {
-    if(row==0) { snprintf(title,nt,"%s",i18n("Instância")); snprintf(value,nv,"%s",host[0]?host:i18n("Não informado")); }
-    else if(row==1) {
-      snprintf(title,nt,"%s",i18n("Conta e instância"));
-      snprintf(value,nv,"%.380s",identidade.has_subpath?apiBase:identidade.config_id[0]?i18n("Conectado"):i18n("Configuração no manifesto"));
+  if(card==4) {
+    if(row==0) {
+      char dom[128];
+      const char *rawHost = host[0] ? host : snap.host;
+#ifdef NV_SHOT_HOOKS
+      if (hubShotId && hubShotCfg.hostOverride && hubShotCfg.hostOverride[0]) rawHost = hubShotCfg.hostOverride;
+#endif
+      hubHostCurto(rawHost, dom, sizeof dom);
+      snprintf(title,nt,"%s",i18n("Instância"));
+      snprintf(value,nv,"%s",rawHost[0] ? dom : i18n("Não informado"));
+    } else if(row==1) {
+      snprintf(title,nt,"%s",i18n("UUID e senha"));
+      snprintf(value,nv,"%.380s",identidade.has_subpath?apiBase:(identidade.config_id[0]||snap.configurada)?i18n("Conectada"):i18n("Somente leitura"));
     } else if(row==2) {
       snprintf(title,nt,"%s",i18n("Sessão"));
-      snprintf(value,nv,"%s",authMode==AIO_AUTH_SESSION?i18n("Cookie em RAM"):authMode==AIO_AUTH_BASIC?i18n("Basic em RAM"):i18n("Somente leitura"));
+      snprintf(value,nv,"%s",authMode==AIO_AUTH_SESSION?i18n("Cookie em RAM"):authMode==AIO_AUTH_BASIC?i18n("Basic em RAM"):snap.configEmbedded?i18n("No manifesto"):snap.configurada?i18n("Conectada"):i18n("Somente leitura"));
     } else {
       snprintf(title,nt,"%s",i18n("Rascunho"));
-      if(!aio_transporte_permite_edicao()) snprintf(value,nv,"%s",i18n("Somente leitura no navegador da TV"));
+      if(hubReadOnlyWgt()) snprintf(value,nv,"%s",i18n("Somente leitura (.wgt)"));
       else if(editState.cachedPendingCount>0) snprintf(value,nv,i18n("%d alterações propostas"),editState.cachedPendingCount);
       else snprintf(value,nv,"%s",i18n("Nenhuma alteração pendente"));
     }
+  } else if(card==0) {
+    int k=0;
+    for(int i=0;i<snap.addons;i++) {
+      if(snap.addon[i].legenda) continue;
+      if(k++==row) {
+        int act=i<AIO_MAX && editState.cachedPresetActive[i]>=0 ? editState.cachedPresetActive[i] : snap.addon[i].ativo;
+        snprintf(title,nt,"%s",snap.addon[i].nome);
+        snprintf(value,nv,"%s",i18n(act?"Ativado":"Desligado"));
+        return;
+      }
+    }
+    int si=row-k;
+    if(si>=0 && si<snap.servicos) {
+      snprintf(title,nt,"%s",snap.servico[si].nome);
+      snprintf(value,nv,"%s",i18n(snap.servico[si].ativo?"Ativado":"Desligado"));
+    }
   } else if(card==1) {
-    AioItem *item=row<snap.addons?&snap.addon[row]:&snap.servico[row-snap.addons];
-    int act=row<snap.addons && editState.cachedPresetActive[row]>=0 ? editState.cachedPresetActive[row] : item->ativo;
-    snprintf(title,nt,"%s",item->nome);
-    snprintf(value,nv,"%s",i18n(act?"Ativado":"Desligado"));
-  } else if(card==2) {
     int i=dashboardDetail(card,row); if(i<0) return;
     dashboardLabel(snap.detalhe[i].nome,title,nt);
-    snprintf(value,nv,"%s",!strcmp(snap.detalhe[i].valor,"true")?i18n("Ativado"):!strcmp(snap.detalhe[i].valor,"false")?i18n("Desligado"):snap.detalhe[i].valor);
-  } else if(card==3) {
+    snprintf(value,nv,"%s",!strcmp(snap.detalhe[i].valor,"true")?i18n("Ativado"):!strcmp(snap.detalhe[i].valor,"false")?i18n("Desligado"):valorRegra(snap.detalhe[i].valor));
+  } else if(card==2) {
     if(row<snap.catalogos) {
       snprintf(title,nt,"%s",snap.catalogo[row].nome);
-      snprintf(value,nv,"%s",!strcmp(snap.catalogo[row].tipo,"movie")?i18n("Filmes"):!strcmp(snap.catalogo[row].tipo,"series")?i18n("Séries"):snap.catalogo[row].tipo);
+      snprintf(value,nv,"%s",!strcmp(snap.catalogo[row].tipo,"movie")?i18n("Filmes"):!strcmp(snap.catalogo[row].tipo,"series")?i18n("Séries"):!strcmp(snap.catalogo[row].tipo,"anime")?i18n("Anime"):snap.catalogo[row].tipo);
     } else {
       int i=dashboardDetail(card,row-snap.catalogos); if(i<0) return;
       dashboardLabel(snap.detalhe[i].nome,title,nt);
-      snprintf(value,nv,"%s",!strcmp(snap.detalhe[i].valor,"true")?i18n("Ativado"):!strcmp(snap.detalhe[i].valor,"false")?i18n("Desligado"):snap.detalhe[i].valor);
+      snprintf(value,nv,"%s",!strcmp(snap.detalhe[i].valor,"true")?i18n("Ativado"):!strcmp(snap.detalhe[i].valor,"false")?i18n("Desligado"):valorRegra(snap.detalhe[i].valor));
     }
   } else if(card==5) {
-    if(row==0) { snprintf(title,nt,"%s",i18n("Legendas")); snprintf(value,nv,"%d",snap.legendas+nLegendas()); }
-    else if(row==1) { snprintf(title,nt,"%s",i18n("Links")); snprintf(value,nv,"%d",snap.links); }
-    else if(row==2) { snprintf(title,nt,"%s",i18n("Rascunho")); snprintf(value,nv,editState.cachedPendingCount>0?"%d":"0",editState.cachedPendingCount); }
-    else if(row==3 && editState.hasParentConfig) { snprintf(title,nt,"parentConfig"); snprintf(value,nv,"%s",i18n("Configuração base herdada (parentConfig ativa)")); }
+    if(row==0) { snprintf(title,nt,"%s",i18n("Proxy")); snprintf(value,nv,"%s",snap.proxyEnabled?i18n("Ativado"):i18n("Desligado")); }
+    else if(row==1) { snprintf(title,nt,"%s",i18n("Templates")); snprintf(value,nv,"%d",editState.communityList?editState.communityList->count:snap.statusPresetCount); }
+    else if(row==2) { snprintf(title,nt,"%s",i18n("Regras avançadas")); snprintf(value,nv,"%d",snap.detalhes); }
+    else if(row==3 && editState.hasParentConfig) { snprintf(title,nt,"parentConfig"); snprintf(value,nv,"%s",i18n("Ativa")); }
     else { snprintf(title,nt,"%s",i18n("Variantes")); snprintf(value,nv,"%s",editState.variantSummary[0]?editState.variantSummary:"1"); }
   } else if(row==0) {
     snprintf(title,nt,"%s",i18n("Manifesto"));
-    snprintf(value,nv,"HTTP %d · %d ms",snap.http[0],snap.ms[0]);
+    if(snap.http[0]) snprintf(value,nv,"%d ms",snap.ms[0]);
+    else snprintf(value,nv,"%s",i18n("Não informado"));
   } else if(row==1) {
     snprintf(title,nt,"%s",i18n("Status da instância"));
-    snprintf(value,nv,"HTTP %d · %d ms",snap.http[1],snap.ms[1]);
+    if(snap.http[1]) snprintf(value,nv,"%d ms",snap.ms[1]);
+    else snprintf(value,nv,"%s",i18n("Não informado"));
   } else if(row==2) {
-    snprintf(title,nt,"%s",i18n("Última consulta de fontes"));
-    if(snap.http[3]) snprintf(value,nv,"HTTP %d · %d ms",snap.http[3],snap.ms[3]);
-    else snprintf(value,nv,"%s",i18n("Ainda não medida · Inspecionar título"));
+    snprintf(title,nt,"%s",i18n("Consulta de fontes"));
+    if(snap.http[3]) snprintf(value,nv,"%d ms",snap.ms[3]);
+    else snprintf(value,nv,"%s",i18n("Não informado"));
   } else if(row==3) {
-    snprintf(title,nt,"%s",i18n("Estatísticas e erros"));
-    if(snap.estatisticas>=0 && snap.erros>=0) snprintf(value,nv,"%d / %d",snap.estatisticas,snap.erros);
-    else snprintf(value,nv,"%s",i18n("Não informados pela última consulta"));
+    snprintf(title,nt,"%s",i18n("Inspeção do título"));
+    if(snap.http[5]) snprintf(value,nv,"%d ms",snap.ms[5]);
+    else snprintf(value,nv,"%s",i18n("Não informado"));
   } else {
     AioEvidencia *e=&snap.evidencia[row-4];
     snprintf(title,nt,"%s",e->titulo); snprintf(value,nv,"%s",e->descricao);
   }
 }
-// Dashboard palette (DESIGN.md §3): values primary, labels a step down; the
-// accent marks state and the key action; green/amber/red only say healthy,
-// partial or failed. Measured on the solid card: 14.9:1 and 7.5:1.
-static const float aioTexto[3]={243/255.f,242/255.f,239/255.f};
-static const float aioOk[3]={.373f,.827f,.553f}, aioErr[3]={1,.482f,.447f}, aioWarn[3]={.949f,.757f,.306f};
-static float txtCor(TxtEstilo e,const char *s,float x,float y,float w,const float *c,float a,int direita) {
-  float scale=gfx_escala_txt(); TXT_INI();
-  TxtLinha l=txt_linha_corta(e,s,(int)(c[0]*255),(int)(c[1]*255),(int)(c[2]*255),(int)(255*a),w/scale);
-  float lw=l.w*scale;
-  txt_desenhar(l,(direita?x-lw:x)/scale,y/scale); TXT_FIM();
-  return lw;
-}
-static float largura(TxtEstilo e,const char *s) { return t21_texto_linha(e,s,255,255,255,255,4000).w; }
-// One surface per card, never a panel behind them; focus lifts it a step lighter, no ring.
-static void superficie(GfxRect r,float raio,float claro,float foco) {
-  float g=6*foco; r=(GfxRect){r.x-g,r.y-g,r.w+2*g,r.h+2*g};
-  plrui_material(r,raio,0,1);
-  gfx_cor(r,raio/r.h,1,1,1,claro+.075f*foco);
-}
-// State pill: tinted fill, dot and label in the state colour; off is plain grey.
-static float selo(float x,float y,const char *s,const float *c,int ligado,int direita) {
-  float e=gfx_escala_txt(), h=32*fmaxf(1,e), tw=largura(TXT_AJ_CHIP,s), w=tw+(ligado?40:28);
-  if(direita) x-=w;
-  y-=(h-32)/2;
-  gfx_cor((GfxRect){x,y,w,h},.5f,c[0],c[1],c[2],ligado?.16f:.08f);
-  if(ligado) gfx_cor((GfxRect){x+14,y+h/2-4.5f,9,9},.5f,c[0],c[1],c[2],1);
-  txtCor(TXT_AJ_CHIP,s,x+(ligado?29:14),y+6*fmaxf(1,e),tw+4,c,ligado?1:.72f,0);
-  return w;
-}
-static void monograma(const char *nome,float x,float y,float d) {
-  char m[3]={0}; int n=0, novo=1;
-  for(const unsigned char *p=(const unsigned char *)nome;*p && n<2;p++) {
-    if(isalnum(*p)) { if(novo || isupper(*p)) m[n++]=(char)toupper(*p); novo=0; } else novo=1;
-  }
-  gfx_cor((GfxRect){x,y,d,d},.5f,1,1,1,.09f);
-  txtCor(TXT_G16B,m,x+(d-largura(TXT_G16B,m))/2,y+d/2-10,d,aioTexto,1,0);
-}
-static void disco(const char *icone,float x,float y,float d) {
-  gfx_cor((GfxRect){x,y,d,d},.5f,1,1,1,.09f);
-  gfx_icone((GfxRect){x+d*.25f,y+d*.25f,d*.5f,d*.5f},icone,.953f,.949f,.937f,.9f);
-}
+
 static int dashboardCompleto(void) { return snap.valida && snap.configurada; }
 static int cabecalhoIds(int *ids) {
-  int n=0; if(snap.valida) ids[n++]=10;
-  ids[n++]=6; if(dashboardCompleto()) ids[n++]=9;
+  int n = 0;
+  if (dashboardCompleto()) ids[n++] = 9;
+  ids[n++] = 7;
+  if (snap.valida) ids[n++] = 6;
   return n;
 }
-static int dashboardCta(void) { return dashboardCompleto()?-1:snap.valida?9:10; }
+static int dashboardCta(void) { return dashboardCompleto() ? -1 : snap.valida ? 9 : 10; }
 static const char *botaoNome(int id) {
-  return i18n(id==6?"Inspecionar título":id==9?(snap.configAccess==AIO_AVAILABLE?"Reconectar":"Conectar pelo celular"):!snap.valida?"Tentar de novo":"Atualizar");
+  if (id == 6) return i18n("Inspecionar título");
+  if (id == 9) return i18n("Conectar pelo celular");
+  if (id == 10) return i18n(rateMaxActive(apiBase[0] ? apiBase : host, SDL_GetTicks()) > 0 || !snap.valida ? "Cancelar espera" : "Tentar de novo");
+  return i18n(!snap.valida ? "Tentar de novo" : "Atualizar");
 }
-static const char *botaoIcone(int id) { return id==6?"aj_funnel":id==9?"aj_smartphone":"aj_rotate-cw"; }
-static void botaoPrimario(int i,float xd,float y) {
-  const char *nome=botaoNome(i), *ic=botaoIcone(i);
-  float scale=gfx_escala_txt(), w=botao_largura(nome,ic,1);
-  GfxRect r={xd/scale-w,y/scale,w,T21_CTRL_H};
-  // At rest the key action keeps an accent tint, so it reads as the way forward before focus.
-  float ar,ag,ab; ajustes_acento(&ar,&ag,&ab);
-  gfx_cor((GfxRect){r.x*scale,r.y*scale,r.w*scale,r.h*scale},.5f,ar,ag,ab,.24f*(1-focoDe(i,0)));
-  TXT_INI(); botao_pilula(r,nome,ic,focoDe(i,0),1,0,1); TXT_FIM();
-  ponteiro_alvo(r.x*scale,r.y*scale,r.w*scale,r.h*scale,pointer,click,i,0);
+static const char *botaoIcone(int id) { return id == 6 ? "aj_search" : id == 9 ? "aj_smartphone" : id == 10 ? "aj_x" : "aj_rotate-cw"; }
+static void botaoPrimario(int i, float xd, float y) {
+  const char *nome = botaoNome(i), *ic = botaoIcone(i);
+  TxtEstilo est = hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT);
+  float w = largura(est, nome) + 76.0f;
+  hubPillButton(i, nome, ic, xd - w, y, 56.0f, 1, focoDe(i, 0), 1.0f, 1);
 }
-static void dashboardLinhaDesenhar(int c,int row,float x,float y,float w) {
-  char t[192],v[384]; dashboardRow(c,row,t,sizeof t,v,sizeof v);
-  float xl=x+22, xr=x+w-22, cy=y+36, room=w-44;
-  if(c==1) {
-    AioItem *it=row<snap.addons?&snap.addon[row]:&snap.servico[row-snap.addons];
-    int act=row<snap.addons && editState.cachedPresetActive[row]>=0 ? editState.cachedPresetActive[row] : it->ativo;
-    monograma(it->nome,xl,cy-21,42);
-    float sw=selo(xr,cy-16,i18n(act?"Ativado":"Desligado"),act?aioOk:aioTexto,act,1);
-    txtCor(TXT_G22M,it->nome,xl+56,cy-14,room-70-sw,aioTexto,1,0);
-  } else if(c==0 || c==5) {
-    float vw=txtCor(TXT_G18R,v,xr,cy-11,room*.55f,aioTexto,.68f,1);
-    txtCor(TXT_G20M,t,xl,cy-13,room-16-vw,aioTexto,1,0);
-  } else if(c==2) {
-    float tw=fminf(largura(TXT_AJ_CHIP,v),room*.55f)+28;
-    gfx_cor((GfxRect){xr-tw,cy-16,tw,32},.5f,1,1,1,.1f);
-    txtCor(TXT_AJ_CHIP,v,xr-tw+14,cy-10,tw-20,aioTexto,1,0);
-    txtCor(TXT_G20M,t,xl,cy-13,room-tw-16,aioTexto,.68f,0);
-  } else if(c==3 && row<snap.catalogos) {
-    disco(!strcmp(snap.catalogo[row].tipo,"series")?"aj_tv":"aj_film",xl,cy-21,42);
-    float vw=txtCor(TXT_G18R,v,xr,cy-11,room*.4f,aioTexto,.68f,1);
-    txtCor(TXT_G22M,t,xl+56,cy-14,room-70-vw,aioTexto,1,0);
-  } else if(c==3) {
-    int i=dashboardDetail(3,row-snap.catalogos); char n[16]; const char *rumo=v;
-    snprintf(n,sizeof n,"%d",row+1);
-    gfx_cor((GfxRect){xl,cy-21,42,42},.5f,1,1,1,.09f);
-    txtCor(TXT_G16B,n,xl+(42-largura(TXT_G16B,n))/2,cy-10,42,aioTexto,1,0);
-    (void)i;
-    float vw=txtCor(TXT_G18R,rumo,xr,cy-11,room*.45f,aioTexto,.68f,1);
-    txtCor(TXT_G22M,t,xl+56,cy-14,room-70-vw,aioTexto,1,0);
-  } else if(row<3) {
-    int k=row==2?3:row, code=snap.http[k], ok=code>=200 && code<300;
-    const float *cor=!code?aioTexto:ok?aioOk:aioErr;
-    gfx_cor((GfxRect){xl+4,cy-5,10,10},.5f,cor[0],cor[1],cor[2],code?1:.4f);
-    float vw;
-    if(ok) {
-      char ms[24],http[24]; snprintf(ms,sizeof ms,"%d ms",snap.ms[k]); snprintf(http,sizeof http,"HTTP %d",code);
-      vw=txtCor(TXT_G20B,ms,xr,cy-12,140,aioTexto,1,1);
-      vw+=14+txtCor(TXT_G18R,http,xr-vw-14,cy-11,140,aioTexto,.68f,1);
-    } else if(code) {
-      char http[24]; snprintf(http,sizeof http,"HTTP %d",code);
-      vw=txtCor(TXT_G20B,http,xr,cy-12,160,aioErr,1,1);
-    } else vw=txtCor(TXT_G18R,v,xr,cy-11,room*.5f,aioTexto,.68f,1);
-    txtCor(TXT_G22M,t,xl+30,cy-14,room-44-vw,aioTexto,1,0);
+static void dashboardLinhaDesenhar(int c, int row, float x, float y, float w) {
+  char t[192], v[384];
+  dashboardRow(c, row, t, sizeof t, v, sizeof v);
+  if (!t[0]) return;
+  float xl = x + 22.0f, xr = x + w - 22.0f, room = w - 44.0f;
+  TxtEstilo lt = hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
+  TxtEstilo lv = hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT);
+  if (c == 3) {
+    int k = row == 2 ? 3 : row == 3 ? 5 : row;
+    int code = snap.http[k], ms = snap.ms[k];
+    unsigned dot = !code ? NV_C_TEXT_DIM : (code >= 400 || ms >= 2000) ? NV_C_STATUS_RED : ms >= 500 ? NV_C_STATUS_YELLOW : NV_C_STATUS_GREEN;
+    hubCor((GfxRect){xl, y + 9.0f, 9.0f, 9.0f}, NV_R_PILL, dot, 1.0f);
+    char msBuf[32];
+    if (code) hubFormatMs(ms, msBuf, sizeof msBuf);
+    else snprintf(msBuf, sizeof msBuf, "%s", "—");
+    float vw = hubTxtBruta(lv, msBuf, xr, y + 3.0f, 110.0f, NV_C_GLASS_MUT, 1.0f, 1);
+    hubTxtBruta(lt, t, xl + 20.0f, y, room - 32.0f - vw, NV_C_TEXT_PRIMARY, 1.0f, 0);
   } else {
-    float vw=txtCor(TXT_G18R,v,xr,cy-11,room*.5f,aioTexto,.68f,1);
-    txtCor(TXT_G22M,t,xl,cy-14,room-14-vw,aioTexto,1,0);
+    unsigned vTok = NV_C_GLASS_MUT;
+    if (!strcmp(v, i18n("Ativado")) || !strcmp(v, i18n("Conectada"))) vTok = NV_C_STATUS_GREEN;
+    else if (strstr(v, "falha")) vTok = NV_C_STATUS_RED;
+    else if (!strcmp(v, i18n("Ativo"))) vTok = NV_C_STATUS_YELLOW;
+    float vw = hubTxtBruta(lv, v, xr, y + 3.0f, room * 0.50f, vTok, 1.0f, 1);
+    hubTxtBruta(lt, t, xl, y, room - 16.0f - vw, NV_C_TEXT_PRIMARY, 1.0f, 0);
   }
 }
-static void dashboardCartao(int c,GfxRect r,int compacto) {
-  float f=focoDe(c,0), y=r.y, alpha=itemInicio(c%3,c/3,&y); r.y=y;
-  superficie(r,26,0,0);
-  plrui_linha_foco(r,26,f);
-  const char *ico[]={"aj_user","aj_puzzle","aj_sliders-horizontal","aj_library","aj_activity","aj_settings-2"};
-  const char *titles[]={"Conta e instância","Add-ons e serviços","Filtros e ordenação","Catálogos e formato","Diagnóstico","Avançado"};
-  gfx_icone((GfxRect){r.x+24,r.y+29,26,26},ico[c],aioTexto[0],aioTexto[1],aioTexto[2],.72f+.28f*f);
-  int total=dashboardTotal(c);
-  int travado=(!snap.configurada && (c==1 || c==2 || c==5)) || (!snap.valida && c==3);
-  if(compacto) {
-    texto(TXT_ILHA_NOME,i18n(titles[c]),r.x+66,r.y+28,r.w-88,243);
-    if(c==0) {
-      gfx_icone((GfxRect){r.x+24,r.y+76,22,22},"aj_user",.953f,.949f,.937f,.68f);
-      txtCor(TXT_ILHA_SUB_L,host[0]?host:i18n("Conectar pelo celular"),r.x+58,r.y+74,r.w-80,aioTexto,.68f,0);
-    } else if(c==3 && snap.valida) {
-      char catSub[64]; snprintf(catSub,sizeof catSub,"%d %s",snap.catalogos,i18n("Catálogos"));
-      gfx_icone((GfxRect){r.x+24,r.y+76,22,22},"aj_library",.953f,.949f,.937f,.68f);
-      txtCor(TXT_ILHA_SUB_L,catSub,r.x+58,r.y+74,r.w-80,aioTexto,.68f,0);
+static void dashboardCartao(int c, GfxRect r, int compacto) {
+  float f = focoDe(c, 0), y = r.y, alpha = itemInicio(c % 3, c / 3, &y);
+  r.y = y;
+  hubCardSurface(r, compacto ? NV_R_TILE : NV_R_CONTAINER, 1.0f);
+  hubFocusSurface(r, compacto ? NV_R_TILE : NV_R_CONTAINER, f, 1.0f, !hubPerguntaOpen);
+  const char *ico[] = {"aj_puzzle", "aj_sliders-horizontal", "aj_library", "aj_activity", "aj_user", "aj_settings-2"};
+  const char *titles[] = {"Add-ons e serviços", "Filtros e ordenação", "Catálogos e formato", "Diagnóstico", "Conta e instância", "Avançado"};
+  int total = dashboardTotal(c);
+  int travado = (!snap.valida && c != 4) || (snap.valida && !snap.configurada && (c == 0 || c == 1 || c == 5));
+  float hdrAlpha = travado ? 0.55f : 1.0f;
+  gfx_icone((GfxRect){r.x + 24.0f, r.y + 24.0f, 26.0f, 26.0f}, ico[c], 1, 1, 1, hdrAlpha);
+  if (compacto) {
+    if (travado) {
+      gfx_icone((GfxRect){r.x + r.w - 44.0f, r.y + 25.0f, 20.0f, 20.0f}, "aj_lock", 1, 1, 1, 0.48f);
+      hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(titles[c]), r.x + 62.0f, r.y + 20.0f, r.w - 116.0f, NV_C_TEXT_DIM, 1.0f, 0);
+      hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n(!snap.valida ? "Instância indisponível" : "Acesso à configuração necessário"), r.x + 24.0f, r.y + 82.0f, r.w - 48.0f, NV_C_GLASS_MUT, 1.0f, 0);
     } else {
-      gfx_icone((GfxRect){r.x+24,r.y+76,22,22},"aj_lock",.953f,.949f,.937f,.68f);
-      txtCor(TXT_ILHA_SUB_L,i18n(snap.valida?"Acesso à configuração necessário":"Instância indisponível"),r.x+58,r.y+74,r.w-80,aioTexto,.68f,0);
+      char metric[16];
+      if (c == 2) snprintf(metric, sizeof metric, "%d", snap.catalogos);
+      else if (c == 3) snprintf(metric, sizeof metric, "OK");
+      else snprintf(metric, sizeof metric, "—");
+      float mw = hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), metric, r.x + r.w - 24.0f, r.y + 20.0f, 90.0f, NV_C_TEXT_PRIMARY, 1.0f, 1);
+      hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(titles[c]), r.x + 62.0f, r.y + 20.0f, r.w - 94.0f - mw, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      hubCor((GfxRect){r.x + 24.0f, r.y + 68.0f, r.w - 48.0f, 1.0f}, 0, NV_C_GLASS_DIVIDER, 1.0f);
+      if (c == 2) {
+        char num[16]; snprintf(num, sizeof num, "%d", snap.catalogos);
+        hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Publicados pelo manifesto"), r.x + 24.0f, r.y + 92.0f, r.w - 110.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+        hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), num, r.x + r.w - 24.0f, r.y + 95.0f, 70.0f, NV_C_GLASS_MUT, 1.0f, 1);
+      } else if (c == 3) {
+        hubCor((GfxRect){r.x + 24.0f, r.y + 100.0f, 9.0f, 9.0f}, NV_R_PILL, NV_C_STATUS_GREEN, 1.0f);
+        hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Manifesto"), r.x + 44.0f, r.y + 92.0f, r.w - 140.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+        char msBuf[32];
+        if (snap.ms[0] > 0) hubFormatMs(snap.ms[0], msBuf, sizeof msBuf);
+        else snprintf(msBuf, sizeof msBuf, "%s", "OK");
+        hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), msBuf, r.x + r.w - 24.0f, r.y + 95.0f, 90.0f, NV_C_GLASS_MUT, 1.0f, 1);
+      } else {
+        hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Sessão"), r.x + 24.0f, r.y + 92.0f, 180.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+        hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Somente leitura"), r.x + r.w - 24.0f, r.y + 95.0f, 200.0f, NV_C_GLASS_MUT, 1.0f, 1);
+      }
     }
   } else {
-    char count[16]; if(travado) strcpy(count,"—"); else snprintf(count,sizeof count,"%d",c==0?(identidade.config_id[0]?1:0):total);
-    float cw=largura(TXT_AJ_CHIP,count)+26;
-    gfx_cor((GfxRect){r.x+r.w-20-cw,r.y+28,cw,30},.5f,1,1,1,.07f);
-    txtCor(TXT_AJ_CHIP,count,r.x+r.w-20-cw+13,r.y+33,cw,aioTexto,.72f,0);
-    texto(TXT_ILHA_NOME,i18n(titles[c]),r.x+66,r.y+28,r.w-108-cw,243);
-    gfx_cor((GfxRect){r.x+24,r.y+76,r.w-48,1},0,1,1,1,.08f);
-    int vis=(int)((r.h-88)/72); dashboardVis[c]=vis<1?1:vis;
-    if(travado) {
-      int semConfig=(c!=3)&&snap.valida;
-      gfx_icone((GfxRect){r.x+24,r.y+92,24,24},semConfig?"aj_lock":"aj_server-crash",.953f,.949f,.937f,.68f);
-      txtCor(TXT_ILHA_SUB_L,i18n(semConfig?"Acesso à configuração necessário":"Manifesto indisponível. Atualize para tentar novamente."),r.x+60,r.y+91,r.w-84,aioTexto,.68f,0);
-    } else if(!total) {
-      bloco(i18n(c==3?"Nenhum catálogo publicado pelo manifesto.":c==1?"Nenhum preset declarado nesta configuração.":"Sem regras personalizadas nesta seção."),r.x+24,r.y+92,r.w-48,3);
+    char metric[48];
+    if (travado) snprintf(metric, sizeof metric, "—");
+    else if (c == 3) snprintf(metric, sizeof metric, "%s", "OK");
+    else if (c == 4) snprintf(metric, sizeof metric, "%s", snap.configurada ? "OK" : "—");
+    else if (c == 5) snprintf(metric, sizeof metric, "%s", snap.versaoInstancia[0] ? snap.versaoInstancia : (snap.versao[0] ? snap.versao : "—"));
+    else snprintf(metric, sizeof metric, "%d", total);
+    float mw = hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), metric, r.x + r.w - 24.0f, r.y + 20.0f, 120.0f, NV_C_TEXT_PRIMARY, hdrAlpha, 1);
+    hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(titles[c]), r.x + 62.0f, r.y + 20.0f, r.w - 98.0f - mw, NV_C_TEXT_PRIMARY, hdrAlpha, 0);
+    hubCor((GfxRect){r.x + 24.0f, r.y + 72.0f, r.w - 48.0f, 1.0f}, 0, NV_C_GLASS_DIVIDER, 1.0f);
+    int vis = 4; dashboardVis[c] = vis;
+    if (travado) {
+      hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n(!snap.valida ? "Instância indisponível" : "Acesso à configuração necessário"), r.x + 24.0f, r.y + 92.0f, r.w - 48.0f, NV_C_GLASS_MUT, 1.0f, 0);
+    } else if (!total) {
+      hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Nenhum item declarado nesta seção."), r.x + 24.0f, r.y + 92.0f, r.w - 48.0f, NV_C_GLASS_MUT, 1.0f, 0);
     } else {
-      vis=dashboardVis[c];
-      dashboardLinha[c]=(int)anim_clamp(dashboardLinha[c],0,fmaxf(0,total-vis));
-      GfxRecorteAnt clip=gfx_recorte_dentro(r.x,r.y+76,r.w,r.h-84);
-      float scroll=anim_clamp(dashboardScroll[c],0,fmaxf(0,total-vis));
-      for(int row=(int)scroll;row<total && row<=(int)scroll+vis;row++)
-        dashboardLinhaDesenhar(c,row,r.x,r.y+80+(row-scroll)*72,r.w);
-      gfx_recorte_voltar(clip);
-      if(total>vis) {
-        float th=r.h-104, h=fmaxf(24,th*vis/total), sy=r.y+86+(th-h)*scroll/(total-vis);
-        gfx_cor((GfxRect){r.x+r.w-11,r.y+86,4,th},.5f,1,1,1,.07f*f);
-        gfx_cor((GfxRect){r.x+r.w-11,sy,4,h},.5f,aioTexto[0],aioTexto[1],aioTexto[2],.72f*f);
+      dashboardLinha[c] = (int)anim_clamp(dashboardLinha[c], 0, fmaxf(0, total - vis));
+      int start = dashboardLinha[c];
+      for (int row = start; row < total && row < start + vis; row++) {
+        dashboardLinhaDesenhar(c, row, r.x, r.y + 94.0f + (row - start) * 46.0f, r.w);
       }
     }
   }
-  if(!lateral) ponteiro_alvo(r.x,r.y,r.w,r.h,pointer,click,c,0);
-  gfx_opacidade_grupo=alpha;
+  if (!lateral) ponteiro_alvo(r.x, r.y, r.w, r.h, pointer, click, c, 0);
+  gfx_opacidade_grupo = alpha;
+}
+static int hubSkeletonAtivo(Uint32 agora) {
+#ifdef NV_SHOT_HOOKS
+  if (hubShotId && hubShotCfg.skeleton) return 1;
+#endif
+  if (!agora) agora = SDL_GetTicks();
+  return skeletonAteMs > agora && (pendente || !snap.valida);
+}
+static void dashboardSkeleton(float colXs[3], float rowYs[2]) {
+  for (int c = 0; c < 6; c++) {
+    GfxRect r = {colXs[c % 3], rowYs[c / 3], 531.0f, 300.0f};
+    hubCardSurface(r, NV_R_CONTAINER, 1.0f);
+    hubCor((GfxRect){r.x + 24.0f, r.y + 26.0f, 220.0f, 24.0f}, NV_R_PILL, hubSegOnTok(), 0.70f);
+    hubCor((GfxRect){r.x + r.w - 64.0f, r.y + 26.0f, 40.0f, 24.0f}, NV_R_PILL, hubSegOnTok(), 0.55f);
+    hubCor((GfxRect){r.x + 24.0f, r.y + 72.0f, r.w - 48.0f, 1.0f}, 0, NV_C_GLASS_DIVIDER, 1.0f);
+    for (int j = 0; j < 4; j++) {
+      float ry = r.y + 98.0f + j * 46.0f;
+      float w1 = 170.0f + (float)((j * 37) % 85);
+      hubCor((GfxRect){r.x + 24.0f, ry, w1, 16.0f}, NV_R_PILL, hubChipTok(), 0.85f);
+      hubCor((GfxRect){r.x + r.w - 94.0f, ry, 70.0f, 16.0f}, NV_R_PILL, hubChipTok(), 0.65f);
+    }
+  }
 }
 static void dashboard(void) {
-  float L=72+88+28+232*anim_clamp(sidebarOpen,0,1), W=1848-L;
-  int completo=dashboardCompleto();
-  int ids[3],n=cabecalhoIds(ids); float bx=1848, scale=gfx_escala_txt();
-  for(int i=n-1;i>=0;i--) {
-    bx-=botao_largura(botaoNome(ids[i]),botaoIcone(ids[i]),0)*scale;
-    botaoIc(ids[i],botaoNome(ids[i]),botaoIcone(ids[i]),bx,160,0); bx-=16;
-  }
-  // Keep the official product mark visible even while the navigation rail is collapsed.
-  GLuint logo=tex_obter(arteLogo);
-  if(logo) gfx_rect((GfxRect){L,148,64,64},logo,GFX_MARCA,0,0,0,0,1,1,1,1);
-  float hx=logo?L+82:L;
-  texto(TXT_ILHA_TITULO,snap.nome[0]?snap.nome:"AIOStreams",hx,146,bx-hx-24,243);
-  char updated[32]="", status[320];
-  if(ultimaAtualizacao) { struct tm t; localtime_r(&ultimaAtualizacao,&t); strftime(updated,sizeof updated,"%H:%M:%S",&t); }
-  const float *cor=!snap.valida?aioErr:snap.configurada?aioOk:aioWarn;
-  const char *estado=snap.valida && snap.configurada && snap.configEmbedded?configStatus():
-    i18n(!snap.valida?"Indisponível":snap.configurada?"Conectado":"Só streams");
-  float pw=selo(hx,202,estado,cor,1,0);
-  if(snap.valida) snprintf(status,sizeof status,"%s%s%s · %s %s%s%s",snap.versaoInstancia[0]?snap.versaoInstancia:snap.versao[0]?snap.versao:i18n("Não informado"),
-    snap.canal[0]?" · ":"",snap.canal,i18n("Atualizado"),updated[0]?updated:i18n("Ainda não"),snap.detalhesOmitidos?" · ":"",snap.detalhesOmitidos?i18n("Configuração no celular"):"");
-  else snprintf(status,sizeof status,"HTTP %d · %s %s",snap.http[0],i18n("Atualizado"),updated[0]?updated:i18n("Ainda não"));
-  txtCor(TXT_ILHA_SUB_L,status,hx+pw+14,205,1848-hx-pw-14,aioTexto,.68f,0);
-  if(completo) {
-    const char *labels[]={"Add-ons","Serviços","Regras e preferências","Catálogos"};
-    const char *tileIc[]={"aj_puzzle","aj_shield-check","aj_sliders-horizontal","aj_library"};
-    int on[2]={0,0}, filmes=0;
-    for(int i=0;i<snap.addons;i++) on[0]+=snap.addon[i].ativo;
-    for(int i=0;i<snap.servicos;i++) on[1]+=snap.servico[i].ativo;
-    for(int i=0;i<snap.catalogos;i++) filmes+=!strcmp(snap.catalogo[i].tipo,"movie");
-    int numbers[]={snap.addons,snap.servicos,snap.detalhes,snap.catalogos};
-    // One quiet summary island; the six actionable sections carry the hierarchy.
-    superficie((GfxRect){L,248,W,132},24,.02f,0);
-    float tw=W/4;
-    for(int i=0;i<4;i++) {
-      float x=L+i*tw, y=248, alpha=itemInicio(i,0,&y);
-      if(i) gfx_cor((GfxRect){x,y+24,1,84},0,1,1,1,.08f);
-      gfx_icone((GfxRect){x+tw-54,y+22,30,30},tileIc[i],.953f,.949f,.937f,.42f);
-      char num[16], sub[96]; snprintf(num,sizeof num,"%d",numbers[i]);
-      if(i<2) snprintf(sub,sizeof sub,i18n("%d de %d ativos"),on[i],numbers[i]);
-      else if(i==2) snprintf(sub,sizeof sub,i18n("%d filtros · %d ordenação"),dashboardTotal(2),dashboardTotal(3));
-      else snprintf(sub,sizeof sub,i18n("%d filmes · %d séries"),filmes,snap.catalogos-filmes);
-      texto(TXT_AJ_NUM58,num,x+24,y+12,tw-90,243);
-      txtCor(TXT_G20B,i18n(labels[i]),x+24,y+76,tw-48,aioTexto,1,0);
-      txtCor(TXT_ILHA_GENERO,sub,x+24,y+101,tw-48,aioTexto,.68f,0);
-      gfx_opacidade_grupo=alpha;
+  GfxRect island = {HUB_LIST_X, HUB_ISLAND_Y, HUB_WIDE_W, HUB_ISLAND_H};
+  plrui_material(island, NV_R_ISLAND, 0, 1.0f);
+
+  Uint32 agora = SDL_GetTicks();
+  int skel = hubSkeletonAtivo(agora);
+  int completo = dashboardCompleto();
+
+  hubCor((GfxRect){212.0f, 152.0f, 68.0f, 68.0f}, NV_R_CARD, hubKeyTok(), 1.0f);
+  GLuint logo = tex_obter(arteLogo);
+  if (logo) gfx_rect((GfxRect){222.0f, 162.0f, 48.0f, 48.0f}, logo, GFX_MARCA, 0, 0, 0, 0, 1, 1, 1, 1);
+  else gfx_icone((GfxRect){228.0f, 168.0f, 36.0f, 36.0f}, "aj_sparkles", 1, 1, 1, 0.92f);
+
+  char dom[192];
+  const char *rawHost = host[0] ? host : snap.nome;
+#ifdef NV_SHOT_HOOKS
+  if (hubShotId && hubShotCfg.hostOverride && hubShotCfg.hostOverride[0]) rawHost = hubShotCfg.hostOverride;
+#endif
+  hubHostCurto(rawHost, dom, sizeof dom);
+  float hw = hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), dom, 296.0f, 152.0f, 680.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+
+  unsigned stDot = skel ? NV_C_TEXT_DIM : !snap.valida ? NV_C_STATUS_RED : snap.configurada ? NV_C_STATUS_GREEN : NV_C_STATUS_YELLOW;
+  const char *stLabel = skel ? i18n("Sincronizando…") : !snap.valida ? i18n("Indisponível") : snap.configurada ? i18n("Conectado") : i18n("Só streams");
+  hubSelo(296.0f + hw + 16.0f, 154.0f, stLabel, stDot, 1, NV_C_TEXT_PRIMARY, hubChipTok(), 1.0f, 0, 0);
+
+  char sub[256];
+  const char *ver = snap.versaoInstancia[0] ? snap.versaoInstancia : (snap.versao[0] ? snap.versao : "");
+  if (skel) snprintf(sub, sizeof sub, "%s", i18n("Consultando manifesto, catálogos e saúde…"));
+  else if (!snap.valida) {
+    char hhmm[16], init[8];
+    hubClockAvatarGet(hhmm, sizeof hhmm, init, sizeof init);
+    if (ultimaAtualizacao > 0
+#ifdef NV_SHOT_HOOKS
+        && !(hubShotId && hubShotCfg.clockText && hubShotCfg.clockText[0])
+#endif
+    ) {
+      struct tm lt; localtime_r(&ultimaAtualizacao, &lt);
+      strftime(hhmm, sizeof hhmm, "%H:%M", &lt);
     }
-    float cw=(W-40)/3;
-    for(int c=0;c<6;c++) dashboardCartao(c,(GfxRect){L+c%3*(cw+20),400+c/3*326,cw,306},0);
+    snprintf(sub, sizeof sub, "HTTP %d · %s %s", snap.http[0] ? snap.http[0] : 503, i18n("última resposta às"), hhmm);
+  } else if (snap.configurada && snap.configEmbedded) {
+    if (ver[0]) snprintf(sub, sizeof sub, "%s · %s", ver, configStatus());
+    else snprintf(sub, sizeof sub, "%s", configStatus());
+  } else if (snap.configurada) {
+    if (ver[0]) snprintf(sub, sizeof sub, "%s · %s", ver, i18n("manifesto e configuração lidos"));
+    else snprintf(sub, sizeof sub, "%s", i18n("manifesto e configuração lidos"));
   } else {
-    float ar,ag,ab; ajustes_acento(&ar,&ag,&ab);
-    float bc[3]={snap.valida?ar:aioErr[0],snap.valida?ag:aioErr[1],snap.valida?ab:aioErr[2]};
-    superficie((GfxRect){L,248,W,132},26,.075f,0);
-    gfx_cor((GfxRect){L+30,278,72,72},22/72.f,bc[0],bc[1],bc[2],.2f);
-    gfx_icone((GfxRect){L+47,295,38,38},snap.valida?"aj_smartphone":"aj_server-crash",bc[0]*.6f+.4f,bc[1]*.6f+.4f,bc[2]*.6f+.4f,1);
-    int cta=dashboardCta();
-    float cw=botao_largura(botaoNome(cta),botaoIcone(cta),1)*scale, tx=L+W-30-cw;
-    botaoPrimario(cta,L+W-30,286);
-    if(snap.valida) {
-      char num[16]; snprintf(num,sizeof num,"%d",snap.catalogos);
-      txtCor(TXT_LOG_N44,num,tx-30,270,200,aioTexto,1,1);
-      float lw=largura(TXT_ILHA_GENERO,i18n("Catálogos"));
-      txtCor(TXT_ILHA_GENERO,i18n("Catálogos"),tx-30-lw,324,lw+4,aioTexto,.68f,0);
-      tx-=40+fmaxf(lw,60);
+    if (ver[0]) snprintf(sub, sizeof sub, "%s · %s", ver, i18n("manifesto lido · configuração fechada"));
+    else snprintf(sub, sizeof sub, "%s", i18n("manifesto lido · configuração fechada"));
+  }
+  hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), sub, 296.0f, 194.0f, 800.0f, NV_C_GLASS_MUT, 1.0f, 0);
+
+  if (!skel) {
+    int ids[3], n = cabecalhoIds(ids);
+    int inCool = !snap.valida && rateMaxActive(apiBase[0] ? apiBase : host, agora) > 0;
+    float bx = 1836.0f;
+    for (int i = n - 1; i >= 0; i--) {
+      const char *nm = botaoNome(ids[i]), *ic = botaoIcone(ids[i]);
+      float bw = largura(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), nm) + 72.0f;
+      bx -= bw;
+      float bAlpha = (inCool && ids[i] == 7) ? 0.42f : 1.0f;
+      hubGhostButton(ids[i], nm, ic, bx, 164.0f, 44.0f, focoDe(ids[i], 0), bAlpha, 1);
+      bx -= 12.0f;
     }
-    char sub[256];
-    if(snap.valida) snprintf(sub,sizeof sub,"%s",i18n("Add-ons, serviços e regras aparecem depois de entrar pelo celular. Os streams já funcionam."));
+  }
+
+  float colXs[3] = {212.0f, 759.0f, 1306.0f};
+  if (skel) {
+    float rowYs[2] = {240.0f, 556.0f};
+    dashboardSkeleton(colXs, rowYs);
+    if (!hubPerguntaOpen) {
+      const char *k[] = {"Voltar"}, *l[] = {"Gerenciar add-ons"};
+      plrui_dicas(k, l, 1, 212.0f, 952.0f, 0, 1.0f);
+    }
+    return;
+  }
+
+  if (completo) {
+    float rowYs[2] = {240.0f, 556.0f};
+    for (int c = 0; c < 6; c++) dashboardCartao(c, (GfxRect){colXs[c % 3], rowYs[c / 3], 531.0f, 300.0f}, 0);
+    if (!hubPerguntaOpen) {
+      const char *k[] = {"OK", "◀", "Voltar"}, *l[] = {"Abrir seção", "Trilho", "Gerenciar add-ons"};
+      plrui_dicas(k, l, 3, 212.0f, 952.0f, 0, 1.0f);
+    }
+  } else {
+    GfxRect ban = {212.0f, 240.0f, 1624.0f, 104.0f};
+    hubCardSurface(ban, NV_R_TILE, 1.0f);
+    hubCor((GfxRect){238.0f, 268.0f, 48.0f, 48.0f}, NV_R_COMPACT, hubKeyTok(), 1.0f);
+    gfx_icone((GfxRect){250.0f, 280.0f, 24.0f, 24.0f}, snap.valida ? "aj_key" : "aj_server-off",
+              snap.valida ? GFX_TOK_R(NV_C_GLASS_FG) : hubR(NV_C_STATUS_RED),
+              snap.valida ? GFX_TOK_G(NV_C_GLASS_FG) : hubG(NV_C_STATUS_RED),
+              snap.valida ? GFX_TOK_B(NV_C_GLASS_FG) : hubB(NV_C_STATUS_RED), 1.0f);
+    int cta = dashboardCta();
+    botaoPrimario(cta, 1810.0f, 264.0f);
+    hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(snap.valida ? "Veja sua configuração completa" : "A instância não respondeu"), 304.0f, 258.0f, 1120.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    char bsub[256];
+    if (snap.valida) snprintf(bsub, sizeof bsub, "%s", i18n("Add-ons, serviços e regras aparecem depois de entrar pelo celular com UUID e senha."));
     else {
-      int cool=rateMaxActive(apiBase[0]?apiBase:host, SDL_GetTicks());
-      if(cool>0) snprintf(sub,sizeof sub,i18n("Aguarde antes de tentar de novo (%d s)."),cool);
-      else snprintf(sub,sizeof sub,i18n("O servidor devolveu HTTP %d. Em HTTP 429, aguarde antes de tentar de novo."),snap.http[0]);
+      int cool = rateMaxActive(apiBase[0] ? apiBase : host, agora);
+      if (cool > 0) snprintf(bsub, sizeof bsub, i18n("Aguarde antes de tentar de novo (%d s). Suas fontes salvas continuam tocando."), cool);
+      else snprintf(bsub, sizeof bsub, i18n("O servidor devolveu HTTP %d. Suas fontes salvas continuam tocando."), snap.http[0] ? snap.http[0] : 503);
     }
-    txtCor(TXT_G30B,i18n(snap.valida?"Veja sua configuração completa":"A instância não respondeu"),L+128,278,tx-L-150,aioTexto,1,0);
-    txtCor(TXT_ILHA_TEXTO,sub,L+128,322,tx-L-150,aioTexto,.68f,0);
-    float tw=(W-60)/4, gw=(W-20)/2;
-    for(int c=0;c<4;c++) dashboardCartao(c,(GfxRect){L+c*(tw+20),400,tw,110},1);
-    if(snap.valida) {
-      for(int c=4;c<6;c++) dashboardCartao(c,(GfxRect){L+(c-4)*(gw+20),530,gw,502},0);
-    } else {
-      dashboardCartao(4,(GfxRect){L,530,W,384},0);
-      dashboardCartao(5,(GfxRect){L,934,W,98},1);
+    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), bsub, 304.0f, 298.0f, 1180.0f, NV_C_GLASS_MUT, 1.0f, 0);
+
+    float rowYs[2] = {370.0f, 536.0f};
+    for (int c = 0; c < 6; c++) dashboardCartao(c, (GfxRect){colXs[c % 3], rowYs[c / 3], 531.0f, 150.0f}, 1);
+    if (!hubPerguntaOpen) {
+      if (snap.valida) {
+        const char *k[] = {"OK", "▼", "Voltar"}, *l[] = {"Conectar pelo celular", "Cartões", "Gerenciar add-ons"};
+        plrui_dicas(k, l, 3, 212.0f, 952.0f, 0, 1.0f);
+      } else {
+        const char *k[] = {"OK", "Voltar"}, *l[] = {"Cancelar espera", "Gerenciar add-ons"};
+        plrui_dicas(k, l, 2, 212.0f, 952.0f, 0, 1.0f);
+      }
     }
   }
 }
-// The rail is its own island: lighter than the cards and tinted toward the
-// accent, so it never reads as page. Focus opens it and pushes the page.
+
+// Fixed 104px nPaio left rail {48, 120, 104, 880}.
+#undef ponteiro_alvo
 static void sidebar(void) {
-  float open=anim_clamp(sidebarOpen,0,1), w=88+232*open, h=884, raio=44-12*open;
-  GfxRect r={72,148,w,h};
-  float ar,ag,ab, ink=ajustes_acento_tinta(&ar,&ag,&ab);
-  plrui_material(r,raio,1,1);
-  gfx_cor(r,raio/h,1,1,1,.06f); gfx_cor(r,raio/h,ar,ag,ab,.09f);
-  GfxRecorteAnt clip=gfx_recorte_dentro(72,148,w,h);
-  float base=gfx_opacidade_grupo, rot=open*open;
-  gfx_cor((GfxRect){86,164,60,60},.5f,1,1,1,.08f);
-  GLuint logo=tex_obter(arteLogo); if(logo) gfx_rect((GfxRect){100,178,32,32},logo,GFX_MARCA,0,0,0,0,1,1,1,1);
-  gfx_opacidade_grupo=base*rot;
-  texto(TXT_ILHA_NOME,"AIOStreams",164,170,200,243);
-  texto(TXT_ILHA_NUM,i18n("Seu addon conectado"),164,204,200,174);
-  gfx_opacidade_grupo=base;
-  const char *nav[]={i18n("Visão geral"),i18n("Conta e instância"),i18n("Add-ons e serviços"),i18n("Filtros e ordenação"),i18n("Catálogos e formato"),i18n("Diagnóstico"),i18n("Avançado")};
-  for(int i=0;i<7;i++) {
-    GfxRect it={84,248+i*76,w-24,64};
-    int ativa=pagina==PAINEL+i; float f=focoDe(i,1);
-    if(ativa) gfx_cor(it,.5f,ar,ag,ab,.24f*(1-f));
-    if(f>.002f) gfx_cor(it,.5f,ar,ag,ab,f);
-    float c[3]; for(int k=0;k<3;k++) { float b=ativa?(k==0?ar:k==1?ag:ab)*.6f+.4f:.953f; c[k]=b*(1-f)+ink*f; }
-    gfx_icone((GfxRect){it.x+19,it.y+19,26,26},icons[i],c[0],c[1],c[2],ativa||f>.5f?1:.72f);
-    gfx_opacidade_grupo=base*rot;
-    txtCor(TXT_ILHA_ITEM,nav[i],it.x+64,it.y+20,it.w-80,c,1,0);
-    gfx_opacidade_grupo=base;
-    ponteiro_alvo(it.x,it.y,it.w,it.h,pointer,click,i,1);
+  float savedAlpha = gfx_opacidade_grupo;
+  gfx_opacidade_grupo = hubShellAlpha;
+  GfxRect rail = {HUB_RAIL_X, HUB_ISLAND_Y, HUB_RAIL_W, HUB_ISLAND_H};
+  plrui_material(rail, NV_R_ISLAND, 0, 1.0f);
+
+  gfx_icone((GfxRect){88.0f, 176.0f, 24.0f, 24.0f}, "aj_arrow-left", GFX_TOK_RGB(NV_C_GLASS_FG), 0.85f);
+  ponteiro_alvo(72.0f, 160.0f, 56.0f, 56.0f, NULL, voltarClick, 0, 0);
+
+  int pg = hubDestinoPagina >= 0 ? hubDestinoPagina : pagina;
+  int activeSlot = pg <= AVANCADO ? pg - PAINEL
+    : (pg == LINKS || pg == REVISAR) ? 1
+    : (pg == LEGENDAS) ? 4
+    : (pg == TITULO || pg == TITULO_BUSCA) ? 5 : 0;
+  static const float railY[7] = {240.0f, 320.0f, 376.0f, 432.0f, 488.0f, 568.0f, 624.0f};
+  for (int i = 0; i < 7; i++) {
+    GfxRect slot = {72.0f, railY[i], 56.0f, 56.0f};
+    int ativa = (i == activeSlot);
+    float f = focoDe(i, 1);
+    if (ativa) hubCor(slot, NV_R_PILL, hubSegOnTok(), 1.0f);
+    hubFocusSurface(slot, NV_R_PILL, f, 1.0f, !hubPerguntaOpen);
+    gfx_icone((GfxRect){86.0f, railY[i] + 14.0f, 28.0f, 28.0f}, icons[i], GFX_TOK_RGB(NV_C_GLASS_FG), ativa || f > 0.2f ? 1.0f : 0.62f);
+    if (lateral) navigationTarget(slot.x, slot.y, slot.w, slot.h, pointer, click, i, 1);
+    else ponteiro_alvo(slot.x, slot.y, slot.w, slot.h, pointer, click, i, 1);
   }
-  float by=148+h-66;
-  gfx_cor((GfxRect){94,by,44,44},.5f,1,1,1,.1f);
-  gfx_icone((GfxRect){105,by+11,22,22},open>.5f?"pl_chevron-left":"aj_chevron-right",.953f,.949f,.937f,1);
-  const float *cor=!snap.valida?aioErr:snap.configurada?aioOk:aioWarn;
-  gfx_opacidade_grupo=base*rot;
-  gfx_cor((GfxRect){156,by+17,10,10},.5f,cor[0],cor[1],cor[2],1);
-  txtCor(TXT_ILHA_SUB_L,i18n(!snap.valida?"Indisponível":snap.configurada?"Conectado":"Só streams"),176,by+10,w-120,aioTexto,.72f,0);
-  gfx_opacidade_grupo=base;
-  gfx_recorte_voltar(clip);
+  gfx_opacidade_grupo = savedAlpha;
 }
-// Section pages: a list island and a facts island that reflow with the rail.
-// Virtualized dynamic buffer so arbitrary-length catalogs/rules/presets never truncate at 560 items.
-enum { SV_NADA, SV_TEXTO, SV_SELO, SV_BARRA, SV_SETA };
+#define ponteiro_alvo navigationTarget
+
+enum { SV_NADA, SV_TEXTO, SV_SELO, SV_BARRA, SV_SETA, SV_AVISO };
 typedef struct SecLinha {
-  int id,tipo,on,ponto,arg; float y,frac;
-  const char *grupo,*ic,*mono;
-  char nome[160],sub[224],val[64];
+  int id, tipo, on, ponto, arg;
+  float y, frac, h;
+  const char *grupo, *grupoR, *ic, *mono;
+  unsigned valTok;
+  char nome[160], sub[224], val[64];
   void (*preenche)(struct SecLinha *);
 } SecLinha;
 static SecLinha *secItem;
 static int secN, secCap;
-static float secL,secLW,secFX,secFY,secFW;
+static float secL, secLW, secFX, secFY, secFW;
 static void secLiberar(void) {
   free(secItem); secItem = NULL; secN = secCap = 0;
 }
-static SecLinha *secAdd(int id,const char *grupo,const char *ic,const char *mono,const char *nome,const char *sub) {
+static SecLinha *secAdd(int id, const char *grupo, const char *ic, const char *mono, const char *nome, const char *sub) {
   static SecLinha sobra;
   if (secN >= secCap) {
     int next = secCap ? secCap * 2 : 64;
@@ -3059,121 +3786,229 @@ static SecLinha *secAdd(int id,const char *grupo,const char *ic,const char *mono
     if (!nb) return &sobra;
     secItem = nb; secCap = next;
   }
-  SecLinha *s=&secItem[secN++];
-  s->id=id; s->tipo=SV_NADA; s->on=s->ponto=s->arg=0; s->frac=0; s->preenche=NULL;
-  s->grupo=grupo; s->ic=ic; s->mono=mono; s->val[0]=0;
-  snprintf(s->nome,sizeof s->nome,"%s",nome); snprintf(s->sub,sizeof s->sub,"%s",sub?sub:"");
+  SecLinha *s = &secItem[secN++];
+  memset(s, 0, sizeof *s);
+  s->id = id; s->tipo = SV_NADA; s->grupo = grupo; s->ic = ic; s->mono = mono;
+  snprintf(s->nome, sizeof s->nome, "%s", nome ? nome : "");
+  snprintf(s->sub, sizeof s->sub, "%s", sub ? sub : "");
   return s;
 }
 static void secMoldura(void) {
-  secL=72+88+28+232*anim_clamp(sidebarOpen,0,1); secLW=1848-secL-460; secFX=1408; secFY=276; secFW=440; secN=0;
-  plrui_material((GfxRect){secL,248,secLW,784},28,0,1);
-  superficie((GfxRect){secFX,248,secFW,784},28,.035f,0);
+  secL = HUB_LIST_X; secLW = HUB_LIST_W; secFX = HUB_INSP_X; secFY = 152.0f; secFW = HUB_INSP_W; secN = 0;
+  plrui_material((GfxRect){secL, HUB_ISLAND_Y, secLW, HUB_ISLAND_H}, NV_R_ISLAND, 0, 1.0f);
+  plrui_material((GfxRect){secFX, HUB_ISLAND_Y, secFW, HUB_ISLAND_H}, NV_R_ISLAND, 0, 1.0f);
 }
-static float secTexto(const char *s,float y,int linhas) {
-  float a=gfx_opacidade_grupo; gfx_opacidade_grupo=a*.72f;
-  float h=blocoEstilo(TXT_ILHA_SUB,s,secFX+28,y,384,28,linhas);
-  gfx_opacidade_grupo=a; return h;
+static float secTexto(const char *s, float y, int linhas) {
+  float a = gfx_opacidade_grupo; gfx_opacidade_grupo = a * .72f;
+  float h = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), s, secFX + 36.0f, y, secFW - 72.0f, 28.0f, linhas);
+  gfx_opacidade_grupo = a; return h;
 }
-static void secTopo(const char *kicker,const char *grande,const float *cor,int numero,const char *txt) {
-  float s=gfx_escala_txt();
-  plrui_kicker(kicker,secFX+28,secFY,243,242,239,.55f);
-  secFY+=28;
-  if(grande) { txtCor(numero?TXT_AJ_NUM58:TXT_ILHA_TITULO,grande,secFX+28,secFY,384,cor?cor:aioTexto,1,0); secFY+=(numero?70:58)*s; }
-  if(txt && *txt) secFY+=12+secTexto(txt,secFY+12,4);
-  secFY+=26;
+static void secTopo(const char *kicker, const char *grande, const float *cor, int numero, const char *txt) {
+  (void)numero;
+  const char *heading = (grande && !numero && strcmp(grande, "OK") && !isdigit((unsigned char)grande[0])) ? grande : kicker;
+  if (!heading || !heading[0]) heading = kicker;
+  unsigned hTok = NV_C_TEXT_PRIMARY;
+  if (cor == aioOk) hTok = NV_C_STATUS_GREEN;
+  else if (cor == aioWarn) hTok = NV_C_STATUS_YELLOW;
+  else if (cor == aioErr) hTok = NV_C_STATUS_RED;
+  hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), heading, secFX + 36.0f, secFY, secFW - 72.0f, hTok, 1.0f, 0);
+  secFY += 46.0f;
+  if (txt && *txt) secFY += 12.0f + secTexto(txt, secFY, 4);
+  secFY += 22.0f;
 }
-static void secFato(const char *a,const char *b,const float *cor) {
-  float s=gfx_escala_txt();
-  gfx_cor((GfxRect){secFX+28,secFY,384,1},0,1,1,1,.08f);
-  float bw=txtCor(TXT_G20B,b,secFX+412,secFY+15,250,cor?cor:aioTexto,1,1);
-  txtCor(TXT_G20M,a,secFX+28,secFY+15,384-bw-16,aioTexto,.68f,0);
-  secFY+=26*s+30;
+static void secFato(const char *a, const char *b, const float *cor) {
+  unsigned vTok = cor == aioOk ? NV_C_STATUS_GREEN : cor == aioWarn ? NV_C_STATUS_YELLOW : cor == aioErr ? NV_C_STATUS_RED : NV_C_TEXT_PRIMARY;
+  hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), a, secFX + 36.0f, secFY, 172.0f, NV_C_TEXT_MUTED, 1.0f, 0);
+  hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), b, secFX + 216.0f, secFY - 1.0f, secFW - 252.0f, vTok, 1.0f, 0);
+  secFY += 38.0f;
 }
-// Facts island footer: phone setup and refresh, stacked full width.
-static void secBotoesFatos(int config,int atualizar) {
-  float s=gfx_escala_txt(), ch=T21_CTRL_H*s, y=1032-28-ch;
-  botaoIc(atualizar,i18n("Atualizar"),"aj_rotate-cw",secFX+28,y,384);
-  // Large text scales: the short label keeps the pill inside the island.
-  const char *nome=i18n("Configuração no celular");
-  if(botao_largura(nome,"aj_smartphone",0)*s>384) nome=i18n("No celular");
-  botaoIc(config,nome,"aj_smartphone",secFX+28,y-12-ch,384);
+static void secBotoesFatos(int config, int atualizar) {
+  float fy = secFY + 18.0f;
+  hubGhostButton(config, i18n("Configuração no celular"), "aj_smartphone", secFX + 16.0f, fy, 46.0f, focoDe(config, 0), 1.0f, 1);
+  hubGhostButton(atualizar, i18n("Atualizar"), "aj_rotate-cw", secFX + 16.0f, fy + 50.0f, 46.0f, focoDe(atualizar, 0), 1.0f, 1);
 }
-// List island footer; wraps to a second line before it leaves the island.
-static float secBotoes(const int *ids,const char *const *nomes,int n) {
-  float s=gfx_escala_txt(), ch=T21_CTRL_H*s, x0=secL+24, xmax=secL+secLW-24, x=x0;
-  int linhas=1;
-  for(int i=0;i<n;i++) { float bw=botao_largura(nomes[i],NULL,0)*s; if(x>x0 && x+bw>xmax) { linhas++; x=x0; } x+=bw+14; }
-  float y=1032-24-linhas*ch-(linhas-1)*12, topo=y; x=x0;
-  for(int i=0;i<n;i++) {
-    float bw=botao_largura(nomes[i],NULL,0)*s;
-    if(x>x0 && x+bw>xmax) { x=x0; y+=ch+12; }
-    botaoIc(ids[i],nomes[i],NULL,x,y,0); x+=bw+14;
+static float secBotoes(const int *ids, const char *const *nomes, int n) {
+  float x0 = secL + 20.0f, xmax = secL + secLW - 20.0f, x = x0;
+  int linhas = 1;
+  TxtEstilo est = hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT);
+  for (int i = 0; i < n; i++) {
+    float bw = largura(est, nomes[i]) + 44.0f;
+    if (x > x0 && x + bw > xmax) { linhas++; x = x0; }
+    x += bw + 12.0f;
   }
-  return topo-16;
+  float ch = 48.0f, bottom = HUB_ISLAND_Y + HUB_ISLAND_H;
+  float y = bottom - 20.0f - linhas * ch - (linhas - 1) * 10.0f, topo = y;
+  x = x0;
+  for (int i = 0; i < n; i++) {
+    float bw = largura(est, nomes[i]) + 44.0f;
+    if (x > x0 && x + bw > xmax) { x = x0; y += ch + 10.0f; }
+    hubGhostButton(ids[i], nomes[i], NULL, x, y, ch, focoDe(ids[i], 0), 1.0f, 1);
+    x += bw + 12.0f;
+  }
+  return topo - 12.0f;
 }
 static void secLista(float fim) {
-  float top=266, x=secL+16, w=secLW-32, y=0, viewH=fim-top;
-  const char *grupo=NULL;
-  for(int k=0;k<secN;k++) {
-    SecLinha *e=&secItem[k];
-    if(e->grupo && (!grupo || strcmp(grupo,e->grupo))) y+=(k?20:0)+36;
-    grupo=e->grupo; e->y=y; y+=100;
+  float maxFim = HUB_ISLAND_Y + HUB_ISLAND_H - 20.0f;
+  if (toastTexto[0]) {
+    float toastFim = HUB_TOAST_BASE_Y - HUB_TOAST_H - 16.0f;
+    if (toastFim < maxFim) maxFim = toastFim;
   }
-  float total=y-8, ys=0; int prev=-1;
-  // Follow the focus spring between rows so scrolling glides like the other lists.
-  for(int k=0;k<secN;k++) if(secItem[k].id>=0 && secItem[k].id<=scrollFoco) prev=k;
-  if(prev>=0) {
-    int next=-1; for(int k=prev+1;k<secN && next<0;k++) if(secItem[k].id>secItem[prev].id) next=k;
-    float t=scrollFoco-secItem[prev].id;
-    ys=next<0?secItem[prev].y+t*100:secItem[prev].y+(secItem[next].y-secItem[prev].y)*anim_clamp(t/(secItem[next].id-secItem[prev].id),0,1);
+  if (fim > maxFim) fim = maxFim;
+  float top = (pagina == LEGENDAS) ? 286.0f : 252.0f;
+  float x = secL + 16.0f, w = secLW - 32.0f, y = 0.0f, viewH = fim - top;
+  float rowGap = (subModo == SUB_NENHUM && pagina == FONTES) ? 6.0f : 8.0f;
+  float grpGap = (subModo == SUB_NENHUM && pagina == FONTES) ? 12.0f : 18.0f;
+  float hdrH   = (subModo == SUB_NENHUM && pagina == FONTES) ? 30.0f : 34.0f;
+  const char *grupo = NULL;
+  for (int k = 0; k < secN; k++) {
+    SecLinha *e = &secItem[k];
+    float defH = (subModo == SUB_NENHUM && pagina == FONTES)
+      ? (e->sub[0] ? 62.0f : 56.0f)
+      : (e->tipo == SV_BARRA ? 42.0f : e->sub[0] ? 78.0f : 68.0f);
+    float rh = e->h > 0.0f ? e->h : defH;
+    e->h = rh;
+    if (e->grupo && (!grupo || strcmp(grupo, e->grupo))) y += (k ? grpGap : 0.0f) + hdrH;
+    grupo = e->grupo; e->y = y; y += rh + rowGap;
   }
-  float off=anim_clamp(ys-fminf(218,fmaxf(0,viewH-100)),0,fmaxf(0,total-viewH));
-  GfxRecorteAnt clip=gfx_recorte_dentro(secL,248,secLW,fim-248);
-  grupo=NULL;
-  for(int k=0;k<secN;k++) {
-    SecLinha *e=&secItem[k];
-    float yy=top+e->y-off;
-    int cabeca=e->grupo && (!grupo || strcmp(grupo,e->grupo)); grupo=e->grupo;
-    if(yy+92<248 || yy-36>fim) continue;
-    // Rows cut by the island edge fade by how much of them is still visible.
-    float alpha=gfx_opacidade_grupo, edge=anim_clamp(fminf(yy+92-248,fim-yy)/92,0,1); edge*=edge;
-    float entry=entradaDe(0,k<8?k:8);
-    gfx_opacidade_grupo=alpha*edge*entry; yy+=(1-entry)*NV_ENTRA_DY;
-    if(cabeca) plrui_kicker(e->grupo,x+22,yy-30,243,242,239,.55f);
-    if(e->preenche) e->preenche(e);
-    if(e->id>=0) plrui_linha_foco((GfxRect){x,yy,w,92},22,focoDe(e->id,0));
-    if(e->ponto) {
-      const float *c=e->ponto==1?aioOk:e->ponto==2?aioErr:e->ponto==4?aioWarn:aioTexto;
-      gfx_cor((GfxRect){x+22,yy+20,52,52},.5f,1,1,1,.09f);
-      gfx_cor((GfxRect){x+41,yy+39,14,14},.5f,c[0],c[1],c[2],e->ponto==3?.4f:1);
-    } else if(e->mono) monograma(e->mono,x+22,yy+20,52);
-    else if(e->ic) disco(e->ic,x+22,yy+20,52);
-    float dir=x+w-24;
-    if(e->tipo==SV_TEXTO && e->val[0]) dir-=txtCor(TXT_G20B,e->val,dir,yy+31,300,aioTexto,1,1)+20;
-    else if(e->tipo==SV_SELO) dir-=selo(dir,yy+30,e->val,e->on?aioOk:aioTexto,e->on,1)+20;
-    else if(e->tipo==SV_SETA) { gfx_icone((GfxRect){dir-22,yy+35,22,22},"aj_chevron-right",.953f,.949f,.937f,.6f); dir-=46; }
-    else if(e->tipo==SV_BARRA) {
-      if(e->val[0]) txtCor(TXT_G20B,e->val,dir,yy+31,110,aioTexto,1,1);
-      float bw=fminf(240,w*.24f), bx=dir-130-bw;
-      gfx_cor((GfxRect){bx,yy+41,bw,10},.5f,1,1,1,.08f);
-      const float *c=e->on?aioOk:aioErr;
-      if(e->frac>0) gfx_cor((GfxRect){bx,yy+41,fmaxf(10,bw*e->frac),10},.5f,c[0],c[1],c[2],1);
-      dir=bx-24;
+  float total = y > 0.0f ? y - 8.0f : 0.0f, ys = 0.0f;
+  int exact = -1;
+  for (int k = 0; k < secN; k++) if (secItem[k].id >= 0 && secItem[k].id == foco) { exact = k; break; }
+  if (exact >= 0 && fabsf(scrollFoco - (float)foco) < 0.05f) {
+    ys = secItem[exact].y;
+  } else {
+    int prev = -1;
+    for (int k = 0; k < secN; k++) if (secItem[k].id >= 0 && secItem[k].id <= scrollFoco) prev = k;
+    if (prev >= 0) {
+      int next = -1;
+      for (int k = prev + 1; k < secN && next < 0; k++) if (secItem[k].id > secItem[prev].id) next = k;
+      float t = scrollFoco - secItem[prev].id;
+      ys = next < 0 ? secItem[prev].y + t * 84.0f
+                    : secItem[prev].y + (secItem[next].y - secItem[prev].y) * anim_clamp(t / (secItem[next].id - secItem[prev].id), 0, 1);
     }
-    txtCor(TXT_ILHA_NOME,e->nome,x+94,yy+16,dir-x-94,aioTexto,1,0);
-    txtCor(TXT_ILHA_SUB,e->sub,x+94,yy+50,dir-x-94,aioTexto,.68f,0);
-    if(e->id>=0 && yy>=247 && yy+92<=fim+1) ponteiro_alvo(x,yy,w,92,pointer,click,e->id,0);
-    gfx_opacidade_grupo=alpha;
+  }
+  float off = anim_clamp(ys - fminf(176.0f, fmaxf(0.0f, viewH - 96.0f)), 0.0f, fmaxf(0.0f, total - viewH));
+  GfxRecorteAnt clip = gfx_recorte_dentro(secL, top - 12.0f, secLW, fim - (top - 12.0f));
+  grupo = NULL;
+  for (int k = 0; k < secN; k++) {
+    SecLinha *e = &secItem[k];
+    float yy = top + e->y - off, rh = e->h;
+    int cabeca = e->grupo && (!grupo || strcmp(grupo, e->grupo));
+    grupo = e->grupo;
+    if (yy + rh < top - 12.0f || yy > fim) continue;
+    if (yy + rh > fim + 2.0f && (e->id < 0 || e->id != foco)) continue;
+    float alpha = gfx_opacidade_grupo, edge = anim_clamp(fminf(yy + rh - (top - 12.0f), fim - yy) / rh, 0, 1);
+    edge *= edge;
+    float entry = entradaDe(0, k < 8 ? k : 8);
+    gfx_opacidade_grupo = alpha * edge * entry;
+    if (!hubReduzido()) yy += (1.0f - entry) * 16.0f;
+    if (cabeca) {
+      hubTxtBruta(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), e->grupo, x + 16.0f, yy - (hdrH - 10.0f), w - 120.0f, NV_C_TEXT_DIM, 1.0f, 0);
+      if (e->grupoR && e->grupoR[0]) hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), e->grupoR, x + w - 16.0f, yy - (hdrH - 8.0f), 120.0f, NV_C_TEXT_DIM, 1.0f, 1);
+    }
+    if (e->preenche) e->preenche(e);
+    GfxRect rr = {x, yy, w, rh};
+    if (e->tipo == SV_AVISO) {
+      gfx_icone((GfxRect){x + 18.0f, yy + (rh - 24.0f) * 0.5f, 24.0f, 24.0f}, e->ic ? e->ic : "aj_triangle-alert", hubR(NV_C_STATUS_YELLOW), hubG(NV_C_STATUS_YELLOW), hubB(NV_C_STATUS_YELLOW), 1.0f);
+      hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), e->nome, x + 58.0f, yy + 10.0f, w - 76.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), e->sub, x + 58.0f, yy + 38.0f, w - 76.0f, NV_C_GLASS_MUT, 1.0f, 0);
+      gfx_opacidade_grupo = alpha;
+      continue;
+    }
+    if (e->tipo == SV_BARRA) {
+      unsigned dot = e->ponto == 1 ? NV_C_STATUS_GREEN : e->ponto == 2 ? NV_C_STATUS_RED : e->ponto == 4 ? NV_C_STATUS_YELLOW : NV_C_TEXT_DIM;
+      hubCor((GfxRect){x + 16.0f, yy + 15.0f, 10.0f, 10.0f}, NV_R_PILL, dot, 1.0f);
+      hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), e->nome, x + 38.0f, yy + 8.0f, 260.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      float bw = 160.0f, bx = x + w - 120.0f - bw;
+      hubCor((GfxRect){bx, yy + 18.0f, bw, 6.0f}, NV_R_PILL, hubChipTok(), 1.0f);
+      if (e->frac > 0.0f) hubCor((GfxRect){bx, yy + 18.0f, fmaxf(8.0f, bw * e->frac), 6.0f}, NV_R_PILL, dot, 1.0f);
+      if (e->val[0]) hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), e->val, x + w - 16.0f, yy + 10.0f, 100.0f, NV_C_GLASS_MUT, 1.0f, 1);
+      gfx_opacidade_grupo = alpha;
+      continue;
+    }
+    if (e->id >= 0) hubFocusSurface(rr, NV_R_CARD, focoDe(e->id, 0), 1.0f, !hubPerguntaOpen);
+    float iconD = rh >= 70.0f ? 48.0f : 40.0f;
+    if (e->ponto) {
+      disco(e->ic ? e->ic : "aj_shield-check", x + 16.0f, yy + (rh - iconD) * 0.5f, iconD);
+    } else if (e->mono) {
+      monograma(e->mono, x + 16.0f, yy + (rh - iconD) * 0.5f, iconD);
+    } else if (e->ic) {
+      disco(e->ic, x + 16.0f, yy + (rh - iconD) * 0.5f, iconD);
+    }
+    float dir = x + w - 18.0f;
+    if (e->tipo == SV_TEXTO && e->val[0]) {
+      dir -= hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), e->val, dir, yy + (rh - 24.0f) * 0.5f, 260.0f, e->valTok ? e->valTok : NV_C_TEXT_PRIMARY, 1.0f, 1) + 16.0f;
+    } else if (e->tipo == SV_SELO) {
+      dir -= hubSelo(dir, yy + (rh - 30.0f) * 0.5f, e->val, e->on ? NV_C_STATUS_GREEN : NV_C_TEXT_MUTED, e->on, e->on ? NV_C_TEXT_PRIMARY : NV_C_TEXT_MUTED, hubChipTok(), 1.0f, 1, 1) + 16.0f;
+    } else if (e->tipo == SV_SETA) {
+      gfx_icone((GfxRect){dir - 18.0f, yy + (rh - 20.0f) * 0.5f, 20.0f, 20.0f}, "aj_chevron-right", 1, 1, 1, 0.55f);
+      dir -= 30.0f;
+      if (e->ponto) {
+        unsigned dot = e->ponto == 1 ? NV_C_STATUS_GREEN : e->ponto == 2 ? NV_C_STATUS_RED : NV_C_STATUS_YELLOW;
+        hubCor((GfxRect){dir - 12.0f, yy + (rh - 10.0f) * 0.5f, 10.0f, 10.0f}, NV_R_PILL, dot, 1.0f);
+        dir -= 22.0f;
+      }
+      if (e->val[0]) {
+        dir -= hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), e->val, dir, yy + (rh - 24.0f) * 0.5f, 260.0f, e->valTok ? e->valTok : NV_C_GLASS_MUT, 1.0f, 1) + 12.0f;
+      }
+    }
+    if (e->sub[0]) {
+      float ty = rh >= 70.0f ? yy + 14.0f : yy + 8.0f;
+      float sy = rh >= 70.0f ? yy + 44.0f : yy + 35.0f;
+      hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), e->nome, x + 80.0f, ty, dir - x - 86.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), e->sub, x + 80.0f, sy, dir - x - 86.0f, NV_C_GLASS_MUT, 1.0f, 0);
+    } else {
+      hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), e->nome, x + 80.0f, yy + (rh - 26.0f) * 0.5f, dir - x - 86.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    }
+    if (e->id >= 0 && yy >= top - 13.0f && yy + rh <= fim + 2.0f) ponteiro_alvo(x, yy, w, rh, pointer, click, e->id, 0);
+    gfx_opacidade_grupo = alpha;
   }
   gfx_recorte_voltar(clip);
 }
-static void catalogoPreenche(SecLinha *e) {
-  int i=e->arg, f=fileira(i);
-  e->on=f>=0 && !fil_linha_oculta(f); e->tipo=SV_SELO;
-  snprintf(e->val,sizeof e->val,"%s",i18n(e->on?"Na Home":"Oculto"));
-  snprintf(e->sub,sizeof e->sub,"%s · %s",origemCatalogo(i),!strcmp(snap.catalogo[i].tipo,"movie")?i18n("Filmes"):!strcmp(snap.catalogo[i].tipo,"series")?i18n("Séries"):snap.catalogo[i].tipo);
+// Upstream wrapper attribution: a catalog id carries the wrapper addon when it
+// embeds its name. Match is on normalized tokens; without a derivable match the
+// row shows the wrapping addon itself, as the approved mock does.
+static const char *origemCatalogo(int c) {
+  static char out[192];
+  char id[128]; size_t j=0;
+  for(size_t i=0;j<sizeof id-1 && snap.catalogo[c].id[i];i++) {
+    char ch=(char)tolower((unsigned char)snap.catalogo[c].id[i]);
+    id[j++]=(ch=='-'||ch=='_'||ch=='.')?' ':ch;
+  }
+  id[j]=0;
+  for(int a=0;a<snap.addons;a++) {
+    char nome[96]; size_t k=0;
+    for(size_t i=0;k<sizeof nome-1 && snap.addon[a].nome[i];i++) {
+      char ch=(char)tolower((unsigned char)snap.addon[a].nome[i]);
+      nome[k++]=(ch=='-'||ch=='_'||ch=='.')?' ':ch;
+    }
+    nome[k]=0;
+    if(k>2 && strstr(id,nome)) { snprintf(out,sizeof out,"%s",snap.addon[a].nome); return out; }
+  }
+  static const char *const kProvPat[] = {"cinemeta", "tmdb", "kitsu", "mediafusion", "trakt", "cyberflix", "mdblist", "imdb"};
+  static const char *const kProvDisp[] = {"Cinemeta", "TMDB", "Kitsu", "MediaFusion", "Trakt", "Cyberflix", "MDBList", "IMDb"};
+  for (int p = 0; p < (int)(sizeof kProvPat / sizeof kProvPat[0]); p++) {
+    if (strstr(id, kProvPat[p])) { snprintf(out, sizeof out, "%s", kProvDisp[p]); return out; }
+  }
+  snprintf(out,sizeof out,"AIOStreams");
+  return out;
 }
+static int hubCatalogoVisivel(int i) {
+  int f = fileira(i);
+  if (f >= 0) return !fil_linha_oculta(f);
+#ifdef NV_SHOT_HOOKS
+  if (hubShotId == AIO_HUB1_SHOT_HX04) return i != 2;
+#endif
+  return 0;
+}
+static void catalogoPreenche(SecLinha *e) {
+  int i = e->arg;
+  const char *tipo = !strcmp(snap.catalogo[i].tipo, "anime") ? i18n("Anime")
+                   : (!strcmp(snap.catalogo[i].tipo, "series") ? i18n("Série") : i18n("Filme"));
+  e->on = hubCatalogoVisivel(i); e->tipo = SV_SELO;
+  snprintf(e->val, sizeof e->val, "%s", i18n(e->on ? "Na Home" : "Oculto"));
+  snprintf(e->sub, sizeof e->sub, "%s · %s", tipo, origemCatalogo(i));
+}
+
 #include "aiostreamsui_edit.inc"
 static void secoes(void) {
   secMoldura();
@@ -3188,49 +4023,37 @@ static void secoes(void) {
     }
     return;
   }
-  if(pagina==CONTA) {
+  if (pagina == CONTA) {
     int inst[64], ni = aioui_instancias(inst, 64);
     int multi = ni > 1 ? (ni > 64 ? 64 : ni) : 0;
     for (int k = 0; k < multi; k++) {
       char rotulo[128] = "";
       aioui_instancia_rotulo(inst[k], rotulo, sizeof rotulo);
-      SecLinha *e = secAdd(k, i18n("Instâncias instaladas"), "aj_server", NULL,
+      SecLinha *e = secAdd(k, i18n("INSTÂNCIAS INSTALADAS"), "aj_server", NULL,
                            rotulo[0] ? rotulo : "AIOStreams",
                            inst[k] == indice ? i18n("Selecionada") : i18n("Abrir painel"));
       e->tipo = SV_SELO; e->on = (inst[k] == indice);
       snprintf(e->val, sizeof e->val, "%s", i18n(e->on ? "Ativado" : "Desligado"));
     }
     int baseId = multi;
-    SecLinha *e0 = secAdd(baseId+0, i18n("Conta e instância"), "aj_smartphone", NULL,
-                          i18n("Entrar ou criar conta"), identidade.origin[0]?identidade.origin:host);
-    e0->tipo = SV_SETA;
-    SecLinha *e1 = secAdd(baseId+1, i18n("Conta e instância"), "aj_plus", NULL,
-                          i18n("Criar nova configuração"),
-                          aio_transporte_permite_edicao() ? i18n("Senha para a nova configuração")
-                                                          : i18n("Somente leitura no navegador da TV"));
-    e1->tipo = SV_SETA;
-    SecLinha *e2 = secAdd(baseId+2, i18n("Conta e instância"), "aj_log-out", NULL,
-                          i18n("Sair deste aparelho"),
-                          authMode != AIO_AUTH_NONE ? i18n("Credenciais em RAM") : i18n("Somente leitura"));
-    e2->tipo = SV_SETA;
+    secAdd(baseId+0, i18n("CONTA E INSTÂNCIA"), "aj_smartphone", NULL,
+           i18n("Entrar ou criar conta"), identidade.origin[0] ? identidade.origin : host)->tipo = SV_SETA;
+    secAdd(baseId+1, i18n("CONTA E INSTÂNCIA"), "aj_plus", NULL,
+           i18n("Criar nova configuração"),
+           !hubReadOnlyWgt() ? i18n("Senha para a nova configuração") : i18n("Somente leitura no navegador da TV"))->tipo = SV_SETA;
+    secAdd(baseId+2, i18n("CONTA E INSTÂNCIA"), "aj_log-out", NULL,
+           i18n("Sair deste aparelho"),
+           authMode != AIO_AUTH_NONE ? i18n("Credenciais em RAM") : i18n("Somente leitura"))->tipo = SV_SETA;
     char pendTxt[64]; snprintf(pendTxt, sizeof pendTxt, "%d", editState.cachedPendingCount);
-    SecLinha *e3 = secAdd(baseId+3, i18n("Alterações propostas (segredos ocultos)"), "aj_check", NULL,
-                          i18n("Revisar e aplicar"), i18n("Rascunho"));
+    SecLinha *e3 = secAdd(baseId+3, i18n("RASCUNHO"), "aj_check", NULL, i18n("Revisar e aplicar"), i18n("Rascunho"));
     e3->tipo = SV_TEXTO; snprintf(e3->val, sizeof e3->val, "%s", pendTxt);
-    int undoLeftMin = 0;
-    if (editUndoAvailable(agora)) undoLeftMin = (int)((editState.undoExpiresMs - agora) / 60000u) + 1;
+    int undoLeftMin = editUndoAvailable(agora) ? (int)((editState.undoExpiresMs - agora) / 60000u) + 1 : 0;
     char undoSub[96];
     if (undoLeftMin > 0) snprintf(undoSub, sizeof undoSub, "%d min", undoLeftMin);
     else snprintf(undoSub, sizeof undoSub, "%s", i18n("Indisponível"));
-    SecLinha *e4 = secAdd(baseId+4, i18n("Alterações propostas (segredos ocultos)"), "aj_rotate-cw", NULL,
-                          i18n("Desfazer última gravação"), undoSub);
-    e4->tipo = SV_SETA;
-    SecLinha *e5 = secAdd(baseId+5, i18n("Alterações propostas (segredos ocultos)"), "aj_trash-2", NULL,
-                          i18n("Descartar rascunho"), i18n("Rascunho"));
-    e5->tipo = SV_SETA;
-    SecLinha *e6 = secAdd(baseId+6, i18n("Identidade"), "aj_link", NULL,
-                          i18n("URL da instância"), identidade.has_subpath ? apiBase : host);
-    e6->tipo = SV_SETA;
+    secAdd(baseId+4, i18n("RASCUNHO"), "aj_rotate-cw", NULL, i18n("Desfazer última gravação"), undoSub)->tipo = SV_SETA;
+    secAdd(baseId+5, i18n("RASCUNHO"), "aj_trash-2", NULL, i18n("Descartar rascunho"), i18n("Rascunho"))->tipo = SV_SETA;
+    secAdd(baseId+6, i18n("IDENTIDADE"), "aj_link", NULL, i18n("URL da instância"), identidade.has_subpath ? apiBase : host)->tipo = SV_SETA;
     char stSub[128];
     if (editState.statusCat && editState.statusCat->loaded)
       snprintf(stSub, sizeof stSub, "%s · %d %s · %d %s",
@@ -3238,19 +4061,14 @@ static void secoes(void) {
                editState.statusCat->nPresets, i18n("Add-ons"),
                editState.statusCat->nServices, i18n("Serviços"));
     else snprintf(stSub, sizeof stSub, "%s", i18n("Manifesto · Status da instância"));
-    SecLinha *e7 = secAdd(baseId+7, i18n("Identidade"), "aj_server", NULL,
-                          i18n("Status e capacidades"), stSub);
-    e7->tipo = SV_SETA;
-    SecLinha *e8 = secAdd(baseId+8, i18n("Identidade"), "aj_lock", NULL,
-                          i18n("Resumo mascarado e parentConfig"),
-                          editState.hasParentConfig ? i18n("Configuração base herdada (parentConfig ativa)")
-                                                    : i18n("Credenciais ocultas"));
-    e8->tipo = SV_SETA;
-    secLista(1008);
+    secAdd(baseId+7, i18n("IDENTIDADE"), "aj_server", NULL, i18n("Status e capacidades"), stSub)->tipo = SV_SETA;
+    secAdd(baseId+8, i18n("IDENTIDADE"), "aj_lock", NULL, i18n("Resumo mascarado e parentConfig"),
+           editState.hasParentConfig ? i18n("Configuração base herdada (parentConfig ativa)") : i18n("Credenciais ocultas"))->tipo = SV_SETA;
+    secLista(976.0f);
     const char *st = !snap.valida ? i18n("Indisponível") : snap.configurada ? i18n("Conectado") : i18n("Só streams");
     const float *cor = !snap.valida ? aioErr : snap.configurada ? aioOk : aioWarn;
     secTopo(i18n("Conta e instância"), st, cor, 0,
-            !aio_transporte_permite_edicao()
+            hubReadOnlyWgt()
               ? i18n("Edição autenticada indisponível neste transporte (.wgt).")
               : i18n("Credenciais ficam apenas em RAM."));
     secFato(i18n("Instância"), host[0] ? host : "—", NULL);
@@ -3261,266 +4079,347 @@ static void secoes(void) {
             : authMode == AIO_AUTH_BASIC ? i18n("Basic em RAM")
             : i18n("Somente leitura"), NULL);
     secBotoesFatos(nLinhas()-2, nLinhas()-1);
-  } else if(pagina==CATALOGOS) {
-    int filmes=0;
-    for(int i=0;i<snap.catalogos;i++) {
-      int serie=!strcmp(snap.catalogo[i].tipo,"series"); filmes+=!strcmp(snap.catalogo[i].tipo,"movie");
-      SecLinha *e=secAdd(i,NULL,serie?"aj_tv":"aj_film",NULL,snap.catalogo[i].nome,NULL);
-      e->arg=i; e->preenche=catalogoPreenche;
+  } else if (pagina == CATALOGOS) {
+    int filmes = 0;
+    for (int i = 0; i < snap.catalogos; i++) {
+      int serie = !strcmp(snap.catalogo[i].tipo, "series");
+      filmes += !strcmp(snap.catalogo[i].tipo, "movie");
+      SecLinha *e = secAdd(i, i18n("NA HOME"), serie ? "aj_tv" : (strstr(snap.catalogo[i].id, "kitsu") || strstr(snap.catalogo[i].tipo, "anime")) ? "aj_sparkles" : "aj_film", NULL, snap.catalogo[i].nome, NULL);
+      if (i == 0) e->grupoR = i18n("ordem");
+      e->arg = i; e->preenche = catalogoPreenche;
     }
     int cleanOn = editState.cachedCleanResults >= 0 ? editState.cachedCleanResults : 0;
-    SecLinha *ec = secAdd(snap.catalogos, i18n("Formatador"), "aj_layers", NULL,
-                          i18n("Formato compacto de resultados"), i18n("Rascunho"));
+    SecLinha *ec = secAdd(snap.catalogos, NULL, "aj_circle-alert", NULL,
+                          i18n("Formato compacto de resultados"), NULL);
     ec->tipo = SV_SELO; ec->on = cleanOn;
     snprintf(ec->val, sizeof ec->val, "%s", i18n(cleanOn ? "Ativado" : "Desligado"));
-    int ids[]={snap.catalogos+1,snap.catalogos+2,snap.catalogos+3,snap.catalogos+4};
-    const char *nomes[]={i18n("Catálogos remotos"),i18n("Modificações e mesclados"),i18n("Formatador e prévia"),i18n(editState.cachedPendingCount>0?"Revisar e aplicar":"Gerenciar no celular")};
-    secLista(secBotoes(ids,nomes,4));
-    snprintf(tmp,sizeof tmp,"%d",snap.catalogos);
-    char inv[128]; snprintf(inv,sizeof inv,i18n("%d publicados · %d indisponíveis"),snap.catalogTotal,snap.catalogOmitted);
-    secTopo(i18n("Catálogos"),tmp,NULL,1,inv);
-    char n[16]; snprintf(n,sizeof n,"%d",filmes); secFato(i18n("Filmes"),n,NULL);
-    snprintf(n,sizeof n,"%d",snap.catalogos-filmes); secFato(i18n("Séries"),n,NULL);
-    secFY+=10; secTexto(i18n("CH+ / CH-: mover na Home"),secFY,2);
-    secBotoesFatos(nLinhas()-2,nLinhas()-1);
-  } else if(pagina==FONTES) {
-    int row=0, emCache=0, semCache=0, httpDireto=0;
-    const char *serv=serviceAtivo();
-    for(int i=0;i<snap.resultados;i++) {
-      emCache+=snap.resultado[i].cache==1; semCache+=snap.resultado[i].cache==0;
-      httpDireto+=!strcmp(snap.resultado[i].tipo,"HTTP") && snap.resultado[i].cache<0;
+    secLista(976.0f);
+    const char *focusTitle = (foco >= 0 && foco < snap.catalogos) ? snap.catalogo[foco].nome : i18n("Catálogos");
+    int shown = (foco >= 0 && foco < snap.catalogos) ? hubCatalogoVisivel(foco) : 0;
+    secTopo(focusTitle, NULL, NULL, 0,
+            i18n(shown ? "Visível na Home desta configuração. CH+ e CH− mudam a ordem." : "Oculto na Home desta configuração. CH+ e CH− mudam a ordem."));
+    char n[32];
+    snprintf(n, sizeof n, "%d", snap.catalogTotal ? snap.catalogTotal : snap.catalogos); secFato(i18n("Publicados"), n, NULL);
+    snprintf(n, sizeof n, "%d", snap.catalogOmitted); secFato(i18n("Indisponíveis"), n, NULL);
+    snprintf(n, sizeof n, "%d", filmes); secFato(i18n("Filmes"), n, NULL);
+    snprintf(n, sizeof n, "%d", snap.catalogos - filmes); secFato(i18n("Séries"), n, NULL);
+    const int ids[] = {snap.catalogos+1, snap.catalogos+2, snap.catalogos+3, snap.catalogos+4};
+    const char *icAct[] = {"aj_globe", "aj_folders", "aj_type", editState.cachedPendingCount > 0 ? "aj_check" : "aj_smartphone"};
+    const char *nomes[] = {i18n("Catálogos remotos"), i18n("Modificações e mesclados"), i18n("Formatador e prévia"), i18n(editState.cachedPendingCount>0 ? "Revisar e aplicar" : "Gerenciar no celular")};
+    float fy = secFY + 18.0f;
+    for (int i = 0; i < 4; i++) {
+      hubGhostButton(ids[i], nomes[i], icAct[i], secFX + 16.0f, fy + i * 50.0f, 46.0f, focoDe(ids[i], 0), 1.0f, 1);
     }
-    for(int i=0;i<snap.addons+snap.servicos;i++) {
-      int addon=i<snap.addons;
-      AioItem *item=addon?&snap.addon[i]:&snap.servico[i-snap.addons];
-      if(addon && item->legenda) continue;
-      int act = (addon && i < AIO_MAX && editState.cachedPresetActive[i] >= 0) ? editState.cachedPresetActive[i] : item->ativo;
-      int total=0,cached=0,uncached=0;
-      for(int k=0;k<snap.resultados;k++) if(!strcmp(snap.resultado[k].provedor,item->nome)) {
-        total++; cached+=snap.resultado[k].cache==1; uncached+=snap.resultado[k].cache==0;
+  } else if (pagina == FONTES) {
+    if (hubFontesFechada()) {
+      float cx = secL + secLW * 0.5f;
+      gfx_icone((GfxRect){cx - 22.0f, 344.0f, 44.0f, 44.0f}, "aj_search", 1, 1, 1, 0.55f);
+      hubTxtCenter(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n("Configuração fechada"), cx, 412.0f, secLW - 120.0f, NV_C_TEXT_PRIMARY, 1.0f);
+      hubTxtCenter(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Conecte pelo celular para ver add-ons e serviços."), cx, 454.0f, secLW - 120.0f, NV_C_GLASS_MUT, 1.0f);
+      TxtEstilo bpEst = hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT);
+      float btnW = largura(bpEst, i18n("Conectar pelo celular")) + 76.0f;
+      hubPillButton(0, i18n("Conectar pelo celular"), "aj_smartphone", cx - btnW * 0.5f, 512.0f, 56.0f, 1, focoDe(0, 0), 1.0f, 1);
+      secTopo(i18n("Add-ons e serviços"), NULL, NULL, 0, i18n("Sem UUID e senha, o Hub só lê o manifesto público."));
+      char mVal[64];
+      if (snap.ms[0] > 0) {
+        char msB[32]; hubFormatMs(snap.ms[0], msB, sizeof msB);
+        snprintf(mVal, sizeof mVal, "OK · %s", msB);
+      } else {
+        snprintf(mVal, sizeof mVal, "OK");
       }
-      if(total&&serv&&cached) snprintf(tmp,sizeof tmp,uncached?i18n("%s · %d em cache / %d sem cache"):i18n("%s · %d em cache"),serv,cached,uncached);
-      else if(total) snprintf(tmp,sizeof tmp,"%s",i18n("HTTP direto · Cache não se aplica"));
-      else snprintf(tmp,sizeof tmp,"%s",addon?i18n(act?"Ativado":"Desativado"):i18n("Cota e assinatura não informadas"));
-      SecLinha *e=secAdd(row++,i18n(addon?"Add-ons":"Serviços"),NULL,item->nome,item->nome,tmp);
-      if(addon) { e->tipo=SV_SELO; e->on=act; snprintf(e->val,sizeof e->val,"%s",i18n(act?"Ativado":"Desligado")); }
-      else { e->tipo=SV_SELO; e->on=act; snprintf(e->val,sizeof e->val,"%s",i18n(act?"Ativado":"Desligado")); }
+      secFato(i18n("Manifesto"), mVal, NULL);
+      secFato(i18n("Configuração"), i18n("Fechada"), NULL);
+      return;
     }
-    int p2p=ajustes_p2p_ligado();
-    SecLinha *e=secAdd(row,i18n("Serviços"),"aj_layers",NULL,i18n("P2P / torrents"),i18n(p2p?"Política local Nuvio: ligado":"Política local Nuvio: desligado"));
-    e->tipo=SV_SELO; e->on=p2p; snprintf(e->val,sizeof e->val,"%s",i18n(p2p?"Ligado":"Desligado"));
-    e=secAdd(row+1,i18n("Serviços"),"aj_info",NULL,i18n("Usenet"),
-             (editState.cachedUsenetDiag.status!=AIO_USENET_NONE && editState.cachedUsenetDiag.summary[0])
+    int row = 0, emCache = 0, semCache = 0, httpDireto = 0;
+    const char *serv = serviceAtivo();
+    for (int i = 0; i < snap.resultados; i++) {
+      emCache += snap.resultado[i].cache == 1; semCache += snap.resultado[i].cache == 0;
+      httpDireto += !strcmp(snap.resultado[i].tipo, "HTTP") && snap.resultado[i].cache < 0;
+    }
+    int nonLeg = 0; for (int i = 0; i < snap.addons; i++) if (!snap.addon[i].legenda) nonLeg++;
+    int visSvc = hubFontesServicosVisiveis();
+    char addGrp[24], svcGrp[24];
+    snprintf(addGrp, sizeof addGrp, "%d", nonLeg);
+    snprintf(svcGrp, sizeof svcGrp, "%d", visSvc + 2);
+    int firstAddon = 1, firstSvc = 1;
+    for (int i = 0; i < snap.addons + snap.servicos; i++) {
+      int addon = i < snap.addons;
+      AioItem *item = addon ? &snap.addon[i] : &snap.servico[i - snap.addons];
+      if (addon && item->legenda) continue;
+      if (!addon && !strcasecmp(item->nome, "Usenet")) continue;
+      int act = (addon && i < AIO_MAX && editState.cachedPresetActive[i] >= 0) ? editState.cachedPresetActive[i] : item->ativo;
+      int total = 0, cached = 0, uncached = 0;
+      for (int k = 0; k < snap.resultados; k++) if (!strcmp(snap.resultado[k].provedor, item->nome)) {
+        total++; cached += snap.resultado[k].cache == 1; uncached += snap.resultado[k].cache == 0;
+      }
+      if (total && serv && cached) snprintf(tmp, sizeof tmp, uncached ? i18n("stream · %d em cache / %d sem cache") : i18n("stream · %d em cache"), cached, uncached);
+      else if (total) snprintf(tmp, sizeof tmp, "%s", i18n("HTTP direto · Cache não se aplica"));
+      else snprintf(tmp, sizeof tmp, "%s", addon ? i18n(act ? "Ativado" : "Desativado") : i18n("Cota e assinatura não informadas"));
+      SecLinha *e = secAdd(row++, i18n(addon ? "ADD-ONS" : "SERVIÇOS"), NULL, item->nome, item->nome, tmp);
+      if (addon && firstAddon) { e->grupoR = addGrp; firstAddon = 0; }
+      if (!addon && firstSvc) { e->grupoR = svcGrp; firstSvc = 0; }
+      e->tipo = SV_SELO; e->on = act; snprintf(e->val, sizeof e->val, "%s", i18n(act ? "Ativado" : "Desligado"));
+    }
+    int p2p = ajustes_p2p_ligado();
+    SecLinha *e = secAdd(row, i18n("SERVIÇOS"), "aj_layers", NULL, i18n("P2P / torrents"), i18n(p2p ? "Política local Nuvio: ligado" : "Política local Nuvio: desligado"));
+    if (firstSvc) { e->grupoR = svcGrp; firstSvc = 0; }
+    e->tipo = SV_SELO; e->on = p2p; snprintf(e->val, sizeof e->val, "%s", i18n(p2p ? "Ligado" : "Desligado"));
+    e = secAdd(row+1, i18n("SERVIÇOS"), "aj_book-open", NULL, i18n("Usenet"),
+             (editState.cachedUsenetDiag.status != AIO_USENET_NONE && editState.cachedUsenetDiag.summary[0])
                ? editState.cachedUsenetDiag.summary : i18n("Compatível · Não configurado"));
-    e->tipo=SV_SETA;
-    if (editState.cachedUsenetDiag.status == AIO_USENET_BRIDGE_OK) {
-      e->ponto = 1;
-      snprintf(e->val, sizeof e->val, "OK");
-    } else if (editState.cachedUsenetDiag.status == AIO_USENET_UNCERTAIN) {
-      e->ponto = 4;
-      snprintf(e->val, sizeof e->val, "%s", i18n("Aviso"));
-    } else if (editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE) {
-      e->ponto = 2;
-      snprintf(e->val, sizeof e->val, "%s", i18n("Falha"));
-    }
+    e->tipo = SV_SETA;
+    if (editState.cachedUsenetDiag.status == AIO_USENET_BRIDGE_OK) { e->ponto = 1; snprintf(e->val, sizeof e->val, "OK"); }
+    else if (editState.cachedUsenetDiag.status == AIO_USENET_UNCERTAIN) { e->ponto = 4; snprintf(e->val, sizeof e->val, "%s", i18n("Aviso")); }
+    else if (editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE) { e->ponto = 2; snprintf(e->val, sizeof e->val, "%s", i18n("Falha")); }
     char svcSub[96], postSub[96], preSub[96], mpSub[96];
     snprintf(svcSub, sizeof svcSub, "%d %s · %s", editArrCount("services"), i18n("Serviços"), i18n("Credenciais ocultas"));
-    SecLinha *eSvc = secAdd(row+2, i18n("Editor nativo"), "aj_database", NULL, i18n("Serviços e credenciais"), svcSub);
-    eSvc->tipo = SV_SETA;
+    secAdd(row+2, i18n("EDITOR NATIVO"), "aj_database", NULL, i18n("Serviços e credenciais"), svcSub)->tipo = SV_SETA;
     editReadStr("posterService", postSub, sizeof postSub, "none");
-    SecLinha *ePost = secAdd(row+3, i18n("Editor nativo"), "aj_film", NULL, i18n("Pôsteres (RPDB / Top Poster)"), postSub);
-    ePost->tipo = SV_SETA;
+    secAdd(row+3, i18n("EDITOR NATIVO"), "aj_film", NULL, i18n("Pôsteres (RPDB / Top Poster)"), postSub)->tipo = SV_SETA;
     snprintf(preSub, sizeof preSub, "%d %s", editArrCount("presets"), i18n("Add-ons"));
-    SecLinha *ePre = secAdd(row+4, i18n("Editor nativo"), "aj_puzzle", NULL, i18n("Configurar add-ons"), preSub);
-    ePre->tipo = SV_SETA;
+    secAdd(row+4, i18n("EDITOR NATIVO"), "aj_puzzle", NULL, i18n("Configurar add-ons"), preSub)->tipo = SV_SETA;
     int mpN = editState.statusCat ? editState.statusCat->nPresets : 0;
-    snprintf(mpSub, sizeof mpSub, "%d %s", mpN, i18n("Disponíveis"));
-    SecLinha *eMp = secAdd(row+5, i18n("Editor nativo"), "aj_plus", NULL, i18n("Adicionar do Marketplace"), mpSub);
-    eMp->tipo = SV_SETA;
-    SecLinha *eCust = secAdd(row+6, i18n("Editor nativo"), "aj_link", NULL, i18n("Add-on personalizado (URL)"), i18n("Cole pelo celular. O link pessoal permanece oculto."));
-    eCust->tipo = SV_SETA;
-    int ids[]={row+7,row+8}; const char *nomes[]={i18n("Inspecionar título"),i18n(editState.cachedPendingCount>0?"Revisar e aplicar":"Serviços no celular")};
-    float fim=secBotoes(ids,nomes,2);
-    secLista(fim);
-    if(!snap.addons) bloco(i18n("Conecte a configuração para ver addons e serviços. O manifesto não revela suas chaves."),secL+40,fim-130,secLW-80,3);
+    snprintf(mpSub, sizeof mpSub, "%d %s", mpN, i18n("disponíveis"));
+    secAdd(row+5, i18n("EDITOR NATIVO"), "aj_plus", NULL, i18n("Adicionar do Marketplace"), mpSub)->tipo = SV_SETA;
+    secAdd(row+6, i18n("EDITOR NATIVO"), "aj_link", NULL, i18n("Add-on personalizado (URL)"), i18n("Cole pelo celular. O link pessoal permanece oculto."))->tipo = SV_SETA;
+    secLista(976.0f);
     if (entrada == 30) {
-      celb_desenhar_em(CELB_TECLADO, (GfxRect){secFX + NV_SP_FLOW00_INSET, secFY,
-                       secFW - 2 * NV_SP_FLOW00_INSET, INFINITY}, 1);
+      celb_desenhar_em(CELB_TECLADO, (GfxRect){secFX + NV_SP_FLOW00_INSET, secFY, secFW - 2 * NV_SP_FLOW00_INSET, INFINITY}, 1);
     } else {
-      secTopo(serv?serv:i18n("Serviços"),i18n(serv?"Conectado":"Não configurado"),serv?aioOk:NULL,0,i18n("Debrid por torrent usa HTTPS. A regra local não altera restrições da instância."));
-      char n[16];
-      snprintf(n,sizeof n,"%d",emCache); secFato(i18n("Em cache"),n,NULL);
-      snprintf(n,sizeof n,"%d",semCache); secFato(i18n("Sem cache"),n,NULL);
-      snprintf(n,sizeof n,"%d",httpDireto); secFato(i18n("HTTP direto"),n,NULL);
-      secBotoesFatos(nLinhas()-2,nLinhas()-1);
+      int selAddonIdx = (foco >= 0 && foco < nonLeg) ? hubFontesAddonRealIdx(foco) : -1;
+      const char *focName = selAddonIdx >= 0 ? snap.addon[selAddonIdx].nome : (serv ? serv : i18n("Add-ons e serviços"));
+      const char *focDesc = selAddonIdx >= 0
+        ? i18n("Ligar ou desligar vale só para esta configuração. A mudança entra no rascunho.")
+        : i18n("Debrid por torrent usa HTTPS. A regra local não altera restrições da instância.");
+      secTopo(focName, NULL, NULL, 0, focDesc);
+      char n[32];
+      snprintf(n, sizeof n, "%d", emCache); secFato(i18n("Em cache"), n, NULL);
+      snprintf(n, sizeof n, "%d", semCache); secFato(i18n("Sem cache"), n, NULL);
+      snprintf(n, sizeof n, "%d", httpDireto); secFato(i18n("HTTP direto"), n, NULL);
+      if (selAddonIdx >= 0) {
+        snprintf(n, sizeof n, i18n("%d de %d"), foco + 1, nonLeg);
+        secFato(i18n("Posição"), n, NULL);
+      }
+      float fy = secFY + 18.0f;
+      hubGhostButton(row+7, i18n("Inspecionar título"), "aj_search", secFX + 16.0f, fy, 46.0f, focoDe(row+7, 0), 1.0f, 1);
+      hubGhostButton(row+8, i18n(editState.cachedPendingCount>0 ? "Revisar e aplicar" : "Serviços no celular"),
+                     editState.cachedPendingCount > 0 ? "aj_check" : "aj_smartphone",
+                     secFX + 16.0f, fy + 50.0f, 46.0f, focoDe(row+8, 0), 1.0f, 1);
     }
-  } else if(pagina==LINKS) {
-    int row=0;
-    for(int i=0;i<snap.resultados;i++) if(strcmp(snap.resultado[i].tipo,"HTTP") && strcmp(snap.resultado[i].tipo,"P2P") && strcmp(snap.resultado[i].tipo,"Desconhecido")) {
-      SecLinha *e=secAdd(row++,NULL,"aj_smartphone",NULL,snap.resultado[i].nome[0]?snap.resultado[i].nome:i18n(snap.resultado[i].tipo),i18n("Abrir no celular"));
-      e->tipo=SV_SETA;
+  } else if (pagina == LINKS) {
+    int row = 0;
+    for (int i = 0; i < snap.resultados; i++) if (linkVisivel(i)) {
+      SecLinha *e = secAdd(row++, NULL, "aj_smartphone", NULL, snap.resultado[i].nome[0]?snap.resultado[i].nome:i18n(snap.resultado[i].tipo), NULL);
+      if (linkSelecionado == i) {
+        e->tipo = SV_TEXTO; snprintf(e->val, sizeof e->val, "%s", i18n("QR aberto"));
+      } else {
+        e->tipo = SV_SETA; snprintf(e->val, sizeof e->val, "%s", i18n("Abrir no celular"));
+      }
     }
-    SecLinha *e=secAdd(snap.links+1,NULL,"aj_link",NULL,i18n("Link de instalação"),i18n("Links pessoais permanecem ocultos. Exporte ou importe arquivos JSON pelo celular."));
-    e->tipo=SV_TEXTO; snprintf(e->val,sizeof e->val,"%s",i18n("Reconectar"));
-    int ids[]={snap.links,snap.links+2}; const char *nomes[]={i18n("Inspecionar título"),i18n("Fontes e serviços")};
-    secLista(secBotoes(ids,nomes,2));
-    secTopo(i18n("No celular"),NULL,NULL,0,i18n("Links externos, YouTube e NZB não são vídeos HTTP reproduzíveis. Abra e gerencie pelo celular."));
-    if(linkSelecionado>=0) {
-      qrDesenhar(celular_url(),secFX+28,secFY,176);
-      texto(TXT_ILHA_HORA,i18n("Credenciais ocultas"),secFX+28,secFY+190,384,142);
+    SecLinha *e = secAdd(row, NULL, "aj_link", NULL, i18n("Link de instalação"), NULL);
+    if (linkInstQr) {
+      e->tipo = SV_TEXTO; snprintf(e->val, sizeof e->val, "%s", i18n("QR aberto"));
+    } else {
+      e->tipo = SV_SETA; snprintf(e->val, sizeof e->val, "%s", i18n("Abrir no celular"));
     }
-    secBotoesFatos(nLinhas()-2,nLinhas()-1);
-  } else if(pagina==LEGENDAS) {
-    int row=0;
-    for(int i=0;i<snap.addons;i++) if(snap.addon[i].legenda) {
-      SecLinha *e=secAdd(++row,i18n("Addons"),NULL,snap.addon[i].nome,snap.addon[i].nome,i18n("Legendas"));
-      e->tipo=SV_SELO; e->on=snap.addon[i].ativo; snprintf(e->val,sizeof e->val,"%s",i18n(e->on?"Ativado":"Desligado"));
+    secLista(976.0f);
+    if (linkInstQr) {
+      secTopo(i18n("Link de instalação"), NULL, NULL, 0, i18n("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela."));
+      hubQrCard(celular_url(), secFX + 36.0f, secFY + 6.0f, 198.0f);
+      gfx_icone((GfxRect){secFX + 258.0f, secFY + 82.0f, 18.0f, 18.0f}, "aj_lock", 1, 1, 1, 0.72f);
+      hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Credenciais ocultas"), secFX + 284.0f, secFY + 81.0f, 400.0f, NV_C_GLASS_MUT, 1.0f, 0);
+      char dom[128], redUrl[224]; hubHostCurto(host[0] ? host : hosts[hostIdx], dom, sizeof dom);
+      snprintf(redUrl, sizeof redUrl, "%s/stremio/.../manifest.json", dom);
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), redUrl, secFX + 258.0f, secFY + 112.0f, secFW - 300.0f, NV_C_GLASS_MUT, 1.0f, 0);
+    } else if (linkSelecionado >= 0 && linkSelecionado < snap.resultados) {
+      const AioResultado *lr = &snap.resultado[linkSelecionado];
+      const char *lt = lr->nome[0] ? lr->nome : i18n(lr->tipo);
+      secTopo(lt, NULL, NULL, 0, i18n("Links externos, YouTube e NZB não são vídeos HTTP reproduzíveis. Abra e gerencie pelo celular."));
+      hubQrCard(celular_url(), secFX + 36.0f, secFY + 6.0f, 198.0f);
+      hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Abrir no celular"), secFX + 258.0f, secFY + 81.0f, secFW - 294.0f, NV_C_GLASS_MUT, 1.0f, 0);
+      if (lr->tipo[0]) {
+        hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n(lr->tipo), secFX + 258.0f, secFY + 112.0f, secFW - 294.0f, NV_C_GLASS_MUT, 1.0f, 0);
+      }
+    } else {
+      secTopo(i18n("No celular"), NULL, NULL, 0, i18n("Links externos, YouTube e NZB não são vídeos HTTP reproduzíveis. Abra e gerencie pelo celular."));
     }
-    for(int i=0;i<snap.legendas;i++) {
-      snprintf(tmp,sizeof tmp,"%s · %s: %s · SDH: %s",snap.legenda[i].idioma,i18n("Forçada"),snap.legenda[i].forcada<0?i18n("Não informado"):snap.legenda[i].forcada?i18n("Sim"):i18n("Não"),snap.legenda[i].sdh<0?i18n("Não informado"):snap.legenda[i].sdh?i18n("Sim"):i18n("Não"));
-      secAdd(nLegendas()+i+1,i18n("Legendas"),"aj_languages",NULL,i18n(ling_nome(snap.legenda[i].idioma)),tmp);
+  } else if (pagina == LEGENDAS) {
+    float px = secL + 36.0f;
+    for (int i = 0; i < snap.addons && px < secL + secLW - 120.0f; i++) {
+      if (!snap.addon[i].legenda) continue;
+      px += hubSelo(px, 240.0f, snap.addon[i].nome, NV_C_STATUS_GREEN, snap.addon[i].ativo, snap.addon[i].ativo ? NV_C_TEXT_PRIMARY : NV_C_TEXT_MUTED, hubChipTok(), 1.0f, 0, 1) + 8.0f;
     }
-    int ids[]={0,nConteudo()-1}; const char *nomes[]={i18n("Inspecionar título"),i18n("Gerenciar no celular")};
-    secLista(secBotoes(ids,nomes,2));
-    secTopo(i18n("Legendas"),NULL,NULL,0,i18n("Addons de legenda e faixas embutidas são diferentes. Resultados variam por título, arquivo e hash do vídeo."));
-    secFato(i18n("Principal"),ling_legenda()[0]?i18n(ling_nome(ling_legenda())):i18n("Não informado"),NULL);
-    secFato(i18n("Secundária"),ling_legenda2()[0]?i18n(ling_nome(ling_legenda2())):i18n("Não informado"),NULL);
-    secBotoesFatos(nLinhas()-2,nLinhas()-1);
-  } else if(pagina==FILTROS && regraSelecionada>=0) {
-    int row=0;
-    for(int i=0;i<snap.detalhes;i++) if(regraPertence(&snap.detalhe[i])) {
-      const AioRegra *r=&snap.detalhe[i];
-      secAdd(row++,i18n(gruposNome[regraSelecionada]),NULL,NULL,regraNome(r),!strcmp(r->valor,"hidden")?i18n("Oculto"):valorRegra(r->valor));
+    for (int i = 0; i < snap.legendas; i++) {
+      snprintf(tmp, sizeof tmp, "%s: %s · SDH: %s", i18n("Forçada"), snap.legenda[i].forcada<0?i18n("não"):snap.legenda[i].forcada?i18n("sim"):i18n("não"), snap.legenda[i].sdh<0?i18n("não"):snap.legenda[i].sdh?i18n("sim"):i18n("não"));
+      SecLinha *el = secAdd(i, i18n("FAIXAS"), "aj_captions", NULL, i18n(ling_nome(snap.legenda[i].idioma)), tmp);
+      el->tipo = SV_TEXTO;
+      snprintf(el->val, sizeof el->val, "%s", i == 0 ? i18n("Principal") : i == 1 ? i18n("Secundária") : "—");
     }
-    int ids[]={row, row + 1}; const char *nomes[]={i18n("Editar nativamente"), i18n(editState.cachedPendingCount>0?"Revisar e aplicar":"Editar no celular")};
-    float fim=secBotoes(ids,nomes,2);
+    secLista(976.0f);
+    if (!snap.legendas) bloco(i18n("Não informado"), secL + 36.0f, 310.0f, secLW - 72.0f, 2);
+    int legSel = foco;
+    const char *focLeg = (legSel >= 0 && legSel < snap.legendas) ? i18n(ling_nome(snap.legenda[legSel].idioma)) : i18n("Legendas");
+    secTopo(focLeg, NULL, NULL, 0, i18n("Primeira faixa procurada. Se faltar, o Nuvio tenta a secundária."));
+    secFato(i18n("Principal"), ling_legenda()[0]?i18n(ling_nome(ling_legenda())):i18n("Não informado"), NULL);
+    secFato(i18n("Secundária"), ling_legenda2()[0]?i18n(ling_nome(ling_legenda2())):i18n("Não informado"), NULL);
+  } else if (pagina == FILTROS && regraSelecionada >= 0) {
+    int row = 0;
+    for (int i = 0; i < snap.detalhes; i++) if (regraPertence(&snap.detalhe[i])) {
+      const AioRegra *r = &snap.detalhe[i];
+      SecLinha *er = secAdd(row++, i18n(gruposNome[regraSelecionada]), NULL, NULL, regraNome(r), !strcmp(r->valor, "hidden") ? i18n("Oculto") : valorRegra(r->valor));
+      er->tipo = SV_SETA;
+    }
+    int ids[] = {row, row + 1}; const char *nomes[] = {i18n("Editar nativamente"), i18n(editState.cachedPendingCount>0 ? "Revisar e aplicar" : "Restaurar padrão do grupo")};
+    float fim = secBotoes(ids, nomes, 2);
     secLista(fim);
-    if(!row) bloco(i18n("Não informado"),secL+40,300,secLW-80,2);
-    snprintf(tmp,sizeof tmp,"%d",row);
-    secTopo(i18n(gruposNome[regraSelecionada]),tmp,NULL,1,i18n("Toque em Editar nativamente para configurar neste aparelho."));
-    if(fontefalha_filtro_ativo()) secFato(i18n("Filtro local Nuvio"),i18n("Ativo (sobrepõe)"),aioWarn);
-    if(snap.detalhesOmitidos) { snprintf(tmp,sizeof tmp,i18n("Ocultos · %d"),snap.detalhesOmitidos); secTexto(tmp,secFY,1); }
-    secBotoesFatos(nLinhas()-2,nLinhas()-1);
-  } else if(pagina==FILTROS) {
+    if (!row) bloco(i18n("Não informado"), secL+40, 300, secLW-80, 2);
+    snprintf(tmp, sizeof tmp, "%d", row);
+    secTopo(i18n(gruposNome[regraSelecionada]), tmp, NULL, 1, i18n("Toque em Editar nativamente para configurar neste aparelho."));
+    if (fontefalha_filtro_ativo()) secFato(i18n("Filtro local Nuvio"), i18n("Ativo (sobrepõe)"), aioWarn);
+    if (snap.detalhesOmitidos) { snprintf(tmp, sizeof tmp, i18n("Ocultos · %d"), snap.detalhesOmitidos); secTexto(tmp, secFY, 1); }
+  } else if (pagina == FILTROS) {
     if (fontefalha_filtro_ativo()) {
-      secAdd(-1, i18n("Aviso"), "aj_info", NULL, i18n("Filtro local do Nuvio ativo"),
-             i18n("Regras locais de resolução/idioma sobrepõem resultados do AIOStreams."));
+      SecLinha *av = secAdd(-1, NULL, "aj_triangle-alert", NULL, i18n("Filtro local do Nuvio ativo"),
+                            i18n("Os filtros VOD desta TV também se aplicam"));
+      av->tipo = SV_AVISO; av->h = 68.0f;
     }
     int exUncKnown = editState.cachedExcludeUncached >= 0 ? editState.cachedExcludeUncached : snap.regraUncached;
     int exUnc = exUncKnown == 1;
-    SecLinha *eu = secAdd(0, i18n("Cache e tipos de fonte"), "aj_sliders-horizontal", NULL,
-                          i18n("Excluir resultados fora de cache"), "excludeUncached");
-    eu->tipo = SV_SELO; eu->on = exUnc;
+    SecLinha *eu = secAdd(0, NULL, "aj_sliders-horizontal", NULL,
+                          i18n("Excluir resultados fora de cache"), i18n("Ativado · Desativado · Não informado"));
+    eu->tipo = SV_TEXTO; eu->h = 76.0f;
     snprintf(eu->val, sizeof eu->val, "%s",
              exUncKnown < 0 ? i18n("Não informado") : i18n(exUnc ? "Ativado" : "Desligado"));
-    static const char *const ic[]={"aj_monitor","aj_gauge","aj_languages","aj_database","aj_users","aj_type","aj_list-ordered","aj_file-text","aj_network","aj_settings-2"};
-    for(int i=0;i<10;i++) {
-      int saved=regraSelecionada,count=0; regraSelecionada=i;
-      for(int k=0;k<snap.detalhes;k++) if(regraPertence(&snap.detalhe[k])) count++;
-      regraSelecionada=saved;
-      snprintf(tmp,sizeof tmp,i18n("%d campos informados · Somente leitura"),count);
-      SecLinha *e=secAdd(i+1,i18n("Filtros"),ic[i],NULL,i18n(gruposNome[i]),snap.configurada && !soManifesto?tmp:i18n("Conecte a configuração para ver esta regra"));
-      e->tipo=SV_SETA;
+    static const char *const ic[] = {"aj_monitor","aj_gauge","aj_languages","aj_database","aj_users","aj_type","aj_list-ordered","aj_file-text","aj_network","aj_settings-2"};
+    for (int i = 0; i < 10; i++) {
+      int saved = regraSelecionada, count = 0; regraSelecionada = i;
+      for (int k = 0; k < snap.detalhes; k++) if (regraPertence(&snap.detalhe[k])) count++;
+      regraSelecionada = saved;
+      snprintf(tmp, sizeof tmp, i18n("%d campos informados · somente leitura"), count);
+      SecLinha *e = secAdd(i + 1, i18n("REGRAS"), ic[i], NULL, i18n(gruposNome[i]), snap.configurada && !soManifesto ? tmp : i18n("Conecte a configuração para ver esta regra"));
+      if (i == 0) e->grupoR = i18n("10 grupos");
+      e->tipo = SV_SETA;
     }
-    secLista(1008);
-    snprintf(tmp,sizeof tmp,"%d",snap.detalhes);
-    secTopo(i18n("Regras"),tmp,NULL,1,i18n("Regras avançadas ficam no AIOStreams. Salve lá e atualize esta TV."));
-    char n[16];
-    snprintf(n,sizeof n,"%d",dashboardTotal(2)); secFato(i18n("Filtros"),n,NULL);
-    snprintf(n,sizeof n,"%d",editState.cachedPendingCount); secFato(i18n("Rascunho"),n,NULL);
-    if(snap.detalhesOmitidos) { snprintf(tmp,sizeof tmp,i18n("Ocultos · %d"),snap.detalhesOmitidos); secTexto(tmp,secFY+10,1); }
-    secBotoesFatos(11,12);
-  } else if(pagina==SAUDE) {
+    secLista(976.0f);
+    secTopo(foco >= 1 && foco <= 10 ? i18n(gruposNome[foco - 1]) : i18n("Excluir fora de cache"), NULL, NULL, 0,
+            i18n("Ativado: só aparecem fontes já em cache no debrid. Não informado: vale o padrão da instância."));
+    char n[16], rp[32];
+    snprintf(n, sizeof n, "%d", snap.detalhes); secFato(i18n("Filtros"), n, NULL);
+    snprintf(rp, sizeof rp, "%d", editState.cachedPendingCount);
+    secFato(i18n("Rascunho"), editState.cachedPendingCount > 0 ? rp : i18n("Nada pendente"), NULL);
+    snprintf(n, sizeof n, "%d", snap.detalhesOmitidos); secFato(i18n("Ocultos"), n, NULL);
+  } else if (pagina == SAUDE) {
     int cooldown = rateMaxActive(apiBase[0]?apiBase:host, agora);
     if (cooldown > 0) {
-      SecLinha *c0 = secAdd(0, i18n("Diagnóstico"), "aj_clock", NULL,
-                            i18n("Aguarde antes de tentar de novo"), i18n("Cancelar espera"));
+      SecLinha *c0 = secAdd(0, NULL, "aj_clock", NULL, i18n("Aguarde antes de tentar de novo"), i18n("Cancelar espera"));
       c0->tipo = SV_TEXTO; snprintf(c0->val, sizeof c0->val, "%d s", cooldown);
     } else {
-      SecLinha *c0 = secAdd(0, i18n("Diagnóstico"), "aj_rotate-cw", NULL,
-                            i18n("Atualizar"), i18n("Manifesto · Status da instância"));
+      SecLinha *c0 = secAdd(0, NULL, "aj_rotate-cw", NULL, i18n("Atualizar"), NULL);
       c0->tipo = SV_SETA;
     }
-    SecLinha *c1 = secAdd(1, i18n("Inspeção do título"), "aj_search", NULL,
-                          i18n("Buscar título"), buscaTermo[0] ? buscaTermo : i18n("Digite o nome do filme ou série"));
-    c1->tipo = SV_SETA;
-    SecLinha *c2 = secAdd(2, i18n("Inspeção do título"), "aj_funnel", NULL,
-                          i18n("Inspecionar título"), alvo[0] ? alvo : i18n("Escolha um título para consultar as fontes"));
-    c2->tipo = SV_SETA;
+    SecLinha *cht_top = secAdd(1, NULL, "aj_shield-check", NULL, i18n("Saúde do Usenet"),
+                               (editState.healthResult && editState.healthResult->failed > 0)
+                                 ? i18n("1 falha no último teste")
+                                 : i18n("Verificar disponibilidade sob demanda"));
+    cht_top->tipo = SV_SETA;
+    cht_top->ponto = editState.healthResult ? (editState.healthResult->failed > 0 ? 2 : 1) : 0;
+    const char *names[] = {i18n("Manifesto"), i18n("Status da instância"), i18n("Configuração"), i18n("Consulta de fontes"), i18n("Legendas"), i18n("Inspeção do título")};
+    int mx = 1, falhas = 0, lento = 0;
+    for (int i = 0; i < 6; i++) {
+      if (snap.ms[i] > mx) mx = snap.ms[i];
+      falhas += snap.http[i] >= 400;
+      lento += snap.ms[i] >= 2000;
+    }
+    for (int i = 0; i < 6; i++) {
+      SecLinha *e = secAdd(-1, i18n("TEMPO DE RESPOSTA"), NULL, NULL, names[i], NULL);
+      int ok = snap.http[i] >= 200 && snap.http[i] < 400;
+      e->ponto = !snap.http[i] ? 3 : (!ok || snap.ms[i] >= 2000) ? 2 : snap.ms[i] >= 500 ? 4 : 1;
+      e->tipo = SV_BARRA; e->on = ok;
+      e->frac = snap.http[i] ? anim_clamp((float)snap.ms[i] / mx, 0, 1) : 0;
+      if (snap.http[i]) hubFormatMs(snap.ms[i], e->val, sizeof e->val);
+    }
+    secAdd(2, i18n("INSPEÇÃO DO TÍTULO"), "aj_search", NULL, i18n("Buscar título"), buscaTermo[0] ? buscaTermo : i18n("Digite o nome do filme ou série"))->tipo = SV_SETA;
+    secAdd(3, i18n("INSPEÇÃO DO TÍTULO"), "aj_funnel", NULL, i18n("Inspecionar título"), alvo[0] ? alvo : i18n("Escolha um título para consultar as fontes"))->tipo = SV_SETA;
     for (int k = 0; k < histCount && k < 10; k++) {
       AddonAioRequest *h = &histCache[k];
       char hTitle[128], hSub[160];
       snprintf(hTitle, sizeof hTitle, "#%d · HTTP %d · %lu ms", k + 1, h->http, h->clientMs);
       snprintf(hSub, sizeof hSub, "%d %s · %d %s · %d %s", h->statistics, i18n("Estatísticas"), h->errors, i18n("Erros"), h->playable, i18n("Fontes"));
-      SecLinha *he = secAdd(3 + k, i18n("Histórico (últimas 10)"), "aj_activity", NULL, hTitle, hSub);
-      he->tipo = SV_SETA;
+      secAdd(4 + k, i18n("HISTÓRICO"), "aj_activity", NULL, hTitle, hSub)->tipo = SV_SETA;
     }
-    SecLinha *cht = secAdd(3 + histCount, i18n("Diagnóstico"), "aj_activity", NULL,
-                           i18n("Testar saúde (add-ons)"),
-                           editState.healthResult ? i18n("Teste de saúde concluído.") : "/api/v1/health-checks/test");
-    cht->tipo = SV_SETA;
-    const char *names[]={i18n("Manifesto"),i18n("Status da instância"),i18n("Configuração"),i18n("Consulta de fontes"),i18n("Legendas"),i18n("Inspeção do título")};
-    int mx=1, falhas=0;
-    for(int i=0;i<6;i++) { if(snap.ms[i]>mx) mx=snap.ms[i]; falhas+=snap.http[i]>=400; }
-    for(int i=0;i<6;i++) {
-      if(snap.http[i]) snprintf(tmp,sizeof tmp,"HTTP %d",snap.http[i]); else snprintf(tmp,sizeof tmp,"%s",i18n("Não informado"));
-      SecLinha *e=secAdd(-1,i18n("Instância"),NULL,NULL,names[i],tmp);
-      int ok=snap.http[i]>=200 && snap.http[i]<400;
-      e->ponto=!snap.http[i]?3:ok?1:2; e->tipo=SV_BARRA; e->on=ok;
-      e->frac=snap.http[i]?anim_clamp((float)snap.ms[i]/mx,0,1):0;
-      if(snap.http[i]) snprintf(e->val,sizeof e->val,"%d ms",snap.ms[i]);
-    }
-    secLista(1008);
-    int estado=!snap.valida?2:falhas||cooldown>0?1:0;
-    const float *cor=estado==2?aioErr:estado==1?aioWarn:aioOk;
-    secTopo(i18n("Instância"),i18n(cooldown>0?"HTTP 429":estado==2?"Indisponível":estado==1?"Com falhas":"Saudável"),cor,0,i18n("Cota restante não informada. Nenhuma sondagem de reprodução. Em HTTP 429, aguarde antes de atualizar."));
-    snprintf(tmp,sizeof tmp,"%s%s%s",snap.versaoInstancia[0]?snap.versaoInstancia:i18n("Não informado"),snap.canal[0]?" · ":"",snap.canal);
-    secFato(i18n("Versão"),tmp,NULL);
-    char n[16];
-    if(snap.estatisticas<0) snprintf(n,sizeof n,"—"); else snprintf(n,sizeof n,"%d",snap.estatisticas);
-    secFato(i18n("Estatísticas"),n,NULL);
-    if(snap.erros<0) snprintf(n,sizeof n,"—"); else snprintf(n,sizeof n,"%d",snap.erros);
-    secFato(i18n("Erros"),n,snap.erros>0?aioErr:NULL);
+    secLista(976.0f);
+    int estado = !snap.valida ? 2 : (falhas || cooldown > 0 || lento > 0) ? 1 : 0;
+    const float *cor = estado == 2 ? aioErr : estado == 1 ? aioWarn : aioOk;
+    secTopo(i18n("Diagnóstico"), cooldown > 0 ? "HTTP 429" : i18n(estado == 2 ? "Indisponível" : estado == 1 ? "Atenção" : "Saudável"), NULL, 0,
+            i18n(estado == 1 ? "A instância responde, mas um endpoint passou de 2 s ou houve falha." : "Cota restante não informada. Nenhuma sondagem de reprodução."));
+    secFato(i18n("Estado"), i18n(estado == 2 ? "Indisponível" : estado == 1 ? "Atenção" : "Saudável"), cor);
+    const char *verS = snap.versaoInstancia[0] ? snap.versaoInstancia : snap.versao;
+    snprintf(tmp, sizeof tmp, "%s%s%s", verS[0] ? verS : "—", snap.canal[0] ? " · " : "", snap.canal[0] ? snap.canal : "");
+    secFato(i18n("Versão"), tmp, NULL);
+    char n[48];
+    if (snap.erros > 0) snprintf(n, sizeof n, "%d · HTTP 429", snap.erros);
+    else snprintf(n, sizeof n, "%d", snap.erros < 0 ? 0 : snap.erros);
+    secFato(i18n("Erros (24 h)"), n, snap.erros > 0 ? aioErr : NULL);
+    if (histCount > 0) { snprintf(n, sizeof n, "#1 HTTP %d · %lu ms", histCache[0].http, histCache[0].clientMs); secFato(i18n("Histórico"), n, NULL); }
     if (searchNeedsAuth) secFato(i18n("Consulta de fontes"), i18n("Exige autorização (HTTP 401)"), aioWarn);
-    secBotoesFatos(nLinhas()-2,nLinhas()-1);
-  } else if(pagina==AVANCADO) {
-    if (!aio_transporte_permite_edicao()) {
-      secAdd(-1, i18n("Transporte"), "aj_lock", NULL, i18n("Modo somente leitura (.wgt)"),
-             i18n("Edição autenticada indisponível neste transporte (.wgt)."));
+  } else if (pagina == AVANCADO) {
+    if (hubReadOnlyWgt()) {
+      SecLinha *ro = secAdd(-1, NULL, "aj_lock", NULL, i18n("Modo somente leitura (.wgt)"),
+                            i18n("Esta TV não envia edições autenticadas"));
+      ro->tipo = SV_AVISO; ro->h = 68.0f;
     }
-    char pSub[64]; snprintf(pSub, sizeof pSub, "%d", editState.cachedPendingCount);
-    secAdd(0, i18n("Alterações e saída"), "aj_check", NULL, i18n("Revisar e aplicar"), pSub)->tipo = SV_SETA;
-    secAdd(1, i18n("Alterações e saída"), "aj_rotate-cw", NULL, i18n("Desfazer última gravação"),
-           editUndoAvailable(agora) ? i18n("Salvo e verificado · Desfazer disponível por 15 min") : i18n("Indisponível"))->tipo = SV_SETA;
-    secAdd(2, i18n("Alterações e saída"), "aj_languages", NULL, i18n("Legendas"), i18n("Separadas das faixas dentro do vídeo"))->tipo = SV_SETA;
-    secAdd(3, i18n("Alterações e saída"), "aj_link", NULL, i18n("Links"), i18n("Destinos externos e instalação"))->tipo = SV_SETA;
-    secAdd(4, i18n("Regras avançadas"), "aj_type", NULL, i18n("SEL, Regex, Sync & Formatador"), "StreamExpressions · /api/v1/sync/resolve")->tipo = SV_SETA;
-    secAdd(5, i18n("Regras avançadas"), "aj_layers", NULL, i18n("Grupos & Busca dinâmica"), "groups · dynamicAddonFetching")->tipo = SV_SETA;
-    int pxForced = (editState.statusCat && editState.statusCat->loaded && editState.statusCat->proxyForced == 1);
-    secAdd(6, i18n("Regras avançadas"), pxForced ? "aj_lock" : "aj_network", NULL, "Proxy (MediaFlow / StremThru)",
-           pxForced ? i18n("Bloqueado pela instância (proxy.forced)") : i18n("Credenciais ocultas"))->tipo = SV_SETA;
-    secAdd(7, i18n("Regras avançadas"), "aj_gauge", NULL, i18n("Failover, Reprodução & Pré-cache"), "failover · cacheAndPlay · precache")->tipo = SV_SETA;
-    secAdd(8, i18n("Regras avançadas"), "aj_sliders-horizontal", NULL, i18n("Variantes, ParentConfig & Health"),
-           editState.hasParentConfig ? i18n("Configuração base herdada (parentConfig ativa)") : "variants · healthChecks")->tipo = SV_SETA;
-    secAdd(9, i18n("Ecossistema"), "aj_plus", NULL, i18n("Templates da comunidade"), "/api/v1/community/*")->tipo = SV_SETA;
-    secAdd(10, i18n("Ecossistema"), "aj_user", NULL, i18n("Perfis, Contas vinculadas & Clientes"), "linkedAccounts · clientAgents")->tipo = SV_SETA;
-    secAdd(11, i18n("Ecossistema"), "aj_activity", NULL, i18n("Analytics & Métricas"), "statistics · history")->tipo = SV_SETA;
-    secAdd(12, i18n("Ecossistema"), "aj_server", NULL, i18n("Watch-State (#617) & Conciliação"), "Trakt · Simkl · watch_state v2")->tipo = SV_SETA;
-    secAdd(13, i18n("Ecossistema"), "aj_smartphone", NULL, i18n("No celular"), i18n("Serviços e preferências"))->tipo = SV_SETA;
-    if (editState.hasParentConfig) {
-      secAdd(-1, i18n("Identidade"), "aj_info", NULL, "parentConfig", i18n("Configuração base herdada (parentConfig ativa)"));
+    char revN[32]; snprintf(revN, sizeof revN, "%d", editState.cachedPendingCount);
+    int64_t foMs = 0; editReadInt64("failover.timeout", &foMs, 0);
+    int foOn = editReadBool("failover.enabled", 0) || snap.proxyEnabled;
+    SecLinha *r0 = secAdd(0, i18n("ALTERAÇÕES E SAÍDA"), "aj_shuffle", NULL, i18n("Failover e proxy"), NULL);
+    r0->tipo = SV_SETA;
+    if (foMs > 0) snprintf(r0->val, sizeof r0->val, "%lld ms", (long long)foMs);
+    else snprintf(r0->val, sizeof r0->val, "%s", i18n(foOn ? "Ativado" : "Desligado"));
+    SecLinha *r1 = secAdd(1, i18n("ALTERAÇÕES E SAÍDA"), "aj_layers", NULL, i18n("Templates da comunidade"), NULL);
+    r1->tipo = SV_SETA;
+    int tmplN = editState.communityList ? editState.communityList->count : snap.statusPresetCount;
+    if (tmplN > 0) snprintf(r1->val, sizeof r1->val, "%d", tmplN);
+    else snprintf(r1->val, sizeof r1->val, "%s", "—");
+    int selCnt = 0;
+    for (int i = 0; i < NUM_SEL_SYNC_SPECS; i++) selCnt += editArrCount(kSelSyncSpecs[i].path);
+    SecLinha *r2 = secAdd(2, i18n("REGRAS AVANÇADAS"), "aj_sparkles", NULL, i18n("SEL, regex e sincronizadas"), NULL);
+    r2->tipo = SV_SETA;
+    if (selCnt == 1) snprintf(r2->val, sizeof r2->val, "%s", i18n("1 lista"));
+    else snprintf(r2->val, sizeof r2->val, i18n("%d listas"), selCnt);
+    int varN = editArrCount("variants") + (editState.hasParentConfig ? 1 : 0);
+    SecLinha *r3 = secAdd(3, i18n("REGRAS AVANÇADAS"), "aj_git-branch", NULL, i18n("Variantes e parentConfig"), NULL);
+    r3->tipo = SV_SETA;
+    if (editState.variantSummary[0]) snprintf(r3->val, sizeof r3->val, "%s", editState.variantSummary);
+    else if (varN > 0) snprintf(r3->val, sizeof r3->val, "%d", varN);
+    else snprintf(r3->val, sizeof r3->val, "%s", "—");
+    int agCnt = editArrCount("clientAgents");
+    SecLinha *r4 = secAdd(4, i18n("ECOSSISTEMA"), "aj_users", NULL, i18n("Perfis e clientes"), NULL);
+    r4->tipo = SV_SETA;
+    if (agCnt == 1) snprintf(r4->val, sizeof r4->val, "%s", i18n("1 agente"));
+    else if (agCnt > 1) snprintf(r4->val, sizeof r4->val, i18n("%d agentes"), agCnt);
+    else snprintf(r4->val, sizeof r4->val, "%s", "—");
+    secAdd(5, i18n("ALTERAÇÕES"), "aj_check", NULL, i18n("Revisar e aplicar"), revN)->tipo = SV_SETA;
+    secAdd(6, i18n("ALTERAÇÕES"), "aj_rotate-ccw", NULL, i18n("Desfazer última gravação"), editUndoAvailable(agora) ? i18n("Disponível") : i18n("Indisponível"))->tipo = SV_SETA;
+    secAdd(7, i18n("ATALHOS"), "aj_captions", NULL, i18n("Legendas"), NULL)->tipo = SV_SETA;
+    secAdd(8, i18n("ATALHOS"), "aj_link", NULL, i18n("Links e QR"), NULL)->tipo = SV_SETA;
+    secAdd(9, i18n("ECOSSISTEMA"), "aj_folders", NULL, i18n("Grupos"), NULL)->tipo = SV_SETA;
+    secAdd(10, i18n("ECOSSISTEMA"), "aj_play", NULL, i18n("Reprodução"), NULL)->tipo = SV_SETA;
+    secAdd(11, i18n("ECOSSISTEMA"), "aj_activity", NULL, i18n("Analytics e métricas"), NULL)->tipo = SV_SETA;
+    secAdd(12, i18n("ECOSSISTEMA"), "aj_server", NULL, i18n("Watch-State e conciliação"), NULL)->tipo = SV_SETA;
+    secAdd(13, i18n("ECOSSISTEMA"), "aj_smartphone", NULL, i18n("No celular"), NULL)->tipo = SV_SETA;
+    secLista(976.0f);
+    secTopo(foco == 0 ? i18n("Failover e proxy") : i18n("Avançado"), NULL, NULL, 0,
+            hubReadOnlyWgt() ? i18n("Neste aparelho você vê os valores, mas edita pelo celular.") : i18n("SEL, grupos, proxy, variantes, comunidade e desfazer."));
+    if (hubReadOnlyWgt()) {
+      secFato(i18n("Transporte"), i18n(".wgt · somente leitura"), NULL);
+      secFato(i18n("Editar em"), i18n("Celular ou Android TV"), NULL);
+    } else {
+      secFato(i18n("Legendas"), snap.legendas > 0 ? "OK" : "0", NULL);
+      secFato(i18n("Links"), snap.links > 0 ? "OK" : "0", NULL);
     }
-    if (editState.hasVariants) {
-      secAdd(-1, i18n("Identidade"), "aj_layers", NULL, i18n("Variantes"), editState.variantSummary[0]?editState.variantSummary:"1");
-    }
-    secLista(1008);
-    secTopo(i18n("Avançado"), NULL, NULL, 0, i18n("SEL, grupos, proxy, variantes, comunidade e desfazer."));
-    secFato(i18n("Legendas"), snap.legendas>0?"OK":"0", NULL);
-    secFato(i18n("Links"), snap.links>0?"OK":"0", NULL);
-    secBotoesFatos(14, 15);
-  } else if(pagina==REVISAR) {
-    secAdd(-1, i18n("Alterações propostas (segredos ocultos)"), "aj_info", NULL,
-           i18n("Aviso: altera a base compartilhada em todos os aparelhos"),
+  } else if (pagina == REVISAR) {
+    secAdd(-1, i18n("ALTERAÇÕES PROPOSTAS"), "aj_info", NULL, i18n("Aviso: altera a base compartilhada em todos os aparelhos"),
            editState.hasParentConfig ? i18n("Configuração base herdada (parentConfig ativa)") : host);
     for (int i = 0; i < editState.cachedDiffN; i++) {
       char dSub[224];
@@ -3530,67 +4429,153 @@ static void secoes(void) {
                   !strcmp(editState.cachedDiffs[i].after, "***") ||
                   strstr(editState.cachedDiffs[i].before, "segredos ocultos") != NULL ||
                   strstr(editState.cachedDiffs[i].after, "segredos ocultos") != NULL;
-      SecLinha *de = secAdd(-1, i18n("Alterações propostas (segredos ocultos)"), isSec ? "aj_lock" : "aj_check", NULL,
-                            editState.cachedDiffs[i].path, dSub);
+      SecLinha *de = secAdd(-1, i18n("DIFF"), isSec ? "aj_lock" : "aj_check", NULL, editState.cachedDiffs[i].path, dSub);
       de->tipo = SV_TEXTO; snprintf(de->val, sizeof de->val, "%s", i18n(isSec ? "Credenciais ocultas" : "Rascunho"));
     }
     if (editState.hasConflict) {
-      secAdd(-1, i18n("Conflito"), "aj_info", NULL,
-             i18n("Conflito detectado: configuração mudou no servidor."),
-             editState.conflictPath);
-      int ids[] = {0, 1, 2};
-      const char *nomes[] = {i18n("Recarregar do servidor"), i18n("Confirmar sobrescrita"), i18n("Descartar rascunho")};
+      secAdd(-1, i18n("Conflito"), "aj_info", NULL, i18n("Conflito detectado: configuração mudou no servidor."), editState.conflictPath);
+      int ids[] = {0, 1, 2}; const char *nomes[] = {i18n("Recarregar do servidor"), i18n("Confirmar sobrescrita"), i18n("Descartar rascunho")};
       secLista(secBotoes(ids, nomes, 3));
     } else {
-      int ids[] = {0, 1};
-      const char *nomes[] = {i18n("Aplicar agora"), i18n("Descartar rascunho")};
+      int ids[] = {0, 1}; const char *nomes[] = {i18n("Aplicar agora"), i18n("Descartar rascunho")};
       secLista(secBotoes(ids, nomes, 2));
     }
-    char dn[16]; snprintf(dn, sizeof dn, "%d", editState.cachedDiffN);
-    secTopo(i18n("Revisar e aplicar"), dn, NULL, 1,
-            i18n("Aviso: altera a base compartilhada em todos os aparelhos"));
+    secTopo(i18n("Revisar e aplicar"), NULL, NULL, 0, i18n("Aviso: altera a base compartilhada em todos os aparelhos"));
     secFato(i18n("Instância"), host[0] ? host : "—", NULL);
-  } else if(pagina==TITULO_BUSCA) {
+  } else if (pagina == TITULO_BUSCA) {
+    if (searchNeedsAuth) {
+      float cx = secL + secLW * 0.5f;
+      gfx_icone((GfxRect){cx - 22.0f, 316.0f, 44.0f, 44.0f}, "aj_triangle-alert", hubR(NV_C_STATUS_YELLOW), hubG(NV_C_STATUS_YELLOW), hubB(NV_C_STATUS_YELLOW), 1.0f);
+      hubTxtCenter(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n("A busca exige autorização"), cx, 382.0f, secLW - 100.0f, NV_C_TEXT_PRIMARY, 1.0f);
+      hubBlocoCenter(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("/api/v1/search pede UUID e senha. Conecte pelo celular ou digite um ID."), cx, 424.0f, secLW - 160.0f, 28.0f, 3, NV_C_GLASS_MUT, 1.0f);
+      float btnW = largura(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Conectar pelo celular")) + 76.0f;
+      hubPillButton(0, i18n("Conectar pelo celular"), "aj_smartphone", cx - btnW * 0.5f, 514.0f, 56.0f, 1, focoDe(0, 0), 1.0f, 1);
+      secTopo(i18n("Busca bloqueada"), NULL, NULL, 0, i18n("Sem autorização ainda dá para inspecionar por ID do IMDb (tt...)."));
+      secFato(i18n("Resposta"), "HTTP 401", NULL);
+      hubGhostButton(1, i18n("Digitar ID do título"), "aj_keyboard", secFX + 16.0f, secFY + 12.0f, 46.0f, focoDe(1, 0), 1.0f, 1);
+      return;
+    }
     AioTitleHit hits[16]; int nh = collectTitleHits(hits, 16);
     for (int i = 0; i < nh; i++) {
       char hSub[128];
-      snprintf(hSub, sizeof hSub, "%.24s%s%.48s · %.32s", hits[i].tipo, hits[i].meta[0]?" · ":"", hits[i].meta, hits[i].imdb);
-      SecLinha *he = secAdd(i, i18n("Buscar título"), !strcmp(hits[i].tipo, "series") ? "aj_tv" : "aj_film",
-                            NULL, hits[i].titulo, hSub);
+      snprintf(hSub, sizeof hSub, "%.24s%s%.48s · %.32s", i18n(!strcmp(hits[i].tipo, "series") ? "Série" : "Filme"), hits[i].meta[0]?" · ":"", hits[i].meta, hits[i].imdb);
+      SecLinha *he = secAdd(i, NULL, !strcmp(hits[i].tipo, "series") ? "aj_tv" : "aj_film", NULL, hits[i].titulo, hSub);
       he->tipo = SV_SETA;
     }
-    int ids[] = {nh, nh + 1};
-    const char *nomes[] = {i18n("Buscar título"), i18n("Voltar")};
-    secLista(secBotoes(ids, nomes, 2));
-    char hn[16]; snprintf(hn, sizeof hn, "%d", nh);
-    secTopo(i18n("Buscar título"), hn, NULL, 1,
-            buscaTermo[0] ? buscaTermo : i18n("Digite o nome do filme ou série"));
-    secFato(i18n("Instância"), host[0] ? host : "—", NULL);
+    SecLinha *again = secAdd(nh, NULL, "aj_search", NULL, i18n("Buscar outro título"), NULL);
+    again->h = 64.0f;
+    secLista(976.0f);
+    int sel = (foco >= 0 && foco < nh) ? foco : 0;
+    if (nh > 0) {
+      secTopo(hits[sel].titulo, NULL, NULL, 0, i18n("Escolha um episódio para ver como cada fonte foi tratada."));
+      secFato("IMDb", hits[sel].imdb[0] ? hits[sel].imdb : "—", NULL);
+      secFato(i18n("Resultados"), i18n("até 16"), NULL);
+    } else {
+      secTopo(i18n("Buscar título"), NULL, NULL, 0, i18n("Digite o nome do filme ou série"));
+    }
   }
 }
+
 static void workspace(void) {
-  if(pagina==PAINEL) {
+  if (pagina == PAINEL) {
     dashboard();
-    if(lateral) navigationCount=0;
+    if (lateral) navigationCount = 0;
     sidebar();
     return;
   }
-  if(pagina==TITULO) { tituloDesenhar(); return; }
+  if (pagina == TITULO) {
+    tituloDesenhar();
+    if (lateral) navigationCount = 0;
+    sidebar();
+    return;
+  }
   secoes();
-  float L=secL;
-  texto(TXT_ILHA_TITULO,i18n(titulos[pagina]),L,146,1848-L,243);
-  const char *intro=pagina==CONTA?"Conta, instâncias, sessão e desfazer"
-    :pagina==CATALOGOS?"Catálogos publicados pelo manifesto"
-    :pagina==FONTES?"Addons, serviços, cache e P2P"
-    :pagina==LINKS?"Destinos externos e instalação"
-    :pagina==LEGENDAS?"Separadas das faixas dentro do vídeo"
-    :pagina==FILTROS?"Resumo somente leitura · Edite pelo celular"
-    :pagina==AVANCADO?"Links, legendas e alterações propostas"
-    :pagina==REVISAR?"Aviso: altera a base compartilhada em todos os aparelhos"
-    :pagina==TITULO_BUSCA?"Digite o nome do filme ou série"
-    :"Instância, latência e erros observados";
-  txtCor(TXT_ILHA_SUB_L,i18n(intro),L,204,1848-L,aioTexto,.68f,0);
-  if (pagina != REVISAR && pagina != TITULO_BUSCA) sidebar();
+  float lx = secL + 36.0f, lw = secLW - 72.0f;
+  hubTxt(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), i18n(titulos[pagina]), lx, 152.0f, lw, NV_C_TEXT_PRIMARY, 1.0f, 0);
+  const char *subTxt = NULL;
+  char dynaSub[160] = "";
+  if (pagina == FONTES && hubFontesFechada()) {
+    subTxt = NULL;
+  } else if (pagina == FONTES) {
+    int nAdd = snap.addons - nLegendas();
+    snprintf(dynaSub, sizeof dynaSub, i18n("%d add-ons · %d serviços · OK liga ou desliga"), nAdd < 0 ? 0 : nAdd, snap.servicos);
+    subTxt = dynaSub;
+  } else if (pagina == FILTROS) {
+    snprintf(dynaSub, sizeof dynaSub, i18n("%d regras · ordenação global em cache primeiro"), snap.detalhes);
+    subTxt = dynaSub;
+  } else if (pagina == CATALOGOS) {
+    int pub = snap.catalogTotal ? snap.catalogTotal : snap.catalogos;
+    if (snap.catalogOmitted == 1) snprintf(dynaSub, sizeof dynaSub, i18n("%d publicados · 1 indisponível"), pub);
+    else snprintf(dynaSub, sizeof dynaSub, i18n("%d publicados · %d indisponíveis"), pub, snap.catalogOmitted);
+    subTxt = dynaSub;
+  } else if (pagina == LINKS) {
+    subTxt = i18n("Abrem no celular; nada sai pela TV.");
+  } else if (pagina == LEGENDAS) {
+    snprintf(dynaSub, sizeof dynaSub, i18n("%d add-ons de legenda"), nLegendas());
+    subTxt = dynaSub;
+  } else if (pagina == SAUDE) {
+    int falhas = 0, lento = 0, cooldown = rateMaxActive(apiBase[0]?apiBase:host, SDL_GetTicks());
+    for (int i = 0; i < 6; i++) { falhas += snap.http[i] >= 400; lento += snap.ms[i] >= 2000; }
+    int estado = !snap.valida ? 2 : (falhas || cooldown > 0 || lento > 0) ? 1 : 0;
+    const char *verS = snap.versaoInstancia[0] ? snap.versaoInstancia : snap.versao;
+    if (verS[0]) snprintf(dynaSub, sizeof dynaSub, "%s · %s", i18n(estado == 2 ? "Indisponível" : estado == 1 ? "Atenção" : "Saudável"), verS);
+    else snprintf(dynaSub, sizeof dynaSub, "%s", i18n(estado == 2 ? "Indisponível" : estado == 1 ? "Atenção" : "Saudável"));
+    subTxt = dynaSub;
+  } else if (pagina == AVANCADO) {
+    snprintf(dynaSub, sizeof dynaSub, i18n("%d ajustes em 3 grupos"), 14);
+    subTxt = dynaSub;
+  } else if (pagina == TITULO_BUSCA) {
+    if (searchNeedsAuth) {
+      subTxt = i18n("HTTP 401 · autorização necessária");
+    } else if (buscaTermo[0]) {
+      AioTitleHit hits[16]; int nh = collectTitleHits(hits, 16);
+      if (nh == 1) snprintf(dynaSub, sizeof dynaSub, i18n("«%s» · 1 resultado"), buscaTermo);
+      else snprintf(dynaSub, sizeof dynaSub, i18n("«%s» · %d resultados"), buscaTermo, nh);
+      subTxt = dynaSub;
+    } else {
+      subTxt = i18n("Digite o nome do filme ou série");
+    }
+  } else if (pagina == REVISAR) {
+    subTxt = i18n("Aviso: altera a base compartilhada em todos os aparelhos");
+  } else {
+    subTxt = i18n("Conta, instâncias, sessão e desfazer");
+  }
+  if (subTxt && subTxt[0]) hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), subTxt, lx, 202.0f, lw, NV_C_GLASS_MUT, 1.0f, 0);
+  if (pagina != REVISAR) sidebar();
+  if (!hubPerguntaOpen && !lateral && subModo == SUB_NENHUM) {
+    if (pagina == CATALOGOS) {
+      const char *k[] = {"OK", "CH+ CH−", "Voltar"}, *l[] = {"Mostrar na Home", "Mudar ordem", "Visão geral"};
+      plrui_dicas(k, l, 3, secFX + 36.0f, 952.0f, 0, 1.0f);
+    } else if (pagina == LINKS) {
+      int qrAtivo = (foco == nLinksVisiveis()) ? linkInstQr : (linkSelecionado >= 0 && linkSelecionado == hubLinkRealIdx(foco));
+      const char *k[] = {"OK", "Voltar"}, *l[] = {qrAtivo ? "Fechar QR" : "Abrir no celular", "Conta e instância"};
+      plrui_dicas(k, l, 2, secFX + 36.0f, 952.0f, 0, 1.0f);
+    } else if (pagina == LEGENDAS) {
+      const char *k[] = {"OK", "Voltar"}, *l[] = {"Trocar papel", "Catálogos e formato"};
+      plrui_dicas(k, l, 2, secFX + 36.0f, 952.0f, 0, 1.0f);
+    } else if (pagina == FONTES && hubFontesFechada()) {
+      const char *k[] = {"OK", "Voltar"}, *l[] = {"Conectar pelo celular", "Visão geral"};
+      plrui_dicas(k, l, 2, secFX + 36.0f, 952.0f, 0, 1.0f);
+    } else if (pagina == FONTES) {
+      const char *k[] = {"OK", "▶", "Voltar"}, *l[] = {"Ligar ou desligar", "Detalhes", "Visão geral"};
+      plrui_dicas(k, l, 3, secFX + 36.0f, 952.0f, 0, 1.0f);
+    } else if (pagina == FILTROS && regraSelecionada < 0) {
+      const char *k[] = {"OK", "Voltar"}, *l[] = {foco == 0 ? "Trocar valor" : "Abrir grupo", "Visão geral"};
+      plrui_dicas(k, l, 2, secFX + 36.0f, 952.0f, 0, 1.0f);
+    } else if (pagina == SAUDE) {
+      const char *k[] = {"OK", "Voltar"}, *l[] = {"Atualizar", "Visão geral"};
+      plrui_dicas(k, l, 2, secFX + 36.0f, 952.0f, 0, 1.0f);
+    } else if (pagina == TITULO_BUSCA && searchNeedsAuth) {
+      const char *k[] = {"OK", "Voltar"}, *l[] = {"Conectar", "Diagnóstico"};
+      plrui_dicas(k, l, 2, secFX + 36.0f, 952.0f, 0, 1.0f);
+    } else if (pagina == TITULO_BUSCA) {
+      const char *k[] = {"OK", "Voltar"}, *l[] = {"Inspecionar", "Diagnóstico"};
+      plrui_dicas(k, l, 2, secFX + 36.0f, 952.0f, 0, 1.0f);
+    } else {
+      const char *k[] = {"OK", "Voltar"}, *l[] = {"Abrir", "Visão geral"};
+      plrui_dicas(k, l, 2, secFX + 36.0f, 952.0f, 0, 1.0f);
+    }
+  }
 }
 static void connectClick(int i,int unused) {
   (void)unused; connectFocus=i;
@@ -3602,14 +4587,14 @@ static void connectDraw(Uint32 agora) {
   GfxRect folha={330,150,1260,780};
   plrui_material(folha,34,1,1);
   gfx_cor(folha,34/780.f,1,1,1,.035f);
-  plrui_kicker("AIOStreams",382,196,243,242,239,.55f);
+  plrui_kicker("AIOStreams",382,196,GFX_TOK_BYTES(NV_C_GLASS_FG),.55f);
   texto(TXT_ILHA_TITULO,i18n("Conectar pelo celular"),382,226,1150,243);
   int synced=connectState==AIOPAIR_SYNCED;
   int showQr=connectUrl[0] && (connectState==AIOPAIR_WAITING || connectState==AIOPAIR_CHECKING || connectState==AIOPAIR_ERROR);
   if(showQr) qrDesenhar(connectUrl,382,326,400);
   else {
     gfx_cor((GfxRect){382,326,400,400},26/400.f,1,1,1,.06f);
-    gfx_icone((GfxRect){542,486,80,80},synced?"aj_check":"aj_smartphone",.953f,.949f,.937f,.9f);
+    gfx_icone((GfxRect){542,486,80,80},synced?"aj_check":"aj_smartphone",GFX_TOK_RGB(NV_C_GLASS_FG),.9f);
   }
   // Steps follow the real pairing states: scan, validate on the instance, deliver once.
   const char *titulos3[]={"Aponte a câmera para o código","Entre com UUID e senha","A TV sincroniza sozinha"};
@@ -3622,7 +4607,7 @@ static void connectDraw(Uint32 agora) {
       gfx_cor((GfxRect){840,y,44,44},.5f,aioOk[0],aioOk[1],aioOk[2],.22f);
       gfx_icone((GfxRect){851,y+11,22,22},"aj_check",aioOk[0],aioOk[1],aioOk[2],1);
     } else {
-      float c[3]={i==atual?ink:.953f,i==atual?ink:.949f,i==atual?ink:.937f};
+      float c[3]={i==atual?ink:GFX_TOK_R(NV_C_GLASS_FG),i==atual?ink:GFX_TOK_G(NV_C_GLASS_FG),i==atual?ink:GFX_TOK_B(NV_C_GLASS_FG)};
       if(i==atual) gfx_cor((GfxRect){840,y,44,44},.5f,ar,ag,ab,1);
       else gfx_cor((GfxRect){840,y,44,44},.5f,1,1,1,.1f);
       char n[4]; snprintf(n,sizeof n,"%d",i+1);
@@ -3662,63 +4647,354 @@ static void connectDraw(Uint32 agora) {
     x+=w*scale+16;
   }
 }
+
+static void hubToastDesenhar(Uint32 agora) {
+  if (!toastTexto[0]) return;
+  float alpha = 1.0f, dy = 0.0f;
+#ifdef NV_SHOT_HOOKS
+  if (hubShotId && hubShotCfg.toast && hubShotCfg.toast[0] && hubShotCfg.animOverride > 0.0f && hubShotCfg.animOverride < 1.0f) {
+    float p = anim_clamp(hubShotCfg.animOverride, 0.0f, 1.0f);
+    alpha = p;
+    dy = hubReduzido() ? 0.0f : (1.0f - p) * HUB_TOAST_RISE_DY;
+  } else if (hubShotId && hubShotCfg.toast && hubShotCfg.toast[0] && hubShotCfg.animOverride >= 1.0f) {
+    alpha = 1.0f; dy = 0.0f;
+  } else
+#endif
+  {
+    Uint32 elapsed = agora >= toastIniMs ? agora - toastIniMs : 0u;
+    if (elapsed >= toastDurMs + HUB_TOAST_EXIT_MS) { toastTexto[0] = 0; return; }
+    if (elapsed >= toastDurMs) {
+      float outDur = (float)(hubReduzido() ? NV_MOTION_FADE_REDUCED_MS : HUB_TOAST_EXIT_MS);
+      float p = anim_clamp((float)(elapsed - toastDurMs) / outDur, 0.0f, 1.0f);
+      alpha = 1.0f - p;
+      if (alpha <= 0.002f) { toastTexto[0] = 0; return; }
+    } else if (elapsed < (hubReduzido() ? NV_MOTION_FADE_REDUCED_MS : HUB_TOAST_ENTER_MS)) {
+      float inDur = (float)(hubReduzido() ? NV_MOTION_FADE_REDUCED_MS : HUB_TOAST_ENTER_MS);
+      float p = anim_clamp((float)elapsed / inDur, 0.0f, 1.0f);
+      alpha = anim_clamp(p, 0.0f, 1.0f);
+      dy = hubReduzido() ? 0.0f : (1.0f - hubExpoOut(p)) * HUB_TOAST_RISE_DY;
+    }
+  }
+  TxtEstilo est = hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
+  float tw = largura(est, toastTexto);
+  float w = anim_clamp(tw + 84.0f, 220.0f, 760.0f);
+  float y = HUB_TOAST_BASE_Y - HUB_TOAST_H + dy;
+  GfxRect pill = {HUB_TOAST_X, y, w, HUB_TOAST_H};
+  hubCor(pill, NV_R_PILL, hubVidro() ? NV_C_GLASS_SOLID : NV_C_SOLID_CHIP, alpha);
+  hubAnel(pill, NV_R_PILL, 1.0f, NV_C_STROKE_SOFT, 0.85f * alpha);
+  int isWarn = strstr(toastTexto, ".wgt") != NULL || strstr(toastTexto, "autor") != NULL;
+  const char *ic = isWarn ? "aj_lock" : "aj_check";
+  unsigned icTok = isWarn ? NV_C_AMBER : NV_C_STATUS_GREEN;
+  gfx_icone((GfxRect){pill.x + 18.0f, pill.y + 13.0f, 22.0f, 22.0f}, ic, hubR(icTok), hubG(icTok), hubB(icTok), alpha);
+  hubTxtBruta(est, toastTexto, pill.x + 50.0f, pill.y + 11.0f, w - 70.0f, NV_C_TEXT_PRIMARY, alpha, 0);
+}
+
+static void hubPerguntaDesenhar(void) {
+  float a = hubPerguntaAnim;
+  if (a <= 0.002f) return;
+  float ease = hubReduzido() ? a : hubExpoOut(a);
+  float veilAlpha = hubReduzido() ? a : anim_clamp(a * 1.4f, 0.0f, 1.0f);
+  int vid = hubVidro();
+  GLuint blurFonte = vid ? gfx_modal_blur_obter() : 0;
+  hubCor((GfxRect){0.0f, 0.0f, 1920.0f, 1080.0f}, 0.0f, vid ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO, veilAlpha);
+  if (vid) gfx_vidro_cobrir();
+
+  float dy = hubReduzido() ? 0.0f : (1.0f - ease) * 24.0f;
+  GfxRect sheet = {540.0f, 318.0f + dy, 840.0f, 396.0f};
+  if (vid) {
+    int camAnt = gfx_vidro_camada;
+    GLuint ant = blurFonte ? gfx_vidro_fonte_fixa(blurFonte) : 0;
+    gfx_vidro_camada = 1;
+    plrui_material(sheet, NV_R_ISLAND_MODAL, 1, ease);
+    if (blurFonte) gfx_vidro_fonte_fixa(ant);
+    gfx_vidro_camada = camAnt;
+    hubCor(sheet, NV_R_ISLAND_MODAL, NV_C_GLASS_MODAL, ease);
+    hubAnel(sheet, NV_R_ISLAND_MODAL, 1.0f, NV_C_STROKE_SOFT, 0.85f * ease);
+  } else {
+    plrui_material(sheet, NV_R_ISLAND_MODAL, 1, ease);
+    hubCor(sheet, NV_R_ISLAND_MODAL, NV_C_SOLID_INFO, ease);
+    hubAnel(sheet, NV_R_ISLAND_MODAL, 1.0f, NV_C_ISLAND_SOLID_STROKE, ease);
+  }
+
+  float pad = 48.0f;
+  hubCor((GfxRect){sheet.x + pad, sheet.y + 42.0f, 44.0f, 44.0f}, NV_R_COMPACT, hubKeyTok(), ease);
+  gfx_icone((GfxRect){sheet.x + pad + 11.0f, sheet.y + 53.0f, 22.0f, 22.0f}, "aj_puzzle", GFX_TOK_RGB(NV_C_GLASS_FG), 0.92f * ease);
+  hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), hubPerguntaOrigem, sheet.x + pad + 58.0f, sheet.y + 53.0f, 460.0f, NV_C_GLASS_MUT, ease, 0);
+
+  {
+    char hhmm[16], init[8];
+    hubClockAvatarGet(hhmm, sizeof hhmm, init, sizeof init);
+    float cpw = 152.0f, cph = 48.0f, cpx = sheet.x + sheet.w - pad - cpw, cpy = sheet.y + 40.0f;
+    hubCor((GfxRect){cpx, cpy, cpw, cph}, NV_R_PILL, hubChipTok(), ease);
+    hubAnel((GfxRect){cpx, cpy, cpw, cph}, NV_R_PILL, 1.0f, hubStrokeTok(), 0.70f * ease);
+    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_LABEL_WEIGHT), hhmm, cpx + 18.0f, cpy + 11.0f, 64.0f, NV_C_TEXT_PRIMARY, ease, 0);
+    hubCor((GfxRect){cpx + 94.0f, cpy + 12.0f, 1.0f, 24.0f}, 0.0f, NV_C_GLASS_DIVIDER, ease);
+    hubCor((GfxRect){cpx + 108.0f, cpy + 8.0f, 32.0f, 32.0f}, NV_R_PILL, NV_C_AVATAR_VIOLET, ease);
+    TxtEstilo ie = hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT);
+    hubTxtBruta(ie, init, cpx + 124.0f - largura(ie, init) * 0.5f, cpy + 14.0f, 28.0f, NV_C_TEXT_PRIMARY, ease, 0);
+  }
+
+  hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), hubPerguntaTitulo, sheet.x + pad, sheet.y + 114.0f, sheet.w - 2 * pad, NV_C_TEXT_PRIMARY, ease, 0);
+  {
+    float prevAlpha = gfx_opacidade_grupo;
+    gfx_opacidade_grupo = prevAlpha * 0.72f * ease;
+    blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), hubPerguntaSub, sheet.x + pad, sheet.y + 162.0f, sheet.w - 2 * pad, 28.0f, 4);
+    gfx_opacidade_grupo = prevAlpha;
+  }
+
+  // W1WJJ d7abee629c220861bb5311e9bde63db6: 72 px action slot, 12 px top gap, 60 px U2RMx pill buttons (12+60=72).
+  float slotY = sheet.y + sheet.h - pad - HUB_W1WJJ_ACT_SLOT_H;
+  float btnY = slotY + HUB_W1WJJ_ACT_TOP_GAP;
+  float bw = (sheet.w - 2 * pad - 12.0f) * 0.5f;
+  GfxRect rb0 = {sheet.x + pad, btnY, bw, HUB_W1WJJ_BTN_H};
+  GfxRect rb1 = {rb0.x + bw + 12.0f, btnY, bw, HUB_W1WJJ_BTN_H};
+  hubModalButton(rb0, hubPerguntaCta, hubPerguntaFocus == 0, ease);
+  hubModalButton(rb1, i18n("Agora não"), hubPerguntaFocus == 1, ease);
+
+  const char *k[] = {"◀ ▶", "OK", "Voltar"};
+  const char *l[] = {"Botões", hubPerguntaFocus == 0 ? "Confirmar" : "Agora não", "Cancelar"};
+  float dw = plrui_dicas(k, l, 3, -1.0f, 0.0f, 0, 1.0f);
+  plrui_dicas(k, l, 3, dw > 0.0f ? (960.0f - dw * 0.5f) : (sheet.x + 190.0f), sheet.y + sheet.h + 28.0f, 0, ease);
+}
+
+static void hubTopChrome(Uint32 agora, int busy, float entry) {
+  float x = 212.0f, y = 54.0f;
+  TxtEstilo est = hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
+  TxtEstilo leafEst = hubPapel(NV_TXT_BODY_L_STRONG_SIZE, NV_TXT_BODY_L_STRONG_WEIGHT);
+  if (pagina == PAINEL) {
+    x += hubTxtBruta(est, i18n("Gerenciar add-ons"), x, y, 300.0f, NV_C_GLASS_FG_3, entry, 0) + 12.0f;
+    gfx_icone((GfxRect){x, y + 6.0f, 14.0f, 14.0f}, "aj_chevron-right", 1, 1, 1, 0.45f * entry);
+    x += 24.0f;
+    x += hubTxtBruta(est, i18n("Hub AIOStreams"), x, y, 300.0f, NV_C_GLASS_FG_3, entry, 0) + 12.0f;
+    gfx_icone((GfxRect){x, y + 6.0f, 14.0f, 14.0f}, "aj_chevron-right", 1, 1, 1, 0.45f * entry);
+    x += 24.0f;
+    hubTxtBruta(leafEst, i18n("Visão geral"), x, y - 1.0f, 400.0f, NV_C_TEXT_PRIMARY, entry, 0);
+  } else if (pagina < PAINEL) {
+    x += hubTxtBruta(est, i18n("Gerenciar add-ons"), x, y, 300.0f, NV_C_GLASS_FG_3, entry, 0) + 12.0f;
+    gfx_icone((GfxRect){x, y + 6.0f, 14.0f, 14.0f}, "aj_chevron-right", 1, 1, 1, 0.45f * entry);
+    x += 24.0f;
+    x += hubTxtBruta(est, i18n("Conectar ou importar"), x, y, 320.0f, NV_C_GLASS_FG_3, entry, 0) + 12.0f;
+    gfx_icone((GfxRect){x, y + 6.0f, 14.0f, 14.0f}, "aj_chevron-right", 1, 1, 1, 0.45f * entry);
+    x += 24.0f;
+    hubTxtBruta(leafEst, "AIOStreams", x, y - 1.0f, 300.0f, NV_C_TEXT_PRIMARY, entry, 0);
+  } else {
+    const char *parent = pagina == LINKS ? i18n("Conta e instância")
+      : pagina == LEGENDAS ? i18n("Catálogos e formato")
+      : (pagina == TITULO || pagina == TITULO_BUSCA) ? i18n("Diagnóstico")
+      : pagina == REVISAR ? i18n("Conta e instância") : NULL;
+    x += hubTxtBruta(est, i18n("Hub AIOStreams"), x, y, 300.0f, NV_C_GLASS_FG_3, entry, 0) + 12.0f;
+    gfx_icone((GfxRect){x, y + 6.0f, 14.0f, 14.0f}, "aj_chevron-right", 1, 1, 1, 0.45f * entry);
+    x += 24.0f;
+    if (parent) {
+      x += hubTxtBruta(est, parent, x, y, 320.0f, NV_C_GLASS_FG_3, entry, 0) + 12.0f;
+      gfx_icone((GfxRect){x, y + 6.0f, 14.0f, 14.0f}, "aj_chevron-right", 1, 1, 1, 0.45f * entry);
+      x += 24.0f;
+    }
+    const char *leafTitle = (pagina == TITULO_BUSCA) ? titulos[TITULO] : titulos[pagina];
+    hubTxtBruta(leafEst, i18n(leafTitle), x, y - 1.0f, 480.0f, NV_C_TEXT_PRIMARY, entry, 0);
+  }
+
+  if (pendente || busy) {
+    plrui_anel(1540.0f, 64.0f, 24.0f, 1, agora, entry);
+    hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Conferindo…"), 1564.0f, 54.0f, 128.0f, NV_C_GLASS_MUT, entry, 0);
+  }
+
+  GfxRect pill = {1700.0f, 32.0f, 172.0f, 64.0f};
+  if (hubVidro()) plrui_material(pill, 32.0f, 0, entry);
+  else {
+    hubCor(pill, 32.0f, NV_C_SOLID_CHIP, entry);
+    hubAnel(pill, 32.0f, 1.0f, NV_C_ISLAND_SOLID_STROKE, entry);
+  }
+  char hhmm[16], init[8];
+  hubClockAvatarGet(hhmm, sizeof hhmm, init, sizeof init);
+  hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), hhmm, 1726.0f, 49.0f, 70.0f, NV_C_TEXT_PRIMARY, entry, 0);
+  hubCor((GfxRect){1801.0f, 46.0f, 1.0f, 36.0f}, 0.0f, NV_C_GLASS_DIVIDER, entry);
+  hubCor((GfxRect){1813.0f, 45.0f, 38.0f, 38.0f}, NV_R_PILL, NV_C_AVATAR_VIOLET, entry);
+  TxtEstilo ie = hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT);
+  hubTxtBruta(ie, init, 1832.0f - largura(ie, init) * 0.5f, 54.0f, 30.0f, NV_C_TEXT_PRIMARY, entry, 0);
+}
+
 static void desenhar(Uint32 agora);
 void aioui_desenhar(Uint32 agora) {
-  navigationCount=0;
-  int semAro=gfx_vidro_sem_aro; gfx_vidro_sem_aro=1;
+  navigationCount = 0;
+  int semAro = gfx_vidro_sem_aro; gfx_vidro_sem_aro=1;
   desenhar(agora);
-  gfx_vidro_sem_aro=semAro;
+  gfx_vidro_sem_aro = semAro;
 }
 static void desenhar(Uint32 agora) {
-  if(!aberto) return;
-  float alpha=gfx_opacidade_grupo;
-  float entry=anim_suave(abertura);
-  gfx_opacidade_grupo=alpha*entry;
-  gfx_cor((GfxRect){0,0,1920,1080},0,.035f,.065f,.077f,1);
-  GLuint fundo=tex_obter_hero(arteFundo);
-  if(fundo) gfx_textura((GfxRect){0,0,1920,1080},fundo);
-  texto(TXT_ILHA_SUB,i18n("Ajustes / Addons / AIOStreams"),150,65,1400,196);
-  time_t now=time(NULL); struct tm clock; localtime_r(&now,&clock); char hhmm[16]; strftime(hhmm,sizeof hhmm,"%H:%M",&clock);
-  painel(1710,46,138,56); texto(TXT_ILHA_NOME,hhmm,1734,61,100,235);
-  pthread_mutex_lock(&trava); int busy=ocupado; pthread_mutex_unlock(&trava);
-  if(pendente || busy) {
-    plrui_anel(1564,74,28,1,agora,1);
-    texto(TXT_ILHA_SUB,i18n("Conferindo…"),1590,65,120,180);
+  if (!aberto) return;
+  if (pagina != IMPORTAR && mensagem[0] && strcmp(mensagem, toastUltimoMsg)) {
+    hubToastMostrar(mensagem, 0, agora ? agora : SDL_GetTicks());
+  } else if (!mensagem[0] || pagina == IMPORTAR) {
+    toastUltimoMsg[0] = 0;
   }
-  painel(72,46,56,56);
-  gfx_icone((GfxRect){87,62,24,24},"pl_chevron-left",.85f,.88f,.9f,1);
-  ponteiro_alvo(72,46,56,56,NULL,voltarClick,0,0);
-  gfx_opacidade_grupo=alpha*entry*anim_suave(corpo);
-  deslocamento=(1-entry)*NV_ENTRA_DY;
-  if(deslocamento) gfx_transformar(0,0,1,0,deslocamento);
-  int destino=pagina, regra=regraSelecionada, evidencia=evidenciaSelecionada;
-  pagina=paginaAnterior<0?pagina:paginaAnterior;
-  regraSelecionada=regraVisivel; evidenciaSelecionada=evidenciaVisivel;
-  if(pagina<PAINEL) setup(); else workspace();
-  pagina=destino; regraSelecionada=regra; evidenciaSelecionada=evidencia;
-  if(deslocamento) gfx_sem_transformar();
-  deslocamento=0;
-  gfx_opacidade_grupo=alpha*entry;
+  float alpha = gfx_opacidade_grupo;
+  float entry = anim_suave(abertura);
+  hubShellAlpha = alpha * entry;
+  hubDestinoPagina = pagina;
+  gfx_opacidade_grupo = alpha * entry;
+  hubCor((GfxRect){0, 0, 1920, 1080}, 0, hubVidro() ? NV_C_GLASS_BG : NV_C_BG_NEUTRAL, 1.0f);
+  if (hubVidro()) {
+    GLuint fundo = tex_obter_hero(arteFundo);
+    if (fundo) gfx_textura((GfxRect){0, 0, 1920, 1080}, fundo);
+    else {
+      gfx_luz_canto((GfxRect){0, 0, 1920, 1080}, 0, 1680.0f, -120.0f, 1200.0f, hubR(NV_C_ACCENT), hubG(NV_C_ACCENT), hubB(NV_C_ACCENT), 0.14f);
+      gfx_luz_canto((GfxRect){0, 0, 1920, 1080}, 0, 220.0f, 1100.0f, 1100.0f, hubR(NV_C_AVATAR_VIOLET), hubG(NV_C_AVATAR_VIOLET), hubB(NV_C_AVATAR_VIOLET), 0.12f);
+    }
+  }
+  pthread_mutex_lock(&trava); int busy = ocupado; pthread_mutex_unlock(&trava);
+  hubTopChrome(agora, busy, entry);
 
-  if(mensagem[0]) texto(TXT_ILHA_SUB,mensagem,453,934,1340,215);
-  gfx_opacidade_grupo=alpha;
-  if(connectOpen) { navigationCount=0; connectDraw(agora); }
-  if(teclado_aberto()) teclado_desenhar(agora);
+  gfx_opacidade_grupo = alpha * entry * anim_suave(corpo);
+  deslocamento = (1.0f - entry) * NV_ENTRA_DY;
+  if (deslocamento) gfx_transformar(0, 0, 1, 0, deslocamento);
+  int destino = pagina, regra = regraSelecionada, evidencia = evidenciaSelecionada;
+  pagina = paginaAnterior < 0 ? pagina : paginaAnterior;
+  regraSelecionada = regraVisivel; evidenciaSelecionada = evidenciaVisivel;
+  if (pagina < PAINEL) setup(); else workspace();
+  pagina = destino; regraSelecionada = regra; evidenciaSelecionada = evidencia;
+  if (deslocamento) gfx_sem_transformar();
+  deslocamento = 0;
+
+  hubDestinoPagina = -1;
+  gfx_opacidade_grupo = alpha * entry;
+  hubToastDesenhar(agora ? agora : SDL_GetTicks());
+  hubPerguntaDesenhar();
+  gfx_opacidade_grupo = alpha;
+  if (connectOpen) { navigationCount = 0; connectDraw(agora); }
+  if (teclado_aberto()) teclado_desenhar(agora);
 }
 #ifdef NV_SHOT_HOOKS
 void aioui_shot_connect(int state) {
-  connectOpen=connectShot=1; connectState=state; connectFocus=0;
-  snprintf(connectUrl,sizeof connectUrl,"https://pair.example.invalid/aio/#2222222222224222a222222222222222");
+  connectOpen = connectShot = 1; connectState = state; connectFocus = 0;
+  snprintf(connectUrl, sizeof connectUrl, "https://pair.example.invalid/aio/#2222222222224222a222222222222222");
 }
-void aioui_shot(int p,const AioSnapshot *s) {
-  abertura=0; saindo=0; paginaAnterior=-1; historyCount=0; navigationCount=0;
-  sidebarOpen=0; dashboardReturn=connectOpen=connectShot=0;
-  perfil=perfis_ativo(); snprintf(usuario,sizeof usuario,"%s",sessao_usuario());
-  indice=-1; pendente=0;
-  memset(dashboardLinha,0,sizeof dashboardLinha); memset(dashboardScroll,0,sizeof dashboardScroll); memset(dashboardVel,0,sizeof dashboardVel);
-  ultimaAtualizacao=time(NULL);
-  aberto=1; pagina=p; snap=*s; foco=p==TITULO?2:0; lateral=0; regraSelecionada=linkSelecionado=-1; evidenciaSelecionada=0;
+void aioui_shot(int p, const AioSnapshot *s) {
+  hubShotId = 0; memset(&hubShotCfg, 0, sizeof hubShotCfg);
+  clearAuthorization();
+  hubResetTransientState();
+  abertura = 0; saindo = 0; paginaAnterior = -1; historyCount = 0; navigationCount = 0;
+  sidebarOpen = 0; dashboardReturn = connectOpen = connectShot = 0;
+  perfil = perfis_ativo(); snprintf(usuario, sizeof usuario, "%s", sessao_usuario());
+  indice = -1; pendente = 0;
+  memset(dashboardLinha, 0, sizeof dashboardLinha); memset(dashboardScroll, 0, sizeof dashboardScroll); memset(dashboardVel, 0, sizeof dashboardVel);
+  ultimaAtualizacao = time(NULL);
+  aberto = 1; pagina = p; snap = *s; foco = p == TITULO ? 2 : 0; lateral = 0; regraSelecionada = linkSelecionado = -1; linkInstQr = 0; evidenciaSelecionada = 0;
   editRefreshCache();
-  snprintf(host,sizeof host,"%s",hosts[0]); snprintf(apiBase,sizeof apiBase,"%s",hosts[0]); qrAtual();
+  snprintf(host, sizeof host, "%s", hosts[0]); snprintf(apiBase, sizeof apiBase, "%s", hosts[0]); qrAtual();
+}
+void aioui_shot_hub1(int specId, const AioHub1ShotCfg *cfg) {
+  static const AioSnapshot emptySnap = {0};
+  AioHub1ShotCfg local = {0};
+  if (cfg) local = *cfg;
+  const AioSnapshot *s = local.snap ? local.snap : &emptySnap;
+  aioui_shot(PAINEL, s);
+  hubShotId = specId;
+  hubShotCfg = local;
+  if (local.userDataJson && local.userDataJson[0]) {
+    size_t ulen = strlen(local.userDataJson);
+    editState.r0Json = malloc(ulen + 1);
+    if (editState.r0Json) {
+      memcpy(editState.r0Json, local.userDataJson, ulen + 1);
+      editState.r0Len = ulen;
+      editRefreshCache();
+    }
+  }
+  abertura = 1.0f; corpo = 1.0f; corpoIn = 1.0f; entradaTempo = 10.0f;
+  mensagem[0] = 0; toastTexto[0] = toastUltimoMsg[0] = 0;
+  lateral = local.lateral;
+  maisHosts = local.wizardPage ? 1 : 0;
+  if (local.hostOverride && local.hostOverride[0]) {
+    snprintf(host, sizeof host, "https://%s", local.hostOverride);
+    snprintf(apiBase, sizeof apiBase, "%s", host);
+  }
+  rateCooldownClear(NULL);
+  histCount = 0;
+  switch (specId) {
+    case AIO_HUB1_SHOT_HV01: case AIO_HUB1_SHOT_HV04:
+      pagina = PAINEL; foco = local.foco; break;
+    case AIO_HUB1_SHOT_HV02:
+      pagina = PAINEL; foco = local.foco ? local.foco : 9; break;
+    case AIO_HUB1_SHOT_HV03:
+      pagina = PAINEL; foco = local.foco ? local.foco : 10;
+      rateCooldownSet(apiBase[0] ? apiBase : host, 0, 42, SDL_GetTicks());
+      break;
+    case AIO_HUB1_SHOT_HX01: case AIO_HUB1_SHOT_HX02:
+      pagina = FONTES; foco = local.foco; break;
+    case AIO_HUB1_SHOT_HX03:
+      pagina = FILTROS; regraSelecionada = -1; foco = local.foco; break;
+    case AIO_HUB1_SHOT_HX04:
+      pagina = CATALOGOS;
+      foco = local.foco ? local.foco : 2;
+      editState.cachedCleanResults = 1;
+      break;
+    case AIO_HUB1_SHOT_HX05:
+      pagina = SAUDE; foco = local.foco;
+      histCount = 2;
+      memset(histCache, 0, sizeof histCache);
+      histCache[0] = (AddonAioRequest){ .http = 200, .clientMs = 312, .statistics = 24, .errors = 0, .playable = 18 };
+      histCache[1] = (AddonAioRequest){ .http = 200, .clientMs = 184, .statistics = 24, .errors = 0, .playable = 18 };
+      break;
+    case AIO_HUB1_SHOT_HX06:
+    case AIO_HUB1_SHOT_MV08_MID:
+    case AIO_HUB1_SHOT_MV08_IN:
+      pagina = AVANCADO; foco = local.foco; break;
+    case AIO_HUB1_SHOT_HX07:
+      pagina = LINKS; foco = local.foco ? local.foco : nLinksVisiveis();
+      if (local.qrOpen) linkInstQr = 1;
+      break;
+    case AIO_HUB1_SHOT_HX08:
+      pagina = LEGENDAS; foco = local.foco; break;
+    case AIO_HUB1_SHOT_HI01:
+      pagina = TITULO; foco = local.foco ? local.foco : 4; break;
+    case AIO_HUB1_SHOT_HI02: case AIO_HUB1_SHOT_HI03:
+      pagina = TITULO_BUSCA; foco = local.foco;
+      snprintf(buscaTermo, sizeof buscaTermo, "%s", "mobland");
+      searchNeedsAuth = (specId == AIO_HUB1_SHOT_HI03);
+      break;
+    case AIO_HUB1_SHOT_HW01:
+      pagina = SEM; foco = local.foco; break;
+    case AIO_HUB1_SHOT_HW02:
+      pagina = INSTANCIA; hostIdx = 0; foco = local.foco ? local.foco : 1; break;
+    case AIO_HUB1_SHOT_HW03:
+      pagina = SERVICOS; foco = local.foco ? local.foco : 4; break;
+    case AIO_HUB1_SHOT_HW04:
+      pagina = PRONTO; foco = local.foco; break;
+    case AIO_HUB1_SHOT_HW05:
+      pagina = IMPORTAR; foco = local.foco ? local.foco : 2;
+      snprintf(mensagem, sizeof mensagem, "%s", i18n("Link inválido. Copie o manifesto em Salvar e instalar no AIOStreams."));
+      break;
+    case AIO_HUB1_SHOT_W1WJJ_REST:
+    case AIO_HUB1_SHOT_W1WJJ_GHOST_FOCUS:
+      pagina = FONTES; foco = local.foco;
+      hubPerguntaAbrir("Debrid · cache primeiro · v3.2", i18n("Aplicar «Debrid · cache primeiro»?"),
+                       i18n("Substitui a ordenação atual do rascunho. Nada é enviado para a instância até você revisar."),
+                       i18n("Aplicar ao rascunho"), 1);
+      hubPerguntaFocus = (specId == AIO_HUB1_SHOT_W1WJJ_GHOST_FOCUS) ? 1 : 0;
+      hubPerguntaAnim = 1.0f;
+      break;
+    case AIO_HUB1_SHOT_MV01_MID:
+      pagina = FONTES; foco = 1;
+      memset(focoAnim, 0, sizeof focoAnim); memset(focoProg, 0, sizeof focoProg);
+      focoAnim[0][0] = 0.50f; focoAnim[0][1] = 0.50f;
+      break;
+    case AIO_HUB1_SHOT_MV02_OUT: case AIO_HUB1_SHOT_MV02_IN: break;
+    default: break;
+  }
+  if (specId == AIO_HUB1_SHOT_MV02_OUT) {
+    paginaAnterior = FONTES; pagina = FILTROS; corpo = 0.45f; corpoIn = 0.0f; foco = 0; lateral = 0;
+  } else if (specId == AIO_HUB1_SHOT_MV02_IN) {
+    paginaAnterior = FILTROS; pagina = FILTROS; corpoIn = 0.50f; corpo = hubExpoOut(0.50f); entradaTempo = 0.110f; foco = 0; lateral = 0;
+  } else if (specId != AIO_HUB1_SHOT_MV01_MID) {
+    paginaAnterior = pagina;
+    scrollFoco = (float)(lateral ? 0 : foco);
+    scrollVel = 0.0f;
+    focoAnim[lateral != 0][foco] = 1.0f;
+    focoProg[lateral != 0][foco] = 1.0f;
+  }
+  if (local.toast && local.toast[0]) {
+    hubToastMostrar(local.toast, 0, SDL_GetTicks());
+    snprintf(toastUltimoMsg, sizeof toastUltimoMsg, "%s", local.toast);
+  }
 }
 #endif

@@ -50,6 +50,7 @@ struct DtsPlayback {
   size_t picture_last_size;
 #endif
   int truehd, dts_off;       /* audio route snapshot (dts_audio_codec.h) */
+  int (*receiver_probe)(void);
   int no_startup_dts;        /* reject DTS when native DTS won on startup */
   int allow_p7, dv, starved; /* Dolby Vision path: passthrough audio, starvation fallback. */
   pthread_t thread;
@@ -426,6 +427,11 @@ static int prepareMode(DtsPlayback *p, int stream, int core, double target,int r
 #ifdef NV_DTS_PICTURE_DIAG
   p->picture_epoch++;p->picture_samples=0;p->picture_last_pts=INT64_MIN;p->picture_last_size=0;
 #endif
+  if (dts_engine_receiver_core(p->engine, p->receiver_probe, core, target) < 0) {
+    fail(p, dts_engine_error(p->engine)); return 0;
+  }
+  if (stopped(p)) return 0;
+  info = dts_engine_info(p->engine);
   p->pipeline = dts_pipeline_create(NV_APP_ID, p->window,
                                     p->major, nativeEvent, p);
   if (!p->pipeline) { fail(p, "DTS native pipeline unavailable"); return 0; }
@@ -1215,6 +1221,8 @@ done:
 }
 
 static int dvNext, p7Next, p7MappingNext, truehdNext, fixedNext, dtsOffNext, noStartupDtsNext, mp4Next, seamlessNext;
+static int (*receiverProbeNext)(void);
+void dts_playback_next_receiver_core(int (*probe)(void)) { receiverProbeNext = probe; }
 void dts_playback_next_mp4_test(int enabled) { mp4Next=!!enabled; }
 void dts_playback_next_audio_route(int truehd, int fixed, int dts_off) {
   int base = dts_off & ~NV_DTS_ROUTE_NO_STARTUP;
@@ -1314,6 +1322,7 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
                                const DtsTrack *selected, int ordinal, int count, int ordinal_confirmed,
                                int subtype_exact) {
   DtsPlayback *p;
+  int (*probe)(void) = receiverProbeNext; receiverProbeNext = NULL;
   if (!url || !*url || strlen(url) >= NV_MEDIA_URL_MAX || (headers && strlen(headers) >= 2048) ||
       (window && strlen(window) >= 64) || !isfinite(position) || position >= 9e9 || !dts_engine_available()) return NULL;
   p = calloc(1, sizeof *p);
@@ -1331,6 +1340,7 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   pthread_cond_init(&p->wake, NULL);
   p->engine = dts_engine_create();
   if (!p->engine) { dts_playback_close(p); return NULL; }
+  p->receiver_probe = probe;
   p->dv = dvNext; dvNext = 0;
   dts_engine_dv(p->engine, p->dv);
   p->seamless = seamlessNext; seamlessNext = 0;

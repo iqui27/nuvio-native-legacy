@@ -79,6 +79,10 @@ int main(void) {
   assert(nv_dts_core_burst(f, 2040, out) == 2048);
   make_frame(f, sizeof f, 0, 16, 2041);
   assert(!nv_dts_core_burst(f, 2041, out));
+  /* The common full-rate 1.536 Mb/s core is exactly 2048 bytes: valid DTS,
+   * but impossible in DTS-I once the preamble is accounted for. */
+  make_frame(f, sizeof f, 0, 16, 2048);
+  assert(!nv_dts_core_burst(f, 2048, out));
 
   /* A little-endian odd core without its physical pad byte is rejected rather
    * than mispacked; with the pad present it copies through in wire order. */
