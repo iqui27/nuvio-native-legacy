@@ -925,7 +925,7 @@ int main(int argc, char **argv) {
   const char *dados = getenv("NUVIO_DADOS");
   assert(dados);
   dados_iniciar("deploy/app/art");
-  assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 1\nanimacoes 0\n"));
+  assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 0\nanimacoes 0\n"));
   ajustes_dir(dados);
   QUADRO = fluxo00_shot_iniciar("Fluxo 04 Overlay");
   gfx_icones_dir("deploy/app/art");
@@ -953,6 +953,7 @@ int main(int argc, char **argv) {
   fluxo04_testar_lote5_blocos();
   fluxo04_testar_fileira_e_mix();
   fluxo04_testar_motion_e_explorar(dados);
+  fluxo04_testar_revisao_p1(dados);
   limparFixturesContrato();
 #ifdef NV_SHOT_HOOKS
   senseui_shot_limpar_frase();
@@ -960,10 +961,11 @@ int main(int argc, char **argv) {
 #endif
   printf("[contrato] fluxo04_dock_contract ok\n");
 
-  // O contrato termina com vidroLocal 0; as capturas seguem o material dos
-  // refs — e o re-seed de perfis repoe o que os testes do sofa zeraram.
-  assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 1\nanimacoes 0\n"));
+  // O contrato e os refs usam vidroLocal 0 (Vidro ligado, ajustes_vidro() == 1);
+  // o modo Solido (vidroLocal 1, ajustes_vidro() == 0) tem prova dedicada ao fim.
+  assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 0\nanimacoes 0\n"));
   ajustes_dir(dados);
+  assert(ajustes_vidro());
   seedPerfisSofa();
   seedGostos();
   seedTvMedicoes();
@@ -1271,7 +1273,7 @@ int main(int argc, char **argv) {
   {
     // Conflito: os ajustes mudaram depois da aplicacao — o caminho de
     // producao rejeita a reversao e a caixa de status aparece.
-    dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 1\nanimacoes 0\nfonteHdrLocal 0\n");
+    dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 0\nanimacoes 0\nfonteHdrLocal 0\n");
     ajustes_dir(dados);
     senseacao_tv_desfazer_tudo();
     bombearOverlay(8);
@@ -1285,7 +1287,7 @@ int main(int argc, char **argv) {
     // Falha de persistencia pelo caminho de producao: o pacote e aplicado
     // de novo e a escrita do undo falha na etapa 1 — o undo fica ativo com
     // o aviso "Failed to save." e a moldura volta ao estado aplicado.
-    dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 1\nanimacoes 0\n");
+    dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 0\nanimacoes 0\n");
     ajustes_dir(dados);
     senseacao_tv_descartar();
     abrirTv();
@@ -1308,7 +1310,7 @@ int main(int argc, char **argv) {
     // ciclo aplicar/desfazer sai completo, como na prancha.
     senseacao_tv_desfazer_tudo();
     bombearOverlay(6);
-    dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 1\nanimacoes 0\n");
+    dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 0\nanimacoes 0\n");
     ajustes_dir(dados);
     senseacao_tv_descartar();
     abrirTv();
@@ -1478,6 +1480,9 @@ int main(int argc, char **argv) {
       assert(strcmp(focoResp.blocos[0].fatos[1][0], "TV connection") == 0);
       assert(senseui_shot_foco_idx() != 1);
     }
+    assert(senseui_shot_diag_no_tok(0) == NV_C_GREEN);
+    assert(senseui_shot_diag_no_tok(1) == NV_C_GREEN);
+    assert(senseui_shot_diag_no_tok(2) == NV_C_AMBER);
     bombearOverlay(4);
     fotoOverlay("O7-05", "padeP");
   }
@@ -1493,6 +1498,8 @@ int main(int argc, char **argv) {
                  "Source response", "No request this session",
                  "Playback", "No session",
                  0, NULL, NULL);
+    assert(senseui_shot_diag_no_tok(1) == NV_C_GLASS_MUT);
+    assert(senseui_shot_diag_no_tok(2) == NV_C_GLASS_MUT);
     senseui_shot_definir_foco(SHOT_TARG_ACAO_SEC, 100);
     bombearOverlay(4);
     fotoOverlay("O7-06", "wQKcx");
@@ -1507,7 +1514,7 @@ int main(int argc, char **argv) {
     int leakNormal = -1, leakRed = -1, overNormal = -1, overRed = -1;
     char png[1024], motionPath[1024];
 
-    assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 1\nanimacoes 0\n"));
+    assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 0\nanimacoes 0\n"));
     ajustes_dir(dados);
     abrirLimpo();
     senseacao_shot_definir_estado(SENSE_EST_LIVRE, NULL);
@@ -1526,6 +1533,7 @@ int main(int argc, char **argv) {
     // faixa 226-320 cobre o vao entre o fim da capsula e o fim do pontilhado)
     // + os centros fora da faixa util contados pelo proprio desenho.
     overNormal = senseui_shot_dot_overflow();
+    assert(senseui_shot_dot_draw_calls() >= 1 && senseui_shot_dot_draw_calls() <= 24);
     leakNormal = medirVazamentoPontilhado(226, 320);
     fluxo00_shot_png(QUADRO, png);
     washNormal = senseui_shot_wash_passes();
@@ -1534,7 +1542,7 @@ int main(int argc, char **argv) {
     assert(leakNormal == 0);
     senseui_shot_set_ouvindo(0);
 
-    assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 1\nanimacoes 1\n"));
+    assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 0\nanimacoes 1\n"));
     ajustes_dir(dados);
     senseui_shot_set_ouvindo(1);
     for (int i = 0; i < 30; i++) {
@@ -1555,7 +1563,7 @@ int main(int argc, char **argv) {
     senseui_shot_set_ouvindo(0);
 
     // Restaura o modo normal para fechar limpo.
-    assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 1\nanimacoes 0\n"));
+    assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 0\nanimacoes 0\n"));
     ajustes_dir(dados);
 
     snprintf(motionPath, sizeof motionPath, "%s/../motion.log", APPDIR);
@@ -1577,7 +1585,82 @@ int main(int argc, char **argv) {
     }
   }
 
-  senseui_fechar();
+  // Provas extras pos-revisao: modo Solido (P2-01) e Explorar F-04/F-05 (P1-04/P2-02/P2-10)
+  {
+    assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 1\nanimacoes 0\n"));
+    ajustes_dir(dados);
+    assert(!ajustes_vidro());
+    {
+      static const int IDX[5] = { 4, 11, 12, 13, 18 };
+      fabricarTitulos5("5 titles under 2 h you haven't seen",
+                       "5 titles under 2 h you haven't seen", IDX, NULL,
+                       "Only comedies", "Even shorter");
+      senseui_shot_definir_foco(SHOT_TARG_TITULO, -1);
+      bombearOverlay(4);
+      senseui_shot_definir_frase("something short for tonight");
+      fotoOverlay("solid-o1-03", "RTtYK");
+    }
+    senseui_fechar();
+    for (int i = 0; i < 40; i++) { RELOGIO += 20; senseui_atualizar(0.02f, RELOGIO); }
+    assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 0\nanimacoes 0\n"));
+    ajustes_dir(dados);
+    assert(ajustes_vidro());
+
+    explorar_iniciar();
+    explorar_abrir_sense(EX_SENSE_ACHAR, 1);
+    explorar_shot_focar_dock(3);
+    for (int i = 0; i < 40; i++) {
+      int pend = 0;
+      RELOGIO += 20;
+      explorar_atualizar(0.02f, RELOGIO);
+      fluxo00_shot_quadro(QUADRO, RELOGIO);
+      desenharCenaBase();
+      explorar_desenhar(RELOGIO);
+      tex_novo_quadro();
+      tex_bombear(8);
+      SDL_Delay(8);
+      tex_estatisticas(NULL, &pend, NULL, NULL, NULL);
+      if (!pend && i >= 10) break;
+    }
+    {
+      char epng[1024];
+      snprintf(epng, sizeof epng, "%s/explorar-f04-zmqSv.png", APPDIR);
+      fluxo00_shot_quadro(QUADRO, RELOGIO);
+      desenharCenaBase();
+      explorar_desenhar(RELOGIO);
+      fluxo00_shot_png(QUADRO, epng);
+      printf("[shot] %s\n", epng);
+    }
+
+    explorar_abrir_sense(EX_SENSE_MIXES, 0);
+    explorar_shot_focar_dock(5);
+    for (int i = 0; i < 40; i++) {
+      int pend = 0;
+      RELOGIO += 20;
+      explorar_atualizar(0.02f, RELOGIO);
+      fluxo00_shot_quadro(QUADRO, RELOGIO);
+      desenharCenaBase();
+      explorar_desenhar(RELOGIO);
+      tex_novo_quadro();
+      tex_bombear(8);
+      SDL_Delay(8);
+      tex_estatisticas(NULL, &pend, NULL, NULL, NULL);
+      if (!pend && i >= 10) break;
+    }
+    {
+      char epng[1024];
+      snprintf(epng, sizeof epng, "%s/explorar-f05-dTDdm.png", APPDIR);
+      fluxo00_shot_quadro(QUADRO, RELOGIO);
+      desenharCenaBase();
+      explorar_desenhar(RELOGIO);
+      fluxo00_shot_png(QUADRO, epng);
+      printf("[shot] %s\n", epng);
+    }
+    explorar_encerrar();
+  }
+
+  senseui_encerrar();
+  assert(senseui_shot_mini_alocado() == 0);
   fluxo00_shot_fechar(QUADRO);
   printf("[overlay] fim do roteiro — 42 specs + motion\n");
   return 0;

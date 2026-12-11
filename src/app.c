@@ -12247,6 +12247,7 @@ void app_encerrar(void) {
   farolcompor_encerrar();
   farolescolha_rede_encerrar();
   senseacao_encerrar();
+  senseui_encerrar();
   preparoInvalidar();
   proximopreparo_encerrar();
   if (fioFonteVivo) {

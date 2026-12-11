@@ -2252,7 +2252,7 @@ static int classificarPedidoLocal(const char *limpa, const char *norm, SensePedi
 
 static void preencherPaginaMix(const SenseMixResultado *mr, int fixado,
                                const char *statusMsg, int pag,
-                               SenseResposta *out) {
+                               int reshuffled, SenseResposta *out) {
   const char *titMix;
   SenseBloco *bm;
   int ini, fim, i;
@@ -2279,7 +2279,7 @@ static void preencherPaginaMix(const SenseMixResultado *mr, int fixado,
     snprintf(cntBuf, sizeof cntBuf, txtLoc("%d títulos"), mr->n);
     // Z01Irc: depois do Sortear outro a manchete distingue a NOVA selecao
     // da mistura original — sem o selo, O6-01 e O6-02 ficam indistinguiveis.
-    if (mixReshuffled)
+    if (reshuffled)
       snprintf(bm->cabecalho, sizeof bm->cabecalho, "%s%s · %s",
                titMix, txtLoc(" · sorteado de novo"), cntBuf);
     else
@@ -2381,10 +2381,12 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
       SenseMixResultado tmpMix;
       SenseMixTipo mTipo = (pedLoc.arg >= 0 && pedLoc.arg < SENSE_MIX_N)
                          ? (SenseMixTipo)pedLoc.arg : SENSE_MIX_COMEDIA;
-      unsigned seed = mixProximaSemente();
-      mixReshuffled = 0;
+      unsigned seed;
+      pthread_mutex_lock(&trava);
+      seed = mixProximaSemente();
+      pthread_mutex_unlock(&trava);
       executarSorteioMix(mTipo, seed, &tmpMix);
-      preencherPaginaMix(&tmpMix, 0, "", 0, out);
+      preencherPaginaMix(&tmpMix, 0, "", 0, 0, out);
     }
     return;
   }
@@ -2470,7 +2472,7 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
       bt->tipo = SENSE_B_TEXTO;
       copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc("O que muda"));
       copiarTxt(bt->corpo, sizeof bt->corpo,
-                txtLoc("A reserva de reprodução e medida de novo a cada fonte: fontes mais lentas enchem menos e travam antes. Prefira as primeiras da lista, com melhor taxa."));
+                txtLoc("A reserva de reprodução é medida de novo a cada fonte: fontes mais lentas enchem menos e travam antes. Prefira as primeiras da lista, com melhor taxa."));
 
       adicionarSugestao(out, FT_SENSE_OV_SUG4);
       adicionarSugestao(out, FT_SENSE_OV_SUG5);
@@ -3353,7 +3355,7 @@ int senseacao_desfazer(void) {
         mixChaveFixada[0] = 0;
         copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_OV_DESFEITO));
         geracaoAtual++;
-        preencherPaginaMix(&mixRes, 0, mixStatusMsg, paginaAtual, &respAtual);
+        preencherPaginaMix(&mixRes, 0, mixStatusMsg, paginaAtual, mixReshuffled, &respAtual);
         respAtual.geracao = geracaoAtual;
         respAtual.temUndo = 1;
         respAtual.undoDisponivel = 0;
@@ -4078,10 +4080,11 @@ uint64_t senseacao_pedir_local(SensePedidoLocal pedido) {
     ehMix = 1;
     mixTipoPed = (pedido.arg >= 0 && pedido.arg < SENSE_MIX_N)
                ? (SenseMixTipo)pedido.arg : SENSE_MIX_COMEDIA;
+    pthread_mutex_lock(&trava);
     mixSeed = mixProximaSemente();
-    mixReshuffled = 0;
+    pthread_mutex_unlock(&trava);
     executarSorteioMix(mixTipoPed, mixSeed, &tmpMix);
-    preencherPaginaMix(&tmpMix, 0, "", 0, &resp);
+    preencherPaginaMix(&tmpMix, 0, "", 0, 0, &resp);
   } else {
     return 0;
   }
@@ -4468,7 +4471,7 @@ int senseacao_pagina_mover(int delta) {
         // o aviso de fixado/desfeito e da acao, nao da pagina — virar a
         // pagina deixa a area limpa como nas pranchas (xL4PF).
         mixStatusMsg[0] = 0;
-        preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, &respAtual);
+        preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, mixReshuffled, &respAtual);
       }
       else preencherPaginaSaude(saudeCache, saudeCacheN, saudeModo, paginaAtual, &respAtual);
       respAtual.geracao = geracaoAtual;
@@ -5268,7 +5271,7 @@ static int mixRedesenharLocked(SenseMixTipo tipo) {
   paginaAtual = 0;
   paginaTotal = tmp.n > SENSE_MIX_POR_PAGINA ? 2 : 1;
   geracaoAtual++;
-  preencherPaginaMix(&mixRes, 0, "", 0, &respAtual);
+  preencherPaginaMix(&mixRes, 0, "", 0, mixReshuffled, &respAtual);
   respAtual.geracao = geracaoAtual;
   estadoAtual = SENSE_EST_PRONTO;
   acaoExecutadaGen = 1;
@@ -5306,7 +5309,7 @@ int senseacao_mix_fixar_home(void) {
   if (blocoTravadoParaMutacao(SENSE_AC_MIX)) {
     copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_OV_BLOQUEADO));
     geracaoAtual++;
-    preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, &respAtual);
+    preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, mixReshuffled, &respAtual);
     respAtual.geracao = geracaoAtual;
     estadoAtual = SENSE_EST_PRONTO;
     pthread_mutex_unlock(&trava);
@@ -5328,7 +5331,7 @@ int senseacao_mix_fixar_home(void) {
       if (paginaAtual >= paginaTotal) paginaAtual = paginaTotal - 1;
       copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_DADOS_MUDARAM));
       geracaoAtual++;
-      preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, &respAtual);
+      preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, mixReshuffled, &respAtual);
       respAtual.geracao = geracaoAtual;
       estadoAtual = SENSE_EST_PRONTO;
     }
@@ -5366,7 +5369,7 @@ int senseacao_mix_fixar_home(void) {
     undoAtual.perfil = pNow;
     undoAtual.sessao = gNow;
     copiarTxt(undoAtual.fileiraChave, sizeof undoAtual.fileiraChave, chave);
-    preencherPaginaMix(&mixRes, 1, mixStatusMsg, paginaAtual, &respAtual);
+    preencherPaginaMix(&mixRes, 1, mixStatusMsg, paginaAtual, mixReshuffled, &respAtual);
     respAtual.geracao = geracaoAtual;
     estadoAtual = SENSE_EST_PRONTO;
     pthread_mutex_unlock(&trava);
@@ -5379,7 +5382,7 @@ int senseacao_mix_fixar_home(void) {
   else
     copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_OV_BLOQUEADO));
   geracaoAtual++;
-  preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, &respAtual);
+  preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, mixReshuffled, &respAtual);
   respAtual.geracao = geracaoAtual;
   estadoAtual = SENSE_EST_PRONTO;
   pthread_mutex_unlock(&trava);
@@ -5415,7 +5418,7 @@ int senseacao_mix_desfazer_fixar(void) {
       undoAtual.ativa = 0;
     copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_OV_DESFEITO));
     geracaoAtual++;
-    preencherPaginaMix(&mixRes, 0, mixStatusMsg, paginaAtual, &respAtual);
+    preencherPaginaMix(&mixRes, 0, mixStatusMsg, paginaAtual, mixReshuffled, &respAtual);
     respAtual.geracao = geracaoAtual;
     respAtual.temUndo = 1;
     respAtual.undoDisponivel = 0;
@@ -5470,7 +5473,7 @@ int senseacao_mix_revalidar_titulo(int slotIdx, int *catIdxOut,
   if (mixAtivo && sessaoPerfilAtual == pNow && sessaoGenAtual == gNow) {
     copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_DADOS_MUDARAM));
     geracaoAtual++;
-    preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, &respAtual);
+    preencherPaginaMix(&mixRes, mixFixado, mixStatusMsg, paginaAtual, mixReshuffled, &respAtual);
     respAtual.geracao = geracaoAtual;
     estadoAtual = SENSE_EST_PRONTO;
   }

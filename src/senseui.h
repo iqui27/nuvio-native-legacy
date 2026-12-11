@@ -16,6 +16,7 @@ void senseui_abrir(int iniciarOuvindo);
 void senseui_abrir_frase(const char *frase);
 void senseui_abrir_pedido(SensePedidoLocal pedido);
 void senseui_fechar(void);
+void senseui_encerrar(void);
 int  senseui_aberto(void);
 
 void senseui_evento(const SDL_Event *e);

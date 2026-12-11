@@ -42,9 +42,9 @@ typedef enum {
   SENSE_B_SOFA,
   SENSE_B_TV,
   SENSE_B_MIX,
-  // Fluxo 04 Lote 5: cena de pergunta guiada (passo N de M com cartoes de
-  // opcao) e cena de diagnostico em cadeia (rede → fonte → reproducao).
-  // A motor ainda nao emite estes tipos — o overlay ja sabe desenha-los.
+  // Fluxo 04 Lote 5: blocos dedicados de pergunta guiada e diagnostico em cadeia.
+  // O renderer do overlay (senseui.c) e a bateria de contratos exercitam ambos;
+  // aguardam apenas emissao direta do backend quando houver schema dedicado.
   SENSE_B_PERGUNTA,
   SENSE_B_DIAG
 } SenseBlocoTipo;

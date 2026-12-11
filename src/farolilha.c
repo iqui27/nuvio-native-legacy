@@ -86,7 +86,7 @@ void farolilha_fm1_amostrar(int tempoMs, int reduzido, int idx, FarolFm1Pose *ou
     out->dy = 4.0f + offY;
     out->rotDeg = TILTS[i] + (OPEN_TILTS[i] - TILTS[i]) * p;
     out->scale = 0.929f + (0.965f - 0.929f) * p;
-    out->novaCapaAlpha = fm1Suave((float)(tempoMs - (tSpreadIni - 35)) / 90.0f);
+    out->novaCapaAlpha = fm1Suave((float)(tempoMs - tSpreadIni) / 90.0f);
   } else if (tempoMs < tSettleIni) {
     out->dx = spreadX - baseX;
     out->dy = 4.0f + offY;
