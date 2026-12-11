@@ -162,6 +162,7 @@ int dts_playback_external_swap(DtsPlayback *p, const char *url, const char *head
   (void)p; (void)url; (void)headers; (void)langs; (void)offset_ms; (void)track;
   (void)audio_only; (void)seconds; return 0;
 }
+void dts_playback_next_receiver_core(int (*probe)(void)) { (void)probe; }
 void dts_playback_next_audio_route(int truehd, int fixed, int dts_off) {
   (void)truehd; (void)fixed; (void)dts_off;
 }
@@ -249,6 +250,21 @@ static void fonte(const char *codec) {
 static void pump(void) { video_bombear(); }
 
 int main(void) {
+  coreOutput = CORE_WAIT;
+  coreOutputReply("{\"returnValue\":true,\"soundOutput\":\"external_arc_sound_alive\"}", NULL);
+  CHECK(coreOutput == CORE_YES);
+  coreOutput = CORE_WAIT;
+  coreOutputReply("{\"returnValue\":true,\"settings\":{\"soundOutput\":\"external_optical\"}}", NULL);
+  CHECK(coreOutput == CORE_NO);
+  coreOutput = CORE_WAIT;
+  coreOutputReply("{\"returnValue\":true,\"soundOutput\":\"external_arc_speaker\"}", NULL);
+  CHECK(coreOutput == CORE_NO);
+  coreOutput = CORE_WAIT;
+  coreOutputReply("{\"returnValue\":false,\"soundOutput\":\"external_optical\"}", NULL);
+  CHECK(coreOutput == CORE_NO);
+  coreOutput = CORE_TIMED_OUT;
+  coreOutputReply("{\"returnValue\":true,\"soundOutput\":\"external_optical\"}", NULL);
+  CHECK(coreOutput == CORE_IDLE);
   edid_hl_sym = (void *)fake_hl;
   lsCall = fake_call;
   lsPayload = fake_payload;
