@@ -106,6 +106,19 @@ const char *rec_genero_rotulo(int i) { (void)i; return ""; }
 int  perfis_sessao_atual(uint64_t g) { (void)g; return 1; }
 uint64_t perfis_sessao_geracao(void) { return 1; }
 const ContaPerfil *perfis_item_ativo(void) { return NULL; }
+float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
+                        const char *hora, const char *inicial, unsigned corBadge, float a) {
+  (void)box; (void)padX; (void)titulo; (void)hora; (void)inicial; (void)corBadge; (void)a;
+  return topoY + 52.0f;
+}
+float modal21_botao_largura(const char *rotulo, const char *icone) {
+  (void)rotulo; (void)icone; return 120.0f;
+}
+float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
+                    int focado, int estilo, float a) {
+  (void)rotulo; (void)icone; (void)focado; (void)estilo; (void)a;
+  return r.w > 0.0f ? r.w : 120.0f;
+}
 
 void ilhasalvar_acao(const char *c, int b) { (void)c; (void)b; }
 void ilhasalvar_passo(Uint32 a)          { (void)a; }
@@ -117,6 +130,8 @@ void juntos_acao(const char *c, int b)   { (void)c; (void)b; }
 void juntosui_atualizar(Uint32 a)        { (void)a; }
 void dormiu_acao(const char *c, int b)   { (void)c; (void)b; }
 void diarionuvem_acao(int b)             { (void)b; }
+void diarionuvem_acao_desligar(int b)    { (void)b; }
+void travarede_ilha_acao(const char *c, int b) { (void)c; (void)b; }
 void avisos_ilha_acao(const char *c, int b) { (void)c; (void)b; }
 void ilhaacao_botao(int b)               { (void)b; }
 void ilhacart_vendo_acao(const char *c)  { (void)c; }
@@ -158,6 +173,12 @@ void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w
 void gfx_sem_recorte(void)                           {}
 void gfx_vidro_chip(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
 void gfx_vidro_material(GfxRect r, float raio, float d, float a) { (void)r; (void)raio; (void)d; (void)a; }
+void gfx_material_tv(GfxRect r, float raio, int p, float a) { (void)r; (void)raio; (void)p; (void)a; }
+void gfx_vidro_cobrir(void) {}
+int gfx_vidro_camada;
+GLuint gfx_modal_blur_obter(void) { return 0u; }
+GLuint gfx_vidro_fonte_fixa(GLuint t) { (void)t; return 0u; }
+int layout_modo_mobile(void) { return 0; }
 void gfx_vidro_miolo(GfxRect r, float raio, float cr, float cg, float cb, float ca, float a) {
   (void)r; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca; (void)a;
 }

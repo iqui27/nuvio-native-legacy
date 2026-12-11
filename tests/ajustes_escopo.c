@@ -539,12 +539,78 @@ static void filtrosCiclo(void) {
   assert(!ffFechando && ffForma == 0.0f);
 }
 
+static void downmixLegadoERecarga(void) {
+  static const char *const nomes[] = { "Principal", "Segundo" };
+  const char *dir = dados_dir();
+  char linha[96];
+  char *texto;
+  assert(dir && *dir);
+  perfis_teste_definir(nomes, NULL, 2, 1);
+  assert(ajustes_escopo(AJ_DTS_AC3) == ESC_TV);
+  assert(ajustes_escopo(AJ_ANDROID_ESTEREO) == ESC_TV);
+
+  for (int antigo = 0; antigo <= 1; antigo++) {
+    snprintf(linha, sizeof linha, "%s %d\n", CHAVE[AJ_DTS_AC3], antigo);
+    assert(dados_gravar("ajustes.txt", linha));
+    assert(dados_gravar("ajustes-p2.txt", linha));
+    for (int i = 0; i < AJ_N; i++) valor[i] = valorPadrao[i];
+    ajustes_dir(dir);
+    assert(valor[AJ_DTS_AC3] == antigo);
+    assert(valor[AJ_ANDROID_ESTEREO] == 1);
+
+    // Old profile files may contain DTS keys, but neither setting is profile-scoped.
+    valor[AJ_DTS_AC3] = 1 - antigo;
+    assert(ajustes_perfil_restaurar(2));
+    assert(valor[AJ_DTS_AC3] == 1 - antigo);
+    assert(valor[AJ_ANDROID_ESTEREO] == 1);
+    ajustes_perfil_guardar(2);
+    texto = dados_ler("ajustes-p2.txt");
+    assert(texto && !strstr(texto, CHAVE[AJ_DTS_AC3]) && !strstr(texto, CHAVE[AJ_ANDROID_ESTEREO]));
+    free(texto);
+  }
+
+  // Older per-device snapshots know the DTS key but not the new Android choice.
+  const char *aparelho = dados_aparelho_id();
+  assert(aparelho && *aparelho);
+  for (int antigo = 0; antigo <= 1; antigo++) {
+    char blob[512];
+    for (int i = 0; i < AJ_N; i++) valor[i] = valorPadrao[i];
+    snprintf(blob, sizeof blob,
+             "{\"c_devices_v1\":{\"%s\":{\"values\":{\"c_%s\":%d}}}}",
+             aparelho, CHAVE[AJ_DTS_AC3], antigo);
+    ajustesDeviceAplicar(blob);
+    assert(valor[AJ_DTS_AC3] == antigo);
+    assert(valor[AJ_ANDROID_ESTEREO] == 1);
+  }
+
+  // An explicit Android choice is independently stored and survives a reload/profile switch.
+  for (int i = 0; i < AJ_N; i++) valor[i] = valorPadrao[i];
+  ajustes_dir(dir);
+  valor[AJ_DTS_AC3] = 0;
+  valor[AJ_ANDROID_ESTEREO] = 0;
+  assert(gravar());
+  texto = dados_ler("ajustes.txt");
+  assert(linhaVale(texto, AJ_DTS_AC3, 0) && linhaVale(texto, AJ_ANDROID_ESTEREO, 0));
+  free(texto);
+  for (int i = 0; i < AJ_N; i++) valor[i] = valorPadrao[i];
+  ajustes_dir(dir);
+  assert(valor[AJ_DTS_AC3] == 0 && valor[AJ_ANDROID_ESTEREO] == 0);
+  assert(dados_gravar("ajustes-p2.txt", "dtsLgLocal 1\n"));
+  assert(ajustes_perfil_restaurar(2));
+  assert(valor[AJ_DTS_AC3] == 0 && valor[AJ_ANDROID_ESTEREO] == 0);
+}
+
 int main(void) {
   char dir[] = "/tmp/nuvio-aj-escopo-XXXXXX";
   assert(mkdtemp(dir));
   setenv("NUVIO_DADOS", dir, 1);
   dados_iniciar(dir);
   ajustes_dir(dir);
+  if (getenv("AJUSTES_SO_DOWNMIX")) {
+    downmixLegadoERecarga();
+    puts("downmixLegadoERecarga: tudo ok");
+    return 0;
+  }
   kitRemoverEscopo();
   escopos();
   blobIgnoraLocal();
@@ -561,6 +627,7 @@ int main(void) {
   admin();
   infantil();
   gate();
+  downmixLegadoERecarga();
   puts("ajustes_escopo: tudo ok");
   return 0;
 }

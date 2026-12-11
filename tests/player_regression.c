@@ -16,6 +16,7 @@
 #include "detail.h"
 #include "home.h"
 #include "menu.h"
+#include "layout.h"
 #include "continuar.h"
 #include "legenda.h"
 #include "intro.h"
@@ -63,9 +64,9 @@ static void comFonte(void) {
   static const VideoSimulacao sim={.aceita=1,.pronto=1,.duracao=3600};
   video_simular(&sim);player_definir_fonte("https://example.invalid/e.mp4");
 }
-// Serie com fonte pronta (cca9acf95): Play, Proximo, Recarregar, Legendas.
+// Serie com fonte pronta (6 acoes F11): Play, Proximo, Legendas e audio.
 static void paraLegendas(void) {
-  teclaPlayer(SDLK_RIGHT);teclaPlayer(SDLK_RIGHT);teclaPlayer(SDLK_RIGHT);
+  teclaPlayer(SDLK_RIGHT);teclaPlayer(SDLK_RIGHT);
 }
 static void testar(void) {
   // #205 NAO PODE REGREDIR O #100. Aqui em cima porque nao dependem de estado.
@@ -171,7 +172,7 @@ static void testar(void) {
   // ajustes.c le o ajustes.txt de verdade, e nesta bancada ele esta em ingles
   // (ingles=1), entao o rotulo saia "S2E4" e o teste morria aqui. Perguntar ao
   // proprio ajustes tira a maquina da conta.
-  assert(strstr(player_linha_episodio(), ajustes_idioma_ingles() ? "S2E4" : "T2E4"));
+  assert(strstr(player_linha_episodio(), ajustes_idioma_ingles() ? "S2 E4" : "T2:E4"));
   assert(strstr(player_linha_episodio(),"Episódio 24"));
   assert(player_proximo_episodio()&&player_proximo_episodio()->temporada==2&&player_proximo_episodio()->episodio==5);
   paraLegendas();teclaPlayer(SDLK_RETURN);
@@ -183,8 +184,8 @@ static void testar(void) {
   teclaPlayer(SDLK_UP);assert(player_controles_visiveis());   // botoes -> barra
   teclaPlayer(SDLK_UP);assert(!player_controles_visiveis());  // barra -> esconde
   teclaPlayer(SDLK_UP);assert(player_controles_visiveis());
-  teclaPlayer(SDLK_RIGHT);teclaPlayer(SDLK_RIGHT);teclaPlayer(SDLK_RIGHT);teclaPlayer(SDLK_RETURN);
-  assert(player_pediu_fontes());   /* legendas -> audio -> proporcao -> fontes */
+  teclaPlayer(SDLK_RIGHT);teclaPlayer(SDLK_RETURN);
+  assert(player_pediu_fontes());   /* legendas e audio -> fontes */
   player_encerrar();
   // #109: a tecla que revela os controles decide o foco. Com o foco em
   // Legendas e os controles escondidos, OK pausa e os controles sobem NO PLAY
@@ -270,7 +271,7 @@ static void testar(void) {
   strcpy(c.tipo,"movie");cat_definir(&c,1);player_abrir(0,NULL);
   player_definir_episodio(2,4);assert(!player_linha_episodio()[0]);
   // Sources precedes the new Options action; select it explicitly.
-  for(int i=0;i<4;i++)teclaPlayer(SDLK_RIGHT);
+  for(int i=0;i<2;i++)teclaPlayer(SDLK_RIGHT);
   teclaPlayer(SDLK_RETURN);assert(player_pediu_fontes() && !episodios_aberto());
   player_encerrar();strcpy(c.tipo,"series");
 
@@ -358,12 +359,12 @@ static void testar(void) {
   assert(!player_regra_proximo(1200,1500,1100));   /* 400s left: still refused */
   assert(!player_regra_concluiu(0,0,0));      // sem duracao nao ha o que concluir
 
-  // Rail order includes Sports between TV Guide and Search. A ordem e a assercao dos itens novos.
+  // Sports stays in the rail only in mobile mode (src/menu.c:185); desktop/TV jumps Guide -> Search.
   menu_iniciar();menu_abrir();teclaMenu(SDLK_DOWN);teclaMenu(SDLK_RETURN);
   assert(menu_destino()==MENU_EXPLORAR && menu_mudou_destino() && !menu_mudou_destino());
   menu_abrir();teclaMenu(SDLK_DOWN);teclaMenu(SDLK_RETURN);
   assert(menu_destino()==MENU_GUIA && menu_mudou_destino());
-  menu_abrir();teclaMenu(SDLK_DOWN);teclaMenu(SDLK_DOWN);teclaMenu(SDLK_RETURN);
+  menu_abrir();teclaMenu(SDLK_DOWN);if(layout_modo_mobile())teclaMenu(SDLK_DOWN);teclaMenu(SDLK_RETURN);
   assert(menu_destino()==MENU_BUSCAR && menu_mudou_destino());
   menu_abrir();teclaMenu(SDLK_DOWN);teclaMenu(SDLK_ESCAPE);
   assert(!menu_aberto() && menu_destino()==MENU_BUSCAR);

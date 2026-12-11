@@ -602,9 +602,11 @@ static void progressoTemporadaContrato(void) {
   // O assistente conserva o ID anterior. Novas preferências entram depois dele.
   assert(AJ_SRV_GUIADO == AJ_SENSE_BYOK_APAGAR + 1 && !strcmp(CHAVE[AJ_SRV_GUIADO], "-srvGuiado"));
   assert(OPCOES[AJ_SRV_GUIADO].tipo == OP_ACAO);
-  assert(AJ_KIT_HOME_REMOVER == AJ_SRV_GUIADO + 1 && !strcmp(CHAVE[AJ_KIT_HOME_REMOVER], "-kitHomeRemover"));
+  assert(AJ_DORMIU == AJ_SRV_GUIADO + 1 && !strcmp(CHAVE[AJ_DORMIU], "dormiuLocal"));
+  assert(AJ_KIT_HOME_REMOVER == AJ_DORMIU + 1 && !strcmp(CHAVE[AJ_KIT_HOME_REMOVER], "-kitHomeRemover"));
   assert(OPCOES[AJ_KIT_HOME_REMOVER].tipo == OP_ACAO && valorPadrao[AJ_KIT_HOME_REMOVER] == 0);
-  assert(AJ_DET_PROG_TRILHA == AJ_KIT_HOME_REMOVER + 1 && AJ_N > AJ_DET_PROG_TRILHA);
+  assert(AJ_ANDROID_ESTEREO == AJ_KIT_HOME_REMOVER + 1 && !strcmp(CHAVE[AJ_ANDROID_ESTEREO], "androidStereoDownmixLocal"));
+  assert(AJ_DET_PROG_TRILHA == AJ_ANDROID_ESTEREO + 1 && AJ_N > AJ_DET_PROG_TRILHA);
   assert(!strcmp(CHAVE[AJ_DET_PROG_TRILHA], "detalheProgressoTrilhaLocal"));
   assert(OPCOES[AJ_DET_PROG_TRILHA].n == 2 && valorPadrao[AJ_DET_PROG_TRILHA] == 0);
   assert(!strcmp(OPCOES[AJ_DET_PROG_TRILHA].valores[0], "Barras"));

@@ -1661,29 +1661,68 @@ int jf_legenda_id(const char *corpo, size_t n, char *id, size_t tam) {
   return id[0] != 0;
 }
 
+static int legendaTextoSuportada(const char *codec) {
+  return !strcasecmp(codec, "subrip") || !strcasecmp(codec, "srt") ||
+         !strcasecmp(codec, "ass") || !strcasecmp(codec, "ssa") ||
+         !strcasecmp(codec, "webvtt") || !strcasecmp(codec, "vtt");
+}
+
 int jf_ler_legendas(const JfConta *c, const char *item, const char *fonte,
                     const char *corpo, size_t nCorpo, Legenda *out, int max) {
   const char *ai, *af, *p;
   char limpo[40]; int n = 0;
-  if (!c || !jfid_hex_limpo(item, limpo, 32) || !fonteIdValido(fonte)) return 0;
-  if (!blocoRaiz(corpo, corpo + nCorpo, "MediaSources", &ai, &af)) return 0;
-  for (p = elemento(ai + 1, af); p && n < max; p = elemento(depoisElemento(p), af)) {
+  if (!c || !out || max <= 0 || !corpo || !nCorpo ||
+      !jfid_hex_limpo(item, limpo, 32) || !fonteIdValido(fonte)) return 0;
+  if (!blocoRaiz(corpo, corpo + nCorpo, "MediaSources", &ai, &af) ||
+      *ai != '[' || af > corpo + nCorpo) return 0;
+  for (p = elemento(ai + 1, af); p && n < max; ) {
     const char *f = depoisElemento(p), *si, *sf;
     char fid[64] = "";
-    txtRaiz(p, f, "Id", fid, sizeof fid);
-    if (strcmp(fid, fonte) || !blocoRaiz(p, f, "MediaStreams", &si, &sf)) continue;
-    for (const char *s = elemento(si + 1, sf); s && n < max; s = elemento(depoisElemento(s), sf)) {
+    if (!f || f > af) break;
+    if (*p != '{' || (txtRaiz(p, f, "Id", fid, sizeof fid), strcmp(fid, fonte)) ||
+        !blocoRaiz(p, f, "MediaStreams", &si, &sf) || *si != '[' || sf > f) {
+      p = elemento(f, af);
+      continue;
+    }
+    int nExt = 0;
+    for (const char *s = elemento(si + 1, sf); s; ) {
+      const char *end = depoisElemento(s);
+      char tipo[24] = "", codec[24] = "";
+      if (!end || end > sf) break;
+      if (*s == '{') {
+        int index = (int)numRaiz(s, end, "Index", -1);
+        txtRaiz(s, end, "Type", tipo, sizeof tipo);
+        txtRaiz(s, end, "Codec", codec, sizeof codec);
+        if (!strcmp(tipo, "Subtitle") && index >= 0 && legendaTextoSuportada(codec) &&
+            boolRaiz(s, end, "IsExternal", 0))
+          nExt++;
+      }
+      s = elemento(end, sf);
+    }
+    int embResto = max - n > nExt ? (max - n) - nExt : 0;
+    for (const char *s = elemento(si + 1, sf); s && n < max; ) {
       const char *end = depoisElemento(s); char tipo[24] = "", codec[24] = "", path[1024] = "";
+      if (!end || end > sf) break;
+      if (*s != '{') { s = elemento(end, sf); continue; }
       int index = (int)numRaiz(s, end, "Index", -1);
       txtRaiz(s, end, "Type", tipo, sizeof tipo); txtRaiz(s, end, "Codec", codec, sizeof codec);
-      if (strcmp(tipo, "Subtitle") || index < 0 ||
-          (strcmp(codec, "subrip") && strcmp(codec, "srt") && strcmp(codec, "ass") &&
-           strcmp(codec, "ssa") && strcmp(codec, "webvtt") && strcmp(codec, "vtt"))) continue;
+      if (strcmp(tipo, "Subtitle") || index < 0 || !legendaTextoSuportada(codec)) {
+        s = elemento(end, sf);
+        continue;
+      }
+      int externa = boolRaiz(s, end, "IsExternal", 0);
+      if (!externa) {
+        if (embResto <= 0) { s = elemento(end, sf); continue; }
+        embResto--;
+      }
       Legenda *l = &out[n]; memset(l, 0, sizeof *l);
-      const char *ext = !strcmp(codec, "ass") || !strcmp(codec, "ssa") ? "ass" : "srt";
+      const char *ext = !strcasecmp(codec, "ass") || !strcasecmp(codec, "ssa") ? "ass" : "srt";
       int k = snprintf(l->url, sizeof l->url, "%s%s/Videos/%s/%s/Subtitles/%d/Stream.%s",
                        c->base, jf_prefixo(c), limpo, fonte, index, ext);
-      if (k < 0 || (size_t)k + strlen(c->token) + 16 >= sizeof l->url) continue;
+      if (k < 0 || (size_t)k + strlen(c->token) + 16 >= sizeof l->url) {
+        s = elemento(end, sf);
+        continue;
+      }
       jf_anexar_apikey(c, l->url, sizeof l->url);
       txtRaiz(s, end, "Language", l->idioma, sizeof l->idioma);
       txtRaiz(s, end, "DisplayTitle", l->rotulo, sizeof l->rotulo);
@@ -1696,7 +1735,9 @@ int jf_ler_legendas(const JfConta *c, const char *item, const char *fonte,
       snprintf(l->id, sizeof l->id, "%s:%s:%d", limpo, fonte, index);
       l->addonIndice = -10 - c->tipo;
       n++;
+      s = elemento(end, sf);
     }
+    p = elemento(f, af);
   }
   return n;
 }
@@ -4265,19 +4306,29 @@ static void jfi_preparo_liberar(JfPreparo *p) {
   free(p);
 }
 
+static int jfi_eh_sessao_url(JfInst *I, const char *url) {
+  int achou = 0;
+  if (!url || !url[0]) return 0;
+  pthread_mutex_lock(&I->trava);
+  if (I->estado == JF_EST_CONECTADO && I->grupo && I->perfilLido == perfis_ativo() &&
+      sessaoDaUrlLocked(I, url))
+    achou = 1;
+  pthread_mutex_unlock(&I->trava);
+  return achou;
+}
+
 static int jfi_legendas(JfInst *I, const char *url, Legenda *out, int max, char *id, size_t tam) {
   JfConta c; JfSessaoPlay sp = {0}; RedeJob *j = NULL; unsigned g;
   RedeResposta r = {0}; int n = -1;
   pthread_mutex_lock(&I->trava);
   conferirPerfilLocked(I); g = I->geracao;
-  if (I->estado == JF_EST_CONECTADO && I->grupo && url && url[0])
-    for (int k = 0; k < JF_SESSOES; k++)
-      if (I->sessoes[k].ativo && !strcmp(url, I->sessoes[k].s.url)) {
-        sp = I->sessoes[k].s; c = I->conta; j = rede_job_criar(I->grupo); break;
-      }
+  if (I->estado == JF_EST_CONECTADO && I->grupo && url && url[0]) {
+    Sessao *s = sessaoDaUrlLocked(I, url);
+    if (s) { sp = s->s; c = I->conta; j = rede_job_criar(I->grupo); }
+  }
   pthread_mutex_unlock(&I->trava);
   if (!j) return -1;
-  char rota[200]; id[0] = 0;
+  char rota[200]; if (id && tam) id[0] = 0;
   if (c.tipo == JF_TIPO_EMBY) snprintf(rota, sizeof rota, "/Users/%s/Items/%s?Fields=MediaSources,MediaStreams,ProviderIds", c.usuarioId, sp.itemId);
   else snprintf(rota, sizeof rota, "/Items/%s?userId=%s&Fields=MediaSources,MediaStreams,ProviderIds", sp.itemId, c.usuarioId);
   if (!pedir(&c, c.base, j, "GET", rota, NULL, "subtitle streams", JF_PRAZO_LISTA_MS, &r)) {
@@ -4290,19 +4341,20 @@ static int jfi_legendas(JfInst *I, const char *url, Legenda *out, int max, char 
     txtRaiz(r.corpo, r.corpo + r.n_corpo, "SeriesId", serie, sizeof serie);
     rede_resposta_limpar(&r);
     char limpo[40];
-    if (t >= 0 && e > 0 && jfid_hex_limpo(serie, limpo, 32)) {
-      if (c.tipo == JF_TIPO_EMBY) snprintf(rota, sizeof rota, "/Users/%s/Items/%s", c.usuarioId, limpo);
-      else snprintf(rota, sizeof rota, "/Items/%s?userId=%s", limpo, c.usuarioId);
+    if (id && tam && t >= 0 && e > 0 && jfid_hex_limpo(serie, limpo, 32)) {
+      if (c.tipo == JF_TIPO_EMBY) snprintf(rota, sizeof rota, "/Users/%s/Items/%s?Fields=ProviderIds", c.usuarioId, limpo);
+      else snprintf(rota, sizeof rota, "/Items/%s?userId=%s&Fields=ProviderIds", limpo, c.usuarioId);
       if (!pedir(&c, c.base, j, "GET", rota, NULL, "subtitle identity", JF_PRAZO_LISTA_MS, &r)) {
         char parent[64];
-        if (jf_legenda_id(r.corpo, r.n_corpo, parent, sizeof parent)) snprintf(id, tam, "%s:%d:%d", parent, t, e);
+        if (jf_legenda_id(r.corpo, r.n_corpo, parent, sizeof parent))
+          snprintf(id, tam, "%s:%d:%d", parent, t, e);
         rede_resposta_limpar(&r);
       }
     }
   } else n = 0; // Registered source, failed request: never reuse the previous title.
   pthread_mutex_lock(&I->trava);
   conferirPerfilLocked(I);
-  if (g != I->geracao || rede_job_estado(j) != REDE_OK) { n = 0; id[0] = 0; }
+  if (g != I->geracao || rede_job_estado(j) != REDE_OK) { n = 0; if (id && tam) id[0] = 0; }
   pthread_mutex_unlock(&I->trava);
   rede_job_soltar(j); apagarSegredo(&c, sizeof c);
   return n;
@@ -4312,6 +4364,12 @@ int jellyfin_legendas(const char *url, Legenda *out, int max, char *id, size_t t
 }
 int emby_legendas(const char *url, Legenda *out, int max, char *id, size_t tam) {
   return jfi_legendas(&instEm, url, out, max, id, tam);
+}
+int jellyfin_eh_sessao_url(const char *url) {
+  return jfi_eh_sessao_url(&instJf, url);
+}
+int emby_eh_sessao_url(const char *url) {
+  return jfi_eh_sessao_url(&instEm, url);
 }
 
 // The page where an already signed-in Jellyfin app approves a Quick Connect

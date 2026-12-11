@@ -39,6 +39,7 @@ static const CentralItem CATALOGO[] = {
   { "medidorFormaLocal", "aj_activity", "Medidor" },
   { "seloVistoLocal", "aj_eye", "Selo de visto" },
   { "selosColoridosLocal", "aj_badge-check", "Selos em cor" },
+  { "celular", "aj_smartphone", "Celular" },
   { "nightModeLocal", "aj_moon", "Modo noturno" },
   { "legendaTemporariaLocal", "aj_captions", "Leg. temporária" },
   { "legendaEvitarSdhLocal", "aj_eye-off", "Evitar SDH" },

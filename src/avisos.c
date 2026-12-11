@@ -1420,14 +1420,11 @@ static void anunciarItem(const Aviso *it) {
       snprintf(m.texto, sizeof m.texto, "%s", it->texto);
       snprintf(m.icone, sizeof m.icone, "aj_triangle-alert");
       m.tipo = ILHA_ERRO; m.nBotoes = 2;
-      snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Enviar registro"));
-      snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_send");
       snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Aviso"));
       m.cabecalho = 1;
-      snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Agora não"));
-      m.nBotoes = 3;
-      snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Dispensar"));
-      snprintf(m.botaoIcone[2], sizeof m.botaoIcone[2], "aj_x");
+      m.focoInicial = 0;
+      snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Agora não"));
+      snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Enviar registro"));
       e.modal = &m;
       break;
     default:
@@ -1521,8 +1518,7 @@ void avisos_ilha_acao(const char *chave, int botao) {
   } else if (!strncmp(id, "update:", 7)) {
     if (botao == 1) pediuCodigo = AVISOS_ABRIR_ATUALIZACAO;
   } else if (!strncmp(id, "crash:", 6)) {
-    if (botao == 1) enviarAgora();
-    else if (botao == 3) { avisos_dispensar(id); return; }
+    if (botao == 2) enviarAgora();
   } else if (botao == 2) {
     // O aviso do dono (e idioma, modo seguro): Fechar | Dispensar.
     avisos_dispensar(id);

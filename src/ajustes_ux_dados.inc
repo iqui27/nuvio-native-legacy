@@ -225,6 +225,7 @@ static const char *uxSinonimos(int op) {
     case AJ_NOVIDADES20: return "novidades novo versao 2.0 tour guia o que mudou mudancas whats new";
     case AJ_SESSAO_SALA: return "sessao sala celular qr escolher filme grupo votar sim nao deslizar movie night session phone vote swipe";
     case AJ_DTS_AC3: return "dts truehd convertido ac3 aac dolby digital 5.1 surround estereo audio som barra de som receiver arc earc conversao lg samsung desligado converted stereo off original passthrough";
+    case AJ_ANDROID_ESTEREO: return "android estéreo stereo downmix pcm multicanal surround 5.1 7.1 alto-falantes tv dois canais";
     case AJ_PS_CONTINUAR: return "continuar escolha perfil cartao card tela abertura inicial assistindo retomar remover esconder desligar quem esta assistindo continue watching profile picker";
     case AJ_DV_MKV: return "dolby vision dv dovi mkv matroska perfil 8 5 hdr hdr10 experimental imagem cores";
     case AJ_HDR10P_STRIP: return "hdr10+ hdr10plus 2094-40 dinamico strip remover tirar hevc pq smpte hdr10 tv trava congela tela preta desligar philips";
@@ -250,6 +251,7 @@ static const char *uxSinonimos(int op) {
     case AJ_BUSCA_CINEMETA: return "busca pesquisa cinemeta catalogo nuvio addon excluir desligar resultados procurar search";
     case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: return "conquistas conquista selos emblemas trilhas progresso perfil aviso creditos secretas dica achievements badges";
     case AJ_DIARIO_NUVEM: return "diario nuvem conta guardar copia backup salvar historico trocar tv restaurar privado cloud journal";
+    case AJ_DORMIU: return "pegou no sono dormir dormiu retomada pausa madrugada noite moon diario";
     case AJ_ENQUETES: return "enquete enquetes votacao votar pesquisa opiniao notificacao notificacoes aviso convite ilha relogio poll";
     case AJ_LEG_LINGUA2: return "idioma legenda secundaria segunda dupla dual second subtitle subtitles";
     case AJ_TRAILER_ZOOM_TPK: return "trailer zoom barras pretas tarja ampliar recorte tela preta samsung experimental";

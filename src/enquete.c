@@ -298,12 +298,11 @@ static void mostrarConvite(int doPonto) {
   snprintf(m.texto, sizeof m.texto, "%s", i18n("Leva poucos segundos. Ninguém vê o seu voto, só o total."));
   snprintf(m.icone, sizeof m.icone, "aj_bell");
   m.cabecalho = 1; m.tipo = ILHA_ACENTO; m.nBotoes = 3;
+  m.focoInicial = 1;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Responder"));
-  snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "check");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", doPonto ? i18n("Dispensar") : i18n("Agora não"));
   conviteDoPonto = doPonto;
   snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Não receber mais enquetes"));
-  snprintf(m.botaoIcone[2], sizeof m.botaoIcone[2], "aj_x");
   memset(&e, 0, sizeof e);
   e.chave = CH_CONVITE; e.tipo = ILHA_ACENTO; e.icone = "aj_bell";
   e.texto = i18n("Tem uma enquete para você"); e.ms = 60000u; e.modal = &m; e.abrir = 1;

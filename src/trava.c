@@ -84,8 +84,48 @@ int trava_membro_do_perfil(const Trava *tv, int perfil) {
   return -1;
 }
 
+int trava_tem_amigo(const Trava *tv) {
+  int i;
+  if (!tv) return 0;
+  for (i = 0; i < tv->n; i++) {
+    if (tv->m[i].estado == TRAVA_SAIU) continue;
+    if (tv->m[i].perfil < 1) return 1;
+  }
+  return 0;
+}
+
+static long long agora(void);
+
+int trava_licenca_ativa(const Trava *tv, const char *pessoa, int t, int e, long long ag) {
+  char ep[32];
+  int i, n;
+  long long now;
+  if (!tv || !pessoa || !pessoa[0] || t <= 0 || e <= 0) return 0;
+  snprintf(ep, sizeof ep, "T%dE%d", t, e);
+  n = tv->nLic > TRAVA_LICENCAS ? TRAVA_LICENCAS : tv->nLic;
+  now = ag > 0 ? ag : agora();
+  for (i = 0; i < n; i++) {
+    const TravaLicenca *l = &tv->lic[i];
+    if (strcmp(l->de, pessoa) || strcmp(l->ep, ep)) continue;
+    if (l->resposta == 1) return 1;
+    if (l->resposta == 0) return 0;
+    if (l->resposta == -1) return (now - l->criado > 600) ? 1 : -1;
+  }
+  return 0;
+}
+
 void trava_ep_texto(int t, int e, char *dst, unsigned tam) {
   snprintf(dst, tam, i18n("T%dE%d"), t, e);
+}
+
+static const char *nomeOuPadrao(const Trava *tv, int i, TravaNome nomeDe, void *ctx) {
+  const char *s = nomeDe ? nomeDe(ctx, i) : NULL;
+  if (s && s[0]) return s;
+  if (tv && i >= 0 && i < tv->n) {
+    if (tv->m[i].nome[0]) return tv->m[i].nome;
+    if (tv->m[i].pessoa[0]) return tv->m[i].pessoa;
+  }
+  return "";
 }
 
 // "Jerry", "Jerry e Sandra", "Jerry e mais 2".
@@ -136,8 +176,12 @@ int trava_frase(const Trava *tv, int eu, TravaNome nomeDe, void *ctx,
       if ((tv->m[i].estado == TRAVA_DENTRO || i == eu) &&
           trava_ep_cmp(tv->m[i].t, tv->m[i].e, mt, mE) > 0) { mt = tv->m[i].t; mE = tv->m[i].e; }
     trava_ep_texto(mt, mE, ep, sizeof ep);
-    snprintf(dst, tam, i18n("Juntos: vocês estão no %s."), ep);
+    snprintf(dst, tam, i18n("Assistir Juntos: vocês estão no %s."), ep);
     return TRAVA_FRASE_JUNTOS;
+  }
+  if (trava_n_dentro(tv) < 2) {
+    snprintf(dst, tam, "%s", i18n("Sem passar na frente: aguardando aceitar o convite."));
+    return TRAVA_FRASE_NAO_COMECARAM;
   }
   if (iguais) {
     trava_ep_texto(me->t, me->e, ep, sizeof ep);
@@ -159,8 +203,7 @@ int trava_frase(const Trava *tv, int eu, TravaNome nomeDe, void *ctx,
     else trava_ep_texto(1, 1, ep, sizeof ep);
     if (nAtras == 1) {
       const TravaMembro *m = &tv->m[atras[0]];
-      const char *nome = nomeDe ? nomeDe(ctx, atras[0]) : "";
-      if (!nome) nome = "";
+      const char *nome = nomeOuPadrao(tv, atras[0], nomeDe, ctx);
       if (!comecou(m))
         snprintf(dst, tam, i18n("%s ainda não começou: você espera no %s."), nome, ep);
       else if (m->t == me->t && me->e - m->e == 1)
@@ -179,9 +222,9 @@ int trava_frase(const Trava *tv, int eu, TravaNome nomeDe, void *ctx,
     return TRAVA_FRASE_ESPERA_VARIOS;
   }
   if (frente >= 0) {
-    const char *nome = nomeDe ? nomeDe(ctx, frente) : "";
+    const char *nome = nomeOuPadrao(tv, frente, nomeDe, ctx);
     trava_ep_texto(tv->m[frente].t, tv->m[frente].e, ep, sizeof ep);
-    snprintf(dst, tam, i18n("Você está atrás: %s está no %s."), nome ? nome : "", ep);
+    snprintf(dst, tam, i18n("Você está atrás: %s está no %s."), nome, ep);
     return TRAVA_FRASE_ATRAS;
   }
   return TRAVA_FRASE_NADA;
@@ -243,9 +286,10 @@ static void arquivo(char *d, size_t tam) {
 // So com o mutex.
 static void gravar(void) {
   char nome[96], *buf, *p;
-  size_t tam = 256 + (size_t)nFila * 260;
+  size_t tam = 256 + (size_t)nFila * 300;
   int i, k;
-  for (i = 0; i < nTravas; i++) tam += 900 + (size_t)travas[i].n * 200;
+  for (i = 0; i < nTravas; i++)
+    tam += 900 + (size_t)travas[i].n * 560 + (size_t)travas[i].nLic * 160;
   buf = (char *)malloc(tam);
   if (!buf) return;
   p = buf;
@@ -258,14 +302,23 @@ static void gravar(void) {
                   t->titulo, t->poster);
     for (k = 0; k < t->n; k++) {
       const TravaMembro *m = &t->m[k];
-      p += snprintf(p, tam - (size_t)(p - buf), "M\t%d\t%d\t%d\t%d\t%lld\t%s\n",
-                    m->perfil, m->estado, m->t, m->e, m->em, m->pessoa[0] ? m->pessoa : "-");
+      p += snprintf(p, tam - (size_t)(p - buf), "M\t%d\t%d\t%d\t%d\t%lld\t%s\t%s\t%s\n",
+                    m->perfil, m->estado, m->t, m->e, m->em,
+                    m->pessoa[0] ? m->pessoa : "-",
+                    m->nome[0] ? m->nome : "-",
+                    m->avatar[0] ? m->avatar : "-");
+    }
+    for (k = 0; k < t->nLic && k < TRAVA_LICENCAS; k++) {
+      const TravaLicenca *l = &t->lic[k];
+      p += snprintf(p, tam - (size_t)(p - buf), "L\t%s\t%s\t%lld\t%d\n",
+                    l->de[0] ? l->de : "-", l->ep[0] ? l->ep : "-", l->criado, l->resposta);
     }
   }
   for (i = 0; i < nFila; i++)
-    p += snprintf(p, tam - (size_t)(p - buf), "O\t%s\t%s\t%d\t%d\t%d\t%s\t%d\n",
+    p += snprintf(p, tam - (size_t)(p - buf), "O\t%s\t%s\t%d\t%d\t%d\t%s\t%d\t%s\n",
                   fila[i].op, fila[i].id, fila[i].a, fila[i].b, fila[i].c,
-                  fila[i].pessoa[0] ? fila[i].pessoa : "-", fila[i].perfil);
+                  fila[i].pessoa[0] ? fila[i].pessoa : "-", fila[i].perfil,
+                  fila[i].ep[0] ? fila[i].ep : "-");
   arquivo(nome, sizeof nome);
   dados_gravar(nome, buf);
   free(buf);
@@ -323,6 +376,18 @@ void trava_carregar(void) {
           m->perfil = atoi(c[1]); m->estado = atoi(c[2]);
           m->t = atoi(c[3]); m->e = atoi(c[4]); m->em = atoll(c[5]);
           snprintf(m->pessoa, sizeof m->pessoa, "%s", strcmp(c[6], "-") ? c[6] : "");
+          if (n >= 8 && strcmp(c[7], "-")) snprintf(m->nome, sizeof m->nome, "%s", c[7]);
+          if (n >= 9 && strcmp(c[8], "-")) snprintf(m->avatar, sizeof m->avatar, "%s", c[8]);
+        }
+      } else if (c[0][0] == 'L' && n >= 5 && nTravas > 0) {
+        Trava *t = &travas[nTravas - 1];
+        if (t->nLic < TRAVA_LICENCAS) {
+          TravaLicenca *lic = &t->lic[t->nLic++];
+          memset(lic, 0, sizeof *lic);
+          snprintf(lic->de, sizeof lic->de, "%s", strcmp(c[1], "-") ? c[1] : "");
+          snprintf(lic->ep, sizeof lic->ep, "%s", strcmp(c[2], "-") ? c[2] : "");
+          lic->criado = atoll(c[3]);
+          lic->resposta = atoi(c[4]);
         }
       } else if (c[0][0] == 'O' && n >= 7 && nFila < TRAVA_FILA_MAX) {
         TravaOp *o = &fila[nFila++];
@@ -332,6 +397,7 @@ void trava_carregar(void) {
         o->a = atoi(c[3]); o->b = atoi(c[4]); o->c = atoi(c[5]);
         snprintf(o->pessoa, sizeof o->pessoa, "%s", strcmp(c[6], "-") ? c[6] : "");
         o->perfil = n >= 8 ? atoi(c[7]) : 1;
+        if (n >= 9 && strcmp(c[8], "-")) snprintf(o->ep, sizeof o->ep, "%s", c[8]);
       }
       l = fim ? fim + 1 : NULL;
     }
@@ -400,13 +466,15 @@ void trava_pessoa_do_perfil(int indice, char *dst, unsigned tam) {
 static int perfilDaPessoa(const char *pessoa) {
   size_t n = strlen(conta);
   int i;
-  if (!conta[0] || strncmp(pessoa, "nuvio:", 6) || strncmp(pessoa + 6, conta, n)) return 0;
+  const char *d;
+  if (!conta[0] || !pessoa || strncmp(pessoa, "nuvio:", 6) || strncmp(pessoa + 6, conta, n)) return 0;
   pessoa += 6 + n;
   if (!*pessoa) {
     for (i = 0; i < nPerfis; i++) if (perfis[i].primario) return perfis[i].indice;
     return 1;
   }
   if (*pessoa != ':' || !isdigit((unsigned char)pessoa[1])) return 0;
+  for (d = pessoa + 1; *d; d++) if (!isdigit((unsigned char)*d)) return 0;
   return atoi(pessoa + 1);
 }
 
@@ -435,9 +503,92 @@ int trava_da_serie(const char *serie, int perfil, int *idx, int max) {
   return k;
 }
 
+int trava_convites(int *idx, int max) {
+  int i, k = 0;
+  for (i = 0; i < nTravas; i++) {
+    int m = trava_membro_do_perfil(&travas[i], ativo);
+    if (m < 0 || travas[i].m[m].estado != TRAVA_CONVIDADO) continue;
+    if (idx && k < max) idx[k] = i;
+    k++;
+  }
+  return k;
+}
+
+int trava_esperando_perfil(int perfil, char *serie, size_t ns, char *titulo, size_t nt,
+                           char *quem, size_t nq, int *t, int *e) {
+  int i, melhor = -1, melhorFrente = -1;
+  if (serie && ns) serie[0] = 0;
+  if (titulo && nt) titulo[0] = 0;
+  if (quem && nq) quem[0] = 0;
+  if (t) *t = 0;
+  if (e) *e = 0;
+  if (perfil < 1) return 0;
+  for (i = 0; i < nTravas; i++) {
+    const Trava *tv = &travas[i];
+    int eu, j, frente = -1;
+    if (tv->modo != TRAVA_SEPARADOS || tv->pausada) continue;
+    eu = trava_membro_do_perfil(tv, perfil);
+    if (eu < 0 || tv->m[eu].estado != TRAVA_DENTRO) continue;
+    for (j = 0; j < tv->n; j++) {
+      const TravaMembro *m = &tv->m[j];
+      if (j == eu || m->estado != TRAVA_DENTRO) continue;
+      if (trava_ep_cmp(m->t, m->e, tv->m[eu].t, tv->m[eu].e) > 0 &&
+          (frente < 0 || trava_ep_cmp(m->t, m->e, tv->m[frente].t, tv->m[frente].e) > 0))
+        frente = j;
+    }
+    if (frente >= 0 && (melhor < 0 || tv->atualizado > travas[melhor].atualizado)) {
+      melhor = i;
+      melhorFrente = frente;
+    }
+  }
+  if (melhor < 0 || melhorFrente < 0) return 0;
+  {
+    const Trava *tv = &travas[melhor];
+    const TravaMembro *f = &tv->m[melhorFrente];
+    const char *nome = "";
+    if (f->perfil > 0) {
+      const TravaPerfil *tp = trava_perfil_indice(f->perfil);
+      if (tp && tp->nome[0]) nome = tp->nome;
+    }
+    if (!nome[0]) nome = f->nome[0] ? f->nome : f->pessoa;
+    if (serie && ns) snprintf(serie, ns, "%s", tv->serie);
+    if (titulo && nt) snprintf(titulo, nt, "%s", tv->titulo[0] ? tv->titulo : tv->serie);
+    if (quem && nq) snprintf(quem, nq, "%s", nome);
+    if (t) *t = f->t > 0 ? f->t : 1;
+    if (e) *e = f->t > 0 ? f->e + 1 : 1;
+  }
+  return 1;
+}
+
+int trava_todos_prontos(const char *serie, int perfil, int t, int e, TravaNEps nEps, void *ctx) {
+  char s[24];
+  int i, k, achou = 0;
+  serieDe(serie, s, sizeof s);
+  if (!s[0] || perfil < 1 || t <= 0 || e <= 0) return 0;
+  for (i = 0; i < nTravas; i++) {
+    const Trava *tv = &travas[i];
+    int eu, algumComecou = 0;
+    if (strcmp(tv->serie, s) || tv->modo != TRAVA_SEPARADOS || tv->pausada) continue;
+    eu = trava_membro_do_perfil(tv, perfil);
+    if (eu < 0 || tv->m[eu].estado != TRAVA_DENTRO) continue;
+    if (trava_n_dentro(tv) < 2) continue;
+    achou = 1;
+    if (!trava_liberado(tv, eu, t, e, 0, nEps, ctx, NULL, NULL)) return 0;
+    if (comecou(&tv->m[eu])) algumComecou = 1;
+    for (k = 0; k < tv->n; k++) {
+      if (k == eu || tv->m[k].estado != TRAVA_DENTRO) continue;
+      if (trava_ep_cmp(tv->m[k].t, tv->m[k].e, tv->m[eu].t, tv->m[eu].e) < 0) return 0;
+      if (comecou(&tv->m[k])) algumComecou = 1;
+    }
+    if (!algumComecou) return 0;
+  }
+  return achou;
+}
+
 // So com o mutex. Nunca passa do teto: sem lugar, a operacao mais velha de
 // "passo" sai (a posicao vai de novo no proximo passo, e o GET reconcilia).
-static void enfileirar(const char *op, const char *id, const char *pessoa, int a, int b, int c) {
+static void enfileirarEx(const char *op, const char *id, const char *pessoa, const char *ep,
+                         int a, int b, int c) {
   TravaOp *o;
   if (nFila >= TRAVA_FILA_MAX) {
     int i;
@@ -450,9 +601,14 @@ static void enfileirar(const char *op, const char *id, const char *pessoa, int a
   memset(o, 0, sizeof *o);
   snprintf(o->op, sizeof o->op, "%s", op);
   snprintf(o->id, sizeof o->id, "%s", id);
-  if (pessoa) snprintf(o->pessoa, sizeof o->pessoa, "%s", pessoa);
+  if (pessoa) limpo(o->pessoa, sizeof o->pessoa, pessoa);
+  if (ep) limpo(o->ep, sizeof o->ep, ep);
   o->perfil = ativo;
   o->a = a; o->b = b; o->c = c;
+}
+
+static void enfileirar(const char *op, const char *id, const char *pessoa, int a, int b, int c) {
+  enfileirarEx(op, id, pessoa, NULL, a, b, c);
 }
 
 static void preencherMembro(TravaMembro *m, int perfil) {
@@ -462,8 +618,17 @@ static void preencherMembro(TravaMembro *m, int perfil) {
   trava_pessoa_do_perfil(perfil, m->pessoa, sizeof m->pessoa);
 }
 
-int trava_criar(const char *serie, const char *titulo, const char *poster,
-                int modo, int pin, const int *pf, int n) {
+static void preencherAmigo(TravaMembro *m, const char *pessoa, const char *nome) {
+  memset(m, 0, sizeof *m);
+  m->perfil = 0;
+  m->estado = TRAVA_CONVIDADO;
+  limpo(m->pessoa, sizeof m->pessoa, pessoa);
+  if (nome && nome[0]) limpo(m->nome, sizeof m->nome, nome);
+}
+
+int trava_criar_com_amigos(const char *serie, const char *titulo, const char *poster,
+                           int modo, int pin, const int *pf, int nPerfis,
+                           const char *const *amigos, const char *const *nomes, int nAmigos) {
   Trava *t;
   int i, k, r;
   char s[24];
@@ -478,26 +643,46 @@ int trava_criar(const char *serie, const char *titulo, const char *poster,
   snprintf(t->serie, sizeof t->serie, "%s", s);
   limpo(t->titulo, sizeof t->titulo, titulo);
   limpo(t->poster, sizeof t->poster, poster);
-  t->modo = modo == TRAVA_JUNTOS ? TRAVA_JUNTOS : TRAVA_SEPARADOS;
-  t->pin = pin ? 1 : 0;
   t->local = 1;
   t->criado = t->atualizado = agora();
   trava_pessoa_do_perfil(ativo, t->criador, sizeof t->criador);
   preencherMembro(&t->m[t->n++], ativo);
-  for (i = 0; pf && i < n && t->n < TRAVA_MEMBROS; i++) {
+  for (i = 0; pf && i < nPerfis && t->n < TRAVA_MEMBROS; i++) {
     int dup = 0;
     if (pf[i] < 1) continue;
     for (k = 0; k < t->n; k++) if (t->m[k].perfil == pf[i]) dup = 1;
     if (!dup) preencherMembro(&t->m[t->n++], pf[i]);
   }
+  for (i = 0; amigos && i < nAmigos && t->n < TRAVA_MEMBROS; i++) {
+    int dup = 0, pp;
+    if (!amigos[i] || !amigos[i][0]) continue;
+    pp = perfilDaPessoa(amigos[i]);
+    if (pp > 0) {
+      for (k = 0; k < t->n; k++) if (t->m[k].perfil == pp) dup = 1;
+      if (!dup) preencherMembro(&t->m[t->n++], pp);
+      continue;
+    }
+    for (k = 0; k < t->n; k++) if (t->m[k].pessoa[0] && !strcmp(t->m[k].pessoa, amigos[i])) dup = 1;
+    if (!dup) preencherAmigo(&t->m[t->n++], amigos[i], nomes ? nomes[i] : NULL);
+  }
   if (t->n < 2) { pthread_mutex_unlock(&mtx); return -1; }
+  if (trava_tem_amigo(t)) { t->modo = TRAVA_SEPARADOS; t->pin = 0; }
+  else {
+    t->modo = modo == TRAVA_JUNTOS ? TRAVA_JUNTOS : TRAVA_SEPARADOS;
+    t->pin = pin ? 1 : 0;
+  }
   r = nTravas++;
   enfileirar("criar", t->id, NULL, 0, 0, 0);
   mudou();
   pthread_mutex_unlock(&mtx);
   printf("[trava] criada %s em %s (%s, %d membros)\n", travas[r].id, s,
-         modo == TRAVA_JUNTOS ? "juntos" : "separados", travas[r].n);
+         travas[r].modo == TRAVA_JUNTOS ? "juntos" : "separados", travas[r].n);
   return r;
+}
+
+int trava_criar(const char *serie, const char *titulo, const char *poster,
+                int modo, int pin, const int *pf, int n) {
+  return trava_criar_com_amigos(serie, titulo, poster, modo, pin, pf, n, NULL, NULL, 0);
 }
 
 enum { CAMPO_MODO, CAMPO_PIN, CAMPO_PAUSADA };
@@ -507,6 +692,11 @@ static int definirCampo(const char *id, int qual, int v) {
   pthread_mutex_lock(&mtx);
   i = achar(id);
   if (i >= 0) {
+    if ((qual == CAMPO_MODO && v == TRAVA_JUNTOS && trava_tem_amigo(&travas[i])) ||
+        (qual == CAMPO_PIN && v != 0 && trava_tem_amigo(&travas[i]))) {
+      pthread_mutex_unlock(&mtx);
+      return 0;
+    }
     c = qual == CAMPO_MODO ? &travas[i].modo : qual == CAMPO_PIN ? &travas[i].pin
                                                                  : &travas[i].pausada;
     if (*c != v) {
@@ -526,18 +716,18 @@ int trava_definir_modo(const char *id, int modo) {
 int trava_definir_pin(const char *id, int pin) { return definirCampo(id, CAMPO_PIN, pin ? 1 : 0); }
 int trava_definir_pausada(const char *id, int p) { return definirCampo(id, CAMPO_PAUSADA, p ? 1 : 0); }
 
-int trava_definir_membros(const char *id, const int *pf, int n) {
-  int i, k, r = 0;
-  pthread_mutex_lock(&mtx);
-  i = achar(id);
-  if (i >= 0) {
+static int definirMembrosLocked(const char *id, const int *pf, int nPerfis,
+                                const char *const *amigos, const char *const *nomes, int nAmigos) {
+  int i = achar(id), k, r = 0;
+  if (i < 0) return 0;
+  {
     Trava *t = &travas[i];
     Trava novo = *t;
     novo.n = 0;
-    // O ativo fica sempre (sair e outro gesto: trava_apagar ou "Sair").
+    // O ativo fica sempre (sair e outro gesto: trava_apagar ou trava_sair).
     for (k = 0; k < t->n; k++)
-      if (t->m[k].perfil == ativo || t->m[k].perfil == 0) novo.m[novo.n++] = t->m[k];
-    for (k = 0; pf && k < n && novo.n < TRAVA_MEMBROS; k++) {
+      if (t->m[k].perfil == ativo) { novo.m[novo.n++] = t->m[k]; break; }
+    for (k = 0; pf && k < nPerfis && novo.n < TRAVA_MEMBROS; k++) {
       int j, dup = 0, velho = -1;
       if (pf[k] < 1) continue;
       for (j = 0; j < novo.n; j++) if (novo.m[j].perfil == pf[k]) dup = 1;
@@ -546,9 +736,40 @@ int trava_definir_membros(const char *id, const int *pf, int n) {
       if (velho >= 0) { novo.m[novo.n] = t->m[velho]; novo.m[novo.n].estado = TRAVA_DENTRO; novo.n++; }
       else preencherMembro(&novo.m[novo.n++], pf[k]);
     }
+    for (k = 0; amigos && k < nAmigos && novo.n < TRAVA_MEMBROS; k++) {
+      int j, dup = 0, velho = -1, pp;
+      if (!amigos[k] || !amigos[k][0]) continue;
+      pp = perfilDaPessoa(amigos[k]);
+      if (pp > 0) {
+        for (j = 0; j < novo.n; j++) if (novo.m[j].perfil == pp) dup = 1;
+        if (!dup) {
+          for (j = 0; j < t->n; j++) if (t->m[j].perfil == pp) velho = j;
+          if (velho >= 0) { novo.m[novo.n] = t->m[velho]; novo.m[novo.n].estado = TRAVA_DENTRO; novo.n++; }
+          else preencherMembro(&novo.m[novo.n++], pp);
+        }
+        continue;
+      }
+      for (j = 0; j < novo.n; j++)
+        if (novo.m[j].pessoa[0] && !strcmp(novo.m[j].pessoa, amigos[k])) dup = 1;
+      if (dup) continue;
+      for (j = 0; j < t->n; j++)
+        if (t->m[j].pessoa[0] && !strcmp(t->m[j].pessoa, amigos[k])) velho = j;
+      if (velho >= 0) {
+        novo.m[novo.n] = t->m[velho];
+        novo.m[novo.n].perfil = 0;
+        if (novo.m[novo.n].estado == TRAVA_SAIU) novo.m[novo.n].estado = TRAVA_CONVIDADO;
+        if (nomes && nomes[k] && nomes[k][0]) limpo(novo.m[novo.n].nome, sizeof novo.m[novo.n].nome, nomes[k]);
+        novo.n++;
+      } else preencherAmigo(&novo.m[novo.n++], amigos[k], nomes ? nomes[k] : NULL);
+    }
     if (novo.n >= 2) {
       int igual = novo.n == t->n;
-      for (k = 0; igual && k < novo.n; k++) igual = novo.m[k].perfil == t->m[k].perfil;
+      if (trava_tem_amigo(&novo)) { novo.modo = TRAVA_SEPARADOS; novo.pin = 0; }
+      igual = igual && novo.modo == t->modo && novo.pin == t->pin;
+      for (k = 0; igual && k < novo.n; k++)
+        igual = novo.m[k].perfil == t->m[k].perfil &&
+                novo.m[k].estado == t->m[k].estado &&
+                !strcmp(novo.m[k].pessoa, t->m[k].pessoa);
       if (!igual) {
         novo.atualizado = agora();
         *t = novo;
@@ -558,8 +779,52 @@ int trava_definir_membros(const char *id, const int *pf, int n) {
       }
     }
   }
+  return r;
+}
+
+int trava_definir_membros_ext(const char *id, const int *pf, int nPerfis,
+                              const char *const *amigos, const char *const *nomes, int nAmigos) {
+  int r;
+  pthread_mutex_lock(&mtx);
+  r = definirMembrosLocked(id, pf, nPerfis, amigos, nomes, nAmigos);
   pthread_mutex_unlock(&mtx);
   return r;
+}
+
+int trava_definir_membros(const char *id, const int *pf, int n) {
+  const char *amigos[TRAVA_MEMBROS];
+  const char *nomes[TRAVA_MEMBROS];
+  int na = 0, i, k, r;
+  pthread_mutex_lock(&mtx);
+  i = achar(id);
+  if (i >= 0) {
+    for (k = 0; k < travas[i].n && na < TRAVA_MEMBROS; k++) {
+      if (travas[i].m[k].perfil == 0 && travas[i].m[k].estado != TRAVA_SAIU &&
+          travas[i].m[k].pessoa[0]) {
+        amigos[na] = travas[i].m[k].pessoa;
+        nomes[na] = travas[i].m[k].nome;
+        na++;
+      }
+    }
+  }
+  r = definirMembrosLocked(id, pf, n, amigos, nomes, na);
+  pthread_mutex_unlock(&mtx);
+  return r;
+}
+
+static void removerTravaLocked(int i, const char *op) {
+  int local = travas[i].local;
+  char id[TRAVA_ID_MAX];
+  snprintf(id, sizeof id, "%s", travas[i].id);
+  memmove(&travas[i], &travas[i + 1], sizeof travas[0] * (size_t)(nTravas - i - 1));
+  nTravas--;
+  if (local) {
+    // Nunca chegou ao servidor: as operacoes dela saem junto.
+    int k = 0, j;
+    for (j = 0; j < nFila; j++) if (strcmp(fila[j].id, id)) fila[k++] = fila[j];
+    nFila = k;
+  } else if (op) enfileirar(op, id, NULL, 0, 0, 0);
+  mudou();
 }
 
 int trava_apagar(const char *id) {
@@ -567,20 +832,122 @@ int trava_apagar(const char *id) {
   pthread_mutex_lock(&mtx);
   i = achar(id);
   if (i >= 0) {
-    int local = travas[i].local;
-    memmove(&travas[i], &travas[i + 1], sizeof travas[0] * (size_t)(nTravas - i - 1));
-    nTravas--;
-    if (local) {
-      // Nunca chegou ao servidor: as operacoes dela saem junto.
-      int k = 0, j;
-      for (j = 0; j < nFila; j++) if (strcmp(fila[j].id, id)) fila[k++] = fila[j];
-      nFila = k;
-    } else enfileirar("apagar", id, NULL, 0, 0, 0);
-    mudou();
+    removerTravaLocked(i, "apagar");
     r = 1;
   }
   pthread_mutex_unlock(&mtx);
   return r;
+}
+
+int trava_aceitar(const char *id) {
+  int i, eu, r = 0;
+  pthread_mutex_lock(&mtx);
+  i = achar(id);
+  if (i >= 0) {
+    eu = trava_membro_do_perfil(&travas[i], ativo);
+    if (eu >= 0 && travas[i].m[eu].estado == TRAVA_CONVIDADO) {
+      travas[i].m[eu].estado = TRAVA_DENTRO;
+      travas[i].atualizado = agora();
+      if (!travas[i].local) enfileirar("aceitar", id, NULL, 0, 0, 0);
+      mudou();
+      r = 1;
+    }
+  }
+  pthread_mutex_unlock(&mtx);
+  return r;
+}
+
+static int sairOuRecusar(const char *id, int somenteConvite) {
+  int i, eu, r = 0;
+  pthread_mutex_lock(&mtx);
+  i = achar(id);
+  if (i >= 0) {
+    eu = trava_membro_do_perfil(&travas[i], ativo);
+    if (eu >= 0 && travas[i].m[eu].estado != TRAVA_SAIU &&
+        (!somenteConvite || travas[i].m[eu].estado == TRAVA_CONVIDADO)) {
+      const char *op = travas[i].m[eu].estado == TRAVA_CONVIDADO ? "recusar" : "sair";
+      int k, resto = 0, outroLocal = 0;
+      for (k = 0; k < travas[i].n; k++) {
+        if (k == eu || travas[i].m[k].estado == TRAVA_SAIU) continue;
+        resto++;
+        if (travas[i].m[k].perfil > 0) outroLocal = 1;
+      }
+      if (resto < 2 || !outroLocal) removerTravaLocked(i, op);
+      else {
+        travas[i].m[eu].estado = TRAVA_SAIU;
+        travas[i].atualizado = agora();
+        if (!travas[i].local) enfileirar(op, id, NULL, 0, 0, 0);
+        mudou();
+      }
+      r = 1;
+    }
+  }
+  pthread_mutex_unlock(&mtx);
+  return r;
+}
+
+int trava_recusar(const char *id) { return sairOuRecusar(id, 1); }
+int trava_sair(const char *id) { return sairOuRecusar(id, 0); }
+
+static void upsertLicenca(Trava *tv, const char *de, const char *ep, long long criado, int resp) {
+  int k;
+  for (k = 0; k < tv->nLic && k < TRAVA_LICENCAS; k++) {
+    if (!strcmp(tv->lic[k].de, de) && !strcmp(tv->lic[k].ep, ep)) {
+      if (criado > 0 && tv->lic[k].criado <= 0) tv->lic[k].criado = criado;
+      tv->lic[k].resposta = resp;
+      return;
+    }
+  }
+  if (tv->nLic >= TRAVA_LICENCAS) {
+    memmove(&tv->lic[1], &tv->lic[0], sizeof tv->lic[0] * (TRAVA_LICENCAS - 1));
+    tv->nLic = TRAVA_LICENCAS - 1;
+  } else if (tv->nLic > 0) {
+    memmove(&tv->lic[1], &tv->lic[0], sizeof tv->lic[0] * (size_t)tv->nLic);
+  }
+  memset(&tv->lic[0], 0, sizeof tv->lic[0]);
+  limpo(tv->lic[0].de, sizeof tv->lic[0].de, de);
+  limpo(tv->lic[0].ep, sizeof tv->lic[0].ep, ep);
+  tv->lic[0].criado = criado;
+  tv->lic[0].resposta = resp;
+  tv->nLic++;
+}
+
+int trava_licenca_pedir(const char *id, int t, int e) {
+  int i;
+  char pessoa[TRAVA_PESSOA_MAX], ep[32];
+  if (!id || t < 1 || e < 1) return 0;
+  pthread_mutex_lock(&mtx);
+  i = achar(id);
+  if (i >= 0) {
+    trava_pessoa_do_perfil(ativo, pessoa, sizeof pessoa);
+    if (!pessoa[0]) snprintf(pessoa, sizeof pessoa, "perfil:%d", ativo);
+    snprintf(ep, sizeof ep, "T%dE%d", t, e);
+    upsertLicenca(&travas[i], pessoa, ep, agora(), -1);
+    travas[i].atualizado = agora();
+    if (!travas[i].local) enfileirar("licenca", id, pessoa, t, e, 0);
+    mudou();
+    pthread_mutex_unlock(&mtx);
+    return 1;
+  }
+  pthread_mutex_unlock(&mtx);
+  return 0;
+}
+
+int trava_licenca_responder(const char *id, const char *de, const char *ep, int permitir) {
+  int i, v = permitir ? 1 : 0;
+  if (!id || !de || !de[0] || !ep || !ep[0]) return 0;
+  pthread_mutex_lock(&mtx);
+  i = achar(id);
+  if (i >= 0) {
+    upsertLicenca(&travas[i], de, ep, agora(), v);
+    travas[i].atualizado = agora();
+    if (!travas[i].local) enfileirarEx("licresp", id, de, ep, 0, 0, v);
+    mudou();
+    pthread_mutex_unlock(&mtx);
+    return 1;
+  }
+  pthread_mutex_unlock(&mtx);
+  return 0;
 }
 
 // So com o mutex. Registra "alcancou voce" quando o membro `k` passa do ponto
@@ -672,6 +1039,65 @@ void trava_definir_rev(long long r) {
   pthread_mutex_unlock(&mtx);
 }
 
+// Numero na profundidade 1 de um objeto JSON [ini, fim), evitando colisao com
+// chaves internas como `licencas[].criado`.
+static double jsNumRaiz(const char *ini, const char *fim, const char *chave, double padrao) {
+  const char *p = ini;
+  size_t cn;
+  int prof = 0;
+  if (!ini || !chave) return padrao;
+  cn = strlen(chave);
+  if (!fim) fim = ini + strlen(ini);
+  while (p < fim && *p && *p != '{') p++;
+  for (; p < fim && *p; p++) {
+    if (*p == '"') {
+      const char *q = p + 1;
+      for (; q < fim && *q; q++) {
+        if (*q == '\\' && q + 1 < fim && q[1]) q++;
+        else if (*q == '"') break;
+      }
+      if (q >= fim || *q != '"') break;
+      if (prof == 1) {
+        const char *v = q + 1;
+        while (v < fim && (unsigned char)*v <= ' ') v++;
+        if (v < fim && *v == ':' && (size_t)(q - p - 1) == cn && !memcmp(p + 1, chave, cn)) {
+          const char *s = v + 1;
+          while (s < fim && (unsigned char)*s <= ' ') s++;
+          if (s < fim && *s == '"') s++;
+          if (s < fim && ((*s >= '0' && *s <= '9') || *s == '-' || *s == '.')) {
+            char num[64], *fn;
+            const char *e = s;
+            size_t len;
+            double d;
+            while (e < fim && ((*e >= '0' && *e <= '9') || *e == '-' || *e == '+' ||
+                               *e == '.' || *e == 'e' || *e == 'E')) e++;
+            len = (size_t)(e - s);
+            if (len < sizeof num) {
+              memcpy(num, s, len); num[len] = 0;
+              d = strtod(num, &fn);
+              if (fn != num) return d;
+            }
+          }
+        }
+      }
+      p = q;
+    } else if (*p == '{' || *p == '[') prof++;
+    else if (*p == '}' || *p == ']') { if (--prof <= 0) break; }
+  }
+  return padrao;
+}
+
+static int temFilaOp(const char *id, const char *op, int perfil) {
+  int j;
+  for (j = 0; j < nFila; j++) {
+    if (strcmp(fila[j].id, id)) continue;
+    if (op && strcmp(fila[j].op, op)) continue;
+    if (perfil > 0 && fila[j].perfil != perfil) continue;
+    return 1;
+  }
+  return 0;
+}
+
 int trava_aplicar_servidor(const char *json, int perfil) {
   const char *a;
   Trava novas[TRAVA_MAX];
@@ -680,7 +1106,7 @@ int trava_aplicar_servidor(const char *json, int perfil) {
   memset(novas, 0, sizeof novas);
   a = js_array(json, NULL, "travas");
   while (a && *a == '{' && n < TRAVA_MAX) {
-    const char *f = js_fim(a), *mm;
+    const char *f = js_fim(a), *mm, *ll;
     Trava *t = &novas[n];
     char tmp[TRAVA_PESSOA_MAX];
     memset(t, 0, sizeof *t);
@@ -692,18 +1118,23 @@ int trava_aplicar_servidor(const char *json, int perfil) {
     limpo(t->titulo, sizeof t->titulo, tmp);
     { char p[400] = ""; js_texto_raiz_em(a, f, "poster", p, sizeof p); limpo(t->poster, sizeof t->poster, p); }
     js_texto_raiz_em(a, f, "criador", t->criador, sizeof t->criador);
-    t->modo = (int)js_num(a, f, "modo", 1) == 0 ? TRAVA_JUNTOS : TRAVA_SEPARADOS;
-    t->pin = (int)js_num(a, f, "pin", 0) ? 1 : 0;
-    t->pausada = (int)js_num(a, f, "pausada", 0) ? 1 : 0;
-    t->criado = (long long)js_num(a, f, "criado", 0);
-    t->atualizado = (long long)js_num(a, f, "atualizado", 0);
+    t->modo = (int)jsNumRaiz(a, f, "modo", 1) == 0 ? TRAVA_JUNTOS : TRAVA_SEPARADOS;
+    t->pin = (int)jsNumRaiz(a, f, "pin", 0) ? 1 : 0;
+    t->pausada = (int)jsNumRaiz(a, f, "pausada", 0) ? 1 : 0;
+    t->criado = (long long)jsNumRaiz(a, f, "criado", 0);
+    t->atualizado = (long long)jsNumRaiz(a, f, "atualizado", 0);
     mm = js_array(a, f, "membros");
     while (mm && *mm == '{' && t->n < TRAVA_MEMBROS) {
       const char *mf = js_fim(mm);
       TravaMembro *m = &t->m[t->n];
+      char ntmp[64] = "", atmp[256] = "";
       if (!mf) break;
       memset(m, 0, sizeof *m);
       js_texto(mm, mf, "pessoa", m->pessoa, sizeof m->pessoa);
+      js_texto(mm, mf, "nome", ntmp, sizeof ntmp);
+      js_texto(mm, mf, "av", atmp, sizeof atmp);
+      limpo(m->nome, sizeof m->nome, ntmp);
+      limpo(m->avatar, sizeof m->avatar, atmp);
       m->estado = (int)js_num(mm, mf, "estado", TRAVA_DENTRO);
       m->t = (int)js_num(mm, mf, "t", 0);
       m->e = (int)js_num(mm, mf, "e", 0);
@@ -711,26 +1142,88 @@ int trava_aplicar_servidor(const char *json, int perfil) {
       if (m->pessoa[0]) t->n++;
       mm = js_prox(mf);
     }
+    ll = js_array(a, f, "licencas");
+    while (ll && *ll == '{' && t->nLic < TRAVA_LICENCAS) {
+      const char *lf = js_fim(ll);
+      TravaLicenca *l = &t->lic[t->nLic];
+      if (!lf) break;
+      memset(l, 0, sizeof *l);
+      js_texto(ll, lf, "de", l->de, sizeof l->de);
+      js_texto(ll, lf, "ep", l->ep, sizeof l->ep);
+      l->criado = (long long)js_num(ll, lf, "criado", 0);
+      l->resposta = (int)js_num(ll, lf, "resposta", -1);
+      if (l->de[0] && l->ep[0]) t->nLic++;
+      ll = js_prox(lf);
+    }
     if (t->id[0] && t->serie[0] && t->n > 0) n++;
     a = js_prox(f);
   }
   pthread_mutex_lock(&mtx);
-  for (i = 0; i < n; i++) {
+  for (i = 0; i < n; ) {
     Trava *t = &novas[i];
-    int velho = achar(t->id);
+    int velho, j;
+    if (temFilaOp(t->id, "apagar", 0)) {
+      memmove(&novas[i], &novas[i + 1], sizeof novas[0] * (size_t)(n - i - 1));
+      n--;
+      continue;
+    }
+    velho = achar(t->id);
+    if (velho >= 0 && temFilaOp(t->id, "membros", 0)) {
+      t->n = travas[velho].n;
+      memcpy(t->m, travas[velho].m, sizeof t->m);
+      t->modo = travas[velho].modo;
+      t->pin = travas[velho].pin;
+    }
     for (k = 0; k < t->n; k++) {
       TravaMembro *m = &t->m[k];
       m->perfil = perfilDaPessoa(m->pessoa);
+      if (m->perfil == perfil && (temFilaOp(t->id, "sair", perfil) || temFilaOp(t->id, "recusar", perfil)))
+        m->estado = TRAVA_SAIU;
+      else if (m->perfil == perfil && temFilaOp(t->id, "aceitar", perfil) && m->estado == TRAVA_CONVIDADO)
+        m->estado = TRAVA_DENTRO;
       // A posicao local MAIS ADIANTADA fica: o passo dela pode estar na fila.
-      if (velho >= 0) {
-        int j = trava_membro_do_perfil(&travas[velho], m->perfil);
-        if (j >= 0 && m->perfil > 0) {
-          const TravaMembro *v = &travas[velho].m[j];
-          if (trava_ep_cmp(v->t, v->e, m->t, m->e) > 0) { m->t = v->t; m->e = v->e; m->em = v->em; }
-          else if (trava_ep_cmp(m->t, m->e, v->t, v->e) > 0) notarAlcance(t, k, v->t, v->e);
+      if (velho >= 0 && m->perfil > 0) {
+        int jv = trava_membro_do_perfil(&travas[velho], m->perfil);
+        if (jv >= 0) {
+          const TravaMembro *v = &travas[velho].m[jv];
+          if (trava_ep_cmp(v->t, v->e, m->t, m->e) > 0) {
+            m->t = v->t; m->e = v->e; m->em = v->em;
+          }
         }
       }
     }
+    if (velho >= 0) {
+      for (k = 0; k < t->n; k++) {
+        const TravaMembro *m = &t->m[k];
+        int jv = -1;
+        if (m->perfil > 0) jv = trava_membro_do_perfil(&travas[velho], m->perfil);
+        else {
+          for (j = 0; j < travas[velho].n; j++)
+            if (travas[velho].m[j].pessoa[0] && !strcmp(travas[velho].m[j].pessoa, m->pessoa)) { jv = j; break; }
+        }
+        if (jv >= 0) {
+          const TravaMembro *v = &travas[velho].m[jv];
+          if (m->estado == TRAVA_DENTRO && v->estado == TRAVA_DENTRO &&
+              trava_ep_cmp(m->t, m->e, v->t, v->e) > 0)
+            notarAlcance(t, k, v->t, v->e);
+        }
+      }
+      if (temFilaOp(t->id, "modo", 0)) t->modo = travas[velho].modo;
+      if (temFilaOp(t->id, "pin", 0)) t->pin = travas[velho].pin;
+      if (temFilaOp(t->id, "pausar", 0)) t->pausada = travas[velho].pausada;
+    }
+    for (j = 0; j < nFila; j++) {
+      const TravaOp *op = &fila[j];
+      if (strcmp(op->id, t->id)) continue;
+      if (!strcmp(op->op, "licenca")) {
+        char ep[32];
+        snprintf(ep, sizeof ep, "T%dE%d", op->a, op->b);
+        upsertLicenca(t, op->pessoa, ep, agora(), -1);
+      } else if (!strcmp(op->op, "licresp")) {
+        upsertLicenca(t, op->pessoa, op->ep, agora(), op->c);
+      }
+    }
+    i++;
   }
   // As locais (ainda nao confirmadas) e as que tem operacao na fila ficam como
   // estao: o servidor ainda nao sabe delas.
@@ -738,7 +1231,10 @@ int trava_aplicar_servidor(const char *json, int perfil) {
     int j, temOp = 0, ja = 0;
     for (j = 0; j < n; j++) if (!strcmp(novas[j].id, travas[i].id)) ja = 1;
     if (ja) continue;
-    for (j = 0; j < nFila; j++) if (!strcmp(fila[j].id, travas[i].id) && strcmp(fila[j].op, "passo")) temOp = 1;
+    for (j = 0; j < nFila; j++)
+      if (!strcmp(fila[j].id, travas[i].id) && strcmp(fila[j].op, "passo") &&
+          strcmp(fila[j].op, "apagar") && strcmp(fila[j].op, "sair") && strcmp(fila[j].op, "recusar"))
+        temOp = 1;
     if (travas[i].local || temOp || trava_membro_do_perfil(&travas[i], perfil) < 0)
       novas[n++] = travas[i];
   }
@@ -789,7 +1285,7 @@ int trava_fila_tirar(const TravaOp *op) {
   for (i = 0; i < nFila; i++) {
     const TravaOp *o = &fila[i];
     if (!strcmp(o->op, op->op) && !strcmp(o->id, op->id) && !strcmp(o->pessoa, op->pessoa) &&
-        o->a == op->a && o->b == op->b && o->c == op->c) {
+        !strcmp(o->ep, op->ep) && o->a == op->a && o->b == op->b && o->c == op->c) {
       memmove(&fila[i], &fila[i + 1], sizeof fila[0] * (size_t)(nFila - i - 1));
       nFila--;
       gravar();

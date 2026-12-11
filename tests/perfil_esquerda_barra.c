@@ -1,9 +1,6 @@
-// #371 (Samsung S95C .tpk, 2.0.2): on "Profile & Stats", Left at the left edge
-// opens the sidebar OVER the page (app.c: saiuPorEsquerda -> menu_abrir). The
-// page used to call perfil_fechar() there, which clears `aberto`, and
-// perfil_desenhar / perfil_evento both return early when !aberto: the sidebar
-// opened over an empty screen and, once closed, the page stayed blank and dead.
-// Left at the edge must ask for the bar WITHOUT closing the page; Back still closes.
+// #371 (atualizado Perfil 2.1): na borda esquerda da pagina (aba Visao geral,
+// Ritmo do mes, Parceiros/Horarios em Sobre voce ou estado vazio), Esquerda
+// pede a barra SEM fechar `aberto`; Voltar fecha.
 #include "../src/perfil.c"
 #include "dados.h"
 #include "socialvis.h"
@@ -27,7 +24,6 @@ static void abrir_com_dados(int nDias, int nDestaques) {
   perfil_definir_dados(&d);
 }
 
-// Friends come from socialvis (the same feed the Friends card reads).
 static void com_amigos(int n) {
   SvEvento v[3];
   memset(v, 0, sizeof v);
@@ -46,34 +42,52 @@ int main(void) {
   dados_iniciar("deploy/app/art");
   ajustes_dir(dados_dir());
 
-  abrir_com_dados(30, 3);                 // calendar column, first day
-  tecla(SDLK_LEFT);
-  assert(perfil_quer_sair());             // the router opens the bar
-  assert(perfil_aberto());                // ...and the page must stay alive under it
-
-  abrir_com_dados(0, 3);                  // no calendar: the cards column is the edge
-  assert(secao == 1);
+  // 1. Abertura cai no seletor de mes (Z1_MES); Down cai no Ritmo do mes (parada unica)
+  //    e Left pede a barra mantendo `perfil_aberto()`.
+  abrir_com_dados(30, 3);
+  assert(focoZ1 == Z1_MES);
+  tecla(SDLK_DOWN);
+  assert(focoZ1 == Z1_RITMO);
   tecla(SDLK_LEFT);
   assert(perfil_quer_sair());
   assert(perfil_aberto());
 
-  com_amigos(2);                          // friends-only: no days, no cards, 2 friends
-  abrir_com_dados(0, 0);
-  assert(secao == 2 && rostosCabem() == 2);
-  tecla(SDLK_DOWN);                       // second friend row
-  tecla(SDLK_UP);                         // back to the first row: still inside
+  // 2. Direita no Ritmo do mes pula direto para Destaques (nao prende em 31 celulas);
+  //    Esquerda volta ao Ritmo do mes e de novo pede a barra.
+  abrir_com_dados(30, 3);
+  tecla(SDLK_DOWN);
+  tecla(SDLK_RIGHT);
+  assert(focoZ1 == Z1_DEST);
+  tecla(SDLK_LEFT);
+  assert(focoZ1 == Z1_RITMO && !perfil_quer_sair());
+  tecla(SDLK_LEFT);
+  assert(perfil_quer_sair() && perfil_aberto());
+
+  // 3. Sem destaques, Direita no Ritmo vai para Amigos; Esquerda volta e pede a barra.
+  com_amigos(2);
+  abrir_com_dados(30, 0);
+  assert(rostosCabem() == 2);
+  tecla(SDLK_DOWN);
+  tecla(SDLK_RIGHT);
+  assert(focoZ1 == Z1_AMIGO);
+  tecla(SDLK_DOWN);                       // segundo amigo
+  tecla(SDLK_UP);                         // volta ao primeiro amigo: continua na tela
   assert(!perfil_quer_sair() && amigo == 0);
-  tecla(SDLK_LEFT);                       // first face, nothing to the left: the edge
-  assert(perfil_quer_sair());
-  assert(perfil_aberto());
-
-  com_amigos(0);                          // nothing at all: 0 days, 0 cards, 0 friends
-  abrir_com_dados(0, 0);
+  tecla(SDLK_LEFT);                       // volta para Ritmo do mes
+  assert(focoZ1 == Z1_RITMO && !perfil_quer_sair());
   tecla(SDLK_LEFT);
-  assert(perfil_quer_sair());
-  assert(perfil_aberto());
+  assert(perfil_quer_sair() && perfil_aberto());
 
-  abrir_com_dados(30, 3);                 // Back is still the way out to Home
+  // 4. Borda esquerda na aba Visao geral do switch tambem pede a barra.
+  com_amigos(0);
+  abrir_com_dados(0, 0);
+  tecla(SDLK_UP);                         // Z1_SEG ("Visao geral")
+  assert(focoZ1 == Z1_SEG && segIdx == 0);
+  tecla(SDLK_LEFT);
+  assert(perfil_quer_sair() && perfil_aberto());
+
+  // 5. Back fecha de verdade.
+  abrir_com_dados(30, 3);
   tecla(SDLK_AC_BACK);
   assert(perfil_quer_sair());
   assert(!perfil_aberto());

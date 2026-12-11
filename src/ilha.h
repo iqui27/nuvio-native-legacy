@@ -96,12 +96,16 @@ typedef struct {
   // cabecalho de 64 com o icone, o `kicker` e a hora, e embaixo titulo, texto
   // e botoes, sem ladrilho. A queda da sessao anterior usa.
   int  cabecalho;
+  unsigned prazoMs;
   // RESULTADO (enquete, N3): com `resultado` = 1, `lista[i]` vira linha de
   // resultado — texto, `pct[i]` (0..100) na ponta e um trilho de 6 px; `escolha`
   // (1..3, 0 = nenhuma) destaca a opcao da pessoa.
   int  resultado;
   int  pct[3];
   int  escolha;
+  // Fluxo 09 C2: foco inicial (0..ILHA_MODAL_BOTOES-1) e estilo MODAL21_BTN_*.
+  int  focoInicial;
+  int  botaoEstilo[ILHA_MODAL_BOTOES];
 } IlhaModal;
 
 // O aviso completo. `texto` aceita ENFASE: o trecho entre dois ILHA_FORTE sai
@@ -267,6 +271,7 @@ int  ilha_cartao_na_tela(void);
 int  ilha_modal_abrir(void);
 void ilha_modal_fechar(int seco);   // seco = 1: some sem recolher (virou o painel)
 int  ilha_modal_aberto(void);
+int  ilha_modal_teste_foco(void);
 int  ilha_modal_visivel(void);
 // Teclado do modal (come tudo enquanto aberto) e a AZUL que abre o modal
 // do aviso. Fora dele devolve 0.
