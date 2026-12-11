@@ -2680,20 +2680,17 @@ static int simklChaveIgual(const char *ini, const char *fim, const char *lit) {
   return (size_t)(fim - ini) == len && !strncmp(ini, lit, len);
 }
 
-// 0: {} ou null valido sem notas; 1: objeto valido com categorias; -1: desconhecido/erro.
+// 1: objeto valido com ao menos uma categoria reconhecida; -1: qualquer outra
+// forma. `null` ou `{}` na raiz nao tem significado comprovado para
+// GET /sync/ratings sem filtro (a documentacao oficial so atesta resultado
+// vazio para /sync/all-items/{type}/{status} e `{}` para a consulta COM filtro
+// de tipo/nota), entao ambos ficam desconhecidos e nao autorizam POST.
 static int simklRaizNotasValida(const char *r) {
   if (!r) return -1;
   const char *p = simklPularEsp(r);
-  if (!strncmp(p, "null", 4)) {
-    p = simklPularEsp(p + 4);
-    return *p == '\0' ? 0 : -1;
-  }
   if (*p != '{') return -1;
   p = simklPularEsp(p + 1);
-  if (*p == '}') {
-    p = simklPularEsp(p + 1);
-    return *p == '\0' ? 0 : -1;
-  }
+  if (*p == '}') return -1;
   int temCategoria = 0;
   for (;;) {
     const char *kf = simklFimCadeia(p);
@@ -2729,27 +2726,53 @@ static int simklRaizNotasValida(const char *r) {
   return temCategoria ? 1 : -1;
 }
 
+// 1 quando a categoria existe em forma de array na raiz do objeto; 0 em
+// categoria omitida ou null. Ausencia comprovada exige array presente: a
+// documentacao oficial nao atesta o significado de categoria null/omitida em
+// GET /sync/ratings, entao elas deixam o estado desconhecido.
+static int notaCategoriaArray(const char *r, const char *chave) {
+  const char *ini = r, *fim, *v, *vf;
+  while (*ini && (unsigned char)*ini <= ' ') ini++;
+  if (*ini != '{') return 0;
+  fim = js_fim(ini);
+  if (!fim) return 0;
+  if (!valorRaiz(ini, fim, chave, &v, &vf)) return 0;
+  return *v == '[';
+}
+
 static int notaRemota(const SmkNota *a) {
   int st, igual = -1;
   int filme = !strcmp(a->tipo, "movie");
   int tipoAlvo = filme ? DIARIO_FILME : DIARIO_SERIE;
   char *r = pedir(a->pedido, 'G', "/sync/ratings", NULL, NULL, &st);
   int raiz = (r && st == 200) ? simklRaizNotasValida(r) : -1;
-  if (raiz == 0) {
-    igual = 0;
-  } else if (raiz == 1) {
+  if (raiz == 1) {
+    // Um item filme pode estar em "movies" ou "anime" (serie: "shows"/"anime");
+    // a ausencia so e comprovada quando toda categoria que pode conter o item
+    // veio em forma de array e o item nao esta em nenhuma delas.
+    int prova = notaCategoriaArray(r, filme ? "movies" : "shows") &&
+                notaCategoriaArray(r, "anime");
+    int divergente = 0;
     for (int cap = SMK_GOSTO_MAX; (size_t)cap <= REDE_CORPO_MAXIMO / sizeof(FarolNotaSync); cap *= 2) {
       FarolNotaSync *notas = malloc(sizeof *notas * (size_t)cap);
       int n = notas ? lerNotasCom(r, notas, cap, NULL, NULL, 0, tipoAlvo) : -1;
       for (int i = 0; i < n; i++)
-        if (notas[i].tipo == tipoAlvo &&
-            notas[i].nota == a->nota && !strcmp(notas[i].id, a->id)) {
-          igual = 1;
-          break;
+        if (notas[i].tipo == tipoAlvo && !strcmp(notas[i].id, a->id)) {
+          if (notas[i].nota == a->nota) {
+            igual = 1;
+            break;
+          }
+          // O item foi observado em array valido com outra nota: o estado
+          // remoto e conhecido e o envio confirmado pelo usuario e informado,
+          // nao cego — nao depende de prova de categoria.
+          divergente = 1;
         }
       free(notas);
       if (igual == 1 || n < 0) break;
-      if (n < cap) { igual = 0; break; }
+      if (n < cap) {
+        if (igual != 1) igual = (divergente || prova) ? 0 : -1;
+        break;
+      }
     }
   }
   free(r);

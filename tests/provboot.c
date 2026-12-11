@@ -135,10 +135,10 @@ char *rede_baixar_com(const char *u, int s, const char *const *c) {
                   "\"show\":{\"ids\":{\"imdb\":\"tt6601\"}}}]");
   }
   int valor = arquivoContem(remotoNota(u), "7") ? 7 : arquivoContem(remotoNota(u), "5") ? 5 : 0;
-  if (!valor) return strdup(trakt ? "[]" : "{\"movies\":[]}");
-  char corpo[172];
+  if (!valor) return strdup(trakt ? "[]" : "{\"movies\":[],\"shows\":[],\"anime\":[]}");
+  char corpo[192];
   snprintf(corpo, sizeof corpo, trakt ? "[{\"rating\":%d,\"movie\":{\"ids\":{\"imdb\":\"tt6601\"}}}]"
-    : "{\"movies\":[{\"user_rating\":%d,\"movie\":{\"ids\":{\"imdb\":\"tt6601\"}}}]}", valor);
+    : "{\"movies\":[{\"user_rating\":%d,\"movie\":{\"ids\":{\"imdb\":\"tt6601\"}}}],\"shows\":[],\"anime\":[]}", valor);
   return strdup(corpo);
 }
 

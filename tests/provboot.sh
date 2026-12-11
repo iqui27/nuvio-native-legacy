@@ -316,13 +316,21 @@ simkl_bloqueia() {
   echo "P1-1 simkl falha segura ($rotulo): OK"
 }
 
-simkl_envia "" "{}" "objeto vazio"
-simkl_envia "" "null" "null literal"
-simkl_envia "" "  null  " "null com espacos"
-simkl_envia "" "{\"movies\":null,\"shows\":null,\"anime\":null}" "categorias null"
-simkl_envia "" "{\"shows\":[]}" "categoria movies omitida"
-simkl_envia "PROVBOOT_SERIE_TITULO=1" "{\"movies\":[]}" "categoria shows omitida"
+# ausencia comprovada: categorias relevantes presentes em forma de array
+simkl_envia "" "{\"movies\":[],\"anime\":[]}" "filme ausente com prova"
+simkl_envia "PROVBOOT_SERIE_TITULO=1" "{\"shows\":[],\"anime\":[]}" "serie ausente com prova"
+simkl_envia "" "{\"movies\":[],\"anime\":[],\"shows\":null}" "categoria irrelevante null nao bloqueia"
+# item observado em array valido com nota divergente: estado conhecido, envio informado
 simkl_envia "PROVBOOT_SERIE_TITULO=1" "{\"anime\":[{\"user_rating\":5,\"anime\":{\"ids\":{\"imdb\":\"tt6601\"}}}]}" "anime com nota diferente"
+
+# sem significado comprovado para GET /sync/ratings sem filtro: zero envios
+simkl_bloqueia 200 "{}" "objeto vazio"
+simkl_bloqueia 200 "null" "null literal"
+simkl_bloqueia 200 "  null  " "null com espacos"
+simkl_bloqueia 200 "{\"movies\":null,\"shows\":null,\"anime\":null}" "categorias null"
+simkl_bloqueia 200 "{\"shows\":[]}" "categoria movies omitida"
+simkl_bloqueia 200 "{\"movies\":[]}" "categoria shows omitida"
+simkl_bloqueia 200 "{\"movies\":[],\"anime\":null}" "anime null para filme"
 
 simkl_ja_tem "PROVBOOT_SERIE_TITULO=1" "{\"anime\":[{\"user_rating\":7,\"anime\":{\"ids\":{\"imdb\":\"tt6601\"}}}]}" "anime serie ja avaliada"
 simkl_ja_tem "" "{\"anime\":[{\"user_rating\":7,\"anime\":{\"ids\":{\"imdb\":\"tt6601\"}}}]}" "anime filme ja avaliado"
