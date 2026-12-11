@@ -201,6 +201,7 @@ static Stream *lista;
 static int n = 0;
 // Workers publish source mutations; UI caches consume this revision.
 static _Atomic unsigned folhaRevisao;
+static int scanValidoAte;   // #705: declaracao adiantada — definicao junto da varredura
 static unsigned folhaDadosVersao;
 static void folhaDados(void);
 static void conferenciaPublicar(int i, unsigned geracao, int estado);
@@ -219,6 +220,7 @@ static void cacheConfirmar(Stream *s) {
   s->cacheNegado = 0;
   s->cacheNativo = 1;
   atomic_fetch_add(&folhaRevisao, 1);
+  scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
 }
 // ORDEM DE EXIBICAO (#221). `lista` so cresce no fim (stream_lista_acrescentar)
 // e e por isso que os indices dela nao mudam com a busca em andamento: a
@@ -363,6 +365,7 @@ static void fitAbrir(void) {
   fitFotoOrigem = midia ? SF_DUR_MEDIA : meta ? SF_DUR_METADATA : SF_DUR_DESCONHECIDA;
   fitN = 0;
   atomic_fetch_add(&folhaRevisao, 1);
+  scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
 }
 
 // Cache by stable raw index, not display position. URL resolution and new
@@ -473,6 +476,7 @@ static int fitLinhas(int i) {
 }
 void stream_definir_alvo(const char *id) {
   if (strcmp(alvoPedido, id ? id : "")) { incompatRevelada = 0; atomic_fetch_add(&folhaRevisao, 1); }
+  scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
   snprintf(alvoPedido, sizeof alvoPedido, "%s", id ? id : "");
   audioext_alvo(alvoPedido);
 }
@@ -564,6 +568,7 @@ void stream_filtro_atualizar(void) {
   pthread_mutex_lock(&verTrava);
   for (int i = 0; i < n; i++) filtroEscopo(&lista[i]);
   atomic_fetch_add(&folhaRevisao, 1);
+  scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
   pthread_mutex_unlock(&verTrava);
 }
 // Filtro TEMPORARIO desta reproducao (acoes de fonte do Farol, farolacao_fonte.c):
@@ -651,6 +656,7 @@ void stream_vod_falhou(int indice) {
 }
 void stream_vod_tocou(int indice) {
   atomic_fetch_add(&folhaRevisao, 1);
+  scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
   if (indice >= 0 && indice < n) {
     fontesmortas_limpar(&lista[indice]);
     conferenciaPublicar(indice, stream_lista_geracao(), FA_OK);
@@ -664,6 +670,7 @@ int stream_automatico_excluir(int indice) {
     automaticasExcluidas[nAutomaticasExcluidas++] = indice;
     resultado = 1;
     atomic_fetch_add(&folhaRevisao, 1);
+    scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
   }
   pthread_mutex_unlock(&autoExclTrava);
   return resultado;
@@ -970,6 +977,7 @@ void stream_definir_lista_idade(const Stream *l, int qtd, Uint32 idade) {
   temRecebidaEm = 1;
   listaGeracao++;
   atomic_fetch_add(&folhaRevisao, 1);
+  scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
   cancelarConferenciasSemTrava();
   pthread_mutex_unlock(&verTrava);
   selosAgendar(0, n);
@@ -1322,6 +1330,7 @@ void stream_definir_audio_capacidades(int truehd, int dts, int dtshd, int eac3, 
   int a[] = {truehd,dts,dtshd,eac3,ac3}; for(int i=0;i<5;i++) audioCap[i]=a[i];
   pthread_mutex_unlock(&autoExclTrava);
   atomic_fetch_add(&folhaRevisao, 1);
+  scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
 }
 void stream_audio_capacidades(int *truehd, int *dts, int *dtshd, int *eac3, int *ac3) {
   pthread_mutex_lock(&autoExclTrava);
@@ -1341,7 +1350,7 @@ int stream_incompat_padrao(int regra) {
   pthread_mutex_unlock(&autoExclTrava);
   return r;
 }
-void stream_definir_tela(int hdr, int dv) { telaHdr = hdr; telaDv = dv; atomic_fetch_add(&folhaRevisao, 1); }
+void stream_definir_tela(int hdr, int dv) { telaHdr = hdr; telaDv = dv; atomic_fetch_add(&folhaRevisao, 1); scanValidoAte = 0; }
 void stream_capacidades(int *hdr,int *dv,int *hevc,int *av1) {
   if(hdr)*hdr=telaHdr;if(dv)*dv=telaDv;
   pthread_mutex_lock(&autoExclTrava);
@@ -1360,6 +1369,7 @@ void stream_definir_decoder4k(int hevc, int avc, int vp9, int av1) {
   decoder4k[0] = hevc; decoder4k[1] = avc; decoder4k[2] = vp9; decoder4k[3] = av1;
   pthread_mutex_unlock(&autoExclTrava);
   atomic_fetch_add(&folhaRevisao, 1);
+  scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
 }
 static int codecDaFonte(const Stream *s) {
   uint64_t b = s->badges | badges_detectar(s->rotulo) |
@@ -1411,6 +1421,7 @@ void stream_automatico_erro_decoder(int indice, int codigo, int renderer) {
     if (!decoderFalhaAltura[c] || h < decoderFalhaAltura[c]) decoderFalhaAltura[c] = h;
     pthread_mutex_unlock(&autoExclTrava);
     atomic_fetch_add(&folhaRevisao, 1);
+    scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
     printf("[fonte] decoder: erro %d, automatico evita codec=%d a partir de %dp nesta lista\n", codigo, c, h);
   }
   pthread_mutex_unlock(&verTrava);
@@ -2201,6 +2212,7 @@ static int verificarUma(int i, Conferencia *c) {
         lista[i].foraCache = 1;
         lista[i].foraDebrid = 1;
         atomic_fetch_add(&folhaRevisao, 1);
+        scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
         lista[i].cacheNativo = 0;
         // #205: se for a carta em foco na folha, ela muda de lugar no proximo
         // montar(). Avisar o fio da UI, que prende o foco pelo indice (o
@@ -2236,6 +2248,7 @@ static int verificarUma(int i, Conferencia *c) {
       pthread_mutex_lock(&verTrava);
       if (nv_perfil_sessao_atual(c->sessao) && listaGeracao == c->geracao && i < n) {
         lista[i].naoVideo = 1; atomic_fetch_add(&folhaRevisao, 1);
+        scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
       }
       pthread_mutex_unlock(&verTrava);
     } else if (enderecoDeAviso(fim)) {
@@ -2280,6 +2293,7 @@ static void conferenciaPublicar(int i, unsigned geracao, int estado) {
   if (geracao == listaGeracao && i >= 0 && i < n) {
     lista[i].conferencia = estado;
     atomic_fetch_add(&folhaRevisao, 1);
+    scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
   }
   pthread_mutex_unlock(&verTrava);
 }
@@ -2511,6 +2525,7 @@ int stream_resolver_escolhida(int i, unsigned geracao, char *url, unsigned nu,
       lista[i].foraCache = 1;
       lista[i].foraDebrid = 1;
       atomic_fetch_add(&folhaRevisao, 1);
+      scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
       atomic_store(&foraCacheFoco, i);
     }
     pthread_mutex_unlock(&verTrava);
@@ -2888,6 +2903,7 @@ int stream_vod_renovada_aplicar(int indice, unsigned geracao, const Stream *font
   pthread_mutex_lock(&verTrava);
   int ok = geracao == listaGeracao && indice >= 0 && indice < n;
   if (ok) { lista[indice] = *fonte; atomic_fetch_add(&folhaRevisao, 1); }
+  scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
   pthread_mutex_unlock(&verTrava);
   nv_perfil_sessao_destravar();
   return ok;
@@ -3201,6 +3217,7 @@ int stream_falha_aplicar_sessao(int indice, unsigned geracao, int servico,
     lista[indice].urlP2P = 0;
     lista[indice].conferencia = FA_OK;
     atomic_fetch_add(&folhaRevisao, 1);
+    scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
     if (lista[indice].infoHash[0]) cacheConfirmar(&lista[indice]);
     ok = 1;
   }
@@ -3406,6 +3423,7 @@ static void cacheLoteConferir(uint64_t sessao, int max, int soAuto) {
       }
     }
     atomic_fetch_add(&folhaRevisao, 1);
+    scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
     atomic_store(&loteFoco, 1);
   }
   pthread_mutex_unlock(&verTrava);
@@ -3895,6 +3913,7 @@ int stream_canal_primeira_viva_sessao(int tentativas, uint64_t sessao) {
   if (atual && !canalCancelado(&c) && listaGeracao == c.geracao) {
     // Publish only after all probe workers (and their connections) have exited.
     for (q = 0; q < c.n; q++) lista[q].tsContinuo = c.candidatas[q].tsContinuo;
+    scanValidoAte = 0;   // #705
     static const unsigned char ordemClasse[] = {1, 4, 3, 2};
     canalOrdemN = 0;
     for (int cl = 0; cl < 4; cl++)
@@ -4363,6 +4382,7 @@ static void limparChips(void) {
   int tinhaIncompat = incompatContar() > 0 && !incompatRevelada;
   if (tinhaIncompat || tinhaChip) {
     if (incompatContar()) { incompatRevelada = 1; atomic_fetch_add(&folhaRevisao, 1); }
+    scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
     soMp4 = soCache = soDub = 0;
     rolagem = 0; velRol = 0; grupo = 1; foco = 0;
     return;
@@ -5406,6 +5426,7 @@ static void selosSemTrabalho(int ini, int qtd, unsigned ger, unsigned ver) {
       if (lista[i].selosPacoteVer != ver) {
         lista[i].nSelosPacote = 0;
         lista[i].selosPacoteVer = ver;
+        scanValidoAte = 0;   // #705
       }
   pthread_mutex_unlock(&verTrava);
 }
@@ -5826,6 +5847,44 @@ static void audioDiagContar(int i, const char *pref, int permitida, int visivel)
   audioDiag[AUD_VISIVEL] += visivel && !addon;
 }
 // Fixed-size settings snapshot: checking it never walks the source list.
+// #705: varredura incremental de filtros. A lista so cresce no fim e cada
+// chegada bumpa folhaRevisao — a varredura reavaliava TODAS as linhas por
+// lote, e encher N fontes custava O(n^2). As linhas [0, scanValidoAte) ja
+// avaliadas sao reutilizadas; so as novas passam pelos predicados. Qualquer
+// outro bump de folhaRevisao (mutacao in-place, configuracao, tela, decodificador)
+// zera scanValidoAte — rescan completo, igual a antes — porque toda mutacao
+// visivel ja bumpa a revisao para ser desenhada. Os dois pontos de escrita
+// sem bump imediato (tsContinuo, selosPacote) tambem resetam por seguranca.
+// Linhas com irmaos de copia dependem das outras no teste de dedup e nunca
+// sao cacheadas.
+static int scanValidoAte;
+static unsigned char *scanBloco;  // dono unico dos quatro arrays abaixo
+static unsigned char *scanPassa, *scanByFarol, *scanByCfg;
+static unsigned *scanEm;          // bitmask: bit 0 = passaFiltroEm(0), bit p = passaFiltroEm(p)
+static int scanCap;
+
+static int scanReservar(int total) {
+  if (total <= scanCap) return 1;
+  // Bloco unico, troca transacional: ou o cache inteiro cresce junto, ou nada
+  // muda — realloc parcial nunca deixa os quatro ponteiros em estados mistos.
+  int cap = total + 64;
+  size_t alinhar = (size_t)cap * sizeof(unsigned);
+  size_t tam = alinhar + (size_t)cap * 3;
+  unsigned char *bloco = malloc(tam);
+  if (!bloco) return 0;
+  unsigned *em = (unsigned *)bloco;
+  unsigned char *pa = bloco + alinhar, *bf = pa + cap, *bc = bf + cap;
+  if (scanBloco) {
+    memcpy(em, scanEm, (size_t)scanCap * sizeof *em);
+    memcpy(pa, scanPassa, scanCap); memcpy(bf, scanByFarol, scanCap); memcpy(bc, scanByCfg, scanCap);
+    free(scanBloco);
+  }
+  scanBloco = bloco;
+  scanPassa = pa; scanByFarol = bf; scanByCfg = bc; scanEm = em;
+  scanCap = cap;
+  return 1;
+}
+
 static void folhaDados(void) {
   static int busy, valid;
   static struct FolhaChave {
@@ -5865,6 +5924,15 @@ static void folhaDados(void) {
   fontefalha_config(&key.falhas);
   if (valid && !memcmp(&key, &anterior, sizeof key)) return;
   busy = 1;
+  {
+    // #705: filtros/chips/tela nao bumpam folhaRevisao — entram so pela chave.
+    // Qualquer mudanca que nao seja a chegada (revisao e n crescendo) invalida
+    // a varredura incremental inteira, como antes.
+    struct FolhaChave kA = key, kB = anterior;
+    kA.revisao = kB.revisao = 0;
+    kA.valores[0] = kB.valores[0] = 0;   // n cresce a cada chegada; nao invalida
+    if (!valid || memcmp(&kA, &kB, sizeof kA)) scanValidoAte = 0;
+  }
   atualizarProvedores();
   memset(folhaContagens, 0, sizeof folhaContagens);
   memset(audioDiag, 0, sizeof audioDiag);
@@ -5873,23 +5941,40 @@ static void folhaDados(void) {
   folhaFarolOcultos = 0;
   folhaQuarentenaAddons = qAddons;
   const char *pref = idiomaFiltroAudio();
+  int scanOk = scanReservar(n) && nProvedores <= 31;
+  if (scanValidoAte > n) scanValidoAte = 0;
   for (int i = 0; i < n; i++) {
-    int byFarol = farolFiltroOcultaStream(&lista[i]);
-    int byCfg = !byFarol && filtroCfgOcultaStream(&lista[i]);
+    int byFarol, byCfg, passa;
+    unsigned em = 0;
+    if (scanOk && i < scanValidoAte && vt_copia_rep(i) == i) {
+      byFarol = scanByFarol[i]; byCfg = scanByCfg[i]; passa = scanPassa[i]; em = scanEm[i];
+    } else {
+      byFarol = farolFiltroOcultaStream(&lista[i]);
+      byCfg = !byFarol && filtroCfgOcultaStream(&lista[i]);
+      passa = passaChips(i);
+      if (passa) {
+        if (passaFiltroEm(0, i)) em |= 1u;
+        for (int p = 1; p < nProvedores && p < 31; p++)
+          if (doProvedor(&lista[i], p) && passaFiltroEm(p, i)) { em |= 1u << p; break; }
+      }
+      if (scanOk) {
+        scanByFarol[i] = byFarol; scanByCfg[i] = byCfg; scanPassa[i] = passa; scanEm[i] = em;
+      }
+    }
     if (byFarol) folhaFarolOcultos++;
     else if (byCfg) folhaFiltrosCfgOcultos++;
-    int passa = passaChips(i);
     if (pref[0]) audioDiagContar(i, pref, canalFolha || stream_filtro_permite(&lista[i]), passa);
     if (passa) {
-      if (passaFiltroEm(0, i)) folhaContagens[0]++;
+      if (em & 1u) folhaContagens[0]++;
       for (int p = 1; p < nProvedores; p++)
         if (doProvedor(&lista[i], p)) {
-          if (filtroServidor < 0 || passaFiltroEm(p, i)) folhaContagens[p]++;
+          if (filtroServidor < 0 || (em & (1u << p))) folhaContagens[p]++;
           break;
         }
     } else if ((canalFolha || stream_filtro_permite(&lista[i])) && !chipsOk(i) &&
         (filtro <= 0 || filtro >= nProvedores || doProvedor(&lista[i], filtro))) folhaOcultos++;
   }
+  scanValidoAte = scanOk ? n : 0;
   folhaBloqueada = stream_filtro_bloqueou();
   folhaVisiveis = filtrosVisiveisCalcular();
   folhaAuto = automaticoDaFolhaModoCalcular();
@@ -6476,6 +6561,7 @@ static void detAcaoExecutar(int idx) {
       if (farolacao_addon_desfazer && ac->chave[0])
         farolacao_addon_desfazer(ac->chave);
       atomic_fetch_add(&folhaRevisao, 1);
+      scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
       recarregar = 1;
       detAberto = 0;
       return;
@@ -6484,6 +6570,7 @@ static void detAcaoExecutar(int idx) {
       return;
   }
   atomic_fetch_add(&folhaRevisao, 1);
+  scanValidoAte = 0;   // #705: mutacao/configuracao invalida a varredura incremental
   detFoco = 0;
   detMontarTransparencia(detFonteIdx, detTemFonte && detFonteIdx >= 0 && detFonteIdx < n ? &lista[detFonteIdx] : NULL);
 }
@@ -8942,6 +9029,11 @@ int vt_copias_mesmas(int a, int b) {
 // fontes de OUTRO add-on dobram em i (so conta na primeira).
 static int *copiaRep, *copiaQtd, copiaCap, copiaN = -1;
 static unsigned copiaGer;
+static unsigned copiaHashStr(const char *s) {
+  unsigned h = 5381;
+  while (*s) h = h * 33 + (unsigned char)*s++;
+  return h;
+}
 static void copiasCalcular(void) {
   char (*ch)[COPIA_CHAVE];
   if (copiaGer == listaGeracao && copiaN == n && copiaRep) return;
@@ -8955,15 +9047,57 @@ static void copiasCalcular(void) {
   ch = malloc(sizeof *ch * (size_t)(n ? n : 1));
   if (!ch) { copiaN = -1; return; }
   for (int i = 0; i < n; i++) { copiaRep[i] = i; copiaQtd[i] = 0; copiaChave(&lista[i], ch[i], COPIA_CHAVE); }
-  for (int k = 0; k < n; k++) {
-    int i = ORD(k);
-    if (copiaRep[i] != i) continue;
-    for (int k2 = k + 1; k2 < n; k2++) {
-      int j = ORD(k2);
-      if (copiaRep[j] != j || !strcmp(lista[i].provedor, lista[j].provedor)) continue;
-      if (copiaIgual(&lista[i], ch[i], &lista[j], ch[j])) { copiaRep[j] = i; copiaQtd[i]++; }
+  // #705: a busca par a par era O(n^2) por mudanca de n — e n cresce a cada
+  // lote que chega, entao encher a folha era cubico. A igualdade so e possivel
+  // com infoHash igual OU chave de arquivo (>= 16 chars) igual: baldes por
+  // essas duas chaves reduzem os candidatos de cada representante ao proprio
+  // grupo. A VERIFICACAO segue sendo copiaIgual, na mesma ordem ORD dos
+  // representantes, com a mesma regra de provedor — resultado identico ao
+  // par a par, inclusive nos casos de borda (tamanhoBytes x MB, fileIdx).
+  int capB = 16;
+  while (capB < n * 2) capB *= 2;
+  int *baldesH = malloc(sizeof(int) * (size_t)capB * 2);   // [hash->head] encadeado por linha
+  int *proxH = malloc(sizeof(int) * (size_t)n * 2);
+  if (baldesH && proxH) {
+    int *cabH = baldesH, *cabC = baldesH + capB;
+    int *pxH = proxH, *pxC = proxH + n;
+    for (int b = 0; b < capB; b++) cabH[b] = cabC[b] = -1;
+    for (int k = 0; k < n; k++) {
+      int i = ORD(k);
+      unsigned h1 = lista[i].infoHash[0] ? copiaHashStr(lista[i].infoHash) : 0;
+      unsigned h2 = copiaHashStr(ch[i]);
+      unsigned b1 = h1 & (capB - 1), b2 = h2 & (capB - 1);
+      pxH[i] = lista[i].infoHash[0] ? cabH[b1] : -2;
+      if (lista[i].infoHash[0]) cabH[b1] = i;
+      pxC[i] = cabC[b2]; cabC[b2] = i;
+    }
+    for (int k = 0; k < n; k++) {
+      int i = ORD(k);
+      if (copiaRep[i] != i) continue;
+      for (int trilha = 0; trilha < 2; trilha++) {
+        int j = trilha ? cabC[copiaHashStr(ch[i]) & (capB - 1)]
+                       : lista[i].infoHash[0] ? cabH[copiaHashStr(lista[i].infoHash) & (capB - 1)] : -1;
+        int passo = 0;
+        for (; j >= 0 && passo++ < n; ) {
+          int prox = trilha ? pxC[j] : pxH[j];
+          if (j != i && copiaRep[j] == j && strcmp(lista[i].provedor, lista[j].provedor) &&
+              copiaIgual(&lista[i], ch[i], &lista[j], ch[j])) { copiaRep[j] = i; copiaQtd[i]++; }
+          j = prox;
+        }
+      }
+    }
+  } else {
+    for (int k = 0; k < n; k++) {
+      int i = ORD(k);
+      if (copiaRep[i] != i) continue;
+      for (int k2 = k + 1; k2 < n; k2++) {
+        int j = ORD(k2);
+        if (copiaRep[j] != j || !strcmp(lista[i].provedor, lista[j].provedor)) continue;
+        if (copiaIgual(&lista[i], ch[i], &lista[j], ch[j])) { copiaRep[j] = i; copiaQtd[i]++; }
+      }
     }
   }
+  free(baldesH); free(proxH);
   free(ch);
   copiaGer = listaGeracao; copiaN = n;
 }
