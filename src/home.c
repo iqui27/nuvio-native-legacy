@@ -6,6 +6,8 @@
 #include "homeassistiu.h"
 #include "buscanorm.h"
 #include "menu.h"
+#include "modal21.h"
+#include "modal21_topo.h"
 #include "memlog.h"
 #include "perfis.h"
 #include "botoes.h"
@@ -613,6 +615,9 @@ static int pedidoRelogio;
 // home_desenhar enquanto a janela esta aberta.
 #define HOME_SAIR_MS 3000
 static Uint32 sairPerguntadoEm;
+static Modal21P5 sairP5;
+static int sairModalAberto = 0;
+static int sairFoco = 0;
 static Uint32 okDesde = 0;
 static int okPressionando = 0;
 static int okLongDisparado = 0;
@@ -1879,9 +1884,13 @@ static void abrirMenuCartaz(void) {
   // ficavam de fora, e quem escolhia Ranking numerado ou empilhado no menu nao
   // tinha mais como voltar por ele — so pelos Ajustes. Continuar assistindo
   // segue fora: a forma dela e o estilo da retomada (Ajustes > Continuar).
-  if (s->tipo == FILEIRA_CONTINUE || !strcmp(s->chave, "continue_watching"))
+  if (s->tipo == FILEIRA_CONTINUE || !strcmp(s->chave, "continue_watching")) {
+    if (layout_tv_ativo()) {
+      ctx_abrir_continuar(fileiraItemIndice(s, foco.coluna));
+      return;
+    }
     ctx_fileira(NULL, NULL);
-  else ctx_fileira(s->chave, s->titulo);
+  } else ctx_fileira(s->chave, s->titulo);
   // "Dispensar" so no cartao de "Retomar agora" (ctxmenu.h).
   ctx_dispensar_retomar(s->tipo == FILEIRA_RETORNO);
   ctx_abrir(fileiraItemIndice(s, foco.coluna));
@@ -3163,6 +3172,30 @@ static int m6VoltarGrupo(void) {
 static void home_evento_(const SDL_Event *e) {
   pedidoRelogio = 0;
   if (e->type == SDL_QUIT) { sair = 1; return; }
+  if (sairModalAberto || sairP5.estado != M21_FECHADO) {
+    int ativar = 0, voltar = 0;
+    if (modal21_p5_evento(&sairP5, e, &ativar, &voltar)) {
+      if (voltar) {
+        sairModalAberto = 0;
+      } else if (ativar) {
+        if (sairFoco == 0) {
+          modal21_p5_fechar(&sairP5);
+          sairModalAberto = 0;
+        } else {
+          modal21_p5_fechar(&sairP5);
+          sairModalAberto = 0;
+          sair = 1;
+        }
+      }
+      return;
+    }
+    if (e->type == SDL_KEYDOWN) {
+      SDL_Keycode sk = e->key.keysym.sym;
+      if (sk == SDLK_LEFT) sairFoco = 0;
+      else if (sk == SDLK_RIGHT) sairFoco = 1;
+    }
+    return;
+  }
   if (homevazio_ativo(nFileiras)) {
     if (homevazio_evento(e)) return;
     if (e->type == SDL_KEYDOWN) {
@@ -3407,6 +3440,10 @@ static void home_evento_(const SDL_Event *e) {
       foco.coluna = 0;
       foco.colunaLembrada[0] = 0;
       sairPerguntadoEm = 0;
+      return;
+    }
+    if (layout_tv_ativo()) {
+      home_sair_modal_abrir();
       return;
     }
     Uint32 agoraEv = SDL_GetTicks();
@@ -4709,6 +4746,8 @@ static void heroAquecerVizinhos(Uint32 agora) {
 }
 
 static void home_atualizar_(float dt, Uint32 agora) {
+  modal21_p5_atualizar(&sairP5, dt);
+  if (sairModalAberto && sairP5.estado == M21_FECHADO) sairModalAberto = 0;
   curadoria_passo();   // a curadoria da fileira Herói, no seu tempo (curadoria.h)
   if (backPressionando) {
     int noDica = !focoHero && foco.fileira >= 0 && foco.fileira < nFileiras &&
@@ -10814,11 +10853,12 @@ static void home_desenhar_(Uint32 agora) {
       gfx_recorte(recorteX, corte, NV_TELA_W - recorteX, NV_TELA_H - corte);
     } else {
       TxtLinha t = txt_linha(TXT_CAPTION,
-                             "Aperte Voltar de novo para sair do aplicativo",
-                             232, 234, 240, 255);
+                             i18n("Aperte Voltar de novo para sair do aplicativo"),
+                             GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       GfxRect caixa = { (NV_TELA_W - t.w - 56.0f) * 0.5f, NV_TELA_H - 118.0f,
                         t.w + 56.0f, t.h + 28.0f };
-      gfx_vidro_ou_solido(caixa, 14.0f / caixa.h, GFX_VIDRO_DENS, 1.0f, 0.10f, 0.10f, 0.12f, 0.96f * aAviso);
+      gfx_vidro_ou_solido(caixa, 14.0f / caixa.h, GFX_VIDRO_DENS, 1.0f,
+                          GFX_TOK_RGB(NV_C_ISLAND_SOLID_FILL_MODAL), 0.96f * aAviso);
       txt_desenhar_alpha(t, caixa.x + 28.0f, caixa.y + 14.0f, 0.98f * aAviso);
     }
   }
@@ -10970,7 +11010,63 @@ void home_retomar_esquecer(void) {
 int home_quer_sair(void) { return sair; }
 int home_hero_focado(void) { return focoHero; }
 int home_aviso_saida_ativo(void) {
-  return sairPerguntadoEm != 0 && SDL_GetTicks() - sairPerguntadoEm <= HOME_SAIR_MS;
+  return sairModalAberto || sairP5.estado != M21_FECHADO ||
+         (sairPerguntadoEm != 0 && SDL_GetTicks() - sairPerguntadoEm <= HOME_SAIR_MS);
+}
+int home_cobre_ilha(void) { return sairModalAberto || sairP5.estado != M21_FECHADO; }
+const char *home_texto_aviso_saida(void) { return i18n("Aperte Voltar de novo para sair do aplicativo"); }
+void home_sair_modal_abrir(void) {
+  sairPerguntadoEm = 0;
+  sairFoco = 0;
+  sairModalAberto = 1;
+  modal21_p5_abrir(&sairP5, MODAL21_FORMA_PERGUNTA,
+                   modal21_p5_origem_padrao(), NV_ILHA_H_ABERTA * 0.5f,
+                   modal21_p5_destino_pergunta(244.0f), (float)NV_R_ISLAND_MODAL,
+                   1, 0, anim_politica_reduzida || ajustes_animacoes_reduzidas());
+}
+void home_sair_modal_fechar(void) { modal21_p5_fechar(&sairP5); sairModalAberto = 0; }
+int home_sair_modal_aberto(void) { return sairModalAberto; }
+int home_sair_modal_foco(void) { return sairFoco; }
+static void sairPontFocar(int id, int b) { (void)b; sairFoco = id; }
+static void sairPontAtivar(int id, int b) {
+  (void)b;
+  if (!sairModalAberto || !modal21_p5_pode_ativar(&sairP5)) return;
+  sairFoco = id;
+  if (id == 0) home_sair_modal_fechar();
+  else { modal21_p5_fechar(&sairP5); sairModalAberto = 0; sair = 1; }
+}
+static void sairPontFora(int a, int b) { (void)a; (void)b; home_sair_modal_fechar(); }
+void home_sair_modal_desenhar(Uint32 agora) {
+  (void)agora;
+  if (sairP5.estado == M21_FECHADO) return;
+  modal21_p5_desenhar_fundo(&sairP5, 1.0f);
+  float ca = sairP5.alfaConteudo;
+  if (ca <= 0.01f) return;
+  GfxRecorteAnt rec = modal21_p5_recorte_iniciar(&sairP5);
+  GfxRect box = sairP5.destino;
+  float pad = 32.0f;
+  float areaW = box.w - 2.0f * pad;
+  float y = modal21_cabecalho_relogio(box, pad, box.y + pad, i18n("Sair do Nuvio?"), ca);
+  txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, i18n("O que você estava assistindo continua de onde parou."),
+                        GFX_TOK_BYTES(NV_C_GLASS_FG), box.x + pad, y, areaW, 28.0f,
+                        ca * GFX_TOK_A(NV_C_GLASS_FG_66), 2);
+  const char *r0 = i18n("Ficar");
+  const char *r1 = i18n("Sair");
+  float natW[2] = { modal21_botao_largura(r0, NULL), modal21_botao_largura(r1, NULL) };
+  float outW[2] = { natW[0], natW[1] };
+  modal21_botoes_dividir(areaW, 2, natW, outW);
+  float by = box.y + box.h - pad - MODAL21_BOTAO_H;
+  float bx = box.x + pad;
+  modal21_botao((GfxRect){ bx, by, outW[0], MODAL21_BOTAO_H }, r0, NULL, sairFoco == 0, MODAL21_BTN_NORMAL, ca);
+  modal21_botao((GfxRect){ bx + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H }, r1, NULL, sairFoco == 1, MODAL21_BTN_NORMAL, ca);
+  if (sairModalAberto && ca > 0.3f) {
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, sairPontFora, 0, 0);
+    ponteiro_alvo(box.x, box.y, box.w, box.h, NULL, NULL, 0, 0);
+    ponteiro_alvo(bx, by, outW[0], MODAL21_BOTAO_H, sairPontFocar, sairPontAtivar, 0, 0);
+    ponteiro_alvo(bx + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H, sairPontFocar, sairPontAtivar, 1, 0);
+  }
+  modal21_p5_recorte_encerrar(rec);
 }
 float home_din_hero_alfa(void) { return m6DinHeroAlfa(); }
 float home_scroll_y_dbg(void) { return scrollY; }

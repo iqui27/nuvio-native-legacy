@@ -257,11 +257,11 @@ static void pedidosDeAmizade(void) {
     snprintf(m.rosto, sizeof m.rosto, "%s", primeiro.avatar);
     snprintf(m.rostoNome, sizeof m.rostoNome, "%s", nome);
     snprintf(m.rodape, sizeof m.rodape, "%s", i18n("Recusar não avisa a pessoa. O pedido também fica em Amigos."));
-    m.nBotoes = 2;
+    m.nBotoes = 3;
+    m.focoInicial = 2;
     snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Aceitar"));
-    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "check");
     snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Recusar"));
-    snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_x");
+    snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Agora não"));
     e.chave = chave; e.tipo = ILHA_ACENTO; e.texto = txt; e.ms = PEDIDO_ILHA_MS;
     e.rosto = primeiro.avatar; e.rostoNome = nome;
     e.modal = &m;
@@ -338,10 +338,11 @@ static void trakt(void) {
     snprintf(m.texto, sizeof m.texto, "%s",
              i18n("Enquanto isso, o que você assistir não vai para o Trakt. Leva um minuto: um código na TV, o celular confirma."));
     snprintf(m.icone, sizeof m.icone, "aj_link-2-off");
+    m.cabecalho = 1;
     m.tipo = ILHA_ERRO; m.nBotoes = 2;
+    m.focoInicial = 1;
     snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Reconectar"));
-    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_rotate-cw");
-    snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Depois"));
+    snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Agora não"));
     e.chave = "trakt"; e.tipo = ILHA_ERRO; e.icone = "aj_link-2-off";
     e.texto = i18n("O Trakt desconectou"); e.ms = 9000u; e.modal = &m;
     ilha_avisar_ex(&e);

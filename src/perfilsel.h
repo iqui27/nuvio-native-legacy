@@ -66,6 +66,7 @@ void perfilsel_teste_estado(PerfilSelTesteEstado *estado);
 void perfilsel_lote4_teste_rede(int sync, int pendente);
 void perfilsel_lote4_teste_pin(int resultado);
 void perfilsel_lote4_teste_foco(int *slot, int *camada, int *tecla, int *previa, int *digitos);
+void perfilsel_teste_f01_f02(const char *nome, int digitosPreenchidos, int errado, int tentativas, int teclaFoco);
 #endif
 
 #endif

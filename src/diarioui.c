@@ -525,6 +525,11 @@ static void fecharFolha(void) {
   ponteiro_ocultar();
 }
 
+static void consultarSync(DiarioNuvemStatus *st, char *coS, size_t coN,
+                          char *trS, size_t trN, char *siS, size_t siN,
+                          int *coErr, int *trErr, int *siErr,
+                          int *semConn, int *semConta);
+
 static void abrirFolha(int qual) {
   const DiarioEntrada *e = entradaFoco();
   if (qual != FOLHA_SYNC && qual != FOLHA_DIAS && !e) return;
@@ -543,6 +548,14 @@ static void abrirFolha(int qual) {
   S.notaCol = e && e->nota10 <= 10 ? (int)e->nota10 : 0;
   S.acaoLinha = 0;
   S.syncFoco = 0;
+  if (qual == FOLHA_SYNC) {
+    DiarioNuvemStatus st;
+    char coS[128], trS[96], siS[96];
+    int coErr, trErr, siErr, semConn, semConta;
+    consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
+                  &coErr, &trErr, &siErr, &semConn, &semConta);
+    S.syncFoco = (!semConta && (semConn || st.sincronizando) && st.disponivel) ? 1 : 0;
+  }
 
   if (qual == FOLHA_DIAS) {
     S.nDiasFolha = diario_perfil_dias_ativos(0, S.ano, S.mes, S.diasFolha, 31);
@@ -868,6 +881,15 @@ static void consultarSync(DiarioNuvemStatus *st, char *coS, size_t coN,
 
   if (semConta) *semConta = (!st->disponivel && !trakt_ativo() && !simkl_ativo());
   if (semConn) *semConn = ((!st->disponivel || !st->ligado) && !trakt_ativo() && !simkl_ativo());
+}
+
+static int syncDisponivel(void) {
+  DiarioNuvemStatus st;
+  char coS[128], trS[96], siS[96];
+  int coErr, trErr, siErr, semConn, semConta;
+  consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
+                &coErr, &trErr, &siErr, &semConn, &semConta);
+  return !semConta && !semConn && !st.sincronizando;
 }
 
 static void desenharCabecalho(float a, int ptr) {
@@ -1467,12 +1489,14 @@ static void desenharFolhaSync(GfxRect sh, float a, int ptr) {
   escreverTok(papelTitle(), i18n("Sincronização do Diário"), NV_C_GLASS_FG, x, y, w, a);
   y += 66.0f;
 
+  int bloqSync = semConn || st.sincronizando;
+
   // Cofre + Switch
   {
     const char *ico = st.disponivel ? "aj_shield-check" : "aj_link-2-off";
     float fr, fg, fb, fa;
     tokRgba(NV_C_GLASS_FG_88, &fr, &fg, &fb, &fa);
-    int focoCofre = (!semConta && st.disponivel && (semConn || S.syncFoco == 1));
+    int focoCofre = (!semConta && st.disponivel && (bloqSync || S.syncFoco == 1));
     GfxRect rowR = { x - 12.0f, y - 6.0f, w + 24.0f, 64.0f };
     if (focoCofre) {
       plrui_linha_foco(rowR, 16.0f, a);
@@ -1523,7 +1547,7 @@ static void desenharFolhaSync(GfxRect sh, float a, int ptr) {
     modal21_botao(b0, "Entrar", "aj_log-in", 1, MODAL21_BTN_NORMAL, a);
     modal21_botao(b1, "Sincronizar agora", "aj_refresh-cw", 0, MODAL21_BTN_DESABILITADO, a);
     if (ptr) ponteiro_alvo(b0.x, b0.y, b0.w, b0.h, NULL, clickSyncBtn, 1, 0);
-  } else if (semConn) {
+  } else if (bloqSync) {
     float bw = modal21_botao_largura("Sincronizar agora", "aj_refresh-cw");
     GfxRect b0 = { x, by, bw, MODAL21_BOTAO_H };
     modal21_botao(b0, "Sincronizar agora", "aj_refresh-cw", 0, MODAL21_BTN_DESABILITADO, a);
@@ -1668,10 +1692,11 @@ static void eventoFolha(SDL_Keycode k, int ok, int voltar) {
     int coErr, trErr, siErr, semConn, semConta;
     consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
                   &coErr, &trErr, &siErr, &semConn, &semConta);
+    int bloqSync = semConn || st.sincronizando;
     if (semConta) {
       S.syncFoco = 0;
       if (ok) { S.pediuLogin = 1; fecharFolha(); }
-    } else if (semConn) {
+    } else if (bloqSync) {
       S.syncFoco = st.disponivel ? 1 : 0;
       if (ok && st.disponivel) diarionuvem_definir(!st.ligado);
     } else {
@@ -1847,6 +1872,9 @@ void diarioui_fechar(void) {
 }
 
 int diarioui_aberto(void) { return S.aberto; }
+int diarioui_cobre_ilha(void) {
+  return (S.aberto || S.entrada > 0.002f) && S.folha == FOLHA_SYNC;
+}
 int diarioui_quer_sair(void) { int r = S.querSair; S.querSair = 0; return r; }
 int diarioui_pediu_relogio(void) { int r = S.pediuRelogio; S.pediuRelogio = 0; return r; }
 int diarioui_pediu_sync(void) { int r = S.pediuSync; S.pediuSync = 0; return r; }
@@ -1909,7 +1937,7 @@ const char *diarioui_foco_chave(void) {
     int c1, c2, c3, semConn, semConta;
     consultarSync(&st, a1, sizeof a1, a2, sizeof a2, a3, sizeof a3, &c1, &c2, &c3, &semConn, &semConta);
     if (semConta) return "sync:entrar";
-    if (semConn) return st.disponivel ? "sync:cofre" : duChave("sync", "ag", "ora");
+    if (semConn || st.sincronizando) return st.disponivel ? "sync:cofre" : duChave("sync", "ag", "ora");
     return S.syncFoco == 1 ? "sync:cofre" : duChave("sync", "ag", "ora");
   }
   switch (S.zona) {
@@ -2048,6 +2076,9 @@ void diarioui_desenhar(Uint32 agora) {
     desenharFolhaOverlay(a);
   }
 }
+
+int diarioui_teste_sync_foco(void) { return S.syncFoco; }
+int diarioui_teste_sync_disponivel(void) { return syncDisponivel(); }
 
 #ifdef NV_DIARIOUI_TEST
 void diarioui_teste_abrir_dias(void)  { abrirFolha(FOLHA_DIAS); }
