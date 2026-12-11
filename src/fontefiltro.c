@@ -29,12 +29,35 @@ const char *fontefiltro_rotulo(int c) { return c >= 0 && c < FONTEFILTRO_N ? cat
 uint64_t fontefiltro_bit(int c, int i) { return i >= 0 && i < fontefiltro_opcoes_n(c) ? UINT64_C(1) << i : 0; }
 uint64_t fontefiltro_desconhecido(int c) { return fontefiltro_bit(c, fontefiltro_opcoes_n(c) - 1); }
 
+static char dobrarLatin1(unsigned char c1) {
+  static const char tab[65] =
+    "AAAAAA\0CEEEEIIIIDNOOOOO\0OUUUUY\0\0"
+    "aaaaaa\0ceeeeiiiidnooooo\0ouuuuy\0y";
+  return (c1 >= 0x80 && c1 <= 0xBF) ? tab[c1 - 0x80] : 0;
+}
+static size_t copiarDobradoLatin1(const char *src, size_t n, char *dst, size_t cap) {
+  size_t o = 0;
+  for (size_t i = 0; i < n && o + 1 < cap; i++) {
+    if ((unsigned char)src[i] == 0xC3 && i + 1 < n) {
+      char f = dobrarLatin1((unsigned char)src[i + 1]);
+      if (f) { dst[o++] = f; i++; continue; }
+    }
+    dst[o++] = src[i];
+  }
+  if (cap) dst[o] = 0;
+  return o;
+}
 static int token(const char *s, const char *t) {
   size_t n = strlen(t);
   if (!s || !n) return 0;
-  for (const char *p = s; *p; p++)
+  unsigned char c0 = (unsigned char)t[0];
+  if (c0 >= 'A' && c0 <= 'Z') c0 = (unsigned char)(c0 + 32);
+  for (const char *p = s; *p; p++) {
+    unsigned char c = (unsigned char)*p;
+    if ((c >= 'A' && c <= 'Z' ? (unsigned char)(c + 32) : c) != c0) continue;
     if ((p == s || !isalnum((unsigned char)p[-1])) &&
         !strncasecmp(p, t, n) && !isalnum((unsigned char)p[n])) return 1;
+  }
   return 0;
 }
 static int algum(const char *s, const char *a, const char *b, const char *c, const char *d) {
@@ -70,11 +93,14 @@ static int tokenEspanhol(const char *s) {
     if ((p != s && isalnum((unsigned char)p[-1])) || strncasecmp(p,"es",2) || isalnum((unsigned char)p[2])) continue;
     /* DTS-ES e codec, nao idioma. */
     if (p-s >= 4 && !strncasecmp(p-4,"dts",3) && strchr("-. _",p[-1])) continue;
-    /* es-419/es-la e Latino, nao uma segunda faixa de Espanhol. Mantem
-       um codigo es independente quando o arquivo anuncia ambos. */
+    /* es-419/es-la/es-mx/es-lat/es-latam e Latino, nao uma segunda faixa de Espanhol.
+       Mantem um codigo es independente quando o arquivo anuncia ambos. */
     if (p[2] == '-' || p[2] == '_') {
       if ((!strncasecmp(p+3,"419",3) && !isalnum((unsigned char)p[6])) ||
-          (!strncasecmp(p+3,"la",2) && !isalnum((unsigned char)p[5]))) continue;
+          (!strncasecmp(p+3,"latam",5) && !isalnum((unsigned char)p[8])) ||
+          (!strncasecmp(p+3,"lat",3) && !isalnum((unsigned char)p[6])) ||
+          (!strncasecmp(p+3,"la",2) && !isalnum((unsigned char)p[5])) ||
+          (!strncasecmp(p+3,"mx",2) && !isalnum((unsigned char)p[5]))) continue;
     }
     return 1;
   }
@@ -176,14 +202,18 @@ uint64_t fontefiltro_valores(int c, const char *s) {
       for (int i = 0; i < 14; i++) {
         int tem = i == 3 ? tokenEspanhol(s) || algum(s,nomes[i][1],nomes[i][2],nomes[i][3],NULL) :
                           algum(s,nomes[i][0],nomes[i][1],nomes[i][2],nomes[i][3]);
-        if (i == 3 && token(s,"castilian")) tem = 1;
+        if (i == 3 && (token(s,"castilian") || token(s,"castellano") ||
+                       token(s,"espanol") || token(s,"esp"))) tem = 1;
         if (tem) v |= bit(i);
       }
       if (token(s,"fre")) v |= bit(4);
       if (token(s,"ger")) v |= bit(5);
       if (token(s,"cze")) v |= bit(8);
       if (token(s,"chi")) v |= bit(12);
-      if (token(s,"es-la") || token(s,"es_la") || token(s,"es_419") || token(s,"latin american")) v |= bit(9);
+      if (token(s,"lat") || token(s,"es-la") || token(s,"es_la") || token(s,"es_419") ||
+          token(s,"es-mx") || token(s,"es_mx") || token(s,"es-lat") || token(s,"es_lat") ||
+          token(s,"es-latam") || token(s,"es_latam") || token(s,"latin american") ||
+          token(s,"latinoamerica")) v |= bit(9);
       return v;
     }
     default: return 0;
@@ -251,7 +281,8 @@ unsigned fontefiltro_cache_estado(int emCache, int cacheNegado, int foraCache,
    Copias limitadas evitam depender do tamanho dos campos de um addon. */
 static int nomeTecnico(const char *s);
 static int legendaToken(const char *s) {
-  return algum(s,"subtitle","subtitles","legendas","legenda") || algum(s,"subs","sub",NULL,NULL);
+  return algum(s,"subtitle","subtitles","legendas","legenda") ||
+         algum(s,"subtitulos","subtitulo","subs","sub");
 }
 static void textoSeguro(const char *s, char *dst, size_t n, int linguas) {
   size_t u = 0;
@@ -260,7 +291,14 @@ static void textoSeguro(const char *s, char *dst, size_t n, int linguas) {
   if (!s) return;
   while (*s && u + 1 < n) {
     char linha[2048]; size_t k = 0;
-    while (*s && *s != '\n') { if (k + 1 < sizeof linha) linha[k++] = *s; s++; }
+    while (*s && *s != '\n') {
+      if (linguas && (unsigned char)*s == 0xC3 && s[1] && s[1] != '\n') {
+        char f = dobrarLatin1((unsigned char)s[1]);
+        if (f) { if (k + 1 < sizeof linha) linha[k++] = f; s += 2; continue; }
+      }
+      if (k + 1 < sizeof linha) linha[k++] = *s;
+      s++;
+    }
     linha[k] = 0; if (*s) s++;
     /* "Subtitles:" sozinho: os valores seguem nas proximas linhas, ate
        outro rotulo ou o nome do release. So os idiomas pulam essas linhas;
@@ -274,7 +312,7 @@ static void textoSeguro(const char *s, char *dst, size_t n, int linguas) {
       /* So a secao de legendas sai: "Audio: Turkish | Subs: English". */
       size_t corte = 0;
       for (size_t j = 0, ini = 0; j < k; j++) {
-        size_t sep = linha[j] == '|' ? 1 : !strncmp(linha+j,"•",strlen("•")) ? strlen("•") : 0;
+        size_t sep = linha[j] == '|' ? 1 : !strncmp(linha+j,"\xE2\x80\xA2",3) ? 3 : !strncmp(linha+j,"\xC2\xB7",2) ? 2 : 0;
         if (!sep) continue;
         char c = linha[j]; linha[j] = 0;
         int sub = legendaToken(linha+ini);
@@ -303,9 +341,15 @@ static uint64_t linguasFlags(const char *s) {
   };
   uint64_t v = 0;
   size_t n = strlen(s);
-  for (size_t i = 0; i + 7 < n; i++) {
+  for (size_t i = 0; i < n; i++) {
     const unsigned char *p = (const unsigned char *)s + i;
-    if (p[0] != 0xF0 || p[1] != 0x9F || p[2] != 0x87 || p[3] < 0xA6 || p[3] > 0xBF ||
+    if (i + 3 < n && p[0] == 0xF0 && p[1] == 0x9F && p[2] == 0x92 && p[3] == 0x83) {
+      v |= bit(9);
+      if (i + 7 < n && p[4] == 0xF0 && p[5] == 0x9F && p[6] == 0x8F && p[7] >= 0xBB && p[7] <= 0xBF) i += 7;
+      else i += 3;
+      continue;
+    }
+    if (i + 7 >= n || p[0] != 0xF0 || p[1] != 0x9F || p[2] != 0x87 || p[3] < 0xA6 || p[3] > 0xBF ||
         p[4] != 0xF0 || p[5] != 0x9F || p[6] != 0x87 || p[7] < 0xA6 || p[7] > 0xBF) continue;
     for (size_t j = 0; j < sizeof flags / sizeof flags[0]; j++)
       if (p[3]-0xA6 == flags[j].a-'A' && p[7]-0xA6 == flags[j].b-'A') v |= bit(flags[j].lingua);
@@ -341,8 +385,15 @@ static uint64_t linguasNome(const char *s) {
         /* Colchetes com palavras de titulo nao sao uma lista de idiomas. */
         for (char *a = b; *a;) {
           char item[80]; size_t z = 0;
-          while (*a == ' ' || *a == '\t' || *a == ',' || *a == '/' || *a == '|') a++;
-          while (*a && *a != ',' && *a != '/' && *a != '|') { if (z+1 < sizeof item) item[z++] = *a; a++; }
+          while (*a == ' ' || *a == '\t' || *a == ',' || *a == '/' || *a == '|' || *a == '+' ||
+                 ((unsigned char)a[0] == 0xC2 && (unsigned char)a[1] == 0xB7)) {
+            a += ((unsigned char)a[0] == 0xC2 && (unsigned char)a[1] == 0xB7) ? 2 : 1;
+          }
+          while (*a && *a != ',' && *a != '/' && *a != '|' && *a != '+' &&
+                 !((unsigned char)a[0] == 0xC2 && (unsigned char)a[1] == 0xB7)) {
+            if (z+1 < sizeof item) item[z++] = *a;
+            a++;
+          }
           while (z && (item[z-1] == ' ' || item[z-1] == '\t')) z--;
           item[z] = 0;
           if (!z) continue;
@@ -362,7 +413,7 @@ static uint64_t linguasNome(const char *s) {
   return v | linguasFlags(s);
 }
 
-static int nomeTecnico(const char *s) {
+static int linhaTecnica(const char *s, int extra) {
   /* Torrentio normalmente poe o nome de release na primeira linha de title,
      sem behaviorHints.filename. Exige evidencias de arquivo/metadados para
      nao interpretar o titulo, elenco ou nome do addon como release. */
@@ -373,6 +424,10 @@ static int nomeTecnico(const char *s) {
     if (!strncasecmp(p,prefixos[i],strlen(prefixos[i]))) return 0;
   if (strstr(p,"://")) return 0;
   uint64_t r = fontefiltro_valores(FONTEFILTRO_RESOLUCAO,p);
+  if (extra && r && (fontefiltro_valores(FONTEFILTRO_AUDIO,p) ||
+                     fontefiltro_valores(FONTEFILTRO_CANAIS,p) ||
+                     fontefiltro_valores(FONTEFILTRO_VISUAL,p) ||
+                     (strchr(p,'[') && strchr(p,']')))) return 1;
   uint64_t q = fontefiltro_valores(FONTEFILTRO_QUALIDADE,p) & UINT64_C(255);
   uint64_t e = fontefiltro_valores(FONTEFILTRO_ENCODE,p);
   size_t n = strlen(p); while (n && isspace((unsigned char)p[n-1])) n--;
@@ -392,6 +447,7 @@ static int nomeTecnico(const char *s) {
   return (r && (q || e)) || (arquivo && (r || q || e)) ||
          (ano && (q || e) && strpbrk(p,"._-["));
 }
+static int nomeTecnico(const char *s) { return linhaTecnica(s, 0); }
 
 static uint64_t qualidadeFallback(const char *s) {
   char semExt[12290];
@@ -417,7 +473,7 @@ static uint64_t linguasTexto(const char *s) {
     static const char *const prefixos[] = {"languages:","language:","langs:","lang:","audio:","audio languages:","audio language:","idiomas:","idioma:"};
     for (size_t i = 0; i < sizeof prefixos / sizeof prefixos[0]; i++)
       if (!strncasecmp(p,prefixos[i],strlen(prefixos[i]))) { v |= fontefiltro_valores(FONTEFILTRO_LINGUAS,p+strlen(prefixos[i])); break; }
-    if (nomeTecnico(p)) v |= linguasNome(p);
+    if (linhaTecnica(p, 1)) v |= linguasNome(p);
   }
   return v;
 }
@@ -490,7 +546,7 @@ void fontefiltro_linguas_texto(const char *filename, const char *texto, char *ds
     static const char *const prefixos[] = {"languages:","language:","langs:","lang:","audio:","audio languages:","audio language:","idiomas:","idioma:"};
     for (size_t i = 0; i < sizeof prefixos / sizeof prefixos[0]; i++)
       if (!strncasecmp(p,prefixos[i],strlen(prefixos[i]))) linguaPalavras(p+strlen(prefixos[i]),dst,n);
-    if (nomeTecnico(p)) linguaRelease(p,dst,n);
+    if (linhaTecnica(p, 1)) linguaRelease(p,dst,n);
   }
 }
 
@@ -543,8 +599,7 @@ static uint64_t linguasDeclaradas(const char *s) {
     const char *fim = p + strcspn(p, ",|;");
     char item[512], codigo[32];
     size_t n = (size_t)(fim - p);
-    if (n >= sizeof item) n = sizeof item - 1;
-    memcpy(item, p, n); item[n] = 0;
+    copiarDobradoLatin1(p, n, item, sizeof item);
     ling_normalizar(item, codigo, sizeof codigo);
     uint64_t m = fontefiltro_valores(FONTEFILTRO_LINGUAS, item) |
                  fontefiltro_valores(FONTEFILTRO_LINGUAS, codigo);

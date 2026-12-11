@@ -56,6 +56,8 @@ const char *idcanal_longo(const char *id, char *out, size_t tam) { (void)out; (v
 void fontefalha_addon_chave(const char *base, char *out, unsigned tam) { snprintf(out, tam, "%s", base); }
 int jellyfin_legendas(const char *u, Legenda *o, int m, char *id, size_t t) { (void)u;(void)o;(void)m; if(id&&t)id[0]=0; return -1; }
 int emby_legendas(const char *u, Legenda *o, int m, char *id, size_t t) { (void)u;(void)o;(void)m; if(id&&t)id[0]=0; return -1; }
+int jellyfin_eh_sessao_url(const char *u) { (void)u; return 0; }
+int emby_eh_sessao_url(const char *u) { (void)u; return 0; }
 static int silentZero(const char *id, const char *t, int (*c)(void *), void *ctx, OrigemAviso a, void *u, void *out) {
   (void)id;(void)t;(void)c;(void)ctx;(void)a;(void)u; *(Stream **)out = NULL; return 0;
 }
