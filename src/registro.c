@@ -148,6 +148,10 @@ static int nLidas;          // linhas na janela lida (>= nLin)
 static int cont[RG_N];      // por area, sobre a janela lida
 static int nErros, nAvisos;
 static int semFonte;        // 1 = nao existe de onde ler nesta compilacao
+static int carregado;       // 1 = tentativa de leitura ja executada nesta abertura/aviso
+static int etapasValidas;   // cache de montaEtapas() fora do loop de 60 Hz
+static int etapasIdioma = -1;
+static int etapasAtualN;
 static long marcaLida;      // tamanho do arquivo (ou n de linhas no wasm) na ultima leitura
 static Uint32 ultLeitura;
 
@@ -208,9 +212,17 @@ static void aparaUtf8(char *s) {
   if ((int)(n - i + 1) < quer) s[i - 1] = 0;
 }
 
+static int rgContemCI(const char *hay, const char *needle) {
+  if (!hay || !needle || !needle[0]) return 0;
+  for (; *hay; hay++) {
+    const char *a = hay, *b = needle;
+    while (*a && *b && tolower((unsigned char)*a) == tolower((unsigned char)*b)) { a++; b++; }
+    if (!*b) return 1;
+  }
+  return 0;
+}
 static int ehFalha(const char *s) {
-  return strstr(s, "<<<") || strstr(s, "FALH") || strstr(s, "falh") ||
-         strstr(s, "erro") || strstr(s, "Erro") || strstr(s, "ERRO");
+  return strstr(s, "<<<") != NULL || rgContemCI(s, "falh") || rgContemCI(s, "erro");
 }
 static int httpErro(const char *s) {
   const char *p = s;
@@ -298,7 +310,7 @@ static void fatiar(char *texto, int parcial) {
   static char *ptr[REG_JANELA / 2];
   int n = 0, i, k;
   char *p = texto, *q;
-  nLin = 0; nLidas = 0; nErros = nAvisos = 0;
+  nLin = 0; nLidas = 0; nErros = nAvisos = 0; etapasValidas = 0;
   memset(cont, 0, sizeof cont);
   if (parcial) {
     q = strchr(p, '\n');
@@ -365,10 +377,16 @@ static const char *regTesteQrUrl;
 static char regTestePausaHora[16];
 static char regTesteRelogio[16];
 static char regTesteInicial[8];
+static int regTesteCarregarCont;
+static int regTesteEtapasBuilds;
 #endif
 
 static void carregar(void) {
+#ifdef REGISTRO_TESTE
+  regTesteCarregarCont++;
+#endif
   nLin = 0; nLidas = 0; semFonte = 0;
+  carregado = 1; etapasValidas = 0;
   ultLeitura = SDL_GetTicks();
   memset(cont, 0, sizeof cont);
 #ifdef REGISTRO_TESTE
@@ -523,19 +541,22 @@ static int toqueRegistroRolar(const PonteiroRolagem *e) {
   }
   return toqueRegAtiva ? toquerol_evento(toqueRegAtiva, e) : 0;
 }
-static void toqueRegLinha(int i, int b) {
-  (void)b;
-  if (i < 0 || i >= nVis) return;
-  pausar(i); zona = RG_ZONA_LISTA;
-}
-static void toqueRegArea(int i, int b) {
-  (void)b;
-  if (i < 0 || i >= maxAreasVis()) return;
-  area = i; zona = RG_ZONA_FILTROS; seguir();
-}
-static void toqueRegSeguir(int a, int b) { (void)a; (void)b; if (pausado) seguir(); else pausar(foco); }
-static void toqueRegEtapa(int a, int b) { (void)b; focoEtapa = a; zona = RG_ZONA_LISTA; }
 #endif
+
+static int qrPermitido(void) { return ajustes_diagnostics_qr() != 0; }
+static int maxAcoes(void) { return qrPermitido() ? RG_ACAO_N : RG_ACAO_QR; }
+static int qrFolhaEhNuvem(void) {
+#ifdef REGISTRO_TESTE
+  if (regTesteQrUrl && regTesteQrUrl[0]) return !strncmp(regTesteQrUrl, "https://", 8);
+#endif
+  return qrFolhaNuvem != 0;
+}
+static int qrFolhaPodeNuvem(void) {
+  return !qrFolhaEhNuvem() && !qrFolhaNuvem && qrPermitido();
+}
+static int rgMostrarRelogioLocal(void) {
+  return !(sessao_logada() && ajustes_relogio_ligado());
+}
 
 static void fecharQrFolha(void) {
   if (!qrFolha) return;
@@ -547,6 +568,7 @@ static void fecharQrFolha(void) {
 }
 
 static void abrirQrFolha(void) {
+  if (!qrPermitido()) return;
   envFolha = 0;
   qrFolha = 1;
   qrFolhaFoco = 0;
@@ -554,20 +576,85 @@ static void abrirQrFolha(void) {
 #ifdef REGISTRO_TESTE
   if (regTesteQrUrl && regTesteQrUrl[0]) return;
 #endif
-  if (!celb_abrir_embutido(CELB_LOG, i18n("Baixar via QR"))) {
-    qrFolhaNuvem = 1;
-    logcloud_enviar();
-  }
+  celb_abrir_embutido(CELB_LOG, i18n("Baixar via QR"));
 }
 
 static void fecharPainel(void) {
   aberto = 0;
   semFonte = 0;
+  carregado = 0;
   envFolha = 0;
   fecharQrFolha();
 }
 
 static void envMedir(void); // registro_envio.inc
+
+static void rgPontLinhaAtivar(int i, int b) {
+  (void)b;
+  if (i < 0 || i >= nVis) return;
+  pausar(i); zona = RG_ZONA_LISTA;
+}
+static void rgPontAreaAtivar(int i, int b) {
+  (void)b;
+  if (i < 0 || i >= maxAreasVis()) return;
+  area = i; zona = RG_ZONA_FILTROS; seguir();
+}
+static void rgPontEtapaAtivar(int a, int b) { (void)b; focoEtapa = a; zona = RG_ZONA_LISTA; }
+static void rgPontAcaoFoco(int a, int b) {
+  (void)b;
+  if (a < 0 || a >= maxAcoes()) return;
+  zona = RG_ZONA_ACOES; acaoFoco = a;
+}
+static void rgPontAcaoAtivar(int a, int b) {
+  (void)b;
+  if (a < 0 || a >= maxAcoes()) return;
+  zona = RG_ZONA_ACOES; acaoFoco = a;
+  if (a == RG_ACAO_PAUSA) {
+    if (pausado) seguir();
+    else pausar(foco >= 0 ? foco : nVis - 1);
+  } else if (a == RG_ACAO_ENVIAR) {
+    envFolha = 1; envFolhaFase = 0; envFolhaFoco = 0;
+  } else if (a == RG_ACAO_QR) {
+    abrirQrFolha();
+  }
+}
+static void rgPontErroFoco(int a, int b) { (void)b; erroFoco = a ? 1 : 0; }
+static void rgPontErroAtivar(int a, int b) {
+  (void)b;
+  erroFoco = a ? 1 : 0;
+  if (erroFoco == 0) {
+    recarregar();
+    if (!semFonte && nLin) { zona = RG_ZONA_ACOES; acaoFoco = RG_ACAO_PAUSA; }
+  } else {
+    fecharPainel();
+  }
+}
+static void rgPontEnvFoco(int a, int b) { (void)b; envFolhaFoco = a ? 1 : 0; }
+static void rgPontEnvAtivar(int a, int b) {
+  envFolhaFoco = a ? 1 : 0;
+  if (b == 0) {
+    if (a == 0) envFolha = 0;
+    else { envFolhaFase = 1; envFolhaFoco = 0; envMedir(); avisos_enviar_registro_atual(); }
+  } else {
+    AvisosEnvio env;
+    avisos_envio_info(&env);
+    int podeTentar = env.estado == 3 && env.motivo != AVISOS_ENVIO_OFFLINE &&
+                     env.motivo != AVISOS_ENVIO_INDISPONIVEL;
+    if (a == 0 && podeTentar) { envMedir(); avisos_enviar_registro_atual(); }
+    else envFolha = 0;
+  }
+}
+static void rgPontQrFoco(int a, int b) { (void)b; qrFolhaFoco = a ? 1 : 0; }
+static void rgPontQrAtivar(int a, int b) {
+  (void)b;
+  if (a == 0) { fecharQrFolha(); return; }
+  if (!qrPermitido()) return;
+  if (qrFolhaNuvem && logcloud_estado() == LOGCLOUD_FALHOU) {
+    logcloud_enviar();
+  } else if (qrFolhaPodeNuvem()) {
+    qrFolhaNuvem = 1; qrFolhaFoco = 0; logcloud_enviar();
+  }
+}
 
 static void passoAoVivo(void) {
   Uint32 agora = SDL_GetTicks();
@@ -642,6 +729,7 @@ void registro_abrir(void) {
 static void fecharAviso(void) {
   if (!aviso) return;
   aviso = 0;
+  if (!aberto) carregado = 0;
   dados_gravar("aviso-log.txt", "1\n");
 }
 
@@ -712,7 +800,8 @@ int registro_evento(const SDL_Event *e) {
   }
 
   if (legal) {
-    if (e->type == SDL_KEYDOWN && (ehOk(e->key.keysym.sym) || nv_tecla_voltar(e))) {
+    if (e->type == SDL_KEYDOWN && !e->key.repeat &&
+        (ehOk(e->key.keysym.sym) || nv_tecla_voltar(e))) {
       legal = 0; engolirSoltura(e);
     }
     return ehTecla;
@@ -727,7 +816,10 @@ int registro_evento(const SDL_Event *e) {
   }
 
   if (!aberto && aviso) {
-    if (e->type == SDL_KEYDOWN) { fecharAviso(); engolirSoltura(e); return 1; }
+    if (e->type == SDL_KEYDOWN && !e->key.repeat &&
+        (ehOk(e->key.keysym.sym) || nv_tecla_voltar(e))) {
+      fecharAviso(); engolirSoltura(e); return 1;
+    }
     return ehTecla;
   }
 
@@ -740,22 +832,22 @@ int registro_evento(const SDL_Event *e) {
     // S10 Folha ("Baixar via QR") acima do painel do log (B2).
     if (qrFolha) {
       int falhouNuvem = qrFolhaNuvem && logcloud_estado() == LOGCLOUD_FALHOU;
+      int podeNuvem = qrFolhaPodeNuvem();
+      int temSegundo = falhouNuvem || podeNuvem;
       if (nv_tecla_voltar(e)) {
-        fecharQrFolha();
-        engolirSoltura(e);
+        if (!e->key.repeat) { fecharQrFolha(); engolirSoltura(e); }
         return 1;
       }
-      if (k == SDLK_RIGHT && !qrFolhaNuvem && celb_embutido(CELB_LOG) && !e->key.repeat) {
-        qrFolhaNuvem = 1;
-        logcloud_enviar();
-        return 1;
-      }
-      if (falhouNuvem && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+      if (temSegundo && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
         qrFolhaFoco = !qrFolhaFoco;
         return 1;
       }
       if (ehOk(k) && !e->key.repeat) {
         if (falhouNuvem && qrFolhaFoco == 1) {
+          logcloud_enviar();
+        } else if (podeNuvem && qrFolhaFoco == 1) {
+          qrFolhaNuvem = 1;
+          qrFolhaFoco = 0;
           logcloud_enviar();
         } else {
           fecharQrFolha();
@@ -769,8 +861,7 @@ int registro_evento(const SDL_Event *e) {
     // S09 Folha ("Enviar registro") sobre a Tela do log.
     if (envFolha) {
       if (nv_tecla_voltar(e)) {
-        envFolha = 0;
-        engolirSoltura(e);
+        if (!e->key.repeat) { envFolha = 0; engolirSoltura(e); }
         return 1;
       }
       if (envFolhaFase == 0) {
@@ -811,10 +902,10 @@ int registro_evento(const SDL_Event *e) {
       }
     }
 
-    if (nv_tecla_voltar(e)) { fecharPainel(); engolirSoltura(e); return 1; }
+    if (nv_tecla_voltar(e)) { if (!e->key.repeat) { fecharPainel(); engolirSoltura(e); } return 1; }
 
     // Atalho Azul / F10 abre S10 acima do painel (B2).
-    if (ajustes_diagnostics_qr() &&
+    if (qrPermitido() && !e->key.repeat &&
         ((int)e->key.keysym.scancode == NV_SCANCODE_BLUE || k == SDLK_F10)) {
       abrirQrFolha();
       engolirSoltura(e);
@@ -856,11 +947,13 @@ int registro_evento(const SDL_Event *e) {
 
     // Zona 1: Botoes da barra (Pausar/Retomar, Enviar, Baixar via QR).
     if (zona == RG_ZONA_ACOES) {
+      int nAc = maxAcoes();
+      if (acaoFoco >= nAc) acaoFoco = nAc - 1;
       if (k == SDLK_LEFT) {
         if (acaoFoco > 0) acaoFoco--;
         else zona = RG_ZONA_FILTROS;
       } else if (k == SDLK_RIGHT) {
-        if (acaoFoco < RG_ACAO_N - 1) acaoFoco++;
+        if (acaoFoco < nAc - 1) acaoFoco++;
       } else if (k == SDLK_DOWN) {
         if (nVis > 0 || temEtapas()) {
           zona = RG_ZONA_LISTA;
@@ -926,7 +1019,7 @@ int registro_evento(const SDL_Event *e) {
 #include "registro_envio.inc"
 
 // S12: Aviso legal (840 px Pergunta sobre a tela).
-static void legalPonteiro(int a, int b) { (void)a; (void)b; }
+static void legalPonteiro(int a, int b) { (void)a; (void)b; legal = 0; }
 static void desenhaLegal(void) {
   const char *titulo = legal == 1
     ? "As fontes são sua responsabilidade"
@@ -934,6 +1027,7 @@ static void desenhaLegal(void) {
   const char *texto = legal == 1
     ? "O Nuvio não hospeda nem fornece conteúdo. Você escolhe e executa as fontes que adiciona, e é responsável por usá-las legalmente."
     : "Nuvio Legacy é apenas um player. Não hospeda, armazena, indexa, envia nem distribui conteúdo.\nNão vem com fontes: tudo que toca vem de addons, listas, servidores e contas de terceiros que você escolhe.\nVocê é responsável pelo que adiciona e assiste e por ter direito de acesso onde mora.\nO projeto não controla, recomenda nem verifica addons, listas ou serviços e não fornece links para conteúdo sem licença.\nAvisos de direitos autorais devem ir a quem hospeda o conteúdo.\nNão é afiliado ao Stremio, ao Nuvio oficial, a serviços de streaming ou debrid, nem a fabricantes de TV.";
+  int relLocal = rgMostrarRelogioLocal();
   float textW = MODAL21_PERGUNTA_W - 88.0f;
   float bodyH = txt_bloco(TXT_PAPEL_BODY, texto, 0, 0, 0, 0, -4000, textW, 28.0f, 0.0f, 24);
   float h = legal == 1 ? 314.0f : fminf(NV_TELA_H - 96.0f, fmaxf(314.0f, 224.0f + bodyH));
@@ -943,16 +1037,18 @@ static void desenhaLegal(void) {
   float by = r.y + r.h - pad - MODAL21_BOTAO_H;
   float bw;
 
+  ponteiro_camada();
   rgTelaVeu();
   rgFolhaCard(r, (float)NV_R_PANEL_LG, 1.0f);
-  rgRelogioAvatar(r.x + r.w - pad, r.y + pad + 18.0f, 1.0f);
-  { TxtLinha t = txt_linha_corta(TXT_PAPEL_TITLE, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, r.w - pad * 2.0f - 170.0f);
+  if (relLocal) rgRelogioAvatar(r.x + r.w - pad, r.y + pad + 18.0f, 1.0f);
+  { TxtLinha t = txt_linha_corta(TXT_PAPEL_TITLE, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255,
+                                 relLocal ? (r.w - pad * 2.0f - 170.0f) : (r.w - pad * 2.0f));
     txt_desenhar_alpha(t, bx, r.y + pad, 1.0f); }
   txt_bloco(TXT_PAPEL_BODY, texto, GFX_TOK_BYTES(NV_C_GLASS_FG_66),
             bx, r.y + 104.0f, textW, 28.0f, GFX_TOK_A(NV_C_GLASS_FG_66), legal == 1 ? 4 : 20);
   bw = modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
                      "Entendi", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
-  ponteiro_alvo(bx, by, bw, MODAL21_BOTAO_H, legalPonteiro, NULL, 0, 0);
+  ponteiro_alvo(bx, by, bw, MODAL21_BOTAO_H, NULL, legalPonteiro, 0, 0);
 }
 
 static void registro_desenharCorpo_(void);
@@ -967,15 +1063,15 @@ static void registro_desenharCorpo_(void) {
 #endif
   if (!aberto && !aviso && !legal) return;
   gfx_sem_recorte();
-  if (legal) { ponteiro_camada(); desenhaLegal(); return; }
+  if (legal) { desenhaLegal(); return; }
   if (!aberto && aviso) ponteiro_camada();
   if (aberto) { passoAoVivo(); desenhaPainel(); }
   else desenhaAviso();
 }
 
 #ifdef REGISTRO_TESTE
-void registro_teste_texto(const char *t) { regTesteTexto = t; regTesteSemFonte = 0; semFonte = 0; }
-void registro_teste_sem_fonte(int s) { regTesteSemFonte = s; }
+void registro_teste_texto(const char *t) { regTesteTexto = t; regTesteSemFonte = 0; semFonte = 0; carregado = 0; etapasValidas = 0; }
+void registro_teste_sem_fonte(int s) { regTesteSemFonte = s; carregado = 0; etapasValidas = 0; }
 void registro_teste_estado(int a, int ed, int pausa, int focoLinha, int det, int nov) {
   area = a;
   zona = ed ? RG_ZONA_FILTROS : RG_ZONA_ACOES;
@@ -1049,4 +1145,12 @@ void registro_teste_info(int *outArea, int *outPausado, int *outErroFoco,
   }
 }
 int registro_teste_aviso_ativo(void) { return aviso; }
+int registro_teste_carregar_cont(void) { return regTesteCarregarCont; }
+void registro_teste_resetar_carregar_cont(void) { regTesteCarregarCont = 0; }
+int registro_teste_etapas_builds(void) { return regTesteEtapasBuilds; }
+void registro_teste_resetar_etapas_builds(void) { regTesteEtapasBuilds = 0; }
+void registro_teste_n_erros_avisos(int *outErros, int *outAvisos) {
+  if (outErros) *outErros = nErros;
+  if (outAvisos) *outAvisos = nAvisos;
+}
 #endif

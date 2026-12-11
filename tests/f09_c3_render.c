@@ -2,6 +2,9 @@
 #define AJUSTES_TESTE 1
 #include <SDL2/SDL_image.h>
 #include "../src/ajustes.c"
+#include "dados.h"
+#include "idioma.h"
+#include "idiomacod.h"
 #include "registro.h"
 #include "modal21.h"
 #include "nv_tokens.h"
@@ -22,6 +25,10 @@
 
 static unsigned char gBufA[W * H * 4];
 static unsigned char gBufB[W * H * 4];
+static Uint32 gPontRelMs = 1000u;
+
+static Uint32 testClockMs(void) { return gPontRelMs; }
+static void entregarEvt(const SDL_Event *e) { registro_evento(e); }
 
 static void px(int x, int y, unsigned char *rgb) {
   unsigned char rgba[4] = { 0, 0, 0, 0 };
@@ -41,7 +48,7 @@ static void salvarPng(const char *dir, const char *nome) {
   static unsigned char p[W * H * 4], f[W * H * 4];
   char path[1024];
   SDL_Surface *s;
-  if (!dir || !dir[0]) return;
+  if (!dir || !dir[0] || !nome || !nome[0]) return;
   glFinish();
   glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, p);
   for (int y = 0; y < H; y++) memcpy(f + y * W * 4, p + (H - 1 - y) * W * 4, W * 4);
@@ -53,15 +60,19 @@ static void salvarPng(const char *dir, const char *nome) {
   printf("PNG %s\n", path);
 }
 
-static void quadroIni(void) {
+static void quadroIniMs(Uint32 ms) {
   SDL_PumpEvents();
-  ponteiro_quadro(1000u);
+  ponteiro_quadro(ms);
   txt_novo_quadro();
   tex_novo_quadro();
   tex_bombear(12);
   gfx_novo_quadro();
   glClearColor(0.055f, 0.058f, 0.070f, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT);
+}
+
+static void quadroIni(void) {
+  quadroIniMs(1000u);
 }
 
 static void desenhaFundoRico(GLuint t0, GLuint t1, GLuint t2, float tint) {
@@ -111,12 +122,56 @@ static void renderCenaCom(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, int 
     SDL_GL_SwapWindow(win);
     SDL_Delay(8);
   }
+  assert(glGetError() == GL_NO_ERROR);
+  if (ajustes_vidro()) {
+    assert(gfx_modal_blur_capturas <= 1);
+    assert(gfx_modal_blur_passadas <= 2);
+    assert(gfx_modal_blur_w <= 480 && gfx_modal_blur_h <= 270);
+  }
   salvarPng(dir, nomePng);
 }
 
 static void renderCena(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2,
                        const char *dir, const char *nomePng) {
   renderCenaCom(win, t0, t1, t2, 0, dir, nomePng);
+}
+
+static void renderFrameBg(SDL_Window *win, int whiteBg, GLuint t0, GLuint t1, GLuint t2, int invalidateBlur) {
+  quadroIni();
+  if (whiteBg) gfx_cor((GfxRect){ 0.0f, 0.0f, W, H }, 0.0f, 0.95f, 0.95f, 0.95f, 1.0f);
+  else desenhaFundoRico(t0, t1, t2, 1.0f);
+  if (invalidateBlur) gfx_modal_blur_invalidar();
+  registro_desenhar();
+  SDL_GL_SwapWindow(win);
+}
+
+static int countRosaToolbar(void) {
+  int cnt = 0;
+  for (int y = 140; y <= 186; y += 2) {
+    for (int x = 1100; x <= 1800; x += 4) {
+      unsigned char c[3];
+      px(x, y, c);
+      if (c[0] > 160 && (int)c[0] - (int)c[1] > 45) cnt++;
+    }
+  }
+  return cnt;
+}
+
+static double meanRectDelta(const unsigned char *a, const unsigned char *b,
+                            int x0, int y0, int x1, int y1) {
+  double sum = 0.0;
+  long cnt = 0;
+  for (int y = y0; y <= y1; y += 4) {
+    int glY = H - 1 - y;
+    for (int x = x0; x <= x1; x += 4) {
+      size_t idx = ((size_t)glY * W + (size_t)x) * 4u;
+      sum += abs((int)a[idx] - (int)b[idx]);
+      sum += abs((int)a[idx + 1] - (int)b[idx + 1]);
+      sum += abs((int)a[idx + 2] - (int)b[idx + 2]);
+      cnt += 3;
+    }
+  }
+  return cnt > 0 ? sum / (double)cnt : 0.0;
 }
 
 static const char *DEMO_LOG =
@@ -182,8 +237,9 @@ int main(void) {
   valor[AJ_VIDRO_CONTORNO] = 0;
   valor[AJ_TEMA] = 6; /* Rosa accent matching canonical Flow 09 PNGs */
   valor[AJ_IDIOMA] = IDIOMA_PT + 1;
-  valor[AJ_DIAGNOSTICS_QR] = 0;
+  valor[AJ_DIAGNOSTICS_QR] = 0; /* V_LIGA: 0 = Ligado -> canonical demo S06/S07/S10 captures */
   valor[AJ_ANIM] = 1;
+  assert(ajustes_diagnostics_qr() == 1);
 
   GLuint t0 = 0, t1 = 0, t2 = 0;
   for (int i = 0; i < 30 && (!t0 || !t1 || !t2); i++) {
@@ -205,10 +261,12 @@ int main(void) {
   setMaterial(1);
   renderCena(win, t0, t1, t2, outDir, "s06_log_ao_vivo_glass");
   capturaTela(gBufA);
+  assert(countRosaToolbar() > 200);
 
   setMaterial(0);
   renderCena(win, t0, t1, t2, outDir, "s06_log_ao_vivo_solido");
   capturaTela(gBufB);
+  assert(countRosaToolbar() > 200);
 
   /* Verify Glass and Solido differ meaningfully in rendered background/cards */
   int diffPx = 0;
@@ -280,7 +338,7 @@ int main(void) {
   sendKey(SDLK_ESCAPE);
   registro_teste_sem_fonte(0);
 
-  /* 7. S11 Aviso 1a vez sobre Tela do log (zero relogio duplicado) */
+  /* 7. S11 Aviso 1a vez sobre Tela do log (zero relogio duplicado, Pausar at rest P2-2) */
   registro_teste_texto(DEMO_LOG);
   registro_aviso_primeira_vez();
   assert(registro_teste_aviso_ativo() == 1);
@@ -291,6 +349,8 @@ int main(void) {
     unsigned char corner[3];
     px(1832, 72, corner);
     assert(corner[0] < 90 && corner[1] < 90 && corner[2] < 90);
+    /* P2-2: no magenta focus highlight on Pausar behind S11 */
+    assert(countRosaToolbar() == 0);
   }
   sendKey(SDLK_RETURN);
   assert(registro_teste_aviso_ativo() == 0);
@@ -304,6 +364,139 @@ int main(void) {
   renderCenaCom(win, t0, t1, t2, 1, outDir, "s12_aviso_legal_solido");
   sendKey(SDLK_RETURN);
   assert(registro_legal_aberto() == 0);
+
+  /* --- Post-review headless GPU regression checks (never emit extra PNGs) --- */
+
+  /* P1-1: S09 & S11 Glass blur must NOT leak cached bright white pre-log backdrop */
+  setMaterial(1);
+  registro_teste_texto(DEMO_LOG);
+  registro_abrir();
+  for (int i = 0; i < 3; i++) renderFrameBg(win, 1, t0, t1, t2, 1); /* warm vidModalTex with bright pre-log */
+  registro_teste_abrir_s09();
+  for (int i = 0; i < 2; i++) renderFrameBg(win, 1, t0, t1, t2, 0); /* no manual invalidate */
+  assert(gfx_modal_blur_passadas <= 2);
+  capturaTela(gBufA);
+  for (int i = 0; i < 2; i++) renderFrameBg(win, 0, t0, t1, t2, 1);
+  capturaTela(gBufB);
+  double s09Delta = meanRectDelta(gBufA, gBufB, 1280, 140, 1760, 420);
+  assert(s09Delta < 8.0);
+  sendKey(SDLK_ESCAPE); /* close S09 */
+  for (int i = 0; i < 3; i++) renderFrameBg(win, 1, t0, t1, t2, 1); /* warm vidModalTex with bright pre-log again */
+  sendKey(SDLK_ESCAPE); /* close panel */
+
+  registro_teste_aviso(1);
+  assert(registro_teste_aviso_ativo() == 1);
+  for (int i = 0; i < 2; i++) renderFrameBg(win, 1, t0, t1, t2, 0); /* no manual invalidate */
+  assert(gfx_modal_blur_passadas <= 2);
+  capturaTela(gBufA);
+  for (int i = 0; i < 2; i++) renderFrameBg(win, 0, t0, t1, t2, 1);
+  capturaTela(gBufB);
+  double s11Delta = meanRectDelta(gBufA, gBufB, 600, 420, 1300, 620);
+  assert(s11Delta < 8.0);
+  sendKey(SDLK_RETURN);
+  printf("P1-1 Glass blur isolation s09Delta=%.2f s11Delta=%.2f pass=%d OK\n",
+         s09Delta, s11Delta, gfx_modal_blur_passadas);
+
+  /* P1-2: real ponteiro.c hover on Entendi does NOT dismiss S11; click DOES dismiss */
+  dados_apagar("aviso-log.txt");
+  { char *chk = dados_ler("aviso-log.txt"); assert(chk == NULL); }
+  registro_teste_aviso(1);
+  assert(registro_teste_aviso_ativo() == 1);
+  gPontRelMs = 1000u;
+  ponteiro_teste_relogio(testClockMs);
+  ponteiro_teste_janela(W, H);
+  {
+    SDL_Event mov0 = {0};
+    mov0.type = SDL_MOUSEMOTION;
+    mov0.motion.x = 10; mov0.motion.y = 10;
+    ponteiro_evento(&mov0, entregarEvt);
+
+    quadroIniMs(gPontRelMs);
+    desenhaFundoRico(t0, t1, t2, 1.0f);
+    gfx_modal_blur_invalidar();
+    registro_desenhar();
+    ponteiro_desenhar();
+    SDL_GL_SwapWindow(win);
+
+    const PonteiroAlvo *alvos = NULL;
+    int nAlvos = ponteiro_teste_lista(&alvos);
+    assert(nAlvos == 1);
+    assert(alvos[0].focar == NULL && alvos[0].ativar != NULL);
+    int cx = (int)(alvos[0].x + alvos[0].w * 0.5f);
+    int cy = (int)(alvos[0].y + alvos[0].h * 0.5f);
+
+    gPontRelMs += 300u;
+    SDL_Event mov1 = {0};
+    mov1.type = SDL_MOUSEMOTION;
+    mov1.motion.x = cx; mov1.motion.y = cy;
+    ponteiro_evento(&mov1, entregarEvt);
+    assert(registro_teste_aviso_ativo() == 1);
+    { char *chk = dados_ler("aviso-log.txt"); assert(chk == NULL); }
+
+    gPontRelMs += 50u;
+    SDL_Event md = {0}, mu = {0};
+    md.type = SDL_MOUSEBUTTONDOWN; md.button.button = SDL_BUTTON_LEFT; md.button.state = SDL_PRESSED;
+    md.button.x = cx; md.button.y = cy;
+    mu.type = SDL_MOUSEBUTTONUP; mu.button.button = SDL_BUTTON_LEFT; mu.button.state = SDL_RELEASED;
+    mu.button.x = cx; mu.button.y = cy;
+    ponteiro_evento(&md, entregarEvt);
+    ponteiro_evento(&mu, entregarEvt);
+    assert(registro_teste_aviso_ativo() == 0);
+    { char *chk = dados_ler("aviso-log.txt"); assert(chk != NULL); free(chk); }
+  }
+  ponteiro_teste_relogio(NULL);
+  ponteiro_teste_janela(0, 0);
+  printf("P1-2 real ponteiro.c hover vs click OK\n");
+
+  /* S12 full legal == 2 in Glass and Solido */
+  registro_legal_abrir();
+  assert(registro_legal_aberto() == 2);
+  setMaterial(1);
+  renderCenaCom(win, t0, t1, t2, 1, NULL, NULL);
+  setMaterial(0);
+  renderCenaCom(win, t0, t1, t2, 1, NULL, NULL);
+  sendKey(SDLK_RETURN);
+  assert(registro_legal_aberto() == 0);
+
+  /* P1-3: diagnostics_qr == 0 (V_LIGA: 1 = Desligado) prevents S10 render */
+  valor[AJ_DIAGNOSTICS_QR] = 1;
+  assert(ajustes_diagnostics_qr() == 0);
+  registro_abrir();
+  registro_teste_abrir_s10();
+  assert(registro_qr_aberto() == 0);
+  setMaterial(1);
+  renderCena(win, t0, t1, t2, NULL, NULL);
+  sendKey(SDLK_ESCAPE);
+  valor[AJ_DIAGNOSTICS_QR] = 0;
+
+  /* P2-7: non-PT locales (ES, JA, AR) render S06/S09/S10/S11/S12 cleanly */
+  {
+    static const int LOCS[] = { IDIOMA_ES, IDIOMA_JA, IDIOMA_AR };
+    for (int li = 0; li < 3; li++) {
+      valor[AJ_IDIOMA] = LOCS[li] + 1;
+      assert(strcmp(i18n("Baixar via QR"), "Baixar via QR") != 0);
+      setMaterial(1);
+      registro_abrir();
+      renderCena(win, t0, t1, t2, NULL, NULL);
+      registro_teste_abrir_s09();
+      renderCena(win, t0, t1, t2, NULL, NULL);
+      sendKey(SDLK_ESCAPE);
+      registro_teste_abrir_s10();
+      renderCena(win, t0, t1, t2, NULL, NULL);
+      sendKey(SDLK_ESCAPE);
+      sendKey(SDLK_ESCAPE);
+
+      registro_teste_aviso(1);
+      renderCena(win, t0, t1, t2, NULL, NULL);
+      sendKey(SDLK_RETURN);
+
+      registro_legal_abrir();
+      renderCenaCom(win, t0, t1, t2, 1, NULL, NULL);
+      sendKey(SDLK_RETURN);
+    }
+    valor[AJ_IDIOMA] = IDIOMA_PT + 1;
+    printf("Non-PT render (ES/JA/AR) OK\n");
+  }
 
   printf("f09_c3_render: 0 FAIL\n");
   return 0;

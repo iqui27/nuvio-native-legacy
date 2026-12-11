@@ -111,5 +111,10 @@ void registro_teste_info(int *outArea, int *outPausado, int *outErroFoco,
                          int *outNVis, int *outEnvFase, int *outFoco,
                          int *outCont, int maxCont);
 int  registro_teste_aviso_ativo(void);
+int  registro_teste_carregar_cont(void);
+void registro_teste_resetar_carregar_cont(void);
+int  registro_teste_etapas_builds(void);
+void registro_teste_resetar_etapas_builds(void);
+void registro_teste_n_erros_avisos(int *outErros, int *outAvisos);
 #endif
 #endif

@@ -3,6 +3,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
+CC="${CC:-cc}"
 SO=$(uname -s)
 OBJ="${TMPDIR:-/tmp}/nuvio-f09-c3-render-obj"
 if [ "${SANITIZE:-0}" = 1 ]; then
@@ -27,7 +28,7 @@ else
   PLT="-DNV_LINUX_DESKTOP"
 fi
 
-FLAGS="$SAN_FLAGS $PLT -DAJUSTES_TESTE -DREGISTRO_TESTE -DNV_LOGCLOUD_SEM_REDE -O1 -g -Wno-deprecated-declarations -Wno-macro-redefined -w"
+FLAGS="$SAN_FLAGS $PLT -std=gnu11 -DAJUSTES_TESTE -DREGISTRO_TESTE -DNV_LOGCLOUD_SEM_REDE -O1 -g -Wno-deprecated-declarations -w"
 HDR=$(find src -type f \( -name "*.h" -o -name "*.inc" \) -newer "$OBJ/.stamp" 2>/dev/null | head -n1 || true)
 [ -f "$OBJ/.stamp" ] || HDR=init
 
@@ -39,7 +40,7 @@ for src in src/*.c src/dts/*.c; do
   o="$OBJ/$(echo "$src" | tr / _).o"
   OBJS="$OBJS $o"
   if [ ! -f "$o" ] || [ "$src" -nt "$o" ] || [ -n "$HDR" ]; then
-    cc $FLAGS $INC -c "$src" -o "$o" &
+    "$CC" $FLAGS $INC -c "$src" -o "$o" &
     PIDS="$PIDS $!"
     NJOBS=$((NJOBS + 1))
     if [ "$NJOBS" -ge 8 ]; then
@@ -54,7 +55,7 @@ touch "$OBJ/.stamp"
 
 BIN=$(mktemp "${TMPDIR:-/tmp}/nuvio-f09-c3-render.XXXXXX")
 trap 'rm -f "$BIN"' EXIT
-cc $FLAGS $INC $OBJS tests/f09_c3_render.c -o "$BIN" $LIBS
+"$CC" $FLAGS $INC $OBJS tests/f09_c3_render.c -o "$BIN" $LIBS
 
 STAGE="${F09_C3_STAGE:-}"
 export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"

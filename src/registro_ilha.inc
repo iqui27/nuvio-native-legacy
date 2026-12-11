@@ -79,10 +79,10 @@ static void rgTelaVeu(void) {
   if (rgVid()) gfx_vidro_cobrir();
 }
 
-static void rgFundoTela(void) {
+static void rgFundoTela(int comBlur) {
   int vid = rgVid();
   if (vid) {
-    GLuint blur = (!gfx_efeitos_leves() && !gfx_efeitos_minimos()) ? gfx_modal_blur_obter() : 0;
+    GLuint blur = (comBlur && !gfx_efeitos_leves() && !gfx_efeitos_minimos()) ? gfx_modal_blur_obter() : 0;
     rgCorTok((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_VEU_TELA_VIDRO, 1.0f);
     if (blur) {
       int aroAnt = gfx_vidro_sem_aro;
@@ -92,7 +92,7 @@ static void rgFundoTela(void) {
       gfx_vidro_fonte_fixa(ant);
       gfx_vidro_sem_aro = aroAnt;
     } else {
-      rgCorTok((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_GLASS_BG, 0.88f);
+      rgCorTok((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_GLASS_BG, comBlur ? 0.88f : 0.94f);
     }
     gfx_vidro_cobrir();
     return;
@@ -228,21 +228,21 @@ static void rgRelogioAvatar(float xDir, float yc, float a) {
 
 // --- O SEGMENTADO DAS AREAS --------------------------------------------------
 static const char *const AREA_NOME[RG_N] = { "Tudo", "Player", "Rede", "Erros", "Sistema" };
-static float rgSeg(int comNumeros, float x, float yc) {
+static float rgSeg(int comNumeros, int mostrarFoco, float x, float yc) {
   int maxA = maxAreasVis();
   TxtLinha t[RG_N], q[RG_N];
   float w = 10.0f, h = 52.0f, ih = 42.0f, x0 = x;
   int i;
   for (i = 0; i < maxA; i++) {
     char num[16];
-    int focoSeg = (i == area && zona == RG_ZONA_FILTROS);
+    int focoSeg = mostrarFoco && i == area && zona == RG_ZONA_FILTROS;
     t[i] = focoSeg ? rgTT(TXT_PAPEL_BODY_L_STRONG, AREA_NOME[i])
                    : txt_linha(i == area ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L,
                                AREA_NOME[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     snprintf(num, sizeof num, "%d", cont[i]);
     q[i] = focoSeg ? rgTT(TXT_PAPEL_CAPTION, num)
                    : txt_linha_bruta(TXT_PAPEL_CAPTION, num, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    int mostraCont = comNumeros && (i == RG_TUDO || i == area || cont[i] > 0);
+    int mostraCont = comNumeros && i == RG_TUDO;
     w += t[i].w + 36.0f + (mostraCont ? 8.0f + q[i].w : 0.0f) + 4.0f;
   }
   w -= 4.0f;
@@ -252,10 +252,10 @@ static float rgSeg(int comNumeros, float x, float yc) {
     float selx = 5.0f, selw;
     limite = fmaxf(120, fminf(w, RP_X + RP_W - x));
     for (i = 0; i < area; i++) {
-      int mc = comNumeros && (i == RG_TUDO || i == area || cont[i] > 0);
+      int mc = comNumeros && i == RG_TUDO;
       selx += t[i].w + 40.0f + (mc ? 8.0f + q[i].w : 0.0f);
     }
-    { int mc = comNumeros && (area == RG_TUDO || cont[area] > 0);
+    { int mc = comNumeros && area == RG_TUDO;
       selw = t[area].w + 36.0f + (mc ? 8.0f + q[area].w : 0.0f); }
     if (!toqueAreas.livre) {
       if (selx < toqueAreasOffset) toqueAreasOffset = selx - 5;
@@ -271,16 +271,19 @@ static float rgSeg(int comNumeros, float x, float yc) {
   rgCorTok((GfxRect){ x, yc - h * 0.5f, w, h }, h * 0.5f, rgVid() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, 1.0f);
   x += 5.0f;
   for (i = 0; i < maxA; i++) {
-    int ac = (i == area && zona == RG_ZONA_FILTROS);
-    int mostraCont = comNumeros && (i == RG_TUDO || i == area || cont[i] > 0);
+    int ac = mostrarFoco && i == area && zona == RG_ZONA_FILTROS;
+    int mostraCont = comNumeros && i == RG_TUDO;
     float iw = t[i].w + 36.0f + (mostraCont ? 8.0f + q[i].w : 0.0f);
     float al = (i == area || ac) ? 1.0f : 0.58f;
+    if (mostrarFoco) {
 #ifdef NV_TOUCH_UI
-    if (telefoneui_ativo()) {
-      float esquerda = fmaxf(x, x0), direita = fminf(x + iw, x0 + limite);
-      if (direita > esquerda) ponteiro_alvo(esquerda, yc - ih * .5f, direita - esquerda, ih, toqueRegArea, NULL, i, 0);
-    } else ponteiro_alvo(x, yc - ih * 0.5f, iw, ih, toqueRegArea, NULL, i, 0);
+      if (telefoneui_ativo()) {
+        float esquerda = fmaxf(x, x0), direita = fminf(x + iw, x0 + limite);
+        if (direita > esquerda) ponteiro_alvo(esquerda, yc - ih * .5f, direita - esquerda, ih, NULL, rgPontAreaAtivar, i, 0);
+      } else
 #endif
+        ponteiro_alvo(x, yc - ih * 0.5f, iw, ih, NULL, rgPontAreaAtivar, i, 0);
+    }
     if (ac) {
       rgPilulaAcento((GfxRect){ x, yc - ih * 0.5f, iw, ih }, ih * 0.5f, 1.0f);
     } else if (i == area) {
@@ -423,7 +426,7 @@ static void rgDesenhaBadgeNivel(int sev, float xDir, float yc, float al) {
   txt_desenhar_alpha(l, br.x + 10.0f + 16.0f + 6.0f, yc - l.h * 0.5f, al);
 }
 
-static float rgDesenhaLinha(int k, float y, float al, int selecionada) {
+static float rgDesenhaLinha(int k, float y, float al, int selecionada, int mostrarFoco) {
   const RegLinha *L = &lin[vis[k]];
   int ctx = visCtx[k];
   float yc = y + RL_H * 0.5f;
@@ -435,7 +438,7 @@ static float rgDesenhaLinha(int k, float y, float al, int selecionada) {
     ajustes_acento(&ar, &ag, &ab);
     rgCorTok((GfxRect){ RL_X + 4.0f, y + 3.0f, RL_W - 8.0f, RL_H - 6.0f },
              (float)NV_R_COMPACT, rgVid() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, 1.0f);
-    if (zona == RG_ZONA_LISTA)
+    if (mostrarFoco && zona == RG_ZONA_LISTA)
       gfx_cor((GfxRect){ RL_X + 12.0f, yc - 11.0f, 3.0f, 22.0f }, 1.5f / 22.0f, ar, ag, ab, 1.0f);
     else
       gfx_cor((GfxRect){ RL_X + 12.0f, yc - 11.0f, 3.0f, 22.0f }, 1.5f / 22.0f, GFX_TOK_RGB(NV_C_GLASS_FG), 0.85f);
@@ -470,7 +473,7 @@ static float rgDesenhaLinha(int k, float y, float al, int selecionada) {
 }
 
 // --- A LISTA -------------------------------------------------------------------
-static void desenhaLista(void) {
+static void desenhaLista(int mostrarFoco) {
   int cabem = (int)((RL_BASE - RL_TOPO) / RL_H), k;
   if (cabem < 1) cabem = 1;
 #ifdef NV_TOUCH_UI
@@ -494,8 +497,8 @@ static void desenhaLista(void) {
     float y = RL_TOPO - (toqueRegistroOffset - ini * RL_H);
     if (ini < 0) ini = 0;
     for (k = ini; k < nVis && y < RL_BASE; k++) {
-      rgDesenhaLinha(k, y, 1.0f, k == foco);
-      ponteiro_alvo_faixa(RL_X, y, RL_W, RL_H, RL_TOPO, RL_BASE, toqueRegLinha, NULL, k, 0);
+      rgDesenhaLinha(k, y, 1.0f, k == foco, mostrarFoco);
+      if (mostrarFoco) ponteiro_alvo_faixa(RL_X, y, RL_W, RL_H, RL_TOPO, RL_BASE, NULL, rgPontLinhaAtivar, k, 0);
       y += RL_H;
     }
   } else
@@ -513,10 +516,8 @@ static void desenhaLista(void) {
       }
     }
     for (k = ini; k < nVis && y + RL_H <= RL_BASE + 2.0f; k++) {
-      rgDesenhaLinha(k, y, 1.0f, k == foco);
-#ifdef NV_TOUCH_UI
-      ponteiro_alvo_faixa(RL_X, y, RL_W, RL_H, RL_TOPO, RL_BASE, toqueRegLinha, NULL, k, 0);
-#endif
+      rgDesenhaLinha(k, y, 1.0f, k == foco, mostrarFoco);
+      if (mostrarFoco) ponteiro_alvo_faixa(RL_X, y, RL_W, RL_H, RL_TOPO, RL_BASE, NULL, rgPontLinhaAtivar, k, 0);
       y += RL_H;
     }
   }
@@ -607,10 +608,19 @@ static void montaEtapas(void) {
   }
 }
 static int etapasN(void) {
-  int i, n = 0;
-  montaEtapas();
-  for (i = 0; i < nEtapas; i++) if (!etapas[i].ant) n++;
-  return n;
+  int id = ajustes_idioma();
+  if (!etapasValidas || etapasIdioma != id) {
+    int i, n = 0;
+    montaEtapas();
+#ifdef REGISTRO_TESTE
+    regTesteEtapasBuilds++;
+#endif
+    for (i = 0; i < nEtapas; i++) if (!etapas[i].ant) n++;
+    etapasAtualN = n;
+    etapasIdioma = id;
+    etapasValidas = 1;
+  }
+  return etapasAtualN;
 }
 static void rgEtapa(const RgEtapa *e, float x, float y, float w, int focada, int conector) {
   float cx = x + 18, yc = y + 26;
@@ -637,7 +647,7 @@ static void rgEtapa(const RgEtapa *e, float x, float y, float w, int focada, int
     txt_desenhar_alpha(tm, x + w - 18 - tmw, yc - tm.h * 0.5f, cm.a);
     rgPedaco(TXT_MONO18, e->tx, ct, cx + 44, yc - 11.5f, 1, w - 18 - tmw - 16 - (cx + 44 - x)); }
 }
-static void desenhaEtapas(void) {
+static void desenhaEtapas(int mostrarFoco) {
   float colW = (RP_W - 72 - 28), lw = colW * 1.25f / 2.25f, rw = colW - lw;
   float lx = RP_X + 36, rx = lx + lw + 28, y;
   int i, k = 0, ultimoOk = -1, temAnt = 0, parouAnt = -1, fimAnt = -1;
@@ -671,10 +681,8 @@ static void desenhaEtapas(void) {
   y += 34;
   for (i = 0; i < nEtapas; i++) {
     if (etapas[i].ant) continue;
-    rgEtapa(&etapas[i], lx, y, lw, k == focoEtapa, k > 0);
-#ifdef NV_TOUCH_UI
-    ponteiro_alvo_faixa(lx, y, lw, 62, RL_TOPO, RL_BASE, NULL, toqueRegEtapa, k, 0);
-#endif
+    rgEtapa(&etapas[i], lx, y, lw, mostrarFoco && k == focoEtapa, k > 0);
+    if (mostrarFoco) ponteiro_alvo_faixa(lx, y, lw, 62, RL_TOPO, RL_BASE, NULL, rgPontEtapaAtivar, k, 0);
     y += 62; k++;
 #ifndef NV_TOUCH_UI
     if (y > RL_BASE - 20) break;
@@ -948,7 +956,7 @@ static void inspDireita(void) {
 }
 
 // --- S08: TELA DE ERRO DE LEITURA (SEM TEXTO DE DESENVOLVEDOR) ----------------
-static void desenhaErroTela(void) {
+static void desenhaErroTela(int mostrarFoco) {
   char apTit[96], apSub[160], plat[160] = "";
   float topY = 147.0f;
   float leftW = RG_SEM_INSP ? (RG_RIGHT - RP_X) : RP_W;
@@ -964,18 +972,18 @@ static void desenhaErroTela(void) {
   rgCard(mainR, (float)NV_R_PANEL, 1.0f);
   {
     float px = mainR.x + 36.0f, py = mainR.y + 36.0f, cw = mainR.w - 72.0f;
-    // Icone vermelho + titulo + subtitulo.
+    // Disco vermelho + titulo + subtitulo.
     GfxRect icBox = { px, py, 68.0f, 68.0f };
-    gfx_cor(icBox, 18.0f / 68.0f, GFX_TOK_RGB(NV_C_PRESSURE_CRIT), 0.14f);
-    gfx_anel(icBox, 18.0f / 68.0f, 1.0f, GFX_TOK_RGB(NV_C_PRESSURE_CRIT), 0.30f);
+    gfx_cor(icBox, 0.5f, GFX_TOK_RGB(NV_C_PRESSURE_CRIT), 0.14f);
+    gfx_anel(icBox, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_PRESSURE_CRIT), 0.30f);
     rgIconeCor("aj_file-text", px + 18.0f, py + 18.0f, 32.0f, GFX_TOK_RGB(NV_C_PRESSURE_CRIT), 1.0f);
 
-    TxtLinha tit = txt_linha_corta(TXT_PAPEL_TITLE, "Não foi possível ler o registro",
+    TxtLinha tit = txt_linha_corta(TXT_PAPEL_DISPLAY, "Não foi possível ler o registro",
                                    GFX_TOK_BYTES(NV_C_GLASS_FG), 255, cw - 92.0f);
     TxtLinha sub = txt_linha_corta(TXT_PAPEL_BODY, "O arquivo de registro neste aparelho está indisponível agora. Nada foi perdido.",
                                    GFX_TOK_BYTES(NV_C_GLASS_FG), 255, cw - 92.0f);
-    txt_desenhar_alpha(tit, px + 88.0f, py + 6.0f, 1.0f);
-    txt_desenhar_alpha(sub, px + 88.0f, py + 44.0f, GFX_TOK_A(NV_C_GLASS_FG_66));
+    txt_desenhar_alpha(tit, px + 88.0f, py - 2.0f, 1.0f);
+    txt_desenhar_alpha(sub, px + 88.0f, py + 50.0f, GFX_TOK_A(NV_C_GLASS_FG_66));
 
     // Dois subcartoes lado a lado ("Arquivo local" / "Historico intacto").
     float subY = py + 104.0f, subH = 148.0f, subGap = 20.0f, subW = (cw - subGap) * 0.5f;
@@ -1003,10 +1011,13 @@ static void desenhaErroTela(void) {
 
   // Botoes abaixo do cartao principal ("Tentar de novo" / "Fechar").
   { float by = mainR.y + mainR.h + 28.0f, bx = RP_X;
-    bx += modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
-                        "Tentar de novo", "aj_refresh-cw", erroFoco == 0, MODAL21_BTN_NORMAL, 1.0f) + 12.0f;
-    modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
-                  "Fechar", NULL, erroFoco == 1, MODAL21_BTN_NORMAL, 1.0f); }
+    float bw0 = modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
+                              "Tentar de novo", "aj_refresh-cw", mostrarFoco && erroFoco == 0, MODAL21_BTN_NORMAL, 1.0f);
+    if (mostrarFoco) ponteiro_alvo(bx, by, bw0, MODAL21_BOTAO_H, rgPontErroFoco, rgPontErroAtivar, 0, 0);
+    bx += bw0 + 12.0f;
+    float bw1 = modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
+                              "Fechar", NULL, mostrarFoco && erroFoco == 1, MODAL21_BTN_NORMAL, 1.0f);
+    if (mostrarFoco) ponteiro_alvo(bx, by, bw1, MODAL21_BOTAO_H, rgPontErroFoco, rgPontErroAtivar, 1, 0); }
 
   if (RG_SEM_INSP) return;
 
@@ -1067,6 +1078,7 @@ static void desenhaEnviarFolha(int mostrarRelogio) {
   float by = r.y + r.h - pad - MODAL21_BOTAO_H;
   rgZEnviar = ++rgZOrdemSeq;
 
+  ponteiro_camada();
   rgTelaVeu();
   rgFolhaCard(r, (float)NV_R_PANEL_LG, 1.0f);
   if (mostrarRelogio) rgRelogioAvatar(r.x + r.w - pad, r.y + pad + 18.0f, 1.0f);
@@ -1101,8 +1113,10 @@ static void desenhaEnviarFolha(int mostrarRelogio) {
     { float bw = (w - MODAL21_BOTAO_GAP) * 0.5f;
       modal21_botao((GfxRect){ x, by, bw, MODAL21_BOTAO_H },
                     "Agora não", NULL, envFolhaFoco == 0, MODAL21_BTN_NORMAL, 1.0f);
+      ponteiro_alvo(x, by, bw, MODAL21_BOTAO_H, rgPontEnvFoco, rgPontEnvAtivar, 0, 0);
       modal21_botao((GfxRect){ x + bw + MODAL21_BOTAO_GAP, by, bw, MODAL21_BOTAO_H },
-                    "Enviar registro", NULL, envFolhaFoco == 1, MODAL21_BTN_NORMAL, 1.0f); }
+                    "Enviar registro", NULL, envFolhaFoco == 1, MODAL21_BTN_NORMAL, 1.0f);
+      ponteiro_alvo(x + bw + MODAL21_BOTAO_GAP, by, bw, MODAL21_BOTAO_H, rgPontEnvFoco, rgPontEnvAtivar, 1, 0); }
     return;
   }
 
@@ -1115,8 +1129,9 @@ static void desenhaEnviarFolha(int mostrarRelogio) {
       snprintf(codTxt, sizeof codTxt, env.codigo[0] ? i18n("Código de suporte: %s") : i18n("O registro foi entregue ao suporte."), env.codigo);
       txt_bloco_bruto(TXT_PAPEL_BODY, codTxt, GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 104.0f, w, 28.0f,
                       GFX_TOK_A(NV_C_GLASS_FG_88), 3);
-      modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
-                    "Fechar", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
+      float bw = modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
+                               "Fechar", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
+      ponteiro_alvo(x, by, bw, MODAL21_BOTAO_H, NULL, rgPontEnvAtivar, 1, 1);
     } else if (st == 3) {
       int podeTentar = env.motivo != AVISOS_ENVIO_OFFLINE && env.motivo != AVISOS_ENVIO_INDISPONIVEL;
       const char *msg = env.motivo == AVISOS_ENVIO_OFFLINE
@@ -1130,11 +1145,14 @@ static void desenhaEnviarFolha(int mostrarRelogio) {
         float bw = (w - MODAL21_BOTAO_GAP) * 0.5f;
         modal21_botao((GfxRect){ x, by, bw, MODAL21_BOTAO_H },
                       "Tentar de novo", "aj_refresh-cw", envFolhaFoco == 0, MODAL21_BTN_NORMAL, 1.0f);
+        ponteiro_alvo(x, by, bw, MODAL21_BOTAO_H, rgPontEnvFoco, rgPontEnvAtivar, 0, 1);
         modal21_botao((GfxRect){ x + bw + MODAL21_BOTAO_GAP, by, bw, MODAL21_BOTAO_H },
                       "Fechar", NULL, envFolhaFoco == 1, MODAL21_BTN_NORMAL, 1.0f);
+        ponteiro_alvo(x + bw + MODAL21_BOTAO_GAP, by, bw, MODAL21_BOTAO_H, rgPontEnvFoco, rgPontEnvAtivar, 1, 1);
       } else {
-        modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
-                      "Fechar", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
+        float bw = modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
+                                 "Fechar", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
+        ponteiro_alvo(x, by, bw, MODAL21_BOTAO_H, NULL, rgPontEnvAtivar, 1, 1);
       }
     } else {
       float ar, ag, ab;
@@ -1146,8 +1164,9 @@ static void desenhaEnviarFolha(int mostrarRelogio) {
                 GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 104.0f, w, 28.0f, GFX_TOK_A(NV_C_GLASS_FG_66), 2);
       rgCorTok((GfxRect){ x, r.y + 196.0f, w, 6.0f }, 3.0f, NV_C_SURFACE, 1.0f);
       gfx_cor((GfxRect){ x + (w - 140.0f) * t, r.y + 196.0f, 140.0f, 6.0f }, 0.5f, ar, ag, ab, 1.0f);
-      modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
-                    "Fechar", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
+      float bw = modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
+                               "Fechar", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
+      ponteiro_alvo(x, by, bw, MODAL21_BOTAO_H, NULL, rgPontEnvAtivar, 1, 1);
     }
   }
 }
@@ -1163,6 +1182,8 @@ static void desenhaQrFolha(int mostrarRelogio) {
   const char *qrUrl = NULL;
   int lcSt = logcloud_estado();
   int falhou = 0;
+  int ehNuvem = qrFolhaEhNuvem();
+  int podeNuvem = qrFolhaPodeNuvem();
 
   rgZQr = ++rgZOrdemSeq;
 
@@ -1175,30 +1196,27 @@ static void desenhaQrFolha(int mostrarRelogio) {
       else if (lcSt == LOGCLOUD_FALHOU) falhou = 1;
     } else if (celb_embutido(CELB_LOG) && celular_estado() == CEL_ESPERANDO && celular_url()[0]) {
       qrUrl = celular_url();
-    } else if (lcSt == LOGCLOUD_PRONTO) {
-      logcloud_url(urlBuf, sizeof urlBuf);
-      if (urlBuf[0]) qrUrl = urlBuf;
-    } else if (lcSt == LOGCLOUD_FALHOU) {
-      falhou = 1;
     }
   }
 
+  ponteiro_camada();
   rgTelaVeu();
   rgFolhaCard(r, (float)NV_R_PANEL_LG, 1.0f);
   if (mostrarRelogio) rgRelogioAvatar(r.x + r.w - pad, r.y + pad + 18.0f, 1.0f);
 
   txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, "Baixar via QR", GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w - 160.0f),
                      x, r.y + pad, 1.0f);
-  txt_bloco(TXT_PAPEL_BODY, "Abre o registro no seu celular. O link funciona por 72 horas.",
+  txt_bloco(TXT_PAPEL_BODY,
+            ehNuvem ? "Abre o registro no seu celular. O link funciona por 72 horas."
+                    : "Abre o registro na sua rede local enquanto este cartão estiver aberto.",
             GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 88.0f, w, 26.0f, GFX_TOK_A(NV_C_GLASS_FG_66), 2);
 
   if (qrUrl) {
     celb_qr_desenhar_placa(qrUrl, qx, qy, qrLado, (float)NV_R_COMPACT, 1.0f);
   } else {
     rgWell((GfxRect){ qx, qy, qrLado, qrLado }, (float)NV_R_COMPACT, 1.0f);
-    const char *stTxt = (qrFolhaNuvem && lcSt == LOGCLOUD_ENVIANDO)
-      ? "Preparando link…"
-      : falhou ? "Link indisponível agora."
+    const char *stTxt = qrFolhaNuvem
+      ? (falhou ? "Link indisponível agora." : "Preparando link…")
       : "Sem rede local.";
     txt_bloco(TXT_PAPEL_CAPTION, stTxt, GFX_TOK_BYTES(NV_C_GLASS_FG),
               qx + 18.0f, qy + 76.0f, qrLado - 36.0f, 22.0f, GFX_TOK_A(NV_C_GLASS_FG_66), 3);
@@ -1207,10 +1225,22 @@ static void desenhaQrFolha(int mostrarRelogio) {
   { long bytesEst = nLidas > 0 ? (long)nLidas * 224L : 48L * 1024L;
     rgTamTexto(kb, sizeof kb, bytesEst);
     snprintf(tamLinha, sizeof tamLinha, i18n("%s · %d linhas"), kb, nLidas);
-    time_t expT = time(NULL) + 72L * 3600L;
-    struct tm tmv;
-    localtime_r(&expT, &tmv);
-    snprintf(expLinha, sizeof expLinha, i18n("Em 72 horas · %02d:%02d"), tmv.tm_hour, tmv.tm_min);
+    if (ehNuvem) {
+      int expH = -1, expM = -1;
+#ifdef REGISTRO_TESTE
+      if (regTesteRelogio[0]) sscanf(regTesteRelogio, "%d:%d", &expH, &expM);
+#endif
+      if (expH < 0 || expM < 0) {
+        time_t expT = time(NULL) + 72L * 3600L;
+        struct tm tmv;
+        localtime_r(&expT, &tmv);
+        expH = tmv.tm_hour;
+        expM = tmv.tm_min;
+      }
+      snprintf(expLinha, sizeof expLinha, i18n("Em 72 horas · %02d:%02d"), expH, expM);
+    } else {
+      snprintf(expLinha, sizeof expLinha, "%s", i18n("Ao fechar (máx. 30 min)"));
+    }
 
     txt_desenhar_alpha(txt_linha(TXT_PAPEL_CAPTION, "Tamanho", GFX_TOK_BYTES(NV_C_GLASS_FG), 255),
                        mx, qy + 28.0f, GFX_TOK_A(NV_C_GLASS_FG_55));
@@ -1232,24 +1262,40 @@ static void desenhaQrFolha(int mostrarRelogio) {
 
   if (falhou) {
     float bx = x;
-    bx += modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
-                        "Concluído", NULL, qrFolhaFoco == 0, MODAL21_BTN_NORMAL, 1.0f) + 12.0f;
-    modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
-                  "Tentar de novo", "aj_refresh-cw", qrFolhaFoco == 1, MODAL21_BTN_NORMAL, 1.0f);
+    float bw0 = modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
+                              "Concluído", NULL, qrFolhaFoco == 0, MODAL21_BTN_NORMAL, 1.0f);
+    ponteiro_alvo(bx, by, bw0, MODAL21_BOTAO_H, rgPontQrFoco, rgPontQrAtivar, 0, 0);
+    bx += bw0 + 12.0f;
+    float bw1 = modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
+                              "Tentar de novo", "aj_refresh-cw", qrFolhaFoco == 1, MODAL21_BTN_NORMAL, 1.0f);
+    ponteiro_alvo(bx, by, bw1, MODAL21_BOTAO_H, rgPontQrFoco, rgPontQrAtivar, 1, 0);
+  } else if (podeNuvem) {
+    float bx = x;
+    float bw0 = modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
+                              "Concluído", NULL, qrFolhaFoco == 0, MODAL21_BTN_NORMAL, 1.0f);
+    ponteiro_alvo(bx, by, bw0, MODAL21_BOTAO_H, rgPontQrFoco, rgPontQrAtivar, 0, 0);
+    bx += bw0 + 12.0f;
+    float bw1 = modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
+                              "Link na nuvem", "aj_external-link", qrFolhaFoco == 1, MODAL21_BTN_NORMAL, 1.0f);
+    ponteiro_alvo(bx, by, bw1, MODAL21_BOTAO_H, rgPontQrFoco, rgPontQrAtivar, 1, 0);
   } else {
-    modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
-                  "Concluído", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
+    float bw0 = modal21_botao((GfxRect){ x, by, 0.0f, MODAL21_BOTAO_H },
+                              "Concluído", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
+    ponteiro_alvo(x, by, bw0, MODAL21_BOTAO_H, NULL, rgPontQrAtivar, 0, 0);
   }
 }
 
 // --- O PAINEL COMPLETO (S06 / S07 / S08 + OVERLAYS S09 / S10) ----------------
-static void desenhaPainelCom(int mostrarRelogio) {
+static void desenhaPainelCom(int mostrarRelogio, int sobOverlay) {
   int etap = temEtapas();
   int vazio = semFonte || !nLin;
+  int temOverlay = sobOverlay || envFolha || qrFolha;
+  int mostrarFoco = !temOverlay;
   char meta[160];
 
   rgZPainel = ++rgZOrdemSeq;
-  rgFundoTela();
+  if (mostrarFoco) ponteiro_camada();
+  rgFundoTela(!temOverlay);
 
   // Cabecalho: "Registro do app" + meta de estado + relogio/avatar opcional.
   { TxtLinha tit = txt_linha(TXT_PAPEL_DISPLAY, "Registro do app", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
@@ -1265,7 +1311,7 @@ static void desenhaPainelCom(int mostrarRelogio) {
       txt_desenhar_alpha(ml, mx + 20.0f, yc - ml.h * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_62));
     } else {
       snprintf(meta, sizeof meta, i18n("Ao vivo · %d linhas"), nLidas);
-      rgPonto(mx, yc, 8.0f, GFX_TOK_RGB(NV_C_PRESSURE_OK));
+      gfx_cor((GfxRect){ mx, yc - 3.5f, 7.0f, 7.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_45));
       TxtLinha ml = txt_linha_corta_bruta(TXT_PAPEL_BODY, meta, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, RG_RIGHT - 200.0f - mx);
       txt_desenhar_alpha(ml, mx + 16.0f, yc - ml.h * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_62));
     }
@@ -1273,7 +1319,7 @@ static void desenhaPainelCom(int mostrarRelogio) {
   }
 
   if (vazio) {
-    desenhaErroTela();
+    desenhaErroTela(mostrarFoco);
     if (envFolha) desenhaEnviarFolha(mostrarRelogio);
     if (qrFolha) desenhaQrFolha(mostrarRelogio);
     return;
@@ -1281,28 +1327,39 @@ static void desenhaPainelCom(int mostrarRelogio) {
 
   // Barra de ferramentas (y = 135..191, yc = 163): filtros a esquerda, acoes a direita.
   { float yc = 163.0f;
-    rgSeg(1, RG_ML, yc);
+    rgSeg(1, mostrarFoco, RG_ML, yc);
 
+    int podeQr = qrPermitido();
+    int acF = acaoFoco;
+    if (!podeQr && acF >= RG_ACAO_QR) acF = RG_ACAO_ENVIAR;
     float by = yc - MODAL21_BOTAO_H * 0.5f;
     const char *pausaRot = pausado ? "Retomar" : "Pausar";
     const char *pausaIc = pausado ? "aj_play" : "aj_pause";
-    float wQr = modal21_botao_largura("Baixar via QR", "aj_qr-code");
+    float wQr = podeQr ? modal21_botao_largura("Baixar via QR", "aj_qr-code") : 0.0f;
     float wEnv = modal21_botao_largura("Enviar", "aj_send");
     float wPausa = modal21_botao_largura(pausaRot, pausaIc);
 
     float xQr = RG_RIGHT - wQr;
-    float xEnv = xQr - MODAL21_BOTAO_GAP - wEnv;
+    float xEnv = podeQr ? (xQr - MODAL21_BOTAO_GAP - wEnv) : (RG_RIGHT - wEnv);
     float xPausa = xEnv - MODAL21_BOTAO_GAP - wPausa;
 
     modal21_botao((GfxRect){ xPausa, by, wPausa, MODAL21_BOTAO_H },
-                  pausaRot, pausaIc, zona == RG_ZONA_ACOES && acaoFoco == RG_ACAO_PAUSA,
+                  pausaRot, pausaIc, mostrarFoco && zona == RG_ZONA_ACOES && acF == RG_ACAO_PAUSA,
                   MODAL21_BTN_NORMAL, 1.0f);
     modal21_botao((GfxRect){ xEnv, by, wEnv, MODAL21_BOTAO_H },
-                  "Enviar", "aj_send", zona == RG_ZONA_ACOES && acaoFoco == RG_ACAO_ENVIAR,
+                  "Enviar", "aj_send", mostrarFoco && zona == RG_ZONA_ACOES && acF == RG_ACAO_ENVIAR,
                   MODAL21_BTN_NORMAL, 1.0f);
-    modal21_botao((GfxRect){ xQr, by, wQr, MODAL21_BOTAO_H },
-                  "Baixar via QR", "aj_qr-code", zona == RG_ZONA_ACOES && acaoFoco == RG_ACAO_QR,
-                  MODAL21_BTN_NORMAL, 1.0f);
+    if (podeQr) {
+      modal21_botao((GfxRect){ xQr, by, wQr, MODAL21_BOTAO_H },
+                    "Baixar via QR", "aj_qr-code", mostrarFoco && zona == RG_ZONA_ACOES && acF == RG_ACAO_QR,
+                    MODAL21_BTN_NORMAL, 1.0f);
+    }
+    if (mostrarFoco) {
+      ponteiro_alvo(xPausa, by, wPausa, MODAL21_BOTAO_H, rgPontAcaoFoco, rgPontAcaoAtivar, RG_ACAO_PAUSA, 0);
+      ponteiro_alvo(xEnv, by, wEnv, MODAL21_BOTAO_H, rgPontAcaoFoco, rgPontAcaoAtivar, RG_ACAO_ENVIAR, 0);
+      if (podeQr)
+        ponteiro_alvo(xQr, by, wQr, MODAL21_BOTAO_H, rgPontAcaoFoco, rgPontAcaoAtivar, RG_ACAO_QR, 0);
+    }
 
     // Selo de status ("Ao vivo" / "Pausado · HH:MM:SS") a esquerda de Pausar/Retomar.
     if (pausado) {
@@ -1336,9 +1393,9 @@ static void desenhaPainelCom(int mostrarRelogio) {
       rgCaps(TXT_PAPEL_MIN, "EVENTO", 1.2f, RL_MSG_X, hy, GFX_TOK_BYTES(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_45));
       float nw = rgCaps(TXT_PAPEL_MIN, "NÍVEL", 1.2f, -1.0f, hy, GFX_TOK_BYTES(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_45));
       rgCaps(TXT_PAPEL_MIN, "NÍVEL", 1.2f, RL_X + RL_W - 22.0f - nw, hy, GFX_TOK_BYTES(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_45));
-      desenhaLista();
+      desenhaLista(mostrarFoco);
     } else {
-      desenhaEtapas();
+      desenhaEtapas(mostrarFoco);
     } }
 
   if (!RG_SEM_INSP) inspDireita();
@@ -1349,11 +1406,7 @@ static void desenhaPainelCom(int mostrarRelogio) {
 }
 
 static void desenhaPainel(void) {
-  int relLocal = !sessao_logada() || !ajustes_relogio_ligado();
-#ifdef REGISTRO_TESTE
-  if (regTesteRelogio[0]) relLocal = 1;
-#endif
-  desenhaPainelCom(relLocal);
+  desenhaPainelCom(rgMostrarRelogioLocal(), 0);
 }
 
 // --- S11: AVISO DE PRIMEIRA VEZ (PERGUNTA 840x314 SOBRE TELA DO LOG, ZERO RELOGIO DUPLICADO)
@@ -1365,10 +1418,11 @@ static void desenhaAviso(void) {
   float by = r.y + r.h - pad - MODAL21_BOTAO_H;
   float bw;
 
-  // Garante painel do log carregado por baixo quando houver fonte.
-  if (!nLin && !semFonte) recarregar();
-  // Tela do log por baixo SEM relogio proprio, evitando relogio duplicado.
-  desenhaPainelCom(0);
+  // Garante painel do log carregado por baixo quando houver fonte (uma vez por abertura).
+  if (!carregado && !semFonte) recarregar();
+  // Tela do log por baixo SEM relogio proprio, foco em repouso e sem blur pre-log.
+  desenhaPainelCom(0, 1);
+  ponteiro_camada();
 
   rgTelaVeu();
   rgFolhaCard(r, (float)NV_R_PANEL_LG, 1.0f);
@@ -1381,5 +1435,5 @@ static void desenhaAviso(void) {
             GFX_TOK_A(NV_C_GLASS_FG_66), 4);
   bw = modal21_botao((GfxRect){ bx, by, 0.0f, MODAL21_BOTAO_H },
                      "Entendi", NULL, 1, MODAL21_BTN_NORMAL, 1.0f);
-  ponteiro_alvo(bx, by, bw, MODAL21_BOTAO_H, avisoPonteiro, NULL, 0, 0);
+  ponteiro_alvo(bx, by, bw, MODAL21_BOTAO_H, NULL, avisoPonteiro, 0, 0);
 }

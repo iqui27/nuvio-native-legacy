@@ -9,6 +9,7 @@
 #include "celular.h"
 #include "dados.h"
 #include "idioma.h"
+#include "idiomacod.h"
 #include "logcloud.h"
 #include "nv_tokens.h"
 #include "perfis.h"
@@ -21,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /* --- Stubs & draw spies for headless Fluxo 09 C3 core verification --------- */
 int gfx_vidro_sem_aro = 0;
@@ -29,6 +31,10 @@ static int stVidro = 1;
 static int stDiagQr = 1;
 static int stRelogio = 0;
 static int stLogado = 0;
+static int stIdioma = 0;
+static int stEnvEstado = 1;
+static int stEnvMotivo = 0;
+static char stEnvCodigo[32] = "";
 static int stCloudEstado = LOGCLOUD_PARADO;
 static char stCloudUrl[128] = "";
 static int stCelEmbutido = 0;
@@ -38,29 +44,60 @@ static char stDadosAvisoLog[8] = "";
 static char stDadosAvisoLegal[8] = "";
 static char stDadosRegAberto[8] = "";
 
+typedef struct {
+  float x, y, w, h;
+  PonteiroFn focar, ativar;
+  int a, b;
+} SpyAlvo;
+
+static SpyAlvo spyAlvos[128];
+static int spyNAlvos = 0;
+static int spyCamadaCount = 0;
 static int spyDrawSeq = 0;
 static int spyPanelDrawSeq = 0;
 static int spyQrDrawSeq = 0;
+static int spyBlurSeq = 0;
+static int spyBlurObtains = 0;
 static int spyClockCount = 0;
 static int spySawWarnColor = 0;
 static int spySawPlatformLinux = 0;
 static int spySawPlatformLgWebos = 0;
 static int spySawRedButtonText = 0;
+static int spyAvisosEnviarCount = 0;
+static int spyCloudEnviarCount = 0;
 static char spyLastQrUrl[256] = "";
+static char spyTextBuf[16384] = "";
+static size_t spyTextLen = 0;
 
 static void resetDrawSpies(void) {
+  spyNAlvos = 0;
+  spyCamadaCount = 0;
   spyDrawSeq = 0;
   spyPanelDrawSeq = 0;
   spyQrDrawSeq = 0;
+  spyBlurSeq = 0;
+  spyBlurObtains = 0;
   spyClockCount = 0;
   spySawWarnColor = 0;
   spySawPlatformLinux = 0;
   spySawPlatformLgWebos = 0;
   spySawRedButtonText = 0;
   spyLastQrUrl[0] = 0;
+  spyTextBuf[0] = 0;
+  spyTextLen = 0;
 }
 
-const char *i18n(const char *s) { return s ? s : ""; }
+const char *i18n(const char *s) {
+  if (!s) return "";
+  if (stIdioma == IDIOMA_ES) {
+    if (!strcmp(s, "Baixar via QR")) return "Descargar por QR";
+    if (!strcmp(s, "Link na nuvem")) return "Enlace en la nube";
+    if (!strcmp(s, "Ao fechar (máx. 30 min)")) return "Al cerrar (máx. 30 min)";
+    if (!strcmp(s, "nativo")) return "nativo";
+    if (!strcmp(s, "sem fim")) return "sin fin";
+  }
+  return s;
+}
 
 char *dados_ler(const char *nome) {
   if (!nome) return NULL;
@@ -97,7 +134,7 @@ void ajustes_acento(float *r, float *g, float *b) { *r = 0.25f; *g = 0.52f; *b =
 int ajustes_animacoes_reduzidas(void) { return 1; }
 int ajustes_diagnostics_qr(void) { return stDiagQr; }
 int ajustes_envio_auto(void) { return 0; }
-int ajustes_idioma(void) { return 0; }
+int ajustes_idioma(void) { return stIdioma; }
 int ajustes_relogio_ligado(void) { return stRelogio; }
 unsigned ajustes_tinta_sobre_acento(void) { return NV_C_OSK_FOCUS_INK >> 8; }
 void ajustes_ui_ilha(GfxRect r, float raioPx, int modal) { (void)r; (void)raioPx; (void)modal; }
@@ -105,13 +142,16 @@ float ajustes_ui_kicker(const char *s, float x, float y, float a) { (void)s; (vo
 int ajustes_vidro(void) { return stVidro; }
 int ajustes_vidro_contorno(void) { return 1; }
 
-void avisos_enviar_registro_atual(void) {}
+void avisos_enviar_registro_atual(void) { spyAvisosEnviarCount++; }
 int avisos_envio_info(AvisosEnvio *o) {
   if (o) {
     memset(o, 0, sizeof *o);
-    o->estado = 1;
+    o->disponivel = 1;
+    o->estado = stEnvEstado;
+    o->motivo = stEnvMotivo;
+    snprintf(o->codigo, sizeof o->codigo, "%s", stEnvCodigo);
   }
-  return 1;
+  return stEnvEstado;
 }
 
 int celb_abrir_embutido(int d, const char *t) { (void)d; (void)t; return stCelEmbutido; }
@@ -126,7 +166,7 @@ void celb_qr_desenhar_placa(const char *url, float x, float y, float lado, float
 int celular_estado(void) { return stCelEstado; }
 const char *celular_url(void) { return stCelUrl; }
 
-int logcloud_enviar(void) { stCloudEstado = LOGCLOUD_ENVIANDO; return 1; }
+int logcloud_enviar(void) { spyCloudEnviarCount++; stCloudEstado = LOGCLOUD_ENVIANDO; return 1; }
 void logcloud_esquecer(void) { stCloudEstado = LOGCLOUD_PARADO; stCloudUrl[0] = 0; }
 int logcloud_estado(void) { return stCloudEstado; }
 void logcloud_url(char *dst, int n) { if (dst && n > 0) snprintf(dst, (size_t)n, "%s", stCloudUrl); }
@@ -142,9 +182,17 @@ int rede_saude_resumo(int *falhas, int *hosts, char *ultHost, size_t tam, unsign
 }
 
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn focar, PonteiroFn ativar, int a, int b) {
-  (void)x; (void)y; (void)w; (void)h; (void)focar; (void)ativar; (void)a; (void)b;
+  if (w > 0.0f && h > 0.0f && spyNAlvos < (int)(sizeof spyAlvos / sizeof *spyAlvos)) {
+    spyAlvos[spyNAlvos++] = (SpyAlvo){ x, y, w, h, focar, ativar, a, b };
+  }
 }
-void ponteiro_camada(void) {}
+void ponteiro_alvo_faixa(float x, float y, float w, float h, float y0, float y1,
+                         PonteiroFn focar, PonteiroFn ativar, int a, int b) {
+  if (y < y0) { h -= y0 - y; y = y0; }
+  if (y + h > y1) h = y1 - y;
+  ponteiro_alvo(x, y, w, h, focar, ativar, a, b);
+}
+void ponteiro_camada(void) { spyNAlvos = 0; spyCamadaCount++; }
 
 void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float a) {
   (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)a;
@@ -183,7 +231,11 @@ void gfx_material_tv(GfxRect r, float raio, int papel, float a) {
   (void)r; (void)raio; (void)papel; (void)a;
   ++spyDrawSeq;
 }
-GLuint gfx_modal_blur_obter(void) { return 1u; }
+GLuint gfx_modal_blur_obter(void) {
+  spyBlurObtains++;
+  spyBlurSeq = ++spyDrawSeq;
+  return 1u;
+}
 void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
 GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; return (GfxRecorteAnt){0}; }
 void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
@@ -202,9 +254,22 @@ void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio, float cr, flo
 void gfx_vidro_cobrir(void) {}
 GLuint gfx_vidro_fonte_fixa(GLuint tex) { (void)tex; return 0u; }
 
+static void recordText(const char *s) {
+  size_t len;
+  if (!s || !s[0]) return;
+  len = strlen(s);
+  if (spyTextLen + len + 2 < sizeof spyTextBuf) {
+    memcpy(spyTextBuf + spyTextLen, s, len);
+    spyTextLen += len;
+    spyTextBuf[spyTextLen++] = '\n';
+    spyTextBuf[spyTextLen] = 0;
+  }
+}
+
 static void inspectText(const char *s, int r, int g, int b, int a) {
   (void)a;
   if (!s) return;
+  recordText(s);
   if (!strcmp(s, "21:31")) spyClockCount++;
   if (strstr(s, "Linux")) spySawPlatformLinux = 1;
   if (strstr(s, "LG") || strstr(s, "webOS")) spySawPlatformLgWebos = 1;
@@ -222,29 +287,36 @@ static TxtLinha makeTxt(const char *s, int r, int g, int b, int a) {
   return (TxtLinha){ 1u, n * 9, 20, 0, 0 };
 }
 
-int txt_largura(TxtEstilo estilo, const char *s) { (void)estilo; return s ? (int)strlen(s) * 9 : 0; }
-TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) { (void)e; return makeTxt(s, r, g, b, a); }
+int txt_largura(TxtEstilo estilo, const char *s) {
+  const char *t = i18n(s);
+  (void)estilo;
+  return t ? (int)strlen(t) * 9 : 0;
+}
+TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) { (void)e; return makeTxt(i18n(s), r, g, b, a); }
 TxtLinha txt_linha_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a) { (void)e; return makeTxt(s, r, g, b, a); }
-TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a, float maxW) { (void)e; (void)maxW; return makeTxt(s, r, g, b, a); }
+TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a, float maxW) { (void)e; (void)maxW; return makeTxt(i18n(s), r, g, b, a); }
 TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float maxW) { (void)e; (void)maxW; return makeTxt(s, r, g, b, a); }
 void txt_desenhar(TxtLinha l, float x, float y) { (void)l; (void)x; (void)y; ++spyDrawSeq; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; ++spyDrawSeq; }
 float txt_tracking(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float alpha, float tracking) {
+  const char *t = i18n(s);
   (void)e; (void)y; (void)alpha; (void)tracking;
-  inspectText(s, r, g, b, 255);
-  int w = s ? (int)strlen(s) * 9 : 0;
+  inspectText(t, r, g, b, 255);
+  int w = t ? (int)strlen(t) * 9 : 0;
   return x >= 0.0f ? x + (float)w : (float)w;
 }
 float txt_bloco(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float larg, float leading, float alpha, int maxLinhas) {
   (void)e; (void)x; (void)y; (void)larg; (void)alpha;
-  inspectText(s, r, g, b, 255);
+  inspectText(i18n(s), r, g, b, 255);
   return leading * (float)(maxLinhas > 0 ? 1 : 0);
 }
 float txt_bloco_bruto(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float larg, float leading, float alpha, int maxLinhas) {
-  return txt_bloco(e, s, r, g, b, x, y, larg, leading, alpha, maxLinhas);
+  (void)e; (void)x; (void)y; (void)larg; (void)alpha;
+  inspectText(s, r, g, b, 255);
+  return leading * (float)(maxLinhas > 0 ? 1 : 0);
 }
 float txt_bloco_corta_bruto(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float larg, float leading, float alpha, int maxLinhas) {
-  return txt_bloco(e, s, r, g, b, x, y, larg, leading, alpha, maxLinhas);
+  return txt_bloco_bruto(e, s, r, g, b, x, y, larg, leading, alpha, maxLinhas);
 }
 
 /* --- Helpers --------------------------------------------------------------- */
@@ -254,6 +326,42 @@ static void sendKey(SDL_Keycode sym) {
   ku.type = SDL_KEYUP;   ku.key.state = SDL_RELEASED; ku.key.keysym.sym = sym;
   assert(registro_evento(&kd) == 1);
   assert(registro_evento(&ku) == 1);
+}
+
+static void sendKeyRepeat(SDL_Keycode sym) {
+  SDL_Event kd = {0};
+  kd.type = SDL_KEYDOWN;
+  kd.key.state = SDL_PRESSED;
+  kd.key.repeat = 1;
+  kd.key.keysym.sym = sym;
+  assert(registro_evento(&kd) == 1);
+}
+
+/* Must run BEFORE any call to registro_arquivo() caches NUVIO_LOG. */
+static void testP1_6ZeroByteFileNoLoop(void) {
+  char path[] = "/tmp/nuvio-f09-empty-XXXXXX";
+  int fd = mkstemp(path);
+  assert(fd >= 0);
+  close(fd);
+  assert(setenv("NUVIO_LOG", path, 1) == 0);
+
+  stDadosAvisoLog[0] = 0;
+  registro_teste_texto(NULL);
+  registro_teste_sem_fonte(0);
+  registro_teste_resetar_carregar_cont();
+  registro_teste_aviso(1);
+  assert(registro_teste_aviso_ativo() == 1);
+
+  for (int i = 0; i < 10; i++) {
+    resetDrawSpies();
+    registro_desenhar();
+  }
+  assert(registro_teste_carregar_cont() == 1);
+
+  sendKey(SDLK_RETURN);
+  assert(registro_teste_aviso_ativo() == 0);
+  unlink(path);
+  printf("P1-6 zero-byte file single-load OK\n");
 }
 
 static void testB4PlatformLabels(void) {
@@ -302,6 +410,9 @@ static void testLogS06ToS12AndB2(void) {
 
   assert(NV_C_PRESSURE_WARN == 0xE8B84AFFu);
 
+  stDiagQr = 1;
+  stLogado = 0;
+  stRelogio = 0;
   registro_teste_relogio("21:31", "H");
   registro_teste_pausa_hora("21:31:15");
   registro_teste_qr_url("https://nuvio.app/logs/f09-c3-unit");
@@ -414,6 +525,7 @@ static void testLogS06ToS12AndB2(void) {
   registro_teste_z_ordem(&zP, &zQ, &zE);
   assert(zE > zP && zP > 0);
   assert(spyClockCount == 1); /* Zero duplicate clock behind S09 Folha */
+  assert(spyBlurObtains == 1 && spyBlurSeq > spyPanelDrawSeq); /* P1-1 single fresh blur after panel */
   sendKey(SDLK_ESCAPE);
   assert(registro_enviar_folha_aberta() == 0 && registro_aberto() == 1);
 
@@ -434,6 +546,7 @@ static void testLogS06ToS12AndB2(void) {
   assert(spyPanelDrawSeq > 0 && spyQrDrawSeq > spyPanelDrawSeq);
   assert(strcmp(spyLastQrUrl, "https://nuvio.app/logs/f09-c3-unit") == 0);
   assert(spyClockCount == 1); /* Zero duplicate clock behind S10 Folha */
+  assert(spyBlurObtains == 1 && spyBlurSeq > spyPanelDrawSeq);
   sendKey(SDLK_RETURN); /* Concluido closes only S10 */
   assert(registro_qr_aberto() == 0 && registro_aberto() == 1);
 
@@ -472,18 +585,29 @@ static void testLogS06ToS12AndB2(void) {
   registro_desenhar();
   assert(spyPanelDrawSeq > 0);
   assert(spyClockCount == 1);
+  assert(spyBlurObtains == 1 && spyBlurSeq > spyPanelDrawSeq);
   assert(spySawRedButtonText == 0);
   sendKey(SDLK_RETURN);
   assert(registro_teste_aviso_ativo() == 0);
   assert(stDadosAvisoLog[0] == '1');
 
-  /* S12 Legal notice: short and full */
+  /* S12 Legal notice: short (legal==1) including P1-5 clock test + full (legal==2) */
   stDadosAvisoLegal[0] = 0;
   registro_aviso_legal();
   assert(registro_legal_aberto() == 1);
+  stLogado = 0; stRelogio = 0;
   resetDrawSpies();
   registro_desenhar();
   assert(spyClockCount == 1);
+  stLogado = 1; stRelogio = 1;
+  resetDrawSpies();
+  registro_desenhar();
+  assert(spyClockCount == 0); /* P1-5: no duplicate clock when ilha draws */
+  stLogado = 1; stRelogio = 0;
+  resetDrawSpies();
+  registro_desenhar();
+  assert(spyClockCount == 1);
+  stLogado = 0; stRelogio = 0;
   sendKey(SDLK_RETURN);
   assert(registro_legal_aberto() == 0);
 
@@ -495,10 +619,274 @@ static void testLogS06ToS12AndB2(void) {
   printf("S06-S12 + B2 Z-order + filters + D-pad navigation OK\n");
 }
 
+static void testP1AndP2Fixes(void) {
+  static const char *ETAPA_LOG =
+    "21:31:01.000 [etapa] begin arranque @0.10\n"
+    "21:31:02.000 [etapa] ok arranque @1.20\n"
+    "21:31:03.000 [player] Stream aberto\n"
+    "21:31:04.000 [addons] Falha HTTP 502 ao consultar backup\n";
+
+  int nErr = 0, nAv = 0, acao = -1, ef = -1;
+
+  registro_teste_relogio("21:31", "H");
+  registro_teste_texto(ETAPA_LOG);
+
+  /* P1-2: S11 hover must NEVER close or persist aviso-log.txt; click MUST close */
+  stDadosAvisoLog[0] = 0;
+  registro_teste_aviso(1);
+  assert(registro_teste_aviso_ativo() == 1);
+  resetDrawSpies();
+  registro_desenhar();
+  assert(spyNAlvos == 1);
+  assert(spyAlvos[0].focar == NULL);
+  assert(spyAlvos[0].ativar != NULL);
+  assert(registro_teste_aviso_ativo() == 1 && stDadosAvisoLog[0] == 0);
+  spyAlvos[0].ativar(spyAlvos[0].a, spyAlvos[0].b);
+  assert(registro_teste_aviso_ativo() == 0 && stDadosAvisoLog[0] == '1');
+  printf("P1-2 S11 hover vs click OK\n");
+
+  /* P1-3: diagnostics_qr == 0 hides/blocks Baixar via QR & prevents cloud upload */
+  stDiagQr = 0;
+  stCelEmbutido = 0; stCelEstado = CEL_PARADO; stCelUrl[0] = 0;
+  stCloudEstado = LOGCLOUD_PARADO; stCloudUrl[0] = 0;
+  spyCloudEnviarCount = 0;
+  registro_teste_qr_url(NULL);
+  registro_abrir();
+  resetDrawSpies();
+  registro_desenhar();
+  assert(strstr(spyTextBuf, "Baixar via QR") == NULL);
+  sendKey(SDLK_RIGHT); /* Enviar (acao = 1) */
+  sendKey(SDLK_RIGHT); /* clamped at acao = 1 */
+  registro_teste_estado_foco(NULL, &acao, NULL, NULL);
+  assert(acao == 1);
+  sendKey(SDLK_F10);
+  assert(registro_qr_aberto() == 0 && spyCloudEnviarCount == 0);
+  registro_teste_abrir_s10();
+  assert(registro_qr_aberto() == 0 && spyCloudEnviarCount == 0);
+  sendKey(SDLK_ESCAPE);
+  assert(registro_aberto() == 0);
+
+  /* P1-3 + P2-3: diagnostics_qr == 1 without LAN never auto-uploads without consent */
+  stDiagQr = 1;
+  registro_abrir();
+  registro_teste_abrir_s10();
+  assert(registro_qr_aberto() == 1 && spyCloudEnviarCount == 0);
+  resetDrawSpies();
+  registro_desenhar();
+  assert(strstr(spyTextBuf, "Sem rede local.") != NULL);
+  assert(strstr(spyTextBuf, "Link na nuvem") != NULL);
+  assert(strstr(spyTextBuf, "Ao fechar (máx. 30 min)") != NULL);
+  assert(strstr(spyTextBuf, "72 horas") == NULL);
+  sendKey(SDLK_RIGHT); /* focus Link na nuvem */
+  sendKey(SDLK_RETURN); /* explicit consent triggers cloud upload */
+  assert(spyCloudEnviarCount == 1);
+  sendKey(SDLK_ESCAPE); /* close S10 */
+  sendKey(SDLK_ESCAPE); /* close panel */
+
+  /* P2-3 + S10 LAN -> Cloud fail -> Cloud ready */
+  stCelEmbutido = 1; stCelEstado = CEL_ESPERANDO;
+  snprintf(stCelUrl, sizeof stCelUrl, "http://192.168.1.50:47801/tok");
+  stCloudEstado = LOGCLOUD_PARADO; stCloudUrl[0] = 0;
+  spyCloudEnviarCount = 0;
+  registro_abrir();
+  registro_teste_abrir_s10();
+  resetDrawSpies();
+  registro_desenhar();
+  assert(strstr(spyTextBuf, "rede local") != NULL);
+  assert(strstr(spyTextBuf, "Ao fechar (máx. 30 min)") != NULL);
+  assert(strstr(spyTextBuf, "Link na nuvem") != NULL);
+  assert(strstr(spyTextBuf, "72 horas") == NULL);
+  assert(strcmp(spyLastQrUrl, stCelUrl) == 0);
+
+  /* Switch LAN -> Cloud via explicit RIGHT + OK */
+  sendKey(SDLK_RIGHT);
+  sendKey(SDLK_RETURN);
+  assert(spyCloudEnviarCount == 1);
+  stCloudEstado = LOGCLOUD_FALHOU;
+  resetDrawSpies();
+  registro_desenhar();
+  assert(strstr(spyTextBuf, "Link indisponível agora.") != NULL);
+  assert(strstr(spyTextBuf, "Tentar de novo") != NULL);
+  sendKey(SDLK_RIGHT);
+  sendKey(SDLK_RETURN);
+  assert(spyCloudEnviarCount == 2);
+  stCloudEstado = LOGCLOUD_PRONTO;
+  snprintf(stCloudUrl, sizeof stCloudUrl, "https://nuvio.app/logs/cloud-ok");
+  resetDrawSpies();
+  registro_desenhar();
+  assert(strstr(spyTextBuf, "72 horas") != NULL);
+  assert(strstr(spyTextBuf, "Em 72 horas · 21:31") != NULL);
+  assert(strcmp(spyLastQrUrl, stCloudUrl) == 0);
+  sendKey(SDLK_ESCAPE);
+  sendKey(SDLK_ESCAPE);
+  stCelEmbutido = 0; stCelUrl[0] = 0;
+  printf("P1-3 + P2-3 S10 consent/LAN/cloud OK\n");
+
+  /* P1-5: S12 (legal==2) & S06 logged-in clock suppression + P1-7 S12 pointer target */
+  registro_legal_abrir();
+  assert(registro_legal_aberto() == 2);
+  stLogado = 1; stRelogio = 1;
+  resetDrawSpies();
+  registro_desenhar();
+  assert(spyClockCount == 0);
+  stLogado = 0; stRelogio = 0;
+  resetDrawSpies();
+  registro_desenhar();
+  assert(spyClockCount == 1);
+  assert(spyNAlvos == 1 && spyAlvos[0].focar == NULL && spyAlvos[0].ativar != NULL);
+  /* P2-1 repeat on S12 */
+  sendKeyRepeat(SDLK_RETURN);
+  sendKeyRepeat(SDLK_ESCAPE);
+  assert(registro_legal_aberto() == 2);
+  spyAlvos[0].ativar(spyAlvos[0].a, spyAlvos[0].b);
+  assert(registro_legal_aberto() == 0);
+
+  stLogado = 1; stRelogio = 1;
+  registro_abrir();
+  resetDrawSpies();
+  registro_desenhar();
+  assert(spyClockCount == 0);
+  stLogado = 0; stRelogio = 0;
+  sendKey(SDLK_ESCAPE);
+  printf("P1-5 single-clock logged-in & S12 pointer OK\n");
+
+  /* P1-7: toolbar + S08 pointer targets */
+  stDiagQr = 1;
+  registro_abrir();
+  resetDrawSpies();
+  registro_desenhar();
+  assert(spyNAlvos >= 8); /* 5 filter pills + 3 action buttons + rows */
+  {
+    int clicouQr = 0;
+    for (int i = 0; i < spyNAlvos; i++) {
+      if (spyAlvos[i].a == 2 && spyAlvos[i].ativar != NULL && spyAlvos[i].focar != NULL) {
+        spyAlvos[i].ativar(spyAlvos[i].a, spyAlvos[i].b);
+        clicouQr = 1;
+        break;
+      }
+    }
+    assert(clicouQr == 1 && registro_qr_aberto() == 1);
+  }
+  sendKey(SDLK_ESCAPE);
+  sendKey(SDLK_ESCAPE);
+
+  registro_teste_sem_fonte(1);
+  registro_abrir();
+  resetDrawSpies();
+  registro_desenhar();
+  assert(spyNAlvos == 2 && spyAlvos[1].ativar != NULL);
+  spyAlvos[1].ativar(spyAlvos[1].a, spyAlvos[1].b); /* Fechar */
+  assert(registro_aberto() == 0);
+  registro_teste_sem_fonte(0);
+  registro_teste_texto(ETAPA_LOG);
+  printf("P1-7 toolbar + S08 pointer targets OK\n");
+
+  /* P2-1: key repeat on S11/S09/S10/panel and stray keys on S11 */
+  registro_teste_aviso(1);
+  sendKey(SDLK_DOWN);
+  sendKey(SDLK_LEFT);
+  sendKeyRepeat(SDLK_RETURN);
+  assert(registro_teste_aviso_ativo() == 1);
+  sendKey(SDLK_RETURN);
+  assert(registro_teste_aviso_ativo() == 0);
+
+  registro_abrir();
+  sendKeyRepeat(SDLK_F10);
+  assert(registro_qr_aberto() == 0);
+  registro_teste_abrir_s10();
+  sendKeyRepeat(SDLK_ESCAPE);
+  assert(registro_qr_aberto() == 1);
+  sendKey(SDLK_ESCAPE);
+  assert(registro_qr_aberto() == 0 && registro_aberto() == 1);
+  sendKeyRepeat(SDLK_ESCAPE);
+  assert(registro_aberto() == 1);
+  sendKey(SDLK_ESCAPE);
+  assert(registro_aberto() == 0);
+  printf("P2-1 repeat & S11 key guards OK\n");
+
+  /* P2-4 & P2-5: capitalized "Falha" -> nErros==1, and montaEtapas() cached across 60 Hz redraws */
+  registro_teste_resetar_etapas_builds();
+  registro_abrir();
+  registro_teste_n_erros_avisos(&nErr, &nAv);
+  assert(nErr == 1 && nAv == 0);
+  resetDrawSpies();
+  registro_desenhar();
+  assert(strstr(spyTextBuf, "Erro") != NULL);
+
+  for (int i = 0; i < 5; i++) {
+    resetDrawSpies();
+    registro_desenhar();
+  }
+  assert(registro_teste_etapas_builds() == 1);
+
+  /* Navigate to Sistema (area == 4) to render etapas timeline with cache intact */
+  sendKey(SDLK_LEFT); /* filtros (area=0) */
+  for (int i = 0; i < 4; i++) sendKey(SDLK_RIGHT); /* Sistema */
+  for (int i = 0; i < 3; i++) {
+    resetDrawSpies();
+    registro_desenhar();
+  }
+  assert(registro_teste_etapas_builds() == 1);
+
+  /* Non-PT locale (IDIOMA_ES): invalidates cache once + renders ES strings */
+  stIdioma = IDIOMA_ES;
+  resetDrawSpies();
+  registro_desenhar();
+  assert(registro_teste_etapas_builds() == 2);
+  assert(strstr(spyTextBuf, "Descargar por QR") != NULL);
+  resetDrawSpies();
+  registro_desenhar();
+  assert(registro_teste_etapas_builds() == 2);
+  stIdioma = 0;
+  printf("P2-4 + P2-5 + non-PT locale OK\n");
+
+  /* S09 phase 1: sending -> sent with code -> offline -> retryable error -> Fechar */
+  spyAvisosEnviarCount = 0;
+  stEnvEstado = 1; stEnvMotivo = 0; stEnvCodigo[0] = 0;
+  registro_teste_abrir_s09();
+  sendKey(SDLK_RIGHT); /* focus Enviar registro */
+  sendKey(SDLK_RETURN);
+  assert(registro_enviar_folha_aberta() == 1 && spyAvisosEnviarCount == 1);
+  resetDrawSpies();
+  registro_desenhar();
+  assert(strstr(spyTextBuf, "Enviando o registro") != NULL);
+  assert(spyNAlvos == 1);
+
+  stEnvEstado = 2; snprintf(stEnvCodigo, sizeof stEnvCodigo, "AB12CD");
+  resetDrawSpies();
+  registro_desenhar();
+  assert(strstr(spyTextBuf, "AB12CD") != NULL);
+  assert(spyNAlvos == 1);
+
+  stEnvEstado = 3; stEnvMotivo = AVISOS_ENVIO_OFFLINE; stEnvCodigo[0] = 0;
+  resetDrawSpies();
+  registro_desenhar();
+  assert(strstr(spyTextBuf, "Sem conexão") != NULL || strstr(spyTextBuf, "sem conexão") != NULL);
+  assert(spyNAlvos == 1);
+
+  stEnvMotivo = AVISOS_ENVIO_SERVIDOR;
+  resetDrawSpies();
+  registro_desenhar();
+  assert(strstr(spyTextBuf, "Tentar de novo") != NULL);
+  assert(spyNAlvos == 2);
+  registro_teste_estado_foco(NULL, NULL, &ef, NULL);
+  assert(ef == 0);
+  sendKey(SDLK_RETURN); /* retries upload */
+  assert(spyAvisosEnviarCount == 2 && registro_enviar_folha_aberta() == 1);
+  sendKey(SDLK_RIGHT); /* focus Fechar */
+  sendKey(SDLK_RETURN); /* closes S09 */
+  assert(registro_enviar_folha_aberta() == 0);
+  sendKey(SDLK_ESCAPE); /* closes panel */
+  assert(registro_aberto() == 0);
+  printf("S09 phase 1 (sending/sent/offline/retry) OK\n");
+}
+
 int main(void) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
+  testP1_6ZeroByteFileNoLoop();
   testB4PlatformLabels();
   testLogS06ToS12AndB2();
+  testP1AndP2Fixes();
   SDL_Quit();
   printf("f09_c3_core: 0 FAIL\n");
   return 0;
