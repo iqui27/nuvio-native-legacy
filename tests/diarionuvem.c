@@ -694,8 +694,43 @@ int main(void) {
     j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_RESTAURAR; j.status = 200;
     j.resp = "{\"itens\":[{\"chave\":\"ttcheio\",\"quando\":1790004000,\"atualizado\":700}],\"apagados\":[],\"mais\":0,\"ate\":700,\"rev\":16}";
     tratar(&j);
-    assert(pullPend[1] == 2 && syncDesde[1] == 599 && erroSync[1] == 1);
+    // Recusa por destino cheio: a continuacao prioritaria NAO sobrevive —
+    // retida, ela passaria na frente dos uploads a cada passo e, com o
+    // destino cheio de forma persistente, edicoes/remocoes locais nunca
+    // sairiam (fome). O cursor nao avancou: o pull periodico retenta a
+    // mesma pagina depois que os uploads fluirem.
+    assert(pullPend[1] == 0 && syncDesde[1] == 599 && erroSync[1] == 1);
     assert(!diario_por_titulo(1, "ttcheio", NULL, 0));
+
+    // Prova positiva da fome resolvida: com a restauracao retida em backoff,
+    // uma edicao local pendente e EFETIVAMENTE despachada como upload quando
+    // o backoff expira — nao e so a flag, o corpo do lote sai com a entrada.
+    {
+      DiarioEntrada ed = {0};
+      snprintf(ed.id, sizeof ed.id, "tt6600001");
+      ed.tipo = DIARIO_FILME;
+      ed.origem = DIARIO_ORIG_PLAYER;
+      ed.quando = 1790000001LL;
+      ed.hora = -1;
+      // edita uma entrada ja existente: vira pendencia de upload
+      assert(diario_avaliar(1, "tt6600000", 'f', 7) == 1);
+      assert(diario_nuvem_pendentes(1) > 0);
+      esperarAte = 0;                       // backoff expirado
+      ultimoPasso = 0;
+      atomic_store(&ocupado, 0);
+      diarionuvem_passo();
+      for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
+      Job *pUp = atomic_exchange(&pronto, NULL);
+      assert(pUp && "upload tinha de ser despachado com a restauracao retida");
+      assert(pUp->tipo == J_LOTE);
+      assert(pUp->corpo && strstr(pUp->corpo, "tt6600000"));
+      printf("[prova-f2] upload efetivo durante restauracao retida: tipo=%d corpo-tem-entrada=sim\n", pUp->tipo);
+      pUp->status = 200; pUp->resp = strdup("{\"ok\":1,\"gravadas\":1,\"apagadas\":0,\"rev\":17}");
+      tratar(pUp);
+      jobLivre(pUp);
+      atomic_store(&ocupado, 0);
+    }
+    (void)0;
   }
 
   // Tombstone remoto tambem segura o cursor quando a particao local esta
@@ -714,7 +749,7 @@ int main(void) {
     j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_RESTAURAR; j.status = 200;
     j.resp = "{\"itens\":[],\"apagados\":[{\"chave\":\"ttdelbloq\",\"quando\":1790004100,\"atualizado\":700}],\"mais\":0,\"ate\":700,\"rev\":17}";
     tratar(&j);
-    assert(pullPend[1] == 2 && syncDesde[1] == 699 && erroSync[1] == 1);
+    assert(pullPend[1] == 0 && syncDesde[1] == 699 && erroSync[1] == 1);   // idem: fome de uploads evitada
     assert(diario_apagar_nuvem(1, "ttdelbloq", 0, 0, 1790004100, diario_dono_geracao()) == -1);
     corromperDiarioPrincipal = 0;
   }

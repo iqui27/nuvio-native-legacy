@@ -530,7 +530,6 @@ static void definirNotaEntrada(int nota10) {
     char idNota[64];
     int ehEp = S.folhaEnt.tipo == DIARIO_SERIE && S.folhaEnt.episodio > 0;
     S.folhaEnt.nota10 = (unsigned char)nota10;
-    if (nota10 == 0 && S.notaLinha == 1) S.notaLinha = 0;
     if (nota10 == 0 && S.notaLinha == 0) S.notaCol = 0;
     if (!ehEp) {
       diario_avaliar(0, S.folhaEnt.id, S.folhaEnt.tipo, nota10);
@@ -853,9 +852,9 @@ static void ptrAtivarPag(int z, int dir) {
 static void ptrNotaEstrela(int nota, int b) { (void)b; S.notaLinha = 0; S.notaCol = 0; definirNotaEntrada(nota); }
 static void ptrNotaFocarEstrela(int nota, int b) { (void)nota; (void)b; S.notaLinha = 0; S.notaCol = 0; }
 static void ptrNotaLimpar(int a, int b) { (void)a; (void)b; S.notaLinha = 0; S.notaCol = 0; definirNotaEntrada(0); }
-static void ptrNotaCoracao(int a, int b) { (void)a; (void)b; S.notaLinha = 2; S.notaCol = 0; alternarCoracaoEntrada(); }
-static void ptrNotaTag(int idx, int b) { (void)b; S.notaLinha = 3 + idx / TAG_COLS; S.notaCol = idx % TAG_COLS; alternarTagEntrada(idx); }
-static void ptrNotaFocarTag(int idx, int b) { (void)b; S.notaLinha = 3 + idx / TAG_COLS; S.notaCol = idx % TAG_COLS; }
+static void ptrNotaCoracao(int a, int b) { (void)a; (void)b; S.notaLinha = 1; S.notaCol = 0; alternarCoracaoEntrada(); }
+static void ptrNotaTag(int idx, int b) { (void)b; S.notaLinha = 2 + idx / TAG_COLS; S.notaCol = idx % TAG_COLS; alternarTagEntrada(idx); }
+static void ptrNotaFocarTag(int idx, int b) { (void)b; S.notaLinha = 2 + idx / TAG_COLS; S.notaCol = idx % TAG_COLS; }
 static void ptrNotaFocar(int lin, int col) { S.notaLinha = lin; S.notaCol = col; }
 
 static void ptrAcaoFocar(int act, int sub) {
@@ -899,44 +898,36 @@ static int ehOk(SDL_Keycode k) {
 }
 
 static void eventoFolhaNota(SDL_Keycode k, int ok) {
-  // Linhas de foco: 0 estrelas, 1 Limpar, 2 Gostei, 3..5 tags, 6 Fechar.
-  // O Limpar e item proprio na ordem vertical: chegar a ele nunca passa
-  // pelas notas intermediarias. Sem nota, o botao nao existe e a ordem
-  // pula a linha 1.
   if (k == SDLK_UP && S.notaLinha > 0) {
     S.notaLinha--;
-    if (S.notaLinha == 1 && S.folhaEnt.nota10 == 0) S.notaLinha = 0;
     if (S.notaLinha == 0 && S.notaCol > 1) S.notaCol = 0;
     if (S.notaLinha == 0 && S.folhaEnt.nota10 == 0) S.notaCol = 0;
-    if (S.notaLinha == 1 || S.notaLinha == 2) S.notaCol = 0;
-  } else if (k == SDLK_DOWN && S.notaLinha < 6) {
+    if (S.notaLinha == 1) S.notaCol = 0;
+  } else if (k == SDLK_DOWN && S.notaLinha < 5) {
     S.notaLinha++;
-    if (S.notaLinha == 1 && S.folhaEnt.nota10 == 0) S.notaLinha = 2;
-    if (S.notaLinha == 1 || S.notaLinha == 2 || S.notaLinha == 6) S.notaCol = 0;
+    if (S.notaLinha == 1 || S.notaLinha == 5) S.notaCol = 0;
     else if (S.notaCol >= TAG_COLS) S.notaCol = TAG_COLS - 1;
   } else if (k == SDLK_LEFT) {
     if (S.notaLinha == 0) {
-      if (S.folhaEnt.nota10 > 0) definirNotaEntrada((int)S.folhaEnt.nota10 - 1);
-    } else if (S.notaLinha == 1) {
-      S.notaLinha = 0;
-      S.notaCol = 0;
-    } else if (S.notaLinha >= 3 && S.notaLinha <= 5 && S.notaCol > 0) {
+      if (S.notaCol == 1) S.notaCol = 0;
+      else if (S.folhaEnt.nota10 > 0) definirNotaEntrada((int)S.folhaEnt.nota10 - 1);
+    } else if (S.notaLinha >= 2 && S.notaLinha <= 4 && S.notaCol > 0) {
       S.notaCol--;
     }
   } else if (k == SDLK_RIGHT) {
-    if (S.notaLinha == 0) {
+    if (S.notaLinha == 0 && S.notaCol == 0) {
       if (S.folhaEnt.nota10 < 10) definirNotaEntrada((int)S.folhaEnt.nota10 + 1);
-      else S.notaLinha = 1;
-    } else if (S.notaLinha >= 3 && S.notaLinha <= 5 && S.notaCol + 1 < TAG_COLS) {
+      else if (S.folhaEnt.nota10 > 0) S.notaCol = 1;
+    } else if (S.notaLinha >= 2 && S.notaLinha <= 4 && S.notaCol + 1 < TAG_COLS) {
       S.notaCol++;
     }
   } else if (ok) {
     if (S.notaLinha == 0) {
-      S.notaLinha = S.folhaEnt.nota10 > 0 ? 1 : 2;
-    } else if (S.notaLinha == 1) definirNotaEntrada(0);
-    else if (S.notaLinha == 2) alternarCoracaoEntrada();
-    else if (S.notaLinha >= 3 && S.notaLinha <= 5)
-      alternarTagEntrada((S.notaLinha - 3) * TAG_COLS + S.notaCol);
+      if (S.notaCol == 1) definirNotaEntrada(0);
+      else S.notaLinha = 1;
+    } else if (S.notaLinha == 1) alternarCoracaoEntrada();
+    else if (S.notaLinha >= 2 && S.notaLinha <= 4)
+      alternarTagEntrada((S.notaLinha - 2) * TAG_COLS + S.notaCol);
     else fecharFolha();
   }
 }
@@ -1661,14 +1652,10 @@ static void desenharFolhaNota(float a, int ptr) {
   {
     GfxRect sr = { px, y, pw, 62.0f };
     int fEst = S.notaLinha == 0 && S.notaCol == 0;
-    int ink = fEst ? plrui_tinta() : 239;
-    float ik = (float)ink / 255.0f;
-    // O foco das estrelas usa a mesma pilula viva dos vizinhos da ficha
-    // (Gostei, tags, botoes): a barra escura sutil nao se distinguia na TV.
-    if (fEst) plrui_pilula_foco(sr, a);
-    else plrui_material_plano(sr, 16.0f, a);
+    plrui_material_plano(sr, 16.0f, a);
+    if (fEst) plrui_linha_foco(sr, 16.0f, a);
     desenharEstrelas(px + 18.0f, y + 11.0f, 38.0f, 8.0f, S.folhaEnt.nota10,
-                     fEst ? ik : marca[0], fEst ? ik : marca[1], fEst ? ik : marca[2], a);
+                     marca[0], marca[1], marca[2], a);
     if (ptr) {
       for (i = 0; i < 5; i++) {
         float sx = px + 18.0f + (float)i * 46.0f;
@@ -1682,13 +1669,13 @@ static void desenharFolhaNota(float a, int ptr) {
     } else {
       snprintf(notaTxt, sizeof notaTxt, "%s", i18n("Sem nota"));
     }
-    txt_desenhar_alpha(txt_linha_bruta(TXT_ILHA_NOME, notaTxt, ink, ink, ink, 255),
+    txt_desenhar_alpha(txt_linha_bruta(TXT_ILHA_NOME, notaTxt, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255),
                        px + 266.0f, y + 16.0f, a);
     if (S.folhaEnt.nota10 > 0) {
       float bw = plrui_botao_largura("Limpar", NULL);
       float bx = px + pw - bw - 10.0f, by = y + 3.0f;
-      plrui_botao(bx, by, "Limpar", NULL, S.notaLinha == 1 ? 1.0f : 0.0f, a);
-      if (ptr) ponteiro_alvo(bx, by, bw, 56.0f, ptrNotaFocar, ptrNotaLimpar, 1, 0);
+      plrui_botao(bx, by, "Limpar", NULL, S.notaLinha == 0 && S.notaCol == 1 ? 1.0f : 0.0f, a);
+      if (ptr) ponteiro_alvo(bx, by, bw, 56.0f, ptrNotaFocar, ptrNotaLimpar, 0, 1);
     }
     y += 76.0f;
   }
@@ -1698,7 +1685,7 @@ static void desenharFolhaNota(float a, int ptr) {
     int tem = (S.folhaEnt.flags & DIARIO_F_CORACAO) != 0;
     float bw = plrui_botao_largura("Gostei", "aj_heart") + 28.0f;
     GfxRect hr = { px, y, bw, 56.0f };
-    float f = S.notaLinha == 2 ? 1.0f : 0.0f;
+    float f = S.notaLinha == 1 ? 1.0f : 0.0f;
     if (f > 0.5f) plrui_pilula_foco(hr, a);
     else if (tem) gfx_cor(hr, 0.5f, 0.95f, 0.36f, 0.48f, 0.22f * a);
     else plrui_botao_repouso(hr, a);
@@ -1710,7 +1697,7 @@ static void desenharFolhaNota(float a, int ptr) {
       TxtLinha hl = txt_linha(TXT_G21B, "Gostei", ink, ink, ink, 255);
       txt_desenhar_alpha(hl, px + 54.0f, y + (56.0f - (float)hl.h) * 0.5f, a);
     }
-    if (ptr) ponteiro_alvo(hr.x, hr.y, hr.w, hr.h, ptrNotaFocar, ptrNotaCoracao, 2, 0);
+    if (ptr) ponteiro_alvo(hr.x, hr.y, hr.w, hr.h, ptrNotaFocar, ptrNotaCoracao, 1, 0);
     y += 72.0f;
   }
 
@@ -1726,7 +1713,7 @@ static void desenharFolhaNota(float a, int ptr) {
       int lin = i / TAG_COLS, col = i % TAG_COLS;
       GfxRect tr = { px + (float)col * (tw + 10.0f), y + (float)lin * 54.0f, tw, 44.0f };
       int sel = (S.folhaEnt.tags & (1u << i)) != 0;
-      int foc = S.notaLinha == 3 + lin && S.notaCol == col;
+      int foc = S.notaLinha == 2 + lin && S.notaCol == col;
       int ink = foc ? plrui_tinta() : 239;
       float ik = (float)ink / 255.0f;
       if (foc) plrui_pilula_foco(tr, a);
@@ -1750,8 +1737,8 @@ static void desenharFolhaNota(float a, int ptr) {
   {
     float fw = plrui_botao_largura("Fechar", NULL);
     GfxRect fr = { px, r.y + r.h - T21_SHEET_PAD - 60.0f, fw, 60.0f };
-    plrui_botao(fr.x, fr.y, "Fechar", NULL, S.notaLinha == 6 ? 1.0f : 0.0f, a);
-    if (ptr) ponteiro_alvo(fr.x, fr.y, fr.w, fr.h, ptrNotaFocar, ptrFecharFolha, 6, 0);
+    plrui_botao(fr.x, fr.y, "Fechar", NULL, S.notaLinha == 5 ? 1.0f : 0.0f, a);
+    if (ptr) ponteiro_alvo(fr.x, fr.y, fr.w, fr.h, ptrNotaFocar, ptrFecharFolha, 5, 0);
   }
 }
 

@@ -21,6 +21,7 @@
 
 // ---- dados em arquivos de verdade ----
 static char dirDados[512];
+static int falharDel, falharJournal;
 static void caminho(const char *n, char *dst, size_t tam) { snprintf(dst, tam, "%s/%s", dirDados, n); }
 char *dados_ler(const char *n) {
   char cam[600]; FILE *f; long sz; char *buf;
@@ -36,6 +37,8 @@ char *dados_ler(const char *n) {
 }
 int dados_gravar(const char *n, const char *c) {
   char cam[600]; FILE *f; int ok;
+  if ((falharDel && !strncmp(n, "diario-del", 10)) ||
+      (falharJournal && !strncmp(n, "diario-pend-u", 13))) return 0;
   caminho(n, cam, sizeof cam);
   f = fopen(cam, "wb");
   if (!f) return 0;
@@ -43,7 +46,13 @@ int dados_gravar(const char *n, const char *c) {
   if (fclose(f) != 0) ok = 0;
   return ok;
 }
-int dados_apagar(const char *n) { char cam[600]; caminho(n, cam, sizeof cam); unlink(cam); return 1; }
+int dados_apagar(const char *n) {
+  char cam[600];
+  if (falharJournal && !strncmp(n, "diario-pend-u", 13)) return 0;
+  caminho(n, cam, sizeof cam);
+  unlink(cam);
+  return 1;
+}
 
 int perfis_ativo(void) { return 1; }
 
@@ -415,6 +424,75 @@ int main(int argc, char **argv) {
     (void)diario_nuvem_pendentes(2);
     diario_relogio_teste += 3600;
     passo(1);
+    return 0;
+  }
+  if (!strcmp(argv[1], "J1")) {
+    // Outra sessao do mesmo titulo impede a inferencia por titulo unico.
+    DiarioEntrada outra;
+    semear();
+    assert(diario_entrada(0, 0, &outra));
+    outra.quando -= 2 * 86400;
+    assert(diario_adicionar(0, &outra) == 1);
+    diario_gravar_agora();
+    gRecusar = 3;
+    assert(diario_definir_nota(0, "tt6601", 0, 0, 1790400000LL, 8));
+    assert(diario_definir_tags(0, "tt6601", 0, 0, 1790400000LL, 1));
+    // Cai entre o journal com a nova data e a gravacao do tombstone antigo.
+    falharDel = 1;
+    assert(diario_definir_data(0, "tt6601", 0, 0, 1790400000LL, 1790600000LL));
+    assert(!lerCaptura());
+    return 0;
+  }
+  if (!strcmp(argv[1], "J2")) {
+    DiarioEntrada d;
+    extern long long diario_relogio_teste;
+    diario_relogio_teste = 1800000000LL;
+    assert(diario_n(0) == 2);
+    passo(1);
+    assert(diario_entrada(0, 0, &d) && d.quando == 1790400000LL - 2 * 86400 && !d.nota10);
+    assert(diario_entrada(0, 1, &d) && d.quando == 1790600000LL && d.nota10 == 8 && d.tags == 1);
+    diario_gravar_agora();
+    diario_relogio_teste += 20;
+    passo(1);
+    concluirComHex(0, 1, 1);
+    concluirComHex(1, 1, 1);
+    return 0;
+  }
+  if (!strcmp(argv[1], "K1")) {
+    semear();
+    gRecusar = 3;
+    assert(diario_definir_nota(0, "tt6601", 0, 0, 1790400000LL, 8));
+    falharJournal = 1;
+    assert(diario_apagar(0, "tt6601", 0, 0, 1790400000LL));
+    // Tombstone local persistido e journal antigo ainda no disco.
+    char *s = lerJournal();
+    assert(s && strstr(s, "\tR1\tP3"));
+    free(s);
+    return 0;
+  }
+  if (!strcmp(argv[1], "K2")) {
+    assert(diario_n(0) == 0);
+    passo(2);
+    assert(diario_nuvem_pendentes(0) == 0);
+    assert(!lerJournal() && !lerCaptura());
+    return 0;
+  }
+  if (!strcmp(argv[1], "L1")) {
+    semear();
+    gRecusar = 3;
+    assert(diario_definir_nota(0, "tt6601", 0, 0, 1790400000LL, 8));
+    gRecusar = 0;
+    assert(diario_definir_nota_local(0, "tt6601", 0, 0, 1790400000LL, 6));
+    assert(!lerCaptura());
+    assert(diario_definir_nota(0, "tt6601", 0, 0, 1790400000LL, 0));
+    return 0;
+  }
+  if (!strcmp(argv[1], "L2")) {
+    DiarioEntrada d;
+    (void)diario_n(0);
+    passo(2);
+    assert(diario_entrada(0, 0, &d) && d.nota10 == 0);
+    assert(!lerCaptura());
     return 0;
   }
   return 9;

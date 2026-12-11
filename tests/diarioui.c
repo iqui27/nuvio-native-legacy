@@ -760,31 +760,8 @@ static void testeNotaETags(void) {
   assert(diarioui_teste_item(0, &it));
   assert(it.nota10 == 7);
 
-  // Ordem vertical nova: estrelas -> Limpar -> Gostei. Um DOWN vai ao
-  // Limpar sem tocar na nota; outro DOWN vai ao Gostei.
-  {
-    int g0 = gGravDiario, s0 = gSyncTrakt + gSyncSimkl + gSyncReacao;
-    tecla(SDLK_DOWN); // Limpar
-    assert(diarioui_teste_item(0, &it));
-    assert(it.nota10 == 7);
-    tecla(SDLK_UP);   // de volta as estrelas
-    tecla(SDLK_DOWN); // Limpar de novo
-    tecla(SDLK_DOWN); // Gostei
-    assert(gGravDiario == g0);   // navegar nao grava
-    assert(gSyncTrakt + gSyncSimkl + gSyncReacao == s0);  // nem sincroniza
-    // E ajustar a nota continua gravando/sincronizando a cada passo (hoje):
-    // a sincronizacao sai na hora; a gravacao local e postergada ao flush.
-    tecla(SDLK_UP); tecla(SDLK_UP); // estrelas
-    {
-      int s1 = gSyncTrakt + gSyncSimkl + gSyncReacao;
-      tecla(SDLK_RIGHT);            // nota 8
-      assert(gSyncTrakt + gSyncSimkl + gSyncReacao > s1);
-      diario_gravar_agora();
-      assert(gGravDiario > g0);
-    }
-    tecla(SDLK_LEFT);             // volta a 7
-    tecla(SDLK_DOWN); tecla(SDLK_DOWN); // Gostei de novo
-  }
+  // Linha 1: ♥ Gostei
+  tecla(SDLK_DOWN);
   tecla(SDLK_RETURN);
   assert(diarioui_teste_item(0, &it));
   assert((it.flags & DIARIO_F_CORACAO) != 0);
@@ -823,44 +800,6 @@ static void testeNotaETags(void) {
   assert(diarioui_teste_folha() == 0);
   assert(diarioui_aberto() == 1);
 
-  diarioui_fechar();
-}
-
-// Sem nota, o Limpar nao existe e a ordem vertical pula a linha: um DOWN
-// das estrelas cai direto no Gostei, e UP do Gostei volta as estrelas.
-static void testeNavegacaoSemNota(void) {
-  DiarioEntrada it;
-  // Garante entrada sem nota: zera via API antes de abrir a folha.
-  diarioui_abrir();
-  assert(diarioui_teste_item(0, &it));
-  if (it.nota10 != 0)
-    diario_definir_nota(0, it.id, it.temporada, it.episodio, it.quando, 0);
-  diarioui_fechar();
-
-  diarioui_abrir();
-  tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_LEFT);
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_folha() == 1);
-  assert(diarioui_teste_item(0, &it));
-  assert(it.nota10 == 0);
-  // Sem nota o Limpar nao existe: um DOWN das estrelas cai direto no
-  // Gostei (OK alterna o coracao), e UP dele volta direto as estrelas.
-  // O coracao pode vir ligado do teste anterior: o que importa e que o
-  // OK no Gostei alterna — ou seja, o DOWN caiu mesmo na linha do Gostei.
-  assert(diarioui_teste_item(0, &it));
-  {
-    unsigned short f0 = it.flags;
-    tecla(SDLK_DOWN);
-    tecla(SDLK_RETURN);
-    assert(diarioui_teste_item(0, &it));
-    assert((it.flags & DIARIO_F_CORACAO) != (f0 & DIARIO_F_CORACAO));
-    tecla(SDLK_UP);
-    tecla(SDLK_DOWN);
-    tecla(SDLK_RETURN); // desfaz
-    assert(diarioui_teste_item(0, &it));
-    assert((it.flags & DIARIO_F_CORACAO) == (f0 & DIARIO_F_CORACAO));
-  }
-  tecla(SDLK_ESCAPE);
   diarioui_fechar();
 }
 
@@ -1149,7 +1088,6 @@ int main(void) {
     diario_provedores_registrar(&cb); }
   testeFiltragemOrdenacaoPaginacao();
   testeNotaETags();
-  testeNavegacaoSemNota();
   testeFolhaAcoesESyncESinais();
   testeRecusaComAviso();
   assert(gForaDeOrdem == 0);   // write-ahead: provedor nunca chamado antes da intencao duravel

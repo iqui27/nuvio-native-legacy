@@ -1025,7 +1025,10 @@ static int gravarInterno(const char *nome, const char *conteudo, int leve) {
     if (lote) ok = recuperarLote() != LOTE_BLOQUEADO && gravarArquivoDeLote(caminho, conteudo);
     else {
       int duravel = !strcmp(nome, "progresso.txt") ||
+                    !strncmp(nome, "diario-u", sizeof "diario-u" - 1) ||
                     !strncmp(nome, "diario-pend-u", sizeof "diario-pend-u" - 1) ||
+                    !strncmp(nome, "diario-del-", sizeof "diario-del-" - 1) ||
+                    !strncmp(nome, "diario-delloc-", sizeof "diario-delloc-" - 1) ||
                     !strncmp(nome, "diario-rev-u", sizeof "diario-rev-u" - 1) ||
                     !strncmp(nome, "diario-revog-u", sizeof "diario-revog-u" - 1) ||
                     !strncmp(nome, "trakt-p", sizeof "trakt-p" - 1) ||

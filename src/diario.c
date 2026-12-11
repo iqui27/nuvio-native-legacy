@@ -62,6 +62,9 @@ typedef struct {
   char id[DIARIO_ID_MAX];
   short t, e;
   long long quando;
+  unsigned char subir;  // 1 = remocao a propagar na nuvem; 0 = guarda local
+                        // (apagada com a nuvem desligada — nunca sobe depois,
+                        // para nao derrubar na conta o que outro aparelho tem)
 } DelEnt;
 
 typedef struct {
@@ -910,7 +913,7 @@ static int acharDel(const Loja *L, const char *id, int t, int e, long long quand
   return -1;
 }
 
-static void registrarDel(Loja *L, const char *id, int t, int e, long long quando) {
+static void registrarDelSubir(Loja *L, const char *id, int t, int e, long long quando, int subir) {
   DelEnt *v;
   if (!L || !id || !id[0] || quando <= 0) return;
   if (acharDel(L, id, t, e, quando) >= 0) return;
@@ -924,9 +927,9 @@ static void registrarDel(Loja *L, const char *id, int t, int e, long long quando
   memset(v, 0, sizeof *v);
   snprintf(v->id, sizeof v->id, "%s", id);
   v->t = (short)t; v->e = (short)e; v->quando = quando;
+  v->subir = (unsigned char)(subir ? 1 : 0);
   L->delSujo = 1;
 }
-
 static void removerDel(Loja *L, const char *id, int t, int e, long long quando) {
   int i = acharDel(L, id, t, e, quando);
   if (i < 0) return;
@@ -935,59 +938,117 @@ static void removerDel(Loja *L, const char *id, int t, int e, long long quando) 
   L->delSujo = 1;
 }
 
-static char *montarDel(const Loja *L, unsigned dono) {
+static char *montarDel(const Loja *L, unsigned dono, int subirFiltro) {
   size_t cap = 64 + (size_t)L->nDel * 64, k;
   char *b = malloc(cap);
   int i;
   if (!b) return NULL;
   k = (size_t)snprintf(b, cap, "# nuvio diario del v1 dono=%08x\n", dono);
   for (i = 0; i < L->nDel; i++) {
+    if ((int)L->del[i].subir != subirFiltro) continue;
     if (cap - k < 80) {
       char *n = realloc(b, cap * 2);
       if (!n) { free(b); return NULL; }
       b = n; cap *= 2;
     }
+    // Formato v1 de 4 campos, identico ao de sempre: um leitor antigo
+    // interpreta o arquivo da nuvem exatamente como antes — e o arquivo
+    // local ele nem conhece, entao exclusao local jamais sobe por engano.
     k += (size_t)snprintf(b + k, cap - k, "%s\t%d\t%d\t%lld\n",
                           L->del[i].id, (int)L->del[i].t, (int)L->del[i].e, L->del[i].quando);
   }
   return b;
 }
 
-static int gravarDelRet(int p) {
-  char *b = NULL, nome[64];
+static const char *delLocNomeArquivo(int p, unsigned dono, char *buf, size_t tam) {
+  snprintf(buf, tam, "diario-delloc-%08x-p%d.txt", dono, p);
+  return buf;
+}
+
+static int gravarDelArquivo(int p, unsigned dono, int subir, const char *b) {
+  char nome[64];
+  if (subir) delNomeArquivo(p, dono, nome, sizeof nome);
+  else delLocNomeArquivo(p, dono, nome, sizeof nome);
+  return dados_gravar(nome, b);
+}
+
+static void gravarDel(int p) {
+  char *b = NULL, *bLoc = NULL;
   unsigned dono = 0;
-  int persistiu = 1, escreveu = 0;
   Loja *L = &lojas[p];
   pthread_mutex_lock(&delArqTrava);
   pthread_mutex_lock(&trava);
   if (donoValido && L->carregado && L->delSujo) {
+    int i, nSub = 0, nLoc = 0;
     dono = donoHash;
-    b = L->nDel ? montarDel(L, dono) : strdup("");
-    if (b) L->delSujo = 0;
+    for (i = 0; i < L->nDel; i++) { if (L->del[i].subir) nSub++; else nLoc++; }
+    // convencao preservada: registro vazio grava arquivo vazio (sem cabecalho)
+    b = nSub ? montarDel(L, dono, 1) : strdup("");
+    bLoc = nLoc ? montarDel(L, dono, 0) : strdup("");
+    if (b && bLoc) L->delSujo = 0;
   }
   pthread_mutex_unlock(&trava);
-  if (b) {
-    escreveu = 1;
-    delNomeArquivo(p, dono, nome, sizeof nome);
-    if (!dados_gravar(nome, b)) {
-      persistiu = 0;
+  if (b && bLoc) {
+    int okc = gravarDelArquivo(p, dono, 1, b);
+    int okl = gravarDelArquivo(p, dono, 0, bLoc);
+    if (!okc || !okl) {
       pthread_mutex_lock(&trava);
       if (dono == donoHash && L->carregado) L->delSujo = 1;
       pthread_mutex_unlock(&trava);
     }
-    free(b);
   }
+  free(b);
+  free(bLoc);
   pthread_mutex_unlock(&delArqTrava);
-  // Sem nada sujo nao havia o que provar; com escrita, so vale confirmada.
-  return escreveu ? persistiu : 1;
 }
 
-static void gravarDel(int p) { (void)gravarDelRet(p); }
+// O apagamento interativo confirma a marca no arquivo da sua classe antes
+// de alterar a entrada. Segura delArqTrava e trava na ordem do flush.
+static int registrarDelDuravel(int p, Loja *L, const char *id, int t, int e, long long q) {
+  int subir = L->nuvem == DIARIO_NUVEM_SIM, sujoAntes = L->delSujo;
+  if (!donoValido || q <= 0) return 0;
+  int k = acharDel(L, id, t, e, q);
+  if (k >= 0) {
+    if (!sujoAntes) return 1;
+    subir = L->del[k].subir;
+  }
+  // Uma movida anterior pode ter deixado a marca da data de origem na
+  // outra classe. Grava-la primeiro impede que a exclusao da data nova
+  // deixe a antiga ressuscitar.
+  if (sujoAntes) {
+    char *outra = montarDel(L, donoHash, !subir);
+    int ok = outra && gravarDelArquivo(p, donoHash, !subir, outra);
+    free(outra);
+    if (!ok) return 0;
+  }
+  registrarDelSubir(L, id, t, e, q, subir);
+  if (acharDel(L, id, t, e, q) < 0) return 0;
+  char *b = montarDel(L, donoHash, subir);
+  int ok = b && gravarDelArquivo(p, donoHash, subir, b);
+  free(b);
+  if (!ok && k < 0) removerDel(L, id, t, e, q);
+  L->delSujo = sujoAntes;
+  return ok;
+}
 
-static void lerDel(int p, Loja *L) {
-  char nome[64], *b, *s;
-  if (!donoValido) return;
-  delNomeArquivo(p, donoHash, nome, sizeof nome);
+// A volta deliberada a uma data antiga remove a marca daquela data antes
+// de tombstonar a origem. Assim nenhuma queda deixa as duas datas apagadas.
+static int reabrirDataSemTrava(int p, Loja *L, const char *id, int t, int e, long long q) {
+  int k = acharDel(L, id, t, e, q);
+  if (k < 0) return 1;
+  int subir = L->del[k].subir;
+  removerDel(L, id, t, e, q);
+  char *locais = montarDel(L, donoHash, 0), *remotos = montarDel(L, donoHash, 1);
+  int ok = locais && remotos && gravarDelArquivo(p, donoHash, 0, locais) &&
+                                  gravarDelArquivo(p, donoHash, 1, remotos);
+  free(locais);
+  free(remotos);
+  if (!ok) registrarDelSubir(L, id, t, e, q, subir);
+  return ok;
+}
+
+static void lerDelArquivo(const char *nome, Loja *L, int subirArq) {
+  char *b, *s;
   b = dados_ler(nome);
   if (!b) return;
   if (!strncmp(b, "# nuvio diario del v1", 21)) {
@@ -1003,12 +1064,21 @@ static void lerDel(int p, Loja *L) {
     if (nl) *nl = 0;
     if (*s && *s != '#' && sscanf(s, "%63[^\t]\t%d\t%d\t%lld", id, &t, &e, &q) == 4 &&
         id[0] && strlen(id) < DIARIO_ID_MAX && q > 0) {
-      registrarDel(L, id, t, e, q);
+      registrarDelSubir(L, id, t, e, q, subirArq);
     }
     s = nl ? nl + 1 : NULL;
   }
-  L->delSujo = 0;
   free(b);
+}
+
+static void lerDel(int p, Loja *L) {
+  char nome[64];
+  if (!donoValido) return;
+  delNomeArquivo(p, donoHash, nome, sizeof nome);
+  lerDelArquivo(nome, L, 1);
+  delLocNomeArquivo(p, donoHash, nome, sizeof nome);
+  lerDelArquivo(nome, L, 0);
+  L->delSujo = 0;
 }
 
 // ------------------------------------------------------- journal pendente
@@ -1025,6 +1095,13 @@ static void lerDel(int p, Loja *L) {
 #ifndef DIARIO_PEND_RETRY_S
 #define DIARIO_PEND_RETRY_S 10
 #endif
+// Bits de controle apenas no journal. 0x8000 sozinho e o formato anterior.
+#define J_EDICAO  0x8000u
+#define J_MOVIDA  0x4000u
+#define J_EXATA   0x2000u
+#define J_ENTREGAR 0x1000u
+#define J_RESTAURA 0x0800u
+#define J_MASCARA (J_EDICAO | J_MOVIDA | J_EXATA | J_ENTREGAR | J_RESTAURA)
 
 static int pendLido[NPERFIS];      // o arquivo do journal ja foi inspecionado
 static int pendN[NPERFIS];         // entradas pendentes conhecidas
@@ -1032,6 +1109,14 @@ static int pendRuim[NPERFIS];      // arquivo incerto/corrompido: preservar sem 
 static long long pendDepois[NPERFIS];
 
 static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar, int lote, int marcarNuvem);
+static int acharEnt(Loja *L, const char *id, int t, int e, long long quando);
+static int deEntrada(Loja *L, const DiarioEntrada *e, Ent *x, int marcarNuvem);
+static int adicionarNovaSemTrava(int p, Loja *L, const Ent *x, int avisar, int lote);
+static int gravarPerfil(int p, int forcar);
+static int acharEntExata(Loja *L, const char *id, int t, int e, long long quando) {
+  int k = acharEnt(L, id, t, e, quando);
+  return k >= 0 && L->ent[k].quando == quando ? k : -1;
+}
 
 // --- intencoes de envio a provedores (contrato em diario.h) ----------------
 static int pendLerArquivoDono(int p, DiarioEntrada **out, const char *hexArq, const char *hexTxt);
@@ -1355,12 +1440,23 @@ static int pendLerArquivoDono(int p, DiarioEntrada **out, const char *hexArq, co
       v = nv;
     }
     {
-      // Linha do journal: campos do Diario + R, P e vinculos V0/V1.
+      // Linha do journal: campos do Diario + origem da movida (D) e
+      // intencao de envio (R, P e vinculos V0/V1).
       // Isola os extras ANTES do parser estrito — a linha externa nao muda.
-      char *tabR = strstr(s, "\tR");
+      char *tabR = strstr(s, "\tR"), *tabD = strstr(s, "\tD");
+      long long movidaDe = 0;
       unsigned long long rev = 0;
       unsigned prov = 0;
       char *vinc = NULL;
+      if (tabD && (!tabR || tabD < tabR)) {
+        char *fimD, *d = tabD + 2;
+        errno = 0;
+        movidaDe = strtoll(d, &fimD, 10);
+        if (errno || *d < '1' || *d > '9' || (tabR ? fimD != tabR : *fimD)) {
+          free(b); free(v); return -1;
+        }
+        *tabD = 0;
+      }
       if (tabR) {
         char *fimR, *r = tabR + 2;
         *tabR = 0;     // os campos de envio nao comprometem a edicao local
@@ -1378,6 +1474,7 @@ static int pendLerArquivoDono(int p, DiarioEntrada **out, const char *hexArq, co
         }
       }
       if (!diario_ler_linha(s, &v[n])) { free(b); free(v); return -1; }
+      v[n].movidaDe = movidaDe;
       v[n].revEd = rev;
       unsigned validados = 0;
       for (int dest = 0; dest < DIARIO_PROV_N && vinc; dest++) {
@@ -1430,7 +1527,7 @@ static int pendGravarArquivoDono(int p, const DiarioEntrada *v, int n, const cha
   int i;
   pendNomeArquivo(p, hexArq, nome, sizeof nome);
   if (!n) return dados_apagar(nome);
-  cap = 128 + (size_t)n * (240 + DIARIO_PROV_N * (DIARIO_PROV_VINCULO_TAM + 3));
+  cap = 128 + (size_t)n * (264 + DIARIO_PROV_N * (DIARIO_PROV_VINCULO_TAM + 3));
   b = malloc(cap);
   if (!b) return 0;
   k = (size_t)snprintf(b, cap, "# nuvio diario v1 dono=%s\n", hexTxt);
@@ -1438,9 +1535,12 @@ static int pendGravarArquivoDono(int p, const DiarioEntrada *v, int n, const cha
     size_t w2 = diario_linha(&v[i], b + k, cap - k);
     k += w2;
     if (!w2) { free(b); return 0; }
-    if (v[i].revEd) {
+    if (v[i].revEd || v[i].movidaDe) {
       k--;   // sobrescreve o LF da linha base
-      k += (size_t)snprintf(b + k, cap - k, "\tR%llu\tP%u", v[i].revEd, v[i].provPend);
+      if (v[i].movidaDe)
+        k += (size_t)snprintf(b + k, cap - k, "\tD%lld", v[i].movidaDe);
+      if (v[i].revEd)
+        k += (size_t)snprintf(b + k, cap - k, "\tR%llu\tP%u", v[i].revEd, v[i].provPend);
       for (int dest = 0; dest < DIARIO_PROV_N; dest++)
         if (v[i].provPend & (1u << dest))
           k += (size_t)snprintf(b + k, cap - k, "\tV%d%s", dest, v[i].provVinculo[dest]);
@@ -1466,7 +1566,13 @@ static void pendNormalizar(DiarioEntrada *e) {
   snprintf(e->id, sizeof e->id, "%s", base);
 }
 
-static int pendAdicionarSemTrava(int p, const DiarioEntrada *e) {
+static int pendMesmaChave(const DiarioEntrada *a, const DiarioEntrada *b, long long quando) {
+  return a->quando == quando && a->temporada == b->temporada &&
+         a->episodio == b->episodio && !strcmp(a->id, b->id);
+}
+
+static int pendAdicionarSemTrava(int p, const DiarioEntrada *e, long long movidaDe,
+                                 int substituiNota) {
   DiarioEntrada *v = NULL, x;
   int n, i;
   if (!donoValido || pendRuim[p] || !e) return 0;
@@ -1481,10 +1587,48 @@ static int pendAdicionarSemTrava(int p, const DiarioEntrada *e) {
   x = *e;
   pendNormalizar(&x);
   if (!x.quando) x.quando = agora();
-  // Mesma ocorrencia ja pendente: a versao nova (mais seg/duracao) substitui.
+  // Mesma ocorrencia ja pendente: FUSAO campo a campo — uma conclusao de
+  // player (seg/dur) e uma marca de sono no mesmo instante sao escritas
+  // separadas e nenhuma pode apagar os campos da outra. O valor novo vence
+  // campo a campo quando traz informacao; o que ele nao traz fica da anterior.
+  for (i = 0; movidaDe && i < n; i++) {
+    if (pendMesmaChave(&v[i], &x, x.quando)) {
+      // Ja havia uma intencao de outra ocorrencia na data de destino.
+      free(v);
+      return 0;
+    }
+  }
   for (i = 0; i < n; i++)
-    if (!strcmp(v[i].id, x.id) && v[i].temporada == x.temporada &&
-        v[i].episodio == x.episodio && v[i].quando == x.quando) {
+    if (pendMesmaChave(&v[i], &x, movidaDe ? movidaDe : x.quando)) {
+      if (movidaDe && v[i].movidaDe) {
+        // A primeira movida ainda depende do journal para ser recuperada.
+        free(v);
+        return -1;
+      }
+      if (!x.seg) x.seg = v[i].seg;
+      if (!x.durSeg) x.durSeg = v[i].durSeg;
+      if (!x.hora) x.hora = v[i].hora;
+      x.comPerfis |= v[i].comPerfis;
+      if (!(x.flags & J_EDICAO)) {
+        if (v[i].flags & J_EDICAO) {
+          x.nota10 = v[i].nota10;
+          x.tags = v[i].tags;
+          x.dormiuSeg = v[i].dormiuSeg;
+          x.flags = v[i].flags & ~J_ENTREGAR;
+        } else {
+          if (!x.dormiuSeg) x.dormiuSeg = v[i].dormiuSeg;
+          if (!x.nota10) x.nota10 = v[i].nota10;
+          if (!x.tags) x.tags = v[i].tags;
+          x.flags |= v[i].flags;
+        }
+      }
+      x.flags |= v[i].flags & (J_MOVIDA | J_RESTAURA);
+      if (v[i].movidaDe) x.movidaDe = v[i].movidaDe;
+      if (!substituiNota && x.nota10 == v[i].nota10) {
+        x.revEd = v[i].revEd;
+        x.provPend = v[i].provPend;
+        memcpy(x.provVinculo, v[i].provVinculo, sizeof x.provVinculo);
+      }
       v[i] = x;
       break;
     }
@@ -1514,16 +1658,16 @@ static int pendAdicionarSemTrava(int p, const DiarioEntrada *e) {
 // instante exato, seguindo o contrato do registro de apagados: uma marcacao
 // local com outro instante e outra ocorrencia e fica. modo 2: so as com
 // marca de sono da mesma vez.
-static void pendCancelarSemTrava(int p, const char *id, int t, int e, long long quando, int modo) {
+static int pendCancelarSemTrava(int p, const char *id, int t, int e, long long quando, int modo) {
   DiarioEntrada *v = NULL;
   int n, i, w = 0;
-  if (!donoValido || pendRuim[p] || !id || !id[0]) return;
-  if (pendLido[p] && !pendN[p]) return;
+  if (!donoValido || pendRuim[p] || !id || !id[0]) return 0;
+  if (pendLido[p] && !pendN[p]) return 0;
   n = pendLerArquivo(p, &v);
   if (n < 0) {
     pendRuim[p] = 1;
     pendLido[p] = 1;
-    return;
+    return 0;
   }
   pendLido[p] = 1;
   pendN[p] = n;
@@ -1535,14 +1679,85 @@ static void pendCancelarSemTrava(int p, const char *id, int t, int e, long long 
       if (d < 0) d = -d;
       if (modo == 1) mata = v[i].quando == quando;
       else if (d < DIARIO_JANELA_S) {
-        if (modo == 2) mata = (v[i].flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS)) != 0;
+        if (modo == 2) mata = !(v[i].flags & J_EDICAO) &&
+                            (v[i].flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS)) != 0;
         else mata = 1;
       }
     }
     if (!mata) v[w++] = v[i];
   }
-  if (w != n && pendGravarArquivo(p, v, w)) pendN[p] = w;
+  // O cancelamento so vale se a regravacao persistiu: confirmar com o
+  // journal velho intacto no disco faria a pendencia reaparecer no restart
+  // depois de um desfazer que "deu certo". Falha de escrita = nada confirmado.
+  if (w != n) {
+    if (pendGravarArquivo(p, v, w)) { pendN[p] = w; free(v); return 1; }
+    free(v);
+    return 0;
+  }
   free(v);
+  return 0;
+}
+
+// Aplica o estado autoritativo da edicao antes de liberar o envio. Dados
+// opacos continuam no caminho de adicao/fusao do journal.
+static int pendAplicarEdicaoSemTrava(int p, Loja *L, const DiarioEntrada *x) {
+  int k = acharEntExata(L, x->id, x->temporada, x->episodio, x->quando);
+  if (x->flags & J_ENTREGAR)
+    return k >= 0 && !fonteBloqueada(L, &L->ent[k]) && L->ent[k].nota == x->nota10;
+
+  if (k < 0 && (x->flags & J_MOVIDA) && x->movidaDe) {
+    k = acharEntExata(L, x->id, x->temporada, x->episodio, x->movidaDe);
+    if (k < 0 && acharDel(L, x->id, x->temporada, x->episodio, x->movidaDe) >= 0) {
+      DiarioEntrada restaurada = *x;
+      Ent nova;
+      restaurada.flags &= ~J_MASCARA;
+      if (deEntrada(L, &restaurada, &nova, 1) < 0 || fonteBloqueada(L, &nova)) return 0;
+      // A origem ja foi tombstonada. Insere a ocorrencia movida como
+      // distinta, mesmo quando outra sessao cai na janela de fusao.
+      return adicionarNovaSemTrava(p, L, &nova, 1, 0) == 1;
+    }
+  } else if (k < 0 && !(x->flags & J_EXATA) && !x->revEd) {
+    // Compatibilidade com a movida antiga, que so gravava a data nova.
+    for (int i = 0; i < L->n; i++) {
+      Ent *y = &L->ent[i];
+      if (y->t != x->temporada || y->e != x->episodio || strcmp(L->tit[y->tit].id, x->id))
+        continue;
+      if (k >= 0) return 0;   // mais de uma origem possivel
+      k = i;
+    }
+  }
+  if (k < 0 || fonteBloqueada(L, &L->ent[k])) return 0;
+  if ((x->flags & J_RESTAURA) && L->ent[k].quando == x->movidaDe &&
+      !reabrirDataSemTrava(p, L, x->id, x->temporada, x->episodio, x->quando))
+    return 0;
+
+  Ent *y = &L->ent[k];
+  Ent antes = *y;
+  unsigned short fl = (unsigned short)((x->flags & ~(J_MASCARA | DIARIO_F_REVER)) |
+                                       (y->flags & DIARIO_F_REVER));
+  int moveu = y->quando != x->quando;
+  if (moveu || x->movidaDe)
+    registrarDelSubir(L, x->id, y->t, y->e, moveu ? y->quando : x->movidaDe,
+                      L->nuvem == DIARIO_NUVEM_SIM);
+  if (!y->seg) y->seg = x->seg;
+  if (!y->durSeg) y->durSeg = x->durSeg;
+  y->com |= x->comPerfis;
+  if (moveu || y->nota != x->nota10 || y->tags != x->tags ||
+      y->dormiuSeg != x->dormiuSeg || (y->flags & ~F_NUVEM) != fl ||
+      antes.seg != y->seg || antes.durSeg != y->durSeg || antes.com != y->com) {
+    int tit = y->tit, t = y->t, e = y->e;
+    y->quando = x->quando;
+    y->nota = x->nota10;
+    y->tags = x->tags;
+    y->dormiuSeg = x->dormiuSeg;
+    y->flags = fl | F_NUVEM;
+    if (moveu && L->n > 1) qsort(L->ent, (size_t)L->n, sizeof(Ent), cmpEnt);
+    recalcularRever(L, tit, t, e);
+    mudou(L);
+    k = acharEntExata(L, x->id, t, e, x->quando);
+    if (k >= 0) enfileirar(p, DIARIO_EV_ALTERADA, L, &L->ent[k]);
+  }
+  return 1;
 }
 
 // Replay: cada pendencia passa pelo mesmo caminho de uma escrita normal —
@@ -1550,34 +1765,6 @@ static void pendCancelarSemTrava(int p, const char *id, int t, int e, long long 
 // (ou o que o registro de apagados barra) sai do journal; o resto fica para
 // a proxima tentativa. Roda com a trava, no passo do laco principal, com
 // folga de DIARIO_PEND_RETRY_S; os arquivos sao pequenos por natureza.
-static int acharEnt(Loja *L, const char *id, int t, int e, long long quando);
-
-// Flush confirmado: toda pendencia cuja ocorrencia exata esta na memoria
-// acabou de ir para o disco na mesma geracao — sai do journal. Pendencias de
-// adicao recusada (ausentes da memoria) ficam: ainda nao entraram.
-static void pendLimparPersistidasSemTrava(int p, Loja *L) {
-  DiarioEntrada *v = NULL;
-  int n, i, w = 0;
-  if (!donoValido || pendRuim[p]) return;
-  if (pendLido[p] && !pendN[p]) return;
-  n = pendLerArquivo(p, &v);
-  if (n < 0) { pendRuim[p] = 1; pendLido[p] = 1; return; }
-  pendLido[p] = 1;
-  for (i = 0; i < n; i++) {
-    char idP[DIARIO_ID_MAX];
-    int tP = 0, eP = 0;
-    diario_separar_id(v[i].id, idP, sizeof idP, &tP, &eP);
-    if (v[i].temporada || v[i].episodio) { tP = v[i].temporada; eP = v[i].episodio; }
-    // O flush confirmado encerra a pendencia DE ESCRITA — mas nunca a de
-    // provedor: enquanto houver bit de envio por concluir, a linha fica.
-    if (acharEnt(L, idP, tP, eP, v[i].quando) < 0 || v[i].provPend) v[w++] = v[i];
-  }
-  if (w != n) {
-    if (pendGravarArquivo(p, v, w)) pendN[p] = w;
-  } else pendN[p] = n;
-  free(v);
-}
-
 static void pendTentarSemTrava(int p) {
   Loja *L = &lojas[p];
   DiarioEntrada *v = NULL;
@@ -1596,77 +1783,65 @@ static void pendTentarSemTrava(int p) {
   pendN[p] = n;
   if (!n) { free(v); return; }
   for (i = 0; i < n; i++) {
-    char idP[DIARIO_ID_MAX];
-    int tP = 0, eP = 0, k;
-    int edicao = (v[i].flags & 0x8000u) != 0;
-    diario_separar_id(v[i].id, idP, sizeof idP, &tP, &eP);
-    if (v[i].temporada || v[i].episodio) { tP = v[i].temporada; eP = v[i].episodio; }
-    k = acharEnt(L, idP, tP, eP, v[i].quando);
-    if (k >= 0 && edicao) {
-      // EDICAO write-ahead sobre ocorrencia presente: a fusao comum so
-      // preenche campos vazios e perderia a edicao; a intencao manual
-      // registrada manda nos campos editaveis. O bit de tipo nao vaza.
-      Ent *y = &L->ent[k];
-      unsigned short fl = (unsigned short)((v[i].flags & 0x7fffu & ~DIARIO_F_REVER) | (y->flags & DIARIO_F_REVER));
-      if (y->nota != (unsigned char)v[i].nota10 || y->tags != (unsigned short)v[i].tags ||
-          y->dormiuSeg != v[i].dormiuSeg || (y->flags & 0x7fffu & ~DIARIO_F_REVER) != (fl & ~DIARIO_F_REVER)) {
-        y->nota = (unsigned char)(v[i].nota10 <= 10 ? v[i].nota10 : 10);
-        y->tags = (unsigned short)v[i].tags;
-        y->dormiuSeg = v[i].dormiuSeg;
-        // edicao reconstruida do journal nunca teve confirmacao de envio
-        // duravel: marca para o sync normal subir no arranque. O valor
-        // enviado e sempre o estado final da entrada — nunca uma nota
-        // recusada (que nem entra no journal) nem substituida (uma edicao
-        // mais nova teria seu proprio pendente, aplicado em seguida).
-        y->flags = fl | F_NUVEM;
-        mudou(L);
-      }
-    } else if (k < 0 && edicao) {
-      // EDICAO sem alvo exato: ou e movida cujo tombstone ja selou a origem
-      // (a copia entra como adicao), ou e crash entre as duas escritas da
-      // movida — sem tombstone e com UMA so ocorrencia do titulo, o estado
-      // registrado e autoritativo e move essa ocorrencia; com varias, nao
-      // arrisca a errada nem duplica: espera.
-      int j, cand = -1, ncand = 0, temDel = 0;
-      for (j = 0; j < L->nDel; j++)
-        if (!strcmp(L->del[j].id, idP) && L->del[j].t == tP && L->del[j].e == eP) { temDel = 1; break; }
-      if (temDel) {
-        if (acharDel(L, idP, tP, eP, v[i].quando) < 0)
-          (void)adicionarSemTrava(p, L, &v[i], 1, 0, 1);
-      } else {
-        for (j = 0; j < L->n; j++)
-          if (!strcmp(L->tit[L->ent[j].tit].id, idP) && L->ent[j].t == tP && L->ent[j].e == eP) { cand = j; ncand++; }
-        if (ncand == 1) {
-          // cura do crash entre escritas: aplica o estado autoritativo
-          // inteiro — a data nova inclusive — sobre a unica ocorrencia.
-          Ent *y = &L->ent[cand];
-          y->quando = v[i].quando;
-          y->nota = (unsigned char)(v[i].nota10 <= 10 ? v[i].nota10 : 10);
-          y->tags = (unsigned short)v[i].tags;
-          y->dormiuSeg = v[i].dormiuSeg;
-          y->flags = (unsigned short)((v[i].flags & 0x7fffu & ~DIARIO_F_REVER) | (y->flags & DIARIO_F_REVER) | F_NUVEM);
-          mudou(L);
-          // reordena depois da movida, como faz a carga
-          if (L->n > 1) qsort(L->ent, (size_t)L->n, sizeof(Ent), cmpEnt);
-        }
-        // ncand > 1 ou zero sem tombstone: ambiguo ou ja resolvido — espera.
-      }
-    } else if (k < 0) {
-      // ADICAO pendente: entra so quando ha destino seguro, pela fusao
-      // comum. Se a ocorrencia ja existe (entrou por outro caminho), a
-      // fusao nunca sobrescreve escolhas mais novas — e mesmo assim a
-      // pendencia fica ate o flush confirmar, cobrindo a edicao que a
-      // gerou quando for o caso. Replay automatico NAO vale como re-add
-      // deliberado: tombstone duravel do instante exato manda, e a
-      // pendencia fica para tras sem ressuscitar o que a pessoa apagou.
-      if (L->nDel <= 0 || acharDel(L, idP, tP, eP, v[i].quando) < 0)
-        (void)adicionarSemTrava(p, L, &v[i], 1, 0, 1);
+    DiarioEntrada *x = &v[i];
+    pendNormalizar(x);
+    // Tombstone exato vence tanto a escrita local quanto a intencao externa.
+    if (L->nDel > 0 && acharDel(L, x->id, x->temporada, x->episodio, x->quando) >= 0) {
+      // So a volta explicita com a origem ainda viva pode reabrir a data.
+      if (!(x->flags & J_RESTAURA) ||
+          acharEntExata(L, x->id, x->temporada, x->episodio, x->movidaDe) < 0)
+        continue;
     }
-    if (v[i].provPend) provDispararSemTrava(p, &v[i]);
-    v[w++] = v[i];   // nada sai por sucesso em memoria: so flush confirmado
+    if (x->flags & J_EDICAO) {
+      if (pendAplicarEdicaoSemTrava(p, L, x) && x->provPend)
+        provDispararSemTrava(p, x);
+    } else {
+      (void)adicionarSemTrava(p, L, x, 1, 0, 1);
+    }
+    v[w++] = *x;
   }
-  pendN[p] = w;
+  if (w != n && pendGravarArquivo(p, v, w)) pendN[p] = w;
   pendDepois[p] = agora() + DIARIO_PEND_RETRY_S;
+  free(v);
+}
+
+// Flush confirmado: a pendencia cuja ocorrencia ja esta em memoria acabou de
+// ir para o arquivo principal — sai do journal. A que nao entrou (destino
+// ainda sem espaco, ou apagada depois — o tombstone cuida) permanece.
+static void pendLimparPersistidasSemTrava(int p) {
+  Loja *L = &lojas[p];
+  DiarioEntrada *v = NULL;
+  int n, i, w = 0, mudouAlguma = 0;
+  if (!donoValido || pendRuim[p] || !L->carregado) return;
+  if (pendLido[p] && !pendN[p]) return;
+  n = pendLerArquivo(p, &v);
+  if (n < 0) { pendRuim[p] = 1; pendLido[p] = 1; return; }
+  pendLido[p] = 1;
+  for (i = 0; i < n; i++) {
+    DiarioEntrada x = v[i];
+    pendNormalizar(&x);
+    int k = (x.flags & J_EDICAO) ? acharEntExata(L, x.id, x.temporada, x.episodio, x.quando)
+                              : acharEnt(L, x.id, x.temporada, x.episodio, x.quando);
+    if (k < 0 || fonteBloqueada(L, &L->ent[k])) {
+      v[w++] = v[i];
+      continue;
+    }
+    if (x.movidaDe && L->delSujo) {
+      // Retenta a finalizacao do journal quando a marca puder ir ao disco.
+      L->sujo = 1;
+      v[w++] = v[i];
+      continue;
+    }
+    // A copia local ja foi confirmada. Manter so a entrega impede que a
+    // espera pelo provedor reaplique tags/flags antigas em outro replay.
+    if (x.provPend && L->ent[k].nota == x.nota10) {
+      if (!(v[i].flags & J_ENTREGAR)) mudouAlguma = 1;
+      v[i].flags = (v[i].flags & ~(J_MOVIDA | J_RESTAURA)) | J_ENTREGAR;
+      v[i].movidaDe = 0;
+      v[w++] = v[i];
+    }
+  }
+  if ((w != n || mudouAlguma) && pendGravarArquivo(p, v, w)) pendN[p] = w;
   free(v);
 }
 
@@ -2100,6 +2275,18 @@ static int deEntrada(Loja *L, const DiarioEntrada *e, Ent *x, int marcarNuvem) {
   return 0;
 }
 
+static int adicionarNovaSemTrava(int p, Loja *L, const Ent *x, int avisar, int lote) {
+  if (inserirEnt(L, x) < 0) return ADICIONAR_SEM_DESTINO;
+  if (x->fonte == FONTE_LATERAL) L->temNovo = 1;
+  if (!lote) recalcularRever(L, x->tit, x->t, x->e);
+  mudou(L);
+  if (avisar) {
+    int k = acharEntExata(L, L->tit[x->tit].id, x->t, x->e, x->quando);
+    if (k >= 0) enfileirar(p, DIARIO_EV_NOVA, L, &L->ent[k]);
+  }
+  return 1;
+}
+
 // Sem trava: o chamador ja segura. Devolve 1 nova, 0 fundida, -1 erro.
 static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar, int lote, int marcarNuvem) {
   Ent x;
@@ -2110,14 +2297,13 @@ static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar,
   // entrada que morreria apenas em memoria.
   if (fonteBloqueada(L, &x)) return ADICIONAR_SEM_DESTINO;
   if (x.fonte == FONTE_LATERAL) L->temNovo = 1;
-  if (!marcarNuvem && L->nDel > 0 && acharDel(L, L->tit[x.tit].id, x.t, x.e, x.quando) >= 0) {
-    // No cofre a recusa permanece: o tombstone remoto manda. No uso local a
-    // pessoa pode desfazer uma remocao — o re-add deliberado no mesmo
-    // instante vale como intencao nova e aposenta o tombstone.
-    if (L->nuvem == DIARIO_NUVEM_SIM) return 0;
-    removerDel(L, L->tit[x.tit].id, x.t, x.e, x.quando);
-  }
-  if (marcarNuvem && L->nDel > 0) removerDel(L, L->tit[x.tit].id, x.t, x.e, x.quando);
+  // Tombstone do instante exato manda para a fusao passiva (!marcarNuvem) e
+  // para a importacao da conta: o retry de uma importacao parcial nao pode
+  // ressuscitar o que a pessoa apagou. A acao deliberada da pessoa (player,
+  // manual) continua limpando o tombstone — ver diario_apagar.
+  if (L->nDel > 0 && acharDel(L, L->tit[x.tit].id, x.t, x.e, x.quando) >= 0 &&
+      (!marcarNuvem || x.origem == DIARIO_ORIG_CONTA)) return 0;
+  if (marcarNuvem && x.origem != DIARIO_ORIG_CONTA && L->nDel > 0) removerDel(L, L->tit[x.tit].id, x.t, x.e, x.quando);
   // So a janela de +-6 h importa: busca binaria ate o comeco dela.
   lo = 0; hi = L->n;
   while (lo < hi) {
@@ -2145,14 +2331,7 @@ static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar,
       return 0;
     }
   }
-  if (inserirEnt(L, &x) < 0) return ADICIONAR_SEM_DESTINO;
-  if (!lote) recalcularRever(L, x.tit, x.t, x.e);
-  mudou(L);
-  if (avisar) {
-    int k = acharEnt(L, L->tit[x.tit].id, x.t, x.e, x.quando);
-    if (k >= 0) enfileirar(p, DIARIO_EV_NOVA, L, &L->ent[k]);
-  }
-  return 1;
+  return adicionarNovaSemTrava(p, L, &x, avisar, lote);
 }
 
 // ------------------------------------------------------------------ API
@@ -2175,7 +2354,7 @@ int diario_adicionar(int perfil, const DiarioEntrada *e) {
   // houver destino seguro. A recusa continua saindo como erro ao chamador.
   if (r == ADICIONAR_SEM_DESTINO &&
       (e->origem == DIARIO_ORIG_PLAYER || e->origem == DIARIO_ORIG_MANUAL))
-    pendAdicionarSemTrava(p, e);
+    pendAdicionarSemTrava(p, e, 0, 0);
   sujoDel = L->delSujo;
   pthread_mutex_unlock(&trava);
   if (sujoDel) gravarDel(p);
@@ -2253,10 +2432,10 @@ int diario_simkl_cursor(int perfil, long long cursor, unsigned dono) {
   return ok;
 }
 
-typedef enum { M_NOTA, M_FLAGS, M_TAGS, M_DATA, M_APAGAR } Mexida;
+typedef enum { M_NOTA, M_NOTA_LOCAL, M_FLAGS, M_TAGS, M_DATA, M_APAGAR } Mexida;
 
 static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
-                 Mexida m, unsigned a, unsigned b, long long novo) {
+                 Mexida m, unsigned a, unsigned b, long long novo, unsigned dono) {
   int p = perfilReal(perfil), i, ok = 0;
   long long mexidaQuando = 0;
   char id[DIARIO_ID_MAX];
@@ -2264,12 +2443,19 @@ static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
   Loja *L;
   diario_separar_id(idEnt, id, sizeof id, &t2, &e2);
   if (!t && !e) { t = t2; e = e2; }
+  int mexeDel = m == M_APAGAR || m == M_DATA;
+  if (mexeDel) pthread_mutex_lock(&delArqTrava);
   pthread_mutex_lock(&trava);
+  if (m == M_DATA && dono != donoGeracao) {
+    pthread_mutex_unlock(&trava);
+    pthread_mutex_unlock(&delArqTrava);
+    return 0;
+  }
   L = carregar(p);
   // Enquanto uma gemea lateral ainda nao saiu do disco, uma edicao no
   // principal poderia ser revertida por essa copia se a limpeza falhasse no
   // meio. Recusar devolve 0 ao chamador: nada finge ter sido salvo.
-  if (L->dedupePend) { pthread_mutex_unlock(&trava); return 0; }
+  if (L->dedupePend) goto fim;
   i = acharEnt(L, id, t, e, quando);
   if (i >= 0 && fonteBloqueada(L, &L->ent[i])) i = -1;
   if (i >= 0 && m != M_APAGAR) {
@@ -2277,28 +2463,40 @@ static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
     // dela. O flush e postergado e a memoria morre com o processo, entao a
     // copia e o journal — gravado ANTES de mutar. Sem journal, recusa limpa:
     // nada de confirmar nem sincronizar o que nao foi salvo em lugar algum.
-    // O bit 0x8000 (fora da mascara 0x7fff) marca pendencia de EDICAO: no
+    // J_EDICAO marca a pendencia como estado autoritativo: no
     // replay ela manda nos campos editaveis; uma adicao pendente nunca
     // sobrescreve escolhas mais novas.
     Ent virt = L->ent[i];
+    mexidaQuando = virt.quando;
     DiarioEntrada ed;
     int muda = 1;
     switch (m) {
-      case M_NOTA: virt.nota = (unsigned char)(a > 10 ? 10 : a); break;
+      case M_NOTA:
+      case M_NOTA_LOCAL: virt.nota = (unsigned char)(a > 10 ? 10 : a); break;
       case M_FLAGS: {
-        unsigned liga = a & 0x7fffu & ~(unsigned)DIARIO_F_REVER;
-        unsigned desl = b & 0x7fffu & ~(unsigned)DIARIO_F_REVER;
+        unsigned liga = a & 0x7fffu & ~(unsigned)(DIARIO_F_REVER | J_MASCARA);
+        unsigned desl = b & 0x7fffu & ~(unsigned)(DIARIO_F_REVER | J_MASCARA);
         virt.flags = (unsigned short)((virt.flags | liga) & ~desl);
         if (!(virt.flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS))) virt.dormiuSeg = 0;
         break;
       }
       case M_TAGS: virt.tags = (unsigned short)a; break;
-      case M_DATA: virt.quando = novo; virt.flags &= (unsigned short)~DIARIO_F_DATA_APROX; break;
+      case M_DATA:
+        if (novo == virt.quando) { ok = 1; goto fim; }
+        if (novo <= 0 || acharEntExata(L, id, t, e, novo) >= 0) goto fim;
+        virt.quando = novo;
+        virt.flags &= (unsigned short)~DIARIO_F_DATA_APROX;
+        break;
       default: muda = 0; break;
     }
     if (muda && memcmp(&virt, &L->ent[i], sizeof virt)) {
       paraPublica(L, &virt, &ed);
-      ed.flags |= 0x8000u;   // edicao/movida: estado autoritativo da ocorrencia, nunca adicao nova
+      ed.flags |= J_EDICAO | J_EXATA;
+      if (m == M_DATA) {
+        ed.flags |= J_MOVIDA;
+        if (acharDel(L, id, t, e, novo) >= 0) ed.flags |= J_RESTAURA;
+        ed.movidaDe = L->ent[i].quando;
+      }
       // intencao de envio no MESMO registro duravel: revisao persistente
       // propria desta edicao + destino e vinculo. Se o contador falhar,
       // o journal ainda pode aceitar a edicao local sem envio.
@@ -2306,165 +2504,76 @@ static int mexer(int perfil, const char *idEnt, int t, int e, long long quando,
         ed.revEd = revEdicaoProxima(p);
         if (ed.revEd) provPrepararSemTrava(p, &ed);
       }
-      if (!pendAdicionarSemTrava(p, &ed)) { pthread_mutex_unlock(&trava); return 0; }
+      int gravou = pendAdicionarSemTrava(p, &ed, ed.movidaDe, m == M_NOTA || m == M_NOTA_LOCAL);
+      if (gravou <= 0) {
+        ok = gravou;
+        goto fim;
+      }
+      if (!pendAplicarEdicaoSemTrava(p, L, &ed)) goto fim;
       if (ed.provPend) provDispararSemTrava(p, &ed);
     }
-  }
-  if (i >= 0) {
-    Ent *x = &L->ent[i], antes = *x;
-    mexidaQuando = antes.quando;
-    switch (m) {
-      case M_NOTA: x->nota = (unsigned char)(a > 10 ? 10 : a); break;
-      case M_FLAGS: {
-        unsigned liga = a & 0x7fffu & ~(unsigned)DIARIO_F_REVER;
-        unsigned desl = b & 0x7fffu & ~(unsigned)DIARIO_F_REVER;
-        x->flags = (unsigned short)((x->flags | liga) & ~desl);
-        if (!(x->flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS))) x->dormiuSeg = 0;
-        if ((liga | desl) & DIARIO_F_PARCIAL) { recalcularRever(L, x->tit, x->t, x->e); x = &L->ent[i]; }
-        break;
-      }
-      case M_TAGS: x->tags = (unsigned short)a; break;
-      case M_DATA: {
-        Ent c = *x;
-        int k;
-        if (novo <= 0) break;
-        if (L->nuvem == DIARIO_NUVEM_SIM && antes.quando != novo) {
-          registrarDel(L, L->tit[c.tit].id, c.t, c.e, antes.quando);
-          removerDel(L, L->tit[c.tit].id, c.t, c.e, novo);
-        }
-        c.quando = novo;
-        c.flags &= (unsigned short)~DIARIO_F_DATA_APROX;
-        memmove(&L->ent[i], &L->ent[i + 1], sizeof(Ent) * (size_t)(L->n - i - 1));
-        L->n--;
-        inserirEnt(L, &c);
-        recalcularRever(L, c.tit, c.t, c.e);
-        k = acharEnt(L, L->tit[c.tit].id, c.t, c.e, c.quando);
-        x = k >= 0 ? &L->ent[k] : NULL;
-        if (x) { x->flags |= F_NUVEM; mudou(L); enfileirar(p, DIARIO_EV_ALTERADA, L, x); }
-        ok = 1; x = NULL;
-        break;
-      }
-      case M_APAGAR: {
-        Ent c = *x;
-        if (L->nuvem == DIARIO_NUVEM_SIM) registrarDel(L, L->tit[c.tit].id, c.t, c.e, c.quando);
-        enfileirar(p, DIARIO_EV_APAGADA, L, &c);
-        memmove(&L->ent[i], &L->ent[i + 1], sizeof(Ent) * (size_t)(L->n - i - 1));
-        L->n--;
-        recalcularRever(L, c.tit, c.t, c.e);
-        mudou(L);
-        x = NULL; ok = 1;
-        break;
-      }
-    }
-    if (x && memcmp(&antes, x, sizeof antes)) {
-      x->flags |= F_NUVEM;
-      mudou(L);
-      enfileirar(p, DIARIO_EV_ALTERADA, L, x);
-      ok = 1;
-    } else if (x) ok = 1;   // ja estava assim
+    ok = 1;
+  } else if (i >= 0) {
+    Ent c = L->ent[i];
+    mexidaQuando = c.quando;
+    // A marca duravel impede que a edicao, o arquivo principal antigo ou
+    // uma importacao da conta tragam a ocorrencia apagada de volta.
+    if (!registrarDelDuravel(p, L, id, t, e, c.quando)) goto fim;
+    enfileirar(p, DIARIO_EV_APAGADA, L, &c);
+    memmove(&L->ent[i], &L->ent[i + 1], sizeof(Ent) * (size_t)(L->n - i - 1));
+    L->n--;
+    recalcularRever(L, c.tit, c.t, c.e);
+    mudou(L);
+    ok = 1;
   }
   // A pessoa removeu a ocorrencia (ou tirou a marca de sono): pendencias da
   // MESMA vez (dentro da janela de fusao do instante exato) morrem junto,
   // senao o replay as ressuscitaria. Uma vez distinta fora da janela fica.
   if (ok && m == M_APAGAR)
     pendCancelarSemTrava(p, id, t, e, mexidaQuando, 0);
+  // A ocorrencia pode existir SO como intencao no journal (recusada por
+  // diario cheio — o visto em grupo desfeito e o caso): sem este cancelamento
+  // o replay a adicionaria depois do desfazer. Nada de tombstone nem evento
+  // aqui — nunca houve ocorrencia duravel a proteger.
+  if (!ok && m == M_APAGAR && i < 0)
+    ok = pendCancelarSemTrava(p, id, t, e, quando, 0);
   else if (ok && m == M_FLAGS && (b & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS)))
     pendCancelarSemTrava(p, id, t, e, mexidaQuando, 2);
-  { int sujoDel = L->delSujo;
-    pthread_mutex_unlock(&trava);
-    if (sujoDel) gravarDel(p); }
+fim:;
+  int sujoDel = ok > 0 && L->delSujo;
+  pthread_mutex_unlock(&trava);
+  if (mexeDel) pthread_mutex_unlock(&delArqTrava);
+  if (sujoDel) gravarDel(p);
   return ok;
 }
 
 int diario_definir_nota(int perfil, const char *id, int t, int e, long long q, int nota10) {
   if (nota10 < 0 || nota10 > 10) return 0;
-  return mexer(perfil, id, t, e, q, M_NOTA, (unsigned)nota10, 0, 0);
+  return mexer(perfil, id, t, e, q, M_NOTA, (unsigned)nota10, 0, 0, 0);
+}
+int diario_definir_nota_local(int perfil, const char *id, int t, int e, long long q, int nota10) {
+  if (nota10 < 0 || nota10 > 10) return 0;
+  return mexer(perfil, id, t, e, q, M_NOTA_LOCAL, (unsigned)nota10, 0, 0, 0);
 }
 int diario_definir_flags(int perfil, const char *id, int t, int e, long long q,
                          unsigned ligar, unsigned desligar) {
-  return mexer(perfil, id, t, e, q, M_FLAGS, ligar, desligar, 0);
+  return mexer(perfil, id, t, e, q, M_FLAGS, ligar, desligar, 0, 0);
 }
 int diario_definir_tags(int perfil, const char *id, int t, int e, long long q, unsigned tags) {
-  return mexer(perfil, id, t, e, q, M_TAGS, tags & ((1u << DIARIO_TAG_N) - 1), 0, 0);
+  return mexer(perfil, id, t, e, q, M_TAGS, tags & ((1u << DIARIO_TAG_N) - 1), 0, 0, 0);
 }
 int diario_definir_data(int perfil, const char *id, int t, int e, long long q, long long novo) {
+  unsigned dono = diario_dono_geracao();
   int p = perfilReal(perfil);
-  // Mudanca de data e uma MOVIDA: a ocorrencia sai do instante antigo e vai
-  // para o novo. O journal so registra a chave nova; se o flush falha e o
-  // processo morre, a carga traria a antiga de volta e o replay criaria a
-  // nova — duplicata. O write-ahead do tombstone no instante antigo fecha
-  // a pinça: a carga filtra a antiga e a pendencia entrega a nova. Se o
-  // tombstone nao grava, a movida e recusada antes de mexer em nada.
-  {
-    char idL[DIARIO_ID_MAX];
-    int t2 = 0, e2 = 0, i, sujoAntes;
-    long long qreal2;
-    Loja *L;
-    diario_separar_id(id, idL, sizeof idL, &t2, &e2);
-    if (!t && !e) { t = t2; e = e2; }
-    char idCanon[DIARIO_ID_MAX];
-    pthread_mutex_lock(&trava);
-    L = carregar(p);
-    i = acharEnt(L, idL, t, e, q);
-    if (i < 0) { pthread_mutex_unlock(&trava); return 0; }
-    sujoAntes = L->delSujo;
-    qreal2 = L->ent[i].quando;
-    if (qreal2 == novo) { pthread_mutex_unlock(&trava); return 1; }   // ja esta la
-    snprintf(idCanon, sizeof idCanon, "%s", L->tit[L->ent[i].tit].id);
-    pthread_mutex_unlock(&trava);
-    // 1) primeiro a copia da chave nova no journal, pela mutacao write-ahead
-    // do mexer — sem ela duravel, nada acontece.
-    if (!mexer(perfil, id, t, e, q, M_DATA, 0, 0, novo)) return 0;
-    // 2) depois o tombstone do instante antigo. Se ele falha, a memoria ja
-    // mudou — a movida valeu para a pessoa e a copia esta no journal. O
-    // registro de apagados retenta por delSujo; enquanto isso a protecao
-    // essencial (nao perder a ocorrencia) ja esta garantida pelo journal.
-    // O pior caso e a co-existencia temporaria das duas ate o replay,
-    // jamais a perda: direcao segura do erro. O replay resolve a dupla
-    // pela cura de edit-kind (ver pendTentarSemTrava).
-    pthread_mutex_lock(&trava);
-    registrarDel(L, idCanon, t, e, qreal2);
-    pthread_mutex_unlock(&trava);
-    if (!gravarDelRet(p)) (void)sujoAntes;
-    return 1;
-  }
+  int r = mexer(p, id, t, e, q, M_DATA, 0, 0, novo, dono);
+  if (r >= 0) return r;
+  esperarFlush();
+  gravarDel(p);
+  if (!gravarPerfil(p, 1)) return 0;
+  return mexer(p, id, t, e, q, M_DATA, 0, 0, novo, dono) > 0;
 }
 int diario_apagar(int perfil, const char *id, int t, int e, long long q) {
-  int p = perfilReal(perfil), ok;
-  long long qreal = q;
-  Loja *L;
-  // Write-ahead do tombstone: primeiro o registro duravel, depois a memoria.
-  // Ordem invertida deixaria janela em que a entrada some em memoria mas
-  // reaparece no reinicio (o flush da remocao e postergado). O tombstone
-  // duravel filtra a carga, entao aceito nao reaparece; sem ele, recusa.
-  {
-    char idL[DIARIO_ID_MAX];
-    int t2 = 0, e2 = 0, i, sujoAntes;
-    long long qreal2;
-    diario_separar_id(id, idL, sizeof idL, &t2, &e2);
-    if (!t && !e) { t = t2; e = e2; }
-    pthread_mutex_lock(&trava);
-    L = carregar(p);
-    i = acharEnt(L, idL, t, e, qreal);
-    if (i < 0) { pthread_mutex_unlock(&trava); return 0; }
-    sujoAntes = L->delSujo;
-    qreal2 = L->ent[i].quando;
-    registrarDel(L, L->tit[L->ent[i].tit].id, t, e, qreal2);
-    pthread_mutex_unlock(&trava);
-    if (!gravarDelRet(p)) {
-      // Recusou: o tombstone nao pode ficar nem em memoria. Se ficasse, uma
-      // gravacao posterior o tornaria duravel e a carga filtraria a entrada
-      // — a exclusao que a pessoa viu falhar valeria mesmo assim, e ainda
-      // subiria para a nuvem como apagado pendente.
-      pthread_mutex_lock(&trava);
-      removerDel(L, L->tit[L->ent[i].tit].id, t, e, qreal2);
-      L->delSujo = sujoAntes;
-      pthread_mutex_unlock(&trava);
-      return 0;
-    }
-  }
-  ok = mexer(perfil, id, t, e, qreal, M_APAGAR, 0, 0, 0);
-  return ok;
+  return mexer(perfil, id, t, e, q, M_APAGAR, 0, 0, 0, 0);
 }
 
 int diario_apagar_nuvem(int perfil, const char *idEnt, int t, int e, long long quando, unsigned dono) {
@@ -2883,7 +2992,7 @@ static int gravarPerfil(int p, int forcar) {
       L->sujo = 0;
       if (lateral) L->temNovo = 1;
       L->dedupePend = 0;
-      pendLimparPersistidasSemTrava(p, L);
+      pendLimparPersistidasSemTrava(p);
     }
     pthread_mutex_unlock(&trava);
     return persistiu;
@@ -2897,14 +3006,14 @@ void diario_nomes_gravar(void);   // diarionomes.c
 void diario_gravar_agora(void) {
   int p;
   esperarFlush();
-  for (p = 1; p < NPERFIS; p++) { gravarPerfil(p, 1); gravarDel(p); }
+  for (p = 1; p < NPERFIS; p++) { gravarDel(p); gravarPerfil(p, 1); }
   diario_nomes_gravar();
 }
 
 static void *flush(void *u) {
   int p, gravou = 0;
   (void)u;
-  for (p = 1; p < NPERFIS; p++) gravou |= gravarPerfil(p, 0);
+  for (p = 1; p < NPERFIS; p++) { gravarDel(p); gravou |= gravarPerfil(p, 0); }
   if (gravou) diario_nomes_gravar();
   atomic_store(&flushBusy, 0);
   return NULL;
@@ -2914,7 +3023,8 @@ void diario_passo(void) {
   static Evento local[EV_MAX];   // so o laco principal chama
   int n, p, i, rec[NPERFIS], algum = 0;
   struct { DiarioOuvinte fn; void *ctx; } o[OUV_MAX];
-  if (pthread_mutex_trylock(&trava)) return;
+  if (pthread_mutex_trylock(&delArqTrava)) return;
+  if (pthread_mutex_trylock(&trava)) { pthread_mutex_unlock(&delArqTrava); return; }
   n = nFila;
   if (n) memcpy(local, fila, sizeof(Evento) * (size_t)n);
   nFila = 0;
@@ -2929,6 +3039,7 @@ void diario_passo(void) {
   memset(recarregarPend, 0, sizeof recarregarPend);
   memcpy(o, ouv, sizeof o);
   pthread_mutex_unlock(&trava);
+  pthread_mutex_unlock(&delArqTrava);
   if (!n && !algum) return;
   for (i = 0; i < n; i++) {
     int k;
@@ -3045,7 +3156,7 @@ int diario_nuvem_pendentes(int perfil) {
   pthread_mutex_lock(&trava);
   L = carregar(p);
   for (i = 0; i < L->n; i++) if (L->ent[i].flags & F_NUVEM) n++;
-  n += L->nDel;
+  for (i = 0; i < L->nDel; i++) if (L->del[i].subir) n++;
   pthread_mutex_unlock(&trava);
   return n;
 }
@@ -3090,7 +3201,9 @@ int diario_nuvem_apagados(int perfil, DiarioEntrada *v, int max) {
   pthread_mutex_lock(&trava);
   L = carregar(p);
   for (i = 0; i < L->nDel && n < max; i++) {
-    DiarioEntrada *d = &v[n++];
+    DiarioEntrada *d;
+    if (!L->del[i].subir) continue;
+    d = &v[n++];
     memset(d, 0, sizeof *d);
     snprintf(d->id, sizeof d->id, "%s", L->del[i].id);
     d->temporada = L->del[i].t;

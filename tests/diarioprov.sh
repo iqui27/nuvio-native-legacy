@@ -86,4 +86,19 @@ for dest in 0 1; do
 done
 echo "cenario I (rev=1 em dois donos e dois perfis, apenas um envio por destino; recusa inicial retentada): OK"
 
+RUN="$(mktemp -d "${TMPDIR:-/tmp}/dprov-v2.XXXXXX")"
+trap 'rm -rf "$RUN"' EXIT
+for caso in J K L; do
+  mkdir "$RUN/$caso"
+  for fase in 1 2; do PROV_DIR="$RUN/$caso" "$out" "$caso$fase"; done
+done
+CAP="$RUN/J/dados/captura.txt"
+test "$(wc -l < "$CAP")" = 2
+for dest in 0 1; do
+  test "$(grep -c "ENVIO d$dest p1 tt6601:0:0 nota=8 rev=1 " "$CAP")" = 1
+done
+echo 'cenario J (tags + movida com tombstone falhando + reinicio: outra sessao fica e cada destino recebe uma vez): OK'
+echo 'cenario K (tombstone local vence nota pendente com cancelamento falhando): OK'
+echo 'cenario L (espelho local e limpeza da nota substituem a intencao antiga): OK'
+
 echo "tests/diarioprov: OK"

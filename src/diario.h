@@ -101,6 +101,7 @@ typedef struct {
   // crescente, nunca reutilizada); provPend sao os bits dos destinos de
   // envio que faltam concluir para esta edicao. Dono e perfil vinculam pelo
   // proprio arquivo do journal (diario-pend-u<sha256>-p<N>).
+  long long movidaDe;        // instante anterior de uma edicao de data
   unsigned long long revEd;
   unsigned provPend;
   char provVinculo[DIARIO_PROV_N][DIARIO_PROV_VINCULO_TAM];
@@ -219,6 +220,8 @@ int  diario_simkl_cursor(int perfil, long long cursor, unsigned dono);
 // Uma entrada e identificada por (id, temporada, episodio, quando).
 // `quando` = 0 escolhe a MAIS RECENTE desse (id,T,E).
 int  diario_definir_nota(int perfil, const char *id, int t, int e, long long quando, int nota10);
+// Espelho de uma nota da tela de reacoes, que ja possui seu proprio envio.
+int  diario_definir_nota_local(int perfil, const char *id, int t, int e, long long quando, int nota10);
 int  diario_definir_flags(int perfil, const char *id, int t, int e, long long quando,
                           unsigned ligar, unsigned desligar);
 int  diario_definir_tags(int perfil, const char *id, int t, int e, long long quando, unsigned tags);
