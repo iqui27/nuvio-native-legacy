@@ -13,6 +13,13 @@ static int mockAddonsN;
 static Stream traceStream;
 
 int fontefalha_filtro_ativo(void) { return mockLocalFilterActive; }
+void fontefalha_filtro(FonteFiltroConfig *saida) { if (saida) memset(saida, 0, sizeof *saida); }
+int ajustes_tamanho_max_gb(void) { return 0; }
+int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada = 0;
+GLuint gfx_modal_blur_obter(void) { return 0; }
+void gfx_vidro_cobrir(void) {}
+GLuint gfx_vidro_fonte_fixa(GLuint tex) { return tex; }
 int aiopair_start(const char *s) { (void)s; return 1; }
 int aiopair_start_escopo(const char *s, const char *b) { (void)s; (void)b; return 1; }
 void aiopair_close(void) { }
@@ -410,7 +417,7 @@ int main(void) {
 
   // 5. SAUDE card: POST /api/v1/health-checks/test + TITULO multi-point paging (> 6 points)!
   mudar(SAUDE);
-  foco = 3 + histCount; acao(); waitWorker();
+  foco = 1; acao(); waitWorker();
   assert(subModo == SUB_SAUDE_TESTE && reqHealth == 1 && editState.healthResult && editState.healthResult->count == 2);
   capturedText[0] = 0; secoes();
   assert(strstr(capturedText, "Torrentio") && strstr(capturedText, "DeadAddon"));

@@ -4,6 +4,8 @@
 #include "addonsui.h"
 #include "addons.h"
 #include "ajustes.h"
+#include "fontefalha.h"
+#include "linguas.h"
 #include "catalogo.h"
 #include "gfx.h"
 #include "gl_compat.h"
@@ -17,6 +19,7 @@
 #include <string.h>
 
 static GLuint fbo, colorTex;
+static char sFullUserDataJson[32768];
 static unsigned char pixels[1920 * 1080 * 4];
 
 static void savePng(const char *dir, const char *name) {
@@ -39,7 +42,7 @@ static void renderNow(Uint32 agora) {
   SDL_PumpEvents();
   txt_novo_quadro();
   tex_novo_quadro();
-  tex_bombear(8);
+  tex_bombear(32);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
   glViewport(0, 0, 1920, 1080);
   glClearColor(0.05f, 0.05f, 0.05f, 1.0f);
@@ -49,9 +52,12 @@ static void renderNow(Uint32 agora) {
 }
 
 static void renderAndPump(Uint32 agora) {
-  for (int pass = 0; pass < 6; pass++) {
-    renderNow(agora);
-    SDL_Delay(20);
+  for (int pass = 0; pass < 40; pass++) {
+    renderNow(agora + (Uint32)(pass * 15));
+    int pend = 0;
+    tex_estatisticas(NULL, &pend, NULL, NULL, NULL);
+    if (pass >= 5 && pend == 0 && tex_n_falta == 0) break;
+    SDL_Delay(15);
   }
 }
 
@@ -100,6 +106,29 @@ static void buildFullFixture(AioSnapshot *s) {
     fclose(fixture);
     full[n] = 0;
     aio_configuracao(s, full);
+    const char *udKey = strstr(full, "\"userData\":");
+    if (udKey) {
+      const char *brace = strchr(udKey + 11, '{');
+      if (brace) {
+        int depth = 0, inStr = 0, esc = 0;
+        const char *q = brace;
+        for (; *q; q++) {
+          if (esc) { esc = 0; continue; }
+          if (*q == '\\' && inStr) { esc = 1; continue; }
+          if (*q == '"') { inStr = !inStr; continue; }
+          if (inStr) continue;
+          if (*q == '{') depth++;
+          else if (*q == '}') {
+            if (--depth == 0) { q++; break; }
+          }
+        }
+        size_t ulen = (size_t)(q - brace);
+        if (depth == 0 && ulen > 2 && ulen < sizeof sFullUserDataJson) {
+          memcpy(sFullUserDataJson, brace, ulen);
+          sFullUserDataJson[ulen] = 0;
+        }
+      }
+    }
   }
   aio_status(s, "{\"success\":true,\"data\":{\"version\":\"2.4.0\",\"channel\":\"stable\",\"settings\":{\"searchApiDisabled\":false}}}");
   aio_search(s,
@@ -152,7 +181,7 @@ static void buildFullFixture(AioSnapshot *s) {
 
   s->servicos = 2;
   snprintf(s->servico[0].nome, sizeof s->servico[0].nome, "Real-Debrid"); s->servico[0].ativo = 1;
-  snprintf(s->servico[1].nome, sizeof s->servico[1].nome, "Usenet"); s->servico[1].ativo = 0;
+  snprintf(s->servico[1].nome, sizeof s->servico[1].nome, "TorBox"); s->servico[1].ativo = 1;
 
   /* HI-01 explicit stream row titles & provider details */
   s->resultados = 6;
@@ -227,6 +256,13 @@ int main(int argc, char **argv) {
   ajustes_dir(getenv("NUVIO_DADOS"));
   ajustes_iniciar();
   gfx_escala_txt_definir(1.0f);
+  {
+    FonteFiltroConfig ff = {0};
+    ff.maxGB = 40;
+    fontefalha_filtro_definir(&ff);
+  }
+  ling_local_legenda("pt");
+  ling_local_legenda2("en");
   setenv("NUVIO_SHOT_VIDRO_FOSCO", "1", 1);
   ajustes_teste_vidro_env();
   assert(ajustes_vidro_fosco());
@@ -275,9 +311,9 @@ int main(int argc, char **argv) {
     { AIO_HUB1_SHOT_HX03, "HX-03", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .foco = 0, .clockText = "21:20", .avatarInitial = "M" } },
     { AIO_HUB1_SHOT_HX04, "HX-04", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .foco = 2, .clockText = "21:20", .avatarInitial = "M" } },
     { AIO_HUB1_SHOT_HX05, "HX-05", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .foco = 0, .clockText = "21:20", .avatarInitial = "M" } },
-    { AIO_HUB1_SHOT_HX06, "HX-06", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .foco = 6, .readOnlyWgt = 1, .toast = "Edição autenticada indisponível neste transporte (.wgt).", .animOverride = 1.0f, .clockText = "21:20", .avatarInitial = "M" } },
+    { AIO_HUB1_SHOT_HX06, "HX-06", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .foco = 0, .readOnlyWgt = 1, .toast = "Edição autenticada indisponível neste transporte (.wgt).", .animOverride = 1.0f, .clockText = "21:20", .avatarInitial = "M" } },
     { AIO_HUB1_SHOT_HX07, "HX-07", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .qrOpen = 1, .clockText = "21:20", .avatarInitial = "M" } },
-    { AIO_HUB1_SHOT_HX08, "HX-08", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .foco = 3, .clockText = "21:20", .avatarInitial = "M" } },
+    { AIO_HUB1_SHOT_HX08, "HX-08", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .foco = 0, .clockText = "21:20", .avatarInitial = "M" } },
 
     { AIO_HUB1_SHOT_HI01, "HI-01", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .titleLabel = "MobLand · T1E3", .foco = 4, .clockText = "21:20", .avatarInitial = "M" } },
     { AIO_HUB1_SHOT_HI02, "HI-02", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .foco = 0, .clockText = "21:20", .avatarInitial = "M" } },
@@ -285,9 +321,9 @@ int main(int argc, char **argv) {
 
     { AIO_HUB1_SHOT_HW01, "HW-01", &sFull,       { .foco = 0, .clockText = "21:20", .avatarInitial = "M" } },
     { AIO_HUB1_SHOT_HW02, "HW-02", &sFull,       { .foco = 1, .wizardPage = 0, .clockText = "21:20", .avatarInitial = "M" } },
-    { AIO_HUB1_SHOT_HW03, "HW-03", &sFull,       { .foco = 4, .clockText = "21:20", .avatarInitial = "M" } },
-    { AIO_HUB1_SHOT_HW04, "HW-04", &sFull,       { .foco = 0, .clockText = "21:20", .avatarInitial = "M" } },
-    { AIO_HUB1_SHOT_HW05, "HW-05", &sFull,       { .foco = 2, .clockText = "21:20", .avatarInitial = "M" } },
+    { AIO_HUB1_SHOT_HW03, "HW-03", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .foco = 4, .clockText = "21:20", .avatarInitial = "M" } },
+    { AIO_HUB1_SHOT_HW04, "HW-04", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .foco = 0, .clockText = "21:20", .avatarInitial = "M" } },
+    { AIO_HUB1_SHOT_HW05, "HW-05", &sFull,       { .hostOverride = "aiostreams.elfhosted.com", .foco = 2, .clockText = "21:20", .avatarInitial = "M" } },
 
     { AIO_HUB1_SHOT_W1WJJ_REST,        "W1WJJ-rest",        &sFull, { .hostOverride = "aiostreams.elfhosted.com", .foco = 0, .clockText = "21:20", .avatarInitial = "M" } },
     { AIO_HUB1_SHOT_W1WJJ_GHOST_FOCUS, "W1WJJ-ghost-focus", &sFull, { .hostOverride = "aiostreams.elfhosted.com", .foco = 0, .clockText = "21:20", .avatarInitial = "M" } },
@@ -298,6 +334,9 @@ int main(int argc, char **argv) {
       ajustes_definir_vidro(g);
       AioHub1ShotCfg cfg = cases[i].cfg;
       cfg.snap = cases[i].snap;
+      if (cases[i].snap == &sFull && (!cfg.userDataJson || !cfg.userDataJson[0]) && sFullUserDataJson[0]) {
+        cfg.userDataJson = sFullUserDataJson;
+      }
       aioui_shot_hub1(cases[i].specId, &cfg);
       renderAndPump(SDL_GetTicks());
       char outName[128];
@@ -325,7 +364,9 @@ int main(int argc, char **argv) {
       ajustes_definir_vidro(g);
       AioHub1ShotCfg cfg = {
         .snap = &sFull,
+        .userDataJson = sFullUserDataJson[0] ? sFullUserDataJson : NULL,
         .hostOverride = "aiostreams.elfhosted.com",
+        .foco = 0,
         .clockText = "21:20",
         .avatarInitial = "M",
         .toast = (motions[i].specId == AIO_HUB1_SHOT_MV08_MID || motions[i].specId == AIO_HUB1_SHOT_MV08_IN)

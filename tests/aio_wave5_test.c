@@ -17,6 +17,13 @@ static int mockHistN;
 static Stream traceStream;
 
 int fontefalha_filtro_ativo(void) { return 0; }
+void fontefalha_filtro(FonteFiltroConfig *saida) { if (saida) memset(saida, 0, sizeof *saida); }
+int ajustes_tamanho_max_gb(void) { return 0; }
+int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada = 0;
+GLuint gfx_modal_blur_obter(void) { return 0; }
+void gfx_vidro_cobrir(void) {}
+GLuint gfx_vidro_fonte_fixa(GLuint tex) { return tex; }
 int aiopair_start(const char *s) { (void)s; return 1; }
 int aiopair_start_escopo(const char *s, const char *b) { (void)s; (void)b; return 1; }
 void aiopair_close(void) { }
@@ -356,7 +363,7 @@ int main(void) {
   assert(snap.valida && snap.configurada && editState.hasParentConfig);
 
   mudar(AVANCADO);
-  assert(nConteudo() == 14 && nLinhas() == 16);
+  assert(nConteudo() == 14 && nLinhas() == 14);
   capturedText[0] = 0; secoes();
   assertNoSecretsInText(capturedText);
 
@@ -365,7 +372,7 @@ int main(void) {
   SDL_Event pgdn = {0}; pgdn.type = SDL_KEYDOWN; pgdn.key.keysym.sym = SDLK_PAGEDOWN;
 
   // 1. SEL, Regex, Sync & Custom Formatter (kbd + phone QR + /sync/resolve)
-  foco = 4; acao();
+  foco = 2; acao();
   assert(subModo == SUB_AV_SEL_SYNC);
   assert(subEvento(SDLK_LEFT) == 1 && !lateral);
   aioui_evento(&left); assert(!lateral && subModo == SUB_AV_SEL_SYNC);
@@ -414,7 +421,7 @@ int main(void) {
   mockPhoneAvailable = 0;
 
   // 2. Groups & Dynamic Addon Fetching
-  foco = 5; acao(); assert(subModo == SUB_AV_GROUPS);
+  foco = 9; acao(); assert(subModo == SUB_AV_GROUPS);
   foco = 0; acao(); assert(editReadBool("groups.enabled", 0) == 1);
   foco = 1; acao(); // parallel -> sequential
   foco = 2; acao(); assert(editReadBool("dynamicAddonFetching.enabled", 0) == 1);
@@ -427,7 +434,7 @@ int main(void) {
   aioui_evento(&esc); assert(subModo == SUB_NENHUM);
 
   // 3. Proxy (unlocked -> proxiedServices/Addons -> forced lock enforcement!)
-  foco = 6; acao(); assert(subModo == SUB_AV_PROXY);
+  foco = 0; acao(); assert(subModo == SUB_AV_PROXY);
   foco = 0; acao(); assert(editReadBool("proxy.enabled", 0) == 1);
   foco = 3; acao(); assert(entrada == 21 && keyboardMasked == 1);
   keyboardText = "https://pub.secret.invalid/px"; keyboardResult = TECLADO_PRONTO; aioui_atualizar(0.01f, SDL_GetTicks());
@@ -448,14 +455,14 @@ int main(void) {
   foco = 0; acao(); assert(editReadBool("proxy.enabled", 0) == 1); // blocked!
   foco = 2; acao(); assert(entrada == 0); // secret input blocked!
   assert(strstr(mensagem, "proxy.forced"));
-  foco = 6; acao(); assert(subModo == SUB_AV_SYNC_LIST && subGrupo == 100);
-  foco = 0; acao(); assert(editArrCount("proxy.proxiedServices") == 1); // removal blocked under forced!
-  aioui_evento(&esc);
+  foco = 6; mensagem[0] = 0; acao();
+  assert(subModo == SUB_AV_PROXY && strstr(mensagem, "proxy.forced"));
+  assert(editArrCount("proxy.proxiedServices") == 1); // blocked under proxy.forced!
   aioui_evento(&esc);
   editState.statusCat->proxyForced = 0;
 
   // 4. Failover, Playback & Precache
-  foco = 7; acao(); assert(subModo == SUB_AV_PLAYBACK);
+  foco = 10; acao(); assert(subModo == SUB_AV_PLAYBACK);
   foco = 0; acao(); assert(editReadBool("failover.enabled", 0) == 1);
   foco = 1; acao(); assert(entrada == 24);
   keyboardText = "8000"; keyboardResult = TECLADO_PRONTO; aioui_atualizar(0.01f, SDL_GetTicks());
@@ -471,7 +478,7 @@ int main(void) {
   aioui_evento(&esc);
 
   // 5. Variants, ParentConfig & Health Checks
-  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 3; acao(); assert(subModo == SUB_AV_VARIANTS);
   capturedText[0] = 0; secoes(); assertNoSecretsInText(capturedText);
   foco = 2; acao(); // override -> merge
   foco = 3; acao(); assert(editReadBool("healthChecks.enabled", 0) == 1);
@@ -489,7 +496,7 @@ int main(void) {
   aioui_evento(&esc); aioui_evento(&esc);
 
   // 6. Community Safe Allowlisted Import (strips injected proxy secrets / services / parentConfig!)
-  foco = 9; acao(); waitWorker();
+  foco = 1; acao(); waitWorker();
   assert(subModo == SUB_AV_COMMUNITY && reqCommunity == 1 && editState.communityList && editState.communityList->count == 2);
   foco = 1; acao(); // import comm-safe
   assert(editArrCount("appliedTemplates") == 1 && editArrCount("preferredLanguages") == 1);
@@ -500,7 +507,7 @@ int main(void) {
   aioui_evento(&esc);
 
   // 7. Profiles, Linked Accounts & Client Agents
-  foco = 10; acao(); assert(subModo == SUB_AV_PROFILES_CLIENTS);
+  foco = 4; acao(); assert(subModo == SUB_AV_PROFILES_CLIENTS);
   foco = 1; acao(); // merge -> replace
   foco = 2; acao(); keyboardText = "Legendas PT"; keyboardResult = TECLADO_PRONTO; aioui_atualizar(0.01f, SDL_GetTicks());
   foco = 3; acao(); assert(editReadBool("externalDownloads", 0) == 1);
@@ -555,7 +562,7 @@ int main(void) {
 
   mudar(AVANCADO);
   assert(editUndoAvailable(SDL_GetTicks()));
-  foco = 1; acao(); waitWorker();
+  foco = 6; acao(); waitWorker();
   assert(mockServerUserPut == 2 && !editUndoAvailable(SDL_GetTicks()));
   assert(strstr(mockServerRaw, "9007199254740993") && !strstr(mockServerRaw, "\"NuvioLinux\""));
 

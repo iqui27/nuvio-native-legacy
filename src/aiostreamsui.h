@@ -68,6 +68,7 @@ typedef struct {
   int qrOpen;
   int reducedMotion;
   float animOverride;
+  const char *userDataJson;
 } AioHub1ShotCfg;
 
 void aioui_shot_hub1(int specId, const AioHub1ShotCfg *cfg);

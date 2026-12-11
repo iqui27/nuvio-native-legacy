@@ -44,6 +44,14 @@ static void resetDrawLog(void) {
 }
 
 int fontefalha_filtro_ativo(void) { return mockLocalFilter; }
+static float lastTxtAlpha = 1.0f;
+static int lastTxtCortaA = 0;
+void fontefalha_filtro(FonteFiltroConfig *saida) { if (saida) { memset(saida, 0, sizeof *saida); if (mockLocalFilter) saida->maxGB = 40; } }
+int ajustes_tamanho_max_gb(void) { return 0; }
+int gfx_vidro_camada = 0;
+GLuint gfx_modal_blur_obter(void) { return 0; }
+void gfx_vidro_cobrir(void) {}
+GLuint gfx_vidro_fonte_fixa(GLuint tex) { return tex; }
 int aiopair_start(const char *s) { (void)s; return 1; }
 int aiopair_start_escopo(const char *s, const char *b) { (void)s; (void)b; return 1; }
 void aiopair_close(void) {}
@@ -99,14 +107,14 @@ TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
   TxtLinha l = {0}; l.w = s ? (int)strlen(s) * 10 : 0; l.h = 24; return l;
 }
 TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) {
-  (void)e; (void)r; (void)g; (void)b; (void)a; (void)w; captureText(s);
+  (void)e; (void)r; (void)g; (void)b; (void)w; lastTxtCortaA = a; captureText(s);
   TxtLinha l = {0}; l.w = s ? (int)strlen(s) * 10 : 0; l.h = 24; return l;
 }
 TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) {
   return txt_linha_corta(e, s, r, g, b, a, w);
 }
 void txt_desenhar(TxtLinha l, float x, float y) { (void)l; (void)x; (void)y; }
-void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; }
+void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; lastTxtAlpha = alpha; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float leading, float alpha, int lines) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)alpha; (void)lines; captureText(s); return leading * 2;
 }
@@ -114,7 +122,8 @@ float botao_largura(const char *s, const char *icon, int primary) { (void)s; (vo
 void botao_pilula(GfxRect r, const char *s, const char *icon, float f, int primary, int align, float alpha) { (void)r; (void)s; (void)icon; (void)f; (void)primary; (void)align; (void)alpha; }
 float plrui_kicker(const char *s, float x, float y, int r, int g, int b, float a) { (void)x; (void)y; (void)r; (void)g; (void)b; (void)a; captureText(s); return 20; }
 float plrui_dicas(const char *const *teclas, const char *const *rotulos, int n, float x, float yc, int alinhaDir, float a) {
-  (void)x; (void)yc; (void)alinhaDir; (void)a;
+  (void)yc; (void)alinhaDir; (void)a;
+  if (x < 0.0f) return 200.0f;
   for (int i = 0; i < n; i++) {
     if (teclas && teclas[i]) captureText(teclas[i]);
     if (rotulos && rotulos[i]) {
@@ -219,35 +228,42 @@ static void testW1WJJAndFocusParity(void) {
   assert(HUB_W1WJJ_BTN_H == 60.0f);
   assert(HUB_W1WJJ_ACT_TOP_GAP + HUB_W1WJJ_BTN_H == HUB_W1WJJ_ACT_SLOT_H);
 
-  AioSnapshot s = {.valida = 1, .configurada = 1, .addons = 2};
+  static AioSnapshot s; memset(&s, 0, sizeof s); s.valida = 1; s.configurada = 1; s.addons = 2;
   snprintf(s.addon[0].nome, sizeof s.addon[0].nome, "Torrentio");
   s.addon[0].ativo = 1;
   snprintf(s.addon[1].nome, sizeof s.addon[1].nome, "Comet");
   s.addon[1].ativo = 1;
 
   for (glassEnabled = 0; glassEnabled <= 1; glassEnabled++) {
-    // 1. W1WJJ rest: CTA focused (modalFoco=0), "Agora nao" has 0 resting target box, only 1 white ring on screen, background row ring suppressed
+    // 1. W1WJJ rest: 840px sheet, CTA focused with NV_C_GLASS_FG (#F3F2EF) 60px pill, background rings & hints suppressed
     aioui_shot_hub1(AIO_HUB1_SHOT_W1WJJ_REST, &(AioHub1ShotCfg){.snap = &s, .foco = 0});
     resetDrawLog();
     aioui_desenhar(100);
-    assert(countWhiteFocusRings() == 1);
+    assert(countWhiteFocusRings() == 0);
+    int foundSheet840 = 0, foundLeftPill = 0;
+    for (int i = 0; i < drawCorCount; i++) {
+      if (fabsf(drawCors[i].r.w - 840.0f) < 0.1f && fabsf(drawCors[i].r.h - 396.0f) < 0.1f) foundSheet840 = 1;
+      if (fabsf(drawCors[i].r.h - 60.0f) < 0.01f && drawCors[i].r.x < 640.0f && drawCors[i].cr > 0.9f && drawCors[i].cg > 0.9f && drawCors[i].cb > 0.9f) foundLeftPill = 1;
+    }
+    assert(foundSheet840 && foundLeftPill);
     assert(strstr(capturedText, "Agora não") != NULL);
     assert(strstr(capturedText, "Aplicar ao rascunho") != NULL);
-    // Background hints must be suppressed while modal is open
-    assert(strstr(capturedHints, "Detalhes") == NULL && strstr(capturedHints, "Visão geral") == NULL && strstr(capturedHints, "Confirmar") != NULL);
+    assert(strstr(capturedHints, "Botões") != NULL && strstr(capturedHints, "Confirmar") != NULL && strstr(capturedHints, "Cancelar") != NULL);
+    assert(strstr(capturedHints, "Detalhes") == NULL && strstr(capturedHints, "Visão geral") == NULL);
 
-    // 2. W1WJJ ghost focused: "Agora nao" (modalFoco=1) has visible row-focus + 2px white ring inside 60px U2RMx pill (12+60=72)
+    // 2. W1WJJ ghost focused: "Agora não" focused with NV_C_GLASS_FG 60px pill & dynamic hint
     aioui_shot_hub1(AIO_HUB1_SHOT_W1WJJ_GHOST_FOCUS, &(AioHub1ShotCfg){.snap = &s, .foco = 0});
     resetDrawLog();
     aioui_desenhar(100);
-    assert(countWhiteFocusRings() == 1);
-    int foundAgoraRing = 0;
-    for (int i = 0; i < drawAnelCount; i++) {
-      if (drawAnels[i].esp == 2.0f && fabsf(drawAnels[i].r.h - 60.0f) < 0.01f && drawAnels[i].r.x > 800.0f) {
-        foundAgoraRing = 1;
+    assert(countWhiteFocusRings() == 0);
+    int foundAgoraPill = 0;
+    for (int i = 0; i < drawCorCount; i++) {
+      if (fabsf(drawCors[i].r.h - 60.0f) < 0.01f && drawCors[i].r.x > 900.0f && drawCors[i].cr > 0.9f && drawCors[i].cg > 0.9f && drawCors[i].cb > 0.9f) {
+        foundAgoraPill = 1;
       }
     }
-    assert(foundAgoraRing == 1);
+    assert(foundAgoraPill == 1);
+    assert(strstr(capturedHints, "Agora não") != NULL);
   }
 }
 
@@ -256,7 +272,7 @@ static void testMotionContracts(void) {
   assert(HUB_MV01_FOCUS_S == 0.160f);
   assert(HUB_MV01_REPEAT_MS == 125u);
   mockReduced = 0;
-  AioSnapshot s = {.valida = 1, .configurada = 1, .addons = 8};
+  static AioSnapshot s; memset(&s, 0, sizeof s); s.valida = 1; s.configurada = 1; s.addons = 8;
   for (int i = 0; i < 8; i++) snprintf(s.addon[i].nome, sizeof s.addon[i].nome, "Addon %d", i);
   aioui_shot(FONTES, &s);
   for (int i = 0; i < 40; i++) movimento(0.01f);
@@ -331,11 +347,11 @@ static void testMotionContracts(void) {
 }
 
 static void testAllSpecsAndRail(void) {
-  AioSnapshot s = {
-    .valida = 1, .configurada = 1, .addons = 3, .servicos = 2, .catalogos = 5,
-    .catalogTotal = 11, .catalogOmitted = 1, .detalhes = 14, .erros = 2, .legendas = 3,
-    .resultados = 3, .playable = 2, .estatisticas = 24, .links = 2
-  };
+  static AioSnapshot s;
+  memset(&s, 0, sizeof s);
+  s.valida = 1; s.configurada = 1; s.addons = 3; s.servicos = 2; s.catalogos = 5;
+  s.catalogTotal = 11; s.catalogOmitted = 1; s.detalhes = 14; s.erros = 2; s.legendas = 3;
+  s.resultados = 3; s.playable = 2; s.estatisticas = 24; s.links = 2;
   snprintf(s.addon[0].nome, sizeof s.addon[0].nome, "Torrentio"); s.addon[0].ativo = 1;
   snprintf(s.addon[1].nome, sizeof s.addon[1].nome, "Comet"); s.addon[1].ativo = 1;
   snprintf(s.addon[2].nome, sizeof s.addon[2].nome, "OpenSubtitles"); s.addon[2].legenda = 1; s.addon[2].ativo = 1;
@@ -368,7 +384,7 @@ static void testAllSpecsAndRail(void) {
 
   // Verify every HUB-1 spec renders cleanly with single focus (<=1 white ring) and valid i18n text
   for (int spec = AIO_HUB1_SHOT_HV01; spec <= AIO_HUB1_SHOT_HW05; spec++) {
-    AioSnapshot ls = s;
+    static AioSnapshot ls; ls = s;
     if (spec == AIO_HUB1_SHOT_HV02 || spec == AIO_HUB1_SHOT_HX02) {
       ls.valida = 1; ls.configurada = 0; ls.addons = 0; ls.servicos = 0;
     } else if (spec == AIO_HUB1_SHOT_HV03) {
@@ -386,11 +402,95 @@ static void testAllSpecsAndRail(void) {
   }
 }
 
+static void testR1Regressions(void) {
+  static AioSnapshot s; memset(&s, 0, sizeof s); s.valida = 1; s.configurada = 1; s.addons = 2; s.servicos = 2; s.resultados = 2; s.estatisticas = 10;
+  snprintf(s.addon[0].nome, sizeof s.addon[0].nome, "Torrentio"); s.addon[0].ativo = 1;
+  snprintf(s.servico[0].nome, sizeof s.servico[0].nome, "Real-Debrid"); s.servico[0].ativo = 1;
+  snprintf(s.servico[1].nome, sizeof s.servico[1].nome, "TorBox"); s.servico[1].ativo = 1;
+  snprintf(s.resultado[0].nome, sizeof s.resultado[0].nome, "MediaFusion 58 GB"); s.resultado[0].decisao = 2; s.resultado[0].rank = 1;
+  s.resultado[1].decisao = 4;
+
+  // C1: hubTxtBruta and txtCor bake opaque alpha=255 in surface & pass modulated float alpha to txt_desenhar_alpha
+  mockLocalFilter = 1;
+  lastTxtCortaA = 0; lastTxtAlpha = 1.0f;
+  hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), "alpha probe", 0.0f, 0.0f, 300.0f, NV_C_TEXT_PRIMARY, 0.25f, 0);
+  assert(lastTxtCortaA == 255 && fabsf(lastTxtAlpha - 0.25f) < 0.01f);
+  lastTxtCortaA = 0; lastTxtAlpha = 1.0f;
+  txtCor(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), "alpha probe", 0.0f, 0.0f, 300.0f, aioTexto, 0.25f, 0);
+  assert(lastTxtCortaA == 255 && fabsf(lastTxtAlpha - 0.25f) < 0.01f);
+
+  // C2 + C6: SAUDE monotonic IDs 0..3+histCount & PT date/metrics wording
+  aioui_shot(SAUDE, &s);
+  histCount = 2;
+  memset(histCache, 0, sizeof histCache);
+  histCache[0] = (AddonAioRequest){ .http = 200, .clientMs = 180, .statistics = 10, .playable = 8 };
+  histCache[1] = (AddonAioRequest){ .http = 200, .clientMs = 210, .statistics = 10, .playable = 8 };
+  mockReduced = 1;
+  int expectedCount = 4 + histCount;
+  for (int id = 0; id < expectedCount; id++) {
+    foco = id;
+    movimento(0.01f);
+    resetDrawLog();
+    aioui_desenhar(2000u);
+    int hits = 0;
+    for (int i = 0; i < navigationCount; i++) if (navigationTargets[i].foco == id && !navigationTargets[i].lateral) hits++;
+    assert(hits == 1);
+  }
+  mockReduced = 0;
+  {
+    static AioSnapshot sErr; sErr = s;
+    sErr.valida = 0; sErr.configurada = 0; sErr.http[0] = 503;
+    aioui_shot_hub1(AIO_HUB1_SHOT_HV03, &(AioHub1ShotCfg){.snap = &sErr});
+    resetDrawLog();
+    aioui_desenhar(2000u);
+    assert(strstr(capturedText, "última resposta às") != NULL);
+  }
+
+  // HI-01: real maxGB (40 GB) from fontefalha_filtro + TorBox active in FONTES
+  aioui_shot(TITULO, &s);
+  foco = 2;
+  resetDrawLog();
+  aioui_desenhar(2000u);
+  assert(strstr(capturedText, "Tamanho máximo · 40 GB") != NULL);
+
+  // C4: Back from rail restores railOriginPage + read-only .wgt badge in HX-06
+  aioui_shot(FONTES, &s);
+  foco = 2;
+  SDL_Event ev = {0}; ev.type = SDL_KEYDOWN;
+  ev.key.keysym.sym = SDLK_LEFT; aioui_evento(&ev);
+  assert(lateral == 1 && railOriginPage == FONTES);
+  ev.key.keysym.sym = SDLK_DOWN; aioui_evento(&ev);
+  assert(lateral == 1 && pagina == FILTROS);
+  ev.key.keysym.sym = SDLK_ESCAPE; aioui_evento(&ev);
+  assert(!lateral && pagina == FONTES && foco == 2);
+
+  aioui_shot_hub1(AIO_HUB1_SHOT_HX06, &(AioHub1ShotCfg){.snap = &s, .foco = 0, .readOnlyWgt = 1});
+  resetDrawLog();
+  aioui_desenhar(2000u);
+  assert(strstr(capturedText, ".wgt") != NULL);
+
+  // C5: AVANCADO has all 14 rows contiguous 0..13 & sorted (Proxy 0 -> Community 1 -> SEL 2 -> Variants 3 -> Perfis 4)
+  aioui_shot(AVANCADO, &s);
+  mockReduced = 1;
+  assert(nConteudo() == 14 && nLinhas() == 14);
+  for (int id = 0; id < 14; id++) {
+    foco = id;
+    movimento(0.01f);
+    resetDrawLog();
+    aioui_desenhar(2000u);
+    int hits = 0;
+    for (int i = 0; i < navigationCount; i++) if (navigationTargets[i].foco == id && !navigationTargets[i].lateral) hits++;
+    assert(hits == 1);
+  }
+  mockReduced = 0;
+}
+
 int main(void) {
   assert(strcmp(icons[2], "aj_puzzle") == 0);
   testW1WJJAndFocusParity();
   testMotionContracts();
   testAllSpecsAndRail();
-  puts("hub_aiostreams_lote1: nPaio rail, HV/HX/HI/HW layout, MV-01/MV-02/MV-08, W1WJJ d7abee62 & Agora nao focus parity passed");
+  testR1Regressions();
+  puts("hub_aiostreams_lote1: nPaio rail, HV/HX/HI/HW layout, MV-01/MV-02/MV-08, W1WJJ d7abee62, R1 C1-C6 & focus parity passed");
   return 0;
 }

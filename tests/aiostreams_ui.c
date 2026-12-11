@@ -5,6 +5,13 @@ static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile=1, m
 static int phoneAvailable, phoneServer, phoneEmbedded, phoneDraws;
 static const char *phoneText;
 int fontefalha_filtro_ativo(void) { return mockLocalFilterActive; }
+void fontefalha_filtro(FonteFiltroConfig *saida) { if (saida) memset(saida, 0, sizeof *saida); }
+int ajustes_tamanho_max_gb(void) { return 0; }
+int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada = 0;
+GLuint gfx_modal_blur_obter(void) { return 0; }
+void gfx_vidro_cobrir(void) {}
+GLuint gfx_vidro_fonte_fixa(GLuint tex) { return tex; }
 static int sidebarDrawn, sidebarHighlight, sidebarOpaque, glassEnabled;
 static int pairStarts, pairStatus=AIOPAIR_UNAVAILABLE;
 static int dashboardDrawing, summarySurfaces, dashboardLogo, cardFocus, accentHeaders, manifestLabel;
@@ -663,7 +670,7 @@ static void testUsenetHealthCheck(void) {
   assertNoUsenetTestSecrets(mensagem);
 
   mudar(AVANCADO);
-  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 3; acao(); assert(subModo == SUB_AV_VARIANTS);
   foco = 7; acao();
   aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore + 1);
@@ -696,7 +703,7 @@ static void testUsenetHealthCheck(void) {
   aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(editState.cachedUsenetDiag.status == AIO_USENET_NO_BRIDGE);
   mudar(AVANCADO);
-  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 3; acao(); assert(subModo == SUB_AV_VARIANTS);
   foco = 7; acao();
   aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore);
@@ -741,7 +748,7 @@ static void testUsenetHealthCheck(void) {
   assert(uncRowFound);
   assertNoSnapshotUsenetSecrets();
   mudar(AVANCADO);
-  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 3; acao(); assert(subModo == SUB_AV_VARIANTS);
   foco = 7; acao();
   aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore + 1);
@@ -784,7 +791,7 @@ static void testUsenetHealthCheck(void) {
   assert(bridgeRowFound);
   assertNoSnapshotUsenetSecrets();
   mudar(AVANCADO);
-  foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+  foco = 3; acao(); assert(subModo == SUB_AV_VARIANTS);
   foco = 7; acao();
   aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(subModo == SUB_SAUDE_TESTE && mockHealthTests == htBefore + 1);
@@ -877,7 +884,7 @@ static void testUsenetHealthCheck(void) {
 
     /* Health Check from SUB_AV_VARIANTS preserves read-only embedded diagnosis without r0Json */
     mudar(AVANCADO);
-    foco = 8; acao(); assert(subModo == SUB_AV_VARIANTS);
+    foco = 3; acao(); assert(subModo == SUB_AV_VARIANTS);
     foco = 7; acao();
     aioui_atualizar(0.01f, SDL_GetTicks()); waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
     assert(subModo == SUB_SAUDE_TESTE);
@@ -1012,17 +1019,18 @@ int main(void) {
   pagina=FILTROS; foco=6; down.key.keysym.sym=SDLK_DOWN;
   aioui_evento(&down); assert(foco==7); acao(); assert(regraSelecionada==6);
   regraSelecionada=-1; foco=9; aioui_evento(&down); assert(foco==10);
-  foco=12; pendente=0; acao(); assert(pendente==1);
-  mudar(FILTROS); foco=10;
-  down.key.keysym.sym=SDLK_DOWN; aioui_evento(&down); assert(foco==11);
-  down.key.keysym.sym=SDLK_UP; aioui_evento(&down); assert(foco==10);
+  mudar(CONTA); foco=nLinhas()-1; pendente=0; acao(); assert(pendente==1);
+  mudar(FILTROS); foco=9;
+  down.key.keysym.sym=SDLK_DOWN; aioui_evento(&down); assert(foco==10);
+  down.key.keysym.sym=SDLK_UP; aioui_evento(&down); assert(foco==9);
   pendente=0;
-  pagina=CATALOGOS; foco=nLinhas()-1; pendente=0; acao();
-  assert(pagina==CATALOGOS && pendente==1);
-  pendente=0; foco=snap.catalogos+4; acao(); assert(pagina==SERVICOS);
-  pagina=LEGENDAS; snap.addons=2; snap.addon[0].legenda=1; snap.addon[1].legenda=1;
-  snap.legendas=2; assert(nLinhas()==8);
-  foco=1; acao(); assert(pagina==SERVICOS);
+  pagina=CATALOGOS; pendente=0; foco=snap.catalogos+4; acao(); assert(pagina==SERVICOS);
+  mudar(LEGENDAS); for(int i=0;i<40;i++) movimento(.01f);
+  snap.addons=2; snap.addon[0].legenda=1; snap.addon[1].legenda=1;
+  snap.legendas=2; assert(nLinhas()==2);
+  strcpy(snap.legenda[0].idioma, "pt"); strcpy(snap.legenda[0].nome, "Português");
+  capturedText[0]=0; aioui_desenhar(SDL_GetTicks());
+  assert(strstr(capturedText, "FAIXAS")!=NULL && strstr(capturedText, "Principal")!=NULL);
   pagina=TITULO; evidenciaSelecionada=0; foco=nLinhas()-1; acao(); assert(evidenciaSelecionada);
   foco=nLinhas()-1; acao(); assert(!evidenciaSelecionada);
   // Content swaps retain the old page until its text has faded.
@@ -1214,7 +1222,7 @@ int main(void) {
   waitWorker(); aioui_atualizar(0.01f, SDL_GetTicks());
   assert(nuvioPosts >= 1 && strstr(lastNuvioPost, "https://two.example.invalid/000"));
   // Test Title Search -> TITULO inspection + history + SDLK_LEFT guard
-  mudar(SAUDE); foco=1; acao(); assert(entrada==2);
+  mudar(SAUDE); foco=2; acao(); assert(entrada==2);
   keyboardText="Matrix"; keyboardResult=TECLADO_PRONTO;
   aioui_atualizar(0.01f, SDL_GetTicks());
   assert(pagina==TITULO_BUSCA);
