@@ -85,3 +85,92 @@ esac
     assert failed.returncode != 0
     assert (tmp / "calls").read_text().splitlines()[-1] == "shell setprop debug.nuvio.perf 1"
 print("perf-tv CSV/comparison/fake-device route: PASS")
+
+
+def perf_window(screen, frames=100, p95=16.7, peak=33.0, over33=0):
+    return (f"[perf-tv] screen={screen} frames={frames} p50_ms=10.00 p95_ms={p95:.2f} "
+            f"max_ms={peak:.2f} over33={over33} uploads_pf=0.000 text_pf=0.000 "
+            "blur_pf=0.000 glass_pf=0.000")
+
+
+def check_budget(path, status, *options):
+    result = run("python3", "tools/perf-compara.py", "--budget", str(path), *options)
+    assert result.returncode == status, result.stdout + result.stderr
+    assert "PRIVATE" not in result.stdout + result.stderr
+    if status < 2:
+        assert not result.stderr, result.stderr
+        assert result.stdout.splitlines()[-1] == f"BARREIRA 2: {('PASSA', 'FALHA')[status]}"
+    return {line.split()[0]: line.split()[1:] for line in result.stdout.splitlines()}
+
+
+with tempfile.TemporaryDirectory() as directory:
+    tmp = Path(directory)
+    log = tmp / "perf.log"
+    screens = ("login", "busca", "biblioteca", "guia", "salvos", "agenda", "diario", "sense", "home2")
+    log.write_text("\n".join(perf_window(screen) for screen in screens))
+    budget = check_budget(log, 0, "--require-screens", ",".join(screens))
+    assert {screen for screen in screens if budget[screen][-1] == "PASSA"} == set(screens)
+
+    capture = run("python3", "tools/perf-compara.py", "--capture", str(log), str(tmp))
+    assert capture.returncode == 0, capture.stderr
+    assert {row["screen"] for row in perf.read_csv(tmp / "perf.csv")} == set(screens)
+    csv_budget = check_budget(tmp / "perf.csv", 0)
+    assert csv_budget["home2"] == ["100", "16.70", "<=33.0", "33.00", "0", "-", "PASSA"]
+    missing = check_budget(log, 1, "--require-screens", "login,player,detail")
+    assert missing["MISSING:"] == ["detail,", "player"]
+    assert set(screens[:-1]) <= set(perf.KNOWN_SCREENS)
+    assert set(perf.EXPECTED) <= set(perf.KNOWN_SCREENS)
+
+    log.write_text("\n".join((
+        "https://PRIVATE.example/",
+        "[qd] 33.3ms ev=0.0 bomb=0.0(0 tex 0.0MB) upd=0.0 clr=0.0 des=0.0 aux=0.0 swap=0.0"
+        ' [prep=0.0 glclear=0.0] txt=0.0ms/0 rects=0 fill=3.25 assados=0 gpu~=0.0 "PRIVATE"',
+        perf_window("home", frames=10, p95=19, peak=33.3, over33=1),
+        perf_window("home", frames=190, p95=16),
+        "[qd] 30.1ms fill=2.50",
+        perf_window("busca", frames=50, peak=30.1),
+        "[quadro-des] rects=40(p5,b13) out=0.0ms/0 fill=4.10x cheias=0 texto=0.0ms/0 tela=home trans=PRIVATE",
+        "[quadro-des] fill=9.00x tela=busca/PRIVATE",
+        "[qd] 90.0ms fill=99.00",
+    )))
+    budget = check_budget(log, 0)
+    assert budget["home"] == ["200", "16.15", "<=25.0", "33.30", "0", "4.10", "PASSA"]
+    assert budget["busca"] == ["50", "16.70", "30.10", "30.10", "0", "2.50", "PASSA"]
+
+    log.write_text("\n".join(("[qd] 33.3ms fill=1.50", "[qd] 50.0ms fill=1.00",
+                              perf_window("home", peak=50.0, over33=2))))
+    budget = check_budget(log, 0)
+    assert budget["home"] == ["100", "16.70", "33.30", "50.00", "0", "1.50", "PASSA"]
+
+    cases = (
+        (perf_window("home", p95=16.71), "p95"),
+        ("[qd] 33.4ms fill=2.00\n" + perf_window("home", frames=50, peak=33.4, over33=1), "p99"),
+        (perf_window("home", peak=35.0, over33=2), "p99>33.0?"),
+        ("[qd] 50.1ms fill=2.00\n" + perf_window("home", peak=50.1, over33=1), ">50"),
+        (perf_window("home", peak=50.1, over33=1), ">50"),
+    )
+    for text, reason in cases:
+        log.write_text(text)
+        budget = check_budget(log, 1)
+        assert " ".join(budget["home"][6:]) == f"FALHA ({reason})", budget
+    budget = check_budget(log, 0, "--over50-max", "1")
+    assert budget["home"][2:5] == ["<=33.0", "50.10", ">=1"]
+
+    log.write_text(perf_window("home", p95=18.0, peak=34.0, over33=2))
+    budget = check_budget(log, 0, "--p95-max", "18.0", "--p99-max", "34.0")
+    assert budget["home"][2] == "<=34.0"
+    log.write_text(perf_window("home", peak=33.0))
+    check_budget(log, 1, "--p99-max", "32.0")
+
+    check_budget(tmp / "PRIVATE-missing.log", 2)
+    for text in ("", "PRIVATE\n", "[qd] 99.0ms fill=5.0", perf_window("home", frames=0),
+                 perf_window("PRIVATE"), perf_window("home PRIVATE"),
+                 perf_window("https://PRIVATE.example/"), perf_window("home") + " PRIVATE"):
+        log.write_text(text)
+        check_budget(log, 2)
+    for text in ("", ",".join(perf.FIELDS) + "\n", "PRIVATE\n",
+                 ",".join(perf.FIELDS) + "\nhome,100,PRIVATE\n",
+                 ",".join(perf.FIELDS) + "\nhome,100\n"):
+        (tmp / "bad.csv").write_text(text)
+        check_budget(tmp / "bad.csv", 2)
+print("perf-tv Barreira 2 budget: PASS")
