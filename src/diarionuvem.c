@@ -822,7 +822,13 @@ static void tratar(Job *j) {
       if (!aceitou) {
         // Sem cursor novo: a mesma pagina precisa voltar ate caber com
         // seguranca. Marcar como restaurado aqui perderia os itens recusados.
+        // A prioridade de continuacao NAO sobrevive a falha: retida, ela
+        // passaria na frente dos uploads a cada passo e, com o destino
+        // persistentemente cheio, edicoes e remocoes locais nunca sairiam.
+        // Como o cursor nao avancou, o pull periodico retenta a mesma
+        // pagina — idempotente pela fusao — depois que os uploads fluirem.
         erroSync[p] = 1;
+        pullPend[p] = 0;
         esperarAte = agora + ESPERA_FALHA_S;
       } else {
         if (ate > syncDesde[p]) syncDesde[p] = ate;

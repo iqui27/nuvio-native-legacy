@@ -681,7 +681,11 @@ void travarede_visto(const char *imdb, const VistoPar *pares, int n, int visto) 
         e.hora = -1;
         e.comPerfis = bits;
         e.flags = DIARIO_F_JUNTOS;
-        if (diario_adicionar(d.perfis[i], &e) > 0) d.diarioMask[i] |= (1u << q);
+        // r != 0 entra na mascara: -1 tambem — com diario cheio a escrita
+        // opaca fica garantida no journal duravel e o replay vai adicionar,
+        // entao o desfazer precisa cobri-la (ver diario_apagar, que escreve
+        // o tombstone mesmo sem a ocorrencia presente e barra o replay).
+        if (diario_adicionar(d.perfis[i], &e) != 0) d.diarioMask[i] |= (1u << q);
       }
 #endif
     }
