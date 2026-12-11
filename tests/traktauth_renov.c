@@ -69,8 +69,12 @@ char *dados_ler(const char *nome) {
   if (!strncmp(nome, "trakt-mig-p", 11) && arquivoMig[0]) return strdup(arquivoMig);
   return NULL;
 }
+static int falharGravarToken;
 int dados_gravar(const char *n, const char *c) {
-  if (!strcmp(n, "trakt-p1.txt")) { snprintf(arquivoTrakt, sizeof arquivoTrakt, "%s", c); return 1; }
+  if (!strcmp(n, "trakt-p1.txt")) {
+    if (falharGravarToken) return 0;
+    snprintf(arquivoTrakt, sizeof arquivoTrakt, "%s", c); return 1;
+  }
   if (!strncmp(n, "trakt-mig-p", 11)) { snprintf(arquivoMig, sizeof arquivoMig, "%s", c); return 1; }
   return 1;
 }
@@ -134,6 +138,7 @@ static void zera(void) {
   nMigracoesMock = migracaoAntesDeDefinir = 0;
   migracaoAntiga[0] = migracaoNova[0] = 0;
   recusadaFake = ativoFake = 0;
+  falharGravarToken = 0;
   postarStatus = 200;
   snprintf(postarCorpo, sizeof postarCorpo,
            "{\"access_token\":\"NOVO\",\"refresh_token\":\"R2\","
@@ -150,11 +155,54 @@ static void rodaAte(int (*cond)(void), int ms) {
   }
 }
 
+// A renovacao tem recuo estatico de 60 s por processo: os testes que renovam
+// DEPOIS do primeiro precisam de uma base de ms distante, senao o relogio
+// reiniciado em 1000 cai dentro da janela do recuo — artefato do harness.
+static void rodaAteMs(int (*cond)(void), int ms, unsigned base) {
+  int t;
+  for (t = 0; t < ms; t += 10) {
+    traktauth_passo(base + (unsigned)t);
+    if (cond()) return;
+    usleep(10000);
+  }
+}
+
 static int definiu(void)  { return nDefinir > 0; }
 static int renovou(void)  { return nPostar > 0; }
 
 int main(void) {
   long agora = (long)time(NULL);
+
+  // 6. CADEIA DE RENOVACOES: migração A->B pendente e nova renovação B->C
+  //    antes da reassinatura — as duas COLAPSAM numa unica A->C, senão a
+  //    primeira seria descartada como obsoleta e a fila assinada com A morria.
+  zera();
+  {
+    char hMorto[65], hNovo[65];
+    testeSha("MORTO", hMorto);
+    testeSha("NOVO", hNovo);
+    snprintf(arquivoTrakt, sizeof arquivoTrakt,
+             "NOVO\tcliente-teste\tR1\t%ld\t60\t0", agora - 3600);
+    snprintf(arquivoMig, sizeof arquivoMig, "%s\t%s\n", hMorto, hNovo);
+    snprintf(postarCorpo, sizeof postarCorpo,
+             "{\"access_token\":\"NOVO2\",\"refresh_token\":\"R2\","
+             "\"created_at\":%%ld,\"expires_in\":7776000}");
+  }
+  assert(traktauth_carregar() == 1);
+  rodaAte(definiu, 3000);
+  assert(nDefinir == 1 && !strcmp(definidoToken, "NOVO2"));
+  assert(nMigracoesMock >= 1);
+  {
+    char hMorto[65], hNovo2[65], hNovo[65];
+    testeSha("MORTO", hMorto);
+    testeSha("NOVO2", hNovo2);
+    testeSha("NOVO", hNovo);
+    // a reassinatura alcança a ponta original da cadeia — nunca o elo do meio
+    assert(!strcmp(migracaoAntiga, hMorto) && !strcmp(migracaoNova, hNovo2));
+    assert(strcmp(migracaoAntiga, hNovo) != 0);
+  }
+  printf("ok  cadeia de renovacoes: A->B e B->C colapsam numa unica A->C\n");
+
 
   // 1. TOKEN VENCIDO + REFRESH: nao define o morto, renova no primeiro passo
   //    (agoraMs=1000 — bem antes dos 60 s que a guarda antiga exigia).
@@ -163,9 +211,9 @@ int main(void) {
            "MORTO\tcliente-teste\tR1\t%ld\t60\t0", agora - 3600);
   assert(traktauth_carregar() == 1);
   assert(nDefinir == 0);                       // token morto nao vai para a rede
-  rodaAte(renovou, 3000);
+  rodaAteMs(renovou, 3000, 400000u);
   assert(nPostar == 1);                        // refresh saiu sem esperar o 401
-  rodaAte(definiu, 3000);
+  rodaAteMs(definiu, 3000, 400000u);
   assert(nDefinir == 1 && !strcmp(definidoToken, "NOVO"));
   assert(nMigracoesMock == 1 && migracaoAntesDeDefinir == 1);
   { char hM[65], hN[65];
@@ -279,6 +327,27 @@ int main(void) {
   assert(nMigracoesMock == 2);                 // recuperado, reassinou
   assert(arquivoMig[0] == 0);                  // e so entao o duravel se apaga
   printf("ok  falha de gravacao da fila: migracao preservada ate o sucesso\n");
+
+  // 7. FALHA AO GRAVAR O TOKEN RENOVADO: a ativação troca a conta em memória
+  //    mesmo sem a credencial em disco — a prova da ativação pareia por si e a
+  //    migração NÃO fica eternamente à espera enquanto o dreno purgaria a fila.
+  zera();
+  snprintf(arquivoTrakt, sizeof arquivoTrakt,
+           "MORTO\tcliente-teste\tR1\t%ld\t60\t0", agora - 3600);
+  assert(traktauth_carregar() == 1);
+  falharGravarToken = 1;                     // o token renovado nunca aterrissa
+  rodaAteMs(definiu, 3000, 500000u);
+  assert(nDefinir == 1 && !strcmp(definidoToken, "NOVO"));
+  traktauth_passo(505000u);
+  traktauth_passo(505010u);
+  assert(nMigracoesMock == 1);               // reassinou mesmo sem credencial em disco
+  {
+    char hMorto[65], hNovo[65];
+    testeSha("MORTO", hMorto);
+    testeSha("NOVO", hNovo);
+    assert(!strcmp(migracaoAntiga, hMorto) && !strcmp(migracaoNova, hNovo));
+  }
+  printf("ok  gravacao do token falhou: prova da ativacao pareia e reassina\n");
 
   printf("traktauth_renov: tudo ok\n");
   return 0;

@@ -159,7 +159,7 @@ static int nMigracoes;
 // dados_gravar de sempre; falha so faz a migracao continuar volatil — o
 // consumo verifica o pareamento com a credencial em disco antes de reassinar.
 // Chamada somente com `trava` presa.
-static void gravarMigracoesPerfilTravado(int p) {
+static int gravarMigracoesPerfilTravado(int p) {
   char buf[4 * 620 + 1];
   int n = 0;
   buf[0] = 0;
@@ -172,8 +172,9 @@ static void gravarMigracoesPerfilTravado(int p) {
     n += w;
   }
   { char nome[40]; snprintf(nome, sizeof nome, TRA_MIG_FMT, p);
-    if (n) dados_gravar(nome, buf);
-    else dados_apagar(nome); }
+    if (n) return dados_gravar(nome, buf);
+    dados_apagar(nome);
+    return 1; }
 }
 
 // Carrega as migracoes duraveis do perfil para a memoria, sem duplicar as que
@@ -207,26 +208,48 @@ static void carregarMigracoesPerfilTravado(int p) {
 }
 
 // Chamada somente com `trava` presa, no fio de renovacao.
-static void enfileirarMigracaoRenovacao(int p, const char *antiga, const char *nova) {
-  if (p <= 0 || !antiga || !antiga[0] || !nova || !nova[0]) return;
+static int enfileirarMigracaoRenovacao(int p, const char *antiga, const char *nova) {
+  if (p <= 0 || !antiga || !antiga[0] || !nova || !nova[0]) return 0;
   { char ha[65], hn[65];
     migracaoSha256(antiga, ha);
     migracaoSha256(nova, hn);
     for (int i = 0; i < nMigracoes; i++)
       if (migracoes[i].perfil == p && !strcmp(migracoes[i].antiga, ha) &&
-          !strcmp(migracoes[i].nova, hn))
-        return;
+          !strcmp(migracoes[i].nova, hn)) {
+        memset(ha, 0, sizeof ha); memset(hn, 0, sizeof hn);
+        return 1;
+      }
+    // Cadeia de renovacoes: se ja existe migracao pendente cuja credencial
+    // nova e a ANTIGA desta (A->B seguida de B->C antes da reassinatura),
+    // as duas colapsam numa so A->C — os envios ainda assinados com a
+    // credencial original alcancam a conta final. Sem o colapso, a primeira
+    // seria descartada como obsoleta e a fila morreria no dreno.
+    for (int i = 0; i < nMigracoes; i++)
+      if (migracoes[i].perfil == p && !strcmp(migracoes[i].nova, ha)) {
+        snprintf(migracoes[i].nova, sizeof migracoes[i].nova, "%s", hn);
+        int okC = gravarMigracoesPerfilTravado(p);
+        printf("[trakt] cadeia de renovacoes do perfil %d colapsada numa unica reassinatura\n", p);
+        memset(ha, 0, sizeof ha); memset(hn, 0, sizeof hn);
+        return okC;
+      }
     memset(ha, 0, sizeof ha); memset(hn, 0, sizeof hn); }
   if (nMigracoes >= TRA_MIGRACOES_MAX) {
     printf("[trakt] renovacao preservada, mas a fila de reassinatura esta cheia; envios antigos nao serao presumidos\n");
     fflush(stdout);
-    return;
+    return 0;
   }
   migracoes[nMigracoes].perfil = p;
   migracaoSha256(antiga, migracoes[nMigracoes].antiga);
   migracaoSha256(nova, migracoes[nMigracoes].nova);
   nMigracoes++;
-  gravarMigracoesPerfilTravado(p);
+  // A prova so conta se aterrissou no disco: memoria sozinha nao sobrevive a
+  // queda e a fila morreria no arranque seguinte.
+  if (!gravarMigracoesPerfilTravado(p)) {
+    nMigracoes--;
+    memset(&migracoes[nMigracoes], 0, sizeof migracoes[nMigracoes]);
+    return 0;
+  }
+  return 1;
 }
 
 static void descartarMigracoesRenovacaoTravado(void) {
@@ -261,6 +284,7 @@ static void descartarMigracoesRenovacao(void) {
 static void aplicarMigracoesRenovacao(const char *ativacaoNova) {
   RenovacaoMigracao copia[TRA_MIGRACOES_MAX], restantes[TRA_MIGRACOES_MAX];
   int n = 0, nRestantes = 0;
+  int provada[TRA_MIGRACOES_MAX];
   char ativacaoHash[65] = {0};
   if (ativacaoNova) migracaoSha256(ativacaoNova, ativacaoHash);
   pthread_mutex_lock(&trava);
@@ -269,7 +293,13 @@ static void aplicarMigracoesRenovacao(const char *ativacaoNova) {
       restantes[nRestantes++] = migracoes[i];
     } else if (!ativacaoNova || migracoes[i].perfil != perfil ||
                !strcmp(migracoes[i].nova, ativacaoHash)) {
-      copia[n++] = migracoes[i];
+      copia[n] = migracoes[i];
+      // A ativacao que a propria renovacao provou e evidencia de continuidade
+      // por si so: a conta trocou para a credencial nova mesmo quando a
+      // gravacao dela em disco falhou — o pareamento por disco nao se aplica.
+      provada[n] = ativacaoNova && migracoes[i].perfil == perfil &&
+                   !strcmp(migracoes[i].nova, ativacaoHash);
+      n++;
     } else {
       printf("[trakt] reassinatura de Salvos descartada: a ativacao nao e a renovacao que provou continuidade\n");
     }
@@ -289,8 +319,8 @@ static void aplicarMigracoesRenovacao(const char *ativacaoNova) {
     // segredo. Uma gravacao de credencial que falhou depois da migracao
     // duravel (ou um pareamento refeito) deixa o par obsoleto.
     char tokDisco[300], hashDisco[65];
-    int pareado = 0, cedo = 0;
-    if (traktauth_token_de(copia[i].perfil, tokDisco, sizeof tokDisco)) {
+    int pareado = provada[i], cedo = 0;
+    if (!pareado && traktauth_token_de(copia[i].perfil, tokDisco, sizeof tokDisco)) {
       migracaoSha256(tokDisco, hashDisco);
       pareado = !strcmp(hashDisco, copia[i].nova);
       // O disco ainda tem a credencial ANTIGA: a migracao duravel e escrita
@@ -299,7 +329,7 @@ static void aplicarMigracoesRenovacao(const char *ativacaoNova) {
       cedo = !strcmp(hashDisco, copia[i].antiga);
       memset(tokDisco, 0, sizeof tokDisco);
       memset(hashDisco, 0, sizeof hashDisco);
-    } else {
+    } else if (!pareado) {
       cedo = 1;   // sem credencial alguma ainda: idem
     }
     if (!pareado && cedo) {
@@ -987,7 +1017,18 @@ static void *fioRenovar(void *u) {
         // o par de access tokens (velho -> novo) reassina a fila de Salvos.
         // A migracao vai para o disco ANTES da credencial: uma queda no meio
         // deixa prova duravel da continuidade, e o consumo confere o pareamento.
-        enfileirarMigracaoRenovacao(perfilFio, accessFio, t);
+        int provaDuravel = enfileirarMigracaoRenovacao(perfilFio, accessFio, t);
+        // Ordem dura: prova ANTES da credencial — se a prova nao aterrissou no
+        // disco, a credencial nova NAO se persiste nem ativa. Sem isso uma
+        // queda depois da gravacao da credencial deixaria o arranque com
+        // token novo e sem prova: a fila de Salvos assinada com a velha seria
+        // purgada como estranha. A renovacao perdida sai de novo no passo
+        // seguinte — e a fila continua pertencendo a conta em disco.
+        if (!provaDuravel) {
+          printf("[trakt] prova de continuidade nao gravou; renovacao descartada sem tocar em nada\n");
+          fflush(stdout);
+          pthread_mutex_unlock(&trava); free(r); fioPronto = 1; return NULL;
+        }
         // Persiste no perfil de origem mesmo se a UI ainda não consumiu a
         // resposta. Uma troca de perfil ou queda nesse intervalo é segura.
         int salvo = gravarLinha(perfilFio, t, rf, criado, expira, 1,
