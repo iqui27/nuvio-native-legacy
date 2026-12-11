@@ -131,4 +131,11 @@ void gpun_relatar(double fps, double pior, double periodo, int cena, int cheia);
 // Descarta a COR do alvo ligado agora, que vai ser sobrescrito inteiro.
 // `padrao` = 1 se o ligado e a janela (FBO 0). No-op sem ES3/extensao.
 void gpun_descartar_cor(int padrao);
+// Chave runtime de B2 (ordem dos FBOs, descarte de anexos e cache do vidro):
+// ligada por padrao; desliga se NUVIO_OPT_OFF ou /tmp/nuvio-opt-off contiver
+// "b2" ou "all".
+int  gpun_opt_b2(void);
+void gpun_opt_b2_atualizar(void);
+int  gpun_descarte_ativo(void);
+extern int gpun_n_descartes;
 #endif
