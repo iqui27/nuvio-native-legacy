@@ -427,7 +427,9 @@ int traktauth_token_de(int p, char *tok, size_t tam) {
 int traktauth_desconectado(void) { return desconectado; }
 
 void traktauth_desconectar(void) {
+  int pRevog;
   pthread_mutex_lock(&trava);
+  pRevog = perfil;
   geracao++;
   // Mesmo se o disco recusar o opt-out, este refresh não pode regravar
   // o par de tokens do perfil desconectado.
@@ -438,12 +440,18 @@ void traktauth_desconectar(void) {
   dados_gravar(arqToken(perfil).s, "!"); // Persist local opt-out from account sync.
   dados_apagar(arqFluxo(perfil).s);
   pthread_mutex_unlock(&trava);
-  trakt_esquecer();
+  // Desconexao so DESTE perfil (o cabecalho documenta): a fila de notas dos
+  // demais perfis fica intacta — o vinculo deles continua valendo. Depois
+  // descarta a sessao em uso SEM a revogacao ampla de trakt_esquecer (que
+  // e o caminho da saida da conta).
+  if (diario_provedor_revogar(0, pRevog) < 0)
+    printf("[trakt] reenvio de notas isolado: revogacao sem marca confirmada\n");
+  trakt_descartar_sessao();
 }
 
 void traktauth_esquecer(void) {
   int p;
-  if (diario_provedor_revogar(0, 0) < 0)
+  if (diario_provedor_revogar(0, -1) < 0)
     printf("[trakt] reenvio de notas isolado: revogacao sem marca confirmada\n");
   pthread_mutex_lock(&trava);
   geracao++;

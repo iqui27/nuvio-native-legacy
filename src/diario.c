@@ -1340,11 +1340,18 @@ static void revogRetentarSemTrava(int p) {
 
 // Falha de escrita isola tambem o processo vivo. Uma nova autorizacao
 // so recebe prova se puder publicar uma epoca distinta no disco.
-static unsigned revogIncerta;
+// A incerteza e POR PERFIL: a marca d'agua e o journal sao por perfil, e a
+// revogacao de um perfil nao diz nada sobre os demais. O bit de um perfil so
+// abaixa quando uma revogacao daquele perfil estabelece a marca comprovada
+// (ou comprova que nao havia o que isolar) — um novo pareamento bem-sucedido
+// passa por este caminho e destrava o destino naquele perfil.
+static unsigned revogIncerta[NPERFIS];
 
 // Desconexao ou identidade nao demonstravel: a marca d'agua duravel isola o
 // reenvio do que ja existia — sem recusar ativacao nem tocar em arquivo
 // ilegivel. Distingue purga pendente da falha em estabelecer uma marca.
+// perfil > 0 revoga so aquele perfil; perfil 0 resolve o perfil ativo;
+// perfil < 0 revoga TODOS os perfis (saida da conta).
 int diario_provedor_revogar(int destino, int perfil) {
   int p, ok = 1;
   if (destino < 0 || destino >= DIARIO_PROV_N) return -1;
@@ -1353,18 +1360,30 @@ int diario_provedor_revogar(int destino, int perfil) {
   for (p = 1; p < NPERFIS; p++) {
     unsigned long long marca, anterior;
     char nome[128], buf[32];
-    if (perfil && perfilReal(perfil) != p) continue;
+    if (perfil >= 0 && perfilReal(perfil) != p) continue;
     if (!revEdicaoAtual(p, &marca) ||
-        !revogMarcaLer(p, destino, &anterior)) { ok = -1; continue; }
+        !revogMarcaLer(p, destino, &anterior)) {
+      revogIncerta[p] |= 1u << destino;
+      ok = -1; continue;
+    }
     if (anterior > marca) marca = anterior;
-    if (!marca) continue;   // sem edicoes neste perfil: nada a isolar
+    if (!marca) {   // sem edicoes neste perfil: nada a isolar nem incerto
+      revogIncerta[p] &= ~(1u << destino);
+      continue;
+    }
     revogNomeArquivo(p, destino, nome, sizeof nome);
     snprintf(buf, sizeof buf, "%llu\n", marca);
-    if (marca > anterior && !dados_gravar(nome, buf)) { ok = -1; continue; }
+    if (marca > anterior && !dados_gravar(nome, buf)) {
+      revogIncerta[p] |= 1u << destino;
+      ok = -1; continue;
+    }
+    // A marca duravel deste perfil esta estabelecida (ou ja estava): a
+    // incerteza acabou mesmo quando a purga fica pendente — ela e limpeza,
+    // o despacho ja e governado pela comparacao com a marca.
+    revogIncerta[p] &= ~(1u << destino);
     if (revogPurgarSemTrava(p, destino, marca)) dados_apagar(nome);
     else if (ok > 0) ok = 0;
   }
-  if (ok < 0) revogIncerta |= 1u << destino;
   pthread_mutex_unlock(&trava);
   return ok;
 }
@@ -1373,7 +1392,7 @@ static void provPrepararSemTrava(int p, DiarioEntrada *e) {
   int dest;
   if (!provRegistrado || !provCb.vinculo || !provCb.aplicavel || !e->nota10) return;
   for (dest = 0; dest < DIARIO_PROV_N; dest++)
-    if (!(revogIncerta & (1u << dest)) &&
+    if (!(revogIncerta[p] & (1u << dest)) &&
         provCb.aplicavel(dest, e->tipo, e->temporada, e->episodio, e->nota10) &&
         provCb.vinculo(dest, p, e->provVinculo[dest]))
       e->provPend |= 1u << dest;
@@ -1384,7 +1403,7 @@ static void provDispararSemTrava(int p, const DiarioEntrada *e) {
   for (int dest = 0; dest < DIARIO_PROV_N; dest++) {
     unsigned long long marca;
     char atual[DIARIO_PROV_VINCULO_TAM];
-    if (!(e->provPend & ~revogIncerta & (1u << dest)) || !e->provVinculo[dest][0] ||
+    if (!(e->provPend & ~revogIncerta[p] & (1u << dest)) || !e->provVinculo[dest][0] ||
         !revogMarcaLer(p, dest, &marca) || e->revEd <= marca ||
         !provCb.vinculo(dest, p, atual) || strcmp(e->provVinculo[dest], atual) ||
         *provEnvioLocal(dest, p, e->revEd, donoArquivoHex)) continue;
@@ -2619,7 +2638,7 @@ int diario_provedor_confirmar(int destino, int perfil, unsigned dono,
   unsigned bit = 1u << destino;
   pthread_mutex_lock(&trava);
   if (!donoValido || dono != donoGeracao || !provRegistrado ||
-      !provCb.vinculo || !provCb.aplicavel || !provCb.enviar || (revogIncerta & bit) ||
+      !provCb.vinculo || !provCb.aplicavel || !provCb.enviar || (revogIncerta[p] & bit) ||
       !provCb.vinculo(destino, p, atual) || strcmp(vinculo, atual) ||
       !revogMarcaLer(p, destino, &marca)) goto fim;
   Loja *L = carregar(p);
@@ -2680,7 +2699,7 @@ int diario_provedor_envio_atual(int destino, int perfil, unsigned long long rev,
   if (destino < 0 || destino >= DIARIO_PROV_N || !rev || !hexDono || !vinculo) return 0;
   unsigned bit = 1u << destino;
   pthread_mutex_lock(&trava);
-  if (donoValido && !strcmp(hexDono, donoArquivoHex) && !(revogIncerta & bit) &&
+  if (donoValido && !strcmp(hexDono, donoArquivoHex) && !(revogIncerta[p] & bit) &&
       revogMarcaLer(p, destino, &marca) && rev > marca && !pendRuim[p]) {
     int n = pendLerArquivo(p, &v);
     Loja *L = &lojas[p];

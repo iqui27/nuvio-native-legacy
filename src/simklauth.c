@@ -238,7 +238,9 @@ int simklauth_trocar_perfil(int p) {
 }
 
 void simklauth_desconectar(void) {
-  if (diario_provedor_revogar(1, 0) < 0)
+  // Desconexao DESTE perfil: a fila dos demais perfis nao e tocada — os
+  // vinculos sao por perfil e o dos outros continua valendo.
+  if (diario_provedor_revogar(1, simklauth_perfil()) < 0)
     printf("[simkl] reenvio de notas isolado: revogacao sem marca confirmada\n");
   pthread_mutex_lock(&trava);
   geracao++;
@@ -250,7 +252,7 @@ void simklauth_desconectar(void) {
 
 void simklauth_esquecer(void) {
   int p;
-  if (diario_provedor_revogar(1, 0) < 0)
+  if (diario_provedor_revogar(1, -1) < 0)
     printf("[simkl] reenvio de notas isolado: revogacao sem marca confirmada\n");
   pthread_mutex_lock(&trava);
   geracao++;

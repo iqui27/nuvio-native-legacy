@@ -352,4 +352,32 @@ simkl_bloqueia 200 "{\"movies\":123}" "HTTP 200 categoria nao-array"
 simkl_bloqueia 200 "{\"anime\":{}}" "HTTP 200 anime objeto"
 simkl_bloqueia 200 "nullx" "HTTP 200 nullx"
 
+# 0002: desconexao em um perfil nao toca a fila do outro — os vinculos sao
+# por perfil. mpseed escreve notas nos dois perfis (POSTs travados em voo),
+# desconecta os dois provedores NO PERFIL 2 e sai; mpverify arranca no perfil 1.
+seed mp2
+printf 'tok-simkl-p2\t00000000-0000-4000-8000-000000000004\n' > "$RUN/dados/simkl-p2.txt"
+printf 'tok-trakt-p2\tclient-ficticio\t\t0\t0\t0\t00000000-0000-4000-8000-000000000003\n' > "$RUN/dados/trakt-p2.txt"
+PROVBOOT_DIR="$RUN" PROVBOOT_TRAVAR=1 "$out" mpseed 2>/dev/null
+CAP="$RUN/dados/captura.txt"
+rm -f "$CAP"
+PROVBOOT_DIR="$RUN" "$out" mpverify 2>/dev/null
+grep -q 'api.trakt.tv/sync/ratings' "$CAP" || { echo "FALHOU: fila trakt do perfil 1 purgada pela desconexao no perfil 2"; exit 1; }
+grep -q 'api.simkl.com/sync/ratings' "$CAP" || { echo "FALHOU: fila simkl do perfil 1 purgada pela desconexao no perfil 2"; exit 1; }
+grep -q '"rating":8' "$CAP" || { echo "FALHOU: nota do perfil 1 nao saiu"; exit 1; }
+if grep -q '"rating":9' "$CAP"; then echo "FALHOU: nota do perfil desconectado saiu"; exit 1; fi
+rm -rf "$RUN"
+echo "cenario 16 (desconexao no perfil 2 preserva a fila do perfil 1; o desconectado nao envia): OK"
+
+# 0004: falha na escrita da marca deixa o destino incerto; o novo pareamento
+# bem-sucedido resolve a marca e destrava o envio neste perfil
+seed inc1
+PROVBOOT_DIR="$RUN" "$out" incerta 2>/dev/null
+CAP="$RUN/dados/captura.txt"
+grep -q '"rating":8' "$CAP" || { echo "FALHOU: destino segue bloqueado apos novo pareamento bem-sucedido"; exit 1; }
+grep -q 'api.trakt.tv/sync/ratings' "$CAP" || { echo "FALHOU: trakt nao destravou apos pareamento"; exit 1; }
+grep -q 'api.simkl.com/sync/ratings' "$CAP" || { echo "FALHOU: simkl nao destravou apos pareamento"; exit 1; }
+rm -rf "$RUN"
+echo "cenario 17 (novo pareamento bem-sucedido destrava o destino incerto): OK"
+
 echo "tests/provboot: OK"

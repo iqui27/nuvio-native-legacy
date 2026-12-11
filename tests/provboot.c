@@ -75,7 +75,7 @@ int dados_gravar(const char *n, const char *c) {
 }
 int dados_apagar(const char *n) { char cam[600]; caminho(n, cam, sizeof cam); unlink(cam); return 1; }
 
-int perfis_ativo(void) { return 1; }
+int perfis_ativo(void) { const char *e = getenv("PROVBOOT_PERFIL"); return e ? atoi(e) : 1; }
 
 // transporte ficticio: registra todo POST; na fase 1 trava ate a morte
 char *rede_postar_st(const char *u, int s, const char *const *c, const char *b, int *st) {
@@ -353,6 +353,57 @@ int main(int argc, char **argv) {
     return 0;
   }
 
+  if (!strcmp(argv[1], "mpseed")) {
+    // Dois perfis com filas independentes: perfil 1 recebe nota com a conta
+    // dele; troca para o perfil 2 (arquivos proprios), recebe nota la, e
+    // desconecta os DOIS provedores no perfil 2. A fila do perfil 1 nao pode
+    // ser tocada — os vinculos sao por perfil.
+    arranqueNormal(1);
+    semearOcorrencia();
+    assert(diario_definir_nota(0, "tt6601", 0, 0, 1790400000LL, 8));
+    diario_gravar_agora();
+    usleep(300000);
+    setenv("PROVBOOT_PERFIL", "2", 1);
+    traktauth_trocar_perfil(2);
+    simklauth_trocar_perfil(2);
+    assert(trakt_ativo() && simkl_ativo());
+    semearOcorrencia();
+    assert(diario_definir_nota(0, "tt6601", 0, 0, 1790400000LL, 9));
+    diario_gravar_agora();
+    usleep(300000);
+    traktauth_desconectar();
+    simklauth_desconectar();
+    printf("MPSEED-OK\n");
+    return 0;
+  }
+  if (!strcmp(argv[1], "mpverify")) {
+    // arranque no perfil 1 depois da desconexao no perfil 2: as entregas do
+    // perfil 1 (conta dele intacta) saem normalmente.
+    arranqueNormal(1);
+    (void)diario_nuvem_pendentes(0);
+    for (int i = 0; i < 4; i++) { diario_passo(); usleep(300000); }
+    printf("MPVERIFY-OK\n");
+    return 0;
+  }
+  if (!strcmp(argv[1], "incerta")) {
+    // Falha na escrita da marca na desconexao: o destino fica incerto NESTE
+    // perfil. Um novo pareamento bem-sucedido resolve a marca e destrava —
+    // nota nova aceita depois disso tem de sair.
+    arranqueNormal(1);
+    semearOcorrencia();
+    assert(diario_definir_nota(0, "tt6601", 0, 0, 1790400000LL, 7));
+    diario_gravar_agora();
+    usleep(300000);
+    setenv("PROVBOOT_FALHAR_MARCA", "1", 1);
+    traktauth_desconectar();
+    simklauth_desconectar();
+    unsetenv("PROVBOOT_FALHAR_MARCA");
+    parear();
+    assert(diario_definir_nota(0, "tt6601", 0, 0, 1790400000LL, 8));
+    for (int i = 0; i < 25; i++) { diario_passo(); usleep(10000); }
+    printf("INCERTA-OK\n");
+    return 0;
+  }
   if (!strcmp(argv[1], "1")) {
     // arranque com conta ligada + edicao aceita; o envio trava e morre
     arranqueNormal(1);

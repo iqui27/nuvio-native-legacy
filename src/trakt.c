@@ -373,7 +373,10 @@ void trakt_descartar_sessao(void) {
 
 void trakt_esquecer(void) {
   trakt_descartar_sessao();
-  if (diario_provedor_revogar(0, 0) < 0)
+  // Saida da conta (sync.c): revogacao de TODOS os perfis. A desconexao de
+  // um perfil so (traktauth_desconectar) NAO passa por aqui — ela revoga
+  // escopada ao perfil e descarta so a sessao em uso.
+  if (diario_provedor_revogar(0, -1) < 0)
     printf("[trakt] reenvio de notas isolado: revogacao sem marca confirmada\n");
 }
 

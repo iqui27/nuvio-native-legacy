@@ -153,7 +153,7 @@ void diario_provedor_liberar(int destino, int perfil, unsigned long long rev, co
 // isolado ate a purga conseguir — o pareamento segue para as demais funcoes.
 // 1 limpo, 0 marca duravel com purga pendente, -1 sem prova de revogacao.
 // Em -1 o chamador publica a nova credencial sem habilitar envio de notas.
-int diario_provedor_revogar(int destino, int perfil);   // perfil 0 = todos
+int diario_provedor_revogar(int destino, int perfil);   // perfil 0 = ativo, positivo = aquele perfil, negativo = todos
 
 // Agregado por TITULO (o indice que fica em memoria).
 typedef struct {
