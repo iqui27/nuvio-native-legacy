@@ -17,6 +17,7 @@
 #include "recomenda.h"
 #include "trakt.h"
 #include "simkl.h"
+#include "simklauth.h"
 #include "sessao.h"
 #include "plrui.h"
 #include "tela21.h"
@@ -25,6 +26,7 @@
 #include "conquistasdados.h"
 #include "diario.h"
 #include "perfis.h"
+#include "perfilinfantil.h"
 #include "pessoas.h"
 #include "dormiu.h"
 #include "horafmt.h"
@@ -170,11 +172,18 @@ static char erro[160];
 static MesCacheSlot mesCache[PF_CACHE_SLOTS];
 static int mesCacheCursor;
 
-static int temSobre, overSobre;
+static int temSobre, overSobre, sobrePerfil;
 static unsigned sobreGen;
 static PerfilSobre sobreDados;
 static CqMapa mapaDados;
 static int temMapa;
+static char mapaPosters[CQD_DECADAS][2][NV_ARTE_URL_MAX];
+static int mapaTot, mapaPicoK, mapaPicoQ;
+static int horaMaxV[3], horaPicoDia[3], horaPicoHora[3];
+
+static int jorValido, jorPerfil, jorCacaN;
+static unsigned jorGen;
+static int jorEmAnd, jorConc, jorTot, jorV0, jorT0, jorBadges;
 
 // Previas Item 65 (porta:diario)
 static char previasPosters[3][NV_ARTE_URL_MAX];
@@ -192,7 +201,6 @@ static PerfilSono sonoPedido;
 
 // Molas & animacoes
 static float entrada;
-static float compFocoMola, tentarFocoMola;
 static float doorFocoMola[4];
 static float tCena;
 static char chaveFocoBuf[96];
@@ -239,8 +247,8 @@ static float escreverTok(TxtEstilo e, const char *s, uint32_t tok,
                          float x, float y, float maxW, float alpha) {
   int r, g, b, ta;
   tokRgbInt(tok, &r, &g, &b, &ta);
-  TxtLinha l = maxW > 0.0f ? txt_linha_corta(e, s ? s : "", r, g, b, 255, maxW)
-                           : txt_linha(e, s ? s : "", r, g, b, 255);
+  TxtLinha l = maxW > 0.0f ? txt_linha_corta_bruta(e, s ? s : "", r, g, b, 255, maxW)
+                           : txt_linha_bruta(e, s ? s : "", r, g, b, 255);
   float aFinal = ((float)ta / 255.0f) * alpha;
   if (l.tex && aFinal > 0.002f) txt_desenhar_alpha(l, floorf(x + 0.5f), floorf(y + 0.5f), aFinal);
   return (float)l.w;
@@ -337,12 +345,17 @@ static uint32_t corDoPerfil(int perfilIdx) {
 
 // --- Cache por mes e logica T9 ---------------------------------------------
 static unsigned curAuthSig(int perfil) {
+  unsigned long long tk = trakt_credencial_geracao();
+  unsigned long long sk = simklauth_credencial_copiar(NULL, 0);
   unsigned s = (unsigned)(sessao_logada() ? 1u : 0u);
   s |= (unsigned)(trakt_ativo() ? 2u : 0u);
   s |= (unsigned)(simkl_ativo() ? 4u : 0u);
+  s |= (unsigned)(perfil_infantil_ativo() ? 8u : 0u);
   s ^= (diario_dono_geracao() << 4);
   s ^= (diario_geracao(0) << 12);
   s ^= (diario_geracao(perfil) << 20);
+  s ^= (unsigned)(tk ^ (tk >> 32)) * 2654435761u;
+  s ^= (unsigned)(sk ^ (sk >> 32)) * 2246822519u;
   return s;
 }
 
@@ -409,7 +422,7 @@ static int loadingMenos200ms(Uint32 agora) {
   return estado == PERFIL_ESTADO_CARREGANDO && !temDados && !skeletonAtivo(agora);
 }
 
-static void carregarMesSelecionado(int ano, int mes) {
+static void carregarMesSelecionado(int ano, int mes, int pedirRemoto) {
   long long ag = atualEpoch();
   int p = perfis_ativo();
   MesCacheSlot *sl;
@@ -466,19 +479,82 @@ static void carregarMesSelecionado(int ano, int mes) {
       } else {
         estado = PERFIL_ESTADO_SEM_ATIVIDADE;
       }
+      if (pedirRemoto && temServicoRemoto()) {
+        pedirAtualizar = 1;
+      }
     }
   }
   if (item >= dados.nDestaques) item = 0;
 }
 
+static void resolverMapaPosters(void) {
+  int pf = perfis_ativo();
+  int k, e;
+  memset(mapaPosters, 0, sizeof mapaPosters);
+  mapaTot = 0;
+  mapaPicoK = 0;
+  mapaPicoQ = -1;
+  if (!mapaDados.ok) return;
+  for (k = 0; k < CQD_DECADAS; k++) {
+    int q = mapaDados.decadaQtd[k];
+    mapaTot += q;
+    if (q > mapaPicoQ) { mapaPicoQ = q; mapaPicoK = k; }
+    for (e = 0; e < 2; e++) {
+      const char *ex = mapaDados.decadaEx[k][e];
+      char tb[160] = "", pb[NV_ARTE_URL_MAX] = "";
+      if (!ex[0]) continue;
+      if (diario_nome(ex, tb, sizeof tb, NULL, pb, sizeof pb) && pb[0]) {
+        snprintf(mapaPosters[k][e], sizeof mapaPosters[k][e], "%s", pb);
+        continue;
+      }
+      for (int pass = 0; pass < 2 && !mapaPosters[k][e][0]; pass++) {
+        int curPf = pass == 0 ? pf : 0;
+        if (pass == 1 && pf == 0) break;
+        int nTit = diario_n_titulos(curPf);
+        for (int ti = 0; ti < nTit; ti++) {
+          DiarioTitulo dt;
+          tb[0] = 0; pb[0] = 0;
+          if (!diario_titulo_i(curPf, ti, &dt)) continue;
+          if (diario_nome(dt.id, tb, sizeof tb, NULL, pb, sizeof pb) &&
+              tb[0] && strcmp(tb, ex) == 0 && pb[0]) {
+            snprintf(mapaPosters[k][e], sizeof mapaPosters[k][e], "%s", pb);
+            break;
+          }
+        }
+      }
+    }
+  }
+}
+
+static void calcularPicosHora(void) {
+  for (int m = 0; m < 3; m++) {
+    const int (*mat)[24] = m == 1 ? sobreDados.relogioFilmes
+                         : m == 2 ? sobreDados.relogioSeries
+                                  : sobreDados.relogio;
+    int maxV = 0, pDia = -1, pHora = -1;
+    for (int d = 0; d < 7; d++) {
+      for (int h = 0; h < 24; h++) {
+        if (mat[d][h] > maxV) { maxV = mat[d][h]; pDia = d; pHora = h; }
+      }
+    }
+    horaMaxV[m] = maxV;
+    horaPicoDia[m] = pDia;
+    horaPicoHora[m] = pHora;
+  }
+}
+
 static void assegurarSobre(void) {
-  unsigned g = diario_geracao(0) ^ (diario_dono_geracao() << 16);
-  if (!overSobre || g != sobreGen) {
+  int p = perfis_ativo();
+  unsigned g = diario_geracao(0) ^ (diario_dono_geracao() << 16) ^ ((unsigned)p << 24);
+  if (!overSobre || g != sobreGen || p != sobrePerfil) {
     temSobre = diario_perfil_sobre(0, &sobreDados, atualEpoch());
     cqd_mapa(&mapaDados);
     temMapa = mapaDados.ok;
     sobreGen = g;
+    sobrePerfil = p;
     overSobre = 1;
+    resolverMapaPosters();
+    calcularPicosHora();
     if (sobreDados.nCores <= 0) corIdx = 0;
     else if (corIdx >= sobreDados.nCores) corIdx = sobreDados.nCores - 1;
     {
@@ -529,11 +605,15 @@ static int travasPerfilCount(void) {
   return total;
 }
 
-static void resumoJornadas(int *emAndamento, int *concluidas, int *totalAtivas,
-                           int *vistosHero, int *totalHero, int *ganhosBadges) {
+static void assegurarResumoJornadas(int atualizarLocal) {
+  int p = perfis_ativo();
+  unsigned dg = diario_geracao(0) ^ (diario_dono_geracao() << 16);
+  int cN = caca_n();
+  if (!atualizarLocal && jorValido && jorPerfil == p && jorGen == dg && jorCacaN == cN) {
+    return;
+  }
   CqEstado st;
   int i, act = 0, done = 0, v0 = 0, t0 = 0, g = 0;
-  int cN = caca_n();
   for (i = 0; i < cN; i++) {
     CacaInfo ci;
     if (!caca_info(i, &ci)) continue;
@@ -544,17 +624,32 @@ static void resumoJornadas(int *emAndamento, int *concluidas, int *totalAtivas,
       t0 = ci.total;
     }
   }
-  cqd_atualizar_local();
+  if (atualizarLocal) cqd_atualizar_local();
   cqd_carregar(&st);
   for (i = 0; i < st.n; i++) {
     if (st.e[i].nivel >= 1) g++;
   }
-  if (emAndamento) *emAndamento = act - done > 0 ? act - done : (act > 0 ? act : 0);
-  if (concluidas) *concluidas = done;
-  if (totalAtivas) *totalAtivas = act;
-  if (vistosHero) *vistosHero = v0;
-  if (totalHero) *totalHero = t0;
-  if (ganhosBadges) *ganhosBadges = g;
+  jorEmAnd = act - done > 0 ? act - done : (act > 0 ? act : 0);
+  jorConc = done;
+  jorTot = act;
+  jorV0 = v0;
+  jorT0 = t0;
+  jorBadges = g;
+  jorPerfil = p;
+  jorGen = dg;
+  jorCacaN = cN;
+  jorValido = 1;
+}
+
+static void resumoJornadas(int *emAndamento, int *concluidas, int *totalAtivas,
+                           int *vistosHero, int *totalHero, int *ganhosBadges) {
+  assegurarResumoJornadas(0);
+  if (emAndamento) *emAndamento = jorEmAnd;
+  if (concluidas) *concluidas = jorConc;
+  if (totalAtivas) *totalAtivas = jorTot;
+  if (vistosHero) *vistosHero = jorV0;
+  if (totalHero) *totalHero = jorT0;
+  if (ganhosBadges) *ganhosBadges = jorBadges;
 }
 
 static void formatarMetricDuracao(int minutos, char *dst, size_t tam) {
@@ -591,7 +686,7 @@ static void doorSuperficieFoco(GfxRect r, float f, float alpha) {
 }
 
 static void pillBotao(GfxRect r, const char *rotulo, const char *icone,
-                      int foco, float focoMola, float alpha) {
+                      int foco, float alpha) {
   float x = r.x;
   float a = alpha;
   if (foco) {
@@ -614,11 +709,10 @@ static void pillBotao(GfxRect r, const char *rotulo, const char *icone,
     escreverTok(papelBody(), rotulo, cInk, cx, r.y + (r.h - 24.0f) * 0.5f,
                 r.w - (cx - r.x) - 16.0f, a);
   }
-  (void)focoMola;
 }
 
 static float pillBotaoLargura(const char *rotulo, const char *icone) {
-  float w = 44.0f + (float)txt_largura(papelBody(), i18n(rotulo));
+  float w = 44.0f + (float)txt_largura_familia(papelBody(), rotulo, txt_fonte_interface());
   if (icone && icone[0]) w += 28.0f;
   return w < 120.0f ? 120.0f : w;
 }
@@ -661,7 +755,7 @@ static void desenharAvatarDisco(GfxRect av, int perfilIdx, const char *url,
     while (nome[k] && ((unsigned char)nome[k] & 0xC0u) == 0x80u && k < 4) k++;
     snprintf(ini, sizeof ini, "%.*s", (int)k, nome);
     TxtEstilo st = av.w >= 72.0f ? papelTitle() : papelCapB();
-    int iw = txt_largura(st, ini);
+    int iw = txt_largura_familia(st, ini, txt_fonte_interface());
     escreverTokBruta(st, ini, NV_C_GLASS_FG,
                      av.x + (av.w - (float)iw) * 0.5f,
                      av.y + (av.h - (av.w >= 72.0f ? 32.0f : 20.0f)) * 0.5f,
@@ -766,7 +860,7 @@ static void cliqueMes(int dir, int b) {
   if (nm < 1) { nm = 12; na--; }
   if (nm > 12) { nm = 1; na++; }
   if (dir > 0 && mesNoLimite(mesSelAno, mesSelMes)) return;
-  carregarMesSelecionado(na, nm);
+  carregarMesSelecionado(na, nm, 1);
 }
 
 static void focoMesAlvo(int a, int b) {
@@ -776,7 +870,7 @@ static void focoMesAlvo(int a, int b) {
 }
 
 static void desenharLinhaControles(float a, float segY) {
-  const char *tabs[2] = { i18n("Visão geral"), i18n("Sobre você") };
+  const char *tabs[2] = { "Visão geral", "Sobre você" };
   float segSel = (float)segIdx;
   int emSeg = (pagAtual == 0 && focoZ1 == Z1_SEG) ||
               (pagAtual == 1 && !mapaAberto && focoZ2 == Z2_SEG) ||
@@ -790,7 +884,7 @@ static void desenharLinhaControles(float a, float segY) {
     const char *per = dados.periodo[0] ? dados.periodo : "...";
     float mx = PF_MES_X;
     float my = PF_CTRL_Y;
-    int lw = txt_largura(papelBodyL(), per);
+    int lw = txt_largura_familia(papelBodyL(), per, txt_fonte_interface());
     float totW = PF_MES_BTN + 8.0f + (float)lw + 8.0f + PF_MES_BTN;
     float hr, hg, hb, ha;
     tokRgba(NV_C_GLASS_FG, &hr, &hg, &hb, &ha);
@@ -819,7 +913,7 @@ static void desenharLinhaControles(float a, float segY) {
     int i;
     plrui_seg_ex(tabs, NULL, 2, pagAtual, segSel, ed, sx, segY, a, 1);
     for (i = 0; i < 2; i++) {
-      float cw = (float)txt_largura(TXT_ILHA_SEG, tabs[i]) + 34.0f;
+      float cw = (float)txt_largura_familia(TXT_ILHA_SEG, i18n(tabs[i]), txt_fonte_interface()) + 34.0f;
       ponteiro_alvo(x0, segY, cw, PF_SEG_H, NULL, focoSegClick, i, 0);
       x0 += cw + 4.0f;
     }
@@ -863,9 +957,11 @@ static void ativarPorta(int idx) {
   } else if (idx == 1) {
     pedirCaca = 1;
   } else if (idx == 2) {
+    if (perfil_infantil_ativo()) return;
     emTravas = 1;
     travaui_perfil_entrar();
   } else if (idx == 3) {
+    if (perfil_infantil_ativo()) return;
     if (!sessao_logada()) {
       pedirLogin = 1;
     } else {
@@ -901,7 +997,7 @@ static void desenharAmigos(float a) {
     GfxRect br = { bx, y + 6.0f, bw, 56.0f };
     escreverTok(papelBodyL(), i18n("Nenhum amigo ainda"), NV_C_GLASS_FG, x - 32.0f, y + 4.0f, 300.0f, a);
     escreverTok(papelCap(), i18n("Indicações aparecem aqui"), NV_C_GLASS_FG_45, x - 32.0f, y + 34.0f, 300.0f, a);
-    pillBotao(br, rot, "aj_user-plus", focoZ1 == Z1_COMP, compFocoMola, a);
+    pillBotao(br, rot, "aj_user-plus", focoZ1 == Z1_COMP, a);
     ponteiro_alvo(br.x, br.y, br.w, br.h, NULL, clickAmigoBotao, 1, 0);
     return;
   }
@@ -935,7 +1031,7 @@ static void desenharAmigos(float a) {
     }
     escreverTokBruta(papelCap(), l2, NV_C_GLASS_FG_45, cx, y + 34.0f, bx - cx - 16.0f, a);
 
-    pillBotao(br, rot, NULL, focoZ1 == Z1_COMP, compFocoMola, a);
+    pillBotao(br, rot, NULL, focoZ1 == Z1_COMP, a);
     ponteiro_alvo(br.x, br.y, br.w, br.h, NULL, clickAmigoBotao, 0, 0);
   }
 }
@@ -986,10 +1082,12 @@ static void desenharMetricas(Uint32 agora, float a) {
     kx += gap + 20.0f;
 
     // Item 61: 4o Title "recomendações" só quando recomenda_ativo() e verdadeiro
-    if (recomenda_ativo() && kx <= 800.0f) {
-      snprintf(nr, sizeof nr, "%d", recomenda_n());
+    if (recomenda_ativo()) {
+      int rn = recomenda_n();
+      snprintf(nr, sizeof nr, "%d", rn);
       escreverTokBruta(papelTitle(), nr, NV_C_GLASS_FG, kx, ySmall, 120.0f, a);
-      escreverTok(papelCap(), i18n("recomendações"), NV_C_GLASS_FG_45, kx, yLbl, 165.0f, a);
+      escreverTok(papelCap(), i18n(rn == 1 ? "recomendação" : "recomendações"),
+                  NV_C_GLASS_FG_45, kx, yLbl, 180.0f, a);
     }
   }
 }
@@ -1007,12 +1105,12 @@ static void desenharEstadoCentro(float a) {
     ico = "aj_circle-alert";
     corIco = NV_C_STATUS_RED;
     tit = i18n("Não foi possível carregar seu Perfil");
-    sub = erro[0] ? erro : i18n("Sem conexão com o servidor. Seus números voltam quando a rede responder.");
+    sub = erro[0] ? i18n(erro) : i18n("Sem conexão com o servidor. Seus números voltam quando a rede responder.");
     btn = i18n("Tentar novamente");
   } else if (estado == PERFIL_ESTADO_INDISPONIVEL) {
     ico = "aj_wifi-off";
     tit = i18n("Perfil indisponível");
-    sub = erro[0] ? erro : i18n("Não foi possível confirmar este resumo agora.");
+    sub = erro[0] ? i18n(erro) : i18n("Não foi possível confirmar este resumo agora.");
     btn = i18n("Tentar novamente");
   } else if (estado == PERFIL_ESTADO_PRIVADO) {
     ico = "aj_eye-off";
@@ -1050,7 +1148,7 @@ static void desenharEstadoCentro(float a) {
   if (btn) {
     float bw = pillBotaoLargura(btn, "aj_rotate-ccw");
     GfxRect br = { x, y + 150.0f, bw, 56.0f };
-    pillBotao(br, btn, "aj_rotate-ccw", focoZ1 == Z1_TENTAR, tentarFocoMola, a);
+    pillBotao(br, btn, "aj_rotate-ccw", focoZ1 == Z1_TENTAR, a);
     ponteiro_alvo(br.x, br.y, br.w, br.h, NULL, clickTentar, 0, 0);
   }
 }
@@ -1143,9 +1241,14 @@ static void iniciaisTrava(const Trava *tv, char *a0, char *a1) {
   *a0 = (char)65; *a1 = (char)66;
   for (i = 0; i < tv->n && k < 2; i++) {
     if (tv->m[i].estado == TRAVA_SAIU) continue;
-    char ch = (tv->m[i].nome[0] >= 97 && tv->m[i].nome[0] <= 122)
-              ? (char)(tv->m[i].nome[0] - 32)
-              : (tv->m[i].nome[0] ? tv->m[i].nome[0] : (char)(65 + k));
+    const char *nm = tv->m[i].nome;
+    if (!nm[0] && tv->m[i].perfil > 0) {
+      const TravaPerfil *tp = trava_perfil_indice(tv->m[i].perfil);
+      if (tp && tp->nome[0]) nm = tp->nome;
+    }
+    char ch = (nm[0] >= 97 && nm[0] <= 122)
+              ? (char)(nm[0] - 32)
+              : (nm[0] ? nm[0] : (char)(65 + k));
     if (k == 0) *a0 = ch;
     else *a1 = ch;
     k++;
@@ -1168,7 +1271,7 @@ static void desenharPortas(Uint32 agora, float a) {
     float fm = doorFocoMola[idx];
     const char *ico = "aj_book-open";
     const char *titulo = "";
-    char sub[128] = "";
+    char sub[256] = "";
 
     doorSuperficieFoco(dr, em ? (fm > 0.05f ? fm : 1.0f) : fm, a);
 
@@ -1185,7 +1288,7 @@ static void desenharPortas(Uint32 agora, float a) {
         snprintf(sub, sizeof sub, "%s", i18n("Vazio por enquanto"));
       }
       // Top-right: ate 3 mini cartazes (Item 65)
-      if (!semDadosMsg && !semLogin && nPreviasPosters > 0) {
+      if (!semDadosMsg && nPreviasPosters > 0) {
         int np = nPreviasPosters < 3 ? nPreviasPosters : 3;
         float pw = 44.0f, ph = 66.0f, pgap = 6.0f;
         float sx = dr.x + dr.w - 28.0f - ((float)np * pw + (float)(np - 1) * pgap);
@@ -1208,10 +1311,15 @@ static void desenharPortas(Uint32 agora, float a) {
       titulo = i18n("Jornadas & Conquistas");
       resumoJornadas(&emAnd, &conc, &tot, &vh, &th, &gBd);
       if (semDadosMsg) {
-        snprintf(sub, sizeof sub, "...");
+        snprintf(sub, sizeof sub, "·  ·  ·");
       } else if (tot > 0 || gBd > 0) {
-        snprintf(sub, sizeof sub, i18n("%d jornada em andamento · %d emblemas"),
-                 emAnd > 0 ? emAnd : tot, gBd);
+        int jAt = emAnd > 0 ? emAnd : tot;
+        char jPart[64], bPart[64];
+        if (jAt == 1) snprintf(jPart, sizeof jPart, "%s", i18n("1 jornada em andamento"));
+        else snprintf(jPart, sizeof jPart, i18n("%d jornadas em andamento"), jAt);
+        if (gBd == 1) snprintf(bPart, sizeof bPart, "%s", i18n("1 emblema"));
+        else snprintf(bPart, sizeof bPart, i18n("%d emblemas"), gBd);
+        snprintf(sub, sizeof sub, "%s · %s", jPart, bPart);
       } else {
         snprintf(sub, sizeof sub, "%s", i18n("6 famílias para começar"));
       }
@@ -1274,14 +1382,18 @@ static void desenharPortas(Uint32 agora, float a) {
       } else if (bloq) {
         snprintf(sub, sizeof sub, "%s", i18n("Indisponível agora"));
       } else if (nOn > 0 || nPar > 0) {
-        snprintf(sub, sizeof sub, i18n("%d online agora · %d pareados"), nOn, nPar);
+        char onPart[48], parPart[48];
+        snprintf(onPart, sizeof onPart, i18n("%d online agora"), nOn);
+        if (nPar == 1) snprintf(parPart, sizeof parPart, "%s", i18n("1 pareado"));
+        else snprintf(parPart, sizeof parPart, i18n("%d pareados"), nPar);
+        snprintf(sub, sizeof sub, "%s · %s", onPart, parPart);
       } else {
         snprintf(sub, sizeof sub, "%s", i18n("Nenhum pareado"));
       }
       // Top-right: badge "Entrar" bloqueado (H-02) ou mini celulares (Item 65)
       if (!semDadosMsg && semLogin && estado != PERFIL_ESTADO_DESCONECTADO) {
         const char *bRot = i18n("Entrar");
-        float bw = (float)txt_largura(papelCapB(), bRot) + 34.0f;
+        float bw = (float)txt_largura_familia(papelCapB(), bRot, txt_fonte_interface()) + 34.0f;
         GfxRect br = { dr.x + dr.w - 28.0f - bw, dr.y + 22.0f, bw, 42.0f };
         corTok(br, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
         escreverTokBruta(papelCapB(), bRot, NV_C_GLASS_FG, br.x + 17.0f, br.y + 11.0f, bw - 20.0f, a);
@@ -1331,7 +1443,7 @@ static void desenharSobreHorarios(float a) {
   static const char *DIAS_C[7] = {
     "domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"
   };
-  const char *modos[3] = { i18n("Tudo"), i18n("Filmes"), i18n("Séries") };
+  const char *modos[3] = { "Tudo", "Filmes", "Séries" };
   const int (*mat)[24] = horaModo == 1 ? sobreDados.relogioFilmes
                        : horaModo == 2 ? sobreDados.relogioSeries
                                        : sobreDados.relogio;
@@ -1342,7 +1454,9 @@ static void desenharSobreHorarios(float a) {
   float gapX = 4.0f, gapY = 4.0f;
   float cw = (gridW - gapX * 23.0f) / 24.0f;
   float ch = (gridH - gapY * 6.0f) / 7.0f;
-  int d, h, maxV = 0, pDia = -1, pHora = -1;
+  int mIdx = (horaModo >= 0 && horaModo < 3) ? horaModo : 0;
+  int maxV = horaMaxV[mIdx], pDia = horaPicoDia[mIdx], pHora = horaPicoHora[mIdx];
+  int d, h;
   float ar, ag, ab;
   acento(&ar, &ag, &ab);
 
@@ -1360,18 +1474,17 @@ static void desenharSobreHorarios(float a) {
   }
 
   for (d = 0; d < 7; d++) {
-    for (h = 0; h < 24; h++) {
-      if (mat[d][h] > maxV) { maxV = mat[d][h]; pDia = d; pHora = h; }
-    }
-  }
-  for (d = 0; d < 7; d++) {
     float ry = gridY + (float)d * (ch + gapY);
     escreverTok(papelCap(), i18n(DIAS[d]), NV_C_GLASS_FG_45, x, ry + (ch - 18.0f) * 0.5f, 40.0f, a);
-    for (h = 0; h < 24; h++) {
-      GfxRect cell = { gridX + (float)h * (cw + gapX), ry, cw, ch };
-      int v = mat[d][h];
-      if (v <= 0 || maxV <= 0) corTok(cell, 0.22f, NV_C_GLASS_CHIP, a);
-      else gfx_cor(cell, 0.22f, ar, ag, ab, (0.28f + 0.70f * ((float)v / (float)maxV)) * a);
+    corTok((GfxRect){ gridX, ry, gridW, ch }, 0.22f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * 0.65f);
+    if (maxV > 0) {
+      for (h = 0; h < 24; h++) {
+        int v = mat[d][h];
+        if (v > 0) {
+          GfxRect cell = { gridX + (float)h * (cw + gapX), ry, cw, ch };
+          gfx_cor(cell, 0.22f, ar, ag, ab, (0.28f + 0.70f * ((float)v / (float)maxV)) * a);
+        }
+      }
     }
   }
 
@@ -1382,8 +1495,10 @@ static void desenharSobreHorarios(float a) {
     tmPico.tm_wday = pDia;
     tmPico.tm_hour = pHora;
     hora_tela(hStr, sizeof hStr, &tmPico);
-    snprintf(msg, sizeof msg, i18n("Seu pico é %s por volta de %s (%d sessões)"),
-             i18n(DIAS_C[pDia]), hStr, maxV);
+    if (maxV == 1) snprintf(msg, sizeof msg, i18n("Seu pico é %s por volta de %s (1 sessão)"),
+                            i18n(DIAS_C[pDia]), hStr);
+    else snprintf(msg, sizeof msg, i18n("Seu pico é %s por volta de %s (%d sessões)"),
+                  i18n(DIAS_C[pDia]), hStr, maxV);
     escreverTokBruta(papelCap(), msg, NV_C_GLASS_FG_66, x, r.y + r.h - 38.0f, w, a);
   } else {
     escreverTok(papelCap(), i18n("Sem horários confirmados neste recorte ainda."),
@@ -1391,8 +1506,22 @@ static void desenharSobreHorarios(float a) {
   }
 }
 
+static void inicialMesIdioma(int m0, char *dst, size_t cap) {
+  int idi = ajustes_idioma();
+  const char *mc = idioma_mes_curto(idi, m0);
+  if (!mc || !mc[0]) { snprintf(dst, cap, "?"); return; }
+  if (idi == IDIOMA_JA || idi == IDIOMA_ZHCN || idi == IDIOMA_ZHTW || idi == IDIOMA_VI) {
+    snprintf(dst, cap, "%d", m0 + 1);
+    return;
+  }
+  char um[8] = "";
+  size_t nB = 1;
+  while (mc[nB] && ((unsigned char)mc[nB] & 0xC0u) == 0x80u && nB < 4) nB++;
+  snprintf(um, sizeof um, "%.*s", (int)nB, mc);
+  idioma_maiusc_em(idi, dst, cap, um);
+}
+
 static void desenharSobreDireita(float a) {
-  static const char *MES_INI[12] = { "J","F","M","A","M","J","J","A","S","O","N","D" };
   float x = SB_DIR_X, w = SB_DIR_W;
   int i, n = sobreDados.nCores;
   float ar, ag, ab;
@@ -1414,7 +1543,11 @@ static void desenharSobreDireita(float a) {
       } else {
         corTok(sq, 8.0f / sh, NV_C_GLASS_CHIP, a);
       }
-      escreverTokBruta(papelMin(), MES_INI[i], NV_C_GLASS_FG_45, sq.x + 17.0f, sy + sh + 8.0f, 20.0f, a);
+      char iniM[16];
+      inicialMesIdioma(i, iniM, sizeof iniM);
+      int iwM = txt_largura_familia(papelMin(), iniM, txt_fonte_interface());
+      escreverTokBruta(papelMin(), iniM, NV_C_GLASS_FG_45,
+                       sq.x + (sw - (float)iwM) * 0.5f, sy + sh + 8.0f, sw, a);
     }
   }
 
@@ -1474,7 +1607,7 @@ static void desenharSobreDireita(float a) {
           GLuint tex = art[0] ? tex_obter_larg(art, 120.0f) : 0;
           if (tex) {
             gfx_tex_aspect_atual = tex_aspecto(art);
-            gfx_rect(th, tex, GFX_CARD, 0, 0, 0, 10.0f / th.h, 1.0f, 1.0f, 1.0f, a);
+            gfx_rect(th, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 10.0f / th.h, 0.0f, 0.0f, 0.0f, a);
             gfx_tex_aspect_atual = 0;
           } else {
             painelSuperficie(th, 10.0f, a);
@@ -1527,7 +1660,7 @@ static void desenharSobreDireita(float a) {
 }
 
 static void desenharMapaTelaCheia(float a) {
-  int k, tot = 0, picoK = 0, picoQ = -1;
+  int k;
   float ar, ag, ab;
   acento(&ar, &ag, &ab);
   assegurarSobre();
@@ -1535,11 +1668,7 @@ static void desenharMapaTelaCheia(float a) {
   escreverTok(papelDisplay(), i18n("Mapa de Descobertas"), NV_C_GLASS_FG, PF_PAGE_X, MP_TIT_Y, 900.0f, a);
   desenharLinhaControles(a, MP_SEG_Y);
 
-  for (k = 0; k < CQD_DECADAS; k++) {
-    int q = mapaDados.decadaQtd[k];
-    tot += q;
-    if (q > picoQ) { picoQ = q; picoK = k; }
-  }
+  int tot = mapaTot, picoK = mapaPicoK, picoQ = mapaPicoQ;
   int maxQ = picoQ > 0 ? picoQ : 1;
 
   // 11 cards de decada (xy=96,184, wh=142x142, r=20)
@@ -1549,8 +1678,11 @@ static void desenharMapaTelaCheia(float a) {
     int em = (!emMapaSeg && mapaDecIdx == k);
     char anoS[16], qtdS[32];
     int q = mapaDados.decadaQtd[k];
-    if (em) doorSuperficieFoco(cr, 1.0f, a);
-    else if (q > 0) painelSuperficie(cr, 20.0f, a * 0.45f);
+    if (em) {
+      doorSuperficieFoco(cr, 1.0f, a);
+    } else if (q > 0) {
+      corTok(cr, 20.0f / cr.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_INFO, a * 0.45f);
+    }
 
     snprintf(anoS, sizeof anoS, "%d", CQD_DECADA_INI + k * 10);
     if (q == 1) snprintf(qtdS, sizeof qtdS, "%s", i18n("1 título"));
@@ -1579,39 +1711,19 @@ static void desenharMapaTelaCheia(float a) {
     for (int e = 0; e < 6; e++) {
       GfxRect pr = { PF_PAGE_X + (float)e * (168.0f + 18.0f), MP_EX_Y + 54.0f, 168.0f, 252.0f };
       if (e < 2 && mapaDados.decadaEx[mapaDecIdx][e][0]) {
-        char tb[160], pb[NV_ARTE_URL_MAX] = "";
-        if (!diario_nome(mapaDados.decadaEx[mapaDecIdx][e], tb, sizeof tb, NULL, pb, sizeof pb) || !pb[0]) {
-          int pf = perfis_ativo();
-          if (pf < 0) pf = 0;
-          for (int pass = 0; pass < 2 && !pb[0]; pass++) {
-            int curPf = pass == 0 ? pf : 0;
-            int nTit;
-            if (pass == 1 && pf == 0) break;
-            nTit = diario_n_titulos(curPf);
-            for (int ti = 0; ti < nTit; ti++) {
-              DiarioTitulo dt;
-              tb[0] = 0;
-              if (!diario_titulo_i(curPf, ti, &dt)) continue;
-              if (diario_nome(dt.id, tb, sizeof tb, NULL, pb, sizeof pb) &&
-                  tb[0] && strcmp(tb, mapaDados.decadaEx[mapaDecIdx][e]) == 0 && pb[0]) {
-                break;
-              }
-              pb[0] = 0;
-            }
-          }
-        }
+        const char *pb = mapaPosters[mapaDecIdx][e];
         GLuint tex = pb[0] ? tex_obter_larg(pb, pr.w) : 0;
         if (tex) {
           gfx_tex_aspect_atual = tex_aspecto(pb);
           gfx_rect(pr, tex, GFX_VITRINE, 0.0f, 0.5f, 0.0f, 14.0f / pr.h, 0.0f, 0.0f, 0.0f, a);
           gfx_tex_aspect_atual = 0;
         } else {
-          painelSuperficie(pr, 14.0f, a);
+          corTok(pr, 14.0f / pr.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_INFO, a);
           escreverTokBruta(papelCap(), mapaDados.decadaEx[mapaDecIdx][e], NV_C_GLASS_FG_66,
                            pr.x + 12.0f, pr.y + 108.0f, pr.w - 24.0f, a);
         }
       } else {
-        painelSuperficie(pr, 14.0f, a * 0.45f);
+        corTok(pr, 14.0f / pr.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_INFO, a * 0.45f);
       }
     }
   }
@@ -1662,12 +1774,12 @@ static void eventoVisaoGeral(SDL_Keycode k, int ok, int voltar) {
     if (k == SDLK_LEFT) {
       int na = mesSelAno, nm = mesSelMes - 1;
       if (nm < 1) { nm = 12; na--; }
-      if (na >= 1970) carregarMesSelecionado(na, nm);
+      if (na >= 1970) carregarMesSelecionado(na, nm, 1);
     } else if (k == SDLK_RIGHT) {
       if (!mesNoLimite(mesSelAno, mesSelMes)) {
         int na = mesSelAno, nm = mesSelMes + 1;
         if (nm > 12) { nm = 1; na++; }
-        carregarMesSelecionado(na, nm);
+        carregarMesSelecionado(na, nm, 1);
       } else {
         focoZ1 = Z1_SEG;
         segIdx = 0;
@@ -1686,7 +1798,7 @@ static void eventoVisaoGeral(SDL_Keycode k, int ok, int voltar) {
   if (focoZ1 == Z1_SEG) {
     if (k == SDLK_LEFT) {
       if (segIdx == 1) segIdx = 0;
-      else sair = 1; // Borda esquerda pede barra lateral sem fechar
+      else focoZ1 = Z1_MES;
     } else if (k == SDLK_RIGHT) {
       if (segIdx == 0) segIdx = 1;
     } else if (k == SDLK_DOWN) {
@@ -1816,7 +1928,7 @@ static void eventoSobreVoce(SDL_Keycode k, int ok, int voltar) {
   if (focoZ2 == Z2_SEG) {
     if (k == SDLK_LEFT) {
       if (segIdx == 1) segIdx = 0;
-      else sair = 1;
+      else focoZ2 = Z2_MES;
     } else if (k == SDLK_RIGHT) {
       if (segIdx == 0) segIdx = 1;
     } else if (k == SDLK_DOWN) {
@@ -1828,9 +1940,24 @@ static void eventoSobreVoce(SDL_Keycode k, int ok, int voltar) {
     return;
   }
   if (focoZ2 == Z2_MES) {
-    if (k == SDLK_RIGHT) focoZ2 = Z2_SEG;
-    else if (k == SDLK_DOWN) focoZ2 = Z2_HORA;
-    else if (k == SDLK_LEFT) sair = 1;
+    if (k == SDLK_LEFT) {
+      int na = mesSelAno, nm = mesSelMes - 1;
+      if (nm < 1) { nm = 12; na--; }
+      if (na >= 1970) carregarMesSelecionado(na, nm, 1);
+    } else if (k == SDLK_RIGHT) {
+      if (!mesNoLimite(mesSelAno, mesSelMes)) {
+        int na = mesSelAno, nm = mesSelMes + 1;
+        if (nm > 12) { nm = 1; na++; }
+        carregarMesSelecionado(na, nm, 1);
+      } else {
+        focoZ2 = Z2_SEG;
+        segIdx = 0;
+      }
+    } else if (k == SDLK_DOWN) {
+      focoZ2 = Z2_HORA;
+    } else if (ok) {
+      // Contrato Ss2Zr: OK em perfil:mes é NO-OP
+    }
     return;
   }
   if (focoZ2 == Z2_HORA) {
@@ -1895,7 +2022,7 @@ int perfil_iniciar(void) {
   pedirAtualizar = pedirSono = pedirLogin = 0;
   dId[0] = erro[0] = 0;
   estado = PERFIL_ESTADO_PRONTO;
-  overSobre = temSobre = temMapa = 0;
+  overSobre = temSobre = temMapa = jorValido = 0;
   sobreGen = previasGen = 0;
   cacheLimpar();
   tempoAtualYM(&maxAno, &maxMes);
@@ -1930,20 +2057,21 @@ void perfil_abrir(void) {
     mesSelAno = maxAno;
     mesSelMes = maxMes;
   }
-  carregarMesSelecionado(mesSelAno, mesSelMes);
+  carregarMesSelecionado(mesSelAno, mesSelMes, 0);
+  assegurarResumoJornadas(1);
   focoZ1 = errosBloqueantesEstado(estado) ? Z1_TENTAR : Z1_PORTA_DIARIO;
 }
 
 void perfil_fechar(void) {
   aberto = 0;
   sair = 1;
-  emTravas = companionAberto = 0;
+  emTravas = companionAberto = jorValido = 0;
   mapaAberto = emMapaSeg = 0;
   ponteiro_ocultar();
 }
 
 void perfil_suspender(void) { aberto = 0; sair = 0; pediuRelogio = 0; }
-void perfil_retomar(void) { aberto = 1; sair = 0; overSobre = 0; previasGen = 0; ponteiro_ocultar(); }
+void perfil_retomar(void) { aberto = 1; sair = 0; overSobre = 0; previasGen = 0; assegurarResumoJornadas(1); ponteiro_ocultar(); }
 
 int perfil_aberto(void) { return aberto; }
 int perfil_quer_sair(void) { int q = sair; sair = 0; return q; }
@@ -1980,10 +2108,18 @@ void perfil_definir_carregando(int c) {
   }
 }
 
-void perfil_definir_dados(const PerfilDados *d) {
+unsigned perfil_geracao_t9(void) { return geracaoT9; }
+
+void perfil_definir_dados_geracao(const PerfilDados *d, unsigned geracao) {
   int p = perfis_ativo();
+  if (d && geracao != 0 && geracao != geracaoT9) return;
+  if (d && geracao != 0 && mesSelAno > 0 && mesSelMes >= 1 &&
+      d->ano > 0 && d->mes >= 1 && (d->ano != mesSelAno || d->mes != mesSelMes)) {
+    return;
+  }
   carregando = 0;
   cargaTemInicio = 0;
+  jorValido = 0;
   tempoAtualYM(&maxAno, &maxMes);
   if (!d) {
     memset(&dados, 0, sizeof dados);
@@ -2024,15 +2160,21 @@ void perfil_definir_dados(const PerfilDados *d) {
   if (focoZ1 == Z1_TENTAR) focoZ1 = Z1_PORTA_DIARIO;
 }
 
+void perfil_definir_dados(const PerfilDados *d) {
+  perfil_definir_dados_geracao(d, 0);
+}
+
 void perfil_definir_erro(const char *mensagem) {
   perfil_definir_estado(PERFIL_ESTADO_ERRO, mensagem);
 }
 
-void perfil_definir_estado(PerfilEstado est, const char *mensagem) {
+void perfil_definir_estado_geracao(PerfilEstado est, const char *mensagem, unsigned geracao) {
+  if (geracao != 0 && geracao != geracaoT9) return;
   int p = perfis_ativo();
   MesCacheSlot *sl = cacheBuscar(p, mesSelAno, mesSelMes);
   carregando = 0;
   cargaTemInicio = 0;
+  jorValido = 0;
   if (mensagem) snprintf(erro, sizeof erro, "%s", mensagem);
   else erro[0] = 0;
 
@@ -2066,6 +2208,10 @@ void perfil_definir_estado(PerfilEstado est, const char *mensagem) {
   }
   estado = est;
   if (errosBloqueantesEstado(estado)) focoZ1 = Z1_TENTAR;
+}
+
+void perfil_definir_estado(PerfilEstado est, const char *mensagem) {
+  perfil_definir_estado_geracao(est, mensagem, 0);
 }
 
 PerfilEstado perfil_estado(void) { return estado; }
@@ -2235,7 +2381,7 @@ void perfil_evento(const SDL_Event *e) {
   voltar = k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
            e->key.keysym.scancode == NV_SCANCODE_BACK;
   if (voltar && e->key.repeat) return;
-  ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE);
+  ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat;
 
   if (pagAtual == 0) eventoVisaoGeral(k, ok, voltar);
   else eventoSobreVoce(k, ok, voltar);

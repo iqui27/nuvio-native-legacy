@@ -27,6 +27,11 @@ void diarioui_teste_abrir_sync(void);
 void diarioui_teste_sync_sim(int temOverride, int ativo, const char *traktMsg,
                              int traktErr, int traktSync, const char *simklMsg,
                              int simklErr, int simklSync, int cofreErr, int cofreSync, int pend);
+void diarioui_teste_sync_sim_ex(int temOverride, int disponivel, int ligado,
+                                const char *traktMsg, int traktAtivo, int traktErr, int traktSync,
+                                const char *simklMsg, int simklAtivo, int simklErr, int simklSync,
+                                int cofreErr, int cofreSync, int pend);
+float diarioui_teste_folha_anim(void);
 #endif
 
 #endif

@@ -776,7 +776,7 @@ static int visitaPreviaMes(const DiarioEntrada *e, void *ctx) {
   if (!base[0]) return 1;
   titulo[0] = 0;
   poster[0] = 0;
-  if (!resolverObra(base, titulo, sizeof titulo, poster, sizeof poster) || !poster[0]) return 1;
+  if (!resolverObra(base, tipoDeEntrada(e), titulo, sizeof titulo, poster, sizeof poster) || !poster[0]) return 1;
   for (i = 0; i < ap->nPosters; i++) {
     if (strcmp(ap->posters[i], poster) == 0) return 1;
   }

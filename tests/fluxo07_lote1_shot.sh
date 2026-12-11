@@ -8,7 +8,7 @@ SAIDA="${1:-/home/ubuntu/nuvio-capturas-privado/fluxo07-lote1}"
 mkdir -p "$SAIDA/glass" "$SAIDA/solid"
 SAIDA="$(cd "$SAIDA" && pwd)"
 
-DEFS='-DNV_SHOT_HOOKS -DNV_PERFIL_TEST -DNV_DIARIOUI_TEST -DNV_SOCIALVIS_DEMO -DNV_REC_URL="https://nvteste.invalid"'
+DEFS='-DNV_SHOT_HOOKS -DNV_PERFIL_TEST -DNV_DIARIOUI_TEST -DNV_TESTE -DNV_SOCIALVIS_DEMO -DNV_REC_URL="https://nvteste.invalid"'
 FAROL_SHOT_FONTE=tests/fluxo07_lote1_shot.c FAROL_SHOT_DEFS="$DEFS"   bash tests/farol_shot.sh "$SAIDA"
 
 (
