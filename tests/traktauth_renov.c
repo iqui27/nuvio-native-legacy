@@ -70,12 +70,16 @@ char *dados_ler(const char *nome) {
   return NULL;
 }
 static int falharGravarToken;
+static int falharGravarMig;
 int dados_gravar(const char *n, const char *c) {
   if (!strcmp(n, "trakt-p1.txt")) {
     if (falharGravarToken) return 0;
     snprintf(arquivoTrakt, sizeof arquivoTrakt, "%s", c); return 1;
   }
-  if (!strncmp(n, "trakt-mig-p", 11)) { snprintf(arquivoMig, sizeof arquivoMig, "%s", c); return 1; }
+  if (!strncmp(n, "trakt-mig-p", 11)) {
+    if (falharGravarMig) return 0;
+    snprintf(arquivoMig, sizeof arquivoMig, "%s", c); return 1;
+  }
   return 1;
 }
 int dados_apagar(const char *n) {
@@ -139,6 +143,7 @@ static void zera(void) {
   migracaoAntiga[0] = migracaoNova[0] = 0;
   recusadaFake = ativoFake = 0;
   falharGravarToken = 0;
+  falharGravarMig = 0;
   postarStatus = 200;
   snprintf(postarCorpo, sizeof postarCorpo,
            "{\"access_token\":\"NOVO\",\"refresh_token\":\"R2\","
@@ -348,6 +353,40 @@ int main(void) {
     assert(!strcmp(migracaoAntiga, hMorto) && !strcmp(migracaoNova, hNovo));
   }
   printf("ok  gravacao do token falhou: prova da ativacao pareia e reassina\n");
+
+  // 8. COMPLEMENTAR — FALHA NA PRIMEIRA ESCRITA DA PROVA, PROCESSO NOVO: a
+  //    prova nao aterrissa, a renovacao e descartada INTEIRA (a credencial
+  //    nova nao persiste nem ativa) e o processo "morre" ali. O arranque
+  //    seguinte encontra o disco exatamente como antes: credencial velha e
+  //    nenhuma prova — a fila de Salvos continua pertencendo a conta em disco
+  //    e nada a torna estranha. Preservar a fila NAO depende de a sessao se
+  //    recuperar: se o provedor ja rotacionou o refresh, a sessao exige novo
+  //    login, mas os Salvos sobrevivem do mesmo jeito.
+  zera();
+  snprintf(arquivoTrakt, sizeof arquivoTrakt,
+           "MORTO\tcliente-teste\tR1\t%ld\t60\t0", agora - 3600);
+  assert(traktauth_carregar() == 1);
+  falharGravarMig = 1;
+  rodaAteMs(renovou, 3000, 600000u);
+  assert(nPostar >= 1);                        // a renovacao saiu
+  sleep(1);
+  traktauth_passo(605000u);
+  // a credencial nova NAO pode ter aterrissado: prova primeiro, sempre
+  { char antes[512]; snprintf(antes, sizeof antes, "%s", arquivoTrakt);
+    assert(strncmp(antes, "MORTO", 5) == 0); }
+  assert(arquivoMig[0] == 0);                  // e nenhuma prova no disco
+  // "processo novo" no mesmo armazenamento ficticio
+  falharGravarMig = 0;
+  { char discoT[512], discoM[8192];            // o esquecer e logout e apaga o
+    snprintf(discoT, sizeof discoT, "%s", arquivoTrakt);  // disco — o processo
+    snprintf(discoM, sizeof discoM, "%s", arquivoMig);    // novo nao: preserva
+    traktauth_esquecer();
+    snprintf(arquivoTrakt, sizeof arquivoTrakt, "%s", discoT);
+    snprintf(arquivoMig, sizeof arquivoMig, "%s", discoM); }
+  assert(traktauth_carregar() == 1);           // arranque com a credencial velha
+  assert(arquivoMig[0] == 0);                  // sem prova, sem reassinatura —
+  // nada no estado de disco torna os Salvos velhos estranhos: a fila sobrevive
+  printf("ok  prova nao gravou: renovacao descartada inteira, fila sobrevive ao processo novo\n");
 
   printf("traktauth_renov: tudo ok\n");
   return 0;
