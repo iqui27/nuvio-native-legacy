@@ -931,16 +931,16 @@ void traktauth_passo(unsigned agoraMs) {
   // aplicar ja e seguro porque aquele perfil nao esta drenando.
   aplicarMigracoesRenovacao(NULL);
   { int res;   // resultado do push de credencial que saiu em fio proprio (#203)
-    if (credfio_resultado("trakt", &res) && res != 0 && pushGeracao == pushGeracaoAtual) {
-      pushPendente = 0; gravar();
+    if (credfio_resultado("trakt", &res) && res != 0) {
+      pthread_mutex_lock(&trava);
+      // A renovacao persiste o token antes de avancar a geracao na ativacao.
+      if (!tokenNovoLer() && pushGeracao == pushGeracaoAtual) {
+        pushPendente = 0; gravar();
+      }
+      pthread_mutex_unlock(&trava);
     } }
   if (fioVivo && fioPronto) { fioVivo = 0; fioPronto = 0; }
   if (fioVivo) return;
-  { int res;   // resultado do push de credencial que saiu em fio proprio (#203)
-    if (credfio_resultado("trakt", &res) && res != 0 &&
-        !tokenNovo && pushGeracao == pushGeracaoAtual) {
-      pushPendente = 0; gravar();
-    } }
   if (estado == TRA_AGUARDANDO && expiraEm && (long)time(NULL) >= expiraEm) {
     snprintf(erro, sizeof erro, "o código expirou");
     printf("[trakt] erro: codigo expirou\n"); fflush(stdout);
@@ -993,7 +993,7 @@ void traktauth_passo(unsigned agoraMs) {
   // Token que a conta ainda nao tem (push falhou, ou veio de um arquivo antigo):
   // uma tentativa por ciclo de sync concluido, nunca em laco.
   { static unsigned ultimaTentativa;
-    if (pushPendente && token[0] && estado == TRA_LIGADO && sync_estado() == SYNC_PRONTO
+    if (!tokenNovoLer() && pushPendente && token[0] && estado == TRA_LIGADO && sync_estado() == SYNC_PRONTO
         && agoraMs - ultimaTentativa > 60000u) { ultimaTentativa = agoraMs; empurrarParaConta(); } }
 
   // Aplicar o token no LACO PRINCIPAL, nunca no fio: trakt.c e lido pela UI.
