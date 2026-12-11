@@ -538,7 +538,8 @@ static void testarB14DiarySync(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2,
   diarioui_evento(&right);
   diarioui_evento(&ok);
   assert(diarioui_teste_sync_disponivel() == 0);
-  assert(diarioui_teste_sync_foco() == 1);
+  assert(diarioui_cobre_ilha() == 1);
+  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
 
   for (int f = 0; f < 35; f++) {
     tick(25);
@@ -548,20 +549,20 @@ static void testarB14DiarySync(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2,
     diarioui_desenhar(gAgora);
   }
 
-  const float bx0 = (NV_TELA_W - MODAL21_PERGUNTA_W) * 0.5f + 32.0f;
-  const float by = (NV_TELA_H - 292.0f) * 0.5f + 292.0f - 32.0f - MODAL21_BOTAO_H;
-  float natW[2] = { modal21_botao_largura(i18n("Sincronizar agora"), NULL),
-                    modal21_botao_largura(i18n("Fechar"), NULL) };
-  float outW[2] = { natW[0], natW[1] };
-  modal21_botoes_dividir(MODAL21_PERGUNTA_W - 64.0f, 2, natW, outW);
-  int xSync = (int)(bx0 + outW[0] * 0.5f);
-  int xClose = (int)(bx0 + outW[0] + MODAL21_BOTAO_GAP + outW[1] * 0.5f);
+  const float fw = 760.0f, fh = 520.0f;
+  const float fx = (NV_TELA_W - fw) * 0.5f, fy = 190.0f;
+  const float bx0 = fx + 40.0f;
+  const float by = fy + fh - 92.0f;
+  const float bw0 = modal21_botao_largura("Entrar", "aj_log-in");
+  const float bw1 = modal21_botao_largura("Sincronizar agora", "aj_refresh-cw");
+  int xEntrar = (int)(bx0 + bw0 * 0.5f);
+  int xSync = (int)(bx0 + bw0 + 16.0f + bw1 * 0.5f);
   int yBtn = (int)(by + 12.0f);
 
-  unsigned char syncBg[3], closeBg[3];
+  unsigned char entrarBg[3], syncBg[3];
+  px(xEntrar, yBtn, entrarBg);
   px(xSync, yBtn, syncBg);
-  px(xClose, yBtn, closeBg);
-  assert((int)closeBg[0] + closeBg[1] + closeBg[2] >
+  assert((int)entrarBg[0] + entrarBg[1] + entrarBg[2] >
          (int)syncBg[0] + syncBg[1] + syncBg[2] + 150);
 
   salvarPng(dir, "c2_b14_depois_diary_sync");

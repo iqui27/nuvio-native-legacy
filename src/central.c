@@ -14,6 +14,7 @@
 #include "estatvivoui.h"
 #include "playinfo.h"
 #include "gfx.h"
+#include "farolilha.h"
 #include "horafmt.h"
 #include "idioma.h"
 #include "idiomacod.h"
@@ -416,11 +417,16 @@ float central_segurar_progresso(Uint32 agora) {
 void central_segurar_desenhar(GfxRect r, float raio, float a, Uint32 agora) {
   float p = central_segurar_progresso(agora), cr, cg, cb;
   if (p <= 0.0f || a <= 0.0f) return;
-  if (holdCorSense) { cr = 0.22f; cg = 0.85f; cb = 0.98f; }
-  else ajustes_acento(&cr, &cg, &cb);
-  gfx_recorte(r.x, r.y, r.w * p, r.h);
-  gfx_cor(r, raio, cr, cg, cb, a);
-  gfx_sem_recorte();
+  GfxRecorteAnt ant = gfx_recorte_dentro(r.x, r.y, r.w * p, r.h);
+  if (holdCorSense && layout_tv_ativo()) {
+    unsigned cor = farolilha_sense_rgb(FAROLILHA_SENSE_OUVINDO);
+    gfx_luz_canto(r, raio, r.h * 0.5f, r.h * 0.5f, r.w * 0.9f, GFX_RGB_NORMALIZADO(cor), a);
+  } else {
+    if (holdCorSense) { cr = 0.22f; cg = 0.85f; cb = 0.98f; }
+    else ajustes_acento(&cr, &cg, &cb);
+    gfx_cor(r, raio, cr, cg, cb, a);
+  }
+  gfx_recorte_voltar(ant);
 }
 
 int central_tecla(const SDL_Event *e, int pode) {

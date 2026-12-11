@@ -867,26 +867,37 @@ static void definirFonteVOD(const char *url) {
 
 static PerfilDados perfilPendente;
 static int perfilSucesso;
+static int perfilSemAtiv;
+static unsigned perfilPendenteT9;
 static unsigned long long perfilSimklCredencial;
 static _Atomic int perfilCarga; // 0=ocioso, 1=rede, 2=snapshot pronto
 static _Atomic unsigned perfilGeracao = 1;
 static pthread_mutex_t perfilTrava = PTHREAD_MUTEX_INITIALIZER;
-typedef struct { unsigned geracao; int perfil; char conta[96]; int logado; } PerfilPedido;
+typedef struct { unsigned geracao; unsigned geracaoT9; int perfil; int ano; int mes; char conta[96]; int logado; } PerfilPedido;
 static void *carregarPerfil(void *u) {
   PerfilPedido *pedido=u;
   PerfilDados novo={0};
-  int sucesso=0;
+  int sucesso=0, semAtiv=0;
   unsigned long long skCredencial=0;
+  time_t agTs = time(NULL);
+  struct tm tmAg;
+  int mesAtualPedido = 1;
+  if (pedido->ano > 0 && pedido->mes >= 1 && pedido->mes <= 12 && localtime_r(&agTs, &tmAg)) {
+    mesAtualPedido = (pedido->ano == tmAg.tm_year + 1900 && pedido->mes == tmAg.tm_mon + 1);
+  }
   // Fonte unificada do perfil: o Diario agrega Trakt, Simkl, cofre e
   // atividade desta TV, preservando nome e avatar do perfil ativo.
-  if(diario_perfil_dados(pedido->perfil,&novo,(long long)time(NULL))){
+  int okDiario = (pedido->ano > 0 && pedido->mes >= 1 && pedido->mes <= 12)
+               ? diario_perfil_dados_mes(pedido->perfil, pedido->ano, pedido->mes, &novo, (long long)agTs)
+               : diario_perfil_dados(pedido->perfil, &novo, (long long)agTs);
+  if(okDiario){
     const ContaPerfil *cp=perfis_item_ativo();
     if(cp){
       if(cp->nome[0]) snprintf(novo.nome,sizeof novo.nome,"%s",cp->nome);
       if(cp->avatarUrl[0]) snprintf(novo.avatar,sizeof novo.avatar,"%s",cp->avatarUrl);
     }
     sucesso=1;
-  } else {
+  } else if (mesAtualPedido) {
     // Fallback para Trakt/Simkl quando o Diario ainda nao tem entradas locais.
     if (trakt_ativo()) sucesso=trakt_perfil(&novo);
     if (!sucesso && simkl_ativo()) {
@@ -900,6 +911,8 @@ static void *carregarPerfil(void *u) {
         if(!novo.avatar[0] && cp->avatarUrl[0]) snprintf(novo.avatar,sizeof novo.avatar,"%s",cp->avatarUrl);
       }
     }
+  } else {
+    semAtiv = 1;
   }
   pthread_mutex_lock(&perfilTrava);
   // A troca de conta/perfil invalida a resposta — entrar ou sair da conta
@@ -913,6 +926,8 @@ static void *carregarPerfil(void *u) {
      sessao_logada()==pedido->logado &&
      perfis_ativo()==pedido->perfil && !strcmp(sessao_usuario(),pedido->conta)){
     perfilSucesso=sucesso;
+    perfilSemAtiv=semAtiv;
+    perfilPendenteT9=pedido->geracaoT9;
     perfilSimklCredencial=skCredencial;
     if(sucesso) perfilPendente=novo;
     atomic_store_explicit(&perfilCarga,2,memory_order_release);
@@ -934,18 +949,22 @@ static void invalidarPerfil(void) {
 }
 static void pedirPerfil(void) {
   pthread_t t;
-  int esperado = 0;
+  int ano = 0, mes = 0;
   PerfilPedido *pedido;
   perfil_definir_carregando(1);
-  if (!atomic_compare_exchange_strong(&perfilCarga, &esperado, 1)) return;
+  perfil_mes_selecionado(&ano, &mes);
   pedido=calloc(1,sizeof *pedido);
-  if(!pedido){atomic_store(&perfilCarga,0);perfil_definir_erro("Nao foi possivel iniciar a consulta. Tente novamente.");return;}
-  pedido->geracao=atomic_load_explicit(&perfilGeracao,memory_order_acquire);
+  if(!pedido){atomic_store(&perfilCarga,0);perfil_definir_erro("Não foi possível iniciar a consulta. Tente novamente.");return;}
+  pedido->geracao=atomic_fetch_add_explicit(&perfilGeracao,1,memory_order_acq_rel)+1u;
+  pedido->geracaoT9=perfil_geracao_t9();
   pedido->perfil=perfis_ativo();
+  pedido->ano=ano;
+  pedido->mes=mes;
   pedido->logado=sessao_logada();
   snprintf(pedido->conta,sizeof pedido->conta,"%s",sessao_usuario());
+  atomic_store_explicit(&perfilCarga,1,memory_order_release);
   if (pthread_create(&t, NULL, carregarPerfil, pedido) == 0) pthread_detach(t);
-  else { free(pedido); atomic_store(&perfilCarga,0); perfil_definir_erro("Nao foi possivel iniciar a consulta. Tente novamente."); }
+  else { free(pedido); atomic_store(&perfilCarga,0); perfil_definir_erro("Não foi possível iniciar a consulta. Tente novamente."); }
 }
 
 // A verificacao faz uma requisicao por fonte candidata e bloqueia; num fio
@@ -1600,6 +1619,7 @@ static int ltdDoGuia;
 // O perfil do amigo aberto pelo DUELO do Perfil e Stats: Voltar nele volta ao
 // Perfil, nao a home. Qualquer outra troca de tela esquece.
 static int socialDoPerfil;
+static int loginRetornoTela = -1;
 // A Caca aberta pelo Perfil volta para o Perfil (como o perfil do amigo).
 static int cacaDoPerfil;
 
@@ -6657,7 +6677,17 @@ void app_evento(const SDL_Event *e) {
   // O login vem antes de tudo, inclusive do player: enquanto nao ha conta o
   // resto do app nao tem dado nenhum para operar. A escolha de perfil vem logo
   // depois, porque e ela que define para QUEM o resto do app vai sincronizar.
-  if (tela == TELA_LOGIN)          { login_evento(e);     return; }
+  if (tela == TELA_LOGIN) {
+    login_evento(e);
+    if (loginRetornoTela >= 0 && login_pediu_voltar()) {
+      Tela dest = (Tela)loginRetornoTela;
+      loginRetornoTela = -1;
+      login_permitir_voltar(0);
+      teclado_esquecer();
+      trocarTela(dest);
+    }
+    return;
+  }
   if (tela == TELA_ESCOLHA_PERFIL) { perfilsel_evento(e); return; }
 
   // O SPOTLIGHT ABERTO e dono de todo o teclado: e uma caixa modal por cima da
@@ -8988,6 +9018,8 @@ void app_atualizar(float dt, Uint32 agora) {
     // instante em que o servidor respondeu. Assim a home nunca abre com uma
     // sessao pela metade.
     if (login_concluido()) {
+      loginRetornoTela = -1;
+      login_permitir_voltar(0);
       // Logo apos entrar, o primeiro ciclo de sync: e ele que descobre quantos
       // perfis a conta tem, e sem isso a tela de escolha nao teria o que
       // mostrar.
@@ -9389,16 +9421,18 @@ void app_atualizar(float dt, Uint32 agora) {
   trocaDeTituloSeSolicitada();
   marcarAssistidoSeSolicitado();
   if (atomic_load_explicit(&perfilCarga, memory_order_acquire) == 2) {
-    PerfilDados snapshot; int sucesso;
-    pthread_mutex_lock(&perfilTrava); snapshot=perfilPendente; sucesso=perfilSucesso;
+    PerfilDados snapshot; int sucesso, semAtiv; unsigned t9;
+    pthread_mutex_lock(&perfilTrava);
+    snapshot=perfilPendente; sucesso=perfilSucesso; semAtiv=perfilSemAtiv; t9=perfilPendenteT9;
     if (perfilSimklCredencial && perfilSimklCredencial != simklauth_credencial_copiar(NULL,0)) sucesso=0;
     pthread_mutex_unlock(&perfilTrava);
-    if (sucesso) perfil_definir_dados(&snapshot);
-    else if (!trakt_ativo() && !simkl_ativo())
-      perfil_definir_estado(PERFIL_ESTADO_DESCONECTADO,
-                            "Seu Diário ainda está vazio.");
-    else perfil_definir_estado(PERFIL_ESTADO_INDISPONIVEL,
-                               "Perfil indisponível. O último resumo continua seguro, se houver.");
+    if (sucesso) perfil_definir_dados_geracao(&snapshot, t9);
+    else if (semAtiv) perfil_definir_estado_geracao(PERFIL_ESTADO_SEM_ATIVIDADE, "", t9);
+    else if (!sessao_logada() && !trakt_ativo() && !simkl_ativo())
+      perfil_definir_estado_geracao(PERFIL_ESTADO_DESCONECTADO,
+                                    "Seu Diário ainda está vazio.", t9);
+    else perfil_definir_estado_geracao(PERFIL_ESTADO_INDISPONIVEL,
+                                       "Perfil indisponível. O último resumo continua seguro, se houver.", t9);
     atomic_store_explicit(&perfilCarga, 0, memory_order_release);
   }
   if (tela == TELA_PERFIL && perfil_pediu_atualizar()) pedirPerfil();
@@ -9637,7 +9671,20 @@ void app_atualizar(float dt, Uint32 agora) {
       conquistas_abrir_jornadas(-1);
     }
     if (tela == TELA_PERFIL && perfil_pediu_diario()) {
-      ponteiro_ocultar(); diarioui_abrir(); trocarTela(TELA_DIARIO);
+      int pAno = 0, pMes = 0;
+      perfil_mes_selecionado(&pAno, &pMes);
+      ponteiro_ocultar();
+      if (pAno > 0 && pMes >= 1 && pMes <= 12) diarioui_abrir_mes(pAno, pMes);
+      else diarioui_abrir();
+      trocarTela(TELA_DIARIO);
+    }
+    if ((tela == TELA_PERFIL && perfil_pediu_login()) ||
+        (tela == TELA_DIARIO && diarioui_pediu_login())) {
+      loginRetornoTela = (int)tela;
+      ponteiro_ocultar();
+      tela = TELA_LOGIN;
+      login_iniciar();
+      login_permitir_voltar(1);
     }
     if (tela == TELA_CACA && cacaui_pediu_busca()) {
       trocarTela(TELA_BUSCA); menu_definir_destino(MENU_BUSCAR);
@@ -9933,6 +9980,7 @@ void app_atualizar(float dt, Uint32 agora) {
       } else if (tela == TELA_DIARIO) {
         trocarTela(TELA_PERFIL);
         menu_definir_destino(MENU_PERFIL);
+        perfil_focar_chave("porta:diario");
       } else if (tela == TELA_CACA && cacaDoPerfil) {
         trocarTela(TELA_PERFIL);
         menu_definir_destino(MENU_PERFIL);
@@ -11891,16 +11939,6 @@ void app_desenhar(Uint32 agora) {
     return;
   }
   relogioFocoValidar();
-  // O GUIA DA 2.0 e tela inteira e opaco: nada do app por baixo (uma camada
-  // de tela cheia a menos; o fundo dele e o assado do Borrada).
-  if (novidades20_aberto() && !registro_aberto() && !player_aberto()) {
-    gfx_sem_recorte();
-    gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0,
-            NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
-    ponteiro_camada();
-    novidades20_desenhar(agora);
-    return;
-  }
   // O CARTAO DA 2.0.1 cobre quase a tela inteira: o app por baixo nao e
   // pintado (uma camada de tela cheia a menos na Mali). O esmaecer de saida
   // vem pelo caminho de baixo, por cima do app que ja voltou.
@@ -12064,8 +12102,11 @@ void app_desenhar(Uint32 agora) {
   if (!registro_aberto()) novidades170_desenhar(agora);
   CAMADA_SE(novidades180_aberto());
   if (!registro_aberto()) novidades180_desenhar(agora);
-  // O esmaecer de saida do guia da 2.0, por cima do app que ja voltou.
-  if (!registro_aberto() && novidades20_visivel()) novidades20_desenhar(agora);
+  // Guia da 2.0 (V01-C1 + morph P5 + saida): desenha sobre a Home viva.
+  if (!registro_aberto() && !player_aberto() && novidades20_visivel()) {
+    gfx_sem_recorte();
+    novidades20_desenhar(agora);
+  }
   if (!registro_aberto() && comecar_visivel()) comecar_desenhar(agora);   // so o esmaecer de saida
   if (!registro_aberto()) novidades201_desenhar(agora);   // so o esmaecer de saida
   if (!registro_aberto()) novidades202_desenhar(agora);
@@ -12147,9 +12188,11 @@ void app_desenhar(Uint32 agora) {
     // O CARTAO DA ATUALIZACAO e a pilula crescida (atualizacao.c): enquanto
     // ele esta na tela, ela fica por baixo, medindo, sem se desenhar.
     ilha_coberta(spainel_visivel() || atualizacao_cobre_ilha() ||
+                 novidades20_visivel() ||
                  (detail_aberto() && detail_cobre_ilha()) ||
                  (tela == TELA_DIARIO && diarioui_cobre_ilha()) ||
-                 home_cobre_ilha() || ctx_cobre_ilha() || farolgostoui_aberto());
+                 home_cobre_ilha() || ctx_cobre_ilha() || farolgostoui_aberto() ||
+                 juntosui_cobre_ilha());
 #ifdef NV_TOUCH_UI
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());
 #endif
@@ -12263,6 +12306,7 @@ void app_encerrar(void) {
   farolcompor_encerrar();
   farolescolha_rede_encerrar();
   senseacao_encerrar();
+  senseui_encerrar();
   preparoInvalidar();
   proximopreparo_encerrar();
   if (fioFonteVivo) {

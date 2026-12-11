@@ -83,6 +83,7 @@ static void testarB14(void) {
   assert(diarioui_teste_sync_disponivel() == 0);
 
   SDL_Event up = mkKey(SDL_KEYDOWN, SDLK_UP);
+  SDL_Event down = mkKey(SDL_KEYDOWN, SDLK_DOWN);
   SDL_Event right = mkKey(SDL_KEYDOWN, SDLK_RIGHT);
   SDL_Event left = mkKey(SDL_KEYDOWN, SDLK_LEFT);
   SDL_Event ok = mkKey(SDL_KEYDOWN, SDLK_RETURN);
@@ -94,13 +95,19 @@ static void testarB14(void) {
   diarioui_evento(&ok);
   assert(diarioui_cobre_ilha() == 1);
 
-  assert(diarioui_teste_sync_foco() == 1); /* Fechar */
+  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
+  assert(diarioui_teste_sync_foco() == 0); /* Entrar focado; Sincronizar agora bloqueado */
   diarioui_evento(&left);
-  assert(diarioui_teste_sync_foco() == 1);
+  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
+  diarioui_evento(&right);
+  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
   diarioui_evento(&up);
-  assert(diarioui_teste_sync_foco() == 1);
+  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
+  diarioui_evento(&down);
+  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
   diarioui_evento(&ok);
   assert(diarioui_pediu_sync() == 0);
+  assert(diarioui_pediu_login() == 1);
   assert(diarioui_cobre_ilha() == 0);
   diarioui_fechar();
   printf("B14 core OK\n");

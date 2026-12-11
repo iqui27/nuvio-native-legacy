@@ -1,13 +1,15 @@
-// DIARIO VISUAL ("Revista do Mes") — Onda 1 do Bloco 09 (diarioui.h).
+// Fluxo 07 · Perfil (Lote 1: Diário e folhas D-01..D-16)
 #include "diarioui.h"
 #include "diario.h"
+#include "diarioperfil.h"
 #include "diarionuvem.h"
 #include "dormiu.h"
 #include "ajustes.h"
 #include "anim.h"
 #include "corviva.h"
-#include "focoprof.h"
 #include "gfx.h"
+#include "layout.h"
+#include "modal21.h"
 #include "idioma.h"
 #include "idiomacod.h"
 #include "menu.h"
@@ -19,18 +21,14 @@
 #include "text.h"
 #include "trakt.h"
 #include "perfisessao.h"
-#include "modal21.h"
-#include "modal21_topo.h"
-#define NV_TXT_TELA
-#include "tela21.h"
-
-extern void reacao_nota_sincronizar(const char *imdb, int nota) NV_PERFIL_OPCIONAL;
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+__attribute__((weak)) void reacao_nota_sincronizar(const char *imdb, int nota);
 
 #ifndef DIARIO_ORIG_SIMKL
 #define DIARIO_ORIG_SIMKL 's'
@@ -43,13 +41,57 @@ typedef struct {
 } DiarioNuvemStatus;
 void diarionuvem_status(DiarioNuvemStatus *s);
 void diarionuvem_sincronizar_agora(void);
+void diarionuvem_definir(int ligado);
 #endif
 
 #ifdef NV_DIARIOUI_TEST
 long long diarioui_relogio_teste;
 #endif
 
-// ------------------------------------------------------------------ constantes
+// --- Constantes de grade 1920x1080 (fluxo07.pen) -----------------------------
+#define DU_PAGE_X        48.0f
+#define DU_PAGE_Y        48.0f
+#define DU_PAGE_W      1824.0f
+#define DU_PAGE_H       984.0f
+#define DU_PAGE_R        28.0f
+
+#define DU_INSET_X       96.0f
+#define DU_HDR_Y        104.0f
+#define DU_MES_X        284.0f
+#define DU_MES_Y        108.0f
+#define DU_COFRE_X     1560.0f
+#define DU_COFRE_Y      100.0f
+
+#define DU_RITMO_X       80.0f
+#define DU_RITMO_Y      176.0f
+#define DU_FILT_X        96.0f
+#define DU_FILT_Y       300.0f
+
+#define DU_EDIT_X        96.0f
+#define DU_EDIT_Y       384.0f
+#define DU_EDIT_W       560.0f
+#define DU_ACT_Y        836.0f
+
+#define DU_MUR_X        686.0f
+#define DU_MUR_Y        374.0f
+#define DU_MUR_W       1128.0f
+#define DU_SLOT_W       264.0f
+#define DU_SLOT_ART_H   148.0f
+#define DU_SLOT_H       226.0f
+#define DU_SLOT_GX       24.0f
+#define DU_SLOT_GY       24.0f
+#define DU_PAG_X       1640.0f
+#define DU_PAG_Y        936.0f
+
+#define MURAL_COLS        4
+#define MURAL_ROWS        2
+#define MURAL_PAG        (MURAL_COLS * MURAL_ROWS)
+#define TAG_COLS          4
+#define TAG_LIMITE        3
+
+#define T1_ABRE_S        0.320f
+#define T1_FECHA_S       0.180f
+#define T1_RED_S         0.120f
 
 enum {
   DF_TUDO = 0,
@@ -66,7 +108,8 @@ enum {
   Z_FILTROS,
   Z_ACOES,
   Z_MURAL,
-  Z_PAG
+  Z_PAG,
+  Z_RITMO
 };
 
 enum {
@@ -81,7 +124,8 @@ enum {
   FOLHA_NADA = 0,
   FOLHA_NOTA,
   FOLHA_ACOES,
-  FOLHA_SYNC
+  FOLHA_SYNC,
+  FOLHA_DIAS
 };
 
 enum {
@@ -89,15 +133,8 @@ enum {
   ACT_RETOMAR,
   ACT_NAO_DORMI,
   ACT_APAGAR,
-  ACT_FECHAR,
   ACT_MAX
 };
-
-#define MURAL_COLS   4
-#define MURAL_ROWS   2
-#define MURAL_PAG    (MURAL_COLS * MURAL_ROWS)
-#define TAG_COLS     4
-#define TAG_LIMITE   3
 
 static const char *const FILTRO_ROT[DF_N] = {
   "Tudo", "Filmes", "Séries", "Com nota", "Sono", "Juntos"
@@ -108,17 +145,19 @@ static const char *const MESES[12] = {
   "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
 };
 
+static const char *const DIAS_SEM[7] = {
+  "Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"
+};
+
 static const char *const TAG_ROT[DIARIO_TAG_N] = {
   "Visual", "Trilha sonora", "Atuações", "Roteiro",
   "Final", "Ritmo lento", "Chorei", "Ri muito",
   "Assustador", "Quero rever", "Superestimado", "Subestimado"
 };
 
-// ------------------------------------------------------------------ estado
-
 typedef struct {
   int aberto, querSair, pediuRelogio;
-  int pediuTitulo, pediuRetomar, pediuSync;
+  int pediuTitulo, pediuRetomar, pediuSync, pediuLogin;
   char titId[DIARIO_ID_MAX];
   char titTipo;
   char retId[DIARIO_ID_MAX];
@@ -131,11 +170,24 @@ typedef struct {
   int muralSel;
   int zona, focoIdx;
 
-  int folha;
+  int folha;          // folha ativa no modelo (0..4)
+  int folhaVisivel;   // folha sendo desenhada durante fechamento T1
+  int folhaAbrindo;
+  float folhaProg;    // 0..1 linear no ciclo T1
+  float folhaAnim;    // 0..1 visual atual
+  float folhaInicioAnim; // ponto inicial da transicao atual para reversao continua
+
   DiarioEntrada folhaEnt;
   int notaLinha, notaCol;
-  int acaoLinha, acaoCol;
-  int syncFoco;
+  int acaoLinha;
+  int syncFoco;       // 0 = botao principal, 1 = interruptor Cofre (quando conectado)
+
+  PerfilDiaAtivo diasFolha[32];
+  int nDiasFolha, diasSel, diasScroll;
+
+  int temDataAprox;
+  unsigned short ritmoDias[PERFIL_MAX_DIAS];
+  int nDiasMes, diaHoje;
 
   DiarioEntrada *itens;
   int nItens, capItens;
@@ -144,15 +196,17 @@ typedef struct {
   unsigned ultGeracao, ultDono;
   int ultPerfil;
 
-  float entrada, folhaAnim;
+  float entrada;
   float ambR, ambG, ambB;
-  float segSel, segFoco;
-  float focoCab[CAB_N];
-  float focoAcao[3];
-  float focoMural[MURAL_PAG];
-  float focoPag[2];
-  float focoEmpty;
-  float tempo;
+  char focoChave[96];
+
+#ifdef NV_DIARIOUI_TEST
+  int syncSimAtivo, syncSimDisp, syncSimLigado;
+  int syncSimTraktAtivo, syncSimTraktErr, syncSimTraktSync;
+  int syncSimSimklAtivo, syncSimSimklErr, syncSimSimklSync;
+  int syncSimCofreErr, syncSimCofreSync, syncSimPend;
+  char syncSimTraktMsg[96], syncSimSimklMsg[96];
+#endif
 } Estado;
 
 static Estado S;
@@ -162,16 +216,70 @@ typedef struct {
   int n;
 } ListaAcoes;
 
-typedef struct {
-  float cx, cw, topY, botY;
-  float hdrY, filterY, bodyY, bodyH;
-  float leftX, leftW, rightX, rightW;
-  float pw, ph, gapX, gapY, gridX, gridY;
-  float pagY;
-} Geo;
+// --- Helpers de token, cor e papel tipografico -----------------------------
+static void tokRgba(uint32_t tok, float *r, float *g, float *b, float *a) {
+  if (r) *r = (float)((tok >> 24) & 255u) / 255.0f;
+  if (g) *g = (float)((tok >> 16) & 255u) / 255.0f;
+  if (b) *b = (float)((tok >> 8) & 255u) / 255.0f;
+  if (a) *a = (float)(tok & 255u) / 255.0f;
+}
 
-// ------------------------------------------------------------------ puro
+static void corTok(GfxRect rect, float raio, uint32_t tok, float alpha) {
+  float r, g, b, ta;
+  tokRgba(tok, &r, &g, &b, &ta);
+  gfx_cor(rect, raio, r, g, b, ta * alpha);
+}
 
+static void tokRgbInt(uint32_t tok, int *r, int *g, int *b, int *a) {
+  *r = (int)((tok >> 24) & 255u);
+  *g = (int)((tok >> 16) & 255u);
+  *b = (int)((tok >> 8) & 255u);
+  *a = (int)(tok & 255u);
+}
+
+static TxtEstilo papelDisplay(void) { return txt_papel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT); }
+static TxtEstilo papelTitle(void)   { return txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT); }
+static TxtEstilo papelBodyL(void)   { return txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT); }
+static TxtEstilo papelBody(void)    { return txt_papel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT); }
+static TxtEstilo papelCap(void)     { return txt_papel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT); }
+static TxtEstilo papelMin(void)     { return txt_papel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT); }
+
+static float escreverTok(TxtEstilo e, const char *s, uint32_t tok,
+                         float x, float y, float maxW, float alpha) {
+  int r, g, b, ta;
+  tokRgbInt(tok, &r, &g, &b, &ta);
+  TxtLinha l = maxW > 0.0f ? txt_linha_corta_bruta(e, s ? s : "", r, g, b, 255, maxW)
+                           : txt_linha_bruta(e, s ? s : "", r, g, b, 255);
+  float af = ((float)ta / 255.0f) * alpha;
+  if (l.tex && af > 0.002f) txt_desenhar_alpha(l, floorf(x + 0.5f), floorf(y + 0.5f), af);
+  return (float)l.w;
+}
+
+static float escreverTokBruta(TxtEstilo e, const char *s, uint32_t tok,
+                              float x, float y, float maxW, float alpha) {
+  int r, g, b, ta;
+  tokRgbInt(tok, &r, &g, &b, &ta);
+  TxtLinha l = maxW > 0.0f ? txt_linha_corta_bruta(e, s ? s : "", r, g, b, 255, maxW)
+                           : txt_linha_bruta(e, s ? s : "", r, g, b, 255);
+  float af = ((float)ta / 255.0f) * alpha;
+  if (l.tex && af > 0.002f) txt_desenhar_alpha(l, floorf(x + 0.5f), floorf(y + 0.5f), af);
+  return (float)l.w;
+}
+
+static float escreverDirTok(TxtEstilo e, const char *s, uint32_t tok,
+                            float xDir, float y, float maxW, float alpha) {
+  int r, g, b, ta;
+  tokRgbInt(tok, &r, &g, &b, &ta);
+  TxtLinha l = maxW > 0.0f ? txt_linha_corta_bruta(e, s ? s : "", r, g, b, 255, maxW)
+                           : txt_linha_bruta(e, s ? s : "", r, g, b, 255);
+  float af = ((float)ta / 255.0f) * alpha;
+  if (l.tex && af > 0.002f) txt_desenhar_alpha(l, floorf(xDir - (float)l.w + 0.5f), floorf(y + 0.5f), af);
+  return (float)l.w;
+}
+
+static void acento(float *r, float *g, float *b) { ajustes_acento(r, g, b); }
+
+// --- Tempo, datas e filtros ------------------------------------------------
 static long long agoraParede(void) {
 #ifdef NV_DIARIOUI_TEST
   if (diarioui_relogio_teste) return diarioui_relogio_teste;
@@ -187,6 +295,26 @@ static void dataDeEpoch(long long q, int *ano, int *mes, int *dia) {
   if (ano) *ano = m.tm_year + 1900;
   if (mes) *mes = m.tm_mon + 1;
   if (dia) *dia = m.tm_mday;
+}
+
+static void diaSemanaEpoch(int ano, int mes, int dia, int *wday) {
+  struct tm m;
+  struct tm out;
+  time_t t;
+  memset(&m, 0, sizeof m);
+  m.tm_year = ano - 1900;
+  m.tm_mon = mes - 1;
+  m.tm_mday = dia;
+  m.tm_isdst = -1;
+  t = mktime(&m);
+  if (wday) *wday = localtime_r(&t, &out) ? out.tm_wday : 0;
+}
+
+static int diasNoMesLocal(int ano, int mes) {
+  static const int dm[12] = {31,28,31,30,31,30,31,31,30,31,30,31};
+  if (mes < 1 || mes > 12) return 30;
+  if (mes == 2 && (ano % 4 == 0 && (ano % 100 != 0 || ano % 400 == 0))) return 29;
+  return dm[mes - 1];
 }
 
 static void janelaMes(int ano, int mes, long long *de, long long *ate) {
@@ -217,239 +345,223 @@ static int filtroCasa(const DiarioEntrada *e, int f) {
   }
 }
 
-static int podeAvancarMes(int ano, int mes, int anoMax, int mesMax) {
-  return ano < anoMax || (ano == anoMax && mes < mesMax);
-}
-
-static void mesAnterior(int *ano, int *mes) {
-  if (*mes > 1) (*mes)--;
-  else if (*ano > 1900) { (*ano)--; *mes = 12; }
-}
-
-static int mesProximo(int *ano, int *mes, int anoMax, int mesMax) {
-  if (!podeAvancarMes(*ano, *mes, anoMax, mesMax)) return 0;
-  if (*mes < 12) (*mes)++;
-  else { (*ano)++; *mes = 1; }
-  return 1;
-}
-
-static int paginasTotal(int n) {
-  return n > 0 ? (n + MURAL_PAG - 1) / MURAL_PAG : 1;
-}
-
-static int itensNaPagina(int n, int pag) {
-  int ini = pag * MURAL_PAG, resto;
-  if (pag < 0 || ini >= n) return 0;
-  resto = n - ini;
-  return resto > MURAL_PAG ? MURAL_PAG : resto;
-}
-
-static int contarBits(unsigned mask, int bits) {
-  int i, c = 0;
-  for (i = 0; i < bits; i++) if (mask & (1u << i)) c++;
-  return c;
-}
-
 static unsigned alternarTagComLimite(unsigned tags, int idx, int limite) {
-  unsigned bit, mask = (1u << DIARIO_TAG_N) - 1u;
-  tags &= mask;
+  unsigned bit;
+  int cont = 0, i;
   if (idx < 0 || idx >= DIARIO_TAG_N) return tags;
   bit = 1u << idx;
   if (tags & bit) return tags & ~bit;
-  if (contarBits(tags, DIARIO_TAG_N) >= limite) return tags;
+  for (i = 0; i < DIARIO_TAG_N; i++) if (tags & (1u << i)) cont++;
+  if (cont >= limite) return tags;
   return tags | bit;
 }
 
-static const char *origemRotulo(char origem) {
-  switch (origem) {
-    case DIARIO_ORIG_PLAYER:     return "Player";
-    case DIARIO_ORIG_TRAKT:      return "Trakt";
-    case DIARIO_ORIG_SIMKL:      return "Simkl";
-    case DIARIO_ORIG_CONTA:      return "Conta";
-    case DIARIO_ORIG_LETTERBOXD: return "Letterboxd";
-    default:                     return "Manual";
-  }
+static int contarTags(unsigned tags) {
+  int i, c = 0;
+  for (i = 0; i < DIARIO_TAG_N; i++) if (tags & (1u << i)) c++;
+  return c;
 }
 
-static const char *origemIcone(char origem) {
-  switch (origem) {
-    case DIARIO_ORIG_PLAYER:     return "aj_play";
-    case DIARIO_ORIG_TRAKT:      return "aj_shield-check";
-    case DIARIO_ORIG_SIMKL:      return "aj_shield-check";
-    case DIARIO_ORIG_CONTA:      return "aj_cloud";
-    case DIARIO_ORIG_LETTERBOXD: return "aj_book-open";
-    default:                     return "aj_tag";
-  }
+static int paginasTotal(int n) { return n <= 0 ? 1 : (n + MURAL_PAG - 1) / MURAL_PAG; }
+
+static int itensNaPagina(int n, int pg) {
+  int rest = n - pg * MURAL_PAG;
+  if (rest <= 0) return 0;
+  return rest > MURAL_PAG ? MURAL_PAG : rest;
+}
+
+static int noMesAtual(void) { return S.ano == S.anoAtual && S.mes == S.mesAtual; }
+
+static void mesAnterior(int *ano, int *mes) {
+  if (*mes > 1) (*mes)--;
+  else if (*ano > 2000) { (*ano)--; *mes = 12; }
+}
+
+static void mesSeguinte(int *ano, int *mes) {
+  if (*mes < 12) (*mes)++;
+  else { (*ano)++; *mes = 1; }
+}
+
+static const DiarioEntrada *entradaFoco(void) {
+  if (!S.itens || S.nItens <= 0) return NULL;
+  if (S.muralSel < 0 || S.muralSel >= S.nItens) return NULL;
+  return &S.itens[S.muralSel];
 }
 
 static int mesmoRegistro(const DiarioEntrada *a, const DiarioEntrada *b) {
-  return a && b && !strcmp(a->id, b->id) &&
+  return a && b && a->quando == b->quando &&
          a->temporada == b->temporada && a->episodio == b->episodio &&
-         a->quando == b->quando;
+         strcmp(a->id, b->id) == 0;
 }
 
-// ------------------------------------------------------------------ carga
-
 typedef struct {
-  int filtro;
-  int cont[DF_N];
-  DiarioEntrada *v;
-  int n, cap, falha;
-} ColetaCtx;
+  int id;
+  DiarioEntrada *itens;
+  int n, cap;
+  int nFiltro[DF_N];
+  int temDataAprox;
+  unsigned short ritmo[PERFIL_MAX_DIAS];
+  int ano, mes;
+} ColetaMes;
 
-static int coletarVisita(const DiarioEntrada *e, void *ctx) {
-  ColetaCtx *c = ctx;
+static int visitarEntradaMes(const DiarioEntrada *e, void *ctx) {
+  ColetaMes *c = (ColetaMes *)ctx;
   int f;
-  for (f = 0; f < DF_N; f++) if (filtroCasa(e, f)) c->cont[f]++;
-  if (!filtroCasa(e, c->filtro)) return 1;
-  if (c->n == c->cap) {
+  for (f = 0; f < DF_N; f++) if (filtroCasa(e, f)) c->nFiltro[f]++;
+  if (e->flags & DIARIO_F_DATA_APROX) {
+    c->temDataAprox = 1;
+  } else {
+    int a, m, d;
+    dataDeEpoch(e->quando, &a, &m, &d);
+    if (a == c->ano && m == c->mes && d >= 1 && d <= PERFIL_MAX_DIAS) {
+      if (c->ritmo[d - 1] < 65535u) c->ritmo[d - 1]++;
+    }
+  }
+  if (!filtroCasa(e, S.filtro)) return 1;
+  if (c->n >= c->cap) {
     int ncap = c->cap ? c->cap * 2 : 32;
-    DiarioEntrada *nv = realloc(c->v, sizeof(DiarioEntrada) * (size_t)ncap);
-    if (!nv) { c->falha = 1; return 0; }
-    c->v = nv;
+    DiarioEntrada *ni = (DiarioEntrada *)realloc(c->itens, (size_t)ncap * sizeof *ni);
+    if (!ni) return 0;
+    c->itens = ni;
     c->cap = ncap;
   }
-  c->v[c->n++] = *e;
+  c->itens[c->n++] = *e;
   return 1;
 }
 
-static void atualizarCalendarioHoje(void) {
-  dataDeEpoch(agoraParede(), &S.anoAtual, &S.mesAtual, NULL);
-  if (S.anoAtual < 1970) { S.anoAtual = 2026; S.mesAtual = 1; }
-}
-
 static void recarregar(int preservar) {
-  DiarioEntrada alvo;
-  int tinhaAlvo = preservar && S.itens && S.muralSel >= 0 && S.muralSel < S.nItens;
-  DiarioFiltro f;
-  ColetaCtx c;
-  long long de = 0, ate = 0;
-  int i, totPag;
-  memset(&alvo, 0, sizeof alvo);
-  if (tinhaAlvo) alvo = S.itens[S.muralSel];
-  atualizarCalendarioHoje();
-  if (S.ano <= 0 || S.mes < 1 || S.mes > 12) { S.ano = S.anoAtual; S.mes = S.mesAtual; }
-  if (!podeAvancarMes(S.ano, S.mes, S.anoAtual, S.mesAtual) &&
-      (S.ano > S.anoAtual || S.mes > S.mesAtual)) {
-    S.ano = S.anoAtual; S.mes = S.mesAtual;
-  }
-  janelaMes(S.ano, S.mes, &de, &ate);
-  memset(&f, 0, sizeof f);
-  f.de = de;
-  f.ate = ate;
-  f.decrescente = 1;
+  ColetaMes c;
+  DiarioFiltro fl;
+  DiarioEntrada selAnt;
+  int tinhaSel = preservar && entradaFoco() != NULL;
+  if (tinhaSel) selAnt = *entradaFoco();
   memset(&c, 0, sizeof c);
-  c.filtro = S.filtro;
-  c.v = S.itens;
-  c.cap = S.capItens;
-  diario_percorrer(0, &f, coletarVisita, &c);
-  S.itens = c.v;
-  S.capItens = c.cap;
+  c.ano = S.ano;
+  c.mes = S.mes;
+  memset(&fl, 0, sizeof fl);
+  janelaMes(S.ano, S.mes, &fl.de, &fl.ate);
+  fl.decrescente = 1;
+  diario_percorrer(0, &fl, visitarEntradaMes, &c);
+
+  free(S.itens);
+  S.itens = c.itens;
   S.nItens = c.n;
-  for (i = 0; i < DF_N; i++) S.nFiltro[i] = c.cont[i];
+  S.capItens = c.cap;
+  memcpy(S.nFiltro, c.nFiltro, sizeof S.nFiltro);
+  S.temDataAprox = c.temDataAprox;
+  memcpy(S.ritmoDias, c.ritmo, sizeof S.ritmoDias);
+  S.nDiasMes = diasNoMesLocal(S.ano, S.mes);
+  if (noMesAtual()) {
+    int dm;
+    dataDeEpoch(agoraParede(), NULL, NULL, &dm);
+    S.diaHoje = dm;
+  } else {
+    S.diaHoje = 0;
+  }
+
   S.ultGeracao = diario_geracao(0);
   S.ultDono = diario_dono_geracao();
   S.ultPerfil = perfis_ativo();
 
-  if (S.nItens <= 0) {
-    S.muralSel = 0;
-    S.pagina = 0;
-    if (S.zona == Z_ACOES || S.zona == Z_PAG) { S.zona = Z_MURAL; S.focoIdx = 0; }
-    else if (S.zona == Z_MURAL) S.focoIdx = 0;
-    return;
-  }
-
-  if (tinhaAlvo) {
-    int achou = -1;
-    for (i = 0; i < S.nItens; i++) if (mesmoRegistro(&S.itens[i], &alvo)) { achou = i; break; }
-    if (achou >= 0) S.muralSel = achou;
-  }
-  if (S.muralSel < 0) S.muralSel = 0;
-  if (S.muralSel >= S.nItens) S.muralSel = S.nItens - 1;
-  totPag = paginasTotal(S.nItens);
-  S.pagina = S.muralSel / MURAL_PAG;
-  if (S.pagina >= totPag) S.pagina = totPag - 1;
-  if (S.zona == Z_PAG && totPag <= 1) S.zona = Z_MURAL;
-  if (S.zona == Z_MURAL) {
-    int np = itensNaPagina(S.nItens, S.pagina);
-    if (!(S.nItens <= 7 && S.focoIdx == 7)) {
-      if (S.focoIdx >= np) S.focoIdx = np > 0 ? np - 1 : 0;
-      S.muralSel = S.pagina * MURAL_PAG + S.focoIdx;
+  S.muralSel = 0;
+  S.pagina = 0;
+  if (tinhaSel) {
+    int i;
+    for (i = 0; i < S.nItens; i++) {
+      if (mesmoRegistro(&S.itens[i], &selAnt)) {
+        S.muralSel = i;
+        S.pagina = i / MURAL_PAG;
+        break;
+      }
     }
   }
+  if (S.muralSel >= S.nItens) S.muralSel = S.nItens > 0 ? S.nItens - 1 : 0;
+  if (S.pagina >= paginasTotal(S.nItens)) S.pagina = paginasTotal(S.nItens) - 1;
+  if (S.zona == Z_MURAL) S.focoIdx = S.nItens > 0 ? (S.muralSel % MURAL_PAG) : 0;
 }
 
-static const DiarioEntrada *entradaFoco(void) {
-  if (!S.itens || S.nItens <= 0 || S.muralSel < 0 || S.muralSel >= S.nItens) return NULL;
-  return &S.itens[S.muralSel];
-}
-
-static void nomeArteEntrada(const DiarioEntrada *e, char *titulo, size_t tamTit,
-                            int *ano, char *poster, size_t tamPost) {
-  if (titulo && tamTit) titulo[0] = 0;
-  if (ano) *ano = 0;
-  if (poster && tamPost) poster[0] = 0;
+static void nomeParaUi(const DiarioEntrada *e, char *titulo, size_t tt,
+                       char *poster, size_t tp) {
+  if (titulo && tt) titulo[0] = 0;
+  if (poster && tp) poster[0] = 0;
   if (!e) return;
-  diario_nome(e->id, titulo, tamTit, ano, poster, tamPost);
-  if (poster && tamPost && !poster[0] && !strncmp(e->id, "tt", 2))
-    snprintf(poster, tamPost, "https://images.metahub.space/poster/medium/%s/img", e->id);
-  if (titulo && tamTit && !titulo[0]) snprintf(titulo, tamTit, "%s", e->id);
-}
-
-static void corAlvoEntrada(const DiarioEntrada *e, float amb[3], float marca[3]) {
-  if (e && e->cor != 0) {
-    CorvivaTokens tok;
-    float rgb[3] = {
-      ((e->cor >> 16) & 0xffu) / 255.0f,
-      ((e->cor >> 8) & 0xffu) / 255.0f,
-      (e->cor & 0xffu) / 255.0f
-    };
-    corviva_tokens(rgb, &tok);
-    amb[0] = rgb[0]; amb[1] = rgb[1]; amb[2] = rgb[2];
-    marca[0] = tok.marca[0]; marca[1] = tok.marca[1]; marca[2] = tok.marca[2];
-    return;
+  diario_nome(e->id, titulo, tt, NULL, poster, tp);
+  if (poster && tp && !poster[0] && strncmp(e->id, "tt", 2) == 0) {
+    snprintf(poster, tp, "https://images.metahub.space/poster/medium/%s/img", e->id);
   }
-  ajustes_acento(&amb[0], &amb[1], &amb[2]);
-  ajustes_acento_marca(&marca[0], &marca[1], &marca[2]);
+  if (titulo && tt && !titulo[0]) snprintf(titulo, tt, "%s", e->id);
 }
 
-// ------------------------------------------------------------------ acoes
 
+static void formatarDuracaoCol(int minutos, char *dst, size_t tam) {
+  if (minutos < 60) snprintf(dst, tam, i18n("%d min"), minutos);
+  else {
+    int h = minutos / 60, m = minutos % 60;
+    if (m) snprintf(dst, tam, i18n("%d h %d"), h, m);
+    else snprintf(dst, tam, i18n("%d h"), h);
+  }
+}
+
+// --- Acoes e folhas --------------------------------------------------------
 static void montarAcoesFolha(const DiarioEntrada *e, ListaAcoes *out) {
   out->n = 0;
   if (!e) return;
   out->ids[out->n++] = ACT_DATA;
-  if (e->dormiuSeg > 0 && (e->flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS)))
+  if (e->dormiuSeg > 0 && (e->flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS))) {
     out->ids[out->n++] = ACT_RETOMAR;
-  if (e->flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS | DIARIO_F_PARCIAL))
+  }
+  if (e->flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS | DIARIO_F_PARCIAL)) {
     out->ids[out->n++] = ACT_NAO_DORMI;
+  }
   out->ids[out->n++] = ACT_APAGAR;
-  out->ids[out->n++] = ACT_FECHAR;
 }
 
 static void fecharFolha(void) {
   if (S.folha == FOLHA_NADA) return;
   S.folha = FOLHA_NADA;
+  S.folhaAbrindo = 0;
+  S.folhaInicioAnim = S.folhaAnim;
+  S.folhaProg = 0.0f;
   ponteiro_ocultar();
 }
 
-static int syncDisponivel(void) {
-  DiarioNuvemStatus st;
-  memset(&st, 0, sizeof st);
-  diarionuvem_status(&st);
-  return st.disponivel && st.ligado && !st.sincronizando;
-}
+static void consultarSync(DiarioNuvemStatus *st, char *coS, size_t coN,
+                          char *trS, size_t trN, char *siS, size_t siN,
+                          int *coErr, int *trErr, int *siErr,
+                          int *semConn, int *semConta);
 
 static void abrirFolha(int qual) {
   const DiarioEntrada *e = entradaFoco();
-  if (qual != FOLHA_SYNC && !e) return;
+  if (qual != FOLHA_SYNC && qual != FOLHA_DIAS && !e) return;
+  if (S.folhaVisivel != qual) {
+    S.folhaAnim = 0.0f;
+  }
   S.folha = qual;
+  S.folhaVisivel = qual;
+  S.folhaAbrindo = 1;
+  S.folhaInicioAnim = S.folhaAnim;
+  S.folhaProg = 0.0f;
   if (e) S.folhaEnt = *e;
   else memset(&S.folhaEnt, 0, sizeof S.folhaEnt);
-  S.notaLinha = 0; S.notaCol = 0;
-  S.acaoLinha = 0; S.acaoCol = 0;
-  S.syncFoco = (qual == FOLHA_SYNC && !syncDisponivel()) ? 1 : 0;
-  if (ajustes_animacoes_reduzidas_usuario()) S.folhaAnim = 1.0f;
+
+  S.notaLinha = 0;
+  S.notaCol = e && e->nota10 <= 10 ? (int)e->nota10 : 0;
+  S.acaoLinha = 0;
+  S.syncFoco = 0;
+  if (qual == FOLHA_SYNC) {
+    DiarioNuvemStatus st;
+    char coS[128], trS[96], siS[96];
+    int coErr, trErr, siErr, semConn, semConta;
+    consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
+                  &coErr, &trErr, &siErr, &semConn, &semConta);
+    S.syncFoco = (!semConta && (semConn || st.sincronizando) && st.disponivel) ? 1 : 0;
+  }
+
+  if (qual == FOLHA_DIAS) {
+    S.nDiasFolha = diario_perfil_dias_ativos(0, S.ano, S.mes, S.diasFolha, 31);
+    S.diasSel = 0;
+    S.diasScroll = 0;
+  }
   ponteiro_ocultar();
 }
 
@@ -468,10 +580,16 @@ static void trocarMes(int delta) {
     int a0 = S.ano, m0 = S.mes;
     mesAnterior(&S.ano, &S.mes);
     mudou = (a0 != S.ano || m0 != S.mes);
-  } else if (delta > 0) {
-    mudou = mesProximo(&S.ano, &S.mes, S.anoAtual, S.mesAtual);
+  } else if (delta > 0 && !noMesAtual()) {
+    mesSeguinte(&S.ano, &S.mes);
+    if (S.ano > S.anoAtual || (S.ano == S.anoAtual && S.mes > S.mesAtual)) {
+      S.ano = S.anoAtual;
+      S.mes = S.mesAtual;
+    }
+    mudou = 1;
   }
   if (!mudou) return;
+  S.filtro = DF_TUDO;
   S.pagina = 0;
   S.muralSel = 0;
   if (S.zona == Z_MURAL) S.focoIdx = 0;
@@ -532,12 +650,8 @@ static void definirNotaEntrada(int nota10) {
     int ehEp = S.folhaEnt.tipo == DIARIO_SERIE && S.folhaEnt.episodio > 0;
     const char *midia = S.folhaEnt.tipo == DIARIO_FILME ? "movie" : "series";
     S.folhaEnt.nota10 = (unsigned char)nota10;
-    if (nota10 == 0 && S.notaLinha == 0) S.notaCol = 0;
-    if (!ehEp) {
-      diario_avaliar(0, S.folhaEnt.id, S.folhaEnt.tipo, nota10);
-    }
-    if (ehEp) snprintf(idNota, sizeof idNota, "%s:%d:%d",
-                       S.folhaEnt.id, S.folhaEnt.temporada, S.folhaEnt.episodio);
+    if (!ehEp) diario_avaliar(0, S.folhaEnt.id, S.folhaEnt.tipo, nota10);
+    if (ehEp) snprintf(idNota, sizeof idNota, "%s:%d:%d", S.folhaEnt.id, S.folhaEnt.temporada, S.folhaEnt.episodio);
     else snprintf(idNota, sizeof idNota, "%s", S.folhaEnt.id);
     if (reacao_nota_sincronizar) reacao_nota_sincronizar(idNota, nota10);
     if (nota10 > 0) {
@@ -602,445 +716,1064 @@ static void limparSonoEntrada(void) {
   if (!diario_definir_flags(0, S.folhaEnt.id, S.folhaEnt.temporada,
                             S.folhaEnt.episodio, S.folhaEnt.quando, 0u, mask)) return;
   recarregar(1);
-  if (S.filtro == DF_SONO) {
-    fecharFolha();
-    return;
-  }
+  if (S.filtro == DF_SONO) { fecharFolha(); return; }
   sincronizarFolhaEntrada();
-  {
-    ListaAcoes la;
-    montarAcoesFolha(&S.folhaEnt, &la);
-    if (S.acaoLinha >= la.n) S.acaoLinha = la.n > 0 ? la.n - 1 : 0;
-  }
+  ListaAcoes la;
+  montarAcoesFolha(&S.folhaEnt, &la);
+  S.acaoLinha = 0;
+  (void)la;
 }
 
 static void apagarEntradaDiario(void) {
   if (!diario_apagar(0, S.folhaEnt.id, S.folhaEnt.temporada,
-                     S.folhaEnt.episodio, S.folhaEnt.quando)) return;
-  fecharFolha();
+                      S.folhaEnt.episodio, S.folhaEnt.quando)) return;
   recarregar(0);
-  if (S.nItens > 0) {
+  fecharFolha();
+  if (S.nItens <= 0) {
+    S.zona = diario_n(0) <= 0 ? Z_CAB : Z_MURAL;
+    S.focoIdx = diario_n(0) <= 0 ? CAB_MES_ANT : 0;
+  } else {
     S.zona = Z_MURAL;
     S.focoIdx = S.muralSel % MURAL_PAG;
-  } else {
-    S.zona = Z_MURAL;
-    S.focoIdx = 0;
   }
 }
 
-// ------------------------------------------------------------------ geometria
-
-static void calcularGeo(Geo *g) {
-  float colGap = 28.0f, muralH;
-  memset(g, 0, sizeof *g);
-  t21_inicio(&g->cx, &g->cw);
-  g->topY = ANC(36.0f);
-  g->botY = ANC(1026.0f);
-  g->hdrY = g->topY;
-  g->filterY = g->hdrY + 72.0f;
-  g->bodyY = g->filterY + 68.0f;
-  g->bodyH = fmaxf(320.0f, g->botY - g->bodyY);
-  g->leftX = g->cx;
-  g->leftW = floorf((g->cw - colGap) * 0.36f);
-  g->rightX = g->leftX + g->leftW + colGap;
-  g->rightW = g->cw - g->leftW - colGap;
-  g->gapX = 20.0f;
-  g->gapY = 20.0f;
-  muralH = g->bodyH - 54.0f;
-  g->pw = floorf(fminf((g->rightW - 3.0f * g->gapX) * 0.25f,
-                       ((muralH - g->gapY) * 0.5f) * (2.0f / 3.0f)));
-  if (g->pw < 96.0f) g->pw = 96.0f;
-  g->ph = floorf(g->pw * 1.5f);
-  g->gridX = g->rightX + (g->rightW - (4.0f * g->pw + 3.0f * g->gapX)) * 0.5f;
-  g->gridY = g->bodyY + fmaxf(0.0f, (muralH - (2.0f * g->ph + g->gapY)) * 0.5f);
-  g->pagY = g->gridY + 2.0f * g->ph + g->gapY + 14.0f;
+// --- Superficie Vidro / Solido e Botoes ------------------------------------
+static void desenharSuperficie(GfxRect r, float raioPx, int modal, float a) {
+  plrui_material(r, raioPx, modal, a);
 }
 
-static GfxRect rectMuralSlot(const Geo *g, int slot) {
-  int col = slot % MURAL_COLS, lin = slot / MURAL_COLS;
-  return (GfxRect){
-    g->gridX + (float)col * (g->pw + g->gapX),
-    g->gridY + (float)lin * (g->ph + g->gapY),
-    g->pw, g->ph
-  };
-}
-
-static void textoMesAno(int ano, int mes, char *dst, size_t tam) {
-  const char *nome = (mes >= 1 && mes <= 12) ? i18n(MESES[mes - 1]) : "";
-  idioma_mes_ano(ajustes_idioma(), nome, ano, dst, tam);
-}
-
-static void rotuloCofre(char *dst, size_t tam) {
-  DiarioNuvemStatus st;
-  memset(&st, 0, sizeof st);
-  diarionuvem_status(&st);
-  if (!st.disponivel)
-    snprintf(dst, tam, "%s · %s", i18n("Cofre"), i18n("Indisponível"));
-  else if (!st.ligado)
-    snprintf(dst, tam, "%s · %s", i18n("Cofre"), i18n("Desligado"));
-  else if (st.erro)
-    snprintf(dst, tam, "%s · %s", i18n("Cofre"), i18n("Erro"));
-  else if (st.sincronizando)
-    snprintf(dst, tam, "%s · %s", i18n("Cofre"), i18n("Sincronizando…"));
-  else if (st.pendentes > 0)
-    snprintf(dst, tam, "%s · %d", i18n("Cofre"), st.pendentes);
-  else
-    snprintf(dst, tam, "%s · %s", i18n("Cofre"), i18n("Em dia"));
-}
-
-static void rectsCabecalho(const Geo *g, GfxRect r[CAB_N], GfxRect *rTit, GfxRect *rMesBox) {
-  float x = g->cx, cy = g->hdrY + 30.0f;
-  char mesTxt[64], cofreTxt[80];
-  float wPerf = plrui_botao_largura("Perfil", "pl_chevron-left");
-  TxtLinha tit = txt_linha(TXT_TITULO3, "Diário", 243, 242, 239, 255);
-  float wMes, wCof;
-  r[CAB_PERFIL] = (GfxRect){ x, cy - 30.0f, wPerf, 60.0f };
-  x += wPerf + 18.0f;
-  if (rTit) *rTit = (GfxRect){ x, cy - (float)tit.h * 0.5f, (float)tit.w + 26.0f, (float)tit.h };
-  x += (float)tit.w + 46.0f;
-
-  textoMesAno(S.ano, S.mes, mesTxt, sizeof mesTxt);
-  wMes = fmaxf(196.0f, (float)txt_largura(TXT_ILHA_SEG, mesTxt) + 32.0f);
-  if (rMesBox) *rMesBox = (GfxRect){ x, cy - 28.0f, 44.0f + wMes + 44.0f, 56.0f };
-  r[CAB_MES_ANT] = (GfxRect){ x + 4.0f, cy - 24.0f, 42.0f, 48.0f };
-  r[CAB_MES_PROX] = (GfxRect){ x + 4.0f + 42.0f + wMes, cy - 24.0f, 42.0f, 48.0f };
-  x += 4.0f + 42.0f + wMes + 42.0f + 22.0f;
-
-  rotuloCofre(cofreTxt, sizeof cofreTxt);
-  wCof = (float)txt_largura(TXT_G21B, cofreTxt) + 56.0f + 22.0f + 12.0f;
+static void desenharChip(GfxRect r, const char *rot, const char *ico,
+                         int emFoco, int disabled, float a) {
+  float af = disabled ? 0.40f * a : a;
+  if (emFoco && !disabled) {
+    plrui_pilula_foco(r, af);
+  } else {
+    corTok(r, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, af);
+  }
   {
-    float px = 0, py = 0, pw = 0, ph = 0, sc = gfx_escala_tela_txt();
-    float maxDir = g->cx + g->cw - 260.0f;
-    if (menu_pilula_rect(&px, &py, &pw, &ph) && menu_pilula_alfa() > 0.01f)
-      maxDir = fminf(maxDir, px / sc - 24.0f);
-    if (x + wCof > maxDir) wCof = fmaxf(120.0f, maxDir - x);
-  }
-  r[CAB_COFRE] = (GfxRect){ x, cy - 30.0f, wCof, 60.0f };
-}
-
-static void rectsFiltros(const Geo *g, GfxRect r[DF_N], float *totW) {
-  float x = g->cx + 5.0f, ih = 48.0f;
-  int i;
-  for (i = 0; i < DF_N; i++) {
-    float w = (float)txt_largura(TXT_AJ_SEG, i18n(FILTRO_ROT[i])) + 44.0f;
-    if (i > 0 && S.nFiltro[i] > 0) {
-      char nb[16];
-      snprintf(nb, sizeof nb, "%d", S.nFiltro[i]);
-      w += 10.0f + (float)txt_largura(TXT_ILHA_NUM, nb);
+    int ink = (emFoco && !disabled) ? ajustes_tinta_foco() : 243;
+    float cx = r.x + 22.0f;
+    if (ico && ico[0]) {
+      gfx_icone((GfxRect){ cx, r.y + (r.h - 20.0f) * 0.5f, 20.0f, 20.0f }, ico,
+                (float)ink / 255.0f, (float)ink / 255.0f, (float)ink / 255.0f, af);
+      cx += 28.0f;
     }
-    r[i] = (GfxRect){ x, g->filterY + 5.0f, w, ih };
-    x += w + 4.0f;
-  }
-  if (totW) *totW = x - g->cx + 1.0f;
-}
-
-static void rectsAcoesEditorial(const Geo *g, GfxRect r[3]) {
-  static const char *const rots[3] = { "Nota e tags", "Ações", "Detalhes" };
-  static const char *const icos[3] = { "aj_star", "aj_tag", "aj_play" };
-  float pad = 26.0f, gap = 10.0f, bw[3], tot = 0.0f, x, y;
-  int i;
-  for (i = 0; i < 3; i++) {
-    bw[i] = plrui_botao_largura(rots[i], icos[i]);
-    tot += bw[i] + (i ? gap : 0.0f);
-  }
-  if (tot <= g->leftW - 2.0f * pad) {
-    x = g->leftX + pad;
-    y = g->bodyY + g->bodyH - pad - 60.0f;
-    for (i = 0; i < 3; i++) { r[i] = (GfxRect){ x, y, bw[i], 60.0f }; x += bw[i] + gap; }
-    return;
-  }
-  // 2 linhas em escalas de texto maiores: nunca corta rotulo.
-  x = g->leftX + pad;
-  y = g->bodyY + g->bodyH - pad - 130.0f;
-  r[0] = (GfxRect){ x, y, bw[0], 60.0f };
-  if (bw[0] + gap + bw[1] <= g->leftW - 2.0f * pad) {
-    r[1] = (GfxRect){ x + bw[0] + gap, y, bw[1], 60.0f };
-    r[2] = (GfxRect){ x, y + 70.0f, bw[2], 60.0f };
-  } else {
-    r[1] = (GfxRect){ x, y + 70.0f, bw[1], 60.0f };
-    r[2] = (GfxRect){ x + bw[1] + gap, y + 70.0f, bw[2], 60.0f };
+    uint32_t tc = (emFoco && !disabled)
+                  ? (ink < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK)
+                  : NV_C_GLASS_FG;
+    escreverTokBruta(papelBody(), rot, tc, cx, r.y + (r.h - 24.0f) * 0.5f,
+                     r.w - (cx - r.x) - 16.0f, af);
   }
 }
 
-static GfxRect rectFolha(float w, float h) {
-  float mw = fminf(w, NV_TELA_W - 2.0f * T21_SHEET_MARGIN);
-  float mh = fminf(h, NV_TELA_H - 2.0f * T21_SHEET_MARGIN);
-  float a = anim_suave(S.folhaAnim);
-  float s = anim_mistura(T21_SHEET_SCALE, 1.0f, a);
-  float rw = mw * s, rh = mh * s;
-  return (GfxRect){ (NV_TELA_W - rw) * 0.5f, (NV_TELA_H - rh) * 0.5f, rw, rh };
+static float largChip(const char *rot, const char *ico) {
+  float w = 44.0f + (float)txt_largura_familia(papelBody(), rot, txt_fonte_interface());
+  if (ico && ico[0]) w += 28.0f;
+  return w < 110.0f ? 110.0f : w;
 }
 
-// ------------------------------------------------------------------ ponteiro
+// --- Desenho: Principal (D-01, D-02, D-04, D-05, D-06, D-07) ----------------
+static void ptrCab(int z, int idx) {
+  (void)z;
+  if (S.folha != FOLHA_NADA) return;
+  if (idx == CAB_MES_ANT) { S.zona = Z_CAB; S.focoIdx = CAB_MES_ANT; trocarMes(-1); }
+  else if (idx == CAB_MES_PROX) { S.zona = Z_CAB; S.focoIdx = CAB_MES_ANT; trocarMes(1); }
+  else if (idx == CAB_COFRE) { S.zona = Z_CAB; S.focoIdx = CAB_COFRE; abrirFolha(FOLHA_SYNC); }
+}
 
-static void ptrFecharTela(int a, int b) { (void)a; (void)b; S.querSair = 1; ponteiro_ocultar(); }
-static void ptrFecharFolha(int a, int b) { (void)a; (void)b; fecharFolha(); }
-static void ptrFocarZona(int z, int idx) { S.zona = z; S.focoIdx = idx; }
-
-static void ptrFocarMural(int z, int slot) {
+static void ptrRitmo(int a, int b) { (void)a; (void)b; S.zona = Z_RITMO; abrirFolha(FOLHA_DIAS); }
+static void ptrFiltro(int z, int f) { (void)z; S.zona = Z_FILTROS; S.focoIdx = f; selecionarFiltro(f); }
+static void ptrMural(int z, int slot) {
   int np = itensNaPagina(S.nItens, S.pagina);
   (void)z;
-  if (S.folha != FOLHA_NADA) return;
-  S.zona = Z_MURAL;
-  S.focoIdx = slot;
-  if (slot >= 0 && slot < np) S.muralSel = S.pagina * MURAL_PAG + slot;
+  if (slot >= 0 && slot < np) {
+    S.zona = Z_MURAL;
+    S.focoIdx = slot;
+    S.muralSel = S.pagina * MURAL_PAG + slot;
+  }
 }
-
-static void ptrAtivarCab(int z, int id) {
-  (void)z;
-  if (S.folha != FOLHA_NADA) return;
-  S.zona = Z_CAB; S.focoIdx = id;
-  if (id == CAB_PERFIL) ptrFecharTela(0, 0);
-  else if (id == CAB_MES_ANT) trocarMes(-1);
-  else if (id == CAB_MES_PROX) trocarMes(1);
-  else if (id == CAB_COFRE) abrirFolha(FOLHA_SYNC);
-}
-
-static void ptrAtivarFiltro(int z, int f) {
-  (void)z;
-  if (S.folha != FOLHA_NADA) return;
-  S.zona = Z_FILTROS; S.focoIdx = f;
-  selecionarFiltro(f);
-}
-
-static void ptrAtivarAcao(int z, int i) {
+static void ptrAcao(int z, int id) {
   const DiarioEntrada *e = entradaFoco();
   (void)z;
-  if (S.folha != FOLHA_NADA || !e) return;
-  S.zona = Z_ACOES; S.focoIdx = i;
-  if (i == 0) abrirFolha(FOLHA_NOTA);
-  else if (i == 1) abrirFolha(FOLHA_ACOES);
-  else if (i == 2) pedirDetalhes(e);
+  if (!e) return;
+  S.zona = Z_ACOES;
+  S.focoIdx = id;
+  if (id == 0) abrirFolha(FOLHA_NOTA);
+  else if (id == 1) abrirFolha(FOLHA_ACOES);
+  else if (id == 2) pedirDetalhes(e);
 }
+static void ptrPag(int z, int dir) { (void)z; trocarPagina(dir ? 1 : -1); }
+static void ptrVazio(int z, int b) {
+  (void)z; (void)b;
+  if (S.filtro != DF_TUDO) selecionarFiltro(DF_TUDO);
+  else trocarMes(-1);
+}
+static void ptrFecharFolha(int a, int b) { (void)a; (void)b; fecharFolha(); }
 
-static void ptrAtivarMural(int z, int slot) {
-  int np = itensNaPagina(S.nItens, S.pagina);
-  (void)z;
-  if (S.folha != FOLHA_NADA) return;
-  if (S.nItens == 0) {
-    ponteiro_ocultar();
-    if (S.filtro != DF_TUDO) selecionarFiltro(DF_TUDO);
-    else trocarMes(-1);
+static void consultarSync(DiarioNuvemStatus *st, char *coS, size_t coN,
+                          char *trS, size_t trN, char *siS, size_t siN,
+                          int *coErr, int *trErr, int *siErr,
+                          int *semConn, int *semConta) {
+  memset(st, 0, sizeof *st);
+  diarionuvem_status(st);
+  *coErr = *trErr = *siErr = 0;
+
+#ifdef NV_DIARIOUI_TEST
+  if (S.syncSimAtivo) {
+    int tot = diario_n(0);
+    st->disponivel = S.syncSimDisp;
+    st->ligado = S.syncSimLigado;
+    st->sincronizando = S.syncSimCofreSync;
+    st->erro = S.syncSimCofreErr;
+    st->pendentes = S.syncSimPend;
+    if (!st->disponivel) snprintf(coS, coN, "%s", i18n("Indisponível · precisa de conta Nuvio"));
+    else if (!st->ligado) {
+      snprintf(coS, coN, "%s", i18n("Desligado · o Diário fica só nesta TV"));
+    } else if (st->erro) {
+      *coErr = 1;
+      if (st->pendentes > 0) snprintf(coS, coN, i18n("Erro · %d pendentes"), st->pendentes);
+      else snprintf(coS, coN, "%s", i18n("Erro"));
+    } else if (st->sincronizando) {
+      if (st->pendentes > 0) snprintf(coS, coN, i18n("Sincronizando… · %d pendentes"), st->pendentes);
+      else snprintf(coS, coN, "%s", i18n("Sincronizando…"));
+    } else {
+      snprintf(coS, coN, i18n("Em dia · %d registros na sua conta"), tot);
+    }
+    snprintf(trS, trN, "%s", S.syncSimTraktMsg[0] ? S.syncSimTraktMsg : i18n("Desconectado"));
+    *trErr = S.syncSimTraktErr;
+    snprintf(siS, siN, "%s", S.syncSimSimklMsg[0] ? S.syncSimSimklMsg : i18n("Desconectado"));
+    *siErr = S.syncSimSimklErr;
+    int sc = (!st->disponivel && !S.syncSimTraktAtivo && !S.syncSimSimklAtivo);
+    int sn = ((!st->disponivel || !st->ligado) && !S.syncSimTraktAtivo && !S.syncSimSimklAtivo);
+    if (semConta) *semConta = sc;
+    if (semConn) *semConn = sn;
     return;
   }
-  if (S.nItens <= 7 && slot == 7) { ponteiro_ocultar(); trocarMes(-1); return; }
-  if (slot >= 0 && slot < np) {
-    S.muralSel = S.pagina * MURAL_PAG + slot;
-    S.zona = Z_ACOES;
-    S.focoIdx = 0;
+#endif
+
+  if (!st->disponivel) {
+    snprintf(coS, coN, "%s", i18n("Indisponível · precisa de conta Nuvio"));
+  } else if (!st->ligado) {
+    snprintf(coS, coN, "%s", i18n("Desligado · o Diário fica só nesta TV"));
+  } else if (st->erro) {
+    *coErr = 1;
+    if (st->pendentes > 0) snprintf(coS, coN, i18n("Erro · %d pendentes"), st->pendentes);
+    else snprintf(coS, coN, "%s", i18n("Erro"));
+  } else if (st->sincronizando) {
+    if (st->pendentes > 0) snprintf(coS, coN, i18n("Sincronizando… · %d pendentes"), st->pendentes);
+    else snprintf(coS, coN, "%s", i18n("Sincronizando…"));
+  } else {
+    snprintf(coS, coN, i18n("Em dia · %d registros na sua conta"), diario_n(0));
+  }
+
+  if (trakt_ativo()) {
+    if (trakt_recusada() || trakt_sessao_e_morta()) {
+      *trErr = 1;
+      snprintf(trS, trN, "%s", i18n("Erro · sua sessão do Trakt expirou"));
+    } else snprintf(trS, trN, "%s", i18n("Conectado"));
+  } else if (trakt_aguardando()) snprintf(trS, trN, "%s", i18n("Sincronizando…"));
+  else snprintf(trS, trN, "%s", i18n("Desconectado"));
+
+  if (simkl_ativo()) snprintf(siS, siN, "%s", i18n("Conectado"));
+  else if (simkl_aguardando()) snprintf(siS, siN, "%s", i18n("Sincronizando…"));
+  else snprintf(siS, siN, "%s", i18n("Desconectado"));
+
+  if (semConta) *semConta = (!st->disponivel && !trakt_ativo() && !simkl_ativo());
+  if (semConn) *semConn = ((!st->disponivel || !st->ligado) && !trakt_ativo() && !simkl_ativo());
+}
+
+static int syncDisponivel(void) {
+  DiarioNuvemStatus st;
+  char coS[128], trS[96], siS[96];
+  int coErr, trErr, siErr, semConn, semConta;
+  consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
+                &coErr, &trErr, &siErr, &semConn, &semConta);
+  return !semConta && !semConn && !st.sincronizando;
+}
+
+static void desenharCabecalho(float a, int ptr) {
+  char per[64], coS[128], trS[96], siS[96];
+  DiarioNuvemStatus st;
+  int coErr, trErr, siErr, semConn, emMes, emCofre, noLim;
+  float hr, hg, hb, ha;
+  tokRgba(NV_C_GLASS_FG, &hr, &hg, &hb, &ha);
+
+  escreverTok(papelDisplay(), i18n("Diário"), NV_C_GLASS_FG, DU_INSET_X, DU_HDR_Y - 4.0f, 180.0f, a);
+
+  // Seletor de mes (diario:mes, xy=(284,108), h=48)
+  idioma_mes_ano(ajustes_idioma(), i18n(MESES[S.mes - 1]), S.ano, per, sizeof per);
+  emMes = (S.zona == Z_CAB && (S.focoIdx == CAB_MES_ANT || S.focoIdx == CAB_MES_PROX));
+  noLim = noMesAtual();
+  {
+    int pw = txt_largura_familia(papelBodyL(), per, txt_fonte_interface());
+    float mw = 48.0f + (float)pw + 48.0f;
+    GfxRect mr = { DU_MES_X, DU_MES_Y, mw, 48.0f };
+    if (emMes) {
+      corTok(mr, 0.5f, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a);
+    } else {
+      corTok(mr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a * 0.65f);
+    }
+    gfx_icone((GfxRect){ mr.x + 14.0f, mr.y + 14.0f, 20.0f, 20.0f }, "pl_chevron-left",
+              hr, hg, hb, (emMes ? 1.0f : 0.65f) * a);
+    escreverTokBruta(papelBodyL(), per, emMes ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
+                     mr.x + 48.0f, mr.y + 10.0f, (float)pw + 8.0f, a);
+    gfx_icone((GfxRect){ mr.x + mw - 34.0f, mr.y + 14.0f, 20.0f, 20.0f }, "pl_chevron-right",
+              hr, hg, hb, (noLim ? 0.25f : (emMes ? 1.0f : 0.65f)) * a);
+    if (ptr) {
+      ponteiro_alvo(mr.x, mr.y, mr.w * 0.5f, mr.h, NULL, ptrCab, Z_CAB, CAB_MES_ANT);
+      if (!noLim) ponteiro_alvo(mr.x + mr.w * 0.5f, mr.y, mr.w * 0.5f, mr.h, NULL, ptrCab, Z_CAB, CAB_MES_PROX);
+    }
+  }
+
+  // Pilula Cofre (diario:cofre, x=1560, y=100, abaixo do relogio y=31..87)
+  consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
+                &coErr, &trErr, &siErr, &semConn, NULL);
+  emCofre = (S.zona == Z_CAB && S.focoIdx == CAB_COFRE);
+  {
+    const char *stLbl = st.disponivel ? (!st.ligado ? i18n("Desligado") : (st.erro ? i18n("Erro") : i18n("Em dia")))
+                                      : i18n("Desconectado");
+    uint32_t stCor = st.disponivel ? (!st.ligado ? NV_C_GLASS_FG_45 : (st.erro ? NV_C_STATUS_RED : NV_C_STATUS_GREEN))
+                                   : NV_C_GLASS_FG_45;
+    const char *cofLbl = i18n("Cofre");
+    int cw1 = txt_largura_familia(papelBody(), cofLbl, txt_fonte_interface());
+    int cw2 = txt_largura_familia(papelCap(), stLbl, txt_fonte_interface());
+    float pw = 56.0f + (float)cw1 + 12.0f + (float)cw2 + 24.0f;
+    float px = (DU_PAGE_X + DU_PAGE_W - 48.0f) - pw;
+    GfxRect cr = { px, DU_COFRE_Y, pw, 56.0f };
+    if (emCofre) plrui_linha_foco(cr, 28.0f, a);
+    else corTok(cr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
+    gfx_icone((GfxRect){ cr.x + 18.0f, cr.y + 18.0f, 20.0f, 20.0f }, "aj_cloud",
+              hr, hg, hb, 0.85f * a);
+    escreverTokBruta(papelBody(), cofLbl, NV_C_GLASS_FG, cr.x + 48.0f, cr.y + 15.0f, (float)cw1 + 8.0f, a);
+    escreverTokBruta(papelCap(), stLbl, stCor, cr.x + 48.0f + (float)cw1 + 12.0f, cr.y + 19.0f, (float)cw2 + 8.0f, a);
+    if (ptr) ponteiro_alvo(cr.x, cr.y, cr.w, cr.h, NULL, ptrCab, Z_CAB, CAB_COFRE);
   }
 }
 
-static void ptrAtivarPag(int z, int dir) {
-  (void)z;
-  if (S.folha != FOLHA_NADA) return;
-  S.zona = Z_PAG; S.focoIdx = dir ? 1 : 0;
-  trocarPagina(dir ? 1 : -1);
+static void desenharRitmoTopo(float a, int ptr) {
+  int nD = S.nDiasMes > 0 ? S.nDiasMes : 30;
+  float x = DU_RITMO_X, y = DU_RITMO_Y;
+  float w = 1760.0f;
+  float h = 108.0f;
+  int em = (S.zona == Z_RITMO);
+  char tit[128];
+  float ar, ag, ab;
+  acento(&ar, &ag, &ab);
+
+  if (em) plrui_linha_foco((GfxRect){ x, y, w, h }, 20.0f, a);
+
+  if (S.temDataAprox) {
+    snprintf(tit, sizeof tit, i18n("Ritmo de %s · datas aproximadas ficam fora do ritmo"),
+             i18n(MESES[S.mes - 1]));
+  } else {
+    snprintf(tit, sizeof tit, i18n("Ritmo de %s"), i18n(MESES[S.mes - 1]));
+  }
+  escreverTokBruta(papelCap(), tit, NV_C_GLASS_FG_45, x + 16.0f, y + 8.0f, w - 32.0f, a);
+
+  {
+    float gx = x + 16.0f;
+    float gw = w - 32.0f;
+    float gap = 10.0f;
+    float cw = (gw - gap * (float)(nD - 1)) / (float)nD;
+    float ch = 46.0f;
+    float cy = y + 36.0f;
+    if (cw > 52.0f) cw = 52.0f;
+    for (int d = 0; d < nD; d++) {
+      GfxRect sq = { gx + (float)d * (cw + gap), cy, cw, ch };
+      unsigned v = (d < PERFIL_MAX_DIAS) ? S.ritmoDias[d] : 0;
+      if (v == 0) {
+        corTok(sq, 10.0f / ch, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
+      } else {
+        float op = v >= 3 ? 0.88f : v == 2 ? 0.60f : 0.36f;
+        gfx_cor(sq, 10.0f / ch, ar, ag, ab, op * a);
+      }
+      if (d + 1 == S.diaHoje) {
+        corTok((GfxRect){ sq.x + cw * 0.5f - 4.0f, cy + ch + 8.0f, 8.0f, 8.0f },
+               0.5f, NV_C_GLASS_FG, a);
+      }
+    }
+  }
+  if (ptr) ponteiro_alvo(x, y, w, h, NULL, ptrRitmo, 0, 0);
 }
 
-static void ptrNotaEstrela(int nota, int b) { (void)b; S.notaLinha = 0; S.notaCol = 0; definirNotaEntrada(nota); }
-static void ptrNotaFocarEstrela(int nota, int b) { (void)nota; (void)b; S.notaLinha = 0; S.notaCol = 0; }
-static void ptrNotaLimpar(int a, int b) { (void)a; (void)b; S.notaLinha = 0; S.notaCol = 0; definirNotaEntrada(0); }
-static void ptrNotaCoracao(int a, int b) { (void)a; (void)b; S.notaLinha = 1; S.notaCol = 0; alternarCoracaoEntrada(); }
-static void ptrNotaTag(int idx, int b) { (void)b; S.notaLinha = 2 + idx / TAG_COLS; S.notaCol = idx % TAG_COLS; alternarTagEntrada(idx); }
-static void ptrNotaFocarTag(int idx, int b) { (void)b; S.notaLinha = 2 + idx / TAG_COLS; S.notaCol = idx % TAG_COLS; }
-static void ptrNotaFocar(int lin, int col) { S.notaLinha = lin; S.notaCol = col; }
+static void desenharFiltros(float a, int ptr) {
+  float x = DU_FILT_X, y = DU_FILT_Y;
+  for (int f = 0; f < DF_N; f++) {
+    char num[16];
+    const char *rot = i18n(FILTRO_ROT[f]);
+    int rw = txt_largura_familia(papelBody(), rot, txt_fonte_interface());
+    snprintf(num, sizeof num, "%d", S.nFiltro[f]);
+    int nw = txt_largura_familia(papelMin(), num, txt_fonte_interface());
+    float pw = 22.0f + (float)rw + 10.0f + (float)nw + 22.0f;
+    GfxRect pr = { x, y, pw, 48.0f };
+    int em = (S.zona == Z_FILTROS && S.focoIdx == f);
+    int ativo = (S.filtro == f);
 
-static void ptrAcaoFocar(int act, int sub) {
-  ListaAcoes la;
-  int i;
-  montarAcoesFolha(&S.folhaEnt, &la);
-  for (i = 0; i < la.n; i++) {
-    if (la.ids[i] == act) {
-      S.acaoLinha = i;
-      S.acaoCol = (act == ACT_DATA && sub > 0) ? 1 : 0;
-      return;
+    if (em) {
+      plrui_pilula_foco(pr, a);
+    } else if (ativo) {
+      corTok(pr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
+    }
+    {
+      int ink = em ? ajustes_tinta_foco() : 243;
+      uint32_t tc = em ? (ink < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK)
+                       : (ativo ? NV_C_GLASS_FG : NV_C_GLASS_FG_66);
+      escreverTokBruta(papelBody(), rot, tc, pr.x + 22.0f, pr.y + 11.0f, (float)rw + 8.0f, a);
+      escreverTokBruta(papelMin(), num, em ? tc : NV_C_GLASS_FG_45,
+                       pr.x + 22.0f + (float)rw + 10.0f, pr.y + 15.0f, (float)nw + 8.0f, a);
+    }
+    if (ptr) ponteiro_alvo(pr.x, pr.y, pr.w, pr.h, NULL, ptrFiltro, Z_FILTROS, f);
+    x += pw + 10.0f;
+  }
+}
+
+static void formatarMetaCartao(const DiarioEntrada *e, char *dst, size_t tam) {
+  char dat[40] = "", nota[32] = "", extra[48] = "", tempo[24] = "";
+  int ano, mes, dia;
+  if (!e || !dst || !tam) return;
+  dataDeEpoch(e->quando, &ano, &mes, &dia);
+  if (e->flags & DIARIO_F_DATA_APROX) snprintf(dat, sizeof dat, "%s", i18n("data aprox."));
+  else idioma_data_curta(ajustes_idioma(), dia, idioma_mes_curto(ajustes_idioma(), mes - 1), 0, dat, sizeof dat);
+  if (e->nota10 > 0) snprintf(nota, sizeof nota, i18n("nota %d"), e->nota10);
+  if (e->flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS)) snprintf(extra, sizeof extra, "%s", i18n("sono"));
+  else if (e->flags & DIARIO_F_CORACAO) snprintf(extra, sizeof extra, "%s", i18n("coração"));
+  else if (e->flags & DIARIO_F_JUNTOS) snprintf(extra, sizeof extra, "%s", i18n("Juntos"));
+  if (!nota[0] && !extra[0] && (e->durSeg > 0 || e->seg > 0)) {
+    int mins = (e->seg > 0 ? e->seg : e->durSeg) / 60;
+    if (mins > 0) formatarDuracaoCol(mins, tempo, sizeof tempo);
+  }
+  if (e->tipo == DIARIO_SERIE && (e->temporada > 0 || e->episodio > 0)) {
+    snprintf(dst, tam, "S%d · E%d · %s · %s · %s · %s",
+             e->temporada, e->episodio, dat, nota, extra, tempo);
+  } else {
+    snprintf(dst, tam, "%s · %s · %s · %s", dat, nota, extra, tempo);
+  }
+  plrui_limpar_sep(dst);
+}
+
+// D-01 Pose B: Editorial com linha de tags reservada -> botoes em y = 836 sempre!
+static void desenharEditorial(float a, int ptr) {
+  const DiarioEntrada *e = entradaFoco();
+  char tit[160] = "", post[512] = "", meta[160] = "";
+  float x = DU_EDIT_X, y = DU_EDIT_Y, w = DU_EDIT_W;
+  if (!e) return;
+
+  nomeParaUi(e, tit, sizeof tit, post, sizeof post);
+  {
+    GfxRect ar = { x, y, w, 308.0f };
+    GLuint tex = post[0] ? tex_obter_larg(post, w) : 0;
+    if (tex) {
+      gfx_tex_aspect_atual = tex_aspecto(post);
+      gfx_rect(ar, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 20.0f / ar.h, 0.0f, 0.0f, 0.0f, a);
+      gfx_tex_aspect_atual = 0;
+    } else {
+      desenharSuperficie(ar, 20.0f, 0, a);
+    }
+  }
+
+  escreverTokBruta(papelTitle(), tit, NV_C_GLASS_FG, x, y + 324.0f, w, a);
+  formatarMetaCartao(e, meta, sizeof meta);
+  escreverTokBruta(papelCap(), meta, NV_C_GLASS_FG_45, x, y + 364.0f, w, a);
+
+  // Linha de tags RESERVADA em y = 782 (Pose B)
+  {
+    float tx = x, ty = y + 398.0f;
+    int mostradas = 0;
+    for (int t = 0; t < DIARIO_TAG_N && mostradas < 3; t++) {
+      if (!(e->tags & (1u << t))) continue;
+      const char *tRot = i18n(TAG_ROT[t]);
+      float tw = 24.0f + (float)txt_largura_familia(papelMin(), tRot, txt_fonte_interface());
+      GfxRect tr = { tx, ty, tw, 34.0f };
+      corTok(tr, 10.0f / 34.0f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+      escreverTokBruta(papelMin(), tRot, NV_C_GLASS_FG_88, tr.x + 12.0f, tr.y + 8.0f, tw - 12.0f, a);
+      tx += tw + 8.0f;
+      mostradas++;
+    }
+  }
+
+  // 3 Botoes sempre em y = DU_ACT_Y (836)
+  {
+    const char *rot[3] = { i18n("Nota"), i18n("Ações"), i18n("Detalhes") };
+    const char *ico[3] = { "aj_star", "aj_ellipsis", "aj_info" };
+    float bx = x;
+    for (int i = 0; i < 3; i++) {
+      float bw = largChip(rot[i], ico[i]);
+      GfxRect br = { bx, DU_ACT_Y, bw, 56.0f };
+      int em = (S.zona == Z_ACOES && S.focoIdx == i);
+      desenharChip(br, rot[i], ico[i], em, 0, a);
+      if (ptr) ponteiro_alvo(br.x, br.y, br.w, br.h, NULL, ptrAcao, Z_ACOES, i);
+      bx += bw + 12.0f;
     }
   }
 }
-static void ptrAcaoExec(int act, int sub) {
-  if (act == ACT_DATA) mudarDataEntrada(sub < 0 ? -1 : 1);
+
+static void desenharMural(float a, int ptr) {
+  int np = itensNaPagina(S.nItens, S.pagina);
+  int ini = S.pagina * MURAL_PAG;
+  int totPag = paginasTotal(S.nItens);
+
+  for (int slot = 0; slot < np; slot++) {
+    const DiarioEntrada *e = &S.itens[ini + slot];
+    int col = slot % MURAL_COLS, lin = slot / MURAL_COLS;
+    float cx = DU_MUR_X + (float)col * (DU_SLOT_W + DU_SLOT_GX);
+    float cy = DU_MUR_Y + (float)lin * (DU_SLOT_H + DU_SLOT_GY);
+    GfxRect cell = { cx - 10.0f, cy - 10.0f, DU_SLOT_W + 20.0f, DU_SLOT_H + 14.0f };
+    GfxRect artR = { cx, cy, DU_SLOT_W, DU_SLOT_ART_H };
+    int em = (S.zona == Z_MURAL && S.focoIdx == slot);
+    char tit[160] = "", post[512] = "", meta[128] = "";
+
+    if (em) {
+      plrui_linha_foco(cell, 20.0f, a);
+    }
+    nomeParaUi(e, tit, sizeof tit, post, sizeof post);
+    GLuint tex = post[0] ? tex_obter_larg(post, DU_SLOT_W) : 0;
+    if (tex) {
+      gfx_tex_aspect_atual = tex_aspecto(post);
+      gfx_rect(artR, tex, GFX_VITRINE, 0.0f, 0.35f, 0.0f, 14.0f / artR.h, 0.0f, 0.0f, 0.0f, a);
+      gfx_tex_aspect_atual = 0;
+    } else {
+      desenharSuperficie(artR, 14.0f, 0, a);
+    }
+
+    escreverTokBruta(papelBodyL(), tit, em ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
+                     cx, cy + DU_SLOT_ART_H + 12.0f, DU_SLOT_W, a);
+    formatarMetaCartao(e, meta, sizeof meta);
+    escreverTokBruta(papelCap(), meta, NV_C_GLASS_FG_45,
+                     cx, cy + DU_SLOT_ART_H + 44.0f, DU_SLOT_W, a);
+    if (ptr) ponteiro_alvo(cell.x, cell.y, cell.w, cell.h, NULL, ptrMural, Z_MURAL, slot);
+  }
+
+  // Paginacao < 1 de 6 >
+  if (S.nItens > MURAL_PAG) {
+    char pStr[48];
+    snprintf(pStr, sizeof pStr, i18n("%d de %d"), S.pagina + 1, totPag);
+    float px = DU_PAG_X;
+    float hr, hg, hb, ha;
+    tokRgba(NV_C_GLASS_FG, &hr, &hg, &hb, &ha);
+    gfx_icone((GfxRect){ px, DU_PAG_Y, 20.0f, 20.0f }, "pl_chevron-left",
+              hr, hg, hb, (S.pagina > 0 ? 0.85f : 0.25f) * a);
+    float pw = escreverTokBruta(papelCap(), pStr, NV_C_GLASS_FG_66, px + 28.0f, DU_PAG_Y, 100.0f, a);
+    gfx_icone((GfxRect){ px + 36.0f + pw, DU_PAG_Y, 20.0f, 20.0f }, "pl_chevron-right",
+              hr, hg, hb, (S.pagina + 1 < totPag ? 0.85f : 0.25f) * a);
+    if (ptr) {
+      ponteiro_alvo(px - 8.0f, DU_PAG_Y - 8.0f, 52.0f, 36.0f, NULL, ptrPag, Z_PAG, 0);
+      ponteiro_alvo(px + pw + 24.0f, DU_PAG_Y - 8.0f, 52.0f, 36.0f, NULL, ptrPag, Z_PAG, 1);
+    }
+  }
+}
+
+static void desenharVazio(float a, int ptr) {
+  int totalDiario = diario_n(0);
+  const char *ico = "aj_book-open";
+  const char *tit = i18n("Seu Diário ainda está vazio");
+  const char *sub = i18n("Filmes e episódios assistidos aparecem aqui automaticamente.");
+  const char *btn = NULL;
+
+  if (totalDiario <= 0) {
+    // D-05: Diario totalmente vazio -> sem botao
+    ico = "aj_book-open";
+    tit = i18n("Seu Diário ainda está vazio");
+    sub = i18n("Filmes e episódios assistidos aparecem aqui automaticamente.");
+    btn = NULL;
+  } else if (S.filtro != DF_TUDO && S.nFiltro[DF_TUDO] > 0) {
+    // D-06: filtro vazio neste mes
+    ico = "aj_funnel";
+    tit = i18n("Nenhuma entrada neste filtro");
+    sub = i18n("Experimente outro filtro ou veja todos os registros do mês.");
+    btn = "Ver tudo";
+  } else {
+    // D-07: mes vazio (com historico no Diario)
+    ico = "aj_calendar";
+    tit = i18n("Nenhuma entrada neste mês");
+    sub = i18n("Navegue para meses anteriores ou sincronize seu histórico.");
+    btn = "Mês anterior";
+  }
+
+  float cx = NV_TELA_W * 0.5f;
+  float cy = 536.0f;
+  float hr, hg, hb, ha;
+  tokRgba(NV_C_GLASS_FG_45, &hr, &hg, &hb, &ha);
+  gfx_icone((GfxRect){ cx - 22.0f, cy - 66.0f, 44.0f, 44.0f }, ico, hr, hg, hb, ha * a);
+
+  {
+    int tw = txt_largura_familia(papelTitle(), tit, txt_fonte_interface());
+    int sw = txt_largura_familia(papelBody(), sub, txt_fonte_interface());
+    escreverTokBruta(papelTitle(), tit, NV_C_GLASS_FG, cx - (float)tw * 0.5f, cy, (float)tw + 16.0f, a);
+    escreverTokBruta(papelBody(), sub, NV_C_GLASS_FG_45, cx - (float)sw * 0.5f, cy + 44.0f, (float)sw + 16.0f, a);
+  }
+
+  if (btn) {
+    float bw = modal21_botao_largura(btn, NULL);
+    GfxRect br = { cx - bw * 0.5f, cy + 96.0f, bw, MODAL21_BOTAO_H };
+    int em = (S.zona == Z_MURAL);
+    modal21_botao(br, btn, NULL, em, MODAL21_BTN_NORMAL, a);
+    if (ptr) ponteiro_alvo(br.x, br.y, br.w, br.h, NULL, ptrVazio, 0, 0);
+  }
+}
+
+// --- Desenho das 4 Folhas (T1: 320/180/120 ms) -------------------------------
+static void desenharFolhaDias(GfxRect sh, float a, int ptr) {
+  float x = sh.x + 36.0f, y = sh.y + 36.0f, w = sh.w - 72.0f;
+  char sub[64];
+  escreverTok(papelTitle(), i18n("Dias ativos"), NV_C_GLASS_FG, x, y, w, a);
+  if (S.nDiasFolha == 1) snprintf(sub, sizeof sub, i18n("1 dia em %s"), i18n(MESES[S.mes - 1]));
+  else snprintf(sub, sizeof sub, i18n("%d dias em %s"), S.nDiasFolha, i18n(MESES[S.mes - 1]));
+  escreverTokBruta(papelCap(), sub, NV_C_GLASS_FG_45, x, y + 38.0f, w, a);
+
+  if (S.nDiasFolha <= 0) {
+    // D-16: folha vazia sem alvo de foco; Back fecha
+    float fr, fg, fb, fa;
+    tokRgba(NV_C_GLASS_FG_45, &fr, &fg, &fb, &fa);
+    gfx_icone((GfxRect){ x, y + 96.0f, 32.0f, 32.0f }, "aj_calendar", fr, fg, fb, fa * a);
+    escreverTok(papelBody(), i18n("Nenhum dia com filme ou episódio registrado neste mês."),
+                NV_C_GLASS_FG_66, x, y + 146.0f, w, a);
+    return;
+  }
+
+  float ry = y + 86.0f;
+  int vis = S.nDiasFolha < 6 ? S.nDiasFolha : 6;
+  for (int i = 0; i < vis; i++) {
+    int idx = S.diasScroll + i;
+    if (idx < 0 || idx >= S.nDiasFolha) break;
+    const PerfilDiaAtivo *dv = &S.diasFolha[idx];
+    GfxRect lr = { x, ry + (float)i * 86.0f, w, 78.0f };
+    int em = (idx == S.diasSel);
+    int wday = 0;
+    char dCurta[32] = "", cabDia[64], durS[32];
+
+    if (em) plrui_linha_foco(lr, 16.0f, a);
+    diaSemanaEpoch(S.ano, S.mes, dv->dia, &wday);
+    idioma_data_curta(ajustes_idioma(), dv->dia, idioma_mes_curto(ajustes_idioma(), dv->mes - 1),
+                      0, dCurta, sizeof dCurta);
+    snprintf(cabDia, sizeof cabDia, "%s · %s", dCurta, i18n(DIAS_SEM[wday]));
+    formatarDuracaoCol(dv->totalMinutos, durS, sizeof durS);
+
+    escreverTokBruta(papelBodyL(), cabDia, em ? NV_C_GLASS_FG : NV_C_GLASS_FG_88,
+                     lr.x + 18.0f, lr.y + 12.0f, lr.w - 150.0f, a);
+    escreverTokBruta(papelCap(), dv->resumo, NV_C_GLASS_FG_45,
+                     lr.x + 18.0f, lr.y + 44.0f, lr.w - 150.0f, a);
+    escreverDirTok(papelCap(), durS, NV_C_GLASS_FG_66,
+                   lr.x + lr.w - 18.0f, lr.y + 26.0f, 120.0f, a);
+  }
+  (void)ptr;
+}
+
+static void clickNota(int val, int b) { (void)b; S.notaLinha = 0; S.notaCol = val; definirNotaEntrada(val); }
+static void clickCoracao(int u, int b) { (void)u; (void)b; S.notaLinha = 1; alternarCoracaoEntrada(); }
+static void clickTag(int t, int b) { (void)b; alternarTagEntrada(t); }
+
+static void desenharFolhaNota(GfxRect sh, float a, int ptr) {
+  float x = sh.x + 40.0f, y = sh.y + 40.0f, w = sh.w - 80.0f;
+  char tit[160] = "", post[512] = "", sub[128] = "", epS[192] = "", durS[24] = "";
+  char tagTit[48];
+  int ano, mes, dia;
+  float ar, ag, ab;
+  acento(&ar, &ag, &ab);
+
+  nomeParaUi(&S.folhaEnt, tit, sizeof tit, post, sizeof post);
+  if (S.folhaEnt.tipo == DIARIO_SERIE && (S.folhaEnt.temporada || S.folhaEnt.episodio)) {
+    snprintf(epS, sizeof epS, "%s · S%d · E%d", tit, S.folhaEnt.temporada, S.folhaEnt.episodio);
+  } else snprintf(epS, sizeof epS, "%s", tit);
+  dataDeEpoch(S.folhaEnt.quando, &ano, &mes, &dia);
+  idioma_data_curta(ajustes_idioma(), dia, idioma_mes_curto(ajustes_idioma(), mes - 1), 0, sub, sizeof sub);
+  if (S.folhaEnt.durSeg > 0 || S.folhaEnt.seg > 0) {
+    formatarDuracaoCol((S.folhaEnt.seg > 0 ? S.folhaEnt.seg : S.folhaEnt.durSeg) / 60, durS, sizeof durS);
+  }
+  {
+    char linSub[160];
+    snprintf(linSub, sizeof linSub, "%s · %s", sub, durS);
+    plrui_limpar_sep(linSub);
+    escreverTokBruta(papelTitle(), epS, NV_C_GLASS_FG, x, y, w, a);
+    escreverTokBruta(papelCap(), linSub, NV_C_GLASS_FG_45, x, y + 40.0f, w, a);
+  }
+
+  // Linha 0: Nota 0..10 (nota:<n>)
+  y += 88.0f;
+  escreverTok(papelBody(), i18n("Nota"), NV_C_GLASS_FG_66, x, y, 200.0f, a);
+  y += 38.0f;
+  for (int n = 0; n <= 10; n++) {
+    float bx = x + (float)n * 82.0f;
+    GfxRect cr = { bx, y, 72.0f, 72.0f };
+    int em = (S.notaLinha == 0 && S.notaCol == n);
+    int sel = (S.folhaEnt.nota10 == n && n > 0) || (n == 0 && S.folhaEnt.nota10 == 0 && em);
+    char num[16];
+    if (em) {
+      gfx_cor(cr, 0.5f, ar, ag, ab, a);
+    } else if (sel) {
+      corTok(cr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
+    } else {
+      corTok(cr, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+    }
+    snprintf(num, sizeof num, "%d", n);
+    int nw = txt_largura_familia(papelBodyL(), num, txt_fonte_interface());
+    int ink = em ? ajustes_tinta_foco() : 243;
+    uint32_t tc = em ? (ink < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK) : NV_C_GLASS_FG;
+    escreverTokBruta(papelBodyL(), num, tc, cr.x + (cr.w - (float)nw) * 0.5f, cr.y + 22.0f, 40.0f, a);
+    if (ptr) ponteiro_alvo(cr.x, cr.y, cr.w, cr.h, NULL, clickNota, n, 0);
+  }
+
+  // Linha 1: Coracao (nota:coracao)
+  y += 98.0f;
+  {
+    int em = (S.notaLinha == 1);
+    int on = (S.folhaEnt.flags & DIARIO_F_CORACAO) != 0;
+    float fr, fg, fb, fa;
+    tokRgba(NV_C_GLASS_FG_88, &fr, &fg, &fb, &fa);
+    if (em) plrui_linha_foco((GfxRect){ x - 12.0f, y - 6.0f, 240.0f, 52.0f }, 26.0f, a);
+    gfx_icone((GfxRect){ x, y + 10.0f, 20.0f, 20.0f }, "aj_heart", fr, fg, fb, fa * a);
+    float cw = escreverTok(papelBody(), i18n("Coração"), NV_C_GLASS_FG, x + 32.0f, y + 6.0f, 160.0f, a);
+    GfxRect swR = { x + 48.0f + cw, y + 6.0f, 52.0f, 28.0f };
+    if (on) gfx_cor(swR, 0.5f, ar, ag, ab, a);
+    else corTok(swR, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
+    corTok((GfxRect){ swR.x + (on ? 27.0f : 3.0f), swR.y + 3.0f, 22.0f, 22.0f },
+           0.5f, NV_C_ACCENT_INK, a);
+    if (ptr) ponteiro_alvo(x, y, 240.0f, 44.0f, NULL, clickCoracao, 0, 0);
+  }
+
+  // Linhas 2..4: Tags 4x3 (nota:tag:<n>)
+  y += 68.0f;
+  snprintf(tagTit, sizeof tagTit, i18n("Tags %d de %d"), contarTags(S.folhaEnt.tags), TAG_LIMITE);
+  escreverTokBruta(papelBody(), tagTit, NV_C_GLASS_FG_66, x, y, 300.0f, a);
+  y += 40.0f;
+  {
+    float gw = (w - 36.0f) / (float)TAG_COLS;
+    for (int t = 0; t < DIARIO_TAG_N; t++) {
+      int r0 = t / TAG_COLS, c0 = t % TAG_COLS;
+      GfxRect tr = { x + (float)c0 * (gw + 12.0f), y + (float)r0 * 64.0f, gw, 52.0f };
+      int em = (S.notaLinha == 2 + r0 && S.notaCol == c0);
+      int on = (S.folhaEnt.tags & (1u << t)) != 0;
+      char rotBuf[64];
+      if (on) snprintf(rotBuf, sizeof rotBuf, "✓ %s", i18n(TAG_ROT[t]));
+      else snprintf(rotBuf, sizeof rotBuf, "%s", i18n(TAG_ROT[t]));
+
+      if (em) {
+        plrui_pilula_foco(tr, a);
+      } else if (on) {
+        corTok(tr, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
+      } else {
+        corTok(tr, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+      }
+      int ink = em ? ajustes_tinta_foco() : 243;
+      uint32_t tc = em ? (ink < 128 ? NV_C_OSK_FOCUS_INK : NV_C_ACCENT_INK) : NV_C_GLASS_FG;
+      int rw = txt_largura_familia(papelBody(), rotBuf, txt_fonte_interface());
+      escreverTokBruta(papelBody(), rotBuf, tc,
+                       tr.x + (tr.w - (float)rw) * 0.5f, tr.y + 13.0f, tr.w - 16.0f, a);
+      if (ptr) ponteiro_alvo(tr.x, tr.y, tr.w, tr.h, NULL, clickTag, t, 0);
+    }
+  }
+}
+
+static void clickAcaoItem(int act, int b) {
+  (void)b;
+  if (act == ACT_DATA) mudarDataEntrada(-1);
   else if (act == ACT_RETOMAR) pedirRetomar(&S.folhaEnt);
   else if (act == ACT_NAO_DORMI) limparSonoEntrada();
   else if (act == ACT_APAGAR) apagarEntradaDiario();
-  else if (act == ACT_FECHAR) fecharFolha();
 }
 
-static void ptrSyncFocar(int id, int b) {
-  (void)b;
-  if (id == 0 && !syncDisponivel()) { S.syncFoco = 1; return; }
-  S.syncFoco = id;
-}
-static void ptrSyncAtivar(int id, int b) {
-  (void)b;
-  if (id == 0 && !syncDisponivel()) { S.syncFoco = 1; return; }
-  S.syncFoco = id;
-  if (id == 0) { diarionuvem_sincronizar_agora(); S.pediuSync = 1; }
-  else fecharFolha();
-}
-
-// ------------------------------------------------------------------ entrada
-
-static int ehVoltar(const SDL_Event *e) {
-  SDL_Keycode k = e->key.keysym.sym;
-  return k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
-         k == SDLK_DELETE || e->key.keysym.scancode == (SDL_Scancode)NV_SCANCODE_BACK;
-}
-
-static int ehOk(SDL_Keycode k) {
-  return k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
-}
-
-static void eventoFolhaNota(SDL_Keycode k, int ok) {
-  if (k == SDLK_UP && S.notaLinha > 0) {
-    S.notaLinha--;
-    if (S.notaLinha == 0 && S.notaCol > 1) S.notaCol = 0;
-    if (S.notaLinha == 0 && S.folhaEnt.nota10 == 0) S.notaCol = 0;
-    if (S.notaLinha == 1) S.notaCol = 0;
-  } else if (k == SDLK_DOWN && S.notaLinha < 5) {
-    S.notaLinha++;
-    if (S.notaLinha == 1 || S.notaLinha == 5) S.notaCol = 0;
-    else if (S.notaCol >= TAG_COLS) S.notaCol = TAG_COLS - 1;
-  } else if (k == SDLK_LEFT) {
-    if (S.notaLinha == 0) {
-      if (S.notaCol == 1) S.notaCol = 0;
-      else if (S.folhaEnt.nota10 > 0) definirNotaEntrada((int)S.folhaEnt.nota10 - 1);
-    } else if (S.notaLinha >= 2 && S.notaLinha <= 4 && S.notaCol > 0) {
-      S.notaCol--;
-    }
-  } else if (k == SDLK_RIGHT) {
-    if (S.notaLinha == 0 && S.notaCol == 0) {
-      if (S.folhaEnt.nota10 < 10) definirNotaEntrada((int)S.folhaEnt.nota10 + 1);
-      else if (S.folhaEnt.nota10 > 0) S.notaCol = 1;
-    } else if (S.notaLinha >= 2 && S.notaLinha <= 4 && S.notaCol + 1 < TAG_COLS) {
-      S.notaCol++;
-    }
-  } else if (ok) {
-    if (S.notaLinha == 0) {
-      if (S.notaCol == 1) definirNotaEntrada(0);
-      else S.notaLinha = 1;
-    } else if (S.notaLinha == 1) alternarCoracaoEntrada();
-    else if (S.notaLinha >= 2 && S.notaLinha <= 4)
-      alternarTagEntrada((S.notaLinha - 2) * TAG_COLS + S.notaCol);
-    else fecharFolha();
-  }
-}
-
-static void eventoFolhaAcoes(SDL_Keycode k, int ok) {
+static void desenharFolhaAcoes(GfxRect sh, float a, int ptr) {
   ListaAcoes la;
+  float x = sh.x + 36.0f, y = sh.y + 36.0f, w = sh.w - 72.0f;
+  char tit[160] = "", post[512] = "", epS[192], sub[96], dorm[48] = "";
+  int ano, mes, dia, wday = 0;
   montarAcoesFolha(&S.folhaEnt, &la);
-  if (la.n <= 0) { fecharFolha(); return; }
-  if (S.acaoLinha >= la.n) S.acaoLinha = la.n - 1;
-  if (k == SDLK_UP && S.acaoLinha > 0) { S.acaoLinha--; S.acaoCol = 0; }
-  else if (k == SDLK_DOWN && S.acaoLinha + 1 < la.n) { S.acaoLinha++; S.acaoCol = 0; }
-  else if (k == SDLK_LEFT && la.ids[S.acaoLinha] == ACT_DATA) S.acaoCol = 0;
-  else if (k == SDLK_RIGHT && la.ids[S.acaoLinha] == ACT_DATA) {
-    if (podeMudarDataMais(&S.folhaEnt)) S.acaoCol = 1;
-  } else if (ok) {
-    int id = la.ids[S.acaoLinha];
-    if (id == ACT_DATA) ptrAcaoExec(ACT_DATA, S.acaoCol == 0 ? -1 : 1);
-    else ptrAcaoExec(id, 0);
+
+  nomeParaUi(&S.folhaEnt, tit, sizeof tit, post, sizeof post);
+  if (S.folhaEnt.tipo == DIARIO_SERIE && (S.folhaEnt.temporada || S.folhaEnt.episodio)) {
+    snprintf(epS, sizeof epS, "%s · S%d · E%d", tit, S.folhaEnt.temporada, S.folhaEnt.episodio);
+  } else snprintf(epS, sizeof epS, "%s", tit);
+  dataDeEpoch(S.folhaEnt.quando, &ano, &mes, &dia);
+  diaSemanaEpoch(ano, mes, dia, &wday);
+  idioma_data_curta(ajustes_idioma(), dia, idioma_mes_curto(ajustes_idioma(), mes - 1), 0, sub, sizeof sub);
+  if (S.folhaEnt.dormiuSeg > 0 && (S.folhaEnt.flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS))) {
+    char rotD[24];
+    dormiu_rotulo(S.folhaEnt.dormiuSeg, rotD, sizeof rotD);
+    snprintf(dorm, sizeof dorm, i18n("dormiu em %s"), rotD);
+  }
+  {
+    char sFull[160];
+    snprintf(sFull, sizeof sFull, "%s · %s", sub, dorm);
+    plrui_limpar_sep(sFull);
+    escreverTokBruta(papelTitle(), epS, NV_C_GLASS_FG, x, y, w, a);
+    escreverTokBruta(papelCap(), sFull, NV_C_GLASS_FG_45, x, y + 38.0f, w, a);
+  }
+
+  y += 88.0f;
+  for (int i = 0; i < la.n; i++) {
+    int id = la.ids[i];
+    GfxRect lr = { x, y + (float)i * 84.0f, w, 74.0f };
+    int em = (i == S.acaoLinha);
+    const char *ico = "aj_calendar";
+    const char *rot = "";
+    const char *desc = "";
+    uint32_t tc = NV_C_GLASS_FG;
+    char dStr[112] = "";
+
+    if (em) plrui_linha_foco(lr, 18.0f, a);
+
+    if (id == ACT_DATA) {
+      ico = "aj_calendar";
+      rot = i18n("Data");
+      desc = i18n(DIAS_SEM[wday]);
+      snprintf(dStr, sizeof dStr, "%s", sub);
+    } else if (id == ACT_RETOMAR) {
+      char rotD[24];
+      dormiu_rotulo(S.folhaEnt.dormiuSeg, rotD, sizeof rotD);
+      ico = "aj_play";
+      rot = i18n("Retomar de onde dormiu");
+      snprintf(dStr, sizeof dStr, i18n("de %s"), rotD);
+      desc = dStr;
+    } else if (id == ACT_NAO_DORMI) {
+      ico = "aj_moon";
+      rot = i18n("Não dormi");
+      desc = i18n("remove a marca de sono");
+    } else {
+      ico = "aj_trash-2";
+      rot = i18n("Apagar do Diário");
+      tc = NV_C_STATUS_RED;
+    }
+
+    float ir, ig, ib, ia;
+    tokRgba(id == ACT_APAGAR ? NV_C_STATUS_RED : NV_C_GLASS_FG_88, &ir, &ig, &ib, &ia);
+    gfx_icone((GfxRect){ lr.x + 18.0f, lr.y + 25.0f, 22.0f, 22.0f }, ico, ir, ig, ib, ia * a);
+    if (desc[0]) {
+      escreverTokBruta(papelBodyL(), rot, tc, lr.x + 56.0f, lr.y + 12.0f, w - 210.0f, a);
+      escreverTokBruta(papelCap(), desc, NV_C_GLASS_FG_45, lr.x + 56.0f, lr.y + 42.0f, w - 210.0f, a);
+    } else {
+      escreverTokBruta(papelBodyL(), rot, tc, lr.x + 56.0f, lr.y + 23.0f, w - 80.0f, a);
+    }
+    if (id == ACT_DATA) {
+      float cr, cg, cb, ca;
+      tokRgba(NV_C_GLASS_FG_88, &cr, &cg, &cb, &ca);
+      int dw = txt_largura_familia(papelBodyL(), dStr, txt_fonte_interface());
+      float rx = lr.x + lr.w - 18.0f;
+      float iy = lr.y + 27.0f;
+      gfx_icone((GfxRect){ rx - 18.0f, iy, 18.0f, 18.0f }, "pl_chevron-right", cr, cg, cb, ca * a);
+      float xTxt = rx - 26.0f - (float)dw;
+      escreverTokBruta(papelBodyL(), dStr, NV_C_GLASS_FG_88, xTxt, lr.y + 23.0f, (float)dw + 8.0f, a);
+      gfx_icone((GfxRect){ xTxt - 26.0f, iy, 18.0f, 18.0f }, "pl_chevron-left", cr, cg, cb, ca * a);
+    }
+    if (ptr) ponteiro_alvo(lr.x, lr.y, lr.w, lr.h, NULL, clickAcaoItem, id, 0);
   }
 }
 
-static void eventoFolhaSync(SDL_Keycode k, int ok) {
-  int disp = syncDisponivel();
-  if (!disp && S.syncFoco == 0) S.syncFoco = 1;
-  if ((k == SDLK_LEFT || k == SDLK_UP) && disp) S.syncFoco = 0;
-  else if (k == SDLK_RIGHT || k == SDLK_DOWN) S.syncFoco = 1;
-  else if (ok) {
-    if (S.syncFoco == 0 && !disp) { S.syncFoco = 1; return; }
-    ptrSyncAtivar(S.syncFoco, 0);
+static void clickSyncBtn(int entrar, int b) {
+  (void)b;
+  if (entrar) {
+    S.pediuLogin = 1;
+    fecharFolha();
+  } else {
+    diarionuvem_sincronizar_agora();
+    S.pediuSync = 1;
+    fecharFolha();
   }
 }
 
-static void moverMural(SDL_Keycode k) {
-  int np = itensNaPagina(S.nItens, S.pagina), slot = S.focoIdx;
-  if (S.nItens == 0) {
-    if (k == SDLK_UP) { S.zona = Z_FILTROS; S.focoIdx = S.filtro; }
+static void clickCofreSwitch(int a, int b) {
+  (void)a; (void)b;
+  DiarioNuvemStatus st;
+  memset(&st, 0, sizeof st);
+  diarionuvem_status(&st);
+  if (st.disponivel) diarionuvem_definir(!st.ligado);
+}
+
+static void desenharFolhaSync(GfxRect sh, float a, int ptr) {
+  float x = sh.x + 40.0f, y = sh.y + 40.0f, w = sh.w - 80.0f;
+  DiarioNuvemStatus st;
+  char coS[128], trS[96], siS[96];
+  int coErr, trErr, siErr, semConn, semConta;
+  consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
+                &coErr, &trErr, &siErr, &semConn, &semConta);
+
+  escreverTok(papelTitle(), i18n("Sincronização do Diário"), NV_C_GLASS_FG, x, y, w, a);
+  y += 66.0f;
+
+  int bloqSync = semConn || st.sincronizando;
+
+  // Cofre + Switch
+  {
+    const char *ico = st.disponivel ? "aj_shield-check" : "aj_link-2-off";
+    float fr, fg, fb, fa;
+    tokRgba(NV_C_GLASS_FG_88, &fr, &fg, &fb, &fa);
+    int focoCofre = (!semConta && st.disponivel && (bloqSync || S.syncFoco == 1));
+    GfxRect rowR = { x - 12.0f, y - 6.0f, w + 24.0f, 64.0f };
+    if (focoCofre) {
+      plrui_linha_foco(rowR, 16.0f, a);
+    }
+    gfx_icone((GfxRect){ x, y + 12.0f, 22.0f, 22.0f }, ico, fr, fg, fb, fa * a);
+    escreverTok(papelBodyL(), i18n("Cofre"), NV_C_GLASS_FG, x + 44.0f, y, w - 130.0f, a);
+    escreverTokBruta(papelCap(), coS, coErr ? NV_C_STATUS_RED : NV_C_GLASS_FG_45,
+                     x + 44.0f, y + 32.0f, w - 130.0f, a);
+    if (st.disponivel) {
+      float ar, ag, ab;
+      acento(&ar, &ag, &ab);
+      GfxRect swR = { x + w - 54.0f, y + 10.0f, 52.0f, 28.0f };
+      if (st.ligado) gfx_cor(swR, 0.5f, ar, ag, ab, a);
+      else corTok(swR, 0.5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
+      corTok((GfxRect){ swR.x + (st.ligado ? 27.0f : 3.0f), swR.y + 3.0f, 22.0f, 22.0f },
+             0.5f, NV_C_ACCENT_INK, a);
+      if (ptr && !semConta) ponteiro_alvo(rowR.x, rowR.y, rowR.w, rowR.h, NULL, clickCofreSwitch, 0, 0);
+    }
+  }
+
+  y += 86.0f;
+  {
+    float fr, fg, fb, fa;
+    tokRgba(NV_C_GLASS_FG_88, &fr, &fg, &fb, &fa);
+    gfx_icone((GfxRect){ x, y + 12.0f, 22.0f, 22.0f }, "aj_refresh-cw", fr, fg, fb, fa * a);
+    escreverTokBruta(papelBodyL(), "Trakt", NV_C_GLASS_FG, x + 44.0f, y, w - 60.0f, a);
+    escreverTokBruta(papelCap(), trS, trErr ? NV_C_STATUS_RED : NV_C_GLASS_FG_45,
+                     x + 44.0f, y + 32.0f, w - 60.0f, a);
+  }
+
+  y += 86.0f;
+  {
+    float fr, fg, fb, fa;
+    tokRgba(NV_C_GLASS_FG_88, &fr, &fg, &fb, &fa);
+    gfx_icone((GfxRect){ x, y + 12.0f, 22.0f, 22.0f }, "aj_refresh-cw", fr, fg, fb, fa * a);
+    escreverTokBruta(papelBodyL(), "Simkl", NV_C_GLASS_FG, x + 44.0f, y, w - 60.0f, a);
+    escreverTokBruta(papelCap(), siS, siErr ? NV_C_STATUS_RED : NV_C_GLASS_FG_45,
+                     x + 44.0f, y + 32.0f, w - 60.0f, a);
+  }
+
+  // Botoes na base (D-11 sem login vs Cofre desligado sem fontes vs conectado)
+  float by = sh.y + sh.h - 92.0f;
+  if (semConta) {
+    float bw0 = modal21_botao_largura("Entrar", "aj_log-in");
+    float bw1 = modal21_botao_largura("Sincronizar agora", "aj_refresh-cw");
+    GfxRect b0 = { x, by, bw0, MODAL21_BOTAO_H };
+    GfxRect b1 = { x + bw0 + 16.0f, by, bw1, MODAL21_BOTAO_H };
+    modal21_botao(b0, "Entrar", "aj_log-in", 1, MODAL21_BTN_NORMAL, a);
+    modal21_botao(b1, "Sincronizar agora", "aj_refresh-cw", 0, MODAL21_BTN_DESABILITADO, a);
+    if (ptr) ponteiro_alvo(b0.x, b0.y, b0.w, b0.h, NULL, clickSyncBtn, 1, 0);
+  } else if (bloqSync) {
+    float bw = modal21_botao_largura("Sincronizar agora", "aj_refresh-cw");
+    GfxRect b0 = { x, by, bw, MODAL21_BOTAO_H };
+    modal21_botao(b0, "Sincronizar agora", "aj_refresh-cw", 0, MODAL21_BTN_DESABILITADO, a);
+  } else {
+    float bw = modal21_botao_largura("Sincronizar agora", "aj_refresh-cw");
+    GfxRect b0 = { x, by, bw, MODAL21_BOTAO_H };
+    modal21_botao(b0, "Sincronizar agora", "aj_refresh-cw", S.syncFoco == 0, MODAL21_BTN_NORMAL, a);
+    if (ptr) ponteiro_alvo(b0.x, b0.y, b0.w, b0.h, NULL, clickSyncBtn, 0, 0);
+  }
+}
+
+static void desenharFolhaOverlay(float a) {
+  int fVis = S.folha != FOLHA_NADA ? S.folha : S.folhaVisivel;
+  float ka = S.folhaAnim * a;
+  float sc;
+  float fw = 720.0f, fh = 520.0f, fx, fy;
+  int red = ajustes_animacoes_reduzidas_usuario();
+
+  if (fVis == FOLHA_NADA || ka <= 0.002f) return;
+  sc = red ? 1.0f : (0.94f + 0.06f * S.folhaAnim);
+
+  if (fVis == FOLHA_NOTA) { fw = 1040.0f; fh = 640.0f; }
+  else if (fVis == FOLHA_DIAS) {
+    fw = 720.0f;
+    fh = S.nDiasFolha > 0 ? 690.0f : 280.0f;
+  } else if (fVis == FOLHA_ACOES) {
+    ListaAcoes la;
+    montarAcoesFolha(&S.folhaEnt, &la);
+    fw = 720.0f;
+    fh = 180.0f + (float)la.n * 84.0f;
+  } else if (fVis == FOLHA_SYNC) {
+    fw = 760.0f;
+    fh = 520.0f;
+  }
+
+  int modoVidro = ajustes_vidro();
+  int usarBlur = modoVidro && !gfx_efeitos_leves() && !gfx_efeitos_minimos();
+  GLuint blur = usarBlur ? gfx_modal_blur_obter() : 0;
+  unsigned veuTok = modoVidro ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
+
+  ponteiro_camada();
+  corTok((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, veuTok, ka);
+  if (modoVidro) gfx_vidro_cobrir();
+  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFecharFolha, 0, 0);
+
+  fw *= sc; fh *= sc;
+  fx = (NV_TELA_W - fw) * 0.5f;
+  fy = (NV_TELA_H - fh) * 0.5f;
+  if (fVis == FOLHA_NOTA) fy = 120.0f * sc + (1.0f - sc) * 320.0f;
+  else if (fVis == FOLHA_DIAS) fy = 140.0f * sc + (1.0f - sc) * 320.0f;
+  else if (fVis == FOLHA_ACOES) fy = 200.0f * sc + (1.0f - sc) * 320.0f;
+  else if (fVis == FOLHA_SYNC) fy = 190.0f * sc + (1.0f - sc) * 320.0f;
+
+  GfxRect sh = { fx, fy, fw, fh };
+  float raio = 36.0f / (sh.h > 1.0f ? sh.h : 1.0f);
+  if (raio > 0.5f) raio = 0.5f;
+  if (usarBlur) {
+    int camAnt = gfx_vidro_camada;
+    GLuint ant = gfx_vidro_fonte_fixa(blur);
+    gfx_vidro_camada = 1;
+    plrui_material(sh, 36.0f, 1, ka);
+    gfx_vidro_fonte_fixa(ant);
+    gfx_vidro_camada = camAnt;
+  } else if (modoVidro) {
+    gfx_sombra_sob((GfxRect){ sh.x - 16.0f, sh.y - 4.0f, sh.w + 32.0f, sh.h + 30.0f },
+                   1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.38f * ka, sh, 36.0f, ka);
+    corTok(sh, raio, NV_C_GLASS_MODAL, ka);
+    if (ajustes_vidro_contorno() && !gfx_vidro_sem_aro)
+      gfx_anel(sh, raio, 1.0f, 1.0f, 1.0f, 1.0f, 0.16f * ka);
+  } else {
+    plrui_material(sh, 36.0f, 1, ka);
+  }
+  ponteiro_alvo(sh.x, sh.y, sh.w, sh.h, NULL, NULL, 0, 0);
+
+  int ptr = S.aberto && S.folha != FOLHA_NADA && ka > 0.5f;
+  if (fVis == FOLHA_DIAS) desenharFolhaDias(sh, ka, ptr);
+  else if (fVis == FOLHA_NOTA) desenharFolhaNota(sh, ka, ptr);
+  else if (fVis == FOLHA_ACOES) desenharFolhaAcoes(sh, ka, ptr);
+  else if (fVis == FOLHA_SYNC) desenharFolhaSync(sh, ka, ptr);
+}
+
+// --- Eventos e teclado -----------------------------------------------------
+static void eventoFolha(SDL_Keycode k, int ok, int voltar) {
+  if (voltar) { fecharFolha(); return; }
+
+  if (S.folha == FOLHA_DIAS) {
+    if (S.nDiasFolha <= 0) return; // D-16: sem alvo; Back fecha
+    if (k == SDLK_UP && S.diasSel > 0) {
+      S.diasSel--;
+      if (S.diasSel < S.diasScroll) S.diasScroll = S.diasSel;
+    } else if (k == SDLK_DOWN && S.diasSel + 1 < S.nDiasFolha) {
+      S.diasSel++;
+      if (S.diasSel >= S.diasScroll + 6) S.diasScroll = S.diasSel - 5;
+    }
     return;
   }
-  if (k == SDLK_LEFT) {
-    if (slot == 7 && S.nItens <= 7) {
-      if (np > 4) { S.focoIdx = np - 1; S.muralSel = S.pagina * MURAL_PAG + S.focoIdx; }
-      else { S.zona = Z_ACOES; S.focoIdx = 2; }
-    } else if (slot % MURAL_COLS > 0) {
-      S.focoIdx--;
-      S.muralSel = S.pagina * MURAL_PAG + S.focoIdx;
+
+  if (S.folha == FOLHA_NOTA) {
+    if (S.notaLinha == 0) {
+      if (k == SDLK_LEFT && S.notaCol > 0) S.notaCol--;
+      else if (k == SDLK_RIGHT && S.notaCol < 10) S.notaCol++;
+      else if (k == SDLK_DOWN) { S.notaLinha = 1; S.notaCol = 0; }
+      else if (ok) definirNotaEntrada(S.notaCol);
+    } else if (S.notaLinha == 1) {
+      if (k == SDLK_UP) { S.notaLinha = 0; S.notaCol = S.folhaEnt.nota10; }
+      else if (k == SDLK_DOWN) { S.notaLinha = 2; S.notaCol = 0; }
+      else if (ok) alternarCoracaoEntrada();
     } else {
-      S.zona = Z_ACOES;
-      S.focoIdx = 2;
-    }
-  } else if (k == SDLK_RIGHT) {
-    if (slot == 7 && S.nItens <= 7) return;
-    if (slot % MURAL_COLS + 1 < MURAL_COLS && slot + 1 < np) {
-      S.focoIdx++;
-      S.muralSel = S.pagina * MURAL_PAG + S.focoIdx;
-    } else if (S.nItens <= 7 && slot < 7 && (slot / MURAL_COLS == 1 || np <= 4)) {
-      S.focoIdx = 7;
-    }
-  } else if (k == SDLK_UP) {
-    if (slot == 7 && S.nItens <= 7 && np >= 4) {
-      S.focoIdx = 3;
-      S.muralSel = S.pagina * MURAL_PAG + 3;
-    } else if (slot >= MURAL_COLS && slot < MURAL_PAG) {
-      S.focoIdx -= MURAL_COLS;
-      S.muralSel = S.pagina * MURAL_PAG + S.focoIdx;
-    } else {
-      S.zona = Z_FILTROS;
-      S.focoIdx = S.filtro;
-    }
-  } else if (k == SDLK_DOWN) {
-    if (slot < MURAL_COLS) {
-      if (slot + MURAL_COLS < np) {
-        S.focoIdx = slot + MURAL_COLS;
-        S.muralSel = S.pagina * MURAL_PAG + S.focoIdx;
-      } else if (S.nItens <= 7) {
-        S.focoIdx = 7;
-      } else if (paginasTotal(S.nItens) > 1) {
-        S.zona = Z_PAG; S.focoIdx = S.pagina + 1 < paginasTotal(S.nItens) ? 1 : 0;
+      int r = S.notaLinha - 2, c = S.notaCol;
+      if (k == SDLK_LEFT && c > 0) S.notaCol--;
+      else if (k == SDLK_RIGHT && c + 1 < TAG_COLS) S.notaCol++;
+      else if (k == SDLK_UP) {
+        if (r > 0) S.notaLinha--;
+        else { S.notaLinha = 1; S.notaCol = 0; }
+      } else if (k == SDLK_DOWN && r + 1 < (DIARIO_TAG_N / TAG_COLS)) {
+        S.notaLinha++;
+      } else if (ok) {
+        alternarTagEntrada(r * TAG_COLS + c);
       }
-    } else if (paginasTotal(S.nItens) > 1) {
-      S.zona = Z_PAG;
-      S.focoIdx = S.pagina + 1 < paginasTotal(S.nItens) ? 1 : 0;
+    }
+    return;
+  }
+
+  if (S.folha == FOLHA_ACOES) {
+    ListaAcoes la;
+    montarAcoesFolha(&S.folhaEnt, &la);
+    if (la.n <= 0) return;
+    if (S.acaoLinha < 0) S.acaoLinha = 0;
+    if (S.acaoLinha >= la.n) S.acaoLinha = la.n - 1;
+    int id = la.ids[S.acaoLinha];
+    if (k == SDLK_UP && S.acaoLinha > 0) S.acaoLinha--;
+    else if (k == SDLK_DOWN && S.acaoLinha + 1 < la.n) S.acaoLinha++;
+    else if (id == ACT_DATA && k == SDLK_LEFT) mudarDataEntrada(-1);
+    else if (id == ACT_DATA && k == SDLK_RIGHT) mudarDataEntrada(1);
+    else if (ok) clickAcaoItem(id, 0);
+    return;
+  }
+
+  if (S.folha == FOLHA_SYNC) {
+    DiarioNuvemStatus st;
+    char coS[128], trS[96], siS[96];
+    int coErr, trErr, siErr, semConn, semConta;
+    consultarSync(&st, coS, sizeof coS, trS, sizeof trS, siS, sizeof siS,
+                  &coErr, &trErr, &siErr, &semConn, &semConta);
+    int bloqSync = semConn || st.sincronizando;
+    if (semConta) {
+      S.syncFoco = 0;
+      if (ok) { S.pediuLogin = 1; fecharFolha(); }
+    } else if (bloqSync) {
+      S.syncFoco = st.disponivel ? 1 : 0;
+      if (ok && st.disponivel) diarionuvem_definir(!st.ligado);
+    } else {
+      if (k == SDLK_UP && st.disponivel) S.syncFoco = 1;
+      else if (k == SDLK_DOWN) S.syncFoco = 0;
+      else if (ok) {
+        if (S.syncFoco == 1 && st.disponivel) {
+          diarionuvem_definir(!st.ligado);
+        } else {
+          diarionuvem_sincronizar_agora();
+          S.pediuSync = 1;
+          fecharFolha();
+        }
+      }
     }
   }
 }
 
-static void eventoPrincipal(SDL_Keycode k, int ok) {
-  int totPag = paginasTotal(S.nItens);
-  if (k == SDLK_PAGEUP && totPag > 1) { trocarPagina(-1); return; }
-  if (k == SDLK_PAGEDOWN && totPag > 1) { trocarPagina(1); return; }
+static void eventoPrincipal(SDL_Keycode k, int ok, int voltar) {
+  int np = itensNaPagina(S.nItens, S.pagina);
+  int vazioTotal = (diario_n(0) <= 0);
+  int temBotaoVazio = (!vazioTotal && S.nItens <= 0);
+
+  if (voltar) { S.querSair = 1; return; }
+  if (k == SDLK_PAGEUP) { trocarPagina(-1); return; }
+  if (k == SDLK_PAGEDOWN) { trocarPagina(1); return; }
 
   if (S.zona == Z_CAB) {
-    if (k == SDLK_LEFT && S.focoIdx > 0) {
-      S.focoIdx--;
-      if (S.focoIdx == CAB_MES_PROX && !podeAvancarMes(S.ano, S.mes, S.anoAtual, S.mesAtual))
-        S.focoIdx = CAB_MES_ANT;
-    } else if (k == SDLK_RIGHT && S.focoIdx + 1 < CAB_N) {
-      S.focoIdx++;
-      if (S.focoIdx == CAB_MES_PROX && !podeAvancarMes(S.ano, S.mes, S.anoAtual, S.mesAtual))
-        S.focoIdx = CAB_COFRE;
-    } else if (k == SDLK_UP) {
+    if (k == SDLK_UP) {
       if (ajustes_menu_topo()) S.querSair = 1;
       else S.pediuRelogio = 1;
-    } else if (k == SDLK_DOWN) {
-      S.zona = Z_FILTROS; S.focoIdx = S.filtro;
-    } else if (ok) {
-      ptrAtivarCab(Z_CAB, S.focoIdx);
+      return;
     }
+    if (S.focoIdx == CAB_COFRE) {
+      if (k == SDLK_LEFT) S.focoIdx = CAB_MES_ANT;
+      else if (k == SDLK_DOWN) S.zona = Z_RITMO;
+      else if (ok) abrirFolha(FOLHA_SYNC);
+    } else {
+      if (k == SDLK_LEFT) trocarMes(-1);
+      else if (k == SDLK_RIGHT) {
+        if (!noMesAtual()) trocarMes(1);
+        else S.focoIdx = CAB_COFRE;
+      } else if (k == SDLK_DOWN) {
+        if (vazioTotal) S.zona = Z_FILTROS; // D-05 pula direto ou filtros
+        else S.zona = Z_RITMO;
+      } else if (ok) {
+        // xuUkC: OK em diario:mes é NO-OP
+      }
+    }
+    return;
+  }
+
+  if (S.zona == Z_RITMO) {
+    if (k == SDLK_UP) { S.zona = Z_CAB; S.focoIdx = CAB_MES_ANT; }
+    else if (k == SDLK_DOWN) { S.zona = Z_FILTROS; S.focoIdx = S.filtro; }
+    else if (ok) abrirFolha(FOLHA_DIAS);
     return;
   }
 
   if (S.zona == Z_FILTROS) {
     if (k == SDLK_LEFT && S.focoIdx > 0) S.focoIdx--;
     else if (k == SDLK_RIGHT && S.focoIdx + 1 < DF_N) S.focoIdx++;
-    else if (k == SDLK_UP) { S.zona = Z_CAB; S.focoIdx = CAB_MES_ANT; }
-    else if (k == SDLK_DOWN) {
+    else if (k == SDLK_UP) {
+      if (vazioTotal) { S.zona = Z_CAB; S.focoIdx = CAB_MES_ANT; }
+      else S.zona = Z_RITMO;
+    } else if (k == SDLK_DOWN) {
       if (S.nItens > 0) {
-        S.zona = S.focoIdx <= 1 ? Z_ACOES : Z_MURAL;
-        S.focoIdx = S.zona == Z_ACOES ? 0 : (S.muralSel % MURAL_PAG);
-      } else { S.zona = Z_MURAL; S.focoIdx = 0; }
+        S.zona = Z_MURAL;
+        S.focoIdx = 0;
+        S.muralSel = S.pagina * MURAL_PAG;
+      } else if (temBotaoVazio) {
+        S.zona = Z_MURAL;
+        S.focoIdx = 0;
+      } else if (vazioTotal) {
+        S.zona = Z_CAB;
+        S.focoIdx = CAB_MES_ANT;
+      }
     } else if (ok) {
       selecionarFiltro(S.focoIdx);
     }
@@ -1051,961 +1784,342 @@ static void eventoPrincipal(SDL_Keycode k, int ok) {
     if (k == SDLK_LEFT && S.focoIdx > 0) S.focoIdx--;
     else if (k == SDLK_RIGHT) {
       if (S.focoIdx < 2) S.focoIdx++;
-      else if (S.nItens > 0) { S.zona = Z_MURAL; S.focoIdx = S.muralSel % MURAL_PAG; }
+      else if (np > 0) { S.zona = Z_MURAL; S.focoIdx = 0; }
     } else if (k == SDLK_UP) {
-      S.zona = Z_FILTROS; S.focoIdx = S.filtro;
+      S.zona = Z_FILTROS;
+      S.focoIdx = S.filtro;
     } else if (ok) {
-      ptrAtivarAcao(Z_ACOES, S.focoIdx);
+      ptrAcao(Z_ACOES, S.focoIdx);
     }
     return;
   }
 
-  if (S.zona == Z_PAG) {
-    if (k == SDLK_LEFT) S.focoIdx = 0;
-    else if (k == SDLK_RIGHT) S.focoIdx = 1;
-    else if (k == SDLK_UP) {
-      int np = itensNaPagina(S.nItens, S.pagina);
-      S.zona = Z_MURAL;
-      S.focoIdx = np > 0 ? np - 1 : 0;
-      S.muralSel = S.pagina * MURAL_PAG + S.focoIdx;
-    } else if (ok) {
-      trocarPagina(S.focoIdx == 0 ? -1 : 1);
+  if (S.zona == Z_MURAL) {
+    if (S.nItens <= 0) {
+      if (k == SDLK_UP) { S.zona = Z_FILTROS; S.focoIdx = S.filtro; }
+      else if (ok && temBotaoVazio) ptrVazio(0, 0);
+      return;
     }
+    int col = S.focoIdx % MURAL_COLS;
+    int lin = S.focoIdx / MURAL_COLS;
+    if (k == SDLK_LEFT) {
+      if (col > 0) S.focoIdx--;
+      else { S.zona = Z_ACOES; S.focoIdx = 2; }
+    } else if (k == SDLK_RIGHT) {
+      if (S.focoIdx + 1 < np) S.focoIdx++;
+      else if (S.pagina + 1 < paginasTotal(S.nItens)) trocarPagina(1);
+    } else if (k == SDLK_UP) {
+      if (lin > 0 && S.focoIdx - MURAL_COLS >= 0) S.focoIdx -= MURAL_COLS;
+      else { S.zona = Z_FILTROS; S.focoIdx = S.filtro; }
+    } else if (k == SDLK_DOWN) {
+      if (lin == 0 && S.focoIdx + MURAL_COLS < np) S.focoIdx += MURAL_COLS;
+      else if (S.pagina + 1 < paginasTotal(S.nItens)) trocarPagina(1);
+    } else if (ok) {
+      S.zona = Z_ACOES;
+      S.focoIdx = 0;
+    }
+    if (S.zona == Z_MURAL) S.muralSel = S.pagina * MURAL_PAG + S.focoIdx;
     return;
   }
-
-  // Z_MURAL
-  if (ok) ptrAtivarMural(Z_MURAL, S.focoIdx);
-  else moverMural(k);
 }
 
-void diarioui_evento(const SDL_Event *e) {
-  SDL_Keycode k;
-  int ok;
-  if (!S.aberto || !e) return;
-  TXT_INI();
-  if (e->type == SDL_MOUSEWHEEL && S.folha == FOLHA_NADA && paginasTotal(S.nItens) > 1) {
-    if (e->wheel.y < 0) trocarPagina(1);
-    else if (e->wheel.y > 0) trocarPagina(-1);
-    TXT_FIM();
-    return;
+// --- Ciclo de vida e API publica --------------------------------------------
+void diarioui_abrir_mes(int ano, int mes) {
+  int aH, mH;
+  dataDeEpoch(agoraParede(), &aH, &mH, NULL);
+  S.anoAtual = aH; S.mesAtual = mH;
+  S.ano = (ano >= 2000 && ano <= aH) ? ano : aH;
+  S.mes = (mes >= 1 && mes <= 12) ? mes : mH;
+  if (S.ano == S.anoAtual && S.mes > S.mesAtual) S.mes = S.mesAtual;
+  S.aberto = 1;
+  S.querSair = S.pediuRelogio = S.pediuTitulo = S.pediuRetomar = S.pediuSync = S.pediuLogin = 0;
+  S.filtro = DF_TUDO;
+  S.pagina = 0;
+  S.muralSel = 0;
+  S.folha = FOLHA_NADA;
+  S.folhaVisivel = FOLHA_NADA;
+  S.folhaProg = 0.0f;
+  S.folhaAnim = 0.0f;
+  recarregar(0);
+  if (diario_n(0) <= 0) {
+    S.zona = Z_CAB;
+    S.focoIdx = CAB_MES_ANT;
+  } else if (S.nItens > 0) {
+    S.zona = Z_MURAL;
+    S.focoIdx = 0;
+  } else {
+    S.zona = Z_MURAL;
+    S.focoIdx = 0;
   }
-  if (e->type != SDL_KEYDOWN) { TXT_FIM(); return; }
-  k = e->key.keysym.sym;
-  ok = ehOk(k) && !e->key.repeat;
-  if (ehVoltar(e)) {
-    if (!e->key.repeat) {
-      if (S.folha != FOLHA_NADA) fecharFolha();
-      else ptrFecharTela(0, 0);
-    }
-    TXT_FIM();
-    return;
-  }
-  if (S.folha == FOLHA_NOTA) eventoFolhaNota(k, ok);
-  else if (S.folha == FOLHA_ACOES) eventoFolhaAcoes(k, ok);
-  else if (S.folha == FOLHA_SYNC) eventoFolhaSync(k, ok);
-  else eventoPrincipal(k, ok);
-  TXT_FIM();
+  ajustes_acento(&S.ambR, &S.ambG, &S.ambB);
+  ponteiro_ocultar();
 }
-
-// ------------------------------------------------------------------ ciclo
 
 void diarioui_abrir(void) {
-  float amb[3], marca[3];
-  memset(&S, 0, sizeof S);
-  S.aberto = 1;
-  atualizarCalendarioHoje();
-  S.ano = S.anoAtual;
-  S.mes = S.mesAtual;
-  S.filtro = DF_TUDO;
-  S.zona = Z_MURAL;
-  S.focoIdx = 0;
-  S.entrada = ajustes_animacoes_reduzidas_usuario() ? 1.0f : 0.0f;
-  recarregar(0);
-  corAlvoEntrada(entradaFoco(), amb, marca);
-  S.ambR = amb[0]; S.ambG = amb[1]; S.ambB = amb[2];
-  ponteiro_ocultar();
+  int aH, mH;
+  dataDeEpoch(agoraParede(), &aH, &mH, NULL);
+  diarioui_abrir_mes(aH, mH);
 }
 
 void diarioui_fechar(void) {
   S.aberto = 0;
   S.folha = FOLHA_NADA;
+  S.folhaVisivel = FOLHA_NADA;
   S.folhaAnim = 0.0f;
-  S.entrada = 0.0f;
-  S.querSair = 0;
-  S.pediuRelogio = 0;
   free(S.itens);
   S.itens = NULL;
   S.nItens = S.capItens = 0;
-  ponteiro_ocultar();
 }
 
 int diarioui_aberto(void) { return S.aberto; }
-
 int diarioui_cobre_ilha(void) {
   return (S.aberto || S.entrada > 0.002f) && S.folha == FOLHA_SYNC;
 }
-
-int diarioui_quer_sair(void) { int v = S.querSair; S.querSair = 0; return v; }
-int diarioui_pediu_relogio(void) { int v = S.pediuRelogio; S.pediuRelogio = 0; return v; }
+int diarioui_quer_sair(void) { int r = S.querSair; S.querSair = 0; return r; }
+int diarioui_pediu_relogio(void) { int r = S.pediuRelogio; S.pediuRelogio = 0; return r; }
+int diarioui_pediu_sync(void) { int r = S.pediuSync; S.pediuSync = 0; return r; }
+int diarioui_pediu_login(void) { int r = S.pediuLogin; S.pediuLogin = 0; return r; }
 
 int diarioui_pediu_titulo(char *id, size_t tam, char *tipo) {
   if (!S.pediuTitulo) return 0;
-  S.pediuTitulo = 0;
   if (id && tam) snprintf(id, tam, "%s", S.titId);
   if (tipo) *tipo = S.titTipo;
-  return S.titId[0] != 0;
+  S.pediuTitulo = 0;
+  return 1;
 }
 
 int diarioui_pediu_retomar(char *id, size_t tam, int *t, int *e, int *seg, int *dur) {
   if (!S.pediuRetomar) return 0;
-  S.pediuRetomar = 0;
   if (id && tam) snprintf(id, tam, "%s", S.retId);
   if (t) *t = S.retT;
   if (e) *e = S.retE;
   if (seg) *seg = S.retSeg;
   if (dur) *dur = S.retDur;
-  return S.retId[0] != 0;
+  S.pediuRetomar = 0;
+  return 1;
 }
 
-int diarioui_pediu_sync(void) { int v = S.pediuSync; S.pediuSync = 0; return v; }
+static const char *duChave(const char *a, const char *b, const char *c) {
+  snprintf(S.focoChave, sizeof S.focoChave, "%s:%s%s", a, b, c);
+  return S.focoChave;
+}
+
+const char *diarioui_foco_chave(void) {
+  if (S.folha == FOLHA_DIAS) {
+    if (S.nDiasFolha <= 0) return ""; // D-16 sem alvo
+    const PerfilDiaAtivo *dv = &S.diasFolha[S.diasSel];
+    char ds[24];
+    snprintf(ds, sizeof ds, "%04d-%02d-%02d", S.ano, S.mes, dv->dia);
+    snprintf(S.focoChave, sizeof S.focoChave, "%s%s:%s", "di", "as", ds);
+    return S.focoChave;
+  }
+  if (S.folha == FOLHA_NOTA) {
+    if (S.notaLinha == 0) snprintf(S.focoChave, sizeof S.focoChave, "nota:%d", S.notaCol);
+    else if (S.notaLinha == 1) snprintf(S.focoChave, sizeof S.focoChave, "nota:coracao");
+    else {
+      int t = (S.notaLinha - 2) * TAG_COLS + S.notaCol;
+      snprintf(S.focoChave, sizeof S.focoChave, "nota:tag:%d", t);
+    }
+    return S.focoChave;
+  }
+  if (S.folha == FOLHA_ACOES) {
+    ListaAcoes la;
+    montarAcoesFolha(&S.folhaEnt, &la);
+    int id = (S.acaoLinha >= 0 && S.acaoLinha < la.n) ? la.ids[S.acaoLinha] : ACT_DATA;
+    if (id == ACT_DATA) return "acao:data";
+    if (id == ACT_RETOMAR) return "acao:retomar";
+    if (id == ACT_NAO_DORMI) return duChave("acao", "na", "o-dormiu");
+    return "acao:apagar";
+  }
+  if (S.folha == FOLHA_SYNC) {
+    DiarioNuvemStatus st;
+    char a1[64], a2[64], a3[64];
+    int c1, c2, c3, semConn, semConta;
+    consultarSync(&st, a1, sizeof a1, a2, sizeof a2, a3, sizeof a3, &c1, &c2, &c3, &semConn, &semConta);
+    if (semConta) return "sync:entrar";
+    if (semConn || st.sincronizando) return st.disponivel ? "sync:cofre" : duChave("sync", "ag", "ora");
+    return S.syncFoco == 1 ? "sync:cofre" : duChave("sync", "ag", "ora");
+  }
+  switch (S.zona) {
+    case Z_CAB:
+      return S.focoIdx == CAB_COFRE ? "diario:cofre" : "diario:mes";
+    case Z_RITMO:
+      return "diario:ritmo";
+    case Z_FILTROS:
+      {
+        static const char *const FILTRO_CHAVE[DF_N] = {
+          "tudo", "filmes", "series", "nota", "sono", "juntos"
+        };
+        int fi = (S.focoIdx >= 0 && S.focoIdx < DF_N) ? S.focoIdx : 0;
+        snprintf(S.focoChave, sizeof S.focoChave, "diario:filtro:%s", FILTRO_CHAVE[fi]);
+      }
+      return S.focoChave;
+    case Z_ACOES:
+      return S.focoIdx == 0 ? "diario:acao:nota"
+           : S.focoIdx == 1 ? "diario:acao:acoes" : "diario:acao:detalhes";
+    case Z_MURAL:
+      if (S.nItens <= 0) {
+        return S.filtro != DF_TUDO ? "diario:vazio:tudo" : "diario:vazio:mes-anterior";
+      }
+      {
+        const DiarioEntrada *e = entradaFoco();
+        if (e && e->id[0]) {
+          if (e->tipo == DIARIO_SERIE && (e->temporada || e->episodio)) {
+            snprintf(S.focoChave, sizeof S.focoChave, "diario:%s:%d:%d", e->id, e->temporada, e->episodio);
+          } else {
+            snprintf(S.focoChave, sizeof S.focoChave, "diario:%s", e->id);
+          }
+          return S.focoChave;
+        }
+      }
+      return "diario:0";
+  }
+  return "diario:mes";
+}
+
+void diarioui_evento(const SDL_Event *e) {
+  SDL_Keycode k;
+  int ok, voltar;
+  if (!S.aberto || !e) return;
+  if (e->type == SDL_MOUSEMOTION || e->type == SDL_MOUSEBUTTONDOWN ||
+      e->type == SDL_MOUSEBUTTONUP) {
+    ponteiro_evento(e, diarioui_evento);
+    return;
+  }
+  if (e->type == SDL_MOUSEWHEEL) {
+    if (S.folha == FOLHA_NADA && e->wheel.y != 0) trocarPagina(e->wheel.y < 0 ? 1 : -1);
+    return;
+  }
+  if (e->type != SDL_KEYDOWN) return;
+  k = e->key.keysym.sym;
+  voltar = k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
+           e->key.keysym.scancode == NV_SCANCODE_BACK;
+  if (voltar && e->key.repeat) return;
+  ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat;
+
+  if (S.folha != FOLHA_NADA) eventoFolha(k, ok, voltar);
+  else eventoPrincipal(k, ok, voltar);
+}
 
 void diarioui_atualizar(float dt, Uint32 agora) {
-  float amb[3], marca[3];
-  int red = ajustes_animacoes_reduzidas_usuario(), i;
   (void)agora;
-  if (S.aberto && (S.ultGeracao != diario_geracao(0) ||
-                   S.ultDono != diario_dono_geracao() ||
-                   S.ultPerfil != perfis_ativo())) {
-    recarregar(1);
-    if (S.folha != FOLHA_NADA && S.folha != FOLHA_SYNC) sincronizarFolhaEntrada();
-  }
-  S.tempo += dt;
-  S.entrada = t21_entrada(S.entrada, dt, S.aberto);
-  S.folhaAnim = t21_entrada(S.folhaAnim, dt, S.aberto && S.folha != FOLHA_NADA);
-  if (!S.aberto && S.entrada <= 0.002f) {
+  if (dt > 0.05f) dt = 0.05f;
+  if (!S.aberto) {
     S.entrada = 0.0f;
-    free(S.itens); S.itens = NULL; S.nItens = S.capItens = 0;
     return;
   }
-  corAlvoEntrada(entradaFoco(), amb, marca);
-  if (red) {
-    S.ambR = amb[0]; S.ambG = amb[1]; S.ambB = amb[2];
-  } else {
-    S.ambR = anim_mola(S.ambR, amb[0], dt, 5.0f);
-    S.ambG = anim_mola(S.ambG, amb[1], dt, 5.0f);
-    S.ambB = anim_mola(S.ambB, amb[2], dt, 5.0f);
+  if (S.ultGeracao != diario_geracao(0) || S.ultDono != diario_dono_geracao() ||
+      S.ultPerfil != perfis_ativo()) {
+    recarregar(1);
   }
   {
-    float sAlvo = (S.folha == FOLHA_NADA && S.zona == Z_FILTROS) ? (float)S.focoIdx : (float)S.filtro;
-    float fAlvo = (S.folha == FOLHA_NADA && S.zona == Z_FILTROS) ? 1.0f : 0.0f;
-    S.segSel = red ? sAlvo : anim_mola(S.segSel, sAlvo, dt, T21_FOCO);
-    S.segFoco = red ? fAlvo : anim_mola(S.segFoco, fAlvo, dt, T21_FOCO);
-  }
-  for (i = 0; i < CAB_N; i++) {
-    float alvo = (S.folha == FOLHA_NADA && S.zona == Z_CAB && S.focoIdx == i) ? 1.0f : 0.0f;
-    S.focoCab[i] = red ? alvo : anim_mola(S.focoCab[i], alvo, dt, T21_FOCO);
-  }
-  for (i = 0; i < 3; i++) {
-    float alvo = (S.folha == FOLHA_NADA && S.zona == Z_ACOES && S.focoIdx == i) ? 1.0f : 0.0f;
-    S.focoAcao[i] = red ? alvo : anim_mola(S.focoAcao[i], alvo, dt, T21_FOCO);
-  }
-  for (i = 0; i < MURAL_PAG; i++) {
-    float alvo = (S.folha == FOLHA_NADA && S.zona == Z_MURAL && S.nItens > 0 && S.focoIdx == i) ? 1.0f : 0.0f;
-    S.focoMural[i] = red ? alvo : anim_mola(S.focoMural[i], alvo, dt, T21_FOCO);
-  }
-  for (i = 0; i < 2; i++) {
-    float alvo = (S.folha == FOLHA_NADA && S.zona == Z_PAG && S.focoIdx == i) ? 1.0f : 0.0f;
-    S.focoPag[i] = red ? alvo : anim_mola(S.focoPag[i], alvo, dt, T21_FOCO);
-  }
-  {
-    float alvo = (S.folha == FOLHA_NADA && S.zona == Z_MURAL && S.nItens == 0) ? 1.0f : 0.0f;
-    S.focoEmpty = red ? alvo : anim_mola(S.focoEmpty, alvo, dt, T21_FOCO);
-  }
-}
-
-// ------------------------------------------------------------------ desenho
-
-static void desenharEstrelas(float x, float y, float tam, float gap, int nota10,
-                             float cr, float cg, float cb, float a) {
-  int i;
-  for (i = 0; i < 5; i++) {
-    GfxRect r = { x + (float)i * (tam + gap), y, tam, tam };
-    float fill = anim_clamp((float)(nota10 - 2 * i) * 0.5f, 0.0f, 1.0f);
-    gfx_icone(r, "pl_star", 0.953f, 0.949f, 0.937f, 0.28f * a);
-    if (fill > 0.001f) {
-      GfxRecorteAnt ant = gfx_recorte_dentro(r.x, r.y, tam * fill, tam);
-      gfx_icone(r, "pl_star-f", cr, cg, cb, 0.95f * a);
-      gfx_recorte_voltar(ant);
-    }
-  }
-}
-
-static void desenharBotaoIcone(GfxRect r, const char *ico, float foco, int habilitado, float a) {
-  float f = anim_clamp(foco, 0.0f, 1.0f), k = (f > 0.5f ? (float)plrui_tinta() : 235.0f) / 255.0f;
-  float alpha = habilitado ? a : 0.28f * a;
-  if (f > 0.005f && habilitado) plrui_pilula_foco(r, f * a);
-  if (f < 0.995f) gfx_cor(r, 0.5f, 1, 1, 1, (habilitado ? 0.08f : 0.04f) * (1.0f - f) * a);
-  gfx_icone((GfxRect){ r.x + (r.w - 20.0f) * 0.5f, r.y + (r.h - 20.0f) * 0.5f, 20.0f, 20.0f },
-            ico, k, k, k, alpha);
-}
-
-static void desenharCabecalho(const Geo *g, float a, int ptr) {
-  GfxRect r[CAB_N], rTit, rMesBox;
-  char mesTxt[64], cofreTxt[80];
-  int podeProx = podeAvancarMes(S.ano, S.mes, S.anoAtual, S.mesAtual);
-  TxtLinha tl;
-  rectsCabecalho(g, r, &rTit, &rMesBox);
-
-  plrui_botao(r[CAB_PERFIL].x, r[CAB_PERFIL].y, "Perfil", "pl_chevron-left", S.focoCab[CAB_PERFIL], a);
-  if (ptr) ponteiro_alvo(r[CAB_PERFIL].x, r[CAB_PERFIL].y, r[CAB_PERFIL].w, r[CAB_PERFIL].h,
-                         ptrFocarZona, ptrAtivarCab, Z_CAB, CAB_PERFIL);
-
-  tl = txt_linha(TXT_TITULO3, "Diário", T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-  txt_desenhar_alpha(tl, rTit.x, rTit.y, a);
-
-  // Seletor < [Mes Ano] >
-  plrui_material_plano(rMesBox, 28.0f, a);
-  desenharBotaoIcone(r[CAB_MES_ANT], "pl_chevron-left", S.focoCab[CAB_MES_ANT], 1, a);
-  if (ptr) ponteiro_alvo(r[CAB_MES_ANT].x, r[CAB_MES_ANT].y, r[CAB_MES_ANT].w, r[CAB_MES_ANT].h,
-                         ptrFocarZona, ptrAtivarCab, Z_CAB, CAB_MES_ANT);
-
-  textoMesAno(S.ano, S.mes, mesTxt, sizeof mesTxt);
-  tl = txt_linha_corta_bruta(TXT_ILHA_SEG, mesTxt, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255,
-                             r[CAB_MES_PROX].x - (r[CAB_MES_ANT].x + r[CAB_MES_ANT].w) - 16.0f);
-  txt_desenhar_alpha(tl,
-                     r[CAB_MES_ANT].x + r[CAB_MES_ANT].w +
-                     (r[CAB_MES_PROX].x - (r[CAB_MES_ANT].x + r[CAB_MES_ANT].w) - (float)tl.w) * 0.5f,
-                     rMesBox.y + (rMesBox.h - (float)tl.h) * 0.5f, a);
-
-  desenharBotaoIcone(r[CAB_MES_PROX], "aj_chevron-right", S.focoCab[CAB_MES_PROX], podeProx, a);
-  if (ptr && podeProx)
-    ponteiro_alvo(r[CAB_MES_PROX].x, r[CAB_MES_PROX].y, r[CAB_MES_PROX].w, r[CAB_MES_PROX].h,
-                  ptrFocarZona, ptrAtivarCab, Z_CAB, CAB_MES_PROX);
-
-  // Pilula Cofre
-  rotuloCofre(cofreTxt, sizeof cofreTxt);
-  {
-    float f = anim_clamp(S.focoCab[CAB_COFRE], 0.0f, 1.0f);
-    int ink = f > 0.5f ? plrui_tinta() : 225;
-    float k = (float)ink / 255.0f;
-    TxtLinha cl = txt_linha_corta_bruta(TXT_G21B, cofreTxt, ink, ink, ink, 255,
-                                        fmaxf(40.0f, r[CAB_COFRE].w - 86.0f));
-    if (f > 0.005f) plrui_pilula_foco(r[CAB_COFRE], f * a);
-    if (f < 0.995f) plrui_botao_repouso(r[CAB_COFRE], (1.0f - f) * a);
-    gfx_icone((GfxRect){ r[CAB_COFRE].x + 26.0f, r[CAB_COFRE].y + 19.0f, 22.0f, 22.0f },
-              "aj_cloud", k, k, k, a);
-    txt_desenhar_alpha(cl, r[CAB_COFRE].x + 26.0f + 22.0f + 12.0f,
-                       r[CAB_COFRE].y + (r[CAB_COFRE].h - (float)cl.h) * 0.5f, a);
-    if (ptr) ponteiro_alvo(r[CAB_COFRE].x, r[CAB_COFRE].y, r[CAB_COFRE].w, r[CAB_COFRE].h,
-                           ptrFocarZona, ptrAtivarCab, Z_CAB, CAB_COFRE);
-  }
-}
-
-static void desenharFiltros(const Geo *g, float a, int ptr) {
-  const char *rot[DF_N];
-  int cont[DF_N], i;
-  GfxRect r[DF_N];
-  for (i = 0; i < DF_N; i++) {
-    rot[i] = i18n(FILTRO_ROT[i]);
-    cont[i] = i > 0 && S.nFiltro[i] > 0 ? S.nFiltro[i] : -1;
-  }
-  plrui_seg_ex(rot, cont, DF_N, S.filtro, S.segSel, S.segFoco, g->cx, g->filterY, a, 1);
-  if (ptr) {
-    rectsFiltros(g, r, NULL);
-    for (i = 0; i < DF_N; i++)
-      ponteiro_alvo(r[i].x, r[i].y, r[i].w, r[i].h, ptrFocarZona, ptrAtivarFiltro, Z_FILTROS, i);
-  }
-}
-
-static void desenharEditorial(const Geo *g, float a, int ptr) {
-  const DiarioEntrada *e = entradaFoco();
-  GfxRect card = { g->leftX, g->bodyY, g->leftW, g->bodyH };
-  float pad = 26.0f, iw = g->leftW - 2.0f * pad;
-  float amb[3], marca[3];
-  char titulo[160], poster[NV_TEX_URL_MAX], sub[128], diaTxt[64];
-  int ano = 0, dia = 0, mes = 0;
-  float postW = fminf(196.0f, floorf(iw * 0.36f)), postH = floorf(postW * 1.5f);
-  GfxRect postR = { g->leftX + pad, g->bodyY + pad, postW, postH };
-  GLuint tex;
-  float tx = postR.x + postR.w + 22.0f, tw = g->leftX + g->leftW - pad - tx, ty = postR.y;
-  float y;
-  if (!e) return;
-
-  t21_ilha(card, T21_R_SHEET, a);
-  corAlvoEntrada(e, amb, marca);
-  nomeArteEntrada(e, titulo, sizeof titulo, &ano, poster, sizeof poster);
-  tex = poster[0] ? tex_obter_larg(poster, postW) : 0;
-
-  // Poster 2:3 grande
-  if (tex) {
-    gfx_tex_aspect_atual = tex_aspecto(poster);
-    gfx_rect(postR, tex, GFX_CARD, 0, 0, 0, T21_R_CARD / postR.h, 1, 1, 1, a);
-    gfx_tex_aspect_atual = 0;
-  } else {
-    gfx_cor(postR, T21_R_CARD / postR.h, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G,
-            NV_COR_ESQUELETO_B, a);
-    txt_bloco_bruto(TXT_ILHA_SUB, titulo, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                    postR.x + 14.0f, postR.y + 18.0f, postR.w - 28.0f, 24.0f, 0.7f * a, 4);
+    float spd = ajustes_animacoes_reduzidas_usuario() ? 100.0f : 9.0f;
+    S.entrada += (1.0f - S.entrada) * (dt * spd < 1.0f ? dt * spd : 1.0f);
   }
 
-  // Dia editorial grande
-  if (e->flags & DIARIO_F_DATA_APROX) {
-    TxtLinha dl = txt_linha_corta(TXT_ROW_TITULO, "~ data aprox.", 255, 255, 255, 255, tw);
-    txt_desenhar_tom(dl, tx, ty, marca[0], marca[1], marca[2], a);
-    ty += (float)dl.h + 10.0f;
-  } else {
-    char mesC[24], mesU[32];
-    TxtLinha dl;
-    dataDeEpoch(e->quando, NULL, &mes, &dia);
-    snprintf(mesC, sizeof mesC, "%s", idioma_mes_curto(ajustes_idioma(), mes - 1));
-    idioma_maiusc_em(ajustes_idioma(), mesU, sizeof mesU, mesC);
-    snprintf(diaTxt, sizeof diaTxt, "%d %s", dia, mesU);
-    dl = txt_linha_corta_bruta(TXT_TITULO3, diaTxt, 255, 255, 255, 255, tw);
-    txt_desenhar_tom(dl, tx, ty, marca[0], marca[1], marca[2], a);
-    ty += (float)dl.h + 10.0f;
-  }
-
-  // Titulo
-  ty += txt_bloco_bruto(TXT_ILHA_TITULO, titulo, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                        tx, ty, tw, 42.0f, a, 3) + 8.0f;
-
-  // Subtitulo (ano / tipo / T:E)
-  {
-    const char *tipoRot = i18n(e->tipo == DIARIO_SERIE ? "Série" : "Filme");
-    if (e->tipo == DIARIO_SERIE && (e->temporada > 0 || e->episodio > 0)) {
-      char te[24];
-      snprintf(te, sizeof te, i18n("T%d:E%d"), e->temporada, e->episodio);
-      if (ano > 0) snprintf(sub, sizeof sub, "%d · %s", ano, te);
-      else snprintf(sub, sizeof sub, "%s · %s", tipoRot, te);
-    } else if (ano > 0) {
-      snprintf(sub, sizeof sub, "%d · %s", ano, tipoRot);
+  // T1 curva de folha: 320ms abrir, 180ms fechar, 120ms reduzido (reversao continua)
+  int red = ajustes_animacoes_reduzidas_usuario();
+  if (S.folha != FOLHA_NADA) {
+    float dur = red ? T1_RED_S : T1_ABRE_S;
+    S.folhaProg += dt / dur;
+    if (S.folhaProg >= 1.0f) S.folhaProg = 1.0f;
+    float k = red ? S.folhaProg : (S.folhaProg >= 1.0f ? 1.0f : 1.0f - powf(2.0f, -10.0f * S.folhaProg));
+    S.folhaAnim = S.folhaInicioAnim + (1.0f - S.folhaInicioAnim) * k;
+  } else if (S.folhaVisivel != FOLHA_NADA) {
+    float dur = red ? T1_RED_S : T1_FECHA_S;
+    S.folhaProg += dt / dur;
+    if (S.folhaProg >= 1.0f) {
+      S.folhaProg = 0.0f;
+      S.folhaAnim = 0.0f;
+      S.folhaVisivel = FOLHA_NADA;
     } else {
-      snprintf(sub, sizeof sub, "%s", tipoRot);
-    }
-    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_ILHA_SUB, sub, T21_TEXT_R, T21_TEXT_G,
-                                             T21_TEXT_B, 255, tw),
-                       tx, ty, T21_TEXT_SECONDARY * a);
-    ty += 32.0f;
-  }
-
-  // Selo de origem (+ Rever se houver)
-  {
-    const char *origR = i18n(origemRotulo(e->origem));
-    const char *origI = origemIcone(e->origem);
-    TxtLinha ol = txt_linha(TXT_ILHA_NUM, origR, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-    float sw = 14.0f + 16.0f + 8.0f + (float)ol.w + 14.0f;
-    GfxRect sr = { tx, ty, fminf(tw, sw), 32.0f };
-    plrui_material_plano(sr, 16.0f, a);
-    gfx_icone((GfxRect){ sr.x + 12.0f, sr.y + 8.0f, 16.0f, 16.0f }, origI, 0.92f, 0.92f, 0.92f, a);
-    txt_desenhar_alpha(ol, sr.x + 34.0f, sr.y + (sr.h - (float)ol.h) * 0.5f, 0.85f * a);
-    if ((e->flags & DIARIO_F_REVER) && sr.x + sr.w + 96.0f <= tx + tw) {
-      float rx = sr.x + sr.w + 10.0f;
-      TxtLinha rl = txt_linha(TXT_ILHA_NUM, "Rever", T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-      GfxRect rr = { rx, ty, fminf(tx + tw - rx, 34.0f + (float)rl.w + 14.0f), 32.0f };
-      plrui_material_plano(rr, 16.0f, a);
-      gfx_icone((GfxRect){ rr.x + 10.0f, rr.y + 8.0f, 16.0f, 16.0f },
-                "aj_rotate-ccw-clock", marca[0], marca[1], marca[2], a);
-      txt_desenhar_alpha(rl, rr.x + 30.0f, rr.y + (rr.h - (float)rl.h) * 0.5f, 0.85f * a);
-    }
-  }
-
-  y = postR.y + postR.h + 24.0f;
-
-  // Estrelas 5* com meia + coracao
-  {
-    desenharEstrelas(g->leftX + pad, y, 28.0f, 5.0f, e->nota10, marca[0], marca[1], marca[2], a);
-    float sx = g->leftX + pad + 5.0f * 28.0f + 4.0f * 5.0f + 14.0f;
-    if (e->nota10 > 0) {
-      char nb[24];
-      TxtLinha nl;
-      snprintf(nb, sizeof nb, "%d.%d", e->nota10 / 2, (e->nota10 % 2) * 5);
-      plrui_decimal(nb);
-      nl = txt_linha_bruta(TXT_ILHA_NOME, nb, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-      txt_desenhar_alpha(nl, sx, y + (28.0f - (float)nl.h) * 0.5f, a);
-      sx += (float)nl.w + 14.0f;
-    } else {
-      TxtLinha nl = txt_linha(TXT_ILHA_SUB, "Sem nota", T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-      txt_desenhar_alpha(nl, sx, y + (28.0f - (float)nl.h) * 0.5f, T21_TEXT_SUPPORT * a);
-      sx += (float)nl.w + 14.0f;
-    }
-    if (e->flags & DIARIO_F_CORACAO)
-      gfx_icone((GfxRect){ sx, y + 3.0f, 22.0f, 22.0f }, "aj_heart", 0.95f, 0.36f, 0.48f, a);
-    y += 44.0f;
-  }
-
-  // Ate 3 tags aplicadas
-  if (e->tags) {
-    float bx = g->leftX + pad;
-    int i, mostradas = 0;
-    for (i = 0; i < DIARIO_TAG_N && mostradas < TAG_LIMITE; i++) {
-      if (!(e->tags & (1u << i))) continue;
-      TxtLinha tl = txt_linha(TXT_ILHA_NUM, TAG_ROT[i], T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-      float bw = (float)tl.w + 46.0f;
-      if (bx > g->leftX + pad && bx + bw > g->leftX + g->leftW - pad) break;
-      plrui_material_plano((GfxRect){ bx, y, bw, 34.0f }, 17.0f, a);
-      gfx_icone((GfxRect){ bx + 12.0f, y + 9.0f, 16.0f, 16.0f }, "aj_tag",
-                marca[0], marca[1], marca[2], 0.9f * a);
-      txt_desenhar_alpha(tl, bx + 32.0f, y + (34.0f - (float)tl.h) * 0.5f, 0.9f * a);
-      bx += bw + 8.0f;
-      mostradas++;
-    }
-    if (mostradas > 0) y += 46.0f;
-  }
-
-  // Nota de sono se DIARIO_F_DORMIU (ou suspeita com ponto)
-  if ((e->flags & DIARIO_F_DORMIU) && e->dormiuSeg > 0) {
-    char rot[16], frase[96];
-    GfxRect sr = { g->leftX + pad, y, iw, 40.0f };
-    dormiu_rotulo(e->dormiuSeg, rot, sizeof rot);
-    snprintf(frase, sizeof frase, i18n("Cochilo por volta de ~%s"), rot);
-    gfx_cor(sr, 12.0f / sr.h, marca[0], marca[1], marca[2], 0.14f * a);
-    gfx_icone((GfxRect){ sr.x + 12.0f, sr.y + 10.0f, 20.0f, 20.0f }, "aj_moon",
-              marca[0], marca[1], marca[2], a);
-    txt_desenhar_alpha(txt_linha_corta_bruta(TXT_ILHA_SUB, frase, T21_TEXT_R, T21_TEXT_G,
-                                             T21_TEXT_B, 255, sr.w - 50.0f),
-                       sr.x + 40.0f, sr.y + 8.0f, 0.92f * a);
-    y += 50.0f;
-  }
-
-  // Juntos (se aplicavel e houver espaco)
-  if (((e->flags & DIARIO_F_JUNTOS) || e->comPerfis) && y + 36.0f < g->bodyY + g->bodyH - 140.0f) {
-    gfx_icone((GfxRect){ g->leftX + pad, y + 4.0f, 18.0f, 18.0f }, "aj_users",
-              0.85f, 0.85f, 0.85f, 0.8f * a);
-    txt_desenhar_alpha(txt_linha(TXT_ILHA_SUB, "Juntos", T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255),
-                       g->leftX + pad + 26.0f, y + 1.0f, 0.78f * a);
-  }
-
-  // 3 botoes pilula
-  {
-    static const char *const rots[3] = { "Nota e tags", "Ações", "Detalhes" };
-    static const char *const icos[3] = { "aj_star", "aj_tag", "aj_play" };
-    GfxRect br[3];
-    int i;
-    rectsAcoesEditorial(g, br);
-    for (i = 0; i < 3; i++) {
-      plrui_botao(br[i].x, br[i].y, rots[i], icos[i], S.focoAcao[i], a);
-      if (ptr) ponteiro_alvo(br[i].x, br[i].y, br[i].w, br[i].h, ptrFocarZona, ptrAtivarAcao, Z_ACOES, i);
-    }
-  }
-}
-
-static void desenharCardMural(GfxRect r, const DiarioEntrada *e, float f, float a) {
-  GfxRect rz = foco_zoom(r, f);
-  float raio = T21_R_CARD / rz.h;
-  char titulo[160], poster[NV_TEX_URL_MAX], diaB[16];
-  int ano = 0, dia = 0, temRodape;
-  GLuint tex;
-  nomeArteEntrada(e, titulo, sizeof titulo, &ano, poster, sizeof poster);
-  tex = poster[0] ? tex_obter_larg(poster, rz.w) : 0;
-
-  foco_anel(rz, raio, f, a);
-  if (tex) {
-    gfx_tex_aspect_atual = tex_aspecto(poster);
-    gfx_rect(rz, tex, GFX_CARD, f, 0, 0, raio, 1, 1, 1, a);
-    gfx_tex_aspect_atual = 0;
-  } else {
-    gfx_cor(rz, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
-    txt_bloco_bruto(TXT_ILHA_SUB, titulo, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B,
-                    rz.x + 12.0f, rz.y + 46.0f, rz.w - 24.0f, 24.0f, 0.85f * a, 4);
-  }
-
-  // Selo de dia no canto superior esquerdo
-  if (e->flags & DIARIO_F_DATA_APROX) snprintf(diaB, sizeof diaB, "~");
-  else { dataDeEpoch(e->quando, NULL, NULL, &dia); snprintf(diaB, sizeof diaB, "%d", dia); }
-  {
-    TxtLinha dl = txt_linha_bruta(TXT_ILHA_NUM, diaB, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-    float sw = fmaxf(32.0f, (float)dl.w + 18.0f);
-    GfxRect sr = { rz.x + 10.0f, rz.y + 10.0f, sw, 28.0f };
-    gfx_cor(sr, 0.5f, 0.051f, 0.051f, 0.051f, 0.82f * a);
-    txt_desenhar_alpha(dl, sr.x + (sr.w - (float)dl.w) * 0.5f,
-                       sr.y + (sr.h - (float)dl.h) * 0.5f, a);
-  }
-
-  temRodape = e->nota10 > 0 || (e->flags & (DIARIO_F_CORACAO | DIARIO_F_REVER |
-               DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS | DIARIO_F_JUNTOS)) || e->comPerfis;
-  if (temRodape) {
-    float amb[3], marca[3];
-    float ix = rz.x + rz.w - 10.0f, iy = rz.y + rz.h - 28.0f;
-    corAlvoEntrada(e, amb, marca);
-    gfx_veu_base(rz, raio, 0.30f, 0.88f * a);
-    if (e->nota10 > 0)
-      desenharEstrelas(rz.x + 10.0f, iy + 1.0f, 15.0f, 2.0f, e->nota10, marca[0], marca[1], marca[2], a);
-    if ((e->flags & DIARIO_F_JUNTOS) || e->comPerfis) {
-      ix -= 16.0f;
-      gfx_icone((GfxRect){ ix, iy, 16.0f, 16.0f }, "aj_users", 0.9f, 0.9f, 0.9f, a);
-      ix -= 5.0f;
-    }
-    if (e->flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS)) {
-      ix -= 16.0f;
-      gfx_icone((GfxRect){ ix, iy, 16.0f, 16.0f }, "aj_moon", marca[0], marca[1], marca[2], a);
-      ix -= 5.0f;
-    }
-    if (e->flags & DIARIO_F_REVER) {
-      ix -= 16.0f;
-      gfx_icone((GfxRect){ ix, iy, 16.0f, 16.0f }, "aj_rotate-ccw-clock", 0.9f, 0.9f, 0.9f, a);
-      ix -= 5.0f;
-    }
-    if (e->flags & DIARIO_F_CORACAO) {
-      ix -= 16.0f;
-      gfx_icone((GfxRect){ ix, iy, 16.0f, 16.0f }, "aj_heart", 0.95f, 0.36f, 0.48f, a);
-    }
-  }
-}
-
-static void desenharCardMesAnterior(GfxRect r, float f, float a) {
-  GfxRect rz = foco_zoom(r, f);
-  int aAnt = S.ano, mAnt = S.mes;
-  char mesAnt[64];
-  TxtLinha l1, l2;
-  mesAnterior(&aAnt, &mAnt);
-  textoMesAno(aAnt, mAnt, mesAnt, sizeof mesAnt);
-  t21_ilha(rz, T21_R_CARD, a);
-  plrui_linha_foco(rz, T21_R_CARD, f * a);
-  gfx_icone((GfxRect){ rz.x + (rz.w - 34.0f) * 0.5f, rz.y + rz.h * 0.36f, 34.0f, 34.0f },
-            "pl_chevron-left", 0.92f, 0.92f, 0.92f, (0.65f + 0.35f * f) * a);
-  l1 = txt_linha_corta(TXT_ILHA_NOME, "Mês anterior", T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, rz.w - 24.0f);
-  txt_desenhar_alpha(l1, rz.x + (rz.w - (float)l1.w) * 0.5f, rz.y + rz.h * 0.52f, a);
-  l2 = txt_linha_corta_bruta(TXT_ILHA_SUB, mesAnt, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, rz.w - 24.0f);
-  txt_desenhar_alpha(l2, rz.x + (rz.w - (float)l2.w) * 0.5f, rz.y + rz.h * 0.52f + 32.0f,
-                     T21_TEXT_SECONDARY * a);
-}
-
-static void desenharMural(const Geo *g, float a, int ptr) {
-  int np = itensNaPagina(S.nItens, S.pagina), totPag = paginasTotal(S.nItens), i;
-  for (i = 0; i < np; i++) {
-    GfxRect r = rectMuralSlot(g, i);
-    const DiarioEntrada *e = &S.itens[S.pagina * MURAL_PAG + i];
-    float st = anim_atraso(S.tempo, i, T21_STAGGER_MS, T21_ENTER_MS);
-    desenharCardMural(r, e, S.focoMural[i], a * st);
-    if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, ptrFocarMural, ptrAtivarMural, Z_MURAL, i);
-  }
-  if (S.nItens <= 7) {
-    GfxRect r = rectMuralSlot(g, 7);
-    float f = (S.folha == FOLHA_NADA && S.zona == Z_MURAL && S.focoIdx == 7) ? 1.0f : 0.0f;
-    desenharCardMesAnterior(r, f, a);
-    if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, ptrFocarZona, ptrAtivarMural, Z_MURAL, 7);
-  }
-  if (totPag > 1) {
-    char pTxt[32];
-    TxtLinha pl;
-    GfxRect rAnt, rProx;
-    snprintf(pTxt, sizeof pTxt, "%d / %d", S.pagina + 1, totPag);
-    pl = txt_linha_bruta(TXT_ILHA_SEG, pTxt, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-    float totW = 44.0f + 18.0f + (float)pl.w + 18.0f + 44.0f;
-    float x0 = g->rightX + (g->rightW - totW) * 0.5f;
-    rAnt = (GfxRect){ x0, g->pagY, 44.0f, 44.0f };
-    rProx = (GfxRect){ x0 + 44.0f + 18.0f + (float)pl.w + 18.0f, g->pagY, 44.0f, 44.0f };
-    desenharBotaoIcone(rAnt, "pl_chevron-left", S.focoPag[0], S.pagina > 0, a);
-    txt_desenhar_alpha(pl, x0 + 44.0f + 18.0f, g->pagY + (44.0f - (float)pl.h) * 0.5f, a);
-    desenharBotaoIcone(rProx, "aj_chevron-right", S.focoPag[1], S.pagina + 1 < totPag, a);
-    if (ptr) {
-      if (S.pagina > 0) ponteiro_alvo(rAnt.x, rAnt.y, rAnt.w, rAnt.h, ptrFocarZona, ptrAtivarPag, Z_PAG, 0);
-      if (S.pagina + 1 < totPag) ponteiro_alvo(rProx.x, rProx.y, rProx.w, rProx.h, ptrFocarZona, ptrAtivarPag, Z_PAG, 1);
-    }
-  }
-}
-
-static void desenharVazio(const Geo *g, float a, int ptr) {
-  float w = fminf(780.0f, g->cw), h = fminf(380.0f, g->bodyH);
-  GfxRect r = { g->cx + (g->cw - w) * 0.5f, g->bodyY + (g->bodyH - h) * 0.38f, w, h };
-  const char *tit, *txt, *acao;
-  GfxRect btn;
-  if (diario_n(0) <= 0) {
-    tit = i18n("Seu Diário ainda está vazio");
-    txt = i18n("Filmes e episódios assistidos aparecem aqui automaticamente.");
-    acao = i18n("Mês anterior");
-  } else if (S.filtro != DF_TUDO) {
-    tit = i18n("Nenhuma entrada neste filtro");
-    txt = i18n("Experimente outro filtro ou veja todos os registros do mês.");
-    acao = i18n("Tudo");
-  } else {
-    tit = i18n("Nenhuma entrada neste mês");
-    txt = i18n("Navegue para meses anteriores ou sincronize seu histórico.");
-    acao = i18n("Mês anterior");
-  }
-  btn = t21_estado(r, T21_EMPTY, "aj_book-open", tit, txt, acao, S.tempo, a);
-  if (ptr && btn.w > 0 && btn.h > 0)
-    ponteiro_alvo(btn.x, btn.y, btn.w, btn.h, ptrFocarZona, ptrAtivarMural, Z_MURAL, 0);
-}
-
-static void desenharFolhaNota(float a, int ptr) {
-  GfxRect r = rectFolha(860.0f, 620.0f);
-  float px = r.x + T21_SHEET_PAD, py = r.y + T21_SHEET_PAD, pw = r.w - 2.0f * T21_SHEET_PAD;
-  char titulo[160], notaTxt[32];
-  float amb[3], marca[3], y;
-  int i, nTags = contarBits(S.folhaEnt.tags, DIARIO_TAG_N);
-
-  t21_ilha_folha(r, T21_R_SHEET, a);
-  if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, NULL, 0, 0);
-  corAlvoEntrada(&S.folhaEnt, amb, marca);
-  nomeArteEntrada(&S.folhaEnt, titulo, sizeof titulo, NULL, NULL, 0);
-
-  plrui_kicker("Diário", px, py, 160, 160, 168, a);
-  y = py + 24.0f;
-  txt_desenhar_alpha(txt_linha_corta(T21_SHEET_TITLE, "Nota e tags", T21_TEXT_R, T21_TEXT_G,
-                                     T21_TEXT_B, 255, pw), px, y, a);
-  y += 46.0f;
-  txt_desenhar_alpha(txt_linha_corta_bruta(T21_META, titulo, T21_TEXT_R, T21_TEXT_G,
-                                           T21_TEXT_B, 255, pw), px, y, T21_TEXT_SECONDARY * a);
-  y += 38.0f;
-
-  // Linha 0: Estrelas 0..10
-  {
-    GfxRect sr = { px, y, pw, 62.0f };
-    int fEst = S.notaLinha == 0 && S.notaCol == 0;
-    plrui_material_plano(sr, 16.0f, a);
-    if (fEst) plrui_linha_foco(sr, 16.0f, a);
-    desenharEstrelas(px + 18.0f, y + 11.0f, 38.0f, 8.0f, S.folhaEnt.nota10,
-                     marca[0], marca[1], marca[2], a);
-    if (ptr) {
-      for (i = 0; i < 5; i++) {
-        float sx = px + 18.0f + (float)i * 46.0f;
-        ponteiro_alvo(sx - 4.0f, y, 23.0f, 62.0f, ptrNotaFocarEstrela, ptrNotaEstrela, i * 2 + 1, 0);
-        ponteiro_alvo(sx + 19.0f, y, 23.0f, 62.0f, ptrNotaFocarEstrela, ptrNotaEstrela, i * 2 + 2, 0);
+      float d = 1.0f - S.folhaProg;
+      float k = red ? d : d * d * d;
+      S.folhaAnim = S.folhaInicioAnim * k;
+      if (S.folhaAnim <= 0.001f) {
+        S.folhaProg = 0.0f;
+        S.folhaAnim = 0.0f;
+        S.folhaVisivel = FOLHA_NADA;
       }
     }
-    if (S.folhaEnt.nota10 > 0) {
-      snprintf(notaTxt, sizeof notaTxt, "%d.%d / 5", S.folhaEnt.nota10 / 2, (S.folhaEnt.nota10 % 2) * 5);
-      plrui_decimal(notaTxt);
-    } else {
-      snprintf(notaTxt, sizeof notaTxt, "%s", i18n("Sem nota"));
-    }
-    txt_desenhar_alpha(txt_linha_bruta(TXT_ILHA_NOME, notaTxt, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255),
-                       px + 266.0f, y + 16.0f, a);
-    if (S.folhaEnt.nota10 > 0) {
-      float bw = plrui_botao_largura("Limpar", NULL);
-      float bx = px + pw - bw - 10.0f, by = y + 3.0f;
-      plrui_botao(bx, by, "Limpar", NULL, S.notaLinha == 0 && S.notaCol == 1 ? 1.0f : 0.0f, a);
-      if (ptr) ponteiro_alvo(bx, by, bw, 56.0f, ptrNotaFocar, ptrNotaLimpar, 0, 1);
-    }
-    y += 76.0f;
   }
-
-  // Linha 1: Toggle Gostei
-  {
-    int tem = (S.folhaEnt.flags & DIARIO_F_CORACAO) != 0;
-    float bw = plrui_botao_largura("Gostei", "aj_heart") + 28.0f;
-    GfxRect hr = { px, y, bw, 56.0f };
-    float f = S.notaLinha == 1 ? 1.0f : 0.0f;
-    if (f > 0.5f) plrui_pilula_foco(hr, a);
-    else if (tem) gfx_cor(hr, 0.5f, 0.95f, 0.36f, 0.48f, 0.22f * a);
-    else plrui_botao_repouso(hr, a);
-    {
-      int ink = f > 0.5f ? plrui_tinta() : 239;
-      float ik = (float)ink / 255.0f;
-      gfx_icone((GfxRect){ px + 22.0f, y + 17.0f, 22.0f, 22.0f }, "aj_heart",
-                tem && f < 0.5f ? 0.95f : ik, tem && f < 0.5f ? 0.36f : ik, tem && f < 0.5f ? 0.48f : ik, a);
-      TxtLinha hl = txt_linha(TXT_G21B, "Gostei", ink, ink, ink, 255);
-      txt_desenhar_alpha(hl, px + 54.0f, y + (56.0f - (float)hl.h) * 0.5f, a);
-    }
-    if (ptr) ponteiro_alvo(hr.x, hr.y, hr.w, hr.h, ptrNotaFocar, ptrNotaCoracao, 1, 0);
-    y += 72.0f;
-  }
-
-  // Linhas 2..4: Grade 4x3 de tags (max 3)
-  {
-    char cab[48];
-    float tw = (pw - (TAG_COLS - 1) * 10.0f) / (float)TAG_COLS;
-    snprintf(cab, sizeof cab, "%s (%d/%d)", i18n("Tags · até 3"), nTags, TAG_LIMITE);
-    txt_desenhar_alpha(txt_linha_bruta(TXT_ILHA_SUB, cab, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255),
-                       px, y, T21_TEXT_SECONDARY * a);
-    y += 30.0f;
-    for (i = 0; i < DIARIO_TAG_N; i++) {
-      int lin = i / TAG_COLS, col = i % TAG_COLS;
-      GfxRect tr = { px + (float)col * (tw + 10.0f), y + (float)lin * 54.0f, tw, 44.0f };
-      int sel = (S.folhaEnt.tags & (1u << i)) != 0;
-      int foc = S.notaLinha == 2 + lin && S.notaCol == col;
-      int ink = foc ? plrui_tinta() : 239;
-      float ik = (float)ink / 255.0f;
-      if (foc) plrui_pilula_foco(tr, a);
-      else if (sel) gfx_cor(tr, 0.5f, marca[0], marca[1], marca[2], 0.22f * a);
-      else plrui_material_plano(tr, 22.0f, a);
-      if (sel) {
-        gfx_icone((GfxRect){ tr.x + 12.0f, tr.y + 13.0f, 18.0f, 18.0f }, "aj_check",
-                  foc ? ik : marca[0], foc ? ik : marca[1], foc ? ik : marca[2], a);
-      }
-      {
-        float tx = tr.x + (sel ? 36.0f : 14.0f);
-        TxtLinha tl = txt_linha_corta(TXT_ILHA_SUB, TAG_ROT[i], ink, ink, ink, 255, tr.x + tr.w - 10.0f - tx);
-        txt_desenhar_alpha(tl, tx, tr.y + (tr.h - (float)tl.h) * 0.5f, a);
-      }
-      if (ptr) ponteiro_alvo(tr.x, tr.y, tr.w, tr.h, ptrNotaFocarTag, ptrNotaTag, i, 0);
-    }
-    y += 3.0f * 54.0f + 16.0f;
-  }
-
-  // Botao Fechar
-  {
-    float fw = plrui_botao_largura("Fechar", NULL);
-    GfxRect fr = { px, r.y + r.h - T21_SHEET_PAD - 60.0f, fw, 60.0f };
-    plrui_botao(fr.x, fr.y, "Fechar", NULL, S.notaLinha == 5 ? 1.0f : 0.0f, a);
-    if (ptr) ponteiro_alvo(fr.x, fr.y, fr.w, fr.h, ptrNotaFocar, ptrFecharFolha, 5, 0);
-  }
-}
-
-static void desenharFolhaAcoes(float a, int ptr) {
-  ListaAcoes la;
-  float h;
-  GfxRect r;
-  float px, py, pw, y;
-  char titulo[160], dataStr[64], mesC[24];
-  int ano = 0, mes = 0, dia = 0, i;
-
-  montarAcoesFolha(&S.folhaEnt, &la);
-  h = 308.0f + (float)la.n * 74.0f;
-  r = rectFolha(820.0f, h);
-  px = r.x + T21_SHEET_PAD;
-  py = r.y + T21_SHEET_PAD;
-  pw = r.w - 2.0f * T21_SHEET_PAD;
-
-  t21_ilha_folha(r, T21_R_SHEET, a);
-  if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, NULL, 0, 0);
-
-  nomeArteEntrada(&S.folhaEnt, titulo, sizeof titulo, NULL, NULL, 0);
-  dataDeEpoch(S.folhaEnt.quando, &ano, &mes, &dia);
-  snprintf(mesC, sizeof mesC, "%s", idioma_mes_curto(ajustes_idioma(), mes - 1));
-  idioma_data_curta(ajustes_idioma(), dia, mesC, ano, dataStr, sizeof dataStr);
-
-  plrui_kicker("Diário", px, py, 160, 160, 168, a);
-  y = py + 24.0f;
-  txt_desenhar_alpha(txt_linha_corta(T21_SHEET_TITLE, "Ações da entrada", T21_TEXT_R,
-                                     T21_TEXT_G, T21_TEXT_B, 255, pw), px, y, a);
-  y += 46.0f;
-  {
-    char sub[240];
-    snprintf(sub, sizeof sub, "%s · %s", titulo, dataStr);
-    txt_desenhar_alpha(txt_linha_corta_bruta(T21_META, sub, T21_TEXT_R, T21_TEXT_G,
-                                             T21_TEXT_B, 255, pw), px, y, T21_TEXT_SECONDARY * a);
-  }
-  y += 44.0f;
-
-  for (i = 0; i < la.n; i++) {
-    int id = la.ids[i];
-    int foc = S.acaoLinha == i;
-    if (id == ACT_DATA) {
-      float bw1 = plrui_botao_largura("Mudar data (-1 dia)", "pl_chevron-left");
-      float bw2 = plrui_botao_largura("+1 dia", "aj_chevron-right");
-      int okMais = podeMudarDataMais(&S.folhaEnt);
-      plrui_botao(px, y, "Mudar data (-1 dia)", "pl_chevron-left",
-                  foc && S.acaoCol == 0 ? 1.0f : 0.0f, a);
-      plrui_botao(px + bw1 + 12.0f, y, "+1 dia", "aj_chevron-right",
-                  foc && S.acaoCol == 1 && okMais ? 1.0f : 0.0f, okMais ? a : 0.45f * a);
-      if (ptr) {
-        ponteiro_alvo(px, y, bw1, 60.0f, ptrAcaoFocar, ptrAcaoExec, ACT_DATA, -1);
-        if (okMais) ponteiro_alvo(px + bw1 + 12.0f, y, bw2, 60.0f, ptrAcaoFocar, ptrAcaoExec, ACT_DATA, 1);
-      }
-      y += 74.0f;
-    } else if (id == ACT_RETOMAR) {
-      char rot[16], lbl[64];
-      float bw;
-      dormiu_rotulo(S.folhaEnt.dormiuSeg, rot, sizeof rot);
-      snprintf(lbl, sizeof lbl, i18n("Retomar de ~%s"), rot);
-      bw = (float)txt_largura(TXT_G21B, lbl) + 56.0f + 34.0f;
-      GfxRect br = { px, y, fminf(pw, bw), 60.0f };
-      if (foc) plrui_pilula_foco(br, a);
-      else plrui_botao_repouso(br, a);
-      {
-        int ink = foc ? plrui_tinta() : 225;
-        float ik = (float)ink / 255.0f;
-        gfx_icone((GfxRect){ br.x + 28.0f, br.y + 19.0f, 22.0f, 22.0f }, "aj_rotate-ccw-clock", ik, ik, ik, a);
-        txt_desenhar_alpha(txt_linha_corta_bruta(TXT_G21B, lbl, ink, ink, ink, 255, br.w - 72.0f),
-                           br.x + 62.0f, br.y + 17.0f, a);
-      }
-      if (ptr) ponteiro_alvo(br.x, br.y, br.w, br.h, ptrAcaoFocar, ptrAcaoExec, ACT_RETOMAR, 0);
-      y += 74.0f;
-    } else if (id == ACT_NAO_DORMI) {
-      float bw = plrui_botao_largura("Marcar como \"Não dormi\"", "aj_moon");
-      plrui_botao(px, y, "Marcar como \"Não dormi\"", "aj_moon", foc ? 1.0f : 0.0f, a);
-      if (ptr) ponteiro_alvo(px, y, bw, 60.0f, ptrAcaoFocar, ptrAcaoExec, ACT_NAO_DORMI, 0);
-      y += 74.0f;
-    } else if (id == ACT_APAGAR) {
-      GfxRect ar = { px, y, pw, 98.0f };
-      plrui_material_plano(ar, 18.0f, a);
-      if (foc) plrui_linha_foco(ar, 18.0f, a);
-      gfx_icone((GfxRect){ ar.x + 20.0f, ar.y + 18.0f, 24.0f, 24.0f }, "aj_trash-2",
-                0.94f, 0.42f, 0.42f, a);
-      txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, "Apagar só do Diário",
-                                         243, 210, 210, 255, pw - 74.0f),
-                         ar.x + 56.0f, ar.y + 16.0f, a);
-      txt_bloco_corta(T21_SUPPORT,
-                      "Remove apenas este registro do Diário. Não desmarca como assistido na conta, Trakt ou Simkl.",
-                      T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, ar.x + 56.0f, ar.y + 46.0f,
-                      pw - 74.0f, 22.0f, T21_TEXT_SECONDARY * a, 2);
-      if (ptr) ponteiro_alvo(ar.x, ar.y, ar.w, ar.h, ptrAcaoFocar, ptrAcaoExec, ACT_APAGAR, 0);
-      y += 112.0f;
-    } else if (id == ACT_FECHAR) {
-      float bw = plrui_botao_largura("Fechar", NULL);
-      plrui_botao(px, r.y + r.h - T21_SHEET_PAD - 60.0f, "Fechar", NULL, foc ? 1.0f : 0.0f, a);
-      if (ptr) ponteiro_alvo(px, r.y + r.h - T21_SHEET_PAD - 60.0f, bw, 60.0f,
-                             ptrAcaoFocar, ptrAcaoExec, ACT_FECHAR, 0);
-    }
-  }
-}
-
-static void desenharLinhaSync(float x, float y, float w, const char *ico,
-                              const char *nome, const char *estado, float a) {
-  GfxRect sr = { x, y, w, 74.0f };
-  plrui_material_plano(sr, 18.0f, a);
-  gfx_icone((GfxRect){ x + 20.0f, y + 23.0f, 28.0f, 28.0f }, ico, 0.90f, 0.90f, 0.92f, a);
-  txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, nome, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, w * 0.45f),
-                     x + 64.0f, y + 22.0f, a);
-  {
-    TxtLinha el = txt_linha_corta_bruta(TXT_ILHA_SUB, estado, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, w * 0.50f);
-    txt_desenhar_alpha(el, x + w - 22.0f - (float)el.w, y + (sr.h - (float)el.h) * 0.5f,
-                       T21_TEXT_SECONDARY * a);
-  }
-}
-
-static void desenharFolhaSync(float a, int ptr) {
-  DiarioNuvemStatus st;
-  char stCofre[128], stTrakt[64], stSimkl[64];
-  memset(&st, 0, sizeof st);
-  diarionuvem_status(&st);
-  int disp = st.disponivel && st.ligado && !st.sincronizando;
-  if (!disp && S.syncFoco == 0) S.syncFoco = 1;
-
-  float mh = disp ? 448.0f : 292.0f;
-  GfxRect r = { (NV_TELA_W - MODAL21_PERGUNTA_W) * 0.5f, (NV_TELA_H - mh) * 0.5f,
-                MODAL21_PERGUNTA_W, mh };
-  float px = r.x + 32.0f, pw = r.w - 64.0f;
-
-  if (!st.disponivel) snprintf(stCofre, sizeof stCofre, "%s", i18n("Indisponível"));
-  else if (!st.ligado) snprintf(stCofre, sizeof stCofre, "%s", i18n("Desligado"));
-  else if (st.erro) snprintf(stCofre, sizeof stCofre, "%s", i18n("Erro"));
-  else if (st.sincronizando) snprintf(stCofre, sizeof stCofre, "%s", i18n("Sincronizando…"));
-  else if (st.pendentes > 0) snprintf(stCofre, sizeof stCofre, "%s · %d", i18n("Ligado"), st.pendentes);
-  else snprintf(stCofre, sizeof stCofre, "%s", i18n("Em dia"));
-
-  if (trakt_ativo()) {
-    if (trakt_recusada() || trakt_sessao_e_morta()) snprintf(stTrakt, sizeof stTrakt, "%s", i18n("Erro"));
-    else snprintf(stTrakt, sizeof stTrakt, "%s", i18n("Conectado"));
-  } else if (trakt_aguardando()) snprintf(stTrakt, sizeof stTrakt, "%s", i18n("Sincronizando…"));
-  else snprintf(stTrakt, sizeof stTrakt, "%s", i18n("Desconectado"));
-
-  if (simkl_ativo()) snprintf(stSimkl, sizeof stSimkl, "%s", i18n("Conectado"));
-  else if (simkl_aguardando()) snprintf(stSimkl, sizeof stSimkl, "%s", i18n("Sincronizando…"));
-  else snprintf(stSimkl, sizeof stSimkl, "%s", i18n("Desconectado"));
-
-  if (ptr) {
-    ponteiro_camada();
-    ponteiro_alvo(0.0f, 0.0f, NV_TELA_W, NV_TELA_H, NULL, ptrFecharFolha, 0, 0);
-  }
-  modal21_desenhar_fundo((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, r, (float)NV_R_ISLAND_MODAL, a);
-  if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, NULL, 0, 0);
-
-  float y = modal21_cabecalho_relogio(r, 32.0f, r.y + 32.0f, i18n("Sincronização do Diário"), a);
-  if (disp) {
-    desenharLinhaSync(px, y, pw, "aj_cloud", i18n("Cofre na nuvem"), stCofre, a);
-    y += 82.0f;
-    desenharLinhaSync(px, y, pw, "aj_shield-check", "Trakt", stTrakt, a);
-    y += 82.0f;
-    desenharLinhaSync(px, y, pw, "aj_shield-check", "Simkl", stSimkl, a);
-  } else {
-    const char *msg = st.sincronizando
-      ? i18n("A sincronização já está em andamento. Seu diário continua salvo aqui.")
-      : !st.disponivel
-        ? i18n("Sincronização indisponível no momento. Seu diário continua salvo aqui.")
-        : i18n("Sincronização na nuvem desligada. Seu diário continua salvo aqui.");
-    TxtLinha lm = txt_linha_corta(TXT_PAPEL_BODY_L, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, pw);
-    txt_desenhar_alpha(lm, px, y, a * GFX_TOK_A(NV_C_GLASS_FG_88));
-    y += (float)lm.h + 14.0f;
-    {
-      char sub[256];
-      snprintf(sub, sizeof sub, "%s: %s", i18n("Cofre na nuvem"), stCofre);
-      TxtLinha ls = txt_linha_corta(TXT_PAPEL_CAPTION, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, pw);
-      txt_desenhar_alpha(ls, px, y, a * GFX_TOK_A(NV_C_GLASS_FG_66));
-    }
-  }
-
-  {
-    const char *rSync = i18n("Sincronizar agora");
-    const char *rFechar = i18n("Fechar");
-    float by = r.y + r.h - 32.0f - MODAL21_BOTAO_H;
-    float natW[2] = { modal21_botao_largura(rSync, disp ? "aj_rotate-ccw-clock" : NULL),
-                      modal21_botao_largura(rFechar, NULL) };
-    float outW[2] = { natW[0], natW[1] };
-    modal21_botoes_dividir(pw, 2, natW, outW);
-    modal21_botao((GfxRect){ px, by, outW[0], MODAL21_BOTAO_H }, rSync,
-                  disp ? "aj_rotate-ccw-clock" : NULL,
-                  disp && S.syncFoco == 0,
-                  disp ? MODAL21_BTN_NORMAL : MODAL21_BTN_DESABILITADO, a);
-    modal21_botao((GfxRect){ px + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H }, rFechar,
-                  NULL, S.syncFoco == 1, MODAL21_BTN_NORMAL, a);
-    if (ptr) {
-      if (disp) ponteiro_alvo(px, by, outW[0], MODAL21_BOTAO_H, ptrSyncFocar, ptrSyncAtivar, 0, 0);
-      ponteiro_alvo(px + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H, ptrSyncFocar, ptrSyncAtivar, 1, 0);
-    }
-  }
-}
-
-static void desenharFolha(float a) {
-  float fa = anim_suave(S.folhaAnim) * a;
-  int ptr = S.aberto && S.folha != FOLHA_NADA && S.folhaAnim > 0.5f;
-  if (fa <= 0.002f || S.folha == FOLHA_NADA) return;
-  if (S.folha == FOLHA_SYNC) {
-    desenharFolhaSync(fa, ptr);
-    return;
-  }
-  if (ajustes_vidro()) {
-    gfx_vidro_camada = 1;
-    gfx_vidro((GfxRect){ -8, -8, NV_TELA_W + 16, NV_TELA_H + 16 }, 0.0f,
-              GFX_VIDRO_PAINEL, 0.0f, T21_VEIL_BLUR, fa);
-    gfx_vidro_camada = 0;
-    gfx_vidro_cobrir();
-  } else {
-    gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f,
-            GFX_TOK_RGB(NV_C_VEU_TELA_SOLIDO), GFX_TOK_A(NV_C_VEU_TELA_SOLIDO) * fa);
-  }
-  if (ptr) {
-    ponteiro_camada();
-    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFecharFolha, 0, 0);
-  }
-  if (S.folha == FOLHA_NOTA) desenharFolhaNota(fa, ptr);
-  else if (S.folha == FOLHA_ACOES) desenharFolhaAcoes(fa, ptr);
 }
 
 void diarioui_desenhar(Uint32 agora) {
-  float a = anim_suave(S.entrada);
-  Geo g;
-  int ptrMain;
+  float a = S.entrada > 0.0f ? S.entrada : 1.0f;
+  int ptrMain = S.aberto && S.folha == FOLHA_NADA && a > 0.5f;
   (void)agora;
-  if (!S.aberto && S.entrada <= 0.002f) return;
-  TXT_INI();
-  calcularGeo(&g);
 
-  // Fundo #0D0D0D + brilho ambiente corviva
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.051f, 0.051f, 0.051f, a);
-  gfx_luz_canto((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f,
-                NV_TELA_W * 0.25f, NV_TELA_H * 0.32f, NV_TELA_W * 0.72f,
-                S.ambR, S.ambG, S.ambB, 0.19f * a);
-
-  ptrMain = S.aberto && S.folha == FOLHA_NADA && a > 0.5f;
-  desenharCabecalho(&g, a, ptrMain);
-  desenharFiltros(&g, a, ptrMain);
-  if (S.nItens > 0) {
-    desenharEditorial(&g, a, ptrMain);
-    desenharMural(&g, a, ptrMain);
-  } else {
-    desenharVazio(&g, a, ptrMain);
-  }
-
+  corTok((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_BG, a);
   {
-    const char *keys[2] = { "OK", "Voltar" };
-    const char *lbls[2] = { "Selecionar", "Perfil" };
-    plrui_dicas(keys, lbls, 2, g.cx + g.cw, ANC(1054.0f), 1, 0.85f * a);
+    float hr, hg, hb, ha;
+    tokRgba(NV_C_HERO_PURPLE, &hr, &hg, &hb, &ha);
+    gfx_rect((GfxRect){ -120.0f, -140.0f, 920.0f, 700.0f }, 0, GFX_SOMBRA,
+             0.5f, 0.0f, 0.0f, 0.5f, hr, hg, hb, 0.34f * a);
   }
 
-  if (S.folha != FOLHA_NADA || S.folhaAnim > 0.002f) desenharFolha(a);
-  TXT_FIM();
-}
+  // Pagina moldura (48,48, 1824x984, r=28)
+  desenharSuperficie((GfxRect){ DU_PAGE_X, DU_PAGE_Y, DU_PAGE_W, DU_PAGE_H }, DU_PAGE_R, 0, a);
 
-// ------------------------------------------------------------------ testes
+  desenharCabecalho(a, ptrMain);
+  desenharRitmoTopo(a, ptrMain);
+  desenharFiltros(a, ptrMain);
+
+  if (S.nItens > 0) {
+    desenharEditorial(a, ptrMain);
+    desenharMural(a, ptrMain);
+  } else {
+    desenharVazio(a, ptrMain);
+  }
+
+  if (S.folha != FOLHA_NADA || S.folhaVisivel != FOLHA_NADA) {
+    desenharFolhaOverlay(a);
+  }
+}
 
 int diarioui_teste_sync_foco(void) { return S.syncFoco; }
 int diarioui_teste_sync_disponivel(void) { return syncDisponivel(); }
 
 #ifdef NV_DIARIOUI_TEST
+void diarioui_teste_abrir_dias(void)  { abrirFolha(FOLHA_DIAS); }
+void diarioui_teste_abrir_nota(void)  { abrirFolha(FOLHA_NOTA); }
+void diarioui_teste_abrir_acoes(void) { abrirFolha(FOLHA_ACOES); }
+void diarioui_teste_abrir_sync(void)  { abrirFolha(FOLHA_SYNC); }
+
+static int simMsgAtivo(const char *m, int err, int sync) {
+  if (err || sync) return 1;
+  if (!m || !m[0]) return 0;
+  return strcmp(m, "Offline") != 0 && strcmp(m, "Desconectado") != 0;
+}
+
+void diarioui_teste_sync_sim_ex(int temOv, int disp, int lig,
+                                const char *trMsg, int trAtivo, int trErr, int trSync,
+                                const char *siMsg, int siAtivo, int siErr, int siSync,
+                                int coErr, int coSync, int pend) {
+  S.syncSimAtivo = temOv ? 1 : 0;
+  S.syncSimDisp = disp ? 1 : 0;
+  S.syncSimLigado = lig ? 1 : 0;
+  S.syncSimTraktAtivo = trAtivo ? 1 : 0;
+  S.syncSimTraktErr = trErr; S.syncSimTraktSync = trSync;
+  S.syncSimSimklAtivo = siAtivo ? 1 : 0;
+  S.syncSimSimklErr = siErr; S.syncSimSimklSync = siSync;
+  S.syncSimCofreErr = coErr; S.syncSimCofreSync = coSync;
+  S.syncSimPend = pend;
+  snprintf(S.syncSimTraktMsg, sizeof S.syncSimTraktMsg, "%s", trMsg ? trMsg : "");
+  snprintf(S.syncSimSimklMsg, sizeof S.syncSimSimklMsg, "%s", siMsg ? siMsg : "");
+}
+
+void diarioui_teste_sync_sim(int temOv, int ativo, const char *trMsg,
+                             int trErr, int trSync, const char *siMsg,
+                             int siErr, int siSync, int coErr, int coSync, int pend) {
+  int trAt = simMsgAtivo(trMsg, trErr, trSync);
+  int siAt = simMsgAtivo(siMsg, siErr, siSync);
+  diarioui_teste_sync_sim_ex(temOv, ativo, ativo, trMsg, trAt, trErr, trSync,
+                             siMsg, siAt, siErr, siSync, coErr, coSync, pend);
+}
+
+float diarioui_teste_folha_anim(void) { return S.folhaAnim; }
+
 int diarioui_teste_n(void) { return S.nItens; }
 int diarioui_teste_item(int i, DiarioEntrada *s) {
   if (!S.itens || i < 0 || i >= S.nItens) return 0;

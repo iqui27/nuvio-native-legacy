@@ -1,5 +1,6 @@
 // O SIMKL COMO FONTE DO DIARIO (diariosimkl.h).
 #include "diariosimkl.h"
+#include "diarionomes.h"
 #include "dados.h"
 #include "js.h"
 #include "nuvem.h"
@@ -74,10 +75,10 @@ static void idsDe(const char *o, const char *fo, char *imdb, size_t n, int *tmdb
   *tmdb = (int)js_num(ii, ifim, "tmdb", 0);
 }
 
-static void nomeDe(const char *o, const char *fo, const char *imdb) {
+static void nomeDe(const char *o, const char *fo, const char *imdb, char tipo) {
   char t[160];
   if (imdb[0] && js_texto_raiz_em(o, fo, "title", t, sizeof t) && t[0])
-    diario_nome_definir(imdb, t, (int)js_num(o, fo, "year", 0), NULL);
+    diario_nome_definir_tipo(imdb, tipo, t, (int)js_num(o, fo, "year", 0), NULL);
 }
 
 static int objetoJsonValido(const char *json, const char **iniOut, const char **fimOut) {
@@ -132,7 +133,7 @@ static void lerLista(const char *doc, const char *docFim, const char *lista, int
     }
     idsDe(oi, of, imdb, sizeof imdb, &tmdb);
     if (!imdb[0]) { p = f; continue; }
-    nomeDe(oi, of, imdb);
+    nomeDe(oi, of, imdb, filme ? DIARIO_FILME : DIARIO_SERIE);
     if (filme) {
       long long q;
       DiarioEntrada *d;
@@ -240,7 +241,8 @@ static long long lerCursor(int p, unsigned hash) {
 
 static int baixarEPorTipo(Volta *vt, const char *const *cab, const char *cid,
                           const char *app, const char *desdeQ, const char *caminho,
-                          DiarioEntrada *v, long long *novo, int *total, int *erroRede) {
+                          DiarioEntrada *v, long long *novo, int *total, int *erroRede,
+                          int *falhaDestino) {
   char url[720], *c;
   const char *doc, *docFim;
   int st = 0, n;
@@ -265,7 +267,11 @@ static int baixarEPorTipo(Volta *vt, const char *const *cab, const char *cid,
       return 1;
     }
     n = diariosimkl_ler_vistos(c, v, LOTE_SIMKL, &mais);
-    if (n > 0) *total += diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono);
+    if (n > 0) {
+      int r = diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono);
+      if (r < 0) *falhaDestino = 1;
+      else *total += r;
+    }
     if (mais > *novo) *novo = mais;
   }
   free(c);
@@ -278,7 +284,7 @@ static void *fio(void *u) {
   char aut[440], cid[200], app[120], desdeQ[160], url[720];
   DiarioEntrada *v = calloc(LOTE_SIMKL, sizeof *v);
   long long novo = vt->cursor, mais = 0;
-  int n, total = 0, erroRede = 0, st = 0;
+  int n, total = 0, erroRede = 0, falhaDestino = 0, st = 0;
   char *c = NULL;
   const char *doc, *docFim;
   aut[0] = 0;
@@ -318,7 +324,8 @@ static void *fio(void *u) {
     int k;
     free(c); c = NULL;
     for (k = 0; k < 3; k++) {
-      if (!baixarEPorTipo(vt, cab, cid, app, desdeQ, tipos[k], v, &novo, &total, &erroRede)) goto fim;
+      if (!baixarEPorTipo(vt, cab, cid, app, desdeQ, tipos[k], v, &novo, &total, &erroRede,
+                          &falhaDestino)) goto fim;
       if (erroRede) break;
     }
   } else if (!c || st < 200 || st >= 300) {
@@ -329,21 +336,29 @@ static void *fio(void *u) {
       if (!objetoJsonValido(c, &doc, &docFim)) erroRede = 1;
       else {
         n = diariosimkl_ler_vistos(c, v, LOTE_SIMKL, &mais);
-        if (n > 0) total += diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono);
+        if (n > 0) {
+          int r = diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono);
+          if (r < 0) falhaDestino = 1;
+          else total += r;
+        }
         if (mais > novo) novo = mais;
       }
     }
     free(c);
   }
   if (vt->dono != diario_dono_geracao() || vt->cred != simklauth_credencial_copiar(NULL, 0)) goto fim;
-  if (!erroRede) {
+  // Igual ao Trakt: cursor so avanca quando a rede completou e todos os
+  // lotes foram aceitos. Item recusado por destino cheio/incerto precisa ser
+  // relido na proxima volta, nao pulado para sempre.
+  if (!erroRede && !falhaDestino) {
     if (novo > vt->cursor) diario_simkl_cursor(vt->perfil, novo, vt->dono);
     else if (!vt->cursor) diario_simkl_cursor(vt->perfil, (long long)time(NULL) - 86400, vt->dono);
   }
-  printf("[diariosimkl] perfil %d: %d novas%s\n", vt->perfil, total, erroRede ? " (erro rede)" : "");
+  printf("[diariosimkl] perfil %d: %d novas%s%s\n", vt->perfil, total,
+         erroRede ? " (erro rede)" : "", falhaDestino ? " (destino cheio/incerto)" : "");
   fflush(stdout);
 fim:
-  if (erroRede && vt->dono == diario_dono_geracao()) {
+  if ((erroRede || falhaDestino) && vt->dono == diario_dono_geracao()) {
     atomic_store(&erroPerfil, vt->perfil);
     atomic_store(&erroDono, vt->dono);
     atomic_store(&erroPendente, 1);

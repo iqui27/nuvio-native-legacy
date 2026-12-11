@@ -51,17 +51,28 @@ int sessao_token_copiar(char *j, size_t nj) { snprintf(j, nj, "token-teste"); re
 void sessao_token_recusado(const char *t) { (void)t; }
 const char *sessao_usuario(void) { return "usuario-teste"; }
 
-// Catalogo: so tt1234567 e tt7654321 existem.
+// Catalogo: tt1234567, tt7654321, e par colidido tt9054364 (10=movie, 11=series).
 static int aplicadosNoCatalogo;
+static int ultimoIndiceAplicado = -1;
 static double ultimaPosAplicada;
 int cat_indice_por_imdb(const char *imdb) {
   if (!strcmp(imdb, "tt1234567")) return 0;
   if (!strcmp(imdb, "tt7654321")) return 1;
+  if (!strcmp(imdb, "tt9054364")) return 10;
   return -1;
 }
+int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo) {
+  if (!strcmp(imdb, "tt9054364")) {
+    if (tipo && !strcmp(tipo, "series")) return 11;
+    if (tipo && !strcmp(tipo, "movie")) return 10;
+    return -1;
+  }
+  return cat_indice_por_imdb(imdb);
+}
 void cat_aplicar_progresso(int i, double pos, double dur, int t, int e) {
-  (void)i; (void)dur; (void)t; (void)e;
+  (void)dur; (void)t; (void)e;
   aplicadosNoCatalogo++;
+  ultimoIndiceAplicado = i;
   ultimaPosAplicada = pos;
 }
 int cat_indice_titulo(const char *imdb, int preferido) {
@@ -85,7 +96,7 @@ static void zerar(void) {
   syncprog_esquecer();
   chamadas = 0; proximoStatus = 200; proximaResposta = "[]";
   duranteRpc = NULL;
-  aplicadosNoCatalogo = 0; ultimaPosAplicada = -1;
+  aplicadosNoCatalogo = 0; ultimoIndiceAplicado = -1; ultimaPosAplicada = -1;
   ultimoCorpo[0] = 0; ultimaFuncao[0] = 0;
 }
 
@@ -392,6 +403,27 @@ static void completedEpisodeCannotResume(void) {
   puts("ok  #698: completed S2E6 stays out of resume after replay and stale cloud pulls");
 }
 
+static void pullUsaTipoParaDesambiguarColisao(void) {
+  zerar(); perfil = 1;
+  proximaResposta =
+    "[{\"content_id\":\"tt9054364\",\"season\":1,\"episode\":2,"
+    "\"position\":120000,\"duration\":1440000,\"last_watched\":1757000100000}]";
+  assert(syncprog_puxar() == 1);
+  int noCat = -1;
+  assert(syncprog_aplicar(&noCat) == 1 && noCat == 1);
+  assert(aplicadosNoCatalogo == 1 && ultimoIndiceAplicado == 11 && ultimaPosAplicada == 120);
+
+  zerar(); perfil = 1;
+  proximaResposta =
+    "[{\"content_id\":\"tt9054364\",\"position\":240000,\"duration\":6000000,"
+    "\"last_watched\":1757000200000}]";
+  assert(syncprog_puxar() == 1);
+  noCat = -1;
+  assert(syncprog_aplicar(&noCat) == 1 && noCat == 1);
+  assert(aplicadosNoCatalogo == 1 && ultimoIndiceAplicado == 10 && ultimaPosAplicada == 240);
+  puts("ok  pull aplica progresso na copia do mesmo tipo quando movie/series colidem (#524)");
+}
+
 int main(void) {
   prog_definir_relogio(relogio);
   pushNoFormatoDoWeb();
@@ -406,6 +438,7 @@ int main(void) {
   confirmacaoPreservaEscritaNovaEPerfil();
   pullRecusaNumerosForaDaFaixa();
   pullDoPerfilAnteriorNaoSeMistura();
+  pullUsaTipoParaDesambiguarColisao();
   puts("syncprog: tudo ok");
   return 0;
 }

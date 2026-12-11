@@ -252,7 +252,7 @@ static void *fio(void *u) {
   char aut[400], chave[160], url[320], inicio[40];
   DiarioEntrada *v = calloc(LOTE_TRAKT, sizeof *v);
   long long novo = vt->cursor;
-  int pag, n, total = 0, erroRede = 0, erroNotas = 0;
+  int pag, n, total = 0, erroRede = 0, erroNotas = 0, falha = 0;
   if (vt->dono != diario_dono_geracao()) goto fim;
   if (!v || !trakt_cabecalhos(cab, aut, sizeof aut, chave, sizeof chave)) { erroRede = 1; goto fim; }
   // 1. Completude: so na primeira volta (sem cursor). Depois o historico basta.
@@ -260,11 +260,23 @@ static void *fio(void *u) {
     char *c = rede_baixar_com("https://api.trakt.tv/sync/watched/movies", 30, cab);
     if (vt->dono != diario_dono_geracao()) { free(c); goto fim; }
     if (!c) erroRede = 1;
-    else { n = diariotrakt_ler_vistos(c, 0, v, LOTE_TRAKT); free(c); if (n > 0) total += diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono); }
+    else {
+      n = diariotrakt_ler_vistos(c, 0, v, LOTE_TRAKT); free(c);
+      if (n > 0) {
+        int r = diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono);
+        if (r < 0) falha = 1; else total += r;
+      }
+    }
     c = rede_baixar_com("https://api.trakt.tv/sync/watched/shows", 45, cab);
     if (vt->dono != diario_dono_geracao()) { free(c); goto fim; }
     if (!c) erroRede = 1;
-    else { n = diariotrakt_ler_vistos(c, 1, v, LOTE_TRAKT); free(c); if (n > 0) total += diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono); }
+    else {
+      n = diariotrakt_ler_vistos(c, 1, v, LOTE_TRAKT); free(c);
+      if (n > 0) {
+        int r = diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono);
+        if (r < 0) falha = 1; else total += r;
+      }
+    }
   }
   // 2/3. Historico: do 1 de janeiro (primeira volta) ou do cursor.
   { long long desde = vt->cursor;
@@ -289,9 +301,12 @@ static void *fio(void *u) {
     if (!c) { erroRede = 1; break; }
     n = lerHistorico(c, v, LOTE_TRAKT, &mais, &brutos);
     free(c);
-    if (n > 0) total += diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono);
+    if (n > 0) {
+      int r = diario_adicionar_lote_se_dono(vt->perfil, v, n, vt->dono);
+      if (r < 0) falha = 1; else total += r;
+    }
     if (mais > novo) novo = mais;
-    if (brutos < 100) break;
+    if (falha || brutos < 100) break;
   }
   // 4. Notas antigas: UMA leitura de /sync/ratings por conta, aqui no fio do
   // Trakt — nunca no da UI (issue 43, PLANO-GOSTO 1.3). A marca so grava
@@ -340,14 +355,18 @@ static void *fio(void *u) {
     else { farolsinal_trakt_notas(vt->perfil, c); free(c); }
   }
   if (vt->dono != diario_dono_geracao()) goto fim;
-  if (!erroRede) {
+  // Cursor so avanca quando todos os lotes desta volta foram aceitos e a
+  // rede completou. Se algum item ficou de fora por falta de gravacao segura,
+  // a proxima volta precisa reler a mesma janela em vez de pular atividade.
+  if (!erroRede && !falha) {
     if (novo > vt->cursor) diario_trakt_cursor(vt->perfil, novo, vt->dono);
     else if (!vt->cursor) diario_trakt_cursor(vt->perfil, (long long)time(NULL) - 86400, vt->dono);
   }
-  printf("[diariotrakt] perfil %d: %d novas%s\n", vt->perfil, total, erroRede ? " (erro rede)" : "");
+  printf("[diariotrakt] perfil %d: %d novas%s%s\n", vt->perfil, total,
+         erroRede ? " (erro rede)" : "", falha ? " (destino cheio/incerto)" : "");
   fflush(stdout);
 fim:
-  if ((erroRede || erroNotas) && vt->dono == diario_dono_geracao()) {
+  if ((erroRede || erroNotas || falha) && vt->dono == diario_dono_geracao()) {
     atomic_store(&erroPerfil, vt->perfil);
     atomic_store(&erroDono, vt->dono);
     atomic_store(&erroPendente, 1);

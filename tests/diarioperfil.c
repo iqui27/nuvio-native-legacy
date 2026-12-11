@@ -127,6 +127,26 @@ int main(void) {
   assert(!strcmp(s.sonos[0].id, "tt0900") && s.sonos[0].t == 1 && s.sonos[0].e == 4);
   assert(s.sonos[0].dormiuSeg == 1800 && s.sonos[0].durSeg == 3600);
 
+  // P0-1: previas do mes com filmes, series, exclusao parcial e dedup (em Julho isolado)
+  {
+    char prev[3][NV_ARTE_URL_MAX];
+    int totPrev = -1;
+    por("tt0778",     DIARIO_FILME, em(2026, 7, 29, 20), 5000, 5000, 'p', DIARIO_F_PARCIAL, 0, 0, 0);
+    por("tt0777:1:1", DIARIO_SERIE, em(2026, 7, 27, 21), 1400, 1400, 'p', 0, 0, 0, 0);
+    por("tt0776",     DIARIO_FILME, em(2026, 7, 25, 20), 6000, 6000, 'p', 0, 0, 0, 0);
+    por("tt0775",     DIARIO_FILME, em(2026, 7, 22, 20), 6000, 6000, 'p', 0, 0, 0, 0);
+    por("tt0775",     DIARIO_FILME, em(2026, 7, 20, 20), 6000, 6000, 'p', 0, 0, 0, 0);
+    diario_nome_definir("tt0777", "Serie Teste", 2024, "https://img/serie.jpg");
+    diario_nome_definir("tt0776", "Filme Um",    2024, "https://img/filme1.jpg");
+    diario_nome_definir("tt0775", "Filme Dois",  2024, "https://img/filme2.jpg");
+    int np = diario_perfil_previas_mes(1, 2026, 7, prev, 3, &totPrev);
+    assert(np == 3 && totPrev == 4);
+    assert(!strcmp(prev[0], "https://img/serie.jpg"));
+    assert(!strcmp(prev[1], "https://img/filme1.jpg"));
+    assert(!strcmp(prev[2], "https://img/filme2.jpg"));
+    assert(diario_perfil_previas_mes(1, 2026, 8, prev, 3, &totPrev) == 0 && totPrev == 0);
+  }
+
   printf("diarioperfil: ok\n");
   return 0;
 }

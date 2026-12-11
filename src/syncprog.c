@@ -340,7 +340,7 @@ int syncprog_aplicar(int *casaram) {
     if (caixa[i].perfil != perfil) continue;
     if (!prog_aplicar_remoto(&caixa[i])) continue;
     aceitos++;
-    { int idx = cat_indice_por_imdb(caixa[i].contentId);
+    { int idx = cat_indice_por_imdb_tipo(caixa[i].contentId, caixa[i].tipo);
       if (idx >= 0) {
         cat_aplicar_progresso(idx, caixa[i].posSeg, caixa[i].durSeg,
                               caixa[i].temporada, caixa[i].episodio);

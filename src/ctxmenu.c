@@ -61,6 +61,7 @@ int ctx_desktop_pedido(int *action) { int i=desktopIndex;desktopIndex=-1;*action
 #include "telefoneui.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
+#include "tela21.h"
 
 // Optional imports belong to consumers: public declarations keep producers strong.
 extern int tirarremoto_capturar(TirarRemotoPedido *, const char *) NV_PERFIL_OPCIONAL;
@@ -164,8 +165,14 @@ static void tirarContinuarAgora(int catIdx, const CatItem *ci, int tempOverride,
 // MODO LISTA (Biblioteca > Listas): o menu e de uma LISTA, nao de um titulo.
 // `cartazFixo`: o retangulo do cartaz veio de quem abriu (biblioteca.c) e nao
 // deve ser refeito a cada quadro a partir do cartaz focado da HOME.
-static int       doLista, cartazFixo, listaPedida, listaAlterou;
+static int       doLista, cartazFixo, listaPedida, listaAlterou, listaCompartilhar, listaOpcoes;
+static void (*listaDesenharOrigem)(const LstLista *, float);
 static LstLista  lista;
+#define CTXL_CAPAS 6
+// Tempos relativos a esta abertura. Zero significa que o conteúdo ainda não chegou.
+static Uint32 listaAbertaEm, listaQuadro, listaMetaEm, listaCapasEm[CTXL_CAPAS];
+static GfxRect listaAncora;
+static int listaMostrouEsqueleto;
 // MODO FILEIRA (segurar OK numa colecao ou fileira fixada da Home): corre sobre
 // o modo lista (doLista=1 junto), que ja exclui titulo/estilo/painel. As
 // opcoes agem pela CHAVE da fileira (homefil.h), nunca por indice.
@@ -325,6 +332,7 @@ static int holdObservador;
 enum { OP_LISTA = 1, OP_ASSISTIDO, OP_TIRAR_CONTINUAR, OP_RECOMENDAR, OP_DISPENSAR,
        OP_MAIS_ASSIM, OP_NAO_E_PARA_MIM, OP_COMPARAR_COM,
        OP_ESTILO, OP_CATEGORIA, OP_DETALHES, OP_L_ABRIR, OP_L_FIXAR, OP_L_HOME,
+       OP_L_COMPARTILHAR, OP_L_OPCOES,
        OP_F_MENU, OP_F_FIXAR, OP_F_SUBIR, OP_F_DESCER, OP_F_OCULTAR, OP_F_VISTOS, OP_F_ORDEM,
        OP_ADD_LISTA, OP_REWATCH, OP_TRAVA, OP_DESKTOP_PLAY, OP_DESKTOP_TRAILER, OP_DESKTOP_COPY,
        OP_COMPARAR_LIMPAR = 40, OP_PICK_LISTA = 50,   // OP_PICK_LISTA + k = a k-esima lista da pessoa
@@ -641,12 +649,17 @@ static void montar(void) {
   }
   if (doLista) {
     const char *porque;
+    char url[200];
+    int editavel = lista.fonte == LST_TRAKT && lista.propria && lista.traktId > 0;
+    int compartilhavel = editavel || lst_url_publica(&lista, url, sizeof url);
     juntar("Abrir lista", OP_L_ABRIR);
     juntar(lst_fixada(&lista) ? "Tirar da Biblioteca" : "Fixar na Biblioteca", OP_L_FIXAR);
     // So onde a Home sabe buscar a lista (o Simkl nao): oferecer a acao que so
     // responde "nao" seria o botao que aparenta funcionar.
     if (lst_aceita_home(&lista, &porque))
       juntar(lst_na_home(&lista) ? "Tirar da Home" : "Adicionar à Home", OP_L_HOME);
+    if (compartilhavel) juntar("Compartilhar", OP_L_COMPARTILHAR);
+    if (editavel) juntar("Opções", OP_L_OPCOES);
     if (foco >= nOps) foco = nOps - 1;
     if (foco < 0) foco = 0;
     return;
@@ -846,14 +859,14 @@ static GfxRect ctxDaHome(GfxRect r) {
 // depois o esquerdo; se nenhum lado comporta a ilha inteira, escolhe o lado
 // com mais espaco e prende a ilha dentro da viewport. A mesma geometria vale
 // para cartazes retrato e paisagem e para todos os chamadores.
-static float ctxXCartaz(GfxRect r) {
+static float ctxXCartaz(GfxRect r, float largura, float vao) {
   float minX = CTX_BORDA;
-  float maxX = NV_TELA_W - CTX_BORDA - CTX_W;
-  float direita = r.x + r.w + CTX_AO_LADO;
-  float esquerda = r.x - CTX_AO_LADO - CTX_W;
+  float maxX = NV_TELA_W - CTX_BORDA - largura;
+  float direita = r.x + r.w + vao;
+  float esquerda = r.x - vao - largura;
   if (maxX < minX) {
     minX = 0.0f;
-    maxX = NV_TELA_W > CTX_W ? NV_TELA_W - CTX_W : 0.0f;
+    maxX = NV_TELA_W > largura ? NV_TELA_W - largura : 0.0f;
   }
   if (direita <= maxX) return direita;
   if (esquerda >= minX) return esquerda;
@@ -945,7 +958,8 @@ void ctx_abrir_cartaz(int indice, GfxRect r, const char *arte) {
   }
 }
 
-void ctx_abrir_lista(const LstLista *l) {
+void ctx_abrir_lista(const LstLista *l, GfxRect ancora,
+                    void (*desenharOrigem)(const LstLista *, float)) {
   if (holdCancelado) { holdCancelado = 0; holdPronto = 0; return; }
   if (!l) return;
   filChave[0] = 0;
@@ -953,6 +967,13 @@ void ctx_abrir_lista(const LstLista *l) {
   lista = *l;
   doLista = 1;
   doFil = 0;
+  listaCompartilhar = listaOpcoes = 0;
+  listaAncora = ancora;
+  listaDesenharOrigem = desenharOrigem;
+  listaAbertaEm = SDL_GetTicks();
+  listaQuadro = listaMetaEm = 0;
+  memset(listaCapasEm, 0, sizeof listaCapasEm);
+  listaMostrouEsqueleto = 0;
   abrirComum(-1);
   // Baixa os itens para o resumo ter capas e a mistura. Os da lista aberta de
   // antes (se havia) nao servem: lst_abrir comeca do zero.
@@ -960,6 +981,8 @@ void ctx_abrir_lista(const LstLista *l) {
 }
 int ctx_pediu_lista(void) { int v = listaPedida; listaPedida = 0; return v; }
 int ctx_lista_alterou(void) { int v = listaAlterou; listaAlterou = 0; return v; }
+int ctx_pediu_lista_compartilhar(void) { int v = listaCompartilhar; listaCompartilhar = 0; return v; }
+int ctx_pediu_lista_opcoes(void) { int v = listaOpcoes; listaOpcoes = 0; return v; }
 
 void ctx_dispensar_retomar(int on) { dispensarPend = on ? 1 : 0; }
 
@@ -1501,6 +1524,8 @@ static void aplicar(void) {
     if (acao == OP_L_ABRIR) { listaPedida = 1; aberto = 0; }
     else if (acao == OP_L_FIXAR) { lst_alternar_fixada(&lista); listaAlterou = 1; montar(); }
     else if (acao == OP_L_HOME) { lst_alternar_home(&lista); listaAlterou = 1; montar(); }
+    else if (acao == OP_L_COMPARTILHAR) { listaCompartilhar = 1; aberto = 0; }
+    else if (acao == OP_L_OPCOES) { listaOpcoes = 1; aberto = 0; }
     return;
   }
   if (acao == OP_ESTILO) {
@@ -2242,7 +2267,7 @@ static void kickerCtx(const char *t, float x, float y, float a) {
 // e icone nessa tinta e o foco e a propria tinta a 12 %, que escurece o
 // realce claro e clareia o escuro.
 static void linhaCtxTinta(GfxRect r, const char *rot, const char *icone, float f, float a,
-                          float tinta) {
+                          float tinta, int listaTv) {
   float k = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
   float lum = .72f + .28f * k;
   int cr = 243, cg = 242, cb = 239;
@@ -2251,19 +2276,31 @@ static void linhaCtxTinta(GfxRect r, const char *rot, const char *icone, float f
     lum = .80f + .20f * k;
     if (k > 0.01f) gfx_cor(r, 0.5f, tinta, tinta, tinta, .12f * k * a);
   } else if (k > 0.01f) {
-    if (gfx_foco_placa(r, 0.5f, k, a)) { /* Shared accent plate. */ }
+    if (listaTv) {
+      if (ajustes_vidro())
+        gfx_cor(r, T21_R_ROW / r.h, 1, 1, 1, k * a * (NV_C_GLASS_ROW_FOCUS & 255u) / 255.0f);
+      else
+        gfx_cor(r, T21_R_ROW / r.h,
+                ((NV_C_SOLID_ROW_FOCUS >> 24) & 255u) / 255.0f,
+                ((NV_C_SOLID_ROW_FOCUS >> 16) & 255u) / 255.0f,
+                ((NV_C_SOLID_ROW_FOCUS >> 8) & 255u) / 255.0f, k * a);
+    }
+    else if (gfx_foco_placa(r, 0.5f, k, a)) { /* Shared accent plate. */ }
     else if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, .14f * k * a);
     else gfx_cor(r, 0.5f, .19f, .195f, .215f, k * a);
   }
+  const float recuo = listaTv ? 16.0f : 20.0f;
+  const float textoX = recuo + CTX_ICONE + (listaTv ? 16.0f : 18.0f);
+  const TxtEstilo estilo = listaTv ? (k > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L)
+                                   : TXT_PG_ROTULO;
   if (icone && icone[0])
-    gfx_icone((GfxRect){ r.x + 20.0f, r.y + (r.h - CTX_ICONE) * 0.5f, CTX_ICONE, CTX_ICONE },
+    gfx_icone((GfxRect){ r.x + recuo, r.y + (r.h - CTX_ICONE) * 0.5f, CTX_ICONE, CTX_ICONE },
               icone, cr / 255.0f, cg / 255.0f, cb / 255.0f, lum * a);
-  { TxtLinha t = txt_linha_corta(TXT_PG_ROTULO, rot, cr, cg, cb, 255,
-                                 r.w - 20.0f - CTX_ICONE - 18.0f - 20.0f);
-    txt_desenhar_alpha(t, r.x + 20.0f + CTX_ICONE + 18.0f, r.y + (r.h - t.h) * 0.5f, lum * a); }
+  { TxtLinha t = txt_linha_corta(estilo, rot, cr, cg, cb, 255, r.w - textoX - recuo);
+    txt_desenhar_alpha(t, r.x + textoX, r.y + (r.h - t.h) * 0.5f, lum * a); }
 }
 static void linhaCtx(GfxRect r, const char *rot, const char *icone, float f, float a) {
-  linhaCtxTinta(r, rot, icone, f, a, -1.0f);
+  linhaCtxTinta(r, rot, icone, f, a, -1.0f, 0);
 }
 
 // --- A MESMA ILHA, PARA OS MENUS QUE NAO SAO DE CARTAZ ----------------------
@@ -2308,7 +2345,7 @@ void ctx_menu_veu(float a) {
 void ctx_menu_ilha(GfxRect p, float raioPx, float a) { ilhaCtx(p, raioPx, a); }
 void ctx_menu_linha(GfxRect r, const char *rot, const char *icone, float f, float a,
                     float tinta) {
-  linhaCtxTinta(r, rot, icone, f, a, tinta);
+  linhaCtxTinta(r, rot, icone, f, a, tinta, 0);
 }
 float ctx_menu_passo(void) { return CTX_LINHA + CTX_GAP; }
 // O cabecalho de duas linhas, como o do menu do cartaz sem logo: o nome
@@ -2881,7 +2918,6 @@ static void desenhaFolhaF06(Uint32 agora) {
 // de "0 títulos" onde o dado nao existe.
 #define CTXL_W       560.0f
 #define CTXL_ARTE_H  150.0f
-#define CTXL_CAPAS     6
 #define CTXL_CAPA_GAP 10.0f
 
 // A arte da lista, quando a fonte tem uma: a capa da pasta de colecao da conta.
@@ -2962,6 +2998,13 @@ static void desenhaFil(float a) {
   }
 }
 
+// B0-M1.4: o esqueleto só aparece quando a lista ainda espera após 150 ms.
+// Metadados e capas revelam na geometria final, sem deslocamento nem desfoque novo.
+static float listaRevelacao(Uint32 chegou, Uint32 duracao) {
+  if (!chegou || chegou > listaQuadro) return 0.0f;
+  return anim_clamp((float)(listaQuadro - chegou) / (float)duracao, 0.0f, 1.0f);
+}
+
 static void desenhaLista(float a) {
   const LstLista *l = &lista;
   const char *arte = arteDaLista(l);
@@ -2969,12 +3012,38 @@ static void desenhaLista(float a) {
   TxtLinha n, m, q;
   float x, y, alt, hx, hy, hw, cy;
   int i, temQuem, carregando = lst_itens_carregando() > 0;
-  const float pad = CTX_ILHA_PAD;
-  const float capaW = (CTXL_W - 2.0f * (pad + 20.0f) - (CTXL_CAPAS - 1) * CTXL_CAPA_GAP) / CTXL_CAPAS;
+  const int tv = !layout_desktop_ativo() && !layout_modo_mobile();
+  const int transicao = tv && !gfx_efeitos_minimos();
+  const float largura = tv ? 520.0f : CTXL_W;
+  const float pad = tv ? 28.0f : CTX_ILHA_PAD;
+  const float recuo = tv ? pad : pad + 20.0f;
+  const float linha = tv ? BOTAO_H_SECUNDARIO : CTX_LINHA;
+  const float gap = CTX_GAP;
+  const float depoisDasCapas = tv ? 33.0f : 14.0f;
+  const int reduzida = ajustes_animacoes_reduzidas() || anim_politica_reduzida;
+  const Uint32 capaMs = reduzida ? 120 : 160;
+  const float capaW = tv ? 70.0f
+    : (CTXL_W - 2.0f * (pad + 20.0f) - (CTXL_CAPAS - 1) * CTXL_CAPA_GAP) / CTXL_CAPAS;
+  if (transicao && aberto) {
+    listaQuadro = SDL_GetTicks() - listaAbertaEm + 1;
+    if (!carregando && !listaMetaEm) listaMetaEm = listaQuadro;
+    if (carregando && !listaMetaEm && listaQuadro > 150) listaMostrouEsqueleto = 1;
+  }
   const float capaH = capaW * 1.5f;
 
-  misturaDaLista(l, mix, sizeof mix);
-  if (!mix[0]) {
+  if (tv) {
+    int total = l->itens;
+    if (total < 0 && !carregando) total = lst_itens_n();
+    mix[0] = 0;
+    if (total >= 0)
+      snprintf(mix, sizeof mix, i18n(total == 1 ? "%d título" : "%d títulos"), total);
+    if (l->fonte == LST_TRAKT) {
+      size_t usado = strlen(mix);
+      snprintf(mix + usado, sizeof mix - usado, "%s%s", usado ? " · " : "",
+               i18n(l->privada ? "privada" : "pública"));
+    }
+  } else misturaDaLista(l, mix, sizeof mix);
+  if (!tv && !mix[0]) {
     if (l->itens >= 0) snprintf(mix, sizeof mix, "%d %s", l->itens, i18n(l->itens == 1 ? "título" : "títulos"));
     else snprintf(mix, sizeof mix, "%s", carregando ? i18n("Carregando…") : "");
   }
@@ -2986,35 +3055,61 @@ static void desenhaLista(float a) {
     if (quem[0]) { size_t k = strlen(quem); snprintf(quem + k, sizeof quem - k, " \xc2\xb7 %s", c); }
     else snprintf(quem, sizeof quem, "%s", c);
   }
-  temQuem = quem[0] != 0;
-  snprintf(kick, sizeof kick, "%s \xc2\xb7 %s", i18n("Lista"),
-           l->fonte == LST_TRAKT ? "Trakt" : l->fonte == LST_SIMKL ? "Simkl" : "Nuvio");
+  temQuem = !tv && quem[0] != 0;
+  {
+    const char *fonteNome = l->fonte == LST_TRAKT ? "Trakt"
+                          : l->fonte == LST_SIMKL ? "Simkl"
+                          : l->fonte == LST_MDB ? "MDBList"
+                          : l->fonte == LST_SERVIDOR ? i18n("Servidores pessoais")
+                          : "Nuvio";
+    snprintf(kick, sizeof kick, "%s \xc2\xb7 %s", i18n("Lista"), fonteNome);
+  }
 
-  hw = CTXL_W - 2.0f * (pad + 20.0f);
-  n = txt_linha_corta(TXT_ILHA_NOME, l->titulo, 243, 242, 239, 255, hw);
-  m = txt_linha_corta(TXT_ILHA_APOIO, mix, 243, 242, 239, 255, hw);
-  q = txt_linha_corta(TXT_ILHA_APOIO, quem, 243, 242, 239, 255, hw);
+  hw = largura - 2.0f * recuo;
+  n = txt_linha_corta_bruta(tv ? TXT_ILHA_NOME_L : TXT_ILHA_NOME, l->titulo, 243, 242, 239, 255, hw);
+  m = txt_linha_corta_bruta(TXT_ILHA_APOIO, mix, 243, 242, 239, 255, hw);
+  q = txt_linha_corta_bruta(TXT_ILHA_APOIO, quem, 243, 242, 239, 255, hw);
+  const int metaH = tv ? 19 : m.h;
+  const float metaA = transicao && listaMostrouEsqueleto ? listaRevelacao(listaMetaEm, 120) : 1.0f;
+  const float capaGap = tv ? (hw - CTXL_CAPAS * capaW) / (CTXL_CAPAS - 1) : CTXL_CAPA_GAP;
 
-  alt = pad * 2.0f + (arte ? CTXL_ARTE_H + 12.0f : 0.0f)
-      + 12.0f + 22.0f + n.h + 6.0f + m.h + (temQuem ? 4.0f + q.h : 0.0f)
-      + 18.0f + capaH + 14.0f + (float)nOps * (CTX_LINHA + CTX_GAP);
-  x = (NV_TELA_W - CTXL_W) * 0.5f;
+  const float capaTopoTv = 124.0f;
+  const float alturaArte = arte ? CTXL_ARTE_H + 12.0f : 0.0f;
+  alt = alturaArte + capaH + depoisDasCapas + (float)nOps * (linha + gap);
+  if (tv) alt += capaTopoTv + pad - gap;
+  else alt += pad * 2.0f + 12.0f + 22.0f + n.h + 6.0f + metaH
+                + (temQuem ? 4.0f + q.h : 0.0f) + 18.0f;
+  x = (NV_TELA_W - largura) * 0.5f;
   y = (NV_TELA_H - alt) * 0.5f;
+  if (tv && listaAncora.w > 0.0f) {
+    const float escala = gfx_escala();
+    GfxRect ancora = {listaAncora.x / escala, listaAncora.y / escala,
+                      listaAncora.w / escala, listaAncora.h / escala};
+    x = ctxXCartaz(ancora, largura, pad);
+    y = ancora.y - 7.0f;
+  }
   if (y + alt > NV_TELA_H - CTX_BORDA) y = NV_TELA_H - CTX_BORDA - alt;
   if (y < CTX_BORDA) y = CTX_BORDA;
 
   { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     gfx_cor(tela, 0.0f, 0, 0, 0, 0.55f * a); }
+  if (tv && listaDesenharOrigem) listaDesenharOrigem(l, a);
   if (aberto && a > 0.5f && ponteiro_ativo()) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroCtxFora, 0, 0);
-    ponteiro_alvo(x, y, CTXL_W, alt, NULL, NULL, 0, 0);
+    ponteiro_alvo(x, y, largura, alt, NULL, NULL, 0, 0);
   }
-  y += (1.0f - a) * 16.0f;
-  ilhaCtx((GfxRect){ x, y, CTXL_W, alt }, CTX_ILHA_RAIO, a);
+  if (tv) {
+    gfx_vidro_sem_aro = 1;
+    t21_ilha((GfxRect){ x, y, largura, alt }, CTX_ILHA_RAIO, a);
+    gfx_vidro_sem_aro = 0;
+  } else {
+    y += (1.0f - a) * 16.0f;
+    ilhaCtx((GfxRect){ x, y, largura, alt }, CTX_ILHA_RAIO, a);
+  }
 
   cy = y + pad;
   if (arte) {
-    GfxRect r = { x + pad, cy, CTXL_W - 2.0f * pad, CTXL_ARTE_H };
+    GfxRect r = { x + pad, cy, largura - 2.0f * pad, CTXL_ARTE_H };
     GLuint t = tex_obter_larg(arte, r.w);
     float raio = 22.0f / r.h;
     if (t) {
@@ -3024,20 +3119,35 @@ static void desenhaLista(float a) {
     } else gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
     cy += CTXL_ARTE_H + 12.0f;
   }
-  hx = x + pad + 20.0f;
-  hy = cy + 12.0f;
-  kickerCtx(kick, hx, hy, a);
-  hy += 22.0f;
-  txt_desenhar_alpha(n, hx, hy, a);
-  hy += n.h + 6.0f;
-  txt_desenhar_alpha(m, hx, hy, .72f * a);
-  hy += m.h + 4.0f;
-  if (temQuem) { txt_desenhar_alpha(q, hx, hy, .5f * a); hy += q.h; }
-  hy += 18.0f;
+  hx = x + recuo;
+  if (tv) {
+    TxtLinha origem = txt_linha_corta(TXT_ILHA_APOIO, kick, 243, 242, 239, 255, hw);
+    txt_desenhar_alpha(origem, hx, cy, .66f * a);
+    txt_desenhar_alpha(n, hx, cy + 23.0f, a);
+    hy = cy + 61.0f;
+  } else {
+    hy = cy + 12.0f;
+    kickerCtx(kick, hx, hy, a);
+    hy += 22.0f;
+    txt_desenhar_alpha(n, hx, hy, a);
+    hy += n.h + 6.0f;
+  }
+  if (transicao && listaMostrouEsqueleto && metaA < 1.0f) {
+    GfxRect barra = {hx, hy + (metaH - 14.0f) * .5f, 180.0f, 14.0f};
+    gfx_cor(barra, 0.5f, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B,
+            (1.0f - metaA) * a);
+  }
+  if (metaA > 0.0f && (!transicao || !carregando)) txt_desenhar_alpha(m, hx, hy, .72f * a * metaA);
+  if (tv) hy = y + alturaArte + capaTopoTv;
+  else {
+    hy += metaH + 4.0f;
+    if (temQuem) { txt_desenhar_alpha(q, hx, hy, .5f * a); hy += q.h; }
+    hy += 18.0f;
+  }
 
   // AS CAPAS DOS PRIMEIROS ITENS. Sem item ainda, o esqueleto marca o lugar.
   for (i = 0; i < CTXL_CAPAS; i++) {
-    GfxRect r = { hx + i * (capaW + CTXL_CAPA_GAP), hy, capaW, capaH };
+    GfxRect r = { hx + i * (capaW + capaGap), hy, capaW, capaH };
     float raio = 10.0f / capaH;
     CatItem it = {0};
     const char *u = NULL;
@@ -3050,23 +3160,42 @@ static void desenhaLista(float a) {
       if (!u) u = it.backdrop[0] ? it.backdrop : NULL;
     }
     if (u) t = tex_obter_larg(u, capaW);
-    if (t) {
+    float capaA = t ? 1.0f : 0.0f;
+    if (transicao && t) {
+      if (aberto && !listaCapasEm[i]) listaCapasEm[i] = listaQuadro;
+      capaA = listaRevelacao(listaCapasEm[i], capaMs);
+    }
+    int vaga = u || carregando || i == 0 || lst_itens_n() > i;
+    if (vaga && capaA < 1.0f && (!transicao || listaMostrouEsqueleto))
+      gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B,
+              (1.0f - capaA) * a);
+    if (capaA > 0.0f) {
       gfx_tex_aspect_atual = tex_aspecto(u);
-      gfx_rect(r, t, GFX_CARD, 0, 0, 0, raio, 0, 0, 0, a);
+      gfx_rect(r, t, GFX_CARD, 0, 0, 0, raio, 0, 0, 0, a * capaA);
       gfx_tex_aspect_atual = 0.0f;
-    } else if (u || carregando || i == 0 || lst_itens_n() > i)
-      gfx_cor(r, raio, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
+    }
   }
-  hy += capaH + 14.0f;
+  if (tv) {
+    GfxRect divisor = {hx, hy + capaH + 16.0f, hw, 1.0f};
+    gfx_cor(divisor, 0, 1, 1, 1, ((NV_C_GLASS_DIVIDER & 255u) / 255.0f) * a);
+  }
+  hy += capaH + depoisDasCapas;
 
   for (i = 0; i < nOps; i++) {
-    float by = hy + CTX_GAP + (float)i * (CTX_LINHA + CTX_GAP) - CTX_GAP;
-    GfxRect r = { x + pad, by, CTXL_W - pad * 2.0f, CTX_LINHA };
-    const char *icone = ops[i].acao == OP_L_ABRIR ? "aj_library"
-                      : ops[i].acao == OP_L_FIXAR ? "aj_folders" : "aj_rows-3";
+    float by = hy + (float)i * (linha + gap);
+    GfxRect r = { x + pad, by, largura - pad * 2.0f, linha };
+    const char *icone;
+    if (ops[i].acao == OP_L_COMPARTILHAR) icone = "aj_share-2";
+    else if (ops[i].acao == OP_L_OPCOES) icone = "aj_ellipsis";
+    else if (tv)
+      icone = ops[i].acao == OP_L_ABRIR ? "aj_list"
+            : ops[i].acao == OP_L_FIXAR ? "aj_pin" : "aj_house";
+    else
+      icone = ops[i].acao == OP_L_ABRIR ? "aj_library"
+            : ops[i].acao == OP_L_FIXAR ? "aj_folders" : "aj_rows-3";
     if (aberto && a > 0.5f)
       ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
-    linhaCtx(r, ops[i].rot, icone, focoAnim[i], a);
+    linhaCtxTinta(r, ops[i].rot, icone, focoAnim[i], a, -1.0f, tv);
   }
 }
 
@@ -3465,7 +3594,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
       const float esquerda = cartazRect.x - CTX_W - 24.0f;
       const float maxX = NV_TELA_W - CTX_BORDA - CTX_W;
       x = direita <= maxX ? direita : (esquerda >= CTX_BORDA ? esquerda : maxX);
-    } else x = ctxXCartaz(cartazRect);
+    } else x = ctxXCartaz(cartazRect, CTX_W, CTX_AO_LADO);
     if (!menuHome) y = cartazRect.y;
   }
   if (x < 0.0f) {
