@@ -139,14 +139,14 @@ static void frases(const char *id,int vazia) {
   assert(dados_gravar_leve(caminho,texto));
 }
 
-static void album(void) {
+static void album(int n) {
   const char *const nomes[]={"Starlight (MobLand Main Title)","Stick or Twist","Harrigans’ War","Sins of the Father","Starlight (Reprise)",
     "The Fixer","The River","Family","The Drop","London","Favors","Old Debts","Soho","The Truce","A Long Night","The Table","Eddie","Kingmaker"};
   char capa[256], json[8000];
   caminho(capa,sizeof capa,"tcl-ep4.jpg");
   size_t off=(size_t)snprintf(json,sizeof json,"{\"album\":{\"titulo\":\"MobLand\",\"artista\":\"Matt Bellamy & Ilan Eshkeri\",\"capa\":\"%s\"},\"faixas\":[",capa);
   const char *const artes[]={ARTE,"tcl-ep1.jpg","tcl-ep4.jpg","tcl-ep2.jpg","tcl-ep3.jpg"};
-  for (int i=0;i<18;i++) {
+  for (int i=0;i<n;i++) {
     char arte[256]="";
     if (i<5) caminho(arte,sizeof arte,artes[i]);
     off+=(size_t)snprintf(json+off,sizeof json-off,"%s{\"n\":%d,\"titulo\":\"%s\",\"artista\":\"Matt Bellamy & Ilan Eshkeri\",\"dur\":255,\"previa\":\"%s\",\"arte\":\"%s\"}",
@@ -264,7 +264,7 @@ static void abrir(int vazio) {
   const HomeItem origem={0};
   detail_abrir(&origem);
   publicarExtras(id,vazio);
-  if (!vazio) album();
+  if (!vazio) album(18);
   if (!vazio) {
     // As imagens do pacote chegam pelo cache de texturas de produção. Espere
     // a decodificação antes de registrar os quadros de duração fixa.
@@ -888,6 +888,23 @@ static void revisaoPalcoSeletor(void) {
   medir("Continue S2:E2","BUG_0003: Back do seletor do palco volta ao hero");
 }
 
+static void vitrineCapturarMusica(void) {
+  int vidroAnterior=ajustes_vidro();
+  for (int vidro=0;vidro<=1;vidro++) {
+    ajustes_definir_vidro(vidro);
+    album(12);
+    assentar();
+    CONF(ajustes_vidro()==vidro && mus_faixas(ID_DADOS,2)==12,"vitrine: album com 12 faixas no material da captura");
+    gravarPng("prova",vidro ? "musica-12-faixas-vidro" : "musica-12-faixas-solido");
+    album(0);
+    assentar();
+    CONF(mus_faixas(ID_DADOS,2)==0,"vitrine: album sem total disponivel na captura");
+    gravarPng("prova",vidro ? "musica-sem-total-vidro" : "musica-sem-total-solido");
+  }
+  ajustes_definir_vidro(vidroAnterior);
+  album(18);
+}
+
 // BUG_0004: a 130% (~1477x831 virtuais) os cartoes da vitrine ficam na tela e
 // o cartao em foco rola para dentro dela; a 100% nada muda (S-01..S-03).
 static void revisaoVitrine130(void) {
@@ -910,6 +927,7 @@ static void revisaoVitrine130(void) {
   mover(SDLK_DOWN,1); mover(SDLK_ESCAPE,1); mover(SDLK_RIGHT,6);
   const PonteiroAlvo *a=alvoCartao(147.0f,6);
   CONF(a && fabsf(a->x-(96.0f+6*248.0f))<.5f && fabsf(a->y-819.0f)<.5f,"BUG_0004: a 100% o cartao Music fica em x1584 y819 (S-01)");
+  vitrineCapturarMusica();
   mover(SDLK_ESCAPE,1); mover(SDLK_ESCAPE,1);
 }
 

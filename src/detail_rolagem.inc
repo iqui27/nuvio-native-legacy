@@ -1494,11 +1494,8 @@ static void vitrineCartoes(float a) {
     float x = 96.0f + c * passo - dx;
     GfxRect card = {x, y, 226, 147};
     int f = nivel && !rolagemTransitando() && focus_indice(&foco, SEC_ABAS_INFO, c);
-    if (f) {
-      float cr, cg, cb;
-      ajustes_acento(&cr, &cg, &cb);
+    if (f)
       gfx_sombra_caixa(card, NV_R_CARD, 0, 12, NV_BLUR_SURFACE, NV_C_ACCENT_GLOW);
-    }
     rolagemCor(card, NV_R_CARD, NV_C_GLASS_TINTA, a);
     if (f) {
       float cr, cg, cb;
@@ -1556,9 +1553,12 @@ static void vitrineCartoes(float a) {
         rolagemBloco(ROL_TXT(CAPTION), trecho, NV_C_GLASS_FG_66, (GfxRect){card.x + 16, card.y + 50, card.w - 32, 0}, 20, 3, a);
       }
     } else if (sec == SEC_MUSICAS) {
-      char faixas[48];
-      snprintf(faixas, sizeof faixas, i18n("%d faixas"), 18);
-      rolagemTexto(ROL_TXT(CAPTION), faixas, NV_C_GLASS_FG_66, card.x + 71, card.y + 29, card.w - 87, 0, a);
+      int nFaixas = secaoN(SEC_MUSICAS);
+      if (nFaixas > 0) {
+        char faixas[48];
+        snprintf(faixas, sizeof faixas, i18n("%d faixas"), nFaixas);
+        rolagemTexto(ROL_TXT(CAPTION), faixas, NV_C_GLASS_FG_66, card.x + 71, card.y + 29, card.w - 87, 0, a);
+      }
     }
     rolagemTexto(ROL_TXT(BODY_L_STRONG), rolagemRotulo(sec), NV_C_GLASS_FG, card.x + 16, card.y + card.h - 36, card.w - 32, 0, a);
     if (alvos && card.x + card.w > 0.0f && card.x < NV_TELA_W) {

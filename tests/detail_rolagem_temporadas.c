@@ -89,7 +89,8 @@ MusEstado musEstadoFixture(const char *imdb, int temp, MusAlbum *out) {
   }
   return MUS_PRONTO;
 }
-int musFaixasFixture(const char *imdb, int temp) { (void)imdb; (void)temp; return 3; }
+static int musFaixas = 3;
+int musFaixasFixture(const char *imdb, int temp) { (void)imdb; (void)temp; return musFaixas; }
 void musPedirFixture(const char *imdb, const char *titulo, int ano, int temp) {
   (void)imdb; (void)titulo; (void)ano; (void)temp;
 }
@@ -706,6 +707,35 @@ int main(void) {
     printf("%s: R4 preferencia de nota (incl. so-Trakt) respeitada nos seis caminhos novos L3-6 (orbita/palco/vitrine/cartoes)\n",
            r4 ? "PASS" : "FAIL");
     falhas += !r4;
+  }
+
+  // ---- Vitrine: o cartao Music permanece, a legenda depende do album ----
+  {
+    serieCom(1);
+    temporada = 0;
+    char doze[48], uma[48];
+    snprintf(doze, sizeof doze, i18n("%d faixas"), 12);
+    snprintf(uma, sizeof uma, i18n("%d faixas"), 1);
+
+    musFaixas = 0;
+    txtReset();
+    vitrineCartoes(1.0f);
+    int nSemTotal = txtN;
+    int cartaoSemTotal = txtTem(rolagemRotulo(SEC_MUSICAS));
+
+    musFaixas = 12;
+    txtReset();
+    vitrineCartoes(1.0f);
+    int dozeExibidas = txtTem(doze);
+    int semLegenda = cartaoSemTotal && txtN == nSemTotal + 1;
+
+    musFaixas = 1;
+    txtReset();
+    vitrineCartoes(1.0f);
+    int umaExibida = txtTem(uma);
+    printf("%s: cartao Music exibe a contagem real (12 e 1) e omite a legenda sem total (12=%d 1=%d semLegenda=%d)\n",
+           dozeExibidas && umaExibida && semLegenda ? "PASS" : "FAIL", dozeExibidas, umaExibida, semLegenda);
+    falhas += !(dozeExibidas && umaExibida && semLegenda);
   }
 
   printf(falhas ? "RESULT: FAIL (%d)\n" : "RESULT: PASS\n", falhas);
