@@ -47,6 +47,10 @@ valid_dotted_hostname() {
   [[ "$1" == *.* && ! "$1" =~ ^[0-9.]+$ ]] && valid_hostname "$1"
 }
 
+valid_short_hostname() {
+  [[ ! "$1" =~ ^[0-9]+$ ]] && valid_hostname "$1"
+}
+
 normalize_target() {
   local target="$1" host port
   [ -n "$target" ] || die "alvo vazio"
@@ -82,13 +86,21 @@ serial_status() {
   awk -v s="$serial" 'NF >= 2 && $1 == s && $2 == "device" { found = 1 } END { exit !found }' <<<"$rows"
 }
 
+serial_present() {
+  local serial="$1" rows
+  rows="$("$SDB" devices)"
+  awk -v s="$serial" 'NF >= 2 && $1 == s { found = 1 } END { exit !found }' <<<"$rows"
+}
+
 connect_target() {
-  local fail_die="${1:-1}" out resolved
-  if ! out="$("$SDB" connect "$TARGET" 2>&1)"; then
-    [ "$fail_die" -eq 0 ] || die "nao conectou em $TARGET"
+  local fail_die="${1:-1}" connect_addr="${2:-$TARGET}" out resolved
+  if ! out="$("$SDB" connect "$connect_addr" 2>&1)"; then
+    [ "$fail_die" -eq 0 ] || die "nao conectou em $connect_addr"
     return 0
   fi
-  if ! serial_status "$TARGET"; then
+  if serial_status "$connect_addr"; then
+    TARGET="$connect_addr"
+  elif ! serial_status "$TARGET"; then
     resolved="$(printf '%s\n' "$out" | sed -nE 's/.*connected to ([^[:space:]]+).*/\1/p' | tail -n 1)"
     if [ -n "$resolved" ] && valid_serial "$resolved" && serial_status "$resolved"; then
       TARGET="$resolved"
@@ -123,9 +135,19 @@ fi
 
 SDB="$(find_sdb)"
 if [ -z "$TARGET" ] && [ "$COMMAND" = check ]; then
-  mapfile -t online < <("$SDB" devices | awk 'NF >= 2 && $2 == "device" { print $1 }')
-  [ "${#online[@]}" -eq 1 ] || die "informe -s serial ou um alvo ip:porta"
-  TARGET="${online[0]}"
+  online_raw="$("$SDB" devices | awk 'NF >= 2 && $2 == "device" { print $1 }')"
+  online_count=0
+  online_first=
+  while IFS= read -r dev; do
+    if [ -n "$dev" ]; then
+      online_count=$((online_count + 1))
+      if [ "$online_count" -eq 1 ]; then
+        online_first="$dev"
+      fi
+    fi
+  done <<<"$online_raw"
+  [ "$online_count" -eq 1 ] || die "informe -s serial ou um alvo ip:porta"
+  TARGET="$online_first"
 fi
 if [ "$COMMAND" != devices ] && [ -z "$TARGET" ]; then
   usage; exit 2
@@ -138,6 +160,8 @@ case "$COMMAND" in
   check)
     if is_network_target "$TARGET"; then
       connect_target 1
+    elif ! serial_present "$TARGET" && valid_short_hostname "$TARGET"; then
+      connect_target 1 "${TARGET}:26101"
     fi
     serial_status "$TARGET" || die "alvo offline ou ausente: $TARGET"
     printf '%s\n' "$TARGET"
@@ -145,6 +169,8 @@ case "$COMMAND" in
   log|diag)
     if is_network_target "$TARGET"; then
       connect_target 0
+    elif ! serial_present "$TARGET" && valid_short_hostname "$TARGET"; then
+      connect_target 0 "${TARGET}:26101"
     fi
     serial_status "$TARGET" || die "alvo offline ou ausente: $TARGET"
     if [ "$COMMAND" = diag ]; then

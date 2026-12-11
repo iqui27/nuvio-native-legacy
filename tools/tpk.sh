@@ -45,6 +45,7 @@ if [ "${NUVIO_TPK_ARCH:-}" = x86_64 ]; then
 fi
 cd "$(dirname "$0")/.." && source tools/ctr.sh
 source tools/tpk/sdk.sh
+: "${TPK_IMAGE_SUFFIX:=}"
 RAIZ="$PWD"
 CACHE="${NUVIO_TPK_CACHE:-$HOME/.cache/nuvio-tpk}"
 TPK_PREFIX_REL="prefix${TPK_IMAGE_SUFFIX}"
@@ -190,6 +191,7 @@ ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
   -e NUVIO_SDK_ID="$(ctr_image_inspect "$TPK_IMAGE"):$TPK_PREFIX:$NV_P2P_DIR" \
   -e NUVIO_P2P_MOTOR="${NV_P2P_DIR:+1}" -e NV_TPK40_DTS_EXPERIMENTAL="${NV_TPK40_DTS_EXPERIMENTAL:-}" \
   -e NUVIO_EXTRA_CFLAGS="${NUVIO_EXTRA_CFLAGS:-}" -e NV_TPK_SEM_ASS="${NV_TPK_SEM_ASS:-}" \
+  -e NUVIO_TPK_GCC14="${NUVIO_TPK_GCC14:-0}" \
   -v "$RAIZ":/work -v "$TPK_PREFIX":/deps -w /work "$TPK_IMAGE" sh -c '
   set -e
   OBJDUMP="${OBJDUMP:-objdump}"
@@ -222,6 +224,13 @@ ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
   P2P_CFLAGS=""
   [ "${NUVIO_P2P_MOTOR:-}" = "1" ] && P2P_CFLAGS="-DNV_P2P_MOTOR -DNV_P2P_MOTOR_DLOPEN -I/p2p/include"
   FLAGS="$CFLAGS ${CPPFLAGS:-} -DNV_TPK $ASS_CFLAGS -include src/tpk.h -fvisibility=hidden -Wno-unused-result $NUVIO_EXTRA_CFLAGS"
+  MOTOR_FLAGS=-D_GNU_SOURCE
+  if [ "${NUVIO_TPK_GCC14:-0}" = 1 ]; then
+    # GCC 14 rejects implicit strcasestr() and -include src/tpk.h pulls <string.h>
+    # before file-local #define _GNU_SOURCE directives (e.g. fontesonda.c).
+    FLAGS="$FLAGS -D_GNU_SOURCE="
+    MOTOR_FLAGS=""
+  fi
   # DTS/TrueHD -> AC3: o FFmpeg montado em /dts (bloco [deps] acima; ausente com
   # NV_TPK_SEM_DTS=1). -DNV_DTS_FFMPEG entra na .so dos hosts 6+ e, so com
   # NV_TPK40_DTS_EXPERIMENTAL=1, tambem nos objetos tpk40; o 1b/3 recompila
@@ -238,7 +247,7 @@ ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
   O="$NUVIO_TPK_SAIDA/objects/$KEY/common"; O40="$NUVIO_TPK_SAIDA/objects/$KEY/tpk40"
   SOURCES=$(ls src/*.c src/dts/*.c | grep -v "src/video_tizen.c")
   make -s -f tools/native-objects.mk -j "$NUVIO_BUILD_JOBS" CC="${CC:-gcc}" OBJDIR="$O" SOURCES="$SOURCES" \
-    NATIVE_FLAGS="$FLAGS $P2P_CFLAGS $DTS_CFLAGS @/tmp/flags -I/deps/include -I/deps/include/SDL2" MOTOR_FLAGS=-D_GNU_SOURCE
+    NATIVE_FLAGS="$FLAGS $P2P_CFLAGS $DTS_CFLAGS @/tmp/flags -I/deps/include -I/deps/include/SDL2" MOTOR_FLAGS="$MOTOR_FLAGS"
   # Preserva a ordem original de link (basename alfabetico), inclusive dts/.
   ORDER=$(for f in $SOURCES; do echo "$(basename "$f") $f"; done | sort | cut -d" " -f2)
   OBJECTS=""

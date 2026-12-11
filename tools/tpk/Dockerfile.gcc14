@@ -10,10 +10,11 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends \
       ca-certificates curl file xz-utils make gcc g++ pkg-config \
       autoconf automake libtool python3 cmake ninja-build qemu-user-static \
     && rm -rf /var/lib/apt/lists/*
-RUN case "$TARGETARCH" in \
-      amd64) SDK_URL=https://github.com/openlgtv/buildroot-nc4/releases/download/webos-a38c582/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz; SDK_SHA256=04ad3311b48b4557a7002aef56ae2e167478e8e129f37daac04649bddf813616 ;; \
-      arm64) SDK_URL=https://github.com/openlgtv/buildroot-nc4/releases/download/webos-a38c582/arm-webos-linux-gnueabi_sdk-buildroot-aarch64.tar.gz; SDK_SHA256=566f9f4fa53338b5fca3d97f495571c58af9b4c11bcdcb477fe51c7518a571c2 ;; \
-      *) echo "unsupported build architecture: $TARGETARCH" >&2; exit 1 ;; \
+RUN ARCH="${TARGETARCH:-$(dpkg --print-architecture 2>/dev/null || uname -m)}" \
+    && case "$ARCH" in \
+      amd64|x86_64) SDK_URL=https://github.com/openlgtv/buildroot-nc4/releases/download/webos-a38c582/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz; SDK_SHA256=04ad3311b48b4557a7002aef56ae2e167478e8e129f37daac04649bddf813616 ;; \
+      arm64|aarch64) SDK_URL=https://github.com/openlgtv/buildroot-nc4/releases/download/webos-a38c582/arm-webos-linux-gnueabi_sdk-buildroot-aarch64.tar.gz; SDK_SHA256=566f9f4fa53338b5fca3d97f495571c58af9b4c11bcdcb477fe51c7518a571c2 ;; \
+      *) echo "unsupported build architecture: $ARCH" >&2; exit 1 ;; \
     esac \
     && curl -fsSL "$SDK_URL" -o /tmp/sdk.tar.gz \
     && echo "$SDK_SHA256  /tmp/sdk.tar.gz" | sha256sum -c - \
@@ -21,7 +22,7 @@ RUN case "$TARGETARCH" in \
     && tar -xzf /tmp/sdk.tar.gz -C /opt \
     && rm -f /tmp/sdk.tar.gz \
     && /opt/arm-webos-linux-gnueabi_sdk-buildroot/relocate-sdk.sh
-ENV PATH=/opt/arm-webos-linux-gnueabi_sdk-buildroot/bin:$PATH
+ENV PATH=$PATH:/opt/arm-webos-linux-gnueabi_sdk-buildroot/bin
 RUN curl -fsSL "$ZLIB_URL" -o /tmp/zlib.tar.gz \
     && echo "$ZLIB_SHA256  /tmp/zlib.tar.gz" | sha256sum -c - \
     && mkdir -p /tmp/zlib \
@@ -47,11 +48,24 @@ ENV NUVIO_TPK_CROSS=1 \
     OBJDUMP=arm-webos-linux-gnueabi-objdump \
     READELF=arm-webos-linux-gnueabi-readelf \
     STRIP=arm-webos-linux-gnueabi-strip \
-    PKG_CONFIG_LIBDIR=/opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot/usr/lib/pkgconfig:/opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot/usr/share/pkgconfig \
+    PKG_CONFIG=/usr/bin/pkg-config \
+    PKG_CONFIG_LIBDIR=/opt/nuvio-zlib/lib/pkgconfig \
     CPPFLAGS="-I/opt/nuvio-zlib/include" \
     CFLAGS="-O2 -fPIC -march=armv7-a -mfloat-abi=softfp -mfpu=neon" \
     CXXFLAGS="-O2 -fPIC -march=armv7-a -mfloat-abi=softfp -mfpu=neon" \
-    LDFLAGS="--sysroot=/opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot" \
+    LDFLAGS="--sysroot=/opt/arm-webos-linux-gnueabi_sdk-buildroot/arm-webos-linux-gnueabi/sysroot -L/opt/nuvio-zlib/lib" \
     NUVIO_TPK_ZLIB=/opt/nuvio-zlib/lib/libz.a
+
+# Keep host pkg-config ahead of Buildroot wrapper so /w/prefix-gcc14 .pc prefixes are not sysroot-rewritten.
+RUN [ "$(command -v pkg-config)" = /usr/bin/pkg-config ] \
+    && pkg-config --cflags --libs zlib | grep -q -- "-I/opt/nuvio-zlib/include" \
+    && pkg-config --cflags --libs zlib | grep -q -- "-L/opt/nuvio-zlib/lib" \
+    && ! pkg-config --cflags --libs zlib | grep -q "sysroot" \
+    && mkdir -p /tmp/pc-check \
+    && printf 'prefix=/w/prefix-gcc14\nincludedir=${prefix}/include\nlibdir=${prefix}/lib\nName: pc-check\nDescription: check\nVersion: 1.0\nCflags: -I${includedir}\nLibs: -L${libdir} -lfoo\n' > /tmp/pc-check/pc-check.pc \
+    && PKG_CONFIG_PATH=/tmp/pc-check pkg-config --cflags --libs pc-check | grep -q -- "-I/w/prefix-gcc14/include" \
+    && PKG_CONFIG_PATH=/tmp/pc-check pkg-config --cflags --libs pc-check | grep -q -- "-L/w/prefix-gcc14/lib" \
+    && ! PKG_CONFIG_PATH=/tmp/pc-check pkg-config --cflags --libs pc-check | grep -q "sysroot" \
+    && rm -rf /tmp/pc-check
 
 WORKDIR /work

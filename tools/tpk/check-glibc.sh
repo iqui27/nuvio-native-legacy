@@ -5,10 +5,15 @@ file=${1:?usage: check-glibc.sh FILE}
 readelf_bin=${READELF:-readelf}
 versions=$("$readelf_bin" -V "$file" 2>/dev/null) ||
   { echo "check-glibc: readelf failed for $file" >&2; exit 2; }
-bad=$({ printf '%s\n' "$versions" | grep -oE 'GLIBC_[0-9]+\.[0-9]+([.][0-9]+)?' || true; } | awk -F'[_.]' '
+bad=$({ printf '%s\n' "$versions" | grep -oE 'GLIBC_[A-Za-z0-9_.]+' || true; } | awk '
   {
-    maj = $2 + 0; min = $3 + 0; pat = (NF >= 4 ? $4 + 0 : 0)
-    if (NF < 3 || NF > 4 || maj > 2 || (maj == 2 && (min > 30 || (min == 30 && pat > 0)))) print
+    if ($0 !~ /^GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?$/) {
+      print
+      next
+    }
+    n = split(substr($0, 7), v, ".")
+    maj = v[1] + 0; min = v[2] + 0; pat = (n >= 3 ? v[3] + 0 : 0)
+    if (maj > 2 || (maj == 2 && (min > 30 || (min == 30 && pat > 0)))) print
   }
 ' | sort -u)
 [ -z "$bad" ] || {

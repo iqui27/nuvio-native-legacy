@@ -104,4 +104,38 @@ done
 if "$helper" -s --help check; then echo 'aceitou serial invalido' >&2; exit 1; fi
 [ ! -s "$SDB_CALLS" ]
 env -u SDB_BIN -u TIZEN_SDK PATH=/bin:/usr/bin "$helper" --help >/dev/null 2>&1
+if grep -qE '(^|[^A-Za-z0-9_])(mapfile|readarray)([^A-Za-z0-9_]|$)' "$helper"; then
+  echo 'tizen-sdb.sh usa builtin mapfile/readarray ausente no Bash 3.2 do macOS' >&2
+  exit 1
+fi
+
+: > "$SDB_DEVICES"
+if "$helper" check >/dev/null 2>&1; then
+  echo 'check aceitou zero dispositivos online' >&2
+  exit 1
+fi
+
+printf '%-20s\t%-10s\t%s\n' tv-sala:26101 device TV > "$SDB_DEVICES"
+: > "$SDB_CALLS"
+[ "$("$helper" tv-sala check)" = 'tv-sala:26101' ]
+grep -qx 'connect tv-sala:26101' "$SDB_CALLS"
+: > "$SDB_CALLS"
+bash "$legacy" tv-sala > "$T/output"
+grep -qx 'connect tv-sala:26101' "$SDB_CALLS"
+log=$(sed -n 's/^conectado\. Gravando em \([^ ]*\) .*/\1/p' "$T/output")
+[ -n "$log" ] && grep -qx 'NV-DIAG info' "$log"
+
+printf '192.0.2.60:26101\tdevice\tTV\n' > "$SDB_DEVICES"
+: > "$SDB_CALLS"
+[ "$(SDB_CONNECT_RESOLVED=192.0.2.60:26101 "$helper" tv-sala check)" = '192.0.2.60:26101' ]
+grep -qx 'connect tv-sala:26101' "$SDB_CALLS"
+
+printf '%-20s\t%-10s\t%s\n' OTHER offline TV > "$SDB_DEVICES"
+: > "$SDB_CALLS"
+if "$helper" -s OTHER check >/dev/null 2>&1; then
+  echo 'aceitou serial offline conhecido' >&2
+  exit 1
+fi
+no_match '^connect ' "$SDB_CALLS" 'chamou connect para serial offline conhecido'
+
 echo 'PASS: SDB mock, selecao de alvo, sessao, logs e CLI legada'
