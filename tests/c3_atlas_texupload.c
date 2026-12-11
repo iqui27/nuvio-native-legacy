@@ -1,6 +1,7 @@
 #include "ajustes.h"
 #include "gfx.h"
 #include "idioma.h"
+#include "legfontes.h"
 #include "layout.h"
 #include "perftv.h"
 #include "tex_cache.h"
@@ -485,6 +486,162 @@ static void testarCalt(unsigned char *off, unsigned char *on, const char *outDir
          SDL_arraysize(CASOS_CALT), SDL_arraysize(ESTILOS_METRICAS), ativos);
 }
 
+static const char *const CASOS_FONTES_UI[] = {
+  "Perfil", "Perfis", "Configurações", "Notificações", "Portugal",
+  "Esporte", "Partida", "fi fl ff ffi", "DataGrip", "PyCharm",
+  "Certificado", "Sorteio", "Abertura", "office efficient affair", "first fifth fit", "iJ",
+};
+enum { FONTES_UI_LARGURA = 640, FONTES_UI_ALTURA = 100,
+       FONTES_UI_LINHAS_PAGINA = 8, FONTES_UI_ESTILOS_PAGINA = 3 };
+#define C3_ATLAS_TEX_TAG (1u << 30)
+static int fontesUITagAtlas;
+static size_t fontesUIInicio, fontesUIEstiloInicio;
+
+static size_t fontesUILinhasPagina(void) {
+  return SDL_min(FONTES_UI_LINHAS_PAGINA, SDL_arraysize(CASOS_FONTES_UI) - fontesUIInicio);
+}
+
+static size_t fontesUIEstilosPagina(void) {
+  return SDL_min(FONTES_UI_ESTILOS_PAGINA, SDL_arraysize(ESTILOS_METRICAS) - fontesUIEstiloInicio);
+}
+
+static void desenharCenaFontesUI(int atlas) {
+  (void)atlas;
+  txt_novo_quadro();
+  gfx_novo_quadro();
+  glClearColor(0, 0, 0, 1);
+  glClear(GL_COLOR_BUFFER_BIT);
+  fontesUITagAtlas = 0;
+  for (size_t i = 0; i < fontesUIEstilosPagina(); i++) {
+    for (size_t j = 0; j < fontesUILinhasPagina(); j++) {
+      const char *s = CASOS_FONTES_UI[fontesUIInicio + j];
+      TxtLinha l = txt_linha_bruta(ESTILOS_METRICAS[fontesUIEstiloInicio + i], s, 245, 228, 207, 255);
+      if (!l.tex) continue;
+      if (l.tex & C3_ATLAS_TEX_TAG) fontesUITagAtlas++;
+      else assert(glIsTexture(l.tex));
+      if (l.w > FONTES_UI_LARGURA || l.h > FONTES_UI_ALTURA)
+        fprintf(stderr, "fontes UI: estilo %zu, %s, %dx%d excede %dx%d\n",
+                fontesUIEstiloInicio + i, s, l.w, l.h, FONTES_UI_LARGURA, FONTES_UI_ALTURA);
+      assert(l.w <= FONTES_UI_LARGURA && l.h <= FONTES_UI_ALTURA);
+      txt_desenhar(l, FONTES_UI_LARGURA * i, FONTES_UI_ALTURA * j);
+    }
+  }
+}
+
+static void desenharPainelFontesUI(int atlas) {
+  (void)atlas;
+  const TxtFamilia familias[] = {TXT_FAMILIA_MONTSERRAT, TXT_FAMILIA_JETBRAINS};
+  const char *const nomes[] = {"Montserrat", "JetBrains Sans"};
+  txt_novo_quadro();
+  gfx_novo_quadro();
+  glClearColor(0, 0, 0, 1);
+  glClear(GL_COLOR_BUFFER_BIT);
+  for (size_t i = 0; i < SDL_arraysize(familias); i++) {
+    int x = 128 + 896 * i;
+    TxtLinha titulo = txt_linha_familia(TXT_G28B, nomes[i], 172, 191, 211, 255, familias[i]);
+    txt_desenhar(titulo, x, 88);
+    for (size_t j = 0; j < 10; j++) {
+      TxtLinha l = txt_linha_familia(TXT_ILHA_TITULO, CASOS_FONTES_UI[j],
+                                    245, 228, 207, 255, familias[i]);
+      txt_desenhar(l, x, 160 + 82 * j);
+    }
+  }
+}
+
+static void testarFontesUI(unsigned char *off, unsigned char *on, const char *outDir,
+                           const char *tmpDir) {
+  const struct { TxtFamilia familia; const char *nome; } casos[] = {
+    {TXT_FAMILIA_MONTSERRAT, "Montserrat"}, {TXT_FAMILIA_JETBRAINS, "JetBrains Sans"},
+    {TXT_FAMILIA_ROBOTO, "Roboto"}, {TXT_FAMILIA_ATKINSON, "Atkinson"},
+    {TXT_FAMILIA_LG, "LG"}, {TXT_FAMILIA_DROID, "Droid"},
+    {TXT_FAMILIA_IMPORTADA_UI, "Importada UI"},
+  };
+  // Importa uma face real com GSUB no diretorio privado deste teste.
+  legfontes_dir(tmpDir);
+  char caminho[512];
+  snprintf(caminho, sizeof caminho, "%s/fontes-importadas/entrada-ab.tmp", tmpDir);
+  size_t nBytes;
+  void *bytes = SDL_LoadFile("deploy/app/fonts/JetBrainsSans-Regular.ttf", &nBytes);
+  assert(bytes && nBytes > 0);
+  FILE *f = fopen(caminho, "wb");
+  assert(f && fwrite(bytes, 1, nBytes, f) == nBytes);
+  assert(fclose(f) == 0);
+  SDL_free(bytes);
+  assert(legfontes_importar(LEGFONTE_INTERFACE, "entrada-ab.tmp"));
+  assert(legfontes_caminho(LEGFONTE_INTERFACE));
+  assert(txt_largura_familia(TXT_G22M, "Perfil", TXT_FAMILIA_IMPORTADA_UI) !=
+         txt_largura_familia(TXT_G22M, "Perfil", TXT_FAMILIA_INTER));
+
+  const int celulas = SDL_arraysize(CASOS_FONTES_UI) * SDL_arraysize(ESTILOS_METRICAS);
+  int falhas = 0;
+  for (size_t k = 0; k < SDL_arraysize(casos); k++) {
+    txt_definir_fonte_interface(casos[k].familia);
+    int atlasAntes = txt_c3_atlas_linhas;
+    int fallbackAntes = txt_c3_fallback_linhas;
+    int tagAtlas = 0, maxDiff = 0, paginas = 0;
+    double mae = 0.0;
+    for (fontesUIEstiloInicio = 0; fontesUIEstiloInicio < SDL_arraysize(ESTILOS_METRICAS);
+         fontesUIEstiloInicio += FONTES_UI_ESTILOS_PAGINA) {
+      for (fontesUIInicio = 0; fontesUIInicio < SDL_arraysize(CASOS_FONTES_UI);
+           fontesUIInicio += FONTES_UI_LINHAS_PAGINA, paginas++) {
+        capturarParidade(desenharCenaFontesUI, off, on);
+        assert(glGetError() == GL_NO_ERROR);
+        tagAtlas += fontesUITagAtlas;
+        DiffStats total = compararRegiao(off, on, 0, 0, FB_W, FB_H);
+        maxDiff = SDL_max(maxDiff, total.maxDiff);
+        mae += total.mae;
+        for (size_t i = 0; i < fontesUIEstilosPagina(); i++) {
+          for (size_t j = 0; j < fontesUILinhasPagina(); j++) {
+            DiffStats d = compararRegiao(off, on, FONTES_UI_LARGURA * i, FONTES_UI_ALTURA * j,
+                                         FONTES_UI_LARGURA, FONTES_UI_ALTURA);
+            if (!d.ativos || d.maxDiff || d.mae != 0.0) {
+              fprintf(stderr, "fonte UI %s: estilo %zu, %s, maxDiff=%d, MAE=%.4f, ativos=%d\n",
+                      casos[k].nome, fontesUIEstiloInicio + i, CASOS_FONTES_UI[fontesUIInicio + j],
+                      d.maxDiff, d.mae, d.ativos);
+              falhas++;
+            }
+          }
+        }
+      }
+    }
+    int atlasLinhas = txt_c3_atlas_linhas - atlasAntes;
+    int fallbackLinhas = txt_c3_fallback_linhas - fallbackAntes;
+    mae /= paginas;
+    printf("[C3-TEXT] fonte UI %s: celulas=%d atlas_linhas=%d tag_atlas_ON=%d "
+           "fallback_OFF+ON=%d maxDiff=%d MAE=%.4f\n",
+           casos[k].nome, celulas, atlasLinhas, tagAtlas, fallbackLinhas, maxDiff, mae);
+    falhas += atlasLinhas != 0 || tagAtlas != 0 || fallbackLinhas != 2 * celulas ||
+              maxDiff != 0 || mae != 0.0;
+  }
+  fflush(stdout);
+  assert(falhas == 0);
+
+  txt_definir_fonte_interface(TXT_FAMILIA_INTER);
+  txt_novo_quadro();
+  int atlasAntes = txt_c3_atlas_linhas;
+  TxtLinha l = txt_linha_bruta(TXT_G28B, "Perfis", 245, 228, 207, 255);
+  assert((l.tex & C3_ATLAS_TEX_TAG) && txt_c3_atlas_linhas == atlasAntes + 1);
+  puts("ok  fontes UI: Inter volta ao atlas apos a troca de familia");
+
+  assert(legfontes_remover(legfontes_selecionada(LEGFONTE_INTERFACE)));
+  legfontes_dir(NULL);
+  snprintf(caminho, sizeof caminho, "%s/fontes-legenda.txt", tmpDir);
+  assert(unlink(caminho) == 0);
+  snprintf(caminho, sizeof caminho, "%s/fontes-importadas", tmpDir);
+  assert(rmdir(caminho) == 0);
+
+  if (outDir) {
+    capturarParidade(desenharPainelFontesUI, off, on);
+    assert(glGetError() == GL_NO_ERROR);
+    assert(memcmp(off, on, (size_t)FB_W * FB_H * 4) == 0);
+    char p[1024];
+    snprintf(p, sizeof p, "%s/c3-off-fontes-ui.png", outDir);
+    salvarPng(off, p);
+    snprintf(p, sizeof p, "%s/c3-on-fontes-ui.png", outDir);
+    salvarPng(on, p);
+  }
+}
+
 static void testarAtlasCheio(unsigned char *antes, unsigned char *depois) {
   enum { CPS_POR_LINHA = 24 };
   TTF_Font *cjk = TTF_OpenFont("deploy/app/fonts/DroidSansFallback-Subset.ttf", 52);
@@ -717,6 +874,7 @@ int main(int argc, char **argv) {
   testarCalt(bufOff, bufOn, outDir);
   testarParidade(desenharCenaPontoMedio, "ponto medio no atlas", 350, 55, bufOff, bufOn);
   testarAtlasCheio(bufOff, bufOn);
+  testarFontesUI(bufOff, bufOn, outDir, tmpDir);
 
   /* --- PART B: tex_cache.c Pool Reuse + Per-Frame Budget + Pressure + Churn --- */
   char postersA[12][512], postersB[12][512], postersBurst[10][512], postersMix[6][512];

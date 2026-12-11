@@ -2329,11 +2329,15 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, Uint16 cp, int *cheio) {
 
 static int atlasMontarLinha(int slot, TxtEstilo estilo, const char *s,
                             int r, int g, int b, TxtFamilia familia) {
+  // Os filtros de GSUB (calt/complexos) foram auditados so para a Inter padrao.
+  // As demais familias, inclusive as importadas, preservam ligaduras e calt
+  // via HarfBuzz na rota de linha inteira.
+  if (familia != TXT_FAMILIA_INTER) return 0;
   int corpoPx = (int)(corpoAtual(estilo) * ESC_T + 0.5f);
   if (corpoPx < 8 || corpoPx > ATLAS_MAX_CORPO_PX) return 0;
   if (!s || !*s || temRtl(s) || bidi_tem_arabe(s)) return 0;
   TTF_Font *fonte = fonteLegendaDe(estilo, s, familia), *alt1, *alt2;
-  if (!fonte) return 0;
+  if (!fonte || !familiaCarregada[TXT_FAMILIA_INTER]) return 0;
   int st = TTF_GetFontStyle(fonte);
   if (st & (TTF_STYLE_ITALIC | TTF_STYLE_UNDERLINE | TTF_STYLE_STRIKETHROUGH)) return 0;
   altDe(familia, estilo, fonte, &alt1, &alt2);
