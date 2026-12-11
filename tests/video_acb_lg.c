@@ -198,6 +198,29 @@ static int fake_leg_call(LSHandle *h,const char *uri,const char *payload,
   }
   leg_calls++;return 1;
 }
+static void *escritorDimensoes(void *arg) {
+  uintptr_t qual = (uintptr_t)arg;
+  int i;
+  for (i = 0; i < 12000; i++) {
+    if (qual) dimensoesPublicar(1920, 1080, 1);
+    else dimensoesPublicar(3840, 1606, 1);
+    if ((i & 127) == 0) dimensoesInvalidar();
+  }
+  return NULL;
+}
+static void *leitorDimensoes(void *arg) {
+  int i;
+  (void)arg;
+  for (i = 0; i < 60000; i++) {
+    int w, h, decoder = video_decoder_dimensoes(&w, &h);
+    if (decoder)
+      assert((w == 3840 && h == 1606) || (w == 1920 && h == 1080));
+    else
+      assert(w == 0 && h == 0);
+  }
+  return NULL;
+}
+
 int main(void) {
   /* #773: old webOS omits trackNum. Every entry must still be selectable:
    * numero -1 maps to setSubtitleEnable(false) in video_escolher_legenda,
@@ -375,7 +398,7 @@ int main(void) {
    * arrive while Load is executing, before prepared metadata is published. */
   acb=0;snprintf(expWin,sizeof expWin,"webos6-window");sdlExpJanela=fake_exported_window;
   dtsSessao=(DtsPlayback *)(uintptr_t)1;dtsRevisao=0;dtsLegAntes=-1;
-  pronto=tocando=viuVideo=0;midia[0]=0;bindPendente=0;
+  pronto=tocando=0;dimensoesInvalidar();midia[0]=0;bindPendente=0;
   memset(&pump_status,0,sizeof pump_status);
   pump_events[0]="{\"videoInfo\":{\"width\":1920,\"height\":1080,\"hdrType\":\"HDR10\"}}";
   pump_events[1]="{\"loadCompleted\":{}}";
@@ -449,7 +472,7 @@ int main(void) {
    * belongs to the current decoder. A stale 1920x1080 "full frame" is thus
    * passed verbatim even when the real new frame will be 3840x1606. */
   acb=777;snprintf(midia,sizeof midia,"rect-media");ligado=1;expWin[0]=0;semUms=0;
-  fonX=-1;dstX=-1;janX=janY=janW=janH=0;vidW=3840;vidH=1606;
+  fonX=-1;dstX=-1;janX=janY=janW=janH=0;dimensoesPublicar(3840,1606,1);
   acbJanela=fake_window;acbJanelaCustom=fake_window_custom;
   windows=custom_windows=0;
   video_janela_fonte(0,0,1920,1080,0,139,1920,803);
@@ -468,7 +491,7 @@ int main(void) {
   /* #701 review race: a new playback session invalidates the dimensions of
    * the previous decoder. Even if a reader still sees the old decoder flag in
    * flight, width/height are invalid and cannot be mistaken for the old frame. */
-  vidW=3840;vidH=1606;viuVideo=1;
+  dimensoesPublicar(3840,1606,1);
   assert(video_largura()==3840 && video_altura()==1606 && video_decoder_anunciou());
   dimensoesInvalidar();
   assert(video_largura()==0 && video_altura()==0 && !video_decoder_anunciou());
@@ -476,11 +499,26 @@ int main(void) {
    * the decoder flag consumed by the player. */
   eventoPayload("{\"videoInfo\":{\"width\":3840,\"height\":1606,\"hdrType\":\"none\"}}",sessao);
   assert(video_decoder_anunciou() && video_largura()==3840 && video_altura()==1606);
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"HDR10\"}}",sessao);
+  assert(video_decoder_anunciou() && video_largura()==3840 && video_altura()==1606);
   /* A metadata-only videoInfo does not resurrect dimensions from the previous
    * title: without both current dimensions the player stays on simple window. */
   dimensoesInvalidar();
   eventoPayload("{\"videoInfo\":{\"hdrType\":\"HDR10\"}}",sessao);
   assert(video_decoder_anunciou() && video_largura()==0 && video_altura()==0);
+
+  /* Two writers stand for the Luna callback thread and the DTS pump touching
+   * the same publication path. The coherent snapshot must never mix one
+   * writer's width with the other's height, nor report decoder=1 on the zeroed
+   * invalidation state. */
+  { pthread_t e1, e2, leitor;
+    assert(pthread_create(&e1, NULL, escritorDimensoes, (void *)(uintptr_t)0) == 0);
+    assert(pthread_create(&e2, NULL, escritorDimensoes, (void *)(uintptr_t)1) == 0);
+    assert(pthread_create(&leitor, NULL, leitorDimensoes, NULL) == 0);
+    assert(pthread_join(e1, NULL) == 0);
+    assert(pthread_join(e2, NULL) == 0);
+    assert(pthread_join(leitor, NULL) == 0); }
+  dimensoesInvalidar();
 
   /* If the backend rejects the crop, this session stops retrying crop: the
    * first failure falls back to a simple window and later crop requests do not

@@ -733,13 +733,31 @@ static int       fonX = -1, fonY, fonW, fonH, dstX = -1, dstY, dstW, dstH;
 static _Atomic int vidW = 1920, vidH = 1080;
 static int       vidTaxa = 30;
 static _Atomic int viuVideo;
+// Trava do trio decoder+largura+altura. O fio do luna e o pump do DTS podem
+// publicar videoInfo fora do fio de desenho; tres atomics soltos ainda deixam
+// o player ler largura de um videoInfo com altura de outro. Os atomics ficam
+// para os leitores individuais antigos; a conta de recorte usa o trio sob trava.
+static pthread_mutex_t vidDimTrava = PTHREAD_MUTEX_INITIALIZER;
+static void dimensoesPublicar(int w, int h, int decoder) {
+  pthread_mutex_lock(&vidDimTrava);
+  if (w >= 0) vidW = w;
+  if (h >= 0) vidH = h;
+  if (decoder >= 0) viuVideo = decoder;
+  pthread_mutex_unlock(&vidDimTrava);
+}
+static int dimensoesLer(int *w, int *h) {
+  int decoder;
+  pthread_mutex_lock(&vidDimTrava);
+  if (w) *w = vidW;
+  if (h) *h = vidH;
+  decoder = viuVideo;
+  pthread_mutex_unlock(&vidDimTrava);
+  return decoder;
+}
 static void dimensoesInvalidar(void) {
-  // Zera as dimensoes ANTES de apagar o sinal antigo: mesmo quem ainda
-  // enxergar decoder=1 da sessao que esta morrendo le dimensoes invalidas e
-  // cai na janela simples, nunca num recorte do quadro anterior.
-  vidW = 0;
-  vidH = 0;
-  viuVideo = 0;
+  // Dimensoes invalidas e decoder apagado no MESMO trio: mesmo quem ainda
+  // enxergar o sinal da sessao que esta morrendo nunca le o quadro anterior.
+  dimensoesPublicar(0, 0, 0);
 }
 // Tamanho do quadro usado na ultima SDL_webOSSetExportedWindow (#158). Quando o
 // videoInfo chega depois com outro tamanho, a janela e reaplicada com ele.
@@ -1610,13 +1628,11 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     }
     vidInfo.fps = js_num(p, NULL, "frameRate", 0);
     vidInfo.kbps = (int)(js_num(p, NULL, "bitRate", 0) / 1000);
-    double v;
-    v = numeroDe(p, "\"width\":");      if (v > 0) vidW = (int)v;
-    v = numeroDe(p, "\"height\":");     if (v > 0) vidH = (int)v;
-    // As duas dimensoes atomicas ficam gravadas ANTES do sinal. Quem observar
-    // decoder=1 enxerga o par desta sessao; nunca a metade/publicacao antiga
-    // que podia calcular crop com o quadro da midia anterior.
-    viuVideo = 1;   // fecha o prazo do recuo de DV
+    double v, vw = numeroDe(p, "\"width\":"), vh = numeroDe(p, "\"height\":");
+    // O trio e publicado de uma vez: quem observar decoder=1 enxerga largura e
+    // altura do MESMO videoInfo, nunca uma mistura de dois quadros. Campo
+    // ausente preserva, sob a mesma trava, o valor corrente desta sessao.
+    dimensoesPublicar(vw > 0 ? (int)vw : -1, vh > 0 ? (int)vh : -1, 1);   // fecha o prazo do recuo de DV
     // O quadro real chegou diferente do que a janela exportada recebeu como
     // origem (#158): reaplica, sem recorte de fonte (esse tem caminho proprio).
     if (expWin[0] && fonX < 0 && expSrcW > 0 && (vidW != expSrcW || vidH != expSrcH))
@@ -2516,8 +2532,9 @@ static int iniciar(int automatico) {
   lsreg_deu_certo(&regEstado);
   regNegado = 0;
   // Laco proprio: o LS2 exige um GMainLoop girando, e girar isso no laco de
-  // desenho custaria quadros. As respostas chegam neste fio e so mexem em
-  // variaveis simples, lidas pelo desenho sem trava.
+  // desenho custaria quadros. As respostas chegam neste fio; o desenho le os
+  // flags simples sem trava, e o trio decoder+dimensoes passa pela trava de
+  // dimensoesPublicar/video_decoder_dimensoes.
   __atomic_store_n(&protetorAppRecusado, 0, __ATOMIC_RELEASE);
   __atomic_store_n(&encerrando, 0, __ATOMIC_RELEASE);   // reinicio pos-encerrar
   if (pthread_create(&fio, NULL, rodarLaco, NULL) != 0) {
@@ -4525,8 +4542,7 @@ static void bombearDts(void) {
            st.info.audio_codec, st.info.channels, st.info.audio_stream);
     fflush(stdout);
     durSeg = st.info.duration_ns / 1e9;
-    if (loaded) viuVideo = 0;
-    vidW = st.info.width; vidH = st.info.height;
+    dimensoesPublicar(st.info.width, st.info.height, loaded ? 0 : -1);
     vidTaxa = st.info.fps_den ? st.info.fps_num / st.info.fps_den : 30;
     vuiPrim = st.info.color_primaries; vuiTrans = st.info.color_transfer;
     vuiMatriz = st.info.color_matrix; vidDV = st.info.dovi_profile != 0;
@@ -5214,6 +5230,9 @@ void video_informacoes(VideoInfo *s) { *s = vidInfo; }
 const char *video_hdr(void)       { return vidHdr; }
 int  video_largura(void)          { return vidW; }
 int  video_altura(void)           { return vidH; }
+int  video_decoder_dimensoes(int *w, int *h) {
+  return dimensoesLer(w, h);
+}
 
 // Ver o bloco "TELA PRETA COM AUDIO TOCANDO" em video.h. Reaproveita a
 // maquinaria de `recuperando`, que ja sabe recarregar a fonte e voltar para a
