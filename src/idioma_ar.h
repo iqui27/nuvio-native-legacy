@@ -8111,6 +8111,7 @@
   T("Para começar, pelo que você já viu", "للبدء — مما شاهدته"),
   T("Para desempatar", "لكسر التعادل"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "الكتابة لا تزال تستخدم لوحة مفاتيح Nuvio: لوحة Samsung لا تُفتح إلا من هذا الزر."),
+  T("Para enviar novas notas, reconecte em Ajustes", "أعد الاتصال من الإعدادات لإرسال التقييمات الجديدة"),
   T("Para esta hora", "لهذه الساعة"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "لهذه المصادر، اختر P2P على هذا التلفاز أو خدمة متصلة بـ Nuvio."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "لهذا الخادم والملف الشخصي. يسري على البحث التالي عن المصادر."),

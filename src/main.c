@@ -115,6 +115,7 @@
 #include "iconeapp.h"
 #include "descoberta.h"
 #include "trakt.h"
+#include "provnota.h"
 #include "player.h"
 #include "retomamorna.h"
 #include "ilha.h"
@@ -2002,6 +2003,7 @@ int main(int argc, char **argv) {
   // lista de exemplo — nunca fica sem nada para mostrar. addons.c olha a pasta
   // gravavel primeiro: a lista da CONTA e guardada la e sobrevive a recarga.
   addons_carregar(dirArte);
+  provnota_registrar();   // provedores de nota: replay do diario acha destinos desde o arranque
   wsenvio_iniciar();   // retoma o diario mesmo sem nova reproducao
   // Plugins Nuvio (F09, desligados por padrao): estado da conta+perfil e a
   // ligacao como mais uma origem da busca de fontes.

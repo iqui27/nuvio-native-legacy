@@ -8111,6 +8111,7 @@
   T("Para começar, pelo que você já viu", "Per iniziare, da ciò che hai visto"),
   T("Para desempatar", "Per gli spareggi"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "Per scrivere resta la tastiera di Nuvio: quella Samsung si apre solo da questo pulsante."),
+  T("Para enviar novas notas, reconecte em Ajustes", "Riconnettiti nelle Impostazioni per inviare nuove valutazioni"),
   T("Para esta hora", "Per quest'ora"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "Per queste fonti, scegli P2P su questo televisore o un servizio connesso a Nuvio."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "Per questo server e profilo. Vale dalla prossima ricerca di fonti."),

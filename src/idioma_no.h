@@ -8111,6 +8111,7 @@
   T("Para começar, pelo que você já viu", "Til å begynne med, ut fra det du har sett"),
   T("Para desempatar", "For å avgjøre likt"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "Du skriver fortsatt med Nuvio-tastaturet: Samsung-tastaturet åpnes bare via denne knappen."),
+  T("Para enviar novas notas, reconecte em Ajustes", "Koble til på nytt i Innstillinger for å sende nye vurderinger"),
   T("Para esta hora", "For denne tiden"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "For disse kildene, velg P2P på denne TVen eller en Nuvio-tilkoblet tjeneste."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "For denne serveren og profilen. Gjelder fra neste kildesøk."),

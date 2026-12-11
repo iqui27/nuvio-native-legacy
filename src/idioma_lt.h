@@ -8111,6 +8111,7 @@
   T("Para começar, pelo que você já viu", "Pradžiai — pagal tai, ką matei"),
   T("Para desempatar", "Lygiosioms išspręsti"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "Rašoma vis tiek Nuvio klaviatūra: Samsung klaviatūra atsidaro tik šiuo mygtuku."),
+  T("Para enviar novas notas, reconecte em Ajustes", "Norėdami siųsti naujus įvertinimus, prisijunkite iš naujo nustatymuose"),
   T("Para esta hora", "Šiam laikui"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "Šiems šaltiniams pasirinkite P2P šiame televizoriuje arba su „Nuvio“ prijungta paslauga."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "Šiam serveriui ir profiliui. Taikoma nuo kitos šaltinių paieškos."),

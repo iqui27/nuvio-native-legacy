@@ -8111,6 +8111,7 @@
   T("Para começar, pelo que você já viu", "先按你看過的開始"),
   T("Para desempatar", "僅在平手時"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "打字仍使用 Nuvio 鍵盤：三星鍵盤只能透過這個按鈕開啟。"),
+  T("Para enviar novas notas, reconecte em Ajustes", "請在設定中重新連線以傳送新評分"),
   T("Para esta hora", "適合此刻"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "對於這些來源，請選擇此電視上的 P2P 或 Nuvio 連接的服務。"),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "僅適用於此伺服器和設定檔。下次搜尋來源時生效。"),

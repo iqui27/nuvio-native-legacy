@@ -8111,6 +8111,7 @@
   T("Para começar, pelo que você já viu", "Kezdésnek — az eddig látottak alapján"),
   T("Para desempatar", "Döntetlen esetén"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "Gépelni továbbra is a Nuvio billentyűzetével lehet: a Samsungé csak ezzel a gombbal nyílik meg."),
+  T("Para enviar novas notas, reconecte em Ajustes", "Új értékelések küldéséhez csatlakozz újra a Beállításokban"),
   T("Para esta hora", "Erre az órára"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "Ezekhez a forrásokhoz válassza a P2P-t ezen a TV-n vagy egy Nuvio-hoz csatlakoztatott szolgáltatást."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "Ehhez a szerverhez és profilhoz. A következő forráskereséstől érvényes."),

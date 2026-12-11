@@ -8111,6 +8111,7 @@
   T("Para começar, pelo que você já viu", "まずは、見た作品から"),
   T("Para desempatar", "同点のときだけ"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "文字入力はNuvioのキーボードのままです。Samsungのキーボードはこのボタンからだけ開きます。"),
+  T("Para enviar novas notas, reconecte em Ajustes", "新しい評価を送るには、設定で再接続してください"),
   T("Para esta hora", "この時間に"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "これらのソースについては、このテレビの P2P または Nuvio に接続されたサービスを選択してください。"),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "このサーバーとプロフィールに適用。次のソース検索から有効です。"),

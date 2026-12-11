@@ -8110,6 +8110,7 @@
   T("Para começar, pelo que você já viu", "Для початку — за переглянутим"),
   T("Para desempatar", "Для рівних"),
   T("Para digitar, continua o teclado do Nuvio: o da Samsung só abre por este botão.", "Для введення лишається клавіатура Nuvio: клавіатура Samsung відкривається лише цією кнопкою."),
+  T("Para enviar novas notas, reconecte em Ajustes", "Підключіться знову в налаштуваннях, щоб надсилати нові оцінки"),
   T("Para esta hora", "Для цієї години"),
   T("Para estas fontes, escolha P2P nesta TV ou um serviço conectado ao Nuvio.", "Для цих джерел виберіть P2P на цьому телевізорі або послугу, підключену до Nuvio."),
   T("Para este servidor e perfil. Vale na próxima busca de fontes.", "Для цього сервера й профілю. Діє з наступного пошуку джерел."),
