@@ -8687,7 +8687,7 @@
   { "Recomeçar", "Start over" },
   { "Recomeçar mantém T%d:E%d em Continuar assistindo até você passar do ponto antigo.", "Starting over keeps S%d:E%d in Continue watching until you pass your old spot." },
   { "Recomeçar mantém este filme em Continuar assistindo até você passar do ponto antigo.", "Starting over keeps this movie in Continue watching until you pass your old spot." },
-    { "Reconectando à sala…", "Reconnecting to room…" },
+  { "Reconectando à sala…", "Reconnecting to room…" },
   { "Reconectando…", "Reconnecting…" },
   { "Reconectar", "Reconnect" },
   { "Reconectar a rede", "Reconnect the network" },

@@ -14,7 +14,7 @@ mkdir -p "$NUVIO_DADOS"
 export NUVIO_DADOS
 
 ccbin="${CC:-cc}"
-fl=(-O1 -g -Isrc -DAJUSTES_TESTE -DAVISOS_TESTE_ENVIO -DNV_SHOT_HOOKS -DNV_LINUX_DESKTOP
+fl=(-std=gnu11 -O1 -g -Isrc -DAJUSTES_TESTE -DAVISOS_TESTE_ENVIO -DNV_SHOT_HOOKS -DNV_LINUX_DESKTOP
     -Wall -Wextra -Wno-deprecated-declarations -Wno-unused-parameter -Wno-format-truncation)
 read -r -a cf <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2)"
 read -r -a lf <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2)"

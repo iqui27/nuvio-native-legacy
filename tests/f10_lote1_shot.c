@@ -8,6 +8,7 @@
 #include "catalogo.h"
 #include "central.h"
 #include "dados.h"
+#include "fonteantecipa.h"
 #include "gfx.h"
 #include "gl_compat.h"
 #include "idioma.h"
@@ -196,6 +197,10 @@ static void setupBaseRoom(const char *heroPath, const char *logoPath, const char
   renderFramesEx(25, 0, 0);
 }
 
+static void refreshAuto12s(void) {
+  motor.sala.autoMs = jsr_servidor(&motor.rel, (double)nv_ticks64()) + 11900.0;
+}
+
 static void seedStreamsForL13(void) {
   static Stream s[11];
   OndeVer ov[2];
@@ -220,79 +225,77 @@ static void seedStreamsForL13(void) {
   snprintf(s[1].url, sizeof s[1].url, "http://fixture.invalid/dv5b.mkv");
   s[1].altura = 1080; s[1].dolbyVision = 1; s[1].tamanhoMB = 2100;
 
-  // 2..3 + 8: 2160p SDR rows (2 Torrentio, 1 Comet)
+  // 2: 1080p SDR Remux row (row 0 winner & "Melhor para esta TV", MKV container)
   snprintf(s[2].rotulo, sizeof s[2].rotulo, "Ruptura · S2:E4");
-  snprintf(s[2].arquivo, sizeof s[2].arquivo, "Severance.S02E04.2160p.WEB-DL.mkv");
+  snprintf(s[2].arquivo, sizeof s[2].arquivo, "Severance.S02E04.1080p.Remux.mkv");
+  snprintf(s[2].descricao, sizeof s[2].descricao, "1080p SDR REMUX DTS DD 5.1 PT EN");
   snprintf(s[2].provedor, sizeof s[2].provedor, "Torrentio");
   snprintf(s[2].addonChave, sizeof s[2].addonChave, "torrentio");
-  snprintf(s[2].url, sizeof s[2].url, "http://fixture.invalid/4k1.mkv");
-  s[2].altura = 2160; s[2].tamanhoMB = 5200;
+  snprintf(s[2].url, sizeof s[2].url, "http://fixture.invalid/1080remux.mkv");
+  s[2].altura = 1080; s[2].tamanhoMB = 1843; s[2].mp4 = 0; s[2].conferencia = FA_OK;
+  s[2].badges = badges_detectar("remux dts dd 5.1");
+  snprintf(s[2].audioIdiomas, sizeof s[2].audioIdiomas, "pt,en");
 
+  // 3..5: More 1080p SDR rows across Comet, Torrentio, Debrid (4 total in 1080p SDR)
   snprintf(s[3].rotulo, sizeof s[3].rotulo, "Ruptura · S2:E4");
-  snprintf(s[3].arquivo, sizeof s[3].arquivo, "Severance.S02E04.2160p.BluRay.mkv");
+  snprintf(s[3].arquivo, sizeof s[3].arquivo, "Severance.S02E04.1080p.WEB-DL.mkv");
   snprintf(s[3].provedor, sizeof s[3].provedor, "Comet");
   snprintf(s[3].addonChave, sizeof s[3].addonChave, "comet");
-  snprintf(s[3].url, sizeof s[3].url, "http://fixture.invalid/4k2.mkv");
-  s[3].altura = 2160; s[3].tamanhoMB = 3900;
+  snprintf(s[3].url, sizeof s[3].url, "http://fixture.invalid/1080web.mkv");
+  s[3].altura = 1080; s[3].tamanhoMB = 2457; s[3].conferencia = FA_OK;
+  s[3].badges = badges_detectar("web-dl dd 5.1");
 
-  // 4: 1080p SDR Remux row (focused in L-13)
   snprintf(s[4].rotulo, sizeof s[4].rotulo, "Ruptura · S2:E4");
-  snprintf(s[4].arquivo, sizeof s[4].arquivo, "Severance.S02E04.1080p.Remux.mkv");
-  snprintf(s[4].descricao, sizeof s[4].descricao, "1080p SDR REMUX DTS DD 5.1 PT EN");
+  snprintf(s[4].arquivo, sizeof s[4].arquivo, "Severance.S02E04.1080p.x265.mkv");
   snprintf(s[4].provedor, sizeof s[4].provedor, "Torrentio");
   snprintf(s[4].addonChave, sizeof s[4].addonChave, "torrentio");
-  snprintf(s[4].url, sizeof s[4].url, "http://fixture.invalid/1080remux.mp4");
-  s[4].altura = 1080; s[4].tamanhoMB = 1843; s[4].mp4 = 1;
-  s[4].badges = badges_detectar("remux dts dd 5.1");
-  snprintf(s[4].audioIdiomas, sizeof s[4].audioIdiomas, "pt,en");
+  snprintf(s[4].url, sizeof s[4].url, "http://fixture.invalid/1080x265.mkv");
+  s[4].altura = 1080; s[4].tamanhoMB = 1126; s[4].conferencia = FA_OK;
+  s[4].badges = badges_detectar("hevc dd");
 
-  // 5..7: More 1080p SDR rows across Comet, Torrentio, Debrid (4 total in 1080p SDR)
   snprintf(s[5].rotulo, sizeof s[5].rotulo, "Ruptura · S2:E4");
   snprintf(s[5].arquivo, sizeof s[5].arquivo, "Severance.S02E04.1080p.WEB-DL.mkv");
-  snprintf(s[5].provedor, sizeof s[5].provedor, "Comet");
-  snprintf(s[5].addonChave, sizeof s[5].addonChave, "comet");
-  snprintf(s[5].url, sizeof s[5].url, "http://fixture.invalid/1080web.mkv");
-  s[5].altura = 1080; s[5].tamanhoMB = 2457;
+  snprintf(s[5].provedor, sizeof s[5].provedor, "Debrid");
+  snprintf(s[5].addonChave, sizeof s[5].addonChave, "debrid");
+  snprintf(s[5].url, sizeof s[5].url, "http://fixture.invalid/1080deb.mkv");
+  s[5].altura = 1080; s[5].tamanhoMB = 1945; s[5].conferencia = FA_OK;
   s[5].badges = badges_detectar("web-dl dd 5.1");
 
+  // 6..10: 720p SDR rows below fold (giving Todos 9 · Torrentio 5 · Comet 3 · Debrid 1)
   snprintf(s[6].rotulo, sizeof s[6].rotulo, "Ruptura · S2:E4");
-  snprintf(s[6].arquivo, sizeof s[6].arquivo, "Severance.S02E04.1080p.x265.mkv");
+  snprintf(s[6].arquivo, sizeof s[6].arquivo, "Severance.S02E04.720p.WEB-DL.mkv");
   snprintf(s[6].provedor, sizeof s[6].provedor, "Torrentio");
   snprintf(s[6].addonChave, sizeof s[6].addonChave, "torrentio");
-  snprintf(s[6].url, sizeof s[6].url, "http://fixture.invalid/1080x265.mkv");
-  s[6].altura = 1080; s[6].tamanhoMB = 1126;
-  s[6].badges = badges_detectar("hevc dd");
+  snprintf(s[6].url, sizeof s[6].url, "http://fixture.invalid/720a.mkv");
+  s[6].altura = 720; s[6].tamanhoMB = 850; s[6].conferencia = FA_OK;
 
   snprintf(s[7].rotulo, sizeof s[7].rotulo, "Ruptura · S2:E4");
-  snprintf(s[7].arquivo, sizeof s[7].arquivo, "Severance.S02E04.1080p.WEB-DL.mkv");
-  snprintf(s[7].provedor, sizeof s[7].provedor, "Debrid");
-  snprintf(s[7].addonChave, sizeof s[7].addonChave, "debrid");
-  snprintf(s[7].url, sizeof s[7].url, "http://fixture.invalid/1080deb.mkv");
-  s[7].altura = 1080; s[7].tamanhoMB = 1945;
-  s[7].badges = badges_detectar("web-dl dd 5.1");
+  snprintf(s[7].arquivo, sizeof s[7].arquivo, "Severance.S02E04.720p.BluRay.mkv");
+  snprintf(s[7].provedor, sizeof s[7].provedor, "Comet");
+  snprintf(s[7].addonChave, sizeof s[7].addonChave, "comet");
+  snprintf(s[7].url, sizeof s[7].url, "http://fixture.invalid/720b.mkv");
+  s[7].altura = 720; s[7].tamanhoMB = 920; s[7].conferencia = FA_OK;
 
   snprintf(s[8].rotulo, sizeof s[8].rotulo, "Ruptura · S2:E4");
-  snprintf(s[8].arquivo, sizeof s[8].arquivo, "Severance.S02E04.2160p.x265.mkv");
+  snprintf(s[8].arquivo, sizeof s[8].arquivo, "Severance.S02E04.720p.x265.mkv");
   snprintf(s[8].provedor, sizeof s[8].provedor, "Torrentio");
   snprintf(s[8].addonChave, sizeof s[8].addonChave, "torrentio");
-  snprintf(s[8].url, sizeof s[8].url, "http://fixture.invalid/4k3.mkv");
-  s[8].altura = 2160; s[8].tamanhoMB = 3100;
-  s[8].badges = badges_detectar("hevc");
+  snprintf(s[8].url, sizeof s[8].url, "http://fixture.invalid/720c.mkv");
+  s[8].altura = 720; s[8].tamanhoMB = 640; s[8].conferencia = FA_OK;
 
-  // 9..10: 720p SDR rows below fold (giving Todos 9 · Torrentio 5 · Comet 3 · Debrid 1)
   snprintf(s[9].rotulo, sizeof s[9].rotulo, "Ruptura · S2:E4");
   snprintf(s[9].arquivo, sizeof s[9].arquivo, "Severance.S02E04.720p.WEB-DL.mkv");
   snprintf(s[9].provedor, sizeof s[9].provedor, "Torrentio");
   snprintf(s[9].addonChave, sizeof s[9].addonChave, "torrentio");
-  snprintf(s[9].url, sizeof s[9].url, "http://fixture.invalid/720a.mkv");
-  s[9].altura = 720; s[9].tamanhoMB = 850;
+  snprintf(s[9].url, sizeof s[9].url, "http://fixture.invalid/720d.mkv");
+  s[9].altura = 720; s[9].tamanhoMB = 780; s[9].conferencia = FA_OK;
 
   snprintf(s[10].rotulo, sizeof s[10].rotulo, "Ruptura · S2:E4");
   snprintf(s[10].arquivo, sizeof s[10].arquivo, "Severance.S02E04.720p.x265.mkv");
   snprintf(s[10].provedor, sizeof s[10].provedor, "Comet");
   snprintf(s[10].addonChave, sizeof s[10].addonChave, "comet");
-  snprintf(s[10].url, sizeof s[10].url, "http://fixture.invalid/720b.mkv");
-  s[10].altura = 720; s[10].tamanhoMB = 640;
+  snprintf(s[10].url, sizeof s[10].url, "http://fixture.invalid/720e.mkv");
+  s[10].altura = 720; s[10].tamanhoMB = 610; s[10].conferencia = FA_OK;
 
   VideoSimulacao vs = {0};
   vs.aceita = 1;
@@ -392,24 +395,27 @@ int main(int argc, char **argv) {
 
     // L-01 sXk7z
     setupBaseRoom(heroPath, logoPath, posterPath);
-    motor.sala.autoMs = jsr_servidor(&motor.rel, (double)nv_ticks64()) + 11900.0;
     snprintf(fn, sizeof fn, "after-l-01-sXk7z-%s.png", suf);
     renderFramesEx(20, 0, 0);
+    refreshAuto12s();
+    renderFramesEx(2, 0, 0);
     captura(fn);
 
     // L-02 v9SQTN
-    motor.sala.autoMs = jsr_servidor(&motor.rel, (double)nv_ticks64()) + 11900.0;
     juntosui_shot_ajustes(0);
     snprintf(fn, sizeof fn, "after-l-02-v9SQTN-%s.png", suf);
     renderFramesEx(20, 0, 0);
+    refreshAuto12s();
+    renderFramesEx(2, 0, 0);
     captura(fn);
 
     // L-03 a5nuf (Solido only)
     if (!vid) {
-      motor.sala.autoMs = jsr_servidor(&motor.rel, (double)nv_ticks64()) + 11900.0;
       juntosui_shot_arte_fundo(1);
       juntosui_shot_ajustes(5);
       renderFramesEx(20, 0, 0);
+      refreshAuto12s();
+      renderFramesEx(2, 0, 0);
       captura("after-l-03-a5nuf-solido.png");
       juntosui_shot_arte_fundo(0);
     }
@@ -425,10 +431,11 @@ int main(int argc, char **argv) {
 
     // L-05 tTDg5
     setupBaseRoom(heroPath, logoPath, posterPath);
-    motor.sala.autoMs = jsr_servidor(&motor.rel, (double)nv_ticks64()) + 11900.0;
     juntosui_shot_camada(3, -2);
     snprintf(fn, sizeof fn, "after-l-05-tTDg5-%s.png", suf);
     renderFramesEx(20, 0, 0);
+    refreshAuto12s();
+    renderFramesEx(2, 0, 0);
     captura(fn);
 
     // L-06 WgCgu (QR valid + amigo Bia focused)
@@ -437,6 +444,8 @@ int main(int argc, char **argv) {
     keyPress(SDLK_RETURN);
     snprintf(fn, sizeof fn, "after-l-06-WgCgu-%s.png", suf);
     renderFramesEx(20, 0, 0);
+    refreshAuto12s();
+    renderFramesEx(2, 0, 0);
     captura(fn);
 
     // L-07 sLWWB (N04 expired QR + "Gerar outro" focused)
@@ -445,6 +454,8 @@ int main(int argc, char **argv) {
     keyPress(SDLK_RETURN);
     snprintf(fn, sizeof fn, "after-l-07-sLWWB-%s.png", suf);
     renderFramesEx(20, 0, 0);
+    refreshAuto12s();
+    renderFramesEx(2, 0, 0);
     captura(fn);
 
     // L-08 F4PKEm (Companion dispatched + amigo Bia focused)
@@ -453,19 +464,22 @@ int main(int argc, char **argv) {
     keyPress(SDLK_RETURN);
     snprintf(fn, sizeof fn, "after-l-08-F4PKEm-%s.png", suf);
     renderFramesEx(20, 0, 0);
+    refreshAuto12s();
+    renderFramesEx(2, 0, 0);
     captura(fn);
 
     // L-09 xZVBu (T28a Reconnecting)
     setupBaseRoom(heroPath, logoPath, posterPath);
-    motor.sala.autoMs = jsr_servidor(&motor.rel, (double)nv_ticks64()) + 11900.0;
     juntosui_shot_t28(1);
     snprintf(fn, sizeof fn, "after-l-09-xZVBu-%s.png", suf);
     renderFramesEx(25, 0, 0);
+    refreshAuto12s();
+    renderFramesEx(2, 0, 0);
     captura(fn);
 
     // L-10 efTew (T28b Connection lost frozen lobby)
     setupBaseRoom(heroPath, logoPath, posterPath);
-    motor.sala.autoMs = jsr_servidor(&motor.rel, (double)nv_ticks64()) + 11900.0;
+    refreshAuto12s();
     juntosui_shot_t28(2);
     juntosui_shot_camada(3, 0);
     snprintf(fn, sizeof fn, "after-l-10-efTew-%s.png", suf);
@@ -493,13 +507,6 @@ int main(int argc, char **argv) {
     juntosui_shot_membro_disp(1, "Samsung · Tizen");
     seedStreamsForL13();
     stream_folha_abrir();
-    renderFramesEx(10, 0, 1);
-    for (int d = 0; d < 5; d++) {
-      SDL_Event ev = {0};
-      ev.type = SDL_KEYDOWN;
-      ev.key.keysym.sym = SDLK_DOWN;
-      stream_folha_evento(&ev);
-    }
     renderFramesEx(25, 0, 1);
     snprintf(fn, sizeof fn, "after-l-13-SKgjk-%s.png", suf);
     captura(fn);

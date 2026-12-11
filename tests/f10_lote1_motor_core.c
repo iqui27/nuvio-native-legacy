@@ -126,6 +126,79 @@ int main(void) {
   juntos_pedir_celular();
   assert(juntos_url_celular_em() == 0u && !urlCelular[0]);
 
-  puts("ALL PASS: f10_lote1_motor_core (engine T28b/T39/QR timestamp)");
+  // 6. F-03: juntos_tentar_reconectar increments gen, preserves "pronto", ignores stale OP_ENTRAR, uses backoff & returns to T28b
+  zerar();
+  iniciarMotor();
+  fase = JF_RECONECTANDO;
+  snprintf(salaId, sizeof salaId, "room-f03");
+  motor.temSala = 1;
+  motor.sala.rel.estado = JSE_LOBBY;
+  snprintf(motor.eu, sizeof motor.eu, "u-eu");
+  motor.sala.n = 1;
+  snprintf(motor.sala.m[0].id, sizeof motor.sala.m[0].id, "u-eu");
+  snprintf(motor.sala.m[0].st, sizeof motor.sala.m[0].st, "pronto");
+  lobbyCaiu = 1;
+  agoraPasso = 5000u;
+  Uint32 genAntes = gen;
+  juntos_tentar_reconectar();
+  assert(gen == genAntes + 1u);
+  assert(lobbyCaiu == 0 && fase == JF_RECONECTANDO && caiuEm == 5000u && proxConexao == 5000u);
+  assert(!strcmp(motor.sala.m[0].st, "pronto"));
+  // Stale OP_ENTRAR with old generation is discarded in juntos_passo()
+  if (!mtx) { mtx = SDL_CreateMutex(); cond = SDL_CreateCond(); }
+  SDL_LockMutex(mtx);
+  caixa[0].tipo = OP_ENTRAR;
+  caixa[0].gen = genAntes;
+  caixa[0].status = 200;
+  caixa[0].txt = strdup("{\"bilhete\":\"stale-ticket\"}");
+  nCaixa = 1;
+  SDL_UnlockMutex(mtx);
+  pedindoBilhete = 1;
+  juntos_passo(5100u);
+  assert(bilhete[0] == 0);
+  // Active failed OP_ENTRAR (500) schedules exponential backoff (1s -> 2s)
+  {
+    Resp err500 = { .tipo = OP_ENTRAR, .gen = gen, .status = 500, .txt = NULL };
+    pedindoBilhete = 1;
+    resposta(&err500);
+    assert(pedindoBilhete == 0 && atrasoConexao == 1000u && proxConexao == 5100u + 1000u);
+    pedindoBilhete = 1;
+    resposta(&err500);
+    assert(atrasoConexao == 2000u && proxConexao == 5100u + 2000u);
+  }
+  // Exceeding RECONECTA_TETO after retry returns to T28b (lobbyCaiu == 1)
+  proxConexao = 5000u;
+  pedindoBilhete = 0;
+  websocket(5000u + RECONECTA_TETO + 1u);
+  assert(juntos_conexao_caiu() == 1 && juntos_ativo() == 1);
+  // Active 404 leaves room cleanly with "sem_sala"
+  juntos_tentar_reconectar();
+  {
+    Resp err404 = { .tipo = OP_ENTRAR, .gen = gen, .status = 404, .txt = NULL };
+    erroCalls = 0;
+    resposta(&err404);
+    assert(!juntos_ativo() && erroCalls == 1 && !strcmp(lastErro, "sem_sala"));
+  }
+
+  // 7. F-08 + F-12: JSV_CELULAR stamps urlCelularEm from agoraPasso, and idle profile switch notifies UI close
+  zerar();
+  snprintf(webBase, sizeof webBase, "https://nuvio.app/j/");
+  snprintf(salaId, sizeof salaId, "R2");
+  iniciarMotor();
+  temMotor = 1;
+  agoraPasso = 98765u;
+  motor.evIni = 0;
+  motor.evN = 1;
+  memset(&motor.ev[0], 0, sizeof motor.ev[0]);
+  motor.ev[0].tipo = JSV_CELULAR;
+  snprintf(motor.ev[0].k, sizeof motor.ev[0].k, "/tok2");
+  eventos();
+  assert(juntos_url_celular_em() == 98765u);
+  zerar();
+  closedCalls = 0;
+  juntos_perfil_trocado();
+  assert(closedCalls == 1);
+
+  puts("ALL PASS: f10_lote1_motor_core (engine T28b/T39/QR timestamp + F-03/F-08/F-12)");
   return 0;
 }

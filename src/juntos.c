@@ -100,11 +100,11 @@ static int fioLaco(void *u) {
   return 0;
 }
 
-static void pedir(OpTipo tipo, const char *rota, const char *corpo, int get) {
+static int pedir(OpTipo tipo, const char *rota, const char *corpo, int get) {
   Op op;
-  if (!nv_rec_url_ativo()) { printf("[juntos] http: service not configured\n"); return; }
+  if (!nv_rec_url_ativo()) { printf("[juntos] http: service not configured\n"); return 0; }
   if (!mtx) { mtx = SDL_CreateMutex(); cond = SDL_CreateCond(); }
-  if (!mtx || !cond) { printf("[juntos] http: queue initialization failed\n"); return; }
+  if (!mtx || !cond) { printf("[juntos] http: queue initialization failed\n"); return 0; }
   memset(&op, 0, sizeof op);
   op.tipo = tipo; op.gen = gen; op.get = get;
   snprintf(op.rota, sizeof op.rota, "%s", rota);
@@ -127,7 +127,7 @@ static void pedir(OpTipo tipo, const char *rota, const char *corpo, int get) {
     }
   }
   SDL_LockMutex(mtx);
-  if (nFila == FILA) { SDL_UnlockMutex(mtx); free(op.corpo); printf("[juntos] http: queue full\n"); return; }
+  if (nFila == FILA) { SDL_UnlockMutex(mtx); free(op.corpo); printf("[juntos] http: queue full\n"); return 0; }
   fila[nFila++] = op;
   if (!fioVivo) {
     SDL_Thread *t = SDL_CreateThread(fioLaco, "nv-juntos", NULL);
@@ -137,6 +137,7 @@ static void pedir(OpTipo tipo, const char *rota, const char *corpo, int get) {
   SDL_CondSignal(cond);
   SDL_UnlockMutex(mtx);
   printf("[juntos] room: request queued op=%d\n", tipo);
+  return 1;
 }
 
 // ---- estado do fio principal ----------------------------------------------------------
@@ -216,15 +217,26 @@ const char *juntos_url_celular(void) { return urlCelular; }
 Uint32 juntos_url_celular_em(void) { return urlCelular[0] ? urlCelularEm : 0u; }
 int juntos_conexao_caiu(void) { return lobbyCaiu; }
 int juntos_reconectando(void) { return fase == JF_RECONECTANDO && !lobbyCaiu; }
+static void fecharWs(void);
+static void agendarReconexao(Uint32 agora) {
+  if (!caiuEm) caiuEm = agora ? agora : 1u;
+  atrasoConexao = atrasoConexao
+      ? (atrasoConexao * 2u > RECONECTA_MAX_MS ? RECONECTA_MAX_MS : atrasoConexao * 2u)
+      : 1000u;
+  proxConexao = agora + atrasoConexao;
+  fase = JF_RECONECTANDO;
+}
 void juntos_tentar_reconectar(void) {
   if (!juntos_ativo()) return;
+  fecharWs();
+  gen++;
+  bilhete[0] = 0;
   lobbyCaiu = 0;
-  caiuEm = 0;
+  caiuEm = agoraPasso;
   atrasoConexao = 0;
-  proxConexao = 0;
+  proxConexao = agoraPasso;
   pedindoBilhete = 0;
   fase = JF_RECONECTANDO;
-  if (temMotor) jsm_estado_app(&motor, "procurando", 0);
 }
 int juntos_sou_anfitriao(void) { return temMotor && jsm_sou_anfitriao(&motor); }
 int juntos_pode_controlar(void) { return !temMotor || jsm_pode_controlar(&motor); }
@@ -307,6 +319,9 @@ static void zerar(void) {
   repetirSalaEm = 0;
   salaId[0] = codigo[0] = bilhete[0] = tituloSala[0] = urlCelular[0] = 0;
   urlCelularEm = 0;
+  caiuEm = 0;
+  proxConexao = 0;
+  atrasoConexao = 0;
   lobbyCaiu = 0;
   pedindoBilhete = 0;
   fonteSolicitada = 0;
@@ -334,9 +349,9 @@ static void conectar(void) {
 static void pedirBilhete(void) {
   char corpo[96];
   if (pedindoBilhete || !salaId[0]) return;
-  pedindoBilhete = 1;
   snprintf(corpo, sizeof corpo, "{\"id\":\"%s\"}", salaId);
-  pedir(OP_ENTRAR, "/v1/sala/entrar", corpo, 0);
+  if (pedir(OP_ENTRAR, "/v1/sala/entrar", corpo, 0)) pedindoBilhete = 1;
+  else agendarReconexao(agoraPasso);
 }
 
 static void lerEnderecos(const char *t) {
@@ -547,6 +562,7 @@ void juntos_pedir_celular(void) {
 void juntos_perfil_trocado(void) {
   // A pessoa e o perfil: trocar de perfil e sair da sala (plano 9).
   if (juntos_ativo()) juntos_sair();
+  else juntosui_sala_fechou();
   gen++;
   nVistos = 0;
   proxConvites = 0;
@@ -658,6 +674,13 @@ static void resposta(Resp *r) {
         if (fase == JF_ENTRANDO) {
           juntosui_erro(r->status == -1 || r->status == 401 ? "auth" : r->status == 404 ? "sem_sala" : r->status == 403 ? "recusado" : r->status == 429 ? "limite" : "rede");
           zerar();
+        } else if (fase == JF_RECONECTANDO || fase == JF_CONECTANDO) {
+          if (r->status == 404 || r->status == 403) {
+            juntosui_erro(r->status == 404 ? "sem_sala" : "recusado");
+            zerar();
+          } else {
+            agendarReconexao(agoraPasso);
+          }
         }
         break;
       }
@@ -724,9 +747,9 @@ static void eventos(void) {
         break;
       case JSV_CELULAR:
         if (webBase[0] && salaId[0]) {
+          Uint32 ts = agoraPasso ? agoraPasso : SDL_GetTicks();
           snprintf(urlCelular, sizeof urlCelular, "%s%s%s", webBase, salaId, e.k);
-          urlCelularEm = SDL_GetTicks();
-          if (!urlCelularEm) urlCelularEm = 1;
+          urlCelularEm = ts ? ts : 1u;
         }
         break;
       case JSV_FIM:
@@ -748,10 +771,12 @@ static void eventos(void) {
 
 static void websocket(Uint32 agora) {
   char *m;
+  agoraPasso = agora;
   if (!ws) {
     if (lobbyCaiu) return;
-    if ((fase == JF_RECONECTANDO || fase == JF_CONECTANDO) && !pedindoBilhete && agora >= proxConexao) {
-      if (caiuEm && agora - caiuEm > RECONECTA_TETO) {
+    if ((fase == JF_RECONECTANDO || fase == JF_CONECTANDO) && !pedindoBilhete && (int)(agora - proxConexao) >= 0) {
+      if (!caiuEm) caiuEm = agora ? agora : 1u;
+      if ((Uint32)(agora - caiuEm) > RECONECTA_TETO) {
         if (temMotor && (!motor.temSala || motor.sala.rel.estado == JSE_LOBBY)) {
           lobbyCaiu = 1;
           printf("[juntos] lobby sem conexao ha 60 s: congelado em T28b\n");
@@ -795,10 +820,7 @@ static void websocket(Uint32 agora) {
     }
     // Reconexao exponencial (1, 2, 4... 30 s). O video segue pelo relogio
     // conhecido enquanto isso (plano 6.7).
-    if (!caiuEm) caiuEm = agora ? agora : 1;
-    atrasoConexao = atrasoConexao ? (atrasoConexao * 2 > RECONECTA_MAX_MS ? RECONECTA_MAX_MS : atrasoConexao * 2) : 1000;
-    proxConexao = agora + atrasoConexao;
-    fase = JF_RECONECTANDO;
+    agendarReconexao(agora);
     printf("[juntos] caiu (codigo %d); de novo em %u ms\n", cod, atrasoConexao);
   }
 }

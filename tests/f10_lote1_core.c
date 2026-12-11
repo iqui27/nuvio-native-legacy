@@ -36,19 +36,32 @@ static CatItem fakeCats[2] = {
   { .imdb = "tt11280740", .titulo = "Severance", .tipo = "series", .poster = "poster1.jpg", .backdrop = "hero1.jpg" },
   { .imdb = "tt0944947", .titulo = "Game of Thrones", .tipo = "series", .poster = "poster2.jpg", .backdrop = "hero2.jpg" },
 };
-static SvAmigo fakeAmigos[2] = {
+static ContaPerfil fakePerfilData;
+static int fakeHasPerfil = 0;
+static SvAmigo fakeAmigos[FOLHA_AMIGOS] = {
   { .id = "u-bia", .nome = "Bia" },
   { .id = "u-leo", .nome = "Leo" },
+  { .id = "u-a2", .nome = "Caio" },
+  { .id = "u-a3", .nome = "Dani" },
+  { .id = "u-a4", .nome = "Eva" },
+  { .id = "u-a5", .nome = "Fabi" },
+  { .id = "u-a6", .nome = "Gabi" },
+  { .id = "u-a7", .nome = "Hugo" },
 };
 static int fakeNAmigos = 2;
 
-static char renderedTexts[128][160];
+static char renderedTexts[256][160];
 static int nRendered = 0;
 static int rectDraws = 0, degradeDraws = 0, vidroFolhaDraws = 0, sombraDraws = 0;
+static int txtBadAlpha = 0;
 
 static void recordText(const char *s) {
   if (!s || !s[0]) return;
-  if (nRendered < 128) snprintf(renderedTexts[nRendered++], 160, "%s", s);
+  if (nRendered < 256) snprintf(renderedTexts[nRendered++], 160, "%s", s);
+}
+static int hasTextExact(const char *exact) {
+  for (int i = 0; i < nRendered; i++) if (!strcmp(renderedTexts[i], exact)) return 1;
+  return 0;
 }
 static int hasText(const char *needle) {
   for (int i = 0; i < nRendered; i++) if (strstr(renderedTexts[i], needle)) return 1;
@@ -125,7 +138,8 @@ GLuint tex_obter_larg(const char *u, float w) { (void)u; (void)w; return 0; }
 float tex_aspecto(const char *u) { (void)u; return 16.0f / 9.0f; }
 
 TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
-  (void)e; (void)r; (void)g; (void)b; (void)a;
+  (void)e; (void)r; (void)g; (void)b;
+  if (a != 255) txtBadAlpha++;
   recordText(s);
   TxtLinha l = {0};
   l.w = s ? (int)strlen(s) * 10 : 10;
@@ -170,7 +184,7 @@ int badges_fonte_hdr_marca(uint64_t m) { (void)m; return -1; }
 
 int cat_n(void) { return 2; }
 const CatItem *cat_item(int i) { return (i >= 0 && i < 2) ? &fakeCats[i] : NULL; }
-const ContaPerfil *perfis_item_ativo(void) { return NULL; }
+const ContaPerfil *perfis_item_ativo(void) { return fakeHasPerfil ? &fakePerfilData : NULL; }
 int socialvis_n_amigos(void) { return fakeNAmigos; }
 const SvAmigo *socialvis_amigo(int i) { return (i >= 0 && i < fakeNAmigos) ? &fakeAmigos[i] : NULL; }
 int central_aberta(void) { return 0; }
@@ -313,6 +327,8 @@ static void resetFixture(void) {
   comecarCalls = 0; encerrarCalls = 0; sairCalls = 0; pedirCelularCalls = 0;
   tentarReconCalls = 0; codeEnters = 0; fakeCaiu = 0; fakeReconectando = 0;
   fakeUrlCelular[0] = 0; fakeUrlCelularEm = 0;
+  fakeHasPerfil = 0; memset(&fakePerfilData, 0, sizeof fakePerfilData);
+  fakeNAmigos = 2; fakeClock = 1000; txtBadAlpha = 0;
   memset(&fakeMotor, 0, sizeof fakeMotor);
   fakeMotor.temSala = 1;
   fakeMotor.conectado = 1;
@@ -417,6 +433,16 @@ static void test_ajustes_and_sair_entrar(void) {
   assert(foco == 1);
   keyPress(SDLK_RETURN);
   assert(sairCalls == 1 && camada == CAMADA_CODIGO);
+  assert(juntosui_pediu_fechar_player() == 1);
+
+  // Also test pointer activation of "Sair e entrar" (rb1)
+  resetFixture();
+  juntosui_abrir_folha(0, 2, 4);
+  stepFrames(20, 16);
+  juntosui_shot_pergunta_entrar(0);
+  pontAtivarPergunta(1, 0);
+  assert(camada == CAMADA_CODIGO && pediuFecharPlayer == 1);
+  assert(juntosui_pediu_fechar_player() == 1);
   puts("PASS: test_ajustes_and_sair_entrar");
 }
 
@@ -458,6 +484,36 @@ static void test_convidar_companion_and_n04_expiry(void) {
   pedirCelularCalls = 0;
   keyPress(SDLK_RETURN);
   assert(pedirCelularCalls == 1);
+
+  // F-04: without paired Companion and without NV_SHOT_HOOKS cell override, no "Ana" phone row
+  resetFixture();
+  fakeCompN = 0;
+  juntosui_abrir_folha(0, 2, 4);
+  stepFrames(10, 16);
+  assert(nomeCelularAtual() == NULL && !temLinhaCelularConvite());
+  juntos_pedir_celular();
+  keyPress(SDLK_RIGHT);
+  keyPress(SDLK_RETURN);
+  assert(mostrarQr == 1);
+  stepFrames(5, 16);
+  assert(!hasText("Enviar para o celular de Ana"));
+
+  // F-08: underflow protection (em > agoraUlt), boundary at QR_VALIDADE_MS - 1 / QR_VALIDADE_MS, and Uint32 wrap
+  agoraUlt = 5000u;
+  fakeUrlCelularEm = 5001u; // 1ms ahead of agoraUlt
+  assert(convModoAtual() == 0);
+  fakeUrlCelularEm = agoraUlt - (QR_VALIDADE_MS - 1u);
+  assert(convModoAtual() == 0);
+  fakeUrlCelularEm = agoraUlt - QR_VALIDADE_MS;
+  assert(convModoAtual() == 1);
+  fakeClock = 0xFFFFFFF0u;
+  stepFrames(1, 16); // wraps past 0 -> fakeClock = 0xFFFFFFF0 + 16 = 0, then next step = 16
+  fakeClock = 0xFFFFFFF0u;
+  juntosui_atualizar(fakeClock);
+  juntos_pedir_celular();
+  assert(fakeUrlCelularEm == 0xFFFFFFF0u);
+  juntosui_atualizar(0x00000100u);
+  assert(convModoAtual() == 0);
   puts("PASS: test_convidar_companion_and_n04_expiry");
 }
 
@@ -544,12 +600,161 @@ static void test_l13_sala_bloco(void) {
   puts("PASS: test_l13_sala_bloco");
 }
 
+static void test_regressions_p1_p2(void) {
+  // F-01: Focus animation covers all seats -1..-5 and CAMADA_AJUSTES rows 0..5
+  resetFixture();
+  fakeReduzidas = 1;
+  fakeMotor.sala.n = 4;
+  for (int i = 2; i < 4; i++) {
+    snprintf(fakeMotor.sala.m[i].id, sizeof fakeMotor.sala.m[i].id, "u-%d", i);
+    snprintf(fakeMotor.sala.m[i].nome, sizeof fakeMotor.sala.m[i].nome, "Membro%d", i);
+    snprintf(fakeMotor.sala.m[i].st, sizeof fakeMotor.sala.m[i].st, "pronto");
+    fakeMotor.sala.m[i].on = 1;
+  }
+  juntosui_abrir_folha(0, 2, 4);
+  stepFrames(5, 16);
+  keyPress(SDLK_UP);
+  assert(foco == -1);
+  stepFrames(2, 16);
+  assert(focoDe(-1) == 1.0f);
+  for (int s = 2; s <= 5; s++) {
+    keyPress(SDLK_RIGHT);
+    assert(foco == -s);
+    stepFrames(2, 16);
+    assert(focoDe(-s) == 1.0f);
+  }
+  keyPress(SDLK_DOWN);
+  assert(foco >= 0);
+
+  // CAMADA_AJUSTES focus index check
+  fakeVidro = 0;
+  juntosui_shot_ajustes(5);
+  stepFrames(2, 16);
+  assert(focoAnim[CAMADA_AJUSTES][5 + FOCO_ANIM_OFF] == 1.0f);
+
+  // F-04: non-"A" user initial ("Henrique" -> "H") across clock, L-13, countdown
+  resetFixture();
+  fakeHasPerfil = 1;
+  snprintf(fakePerfilData.nome, sizeof fakePerfilData.nome, "Henrique");
+  snprintf(fakeMotor.sala.m[0].nome, sizeof fakeMotor.sala.m[0].nome, "Henrique");
+  juntosui_abrir_folha(0, 2, 4);
+  stepFrames(2, 16);
+  nRendered = 0;
+  juntosui_desenhar_relogio(1850.0f, 43.0f, 1.0f);
+  assert(hasTextExact("H") && !hasTextExact("A"));
+  nRendered = 0;
+  stream_folha_sala_desenhar(1144.0f, 750.0f, 696.0f, 1.0f);
+  assert(hasTextExact("H") && !hasTextExact("A"));
+  juntosui_shot_contagem(3);
+  stepFrames(3, 16);
+  assert(hasTextExact("H") && !hasTextExact("A"));
+  juntosui_shot_contagem(0);
+
+  // F-05: guest sees "Você" (not "Você · anfitrião"), host sees "<nome> · anfitrião"
+  resetFixture();
+  fakeHost = 0;
+  fakeMotor.sala.m[0].anf = 0;
+  fakeMotor.sala.m[1].anf = 1;
+  juntosui_abrir_folha(0, 2, 4);
+  stepFrames(5, 16);
+  assert(hasText("Você") && !hasText("Você · anfitrião"));
+  assert(hasText("Bia · anfitrião"));
+
+  // F-12: juntosui_sala_fechou clears all static leakage & abrirPainel reloads friends
+  arteFundoSolido = 1; forcarQr = 1; nAmigos = 2; congeladoS = 9; convScroll = 42.0f; foco = 3;
+  juntosui_sala_fechou();
+  assert(arteFundoSolido == 0 && forcarQr == 0 && nAmigos == 0 && congeladoS == -1);
+  assert(convScroll == 0.0f && foco == 0);
+  fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
+  abrirPainel();
+  assert(nAmigos == 2 && camada == CAMADA_PAINEL);
+
+  // F-14(1): Back via NV_SCANCODE_BACK even when sym == SDLK_UNKNOWN
+  resetFixture();
+  juntosui_abrir_folha(0, 2, 4);
+  stepFrames(5, 16);
+  juntosui_shot_ajustes(1);
+  {
+    SDL_Event ev = {0};
+    ev.type = SDL_KEYDOWN;
+    ev.key.keysym.sym = SDLK_UNKNOWN;
+    ev.key.keysym.scancode = NV_SCANCODE_BACK;
+    assert(juntosui_evento_sdl(&ev) == 1 && camada == CAMADA_SALA);
+  }
+
+  // F-14(2): seat focus clamps when member leaves & F-14(3) DOWN skips disabled BT_COMECAR
+  fakeMotor.sala.n = 4;
+  stepFrames(5, 16);
+  foco = -5;
+  fakeMotor.sala.n = 2;
+  stepFrames(2, 16);
+  assert(foco == -3);
+  t38SemFonteLocal = 1;
+  foco = -2; focoAcao = 0;
+  keyPress(SDLK_DOWN);
+  assert(foco == 1); // skipped disabled BT_COMECAR (0)
+
+  // F-14(4): Companion "Usar QR" with nAmigos == 0 keeps valid focus
+  resetFixture();
+  fakeNAmigos = 0;
+  fakeCompN = 1;
+  snprintf(fakeComps[0].celId, sizeof fakeComps[0].celId, "cel-1");
+  snprintf(fakeComps[0].nome, sizeof fakeComps[0].nome, "Henrique");
+  fakeComps[0].online = 1;
+  juntosui_abrir_folha(0, 2, 4);
+  stepFrames(5, 16);
+  abrirConvite();
+  assert(focoConv == -1);
+  pontAtivarConvite(-1, 0);
+  assert(convModoAtual() == 0 && convItemValido(focoConv, 0));
+
+  // F-14(5): nAmigos == 8 with paired phone QR sheet scrolls convScroll when focusing bottom friend
+  resetFixture();
+  fakeReduzidas = 1;
+  fakeNAmigos = 8;
+  fakeCompN = 1;
+  snprintf(fakeComps[0].celId, sizeof fakeComps[0].celId, "cel-1");
+  snprintf(fakeComps[0].nome, sizeof fakeComps[0].nome, "Henrique");
+  fakeComps[0].online = 1;
+  juntosui_abrir_folha(0, 2, 4);
+  juntos_pedir_celular();
+  stepFrames(5, 16);
+  abrirConvite();
+  for (int i = 0; i < 8; i++) keyPress(SDLK_UP);
+  assert(focoConv == -1);
+  keyPress(SDLK_RETURN); // switch Companion -> QR sheet (shows "Enviar para o celular de Henrique")
+  assert(convModoAtual() == 0);
+  for (int i = 0; i < 9; i++) keyPress(SDLK_DOWN);
+  assert(focoConv == 7);
+  stepFrames(3, 16);
+  assert(convScroll > 0.0f);
+
+  // F-14(6): desenharCinema skips m->eu even at m[1] and summarizes 3+ members
+  resetFixture();
+  juntosui_abrir_folha(0, 2, 4);
+  stepFrames(3, 16);
+  fakeMotor.sala.n = 3;
+  snprintf(fakeMotor.sala.m[0].id, sizeof fakeMotor.sala.m[0].id, "u-rafa");
+  snprintf(fakeMotor.sala.m[0].nome, sizeof fakeMotor.sala.m[0].nome, "Rafa");
+  snprintf(fakeMotor.sala.m[1].id, sizeof fakeMotor.sala.m[1].id, "u-eu");
+  snprintf(fakeMotor.sala.m[1].nome, sizeof fakeMotor.sala.m[1].nome, "Andre");
+  snprintf(fakeMotor.sala.m[2].id, sizeof fakeMotor.sala.m[2].id, "u-bia");
+  snprintf(fakeMotor.sala.m[2].nome, sizeof fakeMotor.sala.m[2].nome, "Bia");
+  fakeMotor.sala.rel.estado = JSE_TOCANDO;
+  cinema = 1; cinemaAnim = 1.0f;
+  stepFrames(3, 16);
+  assert(hasText("Você, Rafa e mais 1") && !hasText("Você e Andre"));
+  assert(txtBadAlpha == 0);
+  puts("PASS: test_regressions_p1_p2");
+}
+
 int main(void) {
   test_d90_lobby_and_seats();
   test_ajustes_and_sair_entrar();
   test_convidar_companion_and_n04_expiry();
   test_t28_t38_countdown_cinema_t39();
   test_l13_sala_bloco();
+  test_regressions_p1_p2();
   puts("ALL PASS: f10_lote1_core (UI)");
   return 0;
 }
