@@ -1022,6 +1022,11 @@ static void abrirF06Com(int indice, const CatItem *ci, const char *progOverride,
   aberto = 1;
   pagina = 0;
   doPainel = 0; doSocial = 0; soFileira = 0; doLista = 0; doFil = 0;
+  soListas = 0;
+  operacaoImdb[0] = 0;
+  idx = indice;
+  anim = 0.0f;
+  infoT = 0.0f;
   f06Ativo = 1;
   f06Indice = indice;
   f06Item = *ci;
@@ -1068,7 +1073,7 @@ int ctx_pediu_reproduzir(int *indiceOut) {
 }
 void ctx_f06_abrir_teste(const CatItem *item, const char *progresso, int armado) {
   holdCancelado = 0; holdPronto = 0; holdAtivo = 0;
-  abrirF06Com(0, item, progresso, armado ? 1 : 0);
+  abrirF06Com(0, item, progresso, armado < 0 ? -1 : (armado ? 1 : 0));
 }
 int ctx_f06_ativo(void) { return aberto && f06Ativo; }
 int ctx_f06_foco(void) { return f06Foco; }
@@ -1095,6 +1100,12 @@ static void abrirComum(int indice) {
   // A longa ja consumiu o gesto na home. Limpar a sentinela aqui evita que o
   // KEYUP seguinte seja reaproveitado como uma selecao dentro da modal.
   holdPronto = 0;
+  f06Ativo = 0;
+  f06Indice = -1;
+  f06Foco = 0;
+  f06Prog[0] = 0;
+  memset(&f06P5, 0, sizeof f06P5);
+  modal21_p6_resetar(&f06P6);
   esperandoSoltura = !ponteiro_ok_longo();   // dedo ja entregou o par completo
   filVoltaIdx = -1; filVoltaDisp = 0;
   idx = indice; foco = 0; aberto = 1; soListas = soListasProx; soListasProx = 0;
@@ -1825,18 +1836,18 @@ void ctx_evento(const SDL_Event *e) {
       }
     }
     int acaoAtivar = 0, acaoVoltar = 0;
-    modal21_p5_evento(&f06P5, e, &acaoAtivar, &acaoVoltar);
-    if (acaoVoltar) {
+    int consumido = modal21_p5_evento(&f06P5, e, &acaoAtivar, &acaoVoltar);
+    if (acaoVoltar || f06P5.estado == M21_FECHADO || (consumido && f06P5.estado == M21_FECHANDO)) {
       f06Ativo = 0;
       aberto = 0;
       modal21_p6_resetar(&f06P6);
       return;
     }
+    if (consumido && !acaoAtivar) return;
     if (e->type != SDL_KEYDOWN) {
       modal21_p6_evento(&f06P6, e, SDL_GetTicks());
       return;
     }
-    if (f06P5.estado == M21_FECHANDO) return;
     k = e->key.keysym.sym;
     if (k == SDLK_LEFT || k == SDLK_UP) {
       f06Foco = 0;
@@ -1855,7 +1866,7 @@ void ctx_evento(const SDL_Event *e) {
       modal21_p5_fechar(&f06P5);
       return;
     }
-    if (f06Foco == 1 && modal21_p5_pode_ativar(&f06P5)) {
+    if (f06Foco == 1 && acaoAtivar) {
       int ev = modal21_p6_evento(&f06P6, e, SDL_GetTicks());
       if (ev == MODAL21_P6_CONFIRMOU) {
         const CatItem *ci = (f06Indice >= 0 && cat_item(f06Indice)) ? cat_item(f06Indice) : &f06Item;
@@ -1984,29 +1995,35 @@ void ctx_atualizar(float dt, Uint32 agora) {
     modal21_p5_atualizar(&f06P5, dt);
     modal21_p6_atualizar(&f06P6, agora);
   }
+  if (f06Ativo && f06P5.estado == M21_FECHADO) {
+    f06Ativo = 0;
+    aberto = 0;
+    modal21_p6_resetar(&f06P6);
+  }
+  int abertoMenu = aberto && !f06Ativo;
   if (!holdObservador) {
     SDL_AddEventWatch(observarHold, NULL);
     holdObservador = 1;
   }
   if (holdAtivo && segurar_venceu(agora, holdDesde ? holdDesde : 1, "menu")) holdPronto = 1;
   if (ajustes_animacoes_reduzidas())
-    anim = anim_rampa(anim, aberto ? 1.0f : 0.0f, dt, (float)NV_MOTION_FADE_REDUCED_MS);
+    anim = anim_rampa(anim, abertoMenu ? 1.0f : 0.0f, dt, (float)NV_MOTION_FADE_REDUCED_MS);
   else if (inlineOn && doPainel) {
     // O ACORDEAO do painel Social/Salvos anda na mola da pilula da ilha
     // (movimento.h), como o resto do painel; o repique fica na folga de 1.0.
-    anim = mov_mola_assenta(&animV, anim, aberto ? 1.0f : 0.0f, dt, MOV_PILULA_W, MOV_PILULA_Z);
+    anim = mov_mola_assenta(&animV, anim, abertoMenu ? 1.0f : 0.0f, dt, MOV_PILULA_W, MOV_PILULA_Z);
     if (anim > 1.0f) anim = 1.0f;
   } else
-    anim = anim_mola(anim, aberto ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
+    anim = anim_mola(anim, abertoMenu ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   // A extensao sai da borda do menu DEPOIS que ele assentou (meio caminho da
   // mola): primeiro as opcoes, logo em seguida as informacoes.
-  { float alvo = (aberto && pagina == 0 && !menuTv() && infoPossivel(itemAtual()) && anim > 0.5f) ? 1.0f : 0.0f;
-    if (!aberto) alvo = 0.0f;
+  { float alvo = (abertoMenu && pagina == 0 && !menuTv() && infoPossivel(itemAtual()) && anim > 0.5f) ? 1.0f : 0.0f;
+    if (!abertoMenu) alvo = 0.0f;
     infoT = ajustes_animacoes_reduzidas() ? alvo : anim_mola(infoT, alvo, dt, NV_MOLA_TELA); }
   for (i = 0; i < CTX_MAX; i++)
     focoAnim[i] = ajustes_animacoes_reduzidas()
-      ? (aberto && foco == i ? 1.0f : 0.0f)
-      : anim_mola(focoAnim[i], aberto && foco == i ? 1.0f : 0.0f,
+      ? (abertoMenu && foco == i ? 1.0f : 0.0f)
+      : anim_mola(focoAnim[i], abertoMenu && foco == i ? 1.0f : 0.0f,
                   dt, NV_MOLA_FOCO);
   for (i = 0; i < 2; i++)
     confAnim[i] = ajustes_animacoes_reduzidas()
@@ -2046,7 +2063,7 @@ void ctx_atualizar(float dt, Uint32 agora) {
   } else if (estVivo) estRestaurar();
 
   atual = indiceAtual();
-  if (aberto && !soFileira && !doLista && !itemAtual()) { aberto = 0; return; }
+  if (aberto && !f06Ativo && !soFileira && !doLista && !itemAtual()) { aberto = 0; return; }
   // As listas chegam depois do OK: remonta quando o que a pagina 3 mostra mudou.
   if (aberto && pagina == 3 &&
       (lst_minhas_carregando() != pickCarregando ||
@@ -2786,6 +2803,7 @@ static void desenhaConfirmar(const CatItem *ci, float a) {
   GfxRect box = { x, y, pw, alt };
   modal21_desenhar_fundo((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, box, (float)NV_R_ISLAND_MODAL, a);
   if (aberto && a > 0.5f && ponteiro_ativo()) {
+    ponteiro_camada();
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroCtxFora, 0, 0);
     ponteiro_alvo(box.x, box.y, box.w, box.h, NULL, NULL, 0, 0);
   }
@@ -2834,28 +2852,19 @@ static void desenhaFolhaF06(Uint32 agora) {
   float w0 = modal21_botao_largura(r0, NULL);
   float w1 = modal21_p6_largura(r1, r1Arm);
   float bx = box.x + pad;
-  if (w0 + MODAL21_BOTAO_GAP + w1 <= rw) {
-    GfxRect br0 = { bx, y, w0, MODAL21_BOTAO_H };
-    GfxRect br1 = { bx + w0 + MODAL21_BOTAO_GAP, y, w1, MODAL21_BOTAO_H };
-    modal21_botao(br0, r0, NULL, f06Foco == 0, MODAL21_BTN_NORMAL, ca);
-    modal21_p6_desenhar(&f06P6, br1, r1, r1Arm, f06Foco == 1, agora, ca);
-    if (f06Ativo && ca > 0.5f && ponteiro_ativo()) {
-      ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroF06Fora, 0, 0);
-      ponteiro_alvo(box.x, box.y, box.w, box.h, NULL, NULL, 0, 0);
-      ponteiro_alvo(br0.x, br0.y, br0.w, br0.h, ponteiroF06Foco, ponteiroF06Ok, 0, 0);
-      ponteiro_alvo(br1.x, br1.y, br1.w, br1.h, ponteiroF06Foco, ponteiroF06Ok, 1, 0);
-    }
-  } else {
-    GfxRect br0 = { bx, y, w0, MODAL21_BOTAO_H };
-    GfxRect br1 = { bx, y + MODAL21_BOTAO_H + 12.0f, w1, MODAL21_BOTAO_H };
-    modal21_botao(br0, r0, NULL, f06Foco == 0, MODAL21_BTN_NORMAL, ca);
-    modal21_p6_desenhar(&f06P6, br1, r1, r1Arm, f06Foco == 1, agora, ca);
-    if (f06Ativo && ca > 0.5f && ponteiro_ativo()) {
-      ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroF06Fora, 0, 0);
-      ponteiro_alvo(box.x, box.y, box.w, box.h, NULL, NULL, 0, 0);
-      ponteiro_alvo(br0.x, br0.y, br0.w, br0.h, ponteiroF06Foco, ponteiroF06Ok, 0, 0);
-      ponteiro_alvo(br1.x, br1.y, br1.w, br1.h, ponteiroF06Foco, ponteiroF06Ok, 1, 0);
-    }
+  int empilha = w0 + MODAL21_BOTAO_GAP + w1 > rw;
+  GfxRect br0 = { bx, y, w0, MODAL21_BOTAO_H };
+  GfxRect br1 = empilha
+    ? (GfxRect){ bx, y + MODAL21_BOTAO_H + 12.0f, w1, MODAL21_BOTAO_H }
+    : (GfxRect){ bx + w0 + MODAL21_BOTAO_GAP, y, w1, MODAL21_BOTAO_H };
+  modal21_botao(br0, r0, NULL, f06Foco == 0, MODAL21_BTN_NORMAL, ca);
+  modal21_p6_desenhar(&f06P6, br1, r1, r1Arm, f06Foco == 1, agora, ca);
+  if (f06Ativo && ca > 0.5f && ponteiro_ativo()) {
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroF06Fora, 0, 0);
+    ponteiro_alvo(box.x, box.y, box.w, box.h, NULL, NULL, 0, 0);
+    ponteiro_alvo(br0.x, br0.y, br0.w, br0.h, ponteiroF06Foco, ponteiroF06Ok, 0, 0);
+    ponteiro_alvo(br1.x, br1.y, br1.w, br1.h, ponteiroF06Foco, ponteiroF06Ok, 1, 0);
   }
   modal21_p5_recorte_encerrar(rec);
 }
@@ -3359,7 +3368,7 @@ static int cartaoDaHome(void) {
   return ok;
 }
 static void ctx_desenharCorpo_(Uint32 agora) {
-  if (f06P5.estado != M21_FECHADO) { desenhaFolhaF06(agora); if (f06Ativo) return; }
+  if (f06P5.estado != M21_FECHADO) { desenhaFolhaF06(agora); if (f06Ativo || !aberto) return; }
   const CatItem *ci;
   const char *mensagem = NULL;
   float a = anim, alt, x, y, cab, grupoH;

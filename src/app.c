@@ -11593,7 +11593,7 @@ static void desenharAtrasDoPainel(void *ctx) {
   if (!detail_cobre_tela()) vertudo_desenhar(agora);
   // Com o painel de Salvos na tela o menu do cartaz e desenhado DEPOIS dele
   // (desenharTelas): e o painel que o abre, e por baixo ele ficaria sob o veu.
-  if (!spainel_visivel() && !detail_aberto()) {
+  if (!spainel_visivel() && !detail_aberto() && !ctx_cobre_ilha()) {
     CAMADA_SE(ctx_aberto());
     ctx_desenhar(agora);
   }
@@ -11654,6 +11654,10 @@ static void desenharAtrasDoPainel(void *ctx) {
   // Palco: o holofote escurece a home e a barra, nunca um menu ou a pagina.
   if (tela == TELA_HOME && !detail_aberto() && !vertudo_aberta() && !ctx_aberto() && !menu_aberto())
     home_holofote_desenhar(agora);
+  if (!spainel_visivel() && !detail_aberto() && ctx_cobre_ilha()) {
+    CAMADA_SE(ctx_aberto());
+    ctx_desenhar(agora);
+  }
   if (tela == TELA_HOME && home_cobre_ilha()) {
     CAMADA_SE(home_sair_modal_aberto());
     home_sair_modal_desenhar(agora);

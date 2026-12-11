@@ -1608,9 +1608,9 @@ static void tilePerfil(GfxRect r, const ContaPerfil *p, int slot, float f, int f
   if (f > 0.01f) perfis_ui_brilho(r, raio, NV_SP_COLUMNS, NV_SP_FLOW00_CAPTION, f * a);
   if (fotoOp < 1.0f) {
     unsigned base = ajustes_vidro() ? NV_C_SURFACE_ACTIVE : NV_C_SOLID_SEG_ON;
-    float cr = 0.0f, cg = 0.0f, cb = 0.0f;
     perfis_ui_cor(r, raio, base, a);
-    if (slot < 0 || f <= 0.5f) {
+    if (slot < 0) {
+      float cr = 0.0f, cg = 0.0f, cb = 0.0f;
       if (!corDe(p->corHex, &cr, &cg, &cb)) {
         cr = GFX_TOK_R(NV_C_AVATAR_VIOLET);
         cg = GFX_TOK_G(NV_C_AVATAR_VIOLET);
@@ -1618,12 +1618,13 @@ static void tilePerfil(GfxRect r, const ContaPerfil *p, int slot, float f, int f
       }
       corLegivel(&cr, &cg, &cb);
       gfx_cor(r, raio / r.h, cr, cg, cb, (1.0f - fotoOp) * a);
-    } else {
+    } else if (f > 0.5f) {
       gfx_cor(r, raio / r.h, ar, ag, ab, (1.0f - fotoOp) * a);
     }
     char ini[8];
     inicialDe(p->nome, ini, sizeof ini);
-    unsigned tinta = (slot >= 0 && f > 0.5f) ? ajustes_tinta_sobre_acento() : (NV_C_TEXT_PRIMARY >> 8);
+    unsigned tinta = slot < 0 ? (NV_C_TEXT_PRIMARY >> 8)
+                   : (f > 0.5f ? ajustes_tinta_sobre_acento() : (NV_C_GLASS_FG >> 8));
     TxtEstilo estilo = slot < 0 ? PERFIS_TXT(STAT) : TXT_PAPEL_FLOW00_INITIAL;
     perfis_ui_texto(txt_linha_bruta(estilo, ini, GFX_RGB_BYTES(tinta), 255), r, a * (1 - fotoOp));
   }

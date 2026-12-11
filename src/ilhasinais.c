@@ -257,7 +257,6 @@ static void pedidosDeAmizade(void) {
     snprintf(m.rosto, sizeof m.rosto, "%s", primeiro.avatar);
     snprintf(m.rostoNome, sizeof m.rostoNome, "%s", nome);
     snprintf(m.rodape, sizeof m.rodape, "%s", i18n("Recusar não avisa a pessoa. O pedido também fica em Amigos."));
-    m.cabecalho = 1;
     m.nBotoes = 3;
     m.focoInicial = 2;
     snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Aceitar"));

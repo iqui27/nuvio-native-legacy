@@ -1684,6 +1684,22 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
         y += 26.0f;
       }
     }
+    if (c->chips[0][0]) {
+      float chx = cx;
+      y += 12.0f;
+      for (int i = 0; i < 3 && c->chips[i][0]; i++) {
+        TxtLinha tc = txt_linha(TXT_PAPEL_CAPTION, c->chips[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+        float w = (float)tc.w + 28.0f;
+        if (chx + w > cx + cw) break;
+        if (desenha) {
+          unsigned chipTok = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
+          gfx_cor((GfxRect){ chx, y, w, 34.0f }, 0.5f, GFX_TOK_RGB(chipTok), GFX_TOK_A(chipTok) * ad);
+          txt_desenhar_alpha(tc, chx + 14.0f, y + 17.0f - (float)tc.h * 0.5f, ad * GFX_TOK_A(NV_C_GLASS_FG_88));
+        }
+        chx += w + 10.0f;
+      }
+      y += 34.0f;
+    }
     if (c->estado[0]) {
       TxtLinha ts = txt_linha_corta(TXT_PAPEL_CAPTION, c->estado, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, cw);
       y += 8.0f;
@@ -1709,24 +1725,27 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
     float ladoFim = y0 + ladoH;
     float corpoFim = colFim > ladoFim ? colFim : ladoFim;
     float by = corpoFim + 26.0f;
-    if (!desenha) return by + MODAL21_BOTAO_H + pad - m.y;
+    float rodapeGap = 0.0f, rodapeH = 0.0f;
+    if (!c->salvos && c->rodape[0]) {
+      rodapeGap = 14.0f;
+      rodapeH = txt_bloco_corta(TXT_PAPEL_CAPTION, c->rodape, GFX_TOK_BYTES(NV_C_GLASS_FG),
+                                x, by + MODAL21_BOTAO_H + rodapeGap, m.w - 2.0f * pad, 24.0f,
+                                desenha ? a * GFX_TOK_A(NV_C_GLASS_FG_66) : 0.0f, 2);
+    }
+    if (!desenha) return by + MODAL21_BOTAO_H + rodapeGap + rodapeH + pad - m.y;
     if (a > 0.3f) {
       ponteiro_camada();
       ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, pontFora, 0, 0);
       ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
     }
     {
-      int temRodape = c->salvos || c->rodape[0];
+      int temSalvos = c->salvos != 0;
       TxtLinha tr = { 0 }, tv = { 0 };
       float rodapeW = 0.0f;
-      if (temRodape) {
-        tr = txt_linha(TXT_PAPEL_CAPTION, c->salvos ? i18n("Salvos") : c->rodape,
-                       GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-        rodapeW = (float)tr.w;
-        if (c->salvos) {
-          tv = txt_linha(TXT_PAPEL_BODY_L, "\xe2\x80\xba", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-          rodapeW += 8.0f + (float)tv.w;
-        }
+      if (temSalvos) {
+        tr = txt_linha(TXT_PAPEL_CAPTION, i18n("Salvos"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+        tv = txt_linha(TXT_PAPEL_BODY_L, "\xe2\x80\xba", GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+        rodapeW = (float)tr.w + 8.0f + (float)tv.w;
       }
       int n = nBotoes();
       float areaW = m.w - 2.0f * pad - (rodapeW > 0.0f ? rodapeW + 24.0f : 0.0f);
@@ -1744,17 +1763,15 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
           ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
         bx += outW[i] + MODAL21_BOTAO_GAP;
       }
-      if (temRodape) {
+      if (temSalvos) {
         float xr = m.x + m.w - pad, yc = by + MODAL21_BOTAO_H * 0.5f;
         float x0 = xr - rodapeW;
         txt_desenhar_alpha(tr, x0, yc - (float)tr.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
-        if (c->salvos) {
-          txt_desenhar_alpha(tv, xr - (float)tv.w, yc - (float)tv.h * 0.5f - 2.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
-          if (a > 0.3f) ponteiro_alvo(x0 - 10.0f, by, xr - x0 + 20.0f, MODAL21_BOTAO_H, NULL, pontSalvos, 0, 0);
-        }
+        txt_desenhar_alpha(tv, xr - (float)tv.w, yc - (float)tv.h * 0.5f - 2.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+        if (a > 0.3f) ponteiro_alvo(x0 - 10.0f, by, xr - x0 + 20.0f, MODAL21_BOTAO_H, NULL, pontSalvos, 0, 0);
       }
     }
-    return by + MODAL21_BOTAO_H + pad - m.y;
+    return by + MODAL21_BOTAO_H + rodapeGap + rodapeH + pad - m.y;
   }
   float ax = m.x + MD_PAD, ay = m.y + MD_PAD;
   int arte = c->arte[0] != 0, rosto = !arte && (c->rosto[0] || c->rostoNome[0]);

@@ -319,7 +319,82 @@ static void testarF06F07P6(void) {
   ctx_evento(&okU);
   assert(ctx_f06_ativo() == 0);
   ctx_abrir_sessao();
-  printf("F06 + F07 P6 core OK\n");
+
+  /* R2-P0-1: ctx_atualizar() mantem F06 aberto e abrirComum() limpa f06Ativo/f06P5 */
+  {
+    ctx_f06_abrir_teste(&ci, "Filme · 1 h 26 min restantes", 0);
+    for (int i = 0; i < 10; i++) {
+      ctx_atualizar(0.02f, (Uint32)(5000 + i * 20));
+      assert(ctx_aberto() == 1);
+      assert(ctx_f06_ativo() == 1);
+      assert(ctx_cobre_ilha() == 1);
+    }
+    ctx_abrir_salvo(&ci);
+    assert(ctx_aberto() == 1);
+    assert(ctx_f06_ativo() == 0);
+    assert(ctx_cobre_ilha() == 0);
+    for (int i = 0; i < 2; i++) {
+      ctx_atualizar(0.02f, (Uint32)(5300 + i * 20));
+      assert(ctx_aberto() == 1);
+      assert(ctx_f06_ativo() == 0);
+      assert(ctx_cobre_ilha() == 0);
+    }
+    ctx_abrir_sessao();
+  }
+
+  /* R2-P1-1: setas bloqueadas e Voltar fecha limpo durante M21_ABRINDO de F06 */
+  {
+    int animAnt = valor[AJ_ANIM];
+    valor[AJ_ANIM] = 0;
+
+    /* Ciclo A: Voltar no quadro 0 (p == 0, fecha imediato para M21_FECHADO) */
+    ctx_f06_abrir_teste(&ci, "Filme · 1 h 26 min restantes", -1);
+    assert(ctx_aberto() == 1 && ctx_f06_ativo() == 1 && ctx_cobre_ilha() == 1);
+    ctx_evento(&down);
+    assert(ctx_f06_foco() == 0);
+    ctx_evento(&esc);
+    assert(ctx_aberto() == 0 && ctx_f06_ativo() == 0 && ctx_cobre_ilha() == 0);
+    ctx_atualizar(0.02f, 5900);
+    assert(ctx_aberto() == 0 && ctx_f06_ativo() == 0 && ctx_cobre_ilha() == 0);
+
+    /* Ciclo B: Voltar no meio do morph M21_ABRINDO (transita M21_FECHANDO -> M21_FECHADO) */
+    ctx_abrir_sessao();
+    ctx_f06_abrir_teste(&ci, "Filme · 1 h 26 min restantes", -1);
+    ctx_atualizar(0.02f, 6000);
+    ctx_atualizar(0.02f, 6020);
+    assert(ctx_aberto() == 1 && ctx_f06_ativo() == 1 && ctx_cobre_ilha() == 1);
+    assert(ctx_f06_foco() == 0);
+
+    SDL_Event right = mkKey(SDL_KEYDOWN, SDLK_RIGHT);
+    ctx_evento(&down);
+    ctx_evento(&right);
+    assert(ctx_f06_foco() == 0);
+
+    SDL_Event escRep = mkKey(SDL_KEYDOWN, SDLK_ESCAPE);
+    escRep.key.repeat = 1;
+    ctx_evento(&escRep);
+    assert(ctx_aberto() == 1 && ctx_f06_ativo() == 1);
+
+    ctx_evento(&esc);
+    assert(ctx_aberto() == 0 && ctx_f06_ativo() == 0);
+    for (int i = 0; i < 30; i++) ctx_atualizar(0.02f, (Uint32)(6040 + i * 20));
+    assert(ctx_aberto() == 0 && ctx_f06_ativo() == 0 && ctx_cobre_ilha() == 0);
+
+    /* Ciclo C: abre M21_ABRINDO ate M21_ABERTO, foco passa a navegar depois */
+    ctx_abrir_sessao();
+    ctx_f06_abrir_teste(&ci, "Filme · 1 h 26 min restantes", -1);
+    for (int i = 0; i < 25; i++) {
+      ctx_atualizar(0.02f, (Uint32)(7000 + i * 20));
+      assert(ctx_aberto() == 1 && ctx_f06_ativo() == 1 && ctx_cobre_ilha() == 1);
+    }
+    ctx_evento(&down);
+    assert(ctx_f06_foco() == 1);
+
+    valor[AJ_ANIM] = animAnt;
+    ctx_abrir_sessao();
+  }
+
+  printf("F06 + F07 P6 + R2 core OK\n");
 }
 
 int main(void) {
