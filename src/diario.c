@@ -1108,9 +1108,29 @@ static void lerDel(int p, Loja *L) {
 #define J_MASCARA (J_EDICAO | J_MOVIDA | J_EXATA | J_ENTREGAR | J_RESTAURA | J_CONFIRMACAO)
 
 static int pendLido[NPERFIS];      // o arquivo do journal ja foi inspecionado
-static int pendN[NPERFIS];         // entradas pendentes conhecidas
+static int pendN[NPERFIS];         // entradas com envio ou gravacao pendente
+static int pendArqN[NPERFIS];      // total de entradas no journal (inclui recibos)
 static int pendRuim[NPERFIS];      // arquivo incerto/corrompido: preservar sem tocar
 static long long pendDepois[NPERFIS];
+
+static int pendEntradaAtiva(const DiarioEntrada *e) {
+  if (!(e->flags & J_EDICAO)) return 1;
+  if (!(e->flags & J_ENTREGAR)) return 1;
+  return e->provPend != 0;
+}
+
+static int pendContarAtivas(const DiarioEntrada *v, int n) {
+  int a = 0;
+  for (int i = 0; i < n; i++)
+    if (pendEntradaAtiva(&v[i])) a++;
+  return a;
+}
+
+static void pendAtualizarContagem(int p, const DiarioEntrada *v, int n) {
+  pendLido[p] = 1;
+  pendArqN[p] = n;
+  pendN[p] = pendContarAtivas(v, n);
+}
 
 static int adicionarSemTrava(int p, Loja *L, const DiarioEntrada *e, int avisar, int lote, int marcarNuvem);
 static int acharEnt(Loja *L, const char *id, int t, int e, long long quando);
@@ -1186,8 +1206,7 @@ static int provLimparBitsSemTrava(int p, int destino, unsigned long long rev, in
   if (pendLido[p] && !pendN[p]) return 1;
   n = pendLerArquivo(p, &v);
   if (n < 0) { pendRuim[p] = 1; pendLido[p] = 1; return 0; }
-  pendLido[p] = 1;
-  pendN[p] = n;
+  pendAtualizarContagem(p, v, n);
   for (i = 0; i < n; i++) {
     if (!(v[i].provPend & (1u << destino))) continue;
     if (tudo || v[i].revEd == rev) {
@@ -1195,7 +1214,10 @@ static int provLimparBitsSemTrava(int p, int destino, unsigned long long rev, in
       mudouAlguma = 1;
     }
   }
-  if (mudouAlguma && !pendGravarArquivo(p, v, n)) ok = 0;
+  if (mudouAlguma) {
+    if (pendGravarArquivo(p, v, n)) pendAtualizarContagem(p, v, n);
+    else ok = 0;
+  }
   free(v);
   return ok;
 }
@@ -1282,10 +1304,10 @@ static int revogPurgarSemTrava(int p, int destino, unsigned long long marca) {
   int n, i, mudou = 0;
   if (!donoValido) return 1;
   if (pendRuim[p]) return 0;           // ilegivel: desconhecido — retenta depois
+  if (pendLido[p] && !pendArqN[p]) return 1;
   n = pendLerArquivo(p, &v);
   if (n < 0) { pendRuim[p] = 1; pendLido[p] = 1; return 0; }
-  pendLido[p] = 1;
-  pendN[p] = n;
+  pendAtualizarContagem(p, v, n);
   for (i = 0; i < n; i++)
     if (((v[i].provPend & (1u << destino)) || (v[i].flags & J_CONFIRMA(destino))) &&
         v[i].revEd && v[i].revEd <= marca) {
@@ -1293,7 +1315,10 @@ static int revogPurgarSemTrava(int p, int destino, unsigned long long marca) {
       v[i].flags &= ~J_CONFIRMA(destino);
       mudou = 1;
     }
-  if (mudou && !pendGravarArquivo(p, v, n)) { free(v); return 0; }
+  if (mudou) {
+    if (pendGravarArquivo(p, v, n)) pendAtualizarContagem(p, v, n);
+    else { free(v); return 0; }
+  }
   free(v);
   return 1;
 }
@@ -1591,8 +1616,7 @@ static int pendAdicionarSemTrava(int p, const DiarioEntrada *e, long long movida
     pendLido[p] = 1;
     return 0;
   }
-  pendLido[p] = 1;
-  pendN[p] = n;
+  pendAtualizarContagem(p, v, n);
   x = *e;
   pendNormalizar(&x);
   if (!x.quando) x.quando = agora();
@@ -1649,8 +1673,7 @@ static int pendAdicionarSemTrava(int p, const DiarioEntrada *e, long long movida
     v[n++] = x;
   }
   if (pendGravarArquivo(p, v, n)) {
-    pendLido[p] = 1;
-    pendN[p] = n;
+    pendAtualizarContagem(p, v, n);
     pendDepois[p] = agora() + DIARIO_PEND_RETRY_S;
     free(v);
     return 1;
@@ -1672,15 +1695,14 @@ static int pendCancelarSemTrava(int p, const char *id, int t, int e, long long q
   DiarioEntrada *v = NULL;
   int n, i, w = 0;
   if (!donoValido || pendRuim[p] || !id || !id[0]) return 0;
-  if (pendLido[p] && !pendN[p]) return 0;
+  if (pendLido[p] && !pendArqN[p]) return 0;
   n = pendLerArquivo(p, &v);
   if (n < 0) {
     pendRuim[p] = 1;
     pendLido[p] = 1;
     return 0;
   }
-  pendLido[p] = 1;
-  pendN[p] = n;
+  pendAtualizarContagem(p, v, n);
   for (i = 0; i < n; i++) {
     int mata = 0;
     long long d;
@@ -1700,7 +1722,7 @@ static int pendCancelarSemTrava(int p, const char *id, int t, int e, long long q
   // journal velho intacto no disco faria a pendencia reaparecer no restart
   // depois de um desfazer que "deu certo". Falha de escrita = nada confirmado.
   if (w != n) {
-    if (pendGravarArquivo(p, v, w)) { pendN[p] = w; free(v); return 1; }
+    if (pendGravarArquivo(p, v, w)) { pendAtualizarContagem(p, v, w); free(v); return 1; }
     free(v);
     return 0;
   }
@@ -1789,8 +1811,7 @@ static void pendTentarSemTrava(int p) {
     pendLido[p] = 1;
     return;
   }
-  pendLido[p] = 1;
-  pendN[p] = n;
+  pendAtualizarContagem(p, v, n);
   if (!n) { free(v); return; }
   for (i = 0; i < n; i++) {
     DiarioEntrada *x = &v[i];
@@ -1802,16 +1823,18 @@ static void pendTentarSemTrava(int p) {
           acharEntExata(L, x->id, x->temporada, x->episodio, x->movidaDe) < 0)
         continue;
     }
-    if (x->flags & J_EDICAO) {
-      if (pendAplicarEdicaoSemTrava(p, L, x) && x->provPend)
-        provDispararSemTrava(p, x);
-    } else {
-      (void)adicionarSemTrava(p, L, x, 1, 0, 1);
+    if (pendEntradaAtiva(x)) {
+      if (x->flags & J_EDICAO) {
+        if (pendAplicarEdicaoSemTrava(p, L, x) && x->provPend)
+          provDispararSemTrava(p, x);
+      } else {
+        (void)adicionarSemTrava(p, L, x, 1, 0, 1);
+      }
     }
     v[w++] = *x;
   }
-  if (w != n && pendGravarArquivo(p, v, w)) pendN[p] = w;
-  pendDepois[p] = agora() + DIARIO_PEND_RETRY_S;
+  if (w != n && pendGravarArquivo(p, v, w)) pendAtualizarContagem(p, v, w);
+  if (pendN[p] > 0) pendDepois[p] = agora() + DIARIO_PEND_RETRY_S;
   free(v);
 }
 
@@ -1823,10 +1846,10 @@ static void pendLimparPersistidasSemTrava(int p) {
   DiarioEntrada *v = NULL;
   int n, i, w = 0, mudouAlguma = 0;
   if (!donoValido || pendRuim[p] || !L->carregado) return;
-  if (pendLido[p] && !pendN[p]) return;
+  if (pendLido[p] && !pendArqN[p]) return;
   n = pendLerArquivo(p, &v);
   if (n < 0) { pendRuim[p] = 1; pendLido[p] = 1; return; }
-  pendLido[p] = 1;
+  pendAtualizarContagem(p, v, n);
   for (i = 0; i < n; i++) {
     DiarioEntrada x = v[i];
     pendNormalizar(&x);
@@ -1851,13 +1874,14 @@ static void pendLimparPersistidasSemTrava(int p) {
       v[w++] = v[i];
     }
   }
-  if ((w != n || mudouAlguma) && pendGravarArquivo(p, v, w)) pendN[p] = w;
+  if ((w != n || mudouAlguma) && pendGravarArquivo(p, v, w)) pendAtualizarContagem(p, v, w);
   free(v);
 }
 
 static void pendEsquecer(void) {
   memset(pendLido, 0, sizeof pendLido);
   memset(pendN, 0, sizeof pendN);
+  memset(pendArqN, 0, sizeof pendArqN);
   memset(pendRuim, 0, sizeof pendRuim);
   memset(pendDepois, 0, sizeof pendDepois);
 }
@@ -2618,8 +2642,7 @@ int diario_provedor_confirmar(int destino, int perfil, unsigned dono,
   memcpy(ed.provVinculo[destino], atual, sizeof atual);
   v[i] = ed;
   if (!pendGravarArquivo(p, v, n)) goto fim;
-  pendLido[p] = 1;
-  pendN[p] = n;
+  pendAtualizarContagem(p, v, n);
   pendDepois[p] = agora() + DIARIO_PEND_RETRY_S;
   // Este acionamento trata so o destino explicitamente escolhido.
   ed.provPend = bit;

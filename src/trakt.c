@@ -2913,7 +2913,7 @@ int trakt_nota_conta(int perfil, const char *vinculo, char *out, size_t tam) {
   HistoricoPedido p = pedidoNota(perfil, vinculo);
   const char *cab[4], *u, *fim;
   char aut[200], chave[140];
-  if (!cabecalhosPedido(p, cab, aut, sizeof aut, chave, sizeof chave)) return 0;
+  if (!notaPedidoAtual(p) || !cabecalhosCongelados(p, cab, aut, sizeof aut, chave, sizeof chave)) return 0;
   char *r = provedorBaixar("https://api.trakt.tv/users/settings?extended=full", 15, cab);
   u = r ? js_valor_raiz_em(r, NULL, "user") : NULL;
   fim = u && *u == '{' ? js_fim(u) : NULL;

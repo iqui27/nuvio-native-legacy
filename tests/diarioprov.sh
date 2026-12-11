@@ -101,4 +101,9 @@ echo 'cenario J (tags + movida com tombstone falhando + reinicio: outra sessao f
 echo 'cenario K (tombstone local vence nota pendente com cancelamento falhando): OK'
 echo 'cenario L (espelho local e limpeza da nota substituem a intencao antiga): OK'
 
+RUN_M="$(mktemp -d "${TMPDIR:-/tmp}/dprov-m.XXXXXX")"
+PROV_DIR="$RUN_M" "$out" M
+rm -rf "$RUN_M"
+echo 'cenario M (recibo concluido nao rele journal periodicamente, mantem idempotencia e limpeza): OK'
+
 echo "tests/diarioprov: OK"

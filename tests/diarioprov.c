@@ -21,10 +21,11 @@
 
 // ---- dados em arquivos de verdade ----
 static char dirDados[512];
-static int falharDel, falharJournal;
+static int falharDel, falharJournal, pendLeituras;
 static void caminho(const char *n, char *dst, size_t tam) { snprintf(dst, tam, "%s/%s", dirDados, n); }
 char *dados_ler(const char *n) {
   char cam[600]; FILE *f; long sz; char *buf;
+  if (n && !strncmp(n, "diario-pend-", 12)) pendLeituras++;
   caminho(n, cam, sizeof cam);
   f = fopen(cam, "rb");
   if (!f) return NULL;
@@ -495,6 +496,55 @@ int main(int argc, char **argv) {
     passo(2);
     assert(diario_entrada(0, 0, &d) && d.nota10 == 0);
     assert(!lerCaptura());
+    return 0;
+  }
+  if (!strcmp(argv[1], "M")) {
+    // P2-1: recibo concluido (J_CONFIRMACAO, provPend==0) nao dispara releitura a cada 10 s,
+    // mantem idempotencia (r==2) e continua removivel por exclusao.
+    extern long long diario_relogio_teste;
+    char vinculo[DIARIO_PROV_VINCULO_TAM], hex[65];
+    DiarioEntrada e;
+    diario_relogio_teste = 1800000000LL;
+    semear();
+    assert(diario_definir_nota_local(0, "tt6601", 0, 0, 1790400000LL, 7));
+    diario_gravar_agora();
+    assert(diario_entrada(0, 0, &e) && e.nota10 == 7);
+    assert(cbVinculo(0, 1, vinculo));
+    unsigned dono = diario_dono_geracao();
+    assert(diario_provedor_confirmar(0, 1, dono, &e, vinculo) == 1);
+    { char *cap = lerCaptura();
+      assert(cap);
+      char *p = strstr(cap, "rev=");
+      assert(p);
+      unsigned long long rev = strtoull(p + 4, NULL, 10);
+      free(cap);
+      hexDaCaptura(hex, sizeof hex);
+      diario_provedor_concluir(0, 1, rev, hex);
+    }
+    pendLeituras = 0;
+    diario_relogio_teste += 60;
+    passo(10);
+    assert(pendLeituras == 0);
+    assert(diario_provedor_confirmar(0, 1, dono, &e, vinculo) == 2);
+
+    // Reinicio em processo: le uma vez na carga inicial, depois nao rele a cada 10 s.
+    diario_esquecer();
+    diario_dono("prov-owner");
+    (void)diario_nuvem_pendentes(0);
+    pendLeituras = 0;
+    diario_relogio_teste += 60;
+    passo(1);
+    assert(pendLeituras == 1);
+    pendLeituras = 0;
+    diario_relogio_teste += 60;
+    passo(10);
+    assert(pendLeituras == 0);
+    dono = diario_dono_geracao();
+    assert(diario_provedor_confirmar(0, 1, dono, &e, vinculo) == 2);
+
+    // Exclusao continua limpando o recibo mesmo com pendN == 0.
+    assert(diario_apagar(0, "tt6601", 0, 0, 1790400000LL));
+    assert(!lerJournal());
     return 0;
   }
   return 9;

@@ -83,6 +83,7 @@ static int gPonteiroOcultarChamadas = 0;
 static int gPonteiroCamadas = 0;
 static int gFalharNovo = 0;
 static int gIlhaAvisos = 0;
+static int gIlhaTipo = -1;
 static char gIlhaTexto[256];
 
 typedef struct {
@@ -247,8 +248,9 @@ void reacao_nota_sincronizar(const char *imdb, int nota) { (void)imdb; (void)not
 
 void ilha_avisar(const char *chave, int tipo, const char *icone,
                  const char *texto, unsigned ms, int tecla) {
-  (void)chave; (void)tipo; (void)icone; (void)ms; (void)tecla;
+  (void)chave; (void)icone; (void)ms; (void)tecla;
   gIlhaAvisos++;
+  gIlhaTipo = tipo;
   snprintf(gIlhaTexto, sizeof gIlhaTexto, "%s", texto ? texto : "");
 }
 
@@ -553,6 +555,7 @@ static void iniciarCenario(const char *dono) {
   gSyncChamadas = 0;
   gFalharNovo = 0;
   gIlhaAvisos = 0;
+  gIlhaTipo = -1;
   gIlhaTexto[0] = 0;
   gNuvemDefinirChamadas = 0;
   gReduzida = 1;
@@ -915,8 +918,8 @@ static void testeFolhaAcoesESyncESinais(void) {
   assert(diarioui_teste_folha() == 2);
 
   na = diarioui_teste_acoes_folha(ids, 8);
-  assert(na == 5); // Episodio: a recuperacao so oferece Trakt.
-  assert(ids[0] == 0 && ids[1] == 1 && ids[2] == 2 && ids[3] == 3);
+  assert(na == 5); // Episodio: a recuperacao so oferece Trakt (antes de Apagar).
+  assert(ids[0] == 0 && ids[1] == 1 && ids[2] == 2 && ids[3] == 4 && ids[4] == 3);
 
   // Linha 0: Mudar data (-1 dia) -> passa de 01 Out para 30 Set, limpa DATA_APROX e muda mes visto
   tecla(SDLK_RETURN);
@@ -952,12 +955,14 @@ static void testeFolhaAcoesESyncESinais(void) {
   assert((it.flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS | DIARIO_F_PARCIAL)) == 0);
   assert(it.dormiuSeg == 0);
   na = diarioui_teste_acoes_folha(ids, 8);
-  assert(na == 3); // DATA (0), APAGAR (3), ENVIAR_TRAKT (4)
-  assert(ids[0] == 0 && ids[1] == 3);
+  assert(na == 3); // DATA (0), ENVIAR_TRAKT (4), APAGAR (3)
+  assert(ids[0] == 0 && ids[1] == 4 && ids[2] == 3);
   // Seguranca: limpar sono reseta cursor para DATA (0), nunca em APAGAR
   assert(!strcmp(diarioui_foco_chave(), "acao:data"));
 
-  tecla(SDLK_DOWN); // APAGAR (lin 1)
+  tecla(SDLK_DOWN); // ENVIAR_TRAKT (lin 1)
+  assert(!strcmp(diarioui_foco_chave(), "acao:enviar-trakt"));
+  tecla(SDLK_DOWN); // APAGAR (lin 2)
   assert(!strcmp(diarioui_foco_chave(), "acao:apagar"));
   tecla(SDLK_RETURN);
   assert(diarioui_teste_folha() == 0);
@@ -1144,7 +1149,10 @@ static void testeRecusaComAviso(void) {
   assert(diarioui_teste_zona(NULL) == 2);
   tecla(SDLK_RETURN);
   assert(diarioui_teste_folha() == 2);
+  tecla(SDLK_DOWN);
+  tecla(SDLK_DOWN);
   tecla(SDLK_DOWN); // de Data para Apagar
+  assert(!strcmp(diarioui_foco_chave(), "acao:apagar"));
   tecla(SDLK_RETURN);
   assert(diarioui_teste_folha() == 2);
   assert(diarioui_teste_n() == 1);
@@ -1172,9 +1180,15 @@ static int cbUiVinculo(int destino, int perfil, char *out) {
 }
 int trakt_nota_vinculo(int perfil, char *out) { return cbUiVinculo(0, perfil, out); }
 int simkl_nota_vinculo(int perfil, char *out) { return cbUiVinculo(1, perfil, out); }
+static int gContaTravar = 0, gContaEntrou = 0, gContaLiberar = 0;
+static const char *gContaTraktNome = "trakt-ficticio";
 int trakt_nota_conta(int perfil, const char *vinculo, char *out, size_t tam) {
   (void)perfil; (void)vinculo;
-  return snprintf(out, tam, "trakt-ficticio") > 0;
+  if (__atomic_load_n(&gContaTravar, __ATOMIC_ACQUIRE)) {
+    __atomic_store_n(&gContaEntrou, 1, __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&gContaLiberar, __ATOMIC_ACQUIRE)) usleep(1000);
+  }
+  return snprintf(out, tam, "%s", gContaTraktNome) > 0;
 }
 int simkl_nota_conta(int perfil, const char *vinculo, char *out, size_t tam) {
   (void)perfil; (void)vinculo;
@@ -1240,34 +1254,95 @@ static void testeEnviarNotaSalva(void) {
   tecla(SDLK_RETURN); // acoes do cartao, Nota
   tecla(SDLK_RIGHT);
   tecla(SDLK_RETURN); // abre Acoes
+
+  // P2-2: Enviar aparece antes de Apagar do Diario.
+  int acoesIni[8];
+  assert(diarioui_teste_acoes_folha(acoesIni, 8) == 4);
+  assert(acoesIni[0] == 0 && acoesIni[1] == 4 && acoesIni[2] == 5 && acoesIni[3] == 3);
+
+  // P2-2: Cancelar durante /users/settings em voo (estado == 1) e reabrir sem virar no-op.
   tecla(SDLK_DOWN);
+  assert(!strcmp(diarioui_foco_chave(), "acao:enviar-trakt"));
+  __atomic_store_n(&gContaEntrou, 0, __ATOMIC_RELEASE);
+  __atomic_store_n(&gContaLiberar, 0, __ATOMIC_RELEASE);
+  __atomic_store_n(&gContaTravar, 1, __ATOMIC_RELEASE);
+  gContaTraktNome = "conta-obsoleta";
+  tecla(SDLK_RETURN);
+  assert(!strcmp(diarioui_foco_chave(), "envio:cancelar"));
+  for (int i = 0; i < 100 && !__atomic_load_n(&gContaEntrou, __ATOMIC_ACQUIRE); i++) usleep(1000);
+  assert(__atomic_load_n(&gContaEntrou, __ATOMIC_ACQUIRE));
+  tecla(SDLK_ESCAPE); // cancela com leitura Trakt ainda em voo
   tecla(SDLK_DOWN);
+  assert(!strcmp(diarioui_foco_chave(), "acao:enviar-simkl"));
+  tecla(SDLK_RETURN); // deve abrir imediatamente mesmo com leitura anterior em voo
+  assert(!strcmp(diarioui_foco_chave(), "envio:cancelar"));
+  esperarContaEnvio();
+  gIlhaAvisos = 0;
+  tecla(SDLK_RETURN); // confirma Simkl -> r == 1 ("Na fila")
+  assert(gSyncSimkl == si + 1 && gSyncTrakt == tr && !gForaDeOrdem);
+  assert(gIlhaAvisos == 1 && gIlhaTipo == 0 && !strcmp(gIlhaTexto, "Simkl · Na fila"));
+
+  // Libera leitura Trakt obsoleta atrasada e garante que nao contamina a reconfirmacao Simkl.
+  __atomic_store_n(&gContaLiberar, 1, __ATOMIC_RELEASE);
+  usleep(10000);
+  __atomic_store_n(&gContaTravar, 0, __ATOMIC_RELEASE);
+  gContaTraktNome = "trakt-ficticio";
+
+  // P2-2: Reconfirmacao Simkl (r == 2) exibe feedback claro sem reenviar.
+  tecla(SDLK_RETURN);
+  esperarContaEnvio();
+  gIlhaAvisos = 0;
+  tecla(SDLK_RETURN);
+  assert(gSyncSimkl == si + 1);
+  assert(gIlhaAvisos == 1 && gIlhaTipo == 1 && !strcmp(gIlhaTexto, "Simkl · Confirmado"));
+
+  // Fluxo Trakt: cancelar primeiro, depois confirmar (r == 1) e reconfirmar (r == 2).
+  tecla(SDLK_UP);
   assert(!strcmp(diarioui_foco_chave(), "acao:enviar-trakt"));
   tecla(SDLK_RETURN);
   assert(!strcmp(diarioui_foco_chave(), "envio:cancelar"));
   esperarContaEnvio();
   tecla(SDLK_LEFT);
   tecla(SDLK_RETURN); // Cancelar
-  assert(gSyncTrakt == tr && gSyncSimkl == si);
+  assert(gSyncTrakt == tr && gSyncSimkl == si + 1);
 
   tecla(SDLK_RETURN);
   esperarContaEnvio();
   teclaRep(SDLK_RETURN);
-  assert(gSyncTrakt == tr && gSyncSimkl == si);
+  assert(gSyncTrakt == tr && gSyncSimkl == si + 1);
+  gIlhaAvisos = 0;
   tecla(SDLK_RETURN);
-  assert(gSyncTrakt == tr + 1 && gSyncSimkl == si && !gForaDeOrdem);
+  assert(gSyncTrakt == tr + 1 && gSyncSimkl == si + 1 && !gForaDeOrdem);
+  assert(gIlhaAvisos == 1 && gIlhaTipo == 0 && !strcmp(gIlhaTexto, "Trakt · Na fila"));
   DiarioEntrada e;
   assert(diario_entrada(1, 0, &e) && e.nota10 == 7);
 
+  tecla(SDLK_RETURN);
+  esperarContaEnvio();
+  gIlhaAvisos = 0;
+  tecla(SDLK_RETURN);
+  assert(gSyncTrakt == tr + 1);
+  assert(gIlhaAvisos == 1 && gIlhaTipo == 1 && !strcmp(gIlhaTexto, "Trakt · Confirmado"));
+
+  // Falha r == 0 mostra aviso de erro e prova sumida bloqueia confirmacao.
   tecla(SDLK_DOWN);
   assert(!strcmp(diarioui_foco_chave(), "acao:enviar-simkl"));
   tecla(SDLK_RETURN);
   esperarContaEnvio();
   gSemProva = 2;
   tecla(SDLK_RETURN); // a prova sumiu depois de a conta ser exibida
-  assert(gSyncSimkl == si);
+  assert(gSyncSimkl == si + 1);
   gSemProva = 0;
-  tecla(SDLK_ESCAPE);
+  tecla(SDLK_ESCAPE); // volta da folha de confirmacao sem enviar
+  tecla(SDLK_RETURN); // reabre confirmacao Simkl
+  esperarContaEnvio();
+  assert(diario_apagar(1, "tt6601", 0, 0, e.quando));
+  gIlhaAvisos = 0;
+  tecla(SDLK_RETURN); // entrada apagada antes de confirmar -> r == 0
+  assert(gSyncSimkl == si + 1);
+  assert(gIlhaAvisos == 1 && gIlhaTipo == 2 &&
+         !strcmp(gIlhaTexto, "Não foi possível confirmar agora."));
+
   diario_dono("outro-dono");
   int acoes[8];
   assert(diarioui_teste_acoes_folha(acoes, 8) == 2); // A folha antiga nao oferece envio.
@@ -1398,7 +1473,9 @@ int main(void) {
   diarioui_teste_abrir_acoes();
   tecla(SDLK_DOWN);
   tecla(SDLK_DOWN);
+  tecla(SDLK_DOWN);
   tecla(SDLK_DOWN); // ultima linha: Apagar
+  assert(!strcmp(diarioui_foco_chave(), "acao:apagar"));
   teclaRep(SDLK_RETURN);
   assert(diarioui_teste_n() == 1);
   tecla(SDLK_ESCAPE);

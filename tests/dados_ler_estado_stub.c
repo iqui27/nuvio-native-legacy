@@ -1,10 +1,15 @@
 // Adapt the offline fixtures' existing in-memory or disk doubles to the
 // profile readers. Tests of locking and recovery link the real dados.c.
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "../src/dados.h"
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 __attribute__((weak)) char *dados_ler(const char *nome) {
   (void)nome;
@@ -36,12 +41,13 @@ char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado) {
     return NULL;
   }
   char *txt = NULL;
-  if (fseek(f, 0, SEEK_END) == 0) {
+  struct stat st;
+  if (fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode) && fseek(f, 0, SEEK_END) == 0) {
     long n = ftell(f);
-    if (n >= 0 && fseek(f, 0, SEEK_SET) == 0) {
+    if (n >= 0 && (uintmax_t)n < SIZE_MAX && fseek(f, 0, SEEK_SET) == 0) {
       txt = malloc((size_t)n + 1);
       if (txt) {
-        if (fread(txt, 1, (size_t)n, f) == (size_t)n) {
+        if (fread(txt, 1, (size_t)n, f) == (size_t)n && !ferror(f)) {
           txt[n] = 0;
           if (tam) *tam = (size_t)n;
         }

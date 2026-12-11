@@ -87,7 +87,8 @@ char *rede_postar_st(const char *u, int s, const char *const *c, const char *b, 
   if (getenv("PROVBOOT_RECUPERACAO") && strstr(u, "/sync/ratings")) {
     assert(strstr(b, "\"rating\":7") && strstr(b, "tt6601") && !strstr(b, "tt6602"));
     assert(strstr(c[0], strstr(u, "api.trakt.tv") ? "tok-ficticio" : "tok-simkl-ficticio"));
-    assert(dados_gravar(remotoNota(u), "7"));
+    if (!getenv("PROVBOOT_SIMKL_RESPOSTA"))
+      assert(dados_gravar(remotoNota(u), "7"));
   }
   snprintf(cam, sizeof cam, "%s/captura.txt", dirDados);
   f = fopen(cam, "a");
@@ -100,6 +101,13 @@ char *rede_postar_st(const char *u, int s, const char *const *c, const char *b, 
   *st = getenv("PROVBOOT_PERDER_RESPOSTA") ? 0 : 200;
   return strdup("{}");
 }
+int prov_rede_status_teste(const char *u, int padrao) {
+  const char *st = getenv("PROVBOOT_SIMKL_STATUS");
+  if (st && u && strstr(u, "api.simkl.com") && strstr(u, "/sync/ratings"))
+    return atoi(st);
+  return padrao;
+}
+
 char *rede_baixar_com(const char *u, int s, const char *const *c) {
   (void)s; (void)c;
   if (!getenv("PROVBOOT_RECUPERACAO")) return NULL;
@@ -114,6 +122,10 @@ char *rede_baixar_com(const char *u, int s, const char *const *c) {
   atomic_fetch_add(&leiturasNota, 1);
   if (getenv("PROVBOOT_PAUSAR_LEITURA"))
     while (!atomic_load(&leituraLiberada)) usleep(1000);
+  if (!trakt) {
+    const char *simklResp = getenv("PROVBOOT_SIMKL_RESPOSTA");
+    if (simklResp) return !strcmp(simklResp, "__NULL__") ? NULL : strdup(simklResp);
+  }
   if (getenv("PROVBOOT_LEITURA_INVALIDA")) return strdup("{\"error\":\"fixture\"}");
   if (getenv("PROVBOOT_EPISODIO")) {
     assert(trakt && strstr(u, "/sync/ratings/episodes"));
@@ -135,7 +147,7 @@ uint32_t SDL_GetTicks(void) { return 0; }
 int ajustes_tmdb_cw(void) { return 0; }
 int ajustes_tmdb_idioma(void) { return 0; }
 int cat_historico_definir_se_geracao(const char *imdb, const char *tipo, int visto, unsigned long long geracao) { (void)imdb; (void)tipo; (void)visto; (void)geracao; return 0; }
-unsigned long long cat_historico_geracao(void) { return 0; }
+unsigned long long cat_historico_geracao(void) { return 1; }
 const char *cat_tipo_por_imdb(const char *id) { (void)id; return "movie"; }
 int cwo_conta_a_seguir(void) { return 0; }
 void cwo_conta_trocar(void) {}
@@ -275,6 +287,11 @@ int main(int argc, char **argv) {
                            .episodio = 8, .origem = DIARIO_ORIG_PLAYER, .quando = 1790400000LL };
       assert(diario_adicionar(1, &ep) == 1);
       assert(diario_definir_nota(1, ep.id, ep.temporada, ep.episodio, ep.quando, 7));
+    } else if (getenv("PROVBOOT_SERIE_TITULO")) {
+      DiarioEntrada sr = { .id = "tt6601", .tipo = DIARIO_SERIE, .temporada = 0,
+                           .episodio = 0, .origem = DIARIO_ORIG_MANUAL, .quando = 1790400000LL };
+      assert(diario_adicionar(1, &sr) == 1);
+      assert(diario_definir_nota(1, sr.id, 0, 0, sr.quando, 7));
     } else {
       semearOcorrencia();
       assert(diario_definir_nota(1, "tt6601", 0, 0, 1790400000LL, 7));
@@ -308,7 +325,9 @@ int main(int argc, char **argv) {
     assert(!diario_provedor_confirmar(0, 2, dono, &e, vinculo[0]));
     assert(!diario_provedor_confirmar(0, 1, dono - 1, &e, vinculo[0]));
     if (e.episodio) assert(!diario_provedor_confirmar(1, 1, dono, &e, vinculo[1]));
-    for (int dest = 0; dest < (sair || e.episodio ? 1 : 2); dest++) {
+    int dIni = getenv("PROVBOOT_SO_SIMKL") ? 1 : 0;
+    int dFim = (sair || e.episodio) ? 1 : 2;
+    for (int dest = dIni; dest < dFim; dest++) {
       assert(diario_provedor_confirmar(dest, 1, dono, &e, vinculo[dest]));
       assert(diario_provedor_confirmar(dest, 1, dono, &e, vinculo[dest]) == 2);
     }
@@ -322,7 +341,8 @@ int main(int argc, char **argv) {
       atomic_store(&leituraLiberada, 1);
     }
     for (int i = 0; i < 25; i++) { diario_passo(); usleep(10000); }
-    if (sair || getenv("PROVBOOT_LEITURA_INVALIDA")) assert(!atomic_load(&postsNota));
+    if (sair || getenv("PROVBOOT_LEITURA_INVALIDA") || getenv("PROVBOOT_ESPERAR_SEM_POST"))
+      assert(!atomic_load(&postsNota));
     if (getenv("PROVBOOT_RECIBO")) assert(!atomic_load(&leiturasNota));
     if (getenv("PROVBOOT_PERDER_RESPOSTA")) {
       assert(atomic_load(&postsNota) == 1 && atomic_load(&leiturasNota) == 2);

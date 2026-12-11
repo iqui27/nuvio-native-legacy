@@ -284,4 +284,64 @@ for bloqueio in PROVBOOT_LEITURA_INVALIDA=1 'PROVBOOT_PAUSAR_LEITURA=1' \
   echo "confirmacao individual ($bloqueio impede POST): OK"
 done
 
+# P1-1: Simkl respostas HTTP 200 validas ({}, null, categoria omitida, anime) vs desconhecidas (-1)
+simkl_envia() {
+  local extra="$1" resp="$2" rotulo="$3"
+  seed_recuperacao $extra
+  confirmar PROVBOOT_RECONECTAR=1 PROVBOOT_SO_SIMKL=1 $extra PROVBOOT_SIMKL_RESPOSTA="$resp"
+  test "$(grep -c 'api.simkl.com/sync/ratings' "$CAP")" = 1
+  sem_post 'api.trakt.tv/sync/ratings'
+  rm -rf "$RUN"
+  echo "P1-1 simkl envia ($rotulo): OK"
+}
+
+simkl_ja_tem() {
+  local extra="$1" resp="$2" rotulo="$3"
+  seed_recuperacao $extra
+  confirmar PROVBOOT_RECONECTAR=1 PROVBOOT_SO_SIMKL=1 PROVBOOT_ESPERAR_SEM_POST=1 $extra PROVBOOT_SIMKL_RESPOSTA="$resp"
+  sem_post 'sync/ratings'
+  confirmar PROVBOOT_SO_SIMKL=1 PROVBOOT_RECIBO=1 $extra
+  sem_post 'sync/ratings'
+  rm -rf "$RUN"
+  echo "P1-1 simkl ja tem ($rotulo): OK"
+}
+
+simkl_bloqueia() {
+  local st="$1" resp="$2" rotulo="$3"
+  seed_recuperacao
+  confirmar PROVBOOT_RECONECTAR=1 PROVBOOT_SO_SIMKL=1 PROVBOOT_ESPERAR_SEM_POST=1 \
+    PROVBOOT_SIMKL_STATUS="$st" PROVBOOT_SIMKL_RESPOSTA="$resp"
+  sem_post 'sync/ratings'
+  rm -rf "$RUN"
+  echo "P1-1 simkl falha segura ($rotulo): OK"
+}
+
+simkl_envia "" "{}" "objeto vazio"
+simkl_envia "" "null" "null literal"
+simkl_envia "" "  null  " "null com espacos"
+simkl_envia "" "{\"movies\":null,\"shows\":null,\"anime\":null}" "categorias null"
+simkl_envia "" "{\"shows\":[]}" "categoria movies omitida"
+simkl_envia "PROVBOOT_SERIE_TITULO=1" "{\"movies\":[]}" "categoria shows omitida"
+simkl_envia "PROVBOOT_SERIE_TITULO=1" "{\"anime\":[{\"user_rating\":5,\"anime\":{\"ids\":{\"imdb\":\"tt6601\"}}}]}" "anime com nota diferente"
+
+simkl_ja_tem "PROVBOOT_SERIE_TITULO=1" "{\"anime\":[{\"user_rating\":7,\"anime\":{\"ids\":{\"imdb\":\"tt6601\"}}}]}" "anime serie ja avaliada"
+simkl_ja_tem "" "{\"anime\":[{\"user_rating\":7,\"anime\":{\"ids\":{\"imdb\":\"tt6601\"}}}]}" "anime filme ja avaliado"
+simkl_ja_tem "PROVBOOT_SERIE_TITULO=1" "{\"shows\":[{\"user_rating\":7,\"show\":{\"ids\":{\"imdb\":\"tt6601\"}}}]}" "shows serie ja avaliada"
+
+simkl_bloqueia 500 "{\"error\":\"server\"}" "HTTP 500"
+simkl_bloqueia 401 "{\"error\":\"auth\"}" "HTTP 401"
+simkl_bloqueia 204 "" "HTTP 204"
+simkl_bloqueia 0 "__NULL__" "HTTP 0 rede"
+simkl_bloqueia 200 "{\"error\":\"fixture\",\"movies\":[]}" "HTTP 200 error"
+simkl_bloqueia 200 "{\"message\":\"busy\"}" "HTTP 200 objeto desconhecido"
+simkl_bloqueia 200 "{\"movies\":[{\"user_rating\":7" "HTTP 200 truncado"
+simkl_bloqueia 200 "{broken}" "HTTP 200 malformado"
+simkl_bloqueia 200 "{\"movies\":[,]}" "HTTP 200 array malformado"
+simkl_bloqueia 200 "{\"movies\":[123]}" "HTTP 200 item invalido"
+simkl_bloqueia 200 "[]" "HTTP 200 array na raiz"
+simkl_bloqueia 200 "123" "HTTP 200 numero na raiz"
+simkl_bloqueia 200 "{\"movies\":123}" "HTTP 200 categoria nao-array"
+simkl_bloqueia 200 "{\"anime\":{}}" "HTTP 200 anime objeto"
+simkl_bloqueia 200 "nullx" "HTTP 200 nullx"
+
 echo "tests/provboot: OK"
