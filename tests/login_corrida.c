@@ -77,6 +77,12 @@ void teclado_atualizar(float dt, Uint32 agora) { (void)dt; (void)agora; }
 int teclado_resultado(void) { return TECLADO_NADA; }
 const char *teclado_texto(void) { return ""; }
 void teclado_esquecer(void) {}
+int layout_modo_mobile(void) { return 0; }
+int ajustes_animacoes_reduzidas(void) { return 0; }
+void boot_atualizar(float dt, int red) { (void)dt; (void)red; }
+int boot_ativo(void) { return 0; }
+int boot_painel_liberado(void) { return 1; }
+void boot_pular(void) {}
 
 static void ctlEscrever(const char *nome, const char *txt) {
   char c[600]; FILE *f;
