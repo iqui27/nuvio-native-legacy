@@ -4858,15 +4858,32 @@ static int faixaIdiomaInformado(const char *raw, size_t n) {
 // ling_do_nome procura radicais ("Malayalam" casa com "Malay"), portanto
 // aqui so traduzimos nomes inteiros conhecidos; o resto fica como veio.
 static const char *faixaIdiomaDoNome(const char *raw) {
+  static const char tab[65] =
+    "AAAAAA\0CEEEEIIIIDNOOOOO\0OUUUUY\0\0"
+    "aaaaaa\0ceeeeiiiidnooooo\0ouuuuy\0y";
+  char norm[128];
+  size_t len = raw ? strlen(raw) : 0, o = 0;
+  if (!raw || len >= sizeof norm) return NULL;
+  for (size_t i = 0; i < len && o + 1 < sizeof norm; i++) {
+    unsigned char c0 = (unsigned char)raw[i];
+    if (c0 == 0xC3 && i + 1 < len) {
+      unsigned char c1 = (unsigned char)raw[i + 1];
+      char f = (c1 >= 0x80 && c1 <= 0xBF) ? tab[c1 - 0x80] : 0;
+      if (f) { norm[o++] = f; i++; continue; }
+    }
+    norm[o++] = raw[i];
+  }
+  norm[o] = 0;
   static const struct { const char *nome, *codigo; } nomes[] = {
     { "English", "en" }, { "French", "fr" }, { "German", "de" },
     { "Italian", "it" }, { "Spanish", "es" }, { "Portuguese", "pt" },
     { "Português", "pt" }, { "Portugues", "pt" },
     { "Brazilian Portuguese", "pob" }, { "Portuguese (Brazil)", "pob" },
     { "Portuguese (Brasil)", "pob" }, { "Portuguese (BR)", "pob" },
-    { "Português (Brasil)", "pob" }, { "Português (BR)", "pob" },
+    { "Português (Brasil)", "pob" }, { "Portugues (Brasil)", "pob" },
+    { "Português (BR)", "pob" }, { "Portugues (BR)", "pob" },
     { "Portuguese (Portugal)", "pt-PT" }, { "Portuguese (PT)", "pt-PT" },
-    { "Português (Portugal)", "pt-PT" },
+    { "Português (Portugal)", "pt-PT" }, { "Portugues (Portugal)", "pt-PT" },
     { "ptbr", "pob" },
     { "Arabic", "ar" }, { "Bulgarian", "bg" }, { "Catalan", "ca" },
     { "Chinese", "zh" }, { "Croatian", "hr" }, { "Czech", "cs" },
@@ -4880,13 +4897,26 @@ static const char *faixaIdiomaDoNome(const char *raw) {
     { "Slovak", "sk" }, { "Slovenian", "sl" }, { "Swedish", "sv" },
     { "Thai", "th" }, { "Turkish", "tr" }, { "Ukrainian", "uk" },
     { "Vietnamese", "vi" }, { "Filipino", "tl" }, { "Tagalog", "tl" },
-    { "Castilian", "es" }, { "Español", "es" }, { "Ingles", "en" },
-    { "Frances", "fr" }, { "Alemao", "de" }
+    { "Castilian", "es" }, { "Castellano", "es" },
+    { "Castilian Spanish", "es" }, { "European Spanish", "es" },
+    { "Spanish (Spain)", "es" }, { "Spanish (Castilian)", "es" }, { "Spanish (ES)", "es" },
+    { "Espanol", "es" },
+    { "Espanol (Espana)", "es" }, { "Espanol (Castellano)", "es" },
+    { "Espanhol (Espanha)", "es" },
+    { "Latino", "es-419" }, { "LATAM", "es-419" }, { "Mexican Spanish", "es-419" },
+    { "Spanish (Latino)", "es-419" }, { "Spanish (Latin America)", "es-419" },
+    { "Latin American Spanish", "es-419" }, { "Spanish (MX)", "es-419" },
+    { "Spanish (Mexico)", "es-419" }, { "Spanish (Latam)", "es-419" },
+    { "Spanish (LA)", "es-419" }, { "Spanish (419)", "es-419" },
+    { "Espanol (Latino)", "es-419" }, { "Espanol (Latinoamerica)", "es-419" },
+    { "Espanol (Latam)", "es-419" }, { "Espanol (Mexico)", "es-419" },
+    { "Espanhol (Latino)", "es-419" }, { "Espanhol (Latinoamerica)", "es-419" },
+    { "Ingles", "en" }, { "Frances", "fr" }, { "Alemao", "de" }
   };
   // Alias de entrada do addon; comparar sem traduzir os dados recebidos.
-  if (!strcasecmp(raw, "Português (PT)")) return "pt-PT";
+  if (!strcasecmp(raw, "Português (PT)") || !strcasecmp(norm, "Portugues (PT)")) return "pt-PT";
   for (size_t i = 0; i < sizeof nomes / sizeof *nomes; i++) {
-    if (!strcasecmp(raw, nomes[i].nome) || !strcasecmp(raw, ling_nome(nomes[i].codigo)))
+    if (!strcasecmp(norm, nomes[i].nome) || !strcasecmp(raw, ling_nome(nomes[i].codigo)))
       return nomes[i].codigo;
   }
   return NULL;
@@ -5195,21 +5225,25 @@ static const char *idiomaDa(const Stream *s) {
 // excludes subtitle-only and URL text, and the codes it read in that text.
 static int evidenciaAudio(const Stream *s, const char *pref) {
   if (s->audioIdiomas[0]) return audioDeclaradoEm(s, pref);
-  // Add-on release labels are the fallback evidence: match the parsed label
-  // hints when they exist instead of the coarser release classifier.
-  if (s->audioRotulos[0]) return audioListaEm(s->audioRotulos, sizeof s->audioRotulos, pref);
-  if (!s->filtroLido) return -1;
-  uint64_t v = s->filtro.valores[FONTEFILTRO_LINGUAS] & ~fontefiltro_desconhecido(FONTEFILTRO_LINGUAS);
-  uint64_t m = fontefiltro_valores(FONTEFILTRO_LINGUAS, pref);
-  if (m && (v & m)) return 1;
-  // Languages outside the fixed filter options (Turkish).
-  for (const char *p = s->audioTexto; !m && *p;) {
-    char cod[16]; size_t k = strcspn(p, ",");
-    snprintf(cod, sizeof cod, "%.*s", (int)k, p);
-    if (ling_casa(cod, pref)) return 1;
-    p += k + (p[k] == ',');
+  // Add-on release labels and the guarded classifier can each surface
+  // valid languages on mixed tags (e.g. a non-matching flag + Spanish).
+  if (s->audioRotulos[0] && audioListaEm(s->audioRotulos, sizeof s->audioRotulos, pref)) return 1;
+  uint64_t v = 0;
+  if (s->filtroLido) {
+    v = s->filtro.valores[FONTEFILTRO_LINGUAS] & ~fontefiltro_desconhecido(FONTEFILTRO_LINGUAS);
+    uint64_t m = fontefiltro_valores(FONTEFILTRO_LINGUAS, pref);
+    if (ling_casa("es", pref))
+      m |= fontefiltro_bit(FONTEFILTRO_LINGUAS, 3) | fontefiltro_bit(FONTEFILTRO_LINGUAS, 9);
+    if (m && (v & m)) return 1;
+    // Languages outside the fixed filter options (Turkish).
+    for (const char *p = s->audioTexto; !m && *p;) {
+      char cod[16]; size_t k = strcspn(p, ",");
+      snprintf(cod, sizeof cod, "%.*s", (int)k, p);
+      if (ling_casa(cod, pref)) return 1;
+      p += k + (p[k] == ',');
+    }
   }
-  return v || s->audioTexto[0] ? 0 : -1;
+  return s->audioRotulos[0] || v || s->audioTexto[0] ? 0 : -1;
 }
 static int temAudioPreferidoSemCache(const Stream *s, const char *pref) {
   return !pref[0] || evidenciaAudio(s, pref) == 1;
