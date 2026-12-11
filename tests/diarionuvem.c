@@ -18,6 +18,7 @@ static int nMemArqs;
 static IlhaModal ultModal;
 static char ultChave[64];
 static int nAvisosEx;
+static int corromperDiarioPrincipal;
 
 static void memArqsZerar(void) {
   for (int i = 0; i < nMemArqs; i++) { free(memArqs[i].txt); memArqs[i].txt = NULL; memArqs[i].nome[0] = 0; }
@@ -34,7 +35,10 @@ int perfis_n(void) { return 2; }
 const ContaPerfil *perfis_item(int i) { return i >= 0 && i < 2 ? &profiles[i] : NULL; }
 const ContaPerfil *perfis_item_ativo(void) { return &profiles[active - 1]; }
 char *dados_ler(const char *n) {
-  const char *s = memArqVer(n);
+  const char *s;
+  if (corromperDiarioPrincipal && !strncmp(n, "diario-u", 8) && !strstr(n, "-novo"))
+    return strdup("# nuvio diario v1 dono=00\nlinha-quebrada");
+  s = memArqVer(n);
   return s ? strdup(s) : NULL;
 }
 int dados_gravar(const char *n, const char *c) {
@@ -663,6 +667,92 @@ int main(void) {
     }
   }
   memArqsZerar();
+
+  // Restore recusado por destino cheio/incerto nao pode avancar nem terminar:
+  // a mesma pagina fica pendente para uma nova tentativa.
+  {
+    static DiarioEntrada cheios[DIARIO_MAX];
+    Job j = {0};
+    int i;
+    diario_dono("restore-full-owner");
+    active = 1; logged = 1;
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+    carregarCursor(1);
+    pullPend[1] = 2;
+    syncDesde[1] = 599;
+    erroSync[1] = 0;
+    for (i = 0; i < DIARIO_MAX; i++) {
+      memset(&cheios[i], 0, sizeof cheios[i]);
+      snprintf(cheios[i].id, sizeof cheios[i].id, "tt66%05d", i);
+      cheios[i].tipo = DIARIO_FILME;
+      cheios[i].origem = DIARIO_ORIG_PLAYER;
+      cheios[i].quando = 1790000000LL + i;
+      cheios[i].hora = -1;
+    }
+    assert(diario_adicionar_lote(1, cheios, DIARIO_MAX) == DIARIO_MAX);
+    j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_RESTAURAR; j.status = 200;
+    j.resp = "{\"itens\":[{\"chave\":\"ttcheio\",\"quando\":1790004000,\"atualizado\":700}],\"apagados\":[],\"mais\":0,\"ate\":700,\"rev\":16}";
+    tratar(&j);
+    // Recusa por destino cheio: a continuacao prioritaria NAO sobrevive —
+    // retida, ela passaria na frente dos uploads a cada passo e, com o
+    // destino cheio de forma persistente, edicoes/remocoes locais nunca
+    // sairiam (fome). O cursor nao avancou: o pull periodico retenta a
+    // mesma pagina depois que os uploads fluirem.
+    assert(pullPend[1] == 0 && syncDesde[1] == 599 && erroSync[1] == 1);
+    assert(!diario_por_titulo(1, "ttcheio", NULL, 0));
+
+    // Prova positiva da fome resolvida: com a restauracao retida em backoff,
+    // uma edicao local pendente e EFETIVAMENTE despachada como upload quando
+    // o backoff expira — nao e so a flag, o corpo do lote sai com a entrada.
+    {
+      DiarioEntrada ed = {0};
+      snprintf(ed.id, sizeof ed.id, "tt6600001");
+      ed.tipo = DIARIO_FILME;
+      ed.origem = DIARIO_ORIG_PLAYER;
+      ed.quando = 1790000001LL;
+      ed.hora = -1;
+      // edita uma entrada ja existente: vira pendencia de upload
+      assert(diario_avaliar(1, "tt6600000", 'f', 7) == 1);
+      assert(diario_nuvem_pendentes(1) > 0);
+      esperarAte = 0;                       // backoff expirado
+      ultimoPasso = 0;
+      atomic_store(&ocupado, 0);
+      diarionuvem_passo();
+      for (int i = 0; i < 1000 && !atomic_load(&pronto); i++) usleep(1000);
+      Job *pUp = atomic_exchange(&pronto, NULL);
+      assert(pUp && "upload tinha de ser despachado com a restauracao retida");
+      assert(pUp->tipo == J_LOTE);
+      assert(pUp->corpo && strstr(pUp->corpo, "tt6600000"));
+      printf("[prova-f2] upload efetivo durante restauracao retida: tipo=%d corpo-tem-entrada=sim\n", pUp->tipo);
+      pUp->status = 200; pUp->resp = strdup("{\"ok\":1,\"gravadas\":1,\"apagadas\":0,\"rev\":17}");
+      tratar(pUp);
+      jobLivre(pUp);
+      atomic_store(&ocupado, 0);
+    }
+    (void)0;
+  }
+
+  // Tombstone remoto tambem segura o cursor quando a particao local esta
+  // incerta: ausencia na memoria nao prova remocao nem autoriza avanco.
+  {
+    Job j = {0};
+    diario_dono("restore-delete-blocked-owner");
+    corromperDiarioPrincipal = 1;
+    active = 1; logged = 1;
+    diario_nuvem_definir(1, DIARIO_NUVEM_SIM);
+    diario_nuvem_consent_confirmar(1, DIARIO_NUVEM_SIM);
+    carregarCursor(1);
+    pullPend[1] = 2;
+    syncDesde[1] = 699;
+    erroSync[1] = 0;
+    j.dono = diario_dono_geracao(); j.perfil = 1; j.tipo = J_RESTAURAR; j.status = 200;
+    j.resp = "{\"itens\":[],\"apagados\":[{\"chave\":\"ttdelbloq\",\"quando\":1790004100,\"atualizado\":700}],\"mais\":0,\"ate\":700,\"rev\":17}";
+    tratar(&j);
+    assert(pullPend[1] == 0 && syncDesde[1] == 699 && erroSync[1] == 1);   // idem: fome de uploads evitada
+    assert(diario_apagar_nuvem(1, "ttdelbloq", 0, 0, 1790004100, diario_dono_geracao()) == -1);
+    corromperDiarioPrincipal = 0;
+  }
   printf("diarionuvem: ok\n");
   return 0;
 }

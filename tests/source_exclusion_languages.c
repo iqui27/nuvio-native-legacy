@@ -64,6 +64,27 @@ int main(int argc, char **argv) {
     assert(streams[0].filtro.valores[FONTEFILTRO_LINGUAS] == fontefiltro_bit(FONTEFILTRO_LINGUAS, 3));
     assert(streams[0].filtro.valores[FONTEFILTRO_RESOLUCAO] & fontefiltro_bit(FONTEFILTRO_RESOLUCAO, 2));
     free(streams); streams = NULL;
+    // Espanhol (bit 3) and Latino (bit 9) stay separate for exclusion rules,
+    // and middle-dot / Spanish subtitle labels keep audio and subs isolated.
+    static const struct { const char *campos; uint64_t tem, nao; } sep[] = {
+      {"\"title\":\"Movie.2024.1080p.WEB-DL.Espa\\u00f1ol.x264.mkv\"", 1ull << 3, 1ull << 9},
+      {"\"title\":\"Movie.2024.1080p.WEB-DL.Castellano.x264.mkv\"", 1ull << 3, 1ull << 9},
+      {"\"title\":\"Movie.2024.1080p.WEB-DL.Latino.x264.mkv\"", 1ull << 9, 1ull << 3},
+      {"\"title\":\"Movie.2024.1080p.WEB-DL.es-LA.x264.mkv\"", 1ull << 9, 1ull << 3},
+      {"\"title\":\"Movie.2024.1080p.WEB-DL.es-MX.x264.mkv\"", 1ull << 9, 1ull << 3},
+      {"\"title\":\"Movie.2024.1080p.WEB-DL.LAT.x264.mkv\"", 1ull << 9, 1ull << 3},
+      {"\"description\":\"Audio: Spanish \\u00b7 Subs: English\"", 1ull << 3, 1ull << 0},
+      {"\"description\":\"Subt\\u00edtulos: Espa\\u00f1ol\"", 0, (1ull << 3) | (1ull << 9)},
+    };
+    for (unsigned i = 0; i < sizeof sep / sizeof *sep; i++) {
+      char json[512];
+      snprintf(json, sizeof json, "{\"streams\":[{\"url\":\"https://example.invalid/a\",%s}]}", sep[i].campos);
+      assert(stream_extrair(json, "fixture", &streams) == 1);
+      uint64_t v = streams[0].filtro.valores[FONTEFILTRO_LINGUAS];
+      assert((v & sep[i].tem) == sep[i].tem);
+      assert(!(v & sep[i].nao));
+      free(streams); streams = NULL;
+    }
   } else {
     assert(!strcmp(argv[1], "mixed"));
     assert(stream_extrair("{\"streams\":[{\"url\":\"https://example.invalid/a\",\"languages\":[\"English\",\"Russian\"]},{\"url\":\"https://example.invalid/b\",\"audioTracks\":[{\"language\":\"English\"},{\"language\":\"Russian\"}]}]}", "fixture", &streams) == 2);
