@@ -2798,7 +2798,7 @@ static void *fioNota(void *u) {
   const char *nf = r ? strstr(r, "\"not_found\"") : NULL;
   if (nf && strstr(nf, "\"ids\"")) ok = 0;
   free(r);
-  if (a->conferirRemota && !ok) goto tentar;
+  if (!ok) goto tentar;
 concluir:
   if (a->rev) diario_provedor_concluir(1, a->perfil, a->rev, a->hexDono);
   memset(a, 0, sizeof *a); free(a);

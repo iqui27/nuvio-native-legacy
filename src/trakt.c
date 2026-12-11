@@ -3021,7 +3021,7 @@ static void *enviarNota(void *u) {
   int ok = status >= 200 && status < 300;
   if (resp && strstr(resp, "\"not_found\"") && strstr(strstr(resp, "\"not_found\""), "\"ids\"")) ok = 0;
   free(resp);
-  if (a->conferirRemota && !ok) goto tentar;
+  if (!ok) goto tentar;
 concluir:
   if (a->rev) diario_provedor_concluir(0, a->perfil, a->rev, a->hexDono);
   free(a);

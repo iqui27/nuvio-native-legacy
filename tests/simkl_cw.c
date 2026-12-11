@@ -310,6 +310,7 @@ static void rota(const char *url, char *dst, size_t tam) {
 }
 
 static int perfilRede, trocarNaResposta, perfilHistorySt = 200, libraryFailure;
+static int ratingPostStatus;
 static int pedidosSettings, pedidosMesPerfil;   // Profile & Stats requests
 // History pull: activities fail, Simkl forgotten mid-pull, activities count
 // when the library was asked.
@@ -493,6 +494,8 @@ char *rede_postar_st(const char *url, int s, const char *const *cab,
   snprintf(ultimoCorpo, sizeof ultimoCorpo, "%s", corpo ? corpo : "");
   batidas[5]++;
   *st = !strcmp(r, "/sync/add-to-list") ? 201 : 200;
+  if ((!strcmp(r, "/sync/ratings") || !strcmp(r, "/sync/ratings/remove")) && ratingPostStatus)
+    *st = ratingPostStatus;
   return strdup("{\"added\":{},\"not_found\":{\"movies\":[],\"shows\":[]}}");
 }
 
