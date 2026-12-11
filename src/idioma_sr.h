@@ -2887,7 +2887,7 @@
   T("Conecte em Ajustes pelo celular.", "Povežite se u podešavanjima na telefonu."),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Povežite Trakt i pogledajte film ili epizodu. Ovaj sažetak koristi samo dostupnu istoriju."),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Povežite Trakt ili Simkl i pogledajte film ili epizodu. Ovaj sažetak koristi samo dostupnu istoriju."),
-  T("Conecte pelo celular para ver add-ons e serviços.", ""),
+  T("Conecte pelo celular para ver add-ons e serviços.", "Povežite se putem telefona da biste videli dodatke i servise."),
   T("Conecte seu serviço pelo celular", "Povežite svoju uslugu preko mobilnog telefona"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "Povežite Simkl nalog u Podešavanjima da vidite ove liste"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "Povežite Trakt nalog u Podešavanjima da biste uređivali liste"),

@@ -196,8 +196,11 @@ const char *fil_chave(int i) { (void)i; return ""; }
 void fil_alternar(int i) { (void)i; }
 int fil_mover(int i, int d) { (void)i; (void)d; return 0; }
 const char *ling_nome(const char *c) { return c ? c : ""; }
-const char *ling_legenda(void) { return "pt"; }
-const char *ling_legenda2(void) { return "en"; }
+static char testMockLeg1[16] = "pt", testMockLeg2[16] = "en";
+const char *ling_legenda(void) { return testMockLeg1; }
+const char *ling_legenda2(void) { return testMockLeg2; }
+void ling_local_legenda(const char *v) { snprintf(testMockLeg1, sizeof testMockLeg1, "%s", v ? v : ""); }
+void ling_local_legenda2(const char *v) { snprintf(testMockLeg2, sizeof testMockLeg2, "%s", v ? v : ""); }
 void desc_remontar_fileiras(void) {}
 void desc_repetir(void) {}
 void desc_buscar(const char *termo) { (void)termo; }
@@ -485,12 +488,49 @@ static void testR1Regressions(void) {
   mockReduced = 0;
 }
 
+static void testR2Regressions(void) {
+  static AioSnapshot s; memset(&s, 0, sizeof s); s.valida = 1; s.configurada = 1; s.addons = 2; s.servicos = 1;
+  snprintf(s.addon[0].nome, sizeof s.addon[0].nome, "Torrentio"); s.addon[0].ativo = 1;
+  snprintf(s.servico[0].nome, sizeof s.servico[0].nome, "Real-Debrid"); s.servico[0].ativo = 1;
+
+  // N1: desenhar() auto-toasts production messages on workspace pages and suppresses only IMPORTAR (HW-05)
+  aioui_shot(AVANCADO, &s);
+  snprintf(mensagem, sizeof mensagem, "%s", "Teste toast produção R2");
+  resetDrawLog();
+  aioui_desenhar(2000u);
+  assert(strcmp(toastTexto, "Teste toast produção R2") == 0);
+  resetDrawLog();
+  aioui_desenhar(2300u);
+  assert(strstr(capturedText, "Teste toast produção R2") != NULL);
+
+  aioui_shot_hub1(AIO_HUB1_SHOT_HW05, &(AioHub1ShotCfg){.snap = &s, .foco = 2});
+  resetDrawLog();
+  aioui_desenhar(2000u);
+  assert(toastTexto[0] == 0 && strstr(capturedText, "Link inválido") != NULL);
+
+  // N7: MV-08-mid & MV-08-in initialize focus ring on row 0 ("Failover e proxy")
+  const int mvSpecs[2] = { AIO_HUB1_SHOT_MV08_MID, AIO_HUB1_SHOT_MV08_IN };
+  const float mvAnims[2] = { 0.50f, 1.0f };
+  for (int i = 0; i < 2; i++) {
+    aioui_shot_hub1(mvSpecs[i], &(AioHub1ShotCfg){
+      .snap = &s, .foco = 0,
+      .toast = "Edição autenticada indisponível neste transporte (.wgt).",
+      .animOverride = mvAnims[i]
+    });
+    assert(pagina == AVANCADO && foco == 0 && fabsf(focoDe(0, 0) - 1.0f) < 0.001f);
+    resetDrawLog();
+    aioui_desenhar(2000u);
+    assert(countWhiteFocusRings() == 1);
+  }
+}
+
 int main(void) {
   assert(strcmp(icons[2], "aj_puzzle") == 0);
   testW1WJJAndFocusParity();
   testMotionContracts();
   testAllSpecsAndRail();
   testR1Regressions();
+  testR2Regressions();
   puts("hub_aiostreams_lote1: nPaio rail, HV/HX/HI/HW layout, MV-01/MV-02/MV-08, W1WJJ d7abee62, R1 C1-C6 & focus parity passed");
   return 0;
 }

@@ -2886,7 +2886,7 @@
   T("Conecte em Ajustes pelo celular.", "Conectați-vă în Setări de pe telefon."),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Conectează Trakt și vizionează un film sau un episod. Rezumatul folosește doar istoricul disponibil."),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Conectează Trakt sau Simkl și vizionează un film sau un episod. Rezumatul folosește doar istoricul disponibil."),
-  T("Conecte pelo celular para ver add-ons e serviços.", ""),
+  T("Conecte pelo celular para ver add-ons e serviços.", "Conectați-vă de pe telefon pentru a vedea add-on-urile și serviciile."),
   T("Conecte seu serviço pelo celular", "Conectați-vă serviciul prin telefonul mobil"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "Conectează contul Simkl în Setări pentru a vedea aceste liste"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "Conectează contul Trakt în Setări pentru a edita listele"),

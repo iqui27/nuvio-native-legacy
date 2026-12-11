@@ -2887,7 +2887,7 @@
   T("Conecte em Ajustes pelo celular.", "携帯電話の設定で接続します。"),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Trakt を連携して映画やエピソードを観てください。この概要は、利用できる履歴だけを使います。"),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Trakt または Simkl を連携して映画やエピソードを観てください。この概要は、利用できる履歴だけを使います。"),
-  T("Conecte pelo celular para ver add-ons e serviços.", ""),
+  T("Conecte pelo celular para ver add-ons e serviços.", "スマホから接続してアドオンとサービスを表示します。"),
   T("Conecte seu serviço pelo celular", "携帯電話経由でサービスに接続する"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "これらのリストを表示するには、設定で Simkl アカウントを連携してください"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "リストを編集するには、設定でTraktアカウントを接続してください"),

@@ -2887,7 +2887,7 @@
   T("Conecte em Ajustes pelo celular.", "Telefonunuzun Ayarlar bölümünden bağlanın."),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Trakt'ı bağla ve bir film ya da bölüm izle. Bu özet yalnızca mevcut geçmişi kullanır."),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Trakt'ı veya Simkl'i bağla ve bir film ya da bölüm izle. Bu özet yalnızca mevcut geçmişi kullanır."),
-  T("Conecte pelo celular para ver add-ons e serviços.", ""),
+  T("Conecte pelo celular para ver add-ons e serviços.", "Eklentileri ve servisleri görmek için telefondan bağlanın."),
   T("Conecte seu serviço pelo celular", "Hizmetinizi cep telefonuyla bağlayın"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "Bu listeleri görmek için Ayarlar'da Simkl hesabını bağla"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "Listeleri düzenlemek için Ayarlar'dan Trakt hesabınızı bağlayın"),

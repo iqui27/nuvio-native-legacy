@@ -2887,7 +2887,7 @@
   T("Conecte em Ajustes pelo celular.", "اتصل من الإعدادات عبر هاتفك."),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "اربط Trakt وشاهد فيلمًا أو حلقة. يستخدم هذا الملخص السجل المتاح فقط."),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "اربط Trakt أو Simkl وشاهد فيلمًا أو حلقة. يستخدم هذا الملخص السجل المتاح فقط."),
-  T("Conecte pelo celular para ver add-ons e serviços.", "Connect from your phone to view add-ons and services."),
+  T("Conecte pelo celular para ver add-ons e serviços.", "اتصل عبر الهاتف لعرض الإضافات والخدمات."),
   T("Conecte seu serviço pelo celular", "وصل خدمتك عبر الهاتف"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "اربط حساب Simkl في الإعدادات لرؤية هذه القوائم"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "Connect your Trakt account in Settings to edit lists"),

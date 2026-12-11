@@ -2887,7 +2887,7 @@
   T("Conecte em Ajustes pelo celular.", "Připojte se v Nastavení v telefonu."),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Připojte Trakt a pusťte si film nebo epizodu. Toto shrnutí používá jen dostupnou historii."),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Připojte Trakt nebo Simkl a pusťte si film nebo epizodu. Toto shrnutí používá jen dostupnou historii."),
-  T("Conecte pelo celular para ver add-ons e serviços.", ""),
+  T("Conecte pelo celular para ver add-ons e serviços.", "Připojte se z telefonu pro zobrazení doplňků a služeb."),
   T("Conecte seu serviço pelo celular", "Připojte svou službu přes mobilní telefon"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "Připojte účet Simkl v Nastavení, abyste viděli tyto seznamy"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "Pro úpravu seznamů připojte účet Trakt v Nastavení"),

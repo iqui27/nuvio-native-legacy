@@ -236,6 +236,7 @@ static void hubPerguntaFechar(void) {
   hubPerguntaOpen = 0;
   if (hubReduzido()) hubPerguntaAnim = 0.0f;
 }
+static int catalogoSelecionado, linkSelecionado=-1, linkInstQr, maisHosts;
 static void hubResetTransientState(void) {
   hubPerguntaOpen = 0;
   hubPerguntaFocus = 0;
@@ -261,6 +262,8 @@ static void hubResetTransientState(void) {
   scrollVel = 0.0f;
   hubShellAlpha = 1.0f;
   hubDestinoPagina = -1;
+  linkSelecionado = -1;
+  linkInstQr = 0;
   memset(focoAnim, 0, sizeof focoAnim);
   memset(focoProg, 0, sizeof focoProg);
 }
@@ -331,7 +334,6 @@ static void movimento(float dt) {
 }
 
 static unsigned versao, geracao;
-static int catalogoSelecionado, linkSelecionado=-1, maisHosts;
 static int soManifesto;   // Configuration source is distinct from API authorization.
 static time_t ultimaAtualizacao;
 static int dashboardLinha[6], dashboardFoco;
@@ -1653,7 +1655,7 @@ void aioui_abrir(int i) {
   aberto=1; geracao++; foco=0; lateral=0; entrada=pendente=0; indice=i;
   if (i >= 0) { instanciaSelecionada = i; instanciaVersao = addons_versao(); }
   alvo[0]=0; proximaConsulta=0; proximaEp[0]=0; buscaTermo[0]=0; histCount=0; histSel=-1; nuvioSyncState=0;
-  regraSelecionada=linkSelecionado=-1; evidenciaSelecionada=0; soManifesto=0; ultimaAtualizacao=0;
+  regraSelecionada=linkSelecionado=-1; linkInstQr=0; evidenciaSelecionada=0; soManifesto=0; ultimaAtualizacao=0;
   memset(dashboardLinha,0,sizeof dashboardLinha);
   memset(dashboardScroll,0,sizeof dashboardScroll); memset(dashboardVel,0,sizeof dashboardVel);
   memset(&snap,0,sizeof snap); snap.estatisticas=snap.erros=snap.filtrados=-1; mensagem[0]=0;
@@ -1695,7 +1697,7 @@ static void mudar(int p) {
   }
   pagina=p; foco=0; lateral=0; navigationCount=0; mensagem[0]=0;
   subEditReset();
-  regraSelecionada=-1; linkSelecionado=-1; evidenciaSelecionada=0; tituloPointOff=0; celular_fechar();
+  regraSelecionada=-1; linkSelecionado=-1; linkInstQr=0; evidenciaSelecionada=0; tituloPointOff=0; celular_fechar();
 }
 static void campo(int qual) {
   entrada=qual;
@@ -1764,6 +1766,13 @@ static int nLinksVisiveis(void) {
   for (int i = 0; i < snap.resultados; i++) if (linkVisivel(i)) n++;
   return n;
 }
+static int hubLinkRealIdx(int visIdx) {
+  int k = 0;
+  for (int i = 0; i < snap.resultados; i++) if (linkVisivel(i)) {
+    if (k++ == visIdx) return i;
+  }
+  return -1;
+}
 static int hubFontesFechada(void) {
   return snap.valida && !snap.configurada && (snap.addons - nLegendas()) <= 0 && !snap.servicos;
 }
@@ -1772,7 +1781,7 @@ static int nConteudo(void) {
   if(pagina==SEM) return 3;
   if(pagina==INSTANCIA) return 11;
   if(pagina==SERVICOS) return 6;
-  if(pagina==IMPORTAR) return 2;
+  if(pagina==IMPORTAR) return 3;
   if(pagina==PRONTO) return 2;
   if(pagina==PAINEL) return 11;
   if(pagina==CONTA) { int inst[64]; int ni = aioui_instancias(inst, 64); return (ni > 1 ? ni : 0) + 9; }
@@ -1787,7 +1796,7 @@ static int nConteudo(void) {
   if(pagina==SAUDE) return 4 + (histCount > 0 ? histCount : 0);
   if(pagina==AVANCADO) return 14;
   if(pagina==REVISAR) return editState.hasConflict ? 3 : 2;
-  if(pagina==TITULO_BUSCA) { AioTitleHit hits[16]; int n = collectTitleHits(hits, 16); return n + 2; }
+  if(pagina==TITULO_BUSCA) { AioTitleHit hits[16]; int n = collectTitleHits(hits, 16); return searchNeedsAuth ? 2 : (n + 1); }
   if(pagina==TITULO) return (evidenciaSelecionada?snap.evidencias:snap.resultados)+3;
   return 2;
 }
@@ -1814,7 +1823,10 @@ static void acao(void) {
   if (entrada == 30) return;
   if(lateral) {
     if(PAINEL+foco!=pagina) previa(foco);
-    lateral=0; foco=pagina==PAINEL?dashboardFoco:0; navigationCount=0;
+    lateral=0;
+    foco=(pagina==PAINEL) ? dashboardFoco
+       : (pagina==railOriginPage && railOriginFoco>=0 && railOriginFoco<nLinhas()) ? railOriginFoco : 0;
+    railOriginPage=-1; navigationCount=0;
     return;
   }
   if(temBotoesFatos() && foco>=nLinhas()-2) {
@@ -1837,6 +1849,14 @@ static void acao(void) {
     if(foco==0) {
       if(celular_disponivel() && celular_abrir(i18n("Link de instalação"))) entrada=3;
       else campo(3);
+    } else if(foco==1) {
+      celular_fechar(); entrada=0; mensagem[0]=0;
+      if(historyCount) {
+        historyCount--; pagina=history[historyCount].page;
+        foco=history[historyCount].focus; lateral=history[historyCount].side;
+        navigationCount=0;
+        if(pagina==PAINEL) dashboardReturn=0;
+      } else mudar(SERVICOS);
     } else campo(3);
   } else if(pagina==PRONTO) mudar(snap.valida?(foco?CATALOGOS:PAINEL):(foco?SERVICOS:IMPORTAR));
   else if(pagina==PAINEL) {
@@ -1964,14 +1984,39 @@ static void acao(void) {
     }
   } else if(pagina==LINKS) {
     if(foco<nLinksVisiveis()) {
-      int k=0;
-      for(int i=0;i<snap.resultados;i++) if(linkVisivel(i)) {
-        if(k++==foco) { if(celular_abrir_link(i18n("Abrir no celular"),snap.resultado[i].destino)) linkSelecionado=i; break; }
+      int i = hubLinkRealIdx(foco);
+      if(i >= 0) {
+        if(linkSelecionado == i) {
+          celular_fechar(); linkSelecionado = -1; linkInstQr = 0;
+        } else {
+          linkSelecionado = -1; linkInstQr = 0; celular_fechar();
+          if(celular_abrir_link(i18n("Abrir no celular"), snap.resultado[i].destino)) linkSelecionado = i;
+        }
       }
     } else {
-      linkSelecionado = linkSelecionado >= 0 ? -1 : 0;
+      if(linkInstQr) {
+        celular_fechar(); linkInstQr = 0;
+      } else {
+        linkSelecionado = -1; celular_fechar();
+        if(base[0] && celular_abrir_link(i18n("Link de instalação"), base)) linkInstQr = 1;
+      }
     }
   } else if(pagina==LEGENDAS) {
+    if(foco>=0 && foco<snap.legendas && snap.legenda[foco].idioma[0]) {
+      if((foco==0 || foco==1) && snap.legendas>1) {
+        AioLegenda t = snap.legenda[0]; snap.legenda[0] = snap.legenda[1]; snap.legenda[1] = t;
+        if(snap.legenda[0].idioma[0]) ling_local_legenda(snap.legenda[0].idioma);
+        if(snap.legenda[1].idioma[0]) ling_local_legenda2(snap.legenda[1].idioma);
+      } else if(foco>1) {
+        AioLegenda t = snap.legenda[1]; snap.legenda[1] = snap.legenda[foco]; snap.legenda[foco] = t;
+        if(snap.legenda[1].idioma[0]) ling_local_legenda2(snap.legenda[1].idioma);
+      } else {
+        const char *cod = snap.legenda[0].idioma;
+        const char *p1 = ling_legenda();
+        if(p1[0] && strcmp(p1, cod)) ling_local_legenda2(p1);
+        ling_local_legenda(cod);
+      }
+    }
   } else if(pagina==TITULO_BUSCA) {
     if (searchNeedsAuth) { if (foco == 0) { connectOpen=1; connectFocus=0; connectStart(); } else campo(2); return; }
     AioTitleHit hits[16]; int nh = collectTitleHits(hits, 16);
@@ -1991,7 +2036,7 @@ static void acao(void) {
       }
       return;
     }
-    else if(foco==0) campo(2); else if(foco==1) { geracao++; atualizarRede(0); }
+    else if(foco==0) { evidenciaSelecionada=0; tituloPointOff=0; } else if(foco==1) campo(2);
     else if(foco>=2 && foco-2<snap.resultados && snap.resultado[foco-2].destino[0]) {
       if(celular_abrir_link(i18n("Abrir no celular"),snap.resultado[foco-2].destino)) linkSelecionado=foco-2;
     }
@@ -2043,7 +2088,7 @@ static void previa(int i) {
   if(target!=PAINEL) { history[0].page=PAINEL; history[0].focus=dashboardFoco; history[0].side=0; historyCount=1; }
   pagina=target; dashboardReturn=0; mensagem[0]=0;
   subEditReset();
-  regraSelecionada=-1; linkSelecionado=-1; evidenciaSelecionada=0; tituloPointOff=0; celular_fechar();
+  regraSelecionada=-1; linkSelecionado=-1; linkInstQr=0; evidenciaSelecionada=0; tituloPointOff=0; celular_fechar();
 }
 static int dashboardCompleto(void);
 static int cabecalhoIds(int *ids);
@@ -2126,7 +2171,7 @@ void aioui_evento(const SDL_Event *e) {
   }
   if(nv_tecla_voltar(e)) {
     if (subModo != SUB_NENHUM && subVoltar()) return;
-    if(entrada==3 || linkSelecionado>=0) { celular_fechar(); entrada=0; linkSelecionado=-1; return; }
+    if(entrada==3 || linkSelecionado>=0 || linkInstQr) { celular_fechar(); entrada=0; linkSelecionado=-1; linkInstQr=0; return; }
     if(pagina==FILTROS && regraSelecionada>=0) { foco=regraSelecionada+1; lateral=0; regraSelecionada=-1; railOriginPage=-1; return; }
     if(lateral && railOriginPage>=0) {
       pagina=railOriginPage; lateral=0; foco=pagina==PAINEL?dashboardFoco:railOriginFoco;
@@ -2143,7 +2188,7 @@ void aioui_evento(const SDL_Event *e) {
     if(historyCount) {
       historyCount--; pagina=history[historyCount].page;
       foco=history[historyCount].focus; lateral=history[historyCount].side;
-      navigationCount=0; celular_fechar();
+      navigationCount=0; celular_fechar(); mensagem[0]=0;
       if(pagina==PAINEL) dashboardReturn=0;
     } else fechar();
     return;
@@ -2152,13 +2197,17 @@ void aioui_evento(const SDL_Event *e) {
     dashboardTecla(k); return;
   }
   // Moving along the rail previews each section at once, so the rail visibly opens pages.
-  if(lateral && pagina>=PAINEL && pagina<=AVANCADO && (k==SDLK_UP || k==SDLK_DOWN)) {
+  if(lateral && pagina>=PAINEL && pagina!=REVISAR && (k==SDLK_UP || k==SDLK_DOWN)) {
     int next=foco+(k==SDLK_DOWN?1:-1);
     if(next>=0 && next<7) { foco=next; previa(next); }
     return;
   }
-  if(lateral && pagina>=PAINEL && pagina<=AVANCADO && k==SDLK_RIGHT) {
-    lateral=0; foco=pagina==PAINEL?dashboardFoco:0; railOriginPage=-1; navigationCount=0; return;
+  if(lateral && pagina>=PAINEL && pagina!=REVISAR && k==SDLK_RIGHT) {
+    lateral=0;
+    foco=(pagina==PAINEL) ? dashboardFoco
+       : (pagina==railOriginPage && railOriginFoco>=0 && railOriginFoco<nLinhas()) ? railOriginFoco
+       : (pagina==TITULO && nLinhas()>2 ? 2 : 0);
+    railOriginPage=-1; navigationCount=0; return;
   }
   if (subModo != SUB_NENHUM && (k==SDLK_UP || k==SDLK_DOWN || k==SDLK_LEFT || k==SDLK_RIGHT || k==SDLK_PAGEUP || k==SDLK_PAGEDOWN) && subEvento(k)) return;
   if(k==SDLK_UP || k==SDLK_DOWN || k==SDLK_LEFT || k==SDLK_RIGHT) {
@@ -2172,6 +2221,7 @@ void aioui_evento(const SDL_Event *e) {
     else if(pagina==LEGENDAS) total=nConteudo();
     else if(pagina==SAUDE) total=nConteudo();
     else if(pagina==AVANCADO) total=nConteudo();
+    else if(pagina==TITULO_BUSCA && !searchNeedsAuth) total=nConteudo();
     int adjacent=foco+step,visible=0;
     for(int i=0;i<navigationCount;i++) if(navigationTargets[i].foco==adjacent && navigationTargets[i].lateral==0) visible=1;
     // Reveal an adjacent hidden row before geometry can select a footer.
@@ -2180,7 +2230,16 @@ void aioui_evento(const SDL_Event *e) {
     for(int i=0;i<navigationCount;i++) if(navigationTargets[i].foco==foco && navigationTargets[i].lateral==lateral) current=i;
     int next=focus_rect_nearest(navigationRects,navigationCount,current,
       (k==SDLK_RIGHT)-(k==SDLK_LEFT),(k==SDLK_DOWN)-(k==SDLK_UP));
-    if(next>=0) { foco=navigationTargets[next].foco; lateral=navigationTargets[next].lateral; return; }
+    if(next>=0) {
+      if(next==current && k==SDLK_LEFT && !lateral && pagina>=PAINEL && pagina!=REVISAR && subModo==SUB_NENHUM) {
+        irRail(); return;
+      }
+      if(!lateral && navigationTargets[next].lateral) {
+        if(pagina==PAINEL) dashboardFoco=foco;
+        railOriginPage=pagina; railOriginFoco=foco;
+      }
+      foco=navigationTargets[next].foco; lateral=navigationTargets[next].lateral; return;
+    }
   }
   if(pagina==CATALOGOS && !lateral && foco<snap.catalogos && (k==SDLK_PAGEUP || k==SDLK_PAGEDOWN)) {
     int f=fileira(foco);
@@ -2205,7 +2264,7 @@ void aioui_evento(const SDL_Event *e) {
     int next = foco + (k==SDLK_RIGHT?1:-1);
     if (next>=7 && next<=9) { foco=next; return; }
   }
-  if(k==SDLK_LEFT && pagina>=PAINEL && pagina!=REVISAR && pagina!=TITULO_BUSCA && subModo==SUB_NENHUM) { irRail(); }
+  if(k==SDLK_LEFT && !lateral && pagina>=PAINEL && pagina!=REVISAR && subModo==SUB_NENHUM) { irRail(); }
   else if(k==SDLK_RIGHT && lateral) { lateral=0; foco=0; }
   else if(k==SDLK_UP && foco>0) foco--;
   else if(k==SDLK_DOWN && foco<(lateral?7:nLinhas())-1) foco++;
@@ -4152,16 +4211,20 @@ static void secoes(void) {
     int row = 0;
     for (int i = 0; i < snap.resultados; i++) if (linkVisivel(i)) {
       SecLinha *e = secAdd(row++, NULL, "aj_smartphone", NULL, snap.resultado[i].nome[0]?snap.resultado[i].nome:i18n(snap.resultado[i].tipo), NULL);
-      e->tipo = SV_SETA; snprintf(e->val, sizeof e->val, "%s", i18n("Abrir no celular"));
+      if (linkSelecionado == i) {
+        e->tipo = SV_TEXTO; snprintf(e->val, sizeof e->val, "%s", i18n("QR aberto"));
+      } else {
+        e->tipo = SV_SETA; snprintf(e->val, sizeof e->val, "%s", i18n("Abrir no celular"));
+      }
     }
     SecLinha *e = secAdd(row, NULL, "aj_link", NULL, i18n("Link de instalação"), NULL);
-    if (linkSelecionado >= 0) {
+    if (linkInstQr) {
       e->tipo = SV_TEXTO; snprintf(e->val, sizeof e->val, "%s", i18n("QR aberto"));
     } else {
       e->tipo = SV_SETA; snprintf(e->val, sizeof e->val, "%s", i18n("Abrir no celular"));
     }
     secLista(976.0f);
-    if (linkSelecionado >= 0) {
+    if (linkInstQr) {
       secTopo(i18n("Link de instalação"), NULL, NULL, 0, i18n("Abra no celular para instalar esta configuração em outro app. As credenciais ficam ocultas na tela."));
       hubQrCard(celular_url(), secFX + 36.0f, secFY + 6.0f, 198.0f);
       gfx_icone((GfxRect){secFX + 258.0f, secFY + 82.0f, 18.0f, 18.0f}, "aj_lock", 1, 1, 1, 0.72f);
@@ -4169,6 +4232,15 @@ static void secoes(void) {
       char dom[128], redUrl[224]; hubHostCurto(host[0] ? host : hosts[hostIdx], dom, sizeof dom);
       snprintf(redUrl, sizeof redUrl, "%s/stremio/.../manifest.json", dom);
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), redUrl, secFX + 258.0f, secFY + 112.0f, secFW - 300.0f, NV_C_GLASS_MUT, 1.0f, 0);
+    } else if (linkSelecionado >= 0 && linkSelecionado < snap.resultados) {
+      const AioResultado *lr = &snap.resultado[linkSelecionado];
+      const char *lt = lr->nome[0] ? lr->nome : i18n(lr->tipo);
+      secTopo(lt, NULL, NULL, 0, i18n("Links externos, YouTube e NZB não são vídeos HTTP reproduzíveis. Abra e gerencie pelo celular."));
+      hubQrCard(celular_url(), secFX + 36.0f, secFY + 6.0f, 198.0f);
+      hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Abrir no celular"), secFX + 258.0f, secFY + 81.0f, secFW - 294.0f, NV_C_GLASS_MUT, 1.0f, 0);
+      if (lr->tipo[0]) {
+        hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n(lr->tipo), secFX + 258.0f, secFY + 112.0f, secFW - 294.0f, NV_C_GLASS_MUT, 1.0f, 0);
+      }
     } else {
       secTopo(i18n("No celular"), NULL, NULL, 0, i18n("Links externos, YouTube e NZB não são vídeos HTTP reproduzíveis. Abra e gerencie pelo celular."));
     }
@@ -4475,7 +4547,8 @@ static void workspace(void) {
       const char *k[] = {"OK", "CH+ CH−", "Voltar"}, *l[] = {"Mostrar na Home", "Mudar ordem", "Visão geral"};
       plrui_dicas(k, l, 3, secFX + 36.0f, 952.0f, 0, 1.0f);
     } else if (pagina == LINKS) {
-      const char *k[] = {"OK", "Voltar"}, *l[] = {linkSelecionado >= 0 ? "Fechar QR" : "Abrir no celular", "Conta e instância"};
+      int qrAtivo = (foco == nLinksVisiveis()) ? linkInstQr : (linkSelecionado >= 0 && linkSelecionado == hubLinkRealIdx(foco));
+      const char *k[] = {"OK", "Voltar"}, *l[] = {qrAtivo ? "Fechar QR" : "Abrir no celular", "Conta e instância"};
       plrui_dicas(k, l, 2, secFX + 36.0f, 952.0f, 0, 1.0f);
     } else if (pagina == LEGENDAS) {
       const char *k[] = {"OK", "Voltar"}, *l[] = {"Trocar papel", "Catálogos e formato"};
@@ -4750,9 +4823,9 @@ void aioui_desenhar(Uint32 agora) {
 }
 static void desenhar(Uint32 agora) {
   if (!aberto) return;
-  if (pagina < SEM && mensagem[0] && strcmp(mensagem, toastUltimoMsg)) {
+  if (pagina != IMPORTAR && mensagem[0] && strcmp(mensagem, toastUltimoMsg)) {
     hubToastMostrar(mensagem, 0, agora ? agora : SDL_GetTicks());
-  } else if (!mensagem[0] || pagina >= SEM) {
+  } else if (!mensagem[0] || pagina == IMPORTAR) {
     toastUltimoMsg[0] = 0;
   }
   float alpha = gfx_opacidade_grupo;
@@ -4806,7 +4879,7 @@ void aioui_shot(int p, const AioSnapshot *s) {
   indice = -1; pendente = 0;
   memset(dashboardLinha, 0, sizeof dashboardLinha); memset(dashboardScroll, 0, sizeof dashboardScroll); memset(dashboardVel, 0, sizeof dashboardVel);
   ultimaAtualizacao = time(NULL);
-  aberto = 1; pagina = p; snap = *s; foco = p == TITULO ? 2 : 0; lateral = 0; regraSelecionada = linkSelecionado = -1; evidenciaSelecionada = 0;
+  aberto = 1; pagina = p; snap = *s; foco = p == TITULO ? 2 : 0; lateral = 0; regraSelecionada = linkSelecionado = -1; linkInstQr = 0; evidenciaSelecionada = 0;
   editRefreshCache();
   snprintf(host, sizeof host, "%s", hosts[0]); snprintf(apiBase, sizeof apiBase, "%s", hosts[0]); qrAtual();
 }
@@ -4863,10 +4936,12 @@ void aioui_shot_hub1(int specId, const AioHub1ShotCfg *cfg) {
       histCache[1] = (AddonAioRequest){ .http = 200, .clientMs = 184, .statistics = 24, .errors = 0, .playable = 18 };
       break;
     case AIO_HUB1_SHOT_HX06:
+    case AIO_HUB1_SHOT_MV08_MID:
+    case AIO_HUB1_SHOT_MV08_IN:
       pagina = AVANCADO; foco = local.foco; break;
     case AIO_HUB1_SHOT_HX07:
       pagina = LINKS; foco = local.foco ? local.foco : nLinksVisiveis();
-      if (local.qrOpen) linkSelecionado = 0;
+      if (local.qrOpen) linkInstQr = 1;
       break;
     case AIO_HUB1_SHOT_HX08:
       pagina = LEGENDAS; foco = local.foco; break;
@@ -4910,8 +4985,6 @@ void aioui_shot_hub1(int specId, const AioHub1ShotCfg *cfg) {
     paginaAnterior = FONTES; pagina = FILTROS; corpo = 0.45f; corpoIn = 0.0f; foco = 0; lateral = 0;
   } else if (specId == AIO_HUB1_SHOT_MV02_IN) {
     paginaAnterior = FILTROS; pagina = FILTROS; corpoIn = 0.50f; corpo = hubExpoOut(0.50f); entradaTempo = 0.110f; foco = 0; lateral = 0;
-  } else if (specId == AIO_HUB1_SHOT_MV08_MID || specId == AIO_HUB1_SHOT_MV08_IN) {
-    pagina = AVANCADO; foco = local.foco;
   } else if (specId != AIO_HUB1_SHOT_MV01_MID) {
     paginaAnterior = pagina;
     scrollFoco = (float)(lateral ? 0 : foco);

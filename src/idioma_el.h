@@ -2887,7 +2887,7 @@
   T("Conecte em Ajustes pelo celular.", "Συνδεθείτε στις Ρυθμίσεις του τηλεφώνου σας."),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Σύνδεσε το Trakt και δες μια ταινία ή ένα επεισόδιο. Αυτή η σύνοψη χρησιμοποιεί μόνο το διαθέσιμο ιστορικό."),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Σύνδεσε το Trakt ή το Simkl και δες μια ταινία ή ένα επεισόδιο. Αυτή η σύνοψη χρησιμοποιεί μόνο το διαθέσιμο ιστορικό."),
-  T("Conecte pelo celular para ver add-ons e serviços.", ""),
+  T("Conecte pelo celular para ver add-ons e serviços.", "Συνδεθείτε από το κινητό για να δείτε πρόσθετα και υπηρεσίες."),
   T("Conecte seu serviço pelo celular", "Συνδέστε την υπηρεσία σας μέσω κινητού τηλεφώνου"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "Σύνδεσε τον λογαριασμό σου στο Simkl στις Ρυθμίσεις για να δεις αυτές τις λίστες"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "Συνδέστε τον λογαριασμό Trakt στις Ρυθμίσεις για να επεξεργαστείτε λίστες"),

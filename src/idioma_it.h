@@ -2887,7 +2887,7 @@
   T("Conecte em Ajustes pelo celular.", "Connettiti nelle Impostazioni del tuo telefono."),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Collega Trakt e guarda un film o un episodio. Questo riepilogo usa solo la cronologia disponibile."),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Collega Trakt o Simkl e guarda un film o un episodio. Questo riepilogo usa solo la cronologia disponibile."),
-  T("Conecte pelo celular para ver add-ons e serviços.", ""),
+  T("Conecte pelo celular para ver add-ons e serviços.", "Connettiti dal telefono per vedere add-on e servizi."),
   T("Conecte seu serviço pelo celular", "Connetti il tuo servizio tramite cellulare"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "Collega il tuo account Simkl nelle Impostazioni per vedere queste liste"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "Collega l'account Trakt in Impostazioni per modificare le liste"),

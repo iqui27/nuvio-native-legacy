@@ -2887,7 +2887,7 @@
   T("Conecte em Ajustes pelo celular.", "Tilslut i Indstillinger på din telefon."),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Tilslut Trakt og se en film eller et afsnit. Din oversigt bruger kun den tilgængelige historik."),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Tilslut Trakt eller Simkl og se en film eller et afsnit. Din oversigt bruger kun den tilgængelige historik."),
-  T("Conecte pelo celular para ver add-ons e serviços.", ""),
+  T("Conecte pelo celular para ver add-ons e serviços.", "Forbind via telefonen for at se tilføjelser og tjenester."),
   T("Conecte seu serviço pelo celular", "Tilslut din tjeneste via mobiltelefon"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "Tilslut din Simkl-konto i Indstillinger for at se disse lister"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "Forbind din Trakt-konto i Indstillinger for at redigere lister"),

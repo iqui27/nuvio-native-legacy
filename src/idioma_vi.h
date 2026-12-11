@@ -2887,7 +2887,7 @@
   T("Conecte em Ajustes pelo celular.", "Kết nối trong Cài đặt trên điện thoại của bạn."),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Kết nối Trakt và xem một phim hoặc một tập. Bản tóm tắt này chỉ dùng lịch sử hiện có."),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Kết nối Trakt hoặc Simkl và xem một phim hoặc một tập. Bản tóm tắt này chỉ dùng lịch sử hiện có."),
-  T("Conecte pelo celular para ver add-ons e serviços.", ""),
+  T("Conecte pelo celular para ver add-ons e serviços.", "Kết nối từ điện thoại để xem tiện ích bổ sung và dịch vụ."),
   T("Conecte seu serviço pelo celular", "Kết nối dịch vụ của bạn qua điện thoại di động"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "Kết nối tài khoản Simkl trong Cài đặt để xem các danh sách này"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "Kết nối tài khoản Trakt trong Cài đặt để chỉnh sửa danh sách"),

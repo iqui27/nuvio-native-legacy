@@ -2887,7 +2887,7 @@
   T("Conecte em Ajustes pelo celular.", "Prisijunkite telefono nustatymuose."),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Prijunkite Trakt ir pažiūrėkite filmą ar epizodą. Ši suvestinė naudoja tik turimą istoriją."),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Prijunkite Trakt arba Simkl ir pažiūrėkite filmą ar epizodą. Ši suvestinė naudoja tik turimą istoriją."),
-  T("Conecte pelo celular para ver add-ons e serviços.", ""),
+  T("Conecte pelo celular para ver add-ons e serviços.", "Prisijunkite telefonu, kad matytumėte priedus ir paslaugas."),
   T("Conecte seu serviço pelo celular", "Prisijunkite prie paslaugos mobiliuoju telefonu"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "Prijunkite Simkl paskyrą Nustatymuose, kad matytumėte šiuos sąrašus"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "Norėdami redaguoti sąrašus, Nustatymuose prijunkite Trakt paskyrą"),

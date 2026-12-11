@@ -185,8 +185,11 @@ const char *fil_chave(int i) { (void)i; return ""; }
 void fil_alternar(int i) { (void)i; }
 int fil_mover(int i, int d) { (void)i; (void)d; return 0; }
 const char *ling_nome(const char *c) { return c ? c : ""; }
-const char *ling_legenda(void) { return "pt"; }
-const char *ling_legenda2(void) { return "en"; }
+static char testMockLeg1[16] = "pt", testMockLeg2[16] = "en";
+const char *ling_legenda(void) { return testMockLeg1; }
+const char *ling_legenda2(void) { return testMockLeg2; }
+void ling_local_legenda(const char *v) { snprintf(testMockLeg1, sizeof testMockLeg1, "%s", v ? v : ""); }
+void ling_local_legenda2(const char *v) { snprintf(testMockLeg2, sizeof testMockLeg2, "%s", v ? v : ""); }
 void desc_remontar_fileiras(void) { }
 void desc_repetir(void) { }
 void desc_buscar(const char *termo) { (void)termo; }

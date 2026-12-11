@@ -2887,7 +2887,7 @@
   T("Conecte em Ajustes pelo celular.", "Hubungkan di Pengaturan di ponsel Anda."),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Hubungkan Trakt dan tonton sebuah film atau episode. Ringkasan ini hanya memakai riwayat yang tersedia."),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Hubungkan Trakt atau Simkl dan tonton sebuah film atau episode. Ringkasan ini hanya memakai riwayat yang tersedia."),
-  T("Conecte pelo celular para ver add-ons e serviços.", ""),
+  T("Conecte pelo celular para ver add-ons e serviços.", "Hubungkan dari ponsel untuk melihat add-on dan layanan."),
   T("Conecte seu serviço pelo celular", "Hubungkan layanan Anda melalui ponsel"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "Hubungkan akun Simkl-mu di Pengaturan untuk melihat daftar ini"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "Hubungkan akun Trakt di Pengaturan untuk mengedit daftar"),

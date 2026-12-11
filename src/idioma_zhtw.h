@@ -2887,7 +2887,7 @@
   T("Conecte em Ajustes pelo celular.", "在手機的「設定」中連接。"),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "請連接 Trakt 並觀看一部電影或一集劇集。此摘要只使用現有的歷史記錄。"),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "請連接 Trakt 或 Simkl 並觀看一部電影或一集劇集。此摘要只使用現有的歷史記錄。"),
-  T("Conecte pelo celular para ver add-ons e serviços.", ""),
+  T("Conecte pelo celular para ver add-ons e serviços.", "透過手機連線以檢視外掛與服務。"),
   T("Conecte seu serviço pelo celular", "透過手機連接您的服務"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "請在設定中連接你的 Simkl 帳號以查看這些清單"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "請在設定中連結 Trakt 帳號以編輯清單"),

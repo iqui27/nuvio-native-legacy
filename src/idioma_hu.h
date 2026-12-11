@@ -2887,7 +2887,7 @@
   T("Conecte em Ajustes pelo celular.", "Csatlakozzon a telefon beállításaiban."),
   T("Conecte o Trakt e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Csatlakoztasd a Traktot, és nézz meg egy filmet vagy epizódot. Ez az összegzés csak az elérhető előzményeket használja."),
   T("Conecte o Trakt ou Simkl e assista a um filme ou episódio. Seu resumo usa somente o histórico disponível.", "Csatlakoztasd a Traktot vagy a Simklt, és nézz meg egy filmet vagy epizódot. Ez az összegzés csak az elérhető előzményeket használja."),
-  T("Conecte pelo celular para ver add-ons e serviços.", ""),
+  T("Conecte pelo celular para ver add-ons e serviços.", "Csatlakozzon telefonról a kiegészítők és szolgáltatások megtekintéséhez."),
   T("Conecte seu serviço pelo celular", "Csatlakoztassa szolgáltatását mobiltelefonon keresztül"),
   T("Conecte sua conta do Simkl em Ajustes para ver estas listas", "Csatlakoztasd a Simkl-fiókodat a Beállításokban, hogy lásd ezeket a listákat"),
   T("Conecte sua conta do Trakt em Ajustes para editar listas", "Szerkesztéshez kapcsold össze a Trakt-fiókot a Beállításokban"),
