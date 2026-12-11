@@ -642,6 +642,68 @@ static void testarFontesUI(unsigned char *off, unsigned char *on, const char *ou
   }
 }
 
+static void capturarFalhaLote(int simular, unsigned char *pixels) {
+  txt_aliviar();
+  txt_novo_quadro();
+  gfx_novo_quadro();
+  float escala = gfx_escala();
+  gfx_escala_sair(1.25f);
+  TxtLinha antiga = txt_linha_bruta(TXT_G28B, "Agenda de filmes", 227, 211, 189, 255);
+  gfx_escala_sair(escala);
+  assert(antiga.pw > 0 && !!(antiga.tex & C3_ATLAS_TEX_TAG) == simular);
+  txt_desenhar(antiga, 32, 16);
+  assert(gfx_n_text == 1 && !gfx_texto_lote_falhou());
+  if (simular) gfx_texto_lote_forcar_falha(1);
+
+  glClearColor(0, 0, 0, 1);
+  glClear(GL_COLOR_BUFFER_BIT);
+  int criadas = txt_c3_tex_criadas;
+  txt_desenhar(antiga, 32, 16);
+  txt_desenhar_tom(antiga, 32, 96, .55f, .75f, .9f, .8f);
+  GfxRecorteAnt recorte = gfx_recorte_dentro(32, 160, antiga.w, 80);
+  float inicio = 32 - antiga.w * .5f;
+  txt_desenhar_alpha(antiga, inicio, 176, .7f);
+  txt_desenhar_alpha(antiga, inicio + antiga.w + 64, 176, .7f);
+  gfx_recorte_voltar(recorte);
+  txt_desenhar_peso(antiga, 32, 256, .8f, 2);
+  assert(txt_c3_tex_criadas == criadas + simular);
+
+  txt_novo_quadro();
+  TxtLinha nova = txt_linha_bruta(TXT_G28B, "Novos filmes", 191, 221, 242, 255);
+  assert(!(nova.tex & C3_ATLAS_TEX_TAG) && glIsTexture(nova.tex));
+  if (simular) {
+    int textos = gfx_n_text, retangulos = gfx_n_rect;
+    GfxGlifoQuad quad = {32, 336, 24, 24, 0, 0, 1, 1};
+    GfxRect limites = {32, 336, 24, 24};
+    assert(gfx_texto_lote(nova.tex, &quad, 1, limites, 1, 1, 1, 0));
+    assert(!gfx_texto_lote(nova.tex, &quad, 1, limites, 1, 1, 1, 1));
+    assert(gfx_n_text == textos && gfx_n_rect == retangulos);
+  }
+  txt_desenhar(nova, 32, 336);
+  txt_desenhar(antiga, 32, 416);
+  assert(txt_c3_tex_criadas == criadas + simular + 1);
+  lerFbo(pixels);
+  assert(glGetError() == GL_NO_ERROR);
+}
+
+static void testarFalhaLote(unsigned char *off, unsigned char *on) {
+  setenv("NUVIO_OPT_OFF", "c3", 1);
+  capturarFalhaLote(0, off);
+  unsetenv("NUVIO_OPT_OFF");
+  capturarFalhaLote(1, on);
+  assert(gfx_texto_lote_falhou());
+  gfx_texto_lote_forcar_falha(0);
+  const char *casos[] = {"existing-in-atlas", "tint", "marquee", "peso", "new-line", "reuso"};
+  for (size_t indice = 0; indice < SDL_arraysize(casos); indice++) {
+    DiffStats diff = compararRegiao(off, on, 0, (int)indice * 80, FB_W, 80);
+    printf("[C3-TEXT] loteFalhou %s maxDiff=%d MAE=%.4f ativos=%d\n",
+           casos[indice], diff.maxDiff, diff.mae, diff.ativos);
+    assert(diff.ativos > 100 && diff.maxDiff == 0 && diff.mae == 0);
+  }
+  assert(memcmp(off, on, (size_t)FB_W * FB_H * 4) == 0);
+  txt_aliviar();
+}
+
 static void testarAtlasCheio(unsigned char *antes, unsigned char *depois) {
   enum { CPS_POR_LINHA = 24 };
   TTF_Font *cjk = TTF_OpenFont("deploy/app/fonts/DroidSansFallback-Subset.ttf", 52);
@@ -873,6 +935,7 @@ int main(int argc, char **argv) {
   testarParidade(desenharCenaEscalada, "txt_desenhar_rect", 500, 10, bufOff, bufOn);
   testarCalt(bufOff, bufOn, outDir);
   testarParidade(desenharCenaPontoMedio, "ponto medio no atlas", 350, 55, bufOff, bufOn);
+  testarFalhaLote(bufOff, bufOn);
   testarAtlasCheio(bufOff, bufOn);
   testarFontesUI(bufOff, bufOn, outDir, tmpDir);
 

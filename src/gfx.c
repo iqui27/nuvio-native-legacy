@@ -3243,12 +3243,19 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   }
 }
 
+#define LOTE_UV \
+  "#ifdef GL_FRAGMENT_PRECISION_HIGH\n" \
+  "varying highp vec2 vUv;\n" \
+  "#else\n" \
+  "varying mediump vec2 vUv;\n" \
+  "#endif\n"
+
 static const char *LOTE_VS =
   NV_GLSL_PREFIXO
   "#ifdef GL_ES\nprecision highp float;\n#endif\n"
   "attribute vec2 aPos;\n"
   "attribute vec2 aUv;\n"
-  "varying highp vec2 vUv;\n"
+  LOTE_UV
   "uniform vec2 uTela;\n"
   "uniform vec4 uGiro;\n"
   "void main(){\n"
@@ -3260,11 +3267,7 @@ static const char *LOTE_VS =
 
 static const char *LOTE_FS =
   NV_GLSL_PREFIXO
-  "#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
-  "varying highp vec2 vUv;\n"
-  "#else\n"
-  "varying mediump vec2 vUv;\n"
-  "#endif\n"
+  LOTE_UV
   "uniform sampler2D uTex;\n"
   "uniform vec4 uCor;\n"
   "uniform float uFoco;\n"
@@ -3272,6 +3275,18 @@ static const char *LOTE_FS =
   "  vec4 g = texture2D(uTex, vUv);\n"
   "  gl_FragColor = vec4(g.rgb * uCor.rgb * (1.0 - uFoco), g.a * uCor.a);\n"
   "}\n";
+
+#undef LOTE_UV
+
+int gfx_texto_lote_falhou(void) { return loteFalhou; }
+
+void gfx_texto_lote_forcar_falha(int falhar) {
+  if (falhar && loteProg) {
+    glDeleteProgram(loteProg);
+    loteProg = 0;
+  }
+  loteFalhou = falhar ? 1 : 0;
+}
 
 static int loteMontar(void) {
   if (loteProg) return 1;
@@ -3310,11 +3325,11 @@ static int loteMontar(void) {
   return 1;
 }
 
-void gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
-                    GfxRect bounds, float cr, float cg, float cb, float ca) {
-  if (!tex || !quads || nQuads <= 0) return;
-  if (gfx_opacidade_grupo <= 0.0f) return;
-  if (gfx_modos_desligados && ((gfx_modos_desligados >> (unsigned)GFX_TEXTO) & 1ull)) return;
+int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
+                   GfxRect bounds, float cr, float cg, float cb, float ca) {
+  if (!tex || !quads || nQuads <= 0) return 1;
+  if (ca <= 0.0f || gfx_opacidade_grupo <= 0.0f) return 1;
+  if (gfx_modos_desligados && ((gfx_modos_desligados >> (unsigned)GFX_TEXTO) & 1ull)) return 1;
   if (gfx_osd_mult < 0.999f) {
     cr *= gfx_osd_mult; cg *= gfx_osd_mult; cb *= gfx_osd_mult;
   }
@@ -3324,10 +3339,10 @@ void gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
     bounds.x *= escAtiva; bounds.y *= escAtiva;
     bounds.w *= escAtiva; bounds.h *= escAtiva;
   }
-  if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && fillGpuArea(bounds, subAtual) == 0.0) return;
+  if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && fillGpuArea(bounds, subAtual) == 0.0) return 1;
   if (dinPendente) dinDescarregar();
   if (ambPendente) gfx_ambiente_descarregar();
-  if (!loteMontar()) return;
+  if (!loteMontar()) return 0;
 
   unsigned qh = 2166136261u;
   for (int i = 0; i < nQuads; i++) {
@@ -3422,6 +3437,7 @@ void gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
   glBindBuffer(GL_ARRAY_BUFFER, quadVbo);
   glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
   ambIntacta = 0;
+  return 1;
 }
 
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {

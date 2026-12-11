@@ -665,8 +665,10 @@ typedef struct {
   float u0, v0, u1, v1;
 } GfxGlifoQuad;
 
-void gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
-                    GfxRect bounds, float cr, float cg, float cb, float ca);
+int gfx_texto_lote_falhou(void);
+void gfx_texto_lote_forcar_falha(int falhar);
+int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
+                   GfxRect bounds, float cr, float cg, float cb, float ca);
 
 // Atalhos legiveis para os casos comuns.
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca);
