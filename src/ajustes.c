@@ -1027,6 +1027,7 @@ typedef enum {
   AJ_KIT_HOME_REMOVER,
   // Android PCM surround downmix. Device-local and disabled by default; append-only.
   AJ_ANDROID_ESTEREO,
+  AJ_DET_PROG_TRILHA,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1738,6 +1739,7 @@ static const char *V_AMIGOS_ESTILO[] = { "Em alta entre amigos", "Diário por di
 static const char *V_CONEXOES[] = { "Automático", "Ligado", "Desligado" };
 static const char *V_GUIA_FONTE[] = { "Todas as fontes", "Xtream", "M3U", "Stalker", "Addons" };
 static const char *V_AUTO_LIGA[] = { "Ligado", "Desligado", "Automático" };
+static const char *V_DET_PROG[] = { "Barras", "Trilha" };
 static const Opcao OPCOES[AJ_N] = {
   ESC("Qualidade máxima",           V_QUALIDADE, 4),
   ESC("Dolby Vision",               V_LIGA, 2),
@@ -2370,6 +2372,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Pegou no sono", V_LIGA, 2),                     // local: dormiuLocal
   ACAO("Remover kit de Home"),
   ESC("Downmix estéreo Android", V_LIGA, 2),
+  ESC("Progresso da temporada", V_DET_PROG, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2819,6 +2822,7 @@ static const char *CHAVE[] = {
   "dormiuLocal",
   "-kitHomeRemover",
   "androidStereoDownmixLocal",
+  "detalheProgressoTrilhaLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -4973,6 +4977,7 @@ void ajustes_definir_salvos_destino(int destino) {
 int ajustes_data_completa(void)       { return lig(AJ_DET_DATA_CHEIA); }
 int ajustes_detalhe_elenco_visto(void) { return lig(AJ_DET_ELENCO_VISTO); }
 int ajustes_detalhe_topo(void) { return valor[AJ_DET_TOPO] >= 0 && valor[AJ_DET_TOPO] < 3 ? valor[AJ_DET_TOPO] : 0; }
+int ajustes_detalhe_progresso_trilha(void) { return valor[AJ_DET_PROG_TRILHA] == 1; }
 float ajustes_detalhe_veu(void)       { int v = valor[AJ_DET_VEU]; return (v < 0 ? 0 : v > 100 ? 100 : v) / 100.0f; }
 int   ajustes_trailer_auto(void)      {
 #ifdef NV_TIZEN3_LITE
@@ -7925,6 +7930,7 @@ int ajustes_aplicar_blob(const char *json) {
 // exigiria adivinhar a feature e o `type`, e um blob com forma errada e pior
 // que uma chave a menos.
 static int somenteDesteAparelho(int op) {
+  if (op == AJ_DET_PROG_TRILHA) return 1;
   if (ajLegendaPrincipal(op) || ajLegendaSecundaria(op)) return 1;
   if (op >= AJ_FALHA_PROVEDORES && op < AJ_N) return 1;
   if (op == AJ_ICONE_APP || op == AJ_LOGO_APP || op == AJ_ABERTURA) return 1;

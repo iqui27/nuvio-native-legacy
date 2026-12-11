@@ -1911,6 +1911,11 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  if (ta <= 0.002) discard;\n"
   "  gl_FragColor = vec4(t.rgb, uCor.a * m * ta);\n"
   "}\n",
+  [GFX_AREA_GRAFICO] =
+  "void main(){\n"
+  "  if (vUv.y < mix(uPar.x, uPar.y, vUv.x)) discard;\n"
+  "  gl_FragColor = vec4(uCor.rgb, uCor.a * clamp(1.0 - vUv.y, 0.0, 1.0));\n"
+  "}\n",
 };
 
 // Cada corpo declara o que usa; montar so o necessario mantem o shader enxuto.
@@ -1962,7 +1967,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {1,0},   /* GFX_GRAD4 — SDF dos cantos */
   {0,0},   /* GFX_SOMBRA_CX — forma fechada propria */
   {0,0},   /* GFX_BRILHO — elipse propria */
-  {1,1}    /* GFX_ARTE_M6 — SDF dos cantos + cover */
+  {1,1},   /* GFX_ARTE_M6 — SDF dos cantos + cover */
+  {0,0}    /* GFX_AREA_GRAFICO — recorte linear sem textura */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {

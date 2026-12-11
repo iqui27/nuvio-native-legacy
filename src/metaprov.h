@@ -83,6 +83,10 @@ void metaprov_duracao(char *s, size_t n);
 
 // Callback padrao (rede_baixar_st sem cabecalhos).
 char *metaprov_get_rede(const char *url, int seg, int *st, void *ctx);
+#ifdef NV_SHOT_HOOKS
+// Install the fixture transport before starting any metadata workers.
+void metaprov_shot_get(MetaprovGet get);
+#endif
 
 // Memoria do "Nuvio fora do ar" (so p/ teste: zera a pausa).
 void metaprov_zerar_pausa(void);

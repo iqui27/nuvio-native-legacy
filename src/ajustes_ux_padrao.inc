@@ -456,3 +456,4 @@
   0, /* dormiuLocal: On */
   0, /* Remover kit de Home: acao */
   1, /* Downmix estéreo Android: desligado (V_LIGA: 1 = off) */
+  0, /* Progresso da temporada: barras */
