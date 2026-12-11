@@ -1207,8 +1207,14 @@ static void caso20_troca_de_conta_nao_reprova_fila(void) {
   ilhasalvar_passo(fakeTicks);
 
   assert(nTraktLog == 0);
-  assert(!arqTem("salvar-fila-remota.txt"));
-  puts("caso 20 OK: fila assinada nao e reproduzida na conta substituta");
+  // contrato novo: a troca de conta NAO apaga — os itens ficam suspensos no
+  // disco, sem jamais serem entregues a conta substituta. Se a conta original
+  // voltar (ou a migracao por renovacao confirmar identidade), retomam.
+  assert(arqTem("salvar-fila-remota.txt"));
+  { char *f = dados_ler("salvar-fila-remota.txt");
+    assert(f && strstr(f, cat[1].imdb));   // pendencia intacta, so suspensa
+    free(f); }
+  puts("caso 20 OK: fila assinada nao vai a conta substituta e fica suspensa, nao apagada");
 }
 
 static void caso21_escrita_externa_entra_na_fila_durante_replay(void) {
@@ -1308,8 +1314,10 @@ static void caso23_prova_errada_nao_reassina_fila(void) {
   ilhasalvar_passo(fakeTicks);
 
   assert(nTraktLog == 1);   // so a adicao antiga ja enviada; nada novo sai na conta incerta
-  assert(!arqTem("salvar-fila-remota.txt"));
-  puts("caso 23 OK: prova divergente nao reassina nem reprova a fila");
+  // contrato novo: prova divergente nao reassina E a fila nao se apaga —
+  // pendencias ficam suspensas ate a identidade ser confirmada
+  assert(arqTem("salvar-fila-remota.txt"));
+  puts("caso 23 OK: prova divergente nao reassina; fila suspensa, nao apagada");
 }
 
 

@@ -294,11 +294,11 @@ static void aplicarMigracoesRenovacao(const char *ativacaoNova) {
     } else if (!ativacaoNova || migracoes[i].perfil != perfil ||
                !strcmp(migracoes[i].nova, ativacaoHash)) {
       copia[n] = migracoes[i];
-      // A ativacao que a propria renovacao provou e evidencia de continuidade
-      // por si so: a conta trocou para a credencial nova mesmo quando a
-      // gravacao dela em disco falhou — o pareamento por disco nao se aplica.
-      provada[n] = ativacaoNova && migracoes[i].perfil == perfil &&
-                   !strcmp(migracoes[i].nova, ativacaoHash);
+      // O pareamento e SEMPRE pela credencial em disco: reassinar para uma
+      // credencial que so existe em memoria cria pendencias orfas no reinicio.
+      // Sem purga por divergencia, esperar nao perde nada — o item fica
+      // suspenso ate a credencial aterrissar.
+      provada[n] = 0;
       n++;
     } else {
       printf("[trakt] reassinatura de Salvos descartada: a ativacao nao e a renovacao que provou continuidade\n");

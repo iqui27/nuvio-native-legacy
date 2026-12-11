@@ -345,14 +345,12 @@ int main(void) {
   assert(nDefinir == 1 && !strcmp(definidoToken, "NOVO"));
   traktauth_passo(505000u);
   traktauth_passo(505010u);
-  assert(nMigracoesMock == 1);               // reassinou mesmo sem credencial em disco
-  {
-    char hMorto[65], hNovo[65];
-    testeSha("MORTO", hMorto);
-    testeSha("NOVO", hNovo);
-    assert(!strcmp(migracaoAntiga, hMorto) && !strcmp(migracaoNova, hNovo));
-  }
-  printf("ok  gravacao do token falhou: prova da ativacao pareia e reassina\n");
+  // contrato novo: NAO reassina para credencial so em memoria — orfa no
+  // reinicio. A migracao fica pendente e a fila suspensa; sem purga por
+  // divergencia, nada se perde enquanto a credencial nao aterrissa.
+  assert(nMigracoesMock == 0);
+  assert(arquivoMig[0] != 0);                // prova duravel segue no disco
+  printf("ok  gravacao do token falhou: sem reassinatura orfa; fila suspensa e protegida\n");
 
   // 8. COMPLEMENTAR — FALHA NA PRIMEIRA ESCRITA DA PROVA, PROCESSO NOVO: a
   //    prova nao aterrissa, a renovacao e descartada INTEIRA (a credencial

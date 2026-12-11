@@ -869,9 +869,14 @@ static void drenarFilaRemota(Uint32 agora) {
            (remocaoSimklJaSatisfeita(&filaRemota[i]) &&
             !temRemotoAnteriorMesmoTitulo(i)) ||
            !idAceitoRemoto(filaRemota[i].id, filaRemota[i].destino) ||
-           (provedorAtivo(filaRemota[i].destino) &&
-            contaRemotoPresente(filaRemota[i].destino) &&
-            !contaRemotoConfere(filaRemota[i].destino, filaRemota[i].conta)))) {
+           0)) {
+        // Conta divergente NAO entra aqui: pendencia so morre por entrega
+        // confirmada, satisfacao ou id invalido — nunca porque a conta em
+        // disco diverge. Falha de persistencia, queda ou re-pareamento podem
+        // deixar a conta atual incerta; nesse caso o item fica SUSPENSO no
+        // disco (o laco de envio ja o pula pela mesma conferencia) ate a
+        // identidade ser confirmada de novo — apagar seria entregar a decisao
+        // de perda a uma janela de erro.
         removerFilaRemotaIdx(i);
         mudou = 1;
         continue;
