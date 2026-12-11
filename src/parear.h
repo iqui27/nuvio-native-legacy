@@ -1,21 +1,14 @@
-// CODIGO DE 6 DIGITOS DO LOGIN (2.1): as regras, sem rede e sem tela.
-//
-// O login da TV e por QR porque o codigo do servidor tem 32 digitos
-// hexadecimais. O QR so serve a quem esta NA FRENTE da TV com um celular; quem
-// configura a TV de um parente esta longe. A TV troca o endereco do QR por 6
-// digitos (servidor/recomendacoes/src/parear.js), a pessoa dita os 6 digitos
-// por telefone, e quem ajuda os digita numa pagina e cai na mesma autorizacao.
-//
-// Este arquivo decide o que e um codigo valido, como ele aparece, o que a TV
-// aceita do servidor e quando vale tentar de novo. A rede mora em
-// parearrede.c; a tela, em login.c. Teste: tests/parear.sh.
+// Contratos de pareamento da TV: legado de seis dígitos e D64 XXXX-NNNN.
 #ifndef NV_PAREAR_H
 #define NV_PAREAR_H
 #include <stddef.h>
 
 #define PAREAR_DIGITOS 6
+#define PAREAR_D64_TTL_SEG 300
+#define PAREAR_LOGIN_CAP 16
 
-// 1 quando `s` tem exatamente 6 digitos ASCII.
+int parear_codigo_d64(const char *s);
+// 1 quando `s` tem seis dígitos ASCII ou o formato D64.
 int parear_codigo_valido(const char *s);
 // "483921" -> "483 921" (dois grupos de tres: e como se dita um numero).
 // Codigo invalido deixa dst vazio.
@@ -44,8 +37,8 @@ int parear_vencendo(long agora, long expira);
 //     porque um novo pedido sem ele traria o codigo antigo de volta.
 #define PAREAR_RENOVAR_INTERVALO 3   // segundos minimos entre dois "Novo codigo"
 typedef struct {
-  char codigo[16];
-  char anterior[8];
+  char codigo[PAREAR_LOGIN_CAP];
+  char anterior[PAREAR_LOGIN_CAP];
   long expira, proxima, renovadoEm;   // segundos; proxima = -1: desistiu
   int tentativa, novo;
   unsigned geracao;

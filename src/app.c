@@ -5086,7 +5086,7 @@ static int mnAppPronto(void) {
 #if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
   if (uiPreview) return 1;   // uiPreview so existe no desktop
 #endif
-  return login_concluido() && perfilsel_concluido();
+  return (login_concluido() || login_convidado_concluido() || sessao_convidado()) && perfilsel_concluido();
 }
 
 static void zapMarcar(const char *de, const char *para) {
@@ -5817,6 +5817,8 @@ int app_iniciar(const char *dirArte) {
     printf("[linux] UI preview: no account sync or video playback\n");
   } else
 #endif
+  // Recorte da entrada normal: a opcao de convidado fica fora da UI ate a
+  // decisao de isolamento/migracao; o formato de dados ja gravado nao muda.
   if (sessao_logada()) {
     tela = TELA_HOME;
     // Com sessao gravada o ciclo comeca no arranque: e ele que traz os addons
@@ -5859,6 +5861,7 @@ int app_iniciar(const char *dirArte) {
   } else {
     tela = TELA_LOGIN;
     arranque_etapa("app_iniciar/login_iniciar");
+    login_boot_iniciar();
     login_iniciar();
   }
   arranque_etapa("app_iniciar/fim");
@@ -9108,6 +9111,18 @@ void app_atualizar(float dt, Uint32 agora) {
       perfilAntes = perfis_ativo();
       perfilsel_iniciar();
       menu_definir_destino(MENU_INICIO);
+    } else if (login_convidado_concluido() || login_upgrade_dispensado()) {
+      loginRetornoTela = -1;
+      login_permitir_voltar(0);
+      if (!perfilSessaoAplicada || perfis_sessao_geracao() != perfilSessaoAplicada) {
+        perfis_invalidar_sessao();
+        perfilAntes = perfis_ativo();
+        perfilAbrirSessao(perfilAntes);
+        sync_iniciar();
+      }
+      perfis_manter_ativo();
+      perfilsel_continuar_ativo();
+      appAbrirTelaInicialPerfil();
     }
     return;
   }
@@ -9115,7 +9130,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // Sessao perdida no meio do uso (renovacao recusada): voltar ao login e a
   // unica saida honesta. Continuar na home mostraria o catalogo de exemplo do
   // pacote como se fosse o da pessoa.
-  if (!sessao_logada()
+  if (!sessao_logada() && !sessao_convidado()
 #if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
       && !uiPreview
 #endif
@@ -12330,7 +12345,7 @@ void app_desenhar(Uint32 agora) {
   CAMADA_SE(registro_aberto());
   registro_desenhar();
   // A ilha do relogio fica acima do painel de registro, no canto de sempre.
-  if (registro_aberto() && sessao_logada()) {
+  if (registro_aberto() && (sessao_logada() || sessao_convidado())) {
     ilha_relogio_visivel(ajustes_relogio_ligado());
     ilha_posicionar(1);
 #ifdef NV_TOUCH_UI

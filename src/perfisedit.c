@@ -49,6 +49,9 @@ static int focoLista, direto;
 static char nomeNovo[64];
 static int tecladoPara, corNova;
 static float anim, animFocoCor[PEX_COR_TOTAL];
+static float nivelP, nivelV;
+static int nivelSentido, desenhaAntigo;
+static struct { PEXEstado est; int foco, alvo, cor; } nivelAtual, nivelAnterior;
 
 typedef struct {
   PerfisPush lista[CONTA_PERFIL_MAX];
@@ -108,6 +111,8 @@ void perfisedit_abrir(int adicionar) {
   alvo = -1;
   tecladoPara = 0;
   anim = 0;
+  nivelP = 1; nivelV = 0;
+  nivelAtual.est = PEX_LISTA;
   corNova = 0;
   nomeNovo[0] = 0;
   memset(animFocoCor, 0, sizeof animFocoCor);
@@ -122,11 +127,7 @@ void perfisedit_fechar(void) {
   if (!aberto) return;
   invalidar();
   aberto = 0;
-  if (tecladoPara && teclado_aberto()) {
-    SDL_Event e = { .type = SDL_KEYDOWN };
-    e.key.keysym.sym = SDLK_ESCAPE;
-    teclado_evento(&e);
-  }
+  if (tecladoPara) teclado_fechar_imediato();
   tecladoPara = 0;
 }
 
@@ -325,7 +326,16 @@ void perfisedit_atualizar(float dt, Uint32 agora) {
   atenderTeclado();
   if (!aberto) return;
   int reduzida = ajustes_animacoes_reduzidas();
-  anim = anim_reduzida(anim_mola(anim, 1, dt, NV_MOTION_VEIL_K), 1, reduzida);
+  if (nivelAtual.est != est) {
+    nivelAnterior = nivelAtual;
+    nivelSentido = est > nivelAtual.est ? 1 : -1;
+    nivelP = nivelV = 0;
+  }
+  nivelAtual.est = est;
+  nivelAtual.foco = foco; nivelAtual.alvo = alvo; nivelAtual.cor = corNova;
+  float fade = fmaxf(0, dt) * 1000 / NV_MOTION_FADE_REDUCED_MS;
+  nivelP = reduzida ? fminf(1, nivelP + fade) : anim_mola2(&nivelV, nivelP, 1, dt, NV_MOTION_GLIDE_W);
+  anim = reduzida ? fminf(1, anim + fade) : anim_mola(anim, 1, dt, NV_MOTION_VEIL_K);
   for (int i = 0; i < PEX_COR_TOTAL; i++) {
     float destino = est == PEX_COR && foco == i ? 1 : 0;
     animFocoCor[i] = anim_reduzida(anim_mola(animFocoCor[i], destino, dt, NV_MOTION_FOCUS_K), destino, reduzida);
@@ -406,7 +416,7 @@ static void desenharLinhas(GfxRect painel, int linhas, float linhaH, float gap, 
     txt_desenhar_alpha(t, tx, r.y + (r.h - t.h) * 0.5f, a);
     if (protegido)
       perfis_ui_selo_pin(tx + t.w + NV_SP_ITEMS, r.y + r.h * 0.5f, 1, a);
-    ponteiro_alvo(r.x, r.y, r.w, r.h, lista ? focarLista : focarAcao, NULL, i, 0);
+    if (!desenhaAntigo && !gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, lista ? focarLista : focarAcao, NULL, i, 0);
   }
 }
 
@@ -445,7 +455,7 @@ static void desenharCores(GfxRect painel, float a) {
       perfis_ui_icone((GfxRect){ cx - glifo * 0.5f, cy - glifo * 0.5f, glifo, glifo },
                        "aj_check", NV_C_GLASS_FG, a);
     }
-    ponteiro_alvo(r.x, r.y, r.w, r.h, focarCor, NULL, i, 0);
+    if (!desenhaAntigo && !gfx_transformado()) ponteiro_alvo(r.x, r.y, r.w, r.h, focarCor, NULL, i, 0);
   }
   perfis_ui_hint(x, painel.y + painel.h - PEX_PAD - NV_TXT_BODY_SIZE, "Voltar", "Voltar", 0, a);
 }
@@ -469,24 +479,13 @@ static void desenharConfirma(GfxRect painel, float a) {
   GfxRect b1 = { x + outW[0] + MODAL21_BOTAO_GAP, by, outW[1], MODAL21_BOTAO_H };
   modal21_botao(b0, r0, NULL, foco == 0, MODAL21_BTN_NORMAL, a);
   modal21_botao(b1, r1, NULL, foco == 1, MODAL21_BTN_PERIGO, a);
-  ponteiro_alvo(b0.x, b0.y, b0.w, b0.h, focarConfirma, ativarConfirma, 0, 0);
-  ponteiro_alvo(b1.x, b1.y, b1.w, b1.h, focarConfirma, ativarConfirma, 1, 0);
+  if (!desenhaAntigo && !gfx_transformado()) {
+    ponteiro_alvo(b0.x, b0.y, b0.w, b0.h, focarConfirma, ativarConfirma, 0, 0);
+    ponteiro_alvo(b1.x, b1.y, b1.w, b1.h, focarConfirma, ativarConfirma, 1, 0);
+  }
 }
 
-void perfisedit_desenhar(Uint32 agora) {
-  if (!aberto || anim < 0.004f) return;
-  if (teclado_aberto()) {
-    teclado_desenhar(agora);
-    return;
-  }
-  float a = anim;
-  ponteiro_camada();
-  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
-  if (est != PEX_CONFIRMA) {
-    unsigned vtok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
-    perfis_ui_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, vtok, GFX_TOK_A(vtok) * a);
-  }
-
+static void desenharNivel(Uint32 agora, float a, int fundoModal) {
   float w = (est == PEX_CONFIRMA) ? MODAL21_PERGUNTA_W : fminf(PEX_LARG, NV_TELA_W - 2 * NV_SP_ITEMS);
   int linhas = est == PEX_ACAO ? (podeRemover() ? 3 : 2) : perfis_n() + podeAdicionar();
   float gap = NV_SP_BLOCKS, linhaH = PEX_LINHA_H;
@@ -501,8 +500,10 @@ void perfisedit_desenhar(Uint32 agora) {
     linhaH = (h - PEX_LINHA_Y - NV_TXT_BODY_SIZE - PEX_PAD) / linhas - gap;
   }
   GfxRect painel = { (NV_TELA_W - w) * 0.5f, (NV_TELA_H - h) * 0.5f, w, h };
-  if (est == PEX_CONFIRMA)
+  if (est == PEX_CONFIRMA && fundoModal)
     modal21_desenhar_fundo((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, painel, (float)NV_R_ISLAND_MODAL, a);
+  else if (est == PEX_CONFIRMA && !ajustes_vidro())
+    gfx_material_tv(painel, (float)NV_R_ISLAND_MODAL / painel.h, GFX_MAT_MODAL, a);
   else
     perfis_ui_painel(painel, a);
   if (est == PEX_COR) desenharCores(painel, a);
@@ -533,3 +534,46 @@ void perfisedit_desenhar(Uint32 agora) {
                   "Voltar", est == PEX_LISTA ? "Fechar" : "Voltar à lista", 0, a);
   }
 }
+
+void perfisedit_desenhar(Uint32 agora) {
+  if (!aberto || anim < 0.004f) return;
+  int tecAberto = teclado_aberto();
+  if (tecAberto && (teclado_fluxo00_ativo() || (direto && est == PEX_LISTA))) {
+    teclado_desenhar(agora);
+    return;
+  }
+  ponteiro_camada();
+  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
+  int red = ajustes_animacoes_reduzidas();
+  float old = red ? 1 - nivelP : fmaxf(0, 1 - 2.5f * nivelP);
+  float op = red ? nivelP : anim_clamp((nivelP - 0.25f) / 0.75f, 0, 1);
+  int temAntigo = old > 0.001f && nivelAnterior.est != est;
+  float dx = red ? 0 : nivelSentido * NV_MOTION_ENTER_DY * (1 - nivelP);
+  int fundoModalDireto = est == PEX_CONFIRMA && !temAntigo && fabsf(dx) <= 0.05f;
+  if (!fundoModalDireto) {
+    unsigned vtok = ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
+    perfis_ui_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, vtok, anim);
+  }
+  if (temAntigo) {
+    PEXEstado e = est;
+    int f = foco, d = alvo, c = corNova;
+    est = nivelAnterior.est; foco = nivelAnterior.foco;
+    alvo = nivelAnterior.alvo; corNova = nivelAnterior.cor;
+    desenhaAntigo = 1;
+    desenharNivel(agora, anim * old, 0);
+    desenhaAntigo = 0;
+    est = e; foco = f; alvo = d; corNova = c;
+  }
+  if (fabsf(dx) > 0.05f) gfx_transformar(0, 0, 1, dx, 0);
+  desenharNivel(agora, anim * op, fundoModalDireto);
+  if (fabsf(dx) > 0.05f) gfx_sem_transformar();
+  if (tecAberto) teclado_desenhar(agora);
+}
+
+#ifdef AJUSTES_TESTE
+void perfisedit_teste_motion(float *a, float *np, int *dir) {
+  if (a) *a = anim;
+  if (np) *np = nivelP;
+  if (dir) *dir = nivelSentido;
+}
+#endif

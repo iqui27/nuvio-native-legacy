@@ -45,8 +45,19 @@ if [ "${NUVIO_TPK_ARCH:-}" = x86_64 ]; then
 fi
 cd "$(dirname "$0")/.." && source tools/ctr.sh
 source tools/tpk/sdk.sh
+: "${TPK_IMAGE_SUFFIX:=}"
+# Match the selected SDK, even when the caller requests GCC 14 and requires armel.
+if [ "$TPK_IMAGE_SUFFIX" = -gcc14 ]; then
+  export NUVIO_TPK_GCC14=1
+else
+  export NUVIO_TPK_GCC14=0
+fi
 RAIZ="$PWD"
 CACHE="${NUVIO_TPK_CACHE:-$HOME/.cache/nuvio-tpk}"
+TPK_PREFIX_REL="prefix${TPK_IMAGE_SUFFIX}"
+TPK_PREFIX="$CACHE/$TPK_PREFIX_REL"
+DTS_PREFIX_REL="prefix-dts${TPK_IMAGE_SUFFIX}"
+DTS_PREFIX="$CACHE/$DTS_PREFIX_REL"
 SAIDA="build/tpk"
 [ "${NV_TPK40_DTS_EXPERIMENTAL:-}" != 1 ] || SAIDA="$SAIDA/experimental-dts"
 mkdir -p "$SAIDA" "$CACHE"
@@ -102,10 +113,10 @@ if [ "$(cat "$CACHE/src/libass-nv/.nv-stamp" 2>/dev/null)" != "$NV_ASS_STAMP" ];
   printf "%s" "$NV_ASS_STAMP" > "$CACHE/src/libass-nv/.nv-stamp"
 fi
 
-if [ ! -f "$CACHE/prefix/lib/libSDL2.a" ] || [ ! -f "$CACHE/prefix/lib/libSDL2_ttf.a" ] ||
-   [ ! -f "$CACHE/prefix/lib/libwebp.a" ] || [ ! -f "$CACHE/prefix/lib/.sdlimage-webp" ] ||
-   [ ! -f "$CACHE/prefix/lib/libass.a" ] || [ ! -f "$CACHE/prefix/lib/.ttf-freetype-externo" ] ||
-   [ "$(cat "$CACHE/prefix/lib/.libass-nv" 2>/dev/null)" != "$NV_ASS_STAMP" ]; then
+if [ ! -f "$TPK_PREFIX/lib/libSDL2.a" ] || [ ! -f "$TPK_PREFIX/lib/libSDL2_ttf.a" ] ||
+   [ ! -f "$TPK_PREFIX/lib/libwebp.a" ] || [ ! -f "$TPK_PREFIX/lib/.sdlimage-webp" ] ||
+   [ ! -f "$TPK_PREFIX/lib/libass.a" ] || [ ! -f "$TPK_PREFIX/lib/.ttf-freetype-externo" ] ||
+   [ "$(cat "$TPK_PREFIX/lib/.libass-nv" 2>/dev/null)" != "$NV_ASS_STAMP" ]; then
   echo "[deps] SDL2/SDL2_image/SDL2_ttf estaticos (demora na primeira vez)"
   mkdir -p "$CACHE/src"
   for u in https://github.com/libsdl-org/SDL/releases/download/release-2.30.9/SDL2-2.30.9.tar.gz \
@@ -124,7 +135,7 @@ if [ ! -f "$CACHE/prefix/lib/libSDL2.a" ] || [ ! -f "$CACHE/prefix/lib/libSDL2_t
     [ -d "$d" ] || curl -fsSL "$u" | tar xJ -C "$CACHE/src"
   done
   cp tools/tpk/deps.sh "$CACHE/deps.sh"
-  ctr_run --rm --platform "$TPK_PLATFORM" -v "$CACHE:/w" "$TPK_IMAGE" sh /w/deps.sh
+  ctr_run --rm --platform "$TPK_PLATFORM" -e NUVIO_TPK_PREFIX="/w/$TPK_PREFIX_REL" -v "$CACHE:/w" "$TPK_IMAGE" sh /w/deps.sh
 fi
 
 # DTS/TrueHD -> Dolby Digital 5.1 (docs/features/dts/README.md): FFmpeg 7.1.5
@@ -136,7 +147,6 @@ fi
 # NV_TPK_PACOTES=NuvioTpk40 NV_TPK40_DTS_EXPERIMENTAL=1 bash tools/tpk.sh
 # Nao comprovado em TV; arquivo marcado experimental, sem anexo de atualizacao.
 sha256_de() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
-DTS_PREFIX="$CACHE/prefix-dts"
 DTS_VOL=""
 if [ "${NV_TPK_SEM_DTS:-}" != 1 ]; then
   DTS_VER=$(sed -n 's/^VERSION=//p' tools/build-dts-ffmpeg.sh)
@@ -160,10 +170,10 @@ if [ "${NV_TPK_SEM_DTS:-}" != 1 ]; then
     # GitHub) o usuario do host nao apaga nem escreve la. Apagar o velho e gravar
     # o carimbo (por ultimo: so build completo vale) ficam dentro do container.
     ctr_run --rm --platform "$TPK_PLATFORM" -v "$CACHE:/w" \
-      -e NUVIO_DTS_TARGET=tpk -e NUVIO_DTS_SRC="/w/src/ffmpeg-$DTS_VER" -e NUVIO_DTS_ROOT=/w/prefix-dts \
+      -e NUVIO_DTS_TARGET=tpk -e NUVIO_DTS_SRC="/w/src/ffmpeg-$DTS_VER" -e NUVIO_DTS_ROOT="/w/$DTS_PREFIX_REL" \
       -e NUVIO_DTS_BUILD=/tmp/nuvio-dts-build -e NUVIO_DTS_JOBS="${NUVIO_BUILD_JOBS:-6}" \
       -e NUVIO_DTS_CARIMBO="$DTS_CARIMBO" \
-      "$TPK_IMAGE" sh -c 'rm -rf /w/prefix-dts && sh /w/build-dts-ffmpeg.sh && printf "%s" "$NUVIO_DTS_CARIMBO" > /w/prefix-dts/.carimbo'
+      "$TPK_IMAGE" sh -c 'rm -rf "$NUVIO_DTS_ROOT" && sh /w/build-dts-ffmpeg.sh && printf "%s" "$NUVIO_DTS_CARIMBO" > "$NUVIO_DTS_ROOT/.carimbo"'
   fi
   DTS_VOL="-v $DTS_PREFIX:/dts"
 fi
@@ -182,11 +192,19 @@ P2P_VOL=""
 [ -n "$NV_P2P_DIR" ] && P2P_VOL="-v $NV_P2P_DIR:/p2p"
 ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
   -e NUVIO_TPK_SAIDA="$SAIDA" -e NUVIO_BUILD_JOBS="${NUVIO_BUILD_JOBS:-6}" \
-  -e NUVIO_SDK_ID="$(ctr_image_inspect "$TPK_IMAGE"):$CACHE:$NV_P2P_DIR" \
+  -e NUVIO_TPK_ZLIB="$TPK_ZLIB" \
+  -e OBJDUMP="$TPK_OBJDUMP" -e READELF="$TPK_READELF" \
+  -e NUVIO_SDK_ID="$(ctr_image_inspect "$TPK_IMAGE"):$TPK_PREFIX:$NV_P2P_DIR" \
   -e NUVIO_P2P_MOTOR="${NV_P2P_DIR:+1}" -e NV_TPK40_DTS_EXPERIMENTAL="${NV_TPK40_DTS_EXPERIMENTAL:-}" \
   -e NUVIO_EXTRA_CFLAGS="${NUVIO_EXTRA_CFLAGS:-}" -e NV_TPK_SEM_ASS="${NV_TPK_SEM_ASS:-}" \
-  -v "$RAIZ":/work -v "$CACHE/prefix":/deps -w /work "$TPK_IMAGE" sh -c '
+  -e NUVIO_TPK_GCC14="$NUVIO_TPK_GCC14" \
+  -v "$RAIZ":/work -v "$TPK_PREFIX":/deps -w /work "$TPK_IMAGE" sh -c '
   set -e
+  OBJDUMP="${OBJDUMP:-objdump}"
+  READELF="${READELF:-readelf}"
+  export OBJDUMP READELF
+  command -v "$OBJDUMP" >/dev/null || { echo "OBJDUMP nao encontrado: $OBJDUMP" >&2; exit 1; }
+  command -v "$READELF" >/dev/null || { echo "READELF nao encontrado: $READELF" >&2; exit 1; }
   # ASS pelo libass (#ass-tpk): o mesmo backend do webOS (src/assrender.c). NV_TPK_SEM_ASS=1
   # volta ao texto simples (diagnostico). O libass e estatico, com FreeType/HarfBuzz/FriBidi.
   ASS_CFLAGS="-DNV_ASS_LIBASS"; ASS_LIBS="-lass -lharfbuzz -lfribidi -lfreetype"
@@ -211,7 +229,14 @@ ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
   # o -D tem de ir na linha de comando, SO para esse arquivo.
   P2P_CFLAGS=""
   [ "${NUVIO_P2P_MOTOR:-}" = "1" ] && P2P_CFLAGS="-DNV_P2P_MOTOR -DNV_P2P_MOTOR_DLOPEN -I/p2p/include"
-  FLAGS="$CFLAGS -DNV_TPK $ASS_CFLAGS -include src/tpk.h -fvisibility=hidden -Wno-unused-result $NUVIO_EXTRA_CFLAGS"
+  FLAGS="$CFLAGS ${CPPFLAGS:-} -DNV_TPK $ASS_CFLAGS -include src/tpk.h -fvisibility=hidden -Wno-unused-result $NUVIO_EXTRA_CFLAGS"
+  MOTOR_FLAGS=-D_GNU_SOURCE
+  if [ "${NUVIO_TPK_GCC14:-0}" = 1 ]; then
+    # GCC 14 rejects implicit strcasestr() and -include src/tpk.h pulls <string.h>
+    # before file-local #define _GNU_SOURCE directives (e.g. fontesonda.c).
+    FLAGS="$FLAGS -D_GNU_SOURCE="
+    MOTOR_FLAGS=""
+  fi
   # DTS/TrueHD -> AC3: o FFmpeg montado em /dts (bloco [deps] acima; ausente com
   # NV_TPK_SEM_DTS=1). -DNV_DTS_FFMPEG entra na .so dos hosts 6+ e, so com
   # NV_TPK40_DTS_EXPERIMENTAL=1, tambem nos objetos tpk40; o 1b/3 recompila
@@ -227,8 +252,8 @@ ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
   KEY=$( { cat /tmp/flags; sha256sum tools/tpk.sh tools/native-objects.mk; printf "%s" "$NUVIO_SDK_ID|$FLAGS|$P2P_CFLAGS|$DTS_CFLAGS|${NV_TPK40_DTS_EXPERIMENTAL:-}"; } | sha256sum | cut -d" " -f1)
   O="$NUVIO_TPK_SAIDA/objects/$KEY/common"; O40="$NUVIO_TPK_SAIDA/objects/$KEY/tpk40"
   SOURCES=$(ls src/*.c src/dts/*.c | grep -v "src/video_tizen.c")
-  make -s -f tools/native-objects.mk -j "$NUVIO_BUILD_JOBS" CC=gcc OBJDIR="$O" SOURCES="$SOURCES" \
-    NATIVE_FLAGS="$FLAGS $P2P_CFLAGS $DTS_CFLAGS @/tmp/flags -I/deps/include -I/deps/include/SDL2" MOTOR_FLAGS=-D_GNU_SOURCE
+  make -s -f tools/native-objects.mk -j "$NUVIO_BUILD_JOBS" CC="${CC:-gcc}" OBJDIR="$O" SOURCES="$SOURCES" \
+    NATIVE_FLAGS="$FLAGS $P2P_CFLAGS $DTS_CFLAGS @/tmp/flags -I/deps/include -I/deps/include/SDL2" MOTOR_FLAGS="$MOTOR_FLAGS"
   # Preserva a ordem original de link (basename alfabetico), inclusive dts/.
   ORDER=$(for f in $SOURCES; do echo "$(basename "$f") $f"; done | sort | cut -d" " -f2)
   OBJECTS=""
@@ -238,21 +263,23 @@ ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
   # sistema (API nativa publica do Tizen). libwebp tambem estatica (o Tizen nao
   # a expoe a apps; o SDL_image decodifica WebP com ela). curl e libjpeg continuam
   # por dlopen em execucao, como na LG (rede.c, jpegrapido.c, webp.c).
-  gcc -shared -o /work/$NUVIO_TPK_SAIDA/libnuvio.so $OBJECTS -Wl,--no-undefined \
+  "${CC:-gcc}" -shared -o /work/$NUVIO_TPK_SAIDA/libnuvio.so $OBJECTS -Wl,--no-undefined \
     -Wl,-soname,libnuvio.so -Wl,--exclude-libs,ALL \
-    -L/deps/lib -lSDL2_ttf -lSDL2_image -lwebpdemux -lwebp -lsharpyuv -lSDL2 $ASS_LIBS $DTS_LIBS /usr/lib/arm-linux-gnueabi/libz.a \
+    -L/deps/lib -lSDL2_ttf -lSDL2_image -lwebpdemux -lwebp -lsharpyuv -lSDL2 $ASS_LIBS $DTS_LIBS "$NUVIO_TPK_ZLIB" \
     -lGLESv2 -ldl -lpthread -lm -lrt
   echo "  $(ls -la /work/$NUVIO_TPK_SAIDA/libnuvio.so | awk "{print \$5}") bytes"
   if [ -n "$DTS_LIBS" ]; then echo "  DTS/TrueHD -> AC3: FFmpeg ligado (avcodec $(sed -n "s/^#define LIBAVCODEC_VERSION_MAJOR *//p" /dts/include/libavcodec/version_major.h))"
   else echo "  DTS/TrueHD -> AC3: SEM FFmpeg (NV_TPK_SEM_DTS=1): DTS/TrueHD seguem mudos"; fi
-  objdump -T /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep -oE "GLIBC_[0-9.]+" | sort -uV | tail -1 | sed "s/^/  glibc minima: /"
-  objdump -p /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep NEEDED
-  objdump -T /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep -E " nv_tpk_" | awk "{print \"  exporta \" \$NF}"
+  "$OBJDUMP" -T /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep -oE "GLIBC_[0-9.]+" | sort -uV | tail -1 | sed "s/^/  glibc minima: /"
+  sh /work/tools/tpk/check-glibc.sh /work/$NUVIO_TPK_SAIDA/libnuvio.so
+  "$OBJDUMP" -p /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep NEEDED
+  "$OBJDUMP" -T /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep -E " nv_tpk_" | awk "{print \"  exporta \" \$NF}"
+  "$READELF" -V /work/$NUVIO_TPK_SAIDA/libnuvio.so >/dev/null
   # Todo [DllImport("libnuvio.so")] do host tem de estar EXPORTADO (-fvisibility=hidden
   # esconde o que nao leva visibility("default"): EntryPointNotFoundException em
   # "apps-init" em 8 TVs da 1.7.4).
   for f in $(grep -rhoE "DllImport\(\"libnuvio.so\"\)\] static extern [a-z]+ nv_[a-z0-9_]+" tizen-tpk/*.cs tizen-tpk/NuvioTpk40/*.cs | awk "{print \$NF}" | sort -u); do
-    objdump -T /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep -qE " $f\$" || { echo "libnuvio.so nao exporta $f (falta visibility default?)" >&2; exit 1; }
+    "$OBJDUMP" -T /work/$NUVIO_TPK_SAIDA/libnuvio.so | grep -qE " $f\$" || { echo "libnuvio.so nao exporta $f (falta visibility default?)" >&2; exit 1; }
   done
 
   echo "[1b/3] libnuvio-tpk40.so (Tizen 4/5: -DNV_TPK40, sem TLS, com DT_HASH)"
@@ -269,35 +296,36 @@ ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
     [ -n "$DTS_LIBS" ] || { echo "Experimental TPK40 requires FFmpeg" >&2; exit 1; }
     DTS40_CFLAGS="$DTS_CFLAGS -DNV_TPK40_DTS_EXPERIMENTAL"; DTS40_LIBS="$DTS_LIBS"
   fi
-  make -s -f tools/native-objects.mk -j "$NUVIO_BUILD_JOBS" CC=gcc OBJDIR="$O40" SOURCES="$SOURCES40" \
+  make -s -f tools/native-objects.mk -j "$NUVIO_BUILD_JOBS" CC="${CC:-gcc}" OBJDIR="$O40" SOURCES="$SOURCES40" \
     NATIVE_FLAGS="$FLAGS -DNV_TPK40 $DTS40_CFLAGS @/tmp/flags -I/deps/include -I/deps/include/SDL2"
   OBJ40=""
   for f in $ORDER; do
     if printf "%s\n" "$SOURCES40" | grep -qxF "$f"; then OBJ40="$OBJ40 $O40/${f%.c}.o"; else OBJ40="$OBJ40 $O/${f%.c}.o"; fi
   done
-  gcc -shared -o /work/$NUVIO_TPK_SAIDA/libnuvio-tpk40.so $OBJ40 -Wl,--no-undefined \
+  "${CC:-gcc}" -shared -o /work/$NUVIO_TPK_SAIDA/libnuvio-tpk40.so $OBJ40 -Wl,--no-undefined \
     -Wl,-soname,libnuvio.so -Wl,--exclude-libs,ALL -Wl,--hash-style=both \
-    -L/deps/lib -lSDL2_ttf -lSDL2_image -lwebpdemux -lwebp -lsharpyuv -lSDL2 $ASS_LIBS $DTS40_LIBS /usr/lib/arm-linux-gnueabi/libz.a \
+    -L/deps/lib -lSDL2_ttf -lSDL2_image -lwebpdemux -lwebp -lsharpyuv -lSDL2 $ASS_LIBS $DTS40_LIBS "$NUVIO_TPK_ZLIB" \
     -lGLESv2 -ldl -lpthread -lm -lrt
   echo "  $(ls -la /work/$NUVIO_TPK_SAIDA/libnuvio-tpk40.so | awk "{print \$5}") bytes"
   # CONFERENCIA que o carregador de ELF do host exige (ele recusa o contrario):
   L40=/work/$NUVIO_TPK_SAIDA/libnuvio-tpk40.so
-  if readelf -lW "$L40" | grep -qE "^\s*TLS\s"; then
+  if "$READELF" -lW "$L40" | grep -qE "^\s*TLS\s"; then
     echo "libnuvio-tpk40.so tem segmento PT_TLS: sobrou _Thread_local em algum lugar" >&2; exit 1; fi
-  if readelf -rW "$L40" | grep -qE "R_ARM_TLS_"; then
-    echo "libnuvio-tpk40.so tem relocacao de TLS:" >&2; readelf -rW "$L40" | grep -E "R_ARM_TLS_" | head >&2; exit 1; fi
-  if readelf -sW --dyn-syms "$L40" | grep -q "__tls_get_addr"; then
+  if "$READELF" -rW "$L40" | grep -qE "R_ARM_TLS_"; then
+    echo "libnuvio-tpk40.so tem relocacao de TLS:" >&2; "$READELF" -rW "$L40" | grep -E "R_ARM_TLS_" | head >&2; exit 1; fi
+  if "$READELF" -sW --dyn-syms "$L40" | grep -q "__tls_get_addr"; then
     echo "libnuvio-tpk40.so ainda chama __tls_get_addr" >&2; exit 1; fi
-  if ! readelf -dW "$L40" | grep -qE "\(HASH\)"; then
+  if ! "$READELF" -dW "$L40" | grep -qE "\(HASH\)"; then
     echo "libnuvio-tpk40.so sem DT_HASH (o link ignorou --hash-style=both?)" >&2; exit 1; fi
   echo "  sem PT_TLS, sem R_ARM_TLS_*, sem __tls_get_addr, com DT_HASH: ok"
-  readelf -rW "$L40" | grep -oE "R_ARM_[A-Z0-9_]+" | sort | uniq -c | sed "s/^/  reloc /"
-  objdump -T "$L40" | grep -E " nv_tpk" | awk "{print \"  exporta \" \$NF}"
+  sh /work/tools/tpk/check-glibc.sh "$L40"
+  "$READELF" -rW "$L40" | grep -oE "R_ARM_[A-Z0-9_]+" | sort | uniq -c | sed "s/^/  reloc /"
+  "$OBJDUMP" -T "$L40" | grep -E " nv_tpk" | awk "{print \"  exporta \" \$NF}"
   # Todo [DllImport("libnuvio.so")] do host tem de estar EXPORTADO (-fvisibility=hidden
   # esconde o que nao leva visibility("default"): EntryPointNotFoundException em
   # "apps-init" em 8 TVs da 1.7.4).
   for f in $(grep -rhoE "DllImport\(\"libnuvio.so\"\)\] static extern [a-z]+ nv_[a-z0-9_]+" tizen-tpk/*.cs tizen-tpk/NuvioTpk40/*.cs | awk "{print \$NF}" | sort -u); do
-    objdump -T "$L40" | grep -qE " $f\$" || { echo "libnuvio-tpk40.so nao exporta $f (falta visibility default?)" >&2; exit 1; }
+    "$OBJDUMP" -T "$L40" | grep -qE " $f\$" || { echo "libnuvio-tpk40.so nao exporta $f (falta visibility default?)" >&2; exit 1; }
   done
 '
 

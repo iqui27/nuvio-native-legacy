@@ -23,7 +23,7 @@ static char urlAtual[420];
 static char pagina[200];
 static char codigoTela[16], paginaTela[200];   // copias do laco de desenho
 
-typedef struct { unsigned geracao; int novo; char url[420], anterior[8]; } Pedido;
+typedef struct { unsigned geracao; int novo; char url[420], anterior[PAREAR_LOGIN_CAP]; } Pedido;
 
 static const char *base(void) {
 #ifdef NV_LINUX_DESKTOP
@@ -122,6 +122,15 @@ void parear_rede_passo(const char *urlLogin, int ligado) {
       free(p);
     }
   }
+}
+
+int parear_rede_d64_restante(void) {
+  int s = -1;
+  long agora = (long)time(NULL);
+  SDL_AtomicLock(&trava);
+  if (parear_codigo_d64(ctl.codigo)) s = ctl.expira > agora ? (int)(ctl.expira - agora) : 0;
+  SDL_AtomicUnlock(&trava);
+  return s;
 }
 
 const char *parear_rede_codigo(void) {
