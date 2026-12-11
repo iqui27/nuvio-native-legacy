@@ -1032,7 +1032,9 @@ static int gravarInterno(const char *nome, const char *conteudo, int leve) {
                     !strncmp(nome, "diario-rev-u", sizeof "diario-rev-u" - 1) ||
                     !strncmp(nome, "diario-revog-u", sizeof "diario-revog-u" - 1) ||
                     !strncmp(nome, "trakt-p", sizeof "trakt-p" - 1) ||
-                    !strncmp(nome, "simkl-p", sizeof "simkl-p" - 1);
+                    !strncmp(nome, "simkl-p", sizeof "simkl-p" - 1) ||
+                    !strncmp(nome, "trakt-mig-p", sizeof "trakt-mig-p" - 1) ||
+                    !strncmp(nome, "salvar-fila-remota", sizeof "salvar-fila-remota" - 1);
       ok = gravarAvulso(caminho, conteudo, duravel);
     }
     if (ok) dados_marcar_sujo(leve);
