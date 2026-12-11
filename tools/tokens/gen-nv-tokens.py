@@ -8,8 +8,9 @@ Tambem gera a tabela estatica de materiais (Vidro + Solido) derivada
 estritamente das variaveis ja existentes no JSON, alem do metadado opcional
 libMd5 quando presente.
 
-Uso: python3 tools/tokens/gen-nv-tokens.py [--check] [--src PATH] [--out PATH]
+Uso: python3 tools/tokens/gen-nv-tokens.py [--check] [--require-lib-md5] [--src PATH] [--out PATH]
   --check: falha (rc=1) se o header em disco difere do que seria gerado.
+  --require-lib-md5: falha (rc=1) se libMd5 nao foi informado no JSON.
 """
 import argparse
 import json
@@ -32,12 +33,25 @@ META_KEYS = {"libMd5", "lib_md5", "_meta", "meta"}
 # Todas as referencias apontam estritamente para variaveis ja existentes
 # em tools/tokens/pencil-vars.json (nenhuma variavel inventada).
 MATERIALS = (
-    ("NV_MAT_CHROME", "chrome", "glass-island", "blur-capsule", "glass-highlight", "solid-info", "island-solid-stroke"),
-    ("NV_MAT_ILHA", "ilha", "glass-island", "blur-capsule", "glass-highlight", "island-solid-fill", "island-solid-stroke"),
-    ("NV_MAT_MODAL", "modal", "glass-modal", "blur-surface", "glass-divider", "island-solid-fill-modal", "island-solid-stroke"),
-    ("NV_MAT_PAINEL", "painel", "glass-island", "blur-surface", "glass-divider", "glass-solid", "island-solid-stroke"),
-    ("NV_MAT_CHIP", "chip", "glass-chip", "blur-capsule", "glass-highlight", "solid-chip", "island-solid-stroke"),
-    ("NV_MAT_BOTAO", "botao", "glass-cta-base", "blur-capsule", "glass-highlight", "solid-key", "island-solid-stroke"),
+    ("NV_MAT_CHROME", "chrome", "glass-island", "blur-capsule", None, "solid-info", None),
+    ("NV_MAT_ILHA", "ilha", "glass-island", "blur-capsule", None, "island-solid-fill", None),
+    ("NV_MAT_MODAL", "modal", "glass-modal", "blur-surface", None, "island-solid-fill-modal", None),
+    ("NV_MAT_PAINEL", "painel", "glass-island", "blur-surface", None, "solid-info", None),
+    ("NV_MAT_CHIP", "chip", "glass-chip", "blur-capsule", "stroke-soft", "solid-chip", "stroke-soft"),
+    ("NV_MAT_BOTAO", "botao", "glass-chip", "blur-capsule", "stroke-soft", "solid-chip", "stroke-soft"),
+)
+MATERIAL_NAMES = [material[0] for material in MATERIALS] + [
+    "NV_MAT_COUNT", "NvMaterialId", "NvMaterialSpec", "nv_material_spec", "nv_tokens_lib_md5",
+]
+
+C_LITERAL_OR_COMMENT_RE = re.compile(r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'""", re.DOTALL)
+DEFINE_NAME_RE = re.compile(r"(?m)^[ \t]*#\s*define[ \t]+([A-Za-z_]\w*)")
+ENUM_BODY_RE = re.compile(r"\benum(?:\s+[A-Za-z_]\w*)?\s*\{([^{}]*)\}")
+ENUM_ITEM_RE = re.compile(r"(?:^|,)\s*(NV_MAT_\w*)\s*(?=[=,]|$)")
+TYPEDEF_NAME_RE = re.compile(r"\btypedef\b(?:[^;{}]|\{[^{}]*\})*\b(NvMaterialId|NvMaterialSpec)\s*;")
+FUNCTION_NAME_RE = re.compile(
+    r"(?m)^[ \t]*(?!\s*return\b)(?:[A-Za-z_]\w*\s+)*[A-Za-z_]\w*(?:\s+|\s*\*[\s*]*)"
+    r"(nv_material_spec|nv_tokens_lib_md5)\s*\([^;{}]*\)\s*[;{]"
 )
 
 
@@ -99,9 +113,8 @@ def build_materials(vars_):
         for key, expected in (
             (vidro_key, "color"),
             (blur_key, "number"),
-            (vborder_key, "color"),
             (solido_key, "color"),
-            (sborder_key, "color"),
+            *((key, "color") for key in (vborder_key, sborder_key) if key is not None),
         ):
             if key not in vars_:
                 raise ValueError(f"material '{surface}' referencia variavel ausente: ${key}")
@@ -113,6 +126,8 @@ def build_materials(vars_):
     lines = [
         "",
         "// Tabela estatica de materiais (Vidro + Solido) derivada de pencil-vars.json.",
+        "// vidro_densidade vem do alfa: (vidro_cor & 255u) / 255.0f.",
+        "// 0u em vidro_borda ou solido_borda indica contorno desligado (sem aro).",
         "typedef enum {",
     ]
     for idx, (enum_id, _, _, _, _, _, _) in enumerate(MATERIALS):
@@ -138,9 +153,9 @@ def build_materials(vars_):
     for idx, (enum_id, surface, vidro_key, blur_key, vborder_key, solido_key, sborder_key) in enumerate(MATERIALS):
         vidro_mac = color_macro(vidro_key)
         blur_mac = cname(blur_key)
-        vborder_mac = color_macro(vborder_key)
+        vborder_mac = color_macro(vborder_key) if vborder_key is not None else "0u"
         solido_mac = color_macro(solido_key)
-        sborder_mac = color_macro(sborder_key)
+        sborder_mac = color_macro(sborder_key) if sborder_key is not None else "0u"
         comma = "," if idx + 1 < len(MATERIALS) else ""
         lines += [
             f"    /* {surface}: vidro=${vidro_key} blur=${blur_key} solido=${solido_key} */",
@@ -197,7 +212,7 @@ def build(vars_, lib_md5=""):
         "#define NV_TOKENS_H",
         "",
         "// Metadados da exportacao da lib",
-        f"#define NV_TOKENS_LIB_MD5 {json.dumps(lib_md5)}",
+        f"static inline const char *nv_tokens_lib_md5(void) {{ return {json.dumps(lib_md5)}; }}",
     ]
     for g in ["txt", "r", "sp", "misc", "str", "eo", "color"]:
         if not groups[g]:
@@ -208,7 +223,7 @@ def build(vars_, lib_md5=""):
             lines.append(f"#define {n.ljust(w)} {v}  // ${k}")
     lines += build_materials(vars_)
     lines += ["", "#endif", ""]
-    names = ["NV_TOKENS_LIB_MD5"] + [n for g in groups.values() for n, _, _ in g]
+    names = [n for g in groups.values() for n, _, _ in g]
     return "\n".join(lines), names
 
 
@@ -220,27 +235,35 @@ def collisions(names, src_dir):
         if not p.is_file() or p.name == "nv_tokens.h":
             continue
         text = p.read_text(encoding="utf-8", errors="ignore")
-        for m in re.findall(r"#define +(NV_[A-Z0-9_]+)", text):
-            existing.add(m)
+        text = C_LITERAL_OR_COMMENT_RE.sub(lambda m: " " + "\n" * m[0].count("\n"), text)
+        existing.update(DEFINE_NAME_RE.findall(text))
+        if any(name in text for name in MATERIAL_NAMES):
+            for body in ENUM_BODY_RE.findall(text):
+                existing.update(ENUM_ITEM_RE.findall(body))
+            existing.update(TYPEDEF_NAME_RE.findall(text))
+            existing.update(FUNCTION_NAME_RE.findall(text))
     return sorted(set(names) & existing)
 
 
 def main():
     parser = argparse.ArgumentParser(description="Gera ou valida src/nv_tokens.h a partir de pencil-vars.json.")
     parser.add_argument("--check", action="store_true", help="Falha com rc=1 se o header divergir do gerado.")
+    parser.add_argument("--require-lib-md5", action="store_true", help="Falha se libMd5 estiver ausente no JSON.")
     parser.add_argument("--src", type=Path, default=SRC, help="Caminho do pencil-vars.json")
     parser.add_argument("--out", type=Path, default=OUT, help="Caminho do header nv_tokens.h")
     args = parser.parse_args()
 
     raw = json.loads(args.src.read_text(encoding="utf-8"))
     vars_, lib_md5 = parse_input(raw)
+    if args.require_lib_md5 and not lib_md5:
+        sys.exit("libMd5 ausente no JSON")
     text, names = build(vars_, lib_md5=lib_md5)
     if len(set(names)) != len(names):
         sys.exit("nome duplicado apos conversao")
     src_dir = args.out.parent if args.out.parent.name == "src" else ROOT / "src"
-    hits = collisions(names, src_dir)
+    hits = collisions(names + MATERIAL_NAMES, src_dir)
     if hits:
-        sys.exit("colisao com #define existente:\n" + "\n".join(hits))
+        sys.exit("colisao com simbolo existente:\n" + "\n".join(hits))
     if args.check:
         ok = args.out.exists() and args.out.read_text(encoding="utf-8") == text
         print("nv_tokens.h em dia" if ok else "nv_tokens.h DESATUALIZADO: rode o gerador")
