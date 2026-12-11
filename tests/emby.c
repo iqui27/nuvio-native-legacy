@@ -416,6 +416,9 @@ static void integracao(void) {
   r = emby_consultar("tt0002002", "movie", NULL, 0, NULL, NULL, &lista);
   assert(r == 2 && lista && strstr(lista[0].url, "/media/emby/Videos/1002/stream") && strstr(lista[0].url, "api_key="));
   { Legenda *sub = calloc(LEG_MAX, sizeof *sub); char id[64]; assert(sub);
+    assert(emby_eh_sessao_url(lista[0].url) == 1);
+    assert(!emby_eh_sessao_url("https://unknown.invalid") && !emby_eh_sessao_url("http://127.0.0.1:8096/fake"));
+    assert(!emby_eh_sessao_url(NULL) && !emby_eh_sessao_url(""));
     assert(emby_legendas(lista[0].url, sub, LEG_MAX, id, sizeof id) == 2);
     assert(!strcmp(id, "tt0002002") && !strcmp(sub[1].arquivo, "movie.en.ass"));
     assert(strstr(sub[1].url, "/media/emby/Videos/1002/mediasource_1002/Subtitles/5/Stream.ass"));
@@ -424,6 +427,13 @@ static void integracao(void) {
   free(lista); lista = NULL;
   r = emby_consultar("tmdb:4242:2:1", "series", NULL, 0, NULL, NULL, &lista);     // episode 3021 on demand
   assert(r == 2 && lista && strstr(lista[0].url, "/Videos/3021/stream"));
+  { Legenda *sub = calloc(LEG_MAX, sizeof *sub); char id[64]; assert(sub);
+    assert(emby_eh_sessao_url(lista[0].url) == 1);
+    assert(emby_legendas(lista[0].url, sub, LEG_MAX, id, sizeof id) == 2);
+    assert(!strcmp(id, "tmdb:4242:2:1") && !strcmp(sub[1].arquivo, "movie.en.ass"));
+    assert(strstr(sub[1].url, "/media/emby/Videos/3021/mediasource_3021/Subtitles/5/Stream.ass"));
+    assert(emby_legendas(lista[0].url, sub, LEG_MAX, NULL, 0) == 2);
+    free(sub); }
   free(lista); lista = NULL;
   snprintf(arq, sizeof arq, "%s/srvidx-p1-em.txt", dirDados);
   assert(stat(arq, &st) == 0);

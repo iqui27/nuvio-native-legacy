@@ -1,6 +1,7 @@
 // FONTES DO DIARIO (diariofontes.h).
 #include "diariofontes.h"
 #include "diario.h"
+#include "diarionomes.h"
 #include "dormiu.h"
 #include "farolsinal.h"
 #include "contalib.h"
@@ -29,9 +30,20 @@ int diariofontes_ano(const char *m) {
   return (a >= 1870 && a <= 2200) ? a : 0;
 }
 
+static char diarioTipoDe(const char *tipo, int t, int e) {
+  if (tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "show") || !strcmp(tipo, "s")))
+    return DIARIO_SERIE;
+  if (e > 0 || t > 0) return DIARIO_SERIE;
+  if (tipo && (!strcmp(tipo, "movie") || !strcmp(tipo, "m")))
+    return DIARIO_FILME;
+  return 0;
+}
+
 void diariofontes_nome(const CatItem *ci) {
   if (!ci || !ci->imdb[0] || !ci->titulo[0]) return;
-  diario_nome_definir(ci->imdb, ci->titulo, diariofontes_ano(ci->meta), ci->poster);
+  diario_nome_definir_tipo(ci->imdb,
+                           diarioTipoDe(ci->tipo, ci->temporada ? ci->temporada : ci->nTemporadas, ci->episodio),
+                           ci->titulo, diariofontes_ano(ci->meta), ci->poster);
 }
 
 void diariofontes_marcar_manual(const char *id, const char *tipo, int t, int e,
@@ -43,11 +55,11 @@ void diariofontes_marcar_manual(const char *id, const char *tipo, int t, int e,
   diario_separar_id(id, base, sizeof base, &t2, &e2);
   if (!base[0]) return;
   if (!t && !e) { t = t2; e = e2; }
-  if (titulo && titulo[0]) diario_nome_definir(base, titulo, ano, poster);
   memset(&d, 0, sizeof d);
   snprintf(d.id, sizeof d.id, "%s", base);
-  d.tipo = ((tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "s"))) || t || e)
+  d.tipo = ((tipo && (!strcmp(tipo, "series") || !strcmp(tipo, "show") || !strcmp(tipo, "s"))) || t || e)
            ? DIARIO_SERIE : DIARIO_FILME;
+  if (titulo && titulo[0]) diario_nome_definir_tipo(base, diarioTipoDe(tipo, t, e), titulo, ano, poster);
   d.temporada = (short)t;
   d.episodio = (short)e;
   d.origem = DIARIO_ORIG_MANUAL;
@@ -99,15 +111,16 @@ void diariofontes_player_passo(const CatItem *ci, int t, int e, double pos, doub
   char tipo;
   if (!ci || !ci->imdb[0]) return;
   diario_separar_id(ci->imdb, id, sizeof id, NULL, NULL);
-  tipo = !strcmp(ci->tipo, "series") ? DIARIO_SERIE : DIARIO_FILME;
-  if (!P.ativo || strcmp(P.id, id) || P.t != t || P.e != e) {
+  tipo = (!strcmp(ci->tipo, "series") || !strcmp(ci->tipo, "show") || t > 0 || e > 0) ? DIARIO_SERIE : DIARIO_FILME;
+  if (!P.ativo || strcmp(P.id, id) || P.tipo != tipo || P.t != t || P.e != e) {
     memset(&P, 0, sizeof P);
     P.ativo = 1;
     snprintf(P.id, sizeof P.id, "%s", id);
     P.tipo = tipo; P.t = t; P.e = e;
     P.tmdb = ci->tmdb;
     P.hora = horaAgora();
-    diariofontes_nome(ci);
+    if (ci->titulo[0])
+      diario_nome_definir_tipo(ci->imdb, tipo, ci->titulo, diariofontes_ano(ci->meta), ci->poster);
   }
   P.dur = dur;
   if (tocando && dt > 0 && dt < 5) P.seg += dt;
@@ -146,7 +159,9 @@ void diariofontes_passo(void) {
     nLibUlt = nLib;
     for (i = 0; i < nLib; i++) {
       const ContaLibItem *it = contalib_item(i);
-      if (it && it->titulo[0]) diario_nome_definir(it->id, it->titulo, diariofontes_ano(it->meta), it->poster);
+      if (it && it->titulo[0])
+        diario_nome_definir_tipo(it->id, diarioTipoDe(it->tipo, 0, 0),
+                                 it->titulo, diariofontes_ano(it->meta), it->poster);
     }
   }
   if (rev == revVista && perfil == perfilVisto) return;
@@ -160,7 +175,7 @@ void diariofontes_passo(void) {
     d = &lote[k++];
     memset(d, 0, sizeof *d);
     snprintf(d->id, sizeof d->id, "%s", v->id);
-    d->tipo = (!strcmp(v->tipo, "series") || v->temporada || v->episodio) ? DIARIO_SERIE : DIARIO_FILME;
+    d->tipo = (!strcmp(v->tipo, "series") || !strcmp(v->tipo, "show") || v->temporada || v->episodio) ? DIARIO_SERIE : DIARIO_FILME;
     d->temporada = (short)v->temporada; d->episodio = (short)v->episodio;
     d->origem = DIARIO_ORIG_CONTA;
     d->quando = v->vistoMs / 1000;
