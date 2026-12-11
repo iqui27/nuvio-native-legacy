@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "dts/dts_pipeline.h"
+#include "dts/dts_iec61937.h"
 #include "webosver.h"
 #include <assert.h>
 #include <stdlib.h>
@@ -153,6 +154,12 @@ int main(int argc,char **argv) {
  m.dovi_profile=7;m.dovi_bl_present=1;m.dovi_rpu_present=1;assert(!dts_pipeline_load(p,&m,2.5));
  m.dovi_profile=8;m.dovi_el_present=1;assert(!dts_pipeline_load(p,&m,2.5));
  m.dovi_el_present=0;assert(dts_pipeline_load(p,&m,2.5));dts_pipeline_destroy(p);
+ p=dts_pipeline_create("app","\"window",0,event,&loads);assert(p);
+ m.dovi_profile=0;m.hdr[0]=0;strcpy(m.audio_codec,NV_DTS_CORE_PCM);
+ m.sample_rate=44100;assert(!dts_pipeline_load(p,&m,2.5));m.sample_rate=48000;
+ setenv("DTS_EXPECT_PCM","1",1);
+ assert(dts_pipeline_load(p,&m,2.5));dts_pipeline_destroy(p);
+ unsetenv("DTS_EXPECT_PCM");strcpy(m.audio_codec,"aac");
  // The adapter ABI is selected automatically in production. It must not
  // decide whether the firmware is safe to flush.
  assert(!setenv("DTS_FORBID_NATIVE_FLUSH","1",1));

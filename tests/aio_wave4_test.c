@@ -13,6 +13,13 @@ static int mockAddonsN;
 static Stream traceStream;
 
 int fontefalha_filtro_ativo(void) { return mockLocalFilterActive; }
+void fontefalha_filtro(FonteFiltroConfig *saida) { if (saida) memset(saida, 0, sizeof *saida); }
+int ajustes_tamanho_max_gb(void) { return 0; }
+int gfx_vidro_sem_aro = 0;
+int gfx_vidro_camada = 0;
+GLuint gfx_modal_blur_obter(void) { return 0; }
+void gfx_vidro_cobrir(void) {}
+GLuint gfx_vidro_fonte_fixa(GLuint tex) { return tex; }
 int aiopair_start(const char *s) { (void)s; return 1; }
 int aiopair_start_escopo(const char *s, const char *b) { (void)s; (void)b; return 1; }
 void aiopair_close(void) { }
@@ -60,6 +67,17 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   captureText(s);
   return (TxtLinha){0};
 }
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
+void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) { (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca;  }
+TxtEstilo txt_papel(int corpo, int peso) { (void)peso; return corpo >= 28 ? TXT_ILHA_TITULO : TXT_ILHA_SUB; }
+TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) { (void)e; (void)r; (void)g; (void)b; (void)a; captureText(s); return (TxtLinha){0}; }
+TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) { (void)e; (void)r; (void)g; (void)b; (void)a; (void)w; captureText(s); return (TxtLinha){0}; }
+void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (void)x; (void)y; (void)alpha; }
+float plrui_dicas(const char *const *teclas, const char *const *rotulos, int n, float x, float yc, int alinhaDir, float a) { (void)x; (void)yc; (void)alinhaDir; (void)a; for (int i = 0; i < n; i++) { if (teclas) captureText(teclas[i]); if (rotulos) captureText(rotulos[i]); } return 0; }
+void plrui_anel(float cx, float cy, float d, int cinza, Uint32 agora, float a) { (void)cx; (void)cy; (void)d; (void)cinza; (void)agora; (void)a; }
+void gfx_textura(GfxRect r, GLuint t) { (void)r; (void)t; }
+GLuint tex_obter_hero(const char *p) { (void)p; return 0; }
+const ContaPerfil *perfis_item_ativo(void) { return NULL; }
 void txt_desenhar(TxtLinha l, float x, float y) { (void)l; (void)x; (void)y; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float leading, float alpha, int lines) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)alpha; (void)lines;
@@ -154,8 +172,11 @@ const char *fil_chave(int i) { (void)i; return ""; }
 void fil_alternar(int i) { (void)i; }
 int fil_mover(int i, int d) { (void)i; (void)d; return 0; }
 const char *ling_nome(const char *c) { return c ? c : ""; }
-const char *ling_legenda(void) { return "pt"; }
-const char *ling_legenda2(void) { return "en"; }
+static char testMockLeg1[16] = "pt", testMockLeg2[16] = "en";
+const char *ling_legenda(void) { return testMockLeg1; }
+const char *ling_legenda2(void) { return testMockLeg2; }
+void ling_local_legenda(const char *v) { snprintf(testMockLeg1, sizeof testMockLeg1, "%s", v ? v : ""); }
+void ling_local_legenda2(const char *v) { snprintf(testMockLeg2, sizeof testMockLeg2, "%s", v ? v : ""); }
 void desc_remontar_fileiras(void) { }
 void desc_repetir(void) { }
 void desc_buscar(const char *termo) { (void)termo; }
@@ -399,7 +420,7 @@ int main(void) {
 
   // 5. SAUDE card: POST /api/v1/health-checks/test + TITULO multi-point paging (> 6 points)!
   mudar(SAUDE);
-  foco = 3 + histCount; acao(); waitWorker();
+  foco = 1; acao(); waitWorker();
   assert(subModo == SUB_SAUDE_TESTE && reqHealth == 1 && editState.healthResult && editState.healthResult->count == 2);
   capturedText[0] = 0; secoes();
   assert(strstr(capturedText, "Torrentio") && strstr(capturedText, "DeadAddon"));
