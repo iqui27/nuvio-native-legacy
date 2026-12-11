@@ -6,6 +6,7 @@
 //   NUVIO_DADOS=<tmpdir> ./shot <saida_dir> <modo> [specId ...]
 // Modos:
 //   lote2 | akq49 | lote3 | lote4 | f00l8 | back | motion
+#include <stdint.h>
 #include "addons.h"
 #include "ajustes.h"
 #include "amigosfil.h"
@@ -51,6 +52,8 @@ static int mockTraktEstado = 0;
 static int mockDiscoverAtivo = 0;
 int __real_trakt_ativo(void);
 int __real_trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar);
+int __real_trakt_watchlist_tipo_autoria(const char *imdb, const char *tipo, int adicionar,
+                                         uint64_t autoria);
 int __real_trakt_operacao_estado(int tipo);
 int __real_trakt_conta_assinatura(char out[65]);
 #ifndef __APPLE__
@@ -74,6 +77,15 @@ int __wrap_trakt_watchlist_tipo(const char *imdb, const char *tipo, int adiciona
     return 1;
   }
   return __real_trakt_watchlist_tipo(imdb, tipo, adicionar);
+}
+int __wrap_trakt_watchlist_tipo_autoria(const char *imdb, const char *tipo, int adicionar,
+                                         uint64_t autoria) {
+  if (mockTraktAtivo) {
+    (void)imdb; (void)tipo; (void)adicionar; (void)autoria;
+    mockTraktEstado = 1; // CTX_PENDENTE
+    return 1;
+  }
+  return __real_trakt_watchlist_tipo_autoria(imdb, tipo, adicionar, autoria);
 }
 int __wrap_trakt_operacao_estado(int tipo) {
   if (mockTraktAtivo) return mockTraktEstado;

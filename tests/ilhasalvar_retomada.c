@@ -273,17 +273,39 @@ int ilha_tem(const char *chave) {
 int ilha_modal_aberto(void) { return ilhaModalAberto; }
 int ilha_modal_visivel(void) { return ilhaModalVisivel; }
 static IlhaAcao ultimaAcao;
+static void *ultimaAcaoCtx;
 static int temUltimaAcao;
 void ilhaacao_feita(const IlhaAcao *a) {
+  free(ultimaAcaoCtx);
+  ultimaAcaoCtx = NULL;
   if (!a) return;
   ultimaAcao = *a;
+  if (a->ctx && a->ctxN) {
+    ultimaAcaoCtx = malloc(a->ctxN);
+    assert(ultimaAcaoCtx != NULL);
+    memcpy(ultimaAcaoCtx, a->ctx, a->ctxN);
+    ultimaAcao.ctx = ultimaAcaoCtx;
+  }
   temUltimaAcao = 1;
 }
 static void desfazerAgora(void) {
+  void *ctx;
   assert(temUltimaAcao && ultimaAcao.desfazer);
   assert(ultimaAcao.voltarMantem);
   temUltimaAcao = 0;
-  ultimaAcao.desfazer(ultimaAcao.ctx);
+  ctx = ultimaAcaoCtx;
+  ultimaAcaoCtx = NULL;
+  ultimaAcao.desfazer(ctx);
+  free(ctx);
+}
+
+static void copiarAcaoAtual(IlhaAcao *dst, void **dstCtx) {
+  assert(temUltimaAcao && ultimaAcaoCtx && ultimaAcao.ctxN);
+  *dst = ultimaAcao;
+  *dstCtx = malloc(ultimaAcao.ctxN);
+  assert(*dstCtx != NULL);
+  memcpy(*dstCtx, ultimaAcaoCtx, ultimaAcao.ctxN);
+  dst->ctx = *dstCtx;
 }
 
 // ------------------------------------------------------------------ remote spies
@@ -304,10 +326,14 @@ static int simklOpEstado;
 static int traktFalharSync;
 static int simklFalharSync;
 static int traktProximoAddCriou = 1;
-static int traktUltimoCriouValido;
-static int traktUltimoCriou;
-static char traktUltimoCriouId[24];
-static char traktUltimoCriouTipo[8];
+typedef struct {
+  int usado;
+  uint64_t autoria;
+  char id[24];
+  char tipo[8];
+} TraktCriacaoTeste;
+static TraktCriacaoTeste traktCriacoes[32];
+static int traktCriacaoRodizio;
 static char traktTokenTest[128];
 static char simklTokenTest[400];
 
@@ -339,7 +365,8 @@ static int imdbValidoSimklStub(const char *s) {
   return i < 20;
 }
 
-int trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar) {
+static int traktWriteImpl(const char *imdb, const char *tipo, int adicionar,
+                          uint64_t autoria) {
   if (!traktAtivo || !imdb || imdb[0] != 't') return 0;
   if (traktSingleFlight && traktOpEstado == 1) return 0;
   if (traktFalharSync > 0) {
@@ -353,27 +380,51 @@ int trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar) {
            tipo && tipo[0] ? tipo : "movie");
   traktLog[nTraktLog].add = !!adicionar;
   nTraktLog++;
-  traktUltimoCriouValido = 0;
-  traktUltimoCriou = 0;
-  traktUltimoCriouId[0] = traktUltimoCriouTipo[0] = 0;
   if (adicionar) {
-    traktUltimoCriouValido = 1;
-    traktUltimoCriou = traktProximoAddCriou;
-    snprintf(traktUltimoCriouId, sizeof traktUltimoCriouId, "%s", traktLog[nTraktLog - 1].id);
-    snprintf(traktUltimoCriouTipo, sizeof traktUltimoCriouTipo, "%s", traktLog[nTraktLog - 1].tipo);
+    if (traktProximoAddCriou && autoria) {
+      int livre = -1;
+      for (int i = 0; i < 32; i++) {
+        if (traktCriacoes[i].usado && traktCriacoes[i].autoria == autoria) { livre = i; break; }
+        if (livre < 0 && !traktCriacoes[i].usado) livre = i;
+      }
+      if (livre < 0) livre = traktCriacaoRodizio++ % 32;
+      memset(&traktCriacoes[livre], 0, sizeof traktCriacoes[livre]);
+      traktCriacoes[livre].usado = 1;
+      traktCriacoes[livre].autoria = autoria;
+      snprintf(traktCriacoes[livre].id, sizeof traktCriacoes[livre].id, "%s", traktLog[nTraktLog - 1].id);
+      snprintf(traktCriacoes[livre].tipo, sizeof traktCriacoes[livre].tipo, "%s", traktLog[nTraktLog - 1].tipo);
+    }
     traktProximoAddCriou = 1;
+  } else {
+    for (int i = 0; i < 32; i++)
+      if (traktCriacoes[i].usado &&
+          !strcmp(traktCriacoes[i].id, traktLog[nTraktLog - 1].id) &&
+          !strcmp(traktCriacoes[i].tipo, traktLog[nTraktLog - 1].tipo))
+        memset(&traktCriacoes[i], 0, sizeof traktCriacoes[i]);
   }
   traktOpEstado = traktSingleFlight ? 1 : 2;
   return 1;
 }
 
-int trakt_watchlist_criou(const char *imdb, const char *tipo) {
+int trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar) {
+  return traktWriteImpl(imdb, tipo, adicionar, 0);
+}
+
+int trakt_watchlist_tipo_autoria(const char *imdb, const char *tipo, int adicionar,
+                                 uint64_t autoria) {
+  return traktWriteImpl(imdb, tipo, adicionar, autoria);
+}
+
+int trakt_watchlist_criou(const char *imdb, const char *tipo, uint64_t autoria) {
   char id[24];
-  if (!imdb || traktOpEstado != 2 || !traktUltimoCriouValido || !traktUltimoCriou)
-    return 0;
+  if (!imdb || !autoria || traktOpEstado != 2) return 0;
   salvos_id_titulo(imdb, id, sizeof id);
-  return !strcmp(id, traktUltimoCriouId) &&
-         !strcmp(tipo && tipo[0] ? tipo : "movie", traktUltimoCriouTipo);
+  for (int i = 0; i < 32; i++)
+    if (traktCriacoes[i].usado && traktCriacoes[i].autoria == autoria &&
+        !strcmp(id, traktCriacoes[i].id) &&
+        !strcmp(tipo && tipo[0] ? tipo : "movie", traktCriacoes[i].tipo))
+      return 1;
+  return 0;
 }
 
 int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar) {
@@ -423,9 +474,7 @@ static void resetCenario(int perfil) {
   traktSessaoMortaTeste = 0;
   traktRecusadaTeste = 0;
   traktProximoAddCriou = 1;
-  traktUltimoCriouValido = 0;
-  traktUltimoCriou = 0;
-  traktUltimoCriouId[0] = traktUltimoCriouTipo[0] = 0;
+  memset(traktCriacoes, 0, sizeof traktCriacoes);
   simklPtwContem = 1;
   simklPtwPronto = 1;
   simklPtwConclusivo = 1;
@@ -435,6 +484,8 @@ static void resetCenario(int perfil) {
   ilhaChave[0] = 0;
   ilhaModalAberto = 0;
   ilhaModalVisivel = 0;
+  free(ultimaAcaoCtx);
+  ultimaAcaoCtx = NULL;
   temUltimaAcao = 0;
   nAtividadeLog = 0;
   snprintf(traktTokenTest, sizeof traktTokenTest, "trakt-conta-a");
@@ -1648,6 +1699,7 @@ static void caso34_desfazer_amigo_preserva_trakt_preexistente(void) {
   cat[0].listaFontes = 1u << AJ_SALVOS_TRAKT;
   assert(!salvos_tem(cat[0].imdb));
 
+  traktProximoAddCriou = 0;  // resposta equivalente a existing para item preexistente
   apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
   assert(salvos_tem(cat[0].imdb));
   desfazerAgora();
@@ -1726,6 +1778,7 @@ static void caso37_origem_mista_com_prova_no_destino_preserva_fontes(void) {
   cat[0].listaFontes = (1u << AJ_SALVOS_SIMKL) | (1u << AJ_SALVOS_TRAKT);
   assert(!salvos_tem(cat[0].imdb));
 
+  traktProximoAddCriou = 0;  // resposta equivalente a existing para item preexistente
   apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
   assert(nTraktLog == 1 && traktLog[0].add == 1);
   desfazerAgora();
@@ -1882,6 +1935,81 @@ static void caso43_simkl_ambiguo_nao_remove_mas_remocao_explicita_segue(void) {
   puts("caso 43 OK: Simkl ambiguo nao desfaz remoto; remocao explicita continua");
 }
 
+static void caso45_aviso_antes_da_fila_mantem_autoria(void) {
+  resetCenario(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
+  assert(dados_gravar("salvar-perguntado.txt", "1\n"));
+
+  // Mesma ordem do menu contextual de producao: estado local e aviso antes da
+  // fila. O contexto copiado no aviso ainda precisa carregar a autoria usada
+  // pela escrita enfileirada logo depois.
+  salvos_definir(&cat[0], 1);
+  atividade_salvo(&cat[0], 1);
+  ilhasalvar_aviso(&cat[0], 1);
+  ilhasalvar_remoto_fila(&cat[0], 1);
+  cat_definir_na_lista_na_fonte_imdb(cat[0].imdb, 1, AJ_SALVOS_TRAKT);
+
+  assert(nTraktLog == 1 && traktLog[0].add == 1);
+  desfazerAgora();
+  assert(!salvos_tem(cat[0].imdb));
+  assert(nTraktLog == 2 && traktLog[1].add == 0);
+  puts("caso 45 OK: aviso antes da fila conserva a autoria da mesma operacao");
+}
+
+static void caso44_prova_nao_atravessa_operacao_repetida(void) {
+  IlhaAcao acaoA;
+  void *ctxA = NULL;
+
+  resetCenario(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
+  assert(dados_gravar("salvar-perguntado.txt", "1\n"));
+
+  // A primeira resposta e ambigua/existing: ela nao prova autoria da entrada.
+  traktProximoAddCriou = 0;
+  apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
+  assert(nTraktLog == 1 && traktLog[0].add == 1);
+  copiarAcaoAtual(&acaoA, &ctxA);
+
+  // Uma segunda intencao nova pode criar a entrada e receber prova `added`
+  // propria. Essa prova pertence a segunda operacao, nao ao titulo.
+  salvos_definir(&cat[0], 0);
+  traktProximoAddCriou = 1;
+  apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
+  assert(nTraktLog == 2 && traktLog[0].add == 1 && traktLog[1].add == 1);
+
+  // A acao antiga nao pode reivindicar a prova da segunda operacao.
+  acaoA.desfazer(ctxA);
+  free(ctxA);
+  assert(nTraktLog == 2);
+
+  // A acao nova ainda e o Desfazer legitimo da criacao que ela mesma causou.
+  desfazerAgora();
+  assert(nTraktLog == 3 && traktLog[2].add == 0);
+  puts("caso 44 OK: prova added nao atravessa para outra operacao de adicao");
+}
+
+static void caso46_prova_de_um_aviso_sobrevive_a_outra_adicao(void) {
+  IlhaAcao acaoA;
+  void *ctxA = NULL;
+
+  resetCenario(1);
+  ajustes_definir_salvos_destino(AJ_SALVOS_TRAKT);
+  assert(dados_gravar("salvar-perguntado.txt", "1\n"));
+
+  apAlternarSalvo(cat[0].imdb, cat[0].tipo, cat[0].titulo, cat[0].poster);
+  assert(nTraktLog == 1 && traktLog[0].add == 1);
+  copiarAcaoAtual(&acaoA, &ctxA);
+
+  apAlternarSalvo(cat[1].imdb, cat[1].tipo, cat[1].titulo, cat[1].poster);
+  assert(nTraktLog == 2 && traktLog[1].add == 1);
+
+  acaoA.desfazer(ctxA);
+  free(ctxA);
+  assert(nTraktLog == 3 && traktLog[2].add == 0 &&
+         salvos_mesmo_titulo(traktLog[2].id, cat[0].imdb));
+  puts("caso 46 OK: prova de um aviso sobrevive a outra adicao confirmada");
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   caso1_trakt_apos_reinicio();
@@ -1927,9 +2055,13 @@ int main(void) {
   caso41_desfazer_cancela_adicao_ainda_nao_enviada();
   caso42_conta_substituta_nao_herda_prova_de_criacao();
   caso43_simkl_ambiguo_nao_remove_mas_remocao_explicita_segue();
+  caso44_prova_nao_atravessa_operacao_repetida();
+  caso45_aviso_antes_da_fila_mantem_autoria();
+  caso46_prova_de_um_aviso_sobrevive_a_outra_adicao();
   limparArqs();
   ilhasalvar_abrir_sessao();
   salvos_esquecer();
-  puts("PASS: ilhasalvar_retomada (43/43)");
+  free(ultimaAcaoCtx);
+  puts("PASS: ilhasalvar_retomada (46/46)");
   return 0;
 }

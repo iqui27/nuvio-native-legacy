@@ -5,17 +5,22 @@
 void bibfonte_repeat(void) {}
 #include "../src/contalib.h"
 #include "../src/agenda.h"
+#include <stdint.h>
 int test_simkl_write(const char *, const char *, int);
 int test_simkl_na_plantowatch(const char *);
 int test_simkl_plantowatch_conclusivo(void);
 int test_simkl_plantowatch_remocao_provada(const char *);
+int test_trakt_write(const char *, const char *, int);
+int test_trakt_write_autoria(const char *, const char *, int, uint64_t);
 #define trakt_watchlist_tipo test_trakt_write
+#define trakt_watchlist_tipo_autoria test_trakt_write_autoria
 #define simkl_lista_tipo test_simkl_write
 #define simkl_na_plantowatch test_simkl_na_plantowatch
 #define simkl_plantowatch_conclusivo test_simkl_plantowatch_conclusivo
 #define simkl_plantowatch_remocao_provada test_simkl_plantowatch_remocao_provada
 #include "../src/ilhasalvar.c"
 #undef trakt_watchlist_tipo
+#undef trakt_watchlist_tipo_autoria
 #undef simkl_lista_tipo
 #undef simkl_na_plantowatch
 #undef simkl_plantowatch_conclusivo
@@ -28,6 +33,10 @@ static int traktWrites, simklWrites, simklPtw, failures;
 int test_trakt_write(const char *id, const char *type, int add) {
   assert(!strcmp(id, "tt1234567") && !strcmp(type, "series"));
   traktWrites += add ? 1 : -1; return 1;
+}
+int test_trakt_write_autoria(const char *id, const char *type, int add, uint64_t autoria) {
+  (void)autoria;
+  return test_trakt_write(id, type, add);
 }
 int test_simkl_write(const char *id, const char *type, int add) {
   assert(!strcmp(id, "tt1234567") && !strcmp(type, "series"));

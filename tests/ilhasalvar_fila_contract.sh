@@ -30,7 +30,7 @@ rg -q 'char conta\[65\];' src/ilhasalvar.c
 rg -q '%d\\t%d\\t%s\\t%s\\t%d\\t%s\\n' src/ilhasalvar.c
 rg -q 'trakt_conta_assinatura' src/ilhasalvar.c
 rg -q 'simklauth_credencial_copiar' src/ilhasalvar.c
-rg -q 'trakt_watchlist_tipo\(r->id, r->tipo, r->adicionar\)' src/ilhasalvar.c
+rg -q 'trakt_watchlist_tipo_autoria\(r->id, r->tipo, r->adicionar, r->autoria\)' src/ilhasalvar.c
 rg -q 'simkl_lista_tipo\(r->id, r->tipo, r->adicionar\)' src/ilhasalvar.c
 rg -q 'simkl_plantowatch_conclusivo' src/ilhasalvar.c
 rg -q 'simkl_plantowatch_remocao_provada' src/ilhasalvar.c

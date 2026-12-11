@@ -96,7 +96,7 @@ if [ -z "$bin" ]; then
       libs=($(pkg-config --libs sdl2 SDL2_image SDL2_ttf glesv2 egl zlib) -lm -lpthread -ldl)
       incs=($(pkg-config --cflags sdl2 SDL2_image SDL2_ttf glesv2 egl zlib))
       defs=(-DNV_LINUX_DESKTOP -DNV_SHOT_HOOKS)
-      wraps=(-Wl,--wrap=trakt_ativo -Wl,--wrap=trakt_watchlist_tipo -Wl,--wrap=trakt_operacao_estado -Wl,--wrap=trakt_conta_assinatura -Wl,--wrap=farolsinal_recomendar -Wl,--wrap=recomenda_ativo)
+      wraps=(-Wl,--wrap=trakt_ativo -Wl,--wrap=trakt_watchlist_tipo -Wl,--wrap=trakt_watchlist_tipo_autoria -Wl,--wrap=trakt_operacao_estado -Wl,--wrap=trakt_conta_assinatura -Wl,--wrap=farolsinal_recomendar -Wl,--wrap=recomenda_ativo)
       ;;
   esac
   jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"

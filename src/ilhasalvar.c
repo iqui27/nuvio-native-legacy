@@ -57,6 +57,7 @@ typedef struct {
   int adicionar;
   int tentativas;
   char conta[65];
+  uint64_t autoria;
 } RemotoItem;
 
 typedef struct {
@@ -150,6 +151,106 @@ static int contaAssinatura(int destino, char out[65]) {
 static int contaRemotoConfere(int destino, const char *conta) {
   char atual[65];
   return conta && conta[0] && contaAssinatura(destino, atual) && !strcmp(atual, conta);
+}
+
+// Autoria local de uma intencao de adicao. O numero nao sai desta sessao nem
+// vai ao provedor: ele so amarra a resposta `added` a fila que a pessoa criou.
+// Retry da mesma linha reusa o numero; uma intencao nova o substitui.
+typedef struct {
+  int usado;
+  int perfil;
+  int destino;
+  char id[24];
+  char tipo[8];
+  char conta[65];
+  uint64_t autoria;
+} AutoriaRegistro;
+static AutoriaRegistro autoriaReg[32];
+static int autoriaRodizio;
+static uint64_t autoriaProxima;
+
+static uint64_t autoriaNova(void) {
+  if (!++autoriaProxima) ++autoriaProxima;
+  return autoriaProxima;
+}
+
+static int autoriaMesma(const AutoriaRegistro *a, int perfil, int destino,
+                        const char *id, const char *tipo, const char *conta) {
+  return a->usado && a->perfil == perfil && a->destino == destino &&
+         salvos_mesmo_titulo(a->id, id) && !strcmp(a->tipo, tipo) &&
+         !strcmp(a->conta, conta);
+}
+
+static void autoriaRegistrar(int perfil, int destino, const char *id,
+                             const char *tipo, const char *conta, uint64_t autoria) {
+  int livre = -1;
+  char idLimpo[24];
+  if (!id || !id[0] || !tipo || !conta || !conta[0] || !autoria) return;
+  salvos_id_titulo(id, idLimpo, sizeof idLimpo);
+  for (int i = 0; i < 32; i++) {
+    if (autoriaMesma(&autoriaReg[i], perfil, destino, idLimpo, tipo, conta)) {
+      livre = i;
+      break;
+    }
+    if (livre < 0 && !autoriaReg[i].usado) livre = i;
+  }
+  if (livre < 0) {
+    livre = autoriaRodizio++ % 32;
+  }
+  memset(&autoriaReg[livre], 0, sizeof autoriaReg[livre]);
+  autoriaReg[livre].usado = 1;
+  autoriaReg[livre].perfil = perfil;
+  autoriaReg[livre].destino = destino;
+  snprintf(autoriaReg[livre].id, sizeof autoriaReg[livre].id, "%s", idLimpo);
+  snprintf(autoriaReg[livre].tipo, sizeof autoriaReg[livre].tipo, "%s", tipo);
+  snprintf(autoriaReg[livre].conta, sizeof autoriaReg[livre].conta, "%s", conta);
+  autoriaReg[livre].autoria = autoria;
+}
+
+static uint64_t autoriaBuscar(int perfil, int destino, const char *id,
+                              const char *tipo, const char *conta) {
+  if (!id || !tipo || !conta) return 0;
+  for (int i = 0; i < 32; i++)
+    if (autoriaMesma(&autoriaReg[i], perfil, destino, id, tipo, conta))
+      return autoriaReg[i].autoria;
+  return 0;
+}
+
+static void autoriaInvalidar(int perfil, int destino, const char *id,
+                             const char *tipo, const char *conta) {
+  if (!id || !tipo || !conta) return;
+  for (int i = 0; i < 32; i++)
+    if (autoriaMesma(&autoriaReg[i], perfil, destino, id, tipo, conta))
+      memset(&autoriaReg[i], 0, sizeof autoriaReg[i]);
+}
+
+// Quando o aviso é montado ANTES da fila remota (menu contextual), o contexto
+// copiado pelo botao ja precisa nascer com o numero que a fila usara logo em
+// seguida. O slot e de uma passagem e casado por perfil/destino/titulo/conta.
+static AutoriaRegistro autoriaPend;
+
+static void autoriaPredefinir(int perfil, int destino, const char *id,
+                              const char *tipo, const char *conta, uint64_t autoria) {
+  char idLimpo[24];
+  if (!id || !id[0] || !tipo || !conta || !conta[0] || !autoria) return;
+  salvos_id_titulo(id, idLimpo, sizeof idLimpo);
+  memset(&autoriaPend, 0, sizeof autoriaPend);
+  autoriaPend.usado = 1;
+  autoriaPend.perfil = perfil;
+  autoriaPend.destino = destino;
+  snprintf(autoriaPend.id, sizeof autoriaPend.id, "%s", idLimpo);
+  snprintf(autoriaPend.tipo, sizeof autoriaPend.tipo, "%s", tipo);
+  snprintf(autoriaPend.conta, sizeof autoriaPend.conta, "%s", conta);
+  autoriaPend.autoria = autoria;
+}
+
+static uint64_t autoriaPredefinidaTomar(int perfil, int destino, const char *id,
+                                        const char *tipo, const char *conta) {
+  uint64_t r;
+  if (!autoriaMesma(&autoriaPend, perfil, destino, id, tipo, conta)) return 0;
+  r = autoriaPend.autoria;
+  memset(&autoriaPend, 0, sizeof autoriaPend);
+  return r;
 }
 
 static void filaRemotaGarantirCarregada(void);
@@ -369,7 +470,7 @@ static int filaIdxEmVoo(int idx) {
 
 static int enfileirarRemotoAssinado(int perfil, const char *id, const char *tipo,
                                     int destino, int adicionar, int resetTentativas,
-                                    const char *conta) {
+                                    const char *conta, uint64_t autoria) {
   char idLimpo[24];
   const char *tp;
   int nPerfil = 0;
@@ -387,6 +488,7 @@ static int enfileirarRemotoAssinado(int perfil, const char *id, const char *tipo
         snprintf(filaRemota[i].tipo, sizeof filaRemota[i].tipo, "%s", tp);
         filaRemota[i].adicionar = !!adicionar;
         snprintf(filaRemota[i].conta, sizeof filaRemota[i].conta, "%s", conta ? conta : "");
+        filaRemota[i].autoria = autoria;
         if (resetTentativas) filaRemota[i].tentativas = 0;
         return 1;
       }
@@ -410,6 +512,7 @@ static int enfileirarRemotoAssinado(int perfil, const char *id, const char *tipo
   filaRemota[nFilaRemota].destino = destino;
   filaRemota[nFilaRemota].adicionar = !!adicionar;
   snprintf(filaRemota[nFilaRemota].conta, sizeof filaRemota[nFilaRemota].conta, "%s", conta ? conta : "");
+  filaRemota[nFilaRemota].autoria = autoria;
   filaRemota[nFilaRemota].tentativas = 0;
   nFilaRemota++;
   return 1;
@@ -455,10 +558,24 @@ static int adicionarFilaRemotaCarregada(int perfil, const char *id, const char *
 static int enfileirarRemoto(int perfil, const char *id, const char *tipo,
                             int destino, int adicionar, int resetTentativas) {
   char conta[65];
+  uint64_t autoria = 0;
+  const char *tp;
   int ok;
   if (!contaAssinatura(destino, conta)) return 0;
+  tp = normalizarTipo(tipo, id);
+  if (adicionar && resetTentativas) {
+    // Uma intencao nova nunca herda o registro de uma operacao anterior. Se a
+    // fila nao aceitar a escrita, o aviso tambem fica sem prova reutilizavel.
+    autoriaInvalidar(perfil, destino, id, tp, conta);
+    autoria = autoriaPredefinidaTomar(perfil, destino, id, tp, conta);
+    if (!autoria) autoria = autoriaNova();
+  }
   ok = enfileirarRemotoAssinado(perfil, id, tipo, destino, adicionar,
-                                resetTentativas, conta);
+                                resetTentativas, conta, autoria);
+  if (ok) {
+    if (autoria) autoriaRegistrar(perfil, destino, id, tp, conta, autoria);
+    else if (!adicionar) autoriaInvalidar(perfil, destino, id, tp, conta);
+  }
   // Uma acao nova da pessoa substitui a intencao; nao faz sentido deixar o
   // backoff da versao anterior esconder essa decisao ate o temporizador abrir.
   if (ok && resetTentativas) { remotaEspera = 0; remotaEsperaMs = 0; }
@@ -750,7 +867,7 @@ static void drenarFilaRemota(Uint32 agora) {
     int ok = 0, st;
     RemotoItem *r = &filaRemota[alvo];
     if (r->destino == AJ_SALVOS_TRAKT)
-      ok = trakt_watchlist_tipo(r->id, r->tipo, r->adicionar);
+      ok = trakt_watchlist_tipo_autoria(r->id, r->tipo, r->adicionar, r->autoria);
     else if (r->destino == AJ_SALVOS_SIMKL)
       ok = simkl_lista_tipo(r->id, r->tipo, r->adicionar);
     st = estadoRemoto(r->destino);
@@ -872,7 +989,7 @@ const char *ilhasalvar_destino(void) {
   return i18n("Lista do Nuvio");
 }
 
-typedef struct { CatItem ci; int entrou; int destino; char conta[65]; } SalvarCtx;
+typedef struct { CatItem ci; int entrou; int destino; char conta[65]; uint64_t autoria; } SalvarCtx;
 
 static void gravarListaModo(const CatItem *ci, int entrar, int escreverRemoto, int destino) {
   int perfil = perfilAtual();
@@ -889,11 +1006,11 @@ static void gravarLista(const CatItem *ci, int entrar) {
   gravarListaModo(ci, entrar, 1, ajustes_fonte_biblioteca());
 }
 
-static int criacaoRemotaProvada(int destino, const CatItem *ci) {
+static int criacaoRemotaProvada(int destino, const CatItem *ci, uint64_t autoria) {
   const char *tipo;
-  if (!ci || !ci->imdb[0]) return 0;
+  if (!ci || !ci->imdb[0] || !autoria) return 0;
   tipo = tipoDeItem(ci);
-  if (destino == AJ_SALVOS_TRAKT) return trakt_watchlist_criou(ci->imdb, tipo);
+  if (destino == AJ_SALVOS_TRAKT) return trakt_watchlist_criou(ci->imdb, tipo, autoria);
   if (destino == AJ_SALVOS_SIMKL) return simkl_lista_criou(ci->imdb, tipo);
   return 0;
 }
@@ -907,19 +1024,22 @@ static void desfazerSalvar(const void *p) {
   int fontePre = c->destino == AJ_SALVOS_TRAKT ? CAT_FONTE_TRAKT :
                     c->destino == AJ_SALVOS_SIMKL ? CAT_FONTE_SIMKL : 0;
   int remoto = c->destino == AJ_SALVOS_TRAKT || c->destino == AJ_SALVOS_SIMKL;
-  int preexistia = c->entrou && remoto &&
-                   c->ci.naLista &&
-                   ((c->ci.listaFontes & (1u << c->destino)) || (c->ci.fontes & fontePre));
+  int indicaPreexistencia = c->entrou && remoto &&
+                            c->ci.naLista &&
+                            ((c->ci.listaFontes & (1u << c->destino)) || (c->ci.fontes & fontePre));
   char contaAtual[65];
   int mesmaConta = c->conta[0] && contaAssinatura(c->destino, contaAtual) &&
                    !strcmp(contaAtual, c->conta);
   int criouEstaOperacao = c->entrou && remoto && mesmaConta &&
-                          criacaoRemotaProvada(c->destino, &c->ci);
-  int escreverRemoto = !preexistia;
+                          criacaoRemotaProvada(c->destino, &c->ci, c->autoria);
+  // `added` positivo e especifico desta operacao e mais forte que uma marca
+  // stale/compartilhada do catalogo: se o provedor provou criacao agora, essa
+  // entrada nao era preexistente para este desfazer.
+  int preexistia = indicaPreexistencia && !criouEstaOperacao;
+  int escreverRemoto = c->entrou && remoto ? criouEstaOperacao : 1;
   // Sem prova de autoria, o Desfazer de uma adicao reverte apenas o estado
   // local. Ausencia no catalogo/cache, HTTP 2xx ambiguo ou presenca posterior
   // no servico nao autorizam apagar uma entrada que pode ser preexistente.
-  if (c->entrou && remoto && !criouEstaOperacao) escreverRemoto = 0;
   gravarListaModo(&c->ci, !c->entrou, escreverRemoto, c->destino);
   if (preexistia)
     cat_marcar_fonte_imdb(c->ci.imdb, fontePre);
@@ -934,6 +1054,16 @@ void ilhasalvar_aviso(const CatItem *ci, int entrou) {
   else snprintf(txt, sizeof txt, "%s", i18n("Removido da lista"));
   c.ci = *ci; c.entrou = entrou; c.destino = ajustes_fonte_biblioteca();
   contaAssinatura(c.destino, c.conta);
+  c.autoria = 0;
+  if (entrou && c.conta[0] &&
+      (c.destino == AJ_SALVOS_TRAKT || c.destino == AJ_SALVOS_SIMKL)) {
+    const char *tp = tipoDeItem(&c.ci);
+    c.autoria = autoriaBuscar(perfilAtual(), c.destino, c.ci.imdb, tp, c.conta);
+    if (!c.autoria) {
+      c.autoria = autoriaNova();
+      autoriaPredefinir(perfilAtual(), c.destino, c.ci.imdb, tp, c.conta, c.autoria);
+    }
+  }
   memset(&a, 0, sizeof a);
   a.icone = "aj_bookmark"; a.frase = txt; a.titulo = ci->titulo;
   a.onde = "";   // a frase ja diz onde

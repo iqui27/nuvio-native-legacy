@@ -103,29 +103,39 @@ int main(void) {
   espera(2);
   while (trakt_operacao_estado(1) == 1) {}
   assert(trakt_operacao_estado(1) == 2);
-  assert(!trakt_watchlist_criou("tt1234567", "series"));  // existing nao e autoria
+  assert(!trakt_watchlist_criou("tt1234567", "series", 77));  // existing nao e autoria
 
   proximoStatus = 201;
   definirResposta("{\"added\":{\"movies\":0,\"shows\":1");
-  while (!trakt_watchlist_tipo("tt1234567", "series", 1)) sched_yield();
+  while (!trakt_watchlist_tipo_autoria("tt1234567", "series", 1, 77)) sched_yield();
   espera(3);
   while (trakt_operacao_estado(1) == 1) {}
-  assert(!trakt_watchlist_criou("tt1234567", "series"));  // JSON truncado e ambiguo
+  assert(!trakt_watchlist_criou("tt1234567", "series", 77));  // JSON truncado e ambiguo
 
   proximoStatus = 201;
   definirResposta("{\"added\":{\"movies\":0,\"shows\":1,\"seasons\":0,\"episodes\":0},\"existing\":{\"movies\":0,\"shows\":0,\"seasons\":0,\"episodes\":0}}");
-  while (!trakt_watchlist_tipo("tt1234567", "series", 1)) sched_yield();
+  while (!trakt_watchlist_tipo_autoria("tt1234567", "series", 1, 77)) sched_yield();
   espera(4);
   while (trakt_operacao_estado(1) == 1) {}
   assert(trakt_operacao_estado(1) == 2);
-  assert(trakt_watchlist_criou("tt1234567", "series"));   // added>0 prova autoria
-  assert(!trakt_watchlist_criou("tt0000000", "series"));
-  assert(!trakt_watchlist_criou("tt1234567", "movie"));
+  assert(trakt_watchlist_criou("tt1234567", "series", 77));   // added>0 prova autoria
+  assert(!trakt_watchlist_criou("tt1234567", "series", 78));  // outra operacao nao herda
+  assert(!trakt_watchlist_criou("tt0000000", "series", 77));
+  assert(!trakt_watchlist_criou("tt1234567", "movie", 77));
+
+  // Uma segunda adicao confirmada nao pode apagar a prova da primeira: os
+  // avisos de Salvos podem conviver e cada um precisa da sua propria autoria.
+  definirResposta("{\"added\":{\"movies\":1,\"shows\":0,\"seasons\":0,\"episodes\":0},\"existing\":{\"movies\":0,\"shows\":0,\"seasons\":0,\"episodes\":0}}");
+  while (!trakt_watchlist_tipo_autoria("tt7654321", "movie", 1, 78)) sched_yield();
+  espera(5);
+  while (trakt_operacao_estado(1) == 1) {}
+  assert(trakt_watchlist_criou("tt1234567", "series", 77));
+  assert(trakt_watchlist_criou("tt7654321", "movie", 78));
   definirResposta("");
 
   proximoStatus = 201;
   while (!trakt_assistido_tipo("tt7654321", "movie", 1)) sched_yield();
-  espera(5);
+  espera(6);
   while (trakt_operacao_estado(2) == 1) {}
   assert(trakt_operacao_estado(2) == 2);
   assert(strstr(ultimaUrl, "/sync/history"));
@@ -133,14 +143,14 @@ int main(void) {
   assert(marcas == 1);
   bloquear = 1; liberar = 0;
   while (!trakt_assistido_tipo("tt7654321", "movie", 0)) sched_yield();
-  espera(6);
+  espera(7);
   __atomic_add_fetch(&geracaoMapa, 1, __ATOMIC_RELEASE);
   pthread_mutex_lock(&lock); liberar = 1; pthread_cond_broadcast(&cond); pthread_mutex_unlock(&lock);
   while (trakt_operacao_estado(2) == 1) sched_yield();
   assert(trakt_operacao_estado(2) == 3 && marcas == 1);
   bloquear = 1; liberar = 0;
   while (!trakt_assistido_tipo("tt7654321", "movie", 1)) sched_yield();
-  espera(7);
+  espera(8);
   trakt_esquecer();
   pthread_mutex_lock(&lock); liberar = 1; pthread_cond_broadcast(&cond); pthread_mutex_unlock(&lock);
   while (trakt_operacao_estado(2) == 1) sched_yield();
@@ -148,7 +158,7 @@ int main(void) {
   bloquear = 1; liberar = 0;
   trakt_definir("token", "client");
   assert(trakt_scrobble(SCR_EV_SAIU, "tt1234567", 2580, 2580, 2322, 1) == SCR_STOP);
-  espera(8);
+  espera(9);
   assert(strstr(ultimaUrl, "/scrobble/stop"));
   assert(strstr(ultimoCorpo, "100.00"));
   // Invalid playback remains rejected; a played seek may queue a stop.
@@ -157,33 +167,33 @@ int main(void) {
   assert(trakt_scrobble(SCR_EV_SAIU, "tt9999999", 2580, 2580, 120, 0) == SCR_STOP);
   assert(trakt_scrobble(SCR_EV_SAIU, "tt1234567", 200, 2580, 200, 0) == SCR_PAUSE);
   pthread_mutex_lock(&lock); liberar = 1; pthread_cond_broadcast(&cond); pthread_mutex_unlock(&lock);
-  espera(10);
+  espera(11);
   assert(strstr(ultimaUrl, "/scrobble/pause"));
   assert(!strstr(ultimoCorpo, "tt9999999"));
   // A seek completion ends the active start; reopening must send a new start.
   assert(trakt_scrobble(SCR_EV_TOCANDO, "tt7777777", 99, 2843, 99, 0) == SCR_START);
-  espera(11);
-  assert(trakt_scrobble(SCR_EV_SAIU, "tt7777777", 2824, 2843, 133, 0) == SCR_STOP);
   espera(12);
+  assert(trakt_scrobble(SCR_EV_SAIU, "tt7777777", 2824, 2843, 133, 0) == SCR_STOP);
+  espera(13);
   assert(strstr(ultimaUrl, "/scrobble/stop"));
   assert(trakt_scrobble(SCR_EV_TOCANDO, "tt7777777", 10, 2843, 10, 0) == SCR_START);
-  espera(13);
+  espera(14);
   assert(strstr(ultimaUrl, "/scrobble/start"));
   // Com a decisao do player (player_regra_visto), o stop sai.
   assert(trakt_scrobble(SCR_EV_SAIU, "tt7777777", 2700, 2700, 2400, 1) == SCR_STOP);
-  espera(14);
-  assert(trakt_scrobble(SCR_EV_SAIU, "tt8888888", 6000, 6000, 2300, 1) == SCR_STOP);
   espera(15);
+  assert(trakt_scrobble(SCR_EV_SAIU, "tt8888888", 6000, 6000, 2300, 1) == SCR_STOP);
+  espera(16);
   assert(strstr(ultimaUrl, "/scrobble/stop") && strstr(ultimoCorpo, "tt8888888"));
   // Exit accepts one second of playback; completion begins at 80%, even after seeking.
   assert(trakt_scrobble(SCR_EV_SAIU, "tt1234567", 129, 129, 69, 0) == SCR_STOP);
-  espera(16);
-  assert(trakt_scrobble(SCR_EV_SAIU, "tt1234567", 2768, 2843, 133, 0) == SCR_STOP);
   espera(17);
-  assert(trakt_scrobble(SCR_EV_SAIU, "tt1234567", 85, 1000, 1, 0) == SCR_PAUSE);
+  assert(trakt_scrobble(SCR_EV_SAIU, "tt1234567", 2768, 2843, 133, 0) == SCR_STOP);
   espera(18);
-  assert(trakt_scrobble(SCR_EV_SAIU, "tt1234567", 850, 1000, 1, 0) == SCR_STOP);
+  assert(trakt_scrobble(SCR_EV_SAIU, "tt1234567", 85, 1000, 1, 0) == SCR_PAUSE);
   espera(19);
+  assert(trakt_scrobble(SCR_EV_SAIU, "tt1234567", 850, 1000, 1, 0) == SCR_STOP);
+  espera(20);
   puts("trakt contracts: PASS (intent, scope, failure, retry, seek completion and playback guards)");
   return 0;
 }
