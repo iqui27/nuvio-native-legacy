@@ -4,6 +4,7 @@
 // with Simkl (SMK_BIB_FRESCA, the real value here). Built like tests/i610.c: simkl.c is included so its static helpers
 // are reachable, and simkl_cw.c brings the stubs and the fake account.
 #include "../src/simkl.c"
+#define SIMKL_CW_EMBUTIDO 1
 #define main simkl_cw_main
 #define atividades fixture_activities
 #include "simkl_cw.c"

@@ -111,6 +111,7 @@ void simklauth_credencial_destravar(void) {}
 // Diario em si nao entra neste harness: se uma cobertura futura exercitar o
 // envio de nota, ela precisa de um journal de teste proprio — nunca de um
 // stub que finja sucesso silenciosamente.
+#ifndef SIMKL_CW_EMBUTIDO
 static const char notaEpocaTeste[] = "00000000-0000-4000-8000-000000000110";
 unsigned long long simklauth_nota_copiar(int p, const char *cliente, char *vinculo,
                                        char *tk, size_t tam) {
@@ -137,6 +138,7 @@ void diario_provedor_liberar(int destino, int perfil, unsigned long long rev, co
   assert(!"simkl_cw nao exercita entrega de nota do Diario");
   abort();
 }
+#endif
 const char *nuvem_simkl_cliente(void) { return "cid-teste"; }
 const char *nuvem_simkl_app(void) { return "nuvio"; }
 void nuvem_url_escapar(const char *v, char *dst, unsigned tam) { snprintf(dst, tam, "%s", v); }

@@ -11,6 +11,21 @@
 #include <time.h>
 #include <pthread.h>
 #include <stdatomic.h>
+
+// Teto de desempenho do lote grande: sem instrumento ele prova O(n log n);
+// sob sanitizador o custo instrumentado e ~15x, entao o teto vira trava de
+// regressao grosseira (um O(n^2) estouraria mesmo assim, por ordens de grandeza).
+#ifndef __has_feature
+#define __has_feature(x) 0
+#endif
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || \
+    __has_feature(address_sanitizer) || \
+    __has_feature(undefined_behavior_sanitizer) || \
+    __has_feature(thread_sanitizer)
+#define DIARIO_TETO_LOTE_S 20.0
+#else
+#define DIARIO_TETO_LOTE_S 1.0
+#endif
 static pthread_t renderThread;
 static _Atomic int slowWrites, workerWrite;
 
@@ -254,6 +269,9 @@ int main(void) {
 
   // 7. Ouvintes: so no diario_passo.
   ctx = 0; evN = 0; memset(evs, 0, sizeof evs);
+  // O passo usa trylock: com o fio de flush no ar (lento sob sanitizador) ele
+  // retorna sem despachar. gravar_agora faz join do flush — sincronizacao real.
+  diario_gravar_agora();
   diario_passo();
   assert(ctx > 0 && evs[DIARIO_EV_NOVA] > 0 && evs[DIARIO_EV_APAGADA] == 1);
   ctx = 0; diario_passo(); assert(ctx == 0);
@@ -266,6 +284,7 @@ int main(void) {
     assert(diario_adicionar_lote(0, lote, 3) == 2);
     assert(diario_geracao(0) != g);
     ctx = 0; memset(evs, 0, sizeof evs);
+    diario_gravar_agora();   // join do flush: o passo nao pode ser engolido pelo trylock
     diario_passo();
     assert(evs[DIARIO_EV_RECARREGADO] == 1 && evs[DIARIO_EV_NOVA] == 0); }
 
@@ -367,7 +386,7 @@ int main(void) {
     diario_adicionar_lote(0, muitos, DIARIO_MAX);
     assert(diario_n(0) == DIARIO_MAX);
     assert(diario_n_titulos(0) == DIARIO_MAX / 10);
-    assert((double)(clock() - c0) / CLOCKS_PER_SEC < 1.0); }
+    assert((double)(clock() - c0) / CLOCKS_PER_SEC < DIARIO_TETO_LOTE_S); }
   perfilAtivo = 1;
 
   // Slow flash must not run serialization/writes on the render thread.
