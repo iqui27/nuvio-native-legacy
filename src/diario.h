@@ -78,6 +78,8 @@ enum {
   DIARIO_TAG_N
 };
 
+#define DIARIO_PROV_N 2
+#define DIARIO_PROV_VINCULO_TAM 65
 typedef struct {
   char id[DIARIO_ID_MAX];   // id do TITULO, sem ":T:E" ("tt123")
   char tipo;                // DIARIO_FILME | DIARIO_SERIE
@@ -94,7 +96,54 @@ typedef struct {
   unsigned int cor;         // 0xRRGGBB da arte (corviva); 0 = nenhuma
   int  dormiuSeg;           // posicao provavel do sono (s), com DORMIU/DORMIU_SUS; senao 0
   int  durSeg;              // duracao do video (s), quando o player sabe; 0 = nao se sabe
+  // SO JOURNAL write-ahead — nunca no arquivo principal nem na linha externa:
+  // revEd identifica ESTA edicao aceita (revisao persistente por perfil,
+  // crescente, nunca reutilizada); provPend sao os bits dos destinos de
+  // envio que faltam concluir para esta edicao. Dono e perfil vinculam pelo
+  // proprio arquivo do journal (diario-pend-u<sha256>-p<N>).
+  long long movidaDe;        // instante anterior de uma edicao de data
+  unsigned long long revEd;
+  unsigned provPend;
+  char provVinculo[DIARIO_PROV_N][DIARIO_PROV_VINCULO_TAM];
 } DiarioEntrada;
+
+// --- intencoes de envio a provedores, no MESMO registro duravel da edicao --
+// A ficha nao chama mais o provedor diretamente para notas do Diario: a
+// edicao aceita grava no journal, atomica, com os bits dos destinos que o
+// contrato manda; o Diario dispara o envio na hora e refaz no arranque se o
+// app fechar no meio. A conclusao e vinculada a edicao exata pela revisao —
+// uma conclusao atrasada nunca apaga edicao mais nova, nem de mesmo valor.
+// Destinos sao inteiros pequenos (0..DIARIO_PROV_N-1); quem registra mapeia (ex.: 0=trakt,
+// 1=simkl). Bit no journal: 1u<<destino.
+typedef struct {
+  // Prova da credencial ativa deste perfil. Copia apenas a impressao.
+  int  (*vinculo)(int destino, int perfil, char out[DIARIO_PROV_VINCULO_TAM]);
+  // contrato do destino para esta ocorrencia (ex.: simkl nao cobre episodio)
+  int  (*aplicavel)(int destino, char tipo, int t, int e, int nota);
+  // dispara o envio; o trabalho assincrono CARREGA hexDono desde a origem —
+  // a identidade imutavel do dono da edicao — e a conclusao chama
+  // diario_provedor_concluir(destino, perfil, rev, hexDono) com o MESMO valor
+  // Confere o vinculo com os cabecalhos congelados no proprio despacho.
+  // Retorna 1 se criou o trabalho. Chamado sob trava; sem concluir na pilha.
+  int (*enviar)(int destino, int perfil, const char *id, char tipo, int t, int e,
+                int nota, unsigned long long rev, const char *hexDono, const char *vinculo);
+} DiarioProvedores;
+void diario_provedores_registrar(const DiarioProvedores *cb);
+// Conclusao de um envio: limpa o bit do destino SOMENTE na pendencia cuja
+// revisao e exatamente a da edicao concluida (perfil/dono originais vinculam
+// pelo arquivo do journal). Revogar zera os bits do destino em todo o
+// journal do perfil — desconexao ou identidade nao demonstravel.
+void diario_provedor_concluir(int destino, int perfil, unsigned long long rev, const char *hexDono);
+// Fio cancelado antes do POST: devolve ao journal a vez de tentar.
+void diario_provedor_liberar(int destino, int perfil, unsigned long long rev, const char *hexDono);
+// Revogar nao derruba ativacao: grava uma marca d'agua de revisao DURAVEL
+// por (destino, perfil) e limpa os bits so das edicoes anteriores a ela —
+// edicoes novas, da linhagem nova, sao imunes. Se o journal esta ilegivel,
+// o arquivo fica intacto, a marca permanece e o reenvio incerto fica
+// isolado ate a purga conseguir — o pareamento segue para as demais funcoes.
+// 1 limpo, 0 marca duravel com purga pendente, -1 sem prova de revogacao.
+// Em -1 o chamador publica a nova credencial sem habilitar envio de notas.
+int diario_provedor_revogar(int destino, int perfil);   // perfil 0 = todos
 
 // Agregado por TITULO (o indice que fica em memoria).
 typedef struct {
@@ -171,6 +220,8 @@ int  diario_simkl_cursor(int perfil, long long cursor, unsigned dono);
 // Uma entrada e identificada por (id, temporada, episodio, quando).
 // `quando` = 0 escolhe a MAIS RECENTE desse (id,T,E).
 int  diario_definir_nota(int perfil, const char *id, int t, int e, long long quando, int nota10);
+// Espelho de uma nota da tela de reacoes, que ja possui seu proprio envio.
+int  diario_definir_nota_local(int perfil, const char *id, int t, int e, long long quando, int nota10);
 int  diario_definir_flags(int perfil, const char *id, int t, int e, long long quando,
                           unsigned ligar, unsigned desligar);
 int  diario_definir_tags(int perfil, const char *id, int t, int e, long long quando, unsigned tags);

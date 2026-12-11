@@ -22,7 +22,8 @@ char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado) {
   if (tam) *tam = 0;
   char caminho[600];
   if (estado) *estado = DADOS_LER_AUSENTE;
-  if (strncmp(nome, "fileirasui", 10) || !dados_caminho(caminho, sizeof caminho, nome)) {
+  if ((strncmp(nome, "fileirasui", 10) && strncmp(nome, "diario-revog-", 13)) ||
+      !dados_caminho(caminho, sizeof caminho, nome)) {
     char *txt = dados_ler(nome);
     if (txt && estado) *estado = DADOS_LER_OK;
     if (txt && tam) *tam = strlen(txt);

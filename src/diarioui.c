@@ -10,6 +10,7 @@
 #include "gfx.h"
 #include "idioma.h"
 #include "idiomacod.h"
+#include "ilha.h"
 #include "menu.h"
 #include "perfis.h"
 #include "plrui.h"
@@ -514,6 +515,13 @@ static void sincronizarFolhaEntrada(void) {
   }
 }
 
+static void avisarRecusaFolha(int apagar) {
+  ilha_avisar("diario:recusa", ILHA_ERRO, "aj_triangle-alert",
+              i18n(apagar ? "Não foi possível apagar"
+                          : "Não foi possível salvar. O valor anterior foi mantido."),
+              6000u, 0);
+}
+
 static void definirNotaEntrada(int nota10) {
   if (nota10 < 0) nota10 = 0;
   if (nota10 > 10) nota10 = 10;
@@ -521,7 +529,6 @@ static void definirNotaEntrada(int nota10) {
                           S.folhaEnt.episodio, S.folhaEnt.quando, nota10)) {
     char idNota[64];
     int ehEp = S.folhaEnt.tipo == DIARIO_SERIE && S.folhaEnt.episodio > 0;
-    const char *midia = S.folhaEnt.tipo == DIARIO_FILME ? "movie" : "series";
     S.folhaEnt.nota10 = (unsigned char)nota10;
     if (nota10 == 0 && S.notaLinha == 0) S.notaCol = 0;
     if (!ehEp) {
@@ -531,12 +538,12 @@ static void definirNotaEntrada(int nota10) {
                        S.folhaEnt.id, S.folhaEnt.temporada, S.folhaEnt.episodio);
     else snprintf(idNota, sizeof idNota, "%s", S.folhaEnt.id);
     if (reacao_nota_sincronizar) reacao_nota_sincronizar(idNota, nota10);
-    if (nota10 > 0) {
-      if (trakt_ativo()) trakt_avaliar(idNota, midia, nota10);
-      if (!ehEp && simkl_ativo()) simkl_avaliar(S.folhaEnt.id, midia, nota10);
-    }
+    // o envio aos provedores e despachado pelo proprio Diario na edicao
+    // aceita — intencao e edicao no mesmo registro duravel (ver diario.h)
     recarregar(1);
     sincronizarFolhaEntrada();
+  } else {
+    avisarRecusaFolha(0);
   }
 }
 
@@ -548,6 +555,8 @@ static void alternarCoracaoEntrada(void) {
                            tem ? DIARIO_F_CORACAO : 0u)) {
     recarregar(1);
     sincronizarFolhaEntrada();
+  } else {
+    avisarRecusaFolha(0);
   }
 }
 
@@ -559,6 +568,8 @@ static void alternarTagEntrada(int tagIdx) {
     S.folhaEnt.tags = (unsigned short)novas;
     recarregar(1);
     sincronizarFolhaEntrada();
+  } else {
+    avisarRecusaFolha(0);
   }
 }
 
@@ -572,7 +583,10 @@ static void mudarDataEntrada(int deltaDias) {
   if (deltaDias > 0 && !podeMudarDataMais(&S.folhaEnt)) return;
   if (novo <= 0) return;
   if (!diario_definir_data(0, S.folhaEnt.id, S.folhaEnt.temporada,
-                           S.folhaEnt.episodio, S.folhaEnt.quando, novo)) return;
+                           S.folhaEnt.episodio, S.folhaEnt.quando, novo)) {
+    avisarRecusaFolha(0);
+    return;
+  }
   S.folhaEnt.quando = novo;
   S.folhaEnt.flags &= (unsigned short)~DIARIO_F_DATA_APROX;
   dataDeEpoch(novo, &aNovo, &mNovo, NULL);
@@ -591,7 +605,10 @@ static void mudarDataEntrada(int deltaDias) {
 static void limparSonoEntrada(void) {
   unsigned mask = DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS | DIARIO_F_PARCIAL;
   if (!diario_definir_flags(0, S.folhaEnt.id, S.folhaEnt.temporada,
-                            S.folhaEnt.episodio, S.folhaEnt.quando, 0u, mask)) return;
+                            S.folhaEnt.episodio, S.folhaEnt.quando, 0u, mask)) {
+    avisarRecusaFolha(0);
+    return;
+  }
   recarregar(1);
   if (S.filtro == DF_SONO) {
     fecharFolha();
@@ -607,7 +624,10 @@ static void limparSonoEntrada(void) {
 
 static void apagarEntradaDiario(void) {
   if (!diario_apagar(0, S.folhaEnt.id, S.folhaEnt.temporada,
-                     S.folhaEnt.episodio, S.folhaEnt.quando)) return;
+                     S.folhaEnt.episodio, S.folhaEnt.quando)) {
+    avisarRecusaFolha(1);
+    return;
+  }
   fecharFolha();
   recarregar(0);
   if (S.nItens > 0) {
@@ -1090,6 +1110,7 @@ void diarioui_evento(const SDL_Event *e) {
 }
 
 // ------------------------------------------------------------------ ciclo
+
 
 void diarioui_abrir(void) {
   float amb[3], marca[3];
