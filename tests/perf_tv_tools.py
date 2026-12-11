@@ -134,7 +134,7 @@ with tempfile.TemporaryDirectory() as directory:
         "[qd] 90.0ms fill=99.00",
     )))
     budget = check_budget(log, 0)
-    assert budget["home"] == ["200", "16.15", "<=25.0", "33.30", "0", "4.10", "PASSA"]
+    assert budget["home"] == ["200", "16.15", "<=33.3", "33.30", "0", "4.10", "PASSA"]
     assert budget["busca"] == ["50", "16.70", "30.10", "30.10", "0", "2.50", "PASSA"]
 
     log.write_text("\n".join(("[qd] 33.3ms fill=1.50", "[qd] 50.0ms fill=1.00",
@@ -145,7 +145,7 @@ with tempfile.TemporaryDirectory() as directory:
     cases = (
         (perf_window("home", p95=16.71), "p95"),
         ("[qd] 33.4ms fill=2.00\n" + perf_window("home", frames=50, peak=33.4, over33=1), "p99"),
-        (perf_window("home", peak=35.0, over33=2), "p99>33.0?"),
+        (perf_window("home", peak=35.0, over33=2), "p99>33.3?"),
         ("[qd] 50.1ms fill=2.00\n" + perf_window("home", peak=50.1, over33=1), ">50"),
         (perf_window("home", peak=50.1, over33=1), ">50"),
     )
@@ -161,6 +161,59 @@ with tempfile.TemporaryDirectory() as directory:
     assert budget["home"][2] == "<=34.0"
     log.write_text(perf_window("home", peak=33.0))
     check_budget(log, 1, "--p99-max", "32.0")
+
+    log.write_text("\n".join((perf_window("home", frames=200, p95=16, peak=60.0, over33=10),
+                              "[qd] 26.0ms fill=2.00", perf_window("home", p95=16, peak=26.0))))
+    budget = check_budget(log, 1)
+    assert budget["home"][2:5] == [">33.0?", "60.00", ">=1"]
+    assert " ".join(budget["home"][6:]) == "FALHA (p99>33.3?, >50)"
+
+    log.write_text("\n".join((perf_window("home", frames=50, peak=33.4, over33=1),
+                              "[qd] 33.4ms fill=2.00", "[qd] 33.1ms fill=2.00",
+                              perf_window("home", frames=50, peak=33.4, over33=1))))
+    budget = check_budget(log, 1)
+    assert " ".join(budget["home"][6:]) == "FALHA (p99>33.3?)"
+
+    for sample in (26.0, 40.0):
+        log.write_text(f"[qd] {sample:.1f}ms fill=2.00\n" +
+                       perf_window("home", peak=40.0, over33=10))
+        budget = check_budget(log, 1)
+        assert budget["home"][2] == ">33.0?"
+        assert " ".join(budget["home"][6:]) == "FALHA (p99>33.3?)"
+
+    log.write_text("\n".join(("[qd] 33.3ms fill=2.00",
+                              perf_window("home", peak=33.3, over33=1),
+                              perf_window("home", peak=25.05))))
+    budget = check_budget(log, 0)
+    assert budget["home"][2] == "<=25.0"
+
+    log.write_text(perf_window("home", peak=60.0, over33=5))
+    budget = check_budget(log, 1, "--over50-max", "1", "--p99-max", "100")
+    assert budget["home"][4] == ">=1"
+    assert " ".join(budget["home"][6:]) == "FALHA (>50?)"
+    log.write_text(perf_window("home", peak=60.0, over33=1))
+    budget = check_budget(log, 0, "--over50-max", "1")
+    assert budget["home"][4] == ">=1"
+
+    log.write_text("\n".join((perf_window("settings"), perf_window("detail"),
+                              perf_window("ajustes"), perf_window("detalhe"),
+                              "[quadro-des] rects=40 fill=2.40x cheias=0 tela=ajustes trans=PRIVATE",
+                              "[quadro-des] rects=40 fill=2.40x cheias=0 tela=detalhe trans=PRIVATE")))
+    budget = check_budget(log, 0)
+    assert all(budget[screen][5] == "2.40" for screen in ("settings", "detail", "ajustes", "detalhe"))
+
+    log.write_text(perf_window("home", peak=19.0))
+    budget = check_budget(log, 0, "--p99-max", "20.0")
+    assert budget["home"][2] == "<=19.0"
+
+    log.write_text(perf_window("home", peak=28.0))
+    budget = check_budget(log, 1, "--p99-max", "20.0")
+    assert budget["home"][2] == ">20.0?"
+    assert " ".join(budget["home"][6:]) == "FALHA (p99>20.0?)"
+    log.write_text("[qd] 26.0ms fill=2.00\n" + perf_window("home", frames=50, peak=28.0))
+    budget = check_budget(log, 1, "--p99-max", "20.0")
+    assert budget["home"][2] == ">=26.00"
+    assert " ".join(budget["home"][6:]) == "FALHA (p99>20.0)"
 
     check_budget(tmp / "PRIVATE-missing.log", 2)
     for text in ("", "PRIVATE\n", "[qd] 99.0ms fill=5.0", perf_window("home", frames=0),

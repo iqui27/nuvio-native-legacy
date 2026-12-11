@@ -40,6 +40,7 @@ QD_PATTERN = re.compile(rf"\[qd\] ({NUMBER})ms (?:.*? )?fill=({NUMBER})(?= |$)")
 QUADRO_DES_PATTERN = re.compile(
     rf"\[quadro-des\] (?:.*? )?fill=({NUMBER})x (?:.*? )?tela=({SCREEN_TAG})(?= |$)"
 )
+QUADRO_DES_SCREEN_ALIASES = {"ajustes": "settings", "detalhe": "detail"}
 
 
 def validate_row(row):
@@ -131,7 +132,7 @@ def compare(a, b):
 
 
 def read_budget_log(path):
-    rows, qd_ms, fill_max = [], {}, {}
+    rows, qd_ms, fill_max, trace_complete = [], {}, {}, {}
     pending_qd = []
     pending_fill = 0.0
     with path.open(encoding="utf-8", errors="replace") as src:
@@ -145,8 +146,15 @@ def read_budget_log(path):
                 except ValueError:
                     continue
                 rows.append(row)
+                screen = row["screen"]
+                row_max = float(row["max_ms"])
+                row_over33 = float(row["over33"])
+                window_complete = (
+                    (row_over33 == 0 or sum(dt > 33.0 for dt in pending_qd) >= row_over33)
+                    and (row_max <= 25.05 or max(pending_qd, default=0.0) >= row_max - 0.15)
+                )
+                trace_complete[screen] = trace_complete.get(screen, True) and window_complete
                 if pending_qd:
-                    screen = row["screen"]
                     qd_ms.setdefault(screen, []).extend(pending_qd)
                     fill_max[screen] = max(fill_max.get(screen, 0.0), pending_fill)
                     pending_qd.clear()
@@ -164,35 +172,38 @@ def read_budget_log(path):
                 fill, screen = draw.groups()
                 value = float(fill)
                 if math.isfinite(value):
-                    fill_max[screen] = max(fill_max.get(screen, 0.0), value)
-    return rows, qd_ms, fill_max
+                    alias = QUADRO_DES_SCREEN_ALIASES.get(screen, screen)
+                    for tag in {screen, alias}:
+                        fill_max[tag] = max(fill_max.get(tag, 0.0), value)
+    return rows, qd_ms, fill_max, trace_complete
 
 
-def budget_p99(group, qd_ms, p99_max):
+def budget_p99(group, qd_ms, p99_max, trace_complete):
     # Descending index for the nearest-rank percentile: N - ceil(0.99 * N).
     rank = int(group["frames"]) // 100
-    if qd_ms:
-        slow_frames = sorted(qd_ms, reverse=True)
+    slow_frames = sorted(qd_ms, reverse=True)
+    if trace_complete:
         if rank < len(slow_frames):
             p99 = slow_frames[rank]
             return f"{p99:.2f}", "p99" if p99 > p99_max else None
-        # The trace logs every frame over 25 ms.
-        upper_bound = 25.0
-    elif group["over33"] <= rank:
-        upper_bound = min(33.0, group["max_ms"])
-    elif group["max_ms"] <= p99_max:
-        upper_bound = group["max_ms"]
-    else:
-        return ">33.0?", "p99>33.0?"
-    return f"<={upper_bound}", "p99" if upper_bound > p99_max else None
+        # A complete trace logs every frame over 25 ms.
+        upper_bound = min(25.0, group["max_ms"])
+        return f"<={upper_bound}", "p99" if upper_bound > p99_max else None
+    if group["max_ms"] <= p99_max:
+        return f"<={group['max_ms']}", None
+    if p99_max >= 33.0 and group["over33"] <= rank:
+        return "<=33.0", None
+    if rank < len(slow_frames) and slow_frames[rank] > p99_max:
+        return f">={slow_frames[rank]:.2f}", f"p99>{p99_max:.1f}"
+    return f">{min(33.0, p99_max):.1f}?", f"p99>{p99_max:.1f}?"
 
 
 def budget(source, required, p95_max, p99_max, over50_max):
     path = Path(source)
     if path.suffix.lower() == ".csv":
-        rows, qd_ms, fill_max = read_csv(path), {}, {}
+        rows, qd_ms, fill_max, trace_complete = read_csv(path), {}, {}, {}
     else:
-        rows, qd_ms, fill_max = read_budget_log(path)
+        rows, qd_ms, fill_max, trace_complete = read_budget_log(path)
     if not rows or any(not float(row[field]).is_integer()
                        for row in rows for field in ("frames", "over33")):
         raise ValueError("missing or invalid perf windows")
@@ -203,24 +214,25 @@ def budget(source, required, p95_max, p99_max, over50_max):
     passed = True
     for screen, group in sorted(groups.items()):
         slow_frames = qd_ms.get(screen, [])
-        p99, p99_failure = budget_p99(group, slow_frames, p99_max)
+        complete = trace_complete.get(screen, False)
+        p99, p99_failure = budget_p99(group, slow_frames, p99_max, complete)
         p95 = group["p95_ms"]
-        if slow_frames:
-            over50 = sum(dt > 50.0 for dt in slow_frames)
-        else:
-            over50 = int(group["max_ms"] > 50.0)
+        max_ms = group["max_ms"]
+        over50_lower = max(sum(dt > 50.0 for dt in slow_frames), int(max_ms > 50.0))
         reasons = []
         if p95 > p95_max and not math.isclose(p95, p95_max, rel_tol=1e-12):
             reasons.append("p95")
         if p99_failure:
             reasons.append(p99_failure)
-        if over50 > over50_max:
+        if over50_lower > over50_max:
             reasons.append(">50")
+        elif not complete and max_ms > 50.0 and group["over33"] > over50_max:
+            reasons.append(">50?")
         verdict = f"FALHA ({', '.join(reasons)})" if reasons else "PASSA"
         fill = f"{fill_max[screen]:.2f}" if screen in fill_max else "-"
-        over50_display = ">=1" if over50 and not slow_frames else str(over50)
+        over50_display = f">={over50_lower}" if over50_lower and not complete else str(over50_lower)
         print(f"{screen:28} {group['frames']:6.0f} {p95:7.2f} {p99:>8} "
-              f"{group['max_ms']:7.2f} {over50_display:>5} {fill:>8} {verdict}")
+              f"{max_ms:7.2f} {over50_display:>5} {fill:>8} {verdict}")
         passed = passed and not reasons
     missing = sorted(required - groups.keys())
     if missing:
