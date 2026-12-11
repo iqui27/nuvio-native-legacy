@@ -1,3 +1,4 @@
+#include "gfx.h"
 // DUBLE do tex_cache para tests/home.sh, que linka home.c sem SDL nem GL.
 //
 // arte_hero_do_item (home.c) pergunta ao cache se o still do episodio falhou
