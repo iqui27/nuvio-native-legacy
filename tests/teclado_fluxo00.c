@@ -19,6 +19,10 @@ static void tecla(SDL_Keycode codigo, int repeat) {
   login_atualizar(0.016f, SDL_GetTicks());
 }
 
+static void esperarFadeOsk(void) {
+  for (int i = 0; i < 15; i++) login_atualizar(0.016f, SDL_GetTicks());
+}
+
 static void formulario(void) {
   login_teste_estado(&(LoginTeste){ .nuvem = 1, .estado = SES_AGUARDANDO });
   login_teste_campos("", "");
@@ -53,6 +57,7 @@ static void grade(void) {
   for (int atalho = 0; atalho < 3; atalho++) tecla(SDLK_RIGHT, 0);
   tecla(SDLK_DOWN, 0);
   tecla(SDLK_RETURN, 0);
+  esperarFadeOsk();
   assert(teclado_aberto() && teclado_mascarado());
   assert(teclado_teste_colunas() == 10 && teclado_teste_glifo() == '0');
   tecla(SDLK_RETURN, 1);
@@ -60,6 +65,7 @@ static void grade(void) {
   tecla(SDLK_RETURN, 0);
   assert(!strcmp(teclado_texto(), "0"));
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   assert(login_teste_modo_email() && !teclado_aberto());
   tecla(SDLK_ESCAPE, 1);
   assert(login_teste_modo_email());
@@ -83,6 +89,7 @@ static void grade(void) {
   for (int coluna = 0; coluna < 4; coluna++) tecla(SDLK_RIGHT, 0);
   int envios = login_teste_contador("email");
   tecla(SDLK_RETURN, 0);
+  esperarFadeOsk();
   assert(!teclado_aberto() && !strcmp(login_teste_foco(), "Sign in"));
   tecla(SDLK_RETURN, 1);
   assert(login_teste_contador("email") == envios);
@@ -113,6 +120,7 @@ static void alfabetos(void) {
   tecla(SDLK_RETURN, 0);
   assert(!teclado_texto()[0]);
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
 
   teclado_abrir_fluxo00(TECLADO_TIPO_EMAIL, "Email", "", 80, "a", "");
   assert(teclado_teste_colunas() == 9 && teclado_teste_glifo() == 'a');
@@ -164,10 +172,12 @@ static void alfabetos(void) {
   tecla(SDLK_RETURN, 0);
   assert(!teclado_mascarado());
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   assert(!strcmp(login_teste_foco(), "Password") && !teclado_texto()[0]);
   tecla(SDLK_RETURN, 0);
   assert(teclado_mascarado() && !teclado_texto()[0]);
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
 }
 
 static void eventoSistema(const char *mensagem) {
@@ -225,6 +235,7 @@ static void sistema(void) {
   assert(teclado_foco_tipo() == TECLADO_FOCO_ACOES && !login_teste_foco()[0]);
   tecla(SDLK_ESCAPE, 0);
   tecla(SDLK_ESCAPE, 1);
+  esperarFadeOsk();
   assert(login_teste_modo_email() && !strcmp(login_teste_foco(), "Password") && st_dono() != ST_TECLADO);
 
   tecla(SDLK_RETURN, 0);
@@ -234,6 +245,7 @@ static void sistema(void) {
   tecla(SDLK_LEFT, 0);
   assert(!teclado_foco_campo());
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
 
   st_teste_ime_senha(0);
   formulario();
@@ -242,6 +254,7 @@ static void sistema(void) {
   tecla(SDLK_LEFT, 0);
   assert(teclado_foco_campo() == 0);
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
 
   st_teste_ime_senha(-1);
   modoSistema(1);
@@ -250,11 +263,13 @@ static void sistema(void) {
   tecla(SDLK_LEFT, 0);
   assert(teclado_teste_glifo() == 'a' && !teclado_foco_campo());
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   modoSistema(0);
   formulario();
   tecla(SDLK_RETURN, 0);
   assert(!teclado_credencial_ime() && teclado_teste_glifo() == 'a');
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   st_teste_ligar(0);
   teclado_teste_modos(1, 1, 1);
   formulario();
@@ -280,8 +295,10 @@ static void sistema(void) {
   assert(st_dono() == ST_DONO_NENHUM && teclado_foco_tipo() == TECLADO_FOCO_ACOES);
   assert(!strcmp(teclado_texto(), "draft@example.test"));
   tecla(SDLK_RETURN, 0);
+  esperarFadeOsk();
   assert(teclado_aberto() && teclado_mascarado());
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   assert(!teclado_aberto() && !strcmp(login_teste_foco(), "Password"));
   tecla(SDLK_UP, 0);
   tecla(SDLK_RETURN, 0);
@@ -304,10 +321,12 @@ static void sistema(void) {
   assert(teclado_aberto() && !teclado_credencial_ime() && teclado_foco_tipo() == TECLADO_FOCO_ACOES);
   assert(!strcmp(teclado_texto(), "back@example.test"));
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   assert(!teclado_aberto() && !strcmp(login_teste_foco(), "Email"));
   tecla(SDLK_RETURN, 0);
   assert(!strcmp(teclado_texto(), "draft@example.test"));
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   st_teste_ligar(0);
   teclado_teste_modos(-1, -1, -1);
 }
@@ -330,6 +349,7 @@ static void nome(void) {
   assert(!strcmp(teclado_texto(), "A- "));
   ok.key.keysym.sym = SDLK_ESCAPE;
   teclado_evento(&ok);
+  for (int i = 0; i < 15 && teclado_aberto(); i++) teclado_atualizar(0.016f, SDL_GetTicks());
   assert(teclado_resultado() == TECLADO_CANCELOU);
   teclado_teste_modos(-1, -1, -1);
 }
