@@ -329,7 +329,7 @@ static void trabalharRD(Pedido *p);
 static void *trabalhar(void *arg) {
   Pedido *p = arg;
   char como[72] = "", hItem[41] = "", h[41] = "", link[TBA_URL_MAX];
-  int item = 0, arq = -1, us = 0, achou = 0, semArquivo = 0, tid;
+  int item = 0, arq = -1, us = 0, achou = 0, semArquivo = 0, apagou = 0, tid;
   unsigned t0 = msAgora();
 
   if (p->servico == DEBRID_AD || p->servico == DEBRID_RD) {
@@ -377,7 +377,7 @@ static void *trabalhar(void *arg) {
     // Never take out of the account a file TorBox no longer has cached: the
     // re-add (cached only) would be refused and the item lost. Then only a
     // fresh link of the item as it is.
-    int c = debrid_tb_em_cache(h), ok;
+    int c = debrid_tb_em_cache(h);
     if (c != 1) {
       printf("[tbabrir] recovery: hash %s on TorBox: the item stays, asking for a fresh link only\n",
              c == 0 ? "not cached" : "cache check had no answer");
@@ -386,16 +386,18 @@ static void *trabalhar(void *arg) {
       else publicar(p, -1, NULL, "TorBox gave no fresh link for the item");
       goto fim;
     }
-    ok = debrid_tb_apagar(item);
-    printf("[tbabrir] recovery: removing the stuck item %d: %s\n", item, ok ? "done" : "TorBox refused");
+    if (!vivo(p)) goto fim;
+    apagou = debrid_tb_apagar(item);
+    printf("[tbabrir] recovery: removing the stuck item %d: %s\n", item, apagou ? "done" : "TorBox refused");
     fflush(stdout);
   }
-  if (!vivo(p)) goto fim;
+  if (!apagou && !vivo(p)) goto fim;
   tid = debrid_tb_adicionar(h);
   printf("[tbabrir] recovery: adding the hash again (cached only): %s\n", tid >= 0 ? "TorBox took it" : "refused");
   fflush(stdout);
+  if (tid >= 0) partes_listas_renovar();
+  if (!vivo(p)) goto fim;
   if (tid < 0) { publicar(p, -1, NULL, "TorBox did not take the hash (not cached, or the account refused)"); goto fim; }
-  partes_listas_renovar();
   item = 0; arq = -1; us = 0; semArquivo = 0;
   if (!olharDepoisDoAdd(p, &item, &arq, &us, &semArquivo)) {
     if (!vivo(p)) goto fim;
@@ -498,13 +500,14 @@ static void trabalharAD(Pedido *p) {
       printf("[tbabrir] recovery: AllDebrid made a new ready magnet %s; the stuck magnet %s removed: %s\n", novo, id,
              ok ? "done" : "AllDebrid refused");
     } else {
+      if (!vivo(p)) return;
       int ok = debrid_ad_apagar(id), up2;
       printf("[tbabrir] recovery: AllDebrid says the magnet is ready; removing the stuck magnet %s: %s\n", id,
              ok ? "done" : "AllDebrid refused");
       fflush(stdout);
-      if (!vivo(p)) return;
       if (ok) {
         up2 = debrid_ad_enviar(h, novo, sizeof novo);
+        if (!vivo(p)) return;
         printf("[tbabrir] recovery: uploading the hash again: %s%s%s\n",
                up2 == 1 ? "ready" : up2 == 0 ? "not ready (it stays in your AllDebrid)" : "refused",
                novo[0] ? ", magnet " : "", novo);

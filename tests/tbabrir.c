@@ -4,6 +4,8 @@
 #include "debrid.h"
 #include "partes.h"
 #include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -13,13 +15,43 @@ static char addHash[41];
 // Scenario knobs
 static int temChave = 1, naConta, contaItem, contaArq, contaUsenet, depoisItem, depoisSemArquivo, addOk = 1;
 static char contaHash[41];
+static int cancelarAoApagar;
+static pthread_key_t fimDoWorker;
+static atomic_int terminou;
+
+static void sinalizarFim(void *arg) {
+  (void)arg;
+  terminou = 1;
+}
+static void aposApagar(void) {
+  if (!cancelarAoApagar) return;
+  assert(pthread_setspecific(fimDoWorker, &terminou) == 0);
+  tbabrir_cancelar();
+}
+static void recuperarCancelando(const Stream *fonte) {
+  terminou = 0;
+  cancelarAoApagar = 1;
+  assert(tbabrir_recuperar(fonte, fonte->url));
+  for (int tentativa = 0; tentativa < 400 && !terminou; tentativa++) usleep(10000);
+  assert(terminou);
+  assert(tbabrir_resultado(NULL, 0, NULL, 0) == -2);
+}
 
 int debrid_tb_disponivel(void) { return temChave; }
 unsigned debrid_tb_geracao(void) { return 1; }
 static int emCache = 1, checks;
 int debrid_tb_em_cache(const char *h) { (void)h; checks++; return emCache; }
-int debrid_tb_apagar(int item) { apagados[nApag++ % 8] = item; return 1; }
-int debrid_tb_adicionar(const char *hash) { adds++; snprintf(addHash, sizeof addHash, "%s", hash); return addOk ? 900 : -1; }
+int debrid_tb_apagar(int item) {
+  apagados[nApag++ % 8] = item;
+  naConta = 0;
+  aposApagar();
+  return 1;
+}
+int debrid_tb_adicionar(const char *hash) {
+  adds++; snprintf(addHash, sizeof addHash, "%s", hash);
+  if (addOk) naConta = 1;
+  return addOk ? 900 : -1;
+}
 int debrid_tb_link(int usenet, int id, int arquivo, char *url, unsigned n) {
   links++; snprintf(url, n, "https://cdn.tb-cdn.st/%s/%d/%d", usenet ? "u" : "t", id, arquivo); return 1;
 }
@@ -70,13 +102,25 @@ int debrid_conta_link(int q, const char *id, const char *a, uint64_t b, int fi, 
 }
 int debrid_ad_enviar(const char *h, char *id, unsigned n) {
   int i = adUps < adUpN ? adUps : adUpN - 1;
-  (void)h; adUps++;
-  snprintf(id, n, "%s", adNovo[i]); return adUp[i];
+  adUps++;
+  snprintf(id, n, "%s", adNovo[i]);
+  if (adUp[i] >= 0 && id[0]) {
+    snprintf(addHash, sizeof addHash, "%s", h);
+    snprintf(cId[DEBRID_AD], 24, "%s", id);
+    cAchou[DEBRID_AD] = 1;
+  }
+  return adUp[i];
 }
-int debrid_ad_apagar(const char *id) { snprintf(adApagIds[adApag++ % 4], 24, "%s", id); return 1; }
+int debrid_ad_apagar(const char *id) {
+  snprintf(adApagIds[adApag++ % 4], 24, "%s", id);
+  if (!strcmp(cId[DEBRID_AD], id)) cAchou[DEBRID_AD] = 0;
+  aposApagar();
+  return 1;
+}
 
 #define H "0123456789abcdef0123456789abcdef01234567"
 static void zerar(void) {
+  cancelarAoApagar = 0;
   nApag = adds = links = achaCache = achaFresco = renovou = 0; addHash[0] = 0;
   naConta = contaItem = contaArq = contaUsenet = depoisItem = depoisSemArquivo = 0; addOk = 1; emCache = 1; checks = 0; contaHash[0] = 0;
   memset(cAchou, 0, sizeof cAchou); memset(cPronto, 0, sizeof cPronto); memset(cAchar, 0, sizeof cAchar);
@@ -100,6 +144,7 @@ static Stream fonte(const char *hash, const char *url) {
 int main(void) {
   char url[512], m[160];
   Stream s;
+  assert(pthread_key_create(&fimDoWorker, sinalizarFim) == 0);
   // Which sources are TorBox's.
   s = fonte(H, NULL); assert(tbabrir_fonte_torbox(&s));
   s = fonte(H, "https://real-debrid.example/d/x"); assert(!tbabrir_fonte_torbox(&s));
@@ -121,6 +166,12 @@ int main(void) {
   assert(nApag == 1 && apagados[0] == 55 && adds == 1 && !strcmp(addHash, H) && renovou >= 1);
   assert(!strcmp(url, "https://cdn.tb-cdn.st/t/77/3"));
   printf("ok: stuck item 55 removed, hash re-added, fresh link of item 77\n");
+
+  zerar(); naConta = 1; contaItem = 55; depoisSemArquivo = 900;
+  recuperarCancelando(&s);
+  assert(nApag == 1 && apagados[0] == 55 && adds == 1 && naConta && !strcmp(addHash, H));
+  assert(renovou == 1 && achaFresco == 0 && links == 0);
+  printf("ok: TorBox cancelled at delete -> hash restored, no playback\n");
 
   // 2. Not in the account, hash known: added (nothing removed), then found.
   zerar(); depoisItem = 80;
@@ -207,6 +258,13 @@ int main(void) {
   assert(adUps == 2 && adApag == 1 && !strcmp(adApagIds[0], "111") && !strcmp(url, "https://ad.example/dl/333"));
   printf("ok: AllDebrid same magnet ready -> deleted and uploaded again\n");
 
+  zerar(); cAchou[DEBRID_AD] = 1; cPronto[DEBRID_AD] = 1; snprintf(cId[DEBRID_AD], 24, "111");
+  adUpN = 2; adUp[0] = 1; snprintf(adNovo[0], 24, "111"); adUp[1] = 1; snprintf(adNovo[1], 24, "333");
+  recuperarCancelando(&s);
+  assert(adApag == 1 && !strcmp(adApagIds[0], "111") && adUps == 2 && cAchou[DEBRID_AD]);
+  assert(!strcmp(cId[DEBRID_AD], "333") && !strcmp(addHash, H) && cLinks[DEBRID_AD] == 0);
+  printf("ok: AllDebrid cancelled at delete -> magnet restored, no playback\n");
+
   // AD 3. Upload NOT ready: nothing deleted, fresh link of the stuck magnet only.
   zerar(); cAchou[DEBRID_AD] = 1; cPronto[DEBRID_AD] = 1; snprintf(cId[DEBRID_AD], 24, "111");
   adUp[0] = 0; snprintf(adNovo[0], 24, "111");
@@ -259,6 +317,7 @@ int main(void) {
     assert(esperar(url, sizeof url, m, sizeof m) == 1 && cAchar[DEBRID_RD] == 1 && !strcmp(cLinkId[DEBRID_RD], "RDE1")); }
   printf("ok: Real-Debrid early lookup hit used by the recovery\n");
 
+  assert(pthread_key_delete(fimDoWorker) == 0);
   printf("PASS: tbabrir recovery and early lookup\n");
   return 0;
 }
