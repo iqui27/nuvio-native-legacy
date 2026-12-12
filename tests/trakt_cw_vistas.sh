@@ -14,6 +14,6 @@ if [[ ${SANITIZE:-0} == 1 ]]; then flags+=(-fsanitize=address,undefined -fno-omi
 for mode in current missing stale; do
   TRAKT_META="$mode" "$dir/teste" | grep -E 'trakt-cw-vistas|PASS'
 done
-for pausa in old new; do
+for pausa in old new e23; do
   TRAKT_PAUSA="$pausa" "$dir/teste" | grep -E 'trakt-cw-vistas|PASS'
 done
