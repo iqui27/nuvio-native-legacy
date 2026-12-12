@@ -2,6 +2,7 @@
 #include "tbburn.h"
 #include "ajustes.h"
 #include "debrid.h"
+#include "jsraiz.h"
 #include "partes.h"
 #include "rede.h"
 #include "dados.h"
@@ -249,7 +250,7 @@ static int escolha = -1, temAss, recusado;
 static int cedoFontePend;   // tbburn_fonte -> tbburn_cedo_bombear (the early lookup at Play)
 static struct {
   int estado;
-  unsigned geracao;
+  unsigned geracao, conta;
   char m3u8[TBB_URL_MAX], motivo[160];
 } res;
 
@@ -346,6 +347,7 @@ typedef struct {
 typedef struct {
   char url[TBB_URL_MAX], hash[48], arquivo[512], chave[TBB_CHAVE], porque[48];
   uint64_t bytes;
+  unsigned conta;
 } CedoPedido;
 static Cedo cedo[TBB_CEDO_N];
 static int cedoProx;
@@ -366,16 +368,17 @@ static Cedo *cedoAchar(const char *chave, int erros) {
   }
   return NULL;
 }
-static void cedoGuardar(const char *chave, int achou, int item, int arquivo, int usenet, const char *como,
+static void cedoGuardar(unsigned conta, const char *chave, int achou, int item, int arquivo, int usenet, const char *como,
                         const char *hash) {
   Cedo *c = NULL;
+  if (conta != debrid_tb_geracao()) return;
   for (int i = 0; i < TBB_CEDO_N && !c; i++) if (!strcmp(cedo[i].chave, chave)) c = &cedo[i];
   if (!c) { c = &cedo[cedoProx]; cedoProx = (cedoProx + 1) % TBB_CEDO_N; }
   snprintf(c->chave, sizeof c->chave, "%s", chave);
   c->achou = achou; c->item = item; c->arquivo = arquivo; c->usenet = usenet;
   snprintf(c->como, sizeof c->como, "%s", como ? como : "");
   snprintf(c->hash, sizeof c->hash, "%s", hash && strlen(hash) == 40 ? hash : "");
-  c->em = msAgora(); c->conta = debrid_tb_geracao();
+  c->em = msAgora(); c->conta = conta;
 }
 // TorBox no longer has the item a hit pointed to: forget it (with `trava`).
 static void cedoEsquecer(const char *chave) {
@@ -401,7 +404,7 @@ static void *fioCedo(void *arg) {
     else printf("[tbburn] early lookup (%s): not found in %u ms (the burn-in request looks again)\n", p->porque, msAgora() - t0);
     fflush(stdout);
     pthread_mutex_lock(&trava);
-    cedoGuardar(p->chave, achou, item, arquivo, usenet, como, hItem);
+    cedoGuardar(p->conta, p->chave, achou, item, arquivo, usenet, como, hItem);
     cedoAtual[0] = 0;
     if (cedoTemPend) {
       *p = cedoPend; cedoTemPend = 0;
@@ -433,6 +436,7 @@ void tbburn_procurar_cedo(const char *url, const char *hash, const char *arquivo
   snprintf(p->arquivo, sizeof p->arquivo, "%s", arquivo ? arquivo : "");
   snprintf(p->porque, sizeof p->porque, "%s", porque ? porque : "");
   p->bytes = bytes;
+  p->conta = debrid_tb_geracao();
   pthread_mutex_lock(&trava);
   if (cedoAchar(p->chave, 1) || (cedoRodando && !strcmp(cedoAtual, p->chave)) ||
       (cedoTemPend && !strcmp(cedoPend.chave, p->chave))) {
@@ -491,12 +495,26 @@ typedef struct {
   char url[TBB_URL_MAX], hash[48], arquivo[512];
   uint64_t bytes;
   int sub, audio;
-  unsigned geracao;
+  unsigned geracao, conta;
+  uint64_t sessao;
+  const char *chaveTb;
   // tbburn_readicionar (owner 22/11/2026): straight to the re-add of item
   // readdItem (TorBox sent no video for it), with its hash from the list.
   int readd, readdItem, readdArq;
   char readdHash[41];
 } Pedido;
+
+static int pedidoAtual(const Pedido *p) {
+  return p->geracao == res.geracao && (!p->chaveTb || debrid_tb_sessao_atual(p->sessao)) &&
+         p->conta == debrid_tb_geracao();
+}
+
+static int pedidoVivo(const Pedido *p) {
+  pthread_mutex_lock(&trava);
+  int vivo = pedidoAtual(p);
+  pthread_mutex_unlock(&trava);
+  return vivo;
+}
 
 static unsigned msAgora(void) {
   struct timespec t;
@@ -506,11 +524,16 @@ static unsigned msAgora(void) {
 
 // Logs up to ~1500 bytes of a TorBox answer: the key, every ...token value,
 // query strings and everything after a URL's host are masked first.
-static void logCorpo(const char *rotulo, int st, unsigned ms, const char *r) {
+static void redigirPedido(const Pedido *pedido, char *texto) {
+  if (strstr(texto, pedido->chaveTb)) strcpy(texto, "***");
+  else debrid_tb_redigir(texto);
+}
+
+static void logCorpo(const Pedido *pedido, const char *rotulo, int st, unsigned ms, const char *r) {
   char *c = malloc(1600);
   if (!c) return;
   snprintf(c, 1600, "%s", r ? r : "(no body)");
-  debrid_tb_redigir(c);
+  redigirPedido(pedido, c);
   tbburn_log_mascarar(c);
   for (char *p = c; *p; p++) if (*p == '\n' || *p == '\r') *p = ' ';
   printf("[tbburn] %s: HTTP %d in %u ms: %s%s\n", rotulo, st, ms, c, r && strlen(r) >= 1599 ? " (...)" : "");
@@ -518,10 +541,10 @@ static void logCorpo(const char *rotulo, int st, unsigned ms, const char *r) {
   free(c);
 }
 
-static int publicar(unsigned geracao, int estado, const char *m3u8, const char *motivo) {
+static int publicar(const Pedido *p, int estado, const char *m3u8, const char *motivo) {
   int ok;
   pthread_mutex_lock(&trava);
-  ok = geracao == res.geracao;
+  ok = pedidoAtual(p);
   if (ok) {
     res.estado = estado;
     snprintf(res.m3u8, sizeof res.m3u8, "%s", m3u8 ? m3u8 : "");
@@ -552,7 +575,7 @@ static int pegarIds(const Pedido *p, int *item, int *arquivo, int *usenet, char 
     int esperou = 0;
     Cedo *c;
     tbburn_chave(chave, sizeof chave, p->url, p->hash, p->arquivo, p->bytes);
-    while (chave[0] && cedoRodando && !strcmp(cedoAtual, chave) && msAgora() - t0 < TBB_CEDO_ESPERA_MS) {
+    while (chave[0] && cedoRodando && !strcmp(cedoAtual, chave) && pedidoAtual(p) && msAgora() - t0 < TBB_CEDO_ESPERA_MS) {
       struct timespec ate;
       clock_gettime(CLOCK_REALTIME, &ate);
       ate.tv_nsec += 200000000L;
@@ -560,6 +583,7 @@ static int pegarIds(const Pedido *p, int *item, int *arquivo, int *usenet, char 
       pthread_cond_timedwait(&cedoSinal, &trava, &ate);
       esperou = 1;
     }
+    if (!pedidoAtual(p)) { pthread_mutex_unlock(&trava); return 0; }
     c = chave[0] ? cedoAchar(chave, 0) : NULL;
     if (c) {
       *item = c->item; *arquivo = c->arquivo; *usenet = c->usenet;
@@ -586,6 +610,7 @@ static int pegarIds(const Pedido *p, int *item, int *arquivo, int *usenet, char 
   achou = partes_achar_exato_x(p->url, p->hash, p->arquivo, p->bytes, 0, item, arquivo, usenet, como, n, hItem, sem);
   pthread_mutex_lock(&trava);
   trabAtual[0] = 0;
+  if (!pedidoAtual(p)) { pthread_mutex_unlock(&trava); return 0; }
   snprintf(ids.url, sizeof ids.url, "%s", p->url);
   ids.item = *item; ids.arquivo = *arquivo; ids.usenet = *usenet; ids.achou = achou; ids.procurou = 1;
   snprintf(ids.como, sizeof ids.como, "%s", como);
@@ -593,7 +618,7 @@ static int pegarIds(const Pedido *p, int *item, int *arquivo, int *usenet, char 
   if (achou) {
     char chave[TBB_CHAVE];
     tbburn_chave(chave, sizeof chave, p->url, p->hash, p->arquivo, p->bytes);
-    if (chave[0]) cedoGuardar(chave, 1, *item, *arquivo, *usenet, como, hItem);
+    if (chave[0]) cedoGuardar(p->conta, chave, 1, *item, *arquivo, *usenet, como, hItem);
   } }
   pthread_mutex_unlock(&trava);
   return achou;
@@ -601,7 +626,7 @@ static int pegarIds(const Pedido *p, int *item, int *arquivo, int *usenet, char 
 
 // The master playlist, once, for the log (codecs, resolution, audio). One
 // short request to TorBox's stream host before the player opens it.
-static void logPlaylist(const char *m3u8) {
+static void logPlaylist(const Pedido *pedido, const char *m3u8) {
   int st = 0;
   unsigned t0 = msAgora();
   char *r = rede_baixar_st(m3u8, 10, NULL, &st), *c;
@@ -609,7 +634,7 @@ static void logPlaylist(const char *m3u8) {
   c = malloc(2400);
   if (c) {
     snprintf(c, 2400, "%s", r);
-    debrid_tb_redigir(c);
+    redigirPedido(pedido, c);
     tbburn_log_mascarar(c);
     for (char *p = c; *p; p++) if (*p == '\n') *p = '|'; else if (*p == '\r') *p = ' ';
     printf("[tbburn] playlist: HTTP %d in %u ms, %u bytes: %s%s\n", st, msAgora() - t0, (unsigned)strlen(r), c,
@@ -650,11 +675,6 @@ static void logPlaylist(const char *m3u8) {
 #endif
 #define TBB_READD_JANELA_MS (2u * TBB_READD_OLHAR_MS + TBB_READD_TOCAR_TETO_MS + TBB_READD_TOCANDO_MS + 5000u)
 
-static int pedidoVivo(const Pedido *p) {
-  int v;
-  pthread_mutex_lock(&trava); v = res.geracao == p->geracao; pthread_mutex_unlock(&trava);
-  return v;
-}
 /* Sleeps `ms` in short slices; 0 = the request was cancelled meanwhile. */
 static int dormirVivo(const Pedido *p, unsigned ms) {
   unsigned t0 = msAgora();
@@ -712,21 +732,24 @@ static int esperarTocando(Pedido *p, unsigned ultimoAdd, char *quando, unsigned 
  * file index from the earlier match (a torrent re-added by its hash keeps its
  * file list). Under trava. */
 static struct { char url[TBB_URL_MAX]; int torrent, arquivo, usenet; char hash[41]; unsigned em; } reAdd;
-static void reAddGuardar(const char *url, int torrent, int arquivo, int usenet, const char *h) {
+static void reAddGuardar(const Pedido *p, int torrent, int arquivo, int usenet, const char *h) {
   pthread_mutex_lock(&trava);
-  snprintf(reAdd.url, sizeof reAdd.url, "%s", url);
+  if (!pedidoAtual(p)) { pthread_mutex_unlock(&trava); return; }
+  snprintf(reAdd.url, sizeof reAdd.url, "%s", p->url);
   reAdd.torrent = torrent; reAdd.arquivo = arquivo; reAdd.usenet = usenet; reAdd.em = msAgora();
   snprintf(reAdd.hash, sizeof reAdd.hash, "%.40s", h ? h : "");
   pthread_mutex_unlock(&trava);
 }
-static void reAddLimpar(void) {
-  pthread_mutex_lock(&trava); reAdd.url[0] = 0; reAdd.torrent = 0; pthread_mutex_unlock(&trava);
+static void reAddLimpar(const Pedido *p) {
+  pthread_mutex_lock(&trava);
+  if (pedidoAtual(p)) { reAdd.url[0] = 0; reAdd.torrent = 0; }
+  pthread_mutex_unlock(&trava);
 }
 /* 1 = `url` is being registered (re-added less than the whole wait ago). */
-static int reAddPendente(const char *url, int *torrent, int *arquivo, int *usenet, char *h, unsigned *em) {
+static int reAddPendente(const Pedido *p, int *torrent, int *arquivo, int *usenet, char *h, unsigned *em) {
   int v;
   pthread_mutex_lock(&trava);
-  v = reAdd.torrent > 0 && reAdd.url[0] && !strcmp(reAdd.url, url) &&
+  v = pedidoAtual(p) && reAdd.torrent > 0 && reAdd.url[0] && !strcmp(reAdd.url, p->url) &&
       msAgora() - reAdd.em < TBB_READD_JANELA_MS;
   if (v) { *torrent = reAdd.torrent; *arquivo = reAdd.arquivo; *usenet = reAdd.usenet; *em = reAdd.em;
            snprintf(h, 41, "%s", reAdd.hash); }
@@ -749,8 +772,8 @@ static int perguntarRegistro(Pedido *p, const char *quando, int tid, int arq, in
   *r = NULL; *st = 0; *i2 = 0; *f2 = -1; *u2 = 0;
   if (arq >= 0 && tid > 0) {   // the torrent itself: no list needed
     tbburn_rota_criar(rota, sizeof rota, tid, arq, us, p->sub, p->audio);
-    *r = debrid_tb_api_get(rota, 30, st);
-    logCorpo("createstream", *st, 0, *r);
+    *r = debrid_tb_api_get_com_chave(rota, 30, st, p->chaveTb);
+    logCorpo(p, "createstream", *st, 0, *r);
     if (!pedidoVivo(p)) { free(*r); *r = NULL; return REG_CANCELADO; }
     if (*r && *st >= 200 && *st < 300 && !tbburn_eh_item_sumido(*st, *r)) {
       *i2 = tid; *f2 = arq; *u2 = us; snprintf(como, cn, "re-added torrent");
@@ -767,7 +790,9 @@ static int perguntarRegistro(Pedido *p, const char *quando, int tid, int arq, in
       if (sumido) return REG_NAO_LISTADO; }   // not registered yet: the lists (13 MB) can't have it either
   }
   partes_listas_renovar();   // log 24: a list from before this look is never reused
-  if (!partes_achar_exato_x(p->url, h, p->arquivo, p->bytes, 1, i2, f2, u2, como, cn, NULL, &sem)) {
+  int achou = partes_achar_exato_x(p->url, h, p->arquivo, p->bytes, 1, i2, f2, u2, como, cn, NULL, &sem);
+  if (!pedidoVivo(p)) return REG_CANCELADO;
+  if (!achou) {
     if (tid > 0 && sem == tid) {
       printf("[tbburn] %s: torrent %d (hash %.8s...) is in your TorBox, but the playing file is not in it "
              "(the hash is another torrent)\n", quando, tid, h);
@@ -780,8 +805,8 @@ static int perguntarRegistro(Pedido *p, const char *quando, int tid, int arq, in
     return REG_NAO_LISTADO;
   }
   tbburn_rota_criar(rota, sizeof rota, *i2, *f2, *u2, p->sub, p->audio);
-  *r = debrid_tb_api_get(rota, 30, st);
-  logCorpo("createstream", *st, 0, *r);
+  *r = debrid_tb_api_get_com_chave(rota, 30, st, p->chaveTb);
+  logCorpo(p, "createstream", *st, 0, *r);
   if (!pedidoVivo(p)) { free(*r); *r = NULL; return REG_CANCELADO; }
   if (tbburn_eh_recusa_plano(*st, *r)) return REG_PLANO;
   if (!*r || *st < 200 || *st >= 300 || tbburn_eh_item_sumido(*st, *r)) {
@@ -810,7 +835,7 @@ static int removerAdicionar(Pedido *p, int item, const char *h) {
   // Never take out of the account a file TorBox no longer has cached: the
   // re-add (cached only) would be refused and the item lost (as tbabrir.c).
   if (item > 0) {
-    int c = debrid_tb_em_cache(h);
+    int c = debrid_tb_em_cache_com_chave(h, p->chaveTb);
     if (!pedidoVivo(p)) return -1;
     if (c != 1) {
       printf("[tbburn] remove and add: hash %.8s... %s on TorBox: the item stays in your TorBox\n", h,
@@ -820,12 +845,13 @@ static int removerAdicionar(Pedido *p, int item, const char *h) {
     }
   }
   pthread_mutex_lock(&trava);
-  if (res.geracao != p->geracao) { pthread_mutex_unlock(&trava); return -1; }
+  if (!pedidoAtual(p)) { pthread_mutex_unlock(&trava); return -1; }
   snprintf(apagadoUrl, sizeof apagadoUrl, "%s", p->url);
   pthread_mutex_unlock(&trava);
-  ok = item > 0 ? debrid_tb_apagar(item) : 0;
+  if (!pedidoVivo(p)) return -1;
+  ok = item > 0 ? debrid_tb_apagar_com_chave(item, p->chaveTb) : 0;
   if (item > 0) printf("[tbburn] remove and add: item %d %s\n", item, ok ? "removed" : "delete unconfirmed: adding anyway");
-  tid = debrid_tb_adicionar(h);
+  tid = debrid_tb_adicionar_com_chave(h, p->chaveTb);
   if (!pedidoVivo(p)) return -1;
   if (tid <= 0) printf("[tbburn] remove and add: TorBox did not add hash %.8s... again (see the createtorrent line)\n", h);
   else printf("[tbburn] remove and add: hash %.8s... added again as torrent %d\n", h, tid);
@@ -862,16 +888,17 @@ static int esperarRegistro(Pedido *p, int tid, int arq, int us, const char *h, u
     if (v == REG_PRONTO) goto achou;
   }
   if (v == REG_OUTRO_TORRENT) {   // owner OK 24/11/2026: delete it again and stop, no loop
-    int ok = debrid_tb_apagar(i2);
+    if (!pedidoVivo(p)) return -1;
+    int ok = debrid_tb_apagar_com_chave(i2, p->chaveTb);
     printf("[tbburn] hash %.8s... is another torrent: item %d %s; not adding it again. Nuvio draws the subtitle "
            "(pick Burn in to ask again)\n", h, i2, ok ? "removed from your TorBox again" : "NOT removed (see the controltorrent line)");
     fflush(stdout);
-    reAddLimpar();
+    reAddLimpar(p);
     snprintf(motivo, mn, "the hash is another torrent");
     return 0;
   }
   // Step 2: the original plays on with Nuvio's subtitles; remove + add.
-  if (!publicar(p->geracao, TBB_ESPERANDO, NULL, "TorBox is registering the added file")) return -1;
+  if (!publicar(p, TBB_ESPERANDO, NULL, "TorBox is registering the added file")) return -1;
   if (podeRemover) {
     int novo;
     printf("[tbburn] 3.5 s after the add: %s -> the original plays with Nuvio's subtitles; removing and adding "
@@ -881,7 +908,7 @@ static int esperarRegistro(Pedido *p, int tid, int arq, int us, const char *h, u
     if (novo < 0) return -1;
     if (novo > 0) {
       tid = novo; ultimoAdd = msAgora();
-      reAddGuardar(p->url, tid, arq, us, h);
+      reAddGuardar(p, tid, arq, us, h);
     }
   } else {
     printf("[tbburn] 3.5 s after the add: %s -> the original plays with Nuvio's subtitles (already removed and "
@@ -899,26 +926,28 @@ static int esperarRegistro(Pedido *p, int tid, int arq, int us, const char *h, u
     goto achou;
   }
   if (v == REG_OUTRO_TORRENT) {
-    int ok = debrid_tb_apagar(i2);
+    if (!pedidoVivo(p)) return -1;
+    int ok = debrid_tb_apagar_com_chave(i2, p->chaveTb);
     printf("[tbburn] hash %.8s... is another torrent: item %d %s\n", h, i2, ok ? "removed from your TorBox again" : "NOT removed");
     fflush(stdout);
   }
-  reAddLimpar();
+  reAddLimpar(p);
   printf("[tbburn] %s: still not in your TorBox: Nuvio draws the subtitle (pick Burn in to ask again)\n", quando);
   fflush(stdout);
   snprintf(motivo, mn, "TorBox did not register the added file");
   return 0;
 achou:
   *item = i2; *arquivo = f2; *usenet = u2;
-  reAddLimpar();
+  reAddLimpar(p);
   { char chave[TBB_CHAVE];
     tbburn_chave(chave, sizeof chave, p->url, p->hash, p->arquivo, p->bytes);
     pthread_mutex_lock(&trava);
+    if (!pedidoAtual(p)) { pthread_mutex_unlock(&trava); return -1; }
     snprintf(ids.url, sizeof ids.url, "%s", p->url);
     ids.item = i2; ids.arquivo = f2; ids.usenet = u2; ids.achou = ids.procurou = 1;
     snprintf(ids.como, sizeof ids.como, "re-added (%.40s)", como);
     snprintf(ids.hash, sizeof ids.hash, "%.40s", h);
-    if (chave[0]) cedoGuardar(chave, 1, i2, f2, u2, ids.como, h);
+    if (chave[0]) cedoGuardar(p->conta, chave, 1, i2, f2, u2, ids.como, h);
     pthread_mutex_unlock(&trava); }
   return 1;
 }
@@ -928,7 +957,7 @@ achou:
 static int olharDeNovo(Pedido *p, int semHash, int *item, int *arquivo, int *usenet, char **r, int *st, char *motivo, unsigned mn) {
   char como[72] = "", quando[64], rota[512];
   *r = NULL; *st = 0;
-  if (!publicar(p->geracao, TBB_ESPERANDO, NULL, "looking again 7 s into playback")) return -1;
+  if (!publicar(p, TBB_ESPERANDO, NULL, "looking again 7 s into playback")) return -1;
   if (!esperarTocando(p, 0, quando, sizeof quando)) return -1;
   char hItem[41] = "";
   partes_listas_renovar();
@@ -947,15 +976,16 @@ static int olharDeNovo(Pedido *p, int semHash, int *item, int *arquivo, int *use
   { char chave[TBB_CHAVE];
     tbburn_chave(chave, sizeof chave, p->url, p->hash, p->arquivo, p->bytes);
     pthread_mutex_lock(&trava);
+    if (!pedidoAtual(p)) { pthread_mutex_unlock(&trava); return -1; }
     snprintf(ids.url, sizeof ids.url, "%s", p->url);
     ids.item = *item; ids.arquivo = *arquivo; ids.usenet = *usenet; ids.achou = ids.procurou = 1;
     snprintf(ids.como, sizeof ids.como, "%s", como);
     snprintf(ids.hash, sizeof ids.hash, "%s", hItem);
-    if (chave[0]) cedoGuardar(chave, 1, *item, *arquivo, *usenet, como, hItem);
+    if (chave[0]) cedoGuardar(p->conta, chave, 1, *item, *arquivo, *usenet, como, hItem);
     pthread_mutex_unlock(&trava); }
   tbburn_rota_criar(rota, sizeof rota, *item, *arquivo, *usenet, p->sub, p->audio);
-  *r = debrid_tb_api_get(rota, 30, st);
-  logCorpo("createstream", *st, 0, *r);
+  *r = debrid_tb_api_get_com_chave(rota, 30, st, p->chaveTb);
+  logCorpo(p, "createstream", *st, 0, *r);
   if (!pedidoVivo(p)) { free(*r); *r = NULL; return -1; }
   return 1;
 }
@@ -1016,7 +1046,7 @@ static int readicionar(Pedido *p, int itemVelho, int arqVelho, const char *hashV
       printf("[tbburn] re-add: item %d is stuck, but this file was already removed and re-added in this playback: "
              "not removing again\n", itemVelho);
       fflush(stdout);
-    } else if (debrid_tb_em_cache(h) != 1) {
+    } else if (debrid_tb_em_cache_com_chave(h, p->chaveTb) != 1) {
       // Same rule as removerAdicionar: an uncached file is never removed.
       if (!pedidoVivo(p)) return -1;
       printf("[tbburn] re-add: item %d is stuck, but TorBox does not report hash %.8s... cached: not removing it\n",
@@ -1024,24 +1054,24 @@ static int readicionar(Pedido *p, int itemVelho, int arqVelho, const char *hashV
       fflush(stdout);
     } else {
       int ok;
-      if (!pedidoVivo(p)) return -1;
       printf("[tbburn] re-add: TorBox sent no video for item %d (still in your TorBox): removing it from your TorBox "
              "first, then adding it again by its hash\n", itemVelho);
       fflush(stdout);
-      ok = debrid_tb_apagar(itemVelho);
+      if (!pedidoVivo(p)) return -1;
+      ok = debrid_tb_apagar_com_chave(itemVelho, p->chaveTb);
       pthread_mutex_lock(&trava);
-      if (res.geracao == p->geracao) snprintf(apagadoUrl, sizeof apagadoUrl, "%s", p->url);
+      if (pedidoAtual(p)) snprintf(apagadoUrl, sizeof apagadoUrl, "%s", p->url);
       pthread_mutex_unlock(&trava);
       tentouApagar = 1;
       printf("[tbburn] re-add: item %d %s\n", itemVelho, ok ? "removed" : "delete unconfirmed: adding anyway");
       fflush(stdout);
     }
   }
-  if (!tentouApagar && !pedidoVivo(p)) return -1;
   printf("[tbburn] %s: adding hash %.8s... (%s; only if TorBox has it cached; it stays on your dashboard)\n",
          p->readd ? "re-add" : itemVelho > 0 ? "not in your TorBox any more" : "start: not in your TorBox", h, de);
   fflush(stdout);
-  tid = debrid_tb_adicionar(h);
+  if (!tentouApagar && !pedidoVivo(p)) return -1;
+  tid = debrid_tb_adicionar_com_chave(h, p->chaveTb);
   if (!pedidoVivo(p)) return -1;
   if (tid <= 0) {
     printf("[tbburn] re-add: TorBox did not add it (not cached, or refused: see the createtorrent line): "
@@ -1066,7 +1096,7 @@ static int readicionar(Pedido *p, int itemVelho, int arqVelho, const char *hashV
   t0 = msAgora();
   /* The re-added torrent keeps the file list of the item that left: the
    * file index from that match asks for it directly (no list lag). */
-  reAddGuardar(p->url, tid, itemVelho > 0 ? arqVelho : -1, *usenet, h);
+  reAddGuardar(p, tid, itemVelho > 0 ? arqVelho : -1, *usenet, h);
   { int ja;
     pthread_mutex_lock(&trava); ja = !strcmp(apagadoUrl, p->url); pthread_mutex_unlock(&trava);
     return esperarRegistro(p, tid, itemVelho > 0 ? arqVelho : -1, *usenet, h, t0, 0, !tentouApagar && !ja && !p->readd,
@@ -1075,9 +1105,16 @@ static int readicionar(Pedido *p, int itemVelho, int arqVelho, const char *hashV
 
 static void *trabalhar(void *arg) {
   Pedido *p = arg;
+  char chaveTb[200];
   char como[72] = "", rota[512], m3u8[TBB_URL_MAX], *r = NULL, *log = NULL;
   int item = 0, arquivo = -1, usenet = 0, st = 0, pico = 0;
   unsigned t0 = msAgora(), t;
+  if (!debrid_tb_chave_sessao(chaveTb, sizeof chaveTb, &p->sessao)) {
+    publicar(p, TBB_FALHOU, NULL, "no TorBox key");
+    goto fim;
+  }
+  p->chaveTb = chaveTb;
+  if (!pedidoVivo(p)) goto fim;
   if (p->readd) {   // TorBox sent no video for the item (tbburn_readicionar)
     char motivo[96] = "TorBox sent no video";
     int v;
@@ -1086,14 +1123,13 @@ static void *trabalhar(void *arg) {
     fflush(stdout);
     v = readicionar(p, p->readdItem, p->readdArq, p->readdHash, &item, &arquivo, &usenet, &r, &st, motivo, sizeof motivo);
     if (v <= 0) {
-      if (!v) publicar(p->geracao, TBB_FALHOU, NULL, motivo);
-      free(r); free(p);
-      return NULL;
+      if (!v) publicar(p, TBB_FALHOU, NULL, motivo);
+      goto fim;
     }
     goto resposta;
   }
   { int tid = 0, arq = -1, us = 0; char h[41] = ""; unsigned desde = 0;
-    if (reAddPendente(p->url, &tid, &arq, &us, h, &desde)) {
+    if (reAddPendente(p, &tid, &arq, &us, h, &desde)) {
       char motivo[96] = "TorBox is registering the re-added file";
       int v;
       printf("[tbburn] press during registering: joined the wait for torrent %d (re-added %u s ago); asking with it now\n",
@@ -1103,14 +1139,14 @@ static void *trabalhar(void *arg) {
         pthread_mutex_lock(&trava); ja = !strcmp(apagadoUrl, p->url); pthread_mutex_unlock(&trava);
         v = esperarRegistro(p, tid, arq, us, h, desde, 1, !ja, &item, &arquivo, &usenet, &r, &st, motivo, sizeof motivo); }
       if (v <= 0) {
-        if (!v) publicar(p->geracao, TBB_FALHOU, NULL, motivo);
-        free(r); free(p);
-        return NULL;
+        if (!v) publicar(p, TBB_FALHOU, NULL, motivo);
+        goto fim;
       }
       goto resposta;
     } }
   { int sem = 0;
   if (!pegarIds(p, &item, &arquivo, &usenet, como, sizeof como, &sem)) {
+    if (!pedidoVivo(p)) goto fim;
     char motivo[96] = "file not in your TorBox", h[41];
     const char *de = hashDoLink(p, h);
     int v;
@@ -1133,9 +1169,8 @@ static void *trabalhar(void *arg) {
     v = h[0] && sem <= 0 ? readicionar(p, 0, -1, NULL, &item, &arquivo, &usenet, &r, &st, motivo, sizeof motivo)
                          : olharDeNovo(p, sem > 0, &item, &arquivo, &usenet, &r, &st, motivo, sizeof motivo);
     if (v <= 0) {
-      if (!v) publicar(p->geracao, TBB_FALHOU, NULL, motivo);
-      free(r); free(p);
-      return NULL;
+      if (!v) publicar(p, TBB_FALHOU, NULL, motivo);
+      goto fim;
     }
     goto resposta;
   } }
@@ -1144,8 +1179,10 @@ static void *trabalhar(void *arg) {
   fflush(stdout);
   tbburn_rota_criar(rota, sizeof rota, item, arquivo, usenet, p->sub, p->audio);
   t = msAgora();
-  r = debrid_tb_api_get(rota, 30, &st);
-  logCorpo("createstream", st, msAgora() - t, r);
+  if (!pedidoVivo(p)) goto fim;
+  r = debrid_tb_api_get_com_chave(rota, 30, &st, p->chaveTb);
+  if (!pedidoVivo(p)) goto fim;
+  logCorpo(p, "createstream", st, msAgora() - t, r);
   // Log 12 (owner 19/11): TorBox's own cached list still had the item, but
   // createstream answered ITEM_NOT_FOUND (the item was gone from the account).
   // Forget it, look the file up in fresh lists once, and ask again.
@@ -1155,6 +1192,7 @@ static void *trabalhar(void *arg) {
     unsigned t2 = msAgora();
     tbburn_chave(chave, sizeof chave, p->url, p->hash, p->arquivo, p->bytes);
     pthread_mutex_lock(&trava);
+    if (!pedidoAtual(p)) { pthread_mutex_unlock(&trava); goto fim; }
     if (!strcmp(ids.url, p->url) && ids.item == item) snprintf(hVelho, sizeof hVelho, "%s", ids.hash);
     if (chave[0]) cedoEsquecer(chave);
     if (!strcmp(ids.url, p->url)) ids.procurou = ids.achou = 0;
@@ -1172,9 +1210,8 @@ static void *trabalhar(void *arg) {
       free(r); r = NULL;
       v = readicionar(p, item, arquivo, hVelho, &item, &arquivo, &usenet, &r, &st, motivo, sizeof motivo);
       if (v <= 0) {
-        if (!v) publicar(p->geracao, TBB_FALHOU, NULL, motivo);
-        free(r); free(p);
-        return NULL;
+        if (!v) publicar(p, TBB_FALHOU, NULL, motivo);
+        goto fim;
       }
       goto resposta;
     }
@@ -1182,6 +1219,7 @@ static void *trabalhar(void *arg) {
            "looking the file up again in fresh lists\n", item);
     fflush(stdout);
     achou2 = partes_achar_exato_fresco(p->url, p->hash, p->arquivo, p->bytes, &item2, &arquivo2, &usenet2, como2, sizeof como2);
+    if (!pedidoVivo(p)) goto fim;
     if (!achou2 || (item2 == item && arquivo2 == arquivo && usenet2 == usenet)) {
       char motivo[96] = "file not in your TorBox";
       int v;
@@ -1191,9 +1229,8 @@ static void *trabalhar(void *arg) {
       free(r); r = NULL;
       v = readicionar(p, item, arquivo, hVelho, &item, &arquivo, &usenet, &r, &st, motivo, sizeof motivo);
       if (v <= 0) {
-        if (!v) publicar(p->geracao, TBB_FALHOU, NULL, motivo);
-        free(r); free(p);
-        return NULL;
+        if (!v) publicar(p, TBB_FALHOU, NULL, motivo);
+        goto fim;
       }
       goto resposta;
     }
@@ -1201,26 +1238,27 @@ static void *trabalhar(void *arg) {
     fflush(stdout);
     item = item2; arquivo = arquivo2; usenet = usenet2;
     pthread_mutex_lock(&trava);
+    if (!pedidoAtual(p)) { pthread_mutex_unlock(&trava); goto fim; }
     snprintf(ids.url, sizeof ids.url, "%s", p->url);
     ids.item = item; ids.arquivo = arquivo; ids.usenet = usenet; ids.achou = ids.procurou = 1;
     snprintf(ids.como, sizeof ids.como, "%s", como2);
     ids.hash[0] = 0;
-    if (chave[0]) cedoGuardar(chave, 1, item, arquivo, usenet, como2, NULL);
+    if (chave[0]) cedoGuardar(p->conta, chave, 1, item, arquivo, usenet, como2, NULL);
     pthread_mutex_unlock(&trava);
     free(r);
     tbburn_rota_criar(rota, sizeof rota, item, arquivo, usenet, p->sub, p->audio);
     t = msAgora();
-    r = debrid_tb_api_get(rota, 30, &st);
-    logCorpo("createstream", st, msAgora() - t, r);
+    r = debrid_tb_api_get_com_chave(rota, 30, &st, p->chaveTb);
+    logCorpo(p, "createstream", st, msAgora() - t, r);
   }
 resposta:
+  if (!pedidoVivo(p)) goto fim;
   if (tbburn_eh_recusa_plano(st, r)) {
     recusado = 1;
     printf("[tbburn] TorBox refused the plan for this request: Nuvio draws the subtitle; burn-in stays on and asks again on the next pick or file\n");
     fflush(stdout);
-    publicar(p->geracao, TBB_FALHOU, NULL, "TorBox plan refused");
-    free(r); free(p);
-    return NULL;
+    publicar(p, TBB_FALHOU, NULL, "TorBox plan refused");
+    goto fim;
   }
   if (!tbburn_achar_m3u8(r, m3u8, sizeof m3u8)) {
     // No playlist yet: getstreamdata with the tokens createstream gave.
@@ -1233,25 +1271,24 @@ resposta:
         snprintf(q, 2048, "stream/getstreamdata?presigned_token=%s&token=%s&chosen_subtitle_index=%d&chosen_audio_index=%d",
                  pres, tok, p->sub, p->audio < 0 ? 0 : p->audio);
         t = msAgora();
-        r = debrid_tb_api_get(q, 30, &st);
-        logCorpo("getstreamdata", st, msAgora() - t, r);
+        r = debrid_tb_api_get_com_chave(q, 30, &st, p->chaveTb);
+        logCorpo(p, "getstreamdata", st, msAgora() - t, r);
         free(q);
       }
     }
     if (!r || !tbburn_achar_m3u8(r, m3u8, sizeof m3u8)) {
       printf("[tbburn] no playlist URL in TorBox's answer: Nuvio draws the subtitle\n");
       fflush(stdout);
-      publicar(p->geracao, TBB_FALHOU, NULL, "no playlist from TorBox");
-      free(r); free(p);
-      return NULL;
+      publicar(p, TBB_FALHOU, NULL, "no playlist from TorBox");
+      goto fim;
     }
   }
   { int nt = tbburn_json_bool(r, "needs_transcoding"), it = tbburn_json_bool(r, "is_transcoding");
-    free(r);
+    free(r); r = NULL;
     log = malloc(TBB_URL_MAX);
     if (log) {
       snprintf(log, TBB_URL_MAX, "%s", m3u8);
-      debrid_tb_redigir(log);
+      redigirPedido(p, log);
       tbburn_log_mascarar(log);   // the host only
       // Log 15 (owner 23/11/2026): a file TorBox must encode answered slowly.
       printf("[tbburn] stream ready in %u ms (needs_transcoding %s, is_transcoding %s): %s\n", msAgora() - t0,
@@ -1262,14 +1299,29 @@ resposta:
   // Ready first: the player opens now. The playlist read below is for the log
   // only and used to hold the start for one more round trip to TorBox's
   // stream host (up to 10 s), on every burn-in start.
-  publicar(p->geracao, TBB_PRONTO, m3u8, NULL);
-  logPlaylist(m3u8);
+  if (!publicar(p, TBB_PRONTO, m3u8, NULL)) goto fim;
+  logPlaylist(p, m3u8);
   (void)rede_torbox_em_voo(&pico);
   printf("[tbburn] connections: Nuvio's own to TorBox now %d, most since the last line %d (the TV player is not counted)\n",
          rede_torbox_em_voo(NULL), pico);
   fflush(stdout);
+fim:
+  apagarSegredo(chaveTb, sizeof chaveTb);
+  free(r);
   free(p);
   return NULL;
+}
+
+static void iniciarPedido(Pedido *p) {
+  p->conta = debrid_tb_geracao();
+  if (res.conta != p->conta) {
+    ids.achou = ids.procurou = 0;
+    reAdd.url[0] = apagadoUrl[0] = 0;
+    reAdd.torrent = 0;
+  }
+  res.conta = p->conta;
+  p->geracao = ++res.geracao;
+  res.estado = TBB_BUSCANDO; res.m3u8[0] = res.motivo[0] = 0;
 }
 
 void tbburn_pedir(const char *url, int sub, int audio) {
@@ -1284,8 +1336,7 @@ void tbburn_pedir(const char *url, int sub, int audio) {
     p->bytes = fonte.bytes;
   }
   p->sub = sub; p->audio = audio;
-  p->geracao = ++res.geracao;
-  res.estado = TBB_BUSCANDO; res.m3u8[0] = res.motivo[0] = 0;
+  iniciarPedido(p);
   pthread_mutex_unlock(&trava);
   {
     const char *b = strrchr(p->arquivo, '/');
@@ -1294,7 +1345,7 @@ void tbburn_pedir(const char *url, int sub, int audio) {
     fflush(stdout);
   }
   if (pthread_create(&f, NULL, trabalhar, p) == 0) pthread_detach(f);
-  else { publicar(p->geracao, TBB_FALHOU, NULL, "no thread"); free(p); }
+  else { publicar(p, TBB_FALHOU, NULL, "no thread"); free(p); }
 }
 
 /* Log 15 (owner 23/11/2026): the item TorBox gave the stream for is in the
@@ -1307,7 +1358,7 @@ int tbburn_hash_achado(const char *url, char out[41]) {
   out[0] = 0;
   if (!url || !url[0]) return 0;
   pthread_mutex_lock(&trava);
-  if (ids.achou && !strcmp(ids.url, url) && strlen(ids.hash) == 40) { snprintf(out, 41, "%s", ids.hash); v = 1; }
+  if (res.conta == debrid_tb_geracao() && ids.achou && !strcmp(ids.url, url) && strlen(ids.hash) == 40) { snprintf(out, 41, "%s", ids.hash); v = 1; }
   else if (strlen(fonte.hash) == 40 && !strcmp(fonte.url, url)) {
     for (int i = 0; i <= 40; i++) out[i] = (char)tolower((unsigned char)fonte.hash[i]);
     v = 1;
@@ -1320,7 +1371,7 @@ int tbburn_item_na_conta(const char *url) {
   int v = 0;
   if (!url || !url[0]) return 0;
   pthread_mutex_lock(&trava);
-  if (ids.achou && ids.item > 0 && !strcmp(ids.url, url)) v = ids.item;
+  if (res.conta == debrid_tb_geracao() && ids.achou && ids.item > 0 && !strcmp(ids.url, url)) v = ids.item;
   pthread_mutex_unlock(&trava);
   return v;
 }
@@ -1336,6 +1387,7 @@ void tbburn_readicionar(const char *url, int sub, int audio) {
     snprintf(p->arquivo, sizeof p->arquivo, "%s", fonte.arquivo);
     p->bytes = fonte.bytes;
   }
+  iniciarPedido(p);
   p->readd = 1;
   if (ids.achou && !strcmp(ids.url, url)) {
     p->readdItem = ids.item; p->readdArq = ids.arquivo;
@@ -1346,19 +1398,17 @@ void tbburn_readicionar(const char *url, int sub, int audio) {
     if (chave[0]) cedoEsquecer(chave);
     if (!strcmp(ids.url, url)) ids.procurou = ids.achou = 0; }
   p->sub = sub; p->audio = audio;
-  p->geracao = ++res.geracao;
-  res.estado = TBB_BUSCANDO; res.m3u8[0] = res.motivo[0] = 0;
   pthread_mutex_unlock(&trava);
   if (pthread_create(&f, NULL, trabalhar, p) == 0) pthread_detach(f);
-  else { publicar(p->geracao, TBB_FALHOU, NULL, "no thread"); free(p); }
+  else { publicar(p, TBB_FALHOU, NULL, "no thread"); free(p); }
 }
 
 int tbburn_resultado(char *m3u8, unsigned n, char *motivo, unsigned mn) {
   int e;
   pthread_mutex_lock(&trava);
-  e = res.estado;
+  e = res.conta == debrid_tb_geracao() ? res.estado : TBB_NADA;
   if (m3u8 && n) snprintf(m3u8, n, "%s", e == TBB_PRONTO ? res.m3u8 : "");
-  if (motivo && mn) snprintf(motivo, mn, "%s", res.motivo);
+  if (motivo && mn) snprintf(motivo, mn, "%s", e == TBB_NADA ? "" : res.motivo);
   pthread_mutex_unlock(&trava);
   return e;
 }

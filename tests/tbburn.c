@@ -1,6 +1,7 @@
 // TorBox burn-in (tbburn.h): the pure helpers. Stubs stand in for settings,
 // debrid, the account lookup and the network.
 #include "tbburn.h"
+#include "debrid.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -9,12 +10,39 @@
 #include <strings.h>
 #include <stdint.h>
 #include <time.h>
+#include <unistd.h>
 
 static int falhas;
-#define CHECA(c) do { if (!(c)) { printf("FALHOU %s:%d: %s\n", __FILE__, __LINE__, #c); falhas++; } } while (0)
+#define CHECA(c) do { if (!(c)) { fprintf(stderr, "FALHOU %s:%d: %s\n", __FILE__, __LINE__, #c); falhas++; } } while (0)
 
 // ---- stubs -----------------------------------------------------------------
 static int pro = 1, ligado = 1, chave = 1;
+static atomic_int conta = 1;
+static uint64_t sessao = 1;
+static const char chaveA[] = "TEST-TORBOX-A", chaveB[] = "TEST-TORBOX-B";
+static int chamadasB, adicoesA, exclusoesA;
+static pthread_key_t fimCancelado;
+enum { SEM_TROCA, NA_BUSCA, NO_CACHE, NO_DELETE, NO_ADD };
+static int trocarEm, apenasChave;
+static const char *chaveAtual(void) { return conta == 1 ? chaveA : chaveB; }
+static void trocarConta(int etapa) {
+  if (trocarEm != etapa) return;
+  trocarEm = SEM_TROCA;
+  if (pthread_setspecific(fimCancelado, &conta)) abort();
+  if (!apenasChave) sessao++;
+  conta = 2;
+}
+int debrid_tb_chave_sessao(char *dst, size_t tamanho, uint64_t *atual) {
+  snprintf(dst, tamanho, "%s", chaveAtual());
+  *atual = sessao;
+  return chave;
+}
+int debrid_tb_sessao_atual(uint64_t atual) { return atual == sessao; }
+static int daContaA(const char *credencial) {
+  if (!strcmp(credencial, chaveA)) return 1;
+  chamadasB++;
+  return 0;
+}
 int ajustes_tb_pro(void) { return pro; }
 int ajustes_leg_queimar(void) { return ligado && pro; }
 int debrid_tb_disponivel(void) { return chave; }
@@ -29,7 +57,8 @@ static int planoRecusa;           // createstream: TorBox refuses the plan
 static int pronto900;             // createstream for the re-added item 900 gives a playlist
 static int sumido900;             // ...or ITEM_NOT_FOUND while TorBox registers it
 static int falha950;              // createstream for item 950 fails this many times (not playable)
-char *debrid_tb_api_get(const char *r, int p, int *st) {
+char *debrid_tb_api_get_com_chave(const char *r, int p, int *st, const char *credencial) {
+  daContaA(credencial);
   (void)p; snprintf(ultRota, sizeof ultRota, "%s", r ? r : ""); if (st) *st = 0;
   if (r && strstr(r, "createstream")) criacoes++;
   if (planoRecusa && r && strstr(r, "createstream")) {
@@ -57,17 +86,20 @@ char *debrid_tb_api_get(const char *r, int p, int *st) {
 }
 /* Re-add (owner 19/11/2026): createtorrent, cached only. */
 static char adicionouHash[48]; static int adicionarDa = -1, adicoes;
-int debrid_tb_adicionar(const char *h) {
+int debrid_tb_adicionar_com_chave(const char *h, const char *credencial) {
+  adicoesA += daContaA(credencial);
+  trocarConta(NO_ADD);
   adicoes++; snprintf(adicionouHash, sizeof adicionouHash, "%s", h ? h : "");
   return adicionarDa;
 }
 /* Owner 24/11/2026 (logs 19-20): a stuck item is removed before the re-add. */
 static int apagou, apagouItem, apagarDa = 1;
-static pthread_key_t fimCancelado;
 static atomic_int terminou;
 static int cancelarAoApagar;
 static void sinalizarFim(void *arg) { (void)arg; terminou = 1; }
-int debrid_tb_apagar(int item) {
+int debrid_tb_apagar_com_chave(int item, const char *credencial) {
+  exclusoesA += daContaA(credencial);
+  trocarConta(NO_DELETE);
   apagou++; apagouItem = item;
   if (cancelarAoApagar) {
     if (pthread_setspecific(fimCancelado, &terminou)) abort();
@@ -77,7 +109,16 @@ int debrid_tb_apagar(int item) {
 }
 /* Only a cached hash is ever removed (tbabrir.c's rule): 1 = cached. */
 static int emCache = 1;
-int debrid_tb_em_cache(const char *h) { (void)h; return emCache; }
+int debrid_tb_em_cache_com_chave(const char *h, const char *credencial) {
+  (void)h;
+  daContaA(credencial);
+  trocarConta(NO_CACHE);
+  return emCache;
+}
+int debrid_tb_em_cache(const char *h) { return debrid_tb_em_cache_com_chave(h, chaveAtual()); }
+int debrid_tb_apagar(int item) { return debrid_tb_apagar_com_chave(item, chaveAtual()); }
+int debrid_tb_adicionar(const char *h) { return debrid_tb_adicionar_com_chave(h, chaveAtual()); }
+char *debrid_tb_api_get(const char *rota, int prazo, int *st) { return debrid_tb_api_get_com_chave(rota, prazo, st, chaveAtual()); }
 /* The cached-first lookup with the item's hash: item 500, hash "ab..". */
 static int hashAchaItem = 500;
 int partes_achar_exato_hash(const char *u, const char *h, const char *a, uint64_t b, int *i, int *f, int *un, char *c, unsigned n, char hi[41]) {
@@ -93,7 +134,7 @@ int partes_achar_exato_hash(const char *u, const char *h, const char *a, uint64_
 }
 static char viuArquivo[512]; static uint64_t viuBytes;
 // The account lookup: misses unless partesAchar; partesAtrasoMs = how long it takes.
-static int partesAchar, partesUsenet, partesAtrasoMs, conta = 1;
+static int partesAchar, partesUsenet, partesAtrasoMs;
 static char partesHashItem[41];   // the found item's hash the lookup gives ("" = none)
 static volatile int partesN;
 unsigned debrid_tb_geracao(void) { return (unsigned)conta; }
@@ -140,6 +181,7 @@ int partes_achar_exato_x(const char *u, const char *h, const char *a, uint64_t b
   if (sem) *sem = 0;
   if (!fresco) {
     int v = partes_achar_exato(u, h, a, b, i, f, un, c, n, hi);
+    trocarConta(NA_BUSCA);
     if (!v && sem) *sem = semPrimeiro;
     return v;
   }
@@ -186,6 +228,72 @@ static int fimPedido(void) {
   return tbburn_resultado(NULL, 0, NULL, 0);
 }
 static int partesEsperar(int alvo) { for (int k = 0; k < 500 && partesN < alvo; k++) dormir(10); dormir(30); return partesN; }
+static void testarTroca(int direto, int etapa, int confirmado) {
+  const char *hash = "3434343434343434343434343434343434343434";
+  char url[96], motivo[96], playlist[128];
+  snprintf(url, sizeof url, "https://s/troca-%d-%d-%d", direto, etapa, confirmado);
+  conta = 1;
+  sessao++;
+  apenasChave = confirmado;
+  partesAchar = direto;
+  frescoItem = pronto900 = sumido500 = 0;
+  adicionarDa = 900;
+  apagarDa = confirmado;
+  tbburn_fonte(url, hash, "Troca.mkv", 3030);
+  if (direto) {
+    tbburn_pedir(url, 1, 1);
+    CHECA(fimPedido() == TBB_FALHOU && tbburn_item_na_conta(url) == 500);
+  }
+  chamadasB = adicoesA = exclusoesA = adicoes = apagou = criacoes = 0;
+  trocarEm = etapa;
+  if (direto) tbburn_readicionar(url, 1, 1);
+  else tbburn_pedir(url, 1, 1);
+  esperarCancelado();
+  CHECA(conta == 2 && chamadasB == 0);
+  CHECA(tbburn_resultado(playlist, sizeof playlist, motivo, sizeof motivo) == TBB_NADA && !playlist[0] && !motivo[0]);
+  CHECA(!tbburn_item_na_conta(url) && !criacoes);
+  CHECA(exclusoesA == apagou && adicoesA == adicoes);
+  if (etapa == NO_DELETE) {
+    CHECA(apagou == 1 && apagouItem == (direto ? 500 : 900));
+    CHECA(adicoes == (direto ? 1 : 2) && !strcmp(adicionouHash, hash));
+  } else {
+    int inicial = etapa == NO_ADD || (!direto && etapa == NO_CACHE);
+    CHECA(!apagou && adicoes == inicial);
+  }
+  partesAchar = 1;
+  tbburn_pedir(url, 1, 1);
+  CHECA(fimPedido() == TBB_FALHOU && tbburn_item_na_conta(url) == 500 && strstr(ultRota, "id=500&"));
+  conta = 1;
+}
+static void testarTrocas(void) {
+  char caminho[1024], linha[4096];
+  const char *diretorio = getenv("TMPDIR");
+  snprintf(caminho, sizeof caminho, "%s/tbburn-log.XXXXXX", diretorio && *diretorio ? diretorio : "/var/tmp");
+  int log = mkstemp(caminho), salvo = dup(STDOUT_FILENO);
+  fflush(stdout);
+  if (log < 0 || salvo < 0 || unlink(caminho) || dup2(log, STDOUT_FILENO) < 0) abort();
+  for (int confirmado = 0; confirmado <= 1; confirmado++) {
+    testarTroca(0, NO_DELETE, confirmado);
+    testarTroca(1, NO_DELETE, confirmado);
+    testarTroca(0, NO_CACHE, confirmado);
+    testarTroca(1, NO_CACHE, confirmado);
+    testarTroca(0, NA_BUSCA, confirmado);
+    testarTroca(0, NO_ADD, confirmado);
+  }
+  fflush(stdout);
+  if (dup2(salvo, STDOUT_FILENO) < 0) abort();
+  close(salvo);
+  FILE *captura = fdopen(log, "r");
+  if (!captura) abort();
+  rewind(captura);
+  int leu = 0;
+  while (fgets(linha, sizeof linha, captura)) {
+    CHECA(!strstr(linha, chaveA) && !strstr(linha, chaveB));
+    leu = 1;
+  }
+  CHECA(leu && !ferror(captura));
+  fclose(captura);
+}
 char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) { (void)u; (void)s; (void)c; (void)st; return NULL; }
 int rede_torbox_em_voo(int *p) { if (p) *p = 0; return 0; }
 // In-memory data files, one profile, a two-letter language match.
@@ -668,6 +776,7 @@ int main(void) {
         CHECA(apagou == 1 && apagouItem == 500 && adicoes == 1 && criacoes == 0 &&
               !strcmp(adicionouHash, "1212121212121212121212121212121212121212"));
       }
+      testarTrocas();
       pthread_key_delete(fimCancelado);
       pronto900 = 0; frescoItem = 0; frescoAPartir = 0; partesHashItem[0] = 0; }
     // x2) Log 15 (owner 23/11/2026): no video, and adding the hash gives the

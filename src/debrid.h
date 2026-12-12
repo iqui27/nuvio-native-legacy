@@ -20,6 +20,7 @@
 #ifndef NV_DEBRID_H
 #define NV_DEBRID_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <time.h>
 
@@ -210,6 +211,12 @@ const char *debrid_sem_plano_nome(int mascara);
 //                         TorBox (cota do plano, por exemplo).
 // Changes only with account session or effective TorBox key, never a search.
 unsigned debrid_tb_geracao(void);
+int   debrid_tb_chave_sessao(char *dst, size_t n, uint64_t *sessao);
+int   debrid_tb_sessao_atual(uint64_t sessao);
+char *debrid_tb_api_get_com_chave(const char *rota, int prazo, int *st, const char *chaveTb);
+int   debrid_tb_em_cache_com_chave(const char *hash, const char *chaveTb);
+int   debrid_tb_apagar_com_chave(int item, const char *chaveTb);
+int   debrid_tb_adicionar_com_chave(const char *hash, const char *chaveTb);
 int   debrid_tb_disponivel(void);
 // The TorBox plan read from user/me when the key arrives (no network here):
 // 0 Free, 1 Essential, 2 Pro, 3 Standard, -1 not checked yet, -2 check failed.
