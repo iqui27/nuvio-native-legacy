@@ -27,3 +27,10 @@ __attribute__((weak)) void gfx_sombra_caixa_sob(GfxRect card, float raioPx, floa
                                                 unsigned cor, float alfaCartao) {
   (void)card; (void)raioPx; (void)dx; (void)dy; (void)blur; (void)cor; (void)alfaCartao;
 }
+
+// Chave e passada unica A3 do hero M6: sem gfx.c, cai no caminho padrao.
+__attribute__((weak)) int gfx_opt_a3_ativo(void) { return 0; }
+__attribute__((weak)) int gfx_hero_m6(GfxRect r, GLuint tex, float texAsp, unsigned bgCor) {
+  (void)r; (void)tex; (void)texAsp; (void)bgCor;
+  return 0;
+}

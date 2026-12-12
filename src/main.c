@@ -57,6 +57,7 @@
 #include "gpunivel.h"
 #include "fpscena.h"
 #include "player_pacing.h"
+#include "guia.h"
 #include "perftv.h"
 #include "vertudo.h"
 #include "ctxmenu.h"
@@ -115,6 +116,7 @@
 #include "iconeapp.h"
 #include "descoberta.h"
 #include "trakt.h"
+#include "provnota.h"
 #include "player.h"
 #include "retomamorna.h"
 #include "ilha.h"
@@ -2002,6 +2004,7 @@ int main(int argc, char **argv) {
   // lista de exemplo — nunca fica sem nada para mostrar. addons.c olha a pasta
   // gravavel primeiro: a lista da CONTA e guardada la e sobrevive a recarga.
   addons_carregar(dirArte);
+  provnota_registrar();   // provedores de nota: replay do diario acha destinos desde o arranque
   wsenvio_iniciar();   // retoma o diario mesmo sem nova reproducao
   // Plugins Nuvio (F09, desligados por padrao): estado da conta+perfil e a
   // ligacao como mais uma origem da busca de fontes.
@@ -2649,6 +2652,11 @@ int main(int argc, char **argv) {
     telalag_quadro_fim();
     t0 = NV_T0();
     int playerUi = player_ui_frame(player_aberto(), gfx_n_rect, gfx_n_outros);
+#ifdef NV_WEBOS
+    // A previa deixa o player fechado, mas o Guia ainda desenha UI sobre video.
+    if (!playerUi && guia_preview_no_ar())
+      playerUi = player_ui_frame(1, gfx_n_rect, gfx_n_outros);
+#endif
     int playerClockUi = playerUi;
 #ifndef NV_SEM_WEBOS
     playerClockUi = player_source_ui_unpaced(playerUi, stream_folha_aberta(), player_carregando(),
@@ -2688,6 +2696,13 @@ int main(int argc, char **argv) {
 #endif
 #ifndef __EMSCRIPTEN__
       { unsigned wait = player_frame_wait(playerClockUi, SDL_GetTicks() - frameStarted);
+#ifdef NV_WEBOS
+        // A previa em vidro da C9 tem menos picos com piso de 17 ms.
+        if (playerClockUi && guia_preview_no_ar() && ajustes_vidro()) {
+          unsigned elapsed = SDL_GetTicks() - frameStarted;
+          wait = elapsed < 17u ? 17u - elapsed : 0u;
+        }
+#endif
 #ifdef NV_DESKTOP_UI
         SDL_DisplayMode display;
         int hz = SDL_GetCurrentDisplayMode(SDL_GetWindowDisplayIndex(win), &display) == 0 && display.refresh_rate > 0 ? display.refresh_rate : 60;

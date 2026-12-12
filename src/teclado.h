@@ -106,6 +106,8 @@ int  teclado_mascarado(void);
 void teclado_ocultar_contador(int ocultar);
 int  teclado_contador_visivel(void);
 int  teclado_aberto(void);
+// Encerra imediatamente a modal sem fade de saida e limpa estado/resultado/IME/QR.
+void teclado_fechar_imediato(void);
 // Modo de apresentacao da PROXIMA abertura: 0 = modal central; 1 = folha
 // fixa na direita, com o campo e a grade na MESMA ilha (o teclado embutido do
 // mock de servidores). O modo volta a 0 depois de abrir.

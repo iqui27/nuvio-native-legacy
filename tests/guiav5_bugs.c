@@ -41,7 +41,7 @@ static void guide_audio_tick(void) {
 #include "guide_audio.inc"
 #undef video_volume
 }
-static int saw_channel_a, saw_channel_b;
+static int saw_channel_a, saw_channel_b, saw_fonte_d, saw_short_program;
 static int category_failure, category_calls;
 static char *category_fixture(const char *server,const char *user,const char *password,const char *request,int timeout,int *status){
   (void)server;(void)user;(void)password;(void)timeout;*status=200;
@@ -59,12 +59,29 @@ static char *category_fixture(const char *server,const char *user,const char *pa
 static void *failed_catalog(void *unused){(void)unused;return NULL;}
 static void finish_catalog(void){
   Uint32 began=SDL_GetTicks();
-  while(atomic_load(&busy)&&SDL_GetTicks()-began<3000){g5ui_update();SDL_Delay(1);}
+  int quiet=0;
+  while(SDL_GetTicks()-began<3000){
+    g5ui_update();
+    if(atomic_load(&busy))quiet=0;
+    else if(++quiet>=4)break;
+    SDL_Delay(1);
+  }
   assert(!atomic_load(&busy));
+}
+static void clear_vod_cache(void){
+  for(int kind=0;kind<2;kind++)for(int categories=0;categories<2;categories++){
+    char file[160];snprintf(file,sizeof file,"guiav5-vod-%s-%d-%d.json",vod_cache_key,kind,categories);dados_apagar(file);
+  }
+}
+static void format_epg_time(time_t t, char *out, size_t cap) {
+  struct tm tm;
+  gmtime_r(&t, &tm);
+  strftime(out, cap, "%Y%m%d%H%M%S +0000", &tm);
 }
 #define CHECK(ok, name) do { if (!(ok)) { fprintf(stderr, "FAIL: %s\n", name); failures++; } else puts("PASS: " name); } while (0)
 
 int main(void) {
+  setvbuf(stdout, NULL, _IONBF, 0);
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
   dados_iniciar(getenv("NUVIO_DADOS"));
   context();
@@ -94,8 +111,9 @@ int main(void) {
   CHECK(preview && !strcmp(it.imdb, "channel-b") && !pediuCanal, "first OK requests preview only");
   float x,y,w,h;
   guia_preview_rect(&x,&y,&w,&h);
-  CHECK(x == GV_MX+GV_MW-358 && y == GV_BASE+16 && w == 330 && h == 176,
-        "Cards native window matches the drawn preview");
+  /* Fluxo 05 Lote 1: o video fica sempre em cena, em tela cheia, sob a dock. */
+  CHECK(x == 0 && y == 0 && w == NV_TELA_W && h == NV_TELA_H,
+        "Cards native window matches the drawn full-screen preview");
   /* Simulate the app accepting that request using the real player state. */
   player_mini_no_guia(x, y, w, h);
   player_manter_mini();
@@ -126,27 +144,72 @@ int main(void) {
   gv_lin=0;gv_snap_force=1;gv_snapshot();
   CHECK(!strcmp(gv_ch[0].logo,"https://logos.invalid/channel-a.png")&&!gv_ch[1].logo[0],
         "playlist logo URL reaches v5 snapshot and missing logo keeps fallback");
-  saw_channel_a=saw_channel_b=0;gv_hero(GV_BASE);
-  CHECK(saw_channel_b&&!saw_channel_a,"card and preview describe the same playing channel despite grid focus");
+  /* Fluxo 05 (atlas JVCsq, camada «Focused broadcast», G-03): the hero over the
+   * video describes the focused cell, not the stream behind the dock. */
+  saw_channel_a=saw_channel_b=0;gd_heroi(1);
+  CHECK(saw_channel_a&&!saw_channel_b,"hero describes the focused row while another channel plays");
   float px,py,pw,ph;guia_preview_rect(&px,&py,&pw,&ph);
-  CHECK(px==GV_MX+GV_MW*.51f&&py==GV_CHIP_Y&&pw==GV_MW*.49f,
-        "Grade preview occupies the owner's marked right frame");
+  CHECK(px==0&&py==0&&pw==NV_TELA_W&&ph==NV_TELA_H,
+        "Grade preview fills the screen under the dock");
   VideoSimulacao sized=sim;sized.largura=720;sized.altura=576;video_simular(&sized);
   guia_preview_rect(&px,&py,&pw,&ph);
-  CHECK(pw==GV_MW*.49f&&ph==GV_BASE+gv_hh+40-GV_CHIP_Y,
+  CHECK(pw==NV_TELA_W&&ph==NV_TELA_H,
         "Grade frame stays fixed across source aspect changes");
   video_simular(&sim);
   gv_zone=2;gv_activate();
   CHECK(guia_pediu_restaurar(),"OK on the playing card restores its channel rather than selected row");
   /* Pointer selection must update the zone before the next remote key. */
-  gv_zone=0;gv_lin=1;point_focus(1202,0);gv_event(SDLK_RIGHT,0);gv_event(SDLK_UP,0);
-  CHECK(gv_zone==0&&gv_lin==1,"source footer Up restores grid after pointer focus");
+  /* The source footer moved to Options (G-04): pointer on a grid row then Up. */
+  gv_zone=0;gv_lin=1;point_focus(GD_ID_LINHA+1,0);gv_event(SDLK_UP,0);
+  CHECK(gv_zone==0&&gv_lin==0,"pointer focus on a row, then Up walks the grid");
+  /* Devin Review #983: row pointer IDs never land on a control ID. */
+  CHECK(GD_ID_LINHA>5199&&GD_ID_CARTAO>GD_ID_LINHA+G5_CAP,"grid and Cards pointer IDs stay clear of control IDs");
+  /* Stale strip focus (zone 7) with no strip on screen: OK does nothing. */
+  {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
+  gv_zone=7;gv_lin=0;focus=1710;gv_activate();
+  {CatItem none;CHECK(!strcmp(screen,"grade")&&!guia_pediu_preview(&none)&&!guia_pediu_restaurar(),"error-strip action ignored without the strip on screen");}
+  gv_zone=0;
+  /* Devin Review #983: an Options filter reads the choice before closing. */
+  gv_grupo[0]=0;gv_go("opcoes");focus=5101;gv_activate();
+  CHECK(!strcmp(screen,"grade")&&!strcmp(gv_grupo,GV_FAV),"Options Favorites filter applies the chosen filter");
+  gv_grupo[0]=0;gv_go("opcoes");focus=5100;gv_activate();
+  CHECK(!gv_grupo[0],"Options Live filter clears the filter");
+  gv_snap_force=1;gv_snapshot();
+  /* Codex #983: Back mid-opening reverses from the island's current shape. */
+  gv_go("opcoes");gv_folha_t=.3f;gd_ilha_passo(gv_folha_t,1);{float k0=gd_ilha_k;
+   gv_voltar();gd_ilha_passo(gv_sai_t,0);
+   CHECK(fabsf(gd_ilha_k-k0)<.01f&&gv_sai_t<1,"Back mid-opening keeps the island shape");}
+  gv_sai_t=0;gv_sai[0]=0;
+  /* Codex #983: Cards columns fit the dock width in portrait and on TV. */
+  CHECK(gd_cart_cols((GfxRect){48,574,1824,458})==3,"TV dock keeps three category columns");
+  CHECK(gd_cart_cols((GfxRect){48,574,984,458})<3,"narrow dock drops category columns");
+  /* Codex #983: the preview lock clears when the guide reopens. */
+  snprintf(gv_prev_trava,sizeof gv_prev_trava,"%s","channel-a");gv_abrir("grade");
+  CHECK(!gv_prev_trava[0],"reopening the guide clears the preview lock");
   gv_zone=0;gv_top=0;gv_lin=0;gv_npins=1;
   const int up[]={1,5,5},down[]={5,1,0};
   for(unsigned i=0;i<3;i++){gv_event(SDLK_UP,0);CHECK(gv_zone==up[i],"Up follows grid, pins, actions, tabs");}
   for(unsigned i=0;i<3;i++){gv_event(SDLK_DOWN,0);CHECK(gv_zone==down[i],"Down retraces tabs, actions, pins, grid");}
+  /* App capture 8b7520437: leaving Search with Down kept focus=1104, so OK on
+   * the grid row opened the Search sheet instead of tuning the channel. */
+  CHECK(focus!=1104,"leaving the actions row drops the Search focus");
+  gv_activate();
+  {CatItem none;CHECK(strcmp(screen,"busca-tv")&&guia_pediu_preview(&none),"OK on the grid after the actions row tunes the row");
+   while(guia_pediu_preview(&none));}
+  if(strcmp(screen,"grade"))gv_go("grade");gv_zone=0;gv_top=0;gv_lin=0;
+  /* App capture 36d8e68b3: the guide opened on row 0 with the previous
+   * screen's focus (1105), and the remote's OK opened Options. */
+  focus=1105;gv_abrir("grade");
+  CHECK(focus==-1&&gv_zone==0,"opening the guide drops the previous screen's focus");
+  focus=1105;gv_zone=0;gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);
+  {CatItem none;CHECK(!strcmp(screen,"grade")&&guia_pediu_preview(&none),"remote OK on a row ignores a stale top-bar focus");
+   while(guia_pediu_preview(&none));}
+  if(strcmp(screen,"grade"))gv_go("grade");gv_zone=0;gv_top=0;gv_lin=0;
+  /* The favourites row stays reachable without pins: «All N» opens the library. */
   gv_npins=0;gv_zone=0;gv_event(SDLK_UP,0);
-  CHECK(gv_zone==5&&focus==1104,"Up skips absent pinned row");
+  CHECK(gv_zone==1&&gv_pin==0,"Up reaches the favourites row even without pins");
+  gv_event(SDLK_UP,0);
+  CHECK(gv_zone==5&&focus==1104,"Up from favourites reaches Search");
   gv_zone=0;gv_npins=1;
   for(int i=0;i<3;i++)gv_event(SDLK_UP,0);
   for(int i=0;i<3;i++){gv_event(SDLK_ESCAPE,0);CHECK(gv_zone==down[i],"Back retraces the vertical focus chain");}
@@ -163,12 +226,11 @@ int main(void) {
         "Back keeps v5 page, scroll and channel focus");
   player_encerrar();
   snprintf(screen,sizeof screen,"grade");snprintf(gv_pagina,sizeof gv_pagina,"grade");
-  gv_hh=208;guia_preview_rect(&x,&y,&w,&h);
-  CHECK(w==GV_MW*.49f&&h==GV_BASE+208+40-GV_CHIP_Y,
-        "preview follows every frame of the hero spring");
-  gv_hh=GV_HERO_H;guia_preview_rect(&x,&y,&w,&h);
-  CHECK(w==GV_MW*.49f&&h==GV_BASE+GV_HERO_H+40-GV_CHIP_Y,
-        "expanded guide exports the enlarged right frame");
+  /* The dock height (t, T4) moves only the glass dock: the video stays full screen. */
+  gd_doca_alta=1;gd_doca_p=1;guia_preview_rect(&x,&y,&w,&h);
+  CHECK(x==0&&y==0&&w==NV_TELA_W&&h==NV_TELA_H,"high dock keeps the full-screen preview");
+  gd_doca_alta=0;gd_doca_p=0;guia_preview_rect(&x,&y,&w,&h);
+  CHECK(x==0&&y==0&&w==NV_TELA_W&&h==NV_TELA_H,"low dock keeps the full-screen preview");
   /* Sports must remain usable without ESPN events or any EPG. */
   stagingZerar();
   int sports_source=sFonte(LTV_M3U,"sports-fixture","Fixture","");
@@ -218,6 +280,7 @@ int main(void) {
           !strcmp(inventory[1].group,"Drama")&&!strcmp(inventory[2].group,"Drama"),
           "category retry restores provider names without losing lists");
     category_failure=saved_failure;
+    clear_vod_cache();
   }
   category_failure=0;clear_catalog();stagingZerar();
   for(int i=0;i<2;i++){
@@ -232,6 +295,240 @@ int main(void) {
     found[0]+=!strcmp(item->name,"List A title");found[1]+=!strcmp(item->name,"List B title");
   }
   CHECK(found[0]==1&&found[1]==1,"lazy publication keeps both lists with identical item IDs");
+  /* App capture aacbf0a35: the empty guide opened with focus on Options,
+   * because its body was not registered on the first frame. */
+  stagingZerar();adotarStaging();estado=G_PRONTO;
+  snprintf(screen,sizeof screen,"grade");gv_abrir("grade");gv_snap_force=1;gv_snapshot();
+  /* First frames: the list is still loading, so only the skeleton is drawn. */
+  estado=G_BAIXANDO;gv_zone=0;focus=-1;gv_screen();
+  CHECK(focus==-1,"loading empty guide parks focus on no control (was Options)");
+  estado=G_PRONTO;fioVivo=0;recarregarPend=0;gv_screen();
+  CHECK(focus==1700,"empty guide focuses M3U list once the body appears");
+  /* App capture 6dbf5beff: «102» with 381 channels tuned the channel but the
+   * Grid stayed on row 0, because only the copied window was searched. */
+  stagingZerar();{int f=sFonte(LTV_M3U,"many","Many","");
+   for(int i=0;i<40;i++){char id[32],nm[32];snprintf(id,sizeof id,"many-%d",i);snprintf(nm,sizeof nm,"Many %d",i);
+    GCru c={0};c.id=id;c.nome=nm;c.grupo="News";c.logo=c.desc=c.epgId=c.tvgNome=c.url=c.ua=c.ref="";
+    sGrupoInfo(f,c.grupo,1);sCanalAdd(f,&c);sLtvF[f].total++;}}
+  adotarStaging();estado=G_PRONTO;gv_grupo[0]=0;gv_fonte[0]=0;
+  snprintf(screen,sizeof screen,"grade");snprintf(gv_pagina,sizeof gv_pagina,"grade");
+  gv_off=0;gv_lin=0;gv_zone=0;gv_snap_force=1;gv_snapshot();
+  snprintf(gv_numero,sizeof gv_numero,"35");gv_numero_confirmar();
+  {GVCh *f=gv_focus();CHECK(gv_lin==34&&f&&!strcmp(f->id,"many-34"),"go to channel beyond the copied window moves the Grid focus");}
+  /* Review #983: a removed source must not keep the filtered grid empty. */
+  snprintf(gv_fonte,sizeof gv_fonte,"removed-source");gv_snap_force=1;gv_snapshot();
+  CHECK(gv_match==40&&!gv_fonte[0],"removed source filter falls back to all channels");
+  /* Review #983: Cards shows four rows, but Down/PageDown must reveal the
+   * following channels instead of stopping on the fourth visible row. */
+  gv_fonte[0]=0;snprintf(gv_pagina,sizeof gv_pagina,"cartoes");snprintf(screen,sizeof screen,"cartoes");
+  gv_off=gv_lin=gd_cart_lin=0;gd_cart_lado=1;gv_zone=6;gv_snap_force=1;gv_snapshot();
+  for(int i=0;i<4;i++)gv_event(SDLK_DOWN,0);
+  CHECK(gd_cart_lin==4&&gv_off==1,"Cards Down reveals the fifth channel");
+  gv_event(SDLK_PAGEDOWN,0);
+  CHECK(gd_cart_lin==8&&gv_off==5,"Cards PageDown advances through the channel list");
+  gv_event(SDLK_PAGEUP,0);
+  CHECK(gd_cart_lin==4&&gv_off==4,"Cards PageUp returns through the channel list");
+  {GfxRect d=gd_doca();int nc=gd_cart_cols(d);
+   float lx=d.x+GD_PAD,lw=d.w-2*GD_PAD-24-(nc*277.0f-12);
+   gd_cart_wheel=0;
+   PonteiroRolagem roll={PONT_ROL_INICIO,1,0,0,lx+10,d.y+160};
+   int aceita=gd_cart_rolar(&roll);
+   roll.fase=PONT_ROL_MOVER;roll.delta=-69.0f;gd_cart_rolar(&roll);
+   CHECK(aceita&&gd_cart_lin==5&&gv_off==4,"Cards wheel scrolls the channel list");}
+  snprintf(gv_numero,sizeof gv_numero,"35");gv_numero_confirmar();
+  {GVCh *f=gv_focus();CHECK(gd_cart_lin==34&&gv_off>0&&gd_cart_lin>=gv_off&&gd_cart_lin<gv_off+4&&f&&!strcmp(f->id,"many-34"),
+    "numeric shortcut reveals its channel inside Cards");}
+  /* Compact G-14 preview: the four remaining actions form one uninterrupted
+   * D-pad path and Back returns to the originating channel row. */
+  gv_off=gv_lin=gd_cart_lin=2;gd_cart_lado=1;gv_zone=6;gv_snap_force=1;gv_snapshot();
+  gv_ok_segurado();
+  CHECK(!strcmp(screen,"canal-opcoes")&&focus==1923,"compact channel menu opens on EPG action");
+  num_focus=0;gv_folha_t=1;gv_screen();
+  gv_event(SDLK_UP,0);
+  CHECK(focus==1920,"compact channel menu reaches favorite action");
+  gv_event(SDLK_DOWN,0);
+  CHECK(focus==1923,"compact channel menu returns to EPG action");
+  gv_event(SDLK_DOWN,0);
+  CHECK(focus==1926,"compact channel menu reaches reminder action");
+  gv_event(SDLK_DOWN,0);
+  CHECK(focus==1916,"compact channel menu reaches recording action");
+  gv_event(SDLK_DOWN,0);
+  CHECK(focus==1916,"compact channel menu stops after the fourth action");
+  gv_event(SDLK_ESCAPE,0);
+  {GVCh *f=gv_canal_focado();
+   CHECK(!strcmp(screen,"cartoes")&&gv_zone==6&&gd_cart_lado==1&&gd_cart_lin==2&&f&&!strcmp(f->id,"many-2"),
+    "Back from compact channel menu returns to the originating channel");}
+  query[0]=0;
+  /* Review #983: a folha Opcoes nao pode parar na terceira fonte. */
+  stagingZerar();sTeto=30000;char chave_d[LTV_CHAVE]="";
+  for(int s=0;s<4;s++){
+    char ref[32],nome[32],id[32];snprintf(ref,sizeof ref,"filter-%c",'a'+s);snprintf(nome,sizeof nome,"Fonte %c",'A'+s);snprintf(id,sizeof id,"filter-%c-1",'a'+s);
+    int f=sFonte(LTV_M3U,ref,nome,"");
+    if(s==3)snprintf(chave_d,sizeof chave_d,"%s",sLtvF[f].chave);
+    GCru c={0};c.id=id;c.nome=nome;c.grupo="News";c.logo=c.desc=c.epgId=c.tvgNome=c.url=c.ua=c.ref="";
+    sGrupoInfo(f,c.grupo,1);sCanalAdd(f,&c);sLtvF[f].total++;
+  }
+  adotarStaging();estado=G_PRONTO;gv_grupo[0]=0;gv_fonte[0]=0;
+  saw_fonte_d=0;gv_go("opcoes");gd_opcoes_folha();
+  CHECK(saw_fonte_d,"Options draws the fourth source filter");
+  focus=GD_OP_FONTE_ID+3;gv_activate();
+  CHECK(!strcmp(gv_fonte,chave_d),"Options activates the fourth source filter");
+  {LtvPref *pd=ltv_pref(chave_d,1);assert(pd);pd->desligada=1;
+   gv_snap_force=1;gv_snapshot();
+   CHECK(!gv_fonte[0],"disabled source filter falls back to all channels");
+   saw_fonte_d=0;gv_go("opcoes");gd_opcoes_folha();
+   CHECK(!saw_fonte_d,"Options hides a disabled source filter");}
+  /* Review #983: «Digitar no celular» abre o pareamento, nao o formulario da TV. */
+  stagingZerar();adotarStaging();estado=G_PRONTO;snprintf(screen,sizeof screen,"vazio");focus=1703;gv_activate();
+  CHECK(!strcmp(screen,"setup-celular-tv"),"empty-guide phone action opens phone pairing");
+  celular_fechar();
+  {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
+  /* Grade: EPG indisponivel ou atrasado nao pode prender a navegacao. O canal
+   * sem grade sintoniza direto; se a grade so chegou mais adiante (sem programa
+   * no ar, mas com um programa futuro), OK no agora tambem sintoniza o canal.
+   * O retorno do player preserva a linha de origem. */
+  stagingZerar();sTeto=30000;
+  {int f=sFonte(LTV_M3U,"gap-grid","Gap grid","");
+   const char *ids[]={"gap-none","gap-late","gap-after","gap-far","gap-mixed"};
+   for(int i=0;i<5;i++){
+     GCru c={0};c.id=ids[i];c.nome=ids[i];c.grupo="News";c.epgId=i==1?"xml-late":i==2?"xml-full":i==3?"xml-far":i==4?"xml-mixed":"";
+     c.logo=c.desc=c.tvgNome=c.url=c.ua=c.ref="";
+     sGrupoInfo(f,c.grupo,1);sCanalAdd(f,&c);sLtvF[f].total++;
+   }}
+  adotarStaging();estado=G_PRONTO;aberta=1;
+  {time_t agora=time(NULL);char ini[32],fim[32],curi[32],curf[32],nxi[32],nxf[32],fari[32],farf[32],p1i[32],p1f[32],p2i[32],p2f[32],mxi[32],mxf[32],xml[3600];
+   format_epg_time(agora+3600,ini,sizeof ini);format_epg_time(agora+7200,fim,sizeof fim);
+   format_epg_time(agora-600,curi,sizeof curi);format_epg_time(agora+1800,curf,sizeof curf);
+   format_epg_time(agora+1800,nxi,sizeof nxi);format_epg_time(agora+3600,nxf,sizeof nxf);
+   format_epg_time(agora+4*3600,fari,sizeof fari);format_epg_time(agora+5*3600,farf,sizeof farf);
+   format_epg_time(agora-5400,p1i,sizeof p1i);format_epg_time(agora-3600,p1f,sizeof p1f);
+   format_epg_time(agora-3000,p2i,sizeof p2i);format_epg_time(agora-1800,p2f,sizeof p2f);
+   format_epg_time(agora+1800,mxi,sizeof mxi);format_epg_time(agora+3600,mxf,sizeof mxf);
+   snprintf(xml,sizeof xml,
+     "<tv><channel id=\"xml-late\"><display-name>Gap Late</display-name></channel>"
+     "<channel id=\"xml-full\"><display-name>Gap Full</display-name></channel>"
+     "<channel id=\"xml-far\"><display-name>Gap Far</display-name></channel>"
+     "<channel id=\"xml-mixed\"><display-name>Gap Mixed</display-name></channel>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-late\"><title>Late future</title></programme>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-full\"><title>Full current</title></programme>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-full\"><title>Full future</title></programme>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-far\"><title>Far future</title></programme>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-mixed\"><title>Mixed past one</title></programme>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-mixed\"><title>Mixed past two</title></programme>"
+     "<programme start=\"%s\" stop=\"%s\" channel=\"xml-mixed\"><title>Mixed future</title></programme></tv>",
+     ini,fim,curi,curf,nxi,nxf,fari,farf,p1i,p1f,p2i,p2f,mxi,mxf);
+   assert(epg_xml_processar(xml)==7);
+   guia_epg_manual_definir("gap-late","","xml-late");
+   guia_epg_manual_definir("gap-after","","xml-full");
+   guia_epg_manual_definir("gap-far","","xml-far");
+   guia_epg_manual_definir("gap-mixed","","xml-mixed");}
+  snprintf(screen,sizeof screen,"grade");snprintf(gv_pagina,sizeof gv_pagina,"grade");
+  gv_grupo[0]=0;gv_fonte[0]=0;gv_off=gv_lin=gv_top=0;gv_zone=0;focus=-1;gv_tfoc=0;gv_snap_force=1;gv_snapshot();
+  CHECK(gv_match==5&&gv_n>=5,"gap fixture publishes five fictional grid channels");
+  CHECK(gv_ch[0].np==0&&gv_ch[1].np==1&&gv_ch[1].p[0].ini>time(NULL),"gap fixture has unavailable and delayed guide rows");
+  gv_lin=0;gv_zone=0;focus=-1;gv_tfoc=0;
+  gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);
+  {CatItem pick={0};CHECK(guia_pediu_preview(&pick)&&!strcmp(pick.imdb,"gap-none"),
+    "Grid OK selects a channel whose schedule is unavailable");}
+  player_mini_no_guia(0,0,NV_TELA_W,NV_TELA_H);player_manter_mini();
+  {CatItem tv0={.tipo="channel",.imdb="gap-none",.titulo="gap-none"};
+   cat_definir(&tv0,1);player_abrir(0,NULL);player_marcar_canal(&tv0);}
+  player_restaurar();player_minimizar_para_guia(0,0,NV_TELA_W,NV_TELA_H);guia_adotar_canal("gap-none");
+  {GVCh *f=gv_focus();CHECK(!strcmp(screen,"grade")&&gv_zone==0&&gv_lin==0&&f&&!strcmp(f->id,"gap-none"),
+    "returning from the player keeps the unavailable-schedule grid row");}
+  player_encerrar();
+  {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
+  gv_lin=1;gv_zone=0;focus=-1;gv_tfoc=0;gv_snap_force=1;gv_snapshot();
+  gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);
+  {CatItem pick={0};CHECK(guia_pediu_preview(&pick)&&!strcmp(pick.imdb,"gap-late"),
+    "Grid OK selects a channel whose only programme starts later");}
+  {CatItem tv1={.tipo="channel",.imdb="gap-late",.titulo="gap-late"};
+   cat_definir(&tv1,1);player_abrir(0,NULL);player_marcar_canal(&tv1);}
+  player_restaurar();player_minimizar_para_guia(0,0,NV_TELA_W,NV_TELA_H);guia_adotar_canal("gap-late");
+  {GVCh *f=gv_focus();CHECK(!strcmp(screen,"grade")&&gv_zone==0&&gv_lin==1&&f&&!strcmp(f->id,"gap-late"),
+    "returning from the player keeps the delayed-schedule grid row");}
+  player_encerrar();
+  {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
+  /* Controle na grade atrasada: DIREITA primeiro foca o primeiro programa
+   * futuro; ESQUERDA devolve o agora antes de abrir a lateral. */
+  gv_lin=1;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_snap_force=1;gv_snapshot();
+  gv_gfoco.ok=0;gd_grade(gd_doca());
+  float foco_agora_w=gv_gfoco.w;
+  CHECK(gv_gfoco.ok&&foco_agora_w>1000,"delayed grid row starts with full-row now focus");
+  {time_t futuro=gv_ch[1].p[0].ini;
+   gv_event(SDLK_RIGHT,0);
+   CHECK(gv_tfoc==futuro,"remote Right first focuses the delayed channel's first future programme");
+   gv_tmin=(float)gv_tdesl;gv_gfoco.ok=0;gd_grade(gd_doca());
+   CHECK(gv_gfoco.ok&&gv_gfoco.w<foco_agora_w*.75f,"remote Right narrows focus from the row to the first future cell");
+   gv_event(SDLK_LEFT,0);
+   CHECK(gv_tfoc==0&&gv_zone==0&&!gv_side_open,"remote Left returns from future focus to now before opening the sidebar");
+   gv_event(SDLK_LEFT,0);
+   CHECK(gv_side_open&&gv_zone==3,"remote Left at now opens the sidebar");
+   gv_side_leave();}
+  /* Lacuna com passado e futuro: ao voltar do futuro, ESQUERDA atravessa a
+   * lacuna para o agora; nao pode parar num programa que ja terminou. */
+  gv_lin=4;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_snap_force=1;gv_snapshot();
+  CHECK(gv_ch[4].np==3&&gv_ch[4].p[1].fim<time(NULL)&&gv_ch[4].p[2].ini>time(NULL),
+    "mixed gap fixture has two ended programmes and a future programme");
+  gv_event(SDLK_RIGHT,0);
+  CHECK(gv_tfoc==gv_ch[4].p[2].ini,"remote Right focuses the programme after a schedule gap");
+  gv_event(SDLK_LEFT,0);
+  CHECK(gv_tfoc==0&&gv_zone==0&&!gv_side_open,"remote Left across a schedule gap returns to now");
+  /* Rever: no programa mais antigo carregado, ESQUERDA abre a biblioteca em
+   * vez de voltar ao programa mais recente e prender a navegacao em ciclo. */
+  snprintf(screen,sizeof screen,"catchup");
+  gv_lin=4;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_side_open=0;gv_snap_force=1;gv_snapshot();
+  gv_event(SDLK_LEFT,0);
+  CHECK(gv_tfoc==gv_ch[4].p[0].ini&&!gv_side_open,"Catch-up Left reaches the oldest loaded programme");
+  gv_event(SDLK_LEFT,0);
+  CHECK(gv_side_open&&gv_zone==3,"Catch-up Left at the oldest loaded programme opens the library");
+  gv_side_leave();snprintf(screen,sizeof screen,"grade");
+  /* Quando a programacao so comeca fora da janela visivel, a linha ainda
+   * precisa manter um foco visivel; o foco nao pode sumir com a celula. */
+  gv_lin=3;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_tmin=0;gv_gfoco.ok=0;gv_snap_force=1;gv_snapshot();
+  gd_grade(gd_doca());
+  CHECK(gv_gfoco.ok&&gv_gfoco.w>100,"Grid keeps visible row focus when the only programme starts beyond the visible window");
+  gv_event(SDLK_RIGHT,0);
+  CHECK(gv_tfoc==gv_ch[3].p[0].ini&&gv_tdesl>0,"remote Right scrolls a far future programme into the grid window");
+  gv_tmin=(float)gv_tdesl;gv_gfoco.ok=0;gd_grade(gd_doca());
+  CHECK(gv_gfoco.ok&&gv_gfoco.w>100,"explicit far future focus remains visible after horizontal scrolling");
+  /* Com grade normal, navegar explicitamente para um programa futuro mantem o
+   * comportamento de lembrete; a correcao vale apenas para o OK no agora. */
+  gv_lin=2;gv_zone=0;focus=-1;gv_tfoc=0;gv_tdesl=0;gv_tmin=0;gv_snap_force=1;gv_snapshot();
+  CHECK(gv_ch[2].np>=2,"gap fixture has current and future programmes for reminder control");
+  {time_t futuro=gv_ch[2].p[1].ini;
+   gv_event(SDLK_RIGHT,0);
+   CHECK(gv_tfoc==futuro,"remote Right reaches the future programme cell");
+   gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);
+   CatItem pick={0};
+   CHECK(!guia_pediu_preview(&pick)&&guia_lembrete_achar("gap-after",futuro,"Full future")>=0,
+     "OK on an explicitly focused future programme still sets the reminder");}
+  player_encerrar();
+  {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
+  /* Review #983: a dock fixa a prévia em tela cheia; o seletor Cartão/Grande
+   * legado não pode continuar navegável como se ainda tivesse efeito. */
+  { int sem_tamanho=1;for(size_t ai=0;ai<sizeof gv_aj_ids/sizeof *gv_aj_ids;ai++)if(gv_aj_ids[ai]==1942)sem_tamanho=0;
+    CHECK(sem_tamanho,"guide options remove the ineffective preview-size row");
+    gv_aj_sub=0;focus=1940;gv_ajustes_move(SDLK_DOWN);
+    CHECK(focus==1944,"guide options navigation skips the removed preview-size row"); }
+  /* Review #983: em retrato, um programa de 15 min pode ficar abaixo de 60 px,
+   * mas o slot nao pode sumir: o titulo entra em forma compacta cortada. */
+  { EpgProg curto={0};curto.ini=gd_t_base()+3600;curto.fim=curto.ini+900;curto.titulo="Portrait short";curto.desc="";
+    GVCh estreito={0};snprintf(estreito.id,sizeof estreito.id,"portrait-short");snprintf(estreito.nome,sizeof estreito.nome,"Portrait");
+    estreito.np=1;estreito.p[0]=curto;saw_short_program=0;
+    gd_celulas((GfxRect){0,0,900,458},0,GV_ROW_H,&estreito,0,NULL,0);
+    CHECK(saw_short_program,"portrait short programme keeps a compact visible title"); }
+  /* Cartoes e uma leitura do agora: ao voltar da navegacao temporal para essa
+   * pagina, OK na linha sintoniza o canal em vez de virar lembrete. */
+  gv_go("cartoes");
+  gd_cart_lado=1;gd_cart_lin=gv_lin=2;gv_zone=6;focus=-1;
+  CHECK(gv_tfoc==0,"entering Cards clears explicit future time focus");
+  gv_ok_desde=1;gv_ok_longo=0;gv_tecla_solta(SDLK_RETURN);
+  {CatItem pick={0};
+   CHECK(guia_pediu_preview(&pick)&&!strcmp(pick.imdb,"gap-after")&&guia_lembrete_achar("gap-after",gv_ch[2].p[1].ini,"Full future")>=0,
+     "Cards OK tunes the channel instead of toggling a stale future reminder");}
+  player_encerrar();
+  {CatItem none;while(guia_pediu_preview(&none));guia_pediu_restaurar();}
   SDL_Quit();
   return failures ? 1 : 0;
 }
@@ -245,6 +542,8 @@ TxtLinha test_source_text(TxtEstilo e, const char *s, int r, int g, int b, int a
   if (strstr(s,"Channel B")) saw_channel_b=1;
   if (!strcmp(s, "IPTV playlist")) saw_iptv = 1;
   if (!strcmp(s, "Live addon")) saw_addon = 1;
+  if (!strcmp(s, "Fonte D")) saw_fonte_d = 1;
   if (!strcmp(s, "Nenhuma fonte")) saw_empty = 1;
+  if (strstr(s, "Portrait short")) saw_short_program = 1;
   return (TxtLinha){0};
 }

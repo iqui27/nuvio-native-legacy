@@ -12,10 +12,17 @@
 
 #define PAREAR_URL_MAX 400
 
+int parear_codigo_d64(const char *s) {
+  if (!s || strlen(s) != 9 || s[4] != '-') return 0;
+  for (int i = 0; i < 4; i++)
+    if (s[i] < 'A' || s[i] > 'Z' || s[5 + i] < '0' || s[5 + i] > '9') return 0;
+  return 1;
+}
+
 int parear_codigo_valido(const char *s) {
-  int i;
   if (!s) return 0;
-  for (i = 0; i < PAREAR_DIGITOS; i++)
+  if (parear_codigo_d64(s)) return 1;
+  for (int i = 0; i < PAREAR_DIGITOS; i++)
     if (s[i] < '0' || s[i] > '9') return 0;
   return s[PAREAR_DIGITOS] == 0;
 }
@@ -24,7 +31,8 @@ void parear_formatar(const char *codigo, char *dst, size_t tam) {
   if (!dst || !tam) return;
   dst[0] = 0;
   if (!parear_codigo_valido(codigo)) return;
-  snprintf(dst, tam, "%.3s %.3s", codigo, codigo + 3);
+  if (parear_codigo_d64(codigo)) snprintf(dst, tam, "%s", codigo);
+  else snprintf(dst, tam, "%.3s %.3s", codigo, codigo + 3);
 }
 
 static int httpOk(const char *url) {
@@ -52,12 +60,13 @@ int parear_ler_resposta(int status, const char *corpo, char *codigo, size_t nCod
   int v;
   if (status != 200 || !corpo || !codigo || !pagina || nCodigo <= PAREAR_DIGITOS || !nPagina) return 0;
   fim = corpo + strlen(corpo);
-  if (!js_texto(corpo, fim, "codigo", c, sizeof c) || !parear_codigo_valido(c)) return 0;
+  if (!js_texto(corpo, fim, "codigo", c, sizeof c) || (!parear_codigo_valido(c) || strlen(c) >= nCodigo)) return 0;
   if (!js_texto(corpo, fim, "pagina", p, sizeof p) || !httpOk(p) || strlen(p) >= nPagina) return 0;
   // Faixa conferida NO double, antes do cast: NaN, infinito ou 1e300 virariam
   // comportamento indefinido em (int). So inteiro de 1 a 3600 segundos passa.
   d = js_num(corpo, fim, "validade", 0.0);
   if (!(d >= 1.0 && d <= 3600.0) || d != (double)(int)d) return 0;
+  if (parear_codigo_d64(c) && d > PAREAR_D64_TTL_SEG) return 0;
   v = (int)d;
   snprintf(codigo, nCodigo, "%s", c);
   snprintf(pagina, nPagina, "%s", p);
@@ -114,6 +123,7 @@ int parear_ctl_falhou(const ParearCtl *c, int fioVivo) {
 
 int parear_ctl_quer_pedir(ParearCtl *c, long agora, int fioVivo) {
   // Codigo vencendo: some da tela e pede outro (o servidor devolve um novo).
+  if (parear_codigo_d64(c->codigo)) return 0; // D64 espera renovação explícita.
   if (c->codigo[0] && parear_vencendo(agora, c->expira)) { c->codigo[0] = 0; c->proxima = 0; }
   if (c->codigo[0] || fioVivo || c->proxima < 0 || agora < c->proxima) return 0;
   c->tentativa++;

@@ -247,6 +247,7 @@ int main(void) {
   assert(valor[AJ_HERO_PASTA_DETALHES] == 0 && ajustes_hero_pasta_detalhes());
   // Guia TV v5: previa grande desligada de fabrica (vale o cartao do mock),
   // por perfil neste aparelho (ESC_PERFIL_LOCAL), chave propria.
+  assert(!ajIptvLinhaVisivel(AJ_GUIA_PREVIA_GRANDE));
   assert(valor[AJ_GUIA_PREVIA_GRANDE] == 1 && !ajustes_guia_previa_grande());
   assert(!strcmp(CHAVE[AJ_GUIA_PREVIA_GRANDE], "guiaPreviaGrandeLocal"));
   assert(somenteDesteAparelho(AJ_GUIA_PREVIA_GRANDE) && escopoDe(AJ_GUIA_PREVIA_GRANDE) == ESC_PERFIL_LOCAL);
