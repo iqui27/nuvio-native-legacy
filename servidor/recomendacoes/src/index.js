@@ -18,7 +18,8 @@ import { rotaTrailerImdb, rotaTrailerYoutube } from "./trailer.js";
 import { rotaNoticia, rotaNoticiaImg } from "./noticia.js";
 import { rotaLiveTvCategorias } from "./livetvcat.js";
 import { rotaLoglinkPost, rotaLoglinkGet } from "./loglink.js";
-import { rotaMusica, rotaPaginaMusica } from "./musica.js";
+import { rotaMusica, rotaMusicaAuth, rotaPaginaMusica } from "./musica.js";
+export { MusicaPair } from "./musica.js";
 import { rotaAmigos, limpezaAmigos, despublicar, garantirPerfil, avatarPublico, limitar, seloDe, mesmaConta } from "./amigos.js";
 import { rotaEuNome, rotaAlcance, rotaEvento, rotaFeed, rotaAmigo, limpezaSocial,
          limparNome, avatarPerfilOk, resolverNome, rotaRecResposta } from "./social.js";
@@ -1053,6 +1054,10 @@ export default {
 
     // MUSICAS DO TITULO: trilha oficial (MusicBrainz + iTunes), cache em KV, e a
     // pagina do celular aberta pelo QR. Sem sessao. Regras em musica.js.
+    if (rota.startsWith("/musica/v1/auth")) {
+      const auth = await rotaMusicaAuth(url, req, env, fetch, limitar, req.headers.get("cf-connecting-ip") || "0.0.0.0");
+      if (auth) return auth;
+    }
     if (rota.startsWith("/musica/v1/") && req.method === "GET")
       return rotaMusica(url, env, fetch, limitar, req.headers.get("cf-connecting-ip") || "0.0.0.0");
     if (rota === "/m/" && req.method === "GET") return rotaPaginaMusica();
