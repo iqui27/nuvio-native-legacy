@@ -111,8 +111,10 @@ int main(void) {
   assert(prog_gravar_local("tt404", 1, 9, 120, 300, -1));
   assert(prog_gravar_local("tt505", 2, 1, 290, 300, -1));
   assert(prog_gravar_local("tt505", 2, 2, 120, 300, -1));
+  assert(prog_gravar_local("tt606", 10, 23, 120, 300, -1));
   prog_definir_relogio(relogioNovo);
   assert(prog_gravar_local("tt202", 10, 21, 296, 300, -1));
+  assert(prog_gravar_local("tt606", 10, 21, 296, 300, -1));
   assert(prog_gravar_local("tt303", 2, 5, 1, 300, -1));
   assert(prog_gravar_local("tt404", 1, 3, 180, 300, -1));
   for (ordemInversa = 0; ordemInversa <= 1; ordemInversa++) {
@@ -120,7 +122,10 @@ int main(void) {
     assert(porId(lote, n, "tt404:1:3")->progresso == 60);
     assert(porId(lote, n, "tt303:2:4")->progresso == 50);
     assert(porId(lote, n, "tt505:2:2")->progresso == 40);
-    assert(n == 3);
+    // E23 pausado a 40% continua sendo o episodio mais adiante da serie:
+    // terminar/rever E21 depois nao pode esconder esse cartao.
+    assert(porId(lote, n, "tt606:10:23")->progresso == 40);
+    assert(n == 4);
   }
   prog_definir_relogio(NULL);
   prog_esquecer_tudo();

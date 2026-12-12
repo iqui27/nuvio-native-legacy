@@ -3456,9 +3456,13 @@ static int continuarLocalLer(CatItem *saida, int max, int enriquecer) {
     p = r->posSeg / r->durSeg;
     if (!prog_inicio_continuar(r, ajustes_cw_minimo()) || p * 100.0 >= ajustes_cw_concluido()) continue;
     if (r->episodio > 0) {
+      // So uma conclusao de episodio posterior na obra apaga a pausa antiga:
+      // terminar/rever um episodio anterior nao esconde quem esta mais adiante.
       for (j = 0; j < k; j++)
         if (regs[j].lastWatchedMs > r->lastWatchedMs && regs[j].episodio > 0 &&
             regs[j].durSeg >= 60.0 && !strcmp(regs[j].contentId, r->contentId) &&
+            (regs[j].temporada > r->temporada ||
+             (regs[j].temporada == r->temporada && regs[j].episodio > r->episodio)) &&
             regs[j].posSeg / regs[j].durSeg * 100.0 >= ajustes_cw_concluido()) break;
       if (j < k) continue;
     }
