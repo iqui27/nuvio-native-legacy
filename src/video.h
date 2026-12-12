@@ -582,6 +582,11 @@ const char *video_webos_hdr_observado(void);
 // usada pelos modos de zoom do player.
 int  video_largura(void);
 int  video_altura(void);
+#ifdef NV_WEBOS
+// Decoder+largura+altura de um unico videoInfo. Os eventos da webOS chegam
+// fora do fio de desenho; o player usa este instantaneo no calculo de recorte.
+int  video_decoder_dimensoes(int *w, int *h);
+#endif
 
 // --- TELA PRETA COM AUDIO TOCANDO -------------------------------------------
 //

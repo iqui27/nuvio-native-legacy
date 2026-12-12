@@ -42,6 +42,12 @@ void video_buscar(double pos) { (void)pos; }
 int video_pausa_confirmada(void) { return 0; }
 int video_tocando(void) { return tocando; }
 int video_pronto(void) { return pronto; }
+static int decoderAnunciado;
+static int larguraSim = 1920, alturaSim = 1080;
+static int novaLargura = 3840, novaAltura = 1606;
+int video_decoder_anunciou(void) { return decoderAnunciado; }
+int video_largura(void) { return larguraSim; }
+int video_altura(void) { return alturaSim; }
 int video_superficie_estavel(void) { return 1; }
 int video_ativo(void) { return ativo; }
 int video_falhou(void) { return 0; }
@@ -51,16 +57,16 @@ double video_duracao(void) { return 3600.0; }
 const char *video_url_atual(void) { return fonte; }
 
 // O "backend": so grava o ultimo retangulo/crop que o nucleo mandou.
-static int janN, janX[32], janY[32], janW[32], janH[32], janEnc[32];
-static int fntN, fntSX[32], fntSY[32], fntSW[32], fntSH[32],
-           fntDX[32], fntDY[32], fntDW[32], fntDH[32];
+static int janN, janX[64], janY[64], janW[64], janH[64], janEnc[64];
+static int fntN, fntSX[64], fntSY[64], fntSW[64], fntSH[64],
+           fntDX[64], fntDY[64], fntDW[64], fntDH[64];
 void video_janela(int x, int y, int w, int h) {
-  assert(janN < 32);
+  assert(janN < 64);
   janX[janN] = x; janY[janN] = y; janW[janN] = w; janH[janN] = h; janN++;
 }
 void video_janela_fonte(int sx, int sy, int sw, int sh,
                         int dx, int dy, int dw, int dh) {
-  assert(fntN < 32);
+  assert(fntN < 64);
   fntSX[fntN] = sx; fntSY[fntN] = sy; fntSW[fntN] = sw; fntSH[fntN] = sh;
   fntDX[fntN] = dx; fntDY[fntN] = dy; fntDW[fntN] = dw; fntDH[fntN] = dh; fntN++;
 }
@@ -90,19 +96,38 @@ int main(void) {
   snprintf(c.tipo, sizeof c.tipo, "movie");
   cat_definir(&c, 1);
 
-  // 3840x1606: o 2.39:1 medido na TCL do dono (Original letterbox, Crop
-  // enche a tela recortando as laterais da fonte).
+  // O cenario antigo/novo vem do ambiente para a mesma montagem cobrir a
+  // matriz Original: dimensoes iguais e as duas direcoes de mudanca.
+  { const char *e;
+    if ((e = getenv("ASP_OLD_W"))) larguraSim = atoi(e);
+    if ((e = getenv("ASP_OLD_H"))) alturaSim = atoi(e);
+    if ((e = getenv("ASP_NEW_W"))) novaLargura = atoi(e);
+    if ((e = getenv("ASP_NEW_H"))) novaAltura = atoi(e); }
   { VideoSimulacao s; memset(&s, 0, sizeof s);
-    s.largura = 3840; s.altura = 1606; s.aceita = 1; s.tocando = 1; s.pronto = 1;
+    s.largura = novaLargura; s.altura = novaAltura; s.aceita = 1; s.tocando = 1; s.pronto = 1;
     s.duracao = 3600.0; video_simular(&s); }
 
   player_abrir(0, NULL);
   player_definir_fonte("https://example.invalid/fixture.mp4");
   pronto = 1;
-  // O modo salvo so entra depois de primeiro quadro + superficie estavel +
-  // ASP_ASSENTA_MS (300 ms) — o relogio do SDL corre de verdade.
+  // Abertura/retomada em ORIGINAL com o quadro da sessao nova ainda nao
+  // anunciado: as dimensoes visiveis ao player sao as antigas. Antes da
+  // correcao, ate o modo Original mandava esse "quadro inteiro" errado como
+  // fonte; num decoder de outra dimensao isso vira ampliacao/corte ou uma
+  // fonte fora do quadro. Agora so a janela neutra pode sair antes do videoInfo.
   quadro(30);
+  assert(fntN == 0 && janN > 0);
+  printf("original antes videoInfo: janela=%d,%d %dx%d\n",
+         janX[janN - 1], janY[janN - 1], janW[janN - 1], janH[janN - 1]);
+  larguraSim = novaLargura; alturaSim = novaAltura; decoderAnunciado = 1;
+  quadro(1);
   assert(fntN > 0);
+  assert(fntSW[fntN - 1] == novaLargura && fntSH[fntN - 1] == novaAltura);
+  printf("original depois videoInfo: fonte=%d,%d %dx%d destino=%d,%d %dx%d\n",
+         fntSX[fntN - 1], fntSY[fntN - 1], fntSW[fntN - 1], fntSH[fntN - 1],
+         fntDX[fntN - 1], fntDY[fntN - 1], fntDW[fntN - 1], fntDH[fntN - 1]);
+  puts("ok original espera o videoInfo antes de mandar a fonte");
+  if (getenv("ASP_SO_ORIGINAL")) { player_encerrar(); return 0; }
 
   // CADA MODO PRODUZ SAIDA DISTINTA. Apertar "Proporcao" muda o retangulo
   // que vai ao plano — a assinatura do modo anterior nao pode se repetir no
@@ -122,6 +147,30 @@ int main(void) {
   }
   assert(trocas >= 5);   // oito modos, varios visivelmente distintos neste 2.39:1
   puts("ok cada modo manda retangulo/crop proprio");
+
+  // RECARGA COM AS MESMAS DIMENSOES (#701): o pipeline novo zera o recorte do
+  // lado do aparelho, mas width/height nao mudam. A volta de video_pronto tem
+  // que reenviar o modo; sem isto o zoom/crop fica dependendo de uma mudanca
+  // de videoInfo que nunca vem.
+  player_aspecto_definir(PLR_ASP_ZOOM_CINEMA); quadro(2);
+  { int antes = fntN;
+    pronto = 0; quadro(2);
+    assert(fntN == antes);
+    pronto = 1; quadro(1);
+    assert(fntN > antes); }
+  puts("ok prontidao reaplicada reenvia o modo apos recarga");
+
+  // ANTES DO VIDEOINFO da sessao nova nao entra recorte nenhum: largura e
+  // altura ainda podem ser da midia anterior. O pronto manda a janela neutra;
+  // so o anuncio do decoder libera o crop com o quadro certo.
+  player_aspecto_definir(PLR_ASP_ZOOM_CINEMA); quadro(2);
+  { int antesF = fntN, antesJ = janN;
+    decoderAnunciado = 0; pronto = 0; quadro(2);
+    pronto = 1; quadro(1);
+    assert(fntN == antesF && janN > antesJ);
+    decoderAnunciado = 1; quadro(1);
+    assert(fntN > antesF); }
+  puts("ok recorte espera o videoInfo da sessao nova");
 
   // PAINEL DE ESTATISTICAS ABERTO: a troca de aspecto continua chegando ao
   // backend (o painel e camada de desenho, nao de janela).
@@ -144,6 +193,27 @@ int main(void) {
     player_aspecto_definir(PLR_ASP_ZOOM_CINEMA); quadro(2); assinatura(b);
     assert(igual(a, b)); }
   puts("ok modo reaplicado reenvia o mesmo retangulo (superficie nova)");
+
+  // MINIATURA EM PREENCHER: largura/altura podem existir antes do anuncio do
+  // decoder, mas o recorte de capa espera esse anuncio. Ate la, a animacao usa
+  // janela simples; quando o decoder chega, aplicarAspecto reaplica a miniatura
+  // e o crop sai com o quadro correto.
+  { CatItem tv = {0};
+    snprintf(tv.imdb, sizeof tv.imdb, "fixture-canal");
+    snprintf(tv.titulo, sizeof tv.titulo, "Fixture canal");
+    snprintf(tv.tipo, sizeof tv.tipo, "channel");
+    player_marcar_canal(&tv);
+    player_mini_guia_preencher(1);
+    decoderAnunciado = 0;
+    int antesF = fntN, antesJ = janN;
+    player_minimizar_para_guia(100, 100, 800, 450);
+    quadro(20);
+    assert(fntN == antesF && janN > antesJ);
+    decoderAnunciado = 1;
+    quadro(2);
+    assert(fntN > antesF && fntSW[fntN - 1] < larguraSim);
+  }
+  puts("ok miniatura em preencher espera o anuncio do decoder");
 
   player_encerrar();
   puts("player_aspecto_android: modos distintos, painel aberto e reenvio ok");

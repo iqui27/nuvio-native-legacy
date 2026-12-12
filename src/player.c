@@ -2839,10 +2839,23 @@ int player_leg_estilo_tocado(int campo) { return (legTocado & campo) != 0; }
 // Proporcao do QUADRO decodificado. Sem videoInfo ainda, 16:9 — que e a
 // proporcao de quase todo arquivo entregue, e a suposicao que faz "Original"
 // abrir em tela cheia em vez de piscar uma faixa errada por um segundo.
-static float aspectoQuadro(void) {
-  int w = video_largura(), h = video_altura();
+static int decoderDimensoesVideo(int *w, int *h) {
+#ifdef NV_WEBOS
+  return video_decoder_dimensoes(w, h);
+#else
+  if (w) *w = video_largura();
+  if (h) *h = video_altura();
+  return video_decoder_anunciou();
+#endif
+}
+static float aspectoQuadroDim(int w, int h) {
   if (w > 0 && h > 0) return (float)w / (float)h;
   return NV_TELA_W / NV_TELA_H;
+}
+static float aspectoQuadro(void) {
+  int w, h;
+  decoderDimensoesVideo(&w, &h);
+  return aspectoQuadroDim(w, h);
 }
 
 typedef struct { float x, y, w, h; } PlrRect;
@@ -2858,9 +2871,8 @@ static float   janT;
 static Uint32  janEm;
 static PlrRect janDe, janPara, janAgora;
 
-static PlrRect aspectoRect(int modo) {
+static PlrRect aspectoRectQ(int modo, float q) {
   const float tela = NV_TELA_W / NV_TELA_H;
-  float q = aspectoQuadro();
   float bw, bh, sx = 1.0f, sy = 1.0f;
   PlrRect r;
   if (q <= 0.0f) q = tela;
@@ -2901,11 +2913,14 @@ static PlrRect aspectoRect(int modo) {
   r.y = (NV_TELA_H - r.h) * 0.5f;
   return r;
 }
+static PlrRect aspectoRect(int modo) {
+  return aspectoRectQ(modo, aspectoQuadro());
+}
 
 // O retangulo VISIVEL do modo: o retangulo virtual cortado pela tela. E ele que
 // o furo do GL segue e que vira o destino do plano.
-static PlrRect aspectoVisivel(int modo) {
-  PlrRect r = aspectoRect(modo), d;
+static PlrRect aspectoVisivelQ(int modo, float q) {
+  PlrRect r = aspectoRectQ(modo, q), d;
   d.x = r.x < 0.0f ? 0.0f : r.x;
   d.y = r.y < 0.0f ? 0.0f : r.y;
   d.w = (r.x + r.w > NV_TELA_W ? NV_TELA_W : r.x + r.w) - d.x;
@@ -2913,6 +2928,9 @@ static PlrRect aspectoVisivel(int modo) {
   if (d.w < 0.0f) d.w = 0.0f;
   if (d.h < 0.0f) d.h = 0.0f;
   return d;
+}
+static PlrRect aspectoVisivel(int modo) {
+  return aspectoVisivelQ(modo, aspectoQuadro());
 }
 
 // ENCOLHER O VIDEO PARA O PAINEL DE CREDITOS.
@@ -2951,6 +2969,11 @@ static float  encolhe = 1.0f;     // 1 = tela cheia
 static float  encolheAlvo = 1.0f;
 static float  encolheT;           // 0 = tela cheia, 1 = recuado
 static Uint32 encolheEm;
+// Prontidao/anuncio vistos pelo aplicador de aspecto. Uma recarga/reconexao
+// com as mesmas dimensoes zera o retangulo do pipeline sem mudar
+// video_largura(): so as transicoes de pronto/videoInfo revelam que o modo
+// precisa ser reenviado, agora com o quadro da sessao nova.
+static int    aspProntoVisto, aspDecoderVisto;
 
 // Aceleracao e desaceleracao simetricas (smoothstep). Sem ela os degraus sao
 // todos do mesmo tamanho e o olho le cada um deles.
@@ -3013,8 +3036,8 @@ static void aspArmar(void) {}
 
 static void aplicarAspecto(void) {
   PlrRect r, d;
-  float qw, qh;
-  int sx, sy, sw, sh;
+  float qw, qh, q;
+  int sx, sy, sw, sh, qwI, qhI, decoderAnunciou;
   if (!comVideo) return;
   if (janAtiva) return;
 
@@ -3041,16 +3064,21 @@ static void aplicarAspecto(void) {
   if (!video_recorte_fonte() && modoPrecisaRecorte(aspecto))
     aspecto = PLR_ASP_ORIGINAL;
 
-  r = aspectoRect(aspecto);
-  d = aspectoVisivel(aspecto);
+  decoderAnunciou = decoderDimensoesVideo(&qwI, &qhI);
+  q = aspectoQuadroDim(qwI, qhI);
+  r = aspectoRectQ(aspecto, q);
+  d = aspectoVisivelQ(aspecto, q);
   if (d.w < 1.0f || d.h < 1.0f || r.w < 1.0f || r.h < 1.0f) return;
 
-  qw = (float)video_largura();
-  qh = (float)video_altura();
-  // Sem as dimensoes do quadro nao da para falar em coordenadas de fonte. Cai
-  // no caminho antigo, que serve ao caso sem recorte — e o unico em que ele
-  // funciona. Assim que o videoInfo chegar, aplicarAspecto roda de novo.
-  if (qw < 2.0f || qh < 2.0f) {
+  qw = (float)qwI;
+  qh = (float)qhI;
+  // Sem as dimensoes do quadro nao da para falar em coordenadas de fonte. O
+  // trio vem de UM videoInfo: largura de um com altura de outro nunca vira
+  // recorte. Assim que o videoInfo chegar, aplicarAspecto roda de novo.
+  if (!decoderAnunciou || qw < 2.0f || qh < 2.0f) {
+    // Antes do videoInfo da sessao ATUAL, o trio publicado vale zero. Um
+    // recorte calculado nesse quadro errado amplia/corta a imagem; a janela
+    // simples espera o anuncio e o modo entra completo ali.
     PlrRect o = destinoComRecuo(d);
     video_janela((int)(o.x + 0.5f), (int)(o.y + 0.5f),
                  (int)(o.w + 0.5f), (int)(o.h + 0.5f));
@@ -3347,6 +3375,8 @@ void player_abrir(int indiceCatalogo, const char *url) {
   legsync_iniciar(comVideo && !xtream_url_limitada(video_url_atual()) ? video_url_atual() : "");   // F05: geracao nova, sem rede nem espera
   legsync_ui_ligar();   // F05: a linha de AutoSync do seletor de legendas (legendasui.c)
   aspArmar();
+  aspProntoVisto = 0;
+  aspDecoderVisto = 0;
   aplicarAspecto();
 
   const CatItem *c = item();
@@ -4886,7 +4916,9 @@ static PlrRect miniDestino(void) {
     o = miniGuiaCaixa;
     if (miniGuiaPreencher && video_recorte_fonte()) return o;
   }
-  float vw = (float)video_largura(), vh = (float)video_altura();
+  int vwI, vhI;
+  decoderDimensoesVideo(&vwI, &vhI);
+  float vw = (float)vwI, vh = (float)vhI;
   if (vw > 1.0f && vh > 1.0f) {
     float ca = vw / vh, ba = o.w / o.h;
     if (ca > ba) { float h = o.w / ca; o.y += (o.h - h) * 0.5f; o.h = h; }
@@ -4928,8 +4960,10 @@ static PlrRect telaCheia(void) {
 }
 static void janelaMandar(PlrRect r) {
   if (mini && miniGuia && miniGuiaPreencher && video_recorte_fonte()) {
-    int vw=video_largura(),vh=video_altura(),sw=vw,sh=vh;
-    if(vw>1&&vh>1&&r.w>1&&r.h>1){
+    int vw,vh,sw,sh;
+    int decoderAnunciou=decoderDimensoesVideo(&vw,&vh);
+    sw=vw;sh=vh;
+    if(decoderAnunciou&&vw>1&&vh>1&&r.w>1&&r.h>1){
       if((float)vw/vh>r.w/r.h)sw=(int)(vh*r.w/r.h);
       else sh=(int)(vw*r.h/r.w);
       video_janela_fonte((vw-sw)/2,(vh-sh)/2,sw,sh,
@@ -7502,9 +7536,17 @@ void player_atualizar(float dt, Uint32 agora) {
 #endif
   if (comVideo) {
     static int ultLarg, ultAlt;
-    int lw = video_largura(), lh = video_altura();
-    if (lw != ultLarg || lh != ultAlt) { ultLarg = lw; ultAlt = lh; aplicarAspecto(); }
-  }
+    int prontoAgora = video_pronto();
+    int lw, lh;
+    int decoderAgora = decoderDimensoesVideo(&lw, &lh);
+    if ((prontoAgora && !aspProntoVisto) || (decoderAgora && !aspDecoderVisto) ||
+        lw != ultLarg || lh != ultAlt) {
+      ultLarg = lw; ultAlt = lh;
+      aplicarAspecto();
+    }
+    aspProntoVisto = prontoAgora;
+    aspDecoderVisto = decoderAgora;
+  } else aspProntoVisto = aspDecoderVisto = 0;
 
   // RECUO DO VIDEO: alvo pelo painel de creditos, e o caminho ate ele em poucos
   // degraus espacados. `encolheEm` e o proximo instante permitido — sem ele

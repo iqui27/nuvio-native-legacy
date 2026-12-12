@@ -16,3 +16,11 @@ int video_precarregar_estado(unsigned token) { (void)token; return 0; }
 void video_precarregar_cancelar(unsigned token) { (void)token; }
 void video_precarregar_adotar(unsigned token) { (void)token; }
 int video_erro_identificado(void) { return 0; }
+int video_mudo(void) { return 0; }
+void extplayer_atualizar_apps(void) {}
+int extplayer_n_apps(void) { return 0; }
+int extplayer_forcar(const char *url, const char *titulo, const char *cabs,
+                     void (*interno)(const char *url), void (*sair)(void)) {
+  (void)url; (void)titulo; (void)cabs; (void)interno; (void)sair;
+  return 0;
+}
