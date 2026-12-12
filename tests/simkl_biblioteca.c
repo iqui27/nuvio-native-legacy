@@ -4,11 +4,45 @@
 // with Simkl (SMK_BIB_FRESCA, the real value here). Built like tests/i610.c: simkl.c is included so its static helpers
 // are reachable, and simkl_cw.c brings the stubs and the fake account.
 #include "../src/simkl.c"
+#define SIMKL_CW_EMBUTIDO 1
 #define main simkl_cw_main
 #define atividades fixture_activities
 #include "simkl_cw.c"
 #undef atividades
 #undef main
+
+#define VINCULO_NOTA_TESTE "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+unsigned long long simklauth_nota_copiar(int p, const char *cliente, char *vinculo,
+                                       char *tk, size_t tam) {
+  (void)cliente;
+  if (p != 2 || !tokenAtual[0]) return 0;
+  if (vinculo) memcpy(vinculo, VINCULO_NOTA_TESTE, sizeof(VINCULO_NOTA_TESTE));
+  if (tk && strlen(tokenAtual) >= tam) return 0;
+  if (tk) snprintf(tk, tam, "%s", tokenAtual);
+  return credGeracao;
+}
+
+static _Atomic int notaSimklConcluida, notaSimklLiberada;
+void diario_provedor_concluir(int destino, int perfil, unsigned long long rev, const char *hexDono) {
+  (void)destino; (void)perfil; (void)rev; (void)hexDono;
+  __atomic_add_fetch(&notaSimklConcluida, 1, __ATOMIC_RELEASE);
+}
+void diario_provedor_liberar(int destino, int perfil, unsigned long long rev, const char *hexDono) {
+  (void)destino; (void)perfil; (void)rev; (void)hexDono;
+  __atomic_add_fetch(&notaSimklLiberada, 1, __ATOMIC_RELEASE);
+}
+int diario_provedor_envio_atual(int destino, int perfil, unsigned long long rev,
+                                const char *hexDono, const char *vinculo) {
+  (void)destino; (void)perfil; (void)rev; (void)hexDono; (void)vinculo;
+  return 1;
+}
+static int esperarNotaSimkl(_Atomic int *contador) {
+  for (int i = 0; i < 2000; i++) {
+    if (__atomic_load_n(contador, __ATOMIC_ACQUIRE)) return 1;
+    usleep(1000);
+  }
+  return 0;
+}
 
 static char *juntar(const char *const *respostas, int n) {
   SmkTexto tipos[3] = {{0}};
@@ -376,6 +410,23 @@ int main(void) {
     bibEsperar();
     simkl_esquecer(); }
   printf("ok  plantowatch >400: presenca fresca/integra permite remover o titulo\n");
+
+  // POST automatico de nota do Diario: falha de entrega devolve a vez ao
+  // journal (`liberar`), nunca conclui a pendencia duravel. Sucesso conclui.
+  { static const char vinculo[] = VINCULO_NOTA_TESTE;
+    tokenAtual = TOKEN;
+    ratingPostStatus = 500;
+    assert(simkl_avaliar_rev("tt1234567", "movie", 8, 2, 88, "dono", vinculo, 0));
+    assert(esperarNotaSimkl(&notaSimklLiberada));
+    assert(__atomic_load_n(&notaSimklConcluida, __ATOMIC_ACQUIRE) == 0 &&
+           __atomic_load_n(&notaSimklLiberada, __ATOMIC_ACQUIRE) == 1);
+    ratingPostStatus = 200;
+    assert(simkl_avaliar_rev("tt1234567", "movie", 8, 2, 89, "dono", vinculo, 0));
+    assert(esperarNotaSimkl(&notaSimklConcluida));
+    assert(__atomic_load_n(&notaSimklConcluida, __ATOMIC_ACQUIRE) == 1 &&
+           __atomic_load_n(&notaSimklLiberada, __ATOMIC_ACQUIRE) == 1);
+    ratingPostStatus = 0; }
+  printf("ok  failed automatic rating POST is released, successful POST concludes\n");
 
   printf("simkl_biblioteca: tudo ok\n");
   return 0;

@@ -1,7 +1,9 @@
 #include "trakt.h"
 #include "traktscrobble.h"
 #include "metaprov.h"
+#include "rede.h"
 #include "stub_perfisessao.h"
+#include "prov_auth_stub.h"
 #include <math.h>
 #include <assert.h>
 #include <pthread.h>
@@ -9,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sched.h>
+#include <unistd.h>
 
 extern int trakt_operacao_estado(int tipo);
 extern int trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar);
@@ -61,6 +64,43 @@ int cat_historico_definir_se_geracao(const char *id, const char *tipo, int visto
   return 1;
 }
 void rede_avisar_401(void (*callback)(const char *url)) { (void)callback; }
+int rede_pedir(const RedePedido *pedido, RedeResposta *resposta) {
+  (void)pedido; (void)resposta;
+  return 0;
+}
+void rede_resposta_limpar(RedeResposta *resposta) { (void)resposta; }
+char *rede_baixar_st_retry(const char *url, int segundos, const char *const *cabecalhos,
+                           int *status, int *retryAfter) {
+  (void)url; (void)segundos; (void)cabecalhos;
+  if (status) *status = 0;
+  if (retryAfter) *retryAfter = 0;
+  return NULL;
+}
+
+static _Atomic int notaConcluida, notaLiberada;
+void diario_provedor_concluir(int destino, int perfil, unsigned long long rev, const char *hexDono) {
+  (void)destino; (void)perfil; (void)rev; (void)hexDono;
+  __atomic_add_fetch(&notaConcluida, 1, __ATOMIC_RELEASE);
+}
+void diario_provedor_liberar(int destino, int perfil, unsigned long long rev, const char *hexDono) {
+  (void)destino; (void)perfil; (void)rev; (void)hexDono;
+  __atomic_add_fetch(&notaLiberada, 1, __ATOMIC_RELEASE);
+}
+int diario_provedor_envio_atual(int destino, int perfil, unsigned long long rev,
+                                const char *hexDono, const char *vinculo) {
+  (void)destino; (void)perfil; (void)rev; (void)hexDono; (void)vinculo;
+  return 1;
+}
+static void esperaNota(int *concluidas, int *liberadas) {
+  for (int i = 0; i < 2000; i++) {
+    *concluidas = __atomic_load_n(&notaConcluida, __ATOMIC_ACQUIRE);
+    *liberadas = __atomic_load_n(&notaLiberada, __ATOMIC_ACQUIRE);
+    if (*concluidas || *liberadas) return;
+    usleep(1000);
+  }
+  *concluidas = __atomic_load_n(&notaConcluida, __ATOMIC_ACQUIRE);
+  *liberadas = __atomic_load_n(&notaLiberada, __ATOMIC_ACQUIRE);
+}
 
 // These contracts use movies only; episode metadata must never be requested.
 const char *metaprov_idioma(void) { return "en-US"; }
@@ -194,6 +234,22 @@ int main(void) {
   espera(19);
   assert(trakt_scrobble(SCR_EV_SAIU, "tt1234567", 850, 1000, 1, 0) == SCR_STOP);
   espera(20);
-  puts("trakt contracts: PASS (intent, scope, failure, retry, seek completion and playback guards)");
+  // POST automatico de nota do Diario: falha de entrega devolve a vez ao
+  // journal (`liberar`), nunca conclui a pendencia duravel. Sucesso conclui.
+  {
+    static const char vinculo[] = "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv";
+    int concluidas = 0, liberadas = 0;
+    assert(trakt_definir_restauracao("token", "client", 1, vinculo));
+    proximoStatus = 500;
+    assert(trakt_avaliar_rev("tt1234567", "movie", 8, 1, 77, "dono", vinculo, 0));
+    esperaNota(&concluidas, &liberadas);
+    assert(concluidas == 0 && liberadas == 1);
+    proximoStatus = 201;
+    assert(trakt_avaliar_rev("tt1234567", "movie", 8, 1, 78, "dono", vinculo, 0));
+    for (int i = 0; i < 2000 && __atomic_load_n(&notaConcluida, __ATOMIC_ACQUIRE) == 0; i++) usleep(1000);
+    assert(__atomic_load_n(&notaConcluida, __ATOMIC_ACQUIRE) == 1 &&
+           __atomic_load_n(&notaLiberada, __ATOMIC_ACQUIRE) == 1);
+  }
+  puts("trakt contracts: PASS (intent, scope, failure, retry, seek completion, playback guards and rating retry)");
   return 0;
 }

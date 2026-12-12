@@ -88,7 +88,8 @@ file(COPY "${IMG_DIR}/include/SDL_image.h" "${TTF_DIR}/SDL_ttf.h" DESTINATION "$
 # ---- the app: src/*.c minus the Tizen targets, plus the iOS host ----
 file(GLOB NUVIO_SRC CONFIGURE_DEPENDS "${NUVIO_RAIZ}/src/*.c" "${NUVIO_RAIZ}/src/dts/*.c")
 list(FILTER NUVIO_SRC EXCLUDE REGEX "/(video_tizen|video_tpk|tpk)\\.c$")
-add_executable(Nuvio MACOSX_BUNDLE ${NUVIO_SRC} "${CMAKE_CURRENT_LIST_DIR}/ios.m")
+add_executable(Nuvio MACOSX_BUNDLE ${NUVIO_SRC} "${CMAKE_CURRENT_LIST_DIR}/ios.m"
+  "${NUVIO_RAIZ}/src/video_apple.m")
 target_include_directories(Nuvio PRIVATE "${NUVIO_RAIZ}/src" "${CMAKE_BINARY_DIR}/inc" "${CMAKE_CURRENT_LIST_DIR}")
 target_compile_definitions(Nuvio PRIVATE NV_IOS NV_TOUCH_UI GLES_SILENCE_DEPRECATION)
 target_compile_options(Nuvio PRIVATE -O2 -Wno-unused-result -Wno-deprecated-declarations)
@@ -96,6 +97,9 @@ target_compile_options(Nuvio PRIVATE -O2 -Wno-unused-result -Wno-deprecated-decl
 # @available guard would crash at launch on iOS 26, so it fails the build.
 target_compile_options(Nuvio PRIVATE -Werror=unguarded-availability-new)
 set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/ios.m" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+set_source_files_properties("${NUVIO_RAIZ}/src/video_apple.m" PROPERTIES
+  COMPILE_OPTIONS "-fobjc-arc")
+target_compile_definitions(Nuvio PRIVATE NV_APPLE_AVPLAYER=1)
 
 set(NV_KEYS NV_SUPABASE_URL NV_SUPABASE_ANON_KEY NV_TV_LOGIN_BASE NV_TRAKT_CLIENT_ID
     NV_TRAKT_CLIENT_SECRET NV_SIMKL_CLIENT_ID NV_SIMKL_APP NV_TMDB_API_KEY NV_SEEKR_API_KEY NV_REC_URL NV_DISCORD_CLIENT_ID NV_VERSAO)

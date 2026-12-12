@@ -3,6 +3,7 @@
 // token nem client_id de verdade. Pendente, 429, 5xx, corpo vazio e HTML NAO
 // encerram; so negado/expirado ou o prazo do expires_in.
 #include "simklauth.h"
+#include "prov_auth_stub.h"
 #include "sync.h"
 #include <assert.h>
 #include <stdio.h>

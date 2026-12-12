@@ -49,14 +49,14 @@ static void guide_layout(void){
 static int landscape(SDL_Window *w,const char *dir){
   GfxRect close=target(1936);
   check(visible(close),"landscape header/close stays inside safe area");
-  for(int i=0;i<9;i++){
+  for(int i=0;i<8;i++){
     key(SDLK_DOWN);settle(w);GfxRect r=target(focus);
     check(visible(r)&&r.h>=102&&r.y>=close.y+close.h,"landscape D-pad reveals focused row below pinned header");
   }
   check(focus==1939,"landscape reaches lower actions");
   check(fabsf(target(1936).y-close.y)<1,"landscape scrolling keeps header pinned");
   options_frame(w,dir,"after-landscape");
-  for(int i=0;i<9;i++){key(SDLK_UP);settle(w);}
+  for(int i=0;i<8;i++){key(SDLK_UP);settle(w);}
   for(int i=0;i<4;i++){swipe();settle(w);}
   const PonteiroAlvo *v;int n=ponteiro_teste_lista(&v),bottom=0;
   for(int i=0;i<n;i++){
@@ -90,7 +90,7 @@ int main(int argc,char **argv){
   if(phone==2)layout_insets_definir(.04f,.025f,.02f,.04f);
   ponteiro_iniciar();ponteiro_teste_janela(shot_w,shot_h);ponteiro_teste_toque(phone!=0);
   gfx_escala_txt_definir(1);ajustes_definir_vidro(1);context();semear();
-  ajustes_definir_guia_previa_grande(1);ajustes_definir_guia_dias(3);
+  ajustes_definir_guia_previa_grande(1);ajustes_definir_guia_previa_destacar(0);ajustes_definir_guia_dias(3);
   ponteiro_teste_toque(1); /* Collect action hit targets even with the TV cursor hidden. */
   g5ui_open("grade");gv_zone=5;focus=1105;settle(w);
   if(!phone&&baseline!=3){
@@ -112,13 +112,13 @@ int main(int argc,char **argv){
   settle(w);options_frame(w,dir,"open");
   key(SDLK_DOWN);settle(w);options_frame(w,dir,"picker-focused");
   if(!baseline){
-    assert(focus==1942);key(SDLK_RETURN);settle(w);
-    assert(!strcmp(screen,"ajustes")&&focus==1942);
-    options_frame(w,dir,"submenu");key(SDLK_UP);assert(focus==1941);
-    key(SDLK_LEFT);assert(focus==1941&&!gv_side_open);key(SDLK_RIGHT);assert(focus==1941);
-    key(SDLK_RETURN);assert(!ajustes_guia_previa_grande());settle(w);
-    key(SDLK_ESCAPE);assert(!strcmp(screen,"ajustes")&&focus==1942);settle(w);
-    key(SDLK_DOWN);assert(focus==1944);key(SDLK_DOWN);assert(focus==1945);settle(w);
+    assert(focus==1944);key(SDLK_RETURN);settle(w);
+    assert(!strcmp(screen,"ajustes")&&focus==1944);
+    options_frame(w,dir,"submenu");key(SDLK_UP);assert(focus==1943);
+    key(SDLK_LEFT);assert(focus==1943&&!gv_side_open);key(SDLK_RIGHT);assert(focus==1943);
+    key(SDLK_RETURN);assert(ajustes_guia_previa_destacar());settle(w);
+    key(SDLK_ESCAPE);assert(!strcmp(screen,"ajustes")&&focus==1944);settle(w);
+    key(SDLK_DOWN);assert(focus==1945);settle(w);
     int muted=ajustes_guia_previa_sem_som();key(SDLK_RETURN);settle(w);assert(ajustes_guia_previa_sem_som()!=muted);
     options_frame(w,dir,"toggle-focused");key(SDLK_RETURN);settle(w);
     key(SDLK_DOWN);assert(focus==1947);key(SDLK_RETURN);settle(w);key(SDLK_UP);key(SDLK_RETURN);settle(w);assert(ajustes_guia_dias()==1);
@@ -129,10 +129,10 @@ int main(int argc,char **argv){
     key(SDLK_ESCAPE);settle(w);options_frame(w,dir,"sources-submenu");assert(!strcmp(screen,"ajustes")&&focus==1937);
     key(SDLK_ESCAPE);assert(!strcmp(screen,"grade")&&focus==1105);settle(w);
     key(SDLK_RETURN);settle(w);assert(focus==1940);
-    for(int i=0;i<9;i++){key(SDLK_DOWN);settle(w);}assert(focus==1939);
+    for(int i=0;i<8;i++){key(SDLK_DOWN);settle(w);}assert(focus==1939);
     key(SDLK_DOWN);assert(focus==1959);key(SDLK_DOWN);assert(focus==1959);
     key(SDLK_RIGHT);assert(focus==1959);key(SDLK_LEFT);assert(focus==1959&&!gv_side_open);
-    for(int i=0;i<10;i++){key(SDLK_UP);settle(w);}assert(focus==1940);
+    for(int i=0;i<9;i++){key(SDLK_UP);settle(w);}assert(focus==1940);
     key(SDLK_UP);assert(focus==1936);key(SDLK_RETURN);settle(w);assert(!strcmp(screen,"grade")&&focus==1105);
     puts("PASS: options open, spatial movement, picker selection/Back, toggle, material, sources, close and reopen");
   }else{key(SDLK_DOWN);settle(w);options_frame(w,dir,"submenu");focus=1945;settle(w);options_frame(w,dir,"toggle-focused");}

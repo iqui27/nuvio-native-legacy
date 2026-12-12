@@ -323,7 +323,10 @@ typedef enum {
   GFX_ARTE_M6 = 60,
   // Área sob um segmento. uPar são as alturas normalizadas da borda superior.
   GFX_AREA_GRAFICO = 61,
-  GFX_NMODOS = 62
+  // GFX_HERO_M6 — A3: arte do hero M6 em cover + veus lateral e base numa
+  // passada opaca (sem blend e sem discard, libera Forward Pixel Kill).
+  GFX_HERO_M6 = 62,
+  GFX_NMODOS = 63
 } GfxModo;
 
 // Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.
@@ -660,6 +663,16 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
               float parx, float pary, float raio,
               float cr, float cg, float cb, float ca);
 
+typedef struct {
+  float x, y, w, h;
+  float u0, v0, u1, v1;
+} GfxGlifoQuad;
+
+int gfx_texto_lote_falhou(void);
+void gfx_texto_lote_forcar_falha(int falhar);
+int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
+                   GfxRect bounds, float cr, float cg, float cb, float ca);
+
 // Atalhos legiveis para os casos comuns.
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca);
 // Multiplicador de COR (nao de alfa) aplicado a GFX_COR/TEXTO/ANEL/MARCA: o brilho
@@ -703,10 +716,11 @@ enum {
 };
 void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a);
 void gfx_material_tv(GfxRect r, float raio, int papel, float a);
+void gfx_material_tv_regional(GfxRect r, float raio, int papel, float a, int semCaptura);
 void gfx_cartaz_tv(GfxRect r, float raio, float foco, float a);
 // A27 TOP CHROME (avatar chip, top bar, clock island): one material, one tint.
 // gfx_chrome_tinta = scrim alpha from "Opacidade do vidro", >= the floor;
-// gfx_chrome = the glass (BARRA), or opaque #1A1C21 + 1 px rim .22 without vidro.
+// gfx_chrome = the glass (BARRA), or opaque NV_C_SOLID_INFO ($solid-info), rimless, without vidro.
 // gfx_chrome_dens = the density solve for that glass (luma ceiling, top cap,
 // bottom cap). Higher opacity lowers the ceiling and raises the caps, so the
 // scrim over bright art thickens. 78% stays 0.125 / 0.72 / 0.82.
@@ -887,6 +901,8 @@ void gfx_vidro_pilula_cheia(GfxRect r, float raio, float foco, float a);
 // Tinta do texto sobre a superficie de vidro: escura sobre a pilula branca do
 // foco, clara (235) no resto.
 int  gfx_vidro_tinta(float foco);
+// 1 = o vidro do quadro desfoca o fundo; 0 = chapado (o fundo passa nitido).
+int  gfx_vidro_fosco_efetivo(void);
 unsigned gfx_vidro_tinta_rgb(float foco);
 #define GFX_CINZA_RGB(tom) ((unsigned)(tom) * 65793u)
 #define GFX_RGB_BYTES(rgb) (int)(((rgb) >> 16) & 255u), (int)(((rgb) >> 8) & 255u), (int)((rgb) & 255u)
@@ -908,6 +924,11 @@ void gfx_furo(GfxRect r);
 // gfx_cor): o que fica fora do SDF mantem a alpha da superficie e o plano de
 // video so aparece pela area arredondada.
 void gfx_furo_raio(GfxRect r, float raio);
+#ifdef NV_WEBOS
+// Desenha o furo e os veus da previa em tela cheia. Retorna 0 sem desenhar
+// quando o alvo ou o estado corrente exige as passadas de sempre.
+int gfx_furo_veu_guia(float baixo);
+#endif
 // Furo parcial: cor e alfa do retangulo vezes 1 - a (a >= 0,995 e o gfx_furo).
 void gfx_furo_alfa(GfxRect r, float a);
 // Furo com cantos + veu so-veu do GFX_JANELA (cor 0) numa passada: ver gfx.c.
@@ -940,9 +961,17 @@ void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur
 int  gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blur);
 void gfx_brilho_desenhar(int vaga, GfxRect box, float blur, float a);
 void gfx_brilho_encerrar(void);
+extern int gfx_brilho_geracoes, gfx_brilho_fbo_trocas;
 // Arte em cover puro com cantos de `raioPx` (so os de cima com `soTopo`).
 void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a);
 // Logo com a cor e o alfa da propria imagem (r ja no aspecto dela).
 void gfx_logo(GfxRect r, GLuint tex, float a);
+// Chave runtime da otimizacao A3 (padrao 1; 0 se NUVIO_OPT_OFF ou
+// /tmp/nuvio-opt-off contiver o token `a3` ou `all`).
+int gfx_opt_a3_ativo(void);
+// A3: arte do hero M6 + veus lateral e base numa passada opaca (sem blend, sem
+// discard). Devolve 1 quando desenhou; 0 deixa o chamador seguir no caminho
+// padrao (arte + m6_hero_veus).
+int gfx_hero_m6(GfxRect r, GLuint tex, float texAsp, unsigned bgCor);
 
 #endif

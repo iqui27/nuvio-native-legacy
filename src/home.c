@@ -6532,11 +6532,22 @@ static void m6HeroTextos(const CatItem *ci, M6Hero *h, char *meta, size_t n) {
   h->semNota = !ajustes_hero_notas();
 }
 
+static void desenhaFundo(Uint32 agora);
+static int m6FundoPendente;
+static void m6FundoDescarregar(Uint32 agora) {
+  if (!m6FundoPendente) return;
+  m6FundoPendente = 0;
+  float g = gfx_opacidade_grupo;
+  gfx_opacidade_grupo = 1.0f;
+  desenhaFundo(agora);
+  gfx_opacidade_grupo = g;
+}
+
 static void desenhaHero(Uint32 agora, float saida) {
-  (void)agora;
   const int motionReduzido = ajustes_animacoes_reduzidas();
   float aArte = 1.0f;
   if (!layout_desktop_ativo() && ajustes_home_layout() == HOME_LAYOUT_DINAMICA && palcoFundoModo == PALCO_ARTE) {
+    m6FundoDescarregar(agora);
     const CatItem *item = cat_item_exato(palcoFundoItem);
     const char *art = palcoArte(item);
     GLuint tex = art ? tex_obter_hero(art) : 0;
@@ -6550,7 +6561,7 @@ static void desenhaHero(Uint32 agora, float saida) {
     }
     return;
   }
-  if (!layout_desktop_ativo() && palcoFundoModo != PALCO_ATUAL) { desenhaPalcoArte(); return; }
+  if (!layout_desktop_ativo() && palcoFundoModo != PALCO_ATUAL) { m6FundoDescarregar(agora); desenhaPalcoArte(); return; }
   // MEDIDO no app web: .home-modern-hero-media fica em x=555, y=0, 1421x670.
   // A conta que estava aqui (0.28*W - 56 = 481,6 de largura 1438) vinha de
   // proporcao estimada e punha a arte 73px a esquerda do lugar.
@@ -6620,7 +6631,7 @@ static void desenhaHero(Uint32 agora, float saida) {
     if (m6_dinamica()) {
       r.y = ajustes_animacoes_reduzidas() ? 0.0f : dinHeroY();
       aArte = m6DinHeroAlfa();
-      if (aArte <= .004f) return;
+      if (aArte <= .004f) { m6FundoDescarregar(agora); return; }
       aVis = ajustes_animacoes_reduzidas()
            ? aArte
            : anim_clamp(1.0f + r.y / (M6_DIN_SUBIDA * .4f), 0.0f, 1.0f);
@@ -7018,10 +7029,13 @@ static void desenhaHero(Uint32 agora, float saida) {
   // Video pleno: o furo antes e a arte nao sai. No meio do fade a arte sai
   // inteira e o furo parcial vem depois dela (gfx_furo_alfa).
   if (aTrailer >= 0.995f) {
+    m6FundoDescarregar(agora);
     gfx_furo(furo);
     aArte *= (1.0f - aTrailer);
   }
+  int heroM6Unico = 0;
   if (deslizando) {
+    m6FundoDescarregar(agora);
     // O que sai do retangulo da arte nao pinta: o shader corta a arte de tela,
     // e o recorte aqui corta o poster e o marcador, que andam o rect inteiro.
     float y0 = r.y < 0.0f ? 0.0f : r.y;
@@ -7059,6 +7073,25 @@ static void desenhaHero(Uint32 agora, float saida) {
       } }
     gfx_sem_recorte();
   } else {
+  if (m6_ativo() && modoHero == GFX_ARTE_M6 && gfx_opt_a3_ativo() &&
+      aTrailer <= 0.0f && aArte >= 0.999f && gfx_opacidade_grupo >= 0.999f &&
+      heroSai <= 0.0f && heroEntra >= 0.999f && tAtu != 0) {
+    int ehPoster = 0;
+    const char *arte = (arteA && arteA[0]) ? arteA
+                     : ci ? arteDoItem(ci, &ehPoster) : NULL;
+    GLuint texUso = (arte && arte[0]) ? tAtu : 0;
+    if (texUso && home_proximo_desfocar(ci, arte))
+      texUso = gfx_desfocado(texUso, arte);
+    if (texUso) {
+      const int cobreTela = r.x <= 0.0f && r.y <= 0.0f &&
+                            r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H;
+      if (!cobreTela) m6FundoDescarregar(agora);
+      heroM6Unico = gfx_hero_m6(r, texUso, tex_aspecto(arte), NV_C_BG_NEUTRAL);
+      if (heroM6Unico && cobreTela) m6FundoPendente = 0;
+    }
+  }
+  if (!heroM6Unico) {
+  m6FundoDescarregar(agora);
   // CROSSFADE NUMA PASSADA: a arte que sai e a que entra compostas no
   // fragmento sobre a luz (gfx_hero_camadas) — eram tres telas cheias por
   // quadro, duas misturadas, e a C9 caia a 42 ms em toda troca de destaque.
@@ -7092,6 +7125,7 @@ static void desenhaHero(Uint32 agora, float saida) {
                            arteA != NULL && arteA[0] != 0);
   }
   }
+  }
   // RAMPAS SOBRE O TRAILER (#290, dono 06/10: "vamos colocar o gradiente
   // mesmo, vamos fazer ficar bonito"). Sem elas o video era um retangulo de
   // borda dura ao lado do painel do texto. Aqui so as RAMPAS do proprio hero
@@ -7109,10 +7143,12 @@ static void desenhaHero(Uint32 agora, float saida) {
   heroArteRect = m6_ativo() ? m6Camada(r) : r;
   if (m6_ativo()) {
     // Os veus valem tambem sobre o trailer (sao as rampas dele, #290).
-    const float grupo = gfx_opacidade_grupo;
-    if (m6_dinamica()) gfx_opacidade_grupo *= m6DinHeroAlfa();
-    m6_hero_veus(r);
-    gfx_opacidade_grupo = grupo;
+    if (!heroM6Unico) {
+      const float grupo = gfx_opacidade_grupo;
+      if (m6_dinamica()) gfx_opacidade_grupo *= m6DinHeroAlfa();
+      m6_hero_veus(r);
+      gfx_opacidade_grupo = grupo;
+    }
     float aT = aVis * (1.0f - saida) * heroVisivelToque() * (1.0f - trailercinema_t(&heroCinema));
     // y6BHN: "Movie · Drama · Romance · 2023 · 1 h 46" — genero e a meta do
     // catalogo numa linha so, com o separador " · " das pranchas.
@@ -8109,8 +8145,7 @@ static void desenhaNumeral(int pos, float px, float py, float h, float vao, floa
     { float nw = (float)nu.w * e, nh = (float)nu.h * e;
       float nx = px + nw * NV_TOP10_NUM_SOB - nw;
       float ny = py + h - nh * NV_TOP10_NUM_BASE;
-      gfx_rect((GfxRect){ nx, ny, nw, nh }, nu.tex, GFX_TEXTO, 0, 0, 0, 0.0f,
-               1, 1, 1, alfa * NUM_ALFA); }
+      txt_desenhar_rect(nu, (GfxRect){ nx, ny, nw, nh }, 1, 1, 1, alfa * NUM_ALFA); }
   }
 }
 
@@ -10038,18 +10073,21 @@ static void home_desenhar_(Uint32 agora) {
   // GFX_CARD (nao e um retangulo desenhado por cima): por isso vai por uma
   // variavel de modulo, uma vez por quadro, e nao em cada chamada.
   gfx_borda_foco_atual = 0.0f;
-  desenhaFundo(agora);
   float pd = detail_progresso();
   const int vazioQr = homevazio_ativo(nFileiras);   // sem add-ons: o cartao com o QR no lugar da Home
+  const int querHero = (ajustes_hero_ligado() || dinPalcoSplit() || palcoFundoModo != PALCO_ATUAL) &&
+                       !vazioQr && (layout_desktop_ativo() || palcoFundoAlpha > 0.004f);
+  m6FundoPendente = (m6_ativo() && !m6_padrao() && querHero && gfx_opt_a3_ativo()) ? 1 : 0;
+  if (!m6FundoPendente) desenhaFundo(agora);
 #ifdef NV_TOUCH_UI
   memset(retAlvoOk, 0, sizeof retAlvoOk);
 #endif
-  if ((ajustes_hero_ligado() || dinPalcoSplit() || palcoFundoModo != PALCO_ATUAL) &&
-      !vazioQr && (layout_desktop_ativo() || palcoFundoAlpha > 0.004f)) {
+  if (querHero) {
     gfx_opacidade_grupo = !layout_desktop_ativo() && palcoFundoModo == PALCO_ATUAL ? palcoFundoAlpha : 1.0f;
     desenhaHero(agora, pd);
     gfx_opacidade_grupo = 1.0f;
   }
+  m6FundoDescarregar(agora);
   // M6 Moderna: o veu das fileiras sobre o hero e abaixo delas (Ri2qY).
   if (m6_ativo() && !m6_padrao() && ajustes_hero_ligado() && !vazioQr) {
     if (m6_dinamica()) {

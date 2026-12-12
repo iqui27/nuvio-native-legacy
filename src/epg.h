@@ -206,6 +206,8 @@ int epg_achar(const char *fonte, const char *id);
 // Para o painel "Escolher grade deste canal": os canais da grade COM programa
 // mais parecidos com `nome` (palavras em comum), do melhor para o pior.
 int epg_sugerir(const char *nome, int *out, int max);
+// O mesmo; `pct` (opcional) recebe a semelhanca de cada sugestao, 0..100.
+int epg_sugerir_pct(const char *nome, int *out, int *pct, int max);
 int epg_n_canais(void);
 const char *epg_canal_id(int epg);
 const char *epg_canal_nome(int epg);

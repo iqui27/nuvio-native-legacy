@@ -53,6 +53,10 @@ int  ilhasalvar_remoto_fila(const CatItem *ci, int entrar);
 int  ilhasalvar_remoto_reassinar_renovacao(int perfil, int destino,
                                            const char *credencialAntiga,
                                            const char *credencialNova);
+// Mesma reassinatura por assinatura (SHA-256 hex) das credenciais — para a
+// prova duravel, que nao guarda credencial em texto claro.
+int  ilhasalvar_remoto_reassinar_hashes(int perfil, int destino,
+                                        const char antigaHex[65], const char novaHex[65]);
 
 // 1 enquanto a pergunta esta na tela (testes).
 int  ilhasalvar_pergunta_aberta(void);

@@ -51,6 +51,7 @@ HEX_EXCLUDED_PATHSPECS = (":!src/nv_tokens.h", ":!src/idioma_*.h")
 CSS_UNIT_RE = re.compile(r"\b\d+(?:\.\d+)?(?:px|pt|em|rem|vh|vw)\b", re.IGNORECASE)
 WORD_RE = re.compile(r"[^\W\d_]{2,}", re.UNICODE)
 PROSE_PREFIX_WORD_RE = re.compile(r"[^\W\d_]{2,}\s+$", re.UNICODE)
+PLAN_BARRIER_CHECKS = frozenset({"tokens-check", "galeria-check"})
 PORTABLE_C_TESTS = [
     ("test-comecar", "tests/comecar.sh"),
     ("test-acentos", "tests/acentos.sh"),
@@ -99,12 +100,13 @@ def tail_text(txt, max_lines=20):
     return "\n".join(lines[-max_lines:]) if lines else ""
 
 
-def add_result(results, name, status, duration_s, detail=""):
+def add_result(results, name, status, duration_s, detail="", barrier=False):
     results.append({
         "name": name,
         "status": status,
         "duration_s": duration_s,
         "detail": detail,
+        "barrier": bool(barrier),
     })
 
 
@@ -559,6 +561,21 @@ def audit_diff_hex(repo, base_rev, base_err, strict_hex, env):
     return status, dt, f"{len(findings)} raw hex literal(s) in diff:\n{sample}{extra}"
 
 
+def run_script_check(repo, name, rel, env, results, cmd=None, barrier=False):
+    is_barrier = bool(barrier or name in PLAN_BARRIER_CHECKS)
+    path = repo / rel
+    if not path.exists():
+        if is_barrier:
+            add_result(results, name, "FAIL", 0.0, f"missing barrier script {rel}", barrier=True)
+        else:
+            add_result(results, name, "SKIP", 0.0, f"missing {rel}", barrier=False)
+        return
+    if cmd is None:
+        cmd = ["python3", "-I", str(rel)] if str(rel).endswith(".py") else ["bash", str(rel)]
+    rc, dt, out = run_cmd(cmd, repo, env)
+    add_result(results, name, "PASS" if rc == 0 else "FAIL", dt, tail_text(out), barrier=is_barrier)
+
+
 def run_lote_tests(repo, lote_tests, seen, env, results):
     for rel in lote_tests or []:
         if rel in seen:
@@ -575,14 +592,15 @@ def run_lote_tests(repo, lote_tests, seen, env, results):
 
 
 def run_portable(repo, args, env, results):
-    gen_tokens = repo / "tools/tokens/gen-nv-tokens.py"
-    if gen_tokens.exists():
-        rc, dt, out = run_cmd(["python3", "-I", str(gen_tokens), "--check"], repo, env)
-        add_result(results, "tokens-check", "PASS" if rc == 0 else "FAIL", dt, tail_text(out))
-    else:
-        status = "FAIL" if args.require_tokens else "SKIP"
-        detail = "missing tools/tokens/gen-nv-tokens.py" + (" (required)" if args.require_tokens else " (pre-Lote-0)")
-        add_result(results, "tokens-check", status, 0.0, detail)
+    run_script_check(
+        repo,
+        "tokens-check",
+        "tools/tokens/gen-nv-tokens.py",
+        env,
+        results,
+        cmd=["python3", "-I", str(repo / "tools/tokens/gen-nv-tokens.py"), "--check"],
+        barrier=True,
+    )
 
     idiomas = repo / "tools/idiomas.py"
     if idiomas.exists():
@@ -600,14 +618,11 @@ def run_portable(repo, args, env, results):
     add_result(results, "diff-hex-audit", st, dt, detail)
 
     seen = set()
-    for name, rel in PORTABLE_C_TESTS:
+    for item in PORTABLE_C_TESTS:
+        name, rel = item[0], item[1]
+        is_barrier = bool(item[2]) if len(item) > 2 else (name in PLAN_BARRIER_CHECKS)
         seen.add(rel)
-        path = repo / rel
-        if path.exists():
-            rc, dt, out = run_cmd(["bash", rel], repo, env)
-            add_result(results, name, "PASS" if rc == 0 else "FAIL", dt, tail_text(out))
-        else:
-            add_result(results, name, "SKIP", 0.0, f"missing {rel}")
+        run_script_check(repo, name, rel, env, results, cmd=["bash", rel], barrier=is_barrier)
 
     if args.layer == "portable":
         run_lote_tests(repo, args.lote_tests, seen, env, results)
@@ -627,16 +642,39 @@ def run_macos(repo, args, env, results):
         add_result(results, "build-local", "FAIL", 0.0, "missing tools/build-local.sh")
 
     seen = set()
-    for name, rel in MACOS_REGRESSION_TESTS:
+    for item in MACOS_REGRESSION_TESTS:
+        name, rel = item[0], item[1]
+        is_barrier = bool(item[2]) if len(item) > 2 else (name in PLAN_BARRIER_CHECKS)
         seen.add(rel)
-        path = repo / rel
-        if path.exists():
-            rc, dt, out = run_cmd(["bash", rel], repo, env)
-            add_result(results, name, "PASS" if rc == 0 else "FAIL", dt, tail_text(out))
-        else:
-            add_result(results, name, "SKIP", 0.0, f"missing {rel}")
+        run_script_check(repo, name, rel, env, results, cmd=["bash", rel], barrier=is_barrier)
 
     run_lote_tests(repo, args.lote_tests, seen, env, results)
+
+
+def summarize_results(results):
+    fails = sum(1 for r in results if r["status"] == "FAIL")
+    warns = sum(1 for r in results if r["status"] == "WARN")
+    passes = sum(1 for r in results if r["status"] == "PASS")
+    skips = sum(1 for r in results if r["status"] == "SKIP")
+    skipped_names = [r["name"] for r in results if r["status"] == "SKIP"]
+    barrier_failures = [
+        r["name"]
+        for r in results
+        if (r.get("barrier") or r["name"] in PLAN_BARRIER_CHECKS) and r["status"] != "PASS"
+    ]
+    summary_line = f"SUMMARY: PASS={passes} WARN={warns} SKIP={skips} FAIL={fails}"
+    if skipped_names:
+        summary_line += f" (skipped: {', '.join(skipped_names)})"
+    return {
+        "pass": passes,
+        "warn": warns,
+        "skip": skips,
+        "fail": fails,
+        "skipped": skipped_names,
+        "barrier_failures": barrier_failures,
+        "summary_line": summary_line,
+        "returncode": 0 if (fails == 0 and not barrier_failures) else 1,
+    }
 
 
 def main():
@@ -646,7 +684,12 @@ def main():
     p.add_argument("--base", default="origin/integracao/2.1", help="Base ref for diff audit")
     p.add_argument("--lote-tests", nargs="*", default=[], help="Extra test scripts for the lot")
     p.add_argument("--strict-hex", action="store_true")
-    p.add_argument("--require-tokens", action="store_true")
+    p.add_argument("--require-tokens", action="store_true", help="Kept for compatibility; tokens-check is always a required plan barrier")
+    p.add_argument(
+        "--galeria-script",
+        default=None,
+        help="Optional gallery barrier script path (missing script fails instead of skipping)",
+    )
     p.add_argument("--json-out", help="Optional JSON report output path")
     args = p.parse_args()
 
@@ -680,25 +723,26 @@ def main():
                 run_portable(repo, args, env, results)
             if args.layer in ("macos", "all"):
                 run_macos(repo, args, env, results)
+            if args.galeria_script:
+                run_script_check(repo, "galeria-check", args.galeria_script, env, results, barrier=True)
     finally:
         if shm_tmp:
             shutil.rmtree(shm_tmp, ignore_errors=True)
 
-    fails = sum(1 for r in results if r["status"] == "FAIL")
-    warns = sum(1 for r in results if r["status"] == "WARN")
-    passes = sum(1 for r in results if r["status"] == "PASS")
-    skips = sum(1 for r in results if r["status"] == "SKIP")
+    summary = summarize_results(results)
 
     print(f"=== run-gates.py ({args.layer}) :: {repo} ===")
     for r in results:
         extra = ""
         if r["status"] == "PASS" and r["name"] in ("disk-space", "varredura-i18n", "diff-hex-audit"):
             extra = f"  [{r['detail']}]"
+        elif r["status"] == "SKIP" and r["detail"]:
+            extra = f"  [{r['detail']}]"
         print(f"[{r['status']:4s}] {r['name']:<26s} ({r['duration_s']:>5.2f}s){extra}")
         if r["status"] in ("FAIL", "WARN") and r["detail"]:
             for line in r["detail"].splitlines():
                 print(f"       {line}")
-    print(f"SUMMARY: PASS={passes} WARN={warns} SKIP={skips} FAIL={fails}")
+    print(summary["summary_line"])
 
     if args.json_out:
         out_path = Path(args.json_out)
@@ -709,11 +753,18 @@ def main():
             "host": platform.node(),
             "system": platform.system(),
             "tmpdir_used": env["TMPDIR"],
-            "summary": {"pass": passes, "warn": warns, "skip": skips, "fail": fails},
+            "summary": {
+                "pass": summary["pass"],
+                "warn": summary["warn"],
+                "skip": summary["skip"],
+                "fail": summary["fail"],
+                "skipped": summary["skipped"],
+                "barrier_failures": summary["barrier_failures"],
+            },
             "results": results,
         }, indent=2) + "\n")
 
-    return 0 if fails == 0 else 1
+    return summary["returncode"]
 
 
 if __name__ == "__main__":
