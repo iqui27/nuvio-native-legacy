@@ -367,6 +367,10 @@ IGNORAR_FUNCAO = {
     # tambem ficam em portugues no vetor e so viram ingles no desenho. i18n()
     # aqui prenderia a lista no idioma de quando a tela abriu.
     "ajustes.c:167",
+    # legendasui.c:365 (chaveIdioma) devolve ling_nome() CRU como CHAVE de
+    # grupo: so strcmp, snprintf de chave de foco e hash. O nome desenhado vem
+    # de nomeIdioma(), que traduz.
+    "legendasui.c:365",
 }
 
 def achar_rotulo_sem_i18n(txt, linha_de, ctx_fn, re_desenho, re_nao_e_tela, nome_arq):
@@ -1019,6 +1023,10 @@ IGNORAR = {
     "do controle",
     # legsync.c: motivos de autoEncerrar(), so no log "[legsync] automatico: encerra".
     "sem progresso", "sem referencia nesta plataforma",
+    "download da legenda falhou; fica a da tela", "legenda sem falas legiveis; fica a da tela",
+    # legsync.c: motivos de assumirAudio(), so no log "[legsync] automatico: audio assume".
+    "sem referencia embutida", "embutida recusada, sem troca",
+    "embutida recusada, sem outra legenda do idioma",
     # Bloco 09 (Ondas 0-5): identificadores internos/arquivo/matching, nunca texto de tela:
     # - companion.c:489 ("assistir"): nome de operacao do protocolo JSON/WS;
     # - grupo.c:1170 ("Com"): radical de matching de genero (Comedy/Comedia);
@@ -1034,6 +1042,10 @@ IGNORAR = {
 IGNORAR_POR_ARQUIVO = {
     # Preferências de fileiras do Sense, no disco (global e por perfil).
     "src/farol.c": {"sense-fileiras.txt", "sense-fileiras-p%d.txt"},
+    # Marca do cache de fontes do MKV no disco (MARCA_FONTES), nunca tela.
+    "src/mkvass.c": {"NVASS-FONTES-2\n"},
+    # Local do pc no relatorio de queda (log e arquivo do crash), nunca tela.
+    "src/queda.c": {"0x%lx (fora de qualquer modulo)"},
     "src/senseacao.c": {
         # Stopwords e palavras-chave de busca da base local do Nuvio Sense.
         "uma", "dos", "para", "sem", "que", "assistir", "fileira", "sobre", "entre",
