@@ -758,6 +758,7 @@ int   ajustes_audio_normalizar(void);
 int   ajustes_legenda_estilo_ligado(void);
 int   ajustes_audio_offset_ms(void);        // Converted audio presentation, -500..500 ms; default 0.
 int   ajustes_legenda_sync_audio(void);      // 1 = offer "Por audio" in subtitle AutoSync (F06; local, default off)
+int   ajustes_legenda_sync_audio_movel(void); // 1 = it may sample the film on mobile data (local, default off)
 // The second subtitle's style fields, for the player's Style column (Main /
 // Second). _leg2_op gives the setting behind a field (-1 none); _op_* read and
 // step any setting like Left/Right in Settings (saved, applied live).
@@ -1144,3 +1145,5 @@ int ajustes_audio_externo_serie(void);
 int ajustes_audio_externo_seguir(void);
 int ajustes_audio_externo_aviso(void);
 int ajustes_audio_externo_auto(void);
+int   ajustes_audio_externo_ocultar_copias(void);    // "From another source": one row per file (default on)
+int   ajustes_audio_externo_ordem_addon(void);       // "Sort like the addons" (default off: sorted for audio)

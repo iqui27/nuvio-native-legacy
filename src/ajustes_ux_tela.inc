@@ -79,6 +79,7 @@ static const Item TELA[] = {
       OPCA(AJ_DTS_AC3), OPCA(AJ_MODO_NOITE),
 #if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
       OPCA(AJ_EXT_AUDIO), OPCA(AJ_EXT_AUDIO_CACHE), OPCA(AJ_EXT_AUDIO_PASSO), OPCA(AJ_EXT_AUDIO_GRANDE), OPCA(AJ_EXT_AUDIO_MODO), OPCA(AJ_EXT_AUDIO_SERIE), OPCA(AJ_EXT_AUDIO_SEGUIR), OPCA(AJ_EXT_AUDIO_AVISO), OPCA(AJ_EXT_AUDIO_AUTO),
+      OPCA(AJ_EXT_AUDIO_COPIAS), OPCA(AJ_EXT_AUDIO_ORDEM),
 #endif
 #if defined(NV_TPK) || defined(NV_WEBOS)
       OPCA(AJ_HDR10P_STRIP),
@@ -132,11 +133,14 @@ static const Item TELA[] = {
 #if defined(NV_TPK) || defined(NV_ASS_NOVO) || defined(AJUSTES_TESTE)
       OPCA(AJ_ASS_MOTOR),
 #endif
+#ifdef NV_TPK
+      OPC(AJ_LEG_QUEIMAR),   // TorBox burn-in (tbburn.h), greyed without plan Pro + key
+#endif
 #ifdef NV_ANDROID
       // Sincronia pelo audio (F06): so o player do Android entrega o PCM. Na LG e
       // na Samsung a linha so diria "indisponivel nesta plataforma" (decisao do
       // dono, 04/10).
-      OPC(AJ_LEG_SYNC_AUDIO),
+      OPC(AJ_LEG_SYNC_AUDIO), OPC(AJ_LEG_SYNC_AUDIO_MOVEL),
 #endif
     ROT("Legenda principal"),
       OPC(AJ_LEG_ESTILO_LIGADO),

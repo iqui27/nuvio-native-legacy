@@ -986,6 +986,8 @@ IGNORAR = {
     # Nomes das configs EGL/GL de reserva (main.c), so em printf "[arranque]".
     "RGB565 sem alfa", "RGB888 sem alfa", "RGBA8888 sem depth/stencil/MSAA",
     "RGBA8888 sem profundidade",
+    # Passos do vigia da thread principal (NV_PASSO, main.c; passo.h): so no log "[parado]".
+    "depois do app",
     # Ids de etapa do arranque (NV_ETAPA, main.c) e nome de tela do log (app.c).
     "addons/catalogo", "conta", "escolha-perfil",
     # Id do item focado do painel Social, lido por teste e log (salvospainel.c).

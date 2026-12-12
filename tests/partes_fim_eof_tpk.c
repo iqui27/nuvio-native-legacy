@@ -83,6 +83,12 @@ static Uint32 relogio = 1000u;
 Uint32 SDL_GetTicks(void) { return relogio; }
 void SDL_Delay(Uint32 ms) { relogio += ms; }
 
+// 2.1: video_tpk.c chama o adiantamento do mkvfix (mkvfix.h), fora do que
+// tests/mkvfix_mp4_stub.c cobre; aqui ele nao faz nada.
+void mkvfix_adiantar(double alvoSeg, double durSeg) { (void)alvoSeg; (void)durSeg; }
+void mkvfix_adiantar_pressa(void) {}
+void mkvfix_adiantar_soltar(const char *porque) { (void)porque; }
+
 // O que a parteNoFim extraida consulta alem do backend real.
 static int player_buscando(void) { return 0; }
 static int player_pausa_pessoa(void) { return 0; }
