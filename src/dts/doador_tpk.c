@@ -398,7 +398,7 @@ typedef struct {
 
 typedef struct Sessao {
   atomic_int refs;
-  volatile int cancel;
+  atomic_int cancel;                   // set under m (doa_fechar); read anywhere
   pthread_mutex_t m;                   // state below
   pthread_cond_t c;
   int pronto, falhou, flacConv, audio;   // audio: index in fx[]
@@ -739,11 +739,18 @@ static int prepFonte(Sessao *s, int k) {
   AVFormatContext *ic;
   int i, v = -1, nA = 0, n0 = s->nfx;
   const char *quem = k ? "donor" : "original file";
+  // fo->eng is published, withdrawn and interrupted under m (the donor's
+  // watchdog, doa_fechar): a session already closed never gets a reader.
   { DtsEngine *e = dts_engine_create();
-    pthread_mutex_lock(&s->m);   // the donor's watchdog reads it
-    fo->eng = e;
-    if (e && k && s->doadorVencido) dts_engine_cancel(e);
-    pthread_mutex_unlock(&s->m); }
+    int fechada;
+    pthread_mutex_lock(&s->m);
+    fechada = s->cancel;
+    if (!fechada) {
+      fo->eng = e;
+      if (e && k && s->doadorVencido) dts_engine_cancel(e);
+    }
+    pthread_mutex_unlock(&s->m);
+    if (fechada) { dts_engine_destroy(e); snprintf(fo->motivo, sizeof fo->motivo, "closed"); fo->falhou = 1; return 0; } }
   if (!fo->eng) { snprintf(fo->motivo, sizeof fo->motivo, "out of memory"); fo->falhou = 1; return 0; }
   if (s->cancel) return 0;
   if (dts_engine_open_demux(fo->eng, fo->url, fo->cab) < 0) {
@@ -1052,9 +1059,14 @@ static void *preparar(void *u) {
                s->fo[1].nome, s->fo[1].dur, s->fo[0].dur, s->fo[1].dur - s->fo[0].dur, s->fo[1].v0, s->fo[0].v0, s->fo[1].desloc);
         silencioPreparar(s);
       } else {
+        DtsEngine *e;
         printf("[doador] donor not offered: %s (the file's own tracks go on)\n", s->fo[1].motivo);
-        if (s->fo[1].eng) { dts_engine_cancel(s->fo[1].eng); dts_engine_destroy(s->fo[1].eng); s->fo[1].eng = NULL; }
+        // Withdrawn under m (doa_fechar may be interrupting it), freed outside.
+        pthread_mutex_lock(&s->m);
+        e = s->fo[1].eng; s->fo[1].eng = NULL;
         s->fo[1].ic = NULL; s->fo[1].conectada = 0;
+        pthread_mutex_unlock(&s->m);
+        if (e) { dts_engine_cancel(e); dts_engine_destroy(e); }
       }
       fflush(stdout);
     }
@@ -2643,9 +2655,14 @@ void doa_fechar(void) {
   s = atual; atual = NULL;
   pthread_mutex_unlock(&trava);
   if (!s) return;
+  // Under m: prepFonte publishes the readers and "donor not offered" withdraws
+  // the donor's under it, so none is freed while interrupted here (m, then
+  // the reader's own range_lock, as the watchdog; nothing is destroyed here).
+  pthread_mutex_lock(&s->m);
   s->cancel = 1;
   { int k; for (k = 0; k < TBA_FONTES; k++) if (s->fo[k].eng) dts_engine_interrupt(s->fo[k].eng, 1); }
-  pthread_mutex_lock(&s->m); if (s->mEng) dts_engine_cancel(s->mEng); pthread_mutex_unlock(&s->m);
+  if (s->mEng) dts_engine_cancel(s->mEng);
+  pthread_mutex_unlock(&s->m);
   dts_remux_set_tap(NULL, s, -1);
   pthread_mutex_lock(&s->m); pthread_cond_broadcast(&s->c); pthread_mutex_unlock(&s->m);
   printf("[doador] session closed: %ld audio segments, %lld KB, %ld dropped, %ld failed%s%s\n",
