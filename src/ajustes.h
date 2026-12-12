@@ -133,6 +133,7 @@ int ajustes_animacoes_reduzidas_usuario(void);
 int ajustes_esmaecer(void);
 int ajustes_brilho_player(void);
 int ajustes_tunneling(void); // Android-only tunneled playback; default off.
+int ajustes_android_estereo(void); // Android-only optional PCM stereo downmix; default off.
 int ajustes_abrir_tocando(void); // "Abrir tocando" (minhanoite.h); default off.
 int ajustes_barras_pretas(void); // Android-only black letterbox bars; default off.
 int ajustes_afr(void);       // #641 Android-only display refresh-rate match; default off.
@@ -170,6 +171,8 @@ int ajustes_pausa_ambiente(void);
 int ajustes_classif_player(void);   // 1 = mostra a classificacao/guia parental no player (padrao)
 // "O que achou?" nos creditos (reacao.h). Ligado de fabrica.
 int ajustes_reacao_creditos(void);
+// "Pegou no sono" (dormiu.h): detecta sessao que morreu tocando. Ligado de fabrica.
+int ajustes_dormiu(void);
 // Formato do player (4K, HDR, Atmos, idioma do audio). Estilo: PLR_FMT_*; padrao
 // Pilula; a posicao e outro ajuste (PLR_POS_*).
 enum { PLR_FMT_TEXTO = 0, PLR_FMT_PILULA, PLR_FMT_MARCAS, PLR_FMT_SELOS, PLR_FMT_OFF, PLR_FMT_N };
@@ -596,6 +599,7 @@ int   ajustes_envio_auto(void);
 int ajustes_detalhe_topo(void);
 int ajustes_detalhe_elenco_visto(void);
 void ajustes_detalhe_alternar_spoilers(void);
+int ajustes_detalhe_progresso_trilha(void);
 float ajustes_detalhe_veu(void);
 int   ajustes_trailer_auto(void);      // trailer mudo no fundo da pagina de titulo
 int   ajustes_trailer_hero(void);      // trailer no destaque da home

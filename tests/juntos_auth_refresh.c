@@ -5,6 +5,7 @@
 #undef main
 #include "trakt.h"
 #include "traktauth.h"
+#include "prov_auth_stub.h"
 #include "stub_perfisessao.h"
 #include <time.h>
 #include <unistd.h>

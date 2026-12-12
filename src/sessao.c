@@ -1,3 +1,4 @@
+#include <stdatomic.h>
 #include "sessao.h"
 #include "trava.h"
 #include "idioma.h"
@@ -89,7 +90,7 @@ static char sub[80];
 static int  anonima;              // 1 quando o token e da sessao anonima
 static long expiraEm;             // `exp` do JWT, em segundos
 
-static SesEstado estado = SES_DESLOGADO;
+static _Atomic SesEstado estado = SES_DESLOGADO;
 static char codigo[64];
 static char urlLogin[400];
 static char nonce[64];
@@ -136,6 +137,8 @@ static unsigned proximoPoll;
 // de um 200 que chega depois dele. Testes injetam o relogio
 // (sessao_teste_relogio). 0 = prazo nao armado.
 static unsigned loginComecouMs;
+static unsigned loginValidadeMs = LOGIN_LIMITE_MS;
+static int convidadoPendente;
 static int pollFalhas;            // voltas seguidas do poll sem status
 static int trocaFalhas;           // trocas seguidas sem resposta do servidor
 
@@ -715,8 +718,8 @@ static int pedidoValeL(const LoginPedido *p) { return p->geracao == loginGeracao
 // um "approved" retido ate depois do prazo nao troca nem grava sessao. O
 // instante e o do CHAMADOR (fio ou laco), no relogio monotonico do prazo.
 static int qrVencidoL(void) {
-  return (estado == SES_AGUARDANDO || estado == SES_TROCANDO) && loginComecouMs &&
-         relogioMs() - loginComecouMs > LOGIN_LIMITE_MS;
+  return (estado == SES_AGUARDANDO || estado == SES_ESCANEADO || estado == SES_TROCANDO) && loginComecouMs &&
+         relogioMs() - loginComecouMs >= loginValidadeMs;
 }
 static void qrExpirarLocalL(void) {
   // VENCIDO AQUI: o poll ou a troca que estiver no ar nao grava mais nada.
@@ -754,7 +757,7 @@ static void *fioPedir(void *u) {
   char *resp;
   char tok[TOKMAX], nonceLoc[64], codLoc[64], urlLoc[400];
   int st = 0, precisaAnon, vale;
-  unsigned pollLoc = 0;
+  unsigned pollLoc = 0, validadeLoc = LOGIN_LIMITE_MS;
 #ifdef NV_TPK40
   nv_tpk40_etapa("note sign-in-thread started");   // rastro do Tizen 4/5 (#180)
 #endif
@@ -826,6 +829,9 @@ static void *fioPedir(void *u) {
     // "base + ?code=" a mao daria o mesmo resultado hoje e quebraria no dia em
     // que o servidor mudar o formato — usar o que ele mandou e de graca.
     js_texto(resp, fimR, "web_url", urlLoc, sizeof urlLoc);
+    double validade = js_num(resp, fimR, "expires_in_seconds", 0);
+    if (validade >= 1 && validade <= LOGIN_LIMITE_MS / 1000.0 && validade == (int)validade)
+      validadeLoc = (unsigned)validade * 1000;
     intervalo = js_num(resp, fimR, "poll_interval_seconds", 0);
     if (intervalo >= 1.0 && intervalo <= 60.0) pollLoc = (unsigned)(intervalo * 1000.0);
   }
@@ -850,7 +856,9 @@ static void *fioPedir(void *u) {
     if (pollLoc) pollMs = pollLoc;
     pollFalhas = 0;
     trocaFalhas = 0;
+    loginValidadeMs = validadeLoc;
     loginComecouMs = relogioMs();   // o prazo conta do codigo emitido
+    proximoPoll = 0;
     qrMotivo = SES_QR_OK;
     estado = SES_AGUARDANDO;
   }
@@ -897,6 +905,9 @@ static void *fioPoll(void *u) {
   } else if (qrVencidoL()) {
     printf("[login] stage=poll-response class=expired-local\n");
     qrExpirarLocalL();
+  } else if (!strcmp(status, "scanned")) {
+    pollFalhas = 0;
+    estado = SES_ESCANEADO;
   } else if (status[0] && strcmp(status, "pending") && strcmp(status, "expired") &&
              strcmp(status, "cancelled")) {
     pollFalhas = 0;
@@ -1207,6 +1218,13 @@ int sessao_logada(void) {
   pthread_mutex_unlock(&tokTrava);
   return r;
 }
+int sessao_convidado(void) {
+  int r;
+  pthread_mutex_lock(&tokTrava);
+  r = acesso[0] != 0 && anonima && estado == SES_CONVIDADO;
+  pthread_mutex_unlock(&tokTrava);
+  return r;
+}
 const char *sessao_codigo(void)   { return codigo; }
 const char *sessao_url_login(void){ return urlLogin; }
 const char *sessao_erro(void)     { return erro; }
@@ -1266,7 +1284,7 @@ void sessao_login_comecar(void) {
     return;
   }
   pthread_mutex_lock(&loginTrava);
-  if (estado == SES_PEDINDO || estado == SES_AGUARDANDO || estado == SES_TROCANDO ||
+  if (estado == SES_PEDINDO || estado == SES_AGUARDANDO || estado == SES_ESCANEADO || estado == SES_TROCANDO ||
       estado == SES_EMAIL || emailPedido) { pthread_mutex_unlock(&loginTrava); return; }
   loginGeracao++;
   erro[0] = 0;
@@ -1280,6 +1298,48 @@ void sessao_login_comecar(void) {
   soltar(fioPedir, p);
 }
 
+static void *fioConvidado(void *u) {
+  LoginPedido *p = u;
+  pthread_mutex_lock(&tokTrava);
+  int reusar = anonima && acesso[0] && !vencido();
+  pthread_mutex_unlock(&tokTrava);
+  int ok = reusar || sessaoAnonima(p) > 0;
+  pthread_mutex_lock(&loginTrava);
+  if (pedidoValeL(p)) estado = ok ? SES_CONVIDADO : SES_ERRO;
+  pthread_mutex_unlock(&loginTrava);
+  soltarPedido(p);
+  fioTerminou();
+  return NULL;
+}
+
+void sessao_convidado_comecar(void) {
+  if (!nuvem_pronta()) return;
+  pthread_mutex_lock(&loginTrava);
+  if (estado == SES_CONVIDADO_PEDINDO || sessao_logada()) {
+    pthread_mutex_unlock(&loginTrava);
+    return;
+  }
+  loginGeracao++;
+  codigo[0] = urlLogin[0] = 0;
+  loginComecouMs = 0;
+  pedirPendente = 0;
+  qrMotivo = SES_QR_OK;
+  convidadoPendente = 1;
+  estado = SES_CONVIDADO_PEDINDO;
+  pthread_mutex_unlock(&loginTrava);
+  sessao_passo(0);
+}
+
+void sessao_convidado_cancelar(void) {
+  pthread_mutex_lock(&loginTrava);
+  if (estado == SES_CONVIDADO_PEDINDO) {
+    loginGeracao++;
+    convidadoPendente = 0;
+    estado = SES_DESLOGADO;
+  }
+  pthread_mutex_unlock(&loginTrava);
+}
+
 void sessao_passo(unsigned agoraMs) {
   LoginPedido *p = NULL;
   // O PRAZO vem ANTES do "fio no ar": um poll ou uma troca em voo nao segura a
@@ -1290,6 +1350,20 @@ void sessao_passo(unsigned agoraMs) {
   if (qrVencidoL()) qrExpirarLocalL();
   if (fioVivo && passoPronto) { fioVivo = 0; passoPronto = 0; }
   if (fioVivo) { pthread_mutex_unlock(&loginTrava); return; }
+  if (convidadoPendente) {
+    convidadoPendente = 0;
+    if (estado == SES_CONVIDADO_PEDINDO) {
+      p = novoPedidoL();
+      pthread_mutex_unlock(&loginTrava);
+      soltar(fioConvidado, p);
+      if (!fioVivo) {
+        pthread_mutex_lock(&loginTrava);
+        if (estado == SES_CONVIDADO_PEDINDO) estado = SES_ERRO;
+        pthread_mutex_unlock(&loginTrava);
+      }
+      return;
+    }
+  }
   if (pedirPendente) {
     pedirPendente = 0;
     if (estado == SES_PEDINDO && !emailPedido) {
@@ -1327,7 +1401,7 @@ void sessao_passo(unsigned agoraMs) {
     return;
   }
 
-  if (estado == SES_AGUARDANDO && agoraMs) {
+  if ((estado == SES_AGUARDANDO || estado == SES_ESCANEADO) && agoraMs) {
     if (agoraMs >= proximoPoll) {
       proximoPoll = agoraMs + pollMs;
       p = novoPedidoL();
@@ -1342,7 +1416,7 @@ void sessao_passo(unsigned agoraMs) {
 void sessao_cancelar(void) {
   pthread_mutex_lock(&loginTrava);
   if (estado == SES_PEDINDO || estado == SES_AGUARDANDO ||
-      estado == SES_TROCANDO || estado == SES_ERRO) {
+      estado == SES_ESCANEADO || estado == SES_TROCANDO || estado == SES_ERRO) {
     loginGeracao++;
     codigo[0] = 0;
     erro[0] = 0;
@@ -1364,6 +1438,7 @@ void sessao_cancelar(void) {
 void sessao_login_ui_email(void) { sessao_cancelar(); }
 void sessao_login_ui_qr(void) {
   sessao_login_email_cancelar();
+  sessao_convidado_cancelar();
   sessao_cancelar();
   if (!sessao_logada()) sessao_login_comecar();
 }

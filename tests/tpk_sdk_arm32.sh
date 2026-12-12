@@ -3,6 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source tools/ctr.sh
+# Proof expects the Debian buster armel container (gcc, /usr/lib/arm-linux-gnueabi/libz.a).
+TPK_SDK_REQUIRE_ARMEL=1
 source tools/tpk/sdk.sh
 ctr_check_system
 ctr_image_exists "$TPK_IMAGE"

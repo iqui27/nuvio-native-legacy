@@ -1,4 +1,6 @@
 #include "trakt.h"
+#include "diario.h"
+#include "provvinculo.h"
 #include "perfisessao.h"
 #include "vistoep.h"
 #include "ajustes.h"
@@ -16,6 +18,7 @@
 #include "traktult.h"
 #include "metaep.h"
 #include "simkl.h"
+#include "sha256.h"
 
 extern int simkl_e_a_seguir(const char *) NV_PERFIL_OPCIONAL;
 #include <stdio.h>
@@ -38,6 +41,9 @@ static _Atomic int sessaoMorta;
 // Trakt no mesmo perfil tambem invalida respostas sem apagar provas da conta.
 static pthread_mutex_t travaCred = PTHREAD_MUTEX_INITIALIZER;
 static unsigned long long credGeracao = 1;
+// Sob travaCred. So a restauracao de uma autorizacao local pode preencher.
+static char notaVinculo[PROV_VINCULO_TAM];
+static int notaPerfil;
 static char filmesAtiv[40];
 static unsigned long long filmesAtivMapa;
 typedef struct {
@@ -267,6 +273,26 @@ int trakt_operacao_estado(int tipo) {
   return TK_OP_NENHUMA;
 }
 
+int trakt_conta_assinatura(char out[65]) {
+  char copia[128];
+  Sha s;
+  unsigned char dig[32];
+  if (!out) return 0;
+  out[0] = 0;
+  pthread_mutex_lock(&travaCred);
+  snprintf(copia, sizeof copia, "%s", ligado ? token : "");
+  pthread_mutex_unlock(&travaCred);
+  if (!copia[0]) return 0;
+  sha_ini(&s);
+  sha_add(&s, (const unsigned char *)copia, strlen(copia));
+  sha_fim(&s, dig);
+  hex(dig, 32, out);
+  memset(copia, 0, sizeof copia);
+  memset(dig, 0, sizeof dig);
+  memset(&s, 0, sizeof s);
+  return 1;
+}
+
 int trakt_ativo(void) { return ligado; }
 int trakt_aguardando(void) { return provedorEspera(); }
 
@@ -349,9 +375,12 @@ void trakt_abrir_sessao(void) {
   trakt_social_reavaliar();
 }
 
-void trakt_esquecer(void) {
+void trakt_descartar_sessao(void) {
   int listaPendente = estadoLer(&listaEstado) == TK_OP_PENDENTE;
   int histPendente = estadoLer(&historicoEstado) == TK_OP_PENDENTE;
+  pthread_mutex_lock(&travaCred);
+  notaVinculo[0] = 0;
+  pthread_mutex_unlock(&travaCred);
   trakt_abrir_sessao();
   if (listaPendente) estadoEscrever(&listaEstado, TK_OP_FALHA);
   if (histPendente) estadoEscrever(&historicoEstado, TK_OP_FALHA);
@@ -361,6 +390,15 @@ void trakt_esquecer(void) {
   ligado = 0;
   pthread_mutex_unlock(&travaCred);
   printf("[trakt] credencial esquecida\n");
+}
+
+void trakt_esquecer(void) {
+  trakt_descartar_sessao();
+  // Saida da conta (sync.c): revogacao de TODOS os perfis. A desconexao de
+  // um perfil so (traktauth_desconectar) NAO passa por aqui — ela revoga
+  // escopada ao perfil e descarta so a sessao em uso.
+  if (diario_provedor_revogar(0, -1) < 0)
+    printf("[trakt] reenvio de notas isolado: revogacao sem marca confirmada\n");
 }
 
 int trakt_credencial_igual(const char *tk, const char *cli) {
@@ -373,8 +411,7 @@ int trakt_credencial_igual(const char *tk, const char *cli) {
   return igual;
 }
 
-// Marca do ultimo /sync/watched/movies aplicado (carregarFilmesVistos).
-int trakt_definir(const char *tk, const char *cli) {
+static int definirInterno(const char *tk, const char *cli, int perfil, const char *vinculo) {
   if (!tk || !*tk || strlen(tk) >= sizeof token ||
       (cli && strlen(cli) >= sizeof cliente)) return 0;
   pthread_mutex_lock(&travaCred);
@@ -385,6 +422,10 @@ int trakt_definir(const char *tk, const char *cli) {
   snprintf(token, sizeof token, "%s", tk);
   if (cli && *cli) snprintf(cliente, sizeof cliente, "%s", cli);
   ligado = token[0] && cliente[0];
+  notaPerfil = perfil;
+  notaVinculo[0] = 0;
+  if (ligado && vinculo && strlen(vinculo) == sizeof notaVinculo - 1)
+    memcpy(notaVinculo, vinculo, sizeof notaVinculo);
   int ativo = ligado;
   nUlt = nProxIds = 0;
   pthread_mutex_lock(&playTrava); nPlay = 0; pthread_mutex_unlock(&playTrava);
@@ -399,6 +440,17 @@ int trakt_definir(const char *tk, const char *cli) {
   printf("[trakt] credencial da conta: %s\n",
          ativo ? "ativa" : "sem client id do aplicativo (ver tools/env.sh)");
   return ativo;
+}
+
+int trakt_definir(const char *tk, const char *cli) {
+  if (!definirInterno(tk, cli, 0, NULL)) return 0;
+  if (diario_provedor_revogar(0, 0) < 0)
+    printf("[trakt] credencial ativa sem reenvio de notas: marca indisponivel\n");
+  return 1;
+}
+
+int trakt_definir_restauracao(const char *tk, const char *cli, int perfil, const char *vinculo) {
+  return definirInterno(tk, cli, perfil, vinculo);
 }
 
 
@@ -2438,7 +2490,9 @@ int trakt_perfil(PerfilDados *d) {
     while(p&&*p){
       const char *f,*bm,*bs,*be,*obj,*fo; char watched[32]="",imdb[24]="",titulo[128]="";
       int runtime=0,t=0,e=0,hi=-1;
-      while(*p&&(unsigned char)*p<=' ')p++; if(*p!='{')break; f=js_fim(p);
+      while(*p&&(unsigned char)*p<=' ')p++;
+      if(*p!='{')break;
+      f=js_fim(p);
       js_texto(p,f,"watched_at",watched,sizeof watched);
       bm=strstr(p,"\"movie\""); bs=strstr(p,"\"show\""); be=strstr(p,"\"episode\"");
       obj=(bs&&bs<f)?bs:((bm&&bm<f)?bm:NULL); if(!obj){p=js_prox(f);continue;}
@@ -2514,7 +2568,7 @@ static int listaNucleo(const char *qual, CatItem **pv, int *cap, int cresce,
     int pagina = 1;
     anterior = NULL;
     for (;;) {
-      int lidos = 0, proxima = -1;
+      int lidos = 0, proxima = -1, status = 0;
       if (paginavel)
         // added/desc: the most recently added title comes first (#610).
         snprintf(url, sizeof url, "https://api.trakt.tv/sync/%s/%s/added/desc?page=%d&limit=%d",
@@ -2522,8 +2576,11 @@ static int listaNucleo(const char *qual, CatItem **pv, int *cap, int cresce,
       else
         snprintf(url, sizeof url, "https://api.trakt.tv/sync/%s/%s", qual, tipo);
       if (!historicoPedidoAtual(pedido)) break;
-      corpo = provedorGet(url, 25, cab, NULL, &proxima, pagina);
-      if (!corpo) { free(anterior); return -1; }
+      corpo = provedorGet(url, 25, cab, &status, &proxima, pagina);
+      if (!corpo) {
+        free(anterior);
+        return status ? TRAKT_LISTA_FALHA_HTTP : TRAKT_LISTA_FALHA_REDE;
+      }
       if (anterior && !strcmp(anterior, corpo)) { free(corpo); break; }
       paginas++;
       p = strchr(corpo, '[');
@@ -2754,9 +2811,46 @@ void trakt_marcar(const char *imdb, double posSeg, double durSeg, double assisti
 // manter esse campo em dia depois de uma escrita nossa.
 typedef struct {
   char id[24], tipo[8]; int adicionar; HistoricoPedido pedido;
+  uint64_t autoria;
 } ComandoTracker;
 static int fioListaVivo, fioHistVivo;
 static uint64_t listaSessao, histSessao;
+// Prova de autoria das adicoes da watchlist. O contador `added` do Trakt e a
+// unica parte da resposta que distingue criar de ja existir; HTTP 2xx ou a
+// presenca posterior do titulo nao provam que esta operacao criou a entrada.
+// Guardamos por autoria para salvar outro titulo nao apagar a prova do aviso
+// anterior que ainda pode estar visivel.
+typedef struct {
+  int usado;
+  uint64_t autoria;
+  char id[24], tipo[8];
+} ListaCriouRegistro;
+static ListaCriouRegistro listaCriouReg[32];
+static int listaCriouRodizio;
+static void listaCriouRegistrarTrancado(uint64_t autoria, const char *id, const char *tipo) {
+  int livre = -1;
+  if (!autoria || !id || !tipo) return;
+  for (int i = 0; i < 32; i++) {
+    if (listaCriouReg[i].usado && listaCriouReg[i].autoria == autoria) {
+      livre = i;
+      break;
+    }
+    if (livre < 0 && !listaCriouReg[i].usado) livre = i;
+  }
+  if (livre < 0) livre = listaCriouRodizio++ % 32;
+  memset(&listaCriouReg[livre], 0, sizeof listaCriouReg[livre]);
+  listaCriouReg[livre].usado = 1;
+  listaCriouReg[livre].autoria = autoria;
+  snprintf(listaCriouReg[livre].id, sizeof listaCriouReg[livre].id, "%s", id);
+  snprintf(listaCriouReg[livre].tipo, sizeof listaCriouReg[livre].tipo, "%s", tipo);
+}
+static void listaCriouInvalidarTituloTrancado(const char *id, const char *tipo) {
+  if (!id || !tipo) return;
+  for (int i = 0; i < 32; i++)
+    if (listaCriouReg[i].usado && !strcmp(listaCriouReg[i].id, id) &&
+        !strcmp(listaCriouReg[i].tipo, tipo))
+      memset(&listaCriouReg[i], 0, sizeof listaCriouReg[i]);
+}
 static void escritasAbrirSessao(void) {
   pthread_mutex_lock(&travaScr);
   memset(&scrEstado, 0, sizeof scrEstado);
@@ -2765,11 +2859,32 @@ static void escritasAbrirSessao(void) {
   escritasEsquecerOperacoes();
 }
 static void escritasEsquecerOperacoes(void) {
-  pthread_mutex_lock(&travaLista); fioListaVivo = 0; pthread_mutex_unlock(&travaLista);
+  pthread_mutex_lock(&travaLista);
+  fioListaVivo = 0;
+  memset(listaCriouReg, 0, sizeof listaCriouReg);
+  pthread_mutex_unlock(&travaLista);
   pthread_mutex_lock(&travaHistorico); fioHistVivo = 0; pthread_mutex_unlock(&travaHistorico);
   estadoEscrever(&listaEstado, TK_OP_NENHUMA);
   estadoEscrever(&historicoEstado, TK_OP_NENHUMA);
 }
+static int watchlistRespostaCriou(const char *resp, const char *tipo) {
+  const char *raiz, *fim, *added, *afim;
+  char chave[8];
+  double n;
+  if (!resp) return 0;
+  raiz = strchr(resp, '{');
+  if (!raiz) return 0;
+  fim = js_fim(raiz);
+  if (!fim || fim <= raiz + 1 || fim[-1] != '}') return 0;
+  added = js_valor_raiz_em(raiz, fim, "added");
+  if (!added || *added != '{') return 0;
+  afim = js_fim(added);
+  if (!afim || afim <= added + 1 || afim[-1] != '}') return 0;
+  snprintf(chave, sizeof chave, "%s", tipo && !strcmp(tipo, "series") ? "shows" : "movies");
+  n = js_num(added, afim, chave, 0.0);
+  return n >= 1.0;
+}
+
 static void *enviarComando(void *u, int historico) {
   ComandoTracker *a = u;
   const char *cab[4]; char aut[200], chave[140], url[120], corpo[200];
@@ -2787,6 +2902,12 @@ static void *enviarComando(void *u, int historico) {
   if (pedidoCredTravar(a->pedido)) {
     pthread_mutex_t *travaOp = historico ? &travaHistorico : &travaLista;
     pthread_mutex_lock(travaOp);
+    if (!historico && confirmado) {
+      if (a->adicionar) {
+        if (watchlistRespostaCriou(resp, a->tipo))
+          listaCriouRegistrarTrancado(a->autoria, a->id, a->tipo);
+      } else listaCriouInvalidarTituloTrancado(a->id, a->tipo);
+    }
     estadoEscrever(historico ? &historicoEstado : &listaEstado,
                    confirmado ? TK_OP_CONFIRMADA : TK_OP_FALHA);
     if (historico) fioHistVivo = 0; else fioListaVivo = 0;
@@ -2800,7 +2921,8 @@ static void *enviarComando(void *u, int historico) {
 }
 static void *enviarLista(void *u) { return enviarComando(u, 0); }
 static void *enviarHistorico(void *u) { return enviarComando(u, 1); }
-static int iniciarComando(const char *imdb, const char *tipo, int adicionar, int historico) {
+static int iniciarComandoAutoria(const char *imdb, const char *tipo, int adicionar,
+                                 int historico, uint64_t autoria) {
   pthread_t fio;
   ComandoTracker *a;
   pthread_mutex_t *travaOp = historico ? &travaHistorico : &travaLista;
@@ -2818,6 +2940,7 @@ static int iniciarComando(const char *imdb, const char *tipo, int adicionar, int
   size_t k = strcspn(imdb, ":"); if (k >= sizeof a->id) k = sizeof a->id - 1;
   memcpy(a->id, imdb, k); a->id[k] = 0;
   snprintf(a->tipo, sizeof a->tipo, "%s", tipo_item(tipo, imdb)); a->adicionar = adicionar;
+  a->autoria = autoria;
   *vivo = 1; *sessao = a->pedido.sessao; estadoEscrever(estado, TK_OP_PENDENTE);
   int ok = pthread_create(&fio, NULL, historico ? enviarHistorico : enviarLista, a) == 0;
   if (ok) pthread_detach(fio);
@@ -2826,10 +2949,39 @@ static int iniciarComando(const char *imdb, const char *tipo, int adicionar, int
   return ok;
 }
 int trakt_assistido_tipo(const char *imdb, const char *tipo, int marcar) {
-  return iniciarComando(imdb, tipo, marcar, 1);
+  return iniciarComandoAutoria(imdb, tipo, marcar, 1, 0);
+}
+int trakt_watchlist_tipo_autoria(const char *imdb, const char *tipo, int adicionar,
+                                 uint64_t autoria) {
+  return iniciarComandoAutoria(imdb, tipo, adicionar, 0, autoria);
 }
 int trakt_watchlist_tipo(const char *imdb, const char *tipo, int adicionar) {
-  return iniciarComando(imdb, tipo, adicionar, 0);
+  return trakt_watchlist_tipo_autoria(imdb, tipo, adicionar, 0);
+}
+
+// 1 somente quando uma escrita confirmada da watchlist foi a adicao com ESTA
+// autoria, deste mesmo titulo/tipo, e o contador `added` da resposta provou
+// criacao. `existing`, corpo ausente/incompleto, falha, autoria zero ou
+// resposta ambigua voltam 0.
+int trakt_watchlist_criou(const char *imdb, const char *tipo, uint64_t autoria) {
+  char id[24];
+  const char *tp;
+  size_t k;
+  int r = 0;
+  if (!imdb || imdb[0] != 't' || !autoria) return 0;
+  k = strcspn(imdb, ":");
+  if (k >= sizeof id) k = sizeof id - 1;
+  memcpy(id, imdb, k); id[k] = 0;
+  tp = tipo_item(tipo, imdb);
+  pthread_mutex_lock(&travaLista);
+  for (int i = 0; i < 32; i++)
+    if (listaCriouReg[i].usado && listaCriouReg[i].autoria == autoria &&
+        !strcmp(listaCriouReg[i].id, id) && !strcmp(listaCriouReg[i].tipo, tp)) {
+      r = 1;
+      break;
+    }
+  pthread_mutex_unlock(&travaLista);
+  return r;
 }
 
 void trakt_assistido(const char *imdb, int marcar) {
@@ -2846,7 +2998,51 @@ void trakt_watchlist(const char *imdb, int adicionar) {
 // decisao do dono. Um pedido por resposta, num fio proprio e destacado; o
 // alvo viaja num bloco alocado, entao duas respostas seguidas nao disputam um
 // buffer global (a reacao e rara: no maximo uma por titulo).
-typedef struct { char id[40]; char tipo[8]; int nota; HistoricoPedido pedido; } AlvoNota;
+typedef struct { char id[40]; char tipo[8]; int nota; HistoricoPedido pedido;
+  int perfil, conferirRemota; unsigned long long rev; char hexDono[65], vinculo[65]; } AlvoNota;
+
+int trakt_nota_vinculo(int perfil, char *out) {
+  pthread_mutex_lock(&travaCred);
+  int ok = ligado && !sessaoMorta && perfil == notaPerfil && notaVinculo[0];
+  if (ok) memcpy(out, notaVinculo, sizeof notaVinculo);
+  pthread_mutex_unlock(&travaCred);
+  return ok;
+}
+
+static HistoricoPedido pedidoNota(int perfil, const char *vinculo) {
+  HistoricoPedido p = {0};
+  p.sessao = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&travaCred);
+  if (ligado && !sessaoMorta && !estadoLer(&credRecusada) && perfil == notaPerfil && notaVinculo[0] &&
+      !strcmp(vinculo, notaVinculo)) {
+    p.credencial = credGeracao;
+    snprintf(p.aut, sizeof p.aut, "Authorization: Bearer %s", token);
+    snprintf(p.chave, sizeof p.chave, "trakt-api-key: %s", cliente);
+  }
+  pthread_mutex_unlock(&travaCred);
+  return p;
+}
+
+static int notaPedidoAtual(HistoricoPedido p) {
+  if (!pedidoCredTravar(p)) return 0;
+  int ok = ligado && !sessaoMorta && !estadoLer(&credRecusada);
+  pedidoDestravar();
+  return ok;
+}
+
+int trakt_nota_conta(int perfil, const char *vinculo, char *out, size_t tam) {
+  HistoricoPedido p = pedidoNota(perfil, vinculo);
+  const char *cab[4], *u, *fim;
+  char aut[200], chave[140];
+  if (!notaPedidoAtual(p) || !cabecalhosCongelados(p, cab, aut, sizeof aut, chave, sizeof chave)) return 0;
+  char *r = provedorBaixar("https://api.trakt.tv/users/settings?extended=full", 15, cab);
+  u = r ? js_valor_raiz_em(r, NULL, "user") : NULL;
+  fim = u && *u == '{' ? js_fim(u) : NULL;
+  int ok = fim && fim > u && fim[-1] == '}' && notaPedidoAtual(p) &&
+           js_texto_raiz_em(u, fim, "username", out, tam) && strlen(out) + 1 < tam;
+  free(r);
+  return ok;
+}
 
 int trakt_nota_corpo(char *dst, size_t tam, const char *imdb, const char *tipo, int nota) {
   char id[24], extra; int t, e, n;
@@ -2863,34 +3059,133 @@ int trakt_nota_corpo(char *dst, size_t tam, const char *imdb, const char *tipo, 
   return n > 0 && (size_t)n < tam;
 }
 
+// -1: resposta incompleta, 0: ausente/diferente, 1: ja tem o mesmo valor.
+static int notaRemotaPagina(const AlvoNota *a, const char *r, int *lidos) {
+  if (!r) return -1;
+  r += strspn(r, " \r\n\t");
+  if (*r != '[') return -1;
+  const char *fim = js_fim(r);
+  if (!fim || fim <= r || fim[-1] != ']' || fim[strspn(fim, " \r\n\t")]) return -1;
+  const char *suf = strchr(a->id, ':');
+  const char *tipo = !strcmp(a->tipo, "series") ? "show" : "movie";
+  int t = 0, e = 0;
+  if (suf && sscanf(suf, ":%d:%d", &t, &e) != 2) return -1;
+  for (const char *p = js_raiz_array(r); p && p < fim - 1; ) {
+    const char *f = *p == '{' ? js_fim(p) : NULL;
+    if (!f || f <= p || f > fim - 1 || f[-1] != '}') return -1;
+    const char *obra = js_valor_raiz_em(p, f, tipo);
+    const char *of = obra && *obra == '{' ? js_fim(obra) : NULL;
+    const char *ids = of ? js_valor_raiz_em(obra, of, "ids") : NULL;
+    const char *idf = ids && *ids == '{' ? js_fim(ids) : NULL;
+    char imdb[24];
+    size_t len = suf ? (size_t)(suf - a->id) : strlen(a->id);
+    if (idf && js_texto_raiz_em(ids, idf, "imdb", imdb, sizeof imdb) &&
+        strlen(imdb) == len && !strncmp(imdb, a->id, len)) {
+      const char *ep = suf ? js_valor_raiz_em(p, f, "episode") : NULL;
+      const char *ef = ep && *ep == '{' ? js_fim(ep) : NULL;
+      if ((!suf || (ef && js_num(ep, ef, "season", -1) == t &&
+                         js_num(ep, ef, "number", -1) == e)) &&
+          js_num(p, f, "rating", -1) == a->nota) return 1;
+    }
+    (*lidos)++;
+    const char *sep = f + strspn(f, " \r\n\t");
+    if (sep == fim - 1) return 0;
+    if (*sep != ',') return -1;
+    p = sep + 1 + strspn(sep + 1, " \r\n\t");
+    if (p == fim - 1) return -1;
+  }
+  return r + 1 + strspn(r + 1, " \r\n\t") == fim - 1 ? 0 : -1;
+}
+
+static int notaRemota(const AlvoNota *a, const char **cab) {
+  const char *tipo = strchr(a->id, ':') ? "episodes" :
+                     !strcmp(a->tipo, "series") ? "shows" : "movies";
+  int pagina = 1;
+  const int limite = 100;
+  while (pagina > 0 && pagina <= 64 && notaPedidoAtual(a->pedido)) {
+    char url[160];
+    int proxima, lidos = 0;
+    snprintf(url, sizeof url, "https://api.trakt.tv/sync/ratings/%s?page=%d&limit=%d",
+             tipo, pagina, limite);
+    char *r = provedorGet(url, 20, cab, NULL, &proxima, pagina);
+    int igual = notaRemotaPagina(a, r, &lidos);
+    free(r);
+    if (igual != 0 || proxima == 0) return igual;
+    // Sem cabecalho, uma pagina cheia nao prova que a busca terminou.
+    if (proxima < 0) return lidos < limite ? 0 : -1;
+    pagina = proxima;
+  }
+  return -1;
+}
+
 static void *enviarNota(void *u) {
   AlvoNota *a = (AlvoNota *)u;
   const char *cab[4];
   char aut[200], chave[140], corpo[300];
   char *resp;
   int status = 0;
-  if (!cabecalhosCongelados(a->pedido, cab, aut, sizeof aut, chave, sizeof chave)) { free(a); return NULL; }
-  if (!trakt_nota_corpo(corpo, sizeof corpo, a->id, a->tipo, a->nota)) { free(a); return NULL; }
+  if ((a->rev && !notaPedidoAtual(a->pedido)) ||
+      !cabecalhosCongelados(a->pedido, cab, aut, sizeof aut, chave, sizeof chave) ||
+      !trakt_nota_corpo(corpo, sizeof corpo, a->id, a->tipo, a->nota)) goto tentar;
+  if (a->conferirRemota) {
+    int remoto = notaRemota(a, cab);
+    if (remoto < 0 ||
+        !diario_provedor_envio_atual(0, a->perfil, a->rev, a->hexDono, a->vinculo) ||
+        !notaPedidoAtual(a->pedido)) goto tentar;
+    if (remoto) goto concluir;
+  }
   resp = rede_postar_st(a->nota ? "https://api.trakt.tv/sync/ratings" : "https://api.trakt.tv/sync/ratings/remove", 20, cab, corpo, &status);
   printf("[trakt] nota %d %s (%s) -> HTTP %d\n", a->nota, a->id, a->tipo, status);
   fflush(stdout);
+  // a conclusao e vinculada a edicao exata pela revisao e ao dono de origem
+  // que o fio carrega desde o despacho — ver diario.h
+  int ok = status >= 200 && status < 300;
+  if (resp && strstr(resp, "\"not_found\"") && strstr(strstr(resp, "\"not_found\""), "\"ids\"")) ok = 0;
   free(resp);
+  if (!ok) goto tentar;
+concluir:
+  if (a->rev) diario_provedor_concluir(0, a->perfil, a->rev, a->hexDono);
+  free(a);
+  return NULL;
+tentar:
+  if (a->rev) diario_provedor_liberar(0, a->perfil, a->rev, a->hexDono);
   free(a);
   return NULL;
 }
 
-int trakt_avaliar(const char *imdb, const char *tipo, int nota) {
+static int avaliarInterno(const char *imdb, const char *tipo, int nota, int perfil,
+                          unsigned long long rev, const char *hexDono, const char *vinculo,
+                          int conferirRemota) {
   AlvoNota *a;
   pthread_t f;
   char corpo[300];
-  if (!ligado || !trakt_nota_corpo(corpo, sizeof corpo, imdb, tipo, nota)) return 0;
+  if (!trakt_nota_corpo(corpo, sizeof corpo, imdb, tipo, nota)) return 0;
   a = (AlvoNota *)calloc(1, sizeof *a);
   if (!a) return 0;
   snprintf(a->id, sizeof a->id, "%s", imdb);
   snprintf(a->tipo, sizeof a->tipo, "%s", tipo_item(tipo, imdb));
-  a->nota = nota; a->pedido = historicoPedido();
+  a->nota = nota;
+  a->pedido = vinculo ? pedidoNota(perfil, vinculo) : historicoPedido();
+  a->perfil = perfil; a->rev = rev;
+  a->conferirRemota = conferirRemota;
+  if (vinculo) snprintf(a->vinculo, sizeof a->vinculo, "%s", vinculo);
+  if (hexDono) snprintf(a->hexDono, sizeof a->hexDono, "%s", hexDono);
   if (!a->pedido.aut[0]) { free(a); return 0; }
-  if (pthread_create(&f, NULL, enviarNota, a) != 0) { free(a); return 0; }
+  // a durabilidade da intencao e do journal do Diario (mesma edicao, mesmo
+  // registro) — quem chama com rev e o proprio Diario; a reacao dos creditos
+  // segue fire-and-forget sem rev, como sempre foi.
+  if (pthread_create(&f, NULL, enviarNota, a) != 0) {
+    free(a); return 0;
+  }
   pthread_detach(f);
   return 1;
+}
+int trakt_avaliar(const char *imdb, const char *tipo, int nota) {
+  return avaliarInterno(imdb, tipo, nota, 0, 0, NULL, NULL, 0);
+}
+int trakt_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil,
+                      unsigned long long rev, const char *hexDono, const char *vinculo,
+                      int conferirRemota) {
+  if (!vinculo || !*vinculo) return 0;
+  return avaliarInterno(imdb, tipo, nota, perfil, rev, hexDono, vinculo, conferirRemota);
 }

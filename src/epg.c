@@ -1612,12 +1612,16 @@ static int tokens(const char *s, char tok[][24], int max) {
   }
   return n;
 }
-int epg_sugerir(const char *nome, int *out, int max) {
+int epg_sugerir(const char *nome, int *out, int max) { return epg_sugerir_pct(nome, out, NULL, max); }
+// O mesmo, com a semelhanca de cada sugestao em 0..100: a pontuacao sobre a
+// maxima possivel (todas as palavras do nome casadas e o mesmo comeco).
+int epg_sugerir_pct(const char *nome, int *out, int *pct, int max) {
   char a[12][24], b[12][24];
-  int na, i, n = 0, *pts;
+  int na, i, n = 0, *pts, total = 3;
   if (!P.nCanais || !nome || max <= 0) return 0;
   na = tokens(epg_sem_prefixo(nome, NULL), a, 12);
   if (!na) return 0;
+  for (i = 0; i < na; i++) total += 10 + (int)strlen(a[i]);
   pts = malloc(sizeof(int) * (size_t)max);
   if (!pts) return 0;
   pthread_mutex_lock(&trava);
@@ -1632,12 +1636,17 @@ int epg_sugerir(const char *nome, int *out, int max) {
     if (nb && na && !strncmp(a[0], b[0], 3)) s += 3;
     if (s <= 0) continue;
     // insercao ordenada, os `max` melhores
-    { int k = n < max ? n++ : max - 1;
-      if (k == max - 1 && n == max && pts[k] >= s) continue;
+    { int k;
+      if (n < max) k = n++;
+      else {
+        if (pts[max - 1] >= s) continue;
+        k = max - 1;
+      }
       while (k > 0 && pts[k - 1] < s) { pts[k] = pts[k - 1]; out[k] = out[k - 1]; k--; }
       pts[k] = s; out[k] = i; }
   }
   pthread_mutex_unlock(&trava);
+  if (pct) for (i = 0; i < n; i++) { int v = pts[i] * 100 / total; pct[i] = v > 100 ? 100 : v; }
   free(pts);
   return n;
 }

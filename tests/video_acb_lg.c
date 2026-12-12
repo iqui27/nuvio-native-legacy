@@ -81,9 +81,9 @@ void dts_playback_next_external_speed(int r) { (void)r; }
 void dts_playback_next_external_track(int s) { (void)s; }
 DtsPlayback *dts_playback_start(const char *url,const char *headers,int audio_stream,double position,
                                int paused,const char *window,int major,const DtsTrack *selected,
-                               int ordinal,int count) {
+                               int ordinal,int count, int ordinal_confirmed,int subtype_exact) {
   (void)url;(void)headers;(void)audio_stream;(void)position;(void)paused;(void)window;
-  (void)major;(void)selected;(void)ordinal;(void)count;assert(0);return NULL;
+  (void)major;(void)selected;(void)ordinal;(void)count;(void)ordinal_confirmed;(void)subtype_exact;assert(0);return NULL;
 }
 /* No HTTP or decoder is started by native dispatcher fixtures. */
 static DtsBufferInfo movie_snapshot;

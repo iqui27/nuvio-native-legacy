@@ -138,31 +138,73 @@ static void dobrarAscii(const char *s, size_t len, char *dst, size_t cap) {
   dst[o] = 0;
 }
 
-static int itemEhComedia(const CatItem *ci) {
+static int textoContemComedia(const char *texto) {
+  static const char *const ALIASES_ASCII[] = {
+    "comedia", "comedy", "comedie", "komodie", "commedia",
+    "komedia", "komedie", "komedija", "komedi", "vigjatek",
+    "sitcom", "standup", "romcom"
+  };
+  static const char *const ALIASES_UTF8[] = {
+    "\xd0\x9a\xd0\xbe\xd0\xbc\xd0\xb5\xd0\xb4", /* Комед (RU/UK/BG) */
+    "\xd0\xba\xd0\xbe\xd0\xbc\xd0\xb5\xd0\xb4", /* комед */
+    "\xce\x9a\xcf\x89\xce\xbc\xcf\x89\xce\xb4", /* Κωμωδ (EL) */
+    "\xce\xba\xcf\x89\xce\xbc\xcf\x89\xce\xb4", /* κωμωδ */
+    "\xe3\x82\xb3\xe3\x83\xa1\xe3\x83\x87\xe3\x82\xa3", /* コメディ (JA) */
+    "\xe5\x96\x9c\xe5\x89\xa7", /* 喜剧 (ZH-CN) */
+    "\xe5\x96\x9c\xe5\x8a\x87", /* 喜劇 (ZH-TW) */
+    "\xd9\x83\xd9\x88\xd9\x85\xd9\x8a\xd8\xaf"  /* كوميد (AR) */
+  };
   const char *p;
-  if (!ci || !ci->genero[0]) return 0;
-  p = ci->genero;
+  if (!texto || !texto[0]) return 0;
+  for (size_t i = 0; i < sizeof ALIASES_UTF8 / sizeof ALIASES_UTF8[0]; i++) {
+    if (strstr(texto, ALIASES_UTF8[i])) return 1;
+  }
+  p = texto;
   while (*p) {
-    const char *sep1 = strstr(p, "\xc2\xb7");
-    const char *sep2 = strchr(p, ',');
-    const char *sep3 = strchr(p, '/');
+    const char *seps[] = {
+      strstr(p, "\xc2\xb7"),
+      strstr(p, "\xe2\x80\xa2"),
+      strchr(p, ','),
+      strchr(p, '/'),
+      strchr(p, '|'),
+      strchr(p, ';'),
+      strchr(p, '&')
+    };
+    const size_t sepLens[] = { 2, 3, 1, 1, 1, 1, 1 };
     const char *fim = p + strlen(p);
     size_t step = 0;
     const char *s = p, *e;
     char norm[96];
 
-    if (sep1 && sep1 < fim) { fim = sep1; step = 2; }
-    if (sep2 && sep2 < fim) { fim = sep2; step = 1; }
-    if (sep3 && sep3 < fim) { fim = sep3; step = 1; }
+    for (size_t k = 0; k < sizeof seps / sizeof seps[0]; k++) {
+      if (seps[k] && seps[k] < fim) {
+        fim = seps[k];
+        step = sepLens[k];
+      }
+    }
     e = fim;
     while (s < e && (*s == ' ' || *s == '\t')) s++;
     while (e > s && (e[-1] == ' ' || e[-1] == '\t')) e--;
     if (e > s) {
+      size_t r = 0, w = 0;
       dobrarAscii(s, (size_t)(e - s), norm, sizeof norm);
-      if (strstr(norm, "comedia") || strstr(norm, "comedy")) return 1;
+      for (r = 0; norm[r]; r++) {
+        if (norm[r] != '-' && norm[r] != ' ') norm[w++] = norm[r];
+      }
+      norm[w] = 0;
+      for (size_t a = 0; a < sizeof ALIASES_ASCII / sizeof ALIASES_ASCII[0]; a++) {
+        if (strstr(norm, ALIASES_ASCII[a])) return 1;
+      }
     }
     p = step ? (fim + step) : fim;
   }
+  return 0;
+}
+
+static int itemEhComedia(const CatItem *ci) {
+  if (!ci) return 0;
+  if (ci->genero[0]) return textoContemComedia(ci->genero);
+  if (ci->meta[0]) return textoContemComedia(ci->meta);
   return 0;
 }
 

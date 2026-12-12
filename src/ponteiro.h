@@ -80,6 +80,8 @@ void ponteiro_iniciar(void);
 void ponteiro_abrir_sessao(void);
 // Cancela o gesto de dedo no fio de eventos, antes de uma soltura do sistema.
 void ponteiro_cancelar_toque(void);
+// Esconde o cursor sintetico (e seta do sistema no webOS) na troca de tela.
+void ponteiro_ocultar(void);
 // Cancela somente uma ativacao pendente do alvo com este foco. Gestos de
 // outra camada, arrastos e toques longos ja consumidos ficam como estavam.
 int ponteiro_cancelar_alvo(PonteiroFn focar);

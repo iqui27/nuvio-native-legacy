@@ -20,7 +20,7 @@
 #include <stdint.h>
 
 #define SENSE_BLOCOS_MAX    4
-#define SENSE_FATOS_MAX     6
+#define SENSE_FATOS_MAX     16
 #define SENSE_TITULOS_MAX   6
 #define SENSE_SUGESTOES_MAX 4
 #define SENSE_FRASE_MAX   240
@@ -41,7 +41,12 @@ typedef enum {
   SENSE_B_ESCOLHA5,
   SENSE_B_SOFA,
   SENSE_B_TV,
-  SENSE_B_MIX
+  SENSE_B_MIX,
+  // Fluxo 04 Lote 5: blocos dedicados de pergunta guiada e diagnostico em cadeia.
+  // O renderer do overlay (senseui.c) e a bateria de contratos exercitam ambos;
+  // aguardam apenas emissao direta do backend quando houver schema dedicado.
+  SENSE_B_PERGUNTA,
+  SENSE_B_DIAG
 } SenseBlocoTipo;
 
 typedef enum {

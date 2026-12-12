@@ -15,6 +15,7 @@
 #include "../src/ajustes.h"
 #include "../src/js.h"
 #include "../src/metaprov.h"
+#include "../src/provvinculo.h"
 #include "../src/rede.h"
 #include "../src/simklbib.h"
 #include <stdint.h>
@@ -106,6 +107,38 @@ int simklauth_credencial_travar(unsigned long long cred, int perfil, const char 
          !strcmp(aut + strlen("Authorization: Bearer "), tokenAtual);
 }
 void simklauth_credencial_destravar(void) {}
+// O vinculo de nota usa a mesma impressao da credencial do modulo real. O
+// Diario em si nao entra neste harness: se uma cobertura futura exercitar o
+// envio de nota, ela precisa de um journal de teste proprio — nunca de um
+// stub que finja sucesso silenciosamente.
+#ifndef SIMKL_CW_EMBUTIDO
+static const char notaEpocaTeste[] = "00000000-0000-4000-8000-000000000110";
+unsigned long long simklauth_nota_copiar(int p, const char *cliente, char *vinculo,
+                                       char *tk, size_t tam) {
+  if (p != simklauth_perfil() || !tokenAtual[0] || !vinculo ||
+      (tk && strlen(tokenAtual) >= tam) ||
+      !prov_vinculo("simkl", notaEpocaTeste, tokenAtual, cliente, vinculo)) return 0;
+  if (tk) snprintf(tk, tam, "%s", tokenAtual);
+  return credGeracao;
+}
+int diario_provedor_envio_atual(int destino, int perfil, unsigned long long rev,
+                                const char *hexDono, const char *vinculo) {
+  (void)destino; (void)perfil; (void)rev; (void)hexDono; (void)vinculo;
+  assert(!"simkl_cw nao exercita entrega de nota do Diario");
+  abort();
+  return 0;
+}
+void diario_provedor_concluir(int destino, int perfil, unsigned long long rev, const char *hexDono) {
+  (void)destino; (void)perfil; (void)rev; (void)hexDono;
+  assert(!"simkl_cw nao exercita entrega de nota do Diario");
+  abort();
+}
+void diario_provedor_liberar(int destino, int perfil, unsigned long long rev, const char *hexDono) {
+  (void)destino; (void)perfil; (void)rev; (void)hexDono;
+  assert(!"simkl_cw nao exercita entrega de nota do Diario");
+  abort();
+}
+#endif
 const char *nuvem_simkl_cliente(void) { return "cid-teste"; }
 const char *nuvem_simkl_app(void) { return "nuvio"; }
 void nuvem_url_escapar(const char *v, char *dst, unsigned tam) { snprintf(dst, tam, "%s", v); }
@@ -310,6 +343,7 @@ static void rota(const char *url, char *dst, size_t tam) {
 }
 
 static int perfilRede, trocarNaResposta, perfilHistorySt = 200, libraryFailure;
+static int ratingPostStatus;
 static int pedidosSettings, pedidosMesPerfil;   // Profile & Stats requests
 // History pull: activities fail, Simkl forgotten mid-pull, activities count
 // when the library was asked.
@@ -493,6 +527,8 @@ char *rede_postar_st(const char *url, int s, const char *const *cab,
   snprintf(ultimoCorpo, sizeof ultimoCorpo, "%s", corpo ? corpo : "");
   batidas[5]++;
   *st = !strcmp(r, "/sync/add-to-list") ? 201 : 200;
+  if ((!strcmp(r, "/sync/ratings") || !strcmp(r, "/sync/ratings/remove")) && ratingPostStatus)
+    *st = ratingPostStatus;
   return strdup("{\"added\":{},\"not_found\":{\"movies\":[],\"shows\":[]}}");
 }
 
@@ -707,6 +743,7 @@ static void maisMenos(void) {
   assert(!strcmp(v[2].imdb, "tt22248376") && !strcmp(v[2].tipo, "series"));
   assert(simkl_na_plantowatch("tt2788316") && simkl_na_plantowatch("tt1160419"));
   assert(simkl_na_plantowatch("tt22248376"));
+  assert(simkl_plantowatch_pronto());
   assert(simkl_lista_tipo("tt2788316", "series", 0) == 1);
   assert(esperarEscrita() == SMK_OP_CONFIRMADA);
   assert(!strcmp(ultimoCorpo, "{\"shows\":[{\"ids\":{\"imdb\":\"tt2788316\"}}]}"));
@@ -714,6 +751,7 @@ static void maisMenos(void) {
   // No library (download failed, nothing saved): no list, not an empty one.
   bibEsperar();
   simkl_esquecer();
+  assert(!simkl_plantowatch_pronto());
   free(bibTexto); bibTexto = NULL;
   libraryFailure = 1;
   assert(simkl_plantowatch(v, 12) == -1);

@@ -40,14 +40,24 @@ void dts_playback_next_p7_mapping(int enabled);
 /* Main thread: snapshot the audio route for the next session (TrueHD
  * conversion, fixed DV audio 0/1 AAC/2 AC-3, DTS row Off). */
 void dts_playback_next_audio_route(int truehd, int fixed, int dts_off);
+/* Main thread: receiver probe for the next session only. NULL keeps the
+ * normal conversion path; a positive probe may use the IEC-61937 core carrier. */
+void dts_playback_next_receiver_core(int (*probe)(void));
 /* Main thread: the next session may use native seek/track reconfiguration
  * (pipeline flush plus engine seek/audio reuse) instead of a fresh Load for
  * each command. The bounded no-progress reload stays authoritative. */
 void dts_playback_next_seamless(int enabled);
+/* ordinal_confirmed is nonzero only when ordinal/count describe the file
+ * order itself (for example a controller-resolved MKV ordinal), not merely a
+ * position copied from the TV list. */
+/* subtype_exact: selected.codec's DTS-HD subtype came from exact MKV
+ * CodecID/frame evidence. Without it, a plain "dts-hd" label is the TV's
+ * umbrella label and covers both non-MA DTS-HD and Master Audio. */
 DtsPlayback *dts_playback_start(const char *url, const char *headers,
                                int audio_stream, double position,
                                int paused, const char *window, int webos_major,
-                               const DtsTrack *selected, int ordinal, int count);
+                               const DtsTrack *selected, int ordinal, int count, int ordinal_confirmed,
+                               int subtype_exact);
 void dts_playback_status(DtsPlayback *p, DtsPlaybackStatus *out);
 int dts_playback_event(DtsPlayback *p, char *json, size_t n);
 void dts_playback_pause(DtsPlayback *p, int paused);

@@ -4,11 +4,45 @@
 // with Simkl (SMK_BIB_FRESCA, the real value here). Built like tests/i610.c: simkl.c is included so its static helpers
 // are reachable, and simkl_cw.c brings the stubs and the fake account.
 #include "../src/simkl.c"
+#define SIMKL_CW_EMBUTIDO 1
 #define main simkl_cw_main
 #define atividades fixture_activities
 #include "simkl_cw.c"
 #undef atividades
 #undef main
+
+#define VINCULO_NOTA_TESTE "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+unsigned long long simklauth_nota_copiar(int p, const char *cliente, char *vinculo,
+                                       char *tk, size_t tam) {
+  (void)cliente;
+  if (p != 2 || !tokenAtual[0]) return 0;
+  if (vinculo) memcpy(vinculo, VINCULO_NOTA_TESTE, sizeof(VINCULO_NOTA_TESTE));
+  if (tk && strlen(tokenAtual) >= tam) return 0;
+  if (tk) snprintf(tk, tam, "%s", tokenAtual);
+  return credGeracao;
+}
+
+static _Atomic int notaSimklConcluida, notaSimklLiberada;
+void diario_provedor_concluir(int destino, int perfil, unsigned long long rev, const char *hexDono) {
+  (void)destino; (void)perfil; (void)rev; (void)hexDono;
+  __atomic_add_fetch(&notaSimklConcluida, 1, __ATOMIC_RELEASE);
+}
+void diario_provedor_liberar(int destino, int perfil, unsigned long long rev, const char *hexDono) {
+  (void)destino; (void)perfil; (void)rev; (void)hexDono;
+  __atomic_add_fetch(&notaSimklLiberada, 1, __ATOMIC_RELEASE);
+}
+int diario_provedor_envio_atual(int destino, int perfil, unsigned long long rev,
+                                const char *hexDono, const char *vinculo) {
+  (void)destino; (void)perfil; (void)rev; (void)hexDono; (void)vinculo;
+  return 1;
+}
+static int esperarNotaSimkl(_Atomic int *contador) {
+  for (int i = 0; i < 2000; i++) {
+    if (__atomic_load_n(contador, __ATOMIC_ACQUIRE)) return 1;
+    usleep(1000);
+  }
+  return 0;
+}
 
 static char *juntar(const char *const *respostas, int n) {
   SmkTexto tipos[3] = {{0}};
@@ -294,6 +328,105 @@ int main(void) {
     bibEsperar();
     simkl_esquecer(); }
   printf("ok  max_items even with original: no library, nothing saved\n");
+
+  // Plan to Watch confidence for destructive removals: only a complete parse
+  // of a copy checked with Simkl in this session is conclusive. The output cap
+  // does not truncate the membership scan, which reads the full filtered lists;
+  // a saved copy kept because activities are unavailable is only a cache: it
+  // can feed the UI, never prove absence.
+  { CatItem v[12];
+    int completo = -1;
+    tokenAtual = TOKEN;
+    bibEsperar();
+    simkl_esquecer();
+    free(bibTexto); bibTexto = NULL;
+    assert(simkl_plantowatch(v, 12) == 3);
+    assert(simkl_plantowatch_pronto() && simkl_plantowatch_conclusivo());
+    assert(simkl_plantowatch(v, 3) == 3);
+    assert(simkl_plantowatch_pronto() && simkl_plantowatch_conclusivo());
+    assert(simkl_plantowatch_remocao_provada("tt1160419"));
+    assert(simkl_plantowatch(v, 12) == 3);
+    assert(simkl_plantowatch_conclusivo());
+
+    r = bibListaEx("{\"shows\":[{\"status\":\"plantowatch\",\"show\":{}},"
+                   "{\"status\":\"plantowatch\"", "shows", "plantowatch", &completo);
+    assert(r && !completo);
+    free(r);
+    completo = -1;
+    r = bibListaEx("{\"shows\":[]}", "shows", "plantowatch", &completo);
+    assert(r && completo);
+    free(r);
+
+    assert(bibTexto);
+    bibEsperar();
+    simkl_esquecer();
+    atividadesFalham = 1;
+    assert(simkl_plantowatch(v, 12) == 3);
+    assert(simkl_plantowatch_pronto() && !simkl_plantowatch_conclusivo());
+    assert(simkl_na_plantowatch("tt1160419"));
+    assert(simkl_lista_tipo("tt1160419", "movie", 0) == 0);
+    atividadesFalham = 0;
+    pthread_mutex_lock(&trava);
+    bibTentarApos = 0;
+    pthread_mutex_unlock(&trava);
+    assert(simkl_plantowatch(v, 12) == 3);
+    assert(simkl_plantowatch_conclusivo());
+    bibEsperar();
+    simkl_esquecer(); }
+  printf("ok  plantowatch confidence: current complete read only; stale cache inconclusive\n");
+
+  // Com mais de 400 entradas o cache interno trunca a lista e nao prova
+  // ausencia. Mas um titulo visivel dentro das 400 primeiras entradas de uma
+  // copia fresca/integra esta comprovadamente presente, entao a remocao dele
+  // nao depende da lista inteira caber no cache.
+  { CatItem v[4];
+    size_t cap = 1024 + 401 * 150;
+    char *grande = malloc(cap), *p = grande;
+    size_t resto = cap;
+    int w;
+    assert(grande);
+    w = snprintf(p, resto, "{\"shows\":[");
+    p += w; resto -= (size_t)w;
+    for (int i = 0; i < 401; i++) {
+      w = snprintf(p, resto, "%s{\"status\":\"plantowatch\",\"show\":{\"title\":\"Ficticio %d\",\"ids\":{\"simkl\":%d,\"imdb\":\"tt%07d\"}}}",
+                   i ? "," : "", i, 7000000 + i, 7000000 + i);
+      p += w; resto -= (size_t)w;
+    }
+    snprintf(p, resto, "],\"anime\":[],\"movies\":[]}");
+    tokenAtual = TOKEN;
+    bibEsperar();
+    simkl_esquecer();
+    free(bibTexto); bibTexto = NULL;
+    historicoCorpo = grande;
+    assert(simkl_plantowatch(v, 4) >= 1);
+    assert(simkl_plantowatch_pronto());
+    assert(!simkl_plantowatch_conclusivo());
+    assert(simkl_na_plantowatch("tt7000000"));
+    assert(simkl_plantowatch_remocao_provada("tt7000000"));
+    assert(simkl_lista_tipo("tt7000000", "series", 0) == 1);
+    assert(esperarEscrita() == SMK_OP_CONFIRMADA);
+    historicoCorpo = NULL;
+    free(grande);
+    bibEsperar();
+    simkl_esquecer(); }
+  printf("ok  plantowatch >400: presenca fresca/integra permite remover o titulo\n");
+
+  // POST automatico de nota do Diario: falha de entrega devolve a vez ao
+  // journal (`liberar`), nunca conclui a pendencia duravel. Sucesso conclui.
+  { static const char vinculo[] = VINCULO_NOTA_TESTE;
+    tokenAtual = TOKEN;
+    ratingPostStatus = 500;
+    assert(simkl_avaliar_rev("tt1234567", "movie", 8, 2, 88, "dono", vinculo, 0));
+    assert(esperarNotaSimkl(&notaSimklLiberada));
+    assert(__atomic_load_n(&notaSimklConcluida, __ATOMIC_ACQUIRE) == 0 &&
+           __atomic_load_n(&notaSimklLiberada, __ATOMIC_ACQUIRE) == 1);
+    ratingPostStatus = 200;
+    assert(simkl_avaliar_rev("tt1234567", "movie", 8, 2, 89, "dono", vinculo, 0));
+    assert(esperarNotaSimkl(&notaSimklConcluida));
+    assert(__atomic_load_n(&notaSimklConcluida, __ATOMIC_ACQUIRE) == 1 &&
+           __atomic_load_n(&notaSimklLiberada, __ATOMIC_ACQUIRE) == 1);
+    ratingPostStatus = 0; }
+  printf("ok  failed automatic rating POST is released, successful POST concludes\n");
 
   printf("simkl_biblioteca: tudo ok\n");
   return 0;

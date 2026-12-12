@@ -17,7 +17,12 @@ if [[ ${GUIAV5_BASELINE:-0} == 1 ]]; then
 else
   extra=()
 fi
-cc "${sources[@]}" tests/guiav5_bugs.c ${extra[@]+"${extra[@]}"} -Isrc -I"$work" -o "$work/test" -O0 -g \
-  -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -L/opt/homebrew/lib \
-  -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL -Wno-deprecated-declarations
+if [ "$(uname)" = Darwin ]; then
+  cc "${sources[@]}" tests/guiav5_bugs.c ${extra[@]+"${extra[@]}"} -Isrc -I"$work" -o "$work/test" -O0 -g \
+    -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -L/opt/homebrew/lib \
+    -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL -Wno-deprecated-declarations
+else
+  cc -DNV_LINUX_DESKTOP "${sources[@]}" tests/guiav5_bugs.c ${extra[@]+"${extra[@]}"} -Isrc -I"$work" -o "$work/test" -O0 -g \
+    $(pkg-config --cflags --libs sdl2 SDL2_image SDL2_ttf) -lGLESv2 -lz -lm -pthread -ldl -Wno-deprecated-declarations
+fi
 "$work/test"

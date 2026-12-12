@@ -149,6 +149,14 @@ const char *home_retomar_imdb(void);
 void home_retomar_dispensar(void);
 void home_retomar_esquecer(void);
 int  home_quer_sair(void);
+int  home_hero_focado(void);
+int  home_aviso_saida_ativo(void);
+float home_din_hero_alfa(void);
+float home_scroll_y_dbg(void);   // somente depuracao do harness de provas
+#ifdef NV_SHOT_HOOKS
+void home_teste_carrossel_parado(int parado);  // harness de provas: para a rotacao automatica do destaque
+#endif
+int  home_brilhos_ativos(int fileira, float outAlfa[4]);
 int  home_pediu_abrir(void);   // OK pressionado: consome o pedido
 // Botao do destaque em pe (+, fontes, trailer): a acao do detalhe
 // (DETAIL_BARRA_*) a fazer depois que a pagina abrir; -1 sem pedido.
@@ -185,3 +193,10 @@ const char *home_rastro_foco(void);
 int  home_fileira_titulos(int *out, int max, int *pos);
 // Poe o foco da fileira atual no titulo `indice` (a volta do carrossel).
 void home_focar_titulo(int indice);
+int  home_cobre_ilha(void);
+const char *home_texto_aviso_saida(void);
+void home_sair_modal_abrir(void);
+void home_sair_modal_fechar(void);
+int  home_sair_modal_aberto(void);
+int  home_sair_modal_foco(void);
+void home_sair_modal_desenhar(Uint32 agora);

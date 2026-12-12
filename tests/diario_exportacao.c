@@ -13,6 +13,7 @@
 int perfis_ativo(void) { abort(); }
 char *dados_ler(const char *nome) { (void)nome; abort(); }
 int dados_gravar(const char *nome, const char *valor) { (void)nome; (void)valor; abort(); }
+int dados_apagar(const char *nome) { (void)nome; abort(); }
 void diario_nomes_gravar(void) { abort(); }
 
 static void exportarVazios(void) {

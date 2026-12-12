@@ -761,7 +761,7 @@ float serieaud_bloco_altura(void) {
 // uma pela outra faz a secao parecer quebrada.
 static const char *estadoVazio(int aberto) {
   if (!aberto) return "Uma consulta por episódio: carrega quando você desce até aqui";
-  return serieaud_carregando() ? "Carregando…" : "Sem dados desta temporada";
+  return aberto > 0 && serieaud_carregando() ? "Carregando…" : "Sem dados desta temporada";
 }
 static void mensagem(float x, float y, float w, const char *s, float a) {
   txt_bloco_corta(TXT_BODY, i18n(s), 150, 153, 162, x, y, w, 34.0f, a, 2);
@@ -1064,11 +1064,13 @@ float serieaud_bloco(float x, float y, const SaBloco *b, float a) {
   if (y >= NV_TELA_H || y + alt <= 0.0f) return alt;
   aberto = textogate_aberto(&gateBloco);
   aa = aberto ? a * textogate_passo(&gateBloco, 0, SDL_GetTicks()) : NV_TXTGATE_AQUECER;
-  usar = b->aberto && nEps > 0 && serieaud_temporada() == b->temporada;
-  { TxtLinha l;
+  usar = b->aberto > 0 && nEps > 0 && serieaud_temporada() == b->temporada;
+  { float cabX = b->cabW > 0 ? b->cabX : x;
+    float cabW = b->cabW > 0 ? b->cabW : NV_TELA_W - 2.0f * x;
     snprintf(txt, sizeof txt, i18n("Números da temporada %d"), b->temporada);
-    l = txt_linha(TXT_HEADLINE, txt, 245, 248, 255, 255);
-    txt_desenhar_alpha(l, x, y, aa);
+    TxtLinha l = b->cabW > 0 ? txt_linha_corta(TXT_HEADLINE, txt, 245, 248, 255, 255, cabW)
+                             : txt_linha(TXT_HEADLINE, txt, 245, 248, 255, 255);
+    txt_desenhar_alpha(l, cabX, y, aa);
     // A linha de apoio e o indice da SERIE INTEIRA, dito pelo que ele e: o
     // Trakt nao publica reproducoes por temporada.
     if (usar && serieaud_rever_serie() > 0) {
@@ -1080,8 +1082,8 @@ float serieaud_bloco(float x, float y, const SaBloco *b, float a) {
                i18n("Série inteira: %s reproduções para %s pessoas — %.1f por espectador, somando todos os episódios"),
                s1, s2, serieaud_rever_serie() / 100.0);
       idioma_decimal_texto(txt, ajustes_idioma());
-      ls = txt_linha_corta(TXT_DET_META2, txt, 180, 184, 192, 255, NV_TELA_W - 2.0f * x);
-      txt_desenhar_alpha(ls, x, y + (float)l.h + 8.0f, aa);
+      ls = txt_linha_corta(TXT_DET_META2, txt, 180, 184, 192, 255, cabW);
+      txt_desenhar_alpha(ls, cabX, y + (float)l.h + 8.0f, aa);
     } }
   cardRetencao((GfxRect){ x, y0, BL_ESQ_W, BL_RET_H }, b, usar, aa);
   cardDigital((GfxRect){ x, y0 + BL_RET_H + BL_GAP, BL_ESQ_W, BL_DIG_H }, b, usar, aa);

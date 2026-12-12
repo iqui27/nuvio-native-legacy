@@ -106,8 +106,25 @@ int teclado_resultado(void) {
   return resultado;
 }
 const char *teclado_texto(void) { return ""; }
+void teclado_fechar_imediato(void) { editando = 0; resultadoTeclado = TECLADO_NADA; }
 void teclado_esquecer(void) {}
 const char *i18n(const char *texto) { return texto; }
+int layout_modo_mobile(void) { return 0; }
+int ajustes_animacoes_reduzidas(void) { return 0; }
+int gfx_transformado(void) { return 0; }
+int parear_codigo_d64(const char *s) {
+  if (!s || strlen(s) != 9 || s[4] != '-') return 0;
+  for (int i = 0; i < 4; i++)
+    if (s[i] < 'A' || s[i] > 'Z' || s[5 + i] < '0' || s[5 + i] > '9') return 0;
+  return 1;
+}
+int parear_rede_d64_restante(void) { return -1; }
+void sessao_convidado_comecar(void) { estado = SES_CONVIDADO_PEDINDO; }
+void sessao_convidado_cancelar(void) { if (estado == SES_CONVIDADO_PEDINDO) estado = SES_DESLOGADO; }
+void boot_atualizar(float dt, int red) { (void)dt; (void)red; }
+int boot_ativo(void) { return 0; }
+int boot_painel_liberado(void) { return 1; }
+void boot_pular(void) {}
 
 static void teclaR(SDL_Keycode k, int repetida) {
   SDL_Event e = { .key = { .type = SDL_KEYDOWN, .repeat = (Uint8)repetida, .keysym.sym = k } };
@@ -389,6 +406,11 @@ static void envioImediato(void) {
 
 int main(void) {
   anim_politica_reduzida = 0;
+  // Arranque com sessao restaurada: sem passar por login_iniciar nem pela
+  // animacao de saida, a conta ja esta concluida para os gates da Home.
+  logada = 1;
+  CONF(login_concluido(), "sessao restaurada conclui sem animacao de login");
+  logada = 0;
   semServidor();
   qrAguardando();
   qrErro();
@@ -397,6 +419,36 @@ int main(void) {
   transicoes();
   formulario();
   envioImediato();
+  {
+    puts("-- P1-1 voltar para tela chamadora");
+    entrar(SES_AGUARDANDO, 1);
+    login_permitir_voltar(1);
+    CONF(login_pediu_voltar() == 0, "inicialmente sem pedido de volta");
+    tecla(SDLK_BACKSPACE);
+    CONF(login_pediu_voltar() == 1 && login_pediu_voltar() == 0,
+         "Backspace na raiz QR pede volta uma vez quando permitido");
+    // No formulario de e-mail com campo/OSK aberto, Backspace NAO sai da tela de login
+    tecla(SDLK_RETURN);
+    CONF(modo == LG_EMAIL, "entrou no formulario de e-mail");
+    campoAberto = 0; editando = 1;
+    tecla(SDLK_BACKSPACE);
+    CONF(login_pediu_voltar() == 0, "Backspace com OSK aberto nao aborta TELA_LOGIN");
+    editando = 0; campoAberto = -1;
+    tecla(SDLK_BACKSPACE); // fecha formulario -> volta ao QR
+    CONF(modo == LG_QR && login_pediu_voltar() == 0, "Backspace no formulario volta ao QR, nao aborta login");
+    // Sem servidor, se permitirVoltar==1 pede volta em vez de quit
+    int s0 = saidas;
+    entrar(SES_DESLOGADO, 0);
+    login_permitir_voltar(1);
+    quadro();
+    tecla(SDLK_ESCAPE);
+    CONF(login_pediu_voltar() == 1 && saidas == s0, "sem servidor com retorno volta ao chamador");
+    login_permitir_voltar(0);
+    nuvem = 1;
+    entrar(SES_AGUARDANDO, 1);
+    tecla(SDLK_ESCAPE);
+    CONF(login_pediu_voltar() == 0, "com permitirVoltar=0 Back no QR nao pede retorno");
+  }
   printf("fluxo00_lote1: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;
 }

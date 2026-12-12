@@ -27,6 +27,8 @@
 
 int ajustes_animacoes_reduzidas(void) { return 1; }
 int teclado_aberto(void) { return 0; }
+int teclado_fluxo00_ativo(void) { return 0; }
+void teclado_fechar_imediato(void) {}
 void teclado_atualizar(float dt, Uint32 agora) { (void)dt; (void)agora; }
 int teclado_resultado(void) { return 0; }
 const char *teclado_texto(void) { return ""; }

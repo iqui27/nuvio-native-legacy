@@ -30,7 +30,9 @@ typedef enum {
   SES_TROCANDO,     // autorizado, trocando pelo token
   SES_LOGADO,
   SES_ERRO,
-  SES_EMAIL         // login por e-mail e senha em andamento (#216)
+  SES_EMAIL,        // login por e-mail e senha em andamento (#216)
+  SES_ESCANEADO,    // QR lido, espera confirmação no outro aparelho
+  SES_CONVIDADO_PEDINDO, SES_CONVIDADO
 } SesEstado;
 
 // Carrega a sessao gravada, se houver. Chamar depois de dados_iniciar e
@@ -39,6 +41,7 @@ void sessao_iniciar(void);
 
 SesEstado   sessao_estado(void);
 int         sessao_logada(void);          // 1 so com sessao de USUARIO
+int         sessao_convidado(void);       // 1 so com sessao convidado D65 ativa
 const char *sessao_codigo(void);          // codigo a exibir; "" fora do fluxo
 const char *sessao_url_login(void);       // URL a exibir
 const char *sessao_erro(void);            // ultima falha, para a tela mostrar
@@ -112,6 +115,10 @@ void sessao_login_email_cancelar(void);
 // publicam sessao enquanto a pessoa digita). Formulario -> QR: o e-mail em voo
 // e cancelado e uma tentativa QR NOVA comeca (geracao e codigo novos).
 void sessao_login_ui_email(void);
+// Cria/reusa a sessão anônima. O roteador deve tratar SES_CONVIDADO como uso
+// local e manter sessao_logada() reservado a contas autenticadas.
+void sessao_convidado_comecar(void);
+void sessao_convidado_cancelar(void);
 void sessao_login_ui_qr(void);
 // Relogio monotonico (ms) do PRAZO da tentativa QR, conferido pelos fios no
 // instante da resposta. So testes trocam; NULL volta ao CLOCK_MONOTONIC.

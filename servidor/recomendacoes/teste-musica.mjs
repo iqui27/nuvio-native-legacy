@@ -16,7 +16,8 @@ const album = { collectionId: 10, collectionName: "Interstellar (Original Motion
   artworkUrl100: "https://is1.mzstatic.com/art/100x100bb.jpg", collectionViewUrl: "https://music.apple.com/br/album/10" };
 const preview = "https://audio-ssl.itunes.apple.com/Cornfield.m4a";
 const song = { collectionId: 10, kind: "song", trackName: "Cornfield Chase", artistName: "Hans Zimmer",
-  trackNumber: 2, trackTimeMillis: 126000, previewUrl: preview, trackViewUrl: "https://music.apple.com/br/song/12" };
+  trackNumber: 2, trackTimeMillis: 126000, previewUrl: preview, trackViewUrl: "https://music.apple.com/br/song/12",
+  artworkUrl100: "https://is1.mzstatic.com/track/cornfield/100x100bb.jpg" };
 const dzAlbum = { id: 10, title: album.collectionName, artist: { name: "Hans Zimmer" } };
 const dzTrack = { title: "Cornfield Chase", track_position: 1, duration: 126,
   preview: "https://cdns-preview.dzcdn.net/preview.mp3", artist: { name: "Hans Zimmer" } };
@@ -55,7 +56,7 @@ const fixture = (mode = "ok", calls = []) => async (target, options) => {
   assert.equal(u.searchParams.get("id"), "10");
   return J({ results: [album, song,
     { ...song, trackNumber: 1, trackName: "Dreaming of the Crash", previewUrl: "https://audio-ssl.itunes.apple.com/Crash.m4a" },
-    { ...song, trackNumber: 3, trackName: "Dust", previewUrl: "javascript:bad" },
+    { ...song, trackNumber: 3, trackName: "Dust", previewUrl: "javascript:bad", artworkUrl100: "http://invalid.example/img" },
     { ...song, trackNumber: 4, trackName: "Day One", previewUrl: undefined },
     { ...song, collectionId: 99, trackName: "Wrong album", previewUrl: preview },
   ] });
@@ -77,6 +78,8 @@ assert.match(data.faixas[0].previa, /Crash\.m4a$/);
 assert.equal(data.faixas[1].previa, preview, "preview belongs to same returned track");
 assert.equal(data.faixas[1].dur, 126);
 assert.equal(data.faixas[1].appleUrl, song.trackViewUrl);
+assert.equal(data.faixas[1].arte, "https://is1.mzstatic.com/track/cornfield/600x600bb.jpg");
+assert.ok(!data.faixas[2].arte, "insecure artwork URL dropped");
 assert.ok(data.faixas.slice(2).every((s) => !s.previa));
 assert.equal(calls[1].u.searchParams.get("country"), "br");
 assert.deepEqual(env.MUS.ttl, [CACHE_ACHOU]);

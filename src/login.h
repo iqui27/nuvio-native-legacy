@@ -20,13 +20,14 @@ int  login_fundo_desenhar(float alfa);
 // Solta a textura do fundo; chamado quando a pessoa passa do login e da
 // escolha de perfil.
 void login_soltar(void);
-// Peças do fundo [spec] reaproveitadas pelo Começar (Fluxo 00, Lote 3): a arte
-// dos véus com halo e vinheta, o logo 64x64 em (64,52) e o painel de vidro
+// Peças do fundo [spec] reaproveitadas pelo Começar (Fluxo 00, Lote 3): o shader
+// dos véus (arte estática no fallback) com halo e vinheta, o logo 64x64 em (64,52) e o painel de vidro
 // (sombra, backdrop desfocado, $glass-modal ou $glass-solid no fallback, fio
 // $glass-divider). `raio` em px.
 void login_fundo_spec_desenhar(float alfa);
 void login_logo_desenhar(float alfa);
 void login_vidro_desenhar(GfxRect r, float raio, float alfa, float sombra);
+void login_boot_iniciar(void);
 void login_iniciar(void);
 void login_evento(const SDL_Event *e);
 void login_atualizar(float dt, Uint32 agora);
@@ -34,6 +35,14 @@ void login_desenhar(Uint32 agora);
 
 // 1 quando a tela terminou o trabalho dela (ha sessao) e o app deve seguir.
 int  login_concluido(void);
+void login_permitir_voltar(int sim);
+int  login_pediu_voltar(void);
+// O roteador instala a rota local antes de oferecer o D65. A chegada ao
+// destino é confirmada só depois da saída da tela de login.
+void login_convidado_habilitar(int ligado);
+int login_convidado_concluido(void);
+int login_upgrade_abrir(void);
+int login_upgrade_dispensado(void);
 
 #ifdef AJUSTES_TESTE
 // Estado injetado: o harness (tests/fluxo00_lote1_shot.c) e o teste logico
@@ -46,13 +55,22 @@ typedef struct {
   SesQrMotivo motivo;
   int codigoFalhou, semColuna;
   SesEmailErro classe;
+  int convidado, d64Restante;
+  const char *codigoD64;
 } LoginTeste;
 void login_teste_estado(const LoginTeste *t);
 void login_teste_campos(const char *email, const char *senha);
 void login_teste_renovando(int r);
 int  login_teste_contador(const char *nome);
 int  login_teste_modo_email(void);
+const char *login_teste_codigo_mostrado(void);
 const char *login_teste_foco(void);
+typedef struct {
+  float entradaTempo, painelW, painelH, painelAlvoW, painelAlvoH;
+  float troca, codigoOp, codigoChegada, pulso, sucessoTempo, saida;
+  float col[3], bordaH, bordaV;
+} LoginMotionTeste;
+void login_teste_motion(LoginMotionTeste *m);
 #endif
 
 #endif

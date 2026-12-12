@@ -44,10 +44,14 @@ if [ "$TARGET" = webos ]; then BSFS=$BSFS,aac_adtstoasc; fi
 # webOS already links libz via tools/arm.sh (-lz), and .tpk links the SDK's
 # static libz.a via tools/tpk.sh.
 ZLIB=--enable-zlib
+EXTRA_CFLAGS="${CFLAGS:--O2}"
 mkdir -p "$BUILD" "$PREFIX"
 if [ "$TARGET" = tpk ]; then
   SRC=${NUVIO_DTS_SRC:?tools/tpk.sh passes the extracted ffmpeg-$VERSION source}
   CC=${CC:-gcc}
+  if [ -n "${CPPFLAGS:-}" ]; then
+    EXTRA_CFLAGS="$CPPFLAGS $EXTRA_CFLAGS"
+  fi
   DECODERS=$DECODERS,truehd,mlp,h264,hevc
   ENCODERS=$ENCODERS,mjpeg
   MUXERS=mpegts,matroska,mp4
@@ -61,7 +65,13 @@ if [ "$TARGET" = tpk ]; then
   set -- --cc="$CC"
   if [ "${NUVIO_TPK_CROSS:-0}" = 1 ]; then
     set -- "$@" --enable-cross-compile --arch=arm --target-os=linux \
-      --cross-prefix=arm-linux-gnueabi-
+      --cross-prefix="${NUVIO_TPK_CROSS_PREFIX:-arm-linux-gnueabi-}"
+    if [ -n "${NUVIO_SYSROOT:-}" ]; then
+      set -- "$@" --sysroot="$NUVIO_SYSROOT"
+    fi
+  fi
+  if [ -n "${LDFLAGS:-}" ]; then
+    set -- "$@" --extra-ldflags="$LDFLAGS"
   fi
 else
   # DV path: TrueHD conversion and fixed DV audio (AAC/AC-3) decode TrueHD,
@@ -94,7 +104,7 @@ fi
   --enable-decoder="$DECODERS" --enable-encoder="$ENCODERS" \
   --enable-demuxer="$DEMUXERS" --enable-parser="$PARSERS" \
   --enable-bsf="$BSFS" \
-  --extra-cflags="${CFLAGS:--O2}"
+  --extra-cflags="$EXTRA_CFLAGS"
 make -j"${NUVIO_DTS_JOBS:-2}"
 make install
 if [ "$TARGET" = webos ]; then

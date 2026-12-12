@@ -56,6 +56,8 @@ int  simklauth_carregar(void);    // le o token guardado; 1 quando havia
 // passou a ler as listas do Simkl (src/listas.c) — ate entao nada neste app
 // consumia Simkl e o token so servia para chegar a conta.
 const char *simklauth_token(void);
+unsigned long long simklauth_nota_copiar(int p, const char *cliente, char *vinculo,
+                                       char *tk, size_t tam);
 // Copia sob trava + geracao: consultas com varios pedidos nao misturam contas.
 // dst NULL so le a geracao; zero nao e usado. Nunca guardar/logar a copia.
 unsigned long long simklauth_credencial_copiar(char *dst, size_t tam);
