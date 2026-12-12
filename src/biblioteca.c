@@ -3669,7 +3669,7 @@ static void txtEsc(TxtLinha l, float x, float y, float esc, float a) {
   if (!l.tex || a <= 0.001f) return;
   r.x = floorf(x + 0.5f); r.y = floorf(y + 0.5f);
   r.w = (float)l.w * esc; r.h = (float)l.h * esc;
-  gfx_rect(r, l.tex, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
+  txt_desenhar_rect(l, r, 1, 1, 1, a);
 }
 // Corpos da faixa (medidos no mockup, ver BIB_TOPO): rotulo e valor dos chips
 // 18,5 (17 no CSS), nome do modo 20,5 (19), contagem 17,5 (16), titulo do

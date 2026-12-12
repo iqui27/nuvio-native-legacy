@@ -4,7 +4,7 @@
 #ifndef NV_TEXT_H
 #define NV_TEXT_H
 #include <stddef.h>
-#include "gl_compat.h"
+#include "gfx.h"
 #include "nv_tokens.h"
 
 // Escala do tvOS. Cada estilo carrega tamanho E peso: no aparelho a diferenca
@@ -237,6 +237,7 @@ typedef enum {
 
 // w/h em unidades de layout. pw/ph = tamanho da textura em pixels, preenchido
 // so para linhas da camada ampliada (gfx_escala); 0 no caminho normal.
+// tex indica uma linha valida; o atlas pode devolver um identificador interno.
 typedef struct { GLuint tex; int w, h; int pw, ph; } TxtLinha;
 
 // A selecao de interface e legenda usa IDs compartilhados, mas preferencias
@@ -380,6 +381,8 @@ void txt_desenhar_peso(TxtLinha l, float x, float y, float alpha, float peso);
 void txt_desenhar_borda(TxtLinha b, float x, float y, int borda, float alpha);
 // Multiplica so o RGB da textura (0..1); preserva o alpha e o encaixe no pixel.
 void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb, float alpha);
+// Escala a linha para o retangulo de destino, sem arredondar a origem.
+void txt_desenhar_rect(TxtLinha l, GfxRect r, float cr, float cg, float cb, float alpha);
 
 // Desenha com ESPACAMENTO entre letras (tracking) e devolve a largura total.
 // SDL_ttf nao tem tracking, e o titulo da pagina do tvOS depende dele: sem o
@@ -441,5 +444,12 @@ float txt_bloco_corta_bruto(TxtEstilo estilo, const char *s, int r, int g, int b
 float txt_bloco_dir(TxtEstilo estilo, const char *s, int r, int g, int b,
                     float xDir, float y, float larg, float leading,
                     float alpha, int maxLinhas);
+
+int txt_c3_ativo(void);
+extern int txt_c3_atlas_linhas;
+extern int txt_c3_fallback_linhas;
+extern int txt_c3_glifo_uploads;
+extern int txt_c3_tex_criadas;
+extern int txt_c3_atlas_resets;
 
 #endif
