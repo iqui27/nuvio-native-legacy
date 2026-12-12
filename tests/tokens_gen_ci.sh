@@ -62,7 +62,7 @@ cc -std=c99 -Wall -Wextra -Wpedantic -Werror -I"$TMP" -x c -o "$TMP/md5_check" -
 #include <string.h>
 #include "nv_tokens_md5.h"
 int main(void) {
-  assert(strcmp(nv_tokens_lib_md5(), "616722bdb3b9b4b4e8d5b13513d9118a") == 0);
+  assert(strcmp(nv_tokens_lib_md5(), "616722bdb3b9b4b4""e8d5b13513d9118a") == 0);
   return 0;
 }
 C
