@@ -12,7 +12,7 @@ trap 'rm -rf "$work"' EXIT
 flags=()
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 cc -O1 -g "${flags[@]}" -DNV_ASS_LIBASS -DNV_TEST_PLAINASS_LINKED -include tests/ass_pisca_gl.h -Isrc \
-  tests/legenda_peso_corrida.c src/legenda.c src/plainass.c src/assrender.c src/assperf.c src/asspeso.c src/assfios.c \
+  tests/legenda_peso_corrida.c src/legenda.c src/plainass.c src/assrender.c src/memlog.c tests/farol_ev_stub.c tests/ass_grupo_stub.c src/assperf.c src/asspeso.c src/assfios.c \
   tests/ass_render_stub.c src/bidi.c \
   $(pkg-config --cflags --libs libass sdl2 fribidi) -pthread -lm \
   -Wno-deprecated-declarations -Wno-macro-redefined -o "$work/test"

@@ -357,6 +357,18 @@ const char *i18n(const char *s) { return s ? s : ""; }
 
 #include "../src/video.c"
 
+// The LG donor (doador_webos.c, doadorleg.c): no other version opens here.
+void doaw_fontes_abertas(void *m, void *d, int hls) { (void)m; (void)d; (void)hls; }
+unsigned doaw_geracao(void) { return 0; }
+void doaw_limpar(void) {}
+int doaw_ms(double k, double d, int *ms) { (void)k; (void)d; (void)ms; return 0; }
+int doaw_faixa_si(const char *l, const char *c, int ch) { (void)l; (void)c; (void)ch; return -1; }
+void dts_engine_set_external_open_hook(void (*fn)(void *, void *, int)) { (void)fn; }
+void doadorleg_iniciar(double pos) { (void)pos; }
+void doadorleg_cancelar(void) {}
+int doadorleg_resultado(double *k, double *d, double *c, char *m, size_t n) { (void)k; (void)d; (void)c; (void)m; (void)n; return 0; }
+int doadorleg_mapa_resultado(DoaMapa *o, char *m, size_t n) { (void)o; (void)m; (void)n; return 0; }
+
 static int fake_call(LSHandle *h, const char *uri, const char *payload, Filtro cb,
                      void *ctx, unsigned long *tok, void *err) {
   (void)h; (void)uri; (void)payload; (void)cb; (void)ctx; (void)tok; (void)err;

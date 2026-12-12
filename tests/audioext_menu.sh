@@ -10,5 +10,5 @@ if [ "$(uname -s)" = Darwin ]; then gc="-Wl,-dead_strip"; else gc="-Wl,--gc-sect
 # shellcheck disable=SC2086
 ${CC:-cc} $san -std=gnu11 -O1 -g -Wall -Wextra -Wno-unused-function \
   -ffunction-sections -fdata-sections -Isrc -Itests/audioext_ui_sdk \
-  tests/audioext_menu.c src/audioext.c src/audioextlista.c $gc -pthread -lm -o "$tmp/test"
+  tests/audioext_menu.c src/audioext.c src/audioextlista.c src/audioextaddons.c src/audioextep.c $gc -pthread -lm -o "$tmp/test"
 "$tmp/test"

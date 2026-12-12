@@ -57,6 +57,13 @@ int ling_legenda_auto_tipo(const char *pref, const char *audio, int forcadaAuto,
   (void)pref; (void)audio; (void)forcadaAuto; (void)emb; (void)tipoEmb; (void)nEmb;
   (void)embFechado; (void)add; (void)nAdd; (void)addFechado; return LING_AUTO_NADA;
 }
+int ling_legenda_auto_fmt(const char *pref, const char *audio, int forcadaAuto,
+                          const char *const *emb, const int *tipoEmb, const int *fmtEmb,
+                          int nEmb, int embFechado, const char *const *add, int nAdd, int addFechado) {
+  (void)fmtEmb;
+  return ling_legenda_auto_tipo(pref, audio, forcadaAuto, emb, tipoEmb, nEmb, embFechado, add, nAdd, addFechado);
+}
+int ling_formato_legenda(const char *c) { (void)c; return 1; }
 int legauto_escolher(const Legenda *v, int n, const char *pref, const char *midia,
                      const uint64_t *excl, int nExcl, uint64_t lembrada) {
   (void)v; (void)n; (void)pref; (void)midia; (void)excl; (void)nExcl; (void)lembrada; return -1;
@@ -118,11 +125,17 @@ int ajustes_audio_externo_ocultar_fora_cache(void) { return 0; }
 int ajustes_dts_desligado(void) { return 0; }
 void mkvass_retomar(void) {}
 void mkvass_retomar_segurando(void) {}
+#ifdef NV_ANDROID
+// TorBox burn-in (tbqueima.h): burned, the file's text tracks come to the app.
+static int tbqAtivoT;
+int tbq_ativo(void) { return tbqAtivoT; }
+#endif
 
 int main(void) {
   strcpy(faixa.codec, "S_TEXT/UTF8");
 #ifdef NV_ANDROID
   assert(!vaiOverlay(&faixa)); // Media3 ja fornece o texto.
+  tbqAtivoT = 1; assert(vaiOverlay(&faixa)); tbqAtivoT = 0;   // TorBox's stream has no text tracks
 #else
   assert(vaiOverlay(&faixa));
   overlayAssumir(2, 7);
@@ -134,8 +147,9 @@ int main(void) {
   assert(vaiOverlay(&faixa)); overlayAssumir(2, 7);
   assert(nativa == -1 && !legOverlayTV);
   strcpy(faixa.codec, "S_HDMV/PGS");
-#ifdef NV_TPK
-  // .tpk decodifica PGS em software: vai para o overlay, sem segurar a TV.
+#if defined(NV_TPK) || defined(NV_ANDROID)
+  // .tpk e Android decodificam PGS em software: vai para o overlay, sem segurar
+  // a TV (no Android o Media3 so entregava o bitmap, que o app nao lia).
   assert(vaiOverlay(&faixa)); overlayAssumir(2, 7);
   assert(nativa == -1 && !legOverlayTV);
 #else
@@ -154,3 +168,42 @@ int main(void) {
 #endif
   puts("faixas_texto: escolha, handoff sem toast e toast so apos falha ok");
 }
+/* Audio from another source (lote 1, 2.0.9 engine): faixas.c now reads the
+ * external-audio state, the other-episode list and the hold helper. */
+int audioext_addon_ligado(const char *chave) { (void)chave; return 1; }
+int audioext_carregando(void) { return 0; }
+const char *audioext_idioma_principal(void) { return ""; }
+int audioext_sonda_disponivel(void) { return 0; }
+int audioext_sonda_resultado(unsigned ger, AudioExtFaixa *out, int max) { (void)ger; (void)out; (void)max; return -1; }
+unsigned audioext_sondar(const char *url, const char *cab) { (void)url; (void)cab; return 0; }
+const Stream *audioextep_item(int i) { (void)i; return NULL; }
+int audioextep_n(void) { return 0; }
+void audioextep_pedir(const char *alvo) { (void)alvo; }
+int ctxhold_passo(CtxHold *h, Uint32 agora, int feedback) { (void)h; (void)agora; (void)feedback; return 0; }
+void ctxhold_cancelar(CtxHold *h) { (void)h; }
+const char *ling_nome(const char *codigo) { return codigo; }
+int ling_tem_nome(const char *codigo) { (void)codigo; return 0; }
+void stream_audioext_filtro_addon(int (*fn)(const char *chave)) { (void)fn; }
+int stream_marcar_fora_cache_url(const char *url) { (void)url; return 0; }
+#if defined(NV_TPK) || defined(NV_WEBOS)
+int video_audio_arquivo(VideoFaixa *out, int max) { (void)out; (void)max; return 0; }
+int video_audio_arquivo_atual(void) { return -1; }
+void video_escolher_audio_arquivo(int i) { (void)i; }
+#endif
+__attribute__((weak)) int doa_disponivel(void) { return 0; }
+__attribute__((weak)) int mkvfix_conteiner(void) { return 0; }
+// 2.0.9: the style panel's second-subtitle rows (faixas.c est2Op/estMapa).
+__attribute__((weak)) Leg2Estado legenda2_estado(void) { Leg2Estado e; memset(&e, 0, sizeof e); return e; }
+__attribute__((weak)) int legenda2_offset_manual(void) { return 0; }
+__attribute__((weak)) int ajustes_leg2_op(int campo) { (void)campo; return -1; }
+__attribute__((weak)) int ajustes_op_indice(int op) { (void)op; return 0; }
+#ifdef NV_TPK
+// 2.0.9: TorBox burn-in and TorBox audio rows of the .tpk (video_tpk.c / tbqueima.c).
+__attribute__((weak)) int video_tpk_queimada(void) { return -1; }
+__attribute__((weak)) int video_tpk_queimar_voltou(void) { return 0; }
+__attribute__((weak)) int video_tpk_queimar_aviso(void) { return 0; }
+__attribute__((weak)) int video_tpk_queimar_tirar_main(void) { return 0; }
+__attribute__((weak)) int video_tpk_tba_linhas(void) { return 0; }
+__attribute__((weak)) int video_tpk_doador_na_queima(void) { return 0; }
+__attribute__((weak)) void player_toast_apagar_se(const char *texto) { (void)texto; }
+#endif

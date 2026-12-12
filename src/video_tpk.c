@@ -326,6 +326,9 @@ static int firstFrameGateAtivo(void);
 // celular no bone da menina, a caixa do INBOX fora do celular).
 static pthread_mutex_t amTrava = PTHREAD_MUTEX_INITIALIZER;
 static struct { unsigned seq; int valido, ms; double carimbo, incerteza; } am;
+/* Measurements for the libass log line (assrender.c, "[ass] 10s tv"): readings
+ * since the last video_ass_leituras, under amTrava. */
+static struct { int n, fora, maxMs; long somaMs; } amMed;
 static double amBusca;                 // monoAgora do ultimo EV_BUSCOU (sob amTrava)
 static atomic_int posIncerta;          // 1 = seek feito, ainda sem leitura real
 static atomic_uint incertaTick;        // SDL_GetTicks do seek (1,5 s no maximo)
@@ -584,13 +587,24 @@ void nv_tpk_video_posicao(int ms, int motivo, int consultaMs, long long carimboN
   if (!ativo || ms < 0) return;
   if (c > agora + 0.05 || c < agora - 10.0) c = agora - inc;   // relogio diferente: o fim menos meia consulta
   pthread_mutex_lock(&amTrava);
+  amMed.n++;
+  if (consultaMs > 0) { amMed.somaMs += consultaMs; if (consultaMs > amMed.maxMs) amMed.maxMs = consultaMs; }
   /* Consulta que COMECOU antes do ultimo seek (chega depois do EV_BUSCOU, ate
    * 600 ms mais lenta): a posicao e a de antes do salto. Fora — ela tirava o
    * posIncerta com a posicao velha e a legenda da outra cena aparecia. */
-  if (c - inc < amBusca) { pthread_mutex_unlock(&amTrava); return; }
+  if (c - inc < amBusca) { amMed.fora++; pthread_mutex_unlock(&amTrava); return; }
   am.ms = ms; am.carimbo = c; am.incerteza = inc; am.seq++; am.valido = 1;
   pthread_mutex_unlock(&amTrava);
   if (motivo <= 1) atomic_store(&posIncerta, 0);   // a TV ja disse onde caiu depois do seek
+}
+
+/* Position readings since the last call (video.h): how many arrived, how many
+ * were dropped as older than the last seek, and the query time. Resets them. */
+void video_ass_leituras(int *n, int *fora, long *somaMs, int *maxMs) {
+  pthread_mutex_lock(&amTrava);
+  *n = amMed.n; *fora = amMed.fora; *somaMs = amMed.somaMs; *maxMs = amMed.maxMs;
+  memset(&amMed, 0, sizeof amMed);
+  pthread_mutex_unlock(&amTrava);
 }
 
 static const TbqGanchos *queima;
@@ -4040,7 +4054,13 @@ int video_busca_em_voo(void) {
 }
 unsigned video_busca_falhas(void) { return atomic_load(&buscaFalhas); }
 int video_tpk_reabrindo(void) { return cv.reabrindo || reconFaixasPend; }
-int video_pos_carimbada(double *pos, double *carimbo, double *incerteza, unsigned *seq) {
+// The TV itself still seeking (sent, not confirmed, or reopening): without the
+// converter's wait for playback (cv.seekPend). The landing hold (player.c
+// capaPouso) hands over when this and buffering end (owner 28/11, log 8).
+int video_tpk_busca_tv(void) {
+  return atomic_load(&buscaAlvoMs) >= 0 || reconBuscarMs >= 0 || cv.reabrindo || mf.pend;
+}
+int video_relogio_amostra(double *pos, double *carimbo, double *incerteza, unsigned *seq) {
   int ms; unsigned sq;
   if (!pronto || cv.reabrindo || (cv.ativo && cv.prog && !cv.deslocOk)) return 0;
   pthread_mutex_lock(&amTrava);
@@ -4063,6 +4083,17 @@ int video_tpk_quadro(double *fps, int *hdr) {
       break;
     }
   return *fps > 1.0;
+}
+int video_tpk_cor(int *matriz, int *faixa, int *hdr) {
+  int i;
+  *matriz = 0; *faixa = 0; *hdr = 0;
+  for (i = 0; i < mkvN; i++)
+    if (mkvFx[i].tipo == 1) {
+      *matriz = mkvFx[i].matriz; *faixa = mkvFx[i].faixaCor;
+      *hdr = mkvFx[i].transferencia == 16 || mkvFx[i].transferencia == 18 || mkvFx[i].dvPerfil > 0;
+      return 1;
+    }
+  return 0;
 }
 int video_pos_incerta(void) {
   if (!atomic_load(&posIncerta)) return 0;

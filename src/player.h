@@ -133,6 +133,10 @@ int player_transporte_pedido_pendente(void);
 // Libera somente uma troca ja consumida que o roteador cancelou; preserva a fila.
 void player_episodio_pedido_liberar(void);
 const CatEp *player_proximo_episodio(void);
+// 1 se `alvo` e o episodio seguinte ao que acabou de terminar neste perfil
+// (o Reproduzir da pagina logo depois do fim vale como o Next). Consome.
+int player_proximo_do_concluido(const char *alvo);
+void player_teste_concluiu(void);   // tests/app_next_manual.c
 // A REGRA DO CARTAO DE PROXIMO EPISODIO, isolada do estado do player para
 // poder ser exercitada por teste. `cred` e o segundo em que os creditos
 // comecam (0 quando nenhuma das duas fontes tem marcador). Devolve 1 quando o
@@ -171,6 +175,9 @@ int player_regra_concluiu(double posSeg, double durSeg, double cred);
 // contra a duracao falsa de 129 s de um trailer tambem nao.
 int player_regra_visto(double base, double tocado, double pos, int fim, int *chegou);
 void player_erro_fonte(void);
+// Play opened the source sheet and Back closed it with no pick: leave the
+// player (Android: the source error card, as before).
+void player_desistir_fonte(void);
 // O mesmo cartao, com a causa no lugar das frases genericas (issue #112):
 // `titulo` substitui "Nao foi possivel abrir a fonte" e `dica` a linha de
 // baixo. Os dois ja traduzidos; "" ou NULL mantem a frase generica.
@@ -181,6 +188,7 @@ void player_toast(const char *texto, unsigned ms);
 // O mesmo aviso com o icone (art/icones) e, `ambar` = 1, a cor de aviso: a
 // pilula da ilha abre com ele (plrilha.h). player_toast e o informativo.
 void player_toast_ex(const char *texto, unsigned ms, const char *icone, int ambar);
+void player_toast_apagar_se(const char *texto);
 void player_limpar_erro_fonte(void);   // fonte "morta" que voltou a entregar
 // FAROL (6B): o erro nativo ja normalizado do ultimo player_erro_fonte
 // (mesma idade da falha de resolverregra_falha_recente). `*foiDebrid` diz se a
@@ -275,6 +283,10 @@ int player_recarregar_vod(void);
 // fechar e abrir.
 void player_voltar_a_esperar(void);
 
+// An app-drawn text subtitle (main or second) is on screen or about to be
+// (tpkborda.c: the premultiplied layer). Marked by whoever draws one.
+void player_legenda_app_marcar(void);
+int  player_legenda_app_quer(void);
 int  player_aberto(void);   // 1 enquanto a tela existe, inclusive durante o fade de saida
 // Pedidos que so existem com um CANAL no ar (tipo "channel"/"tv"):
 // Live OK without controls, DOWN or BLUE requested the mini guide.

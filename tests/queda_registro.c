@@ -74,7 +74,7 @@ static int contaRegistros(const char *b) {
   return n;
 }
 static const char *capturarRelatorio(const char *arq, int caiu, long caiuS) {
-  static char b[65536]; FILE *out = tmpfile(); long n;
+  static char b[1 << 20]; FILE *out = tmpfile(); long n;
   assert(out);
   assert(queda_relatar_sessao(arq, caiu, caiuS, out) == 1);
   rewind(out); n = (long)fread(b, 1, sizeof b - 1, out); b[n] = 0; fclose(out);
@@ -82,7 +82,8 @@ static const char *capturarRelatorio(const char *arq, int caiu, long caiuS) {
 }
 
 int main(void) {
-  char arq[NVT_MAX], ult[NVT_MAX + 8], b[65536];
+  char arq[NVT_MAX], ult[NVT_MAX + 8];
+  static char b[1 << 20];
   pid_t f; int st;
 
   nvt_set(arq, sizeof arq, "/nuvio-queda-reg.txt");
