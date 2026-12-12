@@ -8244,7 +8244,7 @@ static int soNaTv(int op) {
     case AJ_FIL_LIMITE: case AJ_FIL_ORDEM:
     case AJ_ESMAECER: case AJ_BRILHO_PLAYER: case AJ_PROPORCAO_PADRAO: case AJ_MANTER_VIDEO:
     case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE:
-    case AJ_CACHE_SEEK: case AJ_TRAILER_ZOOM_TPK: case AJ_LEG_SYNC_AUDIO: case AJ_MODO_NOITE:
+    case AJ_CACHE_SEEK: case AJ_TRAILER_ZOOM_TPK: case AJ_LEG_SYNC_AUDIO: case AJ_LEG_SYNC_AUDIO_MOVEL: case AJ_LEG_QUEIMAR: case AJ_MODO_NOITE:
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
     case AJ_LIVETV_DIAG: case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: case AJ_TIMESHIFT_LOCAL:
     case AJ_AUDIO_PASSTHROUGH: case AJ_BITSTREAM_TRUEHD: case AJ_BITSTREAM_DTSHD: case AJ_BITSTREAM_EAC3:
@@ -8923,6 +8923,9 @@ static int foraDestaPlataforma(int op) {
   if (op == AJ_DET_TRAILER_SOM) return 1;
   // 2.1: focus border retired in favor of scale + elevation (#852).
   if (op == AJ_BORDA_FOCO) return 1;
+#ifndef NV_TPK
+  if (op == AJ_LEG_QUEIMAR) return 1;   // TorBox burn-in: only the .tpk has it
+#endif
 // Esconder so onde o YouTube nao chega de jeito nenhum: VIDAA mt (iframe
 // bloqueado pelo COEP), Android e o preview de mesa — sem lancador.
 #if (defined(NV_VIDAA) && defined(NV_UM_FIO)) || defined(NV_ANDROID) || \
