@@ -194,6 +194,27 @@ int main(void) {
     assert(igual(a, b)); }
   puts("ok modo reaplicado reenvia o mesmo retangulo (superficie nova)");
 
+  // MINIATURA EM PREENCHER: largura/altura podem existir antes do anuncio do
+  // decoder, mas o recorte de capa espera esse anuncio. Ate la, a animacao usa
+  // janela simples; quando o decoder chega, aplicarAspecto reaplica a miniatura
+  // e o crop sai com o quadro correto.
+  { CatItem tv = {0};
+    snprintf(tv.imdb, sizeof tv.imdb, "fixture-canal");
+    snprintf(tv.titulo, sizeof tv.titulo, "Fixture canal");
+    snprintf(tv.tipo, sizeof tv.tipo, "channel");
+    player_marcar_canal(&tv);
+    player_mini_guia_preencher(1);
+    decoderAnunciado = 0;
+    int antesF = fntN, antesJ = janN;
+    player_minimizar_para_guia(100, 100, 800, 450);
+    quadro(20);
+    assert(fntN == antesF && janN > antesJ);
+    decoderAnunciado = 1;
+    quadro(2);
+    assert(fntN > antesF && fntSW[fntN - 1] < larguraSim);
+  }
+  puts("ok miniatura em preencher espera o anuncio do decoder");
+
   player_encerrar();
   puts("player_aspecto_android: modos distintos, painel aberto e reenvio ok");
   return 0;

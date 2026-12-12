@@ -4861,9 +4861,9 @@ static PlrRect telaCheia(void) {
 static void janelaMandar(PlrRect r) {
   if (mini && miniGuia && miniGuiaPreencher && video_recorte_fonte()) {
     int vw,vh,sw,sh;
-    decoderDimensoesVideo(&vw,&vh);
+    int decoderAnunciou=decoderDimensoesVideo(&vw,&vh);
     sw=vw;sh=vh;
-    if(vw>1&&vh>1&&r.w>1&&r.h>1){
+    if(decoderAnunciou&&vw>1&&vh>1&&r.w>1&&r.h>1){
       if((float)vw/vh>r.w/r.h)sw=(int)(vh*r.w/r.h);
       else sh=(int)(vw*r.h/r.w);
       video_janela_fonte((vw-sw)/2,(vh-sh)/2,sw,sh,
