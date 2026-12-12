@@ -31,6 +31,8 @@
 #include "player.h"
 #include "cdnlink.h"
 #include "streams.h"
+#include "tbburn.h"
+#include "tbqueima.h"
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
@@ -232,6 +234,12 @@ static void *fioApp(void *arg) {
 // Chamada uma vez pelo host, antes do primeiro quadro. Os caminhos vem do
 // Tizen.Applications (res/ e data/ do pacote): no .tpk nao ha HOME util nem
 // pasta ao lado do executavel.
+static void tpkFonteEmFoco(const Stream *fonte) {
+  if (!fonte || fonte->mp4) return;
+  tbburn_procurar_cedo(fonte->url, fonte->hashTorrent[0] ? fonte->hashTorrent : fonte->infoHash,
+                       fonte->arquivo, fonte->tamanhoBytes, "source focused 1 s");
+}
+
 __attribute__((visibility("default")))
 int nv_tpk_iniciar(const char *arte, const char *dados, int w, int h) {
   pthread_t t;
@@ -239,6 +247,12 @@ int nv_tpk_iniciar(const char *arte, const char *dados, int w, int h) {
   char log[600];
   if (iniciado) return 0;
   iniciado = 1;
+  stream_foco_demorado = tpkFonteEmFoco;
+  static const TbqGanchos queima = {
+    tbq_tocar, tbq_bombear, tbq_ativo, tbq_url_player, tbq_erro_player, tbq_fundo, tbq_buscar,
+    tbq_n_audio, tbq_n_legenda, tbq_audio, tbq_legenda, tbq_audio_atual, tbq_escolher_audio, tbburn_ids
+  };
+  video_tpk_queima_ganchos(&queima);
   // O locale do host (.NET, idioma da TV) chega aqui ja aplicado; o main()
   // volta o numerico para o C, e isto cobre o que roda antes dele.
   setlocale(LC_NUMERIC, "C");

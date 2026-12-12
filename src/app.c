@@ -231,6 +231,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "badges.h"
 #include "streams.h"
 #include "tbabrir.h"
+#include "tbburn.h"
 #include "streamfitdur.h"
 #include "streamfitpassiva.h"
 #include "vazao.h"
@@ -2131,6 +2132,9 @@ static int tocarFonteGuardada(void) {
   marco("abrir: fonte guardada, sem busca");
   stream_definir_atual(-1);
   voltaFonte = s;
+#ifdef NV_TPK
+  tbburn_fonte_guardada(s.url, s.hashTorrent[0] ? s.hashTorrent : s.infoHash, s.arquivo, s.tamanhoBytes);
+#endif
 #ifdef NV_ANDROID
   stream_contexto_guardado(&s);
 #endif
@@ -3390,6 +3394,9 @@ static void abrirProximoEpisodio(int t, int e, int apontar) {
   // Consumir/adotar vem antes do encerramento: posplay_fechar e video_parar
   // so podem cancelar os trabalhos que ainda pertencem ao episodio antigo.
   diagnostico_cancelar_vazao();
+#ifdef NV_TPK
+  tbburn_manter_proximo();
+#endif
   player_encerrar();
   limparFonteVOD();
   if (!nv_perfil_sessao_atual(sessaoPerfil) || (titulo = reabrirTitulo(titulo)) < 0) {
@@ -4524,6 +4531,9 @@ static void vigiarAberturaManual(void) {
   Uint32 desde;
   registrarFonteVODTocando();
   if (!fonteManualDesde || tbRec.fase) return;
+#ifdef NV_TPK
+  if (video_tpk_queimar_abrindo()) { fonteManualDesde = SDL_GetTicks() | 1u; return; }
+#endif
   if (!player_aberto() || player_quer_sair() || player_id_canal()[0] ||
       fonteVODAutomatica || aguardandoFonte != 0) {
     fonteManualDesde = 0; return;
@@ -5642,7 +5652,11 @@ static void ligarFiltrosConta(void) {
 void app_shot_ligar_filtros_conta(void) { ligarFiltrosConta(); }
 #endif
 
-static void fonteEmFoco(const Stream *s) { tbabrir_procurar_cedo(s, "source focused 1 s"); }
+static void (*focoAnterior)(const Stream *);
+static void fonteEmFoco(const Stream *s) {
+  tbabrir_procurar_cedo(s, "source focused 1 s");
+  if (focoAnterior) focoAnterior(s);
+}
 
 static void onSegurarIlha(void) {
   if (ajustes_segurar_ilha() == 0) senseui_abrir(1);
@@ -5680,6 +5694,7 @@ static void dicaComparar(const char *imdb) {
 int app_iniciar(const char *dirArte) {
   aioui_arte(dirArte);
   esportesui_recursos(dirArte);
+  if (stream_foco_demorado != fonteEmFoco) focoAnterior = stream_foco_demorado;
   stream_foco_demorado = fonteEmFoco;   // the early TorBox lookup (tbabrir.h)
   // #415: MemAvailable abaixo do piso -> despeja texturas, mkvass, texto,
   // libass e heap; sem isto o aviso so rodava malloc_trim.

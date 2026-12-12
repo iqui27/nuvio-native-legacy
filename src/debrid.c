@@ -2,6 +2,7 @@
 #include "farolanel.h"
 #include "rede.h"
 #include "js.h"
+#include "jsraiz.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1192,7 +1193,9 @@ static char *tbCriarCom(const char *chaveTB, const char *magnet, int soCache, in
            // allow_zip=false: como o NuvioTV (TorboxDirectDebridResolver.kt)
            "--" BND "\r\nContent-Disposition: form-data; name=\"allow_zip\"\r\n\r\nfalse\r\n"
            "--" BND "--\r\n", magnet, soCache ? "true" : "false");
-  return rede_postar_st(url, 15, cab, corpo, st);
+  char *resposta = rede_postar_st(url, 15, cab, corpo, st);
+  apagarSegredo(auth, sizeof auth);
+  return resposta;
 }
 static char *tb_criar(const char *magnet, int soCache, int *st) {
   const DebridContexto *ctx = contextoDoFio();
@@ -2071,22 +2074,63 @@ int debrid_resolver_escolhido(const char *infoHash, int fileIdx, char *url,
 // sai "sem chave".
 static int contaEntrar(DebridContexto *c);
 static void contaSair(int aberto);
-static int tbChaveSessao(char *dst, size_t n, uint64_t *sess) {
+int debrid_tb_chave_sessao(char *dst, size_t n, uint64_t *sess) {
   int ok;
-  if (!atomic_load(&habilitado)) { if (dst && n) dst[0] = 0; return 0; }
+  if (!dst || !n) return 0;
   pthread_mutex_lock(&chaveTrava);
-  snprintf(dst, n, "%s", chave[STB]);
-  ok = dst[0] != 0;
+  ok = atomic_load(&habilitado) && chave[STB][0] && strlen(chave[STB]) < n;
+  snprintf(dst, n, "%s", ok ? chave[STB] : "");
   if (sess) *sess = sessaoAtual;
   pthread_mutex_unlock(&chaveTrava);
   return ok;
 }
-static int tbChave(char *dst, size_t n) { return tbChaveSessao(dst, n, NULL); }
+static int tbChave(char *dst, size_t n) { return debrid_tb_chave_sessao(dst, n, NULL); }
+
+int debrid_tb_sessao_atual(uint64_t sessao) {
+  pthread_mutex_lock(&chaveTrava);
+  int atual = atomic_load(&habilitado) && sessao == sessaoAtual;
+  pthread_mutex_unlock(&chaveTrava);
+  return atual;
+}
 
 int debrid_tb_disponivel(void) {
   char k[200];
   if (!tbChave(k, sizeof k)) return 0;
+  apagarSegredo(k, sizeof k);
   return atomic_load(&semPlano[STB]) ? -1 : 1;
+}
+
+char *debrid_tb_api_get(const char *rota, int prazo, int *st) {
+  char chaveTb[200];
+  if (st) *st = 0;
+  if (!tbChave(chaveTb, sizeof chaveTb)) return NULL;
+  char *resposta = debrid_tb_api_get_com_chave(rota, prazo, st, chaveTb);
+  apagarSegredo(chaveTb, sizeof chaveTb);
+  return resposta;
+}
+
+char *debrid_tb_api_get_com_chave(const char *rota, int prazo, int *st, const char *chaveTb) {
+  char url[1400], auth[260];
+  const char *cab[] = {auth, NULL};
+  if (st) *st = 0;
+  if (!rota || !*rota || !chaveTb || !*chaveTb) return NULL;
+  int tamanho = snprintf(url, sizeof url, TB "/%s", rota);
+  if (tamanho < 0 || (size_t)tamanho >= sizeof url) return NULL;
+  snprintf(auth, sizeof auth, "Authorization: Bearer %s", chaveTb);
+  char *resposta = rede_baixar_st(url, prazo > 0 ? prazo : 20, cab, st);
+  apagarSegredo(auth, sizeof auth);
+  return resposta;
+}
+
+void debrid_tb_redigir(char *texto) {
+  char chaveTb[200], *trecho;
+  if (!texto || !tbChave(chaveTb, sizeof chaveTb)) return;
+  size_t tamanho = strlen(chaveTb);
+  while (tamanho >= 8 && (trecho = strstr(texto, chaveTb)) != NULL) {
+    memcpy(trecho, "***", 3);
+    memmove(trecho + 3, trecho + tamanho, strlen(trecho + tamanho) + 1);
+  }
+  apagarSegredo(chaveTb, sizeof chaveTb);
 }
 
 char *debrid_tb_mylist(int usenet, int id, int pagina, int fresco, int *st) {
@@ -2096,7 +2140,7 @@ char *debrid_tb_mylist(int usenet, int id, int pagina, int fresco, int *st) {
   int codigo = 0;
   unsigned long t0, dt;
   if (st) *st = 0;
-  if (!tbChaveSessao(k, sizeof k, &sessReq)) return NULL;
+  if (!debrid_tb_chave_sessao(k, sizeof k, &sessReq)) return NULL;
   if (id > 0)
     snprintf(url, sizeof url, TB "/%s/mylist?id=%d%s", usenet ? "usenet" : "torrents", id,
              fresco ? "&bypass_cache=true" : "");
@@ -2110,6 +2154,8 @@ char *debrid_tb_mylist(int usenet, int id, int pagina, int fresco, int *st) {
   dt = saudeAgoraMs() - t0;
   if (st) *st = codigo;
   saudeRegistrar(STB, (unsigned)dt, saudeHttpOk(STB, codigo, r), k, sessReq, 0);
+  apagarSegredo(k, sizeof k);
+  apagarSegredo(auth, sizeof auth);
   return r;
 }
 
@@ -2122,7 +2168,7 @@ int debrid_tb_link(int usenet, int id, int arquivo, char *url, unsigned n) {
   uint64_t sessReq = 0;
   unsigned long t0, dt;
   if (url && n) url[0] = 0;
-  if (!url || n == 0 || id <= 0 || arquivo < 0 || !tbChaveSessao(k, sizeof k, &sessReq)) return 0;
+  if (!url || n == 0 || id <= 0 || arquivo < 0 || !debrid_tb_chave_sessao(k, sizeof k, &sessReq)) return 0;
   cab[0] = NULL;
   if (usenet)
     snprintf(u, sizeof u, TB "/usenet/requestdl?token=%s&usenet_id=%d&file_id=%d&redirect=false", k, id, arquivo);
@@ -2132,6 +2178,8 @@ int debrid_tb_link(int usenet, int id, int arquivo, char *url, unsigned n) {
   r = rede_baixar_st(u, 15, cab, &st);
   dt = saudeAgoraMs() - t0;
   saudeRegistrar(STB, (unsigned)dt, saudeHttpOk(STB, st, r), k, sessReq, 0);
+  apagarSegredo(k, sizeof k);
+  apagarSegredo(u, sizeof u);
   ok = ok2xx(r, st) && js_texto_raiz(r, "data", url, n) && !strncmp(url, "http", 4);
   if (!ok) {
     // O texto do proprio TorBox (sem chave nem URL): "error"/"detail" dizem se
@@ -2148,19 +2196,22 @@ int debrid_tb_link(int usenet, int id, int arquivo, char *url, unsigned n) {
 }
 
 int debrid_tb_adicionar(const char *hash) {
-  char h[80], magnet[300], k[200];
+  char chaveTb[200];
+  if (!tbChave(chaveTb, sizeof chaveTb)) return -1;
+  int tid = debrid_tb_adicionar_com_chave(hash, chaveTb);
+  apagarSegredo(chaveTb, sizeof chaveTb);
+  return tid;
+}
+
+int debrid_tb_adicionar_com_chave(const char *hash, const char *chaveTb) {
+  char h[80], magnet[300];
   char *r; int st = 0, tid;
-  if (!hash || !*hash || !tbChave(k, sizeof k)) return -1;
+  if (!hash || !*hash || !chaveTb || !*chaveTb) return -1;
   hashMin(h, sizeof h, hash);
   snprintf(magnet, sizeof magnet, "magnet:?xt=urn:btih:%s", h);
-  r = tbCriarCom(k, magnet, 1, &st);
+  r = tbCriarCom(chaveTb, magnet, 1, &st);
   tid = ok2xx(r, st) ? (int)js_num(r, NULL, "torrent_id", -1) : -1;
-  if (tid < 0) {
-    char erro[96] = "", det[160] = "";
-    if (r) { js_texto_raiz(r, "error", erro, sizeof erro); js_texto_raiz(r, "detail", det, sizeof det); }
-    printf("[partes] TorBox createtorrent (so em cache): HTTP %d%s%s%s%s\n", st,
-           erro[0] ? ", error=" : "", erro, det[0] ? ", detail=" : "", det);
-  }
+  if (tid < 0) printf("[partes] TorBox createtorrent (so em cache): HTTP %d\n", st);
   free(r);
   return tid;
 }
@@ -2169,13 +2220,14 @@ int debrid_tb_adicionar(const char *hash) {
 // stuck item is deleted, so a file TorBox no longer has cached is never taken
 // out of the account (the re-add is cached only and would be refused).
 // 1 cached, 0 not cached, -1 no answer / no key. BLOCKS.
-int debrid_tb_em_cache(const char *hash) {
+static int tbEmCache(const char *hash, const char *chaveTb) {
   char h[80], rota[200];
   char *r; int st = 0, v;
   if (!hash || strlen(hash) < 40) return -1;
   hashMin(h, sizeof h, hash);
   snprintf(rota, sizeof rota, "torrents/checkcached?hash=%s&format=list", h);
-  { // get_auth needs a context: the recovery thread has none (it always
+  if (chaveTb) r = debrid_tb_api_get_com_chave(rota, 15, &st, chaveTb);
+  else { // get_auth needs a context: the recovery thread has none (it always
     // answered "no answer" before, so a stuck item was never re-added).
     DebridContexto c;
     int aberto = contaEntrar(&c);
@@ -2185,6 +2237,11 @@ int debrid_tb_em_cache(const char *hash) {
   v = js_array(r, NULL, "data") != NULL;
   free(r);
   return v;
+}
+
+int debrid_tb_em_cache(const char *hash) { return tbEmCache(hash, NULL); }
+int debrid_tb_em_cache_com_chave(const char *hash, const char *chaveTb) {
+  return chaveTb && *chaveTb ? tbEmCache(hash, chaveTb) : -1;
 }
 
 // DEBRID CACHE FOR A WHOLE SOURCE LIST (owner 27/11/2026, LG log: "AIO | TB
@@ -2289,21 +2346,27 @@ int debrid_cache_lote(int servico, const char (*hashes)[48], int n, signed char 
 // it by its hash. POST torrents/controltorrent {torrent_id, operation:delete}.
 // 1 = TorBox said yes. BLOCKS.
 int debrid_tb_apagar(int item) {
-  char url[300], auth[260], corpo[96], k[200], ok_[16];
+  char chaveTb[200];
+  if (!tbChave(chaveTb, sizeof chaveTb)) return 0;
+  int ok = debrid_tb_apagar_com_chave(item, chaveTb);
+  apagarSegredo(chaveTb, sizeof chaveTb);
+  return ok;
+}
+
+int debrid_tb_apagar_com_chave(int item, const char *chaveTb) {
+  char url[300], auth[260], corpo[96], ok_[16];
   const char *cab[3];
   char *r; int st = 0, ok;
-  if (item <= 0 || !tbChave(k, sizeof k)) return 0;
+  if (item <= 0 || !chaveTb || !*chaveTb) return 0;
   snprintf(url, sizeof url, TB "/torrents/controltorrent");
-  snprintf(auth, sizeof auth, "Authorization: Bearer %s", k);
+  snprintf(auth, sizeof auth, "Authorization: Bearer %s", chaveTb);
   cab[0] = auth; cab[1] = "Content-Type: application/json"; cab[2] = NULL;
   snprintf(corpo, sizeof corpo, "{\"torrent_id\":%d,\"operation\":\"delete\"}", item);
   r = rede_postar_st(url, 15, cab, corpo, &st);
+  apagarSegredo(auth, sizeof auth);
   ok = ok2xx(r, st) && !(js_bruto(r, NULL, "success", ok_, sizeof ok_) && strncmp(ok_, "true", 4));
-  { char erro[96] = "", det[160] = "";
-    if (r) { js_texto_raiz(r, "error", erro, sizeof erro); js_texto_raiz(r, "detail", det, sizeof det); }
-    printf("[partes] TorBox controltorrent delete %d: HTTP %d, %s%s%s%s%s\n", item, st, ok ? "ok" : "refused",
-           erro[0] ? ", error=" : "", erro, det[0] ? ", detail=" : "", det);
-    fflush(stdout); }
+  printf("[partes] TorBox controltorrent delete %d: HTTP %d, %s\n", item, st, ok ? "ok" : "refused");
+  fflush(stdout);
   free(r);
   return ok;
 }

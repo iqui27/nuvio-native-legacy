@@ -30,6 +30,7 @@ time_t debrid_test_time(time_t *dst) {
 
 #define K_RD "CHAVE-RD-SEGREDO-1"
 #define K_TB "CHAVE-TB-SEGREDO-2"
+#define K_TB_B "OUTRA-CHAVE-TB-DETALHE"
 #define K_PM "CHAVE-PM-SEGREDO-3"
 #define K_AD "CHAVE-AD-SEGREDO-4"
 #define K_AD_LOCAL "CHAVE-AD-LOCAL-5"
@@ -45,6 +46,7 @@ static char  ctCriarTB[120];                   // Content-Type do createtorrent
 static char  urlRequestdl[900];                // a URL com o token na query
 static char  corpoCacheCheckPM[600], corpoDirectdlPM[600];
 static int   bateuTB[4];        // checkcached, createtorrent, mylist, requestdl
+static int restaurando, controles, criacoesFixas;
 static int   bateuPM[2];        // cache/check, directdl
 static int   loteTB, lotePM;    // list cache checks
 static int   bateuRDUnrestrict, rdListas, adListas;
@@ -227,8 +229,18 @@ char *rede_postar_st(const char *url, int s, const char *const *cab,
       return dup2s("{\"download\":\"https://x.download.real-debrid.com/d/QQ/Show.S02E05.mkv\","
                    "\"filename\":\"Show.S02E05.mkv\"}"); }
   }
-  // --- TorBox: createtorrent e o unico POST
   if (strstr(url, "api.torbox.app")) {
+    if (restaurando) {
+      assert(cab && cab[0] && !strcmp(cab[0], "Authorization: Bearer " K_TB));
+      if (strstr(url, "/torrents/controltorrent")) {
+        assert(strstr(corpo, "\"torrent_id\":77") && strstr(corpo, "\"operation\":\"delete\""));
+        controles++;
+        debrid_definir_chave_local("torbox", K_TB_B);
+        *st = restaurando == 1 ? 200 : 503;
+        return dup2s("{\"success\":true,\"error\":\"" K_TB "\",\"detail\":\"" K_TB_B "\"}");
+      }
+      criacoesFixas++;
+    }
     assert(strstr(url, "/v1/api/torrents/createtorrent"));
     snprintf(ctCriarTB, sizeof ctCriarTB, "%s", ct);
     // o corpo e multipart de verdade, com os dois campos que a API pede
@@ -289,6 +301,11 @@ char *rede_postar_st(const char *url, int s, const char *const *cab,
 
 char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
   (void)s; *st = 200;
+  if (!strcmp(url, "https://api.torbox.app/v1/api/stream/createstream?id=42")) {
+    assert(s == 17 && cab && cab[0] && !cab[1]);
+    assert(!strcmp(cab[0], "Authorization: Bearer " K_TB));
+    return dup2s("{\"success\":true}");
+  }
   if (strstr(url, "/rest/1.0/user")) return contaResposta(DEBRID_RD, cab, NULL, st);
   if (strstr(url, "/user/me?settings=false")) return contaResposta(DEBRID_TB, cab, NULL, st);
   if (strstr(url, "api.alldebrid.com/v4/user")) return adResp(url, cab, NULL, st);
@@ -341,6 +358,7 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
       return dup2s("{\"success\":true,\"data\":[{\"name\":\"x\",\"hash\":\"ccccccccccccccccccccccccccccccccccccccc9\"}]}");
     }
     if (strstr(url, "torrents/checkcached")) {
+      if (restaurando) assert(cab && cab[0] && !strcmp(cab[0], "Authorization: Bearer " K_TB));
       bateuTB[0]++;
       // hash SEMPRE em minusculas: o teste manda "DEADBEEF" e a API compara texto
       assert(strstr(url, "hash=deadbeef") && strstr(url, "format=list"));
@@ -1319,6 +1337,19 @@ static void contas(void) {
   OK("contas RD/TB/PM: fixtures active/expired/badkey, cache, offline, play e troca de chave");
 }
 
+static void torboxStream(void) {
+  char texto[] = "token=" K_TB "&key=" K_TB;
+  int st = 500;
+  debrid_esquecer();
+  assert(!debrid_tb_api_get("stream/createstream?id=42", 17, &st) && !st);
+  debrid_definir_chave("torbox", K_TB);
+  char *resposta = debrid_tb_api_get("stream/createstream?id=42", 17, &st);
+  assert(st == 200 && resposta && !strcmp(resposta, "{\"success\":true}"));
+  free(resposta);
+  debrid_tb_redigir(texto);
+  assert(!strcmp(texto, "token=***&key=***"));
+}
+
 static void airlock(void) {
   char det[160] = "";
   // sem chave nao ha PUT nenhum
@@ -1436,6 +1467,32 @@ static void contasAdRd(void) {
   debrid_definir_chave_local("alldebrid", "");
 }
 
+static void restaurarNaOrigem(void) {
+  char original[200];
+  uint64_t sessao;
+  debrid_abrir_sessao(991);
+  debrid_definir_chave("torbox", K_TB);
+  tbEmCache = 1;
+  for (int caso = 1; caso <= 2; caso++) {
+    unsigned conta = debrid_tb_geracao();
+    restaurando = caso;
+    assert(debrid_tb_chave_sessao(original, sizeof original, &sessao));
+    assert(sessao == 991 && debrid_tb_sessao_atual(sessao) && !strcmp(original, K_TB));
+    assert(debrid_tb_apagar_com_chave(77, original) == (caso == 1));
+    assert(debrid_tb_geracao() != conta && debrid_tb_sessao_atual(sessao));
+    assert(debrid_tb_em_cache_com_chave(H40, original) == 1);
+    tbCriar403 = caso == 2;
+    assert(debrid_tb_adicionar_com_chave(H40, original) == (caso == 1 ? 77 : -1));
+    assert(tbSoCache && controles == caso && criacoesFixas == caso);
+    debrid_definir_chave_local("torbox", "");
+  }
+  restaurando = tbCriar403 = 0;
+  debrid_abrir_sessao(992);
+  assert(!debrid_tb_sessao_atual(sessao));
+  assert(!debrid_tb_chave_sessao(original, sizeof original, &sessao) && !original[0]);
+  OK("TorBox restaura com a chave original mesmo depois da troca local");
+}
+
 int main(void) {
   unsigned scope = debrid_tb_geracao();
   debrid_abrir_sessao(100);
@@ -1487,8 +1544,10 @@ int main(void) {
   negativaParcial();
   servicoEspecifico();
   parser();
+  torboxStream();
   airlock();
   contasAdRd();
+  restaurarNaOrigem();
 
   fflush(stdout);
   assert(dup2(velho, 1) >= 0);
@@ -1506,6 +1565,7 @@ int main(void) {
   // oferece outro jeito — ela nao pode vazar por um printf de diagnostico.
   assert(!strstr(capt, K_RD));
   assert(!strstr(capt, K_TB));
+  assert(!strstr(capt, K_TB_B));
   assert(!strstr(capt, K_PM));
   assert(!strstr(capt, "CHAVE-AD"));               // AllDebrid: conta, "2" e local
   assert(!strstr(capt, "fulano-segredo"));         // nem o usuario da conta
@@ -1551,6 +1611,7 @@ int main(void) {
     assert(debrid_ativo() == 0);
     assert(debrid_tb_disponivel() == 0);
     assert(debrid_tb_mylist(0, 0, 1, 1, &st) == NULL);
+    assert(!debrid_tb_api_get("stream/createstream?id=42", 17, &st) && !st);
     assert(debrid_tb_link(0, 1, 0, msg, sizeof msg) == 0);
     assert(debrid_tb_adicionar("deadbeefdeadbeefdeadbeefdeadbeefdeadbeef") == -1);
     assert(debrid_tb_airlock(0, 1, 1, msg, sizeof msg) == 0);

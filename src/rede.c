@@ -25,6 +25,14 @@
 #include <time.h>
 #include <limits.h>
 #include <ctype.h>
+#include <stdatomic.h>
+
+static atomic_int tbEmVoo, tbPico;
+int rede_torbox_em_voo(int *pico) {
+  int agora = atomic_load(&tbEmVoo);
+  if (pico) *pico = atomic_exchange(&tbPico, agora);
+  return agora;
+}
 
 /* Jobs nao dependem de TLS nem dos controles antigos por fio. O grupo e
  * retido pelos jobs, e a requisicao retem seu job ate terminar. */
@@ -1495,6 +1503,7 @@ int rede_tls_enviar(RedeTls *t, const void *buf, size_t n) { (void)t; (void)buf;
 int rede_tls_tentar_enviar(RedeTls *t, const void *buf, size_t n, size_t *foi) { (void)t; (void)buf; (void)n; if (foi) *foi = 0; return -1; }
 int rede_tls_receber(RedeTls *t, void *buf, size_t n, int esperaMs) { (void)t; (void)buf; (void)n; (void)esperaMs; return -1; }
 void rede_tls_fechar(RedeTls *t) { (void)t; }
+void rede_fio_fechar(void) {}
 
 #else
 
@@ -2080,7 +2089,7 @@ static void v4VigiaPegar(void *c, CancelVigia *v) {
 // performTmdb/performTmdbCv. A marca e do host DO URL DO PEDIDO: um
 // redirecionamento que a libcurl segue internamente herda a familia desta
 // tentativa, como sempre.
-static int performV4(void *c, const char *url, CancelVigia *v) {
+static int performV4Interno(void *c, const char *url, CancelVigia *v) {
   CancelVigia local;
   unsigned long t0 = redeAgoraMs();
   unsigned long agora, prazoMs = redePrazoAtualMs;
@@ -2312,6 +2321,32 @@ static void descartarHandle(void *c) {
     hostsEsquecer();
   }
 }
+void rede_fio_fechar(void) {
+  if (!curl_reset) return;
+  pthread_once(&handleUma, handleCriarChave);
+  HandlePool *pool = pthread_getspecific(handleChave);
+  if (pool && pool->c) descartarHandle(pool->c);
+}
+
+static int urlTorbox(const char *url) {
+  const char *host = url ? strstr(url, "://") : NULL;
+  if (!host) return 0;
+  host += 3;
+  size_t tamanho = strcspn(host, "/?#");
+  for (size_t pos = 0; pos + 6 <= tamanho; pos++)
+    if (!strncasecmp(host + pos, "tb-cdn", 6) || !strncasecmp(host + pos, "torbox", 6)) return 1;
+  return strstr(url, "/torbox/") != NULL;
+}
+
+static int performV4(void *c, const char *url, CancelVigia *vigia) {
+  if (!urlTorbox(url)) return performV4Interno(c, url, vigia);
+  int agora = atomic_fetch_add(&tbEmVoo, 1) + 1, pico = atomic_load(&tbPico);
+  while (pico < agora && !atomic_compare_exchange_weak(&tbPico, &pico, agora)) {}
+  int resultado = performV4Interno(c, url, vigia);
+  atomic_fetch_sub(&tbEmVoo, 1);
+  return resultado;
+}
+
 static void soltarHandleDesde(void *c, int r, const char *url, unsigned primeiraMs) {
   // #382: HTTP recebido prova conectividade mesmo se o corpo falhou/parou.
   // O CURLcode original continua com o chamador e no painel de pedidos.

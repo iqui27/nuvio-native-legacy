@@ -20,6 +20,7 @@
 // "[video] tpk: first subtitle cue ..." ou "... no subtitle cue in 60 s ...".
 #ifdef NV_TPK
 #include "video.h"
+#include "tbqueima.h"
 #include "nv_ticks.h"
 #include "mediaurl.h"
 #include "video_reconexao.h"
@@ -533,6 +534,10 @@ void nv_tpk_video_posicao(int ms, int motivo, int consultaMs, long long carimboN
   if (motivo <= 1) atomic_store(&posIncerta, 0);   // a TV ja disse onde caiu depois do seek
 }
 
+static const TbqGanchos *queima;
+void video_tpk_queima_ganchos(const TbqGanchos *ganchos) { queima = ganchos; }
+static int queimado(void) { return queima && queima->ativo(); }
+
 void video_escolher_audio(int i);
 
 static int convPossivel(void);
@@ -635,7 +640,7 @@ void nv_tpk_video_faixas_fim(int selAudio, int selLeg) {
   fflush(stdout);
   // Convertido: a lista que vale e a do arquivo (sondaMkv a monta); a do player
   // e so a faixa AC3 que ele recebe.
-  if (cv.ativo) { reconFaixasPend = 0; return; }
+  if (cv.ativo || queimado()) { reconFaixasPend = 0; return; }
   // Recarregar de reconexao: as faixas que a pessoa tinha, e nao a preferencia.
   // Sem audio ainda (o host rele em 2 s, #165), o audio fica para a releitura.
   if (reconFaixasPend) {
@@ -1005,6 +1010,7 @@ typedef struct { char orig[NV_MEDIA_URL_MAX]; char cab[2048]; unsigned ger; int 
 void video_tpk_cdn_arquivo(const char *url, int usenet, int item, int file) {
   if (!ativo || !url || strcmp(url, urlAtual) || item <= 0 || file < 0) return;
   cdn.arquivo = 1; cdn.usenet = usenet; cdn.item = item; cdn.file = file;
+  if (queima) queima->ids(url, usenet, item, file);
   mkvfix_arquivo_atualizar(hostUrl, usenet, item, file);
   cdn.usado = 1; cdn.em = SDL_GetTicks();
 }
@@ -1035,7 +1041,7 @@ static Uint32 cdnIdade(void) { return cdn.usado ? SDL_GetTicks() - cdn.em : 0; }
 // O link do CDN do player ja passou da validade (cdnlink_validade_ms): toda
 // conexao nova dele (seek, retomar) arrisca o link vencido.
 static int cdnVelho(void) {
-  return cdn.usado && !cv.ativo && !mf.ativo && cdnG.validade_ms && cdnIdade() > cdnG.validade_ms();
+  return cdn.usado && !queimado() && !cv.ativo && !mf.ativo && cdnG.validade_ms && cdnIdade() > cdnG.validade_ms();
 }
 
 // Abre urlAtual pelo CDN. 1 = cuidou da abertura (ja abriu com o link da
@@ -1359,7 +1365,9 @@ static void abrirSessao(void) {
   sessao++;
   velEnviada = 100;   // Player novo no host: nasce em 1x
   if (!hAbrir) { falhou = 1; printf("[video] tpk: host sem player\n"); return; }
-  if (cv.ativo) {
+  if (queimado()) {
+    hostAbrir(queima->url(), "");
+  } else if (cv.ativo) {
     // O player le do servidor local; os cabecalhos do addon sao da fonte (o
     // servidor ja os usa), nao do 127.0.0.1.
     cv.abriuEm = SDL_GetTicks(); cv.tocou = 0;
@@ -1396,7 +1404,19 @@ static int trilhaParaConverter(int tvLista);
 static int trilhaPelaOrdem(void);
 static int videoConvertivel(void);
 
+void tbq_host_reabrir(double alvo, int audio) {
+  nv_recon_zerar(&recon);
+  reconErroPend = reconLinhaRede = reconBuscaUsr = 0;
+  reconAudio = audio; reconLeg = -1; reconFaixasPend = audio >= 0;
+  reconBuscarMs = alvo > 0.0 ? (int)(alvo * 1000.0) : -1;
+  reconPausa = pausaPedida ? 1 : -1;
+  cv.reabrindo = 1; cv.posMantida = alvo; cv.reabriuEm = SDL_GetTicks(); cv.reabTocandoEm = 0;
+  cv.reabSeekUsr = 0; cv.reabAck = reconBuscarMs < 0; cv.reabGer = 0;
+  abrirSessao();
+}
+
 int video_tocar(const char *u) {
+  if (queima) queima->tocar();
   pthread_mutex_lock(&infoTrava); memset(&infoTpk, 0, sizeof infoTpk); pthread_mutex_unlock(&infoTrava);
   retZerar();
   mkvfix_adiantar_soltar("another video");
@@ -2435,7 +2455,8 @@ static void fundoAplicar(double alvoPlayer) {
   }
   retAlvo = fundoPosicao(ms, alvoPlayer);
   if (!isfinite(retAlvo) || retAlvo < 0.0) retAlvo = 0.0;
-  if (!retomando) { retAudio = audioAtual; retLeg = legAtual; }
+  if (!retomando) { retAudio = video_audio_atual(); retLeg = video_legenda_atual(); }
+  if (queima) queima->fundo(&retAlvo);
   if (durMs > 0) retDurMs = durMs;
   printf("[fundo] session suspended at %.3f s (%s; host %d ms) state: ready=%d playing=%d pause=%d buffering=%d "
          "converted=%d mkvfix=%d cdn=%d audio=%d sub=%d%s\n",
@@ -2642,7 +2663,7 @@ void video_bombear(void) {
   pthread_mutex_unlock(&hostTrava);
   if (erroGer) {
 #ifdef NV_TPK40
-    if (erroPreparo && ativo && !parado && reconPermitida && !cv.ativo && !emTrailer && !mf.ativo &&
+    if (erroPreparo && ativo && !parado && reconPermitida && !queimado() && !cv.ativo && !emTrailer && !mf.ativo &&
         !mf.relayTentou && !strncmp(hostUrl, "https://", 8) &&
         !strstr(hostUrl, "://127.0.0.1") && !strstr(hostUrl, "://localhost")) {
       // Este ramo desvia do EV_ERRO para tentar o relay TLS: a falha do
@@ -2659,8 +2680,10 @@ void video_bombear(void) {
 #endif
       nv_tpk_video_evento(EV_ERRO, erroCod, 0);
   }
-  mfBombear();
-  convBombear();
+  if (!queimado()) {
+    mfBombear();
+    convBombear();
+  }
   reabrindoVigiar();
   escolhasPendentes();
   legendaVigiarSilencio(SDL_GetTicks());
@@ -2679,7 +2702,15 @@ void video_bombear(void) {
   // Ao vivo (sem reconexao) a tecla recusada so e ignorada, como antes do #412.
   if (!emRet && preso >= -1 && ativo && reconPermitida && !terminou && !recon.pendente && !falhou) recuperarPlayer(preso);
   if (emRet) vigiaAtiva = 0; else vigiarPlayer(pos);
-  sondaMkv(pos);
+  if (!queimado()) sondaMkv(pos);
+  if (queima && !emRet && ativo && !parado && !reconErroPend) {
+    unsigned anterior = sessao;
+    TbqVista vista = { ativo, pronto, tocando,
+                       reconPermitida && !emCartao && !cv.ativo && !cv.sondando && !recon.pendente && !falhou,
+                       emTrailer, pos, durMs / 1000.0 };
+    queima->bombear(&vista);
+    if (anterior != sessao) return;
+  }
   if (pronto && pos > 0.5) reconIniciou = 1;
   if (pronto && !cv.reabrindo && posReal() > 0.5) cv.fonteTocou = 1;
   if (cv.ativo && pronto && !cv.reabrindo && (cv.deslocOk || !cv.prog) && posReal() > 0.5) cv.posConhecida = posReal();
@@ -2737,6 +2768,10 @@ void video_bombear(void) {
       nv_recon_expirou(&recon, SDL_GetTicks())) {
     reconErroCod = NV_RECON_TPK_CONNECTION_FAILED; reconErroPend = 1;
     farolprod_erro(FP_TIZEN_TPK, NULL, NV_RECON_TPK_CONNECTION_FAILED, 0);
+  }
+  if (reconErroPend && queimado() && !parado && !emRet) {
+    queima->erro(reconErroCod);
+    return;
   }
   if (reconErroPend && !cv.ativo && !parado) {
     Uint32 agora = SDL_GetTicks();
@@ -2842,6 +2877,7 @@ void video_bombear(void) {
   }
 }
 void video_parar(void) {
+  if (queima) queima->tocar();
   hostInvalidar();
   atomic_store(&fimSessaoVelha, 0);
   if (suspenso || retomando || retDesistiu) { printf("[fundo] player closed: resume state cleared\n"); fflush(stdout); }
@@ -2911,6 +2947,7 @@ int video_pausa_confirmada(void) {
 }
 void video_volume(int pct) { if (hVolume) hVolume(pct); }
 void video_buscar(double s) {
+  if (queima) queima->buscar(s);
   // Seek entre o EV_FIM e o bombeamento que o consumiria: o `terminou = 0`
   // dos caminhos abaixo pularia a limpeza do fim e a reabertura velha (capa e
   // posicao seguradas) sobreviveria ao seek novo, confirmado e tudo.
@@ -2995,7 +3032,7 @@ void video_buscar(double s) {
   // Seek com o link do CDN vencido: o seek abriria uma conexao nova com ele.
   if (pronto && cdnVelho()) { cdnRenovar(s, "seek"); cv.reabSeekUsr = 1; if (atomic_exchange(&terminou, 0)) fimConsumir(); return; }
   // MKV com o indice so no segundo SeekHead (mkvfix.h): a TV recusaria.
-  if (!cv.ativo && !mf.ativo && pronto) {
+  if (!queimado() && !cv.ativo && !mf.ativo && pronto) {
     if (!mf.sondou) mfSondar();
     if (mf.sondou) {
       int e = mkvfix_estado();
@@ -3488,11 +3525,11 @@ void video_tpk_log_host(const char *linha) {
   if (!conflito) { printf("[video] tpk: outro app tomou o video da TV; trailers automaticos desligados nesta sessao\n"); fflush(stdout); farolprod_erro(FP_TIZEN_TPK, linha, 0, 0); }
   conflito = 1;
 }
-int  video_n_audio(void) { return nAudio; }
-int  video_n_legenda(void) { return nLeg; }
-const VideoFaixa *video_audio(int i) { return (i >= 0 && i < nAudio) ? &faixaAudio[i] : 0; }
-const VideoFaixa *video_legenda(int i) { return (i >= 0 && i < nLeg) ? &faixaLeg[i] : 0; }
-int  video_legenda_ordinal_mkv(int i) { return (i >= 0 && i < nLeg) ? faixaLeg[i].ordinalMkv : -1; }
+int  video_n_audio(void) { return queimado() ? queima->nAudio() : nAudio; }
+int  video_n_legenda(void) { return queimado() ? queima->nLegenda() : nLeg; }
+const VideoFaixa *video_audio(int i) { return queimado() ? queima->audio(i) : (i >= 0 && i < nAudio) ? &faixaAudio[i] : 0; }
+const VideoFaixa *video_legenda(int i) { return queimado() ? queima->legenda(i) : (i >= 0 && i < nLeg) ? &faixaLeg[i] : 0; }
+int  video_legenda_ordinal_mkv(int i) { const VideoFaixa *faixa = video_legenda(i); return faixa ? faixa->ordinalMkv : -1; }
 // #269: a sonda de verdade (antes era sempre 2, "nao e MKV", e nenhuma faixa
 // ia ao overlay). 0 enquanto procura, ou com o cabecalho lido e ainda nao
 // aplicado as faixas (sondaMkv, no proximo bombear); 2 quando nao e MKV.
@@ -3505,9 +3542,10 @@ int  video_mkv_sondado(void) {
 // Barato: a folha chama a cada quadro enquanto espera. O Range sai no proximo
 // bombear, sem esperar os 5 s de video (precisa do prepare feito).
 void video_sondar_mkv_agora(void) { if (mkvEstado == 1) mkvSondarJa = 1; }
-int  video_audio_atual(void) { return audioAtual; }
-int  video_legenda_atual(void) { return legAtual; }
+int  video_audio_atual(void) { return queimado() ? queima->audioAtual() : audioAtual; }
+int  video_legenda_atual(void) { return queimado() ? -1 : legAtual; }
 void video_escolher_audio(int i) {
+  if (queima && (queima->escolherAudio(i) || queimado())) return;
   if (i < 0 || i >= nAudio) return;
   // Faixa DTS/TrueHD do arquivo (a TV nao a lista): converte essa.
   if (faixaAudio[i].numero < 0 && faixaAudio[i].stream_id > 0) {
@@ -3535,6 +3573,7 @@ void video_escolher_audio(int i) {
   if (hEscolher) hEscolher(0, faixaAudio[i].numero);
 }
 void video_escolher_legenda(int i) {
+  if (queimado()) { legAtual = -1; return; }
   if (i >= nLeg) return;
   // Convertendo, as legendas sao as do arquivo: texto vai ao overlay do app
   // (faixas.c/mkvass, lendo a fonte original); o fluxo convertido nao tem

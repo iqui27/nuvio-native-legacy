@@ -1031,6 +1031,7 @@ typedef enum {
   // Fluxo 02 · P-01 (Kfdu2): o estilo da pagina de detalhe do titulo na TV.
   // 0 Orbit (padrao) · 1 Tabs · 2 Stage · 3 Showcase. Por aparelho/perfil.
   AJ_PAGINA_ESTILO,
+  AJ_LEG_QUEIMAR,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -2378,6 +2379,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Downmix estéreo Android", V_LIGA, 2),
   ESC("Progresso da temporada", V_DET_PROG, 2),
   ESC("Estilo de página", V_PAGINA_ESTILO, 4),
+  ESC("TorBox", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2829,6 +2831,7 @@ static const char *CHAVE[] = {
   "androidStereoDownmixLocal",
   "detalheProgressoTrilhaLocal",
   "paginaEstiloLocal",
+  "legendaQueimarLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3124,9 +3127,11 @@ static float legendaEspera;
 static int bibliotecaFonteEscolhida;
 static int valor[] = {
 #include "ajustes_ux_padrao.inc"
+  0,
 };
 static const int valorPadrao[] = {
 #include "ajustes_ux_padrao.inc"
+  0,
 };
 static int performanceAutoVersao, vidroOpacVersao;
 static const int performanceAuto[] = {
@@ -4328,6 +4333,14 @@ static void ajPenFeaturesApply(void) {
 }
 int ajustes_audio_offset_ms(void) { return audsync_offset_ms(valor[AJ_AUDIO_OFFSET]); }
 int ajustes_legenda_sync_auto(void) { return lig(AJ_LEG_SYNC_AUTO); }
+int ajustes_tb_pro(void) { return debrid_tb_plano() == 2; }
+int ajustes_leg_queimar(void) {
+#ifdef NV_TPK
+  return lig(AJ_LEG_QUEIMAR) && ajustes_tb_pro();
+#else
+  return 0;
+#endif
+}
 int ajustes_teclado_android(void) { int v = valor[AJ_TECLADO_ANDROID]; return v < 0 || v > 2 ? 0 : v; }   // 0 auto, 1 do app, 2 do Android
 int ajustes_peca(void) { return valor[AJ_PECA] == 0; }
 int ajustes_mic_busca(void) { return valor[AJ_MIC_BUSCA]; }   // 0 auto, 1 ligado, 2 desligado
@@ -7944,6 +7957,7 @@ int ajustes_aplicar_blob(const char *json) {
 static int somenteDesteAparelho(int op) {
   if (op == AJ_DET_PROG_TRILHA) return 1;
   if (op == AJ_PAGINA_ESTILO) return 1;
+  if (op == AJ_LEG_QUEIMAR) return 1;
   if (ajLegendaPrincipal(op) || ajLegendaSecundaria(op)) return 1;
   if (op >= AJ_FALHA_PROVEDORES && op < AJ_N) return 1;
   if (op == AJ_ICONE_APP || op == AJ_LOGO_APP || op == AJ_ABERTURA) return 1;
