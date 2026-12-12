@@ -1,4 +1,4 @@
-#ifndef NV_DESKTOP_MPV
+#if !defined(NV_DESKTOP_MPV) && !defined(NV_APPLE_AVPLAYER)
 #include "app_id.h"
 #include "nv_ticks.h"
 #include "video.h"
@@ -5548,4 +5548,4 @@ int video_legenda_nativa(char *d, int t) {
 #endif
 
 #endif  /* !__EMSCRIPTEN__ */
-#endif  /* !NV_DESKTOP_MPV */
+#endif  /* !NV_DESKTOP_MPV && !NV_APPLE_AVPLAYER */
