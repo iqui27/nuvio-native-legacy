@@ -707,7 +707,7 @@ void gfx_material_tv_regional(GfxRect r, float raio, int papel, float a, int sem
 void gfx_cartaz_tv(GfxRect r, float raio, float foco, float a);
 // A27 TOP CHROME (avatar chip, top bar, clock island): one material, one tint.
 // gfx_chrome_tinta = scrim alpha from "Opacidade do vidro", >= the floor;
-// gfx_chrome = the glass (BARRA), or opaque #1A1C21 + 1 px rim .22 without vidro.
+// gfx_chrome = the glass (BARRA), or opaque NV_C_SOLID_INFO ($solid-info), rimless, without vidro.
 // gfx_chrome_dens = the density solve for that glass (luma ceiling, top cap,
 // bottom cap). Higher opacity lowers the ceiling and raises the caps, so the
 // scrim over bright art thickens. 78% stays 0.125 / 0.72 / 0.82.
