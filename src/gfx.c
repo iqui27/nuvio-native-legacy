@@ -2971,11 +2971,50 @@ static void vidroFuro(GfxRect r) {
 static void vidroAplicar(Programa *P, GfxRect r);
 static int ultimoVeto = -1, vetoEmTransicao, vetoParaB;
 static Uint32 trocaVetoMs;
+static int a5OffArq = -1;
+
+static int a5TokenOff(const char *texto) {
+  if (!texto) return 0;
+  while (*texto) {
+    while (*texto && !((*texto >= 'a' && *texto <= 'z') || (*texto >= 'A' && *texto <= 'Z') ||
+                       (*texto >= '0' && *texto <= '9') || *texto == '_' || *texto == '-')) texto++;
+    const char *ini = texto;
+    while ((*texto >= 'a' && *texto <= 'z') || (*texto >= 'A' && *texto <= 'Z') ||
+           (*texto >= '0' && *texto <= '9') || *texto == '_' || *texto == '-') texto++;
+    size_t tam = (size_t)(texto - ini);
+    if (tam == 2 && (ini[0] == 'a' || ini[0] == 'A') && ini[1] == '5') return 1;
+    if (tam == 3 && (ini[0] == 'a' || ini[0] == 'A') &&
+        (ini[1] == 'l' || ini[1] == 'L') && (ini[2] == 'l' || ini[2] == 'L')) return 1;
+  }
+  return 0;
+}
+
+static void a5AtualizarArquivo(void) {
+  FILE *arq = fopen("/tmp/nuvio-opt-off", "r");
+  int off = 0;
+  if (arq) {
+    char buf[256];
+    while (fgets(buf, sizeof buf, arq)) {
+      if (a5TokenOff(buf)) { off = 1; break; }
+    }
+    fclose(arq);
+  }
+  a5OffArq = off;
+}
+
+static int a5_opt_ativo(void) {
+  const char *env = getenv("NUVIO_OPT_OFF");
+  if (env && a5TokenOff(env)) return 0;
+  if (a5OffArq < 0) a5AtualizarArquivo();
+  return a5OffArq == 0;
+}
+
 static float vetoCf;
 void gfx_novo_quadro(void) {
   gpun_opt_b2_atualizar();
   gfx_quadro_n++;
   b3Ativo = gfxOptB3Ler();
+  a5AtualizarArquivo();
   {
     int vn = gpun_fosco_vetado() ? 1 : 0;
     if (ultimoVeto >= 0 && vn != ultimoVeto) {
@@ -6463,6 +6502,85 @@ void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur
   gfxG4c[0][0] = sig / q.h; gfxG4c[0][1] = gfxG4c[0][2] = gfxG4c[0][3] = 0.0f;
   corRgba(cor, c);
   gfx_rect(q, 0, GFX_SOMBRA_CX, 0.0f, 0.0f, 0.0f, 0.0f, c[0], c[1], c[2], c[3]);
+}
+
+static float clamp01Gfx(float val) {
+  return val < 0.0f ? 0.0f : (val > 1.0f ? 1.0f : val);
+}
+
+void gfx_sombra_caixa_sob(GfxRect card, float raioPx, float dx, float dy, float blur,
+                          unsigned cor, float alfaCartao) {
+  float sig = blur * 0.5f, corF[4];
+  if (sig < 0.5f || card.w <= 0.0f || card.h <= 0.0f || !progM6(GFX_SOMBRA_CX)) return;
+  if (efeitosMinimos || (gfx_modos_desligados && ((gfx_modos_desligados >> (unsigned)GFX_SOMBRA_CX) & 1ull)))
+    return;
+  if (!a5_opt_ativo() || alfaCartao * gfx_opacidade_grupo < 0.999f || giroOn ||
+      progs[GFX_SOMBRA_CX].sub < 0 ||
+      subAtual[0] != 0.0f || subAtual[1] != 0.0f || subAtual[2] != 1.0f || subAtual[3] != 1.0f) {
+    gfx_sombra_caixa(card, raioPx, dx, dy, blur, cor);
+    return;
+  }
+  float escTela = escAtiva * (gfxTr.on ? gfxTr.s : 1.0f);
+  float pxPorX = escTela * (miniAtiva ? miniEsc : (float)telaW / NV_TELA_W);
+  float pxPorY = escTela * (miniAtiva ? miniEsc : (float)telaH / NV_TELA_H);
+  float pxMin = fminf(pxPorX, pxPorY);
+  float pad = fmaxf(2.0f, 2.0f / fmaxf(pxMin, 0.25f));
+  float raioEf = raioPx > 0.0f ? fminf(raioPx, card.h * 0.5f) : 0.0f;
+  float margemCanto = raioEf + pad;
+  int temH = card.w > 2.0f * margemCanto && card.h > 2.0f * pad;
+  int temV = card.w > 2.0f * pad && card.h > 2.0f * margemCanto;
+  if (!temH && !temV) {
+    gfx_sombra_caixa(card, raioPx, dx, dy, blur, cor);
+    return;
+  }
+  GfxRect box = { card.x + dx, card.y + dy, card.w, card.h };
+  GfxRect quad = { box.x - 3.0f * sig, box.y - 3.0f * sig, box.w + 6.0f * sig, box.h + 6.0f * sig };
+  float quadPxW = quad.w * pxPorX;
+  float quadPxH = quad.h * pxPorY;
+  if (quadPxW < 4.0f || quadPxH < 4.0f) {
+    gfx_sombra_caixa(card, raioPx, dx, dy, blur, cor);
+    return;
+  }
+  float ux0 = clamp01Gfx(ceilf((card.x + pad - quad.x) * pxPorX) / quadPxW);
+  float ux1 = clamp01Gfx(ceilf((card.x + margemCanto - quad.x) * pxPorX) / quadPxW);
+  float ux2 = clamp01Gfx(floorf((card.x + card.w - margemCanto - quad.x) * pxPorX) / quadPxW);
+  float ux3 = clamp01Gfx(floorf((card.x + card.w - pad - quad.x) * pxPorX) / quadPxW);
+  float uy0 = clamp01Gfx(ceilf((card.y + pad - quad.y) * pxPorY) / quadPxH);
+  float uy1 = clamp01Gfx(ceilf((card.y + margemCanto - quad.y) * pxPorY) / quadPxH);
+  float uy2 = clamp01Gfx(floorf((card.y + card.h - margemCanto - quad.y) * pxPorY) / quadPxH);
+  float uy3 = clamp01Gfx(floorf((card.y + card.h - pad - quad.y) * pxPorY) / quadPxH);
+  int pulaH = temH && ux2 > ux1 && uy3 > uy0;
+  int pulaV = temV && ux3 > ux0 && uy2 > uy1;
+  if (!pulaH && !pulaV) {
+    gfx_sombra_caixa(card, raioPx, dx, dy, blur, cor);
+    return;
+  }
+  if (!pulaV) { uy1 = uy0; uy2 = uy0; }
+  if (!pulaH) { uy0 = uy1; uy3 = uy2; }
+  gfx_ambiente_descarregar();
+  gfxG4p[0] = (box.x - quad.x) / quad.w; gfxG4p[1] = (box.y - quad.y) / quad.h;
+  gfxG4p[2] = box.w / quad.w;            gfxG4p[3] = box.h / quad.h;
+  gfxG4c[0][0] = sig / quad.h; gfxG4c[0][1] = gfxG4c[0][2] = gfxG4c[0][3] = 0.0f;
+  corRgba(cor, corF);
+  {
+    const float faixas[8][4] = {
+      { 0.0f, 0.0f, 1.0f, uy0  },
+      { 0.0f, uy0,  ux1,  uy1  },
+      { ux2,  uy0,  1.0f, uy1  },
+      { 0.0f, uy1,  ux0,  uy2  },
+      { ux3,  uy1,  1.0f, uy2  },
+      { 0.0f, uy2,  ux1,  uy3  },
+      { ux2,  uy2,  1.0f, uy3  },
+      { 0.0f, uy3,  1.0f, 1.0f },
+    };
+    int idx;
+    for (idx = 0; idx < 8; idx++) {
+      if (faixas[idx][2] <= faixas[idx][0] || faixas[idx][3] <= faixas[idx][1]) continue;
+      memcpy(subAtual, faixas[idx], sizeof subAtual);
+      gfx_rect(quad, 0, GFX_SOMBRA_CX, 0.0f, 0.0f, 0.0f, 0.0f, corF[0], corF[1], corF[2], corF[3]);
+    }
+    subAtual[0] = subAtual[1] = 0.0f; subAtual[2] = subAtual[3] = 1.0f;
+  }
 }
 
 // O alvo do brilho: um par pequeno (lado maior 128 px) para o gaussiano em

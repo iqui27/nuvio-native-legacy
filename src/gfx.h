@@ -952,6 +952,8 @@ void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
 // raio do Pencil/CSS (sigma = blur / 2). `raioPx` e o canto da peca.
 void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur,
                       unsigned cor);
+void gfx_sombra_caixa_sob(GfxRect card, float raioPx, float dx, float dy, float blur,
+                          unsigned cor, float alfaCartao);
 // Brilho do cartao em foco (componente IVR3l): `gerar` prepara a elipse
 // inscrita na caixa de `boxW` x `boxH` px com a arte `tex` (aspecto `texAsp`)
 // em cover, recortada nela e desfocada inteira pelo `blur` do Pencil (sigma =
