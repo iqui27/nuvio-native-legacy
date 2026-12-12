@@ -22,7 +22,7 @@ typedef struct {
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static Fonte fo[2];
 static DoaRendicao arqAudio[DOAW_AUDIO_MAX];
-static int nArqAudio, difOk, difCorte, difVel, difPpm, baseHls;
+static int nArqAudio, difOk, difCorte, difVel, difPpm, baseHls, aberto;
 static double iniArq, iniDoador;
 static unsigned geracao;
 
@@ -33,7 +33,8 @@ static void fonteLimpar(Fonte *f) {
 void doaw_limpar(void) {
   pthread_mutex_lock(&trava);
   fonteLimpar(&fo[0]); fonteLimpar(&fo[1]);
-  nArqAudio = difOk = 0;
+  nArqAudio = difOk = difCorte = difVel = difPpm = baseHls = aberto = 0;
+  iniArq = iniDoador = 0;
   pthread_mutex_unlock(&trava);
 }
 static int ehTextoLeg(enum AVCodecID id) {
@@ -136,6 +137,7 @@ void doaw_fontes_abertas(void *mainFmt, void *donorFmt, int hls) {
     difOk = m->duration > 0 && d->duration > 0;
     difCorte = difOk ? (int)lround(((double)d->duration * kk - (double)m->duration) / 1e6) : 0; }
   geracao++;
+  aberto = 1;
   printf("[doador] LG: both files open (%s): starts %.3f / %.3f s, another cut %+d s, frame rates %s\n", hls ? "HLS" : "converter",
          iniArq, iniDoador, difCorte, difVel ? "differ" : "the same");
   fflush(stdout);
@@ -146,7 +148,7 @@ int doaw_ms(double k, double desloc, int *ms) {
   double base;
   int ok;
   pthread_mutex_lock(&trava);
-  ok = geracao != 0 && k > 0.9 && k < 1.1;
+  ok = aberto && k > 0.9 && k < 1.1;
   // The converter: file = k * donor + (offset + file start - donor start);
   // the HLS remux scales the donor's start with the speed.
   base = baseHls ? iniArq - k * iniDoador : iniArq - iniDoador;

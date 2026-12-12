@@ -4377,6 +4377,7 @@ static void pararSessao(void) {
   DtsPlayback *antigoDts = dtsSessao;
   dtsSessao = NULL;
   if (antigoDts) dts_playback_close(antigoDts);
+  doaw_limpar();   // the converter's indexes and the file's tracks end with the session
   dtsSaida[0] = 0;
   extAtivo = 0; audioext_tocando_definir(0); audioext_carregando_definir(0);
   audioext_sonda_cancelar();   // stop/next: no track read outlives the session
