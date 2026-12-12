@@ -49,7 +49,7 @@ case "$*" in
   'logcat -v raw -s nuvio:I NVPerfCapture:I') exec cat "$MOCK_EVENTS" ;;
   'shell log -t NVPerfCapture '*)
     { printf '%s\\n' "$5"
-      printf '%s\\n' 'PRIVATE_URL_DO_NOT_KEEP' '[perf-tv-ms] screen=home2 ms=10.001,20.000' '[perf-tv] screen=home2 frames=2 p50_ms=10.00 p95_ms=20.00 max_ms=20.00 over33=0 uploads_pf=1.000 text_pf=2.000 blur_pf=3.000 glass_pf=4.000'
+      printf '%s\\n' 'PRIVATE_URL_DO_NOT_KEEP' '[perf-tv-ms] screen=home2 win=8 n=2 ms=10.001,20.000' '[perf-tv] screen=home2 frames=2 win=8 p50_ms=10.00 p95_ms=20.00 max_ms=20.00 over33=0 uploads_pf=1.000 text_pf=2.000 blur_pf=3.000 glass_pf=4.000'
       printf '%s\\n' '[perf-tv-ms] screen=home2 ms=10,PRIVATE' '[perf-tv-ms] screen=home2 ms=1.0,2.0 PRIVATE' '[perf-tv-ms] screen=home2 ms=-1' '[perf-tv-ms] screen=home2 ms=1,'
     } > "$MOCK_EVENTS"
     ;;
@@ -72,7 +72,9 @@ esac
     assert [row["screen"] for row in perf.read_csv(out / "perf.csv")] == ["home2"]
     assert len((out / "perf.log").read_text().splitlines()) == 2
     with (out / "frames.csv").open() as stream:
-        assert list(csv.reader(stream)) == [["screen", "ms"], ["home2", "10.001"], ["home2", "20.000"]]
+        assert [(entry["screen"], entry["ms"], entry["win"], entry["n"])
+                for entry in csv.DictReader(stream)] == [
+                    ("home2", "10.001", "8", "2"), ("home2", "20.000", "8", "2")]
     assert "MISSING:" in (out / "summary.txt").read_text()
     assert "PRIVATE" not in (out / "perf.log").read_text() + result.stdout + result.stderr
     calls = (tmp / "calls").read_text().splitlines()
@@ -110,6 +112,11 @@ def check_budget(path, status, *options):
         assert not result.stderr, result.stderr
         assert result.stdout.splitlines()[-1] == f"BARREIRA 2: {('PASSA', 'FALHA')[status]}"
     return {line.split()[0]: line.split()[1:] for line in result.stdout.splitlines()}
+
+
+def check_inconsistent(path):
+    report = check_budget(path, 1)
+    assert any("série incoerente" in " ".join(fields) for fields in report.values()), report
 
 
 with tempfile.TemporaryDirectory() as directory:
@@ -153,6 +160,38 @@ with tempfile.TemporaryDirectory() as directory:
     fast = perf_window("home", p50=13, p95=13, peak=13)
     slow = perf_window("home", p50=13, p95=20, peak=20)
     first = series("home", [13] * 100)
+    tagged = first.replace(" ms=", " win=1 n=100 ms=")
+    summary = fast.replace(" p50", " win=1 p50")
+    tail = series("home", [20] * 20)
+    for text in (f"{first}\n{fast}\n{tail}",
+                 f"{tagged}\n{summary}\n" + tail.replace(" ms=", " win=2 n=20 ms=")):
+        log.write_text(text)
+        result = check_budget(log, 1)["home"]
+        assert result[:5] == ["120", "20.000", "20.000", "20.000", "0"]
+        assert "série incoerente" in " ".join(result)
+    other = series("home", [14] * 100).replace(" ms=", " win=2 n=100 ms=")
+    other_summary = summary.replace("win=1", "win=2").replace("13.00", "14.00")
+    for text in (f"{tagged}\n{summary}\n{other_summary}",
+                 f"{tagged}\n{summary}\n{perf_window('busca')}",
+                 f"{tagged}\n{summary}".replace("n=100", "n=99"),
+                 f"{tagged.rsplit(',', 1)[0]}\n{summary}",
+                 f"{tagged}\n{other_summary}\n{other}\n{summary}",
+                 f"{tagged}\n{summary}".replace("max_ms=13", "max_ms=14"),
+                 f"{tagged}\n{summary}".replace("over33=0", "over33=1"),
+                 f"{tagged}\n{summary}".replace("p50_ms=13", "p50_ms=12"),
+                 f"{tagged}\n{summary}".replace("p95_ms=13", "p95_ms=12"),
+                 f"{tagged}\n{summary}\n{tagged}\n{summary}"):
+        log.write_text(text)
+        check_inconsistent(log)
+    log.write_text(f"{tagged}\n{summary}\n{other}\n{other_summary}")
+    check_budget(log, 0)
+    assert run("python3", "tools/perf-compara.py", "--capture", str(log), str(tmp)).returncode == 0
+    frames_csv = tmp / "frames.csv"
+    check_budget(frames_csv, 0)
+    lines = frames_csv.read_text().splitlines()
+    for broken in (lines[:-1], lines[:-100], lines[:1], ["screen,ms", "home,13.000"]):
+        frames_csv.write_text("\n".join(broken))
+        check_inconsistent(frames_csv)
     second = series("home", [13] * 80 + [20] * 20)
     log.write_text("\n".join((first, fast, second, slow)))
     capture = run("python3", "tools/perf-compara.py", "--capture", str(log), str(tmp))
@@ -165,7 +204,7 @@ with tempfile.TemporaryDirectory() as directory:
         assert check_budget(source, 1)["home"][-2:] == ["FALHA", "(p95>16.7?)"]
     for incomplete in (first, first + "\n" + second + "\n" + first):
         log.write_text(f"{incomplete}\n{fast}\n{slow}")
-        assert check_budget(log, 1)["home"][-1] == "(p95>16.7?)"
+        check_inconsistent(log)
     log.write_text(f"{slow}\n{slow}")
     assert check_budget(log, 1)["home"][-1] == "(p95)"
     log.write_text(f"{fast}\n{fast}")
@@ -177,12 +216,13 @@ with tempfile.TemporaryDirectory() as directory:
             (1, 50.1, "13.000", "1", ["FALHA", "(>50)"])):
         second = series("home", [13] * (100 - count) + [peak] * count)
         window = perf_window("home", p50=13, p95=13, peak=peak, over33=count if peak > 33 else 0)
-        for lines in ((first, fast, second, window), (first, second)):
-            log.write_text("\n".join(lines))
-            assert check_budget(log, int(count != 5))["home"] == [
-                "200", "13.000", p99, f"{peak:.3f}", over50, "-", *verdict]
+        log.write_text("\n".join((first, fast, second, window)))
+        assert check_budget(log, int(count != 5))["home"] == [
+            "200", "13.000", p99, f"{peak:.3f}", over50, "-", *verdict]
+        log.write_text(f"{first}\n{second}")
+        check_inconsistent(log)
 
-    rounded = perf_window("home", frames=50, p95=13, peak=33.34, over33=1)
+    rounded = perf_window("home", frames=50, p50=13, p95=13, peak=33.34, over33=1)
     for trace in (series("home", [13] * 49 + [33.34]), "[qd] 33.3ms fill=1.00"):
         log.write_text(f"{trace}\n{rounded}")
         result = check_budget(log, 1)["home"]
@@ -191,9 +231,10 @@ with tempfile.TemporaryDirectory() as directory:
     for position in (0, 49, 99):
         samples = [13] * 100
         samples[position] = 50.001
-        log.write_text(series("home", samples))
+        log.write_text(series("home", samples) + "\n" +
+                       perf_window("home", p50=13, p95=13, peak=50.001, over33=1))
         assert check_budget(log, 1)["home"][-1] == "(>50)"
-    log.write_text(series("home", [16.7] * 100))
+    log.write_text(series("home", [16.7] * 100) + "\n" + perf_window("home", p50=16.7, peak=16.7))
     check_budget(log, 0)
     check_budget(log, 1, "--p95-max", "16.6999999999999999999")
     log.write_text(series("home", [13] * 49 + [33.301]))

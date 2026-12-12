@@ -9,6 +9,7 @@ typedef struct {
   double elapsed;
   long text, blur, glass;
   int over33;
+  unsigned int win;
 } PerfTv;
 
 extern int perftv_enabled;

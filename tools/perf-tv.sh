@@ -78,8 +78,8 @@ with open(source, encoding="utf-8", errors="replace") as stream:
         if line == marker:
             active = True
         elif active and re.fullmatch(
-            r"\[perf-tv-ms\] screen=[a-z0-9-]+ ms=[0-9]+(?:\.[0-9]+)?(?:,[0-9]+(?:\.[0-9]+)?)*|"
-            r"\[perf-tv\] screen=[a-z0-9-]+ frames=\d+ "
+            r"\[perf-tv-ms\] screen=[a-z0-9-]+ (?:win=\d+ n=\d+ )?ms=[0-9]+(?:\.[0-9]+)?(?:,[0-9]+(?:\.[0-9]+)?)*|"
+            r"\[perf-tv\] screen=[a-z0-9-]+ frames=\d+ (?:win=\d+ )?"
             r"p50_ms=\d+\.\d+ p95_ms=\d+\.\d+ max_ms=\d+\.\d+ over33=\d+ "
             r"uploads_pf=\d+\.\d+ text_pf=\d+\.\d+ blur_pf=\d+\.\d+ glass_pf=\d+\.\d+", line, re.ASCII
         ):

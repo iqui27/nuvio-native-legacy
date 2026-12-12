@@ -1,4 +1,5 @@
 #include "perftv.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -8,11 +9,13 @@ int perftv_uploads, perftv_blur, perftv_glass;
 int perftv_flush(PerfTv *p, char *out, size_t cap) {
   int n = p->frames.n;
   if (!n) return 0;
-  snprintf(out, cap, "[perf-tv] screen=%s frames=%d p50_ms=%.2f p95_ms=%.2f max_ms=%.2f over33=%d uploads_pf=%.3f text_pf=%.3f blur_pf=%.3f glass_pf=%.3f",
-           p->screen, n, fps_percentil(&p->frames, 50), fps_percentil(&p->frames, 95),
+  unsigned int win = p->win + 1;
+  snprintf(out, cap, "[perf-tv] screen=%s frames=%d win=%u p50_ms=%.2f p95_ms=%.2f max_ms=%.2f over33=%d uploads_pf=%.3f text_pf=%.3f blur_pf=%.3f glass_pf=%.3f",
+           p->screen, n, win, fps_percentil(&p->frames, 50), fps_percentil(&p->frames, 95),
            fps_pior(&p->frames), p->over33, (double)p->frames.upl / n,
            (double)p->text / n, (double)p->blur / n, (double)p->glass / n);
   memset(p, 0, sizeof *p);
+  p->win = win;
   return 1;
 }
 
@@ -20,7 +23,8 @@ int perftv_flush_emit(PerfTv *p, PerfTvEmitFn emit, void *ctx) {
   char line[512];
   if (!p->frames.n) return 0;
   for (int first = 0; first < p->frames.n; ) {
-    size_t used = snprintf(line, sizeof line, "[perf-tv-ms] screen=%s ms=", p->screen);
+    size_t used = snprintf(line, sizeof line, "[perf-tv-ms] screen=%s win=%u n=%d ms=",
+                           p->screen, p->win + 1, p->frames.n);
     int next = first;
     while (next < p->frames.n && next - first < 32) {
       int written = snprintf(line + used, sizeof line - used, "%s%.3f",
@@ -45,6 +49,7 @@ static int frame(PerfTv *p, const char *screen, double ms, int uploads,
                  int text, int blur, int glass, char *out, size_t cap,
                  PerfTvEmitFn emit, void *ctx) {
   int emitted = 0;
+  if (!isfinite(ms) || ms < 0) return 0;
   if (p->frames.n && strcmp(p->screen, screen))
     emitted = emit ? perftv_flush_emit(p, emit, ctx) : perftv_flush(p, out, cap);
   if (!p->frames.n) snprintf(p->screen, sizeof p->screen, "%s", screen);

@@ -17,7 +17,7 @@ import sys
 FIELDS = ("screen", "frames", "p50_ms", "p95_ms", "max_ms", "over33",
           "uploads_pf", "text_pf", "blur_pf", "glass_pf")
 SCREEN_TAG = r"[a-z0-9-]+"
-PATTERN = re.compile(rf"\[perf-tv\] screen=({SCREEN_TAG}) frames=(\d+) "
+PATTERN = re.compile(rf"\[perf-tv\] screen=({SCREEN_TAG}) frames=(\d+) (?:win=(\d+) )?"
                      r"p50_ms=(\d+\.\d+) p95_ms=(\d+\.\d+) max_ms=(\d+\.\d+) "
                      r"over33=(\d+) uploads_pf=(\d+\.\d+) text_pf=(\d+\.\d+) "
                      r"blur_pf=(\d+\.\d+) glass_pf=(\d+\.\d+)", re.ASCII)
@@ -36,8 +36,10 @@ KNOWN_SCREENS = frozenset(EXPECTED) | {
     "collection-unknown",
 }
 NUMBER = r"[0-9]+(?:\.[0-9]+)?"
-SERIES_PATTERN = re.compile(rf"\[perf-tv-ms\] screen=({SCREEN_TAG}) ms=({NUMBER}(?:,{NUMBER})*)")
-FRAME_FIELDS = ("screen", "ms")
+SERIES_PATTERN = re.compile(rf"\[perf-tv-ms\] screen=({SCREEN_TAG}) (?:win=([0-9]+) n=([0-9]+) )?"
+                            rf"ms=({NUMBER}(?:,{NUMBER})*)")
+STATS = ("p50_ms", "p95_ms", "max_ms", "over33")
+FRAME_FIELDS = ("screen", "ms", "win", "n", "total", *STATS)
 MAX_METRIC = Decimal.from_float(sys.float_info.max)
 QD_PATTERN = re.compile(rf"\[qd\] ({NUMBER})ms (?:.*? )?fill=({NUMBER})(?= |$)")
 QUADRO_DES_PATTERN = re.compile(
@@ -104,25 +106,75 @@ def summary(groups):
     return "\n".join(lines) + "\n"
 
 
+class Series:
+    """Each summary closes the preceding chunks, including pre-ID captures."""
+
+    def __init__(self):
+        self.samples = {}
+        self.pending = []
+        self.windows = []
+        self.errors = set()
+        self.previous = None
+        self.tagged = None
+
+    def add(self, screen, win, count, values):
+        samples = list(map(metric, values))
+        self.samples.setdefault(screen, []).extend(samples)
+        self.pending.append((screen, win, count, samples))
+
+    def close(self, row, win):
+        screen = row["screen"]
+        count = row["frames"]
+        if self.tagged is not None and self.tagged != (win is not None):
+            self.errors.add(screen)
+        self.tagged = win is not None
+        if win is not None:
+            if int(win) < 1 or (self.previous is not None and int(win) != self.previous + 1):
+                self.errors.add(screen)
+            self.previous = int(win)
+        values = []
+        for tag, key, size, chunk in self.pending:
+            if tag != screen or key != win or (size is not None and size != count):
+                self.errors.update((tag, screen))
+            values.extend(chunk)
+        self.pending.clear()
+        self.windows.append((win or str(len(self.windows) + 1), row, values))
+        ordered = sorted(values)
+        if len(values) != int(count) or not values:
+            self.errors.add(screen)
+            return
+        stats = (ordered[(len(values) - 1) // 2], ordered[-1 - len(values) // 20], ordered[-1])
+        if (any(abs(value - metric(row[field])) > Decimal("0.005")
+                for field, value in zip(STATS, stats))
+                or sum(value > 33 for value in values) != int(row["over33"])):
+            self.errors.add(screen)
+
+    def finish(self):
+        if not self.samples and self.previous is None:
+            self.errors.clear()
+        self.errors.update(chunk[0] for chunk in self.pending)
+
+    def write(self, out):
+        writer = csv.writer(out)
+        writer.writerow(FRAME_FIELDS)
+        total = sum(map(len, self.samples.values()))
+        if self.errors:
+            for screen, values in self.samples.items():
+                writer.writerows((screen, value, "", "", total, "", "", "", "") for value in values)
+            return
+        for win, row, values in self.windows:
+            stats = [row[field] for field in STATS]
+            writer.writerows((row["screen"], value, win, row["frames"], total, *stats)
+                             for value in values)
+
+
 def capture(source, directory):
     dest = Path(directory)
     dest.mkdir(parents=True, exist_ok=True)
-    rows = []
-    frames = []
-    with Path(source).open(encoding="utf-8", errors="replace") as src:
-        for line in src:
-            match = PATTERN.fullmatch(line.strip())
-            if match:
-                rows.append(dict(zip(FIELDS, match.groups())))
-            series = SERIES_PATTERN.fullmatch(line.strip())
-            if series:
-                screen, samples = series.groups()
-                frames.extend((screen, sample) for sample in samples.split(","))
-    if frames:
+    rows, series, *_ = read_budget_log(Path(source))
+    if series.samples or series.errors:
         with (dest / "frames.csv").open("w", newline="", encoding="utf-8") as out:
-            writer = csv.writer(out)
-            writer.writerow(FRAME_FIELDS)
-            writer.writerows(frames)
+            series.write(out)
     with (dest / "perf.csv").open("w", newline="", encoding="utf-8") as out:
         writer = csv.DictWriter(out, fieldnames=FIELDS)
         writer.writeheader()
@@ -131,7 +183,7 @@ def capture(source, directory):
     report = summary(aggregate(rows))
     (dest / "summary.txt").write_text(report, encoding="utf-8")
     print(report, end="")
-    return 0 if rows or frames else 1
+    return 0 if rows or series.samples else 1
 
 
 def compare(a, b):
@@ -150,38 +202,79 @@ def compare(a, b):
 
 
 def read_budget_csv(path):
-    series_ms = {}
+    series = Series()
     with path.open(newline="", encoding="utf-8") as src:
         reader = csv.reader(src)
-        if tuple(next(reader, ())) != FRAME_FIELDS:
-            return read_csv(path), {}
-        for screen, sample in reader:
+        header = tuple(next(reader, ()))
+        if header == FIELDS:
+            return read_csv(path), series
+        if header[:2] != FRAME_FIELDS[:2]:
+            if path.name == "frames.csv":
+                series.errors.add("(csv)")
+                return [], series
+            raise ValueError("invalid CSV schema")
+        previous = None
+        total = None
+        for fields in reader:
+            if len(fields) < 2 or (header == FRAME_FIELDS and not fields[1]):
+                series.errors.add("(csv)")
+                continue
+            screen, sample, *metadata = fields
             if not re.fullmatch(SCREEN_TAG, screen) or not re.fullmatch(NUMBER, sample):
+                if header == FRAME_FIELDS:
+                    series.errors.add("(csv)")
+                    continue
                 raise ValueError("invalid frame")
-            series_ms.setdefault(screen, []).append(metric(sample))
-    return [], series_ms
+            if header == FRAME_FIELDS[:2] and metadata:
+                raise ValueError("invalid frame")
+            if (header != FRAME_FIELDS or len(fields) != len(FRAME_FIELDS)
+                    or not all(re.fullmatch("[0-9]+", item) for item in metadata[:3] + metadata[-1:])
+                    or not all(re.fullmatch(NUMBER, item) for item in metadata[3:6])):
+                series.errors.add(screen)
+                series.samples.setdefault(screen, []).append(metric(sample))
+                continue
+            win, count, expected, *stats = metadata
+            if total is None:
+                total = int(expected)
+            if total != int(expected):
+                series.errors.add(screen)
+            if previous != (screen, metadata):
+                if previous is not None:
+                    series.close(row, previous[1][0])
+                row = dict(zip(STATS, stats), screen=screen, frames=count)
+                previous = (screen, metadata)
+            series.add(screen, win, count, [sample])
+        if previous is not None:
+            series.close(row, previous[1][0])
+        if not series.samples or total != sum(map(len, series.samples.values())):
+            series.errors.update(series.samples or ["(csv)"])
+    return [], series
 
 
 def read_budget_log(path):
-    rows, series_ms, qd_ms, fill_max, trace_complete = [], {}, {}, {}, {}
+    rows, series, qd_ms, fill_max, trace_complete = [], Series(), {}, {}, {}
     pending_qd = []
     pending_fill = Decimal(0)
+    malformed = False
     with path.open(encoding="utf-8", errors="replace") as src:
         for raw in src:
             line = raw.strip()
-            series = SERIES_PATTERN.fullmatch(line)
-            if series:
-                screen, samples = series.groups()
-                series_ms.setdefault(screen, []).extend(map(metric, samples.split(",")))
+            chunk = SERIES_PATTERN.fullmatch(line)
+            if chunk:
+                screen, win, count, samples = chunk.groups()
+                series.add(screen, win, count, samples.split(","))
                 continue
             window = PATTERN.fullmatch(line)
             if window:
-                row = dict(zip(FIELDS, window.groups()))
+                screen, frames, win, *stats = window.groups()
+                row = dict(zip(FIELDS, (screen, frames, *stats)))
                 try:
                     validate_row(row)
                 except ValueError:
+                    malformed |= win is not None or bool(series.samples)
                     continue
                 rows.append(row)
+                series.close(row, win)
                 screen = row["screen"]
                 row_max = Decimal(row["max_ms"])
                 row_over33 = int(row["over33"])
@@ -197,6 +290,8 @@ def read_budget_log(path):
                     pending_qd.clear()
                     pending_fill = Decimal(0)
                 continue
+            if line.startswith(("[perf-tv-ms]", "[perf-tv]")):
+                malformed = True
             qd = QD_PATTERN.match(line)
             if qd:
                 dt, fill = map(metric, qd.groups())
@@ -209,7 +304,10 @@ def read_budget_log(path):
                 alias = QUADRO_DES_SCREEN_ALIASES.get(screen, screen)
                 for tag in {screen, alias}:
                     fill_max[tag] = max(fill_max.get(tag, 0), metric(fill))
-    return rows, series_ms, qd_ms, fill_max, trace_complete, pending_qd
+    series.finish()
+    if malformed and (rows or series.samples):
+        series.errors.update(series.samples or [row["screen"] for row in rows])
+    return rows, series, qd_ms, fill_max, trace_complete, pending_qd
 
 
 def budget_p95(windows, frames, limit):
@@ -270,34 +368,37 @@ def budget_p99(frames, max_ms, over33, qd_ms, p99_max, trace_complete):
 def budget(source, required, p95_max, p99_max, over50_max):
     path = Path(source)
     if path.suffix.lower() == ".csv":
-        rows, series_ms = read_budget_csv(path)
+        rows, series = read_budget_csv(path)
         qd_ms, fill_max, trace_complete, trailing_qd = {}, {}, {}, []
     else:
-        rows, series_ms, qd_ms, fill_max, trace_complete, trailing_qd = read_budget_log(path)
+        rows, series, qd_ms, fill_max, trace_complete, trailing_qd = read_budget_log(path)
     groups = {}
     for row in rows:
         for field in ("frames", "over33"):
             if not re.fullmatch("[0-9]+", row[field]):
                 raise ValueError("invalid count")
         groups.setdefault(row["screen"], []).append(row)
-    screens = groups.keys() | series_ms.keys()
+    screens = groups.keys() | series.samples.keys() | series.errors
     if not screens:
         raise ValueError("missing perf windows and samples")
     print("screen                       frames   p95_ms   p99_ms   max_ms   >50 fill_max veredito")
     passed = True
     for screen in sorted(screens):
         windows = groups.get(screen, [])
-        samples = series_ms.get(screen, [])
-        frames = sum(int(row["frames"]) for row in windows) or len(samples)
-        series_complete = len(samples) == frames
+        samples = series.samples.get(screen, [])
+        frames = len(samples) or sum(int(row["frames"]) for row in windows)
+        if not frames:
+            print(f"{screen:28}      0        -        -        -     -        - FALHA (série incoerente)")
+            passed = False
+            continue
         slow_frames = qd_ms.get(screen, [])
         over33 = sum(int(row["over33"]) for row in windows)
         max_window = max((Decimal(row["max_ms"]) for row in windows), default=Decimal(0))
-        max_ms = max(max_window, max(samples, default=0), max(slow_frames, default=0))
+        max_ms = max(max(samples, default=max_window), max(slow_frames, default=0))
         over50_lower = max(sum(dt > 50 for dt in samples), sum(dt > 50 for dt in slow_frames),
                            int(max_ms > 50))
-        complete = series_complete or trace_complete.get(screen, False)
-        if series_complete:
+        complete = bool(samples) or trace_complete.get(screen, False)
+        if samples:
             ordered = sorted(samples)
             p95_ms = ordered[frames - frames // 20 - 1]
             p99_ms = ordered[frames - frames // 100 - 1]
@@ -308,6 +409,8 @@ def budget(source, required, p95_max, p99_max, over50_max):
             p95, p95_failure = budget_p95(windows, frames, p95_max)
             p99, p99_failure = budget_p99(frames, max_ms, over33, slow_frames, p99_max, complete)
         reasons = [reason for reason in (p95_failure, p99_failure) if reason]
+        if screen in series.errors:
+            reasons.append("série incoerente")
         if over50_lower > over50_max:
             reasons.append(">50")
         elif not complete and max_ms > 50 and over33 > over50_max:
