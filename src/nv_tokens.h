@@ -2,8 +2,12 @@
 // componentes2.lib.pen (tools/tokens/pencil-vars.json). NAO EDITE A MAO:
 // mude a variavel no canvas, reexporte o JSON e rode o gerador.
 // Mapa papel -> TXT_* em docs/tokens-c.md (repo de design).
+// libMd5: (nao informado no JSON)
 #ifndef NV_TOKENS_H
 #define NV_TOKENS_H
+
+// Metadados da exportacao da lib
+static inline const char *nv_tokens_lib_md5(void) { return ""; }
 
 // Tipografia: tamanho (px a 1080p) e peso (100..900) por papel
 #define NV_TXT_BODY_L_SIZE               22  // $txt-body-l-size
@@ -322,5 +326,72 @@
 #define NV_C_VEU_PERGUNTA_VIDRO         0x00000073u  // $veu-pergunta-vidro
 #define NV_C_VEU_TELA_SOLIDO            0x0000006Bu  // $veu-tela-solido
 #define NV_C_VEU_TELA_VIDRO             0x0000004Du  // $veu-tela-vidro
+
+// Tabela estatica de materiais (Vidro + Solido) derivada de pencil-vars.json.
+// vidro_densidade vem do alfa: (vidro_cor & 255u) / 255.0f.
+// 0u em vidro_borda ou solido_borda indica contorno desligado (sem aro).
+typedef enum {
+  NV_MAT_CHROME = 0,
+  NV_MAT_ILHA = 1,
+  NV_MAT_MODAL = 2,
+  NV_MAT_PAINEL = 3,
+  NV_MAT_CHIP = 4,
+  NV_MAT_BOTAO = 5,
+  NV_MAT_COUNT = 6
+} NvMaterialId;
+
+typedef struct {
+  NvMaterialId id;
+  const char *nome;
+  unsigned vidro_cor;
+  float vidro_densidade;
+  int vidro_desfoque;
+  unsigned vidro_borda;
+  unsigned solido_cor;
+  unsigned solido_borda;
+} NvMaterialSpec;
+
+static inline const NvMaterialSpec *nv_material_spec(NvMaterialId id) {
+  static const NvMaterialSpec tabela[NV_MAT_COUNT] = {
+    /* chrome: vidro=$glass-island blur=$blur-capsule solido=$solid-info */
+    {
+      NV_MAT_CHROME, "chrome",
+      NV_C_GLASS_ISLAND, ((float)(NV_C_GLASS_ISLAND & 255u) / 255.0f), NV_BLUR_CAPSULE, 0u,
+      NV_C_SOLID_INFO, 0u
+    },
+    /* ilha: vidro=$glass-island blur=$blur-capsule solido=$island-solid-fill */
+    {
+      NV_MAT_ILHA, "ilha",
+      NV_C_GLASS_ISLAND, ((float)(NV_C_GLASS_ISLAND & 255u) / 255.0f), NV_BLUR_CAPSULE, 0u,
+      NV_C_ISLAND_SOLID_FILL, 0u
+    },
+    /* modal: vidro=$glass-modal blur=$blur-surface solido=$island-solid-fill-modal */
+    {
+      NV_MAT_MODAL, "modal",
+      NV_C_GLASS_MODAL, ((float)(NV_C_GLASS_MODAL & 255u) / 255.0f), NV_BLUR_SURFACE, 0u,
+      NV_C_ISLAND_SOLID_FILL_MODAL, 0u
+    },
+    /* painel: vidro=$glass-island blur=$blur-surface solido=$solid-info */
+    {
+      NV_MAT_PAINEL, "painel",
+      NV_C_GLASS_ISLAND, ((float)(NV_C_GLASS_ISLAND & 255u) / 255.0f), NV_BLUR_SURFACE, 0u,
+      NV_C_SOLID_INFO, 0u
+    },
+    /* chip: vidro=$glass-chip blur=$blur-capsule solido=$solid-chip */
+    {
+      NV_MAT_CHIP, "chip",
+      NV_C_GLASS_CHIP, ((float)(NV_C_GLASS_CHIP & 255u) / 255.0f), NV_BLUR_CAPSULE, NV_C_STROKE_SOFT,
+      NV_C_SOLID_CHIP, NV_C_STROKE_SOFT
+    },
+    /* botao: vidro=$glass-chip blur=$blur-capsule solido=$solid-chip */
+    {
+      NV_MAT_BOTAO, "botao",
+      NV_C_GLASS_CHIP, ((float)(NV_C_GLASS_CHIP & 255u) / 255.0f), NV_BLUR_CAPSULE, NV_C_STROKE_SOFT,
+      NV_C_SOLID_CHIP, NV_C_STROKE_SOFT
+    }
+  };
+  if ((unsigned)id >= (unsigned)NV_MAT_COUNT) return &tabela[NV_MAT_ILHA];
+  return &tabela[id];
+}
 
 #endif
