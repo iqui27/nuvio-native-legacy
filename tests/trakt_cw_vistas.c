@@ -2,6 +2,8 @@
 // reproducoes) tem de dar "a seguir" no Continuar a Assistir, e serie toda vista
 // tem de ganhar o selo no cartaz sem abrir o titulo. Rede falsa, sem rede real.
 #include "trakt.h"
+#include "prov_auth_stub.h"
+#include "rede.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +14,16 @@ void marco(const char *m) { (void)m; }
 
 char *rede_baixar_com(const char *url, int s, const char *const *cab) {
   (void)s; (void)cab;
-  if (strstr(url, "/sync/playback")) return strdup("[]");
+  if (strstr(url, "/sync/playback")) {
+    const char *pausa = getenv("TRAKT_PAUSA");
+    if (!pausa) return strdup("[]");
+    char *corpo = malloc(400);
+    snprintf(corpo, 400, "[{\"id\":77,\"progress\":30.0,\"paused_at\":\"%s\",\"type\":\"episode\","
+      "\"episode\":{\"season\":1,\"number\":1,\"title\":\"P\"},"
+      "\"show\":{\"title\":\"So Trakt\",\"ids\":{\"imdb\":\"tt2000002\"}}}]",
+      !strcmp(pausa, "old") ? "2026-01-05T10:00:00.000Z" : "2026-02-20T10:00:00.000Z");
+    return corpo;
+  }
   if (strstr(url, "/sync/history"))   // 1 reproducao recente, de outra serie
     return strdup("[{\"watched_at\":\"2026-03-01T10:00:00.000Z\",\"type\":\"episode\","
       "\"episode\":{\"season\":1,\"number\":1,\"title\":\"E\"},"
@@ -28,7 +39,7 @@ char *rede_baixar_com(const char *url, int s, const char *const *cab) {
     return strdup("{\"aired\":5,\"completed\":1,\"seasons\":[],"
       "\"next_episode\":{\"season\":1,\"number\":2,\"title\":\"x\"}}");
   }
-  return NULL;
+  return rede_baixar_st(url, s, cab, NULL);
 }
 char *rede_baixar(const char *url, int s) {
   (void)s;
@@ -115,6 +126,17 @@ int main(void) {
   int n, i, achou = 0;
   trakt_definir("token", "client");
   n = trakt_continuar(v, 12);
+  if (getenv("TRAKT_PAUSA")) {
+    int pausa = 0, seguinte = 0, velha = !strcmp(getenv("TRAKT_PAUSA"), "old");
+    for (i = 0; i < n; i++) {
+      pausa += !strcmp(v[i].imdb, "tt2000002:1:1");
+      seguinte += !strcmp(v[i].imdb, "tt2000002:1:2");
+    }
+    printf("[trakt-cw-vistas] pausa %s: pausa=%d a-seguir=%d\n", velha ? "velha" : "nova", pausa, seguinte);
+    assert(velha ? (!pausa && seguinte == 1) : (pausa == 1 && !seguinte));
+    puts("trakt_cw_vistas: PASS");
+    return 0;
+  }
   for (i = 0; i < n; i++) if (!strcmp(v[i].imdb, "tt2000002:1:2")) achou = 1;
   printf("[trakt-cw-vistas] continuar=%d so-trakt=%d marca(toda)=%d marca(so-trakt)=%d\n",
          n, achou, marca("tt3000003"), marca("tt2000002"));

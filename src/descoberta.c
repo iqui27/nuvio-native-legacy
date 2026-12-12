@@ -3455,6 +3455,13 @@ static int continuarLocalLer(CatItem *saida, int max, int enriquecer) {
     if (r->durSeg < 60.0) continue;
     p = r->posSeg / r->durSeg;
     if (!prog_inicio_continuar(r, ajustes_cw_minimo()) || p * 100.0 >= ajustes_cw_concluido()) continue;
+    if (r->episodio > 0) {
+      for (j = 0; j < k; j++)
+        if (regs[j].lastWatchedMs > r->lastWatchedMs && regs[j].episodio > 0 &&
+            regs[j].durSeg >= 60.0 && !strcmp(regs[j].contentId, r->contentId) &&
+            regs[j].posSeg / regs[j].durSeg * 100.0 >= ajustes_cw_concluido()) break;
+      if (j < k) continue;
+    }
     // Uma serie com varios episodios gravados entra UMA vez, no mais recente.
     for (j = 0; j < n; j++) {
       size_t L = idbase_len(saida[j].imdb);   // "kitsu:41370" inteiro, nao "kitsu"
