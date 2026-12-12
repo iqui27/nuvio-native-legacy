@@ -274,9 +274,21 @@ int main(void) {
   assert(imdbOpens == 1 && !request && mp4Mode);
   playing = 1;
   trailer_atualizar(++ticks);
+  assert(trailer_evento(&ok) && trailer_pausado());
+#ifdef NV_TPK
+  position = 4.0;
+  emVoo = 1;
+  assert(trailer_evento(&left) && trailer_posicao() == 0.0);
+#endif
   failed = 1;
   trailer_atualizar(++ticks);
   assert(request && !active && !mp4Mode);
+  assert(!trailer_pausado() && !trailer_osd_visivel());
+  assert(trailer_fonte_tocando(NULL, 0, NULL) == -1);
+#ifdef NV_TPK
+  assert(trailer_posicao() == position);
+  emVoo = 0;
+#endif
   result = 1;
   trailer_atualizar(++ticks);
   assert(opens == 5 && !request);

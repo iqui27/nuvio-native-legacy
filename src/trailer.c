@@ -910,7 +910,10 @@ void trailer_atualizar(Uint32 agora) {
     if (tioProximoProvedor && (falhou || (tioEstado == TIO_ABRINDO && terminou))) {
       video_parar();
       video_definir_mp4(0);
+      pausado = 0;
       osdAte = 0;
+      buscaAlvo = -1.0;
+      trailer_definir_fonte(-1, NULL, -1);
       tioEstado = TIO_PRIMARIOS;
       tioConsultarPrimarios();
       return;
