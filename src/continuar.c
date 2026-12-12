@@ -117,6 +117,17 @@ int continuar_trava_peso(const CatItem *ci, int idx) {
   return 0;
 }
 
+int continuar_estreia(const CatItem *ci, int maiusc, char *out, size_t n) {
+  char quando[32];
+  if (!ci || !ci->imdb[0] || ci->rewatch || ci->progresso != 0 || !out || !n) return 0;
+  long long agoraMs = (long long)time(NULL) * 1000LL, estreia = cwo_estreia(ci->imdb);
+  int aSeguir = trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb);
+  if (!cwo_e_futuro(ci->imdb) && !(aSeguir && estreia != CWO_SEM_DATA && estreia > agoraMs)) return 0;
+  if (!cwo_data_curta(estreia, agoraMs, ajustes_idioma(), maiusc, quando, sizeof quando)) return 0;
+  snprintf(out, n, maiusc ? i18n("ESTREIA %s") : i18n("Estreia %s"), quando);
+  return 1;
+}
+
 void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
   CatItem copia;
   int idx;
@@ -176,15 +187,10 @@ void continuar_desenhar(const CatItem *ci, GfxRect r, float raio) {
     // com estreia conhecida ainda por vir: na Ordenacao padrao a montagem nao
     // separa futuros, e o card dizia "A seguir" num episodio que so estreia na
     // semana seguinte (Dexter S2E5 na C5, 23/11) enquanto a lista dele dizia a data.
-    char quando[32];
-    long long agoraMs = (long long)time(NULL) * 1000LL, estreia = cwo_estreia(ci->imdb);
     int aSeguir = ci->progresso == 0 &&
                   (trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb));
-    int futuro = ci->progresso == 0 &&
-                 (cwo_e_futuro(ci->imdb) || (aSeguir && estreia != CWO_SEM_DATA && estreia > agoraMs));
-    if (futuro && cwo_data_curta(estreia, agoraMs, ajustes_idioma(), 0, quando, sizeof quando))
-      snprintf(selo, sizeof selo, i18n("Estreia %s"), quando);
-    else if (aSeguir)
+    if (continuar_estreia(ci, 0, selo, sizeof selo)) {
+    } else if (aSeguir)
       snprintf(selo, sizeof selo, "%s", i18n("A seguir"));
     else if (h && m) snprintf(selo, sizeof selo, i18n("%dh %dmin Restantes"), h, m);
     else if (h) snprintf(selo, sizeof selo, i18n("%dh Restantes"), h);

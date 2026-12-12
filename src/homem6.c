@@ -557,7 +557,8 @@ static void paisagem(const M6Cartao *k) {
       txtEm(e, x, r.y + r.h - 46.0f, a);
     } else {
       char rest[96];
-      textoRestam(ci, rest, sizeof rest);
+      if (k->quando && k->quando[0]) snprintf(rest, sizeof rest, "%s", k->quando);   // CW: "Estreia 20 dez"
+      else textoRestam(ci, rest, sizeof rest);
       selo(r, 18.0f, rest, a);
       unsigned corTit = k->arte ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
       TxtLinha t = txtTokCorta(TXT_M6_LABEL, ci->titulo, corTit, tw);
