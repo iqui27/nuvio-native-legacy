@@ -68,6 +68,7 @@
 #include <stdint.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <time.h>
 
 // --- ponte JNI ---------------------------------------------------------------
 #define NV_CLASSE "space/nuvio/nativelegacy/NvPlayer"
@@ -805,6 +806,29 @@ static void escolherAudioPreferido(void) {
   video_escolher_audio(k);
 }
 
+// RELOGIO DA LEGENDA (video_relogio_amostra): a posicao de cada nativePos com a
+// hora (CLOCK_MONOTONIC, s) em que chegou. A chamada JNI e sincrona com a
+// leitura do currentPosition no Kotlin: a incerteza e de milissegundos.
+static pthread_mutex_t travaRelogio = PTHREAD_MUTEX_INITIALIZER;
+static struct { double pos, carimbo; unsigned seq; int valido; } amostra;
+static unsigned amostraSeq;
+static struct { int n; } leituras;   // nativePos desde o ultimo [ass] 10s
+static double monoAgora(void) {
+  struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (double)ts.tv_sec + ts.tv_nsec / 1e9;
+}
+static void amostraZerar(void) {
+  pthread_mutex_lock(&travaRelogio); amostra.valido = 0; pthread_mutex_unlock(&travaRelogio);
+}
+static void amostraGuardar(int ms) {
+  double agora = monoAgora();
+  pthread_mutex_lock(&travaRelogio);
+  amostra.pos = ms / 1000.0; amostra.carimbo = agora; amostra.valido = 1;
+  amostra.seq = ++amostraSeq ? amostraSeq : ++amostraSeq;
+  leituras.n++;
+  pthread_mutex_unlock(&travaRelogio);
+}
+
 // --- natives (Kotlin -> C) ----------------------------------------------------
 // Fio principal do Kotlin, depois que o player conhece as faixas: uma chamada
 // por faixa (tipo 0 = audio, 1 = legenda) e no fim nativeFaixasFim. O contador
@@ -923,6 +947,7 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativePos(JNIEnv *
     pthread_mutex_lock(&travaAmostra);
     posAmostraMs = posMs; posAmostraEm = nv_ticks64();
     pthread_mutex_unlock(&travaAmostra);
+    if (conhecida && !live) amostraGuardar(posNativoMs);   // the subtitle clock
     liveProgressoValido = live && conhecida;
     livePosMs = conhecida ? ms : 0;
     liveBufferValido = liveProgressoValido && fimMs > (jlong)(INT64_MIN + 1) && fimMs >= ms;
@@ -1401,6 +1426,7 @@ int video_tocar_retomada(const char *u, double segundos, double pct) {
   int fracao = !inicioMs && isfinite(pct) && pct > 0.0 && pct < 100.0
     ? (int)(pct * 100.0 + 0.5) : 0;
   snprintf(urlAtual, sizeof urlAtual, "%s", u ? u : "");
+  amostraZerar();
   nv_recon_zerar(&recon);
   reconPermitida = reconProxima; reconProxima = 0;
   // Canal ao vivo (player.c: !ehCanal()) ou Xtream limitado: sem leitura
@@ -1585,6 +1611,7 @@ void video_parar(void) {
   int estavaAtivo = 0;
   novaRetomada(-1, 0, &estavaAtivo);
   capmkv_zerar();   // fio de capitulos em voo nao alimenta o proximo titulo
+  amostraZerar();
   nv_recon_zerar(&recon);
   reconFaixasPend = 0; reconBuscarMs = -1; reconPausado = 0;
   recarregarPausa = -1;
@@ -1842,6 +1869,24 @@ JNIEXPORT jfloat JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeFpsContent
   return -1.0f;
 }
 void video_sondar_mkv_agora(void) {}
+// Ver video.h (relogio da legenda). Incerteza: a chamada JNI e sincrona.
+int video_relogio_amostra(double *pos, double *carimbo, double *incerteza, unsigned *seq) {
+  int ok;
+  if (!ativo || !prontoLoad) return 0;
+  pthread_mutex_lock(&travaRelogio);
+  ok = amostra.valido;
+  if (ok) { *pos = amostra.pos; *carimbo = amostra.carimbo; *incerteza = 0.002; *seq = amostra.seq; }
+  pthread_mutex_unlock(&travaRelogio);
+  return ok;
+}
+// Leituras para o "[ass] 10s tv" (assrender.c): quantas posicoes chegaram
+// desde a ultima chamada. Nao ha consulta lenta nem leitura descartada aqui.
+void video_ass_leituras(int *n, int *fora, long *somaMs, int *maxMs) {
+  pthread_mutex_lock(&travaRelogio);
+  *n = leituras.n; leituras.n = 0;
+  pthread_mutex_unlock(&travaRelogio);
+  *fora = 0; *somaMs = 0; *maxMs = 0;
+}
 int  video_audio_atual(void) { return audioAtual; }
 int  video_legenda_atual(void) { return legAtual; }
 void video_escolher_audio(int i) {

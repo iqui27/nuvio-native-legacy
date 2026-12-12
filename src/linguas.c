@@ -53,6 +53,15 @@ static const struct { const char *cod, *nome; } NOMES[] = {
 
 static const char *familia(const char *c, char *buf);
 
+int ling_tem_nome(const char *c) {
+  char fb[8];
+  const char *f;
+  if (!c || !*c) return 0;
+  f = familia(c, fb);
+  for (int i = 0; i < NOMES_N; i++)
+    if (!strcasecmp(c, NOMES[i].cod) || !strcasecmp(f, NOMES[i].cod)) return 1;
+  return 0;
+}
 const char *ling_nome(const char *c) {
   int i;
   if (!c || !*c) return "";
@@ -600,8 +609,11 @@ static int melhorLegenda(const char *const *ids, int n, const char *pref, int fo
   return melhor;
 }
 
-static int melhorLegendaEmbTipo(const char *const *emb, const int *tipoEmb, int nEmb,
-                                const char *pref, int forca, int tipo, int sdh, int evitaSdh) {
+static int fmtDe(const int *fmtEmb, int i) { return fmtEmb ? fmtEmb[i] : LING_FMT_TEXTO; }
+
+// `fmt` (2.0.9): so faixas daquele LING_FMT_*; -1 = qualquer formato.
+static int melhorLegendaEmbTipo(const char *const *emb, const int *tipoEmb, const int *fmtEmb, int nEmb,
+                                const char *pref, int forca, int tipo, int sdh, int evitaSdh, int fmt) {
   int i, melhor = -1, nota = -1, a, regional = ling_prefere_regional(pref);
   for (i = 0; i < nEmb; i++) {
     int t = tipoEmb ? tipoEmb[i] : LING_LEG_COMUM;
@@ -612,6 +624,7 @@ static int melhorLegendaEmbTipo(const char *const *emb, const int *tipoEmb, int 
       if ((t == LING_LEG_SDH) != sdh) continue;
       if (evitaSdh && t == LING_LEG_SDH) continue;
     }
+    if (fmt >= 0 && fmtDe(fmtEmb, i) != fmt) continue;
     if (!emb[i] || !emb[i][0] || ling_casa_forca(emb[i], pref) != forca) continue;
     a = regional ? ling_afinidade(emb[i], pref) : 1;
     if (a > nota) { nota = a; melhor = i; }
@@ -647,41 +660,72 @@ int ling_legenda_auto(const char *pref,
   return addFechado ? LING_AUTO_NADA : LING_AUTO_ESPERA;
 }
 
+int ling_formato_legenda(const char *c) {
+  if (!c || !*c) return LING_FMT_TEXTO;   // fora de MKV: sem formato conhecido, todas iguais
+  if (!strncmp(c, "S_TEXT/ASS", 10) || !strncmp(c, "S_TEXT/SSA", 10)) return LING_FMT_ASS;
+  if (!strncmp(c, "S_HDMV/PGS", 10) || !strncmp(c, "S_VOBSUB", 8) || !strncmp(c, "S_DVBSUB", 8)) return LING_FMT_IMAGEM;
+  return LING_FMT_TEXTO;
+}
+
 int ling_legenda_auto_tipo(const char *pref, const char *audio, int forcadaAuto,
                            const char *const *emb, const int *tipoEmb, int nEmb, int embFechado,
                            const char *const *add, int nAdd, int addFechado) {
-  return ling_legenda_auto_tipo2(pref, audio, forcadaAuto, 0,
-                                 emb, tipoEmb, nEmb, embFechado, add, nAdd, addFechado);
+  return ling_legenda_auto_fmt2(pref, audio, forcadaAuto, 0, emb, tipoEmb, NULL,
+                                nEmb, embFechado, add, nAdd, addFechado);
+}
+
+int ling_legenda_auto_tipo2(const char *pref, const char *audio, int forcadaAuto, int evitaSdh,
+                            const char *const *emb, const int *tipoEmb, int nEmb, int embFechado,
+                            const char *const *add, int nAdd, int addFechado) {
+  return ling_legenda_auto_fmt2(pref, audio, forcadaAuto, evitaSdh, emb, tipoEmb, NULL,
+                                nEmb, embFechado, add, nAdd, addFechado);
+}
+
+int ling_legenda_auto_fmt(const char *pref, const char *audio, int forcadaAuto,
+                          const char *const *emb, const int *tipoEmb, const int *fmtEmb,
+                          int nEmb, int embFechado,
+                          const char *const *add, int nAdd, int addFechado) {
+  return ling_legenda_auto_fmt2(pref, audio, forcadaAuto, 0, emb, tipoEmb, fmtEmb,
+                                nEmb, embFechado, add, nAdd, addFechado);
 }
 
 // `evitaSdh` (#743): SDH/CC nunca e escolha automatica — nem como ultimo
 // recurso da lista embutida. E o que a pessoa pede quando o arquivo so traz a
 // faixa para surdos e ela prefere a do addon (ou nenhuma) a ler "[trovao]".
-int ling_legenda_auto_tipo2(const char *pref, const char *audio, int forcadaAuto, int evitaSdh,
-                            const char *const *emb, const int *tipoEmb, int nEmb, int embFechado,
-                            const char *const *add, int nAdd, int addFechado) {
-  int passo, forca;
+// `fmtEmb` (2.0.9): LING_FMT_* por faixa; NULL = todas iguais.
+int ling_legenda_auto_fmt2(const char *pref, const char *audio, int forcadaAuto, int evitaSdh,
+                           const char *const *emb, const int *tipoEmb, const int *fmtEmb,
+                           int nEmb, int embFechado,
+                           const char *const *add, int nAdd, int addFechado) {
+  int passo, forca, fmt;
   if (!pref || !*pref || !strcasecmp(pref, "none")) return LING_AUTO_NADA;
-  // AUDIO NO IDIOMA DA LEGENDA: a forcada daquele idioma, ou nada. So a
-  // embutida tem tipo; legenda de addon e sempre a inteira. Dentro de cada
-  // tipo o casamento exato de familia vem antes do conjunto (#205).
+  // AUDIO NO IDIOMA DA LEGENDA: a forcada/letreiros daquele idioma, ou nada.
+  // So a embutida tem tipo; legenda de addon e sempre a inteira. Ordem (2.0.9):
+  // letreiros ASS, forcada ASS, forcada (outros formatos), letreiros (outros
+  // formatos). Dentro de cada passo, familia exata antes (#205).
   if (forcadaAuto && audio && *audio && ling_casa(audio, pref)) {
-    for (passo = 0; passo < 2; passo++)
-      for (forca = 1; forca >= 0; forca--) {
-        int r = melhorLegendaEmbTipo(emb, tipoEmb, nEmb, pref, forca,
-                                     passo ? LING_LEG_LETREIROS : LING_LEG_FORCADA, 0, 0);
-        if (r >= 0) return r;
-      }
+    static const struct { int tipo, soAss; } ordem[4] = {
+      { LING_LEG_LETREIROS, 1 }, { LING_LEG_FORCADA, 1 }, { LING_LEG_FORCADA, 0 }, { LING_LEG_LETREIROS, 0 }
+    };
+    for (passo = 0; passo < 4; passo++)
+      for (forca = 1; forca >= 0; forca--)
+        for (fmt = LING_FMT_ASS; fmt <= LING_FMT_IMAGEM; fmt++) {
+          int r;
+          if (ordem[passo].soAss ? fmt != LING_FMT_ASS : fmt == LING_FMT_ASS) continue;
+          r = melhorLegendaEmbTipo(emb, tipoEmb, fmtEmb, nEmb, pref, forca, ordem[passo].tipo, 0, 0, fmt);
+          if (r >= 0) return r;
+        }
     // A forcada pode estar numa faixa cujo tipo ainda nao chegou (sonda do MKV).
     return embFechado ? LING_AUTO_NADA : LING_AUTO_ESPERA;
   }
-  // A inteira: comum/completa primeiro, SDH so se nao houver outra — e, dentro
-  // de cada tipo, familia exata antes do conjunto "hbs".
+  // A inteira: comum/completa primeiro, SDH so se nao houver outra; dentro de
+  // cada tipo, familia exata antes do conjunto "hbs", e entao ASS > texto > imagem.
   for (passo = 0; passo < 2; passo++)
-    for (forca = 1; forca >= 0; forca--) {
-      int r = melhorLegendaEmbTipo(emb, tipoEmb, nEmb, pref, forca, -1, passo, evitaSdh);
-      if (r >= 0) return r;
-    }
+    for (forca = 1; forca >= 0; forca--)
+      for (fmt = LING_FMT_ASS; fmt <= LING_FMT_IMAGEM; fmt++) {
+        int r = melhorLegendaEmbTipo(emb, tipoEmb, fmtEmb, nEmb, pref, forca, -1, passo, evitaSdh, fmt);
+        if (r >= 0) return r;
+      }
   if (!embFechado) return LING_AUTO_ESPERA;
   for (forca = 1; forca >= 0; forca--) {
     int r = melhorLegenda(add, nAdd, pref, forca);

@@ -27,6 +27,9 @@
 // Nome para a tela ("pob" -> "Português (BR)"). Sem correspondencia, devolve o
 // codigo em MAIUSCULAS, que ao menos identifica.
 const char *ling_nome(const char *codigo);
+// 1 when the code is a language of the name table (itself or its family):
+// "pl", "pol", "pt-BR" yes; a word from a track title ("Commentary") no.
+int ling_tem_nome(const char *codigo);
 
 // FAIXA SO DE LETREIROS: "Signs", "Songs", "Signs & Songs", "Forced" no nome,
 // ou a FlagForced do Matroska. Ela traduz placas e musicas, nao o dialogo — e
@@ -163,5 +166,25 @@ int ling_legenda_auto_tipo2(const char *pref, const char *audio, int forcadaAuto
 // #743: 1 = o nome (rotulo ou arquivo) marca a legenda como SDH/CC. Serve
 // para a filtragem das legendas de addon, que nao carregam a flag de tipo.
 int ling_nome_sdh(const char *nome);
+
+// FORMATO DA EMBUTIDA (06/11, dono): entre as faixas do mesmo idioma e tipo,
+// ASS/SSA primeiro, depois texto (SRT/WebVTT), depois imagem (PGS/VobSub). A
+// ASS traz o estilo do lancamento; o texto segue tamanho/opacidade da pessoa;
+// a imagem nao segue nada. Com `forcadaAuto` e o audio no idioma: letreiros
+// ASS, forcada ASS, forcada nos outros formatos, letreiros nos outros. O
+// casamento exato de familia (#205) continua vindo antes do formato.
+// `fmtEmb` = LING_FMT_* por faixa (NULL = todas iguais: a decisao de antes).
+#define LING_FMT_ASS    0
+#define LING_FMT_TEXTO  1
+#define LING_FMT_IMAGEM 2
+int ling_formato_legenda(const char *codecMkv);   // CodecID do Matroska -> LING_FMT_*
+int ling_legenda_auto_fmt2(const char *pref, const char *audio, int forcadaAuto, int evitaSdh,
+                           const char *const *emb, const int *tipoEmb, const int *fmtEmb,
+                           int nEmb, int embFechado,
+                           const char *const *add, int nAdd, int addFechado);
+int ling_legenda_auto_fmt(const char *pref, const char *audio, int forcadaAuto,
+                          const char *const *emb, const int *tipoEmb, const int *fmtEmb,
+                          int nEmb, int embFechado,
+                          const char *const *add, int nAdd, int addFechado);
 
 #endif
