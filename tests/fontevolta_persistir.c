@@ -77,6 +77,39 @@ int main(void) {
   }
   puts("ok sobrevive ao arranque, campos intactos");
 
+  // O audio de outra fonte vai junto, sobrevive ao arranque e sai quando a
+  // sessao seguinte tocou o audio do proprio arquivo.
+  { static FontevoltaAudio au, lido;
+    memset(&au, 0, sizeof au);
+    au.tem = 1;
+    snprintf(au.url, sizeof au.url, "https://debrid.invalido/dub\\pl?k=2");
+    snprintf(au.cabecalhos, sizeof au.cabecalhos, "Referer: https://b.invalido/\nX: a\tb");
+    snprintf(au.nome, sizeof au.nome, "TB ST Store 1080p");
+    snprintf(au.idioma, sizeof au.idioma, "pl");
+    au.faixa = 2; au.offsetMs = -1250; au.velocidadePpm = 42708;
+    assert(!fontevolta_audio("tt9:1:1", "conta-a", 1, &lido));
+    assert(!fontevolta_guardar_audio("tt9:1:1", "conta-a", 1, b.url, &au));   // outro video: nada
+    assert(fontevolta_guardar_audio("tt9:1:1", "conta-a", 1, a.url, &au));
+    { int linhas = 0; const char *c; for (c = disco; *c; c++) linhas += *c == '\n';
+      assert(linhas == 3); }
+    arranqueFrio();
+    assert(fontevolta_pegar("tt9:1:1", "conta-a", 1, t0, &g) && !strcmp(g.url, a.url));
+    assert(fontevolta_audio("tt9:1:1", "conta-a", 1, &lido) && lido.tem);
+    assert(!strcmp(lido.url, au.url) && !strcmp(lido.cabecalhos, au.cabecalhos) && !strcmp(lido.nome, au.nome));
+    assert(!strcmp(lido.idioma, "pl") && lido.faixa == 2 && lido.offsetMs == -1250 && lido.velocidadePpm == 42708);
+    assert(!fontevolta_audio("tt9:1:2", "conta-a", 1, &lido));
+    // Guardar de novo o video comeca sem audio; o audio do proprio arquivo tira.
+    fontevolta_guardar("tt9:1:1", "conta-a", 1, &a, 2000, t0);
+    assert(!fontevolta_audio("tt9:1:1", "conta-a", 1, &lido));
+    assert(fontevolta_guardar_audio("tt9:1:1", "conta-a", 1, a.url, &au));
+    memset(&lido, 0, sizeof lido);
+    assert(fontevolta_guardar_audio("tt9:1:1", "conta-a", 1, a.url, &lido));
+    arranqueFrio();
+    assert(!fontevolta_audio("tt9:1:1", "conta-a", 1, &lido));
+    assert(fontevolta_pegar("tt9:1:1", "conta-a", 1, t0, &g) && g.altura == 2160);
+  }
+  puts("ok audio de outra fonte junto com a fonte guardada");
+
   // Legacy entries cannot recover structured metadata; force fresh lookup.
   strstr(disco, "v2")[1] = '1';
   arranqueFrio();
@@ -134,11 +167,25 @@ int main(void) {
     us.usenet = 1;
     us.usenetPonte = STREAM_USENET_NZBDAV;
     fontevolta_guardar("tt-usenet", "conta-a", 1, &us, 0, t0);
+    FontevoltaAudio audio = {.tem = 1, .url = "https://audio.invalido/dub", .offsetMs = 125};
+    assert(fontevolta_guardar_audio("tt-usenet", "conta-a", 1, us.url, &audio));
+    fontevolta_completar_hash(us.url, "0123456789012345678901234567890123456789");
+    fontevolta_completar_hash(us.url, "abcdefabcdabcdefabcdabcdefabcdabcdefabcd");
     assert(temArquivo && !strstr(disco, "private.nzb"));
     arranqueFrio();
     assert(fontevolta_pegar("tt-usenet", "conta-a", 1, t0, &g));
     assert(g.usenet == 1 && g.usenetPonte == STREAM_USENET_NZBDAV);
+    assert(!strcmp(g.hashTorrent, "0123456789012345678901234567890123456789"));
+    memset(&audio, 0, sizeof audio);
+    assert(fontevolta_audio("tt-usenet", "conta-a", 1, &audio) && audio.offsetMs == 125);
     assert(stream_usenet_sonda_s(&g) == 25 && !g.nzbUrl[0]);
+    char *salva = strstr(disco, "https://audio.invalido/dub");
+    assert(salva && strlen(disco) + NV_MEDIA_URL_MAX < sizeof disco);
+    memmove(salva + NV_MEDIA_URL_MAX, salva, strlen(salva) + 1);
+    memset(salva, 'x', NV_MEDIA_URL_MAX);
+    arranqueFrio();
+    assert(fontevolta_pegar("tt-usenet", "conta-a", 1, t0, &g));
+    assert(!fontevolta_audio("tt-usenet", "conta-a", 1, &audio));
   }
   puts("ok usenet/ponte persiste no disco sem gravar nzbUrl");
 

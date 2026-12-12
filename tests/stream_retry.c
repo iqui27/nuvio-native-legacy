@@ -26,6 +26,11 @@ int main(void) {
   assert(stream_automatico() == 2);
   assert(stream_automatico_excluir(2) == 1);
   assert(stream_automatico() == -1);
+  stream_automatico_readmitir(1);
+  assert(stream_automatico() == 1);
+  assert(stream_marcar_fora_cache_url(lista[1].url));
+  assert(stream_item(1)->foraDebrid && stream_item(1)->cacheNegado);
+  assert(stream_automatico() == -1);
   stream_definir_lista(lista, 3);
   assert(stream_automatico() == 0);
   puts("stream_retry: fonte falha e a proxima candidata assume");

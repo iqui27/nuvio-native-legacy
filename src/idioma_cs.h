@@ -10795,6 +10795,7 @@
   T("Textura", "Textura"),
   T("Textura sutil", "Jemná textura"),
   T("Texturas na tela", "Textury na obrazovce"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "Dostupná vlákna"),
   T("Threads em uso", "Používaná vlákna"),
   T("Times", "Teams"),

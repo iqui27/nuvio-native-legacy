@@ -404,6 +404,7 @@ void stream_vod_tocou(int indice);
 long stream_vod_falhou_ha(int indice);
 int  stream_automatico_excluir(int indice);
 int  stream_automatico_excluida(int indice); // Current-list retry exclusion.
+void stream_automatico_readmitir(int indice);
 // A warning clip ends this provider's attempts for the current list.
 int  stream_automatico_excluir_aviso(int indice);
 // Exclui tambem as IRMAS da candidata (mesmo addon e mesmo rotulo), mas so
@@ -459,6 +460,7 @@ int  stream_url_serve_prazo(const char *url, const char *cabecalhos, int prazoS)
 // endereco final, para o .tpk entregar o link do CDN ao player sem pedir de
 // novo. NULL fora do .tpk (o tpk.c liga) e nos testes.
 extern void (*stream_cdn_lembrar)(const char *orig, const char *final, const char *cabecalhos, uint64_t sessao);
+extern int (*stream_cdn_resolvido)(const char *orig, char *host, unsigned hostTam);
 // A source focused 1 s in the source list (2.0.9, owner 18/11): once per focused row.
 // app.c sets it (the early TorBox lookup, tbabrir.h); NULL in the tests.
 extern void (*stream_foco_demorado)(const Stream *s);
@@ -630,4 +632,15 @@ int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao);
 // app.c consome com stream_farol_troca_escolheu no quadro seguinte.
 int stream_farol_trocar(int indice, unsigned geracao);
 int stream_farol_troca_escolheu(int *indice);
+// Series memory of the audio from another version: an add-on the person turned
+// off for it (audioextaddons.h) is never picked.
+void stream_audioext_filtro_addon(int (*fn)(const char *chave));
+// A link the debrid service did not have ready (audio of another source):
+// marked not cached in the list. 1 when the list had it.
+int stream_marcar_fora_cache_url(const char *url);
+// 1 when a source of the current list came from this add-on (Stream.addonChave).
+int stream_lista_tem_addon(const char *chave);
+// Bumps on any change of a source's state (cache, order): the audio pages
+// rebuild on it.
+unsigned stream_revisao(void);
 #endif

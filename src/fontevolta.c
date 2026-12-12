@@ -24,6 +24,7 @@ typedef struct {
   Uint32 obtido;       // SDL_GetTicks de quando o link saiu do addon (modo desligado)
   long long obtidoS;   // time(NULL) do mesmo instante (modo ligado)
   Stream s;
+  FontevoltaAudio a;   // o audio de outra fonte que tocava junto (a.tem)
 } Entrada;
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static Entrada umaSo;  // desligado: a unica entrada, sem alocar a tabela
@@ -62,7 +63,7 @@ static size_t esc(char *d, size_t cap, const char *src) {
   d[k] = 0;
   return k;
 }
-static void desesc(char *d, size_t cap, const char *src) {
+static int desesc(char *d, size_t cap, const char *src) {
   size_t k = 0;
   for (; *src && k + 1 < cap; src++) {
     if (*src == '\\' && src[1]) {
@@ -71,6 +72,7 @@ static void desesc(char *d, size_t cap, const char *src) {
     } else d[k++] = *src;
   }
   d[k] = 0;
+  return !*src;
 }
 static char *campo(char **p) {
   char *ini = *p, *t;
@@ -83,16 +85,11 @@ static char *campo(char **p) {
 static void gravarSemTrava(void) {
   size_t cap, k = 0;
   char *buf, *tmp;
-  size_t tmpTam = 2 * 4096 + 8;
+  const size_t tmpTam = 2u * NV_MEDIA_URL_MAX + 8u;
   int i;
   if (!persistir || !arqGravar) return;
   if (!nEnt) { if (arqApagar) arqApagar(ARQUIVO); return; }
-  cap = (size_t)nEnt * (2u * sizeof(Stream) + 2048u) + 64u;
-  for (i = 0; i < nEnt; i++) {
-    size_t len = strlen(nv_media_url(ent[i].s.url));
-    if (len > 4096) cap += 2 * (len - 4096);
-    if (2 * len + 8 > tmpTam) tmpTam = 2 * len + 8;
-  }
+  cap = (size_t)nEnt * (2u * sizeof(Entrada) + 2048u) + 64u;
   buf = malloc(cap); tmp = malloc(tmpTam);
   if (!buf || !tmp) { free(buf); free(tmp); return; }
   k += (size_t)snprintf(buf, cap, "# nuvio fonte guardada v2\n");
@@ -106,7 +103,6 @@ static void gravarSemTrava(void) {
     CAMPO(s->bingeGroup); CAMPO(s->infoHash);
     CAMPO(s->audioIdiomas); CAMPO(s->legendaIdiomas); CAMPO(s->descricao);
     CAMPO(s->filtro.grupo); CAMPO(s->hashTorrent); CAMPO(s->videoHash);
-#undef CAMPO
     k += (size_t)snprintf(buf + k, cap - k, "%d\t%llu\t%llu\t", s->filtroLido,
                           (unsigned long long)s->tamanhoBytes, (unsigned long long)s->filtro.tamanhoBytes);
     for (int j = 0; j < FONTEFILTRO_N; j++)
@@ -116,7 +112,14 @@ static void gravarSemTrava(void) {
                             s->dolbyAtmos, s->mp4, s->fileIdx, s->tamanhoMB, s->debridServico);
     esc(tmp, tmpTam, s->audioTexto);
     if (k + 1 < cap)
-      k += (size_t)snprintf(buf + k, cap - k, "%s\t%d\t%d\n", tmp, s->usenet ? 1 : 0, s->usenetPonte);
+      k += (size_t)snprintf(buf + k, cap - k, "%s\t%d\t%d", tmp, s->usenet ? 1 : 0, s->usenetPonte);
+    if (e->a.tem && k + 1 < cap) {
+      k += (size_t)snprintf(buf + k, cap - k, "\t1\t");
+      CAMPO(nv_media_url(e->a.url)); CAMPO(e->a.cabecalhos); CAMPO(e->a.nome); CAMPO(e->a.idioma);
+      k += (size_t)snprintf(buf + k, cap - k, "%d\t%d\t%d", e->a.faixa, e->a.offsetMs, e->a.velocidadePpm);
+    }
+#undef CAMPO
+    if (k + 1 < cap) { buf[k++] = '\n'; buf[k] = 0; }
   }
   arqGravar(ARQUIVO, buf);
   free(buf); free(tmp);
@@ -187,6 +190,16 @@ static void carregarSemTrava(void) {
       e->s.usenetPonte = ponte;
       e->s.usenet = (us != 0 || ponte != STREAM_USENET_NENHUMA) ? 1 : 0;
     }
+    if (p && atoi(campo(&p)) == 1) {
+      int urlOk = desesc(e->a.url, sizeof e->a.url, campo(&p));
+      int cabecalhosOk = desesc(e->a.cabecalhos, sizeof e->a.cabecalhos, campo(&p));
+      desesc(e->a.nome, sizeof e->a.nome, campo(&p));
+      desesc(e->a.idioma, sizeof e->a.idioma, campo(&p));
+      e->a.faixa = atoi(campo(&p));
+      e->a.offsetMs = atoi(campo(&p));
+      e->a.tem = urlOk && cabecalhosOk && e->a.url[0] && p && *p;
+      e->a.velocidadePpm = atoi(campo(&p));
+    }
     if (!e->alvo[0] || !e->conta[0] || !e->s.url[0] || e->obtidoS <= 0) continue;
     nEnt++;
   }
@@ -254,6 +267,7 @@ void fontevolta_guardar(const char *alvo, const char *conta, int perfil,
   ent[i].perfil = perfil;
   ent[i].s = *s;
   ent[i].s.nzbUrl[0] = 0;
+  memset(&ent[i].a, 0, sizeof ent[i].a);
   ent[i].obtido = agora - idadeLink;
   ent[i].obtidoS = (long long)time(NULL) - (long long)(idadeLink / 1000u);
   gravarSemTrava();
@@ -265,6 +279,34 @@ void fontevolta_guardar(const char *alvo, const char *conta, int perfil,
 int fontevolta_toca_guardada(int escolherManual, int canal, int playerAberto) {
   if (escolherManual || canal || !playerAberto) return 0;
   return 1;
+}
+
+int fontevolta_guardar_audio(const char *alvo, const char *conta, int perfil,
+                             const char *urlVideo, const FontevoltaAudio *a) {
+  int i, tem = a && a->tem && a->url[0];
+  if (!alvo || !*alvo || !conta || !urlVideo || !*urlVideo) return 0;
+  pthread_mutex_lock(&trava);
+  carregarSemTrava();
+  i = acharSemTrava(alvo, conta, perfil);
+  if (i < 0 || strcmp(ent[i].s.url, urlVideo) || (!tem && !ent[i].a.tem)) {
+    pthread_mutex_unlock(&trava); return 0;
+  }
+  if (tem) ent[i].a = *a; else memset(&ent[i].a, 0, sizeof ent[i].a);
+  ent[i].a.tem = tem;
+  gravarSemTrava();
+  pthread_mutex_unlock(&trava);
+  return 1;
+}
+
+int fontevolta_audio(const char *alvo, const char *conta, int perfil, FontevoltaAudio *out) {
+  int i, tem = 0;
+  if (!alvo || !*alvo || !conta) return 0;
+  pthread_mutex_lock(&trava);
+  carregarSemTrava();
+  i = acharSemTrava(alvo, conta, perfil);
+  if (i >= 0 && ent[i].a.tem) { tem = 1; if (out) *out = ent[i].a; }
+  pthread_mutex_unlock(&trava);
+  return tem;
 }
 
 int fontevolta_pegar(const char *alvo, const char *conta, int perfil,
@@ -318,6 +360,22 @@ int fontevolta_pegar(const char *alvo, const char *conta, int perfil,
   printf("[voltafonte] usando a fonte guardada de %s (link com %u s)\n", alvo, idadeS);
   fflush(stdout);
   return 1;
+}
+
+/* The saved link keeps the hash (owner 24/11/2026, log 24): an entry for `url`
+ * with no hash at all gets `hash` (the one TorBox burn-in used or found). */
+void fontevolta_completar_hash(const char *url, const char *hash) {
+  int i, n = 0;
+  if (!url || !*url || !hash || strlen(hash) != 40 || strspn(hash, "0123456789abcdefABCDEF") != 40) return;
+  pthread_mutex_lock(&trava);
+  carregarSemTrava();
+  for (i = 0; i < nEnt; i++)
+    if (!strcmp(url, ent[i].s.url) && !ent[i].s.hashTorrent[0] && !ent[i].s.infoHash[0]) {
+      snprintf(ent[i].s.hashTorrent, sizeof ent[i].s.hashTorrent, "%s", hash);
+      n++;
+    }
+  if (n) gravarSemTrava();
+  pthread_mutex_unlock(&trava);
 }
 
 int fontevolta_tem_url(const char *url) {

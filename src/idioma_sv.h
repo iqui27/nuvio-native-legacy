@@ -10795,6 +10795,7 @@
   T("Textura", "Textur"),
   T("Textura sutil", "Diskret textur"),
   T("Texturas na tela", "Texturer på skärmen"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "Tillgängliga trådar"),
   T("Threads em uso", "Trådar i bruk"),
   T("Times", "Teams"),

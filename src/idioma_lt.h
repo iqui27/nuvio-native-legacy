@@ -10795,6 +10795,7 @@
   T("Textura", "Tekstūra"),
   T("Textura sutil", "Subtili tekstūra"),
   T("Texturas na tela", "Tekstūros ekrane"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "Galimos gijos"),
   T("Threads em uso", "Naudojamos gijos"),
   T("Times", "Teams"),

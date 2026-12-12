@@ -10795,6 +10795,7 @@
   T("Textura", "الخامة"),
   T("Textura sutil", "خامة خفيفة"),
   T("Texturas na tela", "الخامات على الشاشة"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "الخيوط المتاحة"),
   T("Threads em uso", "الخيوط المستخدمة"),
   T("Times", "Teams"),

@@ -1396,6 +1396,7 @@ int rede_url_final_tipo(const char *url, int segundos, const char *const *cab,
 int rede_url_final(const char *url, int segundos, char *dst, unsigned tam) {
   return rede_url_final_cab(url, segundos, NULL, dst, tam, NULL);
 }
+int rede_url_final_curl(void) { return 0; }
 
 #ifdef NV_VIDAA
 // Ver rede.h. NUNCA passa pelo proxy (o proprio pedir2 evita isto por
@@ -3949,6 +3950,7 @@ int rede_url_final_tipo(const char *url, int segundos, const char *const *cab,
   long http = 0;
   unsigned long prazoMs;
   int r, ok, k, cvOn;
+  redeCurlLocal = 0;
   if (status) *status = 0;
   if (mime && mimeTam) mime[0] = 0;
   if (corpo) *corpo = -1;
@@ -3978,6 +3980,7 @@ int rede_url_final_tipo(const char *url, int segundos, const char *const *cab,
   if (lista) curl_setopt(c, OPT_HTTPHEADER, lista);
   r = performTmdbCv(c, url, cvOn ? &cv : NULL);
   cancelVigiaSoltar(&cv, cvOn, c);
+  redeCurlLocal = r;
   curl_getinfo(c, INFO_RESPONSE_CODE, &http);
   curl_getinfo(c, INFO_URL_FINAL, &fim);
   if (status) *status = (int)http;
@@ -4015,6 +4018,7 @@ int rede_url_final_tipo(const char *url, int segundos, const char *const *cab,
 int rede_url_final(const char *url, int segundos, char *dst, unsigned tam) {
   return rede_url_final_cab(url, segundos, NULL, dst, tam, NULL);
 }
+int rede_url_final_curl(void) { return redeCurlLocal; }
 
 // AQUECER CONEXOES (2.0.2): abre DNS + TCP + TLS de cada origem ("https://host")
 // com um HEAD em "/", SEM seguir redirecionamento e sem ler corpo, e deixa o
