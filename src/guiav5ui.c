@@ -142,6 +142,7 @@ static float vod_scroll,vod_scroll_v,vod_focus[64];
 static int vod_focus_ids[64],vod_focus_next;
 static void vod_free(VodCatalog *v){for(int i=0;i<2;i++){free(v->json[i]);free(v->categories[i]);}free(v->refs);free(v->rows);memset(v,0,sizeof *v);}
 static void vod_rebuild(void);
+static void vod_reindex(void);
 static unsigned vod_revision;
 static int vod_lazy, vod_failed, vod_cache_checked, vod_begin_pending;
 static char vod_cache_key[65], vod_work_key[65], vod_request_id[64];
@@ -197,6 +198,9 @@ static atomic_int phone_counts[3], phone_parts;
 static atomic_int busy, ready;
 static int operation, worker_profile, worker_ok, worker_categories_missing;
 static int categories_missing;
+/* Lazy catalog is missing at least one requested category list. Keep the part
+ * already published and retry only the pending kinds on the next open. */
+static int vod_categories_pending;
 static unsigned worker_generation, catalog_generation;
 static atomic_int worker_cancel;
 static char worker_account[96], action[160];
@@ -237,7 +241,7 @@ static void clear_catalog(void){
   worker_cancel=1;catalog_generation++;vod_begin_pending=0;
   /* Detached worker retains staging until ready; UI never waits for transport. */
   for(int k=0;k<2;k++){free(vod_done[k]);vod_done[k]=NULL;}
-  free(inventory);free(series_catalog);inventory=series_catalog=NULL;count=total=series_count=0;source_loaded=categories_missing=0;vod_lazy=vod_failed=vod_cache_checked=0;memset(vod_done_count,0,sizeof vod_done_count);vod_selected_slot=-1;vod_revision++;vod_free(&vod_data);free(vod_order);free(vod_layout);vod_order=NULL;vod_layout=NULL;vod_size=vod_rows=0;}
+  free(inventory);free(series_catalog);inventory=series_catalog=NULL;count=total=series_count=0;source_loaded=categories_missing=vod_categories_pending=0;vod_lazy=vod_failed=vod_cache_checked=vod_snapshot_served=0;vod_cache_key[0]=0;memset(vod_done_count,0,sizeof vod_done_count);vod_selected_slot=-1;vod_revision++;vod_free(&vod_data);free(vod_order);free(vod_layout);vod_order=NULL;vod_layout=NULL;vod_size=vod_rows=0;}
 static void gs_reset(void);
 static void context(void){
   int p=perfis_ativo();const char *owner=sessao_usuario();if(!owner)owner="";
@@ -485,15 +489,19 @@ static void gv_filtrar(const char *grupo,const char *pagina);
 static void gv_assistir(const char *id);
 static void gv_deixa(void);
 static char gv_saida[48];   /* guide screen left for a v5 page; Back returns to it */
-static void merge_mixed_vod(void){
-  G5Item item;if(!guia_vod_item(0,&item))return;
+/* Returns 1 when a mixed-source item was appended, so the caller can reconcile
+ * the published index with the new inventory without refetching the catalog. */
+static int merge_mixed_vod(void){
+  G5Item item;if(!guia_vod_item(0,&item))return 0;
   if(!inventory)inventory=calloc(G5_CAP,sizeof *inventory);
+  int added=0;
   for(int i=0;inventory&&count<G5_CAP&&guia_vod_item(i,&item);i++){
     if(!ltv_fonte_ligada(item.source))continue;
     int exists=0;for(int j=0;j<count;j++)if(!strcmp(inventory[j].source,item.source)&&!strcmp(inventory[j].id,item.id))exists=1;
-    if(!exists){inventory[count++]=item;total++;}
+    if(!exists){inventory[count++]=item;total++;added=1;}
   }
   build_groups();
+  return added;
 }
 void g5ui_open(const char *name){context();if(gv_is(screen)&&!gv_is(name))gv_deixa();go(name);edit=-1;
   if(!strcmp(name,"busca")){go(gv_pagina);gv_busca_abrir();return;}
@@ -537,7 +545,7 @@ void g5ui_open(const char *name){context();if(gv_is(screen)&&!gv_is(name))gv_dei
   if(!strncmp(name,"setup-",6)&&!draft.live&&!draft.movies&&!draft.series){draft.live=draft.movies=draft.series=draft.epg=1;}
   if((!strcmp(name,"setup-credenciais")||!strcmp(name,"fontes-gerenciar"))&&use_saved)load_saved_credentials();
   if(!strcmp(name,"fontes-gerenciar")){sources_key[0]=0;sources_remove=-1;if(!committed)draft.epg=draft.live=draft.movies=draft.series=1;}
-  if(!strncmp(name,"vod-",4)&&!episodes_mode&&!atomic_load(&busy))merge_mixed_vod();
+  if(!strncmp(name,"vod-",4)&&!episodes_mode&&!atomic_load(&busy)&&merge_mixed_vod())vod_reindex();
   if(!strncmp(name,"vod-",4)&&draft.type==0&&xtream_configurado()&&!phone_stage){vod_begin();return;}
   if(!strncmp(name,"vod-",4)&&(!source_loaded||categories_missing)&&!atomic_load(&busy)){
     if(draft.type==0 && xtream_configurado()){
@@ -1065,6 +1073,12 @@ static void vod_rebuild(void){
   VodCatalog *v=&vod_data;if(!vod_lazy||!v->refs)vod_index(v,1);
   free(vod_order);free(vod_layout);vod_order=calloc(v->count+v->nrows+1,sizeof *vod_order);vod_layout=calloc(v->nrows?v->nrows:1,sizeof *vod_layout);
   vod_size=vod_rows=0;vod_hero=0;vod_scroll=vod_scroll_v=0;
+}
+/* Inventory changed after the catalog was published (a mixed source came back):
+ * rebuild the references from the current snapshot, no new transfer needed. */
+static void vod_reindex(void){
+  if(vod_lazy&&vod_data.refs)vod_index(&vod_data,1);
+  vod_rebuild();
 }
 static G5Item *vod_item(int ref){
   static G5Item decoded[24];static int keys[24],cursor;static unsigned generation;
@@ -2245,14 +2259,15 @@ void g5ui_update(void){
     if(!worker_cancel&&worker_generation==catalog_generation&&worker_profile==profile&&!strcmp(worker_account,account)){
       if(operation==6||operation==7||operation==8){
         vod_snapshot_served|=worker_snapshot_served;
-        if(vod_fallback_required()){vod_lazy=0;fallback_fetch=1;}
+        if(vod_fallback_required()){vod_cache_checked=1;vod_lazy=0;fallback_fetch=1;source_loaded=0;}
         else if(!worker_ok&&(operation==6||operation==7))vod_failed=1;
         if(worker_ok||operation==6){
           int old_focus=focus;float old_scroll=vod_scroll;
           vod_index_inventory(&vod_pending);
           vod_free(&vod_data);vod_data=vod_pending;memset(&vod_pending,0,sizeof vod_pending);
           vod_rebuild();focus=old_focus;vod_scroll=old_scroll;
-          source_loaded=operation!=8||!worker_categories_missing;vod_failed=!worker_ok;
+          source_loaded=!fallback_fetch&&(operation!=8||!worker_categories_missing);vod_failed=!worker_ok;
+          if(operation==6||operation==8)vod_categories_pending=!fallback_fetch&&worker_categories_missing;
           if(operation==7){
             int k=vod_request_kind;
             char (*done)[64]=realloc(vod_done[k],(vod_done_count[k]+1)*sizeof *done);
@@ -2272,7 +2287,7 @@ void g5ui_update(void){
           else{g5_grant(&lease,profile,locked_item.source,locked_item.id,time(NULL),lease_seconds,1);if(locked_item.kind==G5_LIVE)g5ui_close();else go(previous[0]?previous:"vod-filmes");}}
         else{go("parental-pin");snprintf(message,sizeof message,"%s",i18n(pin_result==0?"PIN incorreto":"Não foi possível verificar o PIN"));}
       }else if(staging&&worker_ok&&operation!=6&&operation!=7&&operation!=8){if(operation==4){free(series_catalog);series_catalog=inventory;series_count=count;parent_series=selected;}else free(inventory);inventory=staging;staging=NULL;count=staging_count;total=staging_total;build_groups();source_loaded=1;
-        if(operation==2){vod_failed=0;categories_missing=worker_categories_missing;vod_selected_slot=-1;vod_free(&vod_data);vod_data=vod_pending;memset(&vod_pending,0,sizeof vod_pending);merge_mixed_vod();vod_rebuild();}
+        if(operation==2){vod_failed=0;categories_missing=worker_categories_missing;vod_categories_pending=0;vod_selected_slot=-1;vod_free(&vod_data);vod_data=vod_pending;memset(&vod_pending,0,sizeof vod_pending);merge_mixed_vod();vod_rebuild();}
         if(operation==4){episodes_mode=1;selected=0;go("vod-serie-temporadas");}
         if(committed)dirty=1;
         if(operation==2&&strstr(screen,"vod-"))focus=VOD_ITEM;
@@ -2285,7 +2300,7 @@ void g5ui_update(void){
       }
     }
     free(staging);staging=NULL;vod_free(&vod_pending);
-    if(fallback_fetch){action[0]=0;start(2);}
+    if(fallback_fetch){action[0]=0;if(!start(2))source_loaded=0;}
     if(phone_fetch&&!start(2)){phone_stage=0;celular_status("{\"s\":\"err\"}");}
   }
   if(vod_begin_pending&&!atomic_load(&busy)){vod_begin_pending=0;vod_begin();}
