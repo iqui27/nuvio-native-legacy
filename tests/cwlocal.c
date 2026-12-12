@@ -2,9 +2,23 @@
 // discovery doubles, replace only the enrichment policy that compacts rows.
 #define main cwordem_regression_main
 #include "../src/catalogo.h"
+#include "../src/progresso.h"
+static int ordemInversa;
+static long long relogioNovo(void) { return 5000000LL; }
+static int lerProgresso(ProgRegistro *saida, int max) {
+  int total = prog_ler(saida, max);
+  if (ordemInversa) for (int pos = 0; pos < total / 2; pos++) {
+    ProgRegistro registro = saida[pos];
+    saida[pos] = saida[total - pos - 1];
+    saida[total - pos - 1] = registro;
+  }
+  return total;
+}
+#define prog_ler lerProgresso
 static int cwlocal_enfeitar_lote(CatItem *v, int n);
 #define CWLOCAL_ENFEITAR
 #include "cwordem_desc.c"
+#undef prog_ler
 #include "jellyfin_stub.inc"
 #undef main
 #undef CWLOCAL_ENFEITAR
@@ -91,6 +105,24 @@ int main(void) {
   fonteTeste = AJ_CWF_TRAKT; traktAtivoTeste = 0; traktFalhouTeste = 1;
   n = montarContinuar(lote, 12);
   assert(n == 5 && porId(lote, n, "tt101:1:3")->progresso == 40);
+  prog_esquecer_tudo();
+  assert(prog_gravar_local("tt202", 10, 1, 120, 300, -1));
+  assert(prog_gravar_local("tt303", 2, 4, 150, 300, -1));
+  assert(prog_gravar_local("tt404", 1, 9, 120, 300, -1));
+  assert(prog_gravar_local("tt505", 2, 1, 290, 300, -1));
+  assert(prog_gravar_local("tt505", 2, 2, 120, 300, -1));
+  prog_definir_relogio(relogioNovo);
+  assert(prog_gravar_local("tt202", 10, 21, 296, 300, -1));
+  assert(prog_gravar_local("tt303", 2, 5, 1, 300, -1));
+  assert(prog_gravar_local("tt404", 1, 3, 180, 300, -1));
+  for (ordemInversa = 0; ordemInversa <= 1; ordemInversa++) {
+    n = continuarLocalLer(lote, 12, 0);
+    assert(porId(lote, n, "tt404:1:3")->progresso == 60);
+    assert(porId(lote, n, "tt303:2:4")->progresso == 50);
+    assert(porId(lote, n, "tt505:2:2")->progresso == 40);
+    assert(n == 3);
+  }
+  prog_definir_relogio(NULL);
   prog_esquecer_tudo();
   puts("cwlocal: IMDb/TMDB/Kitsu/provider cache, offline/uncached progress, base+type identity and original thresholds ok");
 }

@@ -173,7 +173,8 @@ static Run play(DtsEngine *e, int64_t offset_ns, int limit) {
 }
 
 int main(int argc, char **argv) {
-  assert(argc == 37);
+  assert(argc == 38);
+  const char *subs200 = argv[37];
   const char *mixed = argv[34];
   const char *aac_ts = argv[35], *aac_ts_raw = argv[36];
   const char *main_file = argv[1], *other = argv[2], *dts_only = argv[3], *short_clip = argv[4], *mp4 = argv[5];
@@ -689,6 +690,18 @@ int main(int argc, char **argv) {
     assert(!strcmp(chosen, hint ? "Commentary" : "Main"));
     dts_engine_destroy(e);
   }
+  e = dts_engine_create();
+  dts_engine_external_audio(e, two_en, HEADERS, "en", 0);
+  assert(dts_engine_open(e, subs200, HEADERS, -1, 0, 0) == 0);
+  { const DtsMediaInfo *in = dts_engine_info(e);
+    int nsub = 0, naud = 0;
+    for (int idx = 0; idx < in->n_tracks; idx++) {
+      nsub += in->tracks[idx].kind == DTS_SUBTITLE;
+      naud += in->tracks[idx].kind == DTS_AUDIO && in->tracks[idx].stream_index >= DTS_ENGINE_EXTERNAL_STREAM;
+    }
+    fprintf(stderr, "200 subtitle tracks: %d subtitles, %d audio of the other version listed\n", nsub, naud);
+    assert(nsub >= 138 && nsub == DTS_TRACK_MAX - DTS_TRACK_AUDIO_RESERVE - 1 && naud == 2); }
+  dts_engine_destroy(e);
   /* A gap 0.6 s longer in the other version at 70 s: the follow moves the
    * sync there by itself (event 4), no switch to this file's audio. */
   e = dts_engine_create();

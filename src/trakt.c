@@ -2150,14 +2150,10 @@ int trakt_continuar(CatItem *saida, int max) {
     }
     consultarProximos(tar, nTar, ultLocal, cab, pedido);
     for (u = 0; ajustes_cw_proximo() && u < nUltLocal; u++) {
-      int k, ja = 0, alvo, proxT = ultLocal[u].temporada, proxE = ultLocal[u].episodio + 1;
+      int k, alvo, proxT = ultLocal[u].temporada, proxE = ultLocal[u].episodio + 1;
       int proxTvdb = 0;
       size_t L = strlen(ultLocal[u].imdb);
       if (ultLocal[u].temporada == 0 || ultLocal[u].episodio <= 0) continue;
-      for (k = 0; k < n; k++)
-        if (!strncmp(saida[k].imdb, ultLocal[u].imdb, L) &&
-            (saida[k].imdb[L] == 0 || saida[k].imdb[L] == ':')) { ja = 1; break; }
-      if (ja) continue;
       if (tarDe[u] >= 0) {
         TarefaProx *r = &tar[tarDe[u]];
         if (r->estado == 0) {
@@ -2173,8 +2169,18 @@ int trakt_continuar(CatItem *saida, int max) {
       // Episodio desconhecido (vinda de /sync/watched/shows): sem o proximo do
       // Trakt nao ha palpite possivel.
       if (ultLocal[u].temporada < 0 && !(tarDe[u] >= 0 && tar[tarDe[u]].estado == 1)) continue;
+      for (k = 0; k < n; k++)
+        if (!strncmp(saida[k].imdb, ultLocal[u].imdb, L) &&
+            (saida[k].imdb[L] == 0 || saida[k].imdb[L] == ':')) break;
+      if (k < n) {
+        const CatItem *pausa = &saida[k];
+        if (pausa->temporada < 0 || pausa->episodio <= 0 || pausa->retomadoMs <= 0 ||
+            ultLocal[u].quandoMs <= pausa->retomadoMs || proxT < pausa->temporada ||
+            (proxT == pausa->temporada && proxE <= pausa->episodio)) continue;
+        alvo = k;
+      }
       // Pausados validos nunca cedem lugar a sugestoes de outras obras.
-      if (n < max) alvo = n++;
+      else if (n < max) alvo = n++;
       else {
         int vel = -1;
         for (k = 0; k < n; k++)

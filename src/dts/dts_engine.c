@@ -241,6 +241,7 @@ struct DtsEngine {
   AVPacket *in, *out;
   int allow_p7, dv7;
   int preserve_p7_mapping, mapping_reported;
+  int neg_audio_logged;
   int truehd, fixed_audio, dts_off;   /* audio route snapshot, before open */
   uint8_t *dv7_buffer;
   unsigned dv7_capacity;
@@ -1458,6 +1459,7 @@ static void close_media(DtsEngine *e) {
   av_bsf_free(&e->bsf); swr_free(&e->swr); av_audio_fifo_free(e->fifo); e->fifo=NULL;
   nv_hevc_annexb_close(&e->hevc_annexb);
   av_freep(&e->dv7_buffer); e->dv7_capacity=0; e->dv7=0; e->mapping_reported=0;
+  e->neg_audio_logged=0;
 #ifdef NV_MP4_BD_TEST
   e->mp4_p8_compat_verified=0;
   if(e->mp4) {
@@ -2198,7 +2200,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
   if(e->fmt->duration==AV_NOPTS_VALUE || e->fmt->duration<=0)
     return fail(e,"Finite VOD duration required",0);
   e->info.audio_stream=e->info.video_stream=-1;
-  int external=dts_engine_external_active(e);
+  int external=dts_engine_external_active(e), unlisted=0;
   for(unsigned i=0;i<e->fmt->nb_streams;i++) {
     AVStream *s=e->fmt->streams[i]; AVCodecParameters *p=s->codecpar;
     if(av_packet_side_data_get(p->coded_side_data,p->nb_coded_side_data,AV_PKT_DATA_ENCRYPTION_INIT_INFO)
@@ -2212,13 +2214,18 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
     int kind=p->codec_type==AVMEDIA_TYPE_VIDEO?DTS_VIDEO:p->codec_type==AVMEDIA_TYPE_AUDIO?DTS_AUDIO:p->codec_type==AVMEDIA_TYPE_SUBTITLE?DTS_SUBTITLE:0;
     /* External audio: the main file's audio is never read or listed. */
     if(external && kind==DTS_AUDIO) { s->discard=AVDISCARD_ALL; continue; }
-    if(kind && e->info.n_tracks<DTS_TRACK_MAX) {
+    int limit=kind==DTS_SUBTITLE ? DTS_TRACK_MAX-DTS_TRACK_AUDIO_RESERVE : DTS_TRACK_MAX;
+    if(kind && e->info.n_tracks<limit) {
       DtsTrack *t=&e->info.tracks[e->info.n_tracks++]; t->kind=kind; t->stream_index=i; t->stream_id=s->id;
       t->channels=p->ch_layout.nb_channels; t->forced=!!(s->disposition&AV_DISPOSITION_FORCED);
       snprintf(t->codec,sizeof(t->codec),"%s",avcodec_get_name(p->codec_id));
       copy_metadata(t->language,sizeof(t->language),s->metadata,"language");
       copy_metadata(t->title,sizeof(t->title),s->metadata,"title");
-    }
+    } else if(kind) unlisted++;
+  }
+  if(unlisted) {
+    printf("[dts] %d track(s) over the list limit not listed (%d listed)\n",unlisted,e->info.n_tracks);
+    fflush(stdout);
   }
   if(e->info.video_stream<0 || (!external && e->info.audio_stream<0)) return fail(e,"Selected DTS track or video absent",0);
 #ifdef NV_MP4_BD_TEST
@@ -3987,6 +3994,18 @@ int dts_engine_next(DtsEngine *e,DtsFrame *f) {
   int result;
   for (;;) {
     result=next_frame(e,f);
+    if(result==1 && f->kind==DTS_AUDIO && f->pts_ns<0) {
+      int64_t end=f->duration_ns>0 ? f->pts_ns+f->duration_ns : 0;
+      if(!e->neg_audio_logged) {
+        e->neg_audio_logged=1;
+        printf("[dts] audio before 0 (%.1f ms, encoder priming): %s\n",f->pts_ns/1e6,
+               end>0 ? "starts at 0" : "dropped");
+        fflush(stdout);
+      }
+      if(end<=0) continue;
+      f->duration_ns=end; f->pts_ns=0;
+      if(f->dts_ns<0) f->dts_ns=0;
+    }
     if(result==1 && e->dv_strip && f->kind==DTS_VIDEO) {
       if(f->size>INT_MAX-8192) return fail(e,"Video packet too large",0);
       av_fast_malloc(&e->dv7_buffer,&e->dv7_capacity,(size_t)f->size+8192);
