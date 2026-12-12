@@ -578,6 +578,7 @@ static _Atomic Uint32 fileirasVistasEm;
 static int          tPrimeiraFileiraPintada = -1;
 static float scrollX[MAX_FIL];
 static float scrollY = 0.0f;
+static float m6SubidaAviso;
 #ifdef NV_TOUCH_UI
 static int toqueLivreY, toqueLivreX[MAX_FIL], toqueFileira = -1;
 static int toqueHeroYPreso;
@@ -1120,7 +1121,7 @@ static float topoFileiras(void) {
 static float m6SobeFim(void);
 static float corteFileiras(void) {
   if (m6_dinamica()) return 100.0f;
-  if (m6_ativo()) return M6_CORTE_Y - m6SobeFim();
+  if (m6_ativo()) return M6_CORTE_Y - m6SubidaAviso;
   if (homeRetratoTelefone() && !ajustes_hero_ligado()) return 132.0f;
 #ifdef NV_TOUCH_UI
   if (heroCompactoTelefone() && toqueLivreY) {
@@ -2293,15 +2294,15 @@ static float alturaTotalFil(int r) {
                          ? NV_POSTER_COPY_H : 0.0f) + extraTipo(fileiras[r].tipo);
 }
 static float alfaFileiraHome(int r, float y, float topo, float corte) {
-  // M6: a pilha subiu m6SobeFim() para o aviso de fim caber; a referencia do
+  // M6: a pilha subiu para o aviso de fim caber; a referencia do
   // esvanecer sobe junto (como corteFileiras), senao a ultima fileira em foco
   // passava de y 480 e apagava.
-  if (m6_ativo()) topo -= m6SobeFim();
+  if (m6_ativo()) topo -= m6SubidaAviso;
   float fade = anim_clamp((y - (topo - 80.0f)) / 80.0f, 0.0f, 1.0f);
   if (m6_ativo() && !m6_dinamica()) {
     float passoV = HOME_CAB_H + alturaTotalFil(r) + fileiraGap();
     float alcance = fmaxf(passoV * 0.82f, 80.0f);
-    fade = anim_clamp((y - (topo - alcance)) / alcance, 0.0f, 1.0f);
+    fade = anim_clamp(1.0f + (y - topo) / alcance, 0.0f, 1.0f);
   }
   if (layoutHome() == HOME_LAYOUT_DINAMICA) {
     float meia = 0.5f * (HOME_CAB_H + alturaTotalFil(r));
@@ -2750,7 +2751,7 @@ static void toqueHomeRetomarFoco(void) {
 }
 #endif
 
-static float homeScrollYPasso(float alvo, float dt, int reduzido) {
+static float homeScrollYPasso(float alvo, float dt, int reduzido, float aviso) {
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo() && toqueHeroYPreso) {
     float minimo = -empurraHero(), maximo = toqueHomeMaxY();
@@ -2765,7 +2766,16 @@ static float homeScrollYPasso(float alvo, float dt, int reduzido) {
   if (layout_rolagem_livre() && toqueLivreY)
     return layout_scroll_assentar(scrollY, -empurraHero(), toqueHomeMaxY(), dt);
 #endif
-  return anim_mola2_reduzida(&velY, scrollY, alvo, dt, NV_MOLA2_SCROLL, reduzido);
+  float novo = anim_mola2_reduzida(&velY, scrollY, alvo, dt, NV_MOLA2_SCROLL, reduzido);
+  // So o trecho alem do repouso normal da ultima fileira move a coluna.
+  // Na volta o foco ja mudou: desconta da subida o que a mola percorreu
+  // neste quadro, ate zerar. Sem segunda mola nem salto na troca de foco.
+  if (aviso > 0)
+    m6SubidaAviso = anim_clamp(novo - (alvo - aviso), 0, aviso);
+  else if (m6SubidaAviso > 0)
+    m6SubidaAviso = reduzido || !m6_ativo() || m6_dinamica() || alvo >= scrollY
+                  ? 0 : fmaxf(0, m6SubidaAviso + (novo - scrollY));
+  return novo;
 }
 
 // FilTipo (escolha em Ajustes) -> TipoFileira (forma que o desenho conhece).
@@ -4661,6 +4671,7 @@ void home_ir_topo(void) {
   memset(foco.colunaLembrada, 0, sizeof foco.colunaLembrada);
   for (r = 0; r < MAX_FIL; r++) { scrollX[r] = 0.0f; velX[r] = 0.0f; }
   scrollY = layout_desktop_ativo() ? -empurraHero() : 0.0f;
+  m6SubidaAviso = 0;
   velY = 0.0f;
   m6DinHeroRedA = 1.0f;
   nPosViva = 0;
@@ -5171,6 +5182,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
   // focada cai exatamente em NV_SHELF_TOP. Continua com mola: o salto seco
   // entre fileiras de alturas diferentes le como corte, nao como navegacao.
   float alvoY = m6SobeFim();
+  const float aviso = alvoY;
   if (focoHero) {
     // ROLAGEM NEGATIVA: as fileiras sao desenhadas em NV_SHELF_TOP - scrollY,
     // entao empurra-las para baixo e o mesmo movimento de sempre com o sinal
@@ -5187,7 +5199,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
     if (layoutHome() == HOME_LAYOUT_DINAMICA || m6_dinamica())
       alvoY = dinRolagemCentrada(r, alvoY);
   }
-  scrollY = homeScrollYPasso(alvoY, dt, motionReduzido);
+  scrollY = homeScrollYPasso(alvoY, dt, motionReduzido, aviso);
   if (motionReduzido) {
     float alvoHeroDin = (-dinHeroY() >= M6_DIN_SUBIDA * 0.5f) ? 0.0f : 1.0f;
     m6DinHeroRedA = anim_rampa(m6DinHeroRedA, alvoHeroDin, dt, (float)NV_MOTION_FADE_REDUCED_MS);
@@ -6319,7 +6331,7 @@ static GfxRect heroArtworkOverlayRect(GfxRect r, GfxRect hero) {
 }
 
 static float m6BaseCopia(float cab, float arteY, int dinamica) {
-  return cab - NV_SP_BLOCKS + (dinamica ? arteY : 0.0f);
+  return cab - NV_SP_BLOCKS + (dinamica ? arteY : -m6SubidaAviso);
 }
 
 static float heroBaseCopia(int lay, GfxRect r, float empurra, float descida) {
