@@ -738,12 +738,17 @@ static _Atomic int viuVideo;
 // o player ler largura de um videoInfo com altura de outro. Os atomics ficam
 // para os leitores individuais antigos; a conta de recorte usa o trio sob trava.
 static pthread_mutex_t vidDimTrava = PTHREAD_MUTEX_INITIALIZER;
-static void dimensoesPublicar(int w, int h, int decoder) {
+static int dimensoesPublicar(unsigned origem, int w, int h, int decoder) {
   pthread_mutex_lock(&vidDimTrava);
+  if (origem != __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) {
+    pthread_mutex_unlock(&vidDimTrava);
+    return 0;
+  }
   if (w >= 0) vidW = w;
   if (h >= 0) vidH = h;
   if (decoder >= 0) viuVideo = decoder;
   pthread_mutex_unlock(&vidDimTrava);
+  return 1;
 }
 static int dimensoesLer(int *w, int *h) {
   int decoder;
@@ -754,10 +759,16 @@ static int dimensoesLer(int *w, int *h) {
   pthread_mutex_unlock(&vidDimTrava);
   return decoder;
 }
-static void dimensoesInvalidar(void) {
+static unsigned dimensoesInvalidar(void) {
   // Dimensoes invalidas e decoder apagado no MESMO trio: mesmo quem ainda
   // enxergar o sinal da sessao que esta morrendo nunca le o quadro anterior.
-  dimensoesPublicar(0, 0, 0);
+  pthread_mutex_lock(&vidDimTrava);
+  unsigned novaSessao = __atomic_add_fetch(&sessao, 1, __ATOMIC_ACQ_REL);
+  vidW = 0;
+  vidH = 0;
+  viuVideo = 0;
+  pthread_mutex_unlock(&vidDimTrava);
+  return novaSessao;
 }
 // Tamanho do quadro usado na ultima SDL_webOSSetExportedWindow (#158). Quando o
 // videoInfo chega depois com outro tamanho, a janela e reaplicada com ele.
@@ -1140,6 +1151,8 @@ static void montarVideoData(char *vd, size_t n, const char *ctx,
   const char *kSei = webosMaior() < 5 ? "mediaSei" : "sei";
   const char *kVui = webosMaior() < 5 ? "mediaVui" : "vui";
   char cor[768] = "";
+  int largura, altura;
+  dimensoesLer(&largura, &altura);
   if (!strcmp(htipo, "HDR10")) {
     snprintf(cor, sizeof cor,
       "\"%s\":{\"displayPrimariesX0\":%ld,\"displayPrimariesX1\":%ld,"
@@ -1181,7 +1194,8 @@ static void montarVideoData(char *vd, size_t n, const char *ctx,
     "\"path\":\"network\","
     "\"pixelAspectRatio\":{\"height\":1,\"width\":1},"
     "\"rotation\":\"0\",\"scanType\":\"%s\",\"specificRendering\":\"none\""
-    "}}", ctx, vidBits, vidTaxa, htipo, vidH, vidW, cor, varr);
+    "}}", ctx, vidBits, vidTaxa, htipo, altura > 0 ? altura : 1080,
+    largura > 0 ? largura : 1920, cor, varr);
 }
 
 static int acbBindValido(const AcbBind *bind) {
@@ -1632,7 +1646,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     // O trio e publicado de uma vez: quem observar decoder=1 enxerga largura e
     // altura do MESMO videoInfo, nunca uma mistura de dois quadros. Campo
     // ausente preserva, sob a mesma trava, o valor corrente desta sessao.
-    dimensoesPublicar(vw > 0 ? (int)vw : -1, vh > 0 ? (int)vh : -1, 1);   // fecha o prazo do recuo de DV
+    if (!dimensoesPublicar(minhaSessao, vw > 0 ? (int)vw : -1, vh > 0 ? (int)vh : -1, 1)) return 1;
     // O quadro real chegou diferente do que a janela exportada recebeu como
     // origem (#158): reaplica, sem recorte de fonte (esse tem caminho proprio).
     if (expWin[0] && fonX < 0 && expSrcW > 0 && (vidW != expSrcW || vidH != expSrcH))
@@ -3808,8 +3822,7 @@ static int tocarInterno(const char *url, int comDV) {
   unsigned minhaSessao;
   if (!ligado && !video_iniciar()) return 0;
   pararSessao();
-  minhaSessao = __atomic_add_fetch(&sessao, 1, __ATOMIC_ACQ_REL);
-  dimensoesInvalidar();
+  minhaSessao = dimensoesInvalidar();
   // O retangulo aplicado e da SESSAO: sem zerar, uma sessao nova que calcule o
   // mesmo rect cairia no "ja e esse" e nunca chegaria a mandar nada ao plano.
   // (semUms NAO zera: se esta TV nao entende o recorte de fonte, nao passa a
@@ -3997,7 +4010,6 @@ static void pararSessao(void) {
   char b[128];
   /* Invalidate native callbacks before closing the DTS worker. A closing
    * pipeline must not queue an error for the replacement source. */
-  __atomic_add_fetch(&sessao, 1, __ATOMIC_ACQ_REL);
   dimensoesInvalidar();
   bufferandoFim();
   dtsRefillMs = 0;
@@ -4460,6 +4472,7 @@ static void sincronizarRotaDts(const DtsMediaInfo *info) {
   }
 }
 static void bombearDts(void) {
+  unsigned minhaSessao = __atomic_load_n(&sessao, __ATOMIC_ACQUIRE);
   DtsPlaybackStatus st;
   char event[2048];
   int i;
@@ -4542,7 +4555,7 @@ static void bombearDts(void) {
            st.info.audio_codec, st.info.channels, st.info.audio_stream);
     fflush(stdout);
     durSeg = st.info.duration_ns / 1e9;
-    dimensoesPublicar(st.info.width, st.info.height, loaded ? 0 : -1);
+    if (!dimensoesPublicar(minhaSessao, st.info.width, st.info.height, loaded ? 0 : -1)) return;
     vidTaxa = st.info.fps_den ? st.info.fps_num / st.info.fps_den : 30;
     vuiPrim = st.info.color_primaries; vuiTrans = st.info.color_transfer;
     vuiMatriz = st.info.color_matrix; vidDV = st.info.dovi_profile != 0;
@@ -4660,7 +4673,7 @@ static void bombearDts(void) {
   /* Also handles media IDs assigned only after native preroll. */
   sincronizarPlanoDts(&st);
   while (dts_playback_event(dtsSessao, event, sizeof event))
-    if (!logDtsStage(event)) eventoPayload(event, sessao);
+    if (!logDtsStage(event)) eventoPayload(event, minhaSessao);
 }
 
 void video_pausar(int pausado) {

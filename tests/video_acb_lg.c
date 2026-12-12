@@ -2,15 +2,35 @@
 #include <time.h>
 #include <assert.h>
 #include <unistd.h>
+#include <pthread.h>
 // Antes do #undef __APPLE__: gl_compat.h (via ajustes.h) escolhe o GL do Mac.
 #include "ajustes.h"
 #undef __APPLE__
 static int fake_sleep(const struct timespec *, struct timespec *);
+static int fake_lock(pthread_mutex_t *mutex);
+#define pthread_mutex_lock fake_lock
 #define nanosleep fake_sleep
 #include "../src/video.c"
+#undef pthread_mutex_lock
 /* DTS-HD detection reads the MKV probe (mkv.c, not linked here): unknown. */
 int mkv_dts_kind(int numero) { (void)numero; return 0; }
 #undef nanosleep
+
+static int pararAntesDePublicar;
+static int fake_lock(pthread_mutex_t *mutex) {
+  if (mutex == &vidDimTrava && pararAntesDePublicar) {
+    pararAntesDePublicar = 0;
+    pararSessao();
+  }
+  return pthread_mutex_lock(mutex);
+}
+
+static void conferirVideoData(int largura, int altura) {
+  char dados[2048];
+  montarVideoData(dados, sizeof dados, "rect-media", "none", 2, 2, 2);
+  assert(js_num(dados, NULL, "width", -1) == largura);
+  assert(js_num(dados, NULL, "height", -1) == altura);
+}
 
 /* The official native HTTP payload reads device buffering preferences. */
 static int test_buffer_preset;
@@ -202,8 +222,9 @@ static void *escritorDimensoes(void *arg) {
   uintptr_t qual = (uintptr_t)arg;
   int i;
   for (i = 0; i < 12000; i++) {
-    if (qual) dimensoesPublicar(1920, 1080, 1);
-    else dimensoesPublicar(3840, 1606, 1);
+    unsigned origem = __atomic_load_n(&sessao, __ATOMIC_ACQUIRE);
+    if (qual) dimensoesPublicar(origem, 1920, 1080, 1);
+    else dimensoesPublicar(origem, 3840, 1606, 1);
     if ((i & 127) == 0) dimensoesInvalidar();
   }
   return NULL;
@@ -467,12 +488,19 @@ int main(void) {
   pararSessao();
   assert(!video_webos_hdr_observado());
 
+  expWin[0] = 0;
+  pararAntesDePublicar = 1;
+  eventoPayload("{\"videoInfo\":{\"width\":3840,\"height\":1606}}", sessao);
+  assert(!pararAntesDePublicar);
+  assert(!video_decoder_anunciou() && video_largura()==0 && video_altura()==0);
+  conferirVideoData(1920, 1080);
+
   /* #701 bench boundary: video_janela_fonte passes source+destination through
    * to AcbAPI_setCustomDisplayWindow without knowing whether the source size
    * belongs to the current decoder. A stale 1920x1080 "full frame" is thus
    * passed verbatim even when the real new frame will be 3840x1606. */
-  acb=777;snprintf(midia,sizeof midia,"rect-media");ligado=1;expWin[0]=0;semUms=0;
-  fonX=-1;dstX=-1;janX=janY=janW=janH=0;dimensoesPublicar(3840,1606,1);
+  acb=777;snprintf(midia,sizeof midia,"rect-media");ligado=1;semUms=0;
+  fonX=-1;dstX=-1;janX=janY=janW=janH=0;dimensoesPublicar(sessao,3840,1606,1);
   acbJanela=fake_window;acbJanelaCustom=fake_window_custom;
   windows=custom_windows=0;
   video_janela_fonte(0,0,1920,1080,0,139,1920,803);
@@ -491,7 +519,7 @@ int main(void) {
   /* #701 review race: a new playback session invalidates the dimensions of
    * the previous decoder. Even if a reader still sees the old decoder flag in
    * flight, width/height are invalid and cannot be mistaken for the old frame. */
-  dimensoesPublicar(3840,1606,1);
+  dimensoesPublicar(sessao,3840,1606,1);
   assert(video_largura()==3840 && video_altura()==1606 && video_decoder_anunciou());
   dimensoesInvalidar();
   assert(video_largura()==0 && video_altura()==0 && !video_decoder_anunciou());
@@ -499,6 +527,7 @@ int main(void) {
    * the decoder flag consumed by the player. */
   eventoPayload("{\"videoInfo\":{\"width\":3840,\"height\":1606,\"hdrType\":\"none\"}}",sessao);
   assert(video_decoder_anunciou() && video_largura()==3840 && video_altura()==1606);
+  conferirVideoData(3840, 1606);
   eventoPayload("{\"videoInfo\":{\"hdrType\":\"HDR10\"}}",sessao);
   assert(video_decoder_anunciou() && video_largura()==3840 && video_altura()==1606);
   /* A metadata-only videoInfo does not resurrect dimensions from the previous
@@ -506,11 +535,18 @@ int main(void) {
   dimensoesInvalidar();
   eventoPayload("{\"videoInfo\":{\"hdrType\":\"HDR10\"}}",sessao);
   assert(video_decoder_anunciou() && video_largura()==0 && video_altura()==0);
+  conferirVideoData(1920, 1080);
+  eventoPayload("{\"videoInfo\":{\"width\":3840}}", sessao);
+  conferirVideoData(3840, 1080);
+  dimensoesInvalidar();
+  eventoPayload("{\"videoInfo\":{\"height\":1606}}", sessao);
+  conferirVideoData(1920, 1606);
 
   /* Two writers stand for the Luna callback thread and the DTS pump touching
    * the same publication path. The coherent snapshot must never mix one
    * writer's width with the other's height, nor report decoder=1 on the zeroed
    * invalidation state. */
+  dimensoesInvalidar();
   { pthread_t e1, e2, leitor;
     assert(pthread_create(&e1, NULL, escritorDimensoes, (void *)(uintptr_t)0) == 0);
     assert(pthread_create(&e2, NULL, escritorDimensoes, (void *)(uintptr_t)1) == 0);
