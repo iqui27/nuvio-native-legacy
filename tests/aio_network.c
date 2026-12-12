@@ -13,7 +13,7 @@ int main(int argc,char **argv) {
     snprintf(origin.estatistica,sizeof origin.estatistica,"fixture-%d",i);
     snprintf(url,sizeof url,"%s/proxy/stremio/alias/variant/%s/stream/series/tt1:1:2.json?variant=fixture%%2Fone&mode=full",argv[1],routes[i]);
     RedeMedida m={0}; int missing=-1;
-    char *body=baixarStream(&origin,"series",url,3,&missing,&m);
+    char *body=baixarStream(&origin,"series",url,3,&missing,&m,0);
     if(i<3) assert(body && missing==0 && m.status==200);
     else assert(!body);
     free(body);
@@ -24,7 +24,7 @@ int main(int argc,char **argv) {
     if(i==3) assert(record->state==AIO_REQUEST_CONFIG_LOCKED);
     if(i==4) {
       assert(record->state==AIO_REQUEST_RATE_LIMITED && addonstats_aio_wait(origin.estatistica,"series")>0);
-      assert(!baixarStream(&origin,"series",url,3,NULL,NULL));
+      assert(!baixarStream(&origin,"series",url,3,NULL,NULL,0));
       assert(addonstats_aio_history(origin.estatistica,"series",record,10)==1);
     }
     if(i==5) assert(record->state==AIO_REQUEST_HTTP_ERROR);
@@ -32,7 +32,7 @@ int main(int argc,char **argv) {
   }
   strcpy(origin.estatistica,"tls-failure");
   snprintf(url,sizeof url,"%s/valid",argv[2]);
-  assert(!baixarStream(&origin,"series",url,3,NULL,NULL));
+  assert(!baixarStream(&origin,"series",url,3,NULL,NULL,0));
   assert(addonstats_aio_history(origin.estatistica,"series",record,1)==1);
   assert(record->state==AIO_REQUEST_TRANSPORT_ERROR && record->playable==-1);
   free(record); addonstats_aio_reset();

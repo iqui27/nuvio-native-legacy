@@ -10795,6 +10795,7 @@
   T("Textura", "Tekstur"),
   T("Textura sutil", "Tekstur halus"),
   T("Texturas na tela", "Tekstur di layar"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "Thread tersedia"),
   T("Threads em uso", "Thread yang dipakai"),
   T("Times", "Teams"),

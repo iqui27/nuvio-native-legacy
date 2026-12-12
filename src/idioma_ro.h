@@ -10794,6 +10794,7 @@
   T("Textura", "Textură"),
   T("Textura sutil", "Textură discretă"),
   T("Texturas na tela", "Texturi pe ecran"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "Fire disponibile"),
   T("Threads em uso", "Fire în uz"),
   T("Times", "Teams"),

@@ -6,10 +6,18 @@
 #include <assert.h>
 int dados_gravar_leve(const char *name, const char *data) { (void)name; (void)data; return 1; }
 static const char *resp[1];
+static int offline;
+void debrid_contexto_capturar(DebridContexto *ctx) { memset(ctx, 0, sizeof *ctx); }
+void debrid_contexto_entrar(const DebridContexto *ctx) { (void)ctx; }
+void debrid_contexto_sair(void) {}
+RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) {
+  (void)parar; (void)usuario; return (RedePararEstado){0};
+}
 char *rede_baixar(const char *url, int seconds) {
   (void)seconds;
   if (strstr(url, "manifest.json")) return NULL;   // re-sonda de manifesto: sem fixture
   assert(strstr(url, "https://exemplo.test/config"));
+  if (offline == 2 || (offline == 1 && strstr(url, "config1/"))) return NULL;
   assert(strstr(url, "/stream/movie/tt1.json?variant=fixture%2Fone&mode=full"));
   return strdup(resp[0]);
 }
@@ -53,6 +61,14 @@ void farol_ev(FarolMod mod, int ev, int sev, int32_t a, int32_t b, const char *t
   (void)mod; (void)ev; (void)sev; (void)a; (void)b; (void)tok;
 }
 
+static int extraSemDados(const void *dados, const char *id, const char *tipo,
+                         int (*cancelado)(void *), void *ctx, OrigemAviso aviso,
+                         void *avisoU, Stream **saida) {
+  (void)dados; (void)id; (void)tipo; (void)cancelado; (void)ctx; (void)aviso; (void)avisoU;
+  *saida = NULL;
+  return 1;
+}
+
 int main(void) {
   const char *plain="{\"streams\":[{\"url\":\"https://video.test/a.mp4\",\"name\":\"1080p\",\"behaviorHints\":{\"filename\":\"movie.mkv\",\"videoSize\":8589934593,\"bingeGroup\":\"fixture\",\"proxyHeaders\":{\"request\":{\"X-Test\":\"keep\"}}}}]}";
   const char *structured="{\"streams\":[{\"url\":\"https://video.test/a.mp4\",\"name\":\"1080p\",\"behaviorHints\":{\"filename\":\"movie.mkv\",\"videoSize\":8589934593,\"bingeGroup\":\"fixture\",\"proxyHeaders\":{\"request\":{\"X-Test\":\"keep\"}}},\"streamData\":{\"service\":{\"cached\":false},\"parsedFile\":{\"resolution\":\"1080p\"}}}]}";
@@ -85,6 +101,22 @@ int main(void) {
   assert(streams[0].addonOrdem == 0 && streams[1].addonOrdem == 1);
   assert(strcmp(streams[0].addonChave, streams[1].addonChave));
   free(streams);
+  AddonsConsulta *snapshot = addons_consulta_capturar(); assert(snapshot);
+  snapshot->nExtras = 1;
+  snapshot->extras[0].ativa = 1;
+  snapshot->extras[0].ops.consultar = extraSemDados;
+  assert(addons_consulta_consultar_parcial(snapshot, "tt1", "movie", 1, NULL, NULL, &streams) == 2);
+  free(streams);
+  snapshot->nExtras = 0;
+  offline = 1;
+  assert(addons_consulta_consultar(snapshot, "tt1", "movie", 1, NULL, NULL, &streams) == -1 && !streams);
+  assert(addons_consulta_consultar_parcial(snapshot, "tt1", "movie", 1, NULL, NULL, &streams) == 1);
+  assert(streams && streams[0].addonOrdem == 0);
+  free(streams);
+  offline = 2;
+  assert(addons_consulta_consultar_parcial(snapshot, "tt1", "movie", 1, NULL, NULL, &streams) == -1 && !streams);
+  offline = 0;
+  addons_consulta_liberar(snapshot);
   char a[192], b[192];
   addons_catalogo_chave("org.aiostreams", addons_base(0), "movie", "same", a, sizeof a);
   addons_catalogo_chave("org.aiostreams", addons_base(1), "movie", "same", b, sizeof b);

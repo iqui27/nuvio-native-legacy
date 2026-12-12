@@ -13,6 +13,7 @@ else
   SDL_C=($(pkg-config --cflags sdl2))
   SDL_L=($(pkg-config --libs sdl2))
 fi
+if [ "${SANITIZE:-0}" = 1 ]; then GC+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 cc tests/aiostreams.c src/aiostreams.c src/js.c src/stream_parse.c src/cachemarca.c src/dobra.c src/fontefiltro.c src/linguas.c src/badges.c -Isrc -o "$work/parser" -O1 -g \
   "${GC[@]}" "${SDL_C[@]}" -lm
 "$work/parser"

@@ -10795,6 +10795,7 @@
   T("Textura", "Текстура"),
   T("Textura sutil", "Лека текстура"),
   T("Texturas na tela", "Текстури на екрана"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "Налични нишки"),
   T("Threads em uso", "Използвани нишки"),
   T("Times", "Teams"),

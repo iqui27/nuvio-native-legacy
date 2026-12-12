@@ -25,6 +25,10 @@ void partes_aquecer(void) {}
 int partes_airlock_estado(int *l,char *d,unsigned n) { (void)l;(void)d;(void)n;return -2; }
 void partes_airlock_pedir(int u,int i,int l) { (void)u;(void)i;(void)l; }
 int debrid_tb_disponivel(void) { return 0; }
+void debrid_dica_fonte(const char *hash, int indice, const char *arquivo, const char *fontes) {
+  (void)hash; (void)indice; (void)arquivo; (void)fontes;
+}
+void vtregenvio_resultado(int resultado, int trocou) { (void)resultado; (void)trocou; }
 void partes_cancelar(void) {}
 void ctxhold_cancelar(CtxHold *h) { memset(h,0,sizeof *h); }
 int ctxhold_passo(CtxHold *h,Uint32 t,int f) { (void)h;(void)t;(void)f;return 0; }

@@ -16,6 +16,11 @@ int addonmodo_permite(uint64_t id, int direto, int debrid, int p2p) {
 int vazao_resumir(const int *kbps, int n, VazaoResumo *r) { (void)kbps; (void)n; if (r) memset(r, 0, sizeof *r); return 0; }
 void plrui_decimal(char *s) { if (s) *s = 0; }
 unsigned addons_parcial_rev(void) { return 0; }
+int addons_n(void) { return 0; }
+int addons_ativo(int indice) { (void)indice; return 0; }
+int addons_fornece(int indice, int recurso) { (void)indice; (void)recurso; return 0; }
+int addons_isolado_s(int indice) { (void)indice; return 0; }
+int aioui_detectar(int indice) { (void)indice; return 0; }
 int addons_parcial_abas(AddonAba *out, int max) { (void)out; (void)max; return 0; }
 unsigned fontepref_revisao(void) { return 0; }
 
@@ -77,13 +82,21 @@ void vazao_fmt_gb(char *dst, size_t n, double gb, char sep) {
 int xtream_url_limitada(const char *url) { (void)url; return 0; }
 static int modo;
 static int negativa, consultas;
+static int erroSonda, httpSonda;
+int rede_url_final_curl(void) { return erroSonda; }
+static int resolvido(const char *url, char *host, unsigned tam) {
+  (void)host; (void)tam;
+  return !strcmp(url, "https://video.invalid/4k-large.mkv");
+}
 int debrid_resolver_cache(const char *h, int f, char *u, unsigned t, int *fora) {
   (void)h; (void)f; (void)u; (void)t; consultas++; *fora = negativa; return 0;
 }
 int rede_url_final_tipo(const char *u, int s, const char *const *c, char *d,
                         unsigned t, int *st, char *m, unsigned mt, long *b) {
   (void)u; (void)s; (void)c; (void)d; (void)t; (void)st; (void)m; (void)mt; (void)b;
-  assert(!"esta fixture so consulta torrent"); return 0;
+  assert(erroSonda);
+  *st = httpSonda;
+  return 0;
 }
 char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) {
   (void)u; (void)s; (void)c; (void)st; assert(!"sem rede nesta fixture"); return NULL;
@@ -100,7 +113,8 @@ int ajustes_fonte_ordem_addon(void) { return modo; }
 int ajustes_fonte_texto_addon(void) { return 0; }
 int debrid_ativo(void) { return 1; }
 // list cache check (streams.c cacheLoteConferir): no service answers here
-int debrid_servico_disponivel(int q) { (void)q; return 0; }
+static int realDebrid;
+int debrid_servico_disponivel(int q) { return realDebrid && q == DEBRID_RD; }
 void debrid_contexto_capturar(DebridContexto *c) { (void)c; }
 void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
 void debrid_contexto_sair(void) {}
@@ -184,7 +198,10 @@ int main(void) {
   modo = 0; conferir(mistaQ, 4);
   melhorFolha = 0; conferir(mistaQ, 4); // nem a promocao pode ressuscita-la
   modo = 1; conferir(mistaA, 4);
+  assert(stream_automatico_disponivel(0));
+  realDebrid = 1;
   assert(!stream_automatico_disponivel(0));
+  realDebrid = 0;
   assert(stream_automatico_disponivel(2) && stream_automatico_disponivel(3));
   assert(temMarca(0, -1)); // selo tambem no modo de texto do addon
   // Campo estruturado sem marca textual: false e diferente de ausente/true.
@@ -206,5 +223,21 @@ int main(void) {
   assert(!verificarUma(2, &c) && consultas == 2); // nao consulta de novo
   const int consultadaQ[] = {0,2,1}, consultadaA[] = {1,0,2};
   modo = 0; conferir(consultadaQ, 3); modo = 1; conferir(consultadaA, 3);
+  Stream direta = { .url = "https://video.invalid/4k-large.mkv" };
+  stream_definir_lista(&direta, 1);
+  c.geracao = listaGeracao;
+  c.antecipada = -1;
+  erroSonda = 28;
+  assert(!verificarUma(0, &c));
+  stream_cdn_resolvido = resolvido;
+  assert(verificarUma(0, &c));
+  stream_cdn_resolvido = NULL;
+  c.antecipada = 0;
+  assert(verificarUma(0, &c));
+  httpSonda = 403;
+  assert(!verificarUma(0, &c));
+  httpSonda = 0; erroSonda = 6;
+  assert(!verificarUma(0, &c));
   puts("fonte_ordem_addon: PASS (qualidade, addon, chegada inversa, filtros, melhor fonte, StreamFit, troca, vazio)");
+  return 0;
 }

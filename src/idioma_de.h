@@ -10794,6 +10794,7 @@
   T("Textura", "Textur"),
   T("Textura sutil", "Dezente Textur"),
   T("Texturas na tela", "Texturen auf dem Bildschirm"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "Verfügbare Threads"),
   T("Threads em uso", "Threads in Benutzung"),
   T("Times", "Teams"),

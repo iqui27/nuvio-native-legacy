@@ -10795,6 +10795,7 @@
   T("Textura", "テクスチャ"),
   T("Textura sutil", "控えめなテクスチャ"),
   T("Texturas na tela", "画面上のテクスチャ"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "利用可能なスレッド"),
   T("Threads em uso", "使用中のスレッド"),
   T("Times", "Teams"),

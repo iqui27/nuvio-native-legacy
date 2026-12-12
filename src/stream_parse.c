@@ -1060,8 +1060,7 @@ static int boolEm(const char *obj, const char *chave) {
 // *deServico = 1 when the answer is streamData's service flag: it describes
 // this very link, so false = the debrid does not have it (Matis94 55fdc0ab3).
 // *origem (diagnostic only): 1 streamData, 2 clientResolve, 3 behaviorHints.
-static int cacheDeclarado(const char *p, const char *fim, int *deServico, int *origem) {
-  const char *sd = objetoRaiz(p, fim, "streamData");
+static int cacheDeclarado(const char *sd, const char *cr, const char *bh, int *deServico, int *origem) {
   if (deServico) *deServico = 0;
   if (origem) *origem = 0;
   if (sd) {
@@ -1070,9 +1069,9 @@ static int cacheDeclarado(const char *p, const char *fim, int *deServico, int *o
     if (boolEm(sd, "library") > 0) { if (origem) *origem = 1; return 1; }
     if (c) { if (deServico) *deServico = 1; if (origem) *origem = 1; return c; }
   }
-  int c = boolEm(objetoRaiz(p, fim, "clientResolve"), "isCached");
+  int c = boolEm(cr, "isCached");
   if (c) { if (origem) *origem = 2; return c; }
-  c = boolEm(objetoRaiz(p, fim, "behaviorHints"), "cached");
+  c = boolEm(bh, "cached");
   if (c && origem) *origem = 3;
   return c;
 }
@@ -1268,9 +1267,7 @@ static int enderecoContem(const char *url, const char *termo) {
   return 0;
 }
 
-static int ponteUsenet(const char *p, const char *fim, const Stream *s, const char *texto) {
-  const char *sd = objetoRaiz(p, fim, "streamData");
-  const char *bh = objetoRaiz(p, fim, "behaviorHints");
+static int ponteUsenet(const char *sd, const char *bh, const Stream *s, const char *texto) {
   const char *u = s->url[0] ? s->url : s->nzbUrl;
   char tipo[32] = "", servico[64] = "";
   if (sd) {
@@ -1345,8 +1342,8 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
       free(url);
       if (!ok) { p = js_prox(fim); continue; }
     }
-    { const char *bh = valorRaiz(p, fim, "behaviorHints");
-      const char *hint = bh ? valorRaiz(bh, fim, "notWebReady") : NULL;
+    const char *bh = objetoRaiz(p, fim, "behaviorHints");
+    { const char *hint = bh ? valorRaiz(bh, fim, "notWebReady") : NULL;
       s.notWebReady = hint && fim - hint >= 4 && !memcmp(hint, "true", 4) &&
         (hint + 4 == fim || hint[4] == ',' || hint[4] == '}' || isspace((unsigned char)hint[4]));
     }
@@ -1415,7 +1412,8 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
         fhd = fhdNoNome(nomeFonte);
       textoRaizLinhas(p, fim, "description", s.descricao, sizeof s.descricao);
       textoRaizLinhas(p, fim, "title", titulo, sizeof titulo);
-      int cacheSD = 0, origemCache = 0, cache = cacheDeclarado(p, fim, &cacheSD, &origemCache);
+      const char *sd = objetoRaiz(p, fim, "streamData");
+      int cacheSD = 0, origemCache = 0, cache = cacheDeclarado(sd, cr, bh, &cacheSD, &origemCache);
       s.cacheNegado = cache < 0;
       int explicito = metadadosFaixas(p, fim, &s);
       metadadosFiltro(p, fim, nomeFonte, s.descricao, titulo, explicito, &s);
@@ -1436,12 +1434,11 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
       //    js.h: procurar solto pega a primeira ocorrencia, que nem sempre e a
       //    que se quer. Nas respostas que deu para inspecionar aqui o js_texto
       //    solto daria o mesmo resultado; ancorar e seguro de graca.
-      { const char *bh = objetoRaiz(p, fim, "behaviorHints");
-        if (bh) {
-          js_texto_raiz_em(bh, fim, "bingeGroup", s.bingeGroup, sizeof s.bingeGroup);
-          js_texto_raiz_em(bh, fim, "videoHash", s.videoHash, sizeof s.videoHash);
-          lerProxyHeaders(bh, fim, s.cabecalhos, sizeof s.cabecalhos);
-        } }
+      if (bh) {
+        js_texto_raiz_em(bh, fim, "bingeGroup", s.bingeGroup, sizeof s.bingeGroup);
+        js_texto_raiz_em(bh, fim, "videoHash", s.videoHash, sizeof s.videoHash);
+        lerProxyHeaders(bh, fim, s.cabecalhos, sizeof s.cabecalhos);
+      }
       // Preserve both sibling fields, as official Nuvio does. Title often
       // carries the provider/release while description carries size/language.
       if (titulo[0] && strcmp(titulo, s.descricao)) {
@@ -1454,7 +1451,7 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
       snprintf(s.provedor, sizeof s.provedor, "%s", provedor);
       snprintf(texto, sizeof texto, "%s %s %s %s", s.rotulo, s.descricao, titulo, s.arquivo);
       for (char *q = texto; *q; q++) if (*q == '\n') *q = ' ';
-      s.usenetPonte = ponteUsenet(p, fim, &s, texto);
+      s.usenetPonte = ponteUsenet(sd, bh, &s, texto);
       s.usenet = s.usenetPonte != STREAM_USENET_NENHUMA;
       s.altura = contem(texto, "4320") || token(texto, "8k") ? 4320 :
                  contem(texto, "2160") || token(texto, "4k") || token(texto, "uhd") ? 2160 :
@@ -1507,7 +1504,7 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
         } else { s.emCache = textoRes > 0; s.foraCache = textoRes < 0; }
         if (s.infoHash[0] && !s.url[0]) {
           semLink++;
-          if (objetoRaiz(p, fim, "clientResolve")) comCR++;
+          if (cr) comCR++;
           if (s.emCache) emCacheDito++;
           if (s.foraCache) foraDe[cache < 0 && origemCache ? origemCache : 4]++;
         }

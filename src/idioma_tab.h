@@ -10794,6 +10794,7 @@
   { "Textura", "Texture" },
   { "Textura sutil", "Subtle texture" },
   { "Texturas na tela", "Textures on screen" },
+  { "This source is already playing.", "This source is already playing." },
   { "Threads disponíveis", "Available threads" },
   { "Threads em uso", "Threads in use" },
   { "Times", "Teams" },

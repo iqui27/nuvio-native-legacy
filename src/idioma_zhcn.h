@@ -10795,6 +10795,7 @@
   T("Textura", "纹理"),
   T("Textura sutil", "柔和纹理"),
   T("Texturas na tela", "屏幕上的纹理"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "可用线程"),
   T("Threads em uso", "正在使用的线程"),
   T("Times", "Teams"),

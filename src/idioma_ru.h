@@ -10794,6 +10794,7 @@
   T("Textura", "Текстура"),
   T("Textura sutil", "Лёгкая текстура"),
   T("Texturas na tela", "Текстуры на экране"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "Доступные потоки"),
   T("Threads em uso", "Потоки в работе"),
   T("Times", "Teams"),

@@ -44,6 +44,8 @@ extern __attribute__((weak)) void aioui_inspecionar_em(int addonIdx, const char 
 #include <pthread.h>
 #include <stdatomic.h>
 #include "rede.h"
+#include "cdnlink.h"
+extern __attribute__((weak)) int rede_url_final_curl(void);
 #include "gfx.h"
 #include "text.h"
 #include "anim.h"
@@ -681,6 +683,17 @@ void stream_vod_tocou(int indice) {
     conferenciaPublicar(indice, stream_lista_geracao(), FA_OK);
   }
 }
+void stream_automatico_readmitir(int indice) {
+  pthread_mutex_lock(&autoExclTrava);
+  for (int pos = 0; pos < nAutomaticasExcluidas; pos++) {
+    if (automaticasExcluidas[pos] != indice) continue;
+    automaticasExcluidas[pos] = automaticasExcluidas[--nAutomaticasExcluidas];
+    atomic_fetch_add(&folhaRevisao, 1);
+    scanInvalidar();
+    break;
+  }
+  pthread_mutex_unlock(&autoExclTrava);
+}
 int stream_automatico_excluir(int indice) {
   int resultado = 0;
   pthread_mutex_lock(&autoExclTrava);
@@ -922,6 +935,13 @@ void stream_definir_lista(const Stream *l, int qtd) {
 // later episode arrives (whole or add-on by add-on); the remembered version
 // is looked for in it. Same binge group and language first; without a group,
 // the same add-on, language, resolution and audio codec.
+static int (*filtroAddonAudioext)(const char *chave);
+void stream_audioext_filtro_addon(int (*fn)(const char *chave)) { filtroAddonAudioext = fn; }
+int stream_lista_tem_addon(const char *chave) {
+  if (!chave || !*chave) return 0;
+  for (int indice = 0; indice < n; indice++) if (!strcmp(lista[indice].addonChave, chave)) return 1;
+  return 0;
+}
 static void audioextSerie(void) {
   AudioExtIdent id;
 #if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
@@ -931,9 +951,11 @@ static void audioextSerie(void) {
   for (int i = 0; i < n; i++) {
     AudioExtEntrada e;
     int lingua = 0, k;
+    if (filtroAddonAudioext && !filtroAddonAudioext(lista[i].addonChave)) continue;
     stream_audioext_entrada(&lista[i], &e);
     if (!e.temUrl || e.hls || e.naoVideo || (e.codec == AEXT_DTS && ajustes_dts_desligado())) continue;
     for (int j = 0; j < e.nIdiomas; j++) if (ling_casa(e.idiomas[j], id.idioma)) lingua = 1;
+    if (!id.idioma[0]) lingua = e.nIdiomas == 0;
     if (!lingua) continue;
     if (id.grupo[0] && !strcmp(lista[i].bingeGroup, id.grupo)) k = 3;
     else if (!strcmp(lista[i].provedor, id.addon) && lista[i].altura == id.altura && e.codec == id.codec) k = 2;
@@ -2136,11 +2158,12 @@ static void soltarConf(void *u) {
 #ifdef NV_VIDAA
 __attribute__((unused))
 #endif
-static int resolverUrl(const char *url, const char *cabecalhos, int segundos,
-                        char *fim, unsigned tam, char *mime, unsigned mimeTam, long *corpo) {
+static int resolverUrlStatus(const char *url, const char *cabecalhos, int segundos,
+                             char *fim, unsigned tam, char *mime, unsigned mimeTam, long *corpo, int *status) {
   const char *vetor[8];
   char copia[512];
   int nc = 0, http = 0;
+  if (status) *status = -1;
   if (stream_url_eh_nzb(url)) return 0;
 #ifdef __EMSCRIPTEN__
   int restrito = 0;
@@ -2158,8 +2181,9 @@ static int resolverUrl(const char *url, const char *cabecalhos, int segundos,
   }
   vetor[nc] = NULL;
   // O tipo e o tamanho do corpo vem da MESMA sonda: nenhum pedido a mais.
-  if (rede_url_final_tipo(url, segundos, nc ? vetor : NULL, fim, tam, &http,
-                          mime, mimeTam, corpo)) return !stream_url_eh_nzb(fim);
+  int resolveu = rede_url_final_tipo(url, segundos, nc ? vetor : NULL, fim, tam, &http, mime, mimeTam, corpo);
+  if (status) *status = http;
+  if (resolveu) return !stream_url_eh_nzb(fim);
 #if defined(__EMSCRIPTEN__) && !defined(NV_VIDAA)
   // Fetch status 0 is inconclusive: CORS/TLS in the browser does not prove
   // that the native AVPlay transport cannot open the original URL.
@@ -2182,7 +2206,17 @@ static int resolverUrl(const char *url, const char *cabecalhos, int segundos,
   return 0;
 }
 
+static int resolverUrl(const char *url, const char *cabecalhos, int segundos,
+                        char *fim, unsigned tam, char *mime, unsigned mimeTam, long *corpo) {
+  return resolverUrlStatus(url, cabecalhos, segundos, fim, tam, mime, mimeTam, corpo, NULL);
+}
+
 void (*stream_cdn_lembrar)(const char *orig, const char *final, const char *cabecalhos, uint64_t sessao);
+#ifdef NV_TPK
+int (*stream_cdn_resolvido)(const char *, char *, unsigned) = cdnlink_resolvido;
+#else
+int (*stream_cdn_resolvido)(const char *, char *, unsigned);
+#endif
 void (*stream_foco_demorado)(const Stream *s);
 
 static int verificarUma(int i, Conferencia *c) {
@@ -2257,13 +2291,19 @@ static int verificarUma(int i, Conferencia *c) {
 #ifdef NV_VIDAA
     int r = rede_url_final_vidaa(url, segundos, fim, sizeof fim);
 #else
-    int r = resolverUrl(url, cab, segundos, fim, sizeof fim, mime, sizeof mime, &corpo);
+    int httpFim;
+    int r = resolverUrlStatus(url, cab, segundos, fim, sizeof fim, mime, sizeof mime, &corpo, &httpFim);
 #endif
     if (r < 0) {
       printf("[fonte] %d sem confirmacao (bloqueio de rede na vidaa); presumindo viva\n", i);
       ok = 1;
     } else if (!r) {
-      printf("[fonte] %d nao resolveu\n", i);
+#ifndef NV_VIDAA
+      int curlFim = rede_url_final_curl ? rede_url_final_curl() : 0;
+      int resolvido = curlFim == 28 && !httpFim && stream_cdn_resolvido && stream_cdn_resolvido(url, NULL, 0);
+      ok = fa_manter_sem_resposta(curlFim, httpFim, i == c->antecipada, resolvido);
+#endif
+      if (!ok) printf("[fonte] %d nao resolveu\n", i);
     } else if (stream_url_eh_nzb(fim) || naovideo_mime(mime, fim, corpo)) {
       // Linha de aviso do addon (doacao, Discord, "indisponivel"): a URL leva a
       // uma pagina, nao a um video. Fica marcada na folha e o automatico passa
@@ -2472,6 +2512,25 @@ unsigned stream_lista_geracao(void) {
 }
 
 unsigned stream_lista_revisao(void) { return atomic_load(&folhaRevisao); }
+unsigned stream_revisao(void) { return stream_lista_revisao(); }
+int stream_marcar_fora_cache_url(const char *url) {
+  int achou = 0;
+  if (!url || !*url) return 0;
+  pthread_mutex_lock(&verTrava);
+  for (int indice = 0; indice < n; indice++) {
+    Stream *fonte = &lista[indice];
+    if (strcmp(fonte->url, url)) continue;
+    fonte->emCache = fonte->cacheNativo = 0;
+    fonte->cacheNegado = fonte->foraCache = fonte->foraDebrid = 1;
+    achou = 1;
+  }
+  if (achou) {
+    atomic_fetch_add(&folhaRevisao, 1);
+    scanInvalidar();
+  }
+  pthread_mutex_unlock(&verTrava);
+  return achou;
+}
 
 int stream_resolver_escolhida(int i, unsigned geracao, char *url, unsigned nu,
                               char *servico, unsigned ns, int *pct) {
@@ -5161,8 +5220,8 @@ void stream_audioext_entrada(const Stream *s, AudioExtEntrada *e) {
       if (ln > le && !strcasecmp(nome + ln - le, fora[k])) e->hls = 1;
     } }
   e->naoVideo = s->naoVideo;
-  lista = s->audioIdiomas[0] ? s->audioIdiomas : s->audioTexto;
-  limite = s->audioIdiomas[0] ? sizeof s->audioIdiomas : sizeof s->audioTexto;
+  lista = s->audioIdiomas[0] ? s->audioIdiomas : s->audioRotulos[0] ? s->audioRotulos : s->audioTexto;
+  limite = s->audioIdiomas[0] ? sizeof s->audioIdiomas : s->audioRotulos[0] ? sizeof s->audioRotulos : sizeof s->audioTexto;
   p = lista; fim = p + strnlen(p, limite);
   while (p < fim && e->nIdiomas < AUDIOEXT_IDIOMAS) {
     const char *f = memchr(p, ',', (size_t)(fim - p)), *ate = f ? f : fim;
@@ -7037,7 +7096,15 @@ static int fonteAceitaAudio(int i) {
   return 0;
 #endif
 }
-static int fonteSegurarAceita(int i) { return linhaAceitaPartes(i) || fonteAceitaAudio(i); }
+static int fonteTocando(int indice) {
+  if (!player_aberto() || indice < 0 || indice >= n) return 0;
+  const char *video = video_url_atual();
+  return atual == indice || (video && *video && !strcmp(video, lista[indice].url));
+}
+static int fonteMenuAudio(int indice) {
+  return fonteAceitaAudio(indice) && (!fonteTocando(indice) || audioext_marcada(lista[indice].url));
+}
+static int fonteSegurarAceita(int i) { return linhaAceitaPartes(i) || fonteMenuAudio(i); }
 
 // Mark (or unmark) source `i` as the audio source. While a video of this title
 // plays, the choice applies at once (same as picking it in the audio menu) and
@@ -7049,6 +7116,10 @@ static void fonteMarcarAudio(int i) {
   s = &lista[i];
   if (!fonteAceitaAudio(i)) {
     if (player_aberto()) player_toast(i18n("Nenhuma faixa disponível nesta fonte."), 2600);
+    return;
+  }
+  if (fonteTocando(i) && !audioext_marcada(s->url)) {
+    player_toast(i18n("This source is already playing."), 2600);
     return;
   }
   if (audioext_marcada(s->url)) {
@@ -7087,9 +7158,9 @@ static void fonteMenuAbrir(int i) {
   fmIndice = i;
   audioext_idioma_principal_definir(ling_audio());
   fmModoFaixas = 0; fmSondaN = -2;
-  fmAcoes[fmN++] = FM_AUDIOEXT;
-  if (audioext_sonda_disponivel()) fmAcoes[fmN++] = FM_FAIXAS;
   if (linhaAceitaPartes(i)) fmAcoes[fmN++] = FM_ARQUIVOS;
+  fmAcoes[fmN++] = FM_AUDIOEXT;
+  if (!fonteTocando(i) && audioext_sonda_disponivel()) fmAcoes[fmN++] = FM_FAIXAS;
   if (audioext_tocando()) fmAcoes[fmN++] = FM_SYNC;
   printf("[ext-audio] hold OK on source #%d (%s): source menu, %d option%s\n", i,
          lista[i].provedor[0] ? lista[i].provedor : "-", fmN, fmN == 1 ? "" : "s");
@@ -7097,7 +7168,7 @@ static void fonteMenuAbrir(int i) {
 }
 // The hold crossed its threshold on source `i`.
 static void fonteSegurou(int i) {
-  if (fonteAceitaAudio(i)) fonteMenuAbrir(i);
+  if (fonteMenuAudio(i)) fonteMenuAbrir(i);
   else if (linhaAceitaPartes(i)) partesAbrirPainel(i);
 }
 static int fonteMenuIndice(void) {
@@ -7140,6 +7211,10 @@ static int fmLinhas(void) {
 static void fonteMarcarFaixa(int i, const AudioExtFaixa *f) {
   const Stream *s = &lista[i];
   if (!fonteAceitaAudio(i)) return;
+  if (fonteTocando(i)) {
+    player_toast(i18n("This source is already playing."), 2600);
+    return;
+  }
   if (!audioext_marcada(s->url)) audioext_alternar(s->url, s->cabecalhos, s->rotulo);
   { AudioExtEntrada e;
     AudioExtIdent id;
@@ -7231,7 +7306,9 @@ static int fonteMenuEvento(const SDL_Event *e) {
   else if (k == SDLK_DOWN && fmFoco < fmLinhas() - 1) fmFoco++;
   else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) fonteMenuEscolher();
 #if !defined(NV_TPK) && !defined(NV_ANDROID) && !defined(__EMSCRIPTEN__)
-  else if (!fmModoFaixas && ((int)e->key.keysym.scancode == NV_SCANCODE_BLUE || k == SDLK_F4)) { fmFoco = 0; fonteMenuEscolher(); }
+  else if (!fmModoFaixas && ((int)e->key.keysym.scancode == NV_SCANCODE_BLUE || k == SDLK_F4)) {
+    for (int row = 0; row < fmN; row++) if (fmAcoes[row] == FM_AUDIOEXT) { fmFoco = row; fonteMenuEscolher(); break; }
+  }
 #endif
   return 1;
 }

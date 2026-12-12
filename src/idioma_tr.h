@@ -10795,6 +10795,7 @@
   T("Textura", "Doku"),
   T("Textura sutil", "Hafif doku"),
   T("Texturas na tela", "Ekrandaki dokular"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "Kullanılabilir iş parçacıkları"),
   T("Threads em uso", "Kullanılan iş parçacıkları"),
   T("Times", "Teams"),

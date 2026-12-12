@@ -10795,6 +10795,7 @@
   T("Textura", "Kết cấu"),
   T("Textura sutil", "Kết cấu nhẹ"),
   T("Texturas na tela", "Texture trên màn hình"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "Luồng khả dụng"),
   T("Threads em uso", "Luồng đang dùng"),
   T("Times", "Teams"),

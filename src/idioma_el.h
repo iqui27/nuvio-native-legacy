@@ -10795,6 +10795,7 @@
   T("Textura", "Υφή"),
   T("Textura sutil", "Διακριτική υφή"),
   T("Texturas na tela", "Υφές στην οθόνη"),
+  T("This source is already playing.", "This source is already playing."),
   T("Threads disponíveis", "Διαθέσιμα νήματα"),
   T("Threads em uso", "Νήματα σε χρήση"),
   T("Times", "Teams"),

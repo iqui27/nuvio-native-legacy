@@ -29,7 +29,7 @@ int main(void) {
     snprintf(origin.estatistica, sizeof origin.estatistica, "wgt-%d", i);
     payload=bodies[i]; httpStatus=i==3 ? 401 : i==4 ? 0 : 200;
     int missing=-1; RedeMedida m={0};
-    char *body=baixarStream(&origin, "series", variant, 3, &missing, &m);
+    char *body=baixarStream(&origin, "series", variant, 3, &missing, &m, 0);
     assert(requests==i+1);
     assert(m.status==httpStatus && m.ms==17);
     if(i<2) assert(body && missing==0); else assert(!body);
