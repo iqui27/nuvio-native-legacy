@@ -323,7 +323,10 @@ typedef enum {
   GFX_ARTE_M6 = 60,
   // Área sob um segmento. uPar são as alturas normalizadas da borda superior.
   GFX_AREA_GRAFICO = 61,
-  GFX_NMODOS = 62
+  // GFX_HERO_M6 — A3: arte do hero M6 em cover + veus lateral e base numa
+  // passada opaca (sem blend e sem discard, libera Forward Pixel Kill).
+  GFX_HERO_M6 = 62,
+  GFX_NMODOS = 63
 } GfxModo;
 
 // Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.
@@ -953,5 +956,12 @@ extern int gfx_brilho_geracoes, gfx_brilho_fbo_trocas;
 void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a);
 // Logo com a cor e o alfa da propria imagem (r ja no aspecto dela).
 void gfx_logo(GfxRect r, GLuint tex, float a);
+// Chave runtime da otimizacao A3 (padrao 1; 0 se NUVIO_OPT_OFF ou
+// /tmp/nuvio-opt-off contiver o token `a3` ou `all`).
+int gfx_opt_a3_ativo(void);
+// A3: arte do hero M6 + veus lateral e base numa passada opaca (sem blend, sem
+// discard). Devolve 1 quando desenhou; 0 deixa o chamador seguir no caminho
+// padrao (arte + m6_hero_veus).
+int gfx_hero_m6(GfxRect r, GLuint tex, float texAsp, unsigned bgCor);
 
 #endif

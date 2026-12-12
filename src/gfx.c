@@ -18,6 +18,7 @@
 #include "ajustes.h"
 #include "esmaecer.h"
 #include "ponteiro.h"
+#include "nv_tokens.h"
 
 // A MISTURA, com o estado lembrado. gfx_rect desliga a mistura num desenho
 // opaco e a devolve ao que estava — nao a "ligada" — porque quem gera o
@@ -2015,6 +2016,25 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  if (vUv.y < mix(uPar.x, uPar.y, vUv.x)) discard;\n"
   "  gl_FragColor = vec4(uCor.rgb, uCor.a * clamp(1.0 - vUv.y, 0.0, 1.0));\n"
   "}\n",
+  [GFX_HERO_M6] =
+  "uniform vec4 uG4c0;\n"
+  "uniform vec4 uG4c1;\n"
+  "uniform vec4 uG4c2;\n"
+  "uniform vec4 uG4p;\n"
+  "void main(){\n"
+  "  vec3 col = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0)).rgb;\n"
+  "  float tx = clamp(vUv.x, 0.0, 1.0);\n"
+  "  float a1 = uG4c0.x;\n"
+  "  if (tx > uG4c1.x) a1 = mix(uG4c0.x, uG4c0.y, clamp((tx - uG4c1.x) / max(uG4c1.y - uG4c1.x, 0.00001), 0.0, 1.0));\n"
+  "  if (tx > uG4c1.y) a1 = mix(uG4c0.y, uG4c0.z, clamp((tx - uG4c1.y) / max(uG4c1.z - uG4c1.y, 0.00001), 0.0, 1.0));\n"
+  "  float ty = clamp(vUv.y, 0.0, 1.0);\n"
+  "  float a2 = uG4c2.x;\n"
+  "  if (ty > uG4p.x) a2 = mix(uG4c2.x, uG4c2.y, clamp((ty - uG4p.x) / max(uG4p.y - uG4p.x, 0.00001), 0.0, 1.0));\n"
+  "  if (ty > uG4p.y) a2 = mix(uG4c2.y, uG4c2.z, clamp((ty - uG4p.y) / max(uG4p.z - uG4p.y, 0.00001), 0.0, 1.0));\n"
+  "  float a = a1 + a2 - a1 * a2;\n"
+  "  col = mix(col, uCor.rgb, a);\n"
+  "  gl_FragColor = a > 0.0005 ? nv_dither(col, 1.0) : vec4(col, 1.0);\n"
+  "}\n",
 };
 
 // Cada corpo declara o que usa; montar so o necessario mantem o shader enxuto.
@@ -2067,7 +2087,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,0},   /* GFX_SOMBRA_CX — forma fechada propria */
   {0,0},   /* GFX_BRILHO — elipse propria */
   {1,1},   /* GFX_ARTE_M6 — SDF dos cantos + cover */
-  {0,0}    /* GFX_AREA_GRAFICO — recorte linear sem textura */
+  {0,0},   /* GFX_AREA_GRAFICO — recorte linear sem textura */
+  {0,1}    /* GFX_HERO_M6 — cover + veus lateral/base numa passada opaca */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -2259,6 +2280,8 @@ static int veuGuiaEfeitosLeves, veuGuiaFalhou;
 static void desfEncerrar(void);
 static void iconesEncerrar(void);
 static void vidLiberar(void);
+static int heroM6Falhou;
+
 void gfx_encerrar(void) {
   gfx_mini_liberar(&warmAlvo);
 #ifdef NV_WEBOS
@@ -2278,6 +2301,7 @@ void gfx_encerrar(void) {
   }
   b3Ativo = -1;
   progAtual = -1;
+  heroM6Falhou = 0;
 }
 
 // Ultima textura vista no bind. O driver ate ignora rebind do mesmo nome, mas
@@ -2555,7 +2579,7 @@ static int vidroFundoModo(GfxRect r, GfxModo m) {
     1ull << GFX_HERO_CHEIO | 1ull << GFX_VEU_BAIXO | 1ull << GFX_SOCIAL | 1ull << GFX_EDITORIAL |
     1ull << GFX_BRILHO_TOPO | 1ull << GFX_LUZ | 1ull << GFX_CEU | 1ull << GFX_AMBIENTE | 1ull << GFX_VITRINE |
     1ull << GFX_FUNDO_DIN | 1ull << GFX_HERO_CAM | 1ull << GFX_HERO_CHEIO_CAM | 1ull << GFX_VEU_CSS |
-    1ull << GFX_VITRINE_DIN | 1ull << GFX_PALCO_ARTE;
+    1ull << GFX_VITRINE_DIN | 1ull << GFX_PALCO_ARTE | 1ull << GFX_HERO_M6;
   return ((FUNDO >> (unsigned)m) & 1ull) ||
          (m != GFX_VIDRO && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H);
 }
@@ -3132,7 +3156,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     duplo = 1; opaco = 1;
     comAmb = nv_ambiente_forca > 0.001f;
   }
-  if (modo == GFX_VITRINE_DIN) opaco = 1;
+  if (modo == GFX_VITRINE_DIN || modo == GFX_HERO_M6) opaco = 1;
   cheia = !giroOn && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H;
   // COR CHAPADA DE TELA CHEIA, canto vivo e alfa 1 (o fundo opaco que varias
   // telas pintam por cima do clear): e um glClear com essa cor — o mesmo
@@ -6275,6 +6299,80 @@ void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTop
   gfx_tex_aspect_atual = texAsp;
   gfx_rect(r, tex, GFX_ARTE_M6, 0.0f, 0.0f, soTopo ? 1.0f : 0.0f, raio, 1, 1, 1, a);
   gfx_tex_aspect_atual = 0.0f;
+}
+
+static int optTokEq(const char *a, size_t n, const char *b) {
+  for (size_t i = 0; i < n; i++) {
+    char ca = a[i];
+    if (ca >= 'A' && ca <= 'Z') ca = (char)(ca - 'A' + 'a');
+    if (b[i] != ca) return 0;
+  }
+  return b[n] == '\0';
+}
+
+static int optContemToken(const char *s, const char *chave) {
+  if (!s || !*s || !chave || !*chave) return 0;
+  const char *p = s;
+  while (*p) {
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r' ||
+           *p == ',' || *p == ';' || *p == ':') p++;
+    if (!*p) break;
+    const char *ini = p;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r' &&
+           *p != ',' && *p != ';' && *p != ':') p++;
+    size_t n = (size_t)(p - ini);
+    if (optTokEq(ini, n, chave) || optTokEq(ini, n, "all")) return 1;
+  }
+  return 0;
+}
+
+int gfx_opt_a3_ativo(void) {
+  const char *env = getenv("NUVIO_OPT_OFF");
+  if (env && optContemToken(env, "a3")) return 0;
+  FILE *f = fopen("/tmp/nuvio-opt-off", "r");
+  if (f) {
+    char buf[256];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    if (optContemToken(buf, "a3")) return 0;
+  }
+  return 1;
+}
+
+static int progHeroM6(void) {
+  if (progs[GFX_HERO_M6].prog) return 1;
+  if (heroM6Falhou) return 0;
+  if (!progMontar(GFX_HERO_M6)) { heroM6Falhou = 1; return 0; }
+  progAtual = -1;
+  return 1;
+}
+
+int gfx_hero_m6(GfxRect r, GLuint tex, float texAsp, unsigned bgCor) {
+  if (!gfx_opt_a3_ativo() || !tex || r.w <= 0.0f || r.h <= 0.0f) return 0;
+  if (gfx_modos_desligados && ((gfx_modos_desligados >> (unsigned)GFX_HERO_M6) & 1ull)) return 0;
+  if (snapAtivo || miniAtiva || giroOn || recorteAtivo || gfx_opacidade_grupo < 0.999f) return 0;
+  if (!progHeroM6()) return 0;
+  gfxG4c[0][0] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95);
+  gfxG4c[0][1] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_65);
+  gfxG4c[0][2] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_OPEN);
+  gfxG4c[0][3] = 0.0f;
+  gfxG4c[1][0] = 0.0f;
+  gfxG4c[1][1] = 0.38f;
+  gfxG4c[1][2] = 0.72f;
+  gfxG4c[1][3] = 1.0f;
+  gfxG4c[2][0] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_OPEN);
+  gfxG4c[2][1] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_90);
+  gfxG4c[2][2] = GFX_TOK_A(NV_C_BG_NEUTRAL);
+  gfxG4c[2][3] = 0.0f;
+  gfxG4p[0] = 0.50f;
+  gfxG4p[1] = 0.86f;
+  gfxG4p[2] = 1.0f;
+  gfxG4p[3] = 1.0f;
+  gfx_tex_aspect_atual = texAsp;
+  gfx_rect(r, tex, GFX_HERO_M6, 0.0f, 0.0f, 0.0f, 0.0f, GFX_TOK_RGB(bgCor), 1.0f);
+  gfx_tex_aspect_atual = 0.0f;
+  return 1;
 }
 
 void gfx_borrao_encerrar(void) {

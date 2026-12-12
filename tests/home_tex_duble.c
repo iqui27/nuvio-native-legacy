@@ -22,3 +22,11 @@ __attribute__((weak)) TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r,
 // As guardas de margem segura do M6 perguntam onde a linha termina na tela.
 // Sem GL nao ha grade de drawable: o canto fica onde o layout o pos.
 __attribute__((weak)) float txt_base_desenhada(TxtLinha l, float y) { return y + (float)l.h; }
+
+// Chave e passada unica A3 do hero M6: sem gfx.c, cai no caminho padrao.
+#include "gfx.h"
+__attribute__((weak)) int gfx_opt_a3_ativo(void) { return 0; }
+__attribute__((weak)) int gfx_hero_m6(GfxRect r, GLuint tex, float texAsp, unsigned bgCor) {
+  (void)r; (void)tex; (void)texAsp; (void)bgCor;
+  return 0;
+}
