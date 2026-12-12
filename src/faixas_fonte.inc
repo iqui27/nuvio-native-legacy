@@ -572,7 +572,7 @@ static void exLinhaEp(float x, float y, float w, float a) {
     if (!tex && c && c->thumb[0] && tex_falhou(c->thumb) && ci && ci->backdrop[0]) {
       arte = ci->backdrop; tex = tex_obter_larg(arte, 120);
     }
-    gfx_cor(tr, 12.0f / 68.0f, 0.125f, 0.129f, 0.153f, a);
+    gfx_cor(tr, 12.0f / 68.0f, GFX_TOK_RGB(NV_C_SOLID_KEY), a);
     if (tex) { gfx_tex_aspect_atual = tex_aspecto(arte); gfx_rect(tr, tex, GFX_CARD, 0, 0, 0, 12.0f / 68.0f, 0, 0, 0, a); gfx_tex_aspect_atual = 0; } }
   exEpNome(ep, nome, sizeof nome);
   snprintf(q, sizeof q, "%s%s%s", ep > 1 ? "\xe2\x80\xb9  " : "", nome, ep < EX_EP_MAX ? "  \xe2\x80\xba" : "");
