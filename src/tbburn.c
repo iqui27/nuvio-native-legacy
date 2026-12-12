@@ -821,7 +821,7 @@ static int removerAdicionar(Pedido *p, int item, const char *h) {
   }
   pthread_mutex_lock(&trava); snprintf(apagadoUrl, sizeof apagadoUrl, "%s", p->url); pthread_mutex_unlock(&trava);
   ok = item > 0 ? debrid_tb_apagar(item) : 0;
-  if (!pedidoVivo(p)) return -1;
+  if (!ok && !pedidoVivo(p)) return -1;
   if (item > 0) printf("[tbburn] remove and add: item %d %s\n", item, ok ? "removed" : "NOT removed (see the controltorrent line): adding anyway");
   tid = debrid_tb_adicionar(h);
   if (!pedidoVivo(p)) return -1;
@@ -1027,8 +1027,10 @@ static int readicionar(Pedido *p, int itemVelho, int arqVelho, const char *hashV
              "first, then adding it again by its hash\n", itemVelho);
       fflush(stdout);
       ok = debrid_tb_apagar(itemVelho);
-      if (!pedidoVivo(p)) return -1;
-      pthread_mutex_lock(&trava); snprintf(apagadoUrl, sizeof apagadoUrl, "%s", p->url); pthread_mutex_unlock(&trava);
+      if (!ok && !pedidoVivo(p)) return -1;
+      pthread_mutex_lock(&trava);
+      if (res.geracao == p->geracao) snprintf(apagadoUrl, sizeof apagadoUrl, "%s", p->url);
+      pthread_mutex_unlock(&trava);
       removeu = 1;
       printf("[tbburn] re-add: item %d %s\n", itemVelho, ok ? "removed" : "NOT removed (see the controltorrent line): adding anyway");
       fflush(stdout);

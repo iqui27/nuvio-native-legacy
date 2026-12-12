@@ -1,6 +1,8 @@
 // TorBox burn-in (tbburn.h): the pure helpers. Stubs stand in for settings,
 // debrid, the account lookup and the network.
 #include "tbburn.h"
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,7 +63,18 @@ int debrid_tb_adicionar(const char *h) {
 }
 /* Owner 24/11/2026 (logs 19-20): a stuck item is removed before the re-add. */
 static int apagou, apagouItem, apagarDa = 1;
-int debrid_tb_apagar(int item) { apagou++; apagouItem = item; return apagarDa; }
+static pthread_key_t fimCancelado;
+static atomic_int terminou;
+static int cancelarAoApagar;
+static void sinalizarFim(void *arg) { (void)arg; terminou = 1; }
+int debrid_tb_apagar(int item) {
+  apagou++; apagouItem = item;
+  if (cancelarAoApagar && apagarDa) {
+    if (pthread_setspecific(fimCancelado, &terminou)) abort();
+    tbburn_cancelar();
+  }
+  return apagarDa;
+}
 /* Only a cached hash is ever removed (tbabrir.c's rule): 1 = cached. */
 static int emCache = 1;
 int debrid_tb_em_cache(const char *h) { (void)h; return emCache; }
@@ -155,6 +168,12 @@ static unsigned msDesde(const struct timespec *t0) {
   return (unsigned)((t.tv_sec - t0->tv_sec) * 1000 + (t.tv_nsec - t0->tv_nsec) / 1000000);
 }
 static void dormir(int ms) { struct timespec t = {ms / 1000, (long)(ms % 1000) * 1000000L}; nanosleep(&t, NULL); }
+static void esperarCancelado(void) {
+  for (int k = 0; k < 500 && !terminou; k++) dormir(10);
+  if (!terminou) abort();
+  cancelarAoApagar = terminou = 0;
+  CHECA(tbburn_resultado(NULL, 0, NULL, 0) == TBB_NADA);
+}
 // Waits for the burn-in request to end (no playlist in these stubs: TBB_FALHOU).
 static int viuEsperando;
 static int fimPedido(void) {
@@ -475,6 +494,13 @@ int main(void) {
     apagou = 0;
     CHECA(fimPedido() == TBB_FALHOU && viuEsperando && adicoes == 2 && apagou == 1 && apagouItem == 900 &&
           frescoN == 1 && criacoes == 3);
+    if (pthread_key_create(&fimCancelado, sinalizarFim)) abort();
+    apagou = adicoes = criacoes = 0; cancelarAoApagar = 1;
+    tbburn_fonte("https://s/cancel-register", "", "Cancel.S01E01.mkv", 3011);
+    tbburn_pedir("https://s/cancel-register", 1, 1);
+    esperarCancelado();
+    CHECA(apagou == 1 && apagouItem == 900 && adicoes == 2 && criacoes == 2 &&
+          !strcmp(adicionouHash, "abababababababababababababababababababab"));
     // s1) The same, but TorBox no longer reports the hash cached: the added
     //     item is never removed from the account (and not added again).
     frescoItem = 0; frescoAPartir = 0; frescoN = criacoes = adicoes = 0; adicionarDa = 900; pronto900 = 0; sumido900 = 1;
@@ -626,6 +652,15 @@ int main(void) {
             !strcmp(adicionouHash, "1212121212121212121212121212121212121212") && strstr(ultRota, "createstream?id=900&") != NULL);
       CHECA(tbburn_resultado(m, sizeof m, NULL, 0) == TBB_PRONTO && strstr(m, "/s/900/playlist.m3u8") != NULL);
       CHECA(tbburn_item_na_conta("https://s/12z") == 900);   // the re-added torrent is the one known now
+      tbburn_fonte("https://s/cancel-readd", "", "Cancel.S01E02.mkv", 3012);
+      tbburn_pedir("https://s/cancel-readd", 1, 1);
+      CHECA(fimPedido() == TBB_FALHOU && tbburn_item_na_conta("https://s/cancel-readd") == 500);
+      apagou = adicoes = criacoes = 0; cancelarAoApagar = 1;
+      tbburn_readicionar("https://s/cancel-readd", 1, 1);
+      esperarCancelado();
+      CHECA(apagou == 1 && apagouItem == 500 && adicoes == 1 && criacoes == 0 &&
+            !strcmp(adicionouHash, "1212121212121212121212121212121212121212"));
+      pthread_key_delete(fimCancelado);
       pronto900 = 0; frescoItem = 0; frescoAPartir = 0; partesHashItem[0] = 0; }
     // x2) Log 15 (owner 23/11/2026): no video, and adding the hash gives the
     //     same item back (153924165 there): no minutes of asking, at once.
