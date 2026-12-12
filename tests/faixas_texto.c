@@ -204,5 +204,6 @@ __attribute__((weak)) int video_tpk_queimar_voltou(void) { return 0; }
 __attribute__((weak)) int video_tpk_queimar_aviso(void) { return 0; }
 __attribute__((weak)) int video_tpk_queimar_tirar_main(void) { return 0; }
 __attribute__((weak)) int video_tpk_tba_linhas(void) { return 0; }
+__attribute__((weak)) int video_tpk_doador_na_queima(void) { return 0; }
 __attribute__((weak)) void player_toast_apagar_se(const char *texto) { (void)texto; }
 #endif

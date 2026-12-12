@@ -9,7 +9,9 @@ sed -n '/^static void recuarAutomatico(/,/^}/p; /^static void terminarSalto(void
 cat > "$w/test.c" <<'C'
 #include "creditosauto.h"
 #include "seekpreview.h"
+#include "seekencaixe.h"
 #include <assert.h>
+#include <stdio.h>
 
 static SeekPreview seekPreviewAudit;
 static CreditosAuto creditosAuto;
@@ -18,9 +20,18 @@ static float posSeg, posVis, posVisV, duracaoSeg = 1500;
 static double scrubInicio, enviado;
 static int comVideo = 1, scrubbing, scrubToque, scrubTocava, capFoco;
 static int retomandoSalto, tocando, posVisSolto;
-#ifdef NV_TPK
-static int gesto;
-#endif
+static struct { int contadas; } gesto;
+static int scrubPassos;
+static float scrubPicoVel, scrubMaiorSalto;
+static double centroCue = -1.0;
+static double pisoScrub(void) { return SEEKENCAIXE_MIN_S; }
+static double cartaoDe(double inicio) { return inicio; }
+static int scrubParado(double t) { return fabs(t - scrubInicio) < 0.01; }
+static int scrubIntro(double t) { (void)t; return 0; }
+// The 10 s grid for real: a landing on the shown thumbnail must not be re-snapped.
+static double encaixarBusca(double t, double inicio, double piso) { (void)inicio; (void)piso; return floor(t / 10.0) * 10.0; }
+static void segurarPouso(double pouso, double alvo) { (void)pouso; (void)alvo; }
+#define video_tpk_convertendo() 0
 
 #define SDL_GetTicks() 1000u
 #define juntos_ativo() 0

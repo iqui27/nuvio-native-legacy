@@ -6675,6 +6675,9 @@ static void cancelarSalto(void) {
 
 static void terminarSalto(void) {
   if (!scrubbing) return;
+  // The landing follows the shown thumbnail (#1044): once the preview moved the
+  // target to its frame, the 10 s grid and its lead do not move it again.
+  int noQuadro = 0;
 #ifdef NV_ANDROID
   double cursorTarget = posSeg;
   if (!seekr_provedor_e(miniatura_provedor()) || !miniatura_direto()) seekPreviewAudit.direct = 0;
@@ -6682,7 +6685,7 @@ static void terminarSalto(void) {
                                                fonteAcaoGeracao, SDL_GetTicks());
   if (pictureTarget != cursorTarget) {
     posSeg = (float)pictureTarget;
-    posVis = posSeg; posVisV = 0.0f; posVisSolto = 0;
+    posVis = posSeg; posVisV = 0.0f; posVisSolto = 0; noQuadro = 1;
     printf("[seek-audit] align cursorMs=%.0f pictureMs=%.0f deltaMs=%.0f\n",
            cursorTarget * 1000.0, pictureTarget * 1000.0, (pictureTarget - cursorTarget) * 1000.0);
   }
@@ -6698,7 +6701,7 @@ static void terminarSalto(void) {
     double alvo = seekpreview_confirmar_tv(&seekPreviewAudit, posSeg, scrubInicio, duracaoSeg,
                                           fonteAcaoGeracao, SDL_GetTicks());
     if (isfinite(alvo) && alvo != posSeg) {
-      posSeg = posVis = (float)alvo; posVisV = 0.0f; posVisSolto = 0;
+      posSeg = posVis = (float)alvo; posVisV = 0.0f; posVisSolto = 0; noQuadro = 1;
       recuarAutomatico(scrubInicio, posSeg);
     }
   }
@@ -6732,7 +6735,10 @@ static void terminarSalto(void) {
     return;
   }
   int pousoGrade = 0;
-  if (comVideo && !saltoOutraParte(posSeg)) {
+  if (comVideo && noQuadro && !saltoOutraParte(posSeg)) {
+    printf("[seek] landing: %.2f s (thumbnail frame, exact, start %.2f)\n", (double)posSeg, scrubInicio);
+    fflush(stdout);
+  } else if (comVideo && !saltoOutraParte(posSeg)) {
     double cru = posSeg;
     int intro;
     intro = scrubIntro(posSeg);
