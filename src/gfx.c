@@ -2061,7 +2061,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    float base = mix(0.0, uG4c0.z, clamp((uv.y-0.50)/0.36,0.0,1.0));\n"
   "    base = mix(base, 1.0, clamp((uv.y-0.86)/0.14,0.0,1.0));\n"
   "    col = aplicar(aplicar(col, lateral*uG4p.y), base*uG4p.y);\n"
-  "    if (uv.y >= 0.50) {\n"
+  "    if (1.0-vAmb.y >= uG4p.w) {\n"
   "      float t = (uv.y-1.0/3.0)*1.5;\n"
   "      float a = uG4c0.y * min(t/0.30,1.0);\n"
   "      col = aplicar(col, mix(a,uG4c0.x,clamp((t-0.30)/0.32,0.0,1.0))*uG4p.y);\n"
@@ -7200,7 +7200,7 @@ int gfx_luz_m6(GfxRect area, GfxArteM6 atual, GfxArteM6 anterior, GfxArteM6 hero
   gfxG4p[0] = topo / NV_TELA_H;
   gfxG4p[1] = hero.tex ? hero.alfa : 0.0f;
   gfxG4p[2] = hero.aspecto * (area.w / area.h) * ((float)NV_TELA_H / NV_TELA_W);
-  gfxG4p[3] = 0;
+  gfxG4p[3] = floorf(topo + NV_TELA_H * .5f) / NV_TELA_H;
   gfxG4c[0][0] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95);
   gfxG4c[0][1] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_65);
   gfxG4c[0][2] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_90);
