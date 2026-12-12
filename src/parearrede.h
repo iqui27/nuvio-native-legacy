@@ -1,4 +1,4 @@
-// CODIGO DE 6 DIGITOS DO LOGIN: a parte que fala com o servidor.
+// CÓDIGO DE PAREAMENTO DO LOGIN: a parte que fala com o servidor.
 //
 // A tela de login chama parear_rede_passo a cada quadro enquanto o QR esta na
 // tela; aqui um fio pede o codigo UMA vez por endereco e a tela so le o
@@ -10,11 +10,13 @@
 
 // `urlLogin` = o endereco do QR (sessao_url_login). `ligado` = o ajuste.
 void parear_rede_passo(const char *urlLogin, int ligado);
-// "483 921" ou "" enquanto nao ha codigo valido para o endereco atual.
+// "483 921", "KQTR-4817" ou "" enquanto nao ha codigo valido para o endereco atual.
 const char *parear_rede_codigo(void);
 // "exemplo.com/c": onde quem ajuda digita o codigo.
 const char *parear_rede_pagina(void);
 int parear_rede_falhou(void);
+// Segundos restantes no contrato D64, 0 vencido e -1 antes da negociação/legado.
+int parear_rede_d64_restante(void);
 // Esquece codigo e tentativas (a tela de login abriu de novo).
 void parear_rede_esquecer(void);
 // "Novo codigo" (botao da tela de login): o codigo mostrado some na hora e a

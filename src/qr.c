@@ -3,19 +3,15 @@
 
 // --------------------------------------------------------------- tabelas
 //
-// Versoes 1..6, correcao L. Cada linha: total de codewords, codewords de
-// correcao POR BLOCO, e numero de blocos. Numeros da ISO 18004; a versao 6 e a
-// unica destas que se divide em dois blocos, e e por isso que o entrelacamento
-// abaixo e generico em vez de assumir bloco unico.
-static const struct { int total, ecPorBloco, blocos; } VER[7] = {
-  { 0,   0,  0 },
-  { 26,  7,  1 },
-  { 44, 10,  1 },
-  { 70, 15,  1 },
-  { 100,20,  1 },
-  { 134,26,  1 },
-  { 172,18,  2 }
+// Versões 1..6. Cada coluna é um nível, com codewords de correção por
+// bloco e quantidade de blocos. Os blocos mais longos ficam por último.
+static const int TOTAL[] = {0, 26, 44, 70, 100, 134, 172};
+static const struct { int ec, blocos; } DADOS[3][7] = {
+  {{0,0}, {7,1},  {10,1}, {15,1}, {20,1}, {26,1}, {18,2}}, // L
+  {{0,0}, {13,1}, {22,1}, {18,2}, {26,2}, {18,4}, {24,4}}, // Q
+  {{0,0}, {17,1}, {28,1}, {22,2}, {16,4}, {22,4}, {28,4}}, // H
 };
+static const int FORMATO[] = {1, 3, 2};
 
 // Centro do unico padrao de alinhamento de cada versao (o outro centro e
 // sempre 6, e as tres combinacoes com ele caem em cima dos localizadores).
@@ -209,12 +205,12 @@ static int penalidade(const Qr *q) {
 
 // --------------------------------------------------------------- formato
 
-static void escreverFormato(Qr *q, int m) {
+static void escreverFormato(Qr *q, int m, QrNivel nivel) {
   int n = q->lado, i;
   // L = 01. BCH(15,5) com o gerador 0x537 e mascara final 0x5412 — os dois
   // numeros sao da norma; o XOR final existe para o formato nunca sair todo
   // zero, que seria indistinguivel de area em branco.
-  unsigned dados = (unsigned)((1 << 3) | m);
+  unsigned dados = (unsigned)((FORMATO[nivel] << 3) | m);
   unsigned bch = dados << 10;
   for (i = 14; i >= 10; i--) if (bch & (1u << i)) bch ^= 0x537u << (i - 10);
   { unsigned f = ((dados << 10) | bch) ^ 0x5412u;
@@ -240,24 +236,25 @@ static void escreverFormato(Qr *q, int m) {
 
 // --------------------------------------------------------------- geracao
 
-int qr_gerar(Qr *q, const char *texto) {
+int qr_gerar_nivel(Qr *q, const char *texto, QrNivel nivel) {
   unsigned char bits[200], blocos[172], saida[172];
   int nTexto, versao, nDados, i, j, b;
   int nBits = 0;
 
   if (!q || !texto) return 0;
   memset(q, 0, sizeof *q);
-  nTexto = (int)strlen(texto);
-  if (nTexto <= 0) return 0;
+  size_t tam = strlen(texto);
+  if (nivel < QR_L || nivel > QR_H || !tam || tam > QR_MAX_BYTES) return 0;
+  nTexto = (int)tam;
 
   // Menor versao que cabe. O cabecalho do modo byte custa 12 bits (4 de modo +
   // 8 de contagem), o que da 1,5 byte — por isso a conta usa bits e nao bytes.
   for (versao = 1; versao <= 6; versao++) {
-    nDados = VER[versao].total - VER[versao].ecPorBloco * VER[versao].blocos;
+    nDados = TOTAL[versao] - DADOS[nivel][versao].ec * DADOS[nivel][versao].blocos;
     if (4 + 8 + nTexto * 8 <= nDados * 8) break;
   }
   if (versao > 6) return 0;
-  nDados = VER[versao].total - VER[versao].ecPorBloco * VER[versao].blocos;
+  nDados = TOTAL[versao] - DADOS[nivel][versao].ec * DADOS[nivel][versao].blocos;
 
   // --- fluxo de bits
   memset(bits, 0, sizeof bits);
@@ -281,7 +278,7 @@ int qr_gerar(Qr *q, const char *texto) {
     while (nBytes < nDados) bits[nBytes++] = (alterna++ & 1) ? 0x11 : 0xEC; }
 
   // --- blocos e entrelacamento
-  { int nBlocos = VER[versao].blocos, nEc = VER[versao].ecPorBloco;
+  { int nBlocos = DADOS[nivel][versao].blocos, nEc = DADOS[nivel][versao].ec;
     int curto = nDados / nBlocos, resto = nDados % nBlocos;
     int off = 0, maxLen = 0;
     unsigned char ec[8][32];
@@ -309,7 +306,7 @@ int qr_gerar(Qr *q, const char *texto) {
 
   // Zigue-zague de baixo para cima, em pares de colunas, pulando a coluna 6
   // (padrao de tempo vertical).
-  { int bit = 0, total = VER[versao].total * 8;
+  { int bit = 0, total = TOTAL[versao] * 8;
     int col, linha, cima = 1;
     for (col = q->lado - 1; col > 0; col -= 2) {
       if (col == 6) col--;
@@ -339,7 +336,7 @@ int qr_gerar(Qr *q, const char *texto) {
         for (x = 0; x < q->lado; x++)
           if (!ehFuncao(q, x, y) && mascara(i, x, y))
             q->m[y * q->lado + x] ^= 1;
-      escreverFormato(q, i);
+      escreverFormato(q, i, nivel);
       p = penalidade(q);
       if (melhor < 0 || p < melhorP) { melhor = i; melhorP = p; }
     }
@@ -349,7 +346,9 @@ int qr_gerar(Qr *q, const char *texto) {
         for (x = 0; x < q->lado; x++)
           if (!ehFuncao(q, x, y) && mascara(melhor, x, y))
             q->m[y * q->lado + x] ^= 1; }
-    escreverFormato(q, melhor);
+    escreverFormato(q, melhor, nivel);
   }
   return 1;
 }
+
+int qr_gerar(Qr *q, const char *texto) { return qr_gerar_nivel(q, texto, QR_L); }

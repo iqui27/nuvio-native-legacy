@@ -1,7 +1,11 @@
+#include "fluxo00_shot_common.h"
 #include "ajustes.h"
 #include "dados.h"
 #include "entrada_texto.h"
 #include "login.h"
+#include "perfis.h"
+#include "perfisedit.h"
+#include "perfilsel.h"
 #include "sistexto.h"
 #include "teclado.h"
 #include <assert.h>
@@ -10,6 +14,7 @@
 #include <string.h>
 
 void teclado_teste_foco(int fileira, int coluna);
+extern void perfis_teste_definir(const char *const *nomes, const int *pin, int quantos, int ativo_);
 
 static void tecla(SDL_Keycode codigo, int repeat) {
   SDL_Event evento = { .type = SDL_KEYDOWN };
@@ -17,6 +22,10 @@ static void tecla(SDL_Keycode codigo, int repeat) {
   evento.key.repeat = repeat;
   login_evento(&evento);
   login_atualizar(0.016f, SDL_GetTicks());
+}
+
+static void esperarFadeOsk(void) {
+  for (int i = 0; i < 15; i++) login_atualizar(0.016f, SDL_GetTicks());
 }
 
 static void formulario(void) {
@@ -53,13 +62,14 @@ static void grade(void) {
   for (int atalho = 0; atalho < 3; atalho++) tecla(SDLK_RIGHT, 0);
   tecla(SDLK_DOWN, 0);
   tecla(SDLK_RETURN, 0);
-  assert(teclado_aberto() && teclado_mascarado());
+  assert(teclado_aberto() && teclado_fluxo00_ativo() && teclado_mascarado());
   assert(teclado_teste_colunas() == 10 && teclado_teste_glifo() == '0');
   tecla(SDLK_RETURN, 1);
   assert(!teclado_texto()[0]);
   tecla(SDLK_RETURN, 0);
   assert(!strcmp(teclado_texto(), "0"));
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   assert(login_teste_modo_email() && !teclado_aberto());
   tecla(SDLK_ESCAPE, 1);
   assert(login_teste_modo_email());
@@ -83,6 +93,7 @@ static void grade(void) {
   for (int coluna = 0; coluna < 4; coluna++) tecla(SDLK_RIGHT, 0);
   int envios = login_teste_contador("email");
   tecla(SDLK_RETURN, 0);
+  esperarFadeOsk();
   assert(!teclado_aberto() && !strcmp(login_teste_foco(), "Sign in"));
   tecla(SDLK_RETURN, 1);
   assert(login_teste_contador("email") == envios);
@@ -113,6 +124,7 @@ static void alfabetos(void) {
   tecla(SDLK_RETURN, 0);
   assert(!teclado_texto()[0]);
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
 
   teclado_abrir_fluxo00(TECLADO_TIPO_EMAIL, "Email", "", 80, "a", "");
   assert(teclado_teste_colunas() == 9 && teclado_teste_glifo() == 'a');
@@ -164,10 +176,12 @@ static void alfabetos(void) {
   tecla(SDLK_RETURN, 0);
   assert(!teclado_mascarado());
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   assert(!strcmp(login_teste_foco(), "Password") && !teclado_texto()[0]);
   tecla(SDLK_RETURN, 0);
   assert(teclado_mascarado() && !teclado_texto()[0]);
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
 }
 
 static void eventoSistema(const char *mensagem) {
@@ -225,7 +239,11 @@ static void sistema(void) {
   assert(teclado_foco_tipo() == TECLADO_FOCO_ACOES && !login_teste_foco()[0]);
   tecla(SDLK_ESCAPE, 0);
   tecla(SDLK_ESCAPE, 1);
-  assert(login_teste_modo_email() && !strcmp(login_teste_foco(), "Password") && st_dono() != ST_TECLADO);
+  assert(login_teste_modo_email());
+  esperarFadeOsk();
+  assert(!teclado_aberto() && login_teste_modo_email() && !strcmp(login_teste_foco(), "Password") && st_dono() != ST_TECLADO);
+  tecla(SDLK_ESCAPE, 1);
+  assert(login_teste_modo_email() && !strcmp(login_teste_foco(), "Password") && !teclado_aberto());
 
   tecla(SDLK_RETURN, 0);
   eventoSistema("Ekeyboard startup failed");
@@ -234,6 +252,7 @@ static void sistema(void) {
   tecla(SDLK_LEFT, 0);
   assert(!teclado_foco_campo());
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
 
   st_teste_ime_senha(0);
   formulario();
@@ -242,6 +261,7 @@ static void sistema(void) {
   tecla(SDLK_LEFT, 0);
   assert(teclado_foco_campo() == 0);
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
 
   st_teste_ime_senha(-1);
   modoSistema(1);
@@ -250,11 +270,13 @@ static void sistema(void) {
   tecla(SDLK_LEFT, 0);
   assert(teclado_teste_glifo() == 'a' && !teclado_foco_campo());
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   modoSistema(0);
   formulario();
   tecla(SDLK_RETURN, 0);
   assert(!teclado_credencial_ime() && teclado_teste_glifo() == 'a');
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   st_teste_ligar(0);
   teclado_teste_modos(1, 1, 1);
   formulario();
@@ -280,8 +302,9 @@ static void sistema(void) {
   assert(st_dono() == ST_DONO_NENHUM && teclado_foco_tipo() == TECLADO_FOCO_ACOES);
   assert(!strcmp(teclado_texto(), "draft@example.test"));
   tecla(SDLK_RETURN, 0);
-  assert(teclado_aberto() && teclado_mascarado());
+  assert(teclado_aberto() && teclado_fluxo00_ativo() && teclado_mascarado());
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   assert(!teclado_aberto() && !strcmp(login_teste_foco(), "Password"));
   tecla(SDLK_UP, 0);
   tecla(SDLK_RETURN, 0);
@@ -304,10 +327,12 @@ static void sistema(void) {
   assert(teclado_aberto() && !teclado_credencial_ime() && teclado_foco_tipo() == TECLADO_FOCO_ACOES);
   assert(!strcmp(teclado_texto(), "back@example.test"));
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   assert(!teclado_aberto() && !strcmp(login_teste_foco(), "Email"));
   tecla(SDLK_RETURN, 0);
   assert(!strcmp(teclado_texto(), "draft@example.test"));
   tecla(SDLK_ESCAPE, 0);
+  esperarFadeOsk();
   st_teste_ligar(0);
   teclado_teste_modos(-1, -1, -1);
 }
@@ -330,23 +355,177 @@ static void nome(void) {
   assert(!strcmp(teclado_texto(), "A- "));
   ok.key.keysym.sym = SDLK_ESCAPE;
   teclado_evento(&ok);
+  for (int i = 0; i < 15 && teclado_aberto(); i++) teclado_atualizar(0.016f, SDL_GetTicks());
   assert(teclado_resultado() == TECLADO_CANCELOU);
   teclado_teste_modos(-1, -1, -1);
 }
 
+static void avancarPerfisedit(int quadros, Uint32 *agora) {
+  for (int i = 0; i < quadros; i++) {
+    *agora += 16;
+    perfisedit_atualizar(0.016f, *agora);
+  }
+}
+
+static void teclaEdit(SDL_Keycode k) {
+  SDL_Event e = { .type = SDL_KEYDOWN };
+  e.key.keysym.sym = k;
+  e.key.keysym.scancode = SDL_GetScancodeFromKey(k);
+  perfisedit_evento(&e);
+}
+
+static void capturarFbo(Fluxo00Shot shot, Uint32 agora, int apenasTeclado, unsigned char *dst) {
+  fluxo00_shot_quadro(shot, agora);
+  if (apenasTeclado) teclado_desenhar(agora);
+  else perfisedit_desenhar(agora);
+  for (int k = 0, pendente = 1; pendente && k < 120; k++) {
+    SDL_Delay(2);
+    tex_bombear(16);
+    tex_estatisticas(NULL, &pendente, NULL, NULL, NULL);
+  }
+  fluxo00_shot_quadro(shot, agora);
+  if (apenasTeclado) teclado_desenhar(agora);
+  else perfisedit_desenhar(agora);
+  glBindFramebuffer(GL_FRAMEBUFFER, shot.fbo);
+  glReadPixels(0, 0, SHOT_W, SHOT_H, GL_RGBA, GL_UNSIGNED_BYTE, dst);
+  assert(glGetError() == GL_NO_ERROR);
+}
+
+static void perfiseditFecharRegressao(Fluxo00Shot shot) {
+  static const char *const nomes[] = { "Henrique", "Jose", "Ana" };
+  static const int pins[] = { 0, 1, 0 };
+  const size_t frameBytes = (size_t)SHOT_W * (size_t)SHOT_H * 4u;
+  unsigned char *refPixels = malloc(frameBytes);
+  unsigned char *pixels = malloc(frameBytes);
+  unsigned char *oskPixels = malloc(frameBytes);
+  Uint32 agora = 10000;
+  int naoUniforme = 0;
+
+  assert(refPixels && pixels && oskPixels);
+  assert(dados_gravar("ajustes.txt", "idioma 1\n"));
+  ajustes_dir(getenv("NUVIO_DADOS"));
+  assert(!ajustes_animacoes_reduzidas());
+
+  perfis_esquecer();
+  assert(dados_gravar("perfis.txt",
+    "1\t0\t1\t0\t#1E88E5\tHenrique\t\t\t0\n"
+    "2\t1\t0\t0\t#1E88E5\tJose\t\t\t0\n"
+    "3\t0\t0\t0\t#43A047\tAna\t\t\t0\n"));
+  assert(dados_gravar("perfil.txt", "1\n"));
+  perfis_teste_definir(nomes, pins, 3, 1);
+  perfilsel_iniciar();
+
+  for (int i = 0; i < 3; i++) fluxo00_shot_quadro(shot, agora);
+
+  /* Baseline de render da lista de perfis */
+  perfisedit_abrir(0);
+  avancarPerfisedit(60, &agora);
+  assert(perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo());
+  capturarFbo(shot, agora, 0, refPixels);
+  for (size_t i = 4; i < frameBytes; i += 4) {
+    if (memcmp(refPixels + i, refPixels, 3) != 0) { naoUniforme = 1; break; }
+  }
+  assert(naoUniforme);
+  perfisedit_fechar();
+  assert(!perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo());
+
+  /* Cenario 1: Adicionar perfil -> perfisedit_fechar() -> reabrir Gerenciar perfis */
+  perfisedit_abrir(1);
+  avancarPerfisedit(20, &agora);
+  assert(perfisedit_aberto() && teclado_aberto() && teclado_fluxo00_ativo());
+  perfisedit_fechar();
+  assert(!perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo() && teclado_resultado() == TECLADO_NADA);
+  perfisedit_abrir(0);
+  avancarPerfisedit(60, &agora);
+  assert(perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo());
+  capturarFbo(shot, agora, 0, pixels);
+  assert(memcmp(pixels, refPixels, frameBytes) == 0);
+  assert(perfisedit_foco() == 0);
+  teclaEdit(SDLK_DOWN);
+  assert(perfisedit_foco() == 1);
+  teclaEdit(SDLK_UP);
+  assert(perfisedit_foco() == 0);
+  perfisedit_fechar();
+
+  /* Cenario 2: Gerenciar perfis -> Renomear -> login_iniciar() e perfilsel_iniciar() -> reabrir */
+  perfisedit_abrir(0);
+  avancarPerfisedit(20, &agora);
+  teclaEdit(SDLK_RETURN);
+  teclaEdit(SDLK_RETURN);
+  avancarPerfisedit(20, &agora);
+  assert(perfisedit_aberto() && teclado_aberto() && teclado_fluxo00_ativo());
+  login_teste_estado(&(LoginTeste){ .nuvem = 1, .estado = SES_AGUARDANDO });
+  login_iniciar();
+  assert(!teclado_aberto() && !teclado_fluxo00_ativo() && teclado_resultado() == TECLADO_NADA);
+  perfisedit_fechar();
+
+  perfisedit_abrir(0);
+  avancarPerfisedit(20, &agora);
+  teclaEdit(SDLK_RETURN);
+  teclaEdit(SDLK_RETURN);
+  avancarPerfisedit(20, &agora);
+  assert(perfisedit_aberto() && teclado_aberto() && teclado_fluxo00_ativo());
+  perfilsel_iniciar();
+  assert(!perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo() && teclado_resultado() == TECLADO_NADA);
+  perfisedit_abrir(0);
+  avancarPerfisedit(60, &agora);
+  assert(perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo());
+  capturarFbo(shot, agora, 0, pixels);
+  assert(memcmp(pixels, refPixels, frameBytes) == 0);
+  assert(perfisedit_foco() == 0);
+  teclaEdit(SDLK_DOWN);
+  assert(perfisedit_foco() == 1);
+  teclaEdit(SDLK_UP);
+  assert(perfisedit_foco() == 0);
+  perfisedit_fechar();
+
+  /* Cenario 3 (P2-4 + P1-1 no fade): Renomear em fade desenha perfisedit por baixo e perfisedit_fechar() zera o fade */
+  perfisedit_abrir(0);
+  avancarPerfisedit(60, &agora);
+  teclaEdit(SDLK_RETURN);
+  teclaEdit(SDLK_RETURN);
+  avancarPerfisedit(20, &agora);
+  assert(perfisedit_aberto() && teclado_aberto() && teclado_fluxo00_ativo());
+  teclaEdit(SDLK_ESCAPE);
+  avancarPerfisedit(5, &agora);
+  assert(perfisedit_aberto() && teclado_aberto() && !teclado_fluxo00_ativo());
+  capturarFbo(shot, agora, 0, pixels);
+  capturarFbo(shot, agora, 1, oskPixels);
+  assert(memcmp(pixels, oskPixels, frameBytes) != 0);
+  perfisedit_fechar();
+  assert(!perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo() && teclado_resultado() == TECLADO_NADA);
+
+  free(refPixels);
+  free(pixels);
+  free(oskPixels);
+}
+
 int main(void) {
   const char *dir = getenv("NUVIO_DADOS");
+  char pastaArte[4096];
+  Fluxo00Shot shot;
+  (void)fluxo00_shot_png;
   assert(dir && *dir);
-  assert(SDL_Init(SDL_INIT_EVENTS | SDL_INIT_TIMER) == 0);
   dados_iniciar(dir);
   assert(dados_gravar("ajustes.txt", "idioma 1\n"));
   ajustes_dir(dir);
+  shot = fluxo00_shot_iniciar("teclado-fluxo00");
+  assert(realpath("deploy/app/art", pastaArte));
+  gfx_icones_dir(pastaArte);
   grade();
   alfabetos();
   sistema();
   nome();
   teclado_abrir("Nome do perfil", "", 24);
   assert(teclado_teste_colunas() == 6 && teclado_teste_glifo() == 'a');
+  teclado_fechar_imediato();
+  perfiseditFecharRegressao(shot);
+  tex_encerrar();
+  txt_encerrar();
+  gfx_encerrar();
+  fluxo00_shot_fechar(shot);
+  IMG_Quit();
+  SDL_Quit();
   puts("teclado_fluxo00: ok");
   return 0;
 }
