@@ -5653,9 +5653,7 @@ void gfx_snap_desenhar(void) {
 }
 
 void gfx_snap_encerrar(void) {
-#ifdef NV_TOUCH_UI
   snapGeracao++;
-#endif
   if (snapFbo) glDeleteFramebuffers(1, &snapFbo);
   if (snapTex) glDeleteTextures(1, &snapTex);
   snapFbo = snapTex = 0;
