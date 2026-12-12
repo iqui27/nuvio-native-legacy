@@ -7,6 +7,7 @@ replaced ("DTS convertido em" = dtsSaidaLocal, and the delivery test =
 dtsTpkModoLocal), plus the table entries that make the row on the .tpk.
 """
 from pathlib import Path
+import os
 import re
 import subprocess
 import tempfile
@@ -63,7 +64,8 @@ int main(void) {
 '''
 with tempfile.TemporaryDirectory() as d:
     (Path(d) / 't.c').write_text(c)
-    subprocess.run(['cc', '-Wall', '-Werror', '-o', f'{d}/t', f'{d}/t.c'], check=True)
+    flags = ['-fsanitize=address,undefined', '-fno-omit-frame-pointer'] if os.getenv('SANITIZE') == '1' else []
+    subprocess.run(['cc', *flags, '-Wall', '-Werror', '-o', f'{d}/t', f'{d}/t.c'], check=True)
     r = subprocess.run([f'{d}/t'], capture_output=True, text=True)
     print(r.stdout, end='')
     falhas += r.returncode

@@ -320,6 +320,55 @@ ctr_run --rm --platform "$TPK_PLATFORM" --env-file "$ENVF" $P2P_VOL $DTS_VOL \
   echo "  sem PT_TLS, sem R_ARM_TLS_*, sem __tls_get_addr, com DT_HASH: ok"
   sh /work/tools/tpk/check-glibc.sh "$L40"
   "$READELF" -rW "$L40" | grep -oE "R_ARM_[A-Z0-9_]+" | sort | uniq -c | sed "s/^/  reloc /"
+  # O carregador ELF (Program40.cs, ContaRelocs) aplica SO estes tipos e recusa a lib inteira
+  # por qualquer outro: numa TV em que o memfd falha, o app nem abriria.
+  RUIM=$("$READELF" -rW "$L40" | grep -oE "R_ARM_[A-Z0-9_]+" | sort -u | grep -vxE "R_ARM_(NONE|ABS32|GLOB_DAT|JUMP_SLOT|RELATIVE)" || true)
+  if [ -n "$RUIM" ]; then
+    echo "libnuvio-tpk40.so tem relocacao que o carregador ELF do 4/5 nao aplica: $(echo $RUIM)" >&2
+    echo "(se veio do FFmpeg: NV_TPK40_DTS_EXPERIMENTAL=0 gera o 4/5 sem ele)" >&2; exit 1; fi
+  echo "  relocacoes: so os tipos que o carregador ELF aplica: ok"
+  if "$READELF" -dW "$L40" | grep -qE "\(TEXTREL\)"; then echo "  aviso: libnuvio-tpk40.so tem DT_TEXTREL"; else echo "  sem DT_TEXTREL"; fi
+  # O QUE O FFMPEG PEDE A MAIS DA LIBC DA TV. A libc do Tizen 4/5 e anterior a 2.27 (nao tem
+  # memfd_create: Program40.cs chama a syscall), a daqui e a 2.28, e o carregador ELF resolve
+  # simbolo por NOME: funcao que so existe em libc nova nao se resolve la e o app nao abre.
+  # Para comparar, a mesma lib e ligada SEM o FFmpeg (como foi para as TVs ate 11/2026), so
+  # para ler o que ela importa. O que o FFmpeg soma e listado, e a build FALHA se algo for de
+  # GLIBC_2.25 em diante. Excecao: as cinco de matematica que a 2.27 so reversionou (o nome
+  # existe desde sempre, e o carregador ELF nao olha versao).
+  if [ -n "$DTS40_LIBS" ]; then
+    O40S=/tmp/o40s
+    SEMFF=$(grep -lE "NV_DTS_FFMPEG" src/*.c src/dts/*.c | sort -u)
+    make -s -f tools/native-objects.mk -j "$NUVIO_BUILD_JOBS" CC="${CC:-gcc}" OBJDIR="$O40S" SOURCES="$SEMFF" \
+      NATIVE_FLAGS="$FLAGS -DNV_TPK40 @/tmp/flags -I/deps/include -I/deps/include/SDL2"
+    OBJS=""
+    for f in $ORDER; do
+      if printf "%s\n" "$SEMFF" | grep -qxF "$f"; then OBJS="$OBJS $O40S/${f%.c}.o"
+      elif printf "%s\n" "$SOURCES40" | grep -qxF "$f"; then OBJS="$OBJS $O40/${f%.c}.o"
+      else OBJS="$OBJS $O/${f%.c}.o"; fi
+    done
+    "${CC:-gcc}" -shared -o /tmp/libnuvio-tpk40-semff.so $OBJS -Wl,--no-undefined \
+      -Wl,-soname,libnuvio.so -Wl,--exclude-libs,ALL -Wl,--hash-style=both \
+      -L/deps/lib -lSDL2_ttf -lSDL2_image -lwebpdemux -lwebp -lsharpyuv -lSDL2 $ASS_LIBS "$NUVIO_TPK_ZLIB" \
+      -lGLESv2 -ldl -lpthread -lm -lrt
+    "$READELF" --dyn-syms -W /tmp/libnuvio-tpk40-semff.so | awk "\$7 == \"UND\" && \$8 != \"\" {print \$8}" | sort -u > /tmp/imp-sem
+    "$READELF" --dyn-syms -W "$L40" | awk "\$7 == \"UND\" && \$8 != \"\" {print \$8}" | sort -u > /tmp/imp-com
+    NOVOS=$(comm -13 /tmp/imp-sem /tmp/imp-com)
+    echo "  sem FFmpeg a lib do 4/5 teria $(ls -la /tmp/libnuvio-tpk40-semff.so | awk "{print \$5}") bytes e $(grep -c . /tmp/imp-sem) importacoes; libc mais nova pedida: $(grep -oE "GLIBC_[0-9.]+" /tmp/imp-sem | sort -uV | tail -1)"
+    echo "  com FFmpeg: $(grep -c . /tmp/imp-com) importacoes; libc mais nova pedida: $(grep -oE "GLIBC_[0-9.]+" /tmp/imp-com | sort -uV | tail -1)"
+    echo "  o FFmpeg soma $(printf "%s\n" "$NOVOS" | grep -c . || true) importacao(oes):"
+    printf "%s\n" "$NOVOS" | grep . | sed "s/^/    + /" || true
+    RUINS=""
+    for s in $NOVOS; do
+      case "$s" in *@GLIBC_*) ;; *) continue ;; esac
+      n=${s%%@*}; v=${s##*@GLIBC_}
+      case "$n" in powf|expf|logf|exp2f|log2f) echo "    aviso: $s (so reversionada; o nome existe na libc antiga)"; continue ;; esac
+      if [ "$(printf "%s\n%s\n" "$v" 2.24 | sort -V | tail -1)" != 2.24 ]; then RUINS="$RUINS $s"; fi
+    done
+    if [ -n "$RUINS" ]; then
+      echo "o FFmpeg faz a libnuvio-tpk40.so pedir funcao de libc mais nova que a das TVs Tizen 4/5:$RUINS" >&2
+      echo "(NV_TPK40_DTS_EXPERIMENTAL=0 gera o 4/5 sem ele)" >&2; exit 1; fi
+    echo "  o FFmpeg nao pede funcao de libc mais nova que a das TVs 4/5: ok"
+  fi
   "$OBJDUMP" -T "$L40" | grep -E " nv_tpk" | awk "{print \"  exporta \" \$NF}"
   # Todo [DllImport("libnuvio.so")] do host tem de estar EXPORTADO (-fvisibility=hidden
   # esconde o que nao leva visibility("default"): EntryPointNotFoundException em

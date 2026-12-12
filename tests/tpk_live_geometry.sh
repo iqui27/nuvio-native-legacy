@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+san=()
+if [[ ${SANITIZE:-0} == 1 ]]; then san=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-live-geometry.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 python3 - "$work/check.c" <<'PY'
@@ -47,6 +49,11 @@ static void video_janela(int x,int y,int w,int h) {
 static void video_janela_fonte(int x,int y,int w,int h,int dx,int dy,int dw,int dh) {
     cropCalls++; assert(x==0 && y==0 && w==qw && h==qh);
 }
+static void janelaMandar(PlrRect rect) { video_janela(rect.x, rect.y, rect.w, rect.h); }
+static int decoderDimensoesVideo(int *width, int *height) { *width=qw; *height=qh; return qw>0 && qh>0; }
+static float aspectoQuadroDim(int width, int height) { return height ? (float)width/height : 16.f/9; }
+static PlrRect aspectoRectQ(int mode, float ratio) { return aspectoRect(mode); }
+static PlrRect aspectoVisivelQ(int mode, float ratio) { return aspectoVisivel(mode); }
 '''+function('aplicarAspecto')+'\n'+function('janelaAnimar')+r'''
 int main(void) {
     /* Previous channel still has 720p metadata while source lookup runs. */
@@ -75,8 +82,8 @@ int debrid_tb_link(int usenet,int id,int file,char *url,unsigned n) {
 }
 C
 for flag in '' '-DNV_TPK40'; do
-  cc -O1 -g -Wall -DNV_TPK $flag -Isrc -I/opt/homebrew/include $(sdl2-config --cflags) \
-    "$work/stubs.c" tests/tpk-aspecto-roi.c src/video_tpk.c src/mkvfix.c -DNV_MKVFIX_SEM_REDE \
+  cc "${san[@]}" -O1 -g -Wall -DNV_TPK $flag -Isrc -I/opt/homebrew/include $(sdl2-config --cflags) \
+    "$work/stubs.c" tests/tpk-aspecto-roi.c src/video_tpk.c src/tpk45.c -DNV_DOADOR_TEST src/dts/doador_tpk.c src/farolerro.c src/farolanel.c src/fontesonda.c tests/doador_tpk_stub.c src/audioext.c src/mkvfix.c -DNV_MKVFIX_SEM_REDE \
     src/vazao.c src/velocidade.c src/faixasmkv.c src/audioinfo.c src/audioescolha.c \
     src/capmkv.c src/mkv.c tests/capmkv_stub.c tests/dts_tpk_stub.c \
     -lpthread $(sdl2-config --libs) -o "$work/bridge"

@@ -185,7 +185,7 @@ int main(void) {
   }
 
   // --- 1c. a seek that never confirms must not withhold the subtitle ----------
-  // The host sends no EV_BUSCOU when the seek fails, so the hold needs a ceiling.
+  // The host sends neither EV_BUSCOU nor EV_BUSCA_FALHOU, so the hold needs a ceiling.
   {
     int escritas;
     video_tocar("http://x/seek-preso.mkv"); nv_tpk_video_evento(1,100000,0);
@@ -193,8 +193,6 @@ int main(void) {
     video_escolher_legenda(1);
     nv_tpk_video_evento(2,0,0); fakePosMs = 300; video_bombear();
     video_buscar(49.0); escritas = nLegs;
-    // The host answers the failure and never confirms the seek.
-    nv_tpk_video_evento(12, 49000, 0);
     SDL_Delay(2600); video_bombear();
     ok("an unconfirmed seek still holds at first", nLegs == escritas);
     // Our own ceiling is 10 s, so the choice must go out after it.

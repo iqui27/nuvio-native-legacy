@@ -19,7 +19,7 @@ for mode in '' '-DNV_TPK40'; do
     -c tests/tpk_60_65_gate.c -o "$DIR/gate-$tag.o"
   ${CC:-cc} -O1 -g -Wall -DNV_TPK $mode -DNV_MKVFIX_SEM_REDE -Isrc $SDL_CFLAGS \
     ${flags[@]+"${flags[@]}"} \
-    "$DIR/gate-$tag.o" src/video_tpk.c src/mkvfix.c src/vazao.c src/velocidade.c \
+    "$DIR/gate-$tag.o" src/video_tpk.c src/tpk45.c -DNV_DOADOR_TEST src/dts/doador_tpk.c tests/doador_tpk_stub.c src/audioext.c src/mkvfix.c src/vazao.c src/velocidade.c \
     src/faixasmkv.c src/audioinfo.c src/audioescolha.c src/mkv.c src/capmkv.c \
     tests/capmkv_stub.c tests/dts_tpk_stub.c src/farolerro.c src/farolanel.c \
     src/fontesonda.c -lpthread $SDL_LIBS -o "$DIR/test-$tag"

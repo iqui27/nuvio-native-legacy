@@ -11,6 +11,7 @@
 //    (fresh link), at the position.
 #include <stdlib.h>
 #include <stdio.h>
+#include <signal.h>
 #include <string.h>
 #include <SDL2/SDL.h>
 #include "video.h"
@@ -190,6 +191,16 @@ static void playerPronto(void) {
   nv_tpk_video_faixa(0, 0, tvLang);
   nv_tpk_video_faixas_fim(0, -1);
   nv_tpk_video_evento(2, 0, 0);
+#ifdef NV_TPK40
+  if (posMs >= 150) {
+    posMs -= 150;
+    video_bombear();
+    posMs += 150;
+  } else {
+    video_bombear();
+    posMs = 150;
+  }
+#endif
 }
 static int perto(double a, double b) { return a > b - 0.01 && a < b + 0.01; }
 
@@ -224,6 +235,7 @@ void video_tpk_cdn_arquivo(const char *url, int usenet, int item, int file);
 static void esperarAbrir(int n) { Uint32 t0 = SDL_GetTicks(); while (nAbriu < n && SDL_GetTicks() - t0 < 3000) bombear(1); }
 
 int main(void) {
+  signal(SIGPIPE, SIG_IGN);
   static const CdnlinkGanchos g = { fOrigem, fRecente, fResolver, fValidade };
   SDL_Init(0);
   nv_tpk_video_registrar(hAbrir, hSem, hPausar, hBuscar, hInt, hJanela, hPos);
