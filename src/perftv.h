@@ -9,6 +9,7 @@ typedef struct {
   double elapsed;
   long text, blur, glass;
   int over33;
+  unsigned int win;
 } PerfTv;
 
 extern int perftv_enabled;
@@ -17,4 +18,8 @@ extern int perftv_uploads, perftv_blur, perftv_glass;
 int perftv_frame(PerfTv *p, const char *screen, double ms, int uploads,
                  int text, int blur, int glass, char *out, size_t cap);
 int perftv_flush(PerfTv *p, char *out, size_t cap);
+typedef void (*PerfTvEmitFn)(const char *line, void *ctx);
+int perftv_frame_emit(PerfTv *p, const char *screen, double ms, int uploads,
+                      int text, int blur, int glass, PerfTvEmitFn emit, void *ctx);
+int perftv_flush_emit(PerfTv *p, PerfTvEmitFn emit, void *ctx);
 #endif
