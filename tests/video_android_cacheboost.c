@@ -26,7 +26,11 @@ void capmkv_iniciar(const char *u) { (void)u; }
 void capmkv_zerar(void) {}
 double capmkv_creditos(double d) { (void)d; return 0.0; }
 #include "../src/cacheboost.c"
+#ifdef LEGSYNC_AUDIO_TRECHOS
+#include "video_android_reserva_stub.h"
+#else
 #include "../src/audsync.c"   // F06 nativeAudioEstado feeds the boost state too
+#endif
 #include "../src/velocidade.c" // #202 speed
 #include <assert.h>
 #include <stdarg.h>
@@ -107,6 +111,17 @@ int main(void) {
   jni.ExceptionCheck = temExcecao; jni.ExceptionClear = limparExcecao;
   jni.CallStaticVoidMethod = chamar;
   Java_space_nuvio_nativelegacy_NvPlayer_nativeIniciar(&env, (jclass)(uintptr_t)3);
+#ifdef LEGSYNC_AUDIO_TRECHOS
+  assert(Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSyncDisponivel(&env, NULL));
+  assert(backendTeste == &reservaAudio);
+  mAudioSyncAssumir = NULL;
+  ligarReservaAudio();
+  assert(!backendTeste);
+  assert(!Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSyncDisponivel(&env, NULL));
+  assert(resolverMetodos(&env));
+#else
+  assert(!Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSyncDisponivel(&env, NULL));
+#endif
 
   // A trailer before any player: no cache call (0 is Kotlin's default), no gain.
   registro[0] = 0;
