@@ -285,12 +285,24 @@ GfxRect m6_caixa_brilho(GfxRect c) {
 }
 
 void m6_brilho_estavel(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa) {
+  m6_brilho_sob(capa, capaFoco, tex, texAsp, alfa, 0);
+}
+
+void m6_brilho_sob(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa, int opaco) {
   if (!tex || alfa <= 0.003f) return;
   GfxRect b = m6_caixa_brilho(capa);
   GfxRect bf = m6_caixa_brilho(capaFoco.w > 1.0f && capaFoco.h > 1.0f ? capaFoco : capa);
   float gw = floorf(bf.w + 0.5f), gh = floorf(bf.h + 0.5f);
   int vaga = gfx_brilho_gerar(tex, texAsp, gw, gh, M6_BRILHO_BLUR);
-  if (vaga) gfx_brilho_desenhar(vaga, b, M6_BRILHO_BLUR, M6_BRILHO_ALFA * alfa);
+  if (!vaga) return;
+  const int recortar = opaco && !gfx_transformado() && !gfx_modos_desligados;
+  if (recortar) {
+    const float margem = NV_R_CONTAINER + 2.0f;
+    GfxRect interior = {capa.x + margem, capa.y + margem, capa.w - 2 * margem, capa.h - 2 * margem};
+    gfx_furo_definir(&interior);
+  }
+  gfx_brilho_desenhar(vaga, b, M6_BRILHO_BLUR, M6_BRILHO_ALFA * alfa);
+  if (recortar) gfx_furo_limpar();
 }
 
 void m6_brilho(GfxRect capa, GLuint tex, float texAsp, float alfa) {
@@ -457,7 +469,7 @@ static void rico(const M6Cartao *k) {
   float artH = lerp(256.0f, 276.0f, f) * s;
   const float logoY = lerp(110.0f, 117.0f, f) * s, logoH = lerp(146.0f, 155.0f, f) * s;
   const float y0 = lerp(224.0f, 212.0f, f) * s, h = lerp(148.0f, 182.0f, f) * s;
-  const int integrado = m6_dinamica() && gfx_cartao_m6(r, (GfxArteM6){k->arte, k->arteAsp, a},
+  const int integrado = m6_dinamica() && (f == 0 || f == 1) && gfx_cartao_m6(r, (GfxArteM6){k->arte, k->arteAsp, a},
       raio, y0, artH, h, k->logo ? logoY : r.h * 2, logoH);
   // Color Scrim: 0 vignette-open, 0,30 title-scrim, 0,42 glass-tinta, 1 glass-tinta.
   if (!integrado) {
@@ -530,8 +542,9 @@ static void paisagem(const M6Cartao *k) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CARD;
   float x = r.x + 18.0f, tw = r.w - 36.0f;
+  const int integrado = m6_dinamica() && gfx_cartao_m6(r, (GfxArteM6){k->arte, k->arteAsp, a}, raio, .34f, 0, 0, 0, 1);
   if (k->arte) {
-    gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
+    if (!integrado) gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
   } else {
     corTok(r, raio, NV_C_GLASS_SOLID, a);
     if (k->estilo != M6_PROXIMOS) {
@@ -542,7 +555,7 @@ static void paisagem(const M6Cartao *k) {
       txtEm(pu, r.x + (r.w - (float)pu.w) * 0.5f, iy + 32.0f + (float)NV_SP_IN_BADGE, a);
     }
   }
-  veu2(r, raio, 0.34f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  if (!integrado) veu2(r, raio, 0.34f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
   const CatItem *ci = k->item;
   if (ci) {
     if (k->estilo == M6_PROXIMOS) {

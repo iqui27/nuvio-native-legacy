@@ -3090,6 +3090,7 @@ static int a5_opt_ativo(void) {
 static float vetoCf;
 static int furoAtivo;
 int gfx_recorte_login;
+int gfx_recorte_home;
 static GfxRect furoTela;
 static int misturaEspecial;
 
@@ -3650,7 +3651,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
       telaW == telaRealW && telaH == telaRealH && r.w > 0 && r.h > 0 &&
       (modo == GFX_LUZ_M6 || (modo == GFX_SOMBRA && (!recorteAtivo || gfx_recorte_login)) || modo == GFX_ARTE_M6 ||
        modo == GFX_SOMBRA_CX || (modo == GFX_BRILHO && parx == 0.0f) ||
-       (modo == GFX_GRAD4 && recorteAtivo) ||
+       (modo == GFX_GRAD4 && recorteAtivo) || (gfx_recorte_home && modo == GFX_COR) ||
        (gfx_recorte_login && recorteAtivo && (modo == GFX_MINI || modo == GFX_VINHETA || modo == GFX_COR ||
                          modo == GFX_SNAP)));
   if (limitar) {

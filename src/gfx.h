@@ -400,6 +400,7 @@ void gfx_rect_furos(GfxRect r, GLuint tex, GfxModo modo, float foco,
 int  gfx_opt_a4_ativo(void);
 void gfx_furo_definir(const GfxRect *furo);
 extern int gfx_recorte_login;
+extern int gfx_recorte_home;
 void gfx_furo_limpar(void);
 extern float gfx_veu_card_atual[4];
 extern int gfx_veu_na_arte;

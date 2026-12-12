@@ -9946,8 +9946,10 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
         if (m6Montar(r, F->n - 1, cardY, e, &ku, &au)) { bt = ku.arte; ba = ku.arteAsp; }
       }
       GfxRect rFoco = { kb.r.x, kb.r.y, me.fw, me.fh };
-      m6_brilho_estavel(m6_capa(kb.estilo, kb.r, kb.f), m6_capa(kb.estilo, rFoco, 1.0f),
-                        bt, ba, bA * gfx_opacidade_grupo);
+      const int opaco = gfx_recorte_home && kb.estilo == M6_DESTAQUE && kb.arte && !kb.verTudo &&
+          !heroTrailerNoCartao && gfx_opacidade_grupo == 1.0f && kb.r.y >= corte;
+      m6_brilho_sob(m6_capa(kb.estilo, kb.r, kb.f), m6_capa(kb.estilo, rFoco, 1.0f),
+                    bt, ba, bA * gfx_opacidade_grupo, opaco);
     }
     if (focada && bc[0] >= 0) gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte); }
   M6Cartao kf; const char *arteF = NULL; int temF = 0;
@@ -11383,7 +11385,15 @@ void home_trailer_passo(int topo, float dt, Uint32 agora) { TXT_INI(); home_trai
 // hero) voltam para a unidade da camada em m6Camada.
 void home_desenhar(Uint32 agora) {
   TXT_INI();
-  if (m6_ativo()) { float a = gfx_escala(); gfx_escala_sair(1.0f); home_desenhar_(agora); gfx_escala_sair(a); }
+  if (m6_ativo()) {
+    const float escala = gfx_escala();
+    const int anterior = gfx_recorte_home;
+    gfx_escala_sair(1.0f);
+    gfx_recorte_home = m6_dinamica() && !ajustes_vidro();
+    home_desenhar_(agora);
+    gfx_recorte_home = anterior;
+    gfx_escala_sair(escala);
+  }
   else home_desenhar_(agora);
   TXT_FIM();
 }
