@@ -44,6 +44,7 @@ const char *legmem_preferencia(const char *aj, const LegMem *m, const char *ult,
 }
 uint64_t legsync_hash_url(const char *u) { (void)u; return 0; }
 void legsync_definir_trocador(LegSyncTrocador t) { (void)t; }
+void legsync_definir_trocador_url(LegSyncTrocadorUrl t) { (void)t; }
 void legsync_primaria_externa(const char *u, const char *i, const char *o) { (void)u; (void)i; (void)o; }
 void legsync_primaria_outra(int e) { (void)e; }
 void mkvass_iniciar_ordinal(const char *u, int o) { (void)u; (void)o; }
