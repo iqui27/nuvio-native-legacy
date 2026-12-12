@@ -399,6 +399,7 @@ void gfx_rect_furos(GfxRect r, GLuint tex, GfxModo modo, float foco,
                     float cb, float ca, const GfxRect *furos, int n);
 int  gfx_opt_a4_ativo(void);
 void gfx_furo_definir(const GfxRect *furo);
+extern int gfx_recorte_login;
 void gfx_furo_limpar(void);
 extern float gfx_veu_card_atual[4];
 extern int gfx_veu_na_arte;
@@ -994,6 +995,8 @@ typedef struct {
   GLuint tex;
   float aspecto, alfa;
 } GfxArteM6;
+int gfx_cartao_m6(GfxRect area, GfxArteM6 arte, float raio, float inicio,
+                  float alturaArte, float alturaVeu, float logoY, float logoH);
 int gfx_luz_m6(GfxRect area, GfxArteM6 atual, GfxArteM6 anterior, GfxArteM6 hero, float topo);
 
 #endif

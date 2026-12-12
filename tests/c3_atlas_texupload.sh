@@ -10,6 +10,7 @@ crus="$(find src -type f \( -name '*.c' -o -name '*.h' -o -name '*.inc' -o -name
       my ($chamada, $inicio) = ($&, $-[0]);
       next if $ARGV eq "src/login.c" && $chamada =~ /,\s*fundo(?:Legado|Veus)\.tex\s*,/;
       next if $ARGV eq "src/perfilsel.c" && $chamada =~ /,\s*k->tex\s*,\s*GFX_CARD\b/;
+      next if $ARGV eq "src/gfx.c" && $chamada =~ /,\s*veuGuia\.tex\s*,\s*GFX_COPIA\b/;
       next if $ARGV eq "src/gfx.c" && $chamada =~ /,\s*(?:b->tex\[[01]\]\s*,\s*GFX_BRILHO|m->tex\s*,\s*GFX_MINI)\b/;
       my $linha = 1 + (substr($_, 0, $inicio) =~ tr/\n//);
       print "$ARGV:$linha: $chamada\n";

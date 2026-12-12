@@ -10109,11 +10109,11 @@ static void home_desenhar_(Uint32 agora) {
     if (m6_dinamica()) {
       const float a = m6DinHeroAlfa();
       const float topo = ajustes_animacoes_reduzidas() ? 0.0f : dinHeroY();
-      if (m6VeuIntegrado) {
+      if (m6VeuIntegrado && topo > -M6_DIN_SUBIDA * .4f) {
         GfxRecorteAnt ant = gfx_recorte_dentro(0, 0, NV_TELA_W, floorf(topo + NV_TELA_H * .5f));
         m6_veu_dinamica(topo, a);
         gfx_recorte_voltar(ant);
-      } else if (a > .004f) m6_veu_dinamica(topo, a);
+      } else if (!m6VeuIntegrado && a > .004f) m6_veu_dinamica(topo, a);
     } else m6_veu_fileiras();
   }
   if (ajustes_hero_ligado() && !vazioQr && heroVisivelToque() > 0.25f) {

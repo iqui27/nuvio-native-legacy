@@ -454,11 +454,15 @@ static void rico(const M6Cartao *k) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), s = escalaDe(k);
   float raio = NV_R_CONTAINER, x = r.x + 22.0f * s, tw = r.w - 44.0f * s;
-  corTok(r, raio, NV_C_GLASS_TINTA, a);
   float artH = lerp(256.0f, 276.0f, f) * s;
-  gfx_arte_cover((GfxRect){ r.x, r.y, r.w, artH }, k->arte, k->arteAsp, raio, 1, a);
+  const float logoY = lerp(110.0f, 117.0f, f) * s, logoH = lerp(146.0f, 155.0f, f) * s;
+  const float y0 = lerp(224.0f, 212.0f, f) * s, h = lerp(148.0f, 182.0f, f) * s;
+  const int integrado = m6_dinamica() && gfx_cartao_m6(r, (GfxArteM6){k->arte, k->arteAsp, a},
+      raio, y0, artH, h, k->logo ? logoY : r.h * 2, logoH);
   // Color Scrim: 0 vignette-open, 0,30 title-scrim, 0,42 glass-tinta, 1 glass-tinta.
-  { float y0 = lerp(224.0f, 212.0f, f) * s, h = lerp(148.0f, 182.0f, f) * s;
+  if (!integrado) {
+    corTok(r, raio, NV_C_GLASS_TINTA, a);
+    gfx_arte_cover((GfxRect){ r.x, r.y, r.w, artH }, k->arte, k->arteAsp, raio, 1, a);
     const float pos[4] = { 0.0f, 0.30f, 0.42f, 1.0f };
     const unsigned cor[4] = { NV_C_FLOW00_VIGNETTE_OPEN, NV_C_FLOW00_TITLE_SCRIM,
                               NV_C_GLASS_TINTA, NV_C_GLASS_TINTA };
@@ -466,8 +470,7 @@ static void rico(const M6Cartao *k) {
   const CatItem *ci = k->item;
   if (k->logo) {
     // Apoio do logo (marca fina ou clara): 0 vignette-open -> 1 scrim-65.
-    float y0 = lerp(110.0f, 117.0f, f) * s, h = lerp(146.0f, 155.0f, f) * s;
-    veu2((GfxRect){ r.x, r.y + y0, r.w, h }, 0.0f, 0.0f, NV_C_FLOW00_VIGNETTE_OPEN,
+    if (!integrado) veu2((GfxRect){ r.x, r.y + logoY, r.w, logoH }, 0.0f, 0.0f, NV_C_FLOW00_VIGNETTE_OPEN,
          1.0f, NV_C_FLOW00_HERO_SCRIM_65);
     logoEm(k->logo, k->logoAsp, k->logoEscuro,
            (GfxRect){ x, r.y + lerp(160.0f, 168.0f, f) * s, 148.0f * s, lerp(80.0f, 87.0f, f) * s }, 1, a);
@@ -671,9 +674,11 @@ static void pasta(const M6Cartao *k, int redonda) {
 static void paisLogo(const M6Cartao *k, int medio) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CARD, s = escalaDe(k);
-  gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
-  if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
-  veu2(r, raio, 0.35f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  if (!m6_dinamica() || !gfx_cartao_m6(r, (GfxArteM6){k->arte, k->arteAsp, a}, raio, .35f, 0, 0, 0, 1)) {
+    gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
+    if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
+    veu2(r, raio, 0.35f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  }
   const CatItem *ci = k->item;
   float x = r.x + (medio ? lerp(24.0f, 25.0f, f) : lerp(18.0f, 19.0f, f)) * s;
   float tw = r.w - (x - r.x) * 2.0f;
@@ -737,9 +742,11 @@ static void q43(const M6Cartao *k) {
   GfxRect r = k->r;
   float a = k->alfa, f = clamp01(k->f), raio = NV_R_CONTAINER, s = escalaDe(k);
   float x = r.x + lerp(32.0f, 34.0f, f) * s, tw = r.w - (x - r.x) * 2.0f;
-  gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
-  if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
-  veu2(r, raio, 0.30f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  if (!m6_dinamica() || !gfx_cartao_m6(r, (GfxArteM6){k->arte, k->arteAsp, a}, raio, .30f, 0, 0, 0, 1)) {
+    gfx_arte_cover(r, k->arte, k->arteAsp, raio, 0, a);
+    if (!k->arte) corTok(r, raio, NV_C_GLASS_TINTA, a);
+    veu2(r, raio, 0.30f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+  }
   const CatItem *ci = k->item;
   if (k->estilo == M6_PAIS_L) {
     if (k->logo)

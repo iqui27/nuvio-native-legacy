@@ -1931,13 +1931,13 @@ void login_desenhar(Uint32 agora) {
     painel.y += dy;
   }
   int usouSnap = 0;
+  BootFundoInfo bi = {0};
+  if (a1) boot_fundo_info(&bi);
   if (a1 && grupo >= 0.999f && !gfx_transformado() &&
       gfx_snap_ok() && !gfx_snap_ativo() && !gfx_mini_ativo() &&
       !(gfx_modos_desligados & (1ull << GFX_SNAP)) &&
       !boot_ativo() && saida <= 0.0001f) {
     if (!fundoVeus.tentou) carregarArte(&fundoVeus);
-    BootFundoInfo bi = {0};
-    boot_fundo_info(&bi);
     int fundoEstatico = bi.ativo ? bi.estatico : (fundoVeus.tex && fundoVeus.w > 0 && fundoVeus.h > 0);
     int painelAssentado = !temPainel ||
         (p >= 0.999f && op >= 0.999f && fabsf(dy) < 0.05f &&
@@ -1946,7 +1946,8 @@ void login_desenhar(Uint32 agora) {
     if (fundoEstatico && painelAssentado)
       usouSnap = fundoSnapDesenhar(&bi, temPainel, painel, &vidroMotion);
   }
-  const int recortado = !usouSnap && temPainel && !comFuro && a1 && op >= 0.9999f &&
+  const int recortado = bi.ativo && bi.compacto && bi.opaco && !usouSnap &&
+      temPainel && !comFuro && !teclado_aberto() && a1 && op >= 0.9999f &&
       !ajustes_vidro() && !gfx_transformado() && gfx_escala() == 1.0f &&
       !gfx_snap_ativo() && !gfx_mini_ativo() && !gfx_modos_desligados &&
       gfx_hdr_ui == 1.0f && GFX_TOK_A(NV_C_GLASS_SOLID) == 1.0f;
@@ -1955,6 +1956,7 @@ void login_desenhar(Uint32 agora) {
     GfxRect interior = {painel.x + margem, painel.y + margem,
                         painel.w - 2 * margem, painel.h - 2 * margem};
     gfx_furo_definir(&interior);
+    gfx_recorte_login = 1;
   }
   if (!usouSnap) desenharArteAlfaOpt(1.0f, a1);
   if (temPainel) {
@@ -1962,6 +1964,7 @@ void login_desenhar(Uint32 agora) {
       /* Halo e vinheta pertencem ao fundo e permanecem durante o fade do painel. */
       gfx_opacidade_grupo = op;
       vidroMotion = cartao(painel, recortado);
+      gfx_recorte_login = 0;
       gfx_opacidade_grupo = grupo;
     }
     for (int i = 0; i < 3; i++)

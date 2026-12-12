@@ -63,6 +63,8 @@ typedef struct {
   float telaAtual[2];       // o uTela enviado (muda so dentro de uma miniatura)
 } Programa;
 static Programa progs[GFX_NMODOS];
+static Programa progCartaoM6;
+static int cartaoM6Ativo;
 static Programa progsB3Off[2];
 static int progsB3OffFalhou[2];
 static int b3Ativo = -1;
@@ -2054,9 +2056,11 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  vec3 col = uCor.rgb;\n"
   "  if (uAlfaB > 0.0) col = mix(col, texture2D(uTexB, coverAsp(vUv, uTexAspB)).rgb, uAlfaB);\n"
   "  if (uCor.a > 0.0) col = mix(col, texture2D(uTex, cover(vUv)).rgb, uCor.a);\n"
-  "  vec2 uv = vec2(vAmb.x, 1.0-vAmb.y-uG4p.x);\n"
-  "  if (uG4p.y > 0.0 && uv.y >= 0.0 && uv.y < 1.0) {\n"
-  "    col = mix(col, texture2D(uAmb, coverAsp(uv, uG4p.z)).rgb, uG4p.y);\n"
+  "  NV_HP vec2 uv = vec2(vAmb.x, 1.0-vAmb.y-uG4p.x);\n"
+  "  if (uG4p.y > 0.0) {\n"
+  "    vec3 arte = texture2D(uAmb, clamp(coverAsp(uv, uG4p.z),0.0,1.0)).rgb;\n"
+  "    if (uv.y >= 0.0 && uv.y < 1.0) {\n"
+  "    col = mix(col, arte, uG4p.y);\n"
   "    float lateral = mix(uG4c0.x, uG4c0.y, min(uv.x/0.38,1.0)) * clamp((0.72-uv.x)/0.34,0.0,1.0);\n"
   "    float base = mix(0.0, uG4c0.z, clamp((uv.y-0.50)/0.36,0.0,1.0));\n"
   "    base = mix(base, 1.0, clamp((uv.y-0.86)/0.14,0.0,1.0));\n"
@@ -2065,6 +2069,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "      float t = (uv.y-1.0/3.0)*1.5;\n"
   "      float a = uG4c0.y * min(t/0.30,1.0);\n"
   "      col = aplicar(col, mix(a,uG4c0.x,clamp((t-0.30)/0.32,0.0,1.0))*uG4p.y);\n"
+  "    }\n"
   "    }\n"
   "  }\n"
   "  gl_FragColor = vec4(col, 1.0);\n"
@@ -2147,6 +2152,42 @@ static int loteFalhou = 0;
 static int gfxVtex;
 static int linkOcorreu;
 int gfx_link_ocorreu(void) { int r = linkOcorreu; linkOcorreu = 0; return r; }
+static const char *fsCartaoM6 =
+  "uniform vec4 uG4p, uG4c0, uG4c1, uG4c2;\n"
+  "vec4 sobre(vec4 dst, vec4 src){\n"
+  "  return vec4(src.rgb,1.0)*src.a + dst*(1.0-src.a);\n"
+  "}\n"
+  "void main(){\n"
+  "  float mask = bordaR(vUv,uRaio,uAspect);\n"
+  "  vec4 dst = vec4(0.0);\n"
+  "  if (uG4p.x > 0.0) {\n"
+  "    dst = vec4(uG4c0.rgb,1.0)*(mask*uCor.a);\n"
+  "    NV_HP vec2 uv = vec2(vUv.x,vUv.y/uG4p.x);\n"
+  "    float ma = uv.y <= 0.5 ? mask : 1.0;\n"
+  "    if (ma <= 0.001) discard;\n"
+  "    vec3 rgb = texture2D(uTex,clamp(coverAsp(uv,uTexAsp*uG4p.x),0.0,1.0)).rgb;\n"
+  "    if (vUv.y < uG4p.x + uG4p.w) dst = sobre(dst,vec4(rgb,ma*uCor.a));\n"
+  "    vec2 uvBase = vec2(vUv.x,(vUv.y-uG4p.y)/uG4p.z);\n"
+  "    float mb = borda(sdf(uvBase,uRaio/uG4p.z,uAspect/uG4p.z)*uG4p.z);\n"
+  "    float t = max(uvBase.y,0.0);\n"
+  "    vec4 cor = mix(vec4(uG4c1.rgb,0.0),uG4c1,min(t/0.30,1.0));\n"
+  "    cor = mix(cor,uG4c0,clamp((t-0.30)/0.12,0.0,1.0));\n"
+  "    if (cor.a*mb*uCor.a > 0.0005) dst = sobre(dst,nv_dither(cor.rgb,cor.a*mb*uCor.a));\n"
+  "    float tl = (vUv.y-uPar.x)/uPar.y;\n"
+  "    if (tl > 0.0 && tl < 1.0 && vUv.x >= 0.0 && vUv.x < 1.0 && tl*uG4c2.a*uCor.a > 0.0005)\n"
+  "      dst = sobre(dst,nv_dither(mix(uG4c1.rgb,uG4c2.rgb,tl),tl*uG4c2.a*uCor.a));\n"
+  "  } else {\n"
+  "    if (mask <= 0.001) discard;\n"
+  "    vec3 rgb = texture2D(uTex,clamp(cover(vUv),0.0,1.0)).rgb;\n"
+  "    if (vUv.y <= uG4p.w) { gl_FragColor = vec4(rgb,mask*uCor.a); return; }\n"
+  "    dst = vec4(rgb,1.0)*(mask*uCor.a);\n"
+  "    float a = clamp((vUv.y-uG4p.w)/(1.0-uG4p.w),0.0,1.0)*uG4c1.a*mask*uCor.a;\n"
+  "    if (a > 0.0005) dst = sobre(dst,nv_dither(uG4c1.rgb,a));\n"
+  "  }\n"
+  "  if (dst.a <= 0.001) discard;\n"
+  "  gl_FragColor = vec4(dst.rgb/dst.a,dst.a);\n"
+  "}\n";
+
 static int progMontarEm(Programa *dst, int m, int usarBayer) {
   GLuint vs = vsProg;
   char fonte[12000];
@@ -2157,7 +2198,7 @@ static int progMontarEm(Programa *dst, int m, int usarBayer) {
            usarBayer ? "#define NV_DITHER_BAYER 1\n" : "",
            cabSemPref, m == GFX_CARD_HERO ? "#define HERO_CARD\n" : "",
            PRECISA[m].sdf ? FS_SDF : "", PRECISA[m].cover ? FS_COVER : "",
-           FS_CORPO[m == GFX_CARD_HERO ? GFX_CARD : m]);
+           dst == &progCartaoM6 ? fsCartaoM6 : FS_CORPO[m == GFX_CARD_HERO ? GFX_CARD : m]);
   GLuint p = glCreateProgram();
   GLuint fs = compila(GL_FRAGMENT_SHADER, fonte);
   glAttachShader(p, vs);
@@ -2343,6 +2384,8 @@ void gfx_encerrar(void) {
     progsB3OffFalhou[i] = 0;
   }
   b3Ativo = -1;
+  if (progCartaoM6.prog) glDeleteProgram(progCartaoM6.prog);
+  memset(&progCartaoM6, 0, sizeof progCartaoM6);
   progAtual = -1;
   heroM6Falhou = 0;
 }
@@ -3046,6 +3089,7 @@ static int a5_opt_ativo(void) {
 
 static float vetoCf;
 static int furoAtivo;
+int gfx_recorte_login;
 static GfxRect furoTela;
 static int misturaEspecial;
 
@@ -3604,10 +3648,10 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   float subSalvo[4];
   const int limitar = !clearCor && !giroOn && !miniAtiva && !snapAtivo &&
       telaW == telaRealW && telaH == telaRealH && r.w > 0 && r.h > 0 &&
-      (modo == GFX_LUZ_M6 || modo == GFX_SOMBRA || modo == GFX_ARTE_M6 ||
+      (modo == GFX_LUZ_M6 || (modo == GFX_SOMBRA && (!recorteAtivo || gfx_recorte_login)) || modo == GFX_ARTE_M6 ||
        modo == GFX_SOMBRA_CX || (modo == GFX_BRILHO && parx == 0.0f) ||
        (modo == GFX_GRAD4 && recorteAtivo) ||
-       (recorteAtivo && (modo == GFX_MINI || modo == GFX_VINHETA || modo == GFX_COR ||
+       (gfx_recorte_login && recorteAtivo && (modo == GFX_MINI || modo == GFX_VINHETA || modo == GFX_COR ||
                          modo == GFX_SNAP)));
   if (limitar) {
     memcpy(subSalvo, subAtual, sizeof subSalvo);
@@ -3671,6 +3715,10 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   if (arte_medida_ligada && tex) arteMedir(r, tex, modo);   // opt-in; one compare when off
   Programa *P = &progs[modo];
   int progId = (int)modo;
+  if (modo == GFX_ARTE_M6 && cartaoM6Ativo) {
+    P = &progCartaoM6;
+    progId = GFX_NMODOS + 2;
+  }
   int b3Idx = gfxModoB3Idx((int)modo);
   if (b3Idx >= 0) {
     if (b3Ativo < 0) b3Ativo = gfxOptB3Ler();
@@ -7121,6 +7169,34 @@ void gfx_brilho_desenhar(int id, GfxRect box, float blur, float a) {
   gfx_rect(q, b->outTex, GFX_BRILHO, 0, 0.0f, b->flipY ? 1.0f : 0.0f, 0.0f, 1, 1, 1, a);
 }
 
+int gfx_cartao_m6(GfxRect area, GfxArteM6 arte, float raio, float inicio,
+                  float alturaArte, float alturaVeu, float logoY, float logoH) {
+  if (!arte.tex || arte.alfa != 1.0f || area.h <= 0 || area.w <= 0 || !b3Ativo ||
+      ajustes_vidro() || gfx_hdr_ui != 1 || gfx_osd_mult != 1 || gfx_modos_desligados ||
+      !progM6(GFX_ARTE_M6)) return 0;
+  if (!progCartaoM6.prog) {
+    static int falhou;
+    if (falhou) return 0;
+    if (!progMontarEm(&progCartaoM6, GFX_ARTE_M6, 1)) { falhou = 1; return 0; }
+    progAtual = -1;
+  }
+  corRgba(NV_C_GLASS_TINTA, gfxG4c[0]);
+  corRgba(NV_C_FLOW00_TITLE_SCRIM, gfxG4c[1]);
+  corRgba(NV_C_FLOW00_HERO_SCRIM_65, gfxG4c[2]);
+  gfxG4p[0] = alturaArte / area.h;
+  gfxG4p[1] = inicio / area.h;
+  gfxG4p[2] = alturaVeu / area.h;
+  gfxG4p[3] = alturaArte > 0 ? 1.0f / area.h : inicio;
+  gfx_tex_aspect_atual = arte.aspecto;
+  cartaoM6Ativo = 1;
+  const GLuint textura = arte.tex;
+  gfx_rect(area, textura, GFX_ARTE_M6, 0, logoY / area.h, logoH / area.h,
+           raio / area.h, 1, 1, 1, 1);
+  cartaoM6Ativo = 0;
+  gfx_tex_aspect_atual = 0;
+  return 1;
+}
+
 void gfx_logo(GfxRect r, GLuint tex, float a) {
   if (!tex || r.w <= 0.0f || r.h <= 0.0f || a <= 0.0f || !progM6(GFX_ARTE_M6)) return;
   gfx_tex_aspect_atual = 0.0f;
@@ -7200,7 +7276,8 @@ int gfx_luz_m6(GfxRect area, GfxArteM6 atual, GfxArteM6 anterior, GfxArteM6 hero
   gfxG4p[0] = topo / NV_TELA_H;
   gfxG4p[1] = hero.tex ? hero.alfa : 0.0f;
   gfxG4p[2] = hero.aspecto * (area.w / area.h) * ((float)NV_TELA_H / NV_TELA_W);
-  gfxG4p[3] = floorf(topo + NV_TELA_H * .5f) / NV_TELA_H;
+  const float corte = floorf(topo + NV_TELA_H * .5f);
+  gfxG4p[3] = topo <= -164.0f ? 0 : 1.0f - floorf((NV_TELA_H - corte) * telaH / NV_TELA_H) / telaH;
   gfxG4c[0][0] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95);
   gfxG4c[0][1] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_65);
   gfxG4c[0][2] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_90);
@@ -7209,8 +7286,8 @@ int gfx_luz_m6(GfxRect area, GfxArteM6 atual, GfxArteM6 anterior, GfxArteM6 hero
   glBindTexture(GL_TEXTURE_2D, hero.tex ? hero.tex : fonte);
   glActiveTexture(GL_TEXTURE0);
   gfx_tex_aspect_atual = atual.aspecto;
-  gfx_rect(area, fonte, GFX_LUZ_M6, 0, 0, 0, 0,
-           GFX_TOK_RGB(NV_C_BG_NEUTRAL), atual.tex ? atual.alfa : 0.0f);
+  const float alfaAtual = atual.tex ? atual.alfa : 0.0f;
+  gfx_rect(area, fonte, GFX_LUZ_M6, 0, 0, 0, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), alfaAtual);
   gfx_tex_aspect_atual = 0;
   glActiveTexture(GL_TEXTURE1);
   glBindTexture(GL_TEXTURE_2D, 0);

@@ -451,6 +451,7 @@ static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned
       for (int modo = 0; modo < GFX_NMODOS; modo++)
         if (gfx_fill_modo[modo] >= .01) printf(" %d=%.3f", modo, gfx_fill_modo[modo]);
       puts("");
+      assert(gfx_fill <= 2.5);
       if (saidaDir && *saidaDir && (quadro == 5 || quadro == 47)) {
         char nome[768];
         snprintf(nome, sizeof nome, "%s/dinamica-%d-%d.png", saidaDir, etapa, quadro);
@@ -551,6 +552,7 @@ static void testarCrossfadeHome(const char *dirDados, const char *saidaDir, int 
   lerFbo(bufOff);
 
   // A3 ON: exatamente a mesma sequencia -> deve cair no caminho legado de crossfade.
+  const double fillArteOff = gfx_fill_modo[GFX_ARTE_M6];
   setenv("NUVIO_OPT_OFF", "a2", 1);
   agora = 10000;
   prepararHome(dirDados, HOME_LAYOUT_MODERNA, vidro, 0, &agora);
@@ -582,7 +584,8 @@ static void testarCrossfadeHome(const char *dirDados, const char *saidaDir, int 
   // frame identico (em Vidro, a borda do blur reduzido com folga=0 pode amostrar
   // 1 texel residual do quadro estavel anterior com <= 1/255 e media ~0).
   assert(fillHeroOn == 0.0);
-  assert(fillArteOn >= 1.99);
+  assert(fillArteOn >= 0.99 && fillArteOn < 1.50);
+  assert(fabs(fillArteOn - fillArteOff) < 0.001);
   assert(fillGradOn >= 1.99);
   assert(ds.maxAlphaDiff == 0);
   assert(ds.maxDiff <= (vidro ? 1 : 0));

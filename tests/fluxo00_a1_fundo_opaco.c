@@ -147,6 +147,15 @@ static void renderLogin(const char *optOff, unsigned char *buf,
   if (buf) lerQuadroRgba(buf);
 }
 
+static void aquecerLogin(void) {
+  for (int tentativa = 0; tentativa < 16; tentativa++) {
+    int pendentesAntes = txt_pendentes;
+    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    if (txt_pendentes == pendentesAntes) return;
+  }
+  assert(0 && "texto do login ainda pendente");
+}
+
 static void salvarTrio(const char *tag, const unsigned char *offBuf,
                        const unsigned char *onBuf, const unsigned char *deltaBuf) {
   if (!dirCap || !dirCap[0]) return;
@@ -168,7 +177,7 @@ static void verificarPar(const char *nome, const char *capTag,
   int rectOff = 0, rectOn2 = 0;
 
   /* Aquecimento inicial de texturas (logo/fontes) antes da comparacao */
-  renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+  aquecerLogin();
   renderLogin("a1", offBuf, &fillOff, &mistOff, &corOff, &vinOff, &snapOff, &rectOff);
 
   unsigned gerAntes = gfx_snap_geracao();
@@ -255,7 +264,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 8; i++) passoLogin(1.0f / 60.0f); /* ~133 ms: cartao em entrada animada */
   {
     double fillOff = 0, fillOn = 0, corOff = 0, corOn = 0, vinOn = 0;
-    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    aquecerLogin();
     renderLogin("a1", offBuf, &fillOff, NULL, &corOff, NULL, NULL, NULL);
     unsigned gerAntes = gfx_snap_geracao();
     renderLogin(NULL, onBuf, &fillOn, NULL, &corOn, &vinOn, NULL, NULL);
@@ -380,7 +389,7 @@ int main(int argc, char **argv) {
   passoLogin(0.05f); /* durante fade 120 ms */
   {
     double vinOn = 0;
-    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    aquecerLogin();
     renderLogin("a1", offBuf, NULL, NULL, NULL, NULL, NULL, NULL);
     unsigned gerAntes = gfx_snap_geracao();
     renderLogin(NULL, onBuf, NULL, NULL, NULL, &vinOn, NULL, NULL);
@@ -401,7 +410,7 @@ int main(int argc, char **argv) {
   login_iniciar();
   for (int i = 0; i < 30; i++) passoLogin(1.0f / 60.0f); /* 500 ms: meio do boot */
   {
-    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    aquecerLogin();
     renderLogin("a1", offBuf, NULL, NULL, NULL, NULL, NULL, NULL);
     unsigned gerAntes = gfx_snap_geracao();
     renderLogin(NULL, onBuf, NULL, NULL, NULL, NULL, NULL, NULL);
@@ -414,7 +423,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 120; i++) passoLogin(1.0f / 60.0f); /* +2s: assentado com deriva */
   {
     double corOff = 0, corOn = 0;
-    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    aquecerLogin();
     renderLogin("a1", offBuf, NULL, NULL, &corOff, NULL, NULL, NULL);
     unsigned gerAntes = gfx_snap_geracao();
     renderLogin(NULL, onBuf, NULL, NULL, &corOn, NULL, NULL, NULL);
@@ -434,7 +443,7 @@ int main(int argc, char **argv) {
   login_iniciar();
   for (int i = 0; i < 30; i++) passoLogin(1.0f / 60.0f);
   {
-    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    aquecerLogin();
     renderLogin("a1", offBuf, NULL, NULL, NULL, NULL, NULL, NULL);
     renderLogin(NULL, onBuf, NULL, NULL, NULL, NULL, NULL, NULL);
     DiffStats d = compararQuadros(offBuf, onBuf, deltaBuf);
@@ -444,7 +453,7 @@ int main(int argc, char **argv) {
   for (int i = 0; i < 120; i++) passoLogin(1.0f / 60.0f);
   {
     double corOff = 0, corOn = 0;
-    renderLogin("a1", NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    aquecerLogin();
     renderLogin("a1", offBuf, NULL, NULL, &corOff, NULL, NULL, NULL);
     renderLogin(NULL, onBuf, NULL, NULL, &corOn, NULL, NULL, NULL);
     DiffStats d = compararQuadros(offBuf, onBuf, deltaBuf);
@@ -455,6 +464,7 @@ int main(int argc, char **argv) {
     salvarTrio("08-m4-boot-compacto-assentado", offBuf, onBuf, deltaBuf);
   }
   definirModo(0, 0);
+  aquecerLogin();
   renderLogin("a1", offBuf, NULL, NULL, NULL, NULL, NULL, NULL);
   renderLogin(NULL, onBuf, NULL, NULL, NULL, NULL, NULL, NULL);
   DiffStats compacto = compararQuadros(offBuf, onBuf, deltaBuf);

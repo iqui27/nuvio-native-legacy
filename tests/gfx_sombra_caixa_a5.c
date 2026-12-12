@@ -51,6 +51,8 @@ int arte_medida_amostra(unsigned tex, int modo, float texAsp, int contem,
   return 0;
 }
 int gpun_fosco_vetado(void) { return 0; }
+int gpun_opt_b2(void) { return 1; }
+void gpun_opt_b2_atualizar(void) {}
 int layout_modo_mobile(void) { return 0; }
 const char *legfontes_caminho(int slot) { (void)slot; return NULL; }
 unsigned legfontes_revisao(void) { return 0; }
