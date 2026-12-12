@@ -45,6 +45,9 @@ typedef struct {
   int64_t ready_bytes, capacity_bytes, position, total;
   int64_t contiguous_bytes; /* Ready bytes up to the first missing range. */
   int http_workers; /* Pinned session download limit, not live TCP connections. */
+#ifdef NV_WEBOS_HLS_TEST
+  uint64_t received_bytes; /* Input payload received since open (stream and audio-only readers). */
+#endif
 } DtsBufferInfo;
 void dts_engine_buffer_info(DtsEngine *, DtsBufferInfo *);
 DtsEngine *dts_engine_source_create(const char *url, const char *headers, int mib);
@@ -101,6 +104,12 @@ const char *dts_engine_error(DtsEngine *);
  * header), valid until the next open or destroy. Cancel stays permanent. */
 int dts_engine_open_demux(DtsEngine *, const char *url, const char *headers);
 void *dts_engine_avformat(DtsEngine *);
+#ifdef NV_WEBOS_HLS_TEST
+/* Per-reader buffer for webOS HLS. The Samsung default remains adaptive. */
+void dts_engine_hls_read_ahead(DtsEngine *, int mib);
+int dts_engine_hls_audio(DtsEngine *, int stream, const char *langs, const DtsTrack *hint,
+                         int audio_only, int allow_dts);
+#endif
 int64_t dts_engine_size(DtsEngine *);
 /* Remux: on = 1 makes the read in progress (and the next ones) fail until it
  * is set back to 0; unlike cancel it is not permanent. Any thread. */
