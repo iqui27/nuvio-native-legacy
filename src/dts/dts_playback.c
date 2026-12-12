@@ -89,6 +89,7 @@ struct DtsPlayback {
   int ext_offset_live;   /* the pending offset applies without a seek */
   int ext_offset_quiet;  /* ...at a quiet moment (an automatic check while playing) */
   int match_req, match_result;   /* "Match automatically" (2: the audio refine) */
+  int match_stop;                /* the person stopped the scan */
   int match_track, match_track_dirty;   /* this file's track for the match (Scan again), -1 Auto */
   int map_n, map_dirty; int64_t map_ini_ns[DTS_ENGINE_MAP_MAX]; int map_ms[DTS_ENGINE_MAP_MAX];   /* the edit map */
   double prefetch_req;           /* a coming jump target (dts_playback_prefetch) */
@@ -743,7 +744,9 @@ static void *run(void *user) {
       pthread_mutex_unlock(&p->lock);
       if (mt != -2) dts_engine_external_match_track(p->engine, mt);
       if (mn >= 0) dts_engine_external_map(p->engine, mn, mi, mm); }
-    { int req; pthread_mutex_lock(&p->lock); req = p->match_req; p->match_req = 0; pthread_mutex_unlock(&p->lock);
+    { int req, st; pthread_mutex_lock(&p->lock); req = p->match_req; p->match_req = 0;
+      st = p->match_stop; p->match_stop = 0; pthread_mutex_unlock(&p->lock);
+      if (st && DTS_ENGINE_ENABLED) dts_engine_external_match_stop(p->engine);   /* before a new request of the same tick */
       if (req && (DTS_ENGINE_ENABLED && req == 2 ? dts_engine_external_match_fine(p->engine) : dts_engine_external_match_arm(p->engine)) < 0) {
         pthread_mutex_lock(&p->lock); p->match_result = -1; pthread_mutex_unlock(&p->lock);
       } }
@@ -1351,6 +1354,12 @@ void dts_playback_external_match_fine(DtsPlayback *p) {
   if (!p || !p->external) return;
   pthread_mutex_lock(&p->lock);
   p->match_req = 2; p->match_result = 0;
+  pthread_cond_signal(&p->wake); pthread_mutex_unlock(&p->lock);
+}
+void dts_playback_external_match_stop(DtsPlayback *p) {
+  if (!p || !p->external) return;
+  pthread_mutex_lock(&p->lock);
+  p->match_stop = 1; p->match_req = 0; p->match_result = 0;
   pthread_cond_signal(&p->wake); pthread_mutex_unlock(&p->lock);
 }
 void dts_playback_external_match_track(DtsPlayback *p, int stream) {

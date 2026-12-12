@@ -116,6 +116,8 @@ int dts_playback_external_match(DtsPlayback *p);
  * this file's track the match compares (container index, -1 Auto); the edit
  * map (n stretches from ini_s, this file's time, each with its offset ms). */
 void dts_playback_external_match_fine(DtsPlayback *p);
+/* The person stopped the scan: the match in progress ends, nothing reported. */
+void dts_playback_external_match_stop(DtsPlayback *p);
 void dts_playback_external_match_track(DtsPlayback *p, int stream);
 void dts_playback_external_map(DtsPlayback *p, int n, const double *ini_s, const int *ms);
 int dts_playback_external_match_result(DtsPlayback *p, DtsMatchInfo *out);

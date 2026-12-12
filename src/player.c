@@ -7735,6 +7735,8 @@ void player_atualizar(float dt, Uint32 agora) {
 #else
       else if (a == 3) player_toast_ex(i18n("Lost the other version: use Match automatically in the audio menu."), 6000, "aj_triangle-alert", 1);
 #endif
+      // Past the other version's end at this offset (owner's log 28/11): no searches by themselves from here.
+      else if (a == 6) player_toast(i18n("A outra versão termina aqui: o áudio deste arquivo continua"), 5000);
       else if (a == 4 && ajustes_audio_externo_aviso()) {   // Settings: the message can be hidden (the fix still happens)
         snprintf(t, sizeof t, i18n("Audio sync adjusted by itself (%s)."), v); player_toast(t, 3000); } }
     if (audioext_reconexao_consumir())

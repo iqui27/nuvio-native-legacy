@@ -273,8 +273,19 @@ void dts_engine_external_audio_only(DtsEngine *e,int on) { (void)e;(void)on; }
 void dts_engine_external_automatch(DtsEngine *e,int on) { e->automatch=on; }
 void dts_engine_external_follow(DtsEngine *e,int on) { e->follow=on; }
 int dts_engine_external_follow_poll(DtsEngine *e,int *s,int *ms) { (void)e;(void)s;(void)ms; return 0; }
-int dts_engine_external_match_arm(DtsEngine *e) { (void)e; return 0; }
-int dts_engine_external_relieve(DtsEngine *e) { (void)e; return 0; }
+static int ext_match_arms, ext_match_stops, ext_match_seq, ext_last_arm_seq, ext_last_stop_seq;
+static int ext_relieve_calls, ext_relieve_ret, ext_relieve_jump_65;
+int dts_engine_external_match_arm(DtsEngine *e) {
+ (void)e; pthread_mutex_lock(&fixture); ext_match_arms++; ext_last_arm_seq=++ext_match_seq; pthread_mutex_unlock(&fixture); return 0;
+}
+void dts_engine_external_match_stop(DtsEngine *e) {
+ (void)e; pthread_mutex_lock(&fixture); ext_match_stops++; ext_last_stop_seq=++ext_match_seq; pthread_mutex_unlock(&fixture);
+}
+int dts_engine_external_relieve(DtsEngine *e) {
+ (void)e; pthread_mutex_lock(&fixture); ext_relieve_calls++; int r=ext_relieve_ret;
+ if(r && ext_relieve_jump_65) { fake_wall+=65; ext_relieve_jump_65=0; }
+ pthread_mutex_unlock(&fixture); return r;
+}
 int dts_engine_external_match_poll(DtsEngine *e,DtsMatchInfo *o) { (void)e;(void)o; return 0; }
 int64_t dts_engine_external_bytes(DtsEngine *e,int64_t *t) { (void)e; if(t) *t=-1; return 0; }
 int dts_engine_external_stream(DtsEngine *e) { (void)e; return -1; }
@@ -477,6 +488,60 @@ int main(int argc,char **argv) {
   assert(count(&ext_wakes)>0);
   dts_playback_close(p);
   puts("PASS external quiet shift, failure notification and seek wake");return 0;
+ }
+ if(!strcmp(argv[1],"ext-match-stop")) {
+  dts_playback_next_external_audio("fixture:donor-a","","en",0);
+  p=start(1,DTS_ENGINE_EXTERNAL_STREAM,NULL,0,0);wait_status(p,0,0);
+  assert(dts_playback_external_match(p)==0);
+  wait_count(&ext_match_arms,1);
+  dts_playback_external_match_stop(p);
+  wait_count(&ext_match_stops,1);
+  DtsMatchInfo mi;
+  assert(dts_playback_external_match_result(p,&mi)==0);
+  /* Stop followed immediately by a new match in the same tick: stop runs first. */
+  dts_playback_external_match_stop(p);
+  assert(dts_playback_external_match(p)==0);
+  wait_count(&ext_match_arms,2);
+  pthread_mutex_lock(&fixture);
+  assert(ext_match_stops==2 && ext_last_stop_seq<ext_last_arm_seq);
+  pthread_mutex_unlock(&fixture);
+  dts_playback_close(p);
+  puts("PASS external match stop and same-tick stop-before-arm ordering");return 0;
+ }
+ if(!strcmp(argv[1],"ext-relieve")) {
+  /* 1) First CPU overrun within 60 s relieves searches; 2nd within 60 s stops conversion. */
+  scenario=CPU_BUDGET; fake_wall=0; fake_thread_cpu=0;
+  pthread_mutex_lock(&fixture); ext_relieve_calls=0; ext_relieve_ret=1; ext_relieve_jump_65=0; pthread_mutex_unlock(&fixture);
+  dts_playback_next_external_audio("fixture:donor-a","","en",0);
+  p=start(0,DTS_ENGINE_EXTERNAL_STREAM,NULL,0,0);
+  s=wait_status(p,1,0);
+  assert(strstr(s.error,"CPU budget"));
+  pthread_mutex_lock(&fixture); int c1=ext_relieve_calls; pthread_mutex_unlock(&fixture);
+  assert(c1==1);
+  dts_playback_close(p);
+  /* 2) After >60 s cooldown, relief is allowed again before a subsequent overrun fails. */
+  fake_wall=0; fake_thread_cpu=0;
+  pthread_mutex_lock(&fixture); ext_relieve_calls=0; ext_relieve_ret=1; ext_relieve_jump_65=1; pthread_mutex_unlock(&fixture);
+  dts_playback_next_external_audio("fixture:donor-a","","en",0);
+  p=start(0,DTS_ENGINE_EXTERNAL_STREAM,NULL,0,0);
+  s=wait_status(p,1,0);
+  assert(strstr(s.error,"CPU budget"));
+  pthread_mutex_lock(&fixture); int c2=ext_relieve_calls; pthread_mutex_unlock(&fixture);
+  assert(c2==2);
+  dts_playback_close(p);
+  /* 3) If engine has nothing to relieve (returns 0), last_relief stays unset and overrun falls back / fails immediately. */
+  fake_wall=0; fake_thread_cpu=0;
+  pthread_mutex_lock(&fixture); ext_relieve_calls=0; ext_relieve_ret=0; ext_relieve_jump_65=0;
+  int nexts_before=nexts; pthread_mutex_unlock(&fixture);
+  dts_playback_next_external_audio("fixture:donor-a","","en",0);
+  p=start(0,DTS_ENGINE_EXTERNAL_STREAM,NULL,0,0);
+  s=wait_status(p,1,0);
+  assert(strstr(s.error,"CPU budget"));
+  pthread_mutex_lock(&fixture); int c3=ext_relieve_calls, n3=nexts-nexts_before; pthread_mutex_unlock(&fixture);
+  /* Two overruns (initial + core fallback), both probe relieve (returns 0), no 5-packet relief window in between. */
+  assert(c3==2 && n3<15);
+  dts_playback_close(p);
+  puts("PASS external CPU budget relief cooldown and fallback");return 0;
  }
  if(!strcmp(argv[1],"ext-swap") || !strcmp(argv[1],"ext-reject")) {
   ext_reject=!strcmp(argv[1],"ext-reject");

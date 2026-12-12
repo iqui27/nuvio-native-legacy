@@ -19,7 +19,10 @@
 //         (MP4/MOV: the audio samples are read on their own), as they play;
 //      2. MKV and other containers, as they play;
 //      3. DTS / TrueHD (converted, wherever they are) last;
-//    then, in each: not cached last, 5.1 or more first, the best audio
+//    then, in each: the same cut as the picture first (its length measured
+//    this session, or no cut name that differs), another cut last (owner's
+//    log 28/11, The Fellowship of the Ring), then not cached last, 5.1 or
+//    more first, the best audio
 //    (FLAC, DD+ Atmos, DD+, DD, Opus, AAC, undeclared), smaller files first,
 //    the list's order. "Sort like the addons" keeps 1-3 and orders inside
 //    each by the add-ons' order;
@@ -54,6 +57,7 @@ typedef struct AudioExtEntradaS {
   int atmos;                        // Dolby Atmos declared
   int soAudio;                      // MP4/MOV: its audio is read without the picture's bytes
   int legendas;                     // it declares subtitles (the sync matches by them first)
+  int corte;                        // -1 the same cut (measured), 0 unknown, 1 another cut (measured or by name)
 } AudioExtEntrada;
 
 typedef struct {

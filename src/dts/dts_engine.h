@@ -177,6 +177,8 @@ typedef struct {
   int cand_ms[3], cand_score[3];
 } DtsMatchInfo;
 int dts_engine_external_match_arm(DtsEngine *);
+/* Stops a match in progress (the capture and a wider search), nothing reported. */
+void dts_engine_external_match_stop(DtsEngine *);
 /* The TV's CPU budget ran out: the capture, search and reading ahead of
  * another cut pause for 30 s. 1 when something was stopped. */
 int dts_engine_external_relieve(DtsEngine *);
@@ -209,7 +211,8 @@ void dts_engine_reconnect(DtsEngine *);
  * (Settings). Only for a version whose length differs by over 10 s; its
  * audio is converted. poll: an event (1 this file's own audio in a scene the
  * other lacks, 2 the other resumed at *offset_ms, 3 lost it, 4 a small shift
- * corrected live to *offset_ms), 0 none; *state
+ * corrected live to *offset_ms, 5 edit map stretch at *offset_ms, 6 the other
+ * version ended here), 0 none; *state
  * 0 off, 1 in sync, 2 own audio, 3 lost. */
 void dts_engine_external_follow(DtsEngine *, int on);
 /* Before open: the track chosen in the last episode's version (series

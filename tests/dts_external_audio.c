@@ -930,17 +930,28 @@ int main(int argc, char **argv) {
   dts_engine_external_follow(e, 1);
   dts_engine_external_audio(e, fill_jump_th, HEADERS, "en", 0);
   assert(dts_engine_open(e, fill_jump_ext, HEADERS, -1, 0, 0) == 0);
+  /* Then a jump to 15 s before the other version's end at that offset, where
+   * the two endings differ (owner's log 28/11: 3 minutes of captures that
+   * could never fill): one search finds nothing, the person is told once
+   * (event 6 in 2.1; event 5 is the edit map), nothing is reported as failed. */
   { DtsFrame f; int got, jumped = 0, found = 0, found_ms = 0, resumed = 0, resume_ms = 0, state, ms, fails = 0, before = 0;
     int jumped2 = 0, relieved = 0, resumed2 = 0, resume2_ms = 0;
+    int jumped3 = 0, ended = 0, results3 = 0, resumed3 = 0;
     int64_t last = INT64_MIN, resume_at = 0; DtsMatchInfo mi;
     while ((got = dts_engine_next(e, &f)) == 1) {
       if (f.kind == DTS_AUDIO) last = f.pts_ns;
       int r = dts_engine_external_match_poll(e, &mi), k = dts_engine_external_follow_poll(e, &state, &ms);
+      if (jumped3) {
+        if (r != 0) results3++;
+        if (k == 2) resumed3 = 1;
+        if (k == 6) ended++;
+        continue;
+      }
       if (jumped2) {
         if (r == 1) assert(dts_engine_external_shift(e, mi.offset_ms) == 0);
         if (k == 1 && !relieved) { relieved = 1; assert(dts_engine_external_relieve(e) == 1); }
         if (k == 2 && !resumed2) { resumed2 = 1; resume2_ms = ms; }
-        if (resumed2 && last > 410e9) break;
+        if (resumed2 && last > 410e9) { jumped3 = 1; assert(dts_engine_seek(e, 755.0) == 0); last = INT64_MIN; }
         continue;
       }
       if (r < 0 && jumped) fails++;
@@ -957,10 +968,12 @@ int main(int argc, char **argv) {
             got, got < 0 ? dts_engine_error(e) : "", before, found, found_ms, fails, resumed, resume_ms, resume_at / 1e9);
     fprintf(stderr, "follow, CPU budget relief in missing scene: relieved %d, resumed %d with %d ms\n",
             relieved, resumed2, resume2_ms);
+    fprintf(stderr, "follow, jump past the other version's end: told %d, results %d, resumed %d\n", ended, results3, resumed3);
     assert(before > 49500 && before < 50500);
     assert(found && found_ms > 269500 && found_ms < 270500 && !fails);
     assert(resumed && resume_ms > 269500 && resume_ms < 270500 && resume_at > 390e9 && resume_at < 530e9);
-    assert(jumped2 && relieved && resumed2 && resume2_ms > 269500 && resume2_ms < 270500); }
+    assert(jumped2 && relieved && resumed2 && resume2_ms > 269500 && resume2_ms < 270500);
+    assert(got == 0 && jumped3 && ended == 1 && !results3 && !resumed3); }
   dts_engine_destroy(e);
   /* Following, the same cut in other languages: this file's Russian dub
    * (default) and English original against a Polish voice-over on the
@@ -1192,6 +1205,19 @@ int main(int argc, char **argv) {
   dts_engine_destroy(e);
   dts_engine_set_ahead_mib(0);
   dts_engine_set_http_workers(4);
+  /* Match stopped by the person (#24): capture ends with nothing reported. */
+  e = dts_engine_create();
+  dts_engine_external_audio(e, cut_dub, HEADERS, "pl", 0);
+  assert(dts_engine_open(e, cut_main, HEADERS, -1, 0, 0) == 0);
+  assert(dts_engine_external_match_arm(e) == 0);
+  { DtsFrame f; DtsMatchInfo mi; int got, frames = 0, stopped = 0;
+    while ((got = dts_engine_next(e, &f)) == 1 && frames < 400) {
+      frames++;
+      if (frames == 60 && !stopped) { dts_engine_external_match_stop(e); stopped = 1; }
+      assert(dts_engine_external_match_poll(e, &mi) == 0);
+    }
+    assert(got >= 0 && stopped && dts_engine_external_match_poll(e, &mi) == 0); }
+  dts_engine_destroy(e);
   /* Interrupted: the session closes while the reader works. */
   e = dts_engine_create();
   dts_engine_external_audio(e, cut_dub, HEADERS, "pl", 0);

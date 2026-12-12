@@ -3833,6 +3833,12 @@ void video_bombear(void) {
   // the last press, live: the other file moves, the picture keeps playing.
   // "Match automatically": the request goes to the converter; its result sets
   // the offset (applied live below).
+  // Stopped by the person: the subtitle step and the converter's match end.
+  if (audioext_dopasuj_parar_consumir()) {
+    if (dl.legEstado == 1) doadorleg_cancelar();
+    dl.legEstado = 0; dl.finoEm = 0; dl.autoMatch = 0;
+    if (dtsSessao) dts_playback_external_match_stop(dtsSessao);
+  }
   if (audioext_dopasuj_pedido_consumir()) {
     if (extOutraTocando()) dlIniciar("Scan again");
     else audioext_dopasuj_resultado(0, NULL);

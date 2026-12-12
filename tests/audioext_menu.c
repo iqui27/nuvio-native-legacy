@@ -53,6 +53,7 @@ void stream_audioext_entrada(const Stream *s, AudioExtEntrada *e) {
   snprintf(e->idiomas[0], sizeof e->idiomas[0], "%.7s", s->provedor);
 }
 void stream_audioext_versao(const Stream *s, char *out, unsigned n) { snprintf(out, n, "%s", s->rotulo); }
+int stream_outro_corte(const Stream *a, const Stream *b) { (void)a; (void)b; return 0; }
 const char *i18n(const char *s) { return s; }
 int perfis_ativo(void) { return 0; }
 char *dados_ler(const char *nome) { (void)nome; return NULL; }   // no add-on switched off
