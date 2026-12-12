@@ -14,10 +14,21 @@ float sinopse_bloco(TxtEstilo original, const char *texto, int r, int g, int b,
 float sinopse_bloco_corta(TxtEstilo original, const char *texto, int r, int g, int b,
                           float x, float y, float larg, float leading, float alpha, int maxLinhas);
 void sinopse_abrir(const char *titulo, const char *texto);
+// FICHA DO TITULO (Fluxo 02, NjJ50): "Read synopsis" no hero [spec]. Painel
+// ancorado na coluna do hero (x 120, y 170, 880 de largura): kicker (About the
+// series / movie), titulo, meta, o texto inteiro rolavel (Cima/Baixo), divisor
+// e ate duas linhas de creditos. Sem alvo focavel: OK e Voltar fecham. Tudo
+// chega ja traduzido; o texto do provedor nao passa por i18n.
+void sinopse_abrir_ficha(const char *kicker, const char *titulo, const char *meta,
+                         const char *texto, const char *credito1, const char *credito2);
+int sinopse_ficha_aberta(void);
 void sinopse_comentario(const char *autor, const char *texto, const char *data,
                         int nota, int curtidas, int respostas, int spoiler,
                         int posicao, int total);
 int sinopse_comentario_aberto(void);
+#ifdef NV_SHOT_HOOKS
+int sinopse_shot_comentario(int *oculto);
+#endif
 void sinopse_fechar(void);
 int sinopse_aberta(void);
 void sinopse_evento(const SDL_Event *e);

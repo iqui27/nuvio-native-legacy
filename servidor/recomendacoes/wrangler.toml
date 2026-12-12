@@ -2,6 +2,14 @@ name = "nuvio-recomendacoes"
 main = "src/index.js"
 compatibility_date = "2026-09-01"
 
+[[durable_objects.bindings]]
+name = "AIOPAIR"
+class_name = "AioPair"
+
+[[migrations]]
+tag = "v1-aiopair"
+new_sqlite_classes = ["AioPair"]
+
 # MusicKit proof: short-lived pairing inbox. Required only for credential
 # handoff; without it the phone can save the album but the token is discarded.
 [[durable_objects.bindings]]
@@ -11,6 +19,9 @@ class_name = "MusicaPair"
 [[migrations]]
 tag = "v1-musica-pair"
 new_sqlite_classes = ["MusicaPair"]
+
+[build]
+command = "bash ../../tools/recomendacoes-guard.sh"
 
 [[d1_databases]]
 binding = "DB"
@@ -24,6 +35,16 @@ binding = "CATS"
 # Music soundtrack lookups (musica.js), cached 30 days (7 when nothing found).
 [[kv_namespaces]]
 binding = "MUS"
+
+# LOGLINK (src/loglink.js): corpos gzip de registro mascarado com TTL de 72 h.
+# DESCOMENTADO SO NUM DEPLOY REAL — o namespace KV precisa ser criado na conta
+# e o id preenchido aqui; sem o binding a rota responde 503 de proposito.
+# Segredo proprio, so de envio (nome apenas; valor nunca no repositorio):
+#   wrangler secret put LOGLINK_TOKEN   (DIFERENTE de DIAG_TOKEN, senao 503)
+# Na build da TV: NUVIO_LOGLINK_TOKEN em local.properties.
+# [[kv_namespaces]]
+# binding = "LOGS"
+# id = "<criar com: wrangler kv namespace create nuvio-loglink>"
 
 # TV VIDAA: o site e o proxy dela vivem no worker nuvio-tv (servidor/tv). Este
 # binding so repassa /tv/* e /v1/proxy para la (ver index.js). NUNCA ponha
@@ -44,6 +65,25 @@ NUVIO_JWKS_URL = "https://api.nuvio.tv/auth/v1/.well-known/jwks.json"
 # As rotas /v1/sala* respondem 503 enquanto o segredo SALA_SEGREDO nao existir
 # aqui E la, e a TV esconde o recurso.
 JUNTOS_URL = "https://nuvio-juntos.henriquef29.workers.dev"
+# FAROL LLM (DECISOES §8.3, issue 29): interruptor do modelo pequeno ("0" corta
+# na hora com 503 sem tocar no segredo). Provedor/modelo opcionais em [vars]:
+# FAROL_LLM_PROVEDOR = "openai" | "anthropic" | "gemini"
+# FAROL_LLM_MODELO   = "gpt-4o-mini" (ou equivalente do provedor)
+FAROL_LLM = "1"
+# CODIGO DE 6 DIGITOS DO LOGIN DA TV (parear.js). Desligado enquanto
+# PAREAR_BASES nao existir: as rotas /v1/parear* respondem 503 e a TV nao mostra
+# o codigo. PAREAR_BASES = rotas EXATAS (separadas por virgula) da pagina de
+# autorizacao do login da TV, o mesmo valor de TV_LOGIN_WEB_BASE_URL do app.
+# PAREAR_PAGINA (opcional) = endereco curto que a TV mostra para quem ajuda;
+# sem ela, <este worker>/c.
+# PAREAR_BASES = "https://<site-da-conta>/tv-login"
+# PAREAR_PAGINA = "https://<dominio-curto>/c"
+#
+# NUVIO COMPANION (Onda 3, src/companion.js + src/webpush.js):
+# Web Push VAPID (P-256 base64url raw: VAPID_PUBLICA 65 bytes 0x04||x||y;
+# nunca colocar chaves reais aqui):
+# VAPID_PUBLICA = "<base64url-raw-65-bytes>"
+# VAPID_CONTATO = "mailto:contato@<dominio>"
 
 # Limpeza da retencao de 90 dias.
 [triggers]
@@ -63,7 +103,11 @@ crons = ["17 4 * * *"]
 #   SUPABASE_ANON_KEY   anon key do mesmo projeto
 #   SALA_SEGREDO        assina os bilhetes do Watch Together; o MESMO valor no
 #                       nuvio-juntos (tools/juntos-publicar.sh --segredo)
-#   TMDB_KEY            chave da API do TMDB (/v1/filmografia da Caca; sem ela a TV
-#                       pergunta ao TMDB direto). `wrangler secret put TMDB_KEY`
+#   TMDB_KEY            chave da API do TMDB (/v1/filmografia da Caca e
+#                       /v1/farol/busca; sem ela responde 503). `wrangler secret put TMDB_KEY`
+#   FAROL_SAL           sal do HMAC(conta) das cotas do Farol (nunca guardar id cru)
+#   FAROL_LLM_KEY       chave do provedor LLM de /v1/farol/busca (`wrangler secret put FAROL_LLM_KEY`)
+#   VAPID_PRIVADA       chave privada P-256 VAPID (`wrangler secret put VAPID_PRIVADA`:
+#                       base64url raw scalar `d` 32 bytes, PKCS8 ou JWK)
 # Opcional em [vars]: TRILHA_TRAKT_TOP250 = "<id numerico da lista publica do Trakt>"
 #   (o dono escolhe a lista dos "250 mais bem avaliados"; sem ela so o TMDB).

@@ -1,5 +1,7 @@
 #include "posplay.h"
+#include "travaui.h"
 #include "intro.h"
+#include "capmkv.h"
 #include "proximo.h"
 #include "fontecache.h"
 #include "proximopreparo.h"
@@ -29,7 +31,11 @@
 #include "ponteiro.h"
 #include "rolagemtoque.h"
 #include "telefoneui.h"
+#include "juntos.h"
+#include "recomenda.h"
 #include <stdio.h>
+
+#define JUNTOS_PROXIMO_S 15
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
@@ -119,10 +125,23 @@ static void cancelarPreparo(int apagar) {
 // o cartao volta inteiro no fim real. So a acao da UI espera: visto/progresso
 // seguem no limiar de creditos (player.c, concluiuAgora).
 static int    cenaPendente, cenaNoFim, aguardaCena;
+// Cena pos-creditos dos TRECHOS (intro_cena_pos), por quadro; so para o log de mudanca.
+static int    cenaIntro;
+// Fim da cena (intro_cena_pos): antes do fim do arquivo quando uma previa
+// marcada vem depois ("ED - Part C - Next time"); o cartao sobe ali.
+static double cenaFim;
 int posplay_visivel(void) { return visivel; }
-// Preserve a pending card/Next; a dismissed card leaves no choice at EOF.
-int posplay_aguarda_escolha(void) {
-  return !dispensado || visivel || temPedidoEpisodio() || automaticoEntregue;
+// Give the card time at EOF, including a full configured autoplay countdown.
+int posplay_aguarda_escolha(double eofSeg) {
+  if (temPedidoEpisodio()) return 1;
+  if (juntos_no_player() && !juntos_pode_controlar() && !dispensado)
+    return eofSeg < (double)JUNTOS_PROXIMO_S + 2.0;
+  if (dispensado && !visivel) return 0;
+  double limite = 10.0;
+  int cont = juntos_no_player() ? JUNTOS_PROXIMO_S : ajustes_proximo_contagem();
+  if (visivel && fecharEm && cont + 1.0 > limite)
+    limite = cont + 1.0;
+  return eofSeg < limite;
 }
 // Cartao do proximo episodio: SOBRE o video em tela cheia (o video nao recua).
 // Os relacionados do filme, bem mais altos, continuam recuando o video.
@@ -347,7 +366,8 @@ static void prepararProximo(int ehSerie, double resta) {
 // 2.0.3: a parte final do FILME e a de intro_creditos_janela_filme (12%,
 // 5-15 min), a mesma do botao de pular creditos; era o ultimo quarto.
 static int credAceito(double durSeg, double cred) {
-  return cred > 1.0 && cred < durSeg && durSeg - cred <= intro_creditos_janela_filme(durSeg);
+  return cred > 1.0 && cred < durSeg &&
+         (durSeg - cred <= intro_creditos_janela_filme(durSeg) || intro_creditos_aceito(cred));
 }
 
 // A REGRA DO FILME, sem estado (o teste chama direto).
@@ -421,8 +441,11 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
   //
   // O segundo cobre o caso que antes so tinha estimativa: filme em MP4, que nao
   // tem capitulo nenhum para ler.
-  double creditosSeg = video_creditos();
+  // Capitulo que se chama creditos > fontes (IntroDB, casadas com capitulo) >
+  // "ultimo capitulo" (palpite sobre capitulos sem nome, 2.0.3).
+  double creditosSeg = video_creditos_nomeado();
   if (creditosSeg <= 1.0) creditosSeg = intro_creditos_seg();
+  if (creditosSeg <= 1.0) creditosSeg = video_creditos();
   anim = anim_mola(anim, visivel ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   // A CADA QUADRO, e nao so na abertura do painel (#190): com o cartao no ar o
   // `idx` guardado envelhecia junto com o catalogo.
@@ -452,7 +475,27 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
     preVideoTentou = preVideoRenovou = 0;
   }
 
-  if (ehSerie) {
+  // CENA DEPOIS DOS CREDITOS (feat/mkv-chapter-segments, D12/D13): com cena
+  // marcada ou deduzida pelos trechos (intro_cena_pos), nem o cartao do proximo
+  // episodio nem o "Mais como este" sobem nos creditos ou na cena — so quando o
+  // arquivo acaba (PP_FIM_TOL_S antes do fim, para o EOF achar o cartao no ar).
+  { double ci0 = 0, cf0 = 0; int cex = 0;
+    int cena = intro_cena_pos(durSeg, &ci0, &cf0, &cex);
+    cenaFim = cena ? cf0 : 0.0;
+    if (cena != cenaIntro) {
+      cenaIntro = cena;
+      if (cena) printf("[posplay] cena pos-creditos %.0f-%.0fs (%s): cartao so no fim do arquivo\n",
+                       ci0, cf0, cex ? "marcada" : "deduzida");
+      else printf("[posplay] sem cena pos-creditos: cartao pela regra de sempre\n");
+      fflush(stdout);
+    } }
+
+  if (cenaIntro) {
+    // Depois da cena: no fim do arquivo, ou ja na previa que a segue.
+    int depois = durSeg - posSeg <= PP_FIM_TOL_S ||
+                 (cenaFim > 1.0 && cenaFim < durSeg - PP_FIM_TOL_S && posSeg >= cenaFim);
+    deveAparecer = durEstavel >= PP_DUR_ESTAVEL_S && depois && (!ehSerie || janelaSerie);
+  } else if (ehSerie) {
     // A JANELA quem decide e o player: ele e o unico que sabe se os creditos
     // comecaram (intro_ativo/INTRO_CREDITOS) alem dos dois minutos finais. Era
     // a mesma condicao que a caixa antiga de "Próximo episódio" usava, e passar
@@ -464,10 +507,12 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
   } else {
     // FILME: a regra inteira mora em posplay_regra_filme, logo acima, que o
     // teste chama sem player nem rede. Aqui entra so a DURACAO ESTAVEL — ver
-    // durEstavel.
+    // durEstavel. Um cat_item so: entre duas chamadas a troca do catalogo pode
+    // publicar n = 0 e a segunda dar NULL.
+    const CatItem *ciPos = cat_item(idx);
     deveAparecer = durEstavel >= PP_DUR_ESTAVEL_S &&
                    (posplay_regra_filme(posSeg, durSeg, creditosSeg) ||
-                    (cat_item(idx) && cat_item(idx)->posCreditos && durSeg - posSeg <= PP_FIM_TOL_S));
+                    (ciPos && ciPos->posCreditos && durSeg - posSeg <= PP_FIM_TOL_S));
   }
 
   // Saiu da zona (o dono voltou o filme): a dispensa perde a validade e o
@@ -507,6 +552,15 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
       // player nao ter episodio nenhum (idx trocado, dado incompleto).
       player_episodio_atual(&t, &e);
       if (!(t >= 0 && e > 0) && ci) { t = ci->temporada; e = ci->episodio; }
+      // TRAVA DE SERIE: o proximo esta alem do limite (quem esta a frente
+      // espera os outros)? O cartao nao oferece; na volta do player a ilha
+      // diz "Voce alcancou Jerry. O T1E5 espera por voces." (travaui.c).
+      if (t >= 0 && e > 0 && acharProximo(idx, t, e) && ci &&
+          travaui_proximo_segura(ci->imdb, idx, proxT, proxE)) {
+        printf("[posplay] proximo T%dE%d segurado pela trava de serie\n", proxT, proxE);
+        proxT = proxE = 0;
+        dispensado = 1;          // uma vez por chegada a zona, nao por quadro
+      } else
       if (t >= 0 && e > 0 && acharProximo(idx, t, e)) {
         fecharEm = 0;            // arma neste quadro, depois de abrir o cartao
         visivel = 1;
@@ -519,20 +573,25 @@ void posplay_atualizar(float dt, Uint32 agora, double posSeg, double durSeg,
     }
   }
 
+  int emSala = juntos_no_player();
   // Arma ao abrir o cartao. Desligado, espera OK.
   // Recuo e busca pendente suspendem a mesma contagem configuravel.
   if (visivel && serie && janelaSerie && !recuou && !aguardaBusca) {
     // #202: a 1,5x os segundos do arquivo passam mais depressa que os do relogio.
     double resta = vel_tempo_real(durSeg - posSeg, player_velocidade_efetiva());
     if (aguardaCena) fecharEm = 0;
+    else if (emSala)
+      fecharEm = juntos_pode_controlar() ? posplay_contagem(agora, fecharEm, resta, 1, JUNTOS_PROXIMO_S) : 0;
     else fecharEm = posplay_contagem(agora, fecharEm, resta, ajustes_proximo_auto(), ajustes_proximo_contagem());
   }
 
   // A contagem so vale para o proximo episodio.
   if (visivel && fecharEm && agora >= fecharEm) {
-    pedT = proxT; pedE = proxE;
-    pedAutomatico = 1;
-    esconder();
+    if (!emSala || juntos_pode_controlar()) {
+      pedT = proxT; pedE = proxE;
+      pedAutomatico = 1;
+      esconder();
+    } else fecharEm = 0;
   }
 }
 
@@ -568,6 +627,10 @@ int posplay_evento(const SDL_Event *e) {
     if (temProx && k == SDLK_RIGHT && foco == 0) { foco = 1; return 1; }
     if (temProx && k == SDLK_LEFT && foco == 1)  { foco = 0; return 1; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      if (temProx && foco == 1 && juntos_no_player() && !juntos_pode_controlar()) {
+        juntos_ao_proximo("");
+        return 1;
+      }
       if (temProx && foco == 1) { player_aprender_creditos(); pedT = proxT; pedE = proxE; }
       else cenaPendente = 1;
       esconder(); return 1;
@@ -576,6 +639,10 @@ int posplay_evento(const SDL_Event *e) {
   }
   if (serie) {
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+      if (juntos_no_player() && !juntos_pode_controlar()) {
+        juntos_ao_proximo("");
+        return 1;
+      }
       player_aprender_creditos(); pedT = proxT; pedE = proxE; pedAutomatico = 0; esconder(); return 1;
     }
     return 0;
@@ -756,10 +823,20 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       else gfx_cor(chip, 0.5f, 0.082f, 0.086f, 0.102f, a);
       txt_desenhar_alpha(l, chip.x + 12.0f, chip.y + (32.0f - (float)l.h) * 0.5f, a); }
     { float tx = tr.x + tr.w + 30.0f, tw = ilha.x + ilha.w - 28.0f - tx, ty = ilha.y + 28.0f;
+      int emSala = juntos_no_player(), podeCtrl = !emSala || juntos_pode_controlar();
+      const JsMotor *jm = emSala ? juntos_motor() : NULL;
+      int temMembros = emSala && jm && jm->temSala && jm->sala.n > 0;
+      int denom = emSala ? JUNTOS_PROXIMO_S : ajustes_proximo_contagem();
       if (aguardaCena) snprintf(cab, sizeof cab, "%s", i18n("Cena pós-créditos"));
-      else if (resta > 0) snprintf(cab, sizeof cab, i18n("A seguir em %d s"), resta);
+      else if (emSala && !podeCtrl) {
+        const char *anfNome = "";
+        if (temMembros) {
+          for (int j = 0; j < jm->sala.n; j++) if (jm->sala.m[j].anf) { anfNome = jm->sala.m[j].nome; break; }
+        }
+        snprintf(cab, sizeof cab, i18n("Aguardando %s"), anfNome[0] ? anfNome : i18n("o anfitrião"));
+      } else if (resta > 0) snprintf(cab, sizeof cab, i18n(emSala ? "Próximo juntos em %d s" : "A seguir em %d s"), resta);
       else snprintf(cab, sizeof cab, "%s", i18n("A seguir"));
-      anelContagem(tx + 13.0f, ty + 13.0f, resta > 0 ? (float)resta / (float)ajustes_proximo_contagem() : 1.0f, a);
+      anelContagem(tx + 13.0f, ty + 13.0f, (resta > 0 && denom > 0) ? (float)resta / (float)denom : 1.0f, a);
       plrui_kicker(cab, tx + 26.0f + 12.0f, ty + 4.0f, 243, 242, 239, a * 0.62f);
       ty += 26.0f + 12.0f;
       { TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO, (px && px->nome[0]) ? px->nome : num, 243, 242, 239, 255, tw);
@@ -770,18 +847,41 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
         { TxtLinha l = txt_linha_corta(TXT_ILHA_SUB, est, 243, 242, 239, 140, tw);
           txt_desenhar_alpha(l, tx, ty, a); ty += (float)l.h + 10.0f; } }
       if (px && px->sinopse[0])
-        sinopse_bloco_corta(TXT_ILHA_SUB, px->sinopse, 243, 242, 239, tx, ty, tw, 28.5f, a * 0.68f, 2);
+        sinopse_bloco_corta(TXT_ILHA_SUB, px->sinopse, 243, 242, 239, tx, ty, tw, 28.5f, a * 0.68f, temMembros ? 1 : 2);
       { float by = ilha.y + ilha.h - 28.0f - 60.0f - (wrap ? 52 : 0);
+        if (temMembros) {
+          float my = by - 38.0f, mx = tx;
+          int nm = jm->sala.n < 5 ? jm->sala.n : 5, ativos = 0, prontos = 0;
+          for (int j = 0; j < nm; j++) {
+            const JsMembro *p = &jm->sala.m[j];
+            int pronto = p->on && (!strcmp(p->st, "pronto") || !strcmp(p->st, "tocando"));
+            if (p->on) { ativos++; if (pronto) prontos++; }
+            rec_avatar((GfxRect){ mx, my, 26.0f, 26.0f }, p->av, p->nome, p->id, (p->on ? 1.0f : 0.45f) * a);
+            gfx_cor((GfxRect){ mx + 18.0f, my + 18.0f, 8.0f, 8.0f }, 0.5f,
+                    !p->on ? 0.5f : pronto ? 0.35f : 0.95f,
+                    !p->on ? 0.5f : pronto ? 0.88f : 0.72f,
+                    !p->on ? 0.5f : pronto ? 0.52f : 0.25f, a);
+            mx += 32.0f;
+          }
+          { char mst[64];
+            snprintf(mst, sizeof mst, i18n("%d de %d na sala"), ativos ? prontos : nm, ativos ? ativos : nm);
+            TxtLinha ml = txt_linha_corta(TXT_MINI, mst, 243, 242, 239, 190, tw - (mx - tx) - 8.0f);
+            txt_desenhar_alpha(ml, mx + 6.0f, my + (26.0f - (float)ml.h) * 0.5f, a);
+          }
+        }
         if (aguardaCena && temProximo()) {   // continuar | proximo episodio, foco no OK
           float b0 = plrui_botao_video(tx, by, "Continuar assistindo", "pl_play-f", foco == 0 ? 1.0f : 0.0f, a);
-          float b1 = plrui_botao_video(tx + b0 + 16.0f, by, "Próximo episódio", NULL, foco == 1 ? 1.0f : 0.0f, a);
+          float b1 = plrui_botao_video(tx + b0 + 16.0f, by, podeCtrl ? "Próximo episódio" : "Aguardando anfitrião", NULL, foco == 1 ? 1.0f : 0.0f, a);
           if (visivel && a > 0.99f && a < 1.01f) {
             ponteiro_alvo(tx, by, b0, 60.0f, ponteiroCena, NULL, 0, 0);
             ponteiro_alvo(tx + b0 + 16.0f, by, b1, 60.0f, ponteiroCena, NULL, 1, 0);
           }
           return;
         }
-        float bw = plrui_botao_video(tx, by, aguardaCena ? "Cena pós-créditos — continuar assistindo" : "Começar agora", "pl_play-f", 1.0f, a);
+        float bw = plrui_botao_video(tx, by,
+                                     aguardaCena ? "Cena pós-créditos — continuar assistindo"
+                                                 : (podeCtrl ? "Começar agora" : "Aguardando anfitrião"),
+                                     "pl_play-f", 1.0f, a);
         if (visivel && a > 0.99f && a < 1.01f)   // so assentado (sem a subida)
           ponteiro_alvo(tx, by, bw, 60.0f, ponteiroComecar, NULL, 0, 0);
         plrui_dicas_video(dicasTeclas, dicasRotulos, 2,

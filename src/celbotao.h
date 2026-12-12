@@ -33,9 +33,12 @@
 #include "gfx.h"
 #include "ponteiro.h"
 
-enum { CELB_NENHUM = 0, CELB_SPOT, CELB_BUSCA, CELB_TECLADO, CELB_AMIGO, CELB_N };
+enum { CELB_NENHUM = 0, CELB_SPOT, CELB_BUSCA, CELB_TECLADO, CELB_AMIGO, CELB_ADDON, CELB_IMPORTAR, CELB_LOG, CELB_N };
 
 int  celb_disponivel(void);
+// "Type on your phone" for text fields. Desktop types on the physical keyboard;
+// pairing flows that need the phone for other reasons keep celb_disponivel().
+int  celb_digitar_disponivel(void);
 // Desenha o botao em `r` (quadrado) e registra o alvo do ponteiro: passar por
 // cima chama focar(a, b) do dono; o clique entrega OK, que o dono trata como
 // OK no botao (celb_abrir). `focado` = o foco do dono esta no botao agora.
@@ -79,8 +82,26 @@ float celb_embutido_altura(int dono, float w, float hMax);
 // no sistema de coordenadas de quem chama. Sem fundo nem camada: e conteudo
 // do dono.
 void  celb_desenhar_em(int dono, GfxRect r, float alpha);
+// O mesmo; sem QR (vencido, bloqueado, sem rede) mostra `aviso` no lugar da
+// frase do celb quando o OK do dono nao esta na acao de gerar outro.
+void  celb_desenhar_em_aviso(int dono, GfxRect r, float alpha, const char *aviso);
+// Hospedado e sem QR valido (vencido ou bloqueado): o OK do dono gera outro.
+int   celb_sem_qr(int dono);
+// Gera outro endereco no mesmo bloco hospedado (a acao do OK). 1 = gerou.
+int   celb_regerar(int dono);
+// Chave i18n curta do estado sem QR, sem mandar apertar OK (NULL com QR).
+const char *celb_aviso_curto(int dono);
 // Compact QR for the friends invitation; uses the same hosted token.
 void  celb_desenhar_qr_em(int dono, GfxRect r, float alpha);
+
+// QR de um endereco publico na moldura branca, canto de cima em (x, y); o lado
+// da moldura e celb_qr_lado(). Sem servidor: so o desenho.
+float celb_qr_lado(void);
+void  celb_qr_desenhar(const char *url, float x, float y, float a);
+void  celb_qr_desenhar_lado(const char *url, float x, float y, float lado, float a);
+void  celb_qr_desenhar_placa(const char *url, float x, float y, float lado, float raio, float a);
+// Solta a textura do ultimo QR desenhado (um endereco que deixou de valer).
+void  celb_qr_soltar(void);
 
 // --- testes ---
 // Onde o cartao (ou o bloco hospedado) ficou no ultimo desenho (0 se fechado).

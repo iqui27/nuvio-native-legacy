@@ -23,6 +23,8 @@
 #include <SDL2/SDL.h>
 
 void perfilsel_iniciar(void);
+// Antes dos atalhos e modais de app_evento, inclusive depois de sair da tela.
+int  perfilsel_gesto(const SDL_Event *e, int ativo);
 void perfilsel_evento(const SDL_Event *e);
 void perfilsel_atualizar(float dt, Uint32 agora);
 void perfilsel_desenhar(Uint32 agora);
@@ -58,6 +60,13 @@ typedef struct {
   int cont_tem[8];    /* cartao "continuar" montado por perfil */
 } PerfilSelTesteEstado;
 void perfilsel_teste_estado(PerfilSelTesteEstado *estado);
+#endif
+
+#ifdef AJUSTES_TESTE
+void perfilsel_lote4_teste_rede(int sync, int pendente);
+void perfilsel_lote4_teste_pin(int resultado);
+void perfilsel_lote4_teste_foco(int *slot, int *camada, int *tecla, int *previa, int *digitos);
+void perfilsel_teste_f01_f02(const char *nome, int digitosPreenchidos, int errado, int tentativas, int teclaFoco);
 #endif
 
 #endif

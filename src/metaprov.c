@@ -39,7 +39,15 @@ void metaprov_zerar_pausa(void) {
 // declara (idDoNuvio): id desconhecido "tt..." volta 200 com {"meta":{}}
 // (medido), e um "kitsu:"/"mal:" de anime nem sai daqui — um 404 dele
 // pausaria o provedor por um minuto para todo mundo.
+#ifdef NV_SHOT_HOOKS
+static MetaprovGet shotGet;
+void metaprov_shot_get(MetaprovGet get) { shotGet = get; }
+#endif
+
 char *metaprov_get_rede(const char *url, int seg, int *st, void *ctx) {
+#ifdef NV_SHOT_HOOKS
+  if (shotGet) return shotGet(url, seg, st, ctx);
+#endif
   Uint32 desde = SDL_GetTicks();
   char msg[240];
   const char *host = strstr(url, "://");
@@ -132,6 +140,16 @@ void metaprov_duracao(char *s, size_t n) {
   for (p = s; *p >= '0' && *p <= '9' && k < 5; p++, k++) v = v * 10 + (*p - '0');
   if (!k || v <= 0) return;
   while (*p == ' ') p++;
+  if (*p == 'h') {
+    int m = 0, km = 0;
+    const char *q = p + 1;
+    while (*q == ' ') q++;
+    for (; *q >= '0' && *q <= '9' && km < 4; q++, km++) m = m * 10 + (*q - '0');
+    while (*q == ' ') q++;
+    if (km > 0 && *q == 'm' && (!q[1] || !strcmp(q, "min")))
+      snprintf(s, n, "%dh %dmin", v, m);
+    return;
+  }
   if (*p == 'm' && (!p[1] || !strcmp(p, "min"))) snprintf(s, n, "%d min", v);
 }
 
@@ -287,6 +305,23 @@ char *metaprov_meta_cinemeta_com(const char *tipo, const char *id, int seg,
     } else if (result) *result = METAPROV_CINE_FOUND;
   } else { free(c); c = NULL; }
   return c;
+}
+
+void metaprov_chave_episodios(char *dst, size_t n, const char *tipo, const char *id,
+                              int addonOnly) {
+  metaprov_chave(dst, n, tipo, id);
+  if (addonOnly && n > 1) {
+    size_t u = strlen(dst);
+    snprintf(dst + u, n - u, "/epext");
+  }
+}
+
+char *metaprov_meta_ficha_episodios(const char *tipo, const char *id, int seg_cine,
+                                    int addonOnly, int *prov) {
+  if (!addonOnly)
+    return metaprov_meta_com(tipo, id, seg_cine, metaprov_get_rede, NULL, prov);
+  if (prov) *prov = -1;
+  return NULL;
 }
 
 char *metaprov_meta(const char *tipo, const char *id, int seg_cine, int *prov) {

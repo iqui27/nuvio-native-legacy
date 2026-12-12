@@ -2,9 +2,12 @@
 // rotas (todas conferidas na documentacao oficial), o que ficou de fora e o
 // modelo de fios.
 #include "simkl.h"
+#include "diario.h"
+#include "provvinculo.h"
 #include "perfisessao.h"
 #include "ajustes.h"
 #include "simklauth.h"
+#include "simklbib.h"
 #include "nuvem.h"
 #include "rede.h"
 #include "js.h"
@@ -29,6 +32,17 @@
 
 // Optional imports belong to consumers: public declarations keep producers strong.
 extern int trakt_enfeitar_lote_sessao(CatItem *, int, uint64_t) NV_PERFIL_OPCIONAL;
+extern int farolsinal_importacao_pode(int perfil, FarolNotaOrigem origem,
+                                      unsigned long long contaSig,
+                                      char *cursorOut, size_t cursorCap,
+                                      int *completoOut) NV_PERFIL_OPCIONAL;
+extern int farolsinal_importar_notas(int perfil, uint64_t sessao,
+                                     const FarolNotaSync *itens, int n) NV_PERFIL_OPCIONAL;
+extern int farolsinal_importacao_marcar(int perfil, uint64_t sessao,
+                                        FarolNotaOrigem origem,
+                                        unsigned long long contaSig,
+                                        const char *cursor, int completo) NV_PERFIL_OPCIONAL;
+extern void farol_gosto_atualizado_fundo(void) NV_PERFIL_OPCIONAL;
 
 #define SMK_API "https://api.simkl.com"
 // Retomada: o mesmo teto da fileira (CONT_MAX de descoberta.c) com folga para
@@ -115,6 +129,60 @@ static int lerObra(const char *oi, const char *of, CatItem *d, char *imdb,
   { int ano = (int)js_num(oi, of, "year", 0.0);
     if (ano > 1800) snprintf(d->meta, sizeof d->meta, "%d", ano); }
   return 1;
+}
+
+// Anime CW may ship `show` instead of nested `anime`, or ids at activity root (#714).
+static int idNumOk(double v, long *out) {
+  if (v <= 0.0 || v >= 2147483647.0) return 0;
+  *out = (long)v;
+  if (*out <= 0) return 0;
+  return 1;
+}
+
+static int lerIdsSimkl(const char *oi, const char *of, char *imdb, size_t nImdb,
+                       long *tmdb) {
+  const char *ii, *ifim;
+  long id;
+  double v;
+  if (tmdb) *tmdb = 0;
+  imdb[0] = 0;
+  if (!objetoRaiz(oi, of, "ids", &ii, &ifim)) return 0;
+  js_texto(ii, ifim, "imdb", imdb, nImdb);
+  if (imdb[0] == 't' && imdb[1] == 't') return 1;
+  imdb[0] = 0;
+  v = js_num(ii, ifim, "tmdb", 0);
+  if (idNumOk(v, &id)) {
+    snprintf(imdb, nImdb, "tmdb:%ld", id);
+    if (tmdb) *tmdb = id;
+    return 1;
+  }
+  v = js_num(ii, ifim, "simkl", 0);
+  if (idNumOk(v, &id)) { snprintf(imdb, nImdb, "simkl:%ld", id); return 1; }
+  return 0;
+}
+
+static int obraDeAssistindo(const char *p, const char *f, int anime,
+                            const char *chave, const char **oi, const char **of) {
+  char imdb[24];
+  CatItem d;
+  if (objetoRaiz(p, f, chave, oi, of)) {
+    if (!anime) return 1;
+    imdb[0] = 0;
+    if (lerObra(*oi, *of, &d, imdb, sizeof imdb)) return 1;
+    if (lerIdsSimkl(*oi, *of, imdb, sizeof imdb, NULL)) return 1;
+  } else if (!anime) return 0;
+  if (anime && objetoRaiz(p, f, "show", oi, of)) {
+    imdb[0] = 0;
+    if (lerObra(*oi, *of, &d, imdb, sizeof imdb)) return 1;
+    if (lerIdsSimkl(*oi, *of, imdb, sizeof imdb, NULL)) return 1;
+    return 0;
+  }
+  if (anime && lerIdsSimkl(p, f, imdb, sizeof imdb, NULL)) {
+    *oi = p;
+    *of = f;
+    return 1;
+  }
+  return 0;
 }
 
 // ------------------------------------------------------------ leitores puros
@@ -240,23 +308,20 @@ int simkl_ler_assistindo(const char *json, CatItem *dst, int max) {
     }
     if (t < 0 || e <= 0) goto watchingDropped;
     reason = "missing title object";
-    if (!objetoRaiz(p, f, chaves[k], &oi, &of)) goto watchingDropped;
+    if (!obraDeAssistindo(p, f, k == 1, chaves[k], &oi, &of)) goto watchingDropped;
     if (!lerObra(oi, of, d, imdb, sizeof imdb)) {
-      const char *ii, *ifim;
-      long id;
       reason = "missing supported id";
-      if (k != 1 || !objetoRaiz(oi, of, "ids", &ii, &ifim)) goto watchingDropped;
-      id = (long)js_num(ii, ifim, "tmdb", 0);
-      if (id > 0) snprintf(imdb, sizeof imdb, "tmdb:%ld", id);
-      else {
-        id = (long)js_num(ii, ifim, "simkl", 0);
-        if (id <= 0) goto watchingDropped;
-        snprintf(imdb, sizeof imdb, "simkl:%ld", id);
-      }
-    }
-    { const char *ii, *ifim;
-      if (objetoRaiz(oi, of, "ids", &ii, &ifim))
-        d->tmdb = (long)js_num(ii, ifim, "tmdb", 0);
+      if (k != 1) goto watchingDropped;
+      if (!lerIdsSimkl(oi, of, imdb, sizeof imdb, &d->tmdb) &&
+          (oi != p || !lerIdsSimkl(p, f, imdb, sizeof imdb, &d->tmdb)))
+        goto watchingDropped;
+      if (oi == p) js_texto_raiz_em(p, f, "title", d->titulo, sizeof d->titulo);
+    } else {
+      const char *ii, *ifim;
+      long tid;
+      if (objetoRaiz(oi, of, "ids", &ii, &ifim) &&
+          idNumOk(js_num(ii, ifim, "tmdb", 0), &tid))
+        d->tmdb = tid;
     }
     if (absoluto) animeAbsoluto(imdb, absoluto, &t, &e);
     d->temporada = t;
@@ -285,6 +350,33 @@ watchingDropped:
   return n;
 }
 
+static int contarListaGerada(const char *json, const char *lista) {
+  const char *p;
+  int n = 0;
+  for (p = js_array(json, NULL, lista); p && *p == '{'; p = js_prox(js_fim(p))) n++;
+  return n;
+}
+
+static int ptwIdsLista(const char *json, int serie, char ids[][24], int max) {
+  static const char *vetores[] = { "movies", "shows", "anime" };
+  static const char *chaves[]  = { "movie", "show", "anime" };
+  const char *p;
+  int n = 0, k;
+  if (!json || !ids) return 0;
+  for (k = serie ? 1 : 0; k < (serie ? 3 : 1) && n < max; k++)
+  for (p = js_array(json, NULL, vetores[k]); p && *p == '{' && n < max;
+       p = js_prox(js_fim(p))) {
+    const char *f = js_fim(p), *oi, *of;
+    CatItem d;
+    char imdb[24];
+    if (!objetoRaiz(p, f, chaves[k], &oi, &of) &&
+        (k != 2 || !objetoRaiz(p, f, "show", &oi, &of))) continue;
+    if (!lerObra(oi, of, &d, imdb, sizeof imdb)) continue;
+    snprintf(ids[n++], sizeof ids[0], "%s", imdb);
+  }
+  return n;
+}
+
 int simkl_ler_plantowatch(const char *json, int serie, CatItem *dst, int max) {
   static const char *vetores[] = { "movies", "shows", "anime" };
   static const char *chaves[]  = { "movie", "show", "anime" };
@@ -298,11 +390,13 @@ int simkl_ler_plantowatch(const char *json, int serie, CatItem *dst, int max) {
     CatItem *d = &dst[n];
     char imdb[24];
     memset(d, 0, sizeof *d);
-    if (!objetoRaiz(p, f, chaves[k], &oi, &of)) continue;
+    if (!objetoRaiz(p, f, chaves[k], &oi, &of) &&
+        (k != 2 || !objetoRaiz(p, f, "show", &oi, &of))) continue;
     if (!lerObra(oi, of, d, imdb, sizeof imdb)) continue;
     snprintf(d->imdb, sizeof d->imdb, "%s", imdb);
     snprintf(d->tipo, sizeof d->tipo, "%s", serie ? "series" : "movie");
     d->naLista = 1;
+    d->fontes = CAT_FONTE_SIMKL;
     d->listaFontes = 1u << AJ_SALVOS_SIMKL;
     // O mesmo acabamento de trakt_lista: arte deterministica pelo IMDb, sem
     // um GET por item, e o genero de sempre para a legenda do cartaz.
@@ -443,6 +537,19 @@ const char *simkl_rota_historico(int visto) {
 // `metodo`: 'G' GET, 'P' POST, 'D' DELETE. O token entra so no cabecalho, e
 // nada aqui imprime a URL — o client_id nao e segredo, mas o costume do app e
 // logar so o caminho (ver rede_url_publica).
+// A write reached Simkl: its activities moved, so the next list reader asks
+// again instead of trusting the last check (see SMK_BIB_FRESCA). Atomic:
+// writers may hold `trava`.
+// playSujo: the same for Continue watching's playback copy, which otherwise
+// waits for Simkl's playback timestamps to move (assinarPlayback).
+static int bibSujo, playSujo;
+static void bibSujar(char metodo, int st) {
+  if ((metodo == 'P' || metodo == 'D') && st >= 200 && st < 300) {
+    __atomic_store_n(&bibSujo, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&playSujo, 1, __ATOMIC_RELEASE);
+  }
+}
+
 static char *pedirComToken(char metodo, const char *caminho, const char *consulta,
                            const char *corpo, int *st, const char *tk) {
   char url[640], cid[200], nome[120], aut[400];
@@ -461,6 +568,7 @@ static char *pedirComToken(char metodo, const char *caminho, const char *consult
   if (metodo == 'P')      r = rede_postar_st(url, 20, cab, corpo ? corpo : "", st);
   else if (metodo == 'D') r = rede_apagar(url, 20, cab, st);
   else                    r = provedorBaixarSt(url, 25, cab, st);
+  bibSujar(metodo, *st);
   return r;
 }
 
@@ -542,6 +650,7 @@ static char *pedir(SmkPedido pedido, char metodo, const char *caminho, const cha
       r = all;
     }
   }
+  bibSujar(metodo, *st);
   return r;
 }
 
@@ -597,6 +706,26 @@ static void perfilSomar(PerfilDados *d, const struct tm *mes, const char *quando
   if (filme) snprintf(r->detalhe, sizeof r->detalhe, "Filme");
   else if (temporada > 0 && episodio > 0)
     snprintf(r->detalhe, sizeof r->detalhe, i18n("T%dE%d"), temporada, episodio);
+  else if (temporada < 0 && episodio > 0)   // an anime numbered across the show
+    snprintf(r->detalhe, sizeof r->detalhe, "E%d", episodio);
+}
+
+// The one TVDB season a per-season anime entry covers: "mapped_tvdb_seasons"
+// is [2] for Kaiju No. 8 Season 2, [1..23] for One Piece (one entry for the
+// whole show). 0 unless it is exactly one season after the first: an entry
+// for season 1 numbers its episodes like the whole show would.
+static int animeTemporadaUnica(const char *p, const char *f) {
+  const char *v, *vf, *q;
+  int n = 0, s = 0;
+  if (!valorRaiz(p, f, "mapped_tvdb_seasons", &v, &vf) || *v != '[') return 0;
+  for (q = v + 1; q < vf; ) {
+    while (q < vf && ((unsigned char)*q <= ' ' || *q == ',' || *q == ']')) q++;
+    if (q >= vf) break;
+    if (*q < '0' || *q > '9') return 0;
+    s = (int)strtol(q, (char **)&q, 10);
+    n++;
+  }
+  return n == 1 && s > 1 && s <= SHRT_MAX ? s : 0;
 }
 
 static void perfilLerTipo(const char *json, const char *lista, int filme,
@@ -607,7 +736,10 @@ static void perfilLerTipo(const char *json, const char *lista, int filme,
     char titulo[128] = "", imdb[24] = "", quando[48] = "";
     int runtime;
     PerfilDestaque r = {0};
-    if (!objetoRaiz(p, f, filme ? "movie" : !strcmp(lista, "anime") ? "anime" : "show", &obra, &obraFim)) continue;
+    // Simkl's anime lists put each item under "show"; "anime" is kept too.
+    if (!objetoRaiz(p, f, filme ? "movie" : "show", &obra, &obraFim) &&
+        (filme || strcmp(lista, "anime") || !objetoRaiz(p, f, "anime", &obra, &obraFim)))
+      continue;
     js_texto_raiz_em(obra, obraFim, "title", titulo, sizeof titulo);
     runtime = (int)js_num(obra, obraFim, "runtime", 0);
     if (objetoRaiz(obra, obraFim, "ids", &ids, &idsFim))
@@ -623,16 +755,30 @@ static void perfilLerTipo(const char *json, const char *lista, int filme,
       perfilSomar(d, mes, quando, &r, runtime, 1, 0, 0);
     } else {
       const char *s;
+      // Simkl files every anime episode under season 1 with its own number
+      // (One Piece E1122, Kaiju No. 8 Season 2's E8). A per-season entry is
+      // labelled by its TVDB placement (S2E8, as Continue watching numbers
+      // it); one numbered across the show by that number alone (E1122).
+      int anime = !strcmp(lista, "anime"), unica = anime ? animeTemporadaUnica(p, f) : 0;
       for (s = js_array(p, f, "seasons"); s && *s == '{'; s = js_prox(js_fim(s))) {
         const char *sf = js_fim(s), *e;
         int temporada = (int)js_num(s, sf, "number", 0);
         for (e = js_array(s, sf, "episodes"); e && *e == '{'; e = js_prox(js_fim(e))) {
-          const char *ef = js_fim(e);
+          const char *ef = js_fim(e), *tv, *tvf;
           int episodio = (int)js_num(e, ef, "number", 0);
           int duracao = (int)js_num(e, ef, "runtime", runtime);
+          int t = temporada, ep = episodio;
+          if (anime && temporada <= 1) {
+            t = -1;
+            if (unica && objetoRaiz(e, ef, "tvdb", &tv, &tvf) &&
+                (int)js_num(tv, tvf, "season", 0) > 0 && (int)js_num(tv, tvf, "episode", 0) > 0) {
+              t = (int)js_num(tv, tvf, "season", 0);
+              ep = (int)js_num(tv, tvf, "episode", 0);
+            }
+          }
           quando[0] = 0;
           js_texto_raiz_em(e, ef, "watched_at", quando, sizeof quando);
-          perfilSomar(d, mes, quando, &r, duracao, 0, temporada, episodio);
+          perfilSomar(d, mes, quando, &r, duracao, 0, t, ep);
         }
       }
     }
@@ -686,6 +832,7 @@ int simkl_perfil_ler(const char *settings, const char *itens,
   if (mes.tm_mon == 1) dias = ((mes.tm_year + 1900) % 4 == 0) ? 29 : 28;
   else if (mes.tm_mon == 3 || mes.tm_mon == 5 || mes.tm_mon == 8 || mes.tm_mon == 10) dias = 30;
   d->nDias = dias;
+  d->diaHoje = mes.tm_mday;
   primeiro = mes; primeiro.tm_mday = 1; primeiro.tm_hour = primeiro.tm_min = primeiro.tm_sec = 0;
   primeiro.tm_isdst = -1; mktime(&primeiro); d->primeiroDiaSemana = primeiro.tm_wday;
   for (int i = 0; i < d->nDias; i++) if (d->atividade[i]) d->diasAtivosMes++;
@@ -699,6 +846,53 @@ int simkl_perfil_ler(const char *settings, const char *itens,
   return 1;
 }
 
+static void trocar(char **dst, char *novo) { free(*dst); *dst = novo; }
+
+static int pedidoPerfil(SmkPedido p);
+static char *bibAtualizada(SmkPedido pedido, int perfil, char **ativ, int *conferida);
+
+static char *perfilSettings;
+static char perfilSettingsQuando[48];
+static uint64_t perfilSettingsSessao, perfilSettingsGeracao;
+
+// The month's stats from the library in memory: it holds every watched
+// episode with its date, and perfilLerTipo keeps only this month's. One
+// check with Simkl at most (shared with the list readers), and the settings
+// only when they moved: an open with nothing changed sends 0 or 1 request
+// instead of 2. -1 when there is no library (the caller asks Simkl).
+static int perfilDaBiblioteca(PerfilDados *d, time_t agora) {
+  SmkPedido pedido = pedidoCapturar();
+  char *lib, *ativ = NULL, *settings = NULL, quando[48] = "";
+  const char *af, *s, *sf;
+  int perfil, st = 0, guardado = 0, ok;
+  if (!pedido.aut[0] || (perfil = pedidoPerfil(pedido)) < 0) return -1;
+  if (!(lib = bibAtualizada(pedido, perfil, &ativ, NULL))) { free(ativ); return -1; }
+  if (ativ && (af = js_fim(ativ)) && objetoRaiz(ativ, af, "settings", &s, &sf))
+    js_texto_raiz_em(s, sf, "all", quando, sizeof quando);
+  if (quando[0] && pedidoTravar(pedido)) {
+    if (perfilSettings && perfilSettingsSessao == pedido.sessao &&
+        perfilSettingsGeracao == pedido.geracao && !strcmp(perfilSettingsQuando, quando))
+      settings = strdup(perfilSettings), guardado = 1;
+    pedidoDestravar();
+  }
+  if (!settings) {
+    settings = pegar(pedido, "/users/settings", NULL, &st);
+    if (settings && quando[0] && pedidoTravar(pedido)) {
+      trocar(&perfilSettings, strdup(settings));
+      snprintf(perfilSettingsQuando, sizeof perfilSettingsQuando, "%s", quando);
+      perfilSettingsSessao = pedido.sessao;
+      perfilSettingsGeracao = pedido.geracao;
+      pedidoDestravar();
+    }
+  }
+  ok = pedidoAtual(pedido) && simkl_perfil_ler(settings, lib, d, agora);
+  printf("[simkl] profile: month from the library, settings %s\n",
+         guardado ? "unchanged" : settings ? "asked" : "unavailable");
+  fflush(stdout);
+  free(settings); free(lib); free(ativ);
+  return ok;
+}
+
 int simkl_perfil(PerfilDados *d) {
   char inicio[48], consulta[256], tk[300];
   unsigned long long credencial;
@@ -707,6 +901,8 @@ int simkl_perfil(PerfilDados *d) {
   struct tm primeiro, utc;
   int st = 0, ok;
   if (!d) return 0;
+  if ((ok = perfilDaBiblioteca(d, agora)) >= 0) return ok;
+  // No library yet (first download failed): the month asked from Simkl.
   credencial = simklauth_credencial_copiar(tk, sizeof tk);
   if (!tk[0]) return 0;
   settings = pedirComToken('G', "/users/settings", NULL, NULL, &st, tk);
@@ -723,6 +919,382 @@ int simkl_perfil(PerfilDados *d) {
        simkl_perfil_ler(settings, itens, d, agora);
   free(settings); free(itens);
   return ok;
+}
+
+// ------------------------------------------------------------ vistos (issue #643)
+
+static long long vistoEpoch(const char *iso) {
+  struct tm t = {0};
+  int a, m, d, h = 0, mi = 0, s = 0;
+  if (!iso || sscanf(iso, "%d-%d-%dT%d:%d:%d", &a, &m, &d, &h, &mi, &s) < 3) return 0;
+  t.tm_year = a - 1900; t.tm_mon = m - 1; t.tm_mday = d;
+  t.tm_hour = h; t.tm_min = mi; t.tm_sec = s;
+  return (long long)timegm(&t);
+}
+
+// Insere em ordem decrescente; mesmo imdb+T:E fica com o mais novo.
+static void vistoAdd(SimklVisto *dst, int *n, int max, const SimklVisto *v) {
+  int i, k;
+  for (i = 0; i < *n; i++)
+    if (!strcmp(dst[i].imdb, v->imdb) && dst[i].temporada == v->temporada &&
+        dst[i].episodio == v->episodio) {
+      if (dst[i].quando >= v->quando) return;
+      memmove(dst + i, dst + i + 1, sizeof *dst * (size_t)(*n - i - 1)); (*n)--;
+      break;
+    }
+  for (k = 0; k < *n && dst[k].quando >= v->quando; k++) ;
+  if (k >= max) return;
+  if (*n < max) (*n)++;
+  memmove(dst + k + 1, dst + k, sizeof *dst * (size_t)(*n - k - 1));
+  dst[k] = *v;
+}
+
+static void vistosTipo(const char *json, const char *lista, int filme,
+                       SimklVisto *dst, int *n, int max) {
+  const char *p;
+  int semData = 0;
+  for (p = js_array(json, NULL, lista); p && *p == '{'; p = js_prox(js_fim(p))) {
+    const char *f = js_fim(p), *obra, *obraFim, *ids, *idsFim;
+    SimklVisto v = {0};
+    char quando[48] = "";
+    // Simkl's anime lists put each item under "show"; "anime" is kept too.
+    if (!objetoRaiz(p, f, filme ? "movie" : "show", &obra, &obraFim) &&
+        (filme || strcmp(lista, "anime") || !objetoRaiz(p, f, "anime", &obra, &obraFim)))
+      continue;
+    js_texto_raiz_em(obra, obraFim, "title", v.titulo, sizeof v.titulo);
+    if (objetoRaiz(obra, obraFim, "ids", &ids, &idsFim)) js_texto(ids, idsFim, "imdb", v.imdb, sizeof v.imdb);
+    if (!imdbValido(v.imdb)) continue;
+    snprintf(v.poster, sizeof v.poster, "https://images.metahub.space/poster/medium/%s/img", v.imdb);
+    if (filme) {
+      snprintf(v.tipo, sizeof v.tipo, "movie");
+      js_texto_raiz_em(p, f, "last_watched_at", quando, sizeof quando);
+      v.quando = vistoEpoch(quando);
+      if (v.quando) vistoAdd(dst, n, max, &v);
+    } else {
+      const char *s;
+      snprintf(v.tipo, sizeof v.tipo, "series");
+      for (s = js_array(p, f, "seasons"); s && *s == '{'; s = js_prox(js_fim(s))) {
+        const char *sf = js_fim(s), *e;
+        int temporada = (int)js_num(s, sf, "number", 0);
+        for (e = js_array(s, sf, "episodes"); e && *e == '{'; e = js_prox(js_fim(e))) {
+          const char *ef = js_fim(e);
+          quando[0] = 0;
+          js_texto_raiz_em(e, ef, "watched_at", quando, sizeof quando);
+          v.temporada = temporada; v.episodio = (int)js_num(e, ef, "number", 0);
+          v.quando = vistoEpoch(quando);
+          if (v.quando) vistoAdd(dst, n, max, &v); else semData++;
+        }
+      }
+    }
+  }
+  if (semData) printf("[simkl] %d episodio(s) sem watched_at descartados em %s\n", semData, lista);
+}
+
+int simkl_ler_vistos(const char *json, SimklVisto *dst, int max) {
+  int n = 0;
+  if (!dst || max <= 0 || !perfilHistoricoValido(json)) return 0;
+  vistosTipo(json, "movies", 1, dst, &n, max);
+  vistosTipo(json, "shows", 0, dst, &n, max);
+  vistosTipo(json, "anime", 0, dst, &n, max);
+  return n;
+}
+
+int simkl_atividades_notas_mudaram(const char *velho, const char *novo) {
+  static const char *const blocos[] = { "tv_shows", "anime", "movies" };
+  const char *vf, *nf;
+  if (!novo) return 0;
+  if (!velho) return 1;
+  vf = js_fim(velho);
+  nf = js_fim(novo);
+  if (!vf || !nf) return 1;
+  for (int b = 0; b < 3; b++) {
+    const char *vi, *vfim, *ni, *nfim;
+    char x[48] = "", y[48] = "";
+    if (!objetoRaiz(velho, vf, blocos[b], &vi, &vfim) ||
+        !objetoRaiz(novo, nf, blocos[b], &ni, &nfim))
+      return 1;
+    js_texto_raiz_em(vi, vfim, "rated_at", x, sizeof x);
+    js_texto_raiz_em(ni, nfim, "rated_at", y, sizeof y);
+    if (strcmp(x, y)) return 1;
+  }
+  return 0;
+}
+
+typedef char SimklDataNota[48];
+
+static void notaAdicionar(FarolNotaSync *dst, SimklDataNota *datas, int *n, int max,
+                          const FarolNotaSync *nota, const char *data) {
+  int pos = *n;
+  if (datas) {
+    // Retém o início cronológico, inclusive o primeiro registro fora do lote.
+    // Notas sem data conhecida vêm primeiro e não adiantam o cursor.
+    while (pos > 0 && dst[pos - 1].quando > nota->quando) pos--;
+  }
+  if (pos >= max) return;
+  if (*n < max) (*n)++;
+  size_t mover = (size_t)(*n - pos - 1);
+  if (mover) memmove(dst + pos + 1, dst + pos, mover * sizeof *dst);
+  dst[pos] = *nota;
+  if (datas) {
+    if (mover) memmove(datas + pos + 1, datas + pos, mover * sizeof *datas);
+    snprintf(datas[pos], sizeof datas[pos], "%s", data);
+  }
+}
+
+static void lerNotasLista(const char *ini, const char *fim, const char *chave,
+                          int tipoItem, int ehAnime, FarolNotaSync *dst, int *n, int max,
+                          SimklDataNota *datas, char *maisNova, size_t cap, int *mal) {
+  const char *v, *vf, *p;
+  if (!valorRaiz(ini, fim, chave, &v, &vf)) return;
+  while (vf > v && (unsigned char)vf[-1] <= ' ') vf--;
+  if (vf - v == 4 && !strncmp(v, "null", 4)) return;
+  if (*v != '[' || vf <= v + 1 || vf[-1] != ']') { *mal = 1; return; }
+  p = v + 1;
+  while (p < vf - 1 && (unsigned char)*p <= ' ') p++;
+  if (p >= vf - 1) return;
+  for (;;) {
+    const char *f, *obra, *ofim, *ids, *idsf;
+    char imdb[24] = "", quando[48] = "";
+    if (*p != '{') { *mal = 1; return; }
+    f = js_fim(p);
+    if (!f || f <= p || f >= vf || f[-1] != '}') { *mal = 1; return; }
+    double nota = js_num(p, f, "user_rating", -1.0);
+    if (nota < 0.0) nota = js_num(p, f, "rating", -1.0);
+    if (nota >= 0.0 && nota <= 10.0 && trunc(nota) == nota && (datas || *n < max)) {
+      int achouObra = ehAnime
+        ? (objetoRaiz(p, f, "anime", &obra, &ofim) ||
+           objetoRaiz(p, f, "show", &obra, &ofim) ||
+           objetoRaiz(p, f, "movie", &obra, &ofim))
+        : (tipoItem == DIARIO_FILME
+            ? objetoRaiz(p, f, "movie", &obra, &ofim)
+            : (objetoRaiz(p, f, "show", &obra, &ofim) ||
+               objetoRaiz(p, f, "anime", &obra, &ofim)));
+      if (!achouObra) { obra = p; ofim = f; }
+      if (objetoRaiz(obra, ofim, "ids", &ids, &idsf)) {
+        FarolNotaSync it = {0};
+        double tmdb = js_num(ids, idsf, "tmdb", 0.0);
+        if (isfinite(tmdb) && trunc(tmdb) == tmdb) (void)idNumOk(tmdb, &it.tmdb);
+        js_texto(ids, idsf, "imdb", imdb, sizeof imdb);
+        if (imdbValido(imdb)) snprintf(it.id, sizeof it.id, "%s", imdb);
+        else if (it.tmdb > 0) snprintf(it.id, sizeof it.id, "tmdb:%ld", it.tmdb);
+        if (it.id[0]) {
+          it.tipo = tipoItem;
+          it.nota = (int8_t)nota;
+          it.origem = FSIN_ORIG_SIMKL;
+          if (!js_texto_raiz_em(p, f, "user_rated_at", quando, sizeof quando))
+            js_texto_raiz_em(p, f, "rated_at", quando, sizeof quando);
+          it.quando = quando[0] ? vistoEpoch(quando) : 0;
+          if (it.quando <= 0) quando[0] = 0;
+          if (maisNova && cap && quando[0] && strcmp(quando, maisNova) > 0)
+            snprintf(maisNova, cap, "%s", quando);
+          notaAdicionar(dst, datas, n, max, &it, quando);
+        }
+      }
+    }
+    p = f;
+    while (p < vf - 1 && (unsigned char)*p <= ' ') p++;
+    if (p == vf - 1) break;
+    if (*p != ',') { *mal = 1; return; }
+    p++;
+    while (p < vf - 1 && (unsigned char)*p <= ' ') p++;
+    if (p >= vf - 1) { *mal = 1; return; }
+  }
+}
+
+static int lerNotasCom(const char *json, FarolNotaSync *dst, int max,
+                       SimklDataNota *datas, char *maisNovaOut, size_t maisNovaCap,
+                       int animeTipo) {
+  const char *ini = json, *fim, *tail;
+  int n = 0, mal = 0;
+  if (maisNovaOut && maisNovaCap) maisNovaOut[0] = 0;
+  if (!json || !dst || max <= 0) return -1;
+  while (*ini && (unsigned char)*ini <= ' ') ini++;
+  if (*ini != '{') return -1;
+  fim = js_fim(ini);
+  if (!fim || fim <= ini || fim[-1] != '}') return -1;
+  tail = fim;
+  while (*tail && (unsigned char)*tail <= ' ') tail++;
+  if (*tail) return -1;
+  lerNotasLista(ini, fim, "movies", DIARIO_FILME, 0, dst, &n, max, datas, maisNovaOut, maisNovaCap, &mal);
+  lerNotasLista(ini, fim, "shows", DIARIO_SERIE, 0, dst, &n, max, datas, maisNovaOut, maisNovaCap, &mal);
+  lerNotasLista(ini, fim, "anime", animeTipo, 1, dst, &n, max, datas, maisNovaOut, maisNovaCap, &mal);
+  return mal ? -1 : n;
+}
+
+static int lerNotas(const char *json, FarolNotaSync *dst, int max,
+                    SimklDataNota *datas, char *maisNovaOut, size_t maisNovaCap) {
+  return lerNotasCom(json, dst, max, datas, maisNovaOut, maisNovaCap, DIARIO_SERIE);
+}
+
+int simkl_ler_notas(const char *json, FarolNotaSync *dst, int max,
+                    char *maisNovaOut, size_t maisNovaCap) {
+  return lerNotas(json, dst, max, NULL, maisNovaOut, maisNovaCap);
+}
+
+// Only activities are polled. HTTP, token files and persistence stay off UI.
+#define VISTOS_TTL_S 120
+#define VISTOS_CACHE_MAX 24
+#define VISTOS_PERFIS 16
+static struct {
+  SimklVisto itens[VISTOS_CACHE_MAX];
+  int n, vivo, pronto;
+  char nome[128], datas[3][48];
+  time_t quando;
+} vistosCache[VISTOS_PERFIS + 1];
+static unsigned vistosRev;
+unsigned simkl_vistos_revisao(void) { return __atomic_load_n(&vistosRev, __ATOMIC_ACQUIRE); }
+typedef struct {
+  int perfil;
+  SmkPedido pedido;
+} VistosPedido;
+
+// Reuse the scrobble journal's stable token fingerprint; never persist tokens.
+static void scrobbleJornalNome(char *, size_t, const char *);
+static void vistosNome(char *dst, size_t tam, int perfil, const char *tk) {
+  char vinculo[80]; scrobbleJornalNome(vinculo, sizeof vinculo, tk);
+  snprintf(dst, tam, "simkl-history-p%d-%s", perfil, vinculo);
+}
+
+// Local, versioned binary records encoded as hex for dados_gravar's atomic
+// string writer. A different record size/ABI invalidates this disposable cache.
+static int vistosDisco(const char *nome, SimklVisto *itens, int *n,
+                        char datas[3][48], int gravar) {
+  size_t bytes = sizeof *itens * (size_t)*n;
+  char *b;
+  if (gravar) {
+    b = calloc(1, 256 + bytes * 2); if (!b) return 0;
+    int k = snprintf(b, 256, "SMKH1 %zu %d\n%s\n%s\n%s\n", sizeof *itens, *n, datas[0], datas[1], datas[2]);
+    const unsigned char *p = (const unsigned char *)itens;
+    static const char hex[] = "0123456789abcdef";
+    for (size_t i = 0; i < bytes; i++) { b[k++] = hex[p[i] >> 4]; b[k++] = hex[p[i] & 15]; }
+    int ok = dados_gravar(nome, b); free(b); return ok;
+  }
+  b = dados_ler(nome); if (!b) return 0;
+  size_t tamanho = 0; int qtd = 0, k = 0;
+  int ok = sscanf(b, "SMKH1 %zu %d\n%47[^\n]\n%47[^\n]\n%47[^\n]\n%n",
+                  &tamanho, &qtd, datas[0], datas[1], datas[2], &k) == 5;
+  bytes = qtd >= 0 && qtd <= VISTOS_CACHE_MAX ? sizeof *itens * (size_t)qtd : 0;
+  ok = ok && tamanho == sizeof *itens && qtd >= 0 && qtd <= VISTOS_CACHE_MAX &&
+       strlen(b + k) == bytes * 2;
+  for (int i = 0; ok && i < 3; i++) ok = js_ms_iso(datas[i]) > 0;
+  unsigned char *p = (unsigned char *)itens;
+  for (size_t i = 0; ok && i < bytes; i++) {
+    unsigned v = 0;
+    const char *hex = "0123456789abcdef";
+    if (!strchr(hex, b[k + i * 2]) || !strchr(hex, b[k + i * 2 + 1]) ||
+        sscanf(b + k + i * 2, "%2x", &v) != 1) ok = 0; else p[i] = (unsigned char)v;
+  }
+  for (int i = 0; ok && i < qtd; i++)
+    ok = memchr(itens[i].imdb, 0, sizeof itens[i].imdb) &&
+         memchr(itens[i].tipo, 0, sizeof itens[i].tipo) &&
+         memchr(itens[i].titulo, 0, sizeof itens[i].titulo) &&
+         memchr(itens[i].poster, 0, sizeof itens[i].poster);
+  if (ok) *n = qtd;
+  free(b); return ok;
+}
+
+static int vistosDatas(const char *json, char datas[3][48]) {
+  static const char *tipos[] = { "movies", "tv_shows", "anime" };
+  if (!json || *json != '{' || js_fim(json)[-1] != '}') return 0;
+  const char *end = js_fim(json);
+  while (*end && (unsigned char)*end <= ' ') end++;
+  if (*end) return 0;
+  for (int i = 0; i < 3; i++) {
+    const char *p, *fim;
+    const char *v, *vf;
+    if (!objetoRaiz(json, js_fim(json), tipos[i], &p, &fim) ||
+        !valorRaiz(p, fim, "completed", &v, &vf)) return 0;
+    // An unused list has a null timestamp, not a reason to refetch everything.
+    if (vf - v == 4 && !strncmp(v, "null", 4))
+      snprintf(datas[i], 48, "1970-01-01T00:00:01Z");
+    else if (!js_texto_raiz_em(p, fim, "completed", datas[i], 48) ||
+             !js_ms_iso(datas[i])) return 0;
+  }
+  return 1;
+}
+
+static void *fioVistos(void *u) {
+  VistosPedido a = *(VistosPedido *)u; free(u);
+  SimklVisto itens[VISTOS_CACHE_MAX] = {0}, novos[VISTOS_CACHE_MAX] = {0};
+  char tk[300] = "", atual[300] = "", nome[128];
+  char datas[3][48] = {{0}}, recebidas[3][48] = {{0}};
+  int n = 0, st = 0, pronto = 0, vinculado = 0;
+  if (!simklauth_token_perfil(a.perfil, tk, sizeof tk)) goto fim;
+  vistosNome(nome, sizeof nome, a.perfil, tk);
+  if (!pedidoTravar(a.pedido)) goto fim;
+  if (vistosCache[a.perfil].pronto && !strcmp(vistosCache[a.perfil].nome, nome)) {
+    n = vistosCache[a.perfil].n;
+    memcpy(itens, vistosCache[a.perfil].itens, sizeof itens);
+    memcpy(datas, vistosCache[a.perfil].datas, sizeof datas);
+    pronto = 1;
+  }
+  pedidoDestravar();
+  if (!pronto) pronto = vistosDisco(nome, itens, &n, datas, 0);
+  char *r = pedirComToken('G', "/sync/activities", NULL, NULL, &st, tk);
+  int valido = st >= 200 && st < 300 && vistosDatas(r, recebidas);
+  free(r);
+  if (valido && (!pronto || memcmp(datas, recebidas, sizeof datas))) {
+    char consulta[256] = "extended=full&episode_watched_at=yes";
+    if (pronto) {
+      // Earliest prior type watermark covers independent movie/show/anime updates.
+      const char *desde = datas[0];
+      for (int i = 1; i < 3; i++) if (js_ms_iso(datas[i]) < js_ms_iso(desde)) desde = datas[i];
+      char escaped[160]; nuvem_url_escapar(desde, escaped, sizeof escaped);
+      snprintf(consulta, sizeof consulta, "extended=full&episode_watched_at=yes&date_from=%s", escaped);
+    }
+    if (!pedidoAtual(a.pedido)) goto fim;
+    r = pedirComToken('G', "/sync/all-items/all/completed", consulta, NULL, &st, tk);
+    if (st >= 200 && st < 300 && perfilHistoricoValido(r)) {
+      int nn = simkl_ler_vistos(r, novos, VISTOS_CACHE_MAX);
+      for (int i = 0; i < nn; i++) vistoAdd(itens, &n, VISTOS_CACHE_MAX, &novos[i]);
+      memcpy(datas, recebidas, sizeof datas); pronto = 1;
+    }
+    free(r);
+  }
+  vinculado = simklauth_token_perfil(a.perfil, atual, sizeof atual) && !strcmp(tk, atual);
+  if (vinculado && pronto && pedidoAtual(a.pedido))
+    // Disk I/O never holds the cache mutex read by UI.
+    vistosDisco(nome, itens, &n, datas, 1);
+fim:
+  memset(tk, 0, sizeof tk); memset(atual, 0, sizeof atual);
+  if (pedidoTravar(a.pedido)) {
+    int publicar = vinculado && pronto;
+    if (publicar) {
+      memcpy(vistosCache[a.perfil].itens, itens, sizeof itens);
+      memcpy(vistosCache[a.perfil].datas, datas, sizeof datas);
+      snprintf(vistosCache[a.perfil].nome, sizeof vistosCache[a.perfil].nome, "%s", nome);
+      vistosCache[a.perfil].n = n; vistosCache[a.perfil].pronto = 1;
+    } else if (!vinculado) {
+      publicar = vistosCache[a.perfil].pronto;
+      vistosCache[a.perfil].n = vistosCache[a.perfil].pronto = 0;
+    }
+    vistosCache[a.perfil].vivo = 0;
+    if (publicar) __atomic_add_fetch(&vistosRev, 1, __ATOMIC_RELEASE);
+    pedidoDestravar();
+  }
+  return NULL;
+}
+
+int simkl_vistos_perfil(int perfil, SimklVisto *dst, int max) {
+  if (perfil < 1 || perfil > VISTOS_PERFIS || !dst || max <= 0) return 0;
+  SmkPedido pedido = pedidoCapturar();
+  if (!pedidoTravar(pedido)) return 0;
+  time_t agora = time(NULL);
+  if (!vistosCache[perfil].vivo && (!vistosCache[perfil].quando ||
+      agora - vistosCache[perfil].quando >= VISTOS_TTL_S)) {
+    VistosPedido *a = malloc(sizeof *a);
+    if (a) {
+      a->perfil = perfil; a->pedido = pedido;
+      pthread_t t;
+      vistosCache[perfil].vivo = 1;
+      if (!pthread_create(&t, NULL, fioVistos, a)) {
+        vistosCache[perfil].quando = agora; pthread_detach(t);
+      } else { vistosCache[perfil].vivo = 0; free(a); }
+    }
+  }
+  int n = vistosCache[perfil].n < max ? vistosCache[perfil].n : max;
+  memcpy(dst, vistosCache[perfil].itens, sizeof *dst * (size_t)n);
+  pedidoDestravar(); return n;
 }
 
 // Assinatura barata de um corpo (FNV-1a). 0 = sem corpo.
@@ -747,9 +1319,13 @@ static int nPlay;
 static char proxIds[SMK_PLAY_MAX][28];
 static int nProx;
 // Plan to Watch conhecido: o que a ultima leitura trouxe e o que o "+" daqui
-// pos depois dela. E so a guarda do "-" (ver simkl.h).
+// pos depois dela, com a confianca dessa prova para a guarda destrutiva.
 static char ptw[SMK_PTW_MAX][24];
+static unsigned char ptwEscrito[SMK_PTW_MAX];
 static int nPtw;
+static int ptwPronto;
+static int ptwIntegro;
+static int ptwConclusivo;
 
 // CACHE PELO /sync/activities. A doc e explicita: "For continuous sync, do NOT
 // call /sync/all-items on a timer", e ameaca suspender o client_id. A regra
@@ -759,11 +1335,23 @@ static int nPtw;
 // o que a doc chama de "the cheapest call in the API". Nao usa date_from: as
 // listas lidas aqui (watching, plantowatch) sao pequenas, e o incremental
 // exigiria guardar e fundir o estado entre arranques.
-static unsigned long assCw, assPtw;
-static char *corpoPlay, *corpoAssist, *corpoAssistAnime,
-            *corpoPtwFilmes, *corpoPtwSeries, *corpoPtwAnime;
+static unsigned long assCw;
+static char *corpoPlay;
 
-static void trocar(char **dst, char *novo) { free(*dst); *dst = novo; }
+// THE LIBRARY IN MEMORY, for the session. Loaded in the background when the
+// profile opens (simkl_biblioteca_iniciar): the saved copy first, then the
+// network only when /sync/activities moved since it.
+// Under `trava`. The body is replaced whole, never edited in place.
+static char *bibCorpo;      // all-items body
+static char *bibAtiv;       // the activities it reflects; NULL = unknown
+static uint64_t bibSessao, bibGeracao;
+static time_t bibConferida; // last activities check that reached Simkl
+static int bibFio;          // a loader is running for bibFioSessao/Geracao
+static int bibVivos;        // loader threads alive, of any session
+static time_t bibTentarApos;
+static unsigned bibFalhas;
+static uint64_t bibFioSessao, bibFioGeracao;
+static pthread_cond_t bibMudou = PTHREAD_COND_INITIALIZER;
 
 static void scrobbleZerar(void);
 
@@ -774,23 +1362,1041 @@ void simkl_esquecer(void) {
   listaFioVivo = 0;
   __atomic_store_n(&listaEstado, SMK_OP_NENHUMA, __ATOMIC_RELEASE);
   nPlay = nProx = nPtw = 0;
-  assCw = assPtw = 0;
-  trocar(&corpoPlay, NULL); trocar(&corpoAssist, NULL);
-  trocar(&corpoAssistAnime, NULL);
-  trocar(&corpoPtwFilmes, NULL); trocar(&corpoPtwSeries, NULL);
-  trocar(&corpoPtwAnime, NULL);
+  ptwPronto = 0;
+  memset(ptwEscrito, 0, sizeof ptwEscrito);
+  ptwIntegro = ptwConclusivo = 0;
+  memset(vistosCache, 0, sizeof vistosCache);
+  __atomic_add_fetch(&vistosRev, 1, __ATOMIC_RELEASE);
+  assCw = 0;
+  trocar(&corpoPlay, NULL);
+  trocar(&perfilSettings, NULL);
+  perfilSettingsQuando[0] = 0;
+  trocar(&bibCorpo, NULL); trocar(&bibAtiv, NULL);
+  bibSessao = bibGeracao = 0;
+  bibConferida = 0;
+  bibTentarApos = 0;
+  bibFalhas = 0;
+  bibFio = 0;
+  pthread_cond_broadcast(&bibMudou);
   pthread_mutex_unlock(&trava);
 }
 
 void simkl_abrir_sessao(void) { simkl_esquecer(); }
 
-static unsigned long atividades(SmkPedido pedido) {
-  int st = 0;
-  char *r = pegar(pedido, "/sync/activities", NULL, &st);
-  unsigned long h = assinar(r);
-  free(r);
-  return h;
+// The playback timestamps of the activities (tv_shows, anime, movies), as
+// Simkl's sync guide asks: marking an episode watched or changing a list
+// moves "all" but not these, and the paused items are the same. An answer
+// without them (older data, the test fakes) falls back to the whole
+// activities, as before.
+static unsigned long assinarPlayback(const char *ativ) {
+  static const char *const blocos[] = { "tv_shows", "anime", "movies" };
+  const char *f, *o, *of, *v, *vf;
+  char junto[200] = "";
+  size_t usado = 0;
+  int achou = 0;
+  if (!ativ || !(f = js_fim(ativ))) return assinar(ativ);
+  for (int b = 0; b < 3; b++) {
+    int n;
+    if (!objetoRaiz(ativ, f, blocos[b], &o, &of) || !valorRaiz(o, of, "playback", &v, &vf)) {
+      n = snprintf(junto + usado, sizeof junto - usado, "-|");
+    } else {
+      achou = 1;
+      n = snprintf(junto + usado, sizeof junto - usado, "%.*s|", (int)(vf - v), v);
+    }
+    if (n < 0 || (size_t)n >= sizeof junto - usado) return assinar(ativ);
+    usado += (size_t)n;
+  }
+  return achou ? assinar(junto) : assinar(ativ);
 }
+
+
+// THE SAVED LIBRARY (simklbib.h). The whole pull below joins its answers (one
+// per type, or per status over max_items) into one body of all-items' shape,
+// and saves it with the activities
+// asked just before: a later delta from that "all" may repeat a change, never
+// miss one.
+typedef struct { char *p; size_t n, cap; } SmkTexto;
+
+static int textoPor(SmkTexto *t, const char *s, size_t n) {
+  if (t->n + n + 1 > t->cap) {
+    size_t cap = t->cap ? t->cap : 4096;
+    char *novo;
+    while (cap < t->n + n + 1) cap *= 2;
+    if (cap > REDE_CORPO_MAXIMO || !(novo = realloc(t->p, cap))) return 0;
+    t->p = novo; t->cap = cap;
+  }
+  memcpy(t->p + t->n, s, n);
+  t->n += n;
+  t->p[t->n] = 0;
+  return 1;
+}
+
+static char *bibliotecaPedido(SmkPedido pedido, const char *caminho, const char *episodios,
+                              const char *desde, int *st, int *grande) {
+  char url[720], consulta[300], *erro = NULL, *r;
+  const char *cab[3];
+  int proxima;   // same transport as Simkl's other GETs; all-items has no pages
+  // full_anime_seasons is full plus, for anime, each episode's TVDB season and
+  // episode and the entry's mapped_tvdb_seasons. It also gives a per-season
+  // entry the show's IDs: with full, 21 of 86 anime entries on a real account
+  // came with no IMDb or TMDB ID (My Hero Academia S2-7, Spy x Family...).
+  // language=en: an anime's title is otherwise its romaji name; language=pt
+  // was tried and gave romaji too. No page/limit: Simkl documents no paging
+  // for all-items, it answers the whole list or max_items.
+  snprintf(consulta, sizeof consulta,
+           "extended=full_anime_seasons&include_all_episodes=%s&episode_watched_at=yes"
+           "&episode_tvdb_id=yes&language=en%s%s",
+           episodios, desde ? "&date_from=" : "", desde ? desde : "");
+  snprintf(url, sizeof url, "%s%s?client_id=%s&app-name=%s&app-version=1.0.1&%s",
+           SMK_API, caminho, pedido.cid, pedido.nome, consulta);
+  cab[0] = pedido.aut;
+  cab[1] = "Accept: application/json";
+  cab[2] = NULL;
+  *grande = 0;
+  r = provedorGetErro(url, 25, cab, st, &proxima, 1, &erro);
+  if (!r && *st == 400 && erro && strstr(erro, "\"max_items\"")) *grande = 1;
+  free(erro);
+  return r;
+}
+
+// An answer with nothing in it: Simkl may send null or [] instead of lists.
+static int corpoVazio(const char *r) {
+  while (r && (unsigned char)*r <= ' ' && *r) r++;
+  if (!r) return 0;
+  if (!strncmp(r, "null", 4)) r += 4;
+  else if (r[0] == '[' || r[0] == '{') {
+    const char *q = r + 1;
+    while ((unsigned char)*q <= ' ' && *q) q++;
+    if ((r[0] == '[' && *q != ']') || (r[0] == '{' && *q != '}')) return 0;
+    r = q + 1;
+  } else return 0;
+  while ((unsigned char)*r <= ' ' && *r) r++;
+  return !*r;
+}
+
+static const char *const bibTipos[3] = { "shows", "anime", "movies" };
+
+// Appends one answer's items, list by list. `estado`: the answer is one
+// status list; an item without its own "status" gets it, since the library's
+// readers pick items by that field. 0 when the answer is not all-items.
+static int bibliotecaJuntarEstado(SmkTexto tipos[3], const char *resposta, const char *estado) {
+  const char *ini = resposta, *fim, *v, *vf;
+  if (!perfilHistoricoValido(resposta)) return 0;
+  while ((unsigned char)*ini <= ' ') ini++;
+  fim = js_fim(ini);
+  for (int i = 0; i < 3; i++) {
+    if (!valorRaiz(ini, fim, bibTipos[i], &v, &vf)) continue;
+    if (estado) {
+      for (const char *p = v + 1; p < vf; ) {
+        const char *f, *sv, *svf;
+        while (p < vf && ((unsigned char)*p <= ' ' || *p == ',')) p++;
+        if (p >= vf || *p == ']') break;
+        if (*p != '{' || !(f = js_fim(p)) || f > vf) return 0;
+        if (tipos[i].n && !textoPor(&tipos[i], ",", 1)) return 0;
+        if (valorRaiz(p, f, "status", &sv, &svf)) {
+          if (!textoPor(&tipos[i], p, (size_t)(f - p))) return 0;
+        } else {
+          const char *q = p + 1;
+          char cab[40];
+          while (q < f && (unsigned char)*q <= ' ') q++;
+          int n = snprintf(cab, sizeof cab, "{\"status\":\"%s\"%s", estado, *q == '}' ? "" : ",");
+          if (!textoPor(&tipos[i], cab, (size_t)n) ||
+              !textoPor(&tipos[i], p + 1, (size_t)(f - p - 1))) return 0;
+        }
+        p = f;
+      }
+      continue;
+    }
+    const char *a = v + 1, *b = vf - 1;
+    while (a < b && (unsigned char)*a <= ' ') a++;
+    while (b > a && (unsigned char)b[-1] <= ' ') b--;
+    if (a == b) continue;
+    if ((tipos[i].n && !textoPor(&tipos[i], ",", 1)) ||
+        !textoPor(&tipos[i], a, (size_t)(b - a))) return 0;
+  }
+  return 1;
+}
+
+#define SMK_BIB_ITENS_MAX 20000
+#define SMK_BIB_BYTES_MAX (8u * 1024u * 1024u)
+
+static int bibliotecaLimitada(const char *corpo) {
+  const char *fim = corpo ? js_fim(corpo) : NULL;
+  int n = 0;
+  if (!fim || strlen(corpo) > SMK_BIB_BYTES_MAX) return 0;
+  for (int i = 0; i < 3; i++) {
+    const char *a, *af;
+    if (!valorRaiz(corpo, fim, bibTipos[i], &a, &af) || *a != '[') continue;
+    for (const char *p = js_array(corpo, NULL, bibTipos[i]); p && *p == '{'; p = js_prox(js_fim(p)))
+      if (++n > SMK_BIB_ITENS_MAX) return 0;
+  }
+  return 1;
+}
+
+static char *bibliotecaMontar(const SmkTexto tipos[3]) {
+  SmkTexto t = {0};
+  int ok = textoPor(&t, "{", 1);
+  for (int i = 0; ok && i < 3; i++) {
+    char cab[24];
+    int n = snprintf(cab, sizeof cab, "%s\"%s\":[", i ? "," : "", bibTipos[i]);
+    ok = textoPor(&t, cab, (size_t)n) &&
+         (!tipos[i].n || textoPor(&t, tipos[i].p, tipos[i].n)) && textoPor(&t, "]", 1);
+  }
+  if (ok) ok = textoPor(&t, "}", 1);
+  if (!ok || !bibliotecaLimitada(t.p)) { free(t.p); return NULL; }
+  return t.p;
+}
+
+// /sync/activities as the saved library keeps it: an object with "all".
+static char *bibliotecaAtividades(SmkPedido pedido) {
+  char quando[40] = "";
+  int st = 0;
+  char *r = pedir(pedido, 'G', "/sync/activities", NULL, NULL, &st);
+  const char *p = r;
+  while (p && *p && (unsigned char)*p <= ' ') p++;
+  if (!r || st < 200 || st >= 300 || !p || *p != '{' ||
+      !js_texto_raiz(p, "all", quando, sizeof quando) || !quando[0]) {
+    free(r);
+    return NULL;
+  }
+  return r;
+}
+
+// The link the request went out with, as simklbib signs it.
+static unsigned long long pedidoConta(SmkPedido pedido) {
+  static const char pre[] = "Authorization: Bearer ";
+  if (strncmp(pedido.aut, pre, sizeof pre - 1)) return 0;
+  return simklbib_conta(pedido.aut + sizeof pre - 1);
+}
+
+// One request joined into `tipos`: 1 joined, 0 failed, -1 max_items.
+static int bibliotecaJuntarPedido(SmkPedido pedido, SmkTexto tipos[3], const char *caminho,
+                                  const char *episodios, const char *desde,
+                                  const char *estado, int *st) {
+  int grande = 0;
+  char *json;
+  if (!pedidoAtual(pedido)) return 0;
+  // A body only comes with a 2xx answer.
+  json = bibliotecaPedido(pedido, caminho, episodios, desde, st, &grande);
+  if (!json) return grande ? -1 : 0;
+  int ok = corpoVazio(json) || bibliotecaJuntarEstado(tipos, json, estado);
+  free(json);
+  return ok;
+}
+
+// One type of the whole library. Over Simkl's item or episode cap (400
+// max_items), the guide's split: one request per status, and a status still
+// over it with include_all_episodes=original. 1 = joined.
+static int bibliotecaPuxarTipo(SmkPedido pedido, SmkTexto tipos[3], const char *tipo, int *st) {
+  // Movies have no watching or hold list.
+  static const char *const estados[] = { "watching", "plantowatch", "hold", "completed", "dropped" };
+  static const char *const estadosFilmes[] = { "plantowatch", "completed", "dropped" };
+  const char *const *lista = strcmp(tipo, "movies") ? estados : estadosFilmes;
+  int n = strcmp(tipo, "movies") ? 5 : 3, r;
+  char caminho[64];
+  snprintf(caminho, sizeof caminho, "/sync/all-items/%s", tipo);
+  r = bibliotecaJuntarPedido(pedido, tipos, caminho, "yes", NULL, NULL, st);
+  if (r >= 0) return r;
+  printf("[simkl] library: %s over Simkl's max_items, asking it status by status\n", tipo);
+  for (int i = 0; i < n; i++) {
+    snprintf(caminho, sizeof caminho, "/sync/all-items/%s/%s", tipo, lista[i]);
+    r = bibliotecaJuntarPedido(pedido, tipos, caminho, "yes", NULL, lista[i], st);
+    if (r < 0) {
+      printf("[simkl] library: %s %s still over it, only the recorded episodes\n",
+             tipo, lista[i]);
+      r = bibliotecaJuntarPedido(pedido, tipos, caminho, "original", NULL, lista[i], st);
+    }
+    if (r <= 0) return 0;
+  }
+  return 1;
+}
+
+// The library from the network: whole (one type after the other, as the
+// sync guide asks), or (`desde`) the items changed since, in one request on
+// bare /sync/all-items (the guide's path for an app with several types).
+// 1 = *corpo set, 0 failed, -1 the delta was over max_items.
+static int bibliotecaPuxar(SmkPedido pedido, const char *desde, char **corpo, int *st) {
+  SmkTexto tipos[3] = {{0}};
+  int ok = 1;
+  *corpo = NULL;
+  if (desde) ok = bibliotecaJuntarPedido(pedido, tipos, "/sync/all-items", "yes",
+                                         desde, NULL, st);
+  else
+    for (int i = 0; ok > 0 && i < 3; i++) ok = bibliotecaPuxarTipo(pedido, tipos, bibTipos[i], st);
+  if (ok > 0 && !(*corpo = bibliotecaMontar(tipos))) ok = 0;
+  for (int i = 0; i < 3; i++) free(tipos[i].p);
+  return ok;
+}
+
+// A show page asks Simkl again (activities first) once the check is older.
+#define SMK_BIB_IDADE 600
+
+static int bibDoPedido(SmkPedido p) {   // under trava
+  return bibCorpo && bibSessao == p.sessao && bibGeracao == p.geracao;
+}
+
+// The item without its "seasons" (the episode history): a status list
+// (/sync/all-items/<type>/<status>) has none, and its readers were written
+// for that shape.
+static int textoItem(SmkTexto *t, const char *ini, const char *fim) {
+  const char *v, *vf, *k, *corteIni, *corteFim;
+  if (!valorRaiz(ini, fim, "seasons", &v, &vf)) return textoPor(t, ini, (size_t)(fim - ini));
+  // Back from the value to the key's opening quote: "seasons" :
+  k = v - 1;
+  while (k > ini && (unsigned char)*k <= ' ') k--;
+  if (*k != ':') return textoPor(t, ini, (size_t)(fim - ini));
+  k--;
+  while (k > ini && (unsigned char)*k <= ' ') k--;
+  k -= 8;   // the 7 letters and the opening quote
+  if (k <= ini || *k != '"') return textoPor(t, ini, (size_t)(fim - ini));
+  corteIni = k;
+  corteFim = vf;
+  k--;
+  while (k > ini && (unsigned char)*k <= ' ') k--;
+  if (*k == ',') corteIni = k;   // not the first key: drop the comma before
+  else {                         // the first key: drop the comma after
+    while (corteFim < fim && (unsigned char)*corteFim <= ' ') corteFim++;
+    if (corteFim < fim && *corteFim == ',') corteFim++;
+  }
+  return textoPor(t, ini, (size_t)(corteIni - ini)) &&
+         textoPor(t, corteFim, (size_t)(fim - corteFim));
+}
+
+// One status list of the library, as /sync/all-items/<lista>/<estado> answers
+// it: {"<lista>":[the items with that status]}. NULL without a library.
+static char *bibListaEx(const char *corpo, const char *lista, const char *estado,
+                        int *completo) {
+  SmkTexto t = {0};
+  const char *ini = corpo, *fim, *p = NULL;
+  int itens = 0, ok, inteiro = 1;
+  char cab[32], st[24];
+  if (completo) *completo = 0;
+  if (!corpo) return NULL;
+  while ((unsigned char)*ini <= ' ') ini++;
+  fim = js_fim(ini);
+  snprintf(cab, sizeof cab, "{\"%s\":[", lista);
+  ok = textoPor(&t, cab, strlen(cab));
+  const char *v, *vf;
+  if (ok && valorRaiz(ini, fim, lista, &v, &vf) && *v == '[') {
+    if (vf <= v || vf[-1] != ']') inteiro = 0;
+    for (p = v + 1; ok && p < vf; ) {
+      while (p < vf && ((unsigned char)*p <= ' ' || *p == ',')) p++;
+      if (p >= vf || *p == ']') break;
+      if (*p != '{') { inteiro = 0; break; }
+      const char *f = js_fim(p);
+      if (!f || f > vf || f <= p || f[-1] != '}') { inteiro = 0; break; }
+      st[0] = 0;
+      js_texto_raiz_em(p, f, "status", st, sizeof st);
+      if (!strcmp(st, estado))
+        ok = (!itens++ || textoPor(&t, ",", 1)) && textoItem(&t, p, f);
+      p = f;
+    }
+    if (p && p < vf) {
+      const char *q = p;
+      while (q < vf && ((unsigned char)*q <= ' ' || *q == ',')) q++;
+      if (q < vf && *q != ']') inteiro = 0;
+    }
+  } else inteiro = 0;
+  if (ok) ok = textoPor(&t, "]}", 2);
+  if (!ok) { free(t.p); return NULL; }
+  if (completo) *completo = inteiro;
+  return t.p;
+}
+
+static char *bibLista(const char *corpo, const char *lista, const char *estado) {
+  return bibListaEx(corpo, lista, estado, NULL);
+}
+
+// A copy of the library of this session, or NULL.
+static void bibPublicar(SmkPedido p, char *corpo, char *ativ, int conferida) {
+  if (corpo && !bibliotecaLimitada(corpo)) { free(corpo); free(ativ); return; }
+  if (pedidoTravar(p)) {
+    if (corpo) {
+      trocar(&bibCorpo, corpo); corpo = NULL;
+      trocar(&bibAtiv, ativ); ativ = NULL;
+      bibSessao = p.sessao;
+      bibGeracao = p.geracao;
+    } else if (ativ && bibDoPedido(p)) {
+      trocar(&bibAtiv, ativ); ativ = NULL;   // only the activities moved on
+    }
+    if (conferida && bibDoPedido(p)) bibConferida = time(NULL);
+    pthread_cond_broadcast(&bibMudou);
+    pedidoDestravar();
+  }
+  free(corpo);
+  free(ativ);
+}
+
+// Copies of the library and the activities it reflects; 0 when either is
+// missing (a library loaded without its activities gets the whole pull).
+static int bibAtivCopiar(SmkPedido p, char **corpo, char **ativ) {
+  int ok = 0;
+  *corpo = *ativ = NULL;
+  pthread_mutex_lock(&trava);
+  if (bibDoPedido(p) && bibAtiv) {
+    *corpo = strdup(bibCorpo);
+    *ativ = strdup(bibAtiv);
+    ok = *corpo && *ativ;
+  }
+  pthread_mutex_unlock(&trava);
+  if (!ok) { free(*corpo); free(*ativ); *corpo = *ativ = NULL; }
+  return ok;
+}
+
+static int bibMesmoAll(const char *a, const char *b) {
+  char x[40] = "", y[40] = "";
+  return a && b && js_texto_raiz(a, "all", x, sizeof x) &&
+         js_texto_raiz(b, "all", y, sizeof y) && x[0] && !strcmp(x, y);
+}
+
+// Regular shows only; see the note above for anime.
+static int pedidoPerfil(SmkPedido p) {
+  int perfil = -1;
+  if (pedidoTravar(p)) {
+    perfil = simklauth_perfil();
+    pedidoDestravar();
+  }
+  return perfil;
+}
+
+// WHAT MOVED between the activities the library reflects and new ones, per
+// type: a status bucket (an item added or changed: a date_from delta) or
+// removed_from_list (an item gone: the IDs-only list). Playback, ratings,
+// settings and custom lists move nothing in the library. A block missing on
+// either side counts as moved.
+static void ativComparar(const char *velho, const char *novo, int *mudou, int *removeu) {
+  static const char *const blocos[] = { "tv_shows", "anime", "movies" };
+  static const char *const estados[] = { "plantowatch", "watching", "completed", "hold", "dropped" };
+  const char *vf = js_fim(velho), *nf = js_fim(novo);
+  *mudou = *removeu = 0;
+  for (int b = 0; b < 3; b++) {
+    const char *vi, *vfim, *ni, *nfim;
+    if (!vf || !nf || !objetoRaiz(velho, vf, blocos[b], &vi, &vfim) ||
+        !objetoRaiz(novo, nf, blocos[b], &ni, &nfim)) {
+      *mudou = 1;
+      continue;
+    }
+    for (int k = 0; k <= 5; k++) {
+      const char *chave = k < 5 ? estados[k] : "removed_from_list";
+      char x[48] = "", y[48] = "";
+      js_texto_raiz_em(vi, vfim, chave, x, sizeof x);
+      js_texto_raiz_em(ni, nfim, chave, y, sizeof y);
+      if (strcmp(x, y)) *(k < 5 ? mudou : removeu) = 1;
+    }
+  }
+}
+
+// The "ids" object of an all-items item: in its show/anime/movie, or its own
+// "ids" (the IDs-only list).
+static int itemIds(const char *p, const char *f, const char **ids, const char **idsf) {
+  static const char *const env[] = { "show", "anime", "movie" };
+  const char *o, *of;
+  for (int i = 0; i < 3; i++)
+    if (objetoRaiz(p, f, env[i], &o, &of) && objetoRaiz(o, of, "ids", ids, idsf)) return 1;
+  return objetoRaiz(p, f, "ids", ids, idsf);
+}
+// An item's Simkl ID. 0 when it has none.
+static long itemSimkl(const char *p, const char *f) {
+  const char *ids, *idsf;
+  return itemIds(p, f, &ids, &idsf) ? (long)js_num(ids, idsf, "simkl", 0.0) : 0;
+}
+
+// One of an item's other IDs as text ("tt123", "456"), quotes dropped. 0 when
+// missing, null or empty.
+static int idOutro(const char *ids, const char *idsf, const char *chave, char *dst, size_t n) {
+  const char *v, *vf;
+  if (!valorRaiz(ids, idsf, chave, &v, &vf)) return 0;
+  if (*v == '"') { v++; if (vf > v && vf[-1] == '"') vf--; }
+  if (vf <= v || (size_t)(vf - v) >= n || (vf - v == 4 && !strncmp(v, "null", 4))) return 0;
+  memcpy(dst, v, (size_t)(vf - v));
+  dst[vf - v] = 0;
+  return 1;
+}
+
+// Two items without a common Simkl ID are the same title when they share at
+// least one other ID and no ID they both carry differs. Kaiju No. 8's
+// seasons share an IMDb ID but not their MAL ID, so they never match.
+static int itensMesmos(const char *a, const char *af, const char *b, const char *bf) {
+  static const char *const chaves[] = { "imdb", "tmdb", "tvdb", "mal", "anidb", "anilist", "kitsu" };
+  const char *ia, *iaf, *ib, *ibf;
+  long sa, sb;
+  int iguais = 0;
+  if (!itemIds(a, af, &ia, &iaf) || !itemIds(b, bf, &ib, &ibf)) return 0;
+  sa = (long)js_num(ia, iaf, "simkl", 0.0);
+  sb = (long)js_num(ib, ibf, "simkl", 0.0);
+  if (sa > 0 && sb > 0) return sa == sb;
+  for (size_t k = 0; k < sizeof chaves / sizeof *chaves; k++) {
+    char x[48], y[48];
+    if (!idOutro(ia, iaf, chaves[k], x, sizeof x) || !idOutro(ib, ibf, chaves[k], y, sizeof y))
+      continue;
+    if (strcmp(x, y)) return 0;
+    iguais++;
+  }
+  return iguais > 0;
+}
+
+typedef struct { long *v; int n, cap; } SmkIds;
+static int idsComparar(const void *a, const void *b) {
+  long x = *(const long *)a, y = *(const long *)b;
+  return (x > y) - (x < y);
+}
+// Every Simkl ID in an all-items body, sorted. 0 if out of memory.
+static int idsLer(SmkIds *s, const char *corpo) {
+  const char *ini = corpo, *fim, *v, *vf, *p;
+  while ((unsigned char)*ini <= ' ') ini++;
+  fim = js_fim(ini);
+  for (int t = 0; t < 3; t++) {
+    if (!fim || !valorRaiz(ini, fim, bibTipos[t], &v, &vf) || *v != '[') continue;
+    for (p = v + 1; p < vf; ) {
+      while (p < vf && ((unsigned char)*p <= ' ' || *p == ',')) p++;
+      if (p >= vf || *p != '{') break;
+      const char *f = js_fim(p);
+      if (!f || f > vf) break;
+      long id = itemSimkl(p, f);
+      if (id > 0) {
+        if (s->n == s->cap) {
+          long *novo = realloc(s->v, sizeof *novo * (size_t)(s->cap ? s->cap * 2 : 256));
+          if (!novo) return 0;
+          s->v = novo;
+          s->cap = s->cap ? s->cap * 2 : 256;
+        }
+        s->v[s->n++] = id;
+      }
+      p = f;
+    }
+  }
+  if (s->n) qsort(s->v, (size_t)s->n, sizeof *s->v, idsComparar);
+  return 1;
+}
+static int idsTem(const SmkIds *s, long id) {
+  return s->n && bsearch(&id, s->v, (size_t)s->n, sizeof *s->v, idsComparar);
+}
+
+// Every item of an all-items body, pointing into it. -1 out of memory.
+typedef struct { const char *p, *f; long id; int filme; } SmkItem;
+static int itensLer(const char *corpo, SmkItem **v) {
+  const char *ini = corpo, *fim, *a, *af, *p;
+  int n = 0, cap = 0;
+  *v = NULL;
+  while ((unsigned char)*ini <= ' ') ini++;
+  fim = js_fim(ini);
+  for (int t = 0; t < 3; t++) {
+    if (!fim || !valorRaiz(ini, fim, bibTipos[t], &a, &af) || *a != '[') continue;
+    for (p = a + 1; p < af; ) {
+      while (p < af && ((unsigned char)*p <= ' ' || *p == ',')) p++;
+      if (p >= af || *p != '{') break;
+      const char *f = js_fim(p);
+      if (!f || f > af) break;
+      if (n == cap) {
+        SmkItem *novo = realloc(*v, sizeof *novo * (size_t)(cap ? cap * 2 : 64));
+        if (!novo) { free(*v); *v = NULL; return -1; }
+        *v = novo;
+        cap = cap ? cap * 2 : 64;
+      }
+      (*v)[n++] = (SmkItem){ p, f, itemSimkl(p, f), t == 2 };
+      p = f;
+    }
+  }
+  return n;
+}
+
+// The delta item an item of the library is replaced by, if any. By Simkl ID;
+// when either side has none, by its other IDs (itensMesmos), shows and anime
+// together, movies apart (TMDB numbers TV and movies separately).
+static int itemTrocado(const SmkItem *o, const SmkIds *novos, const SmkItem *d, int nd) {
+  if (o->id > 0 && idsTem(novos, o->id)) return 1;
+  for (int i = 0; i < nd; i++)
+    if ((o->id <= 0 || d[i].id <= 0) && o->filme == d[i].filme &&
+        itensMesmos(o->p, o->f, d[i].p, d[i].f))
+      return 1;
+  return 0;
+}
+
+// THE MERGE. Each item of the delta replaces the library's item with the same
+// Simkl ID, in whichever list it was (keyed by Simkl ID, not IMDb: Kaiju No.
+// 8's two seasons share one IMDb ID); new ones are added. Simkl gives every
+// item an ID; one without is matched by its other IDs (itemTrocado), and if
+// it matches several library items, *ambiguo is set and NULL returned: the
+// caller downloads the whole library rather than replace the wrong one.
+// With `atuais` (the IDs-only list) an item no longer there is dropped; one
+// without a Simkl ID cannot be checked and stays. NULL on failure.
+static char *bibliotecaFundir(const char *velho, const char *delta, const SmkIds *atuais,
+                              int *trocados, int *removidos, int *ambiguo) {
+  SmkIds novos = {0};
+  SmkTexto t = {0};
+  SmkItem *vs = NULL, *ds = NULL;
+  const char *vi = velho, *di = delta, *vfim, *dfim;
+  int ok, nv, nd;
+  *trocados = *removidos = *ambiguo = 0;
+  while ((unsigned char)*vi <= ' ') vi++;
+  while ((unsigned char)*di <= ' ') di++;
+  vfim = js_fim(vi);
+  dfim = js_fim(di);
+  if (!vfim || !dfim || !idsLer(&novos, delta)) { free(novos.v); return NULL; }
+  nv = itensLer(velho, &vs);
+  nd = itensLer(delta, &ds);
+  if (nv < 0 || nd < 0) { free(vs); free(ds); free(novos.v); return NULL; }
+  // A delta item without a Simkl ID that fits more than one library item.
+  for (int i = 0; i < nd && !*ambiguo; i++) {
+    int achados = 0;
+    if (ds[i].id > 0) continue;
+    for (int j = 0; j < nv && achados < 2; j++)
+      if (!(vs[j].id > 0 && idsTem(&novos, vs[j].id)) && vs[j].filme == ds[i].filme &&
+          itensMesmos(vs[j].p, vs[j].f, ds[i].p, ds[i].f))
+        achados++;
+    *ambiguo = achados > 1;
+  }
+  free(vs);
+  if (*ambiguo) { free(ds); free(novos.v); return NULL; }
+  ok = textoPor(&t, "{", 1);
+  for (int k = 0; ok && k < 3; k++) {
+    const char *v, *vf, *p;
+    int itens = 0;
+    char cab[24];
+    int n = snprintf(cab, sizeof cab, "%s\"%s\":[", k ? "," : "", bibTipos[k]);
+    ok = textoPor(&t, cab, (size_t)n);
+    for (int lado = 0; ok && lado < 2; lado++) {
+      const char *ini = lado ? di : vi, *fim = lado ? dfim : vfim;
+      if (!valorRaiz(ini, fim, bibTipos[k], &v, &vf) || *v != '[') continue;
+      for (p = v + 1; ok && p < vf; ) {
+        while (p < vf && ((unsigned char)*p <= ' ' || *p == ',')) p++;
+        if (p >= vf || *p != '{') break;
+        const char *f = js_fim(p);
+        if (!f || f > vf) break;
+        if (!lado) {
+          SmkItem o = { p, f, itemSimkl(p, f), k == 2 };
+          if (itemTrocado(&o, &novos, ds, nd)) { (*trocados)++; p = f; continue; }
+          if (o.id > 0 && atuais && !idsTem(atuais, o.id)) { (*removidos)++; p = f; continue; }
+        }
+        ok = (!itens++ || textoPor(&t, ",", 1)) && textoPor(&t, p, (size_t)(f - p));
+        p = f;
+      }
+    }
+    if (ok) ok = textoPor(&t, "]", 1);
+  }
+  if (ok) ok = textoPor(&t, "}", 1);
+  free(ds);
+  free(novos.v);
+  if (!ok || !bibliotecaLimitada(t.p)) { free(t.p); return NULL; }
+  return t.p;
+}
+
+// The IDs-only list (/sync/all-items?extended=simkl_ids_only): what is in the
+// library now. 0 if it could not be had.
+static int bibliotecaIds(SmkPedido pedido, SmkIds *ids, int *st) {
+  char *r = pedir(pedido, 'G', "/sync/all-items", "extended=simkl_ids_only", NULL, st);
+  int ok = r && *st >= 200 && *st < 300 &&
+           (corpoVazio(r) || (perfilHistoricoValido(r) && idsLer(ids, r)));
+  free(r);
+  return ok;
+}
+
+// Brings `velho` (the library at `ativVelho`) up to `ativ`. 0 failed (nothing
+// changed), 1 the library is unchanged (only playback and the like moved),
+// 2 *novo and *delta set, 3 a merge cannot be trusted or the changes are over
+// max_items: download it whole.
+static int bibliotecaAtualizar(SmkPedido pedido, const char *velho, const char *ativVelho,
+                               const char *ativ, char **novo, char **delta, int *st) {
+  char desde[48] = "";
+  int mudou, removeu, trocados = 0, removidos = 0, ambiguo = 0;
+  SmkIds atuais = {0};
+  *novo = *delta = NULL;
+  ativComparar(ativVelho, ativ, &mudou, &removeu);
+  if (!mudou && !removeu) return 1;
+  if (!js_texto_raiz(ativVelho, "all", desde, sizeof desde) || !desde[0]) {
+    printf("[simkl] library: no date to ask changes from, downloading it whole\n");
+    return 3;
+  }
+  if (mudou) {
+    int r = bibliotecaPuxar(pedido, desde, delta, st);
+    if (r < 0) {
+      printf("[simkl] library: changes over Simkl's max_items, downloading it whole\n");
+      return 3;
+    }
+    if (!r) return 0;
+  } else if (!(*delta = strdup("{\"shows\":[],\"anime\":[],\"movies\":[]}"))) {
+    return 0;
+  }
+  if (removeu && !bibliotecaIds(pedido, &atuais, st)) {
+    free(*delta); *delta = NULL;
+    free(atuais.v);
+    return 0;
+  }
+  *novo = bibliotecaFundir(velho, *delta, removeu ? &atuais : NULL, &trocados, &removidos,
+                           &ambiguo);
+  free(atuais.v);
+  if (!*novo) {
+    free(*delta); *delta = NULL;
+    if (!ambiguo) return 0;
+    printf("[simkl] library: an item without a Simkl ID fits several, downloading it whole\n");
+    return 3;
+  }
+  // The delta's own items: one that replaced nothing is new to the library,
+  // so "replaced" alone reads 0 for an item just added on Simkl.
+  {
+    SmkItem *ds = NULL;
+    int nd = itensLer(*delta, &ds);
+    free(ds);
+    printf("[simkl] library: delta since %s: %d item(s) in it, %d library item(s) replaced, "
+           "%d removed%s\n", desde, nd < 0 ? 0 : nd, trocados, removidos,
+           removeu ? " (removals checked)" : "");
+  }
+  return 2;
+}
+
+typedef struct { SmkPedido pedido; int perfil; unsigned long long cred; } BibCarga;
+
+static void bibGravar(BibCarga c, char *ativ, char *corpo) {
+  if (pedidoTravar(c.pedido)) {
+    if (simklauth_credencial_travar(c.cred, c.perfil, c.pedido.aut)) {
+      simklbib_gravar(c.perfil, pedidoConta(c.pedido), &(SimklBib){ ativ, corpo });
+      simklauth_credencial_destravar();
+    }
+    pedidoDestravar();
+  }
+}
+
+#define SMK_GOSTO_MAX 512
+
+// Só usa uma data realmente importada antes da próxima nota omitida.
+// Zero indica que o limite atual não contém uma fronteira que avance o cursor.
+static int loteNotasCursor(const FarolNotaSync *notas, const SimklDataNota *datas,
+                           int fim, char *cursor, size_t cap) {
+  int i = fim - 1;
+  while (i >= 0 && notas[i].quando >= notas[fim].quando) i--;
+  if (i < 0 || strcmp(datas[i], cursor) <= 0) return 0;
+  snprintf(cursor, cap, "%s", datas[i]);
+  return i + 1;
+}
+
+static int lerLoteNotas(const char *json, FarolNotaSync **notas, char *cursor,
+                        size_t cursorCap, int *completo) {
+  int limite = SMK_GOSTO_MAX + 1;
+  for (;;) {
+    FarolNotaSync *lote = malloc(sizeof *lote * (size_t)limite);
+    SimklDataNota *datas = malloc(sizeof *datas * (size_t)limite);
+    int n = lote && datas ? lerNotas(json, lote, limite, datas, NULL, 0) : -1;
+    int usados = n == limite ? loteNotasCursor(lote, datas, n - 1, cursor, cursorCap) : n;
+    if (usados > 0 || n == 0) {
+      *completo = n < limite;
+      if (*completo && n > 0 && strcmp(datas[n - 1], cursor) > 0)
+        snprintf(cursor, cursorCap, "%s", datas[n - 1]);
+
+      // O Farol deduplica por obra. O cursor so delimita o proximo lote.
+      free(datas);
+      if (!usados) {
+        free(lote);
+        lote = NULL;
+      }
+      *notas = lote;
+      return usados;
+    }
+    free(lote);
+    free(datas);
+    if (n < 0 || limite > INT_MAX / 2) return -1;
+    limite *= 2;
+  }
+}
+
+static void simklSincronizarGosto(BibCarga c, SmkPedido pedido,
+                                  unsigned long long conta,
+                                  const char *bibJson,
+                                  const char *ativVelho,
+                                  const char *ativNovo) {
+  char cur[48] = "", query[80] = "";
+  int comp = 0, mudaram = 0, st = 0, nv = 0, nr = 0, nLote = 0, cap = 0;
+  char *r = NULL;
+  SimklVisto *vistos = NULL;
+  FarolNotaSync *notas = NULL, *lote = NULL;
+
+  if (!farolsinal_importacao_pode || !farolsinal_importar_notas ||
+      !farolsinal_importacao_marcar)
+    return;
+  if (!farolsinal_importacao_pode(c.perfil, FSIN_ORIG_SIMKL, conta,
+                                  cur, sizeof cur, &comp))
+    return;
+
+  mudaram = !comp || (ativNovo && simkl_atividades_notas_mudaram(ativVelho, ativNovo));
+  if (!mudaram) return;
+
+  if (bibJson && !comp) {
+    vistos = malloc(sizeof *vistos * SMK_GOSTO_MAX);
+    if (vistos) nv = simkl_ler_vistos(bibJson, vistos, SMK_GOSTO_MAX);
+  }
+
+  if (cur[0]) snprintf(query, sizeof query, "date_from=%s", cur);
+  r = pedir(pedido, 'G', "/sync/ratings", query[0] ? query : NULL, NULL, &st);
+  if (!pedidoAtual(pedido) || !r || st < 200 || st >= 300) {
+    free(r);
+    free(vistos);
+    return;
+  }
+
+  int loteCompleto = 0;
+  nr = lerLoteNotas(r, &notas, cur, sizeof cur, &loteCompleto);
+  free(r);
+  if (nr < 0) {
+    free(vistos);
+    return;
+  }
+
+  cap = nv + nr;
+  if (cap > 0) lote = calloc((size_t)cap, sizeof *lote);
+  if (cap > 0 && !lote) {
+    free(notas);
+    free(vistos);
+    return;
+  }
+
+  for (int i = 0; i < nv; i++) {
+    uint8_t tp = !strcmp(vistos[i].tipo, "series") ? DIARIO_SERIE : DIARIO_FILME;
+    int dup = 0;
+    for (int j = 0; j < nLote; j++) {
+      if (lote[j].tipo == tp && !strcmp(lote[j].id, vistos[i].imdb)) {
+        if (vistos[i].quando > lote[j].quando) lote[j].quando = vistos[i].quando;
+        dup = 1;
+        break;
+      }
+    }
+    if (!dup) {
+      FarolNotaSync *it = &lote[nLote++];
+      snprintf(it->id, sizeof it->id, "%s", vistos[i].imdb);
+      it->tipo = tp;
+      it->visto = 1;
+      it->quando = vistos[i].quando;
+      it->origem = FSIN_ORIG_SIMKL;
+    }
+  }
+  free(vistos);
+  vistos = NULL;
+
+  for (int i = 0; i < nr; i++) lote[nLote++] = notas[i];
+  free(notas);
+  notas = NULL;
+
+  if (!pedidoAtual(pedido)) { free(lote); return; }
+  if (farolsinal_importar_notas(c.perfil, pedido.sessao, lote, nLote) &&
+      pedidoAtual(pedido)) {
+    if (farolsinal_importacao_marcar(c.perfil, pedido.sessao, FSIN_ORIG_SIMKL,
+                                     conta, cur, loteCompleto) &&
+        farol_gosto_atualizado_fundo)
+      farol_gosto_atualizado_fundo();
+  }
+  free(lote);
+}
+
+static void *bibCarregarFio(void *arg) {
+  BibCarga c = *(BibCarga *)arg;
+  SmkPedido pedido = c.pedido;
+  unsigned long long conta = pedidoConta(pedido);
+  char *ativ, *corpo = NULL, *ativVelho = NULL, *novo = NULL, *delta = NULL;
+  char *ativNovo = NULL, *corpoSnap = NULL;
+  int tem, igual, st = 0, r = 3;
+  free(arg);
+  pthread_mutex_lock(&trava);
+  tem = bibDoPedido(pedido);
+  pthread_mutex_unlock(&trava);
+  // 1. The saved copy, once per session.
+  if (!tem) {
+    SimklBib salvo;
+    if (simklbib_ler(c.perfil, conta, &salvo)) {
+      bibPublicar(pedido, salvo.biblioteca, salvo.atividades, 0);
+    }
+  }
+  // 2. Activities: unchanged since the copy = nothing to download. A write
+  // after this point flags the library again.
+  __atomic_store_n(&bibSujo, 0, __ATOMIC_RELEASE);
+  ativ = bibliotecaAtividades(pedido);
+  if (pedidoTravar(pedido)) {
+    if (ativ) {
+      bibFalhas = 0;
+      bibTentarApos = 0;
+    } else {
+      if (bibFalhas < 5) bibFalhas++;
+      bibTentarApos = time(NULL) + (30 << (bibFalhas - 1));
+    }
+    pedidoDestravar();
+  }
+  pthread_mutex_lock(&trava);
+  tem = bibDoPedido(pedido);
+  igual = tem && bibMesmoAll(bibAtiv, ativ);
+  pthread_mutex_unlock(&trava);
+  if (igual) {
+    printf("[simkl] library: activities unchanged, saved copy is current\n");
+    bibAtivCopiar(pedido, &corpo, &ativVelho);
+    bibPublicar(pedido, NULL, NULL, 1);
+    if (corpo) simklSincronizarGosto(c, pedido, conta, corpo, ativVelho, ativ);
+    free(ativ);
+    free(corpo);
+    free(ativVelho);
+    goto fim;
+  }
+  if (!ativ && tem) {
+    // Simkl unreachable: keep the saved copy, ask again on a later show page.
+    printf("[simkl] library: activities unavailable, keeping the saved copy\n");
+    bibPublicar(pedido, NULL, NULL, 0);
+    goto fim;
+  }
+  // 3. A library and the activities it reflects: only what changed (r 0-2).
+  // r 3: no library yet, one without its activities, one a merge cannot be
+  // trusted with, or changes over max_items: the whole library below.
+  if (tem && ativ && bibAtivCopiar(pedido, &corpo, &ativVelho))
+    r = bibliotecaAtualizar(pedido, corpo, ativVelho, ativ, &novo, &delta, &st);
+  if (r == 2) {
+    free(delta);
+    ativNovo = ativ ? strdup(ativ) : NULL;
+    corpoSnap = novo ? strdup(novo) : NULL;
+    bibGravar(c, ativ, novo);
+    bibPublicar(pedido, novo, ativ, 1);
+    simklSincronizarGosto(c, pedido, conta, corpoSnap, ativVelho, ativNovo);
+  } else if (r == 1) {
+    printf("[simkl] library: only playback/ratings/settings moved, updating ratings if needed\n");
+    ativNovo = ativ ? strdup(ativ) : NULL;
+    bibPublicar(pedido, NULL, ativ, 1);
+    simklSincronizarGosto(c, pedido, conta, corpo, ativVelho, ativNovo);
+  } else if (r == 0) {
+    // Nothing saved or published: the next reader asks again.
+    printf("[simkl] library: delta failed (HTTP %d), keeping the library\n", st);
+    free(ativ);
+    bibPublicar(pedido, NULL, NULL, 0);
+  } else if (free(corpo), corpo = NULL, bibliotecaPuxar(pedido, NULL, &corpo, &st) > 0) {
+    // Without activities the copy is used but not saved: a later delta would
+    // have no date to start from.
+    ativNovo = ativ ? strdup(ativ) : NULL;
+    corpoSnap = corpo ? strdup(corpo) : NULL;
+    if (ativ) bibGravar(c, ativ, corpo);
+    bibPublicar(pedido, corpo, ativ, ativ != NULL);
+    corpo = NULL;
+    simklSincronizarGosto(c, pedido, conta, corpoSnap, ativVelho, ativNovo);
+  } else {
+    printf("[simkl] library: download failed (HTTP %d)\n", st);
+    free(ativ);
+    bibPublicar(pedido, NULL, NULL, 0);
+  }
+  free(corpoSnap);
+  free(ativNovo);
+  free(corpo);
+  free(ativVelho);
+fim:
+  fflush(stdout);
+  pthread_mutex_lock(&trava);
+  if (bibFio && bibFioSessao == pedido.sessao && bibFioGeracao == pedido.geracao)
+    bibFio = 0;
+  bibVivos--;
+  pthread_cond_broadcast(&bibMudou);
+  pthread_mutex_unlock(&trava);
+  return NULL;
+}
+
+// Starts the loader unless one runs for this generation. `velha`: only when
+// the library is missing or its last check is SMK_BIB_IDADE old.
+static void bibIniciar(SmkPedido pedido, int perfil, int velha) {
+  BibCarga *c;
+  pthread_t fio;
+  time_t agora = time(NULL);
+  pthread_mutex_lock(&trava);
+  if (pedido.geracao != cacheGeracao || bibFio || agora < bibTentarApos ||
+      (velha && bibDoPedido(pedido) && agora >= bibConferida &&
+       agora - bibConferida < SMK_BIB_IDADE)) {
+    pthread_mutex_unlock(&trava);
+    return;
+  }
+  bibFio = 1;
+  bibFioSessao = pedido.sessao;
+  bibFioGeracao = pedido.geracao;
+  bibVivos++;
+  pthread_mutex_unlock(&trava);
+  if ((c = malloc(sizeof *c))) {
+    c->pedido = pedido;
+    c->perfil = perfil;
+    c->cred = simklauth_credencial_copiar(NULL, 0);
+    if (pthread_create(&fio, NULL, bibCarregarFio, c) == 0) {
+      pthread_detach(fio);
+      return;
+    }
+    free(c);
+  }
+  pthread_mutex_lock(&trava);
+  if (bibFioSessao == pedido.sessao && bibFioGeracao == pedido.geracao) bibFio = 0;
+  bibVivos--;
+  pthread_cond_broadcast(&bibMudou);
+  pthread_mutex_unlock(&trava);
+}
+
+int simkl_biblioteca_carregando(void) {
+  int r;
+  pthread_mutex_lock(&trava);
+  r = bibVivos > 0;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+void simkl_biblioteca_iniciar(void) {
+  SmkPedido pedido = pedidoCapturar();
+  int perfil;
+  if (!pedido.aut[0] || (perfil = pedidoPerfil(pedido)) < 0) return;
+  bibIniciar(pedido, perfil, 0);
+}
+
+// LIST READERS (Continue watching, Saved, the Lists tab) want what Simkl has
+// now, as when each of them asked activities on every build: the library
+// checked within SMK_BIB_FRESCA, and again after a write from this app. They
+// wait for that check; at launch it is the load already on its way.
+#ifndef SMK_BIB_FRESCA   // tests set 0: every read asks activities, as before
+#define SMK_BIB_FRESCA 900
+#endif
+
+static int bibConferidaAtual(SmkPedido p) {   // under trava
+  time_t agora = time(NULL);
+  return bibDoPedido(p) && bibConferida && agora >= bibConferida &&
+         agora - bibConferida <= SMK_BIB_FRESCA;
+}
+
+static int bibFresca(SmkPedido p) {   // under trava
+  time_t agora = time(NULL);
+  return bibDoPedido(p) && bibConferida && agora >= bibConferida &&
+         agora - bibConferida < SMK_BIB_FRESCA &&
+         !__atomic_load_n(&bibSujo, __ATOMIC_ACQUIRE);
+}
+
+// The library and the activities it reflects (copies; either may be NULL).
+static char *bibAtualizada(SmkPedido pedido, int perfil, char **ativ, int *conferida) {
+  struct timespec ate;
+  char *copia = NULL;
+  int fresca;
+  if (ativ) *ativ = NULL;
+  if (conferida) *conferida = 0;
+  pthread_mutex_lock(&trava);
+  fresca = bibFresca(pedido);
+  pthread_mutex_unlock(&trava);
+  if (!fresca) bibIniciar(pedido, perfil, 0);
+  clock_gettime(CLOCK_REALTIME, &ate);
+  ate.tv_sec += 60;
+  pthread_mutex_lock(&trava);
+  while (bibFio && bibFioSessao == pedido.sessao && bibFioGeracao == pedido.geracao &&
+         pedido.geracao == cacheGeracao)
+    if (pthread_cond_timedwait(&bibMudou, &trava, &ate)) break;
+  if (bibDoPedido(pedido)) {
+    copia = strdup(bibCorpo);
+    if (ativ && bibAtiv) *ativ = strdup(bibAtiv);
+    if (conferida) *conferida = copia != NULL && bibConferidaAtual(pedido);
+  }
+  pthread_mutex_unlock(&trava);
+  return copia;
+}
+
+char *simkl_lista_corpo(const char *tipo, const char *estado) {
+  SmkPedido pedido = pedidoCapturar();
+  char *lib, *r;
+  int perfil;
+  if (!tipo || !estado || !pedido.aut[0] || (perfil = pedidoPerfil(pedido)) < 0) return NULL;
+  lib = bibAtualizada(pedido, perfil, NULL, NULL);
+  r = bibLista(lib, tipo, estado);
+  free(lib);
+  return r;
+}
+
+
 
 int simkl_e_a_seguir(const char *id) {
   int i, sim = 0;
@@ -814,33 +2420,41 @@ int simkl_continuar(CatItem *saida, int max) {
   char proxLocal[SMK_PLAY_MAX][28]; int nProxLocal = 0;
   int n, nP, nA, i, k;
   SmkPedido pedido = pedidoCapturar();
+  char *lib, *ativ = NULL;
+  int perfil;
   if (!saida || max <= 0 || !pedido.aut[0]) return 0;
   if (max > SMK_PLAY_MAX) max = SMK_PLAY_MAX;
-  h = atividades(pedido);
-  if (!pedidoTravar(pedido)) return 0;
-  if (h && h == assCw && corpoPlay && corpoAssist && corpoAssistAnime) {
-    cPlay = strdup(corpoPlay); cAssist = strdup(corpoAssist);
-    cAnime = strdup(corpoAssistAnime);
-    printf("[simkl] resume: activities unchanged, cached playback/shows/anime bodies\n");
+  if ((perfil = pedidoPerfil(pedido)) < 0) return 0;
+  // The lists come from the library (status watching); only playback is not
+  // in it. Playback is asked again when its own timestamps move
+  // (assinarPlayback) or after a write from this app.
+  lib = bibAtualizada(pedido, perfil, &ativ, NULL);
+  h = assinarPlayback(ativ);
+  // A write from this app asks again whatever the timestamps say.
+  if (!__atomic_exchange_n(&playSujo, 0, __ATOMIC_ACQ_REL) && pedidoTravar(pedido)) {
+    if (h && h == assCw && corpoPlay) {
+      cPlay = strdup(corpoPlay);
+      printf("[simkl] resume: playback unchanged, cached playback\n");
+    }
+    pedidoDestravar();
   }
-  pedidoDestravar();
-  if (!cPlay || !cAssist || !cAnime) {
-    int st = 0; free(cPlay); free(cAssist); free(cAnime);
+  if (!cPlay) {
+    int st = 0;
     cPlay = pegar(pedido, "/sync/playback", NULL, &st);
-    cAssist = pegar(pedido, "/sync/all-items/shows/watching", NULL, &st);
-    // Anime e um TERCEIRO tipo no Simkl: /sync/all-items/anime/<estado>.
-    // Sem este pedido, nenhum anime aparece no Continuar assistindo.
-    cAnime = pegar(pedido, "/sync/all-items/anime/watching", NULL, &st);
-    printf("[simkl] anime watching fetch: status=%d body=%s\n", st, cAnime ? "received" : "missing");
     if (pedidoTravar(pedido)) {
-      if (h && cPlay && cAssist && cAnime) {
-        trocar(&corpoPlay, strdup(cPlay)); trocar(&corpoAssist, strdup(cAssist));
-        trocar(&corpoAssistAnime, strdup(cAnime)); assCw = h;
-      } else assCw = 0;
+      if (h && cPlay) { trocar(&corpoPlay, strdup(cPlay)); assCw = h; }
+      else assCw = 0;
       pedidoDestravar();
     }
   }
-  if (!pedidoAtual(pedido)) { free(cPlay); free(cAssist); free(cAnime); return 0; }
+  cAssist = bibLista(lib, "shows", "watching");
+  // Anime e um TERCEIRO tipo no Simkl. Sem esta lista, nenhum anime aparece
+  // no Continuar assistindo.
+  cAnime = bibLista(lib, "anime", "watching");
+  free(ativ); free(lib);
+  if (!pedidoAtual(pedido) || !cPlay || !cAssist || !cAnime) {
+    free(cPlay); free(cAssist); free(cAnime); return 0;
+  }
   n = simkl_ler_playback(cPlay, saida, ids, max);
   int nPausados = n;
   prox = malloc(sizeof(CatItem) * SMK_PLAY_MAX);
@@ -912,33 +2526,27 @@ int simkl_continuar(CatItem *saida, int max) {
 }
 
 int simkl_plantowatch(CatItem *saida, int max) {
-  unsigned long h; char *cF = NULL, *cS = NULL, *cA = NULL; int n = 0, nA, i, j;
+  char *cF, *cS, *cA, *lib;
+  int n = 0, nA, i, j, perfil;
+  int conferida = 0, completoF = 0, completoS = 0, completoA = 0, cortado = 0;
   SmkPedido pedido = pedidoCapturar();
   if (!saida || max <= 0 || !pedido.aut[0]) return 0;
-  h = atividades(pedido);
-  if (!pedidoTravar(pedido)) return 0;
-  if (h && h == assPtw && corpoPtwFilmes && corpoPtwSeries && corpoPtwAnime) {
-    cF = strdup(corpoPtwFilmes); cS = strdup(corpoPtwSeries);
-    cA = strdup(corpoPtwAnime);
-  }
-  pedidoDestravar();
-  if (!cF || !cS || !cA) {
-    int st = 0; free(cF); free(cS); free(cA);
-    cF = pegar(pedido, "/sync/all-items/movies/plantowatch", NULL, &st);
-    cS = pegar(pedido, "/sync/all-items/shows/plantowatch", NULL, &st);
-    // Anime e o terceiro tipo do Simkl: vai para o lado das series.
-    cA = pegar(pedido, "/sync/all-items/anime/plantowatch", NULL, &st);
-    if (pedidoTravar(pedido)) {
-      if (h && cF && cS && cA) {
-        trocar(&corpoPtwFilmes, strdup(cF)); trocar(&corpoPtwSeries, strdup(cS));
-        trocar(&corpoPtwAnime, strdup(cA)); assPtw = h;
-      } else assPtw = 0;
-      pedidoDestravar();
-    }
-  }
+  if ((perfil = pedidoPerfil(pedido)) < 0) return 0;
+  lib = bibAtualizada(pedido, perfil, NULL, &conferida);
+  cF = bibListaEx(lib, "movies", "plantowatch", &completoF);
+  cS = bibListaEx(lib, "shows", "plantowatch", &completoS);
+  // Anime e o terceiro tipo do Simkl: vai para o lado das series.
+  cA = bibListaEx(lib, "anime", "plantowatch", &completoA);
+  free(lib);
   if (!cF || !cS || !cA) {
     free(cF); free(cS); free(cA);
     return -1;
+  }
+  {
+    int totF = contarListaGerada(cF, "movies");
+    int totS = contarListaGerada(cS, "shows");
+    int totA = contarListaGerada(cA, "anime");
+    if (totF + totS + totA > SMK_PTW_MAX) cortado = 1;
   }
   n = simkl_ler_plantowatch(cF, 0, saida, max);
   n += simkl_ler_plantowatch(cS, 1, saida + n, max - n);
@@ -949,15 +2557,60 @@ int simkl_plantowatch(CatItem *saida, int max) {
     if (j < n) memmove(saida + i, saida + i + 1, sizeof saida[0] * (size_t)(n + nA - i - 1)), nA--, i--;
   }
   n += nA;
-  if (cF && cS && cA && pedidoTravar(pedido)) {
-    nPtw = 0;
-    for (i = 0; i < n && nPtw < SMK_PTW_MAX; i++)
-      snprintf(ptw[nPtw++], sizeof ptw[0], "%s", saida[i].imdb);
-    pedidoDestravar();
+  {
+    char ids[SMK_PTW_MAX][24] = {0};
+    int nIds = ptwIdsLista(cF, 0, ids, SMK_PTW_MAX);
+    int nAIds;
+    nIds += ptwIdsLista(cS, 1, ids + nIds, SMK_PTW_MAX - nIds);
+    nAIds = ptwIdsLista(cA, 1, ids + nIds, SMK_PTW_MAX - nIds);
+    for (i = nIds; i < nIds + nAIds; i++) {
+      for (j = 0; j < nIds; j++) if (!strcmp(ids[j], ids[i])) break;
+      if (j < nIds) memmove(ids[i], ids[i + 1], sizeof ids[0] * (size_t)(nIds + nAIds - i - 1)), nAIds--, i--;
+    }
+    nIds += nAIds;
+    if (pedidoTravar(pedido)) {
+      nPtw = 0;
+      memset(ptwEscrito, 0, sizeof ptwEscrito);
+      for (i = 0; i < nIds && nPtw < SMK_PTW_MAX; i++)
+        memcpy(ptw[nPtw++], ids[i], sizeof ptw[0]);
+      ptwPronto = 1;
+      ptwIntegro = conferida && completoF && completoS && completoA;
+      ptwConclusivo = ptwIntegro && !cortado;
+      pedidoDestravar();
+    }
   }
   free(cF); free(cS); free(cA);
   printf("[simkl] plantowatch: %d\n", n); fflush(stdout);
   return pedidoAtual(pedido) ? n : 0;
+}
+
+int simkl_plantowatch_pronto(void) {
+  int r;
+  pthread_mutex_lock(&trava);
+  r = ptwPronto;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int simkl_plantowatch_conclusivo(void) {
+  int r;
+  pthread_mutex_lock(&trava);
+  r = ptwPronto && ptwConclusivo;
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
+int simkl_plantowatch_remocao_provada(const char *imdb) {
+  int i, sim = 0;
+  size_t L;
+  if (!imdb || !imdb[0]) return 0;
+  L = strcspn(imdb, ":");
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < nPtw && !sim; i++)
+    sim = strlen(ptw[i]) == L && !strncmp(ptw[i], imdb, L) &&
+          (ptwIntegro || ptwEscrito[i]);
+  pthread_mutex_unlock(&trava);
+  return sim;
 }
 
 int simkl_na_plantowatch(const char *imdb) {
@@ -978,9 +2631,15 @@ typedef struct { char id[24], tipo[8]; int adicionar; SmkPedido pedido; } SmkLis
 static void ptwMarcar(const char *id, int dentro) { // caller owns pedidoTravar
   int i;
   for (i = 0; i < nPtw; i++) if (!strcmp(ptw[i], id)) break;
-  if (dentro && i == nPtw && nPtw < SMK_PTW_MAX) snprintf(ptw[nPtw++], sizeof ptw[0], "%s", id);
-  if (!dentro && i < nPtw) { memmove(ptw[i], ptw[i + 1], sizeof ptw[0] * (size_t)(nPtw - i - 1)); nPtw--; }
-  assPtw = 0;
+  if (dentro && i == nPtw && nPtw < SMK_PTW_MAX) {
+    snprintf(ptw[nPtw], sizeof ptw[0], "%s", id);
+    ptwEscrito[nPtw++] = 1;
+  } else if (dentro && i < nPtw) ptwEscrito[i] = 1;
+  if (!dentro && i < nPtw) {
+    memmove(ptw[i], ptw[i + 1], sizeof ptw[0] * (size_t)(nPtw - i - 1));
+    memmove(ptwEscrito + i, ptwEscrito + i + 1, sizeof ptwEscrito[0] * (size_t)(nPtw - i - 1));
+    nPtw--;
+  }
 }
 static void *fioLista(void *u) {
   SmkLista *a = u; char corpo[200], *r; int st = 0, ok;
@@ -1007,10 +2666,14 @@ int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar) {
     free(a); return 0;
   }
   if (!pedidoTravar(a->pedido)) { free(a); return 0; }
-  int dentro = 0; size_t k = strcspn(imdb, ":");
-  for (int i = 0; i < nPtw && !dentro; i++) dentro = strlen(ptw[i]) == k && !strncmp(ptw[i], imdb, k);
-  if ((!adicionar && !dentro) || (listaFioVivo && listaSessao == a->pedido.sessao)) {
-    if (!adicionar && !dentro) __atomic_store_n(&listaEstado, SMK_OP_FALHA, __ATOMIC_RELEASE);
+  int dentro = 0, escrito = 0; size_t k = strcspn(imdb, ":");
+  for (int i = 0; i < nPtw && !dentro; i++) {
+    dentro = strlen(ptw[i]) == k && !strncmp(ptw[i], imdb, k);
+    if (dentro) escrito = ptwEscrito[i];
+  }
+  if ((!adicionar && (!dentro || (!ptwIntegro && !escrito))) ||
+      (listaFioVivo && listaSessao == a->pedido.sessao)) {
+    if (!adicionar) __atomic_store_n(&listaEstado, SMK_OP_FALHA, __ATOMIC_RELEASE);
     pedidoDestravar(); free(a); return 0;
   }
   if (k >= sizeof a->id) k = sizeof a->id - 1;
@@ -1026,30 +2689,292 @@ int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar) {
   pedidoDestravar(); return ok;
 }
 // NOTA (/sync/ratings): mesmo corpo do Trakt, um fio solto por resposta.
-typedef struct { char id[24], tipo[8]; int nota; SmkPedido pedido; } SmkNota;
+typedef struct { char id[24], tipo[8]; int nota; SmkPedido pedido;
+  int perfil, conferirRemota; unsigned long long rev, cred;
+  char hexDono[65], vinculo[65]; } SmkNota;
+
+int simkl_nota_vinculo(int perfil, char *out) {
+  return simklauth_nota_copiar(perfil, nuvem_simkl_cliente(), out, NULL, 0) != 0;
+}
+
+static int pedidoNota(SmkNota *a, const char *vinculo) {
+  char atual[PROV_VINCULO_TAM], token[300], cliente[200];
+  if (snprintf(cliente, sizeof cliente, "%s", nuvem_simkl_cliente()) >= (int)sizeof cliente)
+    return 0;
+  a->pedido.sessao = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  a->pedido.geracao = cacheGeracao;
+  pthread_mutex_unlock(&trava);
+  a->cred = simklauth_nota_copiar(a->perfil, cliente, atual, token, sizeof token);
+  if (!a->cred || strcmp(atual, vinculo)) return 0;
+  snprintf(a->pedido.aut, sizeof a->pedido.aut, "Authorization: Bearer %s", token);
+  nuvem_url_escapar(cliente, a->pedido.cid, sizeof a->pedido.cid);
+  nuvem_url_escapar(nuvem_simkl_app()[0] ? nuvem_simkl_app() : "nuvio",
+                     a->pedido.nome, sizeof a->pedido.nome);
+  return 1;
+}
+
+static int notaPedidoAtual(const SmkNota *a) {
+  if (!nv_perfil_sessao_atual(a->pedido.sessao) ||
+      !simklauth_credencial_travar(a->cred, a->perfil, a->pedido.aut)) return 0;
+  simklauth_credencial_destravar();
+  return 1;
+}
+
+int simkl_nota_conta(int perfil, const char *vinculo, char *out, size_t tam) {
+  SmkNota a = { .perfil = perfil };
+  const char *u, *uf, *conta, *fim, *id, *idFim;
+  char nome[96];
+  int st, n = 0;
+  if (!pedidoNota(&a, vinculo)) return 0;
+  char *r = pegar(a.pedido, "/users/settings", NULL, &st);
+  if (r && st >= 200 && st < 300 && notaPedidoAtual(&a) &&
+      objetoRaiz(r, NULL, "user", &u, &uf) &&
+      js_texto_raiz_em(u, uf, "name", nome, sizeof nome) && strlen(nome) + 1 < sizeof nome &&
+      objetoRaiz(r, NULL, "account", &conta, &fim) &&
+      valorRaiz(conta, fim, "id", &id, &idFim)) {
+    size_t digitos = strspn(id, "0123456789");
+    if (*id >= '1' && *id <= '9' && digitos <= 20 &&
+        id + digitos + strspn(id + digitos, " \r\n\t") == idFim) {
+      // O nome de exibicao pode se repetir. Mostrar tambem o identificador da conta.
+      n = snprintf(out, tam, "%s · #%.*s", nome, (int)digitos, id);
+    }
+  }
+  free(r);
+  return n > 0 && (size_t)n < tam;
+}
+
+static const char *simklPularEsp(const char *p) {
+  while (*p && (unsigned char)*p <= ' ') p++;
+  return p;
+}
+
+static const char *simklFimCadeia(const char *p) {
+  if (*p != '"') return NULL;
+  for (p++; *p && *p != '"'; p++) {
+    if ((unsigned char)*p < 0x20) return NULL;
+    if (*p == '\\') {
+      p++;
+      if (!*p) return NULL;
+    }
+  }
+  return *p == '"' ? p + 1 : NULL;
+}
+
+static const char *simklFimNumero(const char *p) {
+  if (*p == '-') p++;
+  if (*p == '0') p++;
+  else if (*p >= '1' && *p <= '9') {
+    while (*p >= '0' && *p <= '9') p++;
+  } else return NULL;
+  if (*p == '.') {
+    p++;
+    if (*p < '0' || *p > '9') return NULL;
+    while (*p >= '0' && *p <= '9') p++;
+  }
+  if (*p == 'e' || *p == 'E') {
+    p++;
+    if (*p == '+' || *p == '-') p++;
+    if (*p < '0' || *p > '9') return NULL;
+    while (*p >= '0' && *p <= '9') p++;
+  }
+  return p;
+}
+
+static const char *simklFimValor(const char *p) {
+  if (*p == '"') return simklFimCadeia(p);
+  if (*p == '{' || *p == '[') {
+    const char *f = js_fim(p);
+    if (!f || f <= p || f[-1] != (*p == '{' ? '}' : ']')) return NULL;
+    return f;
+  }
+  if (!strncmp(p, "true", 4)) return p + 4;
+  if (!strncmp(p, "false", 5)) return p + 5;
+  if (!strncmp(p, "null", 4)) return p + 4;
+  return simklFimNumero(p);
+}
+
+static int simklChaveIgual(const char *ini, const char *fim, const char *lit) {
+  size_t len = strlen(lit);
+  return (size_t)(fim - ini) == len && !strncmp(ini, lit, len);
+}
+
+// 1: objeto valido com ao menos uma categoria reconhecida; -1: qualquer outra
+// forma. `null` ou `{}` na raiz nao tem significado comprovado para
+// GET /sync/ratings sem filtro (a documentacao oficial so atesta resultado
+// vazio para /sync/all-items/{type}/{status} e `{}` para a consulta COM filtro
+// de tipo/nota), entao ambos ficam desconhecidos e nao autorizam POST.
+static int simklRaizNotasValida(const char *r) {
+  if (!r) return -1;
+  const char *p = simklPularEsp(r);
+  if (*p != '{') return -1;
+  p = simklPularEsp(p + 1);
+  if (*p == '}') return -1;
+  int temCategoria = 0;
+  for (;;) {
+    const char *kf = simklFimCadeia(p);
+    if (!kf) return -1;
+    const char *kini = p + 1, *kfim = kf - 1;
+    if (simklChaveIgual(kini, kfim, "error")) return -1;
+    int ehCategoria = simklChaveIgual(kini, kfim, "movies") ||
+                      simklChaveIgual(kini, kfim, "shows") ||
+                      simklChaveIgual(kini, kfim, "anime");
+    p = simklPularEsp(kf);
+    if (*p != ':') return -1;
+    p = simklPularEsp(p + 1);
+    const char *vf = simklFimValor(p);
+    if (!vf) return -1;
+    if (ehCategoria) {
+      int ehNulo = (vf - p == 4 && !strncmp(p, "null", 4));
+      if (!ehNulo && *p != '[') return -1;
+      temCategoria = 1;
+    }
+    p = simklPularEsp(vf);
+    if (*p == ',') {
+      p = simklPularEsp(p + 1);
+      if (*p == '}') return -1;
+      continue;
+    }
+    if (*p == '}') {
+      p = simklPularEsp(p + 1);
+      if (*p) return -1;
+      break;
+    }
+    return -1;
+  }
+  return temCategoria ? 1 : -1;
+}
+
+// 1 quando a categoria existe em forma de array na raiz do objeto; 0 em
+// categoria omitida ou null. Ausencia comprovada exige array presente: a
+// documentacao oficial nao atesta o significado de categoria null/omitida em
+// GET /sync/ratings, entao elas deixam o estado desconhecido.
+static int notaCategoriaArray(const char *r, const char *chave) {
+  const char *ini = r, *fim, *v, *vf;
+  while (*ini && (unsigned char)*ini <= ' ') ini++;
+  if (*ini != '{') return 0;
+  fim = js_fim(ini);
+  if (!fim) return 0;
+  if (!valorRaiz(ini, fim, chave, &v, &vf)) return 0;
+  return *v == '[';
+}
+
+static int notaRemota(const SmkNota *a) {
+  int st, igual = -1;
+  int filme = !strcmp(a->tipo, "movie");
+  int tipoAlvo = filme ? DIARIO_FILME : DIARIO_SERIE;
+  char *r = pedir(a->pedido, 'G', "/sync/ratings", NULL, NULL, &st);
+  int raiz = (r && st == 200) ? simklRaizNotasValida(r) : -1;
+  if (raiz == 1) {
+    // Um item filme pode estar em "movies" ou "anime" (serie: "shows"/"anime");
+    // a ausencia so e comprovada quando toda categoria que pode conter o item
+    // veio em forma de array e o item nao esta em nenhuma delas.
+    int prova = notaCategoriaArray(r, filme ? "movies" : "shows") &&
+                notaCategoriaArray(r, "anime");
+    int divergente = 0;
+    for (int cap = SMK_GOSTO_MAX; (size_t)cap <= REDE_CORPO_MAXIMO / sizeof(FarolNotaSync); cap *= 2) {
+      FarolNotaSync *notas = malloc(sizeof *notas * (size_t)cap);
+      int n = notas ? lerNotasCom(r, notas, cap, NULL, NULL, 0, tipoAlvo) : -1;
+      for (int i = 0; i < n; i++)
+        if (notas[i].tipo == tipoAlvo && !strcmp(notas[i].id, a->id)) {
+          if (notas[i].nota == a->nota) {
+            igual = 1;
+            break;
+          }
+          // O item foi observado em array valido com outra nota: o estado
+          // remoto e conhecido e o envio confirmado pelo usuario e informado,
+          // nao cego — nao depende de prova de categoria.
+          divergente = 1;
+        }
+      free(notas);
+      if (igual == 1 || n < 0) break;
+      if (n < cap) {
+        if (igual != 1) igual = (divergente || prova) ? 0 : -1;
+        break;
+      }
+    }
+  }
+  free(r);
+  return igual;
+}
+
 static void *fioNota(void *u) {
   SmkNota *a = u; char corpo[200], *r; int st = 0;
+  if (a->rev && !notaPedidoAtual(a)) goto tentar;
+  if (a->conferirRemota) {
+    int remoto = notaRemota(a);
+    if (remoto < 0 ||
+        !diario_provedor_envio_atual(1, a->perfil, a->rev, a->hexDono, a->vinculo) ||
+        !notaPedidoAtual(a)) goto tentar;
+    if (remoto) goto concluir;
+  }
   snprintf(corpo, sizeof corpo, "{\"%s\":[{\"rating\":%d,\"ids\":{\"imdb\":\"%s\"}}]}",
            !strcmp(a->tipo, "series") ? "shows" : "movies", a->nota, a->id);
   r = pedir(a->pedido, 'P', a->nota ? "/sync/ratings" : "/sync/ratings/remove", NULL, corpo, &st);
   printf("[simkl] nota %d %s (%s) -> HTTP %d\n", a->nota, a->id, a->tipo, st);
-  fflush(stdout); free(r); memset(a, 0, sizeof *a); free(a);
+  fflush(stdout);
+  int ok = st >= 200 && st < 300;
+  const char *nf = r ? strstr(r, "\"not_found\"") : NULL;
+  if (nf && strstr(nf, "\"ids\"")) ok = 0;
+  free(r);
+  if (!ok) goto tentar;
+concluir:
+  if (a->rev) diario_provedor_concluir(1, a->perfil, a->rev, a->hexDono);
+  memset(a, 0, sizeof *a); free(a);
+  return NULL;
+tentar:
+  if (a->rev) diario_provedor_liberar(1, a->perfil, a->rev, a->hexDono);
+  memset(a, 0, sizeof *a); free(a);
   return NULL;
 }
-int simkl_avaliar(const char *imdb, const char *tipo, int nota) {
+static int avaliarInterno(const char *imdb, const char *tipo, int nota, int perfil,
+                          unsigned long long rev, const char *hexDono, const char *vinculo,
+                          int conferirRemota) {
   pthread_t t;
   if (!imdbValido(imdb) || strchr(imdb, ':') || nota < 0 || nota > 10) return 0;
   SmkNota *a = calloc(1, sizeof *a); if (!a) return 0;
-  a->pedido = pedidoCapturar();
+  a->perfil = perfil;
+  if (vinculo) {
+    if (!pedidoNota(a, vinculo)) { free(a); return 0; }
+  } else {
+    a->pedido = pedidoCapturar();
+  }
   if (!a->pedido.aut[0]) { free(a); return 0; }
   { size_t k = strcspn(imdb, ":"); if (k >= sizeof a->id) k = sizeof a->id - 1;
     memcpy(a->id, imdb, k); a->id[k] = 0; }
   snprintf(a->tipo, sizeof a->tipo, "%s", tipo && !strcmp(tipo, "series") ? "series" : "movie");
   a->nota = nota;
-  if (pthread_create(&t, NULL, fioNota, a) != 0) { free(a); return 0; }
+  a->rev = rev;
+  a->conferirRemota = conferirRemota;
+  if (vinculo) snprintf(a->vinculo, sizeof a->vinculo, "%s", vinculo);
+  if (hexDono) snprintf(a->hexDono, sizeof a->hexDono, "%s", hexDono);
+  // a durabilidade da intencao e do journal do Diario (mesma edicao, mesmo
+  // registro); o fio so executa — crash no meio o arranque refaz pelo journal
+  if (pthread_create(&t, NULL, fioNota, a) != 0) {
+    free(a); return 0;
+  }
   pthread_detach(t); return 1;
 }
+int simkl_avaliar(const char *imdb, const char *tipo, int nota) {
+  return avaliarInterno(imdb, tipo, nota, 0, 0, NULL, NULL, 0);
+}
+int simkl_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil,
+                      unsigned long long rev, const char *hexDono, const char *vinculo,
+                      int conferirRemota) {
+  if (!vinculo || !*vinculo) return 0;
+  return avaliarInterno(imdb, tipo, nota, perfil, rev, hexDono, vinculo, conferirRemota);
+}
 int simkl_lista_estado(void) { return __atomic_load_n(&listaEstado, __ATOMIC_ACQUIRE); }
+
+// A resposta documentada de /sync/add-to-list separa apenas resolvedores em
+// `added` e `not_found`; ela nao distingue "criou agora" de "ja estava na
+// mesma lista". Como essa ambiguidade nao prova autoria, o Simkl nao autoriza
+// um Desfazer destrutivo por esta via ate existir um campo explicito do
+// provedor. HTTP 2xx e presenca posterior tambem nao provam nada.
+int simkl_lista_criou(const char *imdb, const char *tipo) {
+  (void)imdb; (void)tipo;
+  return 0;
+}
 
 // POST do historico, SINCRONO (quem chama ja esta num fio: visto.c). 2xx
 // sozinho nao prova nada: a doc manda olhar `not_found`, que volta com os

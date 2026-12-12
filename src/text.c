@@ -18,6 +18,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+// 1 = italic lines are drawn upright and sheared by the app, because the
+// SDL_ttf linked at run time is older than 2.0.18 and its TTF_STYLE_ITALIC
+// spaces letters wrongly (LG firmware). Set by txt_iniciar; see inclinar,
+// next to rasterLinha.
+static int italicoProprio = 0;
+
 // Quantas linhas de texto ficam guardadas ao mesmo tempo.
 //
 // 256 chegou ao limite quando a pagina de titulo passou a ter a secao de
@@ -51,6 +57,11 @@ typedef struct {
 // e exatamente o borrao que o dono viu comparando com o app web, onde o
 // navegador rasteriza no devicePixelRatio.
 static float escalaTxt = 1.0f;
+// Only provider text opts into verbatim glyphs; UI modes retain their policy.
+static int addonVerbatim;
+static char addonEmojiPath[600];
+static void addonEmojiFechar(void);
+static void addonLayoutFechar(void);
 // CAMADA AMPLIADA (gfx.h, "Tamanho da interface"). Dentro de uma camada com
 // gfx_escala() != 1 o texto e rasterizado em `corpo * escalaTxt * s` e a
 // linha guarda a medida dividida por esse fator: o layout da camada mede em
@@ -74,7 +85,14 @@ static float escalaTxt = 1.0f;
 // (topo 1,02, grade 0,85, menu 0,78, camadas ESCALA_INI 0,723): com tres casas
 // elas se despejavam a cada quadro e o texto do selo "Assistido" sumia/piscava
 // na C9. Cinco fatores vivos.
+// Telefone (touch): Detail + folha de fontes somam 6+ fatores no mesmo quadro
+// (0,68 0,85 1,09 1,14 1,46 1,85); com 5 casas elas se despejam a cada quadro e
+// a folha nunca ganha texto. Doze casas.
+#ifdef NV_TOUCH_UI
+#define TXT_NCAM 12
+#else
 #define TXT_NCAM 6
+#endif
 static int camada;
 static char arabeBoldCaminho[600];   // Real Sans Arabic Bold (#335), set by txt_iniciar
 static char naskhBoldCaminho[600];   // Matching Bold for the Naskh fallback
@@ -262,6 +280,15 @@ enum { PESO_REGULAR, PESO_MEDIUM, PESO_BOLD,
        // Numeral fino do relogio da tela de descanso (descanso.c). Sem o
        // arquivo cai no Regular da familia.
        PESO_FINO };
+#define PESO_UI_400 PESO_REGULAR
+#define PESO_UI_500 PESO_MEDIUM
+#define PESO_UI_700 PESO_BOLD
+// 600 e 800 sobre o escuro: Bold, pela regra optica acima (a Inter embarcada
+// nao tem SemiBold). Todo 600 do M6 e texto claro sobre arte ou vidro escuro.
+#define PESO_UI_600 PESO_BOLD
+#define PESO_UI_800 PESO_BOLD
+#define PESO_UI(peso) PESO_UI_(peso)
+#define PESO_UI_(peso) PESO_UI_##peso
 static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { NV_FT_TITULO1,  PESO_BOLD   },   // titulo do filme na tela de detalhe
   // ERA PESO_REGULAR, pelo cabecalho espacado da pagina de titulo do app da
@@ -273,10 +300,10 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { NV_FT_TITULO2,  PESO_BOLD    },  // .library-page-title e estados vazios
   { NV_FT_TITULO3,  PESO_BOLD   },   // nome dentro do card destaque
   { NV_FT_HEADLINE, PESO_MEDIUM },   // cabecalho de fileira
-  { NV_FT_BODY,     PESO_MEDIUM },   // rotulo de botao, titulo de episodio
+  { NV_TXT_ROW_SIZE, PESO_UI(NV_TXT_ROW_WEIGHT) }, // rotulo de botao, titulo de episodio
   { NV_FT_CALLOUT,  PESO_MEDIUM },   // linha de genero
   { NV_FT_CAPTION,  PESO_REGULAR },  // sinopse, texto corrido
-  { NV_FT_CAPTION2, PESO_REGULAR },  // creditos, datas, rotulos
+  { NV_TXT_BODY_SIZE, PESO_UI(NV_TXT_BODY_WEIGHT) }, // creditos, datas, rotulos
   // Abaixo do minimo de 23px que o tvOS estabelece para TEXTO — mas isto nao e
   // texto para ler, e um selo de classificacao indicativa, que no aparelho tem
   // mesmo o tamanho de um icone.
@@ -326,7 +353,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { NV_TOP10_NUM_CORPO, PESO_BOLD },   // numeral do Top 10 da Dinamica
   // Escala das ilhas (text.h). 600 e 800 claros sobre o vidro escuro vao para
   // Bold pela regra optica escrita acima; 400 fica Regular.
-  { NV_FT_SHEET_BODY * 20 / 13, PESO_BOLD }, // TXT_ILHA_TITULO
+  { NV_TXT_DISPLAY_SIZE, PESO_UI(NV_TXT_DISPLAY_WEIGHT) }, // TXT_ILHA_TITULO
   { 22, PESO_BOLD    },   // TXT_ILHA_SECAO
   { 24, PESO_BOLD    },   // TXT_ILHA_NOME
   { 24, PESO_REGULAR },   // TXT_ILHA_CORPO
@@ -369,7 +396,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 22, PESO_REGULAR },   // TXT_AJ_TEXTO: texto corrido dos modais (20/400)
   { 25, PESO_BOLD    },   // TXT_AJ_NOME: botao e nome forte (24/600)
   // Escala do player no Glass UI (text.h, TXT_G*), na mesma ordem do enum.
-  { 14, PESO_BOLD    },   // TXT_G14B
+  { NV_TXT_MIN_SIZE, PESO_UI(NV_TXT_MIN_WEIGHT) }, // TXT_G14B
   { 16, PESO_BOLD    },   // TXT_G16B
   { 18, PESO_REGULAR },   // TXT_G18R
   { 18, PESO_MEDIUM  },   // TXT_G18M
@@ -380,10 +407,10 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 22, PESO_MEDIUM  },   // TXT_G22M
   { 23, PESO_BOLD    },   // TXT_G23B
   { 26, PESO_BOLD    },   // TXT_G26B
-  { 28, PESO_BOLD    },   // TXT_G28B
+  { NV_TXT_TITLE_SIZE, PESO_UI(NV_TXT_TITLE_WEIGHT) }, // TXT_G28B
   { 30, PESO_BOLD    },   // TXT_G30B
   { 30, PESO_MEDIUM  },   // TXT_G30M
-  { 52, PESO_BOLD    },   // TXT_G52B
+  { NV_TXT_HERO_SIZE, PESO_UI(NV_TXT_HERO_WEIGHT) }, // TXT_G52B
   // Registro do app (text.h, TXT_MONO* e TXT_LOG*), na mesma ordem do enum.
   { 18, PESO_MONO_R  },   // TXT_MONO18
   { 18, PESO_MONO_B  },   // TXT_MONO18B
@@ -445,7 +472,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 28, PESO_BOLD    },   // TXT_V3_INSP_B
   { 26, PESO_BOLD   },   // TXT_DET_META_FORTE (meta fica em 26)
   { 26, PESO_MEDIUM },   // TXT_DET_META_GEN
-  { 25, PESO_MEDIUM },   // TXT_TV_ROTULO: item da barra Apple TV (25/500)
+  { NV_TXT_ROW_SIZE, PESO_UI(NV_TXT_ROW_WEIGHT) }, // TXT_TV_ROTULO: item da barra Apple TV (25/500)
   { 24, PESO_BOLD   },   // TXT_TV_SECAO: "STREAMING" em caixa alta (24/700)
   { 24, PESO_REGULAR },  // TXT_HERO_SIN_GRANDE
   { 19, PESO_REGULAR }, { 21, PESO_REGULAR }, { 22, PESO_REGULAR }, { 23, PESO_REGULAR },
@@ -453,11 +480,67 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 28, PESO_REGULAR }, { 29, PESO_REGULAR }, { 30, PESO_REGULAR }, { 31, PESO_REGULAR },
   { 33, PESO_REGULAR }, { 34, PESO_REGULAR }, { 35, PESO_REGULAR }, { 39, PESO_REGULAR },
   { 20, PESO_REGULAR }, // TXT_SINOPSE_20
-  { 58, PESO_BOLD }, { 27, PESO_REGULAR }, { 25, PESO_MEDIUM },
+  { 58, PESO_BOLD }, { 27, PESO_REGULAR }, { 28, PESO_MEDIUM },
   { 16, PESO_BOLD }, { 17, PESO_REGULAR }, { 16, PESO_REGULAR },
   { 24, PESO_MEDIUM },  // TXT_HERO_META_G
   { 27, PESO_MEDIUM },  // TXT_HERO_META_GG
+  { 84, PESO_BOLD },    // TXT_FILMO_ANO
+  { 22, PESO_BOLD },    // TXT_PEN_ROW
+  { 19, PESO_REGULAR }, // TXT_PEN_VALUE
+  { NV_TXT_STAT_SIZE, PESO_UI(NV_TXT_STAT_WEIGHT) },       // TXT_PAPEL_STAT
+  { NV_TXT_DISPLAY_SIZE, PESO_UI(NV_TXT_DISPLAY_WEIGHT) }, // TXT_PAPEL_DISPLAY
+  { NV_TXT_TITLE_SIZE, PESO_UI(NV_TXT_TITLE_WEIGHT) },     // TXT_PAPEL_TITLE
+  { NV_TXT_SECTION_SIZE, PESO_UI(NV_TXT_SECTION_WEIGHT) }, // TXT_PAPEL_SECTION
+  { NV_TXT_LABEL_SIZE, PESO_UI(NV_TXT_LABEL_WEIGHT) },     // TXT_PAPEL_LABEL
+  { NV_TXT_BODY_L_SIZE, PESO_UI(NV_TXT_BODY_L_WEIGHT) },   // TXT_PAPEL_BODY_L
+  { NV_TXT_BODY_L_STRONG_SIZE, PESO_UI(NV_TXT_BODY_L_STRONG_WEIGHT) }, // TXT_PAPEL_BODY_L_STRONG
+  { NV_TXT_BODY_SIZE, PESO_UI(NV_TXT_BODY_WEIGHT) },       // TXT_PAPEL_BODY
+  { NV_TXT_LABEL_S_SIZE, PESO_UI(NV_TXT_LABEL_S_WEIGHT) }, // TXT_PAPEL_LABEL_S
+  { NV_TXT_CAPTION_SIZE, PESO_UI(NV_TXT_CAPTION_WEIGHT) }, // TXT_PAPEL_CAPTION
+  { NV_TXT_CAPTION_STRONG_SIZE, PESO_UI(NV_TXT_CAPTION_STRONG_WEIGHT) }, // TXT_PAPEL_CAPTION_STRONG
+  { NV_TXT_HERO_SIZE, PESO_UI(NV_TXT_HERO_WEIGHT) },       // TXT_PAPEL_HERO
+  { NV_TXT_OSK_GLYPH_SIZE, PESO_UI(NV_TXT_BODY_L_WEIGHT) },
+  { NV_TXT_OSK_GLYPH_SIZE, PESO_UI(NV_TXT_LABEL_WEIGHT) },
+  { NV_TXT_MIN_SIZE, PESO_UI(NV_TXT_MIN_WEIGHT) },
+  { NV_TXT_TITLE_SIZE, PESO_UI(NV_TXT_TITLE_WEIGHT) },                     // TXT_M6_TITULO
+  { NV_TXT_LABEL_SIZE, PESO_UI(NV_TXT_LABEL_WEIGHT) },                     // TXT_M6_LABEL
+  { NV_TXT_BODY_L_SIZE, PESO_UI(NV_TXT_BODY_L_WEIGHT) },                   // TXT_M6_META
+  { NV_TXT_BODY_SIZE, PESO_UI(NV_TXT_BODY_WEIGHT) },                       // TXT_M6_CORPO
+  { NV_TXT_CAPTION_STRONG_SIZE, PESO_UI(NV_TXT_CAPTION_STRONG_WEIGHT) },   // TXT_M6_CAP_FORTE
+  { NV_TXT_CAPTION_SIZE, PESO_UI(NV_TXT_CAPTION_WEIGHT) },                 // TXT_M6_CAP
+  { NV_TXT_NUM_SIZE, PESO_UI(NV_TXT_NUM_WEIGHT) },                         // TXT_M6_NUM
+  { NV_TXT_FLOW00_INITIAL_SIZE, PESO_UI(NV_TXT_HERO_WEIGHT) },   // TXT_PAPEL_FLOW00_INITIAL
+  { NV_TXT_ROW_SIZE, PESO_UI(NV_TXT_ROW_WEIGHT) },         // TXT_PAPEL_ROW
+  { NV_TXT_ROW_SIZE, PESO_UI(NV_TXT_ROW_FOCUS_WEIGHT) },   // TXT_PAPEL_ROW_FOCUS
 };
+
+static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
+  { NV_TXT_STAT_SIZE, NV_TXT_STAT_WEIGHT, TXT_PAPEL_STAT },
+  { NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT, TXT_PAPEL_DISPLAY },
+  { NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT, TXT_PAPEL_TITLE },
+  { NV_TXT_SECTION_SIZE, NV_TXT_SECTION_WEIGHT, TXT_PAPEL_SECTION },
+  { NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT, TXT_PAPEL_LABEL },
+  { NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT, TXT_PAPEL_BODY_L },
+  { NV_TXT_BODY_L_STRONG_SIZE, NV_TXT_BODY_L_STRONG_WEIGHT, TXT_PAPEL_BODY_L_STRONG },
+  { NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT, TXT_PAPEL_BODY },
+  { NV_TXT_LABEL_S_SIZE, NV_TXT_LABEL_S_WEIGHT, TXT_PAPEL_LABEL_S },
+  { NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT, TXT_PAPEL_CAPTION },
+  { NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT, TXT_PAPEL_CAPTION_STRONG },
+  { NV_TXT_HERO_SIZE, NV_TXT_HERO_WEIGHT, TXT_PAPEL_HERO },
+  { NV_TXT_OSK_GLYPH_SIZE, NV_TXT_BODY_L_WEIGHT, TXT_PAPEL_OSK_GLYPH },
+  { NV_TXT_OSK_GLYPH_SIZE, NV_TXT_LABEL_WEIGHT, TXT_PAPEL_OSK_GLYPH_FOCUS },
+  { NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT, TXT_PAPEL_MIN },
+  { NV_TXT_FLOW00_INITIAL_SIZE, NV_TXT_HERO_WEIGHT, TXT_PAPEL_FLOW00_INITIAL },
+  { NV_TXT_ROW_SIZE, NV_TXT_ROW_WEIGHT, TXT_PAPEL_ROW },
+  { NV_TXT_ROW_SIZE, NV_TXT_ROW_FOCUS_WEIGHT, TXT_PAPEL_ROW_FOCUS },
+};
+
+TxtEstilo txt_papel(int corpo, int peso) {
+  size_t i;
+  for (i = 0; i < sizeof PAPEIS / sizeof PAPEIS[0]; i++)
+    if (PAPEIS[i].corpo == corpo && PAPEIS[i].peso == peso) return PAPEIS[i].estilo;
+  return TXT_PAPEL_BODY;
+}
 
 // CORPO E PESO de um estilo, para teste e diagnostico (o desenho nao usa:
 // vai direto ao cache por estilo).
@@ -470,7 +553,13 @@ void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso) {
 
 // One base per style, shared by measuring and rasterizing. Legacy 100% stays exact.
 static float corpoAtual(int style) {
-  return pisoCam[camada] ? ui_size_text(ESTILOS[style].corpo, escCam) : ESTILOS[style].corpo;
+  float size=pisoCam[camada] ? ui_size_text(ESTILOS[style].corpo, escCam) : ESTILOS[style].corpo;
+#ifdef NV_DESKTOP_UI
+  // 22.5 layout units at the 1.5 desktop scale are 15 window points.
+  if(layout_desktop_ativo() && (style==TXT_HERO_META || style==TXT_CW_META || style==TXT_DET_META2 || style==TXT_CALLOUT))
+    size=fmaxf(size,22.5f);
+#endif
+  return size;
 }
 
 // RESERVA PARA O QUE A INTER NAO TEM.
@@ -579,6 +668,7 @@ static Uint32 decodifica(const unsigned char *p, int *n) {
 // entao este passe roda por quadro; e por isso que a saida rapida importa.
 static const char *semDecorativoSemGlifo(TTF_Font *fonte, TTF_Font *alt, TTF_Font *alt2,
                                          const char *s, char *dst, size_t tam) {
+  if (addonVerbatim) return s;
   const unsigned char *p = (const unsigned char *)s;
   size_t k = 0;
   int algum = 0;
@@ -653,9 +743,14 @@ static int faltantes(TTF_Font *fonte, const char *s, Uint32 *primeiro) {
     if (*p < 0x80) { p++; continue; }
     cp = decodifica(p, &tam);
     p += tam;
-    if (cp >= 0x10000 || decorativo(cp)) continue;
-    if (TTF_GlyphIsProvided(fonte, (Uint16)cp)) continue;
-    if (nv_dobra_estilizada(cp)) continue;
+    if (addonVerbatim) {
+      // Provider symbols and supplementary letters need real coverage checks.
+      if (TTF_GlyphIsProvided32(fonte, cp)) continue;
+    } else {
+      if (cp >= 0x10000 || decorativo(cp)) continue;
+      if (TTF_GlyphIsProvided(fonte, (Uint16)cp)) continue;
+      if (nv_dobra_estilizada(cp)) continue;
+    }
     if (!n && primeiro) *primeiro = cp;
     n++;
   }
@@ -711,7 +806,7 @@ static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, var
 #define LG_MEM 4096
 #define LG_VIAS 4
 static struct { unsigned long long h; unsigned n; unsigned char fam, estilo, enf, var, ok, cam; int w; unsigned uso; } lgMem[LG_MEM];
-static unsigned lgRelogio;
+static unsigned lgRelogio, addonLayoutRevisao;
 // COBERTURA DAS FORMAS ARABES (bidi.c). Um bit por codepoint de FB50-FEFF, por
 // fonte: "ja perguntei" e "tem". Chaveado pelo ponteiro da fonte, esquecido junto
 // com as outras tabelas (a fonte pode ser fechada e reaberta).
@@ -720,7 +815,7 @@ static unsigned lgRelogio;
 #define AR_FONTES 8
 static struct { TTF_Font *f; unsigned char viu[(AR_N + 7) / 8], tem[(AR_N + 7) / 8]; } arMem[AR_FONTES];
 static TTF_Font *arLogada;
-static void fdEsquecer(void) { memset(fdMem, 0, sizeof fdMem); memset(lgMem, 0, sizeof lgMem); memset(arMem, 0, sizeof arMem); arLogada = NULL; }
+static void fdEsquecer(void) { addonLayoutRevisao++; memset(fdMem, 0, sizeof fdMem); memset(lgMem, 0, sizeof lgMem); memset(arMem, 0, sizeof arMem); arLogada = NULL; }
 
 // Fonte com que a linha `s` deve ser desenhada. Devolve a principal quando ela
 // da conta — que e o caso da esmagadora maioria das linhas.
@@ -825,7 +920,7 @@ static TTF_Font *fonteDe(TxtFamilia familia, TxtEstilo estilo, const char *s) {
   }
   principal = fontes[familia][estilo];
   if (!principal) return NULL;
-  unsigned long long h = 1469598103934665603ull;
+  unsigned long long h = 1469598103934665603ull ^ (unsigned)!!addonVerbatim;
   unsigned n = 0, slot;
   { const unsigned char *p = (const unsigned char *)s;
     while (*p && *p < 0x80) p++;
@@ -861,6 +956,14 @@ static TTF_Font *fonteDeLento(TxtFamilia familia, TxtEstilo estilo, const char *
       if (!faltantes(r, s, &cpInter)) return r;
       cp = cpInter;
     }
+  }
+  if (addonVerbatim && familia != TXT_FAMILIA_ROBOTO) {
+    // Reuse the bundled Roboto for phonetic/small-cap letters missing in Inter.
+    if (!familiaTentada[TXT_FAMILIA_ROBOTO]) carregarFamilia(TXT_FAMILIA_ROBOTO);
+    if (!fontes[TXT_FAMILIA_ROBOTO][estilo] && familiaCarregada[TXT_FAMILIA_ROBOTO])
+      abrirEstiloCamada(TXT_FAMILIA_ROBOTO, estilo);
+    r = fontes[TXT_FAMILIA_ROBOTO][estilo];
+    if (r && !faltantes(r, s, NULL)) return r;
   }
   if (!cp) return principal;
   e = escritaDe(cp);
@@ -1102,7 +1205,7 @@ static TTF_Font *fonteNegritoReal(TxtFamilia familia, TxtEstilo estilo, TTF_Font
       int ajustado = bold ? corpoNegrito(fonte, bold, corpo, 0) : corpo;
       if (bold && ajustado != corpo && ajustado >= 4) {
         TTF_CloseFont(bold);
-        SDL_RWseek(rw, 0, RW_SEEK_SET);
+        rw->seek(rw, 0, RW_SEEK_SET);  // SDL_RWseek is not exported before SDL 2.0.10 (webOS 4)
         bold = TTF_OpenFontRW(rw, 0, ajustado);
       }
       fontesNegCam[camada][familia][i] = bold;
@@ -1167,6 +1270,10 @@ static int carregarFamilia(TxtFamilia familia) {
   if (familiaCarregada[familia]) return 1;
   if (familiaTentada[familia]) return 0;
   familiaTentada[familia] = 1;
+  // Antes de txt_iniciar os caminhos ainda sao vazios: nao tenta ler (falharia
+  // e marcaria a familia como ausente para sempre), e deixa a tentativa real
+  // para quando txt_iniciar preencher caminhoPeso.
+  if (!caminhoPeso[familia][0][0]) { familiaTentada[familia] = 0; return 0; }
   for (int p = 0; p < 3; p++) {
     int j;
     for (j = 0; j < p; j++)
@@ -1316,6 +1423,13 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   if (escala < 0.5f) escala = 1.0f;
   escalaTxt = escala;
   if (TTF_Init() != 0) { printf("TTF_Init: %s\n", TTF_GetError()); return 0; }
+  // The SDL_ttf linked at run time (the firmware's on the LG) decides whether
+  // TTF_STYLE_ITALIC is usable: its italic spacing was fixed in 2.0.18.
+  { const SDL_version *tv = TTF_Linked_Version(); SDL_version sv; SDL_GetVersion(&sv);
+    italicoProprio = tv && SDL_VERSIONNUM(tv->major, tv->minor, tv->patch) < SDL_VERSIONNUM(2, 0, 18);
+    printf("[txt] SDL %d.%d.%d, SDL_ttf %d.%d.%d, italic %s\n", sv.major, sv.minor, sv.patch,
+           tv ? tv->major : 0, tv ? tv->minor : 0, tv ? tv->patch : 0,
+           italicoProprio ? "sheared by the app" : "TTF_STYLE_ITALIC"); }
   char base[512] = "";
   if (dirRecursos && *dirRecursos) snprintf(base, sizeof base, "%s/", dirRecursos);
   else {
@@ -1323,6 +1437,7 @@ int txt_iniciar(const char *dirRecursos, float escala) {
     if (bp) { snprintf(base, sizeof base, "%s", bp); SDL_free(bp); }
   }
 
+  snprintf(addonEmojiPath, sizeof addonEmojiPath, "%sfonts/addon-emoji.png", base);
   snprintf(caminhoPeso[TXT_FAMILIA_INTER][0], 512, "%sfonts/InterDisplay-Regular.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_INTER][1], 512, "%sfonts/InterDisplay-Medium.ttf", base);
   snprintf(caminhoPeso[TXT_FAMILIA_INTER][2], 512, "%sfonts/InterDisplay-Bold.ttf", base);
@@ -1379,6 +1494,8 @@ int txt_iniciar(const char *dirRecursos, float escala) {
   snprintf(tailandesEmbarcada, sizeof tailandesEmbarcada, "%sfonts/NotoSansThai-Regular.ttf", base);
   snprintf(arabeBoldCaminho, sizeof arabeBoldCaminho, "%sfonts/NotoSansArabic-Bold-Subset.ttf", base);
   snprintf(naskhBoldCaminho, sizeof naskhBoldCaminho, "%sfonts/NotoNaskhArabic-Bold.ttf", base);
+  char symbolsEmbarcada[600];
+  snprintf(symbolsEmbarcada, sizeof symbolsEmbarcada, "%sfonts/NotoSansSymbols2-Regular.ttf", base);
   { const char *cand[ESC_N][RES_CAND + 1] = {
       /* ESC_CJK (japones)  */ { "/usr/share/fonts/LG_Display_JP.ttf",
                                  "/usr/share/fonts/DroidSansFallback.ttf",
@@ -1420,7 +1537,8 @@ int txt_iniciar(const char *dirRecursos, float escala) {
                                  "/usr/share/fonts/DroidSans.ttf",
                                  "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
                                  "/system/fonts/NotoSansCJK-Regular.ttc",
-                                 "/system/fonts/Roboto-Regular.ttf", NULL },
+                                 "/system/fonts/Roboto-Regular.ttf",
+                                 symbolsEmbarcada, cjkEmbarcada, NULL },
     };
     const char *nomeEsc[ESC_N] = { "CJK", "CJK-sc", "CJK-tc", "arabe", "tailandes", "resto" };
     // NUVIO_SEM_RESERVA_DE_SISTEMA=1 finge o WASM da Samsung, onde so existe o
@@ -1431,7 +1549,7 @@ int txt_iniciar(const char *dirRecursos, float escala) {
       int n = 0;
       for (int i = 0; cand[e][i] && n < RES_CAND; i++) {
         FILE *fr;
-        if (soEmbarcada && cand[e][i] != cjkEmbarcada && cand[e][i] != arabeEmbarcada &&
+        if (soEmbarcada && cand[e][i] != symbolsEmbarcada && cand[e][i] != cjkEmbarcada && cand[e][i] != arabeEmbarcada &&
             cand[e][i] != naskhEmbarcada && cand[e][i] != tailandesEmbarcada) continue;
         fr = fopen(cand[e][i], "rb");
         if (fr) { fclose(fr);
@@ -1459,6 +1577,8 @@ int txt_iniciar(const char *dirRecursos, float escala) {
 }
 
 void txt_encerrar(void) {
+  addonEmojiFechar();
+  addonLayoutFechar();
   for (int k = 0; k < TXT_NCAM; k++) importadasFechar(k);
   importadasRevisao = 0;
   arabeBoldFechar();
@@ -1595,11 +1715,18 @@ static void estiloVolta(TTF_Font *g, TTF_Font *f, int ant) {
   if (g != f && TTF_GetFontStyle(g) != ant) TTF_SetFontStyle(g, ant);
 }
 
+// `h` (may be NULL) gets the height renderCorridas' surface will have: the
+// tallest ascent plus the deepest part below it. On SDL_ttf 2.0.14 a glyph
+// that hangs below the face's descent makes that taller than TTF_FontHeight.
 static int medirCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b, const char *s,
-                         int extra, int *w) {
+                         int extra, int *w, int *h) {
+#ifdef NV_ADDON_LAYOUT_TEST
+  extern void fonte_addon_measure(void);
+  fonte_addon_measure();
+#endif
   Corrida c[TXT_CORR_MAX];
-  int n = corridasDe(f, a, b, s, c, TXT_CORR_MAX), i, soma = 0;
-  if (n <= 1) { int h; return TTF_SizeUTF8(f, s, w, &h); }
+  int n = corridasDe(f, a, b, s, c, TXT_CORR_MAX), i, soma = 0, asc = 0, abaixo = 0;
+  if (n <= 1) { int ah = 0, r = TTF_SizeUTF8(f, s, w, &ah); if (h) *h = ah; return r; }
   for (i = 0; i < n; i++) {
     char pedaco[1600];
     int cw = 0, ch = 0, ant, len = c[i].fim - c[i].ini;
@@ -1611,10 +1738,16 @@ static int medirCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b, const char *s,
         if (bf) { g = bf; ex &= ~TTF_STYLE_BOLD; }
       }
       ant = estiloSoma(g, f, ex);
-      if (TTF_SizeUTF8(g, pedaco, &cw, &ch) == 0) soma += cw;
+      if (TTF_SizeUTF8(g, pedaco, &cw, &ch) == 0) {
+        int as = TTF_FontAscent(g);
+        soma += cw;
+        if (as > asc) asc = as;
+        if (ch - as > abaixo) abaixo = ch - as;
+      }
       estiloVolta(g, f, ant); }
   }
   *w = soma;
+  if (h) *h = asc + abaixo;
   return 0;
 }
 
@@ -1659,6 +1792,152 @@ static SDL_Surface *renderCorridas(TTF_Font *f, TTF_Font *a, TTF_Font *b,
     x += sf[i]->w;
     SDL_FreeSurface(sf[i]);
   }
+  return out;
+}
+
+// Color emoji are composed into the same cached surface as their text runs.
+#include <SDL2/SDL_image.h>
+#include "emoji_atlas.h"
+static SDL_Surface *addonAtlas;
+static int addonAtlasTried;
+static void addonEmojiFechar(void) {
+  SDL_FreeSurface(addonAtlas); addonAtlas = NULL; addonAtlasTried = 0;
+}
+// Longest match keeps ZWJ, modifiers, flags and optional VS16 atomic.
+static int addonEmoji(const char *s, int *bytes) {
+  unsigned cp[EMOJI_MAX_POINTS] = {0}; int ends[EMOJI_MAX_POINTS] = {0}, count = 0;
+  const unsigned char *p = (const unsigned char *)s;
+  while (*p && count < EMOJI_MAX_POINTS) {
+    int nb;
+    unsigned point = decodifica(p, &nb); p += nb;
+    // VS15 requests text presentation; never substitute a color image.
+    if (point == 0xFE0E) { if (count) cp[count - 1] = 0xFFFFFFFFu; break; }
+    if (point == 0xFE0F && count) { ends[count - 1] = (int)((const char *)p - s); continue; }
+    cp[count] = point;
+    ends[count++] = (int)((const char *)p - s);
+  }
+  size_t low = 0, high = sizeof emojiKeys / sizeof *emojiKeys;
+  while (low < high) {
+    size_t mid = low + (high - low) / 2;
+    if (emojiKeys[mid][0] < cp[0]) low = mid + 1; else high = mid;
+  }
+  for (int len = count; len > 0; len--)
+    for (size_t i = low; i < sizeof emojiKeys / sizeof *emojiKeys && emojiKeys[i][0] == cp[0]; i++) {
+      int match = 1;
+      for (int j = 0; j < EMOJI_MAX_POINTS; j++) if (emojiKeys[i][j] != (j < len ? cp[j] : 0)) match = 0;
+      if (match) {
+        *bytes = ends[len - 1];
+        if (!strncmp(s + *bytes, "\xef\xb8\x8f", 3)) *bytes += 3;
+        return (int)i;
+      }
+    }
+  return -1;
+}
+
+// The source span includes selectors even when the raster has no separate glyph.
+static int addonClusterBytes(const char *p) {
+  int n;
+  if (addonEmoji(p, &n) >= 0) return n;
+  decodifica((const unsigned char *)p, &n);
+  if (!strncmp(p + n, "\xef\xb8\x8e", 3) || !strncmp(p + n, "\xef\xb8\x8f", 3)) n += 3;
+  return n;
+}
+
+static int addonRun(TxtEstilo style, TxtFamilia family, const char *p,
+                    char *run, int *emoji, TTF_Font **font) {
+  int nb;
+  *emoji = addonEmoji(p, &nb);
+  if (*emoji >= 0) { run[0] = 0; return nb; }
+  int n = 0, used = 0;
+  *font = NULL;
+  while (p[n] && n < 2040) {
+    int k;
+    if (n && addonEmoji(p + n, &k) >= 0) break;
+    Uint32 cp = decodifica((const unsigned char *)p + n, &k);
+    if (n + k >= 2048) break;
+    // Presentation controls belong to the source cluster, with no glyph or
+    // advance of their own on SDL_ttf builds without HarfBuzz.
+    if (cp == 0xFE0E || cp == 0xFE0F) { n += k; continue; }
+    char point[5]; memcpy(point, p + n, (size_t)k); point[k] = 0;
+    TTF_Font *f = *font && p[n] == ' ' ? *font : fonteDe(family, style, point);
+    if (*font && f != *font) break;
+    *font = f;
+    memcpy(run + used, p + n, (size_t)k); used += k; n += k;
+  }
+  run[used] = 0;
+  return n;
+}
+
+// Both measurement and rasterization use these exact run widths/heights.
+static SDL_Surface *addonSurface(TxtEstilo style, const char *s, SDL_Color color,
+                                  TxtFamilia family, int draw, int *width, int *height) {
+  int w = 0, h = 0, pass;
+  SDL_Surface *out = NULL;
+  int em = (int)(corpoAtual(style) * ESC_T + .5f);
+  for (pass = 0; pass <= draw; pass++) {
+    int x = 0;
+    for (const char *p = s; *p;) {
+      TTF_Font *f = NULL;
+      char run[2048]; int id, n = addonRun(style, family, p, run, &id, &f), rw = em, rh = em;
+      SDL_Surface *part = NULL;
+      if (!n) break;
+      if (id < 0) {
+        rw = 0;
+        TTF_Font *a, *b;
+#ifdef NV_GLYPH_RENDER_TEST
+        extern void glyphrender_run(const char *text, TTF_Font *font);
+        glyphrender_run(run, f);
+#endif
+        if (f) {
+          char vis[4096]; altDe(family, style, f, &a, &b);
+          const char *v = visualDe(f, run, vis, sizeof vis);
+          medirCorridas(f, a, b, v, 0, &rw, NULL);
+          // Run height includes every fallback face, even during measure-only.
+          Corrida c[TXT_CORR_MAX]; int nc = corridasDe(f, a, b, v, c, TXT_CORR_MAX);
+          int ascent = 0, below = 0;
+          for (int j = 0; j < nc; j++) {
+            int a = TTF_FontAscent(c[j].f), b = TTF_FontHeight(c[j].f) - a;
+            if (a > ascent) ascent = a;
+            if (b > below) below = b;
+          }
+          rh = ascent + below;
+          if (pass) {
+            part = renderCorridas(f, a, b, v, color, 0);
+            if (part) { rw = part->w; rh = part->h; }
+          }
+        }
+      }
+      if (!pass) { w += rw; if (rh > h) h = rh; }
+      else if (out) {
+        SDL_Rect dest = {x, (h - rh) / 2, rw, rh};
+        if (id >= 0) {
+          if (!addonAtlasTried) {
+            addonAtlasTried = 1;
+            SDL_Surface *loaded = IMG_Load(addonEmojiPath);
+            if (loaded) addonAtlas = SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_ARGB8888, 0);
+            SDL_FreeSurface(loaded);
+          }
+          if (addonAtlas) {
+            SDL_Rect src = {(id % EMOJI_COLUMNS) * 32, (id / EMOJI_COLUMNS) * 32, 32, 32};
+            SDL_BlitScaled(addonAtlas, &src, out, &dest);
+          }
+        } else if (part) SDL_BlitSurface(part, NULL, out, &dest);
+      }
+#ifdef NV_ADDON_LAYOUT_TEST
+      if (pass && out) {
+        extern void fonte_addon_box(int x, int y, int w, int h, int emoji);
+        fonte_addon_box(x, (h-rh)/2, rw, rh, id);
+      }
+#endif
+      SDL_FreeSurface(part); x += rw; p += n;
+    }
+    if (!pass && draw && w > 0 && h > 0) {
+      out = nv_superficie(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+      if (out) SDL_FillRect(out, NULL, 0);
+    }
+  }
+  if (width) *width = w;
+  if (height) *height = h;
   return out;
 }
 
@@ -1743,6 +2022,12 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
     if (!*s) return vazia;
   } else snprintf(pre, sizeof pre, "T%d|", (int)(*trk * 100.0f + (*trk < 0 ? -0.5f : 0.5f)));
 
+  // Long release names can share the entire visible cache-key prefix.
+  if (addonVerbatim || (!trk && strlen(s) > 200)) {
+    unsigned textHash = 2166136261u;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) textHash = (textHash ^ *p) * 16777619u;
+    snprintf(pre, sizeof pre, "%c%08x|", addonVerbatim ? 'A' : 'L', textHash);
+  }
   char chave[288];
   // A VARIANTE CJK entra na chave: o mesmo hanzi tem forma de japones, de chines
   // simplificado e de tradicional (ver Escrita), e trocar o idioma da interface
@@ -1852,10 +2137,82 @@ static TxtLinha linhaFamilia(TxtEstilo estilo, const char *s, int r, int g,
   return linhaCache(estilo, s, r, g, b, a, familia, enfase, NULL, NULL);
 }
 
+// ITALICO INCLINADO POR NOS, NAO PELO SDL_ttf (LG). The LG build links the
+// firmware's SDL_ttf (2.0.14 on the C2, log 29/11/2026). Its TTF_STYLE_ITALIC
+// shears the outline but places the bitmap at the UPRIGHT glyph's left edge
+// (horiBearingX), not at the sheared one's (bitmap_left), so some letters
+// land far apart and some spaces vanish: "int ricat ely made",
+// "programVisionQuest" (photos, 28/11/2026). 2.0.15 does the same. SDL_ttf
+// commit 31589bd (31/01/2019, "Lsb/Rsb positioning") places by bitmap_left;
+// first released in 2.0.18 (there is no 2.0.16 or 2.0.17).
+// Here the line is drawn upright, where the spacing is right, and the
+// finished picture is sheared by the same 12 degrees (0.207) SDL_ttf uses,
+// about the bottom row. The Outline ring (sombraSuave) is built afterwards
+// from this picture, so it follows the slant. Only when the linked SDL_ttf
+// is older than 2.0.18 (italicoProprio, set in txt_iniciar); a fixed one, as
+// bundled in the .tpk and .apk, keeps TTF_STYLE_ITALIC.
+#define TXT_INCLINA 0.207f
+
+// Columns the shear adds to a picture `h` rows tall (+1 for the column the
+// subpixel spread can reach).
+static int inclinaExtra(int h) {
+  return h > 1 ? (int)ceilf(TXT_INCLINA * (float)(h - 1)) + 1 : 0;
+}
+
+// A face that is italic already (an imported Italic/Oblique/Slanted file).
+// SDL_ttf does not shear those either; shearing again would slant it twice.
+static int faceInclinada(TTF_Font *f) {
+  const char *st = f ? TTF_FontFaceStyleName(f) : NULL;
+  return st && (SDL_strstr(st, "Italic") || SDL_strstr(st, "Oblique") ||
+                SDL_strstr(st, "Slant"));
+}
+
+// Shears `src` (ABGR8888, one colour, straight alpha) to the right, the top
+// row the most. Each row moves by a fractional amount, split between two
+// columns, so the slant has no stair steps. Takes ownership of `src`.
+static SDL_Surface *inclinar(SDL_Surface *src, SDL_Color cor) {
+  int extra = inclinaExtra(src->h), x, y;
+  SDL_Surface *out;
+  if (extra <= 0) return src;
+  out = nv_superficie(0, src->w + extra, src->h, 32, SDL_PIXELFORMAT_ABGR8888);
+  if (!out) return src;
+  SDL_FillRect(out, NULL, (Uint32)cor.r | (Uint32)cor.g << 8 | (Uint32)cor.b << 16);
+  for (y = 0; y < src->h; y++) {
+    float d = TXT_INCLINA * (float)(src->h - 1 - y);
+    int i = (int)d, wf = (int)((d - (float)i) * 256.0f + 0.5f);
+    const Uint32 *o = (const Uint32 *)((const Uint8 *)src->pixels + y * src->pitch);
+    Uint32 *dd = (Uint32 *)((Uint8 *)out->pixels + y * out->pitch);
+    if (wf >= 256) { i++; wf = 0; }
+    for (x = 0; x < src->w; x++) {
+      Uint32 sa = o[x] >> 24, a0, a1;
+      if (!sa) continue;
+      a0 = (dd[x + i] >> 24) + ((sa * (Uint32)(256 - wf)) >> 8);
+      dd[x + i] = (dd[x + i] & ((1u << 24) - 1u)) | (a0 > 255 ? 255u : a0) << 24;
+      if (wf) {
+        a1 = (dd[x + i + 1] >> 24) + ((sa * (Uint32)wf) >> 8);
+        dd[x + i + 1] = (dd[x + i + 1] & ((1u << 24) - 1u)) | (a1 > 255 ? 255u : a1) << 24;
+      }
+    }
+  }
+  SDL_FreeSurface(src);
+  return out;
+}
+
+#ifdef NV_TXT_ITALICO_TEST
+void txt_teste_italico_proprio(int ligado) { italicoProprio = ligado; }
+#endif
+
 // A superficie de uma linha ja limpa, no formato da textura.
 static SDL_Surface *rasterLinha(TxtEstilo estilo, const char *s, SDL_Color cor,
                                 TxtFamilia familia, int enfase) {
+  if (addonVerbatim) {
+    SDL_Surface *sf = addonSurface(estilo, s, cor, familia, 1, NULL, NULL);
+    SDL_Surface *cv = sf ? SDL_ConvertSurfaceFormat(sf, SDL_PIXELFORMAT_ABGR8888, 0) : NULL;
+    SDL_FreeSurface(sf); return cv;
+  }
   TTF_Font *fonte = fonteLegendaDe(estilo, s, familia), *alt1, *alt2;
+  const int inclina = italicoProprio && (enfase & TXT_ENF_ITALICO) && !faceInclinada(fonte);
+  if (inclina) enfase &= ~TXT_ENF_ITALICO;
   if (!fonte) return NULL;
   altDe(familia, estilo, fonte, &alt1, &alt2);
   char vis[1600];
@@ -1878,6 +2235,7 @@ static SDL_Surface *rasterLinha(TxtEstilo estilo, const char *s, SDL_Color cor,
   if (!sf) return NULL;
   SDL_Surface *cv = SDL_ConvertSurfaceFormat(sf, SDL_PIXELFORMAT_ABGR8888, 0);
   SDL_FreeSurface(sf);
+  if (cv && inclina) cv = inclinar(cv, cor);
   return cv;
 }
 
@@ -1955,7 +2313,7 @@ static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia
                              int enfase);
 static int larguraLinha(TxtEstilo estilo, const char *s, TxtFamilia familia,
                         int enfase) {
-  unsigned long long h = 1469598103934665603ull;
+  unsigned long long h = 1469598103934665603ull ^ (unsigned)addonVerbatim;
   unsigned n = 0, slot;
   unsigned char var;
   int w;
@@ -1997,6 +2355,11 @@ static int larguraLinha(TxtEstilo estilo, const char *s, TxtFamilia familia,
 
 static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia,
                              int enfase) {
+  if (addonVerbatim) {
+    int w = 0;
+    addonSurface(estilo, s, (SDL_Color){255,255,255,255}, familia, 0, &w, NULL);
+    return (int)(w / ESC_T + .5f);
+  }
   char limpo[1024], vis[1600];
   TTF_Font *fl = fonteDe(familia, estilo, s), *a1, *a2;
   if (!fl) return 0;
@@ -2007,6 +2370,9 @@ static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia
   }
   TTF_Font *fonte = fonteLegendaDe(estilo, s, familia);
   if (!fonte) return 0;
+  // As rasterLinha: upright + shear, same face test.
+  const int inclina = italicoProprio && (enfase & TXT_ENF_ITALICO) && !faceInclinada(fonte);
+  if (inclina) enfase &= ~TXT_ENF_ITALICO;
   altDe(familia, estilo, fonte, &a1, &a2);
   const char *v = visualDe(fonte, s, vis, sizeof vis);
   int estiloAnt, novo = 0;
@@ -2019,11 +2385,173 @@ static int larguraLinhaMedir(TxtEstilo estilo, const char *s, TxtFamilia familia
   if (enfase) fonte = fonteComEnfase(familia, estilo, fonte, enfase, &novo);
   estiloAnt = TTF_GetFontStyle(fonte);
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, novo);
-  int w = 0;
-  int ok = medirCorridas(fonte, a1, a2, v, enfaseTtf(enfase), &w);
+  int w = 0, h = 0;
+  int ok = medirCorridas(fonte, a1, a2, v, enfaseTtf(enfase), &w, &h);
+  // The shear grows with the rendered picture's real height (see medirCorridas).
+  if (inclina) w += inclinaExtra(h);
   if (enfase && novo != estiloAnt) TTF_SetFontStyle(fonte, estiloAnt);
   if (ok != 0) return 0;
   return (int)(w / ESC_T + 0.5f);
+}
+
+typedef struct { size_t start, len; float y, w, h; } AddonLine;
+typedef struct {
+  char *text;
+  AddonLine *line;
+  int count, style, family, layer, variant, maxLines;
+  unsigned revision, use;
+  float width, height;
+} AddonLayout;
+// Only measured blocks live here; color and animation never invalidate layout.
+#define ADDON_LAYOUT_MAX 128
+static AddonLayout addonLayouts[ADDON_LAYOUT_MAX];
+static unsigned addonLayoutClock;
+static void addonLayoutFechar(void) {
+  for (int i=0;i<ADDON_LAYOUT_MAX;i++) {
+    free(addonLayouts[i].text); free(addonLayouts[i].line);
+  }
+  memset(addonLayouts,0,sizeof addonLayouts);
+}
+static AddonLayout *addonLayout(TxtEstilo style, const char *text, float width, int maxLines) {
+  camadaAtualizar(); importadasAtualizar();
+  int slot=0, variant=variacaoCjk();
+  for (int i=0;i<ADDON_LAYOUT_MAX;i++) {
+    AddonLayout *l=&addonLayouts[i];
+    if (l->text && l->style==style && l->family==fonteInterface &&
+        l->layer==camada && l->variant==variant && l->revision==addonLayoutRevisao &&
+        l->width==width && l->maxLines==maxLines && !strcmp(l->text,text)) {
+      l->use=++addonLayoutClock; return l;
+    }
+    if (l->use<addonLayouts[slot].use) slot=i;
+  }
+  AddonLayout *layout=&addonLayouts[slot];
+  free(layout->text); free(layout->line); memset(layout,0,sizeof *layout);
+  layout->text=strdup(text);
+  if (!layout->text) return NULL;
+  layout->style=style; layout->family=fonteInterface; layout->layer=camada;
+  layout->variant=variant; layout->width=width; layout->maxLines=maxLines;
+  const char *s=layout->text;
+  float used=0;
+  addonVerbatim++;
+  const char *end = s + strlen(s);
+  while (end > s && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n')) end--;
+  while (s < end && (!maxLines || layout->count < maxLines)) {
+    const char *hard = memchr(s, '\n', (size_t)(end - s));
+    const char *stop = hard ? hard : end;
+    do {
+      char line[2048]; size_t len = 0, word = 0;
+      const char *p = s;
+      while (p < stop) {
+        int nb = addonClusterBytes(p);
+        if (len + nb >= sizeof line) break;
+        memcpy(line + len, p, (size_t)nb); line[len + nb] = 0;
+        int w = larguraLinha(style, line, fonteInterface, 0);
+        if (w > width && len) { line[len] = 0; break; }
+        if (*p == ' ' || *p == '\t') word = len + nb;
+        len += nb; p += nb;
+      }
+      if (p < stop && word && word < len) { len = word; p = s + len; }
+      line[len] = 0;
+      int w, h;
+      addonSurface(style, line[0] ? line : " ", (SDL_Color){255,255,255,255}, fonteInterface, 0, &w, &h);
+      float height = h / ESC_T;
+      float leading = height > 28 ? height + 2 : 28;
+      AddonLine *next=realloc(layout->line,(layout->count+1)*sizeof *next);
+      if (!next) { addonVerbatim--; free(layout->text); free(layout->line); memset(layout,0,sizeof *layout); return NULL; }
+      layout->line=next;
+      next[layout->count++]=(AddonLine){(size_t)(s-layout->text),len,used,w/ESC_T,height};
+      used += leading;
+      s = p;
+    } while (s < stop && (!maxLines || layout->count < maxLines));
+    s = hard ? hard + 1 : end;
+  }
+  addonVerbatim--;
+  layout->height=used; layout->revision=addonLayoutRevisao;
+  layout->use=++addonLayoutClock;
+  return layout;
+}
+
+float txt_addon_altura(TxtEstilo style, const char *s, float width, int maxLines) {
+  if (!s || !*s || width<=0) return 0;
+  AddonLayout *l=addonLayout(style,s,width,0);
+  if (!l) return 0;
+  if (maxLines>0 && maxLines<l->count) return l->line[maxLines].y;
+  return l->height;
+}
+
+// Drawing reuses the measured line boundaries and tallest fallback glyph.
+static float addonBloco(TxtEstilo style, const char *s, float x, float y, float width,
+                         int gray, float alpha, int *lines, int maxLines,
+                         float clipTop, float clipBottom) {
+  if (lines) *lines=0;
+  if (!s || !*s || width<=0) return 0;
+  AddonLayout *layout=addonLayout(style,s,width,maxLines);
+  if (!layout) return 0;
+  addonVerbatim++;
+  for (int i=0;i<layout->count;i++) {
+    AddonLine *l=&layout->line[i];
+    float ly=y+l->y;
+    if (ly>clipBottom+4.0f) break;            // l->y is monotonic
+    if (ly+l->h<clipTop-4.0f) continue;       // fully above the clip
+    char line[2048]; memcpy(line,layout->text+l->start,l->len); line[l->len]=0;
+#ifdef NV_ADDON_LAYOUT_TEST
+    extern void fonte_addon_line(const char *text, float y, float w, float h, float limit);
+    fonte_addon_line(line,y+l->y,l->w,l->h,width);
+#endif
+    if (alpha>0 && line[0]) {
+#ifdef NV_ADDON_LAYOUT_TEST
+      extern void fonte_addon_visible(const char *text, float y, float h);
+      fonte_addon_visible(line,y+l->y,l->h);
+#endif
+      txt_desenhar_alpha(txt_linha_bruta(style,line,gray,gray,gray,255),x,y+l->y,alpha);
+    }
+  }
+  addonVerbatim--;
+  if (lines) *lines=layout->count;
+  return layout->height;
+}
+
+float txt_addon_bloco(TxtEstilo style, const char *s, float x, float y, float width,
+                       int gray, float alpha, int *lines,
+                       float clipTop, float clipBottom) {
+  return addonBloco(style,s,x,y,width,gray,alpha,lines,0,clipTop,clipBottom);
+}
+
+float txt_addon_previa(TxtEstilo style, const char *s, float x, float y, float width,
+                        int gray, float alpha, float clipTop, float clipBottom) {
+  if (!s) return 0;
+  /* Bound cache copies and scans before layout; never split a UTF-8 code point. */
+  char preview[1024];
+  size_t n = 0;
+  while (s[n]) {
+    int bytes = addonClusterBytes(s + n);
+    if (n + bytes >= sizeof preview) break;
+    n += bytes;
+  }
+  memcpy(preview,s,n); preview[n]=0;
+  return addonBloco(style,preview,x,y,width,gray,alpha,NULL,3,clipTop,clipBottom);
+}
+
+#ifdef NV_ADDON_LAYOUT_TEST
+int txt_addon_test_surface(TxtEstilo style, const char *s, int *width, int *height) {
+  camadaAtualizar(); addonVerbatim++;
+  SDL_Surface *surface = addonSurface(style,s,(SDL_Color){255,255,255,255},fonteInterface,1,width,height);
+  int color = 0;
+  if (surface) {
+    for (int y = 0; y < surface->h; y++) for (int x = 0; x < surface->w; x++) {
+      Uint8 r,g,b,a;
+      Uint32 pixel = ((Uint32 *)((char *)surface->pixels + y * surface->pitch))[x];
+      SDL_GetRGBA(pixel,surface->format,&r,&g,&b,&a);
+      if (a && (r != g || g != b)) color++;
+    }
+  }
+  SDL_FreeSurface(surface); addonVerbatim--;
+  return color;
+}
+#endif
+int txt_addon_emoji(const char *s, int *bytes) {
+  int id = addonEmoji(s, bytes);
+  return id >= 0;
 }
 
 int txt_largura_familia(TxtEstilo estilo, const char *s, TxtFamilia familia) {
@@ -2038,6 +2566,10 @@ int txt_largura(TxtEstilo estilo, const char *s) {
 
 TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a) {
   return linhaFamilia(estilo, i18n(s), r, g, b, a, fonteInterface, 0);
+}
+
+TxtLinha txt_linha_bruta(TxtEstilo estilo, const char *s, int r, int g, int b, int a) {
+  return linhaFamilia(estilo, s, r, g, b, a, fonteInterface, 0);
 }
 
 TxtLinha txt_linha_familia(TxtEstilo estilo, const char *s, int r, int g,
@@ -2070,6 +2602,12 @@ void txt_desenhar(TxtLinha l, float x, float y) { txt_desenhar_alpha(l, x, y, 1.
 static float encaixa(float v) {
   float e = ESC_T;
   return (float)((int)(v * e + (v < 0.0f ? -0.5f : 0.5f))) / e;
+}
+
+float txt_base_desenhada(TxtLinha l, float y) {
+  camadaAtualizar();
+  float h = (camada && l.pw > 0) ? (float)l.ph / ESC_T : (float)l.h;
+  return encaixa(y) + h;
 }
 
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
@@ -2142,7 +2680,9 @@ float txt_tracking(TxtEstilo estilo, const char *s, int r, int g, int b,
     l = txt_linha(estilo, s, r, g, b, 255);
     larg = (float)txt_largura(estilo, s);
   } else l = linhaCache(estilo, s, r, g, b, 255, fonteInterface, 0, &tracking, &larg);
-  if (x >= 0.0f) txt_desenhar_alpha(l, x, y, alpha);
+  // Only the documented x = -1 probe skips drawing: 2.1 screens draw at
+  // negative virtual x when the large-text canvas is centred on the TV.
+  if (x != -1.0f) txt_desenhar_alpha(l, x, y, alpha);
   return larg;
 }
 
@@ -2197,10 +2737,7 @@ TxtLinha txt_linha_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
 static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
                              int b, int a, float maxW, TxtFamilia familia,
                              int enfase) {
-  // Traduzir ANTES de cortar: o corte mede a largura e insere as reticencias,
-  // e medir o portugues para desenhar o ingles poe as reticencias no lugar
-  // errado — ou corta um texto que caberia inteiro.
-  s = i18n(s);
+  // Callers translate UI keys before measuring; provider content stays verbatim.
   // Mede sem rasterizar: so a linha FINAL vira textura (ver larguraLinha).
   if (!s || !*s || (float)larguraLinha(estilo, s, familia, enfase) <= maxW)
     return linhaFamilia(estilo, s, r, g, b, a, familia, enfase);
@@ -2230,22 +2767,27 @@ static TxtLinha cortaFamilia(TxtEstilo estilo, const char *s, int r, int g,
 TxtLinha txt_linha_corta_familia(TxtEstilo estilo, const char *s, int r, int g,
                                  int b, int a, float maxW,
                                  TxtFamilia familia) {
-  return cortaFamilia(estilo, s, r, g, b, a, maxW, familia, 0);
+  return cortaFamilia(estilo, i18n(s), r, g, b, a, maxW, familia, 0);
 }
 
 TxtLinha txt_linha_corta_enfase(TxtEstilo estilo, const char *s, int r, int g,
                                 int b, int a, float maxW, TxtFamilia familia,
                                 int enfase) {
-  return cortaFamilia(estilo, s, r, g, b, a, maxW, familia, enfase);
+  return cortaFamilia(estilo, i18n(s), r, g, b, a, maxW, familia, enfase);
+}
+
+TxtLinha txt_linha_corta_bruta(TxtEstilo estilo, const char *s, int r, int g,
+                               int b, int a, float maxW) {
+  return cortaFamilia(estilo, s, r, g, b, a, maxW, fonteInterface, 0);
 }
 
 static void desenhaBlocoLinha(TxtEstilo estilo, const char *s, int r, int g, int b,
                               float x, float y, float larg, float alpha,
-                              int reticencias) {
+                              int reticencias, int centro) {
   if (alpha <= 0.0f) return; // medida de bloco sem rasterizar
   if (!reticencias) {
-    TxtLinha l = txt_linha(estilo, s, r, g, b, 255);
-    txt_desenhar_alpha(l, x, y, alpha);
+    TxtLinha l = centro ? txt_linha_bruta(estilo, s, r, g, b, 255) : txt_linha(estilo, s, r, g, b, 255);
+    txt_desenhar_alpha(l, x + (centro ? (larg-l.w)*.5f : 0), y, alpha);
     return;
   }
   {
@@ -2260,7 +2802,8 @@ static void desenhaBlocoLinha(TxtEstilo estilo, const char *s, int r, int g, int
       char teste[512];
       snprintf(teste, sizeof teste, "%s\xe2\x80\xa6", fim);
       if (txt_largura(estilo, teste) <= larg) {
-        txt_desenhar_alpha(txt_linha(estilo, teste, r, g, b, 255), x, y, alpha);
+        TxtLinha l = centro ? txt_linha_bruta(estilo, teste, r, g, b, 255) : txt_linha(estilo, teste, r, g, b, 255);
+        txt_desenhar_alpha(l, x + (centro ? (larg-l.w)*.5f : 0), y, alpha);
         return;
       }
       // Remove palavras completas primeiro; uma unica palavra longa cai para
@@ -2277,7 +2820,7 @@ static void desenhaBlocoLinha(TxtEstilo estilo, const char *s, int r, int g, int
       if (!n) break;
     }
     { TxtLinha l = txt_linha(estilo, "\xe2\x80\xa6", r, g, b, 255);
-      txt_desenhar_alpha(l, x, y, alpha); }
+      txt_desenhar_alpha(l, x + (centro ? (larg-l.w)*.5f : 0), y, alpha); }
   }
 }
 
@@ -2337,9 +2880,9 @@ size_t txt_token_tam(const char *s) {
 
 static float txt_bloco_impl(TxtEstilo estilo, const char *s, int r, int g, int b,
                             float x, float y, float larg, float leading,
-                            float alpha, int maxLinhas, int reticencias) {
+                            float alpha, int maxLinhas, int reticencias, int traduz, int centro) {
   // Mesma razao do corte: a quebra de linha e feita no texto final.
-  s = i18n(s);
+  if (traduz) s = i18n(s);
   if (!s || !*s) return 0.0f;
   char linha[512]; linha[0] = 0;
   float usado = 0.0f;
@@ -2370,7 +2913,7 @@ static float txt_bloco_impl(TxtEstilo estilo, const char *s, int r, int g, int b
     if (nl + np + 2 >= sizeof tentativa) {
       if (reticencias) {
         desenhaBlocoLinha(estilo, linha[0] ? linha : ini, r, g, b,
-                          x, y + usado, larg, alpha, 1);
+                          x, y + usado, larg, alpha, 1, centro);
         return usado + leading;
       }
       break;
@@ -2380,17 +2923,17 @@ static float txt_bloco_impl(TxtEstilo estilo, const char *s, int r, int g, int b
     memcpy(tentativa + nl, ini, np);
     tentativa[nl + np] = 0;
 
-    int mw = txt_largura(estilo, tentativa);
+    int mw = larguraLinha(estilo, tentativa, fonteInterface, 0);
     if (mw > larg && linha[0]) {
       if (reticencias && maxLinhas > 0 && nLinhas + 1 >= maxLinhas) {
         desenhaBlocoLinha(estilo, linha, r, g, b, x, y + usado, larg,
-                          alpha, 1);
+                          alpha, 1, centro);
         return usado + leading;
       }
       // nao coube: fecha a linha atual e recomeca com a palavra
       if (alpha > 0.0f) {
-        TxtLinha l = txt_linha(estilo, linha, r, g, b, 255);
-        txt_desenhar_alpha(l, x, y + usado, alpha);
+        TxtLinha l = txt_linha_bruta(estilo, linha, r, g, b, 255);
+        txt_desenhar_alpha(l, x + (centro ? (larg-l.w)*.5f : 0), y + usado, alpha);
       }
       usado += leading; nLinhas++;
       if (maxLinhas > 0 && nLinhas >= maxLinhas) return usado;
@@ -2399,16 +2942,16 @@ static float txt_bloco_impl(TxtEstilo estilo, const char *s, int r, int g, int b
       // cima ("... RELEASE ·" / "· NETFLIX"): quem separa ja ficou la. Some.
       if (np == 2 && (unsigned char)ini[0] == 0xC2 && (unsigned char)ini[1] == 0xB7)
         linha[0] = 0;
-      if (reticencias && txt_largura(estilo, linha) > larg) {
+      if (reticencias && larguraLinha(estilo, linha, fonteInterface, 0) > larg) {
         desenhaBlocoLinha(estilo, linha, r, g, b, x, y + usado, larg,
-                          alpha, 1);
+                          alpha, 1, centro);
         return usado + leading;
       }
     } else if (mw > larg && reticencias) {
       // Uma palavra sem espacos pode ser maior que a coluna. O caminho normal
       // de txt_bloco preserva o comportamento antigo; esta variante sinaliza
       // o corte e limita o glifo por largura, inclusive em texto UTF-8 longo.
-      desenhaBlocoLinha(estilo, ini, r, g, b, x, y + usado, larg, alpha, 1);
+      desenhaBlocoLinha(estilo, ini, r, g, b, x, y + usado, larg, alpha, 1, centro);
       return usado + leading;
     } else {
       memcpy(linha, tentativa, nl + np + 1);
@@ -2419,12 +2962,12 @@ static float txt_bloco_impl(TxtEstilo estilo, const char *s, int r, int g, int b
     if (quebra && (maxLinhas <= 0 || nLinhas < maxLinhas)) {
       if (reticencias && maxLinhas > 0 && nLinhas + 1 >= maxLinhas && *p) {
         desenhaBlocoLinha(estilo, linha, r, g, b, x, y + usado, larg,
-                          alpha, 1);
+                          alpha, 1, centro);
         return usado + leading;
       }
       if (linha[0] && alpha > 0.0f) {
-        TxtLinha l = txt_linha(estilo, linha, r, g, b, 255);
-        txt_desenhar_alpha(l, x, y + usado, alpha);
+        TxtLinha l = txt_linha_bruta(estilo, linha, r, g, b, 255);
+        txt_desenhar_alpha(l, x + (centro ? (larg-l.w)*.5f : 0), y + usado, alpha);
       }
       usado += leading; nLinhas++;
       linha[0] = 0;
@@ -2434,11 +2977,11 @@ static float txt_bloco_impl(TxtEstilo estilo, const char *s, int r, int g, int b
   if (linha[0] && (maxLinhas <= 0 || nLinhas < maxLinhas)) {
     if (reticencias && maxLinhas > 0 && *p)
       desenhaBlocoLinha(estilo, linha, r, g, b, x, y + usado, larg,
-                        alpha, 1);
+                        alpha, 1, centro);
     else {
       if (alpha > 0.0f) {
-        TxtLinha l = txt_linha(estilo, linha, r, g, b, 255);
-        txt_desenhar_alpha(l, x, y + usado, alpha);
+        TxtLinha l = txt_linha_bruta(estilo, linha, r, g, b, 255);
+        txt_desenhar_alpha(l, x + (centro ? (larg-l.w)*.5f : 0), y + usado, alpha);
       }
     }
     usado += leading;
@@ -2450,14 +2993,34 @@ float txt_bloco(TxtEstilo estilo, const char *s, int r, int g, int b,
                 float x, float y, float larg, float leading, float alpha,
                 int maxLinhas) {
   return txt_bloco_impl(estilo, s, r, g, b, x, y, larg, leading, alpha,
-                        maxLinhas, 0);
+                        maxLinhas, 0, 1, 0);
 }
 
 float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading,
                       float alpha, int maxLinhas) {
   return txt_bloco_impl(estilo, s, r, g, b, x, y, larg, leading, alpha,
-                        maxLinhas, 1);
+                        maxLinhas, 1, 1, 0);
+}
+
+float txt_bloco_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
+                      float x, float y, float larg, float leading, float alpha,
+                      int maxLinhas) {
+  return txt_bloco_impl(estilo, s, r, g, b, x, y, larg, leading, alpha,
+                        maxLinhas, 0, 0, 0);
+}
+
+float txt_bloco_corta_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
+                            float x, float y, float larg, float leading,
+                            float alpha, int maxLinhas) {
+  return txt_bloco_impl(estilo, s, r, g, b, x, y, larg, leading, alpha,
+                        maxLinhas, 1, 0, 0);
+}
+
+float txt_bloco_centro_bruto(TxtEstilo estilo, const char *s, int r, int g, int b,
+                             float x, float y, float larg, float leading,
+                             float alpha, int maxLinhas) {
+  return txt_bloco_impl(estilo,s,r,g,b,x,y,larg,leading,alpha,maxLinhas,1,0,1);
 }
 
 // Quebra igual a txt_bloco, mas posiciona cada linha pela BORDA DIREITA. A

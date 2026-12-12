@@ -18,43 +18,44 @@ void plrui_material(GfxRect r, float raioPx, int modal, float a) {
   plrui_material_s(r, raioPx, modal, a, 0);
 }
 
+void plrui_material_plano(GfxRect r, float raioPx, float a) {
+  int previous = gfx_vidro_sem_aro;
+  gfx_vidro_sem_aro = 1;
+  plrui_material(r, raioPx, 0, a);
+  gfx_vidro_sem_aro = previous;
+}
+
 void plrui_material_s(GfxRect r, float raioPx, int modal, float a, int semSombra) {
   float raio = raioDe(r, raioPx);
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
   if (ajustes_vidro()) {
-    // box-shadow 0 14 40 rgba(0,0,0,.36): caida, nunca halo.
     if (!semSombra) gfx_rect((GfxRect){ r.x - 20.0f, r.y - 6.0f, r.w + 40.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
              1.0f, 0, 0, 0.5f, 0, 0, 0, 0.36f * a);
-    gfx_vidro_material(r, raio, modal ? GFX_VIDRO_DENS_MODAL : GFX_VIDRO_DENS, a);   // + gfx_vidro_luz
+    if (layout_tv_ativo()) gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+    else gfx_vidro_material(r, raio, modal ? GFX_VIDRO_DENS_MODAL : GFX_VIDRO_DENS, a);
   } else {
     if (!semSombra) gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
                    0, 0, 0, 0.45f * a, r, raio * r.h, a);
-    gfx_cor(r, raio, 0.082f, 0.086f, 0.102f, a);
+    if (layout_tv_ativo()) gfx_material_tv(r, raio, modal ? GFX_MAT_MODAL : GFX_MAT_ILHA, a);
+    else gfx_cor(r, raio, 0.082f, 0.086f, 0.102f, a);
   }
 }
 
-// Same material as the title-page cards (detail.c cartaoVidro): the shared
-// glass at GFX_VIDRO_DENS with the island drop shadow. Frost only where the
-// glass samples it; glass off keeps the solid #15161A of plrui_material.
 void plrui_cartao(GfxRect r, float raioPx, float a) {
   float raio = raioDe(r, raioPx);
   if (!ajustes_vidro()) { plrui_material(r, raioPx, 1, a); return; }
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
   gfx_rect((GfxRect){ r.x - 20.0f, r.y - 6.0f, r.w + 40.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
            1.0f, 0, 0, 0.5f, 0, 0, 0, 0.36f * a);
-  gfx_vidro_material(r, raio, GFX_VIDRO_DENS, a);
+  if (layout_tv_ativo()) gfx_material_tv(r, raio, GFX_MAT_ILHA, a);
+  else gfx_vidro_material(r, raio, GFX_VIDRO_DENS, a);
 }
 
 void plrui_linha_foco(GfxRect r, float raioPx, float a) {
   float raio = raioDe(r, raioPx);
   if (a <= 0.002f) return;
   if (gfx_foco_placa(r, raio, 1.0f, a)) return;
-  if (ajustes_vidro()) { gfx_cor(r, raio, 1, 1, 1, 0.12f * a); return; }
-  gfx_rect((GfxRect){ r.x - 14.0f, r.y - 2.0f, r.w + 28.0f, r.h + 30.0f }, 0, GFX_SOMBRA,
-           1.0f, 0, 0, 0.5f, 0, 0, 0, 0.40f * a);
-  gfx_cor(r, raio, 0.169f, 0.176f, 0.204f, a);
-  // inset 0 1px 0 rgba(255,255,255,.06): o filete claro de cima.
-  gfx_brilho_topo(r, raio, 2.0f / (r.h > 2.0f ? r.h : 2.0f), 1, 1, 1, 0.06f * a);
+  gfx_vidro_foco(r, raio, 1.0f, a);
 }
 
 static void pilulaFoco(GfxRect r, float a, int video);
@@ -67,6 +68,10 @@ void plrui_pilula_foco_video(GfxRect r, float a) {
 static void pilulaFoco(GfxRect r, float a, int video) {
   float ar, ag, ab;
   if (a <= 0.002f) return;
+  if (!video && layout_tv_ativo()) {
+    gfx_material_tv(r, 0.5f, GFX_MAT_FOCO, a);
+    return;
+  }
   ajustes_acento(&ar, &ag, &ab);
   gfx_rect((GfxRect){ r.x - 22.0f, r.y - 4.0f, r.w + 44.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
            1.0f, 0, 0, 0.5f, ar, ag, ab, 0.42f * a);
@@ -76,6 +81,7 @@ static void pilulaFoco(GfxRect r, float a, int video) {
 }
 
 void plrui_botao_repouso(GfxRect r, float a) {
+  if (layout_tv_ativo()) { gfx_material_tv(r, 0.5f, GFX_MAT_CONTROLE, a); return; }
   if (ajustes_vidro()) { gfx_vidro_painel(r, 0.5f, 0.55f, a); return; }
   gfx_cor(r, 0.5f, 0.141f, 0.149f, 0.173f, a);
 }
@@ -85,22 +91,27 @@ void plrui_botao_repouso_video(GfxRect r, float a) {
   else plrui_disco_osd(r, a);
 }
 
-// Post-play / error islands: live video behind the GL plane (same reasoning
-// as plrui_disco_osd). Glass off = the same see-through tint, not the opaque
-// island material, so an idle button in it has no opaque parent.
 void plrui_material_video(GfxRect r, float raioPx, float a) {
   float raio = raioDe(r, raioPx);
-  if (ajustes_vidro()) { plrui_material(r, raioPx, 0, a); return; }
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
-  gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
-                 0, 0, 0, 0.45f * a, r, raio * r.h, a);
-  gfx_cor(r, raio, 0.082f, 0.086f, 0.102f, (0.30f + 0.45f * ajustes_vidro_opacidade()) * a);
+  if (!layout_tv_ativo()) {
+    if (ajustes_vidro()) { plrui_material(r, raioPx, 0, a); return; }
+    gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
+                   0, 0, 0, 0.45f * a, r, raio * r.h, a);
+    gfx_cor(r, raio, 0.082f, 0.086f, 0.102f, (0.30f + 0.45f * ajustes_vidro_opacidade()) * a);
+    return;
+  }
+  if (!ajustes_vidro())
+    gfx_sombra_sob((GfxRect){ r.x - 16.0f, r.y - 4.0f, r.w + 32.0f, r.h + 30.0f }, 1.0f, 0, 0.5f,
+                   0, 0, 0, 0.45f * a, r, raio * r.h, a);
+  else
+    gfx_rect((GfxRect){ r.x - 20.0f, r.y - 6.0f, r.w + 40.0f, r.h + 40.0f }, 0, GFX_SOMBRA,
+             1.0f, 0, 0, 0.5f, 0, 0, 0, 0.36f * a);
+  gfx_material_tv(r, raio, GFX_MAT_ILHA, a);
 }
 
-// The OSD discs float over the live video (hardware plane under an alpha-0
-// hole): nothing to sample, so glass off is the same see-through tint glass on
-// uses there (gfx_vidro: 0.30 + 0.45 t), never the opaque #15161A, plus a rim.
 void plrui_disco_osd(GfxRect r, float a) {
+  if (layout_tv_ativo()) { gfx_material_tv(r, 0.5f, GFX_MAT_CONTROLE, a); return; }
   if (ajustes_vidro()) { gfx_vidro_material(r, 0.5f, 0.52f, a); return; }
   gfx_cor(r, 0.5f, 0.082f, 0.086f, 0.102f, (0.30f + 0.45f * ajustes_vidro_opacidade()) * a);
   gfx_anel(r, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f, 0.14f * a);
@@ -159,13 +170,18 @@ float plrui_botao_video(float x, float y, const char *rotulo, const char *icone,
 float plrui_kicker(const char *s, float x, float y, int r, int g, int b, float a) {
   char up[200];
   idioma_maiusc(up, sizeof up, i18n(s));
-  if (x < 0.0f) return txt_tracking(TXT_MINI, up, r, g, b, -10000.0f, y, 0.0f, 2.1f);
+  if (x < 0.0f) return txt_tracking(TXT_MINI, up, r, g, b, -1.0f, y, 0.0f, 2.1f);
   return txt_tracking(TXT_MINI, up, r, g, b, x, y, a, 2.1f);
 }
 
 #define KBD_H   30.0f
 static float dicas(const char *const *teclas, const char *const *rotulos, int n,
                    float x, float yc, int alinhaDir, float a, int video) {
+#ifdef NV_DESKTOP_UI
+  (void)teclas; (void)rotulos; (void)n; (void)x; (void)yc;
+  (void)alinhaDir; (void)a; (void)video;
+  return 0;
+#endif
   float tot = 0.0f, xx;
   int i, pass;
   for (pass = 0; pass < 2; pass++) {
@@ -193,10 +209,12 @@ static float dicas(const char *const *teclas, const char *const *rotulos, int n,
 
 float plrui_dicas(const char *const *teclas, const char *const *rotulos, int n,
                   float x, float yc, int alinhaDir, float a) {
+  if (layout_desktop_ativo()) return 0;
   return dicas(teclas, rotulos, n, x, yc, alinhaDir, a, 0);
 }
 float plrui_dicas_video(const char *const *teclas, const char *const *rotulos, int n,
                         float x, float yc, int alinhaDir, float a) {
+  if (layout_desktop_ativo()) return 0;
   return dicas(teclas, rotulos, n, x, yc, alinhaDir, a, 1);
 }
 
@@ -222,40 +240,72 @@ static GfxRect segPilulaRect(const float *w, int n, float sel, float x, float y)
 }
 float plrui_seg(const char *const *rotulos, const int *contagem, int n, float sel, float ed,
                 float x, float y, float a) {
+  return plrui_seg_ex(rotulos, contagem, n, -1, sel, ed, x, y, a, 0);
+}
+static float segTexto(const char *const *rotulos, const char *const *contagem, int n, int escolhido,
+                      float sel, float ed, float x, float y, float a, int leve);
+float plrui_seg_ex(const char *const *rotulos, const int *contagem, int n, int escolhido,
+                   float sel, float ed, float x, float y, float a, int leve) {
+  char b[8][16];
+  const char *c[8];
+  if (n > 8) n = 8;
+  for (int i = 0; i < n; i++) {
+    c[i] = contagem && contagem[i] >= 0 ? b[i] : NULL;
+    if (c[i]) snprintf(b[i], sizeof b[i], "%d", contagem[i]);
+  }
+  return segTexto(rotulos, c, n, escolhido, sel, ed, x, y, a, leve);
+}
+float plrui_seg_txt(const char *const *rotulos, const char *const *contagem, int n, float sel,
+                    float ed, float x, float y, float a) {
+  return segTexto(rotulos, contagem, n, -1, sel, ed, x, y, a, 0);
+}
+static float segTexto(const char *const *rotulos, const char *const *contagem, int n, int escolhido,
+                      float sel, float ed, float x, float y, float a, int leve) {
   float w[8], tot = SEG_PAD * 2.0f, xx;
+  float pad = leve ? 22.0f : 20.0f, gap = leve ? 10.0f : 9.0f;
+  float ih = leve ? 48.0f : SEG_IH;
   TxtLinha t[8], c[8];
+  float ta[8];
   int i, vid = ajustes_vidro(), tinta = plrui_tinta();
   // `sel` e `ed` podem ser FRACIONARIOS: quem chama anima (mola) e a pilula
   // desliza/esmaece entre os chips em vez de saltar. Inteiros cravados
   // continuam desenhando exatamente como antes.
   float pos = sel, fEd = anim_clamp(ed, 0.0f, 1.0f);
   int selI = pos < 0.0f ? -1 : (int)(pos + 0.5f);
+  // `escolhido` >= 0: the chosen item is not the focused one (Library tabs:
+  // arrows move focus, OK chooses). -1 = the same item, as the player sheets.
+  int ch = escolhido >= 0 ? escolhido : selI;
   if (n > 8) n = 8;
   for (i = 0; i < n; i++) {
-    int s = i == selI, f = s && fEd > 0.5f;
+    int s = i == ch, f = i == selI && fEd > 0.5f;
     int cor = f ? tinta : 243;
-    t[i] = txt_linha(TXT_ILHA_SEG, rotulos[i], cor, cor, cor, f || s ? 255 : 140);
+    // Dim by draw alpha: the text cache key ignores alpha.
+    t[i] = txt_linha(leve ? TXT_AJ_SEG : TXT_ILHA_SEG, rotulos[i], cor, cor, cor, 255);
+    ta[i] = f || s ? 1.0f : 140 / 255.0f;
     memset(&c[i], 0, sizeof c[i]);
-    w[i] = (float)t[i].w + 40.0f;
-    if (contagem && contagem[i] >= 0) {
-      char b[16];
+    w[i] = (float)t[i].w + pad * 2.0f;
+    if (contagem && contagem[i] && contagem[i][0]) {
       int cc = f ? tinta : 243;
-      snprintf(b, sizeof b, "%d", contagem[i]);
-      c[i] = txt_linha(TXT_ILHA_NUM, b, cc, cc, cc, f ? 150 : 89);
-      w[i] += 9.0f + (float)c[i].w;
+      c[i] = txt_linha(TXT_ILHA_NUM, contagem[i], cc, cc, cc, 255);
+      w[i] += gap + (float)c[i].w;
     }
     tot += w[i] + (i ? SEG_VAO : 0.0f);
   }
   if (x < 0.0f) return tot;
-  { GfxRect tr = { x, y, tot, SEG_IH + SEG_PAD * 2.0f };
-    if (vid) gfx_vidro_folha(tr, 0.5f, a);
+  { GfxRect tr = { x, y, tot, ih + SEG_PAD * 2.0f };
+    // `leve`: the rimless .seg track of the 2.1 mocks (white .06 over glass).
+    if (vid && leve) gfx_cor(tr, 0.5f, 1, 1, 1, 0.06f * a);
+    else if (vid) gfx_vidro_painel_sem_aro(tr, 0.5f, GFX_VIDRO_DENS, a);
     else gfx_cor(tr, 0.5f, 0.114f, 0.118f, 0.137f, a); }
   xx = x + SEG_PAD;
   for (i = 0; i < n; i++) {
-    GfxRect ir = { xx, y + SEG_PAD, w[i], SEG_IH };
+    GfxRect ir = { xx, y + SEG_PAD, w[i], ih };
     // A pilula de foco desliza entre os chips (posicao fracionaria) e esmaece
     // ao entrar/sair do segmentado; o realce de SELECAO fica no chip inteiro.
-    if (i == selI) {
+    if (i == ch && ch != selI) {
+      if (vid) gfx_cor(ir, 0.5f, 1, 1, 1, 0.14f * a);
+      else gfx_cor(ir, 0.5f, 0.204f, 0.212f, 0.243f, a);
+    } else if (i == selI) {
       if (fEd < 0.5f) {
         if (vid) gfx_cor(ir, 0.5f, 1, 1, 1, 0.14f * a);
         else gfx_cor(ir, 0.5f, 0.204f, 0.212f, 0.243f, a);
@@ -267,14 +317,18 @@ float plrui_seg(const char *const *rotulos, const int *contagem, int n, float se
     xx += w[i] + SEG_VAO;
   }
   // Pilula antes do texto: o acento nao pode cobrir os rotulos durante a mola.
-  if (fEd > 0.005f && selI >= 0)
-    plrui_pilula_foco(segPilulaRect(w, n, pos, x, y), a * fEd);
+  if (fEd > 0.005f && selI >= 0) {
+    GfxRect pill = segPilulaRect(w, n, pos, x, y);
+    pill.h = ih;
+    plrui_pilula_foco(pill, a * fEd);
+  }
   xx = x + SEG_PAD;
   for (i = 0; i < n; i++) {
-    float yb = y + SEG_PAD + (SEG_IH - (float)t[i].h) * 0.5f;
-    txt_desenhar_alpha(t[i], xx + 20.0f, yb, a);
-    if (c[i].w) txt_desenhar_alpha(c[i], xx + 20.0f + (float)t[i].w + 9.0f,
-                                   yb + (float)t[i].h - (float)c[i].h - 1.0f, a);
+    float yb = y + SEG_PAD + (ih - (float)t[i].h) * 0.5f;
+    txt_desenhar_alpha(t[i], xx + pad, yb, a * ta[i]);
+    if (c[i].w) txt_desenhar_alpha(c[i], xx + pad + (float)t[i].w + gap,
+                                   yb + (float)t[i].h - (float)c[i].h - 1.0f,
+                                   a * (i == selI && fEd > 0.5f ? 150 : 89) / 255.0f);
     xx += w[i] + SEG_VAO;
   }
   return tot;
@@ -306,6 +360,27 @@ void plrui_barra(float x, float y, float w, float frac, float buf, int foco,
     gfx_rect((GfxRect){ cx - 26.0f, cy - 20.0f, 52.0f, 56.0f }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f,
              0, 0, 0, 0.5f * a);
     gfx_cor((GfxRect){ cx - 13.0f, cy - 13.0f, 26.0f, 26.0f }, 0.5f, 1, 1, 1, a);
+  }
+}
+
+void plrui_barra_capitulos(float x, float y, float w, int foco, const float *ticks, int n, float a) {
+  float h = foco ? 10.0f : 6.0f, yy = foco ? y - 2.0f : y;
+  int i;
+  if (a <= 0.002f) return;
+  for (i = 0; i < n; i++)
+    if (ticks[i] > 0.0f && ticks[i] < 1.0f)
+      gfx_cor((GfxRect){ x + w * ticks[i] - 1.0f, yy, 2.0f, h }, 0.0f, 0.06f, 0.06f, 0.07f, 0.85f * a);
+}
+
+void plrui_barra_marcas(float x, float y, float w, int foco, const float *marcas, int n, float a) {
+  float h = foco ? 10.0f : 6.0f, yy = foco ? y - 2.0f : y;
+  int i;
+  if (a <= 0.002f || !marcas || n <= 0) return;
+  for (i = 0; i < n; i++) {
+    if (marcas[i] <= 0.0f || marcas[i] >= 1.0f) continue;
+    float mx = x + w * marcas[i];
+    gfx_cor((GfxRect){ mx - 1.25f, yy - 3.0f, 2.5f, h + 6.0f }, 0.5f, 0.91f, 0.776f, 0.502f, 0.90f * a);
+    gfx_icone((GfxRect){ mx - 6.0f, yy - 16.0f, 12.0f, 12.0f }, "pl_star-f", 0.91f, 0.776f, 0.502f, 0.92f * a);
   }
 }
 

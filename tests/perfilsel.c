@@ -20,14 +20,38 @@
 //
 //   tests/perfilsel.sh
 #include "perfis.h"
+#include "ilha.h"
+#include "ilhaacao.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "nvtmp.h"
-static int servidoresTrocas, sessoesEncerradas;
-static void encerrarSessao(void) { sessoesEncerradas++; }
+static int servidoresTrocas, sessoesEncerradas, desfazerChamadas;
+static void encerrarSessao(void) { sessoesEncerradas++; ilhaacao_abrir_sessao(); }
+static void desfazerFake(const void *ctx) { (void)ctx; desfazerChamadas++; }
+static void postarAcaoComDesfazer(void) {
+  static int ctx;
+  IlhaAcao a;
+  memset(&a, 0, sizeof a);
+  a.frase = "Salvo";
+  a.desfazer = desfazerFake;
+  a.ctx = &ctx;
+  a.ctxN = sizeof ctx;
+  ilhaacao_feita(&a);
+}
+// ilhaacao.c entra aqui sem SDL nem textura: so a disponibilidade do Desfazer.
+int layout_modo_mobile(void) { return 0; }
+const char *i18n(const char *s) { return s; }
+int tex_falhou(const char *caminho) { (void)caminho; return 0; }
+unsigned int tex_obter_larg(const char *caminho, float largura) { (void)caminho; (void)largura; return 0; }
+void ilha_acao(const char *icone, const char *texto, int tipo, const char *poster,
+               const GfxRect *de, const IlhaModal *modal) {
+  (void)icone; (void)texto; (void)tipo; (void)poster; (void)de; (void)modal;
+}
 void servidores_perfil_trocou(void) { servidoresTrocas++; } // not linked here
+void trava_invalidar_autorizacoes(void) {} // playback lock is outside this profile gate
+int perfil_regra_tempo(float seconds) { (void)seconds; return 0; }
 void plugins_perfil_mudou(void) {}     // plugins.c is not linked here
 
 // --- pasta de dados de mentira ----------------------------------------------
@@ -58,6 +82,8 @@ int dados_gravar(const char *nome, const char *conteudo) {
 }
 // fileiras.c nao entra neste teste; o perfil so avisa a troca.
 void fil_definir_perfil(int p) { (void)p; }
+void cf_definir_perfil(int p) { (void)p; }
+void ov_definir_perfil(int p) { (void)p; }
 // fontepref.c idem: a fonte lembrada tambem e por perfil, e perfis.c so avisa.
 void fontepref_definir_perfil(int p) { (void)p; }
 void legmem_definir_perfil(int p) { (void)p; }
@@ -159,20 +185,48 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
 static void etapaUm(void) {
   const ContaPerfil *p;
 
-  // A) Nada puxado ainda: sem perfis nao ha pergunta. E o caso de quem NAO TEM
-  //    CONTA — a lista nunca chega, e a tela nunca deve aparecer.
+  // A) Nada puxado ainda: sem snapshot dos PINs, nem um perfil vazio e confiavel.
   assert(perfis_n() == 0);
-  assert(perfis_sem_escolha() == 1);
-  assert(perfis_precisa_escolher() == 0);
+  assert(perfis_sem_escolha() == 0);
+  assert(perfis_precisa_escolher() == 1);
   assert(perfis_pode_dispensar() == 0);
   assert(perfis_acao(0) == PERFIL_ACAO_NADA);
+  assert(!perfis_entrada_autorizada(0, 0));
 
-  // B) Um perfil so, destravado: continua sem pergunta. Uma tela com uma
+  // Uma resposta vazia confirmada e diferente de nenhum sync ainda.
+  respPerfis = "[]"; respLocks = "[]";
+  assert(perfis_puxar() == 0);
+  assert(perfis_sem_escolha() == 1);
+  assert(perfis_precisa_escolher() == 0);
+
+  // B) Um perfil so, destravado e confirmado: continua sem pergunta. Uma tela com uma
   //    resposta possivel e um clique cobrado a toa a cada abertura.
   respPerfis = UM_PERFIL_JSON; respLocks = UM_LOCK_LIVRE;
   assert(perfis_puxar() == 1);
   assert(perfis_sem_escolha() == 1);
   assert(perfis_precisa_escolher() == 0);
+  assert(perfis_acao(0) == PERFIL_ACAO_ENTRAR);
+  assert(perfis_entrada_autorizada(0, 0));
+
+  // Uma falha ou resposta incompleta no endpoint de PIN não transforma ausência
+  // de confirmação em perfil livre.
+  respLocks = NULL;
+  assert(perfis_puxar() == 1);
+  assert(perfis_acao(0) == PERFIL_ACAO_BLOQUEADA);
+  assert(!perfis_sem_escolha() && perfis_precisa_escolher());
+  assert(!perfis_pode_dispensar() && !perfis_entrada_autorizada(0, 0));
+  assert(perfis_entrada_autorizada(0, 1));
+  respLocks = "[]";
+  assert(perfis_puxar() == 1);
+  assert(perfis_acao(0) == PERFIL_ACAO_BLOQUEADA);
+  respLocks = "[{\"profile_index\":1,\"pin_enabled\":false},"
+              "{\"profile_index\":1,\"pin_enabled\":true}]";
+  assert(perfis_puxar() == 1);
+  assert(perfis_acao(0) != PERFIL_ACAO_ENTRAR);
+  assert(!perfis_entrada_autorizada(0, 0));
+  respLocks = UM_LOCK_LIVRE;
+  assert(perfis_puxar() == 1);
+  assert(perfis_acao(0) == PERFIL_ACAO_ENTRAR);
 
   // C) O MESMO perfil, agora com PIN: a pergunta volta. Pular aqui seria o
   //    mesmo que desligar a trava.
@@ -182,6 +236,8 @@ static void etapaUm(void) {
   assert(perfis_sem_escolha() == 0);
   assert(perfis_precisa_escolher() == 1);
   assert(perfis_acao(0) == PERFIL_ACAO_PIN);
+  assert(!perfis_entrada_autorizada(0, 0));
+  assert(perfis_entrada_autorizada(0, 1));
   // E o Voltar nao pode servir de chave: sem escolha gravada, nao dispensa.
   assert(perfis_pode_dispensar() == 0);
 
@@ -206,6 +262,8 @@ static void etapaUm(void) {
   assert(perfis_acao(0) == PERFIL_ACAO_ENTRAR);
   assert(perfis_acao(2) == PERFIL_ACAO_PIN);
   assert(perfis_acao(3) == PERFIL_ACAO_NADA);
+  assert(!perfis_entrada_autorizada(2, 0));
+  assert(perfis_entrada_autorizada(2, 1));
 
   // E) Sem nada gravado, o cursor nasce no primeiro.
   assert(perfis_ativo() == 1 && perfis_indice_sugerido() == 0);
@@ -231,7 +289,12 @@ static void etapaUm(void) {
 
   // G) Escolher encerra a pergunta DESTA sessao, e so dela.
   perfis_ao_abrir_sessao(encerrarSessao);
+  // Troca de perfil: o Desfazer pendente sai da interface antes da identidade
+  // nova. So estado — a operacao que originou o aviso nao entra neste teste.
+  postarAcaoComDesfazer();
+  assert(ilhaacao_tem_desfazer());
   perfis_definir_ativo(2);
+  assert(!ilhaacao_tem_desfazer());
   assert(perfis_ativo() == 2);
   assert(perfis_precisa_escolher() == 0);
   assert(perfis_sem_escolha() == 0);      // a lista nao mudou
@@ -271,6 +334,7 @@ static void etapaUm(void) {
 
 static void etapaDois(void) {
   const ContaPerfil *p;
+  perfis_ao_abrir_sessao(encerrarSessao);
 
   // Processo NOVO: nada em memoria, servidor mudo (avioes no ar, TV religada).
   respPerfis = NULL; respLocks = NULL;
@@ -291,10 +355,36 @@ static void etapaDois(void) {
   // abriria sem PIN sempre que o app arrancasse sem rede — que e justamente
   // quando ninguem consegue verificar nada.
   assert(perfis_item(2)->temPin == 1);
+  assert(perfis_acao(0) == PERFIL_ACAO_BLOQUEADA);
+  assert(perfis_acao(2) == PERFIL_ACAO_PIN);
 
   // 2. A PERGUNTA VOLTA. Este e o defeito consertado: antes, perfil.txt ligava
   //    a bandeira de "ja escolheu" e a tela nunca mais aparecia.
   assert(perfis_ativo() == 2);
+  assert(perfis_precisa_escolher() == 1);
+
+  // Remember last profile is opt-in; it never confirms a PIN or an absent
+  // profile, and it does not change the explicit chooser's list policy.
+  perfis_lembrar_ultimo_configurar(1);
+  assert(perfis_precisa_escolher() == 1 && perfis_ativo() == 2);
+  assert(perfis_sem_escolha() == 0); // Switch profile still stays open.
+  perfis_lembrar_ultimo_configurar(0);
+  assert(perfis_precisa_escolher() == 1);
+  perfis_lembrar_ultimo_configurar(1);
+  respPerfis = PERFIS_JSON;
+  respLocks = "[{\"profile_id\":1,\"pin_enabled\":false},"
+              "{\"profile_id\":2,\"pin_enabled\":true},"
+              "{\"profile_id\":3,\"pin_enabled\":true}]";
+  assert(perfis_puxar() == 3);
+  assert(perfis_precisa_escolher() == 1 && !perfis_pode_dispensar());
+  respPerfis = UM_PERFIL_JSON; respLocks = UM_LOCK_LIVRE;
+  assert(perfis_puxar() == 1);
+  assert(perfis_ativo() == 2 && perfis_item_ativo() == NULL);
+  assert(perfis_precisa_escolher() == 1 && !perfis_sem_escolha());
+  respPerfis = PERFIS_JSON; respLocks = LOCKS_JSON;
+  assert(perfis_puxar() == 3);
+  assert(perfis_precisa_escolher() == 0 && perfis_ativo() == 2);
+  perfis_lembrar_ultimo_configurar(0);
   assert(perfis_precisa_escolher() == 1);
 
   // 3. E ela abre com o cursor em quem estava, nao no primeiro da fila.
@@ -312,6 +402,21 @@ static void etapaDois(void) {
   assert(perfis_n() == 0 && perfis_ativo() == 1);
   assert(dados_ler("perfis.txt") == NULL);
   assert(dados_ler("perfil.txt") == NULL);
+
+  perfis_lembrar_ultimo_configurar(1);
+  assert(perfis_puxar() == 3);
+  assert(perfis_precisa_escolher() == 1); // No saved choice after logout.
+
+  // Mudanca de conta: a acao de interface da conta anterior morre antes da
+  // identidade nova. So estado — este teste nao executa a fila nem o desfazer.
+  postarAcaoComDesfazer();
+  assert(ilhaacao_tem_desfazer());
+  { int encerradas = sessoesEncerradas;
+    perfis_esquecer();
+    assert(sessoesEncerradas == encerradas + 1); }
+  assert(!ilhaacao_tem_desfazer());
+  ilhaacao_botao(1);
+  assert(desfazerChamadas == 0);
 
   puts("etapa 2 (o segundo arranque, sem rede): OK");
 }

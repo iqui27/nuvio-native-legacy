@@ -8,5 +8,25 @@
 // _tex_falhou/_tex_largura_fonte antes de o teste rodar um caso — o que
 // escondia a falha deliberada dele (nFileiras == 17). "Nada falhou, largura
 // desconhecida" e o estado de um cache que ainda nao viu a url.
-int tex_falhou(const char *caminho) { (void)caminho; return 0; }
-int tex_largura_fonte(const char *caminho) { (void)caminho; return 0; }
+__attribute__((weak)) int tex_falhou(const char *caminho) { (void)caminho; return 0; }
+__attribute__((weak)) int tex_largura_fonte(const char *caminho) { (void)caminho; return 0; }
+
+// m6SobeFim() (home.c) mede o aviso de fim com m6_aviso_altura(), que chama
+// txt_linha no caminho de layout. Sem fonte carregada a linha tem h == 0 e a
+// conta cai no piso nominal M6_AVISO_H, o mesmo valor de antes da medida.
+#include "text.h"
+__attribute__((weak)) TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a) {
+  (void)estilo; (void)s; (void)r; (void)g; (void)b; (void)a;
+  return (TxtLinha){0};
+}
+// As guardas de margem segura do M6 perguntam onde a linha termina na tela.
+// Sem GL nao ha grade de drawable: o canto fica onde o layout o pos.
+__attribute__((weak)) float txt_base_desenhada(TxtLinha l, float y) { return y + (float)l.h; }
+
+// Chave e passada unica A3 do hero M6: sem gfx.c, cai no caminho padrao.
+#include "gfx.h"
+__attribute__((weak)) int gfx_opt_a3_ativo(void) { return 0; }
+__attribute__((weak)) int gfx_hero_m6(GfxRect r, GLuint tex, float texAsp, unsigned bgCor) {
+  (void)r; (void)tex; (void)texAsp; (void)bgCor;
+  return 0;
+}

@@ -67,7 +67,7 @@
 
   1,                /* desfocar nao assistidos: desligado */
   0,                /* botao de trailer: ligado */
-  0,                /* metadados externos: ligado */
+  1,                /* metadados externos: desligado */
   0,                /* data completa: ligada */
   100,              /* escurecimento do fundo do titulo: vinheta inteira */
   0,                /* trailer automatico na pagina de titulo: ligado */
@@ -166,7 +166,7 @@
   0, 1, 1, 1, 1, 1,/* trakt, tmdb, letterboxd, mal, ebert, nota do mdblist */
   1,                /* perfil pesquisavel: DESLIGADO (V_LIGA: 1 = Desligado). Padrao de todo mundo. */
   0,                /* meu perfil publico: acao */
-  0,                /* glass contour: On (aesthetic, never automatic) */
+  1,                /* glass contour: Off (aesthetic, never automatic) */
   1,                /* som do trailer no destaque: DESLIGADO (V_LIGA: 1 = Desligado) */
   22,               /* espera do trailer no destaque: 2,2 s (em decimos de segundo) */
   90,               /* percentual assistido: 90%, o numero fixo de antes */
@@ -244,7 +244,7 @@
 #ifdef NV_TPK
   1, /* DTS/TrueHD on the Samsung .tpk: 5.1 (Dolby Digital) (0 = off, 2 = stereo AAC) */
 #else
-  0, /* DTS converted to: Estereo (AAC) = the proven path */
+  1, /* DTS converted to: Estereo (AAC) = the proven path (0 = Original, 2 = 5.1) */
 #endif
   1, /* Dolby Vision in MKV (2.0.2, experimental): Desligado */
   0, /* send history to the Nuvio account (2.0.2, per profile): Ligado */
@@ -259,6 +259,11 @@
   0, /* Settings layout (#339): Painel = the card grid and the art beside the list */
   0, /* P2P space limit (#334): Automatico */
   0, /* P2P cache location (#205): Interno */
+  0, /* P2P metadata wait (#775): 30 s */
+  0, /* folha fontes (#782): ilha nova */
+  0, /* fontes carregando (#774): padrao */
+  1, /* fonte na ficha (#457): V_LIGA 1=desligado */
+  1, /* direct cache USB (#764): V_LIGA 1=desligado */
   0, /* Source display order (#400): Por qualidade, local */
   0, /* Sincronia automática da legenda: Ligado, local */
   0, /* Mostrar no player (#425): Só meus idiomas; sem preferencia, todas */
@@ -274,6 +279,7 @@
   2, /* interface mode: Auto; saved TV=0 and Mobile=1 retain their meaning */
   0, /* Mic button in search (.tpk): Automatico, local */
   0, /* menu position (#461): Na lateral, the rail as always */
+  0, 0, 0, /* achievements (2.1): master, notice after credits, secret hints: all On */
   0, /* collection tabs style (#205): Chips, as always */
   0, /* Android keyboard: Automatico, the IME opens by itself as always */
   0, /* subtitle outline colour (#475): Preto, as always */
@@ -342,14 +348,112 @@
   0, /* clear cache action */
   0, /* tunneled playback: Off */
   1, /* experimental P7 conversion: Off until explicitly enabled */
+  1, /* #605: strip HDR10+ dynamic metadata: Desligado (V_LIGA 1) */
   1, /* log page on the local network (logrede.h): Desligado */
   2, /* player format style: Marks (V_PLR_FORMATO 2), the look the OSD always had */
   1, /* kids profile: Desligado (V_LIGA: 1); the state lives in perfilinfantil.c */
+  1, /* save diary to account: mirror of diarionuvem.c, Desligado until the person says yes */
   0, /* Trakt comments on the pause panel: On (V_LIGA 0) */
   0, /* ratings on the pause panel: On (V_LIGA 0) */
   1, /* cast on the pause panel: Off (V_LIGA 1) */
   1, /* player format position: Original, the top corner (V_PLR_FORMATO_POS 1) */
   0, /* show the audio codec in the format row: On (V_LIGA 0) */
   0, /* gradient smoothing: Automatic */
+  0, /* #641 display refresh-rate match (AFR): Off */
   0, /* hero logo and information size: Normal */
-  0, /* folder hero details: On (V_LIGA 0) */
+  0, /* title hero: Ready version */
+  0, /* cast history: On */
+  1, /* Guia TV v5: previa grande Desligada — vale o cartao pequeno do mock; ligar volta ao 800x450 de hoje */
+  1, /* Prefer original audio: off until explicitly chosen. */
+  1, /* PCM normalization: off until explicitly chosen. */
+  0, 0, 0, /* Debrid, add-ons and custom subtitle styling: enabled. */
+  0, /* Folder hero details: enabled. */
+  1, 1, 0, /* Guide: start on OK, audible, one day. */
+  2, 2, 2, /* Capability exclusions: automatic defaults, resolved per device; unknown stays off. */
+  0, /* Android TV home: enabled. */
+  0, /* Servidor Nuvio: acao; o valor mora em nuvio-backend.txt, nao em valor[] */
+  1, /* Profile picker avatar size: Medium. */
+  0, /* Group channel variants: enabled. */
+  0, /* Sports menu entry: enabled. */
+  1, /* chapters in the player: Movies (V_CAP_TIPOS bits: 1 movies, 2 shows, 4 anime; owner 25/11, 2.0.9) */
+  0, /* Anime-Skip Client ID: action, value lives in animeskip.txt */
+  0, /* seek preview provider: Seekr.tv (existing installs unchanged) */
+  0, 0, 0, /* OpenSeek server / pair / status: actions */
+  0, 0, 0, 0, 0, 0, 0, 0, 0, /* OpenSeek shared library: info + offset/undo/reject actions */
+
+  0, // miniaturaResolutionLocal: Auto
+  0, // updateNotificationsLocal: On
+  1, // rememberLastProfileLocal: Off
+  0, 0, 0, // showSkip{Intro,Recap,Credits}ButtonLocal: On
+  1, // diagnosticsQrLocal: Desligado
+  0, // sourceBadgePositionLocal: selos no topo do cartao "Do add-on"
+  1, // dv7PreserveMappingLocal: Desligado (V_LIGA 1), experimental
+  0, // dvAudioFixoLocal: Original
+  1, // dvMp4BdTestLocal: Off (V_LIGA 1)
+  1, 0, 1, 0, 0, 0, 1, 0, 0, /* External audio: opt-in; 50 ms; follow off. */
+  0, // nativeBufferConnectionsLocal: 1, one sequential request
+  0, // conversionBufferConnectionsLocal: 1, Standard continuous request (R14)
+  1, 1, 1, // bufferDataLocal/ramOverlayLocal/ramGreenLocal: Desligado
+  0, // bufferRamReduzLocal: Ligado (reducao automatica mantem a protecao)
+  0, // heroListaLocal: 10 titulos no carrossel do destaque (#797)
+  1, // showSkipCenaLocal (#342)
+  1, // personalizacaoDoPerfilPrincipalLocal: Desligado (#679) — opt-in
+
+  1, // legendaEvitarSdhLocal: Desligado (V_LIGA 1)
+  1, /* barrasPretasLocal: Desligado */
+  0, /* assMotorNovoLocal: Ligado (V_LIGA 0) — motor novo de ASS de fabrica */
+  1, /* farolAvisosLocal: 1 (padrao) = Ligado; 0 = So quando eu abrir (#27) */
+  0, /* Farol (Sobre e ajuda): action (#23) */
+  0, /* farolRecomendar: 0 = Ligado (#51) */
+  0, /* farolAprendeu: acao (#51) */
+  0, /* farolZerar: acao (#51) */
+  0, /* farolLlmSoEstaTv: 0 = Ligado ("So nesta TV", padrao seguro, #51) */
+  0, /* direct account-profile friends action */
+  0, // pausaAmbienteLocal: Ligado (V_LIGA 0)
+  0, /* legendaTemporariaLocal: Ligado */
+  0, /* oQuePerdiLocal: Ligado (sem chave do Gemini o botao nao aparece) */
+  0, /* chave do Gemini: acao (o valor mora em gemini.txt) */
+  0, /* Kit de Home: acao; o kit mora em kit-home-p<N>.json */
+  0, /* legendaAssPesoLocal: Automatico (ASSPESO_AUTO, fora do .tpk) */
+  1, /* abrirTocandoLocal: Desligado (opt-in) */
+  0, /* sign-in helper code: On (V_LIGA 0) */
+  1, /* vaiTocarLocal: Desligado ate o consentimento (4.2) */
+  1, /* timeshiftLocal: Desligado (grava no pendrive) */
+  0, /* pecaComoFalaLocal: Ligado (nada acontece ate parear o celular) */
+  0, /* parear celular: acao */
+  0, /* night mode: Off */
+  0, /* marcarCenaLocal: Ligado */
+  0, // Sessao pelo celular: acao, sem valor
+  0, /* Nuvio Casa, use a helper: On */
+  1, /* Nuvio Casa, help other TVs: Off */
+  1, /* Make beautiful (guiaNomesLimposLocal): Off (0) */
+  0, /* Guia transparente sobre o video: On (1) */
+  0, /* Tela inicial: Home (0) */
+  0, /* TV ao vivo neste perfil: On (1) */
+  1, /* Esportes sem spoilers: Off (0) */
+  1, /* Esportes troca automatica: Off (0) */
+  0, /* Passthrough HDMI de audio: On (1) */
+  0, /* Bitstream TrueHD: On (1) */
+  0, /* Bitstream DTS-HD: On (1) */
+  0, /* Bitstream E-AC-3: On (1) */
+  1, /* Tecla Vermelha player: Estatisticas ao vivo */
+  2, /* Tecla Verde player: Proporcao de tela */
+  4, /* Tecla Amarela player: Faixas de audio e legenda */
+  3, /* Tecla Azul player: Mini guia de canais (overlay ou central) */
+  4, /* Tecla Vermelha guia: Recarregar guia */
+  5, /* Tecla Verde guia: Diagnostico da Live TV */
+  2, /* Tecla Amarela guia: Aba Esportes */
+  1, /* Tecla Azul guia: Favoritar canal */
+  1, /* DVR espelhamento SMB: Off (0) */
+  0, 0, 0, 0, 0, /* DVR SMB host, share, user, pass, testar */
+  VIDEO_LEG_FUNDO_OPAC_PADRAO, /* leg1FundoOpacLocal: player.txt */
+  VIDEO_LEG_ESPACO_PADRAO, /* leg1EspacoLocal: player.txt */
+  0, /* senseSegurarIlhaLocal: 0 = Nuvio Sense (falar), 1 = Central de controle */
+  0, /* senseByokProvedor (em sense-byok.txt): 0 = Servidor Nuvio */
+  0, /* senseByokChave (acao: editor local privado 0600) */
+  0, /* senseByokApagar (acao: remover chave local) */
+  0, /* Configurar um servidor · Guiado: acao */
+  0, /* dormiuLocal: On */
+  0, /* Remover kit de Home: acao */
+  1, /* Downmix estéreo Android: desligado (V_LIGA: 1 = off) */
+  0, /* Progresso da temporada: barras */

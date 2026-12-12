@@ -75,6 +75,20 @@ int seekr_quadros(double posSeg, int n, GLuint *texs, double *cueSeg);
 // 1 quando a atual do ultimo seekr_quadros e a ULTIMA USADA, no lugar da que
 // ainda esta chegando (a tela mostra que esta carregando).
 int seekr_quadro_velho(void);
+// Where a seek to `posSeg` lands (seekencaixe.h, owner 28/11): the pts (s) of
+// the made thumbnail nearest to it with pts in [de, ate] (the scrub's own
+// direction: a forward scrub never lands back on its start), -1 when there is
+// none or, while tiles are still being made, the nearest is over 10 s away
+// (the caller lands on the 10 s mark). seekr_quadros(that pts) shows exactly
+// that tile. Reads only: asks nothing to be made.
+double seekr_encaixe(double posSeg, double de, double ate);
+// A reel side card (owner 28/11, log 4): as seekr_quadros(posSeg, 1, ...), but
+// loaded within the per-frame upload budget and never another card's picture
+// in its place (0 / tex 0 until its own tile is loaded).
+int seekr_quadro_lado(double posSeg, GLuint *tex, double *cueSeg);
+// Loads the tile seekr_quadros(posSeg) would show, within the budget, without
+// drawing it or moving the tile maker's target (the tiles around the next landing).
+void seekr_preparar(double posSeg);
 #ifdef NV_SHOT_HOOKS
 // Capturas: `est` (SEEKR_*), os quadros anterior/atual/seguinte fixos e se a
 // atual e a "ultima usada".
@@ -92,4 +106,63 @@ void seekr_definir_ajuste_ms(long ms);
 // BLOQUEIA: confere a chave em /v1/keys/validate. 1 valida, 0 recusada,
 // -1 sem resposta. Chamar fora do fio de desenho.
 int  seekr_validar(const char *chave);
+
+// --- OUTRO PROVEDOR (OpenSeek, servidor proprio: openseek.h) -----------------
+// Sem provedor registrado (o padrao) tudo acima e o Seekr de sempre, sem um
+// byte de diferenca. Com um registrado, as funcoes publicas que o player usa
+// (estado, rotulo, uso, quadros, ocioso, desligar, tem_chave, tentar) passam a
+// ele; seekr_pedir_fonte vai a ele, e sem ele vira o seekr_pedir de sempre.
+typedef struct {
+  const char *imdb; int t, e; long durMs; // o que o seekr_pedir sempre recebeu
+  const char *url;          // video_url_atual(): SEGREDO, nunca logar
+  const char *cabecalhos;   // video_cabecalhos(): "Nome: valor\n"
+  unsigned long long tamanho;
+  const char *videoHash, *arquivo;
+  long posMs;               // posicao mostrada (a do scrub, enquanto avanca)
+  long playheadMs;          // video_pos()
+  int scrubbing;            // 1 enquanto a pessoa avanca/volta
+  // Estado do video lido no fio do player, que monta esta struct a cada
+  // batida. Um provedor com fio proprio nao chama video_*/ajustes_* ele
+  // mesmo: fora desse fio algumas dessas chamadas mudam estado partilhado
+  // (video_pos() no TPK pode limpar posReconLeg, que a reconexao usa).
+  int pronto;               // video_pronto()
+  int tocando;              // video_tocando()
+  unsigned bufferandoMs;    // video_bufferando_ms()
+  int dts;                  // video_dts_estado()
+  int larguraMiniatura;     // ajustes_miniatura_largura()
+  double bufferFimSeg;      // video_buffer_fim() (2.0.9: miniatura espera buffer curto)
+} SeekrFonte;
+typedef struct {
+  int  (*tem_chave)(void);
+  int  (*estado)(void);
+  const char *(*rotulo)(int estado);
+  void (*uso)(SeekrUso *uso);
+  void (*tentar_novamente)(void);
+  void (*pedir)(const SeekrFonte *f);
+  void (*desligar)(void);
+  int  (*quadros)(double posSeg, int n, GLuint *texs, double *cueSeg);
+  int  (*quadro_velho)(void);
+  void (*ocioso)(void);
+  // Fileira de capitulos (2.0.9): opcionais, NULL = sem fotos de capitulo.
+  void (*capitulos)(const double *iniSeg, int n, double durSeg);
+  int  (*capitulo_quadros)(const int *idx, int n, GLuint *texs);
+  // Pouso e rolo do seek (2.0.9, owner 28/11): opcionais, NULL = marca de 10 s e seekr_quadros simples.
+  double (*encaixe)(double posSeg, double de, double ate);           // seekr_encaixe
+  int  (*quadro_lado)(double posSeg, GLuint *tex, double *cueSeg);   // seekr_quadro_lado: within the upload budget
+  void (*preparar)(double posSeg);                                   // seekr_preparar: loaded ahead, not drawn
+} SeekrProvedor;
+// NULL volta ao Seekr. Trocar de provedor desliga o anterior.
+void seekr_usar_provedor(const SeekrProvedor *p);
+int  seekr_provedor_alternativo(void);
+int  seekr_provedor_e(const SeekrProvedor *p);   // 1 when p is the active alternative provider
+void seekr_pedir_fonte(const SeekrFonte *f);
+// CHAPTER ROW (player.c, chapter mode). The file's chapter starts, sorted, and
+// the title's length: where pictures are made on the device (miniatura.c) the
+// chapter starts are made right after the scrub point, ahead of everything
+// else. n < 2 clears. Draw thread.
+void seekr_capitulos(const double *iniSeg, int n, double durSeg);
+// One texture per chapter index in idx[] (n <= 16), 0 where its picture is not
+// made yet (the row draws a plain tile). Returns 0 when nothing is open. The
+// Seekr API builds (.wgt, desktop) have no chapter pictures: always 0 there.
+int  seekr_capitulo_quadros(const int *idx, int n, GLuint *texs);
 #endif

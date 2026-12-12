@@ -1,6 +1,7 @@
 #include "arteurl.h"
 // Ver reacao.h.
 #include "reacao.h"
+#include "diario.h"
 #include "atividade.h"
 #include "ajustes.h"
 #include "anim.h"
@@ -81,6 +82,10 @@ static const char *arquivoNotas(void) {
   if (p <= 0) snprintf(nome, sizeof nome, "notas.txt");
   else snprintf(nome, sizeof nome, "notas-p%d.txt", p);
   return nome;
+}
+
+int reacao_notas_lida(void) {
+  return notasPerfil == perfis_ativo();
 }
 
 static void carregarNotas(void) {
@@ -366,7 +371,7 @@ void reacao_fechar(void) {
 }
 
 static const char *const TAGS[] = {
-  "Visual", "Trilha", "Atuações", "Roteiro", "Final", "Ritmo lento",
+  "Visual", "Trilha sonora", "Atuações", "Roteiro", "Final", "Ritmo lento",
   "Chorei", "Ri muito", "Assustador", "Quero rever", "Superestimado", "Subestimado",
   "Engraçado", "Emocionante", "Previsível"
 };
@@ -389,6 +394,7 @@ static void desfazerNota(const void *ctx) {
   salvarNota(anterior.id, anterior.nota);
   if (!strchr(anterior.id, ':')) {
     Reacao *r = linhaDe(anterior.id); r->estado = anterior.estado; gravar();
+    diario_avaliar(0, anterior.id, !strcmp(anterior.tipo, "series") ? DIARIO_SERIE : DIARIO_FILME, anterior.nota);
     if (simkl_ativo()) simkl_avaliar(anterior.id, anterior.tipo, anterior.nota);
   }
   if (trakt_ativo()) trakt_avaliar(anterior.id, anterior.tipo, anterior.nota);
@@ -430,11 +436,24 @@ void reacao_nota_definir(const char *imdb, int nota) {
   if (nota < 1 || !trakt_nota_corpo(corpo, sizeof corpo, imdb, "movie", nota)) return;
   if (strchr(imdb, ':')) {
     salvarNota(imdb, nota);
+    diario_definir_nota_local(0, imdb, 0, 0, 0, nota);
     if (trakt_ativo()) trakt_avaliar(imdb, "series", nota);
     // Simkl ratings support titles; never overwrite a show's score with an episode.
     return;
   }
   responder(imdb, reacao_nota_para_reacao(nota), nota);
+}
+
+void reacao_nota_sincronizar(const char *imdb, int nota) {
+  char id[40];
+  if (!imdb || !imdb[0]) return;
+  if (nota < 0) nota = 0;
+  if (nota > 10) nota = 10;
+  if (!strchr(imdb, ':')) atividade_id_puro(id, sizeof id, imdb);
+  else snprintf(id, sizeof id, "%s", imdb);
+  if (!id[0]) return;
+  if (nota == 0 && !achaNota(id)) return;
+  salvarNota(id, nota);
 }
 
 static void responder(const char *imdb, int v, int nota) {
@@ -458,6 +477,10 @@ static void responder(const char *imdb, int v, int nota) {
   atividade_reacao(r->imdb, r->midia, r->titulo,
                    c.imdb[0] && !strcmp(c.imdb, r->imdb) ? c.poster : "", v, r->rec);
   salvarNota(r->imdb, nota);
+  // The diary preserves the exact 1..10 score, including half stars:
+  // e a mesma resposta, so que local e por perfil, com ou sem Trakt.
+  diario_avaliar(0, r->imdb, !strcmp(r->midia, "series") ? DIARIO_SERIE : DIARIO_FILME,
+                 nota);
   // SO COM O TRAKT LIGADO. Sem ele a resposta fica nesta TV (e no servico,
   // se a pessoa permitiu) e o Trakt nao fica sabendo — e e o certo.
   if (nota && trakt_ativo()) trakt_avaliar(r->imdb, r->midia, nota);
@@ -1063,6 +1086,14 @@ int reacao_detalhe_pendente(const CatItem *ci) {
   return reacao_estado(ci->imdb) == REACAO_PENDENTE;
 }
 
+static int notaComDiario(const char *imdb) {
+  int n = reacao_nota(imdb);
+  DiarioTitulo dt;
+  if (!n && imdb && imdb[0] && !strchr(imdb, ':') && diario_titulo(0, imdb, &dt))
+    n = dt.nota10;
+  return n;
+}
+
 int reacao_detalhe_abrir(const CatItem *ci) {
   if (!ci || strncmp(ci->imdb, "tt", 2)) return 0;
   abrir(ci->imdb, ci->tipo, ci->titulo, ci->poster, 1, SDL_GetTicks());
@@ -1070,7 +1101,7 @@ int reacao_detalhe_abrir(const CatItem *ci) {
     // A ORIGEM GUARDADA na pendencia vale mais que a busca de agora: a
     // recomendacao pode ter saido da lista do servidor depois da pergunta.
     if (r && r->rec && !c.rec) { c.rec = r->rec; snprintf(c.nome, sizeof c.nome, "%s", r->nome); } }
-  c.nota = reacao_nota(ci->imdb);
+  c.nota = notaComDiario(ci->imdb);
   c.estrelas = c.nota > 0;
   c.anim = 0.0f; ultimoAgora = SDL_GetTicks();
   return 1;
@@ -1092,10 +1123,10 @@ void reacao_detalhe_dica(const CatItem *ci, float a) {
   float x, y, w;
   // O cartao aberto (pela pagina) desenha por cima de tudo, com a mola dele.
   if (c.aberto && !perfis_sessao_atual(c.sessao)) c.aberto = 0;
-  if (c.aberto && c.modoDetalhe && !c.modoPainel) {
+  if ((c.aberto || c.anim > .01f) && c.modoDetalhe && !c.modoPainel) {
     ultimoAgora = SDL_GetTicks();
     if (c.escrevendo) { teclado_atualizar(1.0f / 60.0f, SDL_GetTicks()); tecladoResultado(); }
-    c.anim = notaMola(c.anim, 1.0f, 1.0f / 60.0f, NV_MOLA_TELA);
+    c.anim = notaMola(c.anim, c.aberto ? 1.0f : 0.0f, 1.0f / 60.0f, NV_MOLA_TELA);
     { int i;
       for (i = 0; i < 3; i++)
         c.focoA[i] = notaMola(c.focoA[i], c.foco == i ? 1.0f : 0.0f, 1.0f / 60.0f,
@@ -1106,8 +1137,8 @@ void reacao_detalhe_dica(const CatItem *ci, float a) {
   if (c.modoDetalhe && !c.aberto && !c.modoPainel) c.anim = 0.0f;
   if (a < 0.01f) return;
   // Keep the saved half-star value visible on the title page.
-  if (ci && ci->imdb[0] && reacao_nota(ci->imdb) > 0) {
-    int n = reacao_nota(ci->imdb);
+  if (ci && ci->imdb[0] && notaComDiario(ci->imdb) > 0) {
+    int n = notaComDiario(ci->imdb);
     char tx[160];
     snprintf(tx, sizeof tx, "%s · %d.%d", i18n("Sua nota"), n / 2, (n % 2) * 5);
     plrui_decimal(tx);

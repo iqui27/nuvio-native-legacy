@@ -29,6 +29,7 @@ typedef struct {
   char ordenar[48];    // sort_by do TMDB / sort_by da lista Trakt
   char ordem[8];       // sort_how do Trakt: "asc" | "desc"
   long traktLista;     // id da lista no Trakt
+  int traktPropria;
   char filtros[1024];  // Web snapshots include every null default (~500 bytes).
 } ColSource;
 typedef struct {
@@ -88,8 +89,17 @@ int col_carregar(const char *dir);
    #18. Guardadas aqui, elas sao REINJETADAS depois de cada reconstrucao.
 
    Substitui o conjunto inteiro (n=0 limpa). Devolve quantas ficaram. */
-#define COL_EXTRA_MAX 24
+#define COL_EXTRA_MAX 48
 int col_extra_definir(const ColFolder *v, int n);
+/* O mesmo, mas so para as pastas extras do grupo `groupId` (o resto fica).
+   col_extra_definir e este com "listas_fixadas" (listas.c); a Caca usa os
+   seus (caca.c). Cada pasta recebe o groupId passado. */
+int col_extra_definir_grupo(const char *groupId, const ColFolder *v, int n);
+/* Troca todos os grupos extras com este prefixo em uma so publicacao. Mantem
+   o groupId de v e chama persistir (se houver) com as vagas ja reservadas.
+   A funcao de persistencia roda sob a trava das colecoes. Falha devolve -1. */
+int col_extra_substituir_prefixo(const char *prefixo, const ColFolder *v, int n,
+                                int (*persistir)(void *), void *contexto);
 // Colecoes da CONTA (sync_pull_collections), no shape do collectionsStore.js do
 // web: collections[{id,title,backdropImageUrl,folders[{id,title,coverImageUrl,
 // heroBackdropUrl,titleLogoUrl,hideTitle,sources[{provider,addonBaseUrl,type,
@@ -99,6 +109,7 @@ int col_extra_definir(const ColFolder *v, int n);
 // Missing/null/truncated replies retain the current snapshot. Returns folders;
 // callers use col_revisao(), including deletions and unchanged nonempty pulls.
 int col_definir_json(const char *json);
+int col_definir_json_cache(const char *json);
 // Retira referencias de addon comprovadamente desinstalado; pasta sem fonte
 // sai. Fontes TMDB/Trakt e as demais de uma pasta mista permanecem.
 int col_podar_fontes_addon(int (*ausente)(const char *id, const char *base));
@@ -123,7 +134,20 @@ int col_n(void);
 unsigned col_revisao(void);
 // A complete account snapshot was accepted for this profile, even when empty.
 int col_tem_conta(void);
+int col_conta_fresca(void);
 const ColFolder *col_folder(int i);
+// A consulta de origens usa a trava ja adquirida pelo lote ou pela troca de extras.
+int col_lote_executar(int (*fn)(void *), void *contexto);
+int col_conta_pronta_trancado(int perfil);
+int col_tem_kit_trancado(void);
+void col_pastas_fixacao_trancado(int perfil, const char *id, const ColFolder **conta, const ColFolder **kit);
+int col_titulo_conta_existe_trancado(const char *titulo);
+// COPIA de uma pasta (por id) sob a trava das colecoes, com as fontes copiadas
+// para `fontes` (COL_SOURCE_MAX posicoes; dst->sources aponta para la). Para
+// quem segura a pasta por segundos fora do laco principal (a rede da montagem,
+// #700): o sync refaz folders[] e libera o bloco de fontes no meio. 0 = sumiu.
+int col_copiar_pasta(const char *id, ColFolder *dst, ColSource *fontes);
+int col_copiar_pasta_origem(const char *id, int deKit, ColFolder *dst, ColSource *fontes);
 // IMPRESSAO DA ESTRUTURA das colecoes para o snapshot da Home (homeestado.c):
 // grupo, id e fontes de cada pasta, SEM arte (URL de arte muda sem criar
 // fileira nova). Calculada inteira sob a trava das colecoes (#203): pode ser

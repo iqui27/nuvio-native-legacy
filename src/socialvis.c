@@ -6,8 +6,11 @@
 #include "artemetahub.h"
 #include "recomenda.h"
 #include "perfis.h"
+#include "ajustes.h"
+#include "simkl.h"
 #include "dados.h"
 #include "idioma.h"
+#include "idiomacod.h"
 #include <SDL2/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -233,6 +236,7 @@ static void doServidorPorAmigo(const RecContato *c) {
     if (k >= 0) {
       const CatItem *it = cat_item(k);
       if (it) {
+        if (it->titulo[0]) snprintf(e->titulo, sizeof e->titulo, "%s", it->titulo);
         snprintf(e->poster, sizeof e->poster, "%s", it->poster);
         snprintf(e->arte, sizeof e->arte, "%s", it->backdrop);
       }
@@ -246,6 +250,7 @@ static void dasRecomendacoes(void) {
   int i;
   for (i = 0; i < REC_MAX && recomenda_item(i, &r); i++) {
     SvEvento *e;
+    int k;
     if (!r.imdb[0] || !(e = novoBruto())) continue;
     snprintf(e->pessoaId, sizeof e->pessoaId, "%s", r.de);
     snprintf(e->pessoaNome, sizeof e->pessoaNome, "%s", r.deNome);
@@ -255,6 +260,11 @@ static void dasRecomendacoes(void) {
     snprintf(e->imdb, sizeof e->imdb, "%s", r.imdb);
     snprintf(e->tipo, sizeof e->tipo, "%s", r.tipo);
     snprintf(e->titulo, sizeof e->titulo, "%s", r.titulo);
+    k = cat_indice_por_imdb(r.imdb);
+    if (k >= 0) {
+      const CatItem *it = cat_item(k);
+      if (it && it->titulo[0]) snprintf(e->titulo, sizeof e->titulo, "%s", it->titulo);
+    }
     snprintf(e->poster, sizeof e->poster, "%s", r.poster);
     snprintf(e->texto, sizeof e->texto, "%s", rec_frase(&r));
     e->quando = r.criado;
@@ -292,6 +302,7 @@ static int svAcaoDe(const RecEvento *r) {
     case REC_ACAO_REACAO:   return SV_REACAO;
     case REC_ACAO_SALVO:    return SV_SALVO;
     case REC_ACAO_NOTA:     return SV_AVALIOU;
+    case REC_ACAO_JUNTO:    return SV_JUNTO;
     default:                return SV_ATIVIDADE;
   }
 }
@@ -317,6 +328,7 @@ static void svDeRecEvento(const RecEvento *r, SvEvento *e) {
   e->restanteMin = -1;
   e->quando = r->quando;
   e->nota = r->acao == REC_ACAO_NOTA ? r->nota : 0;
+  snprintf(e->com, sizeof e->com, "%s", r->acao == REC_ACAO_JUNTO ? r->com : "");
   e->eps = r->eps;
   // "Terminou e gostou": a reacao que o servidor juntou ao "terminou".
   if (r->acao == REC_ACAO_FIM && r->temReacFim) e->reacao = r->reacFim;
@@ -419,6 +431,36 @@ static int svPerfilDoServidor(const char *id, SvPerfil *p) {
       }
     }
     if (ra.nRecs > 0) { p->recsVistas = vistas; p->recsTotal = ra.nRecs; } }
+  p->nConquistas = 0;
+  for (i = 0; ra.compartilha && i < ra.nConquistas && i < 6; i++) {
+    SvConquista *c = &p->conquistas[p->nConquistas++];
+    snprintf(c->chave, sizeof c->chave, "%s", ra.conquistas[i].chave);
+    snprintf(c->nome, sizeof c->nome, "%s", ra.conquistas[i].nome);
+    c->nivel = ra.conquistas[i].nivel;
+    c->vistos = ra.conquistas[i].vistos;
+    c->total = ra.conquistas[i].total;
+    c->quando = ra.conquistas[i].quando;
+  }
+  p->nResenhas = 0;
+  for (i = 0; ra.compartilha && i < ra.nResenhas && i < 6; i++) {
+    SvResenha *rv = &p->resenhas[p->nResenhas++];
+    snprintf(rv->pessoaId, sizeof rv->pessoaId, "%s", ra.resenhas[i].pessoaId);
+    snprintf(rv->pessoaNome, sizeof rv->pessoaNome, "%s", ra.resenhas[i].pessoaNome);
+    snprintf(rv->pessoaAvatar, sizeof rv->pessoaAvatar, "%s", ra.resenhas[i].pessoaAvatar);
+    snprintf(rv->imdb, sizeof rv->imdb, "%s", ra.resenhas[i].imdb);
+    snprintf(rv->midia, sizeof rv->midia, "%s", ra.resenhas[i].midia);
+    snprintf(rv->texto, sizeof rv->texto, "%s", ra.resenhas[i].texto);
+    rv->nota10 = ra.resenhas[i].nota10;
+    rv->tags = ra.resenhas[i].tags;
+    rv->spoiler = ra.resenhas[i].spoiler;
+    rv->atualizado = ra.resenhas[i].atualizado;
+  }
+  p->generosComum[0] = 0;
+  if (ra.compartilha && ra.nGeneros == 1)
+    snprintf(p->generosComum, sizeof p->generosComum, "%s", ra.generos[0]);
+  else if (ra.compartilha && ra.nGeneros >= 2)
+    snprintf(p->generosComum, sizeof p->generosComum, "%s \xc2\xb7 %s",
+             ra.generos[0], ra.generos[1]);
   // Guarda o que veio, para a cadeia da linha do amigo (socialvis_ultima_enviada).
   socialvis_definir_perfil_extra(id, p);
   return 1;
@@ -646,7 +688,7 @@ static void refazer(void) {
   unsigned h;
   if (temExterno) {
     nBrutos = nExterno < SV_EVENTOS_MAX ? nExterno : SV_EVENTOS_MAX;
-    memcpy(brutos, externo, sizeof *brutos * (size_t)nBrutos);
+    if (nBrutos) memcpy(brutos, externo, sizeof *brutos * (size_t)nBrutos);
     nCtts = recomenda_contatos(ctts, REC_CONTATOS_MAX);
   } else {
     int n = svDoServidor(brutos, SV_EVENTOS_MAX);
@@ -696,7 +738,7 @@ void socialvis_atualizar(void) {
   refazer();
 }
 
-unsigned socialvis_revisao(void) { return rev; }
+unsigned socialvis_revisao(void) { return rev + simkl_vistos_revisao(); }
 int socialvis_n_amigos(void) { return nAmigos; }
 const SvAmigo *socialvis_amigo(int i) { return (i >= 0 && i < nAmigos) ? &amigos[i] : NULL; }
 int socialvis_amigo_indice(const char *id) { return id ? achaAmigo(id) : -1; }
@@ -785,9 +827,16 @@ int socialvis_perfil(const char *id, SvPerfil *p) {
         p->a = base;
         break;
       }
+  // Perfil desta TV ("perfil:<N>", #643): a permissao e o socialLocal dele.
+  if (!strncmp(id, "perfil:", 7) && atoi(id + 7) > 0)
+    p->compartilha = ajustes_social_perfil(atoi(id + 7));
   if (p->estado == SV_PERFIL_NEGADO || p->compartilha == 0) {
     p->a.agora = p->a.nTit = 0;
     p->nAssistindo = p->nGostou = 0;
+    p->nConquistas = p->nResenhas = 0;
+    p->generosComum[0] = 0;
+    memset(p->conquistas, 0, sizeof p->conquistas);
+    memset(p->resenhas, 0, sizeof p->resenhas);
     return 1;
   }
   if (p->estado == SV_PERFIL_NAO_ACHOU) {
@@ -802,6 +851,37 @@ int socialvis_perfil(const char *id, SvPerfil *p) {
       if (e->acao == SV_AGORA) p->a.agora = 1;
       for (j = 0; j < p->a.nTit; j++) if (!strcmp(p->a.tit[j].imdb, e->imdb)) repetido = 1;
       if (!repetido && p->a.nTit < SV_TIT_MAX) p->a.tit[p->a.nTit++] = *e;
+    }
+  }
+  // Issue #643: a profile of this TV ("perfil:<N>") also merges its own Simkl
+  // history, by original watched date, with whatever other sources gave.
+  if (!strncmp(id, "perfil:", 7) && atoi(id + 7) > 0) {
+    SimklVisto v[24];
+    int nv = simkl_vistos_perfil(atoi(id + 7), v, 24);
+    for (i = 0; i < nv && p->a.nTit < SV_TIT_MAX; i++) {
+      SvEvento *e;
+      int j, repetido = 0;
+      for (j = 0; j < p->a.nTit; j++)
+        if (!strcmp(p->a.tit[j].imdb, v[i].imdb) &&
+            p->a.tit[j].temporada == v[i].temporada &&
+            p->a.tit[j].episodio == v[i].episodio) { repetido = 1; break; }
+      if (repetido) continue;
+      e = &p->a.tit[p->a.nTit++];
+      memset(e, 0, sizeof *e);
+      snprintf(e->pessoaId, sizeof e->pessoaId, "%s", id);
+      e->fonte = SV_FONTE_SIMKL; e->acao = SV_FIM; e->pct = -1; e->restanteMin = -1;
+      snprintf(e->imdb, sizeof e->imdb, "%s", v[i].imdb);
+      snprintf(e->tipo, sizeof e->tipo, "%s", v[i].tipo);
+      snprintf(e->titulo, sizeof e->titulo, "%s", v[i].titulo);
+      snprintf(e->poster, sizeof e->poster, "%s", v[i].poster);
+      e->temporada = v[i].temporada; e->episodio = v[i].episodio; e->quando = v[i].quando;
+    }
+    // Fundiu: a fileira volta a ser "mais novo primeiro" entre as fontes.
+    for (i = 1; i < p->a.nTit; i++) {
+      SvEvento t = p->a.tit[i];
+      int j;
+      for (j = i; j > 0 && p->a.tit[j - 1].quando < t.quando; j--) p->a.tit[j] = p->a.tit[j - 1];
+      p->a.tit[j] = t;
     }
   }
   // An unqualified rating does not prove a positive reaction. Only explicitly
@@ -1011,8 +1091,28 @@ const char *socialvis_verbo(const SvEvento *ev) {
     case SV_ABANDONO: return i18n("parou de ver");
     case SV_AVALIOU:  return i18n("avaliou");
     case SV_MANDOU:   return i18n("te mandou");
+    case SV_JUNTO:    return i18n("assistiu junto");
     default:          return "";
   }
+}
+
+const char *socialvis_verbo_curto(const SvEvento *ev) {
+  if (!ev) return "";
+  if (ev->sobreMinhaRec) return socialvis_verbo(ev);
+  if (ev->acao == SV_REACAO) {
+    return ev->reacao == SV_REAC_GOSTOU ? i18n("gostou")
+         : ev->reacao == SV_REAC_NAO    ? i18n("não gostou")
+         : i18n("achou mais ou menos");
+  }
+  if (ev->acao == SV_FIM && ev->eps > 1) {
+    static char buf[96];
+    const char *f = ev->reacao == SV_REAC_GOSTOU ? i18n("viu %d episódios e gostou")
+                  : ev->reacao == SV_REAC_NAO    ? i18n("viu %d episódios e não gostou")
+                  : i18n("assistiu %d episódios");
+    snprintf(buf, sizeof buf, f, ev->eps);
+    return buf;
+  }
+  return socialvis_verbo(ev);
 }
 
 void socialvis_status(const SvEvento *ev, char *dst, size_t tam) {
@@ -1047,6 +1147,10 @@ void socialvis_status(const SvEvento *ev, char *dst, size_t tam) {
     case SV_SALVO:   snprintf(dst, tam, "%s", i18n("Salvou para ver")); break;
     case SV_AVALIOU: snprintf(dst, tam, "%s", i18n("Avaliou")); break;
     case SV_MANDOU:  snprintf(dst, tam, "%s", i18n("Te mandou")); break;
+    case SV_JUNTO:
+      if (ev->com[0]) snprintf(dst, tam, i18n("Assistiu junto com %s"), ev->com);
+      else snprintf(dst, tam, "%s", i18n("Assistiu junto"));
+      break;
     default:         snprintf(dst, tam, "%s", i18n("Assistiu")); break;
   }
   if (ep[0] && ev->acao != SV_AGORA) {
@@ -1066,6 +1170,92 @@ const char *socialvis_fonte_nome(int fonte) {
     case SV_FONTE_LETTERBOXD: return "Letterboxd";
     default:                  return "Nuvio";
   }
+}
+
+static size_t utf8Passo(const char *p) {
+  unsigned char c = (unsigned char)*p;
+  size_t n = 1, i;
+  if (!c) return 0;
+  if (c < 0x80) return 1;
+  if ((c & 0xe0) == 0xc0) n = 2;
+  else if ((c & 0xf0) == 0xe0) n = 3;
+  else if ((c & 0xf8) == 0xf0) n = 4;
+  else return 1;
+  for (i = 1; i < n; i++)
+    if (((unsigned char)p[i] & 0xc0) != 0x80) return i;
+  return n;
+}
+
+void socialvis_nome_curto(const char *nome, char *dst, size_t tam) {
+  size_t pos = 0, off10 = 0;
+  int cp = 0;
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (!nome || !nome[0]) return;
+  while (nome[pos]) {
+    size_t passo = utf8Passo(nome + pos);
+    pos += passo;
+    cp++;
+    if (cp == 10) off10 = pos;
+  }
+  if (cp <= 15) {
+    if (pos < tam) { memcpy(dst, nome, pos + 1); return; }
+    pos = 0;
+    while (nome[pos]) {
+      size_t passo = utf8Passo(nome + pos);
+      if (pos + passo + 4 > tam) break;
+      pos += passo;
+    }
+    if (pos > 0) memcpy(dst, nome, pos);
+    if (pos + 4 <= tam) memcpy(dst + pos, "\xe2\x80\xa6", 4);
+    else dst[pos < tam ? pos : tam - 1] = 0;
+    return;
+  }
+  if (off10 + 4 > tam) {
+    off10 = 0;
+    while (nome[off10]) {
+      size_t passo = utf8Passo(nome + off10);
+      if (off10 + passo + 4 > tam) break;
+      off10 += passo;
+    }
+  }
+  if (off10 > 0) memcpy(dst, nome, off10);
+  if (off10 + 4 <= tam) memcpy(dst + off10, "\xe2\x80\xa6", 4);
+  else dst[off10 < tam ? off10 : tam - 1] = 0;
+}
+
+const char *socialvis_tag_nome(int bit) {
+  switch (bit) {
+    case 0:  return i18n("Visual");
+    case 1:  return i18n("Trilha sonora");
+    case 2:  return i18n("Atuações");
+    case 3:  return i18n("Roteiro");
+    case 4:  return i18n("Final");
+    case 5:  return i18n("Ritmo lento");
+    case 6:  return i18n("Chorei");
+    case 7:  return i18n("Ri muito");
+    case 8:  return i18n("Assustador");
+    case 9:  return i18n("Quero rever");
+    case 10: return i18n("Superestimado");
+    case 11: return i18n("Subestimado");
+    case 12: return i18n("Engraçado");
+    case 13: return i18n("Emocionante");
+    case 14: return i18n("Previsível");
+    default: return "";
+  }
+}
+
+void socialvis_nota_texto(int nota10, char *dst, size_t tam) {
+  int est, meio;
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (nota10 <= 0) return;
+  if (nota10 > 10) nota10 = 10;
+  est = nota10 / 2;
+  meio = (nota10 % 2) != 0;
+  if (meio) snprintf(dst, tam, "\xe2\x98\x85 %d.5 / 5", est);
+  else snprintf(dst, tam, "\xe2\x98\x85 %d / 5", est);
+  idioma_decimal_texto(dst, ajustes_idioma());
 }
 
 int socialvis_dia(const SvEvento *ev, char *rot, size_t tam) {

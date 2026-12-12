@@ -9,6 +9,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef NV_WEBOS
+/* Bind a worker's GET/POST cancellation to a flag written with atomic stores.
+ * The flag must outlive the worker. Other threads keep their own policy. */
+void rede_cancelamento_fio(const int *parando);
+#endif
+
 /* API aditiva para workers/plugins. Nao usa o estado por fio dos wrappers.
  * O pedido BLOQUEIA; executa-lo fora do desenho. Strings, corpo e callback
  * ficam validos ate retornar. rede_resposta_limpar libera as duas alocacoes.
@@ -53,6 +59,10 @@ typedef struct {
   unsigned prazo_ms;    /* total, inclusive redirects; 0 = 15 s, max 300 s */
   size_t max_bytes, max_cabecalhos;
   int seguir;          /* 0 = devolver 3xx; 1 = ate 5 redirects */
+  /* 1 = redirect only to the same host name as the request (port and
+   * http->https may change). Personal servers: a token-bearing request is
+   * never followed to another machine, even without its headers. */
+  int mesmo_host;
   const char *ca_arquivo;
   /* #290: 1 = servidor PESSOAL configurado pela pessoa (Jellyfin/Emby/Plex),
    * que costuma ter certificado autoassinado ou de rede local. O certificado
@@ -77,7 +87,29 @@ typedef struct {
   /* 1 = media Range read: follow an https->http redirect like the player does
    * (debrid links). Cross-origin hops already drop every caller header. */
   int rebaixar_midia;
+  /* OpenSeek (SR-3): CURLOPT_PINNEDPUBLICKEY, only "sha256//<base64>[;sha256//...]"
+   * (a file name is refused: REDE_ENTRADA). Applied on every hop through the
+   * fail-closed option path: a libcurl/TLS backend without pinning fails the
+   * request with REDE_INDISPONIVEL and curl_erro = the setopt code (4/48),
+   * BEFORE any byte is sent. A mismatch is REDE_TRANSPORTE, curl_erro 90.
+   * Requires https://. Combine with tls_pessoal for a self-signed server: the
+   * pin is still enforced with peer verification off. Never log it. */
+  const char *pino_publico;
+  /* 1 = pedido de sonda ativa (farolsonda.h): o corpo conta, nao fica
+   * guardado — max_bytes vale de teto, nao de buffer. Num redirect seguido o
+   * corpo do 3xx e descartado ate 16 KiB sem gastar o teto e o Content-Length
+   * do salto nao e conferido; pedidos comuns seguem guardando o corpo do salto
+   * ate o teto, como antes. No WGT so este marcador habilita o transporte
+   * fetch; sem ele vale o REDE_INDISPONIVEL de sempre. */
+  int sonda;
+  /* Optional veto before sending a followed redirect. The destination is
+   * already absolute, and credentials in the URL may be inspected here. */
+  int (*aceitar_redirect)(const char *destino, void *usuario);
+  void *redirect_usuario;
 } RedePedido;
+#define REDE_CURL_PINO_DIFERENTE 90 /* CURLE_SSL_PINNEDPUBKEYNOTMATCH */
+/* 1 = the string is a well-formed pin list for pino_publico. */
+int rede_pino_valido(const char *pino);
 typedef struct {
   int status, curl_erro;
   RedeErro erro;        /* HTTP 4xx/5xx e uma resposta, nao erro de transporte */
@@ -94,6 +126,8 @@ typedef struct {
 unsigned rede_pedido_capacidades(void);
 int rede_pedir(const RedePedido *pedido, RedeResposta *resposta);
 void rede_resposta_limpar(RedeResposta *resposta);
+/* Validates an absolute HTTP(S) URL and writes its normalised origin. */
+int rede_http_origem(const char *url, char *dst, size_t cap, int *tls);
 
 /* Grupo vive fora do request: avancar ao trocar conta/perfil/titulo invalida
  * todos os jobs anteriores. Jobs retidos impedem UAF; nenhuma geracao volta
@@ -125,12 +159,22 @@ char *rede_baixar_trecho64_final(const char *url, const char *headers,
                               int64_t start, int64_t end, long *size,
                               int64_t *total, int *status,
                               volatile int *cancelled, char *final, int *cross);
+/* HTTPS only, including redirects; cross-origin requests omit caller headers. */
+char *rede_baixar_trecho64_tls(const char *url, const char *headers,
+                              int64_t start, int64_t end, long *size,
+                              int64_t *total, int *status,
+                              volatile int *cancelled, char *final, int *cross);
 /* Optional guard for an actively awaited range. Atomic urgent flag is owned
  * by the caller for this synchronous call. Last retry can omit this guard. */
 char *rede_baixar_trecho64_vigiado(const char *url,const char *headers,
     int64_t start,int64_t end,long *size,int64_t *total,int *status,
     volatile int *cancelled,char *final,int *cross,volatile int *urgent,
     unsigned idle_ms,int *stalled);
+/* Optional notification of a 429 Retry-After on the responding hop. */
+char *rede_baixar_trecho64_vigiado_retry(const char *url,const char *headers,
+    int64_t start,int64_t end,long *size,int64_t *total,int *status,
+    volatile int *cancelled,char *final,int *cross,volatile int *urgent,
+    unsigned idle_ms,int *stalled,void (*retry)(void *,int),void *retry_arg);
 /* One streaming read "bytes=start-" for the Samsung converter: the body goes to
  * sink(opaque, data, n) as it arrives (return 0 to stop; it may block). Same
  * redirect and header rules as rede_baixar_trecho64_final. No limit on the
@@ -138,6 +182,10 @@ char *rede_baixar_trecho64_vigiado(const char *url,const char *headers,
  * does not count). Returns 0 when the body ended, 1 when the sink stopped it,
  * -1 on error (*status = HTTP code or 0, *bytes = body bytes delivered). */
 int rede_fluxo64(const char *url, const char *headers, int64_t start,
+                 int (*sink)(void *opaque, const char *data, size_t n), void *opaque,
+                 int64_t *total, int *status, volatile int *cancelled,
+                 char *final, int *cross, long stall_ms, int64_t *bytes);
+int rede_fluxo64_tls(const char *url, const char *headers, int64_t start,
                  int (*sink)(void *opaque, const char *data, size_t n), void *opaque,
                  int64_t *total, int *status, volatile int *cancelled,
                  char *final, int *cross, long stall_ms, int64_t *bytes);
@@ -167,6 +215,12 @@ char *rede_baixar(const char *url, int segundos);
 // Igual, mas para conteudo BINARIO: devolve o tamanho em *n. A versao acima
 // termina em NUL e serve para JSON; imagem tem zeros no meio e strlen mentiria.
 char *rede_baixar_bin(const char *url, int segundos, long *n);
+// Download binario VERIFICADO (certificado e hostname pela CA do pacote):
+// reservado aos artefatos de release que viram codigo (.so do .tpk, .apk).
+// O redirect so e seguido sob o prefixo oficial de anexos — o GitHub devolve
+// 302 do releases/download ao CDN de assets, e o pedido nao leva credencial.
+// Legenda, cartaz e fonte continuam no caminho publico acima.
+char *rede_baixar_bin_seguro(const char *url, int segundos, long *n);
 // GET EM FLUXO: o corpo vai em pedacos para `cb` (que devolve 0 para cortar a
 // transferencia de proposito, o que conta como sucesso) e nada fica na memoria.
 // `maxBytes` 0 = sem teto. 1 = terminou (2xx); 0 = falha (*status = HTTP, 0 sem
@@ -230,6 +284,12 @@ char *rede_baixar_trecho_st(const char *url, int segundos, long long ini, long l
 // tambem o candidato a derrubar conexao a mais: o mkvass passa a uma so.
 long rede_corte_host(const char *url);
 
+// Pause of a host that refused a connection (#385), kept for the side readers (the player never waits on it): ms
+// left (0 = free), open/double it after a refusal (curl-style code: 6 name, 7 refused, 35 TLS), end it after an answer.
+unsigned long rede_calma_falta(const char *url);
+unsigned long rede_calma_recusou(const char *url, int erro);
+void rede_calma_atendeu(const char *url);
+
 // 1 quando o ULTIMO rede_baixar_trecho_st DESTE FIO falhou porque um pedaco
 // seguinte (o resto, depois de um corte ou de um pedaco do teto) voltou com
 // zero bytes e sem estourar o prazo: o servidor recusou continuar (#92, v1.4.7:
@@ -246,6 +306,12 @@ int rede_resto_recusado(void);
 // conexao. O primeiro Range lateral que da certo solta a pausa. Vale para o
 // fio inteiro: chamar no comeco de um fio proprio.
 void rede_lateral(int sim);
+/* Worker-local cancellation for legacy GET/POST, including idle transfers. */
+void rede_parar_quando(int (*parar)(void *), void *usuario);
+typedef struct { int (*parar)(void *); void *usuario; int instalado; } RedePararEstado;
+/* Replace the worker/fiber hook and return the previous hook for restoration. */
+RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario);
+int rede_deve_parar(void);
 
 // Teto de bytes da transferencia corrente (0 = sem teto). E interno ao modulo;
 // esta exposto so porque rede_baixar_trecho o usa. Nao mexer de fora.
@@ -322,6 +388,11 @@ char *rede_apagar(const char *url, int segundos, const char *const *cabecalhos,
                   int *status);
 char *rede_postar_st(const char *url, int segundos, const char *const *cabecalhos,
                      const char *corpo, int *status);
+#ifdef __EMSCRIPTEN__
+// PUT pelo mesmo XHR das escritas POST do Trakt.
+char *rede_putar_st(const char *url, int segundos, const char *const *cabecalhos,
+                    const char *corpo, int *status);
+#endif
 // POST with the response Retry-After (same parsing as rede_baixar_st_retry).
 char *rede_postar_st_retry(const char *url, int segundos, const char *const *cabecalhos,
                            const char *corpo, int *status, int *retryAfter);
@@ -508,5 +579,12 @@ int rede_tls_tentar_enviar(RedeTls *t, const void *buf, size_t n, size_t *foi);
 // >0 bytes lidos, 0 nada chegou, -1 conexao caiu ou fechou.
 int rede_tls_receber(RedeTls *t, void *buf, size_t n, int esperaMs);
 void rede_tls_fechar(RedeTls *t);
+// FAROL (#34): zera o cache de DNS e as conexoes ociosas do cliente. Nao
+// interrompe transferencia: cada fio descarta o proprio handle ocioso na
+// proxima vez que pedir um (e o DNS compartilhado e podado ai). Qualquer fio.
+void rede_zerar_cache(void);
+unsigned rede_cache_geracao(void);   // sobe a cada rede_zerar_cache (testes/log)
+// Login TLS falhou: sonda CONNECT_ONLY (bundle/sistema/semca) so para log (#737).
+int rede_sonda_tls(const char *url);
 
 #endif

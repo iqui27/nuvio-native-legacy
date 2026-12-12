@@ -70,6 +70,14 @@ void desc_repetir(void);
 // da ilha: para o que a pessoa nao pediu (sync, remontagem interna). Se ja ha
 // uma volta visivel em curso ela continua visivel.
 void desc_repetir_silencioso(void);
+
+typedef enum {
+  DESC_WATCHLIST_INATIVA, DESC_WATCHLIST_CARREGANDO,
+  DESC_WATCHLIST_OK, DESC_WATCHLIST_FALHOU
+} DescWatchlistEstado;
+DescWatchlistEstado desc_watchlist_estado(unsigned *ultimoOk, unsigned long long *pedido,
+                                         int *falhaHttp);
+
 // Remonta porque a LISTA DE ADDONS mudou (sync). Mais barato que desc_repetir:
 // se a montagem em curso ainda nao leu a lista, ela ja vai ler a nova, e o
 // pedido e atendido por ela — sem jogar fora o Trakt que ela ja buscou. Se ja
@@ -86,6 +94,8 @@ void desc_refazer_continuar(void);
 // uma pedida para o fim dela) ou o "Continuar assistindo" sendo refeito. E o
 // que a troca de perfil espera antes de mostrar a home (app.c).
 int  desc_montando(void);
+// Last cycle that brought rows from the network (SDL_GetTicks); 0 if none yet.
+unsigned desc_ultimo_ok(void);
 // `ativo` aqui e so a volta VISIVEL (arranque ou pedida pela pessoa): o que
 // acende o alerta da ilha. O Continuar refeito e as voltas silenciosas nao.
 typedef struct { int ativo, fase, fileiras, falhas, addonsProntos, addonsTotal; unsigned ms; } DescHomeCarga;
@@ -116,6 +126,8 @@ int desc_catalogos_fora(void);
 // ordem, de colecao ou de limite — ver a nota longa em descoberta.c. Chamar do
 // fio principal.
 void desc_remontar_fileiras(void);
+void desc_recompor_farol(void);
+void desc_recompor_farol_agendar(void);
 // #366: observa o ajuste no fio principal. Ligar pede UMA montagem silenciosa
 // para preencher fileiras curtas; desligar so devolve os indices ja recebidos.
 // Mudancas de progresso/historico se refletem nos indices, sem refazer a rede.
@@ -143,7 +155,10 @@ const char *desc_tmdb_idioma(void);
 // O modulo `pessoa` precisa dela para a filmografia, e ler o arquivo duas vezes
 // daria duas fontes de verdade para o mesmo segredo.
 const char *desc_chave_tmdb(void);
-const char *desc_chave_tmdb_reserva(void);   // para artereserva.c: ignora o ajuste "TMDB"
+const char *desc_chave_tmdb_reserva(void);
+// The IMDb id ("tt...") of a title opened under another id, for OpenSeek. tmdb:/tvdb: only (same
+// seasons as IMDb); kitsu & co are one season per entry and stay out. 1 = found. Network: worker threads only.
+int desc_imdb_para(const char *id, int serie, char *tt, size_t n);   // para artereserva.c: ignora o ajuste "TMDB"
 
 // "2026-07-29" -> "29 de julho de 2026". Vive aqui porque a descoberta ja
 // precisava dela para a data de episodio; a tabela "Detalhes do Filme" e o
@@ -160,6 +175,7 @@ const char *desc_genero_pt(const char *g);
 const char *desc_status_chave(const char *raw, int serie);
 void desc_pais_txt(const char *lista, char *dst, size_t tam);
 void desc_duracao_min(int min, char *dst, size_t tam);
+void desc_duracao_min_curta(int min, char *dst, size_t tam);
 void desc_duracao_txt(const char *cru, char *dst, size_t tam);
 
 // --- busca por titulo --------------------------------------------------------
@@ -202,6 +218,12 @@ const char *desc_busca_alvo_addon(int alvo);    // "Cinemeta", "Xperience"
 // "" enquanto o manifesto nao passou pela descoberta. Para a aba da colecao
 // quando a conta manda a fonte sem titulo (#76).
 const char *desc_nome_catalogo(const char *base, const char *tipo, const char *id);
+// OS GENEROS que o catalogo oferece para escolha manual (issue #656): os
+// `options` do extra `genre` do manifesto. Devolve quantos entram em `out`
+// (ate `max` de 128 colunas). 0 sem opcoes — o filtro da conta segue valendo.
+int desc_genero_obrigatorio(const char *base, const char *tipo, const char *id);
+int desc_genero_opcoes(const char *base, const char *tipo, const char *id,
+                       char (*out)[128], int max);
 int  desc_busca_alvo_n(int alvo, const char *termo);
 int  desc_busca_alvo_item(int alvo, int i, CatItem *dst);
 // Sobe a cada termo novo. Quem guarda posicao de foco entre quadros deve
@@ -240,6 +262,9 @@ int  desc_buscando(void);
 // Assincrono, como todo o resto: dispara e volta na hora. Quem desenha pergunta
 // quantos ja chegaram.
 #define VT_MAX 1000
+// #789: catalogos paginados de addon medidos com ~14.000 itens; o indice
+// esparso cobre isso inteiro sem ligar o teto ao orcamento de bytes.
+#define VT_ADDON_MAX 16384
 
 // ITENS POR FILEIRA DA HOME (#163: "da para passar de 12?"). Eram 12. O web
 // usa 15 no layout padrao e 24 no classico (HOME_MAX_ITEMS_PER_ROW_CLASSIC,
@@ -257,13 +282,18 @@ void desc_vertudo_filtro(const char *base, const char *tipo, const char *catId, 
 // "trakt" vindo do site. Os itens sao pedidos direto a esses servicos —
 // nao passa por catalogo de addon.
 void desc_vertudo_fonte(const ColSource *s);
+// Escrita 2xx: descarta a fonte desta lista e busca novamente, inclusive em voo.
+void desc_vertudo_invalidar_lista(long id);
 // Resume a Vitrine source after its saved bounded batch.
 void desc_vertudo_fonte_desde(const ColSource *s, int pagina);
 void desc_vertudo_filtro_desde(const char *base, const char *tipo, const char *catId, const char *genre, int pagina);
 int desc_vertudo_pagina(void);
+// Total bruto informado pelo servidor pessoal para a consulta atual.
+int desc_vertudo_servidor_total(void);
 // Primeira carga independente de uma fileira da Vitrine. Nao altera o
-// carregador de abas acima. `itens` tem 2*limite vagas (limite de 1 a 20):
-// prefixo canonico em [0,n), reserva nao vista em [limite,limite+extraN).
+// carregador de abas acima. `itens` tem 2*limite vagas (limite de 1 a
+// DESC_ITENS_POR_FILEIRA): prefixo canonico em [0,n), reserva nao vista em
+// [limite,limite+extraN).
 // 1 = terminou nesta sessao (erro distingue falha de lista vazia); 0 = pedido
 // invalido ou de sessao antiga. Quem chama possui fonte/base/buffers.
 typedef struct { int n, extraN, erro, pagina, mais; } DescColecaoResultado;
@@ -277,6 +307,21 @@ int desc_vertudo_erro(void);
 void desc_vertudo_mais(void);
 int  desc_vertudo_n(void);
 int  desc_vertudo_item(int i, CatItem *dst);
+// O QUE A LISTA DO TRAKT DIZ SOBRE O ITEM, alem do titulo: a posicao (rank), o
+// instante em que entrou (listed_at) e a nota de quem montou a lista (notes).
+// Mora numa tabela paralela a vtItens e NAO no CatItem: o CatItem vai inteiro
+// para o cache em disco, e mudar o tamanho dele invalidaria o catalogo de quem
+// nunca abriu uma lista. Vazio/0 = a fonte nao disse (addon, TMDB, Simkl).
+typedef struct {
+  int       rank;        // posicao na lista, 0 = nao informada
+  long long entrouMs;    // listed_at em ms desde a epoca, 0 = nao informado
+  char      nota[320];   // "" = sem nota do curador
+  long      itemId;      // id da ENTRADA na lista (reordenar), 0 = nao informado
+} DescItemLista;
+int  desc_vertudo_extra(int i, DescItemLista *dst);
+// Le rank/listed_at/notes de UMA entrada de /lists/<id>/items ({rank, listed_at,
+// notes, type, movie:{...}}). Exposto para o teste de fixture.
+void desc_trakt_extra_ler(const char *p, const char *f, DescItemLista *d);
 // Catalogo recebido, antes do filtro de vistos (#366). Para caches derivados
 // da Vitrine conservarem filmes que devem voltar ao desligar o ajuste.
 int  desc_vertudo_n_bruto(void);
@@ -311,8 +356,6 @@ int  desc_tmdb_notas_temporada(const char *json, CatEp *eps, int n,
 #define DESC_EPT_SO_VAZIO 4
 int  desc_tmdb_notas_temporada_ex(const char *json, CatEp *eps, int n,
                                   int temporada, int textos);
-// 1 quando `nome` e o rotulo sem traducao do TMDB ("Episode 3"). Pura.
-int  desc_nome_episodio_generico(const char *nome, int episodio);
 // Junta duas listas de episodios ORDENADAS por (temporada, episodio): para cada
 // episodio de `base` que `outro` tambem tem, `modo` DESC_MESCLA_TEXTO troca
 // nome e sinopse pelos do outro quando ele os tem; DESC_MESCLA_VAZIOS so

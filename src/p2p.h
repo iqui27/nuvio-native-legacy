@@ -49,7 +49,9 @@ typedef enum {
 // cobre swarm pequeno sem deixar a TV parada. Os primeiros bytes incluem
 // conectar em peers e baixar a primeira peca (alguns MB em torrent mal semeado).
 #define P2P_PRAZO_TESTE     6
-#define P2P_PRAZO_METADADOS 30
+#define P2P_PRAZO_METADADOS_PADRAO 30
+int p2p_prazo_metadados_s(void);
+#define P2P_PRAZO_METADADOS p2p_prazo_metadados_s()
 #define P2P_PRAZO_BYTES     25
 
 // Normaliza o que a pessoa digitou: "192.168.1.5", "192.168.1.5:11470",
@@ -64,6 +66,12 @@ int p2p_normalizar_url(const char *entrada, char *out, unsigned n);
 int p2p_ativo(void);
 // 1 quando o P2P ligado vai pelo motor embutido (sem endereco, com motor).
 int p2p_usa_motor(void);
+
+// NUVIO CASA (casa.h): `base` devolve 1 e o endereco do ajudante achado na rede
+// (sem bloquear), ou 0. So vale sem endereco digitado e sem motor neste build.
+void p2p_definir_casa(int (*base)(char *, unsigned));
+// 1 quando o P2P ligado vai pelo ajudante da casa.
+int p2p_usa_casa(void);
 
 // 40 caracteres hexadecimais.
 int p2p_hash_valido(const char *hash);
@@ -102,4 +110,9 @@ int p2p_ultimo_erro(void);
 // "Testar conexao" dos Ajustes: passo 1 sozinho. `detalhe` recebe a versao do
 // servidor quando P2P_OK ("4.21.2").
 int p2p_testar(char *detalhe, unsigned n);
+
+// Cancela o pedido ao servidor EXTERNO em curso (#775): o POST de metadados
+// sai na hora e p2p_resolver devolve P2P_ERR_CANCELADO. Qualquer fio, nunca
+// bloqueia — espelho do p2pmotor_cancelar() do motor embutido.
+void p2p_cancelar(void);
 #endif

@@ -152,6 +152,9 @@
 // numeral. "A definir" escrito onde deveria haver um dia e metadado inventado.
 #include "menu.h"
 #include "agendaui.h"
+#include "botoes.h"
+#include "plrui.h"
+#include "tela21.h"
 #include "agenda.h"
 #include "gfx.h"
 #include "text.h"
@@ -341,7 +344,7 @@ void agendaui_despertador(GfxRect r, int ligado, float cr, float cg, float cb,
 // linha, e o texto/largura/estilo so mudam quando ele anda.
 #define AGQ_CACHE 8
 typedef struct {
-  unsigned hash; float larg; int estilo, max, familia, idioma, n;
+  unsigned hash; float larg, escala; int estilo, max, familia, idioma, n;
   char linhas[AG_SIN_MAX][512];
   size_t restoOff;   // deslocamento de `resto` dentro de `s`
   int vivo;
@@ -365,7 +368,7 @@ static int agQuebra(TxtEstilo estilo, const char *s, float larg, int max,
   h = agqHash(s);
   for (i = 0; i < AGQ_CACHE; i++) {
     AgQuebra *c = &agqCache[i];
-    if (c->vivo && c->hash == h && c->larg == larg && c->estilo == (int)estilo &&
+    if (c->vivo && c->hash == h && c->larg == larg && c->escala == gfx_escala() && c->estilo == (int)estilo &&
         c->max == max && c->familia == (int)txt_fonte_interface() &&
         c->idioma == ajustes_idioma()) {
       int k;
@@ -377,7 +380,8 @@ static int agQuebra(TxtEstilo estilo, const char *s, float larg, int max,
   n = agQuebraCru(estilo, s, larg, max, linhas, resto, r, g, b);
   { AgQuebra *c = &agqCache[agqProx]; int k;
     agqProx = (agqProx + 1) % AGQ_CACHE;
-    c->vivo = 1; c->hash = h; c->larg = larg; c->estilo = (int)estilo; c->max = max;
+    c->vivo = 1; c->hash = h; c->larg = larg; c->escala = gfx_escala();
+    c->estilo = (int)estilo; c->max = max;
     c->familia = txt_fonte_interface(); c->idioma = ajustes_idioma(); c->n = n;
     for (k = 0; k < n; k++) memcpy(c->linhas[k], linhas[k], strlen(linhas[k]) + 1);
     // `resto` pode ser o literal "" (nada sobrou): guardar o fim de `s`.
@@ -1425,9 +1429,9 @@ static void linhaEpisodio(const AgItem *it, char *dst, size_t tam) {
   dst[0] = 0;
   if (it->dataProx[0] && it->temporada > 0 && it->episodio > 0) {
     if (it->nomeEp[0])
-      snprintf(dst, tam, "T%d E%d \xc2\xb7 %s", it->temporada, it->episodio, it->nomeEp);
+      snprintf(dst, tam, i18n("T%dE%d · %s"), it->temporada, it->episodio, it->nomeEp);
     else
-      snprintf(dst, tam, "T%d E%d", it->temporada, it->episodio);
+      snprintf(dst, tam, i18n("T%dE%d"), it->temporada, it->episodio);
     return;
   }
   if (it->dataUlt[0]) {
@@ -1651,10 +1655,10 @@ static void desenhaEsquerda(const AgC1 *L, float a) {
 
   if (aviso) {
     // Ambar apagado e nao o acento: e informacao, nao erro. No pe da coluna.
-    float lh = P(23);
+    float lh = P(23), base = (!agColunaUnica() && !layout_desktop_ativo()) ? 86.0f : 44.0f;
     int nl = agendaui_sinopse_linhas(TXT_ILHA_HORA, aviso, w / escDe(16.0f, 15), 2, 214, 178, 110);
     if (nl < 1) nl = 1;
-    blocoC1(TXT_ILHA_HORA, 15, aviso, L->x0, NV_TELA_H - P(44) - lh * (float)nl,
+    blocoC1(TXT_ILHA_HORA, 15, aviso, L->x0, NV_TELA_H - P(base) - lh * (float)nl,
             16.0f, w, 23.0f, 2, 214, 178, 110, a);
   }
 }
@@ -1713,13 +1717,7 @@ static float segC1(float xDir, float yc, int desenhar) {
 // sombra curta, miolo de vidro (gfx_vidro_folha) ou solido e a luz larga e
 // fraca no canto de cima. Sem aro.
 static void ilhaC1(GfxRect p) {
-  const int vid = ajustes_vidro();
-  float raio = P(36) / p.h;
-  gfx_sombra_sob((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 1.0f, 0, 0.5f,
-                 0, 0, 0, .38f, p, raio * p.h, vid ? 0.0f : .98f);
-  if (vid) gfx_vidro_folha(p, raio, 1.0f);
-  else gfx_cor(p, raio, .071f, .075f, .086f, .98f);
-  if (!vid) gfx_luz_canto(p, raio, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f);
+  t21_ilha_folha(p, P(36), 1.0f);
 }
 
 // O cabecalho da ilha: a contagem a esquerda e o seletor a direita.
@@ -1737,6 +1735,10 @@ static void cabecalhoIlha(const AgC1 *L) {
     snprintf(sub, sizeof sub, i18n("%d série com data confirmada · %d acompanhadas"), comData, n);
   else
     snprintf(sub, sizeof sub, i18n("%d séries com data confirmada · %d acompanhadas"), comData, n);
+  if (agenda_atualizando()) {
+    size_t sl = strlen(sub);
+    snprintf(sub + sl, sizeof sub - sl, " \xc2\xb7 %s", i18n("Carregando…"));
+  }
   if (agColunaUnica()) {
     blocoC1(TXT_G28R, 28, sub, L->pnX + P(22), L->pnY + P(agTelefonePx(24)),
             agTelefonePx(28), L->pnW - P(44), agTelefonePx(40), 2, AG_INK2, 1);
@@ -1752,20 +1754,18 @@ static void cabecalhoIlha(const AgC1 *L) {
 // esvanecendo para o neutro (branco a 12%) — o degrade do mockup em faixas.
 // Segue o DOCUMENTO: o acento e o comeco da agenda (hoje), nao o topo da ilha.
 static void fioC1(const AgC1 *L, float y0, float y1) {
-  float ar, ag, ab, x = L->lsX + P(18) - P(1.5f), passo = P(8), y, gr;
+  float ar, ag, ab, x = L->lsX + P(18) - P(1.5f), gr, yMid;
+  if (y1 <= y0) return;
   ajustes_acento(&ar, &ag, &ab);
   gr = (y1 - y0) * 0.4f;
   if (gr > P(420)) gr = P(420);
   if (gr < 1.0f) gr = 1.0f;
-  for (y = y0; y < y1; y += passo) {
-    float h = y + passo > y1 ? y1 - y : passo;
-    float t = (y - y0) / gr;
-    if (y + h < L->lsY || y > L->lsY + L->lsH) continue;
-    if (t > 1.0f) t = 1.0f;
-    gfx_cor((GfxRect){ x, y, P(3), h }, 0.0f,
-            ar + (1.0f - ar) * t, ag + (1.0f - ag) * t, ab + (1.0f - ab) * t,
-            1.0f - 0.88f * t);
-  }
+  yMid = y0 + gr;
+  if (yMid > y1) yMid = y1;
+  gfx_rect((GfxRect){ x, y0, P(3), yMid - y0 }, 0, GFX_VEU_CSS, 1.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.12f);
+  gfx_rect((GfxRect){ x, y0, P(3), yMid - y0 }, 0, GFX_VEU_CSS, 1.0f, 1.0f, 1.0f, 0.0f, ar, ag, ab, 1.0f);
+  if (y1 > yMid)
+    gfx_cor((GfxRect){ x, yMid, P(3), y1 - yMid }, 0.0f, 1.0f, 1.0f, 1.0f, 0.12f);
 }
 
 // O PONTO de cada linha no fio: 14 px, miolo #2a2d33 e aro de 3 a 35%; o da
@@ -1808,8 +1808,11 @@ static void metaTelefone(const AgItem *it, char *meta, size_t tam) {
     size_t u;
     dataLinha(it, dl, sizeof dl);
     u = (size_t)snprintf(meta, tam, "%s", dl);
-    if (it->temporada > 0 && it->episodio > 0 && u < tam)
-      u += (size_t)snprintf(meta + u, tam - u, " \xc2\xb7 T%d E%d", it->temporada, it->episodio);
+    if (it->temporada > 0 && it->episodio > 0 && u < tam) {
+      char ep[24];
+      snprintf(ep, sizeof ep, i18n("T%dE%d"), it->temporada, it->episodio);
+      u += (size_t)snprintf(meta + u, tam - u, " \xc2\xb7 %s", ep);
+    }
     if (selo[0] && u < tam) u += (size_t)snprintf(meta + u, tam - u, " \xc2\xb7 %s", selo);
     if (it->rede[0] && u < tam) snprintf(meta + u, tam - u, " \xc2\xb7 %s", it->rede);
   } else {
@@ -1895,8 +1898,11 @@ static void linhaC1(const AgC1 *L, const AgItem *it, float y, float f) {
         agenda_falta(it->dataProx, fal, sizeof fal);
         if (fal[0] && u < sizeof meta) u += (size_t)snprintf(meta + u, sizeof meta - u, " \xc2\xb7 %s", fal);
       }
-      if (it->temporada > 0 && it->episodio > 0 && u < sizeof meta)
-        u += (size_t)snprintf(meta + u, sizeof meta - u, " \xc2\xb7 T%d E%d", it->temporada, it->episodio);
+      if (it->temporada > 0 && it->episodio > 0 && u < sizeof meta) {
+        char ep[24];
+        snprintf(ep, sizeof ep, i18n("T%dE%d"), it->temporada, it->episodio);
+        u += (size_t)snprintf(meta + u, sizeof meta - u, " \xc2\xb7 %s", ep);
+      }
       if (it->rede[0] && u < sizeof meta)
         snprintf(meta + u, sizeof meta - u, " \xc2\xb7 %s", it->rede);
     } else {
@@ -1904,7 +1910,7 @@ static void linhaC1(const AgC1 *L, const AgItem *it, float y, float f) {
       const char *sit = situacaoTxt(it);
       linhaEpisodio(it, ep, sizeof ep);
       if (sit && ep[0]) snprintf(meta, sizeof meta, "%s \xc2\xb7 %s", sit, ep);
-      else snprintf(meta, sizeof meta, "%s", sit ? sit : ep[0] ? ep : i18n("Sem data"));
+      else snprintf(meta, sizeof meta, "%s", sit ? sit : ep[0] ? ep : (!it->titulo[0] && agenda_atualizando()) ? i18n("Carregando…") : i18n("Sem data"));
     }
     txC1(TXT_ILHA_APOIO, 16, meta, AG_INK2, tx, ny + nh + P(2), 18.0f, tw, apaga); }
 }
@@ -2748,6 +2754,11 @@ static void botaoAgenda(GfxRect r, const char *rotulo, int ativo, int foco,
   TxtLinha t;
   int c = ajustes_vidro() ? 230 : 220;
   ajustes_acento(&ar, &ag, &ab);
+  if (!agColunaUnica()) {
+    botao_pilula(r, rotulo, NULL, foco, 0, 0, 1.0f);
+    if (ativo && !foco) gfx_cor((GfxRect){r.x+r.w*.5f-3,r.y+r.h-9,6,6},.5f,ar,ag,ab,1);
+    return;
+  }
   if (ajustes_vidro()) {
     gfx_vidro_painel(r, 0.5f, ativo ? 0.58f : 0.36f, 1.0f);
     if (ativo) gfx_cor(r, 0.5f, ar, ag, ab, 0.17f);
@@ -2857,12 +2868,10 @@ static void desenhaDiaCalendario(GfxRect r, int dia, int mesmoMes,
   ajustes_acento(&ar, &ag, &ab);
   if (ajustes_vidro()) {
     gfx_cor(r, 0.14f, 1, 1, 1, selecionado ? 0.12f : 0.035f);
-    if (selecionado) gfx_vidro_foco(r, 0.14f, 1.0f, 1.0f);
+    if (selecionado) plrui_linha_foco(r, r.h*.14f, 1.0f);
   } else {
-    gfx_cor(r, 0.14f, selecionado ? ar : 0.13f,
-            selecionado ? ag : 0.14f, selecionado ? ab : 0.16f,
-            selecionado ? 0.32f : 0.92f);
-    if (selecionado) gfx_anel(r, 0.14f, 2.0f, ar, ag, ab, 0.9f);
+    gfx_cor(r, 0.14f, 0.13f, 0.14f, 0.16f, 0.92f);
+    if (selecionado) plrui_linha_foco(r, r.h*.14f, 1.0f);
   }
   snprintf(num, sizeof num, "%d", dia);
   if (agColunaUnica()) {
@@ -2913,7 +2922,7 @@ static void desenhaEventoCalendario(GfxRect r, const AgItem *it, int foco) {
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   gfx_cor(r, 0.16f, 1, 1, 1, foco ? 0.095f : 0.035f);
-  if (foco) gfx_vidro_foco(r, 0.16f, 1.0f, 1.0f);
+  if (foco) plrui_linha_foco(r, r.h*.16f, 1.0f);
   const float u = agColunaUnica() ? P(1) : 1.0f;
   cartaz = (GfxRect){ r.x + 9.0f * u, r.y + 7.0f * u, 38.0f * u, r.h - 14.0f * u };
   if (it->poster[0] && !agColunaUnica()) {
@@ -3186,6 +3195,10 @@ static void desenharNaEscala(Uint32 agora) {
       snprintf(sub, sizeof sub, i18n(comData == 1 ? "%d série com data confirmada · %d acompanhadas"
                                                   : "%d séries com data confirmada · %d acompanhadas"),
                comData, n);
+    if (agenda_atualizando()) {
+      size_t sl = strlen(sub);
+      snprintf(sub + sl, sizeof sub - sl, " \xc2\xb7 %s", i18n("Carregando…"));
+    }
     txC1(agColunaUnica() ? TXT_G28R : TXT_AJ_ESTADO, agColunaUnica() ? 28 : 18,
          sub, AG_INK2, x, yc, agColunaUnica() ? agTelefonePx(28) : 20.0f, xDir - x, 1.0f);
     if (aviso)
@@ -3194,6 +3207,10 @@ static void desenharNaEscala(Uint32 agora) {
            agColunaUnica() ? agTelefonePx(20) : 16.0f, xDir - x, 1.0f);
     desenhaBarraCalendario(x, xDir);
     if (n > 0) desenhaCalendarioMensal();
+    if (!agColunaUnica() && !layout_desktop_ativo() && ctxA <= 0.01f) {
+      const char *k[] = { "OK", "Voltar" }, *r[] = { "Abrir", "Lista" };
+      plrui_dicas(k, r, 2, agX(), NV_TELA_H - P(34), 0, 1.0f);
+    }
     if (ctxA > 0.01f) desenhaContexto(ctxA);
     return;
   }
@@ -3213,17 +3230,27 @@ static void desenharNaEscala(Uint32 agora) {
     blocoC1(TXT_AJ_ESTADO, 18,
             i18n("Salve uma série ou comece a assistir para ela aparecer aqui"),
             L.x0, L.infoY, 21.0f, L.artW, 30.0f, 3, AG_INK2, 1.0f);
+    if (!layout_desktop_ativo() && ctxA <= 0.01f) {
+      const char *k[] = { "OK", "Voltar" }, *r[] = { "Trocar", "Fechar" };
+      plrui_dicas(k, r, 2, L.x0, NV_TELA_H - P(54), 0, 1.0f);
+    }
     return;
   }
 
   if (!agColunaUnica()) desenhaEsquerda(&L, 1.0f);
   desenhaLista(&L);
+  if (!agColunaUnica() && !layout_desktop_ativo() && ctxA <= 0.01f) {
+    const char *k[] = { "OK", "Voltar" };
+    const char *r[] = { focoCabecalho ? "Trocar" : "Opções", "Fechar" };
+    plrui_dicas(k, r, 2, L.x0, NV_TELA_H - P(54), 0, 1.0f);
+  }
   if (ctxA > 0.01f) desenhaContexto(ctxA);
 }
 
 // O desenho publico liga a escala (piso de 120%) e o layout mede pela tela
 // virtual — o mesmo modulo que mede e o que liga, como pede escala.h.
 void agendaui_desenhar(Uint32 agora) {
+  int rim=gfx_vidro_sem_aro;gfx_vidro_sem_aro=1;
   agInterfaceAtualizar();
 #ifdef NV_TOUCH_UI
   toqueAgenda.offset = toqueNoticia.offset = toqueCalendario.offset = toqueManchetes.offset = toqueModal.offset = NULL;
@@ -3231,6 +3258,7 @@ void agendaui_desenhar(Uint32 agora) {
   AG_ESC_INI();
   desenharNaEscala(agora);
   AG_ESC_FIM();
+  gfx_vidro_sem_aro=rim;
 }
 
 

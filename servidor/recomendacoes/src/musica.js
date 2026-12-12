@@ -408,6 +408,7 @@ async function catalogoApple(buscar, env, titulo, ano, temp, country, agora) {
       .slice(0, FAIXAS_MAX).map(({ attributes: k }, i) => ({
         n: i + 1, titulo: k.name, artista: k.artistName || a.artistName,
         dur: Math.round((k.durationInMillis || 0) / 1000),
+        ...(https(k.artwork?.url) ? { arte: k.artwork.url.replace(/\{w\}|\{h\}/g, "600") } : {}),
         ...(https(k.previews?.[0]?.url) ? { previa: k.previews[0].url } : {}),
       }));
     if (!faixas.length) return null;
@@ -434,6 +435,7 @@ export async function trilha(buscar, titulo, ano, temp, country = "br", state = 
       .sort((a, b) => (a.discNumber || 1) - (b.discNumber || 1) || a.trackNumber - b.trackNumber)
       .slice(0, FAIXAS_MAX).map((s, i) => ({ n: i + 1, titulo: s.trackName, artista: s.artistName || a.artistName,
         dur: Math.round((s.trackTimeMillis || 0) / 1000),
+        ...(https(s.artworkUrl100) ? { arte: s.artworkUrl100.replace(/\d+x\d+bb/, "600x600bb") } : {}),
         ...(https(s.previewUrl) ? { previa: s.previewUrl } : {}),
         ...(https(s.trackViewUrl) ? { appleUrl: s.trackViewUrl } : {}),
       }));

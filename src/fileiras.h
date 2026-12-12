@@ -21,6 +21,7 @@
 // por uma perda de dados silenciosa nos outros aparelhos.
 #ifndef NV_FILEIRAS_H
 #define NV_FILEIRAS_H
+#include "dados.h"
 
 // 64 como o PREF_MAX de descoberta.c e o CATORD_MAX de catordem.c. O Xperience
 // sozinho declara 605 catalogos: a tela de Ajustes lista os 64 PRIMEIROS na
@@ -132,6 +133,9 @@ typedef enum {
   // no fim, como os 4:3 maiores, para o numero gravado nao mudar.
   FIL_TIPO_POSTER_GRANDE_P, // FILEIRA_POSTER_GRANDE x0,8  — menor, uma linha de sinopse
   FIL_TIPO_POSTER_GRANDE_G, // FILEIRA_POSTER_GRANDE x1,25 — maior, tres linhas de sinopse
+  // Fluxo 01 · M6 (29/11/2026): o cartao Rico dos layouts de hero fixo. No fim
+  // pelo mesmo motivo; a escolha pelo painel Row style entra no Lote 3.
+  FIL_TIPO_RICO,            // FILEIRA_RICO — arte no topo, meta e sinopse na base
   FIL_TIPO_N
 } FilTipo;
 
@@ -165,6 +169,7 @@ typedef enum {
   FIL_ORIGEM_APP = 0,   // Continuar assistindo, Entre amigos, Retomar agora
   FIL_ORIGEM_COLECAO,   // grupo de colecoes (chave collection_<id>)
   FIL_ORIGEM_CATALOGO,  // catalogo declarado por um addon
+  FIL_ORIGEM_SERVIDOR,  // personal server, outside the addon quota
   FIL_ORIGEM_N
 } FilOrigem;
 
@@ -252,7 +257,26 @@ int  fil_n_capacidade(void); // catalogue slots used, excluding app/collections
 // escreve em `estado` onde ela caiu — NA_HOME quando coube, NA_FILA quando a
 // home estava cheia. Quem chama mostra "home cheia" nesse caso.
 int  fil_adicionar(int i, int *estado);
-void fil_remover(int i);
+int  fil_remover(int i);   // 1 se a ocultacao foi persistida
+void fil_mostrar(const char *chave); // reativa a fileira oculta ao refixar a pasta
+typedef struct {
+  const char *prefixo;
+  const char *const *antes;
+  const char *const *depois;
+  int n;
+} FilRemapeamento;
+
+// A trava de fileiras vem antes da de fixacoes e da de dados.
+int fil_lote_executar(int (*fn)(void *), void *contexto);
+int fil_perfil_trancado(int perfil);
+void fil_kit_carregado(int perfil, const char *json, size_t tam);
+// Comparacao e reconciliacao sob as travas do lote. Registros sem par saem.
+int fil_kit_corresponde(int perfil, const char *json, size_t tam);
+int fil_reconciliar_prefixos(const FilRemapeamento *mapas, int n, int preservarKit, int gravarSempre,
+                             DadosPersistir persistir, void *contexto);
+// Renomeia no lugar sob as mesmas travas, preservando a linha de destino se existir.
+int fil_renomear_chaves(const char *const *antes, const char *const *depois, int n,
+                        DadosPersistir persistir, void *contexto);
 // Ligada alem do limite que NAO foi posta na fila pela pessoa vira "fora".
 // Chamar ao abrir a folha. Ver a definicao para a protecao da vaga garantida.
 void fil_normalizar(void);
@@ -457,6 +481,12 @@ const char *fil_linha_tipo_rotulo(int i);
 // Grava a forma da fileira. 0 quando a chave nao e conhecida, e fixa, ou o
 // tipo nao vale para ela.
 int  fil_definir_tipo(const char *chave, int t);
+int  fil_tamanho(const char *chave);
+void fil_previa_estilo(const char *chave, int tipo, int tamanho, int salvar);
+// Server content: 0 preserves server order, 1 sorts titles; watched hiding is opt-in.
+int fil_definir_servidor(const char *chave, int ordem, int ocultarVistos);
+int fil_servidor_ordem(const char *chave);
+int fil_servidor_ocultar_vistos(const char *chave);
 void fil_ciclar_tam(int i);
 // Troca a linha com a vizinha e devolve o novo indice dela (o mesmo, se nao deu
 // para mover). E o gesto de "pegar e mover" da tela de reordenar.
@@ -483,6 +513,12 @@ void fil_ordenar_por_addon(void);
 // --- consulta por chave (descoberta.c e home.c) ------------------------------
 int   fil_oculta(const char *chave);
 int   fil_tipo(const char *chave);    // FIL_TIPO_AUTO quando nao foi escolhido
+// FUNDO DO PALCO POR FILEIRA (#659). -1 = o global de Ajustes
+// (ajustes_palco_fundo); 0..PALCO_N-1 = o modo PALCO_* que so esta fileira
+// pede. Gravado como linha opcional "palco <chave> <modo>", o mesmo truque
+// de "ordemfileira": o formato posicional da linha `linha` nao muda.
+int   fil_palco(const char *chave);
+int   fil_definir_palco(const char *chave, int modo);   // 0 quando a fileira nao existe
 float fil_escala(const char *chave);  // 1.0 quando nao foi escolhido
 // O fator que a fileira teria COM a forma `t`: o Tamanho dela vezes o fator da
 // forma (fil_tipo_fator). E o que a previa do modal precisa — a forma em foco

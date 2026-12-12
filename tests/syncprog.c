@@ -51,18 +51,43 @@ int sessao_token_copiar(char *j, size_t nj) { snprintf(j, nj, "token-teste"); re
 void sessao_token_recusado(const char *t) { (void)t; }
 const char *sessao_usuario(void) { return "usuario-teste"; }
 
-// Catalogo: so tt1234567 e tt7654321 existem.
+// Catalogo: tt1234567, tt7654321, e par colidido tt9054364 (10=movie, 11=series).
 static int aplicadosNoCatalogo;
+static int ultimoIndiceAplicado = -1;
 static double ultimaPosAplicada;
 int cat_indice_por_imdb(const char *imdb) {
   if (!strcmp(imdb, "tt1234567")) return 0;
   if (!strcmp(imdb, "tt7654321")) return 1;
+  if (!strcmp(imdb, "tt9054364")) return 10;
   return -1;
 }
+int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo) {
+  if (!strcmp(imdb, "tt9054364")) {
+    if (tipo && !strcmp(tipo, "series")) return 11;
+    if (tipo && !strcmp(tipo, "movie")) return 10;
+    return -1;
+  }
+  return cat_indice_por_imdb(imdb);
+}
 void cat_aplicar_progresso(int i, double pos, double dur, int t, int e) {
-  (void)i; (void)dur; (void)t; (void)e;
+  (void)dur; (void)t; (void)e;
   aplicadosNoCatalogo++;
+  ultimoIndiceAplicado = i;
   ultimaPosAplicada = pos;
+}
+int cat_indice_titulo(const char *imdb, int preferido) {
+  (void)preferido;
+  return imdb && !strcmp(imdb, "kitsu:41370") ? 3 : -1;
+}
+int cat_id_stream(int indice, int temporada, int episodio, char *dst, unsigned tam) {
+  if (!dst || !tam) return 0;
+  dst[0] = 0;
+  if (indice != 3 || temporada != 0 || episodio != 5) return 0;
+  snprintf(dst, tam, "addon:episode-id-5");
+  return 1;
+}
+int cat_id_stream_por_id(const char *id, int temporada, int episodio, char *dst, unsigned tam) {
+  return cat_id_stream(!strcmp(id, "kitsu:41370") ? 3 : -1, temporada, episodio, dst, tam);
 }
 
 static void zerar(void) {
@@ -71,7 +96,7 @@ static void zerar(void) {
   syncprog_esquecer();
   chamadas = 0; proximoStatus = 200; proximaResposta = "[]";
   duranteRpc = NULL;
-  aplicadosNoCatalogo = 0; ultimaPosAplicada = -1;
+  aplicadosNoCatalogo = 0; ultimoIndiceAplicado = -1; ultimaPosAplicada = -1;
   ultimoCorpo[0] = 0; ultimaFuncao[0] = 0;
 }
 
@@ -98,10 +123,10 @@ static void pushNoFormatoDoWeb(void) {
   assert(chamadas == 1 && !strcmp(ultimaFuncao, "sync_push_watch_progress"));
   assert(tem("\"p_profile_id\":1"));
   assert(tem("\"p_origin_client_id\":\"cliente-teste-0001\""));
-  // Serie: chave do web, tipo certo, episodio separado, video_id sintetico, ms.
+  // Serie: chave do web, tipo certo, episodio separado, video_id compativel, ms.
   assert(tem("\"content_id\":\"tt1234567\""));
   assert(tem("\"content_type\":\"series\""));
-  assert(tem("\"video_id\":\"__nuvio_episode__:4:9\""));
+  assert(tem("\"video_id\":\"tt1234567:4:9\""));
   assert(tem("\"season\":4") && tem("\"episode\":9"));
   assert(tem("\"position\":1432000") && tem("\"duration\":2640000"));
   assert(tem("\"last_watched\":1757000100000"));
@@ -111,8 +136,9 @@ static void pushNoFormatoDoWeb(void) {
   assert(tem("\"video_id\":\"tt7654321\""));
   assert(tem("\"season\":null") && tem("\"episode\":null"));
   assert(tem("\"progress_key\":\"tt7654321\""));
-  // O antigo formato NAO aparece.
-  assert(!tem("tt1234567:4:9"));
+  // Formatos antigos nao aparecem na chave nem no video_id.
+  assert(!tem("\"progress_key\":\"tt1234567:4:9\""));
+  assert(!tem("\"video_id\":\"__nuvio_episode__:4:9\""));
   assert(!tem("tt5550000"));
   // 2xx: as duas enviadas deixam de ser pendentes; a curta continua.
   assert(prog_pendentes(r, 8) == 1 && !strcmp(r[0].chave, "tt5550000"));
@@ -132,12 +158,55 @@ static void pushFalhoMantemPendente(void) {
   puts("ok  push com erro: continua pendente");
 }
 
+static void pushPreservaIdDeAddon(void) {
+  ProgRegistro r[8];
+  zerar();
+  assert(prog_gravar_local_video("kitsu:41370", 0, 5, 1432, 2640, -1,
+                                 "addon:episode-id-5"));
+  prog_invalidar();
+  assert(prog_pendentes(r, 8) == 1);
+  assert(!strcmp(r[0].contentId, "kitsu:41370"));
+  assert(!strcmp(r[0].videoId, "addon:episode-id-5"));
+  assert(syncprog_empurrar() == 1);
+  assert(tem("\"content_id\":\"kitsu:41370\""));
+  assert(tem("\"video_id\":\"addon:episode-id-5\""));
+  assert(tem("\"progress_key\":\"kitsu:41370_s0e5\""));
+  assert(tem("\"season\":0") && tem("\"episode\":5"));
+  puts("ok  push: ID do episodio nao altera a chave da serie");
+}
+
+static void migracaoV2ReenviaSeries(void) {
+  ProgRegistro r[8];
+  zerar();
+  arquivo = strdup("#nvprog2\n"
+                   "1\ttt1234567_s4e9\ttt1234567\tseries\t4\t9\t1432\t2640\t1757000100000\t0\t-1\n");
+  assert(prog_pendentes(r, 8) == 1 && !r[0].pendente && r[0].videoIdPendente);
+  assert(!strncmp(arquivo, "#nvprog3\n", 9));
+  assert(syncprog_empurrar() == 1);
+  assert(tem("\"video_id\":\"tt1234567:4:9\""));
+  assert(prog_pendentes(r, 8) == 0);
+  puts("ok  migração V2: séries já enviadas são re-enfileiradas uma vez");
+}
+
+static void migracaoV2UsaVideoIdAtual(void) {
+  ProgRegistro r[8];
+  zerar();
+  arquivo = strdup("#nvprog2\n"
+                   "1\tkitsu:41370_s0e5\tkitsu:41370\tseries\t0\t5\t1432\t2640\t1757000100000\t0\t-1\n");
+  assert(prog_pendentes(r, 8) == 1 && r[0].videoIdPendente && !r[0].pendente);
+  assert(syncprog_empurrar() == 1);
+  assert(tem("\"content_id\":\"kitsu:41370\""));
+  assert(tem("\"video_id\":\"addon:episode-id-5\""));
+  assert(prog_pendentes(r, 8) == 0);
+  puts("ok  migração V2: envia o ID de episódio atual do catálogo");
+}
+
 static void pullAceitaOsFormatosDoServidor(void) {
   ProgRegistro s;
   zerar();
   agora = 1757000200000LL;
   proximaResposta =
-    "[{\"content_id\":\"tt1234567\",\"content_type\":\"series\",\"season\":4,\"episode\":9,"
+    "[{\"content_id\":\"tt1234567\",\"content_type\":\"series\",\"video_id\":\"tt1234567:4:9\",\"season\":4,\"episode\":9,"
     "  \"position_ms\":900000,\"duration_ms\":2640000,\"position\":900000,\"duration\":2640000,"
     "  \"updated_at\":\"2026-09-04T18:00:00.250+00:00\",\"progress_key\":\"tt1234567_s4e9\"},"
     " {\"content_id\":\"tt7654321\",\"content_type\":\"movie\",\"season\":null,\"episode\":null,"
@@ -153,6 +222,7 @@ static void pullAceitaOsFormatosDoServidor(void) {
     assert(syncprog_puxadas() == 0); }
   s = porChave("tt1234567_s4e9");
   assert(s.chave[0] && s.posSeg == 900 && s.durSeg == 2640 && !s.pendente);
+  assert(!strcmp(s.videoId, "tt1234567:4:9"));
   assert(s.lastWatchedMs == 1788544800250LL);        // 2026-09-04T18:00:00.250Z
   s = porChave("tt7654321");
   assert(s.chave[0] && s.posSeg == 5400 && s.lastWatchedMs == 1757000150000LL && !strcmp(s.tipo, "movie"));
@@ -209,7 +279,8 @@ static void migradoSobeComChaveCerta(void) {
   assert(syncprog_empurrar() == 2);
   assert(tem("\"progress_key\":\"tt1234567_s4e9\"") && tem("\"content_type\":\"series\""));
   assert(tem("\"progress_key\":\"tt7654321_s1e2\"") && tem("\"content_id\":\"tt7654321\""));
-  assert(!tem("tt7654321:1:2"));
+  assert(tem("\"video_id\":\"tt7654321:1:2\""));
+  assert(!tem("\"progress_key\":\"tt7654321:1:2\""));
   // Sem hora conhecida, vai a de agora — nunca 0.
   assert(tem("\"last_watched\":1757000500000"));
   puts("ok  linhas antigas sobem como serie, com a chave do web");
@@ -288,16 +359,86 @@ static void pullDoPerfilAnteriorNaoSeMistura(void) {
   puts("ok  pull do perfil anterior e descartado depois da troca de perfil");
 }
 
+// #698: Nuvio-account progress only; no tracker services participate.
+static void completedEpisodeCannotResume(void) {
+  ProgRegistro resume;
+  zerar();
+  agora = 1757000300000LL;
+  assert(prog_gravar_local("tt1234567", 2, 6, 2699, 3000, 1));
+  assert(prog_continuar_de_perfil(perfil, 90, &resume));
+  assert(resume.temporada == 2 && resume.episodio == 6);
+  agora++;
+  assert(prog_gravar_local("tt1234567", 2, 6, 2700, 3000, 1));
+  assert(!prog_continuar_de_perfil(perfil, 90, &resume));
+
+  // Player closing a completed episode saves duration as position. Keep that
+  // evidence: deleting it locally would let an old cloud row return.
+  agora++;
+  assert(prog_gravar_local("tt1234567", 2, 6, 3000, 3000, 1));
+  proximaResposta =
+    "[{\"content_id\":\"tt1234567\",\"season\":2,\"episode\":6,"
+    "\"position\":1200000,\"duration\":3000000,\"last_watched\":1757000000000}]";
+  assert(syncprog_puxar() == 1);
+  assert(syncprog_aplicar(NULL) == 0); // pending completion beats old pull
+  assert(syncprog_empurrar() == 1);
+  assert(tem("\"progress_key\":\"tt1234567_s2e6\""));
+  assert(tem("\"position\":3000000") && tem("\"duration\":3000000"));
+  assert(!prog_continuar_de_perfil(perfil, 90, &resume));
+
+  // Push confirmation and a process-style reload retain completion evidence.
+  prog_invalidar();
+  assert(syncprog_puxar() == 1 && syncprog_aplicar(NULL) == 0);
+  assert(porChave("tt1234567_s2e6").posSeg == 3000);
+  assert(!prog_continuar_de_perfil(perfil, 90, &resume));
+
+  // An intentional replay can resume, then disappears when completed again.
+  agora++;
+  assert(prog_gravar_local("tt1234567", 2, 6, 1200, 3000, 1));
+  assert(prog_continuar_de_perfil(perfil, 90, &resume));
+  agora++;
+  assert(prog_gravar_local("tt1234567", 2, 6, 3000, 3000, 1));
+  assert(syncprog_empurrar() == 1);
+  assert(syncprog_puxar() == 1 && syncprog_aplicar(NULL) == 0);
+  assert(!prog_continuar_de_perfil(perfil, 90, &resume));
+  puts("ok  #698: completed S2E6 stays out of resume after replay and stale cloud pulls");
+}
+
+static void pullUsaTipoParaDesambiguarColisao(void) {
+  zerar(); perfil = 1;
+  proximaResposta =
+    "[{\"content_id\":\"tt9054364\",\"season\":1,\"episode\":2,"
+    "\"position\":120000,\"duration\":1440000,\"last_watched\":1757000100000}]";
+  assert(syncprog_puxar() == 1);
+  int noCat = -1;
+  assert(syncprog_aplicar(&noCat) == 1 && noCat == 1);
+  assert(aplicadosNoCatalogo == 1 && ultimoIndiceAplicado == 11 && ultimaPosAplicada == 120);
+
+  zerar(); perfil = 1;
+  proximaResposta =
+    "[{\"content_id\":\"tt9054364\",\"position\":240000,\"duration\":6000000,"
+    "\"last_watched\":1757000200000}]";
+  assert(syncprog_puxar() == 1);
+  noCat = -1;
+  assert(syncprog_aplicar(&noCat) == 1 && noCat == 1);
+  assert(aplicadosNoCatalogo == 1 && ultimoIndiceAplicado == 10 && ultimaPosAplicada == 240);
+  puts("ok  pull aplica progresso na copia do mesmo tipo quando movie/series colidem (#524)");
+}
+
 int main(void) {
   prog_definir_relogio(relogio);
   pushNoFormatoDoWeb();
   pushFalhoMantemPendente();
+  pushPreservaIdDeAddon();
+  migracaoV2ReenviaSeries();
+  migracaoV2UsaVideoIdAtual();
   pullAceitaOsFormatosDoServidor();
   rollbackNaoAcontece();
+  completedEpisodeCannotResume();
   migradoSobeComChaveCerta();
   confirmacaoPreservaEscritaNovaEPerfil();
   pullRecusaNumerosForaDaFaixa();
   pullDoPerfilAnteriorNaoSeMistura();
+  pullUsaTipoParaDesambiguarColisao();
   puts("syncprog: tudo ok");
   return 0;
 }

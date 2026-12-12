@@ -79,6 +79,13 @@ static SDL_Surface *jpegEscalado(const unsigned char *dados, size_t n, int largM
   cinfo.out_color_space = JCS_RGB;
   if (cinfo.scale_denom > 1) { cinfo.dct_method = JDCT_IFAST; cinfo.do_fancy_upsampling = FALSE; }
   jpeg_calc_output_dimensions(&cinfo);
+  // Teto da saida (RGBA, depois da reducao): o cabecalho vem da rede e declara
+  // ate 65500x65500 em poucos KB. 64 MiB cobre um 4K inteiro (33 MB) com folga.
+  if ((unsigned long long)cinfo.output_width * (unsigned long long)cinfo.output_height * 4ull >
+      64ull * 1024ull * 1024ull) {
+    jpeg_destroy_decompress(&cinfo);
+    return NULL;
+  }
   s = nv_superficie(0, (int)cinfo.output_width, (int)cinfo.output_height, 32, SDL_PIXELFORMAT_ABGR8888);
   linha = malloc((size_t)cinfo.output_width * 3);
   if (!s || !linha) { jpeg_destroy_decompress(&cinfo); free(linha); if (s) SDL_FreeSurface(s); return NULL; }
@@ -184,6 +191,17 @@ SDL_Surface *jpeg_rapido_carregar(const char *caminho, int largMax,
   s = jpeg_rapido_carregar_mem(dados, (size_t)n, largMax, larguraOriginal, alturaOriginal);
   free(dados);
   return s;
+}
+#elif defined(NV_IOS) || defined(_WIN32)
+// iOS: no libjpeg in the SDK and nothing to dlopen. NULL sends every JPEG to
+// IMG_Load (stb) at full size, as the Mac does when the brew libjpeg is absent.
+// A downscaled decoder (ImageIO with kCGImageSourceThumbnailMaxPixelSize)
+// is milestone-2 work in ios.m.
+SDL_Surface *jpeg_rapido_carregar(const char *caminho, int largMax, int *ow, int *oh) {
+  (void)caminho; (void)largMax; (void)ow; (void)oh; return NULL;
+}
+SDL_Surface *jpeg_rapido_carregar_mem(const unsigned char *dados, size_t n, int largMax, int *ow, int *oh) {
+  (void)dados; (void)n; (void)largMax; (void)ow; (void)oh; return NULL;
 }
 #elif defined(NV_ANDROID)
 // BitmapFactory inSampleSize works without the optional libjpeg shared library.
@@ -388,6 +406,12 @@ static SDL_Surface *carregarDeFILE(FILE *f, int largMax,
   // 1:1 (o heroi de 1920) fica o decode de sempre, pixel por pixel.
   if (cinfo.scale_denom > 1) { cinfo.dct_method = JDCT_IFAST; cinfo.do_fancy_upsampling = FALSE; }
   lib.calc(&cinfo);
+  // Teto da saida (RGBA, depois da reducao): o cabecalho vem da rede e declara
+  // ate 65500x65500 em poucos KB. 64 MiB cobre um 4K inteiro (33 MB) com folga.
+  if ((unsigned long long)cinfo.output_width * (unsigned long long)cinfo.output_height * 4ull >
+      64ull * 1024ull * 1024ull) {
+    lib.destroy(&cinfo); fclose(f); return NULL;
+  }
 
   s = nv_superficie(0, (int)cinfo.output_width, (int)cinfo.output_height, 32,
                     SDL_PIXELFORMAT_ABGR8888);

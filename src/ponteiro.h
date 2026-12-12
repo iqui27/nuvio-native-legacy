@@ -80,6 +80,8 @@ void ponteiro_iniciar(void);
 void ponteiro_abrir_sessao(void);
 // Cancela o gesto de dedo no fio de eventos, antes de uma soltura do sistema.
 void ponteiro_cancelar_toque(void);
+// Esconde o cursor sintetico (e seta do sistema no webOS) na troca de tela.
+void ponteiro_ocultar(void);
 // Cancela somente uma ativacao pendente do alvo com este foco. Gestos de
 // outra camada, arrastos e toques longos ja consumidos ficam como estavam.
 int ponteiro_cancelar_alvo(PonteiroFn focar);
@@ -103,6 +105,7 @@ void ponteiro_desenhar(void);
 // Vale a pena registrar alvos? Cursor na tela ou dispositivo de toque. No
 // Android os alvos existem antes do primeiro dedo, sem desenhar cursor.
 int  ponteiro_ativo(void);
+int  ponteiro_mouse(void); // Last input is a visible mouse, not keyboard navigation.
 
 void ponteiro_alvo(float x, float y, float w, float h,
                    PonteiroFn focar, PonteiroFn ativar, int a, int b);
@@ -117,6 +120,9 @@ void ponteiro_camada(void);
 // tras. No preview, sem registro ou com INICIO recusado o arrasto e consumido
 // sem navegacao nem clique. Nas TVs, conserva a rolagem por setas.
 void ponteiro_rolagem(PonteiroRolagemFn fn);
+#ifdef NV_DESKTOP_UI
+void ponteiro_scroll_offset(int row, int item, float offset);
+#endif
 #ifdef NV_TOUCH_UI
 // Puxar a borda esquerda da camada para a direita abre a navegacao diretamente.
 // A largura segue a escala do desenho. Nova camada descarta o registro.

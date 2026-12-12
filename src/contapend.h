@@ -47,7 +47,16 @@
 // perfis_ativo() no momento do gesto. Devolve quantas entradas mudaram.
 int  contapend_episodios(const char *imdb, const char *tipo,
                          const VistoPar *pares, int n, int visto);
+// O MESMO, num perfil que nao e o ativo: a trava de serie no modo Juntos marca
+// o episodio para os outros perfis-membro que estavam no sofa (trava.h). A
+// conta aceita `p_profile_id` de qualquer perfil da mesma conta (o token e da
+// CONTA; o PIN e so uma porta no cliente) — ver STATUS-trava.md secao 1.
+int  contapend_episodios_perfil(int perfil, const char *imdb, const char *tipo,
+                                const VistoPar *pares, int n, int visto);
 int  contapend_titulo(const char *imdb, const char *tipo, int visto);
+// O mesmo, para OUTRO perfil da conta (Trava em modo Juntos).
+int  contapend_episodios_perfil(int perfil, const char *imdb, const char *tipo,
+                                const VistoPar *pares, int n, int visto);
 // "+" / tirar da lista. `nome`/`poster` so servem ao item novo na conta.
 int  contapend_lista(const char *imdb, const char *tipo, const char *nome,
                      const char *poster, int salvo);
@@ -88,9 +97,15 @@ void contapend_chutar(void);
 // que o gesto derruba a entrada e devolve 0.
 int  contapend_visto_oculto(const char *imdb, int temporada, int episodio,
                             long long remotoMs);
+// O mesmo, com o tipo da LINHA (content_type ja normalizado: "movie"/"series";
+// vazio/NULL = desconhecido, julga contra qualquer entrada como antes). O
+// titulo do filme so e julgado (e so reescreve) a entrada do filme; o da serie,
+// a da serie. Episodio e sempre serie.
+int  contapend_visto_oculto_tipo(const char *imdb, const char *tipo, int temporada,
+                                 int episodio, long long remotoMs);
 int  contapend_lista_oculta(const char *imdb, long long remotoMs);
-// 1 quando ha um '+' de lista PENDENTE (nao confirmado) para o titulo neste
-// perfil: o snapshot da conta nao pode apagar o espelho local dele.
+// 1 quando ha um '+' de lista ainda no jornal deste perfil. Confirmacoes
+// posteriores ao inicio do pull tambem protegem contra o snapshot antigo.
 int  contapend_lista_pendente(const char *imdb);
 // Reaplica no estado local (vistoep + historico de titulo) o que esta no
 // jornal para o perfil ativo. Barato; chamado a cada ciclo aplicado.

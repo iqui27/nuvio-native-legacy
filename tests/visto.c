@@ -1,3 +1,4 @@
+#include "rede.h"
 // "Marcar como assistido" para os tres destinos (visto.c), contra rede FALSA.
 //
 // O pedido do dono: "o mark as watch tem que funcionar tanto no nuvio, como no
@@ -42,6 +43,11 @@ unsigned long long simklauth_credencial_copiar(char *dst, size_t tam) {
   return 1;
 }
 int simklauth_invalidar_se(unsigned long long cred) { (void)cred; tokenSimkl = ""; return 1; }
+int simklauth_credencial_travar(unsigned long long cred, int p, const char *aut) {
+  return cred == 1 && p == perfil && tokenSimkl[0] &&
+         !strcmp(aut + strlen("Authorization: Bearer "), tokenSimkl);
+}
+void simklauth_credencial_destravar(void) {}
 const char *nuvem_simkl_cliente(void) { return "cid-teste"; }
 const char *nuvem_simkl_app(void) { return "nuvio"; }
 const char *nuvem_trakt_cliente(void) { return "cli-trakt"; }
@@ -101,9 +107,18 @@ int dados_apagar(const char *n) {
   if (strstr(n, "conta-pend-")) { free(journal); journal = NULL; }
   return 1;
 }
+int dados_gravar_leve(const char *n, const char *c) { return dados_gravar(n, c); }
+int simklauth_perfil(void) { return 1; }
+int simklauth_token_perfil(int p, char *dst, size_t tam) {
+  (void)p;
+  if (dst && tam) snprintf(dst, tam, "%s", tokenSimkl);
+  return tokenSimkl[0] != 0;
+}
 int cat_indice_por_imdb(const char *imdb) { (void)imdb; return -1; }
+int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo) { (void)tipo; return cat_indice_por_imdb(imdb); }
 void cat_aplicar_progresso(int i, double p, double d, int t, int e) { (void)i; (void)p; (void)d; (void)t; (void)e; }
 void cat_historico_definir_id(const char *i, const char *t, int v) { (void)i; (void)t; (void)v; }
+void cat_historico_definir_tempo(const char *i, const char *t, int v, long long ms) { (void)ms; cat_historico_definir_id(i, t, v); }
 unsigned long long cat_historico_geracao(void) { return 1; }
 int cat_historico_definir_se_geracao(const char *i, const char *t, int v,
                                      unsigned long long g) {
@@ -475,3 +490,7 @@ int main(void) {
   fprintf(stderr, "visto: tudo ok\n");
   return 0;
 }
+
+int rede_pedir(const RedePedido *p, RedeResposta *r) { (void)p; memset(r,0,sizeof *r);r->erro=REDE_INDISPONIVEL;return 0; }
+void rede_resposta_limpar(RedeResposta *r) { free(r->corpo); free(r->cabecalhos); memset(r,0,sizeof *r); }
+char *rede_baixar_st_retry(const char *u,int t,const char *const *c,int *st,int *retry) { if(retry)*retry=0;return rede_baixar_st(u,t,c,st); }

@@ -7,22 +7,41 @@
 #ifndef NV_BIBLIOTECA_H
 #define NV_BIBLIOTECA_H
 #include <SDL2/SDL.h>
+#include "catalogo.h"
 
 int  biblioteca_iniciar(void);
+void biblioteca_retomar(void);
+void biblioteca_acao_barra(int); // iPhone: 10 = Ordenar, 11 = Filtrar (barra do sistema)
+void biblioteca_abrir_listas(void);
 void biblioteca_abrir_sessao(void); // foco/fonte transitorios; conserva preferencias
+void biblioteca_abrir_da_home(int fonteAjuste, int ordemFil, int ocultarVistos);
 void biblioteca_evento(const SDL_Event *e);
 void biblioteca_atualizar(float dt, Uint32 agora);
 void biblioteca_desenhar(Uint32 agora);
 int  biblioteca_quer_sair(void);   // 1 quando o Back deve fechar a tela
 int  biblioteca_pediu_relogio(void);
+// OK em "Connect Trakt" no vazio de Colecoes: o app abre Ajustes no Trakt.
+int  biblioteca_pediu_trakt(void);
 void biblioteca_encerrar(void);
 // Headless navigation checks: actual row/column and selected action.
 void biblioteca_teste_foco(int *fileira, int *coluna, int *acao);
+
+// Optional personal-server ORIGENS rows. Provider owns data and selection.
+// Called on the UI thread; no server connection or network work belongs here.
+typedef int (*BibliotecaOrigens)(int index, const char **name, const char **sub, int *count);
+void biblioteca_origens_servidores(BibliotecaOrigens rows, void (*select)(int index));
+// Membership callback: provider -1 means any server, 0 Plex, 1 Jellyfin, 2 Emby.
+void biblioteca_servidores_contem(int (*contains)(const CatItem *, int));
+// Quality (height/HDR) of a title on the personal servers, for the Library
+// list availability column. Optional: without it the list asks servidores_info.
+void biblioteca_servidores_qualidade(int (*info)(const CatItem *, int *altura, int *hdr));
+void biblioteca_servidor_filtrar(int provider);
 
 // OK pressionado sobre um poster: consome o pedido e devolve 1, escrevendo em
 // *indiceCatalogo o indice do item NO CATALOGO (nao a posicao na grade — a
 // grade e filtrada, e quem abre o detalhe precisa do item real).
 int  biblioteca_pediu_abrir(int *indiceCatalogo);
+int  biblioteca_pediu_torbox_play(int *usenet, int *item, int *arquivo, const char **titulo);
 
 // Estado de conta, em memoria. Exposto porque quem marca um titulo e a tela de
 // detalhe (o botao "+"), nao a biblioteca: sem isto a aba "Minha Lista" so
@@ -31,5 +50,11 @@ int  biblioteca_pediu_abrir(int *indiceCatalogo);
 int  biblioteca_na_lista(int indiceCatalogo);
 void biblioteca_alternar_lista(int indiceCatalogo);
 int  biblioteca_comprado(int indiceCatalogo);
+
+// Estado da lista aberta para os testes de tela: modo de edicao (0 nada, 1 ordem,
+// 2 notas), chip em foco, posicao do titulo pego (-1 solto), QR na tela, fileira.
+// Devolve o recado vivo da ultima acao ("" se nao ha).
+int biblioteca_teste_trilha(void);
+const char *biblioteca_teste_estado(int *ed, int *acao, int *pega, int *compart, int *fileira);
 
 #endif

@@ -3,6 +3,8 @@ static const char *ajVisualIcone(int op) {
   if (ajLegendaPrincipal(op) || op == AJ_LEG1_RESTAURAR || ajLegendaSecundaria(op)) return "aj_captions";
   switch (op) {
     case AJ_COLECAO_EXIBICAO: return "aj_layout-dashboard";
+    case AJ_KIT_HOME: return "aj_layout-dashboard";
+    case AJ_KIT_HOME_REMOVER: return "aj_trash-2";
     case AJ_HOME_LAYOUT: return "aj_layout-dashboard";
     case AJ_LANDSCAPE: return "aj_layout-dashboard";
     case AJ_HERO: return "aj_layout-dashboard";
@@ -49,12 +51,13 @@ static const char *ajVisualIcone(int op) {
     case AJ_MENU_EXPLORAR: return "aj_panel-left";
     case AJ_MENU_GUIA: return "aj_panel-left";
     case AJ_MENU_AGENDA: return "aj_panel-left";
-    case AJ_MENU_PERFIL: return "aj_panel-left";
+    case AJ_MENU_ESPORTES: case AJ_MENU_PERFIL: return "aj_panel-left";
     case AJ_RAIL_BLUR: return "aj_panel-left";
     case AJ_MIC_BUSCA: return "aj_mic";
+    case AJ_PECA: case AJ_PECA_PAREAR: return "aj_smartphone";
     case AJ_DESCOBRIR: return "aj_panel-left";
     case AJ_PS_FUNDO: return "aj_users";
-    case AJ_PS_CONTINUAR: return "aj_users";
+    case AJ_PS_CONTINUAR: case AJ_PS_TAMANHO: return "aj_users";
     case AJ_EXPANDIR: return "aj_maximize-2";
     case AJ_EXPANDIR_ATRASO: return "aj_clock";
     case AJ_BORDA_FOCO: return "aj_maximize-2";
@@ -138,7 +141,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_FONTE_PREPARAR: return "aj_download";
     case AJ_FONTE_PRECARREGAR: return "aj_download";
     case AJ_RETOMADA_MORNA: case AJ_MANTER_PRAZO: return "aj_rotate-ccw-clock";
-    case AJ_BUFFER: return "aj_gauge";
+    case AJ_BUFFER: case AJ_BUFFER_NATIVE_CONNECTIONS: case AJ_BUFFER_CONVERSION_CONNECTIONS: case AJ_BUFFER_DADOS: case AJ_RAM_OVERLAY: case AJ_RAM_VERDE: case AJ_BUFFER_RAM_REDUZ: return "aj_gauge";
     case AJ_FONTE_IDIOMA_AUDIO: return "aj_audio-lines";
     case AJ_FILTROS_FONTES: return "aj_funnel";
     case AJ_PROVEDORES_ESCOPO: return "aj_key-round";
@@ -161,7 +164,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_FONTE_ORDEM: return "aj_arrow-up-down";
     case AJ_FONTE_ORDEM_USO: return "aj_list-video";
     case AJ_FONTE_REGEX: case AJ_FONTE_REGEX_PADRAO: case AJ_FONTE_REGEX_MODELO: return "aj_search";
-    case AJ_SELOS_CORES: return "aj_list-video";
+    case AJ_SOURCE_BADGE_POSITION: case AJ_SELOS_CORES: return "aj_list-video";
     case AJ_SELOS_PACOTE: return "aj_list-video";
     case AJ_SELOS_PACOTE_ADD: return "aj_list-video";
     case AJ_SELOS_PACOTE_REM: return "aj_list-video";
@@ -170,11 +173,13 @@ static const char *ajVisualIcone(int op) {
     case AJ_QUALIDADE: return "aj_monitor-play";
     case AJ_DV: return "aj_monitor-play";
     case AJ_DV_MKV: return "aj_monitor-play";
+    case AJ_HDR10P_STRIP: return "aj_monitor-play";
     case AJ_ATMOS: return "aj_monitor-play";
     case AJ_PAUSA_OVERLAY: return "aj_circle-play";
     case AJ_PAUSA_COMENTARIOS: return "aj_message-square";
     case AJ_PAUSA_NOTAS: return "aj_star";
     case AJ_PAUSA_ELENCO: return "aj_users";
+    case AJ_PAUSA_AMBIENTE: return "aj_image";
     case AJ_PLR_CLASSIF: return "aj_shield";
     case AJ_TELA_ABERTURA: return "aj_clapperboard";
     case AJ_ABERTURA_ADDON: return "aj_clapperboard";
@@ -187,19 +192,39 @@ static const char *ajVisualIcone(int op) {
     case AJ_ESTAT_TAMANHO: return "aj_gauge";
     case AJ_ESTAT_LADO: return "aj_gauge";
     case AJ_REACAO_CREDITOS: return "aj_circle-play";
+    case AJ_DORMIU: return "aj_moon";
     case AJ_CW_CONCLUIDO: return "aj_circle-play";
     case AJ_CW_MINIMO: return "aj_circle-play";
-    case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PULAR_CREDITOS: case AJ_PROXIMO_AUTO: case AJ_PROXIMO_CONTAGEM: return "aj_circle-play";
+    case AJ_ANIMESKIP_ID: return "aj_key-round";
+    case AJ_PERDI: return "aj_sparkles";
+    case AJ_PERDI_CHAVE: return "aj_key-round";
+    case AJ_CAPITULOS:
+    case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PULAR_CREDITOS: case AJ_SHOW_SKIP_INTRO: case AJ_SHOW_SKIP_RECAP: case AJ_SHOW_SKIP_CREDITS: case AJ_PROXIMO_AUTO: case AJ_PROXIMO_CONTAGEM: return "aj_circle-play";
     case AJ_SAIDA_PLAYER: case AJ_PLAYER_EXTERNO: case AJ_PLAYER_ANIME: return "aj_circle-play";
     case AJ_SEEKR_LIGADO: return "aj_film";
     case AJ_SEEKR_CHAVE: return "aj_film";
     case AJ_SEEKR_TESTAR: return "aj_film";
-    case AJ_SEEKR_FITA: return "aj_film";
+    case AJ_SEEKR_FITA: case AJ_MINIATURA_RES: return "aj_film";
     case AJ_SEEKR_AJUSTE: return "aj_film";
+    case AJ_PREVIA_PROVEDOR: return "aj_film";
+    case AJ_OPENSEEK_SERVIDOR: case AJ_OPENSEEK_PAREAR: case AJ_OPENSEEK_ESTADO: return "aj_link";
+    case AJ_OPENSEEK_COMPART: case AJ_OPENSEEK_AJ_M30: case AJ_OPENSEEK_AJ_M5: case AJ_OPENSEEK_AJ_M1: case AJ_OPENSEEK_AJ_P1: case AJ_OPENSEEK_AJ_P5: case AJ_OPENSEEK_AJ_P30: case AJ_OPENSEEK_DESFAZER: case AJ_OPENSEEK_REJEITAR: return "aj_film";
     case AJ_IDIOMA: return "aj_languages";
-    case AJ_AUD_LINGUA: case AJ_AUD_LINGUA2: return "aj_audio-lines";
-    case AJ_LEG_MOSTRAR: case AJ_LEG_LINGUA: case AJ_LEG_LINGUA2: case AJ_LEG_FORCADA: return "aj_captions";
+    case AJ_AUD_LINGUA: case AJ_AUD_LINGUA2: case AJ_AUD_ORIGINAL: case AJ_AUDIO_NORMALIZAR: return "aj_audio-lines";
+    case AJ_GUIA_PREVIA_GRANDE: return "aj_tv";
+    case AJ_GUIA_PREVIA_DESTACAR: return "aj_picture-in-picture";
+    case AJ_GUIA_PREVIA_SOM: return "aj_volume-2";
+    case AJ_GUIA_DIAS: return "aj_calendar-days";
+    case AJ_ABRIR_TOCANDO: return "aj_tv-minimal-play";
+    case AJ_FONTE_OCULTAR_DV: case AJ_FONTE_OCULTAR_AUDIO: case AJ_FONTE_OCULTAR_VIDEO: return "aj_eye-off";
+    case AJ_DET_TOPO: return "aj_panel-top";
+    case AJ_DET_ELENCO_VISTO: return "aj_users";
+    case AJ_DEBRID_LIGADO: return "aj_key";
+    case AJ_ADDONS_LIGADO: return "aj_puzzle";
+    case AJ_LEG_ESTILO_LIGADO: return "aj_captions";
+    case AJ_LEG_MOSTRAR: case AJ_LEG_LINGUA: case AJ_LEG_LINGUA2: case AJ_LEG_FORCADA: case AJ_LEG_EVITAR_SDH: case AJ_LEG_TEMPORARIA: case AJ_LEG_ASS_PESO: return "aj_captions";
     case AJ_CACHE_SEEK: return "aj_database";
+    case AJ_MODO_NOITE: return "aj_moon";
     case AJ_TAM_MAX: case AJ_TAM_MIN: return "aj_database";
     case AJ_TMDB_IDIOMA: return "aj_file-text";
     case AJ_TEMA: return "aj_palette";
@@ -219,8 +244,11 @@ static const char *ajVisualIcone(int op) {
     case AJ_LOGO_APP: return "aj_image";
     case AJ_ABERTURA: return "aj_clapperboard";
     case AJ_DISCORD: return "aj_message-square";
+    case AJ_DIARIO_NUVEM: return "aj_cloud";
     case AJ_ANIM: return "aj_activity";
+    case AJ_UPDATE_NOTIFICATIONS:
     case AJ_ENQUETES: return "aj_bell";
+    case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: return "aj_badge-check";
     case AJ_BUSCA_CINEMETA: return "aj_list-x";
     case AJ_BUSCA_NUVIO: return "aj_arrow-down";
     case AJ_BUSCA_ORIGEM: return "aj_tag";
@@ -228,7 +256,14 @@ static const char *ajVisualIcone(int op) {
     case AJ_DESCANSO_ESTILO: return "aj_image";
     case AJ_DESCANSO_FONTE: return "aj_film";
     case AJ_PROPORCAO_PADRAO: return "aj_maximize-2";
-    case AJ_DTS_AC3: return "aj_audio-lines";
+    case AJ_DTS_AC3: case AJ_ANDROID_ESTEREO: case AJ_DV_AUDIO:
+    case AJ_AUDIO_PASSTHROUGH: case AJ_BITSTREAM_TRUEHD: case AJ_BITSTREAM_DTSHD: case AJ_BITSTREAM_EAC3: return "aj_audio-lines";
+    case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR:
+    case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_AUTO: return "aj_audio-lines";
+    case AJ_EXT_AUDIO_CACHE: return "aj_database";
+    case AJ_EXT_AUDIO_GRANDE: return "aj_info";
+    case AJ_EXT_AUDIO_MODO: return "aj_download";
+    case AJ_EXT_AUDIO_AVISO: return "aj_bell";
     case AJ_BRILHO_PLAYER: case AJ_HDR_UI: return "aj_sun-dim";
     case AJ_MANTER_VIDEO: return "aj_memory-stick";
     case AJ_RELOGIO: case AJ_RELOGIO_12H: return "aj_clock";
@@ -258,8 +293,16 @@ static const char *ajVisualIcone(int op) {
     case AJ_LIVETV_FORMATO: return "aj_stethoscope";
     case AJ_LIVETV_MODO: return "aj_stethoscope";
     case AJ_LIVETV_PROXY: return "aj_stethoscope";
-    case AJ_LIVETV_SUGERIR: return "aj_layers";
-    case AJ_PERFIL_ATIVO: return "aj_user-round";
+    case AJ_TIMESHIFT_LOCAL: case AJ_DVR_SMB_ATIVO: return "aj_layers";
+    case AJ_DVR_SMB_HOST: case AJ_DVR_SMB_SHARE: case AJ_DVR_SMB_USER: case AJ_DVR_SMB_PASS: return "aj_hard-drive";
+    case AJ_DVR_SMB_TESTAR: return "aj_stethoscope";
+    case AJ_LIVETV_SUGERIR: case AJ_LIVETV_AGRUPAR:
+    case AJ_GUIA_NOMES_LIMPOS: case AJ_GUIA_TRANSPARENTE: case AJ_TELA_INICIAL:
+    case AJ_ESPORTES_SEM_SPOILER: case AJ_ESPORTES_AUTOSINTONIA: return "aj_layers";
+    case AJ_COR_PLAYER_VERMELHA: case AJ_COR_PLAYER_VERDE: case AJ_COR_PLAYER_AMARELA: case AJ_COR_PLAYER_AZUL:
+    case AJ_COR_GUIA_VERMELHA: case AJ_COR_GUIA_VERDE: case AJ_COR_GUIA_AMARELA: case AJ_COR_GUIA_AZUL:
+      return "aj_sliders-horizontal";
+    case AJ_REMEMBER_PROFILE: case AJ_AJUSTES_DO_PRINCIPAL: case AJ_PERFIL_ATIVO: case AJ_PERFIL_LIVETV: return "aj_user-round";
     case AJ_SYNC: return "aj_cloud";
     case AJ_ADDONS: return "aj_user-round";
     case AJ_PLUGINS: return "aj_puzzle";
@@ -267,7 +310,9 @@ static const char *ajVisualIcone(int op) {
     case AJ_PERFIL_PESQ: return "aj_user-round";
     case AJ_PERFIL_INFANTIL: return "aj_shield-check";
     case AJ_PERFIL_EDITAR: return "aj_user-round";
+    case AJ_AMIGOS_PERFIS: return "aj_user-round";
     case AJ_SAIR: return "aj_log-out";
+    case AJ_LOGIN_CODIGO: return "aj_user-round";
     case AJ_TRAKT: return "aj_plug";
     case AJ_SIMKL: return "aj_plug";
     case AJ_SALVOS_DEST: return "aj_plug";
@@ -284,11 +329,13 @@ static const char *ajVisualIcone(int op) {
     case AJ_MDB_CHAVE: return "aj_key-round";
     case AJ_FANART_CHAVE: return "aj_key-round";
     case AJ_P2P_LIGADO: return "aj_user-round";
+    case AJ_CASA_USAR: case AJ_CASA_AJUDAR: return "aj_link";
     case AJ_P2P_URL: return "aj_user-round";
     case AJ_P2P_TESTAR: return "aj_user-round";
     case AJ_P2P_LIMITE: return "aj_database";
     case AJ_P2P_DESTINO: return "aj_database";
     case AJ_JF_LIGADO: return "aj_server";
+    case AJ_SRV_GUIADO: return "aj_sparkles";
     case AJ_JF_SERVIDOR: return "aj_server";
     case AJ_JF_ENTRAR: return "aj_log-in";
     case AJ_JF_SAIR: return "aj_log-out";
@@ -300,21 +347,36 @@ static const char *ajVisualIcone(int op) {
     case AJ_QUALIDADE_IMG: return "aj_images";
     case AJ_NAV_RAPIDA: return "aj_zap";
     case AJ_MEDIDOR: return "aj_activity";
-    case AJ_DIAGNOSTICO: return "aj_stethoscope";
+    case AJ_DIAGNOSTICO: case AJ_DIAGNOSTICS_QR: return "aj_stethoscope";
     case AJ_VELOCIDADE: return "aj_gauge";
     case AJ_ESPACO: return "aj_database";
     case AJ_TEX_MB: return "aj_memory-stick";
     case AJ_GUIA: return "aj_book-open";
+    case AJ_FAROL: case AJ_FAROL_AVISOS: case AJ_FAROL_APRENDEU: case AJ_SENSE_SEGURAR_ILHA:
+    case AJ_SENSE_BYOK_PROVEDOR: case AJ_SENSE_BYOK_CHAVE: return "aj_farol";
+    case AJ_FAROL_RECOMENDAR: return "aj_sliders-horizontal";
+    case AJ_FAROL_ZERAR: case AJ_SENSE_BYOK_APAGAR: return "aj_rotate-cw";
+    case AJ_FAROL_LLM_SO_ESTA_TV: return "aj_shield";
     case AJ_DICASCONTROLE: return "aj_circle-dot";
     case AJ_NOVIDADES20: return "aj_sparkles";
+    case AJ_SESSAO_SALA: return "aj_smartphone";
     case AJ_APOIAR: return "aj_heart";
     case AJ_VERSAO_I: return "aj_info";
     case AJ_ATUALIZAR: return "aj_download";
     case AJ_AVISO_LEGAL: return "aj_file-text";
     case AJ_VER_REGISTRO: return "aj_scroll-text";
+    case AJ_ASS_MOTOR: return "aj_captions";
     case AJ_ENVIAR_LOG: return "aj_send";
-    case AJ_ENVIO_AUTO: case AJ_LOG_REDE: return "aj_scroll-text";
+    case AJ_ENVIO_AUTO: case AJ_VAITOCAR: case AJ_LOG_REDE: return "aj_scroll-text";
     case AJ_GPU_EFEITOS: return "aj_zap";
+    case AJ_FOLHA_CLASSICA: return "aj_layout-list";
+    case AJ_FONTE_CARGA_BRILHO: return "aj_sun-dim";
+    case AJ_DET_FONTE_ANTECIP: return "aj_file-text";
+    case AJ_SHOW_SKIP_CENA: case AJ_MARCAR_CENA: return "aj_circle-play";
+    case AJ_P2P_PRAZO_META: return "aj_clock";
+    case AJ_DIRECT_CACHE_USB: return "aj_database";
+    case AJ_HERO_LISTA: return "aj_layout-dashboard";
+    case AJ_NUVIO_BACKEND_URL: return "aj_server";
     default: return "aj_settings-2";
   }
 }
@@ -347,20 +409,20 @@ static TxtEstilo ajEstiloPxS(float px, int forte) { return ajEstiloPx(px < 6.0f 
 // repete: sao as 40 amostras de deploy/app/art.
 // -1 = a categoria nao tem esse bloco.
 #define AJ_ARTE_BLOCOS 10
-// Os blocos de "Mais opcoes" (depois do MAIS() da categoria) repetem a arte do
-// bloco basico de mesmo nome: e a mesma parte do app, so que tecnica.
+// Os blocos de "Mais opcoes" (depois do MAIS() da categoria) repetem a arte de
+// um bloco basico: e a mesma parte do app, so que tecnica.
 static const signed char AJ_ARTE_SEC[AJS_N + 1][AJ_ARTE_BLOCOS] = {
-  { 18,  7, 22, 32,  7, 18, 19, -1, -1, -1 },   // Reproducao: Imagem e som, Escolha da fonte, Durante e depois, Miniatura; Mais: fonte, som e video, P2P
-  { 21, 34, 24, 21, -1, -1, -1, -1, -1, -1 },   // Idiomas e legendas: Idiomas, Legenda principal, Segunda legenda; Mais: idiomas
+  { 18,  7, 22, 22, 22, 22, 32, 18, 19, -1 },   // Reproducao: Imagem e som, Escolha da fonte, Painel, Capitulos, Abertura e fim, Teclas coloridas, Miniatura; som e video, P2P
+  { 21, 34, 24, -1, -1, -1, -1, -1, -1, -1 },   // Idiomas e legendas: Idiomas, Legenda principal, Segunda legenda
   {  5, 28, 37, 10, -1, -1, -1, -1, -1, -1 },   // Fontes e addons: Addons, Falha na reproducao, Debrid, Servidores
-  {  2, 19, 14, 14, -1, -1, -1, -1, -1, -1 },   // TV ao vivo: Contas, Guia de TV, Se o canal nao abre; Mais
-  { 12,  0, 29, 20,  1, 31, 12,  0, 20,  1 },   // Tela inicial: Estilo, Fileiras, Colecoes, Continuar, Barra lateral, Escolha de perfil; Mais
-  {  9, 36, 39, 38,  6, 11,  9, -1, -1, -1 },   // Aparencia: Cores e vidro, Fileiras, Logo e abertura, Texto e tamanho, Movimento e relogio, Tela de descanso; Mais
-  {  3,  4, 17,  4, 17, -1, -1, -1, -1, -1 },   // Pagina do titulo: O que aparece, Notas, Dados do titulo; Mais: notas, dados
-  { 13, 35, 27, 15, 16, 13, 35, 27, 15, -1 },   // Cartazes e trailers: Cartaz em foco, Forma, Arte, Trailers, Som e imagem; Mais
-  { 23, 33,  8, -1, -1, -1, -1, -1, -1, -1 },   // Conta e servicos: Perfil, Trakt e Simkl, Notificacoes
-  { 26, -1, -1, -1, -1, -1, -1, -1, -1, -1 },   // Esta TV (Mais: Memoria)
-  { 30, 25, -1, -1, -1, -1, -1, -1, -1, -1 },   // Sobre e ajuda: (guia e) App, Registro
+  {  2, 19, 19, 19, 19, 19, 14, -1, -1, -1 },   // TV ao vivo: Contas, Fontes, Exibicao, Esportes, Teclas do guia, DVR, Se o canal nao abre
+  { 12,  0, 29, 20,  1, 31, -1, -1, -1, -1 },   // Tela inicial: Estilo, Fileiras, Colecoes, Continuar, Barra lateral, Escolha de perfil
+  {  9, 39, 38,  6, 11, -1, -1, -1, -1, -1 },   // Aparencia: Cores e vidro, Logo e abertura, Texto e tamanho, Movimento e relogio, Tela de descanso
+  {  3,  4, 17, -1, -1, -1, -1, -1, -1, -1 },   // Pagina do titulo: O que aparece, Notas, Dados do titulo
+  { 13, 35, 27, 15, 16, -1, -1, -1, -1, -1 },   // Cartazes e trailers: Cartaz em foco, Forma, Arte, Trailers, Som e imagem
+  { 23, 33,  8, 28, 28, 23, -1, -1, -1, -1 },   // Conta e servicos: Perfil, Trakt e Simkl, Servidor Nuvio, Notificacoes, Conquistas, Sessao
+  { 26, -1, -1, -1, -1, -1, -1, -1, -1, -1 },   // Esta TV (Memoria)
+  { 30, 30, 36, 25, -1, -1, -1, -1, -1, -1 },   // Sobre e ajuda: Farol e Sense compartilham a arte; App; Registro
   { 15, 16, -1, -1, -1, -1, -1, -1, -1, -1 },   // (cena) Trailers: Onde toca, Som e imagem
 };
 static int ajCenaArteN(int sec) {

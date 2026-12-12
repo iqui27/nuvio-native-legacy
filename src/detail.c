@@ -23,41 +23,61 @@
 #define NV_TXT_TELA   // NV_TELA_W/H = tela virtual da escala de texto (escala.h)
 #include "escala.h"
 #include "detail.h"
+// Desktop content clears the pinned sidebar; the backdrop remains full bleed.
+#ifdef NV_DESKTOP_UI
+#undef NV_DETP_X
+#define NV_DETP_X (layout_desktop_ativo()?ANC(ajustes_conteudo_x()-28):96.0f)
+#undef NV_DETW2_X
+#define NV_DETW2_X (layout_desktop_ativo()?ANC(ajustes_conteudo_x()-28):96.0f)
+#endif
+#include "srvidx.h"
 #include "biblioteca.h"
 #include "detail_acoes.h"
+#include "filmo.h"
 #include "focoprof.h"
 #include "posterprov.h"
 #include "episodios.h"
 #include "fontepref.h"
+#include "fonteantecipa.h"
 #include "idioma.h"
 #include "ctxmenu.h"
 #include "ctxlista.h"
+#include "trilhas.h"
+#include "trilhasdados.h"
 #include "ilha.h"
 #include "idiomacod.h"
 #include "badges.h"
 #include "marco.h"
 #include "titulotempo.h"
+#include "relogiofim.h"
+#include "linguas.h"
 static TituloTempo detalheTempo;
 #include "ajustes.h"
 #include "home.h"
 #include "extras.h"
+#include "sinopse.h"
 #include "trailer.h"
 #include "trailerimdb.h"
 #include "trailerapple.h"
 #include "trailerfonte.h"
+#ifdef NV_TRAILERIO
+#include "trailerio.h"
+#endif
 #include "player.h"
 #include "agenda.h"
 #include "agendaui.h"
 #include "vistoep.h"
+#include "vaitocarui.h"
 #include "pessoa.h"
 #include "streams.h"
 #include "descoberta.h"
 #include "diretor.h"
+#include "diario.h"
+#include "trakt.h"
 #include "gfx.h"
 #include "botoes.h"
 #include "vertudo.h"
 #include "text.h"
-#include "sinopse.h"
 #include "tex_cache.h"
 #include "focus.h"
 #include "anim.h"
@@ -70,6 +90,7 @@ static TituloTempo detalheTempo;
 #include "telefoneui.h"
 #include "detmais.h"
 #include "catalogo.h"
+#include "idbase.h"
 #include "artehero.h"
 #include "recomenda.h"
 #include "reacao.h"
@@ -81,38 +102,116 @@ static TituloTempo detalheTempo;
 #include "musica.h"
 #include "musicaui.h"
 #include "qrtex.h"
+#include "travaui.h"
+#include "trava.h"
+#include "servidores.h"
+#include "rewatch.h"
+#include "rewatchui.h"
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
 #include <math.h>
 #include "ponteiro.h"
+static void navigationTarget(float,float,float,float,PonteiroFn,PonteiroFn,int,int);
+static int navigationMove(SDL_Keycode);
+#define ponteiro_alvo navigationTarget
 #include "rolagemtoque.h"
 #include "plrui.h"
 #include "avisodisp.h"
 #include "svdesenho.h"
 #include "amigostitulo.h"
+#include "juntos.h"
+#include "juntosui.h"
+#include "companion.h"
+#include "companionui.h"
 #include "amigostitulo_ui.h"
 #include "temporadas_grafico.h"
 #include "detrotulo.h"
+#include "dethero.h"
+#include "okgesto.h"
+#include "video.h"
+#include "faroldetalhe.h"
+#include "proximo.h"
+#include "faroltexto.h"
+#ifdef NV_ILHAACAO_H
+typedef IlhaAcao DetIlhaAcao;
+#else
+typedef struct {
+  const char *icone, *frase, *titulo, *onde, *thumb, *arte;
+  int tipo, voar;
+  void (*desfazer)(const void *);
+  const void *ctx;
+  size_t ctxN;
+} DetIlhaAcao;
+extern void ilhaacao_feita(const DetIlhaAcao *a) __attribute__((weak));
+#endif
+extern int  perfis_ativo(void) __attribute__((weak));
+extern int  perfil_ajustes_travados(int idx) __attribute__((weak));
+extern int  farolsinal_recomendar(void) __attribute__((weak));
+extern void farolsinal_mais_assim(const CatItem *ci) __attribute__((weak));
+extern void farolsinal_recusar(const CatItem *ci) __attribute__((weak));
+extern void farolsinal_desfazer_recusa(const CatItem *ci) __attribute__((weak));
+extern int  farol_recusar_titulo(const char *imdb) __attribute__((weak));
+extern int  farol_restaurar_titulo(const char *imdb) __attribute__((weak));
+extern int  farolcompara_abrir_titulos(const int *catIndices, int n,
+                                       const int32_t *pontos, int tempoMin) __attribute__((weak));
+static struct { char imdb[24]; int catIdx; } detCmpSel[3];
+static int detCmpN, detCmpPerfil = -1;
+static void detDesfazerNaoEParaMim(const void *p) {
+  const CatItem *item = p;
+  int ativo = perfis_ativo ? perfis_ativo() : 0;
+  if (!item || !item->imdb[0]) return;
+  if (perfil_ajustes_travados && perfil_ajustes_travados(ativo)) return;
+  if (farolsinal_desfazer_recusa) farolsinal_desfazer_recusa(item);
+  if (farol_restaurar_titulo) farol_restaurar_titulo(item->imdb);
+}
 static void ponteiroDetalhe(int r, int c);   // ponteiro do Magic Remote (#99)
 static int moverFileira(int dy);
 static void heroReiniciar(void);
 
 static int detalheRetrato(void) {
 #ifdef NV_TOUCH_UI
-  return telefoneui_ativo() && NV_TELA_W < NV_TELA_H;
+  return NV_TELA_W < NV_TELA_H;
 #else
   return 0;
 #endif
 }
+// Telefone fechado em retrato (iPhone Duo, tela externa): mesma escala do mock
+// em pontos que a home usa (abfec7258). Tablet em retrato segue o layout largo.
+#define RET_MOCK_W 466.0f
+static float retPt(float pt) { return pt * NV_LAYOUT_REAL_W / (RET_MOCK_W * gfx_escala()); }
+static float retFator(float ptPorPx) { return ptPorPx * NV_LAYOUT_REAL_W / RET_MOCK_W; }
+static float retEm(float f, float eh) { gfx_escala_sair(f); return eh / f; }
+static int detalheRetratoFone(void) {
+#ifdef NV_TOUCH_UI
+  return layout_modo_mobile() && NV_TELA_H > NV_TELA_W;
+#else
+  return 0;
+#endif
+}
+static int heroServidor(void);
+static int heroSpecAtivo(void);
+static int rolagemTransitando(void);
+static void rolagemAbrirAba(void);
+static int rolagemArmarReacao(int c, int acao);
+static int rolagemReacaoValida(int c);
+static void rolagemReacaoAtivar(int c, int acao);
+static void revalidarIdx(void);
+static void heroSpecFecharOverlays(void);
+static int minutosDe(const char *s);
 static float larguraTextoHero(void) {
-  return detalheRetrato() ? fminf(NV_DETW2_TEXTO_W, NV_TELA_W - 192.0f) : NV_DETW2_TEXTO_W;
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo() && !heroServidor()) return fminf(860, NV_TELA_W-NV_DETP_X-48);
+#endif
+  if (heroServidor()) return 700.0f;
+  return detalheRetrato() ? fminf(NV_DETW2_TEXTO_W, NV_TELA_W - 192.0f) :
+    ajustes_detalhe_topo()==1 ? 900 : 1040;
 }
 static float larguraLogoHero(void) {
-  return detalheRetrato() ? fminf(NV_DETW_LOGO_MAXW, larguraTextoHero()) : NV_DETW_LOGO_MAXW;
+  return detalheRetrato() ? fminf(NV_DETW_LOGO_MAXW, larguraTextoHero()) : 768.0f;
 }
 static float larguraDetalhes(void) {
-  return detalheRetrato() ? fminf(NV_DETF_DET_W, NV_TELA_W - ANC(NV_DETP_X) * 2) : NV_DETF_DET_W;
+  return detalheRetrato() ? fminf(NV_DETF_DET_W, NV_TELA_W - NV_DETP_X * 2) : NV_DETF_DET_W;
 }
 static GfxRect heroAcaoRect(float *x, float *cy, float w, float h) {
   if (detalheRetrato() && *x + w > NV_TELA_W - 96.0f) {
@@ -140,9 +239,9 @@ static GfxRect heroAcaoRect(float *x, float *cy, float w, float h) {
 // os desenham, la embaixo; subiram porque larguraItem e xItem, no topo,
 // precisam deles para posicionar as SECOES novas.
 // Glass UI (mockup "Detalhe", "Mais como este"): cartaz 218x327, vao 24.
-#define REL_CARD_W   (212.0f * gfx_poster_k())
-#define REL_CARD_H   (318.0f * gfx_poster_k())
-#define REL_CARD_GAP  (32.0f + 8.0f * NV_DETP_ESP)
+#define REL_CARD_W   200.0f
+#define REL_CARD_H   300.0f
+#define REL_CARD_GAP  24.0f
 
 // MINI CARD DA COLECAO (#194, 2a volta). Um cartao UNICO deitado, e nao uma
 // fileira de cartazes: o dono viu a lista de nomes e pediu algo que "nao fique
@@ -152,29 +251,28 @@ static GfxRect heroAcaoRect(float *x, float *cy, float w, float h) {
 #define COL_CARD_H   300.0f
 #define COL_CARD_RAIO 24.0f
 #define COL_CARD_PAD  36.0f
-// MUSICAS: um painel de vidro so (capa, trilha, QR para o celular, Guardar).
-#define MUS_W         1140.0f
-#define MUS_H         340.0f
-#define MUS_CAPA      228.0f
+#define MUS_W          960.0f
+#define MUS_H          292.0f
+#define MUS_CAPA       200.0f
 #define MUS_QR        190.0f
 // Cartazes em escada no lado direito do card: o da frente e o primeiro da
 // saga, os de tras menores e deslocados para a esquerda.
-#define COL_CAPA_H   (228.0f * gfx_poster_k())
-#define COL_CAPA_W   (152.0f * gfx_poster_k())
-#define COL_CAPA_DX   (72.0f * gfx_poster_k())
+#define COL_CAPA_H   228.0f
+#define COL_CAPA_W   152.0f
+#define COL_CAPA_DX   72.0f
 // Tela de lista: coluna da colecao a esquerda, partes a direita.
 #define COLL_TOPO    120.0f
 #define COLL_ESQ_W   420.0f
 #define COLL_X       620.0f
 #define COLL_LIN_H   236.0f
 #define COLL_LIN_GAP  18.0f
-#define COLL_PO_W    (140.0f * gfx_poster_k())
-#define COLL_PO_H    (210.0f * gfx_poster_k())
+#define COLL_PO_W    140.0f
+#define COLL_PO_H    210.0f
 
 static float colecaoTopo(void) { return detalheRetrato() ? 480.0f : COLL_TOPO; }
 static GfxRect colecaoListaRect(void) {
-  float x = detalheRetrato() ? ANC(NV_DETP_X) : COLL_X;
-  return (GfxRect){x, colecaoTopo(), NV_TELA_W - ANC(NV_DETP_X) - x, NV_TELA_H - colecaoTopo() - 60.0f};
+  float x = detalheRetrato() ? NV_DETP_X : COLL_X;
+  return (GfxRect){x, colecaoTopo(), NV_TELA_W - NV_DETP_X - x, NV_TELA_H - colecaoTopo() - 60.0f};
 }
 
 // Cartao de produtora/rede: o dobro aproximado do `.detail-company-card` do web
@@ -182,9 +280,9 @@ static GfxRect colecaoListaRect(void) {
 // Glass UI (mockup "Detalhe", "Producao"): o .estu e uma pilula de 52 com o
 // nome em 18/500 a 80%, padding 22, vao 12, quebrando linha na largura da
 // coluna.
-#define EST_CARD_W 240.0f
-#define EST_CARD_H   100.0f
-#define EST_GAP       (18.0f + 8.0f * NV_DETP_ESP)
+#define EST_CARD_W 360.0f
+#define EST_CARD_H   180.0f
+#define EST_GAP       18.0f
 #define EST_PAD       22.0f
 // MEDIDO na referencia (TCL, 1920x1080): cartao 722x466, vao 25, canto 20.
 // 722x466 era o MEDIDO na TCL; o dono, olhando a C9 em 19/09/2026, mandou
@@ -192,10 +290,10 @@ static GfxRect colecaoListaRect(void) {
 // 600x340 mantem a proporcao e as seis linhas de texto com leading de 30.
 // Glass UI (mockup "Detalhe", "O que estao dizendo"): tres blocos .gl de
 // 560x230 com vao de 24, padding 28, raio 26.
-#define COM_CARD_W   600.0f
-#define COM_CARD_H   340.0f
+#define COM_CARD_W   556.0f
+#define COM_CARD_H   212.0f
 #define COM_PAD       24.0f
-#define COM_CARD_GAP  (22.0f + 8.0f * NV_DETP_ESP)
+#define COM_CARD_GAP  24.0f
 // Altura da CHAMADA das duas secoes sob demanda: a linha do titulo (TXT_HEADLINE,
 // 38), a da procedencia e a do custo (TXT_DET_META2, 23), com os mesmos vaos
 // que o cabecalho dos proprios modulos usa. Constante e nao medida por txt_linha
@@ -215,6 +313,8 @@ static GfxRect colecaoListaRect(void) {
 
 static HomeItem item;
 static int  aberto = 0, saindo = 0;
+static int  detEpAlvoT = 0, detEpAlvoE = 0;
+static unsigned ciclo = 0;
 static int  idx = 0;                 // titulo atual dentro do acervo
 // A IDENTIDADE do titulo aberto, e uma copia dele. Ver revalidarIdx.
 // Do tamanho do CatItem.imdb: com [24] o id de canal ao vivo ("pp-live:...",
@@ -270,6 +370,9 @@ static int  pedAbrir = -1;
 // vez de voltar ao titulo anterior (dono, 05/10/2026). Zerada quando a pagina
 // nasce de fora; app.c avisa cada troca por detail_volta_notar.
 static int  voltaPilha[8], nVolta, voltando;
+static struct { int fileira,coluna,nivel,botao,temporada,aba; float y; int colunas[N_SECOES]; } voltaEstado[8];
+static int restaurarVolta;
+static int trilhaPendente, trilhaVolta = -1;
 // Foco DENTRO da aba "Mais como este", que e uma lista vertical propria e nao
 // uma das fileiras horizontais do focus.c.
 static int  relFoco;
@@ -277,6 +380,7 @@ static int  relFoco;
 // inteira em ordem, uma parte por linha. Mesmo papel da ficha da pessoa: outra
 // tela, que come os eventos enquanto esta aberta e sai inteira no Voltar.
 static int   colListaAberta, colListaFoco;
+static float colListaEntrada;
 static float colListaScroll, colListaVel;
 static void abrirListaColecao(void);
 static void abrirParteColecao(void);
@@ -287,20 +391,31 @@ static int  ratTemp;
 // 1 depois que ratTemp foi conciliado com a temporada da PAGINA usando a lista
 // do Trakt ja carregada. Zero enquanto a lista nao chegou — ver detail_atualizar.
 static int  ratSinc;
-#define PES_FOTO_W   (280.0f * gfx_poster_k())
-#define PES_FOTO_H   (420.0f * gfx_poster_k())
-#define PES_COL_X    (ANC(NV_DETP_X) + PES_FOTO_W + 56.0f)
-#define PES_CARD_W   (212.0f * gfx_poster_k())
-#define PES_CARD_H   (318.0f * gfx_poster_k())
+#define PES_FOTO_W   280.0f
+#define PES_FOTO_H   420.0f
+#define PES_COL_X    (NV_DETP_X + PES_FOTO_W + 56.0f)
+#define PES_CARD_W   212.0f
+#define PES_CARD_H   318.0f
 #define PES_CARD_GAP  32.0f
 #define PES_POR_LINHA  6
 static int pessoaColunas(void) {
   if (!detalheRetrato()) return PES_POR_LINHA;
-  int n = (int)((NV_TELA_W - ANC(NV_DETP_X) - PES_COL_X + PES_CARD_GAP) / (PES_CARD_W + PES_CARD_GAP));
+  int n = (int)((NV_TELA_W - NV_DETP_X - PES_COL_X + PES_CARD_GAP) / (PES_CARD_W + PES_CARD_GAP));
   return n < 1 ? 1 : n > PES_POR_LINHA ? PES_POR_LINHA : n;
 }
 
 static int maisAcoes;
+static float acoesVis, acoesVel;
+static int acoesJuntos;
+static int topoVersao(void) { return ajustes_detalhe_topo() != 1; }
+static int topoPessoal(void) { return ajustes_detalhe_topo() != 0; }
+static VaiTocar vaiTocar;
+static int focoVersao;
+static float versaoFoco;
+static GfxRect versaoRect;
+static int focoTrava;
+static float travaFoco;
+static GfxRect travaRect;
 static int  botao = 0;      // botao em foco no hero
 static GfxRect maisAncora;  // onde o "..." foi desenhado (ilha detmais.h)
 // A ILHA DE AMIGOS (quem assistiu/gostou deste titulo), logo abaixo dos botoes:
@@ -308,8 +423,17 @@ static GfxRect maisAncora;  // onde o "..." foi desenhado (ilha detmais.h)
 // nela, baixo nela entra nas secoes, cima volta aos botoes. OK pede ao roteador
 // (app.c) para abrir o painel Social na atividade deste titulo.
 static int  focoAmigos = 0;
+static int focoServidor = -1, fonteServidorPedida = -1;
+static unsigned char servidoresDisponiveis;
+static float serverActionFocus[3], serverChipFocus[3];
+static int srvAvailabilityIndex = -1;
+static unsigned srvAvailabilityVersion;
+static void ponteiroServidor(int p, int unused) { (void)unused; nivel = 0; focoVersao = 0; focoTrava = 0; focoAmigos = 0; focoServidor = p; }
 static int  pedAmigos = 0;
 static int  pedExplorar = 0;   // circular "Explorar": o roteador abre a toca neste titulo
+static int  pedExplorarSelo = -1; // selo do Farol que pediu (FP_SELO_*), -1 = generico
+static int32_t pedExplorarSeloId = 0; // id do selo (TMDB > 0 ou hash local < 0)
+static char pedExplorarFio[64];   // fio cru do selo (kw de tema ou genero local)
 #define DET_PTR_AMIGOS 99
 #define NV_DETW_AMIGOS_H   76.0f
 #define NV_DETW_AMIGOS_GAP 18.0f
@@ -320,50 +444,134 @@ static int  amigosDoTitulo(AmigosTitulo *t) {
 // O ULTIMO EPISODIO da serie (a ultima temporada que o extras conhece), para
 // "Rafa terminou a série". 0/0 = nao se sabe ainda: a frase nunca e afirmada.
 static void ultimoEpisodio(int *t, int *e);
-static int  pedReproduzir = 0, pedMarcar = 0, pedFontes = 0;
-// O EPISODIO TRAVADO COM O PEDIDO DE FONTES (#513). A folha rouba o foco do
-// teclado: uma seta na folha nao chega a detail_evento, mas o menu do
-// episodio e as animacoes podem mover `foco` — e a escolha na folha lia
-// detail_ep_foco DEPOIS, no episodio em andamento em vez do card escolhido.
-// Trava com o pedido; detail_pediu_fontes entrega os dois e o roteador
-// (app.c) arma o episodio antes de abrir a folha.
-static int  pedFontesT = 0, pedFontesE = 0;
+static int  pedReproduzir = 0, pedReproduzirExterno = 0, pedMarcar = 0, pedFontes = 0;
 // Marcar como ASSISTIDO. Separado de pedMarcar, que e "adicionar a lista".
 static int  pedAssistido = 0;
 static char pedAssistidoId[24];
+static char pedAssistidoTipo[8];   // o tipo do titulo do pedido (com o id)
+// A INTENCAO do pedido, fixada no gesto: 1 marcar, 0 desmarcar. O roteador
+// aplica ESTE valor (idempotente), nunca o inverso do estado que ele relê:
+// uma sincronizacao do historico entre o OK e o roteador nao vira Mark em Unmark.
+static int  pedAssistidoIntencao = -1;
 static int  pedDoInicio = 0;         // botao "Reproduzir desde o inicio"
 static Uint32 okDesceEm = 0;
+// O GESTO DE OK E DE UMA TECLA FISICA E DE UMA ACAO (okgesto.h): o .tpk manda
+// Return, KP_Enter e Select como SDLK_RETURN com o scancode da tecla. So o
+// KEYUP da MESMA tecla conclui; no hero [spec] vale a acao armada no KEYDOWN,
+// nao o indice no KEYUP (o trailer pode entrar na linha no meio do gesto).
+static int okTecla = 0, okAcaoArmada = -1;
+// O TITULO DO GESTO, tirado no KEYDOWN junto com a acao armada: o que o hero
+// mostrava (id, tipo, T/E). Mark e Rate escrevem NESTE alvo, nunca no que o
+// indice da pagina apontar no KEYUP (o catalogo pode ser republicado no meio).
+// A tecla cancelada (outra tecla com o OK descido) e engolida no despacho
+// comum, app_evento, antes de qualquer camada (detail_ok_tecla_armada).
+typedef struct { int tem, temEp, t, e; char imdb[64], tipo[8]; } HeroAlvo;
+static HeroAlvo okAlvo;
+static int okBloqueadoEntrada;
+static void okLimpar(void) { okDesceEm = 0u; okTecla = 0; okAcaoArmada = -1; okAlvo.tem = 0; okBloqueadoEntrada = 0; }
 static float pg = 0.0f;              // 0..1: hero -> pagina rolada
-static float pgAlvo = 0.0f;          // para onde pg vai (detail_transicao, vidro)
+static float alvoPg = 0.0f;         // destino do pg (detail_transicao)
+static float rolagemEntrada, rolagemDestino;
+static float rolagemTempDesl;
+static int rolagemDoHero;
+static int rolagemAba = -1;          // aba aberta pelos chips de About
+static int rolagemReacao = -1;       // -1: cartão de nota; demais: ação da fileira
 static Foco foco;
 static float animFoco[N_SECOES][N_ITENS];
+// Lower-section readers share the row focus/scroll springs.
+static int lowerList, lowerCursor, studioBrowse;
+static float lowerEnter, lowerScroll, lowerScrollVel, lowerTarget;
+static float lowerFocus[N_ITENS];
+static int lowerFeed(void);
+static int lowerCount(void);
+// C.13: section dim eases with the focus spring (1 focused row, .42 others) and
+// each section reveals once, the first time it is on screen after the open.
+static float secA[N_SECOES];
+static Uint32 secVisto[N_SECOES];
+static float secaoAlvo(int r);
 static float scrollSec[N_SECOES];    // rolagem HORIZONTAL de cada fileira
 static float scrollY = 0.0f;         // rolagem VERTICAL do documento
-static float corpoAlpha(float entrada) { return detalheRetrato() ? entrada : pg; }
+static int notaMinha(void) {
+  const CatItem *ci=cat_item(idx); DiarioTitulo d;
+  if (!ci) return 0;
+  int nota = reacao_nota(ci->imdb);
+  return nota ? nota : diario_titulo(0,ci->imdb,&d) ? d.nota10 : 0;
+}
+static void notaAbrir(void) {
+  reacao_detalhe_abrir(cat_item(idx));
+}
+static int detalheTemReviewLb(void) {
+  const CatItem *ci = cat_item(idx);
+  DiarioTitulo dt;
+  if (!ci || !ci->imdb[0]) return 0;
+  if (diario_titulo(0, ci->imdb, &dt) && (dt.flags & DIARIO_F_REVIEW)) return 1;
+  return companion_tem_resenha_lb(ci->imdb);
+}
+static void acionarEscreverNoCelular(void) {
+  const CatItem *ci = cat_item(idx);
+  CompDispositivo disps[COMP_MAX_DISPOSITIVOS];
+  if (ci && ci->imdb[0]) {
+    char lb[COMP_URL_MAX] = {0};
+    companion_resenha_link_lb(ci->imdb, lb, sizeof lb);
+    companion_definir_resenha(ci->imdb, notaMinha(), 0, lb);
+  }
+  if (companion_dispositivos(disps, COMP_MAX_DISPOSITIVOS) > 0 || companion_conectado_n() > 0) {
+    if (companion_chamar_celular("", COMP_MOTIVO_RESENHA)) {
+      ilha_avisar("companion", ILHA_INFO, "aj_smartphone",
+                  i18n("Chamando celular..."), 2500u, 0);
+      return;
+    }
+  }
+  if (companion_disponivel()) companionui_abrir_parear();
+}
+
+
+static float detalheExpo(float p) {
+  return p<=0 ? 0 : p>=1 ? 1 : 1-exp2f(-10*p);
+}
+static GfxRect detalheEscala(GfxRect r,float f,float escala) {
+  float dw=r.w*escala*f,dh=r.h*escala*f;
+  return (GfxRect){r.x-dw*.5f,r.y-dh*.5f,r.w+dw,r.h+dh};
+}
+// C.13: every tile takes the user's "Foco no cartaz" (focoprof.h). On: the
+// mock's spring growth plus the white ring; off: no ring, the shared 6 %.
+static float detalheFocoEscala(float escala) {
+  (void)escala;
+  return layout_desktop_ativo() ? .025f : FOCO_ZOOM;
+}
+static GfxRect detalheFoco(GfxRect r,float raio,float f,float escala,float a) {
+  r=detalheEscala(r,f,detalheFocoEscala(escala));
+  // Glass UI 2.0 (.cz.foco): quem esta em foco sobe, com a escala acima e a
+  // sombra caida, sem aro. "Borda no cartaz em foco" e o anel da Home; aqui o
+  // fio branco de 1 px competia com a elevacao.
+  gfx_vidro_elevacao(r,f,a);
+  if (layout_desktop_ativo()) foco_anel(r,raio,f,a);
+  return r;
+}
+static float corpoAlpha(float entrada) { return entrada; }
 // No telefone o documento ja aparece no topo; a grade de arte precisa ser
 // a unica camada de conteudo durante a entrada e a saida tambem.
 static int corpoSobArte(void) {
   return telefoneui_ativo() && trocaarte_visivel() > 0.005f;
 }
-static int corpoOculto(int serie) {
-  return !detalheRetrato() && !serie && pg <= .01f && scrollY < 1.0f;
-}
+static int corpoOculto(int serie) { (void)serie; return 0; }
 // Velocidade da mola de 2a ordem da rolagem (anim_mola2): partida macia e
 // cauda exponencial, a MESMA curva que a home mede. A de 1a ordem que estava
 // aqui partia na velocidade maxima e o primeiro quadro ja saltava 12%.
-static float velSec[N_SECOES], velY = 0.0f;
+static float velSec[N_SECOES], alvoScrollSec[N_SECOES], velY = 0.0f;
 #ifdef NV_TOUCH_UI
-static ToqueRolagem toqueDetalhe, toqueSec[N_SECOES], toqueColecao, toquePessoa;
+static ToqueRolagem toqueDetalhe, toqueSec[N_SECOES], toqueColecao, toquePessoa, toqueLower;
 static int toqueSecAtiva = -1;
 static float toquePessoaOffset;
 static void toqueDetalheLimpar(void) {
+  toquerol_limpar(&toqueLower);
   toquerol_limpar(&toqueDetalhe); toquerol_limpar(&toqueColecao); toquerol_limpar(&toquePessoa);
   for (int r = 0; r < N_SECOES; r++) toquerol_limpar(&toqueSec[r]);
   toqueSecAtiva = -1;
 }
 static void toqueDetalheSincronizarModo(void) {
   static int mobileAntes;
-  int mobile = telefoneui_ativo();
+  int mobile = layout_rolagem_livre();
   if (!mobile) {
     toqueDetalheLimpar();
     toquePessoaOffset = 0;
@@ -386,6 +594,7 @@ static RevelaArte revEp[DET_REV_EP], revRel[EX_REL_MAX];
 // a arte volta e fica); `trailerFade` e a mistura arte -> video.
 static Uint32 trailerDesde = 0;
 static int    trailerTentado = 0;
+static int    trailerCartaoPend = -1;   // card whose native search is running; its YouTube opens if that finds nothing
 // ESCADA COM PRAZO do autoplay na Samsung: a fonte aberta (TRF_APPLE,
 // TRF_YOUTUBE de trailerfonte.h), 0 = nada aberto, -1 = acabou a escada. Antes a pagina abria a Apple e esperava para
 // sempre — o log 1646 mostra o HLS pedido e nenhuma linha depois. Agora, sem
@@ -394,10 +603,7 @@ static int    trailerTentado = 0;
 static int    trailerEtapa = 0;
 static Uint32 trailerPrazo = 0;
 #ifdef __EMSCRIPTEN__
-// 1 = the chain began with the dubbed YouTube trailer: fallback is Apple -> IMDb.
-static int    trailerDublado = 0;
-// 1 = the chain is the fullscreen "Watch trailer": same fallback, reopened fullscreen.
-static int    trailerEtapaCheia = 0;
+static int trailerDublado, trailerEtapaCheia;
 #endif
 // ESQUERDA no comeco de QUALQUER fileira da pagina (e na coluna 0 da
 // filmografia, e na lista da colecao): o app abre a barra lateral POR CIMA da
@@ -405,14 +611,15 @@ static int    trailerEtapaCheia = 0;
 // 03/10: "pode abrir por cima"). Antes a tecla ligava `saindo` junto e a
 // pagina fechava para a barra abrir sobre a tela de baixo. Voltar/DIREITA na
 // barra devolvem o foco aqui; um destino escolhido fecha a pagina (app.c).
-static int    pediuRelogio;
 static int    pediuMenu = 0;   // ESQUERDA na borda: abrir a barra por cima (ver app.c)
+static int    pediuRelogio = 0; // CIMA no hero: focar a ilha do relogio (app.c)
+static int    pedFontesT = 0, pedFontesE = 0;   // episodio travado junto do pedido de fontes
 // A barra esta aberta por cima (detail_sob_menu): o trailer segue tocando,
 // MUDO, e o som volta quando ela fecha. `somAntesMenu` lembra se tinha som.
 static int    sobMenu = 0, somAntesMenu = 0;
 static float  trailerFade = 0.0f;
 
-// --- CARROSSEL DA DINAMICA (layout "Dinâmica" da home) ----------
+// --- CARROSSEL DA DINAMICA (layout "Dinâmica (Apple TV)" da home) ----------
 //
 // Na Dinamica o titulo aberto de uma fileira vira um CARTAO grande, quase da
 // tela, com a borda dos vizinhos da mesma fileira espiando dos dois lados; a
@@ -509,6 +716,7 @@ static const char *trailerFonte(int k, int *qual, int cheia) {
   if (qual) *qual = 0;
   if (ci && ci->imdb[0]) {
     c.apple = trailerapple_url(ci->imdb);
+    c.appleIdiomaPreferido = trailerapple_idioma_preferido(ci->imdb);
     c.appleRespondeu = trailerapple_respondeu(ci->imdb);
     // IMDb tambem na Samsung quando a build tem por onde perguntar (#136):
     // MP4 direto no <video> do app, antes do iframe do YouTube.
@@ -571,15 +779,54 @@ static int temporada = 0;            // temporada ESCOLHIDA (nao a focada)
 // episodios usa este indice enquanto o foco esta na fileira de temporadas —
 // antes a troca de temporada arrastava o FOCO para o episodio, e com isso o
 // D-pad saia da fileira de abas: nao dava para passar da segunda temporada.
+static int epRevelaT = -1, epRevelaE = -1;
+static int epOculto(const CatEp *ep) {
+  const CatItem *ci = cat_item(idx);
+  return ep && ci && ajustes_desfocar_nao_assistidos() &&
+         !(ep->temporada == epRevelaT && ep->episodio == epRevelaE) &&
+         // The episode being resumed was already seen in part (mock: T1:E3 shown).
+         !(ci->progresso > 0 && ci->temporada == ep->temporada && ci->episodio == ep->episodio) &&
+         vistoep_estado(ci->imdb, ep->temporada, ep->episodio) != 1;
+}
 static int    epAncora = 0;
 static int    epEscolhido;
 static int episodioPadrao(int *temp, int *epis, int *origem);
 static void sincronizarEpisodioPadrao(void);
-static RevelaVarre epVarre = {.alvo=-1};
-static float epSheen;
 // Comentarios: 0 = da SERIE, 1 = do EPISODIO. E o seletor que a referencia poe
 // sob "Avaliações do Trakt". Em filme nao existe e fica cravado em 0.
+static int ehSerie(void);
 static int comentEp = 0;
+static unsigned char comRevelados[2][EX_COMENT_MAX];
+static int comInteiro = -1;
+static int comLeitor = -1, comLeitorEp;
+static OkGesto comLeitorGesto;
+static PessoaBioResumo bioElenco;
+static int comOculto(int i) {
+  int ep=ehSerie() && comentEp;
+  return i>=0 && i<EX_COMENT_MAX && !comRevelados[ep][i] &&
+    extras_comentario_spoiler(ep, i);
+}
+static void comAbrir(int i) {
+  int ep=ehSerie() && comentEp;
+  int n=ep ? extras_n_comentarios_ep() : extras_n_comentarios();
+  if (i<0 || i>=n || i>=EX_COMENT_MAX) return;
+  if (comOculto(i)) comRevelados[ep][i]=1;
+  else comInteiro=i;
+}
+static void comAbrirLeitor(int ep, int i) {
+  int n=ep ? extras_n_comentarios_ep() : extras_n_comentarios();
+  if (i<0 || i>=n) return;
+  char data[64];
+  desc_data_extenso(extras_comentario_data(ep,i),data,sizeof data);
+  sinopse_comentario(ep ? extras_comentario_ep_usuario(i) : extras_comentario_usuario(i),
+    ep ? extras_comentario_ep_texto(i) : extras_comentario_texto(i),
+    data,
+    ep ? extras_comentario_ep_nota(i) : extras_comentario_nota(i),
+    ep ? extras_comentario_ep_curtidas(i) : extras_comentario_curtidas(i),
+    extras_comentario_respostas(ep,i),extras_comentario_spoiler(ep,i),i+1,n);
+  comLeitor=sinopse_aberta() ? i : -1;
+  comLeitorEp=ep;
+}
 // O EPISODIO DOS COMENTARIOS: o ultimo que o foco pisou na fileira de
 // episodios (temporada/numero), 0 enquanto o foco nao passou por la. O dono
 // (20/09/2026): "nao ta seguindo o episodio selecionado" — episodioAlvo() so
@@ -692,22 +939,21 @@ typedef enum { SEC_TEMPORADAS, SEC_EPISODIOS, SEC_ABAS_INFO, SEC_ELENCO, SEC_REL
 // serie tem a propria tabela porque o enum (que a serie usava como ordem do
 // D-pad) mantem as Notas depois da audiencia.
 static const int ORDEM_FILME[] = {
-  SEC_NOTAS, SEC_TEMPORADAS, SEC_EPISODIOS, SEC_ABAS_INFO, SEC_ELENCO, SEC_RELACIONADOS,
-  SEC_AUD_ARCO, SEC_AUD_RADAR, SEC_AUD_DIGITAL, SEC_NOTAS_EP,
-  SEC_TRAILERS, SEC_COLECAO, SEC_MUSICAS, SEC_COMENTARIOS,
-  SEC_ESTUDIOS, SEC_FRASES, SEC_DETALHES, SEC_PROGTEMP };
+  SEC_NOTAS, SEC_TRAILERS, SEC_ELENCO, SEC_ABAS_INFO, SEC_COLECAO, SEC_RELACIONADOS, SEC_MUSICAS, SEC_COMENTARIOS,
+  SEC_FRASES, SEC_DETALHES, SEC_ESTUDIOS, SEC_TEMPORADAS, SEC_EPISODIOS,
+  SEC_AUD_ARCO, SEC_AUD_RADAR, SEC_AUD_DIGITAL, SEC_NOTAS_EP, SEC_PROGTEMP };
 // NUMEROS DA TEMPORADA (Glass UI 1.8, mockup "Notas e graficos"): os tres
 // graficos da serie viraram UM bloco logo depois das Notas. Ele usa a fileira
 // SEC_AUD_ARCO (SEC_NUMEROS); RADAR, DIGITAL e NOTAS_EP ficaram sem colunas.
 static const int ORDEM_SERIE[] = {
   SEC_TEMPORADAS, SEC_EPISODIOS, SEC_PROGTEMP, SEC_NOTAS, SEC_AUD_ARCO, SEC_ABAS_INFO, SEC_ELENCO,
-  SEC_RELACIONADOS, SEC_AUD_RADAR, SEC_AUD_DIGITAL, SEC_NOTAS_EP,
-  SEC_TRAILERS, SEC_COLECAO, SEC_MUSICAS, SEC_COMENTARIOS,
-  SEC_ESTUDIOS, SEC_FRASES, SEC_DETALHES };
+  SEC_COLECAO, SEC_TRAILERS, SEC_RELACIONADOS, SEC_AUD_RADAR, SEC_AUD_DIGITAL, SEC_NOTAS_EP,
+  SEC_MUSICAS, SEC_COMENTARIOS, SEC_FRASES, SEC_DETALHES, SEC_ESTUDIOS };
 #define N_ORDEM ((int)(sizeof ORDEM_FILME / sizeof ORDEM_FILME[0]))
 #define SEC_NUMEROS SEC_AUD_ARCO
 static int ehSerie(void);
 static const int *ordemSecoes(void) { return ehSerie() ? ORDEM_SERIE : ORDEM_FILME; }
+
 // Definida adiante, junto do resto das consultas ao catalogo; declarada aqui
 // porque recalcularLayout, cabecalhoDe e nAvaliaveis, todas acima dela,
 // precisam separar serie de filme.
@@ -715,7 +961,10 @@ static int ehSerie(void);
 static int nAbasInfo(void);
 static float estAltura(void);
 static float yItem(int r, int c);
+static int epModerno(void);
 static int epApple(void);
+static float epTempH(void);
+static float epCardH(void);
 static float epExtraAltura(void);
 static float epAppleExtra(void);
 static float notasBloco(void);
@@ -723,17 +972,37 @@ static float notasTopoSerie(void);
 static float progTopoSerie(void);
 static float numerosTopoSerie(void);
 static float alturaSecao(int r);
+static int notaFonte(int c);
+static int nNotasTiles(void);
 static float epTempY(void);
 static float epRowY(void);
 static float serieGrupo(int r);
 static const NotasSecao *notasDados(void);
 static float alturaCabComentarios(void);
 static int temporadaEm(int c);
-static int colTemp(int pos);   // coluna da fileira de temporadas (0 = shuffle)
-static int posTemp(int c);
 static int epAbsoluto(int c);
 static int epVisiveis(void);
+static int topoFonteDisponivel(void);
+static int nTemporadasReais(void) {
+  const CatItem *ci=cat_item(idx);
+  return ehSerie() && ci ? ci->nTemporadas : 0;
+}
 static int epNaoExibido(const CatEp *ep);
+static int temLembreteTemporada(void);
+// Quantas ABAS de temporada a serie tem (sem o botao de aleatorio).
+static int nTemps(void) {
+  const CatItem *ci = cat_item(idx);
+  if (!ehSerie() || !ci || ci->nTemporadas <= 0) return 0;
+  return ci->nTemporadas < N_ITENS - 1 ? ci->nTemporadas : N_ITENS - 1;
+}
+// O botao de episodio aleatorio e a PRIMEIRA coluna da fileira, antes da
+// Temporada 1 (dono, #205): no fim de uma serie de muitas temporadas ele caia
+// fora da tela. Daqui para baixo a coluna 0 e dele e as abas comecam na 1.
+static int ehShuffle(int c) { int n = nTemps(); return n > 0 && c == 0; }
+// Coluna da fileira que carrega a temporada na posicao `pos`, e a volta.
+static int colTemp(int pos) { return pos + 1; }
+static int posTemp(int c)   { return c - 1; }
+static int temporadaLembrete(int c) { return c==colTemp(nTemporadasReais()) && temLembreteTemporada(); }
 static float baseDaAbaAtiva(void);
 // A TEMPORADA ESCOLHIDA NA PAGINA, traduzida para o indice de extras.h.
 //
@@ -767,6 +1036,7 @@ static void abrirAudiencia(void) {
   if (ci && ci->imdb[0] && t >= 0) {
     int numeros[EX_EP_MAX], notas[EX_EP_MAX];
     int i, n = extras_n_eps(t);
+    if (n <= 0 && heroSpecAtivo()) return;
     if (n > EX_EP_MAX) n = EX_EP_MAX;
     for (i = 0; i < n; i++) {
       numeros[i] = extras_ep_numero(t, i);
@@ -785,8 +1055,6 @@ static const char *COM_ROT[2];
 static const char *rotuloPilulaCom(int k);
 static int   nPilulasCom(void);
 static int   nCartoesCom(void);
-static int comLeitorIndice;
-static void abrirComentario(int i);
 static float larguraPilulaCom(const char *rot);
 static int  secaoN(int r);
 static float alturaSecao(int r);
@@ -817,6 +1085,19 @@ static float docFim = NV_DETP_FIM;
 // Cabecalho de secao: so o filme tem. Na serie o rotulo "Temporadas" e desenhado
 // pelo caminho antigo, e "Elenco" ficaria repetindo a aba "Criador e elenco"
 // logo acima (ver detail.c:1611).
+// A DIREITA do cabecalho, a linha de contexto do mockup v2 ("OK abre no
+// player, com som", "Trakt · ordenado por curtidas"): cinza 21px, alinhada
+// na margem direita. NULL = sem linha (Notas ja tem a classificacao ali).
+static const char *dicaSecao(int r) {
+  switch (r) {
+    case SEC_TRAILERS:     return layout_desktop_ativo() ? NULL : "OK abre no player, com som";
+    case SEC_COMENTARIOS:  return "Trakt · ordenado por curtidas";
+    case SEC_PROGTEMP:     return NULL;
+    case SEC_COLECAO:      return ehSerie() ? NULL : "ordem de lançamento";
+    default:               return NULL;
+  }
+}
+
 static const char *cabecalhoDe(int r) {
   // TRAILERS E A EXCECAO na serie (#123): a fileira entrou empilhada abaixo
   // das bandas de audiencia e nao ha aba acima dela que diga o que ela e.
@@ -824,20 +1105,35 @@ static const char *cabecalhoDe(int r) {
   // DENTRO da secao, e ao lado do "Trailers" e do "Estúdios" do filme parecia
   // de outra pagina. Agora e o mesmo TXT_HEADLINE, com o mesmo vao.
   if (r == SEC_NOTAS) return "Notas";
+  if (r == SEC_PROGTEMP) return "Seu progresso";
   if (r == SEC_NOTAS_EP) return "Notas por episódio";
-  if (r == SEC_RELACIONADOS) return "Recomendações";
-  if (r == SEC_ELENCO && nAbasInfo() <= 1) return "Elenco";
+  if (r == SEC_RELACIONADOS) return "Mais como este";
   if (r == SEC_MUSICAS) return "Músicas";
+  if (r == SEC_ELENCO) return "Elenco";
+  if (r == SEC_ESTUDIOS) return "Estúdios e produção";
   if (ehSerie()) {
-    if (r == SEC_TRAILERS) return "Trailers";
+    if (r == SEC_TRAILERS) return "Trailers e extras";
     if (r == SEC_ESTUDIOS) return "Redes e estúdios";
+    if (r == SEC_COLECAO) {
+      static char cab[160];
+      const char *nome = extras_colecao_nome();
+      if (nome && nome[0]) snprintf(cab, sizeof cab, i18n("Universo %s"), nome);
+      else snprintf(cab, sizeof cab, "%s", i18n("Universo"));
+      return cab; }
     return NULL;
   }
   switch (r) {
     case SEC_ELENCO:   return "Elenco";
-    case SEC_TRAILERS:     return "Trailers";
+    case SEC_TRAILERS:     return "Trailers e extras";
     case SEC_RELACIONADOS: return "Recomendações";
-    case SEC_COLECAO:      return "Coleção";
+    case SEC_COLECAO: {
+      // "Do mesmo autor" only when the row really is the book author's
+      // adaptations (extras.c); a franchise is named as itself.
+      static char cab[160];
+      const char *nome = extras_colecao_nome();
+      if (extras_colecao_do_autor()) snprintf(cab, sizeof cab, i18n("Do mesmo autor · %s"), nome);
+      else snprintf(cab, sizeof cab, "%s", nome[0] ? nome : i18n("Coleção"));
+      return cab; }
     // Sem cabecalho de secao: a propria secao ja abre com "trakt Comentários" e
     // o subtitulo "Avaliações do Trakt". Com os dois saiam DOIS titulos
     // empilhados dizendo a mesma coisa.
@@ -899,6 +1195,7 @@ static const CatEp *primeiroEpRegular(void) {
   return primeiro;
 }
 
+
 static int epVisiveis(void) {
   int alvo = temporadaEm(temporada), n = cat_n_episodios(idx), i, q = 0;
   if (n < 1) return 0;
@@ -919,6 +1216,9 @@ static void irParaTemporada(int c, int moverFoco) {
   epAncora = 0;
   foco.colunaLembrada[SEC_EPISODIOS] = 0;
   if (moverFoco && epVisiveis() > 0) { foco.fileira = SEC_EPISODIOS; foco.coluna = 0; }
+  // A ABA PEDE A TEMPORADA (#787): ausente ou truncada pelo teto da lista,
+  // desc_episodios a completa do /meta guardado; inteira, ele sai na hora.
+  if (ehSerie()) desc_episodios(idx, temporadaEm(temporada));
 }
 
 // OK NUMA COLUNA DO GRAFICO "Seu progresso": a pagina passa para aquela
@@ -992,7 +1292,7 @@ static void tocarAleatorio(void) {
   foco.fileira = SEC_EPISODIOS; foco.coluna = c;
   epAncora = c; foco.colunaLembrada[SEC_EPISODIOS] = c;
   comEpT = t; comEpE = e;
-  pedReproduzir = 1;
+  pedReproduzir = 1; pedReproduzirExterno = 0;
 }
 
 // Troca de temporada pela PONTA da fileira de episodios (dir=+1 direita,
@@ -1036,7 +1336,24 @@ static int relacionadosCarregando(void) {
 // O PAR DA LINHA (filme, Glass UI): quem divide a linha com quem.
 static int parEsq(int r) { (void)r; return -1; }
 static int parDir(int r) { (void)r; return -1; }
+static const int ABAS_ROLAGEM[] = {
+  SEC_EPISODIOS, SEC_NOTAS, SEC_ELENCO, SEC_TRAILERS, SEC_COMENTARIOS, SEC_FRASES, SEC_MUSICAS
+};
+#define N_ABAS_ROLAGEM ((int)(sizeof ABAS_ROLAGEM / sizeof ABAS_ROLAGEM[0]))
+#define DET_ROLAGEM_INICIO (325.0f / (1.0f - .65f))
+
+static int rolagemSecaoDaAba(int coluna) {
+  int i = coluna + !ehSerie();
+  return ABAS_ROLAGEM[i < 0 ? 0 : i >= N_ABAS_ROLAGEM ? N_ABAS_ROLAGEM-1 : i];
+}
+
+static int rolagemTemOrbit(int r) {
+  return r == SEC_EPISODIOS || r == SEC_NOTAS || r == SEC_ELENCO || r == SEC_TRAILERS ||
+         r == SEC_MUSICAS || r == SEC_COMENTARIOS || r == SEC_FRASES;
+}
+
 static int secaoPresente(int r) {
+  if (heroSpecAtivo()) return r != SEC_NUMEROS && secaoN(r) > 0; // Números vive em Ratings; o vazio usa About.
   return secaoN(r) > 0 || (r == SEC_ELENCO && elencoCarregando()) ||
          (r == SEC_RELACIONADOS && relacionadosCarregando());
 }
@@ -1049,7 +1366,7 @@ static int secaoPresente(int r) {
 // nunca acima de 10% nem abaixo dos 33% de sempre.
 static float alvoQueCabe(float h) {
   float a = (NV_TELA_H - h - 40.0f) / NV_TELA_H;
-  if (a > NV_DETP_ALVO_FILEIRA) a = NV_DETP_ALVO_FILEIRA;
+  if (a > 178.0f/NV_TELA_H) a = 178.0f/NV_TELA_H;
   if (a < 0.10f) a = 0.10f;
   return a;
 }
@@ -1059,154 +1376,111 @@ static float vaoAntes(int r) {
     case SEC_NOTAS:        return 60.0f;
     case SEC_COMENTARIOS:  return 44.0f;
     case SEC_RELACIONADOS: return 83.0f;
-    case SEC_COLECAO: case SEC_FRASES: case SEC_MUSICAS: return 52.0f;
+    case SEC_COLECAO: case SEC_FRASES:    return 52.0f;
     case SEC_DETALHES: case SEC_ESTUDIOS: return 73.0f;
     default:               return NV_DETF_SEC_GAP;
   }
 }
 
+static float epDyFone;
 static void recalcularLayout(void) {
-  int r;
-  for (r = 0; r < N_SECOES; r++) { dxSec[r] = 0; wSec[r] = NV_TELA_W - ANC(NV_DETP_X) * 2; }
-  if (ehSerie()) {
-    // As quatro primeiras vem de MEDIDA ABSOLUTA na referencia; nao sao um
-    // empilhamento. As de baixo (comentarios) sim: elas ficam depois do elenco,
-    // cuja altura e conhecida.
-    const float G[N_SECOES] = {
-      NV_DETP_G_TEMP, NV_DETP_G_EP, NV_DETP_G_ABAS, NV_DETP_G_ELENCO, 0, 0
-    };
-    float y;
-    for (r = 0; r < N_SECOES; r++) {
-      topoSec[r] = conteudoSec[r] = ANC(G[r]) +
-        (r >= SEC_ABAS_INFO && r <= SEC_ELENCO ? epExtraAltura() : 0);
-      // NOTAS na serie: logo abaixo dos episodios, onde antes comecavam as abas
-      // (G_ABAS); o bloco inteiro empurra abas e elenco (epExtraAltura).
-      if (r == SEC_NOTAS) {
-        topoSec[r] = conteudoSec[r] = notasTopoSerie();
-        if (secaoN(r) > 0) conteudoSec[r] += NV_DETF_CAB_H + NV_DETF_CAB_GAP;
-      }
-      // NUMEROS DA TEMPORADA logo depois das Notas; o titulo e do proprio bloco.
-      if (r == SEC_NUMEROS) topoSec[r] = conteudoSec[r] = numerosTopoSerie();
-      if (r == SEC_PROGTEMP) topoSec[r] = conteudoSec[r] = progTopoSerie();
-      alvoSec[r] = (r == SEC_ABAS_INFO) ? NV_DETP_ALVO_ABAS
-                                        : NV_DETP_ALVO_FILEIRA;
+  static int ready, lastSeries, counts[N_SECOES];
+  static float heights[N_SECOES], lastScale, lastWidth, lastHeight;
+  float scale=gfx_escala_tela_txt();
+  static int lastFone, lastRolagem;
+  int fone=detalheRetratoFone() && !heroServidor();
+  int rolagem = heroSpecAtivo();
+  int changed=!ready || lastSeries!=ehSerie() || lastScale!=scale || lastFone!=fone || lastWidth!=NV_TELA_W || lastHeight!=NV_TELA_H || lastRolagem!=rolagem;
+  for (int r=0;r<N_SECOES;r++) {
+    int n=secaoN(r); float h=(rolagem ? secaoPresente(r) : n>0) ? alturaSecao(r) : 0;
+    if (counts[r]!=n || heights[r]!=h) changed=1;
+    counts[r]=n; heights[r]=h;
+  }
+  if (!changed) return;
+  ready=1; lastSeries=ehSerie(); lastScale=scale; lastFone=fone;
+  lastWidth=NV_TELA_W; lastHeight=NV_TELA_H; lastRolagem=rolagem;
+  if (rolagem) {
+    float y = DET_ROLAGEM_INICIO;
+    float topoAnterior = topoSec[foco.fileira];
+    const int *ordem = ordemSecoes();
+    for (int o = 0; o < N_ORDEM; o++) {
+      int r = ordem[o];
+      float margem = rolagemTemOrbit(r) || r == SEC_TEMPORADAS || r == SEC_PROGTEMP || r == SEC_ABAS_INFO ? 0 : 236;
+      topoSec[r] = y; conteudoSec[r] = y + margem;
+      alvoSec[r] = margem / NV_TELA_H; dxSec[r] = 0; wSec[r] = NV_TELA_W - 240;
+      if (r != SEC_TEMPORADAS) y += heights[r];
     }
-    alvoSec[SEC_NOTAS] = alvoQueCabe(alturaSecao(SEC_NOTAS));
-    alvoSec[SEC_NUMEROS] = alvoQueCabe(alturaSecao(SEC_NUMEROS));
-    alvoSec[SEC_PROGTEMP] = alvoQueCabe(alturaSecao(SEC_PROGTEMP));
-    docFim = ANC(NV_DETP_FIM);
-    // SECAO DO TRAKT NA SERIE: empilhada abaixo do elenco, como na referencia.
-    // Era o "falta a secao do trakt na de series" — ela existia so em filme.
-    //
-    // A base do ELENCO sai das medidas da SERIE, nao de NV_DETF_EL_ALT (193),
-    // que e a altura da fileira de elenco do FILME — foi o que eu usei antes e
-    // por isso a secao do Trakt caiu POR CIMA dos avatares.
-    //
-    // O empilhamento e: topo da fileira (EL_Y) + avatar + o vao ate o nome + o
-    // vao do nome ate o papel + a linha do papel. Mais UMA linha de folga
-    // porque nome comprido quebra em duas ("Geneva Robertson-Dworet" na propria
-    // captura do dono) e empurra o papel para baixo.
-    y = baseDaAbaAtiva() + NV_DETP_EL_GAP_TRAKT;
-    // Recommendations keep their own row and focus, directly below cast.
-    topoSec[SEC_RELACIONADOS] = conteudoSec[SEC_RELACIONADOS] = y;
-    if (secaoN(SEC_RELACIONADOS) > 0) {
-      conteudoSec[SEC_RELACIONADOS] += NV_DETF_CAB_H + NV_DETF_CAB_GAP;
-      y = conteudoSec[SEC_RELACIONADOS] + alturaSecao(SEC_RELACIONADOS) + NV_DETF_SEC_GAP;
-      if (y + NV_DETF_PAD_FIM > docFim) docFim = y + NV_DETF_PAD_FIM;
-    }
-
-    // AS TRES BANDAS DE AUDIENCIA vem antes dos comentarios, empilhadas pela
-    // mesma regra: nascem onde a aba ativa termina e empurram o que vem depois.
-    // Altura vinda do ultimo desenho (ver audAlt), porque cada grafico so diz
-    // quanto ocupou depois de desenhado.
-    for (r = SEC_AUD_RADAR; r <= SEC_AUD_DIGITAL; r++) {
-      topoSec[r] = conteudoSec[r] = y;
-      if (secaoN(r) <= 0) continue;
-      y += alturaSecao(r) + NV_DETF_SEC_GAP;
-      { float fim = y + NV_DETF_PAD_FIM - NV_DETF_SEC_GAP;
-        if (fim > docFim) docFim = fim; }
-    }
-    // NOTAS: heatmap por fonte e grade de episodios, com cabecalho proprio como
-    // os trailers logo abaixo (topo do grupo = linha do titulo).
-    for (r = SEC_NOTAS_EP; r <= SEC_NOTAS_EP; r++) {
-      topoSec[r] = conteudoSec[r] = y;
-      if (secaoN(r) <= 0) continue;
-      conteudoSec[r] = y + NV_DETF_CAB_H + NV_DETF_CAB_GAP;
-      y = conteudoSec[r] + alturaSecao(r) + NV_DETF_SEC_GAP;
-      { float fim = y + NV_DETF_PAD_FIM - NV_DETF_SEC_GAP;
-        if (fim > docFim) docFim = fim; }
-    }
-    // TRAILERS NA SERIE (#123), na posicao que o enum ja dava a eles (depois
-    // da audiencia, antes dos comentarios — a ordem do D-pad). Com cabecalho,
-    // como no filme: o topo do grupo e a linha do titulo, o conteudo abaixo.
-    topoSec[SEC_TRAILERS] = conteudoSec[SEC_TRAILERS] = y;
-    if (secaoN(SEC_TRAILERS) > 0) {
-      conteudoSec[SEC_TRAILERS] = y + NV_DETF_CAB_H + NV_DETF_CAB_GAP;
-      y = conteudoSec[SEC_TRAILERS] + alturaSecao(SEC_TRAILERS) + NV_DETF_SEC_GAP;
-      { float fim = y + NV_DETF_PAD_FIM - NV_DETF_SEC_GAP;
-        if (fim > docFim) docFim = fim; }
-    }
-    // MUSICAS NA SERIE: o album da temporada escolhida, com cabecalho, entre os
-    // trailers e os comentarios (a ordem do D-pad).
-    topoSec[SEC_MUSICAS] = conteudoSec[SEC_MUSICAS] = y;
-    if (secaoN(SEC_MUSICAS) > 0) {
-      conteudoSec[SEC_MUSICAS] = y + NV_DETF_CAB_H + NV_DETF_CAB_GAP;
-      y = conteudoSec[SEC_MUSICAS] + alturaSecao(SEC_MUSICAS) + NV_DETF_SEC_GAP;
-      { float fim = y + NV_DETF_PAD_FIM - NV_DETF_SEC_GAP;
-        if (fim > docFim) docFim = fim; }
-    }
-    topoSec[SEC_COMENTARIOS] = conteudoSec[SEC_COMENTARIOS] = y;
-    if (secaoN(SEC_COMENTARIOS) > 0) {
-      y += alturaSecao(SEC_COMENTARIOS) + NV_DETF_SEC_GAP;
-      float fim = y + NV_DETF_PAD_FIM - NV_DETF_SEC_GAP;
-      if (fim > docFim) docFim = fim;
-    }
-    // Estudios/redes empilham DEPOIS dos comentarios, como no web
-    // (renderCompanySections monta a secao ao fim do corpo da pagina).
-    topoSec[SEC_ESTUDIOS] = conteudoSec[SEC_ESTUDIOS] = y;
-    // Com cabecalho proprio, como os trailers acima e o filme: o topo do grupo
-    // e a linha do titulo e o conteudo fica NV_DETF_CAB_H + NV_DETF_CAB_GAP abaixo.
-    if (secaoN(SEC_ESTUDIOS) > 0)
-      conteudoSec[SEC_ESTUDIOS] = y + NV_DETF_CAB_H + NV_DETF_CAB_GAP;
-    // ESTUDIOS DEIXOU DE SER A ULTIMA e por isso passou a ADIANTAR `y`. Antes
-    // ela so media o proprio fim para o docFim; com a secao de frases embaixo,
-    // nao adiantar aqui punha as duas no mesmo topo — o mesmo defeito que a
-    // secao do Trakt ja teve contra os avatares do elenco.
-    if (secaoN(SEC_ESTUDIOS) > 0) {
-      y = conteudoSec[SEC_ESTUDIOS] + alturaSecao(SEC_ESTUDIOS) + NV_DETF_SEC_GAP;
-      float fim = y + NV_DETF_PAD_FIM - NV_DETF_SEC_GAP;
-      if (fim > docFim) docFim = fim;
-    }
-    topoSec[SEC_FRASES] = conteudoSec[SEC_FRASES] = y;
-    if (secaoN(SEC_FRASES) > 0) {
-      float fim = y + alturaSecao(SEC_FRASES) + NV_DETF_PAD_FIM;
-      if (fim > docFim) docFim = fim;
-    }
+    topoSec[SEC_TEMPORADAS] = conteudoSec[SEC_TEMPORADAS] = topoSec[SEC_EPISODIOS];
+    docFim = fmaxf(y, NV_TELA_H);
+    if (nivel && !rolagemDoHero && topoAnterior > 0 && scrollY > 0
+#ifdef NV_TOUCH_UI
+        && !toqueDetalhe.livre
+#endif
+       ) scrollY += topoSec[foco.fileira] - topoAnterior;
     return;
   }
-  { float y = ANC(NV_DETF_HERO_FIM);
-    for (int o = 0; o < N_ORDEM; o++) {
-      float h;
-      r = ORDEM_FILME[o];
-      topoSec[r] = conteudoSec[r] = y;
-      alvoSec[r] = NV_DETP_ALVO_FILEIRA;
-      // Secao ausente nao ocupa altura — salvo o ELENCO enquanto o meta do
-      // filme carrega: a fileira reserva o lugar e recebe o esqueleto, para a
-      // pagina nao pular quando os atores chegarem.
-      if (secaoN(r) <= 0 && !(r == SEC_ELENCO && elencoCarregando()) &&
-          !(r == SEC_RELACIONADOS && relacionadosCarregando())) continue;
-      if (cabecalhoDe(r)) {
-        conteudoSec[r] = y + NV_DETF_CAB_H + NV_DETF_CAB_GAP;
-        y = conteudoSec[r];
-      }
-      h = alturaSecao(r);
-      y += h + NV_DETF_SEC_GAP;
+  float y=heroServidor() ? NV_TELA_H + 60 : fone ? retPt(636) :
+    layout_desktop_ativo() ? NV_TELA_H * .66f + 56 : ANC(NV_DET21_FIM + 56);
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo() && !heroServidor()) {
+    float hf = faroldetalhe_altura(larguraTextoHero());
+    y = NV_TELA_H * .55f + (hf > 0.0f ? hf + 16.0f : 0.0f);
+  }
+#endif
+  const int *order=ordemSecoes();
+  for (int r=0;r<N_SECOES;r++) {
+    topoSec[r]=conteudoSec[r]=y; dxSec[r]=0; wSec[r]=1728;
+    alvoSec[r]=178.0f/NV_TELA_H;
+  }
+  for (int o=0;o<N_ORDEM;o++) {
+    int r=order[o];
+    if (r==SEC_FRASES || r==SEC_DETALHES || r==SEC_ESTUDIOS) continue;
+    if (r==SEC_EPISODIOS) continue;
+    topoSec[r]=conteudoSec[r]=y;
+    if (secaoN(r)<=0) continue;
+#ifdef NV_DESKTOP_UI
+    if (r==SEC_TEMPORADAS && layout_desktop_ativo() && !heroServidor()) {
+      conteudoSec[r]=y+44;
+      topoSec[SEC_EPISODIOS]=y;
+      conteudoSec[SEC_EPISODIOS]=y+112;
+      y=conteudoSec[SEC_EPISODIOS]+epCardH()+60;
+      continue;
     }
-    // Fim REAL do documento, nao os 2473 da serie: um filme e bem mais curto e
-    // copiar aquele numero deixaria a pagina rolar para muito depois do fim.
-    docFim = y - NV_DETF_SEC_GAP + NV_DETF_PAD_FIM;
-    if (docFim < NV_TELA_H) docFim = NV_TELA_H;
-    alvoSec[SEC_NOTAS] = alvoQueCabe(alturaSecao(SEC_NOTAS)); }
+#endif
+    if (r==SEC_TEMPORADAS && !epModerno()) {
+      // Retrato do telefone: o heroi e mais alto que o da TV; a faixa de
+      // temporadas/episodios desce pelo mesmo tanto (zero na TV).
+      epDyFone = layout_desktop_ativo() ? y - serieGrupo(0) : fone ? fmaxf(0, y - serieGrupo(0)) : 0;
+      topoSec[r]=serieGrupo(0)+epDyFone;
+      conteudoSec[r]=(epApple() ? 1160 : NV_DETP_TEMP_Y)+epDyFone;
+      topoSec[SEC_EPISODIOS]=serieGrupo(1)+epDyFone;
+      conteudoSec[SEC_EPISODIOS]=(epApple() ? 1286 : NV_DETP_EP_Y)+epDyFone;
+      alvoSec[r]=alvoSec[SEC_EPISODIOS]=NV_DETP_ALVO_FILEIRA;
+      y=conteudoSec[SEC_EPISODIOS]+epCardH()+60;
+      continue;
+    }
+    if (r==SEC_TEMPORADAS) {
+      conteudoSec[r]=y+44;
+      topoSec[SEC_EPISODIOS]=y;
+      conteudoSec[SEC_EPISODIOS]=y+130;
+      y+=720;
+      continue;
+    }
+    if (cabecalhoDe(r)) conteudoSec[r]+=48;
+    float gap=r==SEC_NOTAS ? (ehSerie() ? 122 : 132) : r==SEC_PROGTEMP ? 40 :
+      r==SEC_ELENCO ? (ehSerie() ? 80 : 50) :
+      r==SEC_COLECAO ? (ehSerie() ? 90 : 40) : r==SEC_COMENTARIOS ? 60 : 80;
+    y=conteudoSec[r]+alturaSecao(r)+gap;
+  }
+  const int footer[]={SEC_FRASES,SEC_DETALHES,SEC_ESTUDIOS};
+  for (int i=0;i<3;i++) {
+    int r=footer[i]; topoSec[r]=conteudoSec[r]=y;
+    if (secaoN(r)<=0) continue;
+    conteudoSec[r]=y+48;
+    y=conteudoSec[r]+alturaSecao(r)+80;
+  }
+  docFim=y+80;
+  if (docFim<NV_TELA_H) docFim=NV_TELA_H;
 }
 
 // As abas sao DINAMICAS, como no web: renderSeriesInsightSection
@@ -1232,6 +1506,21 @@ static const char *ABA_ROTULO[ABA_NFIXAS] = {
   "Direção e Elenco", "Avaliações", "Recomendações", "Coleção", "Comentários"
 };
 
+// MUSICAS: filme = trilha do filme; serie = album da temporada escolhida
+// (Especiais nao tem). Sem IMDb id nao ha o que perguntar.
+static int musTemp(void) { return ehSerie() ? temporadaEm(temporada) : 0; }
+static MusEstado musEstadoAtual(MusAlbum *out) {
+  const CatItem *ci = cat_item(idx);
+  if (!ci || !ci->imdb[0] || (ehSerie() && musTemp() <= 0)) return MUS_NADA;
+  return mus_estado(ci->imdb, musTemp(), out);
+}
+static void musAbrir(void);
+static void musPedir(void) {
+  const CatItem *ci = cat_item(idx);
+  if (!ci || !ci->imdb[0] || (ehSerie() && musTemp() <= 0)) return;
+  mus_pedir(ci->imdb, ci->titulo, atoi(ci->meta), musTemp());
+}
+
 // Nota do IMDb do titulo aberto, 0 quando nao ha.
 static int notaDe(int i) {
   const CatItem *ci = cat_item(i);
@@ -1242,23 +1531,198 @@ static int notaDe(int i) {
 // cai na reserva do catalogo quando o MDBList nao respondeu) e, em serie, as
 // funcoes que entregam as notas por episodio. Barata: e chamada varias vezes
 // por quadro (empilhamento, foco, desenho).
+// Join real catalog and Trakt episodes by season and episode number.
+static int notasCatTemp(int t) {
+  if (t < nTemps()) return temporadaEm(t);
+  t -= nTemps();
+  for (int k = 0; k < extras_n_temporadas(); k++) {
+    int num = extras_temporada_numero(k), existe = 0;
+    for (int j = 0; j < nTemps(); j++) if (temporadaEm(j) == num) existe = 1;
+    if (!existe && t-- == 0) return num;
+  }
+  return -1;
+}
+static int notasCatNTemp(void) {
+  int n = nTemps();
+  for (int k = 0; k < extras_n_temporadas(); k++) {
+    int existe = 0;
+    for (int j = 0; j < nTemps(); j++) if (temporadaEm(j) == extras_temporada_numero(k)) existe = 1;
+    if (!existe) n++;
+  }
+  return n;
+}
+static int notasExtraTemp(int num) {
+  for (int t = 0; t < extras_n_temporadas(); t++) if (extras_temporada_numero(t) == num) return t;
+  return -1;
+}
+static const CatEp *notasCatPorNumero(int temp, int numero) {
+  for (int k = 0; k < cat_n_episodios(idx); k++) {
+    const CatEp *ep = cat_episodio(idx, k);
+    if (ep && ep->temporada == temp && ep->episodio == numero) return ep;
+  }
+  return NULL;
+}
+static int notasCatNumero(int t, int i) {
+  int num = notasCatTemp(t), et = notasExtraTemp(num);
+  if (et >= 0 && i < extras_n_eps(et)) return extras_ep_numero(et, i);
+  if (et >= 0) i -= extras_n_eps(et);
+  for (int k = 0; k < cat_n_episodios(idx); k++) {
+    const CatEp *ep = cat_episodio(idx, k);
+    int existe = 0;
+    if (!ep || ep->temporada != num) continue;
+    if (et >= 0) for (int j = 0; j < extras_n_eps(et); j++)
+      if (extras_ep_numero(et, j) == ep->episodio) existe = 1;
+    if (!existe && i-- == 0) return ep->episodio;
+  }
+  return 0;
+}
+static int notasCatNEps(int t) {
+  int num = notasCatTemp(t), et = notasExtraTemp(num), n = 0;
+  for (int k = 0; k < cat_n_episodios(idx); k++) {
+    const CatEp *ep = cat_episodio(idx, k);
+    if (ep && ep->temporada == num) n++;
+  }
+  if (et >= 0) for (int k = 0; k < extras_n_eps(et); k++)
+    if (!notasCatPorNumero(num, extras_ep_numero(et, k))) n++;
+  return n;
+}
+static int notasCatNota(int t, int i) {
+  int num = notasCatTemp(t), ep = notasCatNumero(t, i), et = notasExtraTemp(num);
+  if (et >= 0) for (int k = 0; k < extras_n_eps(et); k++)
+    if (extras_ep_numero(et, k) == ep && extras_ep_nota(et, k) > 0) return extras_ep_nota(et, k);
+  const CatEp *e = notasCatPorNumero(num, ep);
+  return e ? e->nota : 0;
+}
+static int notasCatDisponiveis(void) {
+  for (int k = 0; k < cat_n_episodios(idx); k++) {
+    const CatEp *ep = cat_episodio(idx, k);
+    if (ep && ep->nota > 0) return 1;
+  }
+  return 0;
+}
 static const NotasSecao *notasDados(void) {
   static NotasSecao s;
   int i;
   for (i = 0; i < EX_NFONTES; i++) s.cru[i] = extras_nota(i);
   if (!s.cru[EX_IMDB] && ajustes_mdblist_fonte(EX_IMDB)) s.cru[EX_IMDB] = notaDe(idx);
-  s.notaPessoal = reacao_nota(cat_item(idx)->imdb);
-  s.nTemp = ehSerie() ? extras_n_temporadas() : 0;
-  s.tempNum = extras_temporada_numero;
-  s.nEps = extras_n_eps;
-  s.epNum = extras_ep_numero;
-  s.epNota = extras_ep_nota;
+  // cat_item pode dar NULL: a refacao do "Continuar assistindo" publica n = 0
+  // por um instante, de outro fio, logo depois de sair do player (era a queda
+  // na tela de episodios, 27/10).
+  { const CatItem *ci = cat_item(idx);
+    s.notaPessoal = ci ? notaMinha() : 0; }
+  s.nTemp = ehSerie() && (extras_n_temporadas() || notasCatDisponiveis()) ? notasCatNTemp() : 0;
+  s.tempNum = notasCatTemp; s.nEps = notasCatNEps;
+  s.epNum = notasCatNumero; s.epNota = notasCatNota;
   return &s;
 }
 
 // Quantos itens a aba de Avaliacoes tem para focar: as temporadas, em serie; os
 // cartoes de nota, em filme. Serve so a navegacao — o desenho ja sabe o que
 // mostrar em cada caso.
+/* Only populated sources occupy a tile: the ones picked in Ajustes > Notas no
+   título, in that order (owner, 25/10/2026: the ratings stay a choice). */
+static int notaFonte(int c) {
+  const NotasSecao *s=notasDados();
+  for (int pos=0;pos<EX_NFONTES;pos++) {
+    int f=ajustes_nota_fonte(pos);
+    if (f>=0 && s->cru[f]>0 && ajustes_nota_titulo(f) && c--==0) return f;
+  }
+  return -1;
+}
+// The summary describes exactly the visible rating sources.
+static const NfResumo *notaMedia(void) {
+  static NfResumo r;
+  int cru[EX_NFONTES];
+  const NotasSecao *s=notasDados();
+  for (int f=0;f<EX_NFONTES;f++) cru[f]=ajustes_nota_titulo(f) ? s->cru[f] : 0;
+  nf_resumo_cru(cru,&r);
+  return &r;
+}
+static int nNotasTiles(void) {
+  int n=0; AmigosTitulo am;
+  while (notaFonte(n)>=0) n++;
+  return (notaMedia()->n>0 ? 1 : 0)+n+1+(amigosDoTitulo(&am) ? 1 : 0);
+}
+// Reuse the 2.0.8 summary and source renderers, preserving per-card selection.
+static const NotasSecao *notasVisiveis(void) {
+  static NotasSecao s;
+  s=*notasDados();
+  for (int f=0;f<EX_NFONTES;f++) if (!ajustes_nota_titulo(f)) s.cru[f]=0;
+  return &s;
+}
+static int notaResumo(void) { return notaMedia()->n>0; }
+static int notaCelulas(void) { return nNotasTiles()-notaResumo(); }
+static float notaAltura(void) {
+  return notasui_cartao_altura(notasVisiveis(),notaResumo(),notaCelulas());
+}
+// Cell `c` of the row: the summary column first, then the 3-per-row grid.
+static float notaX(int c) {
+  return notaResumo() && c==0 ? 0 : notasui_celula_x(notaResumo(),c-notaResumo());
+}
+static float notaY(int c) {
+  return notaResumo() && c==0 ? 0 : notasui_celula_y(notasVisiveis(),notaResumo(),c-notaResumo());
+}
+// Pointer target height: the summary column spans the block, grid cells are one tile.
+static float notaAlturaCel(int c) {
+  return notaResumo() && c==0 ? notaAltura() : notasui_celula_altura();
+}
+static float notaLargura(int c) {
+  int off=notaResumo(), nf=0;
+  while (notaFonte(nf)>=0) nf++;
+  return notasui_cartao_largura((off && c==0) || c-off>nf);
+}
+// UP/DOWN inside the grid: one row of cells; -1 leaves the section.
+static int notaVizinho(int c,int dir) {
+  int off=notaResumo(), j=c-off, n=notaCelulas(), cols=notasui_colunas();
+  if (j<0) return -1;
+  if (dir>0) return j/cols<(n-1)/cols ? (j+cols<n ? j+cols : n-1)+off : -1;
+  return j/cols>0 ? j-cols+off : -1;
+}
+static void desenhaNotasTiles(float x,float y,float a) {
+  int off=notaResumo(), nf=0;
+  float h=notaAltura();
+  while (notaFonte(nf)>=0) nf++;
+  for (int i=0;i<nNotasTiles();i++) {
+    int c=i-off, fonte=c>=0 ? notaFonte(c) : -1;
+    float w=notaLargura(i), f=animFoco[SEC_NOTAS][i], tx=x+notaX(i), ty=y+notaY(i);
+    if (off && i==0) notasui_cartao(notasVisiveis(),-1,tx,ty,h,f,a);
+    else if (fonte>=0) notasui_cartao(notasVisiveis(),fonte,tx,ty,h,f,a);
+    else {
+      float th=notasui_celula_altura();
+      GfxRect b=detalheFoco((GfxRect){tx,ty,w,th},24.0f/th,f,.03f,a);
+      notasui_painel(b,24,a);
+      if (f>.01f) plrui_linha_foco(b,24,f*a);
+      txt_desenhar_alpha(txt_linha(TXT_G22M,i18n(c==nf ? "Sua nota" : "Amigos"),243,242,239,190),tx+24,ty+19.2f,a);
+      if (c==nf) {
+        float ar,ag,ab; char v[16]; ajustes_acento(&ar,&ag,&ab);
+        int minha=notaMinha();
+        snprintf(v,sizeof v,minha ? "%d" : "★",minha);
+        txt_desenhar_alpha(txt_linha(TXT_G52B,v,ar*255,ag*255,ab*255,255),tx+24,ty+54.4f,a);
+        if (detalheTemReviewLb()) {
+          const char *lbSel = i18n("Review no Letterboxd");
+          float bw = badge_largura(lbSel);
+          if (bw > 0.0f && bw <= w - 48.0f) {
+            float bx = (bw <= w - 160.0f) ? tx + w - 20.0f - bw : tx + 24.0f;
+            float by = (bw <= w - 160.0f) ? ty + 16.0f : ty + 102.0f;
+            badge_desenhar(bx, by, lbSel, BADGE_REALCE, a);
+          }
+        }
+        txt_desenhar_alpha(txt_linha(TXT_G18R,i18n(layout_desktop_ativo() ? "Clique para avaliar" : "OK para avaliar"),243,242,239,160),tx+24,ty+132.8f,a);
+      } else {
+        AmigosTitulo am;
+        if (amigosDoTitulo(&am)) {
+          static const float anel[3]={.075f,.08f,.095f};
+          char l1[200],l2[220]; int ut,ue; ultimoEpisodio(&ut,&ue);
+          svd_amigos_pilha(tx+24,ty+52.8f,38.4f,&am,am.n<3 ? am.n : 3,1,anel,a);
+          amigostitulo_resumo(&am,ut,ue,(long long)time(NULL),l1,sizeof l1,l2,sizeof l2);
+          txt_desenhar_alpha(txt_linha_corta(TXT_G22M,l1,243,242,239,255,w-48),tx+24,ty+100.8f,a);
+          txt_desenhar_alpha(txt_linha_corta(TXT_G18R,l2,243,242,239,160,w-48),tx+24,ty+131.2f,a);
+        }
+      }
+    }
+  }
+}
+
 static int nAvaliaveis(void) {
   int i, n = 0;
   if (ehSerie() && extras_n_temporadas() > 0) return extras_n_temporadas();
@@ -1300,21 +1764,6 @@ static int nAbasInfo(void) {
   int n = 0;
   for (int id = 0; id < ABA_NFIXAS; id++) if (abaDisponivel(id)) n++;
   return n;
-}
-
-// MUSICAS: filme = trilha do filme; serie = album da temporada escolhida
-// (Especiais nao tem). Sem IMDb id nao ha o que perguntar.
-static int musTemp(void) { return ehSerie() ? temporadaEm(temporada) : 0; }
-static MusEstado musEstadoAtual(MusAlbum *out) {
-  const CatItem *ci = cat_item(idx);
-  if (!ci || !ci->imdb[0] || (ehSerie() && musTemp() <= 0)) return MUS_NADA;
-  return mus_estado(ci->imdb, musTemp(), out);
-}
-static void musAbrir(void);
-static void musPedir(void) {
-  const CatItem *ci = cat_item(idx);
-  if (!ci || !ci->imdb[0] || (ehSerie() && musTemp() <= 0)) return;
-  mus_pedir(ci->imdb, ci->titulo, atoi(ci->meta), musTemp());
 }
 
 
@@ -1368,12 +1817,11 @@ static const char *sinopseDe(int i) {
 // um 404 so na pagina do titulo. Logo segue o CatItem.logo (512).
 static char arteFixa[NV_TEX_URL_MAX], logoFixo[512], logoCatalogoFixo[512];
 static int  arteFixaPoster;
+static RevelaArte revFundo;
 
-static GfxRect morphLogo;   // o logo do hero no ultimo quadro (player_morph_de)
 static const char *logoDe(int i) {
   const CatItem *c = cat_item(i);
-  if (i == idx && logoFixo[0] && !tex_falhou(logoFixo)) return logoFixo;
-  if (i == idx) logoFixo[0] = 0;
+  if (i == idx && logoFixo[0]) return logoFixo;
   if (i == idx) {
     const char *u = artehero_logo_sessao(c);
     if (u) {
@@ -1405,13 +1853,7 @@ static const char *arteDe(int i) {
   // (dono, 05/10/2026). So vale nesse sentido: fundo por fundo nao troca.
   if (i == idx && arteFixa[0] && arteFixaPoster) {
     const CatItem *c = cat_item(i);
-    // Fundo DE VERDADE chegou: o cartaz que a semente repetiu em `backdrop`
-    // (recomendacao/filmografia sem fundo proprio) nao conta — e a mesma url
-    // do poster (#502/#503).
-    if (c && c->backdrop[0] && strcmp(c->backdrop, c->poster)) {
-      const char *u = arteDeViva(i);
-      if (u && strcmp(u, arteFixa)) { arteFixa[0] = 0; arteFixaPoster = 0; }
-    }
+    if (c && c->backdrop[0]) { arteFixa[0] = 0; arteFixaPoster = 0; }
   }
   if (i == idx && arteFixa[0] && !tex_falhou(arteFixa)) return arteFixa;
   { const char *u = arteDeViva(i);
@@ -1420,10 +1862,7 @@ static const char *arteDe(int i) {
       snprintf(arteFixa, sizeof arteFixa, "%s", u);
       // Marcado AQUI, junto com o congelamento: arteDetalheEhPoster so marcava
       // se fosse chamada antes desta, e depois dela devolvia o 0 de fabrica.
-      // Poster no lugar do fundo (semente de recomendacao que repetiu o
-      // cartaz em `backdrop`) conta como cartaz: e o que faz a troca acima
-      // disparar quando o fundo real chega (#502/#503).
-      arteFixaPoster = c && c->poster[0] && !strcmp(u, c->poster);
+      arteFixaPoster = c && !c->backdrop[0] && c->poster[0];
     }
     return u; }
 }
@@ -1457,8 +1896,7 @@ static int arteDetalheEhPoster(int i) {
   // que o enriquecimento pode ter posto no catalogo depois.
   if (i == idx && trocaarte_previa_fundo()) return 0;   // previa: sempre fundo
   if (i == idx && arteFixa[0]) return arteFixaPoster;
-  { const char *u = arteDeViva(i);
-    int r = c && c->poster[0] && u && !strcmp(u, c->poster);
+  { int r = c && !c->backdrop[0] && c->poster[0];
     if (i == idx) arteFixaPoster = r;
     return r; }
 }
@@ -1480,7 +1918,6 @@ int detail_arte_titulo(const CatItem *titulo, char *saida, size_t tam, int *post
   return 1;
 }
 
-static int epFuros(GfxRect *holes);
 static void desenhaArteDetalhe(GfxRect alvo, GLuint tex, const char *arte,
                                int poster, float alpha, float pg) {
   if (!tex) {
@@ -1491,7 +1928,7 @@ static void desenhaArteDetalhe(GfxRect alvo, GLuint tex, const char *arte,
   if (!poster) {
     // uFoco = forca da vinheta: cai com a rolagem (pg) e pelo ajuste
     // "Escurecimento do fundo" (0 = arte limpa).
-    float veu = (1.0f - pg) * ajustes_detalhe_veu();
+    float veu = heroSpecAtivo() ? 0.0f : (1.0f - pg) * ajustes_detalhe_veu();
     // TRAILER TOCANDO ATRAS DO CANVAS: abre o furo, a arte se apaga por cima
     // dele (trailerFade) e a vinheta fica como veu com alpha, para o texto
     // continuar apoiado no mesmo escuro. Poster reserva nao entra aqui: o
@@ -1503,11 +1940,8 @@ static void desenhaArteDetalhe(GfxRect alvo, GLuint tex, const char *arte,
       // No modo cinema o bloco de texto saiu: o veu sai junto (fica 15%,
       // para o logo pequeno do canto nao flutuar sobre uma cena clara).
       gfx_rect(alvo, 0, GFX_DETALHE, veu * (1.0f - 0.85f * trailercinema_t(&trailerCinema)), 1.0f, 0, 0.0f, 0, 0, 0, alpha * trailerFade);
-    } else {
-      GfxRect holes[N_ITENS * 2];
-      int n = epFuros(holes);
-      gfx_rect_furos(alvo, tex, GFX_DETALHE, veu, 0, 0, 0, 0, 0, 0, alpha, holes, n);
-    }
+    } else
+      gfx_rect(alvo, tex, GFX_DETALHE, veu, 0, 1, 0.0f, 0, 0, 0, alpha);
   } else {
     float ap = gfx_tex_aspect_atual > 0.05f ? gfx_tex_aspect_atual : (2.0f / 3.0f);
     float h = alvo.h * 0.90f, w = h * ap, maxW = alvo.w * 0.42f;
@@ -1531,9 +1965,15 @@ static float suave(float x) {
 }
 static float fase2(void) { return suave((t - 0.45f) / 0.55f); }
 
-// Preserve the approved weight using the same cached glyph texture.
+// A Inter embarcada so tem Regular, Medium e Bold, e a pagina pede 500, 600 e
+// 800 em corpos (32, 26, 21) que so existem em Regular na tabela de text.c —
+// que e arquivo de outro agente nesta sessao. Engrossar redesenhando a mesma
+// linha com deslocamentos sub-pixel e o que sobra, e e o que os rasterizadores
+// chamam de "faux bold": custa uma textura so, porque a linha vem do cache.
 static void txt_peso(TxtLinha l, float x, float y, float a, float grossura) {
-  txt_desenhar_peso(l, x, y, a, grossura);
+  txt_desenhar_alpha(l, x, y, a);
+  if (grossura > 0.05f) txt_desenhar_alpha(l, x + grossura * 0.5f, y, a);
+  if (grossura > 0.9f)  txt_desenhar_alpha(l, x + grossura, y, a);
 }
 
 // AUDITORIA (tools/auditoria-release.sh): uma linha quando o numero de
@@ -1552,11 +1992,12 @@ static void auditoriaEpisodios(void) {
 }
 
 static void abrirInterno(const HomeItem *it) {
+  pessoaBuscaCancelar();
   musicaui_fechar();
   pediuRelogio = 0;
   sinopse_fechar();
+  heroSpecFecharOverlays();
   pediuMenu = 0;
-  pessoaBuscaCancelar();
   audIdx = -1;
   marco("detail_abrir");
   // O TITULO ANTERIOR PODE TER DEIXADO FIO NO AR. Trocar de titulo por dentro
@@ -1570,11 +2011,26 @@ static void abrirInterno(const HomeItem *it) {
   trocaarte_fechar();
   audAberta = 0; audTempAberta = -1; audTempVista = -1; frasesAberta = 0;
   item = *it;
-  aberto = 1; saindo = 0; nivel = 0; botao = 0; focoAmigos = 0;
+  aberto = 1; saindo = 0; nivel = 0; botao = 0; focoAmigos = 0; focoServidor = -1; fonteServidorPedida = -1; servidoresDisponiveis = 0; srvAvailabilityIndex = -1;
+  detEpAlvoT = 0; detEpAlvoE = 0;
+  if (!++ciclo) ciclo = 1;
+  pedReproduzir = 0; pedDoInicio = 0; pedReproduzirExterno = 0;
   amtui_fechar();
   detmais_zerar();
   heroReiniciar();
+  focoVersao = 0; focoTrava = 0; epRevelaT = epRevelaE = -1;
+  memset(comRevelados,0,sizeof comRevelados); comInteiro=comLeitor=-1;
+  comLeitorGesto=(OkGesto){0};
+  bioElenco=(PessoaBioResumo){0};
+  lowerList=lowerCursor=studioBrowse=0;
+  lowerEnter=lowerScroll=lowerScrollVel=lowerTarget=0;
+  memset(lowerFocus,0,sizeof lowerFocus);
   t = 0.0f; pg = 0.0f; scrollY = 0.0f; velY = 0.0f; abaInfo = 0; pessoaAberta = 0;
+  rolagemAba = rolagemReacao = -1; rolagemDoHero = 0; rolagemEntrada = rolagemDestino = 0;
+  rolagemTempDesl = 0;
+  musicaui_previa_sair();
+  extras_comentarios_ep_cancelar();
+  for (int r = 0; r < N_SECOES; r++) secA[r] = 1.0f, secVisto[r] = 0;
 #ifdef NV_TOUCH_UI
   memset(&toqueDetalhe, 0, sizeof toqueDetalhe);
   memset(toqueSec, 0, sizeof toqueSec);
@@ -1584,13 +2040,11 @@ static void abrirInterno(const HomeItem *it) {
 #endif
   relFoco = 0; colListaAberta = 0; colListaFoco = 0;
   colListaScroll = colListaVel = 0.0f; pedAbrir = -1; ratTemp = 0; ratSinc = 0;
-  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f;
+  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f; trailerCartaoPend = -1;
   trailerEtapa = 0; trailerPrazo = 0;
   trailerSemFonteLogado = 0;
   trailercinema_zerar(&trailerCinema);
   idx = it->indice;
-  { const CatItem *ci = cat_item(idx);
-    if (ci && !strcmp(ci->tipo, "movie")) agenda_filme_aberto(ci->imdb); }
   titulo_tempo_inicio(&detalheTempo, "detalhe", cat_item(idx));
   // O TRAILER DO CARTAZ CONTINUA AQUI, COM SOM (pedido do rawldon, canario
   // tpk-janela; so o .tpk, NV_TRAILER_CONTINUA_DETALHE em trailerfonte.h).
@@ -1609,14 +2063,13 @@ static void abrirInterno(const HomeItem *it) {
         fflush(stdout);
       } else {
         GfxRect telaA = { 0, 0, NV_TELA_W, NV_TELA_H };
-        adotou = trailer_continuar(telaA, ajustes_trailer_som());
+        adotou = trailer_continuar(telaA, 1);
         if (adotou) {
           trailer_marcar_dono(TRAILER_DONO_DETALHE, ciA->imdb);
           // Ja tocando: sem esperar a arte apagar, e sem o modo cinema de
           // cara (a pessoa abriu para LER a pagina; o trailer segue atras).
           trailerTentado = 1; trailerFade = 1.0f; trailerCinema.tocavaAntes = 1;
-          printf("[trailer] detalhe: continua o trailer do cartaz %s (%s)\n",
-                 trailer_com_som() ? "com som" : "mudo", ciA->imdb);
+          printf("[trailer] detalhe: continua o trailer do cartaz com som (%s)\n", ciA->imdb);
           fflush(stdout);
         }
       }
@@ -1632,12 +2085,14 @@ static void abrirInterno(const HomeItem *it) {
   // Guarda identidade e copia ANTES de qualquer republicacao. Ver revalidarIdx.
   arteFixa[0] = logoFixo[0] = logoCatalogoFixo[0] = 0;
   arteFixaPoster = 0;   // arte nova por abertura
+  memset(&revFundo, 0, sizeof revFundo);
   { const CatItem *ci0 = cat_item(idx);
     idxImdb[0] = 0; idxTemCopia = 0;
     if (ci0) {
       snprintf(idxImdb, sizeof idxImdb, "%s", ci0->imdb);
       idxCopia = *ci0; idxTemCopia = 1;
     } }
+  faroldetalhe_abrir(idx, SDL_GetTicks());
   { const CatItem *ci0 = cat_item(idx);
     artehero_logo_sessao_iniciar(ci0);
     const char *logo = logoDe(idx);
@@ -1660,6 +2115,16 @@ static void abrirInterno(const HomeItem *it) {
     if (trailer_suportado() && ci && ci->imdb[0]) {
       trailerapple_pedir(ci->imdb, ci->titulo, ci->meta, ehSerie());
       if (!trailerfonte_tizen() || trailerfonte_imdb_tizen()) trailerimdb_pedir(ci->imdb);
+    }
+    if (ci && ci->imdb[0]) {
+      char base[24];
+      size_t k = 0;
+      while (ci->imdb[k] && ci->imdb[k] != ':' && k + 1 < sizeof base) {
+        base[k] = ci->imdb[k];
+        k++;
+      }
+      base[k] = 0;
+      if (base[0]) recomenda_resenhas_pedir(base);
     }
   }
   // A aba marcada tem de ser a da temporada de "Continuar assistindo", nao a
@@ -1707,20 +2172,44 @@ static void abrirInterno(const HomeItem *it) {
   // pagina lembrar onde o progresso estava.
   foco.colunaLembrada[SEC_TEMPORADAS] = colTemp(temporada);
   foco.colunaLembrada[SEC_EPISODIOS]  = epAncora;
+  if (heroSpecAtivo()) {
+    foco.colunaLembrada[SEC_PROGTEMP] = foco.colunaLembrada[SEC_NOTAS] = epAncora;
+    foco.colunaLembrada[SEC_ABAS_INFO] = ehSerie() ? 2 : 1;
+  }
   memset(animFoco, 0, sizeof animFoco);
+  memset(serverActionFocus, 0, sizeof serverActionFocus);
+  memset(serverChipFocus, 0, sizeof serverChipFocus);
+  versaoFoco=0;
+  travaFoco=0;
+  colListaEntrada=0;
+
+  memset(alvoScrollSec,0,sizeof alvoScrollSec);
   memset(scrollSec, 0, sizeof scrollSec); memset(velSec, 0, sizeof velSec);
   memset(revEp, 0, sizeof revEp); memset(revRel, 0, sizeof revRel);
+  if (restaurarVolta) {
+    int k=nVolta;
+    nivel=voltaEstado[k].nivel; botao=voltaEstado[k].botao;
+    foco.fileira=voltaEstado[k].fileira; foco.coluna=voltaEstado[k].coluna;
+    memcpy(foco.colunaLembrada,voltaEstado[k].colunas,sizeof voltaEstado[k].colunas);
+    temporada=voltaEstado[k].temporada; abaInfo=voltaEstado[k].aba;
+    scrollY=voltaEstado[k].y; pg=nivel ? 1 : 0; restaurarVolta=0;
+  }
 }
 
 void detail_fechar(void) {
   musicaui_fechar();
   pessoaBuscaCancelar();
   pediuRelogio = 0;
+  detEpAlvoT = 0;
+  detEpAlvoE = 0;
   sinopse_fechar();
+  heroSpecFecharOverlays();
   if (!aberto || saindo) return;
+  faroldetalhe_fechar();
   pessoaAberta = 0;
   nivel = 0;
   saindo = 1;
+  pedReproduzir = 0; pedDoInicio = 0; pedReproduzirExterno = 0;
 }
 
 // SECO: o proximo detail_atualizar ja a encerra (o mesmo fim da mola de
@@ -1729,22 +2218,27 @@ void detail_fechar_seco(void) {
   musicaui_fechar();
   pessoaBuscaCancelar();
   pediuRelogio = 0;
+  detEpAlvoT = 0;
+  detEpAlvoE = 0;
   sinopse_fechar();
+  heroSpecFecharOverlays();
   if (!aberto) return;
+  faroldetalhe_fechar();
   pessoaAberta = 0;
   nivel = 0;
   saindo = 1;
+  pedReproduzir = 0; pedDoInicio = 0; pedReproduzirExterno = 0;
   t = 0.0f;
 }
 
 void detail_mostrar_pessoa(long tmdb, const char *nome, const char *foto) {
-  pediuRelogio = 0;
-  if (!aberto || (tmdb <= 0 && !(nome && nome[0]))) return;
   pessoaBuscaCancelar();
+  if (!aberto || tmdb <= 0) return;
   pessoa_pedir(tmdb, nome ? nome : "", foto ? foto : "");
   pessoaAberta = 1;
   pessoaFoco = 0;
   pessoaLinha = 0;
+  filmo_abrir();
 #ifdef NV_TOUCH_UI
   toquerol_limpar(&toquePessoa); toquePessoaOffset = 0;
 #endif
@@ -1807,11 +2301,11 @@ static void pessoaBuscar(const CatItem *ci, int coluna) {
   }
 }
 
+
 void detail_abrir(const HomeItem *it) {
-  pediuRelogio = 0;
   int replacing = aberto && !saindo;
   if (!replacing) { nVolta = 0; voltando = 0; }
-  maisAcoes = 0;
+  maisAcoes = 0; acoesVis = acoesVel = 0; acoesJuntos = 0;
   int pos = -1, n = 0;
   // CARROSSEL: so quando a pagina NASCE de um cartaz de fileira da Dinamica
   // (o item aberto e o focado na home). Trocar de titulo por dentro (credito,
@@ -1895,14 +2389,14 @@ static void carPasso(int d) {
   // filme. O titulo novo espera o seu tempo de novo (abrirInterno zera a
   // tentativa quando a tira chega).
   if (trailer_aberto() && !trailer_cheia()) trailer_fechar();
-  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f;
+  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f; trailerCartaoPend = -1;
 }
 
 // A janela do cartao em cena NESTE quadro: cartao <-> tela cheia (cartao) e
 // cartaz da fileira <-> cartao (abrir/fechar, t).
 static GfxRect carBuraco(float *raioPx) {
   GfxRect c = { CAR_X, CAR_Y, NV_TELA_W - 2.0f * CAR_X, NV_TELA_H - CAR_Y - CAR_BAIXO };
-  float k = cartao, s = suave(t), r;
+  float k = layout_desktop_ativo() ? 0 : cartao, s = suave(t), r;
   GfxRect h = { c.x * k, c.y * k, NV_TELA_W + (c.w - NV_TELA_W) * k, NV_TELA_H + (c.h - NV_TELA_H) * k };
   r = CAR_RAIO * k;
   if (s < 0.9999f) {
@@ -1924,23 +2418,23 @@ static int carDesenhaFundo(void) {
 }
 
 int detail_aberto(void) { return aberto; }
+unsigned detail_ciclo(void) { return (aberto && !saindo) ? ciclo : 0u; }
+// Os modais do hero [spec] (reacao de hoje, confirmacao, ficha) poem o veu
+// sobre a pagina inteira: a ilha do relogio fica por baixo (ilha_coberta).
+int detail_cobre_ilha(void) {
+  return aberto && heroSpecAtivo() && (dethero_nota_aberta() || rewatchui_confirmar_aberta() ||
+                                       sinopse_ficha_aberta());
+}
+int detail_relogio_oculto(void) { return musicaui_visivel() || (aberto && carro && !carCheia && nivel == 0); }
 // [quadro] do main: a pagina rolando para o heroi (sobe) ou para as fileiras.
 const char *detail_transicao(void) {
-  if (!aberto || (fabsf(pg - pgAlvo) <= 0.02f && fabsf(velY) < 5.0f)) return "-";
-  return pgAlvo < pg || velY < 0.0f ? "sobe" : "desce";
+  if (!aberto || (fabsf(pg - alvoPg) <= 0.02f && fabsf(velY) < 5.0f)) return "-";
+  return alvoPg < pg || velY < 0.0f ? "sobe" : "desce";
 }
-int detail_relogio_oculto(void) { return musicaui_aberta() || (aberto && carro && !carCheia && nivel == 0); }
 // #407: detail_pediu_social saiu (CIMA no topo nao abre mais o painel); a
 // accessor fica para o linkage e diz 0, para o caminho de app.c nao crescer
 // um #ifdef a mais por causa de um atalho que nao existe mais.
 int detail_pediu_social(void) { return 0; }
-int detail_pediu_relogio(void) { int p = pediuRelogio; pediuRelogio = 0; return p; }
-int detail_relogio_navegavel(void) {
-  return aberto && !musicaui_aberta() && !saindo && !sinopse_aberta() && !corpoSobArte() &&
-         !trailer_cheia() && !trocaarte_aberto() && !reacao_aberta() &&
-         !amtui_aberta() && !detmais_aberto() && !episodios_menu_aberto() &&
-         !trailerCinema.oculta;
-}
 
 // 0..1 de quanto o detalhe ja tomou a tela. A home le isto para DESCER as
 // fileiras enquanto ele entra: e o movimento que o dono descreve como "so os
@@ -1949,6 +2443,76 @@ int detail_relogio_navegavel(void) {
 // No carrossel a home NAO desce: o cartaz abre por cima dela, que fica parada
 // por baixo da folha ate ser coberta.
 float detail_progresso(void) { return aberto && !carro ? suave(t) : 0.0f; }
+
+// The episode after the last one watched, in watch order. The list is not
+// kept in that order, so both are searched for. Episodes not aired yet are
+// left out: caught up on a show still airing, Play would open one with no
+// sources. One without a date counts as aired.
+//
+// It also runs on the early list (epsParciais), before the add-on's final
+// list arrives. On a show whose add-on list renumbers the seasons (anime:
+// Bleach's Thousand-Year Blood War is S2 in the early list and S17 in the
+// final one), marks numbered for one list can point at other episodes in
+// the other, and Play may show a wrong episode until the final list
+// replaces the early one.
+static int proximoDosVistosContar(const CatItem *ci, long long agora, int *temp, int *epis) {
+  const CatEp *ultimo = NULL, *prox = NULL;
+  int n = vistoep_conhecido(ci->imdb) ? cat_n_episodios(idx) : 0, i;
+  for (i = 0; i < n; i++) {
+    const CatEp *x = cat_episodio(idx, i);
+    if (!x || x->temporada <= 0 || x->episodio <= 0 ||
+        vistoep_estado(ci->imdb, x->temporada, x->episodio) != 1) continue;
+    if (!ultimo || x->temporada > ultimo->temporada ||
+        (x->temporada == ultimo->temporada && x->episodio > ultimo->episodio))
+      ultimo = x;
+  }
+  for (i = 0; ultimo && i < n; i++) {
+    const CatEp *x = cat_episodio(idx, i);
+    if (!x || x->temporada <= 0 || x->episodio <= 0 ||
+        x->temporada < ultimo->temporada ||
+        (x->temporada == ultimo->temporada && x->episodio <= ultimo->episodio)) continue;
+    { long long estreia = prox_episodio_data_ms(x);
+      if (estreia != PROX_SEM_DATA && estreia > agora) continue; }
+    if (!prox || x->temporada < prox->temporada ||
+        (x->temporada == prox->temporada && x->episodio < prox->episodio))
+      prox = x;
+  }
+  if (!prox) return 0;
+  if (temp) *temp = prox->temporada;
+  if (epis) *epis = prox->episodio;
+  return 1;
+}
+
+// The hero asks for Play's episode several times a frame, and the count above
+// looks up every episode's mark (a scan of all marks each): about 2 ms per
+// call with One Piece and a big history on a PC. The answer is kept until a
+// mark, the episode list or the minute changes (the minute: an episode that
+// airs becomes playable), the same way the season graph keeps its own.
+static int proximoDosVistos(const CatItem *ci, int *temp, int *epis) {
+  static struct {
+    int valido, idx, n, achou, t, e;
+    unsigned verEps, revVistos;
+    long long minuto;
+    char imdb[sizeof ((CatItem *)0)->imdb];
+  } c;
+  long long agora = (long long)time(NULL) * 1000LL;
+  // Read before counting: a change made while counting leaves the saved
+  // numbers behind, and the next call counts again.
+  unsigned verEps = cat_versao_episodios(), revVistos = vistoep_revisao();
+  int n = cat_n_episodios(idx);
+  if (!c.valido || c.idx != idx || c.n != n || c.verEps != verEps ||
+      c.revVistos != revVistos || c.minuto != agora / 60000 || strcmp(c.imdb, ci->imdb)) {
+    c.achou = proximoDosVistosContar(ci, agora, &c.t, &c.e);
+    c.idx = idx; c.n = n; c.verEps = verEps; c.revVistos = revVistos;
+    c.minuto = agora / 60000;
+    snprintf(c.imdb, sizeof c.imdb, "%s", ci->imdb);
+    c.valido = 1;
+  }
+  if (!c.achou) return 0;
+  if (temp) *temp = c.t;
+  if (epis) *epis = c.e;
+  return 1;
+}
 
 // Temporada e episodio EM FOCO, para quem for pedir fonte.
 //
@@ -1959,13 +2523,9 @@ float detail_progresso(void) { return aberto && !carro ? suave(t) : 0.0f; }
 // mostra em cima.
 // ONDE O DONO PAROU, ou onde ele deve comecar.
 //
-// Tres fontes, nesta ordem:
-//   1. o episodio EM FOCO, quando ele esta na fileira de episodios — ali a
-//      escolha e explicita e ganha de qualquer historico;
-//   2. o episodio em ANDAMENTO (progresso do Trakt no proprio CatItem), que e o
-//      "Retomar";
-//   3. o PRIMEIRO NAO ASSISTIDO, varrendo as temporadas em ordem com o
-//      /shows/<id>/progress/watched que extras.c ja le — o "Proximo".
+// Default priority: rewatch session, explicit server episode, in-progress
+// episode, local/remote next unwatched, then first regular episode.
+// episodioAlvo() handles deliberate row selection separately.
 //
 // O comentario que existia aqui dizia que o catalogo nativo "nao guarda quais
 // episodios ja foram vistos". Nao guarda mesmo, mas extras_ep_visto() sabe
@@ -1974,10 +2534,46 @@ float detail_progresso(void) { return aberto && !carro ? suave(t) : 0.0f; }
 // dono relatou.
 //
 // `origem` (opcional) devolve 1 = foco, 2 = retomar, 3 = proximo, 0 = primeiro.
+void detail_selecionar_episodio(int temporada, int episodio) {
+  if (episodio > 0 && temporada >= 0) {
+    detEpAlvoT = temporada;
+    detEpAlvoE = episodio;
+  } else {
+    detEpAlvoT = 0;
+    detEpAlvoE = 0;
+  }
+}
+
 static int episodioPadrao(int *temp, int *epis, int *origem) {
   const CatItem *ci = cat_item(idx);
   const CatEp *ep;
+  int ft = 0, fe = 0;
   if (origem) *origem = 0;
+  if (detEpAlvoE > 0 && detEpAlvoT >= 0) {
+    if (temp) *temp = detEpAlvoT;
+    if (epis) *epis = detEpAlvoE;
+    if (origem) *origem = 1;
+    return 1;
+  }
+  if (cat_episodio_fixado_item(idx, &ft, &fe, NULL, 0) && fe > 0 && ft >= 0) {
+    if (temp) *temp = ft;
+    if (epis) *epis = fe;
+    if (origem) *origem = 1;
+    return 1;
+  }
+  if (ci && rewatch_ativa(ci->imdb)) {
+    int pct = 0;
+    if (!rewatch_alvo(ci->imdb, cat_episodio(idx, 0), cat_n_episodios(idx), temp, epis, &pct)) return 0;
+    if (origem) *origem = pct ? 2 : 3;
+    return 1;
+  }
+  // Server playlist entries carry an explicit episode, including unwatched ones.
+  if (ci && jfid_e(ci->imdb) && ci->temporada > 0 && ci->episodio > 0) {
+    if (temp) *temp = ci->temporada;
+    if (epis) *epis = ci->episodio;
+    if (origem) *origem = ci->progresso > 0 && ci->progresso < ajustes_cw_concluido() ? 2 : 1;
+    return 1;
+  }
   // Em andamento: o item do "Continuar assistindo" traz temporada e episodio.
   if (ci && ci->progresso > 0 && ci->progresso < ajustes_cw_concluido() && ci->temporada >= 0 && ci->episodio > 0 &&
       !extras_ep_visto(ci->temporada, ci->episodio)) {
@@ -1987,9 +2583,23 @@ static int episodioPadrao(int *temp, int *epis, int *origem) {
     return 1;
   }
   // Local history works before the asynchronous progress response arrives.
+  // An episode marked "not watched" past where the person is (an old stray
+  // mark, unmarked again) does not jump Play ahead: the episode after the
+  // last watched one wins when it comes first. Kaiju No. 8: S2E1..6 watched,
+  // S2E11 unmarked, Play is S2E7. An unmarked S1E3 inside S1E1..10 watched
+  // still gives S1E3.
   { int t, e;
-    if ((ci && vistoep_primeiro_nao_visto(ci->imdb, &t, &e)) ||
-        extras_proximo_episodio(&t, &e)) {
+    if (ci && vistoep_primeiro_nao_visto(ci->imdb, &t, &e)) {
+      int pt, pe;
+      if (proximoDosVistos(ci, &pt, &pe) && (pt < t || (pt == t && pe < e))) {
+        t = pt; e = pe;
+      }
+      if (temp) *temp = t;
+      if (epis) *epis = e;
+      if (origem) *origem = 3;
+      return 1;
+    }
+    if (extras_proximo_episodio(&t, &e)) {
       if (temp) *temp = t;
       if (epis) *epis = e;
       if (origem) *origem = 3;
@@ -2009,6 +2619,13 @@ static int episodioPadrao(int *temp, int *epis, int *origem) {
         }
       }
     } }
+  // Only watched marks, no progress from Trakt: episodes finished on this
+  // device or marked by hand, or Simkl's history. Without this, finishing
+  // S1E1..4 left Play on S1E1.
+  if (ci && proximoDosVistos(ci, temp, epis)) {
+    if (origem) *origem = 3;
+    return 1;
+  }
   // No history or everything watched: start from the first regular episode.
   ep = primeiroEpRegular();
   if (!ep) return 0;
@@ -2045,6 +2662,7 @@ static void sincronizarEpisodioPadrao(void) {
     if (ep && ep->episodio == e) {
       epAncora = c;
       foco.colunaLembrada[SEC_EPISODIOS] = c;
+      if (heroSpecAtivo()) foco.colunaLembrada[SEC_PROGTEMP] = foco.colunaLembrada[SEC_NOTAS] = c;
       break;
     }
   }
@@ -2053,7 +2671,7 @@ static void sincronizarEpisodioPadrao(void) {
 // Episodio que os COMENTARIOS seguem: o ultimo pisado pelo foco; antes de o
 // foco passar pela fileira, o mesmo alvo do botao de reproduzir.
 static int episodioDosComentarios(int *temp, int *epis) {
-  if (foco.fileira != SEC_EPISODIOS && comEpT >= 0 && comEpE > 0) {
+  if (foco.fileira != SEC_EPISODIOS && comEpT > 0 && comEpE > 0) {
     *temp = comEpT; *epis = comEpE; return 1;
   }
   return episodioAlvo(temp, epis, NULL);
@@ -2083,7 +2701,7 @@ static void comentariosEscolher(void) {
   if (n <= 0) return;
   // Voltar das temporadas deixa a pagina em outra temporada que a confirmada:
   // reabrir volta para a do episodio de comEpT/comEpE.
-  if (comEpE > 0 && ci && ci->nTemporadas > 0 && temporadaEm(temporada) != comEpT)
+  if (comEpT > 0 && ci && ci->nTemporadas > 0 && temporadaEm(temporada) != comEpT)
     for (k = 0; k < ci->nTemporadas; k++)
       if (ci->temporadas[k] == comEpT) {
         temporada = k;
@@ -2169,15 +2787,15 @@ int detail_cobre_tela(void) {
 // tem o dado.
 typedef struct { const char *chave; char valor[168]; } LinhaDet;
 
-// "111" -> "1h 51m"; "47" -> "47min". O TMDB manda minutos crus.
+// "111" -> "1h51"; "47" -> "47min". A ficha do mockup v2 traz a forma
+// COMPACTA de duracao, a mesma da linha de meta do hero.
 static void duracaoTexto(int min, char *dst, size_t tam) {
-  desc_duracao_min(min, dst, tam);   // as tres formas sao chaves da tabela
+  desc_duracao_min_curta(min, dst, tam);
 }
 
 static int montarDetalhes(LinhaDet *o, int max) {
   int n = 0;
   const CatItem *ci = cat_item(idx);
-  const char *v;
 
   #define DET_POE(K, S) do {                                   \
     if ((n) < (max) && (S) && (S)[0]) {                        \
@@ -2186,29 +2804,54 @@ static int montarDetalhes(LinhaDet *o, int max) {
       n++;                                                     \
     } } while (0)
 
-  // Status cru do TMDB/Trakt ("Released", "returning series") -> rotulo no
-  // idioma da interface; valor que a tabela nao conhece sai como veio.
-  // Filme ja lancado: o mockup nao traz a linha (o "Lançado" nao diz nada a
-  // quem esta olhando o titulo no catalogo); os outros estados ficam.
-  { const char *st = extras_ficha_status();
-    const char *k = desc_status_chave(st, ehSerie());
-    if (ehSerie() || !st || strcasecmp(st, "Released") != 0)
-      DET_POE("Status", k ? i18n(k) : st); }
+  // A FICHA do mockup v2: Original, No Brasil, Estreia, Duração, Idioma (na
+  // serie, Canal e Episódios no lugar de No Brasil/Duração). A classificacao
+  // mora na linha do cabecalho das Notas; pais e status saem — o mockup e
+  // explicito sobre o que cada linha diz.
+  if (ajustes_det_fonte_antecipada()) {
+    int est = FA_NADA, idx = stream_antecipada(&est);
+    if (idx >= 0 && est == FA_OK) {
+      const Stream *s = stream_item(idx);
+      char buf[320] = "";
+      if (s) {
+        VaiTocar vt = {0};
+        vt_descrever(s, &vt);
+        vt_nome_amigavel(&vt, buf, sizeof buf);
+        if (vt.tamanho[0]) {
+          char tmp[sizeof buf];
+          snprintf(tmp, sizeof tmp, "%s · %s", buf, vt.tamanho);
+          snprintf(buf, sizeof buf, "%s", tmp);
+        }
+        if (s->provedor[0]) {
+          char tmp[sizeof buf];
+          snprintf(tmp, sizeof tmp, "%s%s%s", buf, buf[0] ? " · " : "", s->provedor);
+          snprintf(buf, sizeof buf, "%s", tmp);
+        }
+      }
+      DET_POE("Fonte preparada", buf[0] ? buf : NULL);
+    }
+  }
+  DET_POE("Original", extras_titulo_original());
+  { const char *orig = extras_titulo_original();
+    DET_POE("No Brasil", ci && ci->titulo[0] && strcmp(ci->titulo, orig) ? ci->titulo : NULL); }
+  if (ehSerie()) {
+    // CANAL: a primeira NETWORK da resposta do TMDB (rede e a marca de
+    // estudio rede=1); serie sem rede nao ganha linha.
+    int i, ne = extras_n_estudios();
+    for (i = 0; i < ne; i++)
+      if (extras_estudio_rede(i)) { DET_POE("Canal", extras_estudio_nome(i)); break; }
+  }
   { char dt[48]; desc_data_extenso(extras_ficha_lancamento(), dt, sizeof dt);
-    DET_POE("Lançamento", dt); }
-  { char d[32]; duracaoTexto(extras_ficha_duracao(), d, sizeof d);
+    DET_POE("Estreia", dt); }
+  if (!ehSerie()) { char d[32]; duracaoTexto(extras_ficha_duracao(), d, sizeof d);
     DET_POE("Duração", d); }
-  // Classificacao: a da ficha do TMDB e a boa. A do catalogo serve de reserva,
-  // e desde que o "14" cravado saiu de descoberta.c ela so tem valor quando
-  // veio do arquivo de catalogo, que e dado de verdade.
-  v = extras_ficha_classificacao();
-  if (!v || !v[0]) v = (ci && ci->classificacao[0]) ? ci->classificacao : NULL;
-  DET_POE("Classificação", v);
-  // Pais: a lista completa do TMDB quando ha; senao o unico que o Cinemeta da.
-  v = extras_ficha_paises();
-  if (!v || !v[0]) v = (ci && ci->pais[0]) ? ci->pais : NULL;
-  { char pais[168]; desc_pais_txt(v, pais, sizeof pais);   // nomes em ingles -> idioma da UI
-    DET_POE("País de Origem", pais); }
+  if (ehSerie()) {
+    int t, eps = 0, temps = extras_n_temporadas();
+    for (t = 0; t < temps; t++) eps += extras_n_eps(t);
+    if (temps > 0) { char ep[64];
+      snprintf(ep, sizeof ep, i18n(temps == 1 ? "%d · %d temporada" : "%d · %d temporadas"), eps, temps);
+      DET_POE("Episódios", ep); } }
+  if (extras_idioma_original()[0]) DET_POE("Idioma", i18n(ling_nome(extras_idioma_original())));
   // A direcao ja esta no hero ("Direção David Frankel"), como no mockup.
   // Os campos do Wikidata (orcamento, bilheteria...) entram na ficha quando a
   // consulta das frases ja voltou: no mockup e a mesma tabela.
@@ -2227,44 +2870,74 @@ static int nLinhasDetalhe(void) {
 // Altura do CONTEUDO de uma secao (sem o cabecalho). Serve ao empilhamento do
 // filme e ao culling. Antes cada numero destes vivia cravado no meio do
 // desenho, e uma secao nova herdava a altura do elenco em silencio.
-static int epApple(void) { return ajustes_home_layout() == HOME_LAYOUT_DINAMICA; }
-static int epModerna(void) { return ajustes_home_layout() == HOME_LAYOUT_MODERNA || ajustes_home_layout() == HOME_LAYOUT_DINAMICA; }
-// #205 (dono): tres tamanhos de card de episodio na Moderna — Pequeno, Medio
-// (o de sempre) e Grande, no Ajustes. UMA escala so (ajustes_ep_tamanho):
-// largura, passo e miniatura saem daqui multiplicados, e o que e ancorado na
-// BASE da miniatura (rodape, barra) acompanha porque e medido a partir dela.
-// Nao escala: o texto (as fontes sao as de sempre) e o selo "EPISODIO n",
-// cuja base tem de continuar na altura da base do selo Assistido, fixo.
-static float epEscala(void) {
-  static const float S[3] = { 0.80f, 1.0f, 1.25f };
-  return epModerna() ? S[ajustes_ep_tamanho()] : 1.0f;
+static float secaoAlvo(int r) {
+  if (heroSpecAtivo()) return nivel && foco.fileira == r && !rolagemTransitando();
+  if (layout_desktop_ativo()) return 1.f;
+  // Temporadas continuam acesas enquanto o foco esta nos episodios.
+  if (r == SEC_TEMPORADAS && (ajustes_home_layout() == HOME_LAYOUT_MODERNA ||
+                              (nivel >= 1 && foco.fileira == SEC_EPISODIOS))) return 1.f;
+  return nivel>=1 && foco.fileira!=r ? .42f : 1.f;
+}
+static int epModerno(void) {
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) return 0;
+#endif
+  return ajustes_home_layout() == HOME_LAYOUT_MODERNA;
+}
+static int epApple(void) {
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) return 1;
+#endif
+  return ajustes_home_layout() != HOME_LAYOUT_PADRAO;
+}
+// 2.1 4A: o CARTAO de episodio e o mesmo na TV em Padrao/Moderna/Dinamica,
+// mas os layouts continuam donos das posicoes da pagina. Nao misturar os dois
+// testes: epApple/epModerno falam de pagina; epCartao4A fala do cartao.
+static int epCartao4A(void) {
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) return 0;
+#endif
+  return 1;
+}
+static float epTempH(void) {
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) return 48;
+#endif
+  return epModerno() ? NV_DETP_TEMP_H : 60.0f;
+}
+static float epCardW(void) {
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) return (NV_TELA_W-NV_DETP_X-ANC(48)-3*24)/4;
+#endif
+  return epCartao4A() ? 420.0f : NV_DETP_EP_W;
+}
+static float epCardH(void) {
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) return epCardW()*9/16+200;
+#endif
+  return epCartao4A() ? 414 : NV_DETP_EP_H;   // 4A: miniatura + duas linhas
+}
+static float epCardPasso(void) {
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) return epCardW()+24;
+#endif
+  return epCartao4A() ? 452 : NV_DETP_EP_PASSO;
 }
 static float epThumbH(void) {
-  return (epModerna() ? NV_DETP_EPM_THUMB_H * epEscala() : 236.0f) * gfx_poster_k();
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) return epCardW()*9/16;
+#endif
+  return epCartao4A() ? 236.0f : NV_DETP_EP_THUMB_H;
 }
-static float epCardW(void) { return (epModerna() ? NV_DETP_EP_W * epEscala() : 420.0f) * gfx_poster_k(); }
-static float epCardH(void) {
-  if (!epModerna()) return ANC(464.0f);
-  return epThumbH() + NV_DETP_EPM_SIN_DY +
-         (float)NV_DETP_EPM_SIN_LINHAS * NV_DETP_EP_LD_SIN + 15.0f;
-}
-static float epCardPasso(void) { return epCardW() + ((NV_DETP_EP_PASSO - NV_DETP_EP_W) * epEscala()); }
-// Text padding follows each layout; Standard keeps the old 18 px inset.
-static float epTextoW(void) { return epCardW() - (epModerna() ? NV_DETP_EPM_TEXTO_X : 18.0f) * 2.0f; }
-// Both layouts keep their synopsis below the thumbnail.
-static int epSinLinhas(void) { return epModerna() ? NV_DETP_EPM_SIN_LINHAS : 4; }
-// Titulo do episodio: um degrau abaixo na escala de sempre na Moderna (#205) —
-// Standard uses the original compact Apple TV title style.
-static TxtEstilo epTituloEstilo(void) { return epModerna() ? TXT_CALLOUT : TXT_DET_META2; }
-static float epAppleExtra(void) { return epCardH() - ANC(414.0f); }
+static float epAppleExtra(void) { return epCartao4A() ? epCardH() - 414.0f : 0.0f; }
 // Bloco das Notas na serie (cabecalho + fileira + vao), que empurra abas e
 // elenco; 0 enquanto as notas nao chegaram.
 // Topo do cabecalho: fundo dos cartoes de episodio + o vao antes das notas (60,
 // o mesmo de vaoAntes).
 // O GRAFICO DE TEMPORADAS ("Seu progresso") vem antes das Notas e as empurra.
-static float progTopoSerie(void) { return epRowY() + epCardH() + ANC(60.0f + 16.0f * NV_DETP_ESP); }
+static float progTopoSerie(void) { return epRowY() + epCardH() + 60.0f; }
 static float progBloco(void) {
-  return secaoN(SEC_PROGTEMP) > 0 ? alturaSecao(SEC_PROGTEMP) + ANC(60.0f + 16.0f * NV_DETP_ESP) : 0.0f;
+  return secaoN(SEC_PROGTEMP) > 0 ? alturaSecao(SEC_PROGTEMP) + 60.0f : 0.0f;
 }
 static float notasTopoSerie(void) { return progTopoSerie() + progBloco(); }
 // Fim das Notas (= topo dos Numeros da temporada, que vem logo depois).
@@ -2281,40 +2954,35 @@ static float notasBloco(void) {
                      secaoN(SEC_PROGTEMP) <= 0)) return 0.0f;
   fim = numerosTopoSerie();
   if (secaoN(SEC_NUMEROS) > 0) fim += alturaSecao(SEC_NUMEROS) + NV_DETF_SEC_GAP;
-  return fim - ANC(NV_DETP_G_ABAS) - epAppleExtra();
+  return fim - NV_DETP_G_ABAS - epAppleExtra();
 }
 static float epExtraAltura(void) { return epAppleExtra() + notasBloco(); }
-static float epTempY(void) { return ANC(NV_DETP_TEMP_Y); }
-// +24: more air between the season tabs and the episode cards (owner, 19/10).
-static float epRowY(void) { return ANC(NV_DETP_EP_Y + 24.0f - (epModerna() ? 40.0f : 0.0f)); }
-static float epAbasY(void) { return ANC(NV_DETP_ABA_Y) + epExtraAltura(); }
-static float epElencoY(void) { return ANC(NV_DETP_EL_Y) + epExtraAltura(); }
+static float epTempY(void) { return conteudoSec[SEC_TEMPORADAS]; }
+static float epRowY(void) { return conteudoSec[SEC_EPISODIOS]; }
+static float epAbasY(void) { return (epApple() ? 1758.0f : NV_DETP_ABA_Y) + epExtraAltura() + epDyFone; }
+static float epElencoY(void) { return conteudoSec[SEC_ELENCO]; }
 static float serieGrupo(int r) {
-  const float groups[] = { NV_DETP_G_TEMP, NV_DETP_G_EP, NV_DETP_G_ABAS, NV_DETP_G_ELENCO };
-  return ANC(groups[r]);
-}
-
-static GfxRect elencoCartao(float x, float y) {
-  return (GfxRect){ x, y - 14.0f, NV_DETP_EL_W,
-    NV_DETP_EL_AVATAR + NV_DETP_EL_NOME_DY + NV_DETP_EL_PAPEL_DY + 49.0f };
+  static const float glass[] = { NV_DETP_G_TEMP, NV_DETP_G_EP, NV_DETP_G_ABAS, NV_DETP_G_ELENCO };
+  static const float apple[] = { 1080.0f, 1194.0f, 1680.0f, 1749.0f };
+  return (epApple() ? apple : glass)[r];
 }
 
 static float alturaSecao(int r) {
+  if (heroSpecAtivo() && r != SEC_TEMPORADAS) return NV_TELA_H;
   switch (r) {
-    case SEC_TEMPORADAS: return NV_DETP_TEMP_H;
+    case SEC_TEMPORADAS: return epTempH();
     case SEC_EPISODIOS:  return epCardH();
     case SEC_ABAS_INFO:  return NV_DETP_ABA_H;
-    case SEC_ELENCO:     return ajustes_vidro() ? elencoCartao(0, 0).h : NV_DETF_EL_ALT;
-    // B2 (glass): trailer title and poster caption live inside the art.
-    case SEC_TRAILERS:     return ajustes_vidro() ? NV_DETF_TR_VIDEO_H : NV_DETF_TR_ALT;
-    case SEC_RELACIONADOS: return REL_CARD_H + (ajustes_vidro() ? 0.0f : 56.0f);   // cartaz + titulo/ano
+    case SEC_ELENCO:     return NV_DETF_EL_ALT;
+    case SEC_TRAILERS:     return NV_DETF_TR_ALT;
+    case SEC_RELACIONADOS: return REL_CARD_H + 92.0f;   // cartaz + titulo/ano
     // Um mini card so, qualquer que seja o tamanho da saga.
     case SEC_COLECAO:      return COL_CARD_H;
     // + o cabecalho: sem ele a secao seguinte ("Detalhes do Filme") era
     // empilhada usando so a altura dos cartoes e saia POR CIMA deles.
     case SEC_COMENTARIOS:  return alturaCabComentarios() + COM_CARD_H;
-    case SEC_ESTUDIOS:     return EST_CARD_H;
-    case SEC_DETALHES:     return nLinhasDetalhe() * NV_DETF_DET_LINHA;
+    case SEC_ESTUDIOS:    return EST_CARD_H;
+    case SEC_DETALHES:    return ceilf(nLinhasDetalhe()/(detalheRetrato() ? 2.0f : 3.0f))*132;
     // As duas sob demanda: a CHAMADA enquanto ninguem entrou (titulo +
     // procedencia + custo, tres linhas) e a altura MEDIDA no ultimo desenho
     // depois disso.
@@ -2323,37 +2991,98 @@ static float alturaSecao(int r) {
     case SEC_AUD_ARCO:  return serieaud_bloco_altura();
     case SEC_AUD_RADAR:
     case SEC_AUD_DIGITAL: return 0.0f;
-    case SEC_FRASES:    return frasesAberta ? frasesAlt : CHAMADA_H;
-    case SEC_NOTAS:     return notasui_fontes_altura(notasDados());
+    case SEC_FRASES:    return 300;
+    case SEC_NOTAS:     return notaAltura();
     case SEC_NOTAS_EP:  return 0.0f;
-    case SEC_PROGTEMP:  return tgraf_altura_dados(tgraf_dados(idx));
+    case SEC_PROGTEMP: {
+      const TgDados *td = tgraf_dados(idx);
+      return tgraf_existe(td) ? tgraf_altura_dados(td) : 0.0f;
+    }
     case SEC_MUSICAS:   return MUS_H;
   }
   return 0.0f;
 }
 
-// Quantas ABAS de temporada a serie tem (sem o botao de aleatorio).
-static int nTemps(void) {
-  const CatItem *ci = cat_item(idx);
-  if (!ehSerie() || !ci || ci->nTemporadas <= 0) return 0;
-  return ci->nTemporadas < N_ITENS - 1 ? ci->nTemporadas : N_ITENS - 1;
+// A nota que um episodio pode MOSTRAR, ja dentro da preferencia da pessoa:
+// IMDb e TMDB passam pelo ajuste de fonte e a reserva de extras fecha quando
+// as duas estao desligadas. Todo desenho de nota de episodio (cartao, grafico
+// do progresso, resumo) passa por aqui — caminho que le o campo direto mostra
+// nota que a pessoa desligou.
+static int notaEpVisivel(const CatEp *ep) {
+  if (!ep) return 0;
+  if (ep->notaImdb > 0 && ajustes_nota_episodio(EX_IMDB)) return ep->notaImdb;
+  if (ep->nota > 0 && ajustes_nota_episodio(EX_TMDB)) return ep->nota;
+  // A reserva casa a nota do extras PELO NUMERO do episodio. Passar a coluna
+  // para notasCatNota interpretava a posicao do catalogo na enumeracao unida
+  // (extras primeiro), e uma ordem ou uma lista diferente punha no cartao a
+  // nota de outro episodio.
+  // A reserva tambem respeita a preferencia: com as notas de episodio
+  // desligadas nas duas fontes o cartao nao mostra nota vinda de lado nenhum —
+  // sem a trava, desligar a opcao nao tirava a nota da tela.
+  // A trava cobre as TRES fontes: a reserva do extras e Trakt (endpoint
+  // seasons do api.trakt.tv), e na configuracao "seguir a linha do titulo" com
+  // so Trakt ligada IMDb/TMDB ficam desligadas — sem o EX_TRAKT aqui a reserva
+  // morria junto e as notas de episodio sumiam da tela (revisao da ponta
+  // 4e7c4b809).
+  if (!ajustes_nota_episodio(EX_IMDB) && !ajustes_nota_episodio(EX_TMDB) &&
+      !ajustes_nota_episodio(EX_TRAKT)) return 0;
+  int et = notasExtraTemp(ep->temporada);
+  if (et >= 0) for (int k = 0; k < extras_n_eps(et); k++)
+    if (extras_ep_numero(et, k) == ep->episodio) return extras_ep_nota(et, k);
+  return 0;
 }
-// O botao de episodio aleatorio e a PRIMEIRA coluna da fileira, antes da
-// Temporada 1 (dono, #205): no fim de uma serie de muitas temporadas ele caia
-// fora da tela. Daqui para baixo a coluna 0 e dele e as abas comecam na 1.
-static int ehShuffle(int c) { int n = nTemps(); return n > 0 && c == 0; }
-// Coluna da fileira que carrega a temporada na posicao `pos`, e a volta.
-static int colTemp(int pos) { return pos + 1; }
-static int posTemp(int c)   { return c - 1; }
+static int rolagemNota(int c) {
+  return notaEpVisivel(cat_episodio(idx, epAbsoluto(c)));
+}
+
+static int rolagemTemNotasEp(void) {
+  int t = temporadaEm(temporada), n = cat_n_episodios(idx);
+  for (int i=0; i<n; i++) {
+    const CatEp *ep=cat_episodio(idx,i);
+    if (ep && ep->temporada==t && ((ep->nota && ajustes_nota_episodio(EX_TMDB)) ||
+        (ep->notaImdb && ajustes_nota_episodio(EX_IMDB)))) return 1;
+  }
+  if (!ajustes_nota_episodio(EX_IMDB) && !ajustes_nota_episodio(EX_TMDB) &&
+      !ajustes_nota_episodio(EX_TRAKT)) return 0;
+  int fonte = notasExtraTemp(t);
+  for (int i=0; fonte>=0 && i<extras_n_eps(fonte); i++) if (extras_ep_nota(fonte,i)>0) return 1;
+  return 0;
+}
+
+static int rolagemNotasBase(void) {
+  if (ehSerie() && rolagemTemNotasEp() && secaoN(SEC_EPISODIOS)) return secaoN(SEC_EPISODIOS);
+  return notaMedia()->n ? nNotasTiles() : 0;
+}
+
+// Depois das notas, as colunas de Ratings percorrem os episódios em Números.
+static int rolagemColunaNumeros(int c) { return c - rolagemNotasBase(); }
 
 static int secaoN(int r) {
   const CatItem *ci = cat_item(idx);
+  if (heroSpecAtivo()) {
+    switch (r) {
+      // O seletor nao some com a temporada vazia: esconder as abas quando a
+      // temporada escolhida nao tem episodios listados deixava a pessoa presa
+      // nela, sem caminho de volta para uma temporada com episodios.
+      // +1: a coluna trailing (lembrete de temporada ou interruptor de
+      // spoilers) que o input e o rotuloTemporada ja esperam — sem ela na
+      // contagem a coluna existia no codigo mas ninguem alcancava pelo controle.
+      case SEC_TEMPORADAS: return ehSerie() && nTemporadasReais() ? nTemporadasReais() + colTemp(0) + 1 : 0;
+      case SEC_EPISODIOS: case SEC_PROGTEMP: return ehSerie() ? (int)fminf(epVisiveis(), N_ITENS) : 0;
+      case SEC_ABAS_INFO: return N_ABAS_ROLAGEM - !ehSerie();
+      case SEC_NOTAS: return rolagemNotasBase() + secaoN(SEC_NUMEROS);
+      case SEC_ELENCO: return ci ? ci->nElenco : 0;
+      case SEC_MUSICAS: return mus_faixas(ci ? ci->imdb : "", musTemp());
+      default: break;
+    }
+  }
   switch (r) {
     case SEC_TEMPORADAS:
       // Filme nao tem temporada: a fileira SOME em vez de mostrar abas que nao
       // levam a lugar nenhum. E o que o web faz — a `.series-season-row` so
       // existe no layout de serie.
-      return nTemps() > 0 ? nTemps() + 1 : 0;
+      if (!ehSerie()) return 0;
+      return nTemps() > 0 ? nTemps()+1+1+temLembreteTemporada() : 0;
     case SEC_EPISODIOS: {
       int q = epVisiveis();
       if (q <= 0) return 0;
@@ -2364,6 +3093,7 @@ static int secaoN(int r) {
     // proprio, entao a barra de abas nao entra. Sem esta guarda o filme ficava
     // com as duas coisas ao mesmo tempo — a barra E os cabecalhos.
     case SEC_ABAS_INFO: {
+      if (epModerno()) return 0;
       int n;
       if (!ehSerie()) return 0;
       n = nAbasInfo();
@@ -2402,13 +3132,13 @@ static int secaoN(int r) {
     // filme: os dados sempre estiveram la (o log mostra "coment=8 rel=12"),
     // mas sem aba e sem secao nao havia como chegar neles.
     case SEC_TRAILERS:
-#ifdef __EMSCRIPTEN__
+      // A FILEIRA do mockup v2 ("trailers e extras"): trailer oficial,
+      // trailer 2, bastidores, cena — cada card com o nome e a miniatura que
+      // o TMDB devolve. O #417 dizia que no nativo todo cartao tocava o MESMO
+      // trailer do titulo e por isso so existia um; a decisao aprovada agora
+      // e a fileira inteira (README §2), e o OK de cada card segue passando
+      // por trailerFonte(k), que resolve o que de fato toca.
       return extras_n_trailers();
-#else
-      // #417: no nativo nao ha player de YouTube; todo cartao tocava o MESMO
-      // trailer do titulo (Apple/IMDb). Um cartao so, que e o que de fato toca.
-      return extras_n_trailers() > 0 ? 1 : 0;
-#endif
     case SEC_RELACIONADOS: {
       int n;
       n = extras_n_relacionados();
@@ -2422,7 +3152,9 @@ static int secaoN(int r) {
     // lista da saga (desenhaListaColecao). "> 1" pela mesma razao da aba: a
     // colecao inclui o proprio filme, e uma parte so seria ele mesmo.
     case SEC_COLECAO:
-      return (!ehSerie() && extras_n_colecao() > 1) ? 1 : 0;
+      // Nas duas paginas: no filme e a linha do tempo "Do mesmo autor"; na
+      // serie e o UNIVERSO (mockup v2, entre elenco e trailers).
+      return extras_n_colecao() > 1 ? 1 : 0;
     // MUSICAS: uma coluna (o painel inteiro), so quando a trilha chegou.
     case SEC_MUSICAS:
       return musEstadoAtual(NULL) == MUS_PRONTO ? 1 : 0;
@@ -2439,20 +3171,16 @@ static int secaoN(int r) {
     case SEC_COMENTARIOS: {
       int nc = nCartoesCom();
       if (nc <= 0 && extras_n_comentarios() <= 0) return 0;
-      return nPilulasCom() + nc;
+      return nPilulasCom() + nc + 1;
     }
     // Produtoras (filme) e redes+produtoras (serie) vindos do TMDB. Cada logo
     // e uma coluna focavel que abre o browse da entidade — o mesmo caminho das
     // pastas sinteticas TMDB das colecoes.
-    case SEC_ESTUDIOS: {
-      int n = extras_n_estudios();
-      return n < N_ITENS ? n : N_ITENS;
-    }
+    case SEC_ESTUDIOS: return extras_n_estudios()<N_ITENS ? extras_n_estudios() : N_ITENS;
     // A tabela e UMA coluna focavel, nao uma por linha: o D-pad desce ate ela,
     // ela rola para a tela e pronto. Zero colunas faria focus_mover PULA-LA
     // (focus.c:25) e a secao viraria inalcancavel — logo, tambem irrolavel.
     case SEC_DETALHES:
-      if (ehSerie()) return 0;
       return nLinhasDetalhe() > 0 ? 1 : 0;
     // NUMEROS DA TEMPORADA: UMA COLUNA POR EPISODIO da temporada escolhida
     // (ate o teto de pedidos do modulo, SA_EP_MAX). Esquerda/direita anda pelos
@@ -2467,8 +3195,13 @@ static int secaoN(int r) {
     // `seasons?extended=episodes,full`.
     case SEC_AUD_ARCO: {
       int t = audTemp(), n;
-      if (t < 0) return 0;
-      n = extras_n_eps(t);
+      if (t < 0) {
+        n = notasDados()->nTemp ? notasCatNEps(temporada) : 0;
+        return n < SA_EP_MAX ? n : SA_EP_MAX;
+      }
+      int pos = 0, num = extras_temporada_numero(t);
+      while (pos < notasDados()->nTemp && notasDados()->tempNum(pos) != num) pos++;
+      n = pos < notasDados()->nTemp ? notasDados()->nEps(pos) : 0;
       return n < SA_EP_MAX ? n : SA_EP_MAX;
     }
     case SEC_AUD_RADAR:
@@ -2493,12 +3226,10 @@ static int secaoN(int r) {
     // nem ao Wikidata nem ao Wikiquote, e a frase de vazio seria sobre uma
     // consulta que nunca aconteceu.
     case SEC_FRASES:
-      return (ci && ci->imdb[0]) ? 1 : 0;
-    // Sem nenhuma nota a secao nao existe (nada de painel vazio).
-    // UMA PARADA SO: o numero grande. Os blocos por fonte nao tomam foco
-    // (dono 11/10/2026: "so focar no numero grande e depois ja desce").
+      return ci && ci->imdb[0] && frasesAberta ? seriefrases_n() : 0;
+    // Each visible source, summary and personal/social card takes focus.
     case SEC_NOTAS:
-      return notasui_fontes_n(notasDados()) > 0 ? 1 : 0;
+      return heroServidor() ? 0 : nNotasTiles();
     // A grade de episodios virou o cartao "Notas por episodio" do bloco acima.
     case SEC_NOTAS_EP:
       return 0;
@@ -2573,17 +3304,12 @@ static int temRecomendar(void) {
 // unica superficie onde um nome cabia sem empurrar a grade medida no aparelho.
 static int temLembrar(void) {
   const CatItem *ci = cat_item(idx);
-  if (!ci || !ci->imdb[0]) return 0;
-  if (!strcmp(ci->tipo, "movie"))
-    return agenda_lembrete(ci->imdb) || agenda_filme_elegivel(
-      extras_ficha_lancamento(), extras_ficha_digital(), stream_filme_fontes(ci->imdb));
-  return ehSerie() && agenda_pode_lembrar(ci->imdb);
+  if (!ehSerie() || !ci || !ci->imdb[0]) return 0;
+  return agenda_pode_lembrar(ci->imdb);
 }
 static const char *rotuloLembrar(void) {
   const CatItem *ci = cat_item(idx);
-  int ligado = ci && agenda_lembrete(ci->imdb);
-  if (ci && !strcmp(ci->tipo, "movie")) return i18n(ligado ? "Aviso ativo" : "Avisar quando sair");
-  return i18n(ligado ? "Lembrete ativo" : "Lembrar-me");
+  return i18n(ci && agenda_lembrete(ci->imdb) ? "Lembrete ativo" : "Lembrar-me");
 }
 // Instante em que o dono ligou o lembrete, para o despertador tocar inteiro
 // no quadro seguinte ao OK. 0 = nao houve troca nesta sessao.
@@ -2604,6 +3330,11 @@ static int temArte(void) {
 static int temTrailer(void) {
   const CatItem *ci = cat_item(idx);
   if (!ci || (strcmp(ci->tipo, "movie") && strcmp(ci->tipo, "series"))) return 0;
+#ifdef NV_TRAILERIO
+  const int ajuste = trailerfonte_ajuste();
+  if ((ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) &&
+      trailerio_id(ci->imdb, ci->tipo)) return 1;
+#endif
   if (trailer_suportado() && trailerFonte(0, NULL, 1)) return 1;
   return extras_n_trailers() > 0;
 }
@@ -2615,17 +3346,70 @@ static int temExplorar(void) {
   if (!ci || !ci->titulo[0]) return 0;
   return !strcmp(ci->tipo, "movie") || !strcmp(ci->tipo, "series");
 }
+// "ASSISTIR JUNTOS" (Watch Together): o ULTIMO circular, depois do explorar.
+// So com o servico social no pacote e a conta ligada (juntos_disponivel), e so
+// filme e serie: a sala sincroniza pelo IMDb.
+static int temTravar(void) {
+  return ehSerie() && travaui_disponivel();
+}
+static int temJuntos(void) {
+  const CatItem *ci = cat_item(idx);
+  if (!juntos_disponivel() || !ci || !ci->imdb[0] || strncmp(ci->imdb, "tt", 2)) return 0;
+  return !strcmp(ci->tipo, "movie") || !strcmp(ci->tipo, "series");
+}
 // "MAIS OPCOES" (dono, 06/10/2026: "muitos botoes na pagina de titulos"): o
 // trailer, o Explorar, o Trocar arte e o Recomendar sairam da linha e moram
 // na ilha do circular "..." (detmais.h), o ULTIMO da linha. Ele so existe
 // quando ha ao menos uma delas — senao seria um botao que abre nada.
+static int paginaObra(CatItem *saida);
 static void maisDisponiveis(int d[DMAIS_N]) {
+  const CatItem *cm = cat_item(idx);
+  int tv = !detalheRetrato();
+  // Mark/Unmark: o estado da OBRA da pagina (a mesma copia que a escolha usa),
+  // nao o do slot relido — o filme homonimo nao decide a linha da serie.
+  CatItem obra;
+  const CatItem *cv = paginaObra(&obra) ? &obra : cm;
+  memset(d, 0, sizeof(int) * DMAIS_N);
+  d[DMAIS_VISTO] = tv && cv && !cat_visto(cv);
+  d[DMAIS_VISTO_SAI] = tv && cv && cat_visto(cv);
+  d[DMAIS_NOTA] = tv && cm;
   d[DMAIS_TRAILER] = temTrailer();
   d[DMAIS_EXPLORAR] = temExplorar();
   d[DMAIS_ARTE] = temArte();
   d[DMAIS_RECOMENDAR] = temRecomendar();
-  { const char *sin = sinopseDe(idx);
-    d[DMAIS_SINOPSE] = sin && sin[0]; }
+  const CatItem *ci = cat_item(idx);
+  int rw = ci && ehSerie() && ci->imdb[0];
+  d[DMAIS_REWATCH] = rw && !rewatch_ativa(ci->imdb);
+  d[DMAIS_REWATCH_FIM] = rw && rewatch_ativa(ci->imdb);
+  const char *sin = sinopseDe(idx);
+  d[DMAIS_SINOPSE] = sin && sin[0];
+  d[DMAIS_INICIO] = !detalheRetrato() && temInicio();
+  d[DMAIS_LEMBRAR] = !detalheRetrato() && temLembrar();
+  d[DMAIS_JUNTOS] = !detalheRetrato() && temJuntos();
+  d[DMAIS_TRAVAR] = !detalheRetrato() && temTravar();
+  { const CqTrilha *ts[1];
+    d[DMAIS_TRILHA] = ci && cqd_trilhas_de(ci->imdb, ci->tipo, ts, 1) > 0; }
+  d[DMAIS_RESENHA_CELULAR] = ci && ci->imdb[0] && companion_disponivel();
+  // Sense/Farol continua disponivel na composicao; o hero [spec] apenas
+  // reorganiza as acoes estruturais do titulo.
+  { int ativo = perfis_ativo ? perfis_ativo() : 0;
+    int podeGosto = ci && ci->imdb[0] &&
+      (farolsinal_recomendar && farolsinal_recomendar()) &&
+      !(perfil_ajustes_travados && perfil_ajustes_travados(ativo));
+    d[DMAIS_COMPARAR] = (ci && ci->imdb[0] && farolcompara_abrir_titulos != NULL) ? 1 : 0;
+    d[DMAIS_MAIS_ASSIM] = podeGosto ? 1 : 0;
+    d[DMAIS_NAO_PARA_MIM] = podeGosto ? 1 : 0; }
+  // HERO [spec] (Fluxo 02, YZKiZ): Sources e Add to a list abrem a ilha; o
+  // Trailer e o Rate viraram circulares da linha e saem dela. Page style
+  // espera a rota do Lote 5 (fica indisponivel ate la).
+  if (heroSpecAtivo()) {
+    d[DMAIS_FONTES] = cm != NULL;
+    { CatItem ob;
+      d[DMAIS_LISTA] = paginaObra(&ob) && ctx_listas_disponivel_item(&ob); }
+    d[DMAIS_TRAILER] = 0;
+    d[DMAIS_NOTA] = 0;
+    d[DMAIS_ESTILO] = 0;
+  }
 }
 static int temMais(void) {
   int d[DMAIS_N], i;
@@ -2633,15 +3417,36 @@ static int temMais(void) {
   for (i = 0; i < DMAIS_N; i++) if (d[i]) return 1;
   return 0;
 }
+static int heroSpecLinha(int *v);
 static int nBotoesTodos(void) {
+  // HERO [spec]: Continue · Save · Mark as watched · Trailer · Rate · More.
+  if (heroSpecAtivo()) { int v[8]; return heroSpecLinha(v); }
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) return 2 + temTrailer() + (temMais() ? 1 : 0);
+#endif
+  if (!detalheRetrato()) return 2 + (temMais() ? 1 + (maisAcoes ? 1 + temJuntos() : 0) : 0);
   return (ehSerie() ? 3 : 4) + (temInicio() ? 1 : 0) + (temLembrar() ? 1 : 0)
-         + (temMais() ? 1 : 0);
+         + (temMais() ? 1 : 0) + (temJuntos() ? 1 : 0) + (temTravar() ? 1 : 0);
 }
 
+static int heroServidor(void) {
+  return servidoresDisponiveis && !detalheRetrato() && !carro;
+}
+// O HERO [spec] DO FLUXO 02 (dethero.h), por MODO explicito: so a interface de
+// TV (nunca a Mobile, nem em paisagem com NV_TOUCH_UI, nem o layout de Mac),
+// sem o hero do servidor. Aberta pelo cartaz da Home Dinamica (carrossel), a
+// pagina vira o hero [spec] assim que o cartao esticou para a tela cheia
+// (carCheia): o cartao da fileira continua o do carrossel.
+static int heroSpecAtivo(void) {
+#ifdef NV_TOUCH_UI
+  if (layout_modo_mobile()) return 0;
+#endif
+  return !detalheRetrato() && !heroServidor() && !layout_desktop_ativo() && (!carro || carCheia);
+}
+static int rolagemTransitando(void) { return rolagemDoHero && rolagemEntrada < .99f; }
+
 static int acoesAgrupadas(void) {
-  if (detalheRetrato()) return 0;
-  return carro || ajustes_home_layout() == HOME_LAYOUT_DINAMICA ||
-         ajustes_home_layout() == HOME_LAYOUT_MODERNA;
+  return 0;
 }
 
 static int nBotoes(void) {
@@ -2654,14 +3459,28 @@ static int nBotoes(void) {
 // traducao, na serie o segundo circular (que e o de fontes) dispararia
 // "marcar assistido". Quando temInicio, a posicao 1 e o secundario de texto
 // e os circulares escorregam um para a direita.
-// O pedido do assistido tambem tem DE NASCER COM O TITULO (#595): a linha de
-// acoes e do detail que apertou, e o roteador pode trocar de titulo antes de
-// consumir o pedido.
 enum { ACAO_PRIMARIO = 0, ACAO_LISTA = 1, ACAO_ASSISTIDO = 2, ACAO_FONTES = 3,
        ACAO_INICIO = 4, ACAO_RECOMENDAR = 5, ACAO_LEMBRAR = 6, ACAO_ARTE = 7,
-       ACAO_TRAILER = 8, ACAO_EXPLORAR = 9, ACAO_MAIS = 10 };
+       ACAO_TRAILER = 8, ACAO_EXPLORAR = 9, ACAO_MAIS = 10, ACAO_JUNTOS = 11, ACAO_NOTA = 12,
+       ACAO_TRAVAR = 13 };
 static int acaoEm(int n) {
   if (n == 0) return ACAO_PRIMARIO;
+  if (heroSpecAtivo()) {
+    int v[8], k = heroSpecLinha(v);
+    return n >= 0 && n < k ? v[n] : ACAO_MAIS;
+  }
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) {
+    if (temTrailer()) { if (n==1) return ACAO_TRAILER; n--; }
+    return n==1 ? ACAO_LISTA : ACAO_MAIS;
+  }
+#endif
+  if (!detalheRetrato()) {
+    if (n == 1) return ACAO_LISTA;
+    if (maisAcoes && n == 2) return ACAO_NOTA;
+    if (maisAcoes && temJuntos() && n == 3) return ACAO_JUNTOS;
+    return ACAO_MAIS;
+  }
   if (temInicio()) {
     if (n == 1) return ACAO_INICIO;
     n--;
@@ -2678,6 +3497,9 @@ static int acaoEm(int n) {
     n--;
   }
   if (acoesAgrupadas() && n > 0) n++; // skip the list action already used as group anchor
+  if (temTravar() && n == (ehSerie() ? 3 : 4) + (temMais() ? 1 : 0) + (temJuntos() ? 1 : 0))
+    return ACAO_TRAVAR;
+  if (temJuntos() && n == (ehSerie() ? 3 : 4) + (temMais() ? 1 : 0)) return ACAO_JUNTOS;
   // O "..." E O ULTIMO DA LINHA e a conferencia vem ANTES do salto da serie:
   // com 3 circulares numa serie, a ultima posicao e n == 3, e a regra de
   // baixo devolveria 4 — que e ACAO_INICIO, o botao de texto.
@@ -2689,15 +3511,43 @@ static int acaoEm(int n) {
 // Toca o trailer `k` em TELA CHEIA (o OK numa miniatura da fileira e o botao
 // "Assistir trailer" da linha de acoes passam por aqui). Voltar fecha o trailer
 // (trailer_evento) e a pagina continua com o mesmo foco.
+// O trailer da sessao em tela cheia (indice em extras): a moldura ZnzeM diz
+// qual e ("Trailer k of n" e o nome), nao sempre o primeiro.
+// O QUE A TELA CHEIA TOCA DE FATO (a moldura ZnzeM): publicado em trailer.c
+// (trailer_definir_fonte). So quando a fonte e o proprio video do cartao k (o
+// YouTube do cartao, no .wgt) o "Trailer k of n" vale; IMDb e Apple resolvem o
+// trailer pelo TITULO, seja qual for o cartao.
+static char trailerCheioNome[96];
+static void trailerCheioFonte(int fonte, int k) {
+  const CatItem *ci = cat_item(idx);
+  const char *nome = NULL;
+  if (fonte == TRF_YOUTUBE && k >= 0 && k < extras_n_trailers()) nome = extras_trailer_nome(k);
+  else if (fonte == TRF_IMDB && ci && ci->imdb[0]) (void)trailerimdb_url(ci->imdb, &nome);
+  trailer_definir_fonte(fonte, nome, fonte == TRF_YOUTUBE ? k : -1);
+}
 static void tocarTrailerCheio(int k) {
+#ifdef NV_TRAILERIO
+  const int ajuste = trailerfonte_ajuste();
+  if (ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) {
+    const CatItem *ci = cat_item(idx);
+    if (ci && trailerio_id(ci->imdb, ci->tipo)) {
+      GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+      if (trailer_abrir_trailerio(ci->imdb, ci->tipo, tela, ajustes_trailer_som(), ajuste == TRF_AUTO)) {
+        trailerTentado = 1;   // a fonte efetiva sai de trailer.c quando o video abrir
+        trailerCartaoPend = ajuste == TRF_AUTO ? k : -1;   // "Trailerio" alone never falls to YouTube
+        (void)trailer_sem_fonte();
+        return;
+      }
+    }
+  }
+#endif
   int qual = 0;
   const char *u = trailer_suportado() ? trailerFonte(k, &qual, 1) : NULL;
   if (u) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-    trailerEtapa = 0; trailerPrazo = 0;   // tela cheia: so o teclado fecha
     trailer_abrir(u, tela, ajustes_trailer_som(), 1);
+    trailerCheioFonte(qual, k);
 #ifdef __EMSCRIPTEN__
-    // Same deadline/fallback ladder as autoplay (trailerEscada), fullscreen.
     trailerEtapa = qual;
     trailerDublado = qual == TRF_YOUTUBE;
     trailerEtapaCheia = 1;
@@ -2715,6 +3565,7 @@ static void tocarTrailerCheio(int k) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     trailerEtapa = 0; trailerPrazo = 0;
     trailer_abrir(extras_trailer_yt(k), tela, ajustes_trailer_som(), 1);
+    trailerCheioFonte(TRF_YOUTUBE, k);
   }
 #else
   else extras_trailer_abrir(k);
@@ -2754,6 +3605,7 @@ static void trailerEscada(Uint32 agora, int topo) {
       if (seg) {
         GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
         trailer_abrir(seg, tela, ajustes_trailer_som(), trailerEtapaCheia);
+        trailerCheioFonte(prox, 0);
         trailerEtapa = prox;
         trailerPrazo = agora + NV_TRAILER_PREPARA_MS;
       } else { trailerEtapa = -1; trailerPrazo = 0; }
@@ -2836,12 +3688,420 @@ static void abrirCredito(void) {
   }
 }
 
+// ---- HERO [spec] DO FLUXO 02 · LOTE 1 (dethero.h) -------------------------
+// Onde cada acao ficou no ultimo quadro (ancora do Rate e do More, toque).
+static DetHeroSaida heroSpecSaida;
+static int heroSpecAcao(int acao) {
+  switch (acao) {
+    case ACAO_LISTA:     return DET_HERO_SALVAR;
+    case ACAO_ASSISTIDO: return DET_HERO_ASSISTIDO;
+    case ACAO_TRAILER:   return DET_HERO_TRAILER;
+    case ACAO_NOTA:      return DET_HERO_NOTA;
+    case ACAO_MAIS:      return DET_HERO_MAIS;
+  }
+  return DET_HERO_CONTINUAR;
+}
+// O episodio do primario (serie). 0 no filme ou sem episodio conhecido.
+static int heroSpecEpisodio(int *t, int *e) {
+  int de = 0;
+  *t = *e = 0;
+  // T0 e a temporada de especiais: vale como qualquer outra (episodios.c).
+  if (!ehSerie() || !episodioAlvo(t, e, &de) || *t < 0 || *e <= 0) { *t = *e = 0; return 0; }
+  return 1;
+}
+// A LINHA DO HERO [spec], na ordem da prancha. Mark e Rate de SERIE so existem
+// com um episodio valido: sem ele (episodios ainda chegando) gravariam no
+// titulo e na nota da serie. Filme: sempre (o alvo e o titulo).
+static int heroSpecLinha(int *v) {
+  int n = 0, t, e, alvo = !ehSerie() || heroSpecEpisodio(&t, &e);
+  v[n++] = ACAO_PRIMARIO;
+  v[n++] = ACAO_LISTA;
+  if (alvo) v[n++] = ACAO_ASSISTIDO;
+  if (temTrailer()) v[n++] = ACAO_TRAILER;
+  // Rate existe sempre: com episodio elegivel mira o episodio; sem ele mira a
+  // serie (filme mira o filme). Nao ha controle separado para a serie quando
+  // ha episodio — o alvo e um so por desenho do dono do lote.
+  v[n++] = ACAO_NOTA;
+  if (temMais()) v[n++] = ACAO_MAIS;
+  return n;
+}
+// "S2:E2" no idioma da UI (a chave "%s T%d:E%d" com o prefixo vazio).
+static void heroSpecEpRotulo(char *dst, size_t n, int t, int e) {
+  char tmp[48];
+  const char *p = tmp;
+  snprintf(tmp, sizeof tmp, i18n("%s T%d:E%d"), "", t, e);
+  while (*p == ' ') p++;
+  snprintf(dst, n, "%s", p);
+}
+// Ha ponto salvo (retomada em andamento) no titulo aberto.
+// O PONTO QUE O PLAYER RETOMARIA (player.c, retomarPct), no episodio que o
+// primario toca: filme, o progresso abaixo do Percentual assistido
+// (ajustes_cw_concluido); serie, o do catalogo SO para o mesmo episodio, ou o
+// parcial da reassistida (rewatch_parcial_de) quando ela esta ativa. % (0 =
+// do inicio); t/e = o episodio (0/0 no filme).
+static int heroSpecRetomadaPct(int *t, int *e) {
+  const CatItem *ci = cat_item(idx);
+  int tt = 0, ee = 0, de = 0, conc = ajustes_cw_concluido();
+  if (t) *t = 0;
+  if (e) *e = 0;
+  if (!ci || !ci->imdb[0]) return 0;
+  if (!ehSerie()) return ci->progresso > 0 && ci->progresso < conc ? ci->progresso : 0;
+  if (!episodioAlvo(&tt, &ee, &de) || tt < 0 || ee <= 0) return 0;
+  if (t) *t = tt;
+  if (e) *e = ee;
+  if (rewatch_ativa(ci->imdb)) {
+    int rt = 0, re = 0, rp = 0;
+    // O criterio de ENTRADA do player (player.c: rewatch_parcial_de no mesmo
+    // episodio, sem teto): o hero oferece o mesmo ponto que o player retoma.
+    return rewatch_parcial_de(ci->imdb, &rt, &re, &rp) && rt == tt && re == ee && rp > 0 ? rp : 0;
+  }
+  return ci->progresso > 0 && ci->progresso < conc && ci->temporada == tt && ci->episodio == ee ? ci->progresso : 0;
+}
+static int heroSpecPontoSalvo(void) { return heroSpecRetomadaPct(NULL, NULL) > 0; }
+// O pedido da confirmacao de Start over (vcR3S), consumido UMA vez por quadro:
+// teclado, toque e clique chegam aqui igual. So age se o alvo que a
+// confirmacao apresentou ainda e o do primario (titulo e episodio).
+// O ALVO TRAVADO do pedido de reproducao da confirmacao (Start over/Resume):
+// titulo, episodio e ciclo da pagina, ate a abertura do player (app.c), como o
+// episodio travado da rota de Sources (pedFontesT/E).
+// O TIPO vai junto do IMDb: o filme homonimo republicado no slot entre o OK e
+// o roteador nao e a obra do pedido (detail_ancorar_obra resolve ou descarta).
+static char pedAlvoImdb[64], pedAlvoTipo[16];
+static int pedAlvoT, pedAlvoE, pedAlvoTem;
+static unsigned pedAlvoCiclo;
+// A OBRA DA CONFIRMACAO, fixada NA ABERTURA dela (o gesto em "Play from the
+// beginning"): id, tipo normalizado (a obra da pagina, paginaObra), T/E e o
+// ciclo da pagina. O pedido leva ESTA identidade ate a entrega: o slot relido
+// no quadro do KEYUP pode ja ser outra copia de mesmo id (o "show" homonimo no
+// lugar do filme realocado), e o tipo dele nao vale.
+static struct { int tem, t, e; unsigned ciclo; char imdb[64], tipo[16]; } confObra;
+static int maisMesmaObra(const CatItem *agora, const char *baseId, const char *baseTipo);
+static int paginaObra(CatItem *saida);
+static void confObraFixar(const CatItem *ci, int t, int e) {
+  CatItem ob;
+  memset(&confObra, 0, sizeof confObra);
+  if (!ci || !ci->imdb[0]) return;
+  snprintf(confObra.imdb, sizeof confObra.imdb, "%s", ci->imdb);
+  snprintf(confObra.tipo, sizeof confObra.tipo, "%s", ci->tipo);
+  if (paginaObra(&ob) && idbase_mesmo(ob.imdb, ci->imdb) && ob.tipo[0])
+    snprintf(confObra.tipo, sizeof confObra.tipo, "%s", ob.tipo);
+  confObra.t = t; confObra.e = e; confObra.ciclo = detail_ciclo(); confObra.tem = 1;
+}
+static void heroSpecConfirmacao(void) {
+  char alvo[64];
+  int p = rewatchui_confirmar_pedido(), t = 0, e = 0, ct, ce, tem = confObra.tem;
+  const CatItem *ci = cat_item(idx);
+  if (p == RWC_NADA) return;
+  confObra.tem = 0;
+  if (!tem || !rewatchui_confirmar_alvo(alvo, sizeof alvo, &t, &e) || strcmp(alvo, confObra.imdb) ||
+      t != confObra.t || e != confObra.e || !confObra.ciclo || confObra.ciclo != detail_ciclo()) {
+    printf("[detail] confirmacao sem a obra da abertura (%s): pedido descartado\n", tem ? confObra.imdb : "-");
+    fflush(stdout);
+    return;
+  }
+  // O slot ainda e a obra da abertura: o alvo apresentado tem de ser o do
+  // primario agora (titulo e episodio). O slot virou OUTRA copia (o homonimo
+  // republicado entre o KEYUP e este quadro): o pedido segue com a obra da
+  // abertura e o roteador a ancora (detail_ancorar_obra) ou o descarta.
+  if (ci && maisMesmaObra(ci, confObra.imdb, confObra.tipo)) {
+    if (!heroSpecEpisodio(&ct, &ce)) ct = ce = 0;
+    if (ct != t || ce != e) return;
+  }
+  snprintf(pedAlvoImdb, sizeof pedAlvoImdb, "%s", confObra.imdb);
+  snprintf(pedAlvoTipo, sizeof pedAlvoTipo, "%s", confObra.tipo);
+  pedAlvoT = t; pedAlvoE = e; pedAlvoCiclo = confObra.ciclo; pedAlvoTem = 1;
+  if (p == RWC_RECOMECAR) pedDoInicio = 1;
+  else if (p == RWC_RETOMAR) { pedReproduzir = 1; pedReproduzirExterno = 0; }
+}
+// Os minutos que faltam do ponto salvo; 0 sem ponto salvo ou sem duracao.
+static int heroSpecRestanteMin(void) {
+  const CatItem *ci = cat_item(idx);
+  int pct = heroSpecRetomadaPct(NULL, NULL), min = 0;
+  if (!ci || pct <= 0) return 0;
+  // restanteMin e do ponto do catalogo; na reassistida o ponto e outro.
+  if (!rewatch_ativa(ci->imdb)) min = ci->restanteMin;
+  if (min <= 0) {
+    char ano[32], dur[64];
+    partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
+    min = (minutosDe(dur) * (100 - pct) + 99) / 100;
+  }
+  return min > 0 ? min : 0;
+}
+// "S2:E2 · The Afterhours" na serie (o nome so quando e o episodio do ponto
+// salvo); o titulo no filme.
+static void heroSpecKickerDe(char *dst, size_t n, int temEp, int t, int e) {
+  const CatItem *ci = cat_item(idx);
+  char ep[48];
+  dst[0] = 0;
+  if (!ci) return;
+  if (!temEp) { snprintf(dst, n, "%s", tituloDe(idx) ? tituloDe(idx) : ""); return; }
+  heroSpecEpRotulo(ep, sizeof ep, t, e);
+  if (ci->nomeEpisodio[0] && ci->temporada == t && ci->episodio == e)
+    snprintf(dst, n, "%s · %s", ep, ci->nomeEpisodio);
+  else snprintf(dst, n, "%s", ep);
+}
+static void heroSpecKicker(char *dst, size_t n) {
+  int t, e, tem = heroSpecEpisodio(&t, &e);
+  heroSpecKickerDe(dst, n, tem, t, e);
+}
+// O alvo da reacao de hoje, CONGELADO ao abrir: o texto do painel e a gravacao
+// usam o mesmo episodio, mesmo que os extras mudem o primario no meio.
+static int heroSpecNotaTemEp, heroSpecNotaT, heroSpecNotaE;
+// O episodio que a linha "Sources for S2:E2" mostrou ao abrir o More.
+static int heroSpecMaisT, heroSpecMaisE;
+// O INSTANTANEO DO MORE: a copia da obra desta pagina (id + tipo juntos, da
+// mesma leitura sob a trava) e o T/E apresentado, feitos na ABERTURA do More.
+// "Add to a list" grava esta obra: o filme de mesmo id republicado no slot
+// da serie (ou outra obra qualquer) nunca e adotado na escolha.
+static struct { int tem, t, e; CatItem copia; } maisSnap;
+static int maisMesmoTipo(const char *a, const char *b) {
+  if (!strcmp(a, b)) return 1;
+  return (!strcmp(a, "series") || !strcmp(a, "show")) && (!strcmp(b, "series") || !strcmp(b, "show"));
+}
+static int maisEhSerie(const char *t) { return !strcmp(t, "series") || !strcmp(t, "show"); }
+// A MESMA OBRA, com o tipo da `base` (o da abertura) ou a confirmacao dele: o
+// mesmo tipo, serie dos dois lados, ou o /meta confirmando como SERIE o que o
+// catalogo dizia incerto ("anime", vazio) — a mesma pagina. Filme nunca entra
+// no lugar de um tipo incerto nem de uma serie.
+static int maisTipoDaObra(const char *agora, const char *base) {
+  if (maisMesmoTipo(agora, base)) return 1;
+  return strcmp(base, "movie") && !maisEhSerie(base) && maisEhSerie(agora);
+}
+static int maisMesmaObra(const CatItem *agora, const char *baseId, const char *baseTipo) {
+  if (!agora || !baseId[0] || strcmp(agora->imdb, baseId)) return 0;
+  return maisTipoDaObra(agora->tipo, baseTipo);
+}
+// A copia do slot so vale se e a obra da pagina (idxImdb + o tipo da copia
+// da abertura, ou a confirmacao dele); senao, a propria copia da abertura.
+static void maisInstantaneo(int t, int e) {
+  CatItem agora;
+  memset(&maisSnap, 0, sizeof maisSnap);
+  maisSnap.t = t; maisSnap.e = e;
+  if (!idxImdb[0]) return;
+  if (cat_copiar_item(idx, &agora) && !strcmp(agora.imdb, idxImdb) &&
+      (!idxTemCopia || maisMesmaObra(&agora, idxImdb, idxCopia.tipo))) {
+    maisSnap.copia = agora; maisSnap.tem = 1;
+  } else if (idxTemCopia && idxCopia.imdb[0]) {
+    maisSnap.copia = idxCopia; maisSnap.tem = 1;
+  }
+}
+#ifdef NV_SHOT_HOOKS
+int detail_shot_mais_snap(char *id, size_t n, char *tipo, size_t nt, int *t, int *e) {
+  if (id && n) snprintf(id, n, "%s", maisSnap.tem ? maisSnap.copia.imdb : "");
+  if (tipo && nt) snprintf(tipo, nt, "%s", maisSnap.tem ? maisSnap.copia.tipo : "");
+  if (t) *t = maisSnap.t;
+  if (e) *e = maisSnap.e;
+  return maisSnap.tem;
+}
+#endif
+// A OBRA DO INSTANTANEO NA ESCOLHA: a copia da abertura do More, ou o slot de
+// agora se e a mesma obra (mesmo id e tipo, ou o tipo incerto confirmado
+// serie). 0 sem instantaneo: a escolha nao age.
+// A MESMA OBRA, AGORA: o slot da pagina se ainda e ela; senao a SERIE de mesmo
+// id confirmada em OUTRO slot (a republicacao a levou dali), nunca o filme
+// homonimo; sem nenhuma, a propria `base`. Disponibilidade e acao das linhas
+// do More passam por aqui: a linha que aparece e a que age sobre a mesma copia.
+// Uma copia de tipo INCERTO ("anime", vazio) no slot nao encerra a busca: a
+// serie confirmada de mesmo id em outro slot vem antes dela (o slot de origem
+// pode conservar o "anime" enquanto o /meta confirmou a serie em outro lugar).
+static void obraAgora(const CatItem *base, CatItem *saida) {
+  CatItem agora;
+  *saida = *base;
+  if (cat_copiar_item(idx, &agora) && maisMesmaObra(&agora, base->imdb, base->tipo)) {
+    *saida = agora;
+    if (!strcmp(agora.tipo, "movie") || maisEhSerie(agora.tipo)) return;   // tipo certo: e ela
+  }
+  // A serie pela IDENTIDADE CANONICA (cat_copiar_serie_canonica): a copia do
+  // Continuar assistindo com o episodio no id ("tt..:2:2", a com poster) nao
+  // tapa a serie de id exato noutro slot, e sem esta a copia com sufixo serve
+  // com o id do titulo. A mesma busca na disponibilidade e na acao.
+  if (strcmp(base->tipo, "movie") && cat_copiar_serie_canonica(base->imdb, &agora) &&
+      idbase_mesmo(agora.imdb, base->imdb) && maisEhSerie(agora.tipo) && maisMesmaObra(&agora, agora.imdb, base->tipo))
+    *saida = agora;
+}
+static int maisCopiaAtual(CatItem *saida) {
+  if (!maisSnap.tem) return 0;
+  obraAgora(&maisSnap.copia, saida);
+  return 1;
+}
+// A obra da pagina sem instantaneo do More (a disponibilidade fora da
+// abertura dele, e a folha de fontes aberta pela ficha): a mesma regra de
+// maisInstantaneo, sem gravar nada. 0 sem pagina com identidade.
+static int paginaObra(CatItem *saida) {
+  CatItem agora;
+  if (!idxImdb[0]) return 0;
+  // A MESMA resolucao da acao (obraAgora): o slot, se e a obra, so como base
+  // — de tipo incerto, a serie confirmada em outro slot vence.
+  if (cat_copiar_item(idx, &agora) && !strcmp(agora.imdb, idxImdb) &&
+      (!idxTemCopia || maisMesmaObra(&agora, idxImdb, idxCopia.tipo))) { obraAgora(&agora, saida); return 1; }
+  if (!idxTemCopia || !idxCopia.imdb[0]) return 0;
+  obraAgora(&idxCopia, saida);
+  return 1;
+}
+// A OBRA DE UM PEDIDO (id + tipo) NA PAGINA AGORA, para o roteador (app.c):
+// o slot da pagina se ainda e ela; senao a mesma obra realocada noutro slot
+// (a pagina passa a apontar para la); senao -1 — o pedido nao pode ser
+// provado e cai. Nunca o filme homonimo no lugar da serie, nem o contrario.
+int detail_ancorar_obra(const char *imdb, const char *tipo) {
+  const CatItem *c;
+  int i, m, achou = -1;
+  if (!aberto || saindo || !imdb || !imdb[0] || !tipo || strcmp(imdb, idxImdb)) return -1;
+  c = cat_item(idx);
+  if (c && !strcmp(c->imdb, imdb) && maisMesmaObra(c, imdb, tipo)) return idx;
+  m = cat_n();
+  for (i = 0; i < m; i++) {
+    c = cat_item(i);
+    if (!c || strcmp(c->imdb, imdb) || !maisMesmaObra(c, imdb, tipo)) continue;
+    if (achou < 0 || (maisEhSerie(c->tipo) && cat_n_episodios(i) > 0 && cat_n_episodios(achou) <= 0)) achou = i;
+  }
+  if (achou < 0) {
+    c = cat_item(idx);
+    printf("[detail] pedido para %s/%s: a obra nao esta no catalogo (slot %d e %s/%s)\n", imdb, tipo, idx,
+           c ? c->imdb : "-", c ? c->tipo : "-");
+    fflush(stdout);
+    return -1;
+  }
+  printf("[detail] pedido para %s/%s: a obra saiu do slot %d para %d\n", imdb, tipo, idx, achou);
+  fflush(stdout);
+  idx = achou;
+  return idx;
+}
+int detail_copia_obra(CatItem *saida) {
+  if (!saida || !aberto || saindo) return 0;
+  return paginaObra(saida);
+}
+// O pedido do olho com a intencao fixada AGORA (1 marcar, 0 desmarcar).
+static void pedirAssistido(const char *id, const char *tipo, int marcar) {
+  pedAssistido = 1;
+  pedAssistidoIntencao = marcar ? 1 : 0;
+  snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", id ? id : "");
+  snprintf(pedAssistidoTipo, sizeof pedAssistidoTipo, "%s", tipo ? tipo : "");
+}
+static void heroSpecAbrirMais(void) {
+  int d[DMAIS_N], t, e;
+  char fontes[64];
+  heroSpecMaisT = heroSpecMaisE = 0;
+  if (heroSpecEpisodio(&t, &e)) {
+    snprintf(fontes, sizeof fontes, i18n("Fontes de T%d:E%d"), t, e);
+    heroSpecMaisT = t; heroSpecMaisE = e;
+  } else snprintf(fontes, sizeof fontes, "%s", i18n("Fontes"));
+  maisInstantaneo(heroSpecMaisT, heroSpecMaisE);
+  detmais_definir_fontes(fontes);
+  maisDisponiveis(d);
+  detmais_abrir(d);
+}
+
 // O QUE A ILHA "MAIS OPCOES" ESCOLHEU (detmais.h). Eram os ramos dos quatro
 // circulares que sairam da linha; o comportamento de cada um e o mesmo.
-static void executarMais(int dm) {
-  if (dm == DMAIS_SINOPSE) {
+// `doMais` = a escolha veio da ilha do More (teclado ou menu nativo): age sobre
+// o INSTANTANEO da abertura dele. 0 = a barra (detail_acao_barra), a pagina.
+static void executarMais(int dm, int doMais) {
+  if ((dm == DMAIS_VISTO || dm == DMAIS_VISTO_SAI) && doMais) {
+    // MARK AS WATCHED DO MORE: a obra (id + tipo) do instantaneo, nunca o slot
+    // relido (o filme homonimo republicado no meio). A MODALIDADE e a da linha
+    // escolhida para ESSA obra: o roteador alterna pelo estado dela, entao
+    // "Marcar" com ela ja vista (ou "Desmarcar" sem ela vista) nao age.
+    CatItem copia;
+    int visto;
+    if (!maisCopiaAtual(&copia) || !copia.imdb[0]) return;
+    visto = cat_visto(&copia);
+    if ((dm == DMAIS_VISTO) == (visto != 0)) {
+      printf("[detail] More: %s ja esta %s; nada a alternar\n", copia.imdb, visto ? "visto" : "nao visto");
+      fflush(stdout);
+      return;
+    }
+    // A linha escolhida E a intencao: Mark = marcar, Unmark = desmarcar.
+    pedirAssistido(copia.imdb, copia.tipo, dm == DMAIS_VISTO);
+  } else if (dm == DMAIS_VISTO || dm == DMAIS_VISTO_SAI) {
+    // A barra (o olho que alterna): a intencao e o contrario do que o olho
+    // mostra NESTE toque, fixada aqui.
     const CatItem *ci = cat_item(idx);
-    sinopse_abrir(ci ? ci->titulo : "", sinopseDe(idx));
+    pedirAssistido(ci ? ci->imdb : "", ci ? ci->tipo : "", !(ci && cat_visto(ci)));
+  } else if (dm == DMAIS_NOTA) {
+    notaAbrir();
+  } else if (dm == DMAIS_FONTES) {
+    // "Sources for S2:E2": a folha do episodio que a linha mostrou, travado no
+    // pedido (detail_pediu_fontes_ep), nao o foco que a pagina tiver depois.
+    pedFontes = 1;
+    pedFontesT = heroSpecMaisT; pedFontesE = heroSpecMaisE;
+  } else if (dm == DMAIS_LISTA) {
+    // "Add to a list" e o seletor de listas do menu do cartaz, nunca o "+":
+    // com o titulo salvo, o "+" o tiraria da watchlist.
+    // A OBRA DO INSTANTANEO DO MORE (id + tipo da abertura): o slot de agora
+    // so entra se e a MESMA obra (o mesmo tipo, ou o /meta confirmando serie);
+    // o filme homonimo, ou outra obra, fica de fora e vale a copia da abertura.
+    { CatItem copia;
+      if (maisCopiaAtual(&copia)) ctx_abrir_listas_item(&copia); }
+  } else if (dm == DMAIS_INICIO) {
+    // HERO [spec] (vcR3S): com ponto salvo, pergunta antes de recomecar — o
+    // ponto existe mesmo sem duracao conhecida (a frase muda, a pergunta nao).
+    char kick[200];
+    int t = 0, e = 0;
+    const CatItem *ci = cat_item(idx);
+    if (heroSpecAtivo() && heroSpecPontoSalvo()) {
+      heroSpecEpisodio(&t, &e);
+      heroSpecKicker(kick, sizeof kick);
+      confObraFixar(ci, t, e);
+      rewatchui_confirmar_abrir(ci->imdb, kick, heroSpecRestanteMin(), t, e);
+    } else pedDoInicio = 1;
+  } else if (dm == DMAIS_LEMBRAR) {
+    const CatItem *ci = cat_item(idx);
+    if (ci && ci->imdb[0]) {
+      agenda_alternar_lembrete(ci->imdb);
+      lembreteEm = SDL_GetTicks();
+    }
+  } else if (dm == DMAIS_TRAVAR) {
+    trailer_fechar();
+    travaui_abrir(cat_item(idx), idx);
+  } else if (dm == DMAIS_JUNTOS) {
+    int t = 0, e = 0;
+    trailer_fechar();
+    if (ehSerie()) episodioAlvo(&t, &e, NULL);
+    juntosui_abrir_folha(idx, t, e);
+  } else if (dm == DMAIS_REWATCH || dm == DMAIS_REWATCH_FIM) {
+    rewatchui_abrir(cat_item(idx), RW_ORIGEM_TITULO, 0, 0);
+  } else if (dm == DMAIS_TRILHA) {
+    const CatItem *ci = cat_item(idx);
+    if (ci) trilhas_abrir_titulo(ci->imdb, ci->tipo);
+  } else if (dm == DMAIS_RESENHA_CELULAR) {
+    acionarEscreverNoCelular();
+  } else if (dm == DMAIS_SINOPSE) {
+    const CatItem *ci = cat_item(idx);
+    if (heroSpecAtivo() && ci) {
+      // NjJ50: a ficha do titulo, ancorada na coluna do hero.
+      char meta[256], c1[256], c2[384], ano[32], dur[64];
+      int i, n = 0;
+      partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
+      meta[0] = 0;
+      { const char *g = generoDe(idx), *p = g ? strstr(g, "\xc2\xb7") : NULL;
+        if (p) { p += 2; while (*p == ' ') p++; snprintf(meta, sizeof meta, "%s", p); } }
+      if (ano[0]) snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", ano);
+      if (ehSerie() && extras_n_temporadas() > 0) {
+        char q[48];
+        int vistos = 0, total = 0;
+        snprintf(q, sizeof q, i18n(extras_n_temporadas() == 1 ? "%d temporada" : "%d temporadas"),
+                 extras_n_temporadas());
+        snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", q);
+        extras_progresso_serie(&vistos, &total);
+        if (total > 0) {
+          snprintf(q, sizeof q, i18n(total == 1 ? "%d episódio" : "%d episódios"), total);
+          snprintf(meta + strlen(meta), sizeof meta - strlen(meta), " · %s", q);
+        }
+      }
+      c1[0] = c2[0] = 0;
+      if (ci->direcao[0]) snprintf(c1, sizeof c1, i18n(ehSerie() ? "Criado por %s" : "Dirigido por %s"), ci->direcao);
+      if (ci->nElenco > 0) {
+        char nomes[300] = "";
+        for (i = 0; i < ci->nElenco && n < 5; i++) {
+          if (!ci->elenco[i].nome[0]) continue;
+          snprintf(nomes + strlen(nomes), sizeof nomes - strlen(nomes), "%s%s", n ? ", " : "", ci->elenco[i].nome);
+          n++;
+        }
+        if (n) snprintf(c2, sizeof c2, i18n("Estrelando %s"), nomes);
+      }
+      sinopse_abrir_ficha(i18n(ehSerie() ? "Sobre a série" : "Sobre o filme"), ci->titulo, meta,
+                          sinopseDe(idx), c1, c2);
+    } else sinopse_abrir(ci ? ci->titulo : "", sinopseDe(idx));
   } else if (dm == DMAIS_TRAILER) {
     tocarTrailerCheio(0);
   } else if (dm == DMAIS_EXPLORAR) {
@@ -2858,19 +4118,242 @@ static void executarMais(int dm) {
     // recebe o D-pad ate fechar.
     const CatItem *ci = cat_item(idx);
     if (ci) recenviar_abrir(ci);
+  } else if (dm == DMAIS_MAIS_ASSIM) {
+    const CatItem *ci = cat_item(idx);
+    int ativo = perfis_ativo ? perfis_ativo() : 0;
+    if (ci && (!perfil_ajustes_travados || !perfil_ajustes_travados(ativo)) &&
+        farolsinal_recomendar && farolsinal_recomendar()) {
+      CatItem item = *ci;
+      if (farolsinal_mais_assim) farolsinal_mais_assim(&item);
+      ilha_avisar("farol-gosto", ILHA_OK, "check", i18n(FT_ANOTADO), 4000u, 0);
+    }
+  } else if (dm == DMAIS_NAO_PARA_MIM) {
+    static CatItem recusaUndo;
+    const CatItem *ci = cat_item(idx);
+    int ativo = perfis_ativo ? perfis_ativo() : 0;
+    if (ci && (!perfil_ajustes_travados || !perfil_ajustes_travados(ativo)) &&
+        farolsinal_recomendar && farolsinal_recomendar()) {
+      DetIlhaAcao a;
+      recusaUndo = *ci;
+      if (farolsinal_recusar) farolsinal_recusar(&recusaUndo);
+      if (farol_recusar_titulo) farol_recusar_titulo(recusaUndo.imdb);
+      memset(&a, 0, sizeof a);
+      a.icone = "aj_x";
+      a.frase = i18n(FT_NAO_MOSTRO_MAIS);
+      a.titulo = recusaUndo.titulo;
+      a.thumb = recusaUndo.poster;
+      a.arte = recusaUndo.backdrop;
+      a.tipo = ILHA_INFO;
+      a.desfazer = detDesfazerNaoEParaMim;
+      a.ctx = &recusaUndo;
+      a.ctxN = sizeof recusaUndo;
+      if (ilhaacao_feita) ilhaacao_feita(&a);
+    }
+  } else if (dm == DMAIS_COMPARAR) {
+    const CatItem *ci = cat_item(idx);
+    int pAt = perfis_ativo ? perfis_ativo() : 0, ja = 0, i;
+    if (ci && ci->imdb[0]) {
+      if (detCmpPerfil != pAt) { detCmpN = 0; memset(detCmpSel, 0, sizeof detCmpSel); detCmpPerfil = pAt; }
+      for (i = 0; i < detCmpN; i++) {
+        if (!strcmp(detCmpSel[i].imdb, ci->imdb)) {
+          detCmpSel[i].catIdx = idx;
+          ja = 1;
+          break;
+        }
+      }
+      if (!ja) {
+        if (detCmpN >= 3) { detCmpN = 0; memset(detCmpSel, 0, sizeof detCmpSel); }
+        detCmpSel[detCmpN].catIdx = idx;
+        snprintf(detCmpSel[detCmpN].imdb, sizeof detCmpSel[detCmpN].imdb, "%s", ci->imdb);
+        detCmpN++;
+      }
+      if (detCmpN >= 2 && farolcompara_abrir_titulos) {
+        int idxs[3], ni = 0;
+        for (i = 0; i < detCmpN; i++) {
+          int ciIdx = cat_indice_por_imdb(detCmpSel[i].imdb);
+          if (ciIdx < 0) ciIdx = detCmpSel[i].catIdx;
+          if (ciIdx >= 0) {
+            int dup = 0, j;
+            for (j = 0; j < ni; j++) if (idxs[j] == ciIdx) { dup = 1; break; }
+            if (!dup) idxs[ni++] = ciIdx;
+          }
+        }
+        if (ni >= 2) farolcompara_abrir_titulos(idxs, ni, NULL, 0);
+      } else {
+        ilha_avisar("farol-compara", ILHA_INFO, "aj_scale",
+                    i18n(FT_COMPARAR_COM), 4000u, 0);
+      }
+    }
   }
 }
 
-static void detail_evento_(const SDL_Event *e) {
-  if (musicaui_aberta()) { musicaui_evento(e); return; }
-  pediuRelogio = 0;
-  if (sinopse_aberta()) {
-    if (!episodios_menu_aberto() && sinopse_comentario_aberto() && e->type == SDL_KEYDOWN &&
-        (e->key.keysym.sym == SDLK_LEFT || e->key.keysym.sym == SDLK_RIGHT))
-      abrirComentario(comLeitorIndice + (e->key.keysym.sym == SDLK_RIGHT ? 1 : -1));
-    else sinopse_evento(e);
+// A IDENTIDADE DA ACAO EM FOCO, nao o indice: o trailer pode chegar depois da
+// abertura e entra ANTES de Rate e More na linha. Quem estava em Rate continua
+// em Rate (o indice anda junto), e o OK resolve a acao do quadro atual.
+// So corrige quando a LINHA mudou debaixo do mesmo indice (o quadro anterior
+// deixou `botao` ali com outra acao); o indice que a pessoa moveu vale como esta.
+static int heroSpecFocoAcao = -1, heroSpecFocoBotao = -1;
+static void heroSpecManterFoco(void) {
+  int b, n;
+  if (!heroSpecAtivo() || nivel != 0) { heroSpecFocoAcao = heroSpecFocoBotao = -1; return; }
+  n = nBotoes();
+  if (heroSpecFocoAcao >= 0 && botao == heroSpecFocoBotao &&
+      (botao >= n || acaoEm(botao) != heroSpecFocoAcao))
+    for (b = 0; b < n; b++) if (acaoEm(b) == heroSpecFocoAcao) { botao = b; break; }
+  if (botao >= n) botao = n > 0 ? n - 1 : 0;
+  heroSpecFocoBotao = botao;
+  heroSpecFocoAcao = n > 0 ? acaoEm(botao) : -1;
+}
+// O OK curto numa acao do hero [spec] que nao e o primario.
+// O alvo que o hero mostra AGORA (a pagina conferida pela propria identidade):
+// id, tipo e o episodio do primario.
+static void heroSpecAlvo(HeroAlvo *a) {
+  const CatItem *ci;
+  memset(a, 0, sizeof *a);
+  revalidarIdx();
+  ci = cat_item(idx);
+  if (!ci || !ci->imdb[0] || (idxImdb[0] && strcmp(ci->imdb, idxImdb))) return;
+  snprintf(a->imdb, sizeof a->imdb, "%s", ci->imdb);
+  snprintf(a->tipo, sizeof a->tipo, "%s", ci->tipo);
+  a->temEp = heroSpecEpisodio(&a->t, &a->e);
+  a->tem = 1;
+}
+// O OK curto numa acao do hero [spec] que nao e o primario. `alvo` = o titulo
+// do gesto (heroSpecAlvo no KEYDOWN); NULL ou vazio = o que a pagina mostra agora.
+static void heroSpecAgir(int acao, const HeroAlvo *alvoGesto) {
+  const CatItem *ci;
+  HeroAlvo agora;
+  revalidarIdx();   // a pagina segue a propria identidade antes de comparar
+  ci = cat_item(idx);
+  const HeroAlvo *a = alvoGesto && alvoGesto->tem ? alvoGesto : (heroSpecAlvo(&agora), &agora);
+  int serie = a->tem && !strcmp(a->tipo, "series");
+  if (acao == ACAO_LISTA) pedMarcar = 1;
+  else if (acao == ACAO_ASSISTIDO) {
+    // Serie: o circular diz "Mark S2:E2 as watched" e marca SO esse episodio
+    // (o ponto de retomada dos outros fica), pela IDENTIDADE do gesto. O titulo
+    // inteiro continua na linha "Mark as watched" do More. Filme: o titulo e o
+    // alvo (o pedido leva o id do gesto; o roteador confere). Serie sem
+    // episodio valido: nada (o historico do titulo e da linha do More).
+    // REASSISTIDA ativa: o circular REGISTRA a revista do episodio (sempre
+    // "marcar"; gravarLote leva ao rewatch_registrar), como a linha "Mark as
+    // rewatched" do menu de episodios — nunca o Unmark do historico original.
+    if (!a->tem) return;
+    if (serie && a->temEp)
+      episodios_marcar_episodio_id(a->imdb, a->tipo, a->t, a->e,
+                                   rewatch_ativa(a->imdb) || vistoep_estado(a->imdb, a->t, a->e) != 1);
+    else if (!serie && ci && !strcmp(ci->imdb, a->imdb) && !strcmp(ci->tipo, a->tipo))
+      pedirAssistido(a->imdb, a->tipo, !cat_visto(ci));
+  }
+  else if (acao == ACAO_TRAILER) tocarTrailerCheio(0);
+  else if (acao == ACAO_NOTA) {
+    // O alvo da nota: o episodio do gesto ("imdb:T:E", nota so do episodio,
+    // nunca a da serie) ou o filme ("imdb"). O painel so abre se a pagina
+    // ainda mostra ESSE titulo; texto e gravacao usam o mesmo alvo.
+    char chave[96];
+    if (!a->tem || !ci || strcmp(ci->imdb, a->imdb) || strcmp(ci->tipo, a->tipo)) return;
+    heroSpecNotaTemEp = serie && a->temEp;
+    heroSpecNotaT = a->t; heroSpecNotaE = a->e;
+    if (heroSpecNotaTemEp) {
+      char id[64];
+      idbase_copiar(a->imdb,id,sizeof id);
+      snprintf(chave,sizeof chave,"%s:%d:%d",id,a->t,a->e);
+    } else snprintf(chave, sizeof chave, "%s", a->imdb);
+    dethero_nota_abrir(chave, a->imdb, heroSpecSaida.botao[DET_HERO_NOTA]);
+  } else if (acao == ACAO_MAIS) heroSpecAbrirMais();
+}
+// Os overlays do hero [spec] fecham ao sair ou trocar de titulo (nada deles
+// sobrevive a outra pagina).
+static void heroSpecFecharOverlays(void) {
+  okLimpar();
+  pedAlvoTem = 0;
+  confObra.tem = 0;
+  dethero_nota_fechar();
+  rewatchui_confirmar_fechar();
+  (void)rewatchui_confirmar_pedido();
+}
+
+// O DESPACHO COMUM (app_evento) e quem cancela um gesto de OK do hero: outra
+// tecla com o OK descido. Ele pergunta a tecla fisica armada aqui e manda
+// cancelar; a partir dai ele engole essa tecla ate o KEYUP dela, em qualquer
+// camada (barra lateral, ilha do relogio, overlays).
+int detail_ok_tecla_armada(void) { return aberto && okDesceEm ? (okTecla ? okTecla : -1) : 0; }
+void detail_ok_cancelar(void) { okLimpar(); }
+
+#ifdef NV_SHOT_HOOKS
+static void rolagemMedirFoco(char *dst, size_t n);
+float detail_shot_rolagem(void) { return rolagemEntrada; }
+void detail_shot_foco(char *dst, size_t n) {
+  static const char *const reacao[] = { "Amei", "Curti", "Não é para mim", "Lembrete" };
+  dst[0] = 0;
+  if (!aberto || trailer_cheia() || sinopse_aberta()) return;
+  if (dethero_nota_aberta()) { snprintf(dst, n, "%s", i18n(reacao[dethero_nota_foco()])); return; }
+  if (rewatchui_confirmar_aberta()) {
+    snprintf(dst, n, "%s", i18n(rewatchui_confirmar_foco() == RWC_BOTAO_RECOMECAR ? "Recomeçar" : "Retomar"));
     return;
   }
+  if (detmais_aberto()) {
+    // So com a ilha assentada ha linha focavel; durante a mola, nada.
+    if (detmais_pronto()) snprintf(dst, n, "%s", i18n(detmais_rotulo(detmais_acao(detmais_foco()))));
+    return;
+  }
+  // A ilha nao tem rotulo na pagina: um identificador, nao texto de interface.
+  if (ilha_relogio_focado()) { snprintf(dst, n, "#ilha-relogio"); return; }
+  if (nivel != 0) {
+    if (heroSpecAtivo() && !rolagemTransitando()) rolagemMedirFoco(dst, n);
+    return;
+  }
+  if (!heroSpecAtivo()) return;
+  switch (acaoEm(botao)) {
+    case ACAO_PRIMARIO: {
+      int t, e, de = 0;
+      if (heroSpecEpisodio(&t, &e)) { episodioAlvo(&t, &e, &de);
+        snprintf(dst, n, i18n("%s T%d:E%d"), i18n(de == 2 ? "Continuar" : "Assistir"), t, e); }
+      else snprintf(dst, n, "%s", i18n("Assistir"));
+      break; }
+    case ACAO_LISTA:     snprintf(dst, n, "%s", i18n("Salvar")); break;
+    case ACAO_ASSISTIDO: snprintf(dst, n, "%s", i18n("Marcar como assistido")); break;
+    case ACAO_TRAILER:   snprintf(dst, n, "%s", i18n("Trailer")); break;
+    case ACAO_NOTA:      snprintf(dst, n, "%s", i18n("Avaliar")); break;
+    case ACAO_MAIS:      snprintf(dst, n, "%s", i18n("Mais opções")); break;
+  }
+}
+#endif
+
+void detail_acao_barra(int acao) {
+  if (!detail_aberto()) return;
+  if (acao == DETAIL_BARRA_FONTES) pedFontes = 1;
+  else if (acao == DETAIL_BARRA_TRAILER) executarMais(DMAIS_TRAILER, 0);
+  else if (acao == DETAIL_BARRA_VISTO) executarMais(DMAIS_VISTO, 0);
+  else if (acao == DETAIL_BARRA_LISTA) pedMarcar = 1;
+}
+
+static void detail_evento_(const SDL_Event *e) {
+  // OUTRA TECLA COM O OK DESCIDO CANCELA O GESTO: a seta muda o foco (ou o
+  // nivel: Baixo do hero vai as fileiras) e a soltura do OK nao pode agir no
+  // alvo novo. O OK seguinte arma de novo. Perda de foco da janela tambem.
+  // (O despacho comum ja cancelou e engole a tecla: aqui so por quem chama a
+  // pagina direto, sem app_evento.)
+  if (okgesto_perdeu_foco(e) ||
+      (okDesceEm && e->type == SDL_KEYDOWN && !okgesto_tecla_ok(e->key.keysym.sym)))
+    okLimpar();
+  if (musicaui_visivel()) { if (musicaui_aberta()) musicaui_evento(e); return; }
+  pediuRelogio = 0;
+  int leitorAberto=sinopse_aberta();
+  if (!leitorAberto || !sinopse_comentario_aberto()) comLeitor=-1;
+  if (okgesto_filtrar(&comLeitorGesto,e,lowerList==1 || comLeitor>=0 ? 0 : -1,0)) return;
+  if (leitorAberto) {
+    if (comLeitor>=0 && e->type==SDL_KEYDOWN &&
+        (e->key.keysym.sym==SDLK_LEFT || e->key.keysym.sym==SDLK_RIGHT)) {
+      comAbrirLeitor(comLeitorEp,comLeitor+(e->key.keysym.sym==SDLK_RIGHT ? 1 : -1));
+    } else sinopse_evento(e);
+    if (!sinopse_aberta()) comLeitor=-1;
+    return;
+  }
+  // HERO [spec]: a reacao de hoje (BExHu) e a confirmacao de Start over
+  // (vcR3S) comem o teclado enquanto abertas.
+  if (dethero_nota_aberta()) { dethero_nota_evento(e); return; }
+  if (rewatchui_confirmar_aberta()) { rewatchui_confirmar_evento(e); return; }
+  if (pessoaAberta) { filmo_evento(e); return; }
 #ifdef NV_TOUCH_UI
   toqueDetalheSincronizarModo();
 #endif
@@ -2880,12 +4363,45 @@ static void detail_evento_(const SDL_Event *e) {
   }
 #ifdef NV_TOUCH_UI
   if (toquerol_navegacao(e)) {
-    toqueDetalheLimpar();
+    toquerol_limpar(&toqueLower);
+    toquerol_limpar(&toqueDetalhe); toquerol_limpar(&toqueColecao); toquerol_limpar(&toquePessoa);
+    for (int r = 0; r < N_SECOES; r++) toquerol_limpar(&toqueSec[r]);
   }
 #endif
   if (saindo) return;
-  // O CARTAO "O QUE ACHOU?" aberto pela pagina e modal: a tecla e dele.
-  if (reacao_aberta() && reacao_evento(e, 1)) return;
+  if (studioBrowse && vertudo_aberta()) {
+    vertudo_evento(e);
+    if (!vertudo_aberta()) studioBrowse=0;
+    return;
+  }
+  if (lowerList || lowerEnter>.01f) {
+    if (!lowerList || e->type!=SDL_KEYDOWN) return;
+    int k=e->key.keysym.sym;
+    int n=lowerList==2 ? seriefrases_n() : lowerCount();
+    if (k==SDLK_ESCAPE || k==SDLK_AC_BACK || k==SDLK_BACKSPACE ||
+        e->key.keysym.scancode==NV_SCANCODE_BACK) lowerList=0;
+    else if (k==SDLK_DOWN && lowerCursor+1<n) lowerCursor++;
+    else if (k==SDLK_UP && lowerCursor>0) lowerCursor--;
+    else if (lowerList==1 && !e->key.repeat && (k==SDLK_RETURN || k==SDLK_KP_ENTER))
+      comAbrirLeitor(lowerFeed(),lowerCursor);
+    return;
+  }
+  // The shared rating island owns every event until it closes.
+  if (reacao_aberta()) {
+    if (e->type==SDL_KEYDOWN && e->key.keysym.sym==SDLK_DELETE) reacao_fechar();
+    else reacao_evento(e, 1);
+    return;
+  }
+  if (comInteiro>=0) {
+    if (e->type==SDL_KEYDOWN && (e->key.keysym.sym==SDLK_LEFT || e->key.keysym.sym==SDLK_RIGHT)) {
+      comAbrir(comInteiro+(e->key.keysym.sym==SDLK_RIGHT ? 1 : -1));
+      return;
+    }
+    if (e->type==SDL_KEYDOWN && (e->key.keysym.sym==SDLK_ESCAPE ||
+        e->key.keysym.sym==SDLK_AC_BACK || e->key.keysym.sym==SDLK_BACKSPACE ||
+        e->key.keysym.sym==SDLK_RETURN || e->key.keysym.scancode==NV_SCANCODE_BACK)) comInteiro=-1;
+    return;
+  }
   // CARROSSEL ANDANDO: as setas laterais continuam andando pela fileira (a
   // pagina do titulo do meio do caminho nem chegou a ser montada); qualquer
   // outra tecla monta a pagina do titulo em cena antes de agir nela.
@@ -2909,9 +4425,11 @@ static void detail_evento_(const SDL_Event *e) {
   // "MAIS OPCOES" aberta come o teclado; o OK nela devolve a acao.
   if (detmais_aberto()) {
     int dm = detmais_evento(e);
-    if (dm >= 0) executarMais(dm);
+    if (dm >= 0) executarMais(dm, 1);
     return;
   }
+  // Keep focus on More until its closing surface reaches the source pill.
+  if (detmais_visivel() >= .003f) return;
   // MODO CINEMA: a primeira tecla so devolve o bloco de texto (o trailer
   // segue); Voltar fecha o trailer e fica na pagina.
   if (trailerCinema.oculta && e->type == SDL_KEYDOWN && !e->key.repeat) {
@@ -2929,10 +4447,8 @@ static void detail_evento_(const SDL_Event *e) {
     // "Fontes deste episodio" e a porta que a pressao longa tomou do card:
     // antes dela, qualquer OK ali abria as fontes.
     if (episodios_menu_pediu_fontes()) {
-      pedFontes = 1;
-      // O alvo do MENU, nao o do foco: aberto pela pressao longa num card,
-      // o menu lembra o episodio dele (vmT/vmE) e a escolha e dele tambem.
       episodios_menu_fontes(&pedFontesT, &pedFontesE);
+      pedFontes = 1;
     }
     return;
   }
@@ -2953,7 +4469,7 @@ static void detail_evento_(const SDL_Event *e) {
   // okDesceEm); aqui so se mede o limiar, que detail_atualizar dispara.
   { int r = ctxhold_evento(&holdLista, e, listaAceitaMenu());
     if (r == CTXH_LONGO) {
-      if (menuNaLista()) { okDesceEm = 0; return; }
+      if (menuNaLista()) { okLimpar(); return; }
       r = CTXH_TOQUE;
     }
     if (colListaAberta || pessoaAberta) {
@@ -2977,7 +4493,6 @@ static void detail_evento_(const SDL_Event *e) {
         case SDLK_RIGHT: if (pessoaFoco + 1 < n) pessoaFoco++; return;
         case SDLK_UP:
           if (pessoaFoco >= pessoaColunas()) pessoaFoco -= pessoaColunas();
-          else pediuRelogio = 1;
           if (pessoaFoco / pessoaColunas() < pessoaLinha) pessoaLinha--;
           return;
         case SDLK_DOWN:
@@ -3049,28 +4564,16 @@ static void detail_evento_(const SDL_Event *e) {
 
 
 
-  // AS FRASES SAO UMA LISTA VERTICAL, como a aba "Coleção": cima e baixo andam
-  // DENTRO dela. A secao tem uma coluna so de proposito (ver secaoN), entao nao
-  // ha o que fazer com esquerda/direita aqui.
-  //
-  // NAS PONTAS O EVENTO PASSA ADIANTE e o foco sai da secao — a mesma regra da
-  // colecao, e o que impede a ultima secao do documento de virar uma armadilha
-  // de onde so se sai pelo Voltar.
-
-  if (e->type == SDL_KEYDOWN && nivel >= 1 && foco.fileira == SEC_FRASES &&
-      !pessoaAberta && seriefrases_n() > 0) {
-    int i = seriefrases_selecionado(), n = seriefrases_n();
-    if (e->key.keysym.sym == SDLK_DOWN && i + 1 < n) {
-      seriefrases_selecionar(i + 1); return;
-    }
-    if (e->key.keysym.sym == SDLK_UP && i > 0) {
-      seriefrases_selecionar(i - 1); return;
-    }
-  }
-
   if (e->type == SDL_KEYDOWN && (e->key.keysym.sym == SDLK_RETURN ||
                                  e->key.keysym.sym == SDLK_KP_ENTER)) {
-    if (!okDesceEm) okDesceEm = SDL_GetTicks();
+    if (!okDesceEm) {
+      okDesceEm = SDL_GetTicks();
+      okTecla = okgesto_id(e);
+      okBloqueadoEntrada = heroSpecAtivo() && rolagemTransitando();
+      okAcaoArmada = nivel == 0 && heroSpecAtivo() && !focoVersao && focoServidor < 0 && !focoAmigos &&
+                     !faroldetalhe_focado() ? acaoEm(botao) : -1;
+      if (okAcaoArmada >= 0) heroSpecAlvo(&okAlvo);
+    }
     return;
   }
   if (e->type == SDL_KEYUP && (e->key.keysym.sym == SDLK_RETURN ||
@@ -3086,9 +4589,33 @@ static void detail_evento_(const SDL_Event *e) {
     // caia em nenhum caso. Passar os botoes para o nivel 0 (que e onde o web os
     // poe) descobriu o defeito que ja existia.
     if (!okDesceEm) return;
+    // A soltura de OUTRA tecla fisica de OK nao conclui este gesto.
+    if (okTecla && okgesto_id(e) != okTecla) return;
+    if (okBloqueadoEntrada) { okLimpar(); return; }
+    if (rolagemReacao>=0 && !rolagemReacaoValida(foco.coluna)) {
+      rolagemReacao=-1;
+      okLimpar();
+      return;
+    }
     dur = ponteiro_ok_longo() ? NV_HOLD_MS : SDL_GetTicks() - okDesceEm;
-    okDesceEm = 0;
-    if (nivel == 0 && focoAmigos) {
+    { int armada = okAcaoArmada;
+      HeroAlvo alvo = okAlvo;
+      okLimpar();
+      okAcaoArmada = armada; okAlvo = alvo; }
+    if (nivel == 0 && focoVersao) {
+      if (topoFonteDisponivel()) pedFontes = 1;
+      else focoVersao=0;
+    } else if (nivel == 0 && focoTrava) {
+      const CatItem *ciTr = cat_item(idx);
+      if (ehSerie() && ciTr && ciTr->imdb[0] &&
+          travaui_chip_texto(ciTr->imdb, NULL, 0, NULL, NULL)) {
+        trailer_fechar();
+        travaui_abrir(ciTr, idx);
+      } else {
+        focoTrava = 0;
+      }
+    } else if (nivel == 0 && focoServidor >= 0) { pedFontes = 1; fonteServidorPedida = focoServidor; }
+    else if (nivel == 0 && focoAmigos) {
       // A lista do que cada amigo achou, AQUI (dono, 06/10/2026), e nao mais a
       // aba Atividade do painel — que repetia so "viu".
       AmigosTitulo at;
@@ -3097,15 +4624,61 @@ static void detail_evento_(const SDL_Event *e) {
         ultimoEpisodio(&ut, &ue);
         amtui_abrir(&at, ut, ue, tituloDe(idx));
       }
+    } else if (nivel == 0 && faroldetalhe_focado()) {
+      long pTmdb = 0; int elCol = -1;
+      char pNome[96], pFoto[256];
+      int seloTipo = -1; int32_t seloId = 0; char seloFio[64];
+      int ac = faroldetalhe_ativar_id(&pTmdb, &elCol, pNome, sizeof pNome, pFoto,
+                                      sizeof pFoto, &seloTipo, seloFio,
+                                      sizeof seloFio, &seloId);
+      if (ac == FD_ACAO_PESSOA) {
+        const CatItem *ci = cat_item(idx);
+        if (pTmdb > 0) detail_mostrar_pessoa(pTmdb, pNome, pFoto);
+        else if (ci && elCol >= 0 && elCol < ci->nElenco) pessoaBuscar(ci, elCol);
+        else { trailer_fechar(); pedExplorar = 1; }
+      } else if (ac == FD_ACAO_EXPLORAR) {
+        trailer_fechar();
+        pedExplorar = 1;
+        pedExplorarSelo = seloTipo;
+        pedExplorarSeloId = seloId;
+        snprintf(pedExplorarFio, sizeof pedExplorarFio, "%s", seloFio);
+      }
     } else if (nivel == 0) {
       // Ordem FIXA: primario, adicionar a lista, marcar como visto, fontes.
       //
       // O botao do olho caia no `else` e abria a folha de FONTES — ele nunca
       // marcou nada, apesar do icone. Agora tem pedido proprio.
       int acao = acaoEm(botao);
-      if (acao == ACAO_PRIMARIO) {
-        if (dur >= NV_HOLD_MS) pedFontes = 1; else pedReproduzir = 1;
+      if (heroSpecAtivo() && okAcaoArmada >= 0) {
+        // A acao armada no KEYDOWN; se ela saiu da linha no meio, nada.
+        int b, existe = 0;
+        for (b = 0; b < nBotoes(); b++) if (acaoEm(b) == okAcaoArmada) existe = 1;
+        acao = okAcaoArmada;
+        okAcaoArmada = -1;
+        if (!existe) return;
+      }
+      okAcaoArmada = -1;
+      if (heroSpecAtivo() && acao != ACAO_PRIMARIO) {
+        // Hero [spec]: segurar uma acao que nao e o primario nao faz nada.
+        if (det_ok_soltar(0, dur, NV_HOLD_MS) == DET_OK_AGIR) heroSpecAgir(acao, &okAlvo);
+        okAlvo.tem = 0;
+      } else if (acao == ACAO_PRIMARIO) {
+        const CatItem *ci = cat_item(idx);
+        int total = 0, vistos = 0;
+        extras_progresso_serie(&vistos, &total);
+        if (heroSpecAtivo() ? det_ok_soltar(1, dur, NV_HOLD_MS) == DET_OK_FONTES : dur >= NV_HOLD_MS)
+          pedFontes = 1;
+        else if (ci && ehSerie() && rewatch_ativa(ci->imdb) &&
+                 !episodioAlvo(NULL, NULL, NULL))
+          rewatchui_abrir(ci, RW_ORIGEM_TITULO, 0, 0);
+        else if (ci && ehSerie() && !rewatch_ativa(ci->imdb) && total > 0 && vistos >= total)
+          rewatchui_abrir(ci, RW_ORIGEM_TITULO, 0, 0);
+        else { pedReproduzir = 1; pedReproduzirExterno = 0; }
 
+#ifdef NV_DESKTOP_UI
+      } else if (acao == ACAO_TRAILER && layout_desktop_ativo()) {
+        tocarTrailerCheio(0);
+#endif
       } else if (acao == ACAO_INICIO) {
         // "Assistir do comeco" (issue #46): mesmo caminho do primario, mas o
         // roteador zera a retomada DESTA sessao depois de armar o episodio.
@@ -3116,23 +4689,58 @@ static void detail_evento_(const SDL_Event *e) {
         // vai procurar por ele.
         const CatItem *ci = cat_item(idx);
         if (ci && ci->imdb[0]) {
-          if (!strcmp(ci->tipo, "movie")) agenda_filme_alternar(ci->imdb, ci->titulo, ci->poster);
-          else agenda_alternar_lembrete(ci->imdb);
+          agenda_alternar_lembrete(ci->imdb);
           lembreteEm = SDL_GetTicks();
         }
       } else if (acao == ACAO_LISTA) {
         pedMarcar = 1;
+      } else if (acao == ACAO_NOTA) {
+        notaAbrir();
       } else if (acao == ACAO_ASSISTIDO) {
         const CatItem *ci = cat_item(idx);
-        pedAssistido = 1;
-        snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", ci ? ci->imdb : "");
+        pedirAssistido(ci ? ci->imdb : "", ci ? ci->tipo : "", !(ci && cat_visto(ci)));
+      } else if (acao == ACAO_TRAVAR) {
+        trailer_fechar();
+        travaui_abrir(cat_item(idx), idx);
+      } else if (acao == ACAO_JUNTOS) {
+        // A folha "Assistir juntos" (juntosui) para o episodio do primario.
+        int t0 = 0, e0 = 0, de = 0;
+        trailer_fechar();
+        if (ehSerie()) episodioAlvo(&t0, &e0, &de);
+        juntosui_abrir_folha(idx, t0, e0);
       } else if (acao == ACAO_MAIS) {
         int d[DMAIS_N];
+        maisInstantaneo(0, 0);
         maisDisponiveis(d);
         detmais_abrir(d);
       } else {
         pedFontes = 1;
       }
+    } else if (heroSpecAtivo() && (rolagemTransitando() || !secaoN(foco.fileira))) {
+      return;
+    } else if (heroSpecAtivo() && foco.fileira == SEC_ABAS_INFO) {
+      if (dur < NV_HOLD_MS) rolagemAbrirAba();
+    } else if (heroSpecAtivo() && foco.fileira == SEC_NOTAS && rolagemColunaNumeros(foco.coluna) >= 0) {
+      return;
+    } else if (heroSpecAtivo() && foco.fileira == SEC_NOTAS && rolagemTemNotasEp() && secaoN(SEC_EPISODIOS)) {
+      if (rolagemReacao >= 0) {
+        if (dur < NV_HOLD_MS) rolagemReacaoAtivar(foco.coluna,rolagemReacao);
+        return;
+      }
+      const CatEp *ep = cat_episodio(idx, epAbsoluto(foco.coluna));
+      const CatItem *ci = cat_item(idx);
+      if (ci && ep && dur < NV_HOLD_MS) {
+        HeroAlvo alvo;
+        heroSpecAlvo(&alvo);
+        alvo.temEp = 1; alvo.t = ep->temporada; alvo.e = ep->episodio;
+        heroSpecAgir(ACAO_NOTA, &alvo);
+      }
+    } else if (foco.fileira == SEC_NOTAS) {
+      // The summary has no OK action; retain the personal/friends actions.
+      int c=foco.coluna-(notaMedia()->n>0 ? 1 : 0), nf=0;
+      while (notaFonte(nf)>=0) nf++;
+      if (c==nf) notaAbrir();
+      else if (c>nf) pedAmigos=1;
     } else if (foco.fileira == SEC_RELACIONADOS) {
       // Recomendacoes de filme e serie: abre do catalogo quando ja temos
       // meta, senao pede pelo tipo correto e o roteador
@@ -3150,15 +4758,37 @@ static void detail_evento_(const SDL_Event *e) {
                                                   extras_relacionado_poster(foco.coluna));
       }
     } else if (foco.fileira == SEC_MUSICAS) {
-      musAbrir();
+      const CatItem *ci = cat_item(idx);
+      static MusAlbum album;
+      if (!heroSpecAtivo()) musAbrir();
+      // OK curto toca a previa da faixa (ou abre o album quando ela nao tem);
+      // OK SEGURADO abre o album sempre — sem ele, um album com todas as
+      // faixas tocaveis ficava sem caminho pelo controle: o curto so tocava e
+      // o longo nao fazia nada.
+      else if (ci && musEstadoAtual(&album) == MUS_PRONTO &&
+               (dur >= NV_HOLD_MS ||
+                (dur < NV_HOLD_MS && !musicaui_previa_faixa(&album,ci->imdb,musTemp(),foco.coluna))))
+        musAbrir();
     } else if (foco.fileira == SEC_COLECAO) {
-      // O mini card abre a LISTA da saga; e la que se escolhe a parte.
       abrirListaColecao();
     } else if (foco.fileira == SEC_PROGTEMP) {
-      progAbrirTemporada(foco.coluna);
+      if (heroSpecAtivo()) {
+        const CatEp *ep = cat_episodio(idx,epAbsoluto(foco.coluna));
+        if (!ep || dur >= NV_HOLD_MS) return;
+        foco.colunaLembrada[SEC_PROGTEMP] = foco.coluna;
+        foco.fileira = SEC_EPISODIOS;
+        epAncora = foco.colunaLembrada[SEC_EPISODIOS] = foco.coluna;
+        if (ajustes_fonte_manual()) {
+          pedFontes = 1; pedFontesT = ep->temporada; pedFontesE = ep->episodio;
+        } else { pedReproduzir = 1; pedReproduzirExterno = 0; }
+      } else progAbrirTemporada(foco.coluna);
     } else if (foco.fileira == SEC_TEMPORADAS && ehShuffle(foco.coluna)) {
       // Botao de episodio aleatorio: toque curto ou longo, o gesto e o mesmo.
       tocarAleatorio();
+    } else if (foco.fileira==SEC_TEMPORADAS && foco.coluna>=colTemp(nTemporadasReais())) {
+      if (temporadaLembrete(foco.coluna)) {
+        const CatItem *ci=cat_item(idx); if (ci) agenda_alternar_lembrete(ci->imdb);
+      } else { ajustes_detalhe_alternar_spoilers(); epRevelaT=epRevelaE=-1; }
     } else if (foco.fileira == SEC_TEMPORADAS && dur >= NV_HOLD_MS) {
       // PRESSAO LONGA NA ABA: o menu da temporada (issue #108, "Pressing
       // 'Season' brings up option to mark all as watched"). O toque curto
@@ -3194,8 +4824,22 @@ static void detail_evento_(const SDL_Event *e) {
       // Segurar OK em "Episódio": escolher temporada e episodio nas proprias
       // fileiras da pagina; o OK de la devolve o foco para ca.
       if (comentEp && dur >= NV_HOLD_MS) comentariosEscolher();
-    } else if (foco.fileira == SEC_COMENTARIOS && dur < NV_HOLD_MS) {
-      abrirComentario(foco.coluna - nPilulasCom());
+    } else if (foco.fileira == SEC_FRASES ||
+               (foco.fileira == SEC_COMENTARIOS && foco.coluna-nPilulasCom()==nCartoesCom())) {
+      lowerList=foco.fileira==SEC_FRASES ? 2 : 1;
+      lowerCursor=lowerList==2 ? foco.coluna : 0;
+      lowerScroll=lowerScrollVel=lowerTarget=0;
+#ifdef NV_TOUCH_UI
+      toquerol_limpar(&toqueLower);
+#endif
+      if (lowerList==1 && !(ehSerie() && comentEp)) {
+        const CatItem *ci=cat_item(idx);
+        if (ci) extras_pedir_comentarios_ep(ci->imdb,0,0);
+      }
+    } else if (foco.fileira == SEC_COMENTARIOS) {
+      int ep=ehSerie() && comentEp, c=foco.coluna-nPilulasCom();
+      if (!heroSpecAtivo()) comAbrir(c);
+      else if (!extras_comentario_spoiler(ep,c)) comAbrirLeitor(ep,c);
     } else if (foco.fileira == SEC_TRAILERS) {
       // OK num trailer. Onde ha pagina (Samsung), o trailer toca AQUI, em
       // tela cheia e com som, atras do canvas (trailer.h) — era o #82: o
@@ -3233,23 +4877,26 @@ static void detail_evento_(const SDL_Event *e) {
                  "%s", ehSerie() ? "TV" : "MOVIE");
         pasta.nSources = 1;
         vertudo_colecao(&pasta);
-        // vertudo vive ABAIXO do detalhe na pilha de telas: os eventos so
-        // chegam a ela quando o detalhe nao esta aberto, e o desenho idem.
-        // Sem `saindo` a lista abria escondida atras da pagina — e so
-        // aparecia quando a pessoa desistia e voltava para a home.
-        saindo = 1;
+        // Route/draw the existing browser above Detail until Back closes it.
+        // Parent focus and its scroll springs remain intact underneath.
+        studioBrowse = 1;
       }
     } else if (foco.fileira == SEC_EPISODIOS) {
-      // PRESSAO LONGA ABRE O MENU DE VISTO; o toque curto respeita a escolha
-      // de fonte em Ajustes.
+      // PRESSAO LONGA ABRE O MENU DE VISTO; o toque curto continua abrindo as
+      // fontes, que e o que este card sempre fez.
       //
       // "marcar este / ate aqui / a temporada inteira" existia desde a 1.0.25 e
       // era INALCANCAVEL daqui: o menu so vivia dentro da folha de episodios, e
       // a folha so abre de dentro do player. Quem estava na pagina de detalhe —
       // que e onde qualquer um iria procurar — segurava o card e via as fontes.
       const CatEp *ep = cat_episodio(idx, epAbsoluto(foco.coluna));
-      if (comPicando) comentariosVoltar();
-      else if (dur >= NV_HOLD_MS && ep)
+      if (comPicando) {
+        if (!ep || !travaui_abrir_espera_ep(idx, ep->temporada, ep->episodio))
+          comentariosVoltar();
+      } else if (dur >= NV_HOLD_MS && ep && travaui_abrir_espera_ep(idx, ep->temporada, ep->episodio)) {
+      } else if (dur >= NV_HOLD_MS && epOculto(ep)) {
+        epRevelaT = ep->temporada; epRevelaE = ep->episodio;
+      } else if (dur >= NV_HOLD_MS && ep)
         episodios_menu_visto(idx, ep->temporada, ep->episodio, ep->nome);
       else
         // ISSUE #57, SEGUNDA VOLTA. O toque curto no card do episodio abria a
@@ -3277,22 +4924,13 @@ static void detail_evento_(const SDL_Event *e) {
         // abre a folha do titulo (ver o ramo de NV_HOLD_MS acima). Quem quer
         // trocar de fonte tem dois caminhos; quem quer continuar vendo tem o
         // toque curto, que e o caso comum.
-        //
-        // ISSUE #513. "Toca sempre" valia para o ajuste no automatico; com
-        // "Escolher a fonte ao reproduzir" ligado (o auto-play desligado) o
-        // toque num episodio de serie em "Continuar assistindo" ia DIRETO
-        // para a reproducao — a fonte lembrada (fontepref) e a da ultima
-        // sessao (fontevolta) entravam antes de a folha abrir, e o episodio
-        // escolhido a dedo tocava sem perguntar. Aqui a escolha e explicita,
-        // entao o ajuste manda a folha; o "Retomar" do Continuar assistindo
-        // e o botao primario seguem tocando como antes.
         if (ajustes_fonte_manual() && ep) {
           pedFontes = 1;
           // O card e o alvo, mesmo com o foco ja fora da fileira quando a
           // folha fechar — a escolha tem de tocar ESTE episodio (#513).
           // Sem CatEp (foco alem da lista) nao ha episodio para travar.
           pedFontesT = ep->temporada; pedFontesE = ep->episodio;
-        } else pedReproduzir = 1;
+        } else { pedReproduzir = 1; pedReproduzirExterno = 0; }
     }
     return;
   }
@@ -3305,30 +4943,182 @@ static void detail_evento_(const SDL_Event *e) {
     pessoaBuscaCancelar();
     if (comPicando) comentariosVoltar();
     else if (acoesAgrupadas() && maisAcoes && nivel == 0) { maisAcoes = 0; botao = temInicio() ? 1 : 0; }
-    else if (nivel > 0) nivel = 0;
+    else if (focoVersao) { focoVersao = 0; botao = 0; }
+    else if (focoTrava) { focoTrava = 0; botao = 0; }
+    else if (faroldetalhe_focado()) { faroldetalhe_focar(0); botao = 0; }
+
+    else if (nivel && heroSpecAtivo()) {
+      foco.colunaLembrada[foco.fileira] = foco.coluna;
+      nivel = botao = rolagemDoHero = 0;
+      rolagemAba = rolagemReacao = -1;
+    }
     else if (carro && carCheia) carCheia = 0;   // tela cheia no topo -> cartao
-    else if (nVolta > 0) { pedAbrir = voltaPilha[--nVolta]; voltando = 1; }   // volta ao titulo de onde veio
-    else { saindo = 1; pediuMenu = 0; }   // Voltar nao abre um menu pedido antes
+    else if (trilhaVolta == nVolta) {
+      trilhaVolta = -1;
+      trilhas_voltar_do_titulo();
+      if (nVolta > 0) { pedAbrir = voltaPilha[--nVolta]; voltando = 1; restaurarVolta = 1; }
+      else { saindo = 1; pediuMenu = 0; pedReproduzir = 0; pedDoInicio = 0; pedReproduzirExterno = 0; }
+    }
+    else if (nVolta > 0) { pedAbrir = voltaPilha[--nVolta]; voltando = 1; restaurarVolta=1; }   // volta ao titulo de onde veio
+    else { saindo = 1; pediuMenu = 0; pedReproduzir = 0; pedDoInicio = 0; pedReproduzirExterno = 0; }   // Voltar nao abre um menu pedido antes
+    return;
+  }
+  if (nivel == 0 && heroSpecAtivo()) {
+    // HERO [spec]: uma linha so, sem wrap. Cima foca a ilha do relogio;
+    // Esquerda no primario pede o menu lateral; Baixo entra nas secoes.
+    focoVersao = 0; focoServidor = -1; focoAmigos = 0;
+    if (faroldetalhe_focado()) faroldetalhe_focar(0);
+    if (k == SDLK_UP) { if (!e->key.repeat && detail_relogio_navegavel()) pediuRelogio = 1; return; }
+    if (k == SDLK_RIGHT) { botao = det_mover(botao, nBotoes(), 1); return; }
+    if (k == SDLK_LEFT) {
+      if (botao > 0) botao = det_mover(botao, nBotoes(), -1);
+      else pediuMenu = 1;
+      return;
+    }
+    if (k != SDLK_DOWN) return;
+    sincronizarEpisodioPadrao();
+    epEscolhido = 1;
+    for (int o = 0; o < N_ORDEM; o++) {
+      int r = ordemSecoes()[o];
+      if (r == SEC_TEMPORADAS) continue;
+      if (secaoPresente(r)) {
+        int alvo = foco.colunaLembrada[r];
+        if (alvo >= secaoColunas(r)) alvo = secaoColunas(r) - 1;
+        if (alvo < 0) alvo = 0;
+        foco.fileira = r; foco.coluna = alvo; nivel = 1;
+        rolagemDestino = topoSec[r];
+        rolagemDoHero = rolagemDestino > 0 && scrollY < 1 && !anim_politica_reduzida;
+        rolagemEntrada = rolagemDoHero ? 0 : 1;
+        break;
+      }
+    }
     return;
   }
   if (nivel == 0) {
-    // Up opens the existing rating card; rated titles can edit their stars.
+    if (faroldetalhe_focado() && faroldetalhe_n_selos() <= 0) faroldetalhe_focar(0);
+    int estavaFarol = faroldetalhe_focado();
+    if (estavaFarol) {
+      if (faroldetalhe_tecla(k, &pediuMenu)) return;
+      if (k == SDLK_UP) {
+        AmigosTitulo at;
+        const CatItem *ciTr = cat_item(idx);
+        int temTr = ehSerie() && ciTr && ciTr->imdb[0] &&
+                    travaui_chip_texto(ciTr->imdb, NULL, 0, NULL, NULL);
+        faroldetalhe_focar(0);
+        if ((detalheRetrato() || heroServidor()) && amigosDoTitulo(&at)) focoAmigos = 1;
+        else if (servidoresDisponiveis) {
+          for (int p = 0; p < 3; p++) if (servidoresDisponiveis & (1 << p)) { focoServidor = p; break; }
+        } else if (topoVersao() && topoFonteDisponivel()) focoVersao = 1;
+        else if (temTr) focoTrava = 1;
+        return;
+      }
+      if (k != SDLK_DOWN) return;
+      { int temSec = 0;
+        for (int o = 0; o < N_ORDEM; o++) {
+          int r = ordemSecoes()[o];
+          if (ehSerie() && r == SEC_TEMPORADAS && secaoColunas(SEC_EPISODIOS) > 0) r = SEC_EPISODIOS;
+          if (secaoColunas(r) > 0) { temSec = 1; break; }
+        }
+        if (!temSec) return;
+        faroldetalhe_focar(0); }
+    }
+    int temTravaChip = 0;
+    { const CatItem *ciTr = cat_item(idx);
+      temTravaChip = ehSerie() && ciTr && ciTr->imdb[0] &&
+                     travaui_chip_texto(ciTr->imdb, NULL, 0, NULL, NULL); }
+    int estavaVersao=focoVersao;
+    if (focoVersao && !topoFonteDisponivel()) focoVersao=0;
+    if (focoVersao) {
+      if (k == SDLK_UP) { focoVersao = 0; botao = 0; return; }
+      if (k == SDLK_DOWN) {
+        focoVersao = 0;
+        if (temTravaChip && !heroServidor() && travaRect.w > 0.0f &&
+            travaRect.y > versaoRect.y + 10.0f) {
+          focoTrava = 1;
+          return;
+        }
+      } else if (k == SDLK_RIGHT) {
+        focoVersao = 0;
+        if (temTravaChip && !heroServidor()) focoTrava = 1;
+        else botao = 1;
+        return;
+      } else return;
+    }
+    int estavaTrava = focoTrava;
+    if (focoTrava && !temTravaChip) focoTrava = 0;
+    if (focoTrava) {
+      if (k == SDLK_UP) {
+        focoTrava = 0;
+        if (!heroServidor() && versaoRect.w > 0.0f && travaRect.y > versaoRect.y + 10.0f)
+          focoVersao = 1;
+        else if (heroServidor() && servidoresDisponiveis) {
+          for (int p = 0; p < 3; p++) if (servidoresDisponiveis & (1 << p)) { focoServidor = p; break; }
+        }
+        return;
+      }
+      if (k == SDLK_LEFT) {
+        if (!heroServidor() && topoVersao() && topoFonteDisponivel() &&
+            versaoRect.w > 0.0f && travaRect.y <= versaoRect.y + 10.0f) {
+          focoTrava = 0; focoVersao = 1; return;
+        }
+        pediuMenu = 1;
+        return;
+      }
+      if (k != SDLK_DOWN) return;
+      focoTrava = 0;
+    }
+    if (k == SDLK_DOWN && !estavaFarol && !estavaVersao && !estavaTrava &&
+        !servidoresDisponiveis && topoVersao() && topoFonteDisponivel() &&
+        !(carro && !carCheia)) {
+      focoVersao = 1; return;
+    }
+    if (k == SDLK_DOWN && !estavaFarol && !estavaVersao && !estavaTrava &&
+        !servidoresDisponiveis && temTravaChip && !(carro && !carCheia)) {
+      focoTrava = 1; return;
+    }
+    int desceuServidor = (focoServidor >= 0 || focoAmigos) && k == SDLK_DOWN;
+    if (focoServidor >= 0) {
+      if (k == SDLK_UP) { focoServidor = -1; return; }
+      if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+        int step = k == SDLK_LEFT ? -1 : 1;
+        for (int p = focoServidor + step; p >= 0 && p < 3; p += step) if (servidoresDisponiveis & (1 << p)) { focoServidor = p; break; }
+        return;
+      }
+      if (k != SDLK_DOWN) return;
+      focoServidor = -1;
+      if (temTravaChip) { focoTrava = 1; return; }
+    } else if (k == SDLK_DOWN && !estavaFarol && !estavaTrava && servidoresDisponiveis && !focoAmigos) {
+      for (int p = 0; p < 3; p++) if (servidoresDisponiveis & (1 << p)) { focoServidor = p; return; }
+    }
     // CIMA na ilha de amigos volta ao botao em que estava; BAIXO entra nas secoes;
     // ESQUERDA pede o menu lateral como o primeiro botao.
     if (focoAmigos) {
-      if (k == SDLK_UP) { focoAmigos = 0; return; }
+      if (k == SDLK_UP) {
+        focoAmigos = 0;
+        if (heroServidor() && temTravaChip) focoTrava = 1;
+        else for (int p = 0; p < 3; p++) if (servidoresDisponiveis & (1 << p)) { focoServidor = p; break; }
+        return;
+      }
       if (k == SDLK_LEFT) { pediuMenu = 1; return; }
       if (k != SDLK_DOWN) return;
       focoAmigos = 0;
-    } else if (k == SDLK_DOWN && !(carro && !carCheia)) {
+    } else if (k == SDLK_DOWN && !estavaFarol && !estavaTrava && !(carro && !carCheia)) {
       AmigosTitulo at;
-      if (amigosDoTitulo(&at)) { focoAmigos = 1; return; }
+      if ((detalheRetrato() || heroServidor()) && amigosDoTitulo(&at)) { focoAmigos = 1; return; }
     }
-    if (k == SDLK_UP && reacao_detalhe_abrir(cat_item(idx))) return;
-    // #407: Up focuses the clock; only OK opens its panel.
-    if (k == SDLK_UP && !e->key.repeat) { pediuRelogio = 1; return; }
+    if (k == SDLK_DOWN && !estavaFarol && !heroServidor() && !(carro && !carCheia) &&
+        faroldetalhe_focar(1)) return;
+    // #407: CIMA no alto da pagina NAO abre mais o painel de Salvos/Avisos.
+    // O atalho de cef8c3e8 (alcançar o painel sem tecla AZUL) ficou
+    // redundante com o relogio clicavel e com o CH+/AZUL, e a seta no topo da
+    // pagina abrindo um menu surpreendia (relato #407, Samsung).
+    // #407: CIMA agora FOCA a ilha do relogio; so o OK abre o painel dela.
+    if (k == SDLK_UP && !e->key.repeat && detail_relogio_navegavel()) { pediuRelogio = 1; return; }
     // CARROSSEL: a primeira seta para baixo so estica o cartao (ver carCheia).
     if (k == SDLK_DOWN && carro && !carCheia) { carCheia = 1; return; }
+    // After leaving a server chip or the friends card, enter sections without resolving from Play.
+    if (!estavaFarol && !estavaVersao && !estavaTrava && !desceuServidor && !(carro && !carCheia) &&
+        (detalheRetrato() || (k != SDLK_LEFT && k != SDLK_RIGHT)) && navigationMove(k)) return;
     if (k == SDLK_DOWN) {
       sincronizarEpisodioPadrao();
       epEscolhido = 1;
@@ -3344,6 +5134,7 @@ static void detail_evento_(const SDL_Event *e) {
       // proximo quadro (ver o sincronizador em detail_atualizar).
       for (int o = 0; o < N_ORDEM; o++) {
         int r = ordemSecoes()[o];
+        if (ehSerie() && r==SEC_TEMPORADAS && secaoColunas(SEC_EPISODIOS)>0) r=SEC_EPISODIOS;
         if (secaoColunas(r) > 0) {
           int alvo = foco.colunaLembrada[r];
           if (alvo >= secaoColunas(r)) alvo = secaoColunas(r) - 1;
@@ -3355,6 +5146,7 @@ static void detail_evento_(const SDL_Event *e) {
     else if (k == SDLK_RIGHT) {
       // Carrossel: mais um direita na ponta da linha de botoes e o PROXIMO
       // titulo da fileira (o mesmo gesto do app da Apple).
+      if (!detalheRetrato() && botao == 1 && temMais()) maisAcoes = 1;
       if (botao < nBotoes() - 1) botao++;
       else if (carro && !carCheia) carPasso(1);
     }
@@ -3366,8 +5158,43 @@ static void detail_evento_(const SDL_Event *e) {
       else if (carro && !carCheia && carPos > 0) carPasso(-1);
       else if (!(carro && carCheia)) pediuMenu = 1;
     }
-    if (acoesAgrupadas()) maisAcoes = nivel == 0 && botao >= 1 + (temInicio() ? 1 : 0);
+    if (!detalheRetrato()) maisAcoes = nivel == 0 && botao >= 2;
+    else if (acoesAgrupadas()) maisAcoes = nivel == 0 && botao >= 1 + (temInicio() ? 1 : 0);
     return;
+  }
+  if (heroSpecAtivo()) {
+    int episodioNota = foco.fileira == SEC_NOTAS && rolagemColunaNumeros(foco.coluna) < 0 &&
+                       rolagemTemNotasEp() && secaoN(SEC_EPISODIOS);
+    if (!episodioNota || (rolagemReacao>=0 && !rolagemReacaoValida(foco.coluna))) rolagemReacao = -1;
+    if (rolagemReacao >= 0 && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+      rolagemReacao = det_mover(rolagemReacao,DETHERO_NOTA_N,k==SDLK_RIGHT ? 1 : -1);
+      return;
+    }
+    if (rolagemReacao >= 0 && k == SDLK_UP) { rolagemReacao = -1; return; }
+    if (episodioNota && k == SDLK_DOWN && rolagemReacao < 0 && !rolagemTransitando() &&
+        rolagemArmarReacao(foco.coluna,-1)) return;
+    if (k == SDLK_DOWN) rolagemReacao = -1;
+    if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+      if (foco.fileira != SEC_TEMPORADAS || k == SDLK_RIGHT || foco.coluna > colTemp(0))
+        focus_mover(&foco, k == SDLK_RIGHT ? 1 : -1, 0);
+    } else if (k == SDLK_DOWN && rolagemAba >= 0) {
+      if (secaoPresente(rolagemSecaoDaAba(foco.coluna))) rolagemAbrirAba();
+    } else if (k == SDLK_DOWN) moverFileira(1);
+    else if (k == SDLK_UP) {
+      if (rolagemAba >= 0) rolagemAba = -1;
+      // Antes de assentar em Episodes, Cima desfaz a entrada do hero.
+      // A pílula só é o passo anterior depois que Episodes assentou.
+      else if ((rolagemTransitando() && foco.fileira == SEC_EPISODIOS) || !moverFileira(-1)) {
+        foco.colunaLembrada[foco.fileira] = foco.coluna;
+        nivel = botao = rolagemDoHero = 0;
+      }
+    }
+    return;
+  }
+  // Ratings grid: UP/DOWN step a row of cards before leaving the section.
+  if (foco.fileira == SEC_NOTAS && (k == SDLK_UP || k == SDLK_DOWN)) {
+    int c=notaVizinho(foco.coluna, k==SDLK_DOWN ? 1 : -1);
+    if (c>=0) { foco.coluna=c; return; }
   }
   // A guarda que existia aqui bloqueava DESCER das abas sempre que a aba
   // escolhida nao fosse "Criador e elenco" — e com isso trancava o acesso a
@@ -3385,14 +5212,10 @@ static void detail_evento_(const SDL_Event *e) {
   // primeiro da T1 continua pedindo o menu lateral).
   if (ehSerie() && foco.fileira == SEC_EPISODIOS && (k == SDLK_LEFT || k == SDLK_RIGHT) &&
       detail_ep_borda(k == SDLK_RIGHT ? 1 : -1)) return;
-  // NOTAS: uma parada so (o numero grande); esquerda pede o menu, direita nao
-  // anda, cima/baixo saem pela regra comum.
-  if (foco.fileira == SEC_NOTAS) {
-    if (k == SDLK_RIGHT) return;
-    if (k == SDLK_LEFT) { pediuMenu = 1; return; }
-  }
+  // Section paging and carousel gestures precede rectangle navigation.
+  if (navigationMove(k)) return;
   if (k == SDLK_RIGHT) {
-    if (!focus_mover(&foco, 1, 0) && !ehSerie() && parDir(foco.fileira) >= 0 &&
+    if (!focus_mover(&foco, 1, 0) && parDir(foco.fileira) >= 0 &&
         foco.nColunas[parDir(foco.fileira)] > 0) {
       foco.colunaLembrada[foco.fileira] = foco.coluna;
       foco.fileira = parDir(foco.fileira); foco.coluna = 0;
@@ -3400,7 +5223,7 @@ static void detail_evento_(const SDL_Event *e) {
   }
   else if (k == SDLK_LEFT)  {
     if (!focus_mover(&foco, -1, 0)) {
-      int e2 = ehSerie() ? -1 : parEsq(foco.fileira);
+      int e2 = parEsq(foco.fileira);
       if (e2 >= 0 && foco.nColunas[e2] > 0) {
         foco.fileira = e2;
         foco.coluna = foco.nColunas[e2] - 1;
@@ -3408,7 +5231,25 @@ static void detail_evento_(const SDL_Event *e) {
     }
   }
   else if (k == SDLK_DOWN)  moverFileira(1);
-  else if (k == SDLK_UP)    { if (!moverFileira(-1)) nivel = 0; }
+  else if (k == SDLK_UP) {
+    if (!moverFileira(-1)) {
+      const CatItem *ciTr = cat_item(idx);
+      int temTr = ehSerie() && ciTr && ciTr->imdb[0] &&
+                  travaui_chip_texto(ciTr->imdb, NULL, 0, NULL, NULL);
+      nivel=0; botao=0;
+      if (heroSpecAtivo()) {
+        focoVersao=0; focoTrava=0;
+      } else if (!heroServidor() && !(carro && !carCheia) && faroldetalhe_focar(1)) {
+        focoVersao=0; focoTrava=0;
+      } else if (topoVersao() && topoFonteDisponivel()) {
+        focoVersao=1; focoTrava=0;
+      } else if (temTr) {
+        focoTrava=1; focoVersao=0;
+      } else {
+        focoVersao=0; focoTrava=0;
+      }
+    }
+  }
 }
 
 // Pilulas de "Producao": largura pelo nome; quebram linha na largura da
@@ -3436,7 +5277,7 @@ static float estLargura(int c) {
   return (float)w + EST_PAD * 2.0f;
 }
 static float estColuna(void) {
-  return ehSerie() ? NV_TELA_W - ANC(NV_DETP_X) * 2 : wSec[SEC_ESTUDIOS];
+  return ehSerie() ? NV_TELA_W - NV_DETP_X * 2 : wSec[SEC_ESTUDIOS];
 }
 static void estPosicao(int c, float *x, float *y) {
   float px = 0.0f, py = 0.0f, lim = estColuna();
@@ -3464,11 +5305,13 @@ static float yItem(int r, int c) { (void)r; (void)c; return 0; }
 // e uma constante como a do episodio.
 static float larguraItem(int r, int c) {
   switch (r) {
-    case SEC_TEMPORADAS:  return ehShuffle(c) ? ANC(NV_DETP_TEMP_H) : larguraTemporada(posTemp(c));
+    case SEC_TEMPORADAS:  return larguraTemporada(c);
+    case SEC_MUSICAS:      return MUS_W;
     case SEC_EPISODIOS:   return epCardW();
     case SEC_ABAS_INFO:   return larguraAbaInfo(c);
     case SEC_TRAILERS:     return NV_DETF_TR_W;
     case SEC_RELACIONADOS: return REL_CARD_W;
+    case SEC_NOTAS: return notaLargura(c);
     case SEC_COMENTARIOS:
       return (c < nPilulasCom()) ? larguraPilulaCom(rotuloPilulaCom(c)) : COM_CARD_W;
     // A tabela e um bloco so, da largura da divisoria. Cair no `default` daria
@@ -3482,24 +5325,25 @@ static float larguraItem(int r, int c) {
     case SEC_AUD_ARCO:
     case SEC_AUD_RADAR:
     case SEC_AUD_DIGITAL:
-    case SEC_NOTAS:
     case SEC_NOTAS_EP:
     case SEC_PROGTEMP:
-    case SEC_FRASES:      return NV_TELA_W - ANC(NV_DETP_X) * 2;
+    case SEC_FRASES:      return 760;
     case SEC_COLECAO:     return COL_CARD_W;
-    case SEC_MUSICAS:     return MUS_W;
     default:              return NV_DETP_EL_W;
   }
 }
 // x do item `c` DENTRO da fileira (antes da rolagem horizontal).
 static float xItem(int r, int c) {
-  float x = ANC(NV_DETP_X);
+  if (r == SEC_NOTAS) return NV_DETP_X + notaX(c);
+  float x = NV_DETP_X;
   for (int k = 0; k < c; k++) {
     if (r == SEC_EPISODIOS) { x += epCardPasso(); continue; }
     if (r == SEC_ELENCO)    { x += NV_DETP_EL_PASSO; continue; }
+    if (r == SEC_COLECAO) { x+=COL_CARD_W; continue; }
     if (r == SEC_TRAILERS)  { x += NV_DETF_TR_PASSO;  continue; }
     if (r == SEC_RELACIONADOS) { x += REL_CARD_W + REL_CARD_GAP; continue; }
     if (r == SEC_ESTUDIOS)     { x += EST_CARD_W + EST_GAP; continue; }
+    if (r == SEC_FRASES)       { x += 784; continue; }
     if (r == SEC_COMENTARIOS) {
       // As pilulas somam largura + vao; os CARTOES recomecam em NV_DETP_X
       // porque ficam numa LINHA de baixo. xItem deixa de ser monotonico nesta
@@ -3507,19 +5351,21 @@ static float xItem(int r, int c) {
       // FOCADA, nunca a sequencia inteira.
       int np = nPilulasCom();
       if (c <= np) x += larguraPilulaCom(rotuloPilulaCom(k)) + COM_PILL_GAP;
-      else if (k >= np) x = ANC(NV_DETP_X) + (float)(c - np) * (COM_CARD_W + COM_CARD_GAP);
+      else if (k >= np) x = NV_DETP_X + (float)(c - np) * (COM_CARD_W + COM_CARD_GAP);
       continue;
     }
-    if (r == SEC_DETALHES)  { continue; }   // coluna unica: sempre em ANC(NV_DETP_X)
+    if (r == SEC_DETALHES)  { continue; }   // coluna unica: sempre em NV_DETP_X
     // Audiencia tem uma coluna por EPISODIO, mas elas nao sao itens lado a
     // lado: sao posicoes dentro de um grafico que ocupa a faixa inteira. Todas
     // comecam em NV_DETP_X, e quem marca a escolhida e serieaud_selecionar.
     // Frases idem, com a coluna unica.
     if (EH_AUD(r) || r == SEC_FRASES || r == SEC_NOTAS || r == SEC_NOTAS_EP ||
         r == SEC_PROGTEMP) continue;
-    if (r == SEC_TEMPORADAS) x += larguraItem(r, k) + ANC(NV_DETP_TEMP_GAP);
+    if (r == SEC_TEMPORADAS) x += larguraTemporada(k) + NV_DETP_TEMP_GAP;
     else x += larguraAbaInfo(k) + NV_DETP_ABA_SEP * 2 + 9.0f;  // 9 = largura do "|"
   }
+  if (epModerno() && r==SEC_TEMPORADAS && c>=colTemp(nTemporadasReais()) && !temporadaLembrete(c))
+    x = fmaxf(1624, x);
   return x;
 }
 
@@ -3544,6 +5390,7 @@ static float xItem(int r, int c) {
 // Pular a fileira nao esconde nada: ao descer do Elenco para os Detalhes a
 // rolagem passa por cima dos trailers e eles ficam visiveis no caminho.
 static int secaoColunas(int r) {
+  if (r == SEC_NUMEROS && heroSpecAtivo()) return 0;
   // TRAILERS SAO FOCAVEIS. Eles ficaram fora do foco por um tempo, pelo
   // argumento de que este port nao toca YouTube e um controle que promete o
   // que nao cumpre e pior que a ausencia dele — a mesma regra que tirou o botao
@@ -3563,6 +5410,12 @@ static void sincronizarColunas(void) {
     if (foco.nColunas[r] != n) { foco.nColunas[r] = n; mudou = 1; }
   }
   if (!mudou) return;
+  if (heroSpecAtivo() && nivel && foco.nColunas[foco.fileira] > 0 && foco.fileira != SEC_EPISODIOS)
+    foco.coluna = (int)fminf(foco.coluna, foco.nColunas[foco.fileira] - 1);
+  if (nivel>=1 && foco.fileira>=0 && foco.fileira<N_SECOES &&
+      foco.nColunas[foco.fileira]==0 && foco.fileira!=SEC_EPISODIOS) {
+    if (!moverFileira(1) && !moverFileira(-1)) { nivel=0; botao=0; }
+  }
   // A LISTA VAZIA E TRANSITORIA, E GRAMPEAR NELA PERDIA O EPISODIO (#102).
   // cat_definir_tudo zera nEps de proposito a cada republicacao da descoberta,
   // entao a fileira fica em zero por alguns quadros; grampear a coluna a 0 ai
@@ -3572,7 +5425,7 @@ static void sincronizarColunas(void) {
   // quando voltam, ela e RELOCALIZADA pelo numero do episodio guardado em
   // comEpT/comEpE, que e estavel e sobrevive a troca do bloco do catalogo.
   if (foco.nColunas[SEC_EPISODIOS] < 1) return;
-  if (comEpT >= 0 && comEpE > 0) {
+  if (comEpT > 0 && comEpE > 0) {
     int c, n = foco.nColunas[SEC_EPISODIOS];
     for (c = 0; c < n; c++) {
       const CatEp *e = cat_episodio(idx, epAbsoluto(c));
@@ -3646,7 +5499,7 @@ static void trailerDetalheTela(void) {
 }
 static int toqueDetalheRolar(const PonteiroRolagem *e) {
   int r = 0;
-  if (!telefoneui_ativo() || !aberto || saindo || pessoaAberta || colListaAberta || trailer_cheia() || corpoSobArte()) return 0;
+  if (!aberto || saindo || pessoaAberta || colListaAberta || lowerList || studioBrowse || trailer_cheia() || corpoSobArte()) return 0;
   if (e->eixoY) r = toquerol_evento(&toqueDetalhe, e);
   else {
     if (e->fase == PONT_ROL_INICIO) {
@@ -3655,25 +5508,29 @@ static int toqueDetalheRolar(const PonteiroRolagem *e) {
     } else if (toqueSecAtiva >= 0) r = toquerol_evento(&toqueSec[toqueSecAtiva], e);
   }
   if (r) {
+#ifdef NV_DESKTOP_UI
+    ponteiro_scroll_offset(e->eixoY?-1:toqueSecAtiva,-1,
+      e->eixoY?scrollY:toqueSecAtiva>=0?scrollSec[toqueSecAtiva]:0);
+#endif
     toqueDetalhe.livre = 1; velY = 0;
     if (toqueSecAtiva >= 0) velSec[toqueSecAtiva] = 0;
     if (e->eixoY) { nivel = 1; carCheia = 1; }
-    ctxhold_cancelar(&holdLista); okDesceEm = 0;
+    ctxhold_cancelar(&holdLista); okLimpar();
   }
   return r;
 }
 static int toqueColecaoRolar(const PonteiroRolagem *e) {
   int r;
-  if (!telefoneui_ativo() || !colListaAberta) return 0;
+  if (!colListaAberta) return 0;
   r = toquerol_evento(&toqueColecao, e);
-  if (r) { colListaVel = 0; ctxhold_cancelar(&holdLista); okDesceEm = 0; }
+  if (r) { colListaVel = 0; ctxhold_cancelar(&holdLista); okLimpar(); }
   return r;
 }
 static int toquePessoaRolar(const PonteiroRolagem *e) {
   int r;
-  if (!telefoneui_ativo() || !pessoaAberta) return 0;
+  if (!pessoaAberta) return 0;
   r = toquerol_evento(&toquePessoa, e);
-  if (r) { ctxhold_cancelar(&holdLista); okDesceEm = 0; }
+  if (r) { ctxhold_cancelar(&holdLista); okLimpar(); }
   return r;
 }
 static void toqueColecaoFocar(int i, int b) { (void)b; colListaFoco = i; }
@@ -3683,8 +5540,37 @@ static void toquePessoaFocar(int i, int b) { (void)b; pessoaFoco = i; }
 static float blocoAnt[3] = { -1.0f, -1.0f, -1.0f };   // Notas / Numeros / Progresso no quadro anterior
 
 static void detail_atualizar_(float dt, Uint32 agora) {
-  if (musicaui_aberta()) { musicaui_atualizar(agora); return; }
-  if (aberto) revalidarIdx();
+  if (musicaui_visivel()) { musicaui_atualizar(agora); return; }
+  if (nivel && foco.fileira == SEC_MUSICAS && !saindo) {
+    if (heroSpecAtivo() && musEstadoAtual(NULL)==MUS_PRONTO) musicaui_preparar_previa();
+    musicaui_atualizar(agora);
+  } else musicaui_previa_sair();
+  heroSpecConfirmacao();
+  heroSpecManterFoco();
+  // A escolha do menu nativo do macOS chega aqui direto (detmais.h).
+  { int dm = detmais_pediu_nativa(); if (dm >= 0) executarMais(dm, 1); }
+  colListaEntrada=anim_mola(colListaEntrada,colListaAberta ? 1 : 0,dt,NV_MOLA_FOCO);
+  lowerEnter=anim_clamp(anim_mola(lowerEnter,lowerList ? 1 : 0,dt,NV_MOLA_FOCO),0,1);
+#ifdef NV_TOUCH_UI
+  if (toquerol_livre(&toqueLower)) { lowerScroll=layout_scroll_assentar(lowerScroll,toqueLower.minimo,toqueLower.maximo,dt); lowerTarget=lowerScroll; lowerScrollVel=0; }
+  else
+#endif
+  lowerScroll=anim_mola2(&lowerScrollVel,lowerScroll,lowerTarget,dt,NV_MOLA2_SCROLL);
+  for (int i=0;i<N_ITENS;i++) lowerFocus[i]=anim_mola(lowerFocus[i],i==lowerCursor ? 1 : 0,dt,NV_MOLA_FOCO);
+  if (studioBrowse && !vertudo_aberta()) studioBrowse=0;
+  if (lowerList==1 && lowerCursor>=lowerCount()-2 && lowerFeed() && extras_comentarios_ep_tem_mais())
+    extras_comentarios_ep_mais();
+  if (aberto) {
+    revalidarIdx();
+    unsigned version = servidores_fileiras_versao();
+    if (srvAvailabilityIndex != idx || srvAvailabilityVersion != version) {
+      const CatItem *item = cat_item(idx);
+      servidoresDisponiveis = 0;
+      for (int p = 0; item && p < 3; p++)
+        if (servidores_contem_item(item, p)) servidoresDisponiveis |= 1 << p;
+      srvAvailabilityIndex = idx; srvAvailabilityVersion = version;
+    }
+  }
   pessoaBuscaAtualizar();
 #ifdef NV_TOUCH_UI
   toqueDetalheSincronizarModo();
@@ -3694,31 +5580,33 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // telas e app.c chama todas do mesmo jeito.
   (void)agora;
   episodios_menu_atualizar(dt);   // as molas do menu de visto / painel da temporada
-  int menuT,menuE;
-  if (aberto && episodios_menu_trocou(&menuT,&menuE)) {
-    const CatItem *ci=cat_item(idx);
-    for (int i=0;ci && i<ci->nTemporadas;i++) if (ci->temporadas[i]==menuT) {
-      if (temporada!=i) irParaTemporada(i,0);
-      temporada=i; break;
-    }
-    for (int c=0;c<epVisiveis();c++) {
-      const CatEp *ep=cat_episodio(idx,epAbsoluto(c));
-      if (ep && ep->temporada==menuT && ep->episodio==menuE) {
-        foco.fileira=SEC_EPISODIOS; foco.coluna=epAncora=c;
-        foco.colunaLembrada[SEC_EPISODIOS]=c;
-        foco.nColunas[SEC_EPISODIOS]=epVisiveis();
-        comEpT=menuT; comEpE=menuE; break;
+  if (aberto && episodios_menu_visivel()) {
+    int t, e;
+    if (episodios_menu_trocou(&t, &e)) {
+      for (int c=0; c<nTemporadasReais(); c++) if (temporadaEm(c)==t) temporada=c;
+      for (int c=0; c<epVisiveis(); c++) {
+        const CatEp *ep=cat_episodio(idx,epAbsoluto(c));
+        if (ep && ep->temporada==t && ep->episodio==e) {
+          epAncora=foco.coluna=foco.colunaLembrada[SEC_EPISODIOS]=c;
+          foco.colunaLembrada[SEC_TEMPORADAS]=colTemp(temporada);
+          break;
+        }
       }
     }
   }
   if (!aberto) { blocoAnt[0] = blocoAnt[1] = blocoAnt[2] = -1.0f; return; }
+  if (pessoaAberta) {
+    if (filmo_atualizar(dt)) pessoaAberta = 0;
+    int credit = filmo_titulo();
+    if (credit >= 0) { pessoaFoco = credit; abrirCredito(); }
+  }
   if (pessoaAberta && pessoa_falhou()) {
     pessoaAberta = 0;
     ilha_avisar("det-elenco-sem-pagina", ILHA_INFO, NULL,
                 i18n("Esta pessoa não tem página ainda"), 4000u, 0);
   }
 #ifdef NV_TOUCH_UI
-  if (telefoneui_ativo()) trailerDetalheTela();
+  trailerDetalheTela();
   if (detalheRetrato() && carro) {
     carCheia = 1; cartao = carTxt = cartaoVel = carTxtVel = 0;
   }
@@ -3727,7 +5615,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // quadro nao custa nada (e um flag sob mutex) e evita precisar de uma borda:
   // `saindo` tambem e ligado por caminhos que nao passam pelo Voltar, como o
   // OK num estudio, que abre o vertudo e deixa esta tela para tras.
-  if (saindo) { serieaud_fechar(); seriefrases_fechar(); trocaarte_fechar(); }
+  if (saindo) { pessoaBuscaCancelar(); serieaud_fechar(); seriefrases_fechar(); trocaarte_fechar(); }
   if (colListaAberta) {
     // A linha em foco mira ~35% da altura, como o resto do app rola.
     float passo = COLL_LIN_H + COLL_LIN_GAP;
@@ -3738,11 +5626,24 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     if (alvo > maxY) alvo = maxY;
     if (alvo < 0.0f) alvo = 0.0f;
 #ifdef NV_TOUCH_UI
-    if (toquerol_livre(&toqueColecao)) { colListaScroll = toquerol_clamp(colListaScroll, 0, maxY); colListaVel = 0; }
+    if (toqueColecao.livre) { colListaScroll = layout_scroll_assentar(colListaScroll, 0, maxY,dt); colListaVel = 0; }
     else
 #endif
     colListaScroll = anim_mola2(&colListaVel, colListaScroll, alvo, dt, NV_MOLA2_SCROLL);
   }
+  revalidarIdx();
+  { int ft = 0, fe = 0, ocultarQuali = 0;
+    if (ehSerie() && !episodioAlvo(&ft, &fe, NULL)) ft = fe = 0;
+    { VaiTocar vtLoc;
+      const CatItem *ciVt = cat_item(idx);
+      if (ciVt && ciVt->imdb[0]) vt_montar(&vtLoc, ciVt->imdb, ft, fe);
+      else memset(&vtLoc, 0, sizeof vtLoc);
+      ocultarQuali = (vtLoc.tem && (vtLoc.res[0] || vtLoc.hdr[0] || vtLoc.audio[0]) &&
+                      (heroServidor() || topoVersao())); }
+    faroldetalhe_ocultar_qualidade(ocultarQuali);
+    faroldetalhe_atualizar(idx, ft, fe, dt, agora);
+    faroldetalhe_retomada(idx);
+    if (faroldetalhe_focado() && faroldetalhe_n_selos() <= 0) faroldetalhe_focar(0); }
   trocaarte_atualizar(dt);
   // OK NA TELA DE ESCOLHA: a arte congelada na abertura (arteFixa/logoFixo)
   // e justamente a que a pessoa acabou de trocar. Solta e pede de novo — com a
@@ -3758,6 +5659,15 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // topo com o heroi a mostra: rolar, abrir uma ficha, um menu ou sair fecha
   // o video e a arte volta. Em tela cheia (botao) a regra e outra: so o
   // teclado fecha.
+#if defined(NV_TRAILERIO) && !defined(__EMSCRIPTEN__)
+  // The native search (Apple TV, IMDb, Trailerio) found nothing: the card's
+  // YouTube trailer opens, as it did before that search existed.
+  if (trailerCartaoPend >= 0 && !trailer_aberto()) {
+    int k = trailerCartaoPend;
+    trailerCartaoPend = -1;
+    if (trailer_sem_fonte() && !saindo) extras_trailer_abrir(k);
+  }
+#endif
   if (trailer_suportado()) {
     int topo = !saindo && nivel == 0 && !pessoaAberta && !episodios_menu_aberto() &&
                !trocaarte_aberto() &&
@@ -3785,6 +5695,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
         GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
         trailerTentado = 1;
         trailer_abrir(u, tela, ajustes_trailer_som(), 0);
+        trailerCheioFonte(qual, 0);   // o autoplay tambem diz o que toca (promovido, a moldura le)
 #ifdef __EMSCRIPTEN__
         // A etapa e a FONTE aberta (TRF_*), para o prazo saber qual e a
         // proxima na ordem do ajuste (trailerfonte_depois).
@@ -3796,7 +5707,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
       }
     }
 #ifdef __EMSCRIPTEN__
-    trailerEscada(agora, topo);
+    if (!saindo) trailerEscada(agora, topo);
 #endif
     // trailer_mostra_video: no .tpk a arte fica ate o recorte do zoom
     // assentar (#178); na LG e no .wgt e sempre 1.
@@ -3862,7 +5773,8 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // mostra. Esperar meio segundo para trocar uma VISTA e a propria "demora ao
   // trocar de temporada" que o repouso tentava evitar.
   if (nivel >= 1 && foco.fileira == SEC_TEMPORADAS) {
-    if (!ehShuffle(foco.coluna) && posTemp(foco.coluna) != temporada) {
+    if (!ehShuffle(foco.coluna) && posTemp(foco.coluna) >= 0 &&
+        posTemp(foco.coluna) < nTemporadasReais() && posTemp(foco.coluna) != temporada) {
       temporada = posTemp(foco.coluna);
       irParaTemporada(temporada, 0);
     }
@@ -3871,11 +5783,14 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     // fileira nao pula de volta para o episodio de onde a aba a deixou.
     epAncora = foco.coluna;
     { const CatEp *ep = cat_episodio(idx, epAbsoluto(foco.coluna));
-      if (ep) { comEpT = ep->temporada; comEpE = ep->episodio; } }
+      if (ep) {
+        if (comEpT!=ep->temporada || comEpE!=ep->episodio) memset(comRevelados[1],0,sizeof comRevelados[1]);
+        comEpT = ep->temporada; comEpE = ep->episodio;
+      } }
   }
 
   // "Seu progresso" entra pela coluna da temporada escolhida na pagina.
-  if (ehSerie() && foco.fileira != SEC_PROGTEMP) {
+  if (!heroSpecAtivo() && ehSerie() && foco.fileira != SEC_PROGTEMP) {
     int c = tgraf_coluna(tgraf_dados(idx), temporadaEm(temporada));
     if (c >= 0) foco.colunaLembrada[SEC_PROGTEMP] = c;
   }
@@ -3890,7 +5805,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // cheia ela descarta o aviso, e o perfil nunca mais veria a dica.
   if (comDicaPend && ilha_mostrou(COM_DICA_CHAVE)) { avisodisp_por(COM_DICA_CHAVE); comDicaPend = 0; }
   if (nivel >= 1 && foco.fileira == SEC_COMENTARIOS && ehSerie() && foco.coluna == 1 &&
-      !avisodisp_tem(COM_DICA_CHAVE)) {
+      nPilulasCom() > 1 && !avisodisp_tem(COM_DICA_CHAVE)) {
     if (!comDicaPend) {
       ilha_avisar(COM_DICA_CHAVE, ILHA_INFO, NULL,
                   i18n("Segure OK em Episódio para escolher a temporada e o episódio"), 6000u, 0);
@@ -3914,7 +5829,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     if (comentEp) {
       const CatItem *ci = cat_item(idx);
       int t = 0, ep = 0;
-      if (ci && episodioDosComentarios(&t, &ep) && t >= 0 && ep > 0)
+      if (ci && episodioDosComentarios(&t, &ep) && t > 0 && ep > 0)
         extras_pedir_comentarios_ep(ci->imdb, t, ep);
     }
   }
@@ -3926,12 +5841,12 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // estao no mesmo titulo (e na mesma temporada, no caso da audiencia) —, entao
   // chamar por quadro enquanto o foco esta aqui e a forma mais simples de nao
   // precisar de uma borda de "entrou agora" que erra quando o catalogo remonta.
-  if (nivel >= 1 && foco.fileira == SEC_NUMEROS) {
+  if (nivel >= 1 && (foco.fileira == SEC_NUMEROS ||
+      (heroSpecAtivo() && foco.fileira == SEC_NOTAS && rolagemColunaNumeros(foco.coluna) >= 0))) {
     // AS NOTAS JA ESTAO NA MAO. Vem do mesmo `seasons?extended=episodes,full`
     // que desenha as pastilhas da aba "Avaliações"; so a retencao custa pedido.
     abrirAudiencia();
-    // O episodio em foco nos tres cartoes e a COLUNA focada.
-    serieaud_selecionar(foco.coluna);
+    serieaud_selecionar(foco.fileira == SEC_NUMEROS ? foco.coluna : rolagemColunaNumeros(foco.coluna));
   }
   // TROCAR DE TEMPORADA LA EM CIMA MEXE EM DUAS COISAS AQUI EMBAIXO.
   //
@@ -3976,14 +5891,39 @@ static void detail_atualizar_(float dt, Uint32 agora) {
       if (t >= 0) { ratTemp = t; ratSinc = 1; }
     }
   }
-  musPedir();   // idempotente e barato: so sai pedido na primeira vez
+  musPedir();   // Idempotent: request once per title/season.
   // No filme a linha Colecao | Frases aparece com a pagina rolando ate ela:
   // a consulta sai quando o foco chega a "Mais como este" ou abaixo.
-  if (nivel >= 1 && (foco.fileira == SEC_FRASES ||
-      (!ehSerie() && (foco.fileira == SEC_RELACIONADOS || foco.fileira == SEC_COLECAO ||
-                      foco.fileira == SEC_DETALHES || foco.fileira == SEC_ESTUDIOS)))) {
+  if ((heroSpecAtivo() && nivel >= 1) || (nivel >= 1 && (foco.fileira == SEC_FRASES ||
+      foco.fileira == SEC_RELACIONADOS || foco.fileira == SEC_COLECAO ||
+      foco.fileira == SEC_COMENTARIOS || foco.fileira == SEC_DETALHES || foco.fileira == SEC_ESTUDIOS))) {
     const CatItem *ci = cat_item(idx);
     if (ci && ci->imdb[0]) { seriefrases_abrir(ci->imdb); frasesAberta = 1; }
+  }
+
+  // Release distant image rows after scrolling; text and the fifty-cell grid
+  // stay allocation-free. Never evict images while an overlay uses them.
+  static Uint32 trimAt;
+  // Na rolagem [spec], Ratings e Quotes reaproveitam stills e retratos das
+  // fileiras distantes. O orçamento LRU do tex_cache administra essas artes.
+  if (!heroSpecAtivo() && !detalheRetrato() && !pessoaAberta && !colListaAberta && agora-trimAt>=500) {
+    trimAt=agora;
+    const CatItem *ci=cat_item(idx);
+    const int rows[]={SEC_ELENCO,SEC_EPISODIOS,SEC_TRAILERS,SEC_COLECAO,SEC_RELACIONADOS};
+    for (int k=0;k<5;k++) {
+      int r=rows[k]; float y=conteudoSec[r]-scrollY;
+      if (y<=NV_TELA_H*3 && y+alturaSecao(r)>=-NV_TELA_H*2) continue;
+      for (int c=0;c<secaoN(r);c++) {
+        const CatEp *ep=r==SEC_EPISODIOS ? cat_episodio(idx,epAbsoluto(c)) : NULL;
+        const char *url=r==SEC_ELENCO && ci ? ci->elenco[c].foto :
+          ep ? ep->thumb : r==SEC_TRAILERS ? extras_trailer_miniatura(c) :
+          r==SEC_COLECAO ? extras_colecao_poster(c) : r==SEC_RELACIONADOS ? extras_relacionado_poster(c) : NULL;
+        // The title backdrop may also be a trailer or episode fallback.
+        const char *hero=arteDe(idx), *logo=logoDe(idx);
+        if (url && url[0] && (!hero || strcmp(url,hero)) && (!logo || strcmp(url,logo)))
+          tex_esquecer(url);
+      }
+    }
   }
 
   // DEPOIS de sincronizarColunas, nao antes: o empilhamento pergunta a secaoN
@@ -4000,12 +5940,14 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // velocidade: enquanto a pagina e a arte cheia se cruzam, a TV pinta quase
   // cinco telas por quadro e cai para 40 FPS (medido na TCL, 05/10). A ida
   // continua com o tempo do web.
-  { float alvoPg = nivel >= 1 && !focoNoTopo() ? 1.0f : 0.0f;
+  { alvoPg = nivel >= 1 && !focoNoTopo() ? 1.0f : 0.0f;
 #ifdef NV_TOUCH_UI
-    if (toquerol_livre(&toqueDetalhe)) alvoPg = scrollY > 1.0f ? 1.0f : 0.0f;
+    if (toqueDetalhe.livre) alvoPg = scrollY > 1.0f ? 1.0f : 0.0f;
 #endif
-    pgAlvo = alvoPg;
-    pg = anim_mola(pg, alvoPg, dt, alvoPg < pg ? NV_MOLA_PAGINA * 2.0f : NV_MOLA_PAGINA); }
+    if (heroSpecAtivo() && anim_politica_reduzida) {
+      float passo = dt * 1000 / NV_MOTION_FADE_REDUCED_MS;
+      pg += anim_clamp(alvoPg-pg,-passo,passo);
+    } else pg = anim_mola(pg, alvoPg, dt, alvoPg < pg ? NV_MOLA_PAGINA * 2.0f : NV_MOLA_PAGINA); }
   if (carro) {
     int k;
     carOff = anim_mola2(&carVel, carOff, (float)carPos, dt, CAR_MOLA);
@@ -4054,7 +5996,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
         }
       }
     }
-    aberto = 0; saindo = 0; t = 0.0f; carro = 0; trailer_fechar(); return;
+    aberto = 0; saindo = 0; pedReproduzir = 0; pedDoInicio = 0; pedReproduzirExterno = 0; t = 0.0f; carro = 0; trailer_fechar(); return;
   }
 
   // SEGURAR OK SEM RESPOSTA NA TELA (dono, 06/10): na home o cartao ganha a
@@ -4063,16 +6005,22 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // gesto estava contando. A barra mora na ilha do relogio (ilha_atividade):
   // a pagina nao tem um retangulo de foco unico, e a ilha e o lugar do 2.0
   // para estado em andamento. Os primeiros 150 ms nao contam: e um toque.
-  if (okDesceEm && !ctx_aberto()) {
+  if (okDesceEm && !okBloqueadoEntrada && !ctx_aberto()) {
     Uint32 dur = agora - okDesceEm;
-    int alvoHold = (nivel >= 1 && (foco.fileira == SEC_EPISODIOS ||
-                                   (foco.fileira == SEC_TEMPORADAS && !ehShuffle(foco.coluna)))) ||
+    int alvoHold = (nivel >= 1 && (foco.fileira == SEC_EPISODIOS || foco.fileira == SEC_TEMPORADAS)) ||
                    (nivel >= 1 && foco.fileira == SEC_COMENTARIOS && ehSerie() && foco.coluna == 1) ||
                    (nivel == 0 && !focoAmigos && acaoEm(botao) == ACAO_PRIMARIO);
     if (alvoHold && dur >= 150u) {
       float p = (float)(dur - 150u) / (float)(NV_HOLD_MS - 150);
       if (p > 1.0f) p = 1.0f;
-      ilha_atividade(i18n(p >= 1.0f ? "Solte para abrir opções" : "Segure para opções"), p);
+      const CatEp *epF = nivel >= 1 && foco.fileira == SEC_EPISODIOS
+                         ? cat_episodio(idx, epAbsoluto(foco.coluna)) : NULL;
+      const CatItem *ciF = epF ? cat_item(idx) : NULL;
+      int trav = epF && ciF && ciF->imdb[0] &&
+                 travaui_segura(ciF->imdb, idx, epF->temporada, epF->episodio, NULL, NULL);
+      int revelar = epF && !trav && epOculto(epF);
+      ilha_atividade(i18n(revelar ? "Segure OK para revelar" :
+                          p >= 1.0f ? "Solte para abrir opções" : "Segure para opções"), p);
     }
   }
 
@@ -4080,29 +6028,55 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // botao. okDesceEm zera: o KEYUP vai ao menu, nao a pagina.
   if (!ctx_aberto() && ctxhold_passo(&holdLista, agora, 1) && menuNaLista()) {
     ctxhold_cancelar(&holdLista);
-    okDesceEm = 0;
+    okLimpar();
   }
 
-  epSheen=revela_varre(&epVarre,nivel>=1 && foco.fileira==SEC_EPISODIOS ? foco.coluna : -1,agora);
-  for (int r = 0; r < N_SECOES; r++)
-    for (int c = 0; c < secaoN(r) && c < N_ITENS; c++) {
-      float alvo = (nivel >= 1 && focus_indice(&foco, r, c)) ? 1.0f : 0.0f;
-      animFoco[r][c] = anim_mola(animFoco[r][c], alvo, dt,
-                                 alvo > animFoco[r][c] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+  if (!detalheRetrato()) {
+    maisAcoes = nivel == 0 && botao >= 2 && !focoVersao && !focoTrava && !focoAmigos &&
+                focoServidor < 0 && !pediuRelogio && !pediuMenu;
+    if (maisAcoes) acoesJuntos = temJuntos();
+    if (!detmais_aberto() && detmais_visivel() < .003f)
+      acoesVis = det_mola(&acoesVel, acoesVis, maisAcoes ? 1 : 0, dt, 16);
+  }
+  versaoFoco=anim_mola(versaoFoco,focoVersao ? 1 : 0,dt,NV_MOLA_FOCO);
+  travaFoco=anim_mola(travaFoco,focoTrava ? 1 : 0,dt,NV_MOLA_FOCO);
+  for (int i = 0; i < 3; i++) {
+    float action = nivel == 0 && focoServidor < 0 && !focoAmigos && !focoVersao && !focoTrava && botao == i ? 1 : 0;
+    float chip = nivel == 0 && focoServidor == i ? 1 : 0;
+    serverActionFocus[i] = anim_mola(serverActionFocus[i], action, dt,
+        action > serverActionFocus[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+    serverChipFocus[i] = anim_mola(serverChipFocus[i], chip, dt,
+        chip > serverChipFocus[i] ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+  }
+  for (int r = 0; r < N_SECOES; r++) {
+    int n = secaoN(r);
+    for (int c = 0; c < n && c < N_ITENS; c++) {
+      float alvo = (nivel >= 1 && !rolagemTransitando() && focus_indice(&foco, r, c)) ? 1.0f : 0.0f;
+      animFoco[r][c]=anim_politica_reduzida ? alvo : anim_mola(animFoco[r][c],alvo,dt,
+        heroSpecAtivo() ? NV_MOTION_FOCUS_K : alvo ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
     }
+  }
+  for (int r = 0; r < N_SECOES; r++) {
+    float alvo = secaoAlvo(r);
+    secA[r] = anim_politica_reduzida ? alvo : anim_mola(secA[r], alvo, dt, NV_MOLA_FOCO);
+  }
 
   // --- rolagem HORIZONTAL da fileira focada ---------------------------------
   // Duas regras, as duas do fonte do web (`getHorizontalTrackScrollLeft`): a
   // fileira de episodios ENCOSTA o card focado na margem esquerda; as demais so
   // rolam o necessario, com 24px de folga nas bordas.
-  { int r = foco.fileira;
-    if (r >= 0 && r < N_SECOES && secaoN(r) > 0) {
-      float x = xItem(r, foco.coluna) - ANC(NV_DETP_X);
+  {
+    int r = foco.fileira;
+    if (r >= 0 && r < N_SECOES && secaoN(r) > 0 && (!heroSpecAtivo() || !rolagemTemOrbit(r))) {
+      float x = xItem(r, foco.coluna) - NV_DETP_X;
       float w = larguraItem(r, foco.coluna);
-      float vista = NV_TELA_W - ANC(NV_DETP_X) * 2;
+      float vista = NV_TELA_W - NV_DETP_X * 2;
       float alvo = scrollSec[r];
-      if (r == SEC_EPISODIOS) alvo = x;
-      else {
+      if (r == SEC_EPISODIOS && !epModerno()) alvo = x;
+      else if (r == SEC_EPISODIOS) {
+        if (x<alvo) alvo=x;
+        else if (x+w>alvo+vista) alvo=x+w-vista;
+      } else {
         // Pilula focada: a fileira volta ao inicio. As pilulas nao rolam junto
         // com os cartoes (elas ficam numa linha propria, fixa), entao deixar o
         // scroll de um cartao antigo pendurado esconderia o primeiro cartao
@@ -4112,32 +6086,46 @@ static void detail_atualizar_(float dt, Uint32 agora) {
         // posicao DENTRO de um desenho de largura fixa, nao um item que possa
         // sair da tela. Sem esta linha a regra geral abaixo empurrava a secao
         // inteira 24 px para a esquerda assim que o foco saia da coluna 0.
-        else if (EH_AUD(r) || r == SEC_FRASES || r == SEC_NOTAS || r == SEC_NOTAS_EP ||
-                 r == SEC_PROGTEMP) alvo = 0.0f;
+        // NOTAS is a 3-per-row grid that always fits the width.
+        else if (EH_AUD(r) || r == SEC_NOTAS_EP ||
+                 r == SEC_PROGTEMP || r == SEC_NOTAS) alvo = 0.0f;
         else if (foco.coluna == 0) alvo = 0.0f;
         else if (x + w > alvo + vista - 24.0f) alvo = x + w - vista + 24.0f;
         else if (x < alvo + 24.0f)             alvo = x - 24.0f;
       }
       if (alvo < 0.0f) alvo = 0.0f;
 #ifdef NV_TOUCH_UI
-      if (!toquerol_livre(&toqueSec[r]))
+      if (!toqueSec[r].livre)
 #endif
-      scrollSec[r] = anim_mola2(&velSec[r], scrollSec[r], alvo, dt, NV_MOLA2_SCROLL);
+      alvoScrollSec[r] = alvo;
     }
     // A fileira de episodios rola ATRAS da aba de temporada mesmo sem o foco:
     // e o que da ao seletor a resposta visual que ele perdeu ao deixar de
     // arrastar o foco junto.
     if (r != SEC_EPISODIOS && secaoN(SEC_EPISODIOS) > 0 &&
 #ifdef NV_TOUCH_UI
-        !toquerol_livre(&toqueSec[SEC_EPISODIOS]) &&
+        !toqueSec[SEC_EPISODIOS].livre &&
 #endif
         epAncora < foco.nColunas[SEC_EPISODIOS]) {
-      float ax = xItem(SEC_EPISODIOS, epAncora) - ANC(NV_DETP_X);
+      float x = xItem(SEC_EPISODIOS, epAncora) - NV_DETP_X;
+      float ax=scrollSec[SEC_EPISODIOS], vista=NV_TELA_W-NV_DETP_X*2;
+      if (x<ax) ax=x;
+      else if (x+epCardW()>ax+vista) ax=x+epCardW()-vista;
       if (ax < 0.0f) ax = 0.0f;
-      scrollSec[SEC_EPISODIOS] = anim_mola2(&velSec[SEC_EPISODIOS],
-                                            scrollSec[SEC_EPISODIOS], ax, dt,
-                                            NV_MOLA2_SCROLL);
+      alvoScrollSec[SEC_EPISODIOS] = ax;
     } }
+  for (int r=0;r<N_SECOES;r++) {
+#ifdef NV_TOUCH_UI
+    if (toqueSec[r].livre) { scrollSec[r]=layout_scroll_assentar(scrollSec[r],toqueSec[r].minimo,toqueSec[r].maximo,dt); alvoScrollSec[r]=scrollSec[r]; velSec[r]=0; continue; }
+#endif
+    if (heroSpecAtivo() && rolagemTemOrbit(r)) {
+      int c = r == foco.fileira ? foco.coluna : foco.colunaLembrada[r];
+      alvoScrollSec[r] = c * 460.0f;
+      if (rolagemTransitando()) scrollSec[r] = alvoScrollSec[r];
+    }
+    scrollSec[r]=anim_mola2_reduzida(&velSec[r],scrollSec[r],alvoScrollSec[r],dt,
+                                    NV_MOLA2_SCROLL,anim_politica_reduzida);
+  }
 
   // --- rolagem VERTICAL -----------------------------------------------------
   // O topo do grupo focado vai para 33% da altura util (40% nas abas). E a
@@ -4148,7 +6136,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // onde estava na tela) em vez de a mola arrastar a pagina depois.
   // O MESMO vale para os NUMEROS DA TEMPORADA (serie), que nascem logo abaixo
   // das Notas quando a lista de episodios do Trakt chega.
-  { static const int BLOCOS[3] = { SEC_NOTAS, SEC_NUMEROS, SEC_PROGTEMP };
+  if (!heroSpecAtivo()) { static const int BLOCOS[3] = { SEC_NOTAS, SEC_NUMEROS, SEC_PROGTEMP };
     int kb;
     for (kb = 0; kb < 3; kb++) {
       int sec = BLOCOS[kb];
@@ -4164,7 +6152,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
         }
         if (depois
 #ifdef NV_TOUCH_UI
-            && !toquerol_livre(&toqueDetalhe)
+            && !toqueDetalhe.livre
 #endif
            ) scrollY += bloco - blocoAnt[kb];
       }
@@ -4177,6 +6165,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     // web — `target.closest(".movie-cast-track, ...")`.
     float maxY = docFim - NV_TELA_H;
     alvoY = conteudoSec[foco.fileira] - NV_TELA_H * alvoSec[foco.fileira];
+    if (!heroSpecAtivo() && epModerno() && (foco.fileira==SEC_EPISODIOS || foco.fileira==SEC_TEMPORADAS)) alvoY=topoSec[SEC_TEMPORADAS]-130;
     // AS FRASES SAO UMA LISTA ALTA DENTRO DE UMA FILEIRA SO, e a rolagem desta
     // pagina so sabe mirar o TOPO da fileira focada. Com seis citacoes o painel
     // passa da altura da tela e as ultimas ficariam abaixo da dobra, escolhidas
@@ -4188,20 +6177,20 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     // conforme a escolha desce. Proporcional, e nao por citacao, porque a
     // altura de cada uma depende de quantas linhas a fala ocupou e o unico
     // numero que o modulo devolve e o TOTAL.
-    if (foco.fileira == SEC_FRASES && seriefrases_n() > 1) {
-      float sobra = frasesAlt - NV_TELA_H * 0.62f;
-      if (sobra > 0.0f)
-        alvoY += sobra * (float)seriefrases_selecionado()
-                       / (float)(seriefrases_n() - 1);
-    }
     if (alvoY > maxY) alvoY = maxY;
     if (alvoY < 0.0f) alvoY = 0.0f;
   }
 #ifdef NV_TOUCH_UI
-  if (toquerol_livre(&toqueDetalhe)) { scrollY = toquerol_clamp(scrollY, 0, fmaxf(0, docFim - NV_TELA_H)); velY = 0; }
+  if (toqueDetalhe.livre) { scrollY = layout_scroll_assentar(scrollY, 0, fmaxf(0, docFim - NV_TELA_H),dt); velY = 0; }
   else
 #endif
-  scrollY = anim_mola2(&velY, scrollY, alvoY, dt, NV_MOLA2_SCROLL);
+  {
+    scrollY=anim_mola2_reduzida(&velY,scrollY,alvoY,dt,NV_MOLA2_SCROLL,anim_politica_reduzida);
+  }
+  if (rolagemDoHero) {
+    rolagemEntrada = anim_clamp(scrollY / rolagemDestino, 0, 1);
+    if (rolagemEntrada >= .99f || anim_politica_reduzida) rolagemDoHero = 0;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -4235,6 +6224,7 @@ static float focoAcento(float *r, float *g, float *b) {
 // alpha 0,35. So o botao focado a tem, entao e uma mancha por tela; para o
 // Play sao ~0,07 tela de preenchimento, longe de mudar a conta da pagina.
 static void luzFoco(GfxRect r, float a) {
+  if (!detalheRetrato()) return;
   // A luz da tabela de botoes (botoes.h), para ser a MESMA do menu do cartaz
   // e dos cartoes — o Play nao tem luz propria.
   botao_luz(r, 1.0f, a);
@@ -4261,7 +6251,34 @@ static int minutosDe(const char *s) {
   return total;
 }
 
-static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, float a) {
+static void desenhaDicaBotao(GfxRect rc, const char *texto, float a) {
+  TxtLinha label = txt_linha_corta(TXT_CAPTION2, texto, 232, 235, 240, 255,
+                                   NV_DETW2_TEXTO_W - 28.0f);
+  float w = label.w + 28.0f, h = 34.0f;
+  GfxRect pill = { rc.x + (rc.w - w) * 0.5f, rc.y - h - 14.0f, w, h };
+  if (pill.x < NV_DETW2_X) pill.x = NV_DETW2_X;
+  plrui_botao_repouso(pill, a);
+  txt_desenhar_alpha(label, pill.x + 14.0f, pill.y + (h - label.h) * .5f, a);
+}
+
+// focado: 0..1 focus spring (hero row), 1 = focused; portrait keeps its boolean look.
+static void desenhaBotao(GfxRect r, const char *rot, int icone, float focado, float a) {
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) {
+    int play=icone==ACAO_PRIMARIO;
+    gfx_cor(r,.5f,play ? .95f : 1,play ? .015f : 1,play ? .16f : 1,
+            (play ? 1 : .10f+.10f*focado)*a);
+    if (!rot) gfx_icone((GfxRect){r.x+14,r.y+14,20,20},"aj_ellipsis",1,1,1,a);
+    else {
+      TxtLinha l=txt_linha(TXT_G20M,rot,243,242,239,255);
+      float group=l.w+(play ? 22 : 0), x=r.x+(r.w-group)*.5f;
+      if (play) gfx_rect((GfxRect){x,r.y+(r.h-14)*.5f,12,14},0,GFX_PLAY,0,0,0,0,1,1,1,a);
+      txt_desenhar_alpha(l,x+(play ? 22 : 0),r.y+(r.h-l.h)*.5f,a);
+    }
+    if (focado>.01f) gfx_anel(r,.5f,1,1,1,1,.25f*focado*a);
+    return;
+  }
+#endif
   // FOCO E TAMANHO, NAO ANEL.
   //
   // Aqui havia duas marcas de foco empilhadas e as duas falhavam no botao
@@ -4274,26 +6291,34 @@ static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, floa
   // fatores estao em NV_DETW2_FOCO_*, e nao ha anel nenhum em captura alguma.
   // No circular a escala vem acompanhada da inversao de cor, que ja existia.
   int circular = (rot == NULL);
-  if (focado) {
-    float sx = circular ? NV_DETW2_FOCO_SY : NV_DETW2_FOCO_SX;
-    float sy = NV_DETW2_FOCO_SY;
+  if (detalheRetrato() ? focado > 0.5f : focado > 0.0f) {
+    float sx = detalheRetrato() ? (circular ? NV_DETW2_FOCO_SY : NV_DETW2_FOCO_SX) : 1.0f + 0.04f * focado;
+    float sy = detalheRetrato() ? NV_DETW2_FOCO_SY : 1.0f + 0.04f * focado;
     float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
     r.w *= sx; r.h *= sy;
     r.x = cx - r.w * 0.5f; r.y = cy - r.h * 0.5f;
-    foco_anel(r, NV_RAIO_PILL, 1.0f, a);   // so com "Foco no cartaz" ligado
+    if (detalheRetrato()) foco_anel(r, NV_RAIO_PILL, 1.0f, a);
   }
   if (circular) {
     float ic;
     // A PELE E A DA TABELA (botoes.h, 21/09/2026): repouso 0.14/0.15/0.17 e
     // nao #222, foco realce + tinta + luz. O tamanho (escala no foco) e o
     // glifo continuam daqui.
-    if (ajustes_vidro()) {
+    if (!detalheRetrato()) {
+      // 2.1 4A (.btn.foco): em foco a pilula cheia no realce com a tinta de
+      // contraste, e nao branca: com a reserva rosa o Assistir saia branco ao
+      // lado da pilula de temporada rosa. No tema Branco nada muda.
+      float ar, ag, ab, ti = focoAcento(&ar, &ag, &ab);
+      gfx_cor(r,.5f,1,1,1,.12f * (1.0f - focado)*a);
+      gfx_cor(r,.5f,ar,ag,ab,focado*a);
+      ic=.953f + (ti - .953f) * focado;
+    } else if (ajustes_vidro()) {
       // Vidro: o mesmo disco de botao_disco (branco cheio em foco, glifo escuro).
       gfx_vidro_painel(r, NV_RAIO_PILL, 0.55f, a);
-      gfx_vidro_pilula_cheia(r, NV_RAIO_PILL, focado ? 1.0f : 0.0f, a);
-      ic = focado ? (float)gfx_vidro_tinta(1.0f) / 255.0f : 1.0f;
+      gfx_vidro_pilula_cheia(r, NV_RAIO_PILL, focado > 0.5f ? 1.0f : 0.0f, a);
+      ic = focado > 0.5f ? (float)gfx_vidro_tinta(1.0f) / 255.0f : 1.0f;
     } else
-    if (focado) { float fr, fg, fb; ic = focoAcento(&fr, &fg, &fb);
+    if (focado > 0.5f) { float fr, fg, fb; ic = focoAcento(&fr, &fg, &fb);
                   luzFoco(r, a);
                   gfx_cor(r, NV_RAIO_PILL, fr, fg, fb, a); }
     else { ic = 1.0f; gfx_cor(r, NV_RAIO_PILL, 0.14f, 0.15f, 0.17f, a); }
@@ -4316,8 +6341,9 @@ static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, floa
     if (icone == 1) {
       // O botao de lista troca o + por check quando o titulo ja esta salvo;
       // olho fica reservado ao controle separado de assistido logo ao lado.
-      // Match the effective Library source used by the save action.
-      gfx_icone(ig, biblioteca_na_lista(idx) ? "check" : "mais", ic, ic, ic, a);
+      // O estado vem de ci->naLista, atualizado pelo mesmo fluxo do botao.
+      const CatItem *ci = cat_item(idx);
+      gfx_icone(ig, (ci && ci->naLista) ? "check" : "mais", ic, ic, ic, a);
     } else if (icone == 2) {
       // ASSISTIDO: olho aberto quando ja viu, olho riscado quando nao. Antes o
       // icone era sempre o mesmo e nao dizia estado nenhum — era so um enfeite
@@ -4325,7 +6351,15 @@ static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, floa
       // O ESTADO E O DE cat_visto (#212), o mesmo do selo do cartaz: antes era
       // so `progresso >= 90`, e filme visto em outro aparelho (ou marcado pelo
       // menu do cartaz, que zera o progresso) ficava com o olho riscado.
-      gfx_icone(ig, cat_visto(cat_item(idx)) ? "visto" : "naovisto", ic, ic, ic, a);
+      gfx_icone(ig, "check", ic, ic, ic, a);
+    } else if (icone == ACAO_NOTA) {
+      gfx_icone(ig, "aj_star", ic, ic, ic, a);
+    } else if (icone == ACAO_TRAVAR) {
+      // CADEADO do Lucide: aberto = "Travar", fechado = a serie ja esta travada.
+      const CatItem *ci = cat_item(idx);
+      gfx_icone(ig, ci && travaui_tem_trava(ci->imdb) ? "aj_lock" : "aj_lock-open", ic, ic, ic, a);
+    } else if (icone == ACAO_JUNTOS) {
+      gfx_icone(ig, "aj_users", ic, ic, ic, a);
     } else if (icone == ACAO_MAIS) {
       // RETICENCIAS do Lucide: o "tem mais aqui" de qualquer interface.
       gfx_icone(ig, "aj_ellipsis", ic, ic, ic, a);
@@ -4356,14 +6390,22 @@ static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, floa
   // referencia web — branco em repouso e branco em foco (tema padrao) eram
   // o mesmo botao em dois tamanhos, e o Play brigava com o botao em foco.
   { float tinta = 235.0f / 255.0f, fr = 0.14f, fg = 0.15f, fb = 0.17f;
-    if (ajustes_vidro()) {
+    if (!detalheRetrato()) {
+      // 2.1 4A (.btn.foco): em foco a pilula cheia no realce com a tinta de
+      // contraste, e nao branca: com a reserva rosa o Assistir saia branco ao
+      // lado da pilula de temporada rosa. No tema Branco nada muda.
+      float ar, ag, ab, ti = focoAcento(&ar, &ag, &ab);
+      gfx_cor(r,.5f,1,1,1,.12f * (1.0f - focado)*a);
+      gfx_cor(r,.5f,ar,ag,ab,focado*a);
+      tinta=.953f + (ti - .953f) * focado;
+    } else if (ajustes_vidro()) {
       // Play: vidro com lavagem e aro do realce em repouso; em foco, a pilula
       // cheia na cor do realce (branca no tema padrao).
       gfx_vidro_painel_acento(r, NV_RAIO_PILL, 0.55f, a);
-      gfx_vidro_pilula_cheia(r, NV_RAIO_PILL, focado ? 1.0f : 0.0f, a);
-      tinta = focado ? (float)gfx_vidro_tinta(1.0f) / 255.0f : tinta;
+      gfx_vidro_pilula_cheia(r, NV_RAIO_PILL, focado > 0.5f ? 1.0f : 0.0f, a);
+      tinta = focado > 0.5f ? (float)gfx_vidro_tinta(1.0f) / 255.0f : tinta;
     } else {
-    if (focado) { tinta = focoAcento(&fr, &fg, &fb); luzFoco(r, a); }
+    if (focado > 0.5f) { tinta = focoAcento(&fr, &fg, &fb); luzFoco(r, a); }
     gfx_cor(r, NV_RAIO_PILL, fr, fg, fb, a); }
     tintaBotao = tinta; }
 
@@ -4375,7 +6417,7 @@ static void desenhaBotao(GfxRect r, const char *rot, int icone, int focado, floa
   // corpo fixo e nao ha estilo de 28pt na tabela de text.c, que e arquivo de
   // outro agente. Ancorado a esquerda, o texto ficaria visivelmente fora de
   // centro no estado focado; centrado, a folga sobra igual dos dois lados.
-  { float s = r.h / NV_DETW2_BTN_H;
+  { float s = r.h / (detalheRetrato() ? NV_DETW2_BTN_H : NV_DET21_BTN_H);   // TV: 20x22 play, 14 gap at h72
     float iw = NV_DETW2_BTN_ICONE_W * s, ih = NV_DETW2_BTN_ICONE_H * s;
     int c = (int)(tintaBotao * 255.0f + 0.5f);
     TxtLinha l = detalheRetrato() ?
@@ -4509,11 +6551,6 @@ static void desenhaLembrete(GfxRect r, int ligado, int focado, float a) {
   } else gfx_cor(r, NV_RAIO_PILL, 0.133f, 0.133f, 0.133f, a);
   agendaui_cor_lembrete(ligado, claro, &cr, &cg, &cb);
 glifo:
-  { const CatItem *ci = cat_item(idx);
-    if (ligado && ci && !strcmp(ci->tipo, "movie")) {
-      // Owner-requested active movie state, readable on either surface.
-      cr = claro ? .04f : .20f; cg = claro ? .42f : .83f; cb = claro ? .29f : .62f;
-    } }
   g = r.w * NV_DETW2_CIRC_GLIFO;
   { GfxRect ic = { r.x + (r.w - g) * 0.5f, r.y + (r.h - g) * 0.5f, g, g };
     agendaui_despertador(ic, ligado, cr, cg, cb, a, SDL_GetTicks(), lembreteEm); }
@@ -4577,13 +6614,13 @@ static void logoCinema(float a) {
     trailercinema_logo(asp, &w, &h);
     gfx_tex_aspect_atual = 0.0f;
     { GfxModo m = tex_marca_escura(arqLogo) ? GFX_MARCA : GFX_TEXTO;
-      gfx_rect((GfxRect){ ANC(NV_DETW2_X), baseY - h, w, h }, texLogo, m, 0, 0, 0, 0.0f, 1, 1, 1, a); }
+      gfx_rect((GfxRect){ NV_DETW2_X, baseY - h, w, h }, texLogo, m, 0, 0, 0, 0.0f, 1, 1, 1, a); }
   } else {
     const CatItem *ci = cat_item(idx);
     const char *nome = ci ? ci->titulo : NULL;
     if (nome && nome[0]) {
       TxtLinha t2 = txt_linha_corta(TXT_TITULO2, nome, 255, 255, 255, 255, larguraLogoHero() * 0.5f);
-      txt_desenhar_alpha(t2, ANC(NV_DETW2_X), baseY - t2.h, a);
+      txt_desenhar_alpha(t2, NV_DETW2_X, baseY - t2.h, a);
     }
   }
 }
@@ -4610,8 +6647,96 @@ static Uint32 sinTrocaDesde;
 static float  hSinVis;            // altura reservada, suavizada
 static int    hSinInit;
 static Uint32 hSinTick;
+// FAIXA "VAI TOCAR" (2.1): a fonte que o automatico escolheria agora. Refeita
+// a cada 250 ms (ou ao mudar o alvo do botao primario) e a altura reservada
+// assenta suave, para a chegada da lista de fontes nao dar salto no hero.
+#define DET_VAI_GAP 18.0f
+static Uint32 vaiTocarEm;
+static int    vaiTocarIdx = -1, vaiTocarT, vaiTocarE;
+static float  hVaiVis;
+static Uint32 hVaiTick;
 static int    metaEsqVisto;       // o esqueleto da linha de meta foi mostrado
 static Uint32 metaChegouEm;
+static Uint32 heroDesde;          // page open: start of the hero enter wave
+
+// 2.1 mock enter (detalhe21/v2 heroRender): meta, Play, circles, version chip
+// and synopsis each fade in (460 ms ease-in-out) and rise 24 px (700 ms
+// expo-out), 45 ms apart, from 200 ms after open. Back keeps the block motion.
+static float heroOnda(float i, float *dy) {
+  float ms = (float)(Uint32)(SDL_GetTicks() - heroDesde) - 200.0f - 45.0f * i;
+  if (saindo || anim_politica_reduzida) { *dy = 0.0f; return 1.0f; }
+  float k = anim_clamp(ms / 460.0f, 0.0f, 1.0f);
+  *dy = 24.0f * exp2f(-10.0f * anim_clamp(ms / 700.0f, 0.0f, 1.0f));
+  return k < 0.5f ? 2.0f * k * k : 1.0f - 2.0f * (1.0f - k) * (1.0f - k);
+}
+// Hero action focus as a spring (fill, ink and 1.04 scale ease), not a jump.
+static float focoBotao(int i, int alvo) {
+  static float v[16];
+  static Uint32 tick[16];
+  if (i < 0 || i >= 16) return (float)alvo;
+  Uint32 ag = SDL_GetTicks();
+  float dt = tick[i] ? (float)(Uint32)(ag - tick[i]) * 0.001f : 0.0f;
+  tick[i] = ag;
+  v[i] = anim_politica_reduzida ? (float)alvo :
+         anim_mola(v[i], (float)alvo, dt > 0.05f ? 0.05f : dt, alvo ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+  return v[i];
+}
+
+static void topoEstadoTexto(char *dst, size_t n, int durMin, int pessoal) {
+  // A linha da PESSOA no mockup v2: "Nunca visto · 2h36 · termina às 22:47"
+  // ou "Parou em T1E3 · faltam 18 min · termina às 20:29". A duracao abre a
+  // linha quando nao ha estado melhor para contar; "termina às" fecha sempre.
+  const CatItem *ci = cat_item(idx);
+  if (!n) return;
+  dst[0] = 0;
+  if (!ci) return;
+  if (pessoal) {
+    int st = 0, ep = 0, de = 0;
+    if (ehSerie() && episodioAlvo(&st, &ep, &de) && ci->progresso > 0)
+      snprintf(dst, n, i18n("Parou em T%d:E%d"), st, ep);
+    else if (ehSerie() && episodioAlvo(&st, &ep, &de) && de == 2)
+      snprintf(dst, n, i18n("%s T%d:E%d"), i18n("Retomar"), st, ep);
+    else if (ci->progresso > 0 && ci->progresso < ajustes_cw_concluido())
+      snprintf(dst, n, "%s", i18n("Retomar"));
+    else if (cat_visto(ci)) snprintf(dst, n, "%s", i18n("Assistido"));
+    else if (cat_historico_estado_id(ci->imdb,ci->tipo)==0)
+      snprintf(dst, n, "%s", i18n("Nunca visto"));
+    if (!ehSerie() && durMin > 0) {
+      char curta[32];
+      desc_duracao_min_curta(durMin, curta, sizeof curta);
+      size_t k = strlen(dst);
+      snprintf(dst + k, n - k, "%s%s", k ? " · " : "", curta);
+    }
+    if (ci->restanteMin > 0) {
+      char falta[64];
+      snprintf(falta, sizeof falta, i18n("faltam %d min"), ci->restanteMin);
+      size_t k = strlen(dst);
+      snprintf(dst + k, n - k, "%s%s", k ? " · " : "", falta);
+    }
+  }
+  if (ci->restanteMin > 0 || (!ehSerie() && durMin > 0)) {
+    // O mockup v2 escreve "termina às" em minusculas na pagina do titulo.
+    char h[16], fim[160];
+    int minutos = ci->restanteMin > 0 ? ci->restanteMin : durMin;
+    time_t t2 = time(NULL) + (time_t)(minutos * 60.0);
+    struct tm lf;
+    localtime_r(&t2, &lf);
+    hora_tela(h, sizeof h, &lf);
+    snprintf(fim, sizeof fim, i18n("termina \xc3\xa0s %s"), h);
+    size_t k = strlen(dst);
+    snprintf(dst + k, n - k, "%s%s", k ? " · " : "", fim);
+  }
+}
+
+static int topoFonteDisponivel(void) {
+  const CatItem *ci=cat_item(idx); char alvo[96]; int st=0,ep=0;
+  if (!ci || !ci->imdb[0]) return 0;
+  if (!vaiTocar.tem) return 1;
+  if (ehSerie()) episodioAlvo(&st,&ep,NULL);
+  if (st>0 && ep>0) snprintf(alvo,sizeof alvo,"%s:%d:%d",ci->imdb,st,ep);
+  else snprintf(alvo,sizeof alvo,"%s",ci->imdb);
+  return stream_lista_do_alvo(alvo);
+}
 
 static void heroReiniciar(void) {
   textogate_reiniciar(&gateHero);
@@ -4620,7 +6745,10 @@ static void heroReiniciar(void) {
   tgraf_reiniciar();
   sinVisto[0] = sinAnt[0] = 0; sinVistoInit = 0; sinTrocaDesde = 0;
   hSinVis = 0.0f; hSinInit = 0; hSinTick = 0;
+  memset(&vaiTocar, 0, sizeof vaiTocar); vaiTocarEm = 0; vaiTocarIdx = -1;
+  hVaiVis = 0.0f; hVaiTick = 0;
   metaEsqVisto = 0; metaChegouEm = 0;
+  heroDesde = SDL_GetTicks();
 }
 
 #define DET_SIN_ESQ_LINHAS   3      // linhas que o esqueleto da sinopse reserva
@@ -4644,7 +6772,7 @@ static void esqueletoSinopse(float x, float y, float a) {
 // bloco inteiro — sem tocar nas medidas do resto da pagina.
 #pragma push_macro("NV_DETW2_X")
 #undef NV_DETW2_X
-#define NV_DETW2_X (ANC(96.0f) + heroDx)
+#define NV_DETW2_X ((layout_desktop_ativo()?ANC(ajustes_conteudo_x()-28):heroServidor()?ANC(96.0f):96.0f) + heroDx)
 // Unknown language is not evidence of a mismatch. Keep a loaded logo clean;
 // only a confirmed foreign image needs a caption. Missing images keep text.
 static int mostrarNomeLogo(const CatItem *ci, const char *url, int loaded,
@@ -4661,8 +6789,415 @@ static int mostrarNomeLogo(const CatItem *ci, const char *url, int loaded,
      actual && known && !strcmp(actual, known));
   return same && strncmp(ci->logoIdioma, language, 2) != 0;
 }
+// ---- iPhone Duo (tela externa fechada, retrato) ---------------------------
+// Coluna centrada na area de conteudo (largura - barra do sistema): logo,
+// pilula + discos, chip de qualidade, sinopse em 2 linhas e 2 linhas de meta.
+// Medidas em pt do mock (466 pt de largura) via retPt; texto no fator proprio.
+static void retTxtCentro(TxtEstilo e, const char *s, int r, int g, int b,
+                         float cxEh, float ycEh, float fator, float maxwEh, float a) {
+  float eh = gfx_escala(), f = retFator(fator), k = retEm(f, eh);
+  TxtLinha l = txt_linha_corta(e, s, r, g, b, 255, maxwEh * k);
+  txt_desenhar_alpha(l, cxEh * k - l.w * 0.5f, ycEh * k - l.h * 0.5f, a);
+  gfx_escala_sair(eh);
+}
+
+// Quebra gulosa em ate 2 linhas (escala corrente); a 2a leva reticencias.
+static void retDuasLinhas(TxtEstilo e, const char *s, float maxw, char l1[200], char l2[200]) {
+  char *dst[2] = { l1, l2 };
+  l1[0] = l2[0] = 0;
+  const char *p = s;
+  for (int li = 0; li < 2 && *p; li++) {
+    char *d = dst[li]; d[0] = 0;
+    while (*p == ' ') p++;
+    while (*p) {
+      const char *fim = strchr(p, ' '); size_t n = fim ? (size_t)(fim - p) : strlen(p);
+      char t[200]; size_t cur = strlen(d);
+      if (cur + 1 + n >= sizeof t) break;
+      memcpy(t, d, cur); if (cur) t[cur++] = ' ';
+      memcpy(t + cur, p, n); t[cur + n] = 0;
+      if (cur && txt_largura(e, t) > maxw) break;
+      memcpy(d, t, cur + n + 1);
+      p += n; while (*p == ' ') p++;
+    }
+    if (li == 1 && *p) {   // sobrou texto: reticencias
+      size_t n = strlen(d);
+      while (n && txt_largura(e, d) + txt_largura(e, "\xe2\x80\xa6") > maxw) {
+        while (n && d[n-1] != ' ') n--;
+        if (n) d[--n] = 0;
+      }
+      strcat(d, "\xe2\x80\xa6");
+    }
+  }
+}
+
+// Linha 1 da meta (selo, generos, ano, temporadas/duracao, IMDb + RT). Retorna
+// a largura; desenha em x (escala corrente) quando `desenha`.
+static float retMeta1(const CatItem *ci, const char *ano, const char *dur,
+                      float x0, float yc, float maxw, float a, int desenha) {
+  float x = x0;
+  float aa = desenha ? a : 0.0f;
+  int algo = 0;
+  if (ci) x += badges_desenhar(badges_provedor(ci->provNome), x, yc - 14, 400, 28, aa);
+  const char *g = generoDe(idx);
+  const char *p = g ? strstr(g, "\xc2\xb7") : NULL;
+  while (p) {
+    char termo[80]; size_t n;
+    p += 2; while (*p == ' ') p++;
+    const char *fim = strstr(p, "\xc2\xb7");
+    n = fim ? (size_t)(fim - p) : strlen(p);
+    while (n && p[n-1] == ' ') n--;
+    if (n && n < sizeof termo) {
+      memcpy(termo, p, n); termo[n] = 0;
+      if (algo) { desenhaPonto(x + (NV_DETW2_BULLET_SEP*0.4f), yc, 0.702f, aa);
+                  x += (NV_DETW2_BULLET_SEP*0.4f) * 2 + (NV_DETW2_PONTO_D*0.6f); }
+      TxtLinha lt = txt_linha(TXT_DET_META_GEN, termo, 179, 179, 179, 255);
+      txt_desenhar_alpha(lt, x, yc - lt.h * 0.5f, aa);
+      x += lt.w; algo = 1;
+    }
+    p = fim;
+  }
+  const float pontoW = (NV_DETW2_SEP*0.4f) * 2 + (NV_DETW2_PONTO_D*0.6f);
+  char col[64]; col[0] = 0;
+  if (ehSerie()) { int t = nTemporadasReais();
+    if (t > 0) snprintf(col, sizeof col, i18n(t == 1 ? "%d temporada" : "%d temporadas"), t); }
+  else snprintf(col, sizeof col, "%s", dur);
+  const char *itens[2] = { ano, col };
+  for (int i = 0; i < 2; i++) {
+    if (!itens[i][0]) continue;
+    if (algo) { desenhaPonto(x + (NV_DETW2_SEP*0.4f), yc, 0.502f, aa); x += pontoW; }
+    TxtLinha l = txt_linha(TXT_DET_META_FORTE, itens[i], 255, 255, 255, 255);
+    txt_desenhar_alpha(l, x, yc - l.h * 0.5f, aa);
+    x += l.w; algo = 1;
+  }
+  { unsigned char q[EX_NFONTES] = {0}; NotasPlano plano;
+    q[EX_IMDB] = (unsigned char)ajustes_nota_titulo(EX_IMDB);
+    q[EX_TOMATOES] = (unsigned char)ajustes_nota_titulo(EX_TOMATOES);
+    notasui_planejar(&plano, notasDados()->cru, maxw - (x - x0), algo ? pontoW : 0.0f, q);
+    if (plano.n > 0) {
+      if (algo) { desenhaPonto(x + (NV_DETW2_SEP*0.4f), yc, 0.502f, aa); x += pontoW; }
+      if (desenha) x = notasui_desenhar_linha(&plano, x, yc, a);
+      else x += notasui_plano_largura(&plano, 0.0f);
+    } }
+  return x - x0;
+}
+
+static void heroFone(float a, float desloc) {
+  const CatItem *ci = cat_item(idx);
+  const float eh = gfx_escala();
+  const Uint32 agoraH = SDL_GetTicks();
+  const float cx = (NV_TELA_W - ANC(nv_inset_d)) * 0.5f;
+  const float sobe = (saindo ? (1.0f - a) * 26.0f : 0.0f) + desloc;
+  const float contentW = NV_TELA_W - ANC(nv_inset_d);
+  versaoRect = (GfxRect){0};
+  travaRect = (GfxRect){0};
+  maisAncora = (GfxRect){0};
+  char travaTxtF[96] = "";
+  int travaPerfisF[TRAVA_MEMBROS], nTravaPerfisF = 0;
+  int temTravaF = ehSerie() && ci && ci->imdb[0] &&
+                  travaui_chip_texto(ci->imdb, travaTxtF, sizeof travaTxtF,
+                                     travaPerfisF, &nTravaPerfisF);
+
+  char ano[32], dur[64]; int durMin = 0;
+  partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
+  { char cru[64]; snprintf(cru, sizeof cru, "%s", dur);
+    durMin = minutosDe(cru);
+    desc_duracao_txt(cru, dur, sizeof dur);
+    if (durMin > 0) desc_duracao_min_curta(durMin, dur, sizeof dur); }
+  const char *sin = sinopseDe(idx);
+
+  { int vt_t = 0, vt_e = 0;
+    if (ehSerie() && !episodioAlvo(&vt_t, &vt_e, NULL)) vt_t = vt_e = 0;
+    if (vaiTocarIdx != idx || vaiTocarT != vt_t || vaiTocarE != vt_e || (Uint32)(agoraH - vaiTocarEm) > 250u) {
+      if (ci && ci->imdb[0]) vt_montar(&vaiTocar, ci->imdb, vt_t, vt_e);
+      else memset(&vaiTocar, 0, sizeof vaiTocar);
+      vaiTocarIdx = idx; vaiTocarT = vt_t; vaiTocarE = vt_e; vaiTocarEm = agoraH; } }
+
+  // --- logo ---
+  const char *arqLogo = logoDe(idx);
+  const char *nome = mostrarNomeLogo(ci, arqLogo && tex_falhou(arqLogo) ? NULL : arqLogo,
+                                    0, desc_tmdb_idioma()) ? tituloDe(idx) : NULL;
+  GLuint texLogo = arqLogo ? tex_obter_logo_larg(arqLogo, retPt(243) * 1.04f) : 0;
+  titulo_tempo_logo(&detalheTempo, "detalhe", arqLogo, texLogo, 0);
+  if (a > 0.05f) titulo_tempo_info(&detalheTempo, "detalhe", ci, 0);
+  const float baseLogo = retPt(372) + sobe;
+  float aLogo = a;
+  { static char logoVisto[600]; static Uint32 logoDesde;
+    if (texLogo) {
+      if (!arqLogo || strcmp(logoVisto, arqLogo)) {
+        snprintf(logoVisto, sizeof logoVisto, "%s", arqLogo ? arqLogo : "");
+        logoDesde = SDL_GetTicks(); }
+      float f = (float)(SDL_GetTicks() - logoDesde) / 260.0f;
+      if (f < 1.0f) aLogo *= f < 0 ? 0 : f;
+    } else logoVisto[0] = 0; }
+  if (texLogo) {
+    float asp = tex_aspecto(arqLogo); if (asp <= 0.0f) asp = 2.5f;
+    float h = retPt(98), w = h * asp, wMax = retPt(243);
+    if (w > wMax) { w = wMax; h = w / asp; }
+    GfxRect r = { cx - w * 0.5f, baseLogo - h, w, h };
+    int zoom = !saindo && !anim_politica_reduzida && !gfx_transformado();
+    if (zoom) {
+      float ms = (float)(SDL_GetTicks() - heroDesde);
+      float k = anim_clamp(ms / 500.0f, 0, 1);
+      aLogo *= k < .5f ? 2*k*k : 1 - 2*(1-k)*(1-k);
+      float sL = 1.0f + 0.04f * exp2f(-10.0f * anim_clamp(ms / 900.0f, 0, 1));
+      gfx_transformar(r.x, r.y + r.h, sL, 0, 0);
+    }
+    GfxModo m = tex_marca_escura(arqLogo) ? GFX_MARCA : GFX_TEXTO;
+    gfx_tex_aspect_atual = 0.0f;
+    gfx_rect(r, texLogo, m, 0,0,0,0.0f, 1,1,1, aLogo);
+    if (zoom) gfx_sem_transformar();
+    titulo_tempo_logo(&detalheTempo, "detalhe", arqLogo, texLogo, aLogo > 0.05f);
+  } else if (nome) {
+    retTxtCentro(TXT_TITULO2, nome, 255,255,255, cx, baseLogo - retPt(45), 1.0f, contentW - retPt(32), a);
+  }
+
+  // --- pilula + discos ---
+  char rot[48]; int retomando = 0;
+  { int t=0,e=0,de=0;
+    if (ehSerie() && episodioAlvo(&t,&e,&de) && t>0 && e>0 && de>=2)
+      { snprintf(rot,sizeof rot,i18n("%s T%d:E%d"),i18n(de==2?"Retomar":"Próximo"),t,e); retomando=(de==2); }
+    else { snprintf(rot,sizeof rot,"%s",det_rotulo_primario(ci?ci->progresso:0, ajustes_cw_concluido())); retomando=!ehSerie(); } }
+  (void)retomando;
+  if (ci && ehSerie() && rewatch_ativa(ci->imdb)) { int t=0,e=0; if (episodioAlvo(&t,&e,NULL)) snprintf(rot,sizeof rot,i18n("Reassistindo T%dE%d"),t,e); }
+  else if (ci && ehSerie()) { int total=0,vistos=0; extras_progresso_serie(&vistos,&total); if (total>0 && vistos>=total) snprintf(rot,sizeof rot,"%s",i18n("Reassistir do início")); }
+
+  int n = nBotoes();
+  if (botao >= n) botao = n - 1;
+  int iLista = -1, iMais = -1;
+  for (int i = 1; i < n; i++) { int ac = acaoEm(i);
+    if (ac == ACAO_LISTA && iLista < 0) iLista = i;
+    else if (ac == ACAO_MAIS && iMais < 0) iMais = i; }
+  const float dC = retPt(55), gapD = retPt(12.5f), pw = retPt(221);
+  const float yRow = retPt(395) + sobe;
+  const float rowW = pw + (dC + gapD) * ((iLista >= 0) + (iMais >= 0));
+  float x0 = cx - rowW * 0.5f;
+  { float dy, k = heroOnda(0.0f, &dy);
+    GfxRect rp = { x0, yRow + dy, pw, dC };
+    float f = focoBotao(0, nivel == 0 && !focoVersao && !focoTrava && botao == 0);
+    float aP = a * k;
+    rp = detalheEscala(rp, f, NV_DETW2_FOCO_SX - 1.0f);
+    int tb = botao_superficie(rp, 1.0f, aP);
+    float t = tb / 255.0f, s = rp.h / NV_DETW2_BTN_H;
+    float iw = NV_DETW2_BTN_ICONE_W * s, ih = NV_DETW2_BTN_ICONE_H * s, gi = NV_DETW2_BTN_GAPI * s;
+    float fG = retFator(0.8f), kG = retEm(fG, eh);
+    TxtLinha lb = txt_linha_corta(TXT_DET_BOTAO, rot, tb,tb,tb,255, (rp.w - NV_DETW2_BTN_PADX*2*s - iw - gi) * kG);
+    float lw = lb.w / kG, x = rp.x + (rp.w - (iw + gi + lw)) * 0.5f;
+    txt_desenhar_alpha(lb, (x + iw + gi) * kG, (rp.y + rp.h * 0.5f) * kG - lb.h * 0.5f, aP);
+    gfx_escala_sair(eh);
+    gfx_rect((GfxRect){x, rp.y + (rp.h - ih) * 0.5f, iw, ih}, 0, GFX_PLAY, 0,0,0,0.0f, t,t,t, aP);
+    primarioPct = -1;
+    if (aP > 0.3f) ponteiro_alvo(rp.x, rp.y, rp.w, fmaxf(rp.h, retPt(44)), ponteiroDetalhe, NULL, -1, 0);
+  }
+  { int idxs[2] = { iLista, iMais }; float xd = x0 + pw + gapD;
+    for (int j = 0; j < 2; j++) { int nb = idxs[j]; if (nb < 0) continue;
+      float dy, k = heroOnda(0.5f * nb, &dy);
+      GfxRect rc = { xd, yRow + dy, dC, dC };
+      desenhaBotao(rc, NULL, acaoEm(nb), focoBotao(nb, nivel == 0 && !focoVersao && !focoTrava && botao == nb), a * k);
+      if (acaoEm(nb) == ACAO_MAIS) maisAncora = rc;
+      if (a * k > 0.3f) ponteiro_alvo(rc.x, rc.y, rc.w, fmaxf(rc.h, retPt(44)), ponteiroDetalhe, NULL, -1, nb);
+      xd += dC + gapD; } }
+
+  // --- chip de qualidade ---
+  if (vaiTocar.tem) {
+    char texto[240]; VaiTocar compact = vaiTocar; compact.idiomas[0] = 0;
+    vt_chip_texto(&compact, texto, sizeof texto);
+    float f = retFator(0.63f), k = retEm(f, eh);
+    TxtLinha q = txt_linha(TXT_ILHA_SUB, texto, 225,227,232,255);
+    float qw = q.w / k, ch = retPt(24), dot = retPt(6), pad = retPt(10);
+    float cw = qw + dot + retPt(6) + pad * 2, yc = retPt(478) + sobe;
+    float xc = cx - cw * 0.5f;
+    txt_desenhar_alpha(q, (xc + pad + dot + retPt(6)) * k, yc * k - q.h * 0.5f, a);
+    gfx_escala_sair(eh);
+    plrui_material_plano((GfxRect){xc, yc - ch * 0.5f, cw, ch}, ch * 0.5f, a);
+    gfx_cor((GfxRect){xc + pad, yc - dot * 0.5f, dot, dot}, 0.5f, 0.30f, 0.85f, 0.45f, a);
+    // o texto foi desenhado antes do fundo: redesenha por cima
+    f = retFator(0.63f); k = retEm(f, eh);
+    txt_desenhar_alpha(q, (xc + pad + dot + retPt(6)) * k, yc * k - q.h * 0.5f, a);
+    gfx_escala_sair(eh);
+  }
+
+  if (temTravaF) {
+    float yc = (vaiTocar.tem ? retPt(506) : retPt(478)) + sobe;
+    float f = retFator(0.60f), k = retEm(f, eh);
+    float d = retPt(16), ic = retPt(12), pad = retPt(10), ch = retPt(24);
+    int nVis = nTravaPerfisF > 4 ? 4 : nTravaPerfisF;
+    float rostosW = nVis > 0 ? d + d * 0.72f * (float)(nVis - 1) : 0.0f;
+    float fixoW = pad + ic + retPt(6) + (rostosW > 0.0f ? rostosW + retPt(6) : 0.0f) + pad;
+    int ink = focoTrava ? ajustes_tinta_foco() : 236;
+    TxtLinha lt = txt_linha_corta(TXT_ILHA_APOIO, travaTxtF, ink, ink, ink, 255,
+                                  (contentW - retPt(32) - fixoW) * k);
+    float cw = fixoW + lt.w / k;
+    float xc = cx - cw * 0.5f;
+    gfx_escala_sair(eh);
+    travaRect = (GfxRect){xc, yc - ch * 0.5f, cw, ch};
+    plrui_material_plano(travaRect, ch * 0.5f, a);
+    if (travaFoco > 0.01f) plrui_pilula_foco(travaRect, travaFoco * a);
+    gfx_icone((GfxRect){xc + pad, yc - ic * 0.5f, ic, ic}, "aj_lock",
+              ink / 255.0f, ink / 255.0f, ink / 255.0f, a);
+    if (nVis > 0) travaui_rostos(xc + pad + ic + retPt(6), yc - d * 0.5f, d, travaPerfisF, nVis, a);
+    f = retFator(0.60f); k = retEm(f, eh);
+    txt_desenhar_alpha(lt, (xc + fixoW - pad) * k, yc * k - lt.h * 0.5f, a);
+    gfx_escala_sair(eh);
+    if (a > 0.3f) ponteiro_alvo(travaRect.x, travaRect.y, travaRect.w, fmaxf(travaRect.h, retPt(44)), ponteiroDetalhe, NULL, -6, 0);
+  }
+  float travaShift = (temTravaF && vaiTocar.tem) ? retPt(28) : 0.0f;
+
+  // --- sinopse em 2 linhas ---
+  if (sin && sin[0]) {
+    float f = retFator(0.49f), k = retEm(f, eh);
+    char l1[200], l2[200];
+    float maxwEh = fminf(retPt(340), contentW - retPt(32));
+    retDuasLinhas(TXT_DET_SIN, sin, maxwEh * k, l1, l2);
+    gfx_escala_sair(eh);
+    if (l1[0]) retTxtCentro(TXT_DET_SIN, l1, 190,190,190, cx, retPt(522) + sobe + travaShift, 0.49f, maxwEh, a);
+    if (l2[0]) retTxtCentro(TXT_DET_SIN, l2, 190,190,190, cx, retPt(538) + sobe + travaShift, 0.49f, maxwEh, a);
+  }
+
+  // --- meta ---
+  { const float y1 = retPt(575) + sobe + travaShift, y2 = retPt(600) + sobe + travaShift;
+    const float maxwEh = contentW - retPt(16);
+    float f = retFator(0.47f), k = retEm(f, eh);
+    float maxw = maxwEh * k;
+    float w1 = retMeta1(ci, ano, dur, 0, 0, maxw, a, 0);
+    retEm(f, eh);
+    retMeta1(ci, ano, dur, cx * k - w1 * 0.5f, y1 * k, maxw, a, 1);
+    { unsigned char q[EX_NFONTES] = {0}; NotasPlano plano;
+      for (int f = 0; f < EX_NFONTES; f++)
+        q[f] = (f != EX_IMDB && f != EX_TOMATOES) ? (unsigned char)ajustes_nota_titulo(f) : 0;
+      retEm(f, eh);
+      notasui_planejar(&plano, notasDados()->cru, maxw, 0.0f, q);
+      if (plano.n > 0) {
+        float w2 = notasui_plano_largura(&plano, 0.0f);
+        notasui_desenhar_linha(&plano, cx * k - w2 * 0.5f, y2 * k, a);
+      } }
+    gfx_escala_sair(eh); }
+}
+
+// A ETIQUETA DO CIRCULAR DE ASSISTIDO (o que heroSpecAgir faz no OK): na
+// reassistida, "Mark as rewatched" (registra a revista, como o menu de
+// episodios); fora dela, Unmark do episodio visto ou Mark do episodio.
+static void heroSpecEtiquetaAssistido(char *dst, size_t n) {
+  const CatItem *ci = cat_item(idx);
+  int t = 0, e = 0;
+  if (heroSpecEpisodio(&t, &e)) {
+    if (ci && rewatch_ativa(ci->imdb)) snprintf(dst, n, "%s", i18n("Marcar como revisto"));
+    else if (ci && vistoep_estado(ci->imdb, t, e) == 1) snprintf(dst, n, "%s", i18n("Desmarcar este episódio"));
+    else snprintf(dst, n, i18n("Marcar T%d:E%d como assistido"), t, e);
+  } else snprintf(dst, n, "%s", i18n("Marcar como assistido"));
+}
+#ifdef NV_SHOT_HOOKS
+void detail_shot_etiqueta_assistido(char *dst, size_t n) { heroSpecEtiquetaAssistido(dst, n); }
+#endif
+// O HERO [spec] (srj7l..rMVS2): monta o DetHeroDados do titulo aberto e
+// desenha pela mesma funcao que o harness das pranchas usa.
+static void heroSpec(float a, float desloc) {
+  const CatItem *ci = cat_item(idx);
+  DetHeroDados d;
+  char prim[96], meta[256], nota[16], prog[320], resta[32], falta[64], kick[200];
+  char etqAss[96], etqTr[192], ano[32], dur[64];
+  const char *arq = logoDe(idx);
+  int b, n = nBotoes(), t, e, nt;
+  memset(&d, 0, sizeof d);
+  if (arq && !tex_falhou(arq)) {
+    GLuint tex = tex_obter_logo_larg(arq, 640.0f);
+    if (tex) { d.logo = tex; d.logoAspecto = tex_aspecto(arq); d.logoMarca = tex_marca_escura(arq); }
+  }
+  d.titulo = tituloDe(idx);
+  // Meta: generos (sem o tipo), ano e temporadas.
+  partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
+  meta[0] = 0;
+  { const char *g = generoDe(idx), *p = g ? strstr(g, "\xc2\xb7") : NULL;
+    if (p) { p += 2; while (*p == ' ') p++; snprintf(meta, sizeof meta, "%s", p); } }
+  if (ano[0]) snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", ano);
+  nt = ehSerie() ? extras_n_temporadas() : 0;
+  if (nt > 0) {
+    char q[48];
+    snprintf(q, sizeof q, i18n(nt == 1 ? "%d temporada" : "%d temporadas"), nt);
+    snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", q);
+  }
+  d.meta = meta;
+  nota[0] = 0;
+  if (notaDe(idx) > 0) badge_nota_texto(nota, sizeof nota, notaDe(idx));
+  d.imdb = nota;
+  // Primario: a regra da TV (Continue/Watch + episodio; reassistida).
+  if (heroSpecEpisodio(&t, &e)) {
+    int de = 0;
+    episodioAlvo(&t, &e, &de);
+    snprintf(prim, sizeof prim, i18n("%s T%d:E%d"), i18n(de == 2 ? "Continuar" : "Assistir"), t, e);
+  } else snprintf(prim, sizeof prim, "%s", i18n(heroSpecPontoSalvo() ? "Continuar" : "Assistir"));
+  if (ci && ehSerie() && rewatch_ativa(ci->imdb)) {
+    int rt = 0, re = 0;
+    if (episodioAlvo(&rt, &re, NULL)) snprintf(prim, sizeof prim, i18n("Reassistindo T%dE%d"), rt, re);
+  } else if (ci && ehSerie()) {
+    int total = 0, vistos = 0;
+    extras_progresso_serie(&vistos, &total);
+    if (total > 0 && vistos >= total) snprintf(prim, sizeof prim, "%s", i18n("Reassistir do início"));
+  }
+  d.primario = prim;
+  for (b = 0; b < n; b++) d.tem[heroSpecAcao(acaoEm(b))] = 1;
+  d.salvo = ci && ci->naLista;
+  d.etiqueta[DET_HERO_SALVAR] = i18n("Salvar na biblioteca");
+  heroSpecEtiquetaAssistido(etqAss, sizeof etqAss);
+  d.etiqueta[DET_HERO_ASSISTIDO] = etqAss;
+  snprintf(etqTr, sizeof etqTr, "%s",
+           extras_n_trailers() > 0 && extras_trailer_nome(0)[0] ? extras_trailer_nome(0) : i18n("Trailer"));
+  d.etiqueta[DET_HERO_TRAILER] = etqTr;
+  d.etiqueta[DET_HERO_NOTA] = i18n(ehSerie() ? "Avaliar o episódio de hoje" : "Avaliar");
+  d.etiqueta[DET_HERO_MAIS] = i18n("Mais opções");
+  // Progresso: "S2:E2 · The Afterhours · 22m left" e o trilho.
+  { int rm = heroSpecRestanteMin();
+    resta[0] = 0;
+    if (rm > 0 && rm < 60) snprintf(resta, sizeof resta, i18n("faltam %dmin"), rm);
+    else if (rm >= 60) snprintf(resta, sizeof resta, i18n("faltam %dh%02d"), rm / 60, rm % 60); }
+  prog[0] = 0;
+  d.progressoPct = -1.0f;
+  if (resta[0] && ci) {
+    heroSpecKicker(kick, sizeof kick);
+    snprintf(falta, sizeof falta, "%s", resta);
+    snprintf(prog, sizeof prog, "%s%s%s", kick, kick[0] ? " · " : "", falta);
+    d.progressoPct = (float)heroSpecRetomadaPct(NULL, NULL) / 100.0f;
+  }
+  d.progresso = prog;
+  d.sinopse = sinopseDe(idx);
+  // Com um overlay do hero aberto (nota, confirmacao, ficha) o foco mora nele:
+  // a linha fica em repouso e sem etiqueta (BExHu, vcR3S, NjJ50).
+  { int relogio = ilha_relogio_focado() || dethero_nota_aberta() || rewatchui_confirmar_aberta() ||
+                  sinopse_aberta();
+    for (b = 0; b < n; b++)
+      d.foco[heroSpecAcao(acaoEm(b))] = focoBotao(b, nivel == 0 && !relogio && botao == b);
+    d.focoEtiqueta = nivel == 0 && !relogio ? heroSpecAcao(acaoEm(botao)) : -1; }
+  d.maisOculto = detmais_visivel() >= .003f;
+  { int move = desloc != 0.0f && !gfx_transformado();
+    if (move) gfx_transformar(0, 0, 1, 0, desloc);
+    dethero_desenhar(&d, a, &heroSpecSaida);
+    if (move) gfx_sem_transformar(); }
+  for (b = 0; b < DET_HERO_N; b++) heroSpecSaida.botao[b].y += desloc;
+  maisAncora = heroSpecSaida.botao[DET_HERO_MAIS];
+  if (a > 0.3f)
+    for (b = 0; b < n; b++) {
+      GfxRect r = heroSpecSaida.botao[heroSpecAcao(acaoEm(b))];
+      if (r.w > 0.0f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroDetalhe, NULL, -1, b);
+    }
+}
+// Os overlays do hero [spec], por cima de tudo da pagina.
+static void heroSpecOverlays(void) {
+  if (dethero_nota_aberta()) {
+    DetHeroNota n;
+    char kick[200];
+    const CatItem *ci = cat_item(idx);
+    heroSpecKickerDe(kick, sizeof kick, heroSpecNotaTemEp, heroSpecNotaT, heroSpecNotaE);
+    n.kicker = kick;
+    n.pergunta = i18n(ehSerie() ? "Como foi o episódio de hoje?" : "Avaliar");
+    n.sinoLigado = ci && ci->imdb[0] && agenda_lembrete(ci->imdb);
+    dethero_nota_desenhar(&n, 1.0f);
+  }
+  if (rewatchui_confirmar_aberta()) rewatchui_confirmar_desenhar(1.0f);
+}
+
 static void heroWeb(float a, float desloc) {
   if (a <= 0.005f) return;
+  if (heroSpecAtivo()) { heroSpec(a, desloc); return; }
+  if (detalheRetratoFone() && !heroServidor()) { heroFone(a, desloc); return; }
   const CatItem *ci = cat_item(idx);
 
   char ano[32], dur[64];
@@ -4670,7 +7205,10 @@ static void heroWeb(float a, float desloc) {
   partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
   { char cru[64]; snprintf(cru, sizeof cru, "%s", dur);
     durMin = minutosDe(cru);
-    desc_duracao_txt(cru, dur, sizeof dur); }   // "142 min" -> forma do idioma da UI
+    desc_duracao_txt(cru, dur, sizeof dur);   // "142 min" -> forma do idioma da UI
+    // A linha de meta do hero usa a forma COMPACTA do mockup v2 ("2h36");
+    // o texto que nao e numero+unidade sai como veio, sem traducao dupla.
+    if (durMin > 0) desc_duracao_min_curta(durMin, dur, sizeof dur); }
 
   const char *sin = sinopseDe(idx);
 
@@ -4720,8 +7258,8 @@ static void heroWeb(float a, float desloc) {
   // o progresso agora e uma barra dentro do proprio botao de retomar.
   float temRetom = 0.0f;
   float hSin = 0.0f;
-  if (sin) hSin = sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, -1.0f, 0.0f,
-                            larguraTextoHero(), NV_DETW2_LD_SIN, 0.0f,
+  if (sin) hSin = txt_bloco_corta(heroServidor() ? TXT_CAPTION : TXT_DET_SIN, sin, 255, 255, 255, -1.0f, 0.0f,
+                            larguraTextoHero(), heroServidor() ? 34 : NV_DETW2_LD_SIN, 0.0f,
                             NV_DETW2_SIN_LINHAS);
   // DADO A CAMINHO: sinopse e meta chegam da rede depois que a pagina abre.
   // Enquanto o pedido esta em voo desenha-se o ESQUELETO do texto no lugar e
@@ -4757,26 +7295,70 @@ static void heroWeb(float a, float desloc) {
       if (fabsf(alvo - hSinVis) < 0.5f) hSinVis = alvo;
     }
     hSinInit = 1;
-    hSin = hSinVis; }
+    hSin = layout_desktop_ativo() ? fmaxf(alvo,hSinVis) : hSinVis; }
   const char *arqLogo = logoDe(idx);
-  GLuint texLogo = arqLogo ? tex_obter_logo_larg_qualquer(arqLogo, larguraLogoHero()) : 0;
-  const char *nome = mostrarNomeLogo(ci, texLogo ? arqLogo : NULL,
-                                    texLogo != 0, desc_tmdb_idioma()) ? tituloDe(idx) : NULL;
-  int nomeAbaixo = nome && texLogo;
-  float hNome = nome ? txt_bloco(TXT_DET_META2, nome, 255, 255, 255,
-                                -1, 0, larguraLogoHero(), 34, 0, 0) : 0;
+  const char *nome = mostrarNomeLogo(ci, arqLogo && tex_falhou(arqLogo) ? NULL : arqLogo,
+                                    0, desc_tmdb_idioma()) ? tituloDe(idx) : NULL;
+  int nomeAbaixo = nome && arqLogo && !tex_falhou(arqLogo) && !heroServidor();
+  TxtEstilo nomeEstilo = nomeAbaixo || detalheRetrato() ? TXT_DET_META2 : TXT_TITULO1;
+  float nomePasso = nomeAbaixo || detalheRetrato() ? 34.0f : 82.0f;
+  float hNome = nome ? txt_bloco(nomeEstilo, nome, 255, 255, 255,
+                                -1, 0, larguraLogoHero(), nomePasso, 0, 0) : 0;
   float hCaption = nomeAbaixo ? hNome + 16.0f : 0;
+  char travaTxt[96] = "";
+  int travaPerfis[TRAVA_MEMBROS], nTravaPerfis = 0;
+  int temTravaChip = ehSerie() && ci && ci->imdb[0] &&
+                     travaui_chip_texto(ci->imdb, travaTxt, sizeof travaTxt,
+                                        travaPerfis, &nTravaPerfis);
   // UMA LINHA DE META SO (dono, 12/10/2026): a de baixo (selo de
   // classificacao/status, pais, direcao) saiu e a duracao do filme subiu para
   // a linha dos generos. O bloco inteiro desce o que ela ocupava.
-  float yMeta1 = ANC(NV_DETW2_BASE) - NV_DETW2_M1_H;
-  float ySin   = yMeta1 - NV_DETW2_GAP_SIN - hSin;
+  float yMeta1 = topoPessoal() ? 540.0f : 548.0f;
+  float ySin = ((topoVersao() || temTravaChip) ? 784.0f : 726.0f) + 4.0f;
   AmigosTitulo amg;
-  int temAmg = amigosDoTitulo(&amg);
+  int temAmg = heroServidor() ? amigosDoTitulo(&amg) : 0;
+  if (heroServidor()) {
+    yMeta1 = ANC(NV_DETW2_BASE) - NV_DETW2_M1_H;
+    ySin = yMeta1 - NV_DETW2_GAP_SIN - hSin;
+  }
   if (!temAmg) focoAmigos = 0;
-  float hAmg = temAmg ? NV_DETW_AMIGOS_H + NV_DETW_AMIGOS_GAP : 0.0f;
+
   float hAcoesExtra = detalheRetrato() ? NV_DETW2_CIRC + NV_DETW2_BTN_GAP : 0;
-  float yAcoes = ySin - NV_DETW2_GAP_ACOES - NV_DETW2_BTN_H - hAcoesExtra - hCaption - hAmg;
+  // Faixa "Vai tocar": embaixo dos botoes (e da ilha de amigos), reservada na
+  // pilha de baixo para cima como a ilha. Alvo = o mesmo episodio do botao
+  // primario, para a faixa e o botao nunca falarem de episodios diferentes.
+  float hVai;
+  { const CatItem *ciVt = cat_item(idx);
+    int vt_t = 0, vt_e = 0;
+    if (ehSerie() && !episodioAlvo(&vt_t, &vt_e, NULL)) vt_t = vt_e = 0;
+    if (vaiTocarIdx != idx || vaiTocarT != vt_t || vaiTocarE != vt_e ||
+        (Uint32)(agoraH - vaiTocarEm) > 250u) {
+      if (ciVt && ciVt->imdb[0]) vt_montar(&vaiTocar, ciVt->imdb, vt_t, vt_e);
+      else memset(&vaiTocar, 0, sizeof vaiTocar);
+      vaiTocarIdx = idx; vaiTocarT = vt_t; vaiTocarE = vt_e; vaiTocarEm = agoraH;
+    }
+    { float alvo = ((topoFonteDisponivel() && topoVersao()) || temTravaChip) ? 56.0f + DET_VAI_GAP : 0.0f;
+      float dt = hVaiTick ? (float)(Uint32)(agoraH - hVaiTick) : 0.0f;
+      hVaiTick = agoraH;
+      if (dt > 100.0f) dt = 100.0f;
+      if (anim_politica_reduzida) hVaiVis = alvo;
+      else {
+        hVaiVis += (alvo - hVaiVis) * (1.0f - expf(-dt / 90.0f));
+        if (fabsf(alvo - hVaiVis) < 0.5f) hVaiVis = alvo;
+      }
+      hVai = hVaiVis; } }
+  char srvQuality[240] = "";
+  float srvQualityW = 0;
+  if (heroServidor() && vaiTocar.tem) {
+    VaiTocar compact = vaiTocar;
+    compact.idiomas[0] = compact.tamanho[0] = 0;
+    vt_chip_texto(&compact, srvQuality, sizeof srvQuality);
+    srvQualityW = txt_linha(TXT_ILHA_SUB, srvQuality, 225, 227, 232, 255).w +
+      txt_linha(TXT_ILHA_SUB, i18n("Vai tocar"), 158, 158, 158, 255).w + 62;
+  }
+  float srvH = servidoresDisponiveis ? 68.0f : 0.0f;
+  float yAcoes = heroServidor() ? ySin - NV_DETW2_GAP_ACOES - NV_DETW2_BTN_H -
+    56 - 24 - (temTravaChip ? 46.0f : 0.0f) : 600.0f;
   // BLOCO DE LINHAS DE ESTADO, empilhado de baixo para cima logo acima dos
   // botoes. Sao duas, e a ordem tem razao: a retomada explica o BOTAO e fica
   // colada nele; a agenda ("Próximo episódio T2E5 · em 3 dias") explica o
@@ -4787,19 +7369,78 @@ static void heroWeb(float a, float desloc) {
   // some, e o hero fica exatamente como era.
   char agLinha[200] = "";
   { const CatItem *ciAg = cat_item(idx);
-    if (ehSerie() && ciAg && ciAg->imdb[0])
+    if (detalheRetrato() && ehSerie() && ciAg && ciAg->imdb[0])
       agenda_frase(ciAg->imdb, agLinha, sizeof agLinha);
-    else if (ciAg && !strcmp(ciAg->tipo, "movie") && temLembrar())
+    else if (detalheRetrato() && ciAg && !strcmp(ciAg->tipo, "movie") && temLembrar())
       snprintf(agLinha, sizeof agLinha, "%s", rotuloLembrar()); }
+  char pessoal[256];
+  topoEstadoTexto(pessoal,sizeof pessoal,durMin,topoPessoal());
+  if (!topoPessoal() || heroServidor()) pessoal[0] = 0;
+  if (pessoal[0]) temRetom = 1.0f;
+  // NO SEU SERVIDOR (servidores locais F1): o titulo existe num servidor
+  // pessoal deste perfil. A consulta e o indice em memoria, sem rede.
+  char srvLinha[220] = "";
+  { const CatItem *ciS = cat_item(idx);
+    SrvAchado sa;
+    if (ciS && ciS->imdb[0] && servidores_info(ciS->imdb, ciS->tipo, &sa)) {
+      const char *q = sa.altura >= 2160 ? "4K" : sa.altura >= 1080 ? "1080p" : sa.altura >= 720 ? "720p" : "";
+      const char *h = sa.hdr == SRVIDX_HDR_DV ? "Dolby Vision" : sa.hdr == SRVIDX_HDR_HDR10P ? "HDR10+" :
+                      sa.hdr == SRVIDX_HDR_HDR10 ? "HDR10" : sa.hdr == SRVIDX_HDR_HLG ? "HLG" : "";
+      snprintf(srvLinha, sizeof srvLinha, "%s \xc2\xb7 %s%s%s%s%s", i18n("No seu servidor"), sa.servidor,
+               q[0] ? " \xc2\xb7 " : "", q, h[0] ? " " : "", h);
+    } }
   float yEstado = yAcoes - NV_DETW_GAP_RETOM;
   float yRetom = yEstado, yAgenda = yEstado;
   if (temRetom > 0.0f) { yEstado -= NV_DETW_RETOM_H; yRetom = yEstado; }
   if (agLinha[0]) { yEstado -= carro ? 46.0f : NV_DETW_RETOM_H; yAgenda = yEstado; }
+  yRetom = heroServidor() ? yAcoes - 46.0f : 494.0f;
+  // 2.1 TV (owner, 25/10/2026): the info sits at the BOTTOM like 2.0.8 — logo,
+  // Play + Save + More, source, synopsis and metadata — stacked up from
+  // NV_DET21_FIM, just above the first section kicker.
+  float hFarol = (!heroServidor() && !(carro && !carCheia)) ?
+                 faroldetalhe_altura(larguraTextoHero()) : 0.0f;
+  float yFarol = 0.0f;
+  float yVers = 716.0f;
+  if (!detalheRetrato() && !heroServidor()) {
+    float y = layout_desktop_ativo() ? NV_TELA_H * .66f : ANC(NV_DET21_FIM);
+
+    float hP = (pessoal[0] ? 30.0f : 0.0f) + (srvLinha[0] ? 30.0f : 0.0f);
+    if (hP > 0.0f) { yRetom = y - hP; y = yRetom - 8.0f; }
+    yMeta1 = y - NV_DETW2_M1_H;
+    ySin = yMeta1 - NV_DET21_GAP - hSin;
+    float sourceHeight = layout_desktop_ativo() && ((topoVersao() && topoFonteDisponivel()) || temTravaChip) ? fmaxf(hVai, 56) : hVai;
+    if (hFarol > 0.0f) {
+      yFarol = ySin - NV_DET21_GAP - hFarol;
+      yAcoes = yFarol - NV_DET21_GAP - NV_DET21_BTN_H - sourceHeight;
+    } else {
+      yAcoes = ySin - NV_DET21_GAP - NV_DET21_BTN_H - sourceHeight;
+    }
+    yVers = yAcoes + NV_DET21_BTN_H + 12;
+  } else if (hFarol > 0.0f && detalheRetrato() && !heroServidor()) {
+    yFarol = ySin;
+    ySin += hFarol + 16.0f;
+  }
+
+#ifdef NV_DESKTOP_UI
+  // Approved Mac board: compact hero above a complete four-card episode row.
+  if (layout_desktop_ativo() && !heroServidor()) {
+    yAcoes = NV_TELA_H * .2633f;
+    yVers = yAcoes + 64;
+    ySin = yAcoes + 136 + hCaption;
+    if (hFarol > 0.0f) { yFarol = ySin; ySin += hFarol + 16.0f; }
+    hSin = sin ? txt_bloco_corta(TXT_G20M,sin,243,242,239,-1,0,
+                                 larguraTextoHero(),30,0,3) : 90;
+    yMeta1 = ySin + fmaxf(90,hSin) + 20;
+    yRetom = yMeta1 + 66;
+  }
+#endif
 
   // Sobe alguns pixels enquanto entra: continua o movimento da arte em vez de
   // aparecer pronto no lugar. `desloc` e a rolagem do documento.
-  float sobe = (1.0f - a) * 26.0f + desloc;
-  yMeta1 += sobe; ySin += sobe;
+  float sobe = (saindo ? (1.0f - a) * 26.0f : 0.0f) + desloc;
+  float dyP, kP = heroOnda(0, &dyP), dyS, kS = heroOnda(1, &dyS);
+  float dyM, kM = heroOnda(2, &dyM), dyV, kV = heroOnda(3, &dyV);
+  yMeta1 += sobe + dyM; ySin += sobe + dyS;
   yRetom += sobe; yAgenda += sobe; yAcoes += sobe; yEstado += sobe;
 
   // --- logo -----------------------------------------------------------------
@@ -4809,13 +7450,13 @@ static void heroWeb(float a, float desloc) {
   // tex_obter_larg com a largura que o logo OCUPA, e nao tex_obter (teto
   // generico): com a URL unica de artehero_url_logo_larg o card aberto ja
   // decodificou este mesmo arquivo em ~370 px, e o cache so entrega uma
-  // textura menor enquanto reprocessa se ela tiver ao menos metade do
-  // pedido. Pedindo o teto, o logo sumia por um instante ao abrir o titulo;
-  // pedindo a largura real, aparece na hora e troca pela nitida em seguida.
+  // TV requests the final width plus focus/entry growth. Keep the native-size
+  // title fallback until that decode is ready; never stretch a cached small logo.
+  GLuint texLogo = arqLogo ? tex_obter_logo_larg(arqLogo, larguraLogoHero() * 1.04f) : 0;
   titulo_tempo_logo(&detalheTempo, "detalhe", arqLogo, texLogo, 0);
   if (a > 0.05f) titulo_tempo_info(&detalheTempo, "detalhe", ci, 0);
-  float baseLogo = ((temRetom > 0.0f || agLinha[0]) ? yEstado : yAcoes)
-                   - NV_DETW_LOGO_GAP;
+  float baseLogo = (heroServidor() ? 410.0f + sobe : detalheRetrato() ? (topoPessoal() ? 470.0f : 520.0f) + sobe :
+                    yAcoes - NV_DET21_GAP - hCaption);
   float espacoLogo = baseLogo - 110.0f - (!nomeAbaixo ? hNome : 0);
   if (espacoLogo < 0) espacoLogo = 0;
   static char  logoVisto[600];
@@ -4829,18 +7470,29 @@ static void heroWeb(float a, float desloc) {
     { float f = (float)(SDL_GetTicks() - logoDesde) / 260.0f;
       if (f < 1.0f) aLogo *= f < 0.0f ? 0.0f : f; }
   } else logoVisto[0] = 0;
-  morphLogo.w = 0.0f;
-  if (texLogo) {
+  GfxRect morphLogo = {0};   // Last visible TV logo for the existing A3/B3 opening.
+  float srvTitleH = heroServidor() ? txt_bloco_corta(TXT_TITULO1, tituloDe(idx),
+    243, 242, 239, -1, 0, 700, 76, 0, 2) : 0;
+  if (heroServidor()) {
+    txt_bloco_corta(TXT_TITULO1, tituloDe(idx), 243, 242, 239, NV_DETW2_X,
+                    yAcoes - 58 - srvTitleH, 700, 76, a, 2);
+  } else if (texLogo) {
     float asp = tex_aspecto(arqLogo);
     if (asp <= 0.0f) asp = 2.5f;
     // ALTURA ASSENTA SUAVE: o espaco do logo depende do que esta empilhado
     // embaixo (sinopse, amigos, retomar, agenda). Quando uma dessas linhas
     // aparecia ou sumia, o logo trocava de tamanho num quadro ("cresce do
     // nada", dono, 05/10). Agora persegue o alvo como a altura da sinopse.
+#ifdef NV_DESKTOP_UI
+    if (layout_desktop_ativo() && !heroServidor()) baseLogo = yAcoes - 44 - hCaption;
+#endif
     static float hLogoVis;
     static Uint32 hLogoTick;
     static char hLogoDe[600];
-    float hAlvo = fminf(NV_DETW_LOGO_H, espacoLogo);
+    float hAlvo = fminf(detalheRetrato() ? (topoPessoal() ? 170.0f : 190.0f) : 228.0f, espacoLogo);
+#ifdef NV_DESKTOP_UI
+    if (layout_desktop_ativo() && !heroServidor()) hAlvo = 142;
+#endif
     { Uint32 agoraL = SDL_GetTicks();
       float dtL = hLogoTick ? (float)(Uint32)(agoraL - hLogoTick) : 0.0f;
       hLogoTick = agoraL;
@@ -4854,8 +7506,8 @@ static void heroWeb(float a, float desloc) {
     float h = hLogoVis, w = h * asp;
     if (w > larguraLogoHero()) { w = larguraLogoHero(); h = w / asp; }
     GfxRect r = { NV_DETW2_X, baseLogo - h, w, h };
-    gfx_tex_aspect_atual = 0.0f;   // o logo ja vem na proporcao certa
     morphLogo = r;
+    gfx_tex_aspect_atual = 0.0f;   // o logo ja vem na proporcao certa
     // LOGO PRETO VIRA BRANCO. O TMDB serve a mesma marca em versao clara e
     // escura e NAO diz qual e qual — nao ha campo para isso, e o ranking do
     // proprio app web ordena so por idioma e nota. Quando cai a escura, ela
@@ -4872,13 +7524,21 @@ static void heroWeb(float a, float desloc) {
     // nao mexer na arte e o certo enquanto nao se sabe.
     { GfxModo m = tex_marca_escura(arqLogo) ? GFX_MARCA : GFX_TEXTO;
       if (r.w > 0 && r.h > 0) {
+        // Mock enter: logo fades in 500 ms and settles from 1.04 at its base-left.
+        float ms = (float)(Uint32)(SDL_GetTicks() - heroDesde), sL = 1.0f;
+        int zoom = !saindo && !anim_politica_reduzida && !gfx_transformado();
+        if (zoom) { float k = anim_clamp(ms / 500.0f, 0.0f, 1.0f);
+                    aLogo *= k < 0.5f ? 2.0f * k * k : 1.0f - 2.0f * (1.0f - k) * (1.0f - k);
+                    sL = 1.0f + 0.04f * exp2f(-10.0f * anim_clamp(ms / 900.0f, 0.0f, 1.0f));
+                    gfx_transformar(r.x, r.y + r.h, sL, 0, 0); }
         gfx_rect(r, texLogo, m, 0, 0, 0, 0.0f, 1, 1, 1, aLogo);
+        if (zoom) gfx_sem_transformar();
         titulo_tempo_logo(&detalheTempo, "detalhe", arqLogo, texLogo, aLogo > 0.05f);
       } }
   } else if (nome && !nomeAbaixo) {
-    txt_bloco(TXT_DET_META2, nome, 255, 255, 255, NV_DETW2_X,
-              baseLogo - fminf(NV_DETW_LOGO_H, espacoLogo) - hNome,
-              larguraLogoHero(), 34, a, 0);
+    txt_bloco(nomeEstilo, nome, 255, 255, 255, NV_DETW2_X,
+              detalheRetrato() ? baseLogo - fminf(NV_DETW_LOGO_H, espacoLogo) - hNome : baseLogo - hNome,
+              larguraLogoHero(), nomePasso, a, 0);
   }
 
   // --- botoes ---------------------------------------------------------------
@@ -4898,22 +7558,39 @@ static void heroWeb(float a, float desloc) {
   char rot[48];
   int retomando = 0;
   { int t = 0, e = 0, de = 0;
-    if (ehSerie() && episodioAlvo(&t, &e, &de) && t >= 0 && e > 0 && de >= 2)
+    if (ehSerie() && episodioAlvo(&t, &e, &de) && t > 0 && e > 0 && de >= 2)
       // i18n NO FORMATO E NA PALAVRA. A frase montada nunca casa com uma chave
       // (ver idioma.h), entao traduzir so no desenho deixava "Retomar T1E1" em
       // portugues com a interface em ingles — o issue #12. O T/E tambem muda:
       // em ingles a abreviacao e S/E.
-      { snprintf(rot, sizeof rot, i18n("%s T%dE%d"),
+      { snprintf(rot, sizeof rot, i18n("%s T%d:E%d"),
                  i18n(de == 2 ? "Retomar" : "Próximo"), t, e);
         retomando = de == 2; }
     else { snprintf(rot, sizeof rot, "%s",
                     det_rotulo_primario(ci ? ci->progresso : 0, ajustes_cw_concluido()));
            retomando = !ehSerie(); } }
+  if (!detalheRetrato()) {
+    if (ehSerie()) {
+      int st=0, ep=0;
+      episodioAlvo(&st,&ep,NULL);
+      snprintf(rot,sizeof rot,i18n("%s T%d:E%d"),i18n(retomando ? "Continuar" : "Assistir"),st,ep);
+    } else snprintf(rot,sizeof rot,"%s",i18n(retomando && ci && ci->progresso>0 ? "Continuar" : "Assistir"));
+  }
+  // REASSISTIDA (rewatch.h): serie concluida com reassistida ativa muda o
+  // primario para o episodio da rodada; toda vista, vira "Reassistir do início".
+  if (ci && ehSerie() && rewatch_ativa(ci->imdb)) {
+    int t=0,e=0;
+    if (episodioAlvo(&t,&e,NULL)) { snprintf(rot,sizeof rot,i18n("Reassistindo T%dE%d"),t,e); retomando = 0; }
+  } else if (ci && ehSerie()) {
+    int total = 0, vistos = 0;
+    extras_progresso_serie(&vistos, &total);
+    if (total > 0 && vistos >= total) snprintf(rot,sizeof rot,"%s",i18n("Reassistir do início"));
+  }
   // Retomando com progresso: trilho no botao e, no lugar de "Retomar", o tempo
   // que falta, como o app da Apple TV ("1 h 51 min"). Serie mantem o TxEy na
   // frente. Sem duracao conhecida o rotulo fica como estava.
   primarioPct = -1;
-  if (retomando && ci && ci->progresso > 0 && ci->progresso < 100) {
+  if (detalheRetrato() && retomando && ci && ci->progresso > 0 && ci->progresso < 100) {
     int total = durMin;   // serie: a duracao do episodio que a ficha traz ("54 min")
     primarioPct = ci->progresso;
     if (total > 0) {
@@ -4922,7 +7599,7 @@ static void heroWeb(float a, float desloc) {
       desc_duracao_min(falta > 0 ? falta : 1, tf, sizeof tf);
       if (ehSerie()) {
         int t = 0, e = 0, de = 0;
-        if (episodioAlvo(&t, &e, &de) && t >= 0 && e > 0) {
+        if (episodioAlvo(&t, &e, &de) && t > 0 && e > 0) {
           char ep[16];
           snprintf(ep, sizeof ep, i18n("T%dE%d"), t, e);
           snprintf(rot, sizeof rot, "%s · %s", ep, tf);
@@ -4931,7 +7608,64 @@ static void heroWeb(float a, float desloc) {
     }
   }
 
-  { float cyBtn = yAcoes + NV_DETW2_BTN_H * 0.5f;
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) {
+    int farolFoc = faroldetalhe_focado();
+    float x=NV_DETW2_X;
+    for (int i=0;i<nBotoes();i++) {
+      int action=acaoEm(i);
+      const char *label=action==ACAO_PRIMARIO ? rot : action==ACAO_TRAILER ? i18n("Trailer") :
+        action==ACAO_LISTA ? i18n(ci && ci->naLista ? "Salvo" : "Salvar") : NULL;
+      float w=label ? txt_linha(TXT_G20M,label,243,242,239,255).w + (i ? 56 : 100) : 48;
+      GfxRect r={x,yAcoes,w,48};
+      desenhaBotao(r,label,action,focoBotao(i,nivel==0 && !focoVersao && !focoTrava && !farolFoc && botao==i),a);
+      if (action==ACAO_MAIS) maisAncora=r;
+      if (a>.3f) ponteiro_alvo(r.x,r.y,r.w,r.h,ponteiroDetalhe,NULL,-1,i);
+      x+=w+18;
+    }
+  } else
+#endif
+  if (!detalheRetrato()) {
+    float x = NV_DETW2_X, p = anim_clamp(acoesVis, 0, 1);
+    float step = NV_DET21_CIRC + NV_DET21_BTN_GAP;
+    int extras = 1 + acoesJuntos;
+    int heroFocus = nivel == 0 && !focoVersao && !focoTrava && !focoAmigos && focoServidor < 0 && !faroldetalhe_focado();
+    for (int i = 0; i < 2; i++) {
+      GfxRect r = {x, yAcoes, i ? NV_DET21_CIRC : larguraPrimario(rot), NV_DET21_BTN_H};
+      float dy, k = heroOnda(.5f * i, &dy);
+      r.y += dy;
+      desenhaBotao(r, i ? NULL : rot, i ? ACAO_LISTA : ACAO_PRIMARIO,
+                   focoBotao(i, heroFocus && botao == i), a * k);
+      if (!i) player_morph_de(morphLogo, r);
+      if (a > .3f) ponteiro_alvo(r.x,r.y,r.w,r.h,ponteiroDetalhe,NULL,-1,i);
+      if (i && heroFocus && botao == i)
+        desenhaDicaBotao(r,i18n(ci && ci->naLista ? "Remover da biblioteca" : "Adicionar à biblioteca"),a);
+      x += r.w + NV_DET21_BTN_GAP;
+    }
+    // Reveal under the moving More pill; its hit target survives the collapse.
+    for (int i = 0; i <= extras; i++) {
+      int more = i == extras, action = more ? ACAO_MAIS : i ? ACAO_JUNTOS : ACAO_NOTA;
+      int button = more && !maisAcoes ? 2 : 2 + i;
+      GfxRect r = {x + i * step * p, yAcoes, NV_DET21_CIRC, NV_DET21_CIRC};
+      if (more) r.x = x + extras * step * p;
+      float f = focoBotao(2+i, heroFocus && botao == button && (more || maisAcoes));
+      if (more) {
+        float grow = 1 + .04f * f;
+        maisAncora = (GfxRect){r.x-r.w*(grow-1)*.5f,r.y-r.h*(grow-1)*.5f,r.w*grow,r.h*grow};
+      }
+      if (!more || (!detmais_aberto() && detmais_visivel() < .003f))
+        desenhaBotao(r,NULL,action,f,a * (more ? 1 : p));
+      if (heroFocus && botao == button && (more || maisAcoes) &&
+          !detmais_aberto() && detmais_visivel() < .003f)
+        desenhaDicaBotao(r,i18n(more ? "Mais opções" : i ? "Assistir Juntos" : "Avaliar"),a*(more ? 1 : p));
+      if (a > .3f && (more || (maisAcoes && p > .85f)))
+        ponteiro_alvo(r.x,r.y,r.w,r.h,ponteiroDetalhe,NULL,-1,button);
+    }
+  } else {
+  { int tv = !detalheRetrato();   // 2.1 TV: the 2.0.8 sizes (owner, 25/10/2026)
+    float hBtn = tv ? NV_DET21_BTN_H : NV_DETW2_BTN_H, dC = tv ? NV_DET21_CIRC : NV_DETW2_CIRC;
+    float gBtn = tv ? NV_DET21_BTN_GAP : NV_DETW2_BTN_GAP;
+    float cyBtn = yAcoes + hBtn * 0.5f;
     if (acoesAgrupadas()) {
       int grupo = 1 + (temInicio() ? 1 : 0);
       maisAcoes = nivel == 0 && botao >= grupo;
@@ -4943,18 +7677,18 @@ static void heroWeb(float a, float desloc) {
     // todo quadro passa.
     if (botao >= n) botao = n - 1;
     float bx = NV_DETW2_X;
-    GfxRect rp = heroAcaoRect(&bx, &cyBtn, larguraPrimario(rot), NV_DETW2_BTN_H);
-    desenhaBotao(rp, rot, 0, nivel == 0 && botao == nb, a);
-    player_morph_de(morphLogo, rp);   // A3: o morph da abertura parte daqui
+    GfxRect rp = heroAcaoRect(&bx, &cyBtn, larguraPrimario(rot), hBtn);
+    rp.y += dyP;
+    desenhaBotao(rp, rot, 0, focoBotao(nb, nivel == 0 && !focoVersao && !focoTrava && botao == nb), a * kP);
+    rp.y -= dyP;
     primarioPct = -1;   // os outros botoes nao tem trilho
     if (a > 0.3f) ponteiro_alvo(rp.x, rp.y, rp.w, rp.h, ponteiroDetalhe, NULL, -1, nb);
-    bx += det_avanco(rp.w, nivel == 0 && botao == nb, NV_DETW2_FOCO_SX, NV_DETW2_BTN_GAP); nb++;
-    if (temInicio()) {
+    bx += rp.w + gBtn; nb++;
+    if (detalheRetrato() && temInicio()) {
       // "Assistir do comeco" entre o primario e os circulares (issue #46).
       const char *rotIni = i18n("Assistir do começo");
       int selIni = nivel == 0 && botao == nb;
-      static float inicioExp;   // largura da pilula (0..1)
-      static float inicioRot;   // alpha do rotulo (0..1)
+      static float inicioExp, inicioRot;
       static Uint32 inicioTick;
       static int inicioIdx = -1;
       Uint32 tick = SDL_GetTicks();
@@ -4962,12 +7696,9 @@ static void heroWeb(float a, float desloc) {
       if (dtIni > 80) dtIni = 80;
       if (inicioIdx != idx) { inicioExp = inicioRot = 0; inicioIdx = idx; }
       inicioTick = tick;
-      // A LARGURA ABRE PRIMEIRO e o ROTULO entra DEPOIS, inteiro (anim_expande).
-      // Antes o rotulo era cortado pela largura em crescimento
-      // (txt_linha_corta com rs.w): cada palavra aparecia conforme a pilula
-      // crescia, como se o texto estivesse sendo digitado na hora — "a
-      // animacao dessa play from beginning nao ta legal, o texto ta meio
-      // que escrevendo". Ordenado, o rotulo so existe com a pilula aberta.
+      // A LARGURA ABRE PRIMEIRO e o ROTULO entra DEPOIS, inteiro (anim_expande,
+      // #205, 1fbf2ac25). Cortado pela largura em crescimento, o texto parecia
+      // estar sendo digitado na hora.
       anim_expande(&inicioExp, &inicioRot, selIni ? 1.0f : 0.0f,
                    dtIni * 0.001f, 160.0f, 120.0f);
       float fechado = acoesAgrupadas() ? NV_DETW2_CIRC : larguraSecundario(rotIni);
@@ -4982,9 +7713,7 @@ static void heroWeb(float a, float desloc) {
         float tinta = selIni ? ajustes_acento_tinta(NULL,NULL,NULL) : 235.0f/255.0f;
         gfx_icone((GfxRect){rs.x+22,rs.y+(rs.h-28)*.5f,28,28},
                   "aj_rotate-ccw-clock", tinta,tinta,tinta,a);
-        // Rotulo INTEIRO, sem corte: inicioRot so existe com a largura no
-        // fim (anim_expande), e o texto cabe sem encostar na borda da pilula
-        // (abertoIni = rotulo + 100 de folga contra os 64 do inicio dele).
+        // Rotulo INTEIRO, sem corte: inicioRot so existe com a largura no fim.
         if (inicioRot > 0.003f) {
           int cor = (int)(tinta*255);
           TxtLinha label = txt_linha(TXT_DET_BOTAO,rotIni,cor,cor,cor,255);
@@ -4994,18 +7723,15 @@ static void heroWeb(float a, float desloc) {
       if (a > 0.3f) ponteiro_alvo(rs.x, rs.y, rs.w, rs.h, ponteiroDetalhe, NULL, -1, nb);
       bx += rs.w + NV_DETW2_BTN_GAP; nb++;
     }
-    if (temLembrar() && !acoesAgrupadas()) {
+    if (detalheRetrato() && temLembrar() && !acoesAgrupadas()) {
       const CatItem *ciL = cat_item(idx);
-      int foc = nivel == 0 && botao == nb;
-      float ext = foc ? det_foco_extra(NV_DETW2_CIRC, NV_DETW2_FOCO_SY) : 0.0f;
-      bx += ext;
       GfxRect rs = { bx, cyBtn - NV_DETW2_CIRC * 0.5f,
                      NV_DETW2_CIRC, NV_DETW2_CIRC };
       if (detalheRetrato()) rs = heroAcaoRect(&bx, &cyBtn, rs.w, rs.h);
       desenhaLembrete(rs, ciL && agenda_lembrete(ciL->imdb),
                       nivel == 0 && botao == nb, a);
       if (a > 0.3f) ponteiro_alvo(rs.x, rs.y, rs.w, rs.h, ponteiroDetalhe, NULL, -1, nb);
-      bx += det_avanco(NV_DETW2_CIRC, nivel == 0 && botao == nb, NV_DETW2_FOCO_SY, NV_DETW2_BTN_GAP); nb++;
+      bx += NV_DETW2_CIRC + NV_DETW2_BTN_GAP; nb++;
     }
     if (acoesAgrupadas()) {
       static float reveal, revealVelocity;
@@ -5020,27 +7746,21 @@ static void heroWeb(float a, float desloc) {
         anim_mola2(&revealVelocity,reveal,maisAcoes ? 1.0f : 0.0f,elapsed*.001f,16.0f);
       float progress = anim_clamp(reveal,0,1);
       int first = nb;
-      float ext = nivel == 0 && botao == first ? det_foco_extra(NV_DETW2_CIRC, NV_DETW2_FOCO_SY) : 0.0f;
-      bx += ext;   // focused Add grows left: keep the gap to the previous button
       GfxRect anchor = {bx,cyBtn-NV_DETW2_CIRC*.5f,NV_DETW2_CIRC,NV_DETW2_CIRC};
       // Draw outgoing circles behind Add, then keep the anchor in front.
       for (int j=nBotoesTodos()-1; j>first; j--) {
         float stagger = anim_clamp((progress-(j-first-1)*.045f)/.78f,0,1);
         if (stagger < .005f) continue;
-        // A focused circle grows around its center: its left half is inside
-        // the stagger distance; every circle at or past it shifts right —
-        // the focused one by one half, the ones beyond by two — so the gaps
-        // stay 18.
-        float jext = nivel == 0 && botao > first && botao <= j
-          ? det_foco_extra(NV_DETW2_CIRC, NV_DETW2_FOCO_SY) * (1.0f + (botao < j)) *
-            anim_clamp((progress-(botao-first-1)*.045f)/.78f,0,1) : 0.0f;
-        int selected = nivel == 0 && botao == j;
-        GfxRect rc = {bx+((j-first)*(NV_DETW2_CIRC+NV_DETW2_BTN_GAP)+ext)*stagger+jext,
+        GfxRect rc = {bx+(j-first)*(NV_DETW2_CIRC+NV_DETW2_BTN_GAP)*stagger,
           anchor.y,NV_DETW2_CIRC,NV_DETW2_CIRC};
-        int action = acaoEm(j);
+        int action = acaoEm(j), selected = nivel == 0 && botao == j;
         if (action == ACAO_LEMBRAR)
           desenhaLembrete(rc,ci && agenda_lembrete(ci->imdb),selected,a*stagger);
         else desenhaBotao(rc,NULL,action,selected,a*stagger);
+        if (selected && action == ACAO_TRAVAR && stagger > .85f)
+          desenhaDicaBotao(rc, i18n(ci && travaui_tem_trava(ci->imdb) ? "Gerenciar trava" : "Travar série"), a);
+        if (selected && action == ACAO_JUNTOS && stagger > .85f)
+          desenhaDicaBotao(rc, i18n("Assistir Juntos"), a);
         if (action == ACAO_MAIS) maisAncora = rc;
         if (maisAcoes && a > .3f && stagger > .85f)
           ponteiro_alvo(rc.x,rc.y,rc.w,rc.h,ponteiroDetalhe,NULL,-1,j);
@@ -5048,23 +7768,28 @@ static void heroWeb(float a, float desloc) {
       desenhaBotao(anchor,NULL,ACAO_LISTA,nivel == 0 && botao == first,a);
       if (a > .3f) ponteiro_alvo(anchor.x,anchor.y,anchor.w,anchor.h,ponteiroDetalhe,NULL,-1,first);
     } else for (; nb < n; nb++) {
-      int foc = nivel == 0 && botao == nb;
-      float ext = foc ? det_foco_extra(NV_DETW2_CIRC, NV_DETW2_FOCO_SY) : 0.0f;
-      bx += ext;   // the focused circle grows both ways: keep the gap on its left too
-      GfxRect rc = { bx, cyBtn - NV_DETW2_CIRC * 0.5f,
-                     NV_DETW2_CIRC, NV_DETW2_CIRC };
+      GfxRect rc = { bx, cyBtn - dC * 0.5f, dC, dC };
       if (detalheRetrato()) rc = heroAcaoRect(&bx, &cyBtn, rc.w, rc.h);
-      desenhaBotao(rc, NULL, acaoEm(nb), foc, a);
+      { float dyC, kC = heroOnda(0.5f * nb, &dyC);   // right behind Play
+        GfxRect rw = { rc.x, rc.y + dyC, rc.w, rc.h };
+        desenhaBotao(rw, NULL, acaoEm(nb), focoBotao(nb, nivel == 0 && !focoVersao && !focoTrava && botao == nb), a * kC); }
+      if (nivel == 0 && botao == nb && acaoEm(nb) == ACAO_TRAVAR) {
+        const CatItem *cT = cat_item(idx);
+        desenhaDicaBotao(rc, i18n(cT && travaui_tem_trava(cT->imdb) ? "Gerenciar trava" : "Travar série"), a);
+      }
+      if (nivel == 0 && botao == nb && acaoEm(nb) == ACAO_JUNTOS)
+        desenhaDicaBotao(rc, i18n("Assistir Juntos"), a);
       if (acaoEm(nb) == ACAO_MAIS) maisAncora = rc;
       if (a > 0.3f) ponteiro_alvo(rc.x, rc.y, rc.w, rc.h, ponteiroDetalhe, NULL, -1, nb);
-      bx += NV_DETW2_CIRC + ext + NV_DETW2_BTN_GAP;
+      bx += dC + gBtn;
     }
   }
 
   // --- ILHA DE AMIGOS, logo abaixo dos botoes ----------------------------------
+  }
   if (temAmg) {
     static const float ANEL[3] = { 0.075f, 0.08f, 0.095f };
-    float y0 = yAcoes + NV_DETW2_BTN_H + hAcoesExtra + hCaption + NV_DETW_AMIGOS_GAP;
+    float y0 = yAcoes + NV_DETW2_BTN_H + hAcoesExtra + srvH + hCaption + NV_DETW_AMIGOS_GAP;
     float d = 52.0f, pad = (NV_DETW_AMIGOS_H - d) * 0.5f;
     int foc = nivel == 0 && focoAmigos;
     char l1[200], l2[220];
@@ -5080,8 +7805,10 @@ static void heroWeb(float a, float desloc) {
     t2 = txt_linha_corta(TXT_HERO_META, l2, c2, c2, c2, 255, larguraTextoHero() - 200.0f);
     pw = d + d * 0.71f * (float)(nr - 1);
     larg = pad + pw + 18.0f + (t1.w > t2.w ? t1.w : t2.w) + 30.0f;
-    { GfxRect ilha = { NV_DETW2_X, y0, larg, NV_DETW_AMIGOS_H };
+    { GfxRect ilha = { heroServidor() ? ANC(1000) : NV_DETW2_X, heroServidor() ? ySin : y0, larg, NV_DETW_AMIGOS_H };
+      y0 = ilha.y;
       if (foc) plrui_pilula_foco(ilha, a);
+      else if (heroServidor()) plrui_material_plano(ilha, NV_DETW_AMIGOS_H * 0.5f, a);
       else plrui_material(ilha, NV_DETW_AMIGOS_H * 0.5f, 0, a);
       svd_amigos_pilha(ilha.x + pad, y0 + pad, d, &amg, nr, 1, ANEL, a);
       { float tx = ilha.x + pad + pw + 18.0f;
@@ -5089,6 +7816,115 @@ static void heroWeb(float a, float desloc) {
         txt_desenhar_alpha(t1, tx, ty, a);
         txt_desenhar_alpha(t2, tx, ty + t1.h + 2.0f, a * (foc ? 0.9f : 0.8f)); }
       if (a > 0.3f) ponteiro_alvo(ilha.x, ilha.y, ilha.w, ilha.h, ponteiroDetalhe, NULL, -1, DET_PTR_AMIGOS); } }
+
+  // Same target and source description as Play; no extra resolver or decoder.
+  versaoRect = (GfxRect){0};
+  travaRect = (GfxRect){0};
+  if (heroServidor() && vaiTocar.tem) {
+    GfxRect quality = {NV_DETW2_X, yAcoes + NV_DETW2_BTN_H + 12, srvQualityW, 56};
+    plrui_material_plano(quality, 28, a);
+    TxtLinha label = txt_linha(TXT_ILHA_SUB, i18n("Vai tocar"), 158, 158, 158, 255);
+    TxtLinha value = txt_linha(TXT_ILHA_SUB, srvQuality, 225, 227, 232, 255);
+    txt_desenhar_alpha(label, quality.x + 20, quality.y + (56 - label.h) * .5f, a);
+    txt_desenhar_alpha(value, quality.x + 42 + label.w, quality.y + (56 - value.h) * .5f, a);
+  } else if (topoVersao() && topoFonteDisponivel() && hVai > 1.0f) {
+    char texto[240];
+    VaiTocar compact = vaiTocar;
+    compact.idiomas[0] = 0;
+    if (compact.estado != FA_OK) compact.tamanho[0] = 0;
+    vt_chip_texto(&compact, texto, sizeof texto);
+    if (!texto[0]) snprintf(texto,sizeof texto,"%s",i18n("Fontes"));
+    float yV = yVers + sobe + dyV, aV = a * kV;
+    int ink = (int)(160 + 38 * versaoFoco);
+    TxtLinha quality = txt_linha_corta(TXT_ILHA_APOIO,texto,ink,ink,ink,255,larguraTextoHero()-40);
+    versaoRect = (GfxRect){NV_DETW2_X,yV+12,quality.w+40,32};
+#ifdef NV_DESKTOP_UI
+    if (layout_desktop_ativo()) {
+      versaoRect.y=yV; versaoRect.w+=24;
+      gfx_cor(versaoRect,.15f,1,1,1,(.09f+.08f*versaoFoco)*aV);
+      txt_desenhar_alpha(quality,versaoRect.x+12,versaoRect.y+(versaoRect.h-quality.h)*.5f,aV);
+      gfx_icone((GfxRect){versaoRect.x+versaoRect.w-26,versaoRect.y+8,16,16},"aj_chevron-down",.85f,.85f,.85f,aV);
+    } else {
+#endif
+    gfx_cor(versaoRect,.25f,1,1,1,.12f*versaoFoco*aV);
+    int estado = vaiTocar.tem && vaiTocar.estado != FA_NADA ? vaiTocar.estado : FA_RUIM;
+    vtui_estado_ponto(estado,versaoRect.x+8,versaoRect.y+11,aV);
+    txt_desenhar_alpha(quality,versaoRect.x+28,versaoRect.y+(versaoRect.h-quality.h)*.5f,aV);
+#ifdef NV_DESKTOP_UI
+    }
+#endif
+    if (aV>.3f) ponteiro_alvo(versaoRect.x,versaoRect.y,versaoRect.w,versaoRect.h,ponteiroDetalhe,NULL,-4,0);
+  }
+  if (temTravaChip) {
+    float aV = heroServidor() ? a : (a * kV);
+    float d = 22.0f, iconW = 16.0f, padX = 12.0f, ch = 36.0f;
+    int nVis = nTravaPerfis > 4 ? 4 : nTravaPerfis;
+    float rostosW = nVis > 0 ? d + d * 0.72f * (float)(nVis - 1) : 0.0f;
+    float fixoW = padX + iconW + 8.0f + (rostosW > 0.0f ? rostosW + 8.0f : 0.0f) + padX;
+    float chipX = NV_DETW2_X;
+    float chipY = heroServidor()
+        ? (yAcoes + NV_DETW2_BTN_H + hAcoesExtra + 12.0f + 56.0f + 10.0f)
+        : (yVers + sobe + dyV + 10.0f);
+    if (!heroServidor() && versaoRect.w > 0.0f) {
+      float inlineX = versaoRect.x + versaoRect.w + 14.0f;
+      if (NV_DETW2_X + larguraTextoHero() - inlineX >= fixoW + 180.0f) {
+        chipX = inlineX;
+      } else {
+        chipX = NV_DETW2_X;
+        chipY = versaoRect.y + versaoRect.h + 8.0f;
+      }
+    }
+    float maxChipW = NV_DETW2_X + larguraTextoHero() - chipX;
+    if (maxChipW > fixoW + 40.0f) {
+      int ink = focoTrava ? ajustes_tinta_foco() : 236;
+      TxtLinha lt = txt_linha_corta(TXT_ILHA_APOIO, travaTxt, ink, ink, ink, 255, maxChipW - fixoW);
+      travaRect = (GfxRect){chipX, chipY, fixoW + lt.w, ch};
+      plrui_material_plano(travaRect, ch * 0.5f, aV);
+      if (travaFoco > 0.01f) plrui_pilula_foco(travaRect, travaFoco * aV);
+      gfx_icone((GfxRect){chipX + padX, chipY + (ch - iconW) * 0.5f, iconW, iconW},
+                "aj_lock", ink / 255.0f, ink / 255.0f, ink / 255.0f, aV);
+      if (nVis > 0)
+        travaui_rostos(chipX + padX + iconW + 8.0f, chipY + (ch - d) * 0.5f, d,
+                       travaPerfis, nVis, aV);
+      txt_desenhar_alpha(lt, chipX + fixoW - padX, chipY + (ch - lt.h) * 0.5f, aV);
+      if (aV > 0.3f)
+        ponteiro_alvo(travaRect.x, travaRect.y, travaRect.w, travaRect.h,
+                      ponteiroDetalhe, NULL, -6, 0);
+    }
+  }
+  if (pessoal[0]) {
+    // A LINHA DA PESSOA do mockup v2: ponto do acento, primeiro pedaco em
+    // claro ("Nunca visto", "Parou em T1E3") e o resto cinza. O ponto e o
+    // mesmo do chip de versao em cima, 10px na margem esquerda.
+    const char *sep = strstr(pessoal, "\xc2\xb7");
+    char pedaco[96];
+    const char *resto = "";
+    if (sep && sep > pessoal) {
+      size_t n1 = (size_t)(sep - pessoal);
+      while (n1 > 0 && pessoal[n1-1] == ' ') n1--;
+      snprintf(pedaco, sizeof pedaco, "%.*s", (int)n1, pessoal);
+      while (*sep == ' ' || (unsigned char)*sep == 0xc2 || (unsigned char)*sep == 0xb7) sep++;
+      resto = sep;
+    } else snprintf(pedaco, sizeof pedaco, "%s", pessoal);
+    float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
+    gfx_cor((GfxRect){NV_DETW2_X + 11, yRetom + 15, 10, 10}, .5f, ar, ag, ab, a);
+    TxtLinha l1 = txt_linha_corta(TXT_DET_META2, pedaco, 233, 231, 226, 255, larguraTextoHero() - 40);
+    txt_desenhar_alpha(l1, NV_DETW2_X + 40, yRetom, a);
+    if (resto && resto[0]) {
+      TxtLinha l2 = txt_linha_corta(TXT_DET_META2, resto, 225, 227, 232, 255,
+                                    larguraTextoHero() - 40 - l1.w - 18);
+      TxtLinha dot=txt_linha(TXT_DET_META2," · ",225,227,232,255);
+      txt_desenhar_alpha(dot,NV_DETW2_X+40+l1.w,yRetom,a);
+      txt_desenhar_alpha(l2, NV_DETW2_X + 40 + l1.w + dot.w, yRetom, a);
+    }
+    if (srvLinha[0]) {
+      TxtLinha ls = txt_linha_corta(TXT_DET_META2, srvLinha, 190, 194, 202, 255, larguraTextoHero());
+      txt_desenhar_alpha(ls, NV_DETW2_X, yRetom + 30.0f, a * 0.95f);
+    }
+  } else if (srvLinha[0]) {
+    TxtLinha ls = txt_linha_corta(TXT_DET_META2, srvLinha, 190, 194, 202, 255, larguraTextoHero());
+    txt_desenhar_alpha(ls, NV_DETW2_X, yRetom, a * 0.95f);
+  }
 
   // --- linha da AGENDA ------------------------------------------------------
   // Cor de realce e nao branco: e a unica linha do hero que fala de uma data
@@ -5113,8 +7949,7 @@ static void heroWeb(float a, float desloc) {
       ligado = ciL && ciL->imdb[0] && agenda_lembrete(ciL->imdb); }
     if (emFoco) {
       snprintf(leg, sizeof leg, "%s \xc2\xb7 %s", rotuloLembrar(),
-               i18n(ehSerie() ? "o aviso aparece quando você abrir o app no dia" :
-                    "o aviso aparece no app quando houver uma fonte"));
+               i18n("o aviso aparece quando você abrir o app no dia"));
     } else {
       snprintf(leg, sizeof leg, "%s", agLinha);
     }
@@ -5144,30 +7979,65 @@ static void heroWeb(float a, float desloc) {
     }
   }
 
+  // Availability chips use the same source picker as the Sources action.
+  if (servidoresDisponiveis) {
+    const char *names[] = {"Plex","Jellyfin","Emby"};
+    const char *logos[] = {"deploy/app/art/marcas/plex.png","deploy/app/art/marcas/jellyfin.png","deploy/app/art/marcas/emby.png"};
+    float x = NV_DETW2_X, y = yAcoes + NV_DETW2_BTN_H + hAcoesExtra + 12;
+    if (heroServidor() && vaiTocar.tem) {
+      x += srvQualityW + 12;
+    }
+    for (int p = 0; p < 3; p++) if (servidoresDisponiveis & (1 << p)) {
+      GfxRect chip = {x,y,180,56}; int sel = nivel == 0 && focoServidor == p;
+      plrui_material_plano(chip, chip.h * .5f, a);
+      plrui_pilula_foco(chip, serverChipFocus[p] * a);
+      int ink = sel ? ajustes_tinta_foco() : 243;
+      GLuint mark = tex_obter_larg(logos[p],28);
+      if (mark) gfx_rect((GfxRect){x+16,y+14,28,28},mark,GFX_MARCA,0,0,0,0,ink/255.f,ink/255.f,ink/255.f,a);
+      else gfx_icone((GfxRect){x+16,y+14,28,28},"aj_server",ink/255.f,ink/255.f,ink/255.f,a);
+      TxtLinha name = txt_linha(TXT_ILHA_SUB,names[p],ink,ink,ink,255);
+      txt_desenhar_alpha(name,x+56,y+(56-name.h)*.5f,a);
+      if (a > .3f) ponteiro_alvo(x,y,180,56,ponteiroServidor,NULL,p,0);
+      x += 192;
+    }
+  }
+
   // A confirmed foreign image keeps its localized caption after actions.
   // Reserve it even before decode; missing artwork uses the complete name
   // in the artwork slot, without truncating it.
   if (nomeAbaixo)
     txt_bloco(TXT_DET_META2, nome, 255, 255, 255, NV_DETW2_X,
-               yAcoes + NV_DETW2_BTN_H + hAcoesExtra + 16.0f, larguraLogoHero(), 34, a, 0);
+               heroServidor() ? 412 + sobe : detalheRetrato() ? yAcoes + NV_DETW2_BTN_H + hAcoesExtra + srvH + 16.0f :
+               baseLogo + 12.0f, larguraLogoHero(), 34, a, 0);
+
+  if (hFarol > 0.0f) {
+    faroldetalhe_desenhar(NV_DETW2_X, yFarol + sobe + dyS,
+                          larguraTextoHero(), a * kS,
+                          a > 0.3f ? ponteiroDetalhe : NULL, -5);
+  }
 
   // --- sinopse --------------------------------------------------------------
-  { float f = 1.0f;
+  { float f = 1.0f, aS = a * kS;
+    TxtEstilo style = heroServidor() ? TXT_CAPTION : TXT_DET_SIN;
+    float leading = heroServidor() ? 34 : NV_DETW2_LD_SIN;
+#ifdef NV_DESKTOP_UI
+    if (layout_desktop_ativo() && !heroServidor()) { style=TXT_G20M; leading=30; }
+#endif
     if (sinTrocaDesde) {
       f = (float)(Uint32)(agoraH - sinTrocaDesde) / DET_TROCA_MS;
       if (f >= 1.0f) { f = 1.0f; sinTrocaDesde = 0; }
       else f = revela_saida(f);
     }
     if (f < 1.0f) {   // o que saiu esvanece por baixo do que entra
-      if (sinAnt[0]) sinopse_bloco_corta(TXT_DET_SIN, sinAnt, 255, 255, 255, NV_DETW2_X, ySin,
-                               larguraTextoHero(), NV_DETW2_LD_SIN, a * (1.0f - f),
+      if (sinAnt[0]) txt_bloco_corta(style, sinAnt, 255, 255, 255, NV_DETW2_X, ySin,
+                               larguraTextoHero(), leading, aS * (1.0f - f),
                                NV_DETW2_SIN_LINHAS);
-      else esqueletoSinopse(NV_DETW2_X, ySin, a * (1.0f - f));
+      else esqueletoSinopse(NV_DETW2_X, ySin, aS * (1.0f - f));
     }
-    if (sin) sinopse_bloco_corta(TXT_DET_SIN, sin, 255, 255, 255, NV_DETW2_X, ySin,
-                       larguraTextoHero(), NV_DETW2_LD_SIN, a * f,
+    if (sin) txt_bloco_corta(style, sin, 243, 242, 239, NV_DETW2_X, ySin,
+                       larguraTextoHero(), leading, aS * f * (heroServidor() ? 1 : .84f),
                        NV_DETW2_SIN_LINHAS);
-    else if (esqSin) esqueletoSinopse(NV_DETW2_X, ySin, a * f); }
+    else if (esqSin) esqueletoSinopse(NV_DETW2_X, ySin, aS * f); }
 
   // --- meta linha 1: generos • generos  ·  ano  ·  [IMDb] nota ---------------
   //
@@ -5178,7 +8048,9 @@ static void heroWeb(float a, float desloc) {
   //
   // Dois pontos separadores diferentes, e a diferenca de cor e o que agrupa a
   // linha — ver desenhaPonto.
-  const float aHero = a;
+  // 2.1 TV: this is the 2.0.8 line (genres, year, runtime, the rating sources
+  // picked in Ajustes > Notas no título), now at the hero bottom.
+  const float aHero = a * kM;
   if (detalheRetrato()) gfx_recorte(96, 0, larguraTextoHero(), NV_TELA_H);
   float fMeta = 1.0f;
   { const char *g0 = generoDe(idx);
@@ -5200,10 +8072,13 @@ static void heroWeb(float a, float desloc) {
       esqueletoTexto(NV_DETW2_X, yb, 230.0f, 22.0f, aHero * (1.0f - fMeta));
       esqueletoTexto(NV_DETW2_X + 254.0f, yb, 96.0f, 22.0f, aHero * (1.0f - fMeta));
     } }
-  {
+  if (!heroServidor()) {
     float a = aHero * fMeta;   // o texto de meta entra esvanecendo quando chega
     float x = NV_DETW2_X, yc = yMeta1 + NV_DETW2_M1_H * 0.5f;
     const CatItem *badgeItem=cat_item(idx);
+#ifdef NV_DESKTOP_UI
+    if (!layout_desktop_ativo())
+#endif
     if(badgeItem)x+=badges_desenhar(badges_provedor(badgeItem->provNome),x,yc-14,150,28,a);
     int algo = 0;
     // GENEROS sem o primeiro campo. `genero` vem do catalogo como
@@ -5225,13 +8100,16 @@ static void heroWeb(float a, float desloc) {
             desenhaPonto(x + NV_DETW2_BULLET_SEP, yc, 0.702f, a);   // 179
             x += NV_DETW2_BULLET_SEP * 2 + NV_DETW2_PONTO_D;
           }
-          TxtLinha lt = txt_linha(TXT_DET_META_GEN, termo, 179, 179, 179, 255);
+          TxtLinha lt = txt_linha(layout_desktop_ativo() ? TXT_G20M : TXT_DET_META_GEN, termo, 179, 179, 179, 255);
           txt_desenhar_alpha(lt, x, yc - lt.h * 0.5f, a);
           x += lt.w; algo = 1;
         }
         p = fim;
       }
     }
+#ifdef NV_DESKTOP_UI
+    if (layout_desktop_ativo()) { x=NV_DETW2_X; yc+=32; algo=0; }
+#endif
     // ANO. Em serie a referencia escreve "2023-" e em filme a data cheia; o
     // catalogo so guarda o ano nos dois casos (descoberta.c corta o travessao
     // da serie de proposito), entao sai o ano. Vazio quando o metadado ainda
@@ -5239,18 +8117,40 @@ static void heroWeb(float a, float desloc) {
     if (ano[0]) {
       if (algo) { desenhaPonto(x + NV_DETW2_SEP, yc, 0.502f, a);    // 128
                   x += NV_DETW2_SEP * 2 + NV_DETW2_PONTO_D; }
-      TxtLinha la = txt_linha(TXT_DET_META_FORTE, ano, 255, 255, 255, 255);
+      TxtLinha la = txt_linha(layout_desktop_ativo() ? TXT_G20M : TXT_DET_META_FORTE, ano, 255, 255, 255, 255);
       txt_desenhar_alpha(la, x, yc - la.h * 0.5f, a);
       x += la.w; algo = 1;
     }
     // DURACAO so em FILME: em serie o campo e a contagem de temporadas, que
     // as abas logo abaixo ja mostram.
+    if (ehSerie()) {
+      int temps = nTemporadasReais();
+      if (temps > 0) {
+        if (algo) { desenhaPonto(x + NV_DETW2_SEP, yc, 0.502f, a);
+                    x += NV_DETW2_SEP * 2 + NV_DETW2_PONTO_D; }
+        char col[32];
+        snprintf(col,sizeof col,i18n(temps==1 ? "%d temporada" : "%d temporadas"),temps);
+        TxtLinha lt = txt_linha(layout_desktop_ativo() ? TXT_G20M : TXT_DET_META_FORTE, col, 255, 255, 255, 255);
+        txt_desenhar_alpha(lt, x, yc - lt.h * 0.5f, a);
+        x += lt.w; algo = 1;
+      }
+    }
     if (!ehSerie() && dur[0]) {
       if (algo) { desenhaPonto(x + NV_DETW2_SEP, yc, 0.502f, a);
                   x += NV_DETW2_SEP * 2 + NV_DETW2_PONTO_D; }
-      TxtLinha ld = txt_linha(TXT_DET_META_FORTE, dur, 255, 255, 255, 255);
+      TxtLinha ld = txt_linha(layout_desktop_ativo() ? TXT_G20M : TXT_DET_META_FORTE, dur, 255, 255, 255, 255);
       txt_desenhar_alpha(ld, x, yc - ld.h * 0.5f, a);
       x += ld.w; algo = 1;
+      // 2.1 mock: "termina às 22:47" right after the runtime.
+      char fim[160];
+      topoEstadoTexto(fim, sizeof fim, durMin, 0);
+      if (fim[0] && !topoPessoal() && !detalheRetrato()) {
+        desenhaPonto(x + NV_DETW2_SEP, yc, 0.502f, a);
+        x += NV_DETW2_SEP * 2 + NV_DETW2_PONTO_D;
+        TxtLinha lf = txt_linha(TXT_DET_META_GEN, fim, 179, 179, 179, 255);
+        txt_desenhar_alpha(lf, x, yc - lf.h * 0.5f, a);
+        x += lf.w;
+      }
     }
     // NOTAS DA LINHA: as fontes que a pessoa escolheu em Ajustes > Notas no
     // titulo, cada uma com a marca e a escala do proprio site (IMDb 7,8;
@@ -5259,8 +8159,9 @@ static void heroWeb(float a, float desloc) {
     // saem primeiro as menos importantes (notasfontes.c) — nunca estoura.
     { NotasPlano plano;
       float pontoW = NV_DETW2_SEP * 2 + NV_DETW2_PONTO_D;
+      // TV: the line may run past the synopsis column, as in 2.0.8.
       notasui_planejar(&plano, notasDados()->cru,
-                       NV_DETW2_X + larguraTextoHero() - x - 205,
+                       NV_DETW2_X + (detalheRetrato() ? larguraTextoHero() : 1400.0f) - x,
                        algo ? pontoW : 0.0f, NULL);
       if (plano.n > 0) {
         if (algo) { desenhaPonto(x + NV_DETW2_SEP, yc, 0.502f, a);
@@ -5269,16 +8170,20 @@ static void heroWeb(float a, float desloc) {
         algo = 1;
       }
     }
+    // Sem nota dada a pessoa nao tem "Sua nota": o item some em vez de
+    // mostrar um traco solto.
     { char mine[96], value[24];
-      int n = reacao_nota(cat_item(idx)->imdb);
-      if (n) { snprintf(value, sizeof value, "%d.%d", n / 2, n % 2 * 5); plrui_decimal(value); }
-      else snprintf(value, sizeof value, "—");
-      snprintf(mine, sizeof mine, "%s  %s", i18n("Sua nota"), value);
-      float ar, ag, ab;
-      ajustes_acento(&ar, &ag, &ab);
-      x += 24;
-      gfx_icone((GfxRect){x, yc - 10, 20, 20}, "pl_star", ar, ag, ab, a);
-      plrui_kicker(mine, x + 28, yc - 9, 208, 195, 181, a);
+      const CatItem *ciNota = cat_item(idx);   // NULL durante a troca do catalogo
+      int n = ciNota ? notaMinha() : 0;
+      if (n && !servidoresDisponiveis) {  // hide until rated; server titles show the card
+        snprintf(value, sizeof value, "%d.%d", n / 2, n % 2 * 5); plrui_decimal(value);
+        snprintf(mine, sizeof mine, "%s  %s", i18n("Sua nota"), value);
+        float ar, ag, ab;
+        ajustes_acento(&ar, &ag, &ab);
+        x += 24;
+        gfx_icone((GfxRect){x, yc - 10, 20, 20}, "pl_star", ar, ag, ab, a);
+        x += 28 + plrui_kicker(mine, x + 28, yc - 9, 208, 195, 181, a);
+      }
     }
     // QUANTO DA SERIE VOCE JA VIU, no fim da linha de meta.
     //
@@ -5314,6 +8219,17 @@ static void heroWeb(float a, float desloc) {
     }
   }
 
+  if (heroServidor()) {
+    char heading[180];
+    snprintf(heading, sizeof heading, "%s · %s · %s", ano, generoDe(idx), dur);
+    plrui_kicker(heading, NV_DETW2_X, yAcoes - 96 - srvTitleH, 163, 167, 175, a);
+    float mx = NV_DETW2_X, my = yMeta1;
+    if (ci && ci->classificacao[0]) {
+      TxtLinha age = txt_linha(TXT_CAPTION2, ci->classificacao, 179, 182, 188, 255);
+      txt_desenhar_alpha(age, mx, my, a); mx += age.w + 24;
+    }
+    if (vaiTocar.tem && !strcmp(vaiTocar.res, "4K")) marca_formato(FMT_4K, mx, my, 24, 1, 1, 1, a);
+  }
   if (detalheRetrato()) gfx_sem_recorte();
 }
 #pragma pop_macro("NV_DETW2_X")
@@ -5331,14 +8247,27 @@ static int temporadaEm(int c) {
     return (c >= 0 && c < ci->nTemporadas) ? ci->temporadas[c] : ci->temporadas[0];
   return c + 1;
 }
+static int temLembreteTemporada(void) {
+  const CatItem *ci=cat_item(idx);
+  const AgItem *ag=ci ? agenda_registro(ci->imdb) : NULL;
+  return ag && ag->temporada>0 && ag->episodio==1 && agenda_pode_lembrar(ci->imdb);
+}
 static void rotuloTemporada(int c, char *dst, size_t n) {
-  int s = temporadaEm(c);
-  if (s == 0) snprintf(dst, n, "%s", i18n("Especiais"));
+  if (c>=colTemp(nTemporadasReais())) {
+    if (temporadaLembrete(c)) {
+      const CatItem *ci=cat_item(idx);
+      const AgItem *ag=ci ? agenda_registro(ci->imdb) : NULL;
+      snprintf(dst,n,i18n("Temporada %d"),ag ? ag->temporada : temporadaEm(posTemp(c)));
+    } else snprintf(dst,n,"%s",i18n("Sem spoilers"));
+    return;
+  }
+  int s = temporadaEm(posTemp(c));
+  if (s == 0) snprintf(dst, n, "Especiais");
   else snprintf(dst, n, i18n("Temporada %d"), s);
 }
 // Episodios da temporada na posicao `c` (a contagem do segmentado).
 static int epsDaTemporada(int c) {
-  int alvo = temporadaEm(c), n = cat_n_episodios(idx), i, q = 0;
+  int alvo = temporadaEm(posTemp(c)), n = cat_n_episodios(idx), i, q = 0;
   for (i = 0; i < n; i++) {
     const CatEp *e = cat_episodio(idx, i);
     if (e && e->temporada == alvo) q++;
@@ -5348,9 +8277,22 @@ static int epsDaTemporada(int c) {
 // Item do SEGMENTADO (.sg do mockup): 19/600 com 20 de cada lado e a
 // contagem de episodios em 16 depois de 9 px.
 static float larguraTemporada(int c) {
-  char rot[32]; rotuloTemporada(c, rot, sizeof rot);
-  TxtLinha l = txt_linha(TXT_CALLOUT, rot, 255, 255, 255, 255);
-  return l.w + NV_DETP_TEMP_PADX * 2;
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo() && ehShuffle(c)) return 48;
+#endif
+  if (ehShuffle(c)) return NV_DETP_TEMP_H;
+  if (!epModerno()) {
+    char rot[32]; rotuloTemporada(c, rot, sizeof rot);
+#ifdef NV_DESKTOP_UI
+    if (layout_desktop_ativo()) return txt_linha(TXT_G20M,rot,255,255,255,255).w+NV_DETP_TEMP_PADX*2;
+#endif
+    return txt_linha(TXT_CALLOUT, rot, 255, 255, 255, 255).w + NV_DETP_TEMP_PADX * 2;
+  }
+  if (c < colTemp(nTemporadasReais())) {
+    char rot[32]; rotuloTemporada(c, rot, sizeof rot);
+    return txt_largura(TXT_G22M, rot) + 76.0f;
+  }
+  return 200;
 }
 // As abas da serie no SEGMENTADO do Glass UI (DESIGN.md §5: substitui abas
 // com separador), o mesmo das temporadas: 19/600, 20 de cada lado.
@@ -5443,7 +8385,7 @@ static void contarTemporada(int *total, int *vistos, int *futuros, int *sabe) {
 
 // Largura do trilho inteiro do segmentado (itens + vaos + folga).
 static float larguraSegTemporadas(void) {
-  int c, n = nTemps();
+  int c, n = secaoN(SEC_TEMPORADAS);
   float w = DET_SEG_PAD * 2.0f;
   for (c = 0; c < n; c++) w += larguraTemporada(c) + (c ? NV_DETP_TEMP_GAP : 0.0f);
   return w;
@@ -5452,8 +8394,9 @@ static float larguraSegTemporadas(void) {
 // O resumo da temporada escolhida fica acima das pilulas, como na 1.7.4.
 // A coluna fixa preserva a leitura mesmo quando as temporadas rolam.
 static void resumoTemporada(float x, float yPilulas, float a) {
-  char linha[192];
+  char linha[224];
   int total = 0, vistos = 0, futuros = 0, sabe = 0;
+  int alvo = temporadaEm(temporada);
   size_t k = 0;
   contarTemporada(&total, &vistos, &futuros, &sabe);
   if (total <= 0) return;
@@ -5461,8 +8404,24 @@ static void resumoTemporada(float x, float yPilulas, float a) {
   // da linha de progresso do heroi; sem historico sobra o total — zero vistos
   // seria afirmar o que ninguem nos contou (vistoep e tri-estado).
   if (sabe)
-    k += (size_t)snprintf(linha + k, sizeof linha - k,
-                          i18n("%d de %d assistidos"), vistos, total);
+    // A linha do mockup v2: "Temporada 1 · 2 de 10 vistos · faltam 8 · 6h50".
+    // A conta dos "faltam" desconta o que ainda vai ao ar, e o tempo e a soma
+    // das duracoes dos episodios por ver (minutosDe le o mesmo texto do card).
+    { int alvoNum = alvo, minRest = 0, i, nEp = cat_n_episodios(idx);
+      const CatItem *ciC = cat_item(idx);
+      for (i = 0; ciC && i < nEp; i++) {
+        const CatEp *e = cat_episodio(idx, i);
+        if (!e || e->temporada != alvoNum || epNaoExibido(e)) continue;
+        if (vistoep_estado(ciC->imdb, e->temporada, e->episodio) != 1)
+          minRest += minutosDe(e->duracao);
+      }
+      k += (size_t)snprintf(linha + k, sizeof linha - k,
+                            i18n("Temporada %d · %d de %d vistos"), alvoNum, vistos, total);
+      if (total - futuros - vistos > 0)
+        k += (size_t)snprintf(linha + k, sizeof linha - k,
+                              i18n(" · faltam %d"), total - futuros - vistos);
+      if (minRest > 0) { char dtxt[24]; desc_duracao_min_curta(minRest, dtxt, sizeof dtxt);
+        k += (size_t)snprintf(linha + k, sizeof linha - k, " \xc2\xb7 %s", dtxt); } }
   else
     k += (size_t)snprintf(linha + k, sizeof linha - k,
                           i18n(total == 1 ? "%d episódio" : "%d episódios"),
@@ -5472,20 +8431,39 @@ static void resumoTemporada(float x, float yPilulas, float a) {
              i18n(futuros == 1 ? " · %d ainda não exibido"
                                : " · %d ainda não exibidos"), futuros);
   { TxtLinha l = txt_linha(TXT_DET_META2, linha, 190, 192, 200, 255);
-    txt_desenhar_alpha(l, x, yPilulas - NV_DETP_TEMP_RESUMO_DY - l.h, a); }
+#ifdef NV_DESKTOP_UI
+    if (layout_desktop_ativo()) txt_desenhar_alpha(l,NV_TELA_W-ANC(48)-l.w,yPilulas-44,a*.7f);
+    else
+#endif
+    if (epModerno()) txt_desenhar_alpha(l,NV_TELA_W-96-l.w,yPilulas-44,a*.55f);
+    else txt_desenhar_alpha(l,x,yPilulas-NV_DETP_TEMP_RESUMO_DY-l.h,a); }
 }
 
 // O TRILHO do segmentado, desenhado uma vez por fileira antes dos itens:
 // branco 6% no vidro, #1D1E23 no solido (plrui_seg).
 static void trilhoTemporadas(float y, float a) {
-  GfxRect tr = { ANC(NV_DETP_X) - scrollSec[SEC_TEMPORADAS], y - DET_SEG_PAD,
+  GfxRect tr = { NV_DETP_X - scrollSec[SEC_TEMPORADAS], y - DET_SEG_PAD,
                  larguraSegTemporadas(), NV_DETP_TEMP_H + DET_SEG_PAD * 2.0f };
   if (ajustes_vidro()) gfx_cor(tr, 0.5f, 1, 1, 1, 0.06f * a);
   else gfx_cor(tr, 0.5f, 0.114f, 0.118f, 0.137f, a);
 }
 
-// Botao de episodio aleatorio: circulo do tamanho da fileira com o shuffle do
-// Lucide, na mesma pele dos chips de temporada (repouso #222, focado no realce).
+static void cartaoVidro(GfxRect r, float f, float a) {
+  float raio = 24.0f / r.h;
+  if (!ajustes_vidro()) return;
+  if (layout_tv_ativo()) {
+    gfx_material_tv(r, raio, GFX_MAT_CONTROLE, a);
+  } else {
+    gfx_cor(r, raio, 1, 1, 1, 0.07f * a);
+    gfx_vidro_aro(r, raio, 1.0f, 1, 1, 1, 0.12f * a);
+    gfx_vidro_luz(r, raio, a);
+  }
+  if (f > 0.005f) {   // B2 focus: ink fill #F3F2EF + the ring
+    gfx_cor(r, raio, 0.953f, 0.949f, 0.937f, f * a);
+    plrui_linha_foco(r, 24.0f, f * a);
+  }
+}
+
 static void desenhaShuffle(GfxRect r, float f, float a) {
   float fr, fg, fb, ti = ajustes_acento_tinta(&fr, &fg, &fb);
   float raio = 0.5f, base = 0.133f, ic = 0.70f + (ti - 0.70f) * f;
@@ -5501,54 +8479,83 @@ static void desenhaShuffle(GfxRect r, float f, float a) {
 // estados, nenhum deles contorno: nada (so texto a 55%), ESCOLHIDA (branco
 // 14% / #34363E, texto branco) e FOCADA (pilula cheia no acento com a luz,
 // tinta de contraste). A contagem de episodios vai ao lado, em 16 a 35%.
+static float temporadaBrilho(int sel) {
+  return !sel ? 0.0f : epCartao4A() && nivel >= 1 && foco.fileira == SEC_EPISODIOS ? 1.0f : .6f;
+}
+static float temporadaFocoVisual(int sel, float f) {
+  return sel && epCartao4A() && nivel >= 1 && foco.fileira == SEC_EPISODIOS ? 1.0f : f;
+}
 static void desenhaTemporada(GfxRect r, int c, float f, float a) {
-  char rot[32]; rotuloTemporada(c, rot, sizeof rot);
-  int sel = (c == temporada);
-  float raio = NV_RAIO_PILL;
-  // TODA temporada e um CHIP, escolhida ou nao. Antes so a escolhida tinha
-  // container e as outras eram texto solto sobre o fundo — nao liam como um
-  // grupo de botoes, e nao havia como adivinhar que eram clicaveis.
-  //
-  // MEDIDO na referencia: chips #2D2D2D de 285x83; a ESCOLHIDA se distingue
-  // pelo TEXTO branco (o fundo continua #2D2D2D), e a FOCADA INVERTE — fundo
-  // quase branco, texto escuro, SEM anel.
-  //
-  // O que estava aqui punha um anel branco em volta e deixava o miolo em
-  // #2D2D2D com texto cinza 170: o item focado virava o MAIS APAGADO da
-  // fileira, lido na TV como "desabilitado". A inversao e a mesma linguagem de
-  // foco dos botoes circulares do heroi, medida na mesma referencia — foco e
-  // "escolhido" deixam de colidir sem precisar de dois tons de cinza que a
-  // 3 metros ninguem separa.
-  // CORRIGIDO em 16/09/2026, o dono olhando a captura: "aqui tem que ser fill
-  // quando selecionado e nao o contorno". A escolhida-sem-foco tinha anel
-  // #C2C4C9 por cima de um miolo #363636 quase igual ao das outras — o anel
-  // fazia todo o trabalho, e anel e o que a regra proibe.
-  //
-  // Agora sao TRES PREENCHIMENTOS da mesma familia, como a barra de abas da
-  // Biblioteca e o seletor Serie|Episodio: #222 na que nao e nada, 60% da
-  // superficie de foco (#939393) na escolhida em repouso, #F5F5F5 na focada.
-  // Tres degraus bem separados a 3 metros, e nenhum deles e um contorno.
-  // Os tres degraus na COR DE REALCE (layout.h): cheia na focada, 60% na
-  // escolhida em repouso, #222 na que nao e nada.
+  char rot[32]; rotuloTemporada(c,rot,sizeof rot);
+  int real=c<colTemp(nTemporadasReais()) && !ehShuffle(c), sel=real && posTemp(c)==temporada;
+  float ar,ag,ab; ajustes_acento(&ar,&ag,&ab);
   float fr, fg, fb, ti = ajustes_acento_tinta(&fr, &fg, &fb);
-  foco_anel(r, raio, f, a);   // so com "Foco no cartaz" ligado (focoprof.h)
-  if (ajustes_vidro()) {
-    // Vidro: repouso = fio; a escolhida leva a lavagem e o aro do realce; a
-    // focada e a pilula cheia no realce. Os tres degraus seguem existindo.
-    if (sel) gfx_vidro_painel_acento(r, raio, 0.5f, a); else gfx_vidro_painel(r, raio, 0.4f, a);
-    gfx_vidro_pilula_cheia(r, raio, f, a);
-  } else
-  { float br = sel ? fr * 0.6f : 0.133f, bg = sel ? fg * 0.6f : 0.133f,
-          bb = sel ? fb * 0.6f : 0.133f;
-    gfx_cor(r, raio, br + (fr - br) * f, bg + (fg - bg) * f, bb + (fb - bb) * f, a); }
-  // Texto: cinza claro na que nao e nada; sobre o realce, a tinta que
-  // contrasta com ele (ti), em degrau no meio da mola.
-  { int t = (int)(ti * 255.0f + 0.5f);
-    int cor = (sel || f > 0.5f) ? t : 179;
-    if (ajustes_vidro()) cor = f > 0.5f ? t : (sel ? 245 : 179);   // escolhida: superficie escura
-    TxtLinha l = txt_linha(TXT_CALLOUT, rot, cor, cor, cor, 255);
-    // 500 de peso na Inter Regular: uma segunda passada meio pixel a direita.
-    txt_peso(l, r.x + (r.w - l.w) * 0.5f, r.y + (r.h - l.h) * 0.5f, a, 0.5f); }
+  f = temporadaFocoVisual(sel, f);
+  if (epModerno()) {
+    gfx_cor(r, .5f, 1, 1, 1, (sel ? .14f : 0)*a);
+    if (ajustes_vidro()) gfx_vidro_pilula_cheia(r, .5f, f, a);
+    else gfx_cor(r, .5f, fr, fg, fb, anim_clamp(f, 0, 1)*a);
+  } else {
+    float luz=temporadaBrilho(sel);
+    float br=sel ? fr*luz : .133f, bg=sel ? fg*luz : .133f, bb=sel ? fb*luz : .133f;
+    foco_anel(r, .5f, f, a);
+    if (ajustes_vidro()) {
+      if (sel) gfx_vidro_painel_acento(r,.5f,.5f,a); else gfx_vidro_painel(r,.5f,.4f,a);
+      gfx_vidro_pilula_cheia(r,.5f,f,a);
+    } else gfx_cor(r,.5f,br+(fr-br)*f,bg+(fg-bg)*f,bb+(fb-bb)*f,a);
+  }
+  int ink=f>.5f ? (int)(ti*255+.5f) : sel ? 243 : 160;
+  if (!real && !temporadaLembrete(c)) {
+    if (!epModerno()) {
+      TxtLinha l=txt_linha(layout_desktop_ativo() ? TXT_G20M : TXT_CALLOUT,rot,ink,ink,ink,255);
+      txt_peso(l,r.x+(r.w-l.w)*.5f,r.y+(r.h-l.h)*.5f,a,.5f);
+      return;
+    }
+    TxtLinha l=txt_linha(TXT_G20M,rot,ink,ink,ink,255);
+    txt_desenhar_alpha(l,r.x+8,r.y+16,a);
+    GfxRect sw={r.x+r.w-62,r.y+13,56,30};
+    int on=ajustes_desfocar_nao_assistidos();
+    gfx_cor(sw,.5f,on ? ar : .2f,on ? ag : .2f,on ? ab : .2f,a);
+    gfx_cor((GfxRect){sw.x+(on ? 30 : 4),sw.y+4,22,22},.5f,1,1,1,a);
+    return;
+  }
+  if (temporadaLembrete(c)) {
+    const CatItem *ci=cat_item(idx);
+    const AgItem *ag=ci ? agenda_registro(ci->imdb) : NULL;
+    if (!ag) return;
+    char label[48]; snprintf(label,sizeof label,"T%d · %.4s",ag->temporada,ag->dataProx);
+    gfx_icone((GfxRect){r.x+18,r.y+17,22,22},"aj_bell",ink/255.f,ink/255.f,ink/255.f,a);
+    txt_desenhar_alpha(txt_linha(TXT_G22M,label,ink,ink,ink,255),r.x+52,r.y+16,a);
+    return;
+  }
+  if (!epModerno()) {
+    if (!epApple()) {
+      const TgDados *d=tgraf_dados(idx);
+      int pc=real ? tgraf_coluna(d,temporadaEm(posTemp(c))) : -1;
+      if (pc>=0 && d->sabe && d->t[pc].exibidos>0) {
+        GfxRect bar={r.x+22,r.y+r.h-8,r.w-44,3};
+        gfx_cor(bar,.5f,1,1,1,.12f*a);
+        bar.w*=d->t[pc].vistos/(float)d->t[pc].exibidos;
+        gfx_cor(bar,.5f,fr,fg,fb,a);
+      }
+    }
+    int color=ajustes_vidro() ? (f>.5f ? (int)(ti*255+.5f) : sel ? 245 : 179)
+                             : (sel || f>.5f) ? (int)(ti*255+.5f) : 179;
+    TxtLinha l=txt_linha(layout_desktop_ativo() ? TXT_G20M : TXT_CALLOUT,rot,color,color,color,255);
+    txt_peso(l,r.x+(r.w-l.w)*.5f,r.y+(r.h-l.h)*.5f,a,.5f);
+    return;
+  }
+  GfxRect ring={r.x+18,r.y+16,24,24}; gfx_anel(ring,.5f,3,1,1,1,.18f*a);
+  const TgDados *d=tgraf_dados(idx); int pc=real ? tgraf_coluna(d,temporadaEm(posTemp(c))) : -1;
+  if (pc>=0 && d->sabe && d->t[pc].exibidos>0 && d->t[pc].vistos>0) {
+    // ANEL DE PROGRESSO da aba (mockup v2): o arco cresce com a fracao
+    // vistos/exibidos da temporada, no acento.
+    float fracao=(float)d->t[pc].vistos/(float)d->t[pc].exibidos;
+    if (fracao>1.0f) fracao=1.0f;
+    if (fracao>0.0f) gfx_arco(ring,3.0f,0.0f,fracao,ar,ag,ab,a);
+  }
+  TxtLinha l=txt_linha(TXT_G22M,rot,ink,ink,ink,255);
+  txt_desenhar_alpha(l,r.x+52,r.y+(56-l.h)*.5f,a);
 }
 
 // CARTAO DE EPISODIO NO GLASS UI (mockup "detalhe-retomar", 03/10): a still
@@ -5582,60 +8589,25 @@ static float desenhaNotaEpisodio(float x, float y, int fonte, int nota, float a)
   lv = txt_linha(TXT_G21B, valor, 242, 245, 250, 255);
   wm = notasui_marca_largura(fonte, hm);
   selo = (GfxRect){ x, y, pad + wm + gap + lv.w + pad + 2.0f, 30.0f };
-  if (a > 0.0f) {
-    ajustes_acento(&ar, &ag, &ab);
-    // Fundo quase-preto com uma lavagem mínima do accent: a marca continua
-    // discreta sobre a foto e deixa de parecer um bloco cinza genérico.
-    if (ajustes_vidro()) gfx_vidro_painel(selo, 0.5f, 0.6f, a);
-    else
-    gfx_cor(selo, 0.5f, .055f + ar * .06f, .062f + ag * .06f,
-            .078f + ab * .07f, .94f * a);
-    notasui_marca(fonte, x + pad, y + selo.h * .5f, hm, a);
-    txt_desenhar_alpha(lv, x + pad + wm + gap, y + (selo.h - lv.h) * .5f, a);
-  }
+  ajustes_acento(&ar, &ag, &ab);
+  // Fundo quase-preto com uma lavagem mínima do accent: a marca continua
+  // discreta sobre a foto e deixa de parecer um bloco cinza genérico.
+  if (ajustes_vidro()) gfx_vidro_painel(selo, 0.5f, 0.6f, a);
+  else
+  gfx_cor(selo, 0.5f, .055f + ar * .06f, .062f + ag * .06f,
+          .078f + ab * .07f, .94f * a);
+  notasui_marca(fonte, x + pad, y + selo.h * .5f, hm, a);
+  txt_desenhar_alpha(lv, x + pad + wm + gap, y + (selo.h - lv.h) * .5f, a);
   return selo.w + 12.0f;
 }
 
-// Compact brand badge plus score, measured before reserving title space.
-static float epNotaPainel(float x, float y, int fonte, int nota, float a) {
-  char valor[12];
-  const char *marca = fonte == EX_IMDB ? "IMDb" : "TMDB";
-  snprintf(valor, sizeof valor, idioma_ponto_decimal(ajustes_idioma()) ? "%d.%d" : "%d,%d",
-           nota / 10, nota % 10);
-  TxtLinha lm = txt_linha(TXT_G16B, marca, 8, 19, 27, 255);
-  TxtLinha lv = txt_linha(TXT_G21B, valor, 232, 233, 236, 255);
-  float w = fonte == EX_TRAKT ? notasui_marca_largura(fonte, 26) : lm.w + 12.0f;
-  if (a > 0.0f) {
-    if (fonte == EX_TRAKT) notasui_marca(fonte, x, y + 18, 26, a);
-    else {
-      gfx_cor((GfxRect){x, y + 5, w, 26}, 4.0f / 26.0f,
-              fonte == EX_IMDB ? .961f : .004f,
-              fonte == EX_IMDB ? .773f : .706f,
-              fonte == EX_IMDB ? .094f : .894f, a);
-      txt_desenhar_alpha(lm, x + 6, y + 5 + (26 - lm.h) * .5f, a);
-    }
-    txt_desenhar_alpha(lv, x + w + 7, y + (36 - lv.h) * .5f, a);
-  }
-  return w + 7 + lv.w;
-}
-
 static void desenhaAssistidoEpisodio(GfxRect th, float a) {
-  const float h = NV_DETP_EP_VISTO_H, pad = 12, icone = 28, gap = 10;
-  TxtLinha texto = txt_linha_corta(TXT_CAPTION2, "Assistido", 255, 255, 255, 255,
-                                  th.w * .5f - pad * 2 - icone - gap);
-  float w = pad * 2 + icone + gap + texto.w;
-  // Fixo no canto superior direito da miniatura nos tres tamanhos (#205): a
-  // base do selo "EPISODIO n" e que se alinha a base daqui, e nao o contrario.
-  GfxRect selo = {th.x + th.w - w - 18, th.y + NV_DETP_EP_VISTO_Y, w, h};
-  if (ajustes_vidro()) gfx_vidro_chip(selo, .5f, .96f, a);
-  else { gfx_cor(selo, .5f, .055f, .068f, .09f, .96f * a);
-         gfx_anel(selo, .5f, 1, .68f, .75f, .86f, .30f * a); }
-  GfxRect disco = {selo.x + pad, selo.y + (h - icone) * .5f, icone, icone};
-  gfx_cor(disco, .5f, .451f, .839f, .694f, a);
-  gfx_icone((GfxRect){disco.x + 5, disco.y + 5, icone - 10, icone - 10},
-             "check", 1, 1, 1, a);
-  txt_desenhar_alpha(texto, disco.x + icone + gap,
-                     selo.y + (h - texto.h) * .5f, a);
+  // O VISTO DO 2.1 4A (tv.css .visto): disco escuro de 30 px no canto da
+  // miniatura com o check branco. Era uma pilula "Assistido" com disco verde,
+  // que cobria um terco da arte e trazia uma cor fora do tema.
+  GfxRect disco = {th.x + th.w - 30 - 10, th.y + 10, 30, 30};
+  gfx_cor(disco, .5f, .039f, .039f, .047f, .72f * a);
+  gfx_icone((GfxRect){disco.x + 6, disco.y + 6, 18, 18}, "check", 1, 1, 1, a);
 }
 
 // A NOTA DO USUARIO NO EPISODIO (reacao.h): estrela + "4,5", embaixo do selo
@@ -5653,7 +8625,7 @@ static void desenhaMinhaNotaEpisodio(GfxRect th, const char *imdb, int temp, int
   l = txt_linha(TXT_G18M, tx, 243, 242, 239, 255);
   w = 14 + 20 + 8 + (float)l.w + 14;
   x = th.x + th.w - w - 18;
-  y = th.y + NV_DETP_EP_VISTO_Y + NV_DETP_EP_VISTO_H + 10;
+  y = th.y + 18 + 46 + 10;
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
   gfx_cor((GfxRect){x, y, w, 40}, .5f, .071f, .075f, .086f, .96f * a);
@@ -5661,29 +8633,67 @@ static void desenhaMinhaNotaEpisodio(GfxRect th, const char *imdb, int temp, int
   txt_desenhar_alpha(l, x + 42, y + (40 - (float)l.h) * .5f, a);
 }
 
-static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agora);
-static void desenhaEpisodio(GfxRect r, int c, float f, float a, Uint32 agora) {
-  float ft=anim_clamp(f,0,1);
-  // Reuse the focus spring and transform the complete card, including its text.
-  gfx_transformar(r.x+r.w*.5f,r.y+r.h*.5f,1+.035f*ft,0,-8*ft);
-  desenhaEpisodioCorpo(r,c,f,a,agora);
-  gfx_sem_transformar();
+// Join only known fields; shared by the row and the menu summary.
+static void epMeta(char *dst, size_t n, const char *a, const char *b, const char *c) {
+  if (!dst || !n) return;
+  dst[0] = 0;
+  const char *parts[] = {a, b, c};
+  for (int i = 0; i < 3; i++) if (parts[i] && parts[i][0]) {
+    size_t used = strlen(dst);
+    if (used + strlen(parts[i]) + (used ? strlen(" · ") : 0) >= n) break;
+    snprintf(dst + used, n - used, "%s%s", used ? " · " : "", parts[i]);
+  }
 }
-static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agora) {
-  const CatEp *ep = cat_episodio(idx, epAbsoluto(c));
+
+static int epCatalogoTempEp(int t, int e) {
+  for (int i = 0; i < cat_n_episodios(idx); i++) {
+    const CatEp *p = cat_episodio(idx, i);
+    if (p && p->temporada == t && p->episodio == e) return i;
+  }
+  return -1;
+}
+
+static void desenhaEpisodioEm(GfxRect r, int c, float f, float a, Uint32 agora, int resumo) {
+  int mt = 0, me = 0, abs = epAbsoluto(c);
+  if (resumo && episodios_menu_fontes(&mt, &me)) {
+    int hit = epCatalogoTempEp(mt, me);
+    if (hit >= 0) abs = hit;
+  }
+  const CatEp *ep = cat_episodio(idx, abs);
+  // Catalog refresh can empty the row under an open menu: draw nothing until
+  // the episode is back rather than invent one.
+  if (!ep) return;
   GfxRect th = { r.x, r.y, r.w, epThumbH() };
   float raioTh = NV_DETP_EP_RAIO / epThumbH();
 
-  const float ft = anim_clamp(f, 0.0f, 1.0f);
+  // Foco: no web e um box-shadow na MINIATURA, nao no card, e nao ha escala
+  // nenhuma (`transform: none`). A cor acompanha o accent escolhido — o anel
+  // branco fixo fazia esta fileira destoar justamente quando o resto da tela
+  // ja seguia o tema.
+  // FOCO COMO O DA HOME (focoprof.h): anel so com "Foco no cartaz" ligado;
+  // desligado, a miniatura cresce com a animacao do foco. O brilho e o
+  // realce de profundidade seguem os mesmos Ajustes (Episodios).
+  GfxRect thLayout = th;
+  // EPISODIO EM FOCO COMO NO 2.1 4A (tv.css .cz.foco): a miniatura SOBE, com
+  // escala 1.08 e a sombra caida, sem placa atras e sem aro. So no cartao
+  // epApple da TV (o moderno e o desktop tem o foco deles logo abaixo).
+  int ep4a = epCartao4A();
+  if (ep4a && f > .005f) {
+    float k = .08f * anim_clamp(f, 0, 1);
+    th.x -= th.w * k * .5f; th.y -= th.h * k * .5f; th.w *= 1.0f + k; th.h *= 1.0f + k;
+    gfx_vidro_elevacao(th, f, a);
+  }
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) th=detalheFoco(th,raioTh,f,.025f,a);
+  else
+#endif
+  if (!epCartao4A() && epModerno() && !detalheRetrato()) th=detalheFoco(th,raioTh,f,.05f,a);
+  else if (!epCartao4A()) { foco_anel(th, raioTh, f, a); th = foco_zoom(th, f); }
+
   const CatItem *serie = cat_item(idx);
   const char *arte = (ep && ep->thumb[0]) ? ep->thumb
                      : (serie && serie->backdrop[0] ? serie->backdrop : NULL);
-  // Extend behind the image's bottom corners: no gap or separator at the join.
-  const GfxRect epTile = { r.x, r.y + th.h - NV_DETP_EP_RAIO, r.w,
-                           r.h - th.h + NV_DETP_EP_RAIO };
-  // The old Apple TV thumbnail stays fixed; focus lives on the text card.
-  const float texW = r.w;
-  GLuint t2 = arte ? tex_obter_larg(arte, texW) : 0;
+  GLuint t2 = arte ? tex_obter_larg(arte, th.w) : 0;
   // STILL QUE NAO EXISTE NEM NO METAHUB NEM NO TMDB (One Piece da 2a
   // temporada em diante, 23/09): o card nao fica cinza, leva o fundo da serie
   // — o numero e o nome do episodio ja estao no texto por cima. O still
@@ -5691,187 +8701,215 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
   if (!t2 && ep && ep->thumb[0] && arte == ep->thumb && tex_falhou(arte) && serie) {
     const char *reserva = serie->backdrop[0] ? serie->backdrop
                         : (serie->poster[0] ? serie->poster : NULL);
-    GLuint t3 = reserva ? tex_obter_larg(reserva, texW) : 0;
+    GLuint t3 = reserva ? tex_obter_larg(reserva, th.w) : 0;
     if (t3) { arte = reserva; t2 = t3; }
   }
   float aArte = (c >= 0 && c < DET_REV_EP) ? revela_arte(&revEp[c], t2 != 0, agora) : 1.0f;
-  // Approved Modern material C: page background at rest, quiet panel on focus.
-  if (epModerna() && ft > .005f) {
-    gfx_cor(epTile, 18.0f / epTile.h, .071f, .075f, .086f, .65f * ft * a);
-    gfx_luz_canto(epTile, 18.0f / epTile.h, epTile.w * .22f, 0, epTile.w * .65f,
-                  .72f, .77f, .86f, .04f * ft * a);
-  }
+  // TRAVA DE SERIE (travaui.h): episodio alem do limite de quem esta a frente.
+  // Miniatura SEMPRE borrada (independe do ajuste abaixo), sinopse escondida e
+  // um cadeado no meio da miniatura.
+  int travaQuem[8], travaN = 0;
+  int travado = ep && serie && serie->imdb[0] &&
+                travaui_segura(serie->imdb, idx, ep->temporada, ep->episodio, travaQuem, &travaN);
   // DESFOCAR NAO ASSISTIDOS (blurUnwatchedEpisodes, #133). O ajuste existia na
   // tela e na conta e nada o lia — o card saia nitido em toda plataforma.
   // "Nao assistido" e tudo que o mapa NAO afirma como visto: inclusive o "nao
   // sei" (-1) de quem nao tem Trakt ou cujo historico ainda nao chegou. Aqui o
   // erro seguro e o contrario do check: desfocar um episodio que a pessoa ja
   // viu custa nada; mostrar nitido o que ela pediu para esconder e o spoiler.
-  if (t2 && ajustes_desfocar_nao_assistidos() &&
-      !(ep && serie && serie->imdb[0] &&
-        vistoep_estado(serie->imdb, ep->temporada, ep->episodio) == 1)) {
+  if (t2 && (travado || epOculto(ep))) {
     GLuint tb = gfx_desfocado(t2, arte);
     // Copia ainda nao gerada (no maximo duas por quadro): o fundo do card, e
     // nunca a arte nitida por um quadro.
     if (tb) t2 = tb;
     else { t2 = 0; arte = NULL; }
   }
-  const int watched = ep && serie && serie->imdb[0] &&
-      vistoep_estado(serie->imdb, ep->temporada, ep->episodio) == 1;
-  const int mergedVeil = t2 && (epModerna() || a * gfx_opacidade_grupo >= .999f);
-  if (mergedVeil) {
-    gfx_veu_card_atual[0] = epModerna() ? -2.0f : -1.0f;
-    gfx_veu_card_atual[1] = aArte;
-    gfx_veu_card_atual[2] = watched ? .12f : 0.0f;
-  }
   if (t2) {
-    if (!mergedVeil && aArte < 0.999f) gfx_cor(th, raioTh, 0.133f, 0.133f, 0.133f, a);
+    if (aArte < 0.999f) gfx_cor(th, raioTh, 0.133f, 0.133f, 0.133f, a);
     gfx_tex_aspect_atual = tex_aspecto(arte);
-    gfx_varre_atual = foco.fileira==SEC_EPISODIOS && c==foco.coluna ? epSheen : 0;
-    gfx_rect(th, t2, GFX_CARD, f, 0, 0, raioTh,
-             0, 0, 0, mergedVeil ? a : a * aArte);
-    gfx_varre_atual = 0;
+    // Sem o fio claro do GFX_CARD na miniatura em foco (uBorda): o episodio
+    // sobe por escala e sombra, sem aro (Glass UI 2.0).
+    gfx_borda_foco_atual = 0.0f;
+    gfx_rect(th, t2, GFX_CARD, f, 0, 0, raioTh, 0, 0, 0, a * aArte);
+    gfx_borda_foco_atual = 1.0f;
     gfx_tex_aspect_atual = 0.0f;
   } else if (arte && !tex_falhou(arte))
     gfx_esqueleto(th, raioTh, 0.133f, 0.133f, 0.133f, a);
   else gfx_cor(th, raioTh, 0.133f, 0.133f, 0.133f, a);
-  if (mergedVeil) gfx_veu_card_limpar();
-  else veuEpisodio(th, a);
-  if (!epModerna() && ajustes_vidro()) gfx_vidro_aro(th, raioTh, 1.5f, 1, 1, 1, 0.14f * a);
+#ifdef NV_DESKTOP_UI
+  if (!layout_desktop_ativo())
+#endif
+  // 4A: nada escrito sobre a miniatura, entao sem o veu de leitura
+  if (!ep4a && (!epModerno() || detalheRetrato())) veuEpisodio(th,a);
+  if (epModerno() && !resumo) gfx_cor(th, raioTh, 0, 0, 0, .30f * (1 - anim_clamp(f, 0, 1)) * a);
+  // vidro: aro fino na miniatura em repouso; a que esta em foco sobe sem fio
+  if (!layout_tv_ativo() && ajustes_vidro()) gfx_vidro_aro(th, raioTh, 1.5f, 1, 1, 1, 0.14f * (ep4a ? 1.0f - anim_clamp(f, 0, 1) : 1.0f) * a);
 
   // A mesma fonte que o menu modifica: desconhecido (-1) nao recebe selo.
   // A lavagem e leve para preservar a arte; texto e estado sao desenhados depois.
-  if (watched) {
-    if (!mergedVeil) gfx_cor(th, raioTh, 0, 0, 0, .12f * a);
-    desenhaAssistidoEpisodio(th, a);
+  if (ep && serie && serie->imdb[0] &&
+      vistoep_estado(serie->imdb, ep->temporada, ep->episodio) == 1) {
+    if (!epModerno() || detalheRetrato()) gfx_cor(th, raioTh, 0, 0, 0, .12f * a);
+    int vezes = rewatch_vezes(serie->imdb, ep->temporada, ep->episodio);
+    if (vezes > 1) {
+      char selo[16]; snprintf(selo,sizeof selo,"%dx",vezes);
+      badge_desenhar(th.x+th.w-badge_largura(selo)-18,th.y+18,selo,BADGE_REALCE,a);
+    } else desenhaAssistidoEpisodio(th, a);
   }
-  desenhaMinhaNotaEpisodio(th, serie->imdb, ep->temporada, ep->episodio, a);
+  if (travado) {
+    // O CADEADO no meio da miniatura borrada: e o mesmo do botao "Travar".
+    GfxRect d = { th.x + (th.w - 72.0f) * .5f, th.y + (th.h - 72.0f) * .5f, 72.0f, 72.0f };
+    gfx_cor(th, raioTh, 0, 0, 0, .22f * a);
+    gfx_cor(d, .5f, .055f, .059f, .071f, .72f * a);
+    gfx_icone((GfxRect){ d.x + 21.0f, d.y + 21.0f, 30.0f, 30.0f }, "aj_lock", .95f, .95f, .95f, a);
+  }
+  // A mesma janela de recarga de resumoTemporada: serie pode vir NULL aqui e
+  // desenhaMinhaNotaEpisodio monta a chave com snprintf("%s"). idxImdb ja
+  // guarda a identidade do item aberto, entao a nota nem pisca.
+  desenhaMinhaNotaEpisodio(th, serie ? serie->imdb : idxImdb,
+                           ep->temporada, ep->episodio, a);
+  th = thLayout;   // o texto abaixo segue a caixa de repouso
 
   // NADA DE RESERVA INVENTADA. Aqui as quatro linhas caiam numa tabela de
   // demonstracao (nome, duracao, data e sinopse de "Shrinking"), entao um
   // episodio sem dado nao aparecia vazio: aparecia com o TEXTO DE OUTRA SERIE,
   // indistinguivel de informacao real. Campo ausente agora fica ausente, e o
   // desenho abaixo ja omite cada pedaco que vier vazio.
-  const char *epNome = (ep && ep->nome[0])    ? ep->nome    : NULL;
+  const char *epNome = (ep && ep->nome[0] && !travado && !epOculto(ep)) ? ep->nome : NULL;
+  char travaEsp[96] = "";
+  if (travado) travaui_esperando(travaQuem, travaN, travaEsp, sizeof travaEsp);
   char epDurTxt[32] = "";
   if (ep && ep->duracao[0]) desc_duracao_txt(ep->duracao, epDurTxt, sizeof epDurTxt);
   const char *epDur  = epDurTxt[0] ? epDurTxt : NULL;
   const char *epData = (ep && ep->data[0])    ? ep->data    : NULL;
-  const char *epSin  = (ep && ep->sinopse[0]) ? ep->sinopse : NULL;
+  const char *epSin = travado ? (travaEsp[0] ? travaEsp : NULL) :
+                      epOculto(ep) ? i18n("Segure OK para revelar") :
+                      (ep && ep->sinopse[0]) ? ep->sinopse : NULL;
   int epNum = ep ? ep->episodio : c + 1;
-  // Extras provides the Trakt episode score for every layout.
-  int nota = 0;
-  if (ep) for (int st = 0; st < extras_n_temporadas(); st++) {
-    if (extras_temporada_numero(st) != ep->temporada) continue;
-    for (int ei = 0; ei < extras_n_eps(st); ei++)
-      if (extras_ep_numero(st, ei) == ep->episodio) {
-        nota = extras_ep_nota(st, ei); break;
-      }
-    break;
-  }
 
-  if (!epModerna()) {
-    float textX = r.x + 18.0f, textW = epTextoW();
+  if ((resumo || !epCartao4A()) && epModerno() && !detalheRetrato()) {
+    int col=nivel>=1 && foco.fileira==SEC_EPISODIOS ? foco.coluna : foco.colunaLembrada[SEC_EPISODIOS];
+    if (!resumo) { if (c!=col) return; }
+    if (ep && serie && serie->temporada==ep->temporada && serie->episodio==ep->episodio && serie->progresso>0) {
+      float ar,ag,ab; ajustes_acento(&ar,&ag,&ab);
+      gfx_cor((GfxRect){r.x,r.y+232,r.w*serie->progresso/100.0f,4},0,ar,ag,ab,a);
+    }
+    float x=resumo ? r.x + 18.0f : 96, yy=r.y+268;
+    float textW=resumo ? fmaxf(48.0f, r.w - 36.0f) : 1100;
+    char title[240],meta[240];
+    snprintf(title,sizeof title,"%d · %s",epNum,epNome ? epNome : i18n("Episódio"));
+    float titleH = txt_bloco_corta(TXT_G30M,title,243,242,239,x,yy,textW,36,a,2);
+    float metaY = yy + fmaxf(36, titleH) + 10;
+    epMeta(meta,sizeof meta,epDur,epData,NULL);
+    // Resumed episode, as the mock: "52 min · faltam 18 min · termina às 20:29".
+    if (ep && serie && serie->temporada==ep->temporada && serie->episodio==ep->episodio &&
+        serie->progresso>0 && serie->restanteMin>0) {
+      char h[16]; struct tm lf; time_t t2=time(NULL)+(time_t)serie->restanteMin*60;
+      localtime_r(&t2,&lf); hora_tela(h,sizeof h,&lf);
+      size_t k=strlen(meta);
+      k+=snprintf(meta+k,sizeof meta-k,"%s",meta[0] ? " · " : "");
+      k+=snprintf(meta+k,sizeof meta-k,i18n("faltam %d min"),serie->restanteMin);
+      if (k<sizeof meta) { snprintf(meta+k,sizeof meta-k," · "); k=strlen(meta);
+                           snprintf(meta+k,sizeof meta-k,i18n("termina \xc3\xa0s %s"),h); }
+    }
+    float metaH = txt_bloco_corta(TXT_G22M,meta,243,242,239,x,metaY,textW,30,a*.55f,2);
+    float sinY = metaY + fmaxf(30, metaH) + 12;
+    if (epSin) txt_bloco_corta(TXT_DET_META2,epSin,243,242,239,x,sinY,textW,36,a*.84f,resumo ? 4 : 3);
+    if (vaiTocar.tem && (!resumo || (vaiTocar.temporada == ep->temporada && vaiTocar.episodio == ep->episodio))) {
+      char source[200]; epMeta(source,sizeof source,vaiTocar.res,vaiTocar.hdr,vaiTocar.audio);
+      float sourceY = resumo ? sinY + 4*36 + 12 : r.y+464;
+      float cr,cg,cb; ajustes_acento(&cr,&cg,&cb);   // mock: accent dot like the hero chip
+      if (source[0]) {
+        gfx_cor((GfxRect){x+11,sourceY+8,10,10},.5f,cr,cg,cb,a);
+        txt_bloco_corta(TXT_G22M,source,243,242,239,x+40,sourceY,textW-40,30,a*.86f,2);
+      }
+    }
+    return;
+  }
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) {
+    float textY=r.y+epThumbH()+18;
+    char number[32]; snprintf(number,sizeof number,i18n("EPISÓDIO %d"),epNum);
+    txt_desenhar_alpha(txt_linha(TXT_CAPTION2,number,164,169,176,255),r.x,textY,a);
+    char fallback[40]; snprintf(fallback,sizeof fallback,i18n("Episódio %d"),epNum);
+    txt_desenhar_alpha(txt_linha_corta(TXT_G22M,epNome ? epNome : fallback,243,242,239,255,r.w),r.x,textY+28,a);
+    if (epSin) txt_bloco_corta(TXT_G20M,(!travado && epOculto(ep)) ? i18n("Sem spoilers") : epSin,
+                               171,177,185,r.x,textY+62,r.w,26,a,2);
+    char footer[180],remaining[64]="";
+    int current=serie && ep && serie->progresso>0 && serie->temporada==ep->temporada && serie->episodio==ep->episodio;
+    if (current && serie->restanteMin>0) snprintf(remaining,sizeof remaining,i18n("faltam %d min"),serie->restanteMin);
+    const char *date=epData;
+    if (date && !ajustes_data_completa() && strlen(date)>=4) date+=strlen(date)-4;
+    epMeta(footer,sizeof footer,current && remaining[0] ? NULL : date,
+           current && remaining[0] ? remaining : epDur,epNaoExibido(ep) ? i18n("NÃO EXIBIDO") : NULL);
+    txt_desenhar_alpha(txt_linha_corta(TXT_CAPTION2,footer,165,171,180,255,r.w),r.x,textY+126,a);
+    if (current) {
+      GfxRect track={th.x+16,th.y+th.h-10,th.w-32,4};
+      gfx_cor(track,.5f,1,1,1,.25f*a);
+      track.w*=serie->progresso/100.f; gfx_cor(track,.5f,1,1,1,.85f*a);
+    }
+    if (ep && serie && vt_pular_ligado()) {
+      int mk=vt_marcas_episodio(serie->imdb,ep->temporada,ep->episodio);
+      if (mk) vtui_chips_episodio(mk,th.x+12,th.y+th.h-38,a);
+    }
+    return;
+  }
+#endif
+  if (epCartao4A()) {
+    // O CARTAO DO 2.1 4A (design/2.1/titulo.html): sob a miniatura so "N · Nome"
+    // e a linha "47 min" com os selos de pular; o progresso e um trilho no
+    // realce dentro da miniatura e o visto e o selo no canto dela (acima). Sem
+    // kicker, sinopse nem data: a sinopse do episodio em foco mora no painel.
+    float textX = r.x, textW = r.w;
     float textY = r.y + epThumbH() + 18.0f;
-    GfxRect info = {r.x,textY-8,r.w,epCardH()-epThumbH()-18};
-    // Same Glass/solid surface as the context menu, in the old text-card box.
-    float radius = 20.0f / info.h;
-    if (ajustes_vidro()) gfx_vidro_folha(info, radius, a);
-    else {
-      gfx_cor(info, radius, .071f, .075f, .086f, .98f * a);
-      gfx_luz_canto(info, radius, info.w * .25f, -info.h * .25f,
-                    info.w * .9f, 1, 1, 1, .04f * a);
-    }
-    if (f > .005f) {
-      gfx_cor(info, radius, 1, 1, 1, .12f * ft * a);
-      if (ajustes_borda_foco()) gfx_anel(th,20.0f/th.h,1.5f,1,1,1,.18f*f*a);
-    }
-    float metaY = th.y + th.h - 36.0f;
+    int watched = serie && ep &&
+      vistoep_estado(serie->imdb, ep->temporada, ep->episodio) == 1;
     int current = serie && ep && serie->temporada == ep->temporada &&
       serie->episodio == ep->episodio;
-    int progress = current && !watched ? serie->progresso : 0;
-    if (watched)
-      gfx_icone((GfxRect){textX,metaY+2,20,20},"aj_rotate-ccw-clock",
-                .9f,.92f,.94f,a);
-    else
-      gfx_rect((GfxRect){textX,metaY+4,14,17},0,GFX_PLAY,0,0,0,0,
-               .9f,.92f,.94f,a);
-    float durationX = textX+28;
+    int progress = 0;
+    if (!watched && ep) {
+      progress = current && serie ? serie->progresso
+                                  : extras_ep_progresso(ep->temporada, ep->episodio);
+    }
+    int tint = 204 + (int)(39.0f * anim_clamp(f, 0, 1));   // 80% em repouso, cheio em foco
+    char title[240], line[96] = "";
     if (progress > 0 && progress < 100) {
-      GfxRect track = {durationX,metaY+10,72,4};
-      gfx_cor(track,.5f,1,1,1,.25f*a);
-      track.w *= progress/100.0f; gfx_cor(track,.5f,1,1,1,.8f*a);
-      durationX += 84;
-      if (serie->restanteMin > 0) {
-        char remaining[64];
-        int h = serie->restanteMin / 60, m = serie->restanteMin % 60;
-        if (h && m) snprintf(remaining,sizeof remaining,i18n("%dh %dmin Restantes"),h,m);
-        else if (h) snprintf(remaining,sizeof remaining,i18n("%dh Restantes"),h);
-        else snprintf(remaining,sizeof remaining,i18n("%dmin Restantes"),m);
-        txt_desenhar_alpha(txt_linha_corta(TXT_CAPTION,remaining,235,237,240,255,
-                          r.x+r.w-18-durationX),durationX,metaY,a);
-      }
-    } else if (epDur)
-      txt_desenhar_alpha(txt_linha(TXT_CAPTION,epDur,235,237,240,255),durationX,metaY,a);
-    char number[32]; snprintf(number,sizeof number,i18n("EPISÓDIO %d"),epNum);
-    txt_desenhar_alpha(txt_linha(TXT_CAPTION2,number,164,169,176,255),textX,textY,a);
-    char fallback[40]; snprintf(fallback,sizeof fallback,i18n("Episódio %d"),epNum);
-    TxtLinha name = txt_linha_corta(epTituloEstilo(),epNome ? epNome : fallback,
-                                   246,247,250,255,textW);
-    // O titulo acende com a mola do foco, como nos outros layouts (#205).
-    txt_desenhar_alpha(name,textX,textY+30,a*(0.86f+0.14f*ft));
-    float y = textY+64;
-    const int fontes[] = {EX_IMDB, EX_TRAKT, EX_TMDB};
-    const int notas[] = {ep ? ep->notaImdb : 0, nota, ep ? ep->nota : 0};
-    float larg[3] = {0}, total = 0;
-    for (int i = 0; i < 3; i++) if (notas[i] > 0 && ajustes_nota_episodio(fontes[i])) {
-      larg[i] = desenhaNotaEpisodio(0, 0, fontes[i], notas[i], 0);
-      total += larg[i];
+      float ar, ag, ab, k = .08f * anim_clamp(f, 0, 1);
+      GfxRect z = { th.x - th.w * k * .5f, th.y - th.h * k * .5f, th.w * (1.0f + k), th.h * (1.0f + k) };
+      GfxRect track = { z.x + 12.0f, z.y + z.h - 10.0f - 5.0f, z.w - 24.0f, 5.0f };
+      ajustes_acento(&ar, &ag, &ab);
+      // 4A (.cz::after): o trilho fica sobre um veu escuro da base. Sem ele a
+      // parte vazia some quando a still e clara.
+      gfx_veu_base(z, raioTh, .30f, .55f * a);
+      gfx_cor(track, .5f, 1, 1, 1, .22f * a);
+      track.w *= progress / 100.0f; gfx_cor(track, .5f, ar, ag, ab, a);
     }
-    float copyBottom = r.y + epCardH() - (epNaoExibido(ep) ? 30.0f : 0.0f);
-    if (epData || total > 0) copyBottom -= 40.0f;
-    int lines = (int)floorf((copyBottom-y)/29.0f);
-    if (lines > epSinLinhas()) lines = epSinLinhas();
-    if (epSin && lines > 0) y += sinopse_bloco_corta(TXT_CAPTION, epSin,171,177,185,
-                                   textX,y,textW,29,a,lines);
-    float x = textX, ratingY = y + 10.0f;
-    if (epData) {
+    if (epNome) snprintf(title, sizeof title, "%d · %s", epNum, epNome);
+    else snprintf(title, sizeof title, i18n("Episódio %d"), epNum);
+    txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_ITEM, title, tint, tint, tint, 255, textW),
+                       textX, textY, a);
+    if (travado && travaEsp[0]) snprintf(line, sizeof line, "%s", travaEsp);
+    else if (epNaoExibido(ep)) {
       const char *date = epData;
-      if (!ajustes_data_completa() && strlen(date)>=4) date += strlen(date)-4;
-      // Reserve complete chips first; only the date may lose text.
-      TxtLinha line = txt_linha_corta(TXT_CAPTION2,date,165,171,180,255,
-                                      fmaxf(0, textW-total));
-      txt_desenhar_alpha(line,textX,ratingY+(30-line.h)*.5f,a);
-      x += line.w + 12.0f;
-    }
-    for (int i = 0; i < 3; i++) if (larg[i] > 0)
-      x += desenhaNotaEpisodio(x, ratingY, fontes[i], notas[i], a);
-    if (epNaoExibido(ep)) {
-      TxtLinha status = txt_linha_corta(TXT_CAPTION2,i18n("NÃO EXIBIDO"),245,199,77,255,textW);
-      txt_desenhar_alpha(status,textX,r.y+epCardH()-30,a);
-    }
+      if (date && !ajustes_data_completa() && strlen(date) >= 4) date += strlen(date) - 4;
+      if (date) snprintf(line, sizeof line, i18n("sai %s"), date);
+      else snprintf(line, sizeof line, "%s", i18n("NÃO EXIBIDO"));
+    } else if (current && progress > 0 && progress < 100 && serie && serie->restanteMin > 0)
+      snprintf(line, sizeof line, i18n("faltam %d min"), serie->restanteMin);
+    else if (epDur) snprintf(line, sizeof line, "%s", epDur);
+    { TxtLinha l = txt_linha_corta(TXT_CAPTION, line, 243, 242, 239, 255, textW);
+      float ly = textY + 36.0f;
+      if (line[0]) txt_desenhar_alpha(l, textX, ly, .40f * a);
+      if (!epNaoExibido(ep) && ep && serie && serie->imdb[0] && vt_pular_ligado()) {
+        int mk = vt_marcas_episodio(serie->imdb, ep->temporada, ep->episodio);
+        if (mk) vtui_chips_episodio(mk, textX + (line[0] ? l.w + 10.0f : 0.0f), ly + 2.0f, a);
+      } }
     return;
   }
 
   float tx = r.x + NV_DETP_EP_PAD;
-  const float textoX = r.x + NV_DETP_EPM_TEXTO_X;
-  float tituloW = epTextoW();
-  if (ep) {
-    const int fontes[] = {EX_IMDB, EX_TRAKT, EX_TMDB};
-    const int notas[] = {ep->notaImdb, nota, ep->nota};
-    float larg[3] = {0}, total = 0;
-    for (int i = 0; i < 3; i++) if (notas[i] > 0 && ajustes_nota_episodio(fontes[i])) {
-      larg[i] = epNotaPainel(0, 0, fontes[i], notas[i], 0);
-      total += larg[i] + (total > 0 ? 14.0f : 0.0f);
-    }
-    float x = r.x + r.w - NV_DETP_EPM_TEXTO_X - total;
-    for (int i = 0; i < 3; i++) if (larg[i] > 0) {
-      epNotaPainel(x, r.y + th.h + NV_DETP_EPM_TIT_DY, fontes[i], notas[i], a);
-      x += larg[i] + 14.0f;
-    }
-    if (total > 0) tituloW -= total + 16.0f;
-  }
-  const float epSeloY = NV_DETP_EPM_SELO_Y;
+  float epTextoW = resumo ? fmaxf(48.0f, r.w - 2.0f * NV_DETP_EP_PAD)
+                        : NV_DETP_EP_TEXTO_W;
 
   // Ausencia de check nao afirma que o historico ja chegou. Evita um selo
   // "nao assistido" inventado enquanto o Trakt ainda esta consultando.
@@ -5889,10 +8927,10 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
     snprintf(cab, sizeof cab, i18n("EPISÓDIO %d"), epNum);
     { TxtLinha l = txt_linha(TXT_CAPTION2, cab, 255, 255, 255, 255);
       float w = l.w + NV_DETP_EP_SELO_PADX * 2;
-      GfxRect s = { xs, r.y + epSeloY, w, NV_DETP_EP_SELO_H };
+      GfxRect s = { xs, r.y + NV_DETP_EP_SELO_Y, w, NV_DETP_EP_SELO_H };
       if (ajustes_vidro()) gfx_vidro_painel(s, 12.0f / NV_DETP_EP_SELO_H, 0.6f, a);
       else
-      gfx_cor(s, 12.0f / NV_DETP_EP_SELO_H, 0.05f, 0.05f, 0.06f, 0.78f * a); // vidro-ok: badge over art
+      gfx_cor(s, 12.0f / NV_DETP_EP_SELO_H, 0.05f, 0.05f, 0.06f, 0.78f * a);
       txt_peso(l, s.x + NV_DETP_EP_SELO_PADX,
                s.y + (NV_DETP_EP_SELO_H - l.h) * 0.5f, a, 1.0f);
       xs += w + NV_DETP_EP_SELO_GAP; }
@@ -5921,7 +8959,7 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
       TxtLinha l = vid ? txt_linha(TXT_CAPTION2, rot, 245, 199, 77, 255)
                        : txt_linha(TXT_CAPTION2, rot, 20, 20, 20, 255);
       float w = l.w + NV_DETP_EP_SELO_PADX * 2;
-      GfxRect s = { xs, r.y + epSeloY, w, NV_DETP_EP_SELO_H };
+      GfxRect s = { xs, r.y + NV_DETP_EP_SELO_Y, w, NV_DETP_EP_SELO_H };
       if (vid) { gfx_cor(s, 12.0f / NV_DETP_EP_SELO_H, 0.961f, 0.780f, 0.302f, 0.14f * a);
                  gfx_anel(s, 12.0f / NV_DETP_EP_SELO_H, 1.5f, 0.961f, 0.780f, 0.302f, 0.6f * a); }
       else
@@ -5933,53 +8971,103 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
                s.y + (NV_DETP_EP_SELO_H - l.h) * 0.5f, a, 1.0f);
     } }
 
-  // Titulo: UM DEGRAU ABAIXO na escala de sempre (#205, dono: "pode diminuir
-  // um pouco a fonte do titulo de cada episodio"). O peso extra do txt_peso
-  // vem de passadas, nao da familia embarcada.
+  // Titulo: 32/800. O 800 nao existe na familia embarcada e o 32 so existe em
+  // Regular na tabela de estilos, entao vem de tres passadas.
   // Sem nome do episodio, "Episodio N" — que e um rotulo VERDADEIRO, deduzido
   // do numero, e nao o titulo de outra serie.
   { char reserva[32];
     const char *nome = epNome;
     if (!nome) { snprintf(reserva, sizeof reserva, i18n("Episódio %d"), epNum);
                  nome = reserva; }
-    TxtLinha l = txt_linha_corta(epTituloEstilo(), nome, 255, 255, 255, 255,
-                                 tituloW);
-    txt_peso(l, textoX, r.y + epThumbH() + NV_DETP_EPM_TIT_DY, a, 1.4f); }
+    TxtLinha l = txt_linha_corta(TXT_PLR_CORPO, nome, 255, 255, 255, 255,
+                                 epTextoW);
+    txt_peso(l, tx, r.y + NV_DETP_EP_TIT_Y, a, 1.4f); }
 
-  // Modern synopsis: five lines below the image.
-  // Missing synopsis leaves the reserved space empty.
+  // Sinopse: tres linhas, como a referencia, com truncamento do bloco.
+  // Sem sinopse o espaco
+  // fica vazio: melhor um card com menos texto que um card com texto errado.
   // TXT_CAPTION (22/400) e nao TXT_DET_SIN (26), dono 08/10: no corpo do card a
   // sinopse da pagina pesava tanto quanto o titulo e empurrava o nome, os logos
   // e as notas em negrito para segundo plano. E o estilo que a sinopse ja usa no
   // card do layout Apple (logo acima), com a entrelinha dele (NV_LD_CAPTION).
   if (epSin)
-    sinopse_bloco_corta(TXT_CAPTION, epSin, 255, 255, 255, textoX,
-                    r.y + epThumbH() + NV_DETP_EPM_SIN_DY,
-                    epTextoW(), NV_DETP_EP_LD_SIN, a * .80f, epSinLinhas());
+    txt_bloco_corta(TXT_CAPTION, epSin, 255, 255, 255, tx,
+                    r.y + NV_DETP_EP_SIN_Y, epTextoW,
+                    NV_DETP_EP_LD_SIN, a * 0.9f, 3);
 
-  // Modern metadata lives only in the second panel row.
-  {
-    char meta[256], upper[512];
-    const char *data = epData ? epData : "";
-    if (epData && !ajustes_data_completa() && strlen(epData) >= 4)
-      data += strlen(epData) - 4;
-    snprintf(meta, sizeof meta, "%s%s%s", epDur ? epDur : "",
-             epDur && data[0] ? "   ·   " : "", data);
-    idioma_maiusc_em(ajustes_idioma(), upper, sizeof upper, meta);
-    float x = textoX, y = r.y + th.h + NV_DETP_EPM_META_DY;
+  // Meta: relogio + duracao + data, 20/400 rgb(179,179,179), com 38 de folga
+  // entre os dois blocos.
+  { float x = tx, y = r.y + NV_DETP_EP_META_Y;
+    // Relogio de 28x28. O glifo do web e um disco CHEIO em rgb(179,179,179) com
+    // os ponteiros VAZADOS — o `path` do SVG recorta o L do ponteiro do disco.
+    // Aqui o vazado sai pintando os ponteiros de preto por cima: naquele ponto
+    // da miniatura o veu ja esta em 0.95, entao o que estaria atras do recorte e
+    // praticamente preto. Desenhar os ponteiros na MESMA cor do disco, como
+    // estava, some com eles e deixa so uma bolinha cinza.
+    // O relogio so entra COM a duracao ao lado. Sozinho ele nao e um icone, e
+    // um rotulo sem valor: um disco cinza solto no canto do card, que le como
+    // defeito de desenho.
     if (epDur) {
-      gfx_icone((GfxRect){x, y + 4, 20, 20}, "aj_clock", .66f, .67f, .70f, a);
-      x += 28;
+      float cx = x + NV_DETP_EP_ICONE * 0.5f, cy = y + NV_DETP_EP_ICONE * 0.5f;
+      GfxRect aro = { x, y, NV_DETP_EP_ICONE, NV_DETP_EP_ICONE };
+      GfxRect pv = { cx - 1.5f, cy - 8, 3, 9.5f };
+      GfxRect ph = { cx - 1.5f, cy - 1.5f, 8, 3 };
+      gfx_rect(aro, 0, GFX_ANEL, 0, 2.0f / NV_DETP_EP_ICONE, 0, 0.5f,
+               0.76f, 0.77f, 0.79f, a);
+      gfx_cor(pv, 0.0f, 0.76f, 0.77f, 0.79f, a);
+      gfx_cor(ph, 0.0f, 0.76f, 0.77f, 0.79f, a);
+      x += NV_DETP_EP_ICONE + 8.0f;
+      { TxtLinha ld = txt_linha(TXT_CAPTION2, epDur, 179, 179, 179, 255);
+        txt_desenhar_alpha(ld, x, y, a); x += ld.w + 16; }
     }
-    float maxW = epTextoW() - (x - textoX);
-    size_t len = strlen(upper);
-    // Byte count safely bounds the added 1 px tracking without rasterizing cuts.
-    while (len && txt_largura(TXT_G18M, upper) + strlen(upper) > maxW) {
-      do { len--; } while (len && ((unsigned char)upper[len] & 0xc0) == 0x80);
-      snprintf(upper + len, sizeof upper - len, "…");
+    // Extras fornece avaliacao Trakt por episodio, nao IMDb. Nunca usar
+    // a nota da serie ou o selo de outro provedor neste rodape.
+    int nota = 0;
+    if (ep) for (int st = 0; st < extras_n_temporadas(); st++) {
+      if (extras_temporada_numero(st) != ep->temporada) continue;
+      for (int ei = 0; ei < extras_n_eps(st); ei++)
+        if (extras_ep_numero(st, ei) == ep->episodio) {
+          nota = extras_ep_nota(st, ei); break;
+        }
+      break;
     }
-    txt_tracking(TXT_G18M, upper, 169, 171, 178, x, y, a, 1.0f);
-  }
+    if (nota > 0)
+      x += desenhaNotaEpisodio(x, y - 4, EX_TRAKT, nota, a);
+    // O voto do TMDB entra AO LADO do do Trakt, no mesmo selo compacto
+    // (issue #87). Sao fontes diferentes — o logo diz qual e qual, e um
+    // episodio pode ter uma, a outra ou as duas.
+    if (ep && ep->nota > 0)
+      x += desenhaNotaEpisodio(x, y - 4, EX_TMDB, ep->nota, a);
+    // CHIPS A/R/C (2.1): so com "Pular" ligado e so do episodio cujas marcas o
+    // intro.c ja tem em cache (vt_marcas_episodio). Cabem entre a meta e a data;
+    // sem lugar, saem — a data e a duracao ganham.
+    { int mk = (ep && serie && serie->imdb[0] && vt_pular_ligado())
+               ? vt_marcas_episodio(serie->imdb, ep->temporada, ep->episodio) : 0;
+      if (mk) {
+        float cw = vtui_chips_episodio(mk, -1.0f, 0, a), reserva = 0;
+        if (epData) {
+          const char *d0 = epData;
+          size_t n0 = strlen(epData);
+          if (!ajustes_data_completa() && n0 >= 4) d0 = epData + n0 - 4;
+          reserva = txt_linha_corta(TXT_CAPTION2, d0, 179, 179, 179, 255, 400.0f).w + 16.0f;
+        }
+        if (x + cw + reserva <= r.x + r.w - NV_DETP_EP_PAD) {
+          vtui_chips_episodio(mk, x, y + (NV_DETP_EP_ICONE - VTUI_CHIP_H) * 0.5f, a);
+          x += cw + 16.0f;
+        }
+      } }
+    // A DATA vai para a direita do card, como na referencia: a esquerda fica so
+    // a duracao, e as duas deixam de disputar a mesma linha corrida.
+    if (epData) {
+      const char *data = epData;
+      size_t nData = strlen(epData);
+      if (!ajustes_data_completa() && nData >= 4) data = epData + nData - 4;
+      float disponivel = r.x + r.w - NV_DETP_EP_PAD - x;
+      if (disponivel > 48) {
+        TxtLinha lf = txt_linha_corta(TXT_CAPTION2, data, 179, 179, 179, 255, disponivel);
+        txt_desenhar_alpha(lf, r.x + r.w - NV_DETP_EP_PAD - lf.w, y, a);
+      }
+    } }
 
   // Barra de progresso: 576x8 a 16px da base da miniatura, trilho
   // rgba(0,0,0,0.45) e preenchimento rgb(158,158,158). So aparece entre 2% e
@@ -5989,30 +9077,26 @@ static void desenhaEpisodioCorpo(GfxRect r, int c, float f, float a, Uint32 agor
     const CatItem *ci = cat_item(idx);
     if (ci && ci->progresso > 0 && ep && ci->temporada == ep->temporada &&
         ci->episodio == ep->episodio) prog = ci->progresso;
+    else if (ep) prog = extras_ep_progresso(ep->temporada, ep->episodio);
     if (prog > 2 && prog < 98) {
-      GfxRect tr = { tx, r.y + epThumbH() - NV_DETP_EPM_BARRA_DY, r.w - 2 * NV_DETP_EP_PAD,
+      GfxRect tr = { tx, r.y + NV_DETP_EP_BARRA_Y, epTextoW,
                      NV_DETP_EP_BARRA_H };
       // Anda do valor que esta tela mostrava ate o novo (revela.h): na volta
       // do player a barra do episodio cresce ate onde a pessoa parou.
-      float mostra = revela_progresso(ci->imdb, ep->temporada, ep->episodio,
+      // prog pode vir de extras_ep_progresso() com ci == NULL (item ausente na
+      // janela da recarga); revela_progresso aceita chave vazia e idxImdb ja
+      // guarda a identidade do item aberto.
+      float mostra = revela_progresso(ci ? ci->imdb : idxImdb,
+                                      ep->temporada, ep->episodio,
                                       (float)prog, SDL_GetTicks());
       GfxRect at = { tr.x, tr.y, tr.w * (mostra / 100.0f), tr.h };
-      if (ajustes_vidro()) gfx_vidro_chip(tr, 0.5f, 0.55f, a);
-      else gfx_cor(tr, 0.5f, 0, 0, 0, 0.45f * a);
-      // IMERSIVA (14/10): o preenchimento ganha a LUZ do destaque — o mesmo
-      // matiz do vidro tingido (nv_luz_viva), entrando e saindo com a luz
-      // ambiente. E o primeiro dos "acentos ao longo da interface" da
-      // proposta (docs/imersivo-acentos.md): o imersivo passa a colorir nao so
-      // as ilhas de vidro. Fora da Imersiva, o cinza rgb(158,158,158) do web.
-      { float f = nv_ambiente_forca;
-        if (f > 0.003f) {
-          float fr = 0.62f + (nv_luz_viva[0] - 0.62f) * f;
-          float fg = 0.62f + (nv_luz_viva[1] - 0.62f) * f;
-          float fb = 0.62f + (nv_luz_viva[2] - 0.62f) * f;
-          gfx_cor(at, 0.5f, fr, fg, fb, a);
-        } else
-          gfx_cor(at, 0.5f, 0.62f, 0.62f, 0.62f, a); }
+      gfx_cor(tr, 0.5f, 0, 0, 0, 0.45f * a);
+      gfx_cor(at, 0.5f, 0.62f, 0.62f, 0.62f, a);
     } }
+}
+
+static void desenhaEpisodio(GfxRect r, int c, float f, float a, Uint32 agora) {
+  desenhaEpisodioEm(r, c, f, a, agora, 0);
 }
 
 // Abas de informacao: texto puro, sem pilula. Escolhida (ou focada) em branco,
@@ -6026,7 +9110,6 @@ static void desenhaAbaInfo(float x, float y, int i, float f, float a) {
   txt_peso(l, x, y + (NV_DETP_ABA_H - l.h) * 0.5f, a, 0.5f + f * 0.6f);
 }
 
-static void cartaoVidro(GfxRect r, float f, float a);
 // Elenco: avatar redondo de 140 ALINHADO A ESQUERDA do card de 220 (nao
 // centralizado, que era o desenho anterior), nome 26/500 rgb(179,179,179) e
 // papel 21/400 rgb(128,128,128) abaixo dele.
@@ -6049,10 +9132,7 @@ static void desenhaTrailer(float x, float y, int c, float f, float a) {
   float raio = NV_DETF_TR_RAIO / NV_DETF_TR_VIDEO_H;   // fracao do MENOR lado
   GLuint tex = (mini && mini[0]) ? tex_obter_larg(mini, NV_DETF_TR_W) : 0;
 
-  // Foco da Home (focoprof.h): anel so com o ajuste ligado, senao a miniatura
-  // cresce; brilho/profundidade seguem os Ajustes (Trailers).
-  foco_anel(v, raio, f, a);
-  v = foco_zoom(v, f);
+  v=detalheFoco(v,raio,f,.05f,a);
 
   if (tex) {
     gfx_tex_aspect_atual = tex_aspecto(mini);
@@ -6062,32 +9142,20 @@ static void desenhaTrailer(float x, float y, int c, float f, float a) {
     gfx_cor(v, raio, 0.13f, 0.13f, 0.13f, a);
   }
 
-  // Selo de play: disco escuro e o triangulo por cima, centrados na miniatura
-  // (B2 com vidro: um pouco acima, para o chip do titulo caber embaixo).
+  // Selo de play: disco escuro e o triangulo por cima, centrados na miniatura.
   { float d = NV_DETF_TR_PLAY_D;
-    GfxRect disco = { v.x + (v.w - d) * 0.5f,
-                      v.y + v.h * (ajustes_vidro() ? 0.40f : 0.5f) - d * 0.5f, d, d };
+    GfxRect disco = { v.x + 20,
+                      v.y + v.h - d - 18, d, d };
     GfxRect tri   = { disco.x + d * 0.34f, disco.y + d * 0.28f,
                       d * 0.36f, d * 0.44f };
     gfx_cor(disco, 0.5f, 0.0f, 0.0f, 0.0f, a * 0.48f);
+    gfx_anel(disco,.5f,1.5f,1,1,1,.6f*a);
     gfx_rect(tri, 0, GFX_PLAY, 0, 0, 0, 0.0f, 1, 1, 1, a); }
 
-  // B2: name and source in a tint chip on the frame, not under it.
-  if (ajustes_vidro()) {
-    GfxRect ch = { v.x + 16.0f, v.y + v.h - 96.0f, v.w - 32.0f, 80.0f };
-    TxtLinha ln = txt_linha_corta(TXT_DET_META2, extras_trailer_nome(c), 245, 248, 255, 255, ch.w - 36.0f);
-    TxtLinha lt = txt_linha(TXT_CAPTION2, "YouTube", 200, 200, 200, 255);
-    gfx_cor(ch, 18.0f / ch.h, 0.071f, 0.078f, 0.094f, 0.62f * a);   // tint rgb 18,20,24
-    gfx_vidro_aro(ch, 18.0f / ch.h, 1.0f, 1, 1, 1, 0.14f * a);
-    txt_desenhar_alpha(ln, ch.x + 18.0f, ch.y + 10.0f, a);
-    txt_desenhar_alpha(lt, ch.x + 18.0f, ch.y + 12.0f + (float)ln.h, a * 0.9f);
-    return;
-  }
-  { TxtLinha ln = txt_linha_corta(TXT_ROW_TITULO, extras_trailer_nome(c),
+  { TxtLinha ln = txt_linha_corta(TXT_G22M, extras_trailer_nome(c),
                                   245, 248, 255, 255, NV_DETF_TR_W);
     txt_desenhar_alpha(ln, x, y + NV_DETF_TR_NOME_DY, a); }
-  { TxtLinha lt = txt_linha(TXT_CAPTION2, "YouTube", 179, 179, 179, 255);
-    txt_desenhar_alpha(lt, x, y + NV_DETF_TR_TIPO_DY, a * 0.9f); }
+
 }
 
 // --- tabela "Detalhes do Filme" ---------------------------------------------
@@ -6120,6 +9188,31 @@ static void desenhaDetalhes(float x, float y, float f, float a) {
   }
 }
 
+static int elencoVistoEm(long pessoa) {
+  if (pessoa<=0) return -1;
+  for (int i=0; i<cat_n(); i++) {
+    const CatItem *c=cat_item(i);
+    if (i==idx || !c || !cat_visto(c)) continue;
+    for (int k=0; k<c->nElenco; k++) if (c->elenco[k].tmdb==pessoa) return i;
+  }
+  return -1;
+}
+
+static void elencoMonograma(const char *nome, char *dst, size_t n) {
+  if (!n) return;
+  dst[0]=0;
+  if (!nome || !nome[0]) return;
+  const char *last=strrchr(nome,' ');
+  const char *partes[2]={nome,last && last[1] ? last+1 : NULL};
+  size_t usados=0;
+  for (int i=0; i<2 && partes[i]; i++) {
+    size_t bytes=1;
+    while (partes[i][bytes] && ((unsigned char)partes[i][bytes]&0xc0)==0x80) bytes++;
+    if (usados+bytes>=n) break;
+    memcpy(dst+usados,partes[i],bytes); usados+=bytes; dst[usados]=0;
+  }
+}
+
 static void desenhaElenco(float x, float y, int c, float f, float a) {
   if (a > 0.05f) titulo_tempo_info(&detalheTempo, "detalhe", cat_item(idx), 1);
   const CatItem *ci = cat_item(idx);
@@ -6140,59 +9233,71 @@ static void desenhaElenco(float x, float y, int c, float f, float a) {
   // pula fileira vazia). Este `return` e a segunda tranca.
   if (!nome || !nome[0]) return;
 
-  if (!ajustes_vidro() && epApple() && f > .005f) {
+  if (epApple() && f > .005f) {
     float top = y + NV_DETP_EL_AVATAR + NV_DETP_EL_NOME_DY - 8;
-    GfxRect info = { x - 12, top, NV_DETP_EL_W + 24, 76 };
-    if (!gfx_foco_placa(info, 18.0f / info.h, f, a))
-      gfx_cor(info, 18.0f / info.h, .19f, .21f, .23f, .6f * f * a);
+    GfxRect info = {x-12,top,NV_DETP_EL_W+24,76};
+    gfx_cor(info,18.0f/info.h,.19f,.21f,.23f,.6f*f*a);
   }
-  // B2: the tile edge sits on the side margin, flush with the row header.
-  cartaoVidro(elencoCartao(x, y), f, a);
-  GfxRect av = { x + (NV_DETP_EL_W-NV_DETP_EL_AVATAR)*.5f, y, NV_DETP_EL_AVATAR, NV_DETP_EL_AVATAR };
+  GfxRect av = {x,y,190,254};
   // Foco da Home (focoprof.h): anel so com o ajuste ligado, senao o avatar
   // cresce; a profundidade segue o ajuste de Elenco.
-  if (epApple()) { if (ajustes_borda_foco() && f > 0.01f) gfx_anel(av,.5f,1.5f,1,1,1,.22f*f*a); }
-  else if (!ajustes_vidro()) foco_anel(av, 0.5f, f, a);   // B2: the ink tile is the focus
-  av = foco_zoom(av, f);
+  av=detalheFoco(av,18.0f/254,f,.05f,a);
   GLuint t2 = foto ? tex_obter_larg(foto, NV_DETP_EL_AVATAR) : 0;
   if (t2) {
     gfx_tex_aspect_atual = tex_aspecto(foto);
     // GFX_AVATAR faz o cover e a mascara radial no mesmo passe. GFX_CARD
     // arredondava o retangulo, mas preservava a logica de enquadramento de
     // cartaz — sobravam faixas e a foto nao ocupava o circulo inteiro.
-    gfx_rect(av, t2, GFX_AVATAR, 0, 0, 0, 0.0f, 0, 0, 0, a);
+    gfx_rect(av, t2, GFX_CARD, 0, 0, 0, 18.0f/254, 1, 1, 1, a);
     gfx_tex_aspect_atual = 0.0f;
   } else {
     // Sem foto, a inicial sobre #222 (#303030 com foco) — e o que o web faz
     // com `.movie-cast-avatar-fallback`.
     float lum = 0.133f + 0.055f * f;
-    gfx_cor(av, 0.5f, lum, lum, lum, a);
-    char ini[5] = {0};
-    for (int k = 0; k < 4 && nome[k] && (unsigned char)nome[k] >= 0x20; k++) {
-      ini[k] = nome[k];
-      if ((nome[k] & 0xC0) != 0x80) { if (k) { ini[k] = 0; break; } }
-    }
+    gfx_cor(av, 18.0f/254, lum, lum, lum, a);
+    char ini[12]; elencoMonograma(nome, ini, sizeof ini);
     TxtLinha li = txt_linha(TXT_TITULO3, ini, 210, 212, 220, 255);
     txt_desenhar_alpha(li, av.x + (av.w - li.w) * 0.5f,
                        av.y + (av.h - li.h) * 0.5f, a * 0.9f);
   }
-  float yn = y + NV_DETP_EL_AVATAR + NV_DETP_EL_NOME_DY;
-  if (ajustes_vidro()) {   // B2: light text, dark on the focused ink tile
-    int cn = (int)(240.0f - 222.0f * f), cp = (int)(196.0f - 150.0f * f);
-    TxtLinha ln = txt_linha_corta(TXT_CALLOUT, nome, cn, cn, cn, 255, NV_DETP_EL_W - 20.0f);
-    txt_desenhar_alpha(ln, x + (NV_DETP_EL_W-ln.w)*.5f, yn, a);
-    if (papel && papel[0]) {
-      TxtLinha lp = txt_linha_corta(TXT_CAPTION2, papel, cp, cp, cp, 255, NV_DETP_EL_W - 20.0f);
-      txt_desenhar_alpha(lp, x + (NV_DETP_EL_W-lp.w)*.5f, yn + NV_DETP_EL_PAPEL_DY, a);
+  if (nivel>=1 && foco.fileira==SEC_ELENCO && foco.coluna==c &&
+      ajustes_detalhe_elenco_visto()) {
+    static int indice=-1, coluna=-1, visto=-1; static Uint32 quando;
+    Uint32 agora=SDL_GetTicks();
+    if (indice!=idx || coluna!=c || agora-quando>1000) {
+      visto=elencoVistoEm(ci->elenco[c].tmdb); indice=idx; coluna=c; quando=agora;
     }
-    return;
+    const CatItem *obra=visto>=0 ? cat_item(visto) : NULL;
+    if (obra) {
+      char frase[256]; snprintf(frase,sizeof frase,i18n("Você viu em %s"),obra->titulo);
+      txt_desenhar_alpha(txt_linha_corta(TXT_CAPTION2,frase,180,185,195,255,1700),
+                         NV_DETP_X,y+NV_DETP_EL_AVATAR+NV_DETP_EL_NOME_DY+78,a);
+    }
   }
-  TxtLinha ln = txt_linha_corta(TXT_CALLOUT, nome, epApple()?238:179, epApple()?240:179, epApple()?244:179, 255, NV_DETP_EL_W);
-  txt_desenhar_alpha(ln, x + (NV_DETP_EL_W-ln.w)*.5f, yn, a);
+  // Mock credit line, right-aligned: dim labels, bright names.
+  if (c==0 && (ci->direcao[0] || extras_livro_autor()[0])) {
+    const char *seg[4]={ci->direcao[0] ? i18n("Direção") : "",ci->direcao,
+                        extras_livro_autor()[0] ? i18n("Livro") : "",extras_livro_autor()};
+    TxtLinha l[4],sep=txt_linha(TXT_G20M,"·",243,242,239,140); float w=0,xc;
+    for (int k=0;k<4;k++) {
+      l[k]=txt_linha(TXT_G20M,seg[k],243,242,239,k&1 ? 233 : 140);
+      if (seg[k][0]) w+=l[k].w+(k&1 ? 0 : 8);
+    }
+    if (seg[1][0] && seg[3][0]) w+=sep.w+24;
+    xc=NV_TELA_W-96-w;
+    for (int k=0;k<4;k++) {
+      if (!seg[k][0]) continue;
+      if (k==2 && seg[1][0]) { txt_desenhar_alpha(sep,xc+12,y-48,a); xc+=sep.w+24; }
+      txt_desenhar_alpha(l[k],xc,y-48,a); xc+=l[k].w+(k&1 ? 0 : 8);
+    }
+  }
+  float yn = y + NV_DETP_EL_AVATAR + NV_DETP_EL_NOME_DY;
+  TxtLinha ln = txt_linha_corta(TXT_G22M,nome,243,242,239,255,NV_DETP_EL_W);
+  txt_desenhar_alpha(ln,x,yn,a);
   if (papel && papel[0]) {
     TxtLinha lp = txt_linha_corta(TXT_CAPTION2, papel, epApple()?166:128, epApple()?172:128, epApple()?180:128, 255,
                                   NV_DETP_EL_W);
-    txt_desenhar_alpha(lp, x + (NV_DETP_EL_W-lp.w)*.5f, yn + NV_DETP_EL_PAPEL_DY, a * 0.95f);
+    txt_desenhar_alpha(lp,x,yn+NV_DETP_EL_PAPEL_DY,a*.95f);
   }
 }
 
@@ -6252,28 +9357,17 @@ static void moldura(GfxRect r, float raio, float a) {
   // SUPERFICIE ESCURA TINGIDA, um degrau acima do fundo. O cinza #2D2D2D da
   // primeira versao competia com os graficos e fazia esta aba parecer um modal
   // separado; o navy quase-preto mantem a hierarquia sem virar uma placa.
-  if (ajustes_vidro()) { gfx_cor(r, raio, 1, 1, 1, 0.07f * a); return; }
+  if (ajustes_vidro()) {
+    if (layout_tv_ativo()) gfx_material_tv(r, raio, GFX_MAT_ILHA, a);
+    else gfx_vidro_painel(r, raio, 0.5f, a);
+    return;
+  }
   gfx_cor(r, raio, 0.082f, 0.094f, 0.118f, 0.92f * a);
   // SEM FIO DE CONTORNO. Havia aqui um anel branco a 14% que existia para
   // "fechar" o cartao sobre a arte de fundo — o dono mandou tirar em 16/09
   // ("tirar esse contorno daqui tb"), e ele estava contra a regra: nesta tela
   // contorno so aparece onde preencher e impossivel, e aqui o preenchimento
   // #151820 ja separa o cartao do fundo sozinho.
-}
-
-// Tile behind a cast item (mockup B2 .tile): tint only, white 7% + 1 px rim +
-// the top light, no blur pass of its own (GLES2: zero per-card backdrop reads).
-// Glass off draws nothing, so the old bare look stays. Sizes are untouched.
-static void cartaoVidro(GfxRect r, float f, float a) {
-  float raio = 24.0f / r.h;
-  if (!ajustes_vidro()) return;
-  gfx_cor(r, raio, 1, 1, 1, 0.07f * a);
-  gfx_vidro_aro(r, raio, 1.0f, 1, 1, 1, 0.12f * a);
-  gfx_vidro_luz(r, raio, a);
-  if (f > 0.005f) {   // B2 focus: ink fill #F3F2EF + the ring
-    gfx_cor(r, raio, 0.953f, 0.949f, 0.937f, f * a);
-    plrui_linha_foco(r, 24.0f, f * a);
-  }
 }
 
 // Disco com a inicial (o .av do mockup), na cor que o nome sorteia.
@@ -6367,7 +9461,7 @@ static void desenhaNotasEpisodio(float x, float y, float a) {
   // JANELA: com mais temporadas do que cabem na faixa (South Park tem 27,
   // #79) a fileira mostra um trecho com a escolhida dentro, em vez de
   // desenhar chips fora da tela.
-  cabem = (int)((NV_TELA_W - ANC(NV_DETP_X) * 2 + RAT_TEMP_GAP) / (58.0f + RAT_TEMP_GAP));
+  cabem = (int)((NV_TELA_W - NV_DETP_X * 2 + RAT_TEMP_GAP) / (58.0f + RAT_TEMP_GAP));
   if (cabem < 1) cabem = 1;
   if (nt > cabem) {
     primeira = ratTemp - cabem / 2;
@@ -6392,7 +9486,7 @@ static void desenhaNotasEpisodio(float x, float y, float a) {
       int nd = extras_ep_nota(ratTemp, i);
       float cr, cg, cb, tx;
       char ep[8], nv[8];
-      if (gx + RAT_PIL_W > NV_TELA_W - ANC(NV_DETP_X)) break;
+      if (gx + RAT_PIL_W > NV_TELA_W - NV_DETP_X) break;
       corDaNota(nd, &cr, &cg, &cb, &tx);
       gfx_cor((GfxRect){ gx, gy, RAT_PIL_W, RAT_PIL_H }, 14.0f / RAT_PIL_H,
               cr, cg, cb, a);
@@ -6450,6 +9544,12 @@ static int relIndice(void) {
   return foco.coluna;
 }
 
+static int relacionadoVisto(int c) {
+  const char *id=extras_relacionado_imdb(c);
+  int i=id && id[0] ? cat_indice_por_imdb(id) : -1;
+  return i>=0 && cat_visto(cat_item(i));
+}
+
 static void desenhaRelacionados(float x, float y, float a, int primeiro, int limite) {
   int n = extras_n_relacionados(), i;
   int naLista = relNaLista();
@@ -6467,54 +9567,33 @@ static void desenhaRelacionados(float x, float y, float a, int primeiro, int lim
     GLuint t = po[0] ? tex_obter_larg(po, REL_CARD_W) : 0;
     float raio = raioCartaz(REL_CARD_W, REL_CARD_H);
     if (aceso) { relFocoRect = r; snprintf(relFocoArte, sizeof relFocoArte, "%s", po); }
-    // O realce de foco e o da Home (focoprof.h): so apple (Dinamica) tem o
-    // painel da legenda. O cartao de vidro/accent que envolvia arte e legenda
-    // era um contorno de 8 px que ignorava "Foco no cartaz".
-    if (aceso && epApple()) {
-      if (!ajustes_vidro()) {
-        float h = 12.0f + 22.0f + (ano[0] ? 6.0f + 18.0f : 0.0f) + 16.0f;
-        GfxRect legend = { cx - 10, y + REL_CARD_H + 4, REL_CARD_W + 20, h };
-        if (!gfx_foco_placa(legend, 16.0f / legend.h, 1, a))
-          gfx_cor(legend, 16.0f / legend.h, .19f, .21f, .23f, .64f * a);
-      }
-      if (ajustes_borda_foco()) gfx_anel(r,raio,1.5f,1,1,1,.18f*a);
-    }
-    // Foco da Home no cartaz (focoprof.h): anel so com o ajuste ligado, senao
-    // ele cresce; brilho e profundidade seguem os Ajustes.
-    float fRel = (aceso && i < N_ITENS) ? animFoco[SEC_RELACIONADOS][i] : 0.0f;
-    if (!epApple()) foco_anel(r, raio, fRel, a);
-    r = foco_zoom(r, fRel);
+    float fRel = i<N_ITENS ? animFoco[SEC_RELACIONADOS][i] : 0;
+    r=detalheFoco(r,raio,fRel,.05f,a);
     { float aArte = revela_arte(&revRel[i], t != 0, SDL_GetTicks());
       if (t) {
         if (aArte < 0.999f) gfx_cor(r, raio, 0.133f, 0.133f, 0.133f, a);
         gfx_tex_aspect_atual = tex_aspecto(po);
-        // B2 caption scrim, in the poster's own pass (rounded, no extra quad).
-        if (ajustes_vidro()) { gfx_veu_card_limpar(); gfx_veu_card_por(130.0f / r.h, 0.92f); }
         gfx_rect(r, t, GFX_CARD, fRel, 0, 0, raio, 0, 0, 0, a * aArte);
-        gfx_veu_card_limpar();
         gfx_tex_aspect_atual = 0.0f;
       } else if (po[0] && !tex_falhou(po)) {
         gfx_esqueleto(r, raio, 0.133f, 0.133f, 0.133f, a);
       } else {
         gfx_cor(r, raio, 0.133f, 0.133f, 0.133f, a);
       } }
-    if (ajustes_vidro()) {   // B2: caption inside the poster, on a bottom scrim
-      float w = r.w - 30.0f;
-      TxtLinha lt = txt_linha_corta(TXT_DET_META2, extras_relacionado_titulo(i), 245, 245, 245, 255, w);
-      TxtLinha la = txt_linha(TXT_MINI, ano, 200, 202, 208, 255);
-      float yb = r.y + r.h - 14.0f - (ano[0] ? (float)la.h + 1.0f : 0.0f) - (float)lt.h;
-      txt_desenhar_alpha(lt, r.x + 16.0f, yb, a);
-      if (ano[0]) txt_desenhar_alpha(la, r.x + 16.0f, yb + (float)lt.h + 1.0f, a * 0.95f);
-      continue;
+    if (relacionadoVisto(i)) {
+      GfxRect disco={r.x+r.w-40,r.y+12,28,28};
+      gfx_cor(disco,.5f,.09f,.12f,.13f,a);
+      gfx_icone((GfxRect){disco.x+6,disco.y+6,16,16},"check",.8f,.9f,.85f,a);
     }
-    { int c = aceso ? 255 : 225;
-      TxtLinha lt = txt_linha_corta(TXT_DET_META2, extras_relacionado_titulo(i),
+    if (!aceso) continue;
+    { int c = 243;
+      TxtLinha lt = txt_linha_corta(TXT_G22M, extras_relacionado_titulo(i),
                                     c, c, c, 255, REL_CARD_W);
-      txt_desenhar_alpha(lt, cx, y + REL_CARD_H + 12.0f, a);
+      txt_desenhar_alpha(lt,cx,y+REL_CARD_H+18,a);
       if (ano[0]) {
         int cy = aceso ? 174 : 156;
         TxtLinha la = txt_linha(TXT_MINI, ano, cy, cy + 2, cy + 9, 255);
-        txt_desenhar_alpha(la, cx, y + REL_CARD_H + 12.0f + lt.h + 6.0f,
+        txt_desenhar_alpha(la,cx,y+REL_CARD_H+50,
                            a * 0.95f);
       } }
   }
@@ -6557,10 +9636,9 @@ static void desenhaEstudio(float x, float y, int i, float f, float a) {
   // Sem anel o foco nao pode ser so o crescimento de 6 % num cartao de logo:
   // sobe para a superficie clara neutra das linhas em foco (plrui_linha_foco),
   // sem acento, sem halo.
-  if (!ajustes_vidro()) foco_anel(r0, raio, f, a);
+  foco_anel(r0, raio, f, a);
   moldura(r, 14.0f, a);
-  if (!ajustes_borda_foco() && f > 0.01f) plrui_linha_foco(r, 14.0f, f * a);
-  if (ajustes_vidro()) foco_anel(r0, raio, f, a);
+  if (f > 0.01f) plrui_linha_foco(r, 14.0f, f * a);
   // Logo pedido pela largura com que o cartao desenha (h=52, w<=204; cap 256
   // com a folga cobrindo o crescimento do foco) — o 640 unico decodificava um
   // wordmark inteiro para 52 px de altura. Ver tests/artemenor.c.
@@ -6569,12 +9647,12 @@ static void desenhaEstudio(float x, float y, int i, float f, float a) {
     float ap = tex_aspecto(logo), w, h, fr, fg, fb;
     int recorte;
     if (ap <= 0.0f) ap = 3.0f;
-    h = 52.0f; w = h * ap;
+    h = 64.0f; w = h * ap;
     if (w > EST_CARD_W - 36.0f) { w = EST_CARD_W - 36.0f; h = w / ap; }
     recorte = tex_cor_fundo(logo, &fr, &fg, &fb) != 1;
     { float k = r.w / EST_CARD_W;
       GfxRect rl = { r.x + (r.w - w * k) * 0.5f,
-                     r.y + (r.h - h * k) * 0.5f, w * k, h * k };
+                     r.y + (r.h - h * k) * 0.38f, w * k, h * k };
       gfx_tex_aspect_atual = 0.0f;
       // Logo recortado sempre branco; logo com fundo proprio fica como veio.
       if (recorte) {
@@ -6585,11 +9663,15 @@ static void desenhaEstudio(float x, float y, int i, float f, float a) {
       } }
   } else {
     int c = f > 0.5f ? 245 : 208;
-    TxtLinha ln = txt_linha_corta(TXT_DET_META2, extras_estudio_nome(i),
+    TxtLinha ln = txt_linha_corta(TXT_ILHA_NOME, extras_estudio_nome(i),
                                   c, c, 220, 255,
                                   EST_CARD_W - 28.0f);
     txt_desenhar_alpha(ln, r.x + (r.w - ln.w) * 0.5f,
                        r.y + (r.h - ln.h) * 0.5f, a * 0.95f);
+  }
+  if (t) {
+    TxtLinha name=txt_linha_corta(TXT_ILHA_NOME,extras_estudio_nome(i),235,238,245,255,r.w-32);
+    txt_desenhar_alpha(name,r.x+(r.w-name.w)*.5f,r.y+r.h-46,a);
   }
 }
 
@@ -6652,31 +9734,43 @@ static void cartazColecao(GfxRect r, const char *po, float a) {
 // o nome em 40/800, a meta a 60%, a pilula "Ver coleção" e dois cartazes de
 // 130x195 em leque a direita. Foco: a pilula vira o botao no acento (o OK
 // abre a lista da saga) e o bloco sobe um degrau, sem anel.
-// Music section opens the approved full-screen album page.
+// Music section opens the album as a modal that grows out of this card.
+static GfxRect musicaOrigem;
 static void musAbrir(void) {
   static MusAlbum al;
   const CatItem *ci = cat_item(idx);
   if (!ci || musEstadoAtual(&al) != MUS_PRONTO) return;
+  float scale=gfx_escala();
+  musicaui_origem((GfxRect){musicaOrigem.x*scale,musicaOrigem.y*scale,musicaOrigem.w*scale,musicaOrigem.h*scale});
   musicaui_abrir(&al, ci->imdb, ci->titulo, atoi(ci->meta), musTemp());
 }
 
+// MUSICAS: estado de "guardada" lido do arquivo uma vez por (titulo,temp) e
+// o QR gerado uma vez por URL; o quadro so desenha.
 static void desenhaMusicas(float x, float y, float f, float a) {
   static MusAlbum al;
   if (musEstadoAtual(&al) != MUS_PRONTO) return;
   GfxRect r = {x,y,MUS_W,MUS_H};
-  cartaoVidro(r, 0, a);
-  cartazColecao((GfxRect){x+32,y+32,MUS_CAPA,MUS_CAPA},al.capa,a);
-  float tx = x+MUS_CAPA+68, tw = MUS_W-MUS_CAPA-104;
-  TxtLinha l = txt_linha_corta(TXT_G22M,i18n("Trilha sonora original"),205,210,220,255,tw);
-  txt_desenhar_alpha(l,tx,y+40,a);
-  txt_bloco_corta(TXT_TITULO3,al.titulo,243,242,239,tx,y+85,tw,52,a,2);
-  l = txt_linha_corta(TXT_G22M,al.artista,205,210,220,255,tw);
-  txt_desenhar_alpha(l,tx,y+205,a);
-  l = txt_linha(TXT_G22M,i18n("Abrir álbum"),243,242,239,255);
-  GfxRect pil = {tx,y+MUS_H-92,l.w+64,56};
-  float ar,ag,ab; ajustes_acento(&ar,&ag,&ab);
-  gfx_cor(pil,.5f,ar,ag,ab,(.15f+.85f*f)*a);
-  txt_desenhar_alpha(l,tx+32,pil.y+(pil.h-l.h)*.5f,a);
+  musicaOrigem=r;
+  GLuint capa=tex_obter_larg(al.capa,MUS_CAPA);
+  GLuint ambiente=musicaui_ambiente(al.capa);
+  if (ajustes_vidro()) cartaoVidro(r,0,a);
+  gfx_cor(r,24.0f/MUS_H,.04f,.05f,.07f,a);
+  if (ambiente) gfx_rect(r,ambiente,GFX_ARTE,0,0,0,24.0f/MUS_H,0,0,0,a*(ajustes_vidro() ? .9f : 1));
+  gfx_anel(r,24.0f/MUS_H,1,1,1,1,.09f*a);
+  gfx_rect((GfxRect){x+19,y+40,MUS_CAPA+26,MUS_CAPA+26},0,GFX_SOMBRA,.3f,0,0,.08f,0,0,0,.65f*a);
+  if (capa) gfx_rect((GfxRect){x+28,y+46,MUS_CAPA,MUS_CAPA},capa,GFX_ARTE,0,0,0,12.0f/MUS_CAPA,0,0,0,a);
+  float tx = x+MUS_CAPA+60, tw = MUS_W-MUS_CAPA-92;
+  char kick[128], faixas[48];
+  snprintf(faixas,sizeof faixas,i18n("%d faixas"),al.n);
+  snprintf(kick,sizeof kick,"%s · %s",i18n("Trilha sonora original"),faixas);
+  TxtLinha l = txt_linha_corta(TXT_G20M,kick,220,224,232,255,tw);
+  txt_desenhar_alpha(l,tx,y+28,a);
+  txt_bloco_corta(TXT_TITULO3,al.titulo,243,242,239,tx,y+64,tw,46,a,2);
+  l = txt_linha_corta(TXT_G22M,al.artista,220,224,232,255,tw);
+  txt_desenhar_alpha(l,tx,y+164,a);
+  GfxRect pil = {tx,y+MUS_H-80,botao_largura(i18n("Abrir álbum"),"aj_audio-lines",0),52};
+  botao_pilula_sem_aro(pil,i18n("Abrir álbum"),"aj_audio-lines",f,0,0,a);
 }
 
 static void desenhaColecao(float x, float y, float f, float a) {
@@ -6745,6 +9839,7 @@ static void desenhaColecao(float x, float y, float f, float a) {
     txt_desenhar_alpha(lr, pil.x + 26.0f, pil.y + (pil.h - lr.h) * 0.5f, a); }
 }
 
+
 // TELA DE LISTA DA COLECAO. A saga inteira, na ordem de lancamento (extras ja
 // ordena), uma parte por linha: cartaz, titulo, ano e nota, e a sinopse curta.
 // A parte que e o titulo aberto leva "Você está aqui". Fundo = o backdrop da
@@ -6810,11 +9905,11 @@ static void desenhaListaColecao(float a) {
 
   // --- coluna da colecao --------------------------------------------------
   { const char *capa = extras_colecao_capa();
-    GfxRect rc = { ANC(NV_DETP_X), COLL_TOPO, 240.0f * gfx_poster_k(), 360.0f * gfx_poster_k() };
-    float y, tx = ANC(NV_DETP_X), tw = COLL_ESQ_W;
+    GfxRect rc = { NV_DETP_X, COLL_TOPO, 240.0f, 360.0f };
+    float y, tx = NV_DETP_X, tw = COLL_ESQ_W;
     if (detalheRetrato()) {
       rc.w = COLL_PO_W; rc.h = COLL_PO_H;
-      tx += rc.w + 32.0f; tw = NV_TELA_W - ANC(NV_DETP_X) - tx;
+      tx += rc.w + 32.0f; tw = NV_TELA_W - NV_DETP_X - tx;
     }
     char meta[64];
     if (!capa[0]) capa = extras_colecao_poster(0);
@@ -6828,13 +9923,13 @@ static void desenhaListaColecao(float a) {
       txt_desenhar_alpha(lm, tx, y, a);
       y += lm.h + 20.0f; }
     if (extras_colecao_sinopse()[0])
-      sinopse_bloco_corta(TXT_DET_META2, extras_colecao_sinopse(), 190, 195, 205,
+      txt_bloco_corta(TXT_DET_META2, extras_colecao_sinopse(), 190, 195, 205,
                       tx, y, tw, 32.0f, a * 0.9f, detalheRetrato() ? 3 : 7);
   }
 
   // --- partes -----------------------------------------------------------
 #ifdef NV_TOUCH_UI
-  if (telefoneui_ativo()) { float area = areaLista.h;
+  { float area = areaLista.h;
     toquerol_vincular(&toqueColecao, areaLista, gfx_escala(),
                      0, n * passo - area, 1, &colListaScroll);
     ponteiro_rolagem(toqueColecaoRolar);
@@ -6902,12 +9997,12 @@ static void desenhaListaColecao(float a) {
       }
       ty += 40.0f; }
     if (extras_colecao_sinopse_parte(i)[0])
-      sinopse_bloco_corta(TXT_DET_META2, extras_colecao_sinopse_parte(i),
+      txt_bloco_corta(TXT_DET_META2, extras_colecao_sinopse_parte(i),
                       foc ? 205 : 170, foc ? 210 : 175, foc ? 220 : 185,
                       tx, ty, tw, 31.0f, a, 3);
   }
 #ifdef NV_TOUCH_UI
-  if (telefoneui_ativo()) gfx_sem_recorte();
+  gfx_sem_recorte();
 #endif
 }
 
@@ -6963,9 +10058,7 @@ static float baseDaAbaAtiva(void) {
   }
 }
 
-static float alturaCabComentarios(void) {
-  return NV_DETF_CAB_H + NV_DETF_CAB_GAP + (ehSerie() ? COM_PILL_H + 28.0f : 0.0f);
-}
+static float alturaCabComentarios(void) { return 48; }
 
 // Rotulos do seletor, em escopo de arquivo: a contagem de colunas e a largura
 // de item precisam deles fora do desenho.
@@ -6978,7 +10071,7 @@ static const char *rotuloPilulaCom(int k) {
   static char buf[64];
   int t = 0, ep = 0;
   if (k != 1) return COM_ROT[0];
-  if (episodioDosComentarios(&t, &ep) && t >= 0 && ep > 0) {
+  if (episodioDosComentarios(&t, &ep) && t > 0 && ep > 0) {
     char te[24];
     snprintf(te, sizeof te, i18n("T%dE%d"), t, ep);
     snprintf(buf, sizeof buf, "%s  \xc2\xb7  %s", i18n(COM_ROT[1]), te);
@@ -6993,12 +10086,19 @@ static const char *rotuloPilulaCom(int k) {
 // Os cartoes precisavam virar colunas: eles eram desenhados tres e ponto, sem
 // foco, entao os outros cinco que o Trakt manda (EX_COMENT_MAX = 8) eram
 // inalcancaveis — foi o "nao tava dando pra navegar nos comentarios".
-static int nPilulasCom(void) { return ehSerie() ? 2 : 0; }
+static int nPilulasCom(void) { return 0; }
 static int nCartoesCom(void) {
   int n = (ehSerie() && comentEp) ? extras_n_comentarios_ep()
                                  : extras_n_comentarios();
   return n > EX_COMENT_MAX ? EX_COMENT_MAX : n;
 }
+
+static int lowerFeed(void) {
+  const CatItem *ci=cat_item(idx);
+  if (ehSerie() && comentEp) return 1;
+  return ci && extras_comentarios_ep_do(ci->imdb,0,0) && extras_n_comentarios_ep()>0;
+}
+static int lowerCount(void) { return lowerFeed() ? extras_n_comentarios_ep() : nCartoesCom(); }
 
 static float larguraPilulaCom(const char *rot) {
   TxtLinha l = txt_linha(TXT_PLR_CORPO, rot, 255, 255, 255, 255);
@@ -7007,6 +10107,9 @@ static float larguraPilulaCom(const char *rot) {
 
 // Desenha o cabecalho e devolve o Y onde os CARTOES comecam.
 static float cabecalhoComentarios(float x, float y, float a) {
+  char caps[160]; idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,i18n("O que estão dizendo"));
+  txt_tracking(TXT_G20M,caps,243,242,239,x,y,a*.6f,3.6f);
+  return y+48;
   float yy = y;
   // O cabecalho .dh do mockup: "O que estão dizendo" em 34/700, o complemento
   // "avaliações no Trakt" a 45% e a contagem a direita a 40%. Era o wordmark
@@ -7021,7 +10124,7 @@ static float cabecalhoComentarios(float x, float y, float a) {
     if (n > 0) {
       char b[12]; snprintf(b, sizeof b, "%d", n);
       { TxtLinha ln = txt_linha(TXT_ILHA_NUM, b, 243, 242, 239, 102);
-        txt_desenhar_alpha(ln, NV_TELA_W - ANC(NV_DETP_X) - (float)ln.w,
+        txt_desenhar_alpha(ln, NV_TELA_W - NV_DETP_X - (float)ln.w,
                            yl + (float)lc.h - (float)ln.h - 4.0f, a); } }
     yy = base + NV_DETF_CAB_GAP; }
 
@@ -7074,9 +10177,8 @@ static float cabecalhoComentarios(float x, float y, float a) {
         float lum = 0.176f;                     // #2D2D2D
         foco_anel(rc, NV_RAIO_PILL, f, a);      // so com "Foco no cartaz" ligado
         if (ajustes_vidro()) {
-          gfx_vidro_material(rc, NV_RAIO_PILL, GFX_VIDRO_DENS, a);
-          if (sel) { float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
-            gfx_cor(rc, NV_RAIO_PILL, ar, ag, ab, 0.20f * a); }
+          if (sel) gfx_vidro_painel_acento(rc, NV_RAIO_PILL, 0.5f, a);
+          else gfx_vidro_painel(rc, NV_RAIO_PILL, 0.4f, a);
           gfx_vidro_pilula_cheia(rc, NV_RAIO_PILL, f, a);
         } else {
         gfx_cor(rc, NV_RAIO_PILL, lum, lum, lum, a);
@@ -7110,32 +10212,9 @@ static float cabecalhoComentarios(float x, float y, float a) {
   return yy;
 }
 
-// Match the B2 tint for both focused and resting comment cards.
-static void cartaoComentario(GfxRect card, float raio, float a) {
-  if (!ajustes_vidro()) {
-    gfx_cor(card, raio, 0.082f, 0.094f, 0.118f, 0.92f * a);
-    return;
-  }
-  cartaoVidro(card, 0, a);
-}
-
-static void abrirComentario(int i) {
-  int ep = ehSerie() && comentEp;
-  int n = ep ? extras_n_comentarios_ep() : extras_n_comentarios();
-  if (i < 0 || i >= n) return;
-  char data[64];
-  desc_data_extenso(extras_comentario_data(ep, i), data, sizeof data);
-  sinopse_comentario(ep ? extras_comentario_ep_usuario(i) : extras_comentario_usuario(i),
-                    ep ? extras_comentario_ep_texto(i) : extras_comentario_texto(i), data,
-                    ep ? extras_comentario_ep_nota(i) : extras_comentario_nota(i),
-                    ep ? extras_comentario_ep_curtidas(i) : extras_comentario_curtidas(i),
-                    extras_comentario_respostas(ep, i), extras_comentario_spoiler(ep, i), i + 1, n);
-  comLeitorIndice = i;
-}
-
 static void desenhaComentarios(float x, float y, float a) {
   int daSerie = !(ehSerie() && comentEp);
-  int n = daSerie ? extras_n_comentarios() : extras_n_comentarios_ep();
+  int n = nCartoesCom();
   int i;
   y = cabecalhoComentarios(x, y, a);
   // Carregando e "nao ha" sao a MESMA lista vazia; sem separar os dois o
@@ -7151,7 +10230,7 @@ static void desenhaComentarios(float x, float y, float a) {
   // TODOS os cartoes, nao tres: os outros que o Trakt manda ficavam
   // inalcancaveis. Quem limita o que aparece e o recorte lateral abaixo, e quem
   // traz os de fora da tela e a rolagem horizontal da fileira.
-  for (i = 0; i < n; i++) {
+  for (i = 0; i <= n; i++) {
     float cx = x + i * (COM_CARD_W + COM_CARD_GAP) - scrollSec[SEC_COMENTARIOS];
     GfxRect card = { cx, y, COM_CARD_W, COM_CARD_H };
     int foc = (nivel >= 1 && foco.fileira == SEC_COMENTARIOS &&
@@ -7171,13 +10250,24 @@ static void desenhaComentarios(float x, float y, float a) {
     // A troca e em DEGRAU e nao interpolada: `txt_linha` guarda a linha ja
     // rasterizada na cor pedida, entao uma cor que varia por quadro seria uma
     // entrada nova de cache por quadro.
-    cartaoComentario(card, 20.0f / COM_CARD_H, a);
+    float fc=i+nPilulasCom()<N_ITENS ? animFoco[SEC_COMENTARIOS][i+nPilulasCom()] : 0;
+    GfxRect zoom=foco_zoom(card,fc);
+    int group=!gfx_transformado();
+    if (group) gfx_transformar(cx+COM_CARD_W*.5f,y+COM_CARD_H*.5f,zoom.w/card.w,0,0);
+    moldura(card,20,a);
+    plrui_linha_foco(card,20,fc*a);
+    if (i==n) {
+      gfx_icone((GfxRect){cx+COM_CARD_W*.5f-18,y+52,36,36},"aj_chevron-right",.9f,.92f,.96f,a);
+      TxtLinha more=txt_linha(TXT_ILHA_NOME,i18n("Ver todos os comentários"),243,242,239,255);
+      txt_desenhar_alpha(more,cx+(COM_CARD_W-more.w)*.5f,y+114,a);
+      if (group) gfx_sem_transformar();
+      continue;
+    }
     int tintaEsc = 1;   // tinta escura sobre o foco (realce claro); 0 = clara
-    // Shared translucent focus surface; glass text stays light.
-    const int focCor = foc && !ajustes_vidro();
-    if (foc && ajustes_vidro())
-      plrui_linha_foco(card, 20.0f, a);
-    else if (foc) { float fr, fg, fb; tintaEsc = ajustes_acento_tinta(&fr, &fg, &fb) < 0.5f;
+    // Vidro: o cartao em foco segue translucido (contorno no realce), entao o
+    // texto NAO inverte; `focCor` e o "foco cheio" das cores abaixo.
+    const int focCor = 0;
+    if (0) {  float fr, fg, fb; tintaEsc = ajustes_acento_tinta(&fr, &fg, &fb) < 0.5f;
       gfx_cor(card, 20.0f / (COM_CARD_W < COM_CARD_H ? COM_CARD_W
                                                      : COM_CARD_H),
               fr, fg, fb, a); }
@@ -7195,28 +10285,38 @@ static void desenhaComentarios(float x, float y, float a) {
         tag[q] = (char)((lingCom[q] >= 'a' && lingCom[q] <= 'z') ? lingCom[q] - 32 : lingCom[q]);
       tag[q] = 0;
       { TxtLinha lt = txt_linha(TXT_CAPTION2, tag,
-                                focCor ? (tintaEsc ? 88 : 215) : 132, focCor ? (tintaEsc ? 90 : 216) : 138,
-                                focCor ? (tintaEsc ? 96 : 222) : 150, 255);
+                                foc ? (tintaEsc ? 88 : 215) : 132, foc ? (tintaEsc ? 90 : 216) : 138,
+                                foc ? (tintaEsc ? 96 : 222) : 150, 255);
         txt_desenhar_alpha(lt, px + larg - lt.w, y + COM_PAD + 6.0f, a * 0.9f);
         larguraTag = lt.w + 14.0f; }
     }
-    { TxtLinha lu = txt_linha_corta(TXT_ROW_TITULO,
+    { TxtLinha lu = txt_linha_corta(TXT_G22M,
                                     daSerie ? extras_comentario_usuario(i)
                                             : extras_comentario_ep_usuario(i),
                                     focCor ? (tintaEsc ? 17 : 255) : 238, focCor ? (tintaEsc ? 17 : 255) : 241,
                                     focCor ? (tintaEsc ? 20 : 255) : 248, 255, larg - larguraTag);
-      txt_desenhar_alpha(lu, px, y + COM_PAD, a); }
+      txt_desenhar_alpha(lu,px+58,y+30,a);
+      int rating=daSerie ? extras_comentario_nota(i) : extras_comentario_ep_nota(i);
+      if (rating>0) { char score[24]; snprintf(score,sizeof score,"%d",rating);
+        TxtLinha ls=txt_linha(TXT_G18R,score,243,242,239,140);
+        float sx=cx+COM_CARD_W-26-ls.w;
+        gfx_icone((GfxRect){sx-26,y+34,20,20},"aj_star",.8f,.82f,.86f,a);
+        txt_desenhar_alpha(ls,sx,y+32,a); }
+      GfxRect av={px,y+22,44,44}; gfx_cor(av,.5f,.62f,.83f,.78f,a);
+      const char *user=daSerie ? extras_comentario_usuario(i) : extras_comentario_ep_usuario(i);
+      char ini[12]; elencoMonograma(user,ini,sizeof ini);
+      TxtLinha initial=txt_linha(TXT_G18M,ini,17,17,17,255);
+      txt_desenhar_alpha(initial,av.x+(44-initial.w)*.5f,av.y+(44-initial.h)*.5f,a); }
 
     // O texto para ANTES do rodape: sem o teto de linhas ele passava por cima
     // das curtidas. 6 linhas de 30 terminam em 246; o rodape comeca em 288.
-    // Reuse Agenda's cached wrapping; focus colors do not change line breaks.
-    agendaui_sinopse(TXT_DET_META2, extras_comentario_spoiler(!daSerie, i)
-                       ? i18n("Spoiler — OK para revelar")
-                       : daSerie ? extras_comentario_texto(i) : extras_comentario_ep_texto(i),
-                     px, y + COM_PAD + 42.0f, larg, 30.0f, 6,
-                     focCor ? (tintaEsc ? 45 : 235) : 190,
-                     focCor ? (tintaEsc ? 47 : 236) : 195,
-                     focCor ? (tintaEsc ? 52 : 240) : 205, a * 0.95f);
+    if (comOculto(i)) {
+      for (int k=0; k<3; k++) gfx_cor((GfxRect){px,y+96+k*30,larg-k*60,14},.5f,.25f,.27f,.29f,a);
+      txt_desenhar_alpha(txt_linha(TXT_CAPTION2,"Contém spoiler · OK para ler",200,203,210,255),px,y+176,a);
+    } else {
+      const char *text=daSerie ? extras_comentario_texto(i) : extras_comentario_ep_texto(i);
+      txt_addon_previa(TXT_G22M,text,px,y+84,larg,195,a*.95f,0.0f,NV_TELA_H);
+    }
 
     { int nota = daSerie ? extras_comentario_nota(i)
                          : extras_comentario_ep_nota(i);
@@ -7227,9 +10327,10 @@ static void desenhaComentarios(float x, float y, float a) {
       else
         snprintf(rodape, sizeof rodape, i18n("%d curtidas"), cur);
       { TxtLinha lr = txt_linha(TXT_CAPTION2, rodape,
-                                focCor ? (tintaEsc ? 88 : 215) : 132, focCor ? (tintaEsc ? 90 : 216) : 138,
-                                focCor ? (tintaEsc ? 96 : 222) : 150, 255);
-        txt_desenhar_alpha(lr, px, y + COM_CARD_H - COM_PAD - lr.h, a * 0.9f); } }
+                                foc ? (tintaEsc ? 88 : 215) : 132, foc ? (tintaEsc ? 90 : 216) : 138,
+                                foc ? (tintaEsc ? 96 : 222) : 150, 255);
+        (void)lr; } }
+    if (group) gfx_sem_transformar();
   }
 }
 
@@ -7250,9 +10351,9 @@ static float desenhaChamada(float x, float y, const char *titulo,
   // de apoio em 18 a 55% e 40%.
   TxtLinha lt = txt_linha(TXT_LOG_T34, i18n(titulo), 243, 242, 239, 255);
   TxtLinha lf = txt_linha_corta(TXT_G18R, i18n(fonte), 243, 242, 239, 140,
-                                NV_TELA_W - ANC(NV_DETP_X) * 2);
+                                NV_TELA_W - NV_DETP_X * 2);
   TxtLinha lc = txt_linha_corta(TXT_G18R, i18n(custo), 243, 242, 239, 102,
-                                NV_TELA_W - ANC(NV_DETP_X) * 2);
+                                NV_TELA_W - NV_DETP_X * 2);
   txt_desenhar_alpha(lt, x, y, a);
   txt_desenhar_alpha(lf, x, y + lt.h + 6.0f, a * 0.95f);
   txt_desenhar_alpha(lc, x, y + lt.h + 6.0f + lf.h + 10.0f, a * 0.9f);
@@ -7261,19 +10362,25 @@ static float desenhaChamada(float x, float y, const char *titulo,
 
 // NUMEROS DA TEMPORADA (so serie): os tres cartoes de serieaud_bloco, com o
 // episodio em foco = a coluna focada (ou a ultima lembrada, com o foco fora).
-static void desenhaNumeros(float x, float y, float a) {
+static SaBloco dadosNumeros(int sel) {
   SaBloco b;
   int t = audTemp();
-  if (t < 0) return;
+  int numero = t < 0 ? temporadaEm(temporada) : extras_temporada_numero(t);
   memset(&b, 0, sizeof b);
-  b.temporada = extras_temporada_numero(t);
-  b.tempIdx = t;
-  b.sel = (nivel >= 1 && foco.fileira == SEC_NUMEROS) ? foco.coluna
-                                                      : foco.colunaLembrada[SEC_NUMEROS];
+  b.temporada = numero;
+  b.tempIdx = 0;
+  while (b.tempIdx < notasDados()->nTemp && notasDados()->tempNum(b.tempIdx) != numero) b.tempIdx++;
+  b.sel = sel;
   if (b.sel < 0 || b.sel >= secaoN(SEC_NUMEROS)) b.sel = 0;
-  b.selEp = extras_ep_numero(t, b.sel);
-  b.aberto = audAberta && audTempAberta == b.temporada;
+  b.selEp = notasDados()->epNum(b.tempIdx, b.sel);
+  b.aberto = t >= 0 && audAberta && audTempAberta == b.temporada;
+  if (heroSpecAtivo() && (t < 0 || !extras_n_eps(t))) b.aberto = -1;
   b.notas = notasDados();
+  return b;
+}
+
+static void desenhaNumeros(float x, float y, float a, int sel) {
+  SaBloco b = dadosNumeros(sel);
   serieaud_bloco(x, y, &b, a);
 }
 
@@ -7284,9 +10391,9 @@ static void desenhaNumeros(float x, float y, float a) {
 // impede a secao de ser uma tela inteira com uma linha de "nao tem" no meio.
 static GfxRect frasesColuna(float x, float y, float hq, int fatos) {
   if (detalheRetrato())
-    return (GfxRect){x, y + (fatos ? hq + 48.0f : 0), NV_TELA_W - ANC(NV_DETP_X) * 2, 0};
+    return (GfxRect){x, y + (fatos ? hq + 48.0f : 0), NV_TELA_W - NV_DETP_X * 2, 0};
   return (GfxRect){x + (fatos ? FR_COL_W + FR_COL_GAP : 0), y,
-    fatos ? NV_TELA_W - ANC(NV_DETP_X) * 2 - FR_COL_W - FR_COL_GAP : FR_COL_W, 0};
+    fatos ? NV_TELA_W - NV_DETP_X * 2 - FR_COL_W - FR_COL_GAP : FR_COL_W, 0};
 }
 static float desenhaFrases(float x, float y, float a) {
   // 1.7.4: o componente antigo (frases | ficha de producao), em filme e serie.
@@ -7307,31 +10414,73 @@ static float desenhaFrases(float x, float y, float a) {
 // PONTEIRO (#99). r < 0 = botao `c` do hero (nivel 0); senao secao r, coluna
 // c (nivel 1) — as mesmas variaveis que as setas mexem em detail_evento.
 static void ponteiroDetalhe(int r, int c) {
-  if (corpoSobArte()) return;
+  if (corpoSobArte() || ((r==SEC_COMENTARIOS || r==SEC_FRASES) && rolagemTransitando())) return;
+#ifdef NV_DESKTOP_UI
+  // Hover updates identity without asking the document or row to scroll.
+  if (ponteiro_mouse()) {
+    toqueDetalhe.livre=1; velY=0;
+    if(r>=0 && r<N_SECOES) toqueSec[r].livre=1;
+  }
+#endif
+  if (r==-6) { nivel=0; focoVersao=0; focoTrava=1; focoAmigos=0; focoServidor=-1; return; }
+  focoTrava=0;
+  if (r==-5) { nivel=0; focoVersao=0; focoAmigos=0; focoServidor=-1; faroldetalhe_ponteiro(c); return; }
+  faroldetalhe_focar(0);
+  if (r==-4) { nivel=0; focoVersao=1; focoAmigos=0; focoServidor=-1; return; }
+  focoVersao=0;
+  if (r == -2) { ponteiroServidor(c,0); return; }
   if (r < 0 && c == DET_PTR_AMIGOS) { nivel = 0; focoAmigos = 1; return; }
   if (r < 0) {
-    focoAmigos = 0;
+    rolagemReacao = -1;
+    focoAmigos = 0; focoServidor = -1;
     if (c < 0 || c >= nBotoes()) return;
     nivel = 0; botao = c;
+    if (!detalheRetrato()) maisAcoes = c >= 2;
     return;
   }
-  if (r >= N_SECOES || c < 0 || c >= secaoColunas(r)) return;
+  if (lowerList || studioBrowse || r >= N_SECOES || c < 0 || c >= secaoColunas(r)) return;
+  if (r != SEC_ABAS_INFO) rolagemAba = -1;
+  rolagemReacao = -1;
   nivel = 1;
   foco.fileira = r; foco.coluna = c; foco.colunaLembrada[r] = c;
 }
 // Altura da area clicavel de um item da secao; 0 = secao que o ponteiro nao
 // foca por item (desenho unico, lista interna com foco proprio).
+static struct {GfxRect rect;int row,col;} navigation[512];
+static int navigationCount;
+#undef ponteiro_alvo
+static void navigationTarget(float x,float y,float w,float h,PonteiroFn fn,PonteiroFn activate,int row,int col){
+  if((fn==ponteiroDetalhe||fn==ponteiroServidor)&&navigationCount<512&&x<NV_TELA_W&&y<NV_TELA_H&&x+w>0&&y+h>0){
+    float left=fmaxf(0,x),top=fmaxf(0,y);
+    navigation[navigationCount].rect=(GfxRect){left,top,fminf(x+w,NV_TELA_W)-left,fminf(y+h,NV_TELA_H)-top};navigation[navigationCount].row=fn==ponteiroServidor?-2:row;navigation[navigationCount++].col=fn==ponteiroServidor?row:col;
+  }
+  ponteiro_alvo(x,y,w,h,fn,activate,row,col);
+}
+#define ponteiro_alvo navigationTarget
+static int navigationMove(SDL_Keycode key){
+  // Section order and saved columns must survive clipping and scroll motion.
+  if(nivel && (key==SDLK_UP || key==SDLK_DOWN || foco.fileira==SEC_TEMPORADAS ||
+      foco.fileira==SEC_COMENTARIOS || foco.fileira==SEC_FRASES || foco.fileira==SEC_ESTUDIOS))return 0;
+  if(key!=SDLK_UP&&key!=SDLK_DOWN&&key!=SDLK_LEFT&&key!=SDLK_RIGHT)return 0;
+  GfxRect rects[512];int current=-1;
+  for(int i=0;i<navigationCount;i++){rects[i]=navigation[i].rect;if(navigation[i].row==(nivel?foco.fileira:focoServidor>=0?-2:focoTrava?-6:focoVersao?-4:-1)&&navigation[i].col==(nivel?foco.coluna:focoServidor>=0?focoServidor:focoTrava||focoVersao?0:botao))current=i;}
+  int next=focus_rect_nearest(rects,navigationCount,current,(key==SDLK_RIGHT)-(key==SDLK_LEFT),(key==SDLK_DOWN)-(key==SDLK_UP));
+  if(next<0||next==current)return 0;
+  ponteiroDetalhe(navigation[next].row,navigation[next].col);return 1;
+}
 static float alturaAlvo(int r) {
   switch (r) {
-    case SEC_TEMPORADAS: return NV_DETP_TEMP_H;
+    case SEC_TEMPORADAS: return epTempH();
     case SEC_EPISODIOS:  return epCardH();
     case SEC_ABAS_INFO:  return NV_DETP_ABA_H;
     case SEC_TRAILERS:   return NV_DETF_TR_VIDEO_H;
     case SEC_ESTUDIOS:   return EST_CARD_H;
     case SEC_RELACIONADOS: return REL_CARD_H + 72.0f;
     case SEC_COLECAO:    return COL_CARD_H;
+    case SEC_NOTAS:      return notaAltura();
     case SEC_MUSICAS:    return MUS_H;
     case SEC_ELENCO:     return NV_DETP_EL_AVATAR + 90.0f;
+    case SEC_COMENTARIOS: return 80;
     default:             return 0.0f;
   }
 }
@@ -7352,7 +10501,7 @@ static void cabecalhoSecao(int r, const char *cab, float x, float base, float a)
     if (n > 0) {
       char b[12]; snprintf(b, sizeof b, "%d", n);
       { TxtLinha ln = txt_linha(TXT_ILHA_NUM, b, 243, 242, 239, 102);
-        txt_desenhar_alpha(ln, NV_TELA_W - ANC(NV_DETP_X) - (float)ln.w,
+        txt_desenhar_alpha(ln, NV_TELA_W - NV_DETP_X - (float)ln.w,
                            yl + (float)lc.h - (float)ln.h - 4.0f, a); }
     } }
 }
@@ -7367,11 +10516,9 @@ static int moverFileira(int dy) {
   if (pos < 0) return focus_mover(&foco, 0, dy);
   for (o = pos + dy; o >= 0 && o < N_ORDEM; o += dy) {
     int r = ordem[o];
-    // O par da mesma linha (Colecao | Frases, Ficha | Producao) e esquerda/
-    // direita, nao cima/baixo.
-    if (parEsq(r) == foco.fileira || parDir(r) == foco.fileira) continue;
-    if (foco.nColunas[r] > 0) {
+    if (foco.nColunas[r] > 0 && (!heroSpecAtivo() || r != SEC_TEMPORADAS || foco.fileira == SEC_EPISODIOS)) {
       int alvo = foco.colunaLembrada[r];
+      if (foco.fileira==SEC_EPISODIOS && r==SEC_TEMPORADAS) alvo=colTemp(temporada);
       foco.colunaLembrada[foco.fileira] = foco.coluna;
       if (alvo >= foco.nColunas[r]) alvo = foco.nColunas[r] - 1;
       if (alvo < 0) alvo = 0;
@@ -7382,36 +10529,223 @@ static int moverFileira(int dy) {
   return 0;
 }
 
-// DE ONDE O MENU DE VISTO SAI (episodios.h): a caixa, neste quadro, do card do
-// episodio ou da aba da temporada em foco. O menu se ancora nela e, depois que
-// ele pinta o veu (episodio) ou a superficie do painel (temporada), a pagina
-// redesenha a peca por cima com a MESMA funcao da fileira — o card ao lado da
-// ilha, a aba de cabecalho do painel. Detail uses the active text layer;
-// convert its coordinates by source scale / destination menu scale.
+// Anchor season menus to their tab. Episode menus cover the original row;
+// Detail reuses its renderer in a reserved summary column beside the actions.
+// All menu rectangles are virtual; Detail uses UI-scaled pixels.
 static GfxRect menuOrigem;
 static int     menuOrigemCol;
 static float   menuOrigemF, menuOrigemA;
 static void desenhaEpisodio(GfxRect r, int c, float f, float a, Uint32 agora);
 static void menuDeVisto(Uint32 agora) {
   if (!episodios_menu_visivel()) { episodios_menu_desenhar(); return; }
+  if (foco.fileira == SEC_EPISODIOS && !episodios_menu_painel() && !heroSpecAtivo()) {
+    int mt = 0, me = 0, col = foco.coluna;
+    if (episodios_menu_fontes(&mt, &me)) {
+      for (int c0 = 0; c0 < epVisiveis(); c0++) {
+        const CatEp *e0 = cat_episodio(idx, epAbsoluto(c0));
+        if (e0 && e0->temporada == mt && e0->episodio == me) { col = c0; break; }
+      }
+    }
+    { float x = xItem(SEC_EPISODIOS, col) - scrollSec[SEC_EPISODIOS];
+      float y = epRowY() - scrollY;
+      menuOrigem = (GfxRect){ x, y, epCardW(), epCardH() };
+      menuOrigemCol = col;
+      menuOrigemF = animFoco[SEC_EPISODIOS][col];
+      menuOrigemA = 1.0f; }
+  }
   if (menuOrigem.w > 8.0f && (foco.fileira == SEC_EPISODIOS || foco.fileira == SEC_TEMPORADAS)) {
-    if (foco.fileira == SEC_EPISODIOS && gfx_escala_txt() > 1.0f)
-      menuOrigem.y = fminf(menuOrigem.y, NV_TELA_H - ANC(40.0f) - menuOrigem.h);
-    float e = gfx_escala() / gfx_escala_ui();
-    episodios_menu_ancora((GfxRect){ menuOrigem.x * e, menuOrigem.y * e, menuOrigem.w * e, menuOrigem.h * e });
+    float e = gfx_escala_ui();
+    episodios_menu_ancora((GfxRect){ menuOrigem.x / e, menuOrigem.y / e, menuOrigem.w / e, menuOrigem.h / e });
   }
   episodios_menu_desenhar();
   if (menuOrigem.w <= 8.0f) return;
-  if (episodios_menu_painel()) desenhaTemporada(menuOrigem, menuOrigemCol, menuOrigemF, menuOrigemA);
+  if (episodios_menu_painel()) desenhaTemporada(menuOrigem, colTemp(menuOrigemCol), menuOrigemF, menuOrigemA);
   else if (foco.fileira == SEC_EPISODIOS) {
-    desenhaEpisodio(menuOrigem, menuOrigemCol, menuOrigemF,
-                    menuOrigemA * anim_clamp(episodios_menu_anim(),0,1), agora);
+    GfxRect summary;
+    if (episodios_menu_resumo(&summary)) {
+      float e = gfx_escala_ui();
+      summary = (GfxRect){summary.x*e, summary.y*e, summary.w*e, summary.h*e};
+      // The menu rectangle is already in real pixels; do not scale it twice.
+      ESCALA_REAL_INI();
+      float scale = summary.w / 420.0f;
+      int dir;
+      float fade=fabsf(2*episodios_menu_transicao(&dir)-1);
+      float content=anim_clamp(episodios_menu_anim(),0,1)*fade*fade*(3-2*fade);
+      int clip = ajustes_home_layout() == HOME_LAYOUT_DINAMICA;
+      GfxRecorteAnt anterior;
+      if (clip) anterior = gfx_recorte_dentro(summary.x, summary.y, summary.w, summary.h);
+      gfx_transformar(summary.x, summary.y, scale, dir*8*(1-fade), 0);
+      summary.w=420; summary.h=740;
+      desenhaEpisodioEm(summary, menuOrigemCol, 0, content, agora, 1);
+      gfx_sem_transformar();
+      if (clip) gfx_recorte_voltar(anterior);
+      ESCALA_REAL_FIM();
+    }
   }
   menuOrigem.w = 0.0f;   // so vale a caixa do quadro em que a peca foi desenhada
 }
 
+static float secaoAlpha(int r) { return secA[r]; }
+// Shared reveal (revela.h): alpha plus the NV_ENTRA_DY lift, 70 ms per screen
+// row, so the sections on screen at the open arrive as a wave and the ones
+// scrolled into view later still enter instead of popping in.
+static float secaoEntra(int r, Uint32 agora) {
+  float y = conteudoSec[r] - scrollY;
+  if (heroSpecAtivo()) {
+    y = topoSec[r] - scrollY;
+    return r != SEC_TEMPORADAS && secaoPresente(r) && y < NV_TELA_H && y + alturaSecao(r) > 0;
+  }
+  if (!secVisto[r] && y - 80 < NV_TELA_H && y + alturaSecao(r) > 0)
+    secVisto[r] = (agora + (Uint32)revela_onda_atraso(0, (int)(fmaxf(y, 0) / 270.0f))) | 1u;
+  return secVisto[r] ? revela_entra(secVisto[r], 0, agora) : 0.0f;
+}
+
+// Wikiquote supplies the speaker (and sometimes episode in that credit).
+// Add the actor only when this title's cast contains that character.
+static void quoteCredit(int i,char *out,size_t cap) {
+  const char *who=seriefrases_quem(i);
+  const CatItem *ci=cat_item(idx);
+  snprintf(out,cap,"%s",who[0] ? who : "Wikiquote");
+  for (int c=0;ci && c<ci->nElenco;c++) {
+    const char *role=ci->elenco[c].papel;
+    if (role[0] && who[0] && (!strcmp(role,who) || strstr(who,role))) {
+      snprintf(out,cap,"%s · %s",who,ci->elenco[c].nome); break;
+    }
+  }
+}
+
+static void desenhaRodape(int r,float a) {
+  float y=conteudoSec[r]-scrollY;
+  if (y>NV_TELA_H || y+alturaSecao(r)<0) return;
+  if (!heroSpecAtivo()) {
+    const char *title=r==SEC_FRASES ? "Frases" : "Ficha técnica";
+    char caps[100]; idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,i18n(title));
+    txt_tracking(TXT_G20M,caps,243,242,239,96,y-48,a*.6f,3.6f);
+  }
+  if (r==SEC_FRASES) {
+    for (int i=0;i<secaoN(r);i++) {
+      GfxRect card={xItem(r,i)-scrollSec[r],y,760,300};
+      if (card.x>NV_TELA_W || card.x+card.w<0) continue;
+      float f=animFoco[r][i];
+      if (a>.3f) navigationTarget(card.x,card.y,card.w,card.h,ponteiroDetalhe,NULL,r,i);
+      GfxRect zoom=foco_zoom(card,f);
+      int group=!gfx_transformado();
+      if (group) gfx_transformar(card.x+380,y+150,zoom.w/card.w,0,0);
+      moldura(card,22,a); plrui_linha_foco(card,22,f*a);
+      char text[1200],credit[256];
+      snprintf(text,sizeof text,"“%s”",seriefrases_texto(i)); quoteCredit(i,credit,sizeof credit);
+      txt_bloco_corta(TXT_LOG_T34,text,243,242,239,card.x+32,y+30,696,44,a,4);
+      txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME,credit,186,193,204,255,696),card.x+32,y+222,a);
+      txt_desenhar_alpha(txt_linha(TXT_G20M,i18n("OK para ver todas as frases"),160,170,184,255),card.x+32,y+264,a);
+      if (group) gfx_sem_transformar();
+    }
+  } else {
+    LinhaDet rows[NV_DETF_DET_MAXL]; int n=montarDetalhes(rows,NV_DETF_DET_MAXL);
+    float h=alturaSecao(r), width=NV_TELA_W-NV_DETP_X*2;
+    int cols=detalheRetrato() ? 2 : 3;
+    float gap=48, cell=(width-gap*(cols-1))/cols;
+    for (int i=0;i<n;i++) {
+      float x=NV_DETP_X+(i%cols)*(cell+gap), cy=y+(i/cols)*132;
+      char label[168]; idioma_maiusc_em(ajustes_idioma(),label,sizeof label,i18n(rows[i].chave));
+      txt_tracking(TXT_ILHA_HORA,label,243,242,239,x,cy,a*.48f,1.8f);
+      txt_bloco_corta(TXT_ILHA_CORPO,rows[i].valor,243,242,239,x,cy+32,cell,32,a,2);
+    }
+    if (a>.3f) navigationTarget(NV_DETP_X,y,width,h,ponteiroDetalhe,NULL,r,0);
+  }
+}
+
+// Both lists retain the parent row/column. Closing only changes their spring
+// target, so Back plays the full exit and returns to that same card.
+#ifdef NV_TOUCH_UI
+static int toqueLowerRolar(const PonteiroRolagem *e) {
+  if (!lowerList) return 0;
+  int r=toquerol_evento(&toqueLower,e);
+  if (r) { lowerTarget=lowerScroll; lowerScrollVel=0; }
+  return r;
+}
+static void toqueLowerFocar(int i,int unused) { (void)unused; lowerCursor=i; }
+static void toqueLowerFechar(int unused,int unused2) {
+  (void)unused; (void)unused2; lowerList=0;
+}
+#endif
+static void desenhaLowerList(float a) {
+  int quotes=lowerList==2 || (!lowerList && foco.fileira==SEC_FRASES);
+  int n=quotes ? seriefrases_n() : lowerCount();
+  float s=lowerEnter;
+  ponteiro_camada();
+  gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,0,0,0,.30f*a*s);
+  int portrait=detalheRetrato();
+  GfxRect sheet=portrait ? (GfxRect){48,48,NV_TELA_W-96,NV_TELA_H-96} : (GfxRect){120,48,1680,984};
+  gfx_transformar(NV_TELA_W/2,NV_TELA_H/2,.96f+.04f*s,0,24*(1-s));
+  gfx_cor(sheet,30.0f/sheet.h,.07f,.075f,.085f,.94f*a*s);
+  plrui_material(sheet,30,0,a*s);
+  txt_desenhar_alpha(txt_linha(TXT_ILHA_TITULO,i18n(quotes ? "Frases" : "Comentários"),243,242,239,255),sheet.x+48,84,a*s);
+  txt_desenhar_alpha(txt_linha(TXT_ILHA_SUB,i18n("Voltar para fechar"),180,188,200,255),sheet.x+sheet.w-(portrait ? 380 : 350),98,a*s);
+  GfxRect clip={sheet.x+36,166,sheet.w-72,sheet.h-166};
+  float textWidth=clip.w-128;
+#ifdef NV_TOUCH_UI
+  int freeScroll=toquerol_livre(&toqueLower);
+#endif
+  gfx_recorte(clip.x,clip.y,clip.w,clip.h);
+  float cy=clip.y;
+  for (int i=0;i<n;i++) {
+    int ep=lowerFeed();
+    const char *text=quotes ? seriefrases_texto(i) : extras_comentario_spoiler(ep,i) ? i18n("Contém spoiler · OK para ler") :
+      ep ? extras_comentario_ep_texto(i) : extras_comentario_texto(i);
+    char credit[256];
+    if (quotes) quoteCredit(i,credit,sizeof credit);
+    else snprintf(credit,sizeof credit,"%s",ep ? extras_comentario_ep_usuario(i) : extras_comentario_usuario(i));
+    // Measure the same wrapping used below; quotes are never truncated here.
+    float th=txt_bloco(TXT_LOG_T34,text,243,242,239,-10000,-10000,textWidth,44,0,200);
+    float h=fmaxf(180,th+104);
+    if (i==lowerCursor
+#ifdef NV_TOUCH_UI
+        && !freeScroll
+#endif
+    ) {
+      float top=cy-clip.y,bottom=top+h;
+      if (top<lowerTarget) lowerTarget=top;
+      else if (bottom>lowerTarget+clip.h) lowerTarget=bottom-clip.h;
+    }
+    GfxRect row={sheet.x+48,cy-lowerScroll,clip.w-24,h-16};
+    if (row.y+row.h>clip.y && row.y<clip.y+clip.h) {
+#ifdef NV_TOUCH_UI
+      if (lowerList && layout_modo_mobile())
+        ponteiro_alvo_faixa(row.x,row.y,row.w,row.h,clip.y,clip.y+clip.h,toqueLowerFocar,NULL,i,0);
+#endif
+      plrui_linha_foco(row,20,(i<N_ITENS ? lowerFocus[i] : i==lowerCursor ? 1 : 0)*a*s);
+      txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME,credit,174,185,200,255,textWidth),row.x+32,row.y+22,a*s);
+      txt_bloco(TXT_LOG_T34,text,243,242,239,row.x+32,row.y+64,textWidth,44,a*s,200);
+    }
+    cy+=h;
+  }
+  lowerTarget=fmaxf(0,fminf(lowerTarget,cy-clip.y-clip.h));
+  gfx_sem_recorte();
+#ifdef NV_TOUCH_UI
+  if (lowerList && layout_modo_mobile()) {
+    toquerol_vincular(&toqueLower,clip,gfx_escala(),0,cy-clip.y-clip.h,1,&lowerScroll);
+    ponteiro_rolagem(toqueLowerRolar);
+    ponteiro_alvo(sheet.x+sheet.w-400,64,364,80,NULL,toqueLowerFechar,0,0);
+    if (lowerList==1 && lowerScroll+clip.h>=cy-clip.y-180 && lowerFeed() && extras_comentarios_ep_tem_mais())
+      extras_comentarios_ep_mais();
+  }
+#endif
+  gfx_sem_transformar();
+}
+
+#include "homem6.h"
+#include "detail_rolagem.inc"
+
 static void desenhaSecao(int r, float a, Uint32 agora) {
   if (corpoSobArte()) return;
+  if (heroSpecAtivo() && desenhaRolagem(r, a)) return;
+  if (r==SEC_FRASES || r==SEC_DETALHES) {
+    if (secaoN(r)>0) desenhaRodape(r,a*secaoAlpha(r));
+    return;
+  }
+  a *= secaoAlpha(r);
+  if (r == SEC_EPISODIOS && episodios_menu_visivel() && !episodios_menu_painel())
+    a *= 1 - anim_clamp(episodios_menu_anim(), 0, 1);
   int n = secaoN(r);
   // Aba de informacao que nao seja "Criador e elenco": o web TROCA o conteudo
   // da secao (avaliacoes por episodio, fileira de similares, trailer). Nenhum
@@ -7426,66 +10760,35 @@ static void desenhaSecao(int r, float a, Uint32 agora) {
       // Serie com notas por episodio mostra o painel do web; o resto (filme, ou
       // serie sem essa fonte) cai nos cartoes de nota.
       if (ehSerie() && extras_n_temporadas() > 0)
-        desenhaNotasEpisodio(ANC(NV_DETP_X), yAba, a);
+        desenhaNotasEpisodio(NV_DETP_X, yAba, a);
       else
-        desenhaAvaliacoes(ANC(NV_DETP_X), yAba, a);
+        desenhaAvaliacoes(NV_DETP_X, yAba, a);
       return;
     }
     if (r == SEC_ELENCO && aba == ABA_RELACIONADOS) {
-      desenhaRelacionados(ANC(NV_DETP_X), yAba, a, 0, 7); return;
+      desenhaRelacionados(NV_DETP_X, yAba, a, 0, 7); return;
     }
     if (r == SEC_ELENCO && aba == ABA_COLECAO) {
-      desenhaColecao(ANC(NV_DETP_X), yAba,
+      desenhaColecao(NV_DETP_X, yAba,
                      foco.fileira == SEC_ELENCO ? animFoco[SEC_ELENCO][0] : 0.0f, a);
       return;
     }
     if (r == SEC_ELENCO && aba == ABA_COMENTARIOS) {
-      desenhaComentarios(ANC(NV_DETP_X), yAba, a); return;
+      desenhaComentarios(NV_DETP_X, yAba, a); return;
     } }
   if (n <= 0) return;
   // FILME le o layout empilhado; SERIE mantem as coordenadas medidas. Note que
   // na serie o topo do GRUPO e o y de DESENHO sao numeros diferentes (o grupo
   // de temporadas comeca em 1080 e a pilula e desenhada em 1160), por isso as
   // duas constantes coexistem em vez de uma sair da outra.
-  float y;
-  if (!ehSerie()) y = conteudoSec[r];
-  else switch (r) {
-    case SEC_TEMPORADAS: y = epTempY(); break;
-    case SEC_EPISODIOS:  y = epRowY();  break;
-    case SEC_ABAS_INFO:  y = epAbasY();  break;
-    // A SECAO DO TRAKT E EMPILHADA, nao medida: ela vem DEPOIS do elenco e a
-    // altura do elenco varia (nome comprido quebra em duas linhas). O `default`
-    // abaixo mandava ela para epElencoY(), que e o y do PROPRIO elenco — por
-    // isso ela era desenhada por cima dos avatares.
-    //
-    // Consertar o recalcularLayout nao bastou: aquilo governa foco e rolagem, e
-    // este switch e quem escolhe onde DESENHAR. Eram dois numeros para o mesmo
-    // lugar, e so um deles tinha sido corrigido.
-    // Estudios e empilhado como os comentarios: vem DEPOIS da fileira da aba,
-    // e o `default` mandaria ele para o y do elenco — por cima dos avatares.
-    case SEC_AUD_ARCO:
-    case SEC_AUD_RADAR:
-    case SEC_AUD_DIGITAL:
-    case SEC_NOTAS:
-    case SEC_NOTAS_EP:
-    case SEC_PROGTEMP:
-    case SEC_TRAILERS:
-    case SEC_MUSICAS:
-    case SEC_RELACIONADOS:
-    case SEC_FRASES:
-    case SEC_COMENTARIOS:
-    case SEC_ESTUDIOS:    y = conteudoSec[r]; break;
-    default:             y = epElencoY();   break;
-  }
-  y -= scrollY;
+  float y=conteudoSec[r]-scrollY;
 
 #ifdef NV_TOUCH_UI
   if (!(EH_AUD(r) || r == SEC_FRASES || r == SEC_NOTAS || r == SEC_NOTAS_EP || r == SEC_PROGTEMP)) {
-    float rowY = r == SEC_ELENCO && ajustes_vidro() ? elencoCartao(0, y).y : y;
-    float fim = 0.0f, topo = fmaxf(0.0f, rowY), base = fminf(NV_TELA_H, y + alturaSecao(r));
+    float fim = 0.0f, topo = fmaxf(0.0f, y), base = fminf(NV_TELA_H, y + alturaSecao(r));
     for (int i = 0; i < n; i++) fim = fmaxf(fim, xItem(r, i) + larguraItem(r, i));
-    toquerol_vincular(&toqueSec[r], (GfxRect){ANC(NV_DETP_X), topo, NV_TELA_W - ANC(NV_DETP_X) * 2, fmaxf(0, base - topo)},
-                     gfx_escala(), 0, fim - (NV_TELA_W - ANC(NV_DETP_X)), 0, &scrollSec[r]);
+    toquerol_vincular(&toqueSec[r], (GfxRect){NV_DETP_X, topo, NV_TELA_W - NV_DETP_X * 2, fmaxf(0, base - topo)},
+                     gfx_escala(), 0, fim - (NV_TELA_W - NV_DETP_X), 0, &scrollSec[r]);
   }
 #endif
 
@@ -7506,57 +10809,69 @@ static void desenhaSecao(int r, float a, Uint32 agora) {
   // que a fileira e, e o rotulo acima dela repetia a palavra duas vezes em
   // linhas seguidas. No FILME cada secao continua carregando o proprio nome,
   // porque la nao existe a barra de abas para dizer o que e o que.
-  { const char *cab = cabecalhoDe(r);   // na serie: Trailers e Estudios
+  {
+    const char *cab = heroSpecAtivo() ? NULL : cabecalhoDe(r);
     if (cab) {
-      TxtLinha lc = txt_linha(TXT_HEADLINE, cab, 245, 248, 255, 255);
-      txt_desenhar_alpha(lc, ANC(NV_DETP_X), y - lc.h - NV_DETF_CAB_GAP, a);
+      char caps[160]; idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,i18n(cab));
+      txt_tracking(TXT_G20M,caps,243,242,239,NV_DETP_X,y-48,a*.6f,3.6f);
+    }
+    const char *dica = dicaSecao(r);
+    if (dica) {
+      TxtLinha l = txt_linha(TXT_G20M,i18n(dica),243,242,239,140);
+      // Comments draw their own kicker at y (cards below it): same baseline here.
+      txt_desenhar_alpha(l,NV_TELA_W-96-l.w,y-(r == SEC_COMENTARIOS ? -2 : 46),a*.85f);
     } }
   { float alt = alturaSecao(r);
-    float rowY = r == SEC_ELENCO && ajustes_vidro() ? elencoCartao(0, y).y : y;
-    if (rowY > NV_TELA_H || y + alt < -40.0f) return; }
+    if (y > NV_TELA_H || y + alt < -40.0f) return; }
 
   // O resumo da temporada ESCOLHIDA, acima das pilulas. Depois do culling (ele
   // desenha acima de `y`, dentro da mesma faixa) e antes do laco de colunas,
   // porque nao pertence a nenhuma pilula: e uma linha por FILEIRA. Em filme
   // secaoN(SEC_TEMPORADAS) ja devolveu 0 e nao se chega aqui.
-  if (r == SEC_TEMPORADAS) resumoTemporada(ANC(NV_DETP_X), y, a);
+  if (r == SEC_TEMPORADAS) {
+#ifdef NV_DESKTOP_UI
+    if (layout_desktop_ativo()) {
+      char caps[100]; idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,i18n("Episódios"));
+      txt_tracking(TXT_G20M,caps,243,242,239,NV_DETP_X,y-44,a*.9f,0);
+    }
+#endif
+    if (epModerno()) {
+      char caps[100]; idioma_maiusc_em(ajustes_idioma(),caps,sizeof caps,i18n("Episódios"));
+      txt_tracking(TXT_G20M,caps,243,242,239,96,y-44,a*.6f,3.6f);
+    }
+    resumoTemporada(NV_DETP_X,y,a);
+  }
   // O grafico e UM desenho; as colunas focaveis sao posicoes dentro dele.
   if (r == SEC_PROGTEMP) {
-    tgraf_desenhar(tgraf_dados(idx), ANC(NV_DETP_X), y, NV_TELA_W - ANC(NV_DETP_X) * 2,
-                   nivel >= 1 && foco.fileira == SEC_PROGTEMP ? foco.coluna : -1,
-                   temporadaEm(temporada), a, agora);
+    const TgDados *td = tgraf_dados(idx);
+    if (tgraf_existe(td))
+      tgraf_desenhar(td, NV_DETP_X, y, NV_TELA_W - NV_DETP_X * 2,
+                     nivel >= 1 && foco.fileira == SEC_PROGTEMP ? foco.coluna : -1,
+                     temporadaEm(temporada), a, agora);
     return;
   }
 
-  // The row owns its card culling; column zero may already be offscreen.
-  if (r == SEC_COMENTARIOS) desenhaComentarios(ANC(NV_DETP_X), y, a);
-
+  if (r==SEC_NOTAS) desenhaNotasTiles(NV_DETP_X-scrollSec[r],y,a);
+  if (r==SEC_COMENTARIOS) desenhaComentarios(NV_DETP_X,y,a);
   for (int c = 0; c < n && c < N_ITENS; c++) {
     float f = animFoco[r][c];
     float x = xItem(r, c) - scrollSec[r];
     float w = larguraItem(r, c);
-    // Episodes have only a focus rim/zoom, no wide shadow. Keep the
-    // protruding pixels, but do not request textures or lay out hidden cards.
-    float margin = r == SEC_EPISODIOS ? fmaxf(w * FOCO_ZOOM * 0.5f, NV_ANEL_FOCO + 10.0f) : ANC(NV_DETP_X);
-    if (x > NV_TELA_W + (r == SEC_EPISODIOS ? margin : 0.0f) || x + w < -margin) continue;
-    if (ponteiro_ativo() && a > 0.3f && c < secaoColunas(r) && alturaAlvo(r) > 0.0f)
-      ponteiro_alvo(x, y,
-                    w, alturaAlvo(r), ponteiroDetalhe, NULL, r, c);
+    if (x > NV_TELA_W || x + w < -w) continue;
+    if (a > 0.3f && c < secaoColunas(r) && alturaAlvo(r) > 0.0f)
+      ponteiro_alvo(x, r==SEC_NOTAS ? y+notaY(c) : y,
+                    w, r==SEC_NOTAS ? notaAlturaCel(c) : alturaAlvo(r), ponteiroDetalhe, NULL, r, c);
     switch (r) {
       case SEC_TEMPORADAS: {
-        GfxRect b = { x, y, w, NV_DETP_TEMP_H };
+        GfxRect b = { x, y, w, epTempH() };
         if (ehShuffle(c)) { desenhaShuffle(b, f, a); break; }
         if (foco.fileira == r && c == foco.coluna) { menuOrigem = b; menuOrigemCol = posTemp(c); menuOrigemF = f; menuOrigemA = a; }
-        desenhaTemporada(b, posTemp(c), f, a); break;
+        desenhaTemporada(b, c, f, a); break;
       }
       case SEC_EPISODIOS: {
         GfxRect b = { x, y, epCardW(), epCardH() };
         if (foco.fileira == r && c == foco.coluna) { menuOrigem = b; menuOrigemCol = c; menuOrigemF = f; menuOrigemA = a; }
-        int clip = gfx_cortar_invisiveis;
-        gfx_cortar_invisiveis = 1;
-        desenhaEpisodio(b, c, f, a, agora);
-        gfx_cortar_invisiveis = clip;
-        break;
+        desenhaEpisodio(b, c, f, a, agora); break;
       }
       case SEC_ABAS_INFO: {
         desenhaAbaInfo(x, y, c, f, a);
@@ -7576,27 +10891,28 @@ static void desenhaSecao(int r, float a, Uint32 agora) {
         } else desenhaRelacionados(x, y, a, c, c + 1);
         break;
       case SEC_COLECAO:
-        if (c == 0) desenhaColecao(x, y, f, a);
+        if (c==0) desenhaColecao(x,y,f,a);
         break;
-      case SEC_COMENTARIOS: break; // Already drawn before column culling.
+      case SEC_MUSICAS:
+        if (c == 0) desenhaMusicas(x, y, f, a);
+        break;
+      case SEC_COMENTARIOS: break;
       // UMA VEZ SO, e nao uma por coluna: as colunas destas duas sao posicoes
       // dentro de um desenho unico (o episodio em destaque, a frase em
       // destaque), como os cartazes de "Mais como este" no filme. A altura
       // medida volta para o empilhamento do proximo quadro.
       case SEC_AUD_ARCO:
-        if (c == 0) desenhaNumeros(ANC(NV_DETP_X), y, a);
+        if (c == 0) desenhaNumeros(NV_DETP_X, y, a,
+                                   nivel && foco.fileira == r ? foco.coluna : foco.colunaLembrada[r]);
         break;
       case SEC_FRASES:
-        if (c == 0) frasesAlt = desenhaFrases(ANC(NV_DETP_X), y, a);
+        if (c == 0) frasesAlt = desenhaFrases(NV_DETP_X, y, a);
         break;
       case SEC_NOTAS:
-        if (c == 0) notasui_fontes_desenhar(notasDados(), ANC(NV_DETP_X), y, a, animFoco[SEC_NOTAS]);
+        // Horizontal scroll brings each source and Friends into view.
         break;
       case SEC_ESTUDIOS:
         desenhaEstudio(x, y, c, f, a);
-        break;
-      case SEC_MUSICAS:
-        if (c == 0) desenhaMusicas(x, y, f, a);
         break;
       case SEC_DETALHES: desenhaDetalhes(x, y, f, a); break;
       default: desenhaElenco(x, y, c, f, a); break;
@@ -7620,49 +10936,27 @@ static void desenhaEsqueletoEpisodios(float a) {
   if (yt < NV_TELA_H && yt + NV_DETP_TEMP_H > 0) {
     for (c = 0; c < 3; c++) {
       float w = c == 0 ? 238.0f : 214.0f;
-      GfxRect p = { ANC(NV_DETP_X) + c * 276.0f, yt, w, NV_DETP_TEMP_H };
+      GfxRect p = { NV_DETP_X + c * 276.0f, yt, w, NV_DETP_TEMP_H };
       gfx_cor(p, 0.5f, 0.17f, 0.18f, 0.20f, a * 0.62f);
     }
   }
   if (ye < NV_TELA_H && ye + epCardH() > 0) {
     for (c = 0; c < 3; c++) {
-      float x = ANC(NV_DETP_X) + c * epCardPasso();
-      const int m = epModerna();
-      if (!m) {
-        GfxRect thumb = {x, ye, epCardW(), epThumbH()};
-        GfxRect info = {x, ye + epThumbH() + 10, epCardW(), epCardH() - epThumbH() - 18};
-        gfx_cor(thumb, NV_DETP_EP_RAIO / thumb.h, .105f, .11f, .12f, a * .82f);
-        gfx_cor(info, 20.0f / info.h, .071f, .075f, .086f, .98f * a);
-        gfx_cor((GfxRect){x + 18, info.y + 38, 292, 25}, .5f, .25f, .26f, .28f, a * .62f);
-        for (int line = 0; line < epSinLinhas(); line++)
-          gfx_cor((GfxRect){x + 18, info.y + 72 + line * 29, epCardW() - 36, 18},
-                  .5f, .20f, .21f, .23f, a * .52f);
-        continue;
-      }
+      float x = NV_DETP_X + c * epCardPasso();
       GfxRect card = { x, ye, epCardW(), epCardH() };
-      GfxRect selo = { x + NV_DETP_EP_PAD, ye + (m ? NV_DETP_EPM_SELO_Y : NV_DETP_EP_SELO_Y),
+      GfxRect selo = { x + NV_DETP_EP_PAD, ye + NV_DETP_EP_SELO_Y,
                        108.0f, NV_DETP_EP_SELO_H };
-      GfxRect titulo = { x + (m ? NV_DETP_EPM_TEXTO_X : NV_DETP_EP_PAD),
-                         ye + (m ? epThumbH() + NV_DETP_EPM_TIT_DY : NV_DETP_EP_TIT_Y),
+      GfxRect titulo = { x + NV_DETP_EP_PAD, ye + NV_DETP_EP_TIT_Y,
                          292.0f, 25.0f };
-      GfxRect sin1 = { titulo.x, ye + (m ? epThumbH() + NV_DETP_EPM_SIN_DY : NV_DETP_EP_SIN_Y),
-                       epTextoW(), 18.0f };
+      GfxRect sin1 = { x + NV_DETP_EP_PAD, ye + NV_DETP_EP_SIN_Y,
+                       NV_DETP_EP_TEXTO_W, 18.0f };
       GfxRect sin2 = { sin1.x, sin1.y + NV_DETP_EP_LD_SIN, 420.0f, 18.0f };
-      GfxRect sin3 = { sin1.x, sin2.y + NV_DETP_EP_LD_SIN, 460.0f, 18.0f };
-      GfxRect sin4 = { sin1.x, sin3.y + NV_DETP_EP_LD_SIN, 380.0f, 18.0f };
-      GfxRect sin5 = { sin1.x, sin4.y + NV_DETP_EP_LD_SIN, 420.0f, 18.0f };
-      GfxRect meta = { titulo.x, ye + epThumbH() + NV_DETP_EPM_META_DY, 320, 16 };
-      gfx_cor(card, NV_DETP_EP_RAIO / card.h,
+      gfx_cor(card, NV_DETP_EP_RAIO / epCardH(),
               0.105f, 0.11f, 0.12f, a * 0.82f);
       gfx_cor(selo, 0.48f, 0.19f, 0.20f, 0.22f, a * 0.70f);
       gfx_cor(titulo, 0.5f, 0.25f, 0.26f, 0.28f, a * 0.62f);
       gfx_cor(sin1, 0.5f, 0.20f, 0.21f, 0.23f, a * 0.52f);
       gfx_cor(sin2, 0.5f, 0.20f, 0.21f, 0.23f, a * 0.52f);
-      if (!m) continue;
-      gfx_cor(meta, 0.5f, 0.20f, 0.21f, 0.23f, a * 0.52f);
-      gfx_cor(sin3, 0.5f, 0.20f, 0.21f, 0.23f, a * 0.52f);
-      gfx_cor(sin4, 0.5f, 0.20f, 0.21f, 0.23f, a * 0.52f);
-      gfx_cor(sin5, 0.5f, 0.20f, 0.21f, 0.23f, a * 0.52f);
     }
   }
 }
@@ -7674,11 +10968,11 @@ static void desenhaEsqueletoRelacionados(float y, float a) {
   int c;
   if (y > NV_TELA_H || y + REL_CARD_H < -40.0f) return;
   for (c = 0; c < 5; c++) {
-    float x = ANC(NV_DETP_X) + c * (REL_CARD_W + REL_CARD_GAP);
+    float x = NV_DETP_X + c * (REL_CARD_W + REL_CARD_GAP);
     GfxRect card = { x, y, REL_CARD_W, REL_CARD_H };
     GfxRect tit  = { x, y + REL_CARD_H + 12.0f, REL_CARD_W * 0.82f, 20.0f };
     GfxRect ano  = { x, y + REL_CARD_H + 40.0f, 62.0f, 15.0f };
-    if (x + REL_CARD_W > NV_TELA_W - ANC(NV_DETP_X)) break;
+    if (x + REL_CARD_W > NV_TELA_W - NV_DETP_X) break;
     gfx_cor(card, raioCartaz(REL_CARD_W, REL_CARD_H), 0.133f, 0.133f, 0.133f, a * 0.82f);
     gfx_cor(tit, 0.5f, 0.22f, 0.23f, 0.25f, a * 0.55f);
     gfx_cor(ano, 0.5f, 0.20f, 0.21f, 0.23f, a * 0.45f);
@@ -7692,9 +10986,9 @@ static void desenhaEsqueletoElenco(float a) {
   float y = conteudoSec[SEC_ELENCO] - scrollY;
   if (y > NV_TELA_H || y + NV_DETF_EL_ALT < -40.0f) return;
   { TxtLinha lc = txt_linha(TXT_HEADLINE, "Elenco", 245, 248, 255, 255);
-    txt_desenhar_alpha(lc, ANC(NV_DETP_X), y - lc.h - NV_DETF_CAB_GAP, a); }
+    txt_desenhar_alpha(lc, NV_DETP_X, y - lc.h - NV_DETF_CAB_GAP, a); }
   for (int c = 0; c < 6; c++) {
-    float x = ANC(NV_DETP_X) + c * NV_DETP_EL_PASSO;
+    float x = NV_DETP_X + c * NV_DETP_EL_PASSO;
     GfxRect av = { x + (NV_DETP_EL_W-NV_DETP_EL_AVATAR)*.5f, y, NV_DETP_EL_AVATAR, NV_DETP_EL_AVATAR };
     GfxRect nome = { x, y + NV_DETP_EL_AVATAR + NV_DETP_EL_NOME_DY + 4.0f,
                      c % 2 ? 150.0f : 184.0f, 20.0f };
@@ -7713,6 +11007,9 @@ static void desenhaEsqueletoElenco(float a) {
 // o mesmo raio dos outros.
 
 static void desenhaPessoa(float a) {
+  filmo_desenhar(a);
+  return;
+#if 0 /* legacy cast grid — replaced by filmo 2.1 on TV and desktop */
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
   gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, a);
 
@@ -7720,7 +11017,7 @@ static void desenhaPessoa(float a) {
   // 640 unico decodificava o retrato inteiro para 280 de cartao. Ver
   // tests/artemenor.c.
   { GLuint t = pessoa_foto()[0] ? tex_obter_larg(pessoa_foto(), PES_FOTO_W) : 0;
-    GfxRect r = { ANC(NV_DETP_X), 96.0f, PES_FOTO_W, PES_FOTO_H };
+    GfxRect r = { NV_DETP_X, 96.0f, PES_FOTO_W, PES_FOTO_H };
     if (t) {
       gfx_tex_aspect_atual = tex_aspecto(pessoa_foto());
       gfx_rect(r, t, GFX_CARD, 0, 0, 0, raioCartaz(PES_FOTO_W, PES_FOTO_H), 0, 0, 0, a);
@@ -7732,15 +11029,15 @@ static void desenhaPessoa(float a) {
   { float y = 96.0f + PES_FOTO_H + 32.0f;
     TxtLinha ln = txt_linha_corta(TXT_TITULO3, pessoa_nome(), 245, 248, 255, 255,
                                   PES_FOTO_W);
-    txt_desenhar_alpha(ln, ANC(NV_DETP_X), y, a);
+    txt_desenhar_alpha(ln, NV_DETP_X, y, a);
     y += ln.h + 10.0f;
     if (pessoa_area()[0]) {
       TxtLinha la = txt_linha(TXT_DET_META2, pessoa_area(), 150, 154, 163, 255);
-      txt_desenhar_alpha(la, ANC(NV_DETP_X), y, a * 0.9f);
+      txt_desenhar_alpha(la, NV_DETP_X, y, a * 0.9f);
       y += la.h + 18.0f;
     }
     if (pessoa_bio()[0])
-      txt_bloco(TXT_DET_META2, pessoa_bio(), 190, 195, 205, ANC(NV_DETP_X), y,
+      txt_bloco(TXT_DET_META2, pessoa_bio(), 190, 195, 205, NV_DETP_X, y,
                 PES_FOTO_W, 32.0f, a * 0.9f, 6);
   }
 
@@ -7750,44 +11047,38 @@ static void desenhaPessoa(float a) {
     txt_desenhar_alpha(lt, x0, 96.0f, a);
 #ifdef NV_TOUCH_UI
     float topo = 96.0f + lt.h + 28.0f, area = NV_TELA_H - 24.0f - topo;
-    if (telefoneui_ativo()) {
-      if (!toquerol_livre(&toquePessoa)) toquePessoaOffset = pessoaLinha * (PES_CARD_H + 92.0f);
-      toquerol_vincular(&toquePessoa, (GfxRect){x0, topo, NV_TELA_W - x0, area}, gfx_escala(),
-                       0, ((n + pessoaColunas() - 1) / pessoaColunas()) * (PES_CARD_H + 92.0f) - area, 1, &toquePessoaOffset);
-      ponteiro_rolagem(toquePessoaRolar);
-      gfx_recorte(x0, topo, NV_TELA_W - x0, area);
-    }
+    if (!toquePessoa.livre) toquePessoaOffset = pessoaLinha * (PES_CARD_H + 92.0f);
+    toquerol_vincular(&toquePessoa, (GfxRect){x0, topo, NV_TELA_W - x0, area}, gfx_escala(),
+                     0, ((n + pessoaColunas() - 1) / pessoaColunas()) * (PES_CARD_H + 92.0f) - area, 1, &toquePessoaOffset);
+    ponteiro_rolagem(toquePessoaRolar);
+    gfx_recorte(x0 - 16.0f, topo - 16.0f, NV_TELA_W - x0 + 32.0f, area + 16.0f);
 #endif
     for (i = 0; i < n; i++) {
       int col = i % pessoaColunas(), lin = i / pessoaColunas();
       float x = x0 + col * (PES_CARD_W + PES_CARD_GAP);
       float y = 96.0f + lt.h + 28.0f + (lin - pessoaLinha) * (PES_CARD_H + 92.0f);
 #ifdef NV_TOUCH_UI
-      if (telefoneui_ativo()) {
-        y = topo + lin * (PES_CARD_H + 92.0f) - toquePessoaOffset;
-        if (y + PES_CARD_H + 92.0f < topo || y > topo + area) continue;
-      } else
-#endif
+      y = topo + lin * (PES_CARD_H + 92.0f) - toquePessoaOffset;
+      if (y + PES_CARD_H + 92.0f < topo || y > topo + area) continue;
+#else
       if (lin < pessoaLinha) continue;
+#endif
       GfxRect r = { x, y, PES_CARD_W, PES_CARD_H };
-      const char *po = posterprov_card(pessoa_credito_imdb(i), pessoa_credito_tmdb(i),
-                                        pessoa_credito_tipo(i), pessoa_credito_poster(i));
+      const char *po = pessoa_credito_poster(i);
       GLuint t = po[0] ? tex_obter_larg(po, PES_CARD_W) : 0;
 #ifdef NV_TOUCH_UI
-      if (telefoneui_ativo())
-        ponteiro_alvo_faixa(r.x, r.y, r.w, PES_CARD_H + 92.0f, topo, topo + area, toquePessoaFocar, NULL, i, 0);
-      else {
-#endif
-        if (y + PES_CARD_H > NV_TELA_H - 24.0f) break;
-#ifdef NV_TOUCH_UI
-        ponteiro_alvo(r.x, r.y, r.w, PES_CARD_H + 92.0f, toquePessoaFocar, NULL, i, 0);
-      }
+      ponteiro_alvo_faixa(r.x, r.y, r.w, PES_CARD_H + 92.0f, topo, topo + area, toquePessoaFocar, NULL, i, 0);
+#else
+      if (y + PES_CARD_H > NV_TELA_H - 24.0f) break;
 #endif
       if (i == pessoaFoco) { pesFocoRect = r; snprintf(pesFocoArte, sizeof pesFocoArte, "%s", po); }
       // Foco da Home (focoprof.h): anel so com o ajuste ligado, senao cresce.
       { float fp = i == pessoaFoco ? 1.0f : 0.0f;
         foco_anel(r, raioCartaz(PES_CARD_W, PES_CARD_H), fp, a);
         r = foco_zoom(r, fp); }
+#ifdef NV_DESKTOP_UI
+      gfx_recorte(x0, topo, NV_TELA_W - x0, area);
+#endif
       if (t) {
         gfx_tex_aspect_atual = tex_aspecto(po);
         gfx_rect(r, t, GFX_CARD, i == pessoaFoco ? 1.0f : 0.0f, 0, 0,
@@ -7812,9 +11103,10 @@ static void desenhaPessoa(float a) {
           } } }
     }
 #ifdef NV_TOUCH_UI
-    if (telefoneui_ativo()) gfx_sem_recorte();
+    gfx_sem_recorte();
 #endif
   }
+#endif
 }
 
 
@@ -7826,6 +11118,15 @@ static void desenhaPessoa(float a) {
 // fundo (dono, 05/10: "nos Ajustes ta melhor"). 36%: um pouco acima dos 28%.
 #define DET_VEU_BORRADA 0.36f
 
+// Keep an accent-tinted veil until the actual backdrop can fade in.
+static void fundoEsperaArte(GfxRect r, float alpha) {
+  if (alpha <= .004f) return;
+  float cr, cg, cb;
+  ajustes_acento(&cr, &cg, &cb);
+  gfx_cor(r, 0, NV_COR_FUNDO_R + cr * .12f,
+          NV_COR_FUNDO_G + cg * .12f, NV_COR_FUNDO_B + cb * .12f, alpha);
+}
+
 // FOLHA + TIRA DE CARTOES do carrossel. A folha e um gfx_cor opaco de tela
 // cheia, que gfx_rect transforma em glClear; cada cartao e UM quad opaco
 // (GFX_JANELA) com os cantos no SDF. Na abertura a folha sobe sobre a home e
@@ -7836,6 +11137,7 @@ static void carFundo(void) {
   float expandida = 1.0f - cartao, salvaAmb = nv_ambiente_forca;
   const char *arteAtual = arteDe(idx);
   GLuint texAtual = arteAtual ? tex_obter_hero(arteAtual) : 0;
+  float arteAlpha = revela_arte(&revFundo, texAtual != 0, SDL_GetTicks());
   int k, modo = fundo_modo();
   int comTrailer = trailerFade > 0.005f && trailer_aberto() && !trailer_cheia();
   int especial = !comTrailer && (modo == FUNDO_FROST ||
@@ -7858,10 +11160,12 @@ static void carFundo(void) {
       fundo_borrada_veu(DET_VEU_BORRADA);
       fundo_desenhar_modo(modo, tela, 0.0f, arteAtual, expandida * a);
       fundo_borrada_veu(-1.0f);
-      if (pg > 0.005f) gfx_cor(tela, 0.0f, 0.043f, 0.047f, 0.055f, 0.55f * pg * expandida * a); // vidro-ok: full-screen scrim
+      if (pg > 0.005f) gfx_cor(tela, 0.0f, 0.043f, 0.047f, 0.055f, 0.55f * pg * expandida * a);
       nv_ambiente_forca = 1.0f;
     } else gfx_ambiente(expandida * a);
   }
+  if (!especial && !comTrailer)
+    fundoEsperaArte(tela, expandida * a * (1.0f - arteAlpha));
   veuPag = especial ? 1.0f : (1.0f - pg) * ajustes_detalhe_veu();
   veu = veuPag + (CAR_VEU - veuPag) * cartao;
   gfx_janela_atual[0] = h.x / NV_TELA_W; gfx_janela_atual[1] = h.y / NV_TELA_H;
@@ -7881,17 +11185,13 @@ static void carFundo(void) {
       // opaca fica), a arte apaga por cima com trailerFade quando o primeiro
       // quadro chega, e o veu sozinho (cor r=0) segue por cima do video.
       if (k == carAplicado && trailerFade > 0.005f && trailer_aberto() && !trailer_cheia()) {
-        float veuTrailer = veu * (1.0f - 0.85f * trailercinema_t(&trailerCinema) * expandida);
-        // Video pleno (a arte ja apagou): furo + veu numa camada so.
-        if (!tex || trailerFade >= 0.995f) {
-          gfx_furo_raio_veu(r, raio / r.h, veuTrailer, 0.85f * pg, expandida, ak * trailerFade);
-          continue;
-        }
         gfx_furo_raio(r, raio / r.h);
         gfx_tex_aspect_atual = tex ? tex_aspecto(arte) : 0.0f;
         if (tex && trailerFade < 0.995f)
           gfx_rect(r, tex, GFX_JANELA, veu, 0.85f * pg, 1.0f - cartao, raio / r.h, 1, 1, 1, ak * (1.0f - trailerFade));
-        gfx_rect(r, 0, GFX_JANELA, veuTrailer, 0.85f * pg, expandida, raio / r.h, 0, 0, 0, ak * trailerFade);
+        gfx_rect(r, 0, GFX_JANELA,
+                 veu * (1.0f - 0.85f * trailercinema_t(&trailerCinema) * expandida),
+                 0.85f * pg, expandida, raio / r.h, 0, 0, 0, ak * trailerFade);
         continue;
       }
       if (!tex) {
@@ -7901,9 +11201,10 @@ static void carFundo(void) {
         else gfx_cor(r, raio / r.h,
                      NV_COR_FUNDO_R + (0.16f - NV_COR_FUNDO_R) * cartao,
                      NV_COR_FUNDO_G + (0.17f - NV_COR_FUNDO_G) * cartao,
-                     NV_COR_FUNDO_B + (0.19f - NV_COR_FUNDO_B) * cartao, ak);
+                     NV_COR_FUNDO_B + (0.19f - NV_COR_FUNDO_B) * cartao, ak * cartao);
         continue;
       }
+      if (k == carAplicado) ak *= arteAlpha;
       gfx_tex_aspect_atual = tex_aspecto(arte);
       if (arteDetalheEhPoster(carIdx[k]) && expandida > 0.0f) {
         // O cartaz reserva converge para o mesmo encaixe contido da pagina.
@@ -7923,15 +11224,12 @@ static void carFundo(void) {
   gfx_janela_atual[2] = gfx_janela_atual[3] = 1.0f;
 }
 
-// "O QUE ACHOU?" AINDA SEM RESPOSTA (reacao.h): uma linha discreta no canto
-// inferior direito, so no topo da pagina e sem nada aberto por cima. CIMA na
-// linha de botoes abre o cartao (detail_evento); aberto, ele desenha aqui.
+// The shared rating island opens through OK on Rate or Your rating.
+// 2.1: the corner hint sat on the first section header (Classificação, season
+// summary); the mock's "Sua nota" tile is the prompt, so only the open card draws.
 static void reacaoPendente(float s) {
-  int livre = nivel == 0 && scrollY < 1.0f && !pessoaAberta && !colListaAberta && !amtui_aberta() &&
-              !detmais_aberto() &&
-              !episodios_menu_aberto() && trocaarte_visivel() < 0.005f;
-  if (!livre && !reacao_aberta()) return;
-  reacao_detalhe_dica(cat_item(idx), livre ? s : 0.0f);
+  (void)s;
+  if (reacao_aberta()) reacao_detalhe_dica(cat_item(idx), 0.0f);
 }
 
 // O FUNDO DA PAGINA DO TITULO, inteiro, numa funcao so.
@@ -7944,43 +11242,6 @@ static void reacaoPendente(float s) {
 // juntarem, a troca e AQUI e em mais lugar nenhum. O conteudo da pagina nao
 // depende da arte nitida para ter contraste — o veu de leitura do heroi
 // (veuLeitura) e desenhado por cima, fora desta funcao.
-// Alpha of the first two series rows (seasons and episodes).
-static float epLinhaAlfa(void) {
-  float a2 = fase2();
-  float aTopo = a2 * (1.0f - trailercinema_t(&trailerCinema)) * (1.0f - trocaarte_visivel());
-  return aTopo > corpoAlpha(a2) ? aTopo : corpoAlpha(a2);
-}
-
-static int epFuros(GfxRect *holes) {
-  int n = 0;
-  // Only the opaque thumbnail occludes; the panel needs the page beneath it.
-  if (epLinhaAlfa() * gfx_opacidade_grupo < .999f) return 0;
-  // Glass captures this backdrop before thumbnails repaint, including the
-  // 68 px sampling fringe. Keep the complete source intact while frost is on.
-  if (ajustes_vidro() && ajustes_vidro_fosco()) return 0;
-  if (!epModerna() || corpoSobArte() || corpoOculto(ehSerie()) ||
-      fase2() < .999f || trocaarte_visivel() > .001f ||
-      trailercinema_t(&trailerCinema) > .001f || ajustes_desfocar_nao_assistidos()) return 0;
-  for (int c = 0; c < epVisiveis() && c < N_ITENS && c < DET_REV_EP; c++) {
-    const CatEp *ep = cat_episodio(idx, epAbsoluto(c));
-    float x = xItem(SEC_EPISODIOS, c) - scrollSec[SEC_EPISODIOS];
-    if (x > NV_TELA_W || x + epCardW() < 0 || !ep || !ep->thumb[0]) continue;
-    if (!tex_obter_larg(ep->thumb, epCardW())) continue;
-    // Translucent/absent panels need the existing page background beneath them.
-    GfxRect th = {x, epRowY()-scrollY, epCardW(), epThumbH()};
-    // Match the complete card's focus transform without adding backdrop fill.
-    float ft=anim_clamp(animFoco[SEC_EPISODIOS][c],0,1), scale=1+.035f*ft;
-    th.x-=epCardW()*(scale-1)*.5f;
-    th.y-=epCardH()*(scale-1)*.5f+8*ft;
-    th.w*=scale; th.h*=scale;
-    // Keep corners and their antialias fringe; only the solid interior occludes.
-    float inset = (NV_DETP_EP_RAIO + 2)*scale;
-    holes[n++] = (GfxRect){th.x+inset, th.y+2, th.w-2*inset, th.h-4};
-    holes[n++] = (GfxRect){th.x+2, th.y+inset, th.w-4, th.h-2*inset};
-  }
-  return n;
-}
-
 static void detalheFundo(float s) {
   if (!detail_cobre_tela() && !carDesenhaFundo()) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
@@ -8010,21 +11271,40 @@ static void detalheFundo(float s) {
   backdropRect(&alvo, &aEntrada);
   const char *arte = arteDe(idx);
   if (carDesenhaFundo()) { carFundo(); return; }
+  // The zoom and settled page share the same base, background mode and veil.
+  // Keep the tinted base while artwork decodes; reveal it without a black frame.
+  if (!detalheRetrato() && !heroServidor()) {
+    if (heroSpecAtivo()) alvo.y -= rolagemSubida();
+    else {
+      alvo.y -= scrollY * .32f;
+      aEntrada *= anim_clamp(1.0f - scrollY / 1800.0f, 0, 1);
+    }
+  }
   int artePoster = arteDetalheEhPoster(idx);
   int modo = fundo_modo();
   // Com o trailer de fundo tocando, o video e o hero: o caminho de sempre.
   int comTrailer = trailerFade > 0.005f && trailer_aberto() && !trailer_cheia();
   // Backdrop em tela cheia: pede o teto de 1920.
   GLuint tex = arte ? tex_obter_hero(arte) : 0;
+  float arteAlpha = revela_arte(&revFundo, tex != 0, SDL_GetTicks());
   if (pg > 0.01f && !detail_cobre_tela()) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     gfx_cor(tela, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, pg);
   }
+  // HERO [spec] (srj7l): no topo a arte e LIMPA (cover, sem a vinheta legada) e
+  // Os veus da prancha são aplicados depois da arte. A rolagem preserva o
+  // backdrop disponível e o desenho de reserva cobre a falta de imagem.
+  if (heroSpecAtivo() && !comTrailer && tex && !artePoster) {
+    fundoEsperaArte(alvo, aEntrada * (1.0f - arteAlpha));
+    desenhaArteDetalhe(alvo, tex, arte, 0, arteAlpha * aEntrada, pg);
+    return;
+  }
   // Frost independe da textura; a arte e apenas a camada opcional do topo.
   if (modo == FUNDO_ARTE || comTrailer ||
       (modo != FUNDO_FROST && (artePoster || !tex))) {
-    desenhaArteDetalhe(alvo, tex, arte, artePoster,
-                       tex ? aEntrada * (1.0f - 0.85f * pg) : 1.0f, pg);
+    if (!comTrailer) fundoEsperaArte(alvo, aEntrada * (1.0f - arteAlpha));
+    if (tex) desenhaArteDetalhe(alvo, tex, arte, artePoster,
+                               arteAlpha * aEntrada * (1.0f - 0.85f * pg), pg);
     return;
   }
   { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
@@ -8032,7 +11312,7 @@ static void detalheFundo(float s) {
     fundo_desenhar_modo(modo, tela, 0.0f, arte, aEntrada);
     fundo_borrada_veu(-1.0f);
     // Ao rolar: o veu do .dt-cobre do imersivo (50-60%) por cima das cores.
-    if (pg > 0.005f) gfx_cor(tela, 0.0f, 0.043f, 0.047f, 0.055f, 0.55f * pg * aEntrada); } // vidro-ok: full-screen scrim
+    if (pg > 0.005f) gfx_cor(tela, 0.0f, 0.043f, 0.047f, 0.055f, 0.55f * pg * aEntrada); }
   // A arte nitida do topo, vazando nas bordas (o GFX_DETALHE com o caminho
   // "vazar": alfa = 1 - vinheta, em vez de misturar no #0d0d0d).
   if (tex && (1.0f - pg) * aEntrada > 0.005f) {
@@ -8050,7 +11330,7 @@ static void detalheFundo(float s) {
     // ~30 fps, clr 22 ms + swap 21 ms). O teto de 0,998 que havia aqui
     // obrigava o caminho misturado; sem fundo intacto o caminho continua o
     // misturado (o "vazar"), com alfa 1 em vez de 0,998.
-    gfx_rect(alvo, tex, GFX_DETALHE, 1.0f, 0, 0, 0.0f, 0, 0, 0, aEntrada * (1.0f - pg));
+    gfx_rect(alvo, tex, GFX_DETALHE, 1.0f, 0, 1, 0.0f, 0, 0, 0, arteAlpha * aEntrada * (1.0f - pg));
     gfx_tex_aspect_atual = 0.0f;
     nv_ambiente_forca = salva;
   }
@@ -8064,7 +11344,6 @@ static void maisDesenhar(void) {
 }
 
 static void detail_desenhar_(Uint32 agora) {
-  if (musicaui_aberta()) { musicaui_desenhar(agora); return; }
 #ifdef NV_TOUCH_UI
   toqueDetalheSincronizarModo();
 #endif
@@ -8088,6 +11367,23 @@ static void detail_desenhar_(Uint32 agora) {
     if (trailer_mostra_video()) gfx_furo(tela);
     else gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
     { const CatItem *ct = cat_item(idx);
+      // Hero [spec] (ZnzeM): a moldura nova, com a busca de 10 s nas dicas,
+      // em todo alvo nativo (webOS incluso: a moldura mede pela tela ativa).
+      if (heroSpecAtivo()) {
+        if (trailer_osd_visivel()) {
+          DetHeroTrailer tr;
+          tr.serie = ct ? ct->titulo : "";
+          { char nm[96];
+            int kk = -1, f = trailer_fonte_tocando(nm, sizeof nm, &kk);
+            snprintf(trailerCheioNome, sizeof trailerCheioNome, "%s", nm[0] ? nm : i18n("Trailer"));
+            tr.nome = trailerCheioNome;
+            tr.k = f == TRF_YOUTUBE && kk >= 0 ? kk + 1 : 0;
+            tr.n = f == TRF_YOUTUBE && kk >= 0 ? extras_n_trailers() : 0; }
+          tr.pos = trailer_posicao(); tr.dur = video_duracao();
+          tr.pausado = trailer_pausado();
+          dethero_trailer_moldura(&tr, 1.0f);
+        }
+      } else
       trailer_osd_desenhar(ct ? ct->titulo : "", 1.0f); }
     return;
   }
@@ -8097,13 +11393,25 @@ static void detail_desenhar_(Uint32 agora) {
                    0, docFim - NV_TELA_H, 1, &scrollY);
   if (t > .99f && !saindo) ponteiro_rolagem(toqueDetalheRolar);
 #endif
-  // TITULO <-> EPISODIOS NO FROST (#205, C9/TCL lentas nos dois sentidos): a
-  // arte apaga e o veu sobe por baixo do vidro que rola, e cada quadro
-  // recapturava e redesfocava o fundo. Um quarto de pg por captura, e uma so
-  // para a cauda da mola (a 2% do fim); a exata volta com pg parado.
-  { float d = fabsf(pg - pgAlvo);
-    if (d > 0.002f) gfx_vidro_fundo_passo(d > 0.02f ? (int)(pg * 4.0f) : 4); }
   detalheFundo(s);
+  if (heroSpecAtivo() && !carDesenhaFundo()) rolagemVeus(s);
+  if (heroSpecAtivo() && !rolagemTransitando() && pg > .85f)
+    rolagemLogo(a2 * anim_clamp((pg-.85f)/.15f,0,1));
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo() && !heroServidor() && !carDesenhaFundo() && trailerFade<.005f) {
+    // The Mac board keeps art above the fold and a quiet floor under captions.
+    // Use the existing dithered scrims and honor the background darkness setting.
+    float veil=s*ajustes_detalhe_veu(), edge=fmaxf(0,NV_TELA_H*.75f-scrollY);
+    gfx_veu_css((GfxRect){0,0,NV_TELA_W,NV_TELA_H},2,1,.78f,.82f*veil);
+    gfx_veu_css((GfxRect){0,-scrollY,NV_TELA_W,NV_TELA_H*.75f},0,0,.65f,.98f*veil);
+    gfx_cor((GfxRect){0,edge,NV_TELA_W,NV_TELA_H-edge},0,0,0,0,.98f*veil);
+  }
+#endif
+  if (heroServidor()) {
+    // Full-screen reading scrim follows the page reveal and scroll.
+    gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0,
+            .025f, .031f, .038f, .44f * s * (1 - pg));
+  }
   // O veu de leitura do heroi: fora do fundo, para valer sobre qualquer fundo
   // (arte nitida, borrada ou frost). Sai com a rolagem, com o modo cinema do
   // trailer e no cartao do carrossel (que tem o veu proprio).
@@ -8143,7 +11451,16 @@ static void detail_desenhar_(Uint32 agora) {
           dyCar = -CAR_TEXTO_SOBE * carTxt;
           aCar = anim_clamp(1.0f - fabsf(carOff - (float)carAplicado) * 4.0f, 0.0f, 1.0f);
         }
-        heroWeb(a2 * k * f * aCar, -scrollY + (1.0f - a2) * NV_TELA_H * 0.05f + c * NV_CINEMA_DESCE + dyCar);
+        // 2.1 TV: the bottom-anchored info would peek at the top edge once the
+        // first section is focused (scroll 870); it fades out on the way up.
+        float aRola = detalheRetrato() ? 1.0f : anim_clamp(1.0f - (scrollY - 500.0f) / 340.0f, 0.0f, 1.0f);
+        float dyHero = -scrollY;
+        if (heroSpecAtivo()) {
+          dyHero = -rolagemSubida();
+          aRola = rolagemTransitando() ? anim_clamp(1-rolagemEntrada/.4f,0,1) : 1-pg;
+          if (nivel && !rolagemTransitando() && !anim_politica_reduzida) aRola = 0;
+        }
+        heroWeb(a2 * k * f * aCar * aRola, dyHero + (saindo ? (1.0f - a2) * NV_TELA_H * 0.05f : 0.0f) + c * NV_CINEMA_DESCE + dyCar);
         heroDx = 0.0f;
       } else {
         heroWeb(NV_TXTGATE_AQUECER, -scrollY + NV_TELA_H * 0.05f);
@@ -8159,29 +11476,59 @@ static void detail_desenhar_(Uint32 agora) {
     if (pessoaAberta) { ponteiro_camada(); desenhaPessoa(s); }
     if (colListaAberta) { ponteiro_camada(); desenhaListaColecao(s); }
     if (episodios_menu_aberto()) ponteiro_camada();
-    reacaoPendente(s);
     maisDesenhar();
+    reacaoPendente(s);
     if (amtui_aberta()) { ponteiro_camada(); amtui_desenhar(agora); }
-  if (sinopse_aberta()) sinopse_desenhar();
+    heroSpecOverlays();
+    if (sinopse_aberta()) sinopse_desenhar();
     return;
   }
-  desenhaEsqueletoEpisodios(a2 > pg ? a2 : pg);
-  desenhaEsqueletoElenco(corpoAlpha(a2));
+  if (!heroSpecAtivo()) {
+    desenhaEsqueletoEpisodios(a2 > pg ? a2 : pg);
+    desenhaEsqueletoElenco(corpoAlpha(a2));
+  }
   // As duas fileiras da primeira tela da serie entram com o heroi, e nao com
   // a rolagem (pg fica em 0 com o foco nelas).
-  for (int r = 0; r < N_SECOES; r++)
-    desenhaSecao(r, (ehSerie() && (r == SEC_TEMPORADAS || r == SEC_EPISODIOS))
-                    ? epLinhaAlfa() : corpoAlpha(a2), agora);
+  { float aTopo = a2 * (1.0f - trailercinema_t(&trailerCinema)) * (1.0f - trocaarte_visivel());
+    for (int r = 0; r < N_SECOES; r++) {
+      float e = secaoEntra(r, agora);
+      if (e <= 0.0f) continue;
+      int sobe = e < .999f && !gfx_transformado();
+      if (sobe) gfx_transformar(0, 0, 1, 0, (1 - e) * NV_ENTRA_DY);
+      desenhaSecao(r, e * ((ehSerie() && (r == SEC_TEMPORADAS || r == SEC_EPISODIOS))
+                      ? (aTopo > corpoAlpha(a2) ? aTopo : corpoAlpha(a2)) : corpoAlpha(a2)), agora);
+      if (sobe) gfx_sem_transformar();
+    } }
   // POR CIMA de tudo: a ficha e outra tela, nao uma secao desta.
   // O ponteiro (#99) nao alcanca a pagina por baixo de nenhuma das duas.
   if (pessoaAberta) { ponteiro_camada(); desenhaPessoa(s); }
-  if (colListaAberta) { ponteiro_camada(); desenhaListaColecao(s); }
+  if (colListaAberta || colListaEntrada>.005f) {
+    float previousAlpha=gfx_opacidade_grupo;
+    ponteiro_camada();
+    gfx_transformar(NV_TELA_W*.5f,NV_TELA_H*.5f,.96f+.04f*colListaEntrada,0,24*(1-colListaEntrada));
+    gfx_opacidade_grupo*=colListaEntrada;
+    desenhaListaColecao(s);
+    gfx_opacidade_grupo=previousAlpha; gfx_sem_transformar();
+  }
   // E o menu de visto por cima da ficha tambem: ele e o ultimo a abrir.
   if (episodios_menu_aberto()) ponteiro_camada();
-  reacaoPendente(s);
+  if (lowerList || lowerEnter>.005f) desenhaLowerList(s);
+  if (studioBrowse && vertudo_aberta()) { ponteiro_camada(); vertudo_desenhar(agora); }
+  if (comInteiro>=0) {
+    int ep=ehSerie() && comentEp;
+    GfxRect folha={240,220,1440,640};
+    gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,0,0,0,.42f*s);
+    plrui_material(folha,30,0,s);
+    const char *nome=ep ? extras_comentario_ep_usuario(comInteiro) : extras_comentario_usuario(comInteiro);
+    const char *texto=ep ? extras_comentario_ep_texto(comInteiro) : extras_comentario_texto(comInteiro);
+    txt_desenhar_alpha(txt_linha(TXT_HEADLINE,nome,240,242,246,255),folha.x+48,folha.y+40,s);
+    txt_bloco(TXT_DET_META2,texto,220,224,232,folha.x+48,folha.y+110,folha.w-96,36,s,12);
+  }
   menuDeVisto(agora);
   maisDesenhar();
+  reacaoPendente(s);
   if (amtui_aberta()) { ponteiro_camada(); amtui_desenhar(agora); }
+  heroSpecOverlays();
   if (sinopse_aberta()) sinopse_desenhar();
 }
 
@@ -8198,29 +11545,85 @@ static void ultimoEpisodio(int *t, int *e) {
   }
 }
 
-int detail_indice(void) { return idx; }
-int detail_pediu_reproduzir(void) { int v = pedReproduzir; pedReproduzir = 0; return v; }
+// Revalidated on every read, not only in detail_atualizar: app.c reads the
+// index for the source search and Play earlier in the same frame, and a
+// catalogue rebuild in between left it on whoever took the old slot for that
+// frame (another title's sources, then Play started that title).
+int detail_indice(void) { if (aberto) revalidarIdx(); return idx; }
+int detail_tem_servidores(void) { return aberto && servidoresDisponiveis; }
+int detail_pediu_reproduzir(void) { int v = pedReproduzir; pedReproduzir = 0; pedReproduzirExterno = 0; return v && aberto && !saindo; }
 // Pedido de reproducao vindo de FORA da tela (OK no card de "Continuar
 // assistindo", issue #93): o quadro seguinte cai no mesmo ramo de
 // detail_pediu_reproduzir do app.c, com a pagina ja aberta por baixo.
-void detail_pedir_reproduzir(void) { pedReproduzir = 1; }
-int detail_pediu_abrir(void) { int v = pedAbrir; pedAbrir = -1; return v; }
+// Preserve an already-queued Detail user Play over router requests.
+void detail_pedir_reproduzir(void) { if (aberto && !saindo && !pedReproduzir) { pedReproduzir = 1; pedReproduzirExterno = 1; } }
+int detail_pedido_usuario_pendente(void) { return aberto && !saindo && ((pedReproduzir && !pedReproduzirExterno) || pedDoInicio); }
+extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
+
+int detail_pediu_abrir(void) {
+  int v = pedAbrir;
+  pedAbrir = -1;
+  if (v >= 0 && farolsinal_uso_limpar_alvo) farolsinal_uso_limpar_alvo(NULL);
+  return v;
+}
+void detail_trilha_notar(void) { trilhaPendente = 1; }
 void detail_volta_notar(int novo) {
+  int trilha = trilhaPendente;
+  trilhaPendente = 0;
+  if (trilha) trilhaVolta = nVolta;
   if (voltando) { voltando = 0; return; }       // esta troca E a volta: nao empilha
-  if (!aberto || saindo || novo == idx || idx < 0) return;
+  if (!aberto || saindo || (!trilha && novo == idx) || idx < 0) return;
   if (nVolta == (int)(sizeof voltaPilha / sizeof *voltaPilha)) {
     memmove(voltaPilha, voltaPilha + 1, sizeof voltaPilha - sizeof *voltaPilha);
+    memmove(voltaEstado,voltaEstado+1,sizeof voltaEstado-sizeof *voltaEstado);
     nVolta--;
   }
+  voltaEstado[nVolta].fileira=foco.fileira; voltaEstado[nVolta].coluna=foco.coluna;
+  voltaEstado[nVolta].nivel=nivel; voltaEstado[nVolta].botao=botao;
+  voltaEstado[nVolta].temporada=temporada; voltaEstado[nVolta].aba=abaInfo;
+  voltaEstado[nVolta].y=scrollY;
+  memcpy(voltaEstado[nVolta].colunas,foco.colunaLembrada,sizeof voltaEstado[nVolta].colunas);
   voltaPilha[nVolta++] = idx;
+  if (trilha) trilhaVolta = nVolta;
 }
-// Consume only on the same title that received the request: a stale
-// action would mark the newly opened detail as watched on Trakt.
+// Consume only on the same title that received the request.
+// O pedido com a identidade: id e tipo do titulo em que ele foi feito, se a
+// pagina ainda e esse titulo (a mesma regra de detail_pediu_assistido).
+int detail_pediu_assistido_alvo(char *imdb, size_t n, char *tipo, size_t nt) {
+  return detail_pediu_assistido_intencao(imdb, n, tipo, nt, NULL);
+}
+int detail_pediu_assistido_intencao(char *imdb, size_t n, char *tipo, size_t nt, int *marcar) {
+  const CatItem *ci;
+  int v = pedAssistido, intencao = pedAssistidoIntencao;
+  char id[sizeof pedAssistidoId], tp[sizeof pedAssistidoTipo];
+  if (marcar) *marcar = -1;
+  // CHAMADO A CADA QUADRO (app.c): sem pedido, ou com a ficha fechada, nada
+  // mais — nem revalidarIdx, que com a ficha fechada poderia reinserir no
+  // catalogo o ultimo titulo aberto (cat_acrescentar da copia).
+  if (!v) return 0;
+  pedAssistido = 0; pedAssistidoIntencao = -1;
+  snprintf(id, sizeof id, "%s", pedAssistidoId);
+  snprintf(tp, sizeof tp, "%s", pedAssistidoTipo);
+  pedAssistidoId[0] = pedAssistidoTipo[0] = 0;
+  if (!aberto || saindo) return 0;
+  revalidarIdx();
+  ci = cat_item(idx);
+  // A OBRA DA PAGINA (id + tipo da abertura, ou o tipo incerto confirmado
+  // serie), nao o slot relido: o filme homonimo republicado no indice nao e
+  // esta pagina, e a serie dela segue valendo pelo pedido.
+  if (idxImdb[0] && idxTemCopia) {
+    if (strcmp(idxImdb, id) || (tp[0] && !maisTipoDaObra(tp, idxCopia.tipo))) return 0;
+  } else if (!ci || strcmp(ci->imdb, id) || (tp[0] && strcmp(ci->tipo, tp))) return 0;
+  if (imdb && n) snprintf(imdb, n, "%s", id);
+  if (tipo && nt) snprintf(tipo, nt, "%s", tp[0] ? tp : idxTemCopia ? idxCopia.tipo : ci ? ci->tipo : "");
+  if (marcar) *marcar = intencao;
+  return 1;
+}
 int detail_pediu_assistido(void) {
   const CatItem *ci;
   int v = pedAssistido;
   char id[sizeof pedAssistidoId];
-  pedAssistido = 0;
+  pedAssistido = 0; pedAssistidoIntencao = -1;
   snprintf(id, sizeof id, "%s", pedAssistidoId);
   pedAssistidoId[0] = 0;
   ci = cat_item(idx);
@@ -8234,20 +11637,61 @@ int detail_pediu_amigos(char *imdb, size_t tam) {
   if (imdb && tam) snprintf(imdb, tam, "%s", c ? c->imdb : "");
   return 1;
 }
+int detail_fonte_servidor(void) { int p = fonteServidorPedida; fonteServidorPedida = -1; return p; }
 int detail_pediu_fontes(void)     { int v = pedFontes;     pedFontes = 0;     return v; }
+int detail_pediu_relogio(void) { int p = pediuRelogio; pediuRelogio = 0; return p; }
+int detail_relogio_navegavel(void) {
+  return aberto && !musicaui_visivel() && !saindo && !sinopse_aberta() && !corpoSobArte() &&
+         !trailer_cheia() && !trocaarte_aberto() && !reacao_aberta() &&
+         !amtui_aberta() && !detmais_aberto() && !episodios_menu_aberto() &&
+         !lowerList && !studioBrowse &&
+         !trailerCinema.oculta;
+}
 // O episodio travado com o pedido, se havia um card/menu por tras dele.
 // 0/0 = a folha e do titulo (hold no primario, botao "..."): sem trava.
 int detail_pediu_fontes_ep(int *t, int *e) {
   int tt = pedFontesT, te = pedFontesE;
   pedFontesT = pedFontesE = 0;
   if (t) *t = tt; if (e) *e = te;
-  return tt > 0 && te > 0;
+  return tt >= 0 && te > 0;
 }
-int detail_pediu_explorar(void)   { int v = pedExplorar;   pedExplorar = 0;   return v; }
+int detail_pediu_explorar(void)   { int v = pedExplorar;   pedExplorar = 0;
+                                    pedExplorarSelo = -1; pedExplorarSeloId = 0;
+                                    pedExplorarFio[0] = 0; return v; }
+// Versao com destino: devolve o tipo do selo (FP_SELO_*), o id e o fio que o
+// Farol resolveu, para o roteador abrir a toca filtrada (FAROL46B/F).
+int detail_pediu_explorar_selo_id(int *tipo, char *fio, size_t capFio, int32_t *seloId) {
+  int v = pedExplorar;
+  pedExplorar = 0;
+  if (tipo) *tipo = pedExplorarSelo;
+  if (fio && capFio) snprintf(fio, capFio, "%s", pedExplorarFio);
+  if (seloId) *seloId = pedExplorarSeloId;
+  pedExplorarSelo = -1;
+  pedExplorarSeloId = 0;
+  pedExplorarFio[0] = 0;
+  return v;
+}
+int detail_pediu_explorar_selo(int *tipo, char *fio, size_t capFio) {
+  return detail_pediu_explorar_selo_id(tipo, fio, capFio, NULL);
+}
 // "Reproduzir desde o inicio" ainda cai no mesmo caminho do primario: o
 // roteador so sabe abrir o player no ponto salvo. Consumir o pedido aqui evita
 // que ele fique pendurado.
-int detail_pediu_do_inicio(void)  { int v = pedDoInicio;   pedDoInicio = 0;   return v; }
+int detail_pediu_alvo_travado(char *imdb, size_t n, int *t, int *e, unsigned *ciclo) {
+  return detail_pediu_alvo_travado_obra(imdb, n, NULL, 0, t, e, ciclo);
+}
+int detail_pediu_alvo_travado_obra(char *imdb, size_t n, char *tipo, size_t nt, int *t, int *e, unsigned *ciclo) {
+  int v = pedAlvoTem;
+  pedAlvoTem = 0;
+  if (!v) return 0;
+  if (tipo && nt) snprintf(tipo, nt, "%s", pedAlvoTipo);
+  if (imdb && n) snprintf(imdb, n, "%s", pedAlvoImdb);
+  if (t) *t = pedAlvoT;
+  if (e) *e = pedAlvoE;
+  if (ciclo) *ciclo = pedAlvoCiclo;
+  return 1;
+}
+int detail_pediu_do_inicio(void)  { int v = pedDoInicio;   pedDoInicio = 0;   return v && aberto && !saindo; }
 
 // Uma vez por pedido: a pagina saiu por ESQUERDA e quer a barra lateral no
 // lugar. app.c le depois de detail_aberto() virar 0.
@@ -8273,12 +11717,11 @@ int detail_sob_menu_ativo(void) { return sobMenu; }
 
 // ESCALA DE TEXTO E COMPONENTES (escala.h): as entradas publicas ligam a camada
 // de texto; o corpo mede NV_TELA_W/H na tela virtual dela.
-void detail_evento(const SDL_Event *e) { TXT_INI(); detail_evento_(e); TXT_FIM(); }
-void detail_atualizar(float dt, Uint32 agora) { TXT_INI(); detail_atualizar_(dt, agora); TXT_FIM(); }
+#define DET_INI() TXT_INI()
+void detail_evento(const SDL_Event *e) { DET_INI(); detail_evento_(e); TXT_FIM(); }
+void detail_atualizar(float dt, Uint32 agora) { DET_INI(); detail_atualizar_(dt, agora); TXT_FIM(); }
 void detail_desenhar(Uint32 agora) {
-  int clip = gfx_cortar_invisiveis;
-  if (epModerna() && nivel >= 1 && foco.fileira == SEC_EPISODIOS)
-    gfx_cortar_invisiveis = 1;
-  TXT_INI(); detail_desenhar_(agora); TXT_FIM();
-  gfx_cortar_invisiveis = clip;
+  navigationCount=0; DET_INI(); detail_desenhar_(agora);
+  if (musicaui_visivel()) musicaui_desenhar(agora);
+  TXT_FIM();
 }

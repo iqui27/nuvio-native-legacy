@@ -37,6 +37,7 @@
 #include "ponteiro.h"
 #include "rolagemtoque.h"
 #include "telefonecartao.h"
+#include "farolenvio.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,6 +47,7 @@
 #ifndef NV_VERSAO
 #define NV_VERSAO "dev"
 #endif
+#include "nvbackend.h"
 #ifndef NV_REC_URL
 #define NV_REC_URL ""
 #endif
@@ -243,6 +245,8 @@ static int por(const char *id, int tipo, const char *titulo, const char *texto, 
   int i;
   // DISPENSADO NAO VOLTA (avisodisp.h): nem na lista, nem na ilha, nem depois
   // de reiniciar. A chave e o evento; um evento novo tem outra chave.
+  // Update notices follow the device setting (Matis94): off = no queue.
+  if (tipo == AV_UPDATE && !ajustes_update_notifications()) return 0;
   if (avisodisp_tem(id)) return 0;
   for (i = 0; i < n; i++) if (!strcmp(itens[i].id, id)) {
     snprintf(itens[i].titulo, sizeof itens[i].titulo, "%s", titulo);
@@ -363,6 +367,22 @@ static int idHead(const char **cab, char *aut, size_t nAut, char *via, size_t nV
   cab[0] = aut; cab[1] = via; cab[2] = "Content-Type: application/json"; cab[3] = NULL;
   return 1;
 }
+
+// O MESMO cabecalho de conta do registro para o envio do Farol (farolenvio.c,
+// issue 18). Chamado so no fio de envio: sessao_token_copiar pode renovar.
+int avisos_registro_cabecalhos(const char **cab, char *aut, size_t nAut,
+                               char *via, size_t nVia, char *chave, size_t nChave) {
+  if (!cab || !aut || !via || !chave) return 0;
+  return idHead(cab, aut, nAut, via, nVia, chave, nChave);
+}
+// O painel de envio le AvisosEnvio e FarolEnvioInfo pelos mesmos motivos.
+_Static_assert(FAROLENVIO_M_OK == AVISOS_ENVIO_OK, "motivo OK");
+_Static_assert(FAROLENVIO_M_SERVIDOR == AVISOS_ENVIO_SERVIDOR, "motivo SERVIDOR");
+_Static_assert(FAROLENVIO_M_OFFLINE == AVISOS_ENVIO_OFFLINE, "motivo OFFLINE");
+_Static_assert(FAROLENVIO_M_PRAZO == AVISOS_ENVIO_PRAZO, "motivo PRAZO");
+_Static_assert(FAROLENVIO_M_CONEXAO == AVISOS_ENVIO_CONEXAO, "motivo CONEXAO");
+_Static_assert(FAROLENVIO_M_CONTA == AVISOS_ENVIO_CONTA, "motivo CONTA");
+_Static_assert(FAROLENVIO_M_INDISPONIVEL == AVISOS_ENVIO_INDISPONIVEL, "motivo INDISPONIVEL");
 
 static void jsonEsc(char *dst, size_t tam, const char *s) {
   size_t u = 0;
@@ -741,7 +761,9 @@ static int tvWebosLinha(char *linha, size_t cap, char *modeloOut, size_t capMode
     fclose(f);
   }
   if (!buf[0][0] && !buf[1][0]) { snprintf(linha, cap, "[tv] webos: /var/run/nyx ilegivel"); if (modeloOut) snprintf(modeloOut, capModelo, "webos"); return 0; }
-  if (!nyxCampo(buf[0], "product_id", modelo, sizeof modelo)) nyxCampo(buf[0], "device_name", modelo, sizeof modelo);
+  // `device_name` NAO: e o nome que a pessoa da a TV ("TV da Ana"), dado
+  // pessoal (auditoria r2 de #856). So o codigo de fabrica, ou nada.
+  if (!nyxCampo(buf[0], "product_id", modelo, sizeof modelo)) nyxCampo(buf[0], "model_name", modelo, sizeof modelo);
   nyxCampo(buf[0], "hardware_id", placa, sizeof placa);
   nyxCampo(buf[1], "webos_release", versao, sizeof versao);
   nyxCampo(buf[1], "webos_manufacturing_version", build, sizeof build);
@@ -790,8 +812,14 @@ int avisos_enviar_arranque(const char *relato, const char *tv, int segundos) {
 }
 #endif
 
+#ifdef NV_TPK
+static char quedaAnterior[712];   // os registros de falha da sessao anterior (queda.h)
+#endif
 void avisos_iniciar(void) {
   char *m;
+#ifdef NV_TPK
+  long caiuS = -1;   // o "t=" do ultimo sinal de vida da sessao que caiu
+#endif
 #ifdef NV_WEBOS
   tvWebos();
   // Antes de tudo: o relato da queda anterior entra no log desta sessao (e
@@ -801,6 +829,25 @@ void avisos_iniciar(void) {
 #ifdef NV_WEBOS
       arranque_espelhar_queda();   // o relato continua tambem em /tmp (#317)
 #endif
+    } }
+#elif defined(NV_TPK)
+  /* .tpk (owner 27-28/10): every fault is recorded, CHAINED to CoreCLR's
+   * handler (the process is .NET's; queda.h, modo registro), tagged .NET or
+   * native, with the session time. The last session's records move aside
+   * here and are printed below, once the mark says whether it crashed. */
+  { char qd[700];
+    if (dados_caminho(qd, sizeof qd, "queda.txt") && strlen(qd) + 9 < sizeof quedaAnterior) {
+      char ult[720], antUlt[720];
+      snprintf(quedaAnterior, sizeof quedaAnterior, "%s.ant", qd);
+      snprintf(ult, sizeof ult, "%s.ult", qd);
+      snprintf(antUlt, sizeof antUlt, "%s.ult", quedaAnterior);
+      remove(quedaAnterior); remove(antUlt);
+      rename(qd, quedaAnterior); rename(ult, antUlt);
+      queda_armar_registro(qd, SDL_GetTicks());
+      /* One line per start: the reporter is on, and which build this is (the
+       * compile time tells two CI builds of the same version apart). */
+      printf("[queda] crash reporter armed (build %s %s)\n", __DATE__, __TIME__);
+      fflush(stdout);
     } }
 #endif
   vistosLer();
@@ -839,6 +886,9 @@ void avisos_iniciar(void) {
     free(m);
     printf("[avisos] a sessao anterior (%s, %s) nao se despediu: marca presente; %s\n",
            v, crashQuando, sinal[0] ? sinal : "no last signal (old mark)");
+#ifdef NV_TPK
+    { const char *t = strstr(sinal, " t="); if (t) caiuS = strtol(t + 3, NULL, 10); }
+#endif
     fflush(stdout);
 #ifdef __EMSCRIPTEN__
     lerLogAnterior();
@@ -855,6 +905,12 @@ void avisos_iniciar(void) {
       (void)por(id, AV_CRASH, tit, txt, NULL);
       pthread_mutex_unlock(&trava); }
   }
+#ifdef NV_TPK
+  /* Os registros de falha da sessao anterior, agora que se sabe se ela caiu:
+   * a ultima falha de uma sessao que caiu e a fatal (a hora dela contra o t=
+   * do ultimo sinal de vida acima). */
+  if (quedaAnterior[0]) queda_relatar_sessao(quedaAnterior, crashDetectado, caiuS, stdout);
+#endif
   marcaGravar();
   canalProximo = SDL_GetTicks() + 8000;   // depois da home, nao junto com ela
   // DEMONSTRACAO: NUVIO_AVISOS_DEMO=1 poe um item de cada tipo na lista, para
@@ -1089,7 +1145,9 @@ static void colherLocais(void) {
       char id[72], txt[200];
       snprintf(id, sizeof id, "update:%s", v);
       snprintf(txt, sizeof txt, i18n("Versão %s disponível. Você está na %s."), v, NV_VERSAO);
-      novos += por(id, AV_UPDATE, i18n("Atualização disponível"), txt, v);
+      // Off also drops a notice queued while it was on (not a dismissal).
+      if (!ajustes_update_notifications()) tirar(id);
+      else novos += por(id, AV_UPDATE, i18n("Atualização disponível"), txt, v);
     } }
   // Agenda: lembretes vencidos (agendaviso.c continua abrindo o cartao dele;
   // aqui fica o rastro na lista para quem fechou o cartao sem ler).
@@ -1281,6 +1339,7 @@ static const char *icone(int tipo) {
 static RecItem recDaIlha;              // a recomendacao que o modal mostra
 static void anunciarItem(const Aviso *it) {
   char chave[96], txt[240], f1[200], f2[200];
+  if (it->tipo == AV_UPDATE && !ajustes_update_notifications()) return;
   IlhaAvisoEx e;
   static IlhaModal m;
   memset(&e, 0, sizeof e);
@@ -1361,14 +1420,11 @@ static void anunciarItem(const Aviso *it) {
       snprintf(m.texto, sizeof m.texto, "%s", it->texto);
       snprintf(m.icone, sizeof m.icone, "aj_triangle-alert");
       m.tipo = ILHA_ERRO; m.nBotoes = 2;
-      snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Enviar registro"));
-      snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_send");
       snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Aviso"));
       m.cabecalho = 1;
-      snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Agora não"));
-      m.nBotoes = 3;
-      snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Dispensar"));
-      snprintf(m.botaoIcone[2], sizeof m.botaoIcone[2], "aj_x");
+      m.focoInicial = 0;
+      snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Agora não"));
+      snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Enviar registro"));
       e.modal = &m;
       break;
     default:
@@ -1451,8 +1507,8 @@ void avisos_ilha_acao(const char *chave, int botao) {
       // Primeira vez: a ilha pergunta onde o + salva e grava depois (ilhasalvar.c).
       if (!ilhasalvar_perguntar(ci, 1)) {
         salvos_definir(ci, 1);
-        // O Trakt so se a pessoa pediu (o mesmo criterio do "+", app.c).
-        if (ajustes_salvos_no_trakt()) trakt_watchlist(ci->imdb, 1);
+        // O provedor remoto segue a mesma fila duravel do "+" da pagina.
+        ilhasalvar_remoto_fila(ci, 1);
         ilhasalvar_aviso(ci, 1);
       }
     }
@@ -1462,8 +1518,7 @@ void avisos_ilha_acao(const char *chave, int botao) {
   } else if (!strncmp(id, "update:", 7)) {
     if (botao == 1) pediuCodigo = AVISOS_ABRIR_ATUALIZACAO;
   } else if (!strncmp(id, "crash:", 6)) {
-    if (botao == 1) enviarAgora();
-    else if (botao == 3) { avisos_dispensar(id); return; }
+    if (botao == 2) enviarAgora();
   } else if (botao == 2) {
     // O aviso do dono (e idioma, modo seguro): Fechar | Dispensar.
     avisos_dispensar(id);
@@ -1578,7 +1633,7 @@ void avisos_lista_desenhar_ptr(float x, float y0, float w, float a, int focoLinh
       else {
         gfx_rect((GfxRect){ row.x - 14.0f, row.y - 2.0f, row.w + 28.0f, row.h + 30.0f }, 0,
                  GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, .30f * a);
-        gfx_cor(row, 22.0f / row.h, .169f, .176f, .204f, a);
+        gfx_cor(row, 22.0f / row.h, NV_COR_FOCO_RGB, a);
       }
     }
     // O disco do icone: branco a 8 % (o ".dsc" do mockup), o icone a 85 %.
@@ -1631,7 +1686,7 @@ void avisos_lista_desenhar_ptr(float x, float y0, float w, float a, int focoLinh
     if (f) {
       if (gfx_foco_placa(row, 22.0f / row.h, 1.0f, a)) { /* Shared accent plate. */ }
       else if (ajustes_vidro()) gfx_cor(row, 22.0f / row.h, 1, 1, 1, .12f * a);
-      else gfx_cor(row, 22.0f / row.h, .169f, .176f, .204f, a);
+      else gfx_cor(row, 22.0f / row.h, NV_COR_FOCO_RGB, a);
     }
     if (ajustes_vidro()) gfx_cor((GfxRect){ x + AVL_PADX, y + 16.0f, 52.0f, 52.0f }, 0.5f, 1, 1, 1, .08f * a);
     else gfx_cor((GfxRect){ x + AVL_PADX, y + 16.0f, 52.0f, 52.0f }, 0.5f, .141f, .149f, .173f, a);

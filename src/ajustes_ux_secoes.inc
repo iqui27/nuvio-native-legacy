@@ -172,7 +172,7 @@ enum {
   AJC_N
 };
 static int ajCenaSecao(int op) {
-  if (ajLegendaPrincipal(op) || op == AJ_LEG1_RESTAURAR) return AJC_IDI_FAIXAS;
+  if (ajLegendaPrincipal(op) || op == AJ_LEG1_RESTAURAR || op == AJ_LEG_ESTILO_LIGADO) return AJC_IDI_FAIXAS;
   if (ajLegendaSecundaria(op)) return AJC_IDI_LEGENDA2;
   switch (op) {
     case AJ_LANDSCAPE: case AJ_HERO: case AJ_HERO_CHEIO: case AJ_FUNDO_DIN: case AJ_FUNDO_DIN_COR: case AJ_HERO_CATALOGOS: case AJ_HERO_TRANSICAO: case AJ_HERO_GENERO:
@@ -182,14 +182,13 @@ static int ajCenaSecao(int op) {
     case AJ_FIL_ORDEM: case AJ_FIL_LIMITE: case AJ_ITENS_FILEIRA: case AJ_ESPACO_FILEIRAS: case AJ_ESPACO_TITULOS: case AJ_OCULTAR_NLANC: case AJ_NOTAS_HOME:
     case AJ_ROTULOS: case AJ_NOME_ADDON: case AJ_SUFIXO_TIPO: case AJ_SELO_VISTO: case AJ_ABAS_ESTILO:
     case AJ_OCULTAR_FILMES_VISTOS: case AJ_BIB_HOME: case AJ_AMIGOS_ESTILO:
-      return AJC_HOME_FILEIRAS;
     case AJ_TITULO_FIL: case AJ_PALCO_FUNDO:
-      return AJC_APA_FILEIRAS;
+      return AJC_HOME_FILEIRAS;
     case AJ_MENU_TOPO: case AJ_RAIL_MODERNA: case AJ_RAIL: case AJ_MENU_EXPLORAR: case AJ_MENU_GUIA: case AJ_MENU_AGENDA:
-    case AJ_MENU_PERFIL: case AJ_RAIL_BLUR: case AJ_DESCOBRIR: case AJ_MIC_BUSCA:
+    case AJ_MENU_ESPORTES: case AJ_MENU_PERFIL: case AJ_RAIL_BLUR: case AJ_DESCOBRIR: case AJ_MIC_BUSCA: case AJ_PECA: case AJ_PECA_PAREAR:
       return AJC_HOME_BARRA;
     case AJ_PS_FUNDO: case AJ_PS_CONTINUAR: return AJC_HOME_PERFIL;
-    case AJ_DET_VEU: case AJ_DET_DATA_CHEIA: case AJ_DET_BLUR_NAO_VISTOS: case AJ_EP_TAMANHO: return AJC_TIT_APARECE;
+    case AJ_DET_VEU: case AJ_DET_PROG_TRILHA: case AJ_DET_DATA_CHEIA: case AJ_DET_BLUR_NAO_VISTOS: case AJ_EP_TAMANHO: return AJC_TIT_APARECE;
     case AJ_NT_IMDB: case AJ_NT_TOMATES: case AJ_NT_AUDIENCIA: case AJ_NT_META: case AJ_NT_METAUSER:
     case AJ_NT_TRAKT: case AJ_NT_TMDB: case AJ_NT_LETTER: case AJ_NT_MAL: case AJ_NT_EBERT: case AJ_NT_SCORE:
     case AJ_MDB_LIGADO: case AJ_MDB_TRAKT: case AJ_MDB_IMDB: case AJ_MDB_TMDB: case AJ_MDB_LETTER:
@@ -219,7 +218,7 @@ static int ajCenaSecao(int op) {
     case AJ_FONTE_MANUAL: case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_FONTE_PRIORIDADE: case AJ_FONTE_TOCAR_CONFERINDO: case AJ_FONTE_AQUECER: case AJ_FONTE_CONFERIR_VARIAS: case AJ_FONTE_PREPARAR: case AJ_FONTE_PRECARREGAR:
     case AJ_FONTE_GRUPO: case AJ_FONTE_GRUPO_SESSOES:
     case AJ_LINK_REUSAR: case AJ_LINK_PRAZO:
-    case AJ_FONTE_PRAZO: case AJ_FONTE_TEXTO: case AJ_FONTE_ORDEM_ADDON: case AJ_TAM_MAX: case AJ_TAM_MIN: case AJ_SELOS_CORES: case AJ_SELOS_PACOTE: case AJ_SELOS_PACOTE_ADD:
+    case AJ_FONTE_PRAZO: case AJ_FONTE_TEXTO: case AJ_FONTE_ORDEM_ADDON: case AJ_TAM_MAX: case AJ_TAM_MIN: case AJ_SOURCE_BADGE_POSITION: case AJ_SELOS_CORES: case AJ_SELOS_PACOTE: case AJ_SELOS_PACOTE_ADD:
     case AJ_FONTE_ESCOPO: case AJ_FONTE_ADDONS_PERM: case AJ_FONTE_PLUGINS_PERM: case AJ_FONTE_OUTROS:
     case AJ_FONTE_REGEX: case AJ_FONTE_REGEX_PADRAO: case AJ_FONTE_REGEX_MODELO:
     case AJ_FONTE_ORDEM: case AJ_FONTE_ORDEM_USO: case AJ_FONTE_IDIOMA_AUDIO:
@@ -227,14 +226,19 @@ static int ajCenaSecao(int op) {
       return AJC_REP_FONTE;
     // 2.0.3: HDR e Dolby Vision mora em Imagem e som.
     case AJ_FONTE_HDR:
-    case AJ_AUDIO_OFFSET: case AJ_QUALIDADE: case AJ_DV: case AJ_DV_MKV: case AJ_DV7: case AJ_ATMOS: case AJ_DTS_AC3: case AJ_CACHE_SEEK: case AJ_BUFFER: case AJ_PLAYER_EXTERNO: case AJ_PLAYER_ANIME: return AJC_REP_IMAGEM;
-    case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO:
-    case AJ_PAUSA_OVERLAY: case AJ_PLR_CLASSIF: case AJ_TELA_ABERTURA: case AJ_ABERTURA_ADDON: case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_ESTAT_TAMANHO: case AJ_ESTAT_LADO: case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PULAR_CREDITOS: case AJ_PROXIMO_AUTO: case AJ_PROXIMO_CONTAGEM: case AJ_REACAO_CREDITOS: case AJ_SAIDA_PLAYER: case AJ_MANTER_VIDEO: case AJ_RETOMADA_MORNA: case AJ_MANTER_PRAZO: case AJ_PROPORCAO_PADRAO: return AJC_REP_DURANTE;
+    case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: return AJC_REP_IMAGEM;
+    case AJ_AUDIO_OFFSET: case AJ_QUALIDADE: case AJ_DV: case AJ_DV_MKV: case AJ_DV7: case AJ_HDR10P_STRIP: case AJ_ATMOS: case AJ_DTS_AC3: case AJ_ANDROID_ESTEREO: case AJ_MODO_NOITE: case AJ_CACHE_SEEK: case AJ_BUFFER: case AJ_BUFFER_NATIVE_CONNECTIONS: case AJ_BUFFER_CONVERSION_CONNECTIONS: case AJ_BUFFER_DADOS: case AJ_RAM_OVERLAY: case AJ_RAM_VERDE: case AJ_BUFFER_RAM_REDUZ: case AJ_PLAYER_EXTERNO: case AJ_PLAYER_ANIME: case AJ_AFR: case AJ_AUDIO_PASSTHROUGH: case AJ_BITSTREAM_TRUEHD: case AJ_BITSTREAM_DTSHD: case AJ_BITSTREAM_EAC3: case AJ_DV7_MAPPING: case AJ_DV_AUDIO: case AJ_MP4_BD_TEST: case AJ_AUDIO_NORMALIZAR: case AJ_TUNNELING: case AJ_BARRAS_PRETAS: return AJC_REP_IMAGEM;
+    case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO: case AJ_PAUSA_AMBIENTE:
+    case AJ_CAPITULOS: case AJ_ANIMESKIP_ID: case AJ_PERDI: case AJ_PERDI_CHAVE:
+    case AJ_PAUSA_OVERLAY: case AJ_PLR_CLASSIF: case AJ_TELA_ABERTURA: case AJ_ABERTURA_ADDON: case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_ESTAT_TAMANHO: case AJ_ESTAT_LADO: case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PULAR_CREDITOS: case AJ_SHOW_SKIP_INTRO: case AJ_SHOW_SKIP_RECAP: case AJ_SHOW_SKIP_CREDITS: case AJ_PROXIMO_AUTO: case AJ_PROXIMO_CONTAGEM: case AJ_REACAO_CREDITOS: case AJ_DORMIU: case AJ_SAIDA_PLAYER: case AJ_MANTER_VIDEO: case AJ_RETOMADA_MORNA: case AJ_MANTER_PRAZO: case AJ_PROPORCAO_PADRAO: case AJ_COR_PLAYER_VERMELHA: case AJ_COR_PLAYER_VERDE: case AJ_COR_PLAYER_AMARELA: case AJ_COR_PLAYER_AZUL: case AJ_BRILHO_PLAYER: case AJ_HDR_UI: case AJ_SHOW_SKIP_CENA: case AJ_MARCAR_CENA: return AJC_REP_DURANTE;
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC: return AJC_REP_DURANTE;
     case AJ_SEEKR_LIGADO: case AJ_SEEKR_CHAVE: case AJ_SEEKR_TESTAR: case AJ_SEEKR_FITA: case AJ_SEEKR_AJUSTE:
+    case AJ_MINIATURA_RES: case AJ_PREVIA_PROVEDOR: case AJ_OPENSEEK_SERVIDOR: case AJ_OPENSEEK_PAREAR: case AJ_OPENSEEK_ESTADO:
+    case AJ_OPENSEEK_COMPART: case AJ_OPENSEEK_AJ_M30: case AJ_OPENSEEK_AJ_M5: case AJ_OPENSEEK_AJ_M1: case AJ_OPENSEEK_AJ_P1: case AJ_OPENSEEK_AJ_P5: case AJ_OPENSEEK_AJ_P30: case AJ_OPENSEEK_DESFAZER: case AJ_OPENSEEK_REJEITAR:
       return AJC_REP_SEEKR;
     case AJ_IDIOMA: case AJ_TMDB_IDIOMA: return AJC_IDI_INTERFACE;
-    case AJ_LEG_MOSTRAR: case AJ_AUD_LINGUA: case AJ_AUD_LINGUA2: case AJ_LEG_LINGUA: case AJ_LEG_SYNC_AUTO: case AJ_LEG_SYNC_AUDIO: case AJ_LEG_FORCADA: return AJC_IDI_FAIXAS;
+    case AJ_LEG_ESTILO_LIGADO: case AJ_LEG_MOSTRAR: case AJ_AUD_LINGUA: case AJ_AUD_ORIGINAL: case AJ_AUD_LINGUA2: case AJ_LEG_LINGUA: case AJ_ASS_MOTOR:
+    case AJ_LEG_SYNC_AUTO: case AJ_LEG_SYNC_AUDIO: case AJ_LEG_FORCADA: case AJ_LEG_EVITAR_SDH: case AJ_LEG_TEMPORARIA: case AJ_LEG_ASS_PESO: return AJC_IDI_FAIXAS;
     case AJ_LEG_LINGUA2: case AJ_LEG2_POS: case AJ_LEG2_TAMANHO: case AJ_LEG2_COR: case AJ_LEG2_FUNDO: case AJ_LEG2_BORDA:
     case AJ_LEG_CONTORNO_COR:
       return AJC_IDI_LEGENDA2;
@@ -244,27 +248,39 @@ static int ajCenaSecao(int op) {
     case AJ_URL_LISTA: case AJ_URL_M3U_ADD: case AJ_URL_XMLTV_ADD: case AJ_URL_REM:
       return AJC_TV_PROVEDOR;
     case AJ_LIVETV_DIAG: case AJ_LIVETV_RES: case AJ_LIVETV_ESPERA: case AJ_LIVETV_FORMATO: case AJ_LIVETV_MODO:
-    case AJ_LIVETV_PROXY:
+    case AJ_LIVETV_PROXY: case AJ_TIMESHIFT_LOCAL:
+    case AJ_DVR_SMB_ATIVO: case AJ_DVR_SMB_HOST: case AJ_DVR_SMB_SHARE:
+    case AJ_DVR_SMB_USER: case AJ_DVR_SMB_PASS: case AJ_DVR_SMB_TESTAR:
       return AJC_TV_PROBLEMAS;
-    case AJ_LIVETV_SUGERIR:
+    case AJ_LIVETV_SUGERIR: case AJ_LIVETV_AGRUPAR:
+    case AJ_GUIA_NOMES_LIMPOS: case AJ_GUIA_TRANSPARENTE: case AJ_TELA_INICIAL:
+    case AJ_ESPORTES_SEM_SPOILER: case AJ_ESPORTES_AUTOSINTONIA:
+    case AJ_COR_GUIA_VERMELHA: case AJ_COR_GUIA_VERDE: case AJ_COR_GUIA_AMARELA: case AJ_COR_GUIA_AZUL:
       return AJC_TV_PROVEDOR;
-    case AJ_PERFIL_ATIVO: case AJ_SYNC:
-    case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_SAIR:
+    case AJ_PERFIL_ATIVO: case AJ_REMEMBER_PROFILE: case AJ_AJUSTES_DO_PRINCIPAL: case AJ_SYNC:
+    case AJ_AMIGOS_PERFIS:
+    case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_PERFIL_LIVETV: case AJ_SAIR: case AJ_LOGIN_CODIGO:
       return AJC_CON_PERFIS;
-    case AJ_ADDONS: case AJ_PLUGINS: case AJ_ADDONS_PRINCIPAL: return AJC_FON_ADDONS;
+    case AJ_ADDONS_LIGADO: case AJ_ADDONS: case AJ_PLUGINS: case AJ_ADDONS_PRINCIPAL: return AJC_FON_ADDONS;
     case AJ_ENQUETES: return AJC_CON_AVISOS;
-    case AJ_DISCORD: case AJ_SALVOS_DEST: case AJ_CW_FONTE: case AJ_CW_PROXIMO: case AJ_HIST_CONTA: case AJ_SOCIAL: return AJC_CON_SOCIAL;
-    case AJ_PROVEDORES_ESCOPO: case AJ_DEBRID_RD: case AJ_DEBRID_TB: case AJ_DEBRID_PM: case AJ_DEBRID_AD: case AJ_DEBRID_AD_TESTAR:
+    case AJ_DISCORD: case AJ_SALVOS_DEST: case AJ_CW_FONTE: case AJ_CW_PROXIMO: case AJ_HIST_CONTA: case AJ_SOCIAL: case AJ_DIARIO_NUVEM: return AJC_CON_SOCIAL;
+    case AJ_DEBRID_LIGADO: case AJ_PROVEDORES_ESCOPO: case AJ_DEBRID_RD: case AJ_DEBRID_TB: case AJ_DEBRID_PM: case AJ_DEBRID_AD: case AJ_DEBRID_AD_TESTAR:
     case AJ_DEBRID_RD_TESTAR: case AJ_DEBRID_TB_TESTAR: case AJ_DEBRID_PM_TESTAR:
       return AJC_CON_CHAVES;
-    case AJ_P2P_LIGADO: case AJ_P2P_URL: case AJ_P2P_TESTAR: case AJ_P2P_LIMITE: case AJ_P2P_DESTINO: return AJC_CON_P2P;
-    case AJ_JF_LIGADO: case AJ_JF_SERVIDOR: case AJ_JF_ENTRAR: case AJ_JF_SAIR: case AJ_EM_SERVIDOR:
+    case AJ_CASA_USAR: case AJ_CASA_AJUDAR: case AJ_P2P_LIGADO: case AJ_P2P_URL: case AJ_P2P_TESTAR: case AJ_P2P_LIMITE: case AJ_P2P_DESTINO: return AJC_CON_P2P;
+    case AJ_JF_LIGADO: case AJ_SRV_GUIADO: case AJ_JF_SERVIDOR: case AJ_JF_ENTRAR: case AJ_JF_SAIR: case AJ_EM_SERVIDOR:
     case AJ_EM_ENTRAR: case AJ_EM_SAIR: case AJ_PX_ENTRAR: case AJ_PX_SERVIDOR: case AJ_PX_SAIR:
       return AJC_CON_SERVIDORES;
 case AJ_AMPLIAR_UI: case AJ_AMPLIACAO_ALGO: case AJ_AMPLIACAO_NITIDEZ: case AJ_HDR_INTERFACE: case AJ_RESOLUCAO: case AJ_QUALIDADE_IMG: case AJ_GPU_EFEITOS: case AJ_NAV_RAPIDA: return AJC_DES_TELA;
     case AJ_MEDIDOR: case AJ_DIAGNOSTICO: case AJ_VELOCIDADE: return AJC_DES_DIAG;
-    case AJ_GUIA: return AJC_SOB_GUIA;
-    case AJ_VERSAO_I: case AJ_ATUALIZAR: return AJC_SOB_APP;
+    case AJ_GUIA: case AJ_FAROL: case AJ_FAROL_AVISOS:
+    case AJ_FAROL_RECOMENDAR: case AJ_FAROL_APRENDEU: case AJ_FAROL_ZERAR: case AJ_FAROL_LLM_SO_ESTA_TV:
+    case AJ_SENSE_SEGURAR_ILHA:
+    case AJ_SENSE_BYOK_PROVEDOR:
+    case AJ_SENSE_BYOK_CHAVE:
+    case AJ_SENSE_BYOK_APAGAR:
+      return AJC_SOB_GUIA;
+    case AJ_VERSAO_I: case AJ_ATUALIZAR: case AJ_UPDATE_NOTIFICATIONS: return AJC_SOB_APP;
     default: return -1;
   }
 }
@@ -281,10 +297,14 @@ static struct { float x, y, s, h, ar, ag, ab; int op; } ajc;
 #define CICON(n,a,b,d,al) ajIcone(n, CX(a), CY(b), (d) * ajc.s, al)
 #define CIMG(c,a,b,cw,ch,r,al) ajImg(c, CR(a,b,cw,ch), (r) * ajc.s, al)
 #define ON(o) (lig(o) ? 1.0f : 0.3f)
-// O anel do acento em volta da peca de `o`, quando `o` e a opcao em foco.
+// A peca de `o` na previa sobe um degrau neutro quando `o` e a opcao em foco.
+// Sem aro nem acento: a previa mostra a regra de foco do 2.1, nao a linguagem
+// antiga de contorno colorido.
 static void ajcFoco(int o, float a, float b, float c, float d, float raio) {
   if (o != ajc.op) return;
-  gfx_anel_fora(CR(a, b, c, d), raio / d, 3.0f * ajc.s, 2.5f * ajc.s, ajc.ar, ajc.ag, ajc.ab, 1);
+  GfxRect r = CR(a, b, c, d);
+  gfx_vidro_elevacao(r, 1.0f, 0.55f);
+  gfx_cor(r, raio / d, 1, 1, 1, 0.14f);
 }
 // Texto (traduzido) que cabe em `maxW`; devolve a largura no quadro 640.
 static float ajcTxt(const char *t, float px, int forte, float a, float b, float maxW, float al) {
@@ -435,9 +455,10 @@ static void ajcHomeFileiras(int A) {
 }
 // Barra lateral: o menu do app, com os itens que as opcoes ligam e desligam.
 static void ajcHomeBarra(int A) {
-  static const struct { const char *ico, *nome; int op; } IT[7] = {
+  static const struct { const char *ico, *nome; int op; } IT[8] = {
     { "aj_house", "Início", -1 }, { "aj_search", "Buscar", AJ_DESCOBRIR }, { "aj_compass", "Explorar", AJ_MENU_EXPLORAR },
-    { "aj_tv-minimal-play", "Guia TV", AJ_MENU_GUIA }, { "aj_calendar", "Agenda", AJ_MENU_AGENDA },
+    { "aj_tv-minimal-play", "Guia TV", AJ_MENU_GUIA }, { "menu_sports", "Esportes", AJ_MENU_ESPORTES },
+    { "aj_calendar", "Agenda", AJ_MENU_AGENDA },
     { "aj_user-round", "Perfil", AJ_MENU_PERFIL }, { "aj_settings-2", "Ajustes", -1 } };
   int larga = !ajustes_rail_recolhida() || ajustes_rail_moderna(), i;
   float rw = larga ? 200 : 64;
@@ -447,8 +468,8 @@ static void ajcHomeBarra(int A) {
   CACC(rw + 70, 236, 104, 30, 1);
   if (ajustes_rail_moderna_blur() && ajustes_rail_moderna()) ajcBorrada(ajArte(AJA_FUNDO, A), CR(28, 24, rw, 312), 26 * ajc.s, 1);
   CVID(28, 24, rw, 312, 26);
-  for (i = 0; i < 7; i++) {
-    float iy = 44 + i * 40, al = IT[i].op == AJ_DESCOBRIR || IT[i].op < 0 ? 1.0f : ON(IT[i].op);
+  for (i = 0; i < 8; i++) {
+    float iy = 44 + i * 35, al = IT[i].op == AJ_DESCOBRIR || IT[i].op < 0 ? 1.0f : ON(IT[i].op);
     if (i == 0) gfx_cor(CR(36, iy - 6, rw - 16, 32), 0.5f, 1, 1, 1, 0.14f);
     CICON(IT[i].ico, 48, iy, 20, 0.85f * al);
     if (larga) ajcTxt(IT[i].nome, 13, i == 0, 80, iy + 2, rw - 70, (i == 0 ? 1.0f : 0.75f) * al);
@@ -877,6 +898,8 @@ static void ajcRepDurante(int A) {
   }
   ajcFoco(AJ_PAUSA_OVERLAY, 28, 32, 270, 150, 12);
   ajcFoco(AJ_PAUSA_COMENTARIOS, 232, 170, 34, 34, 10);
+  if (lig(AJ_DORMIU)) CICON("aj_moon", 274, 178, 18, 0.9f);
+  ajcFoco(AJ_DORMIU, 266, 170, 34, 34, 10);
   CVID(372, 194, 240, 112, 20);
   CIMG(ajArte(AJA_FUNDO, A + 1), 384, 206, 104, 58, 8, 1);
   gfx_anel(CR(500, 214, 40, 40), 0.5f, 3 * ajc.s, ajc.ar, ajc.ag, ajc.ab, 1);
@@ -914,13 +937,23 @@ static void ajcRepSeekr(int A) {
   ajcFoco(AJ_SEEKR_LIGADO, 222, 140, 196, 112, 10);
   gfx_cor(CR(36, 300, 568, 5), 0.5f, 1, 1, 1, 0.22f); CACC(36, 300, 284, 5, 1);
   gfx_cor(CR(312, 294, 16, 16), 0.5f, 1, 1, 1, 1);
-  { float w2 = ajcTxt("Seekr", 12, 1, 0, 0, 0, 0) + 52;
-    CVID(28, 24, w2 + 120, 34, 17); CICON("aj_key-round", 40, 32, 18, 0.85f);
-    ajcTxt("Seekr", 12, 1, 66, 31, 0, 1); ajcTxt(textoValor(AJ_SEEKR_CHAVE), 11, 0, 66 + w2 - 40, 32, 110, 0.6f);
-    ajcFoco(AJ_SEEKR_CHAVE, 28, 24, w2 + 120, 34, 17); ajcFoco(AJ_SEEKR_TESTAR, 28, 24, w2 + 120, 34, 17); }
-  { float w2 = ajcTxt(textoValor(AJ_SEEKR_AJUSTE), 12, 1, 0, 0, 0, 0) + 28;
-    CVID(320 + 98 + 10, 90, w2, 28, 14); ajcTxt(textoValor(AJ_SEEKR_AJUSTE), 12, 1, 442, 96, 0, al);
-    ajcFoco(AJ_SEEKR_AJUSTE, 428, 90, w2, 28, 14); }
+  if (previaLocal()) {
+    // "No aparelho" (miniatura.c): sem chave nem sincronia — a pilula mostra o
+    // provedor e o tamanho das miniaturas (como o Seekr mostrava a chave).
+    float w2 = ajcTxt(textoValor(AJ_PREVIA_PROVEDOR), 12, 1, 0, 0, 0, 0) + 52;
+    CVID(28, 24, w2 + 120, 34, 17); CICON("aj_tv-minimal-play", 40, 32, 18, 0.85f);
+    ajcTxt(textoValor(AJ_PREVIA_PROVEDOR), 12, 1, 66, 31, 0, 1);
+    ajcTxt(textoValor(AJ_MINIATURA_RES), 11, 0, 66 + w2 - 40, 32, 110, 0.6f);
+    ajcFoco(AJ_PREVIA_PROVEDOR, 28, 24, w2 + 120, 34, 17);
+  } else {
+    { float w2 = ajcTxt("Seekr", 12, 1, 0, 0, 0, 0) + 52;
+      CVID(28, 24, w2 + 120, 34, 17); CICON("aj_key-round", 40, 32, 18, 0.85f);
+      ajcTxt("Seekr", 12, 1, 66, 31, 0, 1); ajcTxt(textoValor(AJ_SEEKR_CHAVE), 11, 0, 66 + w2 - 40, 32, 110, 0.6f);
+      ajcFoco(AJ_SEEKR_CHAVE, 28, 24, w2 + 120, 34, 17); ajcFoco(AJ_SEEKR_TESTAR, 28, 24, w2 + 120, 34, 17); }
+    { float w2 = ajcTxt(textoValor(AJ_SEEKR_AJUSTE), 12, 1, 0, 0, 0, 0) + 28;
+      CVID(320 + 98 + 10, 90, w2, 28, 14); ajcTxt(textoValor(AJ_SEEKR_AJUSTE), 12, 1, 442, 96, 0, al);
+      ajcFoco(AJ_SEEKR_AJUSTE, 428, 90, w2, 28, 14); }
+  }
 }
 
 // --- IDIOMAS E LEGENDAS ---------------------------------------------------------------
@@ -1145,35 +1178,46 @@ static void ajcConAvisos(int A) {
 static void ajcConSocial(int A) {
   char marca[1200];
   ajCenaArte(ajArte(AJA_FUNDO, A), (GfxRect){ ajc.x, ajc.y, 640 * ajc.s, ajc.h }, 22, 0.64f);
-  CVID(36, 30, 568, 120, 22);
+  CVID(36, 30, 568, 110, 22);
   gfx_cor(CR(56, 50, 36, 36), 0.5f, 0.345f, 0.396f, 0.949f, 1);
   CICON("aj_message-square", 64, 58, 20, 0.95f);
   ajcTxt("Discord", 13, 1, 104, 56, 200, 1); ajcTxt(textoValor(AJ_DISCORD), 11, 0, 104, 76, 200, 0.6f);
-  CIMG(ajArte(AJA_POSTER, A), 380, 44, 60, 90, 8, ajEstadoLigado(AJ_DISCORD) ? 1.0f : 0.5f);
+  CIMG(ajArte(AJA_POSTER, A), 380, 40, 60, 90, 8, ajEstadoLigado(AJ_DISCORD) ? 1.0f : 0.5f);
   ajcTxt("Assistindo", 11, 0, 452, 56, 140, 0.6f); ajcTxt(ajTituloN(A), 13, 1, 452, 74, 140, 1);
   gfx_cor(CR(452, 104, 130, 4), 0.5f, 1, 1, 1, 0.2f); gfx_cor(CR(452, 104, 60, 4), 0.5f, 0.345f, 0.396f, 0.949f, 1);
-  ajcFoco(AJ_DISCORD, 36, 30, 568, 120, 22);
-  CVID(36, 168, 276, 164, 22);
-  CICON("aj_bookmark", 56, 188, 26, 0.9f);
-  ajcTxt(rotuloOpcao(AJ_SALVOS_DEST), 11, 0, 56, 230, 236, 0.6f);
-  ajcTxt(textoValor(AJ_SALVOS_DEST), 15, 1, 56, 250, 236, 1);
-  ajcFoco(AJ_SALVOS_DEST, 36, 168, 276, 164, 22);
-  CVID(328, 168, 276, 164, 22);
-  CICON("aj_rotate-ccw-clock", 348, 188, 26, 0.9f);
+  ajcFoco(AJ_DISCORD, 36, 30, 568, 110, 22);
+  CVID(36, 152, 276, 120, 22);
+  CICON("aj_bookmark", 56, 170, 26, 0.9f);
+  ajcTxt(rotuloOpcao(AJ_SALVOS_DEST), 11, 0, 56, 212, 236, 0.6f);
+  ajcTxt(textoValor(AJ_SALVOS_DEST), 15, 1, 56, 232, 236, 1);
+  ajcFoco(AJ_SALVOS_DEST, 36, 152, 276, 120, 22);
+  CVID(328, 152, 276, 120, 22);
+  CICON("aj_rotate-ccw-clock", 348, 170, 26, 0.9f);
   snprintf(marca, sizeof marca, "%s/marcas/trakt_wordmark.png", uxDirArte);
-  ajLogo(marca, CX(500), CY(190), 84 * ajc.s, 24 * ajc.s, 0.9f);
-  ajcTxt(rotuloOpcao(AJ_CW_FONTE), 11, 0, 348, 230, 236, 0.6f);
-  ajcTxt(textoValor(AJ_CW_FONTE), 15, 1, 348, 250, 236, 1);
-  ajcFoco(AJ_CW_FONTE, 328, 168, 276, 164, 22);
+  ajLogo(marca, CX(500), CY(172), 84 * ajc.s, 24 * ajc.s, 0.9f);
+  ajcTxt(rotuloOpcao(AJ_CW_FONTE), 11, 0, 348, 212, 236, 0.6f);
+  ajcTxt(textoValor(AJ_CW_FONTE), 15, 1, 348, 232, 236, 1);
+  ajcFoco(AJ_CW_FONTE, 328, 152, 276, 120, 22);
+  // Guardar o Diario na conta: so existe com o servico no pacote e sessao.
+  if (diarionuvem_disponivel()) {
+    float al = ON(AJ_DIARIO_NUVEM);
+    CVID(36, 286, 568, 46, 18);
+    CICON("aj_cloud", 54, 297, 24, 0.9f * al + 0.1f);
+    ajcTxt(rotuloOpcao(AJ_DIARIO_NUVEM), 13, 1, 94, 295, 330, 1);
+    ajcTxt(textoValor(AJ_DIARIO_NUVEM), 11, 0, 94, 313, 330, 0.6f);
+    gfx_cor(CR(530, 301, 54, 16), 0.5f, 1, 1, 1, 0.12f);
+    CACC(lig(AJ_DIARIO_NUVEM) ? 560 : 534, 303, 20, 12, lig(AJ_DIARIO_NUVEM) ? 1.0f : 0.5f);
+    ajcFoco(AJ_DIARIO_NUVEM, 36, 286, 568, 46, 18);
+  }
 }
 // Debrid: o cofre, uma linha por servico com o estado da chave. As chaves do
 // MDBList e do Fanart moram junto do que elas liberam (Notas, De onde vem a arte).
 static void ajcConChaves(int A) {
-  static const int OP[5] = { AJ_DEBRID_RD, AJ_DEBRID_TB, AJ_DEBRID_PM, AJ_DEBRID_AD, AJ_DEBRID_AD_TESTAR };
+  static const int OP[5] = { AJ_DEBRID_LIGADO, AJ_DEBRID_RD, AJ_DEBRID_TB, AJ_DEBRID_PM, AJ_DEBRID_AD };
   int i;
   ajCenaArte(ajArte(AJA_FUNDO, A), (GfxRect){ ajc.x, ajc.y, 640 * ajc.s, ajc.h }, 22, 0.66f);
   CVID(36, 30, 568, 300, 24);
-  for (i = 0; i < 5; i++) ajcLinha(OP[i], i == 4 ? "aj_shield-check" : "aj_key-round", 50, 44 + i * 56, 540, 46, 1);
+  for (i = 0; i < 5; i++) ajcLinha(OP[i], i == 0 ? "aj_key" : "aj_key-round", 50, 44 + i * 56, 540, 46, 1);
 }
 // P2P: a TV, o servidor de streaming na rede e os pares.
 static void ajcConP2p(int A) {

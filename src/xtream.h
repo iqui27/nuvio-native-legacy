@@ -50,6 +50,16 @@ int xtream_conexoes_modo(void);
 void xtream_definir_conexoes_modo(int modo);
 int xtream_conexoes_limitadas(void);
 int xtream_url_limitada(const char *url);
+/* Draft setup requests reuse the same proxy and serialized transport without
+ * persisting credentials before confirmation. Never log returned bodies/URLs. */
+char *xtream_consultar(const char *server, const char *user, const char *password,
+                       const char *action, int seconds, int *status);
+/* Background metadata has its own transport lane and keeps the caller's timeout. */
+char *xtream_consultar_metadata(const char *server, const char *user, const char *password,
+                               const char *action, int seconds, int *status);
+int xtream_vod_url(const char *id, const char *ext, int episode, char *out, unsigned cap);
+char *xtream_consultar_salvo(const char *action, int seconds, int *status);
+void xtream_dados_copiar(char *server,unsigned ns,char *user,unsigned nu,char *password,unsigned np);
 
 // ----------------------------------------------------------------- canais
 typedef struct {
@@ -69,6 +79,8 @@ typedef struct {
   int catOrdem;      // posicao da categoria na lista do painel
   int semCategoria;  // category id absent/unknown; preserve a real provider group named Outros
   int arquivo, arquivoDias;   // tv_archive (catch-up, v2)
+  int kind;                  // 0 live, 1 movie, 2 series, 3 episode
+  const char *url;            // Direct VOD URL, valid during the callback only.
 } XtreamItem;
 typedef int (*XtreamCb)(const XtreamItem *c, void *u);
 int xtream_canais_cb(void (*cat)(const char *nome, int ordem, int n, void *u),
@@ -157,6 +169,7 @@ int xtream_fonte_estado(unsigned id, int *http);
 void xtream_fonte_esquecer(unsigned id);
 int xtream_formatos_canal(const char *id, const char *ext[2]);
 int xtream_conta_canal(const char *id, XtreamConta *out);
+int xtream_fonte_conta(unsigned id, XtreamConta *out);   // xtream_conta of account `id`
 void xtream_formato_canal_funcionou(const char *id, const char *url);
 void xtream_fontes_invalidar(void);
 #endif

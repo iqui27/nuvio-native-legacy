@@ -1,5 +1,11 @@
 // Ponteiro do Magic Remote: estado, hit-test e cursor. Ver ponteiro.h.
 #include "ponteiro.h"
+#include "desktop_native.h"
+#include "desktop_input_log.h"
+#ifdef NV_DESKTOP_UI
+#include "menu.h"
+#include "salvospainel.h"
+#endif
 #include "gfx.h"
 #include "layout.h"
 #include <stdio.h>
@@ -46,6 +52,16 @@
 static PonteiroAlvo lista[2][PONT_MAX_ALVOS];
 static int nLista[2];
 static PonteiroRolagemFn listaRolagem[2];
+#ifdef NV_DESKTOP_UI
+static float listaEscalaRolagem[2] = {1,1};
+static int scrollRow=-1, scrollItem=-1;
+static float scrollOffset;
+void ponteiro_scroll_offset(int row, int item, float offset) {
+  if(row>=0) scrollRow=row;
+  if(item>=0) scrollItem=item;
+  scrollOffset=offset;
+}
+#endif
 #ifdef NV_TOUCH_UI
 typedef struct { float largura; PonteiroBordaFn ativar; } Borda;
 static Borda listaBorda[2], toqueBorda;
@@ -114,6 +130,10 @@ static void pararInercia(void);
 static void pararRolagem(void);
 static int arrModo;
 static void cancelarToque(void) {
+#ifdef NV_DESKTOP_UI
+  nv_desktop_scroll_active=0;
+  nv_desktop_wheel_until=0;
+#endif
   pararRolagem();
   pararInercia();
   arrModo = 0;
@@ -144,7 +164,15 @@ int ponteiro_teste_lista(const PonteiroAlvo **v) { if (v) *v = lista[pronto]; re
 
 float ponteiro_x(void) { return px; }
 float ponteiro_y(void) { return py; }
-int ponteiro_ativo(void) { return visivel || toqueDisponivel; }
+static int mouseInput=1;
+int ponteiro_mouse(void) { return mouseInput; }
+int ponteiro_ativo(void) {
+#ifdef NV_DESKTOP_UI
+  return 1;
+#else
+  return visivel || toqueDisponivel;
+#endif
+}
 
 // See ponteiro.h. A touch counts as activity too: a finger on the screen is also a
 // hand on the remote, and without this the bar vanished under a resting finger.
@@ -274,6 +302,8 @@ static void esconder(const char *porque) {
 #endif
 }
 
+void ponteiro_ocultar(void) { esconder("tela"); }
+
 // O cursor volta (movimento que venceu o limiar, clique, 484 legitimo).
 static void reaparecer(void) {
   escondidoSeta = 0;
@@ -316,8 +346,19 @@ static void converter(Uint32 janelaId, int x, int y) {
     if (win) SDL_GetWindowSize(win, &w, &h);
     if (w <= 0 || h <= 0) { w = (int)NV_TELA_W; h = (int)NV_TELA_H; }
   }
-  px = (float)x * NV_TELA_W / (float)w;
-  py = (float)y * NV_TELA_H / (float)h;
+#ifdef NV_DESKTOP_UI
+  // Refresh from window points even before the next resize/draw event.
+  layout_janela_definir(w,h);
+#endif
+#ifdef NV_DESKTOP_UI
+  if(layout_desktop_ativo()) {
+    px=layout_window_x(x,w,h);py=layout_window_y(y,w,h);
+  } else
+#endif
+  {
+    px = (float)x * NV_TELA_W / (float)w;
+    py = (float)y * NV_TELA_H / (float)h;
+  }
   if (px < 0) px = 0;
   if (px > NV_TELA_W - 1) px = NV_TELA_W - 1;
   if (py < 0) py = 0;
@@ -365,7 +406,7 @@ static void mover(void) {
   const PonteiroAlvo *v = lista[pronto];
   int i = ponteiro_achar(v, nLista[pronto], px, py);
   if (i < 0 || mesmo(&hover, &v[i])) return;
-  if (conteudoMexeuEm && agoraMs() - conteudoMexeuEm < PONT_ASSENTA_MS) return;
+  if (!layout_desktop_ativo() && conteudoMexeuEm && agoraMs() - conteudoMexeuEm < PONT_ASSENTA_MS) return;
   guardar(&hover, &v[i]);
   if (v[i].focar) { rastro("foco", &v[i], nLista[pronto]); v[i].focar(v[i].a, v[i].b); }
 }
@@ -414,6 +455,28 @@ static int inEixoY;
 static Uint32 inUltMs;
 static PonteiroRolagemFn arrRolagem, inRolagem;
 static float inX, inY;
+#ifdef NV_DESKTOP_UI
+// SDL registers AppleMomentumScrollSupported=NO, so AppKit may never send
+// momentum. A trackpad release flings like NSScrollView; OS momentum, when it
+// does arrive, takes the gesture back (flingOwner) without a double push.
+#define PONT_FLING_MIN 0.15f   // logical px/ms at finger-up
+#define PONT_FLING_TAU 325.0f  // ms: AppKit's ~0.95 per 60 Hz frame
+static float inTau;
+static PonteiroRolagemFn flingOwner;
+static float flingD[8];
+static Uint32 flingT[8];
+static int flingN;
+// Velocity over the last 100 ms of finger movement; a pause before lift is 0.
+static float flingVelocidade(Uint32 agora) {
+  float sum = 0; Uint32 first = agora;
+  for (int i = 0; i < 8 && i < flingN; i++) {
+    int k = (flingN - 1 - i) & 7;
+    if (agora - flingT[k] > 100) break;
+    sum += flingD[k]; first = flingT[k];
+  }
+  return sum / (float)(agora - first + 8);
+}
+#endif
 static void (*entregarToque)(const SDL_Event *);
 static int porToque;   // 1 durante focar/ativar disparados por dedo
 
@@ -450,7 +513,16 @@ static int rolagemEntregar(PonteiroRolagemFn fn, int fase, int eixoY,
   PonteiroRolagem e = { fase, eixoY, delta, velocidade, x, y };
   int salvo = porToque, r;
   if (!fn) return 0;
+#ifdef NV_DESKTOP_UI
+  // Restore the drawing context, just as pointer rectangles retain their scale.
+  // Consumers using ToqueRolagem already divide the event by their saved scale.
+  float escala = gfx_escala();
+  gfx_escala_sair(listaEscalaRolagem[pronto]);
+#endif
   porToque = 1; r = fn(&e); porToque = salvo;
+#ifdef NV_DESKTOP_UI
+  gfx_escala_sair(escala);
+#endif
   return r;
 }
 
@@ -458,6 +530,10 @@ static void encerrarInercia(int fase) {
   PonteiroRolagemFn fn = inRolagem;
   inRolagem = NULL;
   inercia = 0; inVel = inAcum = 0.0f;
+#ifdef NV_DESKTOP_UI
+  if (inTau > 0) desktop_input_note("event=momentum source=synthetic state=%s", fase == PONT_ROL_FIM ? "rest" : "stopped");
+  inTau = 0;
+#endif
   rolagemEntregar(fn, fase, inEixoY, 0.0f, 0.0f, inX, inY);
 }
 static void pararInercia(void) { encerrarInercia(PONT_ROL_CANCELAR); }
@@ -699,7 +775,12 @@ static void inerciaQuadro(Uint32 agora) {
   if (inRolagem) {
     PonteiroRolagemFn fn = inRolagem;
     float d = inVel * (float)dt;
+#ifdef NV_DESKTOP_UI
+    inVel *= expf(-(float)dt / (inTau > 0 ? inTau : 100.0f));
+    if (inTau > 0) nv_desktop_wheel_until = agora + 100;  // bounds settle after the fling
+#else
     inVel *= expf(-(float)dt / PONT_INERCIA_TAU);
+#endif
     if (!rolagemEntregar(fn, PONT_ROL_INERCIA, inEixoY, d, inVel, inX, inY) && inRolagem == fn)
       encerrarInercia(PONT_ROL_FIM);
     else if (inRolagem == fn && fabsf(inVel) < PONT_INERCIA_PARA) encerrarInercia(PONT_ROL_FIM);
@@ -711,7 +792,7 @@ static void inerciaQuadro(Uint32 agora) {
   if (fabsf(inVel) < PONT_INERCIA_PARA) pararInercia();
 }
 
-int ponteiro_evento(const SDL_Event *e, void (*entregar)(const SDL_Event *)) {
+static int ponteiroEvento(const SDL_Event *e, void (*entregar)(const SDL_Event *)) {
   Uint32 agora = agoraMs();
   if (quadroSessaoPendente &&
       (e->type == SDL_MOUSEMOTION || e->type == SDL_MOUSEBUTTONDOWN ||
@@ -721,7 +802,12 @@ int ponteiro_evento(const SDL_Event *e, void (*entregar)(const SDL_Event *)) {
   switch (e->type) {
     case SDL_FINGERDOWN: case SDL_FINGERMOTION: case SDL_FINGERUP:
 #ifdef NV_TOUCH_UI
+#ifdef NV_DESKTOP_UI
+      // Indirect trackpad touches belong to Cocoa scrollWheel, never screen taps.
+      return 1;
+#else
       if (e->tfinger.touchId == SDL_MOUSE_TOUCHID) return 1;
+#endif
       // Um dedo substitui o cursor do mouse, sem desativar os alvos de toque.
       esconder("toque");
       if (!toqueQuadroPronto) return 1;
@@ -743,8 +829,12 @@ int ponteiro_evento(const SDL_Event *e, void (*entregar)(const SDL_Event *)) {
       if (e->motion.which == SDL_TOUCH_MOUSEID) return 1;
       converter(e->motion.windowID, e->motion.x, e->motion.y);
       primeiro(0, "movimento", e->motion.x, e->motion.y);
+#ifdef NV_DESKTOP_UI
+      if(layout_desktop_ativo()) menu_desktop_hover(e->motion.x);
+#endif
       if (tremorDaSeta(agora)) return 1;
       ultimoMov = agora;
+      mouseInput=1;
       reaparecer();
       mover();
       return 1;
@@ -754,9 +844,25 @@ int ponteiro_evento(const SDL_Event *e, void (*entregar)(const SDL_Event *)) {
       invalidarToque();
       converter(e->button.windowID, e->button.x, e->button.y);
       primeiro(1, "clique", e->button.x, e->button.y);
+      mouseInput=1;
       ultimoMov = agora;
       reaparecer();
       if (e->button.button == SDL_BUTTON_RIGHT) {
+#ifdef NV_DESKTOP_UI
+        if(layout_desktop_ativo()) {
+          const PonteiroAlvo *v=lista[pronto];
+          int i=ponteiro_achar(v,nLista[pronto],px,py);
+          if(i>=0 && v[i].segurar) { v[i].segurar(v[i].a,v[i].b);return 1; }
+          if(i>=0 && v[i].focar) {
+            v[i].focar(v[i].a,v[i].b);
+            tecla(entregar,SDL_KEYDOWN,SDLK_RETURN);
+            okLongoToque=1;
+            tecla(entregar,SDL_KEYUP,SDLK_RETURN);
+            okLongoToque=0;
+          }
+          return 1;
+        }
+#endif
         // Nao ha botao direito no Magic Remote; no Mac ele e o Voltar, que e
         // o que falta para testar sem teclado.
         tecla(entregar, SDL_KEYDOWN, SDLK_AC_BACK); voltarPendente = 1;
@@ -770,7 +876,13 @@ int ponteiro_evento(const SDL_Event *e, void (*entregar)(const SDL_Event *)) {
         int i = ponteiro_achar(v, n, px, py);
         rastro("clique", i >= 0 ? &v[i] : NULL, n);
         ativarPendente.ok = 0;
-        if (i >= 0 && v[i].ativar) { guardar(&ativarPendente, &v[i]); return 1; }
+        if (i >= 0 && v[i].ativar) {
+          guardar(&ativarPendente, &v[i]);
+#ifdef NV_DESKTOP_UI
+          if(v[i].focar) v[i].focar(v[i].a,v[i].b);
+#endif
+          return 1;
+        }
         // Alvo sem nenhuma das duas funcoes e um ANTEPARO: o corpo de uma folha
         // absorve o clique no vazio em vez de deixa-lo cair no fundo que fecha.
         if (i >= 0 && !v[i].focar) return 1;
@@ -807,7 +919,147 @@ int ponteiro_evento(const SDL_Event *e, void (*entregar)(const SDL_Event *)) {
 
     case SDL_MOUSEWHEEL: {
       if (e->wheel.which == SDL_TOUCH_MOUSEID) return 1;
+#ifdef NV_DESKTOP_UI
+      // OS momentum over a synthetic fling hands over below instead of stopping it.
+      if (!(e->wheel.which == NV_DESKTOP_PIXEL_WHEEL && (e->wheel.x & NV_WHEEL_MOMENTUM) && inRolagem && inRolagem == flingOwner))
+#endif
       invalidarToque();
+#ifdef NV_DESKTOP_UI
+      float dxp = e->wheel.preciseX, dyp = e->wheel.preciseY;
+      if (e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED) { dxp = -dxp; dyp = -dyp; }
+      if (SDL_GetModState() & KMOD_SHIFT) { dxp = dyp; dyp = 0; }
+      if (!isfinite(dxp) || !isfinite(dyp)) return 1;
+      if (e->wheel.which == NV_DESKTOP_PIXEL_WHEEL) converter(e->wheel.windowID, e->wheel.mouseX, e->wheel.mouseY);
+      if (e->wheel.which == NV_DESKTOP_PIXEL_WHEEL && (e->wheel.x & (NV_WHEEL_PHASED|NV_WHEEL_UNPHASED))) {
+        // Ownership and the origin survive pauses, finger release and momentum.
+        static int active, route, vertical;
+        static float originX, originY, distance;
+        static PonteiroRolagemFn owner;
+        int phase=e->wheel.x;
+        static Uint32 unphasedAt;
+        if(phase & NV_WHEEL_UNPHASED) {
+          if(!unphasedAt || agora-unphasedAt>180) phase|=NV_WHEEL_BEGIN;
+          unphasedAt=agora;
+        }
+        SDL_Window *w=SDL_GetWindowFromID(e->wheel.windowID);
+        int width=1280,height=800;
+        if(w) SDL_GetWindowSize(w,&width,&height);
+        float units=NV_TELA_W/fmaxf(1,width);
+        if(phase & NV_WHEEL_BEGIN && !(phase & NV_WHEEL_MOMENTUM)) {
+          if(owner) rolagemEntregar(owner,PONT_ROL_FIM,vertical,0,0,originX,originY);
+          active=1;route=0;distance=0;owner=NULL;originX=px;originY=py;
+          int hit=ponteiro_achar(lista[pronto],nLista[pronto],px,py);
+          scrollRow=hit<0?-1:lista[pronto][hit].a;
+          scrollItem=hit<0?-1:lista[pronto][hit].b;scrollOffset=0;
+          flingN=0;flingOwner=NULL;
+        }
+        if(phase & NV_WHEEL_CANCEL) {
+          if(owner) rolagemEntregar(owner,PONT_ROL_CANCELAR,vertical,0,0,originX,originY);
+          owner=NULL;active=0;nv_desktop_scroll_active=0;nv_desktop_wheel_until=agora;return 1;
+        }
+        // Cocoa may start with MayBegin/Changed (e.g. a monitor installed mid-contact).
+        if(!active && !(phase & NV_WHEEL_MOMENTUM) && (dxp || dyp)) {
+          active=1;route=0;distance=0;owner=NULL;originX=px;originY=py;
+        }
+        if((phase & NV_WHEEL_MOMENTUM) && !active && flingOwner && inRolagem==flingOwner) {
+          inercia=0;inRolagem=NULL;inVel=0;inTau=0;
+          owner=flingOwner;flingOwner=NULL;active=1;route=5;
+          desktop_input_note("event=momentum source=os state=handoff");
+        }
+        if(!active) return 1; // Orphan momentum cannot start navigation.
+        nv_desktop_scroll_active=!(phase & (NV_WHEEL_END|NV_WHEEL_UNPHASED));
+        nv_desktop_wheel_until=agora+100;
+        if(owner && owner!=listaRolagem[pronto]) { owner=NULL;route=6; }
+        if(dxp || dyp) {
+          if(!route) {
+            vertical=fabsf(dyp)>=fabsf(dxp);
+            if(!vertical && desktop_native_swipes() && spainel_aberto() && dxp>0) route=3;
+            else if(!vertical && desktop_native_swipes() && originX<24*units && dxp>0) route=1;
+            else if(!vertical && desktop_native_swipes() && originX>NV_TELA_W-24*units && dxp<0) route=2;
+            else {
+              owner=listaRolagem[pronto];
+              if(owner && !rolagemEntregar(owner,PONT_ROL_INICIO,vertical,(vertical?dyp:dxp)*units,0,originX,originY)) owner=NULL;
+              // Like Safari: Back, or forward with no forward history opens Saved.
+              route=owner?5:!vertical && desktop_native_swipes()?(dxp>0?4:2):6;
+            }
+            if(route<5) desktop_input_note("event=swipe state=start route=%d dx=%.1f dy=%.1f",route,dxp,dyp);
+          }
+          if(route==5 && owner) {
+            float d=(vertical?dyp:dxp)*units;
+            rolagemEntregar(owner,PONT_ROL_MOVER,vertical,d,0,originX,originY);
+            if(!(phase & NV_WHEEL_MOMENTUM)) { flingD[flingN&7]=d;flingT[flingN&7]=agora;flingN++; }
+          }
+          else if(route<5) {
+            distance+=dxp;
+            if((route==2?-distance:distance)>48 || (phase & NV_WHEEL_SWIPE)) {
+              int action=route;route=6; // Latch before callbacks change the layer.
+              static const char *const names[]={"","reveal-sidebar","open-panel","close-panel","back"};
+              desktop_input_note("event=swipe state=end action=%s",names[action]);
+              if(action==1) menu_desktop_revelar();
+              else if(action==2) spainel_abrir();
+              else if(action==3) spainel_fechar();
+              else { tecla(entregar,SDL_KEYDOWN,SDLK_AC_BACK);tecla(entregar,SDL_KEYUP,SDLK_AC_BACK); }
+            }
+          }
+        }
+        if(phase & NV_WHEEL_END) {
+          if(owner) rolagemEntregar(owner,PONT_ROL_SOLTAR,vertical,0,0,originX,originY);
+          // Keep the latch after finger-up: Cocoa may begin momentum next.
+          if(phase & NV_WHEEL_MOMENTUM) {
+            if(owner) rolagemEntregar(owner,PONT_ROL_FIM,vertical,0,0,originX,originY);
+            owner=NULL;active=0;
+          } else if(owner && route==5) {
+            float v=flingVelocidade(agora);
+            if(fabsf(v)>=PONT_FLING_MIN) {
+              inercia=1;inRolagem=owner;inVel=v;inTau=PONT_FLING_TAU;inEixoY=vertical;
+              inUltMs=agora;inX=originX;inY=originY;
+              flingOwner=owner;owner=NULL;active=0;
+              desktop_input_note("event=momentum source=synthetic state=start velocity=%.3f",v);
+            }
+          }
+        }
+        return 1;
+      }
+      if (!dxp && !dyp) return 1;
+      static Uint32 lastWheel;
+      static int edge;
+      static float edgeDelta;
+      SDL_Window *window = SDL_GetWindowFromID(e->wheel.windowID);
+      int ww = 1280, wh = 800;
+      if (window) SDL_GetWindowSize(window, &ww, &wh);
+      float units = NV_TELA_W / fmaxf(1, ww);
+      if (!lastWheel || agora - lastWheel > 180 || (e->wheel.which == NV_DESKTOP_PIXEL_WHEEL && e->wheel.y == 1)) {
+        edge = desktop_native_swipes() && fabsf(dxp) > fabsf(dyp) ?
+          (px < 24 * units ? 1 : px > NV_TELA_W - 24 * units ? -1 : 0) : 0;
+        edgeDelta = 0;
+      }
+      lastWheel = agora;
+      float scale = e->wheel.which == NV_DESKTOP_PIXEL_WHEEL ? units : 36 * units;
+      nv_desktop_wheel_until = agora + 100;
+      if (edge) {
+        edgeDelta += dxp * scale;
+        if (edgeDelta * edge > 48 * units) {
+          if (edge > 0) menu_desktop_revelar(); else spainel_abrir();
+          edge = 0;
+        }
+        return 1;
+      }
+      PonteiroRolagemFn fn = listaRolagem[pronto];
+      int vertical = fabsf(dyp) >= fabsf(dxp);
+      if (fn && rolagemEntregar(fn, PONT_ROL_INICIO, vertical, 0, 0, px, py)) {
+        if (e->wheel.which == NV_DESKTOP_PIXEL_WHEEL) {
+          rolagemEntregar(fn, PONT_ROL_MOVER, vertical, (vertical ? dyp : dxp) * scale, 0, px, py);
+          rolagemEntregar(fn, PONT_ROL_SOLTAR, vertical, 0, 0, px, py);
+          rolagemEntregar(fn, PONT_ROL_FIM, vertical, 0, 0, px, py);
+        } else {
+          // Wheel notches animate from the current offset, without an initial jump.
+          inercia = 1; inRolagem = fn; inEixoY = vertical;
+          inVel = (vertical ? dyp : dxp) * scale / 100;
+          inUltMs = agora; inX = px; inY = py;
+        }
+      }
+      return 1;
+#endif
       int dy = e->wheel.y, dx = e->wheel.x;
       primeiro(2, "rodinha", dx, dy);
       if (e->wheel.direction == SDL_MOUSEWHEEL_FLIPPED) { dy = -dy; dx = -dx; }
@@ -877,6 +1129,7 @@ int ponteiro_evento(const SDL_Event *e, void (*entregar)(const SDL_Event *)) {
           (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT)) {
         // Toda seta rearma a janela, mesmo com o cursor ja escondido: quem
         // navega de seta em seta nao pode ver o cursor voltar entre elas.
+        mouseInput=0;
         esconder("seta");
         escondidoSeta = 1; setaEm = agora; setaAncora = 0;
       }
@@ -885,6 +1138,18 @@ int ponteiro_evento(const SDL_Event *e, void (*entregar)(const SDL_Event *)) {
     default:
       return 0;
   }
+}
+
+int ponteiro_evento(const SDL_Event *e, void (*entregar)(const SDL_Event *)) {
+  int result=ponteiroEvento(e,entregar);
+#ifdef NV_DESKTOP_UI
+  if(e->type==SDL_MOUSEWHEEL || e->type==SDL_MOUSEBUTTONDOWN || e->type==SDL_MOUSEBUTTONUP) {
+    int i=ponteiro_achar(lista[pronto],nLista[pronto],px,py);
+    desktop_input_log(e,px,py,e->type==SDL_MOUSEWHEEL?scrollRow:i<0?-1:lista[pronto][i].a,
+      e->type==SDL_MOUSEWHEEL?scrollItem:i<0?-1:lista[pronto][i].b,e->type==SDL_MOUSEWHEEL?scrollOffset:0);
+  }
+#endif
+  return result;
 }
 
 void ponteiro_quadro(Uint32 agora) {
@@ -987,9 +1252,12 @@ void ponteiro_rolagem(PonteiroRolagemFn fn) {
   if (!ponteiro_ativo()) return;
 #ifdef NV_TOUCH_UI
   // TV keeps drag-as-arrows: no scroll capture outside Mobile mode.
-  if (!layout_modo_mobile()) return;
+  if (!layout_rolagem_livre()) return;
 #endif
   listaRolagem[escreve] = fn;
+#ifdef NV_DESKTOP_UI
+  listaEscalaRolagem[escreve] = gfx_escala();
+#endif
 }
 #ifdef NV_TOUCH_UI
 void ponteiro_borda_esquerda(float largura, PonteiroBordaFn ativar) {
@@ -1004,6 +1272,18 @@ void ponteiro_borda_ativar(void) {
 #endif
 
 void ponteiro_desenhar(void) {
+#ifdef NV_DESKTOP_UI
+  static SDL_Cursor *hand, *arrow;
+  if (!hand) hand = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
+  if (!arrow) arrow = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
+  int hit = ponteiro_achar(lista[escreve], nLista[escreve], px, py);
+  int clickable = hit >= 0 && (lista[escreve][hit].ativar || lista[escreve][hit].focar);
+  SDL_Cursor *cursor=clickable ? hand : arrow;
+  if(SDL_GetCursor()!=cursor) SDL_SetCursor(cursor);
+  SDL_ShowCursor(SDL_ENABLE);
+  // Components draw their own hover surface inside the image, never captions.
+  fecharQuadro(); return;
+#endif
   float g, d, sobre;
   if (!visivel) { fecharQuadro(); return; }
 #ifdef NV_PONT_WEBOS

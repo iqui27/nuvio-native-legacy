@@ -59,6 +59,7 @@ enum { AV_B_PAUSA, AV_B_GUIA, AV_B_ANT, AV_B_PROX, AV_B_FAV, AV_B_AUDIO,
        AV_B_AOVIVO,   // "Voltar ao vivo": so atras da transmissao (depois do Pausar)
        AV_B_ASPECTO,  // proporcao/zoom, os modos do player de filme
        AV_B_ULTIMO,   // ultimo canal (recall): o mesmo do "0" na Live TV
+       AV_B_VOLTAR30, // timeshift local: 30 s para tras na gravacao do pendrive
        AV_B_N };
 
 #define AV_INFO_LINHAS 7
@@ -79,10 +80,17 @@ typedef struct {
   // As MESMAS marcas do OSD de filme (FormatoMarca) no topo do painel de
   // Informacoes, no lugar de "Imagem: HDR10" em texto.
   int nMarcas, marcas[4];
+  // Estado da gravacao USB de timeshift (0=desligado/normal, 1=pronto,
+  // 2=USB ausente, 3=USB somente leitura, 4=sem espaco livre).
+  int tsUsbEstado;
+  char tsUsbAviso[96];
 } AoVivoOsd;
 // Foco, barra e botoes leem o acento de ajustes_acento() (via botoes.c), como
 // o guia: o OSD nao recebe cor de quem chama.
 const char *aovivo_rotulo(int botao);
+const char *aovivo_rotulo_osd(const AoVivoOsd *o, int botao);
+void aovivo_formatar_atraso(int atrasoS, char *out, size_t n);
+const char *aovivo_usb_aviso(const AoVivoOsd *o);
 // O OSD NAO desenha a hora nem as Informacoes: as duas sao a ilha do relogio
 // do player (plrilha.h). player.c chama plrilha_relogio e, com infoAberta,
 // pede a ilha com o corpo abaixo (u = o AoVivoOsd, vivo ate o proximo quadro).

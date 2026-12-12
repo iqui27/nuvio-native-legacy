@@ -22,6 +22,9 @@
 void central_abrir(void);
 void central_fechar(void);
 int  central_aberta(void);
+void central_definir_origem_opcoes(int ativo);
+int  central_veio_de_opcoes(void);
+int  central_consumir_retorno_opcoes(void);
 // Aberta: come o teclado todo.
 void central_evento(const SDL_Event *e);
 // Por quadro, antes do desenho: pede a ilha esticada (fora do player).
@@ -47,6 +50,11 @@ int  central_tecla_ocupada(void);
 // own.
 float central_segurar_progresso(Uint32 agora);
 void central_segurar_desenhar(GfxRect r, float raio, float a, Uint32 agora);
+// Callback opcional ao completar o gesto de segurar CH+ (600ms). Quando NULL,
+// abre central_abrir() (padrao). corSense=1 pinta o preenchimento em ciano.
+typedef void (*CentralHoldFn)(void);
+void central_ao_segurar(CentralHoldFn fn);
+void central_segurar_cor_sense(int ativo);
 
 // A previa do cartao de novidades: o painel aberto com os atalhos de fabrica,
 // em (x, y), largura CENTRAL_PREVIA_W. `foco` = botao em foco (-1 nenhum);

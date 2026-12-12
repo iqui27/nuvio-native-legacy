@@ -45,6 +45,16 @@ int visto_episodios_item(int indice, const char *imdb, const char *tipo,
 int visto_episodios_ja(const char *imdb, const char *tipo, const VistoPar *pares,
                        int n, int visto, int destinos);
 
+// QUEM QUER SABER de cada lote de episodios OU titulo marcado/desmarcado na
+// TV (player, folha de episodios, menu do cartaz), no fio de quem chamou,
+// antes da rede. Titulo inteiro chega com pares == NULL e n == 0. Ate 8
+// ouvintes (trava de serie, Farol, watch_state);
+// NULL desliga. Ponteiro e nao chamada direta para visto.c continuar
+// compilando sozinho nos testes.
+typedef void (*VistoOuvinte)(const char *imdb, const char *tipo,
+                             const VistoPar *pares, int n, int visto);
+void visto_ao_marcar(VistoOuvinte fn);
+
 // Whole title (movie or series), persisted before dispatch to every destination.
 // `temporadas` (numeros) so importa para desmarcar serie no Simkl.
 int visto_titulo(const char *imdb, const char *tipo, const int *temporadas,

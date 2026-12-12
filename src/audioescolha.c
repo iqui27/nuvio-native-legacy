@@ -9,6 +9,17 @@
 #include <string.h>
 #include <strings.h>
 
+// Implemented by ajustes-pro; weak on ELF/Apple so standalone audio tests link cleanly.
+#if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
+extern int ajustes_bitstream_codec(int codec) __attribute__((weak_import));
+#elif (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+extern int ajustes_bitstream_codec(int codec) __attribute__((weak));
+#else
+extern int ajustes_bitstream_codec(int codec);
+#endif
+
+static int bsOverride[3] = { -1, -1, -1 };
+
 static char chaveAtual[96];
 static AudioLembrada lembrada;
 static int temLembrada;
@@ -31,6 +42,7 @@ const char *audioesc_origem_nome(int o) {
     case AUDIOESC_PREF1:    return "preferred language";
     case AUDIOESC_PREF2:    return "second language";
     case AUDIOESC_ORIGINAL: return "original language";
+    case AUDIOESC_ESTEREO:  return "night mode: stereo track of the same language";
     default:                return "no rule";
   }
 }
@@ -103,8 +115,13 @@ static int mesmoCodec(const char *a, const char *b) {
 }
 
 // Quanto a candidata parece a lembrada: 0 nao e ela.
+// Memory keeps 47 label bytes; converter rows carry the full file title.
+static int mesmoRotulo(const char *c, const char *m) {
+  size_t n = strlen(m);
+  return c && m[0] && (n + 1 < sizeof ((AudioLembrada *)0)->rotulo ? !strcmp(c, m) : !strncmp(c, m, n));
+}
 static int parecenca(const AudioCand *c, const AudioLembrada *m) {
-  int p = 0, rot = c->rotulo && m->rotulo[0] && !strcmp(c->rotulo, m->rotulo);
+  int p = 0, rot = mesmoRotulo(c->rotulo, m->rotulo);
   int cod = mesmoCodec(c->codec, m->codec), ch = c->canais > 0 && c->canais == m->canais;
   if (m->idioma[0]) {
     if (!c->idioma || !c->idioma[0]) return rot ? 4 : 0;
@@ -114,15 +131,26 @@ static int parecenca(const AudioCand *c, const AudioLembrada *m) {
   return p + (rot ? 4 : 0) + (cod ? 2 : 0) + (ch ? 1 : 0);
 }
 
-// Num idioma: a primeira que nao e DTS/TrueHD; senao a primeira DTS/TrueHD.
+/* Preferencia regional (#777): entre faixas do mesmo idioma, ling_afinidade
+ * separa es-419 de es-ES (e pt-BR de pt-PT). A variante so DESEMPATA dentro
+ * do idioma: a familia toda continua casando — sem a etiqueta exata, a familia
+ * do idioma principal vence qualquer preferencia secundaria (F48-r2). E sem
+ * variante na preferencia ("en", "pt") nao ha o que desempatar: empate geral,
+ * vale a ordem da lista, como sempre foi. */
 static int noIdioma(const AudioCand *c, int n, const char *pref) {
-  int i, dts = -1;
+  int i, melhor = -1, nota = 0, dtsMelhor = -1, dtsNota = 0, a;
+  int regional = ling_prefere_regional(pref);
   for (i = 0; i < n; i++) {
     if (!c[i].pode || !c[i].idioma || !c[i].idioma[0] || !ling_casa(c[i].idioma, pref)) continue;
-    if (!c[i].dts) return i;
-    if (dts < 0) dts = i;
+    a = regional ? ling_afinidade(c[i].idioma, pref) : 1;
+    if (!c[i].dts) {
+      if (a > nota) { nota = a; melhor = i; }
+    } else if (a > dtsNota) {
+      dtsNota = a; dtsMelhor = i;
+    }
   }
-  return dts;
+  if (melhor >= 0) return melhor;
+  return dtsMelhor;
 }
 
 // A MESMA RELEASE: o bingeGroup e a declaracao do addon de que estes episodios
@@ -138,6 +166,10 @@ static int faixaExata(const AudioCand *c, int n, const AudioLembrada *m, const c
     if (!c[i].pode || c[i].numero != m->numero) continue;
     if (m->idioma[0] && c[i].idioma && c[i].idioma[0] &&
         (!ling_casa(c[i].idioma, m->idioma) || !ling_casa(m->idioma, c[i].idioma))) return -1;
+    if (m->codec[0] && c[i].codec && c[i].codec[0] &&
+        audioinfo_codec(m->codec)[0] && audioinfo_codec(c[i].codec)[0] &&
+        !mesmoCodec(c[i].codec, m->codec)) return -1;
+    if (m->canais > 0 && c[i].canais > 0 && c[i].canais != m->canais) return -1;
     return i;
   }
   return -1;
@@ -178,7 +210,77 @@ int audioesc_escolher_binge(const AudioCand *c, int n, const AudioLembrada *m, c
   return -1;
 }
 
+static int preferirEstereo;
+void audioesc_preferir_estereo(int ligado) { preferirEstereo = ligado ? 1 : 0; }
+
+// Comentario do diretor e audiodescricao tambem sao estereo: nao servem.
+static int extra(const char *rotulo) {
+  static const char *const P[] = { "comment", "coment", "descri", "director", "diretor",
+                                   "audiodescri", "audio desc", "narra", "visually impaired" };
+  char b[96];
+  size_t i;
+  if (!rotulo) return 0;
+  for (i = 0; i + 1 < sizeof b && rotulo[i]; i++) b[i] = (char)tolower((unsigned char)rotulo[i]);
+  b[i] = 0;
+  for (i = 0; i < sizeof P / sizeof *P; i++) if (strstr(b, P[i])) return 1;
+  return 0;
+}
+
+int audioesc_estereo(const AudioCand *c, int n, int escolhida, int origem) {
+  const char *id;
+  int i, exata;
+  if (!c || escolhida < 0 || escolhida >= n || origem == AUDIOESC_LEMBRADA) return escolhida;
+  if (c[escolhida].canais >= 1 && c[escolhida].canais <= 2) return escolhida;
+  id = c[escolhida].idioma;
+  if (!id || !id[0]) return escolhida;
+  // Exact tag first; a regional dub never falls back to another region for
+  // the tags ling_prefere_regional knows (pt-*, es-*): en-US still goes en-GB.
+  for (exata = 1; exata >= 0; exata--) for (i = 0; i < n; i++) {
+    if (i == escolhida || !c[i].pode || c[i].dts || c[i].canais < 1 || c[i].canais > 2) continue;
+    if (!c[i].idioma || !c[i].idioma[0] || !ling_casa(c[i].idioma, id) || !ling_casa(id, c[i].idioma)) continue;
+    if (exata && strcasecmp(c[i].idioma, id)) continue;
+    if (!exata && ling_prefere_regional(id) && ling_prefere_regional(c[i].idioma) &&
+        strcasecmp(c[i].idioma, id) != 0)
+      continue;
+    if (extra(c[i].rotulo)) continue;
+    return i;
+  }
+  return escolhida;
+}
+
 int audioesc_escolher(const AudioCand *c, int n, int *origem) {
-  return audioesc_escolher_binge(c, n, temLembrada ? &lembrada : NULL, bingeAtual(), ling_audio(),
-                                 ling_audio2(), ling_original(), origem);
+  int o = AUDIOESC_NADA;
+  int k = audioesc_escolher_binge(c, n, temLembrada ? &lembrada : NULL, bingeAtual(),
+                                  ling_audio_preferido(), ling_prefere_original()?ling_audio():ling_audio2(),
+                                  ling_prefere_original()?ling_audio2():ling_original(), &o);
+  if (preferirEstereo) {
+    int e = audioesc_estereo(c, n, k, o);
+    if (e != k) { k = e; o = AUDIOESC_ESTEREO; }
+  }
+  if (origem) *origem = o;
+  return k;
+}
+
+void audioesc_bitstream_definir(int bsCodec, int permitido) {
+  if (bsCodec < 0 || bsCodec >= 3) return;
+  bsOverride[bsCodec] = permitido < 0 ? -1 : (permitido ? 1 : 0);
+}
+
+int audioesc_bitstream_permitido(const char *codec, const char *rotulo) {
+  int bs = audioinfo_bitstream_codec(codec, rotulo);
+  if (bs < 0 || bs >= 3) return 1;
+  if (bsOverride[bs] >= 0) return bsOverride[bs];
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(_WIN32)
+  { int (*fn)(int) = ajustes_bitstream_codec;
+    if (fn) return fn(bs) ? 1 : 0; }
+  return 1;
+#else
+  return ajustes_bitstream_codec(bs) ? 1 : 0;
+#endif
+}
+
+int audioesc_negociar_superficie(int passthrough, const char *codec, const char *rotulo,
+                                 int canais, int atmos, int matCapaz) {
+  int permit = audioesc_bitstream_permitido(codec, rotulo);
+  return audioinfo_superficie(passthrough, codec, rotulo, canais, atmos, matCapaz, permit);
 }

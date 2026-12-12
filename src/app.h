@@ -23,14 +23,21 @@ typedef enum {
   TELA_HOME, TELA_EXPLORAR, TELA_GUIA, TELA_BUSCA, TELA_BIBLIOTECA, TELA_PERFIL, TELA_AJUSTES, TELA_DIAGNOSTICO,
   TELA_PLAYER, TELA_SOCIAL, TELA_ADDONS, TELA_AGENDA,
   TELA_LIVETV_DIAG,  // diagnostico da Live TV (livetvdiag.c)
-  TELA_PLUGINS       // plugins Nuvio (pluginsui.c, F09)
+  TELA_PLUGINS,      // plugins Nuvio (pluginsui.c, F09)
+  TELA_CACA,         // Caca a filmografia e conquistas (cacaui.c)
+  TELA_ESPORTES,
+  TELA_DIARIO        // Diario por perfil (diarioui.c)
 } Tela;
 
 int  app_iniciar(const char *dirArte);
 void app_evento(const SDL_Event *e);
+#ifdef AJUSTES_TESTE
+void app_teste_escolha_perfil(void);
+#endif
 void app_atualizar(float dt, Uint32 agora);
 void app_desenhar(Uint32 agora);
 int  app_quer_sair(void);
+int  app_proximo_pendente(void); // router is preparing an episode choice
 // Nome curto da tela em cena ("home", "player", "episodios"...), para o log.
 const char *app_tela_nome(void);
 // 1 quando CH+/CH- trocam de canal: guia aberto, ou um canal tocando (tela
@@ -52,6 +59,16 @@ int  app_no_login(void);
 
 // Porta de teste: abre o titulo (imdb) como se viesse de uma recomendacao.
 void app_abrir_titulo(const char *imdb);
+// Porta de teste: sintoniza a Minha noite (minhanoite.h) de qualquer tela.
+void app_minha_noite(int oferta);   // oferta=1: so abre a folha do OK
+// Porta de teste "sessao:abrir" (main.c): a Sessao pelo celular (salaui.h).
+void app_abrir_sessao_sala(void);
+// Abre o Nuvio Sense overlay (com iniciarOuvindo=1 ou submetendo `frase`).
+void app_abrir_sense(const char *frase, int iniciarOuvindo);
+void app_abrir_byok_editor(void);
+#ifdef NV_DESKTOP_UI
+void app_desktop_preview(const char *screen);
+#endif
 // Porta de teste: a funcao que app_atualizar chama antes de entregar a URL
 // guardada ao player (tocarFonteGuardada). 1 = o player recebeu a URL.
 int app_teste_tocar_guardada(void);
@@ -59,4 +76,21 @@ int app_teste_tocar_guardada(void);
 void app_teste_cw_tocar(int temporada, int episodio);
 void app_teste_gravar_folha(int temporada, int episodio, int tem);
 int app_teste_consumir_folha(int *temporada, int *episodio);
+#ifdef NV_SHOT_HOOKS
+// Capturas do Fluxo 02: o roteador REAL da pagina do titulo (rotearDetalhe),
+// o episodio que ele travou para a folha de fontes e o pedido da confirmacao
+// segurado pela trava de serie (so leem).
+void app_shot_rotear_detalhe(void);
+// Abre o perfil de amigo na rota de tela para exercitar a entrada Salvar em bancada.
+void app_shot_abrir_amigo(const char *pessoaId);
+// Pre-condicao de sessao (logado, perfil escolhido, Home pronta) para a ilha do relogio.
+void app_shot_sessao_pronta(void);
+// A intencao "do inicio" da sessao aberta (titulo e episodio); 0 sem intencao.
+int  app_shot_inicio_sessao(char *imdb, size_t n, int *t, int *e);
+void app_shot_ao_fechar_fonte(void (*f)(void));
+void app_shot_ao_reabrir_indice(void (*f)(int indice));
+int  app_shot_inicio_tocou(double *pos);
+int  app_shot_folha_ep(int *t, int *e);
+int  app_shot_conf_pendente(char *imdb, size_t n, int *t, int *e, int *doInicio);
+#endif
 #endif

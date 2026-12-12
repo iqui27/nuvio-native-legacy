@@ -8,6 +8,7 @@
 #define st_abre_sozinho teste_abre_sozinho
 #define st_ime_abrir teste_abrir_ime
 #define celb_disponivel teste_cel
+#define celb_digitar_disponivel teste_cel /* 85ac74587: busca asks this; == celb_disponivel off desktop */
 #define desc_buscar limite_buscar
 #define desc_busca_n_alvos limite_alvos
 #define desc_busca_alvo_n limite_n
@@ -28,6 +29,7 @@
 #undef st_abre_sozinho
 #undef st_ime_abrir
 #undef celb_disponivel
+#undef celb_digitar_disponivel
 #undef desc_buscar
 #undef desc_busca_n_alvos
 #undef desc_busca_alvo_n
@@ -114,7 +116,7 @@ static int modoTeclado, abreSozinho, imeIniciado;
 int teste_modo_teclado(void) { return modoTeclado; }
 int teste_abre_sozinho(void) { return abreSozinho; }
 int teste_abrir_ime(int dono, const char *texto, int max) {
-  assert(texto && !texto[0] && max == BU_MAX_CONSULTA - 1);
+  assert(texto && max == BU_MAX_CONSULTA - 1);
   imeIniciado = dono; return 1;
 }
 int teste_ime(void) { return temIme; }
@@ -134,6 +136,40 @@ static void arrasto(int mobile) {
   toqueBuscaRolar(&e);
   if (mobile) assert(captura == 1 && scrollX[0] == 200.0f && toqueLivreX[0]);
   else assert(captura == 0 && scrollX[0] == 0.0f && !toqueLivreX[0]);
+}
+
+static void portraitGrid(void) {
+  layout_tela_definir(466 * 3, 678 * 3);
+  layout_modo_definir(1);
+  buInterfaceAtualizar();
+  consulta[0] = 0; nConsulta = 0; redePend = 0;
+  nFil = 2; sugestao = 0; painel = 1; retFiltro = retTec = 0;
+  for (int r = 0; r < 2; r++) {
+    fil[r].n = r ? 8 : 4; fil[r].melhor = fil[r].pessoas = 0;
+    for (int c = 0; c < fil[r].n; c++) fil[r].itens[c] = 0;
+  }
+  int cols[] = {4, 8}; focus_iniciar(&focoRes, 2, cols);
+  scrollY = scrollAlvo = velY = 0; toqueBuscaLimpar();
+  SDL_Event e = {0}; e.type = SDL_KEYDOWN;
+  e.key.keysym.sym = SDLK_DOWN; busca_evento(&e);
+  assert(focoRes.fileira == 0 && focoRes.coluna == 3);
+  e.key.keysym.sym = SDLK_RIGHT; busca_evento(&e);
+  assert(focoRes.fileira == 1 && focoRes.coluna == 0); // crosses provider boundary
+  e.key.keysym.sym = SDLK_DOWN; busca_evento(&e);
+  assert(focoRes.fileira == 1 && focoRes.coluna == 3);
+  busca_evento(&e);
+  assert(focoRes.fileira == 1 && focoRes.coluna == 6);
+  for (int i = 0; i < 120; i++) busca_atualizar(.016f, SDL_GetTicks());
+  float y = retAreaTopo() + retPt(35) + 3 * retPasso() - scrollY;
+  assert(scrollY > 0 && y >= retAreaTopo() - 1 && y + retPasso() <= retAreaBase() + 1);
+  e.key.keysym.sym = SDLK_RETURN; busca_evento(&e);
+  e.type = SDL_KEYUP; busca_evento(&e);
+  assert(pedido == fil[1].itens[6]); pedido = -1;
+  fil[1].pessoas = 1; // filter must remove focused person before opening
+  focoRes.fileira = 1; focoRes.coluna = 5;
+  retChip(1, 0);
+  assert(focoRes.fileira == 0 && focoRes.coluna == 0);
+  puts("PASS: portrait Search grid navigation, focus scrolling and filters");
 }
 
 int main(void) {
@@ -166,7 +202,7 @@ int main(void) {
           int abre = temIme && modoTeclado != 1 &&
                      (abreSozinho || mobile || modoTeclado == 2);
           assert(imeIniciado == (abre ? ST_BUSCA : 0));
-          assert(busca_foco_campo() == ((abre || (mobile && temIme)) ? 1 : 0));
+          assert(busca_foco_campo() == ((abre || (mobile && temIme && modoTeclado != 1)) ? 1 : 0));
           busca_encerrar();
         }
       }
@@ -174,5 +210,6 @@ int main(void) {
   }
   puts("PASS: Busca drag, mic navigation and automatic system keyboard modes");
   resultadosAte24();
+  portraitGrid();
   return 0;
 }

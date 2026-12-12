@@ -22,7 +22,6 @@ int mkvass_estado(void) { return 0; }
 int mkvass_varredura(void) { return 0; }
 void mkvass_parar(void) {}
 void mkvass_iniciar_ordinal(const char *u, int o) { (void)u; (void)o; }
-void legenda_desligar(void) {}
 void video_sondar_mkv_agora(void) {}
 int faixasmkv_overlay(const char *c, int t) { (void)c; (void)t; return 0; }
 int player_aberto(void) { return 1; }
@@ -31,6 +30,7 @@ int player_indice(void) { return 0; }
 const char *player_id_canal(void) { return ""; }
 const CatItem *cat_item(int i) { (void)i; return &item; }
 int ajustes_legenda_forcada_auto(void) { return 0; }
+int ajustes_legenda_evitar_sdh(void) { return 0; }   // #743: desligado neste teste
 Uint32 SDL_GetTicks(void) { return 0; }
 void legsync_primaria_externa(const char *u, const char *i, const char *p) {
   (void)i; (void)p; snprintf(selecionada, sizeof selecionada, "%s", u);

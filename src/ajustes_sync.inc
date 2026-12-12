@@ -7,24 +7,32 @@ static int ajustePortavel(int op) {
   if (!CHAVE[op] || CHAVE[op][0] == '-') return 0;
   switch (op) {
     // Experimental DV7 conversion stays on this TV, outside account sync.
-    case AJ_DV7: return 0;
+    case AJ_MINIATURA_RES: case AJ_DV7: case AJ_SOURCE_BADGE_POSITION: case AJ_DV7_MAPPING: case AJ_DV_AUDIO: case AJ_MP4_BD_TEST: return 0;
+    case AJ_UPDATE_NOTIFICATIONS: case AJ_REMEMBER_PROFILE: return 0;
+    case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: return 0;
     case AJ_AMPLIAR_UI: case AJ_RESOLUCAO: case AJ_TEX_MB: case AJ_QUALIDADE_IMG:
     case AJ_GPU_EFEITOS: case AJ_ITENS_FILEIRA:
     case AJ_TAMANHO_UI: case AJ_TAMANHO_AJUSTES: case AJ_ESCALA_TEXTO:
-    case AJ_INTERFACE_MODO: case AJ_MIC_BUSCA: case AJ_TECLADO_ANDROID:
+    case AJ_INTERFACE_MODO: case AJ_MIC_BUSCA: case AJ_TECLADO_ANDROID: case AJ_PECA:
     case AJ_HDR_INTERFACE: case AJ_HDR_UI: case AJ_ESMAECER: case AJ_BRILHO_PLAYER:
     case AJ_PROPORCAO_PADRAO: case AJ_LOGO_TRAILER:
     case AJ_DV: case AJ_ATMOS:
-    case AJ_DTS_AC3: case AJ_DV_MKV: case AJ_TRAILER_ZOOM_TPK:
+    case AJ_DTS_AC3: case AJ_ANDROID_ESTEREO: case AJ_DV_MKV: case AJ_TRAILER_ZOOM_TPK:
     case AJ_CACHE_SEEK: case AJ_BUFFER: case AJ_LEG_SYNC_AUDIO:
     case AJ_RETOMADA_MORNA: case AJ_MANTER_PRAZO: case AJ_MANTER_VIDEO:
     case AJ_PLAYER_EXTERNO: case AJ_PLAYER_ANIME:
-    case AJ_P2P_LIGADO: case AJ_P2P_LIMITE: case AJ_P2P_DESTINO:
+    case AJ_CASA_USAR: case AJ_CASA_AJUDAR: case AJ_P2P_LIGADO: case AJ_P2P_LIMITE: case AJ_P2P_DESTINO:
+    case AJ_AUDIO_PASSTHROUGH: case AJ_BITSTREAM_TRUEHD: case AJ_BITSTREAM_DTSHD: case AJ_BITSTREAM_EAC3:
+    case AJ_DVR_SMB_ATIVO:
+    case AJ_GUIA_NOMES_LIMPOS: case AJ_GUIA_TRANSPARENTE: case AJ_TELA_INICIAL: case AJ_PERFIL_LIVETV:
+    case AJ_ESPORTES_SEM_SPOILER: case AJ_ESPORTES_AUTOSINTONIA:
+    case AJ_COR_PLAYER_VERMELHA: case AJ_COR_PLAYER_VERDE: case AJ_COR_PLAYER_AMARELA: case AJ_COR_PLAYER_AZUL:
+    case AJ_COR_GUIA_VERMELHA: case AJ_COR_GUIA_VERDE: case AJ_COR_GUIA_AMARELA: case AJ_COR_GUIA_AZUL:
     case AJ_JF_LIGADO: case AJ_POSTER_PROV:
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
-    case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: case AJ_LIVETV_SUGERIR:
+    case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: case AJ_LIVETV_SUGERIR: case AJ_TIMESHIFT_LOCAL:
     case AJ_EPG_MEMORIA:
-    case AJ_ENVIO_AUTO: case AJ_MEDIDOR: case AJ_ESTAT_TAMANHO: case AJ_ESTAT_LADO:
+    case AJ_ENVIO_AUTO: case AJ_VAITOCAR: case AJ_MEDIDOR: case AJ_ESTAT_TAMANHO: case AJ_ESTAT_LADO:
     case AJ_VIDRO_QUALIDADE: case AJ_ICONE_APP: case AJ_LOGO_APP: case AJ_ABERTURA:
       return 0;
     default: return 1;
@@ -32,11 +40,13 @@ static int ajustePortavel(int op) {
 }
 
 #include "ajustes_device.inc"
+#define AJ_SYNC_STORES 5
 
 static void ajustesArquivoSync(int k, char *nome, size_t tam) {
   if (k == 0) snprintf(nome, tam, "fonteregra.txt");
   else if (k == 1) snprintf(nome, tam, "fileirasui-p%d.txt", perfis_ativo());
   else if (k == 2) ajustes_provedores_arquivo(nome, (unsigned)tam, "fontefalha");
+  else if(k==4)snprintf(nome,tam,"settings-presets-%d.txt",perfis_ativo());
   else if (perfis_ativo() <= 0) snprintf(nome, tam, "musicas.txt");
   else snprintf(nome, tam, "musicas-p%d.txt", perfis_ativo());
 }
@@ -56,10 +66,10 @@ unsigned long long ajustes_sync_hash(void) {
   ajustesHashBytes(&h, notaFontes, sizeof notaFontes);
   int extra[] = {memoriaEscolhida, bibliotecaFonteEscolhida, idiomaFonteGravada};
   ajustesHashBytes(&h, extra, sizeof extra);
-  for (int k = 0; k < 4 + AJ_DEVICE_FILES; k++) {
+  for (int k = 0; k < AJ_SYNC_STORES + AJ_DEVICE_FILES; k++) {
     char name[128] = "";
-    if (k < 4) ajustesArquivoSync(k, name, sizeof name);
-    else ajusteDeviceFile(k - 4, name, sizeof name);
+    if (k < AJ_SYNC_STORES) ajustesArquivoSync(k, name, sizeof name);
+    else ajusteDeviceFile(k - AJ_SYNC_STORES, name, sizeof name);
     char *s = *name ? dados_ler(name) : NULL;
     int present = s != NULL;
     ajustesHashBytes(&h, &present, sizeof present);
@@ -73,13 +83,14 @@ static char *ajustesExtras(void) {
   jsw_iniciar(&w); jsw_obj_ini(&w);
   jsw_chave(&w, "values"); jsw_obj_ini(&w);
   for (int i = 0; i < AJ_N; i++) if (ajustePortavel(i) && !ajusteAparelho(i)) {
+    if (i == AJ_TEMA && valor[i] == AJ_TEMA_SEGURO) continue;
     char key[96]; snprintf(key, sizeof key, "c_%s", CHAVE[i]);
     jsw_ci(&w, key, ajLegendaPrincipal(i) ? ajLegendaValor(i) : valor[i]);
   }
   jsw_obj_fim(&w);
   // These stores contain preferences only, never credentials. Filter legacy
   // row IDs derived from addon URLs: those can contain embedded tokens.
-  for (int k = 0; k < 4; k++) {
+  for (int k = 0; k < AJ_SYNC_STORES; k++) {
     char nome[128] = "", key[24];
     ajustesArquivoSync(k, nome, sizeof nome);
     char *t = nome[0] ? dados_ler(nome) : NULL;
@@ -128,6 +139,7 @@ static int ajustesExtrasAplicar(const char *json, const char *web) {
     if (!acharValor(v, f, key, &p, &end) || p == end) continue;
     char *tail; long num = strtol(p, &tail, 10);
     if (tail != end || num < INT_MIN || num > INT_MAX) continue;
+    if (i == AJ_TEMA && (num == AJ_TEMA_SEGURO || valor[i] == AJ_TEMA_SEGURO)) continue;
     // Web edits win overlapping choices; C-only accents have no web value.
     if (!somenteDesteAparelho(i) &&
         !(i == AJ_TEMA && num >= AJ_N_TEMAS && num < AJ_N_TEMAS_OPC)) {
@@ -139,7 +151,7 @@ static int ajustesExtrasAplicar(const char *json, const char *web) {
     if (ajLegendaPrincipal(i)) { if (novo != ajLegendaValor(i)) mudou += ajLegendaDefinir(i, novo); }
     else if (valor[i] != novo) { valor[i] = novo; mudou++; }
   }
-  for (int k = 0; k < 4; k++) {
+  for (int k = 0; k < AJ_SYNC_STORES; k++) {
     char key[24], nome[128] = "";
     snprintf(key, sizeof key, "store%d", k);
     if (!acharValor(a, b, key, &v, &f) || *v != '"') continue;
@@ -159,6 +171,7 @@ static int ajustesExtrasAplicar(const char *json, const char *web) {
         if (k == 0) fonteregra_carregar();
         else if (k == 1) fil_recarregar();
         else if (k == 2) fontefalha_config_ler();
+        else if(k==4)ajPenSavedForget();
         mudou++;
       }
     }

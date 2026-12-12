@@ -75,9 +75,210 @@ CREATE TABLE IF NOT EXISTS sessao (
 -- Letterboxd). `preparar-local.sh` aplica todo migracao-*.sql apos este esquema.
 
 -- Ver migracao-015-ident-hora.sql (contador de verificacao de identidade).
+-- Ver migracao-018-farol.sql (registro estruturado do Farol e correcoes
+-- conhecidas); ids da farol_registro comecam em 2^29 para o codigo de 6
+-- caracteres nao colidir com o de `registro`. Em banco que ja tinha a 018
+-- sem a coluna `janela`, quem a cria e a migracao-019-farol-janela.sql.
+CREATE TABLE IF NOT EXISTS farol_registro (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  criado     INTEGER NOT NULL,
+  janela     INTEGER NOT NULL DEFAULT 0,
+  pessoa_h   TEXT NOT NULL,
+  versao     TEXT NOT NULL,
+  plataforma TEXT NOT NULL,
+  so_maior   INTEGER NOT NULL DEFAULT 0,
+  codigo     TEXT NOT NULL,
+  fp         TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  vezes      INTEGER NOT NULL DEFAULT 1,
+  json       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS farol_fp ON farol_registro (fp, criado);
+CREATE INDEX IF NOT EXISTS farol_criado ON farol_registro (criado);
+-- Dedupe por (pessoa_h, fp) na janela MOVEL de 24 h: o slot vivo mora na
+-- farol_dedup (decidido no ON CONFLICT do src/farol.js), porque uma
+-- ocorrencia passadas 24 h e registro NOVO e o recibo anterior fica aqui ate
+-- a retencao. A fusao e a MESMA da migracao-018, copiada de la: so reenvios
+-- da MESMA janela somam `vezes` na ancora e a janela e FIXA no criado dela —
+-- as ancoras sao achadas pela CTE recursiva, entao ocorrencias de janelas
+-- distintas ficam intactas, com recibo e JSON (a versao anterior decidia pela
+-- linha imediatamente anterior e apagava dias legitimos).
+CREATE TABLE IF NOT EXISTS farol_anc018 (id INTEGER PRIMARY KEY, base INTEGER NOT NULL);
+DELETE FROM farol_anc018;
+WITH RECURSIVE anc (ph, fp, id, base) AS (
+  SELECT r.pessoa_h, r.fp, r.id, r.criado FROM farol_registro AS r
+  WHERE NOT EXISTS (
+    SELECT 1 FROM farol_registro AS s
+    WHERE s.pessoa_h = r.pessoa_h AND s.fp = r.fp
+      AND (s.criado < r.criado OR (s.criado = r.criado AND s.id < r.id)))
+  UNION ALL
+  SELECT a.ph, a.fp,
+    (SELECT r.id FROM farol_registro AS r
+      WHERE r.pessoa_h = a.ph AND r.fp = a.fp AND r.criado >= a.base + 86400
+      ORDER BY r.criado, r.id LIMIT 1),
+    (SELECT r.criado FROM farol_registro AS r
+      WHERE r.pessoa_h = a.ph AND r.fp = a.fp AND r.criado >= a.base + 86400
+      ORDER BY r.criado, r.id LIMIT 1)
+  FROM anc AS a
+  WHERE EXISTS (
+    SELECT 1 FROM farol_registro AS r
+    WHERE r.pessoa_h = a.ph AND r.fp = a.fp AND r.criado >= a.base + 86400))
+INSERT OR IGNORE INTO farol_anc018 (id, base) SELECT id, base FROM anc;
+UPDATE farol_registro AS o SET vezes = o.vezes + COALESCE((
+  SELECT SUM(d.vezes) FROM farol_registro AS d, farol_anc018 AS a
+  WHERE a.id = o.id AND d.pessoa_h = o.pessoa_h AND d.fp = o.fp
+    AND d.criado >= a.base AND d.criado < a.base + 86400 AND d.id <> o.id), 0)
+WHERE o.id IN (SELECT id FROM farol_anc018);
+DELETE FROM farol_registro WHERE id NOT IN (SELECT id FROM farol_anc018);
+DROP TABLE farol_anc018;
+DROP INDEX IF EXISTS farol_dedup;
+CREATE TABLE IF NOT EXISTS farol_dedup (
+  pessoa_h   TEXT NOT NULL,
+  fp         TEXT NOT NULL,
+  criado     INTEGER NOT NULL,
+  registro   INTEGER,
+  confirmado INTEGER NOT NULL DEFAULT 0,
+  toques     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (pessoa_h, fp)
+);
+INSERT OR IGNORE INTO farol_dedup (pessoa_h, fp, criado, registro, confirmado, toques)
+  SELECT r.pessoa_h, r.fp, r.criado, r.id, 1, r.vezes
+  FROM farol_registro AS r
+  WHERE NOT EXISTS (
+    SELECT 1 FROM farol_registro AS n
+    WHERE n.pessoa_h = r.pessoa_h AND n.fp = r.fp
+      AND (n.criado > r.criado OR (n.criado = r.criado AND n.id > r.id)));
+-- Ids a partir de 2^29, reservados ANTES da primeira gravacao.
+INSERT INTO sqlite_sequence (name, seq)
+  SELECT 'farol_registro', MAX(536870912, COALESCE((SELECT MAX(id) FROM farol_registro), 0))
+  WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'farol_registro');
+
+CREATE TABLE IF NOT EXISTS farol_conhecido (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  fp TEXT, codigo TEXT, plataforma TEXT, so_maior INTEGER,
+  estado TEXT NOT NULL,
+  versao TEXT NOT NULL DEFAULT '',
+  nota_pt TEXT NOT NULL DEFAULT '', nota_en TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS farol_conhecido_fp ON farol_conhecido (fp);
+CREATE INDEX IF NOT EXISTS farol_conhecido_cod ON farol_conhecido (codigo, plataforma, so_maior);
+
 CREATE TABLE IF NOT EXISTS ident_hora (
   hora   INTEGER PRIMARY KEY,
   verif  INTEGER NOT NULL DEFAULT 0,
   recusa INTEGER NOT NULL DEFAULT 0,
   local  INTEGER NOT NULL DEFAULT 0
 );
+
+-- Ver migracao-023-diario-sync.sql (tombstones e revisao do diario).
+CREATE TABLE IF NOT EXISTS diario_apagado (
+  pessoa     TEXT NOT NULL,
+  chave      TEXT NOT NULL,
+  quando     INTEGER NOT NULL,
+  atualizado INTEGER NOT NULL,
+  PRIMARY KEY (pessoa, chave, quando)
+);
+CREATE INDEX IF NOT EXISTS diario_apagado_atualizado ON diario_apagado(pessoa, atualizado);
+
+CREATE TABLE IF NOT EXISTS diario_rev (
+  pessoa TEXT PRIMARY KEY,
+  rev    INTEGER NOT NULL DEFAULT 0
+);
+
+-- Ver migracao-024-companion.sql (Nuvio Companion e Web Push).
+CREATE TABLE IF NOT EXISTS companion_tv (
+  tv_id        TEXT PRIMARY KEY,
+  conta        TEXT NOT NULL,
+  nome_tv      TEXT NOT NULL,
+  perfil_ativo INTEGER NOT NULL DEFAULT 0,
+  perfil_nome  TEXT NOT NULL DEFAULT '',
+  inf          INTEGER NOT NULL DEFAULT 0,
+  geracao      INTEGER NOT NULL DEFAULT 1,
+  criado       INTEGER NOT NULL,
+  atualizado   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS companion_tv_conta ON companion_tv (conta);
+
+CREATE TABLE IF NOT EXISTS companion_codigo (
+  codigo      TEXT PRIMARY KEY,
+  tv_id       TEXT NOT NULL,
+  conta       TEXT NOT NULL,
+  nome_tv     TEXT NOT NULL,
+  perfil_dono TEXT NOT NULL DEFAULT '0',
+  escopo      TEXT NOT NULL DEFAULT 'perfil',
+  expira      INTEGER NOT NULL,
+  criado      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS companion_codigo_tv ON companion_codigo (tv_id);
+CREATE INDEX IF NOT EXISTS companion_codigo_expira ON companion_codigo (expira);
+
+CREATE TABLE IF NOT EXISTS companion_dispositivo (
+  tv_id        TEXT NOT NULL,
+  cel_id       TEXT NOT NULL,
+  conta        TEXT NOT NULL,
+  nome         TEXT NOT NULL,
+  escopo       TEXT NOT NULL DEFAULT 'perfil',
+  perfil_dono  TEXT NOT NULL DEFAULT '0',
+  segredo_hash TEXT NOT NULL,
+  estado       TEXT NOT NULL DEFAULT 'pendente',
+  criado       INTEGER NOT NULL,
+  visto_em     INTEGER NOT NULL,
+  revogado     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (tv_id, cel_id)
+);
+CREATE INDEX IF NOT EXISTS companion_dispositivo_tv_estado ON companion_dispositivo (tv_id, revogado, estado);
+CREATE INDEX IF NOT EXISTS companion_dispositivo_revogado ON companion_dispositivo (revogado, visto_em);
+
+CREATE TABLE IF NOT EXISTS companion_push (
+  tv_id      TEXT NOT NULL,
+  cel_id     TEXT NOT NULL,
+  endpoint   TEXT NOT NULL,
+  p256dh     TEXT NOT NULL,
+  auth       TEXT NOT NULL,
+  atualizado INTEGER NOT NULL,
+  PRIMARY KEY (tv_id, cel_id)
+);
+
+-- Ver migracao-025-jornadas-social.sql (Onda 4: resenhas e metadados de titulo).
+CREATE TABLE IF NOT EXISTS resenha (
+  pessoa     TEXT NOT NULL,
+  imdb       TEXT NOT NULL,
+  midia      TEXT NOT NULL DEFAULT 'movie',
+  nota10     INTEGER NOT NULL DEFAULT 0,
+  tags       INTEGER NOT NULL DEFAULT 0,
+  texto      TEXT NOT NULL DEFAULT '',
+  spoiler    INTEGER NOT NULL DEFAULT 0,
+  visivel    INTEGER NOT NULL DEFAULT 1,
+  amei       INTEGER NOT NULL DEFAULT 0,
+  criado     INTEGER NOT NULL,
+  atualizado INTEGER NOT NULL,
+  PRIMARY KEY (pessoa, imdb)
+);
+CREATE INDEX IF NOT EXISTS resenha_imdb_vis ON resenha(imdb, visivel, atualizado DESC);
+CREATE INDEX IF NOT EXISTS resenha_pessoa_vis ON resenha(pessoa, visivel, atualizado DESC);
+
+CREATE TABLE IF NOT EXISTS titulo_meta (
+  imdb       TEXT PRIMARY KEY,
+  ano        INTEGER NOT NULL DEFAULT 0,
+  paises     TEXT NOT NULL DEFAULT '',
+  idiomas    TEXT NOT NULL DEFAULT '',
+  generos    TEXT NOT NULL DEFAULT '',
+  atualizado INTEGER NOT NULL
+);
+
+-- Ver migracao-026-grupo.sql (Onda 5: Escolher em Grupo).
+CREATE TABLE IF NOT EXISTS grupo_rodada (
+  id            TEXT PRIMARY KEY,
+  codigo        TEXT NOT NULL,
+  anfitriao     TEXT NOT NULL,
+  conta         TEXT NOT NULL,
+  filtros_json  TEXT NOT NULL DEFAULT '{}',
+  pilha_json    TEXT NOT NULL DEFAULT '[]',
+  estado        TEXT NOT NULL DEFAULT 'montando',
+  vencedor_imdb TEXT NOT NULL DEFAULT '',
+  criado        INTEGER NOT NULL,
+  expira        INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS grupo_rodada_codigo ON grupo_rodada(codigo);
+CREATE INDEX IF NOT EXISTS grupo_rodada_expira ON grupo_rodada(expira);
+CREATE INDEX IF NOT EXISTS grupo_rodada_anfitriao ON grupo_rodada(anfitriao);

@@ -50,6 +50,7 @@ static uint64_t livreSubida;   // livre medido quando o motor subiu (#297)
 static uint64_t tamArquivo;    // tamanho do arquivo do pedido atual (#334); 0 = nao sei
 static int limpando;           // p2pmotor_limpar_sobra apagando a pasta (#334)
 static P2pmEstado estado;
+static _Atomic int inicioBuffer = -1;
 static _Atomic unsigned geracao;
 static _Atomic int motivoParada;
 static _Atomic unsigned descartados;
@@ -225,7 +226,11 @@ static uint64_t percorrerL(const char *p, int apagar, int fundo, LimTrab *lim) {
     }
     if (apagar) rmdir(p);
   } else {
+#ifdef _WIN32
+    soma = (uint64_t)st.st_size;
+#else
     soma = (uint64_t)st.st_blocks * 512u;
+#endif
     if (apagar) unlink(p);
   }
   return soma;
@@ -658,6 +663,38 @@ int p2pmotor_usb_presente(void) {
   return r;
 }
 
+// Timeshift (#820): acha o pendrive gravavel SEM depender do ajuste de P2P.
+// Com o P2P ligado reaproveita a sonda de sempre; desligado, faz o mesmo scan
+// (criar=0: espiar nao cria pasta) com memo proprio de ~2 s, sem mexer na raiz
+// do cache P2P. Devolve a pasta do volume (mae da raiz p2p) ou 0.
+int p2pmotor_usb_volume(char *out, size_t n) {
+  static char memo[700];
+  static double quando = -10.0;
+  char tmp[600];
+  int ok = 0;
+  if (!out || !n) return 0;
+  out[0] = 0;
+  if (ajustes_p2p_ligado()) {
+    P2pmUsbInfo u;
+    p2pmotor_usb_info(&u);
+    if (u.estado != 1 || !u.gravavel || !u.caminho[0]) return 0;
+    return snprintf(out, n, "%s", u.caminho) < (int)n;
+  }
+  pthread_mutex_lock(&usbTrava);
+  if (agora() - quando >= 2.0) {
+    memo[0] = 0;
+    if (usbEscanear(tmp, sizeof tmp, 0)) {
+      char *b = strrchr(tmp, '/');
+      if (b && b != tmp) *b = 0;
+      if (access(tmp, W_OK) == 0) snprintf(memo, sizeof memo, "%s", tmp);
+    }
+    quando = agora();
+  }
+  if (memo[0]) ok = snprintf(out, n, "%s", memo) < (int)n;
+  pthread_mutex_unlock(&usbTrava);
+  return ok;
+}
+
 P2pmUsbMotivo p2pmotor_usb_motivo(void) {
   return ajustes_p2p_ligado() ? (P2pmUsbMotivo)atomic_load(&usbMotivo) : P2PM_USB_DISABLED;
 }
@@ -1036,6 +1073,7 @@ void p2pmotor_estado(P2pmEstado *e) {
   pthread_mutex_lock(&trava);
   *e = estado;
   e->ativo = motor != NULL;
+  e->buffer_pct = atomic_load(&inicioBuffer);
   pthread_mutex_unlock(&trava);
 }
 
@@ -1385,7 +1423,8 @@ static int cancelado(void *u) { return atomic_load(&geracao) != ((Pedido *)u)->g
 // -2 cancelado. Eventos de outro pedido sao descartados (e contados).
 static int esperar(Pedido *p, int tipo, uint64_t rid, const char *tid, double prazo,
                    P2pmEvento *ev, int *espaco) {
-  double fim = agora() + prazo;
+  int ilimitado = prazo <= 0;
+  double fim = ilimitado ? 0 : agora() + prazo;
   for (;;) {
     if (cancelado(p)) return -2;
     memset(ev, 0, sizeof *ev);
@@ -1418,7 +1457,7 @@ static int esperar(Pedido *p, int tipo, uint64_t rid, const char *tid, double pr
       }
       memset(ev, 0, sizeof *ev);
     }
-    if (agora() >= fim) return 0;
+    if (!ilimitado && agora() >= fim) return 0;
     dormirMs(20);
   }
 }
@@ -1616,6 +1655,7 @@ int p2pmotor_resolver(const char *hash, int fileIdx, const char *fontes,
   pthread_mutex_lock(&trava);
   if (resolvendo) { pthread_mutex_unlock(&trava); return P2P_ERR_OCUPADO; }
   resolvendo = 1;
+  atomic_store(&inicioBuffer, -1);
   // Uma parada em curso (destroy de segundos) ou a vigia lendo eventos: espera
   // no sinal (a trava fica solta), acordando com cancelamento.
   fimEspera = agora() + 15;
@@ -1658,7 +1698,13 @@ int p2pmotor_resolver(const char *hash, int fileIdx, const char *fontes,
 // ------------------------------------------------------------------ sonda real
 // GET com Range dos primeiros 64 KB pelo N01 (rede_pedir): prazo unico,
 // descarte em streaming (nada do video e alocado) e cancelamento por `parar`.
+static void inicioIntervalo(const RedeIntervalo *i, void *u) {
+  uint64_t *bytes = u;
+  *bytes += i->bytes;
+  atomic_store(&inicioBuffer, *bytes >= 65536 ? 100 : (int)(*bytes * 100 / 65536));
+}
 static int sondaReal(const char *url, int (*parar)(void *), void *u) {
+  uint64_t bytes = 0;
   static const char *const cab[] = { "Range: bytes=0-65535", NULL };
   RedePedido q;
   RedeResposta r;
@@ -1670,6 +1716,9 @@ static int sondaReal(const char *url, int (*parar)(void *), void *u) {
   q.prazo_ms = P2P_PRAZO_BYTES * 1000u;
   q.janela_corpo_ms = P2P_PRAZO_BYTES * 1000u;
   q.max_descartado = 65536;
+  q.intervalo = inicioIntervalo;
+  q.intervalo_usuario = &bytes;
+  atomic_store(&inicioBuffer, 0);
   q.parar = parar;
   q.parar_usuario = u;
   rede_pedir(&q, &r);

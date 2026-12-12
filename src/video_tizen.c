@@ -82,11 +82,16 @@
 #if defined(__EMSCRIPTEN__) && !defined(NV_VIDAA)
 
 #include "video.h"
+#include "nv_ticks.h"
+#include "js.h"
 #include "mediaurl.h"
 #include "avroi.h"
 #include "video_reconexao.h"
+#include "farolprodutor.h"
 #include "linguas.h"
 #include "audioescolha.h"
+#include "audioinfo.h"
+#include "video_faixa_rotulo.h"
 #include "idioma.h"
 #include "marco.h"
 #include "mkv.h"
@@ -143,6 +148,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
       pl: null,          // referencia ao webapis.avplay
       aberto: 0,         // open() foi aceito
       tocando: 0,
+      pausaPedida: 0,
       pronto: 0,         // prepareAsync terminou
       posMs: 0,
       // #147: relogios das leituras sincronas do "estado" (ver la).
@@ -219,6 +225,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
           if (S.geracao !== geracao) return;
           S.posMs = +ms || 0;
           S.tEvento = S.tPos = Date.now();
+          S.tPosMono = performance.now();
         },
         onerror:             function (e) {
           if (S.geracao !== geracao) return;
@@ -237,6 +244,27 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
           S.legTxt = text ? "" + text : "";
           S.legAte = S.legTxt && d > 0 ? S.posMs + d : 0;
           S.legN = (S.legN | 0) + 1;
+          try {
+            if (!S.leg786Log && S.legTxt) {
+              var t = S.legTxt, i, cp, ar = 0, asc = 1, n = 0;
+              // SEM escape de byte aqui: o corpo do EM_JS atravessa o C como
+              // literal de string e um escape hexa do JS chegaria ao emcc como
+              // byte de verdade — o acorn quebrava com "Unterminated regular
+              // expression". Classe por codigo, sem byte literal.
+              for (i = 0; i < t.length; i++) {
+                cp = t.charCodeAt(i);
+                if (cp > 0x7F) asc = 0;
+                if (cp === 0xFEFF) continue;
+                n++;
+                if (cp >= 0x0600 && cp <= 0x06FF) ar = 1;
+              }
+              S.leg786Log = 1;
+              var cs = (n && !ar && asc) ? "ascii" : "utf-8";
+              if (ar) cs = "utf-8-arabic";
+              console.log("[legenda] #786 embutida: charset=" + cs + " arabic=" + (ar ? "yes" : "no") +
+                          " len=" + n);
+            }
+          } catch (e) {}
         },
         ondrmevent:          function () {}
       });
@@ -274,7 +302,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
     // "abrir -> sair -> abrir" que o caminho da LG ja tinha.
     if (S.aberto && !encerrar()) return 0;
     var geracao = ++S.geracao;
-    S.aberto = 0; S.tocando = 0; S.pronto = 0; S.posMs = 0;
+    S.aberto = 0; S.tocando = 0; S.pronto = 0; S.posMs = 0; S.pausaPedida = 0;
     S.durMs = 0; S.tDur = 0; S.tEvento = 0; S.tSeek = 0; S.tPos = 0;
     S.erro = ""; S.fim = 0; S.bufPct = 0; S.larg = 0; S.alt = 0;
     S.trilhas = null;   // titulo novo: a lista de faixas do titulo anterior nao vale
@@ -310,7 +338,8 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
         // READY permite getTotalTrackInfo apenas com prepare SINCRONO.
         // Aqui usamos prepareAsync: entrar em PLAYING antes de ler metadados.
         var tPlay = avAgora();
-        try { p.play(); S.tocando = 1; S.pronto = 1; }
+        try { p.play(); S.tocando = 1; S.pronto = 1;
+              if (S.pausaPedida) { p.pause(); S.tocando = 0; } }
         catch (e) {
           S.pronto = 0; S.tocando = 0; S.aberto = 0;
           S.trilhas = null; S.erro = "play: " + e;
@@ -381,8 +410,10 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
   }
 
   if (op === "pausar") {
+    S.pausaPedida = a ? 1 : 0;
     var p3 = pl();
     if (!p3 || !S.aberto) return 0;
+    if (!S.pronto) return 1;
     try {
       if (a) { p3.pause(); S.tocando = 0; }
       else   { p3.play();  S.tocando = 1; }
@@ -471,10 +502,9 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
   }
 
   if (op === "estado") {
-    // DEZ DOUBLES, nesta ordem, e a mesma no C (ver EST_*). Um tipo so: sem
-    // deslocamento a acertar, sem alinhamento a supor.
+    // Twelve doubles, same order as EST_* in C. One type, no padding.
     // dstTam vem em BYTES, como em "faixas": um so contrato para o buffer.
-    if (!dst || dstTam < 80) return 0;
+    if (!dst || dstTam < 96) return 0;
     var p6 = pl();
     var dur = 0;
     if (p6 && S.aberto && S.pronto) {
@@ -500,7 +530,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
       // maximo a cada 250 ms; logo depois de um seek, todo quadro.
       if (agora - S.tSeek < 1500 ||
           (agora - S.tEvento > 1000 && agora - S.tPos >= 250)) {
-        try { var t = +p6.getCurrentTime(); if (t >= 0) { S.posMs = t; S.tPos = agora; } } catch (e) {}
+        try { var t = +p6.getCurrentTime(); if (t >= 0) { S.posMs = t; S.tPos = agora; S.tPosMono = performance.now(); } } catch (e) {}
       }
       gasto = Date.now() - t0;
       if (gasto > 20 && agora - S.tLento > 10000) {
@@ -527,6 +557,8 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
     HEAPF64[o + 7] = S.erro ? 1 : 0;
     HEAPF64[o + 8] = S.bufPct;
     HEAPF64[o + 9] = S.fim ? 1 : 0;
+    HEAPF64[o + 10] = S.posMs / 1000.0;
+    HEAPF64[o + 11] = S.tPos && S.tPosMono ? Math.max(0, performance.now() - S.tPosMono) : 0;
     return 1;
   }
 
@@ -544,6 +576,28 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
   // Devolve o JSON cru. Quem interpreta e o C, uma vez por titulo. Enquanto o
   // formato exato nao estiver visto numa TV, isto serve de DIAGNOSTICO: a linha
   // sai no log e o proximo passo e escrito com o dado na mao, nao com palpite.
+  // Cached track metadata only: no synchronous AVPlay call while opening the panel.
+  if (op === "playinfo") {
+    if (!dst || dstTam < 8) return 0;
+    var output = {};
+    (S.trilhas || []).forEach(function (t) {
+      if (("" + t.type).toUpperCase() !== "VIDEO") return;
+      var x = t.extra_info || {};
+      if (typeof x === "string") { try { x = JSON.parse(x); } catch (e) { x = {}; } }
+      output.codec = x.fourCC || x.codec || "";
+      output.fps = parseFloat(x.frame_rate || x.framerate || 0) || 0;
+      output.kbps = (parseInt(x.bit_rate || x.bitrate || 0, 10) || 0) / 1000;
+    });
+    (S.trilhas || []).forEach(function (t) {
+      if (("" + t.type).toUpperCase() !== "AUDIO" || (t.index | 0) !== (a | 0)) return;
+      var x = t.extra_info || {};
+      if (typeof x === "string") { try { x = JSON.parse(x); } catch (e) { x = {}; } }
+      output.audio = x.fourCC || x.codec || "";
+      output.channels = parseInt(x.channels || x.channel || 0, 10) || 0;
+    });
+    stringToUTF8(JSON.stringify(output), dst, dstTam);
+    return 1;
+  }
   if (op === "infofluxo") {
     var p9 = pl();
     if (!p9 || !S.pronto || !dst || dstTam < 8) return 0;
@@ -687,6 +741,8 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
       // montado do lado C, que ja tem a tabela (linguas.c) — duplicar aqui
       // criaria uma segunda lista de idiomas para divergir da primeira.
       var rot = x.track_name || x.name || "";
+      var ch = parseInt(x.channels || x.channel || 0, 10) || 0;
+      var cc = ("" + (x.fourCC || x.codec || "")).replace(/[\\t\\n]/g, " ");
       // ATENCAO: as barras invertidas vao DOBRADAS. O corpo de um EM_JS
       // atravessa o compilador C como literal de string, entao "\n" viraria uma
       // QUEBRA DE LINHA de verdade dentro do literal JS — que e erro de sintaxe,
@@ -696,7 +752,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
       if (isNaN(ordinalMkv) || ordinalMkv < 0) ordinalMkv = -1;
       out += (t === "AUDIO" ? "A" : "T") + "\\t" + (lista[i].index | 0) +
              "\\t" + lang + "\\t" + ("" + rot).replace(/[\\t\\n]/g, " ") +
-             "\\t" + ordinalMkv + "\\n";
+             "\\t" + ordinalMkv + "\\t" + ch + "\\t" + cc + "\\n";
       n++;
     }
     stringToUTF8(out, dst, dstTam);
@@ -706,7 +762,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
   if (op === "faixa") {
     var p8 = pl();
     if (!p8 || !S.aberto) return 0;
-    if (s === "TEXT") { S.legTxt = ""; S.legAte = 0; }
+    if (s === "TEXT") { S.legTxt = ""; S.legAte = 0; S.leg786Log = 0; }
     try { p8.setSelectTrack(s, a | 0); } catch (e) { return 0; }
     return 1;
   }
@@ -762,7 +818,7 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
 // Indices do vetor devolvido por "estado". Precisam casar com a ordem escrita
 // no JS acima, e sao a UNICA coisa combinada entre os dois lados.
 enum { EST_POS, EST_DUR, EST_TOCANDO, EST_PRONTO, EST_ABERTO,
-       EST_LARG, EST_ALT, EST_ERRO, EST_BUFPCT, EST_FIM, EST_N };
+       EST_LARG, EST_ALT, EST_ERRO, EST_BUFPCT, EST_FIM, EST_POS_CRUA, EST_POS_IDADE, EST_N };
 
 // O pedido que atravessa para o fio principal. Fica na PILHA do chamador: com
 // -pthread a memoria e compartilhada e avChamar() e sincrona, entao o quadro
@@ -776,8 +832,8 @@ typedef struct {
   double res;
 } Pedido;
 
-static int executarNoPrincipal(int p) {
-  Pedido *q = (Pedido *)(uintptr_t)p;
+static int executarNoPrincipal(uintptr_t p) {
+  Pedido *q = (Pedido *)p;
   q->res = nv_av(q->cmd, q->txt, q->a, q->b, q->c, q->d, q->dst, q->dstTam);
   return 0;
 }
@@ -789,10 +845,10 @@ static em_proxying_queue *filaPrincipal;
 static pthread_once_t filaUmaVez = PTHREAD_ONCE_INIT;
 static void criarFila(void) { filaPrincipal = em_proxying_queue_create(); }
 
-// emscripten_proxy_sync quer void(void*); executarNoPrincipal e int(int) porque
-// nasceu para a assinatura EM_FUNC_SIG_II da API antiga. O resultado nao se
-// perde: sai em p.res, dentro do proprio Pedido.
-static void executarNoPrincipalV(void *arg) { (void)executarNoPrincipal((int)(uintptr_t)arg); }
+// emscripten_proxy_sync quer void(void*); executarNoPrincipal ficou com a
+// largura do ponteiro (uintptr_t, igual a int no wasm32) para servir dos dois
+// lados. O resultado nao se perde: sai em p.res, dentro do proprio Pedido.
+static void executarNoPrincipalV(void *arg) { (void)executarNoPrincipal((uintptr_t)arg); }
 #endif
 
 
@@ -807,13 +863,13 @@ static double avChamar(const char *cmd, const char *txt,
   p.a = a; p.b = b; p.c = c; p.d = d;
   p.dst = dst; p.dstTam = dstTam; p.res = 0;
   if (emscripten_is_main_browser_thread()) {
-    executarNoPrincipal((int)(uintptr_t)&p);
+    executarNoPrincipal((uintptr_t)&p);
   } else {
 #ifdef NV_UM_FIO
     // Single-thread asm.js/VIDAA-st: there is no proxying queue. Run the
     // request inline on this fiber; the AVPlay calls are JS EM_JS stubs that
     // complete synchronously and write p.res.
-    executarNoPrincipal((int)(uintptr_t)&p);
+    executarNoPrincipal((uintptr_t)&p);
 #else
     // emscripten_sync_run_in_main_runtime_thread FOI REMOVIDA do runtime. Ela
     // ainda e DECLARADA em emscripten/threading_legacy.h, entao o compilador
@@ -852,6 +908,8 @@ static int    ativo;         // ha sessao aberta — e o que abre o furo
 static int    tocando, pronto, terminou;
 static double posSeg, durSeg;
 static int    bufPct;
+static double posAmostra;
+static Uint64 posAmostraEm;
 static int    vidW, vidH;
 static int    houveErro;
 static char   erroTexto[96];   // ver logarErro e video_erro_texto
@@ -911,9 +969,24 @@ static Uint32 seekEm;
 // o bufferRange do uMS informa; o AVPlay nao informa instante nenhum de buffer,
 // so porcentagem. Aqui o gatilho e "a posicao ja andou 5 s de verdade", que e o
 // mesmo sinal indireto — se o tempo corre, a fonte esta entregando.
-static double creditosNomeado, creditosUltimo;
 static pthread_t fioMkv;
 static int       fioMkvVivo, mkvPendente;
+// Geracao do capmkv no DISPARO da sonda (video_sondar_mkv_agora), entregue ao
+// fio pelo argumento. Captura-la na primeira instrucao do fio abria uma
+// janela: o fio de a.mkv podia acordar depois de video_tocar("b.mp4") avancar
+// a geracao e antes de trocar urlAtual — lia a geracao nova com a URL antiga
+// e capmkv_aplicar_ger aceitava os capitulos do MKV dentro da reproducao do
+// MP4 (painel de creditos aos 950 s num video de 1200 s). Mesmo papel do
+// mkvFioCapGer da LG (src/video.c).
+static unsigned  mkvFioCapGer;
+
+// Fonte nova ou fim da reproducao: os marcadores do arquivo anterior nao
+// valem — nem os locais (video_creditos*) nem os publicados (a lista de
+// capitulos da barra e os trechos de intro saem do capmkv). Mesma limpeza que
+// video_tocar/video_parar fazem na LG (capmkv_zerar, src/video.c).
+static void limparCreditosCapitulos(void) {
+  capmkv_zerar();
+}
 
 static VideoLegendaEstilo estilo = { 120, 0, 0, 3, 1, 0, 0, 0 };
 static int temEstilo;
@@ -947,7 +1020,7 @@ int video_tocar(const char *url) {
 
   // Titulo novo: o marcador do anterior nao vale. Sem isto um filme sem
   // capitulos herdaria os creditos do filme de antes.
-  creditosNomeado = creditosUltimo = 0.0;
+  limparCreditosCapitulos();
   roiResetTentativas = 0;
   roiAtivo = 1;   // o recorte do titulo anterior pode ter ficado no player
   snprintf(urlAtual, sizeof urlAtual, "%s", url);
@@ -956,7 +1029,8 @@ int video_tocar(const char *url) {
   reconAudio = reconLeg = -1; reconFaixasPend = 0; reconBuscar = -1.0;
   recarregarPausa = -1; pausaPedida = 0;
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; faixasLidas = 0;
-  posSeg = durSeg = 0; vidW = vidH = 0; houveErro = 0; erroTexto[0] = 0;
+  posSeg = durSeg = posAmostra = 0; posAmostraEm = nv_ticks64();
+  vidW = vidH = 0; houveErro = 0; erroTexto[0] = 0;
   terminou = 0;
   seekEm = 0;
   // Sonda de MKV so faz sentido em MKV. Num MP4 e descida garantidamente
@@ -1053,6 +1127,32 @@ static void escolherAudioPreferido(void) {
 // nesse caso nao escreve nada. Idioma errado e pior que idioma nenhum: a
 // pessoa escolhe "Portugues" e ouve ingles, e nao tem como saber que foi o app
 // que mentiu.
+static void rotuloAudioTizen(VideoFaixa *f, int ord) {
+  char base[sizeof f->rotulo], ai[40], nm[sizeof f->nome] = "";
+  const char *pNome = f->nome[0] ? ling_do_nome(f->nome) : NULL;
+  int temAi = audioinfo_texto(f->codec, f->canais, 0, ai, sizeof ai);
+  int util = f->nome[0] && !nv_titulo_e_arquivo(f->nome) &&
+             !(pNome && !strchr(f->nome, ' ')) &&
+             (!f->idioma[0] || strcasecmp(f->nome, f->idioma) != 0) &&
+             (!temAi || strcasecmp(f->nome, ai) != 0);
+  if (f->idioma[0]) snprintf(base, sizeof base, "%s", i18n(ling_nome(f->idioma)));
+  else snprintf(base, sizeof base, "%s %d", i18n("\xc3\x81udio"), ord);
+  if (util) {
+    nv_rotulo_limpar_nome(f->nome, nm, sizeof nm);
+    util = nm[0] != 0 && strcasecmp(nm, base) != 0;
+  }
+  if (!temAi && !util && !f->idioma[0] && f->codec[0])
+    snprintf(f->rotulo, sizeof f->rotulo, "%s", f->codec);
+  else if (temAi && util)
+    snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s \xc2\xb7 %s", base, ai, nm);
+  else if (temAi)
+    snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", base, ai);
+  else if (util)
+    snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", base, nm);
+  else
+    snprintf(f->rotulo, sizeof f->rotulo, "%s", base);
+}
+
 static void aplicarIdiomasDoMkv(const MkvFaixa *fx, int n) {
   int j, kA = 0, kL = 0, nA = 0, nL = 0, casou = 0;
   const int TIPO_AUDIO = 2, TIPO_LEG = 17;   // TrackType do Matroska
@@ -1075,7 +1175,22 @@ static void aplicarIdiomasDoMkv(const MkvFaixa *fx, int n) {
     else if (fx[j].tipo == TIPO_LEG && nL == nLeg && kL < nLeg)
       f = &faixaLeg[kL++];
     if (!f) continue;
-    if (fx[j].tipo == TIPO_LEG && fx[j].nome[0])
+    if (fx[j].tipo == TIPO_AUDIO) {
+      int mud = 0;
+      if (!f->canais && fx[j].canais > 0) { f->canais = fx[j].canais; mud = 1; }
+      if (!f->codec[0] && fx[j].codec[0]) { snprintf(f->codec, sizeof f->codec, "%s", fx[j].codec); mud = 1; }
+      if (!f->nome[0] && fx[j].nome[0]) { snprintf(f->nome, sizeof f->nome, "%s", fx[j].nome); mud = 1; }
+      if (!f->idioma[0] && fx[j].idioma[0] && strcmp(fx[j].idioma, "und")) {
+        snprintf(f->idioma, sizeof f->idioma, "%s", fx[j].idioma);
+        mud = 1;
+      }
+      if (mud) {
+        rotuloAudioTizen(f, kA);
+        casou++;
+      }
+      continue;
+    }
+    if (fx[j].nome[0])
       snprintf(f->nome, sizeof f->nome, "%s", fx[j].nome);
     if (f->idioma[0]) continue;                 // o player ja sabia: nao mexer
     if (!fx[j].idioma[0] || !strcmp(fx[j].idioma, "und")) continue;
@@ -1125,6 +1240,7 @@ static void logarErro(const char *onde) {
   snprintf(erroTexto, sizeof erroTexto, "%s", buf);
   printf("[video] avplay erro (%s): %s\n", onde, buf);
   fflush(stdout);
+  farolprod_erro(FP_TIZEN_WGT, erroTexto, 0, 0);
 }
 
 // Le do JS as faixas de audio e legenda e monta os rotulos. Chamada uma vez por
@@ -1141,24 +1257,28 @@ static void lerFaixas(void) {
   nAudio = nLeg = 0;
   for (linha = buf; *linha; linha = fim) {
     char tipo;
-    int idx = 0, ordinalMkv = -1;
-    char idioma[8] = "", rot[48] = "", nome[128] = "";
+    int idx = 0, ordinalMkv = -1, canais = 0;
+    char idioma[8] = "", rot[48] = "", nome[128] = "", codec[24] = "";
     VideoFaixa *f;
     fim = strchr(linha, '\n');
     if (fim) *fim++ = 0; else fim = linha + strlen(linha);
     if (!*linha) continue;
     tipo = linha[0];
-    { // "<tipo>\t<indice>\t<idioma>\t<rotulo>"
+    { // "<tipo>\t<indice>\t<idioma>\t<rotulo>\t<ordinalMkv>[\t<canais>\t<codec>]"
       char *p1 = strchr(linha, '\t');
       char *p2 = p1 ? strchr(p1 + 1, '\t') : NULL;
       char *p3 = p2 ? strchr(p2 + 1, '\t') : NULL;
       char *p4 = p3 ? strchr(p3 + 1, '\t') : NULL;
+      char *p5 = p4 ? strchr(p4 + 1, '\t') : NULL;
+      char *p6 = p5 ? strchr(p5 + 1, '\t') : NULL;
       if (!p1 || !p2 || !p3 || !p4) continue;
       *p1 = *p2 = *p3 = *p4 = 0;
+      if (p5) *p5 = 0;
+      if (p6) *p6 = 0;
       idx = atoi(p1 + 1);
       snprintf(idioma, sizeof idioma, "%s", p2 + 1);
       snprintf(rot, sizeof rot, "%s", p3 + 1);
-      if (tipo == 'T') {
+      {
         size_t k = strlen(p3 + 1);
         if (k >= sizeof nome) {
           k = sizeof nome - 1;
@@ -1167,6 +1287,8 @@ static void lerFaixas(void) {
         memcpy(nome, p3 + 1, k); nome[k] = 0;
       }
       ordinalMkv = atoi(p4 + 1);
+      if (p5) canais = atoi(p5 + 1);
+      if (p6) snprintf(codec, sizeof codec, "%s", p6 + 1);
     }
     if (tipo == 'A') {
       if (nAudio >= NV_FAIXA_MAX) continue;
@@ -1178,26 +1300,22 @@ static void lerFaixas(void) {
     memset(f, 0, sizeof *f);
     f->numero = idx;
     f->ordinalMkv = tipo == 'T' ? ordinalMkv : -1;
+    f->canais = tipo == 'A' && canais > 0 ? canais : 0;
+    if (tipo == 'A' && codec[0]) snprintf(f->codec, sizeof f->codec, "%s", codec);
     snprintf(f->idioma, sizeof f->idioma, "%s", idioma);
     snprintf(f->nome, sizeof f->nome, "%s", nome);
-    // O rotulo e escrito por ULTIMO, depois do idioma, e de uma vez so: e o
-    // campo que a tela desenha, e este arquivo — como o da LG — nao tem mutex
-    // nenhum. O dano possivel e um rotulo lido pela metade em UM quadro.
-    //
-    // i18n() ANTES de montar, e nao depois: "Português  ·  AAC 5.1" (idioma +
-    // rot) nunca casa com chave nenhuma da tabela (varredura-i18n.py, porta
-    // 2), entao ficava em portugues mesmo com o app em ingles. Mesmo bug do
-    // video.c (LG) — este arquivo e o espelho Tizen, ver #42.
-    if (idioma[0] && rot[0])
-      snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", i18n(ling_nome(idioma)), rot);
-    else if (idioma[0])
-      snprintf(f->rotulo, sizeof f->rotulo, "%s", i18n(ling_nome(idioma)));
-    else if (rot[0])
-      snprintf(f->rotulo, sizeof f->rotulo, "%s", rot);
-    else
-      snprintf(f->rotulo, sizeof f->rotulo, "%s %d",
-               i18n(tipo == 'A' ? "Áudio" : "Legenda"),
-               tipo == 'A' ? nAudio : nLeg);
+    if (tipo == 'A') {
+      rotuloAudioTizen(f, nAudio);
+    } else {
+      if (idioma[0] && rot[0])
+        snprintf(f->rotulo, sizeof f->rotulo, "%s  \xc2\xb7  %s", i18n(ling_nome(idioma)), rot);
+      else if (idioma[0])
+        snprintf(f->rotulo, sizeof f->rotulo, "%s", i18n(ling_nome(idioma)));
+      else if (rot[0])
+        snprintf(f->rotulo, sizeof f->rotulo, "%s", rot);
+      else
+        snprintf(f->rotulo, sizeof f->rotulo, "%s %d", i18n("Legenda"), nLeg);
+    }
   }
   printf("[video] faixas: %d audio, %d legenda\n", nAudio, nLeg);
   fflush(stdout);
@@ -1219,24 +1337,30 @@ static void lerFaixas(void) {
 // Le o cabecalho do Matroska pela rede para descobrir onde comecam os creditos.
 // O modulo mkv.c usa src/rede.c, que no alvo Tizen ja e XHR — nada aqui e
 // especifico do webOS.
+static unsigned mkvGer;   // capmkv playback the chapter read belongs to
 static void *lerMkv(void *arg) {
   MkvFaixa fx[MKV_MAX_FAIXAS];
   MkvCap   caps[MKV_MAX_CAPS];
   char url[NV_MEDIA_URL_MAX];
   int n, nCaps = 0;
-  (void)arg;
+  // arg traz a geracao congelada no disparo; arg==NULL so em ensaio que chama
+  // o fio direto, onde vale a captura no inicio como antes.
+  unsigned capGer = arg ? *(const unsigned *)arg : capmkv_geracao();
   snprintf(url, sizeof url, "%s", urlAtual);
   n = mkv_faixas_e_caps(url, fx, MKV_MAX_FAIXAS, caps, MKV_MAX_CAPS, &nCaps);
-  if (nCaps > 0) {
-    creditosNomeado = mkv_creditos_nomeados(caps, nCaps);
-    creditosUltimo  = mkv_creditos_ultimo(caps, nCaps);
+  // A fonte pode ter trocado enquanto o fio lia: os capitulos e os idiomas do
+  // arquivo anterior nao valem para o que esta tocando agora. Mesma checagem
+  // por strcmp que a LG faz junto da sessao (mkvFioSessao, src/video.c).
+  if (nCaps > 0 && !strcmp(url, urlAtual)) {
+    double creditosNomeado = mkv_creditos_nomeados(caps, nCaps);
+    double creditosUltimo  = mkv_creditos_ultimo(caps, nCaps);
     printf("[mkv] %d capitulos; creditos nomeados em %.0fs, ultimo em %.0fs\n",
            nCaps, creditosNomeado, creditosUltimo);
     fflush(stdout);
-    capmkv_aplicar(caps, nCaps);   // abertura/creditos/previa do arquivo -> modulo de intro
+    capmkv_aplicar_ger(caps, nCaps, capGer);   // abertura/creditos/previa do arquivo -> modulo de intro
   }
   if (n < 1) marco("mkv: nenhuma faixa lida (nao e MKV, ou Range falhou)");
-  else aplicarIdiomasDoMkv(fx, n);
+  else if (!strcmp(url, urlAtual)) aplicarIdiomasDoMkv(fx, n);
   fioMkvVivo = 0;
   return NULL;
 }
@@ -1245,7 +1369,11 @@ static void *lerMkv(void *arg) {
 // apagar as faixas guardadas antes da recarga.
 static int reabrirMesmaFonte(double alvo) {
   pronto = tocando = 0; faixasLidas = 0;
-  nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; posSeg = 0; seekEm = 0;
+  nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; seekEm = 0;
+  // #710: posSeg fica no ponto da queda (nao em 0) ate o seek pos-prepared
+  // pousar. O relogio da legenda lia 0 e recuava ao inicio do video entre o
+  // reopen e o buscar — "legenda fora de sincronia" depois da reconexao.
+  posSeg = alvo;
   reconFaixasPend = 1; reconBuscar = alvo;
   if (AVS("abrir", urlAtual) < 1) {
     logarErro("reabrir"); return 0;
@@ -1275,6 +1403,16 @@ int video_recarregar(void) {
   return 1;
 }
 
+// O retangulo do plano, em 1920x1080. O limite de tela e o mesmo do caminho da
+// LG e por precaucao equivalente: um plano de hardware nao recorta o excedente,
+// e nao ha razao para descobrir na TV Samsung se o comportamento e "recorta" ou
+// "apaga".
+// Aplica o retangulo COMO VEIO, sem grampear. E o ponto unico que fala com o
+// AVPlay e que lembra o que ja esta valendo — a lembranca importa porque quem
+// pede a janela antes de haver sessao (main.c faz isso) precisa que ela seja
+// reenviada no open.
+static int aplicarRect(int x, int y, int w, int h);
+
 void video_bombear(void) {
   video_recorte_reaplicar();
   double est[EST_N];
@@ -1294,11 +1432,15 @@ void video_bombear(void) {
   // como a tentativa seguinte.
   if (temAvplay && nv_recon_vencida(&recon, SDL_GetTicks())) {
     char m[64];
+    int antes = recon.tentativa;
     snprintf(m, sizeof m, "reconectando: alvo %.0fs, tentativa %d", recon.alvo, recon.tentativa);
     marco(m);
     estavaPronto = 0;
     if (!reabrirMesmaFonte(recon.alvo) &&
         !nv_recon_erro(&recon, 1, SDL_GetTicks(), recon.alvo)) houveErro = 1;
+    if (recon.tentativa != antes)
+      farolprod_recon(FP_TIZEN_WGT, erroTexto, 0, recon.tentativa,
+                      nv_recon_espera_ms(recon.tentativa));
   }
 
   if (!temAvplay || !ativo) return;
@@ -1306,6 +1448,11 @@ void video_bombear(void) {
   memset(est, 0, sizeof est);
   if (avChamar("estado", NULL, 0, 0, 0, 0, (char *)est, (int)sizeof est) < 1) return;
   posSeg   = est[EST_POS];
+  posAmostra = est[EST_POS_CRUA];
+  {
+    Uint64 now = nv_ticks64(), age = (Uint64)est[EST_POS_IDADE];
+    posAmostraEm = age <= now ? now - age : 0;
+  }
   bufPct   = (int)est[EST_BUFPCT];
   durSeg   = est[EST_DUR];
   tocando  = est[EST_TOCANDO] != 0;
@@ -1317,8 +1464,13 @@ void video_bombear(void) {
   if (pronto && reconBuscar < 0) nv_recon_progresso(&recon, posSeg);
   if (!houveErro && (!pronto || reconBuscar >= 0 || (!pausaPedida && bufPct < 100)) &&
       nv_recon_expirou(&recon, SDL_GetTicks())) {
+    int antes = recon.tentativa;
     snprintf(erroTexto, sizeof erroTexto, "network recovery timeout");
+    farolprod_erro(FP_TIZEN_WGT, erroTexto, 0, 0);
     if (!nv_recon_erro(&recon, 1, SDL_GetTicks(), recon.alvo)) houveErro = 1;
+    if (recon.tentativa != antes)
+      farolprod_recon(FP_TIZEN_WGT, erroTexto, 0, recon.tentativa,
+                      nv_recon_espera_ms(recon.tentativa));
   }
   // Esperando a reconexao, o erro da sessao morta segue no estado ate o
   // proximo open: nao e erro novo.
@@ -1338,6 +1490,9 @@ void video_bombear(void) {
                erroTexto, recon.tentativa, NV_RECON_MAX,
                nv_recon_espera_ms(recon.tentativa) / 1000u);
       marco(m);
+      if (recon.tentativa != antes)
+        farolprod_recon(FP_TIZEN_WGT, erroTexto, 0, recon.tentativa,
+                        nv_recon_espera_ms(recon.tentativa));
       tocando = 0;
     } else {
       if (recon.esgotou) marco("reconexao: desistiu depois de 3 tentativas");
@@ -1353,6 +1508,15 @@ void video_bombear(void) {
                            (unsigned)(SDL_GetTicks() - aberturaEm));
     lerFaixas();
     lerInfoFluxo();
+    /* #703: abrir cedo com ativo=1 pode falhar o rect no JS; prepared e o
+     * ultimo ponto seguro antes do play visivel (audio sem video). */
+    if (janW > 0 && janH > 0) {
+      int jx = janX, jy = janY, jw = janW, jh = janH;
+      janX = janY = janW = janH = -1;
+      if (!aplicarRect(jx, jy, jw, jh))
+        printf("[video] #703: setDisplayRect ainda falhou apos prepared (%d,%d %dx%d)\n",
+               jx, jy, jw, jh);
+    }
   }
   if (pronto && !faixasLidas) lerFaixas();
   // A posicao da queda, depois das faixas (trocar faixa pode reiniciar o decode).
@@ -1389,19 +1553,22 @@ void video_sondar_mkv_agora(void) {
   if (!mkvPendente || fioMkvVivo || !urlAtual[0]) return;
   mkvPendente = 0;
   fioMkvVivo = 1;
-  if (pthread_create(&fioMkv, NULL, lerMkv, NULL) != 0) fioMkvVivo = 0;
+  mkvFioCapGer = capmkv_geracao();   // depois do capmkv_zerar de video_tocar
+  if (pthread_create(&fioMkv, NULL, lerMkv, &mkvFioCapGer) != 0) fioMkvVivo = 0;
   else pthread_detach(fioMkv);
 }
 
 void video_parar(void) {
   nv_recon_zerar(&recon);
+  limparCreditosCapitulos();   // fio de capitulos em voo nao alimenta o proximo titulo
   reconFaixasPend = 0; reconBuscar = -1.0;
   recarregarPausa = -1; pausaPedida = 0;
   seekEm = 0; mkvPendente = 0;
+  capmkv_zerar();
   roiResetTentativas = 0;
   if (temAvplay) AV0("parar");
   ativo = tocando = pronto = terminou = 0;
-  posSeg = durSeg = 0;
+  posSeg = durSeg = posAmostra = 0; posAmostraEm = nv_ticks64();
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; faixasLidas = 0;
   urlAtual[0] = 0;
 }
@@ -1623,6 +1790,10 @@ void video_janela_fonte(int sx, int sy, int sw, int sh,
 
 const char *video_url_atual(void) { return urlAtual; }
 double video_pos(void)        { return posSeg; }
+double video_pos_amostra(Uint64 *t) {
+  if (t) *t = posAmostraEm;
+  return posAmostra;
+}
 double video_duracao(void)    { return durSeg; }
 // O AVPlay so informa PORCENTAGEM de buffering (onbufferingprogress), nunca um
 // instante. 0 e o que video.h define como "desconhecido"; quem chama ja trata.
@@ -1630,6 +1801,19 @@ double video_buffer_fim(void) { return 0; }
 // SAMSUNG (.wgt): o AVPlay so da a PORCENTAGEM do buffering
 // (onbufferingprogress, 100 no onbufferingcomplete); nada de bytes, segundos,
 // conexoes ou quadros. O host e o do link pedido.
+void video_informacoes(VideoInfo *s) {
+  char buf[256] = ""; memset(s, 0, sizeof *s);
+  int selected = audioAtual >= 0 && audioAtual < nAudio ? faixaAudio[audioAtual].numero : -1;
+  if (avChamar("playinfo", NULL, selected, 0, 0, 0, buf, sizeof buf) < 1) return;
+  if (audioAtual >= 0 && audioAtual < nAudio) {
+    js_texto(buf, NULL, "audio", faixaAudio[audioAtual].codec, sizeof faixaAudio[audioAtual].codec);
+    int channels = (int)js_num(buf, NULL, "channels", 0);
+    if (channels > 0) faixaAudio[audioAtual].canais = channels;
+  }
+  js_texto(buf, NULL, "codec", s->codec, sizeof s->codec);
+  s->fps = js_num(buf, NULL, "fps", 0);
+  s->kbps = (int)js_num(buf, NULL, "kbps", 0);
+}
 void video_estatisticas(VideoStats *s) {
   video_stats_vazio(s);
   if (urlAtual[0]) s->bufferPct = bufPct < 0 ? 0 : bufPct > 100 ? 100 : bufPct;
@@ -1658,10 +1842,24 @@ int    video_terminou(void)   { return terminou; }
 int    video_conflito_recurso(void) { return 0; }
 
 double video_creditos(void) {
+  double creditosNomeado = capmkv_creditos_nomeado();
+  double creditosUltimo = capmkv_creditos_ultimo(video_duracao());
   double dur;
   if (creditosNomeado > 1.0) return creditosNomeado;
   dur = video_duracao();
-  if (creditosUltimo > 1.0 && dur > 1.0 && creditosUltimo > dur * 0.75)
+  if (creditosUltimo > 1.0 && dur > 1.0 && creditosUltimo > dur * 0.75 &&
+      dur - creditosUltimo >= CAPMKV_ULTIMO_FOLGA_S)   // toco no fim nao e creditos
+    return creditosUltimo;
+  return 0.0;
+}
+
+double video_creditos_nomeado(void) {
+  return capmkv_creditos_nomeado();
+}
+double video_creditos_ultimo(double dur) {
+  double creditosUltimo = capmkv_creditos_ultimo(dur);
+  if (creditosUltimo > 1.0 && dur > 1.0 && creditosUltimo > dur * 0.75 &&
+      dur - creditosUltimo >= CAPMKV_ULTIMO_FOLGA_S)   // toco no fim nao e creditos
     return creditosUltimo;
   return 0.0;
 }

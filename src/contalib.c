@@ -26,16 +26,26 @@ __attribute__((weak)) void salvos_remover_remoto(const char *id) { (void)id; }
 // deste conserto; o lugar certo dela e catalogo.h, e isso esta no relatorio.
 extern void cat_historico_definir_id(const char *imdb, const char *tipo, int visto);
 
+// O TIPO DAS COPIAS DO TITULO NO CATALOGO (catalogo.c), para a linha de
+// titulo sem content_type: fraco porque os testes deste modulo nao linkam o
+// catalogo (sem ele, nenhuma copia conhecida).
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak)) int cat_tipos_do_id(const char *id) { (void)id; return 0; }
+#endif
+
 static int (*listaOculta)(const char *id, long long ms);
-static int (*vistoOculto)(const char *id, int t, int e, long long ms);
+static int (*vistoOculto)(const char *id, const char *tipo, int t, int e, long long ms);
 void contalib_filtros(int (*lista)(const char *id, long long ms),
-                      int (*visto)(const char *id, int t, int e, long long ms)) {
+                      int (*visto)(const char *id, const char *tipo, int t, int e, long long ms)) {
   listaOculta = lista;
   vistoOculto = visto;
 }
 
 static ContaLibItem *itens;
 static int nItens;
+// Previously marked IDs outside the selected vector remain tracked for removal.
+static char (*retidos)[24];
+static int nRetidos;
 static ContaVisto *vistos;
 static int nVistos;
 // So a TROCA do vetor de vistos e a copia das sementes (fio da descoberta)
@@ -59,6 +69,16 @@ static const char *tipoBase(const char *t) {
   if (t && (!strcmp(t, "series") || !strcmp(t, "show") || !strcmp(t, "tv")))
     return "series";
   return "movie";
+}
+// O tipo da LINHA DE VISTO: so o que a conta disse. Sem content_type (registro
+// legado) ou com um valor que nao e filme nem serie, fica VAZIO — nunca vira
+// "movie" por omissao: e isso que deixava a linha do filme homonimo julgar (e
+// reescrever) a entrada da serie no jornal, e vice-versa.
+static const char *tipoVistoLinha(const char *t) {
+  if (!t) return "";
+  if (!strcmp(t, "movie")) return "movie";
+  if (!strcmp(t, "series") || !strcmp(t, "show") || !strcmp(t, "tv")) return "series";
+  return "";
 }
 
 static int contarLinhas(const char *json) {
@@ -175,6 +195,8 @@ int contalib_ler_biblioteca(const char *json) {
   const char *p;
   int *seq;
   int total, cap, k = 0, lidas = 0, fora = 0, i, j;
+  char (*proximosRetidos)[24] = NULL;
+  int nProximosRetidos = 0;
 
   total = contarLinhas(json);
   // A REGRA 1 DA SECAO 1.6, e ela e a razao de esta funcao devolver -1 em vez
@@ -264,20 +286,34 @@ int contalib_ler_biblioteca(const char *json) {
   }
   free(seq);
 
-  // A complete replacement removes only titles previously supplied by this
-  // account snapshot. Local-only saves and unrelated provider bits survive.
-  if (ajustes_fonte_traz_conta(ajustes_fonte_biblioteca()))
-    for (i = 0; i < nItens; i++) {
-      for (j = 0; j < k; j++) if (!strcmp(itens[i].id, novo[j].id)) break;
-      if (j == k) {
-        // Um '+' de lista PENDENTE nesta TV vence a remocao do espelho local
-        // ate subir: sem isto o snapshot apagava um salvo feito aqui.
-        if (contapend_lista_pendente && contapend_lista_pendente(itens[i].id)) continue;
-        int idx = cat_indice_por_imdb(itens[i].id);
-        if (idx >= 0) cat_definir_na_lista(idx, 0);
-        if (salvos_remover_remoto) salvos_remover_remoto(itens[i].id);
+  // Keep tracking previously marked IDs excluded by the display cap or guarded
+  // by the journal, so a later complete snapshot can remove them.
+  if (nItens + nRetidos) {
+    proximosRetidos = calloc((size_t)(nItens + nRetidos), sizeof *proximosRetidos);
+    if (!proximosRetidos) { free(novo); return -1; }
+  }
+  for (i = 0; i < nItens + nRetidos; i++) {
+    const char *antigo = i < nItens ? itens[i].id : retidos[i - nItens];
+    for (j = 0; j < k; j++) if (!strcmp(antigo, novo[j].id)) break;
+    if (j < k) continue;
+    p = NULL;
+    if (fora > 0) {
+      for (p = js_raiz_array(json); p; p = js_prox(js_fim(p))) {
+        char id[24];
+        if (js_texto(p, js_fim(p), "content_id", id, sizeof id) &&
+            !strcmp(id, antigo)) break;
       }
     }
+    if (p || (contapend_lista_pendente && contapend_lista_pendente(antigo))) {
+      snprintf(proximosRetidos[nProximosRetidos++], 24, "%s", antigo);
+      continue;
+    }
+    cat_remover_conta(antigo);
+    if (salvos_remover_remoto) salvos_remover_remoto(antigo);
+  }
+  free(retidos);
+  retidos = proximosRetidos;
+  nRetidos = nProximosRetidos;
   free(itens);
   itens = novo;
   nItens = k;
@@ -309,7 +345,7 @@ int contalib_ler_vistos(const char *json) {
     memset(d, 0, sizeof *d);   // mesma razao da leitura de biblioteca
     if (!js_texto(p, f, "content_id", d->id, sizeof d->id)) continue;
     snprintf(d->tipo, sizeof d->tipo, "%s",
-             tipoBase(js_texto(p, f, "content_type", t, sizeof t) ? t : NULL));
+             tipoVistoLinha(js_texto(p, f, "content_type", t, sizeof t) ? t : NULL));
     d->temporada = (int)js_num(p, f, "season", 0.0);
     d->episodio  = (int)js_num(p, f, "episode", 0.0);
     d->vistoMs   = instante(p, f, "watched_at");
@@ -352,6 +388,7 @@ static void montarItem(CatItem *d, const ContaLibItem *s) {
   snprintf(d->meta, sizeof d->meta, "%s", s->meta);
   d->nota = s->nota;
   d->naLista = 1;
+  d->fontes = CAT_FONTE_NUVIO;
   d->listaFontes = 1u << AJ_SALVOS_LOCAL;
   if (s->poster[0]) snprintf(d->poster, sizeof d->poster, "%s", s->poster);
   if (s->backdrop[0]) snprintf(d->backdrop, sizeof d->backdrop, "%s", s->backdrop);
@@ -397,7 +434,7 @@ int contalib_aplicar_catalogo(void) {
     // remota nao re-marca. Sem isto o titulo voltava no ciclo seguinte.
     if (listaOculta && listaOculta(itens[i].id, itens[i].addedMs)) continue;
     k = cat_indice_por_imdb(itens[i].id);
-    if (k >= 0) { cat_definir_na_lista(k, 1); marcados++; ultimo = k; }
+    if (k >= 0) { cat_marcar_fonte(k, CAT_FONTE_NUVIO); marcados++; ultimo = k; }
     else { faltam[i] = 1; nFaltam++; }
   }
 
@@ -442,7 +479,8 @@ void contalib_reconciliar(void) {
   // os acrescentados ficam no fim do vetor.
   if (marcaIdx < 0 || marcaIdx >= cat_n()) return;
   c = cat_item(marcaIdx);
-  if (c && !strcmp(c->imdb, marcaId) && (c->listaFontes & (1u << AJ_SALVOS_LOCAL))) return;
+  if (c && !strcmp(c->imdb, marcaId) && c->naLista &&
+      (c->fontes & CAT_FONTE_NUVIO) && (c->listaFontes & (1u << AJ_SALVOS_LOCAL))) return;
   contalib_aplicar_catalogo();
 }
 
@@ -465,15 +503,36 @@ int contalib_vistos_do_titulo(const char *id, int *desmarcados) {
 // resto entra so no total: e log de diagnostico, nao relatorio.
 #define CL_BARRADOS_LOG 6
 
+// O TIPO EFETIVO DE UMA LINHA DE TITULO. Com content_type: ele. Sem (registro
+// legado): o filme de sempre, MAS so quando nao ha ambiguidade — nenhuma copia
+// do id no catalogo e serie ou de tipo incerto ("anime", vazio). Com uma
+// delas, a linha pode ser da serie: nao se infere filme, e ela nao marca nada
+// (devolve NULL). Episodio e sempre serie.
+const char *contalib_tipo_linha(const ContaVisto *v) {
+  if (!v) return NULL;
+  if (v->temporada > 0 || v->episodio > 0) return "series";
+  if (v->tipo[0]) return v->tipo;
+  return (cat_tipos_do_id(v->id) & CONTALIB_TIPO_OUTRO) ? NULL : "movie";
+}
+
 int contalib_aplicar_vistos(void) {
   struct { char id[24]; VistoFonte f; } barrado[CL_BARRADOS_LOG];
   VistoFonte total;
-  int i, j, k = 0, ke = 0, nBarrado = 0, jornal = 0;
+  int i, j, k = 0, ke = 0, nBarrado = 0, jornal = 0, ambiguos = 0;
   memset(&total, 0, sizeof total);
   for (i = 0; i < nVistos; i++) {
+    const char *tipo;
     if (!vistos[i].id[0]) continue;
+    // O TIPO DA LINHA vai junto ao filtro, a aplicacao e o jornal: a linha do
+    // filme nunca julga (nem reescreve) a entrada da serie de mesmo id.
+    if (!(tipo = contalib_tipo_linha(&vistos[i]))) {
+      if (ambiguos++ < 4)
+        printf("[visto] conta: %s sem content_type e com serie/tipo incerto no catalogo: linha ignorada (ambigua)\n",
+               vistos[i].id);
+      continue;
+    }
     // DESMARCADO NESTA TV depois desta linha: ela nao re-marca (contapend.h).
-    if (vistoOculto && vistoOculto(vistos[i].id, vistos[i].temporada,
+    if (vistoOculto && vistoOculto(vistos[i].id, tipo, vistos[i].temporada,
                                    vistos[i].episodio, vistos[i].vistoMs)) {
       jornal++;
       continue;
@@ -491,7 +550,7 @@ int contalib_aplicar_vistos(void) {
       VistoFonte um;
       memset(&um, 0, sizeof um);
       int estado = contapend_estado ?
-          contapend_estado(vistos[i].id, vistos[i].tipo, vistos[i].temporada, vistos[i].episodio,
+          contapend_estado(vistos[i].id, tipo, vistos[i].temporada, vistos[i].episodio,
                            vistos[i].vistoMs, -1) : 1;
       if (estado < 0) estado = 1;
       vistoep_fonte(vistos[i].id, vistos[i].temporada, vistos[i].episodio,
@@ -517,9 +576,10 @@ int contalib_aplicar_vistos(void) {
       ke++;
       continue;
     }
-    cat_historico_definir_id(vistos[i].id, vistos[i].tipo, 1);
+    cat_historico_definir_id(vistos[i].id, tipo, 1);
     k++;
   }
+  if (ambiguos > 4) printf("[visto] conta: %d linhas de titulo ambiguas ignoradas\n", ambiguos);
   if (k) printf("[visto] marcado por conta-importacao pos=0 dur=0 assistido=0s n=%d titulos (sem reproducao local)\n", k);
   if (ke) printf("[visto] marcado por conta-importacao pos=0 dur=0 assistido=0s n=%d episodios (sem reproducao local)\n", ke);
   // O LOG POR FONTE (vistoep.h). A conta fala de TODOS os titulos num pull so,
@@ -551,6 +611,9 @@ void contalib_esquecer(void) {
   free(itens);
   itens = NULL;
   nItens = 0;
+  free(retidos);
+  retidos = NULL;
+  nRetidos = 0;
   pthread_mutex_lock(&vistosTrava);
   free(vistos);
   vistos = NULL;

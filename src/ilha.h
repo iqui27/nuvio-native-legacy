@@ -96,18 +96,26 @@ typedef struct {
   // cabecalho de 64 com o icone, o `kicker` e a hora, e embaixo titulo, texto
   // e botoes, sem ladrilho. A queda da sessao anterior usa.
   int  cabecalho;
+  unsigned prazoMs;
+  // ACAO FEITA opt-in: Voltar recolhe sem consumir o aviso, que pode reabrir
+  // o Desfazer ate vencer. Um botao do modal sempre o responde de vez.
+  int  voltarMantem;
   // RESULTADO (enquete, N3): com `resultado` = 1, `lista[i]` vira linha de
   // resultado — texto, `pct[i]` (0..100) na ponta e um trilho de 6 px; `escolha`
   // (1..3, 0 = nenhuma) destaca a opcao da pessoa.
   int  resultado;
   int  pct[3];
   int  escolha;
+  // Fluxo 09 C2: foco inicial (0..ILHA_MODAL_BOTOES-1) e estilo MODAL21_BTN_*.
+  int  focoInicial;
+  int  botaoEstilo[ILHA_MODAL_BOTOES];
 } IlhaModal;
 
 // O aviso completo. `texto` aceita ENFASE: o trecho entre dois ILHA_FORTE sai
 // em negrito (o nome da pessoa, o titulo) — use ilha_forte para embrulhar o
 // argumento, nunca o formato traduzido.
 #define ILHA_FORTE "\x02"
+enum { ILHA_PONTO_FAROL = 1, ILHA_PONTO_ENQUETE };
 typedef struct {
   const char *chave;
   int tipo;
@@ -139,6 +147,14 @@ typedef struct {
   // 1 = a pilula cresce ate o modal sozinha, sem esperar a AZUL (a pergunta de
   // primeira vez do "+", ilhasalvar.c). Precisa de `modal`.
   int abrir;
+  // PRESENCA DO FAROL (issue 20, ALMA 4): 1 = o PONTO QUE RESPIRA na cor do
+  // tipo, no canto do icone (com a luz de canto da pilula que o tipo ja da).
+  // Animacoes reduzidas: o ponto fica parado, sem pulsar.
+  int ponto;                // ILHA_PONTO_*; 0 = sem ponto
+  // 1 = VOLTAR com este aviso na tela o DISPENSA: sai da pilula e
+  // ilha_aviso_dispensado entrega a chave uma vez (o Farol cala o veredito
+  // por 24 h). So vale com a pilula desenhada no quadro anterior.
+  int dispensavel;
 } IlhaAvisoEx;
 void ilha_avisar_ex(const IlhaAvisoEx *a);
 // Embrulha `s` em ILHA_FORTE em `dst` (devolve dst), para passar como %s.
@@ -151,6 +167,9 @@ int  ilha_tecla_central(void);
 // Botao escolhido num modal de AVISO, entregue uma vez: devolve 1..3 (o
 // indice + 1) e copia a chave do aviso em `chave`; 0 = nada. Voltar nao conta.
 int  ilha_aviso_pediu(char *chave, size_t tam);
+// Aviso `dispensavel` tirado com VOLTAR, entregue uma vez: 1 e a chave em
+// `chave`; 0 = nada.
+int  ilha_aviso_dispensado(char *chave, size_t tam);
 // Para o teste da fila (tests/ilhafila.c) e para o log: a chave do aviso da
 // vez ("" sem aviso) e quantos esperam atras dele (o numero do "+N").
 const char *ilha_aviso_vez(void);
@@ -201,6 +220,19 @@ void ilha_relogio_visivel(int visivel);
 void ilha_relogio_focar(int foco);
 int  ilha_relogio_focado(void);
 
+// OK da TV: guarda o conteúdo visível enquanto a tecla física estiver presa.
+// O roteador da página cuida da posse da tecla e da validade do contexto.
+enum { ILHA_OK_CONSUMIDO, ILHA_OK_CENTRAL, ILHA_OK_SALVOS };
+int  ilha_ok_tem_acao(void);
+// 1 = o alvo do OK e um aviso interativo na pilula (modal, acao ou cartao):
+// atende AZUL/CH+ mesmo com o relogio desligado em Ajustes.
+int  ilha_ok_aviso(void);
+void ilha_ok_armar(void);
+int  ilha_ok_soltar(void);
+void ilha_ok_cancelar(void);
+// Abre o convite na confirmação do ponto já feita pela pessoa.
+int  ilha_ponto_abrir(const char *chave, const IlhaModal *modal);
+
 // PONTO UNICO DA POSICAO. Sem chamada, a ilha fica no topo esquerdo, na coluna
 // do conteudo — ou no topo direito no layout Dinamica, onde a pilula fechada
 // da barra lateral ocupa o canto esquerdo. Quem expuser uma area (ex. a pilula
@@ -214,6 +246,8 @@ void ilha_ancorar(float x, float y, int daDireita);
 void ilha_posicionar(int guia);
 
 void ilha_desenhar(Uint32 agora);
+// Material sólido da Ilha de TV. Raio em fração da altura e expansão de 0 a 1.
+void ilha_material_solido(GfxRect r, float raio, float expansao, float a);
 // 1 quando ha aviso ou atividade aberta (o relogio sozinho nao conta).
 int  ilha_ocupada(void);
 
@@ -229,7 +263,7 @@ int  ilha_ocupada(void);
 // ILHA_AMIGO (02/10, mockup aprovado): o terceiro cartao, "Ana · Severance ·
 // agora", com o rosto dela e a capa — o evento de inicio mais novo do feed
 // enquanto ele tiver menos de 15 min (a regra de RecAmigo.temAgora).
-enum { ILHA_VIVO = 0, ILHA_ESTREIA, ILHA_AMIGO, ILHA_N_CARTOES };
+enum { ILHA_VIVO = 0, ILHA_ESTREIA, ILHA_AMIGO, ILHA_JUNTOS, ILHA_N_CARTOES };
 #define ILHA_ALTERNA_MS 6000u
 typedef struct {
   char chave[80];        // muda = outro conteudo (a pilula remorfa)
@@ -256,9 +290,21 @@ int  ilha_cartao_na_tela(void);
 int  ilha_modal_abrir(void);
 void ilha_modal_fechar(int seco);   // seco = 1: some sem recolher (virou o painel)
 int  ilha_modal_aberto(void);
+int  ilha_modal_teste_foco(void);
 int  ilha_modal_visivel(void);
-// Teclado do modal (come tudo enquanto aberto). Fora dele devolve 0.
+#ifdef NV_SHOT_HOOKS
+// Texto do modal de aviso aberto (so leitura; bancada NV_SHOT_HOOKS).
+const char *ilha_shot_modal_texto(void);
+#endif
+// Teclado do modal (come tudo enquanto aberto) e a AZUL que abre o modal
+// do aviso. Fora dele devolve 0.
 int  ilha_evento(const SDL_Event *e);
+// VOLTAR que dispensa um aviso `dispensavel` (o do Farol): fecha a pilula e
+// ilha_aviso_dispensado entrega a chave uma vez. Vai por ultimo na fila de
+// teclas do app — depois de TODAS as camadas desenhadas por cima da ilha e
+// do player — e so consome com a pilula desenhada de fato no quadro recente
+// (nunca coberta pelo painel/cartao que nasceu dela nem atras de overlay).
+int  ilha_evento_dispensar(const SDL_Event *e);
 // Acao pedida no modal, entregue uma vez (o contrato de avisos_pediu). `c`
 // recebe o cartao em que ela foi pedida.
 //
@@ -309,6 +355,8 @@ void ilha_coberta(int coberta);
 // com o alfa caindo. Efeitos leves: mola sem repique; minimos: sem animacao.
 typedef void (*IlhaCorpo)(GfxRect r, float a, void *u);
 void  ilha_corpo(float w, float h, IlhaCorpo corpo, void *u);
+// The island's animated rect while a body is open (last drawn frame).
+GfxRect ilha_corpo_rect(void);
 // 0 = pilula, 1 = painel assentado (passa um pouco de 1 no repique).
 float ilha_corpo_t(void);
 // Chamar logo depois de ilha_corpo: este corpo (e a saida dele) sem sombra caida.

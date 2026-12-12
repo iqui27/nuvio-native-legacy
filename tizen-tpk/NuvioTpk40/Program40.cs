@@ -106,6 +106,7 @@ namespace NuvioTpk
 
     class Program : TVGLApplication
     {
+        [DllImport("libEGL.so.1")] static extern int eglSwapBuffers(IntPtr display, IntPtr surface);
         [DllImport("libdl.so.2")] static extern IntPtr dlopen(string path, int flags);
         [DllImport("libdl.so.2")] static extern IntPtr dlsym(IntPtr h, string sym);
         [DllImport("libdl.so.2")] static extern IntPtr dlerror();
@@ -120,6 +121,7 @@ namespace NuvioTpk
         [DllImport("libc.so.6", SetLastError = true, EntryPoint = "syscall")]
         static extern int syscall_cache(int number, IntPtr start, IntPtr end, int flags);
         [DllImport("libc.so.6", SetLastError = true)] static extern IntPtr write(int fd, IntPtr buf, IntPtr count);
+        [DllImport("libc.so.6")] static extern int setenv(string name, string value, int overwrite);
         [DllImport("libc.so.6", SetLastError = true)] static extern IntPtr mmap(IntPtr addr, IntPtr len, int prot, int flags, int fd, IntPtr off);
         [DllImport("libc.so.6", SetLastError = true)] static extern int mprotect(IntPtr addr, IntPtr len, int prot);
         [DllImport("libc.so.6", SetLastError = true)] static extern int munmap(IntPtr addr, IntPtr len);
@@ -151,7 +153,8 @@ namespace NuvioTpk
 
         Window janelaVideo, janelaErro, janelaAviso;
         Video video;
-        bool rodando, fim, primeiroQuadro, teclasReservadas;
+        bool rodando, fim, primeiroQuadro, teclasReservadas, tvLogada;
+        int tiques;
 
         protected override void OnCreate()
         {
@@ -215,10 +218,27 @@ namespace NuvioTpk
                 catch { video.PlanoAceitaRoiFora = false; }
                 Etapa("ok video-window");
 
-                // OnUpdate SEMPRE devolve true, como o JuvoPlayer.OpenGL: com
-                // false no arranque (app ainda sem quadro) a TVGLApplication
-                // parava de chamar, o app nunca recebia o contexto e ficava
-                // tela preta sem log (Tizen 5.0, 28/09). Espera sem limite:
+                // A mesma leitura que decide a geometria publica o aparelho
+                // para o farolperfil (issue 8): as variaveis ja valem na
+                // primeira coleta e a linha [tv], ~3 s depois, completa com a
+                // tela — o mesmo protocolo do host 6+ (tizen-tpk/Program.cs).
+                try
+                {
+                    string modelo40 = null, versao40 = null;
+                    try { Information.TryGetValue<string>("http://tizen.org/system/model_name", out modelo40); } catch { }
+                    try { Information.TryGetValue<string>("http://tizen.org/feature/platform.version", out versao40); } catch { }
+                    if (!string.IsNullOrEmpty(modelo40) && setenv("NUVIO_TV_MODEL", modelo40, 1) != 0)
+                        Etapa("note panel model unavailable: setenv failed");
+                    if (!string.IsNullOrEmpty(versao40) && setenv("NUVIO_TIZEN_VERSION", versao40, 1) != 0)
+                        Etapa("note tizen version unavailable: setenv failed");
+                }
+                catch (Exception e) { Etapa("note tv-info unavailable: " + e.Message); }
+
+                // O OnUpdate(IntPtr,IntPtr) faz o swap ele mesmo quando r>0:
+                // o bool OnUpdate() anterior tinha de devolver sempre true
+                // (o false no arranque parava o callback e o app nunca recebia
+                // o contexto — tela preta sem log, Tizen 5.0, 28/09), o que
+                // tambem pedia swap sem superficie corrente. Espera sem limite:
                 // no arranque limpa para preto, depois espera o quadro do app.
                 NvLib.Config(-1, 0);
                 Etapa("begin nv_tpk_iniciar");
@@ -243,7 +263,16 @@ namespace NuvioTpk
             if (etapaAnterior != null) Aviso("Previous launch stopped at: " + etapaAnterior);
             EcoreMainloop.AddTimer(0.25, () =>
             {
-                if (!fim) { video.Tique(); return true; }
+                if (!fim)
+                {
+                    video.Tique();
+                    // ~3 s depois de abrir, quando o main() do app ja
+                    // redirecionou o stdout para o nuvio.log (o mesmo atraso
+                    // do host 6+, Program.cs): a linha diz que TV e esta —
+                    // o farolperfil le modelo, versao e tela daqui.
+                    if (!tvLogada && ++tiques >= 12) { tvLogada = true; LogaTv(); }
+                    return true;
+                }
                 video.Parar();
                 string motivo = Marshal.PtrToStringAnsi(NvLib.Erro());
                 Etapa("note app ended: " + (string.IsNullOrEmpty(motivo) ? "main returned" : motivo));
@@ -254,20 +283,35 @@ namespace NuvioTpk
             });
         }
 
-        // Fio principal, contexto GL corrente. true = a TVGLApplication troca
-        // os buffers; false = nada novo neste quadro.
-        protected override bool OnUpdate()
+        // Fio principal, contexto GL corrente. No overload bool do SDK, o true
+        // pede eglSwapBuffer ao framework — inclusive sem superficie corrente
+        // (o achado do F59-r2) — e o false cancela o callback de quadro (tela
+        // preta, Tizen 5.0, 28/09). Nao existe "vivo sem swap" naquele
+        // contrato. Neste overload a TVGLApplication passa os ENDERECOS das
+        // variaveis onde o GLApplication::Run guarda o display e a superficie
+        // do quadro (lea nos dois argumentos; o swap antigo le os valores): o
+        // swap e nosso ("User Should call eglSwapBuffer") mas pede os
+        // handles, nao os ponteiros. r>0 e ha superficie -> desreferencia e
+        // eglSwapBuffers aqui; r==0 -> nada troca e o callback segue vivo;
+        // r<0 -> fim.
+        protected override void OnUpdate(IntPtr eglDisplay, IntPtr eglSurface)
         {
-            // Nunca false enquanto o app vive: a TVGLApplication para de chamar.
-            if (fim) return false;
-            if (!rodando) return true;
+            if (fim) return;
+            ultimoUpdateTs = System.Diagnostics.Stopwatch.GetTimestamp();   // reserva da volta (OnAppControlReceived)
+            if (!rodando) return;
             // Aqui a TVGLApplication ja criou a janela GL. Uma tentativa por
             // backend, nunca por quadro; TOPMOST acompanha o foco da janela.
             if (!teclasReservadas) { teclasReservadas = true; ReservaTeclasMidia(); }
             int r = NvLib.Quadro();
-            if (r < 0) fim = true;
-            if (r > 0 && !primeiroQuadro) { primeiroQuadro = true; Etapa("ok first-frame"); }
-            return r > 0;
+            if (r < 0) { fim = true; return; }
+            if (r > 0)
+            {
+                IntPtr display = Marshal.ReadIntPtr(eglDisplay);
+                IntPtr superficie = Marshal.ReadIntPtr(eglSurface);
+                if (display != IntPtr.Zero && superficie != IntPtr.Zero &&
+                    eglSwapBuffers(display, superficie) != 0 &&
+                    !primeiroQuadro) { primeiroQuadro = true; Etapa("ok first-frame"); }
+            }
         }
 
         protected override void OnKeyEvent(GLKey k)
@@ -285,9 +329,67 @@ namespace NuvioTpk
 
         protected override void OnPause()
         {
+            // #resume: o C sabe onde o player estava antes do ciclo e do Parar.
+            emFundo = true; voltaPendente = false;
+            Etapa("note pause");
+            video?.AvisarFundo();
             NvLib.Ciclo?.Invoke(0);
             video?.PausarPeloSistema();
             base.OnPause();
+        }
+
+        // #resume: volta a tela (Home e reabrir, sono e relancamento). O C so
+        // reabre se o OnPause parou um filme/episodio; o resto e no-op.
+        //
+        // S5 (pre-PR 09/11): o 6+ so reabre com uma janela VISIVEL (Voltar em
+        // Program.cs). Aqui nao ha o VisibilityChanged da NUI, mas a
+        // TVGLApplication e appcore EFL: o OnResume vem quando a janela fica
+        // visivel. Entao o OnResume reabre na hora; um AppControl que chega com
+        // o app ainda no fundo (relancamento do Shard, lista de apps) ESPERA o
+        // OnResume. Reserva para firmware que nao manda OnResume: 3 s depois do
+        // AppControl, se a TVGLApplication voltou a pedir quadros (OnUpdate),
+        // reabre assim mesmo — no pior caso e o que acontecia antes.
+        const double VOLTA_RESERVA_S = 3.0;
+        bool emFundo, voltaPendente;
+        long ultimoUpdateTs, voltaPendenteTs;
+
+        protected override void OnResume()
+        {
+            base.OnResume();
+            emFundo = false;
+            Etapa("note resume" + (voltaPendente ? " (appcontrol was waiting)" : ""));
+            voltaPendente = false;
+            video?.Voltou("resume");
+        }
+
+        protected override void OnAppControlReceived(Tizen.Applications.AppControlReceivedEventArgs e)
+        {
+            base.OnAppControlReceived(e);
+            if (video == null) return;
+            if (!emFundo) { video.Voltou("appcontrol"); return; }
+            Etapa("note appcontrol while in the background: resume waits for OnResume");
+            if (voltaPendente) return;
+            voltaPendente = true;
+            long desde = voltaPendenteTs = System.Diagnostics.Stopwatch.GetTimestamp();
+            int tentativas = 0;
+            EcoreMainloop.AddTimer(VOLTA_RESERVA_S, () =>
+            {
+                if (!voltaPendente || voltaPendenteTs != desde) return false;
+                // So quadros pedidos DEPOIS do AppControl contam (um OnUpdate
+                // antigo nao prova nada); ate 20 tentativas (1 min), depois so
+                // o OnResume.
+                long agora = System.Diagnostics.Stopwatch.GetTimestamp(), ult = ultimoUpdateTs;
+                long msUpdate = ult <= desde ? -1 : (agora - ult) * 1000 / System.Diagnostics.Stopwatch.Frequency;
+                if (msUpdate < 0 || msUpdate > 1000)
+                {
+                    if (tentativas == 0) Etapa("note appcontrol fallback: no OnResume and no new frames yet, still waiting");
+                    return ++tentativas < 20;
+                }
+                Etapa("note appcontrol fallback: no OnResume after " + (tentativas + 1) * VOLTA_RESERVA_S + " s but frames are drawn, resuming");
+                voltaPendente = false; emFundo = false;
+                video?.Voltou("appcontrol fallback");
+                return false;
+            });
         }
 
         protected override void OnLowMemory(Tizen.Applications.LowMemoryEventArgs e)
@@ -396,6 +498,21 @@ namespace NuvioTpk
             if (abertas.Count == 0) return null;
             string ultima = abertas[abertas.Count - 1];
             return ultima + " (" + (origem.ContainsKey(ultima) ? origem[ultima] : "?") + ")";
+        }
+
+        // Linha "[tv]" no nuvio.log via nv_tpk_log (Video.Log tambem anota no
+        // tpk-host.log): o mesmo protocolo do host 6+, com host=tpk40. Modelo
+        // e versao sao os do Tizen.System.Information — os que a geometria do
+        // player ja consulta — e a tela e a fixa do pacote (1920x1080).
+        void LogaTv()
+        {
+            string versao = null, modelo = null;
+            try { Information.TryGetValue<string>("http://tizen.org/feature/platform.version", out versao); } catch { }
+            try { Information.TryGetValue<string>("http://tizen.org/system/model_name", out modelo); } catch { }
+            try { video.Log("[tv] modelo=" + (modelo ?? "?") + " tizen=" + (versao ?? "?") +
+                            " host=tpk40 dotnet=" + RuntimeInformation.FrameworkDescription +
+                            " tela=" + W + "x" + H); }
+            catch { }
         }
 
         // ================= CARGA NATIVA =================

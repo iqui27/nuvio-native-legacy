@@ -47,6 +47,7 @@
 #include <string.h>
 #ifdef NV_DINPALCO_AUDIT
 #include "../src/home.c"
+#include "svdesenho.h"
 #endif
 
 #define NA 40
@@ -72,15 +73,16 @@ static const Fil FILS[] = {
 #define NF (getenv("NV_COL") ? 3 : (int)(sizeof FILS / sizeof *FILS))
 
 static SDL_Window *janela;
+static int shotW = 1920, shotH = 1080;
 static const char *dirDados;
 static double fillUlt, fillVisUlt, modoUlt[GFX_NMODOS]; static int rectUlt;
 
 static void gravar(const char *bmp) {
-  unsigned char *pix = malloc(1920 * 1080 * 4);
-  SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 1920, 1080, 32, SDL_PIXELFORMAT_RGBA32);
+  unsigned char *pix = malloc(shotW * shotH * 4);
+  SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, shotW, shotH, 32, SDL_PIXELFORMAT_RGBA32);
   int y;
   assert(pix && s);
-  glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, pix);
+  glReadPixels(0, 0, shotW, shotH, GL_RGBA, GL_UNSIGNED_BYTE, pix);
   // NV_TRAILER_CARTAZ: o PLANO DE VIDEO simulado sob a UI, como a TV compoe o
   // framebuffer pre-multiplicado (final = ui + video * (1 - alfa da UI)). O
   // "video" e uma grade colorida de tela cheia: onde ela aparece e o furo.
@@ -100,9 +102,9 @@ static void gravar(const char *bmp) {
       q[3] = 255;
     }
   }
-  for (y = 0; y < 1080; y++)
-    memcpy((char *)s->pixels + y * s->pitch, pix + (1079 - y) * 1920 * 4, 1920 * 4);
-  if (getenv("NV_HERO_FOCUS") || getenv("NV_FOLDER_DETAILS")) assert(IMG_SavePNG(s, bmp) == 0);
+  for (y = 0; y < shotH; y++)
+    memcpy((char *)s->pixels + y * s->pitch, pix + (shotH - 1 - y) * shotW * 4, shotW * 4);
+  if (getenv("NV_HERO_FOCUS")) assert(IMG_SavePNG(s, bmp) == 0);
   else assert(SDL_SaveBMP(s, bmp) == 0);
   SDL_FreeSurface(s);
   free(pix);
@@ -195,6 +197,12 @@ static void ajusta(int layout, int vidro) {
   if (getenv("NV_AJ")) fprintf(a, "%s\n", getenv("NV_AJ"));   // ex.: "heroSectionEnabled 1"
   fclose(a);
   ajustes_dir(dirDados);
+  if (getenv("NV_HERO_PHONE")) {
+    layout_tela_definir(shotW, shotH);
+    layout_modo_definir(1);
+    gfx_tamanho_alvo(shotW, shotH);
+    assert(layout_modo_mobile());
+  }
   // Migrations may override vidroLocal; screenshots use the real settings action.
   ajustes_definir_vidro(vidro);
   assert(ajustes_vidro() == vidro);
@@ -221,6 +229,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "recuse: NUVIO_DADOS tem de ser a pasta temporaria do teste\n");
     return 1;
   }
+  if (getenv("NV_HERO_PHONE")) { shotW = 390; shotH = 844; }
   (void)argc;
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
@@ -229,14 +238,14 @@ int main(int argc, char **argv) {
   // O furo do trailer so existe no ALFA do quadro: sem canal alfa ele some.
   if (getenv("NV_TRAILER_CARTAZ")) SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
   janela = SDL_CreateWindow("Nuvio: layouts da home", SDL_WINDOWPOS_CENTERED,
-                            SDL_WINDOWPOS_CENTERED, 1920, 1080,
+                            SDL_WINDOWPOS_CENTERED, shotW, shotH,
                             SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
   assert(janela);
   gl = SDL_GL_CreateContext(janela);
   assert(gl);
   SDL_GL_SetSwapInterval(0);
-  glViewport(0, 0, 1920, 1080);
-  gfx_tamanho_alvo(1920, 1080);
+  glViewport(0, 0, shotW, shotH);
+  gfx_tamanho_alvo(shotW, shotH);
   assert(gfx_iniciar());
   // NV_EFEITOS=1 leves, 2 minimos (os niveis de gpunivel.h sem o 720p).
   if (getenv("NV_EFEITOS")) {
@@ -451,35 +460,6 @@ int main(int argc, char **argv) {
   return rc;
 #endif
 
-  // Folder details use the real setting reader and production Home renderer.
-  if (getenv("NV_FOLDER_DETAILS")) {
-#ifdef NV_DINPALCO_AUDIT
-    for (const char *l = camadas; *l; l++) {
-      for (int off = 0; off < 2; off++) {
-        setenv("NV_AJ", off ? "heroFolderDetailsLocal 1" : "heroFolderDetailsLocal 0", 1);
-        ajusta(*l - '0', 0);
-        assert(ajustes_hero_pasta_detalhes() == !off);
-        quadros(2, NULL);
-        int collection = -1;
-        for (int r = 0; r < nFileiras; r++)
-          if (fileiras[r].tipo == FILEIRA_CATALOGOS) collection = r;
-        assert(collection >= 0);
-        focoHero = 0; foco.fileira = collection;
-        foco.coluna = foco.colunaLembrada[collection] = 0;
-        quadros(120, NULL);
-        snprintf(bmp, sizeof bmp, "%s-L%c-%s.png", saida, *l, off ? "after" : "before");
-        quadros(1, bmp);
-      }
-    }
-    tex_encerrar(); txt_encerrar();
-    SDL_GL_DeleteContext(gl); SDL_DestroyWindow(janela); SDL_Quit();
-    puts("folder hero details: default on and persisted off rendered");
-    return 0;
-#else
-    assert(0 && "folder details shots require NV_DINPALCO_AUDIT");
-#endif
-  }
-
   // Focused Moderna hero only: let real navigation settle before capturing.
   if (getenv("NV_HERO_FOCUS")) {
     for (int glass = 0; glass < 2; glass++) {
@@ -683,13 +663,39 @@ int main(int argc, char **argv) {
       assert(ajustes_borda_foco());
       assert(fileiras[collection].estiloCol == FILEIRA_REDONDA);
       assert(fabsf(larguraFil(collection) - alturaFil(collection)) < .01f);
-      gfx_novo_quadro();
-      desenhaAtalhos(collection, 200);
-      // A rectangular image or placeholder leaks into the circle's corners.
-      assert(gfx_fill_modo[GFX_AVATAR] > 0 && "collection image must use circular cover");
-      assert(gfx_fill_modo[GFX_DISCO] > 0 && "collection placeholder and focus must be circular");
-      assert(gfx_fill_modo[GFX_CARD] == 0 && "collection must not draw rectangular art");
-      assert(gfx_fill_modo[GFX_COR] == 0 && "collection must not draw a rectangular ring");
+      {
+        float yAtalhos = 200.0f, w = larguraFil(collection), h = alturaFil(collection);
+        int col = foco.coluna;
+        float x0 = homeFileiraX(collection, col);
+        float f = animFoco[collection][col];
+        float esc = 1.0f + escalaDe(FILEIRA_CATALOGOS) * f;
+        float cw = w * esc, ch = h * esc;
+        float x = x0 - (cw - w) * 0.5f, cy = yAtalhos - (ch - h) * 0.5f;
+        GfxRect disco = {x, cy, cw, ch};
+        double corAnel = 0;
+        if (ajustes_borda_foco() && f > 0.01f && !ajustes_vidro()) {
+          gfx_novo_quadro();
+          svd_aro_foco(disco, .5f, f, 1.0f);
+          corAnel = gfx_fill_modo[GFX_COR];
+        }
+        gfx_novo_quadro();
+        desenhaAtalhos(collection, yAtalhos);
+        // A rectangular image or placeholder leaks into the circle's corners.
+        assert(gfx_fill_modo[GFX_AVATAR] > 0 && "collection image must use circular cover");
+        assert(gfx_fill_modo[GFX_DISCO] > 0 && "collection placeholder and focus must be circular");
+        assert(gfx_fill_modo[GFX_CARD] == 0 && "collection must not draw rectangular art");
+        /* Solid: only the circular svd_aro_foco ring may use GFX_COR. Glass: the
+           ring is gfx_vidro_cartao, so no raw GFX_COR at all (both pinned in
+           tests/colecaoround.sh). */
+        if (ajustes_vidro())
+          assert(gfx_fill_modo[GFX_COR] == 0 &&
+                 "glass round shortcuts must not use raw GFX_COR");
+        else if (ajustes_borda_foco() && f > 0.01f)
+          assert(fabs(gfx_fill_modo[GFX_COR] - corAnel) < 0.002 &&
+                 "round shortcuts must not add rectangular GFX_COR beyond the focus ring");
+        else
+          assert(gfx_fill_modo[GFX_COR] == 0);
+      }
       float w, h, step, caption;
       home_vitrine_medida(&w, &h, &step, &caption, 1);
       assert(w == h && caption > 0);

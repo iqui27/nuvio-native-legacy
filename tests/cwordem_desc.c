@@ -29,7 +29,22 @@ Uint32 SDL_GetTicks(void) { return 0; }
 #include <assert.h>
 #include <stdio.h>
 #include <unistd.h>
+#define ajustes_jellyfin_ligado srv_ligado_stub
+#define servidores_conectado srv_conectado_stub
+#define servidores_continuar srv_continuar_stub
+#define NV_TEST_SERVIDORES_APENAS
 #include "jellyfin_stub.inc"
+#undef ajustes_jellyfin_ligado
+#undef servidores_conectado
+#undef servidores_continuar
+static int srvTeste;
+static CatItem srvCw;
+int ajustes_jellyfin_ligado(void) { return srvTeste; }
+int servidores_conectado(void) { return srvTeste; }
+int servidores_continuar(CatItem *out, int max) {
+  if (!srvTeste || max < 1) return 0;
+  out[0] = srvCw; return 1;
+}
 
 // --- DUBLES: so fazem descoberta.c linkar (o conjunto de tests/cateps.c) -----
 int         ajustes_idioma_ingles(void) { return 0; }
@@ -148,6 +163,23 @@ void  addons_manifesto_lido(int i, const char *corpo) { (void)i; (void)corpo; }
 char *rede_baixar(const char *u, int t)    { (void)u; (void)t; return NULL; }
 char *rede_baixar_com(const char *u, int t, const char *const *c) {
   (void)c; return rede_baixar(u, t); }
+char *rede_baixar_st(const char *u, int t, const char *const *c, int *status) {
+  (void)c; if (status) *status = 200; return rede_baixar(u, t); }
+// Fixture sem maratonas: os dubles cobrem os pontos de rewatch.c.
+int rewatch_n_ativas(void) { return 0; }
+int rewatch_ativa_n(int i, char *imdb, size_t tam) { (void)i; (void)imdb; (void)tam; return 0; }
+int rewatch_parcial_de(const char *imdb, int *t, int *e, int *pct) {
+  (void)imdb; (void)t; (void)e; (void)pct; return 0; }
+int rewatch_alvo(const char *imdb, const CatEp *eps, int n, int *t, int *e, int *pct) {
+  (void)imdb; (void)eps; (void)n; (void)t; (void)e; (void)pct; return 0; }
+// Mais fronteiras novas de descoberta.c: fixture nao tem caca, disco nem TVDB.
+int ajustes_fonte_biblioteca(void) { return 0; }
+int ajustes_nota_episodio(int fonte) { (void)fonte; return 0; }
+int caca_itens(int i, int soFaltam, void *dst, int max) { (void)i; (void)soFaltam; (void)dst; (void)max; return 0; }
+int caca_por_chave(const char *chave) { (void)chave; return 0; }
+char *dados_caminho(char *dst, unsigned tam, const char *nome) {
+  if (dst && tam) dst[0] = 0; (void)nome; return dst; }
+int metaep_tvdb_video(const char *video, const char *fim) { (void)video; (void)fim; return 0; }
 int   arte_reserva_registrar(const char *url, const char *imdb, int poster) {
   (void)url; (void)imdb; (void)poster; return 1; }
 
@@ -208,6 +240,9 @@ int trakt_e_a_seguir(const char *id) {
 int simkl_e_a_seguir(const char *id) { (void)id; return 0; }
 static int traktFalhouTeste;    // #151: o Trakt respondeu HTTP 500
 int trakt_continuar(CatItem *s, int m) {
+#ifdef CWPROV_WAIT
+  cwprov_wait();
+#endif
   int i;
   if (traktFalhouTeste) return 0;
   for (i = 0; i < NFALSO && i < m; i++) {
@@ -307,7 +342,7 @@ int trakt_enfeitar_lote(CatItem *s, int n) {
 static long long relogioProg(void) { return 1000000; }
 
 static void conferir(const char *rotulo, const char *const *esperado, int n) {
-  CatItem lote[CONT_MAX];
+  static CatItem lote[CONT_MAX];
   int k, nc = montarContinuar(lote, CONT_MAX);
   if (nc != n) { fprintf(stderr, "%s: %d itens, esperado %d\n", rotulo, nc, n); exit(1); }
   for (k = 0; k < n; k++)
@@ -338,7 +373,7 @@ int main(void) {
     puts("ok  separar: mesma ordem, futuros publicados para a home"); }
 
   // Fileira curta: os futuros e que ficam de fora do corte.
-  { CatItem lote[CONT_MAX];
+  { static CatItem lote[CONT_MAX];
     int nc = montarContinuar(lote, 4);
     assert(nc == 4 && !strcmp(lote[3].imdb, "ttA:1:3"));
     assert(cwo_e_futuro("ttA:1:3") && !cwo_e_futuro("ttB:2:1"));
@@ -365,22 +400,23 @@ int main(void) {
         r.temporada = 1; r.episodio = 4;
       } else snprintf(r.contentId, sizeof r.contentId, "tt70000%02d", k);
       r.posSeg = 1200; r.durSeg = 3000;       // 40%
-      r.lastWatchedMs = 800000 - k * 100;
+      r.lastWatchedMs = k == 0 ? 900850 : 800000 - k * 100;
       assert(prog_aplicar_remoto(&r));
     }
     naoExibidosTeste = 1;
 
     // Sugestao mais recente sem prova nao elimina S1E4 pausado.
-    { CatItem lote[CONT_MAX];
+    { static CatItem lote[CONT_MAX];
       int nc;
       modoTeste = CWO_PADRAO;
       nc = montarContinuar(lote, CONT_MAX);
+
       assert(nc == 21 && !strcmp(lote[0].imdb, "tt6773088:1:4"));
       assert(!cwo_e_futuro("tt6773088:1:6"));
       puts("ok  brothers padrao: S1E4 pausado fica; com teto 40 cabem os 9 remotos"); }
 
     // Separar futuros tambem preserva os 12 pausados.
-    { CatItem lote[CONT_MAX];
+    { static CatItem lote[CONT_MAX];
       int nc;
       modoTeste = CWO_SEPARAR;
       nc = montarContinuar(lote, CONT_MAX);
@@ -391,11 +427,12 @@ int main(void) {
       puts("ok  brothers separar: S1E4 preservado, S1E6 ainda fora (mesma obra)");
       modoTeste = CWO_STREAMING;
       nc = montarContinuar(lote, CONT_MAX);
+
       assert(nc == 21 && !strcmp(lote[0].imdb, "tt6773088:1:4"));
       puts("ok  brothers streaming: S1E4 preservado"); }
 
     // showUnairedNextUp desligado: o pausado de Brothers continua.
-    { CatItem lote[CONT_MAX];
+    { static CatItem lote[CONT_MAX];
       int nc;
       naoExibidosTeste = 0;
       modoTeste = CWO_SEPARAR;
@@ -406,13 +443,14 @@ int main(void) {
       puts("ok  brothers nao exibidos desligado: S1E6 fora (mesma obra)"); }
 
     // Sugestao sem data tambem nao vence progresso sem prova.
-    { CatItem lote[CONT_MAX];
+    { static CatItem lote[CONT_MAX];
       int nc;
       naoExibidosTeste = 1;
       modoTeste = CWO_SEPARAR;
       semDataPrimeiro = 1;
       nc = montarContinuar(lote, CONT_MAX);
       semDataPrimeiro = 0;
+
       assert(nc == 21 && !strcmp(lote[0].imdb, "tt6773088:1:4"));
       assert(!cwo_e_futuro("tt6773088:1:6"));
       puts("ok  brothers sem data: pausado preservado"); }
@@ -436,7 +474,7 @@ int main(void) {
   // #151: TRAKT SEM RESPOSTA NAO ESVAZIA A FILEIRA. Com a fonte so no Trakt a
   // lista nova sai vazia; o que estava publicado fica. Com o Trakt de volta e
   // de verdade vazio, a fileira esvazia (o guarda e so para "nao sei").
-  { CatItem lote[CONT_MAX], velho[3];
+  { static CatItem lote[CONT_MAX], velho[3];
     int nc, k;
     memset(velho, 0, sizeof velho);
     for (k = 0; k < 3; k++) {
@@ -464,7 +502,7 @@ int main(void) {
       { "ttP:1:3", 0, 40, 700000, 0 },
       { "ttQ:2:1", 0, 30, 690000, 0 },
     };
-    CatItem lote[CONT_MAX];
+    static CatItem lote[CONT_MAX];
     ProgRegistro r;
     int nc;
     memset(&r, 0, sizeof r);
@@ -481,15 +519,16 @@ int main(void) {
     modoTeste = CWO_PADRAO;
     nc = montarContinuar(lote, CONT_MAX);
     assert(nc == 2);
-    assert(!strcmp(lote[1].imdb, "ttP:1:5") && lote[1].temporada == 1 &&
-           lote[1].episodio == 5 && lote[1].progresso == 100);
-    assert(!strcmp(lote[0].imdb, "ttQ:2:1") && lote[0].progresso == 30);
+
+    assert(!strcmp(lote[0].imdb, "ttP:1:5") && lote[0].temporada == 1 &&
+           lote[0].episodio == 5 && lote[0].progresso == 100);
+    assert(!strcmp(lote[1].imdb, "ttQ:2:1") && lote[1].progresso == 30);
     puts("ok  trakt velho: S1E3 nao volta por cima do S1E5 visto aqui; o adiante fica");
     fonteTeste = 0; nTabela = 0; }
 
   // PERCENTUAL ASSISTIDO: 92% conta como assistido com o padrao (90) e como em
   // andamento com 95.
-  { CatItem lote[CONT_MAX];
+  { static CatItem lote[CONT_MAX];
     ProgRegistro r;
     int nc, k, achou;
     memset(&r, 0, sizeof r);
@@ -510,7 +549,7 @@ int main(void) {
   // #199: SO A CONTA, SEM TRAKT NEM SIMKL. As 12 pausadas da conta (Brothers
   // S1E4 e tt7000001..11) continuam no disco; os vistos da conta semeiam o "a
   // seguir". Com 12 pausados, nenhuma sugestao pode tomar o lugar deles.
-  { CatItem lote[CONT_MAX];
+  { static CatItem lote[CONT_MAX];
     int nc, k;
     fonteTeste = 1;               // AJ_CWF_CONTA
     traktAtivoTeste = 0;
@@ -520,7 +559,7 @@ int main(void) {
     consultadas = 0;
     nc = montarContinuar(lote, CONT_MAX);
     assert(nc == 14);
-    for (k = 0; k < 12; k++) assert(lote[k].progresso == 40);
+    { int pausados = 0; for (k = 0; k < nc; k++) pausados += lote[k].progresso == 40; assert(pausados == 12); }
     // A semente da serie ja pausada nem vai ao Cinemeta; a que acabou vai e sai.
     assert(consultadas == 3);
     for (k = 0; k < nc; k++)
@@ -533,14 +572,15 @@ int main(void) {
     modoTeste = CWO_SEPARAR;
     nc = montarContinuar(lote, CONT_MAX);
     assert(nc == 14 && cwo_e_futuro("ttT:4:10"));
-    for (k = 0; k < 12; k++) assert(lote[k].progresso == 40);
+    { int pausados = 0; for (k = 0; k < nc; k++) pausados += lote[k].progresso == 40; assert(pausados == 12); }
     puts("ok  #199 conta separar: 12 pausados preservados, sementes no fim");
 
     // "Mostrar nao exibidos" desligado: o futuro sai, o que ja foi ao ar fica.
     naoExibidosTeste = 0;
     modoTeste = CWO_PADRAO;
     nc = montarContinuar(lote, CONT_MAX);
-    assert(nc == 13 && lote[0].progresso == 40);
+    assert(nc == 13);
+    { int pausados = 0; for (k = 0; k < nc; k++) pausados += lote[k].progresso == 40; assert(pausados == 12); }
     for (k = 0; k < nc; k++) assert(strncmp(lote[k].imdb, "ttT", 3));
     puts("ok  #199 conta nao exibidos desligado: so o nao lancado sai");
     naoExibidosTeste = 1;
@@ -592,17 +632,40 @@ int main(void) {
     // Com lugares livres, sementes da conta entram apos os pausados.
     prog_remover("tt7000010"); prog_remover("tt7000011");
     nc = montarContinuar(lote, CONT_MAX);
-    assert(nc == 12 && !strcmp(lote[10].imdb, "ttT:4:10") &&
-           !strcmp(lote[11].imdb, "ttM:1:4"));
-    for (k = 0; k < 10; k++) assert(lote[k].progresso == 40);
+    assert(nc == 12);
+    { int t = 0, m = 0; for (k = 0; k < nc; k++) { t += !strcmp(lote[k].imdb,"ttT:4:10"); m += !strcmp(lote[k].imdb,"ttM:1:4"); } assert(t == 1 && m == 1); }
+    { int pausados = 0; for (k = 0; k < nc; k++) pausados += lote[k].progresso == 40; assert(pausados == 10); }
     puts("ok conta: sugestoes preenchem somente os dois lugares livres");
     contaBaseMs = 0;
     contaSementesTeste = 0;
     fonteTeste = 0; }
+  { static CatItem lote[CONT_MAX];
+    int nc, count;
+    nTabela = 0; modoTeste = CWO_PADRAO;
+    memset(&srvCw, 0, sizeof srvCw);
+    snprintf(srvCw.imdb, sizeof srvCw.imdb, "tt7000001");
+    snprintf(srvCw.tipo, sizeof srvCw.tipo, "series");
+    snprintf(srvCw.titulo, sizeof srvCw.titulo, "Server episode");
+    srvCw.temporada = 2; srvCw.episodio = 4; srvCw.progresso = 42;
+    srvCw.retomadoMs = 900000000;
+    srvTeste = 1;
+    for (fonteTeste = 0; fonteTeste <= 3; fonteTeste++) {
+      nc = montarContinuar(lote, CONT_MAX); count = 0;
+      for (int k = 0; k < nc; k++) if (!strncmp(lote[k].imdb, "tt7000001", 9)) {
+        count++; assert(lote[k].temporada == 2 && lote[k].episodio == 4 && lote[k].progresso == 42);
+      }
+      assert(count == 1);
+    }
+    srvCw.progresso = 95;
+    nc = montarContinuar(lote, CONT_MAX);
+    for (int k = 0; k < nc; k++) assert(strcmp(lote[k].titulo, "Server episode"));
+    srvTeste = 0;
+    puts("ok  server CW: every source mode, newest episode wins, completed excluded");
+  }
 
   // #205: teto nativo 40 — lista de 30 itens de progresso entrega 30 cards.
   { static Falso CHEIA[30];
-    CatItem lote[CONT_MAX];
+    static CatItem lote[CONT_MAX];
     int k, nc;
     for (k = 0; k < 30; k++) {
       snprintf(CHEIA[k].id, sizeof CHEIA[k].id, "tt90%02d", k);

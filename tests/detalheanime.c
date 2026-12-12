@@ -59,6 +59,16 @@ int addons_manifesto_recebido(const char *base, unsigned versao, uint64_t sessao
   abort();
 }
 
+// This metadata fixture has no active hunts or rewatch sessions.
+int caca_por_chave(const char *chave) { (void)chave; return -1; }
+int caca_itens(int i, int faltam, void *dst, int max) { (void)i; (void)faltam; (void)dst; (void)max; return 0; }
+int rewatch_n_ativas(void) { return 0; }
+int rewatch_ativa_n(int i, char *imdb, size_t tam) { (void)i; if (tam) imdb[0]=0; return 0; }
+int rewatch_parcial_de(const char *imdb, int *t, int *e, int *pct) { (void)imdb; (void)t; (void)e; (void)pct; return 0; }
+int rewatch_alvo(const char *imdb, const CatEp *eps, int n, int *t, int *e, int *pct) {
+  (void)imdb; (void)eps; (void)n; (void)t; (void)e; (void)pct; return 0;
+}
+
 // --- DUBLES: nenhum participa da regra, so fazem descoberta.c linkar ---------
 // (o conjunto e o de tests/colfileiras.c, menos os cat_* — que catalogo.c ja
 // traz — e mais os que este teste ja tinha)
@@ -104,6 +114,9 @@ const char *homeestado_mudancas_texto(int m, char *b, unsigned t) { (void)m; if 
 int prog_ler(ProgRegistro *saida, int max) { (void)saida; (void)max; return 0; }
 int prog_gravar_local(const char *imdb, int t, int e, double p, double d, int tocou) {
   (void)imdb; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 0;
+}
+int prog_gravar_local_video(const char *imdb, int t, int e, double p, double d, int tocou, const char *videoId) {
+  (void)videoId; return prog_gravar_local(imdb, t, e, p, d, tocou);
 }
 
 void  SDL_Delay(Uint32 ms)                 { usleep(ms * 1000); }
@@ -703,15 +716,15 @@ int main(void) {
     puts("ok  #176: filme com a preferencia: titulo/sinopse/generos do addon, resto do Cinemeta");
 
     // 15) O NOME GENERICO (funcao pura).
-    assert(desc_nome_episodio_generico("Episode 3", 3));
-    assert(desc_nome_episodio_generico("Episódio 12", 12));
-    assert(desc_nome_episodio_generico("Серія 3", 3));
-    assert(desc_nome_episodio_generico("#3", 3));
-    assert(desc_nome_episodio_generico("", 3));
-    assert(!desc_nome_episodio_generico("Episode 3", 4));
-    assert(!desc_nome_episodio_generico("The Brokenhearted Mage", 1));
-    assert(!desc_nome_episodio_generico("Season Finale 3", 3));
-    assert(!desc_nome_episodio_generico("Apollo 13 Pt 2", 2));
+    assert(cat_nome_episodio_generico("Episode 3", 3));
+    assert(cat_nome_episodio_generico("Episódio 12", 12));
+    assert(cat_nome_episodio_generico("Серія 3", 3));
+    assert(cat_nome_episodio_generico("#3", 3));
+    assert(cat_nome_episodio_generico("", 3));
+    assert(!cat_nome_episodio_generico("Episode 3", 4));
+    assert(!cat_nome_episodio_generico("The Brokenhearted Mage", 1));
+    assert(!cat_nome_episodio_generico("Season Finale 3", 3));
+    assert(!cat_nome_episodio_generico("Apollo 13 Pt 2", 2));
     puts("ok  #176: nome generico do TMDB reconhecido, titulo de verdade nao");
 
     // 16) Mescla pura: modo TEXTO troca; modo VAZIOS so preenche.
@@ -727,6 +740,26 @@ int main(void) {
       desc_mesclar_episodios(a, 2, o, 2, DESC_MESCLA_TEXTO);
       assert(!strcmp(a[0].nome, "O")); }
     puts("ok  #176: mescla de episodios: texto sobrepoe, vazios so preenche");
+
+    // #747: Tokyo Revengers-style — mescla TEXTO troca dataIso no par, nao data de S1 em S3.
+    { CatEp b[1], addon[1];
+      memset(b, 0, sizeof b); memset(addon, 0, sizeof addon);
+      b[0].temporada = 3; b[0].episodio = 5;
+      snprintf(b[0].dataIso, sizeof b[0].dataIso, "%s", "2023-03-01");
+      addon[0].temporada = 3; addon[0].episodio = 5;
+      snprintf(addon[0].dataIso, sizeof addon[0].dataIso, "%s", "2024-10-01T00:00:00.000Z");
+      desc_mesclar_episodios(b, 1, addon, 1, DESC_MESCLA_TEXTO);
+      assert(!strcmp(b[0].dataIso, "2024-10-01T00:00:00.000Z"));
+      assert(b[0].data[0]); }
+    { CatEp b[1], addon[1];
+      memset(b, 0, sizeof b); memset(addon, 0, sizeof addon);
+      b[0].temporada = 2; b[0].episodio = 1;
+      snprintf(b[0].dataIso, sizeof b[0].dataIso, "%s", "2022-01-01");
+      addon[0].temporada = 2; addon[0].episodio = 1;
+      snprintf(addon[0].dataIso, sizeof addon[0].dataIso, "%s", "2024-06-15");
+      desc_mesclar_episodios(b, 1, addon, 1, DESC_MESCLA_VAZIOS);
+      assert(!strcmp(b[0].dataIso, "2022-01-01")); }
+    puts("ok  #747: mescla TEXTO troca dataIso do episodio no par certo");
 
     // CW / SPOTLIGHT ----------------------------------------------------------
     // 17) Texto localizado de um item do Continuar (titulo em ingles do Trakt):

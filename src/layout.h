@@ -7,6 +7,17 @@
 // Body 29 / Caption 25. Corpo nunca abaixo de 29.
 #ifndef NV_LAYOUT_H
 #define NV_LAYOUT_H
+#include <math.h>
+#include "nv_tokens.h"
+#ifdef NV_DESKTOP_UI
+#include <SDL2/SDL.h>
+extern Uint32 nv_desktop_wheel_until;
+extern int nv_desktop_scroll_active;
+#endif
+
+#if defined(NV_DESKTOP_UI) && !defined(NV_TOUCH_UI)
+#error "NV_DESKTOP_UI requires NV_TOUCH_UI for resizable geometry"
+#endif
 
 #define NV_TELA_BASE_W   1920.0f
 #define NV_TELA_BASE_H   1080.0f
@@ -29,6 +40,85 @@ void layout_tela_definir(int width, int height);
 void layout_modo_definir(int mobile);
 int layout_modo_mobile(void);
 
+// Desktop geometry uses window points, not Retina drawable pixels. Narrow
+// windows reuse the touch canvas; wide windows keep the approved Mac sidebar.
+#define NV_DESKTOP_WINDOW_W 1280
+#define NV_DESKTOP_WINDOW_H 800
+#define NV_DESKTOP_BREAKPOINT 1000
+#define NV_DESKTOP_SCALE 1.5f
+#define NV_DESKTOP_AJUSTES_DENSIDADE .78f   // Settings canvas grows 1/.78: ~13pt rows text
+#ifdef NV_DESKTOP_UI
+// Points -> layout; Retina pixels are used only to size the GL drawable.
+static inline float layout_window_units(int w, int h) {
+  return fmaxf(NV_TELA_BASE_W/fmaxf(1,w),NV_TELA_BASE_H/fmaxf(1,h));
+}
+static inline float layout_window_x(float x, int w, int h) { return x*layout_window_units(w,h); }
+static inline float layout_window_y(float y, int w, int h) { return y*layout_window_units(w,h); }
+#endif
+#define NV_DESKTOP_SIDEBAR_W 336.0f
+#define NV_DESKTOP_TOOLBAR_H 84.0f
+// Continuous pointer input is shared with touch; geometry stays platform-specific.
+static inline int layout_rolagem_livre(void) {
+#ifdef NV_DESKTOP_UI
+  return 1;
+#else
+  return layout_modo_mobile();
+#endif
+}
+#ifdef NV_DESKTOP_UI
+extern float nv_desktop_sidebar;
+#define NV_DESKTOP_RAIL_W nv_desktop_sidebar
+#else
+#define NV_DESKTOP_RAIL_W NV_DESKTOP_SIDEBAR_W
+#endif
+// Desktop bounce is visual displacement only; navigation keeps its bounds.
+static inline float layout_scroll_delta(float value, float delta, float lo, float hi) {
+#ifdef NV_DESKTOP_UI
+  float next = value - delta;
+  if (next < lo) return value - delta * .32f / (1 + fmaxf(0,lo-value)/72);
+  if (next > hi) return value - delta * .32f / (1 + fmaxf(0,value-hi)/72);
+  return next;
+#else
+  return fmaxf(lo, fminf(hi, value - delta));
+#endif
+}
+static inline float layout_scroll_assentar(float value, float lo, float hi, float dt) {
+#ifdef NV_DESKTOP_UI
+  if (nv_desktop_scroll_active || (Sint32)(SDL_GetTicks() - nv_desktop_wheel_until) < 0) return value;
+  float bound = fmaxf(lo, fminf(hi, value));
+  float next = bound + (value - bound) * expf(-18 * dt);
+  return fabsf(next-bound)<.01f ? bound : next;
+#else
+  (void)dt; return fmaxf(lo, fminf(hi, value));
+#endif
+}
+void layout_janela_definir(int width, int height);
+static inline int layout_desktop_ativo(void) {
+#ifdef NV_DESKTOP_UI
+  return !layout_modo_mobile();
+#else
+  return 0;
+#endif
+}
+static inline int layout_tv_ativo(void) {
+  return !layout_desktop_ativo() && !layout_modo_mobile();
+}
+
+// System insets per edge (start, top, end, bottom) in layout units: the iOS
+// vertical bar, the under-display camera, the home indicator. Art may run
+// under them; chrome and text keep out. Zero on every other target.
+#ifdef NV_TOUCH_UI
+extern float nv_inset_e, nv_inset_t, nv_inset_d, nv_inset_b;
+#else
+#define nv_inset_e 0.0f
+#define nv_inset_t 0.0f
+#define nv_inset_d 0.0f
+#define nv_inset_b 0.0f
+#endif
+// Insets as fractions of the drawable (0..1 of its width or height), so the
+// host does not need to know the canvas size.
+void layout_insets_definir(float e, float t, float d, float b);
+
 // O shell legacy usa uma rail de 72dp (144px no canvas 1080p) e inicia o
 // conteúdo 104px depois dela, como no CSS .home-main + --home-content-start.
 #define NV_LEGACY_RAIL_W        144.0f
@@ -39,6 +129,9 @@ int layout_modo_mobile(void);
 // layouts — e `collapseSidebar` em layoutPreferences.js, que o perfil do dono
 // tem em true. Com ela recolhida a home comeca em 104.
 #define NV_CONTENT_PAD          104.0f
+// 2.1 screens include tela21.h for the shared safe area, materials, type and
+// motion tokens. Keep this header as their source; never center a scaled
+// fixed-1920 page. t21_inicio returns real-pixel anchors in text-layer units.
 // O MENU DOS LAYOUTS CLASSICOS com a rail fixa (menu.c, mockup Glass UI
 // "ilha"): a borda direita da pilula de icones, em px da tela REAL (o menu
 // desenha em escala fixa, nao segue o Tamanho da interface), e o vao ate o
@@ -113,6 +206,7 @@ int layout_modo_mobile(void);
 // Scancode do BACK no SDL da LG (SDL_SCANCODE_WEBOS_BACK). Nao esta no
 // SDL_scancode.h padrao, por isso vem como numero.
 #define NV_SCANCODE_BACK 482
+#define NV_SCANCODE_GREEN 487 // SDL_webOS.h: SDL_WEBOS_SCANCODE_GREEN
 #define NV_SCANCODE_BLUE 489 // SDL_webOS.h: SDL_WEBOS_SCANCODE_BLUE
 // AMARELA: abre o Spotlight (spotlight.h) fora do Guia, que a usa para alternar
 // a vista. 488 MEDIDO no D1: "[tecla] scancode=488" em 34 envios de log webOS.
@@ -345,10 +439,7 @@ int layout_modo_mobile(void);
 // cartazes. Ficha: cartaz 212 + a ficha de texto. Palco: o cartaz do centro
 // sobre a medida do cartaz comum; os vizinhos caem para NV_PALCO_VIZ dele.
 #define NV_TEMPO_FAIXA_H   96.0f
-#define NV_FICHA_W        540.0f  // dono, 14/10: "deixar ele um pouco menor" — 600 transbordava o cartaz
-#define NV_FICHA_VAO      22.0f   // do cartaz a ilha da ficha: o card sai do filme, como a extensao do menu
-#define NV_FICHA_ILHA_DY  12.0f   // a ilha um pouco menor que o cartaz, dentro da fileira
-#define NV_FICHA_RAIO     32.0f   // o mesmo canto do menu contextual (CTX_ILHA_RAIO)
+#define NV_FICHA_INFO_W   470.0f  // V1 detail extension; inactive cards remain 2:3 posters
 #define NV_PALCO_ESC       1.3f
 // Fileira redonda (pessoas): diametro do disco. O nome vai abaixo, no bloco do rotulo.
 #define NV_REDONDA_D       200.0f
@@ -632,10 +723,12 @@ int layout_modo_mobile(void);
 #define NV_LD_CAPTION    29
 #define NV_LD_CAPTION2   30
 
-// ANEL DE FOCO, em pixels, para o app INTEIRO. MEDIDO na referencia: 4 px
-// solidos de branco puro, sem rampa, por fora da caixa do elemento. Vale para
-// card de home, card de episodio, botao de detalhe e tecla de teclado — um
-// numero so. NV_DETW_ANEL ja era 4 e so era aplicado no detalhe.
+// ANEL DE FOCO, em pixels, para o app INTEIRO: 4 px solidos de branco puro,
+// sem rampa, por fora da caixa do elemento. NAO e o foco padrao: desde o Glass
+// UI (02/10, design/glass-ilha) o foco e sem aro — linha/cartao sobe um degrau
+// de superficie, botao/chip/tecla vira pilula no acento, cartaz sobe com
+// sombra. O anel so existe como opcao (Borda do foco, Contorno do vidro) e nas
+// miniaturas das telas de apresentacao; esta e a espessura dele onde existir.
 #define NV_ANEL_FOCO      4.0f
 
 // Area util explicita da home: a rail pode variar, mas o texto e o foco nunca
@@ -643,23 +736,12 @@ int layout_modo_mobile(void);
 #define NV_HOME_SAFE_RIGHT    NV_LEGACY_CONTENT_RIGHT
 #define NV_HOME_TEXT_GUTTER   24.0f
 
-// SUPERFICIE DE BOTAO EM REPOUSO (pilula, item de menu, chip, linha de
-// ajustes): #303030, o token --focus-bg da referencia, MEDIDO na TCL.
-//
-// O NOME FICOU VELHO. Ate 16/09/2026 esta era a cor do FOCO, com um anel na
-// cor de realce por fora, e a nota aqui chamava "pilula clara com texto
-// escuro" de padrao errado. O dono, olhando a TV, decidiu o contrario: "os
-// botoes quando selecionados ficar brancos com o texto preto, na sidebar
-// tambem, e pode tirar o contorno — fica mais bonito fill do que contorno".
-// Entao hoje: REPOUSO = esta cor; FOCO = preenchimento na COR DE REALCE
-// (ajustes_acento, branco por padrao) com texto escuro, SEM anel. O anel de
-// foco continua so onde nao da para preencher: cartaz, card com arte, campo
-// de texto.
-//
-// Quem ainda desenha anel em botao esta atrasado em relacao a esta decisao.
-#define NV_COR_FOCO_R     0.188f
-#define NV_COR_FOCO_G     0.188f
-#define NV_COR_FOCO_B     0.188f
+// Superficie neutra em foco no material solido (#2B2D34, tv.css --foco).
+// Botoes, chips e teclas usam o acento em vez desta superficie.
+#define NV_COR_FOCO_R     (0x2b / 255.0f)
+#define NV_COR_FOCO_G     (0x2d / 255.0f)
+#define NV_COR_FOCO_B     (0x34 / 255.0f)
+#define NV_COR_FOCO_RGB   NV_COR_FOCO_R, NV_COR_FOCO_G, NV_COR_FOCO_B
 
 // Raios, em fracao do menor lado (o shader usa SDF normalizado)
 // ESCALA DE PAINEL (revisao de proporcao, 30/09). Toda folha lateral e todo
@@ -772,8 +854,8 @@ extern float nv_cor_fundo_viva[3];   // corviva.c
 // aqui vinha do HIG do tvOS, nao desta interface: na referencia os dois lados
 // levam o mesmo tempo, e com tempos diferentes existe um instante com DOIS
 // aneis na tela, que a referencia nunca mostra.
-#define NV_MOLA_FOCO     25.0f    // entrando no foco  (95% em 120ms)
-#define NV_MOLA_DESFOCO  25.0f    // saindo dele       (mesmo tempo: ver acima)
+#define NV_MOLA_FOCO     ((float)NV_MOTION_FOCUS_K)    // entrando no foco  (95% em 120ms)
+#define NV_MOLA_DESFOCO  ((float)NV_MOTION_FOCUS_K)    // saindo dele       (mesmo tempo: ver acima)
 #define NV_MOLA_SCROLL    8.0f
 // Quanto a pagina de titulo espera, assentada e no topo, antes de trocar a
 // arte pelo trailer mudo (trailer.h). Tempo de ler o titulo e a sinopse.
@@ -809,8 +891,8 @@ extern float nv_cor_fundo_viva[3];   // corviva.c
 // faz a curva inteira bater, porque nessa mola a cauda e so metade do ajuste:
 // p(t)=1-(1+wt)e^-wt cruza a metade em 1,678/w = 146 ms com w=11,5, e o medido
 // foi ~145 ms. Ver anim_mola2() em anim.h para o porque da troca de mola.
-#define NV_MOLA2_SCROLL  11.5f
-#define NV_MOLA_TELA      9.0f
+#define NV_MOLA2_SCROLL  NV_MOTION_GLIDE_W
+#define NV_MOLA_TELA     ((float)NV_MOTION_VEIL_K)
 // Abertura da PAGINA de secoes do detalhe. MEDIDO na folha do app web:
 // `.series-detail-shell.detail-scrolled .series-detail-backdrop` vai a
 // `opacity: 0.15` em 0.8s cubic-bezier(0.4, 0, 0.2, 1). exp(-3.8*0.8) = 0.05,
@@ -1077,4 +1159,3 @@ extern float nv_cor_fundo_viva[3];   // corviva.c
 #define NV_DET_ESTOURO   0.035f
 
 #endif
-

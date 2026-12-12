@@ -11,7 +11,7 @@
 #define MKV_LEG   17
 
 const char *faixasmkv_canais(int c) {
-  return c == 8 ? "7.1" : c == 6 ? "5.1" : c == 2 ? "2.0" : "";
+  return audioinfo_canais(c);
 }
 
 // Idioma da faixa: o do ARQUIVO quando ele etiqueta, senao o do player; e o
@@ -277,8 +277,8 @@ static int acrescentarOverlay(VideoFaixa *leg, int nLeg, int max, const MkvFaixa
     for (k = 0; k < nLeg; k++) if (leg[k].ordinalMkv == ord - 1 && !strcmp(leg[k].codec, fx[j].codec)) break;
     if (k < nLeg) continue;
     memset(&leg[nLeg], 0, sizeof leg[nLeg]);
-    // Unique negative identities keep recovered text tracks distinct in the selector.
-    leg[nLeg].numero = texto ? -2 - (ord - 1) : -1;
+    // Unique negative identities keep recovered tracks distinct in the selector.
+    leg[nLeg].numero = -2 - (ord - 1);
     leg[nLeg].stream_index = -1;
     snprintf(leg[nLeg].codec, sizeof leg[nLeg].codec, "%s", fx[j].codec);
     leg[nLeg].ordinalMkv = ord - 1;

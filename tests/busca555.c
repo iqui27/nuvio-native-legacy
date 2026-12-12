@@ -41,6 +41,16 @@ void addons_manifesto_lido_base(int i, const char *b, const char *d,
   (void)i; (void)b; (void)d; (void)v; (void)c;
 }
 
+// This metadata fixture has no active hunts or rewatch sessions.
+int caca_por_chave(const char *chave) { (void)chave; return -1; }
+int caca_itens(int i, int faltam, void *dst, int max) { (void)i; (void)faltam; (void)dst; (void)max; return 0; }
+int rewatch_n_ativas(void) { return 0; }
+int rewatch_ativa_n(int i, char *imdb, size_t tam) { (void)i; if (tam) imdb[0] = 0; return 0; }
+int rewatch_parcial_de(const char *imdb, int *t, int *e, int *pct) { (void)imdb; (void)t; (void)e; (void)pct; return 0; }
+int rewatch_alvo(const char *imdb, const CatEp *eps, int n, int *t, int *e, int *pct) {
+  (void)imdb; (void)eps; (void)n; (void)t; (void)e; (void)pct; return 0;
+}
+
 // --- DUBLES: nenhum participa da regra, so fazem descoberta.c linkar ---------
 // (o conjunto e o de tests/colfileiras.c, menos os cat_* — que catalogo.c ja
 // traz — e mais os que este teste ja tinha)
@@ -85,6 +95,9 @@ const char *homeestado_mudancas_texto(int m, char *b, unsigned t) { (void)m; if 
 int prog_ler(ProgRegistro *saida, int max) { (void)saida; (void)max; return 0; }
 int prog_gravar_local(const char *imdb, int t, int e, double p, double d, int tocou) {
   (void)imdb; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 0;
+}
+int prog_gravar_local_video(const char *imdb, int t, int e, double p, double d, int tocou, const char *videoId) {
+  (void)videoId; return prog_gravar_local(imdb, t, e, p, d, tocou);
 }
 
 void  SDL_Delay(Uint32 ms)                 { usleep(ms * 1000); }

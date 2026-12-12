@@ -27,12 +27,14 @@
 #define NV_EPG_H
 
 #include <time.h>
+#include "memoria.h"
 
 // Um programa da grade. `titulo` aponta para memoria do modulo: vale ate a
 // proxima recarga (epg_passo com grade nova), nunca precisa de free.
 typedef struct {
   time_t ini, fim;
   const char *titulo;
+  const char *desc;
 } EpgProg;
 
 // Estado da carga. PARADO nunca tentou; BAIXANDO tem fio em voo; PRONTO tem
@@ -42,9 +44,13 @@ int epg_estado(void);
 
 // Device-local memory policy, set on the drawing thread. Workers capture it;
 // low mode retains current programmes and the next 24 hours. Full mode may
-// refresh a shortened binary cache to recover later programmes.
-enum { EPG_MEMORIA_AUTO, EPG_MEMORIA_BAIXA, EPG_MEMORIA_COMPLETA };
+// refresh a shortened binary cache to recover later programmes. The enum and
+// the predicate (epg_memoria_eh_baixa) live in memoria.h: the on-device seek
+// thumbnails (miniatura.c) reuse this exact rule.
 void epg_memoria_definir(int modo, long ramMB);
+// 1 quando a politica efetiva limita a grade ao atual + 24 h: a folha do
+// Guia avisa na linha do "Alcance do guia" que os dias pedidos nao valem.
+int  epg_memoria_baixa(void);
 
 // Native account schedules never match another account's IDs or names.
 // Configure on the drawing thread; the worker captures each URL and profile.
@@ -127,6 +133,8 @@ int  epg_proximo(int epg, time_t agora, int k, EpgProg *p);
 // do ultimo. Devolve 0 (e nao toca *ini/*fim) se o canal nao tem grade. E a
 // unica forma de dizer com verdade "a programacao termina aqui".
 int  epg_janela(int epg, time_t *ini, time_t *fim);
+// Latest retained programme for this exact published source URL. No network.
+time_t epg_fim_url(const char *url);
 
 // Uniao das janelas de todos os canais. 0 = grade vazia.
 int  epg_janela_total(time_t *ini, time_t *fim);
@@ -188,13 +196,18 @@ int epg_fontes_info(EpgFonteInfo *out, int max);
 // epg_match. O fuzzy NAO casa sozinho: so sugere (epg_sugerir). O manual e do
 // guia (ele guarda a escolha). Devolve o indice ou -1; *metodo = EPG_M_*.
 enum { EPG_M_NENHUM = 0, EPG_M_ID, EPG_M_NOME, EPG_M_ALIAS, EPG_M_MANUAL };
+enum { EPG_TIER_NENHUM = 0, EPG_TIER_PROVEDOR = 1, EPG_TIER_PUBLICO = 2, EPG_TIER_MANUAL = 3 };
 int epg_casar(const char *fonte, const char *epgId, const char *tvgNome,
               const char *nome, int *metodo);
+// 3-tier classification: provider EPG, public XMLTV (epgshare01), or manual override.
+int epg_canal_tier(int epg, int metodo);
 // Canal da grade por fonte + id exato (a escolha manual guardada). -1 = nao ha.
 int epg_achar(const char *fonte, const char *id);
 // Para o painel "Escolher grade deste canal": os canais da grade COM programa
 // mais parecidos com `nome` (palavras em comum), do melhor para o pior.
 int epg_sugerir(const char *nome, int *out, int max);
+// O mesmo; `pct` (opcional) recebe a semelhanca de cada sugestao, 0..100.
+int epg_sugerir_pct(const char *nome, int *out, int *pct, int max);
 int epg_n_canais(void);
 const char *epg_canal_id(int epg);
 const char *epg_canal_nome(int epg);

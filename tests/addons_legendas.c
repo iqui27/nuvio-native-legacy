@@ -6,6 +6,11 @@ int teste_clock_gettime(clockid_t c, struct timespec *t);
 #include "../src/addons.c"
 #undef clock_gettime
 #include <assert.h>
+char *rede_baixar_bin(const char *url, int segundos, long *n) {
+  (void)url; (void)segundos;
+  if (n) *n = 0;
+  return NULL;
+}
 static unsigned long long agoraTeste;
 static int prazoCenario, tentativasCauda;
 static unsigned atrasoInicio;
@@ -23,6 +28,8 @@ static void avancar(unsigned ms) {
   }
 }
 static const char *responses[3];
+static const char *manifests[3];
+static int unprobed = -1;
 static char ultimaUrl[3][2048];
 static int desligaIdx = -1;
 static int recusaExtras, semRange, trechos;
@@ -83,10 +90,12 @@ static void run(int n, const char *id, const char *tipo) {
   const char *nomes[] = {"OpenSubtitles", "Subs.ro", "Community Subtitles"};
   memset(addon, 0, sizeof addon); nAddon = n;
   for (int i = 0; i < n; i++) {
-    addon[i].ativo = addon[i].legenda = addon[i].sondado = 1;
+    addon[i].ativo = addon[i].legenda = 1;
+    addon[i].sondado = i != unprobed;
     if (i == desligaIdx) addon[i].ativo = 0;   // desligado na conta
     snprintf(addon[i].base, sizeof addon[i].base, "https://fixture.invalid/provider%d", i);
     snprintf(addon[i].nome, sizeof addon[i].nome, "%s", nomes[i]);
+    if (manifests[i]) capacidadesDoManifesto(i, manifests[i]);
   }
   snprintf(legId, sizeof legId, "%s", id); snprintf(legTipo, sizeof legTipo, "%s", tipo);
   legParar = 0; fioLegVivo = 1; buscarLegendas(NULL); assert(!fioLegVivo);
@@ -112,7 +121,73 @@ static char *fixture(const char *name) {
   return body;
 }
 
+static int serverFixtureUrl(const char *url) {
+  return url && !strcmp(url, "https://server.invalid/PRIVATE_TOKEN");
+}
+static int serverFixture(const char *url, Legenda *out, int max, char *id, size_t tam) {
+  assert(!strcmp(url, "https://server.invalid/PRIVATE_TOKEN") && max >= 1);
+  memset(out, 0, sizeof *out);
+  strcpy(out->url, "https://server.invalid/subtitle.srt");
+  strcpy(out->provedor, "Emby"); out->addonIndice = -11;
+  snprintf(id, tam, "tt7654321:2:3");
+  return 1;
+}
+static const char *serverFixtureId = "";
+static int serverCalls;
+static int serverFixtureLoopbackUrl(const char *url) {
+  return url && !strcmp(url, "http://127.0.0.1:8096/emby/Videos/1001/stream?api_key=PRIVATE_TOKEN");
+}
+static int serverFixtureLoopback(const char *url, Legenda *out, int max, char *id, size_t tam) {
+  assert(!strcmp(url, "http://127.0.0.1:8096/emby/Videos/1001/stream?api_key=PRIVATE_TOKEN") && max >= 1);
+  serverCalls++;
+  memset(out, 0, sizeof *out);
+  strcpy(out->url, "http://127.0.0.1:8096/emby/Videos/1001/mediasource_1001/Subtitles/5/Stream.srt");
+  strcpy(out->provedor, "Emby"); out->addonIndice = -11;
+  snprintf(id, tam, "%s", serverFixtureId ? serverFixtureId : "");
+  return 1;
+}
+static void waitSubWorker(void) {
+  assert(fioLegCriado);
+  pthread_join(fioLeg, NULL);
+  fioLegCriado = 0;
+}
 int main(void) {
+  // Adapted from 2a7858b24: public Subtitle Sync manifest compatibility,
+  // with synthetic episode responses and no configured provider requests.
+  {
+    char *manifest = fixture("manifest");
+    responses[0] = "{\"subtitles\":[{\"id\":\"same\",\"lang\":\"eng\",\"url\":\"https://example.invalid/first.srt\",\"season\":1,\"episode\":2}]}";
+    responses[1] = "{\"subtitles\":[{\"id\":\"same\",\"lang\":\"eng\",\"url\":\"https://example.invalid/second.srt\",\"season\":1,\"episode\":2}]}";
+    responses[2] = "{\"subtitles\":[{\"id\":\"same\",\"lang\":\"eng\",\"url\":\"https://example.invalid/third.srt\",\"season\":1,\"episode\":2}]}";
+    ling_local_legenda("*");
+    manifests[0] = manifest;
+    manifests[1] = "{\"resources\":[{\"name\":\"subtitles\",\"types\":[\"series\"],\"idPrefixes\":[\"tt\",\"kitsu:\"]}]}";
+    unprobed = 2; // A pending/failed probe must preserve assumed capability (#552).
+    int before = requests;
+    run(3, "tt123:1:2", "series");
+    assert(requests - before == 3 && nLegs == 3);
+    assert(addon[0].sondado && addon[0].legenda && !addon[0].fonte);
+    assert(addon[1].sondado && addon[1].legenda && !addon[1].fonte);
+    Legenda list[LEG_MAX]; int ready = 0;
+    assert(addons_legendas_copiar(list, LEG_MAX, NULL, &ready) == 3 && ready);
+    for (int i = 0; i < 3; i++) {
+      assert(list[i].addonIndice == i && !strcmp(list[i].id, "same"));
+      assert(strstr(ultimaUrl[i], "/subtitles/series/tt123:1:2.json"));
+    }
+    manifests[0] = NULL;
+    before = requests; run(3, "kitsu:41370:2", "series");
+    assert(requests - before == 3 && nLegs == 3);
+    for (int i = 0; i < 3; i++)
+      assert(strstr(ultimaUrl[i], "/subtitles/series/kitsu:41370:2.json"));
+    // An explicit manifest exclusion and a disabled add-on remain excluded.
+    manifests[1] = "{\"resources\":[\"stream\"]}";
+    desligaIdx = 2;
+    before = requests; run(3, "tt123:1:2", "series");
+    assert(requests - before == 1 && nLegs == 1);
+    manifests[1] = NULL; unprobed = desligaIdx = -1;
+    free(manifest);
+    puts("episode subtitle fixtures: three providers reach player list");
+  }
   // Captured Subtitle Sync 2.1.0 responses; download URLs replaced with markers.
   {
     char *body = fixture("movie"), *manifest = fixture("manifest");
@@ -298,5 +373,114 @@ int main(void) {
     }
   }
 
+  // #735: selected server item's identity replaces the old stream target.
+  {
+    memset(&legExt, 0, sizeof legExt);
+    strcpy(legExt.id, "em:12345678.1001");
+    strcpy(legExt.video, "https://server.invalid/PRIVATE_TOKEN");
+    strcpy(legExt.arquivo, "Old.Release.mkv"); legExt.tamanho = 1000000;
+    addons_legendas_servidor(serverFixture, serverFixtureUrl);
+    responses[0] = "{\"subtitles\":[{\"lang\":\"eng\",\"url\":\"https://fixture.invalid/current.srt\",\"season\":2,\"episode\":3}]}";
+    int before = requests, ranges = trechos;
+    nLegs = 1; strcpy(legs[0].id, "stale");
+    run(1, "em:12345678.1001", "series");
+    assert(requests == before + 1 && trechos == ranges && nLegs == 2);
+    assert(strstr(ultimaUrl[0], "/subtitles/series/tt7654321:2:3.json"));
+    assert(!strstr(ultimaUrl[0], "filename=") && !strcmp(legs[0].provedor, "Emby"));
+    uint64_t versao = addons_legendas_versao();
+    run(0, "em:12345678.1001", "series"); assert(nLegs == 1);
+    assert(addons_legendas_versao() != versao);
+    versao = addons_legendas_versao();
+    run(0, "em:12345678.1001", "series"); assert(nLegs == 1);
+    assert(addons_legendas_versao() == versao);
+    addons_legendas_servidor(NULL, NULL);
+    run(1, "em:12345678.2002", "movie"); assert(nLegs == 1 || nLegs == 0);
+    // Public entry clears an old title even when no addon is installed.
+    fioLegVivo = 1; nAddon = 0; nLegs = 1;
+    versao = addons_legendas_versao();
+    addons_buscar_legendas("em:12345678.2003", "movie");
+    assert(nLegs == 0 && !strcmp(legId, "em:12345678.2003")); fioLegVivo = 0;
+    assert(addons_legendas_versao() != versao);
+
+    // #1001 regression 1: normal remote third-party stream with exigeCabecalhos=1
+    // and empty file/size/hash must NOT trigger personal-server handling and MUST
+    // preserve the pre-fetched subtitle list (manter = 1).
+    memset(&legExt, 0, sizeof legExt);
+    responses[0] = "{\"subtitles\":[{\"lang\":\"eng\",\"url\":\"https://fixture.invalid/movie.srt\"}]}";
+    run(1, "tt0002002", "movie");
+    assert(nLegs == 1 && !strcmp(legs[0].provedor, "OpenSubtitles"));
+    addons_legendas_servidor(serverFixtureLoopback, serverFixtureLoopbackUrl);
+    serverFixtureId = "";
+    responses[0] = "{\"subtitles\":[{\"lang\":\"eng\",\"url\":\"https://fixture.invalid/extra.srt\"}]}";
+    before = requests; int beforeSrv = serverCalls; ranges = trechos;
+    addons_legendas_fonte("tt0002002", "movie", "", 0, "",
+                          "https://cdn.thirdparty.invalid/media/Release.2024.mkv", 1);
+    waitSubWorker();
+    assert(serverCalls == beforeSrv && trechos == ranges && requests == before + 1);
+    assert(nLegs == 2 && !strcmp(legs[0].url, "https://fixture.invalid/movie.srt"));
+    assert(!strcmp(legs[0].provedor, "OpenSubtitles") && !strcmp(legs[1].url, "https://fixture.invalid/extra.srt"));
+
+    responses[0] = "{\"subtitles\":[]}";
+    before = requests; beforeSrv = serverCalls;
+    addons_legendas_fonte("tt0002002", "movie", "", 0, "",
+                          "https://plex.thirdparty.invalid/library/parts/1/file.mkv", 1);
+    waitSubWorker();
+    assert(serverCalls == beforeSrv && requests == before + 1);
+    assert(nLegs == 2 && !strcmp(legs[0].url, "https://fixture.invalid/movie.srt"));
+
+    // #1001 regression 2: third-party / Plex loopback URL with exigeCabecalhos=1
+    // is blocked before legServidor(), keeps pre-fetched subtitles, and never
+    // leaks filename= via legextras_nome_da_url().
+    ultimaUrl[0][0] = 0;
+    before = requests; beforeSrv = serverCalls; versao = addons_legendas_versao();
+    addons_legendas_fonte("tt0002002", "movie", "", 0, "",
+                          "http://127.0.0.1:11470/private/Secret.Leak.mkv", 1);
+    assert(!fioLegCriado && serverCalls == beforeSrv && requests == before);
+    assert(!ultimaUrl[0][0] && !strstr(legExt.video, "11470"));
+    assert(addons_legendas_versao() == versao && nLegs == 2);
+    assert(!strcmp(legs[0].url, "https://fixture.invalid/movie.srt"));
+
+    addons_legendas_fonte("tt0002002", "movie", "", 0, "",
+                          "http://127.0.0.1:32400/library/parts/1/Private.Plex.mkv", 1);
+    assert(!fioLegCriado && serverCalls == beforeSrv && requests == before);
+    assert(!ultimaUrl[0][0] && !strstr(legExt.video, "32400"));
+    assert(addons_legendas_versao() == versao && nLegs == 2);
+
+    // #1001 regression 3: active personal-server loopback session (confirmed by
+    // session predicate) clears pre-fetched subtitles, reaches legServidor(),
+    // preserves canonical id when ProviderIds are missing, blocks opaque ids,
+    // and survives language restarts.
+    responses[0] = "{\"subtitles\":[{\"lang\":\"eng\",\"url\":\"https://fixture.invalid/fresh.srt\"}]}";
+    before = requests; beforeSrv = serverCalls;
+    addons_legendas_fonte("tt0002002", "movie", "", 0, "",
+                          "http://127.0.0.1:8096/emby/Videos/1001/stream?api_key=PRIVATE_TOKEN", 1);
+    waitSubWorker();
+    assert(serverCalls == beforeSrv + 1 && requests == before + 1 && nLegs == 2);
+    assert(!strcmp(legs[0].provedor, "Emby") && !strcmp(legs[1].provedor, "OpenSubtitles"));
+    assert(!strcmp(legs[1].url, "https://fixture.invalid/fresh.srt"));
+    assert(strstr(ultimaUrl[0], "/subtitles/movie/tt0002002.json") && !strstr(ultimaUrl[0], "filename="));
+
+    before = requests;
+    addons_legendas_fonte("em:12345678.1001", "movie", "", 0, "",
+                          "http://127.0.0.1:8096/emby/Videos/1001/stream?api_key=PRIVATE_TOKEN", 1);
+    waitSubWorker();
+    assert(requests == before && nLegs == 1 && !strcmp(legs[0].provedor, "Emby"));
+
+    serverFixtureId = "tt7654321:2:3";
+    responses[0] = "{\"subtitles\":[{\"lang\":\"eng\",\"url\":\"https://fixture.invalid/current.srt\",\"season\":2,\"episode\":3}]}";
+    addons_legendas_fonte("em:12345678.1001", "series", "", 0, "",
+                          "http://127.0.0.1:8096/emby/Videos/1001/stream?api_key=PRIVATE_TOKEN", 1);
+    waitSubWorker();
+    assert(nLegs == 2 && !strcmp(legs[0].provedor, "Emby"));
+    before = requests; beforeSrv = serverCalls;
+    addons_legendas_reiniciar();
+    waitSubWorker();
+    assert(serverCalls == beforeSrv + 1 && requests == before + 1 && nLegs == 2);
+    assert(!strcmp(legs[0].provedor, "Emby") && strstr(ultimaUrl[0], "/subtitles/series/tt7654321:2:3.json"));
+
+    addons_legendas_servidor(NULL, NULL);
+    memset(&legExt, 0, sizeof legExt);
+  }
   puts("addon subtitles: provider fairness, real origin, ordered languages, empty/missing/HTTP and episode checks ok");
+  return 0;
 }

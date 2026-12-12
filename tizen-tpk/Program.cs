@@ -49,6 +49,7 @@ namespace NuvioTpk
         [DllImport("libnuvio.so")] static extern void nv_tpk_tecla(string nome, int apertou);
         [DllImport("libnuvio.so")] static extern void nv_tpk_log(string linha);
         [DllImport("libnuvio.so")] static extern void nv_tpk_ciclo(int memoria);
+        [DllImport("libnuvio.so")] static extern void nv_tpk_retomou();
         [DllImport("libdl.so.2")] static extern IntPtr dlopen(string path, int flags);
         [DllImport("libdl.so.2")] static extern IntPtr dlerror();
         [DllImport("libcapi-appfw-application.so.0")] static extern IntPtr app_get_data_path();
@@ -191,6 +192,9 @@ namespace NuvioTpk
         GLWindow gl;
 #if NV_API11
         GLView glView;
+        object GlViewOuNulo() { return glView; }
+#else
+        object GlViewOuNulo() { return null; }   // GLView so existe na API11 (Exibe.cs: premult)
 #endif
         volatile bool fim;
         NuiTimer vigia, prime;
@@ -235,7 +239,7 @@ namespace NuvioTpk
             // Rastro nunca derruba o arranque: sem esses eventos, o app segue.
             try
             {
-                janela.VisibilityChanged += (s, e) => { if (!e.Visibility) { try { nv_tpk_ciclo(0); } catch (EntryPointNotFoundException) { } } principalVisivel = e.Visibility; Etapa("note main-window visible=" + e.Visibility + Contagem()); Janela("principal visivel=" + e.Visibility, false); };
+                janela.VisibilityChanged += (s, e) => { if (!e.Visibility) { OkRetido.Soltar(); try { nv_tpk_ciclo(0); } catch (EntryPointNotFoundException) { } } principalVisivel = e.Visibility; Etapa("note main-window visible=" + e.Visibility + Contagem()); Janela("principal visivel=" + e.Visibility, false); if (e.Visibility) VoltarSePendente("main-window visible"); };
                 janela.FocusChanged += (s, e) => { Etapa("note main-window focus=" + e.FocusGained + Contagem()); if (e.FocusGained) SobeGlSePreciso("main-window focus"); };
             }
             catch (Exception e) { Etapa("note main-window events unavailable " + e.GetType().Name + ": " + e.Message); }
@@ -295,7 +299,7 @@ namespace NuvioTpk
             {
                 video = new Video(DisplayDoVideo,
                                   a => { if (principal != null) principal.Post(_ => a(), null); else a(); },
-                                  dados, W, H);
+                                  dados, W, H, VersaoTizen());
             }
             catch (Exception e)
             {
@@ -352,6 +356,9 @@ namespace NuvioTpk
             Etapa("begin apps-init");
             try { Apps.Registrar(a => { if (principal != null) principal.Post(_ => a(), null); else a(); }); } catch (Exception e) { Etapa("note apps-init " + e.GetType().Name); }
             Etapa("ok apps-init");
+            // Borda das legendas: premult do GLView so enquanto o libass desenha (Exibe.cs, src/tpkborda.c).
+            try { Exibe.Registrar(a => { if (principal != null) principal.Post(_ => a(), null); else a(); }, () => new object[] { NuiWindow.Instance, gl, GlViewOuNulo() }); }
+            catch (Exception e) { Etapa("note display-test-init " + e.GetType().Name); }
             NvCarga.LimparAntigos(dados);
             // Prova no log (#184): >0 = os DllImport passaram pelo resolvedor e
             // cairam na encenada; o "[atualizacao] instalada X" do C deve dizer
@@ -391,10 +398,16 @@ namespace NuvioTpk
         // true = so a janela principal (GLView); nunca true fora da API11.
         static bool JanelaUnica { get { return API11_GLVIEW; } }
 
+        static string VersaoTizen()
+        {
+            string versao = null;
+            try { Tizen.System.Information.TryGetValue<string>("http://tizen.org/feature/platform.version", out versao); } catch { }
+            return versao;
+        }
+
         static string Tv()
         {
-            string versao = null, modelo = null;
-            try { Tizen.System.Information.TryGetValue<string>("http://tizen.org/feature/platform.version", out versao); } catch { }
+            string versao = VersaoTizen(), modelo = null;
             try { Tizen.System.Information.TryGetValue<string>("http://tizen.org/system/model_name", out modelo); } catch { }
             return (modelo ?? "?") + " tizen=" + (versao ?? "?");
         }
@@ -459,6 +472,36 @@ namespace NuvioTpk
             NuiWindow.Instance.Add(glView);
             Etapa("note glview created size=" + W + "x" + H + " format=RGBA8888 mode=Continuous" + Contagem());
             Janela("glview criado " + W + "x" + H + " RGBA8888 Continuous, na janela principal");
+            PrincipalOpacaNoCompositor("glview");
+        }
+
+        // CANARIO (API11): o mesmo passo (2) do canario 7 do 6.0/6.5, que la
+        // resolveu a barra do Smart Hub e a tela da TV atras do filme (#203).
+        // Com GLView nao ha GLWindow: a principal e dona do video e do desenho,
+        // mas nasce Transparent, entao o compositor desenha a tela inicial da
+        // Samsung por cima do plano de video em todo pixel de alfa 0 (filme com
+        // som e o menu do Nuvio, mas a home da TV no lugar da imagem). Aqui a
+        // superficie continua RGBA (o furo precisa do alfa) e so o compositor
+        // passa a tratar a principal como opaca. Reaplicado a cada Display
+        // novo (cada filme), caso o DALi tenha mexido no alfa. PROVADO na S90C
+        // (Tizen 9, 15/11/2026): sem isto, home da TV no lugar do filme; com
+        // isto, o video aparece. Nao desligar no API11.
+        const bool API11_PRINCIPAL_ALPHA_OFF = API11_GLVIEW;
+        int alphaOffLogs;
+
+        void PrincipalOpacaNoCompositor(string porque)
+        {
+            if (!API11_PRINCIPAL_ALPHA_OFF) return;
+            bool loga = alphaOffLogs++ < 4;
+            try
+            {
+                IntPtr w = ecore_wl2_window_find((uint)NuiWindow.Instance.GetNativeId());
+                if (w == IntPtr.Zero) { if (loga) Janela("principal alpha_set(false) (" + porque + "): janela wl2 nao achada"); return; }
+                byte antes = ecore_wl2_window_alpha_get(w);
+                if (antes != 0) ecore_wl2_window_alpha_set(w, 0);
+                if (loga) Janela("principal alpha_set(false) (" + porque + "): alpha " + antes + " -> " + ecore_wl2_window_alpha_get(w));
+            }
+            catch (Exception e) { if (loga) Janela("principal alpha_set falhou (" + porque + ") " + e.GetType().Name + ": " + e.Message); }
         }
 #endif
 
@@ -536,6 +579,9 @@ namespace NuvioTpk
         // EcoreDisplaySetter(janela do gl). Qualquer falha: o de sempre.
         Display DisplayDoVideo()
         {
+#if NV_API11
+            PrincipalOpacaNoCompositor("display");
+#endif
             var d = new Display(NuiWindow.Instance);
             if (glEcore == IntPtr.Zero) return d;
             try
@@ -585,7 +631,7 @@ namespace NuvioTpk
             NuiWindow.Instance.KeyEvent += (s, e) => Tecla(e.Key, "main");
             try
             {
-                gl.VisibilityChanged += (s, e) => { if (!e.Visibility) { try { nv_tpk_ciclo(0); } catch (EntryPointNotFoundException) { } } glVisivel = e.Visibility; Etapa("note gl-window visible=" + e.Visibility + Contagem()); Janela("gl visivel=" + e.Visibility, false); };
+                gl.VisibilityChanged += (s, e) => { if (!e.Visibility) { OkRetido.Soltar(); try { nv_tpk_ciclo(0); } catch (EntryPointNotFoundException) { } } glVisivel = e.Visibility; Etapa("note gl-window visible=" + e.Visibility + Contagem()); Janela("gl visivel=" + e.Visibility, false); if (e.Visibility) VoltarSePendente("gl-window visible"); };
                 gl.FocusChanged += (s, e) => Etapa("note gl-window focus=" + e.FocusGained + Contagem());
             }
             catch (Exception e) { Etapa("note gl-window events unavailable " + e.GetType().Name + ": " + e.Message); }
@@ -622,6 +668,11 @@ namespace NuvioTpk
                 return true;
             };
             vigia.Start();
+            // Subtitle clock (owner 25/10): the TV position every 40 ms instead of
+            // every 250 ms (a reading costs ~1 ms), on its own thread (Video.cs):
+            // the main thread starved this timer on heavy signs. One query in
+            // flight, only while Playing, so this is idle otherwise.
+            video.IniciaRelogio(() => fim);
 
             AgendaPrime();
         }
@@ -961,6 +1012,9 @@ namespace NuvioTpk
 
         void Tecla(Key k, string janela)
         {
+            // OK segurado: o campo nativo da Samsung nao confirma com ele, e o OK que
+            // um campo ja tomou na confirmacao direta nao chega ao C (OkRetido.cs).
+            if (OkRetido.Janela(k.KeyPressedName, k.State == Key.StateType.Down)) return;
             if (!primeiraTecla && k.State == Key.StateType.Down)
             {
                 primeiraTecla = true;
@@ -968,6 +1022,11 @@ namespace NuvioTpk
             }
             if (avisoRotulo != null && k.State == Key.StateType.Down) FechaAviso();
             if (telaParado != null && k.State == Key.StateType.Down && (k.KeyPressedName == "XF86Back" || k.KeyPressedName == "Escape")) { Sair("stalled screen back"); return; }
+#if !NV_TEXTO
+            // Teclado da Samsung aberto (microfone ou digitar): Esquerda/Direita movem o
+            // cursor do texto e nao seguem para o app embaixo (Voz.cs).
+            try { if (voz != null && voz.Tecla(k)) return; } catch { }
+#endif
             nv_tpk_tecla(k.KeyPressedName, k.State == Key.StateType.Down ? 1 : 0);
         }
 
@@ -1012,11 +1071,17 @@ namespace NuvioTpk
         {
             bool recuperar = RecuperaPausaInicial();
             pausado = true;
+            OkRetido.Soltar();
             if (!jaPausou) { jaPausou = true; Janela("primeira pausa (canario 8: video no gl, gl opaco, sem prime, sobe no appcontrol; ela ainda vem?)"); }
             Etapa("note pause" + Contagem() + " mainVisible=" + principalVisivel + (JanelaUnica ? " (glview)" : " glVisible=" + glVisivel));
 #if !NV_TEXTO
             try { voz?.Cancelar(); } catch { }
 #endif
+            // #resume: o C sabe onde o player estava ANTES do ciclo e do Parar.
+            // (Segurar o player pausado no fundo foi tentado: a Home da Samsung
+            // toma o decodificador em < 1 s — logs 10/11 —, entao sempre para.)
+            voltaPendente = false;
+            video?.AvisarFundo();
             try { nv_tpk_ciclo(0); } catch (EntryPointNotFoundException) { }
             video?.PausarPeloSistema();
             base.OnPause();
@@ -1024,16 +1089,24 @@ namespace NuvioTpk
             {
                 // Firmware hides the main window and then GL after OnPause.
                 // Wait for both events; an immediate raise is undone by that hide.
+                // #769 (QN90B, 6.5): a OnResume pode chegar ANTES dos hides
+                // ("pause/window events followed by a later resume" no log).
+                // Cancelar a recuperacao ali deixava as janelas escondidas
+                // para sempre: processo vivo em RAM desenhando nada, a TV na
+                // homescreen; reabrir subia as janelas pelo AppControl e o app
+                // "entrava instantaneo". Um resume com janela ainda escondida
+                // recupera agora, nao cancela.
                 var t = new NuiTimer(100);
                 t.Tick += (s, e) => {
                     if (saindo || soltou || fim || erroNaTela || primeiraTecla ||
-                        !pausado || relogio.ElapsedMilliseconds >= 8000) return false;
-                    if (principalVisivel || (!JanelaUnica && glVisivel)) return true;
+                        relogio.ElapsedMilliseconds >= 8000) return false;
+                    if (!pausado && principalVisivel && (JanelaUnica || glVisivel)) return false;
+                    if (pausado && (principalVisivel || (!JanelaUnica && gl != null && glVisivel))) return true;
                     Etapa("note recovering startup pause" + Contagem());
                     try { NuiWindow.Instance.Show(); NuiWindow.Instance.Raise(); }
                     catch (Exception x) { Etapa("note startup raise failed " + x.GetType().Name + ": " + x.Message); }
                     SobeGl("startup pause");
-                    OnResume();
+                    if (pausado) OnResume();
                     return false;
                 };
                 t.Start();
@@ -1050,8 +1123,26 @@ namespace NuvioTpk
         {
             pausado = false;
             Etapa("note resume" + Contagem() + " mainVisible=" + principalVisivel + (JanelaUnica ? " (glview)" : " glVisible=" + glVisivel));
+            // #783: retomada real (foreground) pede a reconexao nativa da
+            // sessao que a Home parou; sem sessao parada pelo sistema e no-op.
+            try { video?.RetomarDoSistema(); } catch { }
+            try { nv_tpk_retomou(); } catch (EntryPointNotFoundException) { }
             base.OnResume();
+            Voltar("resume");
         }
+
+        // #resume: o player parado no OnPause reabre so com o app NA TELA. Sem
+        // janela visivel (AppControl sem OnResume e sem janela, D1 15660), a
+        // volta espera o VisibilityChanged; o C ignora uma volta sem nada parado.
+        bool voltaPendente;
+        void Voltar(string deOnde)
+        {
+            if (video == null) return;
+            if (principalVisivel || (!JanelaUnica && glVisivel)) { voltaPendente = false; video.Voltou(deOnde); return; }
+            if (!voltaPendente) Etapa("note resume waits for a visible window (" + deOnde + ")" + Contagem());
+            voltaPendente = true;
+        }
+        void VoltarSePendente(string deOnde) { if (voltaPendente) Voltar(deOnde); }
 
         protected override void OnTerminate()
         {
@@ -1076,6 +1167,9 @@ namespace NuvioTpk
                 Exit();
                 return;
             }
+            // Relancamento (Shard do sono, lista de apps): alguns firmwares nao
+            // mandam OnResume. Sem player parado, o C nao faz nada.
+            Voltar("appcontrol");
             if (JanelaUnica) { Janela("appcontrol: janela unica (GLView), nada a subir"); return; }
             if (!JANELA_SOBE_GL_APPCONTROL || gl == null) return;
 #if NV_API8
@@ -1273,6 +1367,8 @@ namespace NuvioTpk
             }
             catch (Exception e) { Console.Error.WriteLine("Startup trace unavailable: " + e.Message); }
             AppDomain.CurrentDomain.UnhandledException += (s, e) => Etapa("note unhandled " + e.ExceptionObject);
+            // .NET errors into the app log too, with the session time of the native fault records (NetLog.cs).
+            try { NetLog.Registrar(); } catch (Exception e) { Etapa("note netlog " + e.GetType().Name); }
             Etapa("note entry host=" + Host + " process=" + RuntimeInformation.ProcessArchitecture + " os=" + RuntimeInformation.OSArchitecture);
             try
             {

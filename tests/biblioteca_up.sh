@@ -1,40 +1,21 @@
 #!/bin/bash
-# Execute the real Library event handlers without GL, accounts or network.
+# Render focus targets and exercise the public Library handler in TV and phone layouts.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-biblioteca-up.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
-python3 - "$tmp" <<'PYTHON'
-from pathlib import Path
-import os, re, subprocess, sys
-source = (subprocess.check_output(['git', 'show', os.environ['BIB_REV'] + ':src/biblioteca.c'], text=True)
-          if os.environ.get('BIB_REV') else Path('src/biblioteca.c').read_text())
-tokens = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*[\s\S]*?\*/|[{}]')
-
-def function(signature):
-    start = re.search(r'(?m)^' + re.escape(signature), source).start()
-    depth = 0
-    for token in tokens.finditer(source, start):
-        if token[0] == '{':
-            depth += 1
-        elif token[0] == '}':
-            depth -= 1
-            if not depth:
-                return source[start:token.end()] + '\n'
-    raise AssertionError(signature)
-
-constants = re.findall(r'(?m)^#define BIB_FIL_\w+\s+\d+.*$', source)
-constants += re.findall(r'enum \{ (?:MODO_|TIPO_|ORD_|VIS_|FONTE_|EST_)[^}]+\};', source)
-handlers = ''.join(function(signature) for signature in (
-    'static int estado(', 'static void eventoAberta(',
-    'static void biblioteca_evento_(', 'int biblioteca_quer_sair(', 'int biblioteca_pediu_relogio('))
-handlers = handlers.replace('biblioteca_evento_', 'biblioteca_evento', 1)
-Path(sys.argv[1], 'biblioteca_eventos.inc').write_text('\n'.join(constants) + '\n' + handlers)
-PYTHON
-for platform in tv android; do
-  flags=()
-  [ "$platform" != android ] || flags+=(-DNV_ANDROID)
-  cc -std=c11 -O1 -Wall -Wextra ${flags[@]+"${flags[@]}"} tests/biblioteca_up.c src/focus.c \
-    -I"$tmp" -Isrc -I/opt/homebrew/include/SDL2 -o "$tmp/test"
-  "$tmp/test"
+work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-biblioteca-up.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+flags=()
+if [ -n "${BIB_UP_REV:-}" ]; then
+  git show "$BIB_UP_REV:src/biblioteca.c" > "$work/biblioteca.c"
+  flags+=("-DBIB_UP_SOURCE=\"$work/biblioteca.c\"")
+fi
+sources=()
+for source in src/*.c src/dts/*.c; do
+  case "$source" in src/main.c|src/app.c|src/biblioteca.c) continue;; esac
+  sources+=("$source")
 done
+cc -DNV_TOUCH_UI "${flags[@]+${flags[@]}}" -O1 -g tests/biblioteca_up.c tests/biblioteca_up_router.c "${sources[@]}" -Isrc \
+  -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -L/opt/homebrew/lib \
+  -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+  -Wno-deprecated-declarations -Wno-macro-redefined -o "$work/test"
+NUVIO_DADOS="$work/dados" "$work/test"

@@ -13,7 +13,10 @@
 
 #ifndef NV_MAPA_PURO
 #include "catalogo.h"
+#include "idbase.h"
 #include "descoberta.h"
+#include "farolsinal.h"
+#include "idioma.h"
 #include "progresso.h"
 #include "salvos.h"
 #include "dados.h"
@@ -125,16 +128,123 @@ static void lerObraLista(const char *p, const char *f, MapaObra *o, long *gen, i
   }
 }
 
-static void addPessoa(MapaSemente *s, long id, const char *nome, const char *foto, int dir) {
+static void addPessoa(MapaPessoa *g, int *nGente, int max, long id,
+                      const char *nome, const char *foto, int dir) {
   int i;
-  if (!nome || !nome[0] || s->nGente >= MAPA_GENTE_MAX) return;
-  for (i = 0; i < s->nGente; i++) if (s->gente[i].id == id) return;
-  s->gente[s->nGente].id = id;
-  copiaLimpa(s->gente[s->nGente].nome, sizeof s->gente[0].nome, nome);
-  s->gente[s->nGente].foto[0] = 0;
-  urlImg(s->gente[s->nGente].foto, sizeof s->gente[0].foto, "w185", foto);
-  s->gente[s->nGente].direcao = dir;
-  s->nGente++;
+  if (!nome || !nome[0] || *nGente >= max) return;
+  for (i = 0; i < *nGente; i++) if (g[i].id == id) return;
+  g[*nGente].id = id;
+  copiaLimpa(g[*nGente].nome, sizeof g[0].nome, nome);
+  g[*nGente].foto[0] = 0;
+  urlImg(g[*nGente].foto, sizeof g[0].foto, "w185", foto);
+  g[*nGente].direcao = dir;
+  (*nGente)++;
+}
+
+// Os tres blocos de lista do detalhe do TMDB, extraidos de mapa_ler_detalhe
+// para o farolficha ler a MESMA resposta sem copiar o parser (PLANO-GOSTO,
+// issue 36). Cada um enche o vetor do chamador ate `max`.
+
+// "genres" da raiz: [{id, name}, ...]. Sem o array, o vetor do chamador fica
+// como esta (a semente local ja pode trazer generos do catalogo).
+static void lerGenerosDetalhe(const char *json, MapaEtiqueta *gen, int *nGen, int max) {
+  const char *v = valorRaiz(json, NULL, "genres"), *fimV, *p;
+  if (v && *v == '[') {
+    *nGen = 0;
+    fimV = js_fim(v);
+    for (p = v + 1; p && p < fimV && *p; ) {
+      while (*p && *p != '{' && *p != ']') p++;
+      if (*p != '{') break;
+      { const char *f = js_fim(p);
+        if (*nGen < max) {
+          gen[*nGen].id = (long)js_num(p, f, "id", 0.0);
+          js_texto(p, f, "name", gen[*nGen].nome, sizeof gen[0].nome);
+          if (gen[*nGen].nome[0]) (*nGen)++;
+        }
+        p = f ? f + 1 : NULL; }
+    }
+  }
+}
+
+// keywords.keywords (filme) ou keywords.results (serie).
+static void lerPalavrasDetalhe(const char *json, int serie, MapaEtiqueta *kw,
+                               int *nKw, int max) {
+  const char *v = valorRaiz(json, NULL, "keywords"), *fimV, *p;
+  if (v && *v == '{') {
+    *nKw = 0;
+    fimV = js_fim(v);
+    p = js_array(v, fimV, serie ? "results" : "keywords");
+    while (p && p < fimV && *nKw < max) {
+      const char *f = js_fim(p);
+      kw[*nKw].id = (long)js_num(p, f, "id", 0.0);
+      kw[*nKw].nome[0] = 0;
+      js_texto(p, f, "name", kw[*nKw].nome, sizeof kw[0].nome);
+      if (kw[*nKw].nome[0]) (*nKw)++;
+      p = js_prox(f);
+    }
+  }
+}
+
+// Direcao/criacao primeiro: e o fio mais forte entre duas historias. Depois
+// os primeiros 8 do elenco.
+static void lerGenteDetalhe(const char *json, int serie, MapaPessoa *gente,
+                            int *nGente, int max) {
+  const char *v, *fimV, *p;
+  *nGente = 0;
+  if (serie) {
+    v = valorRaiz(json, NULL, "created_by");
+    if (v && *v == '[') {
+      fimV = js_fim(v);
+      for (p = v + 1; p && p < fimV && *p; ) {
+        while (*p && *p != '{' && *p != ']') p++;
+        if (*p != '{') break;
+        { const char *f = js_fim(p);
+          char nome[80] = "", foto[128] = "";
+          js_texto(p, f, "name", nome, sizeof nome);
+          js_texto(p, f, "profile_path", foto, sizeof foto);
+          addPessoa(gente, nGente, max, (long)js_num(p, f, "id", 0.0), nome, foto, 1);
+          p = f ? f + 1 : NULL; }
+      }
+    }
+  }
+  v = valorRaiz(json, NULL, "credits");
+  if (v && *v == '{') {
+    const char *fc = js_fim(v);
+    const char *crew = valorRaiz(v, fc, "crew");
+    const char *cast = valorRaiz(v, fc, "cast");
+    if (!serie && crew && *crew == '[') {
+      const char *fcr = js_fim(crew);
+      for (p = crew + 1; p && p < fcr && *p; ) {
+        while (*p && *p != '{' && *p != ']') p++;
+        if (*p != '{') break;
+        { const char *f = js_fim(p);
+          char job[32] = "";
+          js_texto(p, f, "job", job, sizeof job);
+          if (!strcmp(job, "Director")) {
+            char nome[80] = "", foto[128] = "";
+            js_texto(p, f, "name", nome, sizeof nome);
+            js_texto(p, f, "profile_path", foto, sizeof foto);
+            addPessoa(gente, nGente, max, (long)js_num(p, f, "id", 0.0), nome, foto, 1);
+          }
+          p = f ? f + 1 : NULL; }
+      }
+    }
+    if (cast && *cast == '[') {
+      const char *fca = js_fim(cast);
+      int k = 0;
+      for (p = cast + 1; p && p < fca && *p && k < 8; ) {
+        while (*p && *p != '{' && *p != ']') p++;
+        if (*p != '{') break;
+        { const char *f = js_fim(p);
+          char nome[80] = "", foto[128] = "";
+          js_texto(p, f, "name", nome, sizeof nome);
+          js_texto(p, f, "profile_path", foto, sizeof foto);
+          addPessoa(gente, nGente, max, (long)js_num(p, f, "id", 0.0), nome, foto, 0);
+          k++;
+          p = f ? f + 1 : NULL; }
+      }
+    }
+  }
 }
 
 int mapa_ler_detalhe(const char *json, int serie, MapaSemente *s) {
@@ -169,96 +279,9 @@ int mapa_ler_detalhe(const char *json, int serie, MapaSemente *s) {
       snprintf(s->obra.imdb, sizeof s->obra.imdb, "%s", imdb);
   }
 
-  // generos da raiz
-  v = valorRaiz(json, NULL, "genres");
-  if (v && *v == '[') {
-    s->nGen = 0;
-    fimV = js_fim(v);
-    for (p = v + 1; p && p < fimV && *p; ) {
-      while (*p && *p != '{' && *p != ']') p++;
-      if (*p != '{') break;
-      { const char *f = js_fim(p);
-        if (s->nGen < MAPA_GEN_MAX) {
-          s->gen[s->nGen].id = (long)js_num(p, f, "id", 0.0);
-          js_texto(p, f, "name", s->gen[s->nGen].nome, sizeof s->gen[0].nome);
-          if (s->gen[s->nGen].nome[0]) s->nGen++;
-        }
-        p = f ? f + 1 : NULL; }
-    }
-  }
-
-  // keywords.keywords (filme) ou keywords.results (serie)
-  v = valorRaiz(json, NULL, "keywords");
-  if (v && *v == '{') {
-    fimV = js_fim(v);
-    p = js_array(v, fimV, serie ? "results" : "keywords");
-    s->nKw = 0;
-    while (p && p < fimV && s->nKw < MAPA_KW_MAX) {
-      const char *f = js_fim(p);
-      s->kw[s->nKw].id = (long)js_num(p, f, "id", 0.0);
-      s->kw[s->nKw].nome[0] = 0;
-      js_texto(p, f, "name", s->kw[s->nKw].nome, sizeof s->kw[0].nome);
-      if (s->kw[s->nKw].nome[0]) s->nKw++;
-      p = js_prox(f);
-    }
-  }
-
-  // Direcao/criacao primeiro: e o fio mais forte entre duas historias.
-  s->nGente = 0;
-  if (serie) {
-    v = valorRaiz(json, NULL, "created_by");
-    if (v && *v == '[') {
-      fimV = js_fim(v);
-      for (p = v + 1; p && p < fimV && *p; ) {
-        while (*p && *p != '{' && *p != ']') p++;
-        if (*p != '{') break;
-        { const char *f = js_fim(p);
-          char nome[80] = "", foto[128] = "";
-          js_texto(p, f, "name", nome, sizeof nome);
-          js_texto(p, f, "profile_path", foto, sizeof foto);
-          addPessoa(s, (long)js_num(p, f, "id", 0.0), nome, foto, 1);
-          p = f ? f + 1 : NULL; }
-      }
-    }
-  }
-  v = valorRaiz(json, NULL, "credits");
-  if (v && *v == '{') {
-    const char *fc = js_fim(v);
-    const char *crew = valorRaiz(v, fc, "crew");
-    const char *cast = valorRaiz(v, fc, "cast");
-    if (!serie && crew && *crew == '[') {
-      const char *fcr = js_fim(crew);
-      for (p = crew + 1; p && p < fcr && *p; ) {
-        while (*p && *p != '{' && *p != ']') p++;
-        if (*p != '{') break;
-        { const char *f = js_fim(p);
-          char job[32] = "";
-          js_texto(p, f, "job", job, sizeof job);
-          if (!strcmp(job, "Director")) {
-            char nome[80] = "", foto[128] = "";
-            js_texto(p, f, "name", nome, sizeof nome);
-            js_texto(p, f, "profile_path", foto, sizeof foto);
-            addPessoa(s, (long)js_num(p, f, "id", 0.0), nome, foto, 1);
-          }
-          p = f ? f + 1 : NULL; }
-      }
-    }
-    if (cast && *cast == '[') {
-      const char *fca = js_fim(cast);
-      int k = 0;
-      for (p = cast + 1; p && p < fca && *p && k < 8; ) {
-        while (*p && *p != '{' && *p != ']') p++;
-        if (*p != '{') break;
-        { const char *f = js_fim(p);
-          char nome[80] = "", foto[128] = "";
-          js_texto(p, f, "name", nome, sizeof nome);
-          js_texto(p, f, "profile_path", foto, sizeof foto);
-          addPessoa(s, (long)js_num(p, f, "id", 0.0), nome, foto, 0);
-          k++;
-          p = f ? f + 1 : NULL; }
-      }
-    }
-  }
+  lerGenerosDetalhe(json, s->gen, &s->nGen, MAPA_GEN_MAX);
+  lerPalavrasDetalhe(json, serie, s->kw, &s->nKw, MAPA_KW_MAX);
+  lerGenteDetalhe(json, serie, s->gente, &s->nGente, MAPA_GENTE_MAX);
 
   v = valorRaiz(json, NULL, "recommendations");
   if (v && *v == '{') {
@@ -274,6 +297,44 @@ int mapa_ler_detalhe(const char *json, int serie, MapaSemente *s) {
     }
   }
   return s->obra.titulo[0] != 0;
+}
+
+int mapa_ler_ids(const char *json, int serie, MapaDetalhe *d) {
+  char data[16] = "", imdb[24] = "";
+  const char *v;
+  if (!json || !d || json[0] != '{') return 0;
+  memset(d, 0, sizeof *d);
+  d->tmdb = (long)numRaiz(json, "id", 0.0);
+  if (js_texto_raiz(json, serie ? "first_air_date" : "release_date", data, sizeof data))
+    d->ano = anoDe(data);
+  { double va = numRaiz(json, "vote_average", -1.0);
+    if (va >= 0) d->nota = (int)(va * 10.0 + 0.5);
+    d->votos = (int)numRaiz(json, "vote_count", 0.0); }
+  if (!serie && js_texto_raiz(json, "imdb_id", imdb, sizeof imdb) && imdb[0])
+    snprintf(d->imdb, sizeof d->imdb, "%s", imdb);
+  v = valorRaiz(json, NULL, "external_ids");
+  if (v && *v == '{') {
+    imdb[0] = 0;
+    if (js_texto(v, js_fim(v), "imdb_id", imdb, sizeof imdb) && !strncmp(imdb, "tt", 2))
+      snprintf(d->imdb, sizeof d->imdb, "%s", imdb);
+  }
+  // Duracao: "runtime" do filme; a serie traz um vetor de duracao de episodio
+  // (geralmente um so numero) — vale o primeiro.
+  if (serie) {
+    v = valorRaiz(json, NULL, "episode_run_time");
+    if (v && *v == '[') {
+      v++;
+      while (*v == ' ' || *v == '\t' || *v == '\n' || *v == '\r') v++;
+      if (*v == '-' || (*v >= '0' && *v <= '9')) d->minutos = atoi(v);
+    }
+  } else {
+    d->minutos = (int)numRaiz(json, "runtime", 0.0);
+  }
+  js_texto_raiz(json, "original_language", d->idioma, sizeof d->idioma);
+  lerGenerosDetalhe(json, d->gen, &d->nGen, MAPA_GEN_MAX);
+  lerPalavrasDetalhe(json, serie, d->kw, &d->nKw, MAPA_KW_MAX);
+  lerGenteDetalhe(json, serie, d->gente, &d->nGente, MAPA_GENTE_MAX);
+  return d->tmdb > 0 || d->imdb[0] || d->nGen > 0 || d->nKw > 0 || d->nGente > 0;
 }
 
 int mapa_ler_creditos(const char *json, int direcao, MapaCreditos *c) {
@@ -391,6 +452,48 @@ unsigned mapa_hash_titulo(const char *t) {
     }
   }
   return h;
+}
+
+long mapa_hash_nome(const char *s) { return -(long)(mapa_hash_titulo(s) & 0x3fffffff) - 1; }
+
+// "Filme  ·  Ação  ·  Drama": o primeiro pedaco e o tipo, o resto sao generos.
+// Como o catalogo nao tem os ids do TMDB, cada um vira mapa_hash_nome — a
+// mesma convencao de id negativo do MapaFio na reserva local.
+void mapa_generos_locais(const char *g, MapaEtiqueta *gen, int *nGen, int max) {
+  char buf[160], *p, *tok;
+  int primeiro = 1;
+  if (!gen || !nGen) return;
+  snprintf(buf, sizeof buf, "%s", g ? g : "");
+  p = buf;
+  *nGen = 0;
+  while (p && *p && *nGen < max) {
+    char *sep = strstr(p, "\xc2\xb7");
+    if (sep) *sep = 0;
+    tok = p;
+    while (*tok == ' ') tok++;
+    { size_t k = strlen(tok); while (k && tok[k - 1] == ' ') tok[--k] = 0; }
+    if (tok[0] && !primeiro) {
+      gen[*nGen].id = mapa_hash_nome(tok);
+      snprintf(gen[*nGen].nome, sizeof gen[0].nome, "%s", tok);
+      (*nGen)++;
+    }
+    primeiro = 0;
+    p = sep ? sep + 2 : NULL;
+  }
+}
+
+int mapa_ano_meta(const char *meta) {
+  const char *p = meta;
+  if (!p) return 0;
+  while (*p) {
+    if (isdigit((unsigned char)p[0]) && isdigit((unsigned char)p[1]) &&
+        isdigit((unsigned char)p[2]) && isdigit((unsigned char)p[3])) {
+      int a = atoi(p);
+      if (a > 1870 && a < 2100) return a;
+    }
+    p++;
+  }
+  return 0;
 }
 
 static long long chaveObra(const MapaObra *o) {
@@ -715,6 +818,32 @@ int mapa_ler_lista(const char *json, int serie, MapaObra *o, int max, int *total
   return n;
 }
 
+int mapa_ler_recomendacoes(const char *json, int serie, MapaRecomendacoes *saida) {
+  const char *p, *lista, *fim;
+  memset(saida, 0, sizeof *saida);
+  if (!json) return -1;
+  lerGenerosDetalhe(json, saida->generos, &saida->nGen, MAPA_GEN_MAX);
+  lista = valorRaiz(json, NULL, "recommendations");
+  if (!lista || *lista != '{' || !(fim = js_fim(lista))) return -1;
+  for (p = js_array(lista, fim, "results"); p && p < fim && *p == '{' &&
+       saida->n < MAPA_REC_MAX; p = js_prox(js_fim(p))) {
+    const char *f = js_fim(p);
+    MapaRecomendacao *r = &saida->obras[saida->n];
+    char original[160] = "";
+    const char *adulto = valorRaiz(p, f, "adult");
+    if (adulto && !strncmp(adulto, "true", 4)) continue;
+    lerObraLista(p, f, &r->obra, NULL, NULL);
+    if (r->obra.tmdb <= 0 || !r->obra.titulo[0]) continue;
+    snprintf(r->obra.tipo, sizeof r->obra.tipo, "%s", serie ? "series" : "movie");
+    js_texto(p, f, "imdb_id", r->obra.imdb, sizeof r->obra.imdb);
+    js_texto(p, f, serie ? "original_name" : "original_title", original, sizeof original);
+    r->tituloHash = mapa_hash_titulo(r->obra.titulo);
+    r->originalHash = original[0] ? mapa_hash_titulo(original) : 0;
+    saida->n++;
+  }
+  return saida->n;
+}
+
 static int igualSemCaixa(const char *a, const char *b) {
   for (; *a && *b; a++, b++)
     if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return 0;
@@ -781,10 +910,57 @@ static int candTemGen(const MapaVizCand *c, unsigned h) {
   return 0;
 }
 
-static int candGenComum(const MapaVizCand *c, const MapaSemente *f) {
+// A identidade canonica do genero (mascara MAPA_G_*), definida adiante junto
+// da tabela GEN_TMDB.
+static unsigned genTmdbMasc(long id);
+static unsigned genMasc(const MapaEtiqueta *g);
+
+// O genero do titulo do catalogo casa pelo hash do rotulo (mesmo idioma) ou
+// pela identidade canonica, que vale qualquer que seja o idioma da resposta.
+static int candTemGenM(const MapaVizCand *c, unsigned h, unsigned m) {
+  return candTemGen(c, h) || (m != 0 && (c->genMasc & m) != 0);
+}
+
+static unsigned focoGenMasc(const MapaVizEntrada *e, int i) {
+  if (!e || !e->foco || i < 0 || i >= e->foco->nGen) return 0;
+  return genMasc(&e->foco->gen[i]) | (i < MAPA_GEN_MAX ? e->focoGenMasc[i] : 0u);
+}
+
+static int candGenComum(const MapaVizCand *c, const MapaVizEntrada *e) {
+  const MapaSemente *f = e ? e->foco : NULL;
   int i, n = 0;
-  for (i = 0; i < f->nGen; i++) if (candTemGen(c, mapa_hash_titulo(f->gen[i].nome))) n++;
+  if (!f) return 0;
+  for (i = 0; i < f->nGen; i++)
+    if (candTemGenM(c, mapa_hash_titulo(f->gen[i].nome), focoGenMasc(e, i))) n++;
   return n;
+}
+
+static const char *genTmdbNomePt(long id);
+
+static void vizMontarEpoca(const MapaVizEntrada *e, const MapaSemente *f,
+                           MapaVizGrupo *g, VizUsados *u) {
+  int k, dec;
+  char d[16];
+  if (g->n || f->obra.ano <= 0) return;
+  dec = (f->obra.ano / 10) * 10;
+  snprintf(d, sizeof d, "%d", dec);
+  g->tipo = MAPA_GR_EPOCA;
+  g->ref = 0;
+  snprintf(g->sub, sizeof g->sub, "%s", d);
+  // O mais proximo no tempo primeiro; a cada volta, o melhor que sobrou.
+  while (g->n < MAPA_VIZ_ITENS) {
+    const MapaObra *best = NULL;
+    int bd = 1000;
+    for (k = 0; k < e->nPool + f->nRec; k++) {
+      const MapaObra *o = k < e->nPool ? &e->pool[k].obra : &f->rec[k - e->nPool].o;
+      int dif;
+      if (!o->ano || (o->ano / 10) * 10 != dec || !o->poster[0] || vizJa(u, o)) continue;
+      dif = abs(o->ano - f->obra.ano);
+      if (dif < bd) { bd = dif; best = o; }
+    }
+    if (!best || !vizPoe(e, g, u, best, d)) break;
+  }
+  if (!g->n) g->tipo = MAPA_GR_PESSOA;
 }
 
 void mapa_vizinhos_montar(const MapaVizEntrada *e, MapaVizinhos *v) {
@@ -792,10 +968,23 @@ void mapa_vizinhos_montar(const MapaVizEntrada *e, MapaVizinhos *v) {
   VizUsados u;
   MapaVizGrupo *g;
   unsigned rev = v->revisao;
+  unsigned idMasc, prefMasc, prefNomeMasc;
+  int usaTexto, temGenPref, deferEpoca;
+  const char *prefNome;
   int i, k;
   memset(v, 0, sizeof *v);
   v->revisao = rev;
   if (!f) return;
+  idMasc = e->generoPrefId > 0 ? genTmdbMasc(e->generoPrefId) : 0;
+  usaTexto = !idMasc;
+  prefMasc = idMasc ? idMasc : e->generoPrefMasc;
+  temGenPref = (usaTexto && e->generoPref != 0) || prefMasc != 0 || e->generoPrefId > 0;
+  prefNomeMasc = (e->generoPrefNome && e->generoPrefNome[0])
+                 ? mapa_genero_mascara(e->generoPrefNome) : 0;
+  prefNome = (e->generoPrefNome && e->generoPrefNome[0] &&
+              (!idMasc || !prefNomeMasc || (prefNomeMasc & idMasc)))
+             ? e->generoPrefNome : NULL;
+  deferEpoca = temGenPref && !(e->nTema > 0 && e->temaNome && e->temaNome[0]);
   u.n = 0;
   v->foco = f->obra;
   vizMarca(&u, &f->obra);
@@ -833,28 +1022,9 @@ void mapa_vizinhos_montar(const MapaVizEntrada *e, MapaVizinhos *v) {
         if (candTemGente(&e->pool[k], h)) vizPoe(e, g, &u, &e->pool[k].obra, g->sub);
     }
   }
-  if (!g->n && f->obra.ano > 0) {
-    int dec = (f->obra.ano / 10) * 10;
-    char d[16];
-    snprintf(d, sizeof d, "%d", dec);
-    g->tipo = MAPA_GR_EPOCA;
-    g->ref = 0;
-    snprintf(g->sub, sizeof g->sub, "%s", d);
-    // O mais proximo no tempo primeiro; a cada volta, o melhor que sobrou.
-    while (g->n < MAPA_VIZ_ITENS) {
-      const MapaObra *best = NULL;
-      int bd = 1000;
-      for (k = 0; k < e->nPool + f->nRec; k++) {
-        const MapaObra *o = k < e->nPool ? &e->pool[k].obra : &f->rec[k - e->nPool].o;
-        int dif;
-        if (!o->ano || (o->ano / 10) * 10 != dec || !o->poster[0] || vizJa(&u, o)) continue;
-        dif = abs(o->ano - f->obra.ano);
-        if (dif < bd) { bd = dif; best = o; }
-      }
-      if (!best || !vizPoe(e, g, &u, best, d)) break;
-    }
-    if (!g->n) g->tipo = MAPA_GR_PESSOA;
-  }
+  // Com selo/fio de genero explicito, a reserva de epoca espera a alocacao do
+  // genero pedido para nao consumir seu unico candidato da mesma decada.
+  if (!deferEpoca) vizMontarEpoca(e, f, g, &u);
 
   // TEMA. A palavra-chave pelo /discover; sem ela, o genero do titulo que mais
   // se repete no catalogo.
@@ -870,32 +1040,75 @@ void mapa_vizinhos_montar(const MapaVizEntrada *e, MapaVizinhos *v) {
     int melhor = -1, melhorN = 0;
     for (i = 0; i < f->nGen; i++) {
       unsigned h = mapa_hash_titulo(f->gen[i].nome);
-      int c = 0;
+      unsigned gm = focoGenMasc(e, i);
+      int c = 0, ehPref;
+      // O genero do fio que a pessoa vem seguindo casa pela identidade (id do
+      // TMDB ou mascara canonica); texto livre so entra quando nao ha id
+      // canonico conhecido (chamadas legadas sem id).
+      ehPref = temGenPref &&
+               ((e->generoPrefId > 0 && f->gen[i].id == e->generoPrefId) ||
+                (prefMasc && gm && (gm & prefMasc)) ||
+                (usaTexto && e->generoPref && h == e->generoPref));
+      if (temGenPref && !ehPref) continue;
       for (k = 0; k < e->nPool; k++)
-        if (candTemGen(&e->pool[k], h) && !vizJa(&u, &e->pool[k].obra)) c++;
-      // O genero do fio que a pessoa vem seguindo ganha, se ainda rende.
-      if (c > 0 && e->generoPref && h == e->generoPref) { melhor = i; break; }
+        if (candTemGenM(&e->pool[k], h, gm) && !vizJa(&u, &e->pool[k].obra)) c++;
+      if (ehPref && c > 0) { melhor = i; break; }
       if (c > melhorN) { melhorN = c; melhor = i; }
     }
     if (melhor >= 0) {
       unsigned h = mapa_hash_titulo(f->gen[melhor].nome);
+      unsigned gm = focoGenMasc(e, melhor);
       g->tipo = MAPA_GR_GENERO;
-      g->ref = 0;
-      snprintf(g->sub, sizeof g->sub, "%s", f->gen[melhor].nome);
+      g->ref = e->generoPrefId > 0 ? e->generoPrefId
+             : (f->gen[melhor].id > 0 ? f->gen[melhor].id : 0);
+      // O rotulo e o do selo, no idioma do catalogo — nao o nome que a
+      // resposta remota trouxe (nem um rotulo livre conflitante).
+      snprintf(g->sub, sizeof g->sub, "%s",
+               temGenPref && prefNome ? prefNome : f->gen[melhor].nome);
       // Quem divide MAIS generos com o titulo vem antes.
       while (g->n < MAPA_VIZ_ITENS) {
         const MapaObra *best = NULL;
         int bn = 0;
         for (k = 0; k < e->nPool; k++) {
           int c;
-          if (!candTemGen(&e->pool[k], h) || vizJa(&u, &e->pool[k].obra)) continue;
-          c = candGenComum(&e->pool[k], f);
+          if (!candTemGenM(&e->pool[k], h, gm) || vizJa(&u, &e->pool[k].obra)) continue;
+          c = candGenComum(&e->pool[k], e);
           if (c > bn) { bn = c; best = &e->pool[k].obra; }
         }
         if (!best || !vizPoe(e, g, &u, best, g->sub)) break;
       }
     }
+    if (!g->n && temGenPref) {
+      // A resposta remota nao trouxe o genero do selo (ou ele nao rende
+      // itens), ou o foco local nao trazia a etiqueta no catalogo: tenta a
+      // reserva por identidade com o rotulo valido ou o canonico do id.
+      const char *sub = prefNome ? prefNome
+                      : (e->generoPrefId > 0 ? genTmdbNomePt(e->generoPrefId) : NULL);
+      if (sub && sub[0]) {
+        g->tipo = MAPA_GR_GENERO;
+        g->ref = e->generoPrefId > 0 ? e->generoPrefId : 0;
+        snprintf(g->sub, sizeof g->sub, "%s", sub);
+        while (g->n < MAPA_VIZ_ITENS) {
+          const MapaObra *best = NULL;
+          int bn = 0;
+          for (k = 0; k < e->nPool; k++) {
+            const MapaVizCand *cand = &e->pool[k];
+            int c;
+            if (!((prefMasc && (cand->genMasc & prefMasc)) ||
+                  (usaTexto && e->generoPref && candTemGen(cand, e->generoPref))) ||
+                vizJa(&u, &cand->obra)) continue;
+            c = candGenComum(cand, e);
+            // O genero do selo nao esta na resposta: o comum pode ser zero e a
+            // ordem do pool decide — mas nenhum candidato fica de fora por isso.
+            if (!best || c > bn) { bn = c; best = &cand->obra; }
+          }
+          if (!best || !vizPoe(e, g, &u, best, g->sub)) break;
+        }
+      }
+    }
   }
+
+  if (deferEpoca) vizMontarEpoca(e, f, &v->g[MAPA_VIZ_PESSOA], &u);
 
   // RECOMENDADOS. Os do TMDB; senao generos em comum e ano perto, do catalogo
   // (e, sem genero nenhum em comum, o que o catalogo tem de mais bem avaliado:
@@ -911,7 +1124,7 @@ void mapa_vizinhos_montar(const MapaVizEntrada *e, MapaVizinhos *v) {
       const MapaObra *o = &e->pool[k].obra;
       float sc;
       if (vizJa(&u, o) || !o->poster[0]) continue;
-      sc = (float)candGenComum(&e->pool[k], f) * 10.0f + (float)o->nota * 0.02f;
+      sc = (float)candGenComum(&e->pool[k], e) * 10.0f + (float)o->nota * 0.02f;
       if (o->ano && f->obra.ano) sc -= (float)abs(o->ano - f->obra.ano) * 0.25f;
       if (sc > bs) { bs = sc; best = o; }
     }
@@ -936,20 +1149,38 @@ void mapa_vizinhos_montar(const MapaVizEntrada *e, MapaVizinhos *v) {
 // 2c. CLIMAS. A tabela editorial e a regra de cada um.
 
 static const struct { const char *nome; int filme, tv; } GEN_CANON[] = {
-  { "action", MAPA_G_ACAO, 0 }, { "ação", MAPA_G_ACAO, 0 }, { "acción", MAPA_G_ACAO, 0 },
+  { "action", MAPA_G_ACAO, 0 }, { "acao", MAPA_G_ACAO, 0 }, { "ação", MAPA_G_ACAO, 0 }, { "accion", MAPA_G_ACAO, 0 }, { "acción", MAPA_G_ACAO, 0 },
   { "adventure", MAPA_G_AVENTURA, 0 }, { "aventura", MAPA_G_AVENTURA, 0 },
   { "action & adventure", MAPA_G_ACAO, MAPA_G_AVENTURA },
+  { "acao e aventura", MAPA_G_ACAO, MAPA_G_AVENTURA },
+  { "accion y aventura", MAPA_G_ACAO, MAPA_G_AVENTURA },
+  { "animation", MAPA_G_ANIMACAO, 0 }, { "animacao", MAPA_G_ANIMACAO, 0 }, { "animacion", MAPA_G_ANIMACAO, 0 },
   { "comedy", MAPA_G_COMEDIA, 0 }, { "comédia", MAPA_G_COMEDIA, 0 }, { "comedia", MAPA_G_COMEDIA, 0 },
   { "crime", MAPA_G_CRIME, 0 }, { "crimen", MAPA_G_CRIME, 0 },
+  { "documentary", MAPA_G_DOCUMENTARIO, 0 }, { "documentario", MAPA_G_DOCUMENTARIO, 0 }, { "documental", MAPA_G_DOCUMENTARIO, 0 },
   { "drama", MAPA_G_DRAMA, 0 },
   { "family", MAPA_G_FAMILIA, 0 }, { "família", MAPA_G_FAMILIA, 0 }, { "familia", MAPA_G_FAMILIA, 0 },
   { "fantasy", MAPA_G_FANTASIA, 0 }, { "fantasia", MAPA_G_FANTASIA, 0 }, { "fantasía", MAPA_G_FANTASIA, 0 },
+  { "history", MAPA_G_HISTORIA, 0 }, { "historia", MAPA_G_HISTORIA, 0 },
+  { "music", MAPA_G_MUSICA, 0 }, { "musica", MAPA_G_MUSICA, 0 },
   { "science fiction", MAPA_G_FICCAO, 0 }, { "sci-fi", MAPA_G_FICCAO, 0 },
-  { "ficção científica", MAPA_G_FICCAO, 0 }, { "ciencia ficción", MAPA_G_FICCAO, 0 },
+  { "ficcao cientifica", MAPA_G_FICCAO, 0 }, { "ficção científica", MAPA_G_FICCAO, 0 },
+  { "ciencia ficcion", MAPA_G_FICCAO, 0 }, { "ciencia ficción", MAPA_G_FICCAO, 0 },
   { "sci-fi & fantasy", MAPA_G_FICCAO, MAPA_G_FANTASIA },
+  { "ficcao cientifica e fantasia", MAPA_G_FICCAO, MAPA_G_FANTASIA },
+  { "ciencia ficcion y fantasia", MAPA_G_FICCAO, MAPA_G_FANTASIA },
   { "mystery", MAPA_G_MISTERIO, 0 }, { "mistério", MAPA_G_MISTERIO, 0 }, { "misterio", MAPA_G_MISTERIO, 0 },
+  { "romance", MAPA_G_ROMANCE, 0 },
   { "horror", MAPA_G_TERROR, 0 }, { "terror", MAPA_G_TERROR, 0 },
   { "thriller", MAPA_G_SUSPENSE, 0 }, { "suspense", MAPA_G_SUSPENSE, 0 },
+  { "war", MAPA_G_GUERRA, 0 }, { "guerra", MAPA_G_GUERRA, 0 }, { "belica", MAPA_G_GUERRA, 0 },
+  { "war & politics", MAPA_G_GUERRA, 0 }, { "guerra e politica", MAPA_G_GUERRA, 0 }, { "guerra y politica", MAPA_G_GUERRA, 0 },
+  { "western", MAPA_G_FAROESTE, 0 }, { "faroeste", MAPA_G_FAROESTE, 0 },
+  { "kids", MAPA_G_INFANTIL, 0 }, { "infantil", MAPA_G_INFANTIL, 0 },
+  { "news", MAPA_G_NOTICIAS, 0 }, { "noticias", MAPA_G_NOTICIAS, 0 },
+  { "reality", MAPA_G_REALITY, 0 }, { "reality-tv", MAPA_G_REALITY, 0 },
+  { "soap", MAPA_G_NOVELA, 0 }, { "novela", MAPA_G_NOVELA, 0 },
+  { "talk", MAPA_G_TALK, 0 }, { "talk show", MAPA_G_TALK, 0 }, { "talk-show", MAPA_G_TALK, 0 },
 };
 
 unsigned mapa_genero_mascara(const char *nome) {
@@ -957,10 +1188,24 @@ unsigned mapa_genero_mascara(const char *nome) {
   size_t i, k = 0;
   if (!nome) return 0;
   while (*nome == ' ') nome++;
-  // So o ASCII perde a caixa: as letras acentuadas da tabela ja estao em
-  // minuscula e o catalogo manda "Ação", nunca "AÇÃO".
-  for (; *nome && k + 1 < sizeof b; nome++)
-    b[k++] = (*nome >= 'A' && *nome <= 'Z') ? (char)(*nome - 'A' + 'a') : *nome;
+  // Dobra ASCII maiusculo e acentos latinos comuns em UTF-8 para minuscula
+  // ASCII sem depender de i18n(), mantendo NV_MAPA_PURO independente.
+  for (; *nome && k + 1 < sizeof b; nome++) {
+    unsigned char c = (unsigned char)*nome;
+    if (c == 0xC3 && nome[1]) {
+      unsigned char d = (unsigned char)nome[1];
+      char f = 0;
+      if ((d >= 0x80 && d <= 0x85) || (d >= 0xA0 && d <= 0xA5)) f = 'a';
+      else if (d == 0x87 || d == 0xA7) f = 'c';
+      else if ((d >= 0x88 && d <= 0x8B) || (d >= 0xA8 && d <= 0xAB)) f = 'e';
+      else if ((d >= 0x8C && d <= 0x8F) || (d >= 0xAC && d <= 0xAF)) f = 'i';
+      else if (d == 0x91 || d == 0xB1) f = 'n';
+      else if ((d >= 0x92 && d <= 0x96) || (d >= 0xB2 && d <= 0xB6)) f = 'o';
+      else if ((d >= 0x99 && d <= 0x9C) || (d >= 0xB9 && d <= 0xBC)) f = 'u';
+      if (f) { b[k++] = f; nome++; continue; }
+    }
+    b[k++] = (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : (char)c;
+  }
   while (k && b[k - 1] == ' ') k--;
   b[k] = 0;
   for (i = 0; i < sizeof GEN_CANON / sizeof GEN_CANON[0]; i++)
@@ -972,9 +1217,67 @@ unsigned mapa_genero_mascara(const char *nome) {
 // Ids do TMDB de cada genero canonico. A TV nao tem Terror nem Suspense, e
 // junta Acao/Aventura e Ficcao/Fantasia num genero so.
 static const int GEN_TMDB[MAPA_G_N][2] = {
-  { 0, 0 }, { 28, 10759 }, { 12, 10759 }, { 35, 35 }, { 80, 80 }, { 18, 18 },
-  { 10751, 10751 }, { 14, 10765 }, { 878, 10765 }, { 9648, 9648 }, { 27, 0 }, { 53, 0 },
+  { 0, 0 },
+  { 28, 10759 },      // ACAO
+  { 12, 10759 },      // AVENTURA
+  { 35, 35 },         // COMEDIA
+  { 80, 80 },         // CRIME
+  { 18, 18 },         // DRAMA
+  { 10751, 10751 },   // FAMILIA
+  { 14, 10765 },      // FANTASIA
+  { 878, 10765 },     // FICCAO
+  { 9648, 9648 },     // MISTERIO
+  { 27, 0 },          // TERROR
+  { 53, 0 },          // SUSPENSE
+  { 16, 16 },         // ANIMACAO
+  { 99, 99 },         // DOCUMENTARIO
+  { 36, 36 },         // HISTORIA
+  { 10402, 10402 },   // MUSICA
+  { 10749, 10749 },   // ROMANCE
+  { 10752, 10768 },   // GUERRA
+  { 37, 37 },         // FAROESTE
+  { 10762, 10762 },   // INFANTIL
+  { 10763, 10763 },   // NOTICIAS
+  { 10764, 10764 },   // REALITY
+  { 10766, 10766 },   // NOVELA
+  { 10767, 10767 },   // TALK
 };
+
+static const char *const GEN_NOME_PT[MAPA_G_N] = {
+  NULL,
+  "Ação", "Aventura", "Comédia", "Crime", "Drama",
+  "Família", "Fantasia", "Ficção científica", "Mistério",
+  "Terror", "Suspense",
+  "Animação", "Documentário", "História", "Música",
+  "Romance", "Guerra", "Faroeste",
+  "Infantil", "Notícias", "Reality", "Novela", "Talk show"
+};
+
+static const char *genTmdbNomePt(long id) {
+  int i;
+  if (id <= 0) return NULL;
+  for (i = 1; i < MAPA_G_N; i++)
+    if (GEN_TMDB[i][0] == id || GEN_TMDB[i][1] == id) return GEN_NOME_PT[i];
+  return NULL;
+}
+
+// A mascara canonica de um id de genero do TMDB (0 = fora da tabela). O id
+// combinado da TV acende os dois generos que ele junta.
+static unsigned genTmdbMasc(long id) {
+  unsigned m = 0;
+  int i;
+  if (id <= 0) return 0;
+  for (i = 1; i < MAPA_G_N; i++)
+    if (GEN_TMDB[i][0] == id || GEN_TMDB[i][1] == id) m |= 1u << i;
+  return m;
+}
+
+static unsigned genMasc(const MapaEtiqueta *g) {
+  if (!g) return 0;
+  // O id que o detalhe do TMDB trouxe vale em qualquer idioma; o nome cobre
+  // os rotulos locais (id e um hash negativo) e os fora da tabela de ids.
+  return genTmdbMasc(g->id) | mapa_genero_mascara(g->nome);
+}
 
 // COMO UM CLIMA SE DEFINE.
 //   modo CLIMA_KW   pelas palavras-chave (qualquer uma). Um titulo do catalogo,
@@ -1093,6 +1396,28 @@ int mapa_clima_consulta(int id, int serie, const long *ids, int nIds, char *dst,
   return dst[0] != 0;
 }
 
+// O GOSTO NUM CLIMA (issue 43): a soma dos pesos que o modelo guarda para
+// os generos da regra — a coluna de filme e a de serie do GEN_TMDB, porque
+// um clima misto junta os dois (em clima soSerie so a de serie conta). O
+// genero "E" entra tambem: ele refina o clima. Palavras-chave ficam de fora
+// por enquanto — o tema do modelo e o id do TMDB e a regra so tem o nome.
+int mapa_clima_gosto(const FarolGosto *g, int id, uint16_t dia) {
+  const ClimaRegra *r = climaRegra(id);
+  int i, j, soma = 0;
+  if (!g || !r) return 0;
+  for (i = -1; i < 3; i++) {              // -1 = o genero E (genE)
+    int gr = i < 0 ? r->genE : r->gen[i];
+    if (!gr) continue;
+    for (j = r->soSerie ? 1 : 0; j < 2; j++) {
+      int tg = GEN_TMDB[gr][j];
+      // sem a coluna de filme a de serie nao repete a mesma id (35/35, 18/18)
+      if (tg && (j == 0 || tg != GEN_TMDB[gr][0]))
+        soma += farolgosto_peso(g, FG_DIM_GENERO, tg, dia);
+    }
+  }
+  return soma;
+}
+
 #ifndef NV_MAPA_PURO
 // ---------------------------------------------------------------------------
 // 3. ESTADO
@@ -1168,45 +1493,6 @@ void mapa_esquecer(void) {
 
 // --- sementes a partir do que o app ja tem -----------------------------------
 
-static int anoDoMeta(const char *meta) {
-  const char *p = meta;
-  if (!p) return 0;
-  while (*p) {
-    if (isdigit((unsigned char)p[0]) && isdigit((unsigned char)p[1]) &&
-        isdigit((unsigned char)p[2]) && isdigit((unsigned char)p[3])) {
-      int a = atoi(p);
-      if (a > 1870 && a < 2100) return a;
-    }
-    p++;
-  }
-  return 0;
-}
-
-static long hashNome(const char *s) { return -(long)(mapa_hash_titulo(s) & 0x3fffffff) - 1; }
-
-// "Filme  ·  Ação  ·  Drama": o primeiro pedaco e o tipo, o resto sao generos.
-static void generosLocais(const char *g, MapaSemente *s) {
-  char buf[160], *p, *tok;
-  int primeiro = 1;
-  snprintf(buf, sizeof buf, "%s", g ? g : "");
-  p = buf;
-  s->nGen = 0;
-  while (p && *p && s->nGen < MAPA_GEN_MAX) {
-    char *sep = strstr(p, "\xc2\xb7");
-    if (sep) *sep = 0;
-    tok = p;
-    while (*tok == ' ') tok++;
-    { size_t k = strlen(tok); while (k && tok[k - 1] == ' ') tok[--k] = 0; }
-    if (tok[0] && !primeiro) {
-      s->gen[s->nGen].id = hashNome(tok);
-      snprintf(s->gen[s->nGen].nome, sizeof s->gen[0].nome, "%s", tok);
-      s->nGen++;
-    }
-    primeiro = 0;
-    p = sep ? sep + 2 : NULL;
-  }
-}
-
 static void obraDoItem(const CatItem *ci, int indice, MapaObra *o) {
   memset(o, 0, sizeof *o);
   snprintf(o->imdb, sizeof o->imdb, "%s", !strncmp(ci->imdb, "tt", 2) ? ci->imdb : "");
@@ -1216,9 +1502,13 @@ static void obraDoItem(const CatItem *ci, int indice, MapaObra *o) {
   snprintf(o->poster, sizeof o->poster, "%s", ci->poster[0] ? ci->poster : ci->backdrop);
   snprintf(o->fundo, sizeof o->fundo, "%s", ci->backdrop);
   copiaLimpa(o->sinopse, sizeof o->sinopse, ci->sinopse);
-  o->ano = anoDoMeta(ci->meta);
+  o->ano = mapa_ano_meta(ci->meta);
   o->nota = ci->nota;
   o->catIndice = indice;
+  // O id cru tambem, inteiro: "tt123:2:1" (card de Continuar) e ids sem
+  // equivalente IMDb/TMDB ("kitsu:...", servidor pessoal) continuam
+  // identificaveis quando o catIndice for refeito (CATREVB).
+  snprintf(o->catId, sizeof o->catId, "%s", ci->imdb);
 }
 
 static void sementeDoItem(const CatItem *ci, int indice, int origem, MapaSemente *s) {
@@ -1226,7 +1516,7 @@ static void sementeDoItem(const CatItem *ci, int indice, int origem, MapaSemente
   memset(s, 0, sizeof *s);
   obraDoItem(ci, indice, &s->obra);
   s->origem = origem;
-  generosLocais(ci->genero, s);
+  mapa_generos_locais(ci->genero, s->gen, &s->nGen, MAPA_GEN_MAX);
   if (ci->direcao[0]) {
     char buf[128], *p, *q;
     snprintf(buf, sizeof buf, "%s", ci->direcao);
@@ -1234,11 +1524,12 @@ static void sementeDoItem(const CatItem *ci, int indice, int origem, MapaSemente
       q = strchr(p, ',');
       if (q) *q++ = 0;
       while (*p == ' ') p++;
-      if (*p) addPessoa(s, hashNome(p), p, NULL, 1);
+      if (*p) addPessoa(s->gente, &s->nGente, MAPA_GENTE_MAX, mapa_hash_nome(p), p, NULL, 1);
     }
   }
   for (i = 0; i < ci->nElenco && i < 6; i++)
-    addPessoa(s, ci->elenco[i].tmdb > 0 ? ci->elenco[i].tmdb : hashNome(ci->elenco[i].nome),
+    addPessoa(s->gente, &s->nGente, MAPA_GENTE_MAX,
+              ci->elenco[i].tmdb > 0 ? ci->elenco[i].tmdb : mapa_hash_nome(ci->elenco[i].nome),
               ci->elenco[i].nome, NULL, 0);
   // elenco[].foto ja e URL pronta; addPessoa espera caminho do TMDB.
   for (i = 0; i < s->nGente; i++) {
@@ -1254,7 +1545,9 @@ static int itemPorImdb(const char *imdb) {
   if (!imdb || !imdb[0]) return -1;
   for (i = 0; i < n; i++) {
     const CatItem *ci = cat_item(i);
-    if (ci && !strcmp(ci->imdb, imdb)) return i;
+    // idbase_mesmo, a regra de cat_indice_por_imdb: a serie do card de
+    // Continuar ("tt123:2:1") tambem e o titulo "tt123" (CATREVB).
+    if (ci && idbase_mesmo(ci->imdb, imdb)) return i;
   }
   return -1;
 }
@@ -1331,7 +1624,7 @@ static int coletar(MapaSemente *s, int max, unsigned *vistos, int *nVistos,
     snprintf(s[n].obra.tipo, sizeof s[n].obra.tipo, "%s", sv->tipo);
     copiaLimpa(s[n].obra.titulo, sizeof s[n].obra.titulo, sv->titulo);
     snprintf(s[n].obra.poster, sizeof s[n].obra.poster, "%s", sv->poster);
-    s[n].obra.ano = anoDoMeta(sv->meta);
+    s[n].obra.ano = mapa_ano_meta(sv->meta);
     s[n].obra.nota = sv->nota;
     s[n].obra.catIndice = -1;
     s[n].origem = MAPA_ORIGEM_LISTA;
@@ -1370,7 +1663,7 @@ static void recomendarDoCatalogo(MapaSemente *s, int n) {
       int g, h, comum = 0;
       if (!ci || !ci->titulo[0] || !ci->poster[0] || ci->progresso > 0) continue;
       if (jaTem(s, n, ci->imdb, ci->titulo)) continue;
-      generosLocais(ci->genero, &tmp);
+      mapa_generos_locais(ci->genero, tmp.gen, &tmp.nGen, MAPA_GEN_MAX);
       for (g = 0; g < tmp.nGen; g++)
         for (h = 0; h < s[i].nGen; h++) if (tmp.gen[g].id == s[i].gen[h].id) comum++;
       if (!comum) continue;
@@ -1443,6 +1736,8 @@ static void lerObraCampos(char **p, MapaObra *o) {
   snprintf(o->fundo, sizeof o->fundo, "%s", campo(p));
   snprintf(o->sinopse, sizeof o->sinopse, "%s", campo(p));
   o->catIndice = -1;
+  o->catId[0] = 0;           // o cache nao grava o id cru: posicao reaproveitada
+                             // nao pode herdar a identidade da carga anterior
 }
 
 static void cacheLer(Cache *c, const char *nome, const char *idioma) {
@@ -1635,6 +1930,42 @@ static int lerDoTmdb(MapaSemente *s, const char *chaveTmdb, const char *idiomaTm
   }
   free(corpo);
   return ok;
+}
+
+// Transporte da fila lenta do Farol (issue 38): devolve o corpo JSON do
+// detalhe TMDB do titulo — resolve imdb->tmdb quando preciso (mesmo
+// /find/ do cruzamento) — ou 0. Roda no fio do farolsinal, nunca no da UI;
+// chave e idioma sao os que o mapa ja usa (copiados sob a trava).
+int mapa_detalhe_json(const char *imdb, long tmdb, int serie, char *dst,
+                      size_t cap) {
+  char url[500], chave[96], idioma[12], *corpo;
+  size_t n;
+  if (!dst || cap < 2) return 0;
+  pthread_mutex_lock(&trava);
+  snprintf(chave, sizeof chave, "%s", chaveTmdb);
+  snprintf(idioma, sizeof idioma, "%s", idiomaTmdb);
+  pthread_mutex_unlock(&trava);
+  if (!chave[0]) return 0;
+  if (tmdb <= 0 && imdb && imdb[0]) {
+    if (!strncmp(imdb, "tmdb:", 5)) tmdb = strtol(imdb + 5, NULL, 10);
+    else {
+      char tipo[8] = "";
+      tmdb = resolverTmdb(imdb, tipo, sizeof tipo, chave, idioma);
+      if (tipo[0]) serie = !strcmp(tipo, "series");
+    }
+  }
+  if (tmdb <= 0) return 0;
+  snprintf(url, sizeof url,
+           "https://api.themoviedb.org/3/%s/%ld?api_key=%s&language=%s"
+           "&append_to_response=keywords,credits,external_ids",
+           serie ? "tv" : "movie", tmdb, chave, idioma);
+  corpo = rede_baixar(url, 20);
+  if (!corpo) return 0;
+  n = strlen(corpo);
+  if (n >= cap) n = cap - 1;
+  memcpy(dst, corpo, n);
+  free(corpo);
+  return (int)n;
 }
 
 static int lerCreditos(long pessoa, int direcao, MapaCreditos *c,
@@ -1830,6 +2161,9 @@ static unsigned vizSeq;                 // o pedido mais novo; resultado de outr
 static unsigned vizHashPub;             // titulo do retrato publicado (vizChave)
 static long vizPessoaPub;
 static char vizTemaPub[48];
+static int vizTemaGenPub;                 // o fio publicado e genero, nao kw
+static long vizTemaGenIdPub;              // id TMDB do genero publicado
+static unsigned vizPubCatRev;             // cat_revisao() do retrato publicado
 // O pedido, copiado pelo fio sob a trava.
 static MapaSemente vizFocoTrab;
 static MapaVizCand vizPoolTrab[VIZ_POOL];
@@ -1840,9 +2174,14 @@ static unsigned vizVistosTrab[VIZ_VISTOS];
 static int vizNVistos;
 static long vizPessoaPref;
 static char vizTemaPref[48];
+static int vizTemaGenPref;                // idem, a caminho do fio do TMDB
+static long vizTemaGenIdPref;
+static unsigned vizTemaGenMascPref;
+static int vizTemaConfTrab;
+static unsigned vizCatRevTrab;
 static char vizChaveApi[96], vizIdioma[12];
 static struct {
-  unsigned h; long pessoa; char tema[48];
+  unsigned h; long pessoa; char tema[48]; int gen; long genId; unsigned catRev;
   unsigned uso;
   MapaVizinhos v;
 } vizMem[VIZ_MEM];
@@ -1854,6 +2193,58 @@ static unsigned vizUso;
 static unsigned vizChave(const MapaObra *o) {
   unsigned h = mapa_hash_titulo(o->titulo) ^ (!strcmp(o->tipo, "series") ? 0x9e3779b9u : 0u);
   return h ? h : 1;
+}
+
+static int vizIdBaseMesmo(const char *a, const char *b) {
+  size_t na, nb;
+  if (!a || !b || !a[0] || !b[0]) return 0;
+  na = idbase_len(a);
+  nb = idbase_len(b);
+  return na > 0 && na == nb && !strncmp(a, b, na);
+}
+
+// Duas obras homonimas nunca podem reusar o retrato publicado nem o cache em
+// memoria uma da outra: quando ha id conhecido (IMDb base ou TMDB), ele tem
+// de conferir; sem id, confere ano e catIndice.
+static int vizMesmaObra(const MapaObra *a, const MapaObra *b) {
+  if (!a || !b || !a->titulo[0] || !b->titulo[0]) return 0;
+  if (strcmp(a->tipo, b->tipo) != 0) return 0;
+  if (mapa_hash_titulo(a->titulo) != mapa_hash_titulo(b->titulo)) return 0;
+  if (a->tmdb > 0 && b->tmdb > 0 && a->tmdb != b->tmdb) return 0;
+  if (a->imdb[0] && b->imdb[0]) return vizIdBaseMesmo(a->imdb, b->imdb);
+  if (a->tmdb > 0 && b->tmdb > 0) return a->tmdb == b->tmdb;
+  if (a->imdb[0] || b->imdb[0] || a->tmdb > 0 || b->tmdb > 0) return 0;
+  if (a->catId[0] || b->catId[0]) return vizIdBaseMesmo(a->catId, b->catId);
+  if (a->ano > 0 && b->ano > 0 && a->ano != b->ano) return 0;
+  if (a->catIndice >= 0 && b->catIndice >= 0 && a->catIndice != b->catIndice) return 0;
+  return 1;
+}
+
+// Reaproveita o mapeamento i18n() das 29 linguas (fio principal apenas) quando
+// o genero do catalogo/selo veio localizado fora de PT/EN/ES.
+static unsigned generoMascLocal(const char *nome) {
+  unsigned m = mapa_genero_mascara(nome);
+  char norm[64];
+  size_t i, k = 0;
+  const char *s;
+  if (m || !nome || !nome[0]) return m;
+  s = nome;
+  while (*s == ' ') s++;
+  for (; *s && k + 1 < sizeof norm; s++)
+    norm[k++] = (*s >= 'A' && *s <= 'Z') ? (char)(*s - 'A' + 'a') : *s;
+  while (k && norm[k - 1] == ' ') k--;
+  norm[k] = 0;
+  for (i = 1; i < MAPA_G_N; i++) {
+    const char *tr = i18n(GEN_NOME_PT[i]);
+    char tnorm[64];
+    size_t j = 0;
+    if (!tr || !tr[0]) continue;
+    for (; *tr && j + 1 < sizeof tnorm; tr++)
+      tnorm[j++] = (*tr >= 'A' && *tr <= 'Z') ? (char)(*tr - 'A' + 'a') : *tr;
+    tnorm[j] = 0;
+    if (!strcmp(norm, tnorm)) return 1u << i;
+  }
+  return 0;
 }
 
 int mapa_vizinhos_copiar(MapaVizinhos *dst, unsigned *revisao) {
@@ -1880,12 +2271,16 @@ int mapa_obra_do_catalogo(int indice, MapaObra *o) {
 }
 
 static int candDoItem(const CatItem *ci, int indice, MapaVizCand *c) {
-  static MapaSemente tmp;        // so para generosLocais; fio principal
+  static MapaSemente tmp;        // so para mapa_generos_locais; fio principal
   int i;
   char buf[128], *p, *q;
   c->nGen = c->nGente = 0;
-  generosLocais(ci->genero, &tmp);
-  for (i = 0; i < tmp.nGen; i++) c->gen[c->nGen++] = mapa_hash_titulo(tmp.gen[i].nome);
+  c->genMasc = 0;
+  mapa_generos_locais(ci->genero, tmp.gen, &tmp.nGen, MAPA_GEN_MAX);
+  for (i = 0; i < tmp.nGen; i++) {
+    c->gen[c->nGen++] = mapa_hash_titulo(tmp.gen[i].nome);
+    c->genMasc |= generoMascLocal(tmp.gen[i].nome);
+  }
   snprintf(buf, sizeof buf, "%s", ci->direcao);
   for (p = buf; p && *p && c->nGente < MAPA_GENTE_MAX; p = q) {
     q = strchr(p, ',');
@@ -1918,10 +2313,11 @@ static int vizColetarPool(const MapaSemente *foco, MapaVizCand *pool, int max) {
       for (k = 0; k < n; k++) if (mapa_hash_titulo(pool[k].obra.titulo) == h) break;
       if (k < n) continue;
       candDoItem(ci, i, &c);
-      ano = anoDoMeta(ci->meta);
+      ano = mapa_ano_meta(ci->meta);
       if (ano && foco->obra.ano && ano / 10 == foco->obra.ano / 10) perto = 1;
       for (k = 0; k < foco->nGen && !perto; k++)
-        if (candTemGen(&c, mapa_hash_titulo(foco->gen[k].nome))) perto = 1;
+        if (candTemGenM(&c, mapa_hash_titulo(foco->gen[k].nome),
+                        generoMascLocal(foco->gen[k].nome))) perto = 1;
       for (k = 0; k < foco->nGente && !perto; k++)
         if (candTemGente(&c, mapa_hash_titulo(foco->gente[k].nome))) perto = 1;
       if (perto != (passo == 0)) continue;
@@ -1972,29 +2368,48 @@ static int vizColetarVistos(unsigned *v, int max) {
   return n;
 }
 
-static void vizGuardarMem(const MapaVizinhos *v, long pessoa, const char *tema) {
+static void vizGuardarMem(const MapaVizinhos *v, long pessoa, const char *tema,
+                          int gen, long genId, unsigned catRev) {
   // Chamar com travaViz tomada.
   int i, alvo = 0;
   unsigned h = vizChave(&v->foco);
   for (i = 0; i < VIZ_MEM; i++) {
-    if (vizMem[i].h == h && vizMem[i].pessoa == pessoa && !strcmp(vizMem[i].tema, tema)) { alvo = i; break; }
+    if (vizMem[i].h == h && vizMem[i].pessoa == pessoa &&
+        vizMem[i].gen == gen && vizMem[i].genId == genId &&
+        vizMem[i].catRev == catRev &&
+        !strcmp(vizMem[i].tema, tema) &&
+        vizMesmaObra(&vizMem[i].v.foco, &v->foco)) { alvo = i; break; }
     if (vizMem[i].uso < vizMem[alvo].uso) alvo = i;
   }
   vizMem[alvo].h = h; vizMem[alvo].pessoa = pessoa;
   snprintf(vizMem[alvo].tema, sizeof vizMem[alvo].tema, "%s", tema);
+  vizMem[alvo].gen = gen;
+  vizMem[alvo].genId = genId;
+  vizMem[alvo].catRev = catRev;
   vizMem[alvo].uso = ++vizUso;
   vizMem[alvo].v = *v;
 }
 
-static void vizPublicar(MapaVizinhos *v, unsigned seq, int carregando, long pessoa, const char *tema) {
+static void vizPublicar(MapaVizinhos *v, unsigned seq, int carregando, long pessoa, const char *tema,
+                        int gen, long genId, unsigned catRev) {
   pthread_mutex_lock(&travaViz);
   if (seq == vizSeq) {
     v->carregando = carregando;
     v->revisao = ++vizRevPub;
     vizPub = *v;
     vizHashPub = vizChave(&v->foco);
+    vizPubCatRev = catRev;
   }
-  if (!carregando && v->remoto) vizGuardarMem(v, pessoa, tema);
+  if (!carregando && v->remoto) vizGuardarMem(v, pessoa, tema, gen, genId, catRev);
+  pthread_mutex_unlock(&travaViz);
+}
+
+static void vizConcluirLocal(unsigned seq) {
+  pthread_mutex_lock(&travaViz);
+  if (seq == vizSeq) {
+    vizPub.carregando = 0;
+    vizPub.revisao = ++vizRevPub;
+  }
   pthread_mutex_unlock(&travaViz);
 }
 
@@ -2011,6 +2426,26 @@ static int listaDoTmdb(const char *caminho, int serie, const char *chave, const 
   return n;
 }
 
+int mapa_recomendacoes_tmdb(const char *imdb, long tmdb, int serie,
+                            const char *chave, const char *idioma, MapaRecomendacoes *saida) {
+  char url[600], tipo[8] = "", *corpo;
+  if (!chave[0]) return 0;
+  if (tmdb <= 0 && !strncmp(imdb, "tt", 2) && imdb[2] &&
+      !imdb[2 + strspn(imdb + 2, "0123456789")]) {
+    tmdb = resolverTmdb(imdb, tipo, sizeof tipo, chave, idioma);
+    if (*tipo && serie != !strcmp(tipo, "series")) return 0;
+  }
+  if (tmdb <= 0) return 0;
+  snprintf(url, sizeof url,
+           "https://api.themoviedb.org/3/%s/%ld?api_key=%s&language=%s&append_to_response=recommendations",
+           serie ? "tv" : "movie", tmdb, chave, idioma);
+  corpo = rede_baixar(url, 20);
+  if (!corpo) return 0;
+  int ok = mapa_ler_recomendacoes(corpo, serie, saida) >= 0;
+  free(corpo);
+  return ok;
+}
+
 static void *vizTrabalhar(void *arg) {
   static MapaSemente foco;
   static MapaVizCand pool[VIZ_POOL];
@@ -2025,8 +2460,9 @@ static void *vizTrabalhar(void *arg) {
     MapaVizEntrada e;
     char chave[96], idioma[12], temaPref[48], temaKw[48] = "";
     const char *temaNome = NULL;
-    long pessoaPref, temaId = 0;
-    unsigned seq;
+    long pessoaPref, temaId = 0, temaGenId;
+    unsigned seq, temaGenMasc, trabCatRev;
+    int temaGenero, temaConflita;
     int nPool, nAmg, nVistos, i, k, gi = -1, temCred = 0, temTema = 0, mudou = 0, ok = 0, serie;
     long long agora = (long long)time(NULL);
 
@@ -2039,6 +2475,11 @@ static void *vizTrabalhar(void *arg) {
     nAmg = vizNAmg; memcpy(amg, vizAmgTrab, sizeof(MapaVizAmigo) * (size_t)nAmg);
     nVistos = vizNVistos; memcpy(vistos, vizVistosTrab, sizeof(unsigned) * (size_t)nVistos);
     pessoaPref = vizPessoaPref;
+    temaGenero = vizTemaGenPref;
+    temaGenId = vizTemaGenIdPref;
+    temaGenMasc = vizTemaGenMascPref;
+    temaConflita = vizTemaConfTrab;
+    trabCatRev = vizCatRevTrab;
     snprintf(temaPref, sizeof temaPref, "%s", vizTemaPref);
     snprintf(chave, sizeof chave, "%s", vizChaveApi);
     snprintf(idioma, sizeof idioma, "%s", vizIdioma);
@@ -2073,6 +2514,7 @@ static void *vizTrabalhar(void *arg) {
     }
 
     if (ok) {
+      int generoPresente = 1;
       serie = !strcmp(foco.obra.tipo, "series");
       // 2. a pessoa: a do fio que a pessoa vem seguindo, senao a primeira
       // (direcao/criacao vem antes do elenco em mapa_ler_detalhe).
@@ -2092,8 +2534,10 @@ static void *vizTrabalhar(void *arg) {
         }
       }
       // 3. o tema: a palavra do fio, senao a primeira que tem traducao (as
-      // "baseado em ..." por ultimo: dizem a origem, nao o assunto).
-      { int ki = -1, passo;
+      // "baseado em ..." por ultimo: dizem a origem, nao o assunto). Fio de
+      // genero NAO procura palavra-chave: a preferencia vai em generoPref e o
+      // grupo de genero e o que a reserva local ja mostrava (FAROL46C).
+      if (!temaGenero) { int ki = -1, passo;
         for (i = 0; i < foco.nKw; i++)
           if (temaPref[0] && !strcmp(foco.kw[i].nome, temaPref) && mapa_tema_nome(foco.kw[i].nome)) ki = i;
         for (passo = 0; passo < 2 && ki < 0; passo++)
@@ -2132,9 +2576,30 @@ static void *vizTrabalhar(void *arg) {
       e.pool = pool; e.nPool = nPool;
       e.amigos = amg; e.nAmigos = nAmg;
       e.vistos = vistos; e.nVistos = nVistos;
+      if (temaGenero && (temaPref[0] || temaGenId > 0)) {
+        unsigned idMasc = temaGenId > 0 ? genTmdbMasc(temaGenId) : 0;
+        int usaTexto = !idMasc;
+        e.generoPref = usaTexto && temaPref[0] ? mapa_hash_titulo(temaPref) : 0;
+        e.generoPrefId = temaGenId > 0 ? temaGenId : 0;
+        e.generoPrefMasc = idMasc ? idMasc : temaGenMasc;
+        if (!e.generoPrefMasc && temaPref[0]) e.generoPrefMasc = mapa_genero_mascara(temaPref);
+        e.generoPrefNome = temaConflita ? "" : temaPref;
+        for (i = 0; i < foco.nGen; i++) {
+          const MapaEtiqueta *genero = &foco.gen[i];
+          if ((e.generoPrefId > 0 && genero->id == e.generoPrefId) ||
+              (e.generoPrefMasc && (genMasc(genero) & e.generoPrefMasc)) ||
+              (usaTexto && e.generoPref && mapa_hash_titulo(genero->nome) == e.generoPref))
+            break;
+        }
+        generoPresente = i < foco.nGen;
+      }
       novo.revisao = 0;
       mapa_vizinhos_montar(&e, &novo);
-      vizPublicar(&novo, seq, 0, pessoaPref, temaPref);
+      if (generoPresente && (!(e.generoPref || e.generoPrefMasc || e.generoPrefId) ||
+                             novo.g[MAPA_VIZ_TEMA].n))
+        vizPublicar(&novo, seq, 0, pessoaPref, temaPref, temaGenero, temaGenId, trabCatRev);
+      else
+        vizConcluirLocal(seq);
       if (mudou) {
         // O titulo de agora primeiro; o corte leva o mais antigo.
         for (k = 0; k < ca.n; k++)
@@ -2151,16 +2616,44 @@ static void *vizTrabalhar(void *arg) {
     } else {
       // Sem rede (ou o TMDB nao conhece o titulo): fica o retrato local, sem o
       // "cruzando" eterno.
-      pthread_mutex_lock(&travaViz);
-      if (seq == vizSeq) { vizPub.carregando = 0; vizPub.revisao = ++vizRevPub; }
-      pthread_mutex_unlock(&travaViz);
+      vizConcluirLocal(seq);
     }
     free(ca.s); free(ca.c); free(ca.cq); free(ca.t);
   }
   return NULL;
 }
 
-void mapa_vizinhos_pedir(const MapaObra *obra, long pessoaPref, const char *temaPref) {
+// O item `ci` e a obra `o`? Para adotar o catIndice guardado na vizinhanca:
+// com IMDb, o id base confere (o card de Continuar guarda "tt123:2:1"); sem
+// IMDb, o TMDB (campo ou o id "tmdb:N"); sem nenhum, o id cru ("kitsu:...").
+// Sem id nenhum resta o titulo — conferido pelo chamador.
+static int vizMesmoItem(const CatItem *ci, const MapaObra *o) {
+  if (o->imdb[0]) return idbase_mesmo(ci->imdb, o->imdb);
+  if (o->tmdb) {
+    if (ci->tmdb == o->tmdb) return 1;
+    return !strncmp(ci->imdb, "tmdb:", 5) && atol(ci->imdb + 5) == o->tmdb;
+  }
+  if (o->catId[0]) return idbase_mesmo(ci->imdb, o->catId);
+  return 1;
+}
+
+// Posicao da obra no catalogo ATUAL, pela identidade + titulo; -1 fora.
+static int vizIndiceDaObra(const MapaObra *o) {
+  int i, n;
+  unsigned ht;
+  if (!o->imdb[0] && !o->tmdb && !o->catId[0]) return -1;
+  ht = mapa_hash_titulo(o->titulo);
+  n = cat_n();
+  for (i = 0; i < n; i++) {
+    const CatItem *ci = cat_item(i);
+    if (ci && mapa_hash_titulo(ci->titulo) == ht && vizMesmoItem(ci, o)) return i;
+  }
+  return -1;
+}
+
+void mapa_vizinhos_pedir_genero(const MapaObra *obra, long pessoaPref,
+                                const char *temaPref, int temaEhGenero,
+                                long generoId) {
   static MapaSemente foco;
   static MapaVizCand pool[VIZ_POOL];
   static MapaVizAmigo amg[VIZ_AMIGOS];
@@ -2168,33 +2661,52 @@ void mapa_vizinhos_pedir(const MapaObra *obra, long pessoaPref, const char *tema
   static MapaVizinhos local;
   MapaVizEntrada e;
   const char *chave = desc_chave_tmdb();
-  unsigned h, seq;
-  int i, idx, comTmdb, nPool, nAmg, nVistos, criar = 0;
+  unsigned h, seq, catRev, prefMasc = 0, idMasc = 0;
+  long genId = temaEhGenero && generoId > 0 ? generoId : 0;
+  int i, idx, comTmdb, nPool, nAmg, nVistos, criar = 0, temaConflita = 0;
   if (!obra || !obra->titulo[0]) return;
   if (!temaPref) temaPref = "";
   if (!chave || !chave[0]) chave = desc_chave_tmdb_reserva();
   comTmdb = chave && chave[0];
   h = vizChave(obra);
+  catRev = cat_revisao();
+  if (temaEhGenero) {
+    if (genId > 0) idMasc = prefMasc = genTmdbMasc(genId);
+    if (temaPref[0]) {
+      unsigned nomeMasc = generoMascLocal(temaPref);
+      if (idMasc && nomeMasc && !(nomeMasc & idMasc)) temaConflita = 1;
+      if (!prefMasc) prefMasc = nomeMasc;
+    }
+  }
 
   pthread_mutex_lock(&travaViz);
   // O mesmo titulo, pelo mesmo fio, ja publicado (voltar do Detalhe): nada.
   if (vizPub.foco.titulo[0] && vizHashPub == h &&
-      vizPessoaPub == pessoaPref && !strcmp(vizTemaPub, temaPref)) {
+      vizPubCatRev == catRev &&
+      vizMesmaObra(&vizPub.foco, obra) &&
+      vizPessoaPub == pessoaPref && vizTemaGenPub == temaEhGenero &&
+      vizTemaGenIdPub == genId &&
+      !strcmp(vizTemaPub, temaPref)) {
     pthread_mutex_unlock(&travaViz);
     return;
   }
   seq = ++vizSeq;
   vizPessoaPub = pessoaPref;
+  vizTemaGenPub = temaEhGenero;
+  vizTemaGenIdPub = genId;
   snprintf(vizTemaPub, sizeof vizTemaPub, "%s", temaPref);
   // Pronto em memoria (subir um degrau da trilha): publica e acabou.
   for (i = 0; i < VIZ_MEM; i++)
-    if (vizMem[i].uso && vizMem[i].h == h &&
-        vizMem[i].pessoa == pessoaPref && !strcmp(vizMem[i].tema, temaPref)) {
+    if (vizMem[i].uso && vizMem[i].h == h && vizMem[i].gen == temaEhGenero &&
+        vizMem[i].genId == genId && vizMem[i].catRev == catRev &&
+        vizMem[i].pessoa == pessoaPref && !strcmp(vizMem[i].tema, temaPref) &&
+        vizMesmaObra(&vizMem[i].v.foco, obra)) {
       vizMem[i].uso = ++vizUso;
       vizPub = vizMem[i].v;
       vizPub.carregando = 0;
       vizPub.revisao = ++vizRevPub;
       vizHashPub = h;
+      vizPubCatRev = catRev;
       vizPendente = 0;
       pthread_mutex_unlock(&travaViz);
       return;
@@ -2204,10 +2716,15 @@ void mapa_vizinhos_pedir(const MapaObra *obra, long pessoaPref, const char *tema
   // O retrato local, na hora. O titulo vem do catalogo quando esta nele (traz
   // generos, direcao e elenco); senao so a obra.
   idx = obra->catIndice;
-  { const CatItem *ci = idx >= 0 ? cat_item(idx) : NULL;
+  { const CatItem *ci = idx >= 0 && idx < cat_n() ? cat_item(idx) : NULL;
     unsigned ht = mapa_hash_titulo(obra->titulo);
-    if (!ci || mapa_hash_titulo(ci->titulo) != ht) idx = itemPorImdb(obra->imdb);
-    ci = idx >= 0 ? cat_item(idx) : NULL;
+    // Titulo igual nao basta: um indice reaproveitado por obra homonima leva
+    // ao item errado. Com id conhecido (IMDb; sem ele, TMDB ou o id cru), a
+    // identidade tambem tem de conferir — e a re-resolucao e por ela, para
+    // achar a obra na posicao nova em vez de so recusar a velha (CATREVB).
+    if (!ci || mapa_hash_titulo(ci->titulo) != ht || !vizMesmoItem(ci, obra))
+      idx = vizIndiceDaObra(obra);
+    ci = idx >= 0 && idx < cat_n() ? cat_item(idx) : NULL;
     if (ci && mapa_hash_titulo(ci->titulo) == ht) {
       sementeDoItem(ci, idx, MAPA_ORIGEM_VISTO, &foco);
       { char *p = strchr(foco.obra.imdb, ':'); if (p) *p = 0; }
@@ -2226,13 +2743,20 @@ void mapa_vizinhos_pedir(const MapaObra *obra, long pessoaPref, const char *tema
   e.amigos = amg; e.nAmigos = nAmg;
   e.vistos = vistos; e.nVistos = nVistos;
   // O fio na reserva local: a pessoa pelo nome (o id local e um hash dele), o
-  // genero pelo proprio rotulo que o grupo mostrou.
+  // genero pela identidade canonica (id TMDB ou mascara do rotulo local).
+  for (i = 0; i < foco.nGen && i < MAPA_GEN_MAX; i++)
+    e.focoGenMasc[i] = generoMascLocal(foco.gen[i].nome);
   for (i = 0; i < foco.nGente && pessoaPref; i++)
     if (foco.gente[i].id == pessoaPref) e.pessoaPref = mapa_hash_titulo(foco.gente[i].nome);
-  if (temaPref[0]) e.generoPref = mapa_hash_titulo(temaPref);
+  if (temaEhGenero && (temaPref[0] || genId > 0)) {
+    e.generoPref = (!idMasc && !temaConflita && temaPref[0]) ? mapa_hash_titulo(temaPref) : 0;
+    e.generoPrefId = genId;
+    e.generoPrefMasc = prefMasc;
+    e.generoPrefNome = temaConflita ? "" : temaPref;
+  }
   local.revisao = 0;
   mapa_vizinhos_montar(&e, &local);
-  vizPublicar(&local, seq, comTmdb, pessoaPref, temaPref);
+  vizPublicar(&local, seq, comTmdb, pessoaPref, temaPref, temaEhGenero, genId, catRev);
   if (!comTmdb) return;
 
   pthread_mutex_lock(&travaViz);
@@ -2241,6 +2765,11 @@ void mapa_vizinhos_pedir(const MapaObra *obra, long pessoaPref, const char *tema
   vizNAmg = nAmg; memcpy(vizAmgTrab, amg, sizeof(MapaVizAmigo) * (size_t)nAmg);
   vizNVistos = nVistos; memcpy(vizVistosTrab, vistos, sizeof(unsigned) * (size_t)nVistos);
   vizPessoaPref = pessoaPref;
+  vizTemaGenPref = temaEhGenero;
+  vizTemaGenIdPref = genId;
+  vizTemaGenMascPref = prefMasc;
+  vizTemaConfTrab = temaConflita;
+  vizCatRevTrab = catRev;
   snprintf(vizTemaPref, sizeof vizTemaPref, "%s", temaPref);
   snprintf(vizChaveApi, sizeof vizChaveApi, "%s", chave);
   snprintf(vizIdioma, sizeof vizIdioma, "%s", desc_tmdb_idioma());
@@ -2253,6 +2782,11 @@ void mapa_vizinhos_pedir(const MapaObra *obra, long pessoaPref, const char *tema
     vizPub.carregando = 0; vizPub.revisao = ++vizRevPub;
     pthread_mutex_unlock(&travaViz);
   }
+}
+
+void mapa_vizinhos_pedir(const MapaObra *obra, long pessoaPref, const char *temaPref,
+                         int temaEhGenero) {
+  mapa_vizinhos_pedir_genero(obra, pessoaPref, temaPref, temaEhGenero, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -2268,6 +2802,12 @@ typedef struct { long long quando; int total, n; MapaObra o[CLIMA_REMOTO]; } Cli
 static pthread_mutex_t travaClima = PTHREAD_MUTEX_INITIALIZER;
 static MapaClimas climaPub, climaLocal;
 static unsigned climaRevPub = 1;
+// cat_revisao() contra a qual os catIndice de climaLocal e climaRem foram
+// resolvidos. Se a atual diverge, todo indice guardado e refeito pela
+// identidade da obra antes de publicar ou copiar (o mesmo numero na revisao
+// nova pode ser outra obra — CATREV).
+static unsigned climaCatRev;
+static void climaFundir(void);
 static ClimaRemoto climaRem[MAPA_CLIMA_N];        // por id da tabela
 static struct { char nome[40]; long id; } climaKw[CLIMA_KW_TAB];
 static int nClimaKw;
@@ -2276,10 +2816,51 @@ static int nClimaVistos;
 static int climaFioVivo, climaCarregado, climaPedeId = -1, climaIndo = -1;
 static char climaChaveApi[96], climaIdioma[12];
 
+// O item `ci` e a obra `o`? A identidade e tipo + IMDb; sem IMDb, TMDB —
+// campo proprio ou o id "tmdb:N" que obraDoItem ja desdobrou em o->tmdb.
+// Titulo sozinho NAO serve: duas obras homonimas dividiriam o mesmo indice.
+static int obraConfere(const CatItem *ci, const MapaObra *o) {
+  if (!ci || strcmp(ci->tipo, o->tipo)) return 0;
+  if (o->imdb[0]) return idbase_mesmo(ci->imdb, o->imdb);
+  if (o->tmdb) {
+    if (ci->tmdb == o->tmdb) return 1;
+    if (!strncmp(ci->imdb, "tmdb:", 5) && atol(ci->imdb + 5) == o->tmdb) return 1;
+  }
+  if (o->catId[0]) return idbase_mesmo(ci->imdb, o->catId);
+  return 0;
+}
+
+// Posicao da obra no catalogo ATUAL, pela identidade; -1 quando ela nao esta.
+static int climaIndiceDaObra(const MapaObra *o) {
+  int i, n;
+  if (!o->imdb[0] && !o->tmdb && !o->catId[0]) return -1;
+  n = cat_n();
+  for (i = 0; i < n; i++) if (obraConfere(cat_item(i), o)) return i;
+  return -1;
+}
+
+// Refaz os catIndice guardados quando o catalogo trocou debaixo deles: cada
+// um volta a valer pela identidade, ou -1 quando a obra saiu do catalogo.
+// Chamada com travaClima tomada.
+static void climaRevalidar(void) {
+  unsigned rev = cat_revisao();
+  int m, i;
+  if (rev == climaCatRev) return;
+  for (m = 0; m < climaLocal.n; m++)
+    for (i = 0; i < climaLocal.c[m].n; i++)
+      climaLocal.c[m].itens[i].catIndice = climaIndiceDaObra(&climaLocal.c[m].itens[i]);
+  for (m = 0; m < MAPA_CLIMA_N; m++)
+    for (i = 0; i < climaRem[m].n; i++)
+      climaRem[m].o[i].catIndice = climaIndiceDaObra(&climaRem[m].o[i]);
+  climaCatRev = rev;
+}
+
 int mapa_climas_copiar(MapaClimas *dst, unsigned *revisao) {
   int copiou = 0;
   if (!dst || !revisao) return 0;
   pthread_mutex_lock(&travaClima);
+  // Catalogo trocado sem nova montagem: re-resolve e republica antes de copiar.
+  if (cat_revisao() != climaCatRev) climaFundir();
   if (climaPub.revisao != *revisao) {
     *dst = climaPub;
     *revisao = climaPub.revisao;
@@ -2292,7 +2873,9 @@ int mapa_climas_copiar(MapaClimas *dst, unsigned *revisao) {
 // Local + o que o /discover ja trouxe, e publica. Chamar com travaClima tomada.
 static void climaFundir(void) {
   int p, i, k;
-  unsigned rev = ++climaRevPub;
+  unsigned rev;
+  climaRevalidar();
+  rev = ++climaRevPub;
   climaPub = climaLocal;
   climaPub.revisao = rev;
   for (p = 0; p < climaPub.n; p++) {
@@ -2497,6 +3080,9 @@ void mapa_climas_pedir(void) {
   static unsigned tab[CLIMA_TAB];
   static unsigned vistos[VIZ_VISTOS];
   const char *chave = desc_chave_tmdb();
+  // Revisao ANTES de ler os itens: uma troca no meio da montagem mistura
+  // indices de dois blocos; marcar a velha forca a re-resolucao na fusao.
+  unsigned revCat = cat_revisao();
   int i, m, total = cat_n(), nVistos = 0, vistosTotal = 0, nSeen[MAPA_CLIMA_N], nUnseen[MAPA_CLIMA_N];
   if (!chave || !chave[0]) chave = desc_chave_tmdb_reserva();
   memset(&novo, 0, sizeof novo);
@@ -2526,7 +3112,7 @@ void mapa_climas_pedir(void) {
     for (p = buf; p && *p; ) {
       char *sep = strstr(p, "\xc2\xb7");
       if (sep) *sep = 0;
-      gen |= mapa_genero_mascara(p);
+      gen |= generoMascLocal(p);
       p = sep ? sep + 2 : NULL;
     }
     for (m = 0; m < MAPA_CLIMA_N; m++) {
@@ -2544,17 +3130,37 @@ void mapa_climas_pedir(void) {
       if (visto) nSeen[m]++; else nUnseen[m]++;
     }
   }
-  for (m = 0; m < MAPA_CLIMA_N; m++)
-    novo.c[m].afinidade = vistosTotal > 0 ? (novo.c[m].vistos * 100 + vistosTotal / 2) / vistosTotal : 0;
-  // Ordem de afinidade; empate fica na ordem editorial (insercao estavel).
-  for (i = 1; i < MAPA_CLIMA_N; i++) {
-    static MapaClima t;
-    t = novo.c[i];
-    for (m = i; m > 0 && novo.c[m - 1].afinidade < t.afinidade; m--) novo.c[m] = novo.c[m - 1];
-    novo.c[m] = t;
+  {
+    // O modelo do Farol pesa na ORDEM dos climas (issue 43): copia uma vez,
+    // soma os generos de cada regra e satura em +-8,0 -> +-50 pontos sobre a
+    // afinidade, que na tela segue sendo "% do que ela viu". Sem modelo (ou
+    // com a coleta desligada) `gosto` fica 0 e a ordem e a de sempre. O dia
+    // usa a mesma epoca do farolsinal (1/1/2026 = dia 0).
+    static FarolGosto g;
+    uint16_t dia = (uint16_t)((time(NULL) - 1767225600LL) / 86400);
+    int temGosto = farolsinal_recomendar() && farolsinal_modelo(&g);
+    for (m = 0; m < MAPA_CLIMA_N; m++) {
+      int peso = temGosto ? mapa_clima_gosto(&g, novo.c[m].id, dia) : 0;
+      novo.c[m].afinidade = vistosTotal > 0
+        ? (novo.c[m].vistos * 100 + vistosTotal / 2) / vistosTotal : 0;
+      novo.c[m].gosto = peso > 8192 ? 50 : peso < -8192 ? -50
+        : (peso * 50 + (peso >= 0 ? 4096 : -4096)) / 8192;
+    }
+    // Ordem de afinidade + gosto; empate fica na ordem editorial (insercao
+    // estavel).
+    for (i = 1; i < MAPA_CLIMA_N; i++) {
+      static MapaClima t;
+      int ordem;
+      t = novo.c[i];
+      ordem = t.afinidade + t.gosto;
+      for (m = i; m > 0 && novo.c[m - 1].afinidade + novo.c[m - 1].gosto < ordem; m--)
+        novo.c[m] = novo.c[m - 1];
+      novo.c[m] = t;
+    }
   }
   pthread_mutex_lock(&travaClima);
   climaLocal = novo;
+  climaCatRev = revCat;
   memcpy(climaVistos, vistos, sizeof vistos);
   nClimaVistos = nVistos;
   snprintf(climaChaveApi, sizeof climaChaveApi, "%s", chave ? chave : "");
@@ -2579,11 +3185,14 @@ static void vizEsquecer(void) {
   memset(vizMem, 0, sizeof vizMem);
   vizSeq++; vizPendente = 0;
   vizHashPub = 0;
+  vizTemaGenIdPub = 0;
+  vizPubCatRev = 0;
   pthread_mutex_unlock(&travaViz);
   pthread_mutex_lock(&travaClima);
   memset(climaRem, 0, sizeof climaRem);
   memset(&climaLocal, 0, sizeof climaLocal);
   nClimaVistos = 0;
+  climaCatRev = cat_revisao();
   climaFundir();
   pthread_mutex_unlock(&travaClima);
   dados_apagar(VIZ_NOME);

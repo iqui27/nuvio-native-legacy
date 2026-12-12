@@ -1,5 +1,7 @@
 #include "legenda.h"
 #include "assrender.h"
+#include "assperf.h"
+#include "asspeso.h"
 #include "rede.h"
 #include "idioma.h"
 #include <pthread.h>
@@ -20,6 +22,83 @@ static unsigned geracao;
 // exige olhar para tras — e sem saber ate onde, "para tras" e o arquivo
 // inteiro, a cada quadro.
 static double maiorDur;
+static int docAss;   // the current document is ASS/SSA (sob trava)
+/* Copia do documento ASS da faixa aberta (sob trava). A troca de motor ASS
+ * repensa a preferencia "libass" sobre ele: os cues sao re-extraidos (o
+ * letreiro entra ou sai) e o corpo volta ao libass — sem mexer na geracao,
+ * na posicao nem na pausa. */
+static char *corpoDoc;
+/* Revisao do corpo guardado (sob trava): sobe a cada corpoGuardar. Com a
+ * geracao, diz ao motorTrocou se o documento que ele reextraiu ainda e o da
+ * faixa aberta (um lote novo do mkvass troca o corpo sem mudar a geracao). */
+static unsigned corpoRev;
+static void corpoGuardar(const char *corpo, int ass) {
+  char *c = (corpo && ass) ? strdup(corpo) : NULL;
+  free(corpoDoc); corpoDoc = c; corpoRev++;
+}
+
+/* libass off (.tpk, Subtitles > Style): an ASS/SSA track is drawn by the app
+ * as plain text, dialogue only (assDialogoSo). A preferencia e do painel do
+ * motor NOVO: com o motor antigo (chave dos Ajustes) ela nao se aplica — o
+ * painel antigo nao oferece religar, e o letreiro posicionado sumia no texto
+ * simples sem caminho de volta. */
+/* Fora do .tpk o mesmo caminho atende o "Texto simples" do ajuste "Legenda
+ * ASS com estilo" (asspeso.h): o player entrega o valor ao assrender, e a
+ * troca chega aqui pelo aviso de motor (motorTrocou). */
+static int libassDesligado(void) {
+#ifdef NV_TPK
+  return ass_novo_ligado() && !assperf_get(AP_LIBASS);
+#else
+  return assrender_peso_modo() == ASSPESO_SIMPLES;
+#endif
+}
+/* Aviso registrado no assperf (assperf_motor_aviso): dispara no fim de
+ * assrender_motor_invalidar, ja sem as travas do render — pode chamar
+ * assrender_limpar/atualizar. Reextrai os cues e reentrega o documento
+ * guardado ao motor que entrou, sem mexer na geracao: posicao, pausa e o
+ * dono do mkvass ficam. */
+static void motorTrocou(void) {
+  LegendaCue *v=NULL; char *doc; unsigned g, rev; int n, i, vale; double dur=0;
+  pthread_mutex_lock(&trava);
+  doc = (ligada && docAss && corpoDoc) ? strdup(corpoDoc) : NULL;
+  g = geracao; rev = corpoRev;
+  pthread_mutex_unlock(&trava);
+  if (!doc) return;
+  n = legenda_extrair(doc, &v);   // dialogoSo rele a chave do motor que entrou
+  for(i=0;i<n;i++){ double d=v[i].fim-v[i].inicio; if(d>dur)dur=d; }
+  /* A extracao corre sem a trava: se outra faixa abriu, a legenda fechou ou
+   * chegou outro corpo, os cues e o documento daqui ja sao velhos — nem
+   * entram, nem tiram a faixa nova do libass. */
+  pthread_mutex_lock(&trava);
+  vale = ligada && docAss && geracao==g && corpoRev==rev;
+  if (vale) { free(cues); cues=v; nCues=n; maiorDur=dur; v=NULL; }
+  pthread_mutex_unlock(&trava);
+  free(v);
+  if (vale) {
+    /* So a faixa da geracao g: se outra entrou entre a checagem e aqui, o
+     * assrender ja tem a geracao nova e nada e apagado; o atualizar tambem
+     * recusa uma geracao velha. */
+    if (libassDesligado()) assrender_limpar_geracao(g);
+    else assrender_atualizar(doc, strlen(doc), g);
+  }
+  free(doc);
+}
+/* A sign / typesetting line: positioned, moving, clipped, rotated around an
+ * origin or a drawing. Without libass they would be text in the wrong place. */
+static int assLetreiro(const char *t) {
+  for (; t && *t; t++) {
+    if (*t != '{') continue;
+    for (t++; *t && *t != '}'; t++) {
+      if (*t != '\\') continue;
+      if (!strncasecmp(t + 1, "pos(", 4) || !strncasecmp(t + 1, "move(", 5) || !strncasecmp(t + 1, "clip(", 5) ||
+          !strncasecmp(t + 1, "iclip(", 6) || !strncasecmp(t + 1, "org(", 4) || !strncasecmp(t + 1, "pbo", 3) ||
+          ((t[1] == 'p' || t[1] == 'P') && t[2] >= '1' && t[2] <= '9'))
+        return 1;
+    }
+    if (!*t) break;
+  }
+  return 0;
+}
 
 static double tempo(const char *s) {
   double h=0,m=0,seg=0,t;
@@ -384,6 +463,7 @@ static int extrairAss(const char *corpo,LegendaCue **saida,int *parcial) {
   int cNome=0,cCor=1,cNeg=2,cIta=3,cAlin=4;   /* colunas de Style: */
   int temFmtEstilo=0;
   int cIni=1,cFim=2,cEstilo=3,cTexto=9;       /* colunas de Dialogue: */
+  int dialogoSo=libassDesligado();
 
   if(parcial)*parcial=0;
   if (saida) *saida=NULL;
@@ -475,6 +555,7 @@ static int extrairAss(const char *corpo,LegendaCue **saida,int *parcial) {
       copiaCampo(campoAss(linha,cEstilo),nomeEst,sizeof nomeEst);
       pt = campoAss(linha,cTexto);
       if (!pt) {if(parcial)*parcial=1;continue;}
+      if (dialogoSo && assLetreiro(pt)) continue;
       a=tempo(trim(ini)); b=tempo(trim(fim));
       if (a<0 || b<=a) continue;   // so o bloco ruim cai (ver extrairSrt)
 
@@ -606,6 +687,31 @@ const char *legenda_idioma(const char *idioma, const char *arquivo) {
   return "";
 }
 
+// So host e caminho da URL, sem o ultimo segmento: ele pode ser a chave, e
+// query/fragmento (token de addon) e userinfo (usuario:senha@) ficam de fora.
+// O corte de "?"/"#" precede a busca por '/' para uma URL dentro da query nao
+// chegar ao log.
+static void legenda_log_arquivo(const char *url, char *out, size_t cap) {
+  const char *s, *esq, *h, *at, *e, *fim;
+  size_t n;
+  if (!out || cap < 2) return;
+  out[0] = 0;
+  if (!url || !*url) return;
+  s = url;
+  if ((esq = strstr(s, "://")) != NULL) s = esq + 3;
+  e = strpbrk(s, "?#");
+  if (!e) e = s + strlen(s);
+  for (h = s, at = NULL; h < e && *h != '/'; h++)
+    if (*h == '@') at = h;
+  if (at) s = at + 1;   // o ultimo '@' da autoridade separa userinfo do host
+  fim = e;
+  while (fim > h && fim[-1] != '/') fim--;
+  n = (size_t)(fim - s);
+  if (n >= cap) n = cap - 1;
+  memcpy(out, s, n);
+  out[n] = 0;
+}
+
 char *legenda_utf8(const char *bytes, long n, const char **origem) {
   return legenda_utf8_idioma(bytes, n, NULL, NULL, origem);
 }
@@ -656,6 +762,17 @@ char *legenda_utf8_idioma(const char *bytes, long n, const char *idioma,
       cir = altos >= 8 && colados * 2 > altos;
       ara = cir && soRusso * 10 < altos && soltasArabe * 10 >= altos;
       if (ara) cir = 0;
+      if (ara) {
+        static int log751;
+        if (!log751) {
+          char arq[192];
+          legenda_log_arquivo(arquivo, arq, sizeof arq);
+          log751 = 1;
+          printf("[legenda] arabico: CP1256 (idioma=%s, arquivo=%s)\n",
+                 lang ? lang : "?", arq[0] ? arq : "?");
+          fflush(stdout);
+        }
+      }
       o = ara ? "windows-1256" : cir ? "windows-1251" : "windows-1252";
       if (gre || tur) {
         ara = cir = 0;
@@ -826,9 +943,10 @@ static void *baixar(void *u) {
   for(i=0;i<n;i++){ double d=v[i].fim-v[i].inicio; if(d>dur)dur=d; }
   pthread_mutex_lock(&trava);
   if(p->g==geracao&&ligada){
-    free(cues);cues=v;nCues=n;maiorDur=dur;v=NULL;
-    aceitarAss=ass ? 1 : plain ? 2 : 0;
+    free(cues);cues=v;nCues=n;maiorDur=dur;v=NULL;docAss=ass;
+    aceitarAss=ass ? (libassDesligado() ? 0 : 1) : plain ? 2 : 0;
     assrender_geracao(geracao);
+    corpoGuardar(corpo, ass);
   }
   pthread_mutex_unlock(&trava);
   /* O parser legado continua preenchendo cues para SRT/VTT e para o
@@ -863,6 +981,7 @@ unsigned legenda_carregar_idioma(const char *url, const char *idioma, LegendaBai
   p=calloc(1,sizeof *p);if(!p){ if(pronto)pronto(NULL,0,0,u); return 0; }
   p->pronto=pronto;p->u=u;
   snprintf(p->idioma, sizeof p->idioma, "%s", idioma ? idioma : "");
+  assperf_motor_aviso(motorTrocou);
   pthread_mutex_lock(&trava);
   if (preDownload && !strcmp(preDownload->url, url)) {
     p->pre = preDownload; preDownload = NULL; // transfere a referencia ao pedido
@@ -870,7 +989,8 @@ unsigned legenda_carregar_idioma(const char *url, const char *idioma, LegendaBai
     preDescartar("outra escolha");
     p->pre = downloadSessao(url);
   }
-  ligada=1;p->g=++geracao;free(cues);cues=NULL;nCues=0;maiorDur=0;
+  ligada=1;p->g=++geracao;free(cues);cues=NULL;nCues=0;maiorDur=0;docAss=0;
+  corpoGuardar(NULL, 0);
   pthread_mutex_unlock(&trava);
   assrender_geracao(p->g);
   assrender_limpar_fontes();
@@ -892,17 +1012,19 @@ unsigned legenda_carregar_idioma(const char *url, const char *idioma, LegendaBai
 static unsigned definirCorpo(const char *corpo, int checar, unsigned dono) {
   LegendaCue *v=NULL; int n, i; double dur=0; int ass; unsigned g; char *plain;
   if(!corpo)return 0;
+  assperf_motor_aviso(motorTrocou);
   ass=legenda_eh_ass(corpo);
   n=legenda_extrair(corpo,&v);
   plain = !ass ? documentoTexto(v, n) : NULL;
   for(i=0;i<n;i++){ double d=v[i].fim-v[i].inicio; if(d>dur)dur=d; }
   pthread_mutex_lock(&trava);
   if(checar && geracao!=dono){ pthread_mutex_unlock(&trava); free(v); free(plain); return 0; }
-  ligada=1;geracao++;g=geracao;free(cues);cues=v;nCues=n;maiorDur=dur;
+  ligada=1;geracao++;g=geracao;free(cues);cues=v;nCues=n;maiorDur=dur;docAss=ass;
+  corpoGuardar(corpo, ass);
   pthread_mutex_unlock(&trava);
   assrender_geracao(g);
   assrender_limpar();
-  if (ass) {
+  if (ass && !libassDesligado()) {
     assrender_carregar(corpo, strlen(corpo), g);
     fprintf(stderr, "[legenda] %s\n", assrender_diagnostico());
   }
@@ -914,6 +1036,12 @@ void legenda_definir_corpo(const char *corpo) { definirCorpo(corpo, 0, 0); }
 
 unsigned legenda_definir_corpo_se(const char *corpo, unsigned dono) {
   return definirCorpo(corpo, 1, dono);
+}
+
+int legenda_ass_ativa(void) {
+  int r;
+  pthread_mutex_lock(&trava); r=ligada&&docAss; pthread_mutex_unlock(&trava);
+  return r;
 }
 
 unsigned legenda_geracao(void) {
@@ -928,6 +1056,20 @@ int legenda_ligada_em(unsigned dono) {
   return ok;
 }
 
+/* App cue copy every 10 s (new engine): com o libass desenhando, a copia
+ * propria das falas (fallback do overlay, referencia do sync) so e refeita a
+ * cada 10 s — cada lote do mkvass re-lia o documento inteiro aqui tambem. O
+ * documento vai ao libass do mesmo jeito. 1 = pula a extracao desta vez. */
+static int pularExtracao(int ass, unsigned g) {
+  static unsigned ultG; static struct timespec ult;
+  struct timespec t;
+  if (!ass || !ass_novo_ligado() || !assrender_ativo()) return 0;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  if (ultG == g && (t.tv_sec - ult.tv_sec) < 10) return 1;
+  ultG = g; ult = t;
+  return 0;
+}
+
 /* Lote seguinte da faixa `dono`. Diferente de legenda_atualizar_corpo, NUNCA
  * cai no caminho cheio: legenda desligada ou de outro dono e resposta de uma
  * faixa que ja saiu, e descarta. */
@@ -935,13 +1077,20 @@ int legenda_atualizar_corpo_se(const char *corpo, unsigned dono) {
   LegendaCue *v=NULL; int n, i; double dur=0; int ass;
   if(!corpo||!legenda_ligada_em(dono))return 0;
   ass=legenda_eh_ass(corpo);
+  if (pularExtracao(ass, dono)) {
+    pthread_mutex_lock(&trava);
+    if (ligada && geracao==dono) corpoGuardar(corpo, ass);
+    pthread_mutex_unlock(&trava);
+    assrender_atualizar(corpo, strlen(corpo), dono); return 1;
+  }
   n=legenda_extrair(corpo,&v);
   for(i=0;i<n;i++){ double d=v[i].fim-v[i].inicio; if(d>dur)dur=d; }
   pthread_mutex_lock(&trava);
   if(!ligada||geracao!=dono){ pthread_mutex_unlock(&trava); free(v); return 0; }
-  free(cues);cues=v;nCues=n;maiorDur=dur;
+  free(cues);cues=v;nCues=n;maiorDur=dur;docAss=ass;
+  corpoGuardar(corpo, ass);
   pthread_mutex_unlock(&trava);
-  if (ass) assrender_atualizar(corpo, strlen(corpo), dono);
+  if (ass && !libassDesligado()) assrender_atualizar(corpo, strlen(corpo), dono);
   return 1;
 }
 
@@ -954,20 +1103,29 @@ void legenda_atualizar_corpo(const char *corpo) {
   LegendaCue *v=NULL; int n, i; double dur=0; int ass, ok; unsigned g=0;
   if(!corpo)return;
   ass=legenda_eh_ass(corpo);
+  pthread_mutex_lock(&trava); ok=ligada; g=geracao; pthread_mutex_unlock(&trava);
+  if (ok && pularExtracao(ass, g)) {
+    pthread_mutex_lock(&trava);
+    if (ligada && geracao==g) corpoGuardar(corpo, ass);
+    pthread_mutex_unlock(&trava);
+    assrender_atualizar(corpo, strlen(corpo), g); return;
+  }
   n=legenda_extrair(corpo,&v);
   for(i=0;i<n;i++){ double d=v[i].fim-v[i].inicio; if(d>dur)dur=d; }
   pthread_mutex_lock(&trava);
   ok=ligada;
-  if(ok){ g=geracao; free(cues);cues=v;nCues=n;maiorDur=dur; v=NULL; }
+  if(ok){ g=geracao; free(cues);cues=v;nCues=n;maiorDur=dur; v=NULL; docAss=ass;
+    corpoGuardar(corpo, ass); }
   pthread_mutex_unlock(&trava);
   if(!ok){ free(v); legenda_definir_corpo(corpo); return; }
-  if (ass) assrender_atualizar(corpo, strlen(corpo), g);
+  if (ass && !libassDesligado()) assrender_atualizar(corpo, strlen(corpo), g);
 }
 
 void legenda_desligar(void) {
   pthread_mutex_lock(&trava);
   preDescartar(i18n("legenda desligada"));
-  ligada=0;geracao++;free(cues);cues=NULL;nCues=0;maiorDur=0;
+  ligada=0;geracao++;free(cues);cues=NULL;nCues=0;maiorDur=0;docAss=0;
+  corpoGuardar(NULL, 0);
   pthread_mutex_unlock(&trava);
   assrender_geracao(geracao);
   assrender_limpar_fontes();

@@ -155,6 +155,7 @@ const char *sessao_usuario(void) { return ""; }
 void debrid_contexto_capturar(DebridContexto *c) { if (c) memset(c, 0, sizeof *c); }
 void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
 void debrid_contexto_sair(void) {}
+void debrid_dica_fonte(const char *h, int i, const char *a, const char *f) { (void)h; (void)i; (void)a; (void)f; }
 unsigned fonteregra_versao(void) { return 0; }
 int detail_aberto(void) { return 0; }
 int detail_indice(void) { return 0; }
@@ -344,7 +345,7 @@ static void pedidoNovoEsperaSlotSemHerdarOrcamento(void) {
   fontefalha_sessao_liberar(fonteFalha);
   fonteFalha = fontefalha_sessao_nova(&configuracao, 3, 1); assert(fonteFalha);
   fonteFalhaManual = 1;
-  assert(pedirProximaFonteVOD(0));
+  assert(pedirProximaFonteVOD(0, 0));
   assert(fontePendenteTipo == FJOB_FALHA && !worker);
   processarFonteJob(); // Reject old DONE clone, then give its slot to latest request.
   assert(worker && fioFonteVivo && fontePendenteTipo == FJOB_NONE);

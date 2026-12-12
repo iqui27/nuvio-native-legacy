@@ -24,6 +24,7 @@ typedef enum {
   MENU_INICIO,
   MENU_EXPLORAR,
   MENU_GUIA,
+  MENU_ESPORTES,
   MENU_BUSCAR,
   MENU_BIBLIOTECA,
   // AGENDA — o calendario das series acompanhadas. Fica DEPOIS da Biblioteca
@@ -32,18 +33,41 @@ typedef enum {
   MENU_AGENDA,
   MENU_PERFIL,
   MENU_AJUSTES,
+  MENU_SERVIDORES,
+#ifdef NV_DESKTOP_UI
+  MENU_LISTAS, MENU_CONQUISTAS, MENU_FONTES, MENU_JUNTOS, MENU_STREAMING,
+#endif
   MENU_N
 } MenuDestino;
 
 // Zera destino e animacao. So e necessario se o app reinicializar a UI; o
 // estado inicial ja e valido sem chamar (destino = MENU_INICIO, barra fora).
 int  menu_iniciar(void);
+void menu_servidores(int conectado);
+// Persistent desktop chrome; search opens the existing Search destination.
+void menu_desktop_busca_desenhar(void);
+#ifdef NV_DESKTOP_UI
+// Destination before the last sidebar choice, for the desktop Guide's Back route.
+int menu_destino_anterior(void);
+void menu_desktop_alternar(void);
+void menu_desktop_expandir(void);
+void menu_desktop_hover(float windowX);
+void menu_desktop_revelar(void);
+void menu_desktop_servico(int index);
+void menu_desktop_perfil(void);
+int menu_desktop_streaming(void);
+int menu_desktop_foco(void);
+#endif
+// Shared active-profile avatar, in the caller's coordinate layer.
+void menu_avatar(float x, float y, float size, float alpha);
 
 // Desliza a barra para dentro E entrega o foco a ela. Chamar com o menu ja
 // aberto nao faz nada, entao e seguro ligar direto no ESQUERDA da home.
 void menu_abrir(void);
 // Fecha sem escolher: o destaque volta para o destino atual.
 void menu_fechar(void);
+// Input within the last 150 ms; defer background catalog work, not motion.
+int menu_ocupado(Uint32 agora);
 // ABRE POR CIMA DE UMA CAMADA que continua viva embaixo (a pagina do titulo):
 // DIREITA/Voltar so devolvem o foco a ela; OK num destino (mesmo o atual) fica
 // em menu_escolheu para o app fechar a camada e navegar. `semRailFixa` 1 quando
@@ -55,6 +79,8 @@ int  menu_sobre(void);
 // 1 uma vez quando a pessoa ESCOLHEU algo na barra (destino, rodape, pasta;
 // o Spotlight nao, ele abre por cima) — ao contrario de Voltar/DIREITA por cima. Consome a flag.
 int  menu_escolheu(void);
+// Go to a destination as if it was confirmed in the sidebar (iOS tab bar).
+void menu_ir(int destino);
 
 // 1 enquanto a barra e dona do D-pad. Vira 0 no instante da escolha, ainda com
 // a animacao de saida rodando — e esse o sinal que o conteudo deve usar para
@@ -80,6 +106,7 @@ const char *menu_rotulo(int destino);
 // proposito: trocar de perfil nao e uma aba do app, e uma acao que devolve a
 // pessoa a tela de escolha.
 int  menu_pediu_trocar(void);
+int  menu_pediu_relogio(void);
 // Layout Dinamica: indice de col_folder da pasta de Streaming escolhida na
 // barra (a fileira "Streaming" mora la nesse layout), uma vez; -1 sem pedido.
 // Quem le abre a colecao (vertudo_colecao), como OK na pasta da home.

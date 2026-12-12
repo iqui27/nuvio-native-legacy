@@ -1,376 +1,1312 @@
-// Alternative friends row layouts. Classic rendering stays in amigosfil.c.
-#define AF_FEED_MAX (SV_AMIGOS_MAX * 2)
+// FLUXO 01 · LOTE 4 — Fileira social M5 (B, C1, C2, vazio e carregando).
+//
+// Estilos M5 (ajustes_amigos_estilo):
+//   0 = B  ("Em alta entre amigos" / "Trending with friends", padrao)
+//   1 = C1 ("Diário por dia"       / "Friends' diary" agrupado por dia)
+//   2 = C2 ("Diário por amigo"     / "Friends' diary" agrupado por amigo)
+//
+// Foco unico da Home (decisao do dono 29/11/2026):
+//   - $focus-scale (1,06) a partir do slot fixo, sombra $flow00-shadow,
+//     contorno 1 px $glass-row-focus ($glass-divider em repouso) e brilho
+//     m6_brilho da arte desfocada ABAIXO dos vizinhos (sem aro $accent);
+//   - anel $accent no rosto indica SOMENTE presenca ao vivo (SV_AGORA);
+//   - o convite "Adicione amigos" e o vazio sem atividade recente nao tem arte
+//     e nao desenham brilho.
+
+#define AF_FEED_MAX (SV_AMIGOS_MAX * 3)
+#define AF_B_AMIGOS_MAX 8
+
+typedef struct {
+  char imdb[24], titulo[160], tipo[8];
+  char poster[NV_ARTE_URL_MAX], arte[512];
+  int nAmigos, nGostou, temVivo, vivoIdx;
+  int nRostos;
+  char identidades[SV_AMIGOS_MAX][96];
+  char gostaram[SV_AMIGOS_MAX];
+  int amigoIdx[AF_B_AMIGOS_MAX];
+  char nomes[AF_B_AMIGOS_MAX][64];
+  char ids[AF_B_AMIGOS_MAX][96];
+  char avatares[AF_B_AMIGOS_MAX][512];
+  int aoVivo[AF_B_AMIGOS_MAX];
+  int ultTemp, ultEp, vivoTemp, vivoEp, vivoPct, vivoMin;
+  long long maisNovo, maisVelho;
+  char ultPessoa[64], vivoPessoa[64];
+  SvEvento repr;
+} AfGrupoB;
+
 static struct { int amigo, titulo; } afItens[AF_FEED_MAX];
+static AfGrupoB afGrupos[AF_FEED_MAX];
+static SvEvento afDiario[AF_FEED_MAX];
+static int afDiarioAmigo[AF_FEED_MAX];
 static int afN, afEstilo = -1;
-static unsigned afRev = ~0u;
-static GfxRect afFoco;
+static unsigned afRev = ~0u, afCatRev = ~0u;
+static GfxRect afFoco, afAncoraTela, afBaseFocoUlt;
+static int afTemAncora, afTemCartaoFocoUlt, afFocadaUlt, afColUlt;
+static float afFocus[AF_FEED_MAX], afBriA[AF_FEED_MAX], afScrollTarget;
 #ifdef NV_AMIGOSFIL_TESTE
-static GfxRect afUlt[AF_FEED_MAX];   // card rects of the last frame
+static GfxRect afUlt[AF_FEED_MAX];
 #endif
-static int afExemplos, afConviteEntrou;
 static char afId[96], afImdb[24];
+static int afCarregandoForcado = -1;
+static char afCodigoForcado[48];
+static int afPonteOk;
+
+static float afCanal(unsigned c, int s) { return (float)((c >> s) & 255u) / 255.0f; }
+static int   afCanalI(unsigned c, int s) { return (int)((c >> s) & 255u); }
+static float afClamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
+static float afLerp(float a, float b, float t) { return a + (b - a) * t; }
+
+static void afCorTok(GfxRect r, float raioPx, unsigned c, float a) {
+  if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
+  float raio = raioPx > 0.0f ? raioPx / r.h : 0.0f;
+  if (raio > 0.5f) raio = 0.5f;
+  gfx_cor(r, raio, afCanal(c, 24), afCanal(c, 16), afCanal(c, 8), afCanal(c, 0) * a);
+}
+
+static void afAnelTok(GfxRect r, float raioPx, float esp, unsigned c, float a) {
+  if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
+  float raio = raioPx > 0.0f ? raioPx / r.h : 0.0f;
+  if (raio > 0.5f) raio = 0.5f;
+  gfx_anel(r, raio, esp, afCanal(c, 24), afCanal(c, 16), afCanal(c, 8), afCanal(c, 0) * a);
+}
+
+static void afVeu2(GfxRect r, float raioPx, float p0, unsigned c0, float p1, unsigned c1) {
+  const float pos[2] = { p0, p1 };
+  const unsigned cor[2] = { c0, c1 };
+  gfx_degrade(r, raioPx, 0, 2, pos, cor);
+}
+
+static TxtLinha afTxt(TxtEstilo e, const char *s, unsigned c) {
+  return txt_linha(e, s ? s : "", afCanalI(c, 24), afCanalI(c, 16), afCanalI(c, 8), afCanalI(c, 0));
+}
+
+static TxtLinha afTxtCorta(TxtEstilo e, const char *s, unsigned c, float maxW) {
+  return txt_linha_corta(e, s ? s : "", afCanalI(c, 24), afCanalI(c, 16), afCanalI(c, 8), afCanalI(c, 0),
+                         maxW > 8.0f ? maxW : 8.0f);
+}
+
+static void afTxtEm(TxtLinha l, float x, float y, float a) {
+  if (l.tex && a > 0.002f) txt_desenhar_alpha(l, x, y, a);
+}
+
+static void afContorno(GfxRect r, float raioPx, float f, float a) {
+  afAnelTok(r, raioPx, NV_BORDER_FLOW00_HAIRLINE,
+            f > 0.5f ? NV_C_GLASS_ROW_FOCUS : NV_C_GLASS_DIVIDER, a);
+}
+
+static void afPrimeiroNome(const char *nome, char *dst, size_t tam) {
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (!nome || !nome[0]) return;
+  size_t k = 0;
+  while (nome[k] && nome[k] != ' ' && k + 1 < tam) { dst[k] = nome[k]; k++; }
+  dst[k] = 0;
+}
+
+static int afEventoElegivel(const SvEvento *e) {
+  if (!e || !e->imdb[0]) return 0;
+  switch (e->acao) {
+    case SV_AGORA: case SV_INICIO: case SV_FIM:
+    case SV_REACAO: case SV_AVALIOU: case SV_JUNTO:
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+static int afEventoGostou(const SvEvento *e) {
+  return e && (e->reacao == SV_REAC_GOSTOU || (e->acao == SV_AVALIOU && e->nota >= 70));
+}
+
+static int afCarregando(void) {
+  if (afCarregandoForcado >= 0) return afCarregandoForcado;
+  if (socialvis_n_amigos() > 0 || socialvis_n_eventos() > 0) return 0;
+  return sessao_logada() && sync_estado() != SYNC_PRONTO && !sync_ultimo_ok();
+}
+
+void amigosfil_definir_carregando(int estado) {
+  afCarregandoForcado = estado;
+  afRev = ~0u;
+}
+
+void amigosfil_definir_codigo_proprio(const char *codigo) {
+  snprintf(afCodigoForcado, sizeof afCodigoForcado, "%s", codigo ? codigo : "");
+}
+
+static void afMontar(void);
+
+static int afSemAtividade(void) {
+  if (afCarregando()) return 0;
+  if (socialvis_n_amigos() <= 0) return 0;
+  afMontar();
+  return afN <= 0;
+}
 
 static const SvAmigo *afAmigo(int i) {
-  return i >= 0 && i < afN ? socialvis_amigo(afItens[i].amigo) : NULL;
+  int est = ajustes_amigos_estilo();
+  if (i < 0 || i >= afN) return NULL;
+  if (est == 0) {
+    int ai = afGrupos[i].nRostos > 0 ? afGrupos[i].amigoIdx[0] : -1;
+    return ai >= 0 ? socialvis_amigo(ai) : NULL;
+  }
+  if (est == 1) return afDiarioAmigo[i] >= 0 ? socialvis_amigo(afDiarioAmigo[i]) : NULL;
+  return afItens[i].amigo >= 0 ? socialvis_amigo(afItens[i].amigo) : NULL;
 }
+
 static const SvEvento *afEvento(int i) {
-  const SvAmigo *a = afAmigo(i);
-  return a && afItens[i].titulo >= 0 ? &a->tit[afItens[i].titulo] : NULL;
+  int est = ajustes_amigos_estilo();
+  if (i < 0 || i >= afN) return NULL;
+  if (est == 0) return &afGrupos[i].repr;
+  if (est == 1) return &afDiario[i];
+  const SvAmigo *a = afItens[i].amigo >= 0 ? socialvis_amigo(afItens[i].amigo) : NULL;
+  return a && afItens[i].titulo >= 0 && afItens[i].titulo < a->nTit ? &a->tit[afItens[i].titulo] : NULL;
 }
-static void afMontar(void) {
-  int estilo = ajustes_amigos_estilo();
-  unsigned rev = socialvis_revisao();
-  if (afRev == rev && afEstilo == estilo) return;
-  int mudouEstilo = afEstilo != estilo;
-  afRev = rev; afEstilo = estilo; afN = 0;
-  if (mudouEstilo) { scroll = vScroll = 0.0f; dentro = -1; colAnt = -1; afId[0] = afImdb[0] = 0; }
-  int usados[SV_AMIGOS_MAX] = {0};
-  for (int pass = 0; pass < 2; pass++) {
-    for (int i = 0; i < socialvis_n_amigos(); i++) {
-      const SvAmigo *a = socialvis_amigo(i);
-      int max = estilo == 2 || estilo == 3 ? 1 : 2;
-      if (!a->nTit && pass == 1 && afN < AF_FEED_MAX) {
-        afItens[afN].amigo = i; afItens[afN++].titulo = -1;
-      }
-      for (int j = 0; j < a->nTit && usados[i] < max && afN < AF_FEED_MAX; j++) {
-        const SvEvento *e = &a->tit[j];
-        if ((e->acao == SV_AGORA) != (pass == 0)) continue;
-        if (estilo == 4) {
-          int repetido = 0;
-          for (int k = 0; k < afN; k++) {
-            const SvEvento *other = afEvento(k);
-            if (other && e->imdb[0] && !strcmp(e->imdb, other->imdb)) repetido = 1;
-          }
-          if (repetido) continue;
-        }
-        afItens[afN].amigo = i; afItens[afN++].titulo = j; usados[i]++;
-      }
+
+static int afAcharAmigoPorId(const char *pessoaId, const char *nome) {
+  int n = socialvis_n_amigos();
+  for (int i = 0; i < n; i++) {
+    const SvAmigo *a = socialvis_amigo(i);
+    if (!a) continue;
+    if (pessoaId && pessoaId[0] && !strcmp(a->id, pessoaId)) return i;
+  }
+  for (int i = 0; i < n; i++) {
+    const SvAmigo *a = socialvis_amigo(i);
+    if (!a) continue;
+    if (nome && nome[0] && !strcmp(a->nome, nome)) return i;
+  }
+  return -1;
+}
+
+static void afAcumularB(const SvEvento *e, int idxAmigoFallback) {
+  if (!afEventoElegivel(e)) return;
+  int g = -1;
+  for (int i = 0; i < afN; i++) {
+    if (!strcmp(afGrupos[i].imdb, e->imdb)) { g = i; break; }
+  }
+  if (g < 0) {
+    if (afN >= AF_FEED_MAX) return;
+    g = afN++;
+    memset(&afGrupos[g], 0, sizeof afGrupos[g]);
+    afGrupos[g].vivoIdx = -1;
+    snprintf(afGrupos[g].imdb, sizeof afGrupos[g].imdb, "%s", e->imdb);
+    snprintf(afGrupos[g].titulo, sizeof afGrupos[g].titulo, "%s", e->titulo);
+    snprintf(afGrupos[g].tipo, sizeof afGrupos[g].tipo, "%s", e->tipo);
+    snprintf(afGrupos[g].poster, sizeof afGrupos[g].poster, "%s", e->poster);
+    snprintf(afGrupos[g].arte, sizeof afGrupos[g].arte, "%s", e->arte);
+    afGrupos[g].repr = *e;
+  } else {
+    if (!afGrupos[g].titulo[0] && e->titulo[0])
+      snprintf(afGrupos[g].titulo, sizeof afGrupos[g].titulo, "%s", e->titulo);
+    if (!afGrupos[g].poster[0] && e->poster[0])
+      snprintf(afGrupos[g].poster, sizeof afGrupos[g].poster, "%s", e->poster);
+    if (!afGrupos[g].arte[0] && e->arte[0])
+      snprintf(afGrupos[g].arte, sizeof afGrupos[g].arte, "%s", e->arte);
+  }
+  AfGrupoB *b = &afGrupos[g];
+  int ai = afAcharAmigoPorId(e->pessoaId, e->pessoaNome);
+  if (ai < 0) ai = idxAmigoFallback;
+  const SvAmigo *am = ai >= 0 ? socialvis_amigo(ai) : NULL;
+  const char *pid = e->pessoaId[0] ? e->pessoaId : (am ? am->id : e->pessoaNome);
+  const char *pnome = e->pessoaNome[0] ? e->pessoaNome : (am ? am->nome : "");
+  const char *pavatar = e->pessoaAvatar[0] ? e->pessoaAvatar : (am ? am->avatar : "");
+
+  // A contagem que ordena Em alta nao cabe nos oito rostos exibidos. O id e a
+  // identidade primaria; o nome so entra porque `pid` ja cai nele quando nao
+  // ha id nenhum. Assim dois amigos com o mesmo nome continuam separados, e a
+  // segunda atividade da mesma pessoa nao vira um amigo a mais.
+  int idIdx = -1;
+  for (int k = 0; k < b->nAmigos; k++) {
+    if (!strcmp(b->identidades[k], pid)) { idIdx = k; break; }
+  }
+  if (idIdx < 0 && b->nAmigos < SV_AMIGOS_MAX) {
+    idIdx = b->nAmigos;
+    snprintf(b->identidades[idIdx], sizeof b->identidades[idIdx], "%s", pid);
+    b->nAmigos++;
+  }
+  if (idIdx >= 0 && afEventoGostou(e) && !b->gostaram[idIdx]) {
+    b->gostaram[idIdx] = 1;
+    b->nGostou++;
+  }
+
+  int ja = -1;
+  for (int k = 0; k < b->nRostos && k < AF_B_AMIGOS_MAX; k++) {
+    if (!strcmp(b->ids[k], pid)) { ja = k; break; }
+  }
+  if (ja < 0 && b->nRostos < AF_B_AMIGOS_MAX) {
+    int k = b->nRostos++;
+    b->amigoIdx[k] = ai;
+    snprintf(b->ids[k], sizeof b->ids[k], "%s", pid);
+    snprintf(b->nomes[k], sizeof b->nomes[k], "%s", pnome);
+    snprintf(b->avatares[k], sizeof b->avatares[k], "%s", pavatar);
+    b->aoVivo[k] = (e->acao == SV_AGORA);
+    ja = k;
+  } else if (ja >= 0 && e->acao == SV_AGORA) {
+    b->aoVivo[ja] = 1;
+  }
+
+  if (e->acao == SV_AGORA && !b->temVivo) {
+    b->temVivo = 1;
+    b->vivoIdx = ja;
+    b->vivoTemp = e->temporada;
+    b->vivoEp = e->episodio;
+    b->vivoPct = e->pct;
+    b->vivoMin = e->restanteMin;
+    afPrimeiroNome(pnome, b->vivoPessoa, sizeof b->vivoPessoa);
+  }
+  if (e->quando >= b->maisNovo) {
+    if (e->quando > b->maisNovo || !b->ultPessoa[0]) {
+      b->maisNovo = e->quando;
+      b->ultTemp = e->temporada;
+      b->ultEp = e->episodio;
+      afPrimeiroNome(pnome, b->ultPessoa, sizeof b->ultPessoa);
+      b->repr = *e;
     }
   }
-  // Live first, then newest known events, preserving stable ties.
-  if (estilo != 2 && estilo != 3) for (int i = 1; i < afN; i++) {
+  if (e->quando > 0 && (b->maisVelho == 0 || e->quando < b->maisVelho))
+    b->maisVelho = e->quando;
+}
+
+static void afMontar(void) {
+  int estilo = ajustes_amigos_estilo();
+  if (estilo < 0 || estilo > 2) estilo = 0;
+  unsigned rev = socialvis_revisao(), crev = cat_revisao();
+  if (afRev == rev && afCatRev == crev && afEstilo == estilo) return;
+  int mudouEstilo = afEstilo != estilo;
+  afRev = rev; afCatRev = crev; afEstilo = estilo; afN = 0;
+  if (mudouEstilo) {
+    scroll = vScroll = afScrollTarget = 0.0f;
+    memset(afFocus, 0, sizeof afFocus);
+    memset(afBriA, 0, sizeof afBriA);
+    dentro = -1; colAnt = -1; afId[0] = afImdb[0] = 0;
+  }
+
+  if (estilo == 0) {
+    int nb = socialvis_n_brutos();
+    if (nb > 0) {
+      for (int i = 0; i < nb; i++) {
+        const SvEvento *e = socialvis_bruto(i);
+        if (e) afAcumularB(e, -1);
+      }
+    } else {
+      for (int i = 0; i < socialvis_n_amigos(); i++) {
+        const SvAmigo *a = socialvis_amigo(i);
+        if (!a) continue;
+        for (int j = 0; j < a->nTit; j++) afAcumularB(&a->tit[j], i);
+      }
+    }
+    for (int i = 1; i < afN; i++) {
+      for (int j = i; j > 0; j--) {
+        const AfGrupoB *a = &afGrupos[j], *b = &afGrupos[j - 1];
+        int sobe = a->nAmigos > b->nAmigos ||
+                   (a->nAmigos == b->nAmigos && a->temVivo > b->temVivo) ||
+                   (a->nAmigos == b->nAmigos && a->temVivo == b->temVivo && a->maisNovo > b->maisNovo);
+        if (!sobe) break;
+        AfGrupoB tmp = afGrupos[j];
+        afGrupos[j] = afGrupos[j - 1];
+        afGrupos[j - 1] = tmp;
+      }
+    }
+    return;
+  }
+
+  if (estilo == 1) {
+    int ne = socialvis_n_eventos();
+    if (ne > 0) {
+      for (int i = 0; i < ne && afN < AF_FEED_MAX; i++) {
+        const SvEvento *e = socialvis_evento(i);
+        if (!afEventoElegivel(e)) continue;
+        afDiario[afN] = *e;
+        afDiarioAmigo[afN] = afAcharAmigoPorId(e->pessoaId, e->pessoaNome);
+        afN++;
+      }
+    } else {
+      for (int i = 0; i < socialvis_n_amigos(); i++) {
+        const SvAmigo *a = socialvis_amigo(i);
+        if (!a) continue;
+        for (int j = 0; j < a->nTit && afN < AF_FEED_MAX; j++) {
+          if (!afEventoElegivel(&a->tit[j])) continue;
+          afDiario[afN] = a->tit[j];
+          if (!afDiario[afN].pessoaNome[0])
+            snprintf(afDiario[afN].pessoaNome, sizeof afDiario[afN].pessoaNome, "%s", a->nome);
+          if (!afDiario[afN].pessoaId[0])
+            snprintf(afDiario[afN].pessoaId, sizeof afDiario[afN].pessoaId, "%s", a->id);
+          if (!afDiario[afN].pessoaAvatar[0])
+            snprintf(afDiario[afN].pessoaAvatar, sizeof afDiario[afN].pessoaAvatar, "%s", a->avatar);
+          afDiarioAmigo[afN] = i;
+          afN++;
+        }
+      }
+      for (int i = 1; i < afN; i++) {
+        for (int j = i; j > 0; j--) {
+          const SvEvento *a = &afDiario[j], *b = &afDiario[j - 1];
+          int la = a->acao == SV_AGORA, lb = b->acao == SV_AGORA;
+          if (la < lb || (la == lb && a->quando <= b->quando)) break;
+          SvEvento te = afDiario[j]; int ta = afDiarioAmigo[j];
+          afDiario[j] = afDiario[j - 1]; afDiarioAmigo[j] = afDiarioAmigo[j - 1];
+          afDiario[j - 1] = te; afDiarioAmigo[j - 1] = ta;
+        }
+      }
+    }
+    return;
+  }
+
+  for (int i = 0; i < socialvis_n_amigos() && afN < AF_FEED_MAX; i++) {
+    const SvAmigo *a = socialvis_amigo(i);
+    if (!a) continue;
+    int t0 = -1;
+    for (int j = 0; j < a->nTit; j++) {
+      if (afEventoElegivel(&a->tit[j])) { t0 = j; break; }
+    }
+    if (t0 < 0) continue;
+    afItens[afN].amigo = i;
+    afItens[afN].titulo = t0;
+    afN++;
+  }
+  for (int i = 1; i < afN; i++) {
     for (int j = i; j > 0; j--) {
-      const SvEvento *a = afEvento(j), *b = afEvento(j - 1);
-      int liveA = a && a->acao == SV_AGORA, liveB = b && b->acao == SV_AGORA;
-      if (liveA < liveB || (liveA == liveB && (!a || (b && a->quando <= b->quando)))) break;
+      const SvAmigo *aa = socialvis_amigo(afItens[j].amigo);
+      const SvAmigo *bb = socialvis_amigo(afItens[j - 1].amigo);
+      const SvEvento *ea = aa ? &aa->tit[afItens[j].titulo] : NULL;
+      const SvEvento *eb = bb ? &bb->tit[afItens[j - 1].titulo] : NULL;
+      int la = (aa && aa->agora) || (ea && ea->acao == SV_AGORA);
+      int lb = (bb && bb->agora) || (eb && eb->acao == SV_AGORA);
+      long long qa = ea ? ea->quando : 0, qb = eb ? eb->quando : 0;
+      if (la < lb || (la == lb && qa <= qb)) break;
       int am = afItens[j].amigo, ti = afItens[j].titulo;
       afItens[j] = afItens[j - 1];
       afItens[j - 1].amigo = am; afItens[j - 1].titulo = ti;
     }
   }
-  if (estilo == 1) {
-    int live = 0;
-    while (live < afN && afEvento(live) && afEvento(live)->acao == SV_AGORA) live++;
-    if (afN > live + 3) afN = live + 3;
-  }
 }
+
 static int afNum(void) { afMontar(); return afN; }
-static int afVivos(void) {
-  int n = 0;
-  while (n < afN && afEvento(n) && afEvento(n)->acao == SV_AGORA) n++;
-  return n;
+
+static void afMedidas(int s, float *w, float *h, float *fw, float *fh, float *passo, float *dy) {
+  if (afCarregando()) {
+    if (s == 1) { *w = 360.0f; *h = 236.0f; *fw = 382.0f; *fh = 250.0f; *passo = 384.0f; *dy = 40.0f; return; }
+    if (s == 2) { *w = 520.0f; *h = 236.0f; *fw = 551.0f; *fh = 250.0f; *passo = 544.0f; *dy = 0.0f; return; }
+    *w = 420.0f; *h = 236.0f; *fw = 445.0f; *fh = 250.0f; *passo = 444.0f; *dy = 0.0f; return;
+  }
+  if (socialvis_n_amigos() == 0 || afSemAtividade()) {
+    *w = 880.0f; *h = 236.0f; *fw = 933.0f; *fh = 250.0f; *passo = 904.0f; *dy = 0.0f; return;
+  }
+  if (s == 1) { *w = 360.0f; *h = 236.0f; *fw = 382.0f; *fh = 250.0f; *passo = 384.0f; *dy = 40.0f; return; }
+  if (s == 2) { *w = 520.0f; *h = 236.0f; *fw = 551.0f; *fh = 250.0f; *passo = 544.0f; *dy = 0.0f; return; }
+  *w = 420.0f; *h = 236.0f; *fw = 445.0f; *fh = 250.0f; *passo = 444.0f; *dy = 0.0f;
 }
-static float afDetalheX(float x0) {
-  return fminf(x0 + 144 + afN * 112 + 16, amigosfilDireita() - 424);
-}
+
 static GfxRect afRect(int i, float x0, float y) {
+  float w, h, fw, fh, passo, dy;
+  afMedidas(ajustes_amigos_estilo(), &w, &h, &fw, &fh, &passo, &dy);
+  return (GfxRect){ x0 + (float)i * passo, y + dy, w, h };
+}
+
+static GfxRect afRectCrescido(GfxRect base, int s, float f) {
+  float w, h, fw, fh, passo, dy, k = afClamp01(f);
+  afMedidas(s, &w, &h, &fw, &fh, &passo, &dy);
+  float cw = afLerp(w, fw, k), ch = afLerp(h, fh, k);
+  return (GfxRect){ base.x + (base.w - cw) * 0.5f, base.y + (base.h - ch) * 0.5f, cw, ch };
+}
+
+static const char *afArteDeitada(const SvEvento *e) {
+  if (!e) return "";
+  int k = e->imdb[0] ? cat_indice_por_imdb(e->imdb) : -1;
+  const CatItem *it = k >= 0 ? cat_item(k) : NULL;
+  const char *u = it ? artehero_url_card_fonte(it, ajustes_hero_fonte(), ajustes_hero_arte_diferente()) : NULL;
+  if (u && u[0]) return u;
+  if (e->arte[0]) return e->arte;
+  if (it && it->backdrop[0]) return it->backdrop;
+  return e->poster;
+}
+
+static const char *afPosterUrl(const SvEvento *e) {
+  if (!e) return "";
+  if (e->poster[0]) return e->poster;
+  int k = e->imdb[0] ? cat_indice_por_imdb(e->imdb) : -1;
+  const CatItem *it = k >= 0 ? cat_item(k) : NULL;
+  if (it && it->poster[0]) return it->poster;
+  return e->arte;
+}
+
+static void afQuandoCurto(long long quando, char *dst, size_t tam) {
+  static const char *const DIAS[7] = { "Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb" };
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (quando <= 0) return;
+  time_t agoraT = time(NULL), qT = (time_t)quando;
+  long long d = (long long)agoraT - quando;
+  if (d < 0) d = 0;
+  if (d < 90) { snprintf(dst, tam, "%s", i18n("agora mesmo")); return; }
+  if (d < 3600) {
+    int m = (int)(d / 60);
+    if (m < 1) m = 1;
+    snprintf(dst, tam, i18n("há %d min"), m);
+    return;
+  }
+  struct tm tq, tn;
+  localtime_r(&qT, &tq);
+  localtime_r(&agoraT, &tn);
+  if ((tq.tm_year == tn.tm_year && tq.tm_yday == tn.tm_yday) || d < 18 * 3600) {
+    int h = (int)((d + 1800) / 3600);
+    if (h < 1) h = 1;
+    snprintf(dst, tam, i18n("há %d h"), h);
+    return;
+  }
+  long long diasCal = (long long)(agoraT / 86400) - (long long)(quando / 86400);
+  if (diasCal <= 1 || d < 40 * 3600) {
+    snprintf(dst, tam, "%s", i18n("ontem"));
+    return;
+  }
+  if (d < 7 * 86400 && tq.tm_wday >= 0 && tq.tm_wday < 7) {
+    snprintf(dst, tam, "%s", i18n(DIAS[tq.tm_wday]));
+    return;
+  }
+  snprintf(dst, tam, "%02d/%02d", tq.tm_mday, tq.tm_mon + 1);
+}
+
+static int afDiaGrupo(const SvEvento *e, char *rot, size_t tam) {
+  static const char *const DIAS[7] = { "Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb" };
+  if (rot && tam) rot[0] = 0;
+  if (!e || e->quando <= 0) {
+    if (rot && tam) snprintf(rot, tam, "%s", i18n("Recentes"));
+    return 100;
+  }
+  time_t agoraT = time(NULL), qT = (time_t)e->quando;
+  long long d = (long long)agoraT - e->quando;
+  if (d < 0) d = 0;
+  struct tm tq, tn;
+  localtime_r(&qT, &tq);
+  localtime_r(&agoraT, &tn);
+  if (e->acao == SV_AGORA || (tq.tm_year == tn.tm_year && tq.tm_yday == tn.tm_yday) || d < 18 * 3600) {
+    if (rot && tam) snprintf(rot, tam, "%s", i18n("Hoje"));
+    return 0;
+  }
+  if (d < 44 * 3600) {
+    if (rot && tam) snprintf(rot, tam, "%s", i18n("Ontem"));
+    return 1;
+  }
+  if (d < 7 * 86400 && tq.tm_wday >= 0 && tq.tm_wday < 7) {
+    if (rot && tam) snprintf(rot, tam, "%s", i18n(DIAS[tq.tm_wday]));
+    return 2 + tq.tm_wday;
+  }
+  if (rot && tam) snprintf(rot, tam, "%02d/%02d", tq.tm_mday, tq.tm_mon + 1);
+  return 20 + tq.tm_mon * 32 + tq.tm_mday;
+}
+
+static void afAvatarM5(GfxRect r, const char *url, const char *nome, const char *id, int aoVivo, float a) {
+  GfxRect aroEscuro = { r.x - 2.0f, r.y - 2.0f, r.w + 4.0f, r.h + 4.0f };
+  afCorTok(aroEscuro, NV_R_PILL, NV_C_BG_NEUTRAL, a);
+  if (aoVivo) {
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    GfxRect aroPres = { r.x - 5.0f, r.y - 5.0f, r.w + 10.0f, r.h + 10.0f };
+    GfxRect apoio   = { r.x - 2.5f, r.y - 2.5f, r.w + 5.0f, r.h + 5.0f };
+    gfx_cor(aroPres, 0.5f, ar, ag, ab, a);
+    afCorTok(apoio, NV_R_PILL, NV_C_BG_NEUTRAL, a);
+  }
+  svd_avatar(r, url, nome, id, a);
+}
+
+static const char *afTituloFileiraPonte(void) {
   int s = ajustes_amigos_estilo();
-  GfxRect r = { x0, y + 8.0f, NV_DESTAQUE_W, NV_DESTAQUE_H };
-  if (s == 1) {
-    int vivos = afVivos();
-    if (i < vivos) { r.x += i * 584.0f; r.w = 560.0f; r.h = 236.0f; }
-    else {
-      int k = i - vivos;
-      r.x += vivos * 584.0f;
-      r.y += 36.0f + k * 64.0f;
-      r.w = 480.0f; r.h = 64.0f;
+  if (afCarregando()) {
+    return (s == 1 || s == 2) ? i18n("Diário dos amigos") : i18n("Amigos assistindo");
+  }
+  if (socialvis_n_amigos() == 0 || afSemAtividade()) return i18n("Amigos assistindo");
+  return s == 0 ? i18n("Em alta entre amigos") : i18n("Diário dos amigos");
+}
+
+static void afLinhaHeroPonte(char *dst, size_t tam) {
+  if (!dst || !tam) return;
+  dst[0] = 0;
+  if (afCarregando()) return;
+  if (socialvis_n_amigos() == 0 || afSemAtividade()) {
+    snprintf(dst, tam, "%s", i18n("As escolhas dos seus amigos aparecem aqui"));
+    return;
+  }
+  afMontar();
+  int c = afColUlt >= 0 && afColUlt < afN ? afColUlt : 0;
+  if (c >= afN) return;
+  int s = ajustes_amigos_estilo();
+  if (s == 0) {
+    const AfGrupoB *b = &afGrupos[c];
+    char p1[96], p2[96] = "";
+    snprintf(p1, sizeof p1, b->nAmigos == 1 ? i18n("%d amigo assistiu") : i18n("%d amigos assistiram"),
+             b->nAmigos);
+    int k = b->imdb[0] ? cat_indice_por_imdb(b->imdb) : -1;
+    const CatItem *ci = k >= 0 ? cat_item(k) : NULL;
+    int visto = (ci && cat_visto(ci)) || socialvis_meu_estado(b->imdb, NULL, NULL, NULL) == 2;
+    if (visto) {
+      snprintf(p2, sizeof p2, "%s", i18n("você já assistiu"));
+    } else if (b->ultTemp > 0 && b->ultEp > 0 && b->ultPessoa[0]) {
+      char se[32];
+      snprintf(se, sizeof se, i18n("T%dE%d"), b->ultTemp, b->ultEp);
+      snprintf(p2, sizeof p2, i18n("último %s (%s)"), se, b->ultPessoa);
+    } else if (b->nGostou > 0) {
+      snprintf(p2, sizeof p2, b->nGostou == 1 ? i18n("%d curtiu") : i18n("%d curtiram"), b->nGostou);
     }
-  } else if (s == 2 || s == 4) {
-    r.x += i * 228.0f; r.w = 204.0f; r.h = 306.0f;
-  } else if (s == 3) {
-    r.x += 144 + i * 112.0f; r.y += 8; r.w = 96.0f; r.h = 80.0f;
-  } else r.x += i * (NV_DESTAQUE_W + 24.0f);
-  return r;
-}
-static void afTexto(const char *s, float x, float y, float w, int fonte, float alpha) {
-  TxtLinha t = txt_linha_corta(fonte, s, 238, 238, 244, 255, w);
-  txt_desenhar_alpha(t, x, y, alpha);
-}
-// The Home card corner (home.c raioDe): the setting's radius, capped for small cards.
-static float afRaio(GfxRect r) {
-  float v = ajustes_raio_poster_px() / r.h, teto = 0.5f * r.w / r.h;
-  return fminf(v, fminf(0.5f, teto));
-}
-// The Home card focus: accent ring outside the card, or 6% growth with the border off.
-static void afFocar(GfxRect *r, float raio, int foco) {
-  if (!foco) return;
-  if (ajustes_borda_foco()) {
-    svd_aro_foco(*r, raio, 1.0f, 1.0f);
-    afFoco = (GfxRect){r->x - NV_ANEL_FOCO, r->y - NV_ANEL_FOCO, r->w + 2 * NV_ANEL_FOCO, r->h + 2 * NV_ANEL_FOCO};
-  } else {
-    r->x -= r->w * 0.03f; r->y -= r->h * 0.03f; r->w *= 1.06f; r->h *= 1.06f;
-    afFoco = *r;
+    if (p2[0]) snprintf(dst, tam, "%s \xc2\xb7 %s", p1, p2);
+    else snprintf(dst, tam, "%s", p1);
+    return;
+  }
+  if (s == 1) {
+    const SvEvento *e = &afDiario[c];
+    char nome[64], q[48];
+    afPrimeiroNome(e->pessoaNome, nome, sizeof nome);
+    afQuandoCurto(e->quando, q, sizeof q);
+    const char *verbo = e->acao == SV_AGORA ? i18n("está vendo")
+                      : e->acao == SV_INICIO ? i18n("começou") : i18n("terminou");
+    char base[140];
+    snprintf(base, sizeof base, "%s %s", nome, verbo);
+    if (afEventoGostou(e) && q[0])
+      snprintf(dst, tam, "%s \xc2\xb7 %s \xc2\xb7 %s", base, i18n("curtiu"), q);
+    else if (afEventoGostou(e))
+      snprintf(dst, tam, "%s \xc2\xb7 %s", base, i18n("curtiu"));
+    else if (q[0])
+      snprintf(dst, tam, "%s \xc2\xb7 %s", base, q);
+    else
+      snprintf(dst, tam, "%s", base);
+    return;
+  }
+  {
+    const SvAmigo *am = afAmigo(c);
+    const SvEvento *e = afEvento(c);
+    if (!am || !e) return;
+    char nome[64], q[48], se[32] = "", ac[96];
+    afPrimeiroNome(am->nome, nome, sizeof nome);
+    afQuandoCurto(e->quando, q, sizeof q);
+    if (e->temporada > 0 && e->episodio > 0)
+      snprintf(se, sizeof se, i18n("T%dE%d"), e->temporada, e->episodio);
+    const char *verbo = e->acao == SV_AGORA ? i18n("está vendo")
+                      : e->acao == SV_INICIO ? i18n("começou") : i18n("terminou");
+    if (se[0]) snprintf(ac, sizeof ac, "%s %s", verbo, se);
+    else snprintf(ac, sizeof ac, "%s", verbo);
+    if (q[0]) snprintf(dst, tam, "%s \xc2\xb7 %s \xc2\xb7 %s", nome, ac, q);
+    else snprintf(dst, tam, "%s \xc2\xb7 %s", nome, ac);
   }
 }
-static void afLegenda(int i, GfxRect r, float alpha) {
-  const SvAmigo *a = afAmigo(i);
+
+static float afAlturaTotalPonte(int dinamica) {
+  if (dinamica && !afCarregando() && socialvis_n_amigos() > 0 && !afSemAtividade() &&
+      ajustes_amigos_estilo() == 0) {
+    for (int i = 0; i < afN; i++) if (afGrupos[i].temVivo) return 456.0f;
+  }
+  return 386.0f;
+}
+
+static int afAncoraFocoPonte(GfxRect *out) {
+  if (!afTemAncora || !out) return 0;
+  *out = afAncoraTela;
+  return 1;
+}
+
+static const char *afArteFocoPonte(void) {
+  if (afCarregando() || socialvis_n_amigos() == 0 || afSemAtividade()) return NULL;
+  afMontar();
+  int c = afColUlt >= 0 && afColUlt < afN ? afColUlt : 0;
+  const SvEvento *e = afEvento(c);
+  if (!e) return NULL;
+  const char *u = afArteDeitada(e);
+  return u && u[0] ? u : afPosterUrl(e);
+}
+
+static void afDesenharCartaoB(int i, GfxRect base, float f, int foco, float a);
+static void afDesenharCartaoC1(int i, GfxRect base, float f, int foco, float a);
+static void afDesenharCartaoC2(int i, GfxRect base, float f, int foco, float a);
+
+static int afCartaoFocoPorCimaPonte(void) {
+  if (!afTemCartaoFocoUlt || afCarregando() || socialvis_n_amigos() == 0 || afSemAtividade()) return 0;
+  int cf = afColUlt;
+  if (cf < 0 || cf >= afN) return 0;
+  int s = ajustes_amigos_estilo();
+  if (s == 0) afDesenharCartaoB(cf, afBaseFocoUlt, afFocus[cf], 1, 1.0f);
+  else if (s == 1) afDesenharCartaoC1(cf, afBaseFocoUlt, afFocus[cf], 1, 1.0f);
+  else afDesenharCartaoC2(cf, afBaseFocoUlt, afFocus[cf], 1, 1.0f);
+  return 1;
+}
+
+static void afRegistrarPonte(void) {
+  if (afPonteOk) return;
+  static const M6SocialPonte P = {
+    .carregando = afCarregando,
+    .sem_atividade = afSemAtividade,
+    .titulo_fileira = afTituloFileiraPonte,
+    .linha_hero = afLinhaHeroPonte,
+    .altura_total = afAlturaTotalPonte,
+    .ancora_foco = afAncoraFocoPonte,
+    .arte_foco = afArteFocoPonte,
+    .cartao_foco_por_cima = afCartaoFocoPorCimaPonte,
+  };
+  m6_social_vincular(&P);
+  afPonteOk = 1;
+}
+
+static void afLogoOuTituloB(const CatItem *ci, const char *titulo, GfxRect capa, float f, float a) {
+  float pad = afLerp(18.0f, 19.0f, f);
+  const char *u = ci && ci->logo[0] ? artehero_logo_sessao_larg(ci, 210.0f) : NULL;
+  GLuint tl = u ? tex_obter_logo_larg(u, 210.0f) : 0;
+  float asp = tl ? tex_aspecto(u) : 0.0f;
+  if (tl && asp > 0.01f) {
+    float maxW = afLerp(196.0f, 208.0f, f), maxH = afLerp(54.0f, 58.0f, f);
+    float w = maxW, h = w / asp;
+    if (h > maxH) { h = maxH; w = h * asp; }
+    if (tex_marca_escura(u) == 1) {
+      gfx_tex_aspect_atual = 0.0f;
+      gfx_rect((GfxRect){ capa.x + pad, capa.y + pad, w, h }, tl, GFX_MARCA, 0, 0, 0, 0.0f, 1, 1, 1, a);
+    } else {
+      gfx_logo((GfxRect){ capa.x + pad, capa.y + pad, w, h }, tl, a);
+    }
+    return;
+  }
+  const char *nome = titulo && titulo[0] ? titulo : (ci ? ci->titulo : "");
+  if (nome && nome[0])
+    txt_bloco(TXT_M6_TITULO, nome, afCanalI(NV_C_GLASS_FG, 24), afCanalI(NV_C_GLASS_FG, 16),
+              afCanalI(NV_C_GLASS_FG, 8), capa.x + pad, capa.y + pad, capa.w - pad * 2.0f - 110.0f,
+              34.0f, a, 2);
+}
+
+static void afListaNomesB(const AfGrupoB *b, char *dst, size_t tam) {
+  char n0[40] = "", n1[40] = "", n2[40] = "", base[160] = "";
+  int q = b->nAmigos < AF_B_AMIGOS_MAX ? b->nAmigos : AF_B_AMIGOS_MAX;
+  if (q > 0) afPrimeiroNome(b->nomes[0], n0, sizeof n0);
+  if (q > 1) afPrimeiroNome(b->nomes[1], n1, sizeof n1);
+  if (q > 2) afPrimeiroNome(b->nomes[2], n2, sizeof n2);
+  if (b->nAmigos <= 1) snprintf(base, sizeof base, "%s", n0);
+  else if (b->nAmigos == 2) snprintf(base, sizeof base, i18n("%s e %s"), n0, n1);
+  else if (b->nAmigos == 3) {
+    char par[96];
+    snprintf(par, sizeof par, i18n("%s e %s"), n1, n2);
+    snprintf(base, sizeof base, "%s, %s", n0, par);
+  } else {
+    snprintf(base, sizeof base, "%s, %s, %s +%d", n0, n1, n2, b->nAmigos - 3);
+  }
+  long long agoraS = (long long)time(NULL);
+  if (b->maisNovo > 0 && agoraS - b->maisNovo < 7LL * 86400LL)
+    snprintf(dst, tam, "%s \xc2\xb7 %s", base, i18n("esta semana"));
+  else if (b->maisNovo > 0 && agoraS - b->maisNovo < 32LL * 86400LL)
+    snprintf(dst, tam, "%s \xc2\xb7 %s", base, i18n("este mês"));
+  else
+    snprintf(dst, tam, "%s", base);
+}
+
+static void afDesenharCartaoB(int i, GfxRect base, float f, int foco, float a) {
+  const AfGrupoB *b = &afGrupos[i];
+  GfxRect capa = afRectCrescido(base, 0, f);
+#ifdef NV_AMIGOSFIL_TESTE
+  afUlt[i] = capa;
+#endif
+  if (foco) { afFoco = capa; afAncoraTela = capa; afTemAncora = 1; }
+  m6_sombra(capa, NV_R_CARD, f, a);
+
+  int idxCat = b->imdb[0] ? cat_indice_por_imdb(b->imdb) : -1;
+  const CatItem *ci = idxCat >= 0 ? cat_item(idxCat) : NULL;
+  const char *u = afArteDeitada(&b->repr);
+  GLuint tex = u && u[0] ? tex_obter_larg(u, base.w) : 0;
+  if (tex) gfx_arte_cover(capa, tex, tex_aspecto(u), NV_R_CARD, 0, a);
+  else afCorTok(capa, NV_R_CARD, NV_C_GLASS_SOLID, a);
+
+  afVeu2((GfxRect){ capa.x, capa.y, capa.w, capa.h * 0.48f }, NV_R_CARD,
+         0.0f, NV_C_FLOW00_HERO_SCRIM_65, 1.0f, NV_C_FLOW00_VIGNETTE_OPEN);
+  afVeu2(capa, NV_R_CARD, 0.36f, NV_C_FLOW00_VIGNETTE_OPEN, 1.0f, NV_C_FLOW00_TITLE_SCRIM);
+
+  afLogoOuTituloB(ci, b->titulo, capa, f, a);
+
+  int visto = (ci && cat_visto(ci)) || socialvis_meu_estado(b->imdb, NULL, NULL, NULL) == 2;
+  if (visto) {
+    TxtLinha lv = afTxt(TXT_M6_CAP_FORTE, i18n("Assistido"), NV_C_GLASS_FG);
+    float pw = 12.0f + 14.0f + 6.0f + (float)lv.w + 12.0f;
+    GfxRect p = { capa.x + capa.w - 14.0f - pw, capa.y + 14.0f, pw, 30.0f };
+    afCorTok(p, NV_R_PILL, NV_C_FLOW00_MEDIA_LABEL_SCRIM, a);
+    gfx_icone((GfxRect){ p.x + 11.0f, p.y + 8.0f, 14.0f, 14.0f }, "check",
+              afCanal(NV_C_GLASS_FG, 24), afCanal(NV_C_GLASS_FG, 16), afCanal(NV_C_GLASS_FG, 8), a);
+    afTxtEm(lv, p.x + 31.0f, p.y + (p.h - (float)lv.h) * 0.5f, a);
+  }
+
+  int mostrar = b->nAmigos < 3 ? b->nAmigos : 3;
+  float ay = capa.y + capa.h - 16.0f - 36.0f;
+  for (int k = 0; k < mostrar; k++) {
+    GfxRect av = { capa.x + 16.0f + (float)k * 26.0f, ay, 36.0f, 36.0f };
+    afAvatarM5(av, b->avatares[k], b->nomes[k], b->ids[k], b->aoVivo[k], a);
+  }
+  if (b->nAmigos > 3) {
+    char mais[16];
+    snprintf(mais, sizeof mais, "+%d", b->nAmigos - 3);
+    TxtLinha lm = afTxt(TXT_M6_CAP_FORTE, mais, NV_C_GLASS_FG);
+    float pw = fmaxf(38.0f, (float)lm.w + 20.0f);
+    GfxRect pm = { capa.x + 16.0f + (float)mostrar * 26.0f + 14.0f, ay + 3.0f, pw, 30.0f };
+    afCorTok(pm, NV_R_PILL, NV_C_FLOW00_MEDIA_LABEL_SCRIM, a);
+    afTxtEm(lm, pm.x + (pm.w - (float)lm.w) * 0.5f, pm.y + (pm.h - (float)lm.h) * 0.5f, a);
+  }
+
+  if (b->nGostou > 0) {
+    char gost[48];
+    snprintf(gost, sizeof gost, b->nGostou == 1 ? i18n("%d curtiu") : i18n("%d curtiram"), b->nGostou);
+    TxtLinha lg = afTxt(TXT_M6_CAP_FORTE, gost, NV_C_GLASS_FG);
+    float pw = 12.0f + 15.0f + 6.0f + (float)lg.w + 12.0f;
+    GfxRect pg = { capa.x + capa.w - 14.0f - pw, ay + 3.0f, pw, 30.0f };
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    afCorTok(pg, NV_R_PILL, NV_C_FLOW00_MEDIA_LABEL_SCRIM, a);
+    gfx_icone((GfxRect){ pg.x + 11.0f, pg.y + 7.5f, 15.0f, 15.0f }, "aj_heart", ar, ag, ab, a);
+    afTxtEm(lg, pg.x + 32.0f, pg.y + (pg.h - (float)lg.h) * 0.5f, a);
+  }
+
+  afContorno(capa, NV_R_CARD, f, a);
+
+  float ty = fmaxf(base.y + base.h, capa.y + capa.h) + 14.0f;
+  char l1[96];
+  snprintf(l1, sizeof l1, b->nAmigos == 1 ? i18n("%d amigo assistiu") : i18n("%d amigos assistiram"),
+           b->nAmigos);
+  TxtLinha t1 = afTxtCorta(TXT_M6_LABEL, l1, NV_C_GLASS_FG, base.w);
+  afTxtEm(t1, base.x, ty, a);
+  ty += (float)t1.h + 8.0f;
+
+  if (b->ultTemp > 0 && b->ultEp > 0) {
+    char se[32], q[48], l2[192];
+    snprintf(se, sizeof se, i18n("T%dE%d"), b->ultTemp, b->ultEp);
+    afQuandoCurto(b->maisNovo, q, sizeof q);
+    const char *epNome = (ci && ci->temporada == b->ultTemp && ci->episodio == b->ultEp && ci->nomeEpisodio[0])
+                       ? ci->nomeEpisodio : b->repr.texto;
+    if (epNome && epNome[0] && b->ultPessoa[0] && q[0])
+      snprintf(l2, sizeof l2, "%s \xc2\xb7 %s \xc2\xb7 %s, %s", se, epNome, b->ultPessoa, q);
+    else if (b->ultPessoa[0] && q[0])
+      snprintf(l2, sizeof l2, "%s \xc2\xb7 %s, %s", se, b->ultPessoa, q);
+    else
+      snprintf(l2, sizeof l2, "%s", se);
+    TxtLinha t2 = afTxtCorta(TXT_M6_CAP_FORTE, l2, NV_C_GLASS_FG_88, base.w);
+    afTxtEm(t2, base.x, ty, a);
+    ty += (float)t2.h + 6.0f;
+  }
+
+  char l3[192];
+  afListaNomesB(b, l3, sizeof l3);
+  TxtLinha t3 = afTxtCorta(TXT_M6_CAP, l3, NV_C_GLASS_FG_55, base.w);
+  afTxtEm(t3, base.x, ty, a);
+  ty += (float)t3.h + 10.0f;
+
+  if (m6_dinamica() && b->temVivo && b->vivoPessoa[0]) {
+    char se[32] = "", vendo[96], mins[48] = "", l4[192];
+    if (b->vivoTemp > 0 && b->vivoEp > 0)
+      snprintf(se, sizeof se, i18n("T%dE%d"), b->vivoTemp, b->vivoEp);
+    if (se[0]) snprintf(vendo, sizeof vendo, i18n("assistindo %s agora"), se);
+    else snprintf(vendo, sizeof vendo, "%s", i18n("está vendo"));
+    int minVistos = b->vivoMin > 0 ? b->vivoMin : (b->vivoPct > 0 ? (b->vivoPct * 50) / 100 : 0);
+    if (minVistos > 0) snprintf(mins, sizeof mins, i18n("%d min vistos"), minVistos);
+    if (mins[0]) snprintf(l4, sizeof l4, "%s \xc2\xb7 %s \xc2\xb7 %s", b->vivoPessoa, vendo, mins);
+    else snprintf(l4, sizeof l4, "%s \xc2\xb7 %s", b->vivoPessoa, vendo);
+    TxtLinha t4 = afTxtCorta(TXT_M6_CAP_FORTE, l4, NV_C_GLASS_FG, base.w);
+    afTxtEm(t4, base.x, ty, a);
+    ty += (float)t4.h + 8.0f;
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    float frac = b->vivoPct > 0 ? afClamp01((float)b->vivoPct / 100.0f) : 0.55f;
+    afCorTok((GfxRect){ base.x, ty, base.w, 4.0f }, NV_R_FLOW00_MICRO, NV_C_GLASS_FG_32, a);
+    gfx_cor((GfxRect){ base.x, ty, fmaxf(8.0f, base.w * frac), 4.0f }, NV_R_FLOW00_MICRO / 4.0f,
+            ar, ag, ab, a);
+  }
+}
+
+static void afDesenharTrilhoDiasC1(float x0, float y, int focada, int coluna, float a) {
+  int i = 0;
+  float ar, ag, ab;
+  ajustes_acento(&ar, &ag, &ab);
+  int focoGrupo = -1;
+  if (afN > 0) {
+    int cf = (focada && coluna >= 0 && coluna < afN) ? coluna : 0;
+    focoGrupo = afDiaGrupo(&afDiario[cf], NULL, 0);
+  }
+  while (i < afN) {
+    char rot[48];
+    int g = afDiaGrupo(&afDiario[i], rot, sizeof rot);
+    int fim = i;
+    while (fim + 1 < afN && afDiaGrupo(&afDiario[fim + 1], NULL, 0) == g) fim++;
+    float spanX = x0 - scroll + (float)i * 384.0f;
+    float spanR = x0 - scroll + (float)fim * 384.0f + 360.0f;
+    if (spanR > x0 + 24.0f && spanX < NV_TELA_W - 48.0f) {
+      int ativo = (g == focoGrupo);
+      TxtLinha l = afTxt(TXT_M6_CAP_FORTE, rot, ativo ? NV_C_GLASS_FG : NV_C_GLASS_FG_66);
+      float lx = fmaxf(spanX, x0);
+      float maxLx = spanR - (float)l.w - 28.0f;
+      if (lx > maxLx) lx = maxLx;
+      if (lx >= x0 - 40.0f && lx + 16.0f + (float)l.w <= NV_TELA_W - 48.0f) {
+        if (ativo) gfx_cor((GfxRect){ lx, y + 10.0f, 8.0f, 8.0f }, 0.5f, ar, ag, ab, a);
+        else afCorTok((GfxRect){ lx, y + 10.0f, 8.0f, 8.0f }, NV_R_PILL, NV_C_GLASS_FG_45, a);
+        afTxtEm(l, lx + 16.0f, y + 4.0f, a);
+        float rx0 = lx + 16.0f + (float)l.w + 14.0f;
+        float rx1 = fminf(spanR, NV_TELA_W - 120.0f);
+        if (rx1 > rx0 + 12.0f)
+          afCorTok((GfxRect){ rx0, y + 14.0f, rx1 - rx0, 1.0f }, 0.0f, NV_C_GLASS_DIVIDER, a);
+      }
+    }
+    i = fim + 1;
+  }
+}
+
+static void afDesenharCartaoC1(int i, GfxRect base, float f, int foco, float a) {
+  const SvEvento *e = &afDiario[i];
+  const SvAmigo *am = afAmigo(i);
+  GfxRect r = afRectCrescido(base, 1, f);
+#ifdef NV_AMIGOSFIL_TESTE
+  afUlt[i] = r;
+#endif
+  if (foco) { afFoco = r; afAncoraTela = r; afTemAncora = 1; }
+  float s = r.w / base.w;
+  m6_sombra(r, NV_R_CARD, f, a);
+  afCorTok(r, NV_R_CARD, NV_C_GLASS_TINTA, 0.82f * a);
+  afCorTok(r, NV_R_CARD, f > 0.5f ? NV_C_GLASS_CHIP : NV_C_GLASS_INFO, a);
+
+  GfxRect pst = { r.x + 16.0f * s, r.y + (r.h - 192.0f * s) * 0.5f, 128.0f * s, 192.0f * s };
+  const char *pu = afPosterUrl(e);
+  GLuint pt = pu && pu[0] ? tex_obter_larg(pu, 140.0f) : 0;
+  if (pt) gfx_arte_cover(pst, pt, tex_aspecto(pu), NV_R_COMPACT, 0, a);
+  else afCorTok(pst, NV_R_COMPACT, NV_C_GLASS_SOLID, a);
+  afAnelTok(pst, NV_R_COMPACT, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
+
+  const char *pnome = e->pessoaNome[0] ? e->pessoaNome : (am ? am->nome : "");
+  const char *pid   = e->pessoaId[0] ? e->pessoaId : (am ? am->id : pnome);
+  const char *pav   = e->pessoaAvatar[0] ? e->pessoaAvatar : (am ? am->avatar : "");
+  GfxRect av = { pst.x + pst.w - 28.0f * s, pst.y + pst.h - 28.0f * s, 32.0f * s, 32.0f * s };
+  afAvatarM5(av, pav, pnome, pid, e->acao == SV_AGORA, a);
+
+  float tx = pst.x + pst.w + 18.0f * s, tw = r.x + r.w - 16.0f * s - tx;
+  float ty = pst.y + 4.0f * s;
+  char curto[48], acao[128];
+  afPrimeiroNome(pnome, curto, sizeof curto);
+  const char *verbo = e->acao == SV_AGORA ? i18n("está vendo")
+                    : e->acao == SV_INICIO ? i18n("começou") : i18n("terminou");
+  snprintf(acao, sizeof acao, "%s %s", curto, verbo);
+  TxtLinha t1 = afTxtCorta(TXT_M6_LABEL, acao, NV_C_GLASS_FG, tw);
+  afTxtEm(t1, tx, ty, a);
+  ty += (float)t1.h + 6.0f;
+
+  char tit[192];
+  if (e->temporada > 0 && e->episodio > 0) {
+    char se[32];
+    snprintf(se, sizeof se, i18n("T%dE%d"), e->temporada, e->episodio);
+    snprintf(tit, sizeof tit, "%s \xc2\xb7 %s", e->titulo, se);
+  } else {
+    snprintf(tit, sizeof tit, "%s", e->titulo);
+  }
+  ty += txt_bloco(TXT_M6_CORPO, tit, afCanalI(NV_C_GLASS_FG_88, 24), afCanalI(NV_C_GLASS_FG_88, 16),
+                  afCanalI(NV_C_GLASS_FG_88, 8), tx, ty, tw, 26.0f, a, 2) + 8.0f;
+
+  if (afEventoGostou(e)) {
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    TxtLinha lg = afTxtCorta(TXT_M6_CAP, i18n("curtiu"), NV_C_GLASS_FG_88, tw - 20.0f);
+    gfx_icone((GfxRect){ tx, ty + 2.0f, 14.0f, 14.0f }, "aj_heart", ar, ag, ab, a);
+    afTxtEm(lg, tx + 20.0f, ty, a);
+  }
+
+  char q[48];
+  afQuandoCurto(e->quando, q, sizeof q);
+  if (q[0]) {
+    TxtLinha tq = afTxtCorta(TXT_M6_CAP, q, NV_C_GLASS_FG_62, tw);
+    afTxtEm(tq, tx, pst.y + pst.h - (float)tq.h - 2.0f, a);
+  }
+
+  afContorno(r, NV_R_CARD, f, a);
+}
+
+static void afDesenharCartaoC2(int i, GfxRect base, float f, int foco, float a) {
+  const SvAmigo *am = afAmigo(i);
   const SvEvento *e = afEvento(i);
-  char linha[256], status[160];
-  snprintf(linha, sizeof linha, "%s%s%s", a->nome, e ? " " : "", e ? socialvis_verbo(e) : "");
-  if (ajustes_amigos_estilo() == 4 && e) {
-    linha[0] = 0;
-    for (int k = 0; k < socialvis_n_amigos(); k++) {
-      const SvAmigo *other = socialvis_amigo(k);
-      for (int j = 0; j < other->nTit; j++) if (e->imdb[0] && !strcmp(other->tit[j].imdb, e->imdb)) {
-        size_t n = strlen(linha);
-        snprintf(linha + n, sizeof linha - n, "%s%s", n ? ", " : "", other->nome);
+  GfxRect r = afRectCrescido(base, 2, f);
+#ifdef NV_AMIGOSFIL_TESTE
+  afUlt[i] = r;
+#endif
+  if (foco) { afFoco = r; afAncoraTela = r; afTemAncora = 1; }
+  if (!am || !e) return;
+  float s = r.w / base.w;
+  m6_sombra(r, NV_R_CARD, f, a);
+  afCorTok(r, NV_R_CARD, NV_C_GLASS_TINTA, 0.82f * a);
+  afCorTok(r, NV_R_CARD, f > 0.5f ? NV_C_GLASS_CHIP : NV_C_GLASS_INFO, a);
+
+  GfxRect av = { r.x + 20.0f * s, r.y + 18.0f * s, 44.0f * s, 44.0f * s };
+  afAvatarM5(av, am->avatar, am->nome, am->id, am->agora || e->acao == SV_AGORA, a);
+
+  float hx = av.x + av.w + 14.0f * s, hw = r.x + r.w - 20.0f * s - hx;
+  TxtLinha tn = afTxtCorta(TXT_M6_LABEL, am->nome, NV_C_GLASS_FG, hw);
+  afTxtEm(tn, hx, r.y + 16.0f * s, a);
+
+  char q[48], ult[96] = "";
+  afQuandoCurto(e->quando, q, sizeof q);
+  if (q[0]) snprintf(ult, sizeof ult, i18n("Última atividade %s"), q);
+  if (ult[0]) {
+    TxtLinha tu = afTxtCorta(TXT_M6_CAP, ult, NV_C_GLASS_FG_62, hw);
+    afTxtEm(tu, hx, r.y + 44.0f * s, a);
+  }
+
+  GfxRect p0 = { r.x + 20.0f * s, r.y + 84.0f * s, 88.0f * s, 132.0f * s };
+  const char *pu0 = afPosterUrl(e);
+  GLuint pt0 = pu0 && pu0[0] ? tex_obter_larg(pu0, 100.0f) : 0;
+  if (pt0) gfx_arte_cover(p0, pt0, tex_aspecto(pu0), NV_R_BADGE, 0, a);
+  else afCorTok(p0, NV_R_BADGE, NV_C_GLASS_SOLID, a);
+  afAnelTok(p0, NV_R_BADGE, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
+
+  int ctxIdx[2] = { -1, -1 }, nCtx = 0;
+  for (int j = 0; j < am->nTit && nCtx < 2; j++) {
+    if (j == afItens[i].titulo || !afEventoElegivel(&am->tit[j])) continue;
+    ctxIdx[nCtx++] = j;
+  }
+  float dirThumb = r.x + r.w - 20.0f * s;
+  for (int k = nCtx - 1; k >= 0; k--) {
+    float twThumb = 64.0f * s, thThumb = 96.0f * s;
+    GfxRect pk = { dirThumb - twThumb, r.y + 98.0f * s, twThumb, thThumb };
+    const char *puk = afPosterUrl(&am->tit[ctxIdx[k]]);
+    GLuint ptk = puk && puk[0] ? tex_obter_larg(puk, 80.0f) : 0;
+    if (ptk) gfx_arte_cover(pk, ptk, tex_aspecto(puk), NV_R_BADGE, 0, 0.88f * a);
+    else afCorTok(pk, NV_R_BADGE, NV_C_GLASS_SOLID, 0.88f * a);
+    afAnelTok(pk, NV_R_BADGE, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, 0.88f * a);
+    dirThumb = pk.x - 12.0f * s;
+  }
+
+  float tx = p0.x + p0.w + 14.0f * s;
+  float tw = fmaxf(96.0f, dirThumb - 12.0f * s - tx);
+  float ty = p0.y + 8.0f * s;
+  ty += txt_bloco(TXT_M6_LABEL, e->titulo, afCanalI(NV_C_GLASS_FG, 24), afCanalI(NV_C_GLASS_FG, 16),
+                  afCanalI(NV_C_GLASS_FG, 8), tx, ty, tw, 27.0f, a, 2) + 6.0f;
+
+  char st[128], se[32] = "";
+  if (e->temporada > 0 && e->episodio > 0)
+    snprintf(se, sizeof se, i18n("T%dE%d"), e->temporada, e->episodio);
+  const char *verbo = e->acao == SV_AGORA ? i18n("está vendo")
+                    : e->acao == SV_INICIO ? i18n("começou") : i18n("terminou");
+  if (se[0] && afEventoGostou(e))
+    snprintf(st, sizeof st, "%s \xc2\xb7 %s \xc2\xb7 %s", se, verbo, i18n("curtiu"));
+  else if (se[0])
+    snprintf(st, sizeof st, "%s \xc2\xb7 %s", se, verbo);
+  else if (afEventoGostou(e))
+    snprintf(st, sizeof st, "%s \xc2\xb7 %s", verbo, i18n("curtiu"));
+  else
+    snprintf(st, sizeof st, "%s", verbo);
+  TxtLinha ts = afTxtCorta(TXT_M6_CAP, st, NV_C_GLASS_FG_88, tw);
+  afTxtEm(ts, tx, ty, a);
+
+  afContorno(r, NV_R_CARD, f, a);
+}
+
+static void afDesenharVazioM5(float x0, float y, int focada, int semAtiv, float a) {
+  GfxRect base = { x0, y, 880.0f, 236.0f };
+  float f = afFocus[0];
+  GfxRect r = afRectCrescido(base, 0, f);
+#ifdef NV_AMIGOSFIL_TESTE
+  afUlt[0] = r;
+#endif
+  if (focada) { afFoco = r; afAncoraTela = r; afTemAncora = 1; }
+  float s = r.w / base.w;
+  m6_sombra(r, NV_R_CARD, f, a);
+  afCorTok(r, NV_R_CARD, NV_C_GLASS_TINTA, 0.85f * a);
+  afCorTok(r, NV_R_CARD, f > 0.5f ? NV_C_GLASS_CHIP : NV_C_GLASS_INFO, a);
+
+  static const unsigned COR_FANTASMA[3] = { NV_C_AVATAR_VIOLET, NV_C_PROFILE_3, NV_C_ROSE };
+  const float dx[3] = { 44.0f, 98.0f, 152.0f };
+  const float dy[3] = { 8.0f, -10.0f, 8.0f };
+  float cy = r.y + (r.h - 72.0f * s) * 0.5f;
+  for (int k = 0; k < 3; k++) {
+    GfxRect c = { r.x + dx[k] * s, cy + dy[k] * s, 72.0f * s, 72.0f * s };
+    afCorTok((GfxRect){ c.x - 2.0f, c.y - 2.0f, c.w + 4.0f, c.h + 4.0f }, NV_R_PILL, NV_C_GLASS_SOLID, a);
+    afCorTok(c, NV_R_PILL, COR_FANTASMA[k], 0.42f * a);
+    afAnelTok(c, NV_R_PILL, NV_BORDER_FLOW00_HAIRLINE, COR_FANTASMA[k], 0.75f * a);
+    gfx_icone((GfxRect){ c.x + (c.w - 28.0f * s) * 0.5f, c.y + (c.h - 28.0f * s) * 0.5f, 28.0f * s, 28.0f * s },
+              "aj_user", afCanal(NV_C_GLASS_FG_88, 24), afCanal(NV_C_GLASS_FG_88, 16),
+              afCanal(NV_C_GLASS_FG_88, 8), a);
+  }
+
+  float tx = r.x + 266.0f * s, tw = r.x + r.w - 32.0f * s - tx;
+  const char *tit = semAtiv ? i18n("Sem atividade recente") : i18n("Adicione amigos");
+  const char *sub = semAtiv ? i18n("Quando seus amigos assistirem algo, aparece aqui.")
+                            : i18n("Veja o que eles estão assistindo e escolha o próximo título por eles.");
+  const char *cta = semAtiv ? i18n("OK · ver amigos") : i18n("OK · adicionar um amigo");
+
+  TxtLinha t1 = afTxtCorta(TXT_M6_TITULO, tit, NV_C_GLASS_FG, tw);
+  afTxtEm(t1, tx, r.y + 34.0f * s, a);
+  TxtLinha t2 = afTxtCorta(TXT_M6_CORPO, sub, NV_C_GLASS_FG_88, tw);
+  afTxtEm(t2, tx, r.y + 74.0f * s, a);
+
+  int aceso = focada && f > 0.5f;
+  unsigned tintaBtn = aceso ? (ajustes_tinta_sobre_acento() << 8) | 255u : NV_C_GLASS_FG_88;
+  TxtLinha tb = afTxt(TXT_M6_CAP_FORTE, cta, tintaBtn);
+  float pw = 18.0f + 18.0f + 8.0f + (float)tb.w + 20.0f;
+  GfxRect pil = { tx, r.y + 114.0f * s, pw, 44.0f * s };
+  if (aceso) {
+    float ar, ag, ab;
+    ajustes_acento(&ar, &ag, &ab);
+    gfx_cor(pil, 0.5f, ar, ag, ab, a);
+  } else {
+    afCorTok(pil, NV_R_PILL, NV_C_GLASS_CHIP, a);
+    afAnelTok(pil, NV_R_PILL, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
+  }
+  gfx_icone((GfxRect){ pil.x + 16.0f, pil.y + (pil.h - 18.0f) * 0.5f, 18.0f, 18.0f },
+            semAtiv ? "aj_users" : "aj_user-plus",
+            afCanal(tintaBtn, 24), afCanal(tintaBtn, 16), afCanal(tintaBtn, 8), a);
+  afTxtEm(tb, pil.x + 42.0f, pil.y + (pil.h - (float)tb.h) * 0.5f, a);
+
+  const char *cod = afCodigoForcado[0] ? afCodigoForcado : recomenda_meu_codigo();
+  if (!semAtiv && cod && cod[0]) {
+    char c2[96];
+    snprintf(c2, sizeof c2, i18n("Seu código: %s"), cod);
+    TxtLinha tc = afTxtCorta(TXT_M6_CAP, c2, NV_C_GLASS_FG_62, tw);
+    afTxtEm(tc, tx, r.y + 174.0f * s, a);
+  }
+
+  afContorno(r, NV_R_CARD, f, a);
+}
+
+static void afBarraEsq(GfxRect r, float raioPx, float a) {
+  afCorTok(r, raioPx, NV_C_GLASS_CHIP, a);
+}
+
+static void afCartaoEsq(GfxRect r, float a) {
+  float raio = NV_R_CARD / r.h;
+  gfx_esqueleto(r, raio, afCanal(NV_C_GLASS_SOLID, 24), afCanal(NV_C_GLASS_SOLID, 16),
+                afCanal(NV_C_GLASS_SOLID, 8), a);
+  afAnelTok(r, NV_R_CARD, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
+}
+
+static void afDesenharCarregandoM5(float x0, float y, float a) {
+  int s = ajustes_amigos_estilo();
+  if (s == 1) {
+    for (int k = 0; k < 5; k++) {
+      float cx = x0 + (float)k * 384.0f;
+      if (cx > NV_TELA_W) break;
+      afBarraEsq((GfxRect){ cx, y + 10.0f, 108.0f, 6.0f }, NV_R_PILL, 0.7f * a);
+      GfxRect r = { cx, y + 40.0f, 360.0f, 236.0f };
+      afCartaoEsq(r, a);
+      afBarraEsq((GfxRect){ r.x + 16.0f, r.y + 22.0f, 128.0f, 192.0f }, NV_R_COMPACT, 0.75f * a);
+      afBarraEsq((GfxRect){ r.x + 162.0f, r.y + 28.0f, 136.0f, 16.0f }, NV_R_PILL, 0.85f * a);
+      afBarraEsq((GfxRect){ r.x + 162.0f, r.y + 56.0f, 108.0f, 12.0f }, NV_R_PILL, 0.6f * a);
+      afBarraEsq((GfxRect){ r.x + 162.0f, r.y + 196.0f, 64.0f, 12.0f }, NV_R_PILL, 0.5f * a);
+    }
+    return;
+  }
+  if (s == 2) {
+    for (int k = 0; k < 4; k++) {
+      float cx = x0 + (float)k * 544.0f;
+      if (cx > NV_TELA_W) break;
+      GfxRect r = { cx, y, 520.0f, 236.0f };
+      afCartaoEsq(r, a);
+      afBarraEsq((GfxRect){ r.x + 20.0f, r.y + 18.0f, 44.0f, 44.0f }, NV_R_PILL, 0.8f * a);
+      afBarraEsq((GfxRect){ r.x + 78.0f, r.y + 22.0f, 112.0f, 16.0f }, NV_R_PILL, 0.85f * a);
+      afBarraEsq((GfxRect){ r.x + 78.0f, r.y + 46.0f, 144.0f, 12.0f }, NV_R_PILL, 0.55f * a);
+      afBarraEsq((GfxRect){ r.x + 20.0f, r.y + 84.0f, 88.0f, 132.0f }, NV_R_BADGE, 0.75f * a);
+      afBarraEsq((GfxRect){ r.x + 122.0f, r.y + 96.0f, 124.0f, 16.0f }, NV_R_PILL, 0.8f * a);
+      afBarraEsq((GfxRect){ r.x + 122.0f, r.y + 122.0f, 92.0f, 12.0f }, NV_R_PILL, 0.55f * a);
+      afBarraEsq((GfxRect){ r.x + 360.0f, r.y + 98.0f, 64.0f, 96.0f }, NV_R_BADGE, 0.65f * a);
+      afBarraEsq((GfxRect){ r.x + 436.0f, r.y + 98.0f, 64.0f, 96.0f }, NV_R_BADGE, 0.65f * a);
+    }
+    return;
+  }
+  for (int k = 0; k < 4; k++) {
+    float cx = x0 + (float)k * 444.0f;
+    if (cx > NV_TELA_W) break;
+    GfxRect r = { cx, y, 420.0f, 236.0f };
+    afCartaoEsq(r, a);
+    for (int j = 0; j < 3; j++)
+      afBarraEsq((GfxRect){ r.x + 18.0f + (float)j * 26.0f, r.y + 184.0f, 36.0f, 36.0f }, NV_R_PILL, 0.85f * a);
+    afBarraEsq((GfxRect){ cx, y + 252.0f, 194.0f, 18.0f }, NV_R_PILL, 0.8f * a);
+    afBarraEsq((GfxRect){ cx, y + 280.0f, 268.0f, 12.0f }, NV_R_PILL, 0.55f * a);
+    afBarraEsq((GfxRect){ cx, y + 302.0f, 152.0f, 12.0f }, NV_R_PILL, 0.45f * a);
+  }
+}
+
+static void afDesenharBrilhosM5(float x0, float y, float corte, int focada, int cf, float a) {
+  int s = ajustes_amigos_estilo();
+  int bc[4] = { -1, -1, -1, -1 };
+  float bf[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+  for (int i = 0; i < afN && i < AF_FEED_MAX; i++) {
+    float p = (focada && i == cf) ? 2.0f : afBriA[i];
+    if (p <= 0.004f) continue;
+    for (int k = 0; k < 4; k++) {
+      if (p > bf[k]) {
+        for (int m = 3; m > k; m--) { bc[m] = bc[m - 1]; bf[m] = bf[m - 1]; }
+        bc[k] = i; bf[k] = p;
         break;
       }
     }
   }
-  if ((ajustes_amigos_estilo() == 2 || ajustes_amigos_estilo() == 4) && e) {
-    // The title sits under the poster, never over its logo art.
-    afTexto(e->titulo, r.x, r.y + r.h + 12.0f, r.w, TXT_CAPTION, alpha);
-    afTexto(linha, r.x, r.y + r.h + 42.0f, r.w, TXT_CAPTION2, alpha * 0.65f);
-    return;
+  if (bc[0] < 0) return;
+  if (focada) gfx_recorte(0.0f, 0.0f, NV_TELA_W, NV_TELA_H);
+  for (int k = 3; k >= 0; k--) {
+    int idx = bc[k];
+    if (idx < 0) continue;
+    float ba = afBriA[idx];
+    if (ba <= 0.004f) continue;
+    GfxRect base = afRect(idx, x0 - scroll, y);
+    if (base.x > NV_TELA_W + 120.0f || base.x + base.w < -120.0f) continue;
+    GfxRect capa = afRectCrescido(base, s, afFocus[idx]);
+    GfxRect capaFoco = afRectCrescido(base, s, 1.0f);
+    const SvEvento *e = afEvento(idx);
+    const char *u = s == 0 ? afArteDeitada(e) : afPosterUrl(e);
+    if ((!u || !u[0]) && e) u = afArteDeitada(e);
+    GLuint tex = u && u[0] ? tex_obter_larg(u, s == 0 ? base.w : 160.0f) : 0;
+    if (tex) m6_brilho_estavel(capa, capaFoco, tex, tex_aspecto(u), ba * a);
   }
-  afTexto(linha, r.x, r.y + r.h + 12.0f, r.w, TXT_CAPTION, alpha);
-  if (e) {
-    socialvis_status(e, status, sizeof status);
-    afTexto(status, r.x, r.y + r.h + 42.0f, r.w, TXT_CAPTION2, alpha * 0.65f);
-  }
+  if (focada) gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte);
 }
-// Landscape card art, the Continue Watching source (artehero): the catalog item's
-// card art, else the event's own backdrop, else its poster (the caller
-// cover-crops it to fill the card, never side bars).
-static const char *afArteDeitada(const SvEvento *e) {
-  int k = e->imdb[0] ? cat_indice_por_imdb(e->imdb) : -1;
-  const CatItem *it = k >= 0 ? cat_item(k) : NULL;
-  const char *u = it ? artehero_url_card_fonte(it, ajustes_hero_fonte(), ajustes_hero_arte_diferente()) : NULL;
-  return u && u[0] ? u : (e->arte[0] ? e->arte : e->poster);
-}
-static void afCartao(int i, GfxRect r, int foco, Uint32 agora) {
-  int s = ajustes_amigos_estilo();
-  const SvAmigo *a = afAmigo(i);
-  const SvEvento *e = afEvento(i);
-#ifdef NV_AMIGOSFIL_TESTE
-  afUlt[i] = r;
-#endif
-  const int vertical = s == 2 || s == 4;
-  const GfxRect base = r;   // the caption anchor: focus growth never moves the text
-  float raio = afRaio(r);
-  afFocar(&r, raio, foco);
-  if (s == 3) {
-    svd_superficie(r, raio, 0, 1);
-    if (foco) gfx_foco_placa(r, raio, 1, 1);
-    svd_rosto((GfxRect){r.x + (r.w - 40) * .5f, r.y + 6, 40, 40}, a, 0, 1, agora);
-    TxtLinha t = txt_linha_corta(TXT_CAPTION2, a->nome, 240, 240, 245, 255, r.w - 16);
-    txt_desenhar(t, r.x + (r.w - t.w) * .5f, r.y + r.h - t.h - 4);
-    return;
-  }
-  if (s == 1 && (!e || e->acao != SV_AGORA)) {
-    char linha[256], ep[32];
-    if (foco) {
-      svd_superficie(r, raio, 0, 1);
-      gfx_foco_placa(r, raio, 1, 1);
-    }
-    svd_rosto((GfxRect){r.x + 16, r.y + (r.h - 48) * .5f, 48, 48}, a, 0, 1, agora);
-    snprintf(linha, sizeof linha, "%s%s%s", a->nome, e ? " " : "", e ? socialvis_verbo(e) : "");
-    afTexto(linha, r.x + 82, r.y + 6, r.w - 96, TXT_CAPTION, 1);
-    if (e) {
-      socialvis_ep(e, ep, sizeof ep);
-      snprintf(linha, sizeof linha, "%s%s%s", e->titulo, ep[0] ? " · " : "", ep);
-      afTexto(linha, r.x + 82, r.y + 34, r.w - 96, TXT_CAPTION2, .65f);
-    }
-    return;
-  }
-  const char *arte = !e ? "" : vertical ? (e->poster[0] ? e->poster : e->arte) : afArteDeitada(e);
-  if (!vertical) gfx_card_forcar_cover_atual = 1.0f;   // fill the landscape card, no side bars
-  int comArte = svd_arte_card(r, arte, raio, 1);   // no art: the home skeleton card
-  gfx_card_forcar_cover_atual = 0.0f;
-  if (comArte && !vertical) gfx_veu_base(r, raio, .70f, .90f);   // the caption veil; vertical cards carry no caption
-  if (e) {
-    if (!vertical) afTexto(e->titulo, r.x + 16, r.y + r.h - 42, r.w - 32, TXT_CALLOUT, 1);
-    if (e->pct >= 0 && (e->acao == SV_AGORA || e->acao == SV_INICIO))
-      svd_barra((GfxRect){r.x + 16, r.y + r.h - 10, r.w - 32, 4}, e->pct, 1);
-    if (e->acao == SV_AGORA) {
-      TxtLinha t = txt_linha_corta(TXT_CAPTION2, i18n("Agora"), 238, 238, 244, 255, 90);
-      GfxRect chip = {r.x + r.w - 16 - (t.w + 24), r.y + 16, t.w + 24.0f, 32};
-      gfx_cor(chip, .5f, .65f, .08f, .16f, 1);
-      txt_desenhar(t, chip.x + 12, chip.y + (chip.h - t.h) * .5f);
-    }
-  }
-  if (s == 4 && e) {
-    int n = 0;
-    for (int k = 0; k < socialvis_n_amigos() && n < 3; k++) {
-      const SvAmigo *other = socialvis_amigo(k);
-      for (int j = 0; j < other->nTit; j++) if (!strcmp(other->tit[j].imdb, e->imdb)) {
-        svd_avatar((GfxRect){r.x + 16 + n * 26, r.y + 16, 40, 40}, other->avatar, other->nome, other->id, 1);
-        n++; break;
-      }
-    }
-  } else if (!e) {
-    float d = r.h * 0.5f;   // big centered avatar
-    svd_rosto((GfxRect){r.x + (r.w - d) * .5f, r.y + (r.h - d) * .5f, d, d}, a, 0, 1, agora);
-  } else svd_rosto((GfxRect){r.x + 16, r.y + 16, 48, 48}, a, 0, 1, agora);
-  afLegenda(i, base, 1);
-}
-static void afConvite(float x0, float y, int focada) {
-  float w = amigosfilDireita() - x0;
-  float iw = fminf(640.0f, w * .43f);
-  float gap = 24.0f, ew = (w - iw - gap * 2.0f) * .5f;
-  GfxRect r = {x0, y + 8, iw, NV_DESTAQUE_H}, sh = r;
-  afFocar(&sh, afRaio(r), focada);
-  gfx_cor(sh, afRaio(r), .12f, .12f, .15f, .95f);
-  float tx = x0 + 24, tw = iw - 48;
-  if (celb_embutido(CELB_AMIGO)) {
-    celb_desenhar_qr_em(CELB_AMIGO, (GfxRect){x0 + iw - 204, y + 32, 176, 176}, 1);
-    tw -= 210;
-  }
-  float yy = y + 32;
-  yy += txt_bloco(TXT_CALLOUT, i18n("Adicione amigos"), 245, 245, 250, tx, yy, tw, 32, 1, 2) + 12;
-  txt_bloco(TXT_CAPTION, i18n("Veja o que eles estão assistindo e troquem recomendações."),
-            190, 190, 200, tx, yy, tw, 28, 1, yy > y + 100 ? 2 : 3);
-  afTexto(i18n("Adicionar pelo celular"), tx, y + 198, tw, TXT_CAPTION, 1);
-  if (!celb_embutido(CELB_AMIGO))
-    celb_botao(CELB_AMIGO, (GfxRect){x0 + iw - 76, y + 24, 48, 48}, focada, NULL, 0, 0, 1);
-  afExemplos = 2;
-  for (int i = 0; i < 2; i++) {
-    GfxRect c = {x0 + iw + gap + i * (ew + gap), y + 8, ew, NV_DESTAQUE_H};
-    // Static, deliberately dimmed artwork: no catalog lookup or focus target.
-    gfx_cor(c, afRaio(c), i ? .25f : .18f, i ? .20f : .12f, .16f, 1);
-    gfx_luz_canto(c, afRaio(c), c.w * .6f, c.h * .38f, c.w * .65f,
-                  .85f, .60f, .32f, .55f);
-    gfx_veu_base(c, afRaio(c), .6f, .85f);
-    svd_avatar((GfxRect){c.x + 16, c.y + 16, 48, 48}, "", i ? "Teo" : "Ana", i ? "example-teo" : "example-ana", .5f);
-    GfxRect chip = {c.x + c.w - 168, c.y + 16, 152, 28};
-    gfx_cor(chip, .5f, .08f, .07f, .07f, .7f);
-    char label[128]; snprintf(label, sizeof label, "%s", i18n("Exemplo"));
-    for (char *p = label; *p; p++) if (*p >= 'a' && *p <= 'z') *p -= 'a' - 'A';
-    afTexto(label, chip.x + 10, chip.y + 2, chip.w - 20, TXT_CAPTION2, .55f);
-    afTexto(i ? "TERRA" : "AMBER", c.x + 16, c.y + c.h - 42, c.w - 32, TXT_CALLOUT, .45f);
-    if (!i) svd_barra((GfxRect){c.x + 16, c.y + c.h - 10, c.w - 32, 4}, 58, .4f);
-    snprintf(label, sizeof label, "%s %s", i ? "Teo" : "Ana", i ? i18n("assistiu") : i18n("assistindo agora"));
-    afTexto(label, c.x, c.y + c.h + 12, c.w, TXT_CAPTION, .5f);
-    snprintf(label, sizeof label, i18n("T%dE%d"), 1, i ? 2 : 4);
-    afTexto(label, c.x, c.y + c.h + 42, c.w, TXT_CAPTION2, .35f);
-  }
-}
+
 static void afAtualizar(float dt, int focada, int *colunaP) {
+  afRegistrarPonte();
+  int red = ajustes_animacoes_reduzidas();
+  if (afCarregando()) {
+    afFocadaUlt = 0; afColUlt = 0;
+    if (colunaP) *colunaP = 0;
+    return;
+  }
   int changed = afRev != socialvis_revisao() && afEstilo == ajustes_amigos_estilo();
   afMontar();
   int c = colunaP ? *colunaP : 0;
-  if (changed && afId[0] && colunaP) for (int i = 0; i < afN; i++) {
-    const SvAmigo *a = afAmigo(i); const SvEvento *e = afEvento(i);
-    if (!strcmp(a->id, afId) && !strcmp(e ? e->imdb : "", afImdb)) { c = i; break; }
+  if (changed && (afId[0] || afImdb[0]) && colunaP) {
+    for (int i = 0; i < afN; i++) {
+      const SvAmigo *a = afAmigo(i);
+      const SvEvento *e = afEvento(i);
+      if (afEstilo == 0 && e && !strcmp(e->imdb, afImdb)) { c = i; break; }
+      if (afEstilo == 2 && a && !strcmp(a->id, afId)) { c = i; break; }
+      if (a && !strcmp(a->id, afId) && !strcmp(e ? e->imdb : "", afImdb)) { c = i; break; }
+    }
   }
-  int max = afN > 0 ? afN - 1 : 0;
+  int total = (socialvis_n_amigos() == 0 || afN <= 0) ? 1 : afN;
+  int max = total > 0 ? total - 1 : 0;
   if (c < 0) c = 0;
   if (c > max) c = max;
   if (colunaP) *colunaP = c;
   dentro = -1;
+  afFocadaUlt = focada;
+  afColUlt = c;
+
   if (focada && c < afN) {
-    const SvAmigo *a = afAmigo(c); const SvEvento *e = afEvento(c);
-    snprintf(afId, sizeof afId, "%s", a->id);
+    const SvAmigo *a = afAmigo(c);
+    const SvEvento *e = afEvento(c);
+    snprintf(afId, sizeof afId, "%s", a ? a->id : "");
     snprintf(afImdb, sizeof afImdb, "%s", e ? e->imdb : "");
-  } else if (focada) afId[0] = afImdb[0] = 0;
-  if (ultX0 >= 0 && focada && c < afN) {
-    GfxRect r = afRect(c, ultX0, 0);
-    float alvo = scroll;
-    float dir = ajustes_amigos_estilo() == 3 ? afDetalheX(ultX0) - 16 : amigosfilDireita() - 12;
-    float left = ultX0 + (ajustes_amigos_estilo() == 3 ? 144 : 8);
-    if (r.x - alvo < left) alvo = r.x - left;
-    if (r.x + r.w - alvo > dir) alvo = r.x + r.w - dir;
-    if (alvo < 0) alvo = 0;
-    scroll = anim_mola2_reduzida(&vScroll, scroll, alvo, dt, NV_MOLA2_SCROLL, ajustes_animacoes_reduzidas());
+  } else if (focada) {
+    afId[0] = afImdb[0] = 0;
   }
-  if (!socialvis_n_amigos() && ajustes_amigos_estilo() == 0 && focada) {
-    if (!afConviteEntrou && recomenda_ativo() && celb_disponivel())
-      celb_abrir_embutido(CELB_AMIGO, i18n("Código do amigo"));
-    afConviteEntrou = 1;
-  } else {
-    afConviteEntrou = 0;
-    if (celb_embutido(CELB_AMIGO)) celb_fechar_dono(CELB_AMIGO);
-  }
-}
-static void afDesenhar(float x0, float y, float corte, int focada, int coluna, Uint32 agora) {
-  afMontar(); afFoco = (GfxRect){0}; afExemplos = 0;
-  if (amigosfil_convite()) { afConvite(x0, y, focada); return; }
-  float dir = amigosfilDireita();
-  if (ajustes_amigos_estilo() == 3) {
-    svd_superficie((GfxRect){x0 - 8, y + 4, dir - x0 + 8, 104}, afRaio((GfxRect){x0 - 8, y + 4, dir - x0 + 8, 104}), 0, 1);
-    afTexto(i18n("Amigos"), x0 + 16, y + 42, 112, TXT_CAPTION, 1);
-    dir = afDetalheX(x0) - 16;
-  }
-  float left = x0 + (ajustes_amigos_estilo() == 3 ? 132 : -12);
-  gfx_recorte(left, fmaxf(corte, y - 4), dir - left + 12, NV_TELA_H - fmaxf(corte, y - 4));
-  for (int i = 0; i < afN; i++) {
-    GfxRect r = afRect(i, x0 - scroll, y);
-    if (ajustes_amigos_estilo() == 1 && i == afVivos()) {
-      GfxRect panel = {r.x, y + 8, r.w, 236};
-      svd_superficie(panel, afRaio(panel), 0, 1);
-      afTexto(i18n("Assistiu recentemente"), r.x + 16, y + 16, r.w - 32, TXT_CAPTION2, .6f);
+
+  for (int i = 0; i < total && i < AF_FEED_MAX; i++) {
+    float target = (focada && i == c) ? 1.0f : 0.0f;
+    afFocus[i] = red ? target : anim_mola(afFocus[i], target, dt, NV_MOTION_FOCUS_K);
+    if (red) {
+      float passo = dt * 1000.0f / (float)NV_MOTION_FADE_REDUCED_MS;
+      float d = target - afBriA[i];
+      afBriA[i] += anim_clamp(d, -passo, passo);
+    } else {
+      afBriA[i] = afFocus[i];
     }
-    if (r.x + r.w < x0 || r.x > dir) continue;
-    afCartao(i, r, focada && i == coluna, agora);
+  }
+  for (int i = total; i < AF_FEED_MAX; i++) afFocus[i] = afBriA[i] = 0.0f;
+
+  if (ultX0 >= 0.0f && focada && afN > 0 && socialvis_n_amigos() > 0
+#ifdef NV_TOUCH_UI
+      && !toquerol_livre(&toque)
+#endif
+  ) {
+    float w, h, fw, fh, passo, dy;
+    afMedidas(ajustes_amigos_estilo(), &w, &h, &fw, &fh, &passo, &dy);
+    GfxRect r = afRect(c, ultX0, 0.0f);
+    float folga = (fw - w) * 0.5f;
+    float dir = (m6_ativo() ? M6_X_DIR : amigosfilDireita()) - folga;
+    float esq = ultX0 + folga;
+    float alvo = afScrollTarget;
+    if (r.x - alvo < esq) alvo = r.x - esq;
+    if (r.x + r.w - alvo > dir) alvo = r.x + r.w - dir;
+    if (alvo < 0.0f) alvo = 0.0f;
+    afScrollTarget = alvo;
+  } else if (socialvis_n_amigos() == 0 || afN <= 0) {
+    afScrollTarget = 0.0f;
+  }
+
+#ifdef NV_TOUCH_UI
+  if (!toquerol_livre(&toque))
+#endif
+    scroll = anim_mola2_reduzida(&vScroll, scroll, afScrollTarget, dt, NV_MOLA2_SCROLL, red);
+}
+
+static void afDesenhar(float x0, float y, float corte, int focada, int coluna, Uint32 agora) {
+  (void)agora;
+  afRegistrarPonte();
+  afFoco = (GfxRect){ 0 };
+  if (focada) { afTemAncora = 0; afTemCartaoFocoUlt = 0; }
+  float alfa = gfx_opacidade_grupo;
+
+  if (afCarregando()) {
+    afDesenharCarregandoM5(x0, y, alfa);
+    return;
+  }
+
+  afMontar();
+  int vazio = (socialvis_n_amigos() == 0);
+  int semAtiv = (!vazio && afN <= 0);
+
+#ifdef NV_TOUCH_UI
+  float toqueDir = m6_ativo() ? M6_X_DIR : amigosfilDireita();
+  float maxX = 0.0f;
+  for (int i = 0; i < afN; i++) {
+    GfxRect r = afRect(i, x0, y);
+    maxX = fmaxf(maxX, r.x + r.w - toqueDir);
+  }
+  float toqueTop = fmaxf(y, corte), toqueBase = fminf(y + ultAlt, NV_TELA_H);
+  toquerol_vincular(&toque, (GfxRect){ x0, toqueTop, fmaxf(0.0f, toqueDir - x0), fmaxf(0.0f, toqueBase - toqueTop) },
+                    gfx_escala(), 0.0f, (vazio || semAtiv) ? 0.0f : maxX, 0, &scroll);
+  if (vazio || semAtiv)
+    alvoToqueFixo((GfxRect){ x0, y, 880.0f, 236.0f }, corte, 0, -1);
+#endif
+
+  if (vazio || semAtiv) {
+    afDesenharVazioM5(x0, y, focada, semAtiv, alfa);
+    return;
+  }
+
+  int s = ajustes_amigos_estilo();
+  int cf = (focada && coluna >= 0 && coluna < afN) ? coluna : -1;
+
+  afDesenharBrilhosM5(x0, y, corte, focada, cf, alfa);
+  if (s == 1) afDesenharTrilhoDiasC1(x0, y, focada, coluna, alfa);
+
+  for (int i = 0; i < afN; i++) {
+    if (i == cf) continue;
+    GfxRect r = afRect(i, x0 - scroll, y);
+    if (r.x + r.w < -40.0f || r.x > NV_TELA_W + 40.0f) continue;
 #ifdef NV_TOUCH_UI
     alvoToque(r, corte, i, -1);
 #endif
+    if (s == 0) afDesenharCartaoB(i, r, afFocus[i], 0, 1.0f);
+    else if (s == 1) afDesenharCartaoC1(i, r, afFocus[i], 0, 1.0f);
+    else afDesenharCartaoC2(i, r, afFocus[i], 0, 1.0f);
   }
-  gfx_recorte(0, corte, NV_TELA_W, NV_TELA_H - corte);
-  if (ajustes_amigos_estilo() == 3) {
-    int c = coluna < afN ? coluna : 0;
-    const SvEvento *e = afEvento(c);
-    if (e) {
-      GfxRect art = {afDetalheX(x0), y + 20, 128, 72};
-      svd_poster(art, e->arte[0] ? e->arte : e->poster, afRaio(art), 1);
-      float tw = amigosfilDireita() - art.x - 148 - 16;
-      afTexto(e->titulo, art.x + 148, y + 24, tw, TXT_CAPTION, 1);
-      char status[160]; socialvis_status(e, status, sizeof status);
-      afTexto(status, art.x + 148, y + 57, tw, TXT_CAPTION2, .65f);
-    }
+
+  if (cf >= 0 && cf < afN) {
+    GfxRect rf = afRect(cf, x0 - scroll, y);
+    afBaseFocoUlt = rf;
+    afTemCartaoFocoUlt = 1;
+#ifdef NV_TOUCH_UI
+    alvoToque(rf, corte, cf, -1);
+#endif
+    if (s == 0) afDesenharCartaoB(cf, rf, afFocus[cf], 1, 1.0f);
+    else if (s == 1) afDesenharCartaoC1(cf, rf, afFocus[cf], 1, 1.0f);
+    else afDesenharCartaoC2(cf, rf, afFocus[cf], 1, 1.0f);
   }
 }
+
 #ifdef NV_AMIGOSFIL_TESTE
 #include <assert.h>
 int amigosfil_teste_cartao(int i, GfxRect *r) {
-  if (i < 0 || i >= afN || afUlt[i].w <= 0) return -1;
-  *r = afUlt[i]; return afEvento(i) != NULL;
+  int total = (socialvis_n_amigos() == 0 || afN <= 0) ? 1 : afN;
+  if (i < 0 || i >= total || afUlt[i].w <= 0.0f) return -1;
+  *r = afUlt[i];
+  return (socialvis_n_amigos() > 0 && afN > 0 && afEvento(i) != NULL) ? 1 : 0;
 }
 void amigosfil_teste_conferir(int w, int h) {
-  if (ajustes_amigos_estilo() == 5) return;
+  if (afCarregando()) return;
   assert(afEstilo == ajustes_amigos_estilo());
-  for (int i = 0; i < afN; i++) {
-    GfxRect r = afRect(i, ultX0, 0);
-    assert(r.w > 0 && r.w < w && r.h > 0 && r.h < h);
-    if (afEstilo == 0) { assert(r.w == NV_DESTAQUE_W); assert(r.h == NV_DESTAQUE_H); }
+  int total = (socialvis_n_amigos() == 0 || afN <= 0) ? 1 : afN;
+  for (int i = 0; i < total; i++) {
+    GfxRect r = afRect(i, ultX0, 0.0f);
+    assert(r.w > 0.0f && r.w < (float)w && r.h > 0.0f && r.h < (float)h);
   }
-  if (afEstilo == 1) {
-    int live = afVivos();
-    assert(afN - live <= 3);
-    for (int i = live; i < afN; i++) {
-      GfxRect first = afRect(live, ultX0, 0), r = afRect(i, ultX0, 0);
-      assert(r.x == first.x);
-      assert(r.y >= 8 && r.y + r.h <= 244);
-      if (i > live) assert(r.y >= afRect(i - 1, ultX0, 0).y + r.h);
-    }
-  }
-  if (afEstilo == 3) {
-    float detail = afDetalheX(ultX0);
-    assert(detail >= ultX0 + 144 + 96 + 16);
-    assert(detail + 128 + 148 + 16 < amigosfilDireita());
-    assert(afRect(0, ultX0, 0).x >= ultX0 + 128); // Label lives inside the strip.
-  }
-  assert(afFoco.w > 0 && afFoco.h > 0);
-  assert(afFoco.x >= 0 && afFoco.y >= 0);
-  assert(afFoco.x + afFoco.w <= w && afFoco.y + afFoco.h <= h);
-  if (amigosfil_convite()) { assert(afExemplos == 2); assert(amigosfil_n_colunas() == 1); }
-  for (int i = 0; i < afN; i++) {
-    int count = 0;
-    for (int j = 0; j < afN; j++) if (afItens[j].amigo == afItens[i].amigo) count++;
-    assert(count <= 2);
-    if (i && afEvento(i) && afEvento(i)->acao == SV_AGORA)
-      assert(afEvento(i - 1) && afEvento(i - 1)->acao == SV_AGORA);
+  if (afFoco.w > 0.0f) {
+    assert(afFoco.x >= 0.0f && afFoco.y >= 0.0f);
+    assert(afFoco.x + afFoco.w <= (float)w && afFoco.y + afFoco.h <= (float)h);
   }
 }
 #endif

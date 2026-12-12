@@ -16,9 +16,11 @@
 
 // ---- stubs for the app modules the servers talk to
 static char dirDados[512];
-static int perfilAtivo = 1;
+static int perfilAtivo = 1, ligadoGlobal = 1;
 int perfis_ativo(void) { return perfilAtivo; }
-int ajustes_jellyfin_ligado(void) { return 1; }
+int ajustes_jellyfin_ligado(void) { return ligadoGlobal; }
+int fil_estado_chave(const char *chave) { (void)chave; return 1; }
+const char *i18n(const char *s) { return s; }
 char *dados_caminho(char *dst, unsigned tam, const char *nome) {
   snprintf(dst, tam, "%s/%s", dirDados, nome);
   return dst;
@@ -39,8 +41,25 @@ char *dados_ler(const char *nome) {
   return b;
 }
 int dados_apagar(const char *nome) { char c[700]; dados_caminho(c, sizeof c, nome); return remove(c) == 0; }
+int dados_gravar_leve(const char *nome, const char *conteudo) {
+  char c[700];
+  FILE *f;
+  dados_caminho(c, sizeof c, nome);
+  f = fopen(c, "wb");
+  if (!f) return 0;
+  fputs(conteudo, f);
+  return fclose(f) == 0;
+}
 void dados_fs_travar(void) {}
 void dados_fs_liberar(void) {}
+static int nEmbyUnmarks;
+static char embyUnmarks[8][24];
+void cat_historico_definir_tempo(const char *imdb, const char *tipo,
+                                 int visto, long long ms) {
+  (void)tipo; (void)ms;
+  if (!visto && imdb && nEmbyUnmarks < 8)
+    snprintf(embyUnmarks[nEmbyUnmarks++], sizeof embyUnmarks[0], "%s", imdb);
+}
 
 #define SERVER_ID "9f8e7d6c5b4a39281706f5e4d3c2b1a0"
 #define USER_ID "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
@@ -229,6 +248,8 @@ static void testarProtocolo(void) {
 }
 
 // ------------------------------------------------------------- integration
+#include "server_playback.inc"
+
 static void integracao(void) {
   char det[160], arq[640], urlDireta[2048], urlStream[2048];
   CatItem *itens = malloc(sizeof(CatItem) * JF_FIL_MAX * JF_POR_FILEIRA);
@@ -291,15 +312,140 @@ static void integracao(void) {
   assert(!strcmp(fils[1].titulo, "Shows · Emby") && fils[1].ini == 2 && !strcmp(fils[1].tipo, "series"));
   assert(emby_chave_fileira("emby_11") && !emby_chave_fileira("jellyfin_11") && !jellyfin_chave_fileira("emby_11"));
   assert(comeca(itens[0].imdb, "em:9f8e7d6c.") && itens[0].progresso == 25);
+  assert(!strcmp(itens[1].imdb, "tt0002002") && !strcmp(itens[2].imdb, "tmdb:4242"));
   { int nj = jellyfin_fileiras_copiar(itens, 10, fils, 2, &n); assert(nj == 0 && n == 0); }
 
   // ---- the fan-out in servidores.c: Emby rows come through it, ids route by namespace
   { CatItem *x = malloc(sizeof(CatItem) * SRV_ITENS_MAX);
     CatFileira f[SRV_FIL_MAX];
     int tot = 0, nr = servidores_fileiras_copiar(x, SRV_ITENS_MAX, f, SRV_FIL_MAX, &tot);
-    assert(nr == 2 && tot == 3 && f[1].ini == 2 && servidores_conectado());
+    assert(nr == 2 && tot == 3 && f[0].n == 2 && f[1].ini == 2 && servidores_conectado());
+    assert(!strcmp(x[1].imdb, "tt0002002") && !strcmp(x[2].imdb, "tmdb:4242"));
+    assert(jfid_e(x[0].imdb) && !jfid_e(x[1].imdb) && !jfid_e(x[2].imdb));
     assert(servidores_chave_fileira("emby_11") && servidores_chave_fileira("plex_1") && !servidores_chave_fileira("cw"));
+    assert(servidores_pagina("emby_11", 0, 60, x, 60, &tot, NULL) == 2 && tot == 2);
+    assert(jfid_e(x[0].imdb) && !strcmp(x[1].imdb, "tt0002002"));
+    assert(servidores_pagina("emby_11", 1, 60, x, 60, &tot, NULL) == 1 && tot == 2);
+    assert(!strcmp(x[0].imdb, "tt0002002"));
+    assert(servidores_pagina("emby_11|1|Action", 0, 1, x, 60, &tot, NULL) == 1 && tot == 2);
+    assert(servidores_pagina("emby_11|1|Action", 1, 1, x, 60, &tot, NULL) == 1 && !strcmp(x[0].imdb, "tt0002002"));
+    assert(servidores_pagina("emby_11|1|Comedy", 0, 60, x, 60, &tot, NULL) == 0 && tot == 0);
+    assert(servidores_pagina("other", 0, 60, x, 60, &tot, NULL) == -1);
+    // Collection routes must obey the same paging contract as libraries.
+    assert(servidores_pagina("emby_collections", -1, 60, x, 60, &tot, NULL) < 0 && tot == 0);
+    assert(servidores_pagina("emby_collections", 0, 0, x, 60, &tot, NULL) < 0 && tot == 0);
+    assert(servidores_bibliotecas(f, SRV_FIL_MAX) == 4);
+    assert(servidores_pagina("emby_collections", 0, 60, x, 60, &tot, NULL) == 1 && !strcmp(x[0].tipo, "group"));
+    assert(servidores_pagina("emby_4001", 0, 60, x, 60, &tot, NULL) == 1 && !strcmp(x[0].imdb, "tt0002002"));
+    assert(servidores_pagina("emby_playlists", 0, 60, x, 60, &tot, NULL) == 1 && !strcmp(x[0].tipo, "list"));
+    assert(servidores_pagina("emby_list_5001", 0, 60, x, 60, &tot, NULL) == 1 && !strcmp(x[0].imdb, "tt0002002"));
     free(x); }
+  // ---- many libraries (#468) through the real emby_* worker and the servidores.c
+  // fan-out: catalog views cycle movies, tvshows (real Series), boxsets, mixed and
+  // untyped. Rows pass the old cap of 16 up to 32 plus Next Up; items per row
+  // shrink so the server's 144 items never grow, whatever the aggregate allows.
+  { CatItem *x = malloc(sizeof(CatItem) * (SRV_ITENS_MAX + 1));
+    CatFileira *f = malloc(sizeof(CatFileira) * (SRV_FIL_MAX + 1));
+    int tot = 0, nr = 0, k, por, fim2;
+    unsigned char *b;
+    assert(x && f && JF_FIL_MAX == 32 && JF_ITENS_MAX == 144 && PX_FIL_MAX == 32 &&
+           SRV_FIL_MAX == 99 && SRV_ITENS_MAX == 912);
+    for (int rodada = 0; rodada < 2; rodada++) {
+      int views = rodada ? 40 : 24, linhas = rodada ? 32 : 26;   // + Movies and Shows
+      char rota[32];
+      snprintf(rota, sizeof rota, "catalogs?n=%d", views);
+      free(controle(rota));
+      emby_recarregar_bibliotecas();
+      fim = ms() + 8000;
+      while ((nr = servidores_fileiras_copiar(x, SRV_ITENS_MAX, f, SRV_FIL_MAX, &tot)) != linhas + 1 && ms() < fim) dormir(30);
+      por = (JF_ITENS_MAX - JF_POR_FILEIRA) / linhas;
+      assert(nr == linhas + 1 && tot <= JF_ITENS_MAX);
+      assert(!strcmp(f[0].chave, "emby_11") && f[0].n == 2 && !strcmp(f[1].tipo, "series") && f[1].n == 1);
+      for (k = 0, fim2 = 0; k < nr; k++) {
+        assert(f[k].ini == fim2 && f[k].n > 0 && comeca(f[k].chave, "emby_"));   // rebased, contiguous
+        fim2 += f[k].n;
+      }
+      assert(fim2 == tot);
+      for (k = 0; k < tot; k++) assert(x[k].imdb[0]);
+      for (k = 2; k < linhas; k++) {
+        int serie = (k - 2) % 5 == 1;
+        assert(!strcmp(f[k].tipo, serie ? "series" : "movie") && f[k].n == (serie ? 1 : por));
+        assert(!strcmp(x[f[k].ini].tipo, serie ? "series" : "movie"));
+      }
+      assert(!strcmp(f[linhas - 1].titulo, rodada ? "Catalog 29 · Emby" : "Catalog 23 · Emby"));
+      assert(strstr(f[linhas].chave, "_nextup") && strstr(f[linhas].titulo, "Próximos episódios · ") &&
+             f[linhas].n == 1 && !strcmp(x[f[linhas].ini].tipo, "series"));
+    }
+    // The picker list and the library catalogue see every row of the 32 too.
+    assert(servidores_bibliotecas(f, SRV_FIL_MAX + 1) == 33 + 2);
+    assert(servidores_catalogo_copiar(x, SRV_ITENS_MAX) == tot);
+    // Low row budget: first 5 rows, the next slot untouched.
+    memset(f, 0xa5, sizeof(CatFileira) * (SRV_FIL_MAX + 1));
+    nr = servidores_fileiras_copiar(x, SRV_ITENS_MAX, f, 5, &tot);
+    assert(nr == 5 && f[4].ini + f[4].n == tot && !strcmp(f[4].titulo, "Catalog 2 · Emby"));
+    for (b = (unsigned char *)&f[5], k = 0; k < (int)sizeof *f; k++) assert(b[k] == 0xa5);
+    // Low item budget: rows stop before the one that does not fit (2+1+3+1+3 = 10).
+    memset(x, 0x5a, sizeof(CatItem) * (SRV_ITENS_MAX + 1));
+    nr = servidores_fileiras_copiar(x, 10, f, SRV_FIL_MAX, &tot);
+    assert(nr == 5 && tot == 10 && f[4].ini + f[4].n == 10);
+    for (b = (unsigned char *)&x[10], k = 0; k < (int)sizeof *x; k++) assert(b[k] == 0x5a);
+    assert(servidores_fileiras_copiar(x, 0, f, SRV_FIL_MAX, &tot) == 0 && tot == 0);
+    assert(servidores_fileiras_copiar(x, SRV_ITENS_MAX, f, 0, &tot) == 0 && tot == 0);
+    free(controle("catalogs?n=0"));
+    emby_recarregar_bibliotecas();
+    fim = ms() + 8000;
+    while (servidores_fileiras_copiar(x, SRV_ITENS_MAX, f, SRV_FIL_MAX, &tot) != 2 && ms() < fim) dormir(30);
+    assert(servidores_fileiras_copiar(x, SRV_ITENS_MAX, f, SRV_FIL_MAX, &tot) == 2 && tot == 3);
+    free(x); free(f); }
+  // ---- matched catalogue titles: the Emby index (per-user route) and sources
+  fim = ms() + 5000;
+  while (emby_indice_n() < 3 && ms() < fim) dormir(20);
+  assert(emby_indice_n() == 3 && emby_tem("tt0002002", "movie", NULL) && emby_tem("tmdb:4242", "series", NULL));
+  assert(!jellyfin_tem("tt0002002", "movie", NULL));                                // the other instance has nothing
+  { CatItem *cw = calloc(12, sizeof *cw);
+    assert(cw && servidores_continuar(cw, 12) == 3);
+    assert(jfid_e(cw[0].imdb));
+    assert(!strcmp(cw[1].imdb, "tt0002002") && cw[1].progresso == 25 && cw[1].retomadoMs > 0);
+    assert(!strcmp(cw[2].imdb, "tmdb:4242") && cw[2].temporada == 1 && cw[2].episodio == 1);
+    assert(cw[2].progresso == 33 && cw[2].retomadoMs > cw[1].retomadoMs);
+    free(cw); }
+  { SrvAchado a;
+    assert(servidores_info("em:9f8e7d6c.1001", "movie", &a));
+    assert(!servidores_info("em:00000000.1001", "movie", &a));
+    assert(emby_tem("tt0002002", "movie", &a) && !strcmp(a.tipoSrv, "Emby") && !strcmp(a.servidor, "Emby Home")); }
+  r = emby_consultar("tt0002002", "movie", NULL, 0, NULL, NULL, &lista);
+  assert(r == 2 && lista && strstr(lista[0].url, "/media/emby/Videos/1002/stream") && strstr(lista[0].url, "api_key="));
+  { Legenda *sub = calloc(LEG_MAX, sizeof *sub); char id[64]; assert(sub);
+    assert(emby_eh_sessao_url(lista[0].url) == 1);
+    assert(!emby_eh_sessao_url("https://unknown.invalid") && !emby_eh_sessao_url("http://127.0.0.1:8096/fake"));
+    assert(!emby_eh_sessao_url(NULL) && !emby_eh_sessao_url(""));
+    assert(emby_legendas(lista[0].url, sub, LEG_MAX, id, sizeof id) == 2);
+    assert(!strcmp(id, "tt0002002") && !strcmp(sub[1].arquivo, "movie.en.ass"));
+    assert(strstr(sub[1].url, "/media/emby/Videos/1002/mediasource_1002/Subtitles/5/Stream.ass"));
+    assert(emby_legendas("https://unknown.invalid", sub, LEG_MAX, id, sizeof id) == -1);
+    free(sub); }
+  free(lista); lista = NULL;
+  r = emby_consultar("tmdb:4242:2:1", "series", NULL, 0, NULL, NULL, &lista);     // episode 3021 on demand
+  assert(r == 2 && lista && strstr(lista[0].url, "/Videos/3021/stream"));
+  { Legenda *sub = calloc(LEG_MAX, sizeof *sub); char id[64]; assert(sub);
+    assert(emby_eh_sessao_url(lista[0].url) == 1);
+    assert(emby_legendas(lista[0].url, sub, LEG_MAX, id, sizeof id) == 2);
+    assert(!strcmp(id, "tmdb:4242:2:1") && !strcmp(sub[1].arquivo, "movie.en.ass"));
+    assert(strstr(sub[1].url, "/media/emby/Videos/3021/mediasource_3021/Subtitles/5/Stream.ass"));
+    assert(emby_legendas(lista[0].url, sub, LEG_MAX, NULL, 0) == 2);
+    free(sub); }
+  free(lista); lista = NULL;
+  snprintf(arq, sizeof arq, "%s/srvidx-p1-em.txt", dirDados);
+  assert(stat(arq, &st) == 0);
+  // The facade: one origin for every server, title hint for the last rule.
+  { SrvAchado a;
+    assert(servidores_info("tt0002002", "movie", &a) && !strcmp(a.tipoSrv, "Emby") && servidores_casamento_ativo());
+    assert(servidores_consultar("tt0002002", "movie", NULL, NULL, &lista) == 2 && servidores_eh_fonte(&lista[0]));
+    free(lista); lista = NULL;
+    assert(servidores_consultar("tt3333333", "movie", NULL, NULL, &lista) == 0);
+    servidores_dica("tt3333333", "Emby Movie 1", 2011);
+    assert(servidores_consultar("tt3333333", "movie", NULL, NULL, &lista) == 2);   // no ids: title + year
+    free(lista); lista = NULL; }
   assert(!jellyfin_fontes_pedir("em:9f8e7d6c.1001"));                              // not a jf: id
   assert(!plex_fontes_pedir("em:9f8e7d6c.1001"));
 
@@ -356,11 +502,83 @@ static void integracao(void) {
   emby_perfil_trocou();
   assert(emby_conectado());
 
-  // ---- sign out: the server hears about it, the file goes
-  emby_esquecer();
+  testarPlaybackLocal(1);
+
+  // ---- HDR index, prefetch preparation, #617 bidirectional sync, anti-double-scrobble & AJ_JF_LIGADO=Off gate
+  { SrvAchado a;
+    assert(servidores_tem("tt0002002", "movie") && emby_tem("tt0002002", "movie", &a) && a.hdr == SRVIDX_HDR_HDR10); }
+  { SrvPreparo *prep = servidores_preparo_capturar();
+    Stream *pl = NULL;
+    assert(prep && servidores_preparo_atual(prep));
+    assert(servidores_preparo_consultar(prep, "tt0002002", "movie", NULL, NULL, &pl) == 2 && pl);
+    free(pl); pl = NULL;
+    servidores_preparo_liberar(prep); }
+  { unsigned long long wfim; struct stat xs; char jpath[700]; SrvAchado av;
+    #define EM_VISTO(id, tp) (emby_tem((id), (tp), &av) ? av.visto : -1)
+    servidores_marcar_visto("tt0002002", "movie", NULL, 0, 1);
+    for (wfim = ms() + 4000; servidores_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(servidores_visto_pendentes() == 0 && EM_VISTO("tt0002002", "movie") == 1);
+    servidores_marcar_visto("tt0002002", "movie", NULL, 0, 0);
+    for (wfim = ms() + 4000; servidores_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(servidores_visto_pendentes() == 0 && EM_VISTO("tt0002002", "movie") == 0);
+    #undef EM_VISTO
+    // Offline retry + disk journal
+    free(controle("played?fail=1"));
+    servidores_marcar_visto("tt0002002", "movie", NULL, 0, 1);
+    dormir(200);
+    dados_caminho(jpath, sizeof jpath, "srvvisto-p1-em-9f8e7d6c.txt");
+    assert(servidores_visto_pendentes() >= 1 && stat(jpath, &xs) == 0);
+    free(controle("played?fail=0"));
+    servidores_sincronizar_visto();
+    for (wfim = ms() + 4000; servidores_visto_pendentes() && ms() < wfim;) dormir(20);
+    assert(servidores_visto_pendentes() == 0 && stat(jpath, &xs) != 0);
+    // Episode 1->0 server unmark
+    { SrvEp seps[8];
+      free(controle("played?id=3011&v=1"));
+      perfilAtivo = 2; emby_perfil_trocou();
+      perfilAtivo = 1; emby_perfil_trocou();
+      assert(emby_episodios("tmdb:4242", seps, 8) == 4 && seps[0].visto == 1);
+      free(controle("played?id=3011&v=0"));
+      perfilAtivo = 2; emby_perfil_trocou();
+      perfilAtivo = 1; emby_perfil_trocou();
+      nEmbyUnmarks = 0;
+      assert(emby_episodios("tmdb:4242", seps, 8) == 4 && seps[0].visto == 0 && seps[0].desmarcado == 1);
+      (void)nEmbyUnmarks; }
+    // Anti-double-scrobble: >= 85% play end suppresses immediate duplicate PlayedItems POST
+    assert(servidores_fontes_pedir("em:9f8e7d6c.1002"));
+    fim = ms() + 5000;
+    while ((r = servidores_fontes_colher("em:9f8e7d6c.1002", &lista, &n)) == JF_FONTES_PENDENTE && ms() < fim) dormir(20);
+    assert(r == JF_FONTES_PRONTO && n >= 1 && lista);
+    servidores_reproducao_tick(lista[0].url, 1, 7200, 1);
+    servidores_reproducao_fim(lista[0].url, 6500, 7200);
+    free(lista); lista = NULL;
+    for (wfim = ms() + 4000; emby_relatorios_pendentes() && ms() < wfim;) dormir(20);
+    ev = controle("events");
+    int antesScrobble = conta(ev, "\"id\": \"1002\"");
+    free(ev);
+    servidores_marcar_visto("tt0002002", "movie", NULL, 0, 1);
+    dormir(150);
+    ev = controle("events");
+    assert(conta(ev, "\"id\": \"1002\"") == antesScrobble);
+    free(ev);
+    // AJ_JF_LIGADO=Off gate: lookups disabled, but servidores_sair(2) still executes logout.
+    ligadoGlobal = 0;
+    assert(!servidores_conectado() && !servidores_casamento_ativo());
+    assert(!servidores_tem("tt0002002", "movie"));
+    assert(servidores_consultar("tt0002002", "movie", NULL, NULL, &lista) == 0);
+    assert(!servidores_fontes_pedir("em:9f8e7d6c.1001"));
+    { SrvPreparo *offPrep = servidores_preparo_capturar(); assert(!offPrep); }
+    { CatItem offIt = {0}; CatEp offEps[4]; snprintf(offIt.imdb, sizeof offIt.imdb, "em:9f8e7d6c.1001");
+      assert(servidores_ficha(&offIt, offEps, 4) < 0); } }
+
+  // ---- sign out via clean facade even when Off: the server hears about it, the file goes
+  servidores_sair(2);
+  ligadoGlobal = 1;
   assert(emby_estado(det, sizeof det) == JF_EST_SEM_SERVIDOR && !emby_conectado());
   snprintf(arq, sizeof arq, "%s/emby-p1.txt", dirDados);
   assert(stat(arq, &st) != 0);
+  snprintf(arq, sizeof arq, "%s/srvidx-p1-em.txt", dirDados);
+  assert(stat(arq, &st) != 0 && !emby_tem("tt0002002", "movie", NULL));
   fim = ms() + 4000;
   do { ev = controle("events"); if (strstr(ev, "logout")) break; free(ev); ev = NULL; dormir(30); } while (ms() < fim);
   assert(ev && strstr(ev, "\"route\": \"logout\""));
@@ -386,6 +604,8 @@ int main(int argc, char **argv) {
   snprintf(raiz, sizeof raiz, "%s", argv[1]);
   snprintf(dirDados, sizeof dirDados, "%s", argv[2]);
   testarProtocolo();
+  void testarEmbyBib(void);
+  testarEmbyBib();
   integracao();
   emby_encerrar();
   jellyfin_encerrar();

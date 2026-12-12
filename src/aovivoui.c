@@ -52,7 +52,7 @@
 static void relogioDur(char *b, size_t n, int seg) {
   if (seg < 0) seg = 0;
   if (seg >= 3600) snprintf(b, n, "%d:%02d:%02d", seg / 3600, (seg / 60) % 60, seg % 60);
-  else snprintf(b, n, "%d:%02d", seg / 60, seg % 60);
+  else snprintf(b, n, "%02d:%02d", seg / 60, seg % 60);
 }
 
 static void hhmm(char *b, size_t n, time_t t) {
@@ -72,6 +72,7 @@ static const char *icone(int b) {
     case AV_B_RECARREGAR: return "pl_rotate-ccw";
     case AV_B_FONTE: return "pl_layers";
     case AV_B_AOVIVO: return "pl_skip-forward";
+    case AV_B_VOLTAR30: return "aj_rotate-ccw-clock";
     case AV_B_ASPECTO: return "pl_ratio";
     case AV_B_ULTIMO: return "pl_chevron-left";
     default: return NULL;
@@ -91,19 +92,44 @@ const char *aovivo_rotulo(int b) {
     case AV_B_RECARREGAR: return "Recarregar";
     case AV_B_FONTE: return "Fonte";
     case AV_B_AOVIVO: return "Voltar ao vivo";
+    case AV_B_VOLTAR30: return "Voltar 30 s";
     case AV_B_ASPECTO: return "Proporção";
     case AV_B_ULTIMO: return "Último canal";
     default: return "";
   }
 }
 
-static const char *rotuloDe(const AoVivoOsd *o, int b) {
-  if (b == AV_B_PAUSA) return o->pausado ? "Continuar" : "Pausar";
+const char *aovivo_rotulo_osd(const AoVivoOsd *o, int b) {
+  if (!o) return aovivo_rotulo(b);
+  if (b == AV_B_PAUSA) return o->pausado ? "Retomar" : "Pausar";
   if (b == AV_B_FAV && o->favorito) return "Nos favoritos";
   // O modo em vigor no proprio botao (Original, Zoom cinema...): o OK cicla,
   // e a pessoa ve para onde foi sem toast.
   if (b == AV_B_ASPECTO && o->aspecto && o->aspecto[0]) return o->aspecto;
   return aovivo_rotulo(b);
+}
+static const char *rotuloDe(const AoVivoOsd *o, int b) {
+  return aovivo_rotulo_osd(o, b);
+}
+
+void aovivo_formatar_atraso(int atrasoS, char *out, size_t n) {
+  char d[24];
+  if (!out || !n) return;
+  out[0] = 0;
+  if (atrasoS <= 0) return;
+  relogioDur(d, sizeof d, atrasoS);
+  snprintf(out, n, "\xe2\x88\x92%s", d);
+}
+
+const char *aovivo_usb_aviso(const AoVivoOsd *o) {
+  if (!o) return "";
+  if (o->tsUsbAviso[0]) return o->tsUsbAviso;
+  switch (o->tsUsbEstado) {
+    case 2: return i18n("USB ausente: conecte um pendrive para pausar a TV");
+    case 3: return i18n("USB somente leitura: gravação do timeshift bloqueada");
+    case 4: return i18n("USB sem espaço livre para timeshift local");
+    default: return "";
+  }
 }
 static const char *iconeDe(const AoVivoOsd *o, int b) {
   // FAVORITO: estrela CHEIA quando o canal esta nos favoritos, contorno quando
@@ -310,6 +336,7 @@ static float seloAoVivo(float x, float y, float h, float a) {
 static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a);
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 void aovivo_osd_desenhar(const AoVivoOsd *o, float a) {
+  if (!o || a <= 0.004f) return;
   ESCALA_INI();
   aovivo_osd_desenharCorpo_(o, a);
   ESCALA_FIM();
@@ -372,6 +399,17 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
       TxtLinha lb = txt_linha(TXT_ILHA_SUB, "Carregando o fluxo…", 240, 185, 74, 255);
       txt_desenhar_alpha(lb, NV_TELA_W - NV_ILHA_MARGEM_D - lb.w, yr, a);
       yr += lb.h + 6.0f;
+    }
+    if (o->tsUsbAviso[0] || o->tsUsbEstado >= 2) {
+      const char *uav = aovivo_usb_aviso(o);
+      if (uav[0]) {
+        TxtLinha lu = txt_linha(TXT_ILHA_SUB, uav, 240, 185, 74, 255);
+        float pw = (float)lu.w + 24.0f;
+        GfxRect rp = { NV_TELA_W - NV_ILHA_MARGEM_D - pw, yr, pw, (float)lu.h + 10.0f };
+        gfx_cor(rp, 0.5f, 240.0f / 255.0f, 185.0f / 255.0f, 74.0f / 255.0f, 0.16f * a);
+        txt_desenhar_alpha(lu, rp.x + 12.0f, rp.y + 5.0f, a);
+        yr += rp.h + 8.0f;
+      }
     } }
 
   // --- O PROGRAMA, de baixo para cima a partir da barra ----------------------

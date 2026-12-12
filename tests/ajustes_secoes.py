@@ -19,24 +19,24 @@ catalogo = Path(args.catalogo).read_text(encoding="utf-8")
 enum = re.search(r"typedef enum \{(.*?)\n\} OpcaoId;", fonte, re.S)
 if not enum:
     sys.exit("FALHA: enum OpcaoId nao encontrado em " + args.fonte)
-corpo = re.sub(r"//[^\n]*", "", enum.group(1))
+corpo = re.sub(r"/\*.*?\*/", "", enum.group(1), flags=re.S)
+corpo = re.sub(r"//[^\n]*", "", corpo)
 corpo = re.sub(r"^\s*#[^\n]*", "", corpo, flags=re.M)  # #ifdef NV_ANDROID slots
 opcoes = [n.strip() for n in corpo.split(",") if n.strip() and n.strip() != "AJ_N"]
 # Retired from the screen on purpose; the enum slot stays (positional valor[]/CHAVE[]).
 RETIRADAS = {
     "AJ_RELOGIO_POS",  # 1.8: clock island is always top-right (inativa() == 1)
     "AJ_DESCOBRIR",    # 2.0.3: the web Discover screen does not exist on the TV (inativa() == 1)
-    "AJ_AVANCADAS",    # 2.0.3: lives in the "Avancadas" pill at the top of the index
-    # 2.0.3 (owner, 07/10): which ratings MDBList fetches follows "Notas no
-    # titulo"; turning a rating on turns its pair on (notaLigarPar in ajustes.c).
-    "AJ_MDB_TRAKT", "AJ_MDB_IMDB", "AJ_MDB_TMDB", "AJ_MDB_LETTER",
-    "AJ_MDB_TOMATES", "AJ_MDB_AUDIENCIA", "AJ_MDB_META", "AJ_MDB_MAL",
+    # 2.1: AJ_AVANCADAS (Esta TV) and the eight AJ_MDB_* sources (Pagina do
+    # titulo > Mais opcoes) are rows again; tests/ajustes_catalogo21.sh.
     # 2.0.5 (owner, 12/10): profundidade virou o reflexo do foco do GFX_CARD,
     # com um controle so (AJ_PROF_BRILHO). Os outros AJ_PROF_* (borda, cobertura
     # e os cinco por tipo de cartao) sairam da tela de proposito; os slots ficam
     # no enum para o valor[] salvo manter os indices (migracao profundidade-205).
     "AJ_PROF_BORDA", "AJ_PROF_COBERTURA", "AJ_PROF_POSTERS", "AJ_PROF_CW",
     "AJ_PROF_EPS", "AJ_PROF_ELENCO", "AJ_PROF_TRAILERS",
+    # 2.1: focus border retired in favor of scale + elevation; the slot remains.
+    "AJ_BORDA_FOCO",
     # 2.0.5 (#509): o som do trailer virou UM ajuste ("Som do trailer");
     # o slot de "Som do trailer na pagina do titulo" fica no enum pelo valor[]
     # salvo, e a migracao do carregar adota a escolha antiga.
@@ -46,14 +46,25 @@ RETIRADAS = {
     # in "Ordem dos provedores", size/groups in "Filtros de fontes".
     "AJ_FALHA_RD_LIMITE", "AJ_FALHA_TB_LIMITE", "AJ_FALHA_PM_LIMITE", "AJ_FALHA_AD_LIMITE",
     "AJ_FILTRO_TAM_MAX", "AJ_FILTRO_GRUPOS",
+    # 2.1 (Bloco 11 Wave 2 / triForaDeTela): moved to global header chip or
+    # contextual service sheets / guided setup. Provider test actions moved
+    # into each provider's Debrid sheet.
+    "AJ_AVANCADAS",
+    "AJ_DEBRID_RD_TESTAR", "AJ_DEBRID_TB_TESTAR", "AJ_DEBRID_PM_TESTAR", "AJ_DEBRID_AD_TESTAR",
 }
 opcoes = [op for op in opcoes if op not in RETIRADAS]
 
 tabela = re.search(r"static const Item TELA\[\] = \{(.*?)\n\};", catalogo, re.S)
 if not tabela:
     sys.exit("FALHA: static const Item TELA[] nao encontrado em " + args.catalogo)
-corpo_tela = re.sub(r"//[^\n]*", "", tabela.group(1))
-itens = re.findall(r'\b(SEC|GRP|ROT|OPC)\(\s*("(?:[^"\\]|\\.)*"|AJ_[A-Z_0-9]+)', corpo_tela)
+corpo_tela = re.sub(r"/\*.*?\*/", "", tabela.group(1), flags=re.S)
+corpo_tela = re.sub(r"//[^\n]*", "", corpo_tela)
+itens = []
+for m in re.finditer(
+    r'\b(SEC|GRP|ROT|OPC)A?\(\s*("(?:[^"\\]|\\.)*"|AJ_[A-Z_0-9]+)|\{\s*IT_OPC\s*,\s*(AJ_[A-Z_0-9]+)',
+    corpo_tela,
+):
+    itens.append((m.group(1), m.group(2)) if m.group(1) else ("OPC", m.group(3)))
 
 falhas = []
 if not itens:
@@ -102,16 +113,16 @@ else:
         falhas.append("%d categorias e %d frases em SECAO_AJUDA" % (n_sec, n_ajuda))
 
 # 2.0.3: avançada = vem depois do MAIS() da propria categoria (a linha "Mais
-# opcoes"). Cada categoria tem no maximo um, e ele nao fica vazio.
+# opcoes") ou e OPCA() num bloco basico. Cada categoria tem no maximo um, e ele nao fica vazio.
 avancadas = []
 mais_por_sec, depois, sec_atual = {}, False, None
-for t, v in re.findall(r'\b(SEC|ROT|OPC|MAIS)\(\s*("(?:[^"\\]|\\.)*"|AJ_[A-Z_0-9]+)?', corpo_tela):
+for t, v in re.findall(r'\b(SEC|ROT|OPCA?|MAIS)\(\s*("(?:[^"\\]|\\.)*"|AJ_[A-Z_0-9]+)?', corpo_tela):
     if t == "SEC":
         sec_atual, depois = v, False
     elif t == "MAIS":
         mais_por_sec[sec_atual] = mais_por_sec.get(sec_atual, 0) + 1
         depois = True
-    elif t == "OPC" and depois:
+    elif t == "OPCA" or (t == "OPC" and depois):
         avancadas.append(v)
 for sec, n in mais_por_sec.items():
     if n > 1:

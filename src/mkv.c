@@ -1,12 +1,17 @@
 #include "mkv.h"
+#include "mkv_dts.h"
 #include "rede.h"
 #ifdef NV_RUST_MKVCORE
 #include "mkvcore.h"
 #endif
 #include <stdint.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <stdlib.h>
+#include <regex.h>
+#include <pthread.h>
 
 // Quanto do arquivo baixar. O elemento Tracks fica logo apos o SeekHead e o
 // Info, antes do primeiro Cluster — na pratica dentro dos primeiros 200 KB.
@@ -21,6 +26,68 @@
 // em TODA reproducao. Perder o idioma num arquivo desses e melhor que engasgar
 // o video em todos.
 #define MKV_TRECHO  (320L * 1024)
+
+// --- capitulos: idioma do nome e ordem (C e nucleo Rust) ----------------------
+//
+// NOME DO CAPITULO NO IDIOMA DO APP. Um ChapterAtom pode ter um ChapterDisplay
+// por idioma (ChapLanguage ISO 639-2 "swe", ou ChapLanguageBCP47 "sv-SE"; sem
+// nenhum dos dois o Matroska diz "eng"). Vale: o idioma do app > ingles > o
+// primeiro. `capPref` aponta para uma das listas fixas abaixo (troca atomica de
+// ponteiro: o player escreve, o fio do capmkv le).
+static const char *const CAP_PREFS[][2] = {
+  { "en", "en,eng" }, { "pt", "pt,por,pob" }, { "ro", "ro,rum,ron" }, { "uk", "uk,ukr" },
+  { "ru", "ru,rus" }, { "fr", "fr,fre,fra" }, { "de", "de,ger,deu" }, { "es", "es,spa" },
+  { "it", "it,ita" }, { "nl", "nl,dut,nld" }, { "pl", "pl,pol" }, { "tr", "tr,tur" },
+  { "sv", "sv,swe" }, { "da", "da,dan" }, { "no", "no,nor,nob,nno" }, { "cs", "cs,cze,ces" },
+  { "sk", "sk,slo,slk" }, { "sl", "sl,slv" }, { "hu", "hu,hun" }, { "lt", "lt,lit" },
+  { "bs", "bs,bos" }, { "sr", "sr,srp" }, { "bg", "bg,bul" }, { "el", "el,gre,ell" },
+  { "id", "id,ind" }, { "vi", "vi,vie" }, { "ja", "ja,jpn" }, { "zh", "zh,chi,zho" },
+  { "ar", "ar,ara" },
+};
+static const char *capPref = "";
+void mkv_capitulos_idioma(const char *iso) {
+  const char *l = "";
+  size_t i;
+  for (i = 0; iso && i < sizeof CAP_PREFS / sizeof CAP_PREFS[0]; i++)
+    if (!strncasecmp(iso, CAP_PREFS[i][0], 2)) { l = CAP_PREFS[i][1]; break; }
+  __atomic_store_n(&capPref, l, __ATOMIC_RELEASE);
+}
+__attribute__((unused)) static const char *capitulos_pref(void) {
+  return __atomic_load_n(&capPref, __ATOMIC_ACQUIRE);
+}
+// `cod` (ate '-' ou '_') e um dos itens de `lista` ("sv,swe")?
+static int capLangNa(const char *cod, const char *lista) {
+  size_t n = 0;
+  while (cod[n] && cod[n] != '-' && cod[n] != '_') n++;
+  if (!n) return 0;
+  while (*lista) {
+    const char *f = strchr(lista, ',');
+    size_t k = f ? (size_t)(f - lista) : strlen(lista);
+    if (k == n && !strncasecmp(cod, lista, n)) return 1;
+    lista += k + (f ? 1 : 0);
+  }
+  return 0;
+}
+// 3 = idioma do app, 2 = ingles (ou sem idioma: o padrao do Matroska), 1 = outro.
+__attribute__((unused)) static int capitulos_nota(const char *lang, const char *bcp, const char *pref) {
+  const char *cod = bcp && bcp[0] ? bcp : lang && lang[0] ? lang : "eng";
+  if (pref && pref[0] && capLangNa(cod, pref)) return 3;
+  if (capLangNa(cod, "en,eng")) return 2;
+  return 1;
+}
+// Ordena por inicio (estavel) e tira inicio repetido: o player e as regras de
+// segmento contam com a lista em ordem (NuvioTV PlayerChapters.normalize).
+static int capitulos_normalizar(MkvCap *c, int n) {
+  int i, j, k = 0;
+  for (i = 1; i < n; i++) {
+    MkvCap t = c[i];
+    for (j = i; j > 0 && c[j - 1].inicio > t.inicio; j--) c[j] = c[j - 1];
+    c[j] = t;
+  }
+  for (i = 0; i < n; i++)
+    if (!k || c[i].inicio != c[k - 1].inicio) c[k++] = c[i];
+  return k;
+}
 
 #ifndef NV_RUST_MKVCORE
 // --- EBML: inteiros de tamanho variavel --------------------------------------
@@ -55,7 +122,7 @@ static unsigned long lerId(const unsigned char *p, long resta, int *usou) {
 // vez de pular por cima dele.
 static long lerTam(const unsigned char *p, long resta, int *usou) {
   int w, i;
-  unsigned long v;
+  uint64_t v;     // 64 bits: em ILP32 (webOS ARM32, Tizen armv7, wasm) `long` perde os 8 bytes
   int todosUm = 1;
   if (resta < 1) return -1;
   w = larguraDe(p[0]);
@@ -68,6 +135,12 @@ static long lerTam(const unsigned char *p, long resta, int *usou) {
   }
   *usou = w;
   if (todosUm) return -2;
+  // SATURA em LONG_MAX em vez de dar a volta (negativo, ou so os 32 bits baixos
+  // em ILP32): um Segment de >2 GiB continua sendo "enorme" e a descida nele
+  // funciona, e um elemento com tamanho absurdo cai em `tam > n - o`, nunca em
+  // aritmetica que passe do fim do buffer. Quem soma tamanhos compara por
+  // `tam > resta`, nao por `o + tam > n` (estouro com tam perto de LONG_MAX).
+  if (v > (uint64_t)LONG_MAX) return LONG_MAX;
   return (long)v;
 }
 
@@ -107,6 +180,10 @@ static void lerTexto(const unsigned char *p, long n, char *dst, size_t tam) {
 #define ID_FLAGHEARING 0x55ABUL      // FlagHearingImpaired: SDH (#287)
 #define ID_AUDIO       0xE1UL        // Audio (mestre dentro da TrackEntry)
 #define ID_CHANNELS    0x9FUL        // Audio > Channels
+#define ID_DEFAULTDUR  0x23E383UL    // TrackEntry > DefaultDuration (ns por quadro)
+#define ID_VIDEO       0xE0UL        // TrackEntry > Video
+#define ID_COLOUR      0x55B0UL      // Video > Colour
+#define ID_TRANSFER    0x55BAUL      // Colour > TransferCharacteristics
 #define ID_BLOCKADDMAP 0x41E4UL      // BlockAdditionMapping (Dolby Vision config)
 #define ID_BLOCKADDTYPE 0x41E7UL     // BlockAddIDType: 'dvcC' / 'dvvC'
 #define ID_BLOCKADDDATA 0x41EDUL     // BlockAddIDExtraData: the DOVI record
@@ -143,7 +220,7 @@ static int lerTracks(const unsigned char *p, long n, MkvFaixa *saida, int max) {
     tam = lerTam(p + o + ui, n - o - ui, &ut);
     if (tam < 0) break;
     o += ui + ut;
-    if (o + tam > n) break;
+    if (tam > n - o) break;
     if (id == ID_TRACKENTRY) {
       MkvFaixa f;
       long q = 0;
@@ -156,7 +233,7 @@ static int lerTracks(const unsigned char *p, long n, MkvFaixa *saida, int max) {
         ftam = lerTam(p + o + q + vi, tam - q - vi, &vt);
         if (ftam < 0) break;
         q += vi + vt;
-        if (q + ftam > tam) break;
+        if (ftam > tam - q) break;
         { const unsigned char *v = p + o + q;
           if (fid == ID_TRACKNUMBER) f.numero = (int)lerUint(v, ftam);
           else if (fid == ID_TRACKTYPE) f.tipo = (int)lerUint(v, ftam);
@@ -170,6 +247,35 @@ static int lerTracks(const unsigned char *p, long n, MkvFaixa *saida, int max) {
           else if (fid == ID_CODECID) lerTexto(v, ftam, f.codec, sizeof f.codec);
           else if (fid == ID_CODECPRIV) { f.cpN = ftam; lerHvcc(v, ftam, &f); }
           else if (fid == ID_FLAGFORCED) f.forcado = lerUint(v, ftam) != 0;
+          else if (fid == ID_DEFAULTDUR) f.quadroNs = (unsigned long long)lerUint(v, ftam);
+          // Video > Colour > TransferCharacteristics: PQ/HLG = HDR (correcao da legenda).
+          else if (fid == ID_VIDEO) {
+            long r = 0;
+            while (r < ftam) {
+              int ai = 0, at = 0;
+              unsigned long aid = lerId(v + r, ftam - r, &ai);
+              long atam;
+              if (!aid) break;
+              atam = lerTam(v + r + ai, ftam - r - ai, &at);
+              if (atam < 0 || r + ai + at + atam > ftam) break;
+              r += ai + at;
+              if (aid == ID_COLOUR) {
+                long c = 0;
+                while (c < atam) {
+                  int ci = 0, ct = 0;
+                  unsigned long cid = lerId(v + r + c, atam - c, &ci);
+                  long ctam;
+                  if (!cid) break;
+                  ctam = lerTam(v + r + c + ci, atam - c - ci, &ct);
+                  if (ctam < 0 || c + ci + ct + ctam > atam) break;
+                  c += ci + ct;
+                  if (cid == ID_TRANSFER) f.transferencia = (int)lerUint(v + r + c, ctam);
+                  c += ctam;
+                }
+              }
+              r += atam;
+            }
+          }
           else if (fid == ID_FLAGHEARING) f.sdh = lerUint(v, ftam) != 0;
           // Channels mora um nivel abaixo, em Audio. O .tpk nao tem outra
           // fonte para "5.1" (o Tizen.Multimedia.Player so da o idioma, #206).
@@ -181,7 +287,7 @@ static int lerTracks(const unsigned char *p, long n, MkvFaixa *saida, int max) {
               long atam;
               if (!aid) break;
               atam = lerTam(v + r + ai, ftam - r - ai, &at);
-              if (atam < 0 || r + ai + at + atam > ftam) break;
+              if (atam < 0 || atam > ftam - r - ai - at) break;
               r += ai + at;
               if (aid == ID_CHANNELS) f.canais = (int)lerUint(v + r, atam);
               r += atam;
@@ -200,7 +306,7 @@ static int lerTracks(const unsigned char *p, long n, MkvFaixa *saida, int max) {
               long atam;
               if (!aid) break;
               atam = lerTam(v + r + ai, ftam - r - ai, &at);
-              if (atam < 0 || r + ai + at + atam > ftam) break;
+              if (atam < 0 || atam > ftam - r - ai - at) break;
               r += ai + at;
               if (aid == ID_BLOCKADDTYPE) tipo = (unsigned long)lerUint(v + r, atam);
               else if (aid == ID_BLOCKADDDATA) { dado = v + r; dadoN = atam; }
@@ -237,64 +343,101 @@ static int lerTracks(const unsigned char *p, long n, MkvFaixa *saida, int max) {
 // ChapterTimeStart e em NANOSSEGUNDOS ABSOLUTOS, e nao em unidades de
 // TimecodeScale — e a excecao do formato, e trocar os dois daria um numero mil
 // vezes errado sem parecer errado (um filme de 105 min viraria 105 ms).
-static int lerCapitulos(const unsigned char *p, long n, MkvCap *saida, int max) {
-  long o = 0;
-  int achou = 0;
-  while (o < n && achou < max) {
-    int ui = 0, ut = 0;
-    unsigned long id = lerId(p + o, n - o, &ui);
-    long tam;
-    if (!id) break;
-    tam = lerTam(p + o + ui, n - o - ui, &ut);
-    if (tam < 0) break;
-    o += ui + ut;
-    if (o + tam > n) break;
-    if (id == ID_EDITION) {
-      // Uma edicao contem os atomos; descer sem pular. So a PRIMEIRA edicao
-      // vale: varias edicoes concatenadas bagunçariam a ordem ("ultimo
-      // capitulo") e repetiriam nomes.
-      if (!achou) achou += lerCapitulos(p + o, tam, saida + achou, max - achou);
-    } else if (id == ID_CHAPATOM) {
-      MkvCap c;
-      long q = 0;
-      int temInicio = 0;
-      memset(&c, 0, sizeof c);
-      while (q < tam) {
-        int vi = 0, vt = 0;
-        unsigned long fid = lerId(p + o + q, tam - q, &vi);
-        long ftam;
-        if (!fid) break;
-        ftam = lerTam(p + o + q + vi, tam - q - vi, &vt);
-        if (ftam < 0) break;
-        q += vi + vt;
-        if (q + ftam > tam) break;
-        { const unsigned char *v = p + o + q;
-          if (fid == ID_CHAPSTART) {
-            c.inicio = (double)lerUint(v, ftam) / 1000000000.0;
-            temInicio = 1;
-          } else if (fid == ID_CHAPDISPLAY) {
-            // O nome mora um nivel abaixo, em ChapString.
-            long r = 0;
-            while (r < ftam) {
-              int di = 0, dt = 0;
-              unsigned long did = lerId(v + r, ftam - r, &di);
-              long dtam;
-              if (!did) break;
-              dtam = lerTam(v + r + di, ftam - r - di, &dt);
-              if (dtam < 0) break;
-              r += di + dt;
-              if (r + dtam > ftam) break;
-              if (did == ID_CHAPSTRING) lerTexto(v + r, dtam, c.nome, sizeof c.nome);
-              r += dtam;
-            }
-          } }
-        q += ftam;
+#define ID_CHAPHIDDEN  0x98UL
+#define ID_CHAPENABLED 0x4598UL
+#define ID_CHAPLANG    0x437CUL
+#define ID_CHAPBCP47   0x437DUL
+#define ID_EDHIDDEN    0x45BDUL
+#define ID_EDDEFAULT   0x45DBUL
+
+// Um elemento-filho a cada chamada: devolve o id (0 = fim/invalido), o dado em
+// *v/*vn e avanca *q. Os mesmos limites de antes (nada passa de `n`).
+static unsigned long filho(const unsigned char *p, long n, long *q, const unsigned char **v, long *vn) {
+  int ui = 0, ut = 0;
+  unsigned long id;
+  long tam;
+  if (*q >= n) return 0;
+  id = lerId(p + *q, n - *q, &ui);
+  if (!id) return 0;
+  tam = lerTam(p + *q + ui, n - *q - ui, &ut);
+  if (tam < 0 || tam > n - *q - ui - ut) return 0;
+  *v = p + *q + ui + ut; *vn = tam;
+  *q += ui + ut + tam;
+  return id;
+}
+static int flagDe(const unsigned char *p, long n, unsigned long quer, int padrao) {
+  long q = 0, vn;
+  const unsigned char *v;
+  unsigned long id;
+  while ((id = filho(p, n, &q, &v, &vn)) != 0)
+    if (id == quer) return lerUint(v, vn) != 0;
+  return padrao;
+}
+
+// Um ChapterAtom: inicio, nome no idioma preferido, e se aparece (escondido ou
+// desligado nao entra, como no NuvioTV). Devolve 1 quando vale.
+static int lerAtomo(const unsigned char *p, long n, MkvCap *c) {
+  long q = 0, vn;
+  const unsigned char *v;
+  unsigned long id;
+  int temInicio = 0, melhor = 0;
+  const char *pref = capitulos_pref();
+  memset(c, 0, sizeof *c);
+  while ((id = filho(p, n, &q, &v, &vn)) != 0) {
+    if (id == ID_CHAPSTART) { c->inicio = (double)lerUint(v, vn) / 1000000000.0; temInicio = 1; }
+    else if (id == ID_CHAPHIDDEN && lerUint(v, vn)) return 0;
+    else if (id == ID_CHAPENABLED && vn > 0 && !lerUint(v, vn)) return 0;
+    else if (id == ID_CHAPDISPLAY) {
+      // Varios ChapterDisplay = o mesmo nome em varios idiomas. Antes ficava o
+      // ULTIMO (um arquivo ingles + russo mostrava o russo).
+      long r = 0, dn;
+      const unsigned char *d;
+      unsigned long did;
+      char nome[sizeof c->nome] = "", lang[16] = "", bcp[16] = "";
+      while ((did = filho(v, vn, &r, &d, &dn)) != 0) {
+        if (did == ID_CHAPSTRING) lerTexto(d, dn, nome, sizeof nome);
+        else if (did == ID_CHAPLANG) lerTexto(d, dn, lang, sizeof lang);
+        else if (did == ID_CHAPBCP47) lerTexto(d, dn, bcp, sizeof bcp);
       }
-      if (temInicio) saida[achou++] = c;
+      if (nome[0]) {
+        int nota = capitulos_nota(lang, bcp, pref);
+        if (nota > melhor) { melhor = nota; memcpy(c->nome, nome, sizeof c->nome); }
+      }
     }
-    o += tam;
+  }
+  return temInicio;
+}
+
+static int lerAtomos(const unsigned char *p, long n, MkvCap *saida, int max) {
+  long q = 0, vn;
+  const unsigned char *v;
+  unsigned long id;
+  int achou = 0;
+  while (achou < max && (id = filho(p, n, &q, &v, &vn)) != 0) {
+    MkvCap c;   // so escreve na saida o que vale (como antes e como o Rust)
+    if (id == ID_CHAPATOM && lerAtomo(v, vn, &c)) saida[achou++] = c;
   }
   return achou;
+}
+
+// O conteudo de um Chapters: a edicao marcada como padrao, senao a primeira que
+// nao e escondida (NuvioTV MatroskaChapterParser). Sem EditionEntry nenhum,
+// atomos soltos no proprio Chapters. Ordenado por inicio, sem inicio repetido.
+static int lerCapitulos(const unsigned char *p, long n, MkvCap *saida, int max) {
+  long q = 0, vn, en = -1;
+  const unsigned char *v, *ed = NULL;
+  unsigned long id;
+  int edicoes = 0, achou;
+  while ((id = filho(p, n, &q, &v, &vn)) != 0) {
+    if (id != ID_EDITION) continue;
+    edicoes++;
+    if (flagDe(v, vn, ID_EDHIDDEN, 0)) continue;
+    if (!ed) { ed = v; en = vn; }
+    if (flagDe(v, vn, ID_EDDEFAULT, 0)) { ed = v; en = vn; break; }
+  }
+  if (ed) achou = lerAtomos(ed, en, saida, max);
+  else achou = edicoes ? 0 : lerAtomos(p, n, saida, max);
+  return capitulos_normalizar(saida, achou);
 }
 
 #endif  // !NV_RUST_MKVCORE (EBML core: rust/mkvcore)
@@ -322,8 +465,8 @@ static long long segIni, posChapters, posTracks;
 static int acharTracks(const unsigned char *p, long n, MkvFaixa *saida, int max,
                        MkvCap *caps, int maxCaps, int *nCaps) {
   NvMkvScan sc;
-  int nFaixas = nv_mkvcore_achar_tracks(p, n, saida, max, caps, maxCaps, &sc);
-  if (nCaps) *nCaps = sc.n_caps;
+  int nFaixas = nv_mkvcore_achar_tracks(p, n, saida, max, caps, maxCaps, capitulos_pref(), &sc);
+  if (nCaps) *nCaps = caps ? capitulos_normalizar(caps, sc.n_caps) : sc.n_caps;
   tracksCortado = sc.tracks_cortado;
   tkAchado = sc.tk_achado;
   tkTam = (long)sc.tk_tam;
@@ -343,7 +486,7 @@ static int acharTracks(const unsigned char *p, long n, MkvFaixa *saida, int max,
 // nucleo Rust.
 __attribute__((unused))
 static int lerCapitulos(const unsigned char *p, long n, MkvCap *saida, int max) {
-  return nv_mkvcore_capitulos(p, n, saida, max);
+  return capitulos_normalizar(saida, nv_mkvcore_capitulos(p, n, saida, max, capitulos_pref()));
 }
 #else
 #define ID_SEEKHEAD 0x114D9B74UL
@@ -361,7 +504,7 @@ static void lerSeekHead(const unsigned char *p, long n) {
     tam = lerTam(p + o + ui, n - o - ui, &ut);
     if (tam < 0) return;
     o += ui + ut;
-    if (o + tam > n) return;
+    if (tam > n - o) return;
     if (id == ID_SEEK) {
       unsigned long alvo = 0;
       long long pos = -1;
@@ -374,7 +517,7 @@ static void lerSeekHead(const unsigned char *p, long n) {
         ftam = lerTam(p + o + q + vi, tam - q - vi, &vt);
         if (ftam < 0) break;
         q += vi + vt;
-        if (q + ftam > tam) break;
+        if (ftam > tam - q) break;
         if (fid == ID_SEEKID) alvo = (unsigned long)lerUint(p + o + q, ftam);
         else if (fid == ID_SEEKPOS) pos = (long long)lerUint(p + o + q, ftam);
         q += ftam;
@@ -409,7 +552,7 @@ static int acharTracks(const unsigned char *p, long n, MkvFaixa *saida, int max,
       if (id == ID_SEGMENT) { segIni = o; continue; }
       break;
     }
-    if (id == ID_SEEKHEAD && o + tam <= n) lerSeekHead(p + o, tam);
+    if (id == ID_SEEKHEAD && tam <= n - o) lerSeekHead(p + o, tam);
     if (id == ID_TRACKS) {
       long disp = n - o;
       long t = tam > disp ? disp : tam;   // cabecalho maior que o trecho baixado
@@ -439,7 +582,7 @@ static int acharTracks(const unsigned char *p, long n, MkvFaixa *saida, int max,
       posChapters = -1;
       break;
     }
-    if (o + tam > n) break;  // elemento passa do que baixamos
+    if (tam > n - o) break;  // elemento passa do que baixamos
     o += tam;
   }
   // #483: Tracks alem da janela (remux remontado por mkvpropedit, com um
@@ -492,38 +635,168 @@ static int nomeAbertura(const char *m) {
 // Previa do proximo episodio (anime: "Preview", "Next Episode", "Yokoku"):
 // vem DEPOIS do ED e nao e o inicio dos creditos.
 static int nomePrevia(const char *m) {
-  return strstr(m, "preview") || strstr(m, "next episode") || strstr(m, "next time") ||
+  // "PV" so como palavra (anime: a previa curta do proximo episodio).
+  return temPalavra(m, "pv") || strstr(m, "preview") || strstr(m, "next episode") || strstr(m, "next time") ||
          strstr(m, "yokoku") || strstr(m, "avance") || strstr(m, "previa") ||
          strstr(m, "prévia");
 }
 
-double mkv_creditos_nomeados(const MkvCap *caps, int n) {
-  static const char *NOMES[] = { "credit", "crédit", "credito", "crédito",
+// Nomes EXTRA (os que o master ja aceitava): so valem para o tipo em que
+// nenhum capitulo casou pela regra estrita do NuvioTV (mkv_segmentos).
+static int nomeCreditosExtra(const char *m) {
+  static const char *NOMES[] = { "credit", "cr\xc3\xa9" "dit", "credito", "cr\xc3\xa9" "dito",
                                  "end title", "outro", "encerrament", "ending" };
-  int i, k;
-  for (i = n - 1; i >= 0; i--) {
-    char m[64];
-    nomeMinusculo(caps[i].nome, m, sizeof m);
-    if (nomeAbertura(m)) continue;
-    // ANIME (2.0.3): "Ending" e "ED" sao os creditos. "ED" so como palavra.
-    if (temPalavra(m, "ed")) return caps[i].inicio;
-    for (k = 0; k < (int)(sizeof NOMES / sizeof NOMES[0]); k++)
-      if (strstr(m, NOMES[k])) return caps[i].inicio;
-  }
+  int k;
+  if (nomeAbertura(m)) return 0;
+  // ANIME (2.0.3): "Ending" e "ED" sao os creditos. "ED" so como palavra.
+  if (temPalavra(m, "ed")) return 1;
+  for (k = 0; k < (int)(sizeof NOMES / sizeof NOMES[0]); k++)
+    if (strstr(m, NOMES[k])) return 1;
+  return 0;
+}
+
+double mkv_creditos_nomeados(const MkvCap *caps, int n) {
+  MkvSeg s[6];
+  int k = caps && n > 0 ? mkv_segmentos(caps, n, 0.0, s, 6) : 0, i;
+  for (i = 0; i < k; i++) if (s[i].tipo == MKV_SEG_CREDITOS) return s[i].inicio;
   return 0.0;
 }
 
+// O ULTIMO capitulo que nao e previa nem cena pos-creditos (essas vem DEPOIS
+// do ED e nao sao o inicio dos creditos).
 double mkv_creditos_ultimo(const MkvCap *caps, int n) {
   int i;
   if (!caps || n < 2) return 0.0;
   for (i = n - 1; i > 0; i--) {
-    char m[64];
-    nomeMinusculo(caps[i].nome, m, sizeof m);
-    if (!nomePrevia(m)) return caps[i].inicio;
+    int t = mkv_classificar_nome(caps[i].nome, NULL);
+    if (t != MKV_SEG_PREVIA && t != MKV_SEG_POSCRED) return caps[i].inicio;
   }
   return 0.0;
 }
 
+// --- SEGMENTOS (feat/mkv-chapter-segments) -------------------------------------
+//
+// As expressoes sao as do NuvioTV (ChapterSkipIntervals.kt) em ERE: \s vira
+// [[:space:]] e \d vira [0-9]. Compiladas a cada chamada: so roda quando os
+// capitulos chegam (uma vez por reproducao), e assim nao ha estado estatico
+// para dividir entre o fio lateral do capmkv e o fio do player.
+static const char *RX_POS   = "(post|mid|after)[[:space:]-]credits";
+static const char *RX_OP    = "^[[:space:]]*(op|opening)([[:space:]]*(credits|theme))?[[:space:]]*[0-9]*[[:space:]]*$";
+static const char *RX_ED    = "^[[:space:]]*(ed|ending)([[:space:]]*(credits|theme))?[[:space:]]*[0-9]*[[:space:]]*$";
+static const char *RX_CRED  = "^[[:space:]]*(end|closing)?[[:space:]]*credits[[:space:]]*$";
+static const char *RX_RECAP = "^[[:space:]]*(recap|previously([[:space:]]+on.*)?)[[:space:]]*$";
+static const char *RX_INTRO = "^[[:space:]]*intro[[:space:]]*$";
+
+static int casa(const char *rx, const char *s) {
+  regex_t r;
+  int ok;
+  if (regcomp(&r, rx, REG_EXTENDED | REG_ICASE | REG_NOSUB) != 0) return 0;
+  ok = regexec(&r, s, 0, NULL, 0) == 0;
+  regfree(&r);
+  return ok;
+}
+
+int mkv_classificar_nome(const char *nome, int *forca) {
+  char m[64];
+  int f = 0, t = MKV_SEG_NENHUM;
+  if (nome && nome[0]) {
+    // Pos-creditos primeiro: "Post-Credits" tambem diria "credits".
+    if (casa(RX_POS, nome))        { t = MKV_SEG_POSCRED;  f = 3; }
+    else if (casa(RX_OP, nome))    { t = MKV_SEG_ABERTURA; f = 3; }
+    else if (casa(RX_ED, nome) || casa(RX_CRED, nome)) { t = MKV_SEG_CREDITOS; f = 3; }
+    else if (casa(RX_RECAP, nome)) { t = MKV_SEG_RESUMO;   f = 3; }
+    else if (casa(RX_INTRO, nome)) { t = MKV_SEG_ABERTURA; f = 2; }
+    else {
+      nomeMinusculo(nome, m, sizeof m);
+      if (nomePrevia(m))             { t = MKV_SEG_PREVIA;   f = 1; }
+      else if (nomeAbertura(m))      { t = MKV_SEG_ABERTURA; f = 1; }
+      else if (nomeCreditosExtra(m)) { t = MKV_SEG_CREDITOS; f = 1; }
+    }
+  }
+  if (forca) *forca = f;
+  return t;
+}
+
+int mkv_segmentos(const MkvCap *caps, int n, double dur, MkvSeg *out, int max) {
+  int tipo[MKV_MAX_CAPS], forca[MKV_MAX_CAPS];
+  int i, t, k = 0, temOpEstrito = 0, estrito[6] = { 0 }, escolhido[6];
+  if (!caps || n <= 0 || !out || max <= 0) return 0;
+  if (n > MKV_MAX_CAPS) n = MKV_MAX_CAPS;
+  for (i = 0; i < n; i++) {
+    tipo[i] = mkv_classificar_nome(caps[i].nome, &forca[i]);
+    if (tipo[i] == MKV_SEG_ABERTURA && forca[i] == 3) temOpEstrito = 1;
+  }
+  // "Intro" vira abertura so quando nao ha capitulo OP/Opening (NuvioTV).
+  for (i = 0; i < n; i++)
+    if (forca[i] == 2) { if (temOpEstrito) tipo[i] = MKV_SEG_NENHUM; else forca[i] = 3; }
+  for (i = 0; i < n; i++) if (tipo[i] && forca[i] == 3) estrito[tipo[i]] = 1;
+
+  for (t = 0; t < 6; t++) escolhido[t] = -1;
+  for (i = 0; i < n; i++) {
+    double ini = caps[i].inicio, fim, len;
+    int ultimo = i + 1 >= n;
+    t = tipo[i];
+    if (!t) continue;
+    if (estrito[t] && forca[i] != 3) continue;     // o estrito manda no tipo
+    fim = !ultimo ? caps[i + 1].inicio : (dur > 0.0 ? dur : 0.0);
+    if (fim > 0.0 && fim <= ini) continue;
+    len = fim > 0.0 ? fim - ini : -1.0;             // -1: ate o fim, sem medida
+    if (len >= 0.0 && len < MKV_SEG_MIN_S) continue;
+    if ((t == MKV_SEG_ABERTURA || t == MKV_SEG_RESUMO) && (len < 0.0 || len > MKV_SEG_MAX_S)) continue;
+    // A previa so como ULTIMO capitulo (regra do master): no meio, e cena.
+    if (t == MKV_SEG_PREVIA && !ultimo) continue;
+    // Creditos: o ULTIMO que casa (#115, "Opening Credits" + "End Credits").
+    // Os outros: o primeiro.
+    if (t == MKV_SEG_CREDITOS || escolhido[t] < 0) escolhido[t] = i;
+  }
+  // Cena pos-creditos antes dos creditos escolhidos nao e pos-creditos.
+  if (escolhido[MKV_SEG_POSCRED] >= 0 && escolhido[MKV_SEG_CREDITOS] >= 0 &&
+      escolhido[MKV_SEG_POSCRED] < escolhido[MKV_SEG_CREDITOS]) {
+    int j = -1;
+    for (i = escolhido[MKV_SEG_CREDITOS] + 1; i < n && j < 0; i++)
+      if (tipo[i] == MKV_SEG_POSCRED) j = i;
+    escolhido[MKV_SEG_POSCRED] = j;
+  }
+  for (i = 0; i < n && k < max; i++) {
+    for (t = 1; t < 6; t++) if (escolhido[t] == i) break;
+    if (t == 6) continue;
+    out[k].inicio = caps[i].inicio;
+    out[k].fim = i + 1 < n ? caps[i + 1].inicio : (dur > 0.0 ? dur : 0.0);
+    out[k].tipo = t;
+    out[k].estrito = forca[i] == 3;
+    out[k].cap = i;
+    k++;
+  }
+  return k;
+}
+
+// PALPITES POR DURACAO (capitulos sem nome util: "Chapter 1".."Chapter 5", o
+// Attack on Titan da C9). So quando NENHUM capitulo tem nome que classifique.
+// Abertura e encerramento de anime tem ~1:30: um capitulo de 75-105 s entre os
+// tres primeiros (comecando antes dos 10 min) e a abertura; um entre os tres
+// ultimos, depois dela, e o encerramento. O ultimo capitulo nao tem medida sem
+// a duracao e fica de fora. intro.c so usa os palpites em anime.
+#define MKV_PALPITE_MIN_S 75.0
+#define MKV_PALPITE_MAX_S 105.0
+int mkv_segmentos_palpite(const MkvCap *caps, int n, MkvSeg *out, int max) {
+  int i, op = -1, ed = -1, k = 0;
+  if (!caps || n < 3 || !out || max <= 0) return 0;
+  if (n > MKV_MAX_CAPS) n = MKV_MAX_CAPS;
+  for (i = 0; i < n; i++) if (mkv_classificar_nome(caps[i].nome, NULL)) return 0;
+  for (i = 0; i < n - 1 && i < 3 && op < 0; i++) {
+    double len = caps[i + 1].inicio - caps[i].inicio;
+    if (len >= MKV_PALPITE_MIN_S && len <= MKV_PALPITE_MAX_S && caps[i].inicio < 600.0) op = i;
+  }
+  for (i = n - 2; i >= 0 && i >= n - 4 && i > op; i--) {
+    double len = caps[i + 1].inicio - caps[i].inicio;
+    if (len >= MKV_PALPITE_MIN_S && len <= MKV_PALPITE_MAX_S) { ed = i; break; }
+  }
+  if (op >= 0 && k < max)
+    out[k++] = (MkvSeg){ caps[op].inicio, caps[op + 1].inicio, MKV_SEG_ABERTURA, 0, op };
+  if (ed >= 0 && k < max)
+    out[k++] = (MkvSeg){ caps[ed].inicio, caps[ed + 1].inicio, MKV_SEG_CREDITOS, 0, ed };
+  return k;
+}
 
 // --- capitulos fora da janela (203-capitulos) ----------------------------------
 //
@@ -616,7 +889,7 @@ static int capsPorPosicao(const char *url, long long pos, MkvCap *caps, int max,
     if (!b || n < need) { free(b); return 0; }
   }
 #ifdef NV_RUST_MKVCORE
-  achou = nv_mkvcore_capitulos((const unsigned char *)b + ui + ut, tam, caps, max);
+  achou = capitulos_normalizar(caps, nv_mkvcore_capitulos((const unsigned char *)b + ui + ut, tam, caps, max, capitulos_pref()));
 #else
   achou = lerCapitulos((const unsigned char *)b + ui + ut, tam, caps, max);
 #endif
@@ -641,24 +914,22 @@ int mkv_capitulos_alem(const char *url, const unsigned char *cab, long cabN,
 }
 
 int mkv_intro_nomeada(const MkvCap *caps, int n, double *ini, double *fim) {
-  int i;
-  for (i = 0; caps && i < n - 1; i++) {
-    char m[64];
-    nomeMinusculo(caps[i].nome, m, sizeof m);
-    if (nomeAbertura(m) && caps[i + 1].inicio > caps[i].inicio) {
-      if (ini) *ini = caps[i].inicio;
-      if (fim) *fim = caps[i + 1].inicio;
+  MkvSeg s[6];
+  int k = caps && n > 0 ? mkv_segmentos(caps, n, 0.0, s, 6) : 0, i;
+  for (i = 0; i < k; i++)
+    if (s[i].tipo == MKV_SEG_ABERTURA && s[i].fim > s[i].inicio) {
+      if (ini) *ini = s[i].inicio;
+      if (fim) *fim = s[i].fim;
       return 1;
     }
-  }
   return 0;
 }
 
 double mkv_previa_nomeada(const MkvCap *caps, int n) {
-  char m[64];
-  if (!caps || n < 2) return 0.0;
-  nomeMinusculo(caps[n - 1].nome, m, sizeof m);
-  return nomePrevia(m) ? caps[n - 1].inicio : 0.0;
+  MkvSeg s[6];
+  int k = caps && n >= 2 ? mkv_segmentos(caps, n, 0.0, s, 6) : 0, i;
+  for (i = 0; i < k; i++) if (s[i].tipo == MKV_SEG_PREVIA) return s[i].inicio;
+  return 0.0;
 }
 
 // --- RPU de Dolby Vision em banda (203-dvrpu) ----------------------------------
@@ -744,7 +1015,7 @@ static long cabBloco(const unsigned char *p, long n, int faixa) {
 
 // Elementos de um Cluster (ou BlockGroup) a partir de p[0]; `base` e a posicao
 // absoluta de p[0] e `fim` o fim do contentor (ou do trecho). 1 = decidiu.
-static int rpuNoContentor(const unsigned char *p, long n, long long base, int faixa, int nalTam) {
+static int rpuNoContentor(const unsigned char *p, long n, long long base, int faixa, int nalTam, int prof) {
   long o = 0;
   while (o < n) {
     int ui = 0, ut = 0;
@@ -755,7 +1026,9 @@ static int rpuNoContentor(const unsigned char *p, long n, long long base, int fa
     if (tam < 0) return 0;
     o += ui + ut;
     if (id == ID_BLOCKGROUP) {
-      if (rpuNoContentor(p + o, tam > n - o ? n - o : tam, base + o, faixa, nalTam)) return 1;
+      // Profundidade limitada (o nucleo Rust usa 8): BlockGroup aninhado em
+      // cadeia num arquivo hostil estourava a pilha da sonda.
+      if (prof < 8 && rpuNoContentor(p + o, tam > n - o ? n - o : tam, base + o, faixa, nalTam, prof + 1)) return 1;
     } else if (id == ID_SIMPLEBLOCK || id == ID_BLOCK) {
       long disp = tam > n - o ? n - o : tam;
       h = cabBloco(p + o, disp, faixa);
@@ -796,7 +1069,7 @@ static void diagTrecho(const unsigned char *p, long n, const MkvFaixa *fx, int n
     if (id == ID_SEGMENT) continue;
     if (id == ID_CLUSTER) {
       long t = (tam < 0 || tam > n - o) ? n - o : tam;
-      if (!rpuNoContentor(p + o, t, o, faixa, nalTam) && diag.quadros > 0 && tam >= 0 && tam <= n - o)
+      if (!rpuNoContentor(p + o, t, o, faixa, nalTam, 0) && diag.quadros > 0 && tam >= 0 && tam <= n - o)
         diag.rpu = 0;                     // Cluster inteiro varrido, quadros sem RPU
       return;
     }
@@ -805,6 +1078,145 @@ static void diagTrecho(const unsigned char *p, long n, const MkvFaixa *fx, int n
   }
 }
 #endif  // NV_RUST_MKVCORE
+
+/* DTS kind of each DTS audio track of the last probe (mkv_dts.h), kept apart
+ * from MkvFaixa: the Rust core fills that struct with its own layout.
+ * kind is what the frames showed; nome what the track's name states, used
+ * only while the frames are unknown. The scan runs in the probe's own MkvDts
+ * and only the finished result is published under dtsLock: a detached worker
+ * of a previous generation (video_tpk.c fioMkv) can still be scanning while
+ * the current probe runs, and neither touches the other's fields. */
+typedef struct {
+  int num[MKV_MAX_FAIXAS], kind[MKV_MAX_FAIXAS], nome[MKV_MAX_FAIXAS], n;
+  long bytes;
+} MkvDts;
+static MkvDts dtsPub;
+static unsigned dtsSeq, dtsSondaPub;
+static pthread_mutex_t dtsLock = PTHREAD_MUTEX_INITIALIZER;
+/* Issues the probe's sequence at scan start; dtsPublicar only accepts a
+ * context that is still the newest issued, so a detached worker of a previous
+ * generation finishing late cannot overwrite the active probe's result.
+ * `geracao`/`esperada` extend that identity to the caller's own generation
+ * (video_tpk.c fioMkv): a worker already detached when its title changed is
+ * refused here (0 = do not even start the read), so it cannot reserve a
+ * sequence above the probe of the title that replaced it, and is refused
+ * again under this same lock when it would publish. */
+static unsigned dtsSondaNova(const _Atomic unsigned *geracao, unsigned esperada) {
+  pthread_mutex_lock(&dtsLock);
+  unsigned s = !geracao || *geracao == esperada ? ++dtsSeq : 0;
+  pthread_mutex_unlock(&dtsLock);
+  return s;
+}
+/* Advances the caller's generation (video_tpk.c mkvGeracao) under the same
+ * lock as the sequence reservation and the publication: an advance cannot
+ * slip between the generation check and the write in dtsPublicar — either the
+ * whole publication linearizes before the title change (and the new title's
+ * probe overwrites it), or it already sees the new generation and is refused. */
+void mkv_geracao_avancar(_Atomic unsigned *geracao) {
+  pthread_mutex_lock(&dtsLock);
+  ++*geracao;
+  pthread_mutex_unlock(&dtsLock);
+}
+static void dtsPublicar(const MkvDts *c, unsigned sonda,
+                        const _Atomic unsigned *geracao, unsigned esperada) {
+  pthread_mutex_lock(&dtsLock);
+  if (sonda == dtsSeq) {
+    // The generation is the last gate, read right next to the write: the
+    // advance takes this same dtsLock, so it cannot come between the two.
+    if (!geracao || *geracao == esperada) {
+      dtsPub = *c;
+      dtsSondaPub = sonda;
+    }
+  }
+  pthread_mutex_unlock(&dtsLock);
+}
+static void dtsLog(const MkvDts *c, const char *quando) {
+  int j, hd = 0, ma = 0, core = 0, nome = 0;
+  for (j = 0; j < c->n; j++) {
+    hd += c->kind[j] == NV_DTS_KIND_HD; ma += c->kind[j] == NV_DTS_KIND_MA; core += c->kind[j] == NV_DTS_KIND_CORE;
+    nome += c->kind[j] == NV_DTS_KIND_UNKNOWN && c->nome[j] != NV_DTS_KIND_UNKNOWN;
+  }
+  printf("[mkv] DTS tracks%s: %d (Master Audio %d, DTS-HD %d, DTS %d, by name %d, not in the probe %d; %ld bytes)\n",
+         quando, c->n, ma, hd, core, nome, c->n - ma - hd - core, c->bytes);
+  fflush(stdout);
+}
+/* Adds the DTS tracks of fx not listed yet (a Tracks read past the probe). */
+static void dtsListar(MkvDts *c, const MkvFaixa *fx, int nf) {
+  int j, k;
+  for (j = 0; fx && j < nf && c->n < MKV_MAX_FAIXAS; j++) {
+    if (fx[j].tipo != 2 || strncmp(fx[j].codec, "A_DTS", 5)) continue;
+    for (k = 0; k < c->n; k++) if (c->num[k] == fx[j].numero) break;
+    if (k < c->n) { if (!c->nome[k]) c->nome[k] = nv_mkv_dts_nome(fx[j].nome); continue; }
+    c->num[c->n] = fx[j].numero;
+    c->kind[c->n] = !strcmp(fx[j].codec, "A_DTS/LOSSLESS") ? NV_DTS_KIND_MA : NV_DTS_KIND_UNKNOWN;
+    c->nome[c->n++] = nv_mkv_dts_nome(fx[j].nome);
+  }
+}
+static void dtsTrecho(MkvDts *c, const unsigned char *p, long n, const MkvFaixa *fx, int nf) {
+  memset(c, 0, sizeof *c); c->bytes = n;
+  dtsListar(c, fx, nf);
+  if (!c->n) return;
+  nv_mkv_dts_scan(p, n, c->num, c->kind, c->n);
+  dtsLog(c, "");
+}
+int mkv_dts_kind(int numero) {
+  int j, r = NV_DTS_KIND_UNKNOWN;
+  pthread_mutex_lock(&dtsLock);
+  for (j = 0; j < dtsPub.n; j++)
+    if (dtsPub.num[j] == numero) {
+      r = dtsPub.kind[j] != NV_DTS_KIND_UNKNOWN ? dtsPub.kind[j] : dtsPub.nome[j];
+      break;
+    }
+  pthread_mutex_unlock(&dtsLock);
+  return r;
+}
+int mkv_dts_kind_estrito(int numero) {
+  int j, r = NV_DTS_KIND_UNKNOWN;
+  pthread_mutex_lock(&dtsLock);
+  for (j = 0; j < dtsPub.n; j++)
+    if (dtsPub.num[j] == numero) { r = dtsPub.kind[j]; break; }
+  pthread_mutex_unlock(&dtsLock);
+  return r;
+}
+int mkv_dts_alem(const char *url, const MkvFaixa *fx, int nf) {
+  int j, left = 0;
+  long n = 0, lidos;
+  unsigned pub;
+  char *b;
+  pthread_mutex_lock(&dtsLock);
+  pub = dtsSondaPub;
+  dtsListar(&dtsPub, fx, nf);
+  for (j = 0; j < dtsPub.n; j++) left += dtsPub.kind[j] == NV_DTS_KIND_UNKNOWN;
+  lidos = dtsPub.bytes;
+  pthread_mutex_unlock(&dtsLock);
+  // Only after a short probe (the prefetched head, 16-64 KB): the 320 KB one
+  // already had every frame it could have.
+  if (!left || !url || !url[0] || lidos >= MKV_TRECHO) return 0;
+  // A short timeout: this only improves a label, the audio list waits for it.
+  b = rede_baixar_trecho(url, 6, 0, MKV_TRECHO - 1, &n);
+  if (!b) {
+    printf("[mkv] DTS tracks: the longer read failed, kinds stay as they are\n");
+    fflush(stdout);
+    return 0;
+  }
+  pthread_mutex_lock(&dtsLock);
+  if (pub != dtsSondaPub) {
+    // A newer probe published while the Range was in flight: the bytes in b
+    // belong to the header that started this call, and would mislabel the
+    // tracks the new probe just classified.
+    printf("[mkv] DTS tracks (longer read): discarded, a newer probe owns the list\n");
+    fflush(stdout);
+  } else {
+    if (n > dtsPub.bytes) {
+      dtsPub.bytes = n;
+      nv_mkv_dts_scan((const unsigned char *)b, n, dtsPub.num, dtsPub.kind, dtsPub.n);
+    }
+    dtsLog(&dtsPub, " (longer read)");
+  }
+  pthread_mutex_unlock(&dtsLock);
+  free(b);
+  return 1;
+}
 
 int mkv_rpu_alem(const char *url, int nalTam, long teto) {
   long n = 0, quer;
@@ -863,13 +1275,15 @@ const char *mkv_contentor_nome(int c) {
   }
 }
 
-int mkv_faixas_e_caps(const char *url, MkvFaixa *saida, int max,
-                      MkvCap *caps, int maxCaps, int *nCaps) {
+static int mkvSonda(const char *url, MkvFaixa *saida, int max,
+                    MkvCap *caps, int maxCaps, int *nCaps,
+                    const _Atomic unsigned *geracao, unsigned esperada) {
   char *buf;
   long n = 0;
   int achou;
+  const unsigned sonda = dtsSondaNova(geracao, esperada);
   ultimoContentor = MKV_CONT_NADA;
-  if (!url || !url[0] || !saida || max < 1) return 0;
+  if (!sonda || !url || !url[0] || !saida || max < 1) return 0;
   buf = rede_baixar_trecho(url, 20, 0, MKV_TRECHO - 1, &n);
   if (!buf) return 0;
   ultimoContentor = mkv_contentor((const unsigned char *)buf, n);
@@ -883,6 +1297,7 @@ int mkv_faixas_e_caps(const char *url, MkvFaixa *saida, int max,
   achou = acharTracks((const unsigned char *)buf, n, saida, max,
                       caps, maxCaps, nCaps);
   diagTrecho((const unsigned char *)buf, n, saida, achou);
+  { MkvDts c; dtsTrecho(&c, (const unsigned char *)buf, n, saida, achou); dtsPublicar(&c, sonda, geracao, esperada); }
   // Tracks cortado pela janela: uma lista PELA METADE faria o casamento das
   // legendas dar "nenhum" e deixaria TODA faixa ASS com a TV (#483 so cobria o
   // caso de 0 faixas). O SeekHead diz onde o elemento inteiro mora. Sem ele (ou
@@ -911,17 +1326,33 @@ int mkv_faixas_e_caps(const char *url, MkvFaixa *saida, int max,
 int mkv_faixas_do_trecho(const unsigned char *buf, long n, MkvFaixa *saida, int max,
                          MkvCap *caps, int maxCaps, int *nCaps) {
   int achou;
+  const unsigned sonda = dtsSondaNova(NULL, 0);
   if (nCaps) *nCaps = 0;
   if (!buf || n < 64 || !saida || max < 1 || buf[0] != 0x1A || buf[1] != 0x45 ||
       buf[2] != 0xDF || buf[3] != 0xA3) return 0;
   achou = acharTracks(buf, n, saida, max, caps, maxCaps, nCaps);
   diagTrecho(buf, n, saida, achou);
+  { MkvDts c; dtsTrecho(&c, buf, n, saida, achou); dtsPublicar(&c, sonda, NULL, 0); }
   if (tracksCortado) return 0;
   return achou;
 }
 
+int mkv_faixas_e_caps(const char *url, MkvFaixa *saida, int max,
+                      MkvCap *caps, int maxCaps, int *nCaps) {
+  return mkvSonda(url, saida, max, caps, maxCaps, nCaps, NULL, 0);
+}
+
 int mkv_faixas(const char *url, MkvFaixa *saida, int max) {
-  return mkv_faixas_e_caps(url, saida, max, NULL, 0, NULL);
+  return mkvSonda(url, saida, max, NULL, 0, NULL, NULL, 0);
+}
+
+/* Sonda disparada por um fio que pode sobreviver ao titulo que a pediu (o
+ * fioMkv do TPK): `geracao` e relida sob dtsLock ao reservar a sequencia e ao
+ * publicar, entao um worker da geracao anterior nao reserva sequencia acima da
+ * sonda do titulo novo nem sobrescreve o resultado dela. */
+int mkv_faixas_geracao(const char *url, MkvFaixa *saida, int max,
+                       const _Atomic unsigned *geracao, unsigned esperada) {
+  return mkvSonda(url, saida, max, NULL, 0, NULL, geracao, esperada);
 }
 
 // Legenda de imagem (BD: PGS; DVD: VobSub; DVB). O mesmo criterio de faixasmkv.c.

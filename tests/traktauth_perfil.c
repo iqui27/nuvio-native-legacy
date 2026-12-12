@@ -13,6 +13,8 @@
 // Sem SDL, sem rede e sem disco: o "disco" e uma tabela em memoria e a rede
 // devolve respostas fixas. Os tokens sao de mentira.
 #include "traktauth.h"
+#include "trakt.h"
+#include "prov_auth_stub.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -85,7 +87,12 @@ int trakt_definir(const char *tk, const char *cli) {
   nDefinir++;
   return 1;
 }
+int trakt_definir_restauracao(const char *tk, const char *cli, int perfil, const char *epoca) {
+  (void)perfil; (void)epoca;
+  return trakt_definir(tk, cli);
+}
 void trakt_esquecer(void) { definido[0] = 0; ativo = 0; nEsquecer++; }
+void trakt_descartar_sessao(void) { trakt_esquecer(); }
 int  trakt_ativo(void)    { return ativo; }
 int  trakt_recusada(void) { return 0; }
 void trakt_sessao_morta(void) {}
@@ -97,6 +104,16 @@ SyncEstado sync_estado(void) { return SYNC_PRONTO; }
 int  sync_empurrar_credencial(const char *p, const char *j) { (void)p; (void)j; return 0; }
 static int nRepetir;
 void desc_repetir(void)   { nRepetir++; }
+int ilhasalvar_remoto_reassinar_renovacao(int perfil, int destino,
+                                           const char *antiga, const char *nova) {
+  (void)perfil; (void)destino; (void)antiga; (void)nova;
+  return 0;
+}
+int ilhasalvar_remoto_reassinar_hashes(int perfil, int destino,
+                                       const char *antigaHex, const char *novaHex) {
+  (void)perfil; (void)destino; (void)antigaHex; (void)novaHex;
+  return 0;
+}
 const char *i18n(const char *s) { return s; }
 const char *idioma_mes_data(int mes, const char *nomePt) { (void)mes; return nomePt; }
 

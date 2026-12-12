@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.net.Uri
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.view.PixelCopy
 import android.widget.ImageView
 import android.os.Handler
@@ -100,7 +101,7 @@ object NvPlayer {
     private const val RETRY_DECODER_MS = 5000L
 
     private val principal = Handler(Looper.getMainLooper())
-    private var activity: Activity? = null
+    @Volatile private var activity: Activity? = null
     // isLowRamDevice/memoryClass medidos no criarPlayer (true = pouca RAM;
     // false tambem antes de medir). CargaPlayer le sem Context.
     @Volatile internal var poucaRamAparelho = false
@@ -135,6 +136,7 @@ object NvPlayer {
     private var cabAtual = ""
     private var abriuEm = 0L
     private var retentou = false
+    private var preferirFfmpegAudio = false
     private var recuperacaoLive: LiveWindowRecovery? = null
     private var pronto = false
     private var duracaoEnviada = -1
@@ -155,6 +157,12 @@ object NvPlayer {
     private var ultAtmos = -1
     private var avisouSemAudio = false
     private var quadrosPerdidos = 0L
+    // On-device thumbnails (MiniaturaMotor): dropped frames of the open playback, for the per-title summary.
+    @JvmStatic fun quadrosPerdidosAgora(): Long = quadrosPerdidos
+    @Volatile private var audioFalhas = 0L
+    @JvmStatic fun audioFalhasAgora(): Long = audioFalhas
+    @JvmStatic fun contexto(): android.content.Context? = activity?.applicationContext
+
     private var statsTiques = 0
     private var bufferAlvoMs = androidx.media3.exoplayer.DefaultLoadControl.DEFAULT_MAX_BUFFER_MS
     private var bufferMinMs = 0
@@ -164,18 +172,26 @@ object NvPlayer {
     @JvmStatic external fun nativeIniciar()
     @JvmStatic external fun nativeLimitedStatus(): Int
     @JvmStatic external fun nativeTunneling(): Boolean
+    @JvmStatic external fun nativeStereoDownmix(): Boolean
+    @JvmStatic external fun nativeBarrasPretas(): Boolean
+    @JvmStatic external fun nativeAfr(): Int
     @JvmStatic external fun nativeEvento(tipo: Int, a: Int, b: Int)
+    @JvmStatic external fun nativeErro(geracao: Int, cod: Int, tipo: Int)
     // flags (#287): 1 = forcada (SELECTION_FLAG_FORCED), 2 = SDH
     // (ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND); nome = Format.label.
     // mime/canais (#293): codec e canais da faixa de audio.
     @JvmStatic external fun nativeFaixa(tipo: Int, idx: Int, lingua: String, flags: Int, nome: String, mime: String, canais: Int)
     @JvmStatic external fun nativeFaixasFim(selAudio: Int, selLeg: Int)
     @JvmStatic external fun nativeLegenda(texto: String, durMs: Int)
+    @JvmStatic external fun nativeLive(): Boolean
+    @JvmStatic external fun nativeLiveRequest(geracao: Int)
     @JvmStatic external fun nativePos(ms: Long, bufferFimMs: Long, live: Boolean,
                                       sampleBytes: Int, geracao: Int)
     @JvmStatic external fun nativeDecoder4k(hevc: Int, avc: Int, vp9: Int, av1: Int)
     @JvmStatic external fun nativeTela(hdr: Int, dv: Int)
+    @JvmStatic external fun nativeAudioCap(truehd: Int, dts: Int, dtshd: Int, eac3: Int, ac3: Int)
     @JvmStatic external fun nativeHdr(hdr: String, dv: Int, atmos: Int)
+    @JvmStatic external fun nativeInfo(codec: String, container: String, fps: Float, kbps: Int)
     @JvmStatic external fun nativeErroTexto(texto: String)
     @JvmStatic external fun nativeAudioLog(texto: String)
     @JvmStatic external fun nativeRetomada(geracao: Int, aceita: Int)
@@ -184,9 +200,9 @@ object NvPlayer {
     @JvmStatic external fun nativeAudioEstado(fmt: Int)
     // Estatisticas ao vivo (src/estatvivo.h), 1x/s pelo tique: bytes do socket
     // (-1 = esta abertura nao passou pelo ParaleloDataSource, ex. HLS), buffer
-    // a frente e o alvo do DefaultLoadControl em ms, conexoes abertas, 1o byte,
+    // a frente e o alvo do DefaultLoadControl em ms, downloads ativos e pool, 1o byte,
     // quadros perdidos (onDroppedVideoFrames) e entregues; host final.
-    @JvmStatic external fun nativeStats(bytes: Long, bufferMs: Int, alvoMs: Int, conexoes: Int,
+    @JvmStatic external fun nativeStats(bytes: Long, bufferMs: Int, alvoMs: Int, conexoes: Int, poolConexoes: Int,
                                         primeiroByteMs: Int, perdidos: Long, quadros: Long, host: String,
                                         minMs: Int, alvoMb: Int, carregando: Int)
 
@@ -262,6 +278,32 @@ object NvPlayer {
         }
         return 0
     }
+    // ON-DEVICE THUMBNAILS (MiniaturaMotor / miniatura_android.c): the frame ON SCREEN as a 32x18 grey signature
+    // plus the position it was taken at, for the check that a smaller copy lines up with what plays. A 160x90
+    // PixelCopy of the same Surface as quadro(): no download, no decoder, nothing the player feels. Called from a
+    // worker thread (never the main one); null while not playing or when the copy fails.
+    @JvmStatic fun assinaturaTela(): ByteArray? {
+        if (Looper.myLooper() == Looper.getMainLooper()) return null
+        val pronto = java.util.concurrent.CountDownLatch(1)
+        var saida: ByteArray? = null
+        principal.post {
+            val sv = superficie; val p = player
+            if (sv == null || p == null || !sv.holder.surface.isValid || !p.isPlaying || videoW <= 0 || videoH <= 0) {
+                pronto.countDown(); return@post
+            }
+            val b = try { Bitmap.createBitmap(160, (160 * videoH / videoW).coerceIn(16, 160), Bitmap.Config.ARGB_8888) }
+                    catch (_: OutOfMemoryError) { pronto.countDown(); return@post }
+            val pos = p.currentPosition
+            try {
+                PixelCopy.request(sv, b, { r ->
+                    if (r == PixelCopy.SUCCESS) saida = MiniaturaMotor.assinaturaDe(b, pos)
+                    b.recycle(); pronto.countDown()
+                }, principal)
+            } catch (_: Exception) { b.recycle(); pronto.countDown() }
+        }
+        pronto.await(800, java.util.concurrent.TimeUnit.MILLISECONDS)
+        return saida
+    }
     private fun mostrarQuadro(url: String, titulo: String) {
         esconderQuadro()
         if (titulo.isEmpty()) return // Home trailer leaves the last title snapshot alone.
@@ -283,6 +325,11 @@ object NvPlayer {
     // With bitstream (passthrough) the processor is bypassed by the sink, so
     // its gain needs no passthrough state here; C caps the row at 100%.
     private var processador: GanhoAudioProcessor? = null
+    @Volatile private var normalizarVolume = false
+    @JvmStatic fun normalizar(ligado: Int) {
+        normalizarVolume = ligado != 0
+        principal.post { processador?.normalizar = normalizarVolume }
+    }
     private const val CACHE_RELATO_TIQUES = 8      // 8 x 250 ms: usage every 2 s
 
     private fun relatarCache(minha: Int) {
@@ -294,8 +341,23 @@ object NvPlayer {
         } catch (e: UnsatisfiedLinkError) { Log.w(TAG, "cache sem lib: $e") }
     }
 
+    private var volumePct = 100
+    private fun relatarPreviewAudio() {
+        val p = player ?: return
+        if (!temJanela) return
+        var count = 0
+        var selected = -1
+        for (g in p.currentTracks.groups) if (g.type == C.TRACK_TYPE_AUDIO) {
+            for (i in 0 until g.length) {
+                if (g.isTrackSelected(i)) selected = count
+                count++
+            }
+        }
+        relatarAudio(sessao, "preview muted=${volumePct == 0} volume=${p.volume} audioTracks=$count selected=$selected")
+    }
+
     private fun aplicarGanho() {
-        player?.volume = GanhoMath.volumePlayer(ganhoPct)
+        player?.volume = volumePct / 100f * GanhoMath.volumePlayer(ganhoPct)
         processador?.ganho = GanhoMath.reforco(ganhoPct)
     }
 
@@ -372,6 +434,17 @@ object NvPlayer {
 
     private fun ev(tipo: Int, a: Int = 0, b: Int = 0) {
         try { nativeEvento(tipo, a, b) } catch (e: UnsatisfiedLinkError) { Log.w(TAG, "evento $tipo sem lib: $e") }
+    }
+    private fun evErro(geracao: Int, cod: Int, tipo: Int) {
+        if (geracao > 0) {
+            try {
+                nativeErro(geracao, cod, tipo)
+                return
+            } catch (e: UnsatisfiedLinkError) {
+                Log.w(TAG, "nativeErro sem lib ($geracao): $e")
+            }
+        }
+        ev(EV_ERRO, cod, tipo)
     }
 
     // One silent, surface-free player. Its request counter is independent of
@@ -624,12 +697,16 @@ object NvPlayer {
         }
     }
 
-    private class RecursosPlayer(val carga: CargaPlayer, val alvoMs: Int, val idiomaAudio: String = "") {
+    private class RecursosPlayer(val carga: CargaPlayer, val alvoMs: Int, val idiomaAudio: String,
+                                 val stereoDownmix: Boolean) {
         lateinit var p: ExoPlayer
         lateinit var origem: OrigemPlayer
         lateinit var rede: (Long) -> DataSource.Factory
         lateinit var renderizadores: androidx.media3.exoplayer.DefaultRenderersFactory
         lateinit var fabricaMidia: DefaultMediaSourceFactory
+        // Servidor desta sessao ignora Range (ParaleloDataSource marca; os
+        // extratores leem): MKV toca sem buscar o Cues no fim do arquivo.
+        val semRange = SessaoSemRange()
         var fontePrecarregada: PreloadMediaSource? = null
         var fioPreparo: HandlerThread? = null
         var seletorPreparo: DefaultTrackSelector? = null
@@ -639,7 +716,8 @@ object NvPlayer {
         @Volatile var adotado = carga.adotada
         @Volatile var audioFormato = AudioSyncTap.FMT_NENHUM
         @Volatile var velocidadePcm = false
-        val proc = GanhoAudioProcessor()
+        val proc = GanhoAudioProcessor().also { it.normalizar = normalizarVolume }
+        val noite = NoiteAudioProcessor()
         val tap = AudioSyncTap(
             { pcm, n, pts -> if (adotado) try { nativeAudioPcm(pcm, n, pts) } catch (_: UnsatisfiedLinkError) {} },
             { fmt ->
@@ -935,7 +1013,7 @@ object NvPlayer {
     }
 
     @JvmOverloads @JvmStatic fun abrirPreparada(url: String, cabecalhos: String, inicioMs: Int, fracao: Int,
-                                 geracao: Int, token: Int, idiomaAudio: String = "") {
+                                 geracao: Int, token: Int, idiomaAudio: String = "", pausado: Boolean = false) {
         val pedido = pedidos.incrementAndGet()
         val preparoPedido = synchronized(travaPreparo) {
             val n = pedidosPreparo.incrementAndGet()
@@ -951,6 +1029,7 @@ object NvPlayer {
             if (preparoPedido == pedidosPreparo.get() && s != null && r != null && s.token == token &&
                 s.url == url && s.cab == cabecalhos && s.inicioMs == inicio && s.fracao == f &&
                 s.idiomaAudio == idiomaAudio &&
+                r.stereoDownmix == nativeStereoDownmix() &&
                 s.buffer == bufferPreset && s.cacheMb == cacheMbPedido && (!r.construido() || r.p.playerError == null) &&
                 (f == 0 || s.inicioAceito || s.fracaoPendente > 0)) {
                 preparo = null
@@ -958,12 +1037,18 @@ object NvPlayer {
                     s.ouvinte?.let { r.p.removeListener(it) }
                     s.analitico?.let { r.p.removeAnalyticsListener(it) }
                 }
-                abrirMain(url, cabecalhos, false, inicio, geracao, pedido, f, preparada = s)
+                abrirMain(url, cabecalhos, false, inicio, geracao, pedido, f, preparada = s, pausado = pausado)
             } else {
                 soltarPreparo()
-                abrirMain(url, cabecalhos, false, inicio, geracao, pedido, f)
+                abrirMain(url, cabecalhos, false, inicio, geracao, pedido, f, pausado = pausado)
             }
         }
+    }
+
+    // Pause belongs to this exact open, before prepare or warm adoption can play.
+    @JvmStatic fun abrirPausada(url: String, cabecalhos: String, inicioMs: Int, fracao: Int,
+                               geracao: Int, token: Int, idiomaAudio: String) {
+        abrirPreparada(url, cabecalhos, inicioMs, fracao, geracao, token, idiomaAudio, true)
     }
 
     // --- ciclo de vida (NuvioActivity) ---------------------------------------
@@ -990,6 +1075,12 @@ object NvPlayer {
             Log.w(TAG, "nativeIniciar sem a lib ainda; o C acha a classe pelo ClassLoader da Activity: $e")
         }
         informarTela(activity)
+        informarAudio(activity)
+        val audio = activity.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        audio.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(devices: Array<out android.media.AudioDeviceInfo>) { informarAudio(activity) }
+            override fun onAudioDevicesRemoved(devices: Array<out android.media.AudioDeviceInfo>) { informarAudio(activity) }
+        }, principal)
         val d = decoders4k
         try { nativeDecoder4k(d[0], d[1], d[2], d[3]) }
         catch (e: UnsatisfiedLinkError) { Log.w(TAG, "decoder4k sem lib: $e") }
@@ -1000,11 +1091,67 @@ object NvPlayer {
     private fun informarTela(activity: Activity) {
         try {
             @Suppress("DEPRECATION")
-            val tipos = activity.windowManager.defaultDisplay.hdrCapabilities?.supportedHdrTypes
-            if (tipos == null || tipos.isEmpty()) { nativeTela(-1, -1); return }
-            val dv = if (tipos.contains(android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION)) 1 else 0
+            var tipos = activity.windowManager.defaultDisplay.hdrCapabilities?.supportedHdrTypes
+            if (tipos == null || tipos.isEmpty()) {
+                // Alguns aparelhos (ex.: Google TV em modo basico) deixam o
+                // default display sem tipos HDR; o painel real aparece pelo
+                // DisplayManager. Qualquer display com tipos conta (#759).
+                val dm = activity.getSystemService(Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+                var unidos = intArrayOf()
+                for (d in dm?.displays ?: emptyArray()) {
+                    val t = d.hdrCapabilities?.supportedHdrTypes ?: continue
+                    if (t.isNotEmpty()) unidos = (unidos.toList() + t.toList()).toIntArray()
+                }
+                if (unidos.isNotEmpty()) tipos = unidos.distinct().toIntArray()
+            }
+            if (tipos == null || tipos.isEmpty()) {
+                Log.i(TAG, "[tv] hdr types empty -> hdr=-1 dv=-1 (#759)")
+                nativeTela(-1, -1)
+                return
+            }
+            val decoderDv = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
+                .codecInfos.any { !it.isEncoder && it.supportedTypes.any { mime -> mime.equals("video/dolby-vision", true) } }
+            val dv = if (decoderDv) {
+                if (tipos.contains(android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION)) 1 else -1
+            } else 0
             nativeTela(1, dv)
-        } catch (e: Throwable) { Log.w(TAG, "informarTela: $e") }
+        } catch (e: Throwable) {
+            Log.w(TAG, "informarTela: $e")
+            nativeTela(-1, -1)   // #759: unknown display must not hide HDR sources
+        }
+    }
+
+    // Effective audio support includes the bundled FFmpeg renderer and the
+    // current receiver. An unavailable query is unknown, never a negative.
+    private fun informarAudio(activity: Activity) {
+        val mimes = arrayOf("audio/true-hd", "audio/vnd.dts", "audio/vnd.dts.hd", "audio/eac3", "audio/ac3")
+        val encodings = intArrayOf(14, 7, 8, 6, 5)
+        val caps = IntArray(5) { -1 }
+        try {
+            val codecs = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos
+            val manager = activity.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            val outputs = manager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+            for (i in mimes.indices) {
+                val decode = codecs.any { !it.isEncoder && it.supportedTypes.any { mime -> mime.equals(mimes[i], true) } }
+                val ffmpeg = try {
+                    val cls = Class.forName("androidx.media3.decoder.ffmpeg.FfmpegLibrary")
+                    cls.getMethod("supportsFormat", String::class.java).invoke(null, mimes[i]) == true
+                } catch (_: Throwable) { false }
+                var passthrough = outputs.any { it.encodings.contains(encodings[i]) }
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    val format = android.media.AudioFormat.Builder().setEncoding(encodings[i])
+                        .setSampleRate(48000).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_5POINT1).build()
+                    val attributes = android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE).build()
+                    passthrough = passthrough || android.media.AudioTrack.isDirectPlaybackSupported(format, attributes)
+                }
+                caps[i] = if (decode || ffmpeg || passthrough) 1 else if (codecs.isNotEmpty() && outputs.isNotEmpty()) 0 else -1
+            }
+            nativeAudioCap(caps[0], caps[1], caps[2], caps[3], caps[4])
+        } catch (e: Throwable) {
+            try { nativeAudioCap(-1,-1,-1,-1,-1) } catch (_: Throwable) { }
+            Log.w(TAG, "informarAudio: capability query unavailable")
+        }
     }
 
     // #409: uma consulta por processo, independente da resolucao da tela.
@@ -1050,15 +1197,19 @@ object NvPlayer {
         val pedido = pedidos.incrementAndGet()
         if (aindaAtual) pedidoAtivo = pedido
         try { player?.pause() } catch (e: Exception) { Log.w(TAG, "pausarPeloSistema: $e") }
+        // A tela volta ao modo dela enquanto o app esta fora: um player retido
+        // nao segura o painel em 24 Hz com a home em cima.
+        afrRestaurar()
     }
 
-    // onDestroy: solta player e superficie.
+        // onDestroy: solta player e superficie.
     @JvmStatic
     fun encerrar() {
         cancelarPreparo(0)
         soltarPreparo()
         pedidos.incrementAndGet()
         liberar()
+        afrRestaurar()
         esquecerQuadro(); CacheMidia.descartar("app exit")
         val sv = superficie
         if (sv != null) (sv.parent as? FrameLayout)?.removeView(sv)
@@ -1090,9 +1241,41 @@ object NvPlayer {
         val pedido = pedidos.incrementAndGet()
         principal.post { if (pedido == pedidos.get()) liberar() }
     }
-    private var pausaPedida = false
+    @Volatile private var pausaPedida = false
+    @Volatile private var miniaturaTocou = false
+    @Volatile private var miniaturaTocando = false
+    @Volatile internal var thumbnailAllocatedBytes = -1L
+    @Volatile internal var thumbnailTargetBytes = -1L
+    @Volatile internal var thumbnailBufferStable = false
+    private val thumbnailBufferHealth = ThumbnailBufferHealth()
+    @Volatile internal var thumbnailBufferMs = -1L
+    @Volatile internal var thumbnailState = 0
+    @Volatile internal var thumbnailPlaying = false
+    @Volatile internal var thumbnailSourceOpen = false
+    @Volatile internal var thumbnailSourceEpoch = 0L
+    @Volatile internal var thumbnailPlayWhenReady = true
+    @Volatile internal var thumbnailLoading = true
+    @Volatile internal var thumbnailHealthAtMs = 0L
+    @Volatile internal var thumbnailIncidentAtMs = -1L
+    @Volatile internal var thumbnailIncidentCause = ""
+    private const val SEEK_FILL_MS = 3000L
+    @Volatile private var thumbnailHeadroomSample: ThumbnailHeadroom.Snapshot? = null
+    internal fun thumbnailHeadroom(desiredBufferMs: Long): Int {
+        val sample = thumbnailHeadroomSample ?: return ThumbnailHeadroom.UNAVAILABLE
+        if (!thumbnailSourceOpen) return ThumbnailHeadroom.BLOCKED
+        return ThumbnailHeadroom.evaluate(SystemClock.elapsedRealtime(), sample, desiredBufferMs,
+            thumbnailIncidentAtMs, thumbnailSourceEpoch)
+    }
+    internal fun miniaturaPodeCriar(): Boolean = !miniaturaTocando && (!miniaturaTocou || pausaPedida)
+
     @JvmStatic fun pausar(p: Int) {
-        principal.post { pausaPedida = p != 0; player?.playWhenReady = !pausaPedida }
+        principal.post {
+            pausaPedida = p != 0; player?.playWhenReady = !pausaPedida
+            // Retomou (usuario ou sessao retida): re-aplica o modo se ele foi
+            // restaurado numa saida/pausa do sistema. No-op quando ja bate.
+            if (!pausaPedida) afrAplicar()
+            if(pausaPedida) AudioFeedDiagnostics.resetContinuity()
+        }
     }
     // Episode handoff arms this token before the old visible session closes.
     // Stop only that session; the exact selected preload keeps its queues.
@@ -1111,16 +1294,47 @@ object NvPlayer {
             liberar()
         }
     }
+    // Diagnostic only: bounded output-frame samples per user seek, no URL/media ID.
+    private class SeekAudit(val id: Int, val session: Int, val targetMs: Long, val sinceMs: Long) {
+        val frames = java.util.concurrent.atomic.AtomicInteger()
+    }
+    private var seekAuditId = 0
+    private val seekAudit = java.util.concurrent.atomic.AtomicReference<SeekAudit?>()
+    @Volatile private var thumbnailSeekAtMs = Long.MIN_VALUE
+    @JvmStatic fun thumbnailSeekRecent(): Boolean =
+        SystemClock.elapsedRealtime() - thumbnailSeekAtMs in 0..15_000
+    // Muda a cada seek: os cues adiados (onCues com atraso) de antes do seek
+    // nao sao mais entregues ao nucleo.
+    private val cueGeracao = java.util.concurrent.atomic.AtomicInteger()
     @JvmStatic fun buscar(ms: Int) {
+        cueGeracao.incrementAndGet()
         val pedido = pedidos.get()
         principal.post {
             if (pedido == pedidos.get()) {
+                val p = player ?: return@post
+                val target = ms.coerceAtLeast(0).toLong()
+                // Fonte cujo servidor ignora Range (SessaoSemRange) abre sem
+                // SeekMap: seekTo nela volta ao 0 (pulo de abertura do PenguPlay,
+                // 05/11/2026: o filme recomecou aos 8 s). So nessas sessoes, para
+                // nao barrar o seek de uma fonte normal antes da timeline chegar.
+                if (recursosAtuais?.semRange?.visto == true && !p.isCurrentMediaItemSeekable) {
+                    Log.i(TAG, "[seek-audit] ignored targetMs=$target beforeMs=${p.currentPosition}: source ignores Range, not seekable")
+                    return@post
+                }
+                thumbnailSeekAtMs = SystemClock.elapsedRealtime()
+                val audit = SeekAudit(++seekAuditId, sessao, target, SystemClock.elapsedRealtime())
+                seekAudit.set(audit)
+                Log.i(TAG, "[seek-audit] request id=${audit.id} session=$sessao targetMs=$target beforeMs=${p.currentPosition} bufferedMs=${p.bufferedPosition} state=${p.playbackState} toleranceBeforeUs=${p.seekParameters.toleranceBeforeUs} toleranceAfterUs=${p.seekParameters.toleranceAfterUs}")
                 relatarAudio(sessao, "seek alvoMs=$ms")
-                player?.seekTo(ms.coerceAtLeast(0).toLong())
+                p.seekTo(target)
             }
         }
     }
-    @JvmStatic fun volume(pct: Int) { principal.post { player?.volume = pct.coerceIn(0, 100) / 100f } }
+    @JvmStatic fun volume(pct: Int) { principal.post {
+        volumePct = pct.coerceIn(0, 100)
+        aplicarGanho()
+        relatarPreviewAudio()
+    } }
     // F07: cache limit for the NEXT opens (MB, 0 = off) and the session volume
     // 0..200 (above 100 only while the audio is PCM).
     // #338: buffer size in MiB (0 Auto; C already clamped it to free RAM), sticky, read at open.
@@ -1133,6 +1347,8 @@ object NvPlayer {
     @JvmStatic fun cacheTitle(id: String) { tituloPedido = id }
     // Profile switch (C side): the kept cache belongs to the old profile.
     @JvmStatic fun descartarGuardado() { principal.post { CacheMidia.descartar("profile switch"); esquecerQuadro() } }
+    // 2.1 night mode (NoiteMath levels): read per buffer by every sink.
+    @JvmStatic fun noite(nivel: Int) { NoiteAudioProcessor.nivel = NoiteMath.nivel(nivel) }
     @JvmStatic fun ganho(pct: Int) {
         principal.post { ganhoPct = GanhoMath.pct(pct); aplicarGanho() }
     }
@@ -1147,13 +1363,18 @@ object NvPlayer {
             val pcm = v != 1f
             if (r.velocidadePcm != pcm) {
                 val pos = p.currentPosition
+                val play = p.playWhenReady
+                val sv = superficie
                 r.velocidadePcm = pcm
                 // Re-select the audio decoder against the new sink capabilities.
-                // stop/prepare keeps the media source, track overrides and pause.
-                p.stop()
-                p.seekTo(pos)
+                // Media3 1.8 has no surface-preserving stop(); pause, flip PCM policy,
+                // and reattach the SurfaceView so the last frame stays visible (#740).
+                p.pause()
                 p.setPlaybackSpeed(v)
-                p.prepare()
+                p.seekTo(pos)
+                sv?.let { p.setVideoSurfaceView(it) }
+                if (play) p.play() else p.playWhenReady = false
+                Log.i(TAG, "[speed] pcm policy flip pos=$pos playWhenReady=$play")
             } else p.setPlaybackSpeed(v)
             Log.i(TAG, "[speed] requested=$v parameters=${p.playbackParameters.speed} pcm=$pcm")
         }
@@ -1166,6 +1387,19 @@ object NvPlayer {
     @Volatile private var janelaAplicada = -1
     @Volatile private var janelaSuperficieAplicada: SurfaceView? = null
     private var janelaUltimoPedido: List<Any?>? = null
+    // Legenda temporaria (src/legtemp.h): 1 = o som de midia do aparelho esta
+    // mudo (ou no zero), 0 = com som, -1 = nao da para saber. Uma TV que muta
+    // no proprio painel (CEC, soundbar) nao aparece aqui.
+    @JvmStatic fun mudo(): Int = try {
+        val audio = activity?.getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager
+        when {
+            audio == null -> -1
+            audio.isStreamMute(android.media.AudioManager.STREAM_MUSIC) -> 1
+            audio.isVolumeFixed -> 0
+            audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0 -> 1
+            else -> 0
+        }
+    } catch (_: Throwable) { -1 }
     @JvmStatic fun janelaPronta(): Boolean {
         val sv = superficie ?: return false
         return !sv.isLayoutRequested && sv.visibility == View.VISIBLE &&
@@ -1224,14 +1458,71 @@ object NvPlayer {
         val baixa = url.lowercase()
         val item = MediaItem.Builder().setUri(url)
         if (baixa.contains(".m3u8") || baixa.contains("m3u8?")) item.setMimeType(MimeTypes.APPLICATION_M3U8)
-        else if (baixa.contains(".mpd")) item.setMimeType(MimeTypes.APPLICATION_MPD)
+        else if (isMpdUri(url)) item.setMimeType(MimeTypes.APPLICATION_MPD)
         return item.build()
+    }
+
+    // .mpd no fim do path ou no fim de um valor de query param
+    // (/api/live?file=canal.mpd). O valor chega decodificado e sem a query ou
+    // o fragmento aninhados, entao file=canal.mpd%3Ftoken%3Dabc (MPD assinado)
+    // e ate file=canal.mpd%3Fexpires%3D...T...%3A59Z (ISO 8601) tambem casam.
+    // Funcao pura sobre String: o valor decodificado NAO pode ir ao
+    // Uri.parse, que leria o primeiro ':' de "2026-11-20T23:59:59Z" como
+    // esquema e devolveria path nulo. Nao bate em "dash" solto nem em dominio.
+    internal fun isMpdUri(url: String): Boolean {
+        // .mpd no fim do caminho da URL propria (sem query nem fragmento).
+        // O fragmento EXTERNO sai primeiro: o Uri real devolve query nula
+        // para film.mp4#t=10?file=canal%2Empd, entao so a query da propria
+        // URL pode ser lida; procurar '?' antes de cortar '#' transformava
+        // fragmento em query e forcava DASH num MP4 progressivo.
+        val semFragmento = url.substringBefore('#')
+        val caminho = semFragmento.substringBefore('?')
+        if (caminho.endsWith(".mpd", true)) return true
+        // .mpd no fim do valor decodificado de um param de query: corta no
+        // primeiro '?' ou '#' ANINHADO (a query do valor) e testa o sufixo.
+        // O '?'/'#' de corte e o que vem codificado no proprio valor
+        // (canal.mpd%3Ftoken%3Dabc -> "canal.mpd?token=abc" -> "canal.mpd");
+        // o separador de params da URL externa ('&' cru) sai antes, no split.
+        val query = semFragmento.substringAfter('?', "")
+        if (query.isEmpty()) return false
+        return query.split('&').any {
+            val valor = it.substringAfter('=', it)
+            decodifica(valor).substringBefore('?').substringBefore('#').endsWith(".mpd", true)
+        }
+    }
+
+    // Escape invalido nao pode descartar o valor inteiro: canal.mpd%3Ftoken%3D%ZZ
+    // estoura no URLDecoder, mas o "%3F" valido ainda esconde a query aninhada
+    // que separa o MPD da assinatura. Primeiro a decodificacao estrita; so se
+    // falhar entra a variante que deixa o '%' invalido literal.
+    private fun decodifica(valor: String): String = try {
+        java.net.URLDecoder.decode(valor, "UTF-8")
+    } catch (e: Exception) {
+        val out = StringBuilder(valor.length)
+        val bytes = java.io.ByteArrayOutputStream()
+        fun flush() {
+            if (bytes.size() > 0) { out.append(bytes.toString("UTF-8")); bytes.reset() }
+        }
+        var i = 0
+        while (i < valor.length) {
+            val c = valor[i]
+            if (c == '+') { flush(); out.append(' '); i++ }
+            else if (c == '%' && i + 2 < valor.length) {
+                val hi = Character.digit(valor[i + 1], 16)
+                val lo = Character.digit(valor[i + 2], 16)
+                if (hi >= 0 && lo >= 0) { bytes.write(hi shl 4 or lo); i += 3 }
+                else { flush(); out.append('%'); i++ }
+            } else { flush(); out.append(c); i++ }
+        }
+        flush()
+        out.toString()
     }
 
     private fun decoderDolby(nome: String): Boolean {
         val n = nome.lowercase()
         return n.contains("dolby") || Regex("""\.dv(he|h1|av|a1)""").containsMatchIn(n)
     }
+
 
     // Cold opens and prepared opens share renderers, headers, cache, decoder
     // fallback and memory policy. Only preload's audio callbacks and source
@@ -1262,10 +1553,13 @@ object NvPlayer {
         val (minMs, maxMs, bytes) = if (preset > 0)
             Triple(50_000, 150_000, minOf(preset.toLong() shl 20, heap / 3).toInt())
         else Triple(50_000, 50_000, autoBytes)
-        val r = RecursosPlayer(CargaPlayer(minMs, maxMs, bytes, preparando), maxMs, if (preparando) idiomaAudio else "")
+        val r = RecursosPlayer(CargaPlayer(minMs, maxMs, bytes, preparando), maxMs,
+            if (preparando) idiomaAudio else "", nativeStereoDownmix())
         try {
+            val live = !preparando && nativeLive()
             val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(15000).setReadTimeoutMs(20000)
+                .setConnectTimeoutMs(if (live) 10000 else 15000)
+                .setReadTimeoutMs(if (live) 10000 else 20000)
             val props = HashMap<String, String>()
             var ua: String? = null
             for (linha in cabecalhos.split('\n')) {
@@ -1278,14 +1572,41 @@ object NvPlayer {
                 else props[nome] = valor
             }
             http.setDefaultRequestProperties(props)
+            val requested = java.util.concurrent.atomic.AtomicBoolean()
+            val response = java.util.concurrent.atomic.AtomicBoolean()
+            // Wrap HTTP inside the connection gate: queued time is not request time,
+            // and responseCode belongs to HTTP, not the LimitedDataSource wrapper.
+            val liveHttp = DataSource.Factory {
+                val d = http.createDataSource()
+                object : DataSource by d {
+                    override fun open(dataSpec: DataSpec): Long {
+                        if (requested.compareAndSet(false, true)) nativeLiveRequest(geracao)
+                        try {
+                            val length = d.open(dataSpec)
+                            if (response.compareAndSet(false, true)) {
+                                val status = (d as? HttpDataSource)?.responseCode ?: 0
+                                val type = d.responseHeaders.entries.firstOrNull { it.key.equals("Content-Type", true) }
+                                    ?.value?.firstOrNull()?.substringBefore(';')?.takeIf { it.matches(Regex("[A-Za-z0-9.+/-]+")) } ?: "unknown"
+                                Log.i(TAG, "[guia] response status=$status contentType=$type")
+                            }
+                            return length
+                        } catch (e: java.io.IOException) {
+                            val status = (e as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: 0
+                            Log.i(TAG, "[guia] request failed status=$status error=${e.javaClass.simpleName}")
+                            throw e
+                        }
+                    }
+                }
+            }
             val limited = !preparando && limitedNext
             // Check only once per player. HLS segments share the same connection gate.
             val checked = java.util.concurrent.atomic.AtomicBoolean()
-            val serialHttp: DataSource.Factory = if (limited) LimitedDataSource.Factory(http, { r.carga.cancelada }) {
+            val serialHttp: DataSource.Factory = if (limited) LimitedDataSource.Factory(if (live) liveHttp else http, { r.carga.cancelada }) {
                 if (checked.compareAndSet(false, true)) nativeLimitedStatus() else 0
-            } else http
+            } else if (live) liveHttp else http
             val baixa = url.lowercase()
-            val adaptativo = baixa.contains(".m3u8") || baixa.contains("m3u8?") || baixa.contains(".mpd")
+            val adaptativo = baixa.contains(".m3u8") || baixa.contains("m3u8?") ||
+                isMpdUri(url)
             // Cache off or not applicable for a VOD: whatever was kept is stale.
             if (pedidoCache <= 0 || limited) { r.cacheEstado = CacheSessao.DESLIGADO; if (titulo.isNotEmpty()) CacheMidia.descartar("setting off") }
             else if (adaptativo || !ParaleloDataSource.serve(Uri.parse(url))) {
@@ -1309,14 +1630,15 @@ object NvPlayer {
                 r.cache = c; r.cacheEstado = estado
             }
             r.rede = { token ->
-                val rede: DataSource.Factory = if (limited) serialHttp
-                    else ParaleloDataSource.Factory(ua, props, http, medidor, token)
+                val rede: DataSource.Factory = if (limited || live) serialHttp
+                    else ParaleloDataSource.Factory(ua, props, http, medidor, token, r.semRange)
                 r.cache?.fabrica(rede) ?: rede
             }
             val origemPreparo = r.cache?.fabrica(serialHttp) ?: serialHttp
             val token = if (preparando) 0L else medidor.sessao(geracao).also { medidorToken = it }
-            r.origem = OrigemPlayer(if (preparando) origemPreparo else r.rede(token), r.carga)
-            // ON: platform decoder/passthrough first, FFmpeg only as fallback.
+            val network = if (preparando) origemPreparo else r.rede(token)
+            r.origem = OrigemPlayer(network, r.carga)
+            // Prefer FFmpeg only on the single retry after an audio decoder failure.
             // F06 tap is at the sink input; F07 gain stays in its processors.
             r.renderizadores = object : androidx.media3.exoplayer.DefaultRenderersFactory(act) {
                 override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
@@ -1324,14 +1646,19 @@ object NvPlayer {
                     // Sonic needs integer PCM; float output bypasses audio processors.
                     AudioSyncSink(DefaultAudioSink.Builder(context).setEnableFloatOutput(false)
                         .setEnableAudioTrackPlaybackParams(false)
-                        .setAudioProcessors(arrayOf(r.proc)).build(), r.tap, { r.velocidadePcm })
-            }.setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+                        .setAudioProcessors(if (r.stereoDownmix)
+                            arrayOf(r.noite, stereoDownmixProcessor(), r.proc)
+                        else arrayOf(r.noite, r.proc)).build(), r.tap,
+                        { r.velocidadePcm || r.stereoDownmix }, { r.adotado })
+            }.setExtensionRendererMode(if (!preparando && preferirFfmpegAudio)
+                androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                else androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 .setEnableDecoderFallback(true)
-            r.fabricaMidia = DefaultMediaSourceFactory(act)
+            r.fabricaMidia = DefaultMediaSourceFactory(act, ExtratoresSemRange(r.semRange))
                 // ParaleloDataSource faz as tres tentativas de transporte;
                 // nao empilhar outra rodada invisivel do Loader antes da
                 // maquina de reconexao 3/10/25 s do nucleo.
-                .setLoadErrorHandlingPolicy(PoliticaErroParalelo())
+                .setLoadErrorHandlingPolicy(PoliticaErroParalelo(ParaleloDataSource.previa(Uri.parse(url))))
                 .setDataSourceFactory(if (limited) DefaultDataSource.Factory(act, r.origem) else LivePlaylistDataSource.Factory(
                     DefaultDataSource.Factory(act, r.origem),
                     DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
@@ -1340,7 +1667,7 @@ object NvPlayer {
                             !it.equals("If-None-Match", true) && !it.equals("If-Modified-Since", true)
                         }),
                     report = { Log.i(TAG, it) },
-                    liveTsUri = Uri.parse(url).takeIf { LivePlaylistDataSource.isLiveTs(it) },
+                    liveTsUri = Uri.parse(url).takeIf { live && LivePlaylistDataSource.isLiveTs(it) },
                 ))
             if (construir) construirPlayer(act, r)
             Log.i(TAG, "[player] buffer preset=$preset min=${minMs / 1000}s max=${maxMs / 1000}s teto=${bytes shr 20}MB preparo=$preparando")
@@ -1359,7 +1686,7 @@ object NvPlayer {
         val seletor = if (r.idiomaAudio.isNotEmpty()) SeletorAudioPreparo(act, r.idiomaAudio)
                       else DefaultTrackSelector(act)
         seletor.parameters = seletor.parameters.buildUpon()
-            .setTunnelingEnabled(nativeTunneling()).build()
+            .setTunnelingEnabled(nativeTunneling() && !r.stereoDownmix).build()
         builder.setTrackSelector(seletor)
         r.fioPreparo?.let { builder.setPlaybackLooper(it.looper) }
         r.bandaPreparo?.let { builder.setBandwidthMeter(it) }
@@ -1377,7 +1704,7 @@ object NvPlayer {
 
     private fun abrirMain(url: String, cabecalhos: String, reabrindo: Boolean,
                           inicioMs: Int, geracao: Int, pedido: Int, fracao: Int = 0, esperaInicio: Long = -1L,
-                          preparada: Preparo? = null) {
+                          preparada: Preparo? = null, pausado: Boolean = false) {
         if (pedido != pedidos.get()) {
             preparada?.recursos?.let { soltarRecursosPreparo(it) }
             return
@@ -1393,7 +1720,8 @@ object NvPlayer {
             liberar()
             // O C envia ganho/pausa depois de abrir; a espera nao pode apaga-los.
             ganhoPct = 100
-            if (!reabrindo) pausaPedida = false
+            volumePct = 100
+            if (!reabrindo) pausaPedida = pausado
         }
         // MStar/Amlogic: o overlay e o decoder antigos precisam sair antes do novo.
         // Poll no Handler deixa Back/parar funcionar enquanto o release corre em fundo.
@@ -1423,12 +1751,13 @@ object NvPlayer {
         fracaoAtual = if (inicioMs > 0) 0 else fracao
         fracaoPendente = 0
         abriuEm = SystemClock.elapsedRealtime()
-        if (!reabrindo) retentou = false
+        if (!reabrindo) { retentou = false; preferirFfmpegAudio = false }
         try {
             ParaleloDataSource.Estat.zerar()
             quadrosPerdidos = 0L; statsTiques = 0
             val titulo = tituloPedido
             tituloAberto = ""
+            afrTitulo = titulo
             val r = preparada?.recursos ?: criarPlayer(act, url, cabecalhos, bufferPreset, cacheMbPedido, false, geracao, titulo = titulo)
             if (preparada != null) {
                 medidorToken = medidor.sessao(geracao)
@@ -1438,6 +1767,14 @@ object NvPlayer {
             val p = r.p
             recursosAtuais = r
             player = p
+            thumbnailSourceOpen = true
+            thumbnailSourceEpoch++
+            thumbnailHeadroomSample = null
+            thumbnailBufferStable = false
+            thumbnailBufferHealth.sample(SystemClock.elapsedRealtime(), 0, false)
+            thumbnailPlayWhenReady = true
+            thumbnailLoading = true
+
             processador = r.proc
             r.tap.ligado = tap.ligado
             tap = r.tap
@@ -1456,6 +1793,17 @@ object NvPlayer {
             ouvinteAtual = ouv; analiticoAtual = ana
             p.addListener(ouv)
             p.addAnalyticsListener(ana)
+            p.setVideoFrameMetadataListener { ptsUs, _, _, _ ->
+                val audit = seekAudit.get()
+                if (audit != null && audit.session == minha) {
+                    val elapsed = SystemClock.elapsedRealtime() - audit.sinceMs
+                    val frame = audit.frames.getAndIncrement()
+                    if (frame < 16 && elapsed <= 10000) {
+                        Log.i(TAG, "[seek-audit] output id=${audit.id} frame=$frame ptsMs=${ptsUs / 1000} targetMs=${audit.targetMs} deltaMs=${ptsUs / 1000 - audit.targetMs} elapsedMs=$elapsed")
+                    }
+                    if (frame >= 15 || elapsed > 10000) seekAudit.compareAndSet(audit, null)
+                }
+            }
 
             val sv = superficie
             if (sv != null) {
@@ -1463,8 +1811,10 @@ object NvPlayer {
                 p.setVideoSurfaceView(sv)
                 sv.holder.addCallback(depoisDoMedia3)
             }
-            temJanela = false
-            aplicarEncaixe()
+            // A guide window may arrive while this open waits for decoder release.
+            // liberar() cleared the previous session; calculate the new request now.
+            if (temJanela) calcularJanela() else aplicarEncaixe()
+            relatarPreviewAudio()
 
             if (preparada == null) {
                 val mediaItem = itemMidia(url)
@@ -1492,7 +1842,8 @@ object NvPlayer {
                 fracaoPendente = preparada.fracaoPendente
                 p.setMediaSource(r.fontePrecarregada!!, preparada.posicaoFonteMs)
                 if (fracaoPendente <= 0) confirmarRetomada(geracao, inicioMs > 0 || preparada.inicioAceito)
-                p.playWhenReady = true
+                p.playWhenReady = !pausaPedida
+                if (pausaPedida) ev(EV_PAUSADO)
                 p.prepare()
                 Log.i(TAG, "[preparo] proximo adotado token=${preparada.token} pos=${preparada.posicaoFonteMs}")
             } else {
@@ -1504,7 +1855,8 @@ object NvPlayer {
                 ouv.onTracksChanged(p.currentTracks)
                 ouv.onVideoSizeChanged(p.videoSize)
                 ouv.onPlaybackStateChanged(p.playbackState)
-                p.playWhenReady = true
+                p.playWhenReady = !pausaPedida
+                if (pausaPedida) ev(EV_PAUSADO)
                 Log.i(TAG, "[preparo] adotado token=${preparada.token} estado=${p.playbackState}")
             }
             principal.postDelayed(tique(minha), TIQUE_MS)
@@ -1512,13 +1864,14 @@ object NvPlayer {
             preparada?.recursos?.let { if (recursosAtuais !== it) soltarRecursosPreparo(it) }
             confirmarRetomada(geracao, false)
             Log.w(TAG, "abrir: $e")
-            ev(EV_ERRO, -1, 0)
+            evErro(geracao, -1, 0)
         }
     }
 
     // Sobe a sessao e solta tudo; qualquer callback pendente do player velho
     // morre na conferencia do numero.
     private fun liberar() {
+        AudioFeedDiagnostics.report(force=true)
         recuperacaoLive?.cancel()
         recuperacaoLive = null
         sessao++
@@ -1530,7 +1883,13 @@ object NvPlayer {
         recursosAtuais = null
         val p = player
         player = null
+        thumbnailSourceOpen = false
+        thumbnailHeadroomSample = null
+        thumbnailPlayWhenReady = false
+        thumbnailLoading = false
         pronto = false
+        seekAudit.set(null)
+        miniaturaTocou = false; miniaturaTocando = false
         duracaoEnviada = -1
         videoW = 0; videoH = 0
         temJanela = false
@@ -1566,6 +1925,8 @@ object NvPlayer {
         tap.encerrar()
         try { nativeAudioEstado(AudioSyncTap.FMT_NENHUM) } catch (_: UnsatisfiedLinkError) {}
         superficie?.visibility = View.GONE
+        afrTitulo = ""
+        afrRestaurar()
     }
 
     private fun novaSuperficie(act: Activity) {
@@ -1641,6 +2002,22 @@ object NvPlayer {
             try { nativePos(p.currentPosition, p.bufferedPosition, p.isCurrentMediaItemLive,
                 recursosAtuais?.carga?.allocator?.totalBytesAllocated ?: -1, geracaoNative)
             } catch (e: UnsatisfiedLinkError) { }
+            thumbnailBufferMs = (p.bufferedPosition - p.currentPosition).coerceAtLeast(0)
+            thumbnailAllocatedBytes = recursosAtuais?.carga?.allocator?.totalBytesAllocated?.toLong() ?: -1L
+            thumbnailTargetBytes = recursosAtuais?.carga?.bytes?.toLong() ?: -1L
+            val oldHealthReason=thumbnailBufferHealth.reason
+            thumbnailBufferStable = thumbnailBufferHealth.sample(SystemClock.elapsedRealtime(), thumbnailBufferMs, p.isPlaying)
+            if(AudioFeedDiagnostics.enabled && oldHealthReason!=thumbnailBufferHealth.reason)
+                Log.i("AudioFeedTrace","bufferHealth stable=$thumbnailBufferStable reason=${thumbnailBufferHealth.reason} bufferMs=$thumbnailBufferMs referenceMs=${thumbnailBufferHealth.referenceBufferMs} windowMs=${thumbnailBufferHealth.windowMs} sampleGapMs=${thumbnailBufferHealth.sampleGapMs}")
+            AudioFeedDiagnostics.report()
+            thumbnailState = p.playbackState
+            thumbnailPlaying = p.isPlaying
+            thumbnailPlayWhenReady = p.playWhenReady
+            thumbnailLoading = p.isLoading
+            thumbnailHealthAtMs = android.os.SystemClock.elapsedRealtime()
+            thumbnailHeadroomSample = ThumbnailHeadroom.Snapshot(thumbnailHealthAtMs, thumbnailSourceEpoch,
+                thumbnailState, thumbnailPlaying, thumbnailPlayWhenReady, thumbnailBufferMs,
+                thumbnailAllocatedBytes, thumbnailTargetBytes, thumbnailBufferStable)
             if (++statsTiques >= 4) { statsTiques = 0; relatarStats(p) }
             if (cacheMidia != null && cacheEstado == CacheSessao.ATIVO && ++cacheTiques >= CACHE_RELATO_TIQUES) {
                 cacheTiques = 0
@@ -1663,9 +2040,13 @@ object NvPlayer {
             perdidos = quadrosPerdidos
         }
         try {
+            val video = p.videoFormat
+            nativeInfo(video?.sampleMimeType ?: "", video?.containerMimeType ?: "",
+                video?.frameRate ?: 0f, (video?.bitrate ?: 0).coerceAtLeast(0) / 1000)
             nativeStats(if (e.usado) e.bytes.get() else -1L, buf,
                 bufferAlvoMs,
-                if (e.usado) e.conexoes.get().coerceAtLeast(0) else -1,
+                if (e.usado) MediaHttpBudget.active() else -1,
+                if (e.usado) e.poolConexoes else -1,
                 e.primeiroByteMs, perdidos, quadros, e.host,
                 bufferMinMs, bufferBytes shr 20, if (p.isLoading) 1 else 0)
         } catch (t: UnsatisfiedLinkError) { }
@@ -1675,7 +2056,7 @@ object NvPlayer {
 
     // Retangulo em coordenadas de layout 1920x1080; aceita origem NEGATIVA e
     // tamanho maior que a tela (zoom): a camada recorta o excedente.
-    // `encaixa`: janela LISA do nucleo — o quadro encaixa no retangulo com
+    // `encaixa`: janela LISA do nucleo â€” o quadro encaixa no retangulo com
     // tarja, como o plano da LG e o LetterBox da Samsung. Sem isso o trailer
     // em "Original" (Apple 2,4:1) saia esticado em 16:9. Recorte (encaixa =
     // false) ja vem com a proporcao certa e e aplicado exato.
@@ -1683,9 +2064,9 @@ object NvPlayer {
     private var pedEncaixa = true
 
     private fun definirJanela(x: Int, y: Int, w: Int, h: Int, encaixa: Boolean) {
-        if (player == null) return   // como o Video.cs: o C repete depois do videoInfo
         pedX = x; pedY = y; pedW = w; pedH = h; pedEncaixa = encaixa
         temJanela = true
+        if (player == null) return // Keep the request until the pending open attaches its surface.
         calcularJanela()
         Log.i(TAG, "[dvtrace] janela sessao=$sessao holder=${System.identityHashCode(superficie?.holder)} pedido=$x,$y ${w}x$h encaixa=$encaixa calculada=$jx,$jy ${jw}x$jh hdr=$ultHdr semRecriar=$semRecriar")
     }
@@ -1702,6 +2083,11 @@ object NvPlayer {
         }
         aplicarJanela()
     }
+
+    // NvExtra (multiview) converte as coordenadas de layout 1920x1080 com a
+    // mesma regra do player principal.
+    fun larguraLogicaPublica(): Float = larguraLogica()
+    fun alturaLogicaPublica(): Float = alturaLogica()
 
     private fun larguraLogica(): Float {
         val c = camada
@@ -1739,6 +2125,9 @@ object NvPlayer {
     private fun aplicarJanela() {
         val c = camada ?: return
         val sv = superficie ?: return
+        try {
+            c.setBackgroundColor(if (nativeBarrasPretas()) Color.BLACK else Color.TRANSPARENT)
+        } catch (_: UnsatisfiedLinkError) { c.setBackgroundColor(Color.TRANSPARENT) }
         var cw = c.width
         var ch = c.height
         if (cw < 1 || ch < 1) {
@@ -1785,7 +2174,7 @@ object NvPlayer {
         // plano da TCL fica preso na geometria de abertura e a troca Crop ->
         // Ajuste nao aparece (revisao 14/10). DV nativo dispensa a recriacao
         // da ABERTURA (ver recriarSuperficie); depois de estavel, a troca de
-        // modo e um pedido do dono e o veto nao se aplica — o plano da TCL so
+        // modo e um pedido do dono e o veto nao se aplica â€” o plano da TCL so
         // acompanha a geometria nova com a camada nascendo de novo.
         if (ultHdr.isEmpty() || ultHdr == "none") recriarSuperficie(RECRIA_ESPERA_MS)
         else if (estavelEmitido) recriarSuperficie(RECRIA_ESPERA_HDR_MS)
@@ -1837,7 +2226,7 @@ object NvPlayer {
         // virou DV nativo enquanto a recriacao esperava, desistir agora e mais
         // barato que desligar a saida do decoder e religar o DispLink da TCL
         // (15 s no log do dono). O evento de superficie estavel segue normal.
-        // Depois de estavel o pedido e do dono trocando o aspecto — recria
+        // Depois de estavel o pedido e do dono trocando o aspecto â€” recria
         // mesmo em DV, que e o unico gesto que muda a geometria do plano.
         if (decoderDv && !estavelEmitido) { avaliarEstavel(); return@Runnable }
         val p = player
@@ -1885,7 +2274,7 @@ object NvPlayer {
         Log.i(TAG, "[dvtrace] pedido sessao=$sessao holder=${System.identityHashCode(superficie?.holder)} atrasoMs=$atrasoMs hdr=$ultHdr quadro=$quadroVisto semRecriar=$semRecriar soltando=${soltando != null}")
         // DV nativo so dispensa a recriacao da ABERTURA (a que nasce antes de
         // a superficie estabilizar): depois de estavel, a troca de aspecto e o
-        // gesto que o dono fazia na mao para o Dolby ligar — vetar aqui deixava
+        // gesto que o dono fazia na mao para o Dolby ligar â€” vetar aqui deixava
         // o plano preso na geometria de abertura e nenhum modo mudava (TCL,
         // 14/10). O veto do HDR sozinho ja cobre a transicao (hdrNaSuperficie).
         if (semRecriar || (decoderDv && !estavelEmitido)) return
@@ -1927,6 +2316,74 @@ object NvPlayer {
             Log.i(TAG, "[audio] ${a?.sampleMimeType} ${a?.channelCount}ch ${a?.sampleRate}Hz atraso=${atrasoMs}ms")
         } catch (e: Exception) { Log.w(TAG, "logTaxaDeQuadros: $e") }
     }
+
+    // --- #641: casamento da taxa de quadros (AFR) -------------------------------
+
+    // preferredDisplayModeId: a API publica desde o API 23 (Display.Mode existe
+    // desde o 1) e a que o proprio ExoPlayer usa em setVideoFrameRate; funciona
+    // mesmo em aparelhos cujo SurfaceControl.Transaction nao aceita
+    // Surface.setFrameRate. O modo pedido guardado aqui e restaurado no
+    // liberar()/encerrar() — a TV volta ao que o usuario tinha de fabrica.
+    private var afrModoAnterior = -1
+    // Selo do titulo desta abertura ("" = trailer/canal): o AFR so vale para o
+    // titulo — um trailer de 24 fps na home de 60 Hz nao pode apagar a tela.
+    private var afrTitulo = ""
+
+    // Escolhe o modo cuja taxa casa (ou e multiplo inteiro) do fps do video na
+    // mesma resolucao atual; a tela so troca quando e de fato melhor para o
+    // quadro — um fps desconhecido ou um painel sem modo compativel nao tocam
+    // em nada (a TCL do dono so tem 60 Hz, e nao ha o que trocar).
+    private fun afrModoPara(fps: Float, display: android.view.Display): android.view.Display.Mode? {
+        if (fps <= 0f) return null
+        val atual = display.mode ?: return null
+        var melhor: android.view.Display.Mode? = null
+        var melhorErro = Float.MAX_VALUE
+        for (m in display.supportedModes) {
+            if (m.physicalWidth != atual.physicalWidth || m.physicalHeight != atual.physicalHeight) continue
+            // Multiplo inteiro cobre o caso 23,976/24/25/30/50/60 em painel de
+            // 60 Hz (2x30) e o 120 Hz (5x24); a mesma tolerancia aceita o
+            // 23,976 que a TV anuncia como 24. Sem cadencia compativel nao se
+            // troca nada — um modo "mais perto" apagava a tela sem casar o
+            // quadro (25 fps num painel so de 24/60 Hz).
+            val razao = m.refreshRate / fps
+            val inteiro = kotlin.math.abs(razao - kotlin.math.round(razao)) < 0.02f ||
+                kotlin.math.abs(kotlin.math.round(m.refreshRate) - kotlin.math.round(fps)) < 0.6f
+            if (!inteiro) continue
+            val erro = kotlin.math.abs(m.refreshRate - fps)
+            if (erro < melhorErro) { melhor = m; melhorErro = erro }
+        }
+        return melhor
+    }
+
+    private fun afrAplicar() {
+        if (nativeAfr() != 1 || afrTitulo.isEmpty()) return
+        val act = activity ?: return
+        val display = act.windowManager?.defaultDisplay ?: return
+        val fps = player?.videoFormat?.frameRate ?: return
+        val destino = afrModoPara(fps, display) ?: return
+        val atual = display.mode
+        if (destino.modeId == atual.modeId) return
+        val lp = act.window.attributes
+        if (afrModoAnterior < 0) afrModoAnterior = atual.modeId
+        if (lp.preferredDisplayModeId != destino.modeId) {
+            lp.preferredDisplayModeId = destino.modeId
+            act.window.attributes = lp
+            Log.i(TAG, "[afr] tela ${atual.modeId}@${atual.refreshRate} -> ${destino.modeId}@${destino.refreshRate} para ${fps}fps")
+        }
+    }
+
+    private fun afrRestaurar() {
+        if (afrModoAnterior < 0) return
+        val act = activity ?: return
+        val lp = act.window.attributes
+        lp.preferredDisplayModeId = afrModoAnterior
+        act.window.attributes = lp
+        Log.i(TAG, "[afr] tela restaurada para o modo $afrModoAnterior")
+        afrModoAnterior = -1
+    }
+    // A casca avisa quando a tela do player sai (Voltar, saida com video
+    // retido): devolve o modo do painel mesmo com o player vivo em pausa.
+    @JvmStatic fun afrSair() { principal.post { afrRestaurar() } }
     private fun hdrNaSuperficie() {
         // Native DV handles the panel transition without destroying its output.
         if (semRecriar || decoderDv) return
@@ -1964,6 +2421,7 @@ object NvPlayer {
     // --- eventos do player ----------------------------------------------------
 
     private fun ouvinte(minha: Int) = object : Player.Listener {
+        private val minhaGeracao = geracaoNative
         private var liveSegmentMs = -1
         private val live = LiveWindowRecovery(
             schedule = { tarefa, atraso -> principal.postDelayed(tarefa, atraso) },
@@ -1974,10 +2432,18 @@ object NvPlayer {
             },
         )
         init { recuperacaoLive = live }
+        private var prontoUmaVez = false
+        private var seekEm = -1L shl 40
         override fun onPlaybackStateChanged(state: Int) {
             if (!atual(minha)) return
             val p = player ?: return
             Log.i(TAG, "[player] onPlaybackStateChanged state=$state renderer=audio(${p.audioFormat?.sampleMimeType}),video(${p.videoFormat?.sampleMimeType}) loadMs=${SystemClock.elapsedRealtime() - abriuEm}")
+            // Not every BUFFERING is trouble (06/11/2026 Rick and Morty): the first fill and the fill after a seek
+            // (the automatic intro skip) each blocked FAST thumbnail pacing for 15 s, ~5-7 s of a ~16-20 s run.
+            // Real rebuffers, errors and audio underruns still count.
+            if (state == Player.STATE_READY) prontoUmaVez = true
+            if (state == Player.STATE_BUFFERING && prontoUmaVez &&
+                SystemClock.elapsedRealtime() - seekEm > SEEK_FILL_MS) { thumbnailIncidentCause = "rebuffer"; thumbnailIncidentAtMs = SystemClock.elapsedRealtime() }
             when (state) {
                 Player.STATE_BUFFERING -> ev(EV_BUFFER, 0)
                 Player.STATE_READY -> {
@@ -2025,7 +2491,8 @@ object NvPlayer {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (!atual(minha)) return
             val p = player ?: return
-            if (isPlaying) { if (pronto) ev(EV_TOCANDO) }
+            miniaturaTocando = isPlaying
+            if (isPlaying) { miniaturaTocou = true; if (pronto) ev(EV_TOCANDO) }
             // Parar de tocar por buffer nao e pausa (o evento 7 ja disse).
             else if (!p.playWhenReady && p.playbackState != Player.STATE_ENDED) ev(EV_PAUSADO)
         }
@@ -2049,7 +2516,12 @@ object NvPlayer {
                                              newPosition: Player.PositionInfo, reason: Int) {
             if (!atual(minha)) return
             val p = player ?: return
-            if (!p.isCurrentMediaItemLive) return
+            if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)
+                seekEm = SystemClock.elapsedRealtime()
+            if (!p.isCurrentMediaItemLive) {
+                Log.i(TAG, "[seek-audit] discontinuity id=$seekAuditId session=$minha reason=$reason oldMs=${oldPosition.positionMs} newMs=${newPosition.positionMs} state=${p.playbackState}")
+                return
+            }
             // Numeric timing only: never log media IDs, manifest URLs or labels.
             val linha = "[live] discontinuity sessao=$minha reason=$reason oldMs=${oldPosition.positionMs} newMs=${newPosition.positionMs} offsetMs=${p.currentLiveOffset} state=${p.playbackState} bufferedMs=${p.totalBufferedDuration}"
             Log.i(TAG, linha)
@@ -2063,6 +2535,7 @@ object NvPlayer {
             ev(EV_PRIMEIRO_QUADRO)
             quadroVisto = true
             logTaxaDeQuadros()
+            afrAplicar()
             hdrNaSuperficie()
             avaliarEstavel()
         }
@@ -2079,6 +2552,7 @@ object NvPlayer {
         override fun onTracksChanged(tracks: Tracks) {
             if (!atual(minha)) return
             publicarFaixas(tracks)
+            relatarPreviewAudio()
             for (g in tracks.groups) if (g.type == C.TRACK_TYPE_AUDIO) {
                 for (i in 0 until g.length) if (g.isTrackSelected(i)) {
                     val f = g.getTrackFormat(i)
@@ -2095,29 +2569,43 @@ object NvPlayer {
             // O Media3 nao diz quando o cue acaba: estimativa pelo tamanho, e o
             // proximo grupo (inclusive o vazio) substitui antes disso.
             val dur = if (texto.isEmpty()) 0 else (800 + texto.length * 60).coerceIn(2000, 7000)
+            // Cue adiado pelo atraso da legenda: um seek no meio o invalida
+            // (era da posicao de antes; entregue depois, valeria no instante novo).
+            val geracaoCue = cueGeracao.get()
             val entregar = Runnable {
-                if (atual(minha)) try { nativeLegenda(texto, dur) } catch (e: UnsatisfiedLinkError) { }
+                if (atual(minha) && geracaoCue == cueGeracao.get())
+                    try { nativeLegenda(texto, dur) } catch (e: UnsatisfiedLinkError) { }
             }
             if (atrasoMs > 0) principal.postDelayed(entregar, atrasoMs.toLong()) else entregar.run()
         }
 
         override fun onPlayerError(error: PlaybackException) {
             if (!atual(minha)) return
+            thumbnailIncidentCause = "player-error"
+            thumbnailIncidentAtMs = SystemClock.elapsedRealtime()
             val exo = error as? ExoPlaybackException
             val p = player
             val status = generateSequence(error.cause) { it.cause }
                 .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
             if (limitedSession && status in listOf(403, 458, 509)) {
                 live.cancel()
-                ev(EV_ERRO, status ?: 0, C.TRACK_TYPE_UNKNOWN)
+                if (!atual(minha)) return
+                evErro(minhaGeracao, status ?: 0, C.TRACK_TYPE_UNKNOWN)
                 try { nativeErroTexto("HTTP $status") } catch (_: Throwable) {}
+                return
+            }
+            // Music owns its single refresh and quiet per-track failure.
+            if (ParaleloDataSource.previa(Uri.parse(urlAtual))) {
+                live.cancel()
+                if (!atual(minha)) return
+                evErro(minhaGeracao, status ?: error.errorCode, C.TRACK_TYPE_UNKNOWN)
                 return
             }
             val recoveryTimeout = LiveWindowRecovery.timeoutForSegment(liveSegmentMs)
             if (p != null && live.recover(p, error, SystemClock.elapsedRealtime(), recoveryTimeout) {
                     Log.w(TAG, "[live] recuperacao excedeu $recoveryTimeout ms sessao=$minha; seguindo erro normal")
                     try { nativeErroTexto("${error.errorCodeName} (${error.errorCode}): recovery timeout") } catch (_: Throwable) {}
-                    ev(EV_ERRO, error.errorCode, C.TRACK_TYPE_UNKNOWN)
+                    if (atual(minha)) evErro(minhaGeracao, error.errorCode, C.TRACK_TYPE_UNKNOWN)
                 }) {
                 Log.i(TAG, "[live] janela/playlist invalida code=${error.errorCode}; buscando posicao ao vivo sem trocar URL sessao=$minha")
                 return
@@ -2158,19 +2646,22 @@ object NvPlayer {
             val cedo = SystemClock.elapsedRealtime() - abriuEm < RETRY_DECODER_MS
             val decoder = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
                 error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
-            if (decoder && cedo && !retentou) {
+            val audioFallback = decoder && tipo == C.TRACK_TYPE_AUDIO && !preferirFfmpegAudio
+            if (audioFallback || (decoder && cedo && !retentou && !preferirFfmpegAudio)) {
                 retentou = true
+                if (audioFallback) preferirFfmpegAudio = true
                 val u = urlAtual
                 val c = cabAtual
                 val inicio = player?.currentPosition?.takeIf { it > 0 }?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
                     ?: inicioAtualMs
-                val geracao = geracaoNative
+                val geracao = minhaGeracao
                 val pedido = pedidoAtivo
                 val fracao = if (inicio > 0) 0 else fracaoAtual
                 principal.postDelayed({ if (atual(minha)) abrirMain(u, c, true, inicio, geracao, pedido, fracao) }, 400)
                 return
             }
-            ev(EV_ERRO, error.errorCode, tipo)
+            if (!atual(minha)) return
+            evErro(minhaGeracao, error.errorCode, tipo)
         }
     }
 
@@ -2220,6 +2711,21 @@ object NvPlayer {
 
         override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) {
             if (atual(minha)) quadrosPerdidos += droppedFrames
+        }
+
+        // Audible gaps: logged with their time so on-device thumbnail work can be lined up against them.
+        override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
+            if (!atual(minha)) return
+            thumbnailIncidentCause = "audio-underrun"
+            thumbnailIncidentAtMs = SystemClock.elapsedRealtime()
+            audioFalhas++
+            if(AudioFeedDiagnostics.enabled) {
+                val callbackMs=SystemClock.elapsedRealtime()
+                Log.i("AudioFeedTrace","underrun eventElapsedMs=${eventTime.realtimeMs} callbackElapsedMs=$callbackMs callbackDelayMs=${callbackMs-eventTime.realtimeMs} sinkBufferMs=$bufferSizeMs lastFeedGapMs=$elapsedSinceLastFeedMs")
+                android.os.Trace.beginSection("NuvioAudioUnderrunCallback");android.os.Trace.endSection()
+                AudioFeedDiagnostics.report(force=true)
+            }
+            Log.w(TAG, "[player] audio underrun #$audioFalhas: buffer ${bufferSizeMs} ms, ${elapsedSinceLastFeedMs} ms since the last feed")
         }
 
         override fun onVideoDecoderInitialized(

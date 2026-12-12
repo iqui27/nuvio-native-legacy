@@ -69,15 +69,43 @@ static pthread_mutex_t pedidosAnimeTrava = PTHREAD_MUTEX_INITIALIZER;   // fios 
 // /stream/ responde 404.
 static int pedidosLegendaStream, pedidosLegendaManifesto, idxLegenda = -1;
 char *rede_baixar(const char *url, int seconds);
+#include "rede.h"
+const char *rede_ultimo_erro(void) { return ""; }
+// aio path now goes through rede_pedir (src/addons.c post-6f0f6c5): bridge it
+// to the same URL fixture so no real network is touched. aio_resultados parses
+// the payload; the fixture already asserts response shape, so keep it empty.
+#include "aiostreams.h"
+#ifndef NV_TEST_REDE_PEDIR_OVERLAY
+int rede_pedir(const RedePedido *p, RedeResposta *r) {
+  memset(r, 0, sizeof *r);
+  r->corpo = rede_baixar(p->url, (int)(p->prazo_ms / 1000u));
+  r->n_corpo = r->corpo ? strlen(r->corpo) : 0;
+  r->status = r->corpo ? 200 : 0;
+  r->erro = r->corpo ? REDE_OK : REDE_TRANSPORTE;
+  return 0;
+}
+void rede_resposta_limpar(RedeResposta *r) { free(r->corpo); r->corpo = NULL; }
+#endif
+void aio_resultados(AioSnapshot *s, const char *json) { (void)s; (void)json; }
+#ifndef NV_TEST_REDE_BAIXAR_ST_OVERLAY
 char *rede_baixar_st(const char *url, int seconds, const char *const *headers, int *status) {
   (void)headers;
   char *body = rede_baixar(url, seconds);
   if (status) *status = body ? 200 : 0;
   return body;
 }
-const char *rede_ultimo_erro(void) { return ""; }
+#endif
+#ifndef NV_TEST_REDE_BAIXAR_MEDIDO_OVERLAY
+char *rede_baixar_medido(const char *url, int seconds, const char *const *headers, RedeMedida *m) {
+  int st = 0; char *r = rede_baixar_st(url, seconds, headers, &st);
+  *m = (RedeMedida){ .status = st };
+  return r;
+}
+#endif
 char *rede_baixar(const char *url, int s) {
   const char *r;
+  if (strstr(url, "/manifest.json") && !strstr(url, "legenda.test"))
+    return strdup("{\"resources\":[\"stream\"]}");
   if (strstr(url, "legenda.test")) {
     if (strstr(url, "/manifest.json")) {
       pedidosLegendaManifesto++;
@@ -209,6 +237,8 @@ int stream_extrair(const char *json, const char *prov, Stream **saida) {
 // F11: Jellyfin targets are routed away from addons; not exercised here.
 #include "jellyfin.h"
 int servidores_fontes_pedir(const char *alvo) { (void)alvo; return 0; }
+int servidores_tem(const char *id, const char *tipo) { (void)id; (void)tipo; return 0; }
+void servidores_rotular(Stream *l, int n) { (void)l; (void)n; }
 int servidores_fontes_colher(const char *alvo, Stream **l, int *n) {
   (void)alvo; if (l) *l = NULL; if (n) *n = 0; return JF_FONTES_FALHOU; }
 uint64_t badges_detectar(const char *m) { (void)m; return 0; }
@@ -587,7 +617,7 @@ int main(void) {
   printf("legenda.test: %d pedido(s) de manifesto, %d de stream\n", pedidosLegendaManifesto, pedidosLegendaStream);
   // O 1o pedido saiu antes de a sonda terminar (inevitavel); depois dela, nada
   // de segunda chance, e a folha nao culpa o add-on de legenda.
-  conferir("so de legenda: um pedido de stream, sem segunda chance", pedidosLegendaStream, 1);
+  conferir("so de legenda: manifesto impede pedido de stream", pedidosLegendaStream, 0);
   { char m[200];
     if (!addons_motivo_vazio(m, sizeof m)) m[0] = 0;
     printf("motivo: %s\n", m);

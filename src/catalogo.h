@@ -31,13 +31,29 @@
 #else
 #define CAT_MAX 2000
 #endif
+// CAT_MAX continua sendo o teto das fontes em lote. A cauda manual existe só
+// para uma abertura explícita de título fora do catálogo quando esse teto já
+// foi atingido: ela preserva os índices e os itens de rede, é transientemente
+// descartada na próxima troca inteira e fica fora das janelas de fileiras.
+// Cheia, a abertura é recusada em vez de expulsar qualquer título válido.
+#define CAT_FOLGA_MANUAL 64
+#define CAT_CAP_MAX (CAT_MAX + CAT_FOLGA_MANUAL)
+#define CAT_FONTE_TRAKT 1
+#define CAT_FONTE_SIMKL 2
+#define CAT_FONTE_NUVIO 4
 #define CAT_TEMP_MAX 64
+// One contiguous, stable-address store shared by all titles; #787 needs 4650.
+#define CAT_EP_MAX 5000
 // Elenco guardado por titulo. O Cinemeta traz 3-5 nomes no `cast` do meta e era
 // isso que a tela mostrava (issue #94); quem completa a fileira e o TMDB, que
 // fotosDoElenco acrescenta depois de enriquecer os que ja vieram. A pagina de
 // detalhe desenha ate NV_DETF_EL_MAX (18), entao 12 ainda nao enche a fileira
 // inteira — e o teto que cabe sem inchar o CatItem que o cache grava em disco.
 #define CAT_ELENCO_MAX 12
+
+typedef struct {
+  signed char played, favorite, likes; // -1 = absent/null, 0 = false, 1 = true
+} CatServidorUserData;
 
 typedef struct {
   char backdrop[512];
@@ -92,6 +108,7 @@ typedef struct {
   // Quanto do titulo o dono ja assistiu, 0..100. Vem do app web (chave
   // watchProgressItems), quarta coluna de extra.txt. 0 = nao comecou.
   int  progresso;
+  int  rewatch; // cartao da sessao, distinto da retomada normal da mesma obra
   // Legenda do card em "Continue Assistindo". Serie mostra "T1, E8 · 16 min";
   // filme mostra so o tempo que falta. Temporada/episodio ficam em 0 no filme,
   // e e isso que separa os dois casos no desenho.
@@ -118,6 +135,10 @@ typedef struct {
   // reconstruido da rede — uma tabela por indice apontaria para outro titulo
   // depois da primeira atualizacao.
   int  naLista, naColecao;
+  // De onde vem a marca naLista, em bits CAT_FONTE_*: o painel Origens da
+  // Biblioteca filtra por ele. 0 com naLista=1 e o salvo local (+ nesta TV),
+  // que a Biblioteca agrupa em Conta Nuvio.
+  int  fontes;
   unsigned listaFontes; // AJ_SALVOS_* bits; naLista remains shared with Agenda.
   // 64 E NAO 16. O campo nasceu para "tt11280740", e 16 bastava. O id de um
   // addon de canal e "cs:channel:globo-tv-integracao-ituiutaba" — 16 bytes
@@ -134,6 +155,12 @@ typedef struct {
   // fotosDoElenco em descoberta.c). Era descartado; e por ele que se chega a
   // COLECAO do filme, que o TMDB so expoe por id proprio.
   long tmdb;
+  // Ids que o Simkl devolve junto da obra nos `ids` das listas: o proprio id
+  // dele e, em anime, o do MyAnimeList. Na aba Series da biblioteca Simkl as
+  // temporadas da mesma obra dividem o IMDb — e este par que separa "a mesma
+  // obra em shows e em anime" (dedup) de "outra temporada" (cartao proprio)
+  // e que casa cada item com a sua copia enriquecida. 0 = ausente.
+  long simkl, mal;
   int posCreditos; // TMDB 179430/179431: manter o video ate o fim real
   // QUANDO isto foi visto pela ultima vez, em ms desde a epoca. 0 = nao se sabe.
   //
@@ -158,6 +185,8 @@ typedef struct {
   // Mudar o tamanho invalida o cache em disco sozinho (ver sizeof(CatItem)).
   char origem[96];
   int ranking; // Posicao original no catalogo, antes dos filtros.
+  CatServidorUserData servidorUserData;
+  char servidorEdicao[128]; // Plex edition on this server item
 } CatItem;
 
 // Um episodio de serie. Vem de art/episodios.txt, gerado a partir do campo
@@ -201,7 +230,11 @@ typedef struct {
   // CatEp nao tem dump binario; o cache de metadata guarda o JSON original.
   char dataIso[32];
   int  tvdbEp; // exact episode identity published by metadata; 0 = unproven
+  CatServidorUserData servidorUserData;
+  unsigned char filler, recap;
 } CatEp;
+// Called after a server response arrives; the caller owns the returned array.
+typedef CatEp *(*CatEpPreparar)(void *ctx, int capacidade);
 
 // Le <dir>/catalogo.txt. Devolve quantos itens carregou (0 = nenhum, e quem
 // chama deve seguir com o que tiver).
@@ -271,6 +304,29 @@ int  cat_apagar_cache(void);
 int  cat_do_cache(void);
 void cat_cache_substituido(void);
 
+// HOME PRECOMPUTADA: as fileiras de catalogo que estao na tela (e no cache em
+// disco) servem como resposta enquanto forem recentes, em vez de refazer os
+// ~30 pedidos a cada abertura ou ciclo de 5 min. A validade e o relogio de
+// parede (segundos) da ultima volta em que TODAS as fileiras vieram da rede;
+// ela vai no cabecalho do cache e volta com ele. Uma volta servida do cache
+// nao a renova, entao a home expira no horario original e a volta seguinte
+// pede tudo de novo. 0 = desconhecida (sem cache, cache apagado, outro perfil).
+void cat_home_fresca(long long quando);
+long long cat_home_fresca_em(void);
+// 1 se a home ficou inteira ha menos de `validadeS` segundos de `agora`.
+int  cat_home_fresca_valida(long long agora, int validadeS);
+
+// FILEIRAS DO FAROL ("farol_*"). Sao do compositor do Farol: cat_ler_cache
+// nunca as publica do disco (so aparecem quando a volta as reentrega), e a
+// home precomputada nunca as reaproveita.
+#define CAT_PREFIXO_FAROL "farol_"
+#define CAT_PREFIXO_SENSE_USR "sense_usr_"
+// Tira da tela e do cache em disco do perfil ATUAL as fileiras cuja chave
+// comeca com `prefixo`; o resto do snapshot fica. Os itens nao saem do vetor.
+// Chamar antes de a identidade mudar (saida da conta), senao a gravacao vai
+// para o perfil novo. Devolve quantas fileiras sairam.
+int  cat_remover_fileiras_prefixo(const char *dirArte, const char *prefixo);
+
 int  cat_n(void);
 // O ponteiro devolvido (e os campos dele: backdrop, poster, logo) vale ate o
 // FIM DO QUADRO em que foi pedido, mesmo que a descoberta troque o catalogo
@@ -306,6 +362,14 @@ int cat_indice_por_imdb(const char *imdb);
 // Para fios que precisam reaproveitar metadados sem guardar cat_item().
 // Prefere a copia com poster; 0 quando o titulo ainda nao esta no catalogo.
 int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida);
+// A serie confirmada da obra `id` com o id canonico do titulo (a copia de id
+// exato antes da copia do Continuar assistindo "tt..:T:E", que sai reduzida).
+int cat_copiar_serie_canonica(const char *id, CatItem *saida);
+// Um instantaneo coerente do titulo `indice` (se ainda e `id` do `tipo`) e dos
+// T/E da faixa dele, sob as duas travas, sem I/O. 0 = o slot nao e mais esse
+// titulo (outro id, ou o mesmo id com outro tipo).
+int cat_titulo_episodios_copiar(int indice, const char *id, const char *tipo, CatItem *item,
+                                short (*te)[2], int cap, int *nEps);
 // Como a busca por IMDb, mas exige um tipo certo (movie/series/show).
 // Nao reutiliza uma copia de filme para um pedido de serie do mesmo id.
 int cat_indice_por_imdb_tipo(const char *imdb, const char *tipo);
@@ -320,10 +384,24 @@ int cat_indice_titulo(const char *imdb, int preferido);
 // um strcmp), senao cat_indice_titulo. -1 se o titulo nao esta mais no
 // catalogo. Sem id, devolve `indice` como antes.
 int cat_indice_vivo(int indice, const char *imdb);
+// Same, for a title the caller is reopening from a copy taken before closing
+// the player: if it left the catalog meanwhile the copy goes back in. -1 only
+// when that fails; never pass -1 to player_abrir, it wraps to another title.
+// Identity is id base + TYPE: a same-id movie never stands in for the series
+// (strict match first, then an uncertain type; two certain types never mix).
+int cat_indice_reabrir(int indice, const CatItem *copia);
 
 // Acrescenta um titulo ao FIM e devolve o indice, ou -1. Para o titulo que veio
 // de fora do catalogo (filmografia de ator, "Mais como este"). Ver a nota sobre
 // a troca de bloco em catalogo.c.
+// Pure episode-name checks (presentation only, IDs untouched).
+// 1 when `nome` is TMDB's untranslated label ("Episode 3").
+int cat_nome_episodio_generico(const char *nome, int episodio);
+// 1 when `nome` looks like a release filename.
+int cat_nome_episodio_arquivo(const char *nome);
+// 1 when `nome` is a filename or an "Episódio N" placeholder (any language):
+// display metadata still missing.
+int cat_nome_episodio_reserva(const char *nome, int episodio);
 int cat_acrescentar(const CatItem *item);
 
 // Acrescenta `qtd` itens numa UNICA troca de bloco e escreve os indices em
@@ -343,8 +421,16 @@ int cat_mesclar_listas(const CatItem *v, int qtd);
 // Update effective-source membership on every copy of the indexed title.
 // Keep unrelated remote sources; items without an ID update only this index.
 void cat_definir_na_lista(int i, int naLista);
+void cat_remover_conta(const char *imdb);
+// naLista=1 e acende o bit `fonte` (CAT_FONTE_*) do item i.
+void cat_marcar_fonte(int i, int fonte);
+// Idem em todas as copias do titulo; devolve quantas mudaram.
+int  cat_marcar_fonte_imdb(const char *imdb, int fonte);
 // Por TITULO, em todas as copias do catalogo (ver catalogo.c).
 int  cat_definir_na_lista_imdb(const char *imdb, int naLista);
+// Idem usando a fonte efetiva capturada por quem iniciou a acao
+// (mesmos valores 0/1/2 de ajustes_fonte_biblioteca).
+int  cat_definir_na_lista_na_fonte_imdb(const char *imdb, int naLista, int fonte);
 int  cat_imdb_na_lista(const char *imdb);   // alguma copia do titulo esta salva
 int  cat_imdb_na_lista_fonte(const char *imdb); // salvo pela fonte da Biblioteca
 // Membership using the caller's captured effective source.
@@ -376,6 +462,10 @@ int cat_visto(const CatItem *c);
 void cat_historico_contexto(const char *usuario, int perfil);
 unsigned long long cat_historico_geracao(void);
 int cat_historico_estado_id(const char *imdb, const char *tipo);
+// Estado e instante sob a mesma trava. Snapshot sem data conserva a primeira
+// observacao; fontes com data (jornal) devem fornecer o instante original.
+int cat_historico_estado_tempo(const char *imdb, const char *tipo, long long *ms);
+void cat_historico_definir_tempo(const char *imdb, const char *tipo, int visto, long long ms);
 int cat_historico_estado_item(int indice);
 void cat_historico_definir_id(const char *imdb, const char *tipo, int visto);
 // Worker captura geracao ANTES da rede. A resposta so pertence ao mapa se a
@@ -384,6 +474,11 @@ int cat_historico_definir_se_geracao(const char *imdb, const char *tipo,
                                      int visto, unsigned long long geracao);
 
 void cat_salvar_progresso(int indice, double posSeg, double durSeg);
+// O mesmo pela IDENTIDADE (id + tipo), sem slot: o arquivo pelo id (fora da
+// trava; servidor pessoal so na memoria) e o espelho em todas as copias do
+// titulo sob uma so trava de publicacao. 1 = gravou.
+int cat_salvar_progresso_id(const char *imdb, const char *tipo, double posSeg, double durSeg,
+                            int temporada, int episodio, int tocou);
 // `tocou`: ver ProgRegistro (progresso.h).
 int cat_salvar_progresso_ep(int indice, double posSeg, double durSeg, int temporada, int episodio,
                              int tocou);
@@ -474,6 +569,11 @@ typedef struct {
   // Social-only account generation captured BEFORE fetching its source data.
   // Metadata/progress revisions never make an old account row current.
   unsigned socialGeracao;
+  // Epoca do gosto do perfil carimbada na emissao (so fileiras farol_): cada
+  // "Zerar o gosto" sobe a epoca em farol.c, e a publicacao/remontagem
+  // descarta fileira com o carimbo anterior ao reset — um lote em voo ou a
+  // filsMontadas guardada nao republica o que ja morreu (FAROL45C).
+  unsigned farolSelo;
 } CatFileira;
 
 int cat_n_fileiras(void);
@@ -484,6 +584,10 @@ const CatFileira *cat_fileira(int r);   // NULL fora da faixa
 int cat_home_apenas_fixas(void);
 int cat_copiar_fileira(const char *chave, CatItem *itens, int max,
                        CatFileira *meta);
+// Os imdb de UMA fileira, capturados de uma vez sob a trava do catalogo
+// (cat_trocar_continuar reescreve a fileira; ler cat_fileira+item por
+// partes coletava uma janela que nunca existiu). Devolve quantos sairam.
+int cat_fileira_imdb(const char *chave, char (*dst)[64], int max, int tam);
 
 // Refaz SO a fileira "continue_watching" (issue #38): os itens novos tomam o
 // lugar da janela dela no vetor unico, as demais fileiras deslizam no `ini` e
@@ -508,6 +612,11 @@ void cat_trocar_continuar(const CatItem *lista, int qtd);
 // entao sobe a contagem. Os itens nao se movem, entao as janelas continuam
 // validas o tempo todo.
 void cat_republicar_fileiras(const CatFileira *fils, int nNovas);
+// Publica (ou substitui pela mesma chave) uma fileira extra sem perder o lote
+// publicado da rede; remove exatamente uma chave da tela (sem apagar outras).
+int  cat_publicar_fileira_extra(const CatFileira *meta, const CatItem *novos, int nNovos);
+int  cat_remover_fileira_chave(const char *chave);
+void cat_descartar_fileiras_sense(void);
 
 // Assinatura do que a home desenha (fileiras + identidade dos itens). A
 // descoberta compara a do candidato com a da tela e SO publica se mudou.
@@ -520,6 +629,19 @@ void cat_definir_tudo(const CatItem *lista, int qtd,
 
 // Substitui os episodios de UM titulo. Chamado quando o detalhe abre.
 void cat_definir_episodios(int indiceItem, const CatEp *lista, int n);
+int cat_definir_episodios_publicar(int indiceItem, const CatEp *lista, int n);
+// Publish only if no episode list has changed since the snapshot.
+int cat_definir_episodios_versao(int indiceItem, const CatEp *lista, int n, unsigned versao);
+int cat_temporadas_snapshot(int item, int *temps, int cap, int *neps, unsigned *versao);
+int cat_episodios_copiar_versao(int item, CatEp *out, int n, unsigned versao);
+typedef struct { int temporada, episodio; unsigned char temNome, temSinopse; } CatEpChave;
+/* Identifica uma faixa ate que seja substituida ou o anel reinicie. */
+typedef unsigned long long CatEpToken;
+int cat_temporadas_snapshot_token(int item, int *temps, int cap, int *neps, CatEpToken *token);
+CatEpToken cat_episodios_token(int item, unsigned versao);
+int cat_episodios_chaves_token(int item, CatEpChave *out, int n, CatEpToken token);
+int cat_episodios_copiar_token(int item, CatEp *out, int n, CatEpToken token);
+int cat_definir_episodios_token(int item, const CatEp *lista, int n, CatEpToken token);
 // So o bit da cena pos-creditos (TMDB 179430/179431), pelo id do titulo.
 void cat_marcar_pos_creditos(const char *imdb, int pos);
 // Cache a resolved cast ID only if title and person still match; no other edits.
@@ -575,6 +697,8 @@ double        cat_relogio_ms(void);
 // substituido ou removido), alem de toda troca do bloco. Barata de ler por
 // quadro; quem deriva uma lista do catalogo reconstroi so quando ela muda.
 unsigned      cat_revisao_itens(void);
+// Existing item content changed; pure Search appends keep row windows intact.
+unsigned      cat_revisao_conteudo(void);
 int           cat_n_episodios(int indiceItem);
 const CatEp  *cat_episodio(int indiceItem, int i);   // indice circular; NULL se o catalogo esta vazio
 // O id que se pede aos addons de FONTE para o episodio (t,e) do item. Serie do
@@ -583,6 +707,7 @@ const CatEp  *cat_episodio(int indiceItem, int i);   // indice circular; NULL se
 // dele "<id>:<E>" (a convencao do Kitsu/MAL). t<=0 ou e<=0 = sem episodio: devolve o id
 // do titulo. 1 se escreveu algo.
 int           cat_id_stream(int indiceItem, int t, int e, char *dst, unsigned tam);
+int           cat_id_stream_por_id(const char *id, int t, int e, char *dst, unsigned tam);
 // Exact-identity lookups are accepted only after the final episode list has
 // replaced any provisional early list. Conflicting assignments return 0.
 int           cat_episodios_finais(int indiceItem, const char *id);
@@ -591,5 +716,13 @@ int           cat_episodio_tvdb_qualquer(int indiceItem, const char *id, int t, 
 int           cat_episodio_existe_final(int indiceItem, const char *id, int t, int e);
 int           cat_episodio_por_tvdb(int indiceItem, const char *id, int tvdb,
                                     int *t, int *e);
+
+// Episodios fixados por fileira de usuario (Onda 3 Lote F2 — Mixes reais):
+// nao altera sizeof(CatItem) e sobrevive ao cat_definir_tudo() da Home.
+void cat_fixar_episodio_fileira(const char *chaveFil, const char *imdb,
+                                int temporada, int episodio, const char *epVid);
+void cat_desfixar_episodio_fileira(const char *chaveFil);
+int  cat_episodio_fixado_item(int indice, int *temporada, int *episodio,
+                              char *vidOut, size_t vidCap);
 
 #endif

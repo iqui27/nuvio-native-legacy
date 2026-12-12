@@ -170,7 +170,10 @@ static char lido[TS_MAX];           // o que texto_sistema_valor devolve
 // consumidas em texto_sistema_quadro, no fio do app.
 static SDL_SpinLock trava;
 static char pendValor[TS_MAX];
+enum { TS_FIM_CANCELADO = 0, TS_FIM_CONFIRMADO, TS_FIM_FALHOU, TS_FIM_AMBIGUO };
 static int pendTemValor, pendFim = -1;
+// Cursor do campo do host (so o .tpk). -2 = nada novo; -1 = no fim / desconhecido.
+static int pendCursor = -2, cursorSis = -1;
 
 #ifdef NV_TPK
 typedef void (*FnTsAbrir)(const char *atual, int voz);
@@ -196,13 +199,48 @@ void nv_tpk_texto_fim(int confirmou) { texto_sistema_ponte_fim(confirmou); }
 typedef void (*FnVoz)(void);
 static FnVoz vIniciar, vParar;
 static int vMic = -1;
-static int abertoPeloMic;   // o que esta aberto veio do botao de microfone
+static int abertoPeloMic;   // o que esta aberto veio do host de release (microfone ou digitar)
 __attribute__((visibility("default")))
 void nv_tpk_voz_registrar(FnVoz iniciar, FnVoz parar, int microfone) {
   vIniciar = iniciar; vParar = parar; vMic = microfone;
   printf("[texto] host registrou o botao de microfone (microfone=%d)\n", microfone);
   fflush(stdout);
 }
+
+// O texto inicial do teclado aberto PELO BOTAO DE MICROFONE (a callback
+// iniciar() nao leva argumento): o host o le aqui para semear o campo
+// (#704). Vale o `atual` do ultimo texto_sistema_abrir.
+__attribute__((visibility("default")))
+const char *nv_tpk_voz_inicial(void) { return valor; }
+
+// TECLADO DO SISTEMA PARA DIGITAR (Voz.cs, build de release). O mesmo campo e o
+// mesmo teclado da Samsung do botao de microfone, abertos com o texto atual do
+// app. So e usado com o ajuste Teclado em "Do sistema" (sistexto.c). O texto e o
+// cursor voltam por nv_tpk_texto_valor / nv_tpk_texto_cursor / nv_tpk_texto_fim.
+typedef void (*FnVozTexto)(const char *atual);
+static FnVozTexto vAbrirTexto;
+// O mesmo abridor COM o tipo do campo (0 texto, 1 e-mail, 2 senha): o host poe o
+// teclado da Samsung em modo senha, sem previsao. Simbolo NOVO, e nao um
+// argumento a mais no antigo: a .so atualizada sozinha (#181) roda sob um host
+// antigo, que so registra o de cima; ai a senha fica na grade do app.
+typedef void (*FnVozTextoTipo)(const char *atual, int tipo);
+static FnVozTextoTipo vAbrirTextoTipo;
+static int abertoPeloHost;   // o que esta aberto e o teclado de digitar do host
+static int vTextoFalhou;     // o teclado nao subiu nesta sessao: a grade do app assume
+__attribute__((visibility("default")))
+void nv_tpk_voz_registrar_texto(FnVozTexto abrir) {
+  vAbrirTexto = abrir;
+  printf("[texto] host registrou o teclado do sistema para digitar (release)\n");
+  fflush(stdout);
+}
+__attribute__((visibility("default")))
+void nv_tpk_voz_registrar_texto_tipo(FnVozTextoTipo abrir) {
+  vAbrirTextoTipo = abrir;
+  printf("[texto] host registrou o teclado do sistema para digitar, com o tipo do campo\n");
+  fflush(stdout);
+}
+__attribute__((visibility("default")))
+void nv_tpk_texto_cursor(int pos) { texto_sistema_ponte_cursor(pos); }
 #endif
 
 #if defined(NV_TPK) || defined(__EMSCRIPTEN__)
@@ -251,21 +289,32 @@ Uint32 texto_sistema_evento(void) {
   return tipoEv;
 }
 
-static void avisar(int codigo, int confirmou) {
+static void avisar(int codigo, int fim) {
   SDL_Event ev;
   SDL_zero(ev);
   ev.type = texto_sistema_evento();
   ev.user.code = codigo;
-  ev.user.data1 = confirmou ? (void *)1 : NULL;
+  ev.user.data1 = fim == TS_FIM_CONFIRMADO ? (void *)1 : NULL;
+  ev.user.data2 = fim == TS_FIM_AMBIGUO ? (void *)1 : NULL;
   SDL_PushEvent(&ev);
 }
 
-static void terminar(int confirmou, const char *porque) {
+static void terminar(int fim, const char *porque) {
   if (!aberto) return;
   aberto = 0;
-  printf("[texto] teclado do sistema fechou (%s%s)\n", porque, confirmou ? ", confirmou" : "");
+  cursorSis = -1;
+#if defined(NV_TPK)
+  // O host nao conseguiu subir o teclado de digitar: o app nao insiste nesta
+  // sessao (a grade volta e o microfone tambem), para ninguem ficar sem teclado.
+  if (fim == TS_FIM_FALHOU && abertoPeloHost) {
+    vTextoFalhou = 1;
+    printf("[texto] teclado do sistema nao subiu: a grade do app assume\n");
+  }
+  abertoPeloHost = 0;
+#endif
+  printf("[texto] teclado do sistema fechou (%s%s)\n", porque, fim == TS_FIM_CONFIRMADO ? ", confirmou" : "");
   fflush(stdout);
-  avisar(confirmou < 0 ? TS_EV_ERRO : TS_EV_FIM, confirmou > 0);
+  avisar(fim == TS_FIM_FALHOU ? TS_EV_ERRO : TS_EV_FIM, fim);
 }
 
 int texto_sistema_disponivel(void) {
@@ -306,34 +355,68 @@ int texto_sistema_voz_pelo_teclado(void) {
 #endif
 }
 
+static int proximoTipo;
+void texto_sistema_tipo(int tipo) { proximoTipo = tipo; }
+
+int texto_sistema_senha_segura(void) {
+#if defined(NV_TPK)
+  return vAbrirTextoTipo != NULL && texto_sistema_teclado_pelo_host();
+#else
+  return 0;
+#endif
+}
+
+int texto_sistema_teclado_pelo_host(void) {
+#if defined(NV_TPK)
+  // Canario (Texto.cs, hAbrir) ja entrega o teclado por TS_TECLADO.
+  return !hAbrir && (vAbrirTexto || vAbrirTextoTipo) && !vTextoFalhou;
+#else
+  return 0;
+#endif
+}
+
+int texto_sistema_cursor(void) { return aberto ? cursorSis : -1; }
+
 const char *texto_sistema_valor(void) {
   memcpy(lido, valor, sizeof lido);
   return lido;
 }
 
 void texto_sistema_abrir(const char *atual, int voz) {
-  int tem = texto_sistema_disponivel(), peloMic = 0;
+  int tem = texto_sistema_disponivel(), peloMic = 0, peloHost = 0, tipo = proximoTipo;
+  proximoTipo = 0;
 #if defined(NV_TPK)
   // Botao de microfone (Voz.cs): a voz e o teclado da Samsung, sem o teclado
   // do sistema registrado para digitar.
   peloMic = voz && (tem & TS_VOZ) && !hAbrir;
+  // Digitar no teclado da Samsung pelo host de release (Voz.cs): so o teclado,
+  // sem ditado proprio (o microfone dele e o do teclado).
+  peloHost = !voz && texto_sistema_teclado_pelo_host();
 #elif defined(__EMSCRIPTEN__)
   peloMic = voz && (tem & TS_VOZ);
 #endif
-  if (!peloMic && !(tem & TS_TECLADO)) return;
+  if (!peloMic && !peloHost && !(tem & TS_TECLADO)) return;
   if (!(tem & TS_VOZ)) voz = 0;
   copiar(valor, atual);
-  SDL_AtomicLock(&trava); pendTemValor = 0; pendFim = -1; SDL_AtomicUnlock(&trava);
+  SDL_AtomicLock(&trava); pendTemValor = 0; pendFim = -1; pendCursor = -2; SDL_AtomicUnlock(&trava);
+  cursorSis = -1;
   aberto = 1; viuTeclado = 0; quadrosAberto = 0;
   printf("[texto] abrindo o teclado do sistema%s (%d bytes)\n",
-         peloMic ? " pelo botao de microfone" : voz ? " com ditado" : "", (int)strlen(valor));
+         peloMic ? " pelo botao de microfone" : peloHost ? " pelo host de release" : voz ? " com ditado" : "",
+         (int)strlen(valor));
   fflush(stdout);
 #if defined(NV_TPK)
-  abertoPeloMic = peloMic;
-  if (peloMic) vIniciar(); else hAbrir(valor, voz);
+  abertoPeloMic = peloMic || peloHost;
+  abertoPeloHost = peloHost;
+  if (peloMic) vIniciar();
+  else if (peloHost && vAbrirTextoTipo) vAbrirTextoTipo(valor, tipo);
+  else if (peloHost) vAbrirTexto(valor);
+  else hAbrir(valor, voz);
 #elif defined(__EMSCRIPTEN__)
+  (void)tipo;
   EM_ASM({ try { window.nvTexto.abrir(UTF8ToString($0), $1); } catch (e) { console.warn("[texto] " + e); } }, valor, voz);
 #else
+  (void)tipo;
   // #642: na webOS 26 esta chamada pode derrubar o processo; a falha vira
   // TS_EV_ERRO e o teclado do app fica como unico daqui em diante.
   if (sdlImeVazio(
@@ -342,7 +425,7 @@ void texto_sistema_abrir(const char *atual, int voz) {
 #else
         SDL_StartTextInput
 #endif
-      ) < 0) terminar(-1, "ime-caiu");
+      ) < 0) terminar(TS_FIM_FALHOU, "ime-caiu");
 #endif
 }
 
@@ -356,7 +439,7 @@ void texto_sistema_fechar(void) {
 #else
   sdlImeVazio(SDL_StopTextInput);
 #endif
-  terminar(0, "app");
+  terminar(TS_FIM_CANCELADO, "app");
 }
 
 #if !defined(NV_TPK) && !defined(__EMSCRIPTEN__)
@@ -410,8 +493,11 @@ void texto_sistema_observar(const SDL_Event *e) {
 }
 
 void texto_sistema_quadro(void) {
-  int temValor, fim;
+  int temValor, fim, cur;
   char v[TS_MAX];
+#ifdef __EMSCRIPTEN__
+  int fimWeb = -1;
+#endif
   if (!aberto) return;
   quadrosAberto++;
 #ifdef __EMSCRIPTEN__
@@ -424,34 +510,43 @@ void texto_sistema_quadro(void) {
       EM_ASM({ var t = window.nvTexto; stringToUTF8(t ? String(t.valor) : "", $0, $1); }, v, (int)sizeof v);
       texto_sistema_ponte_valor(v);
     }
-    fim = EM_ASM_INT({ var t = window.nvTexto; return t ? t.fim : -1; });
-    if (fim >= 0) { EM_ASM({ window.nvTexto.fim = -1; }); texto_sistema_ponte_fim(fim == 2 ? -1 : fim); }
+    fimWeb = EM_ASM_INT({ var t = window.nvTexto; return t ? t.fim : -1; });
+    if (fimWeb >= 0) { EM_ASM({ window.nvTexto.fim = -1; }); }
   }
 #endif
   SDL_AtomicLock(&trava);
   temValor = pendTemValor; pendTemValor = 0;
   if (temValor) memcpy(v, pendValor, sizeof v);
   fim = pendFim; pendFim = -1;
+  cur = pendCursor; pendCursor = -2;
   SDL_AtomicUnlock(&trava);
+  if (cur != -2) cursorSis = cur;
   if (temValor && strcmp(v, valor)) {
     memcpy(valor, v, sizeof valor);
     printf("[texto] valor do sistema: %d bytes\n", (int)strlen(valor));
     avisar(TS_EV_TEXTO, 0);
   }
-  if (fim >= 0) { terminar(fim == 2 ? -1 : fim, "system"); return; }
+#ifdef __EMSCRIPTEN__
+  if (fimWeb >= 0)
+    fim = fimWeb == 0 ? TS_FIM_AMBIGUO : fimWeb == 2 ? TS_FIM_FALHOU : TS_FIM_CONFIRMADO;
+#endif
+  if (fim >= 0) { terminar(fim, "system"); return; }
 #if !defined(NV_TPK) && !defined(__EMSCRIPTEN__) && (defined(__linux__) || defined(NV_TEXTO_SDL_TESTE))
   // LG/Android: fechou por fora (Voltar no teclado da TV)? So depois de o
   // teclado ter sido visto aberto, e com folga para ele subir.
   {
     SDL_Window *w = SDL_GetKeyboardFocus();
     int mostra = sdlImeMostra(w);
-    if (mostra < 0) { terminar(-1, "ime-caiu"); return; }
+    if (mostra < 0) { terminar(TS_FIM_FALHOU, "ime-caiu"); return; }
     if (mostra && !viuTeclado) {
       viuTeclado = 1;
       printf("[texto] teclado do sistema na tela (quadro %d)\n", quadrosAberto);
       fflush(stdout);
     }
-    if (viuTeclado && !mostra) { sdlImeVazio(SDL_StopTextInput); terminar(0, "osk-oculto"); }
+    if (viuTeclado && !mostra) {
+      sdlImeVazio(SDL_StopTextInput);
+      terminar(TS_FIM_AMBIGUO, "osk-oculto");
+    }
     else if (!viuTeclado && quadrosAberto == 180) {
       printf("[texto] 180 quadros e SDL_IsScreenKeyboardShown ainda 0 (janela=%p)\n", (void *)w);
       fflush(stdout);
@@ -460,7 +555,7 @@ void texto_sistema_quadro(void) {
       // declarada: o dono larga o sistema e a grade do app assume. So o
       // webOS 26 condena o IME para sempre; nas antigas ele pode demorar.
       if (imeSemOskMata()) { imeQuebrou = 1; notaQueda(); }
-      terminar(-1, "ime-sem-osk");
+      terminar(TS_FIM_FALHOU, "ime-sem-osk");
 #endif
     }
   }
@@ -476,6 +571,12 @@ void texto_sistema_ponte_valor(const char *v) {
 
 void texto_sistema_ponte_fim(int confirmou) {
   SDL_AtomicLock(&trava);
-  pendFim = confirmou < 0 ? 2 : confirmou ? 1 : 0;
+  pendFim = confirmou < 0 ? TS_FIM_FALHOU : confirmou ? TS_FIM_CONFIRMADO : TS_FIM_CANCELADO;
+  SDL_AtomicUnlock(&trava);
+}
+
+void texto_sistema_ponte_cursor(int pos) {
+  SDL_AtomicLock(&trava);
+  pendCursor = pos < 0 ? -1 : pos;
   SDL_AtomicUnlock(&trava);
 }

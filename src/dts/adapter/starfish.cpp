@@ -2,6 +2,11 @@
 #include "adapter.h"
 extern "C" {
 #include "js.h"
+#include "../dts_iec61937.h"
+#include "../dts_picture_diag.h"
+#ifdef NV_DTS_PICTURE_DIAG
+#include "../dts_video_diag.h"
+#endif
 }
 #include <starfish-media-pipeline/StarfishMediaAPIs.h>
 #include <dlfcn.h>
@@ -87,6 +92,10 @@ struct Pipeline {
   bool backpressure_reported = false;
   uint64_t refused_feeds = 0;
   unsigned play_count = 0, pause_count = 0;
+#ifdef NV_DTS_PICTURE_DIAG
+  unsigned picture_epoch=1, picture_count=0, picture_logged=0;
+  std::string picture_codec;
+#endif
   std::vector<unsigned char> pending;
   ~Pipeline() {
     alive = false;
@@ -195,6 +204,7 @@ static const char *video_codec(const char *c) {
 static int load(void *ctx,const DtsMediaInfo *m,double target) {
   auto *p = static_cast<Pipeline *>(ctx); const char *v = video_codec(m->video_codec);
   const bool ac3 = !strcmp(m->audio_codec,"ac3");
+  const bool pcm = !strcmp(m->audio_codec,NV_DTS_CORE_PCM);
   const bool dv = m->dovi_profile != 0;
   const bool valid_dv = (m->dovi_profile == 5 || m->dovi_profile == 8) &&
     !strcmp(v ? v : "", "H265") && m->dovi_bl_present && m->dovi_rpu_present && !m->dovi_el_present;
@@ -202,9 +212,14 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
    * and E-AC-3 (passed through). Names and the ac3PlusInfo block are the ones
    * libpf-1.0.so parses on webOS 4.10; on the LG C9 E-AC-3 5.1 was heard and
    * a passed-through AC-3 5.1 track played with codec "AC3" + ac3PlusInfo. */
-  const char *pass = !strcmp(m->audio_codec,"eac3") ? "AC3 PLUS" : ac3 ? "AC3" : nullptr;
+  /* Untouched DTS only from the Dolby Vision path when the TV declares DTS
+   * (Matis94 05725b747). Untested ABI: a refusal ends the session and the TV
+   * player takes over. */
+  const bool dts = !strcmp(m->audio_codec,"dts");
+  const char *pass = !strcmp(m->audio_codec,"eac3") ? "AC3 PLUS" : ac3 ? "AC3" : dts ? "DTS" : nullptr;
   const bool audio_ok = pass ? (m->channels > 0 && m->channels <= 8 && m->sample_rate > 0)
-    : (!strcmp(m->audio_codec,"aac") && m->channels == 2 && m->sample_rate == 48000);
+    : ((pcm || !strcmp(m->audio_codec,"aac")) && m->channels == 2 && m->sample_rate == 48000);
+  const char *audio = pass ? pass : pcm ? "PCM" : "AAC";
   if (p->loaded || !v || !valid_target(target) || m->width <= 0 || m->height <= 0 || !audio_ok ||
       (dv && !valid_dv) || (m->hdr[0] && strcmp(m->hdr,"SDR") && strcmp(m->hdr,"PQ") &&
       strcmp(m->hdr,"HDR10") && strcmp(m->hdr,"HLG") && !(dv && !strcmp(m->hdr,"DolbyVision")))) {
@@ -214,7 +229,7 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
   j << "{\"args\":[{\"mediaTransportType\":\"BUFFERSTREAM\",\"option\":{\"appId\":" << quote(p->app.c_str());
   if (!p->window.empty()) j << ",\"windowId\":" << quote(p->window.c_str());
   j << ",\"queryPosition\":false,\"externalStreamingInfo\":{\"contents\":{\"codec\":{\"video\":" << quote(v)
-    << ",\"audio\":" << quote(pass ? pass : "AAC")
+    << ",\"audio\":" << quote(audio)
     << "}";
   if (dv) j << ",\"DolbyHdrInfo\":{\"encryptionType\":\"clear\",\"profileId\":"
     << m->dovi_profile << ",\"trackType\":\"single\"}";
@@ -222,8 +237,11 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
     << target_ns(target) << ",\"videoWidth\":" << m->width << ",\"videoHeight\":" << m->height;
   if (m->fps_num > 0 && m->fps_den > 0) j << ",\"videoFpsValue\":" << m->fps_num << ",\"videoFpsScale\":" << m->fps_den;
   j << "}";
-  if (pass) j << ",\"ac3PlusInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
+  if (dts) j << ",\"dtsInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
     << m->sample_rate / 1000.0 << "}";
+  else if (pass) j << ",\"ac3PlusInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
+    << m->sample_rate / 1000.0 << "}";
+  else if (pcm) j << ",\"pcmInfo\":{\"format\":\"S16LE\",\"channelMode\":\"stereo\",\"layout\":\"interleaved\",\"sampleRate\":48,\"bitsPerSample\":16}";
   else j << ",\"aacInfo\":{\"channels\":" << m->channels << ",\"frequency\":"
     << m->sample_rate / 1000.0 << ",\"profile\":2,\"format\":\"raw\"}";
   j << "},\"bufferingCtrInfo\":{\"srcBufferLevelVideo\":{\"minimum\":0,\"maximum\":8388608},\"srcBufferLevelAudio\":{\"minimum\":0,\"maximum\":2097152}}},\"transmission\":{\"contentsType\":\"LIVE\",\"trickType\":\"client-side\"}}}]}";
@@ -232,7 +250,18 @@ static int load(void *ctx,const DtsMediaInfo *m,double target) {
    * by webOS; let Load report whether resources can actually be acquired. */
   if (!p->n.foreground(p->sf)) stage(p,"native-foreground-refused","continuing to Load");
   { char d[96]; snprintf(d,sizeof d,"dv=%d profile=%d audio=%s ch=%d",int(dv),m->dovi_profile,
-      pass ? pass : "AAC",m->channels); stage(p,"native-load-requested",d); }
+      audio,m->channels); stage(p,"native-load-requested",d); }
+#ifdef NV_DTS_PICTURE_DIAG
+  p->picture_codec=m->video_codec;
+#endif
+#ifdef NV_HTTP_BUFFER_DIAG
+  { char detail[160];snprintf(detail,sizeof detail,
+      "size=%dx%d fps=%d/%d colour=%d/%d/%d dv=%d compat=%d rpu=%d el=%d bl=%d",
+      m->width,m->height,m->fps_num,m->fps_den,m->color_primaries,m->color_transfer,m->color_matrix,
+      m->dovi_profile,m->dovi_bl_compatibility_id,m->dovi_rpu_present,m->dovi_el_present,m->dovi_bl_present);
+    stage(p,"native-video-config",detail);
+  }
+#endif
   if (!p->n.load(p->sf,j.str().c_str(),callback,p)) {
     p->error = "Starfish Load refused"; return 0;
   }
@@ -264,10 +293,24 @@ static int feed(void *ctx,const DtsFrame *f) {
   }
   try { p->pending.assign(f->data,f->data+f->size); }
   catch (...) { p->error = "packet copy allocation failed"; return -1; }
+#ifdef NV_DTS_PICTURE_DIAG
+  const bool inspect=f->kind==DTS_VIDEO && nv_video_picture_sample(p->picture_count+1) &&
+    p->picture_logged!=p->picture_count+1;
+  const int copy_ok=inspect ? !memcmp(f->data,p->pending.data(),f->size) : -1;
+#endif
   char j[256];
   snprintf(j,sizeof j,"{\"bufferAddr\":\"%p\",\"bufferSize\":%zu,\"pts\":%lld,\"esData\":%d}",
     p->pending.data(),p->pending.size(),static_cast<long long>(f->pts_ns),f->kind);
   const std::string result = p->n.feed(p->sf,j);
+#ifdef NV_DTS_PICTURE_DIAG
+  const bool accepted=result.find("Pending")==std::string::npos && result.find("Ok")!=std::string::npos;
+  if(inspect) {
+    DtsFrame copy=*f;copy.data=p->pending.data();copy.size=p->pending.size();
+    nv_video_picture_log("native-copy",p->picture_epoch,p->picture_count+1,&copy,p->picture_codec.c_str(),accepted?1:0,copy_ok);
+    p->picture_logged=p->picture_count+1;
+  }
+  if(f->kind==DTS_VIDEO && accepted && p->picture_count<120)p->picture_count++;
+#endif
   if (result.find("Pending") == std::string::npos && result.find("BufferFull") != std::string::npos) {
     p->pending.clear();
     ++p->refused_feeds;
@@ -329,6 +372,9 @@ static int flush(void *ctx,double target) {
   p->play_issued = p->pause_issued = false;
   p->audio_fed = p->video_fed = false;
   p->refused_feeds = 0;
+#ifdef NV_DTS_PICTURE_DIAG
+  p->picture_epoch++;p->picture_count=p->picture_logged=0;
+#endif
   stage(p,"native-flush-accepted");
   return 1;
 }

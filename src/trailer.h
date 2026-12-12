@@ -15,7 +15,8 @@
 // DOIS USOS:
 //   autoplay   mudo, na area do fundo da pagina de titulo, depois de a
 //              pagina assentar (ajuste "Trailer automático");
-//   tela cheia pelo botao de trailer — OK pausa/continua, Voltar fecha.
+//   tela cheia pelo botao de trailer — OK pausa/continua, ESQ/DIR buscam
+//              10 s (tocando ou pausado), Voltar fecha.
 //              Com som so na LG; na Samsung sempre mudo (trailerfonte.h,
 //              trailerfonte_com_som). Antes o botao abria o navegador da TV.
 //
@@ -28,6 +29,7 @@
 #define NV_TRAILER_H
 #include <SDL2/SDL.h>
 #include "gfx.h"
+#include "trailerfonte.h"   // NV_TRAILERIO
 
 int  trailer_suportado(void);
 // Abre (ou reposiciona) o trailer `fonte` no retangulo `r` (coordenadas da
@@ -35,6 +37,15 @@ int  trailer_suportado(void);
 // `cheia` marca o modo de tela
 // cheia com teclado proprio.
 void trailer_abrir(const char *fonte, GfxRect r, int som, int cheia);
+// Preview automatico da Home (hero mudo): nao segura o screensaver da TV.
+void trailer_abrir_preview_home(const char *fonte, GfxRect r, int som, int cheia);
+int  trailer_preview_home(void);
+#ifdef NV_TRAILERIO
+// Title page Trailer button through Trailerio (webOS, Android, native .tpk).
+// `automatico` 1 (Automatic source): the platform's full-screen order of Apple
+// TV and IMDb first, Trailerio last. 0: Trailerio only.
+int trailer_abrir_trailerio(const char *id, const char *tipo, GfxRect r, int som, int automatico);
+#endif
 void trailer_rect(GfxRect r);
 // O proximo trailer_abrir (e os trailer_rect dele) toca DENTRO DE UM CARTAZ da
 // home (modo "No card"). So muda algo no .tpk: la o recorte de fonte vira um
@@ -76,6 +87,9 @@ int  trailer_mostra_video(void);
 // Permite ao hero tentar a proxima fonte (Apple -> YouTube) uma unica vez,
 // sem confundir fechamento voluntario com falha de rede.
 int  trailer_falhou(void);
+// 1, once, when the search started by trailer_abrir_trailerio ended with no
+// source that plays: the page then opens the card's own YouTube trailer.
+int  trailer_sem_fonte(void);
 // Estado cru do elemento, so para LOG: -2 sem elemento, -1 criado, 1 tocando,
 // 3 buffering, 0 fim, -3 erro (Samsung). Na LG devolve -9 (nao ha elemento).
 int  trailer_estado(void);
@@ -105,6 +119,18 @@ int  trailer_pausado(void);
 // O OSD minimo do trailer em tela cheia, por cima do furo: pilula "Trailer ·
 // titulo", barra fina, tempo e Continuar. So desenha com o trailer pausado.
 void trailer_osd_desenhar(const char *titulo, float a);
+// 1 quando a moldura da tela cheia aparece: em pausa e por 3 s depois de cada
+// tecla (busca, pausar/continuar). A moldura do hero [spec] (ZnzeM,
+// dethero_trailer_moldura) e o OSD legado perguntam isto.
+int  trailer_osd_visivel(void);
+// Posicao do trailer para a moldura: o alvo de uma busca ainda no ar (.tpk),
+// senao video_pos(). ESQ/DIR seguidos somam a partir desse alvo.
+double trailer_posicao(void);
+// A fonte que a tela cheia toca DE FATO (TRF_*, -1 = nao se sabe), o nome que a
+// fonte da ao video ("" = nenhum) e o cartao k quando a fonte e o video do
+// cartao (-1 = nao e). trailer_definir_fonte: quem abriu pelo caminho direto.
+int  trailer_fonte_tocando(char *nome, size_t n, int *k);
+void trailer_definir_fonte(int fonte, const char *nome, int k);
 #ifdef NV_SHOT_HOOKS
 void trailer_shot_pausado(int sim);
 #endif

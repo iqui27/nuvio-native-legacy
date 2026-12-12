@@ -1,7 +1,18 @@
 // Ponte do nucleo com o Android. Ver android.h.
 #ifdef NV_ANDROID
+#include "rede.h"
 #include "android.h"
 #include "queda.h"
+#include "tvhome.h"
+#include "ajustes.h"
+#include "perfis.h"
+#include "admin.h"
+#include "perfilinfantil.h"
+#include "sessao.h"
+#include "proximo.h"
+#include "cwordem.h"
+#include "jsw.h"
+#include <time.h>
 #include <SDL2/SDL.h>
 #include <android/log.h>
 #include <jni.h>
@@ -10,8 +21,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <limits.h>
 #include <poll.h>
 #include <android/api-level.h>
+#include "nvbackend.h"
 
 #define AND_TAG "nuvio"
 
@@ -533,9 +546,11 @@ int android_abrir_loja(const char *pacote, const char *nome) {
 
 // Ver android.h. A resposta vem como byte[]: 4 bytes de status (big-endian) e
 // 4 bytes de Retry-After em segundos e o corpo; status 0 = falha de transporte.
-char *android_http(const char *verbo, const char *url, const char *cabs,
-                   const char *corpo, int prazoMs, int *status, int *retryAfter, long *n,
-                   char *erro, size_t nErro) {
+// teto > 0 chama a variante com teto (httpPedirTeto): o Java para de ler em
+// teto + 1 bytes de corpo, e quem corta no teto exato e o rede.c.
+static char *httpJni(const char *metodoJni, const char *verbo, const char *url,
+                     const char *cabs, const char *corpo, int prazoMs, long teto,
+                     int *status, int *retryAfter, long *n, char *erro, size_t nErro) {
   JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
   jobject act = env ? (jobject)SDL_AndroidGetActivity() : NULL;
   jclass cls = NULL;
@@ -547,19 +562,36 @@ char *android_http(const char *verbo, const char *url, const char *cabs,
   if (n) *n = 0;
   if (retryAfter) *retryAfter = 0;
   if (erro && nErro) snprintf(erro, nErro, "jni indisponivel");
-  if (!env || !act) return NULL;
-  m = metodo(env, act, &cls, "httpPedir", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BI)[B");
+  if (!env) return NULL;
+  if (!act) {
+    // A obtencao da Activity pode deixar excecao pendente; volta limpa para
+    // nao vazar o erro para o proximo chamador JNI neste fio.
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    return NULL;
+  }
+  m = metodo(env, act, &cls, metodoJni, teto > 0
+             ? "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BII)[B"
+             : "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[BI)[B");
   if (m && !(*env)->ExceptionCheck(env)) {
+    // Cada chamada JNI so vale sem excecao pendente: um NewStringUTF que
+    // estoura (OOM) invalida o proximo — cria na sequencia conferindo.
     jm = (*env)->NewStringUTF(env, verbo ? verbo : "GET");
-    ju = (*env)->NewStringUTF(env, url ? url : "");
-    jc = (*env)->NewStringUTF(env, cabs ? cabs : "");
-    if (corpo) {
+    if (jm && !(*env)->ExceptionCheck(env))
+      ju = (*env)->NewStringUTF(env, url ? url : "");
+    if (ju && !(*env)->ExceptionCheck(env))
+      jc = (*env)->NewStringUTF(env, cabs ? cabs : "");
+    if (corpo && !(*env)->ExceptionCheck(env)) {
       jsize k = (jsize)strlen(corpo);
       jcorpo = (*env)->NewByteArray(env, k);
       if (jcorpo) (*env)->SetByteArrayRegion(env, jcorpo, 0, k, (const jbyte *)corpo);
     }
-    if (jm && ju && jc && (!corpo || jcorpo) && !(*env)->ExceptionCheck(env))
-      jr = (jbyteArray)(*env)->CallObjectMethod(env, act, m, jm, ju, jc, jcorpo, (jint)prazoMs);
+    if (jm && ju && jc && (!corpo || jcorpo) && !(*env)->ExceptionCheck(env)) {
+      if (teto > 0)
+        jr = (jbyteArray)(*env)->CallObjectMethod(env, act, m, jm, ju, jc, jcorpo, (jint)prazoMs,
+                                                  (jint)(teto < INT_MAX - 1 ? teto : INT_MAX - 1));
+      else
+        jr = (jbyteArray)(*env)->CallObjectMethod(env, act, m, jm, ju, jc, jcorpo, (jint)prazoMs);
+    }
   }
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); jr = NULL; }
   if (jr) {
@@ -593,6 +625,31 @@ char *android_http(const char *verbo, const char *url, const char *cabs,
   if (cls) (*env)->DeleteLocalRef(env, cls);
   (*env)->DeleteLocalRef(env, act);
   return r;
+}
+char *android_http(const char *verbo, const char *url, const char *cabs,
+                   const char *corpo, int prazoMs, int *status, int *retryAfter, long *n,
+                   char *erro, size_t nErro) {
+  return httpJni("httpPedir", verbo, url, cabs, corpo, prazoMs, 0, status, retryAfter, n,
+                 erro, nErro);
+}
+// Ver android.h: mesma reserva, com o corpo lido no maximo ate teto + 1 bytes.
+char *android_http_teto(const char *verbo, const char *url, const char *cabs,
+                        const char *corpo, int prazoMs, long teto, int *status,
+                        int *retryAfter, long *n, char *erro, size_t nErro) {
+  if (teto <= 0) return android_http(verbo, url, cabs, corpo, prazoMs, status, retryAfter, n,
+                                     erro, nErro);
+  return httpJni("httpPedirTeto", verbo, url, cabs, corpo, prazoMs, teto, status, retryAfter, n,
+                 erro, nErro);
+}
+// RESERVA VERIFICADA (F94, android.h): NuvioActivity.httpPedirSeguro faz UM
+// salto por chamada — redirect desligado no Java e, num 3xx, o "corpo" e o
+// Location resolvido. O salto seguinte e decidido no C (viaAndroidSeguro,
+// rede.c) contra a lista oficial. Activity sem o metodo novo falha fechado.
+char *android_http_seguro(const char *verbo, const char *url, const char *cabs,
+                          const char *corpo, int prazoMs, int *status, int *retryAfter,
+                          long *n, char *erro, size_t nErro) {
+  return httpJni("httpPedirSeguro", verbo, url, cabs, corpo, prazoMs, 0, status, retryAfter, n,
+                 erro, nErro);
 }
 
 // PILHA DOS FIOS. O bionic da ~1 MB a um pthread criado sem atributo; o glibc
@@ -628,6 +685,94 @@ void android_etapa(const char *nome) {
 }
 void android_quadro(void) { __atomic_add_fetch(&quadrosFeitos, 1, __ATOMIC_RELAXED); }
 
+/* SDL thread only. Coalesce progress saves and asynchronous Home refreshes. */
+static void tvHomeAtualizar(int ready, int forcar) {
+  static Uint32 last;
+  static int supported = -1, previousProfile = -1;
+  static char *previous;
+  static ProgRegistro records[PROG_MAX];
+  static CatItem cards[TVHOME_MAX];
+  static TvHomeItem items[TVHOME_MAX];
+  if (supported == 0) return;
+  Uint32 now = SDL_GetTicks();
+  int ativo = perfis_ativo();
+  const ContaPerfil *cp = perfis_item_ativo();
+  int temPin = (cp && cp->temPin) || admin_perfil_pin_definido(ativo);
+  int profile = ready && sessao_logada() && ajustes_tv_home() &&
+                  ajustes_cw_ligado() && !perfil_infantil_ativo() && !temPin
+                  ? ativo : 0;
+  if (!forcar && previousProfile == profile && now - last < 2000) return;
+  last = now;
+  JNIEnv *env = SDL_AndroidGetJNIEnv();
+  jobject act = env ? SDL_AndroidGetActivity() : NULL;
+  if (!act) return;
+  jclass cls = (*env)->GetObjectClass(env, act);
+  if (supported < 0 && cls) {
+    jmethodID method = (*env)->GetMethodID(env, cls, "tvHomeSupported", "()Z");
+    supported = method && (*env)->CallBooleanMethod(env, act, method);
+  }
+  if (!supported || !cls || (*env)->ExceptionCheck(env)) goto done;
+  int count = profile ? prog_ler(records, PROG_MAX) : 0;
+  int cardCount = profile ? cat_copiar_fileira("continue_watching", cards, TVHOME_MAX, NULL) : 0;
+  if (cardCount < 0) cardCount = 0;
+  int kept = 0, proximo = ajustes_cw_proximo();
+  /* Resolve completed anchors and align filters with Home Continue Watching. */
+  for (int i = 0; i < cardCount; i++) {
+    CatItem c = cards[i];
+    if (cwo_e_futuro(c.imdb)) continue;
+    if (c.progresso >= ajustes_cw_concluido()) {
+      if (!proximo) continue;
+      int idx = cat_indice_titulo(c.imdb, cat_indice_por_imdb(c.imdb));
+      ProxSugestao next;
+      if (idx >= 0 && prox_seguinte(&c, cat_episodio(idx, 0), cat_n_episodios(idx),
+          ajustes_cw_concluido(), (long long)time(NULL) * 1000, &next)) {
+        c.temporada = next.temporada; c.episodio = next.episodio; c.progresso = 0;
+        snprintf(c.nomeEpisodio, sizeof c.nomeEpisodio, "%s", next.nome);
+      }
+    } else if (!proximo && c.progresso == 0 && !strcmp(c.tipo, "series")) {
+      continue;
+    }
+    cards[kept++] = c;
+  }
+  int n = tvhome_select(records, count, cards, kept, profile,
+                         ajustes_cw_minimo(), ajustes_cw_concluido(), items, TVHOME_MAX);
+  Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w);
+  jsw_ci(&w, "profile", profile);
+  jsw_chave(&w, "items"); jsw_arr_ini(&w);
+  for (int i = 0; i < n; i++) {
+    TvHomeItem *v = &items[i];
+    jsw_obj_ini(&w);
+    jsw_cs(&w, "id", v->id); jsw_cs(&w, "type", v->type);
+    jsw_cs(&w, "title", v->title); jsw_cs(&w, "episodeTitle", v->episodeTitle);
+    jsw_cs(&w, "poster", v->poster); jsw_cs(&w, "backdrop", v->backdrop);
+    jsw_ci(&w, "season", v->season); jsw_ci(&w, "episode", v->episode);
+    jsw_cb(&w, "next", v->next); jsw_ci(&w, "position", v->positionMs);
+    jsw_ci(&w, "duration", v->durationMs); jsw_ci(&w, "watched", v->watchedMs);
+    jsw_obj_fim(&w);
+  }
+  jsw_arr_fim(&w); jsw_obj_fim(&w);
+  const char *json = jsw_texto_final(&w);
+  if (json && (!previous || strcmp(previous, json))) {
+    jmethodID method = (*env)->GetMethodID(env, cls, "tvHomePublish", "(Ljava/lang/String;)V");
+    jstring text = (*env)->NewStringUTF(env, json);
+    if (method && text) {
+      (*env)->CallVoidMethod(env, act, method, text);
+      if (!(*env)->ExceptionCheck(env)) {
+        free(previous); previous = strdup(json); previousProfile = profile;
+      }
+    }
+    if (text) (*env)->DeleteLocalRef(env, text);
+  }
+  jsw_livre(&w);
+done:
+  if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+  if (cls) (*env)->DeleteLocalRef(env, cls);
+  (*env)->DeleteLocalRef(env, act);
+}
+
+void android_tv_home(int ready) { tvHomeAtualizar(ready, 0); }
+void android_tv_home_agora(int ready) { tvHomeAtualizar(ready, 1); }
+
 JNIEXPORT jstring JNICALL
 Java_space_nuvio_nativelegacy_NuvioActivity_nativeEtapa(JNIEnv *env, jobject act) {
   (void)act;
@@ -645,8 +790,35 @@ Java_space_nuvio_nativelegacy_NuvioActivity_nativeQuadros(JNIEnv *env, jobject a
 JNIEXPORT jstring JNICALL
 Java_space_nuvio_nativelegacy_NuvioActivity_nativeRecUrl(JNIEnv *env, jobject act) {
   (void)act;
-  return (*env)->NewStringUTF(env, NV_REC_URL);
+  char rec[400];
+  nv_rec_url_copiar(rec, sizeof rec);
+  return (*env)->NewStringUTF(env, rec);
 }
 
-#endif
+// SHARED CONNECTION PAUSE (27/11/2026): MediaHttpBudget (Kotlin) reads and feeds rede.c's #385 table, so the
+// player, the hardware thumbnails and the C side readers leave a debrid node that refused a connection alone
+// together. The URL is only parsed for its host here; it is never logged.
+JNIEXPORT jlong JNICALL
+Java_space_nuvio_nativelegacy_MediaHttpBudget_calmaFaltaNativa(JNIEnv *env, jclass cls, jstring u) {
+  const char *s = u ? (*env)->GetStringUTFChars(env, u, NULL) : NULL;
+  unsigned long r = s ? rede_calma_falta(s) : 0;
+  (void)cls;
+  if (s) (*env)->ReleaseStringUTFChars(env, u, s);
+  return (jlong)r;
+}
+JNIEXPORT jlong JNICALL
+Java_space_nuvio_nativelegacy_MediaHttpBudget_calmaRecusouNativa(JNIEnv *env, jclass cls, jstring u, jint erro) {
+  const char *s = u ? (*env)->GetStringUTFChars(env, u, NULL) : NULL;
+  unsigned long r = s ? rede_calma_recusou(s, (int)erro) : 0;
+  (void)cls;
+  if (s) (*env)->ReleaseStringUTFChars(env, u, s);
+  return (jlong)r;
+}
+JNIEXPORT void JNICALL
+Java_space_nuvio_nativelegacy_MediaHttpBudget_calmaAtendeuNativa(JNIEnv *env, jclass cls, jstring u) {
+  const char *s = u ? (*env)->GetStringUTFChars(env, u, NULL) : NULL;
+  (void)cls;
+  if (s) { rede_calma_atendeu(s); (*env)->ReleaseStringUTFChars(env, u, s); }
+}
 
+#endif // NV_ANDROID

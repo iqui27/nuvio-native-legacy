@@ -10,6 +10,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "nvbackend.h"
 #ifndef NV_REC_URL
 #define NV_REC_URL ""
 #endif
@@ -20,11 +21,13 @@ typedef struct {
   char chave[24];
   char titulo[128];
   int  ano, temp, estado;
+  unsigned geracao;
   long quando;
   MusAlbum alb;
 } Entrada;
 static Entrada tab[MUS_TAB];
 static int nTab, prox;
+static unsigned geracaoAlbum;
 static pthread_mutex_t mtx = PTHREAD_MUTEX_INITIALIZER;
 
 static void chaveDe(char *dst, unsigned tam, const char *imdb, int temp) {
@@ -66,6 +69,7 @@ int mus_interpretar(const char *json, MusAlbum *out) {
   js_texto(a, fim, "artista", out->artista, sizeof out->artista);
   js_texto(a, fim, "capa", out->capa, sizeof out->capa);
   js_texto(a, fim, "apple", out->apple, sizeof out->apple);
+  js_texto(a, fim, "deezer", out->deezer, sizeof out->deezer);
   out->ano = (int)js_num(a, fim, "ano", 0);
   if (!out->titulo[0]) return 0;
   for (p = js_array(json, NULL, "faixas"); p && out->n < MUS_FAIXAS_MAX; p = js_prox(js_fim(p))) {
@@ -75,12 +79,82 @@ int mus_interpretar(const char *json, MusAlbum *out) {
     out->faixa[k].n = (int)js_num(p, f, "n", k + 1);
     js_texto(p, f, "titulo", out->faixa[k].titulo, sizeof out->faixa[k].titulo);
     js_texto(p, f, "artista", out->faixa[k].artista, sizeof out->faixa[k].artista);
+    js_texto(p, f, "arte", out->faixa[k].arte, sizeof out->faixa[k].arte);
+    if (strncmp(out->faixa[k].arte,"https://",8)
+#ifdef NV_SHOT_HOOKS
+        && out->faixa[k].arte[0]!='/'
+#endif
+       ) out->faixa[k].arte[0]=0;
     out->faixa[k].dur = (int)js_num(p, f, "dur", 0);
     js_texto(p, f, "previa", out->faixa[k].previa, sizeof out->faixa[k].previa);
     if (strncmp(out->faixa[k].previa, "https://", 8)) out->faixa[k].previa[0] = 0;
     if (out->faixa[k].titulo[0]) out->n++;
   }
   return out->n > 0;
+}
+
+static unsigned previaToken;
+static int previaEstado;
+static char previaUrl[768];
+typedef struct { unsigned token; char album[32], titulo[96]; } PreviaPedido;
+
+static void *buscarPrevia(void *arg) {
+  PreviaPedido pd = *(PreviaPedido *)arg;
+  char endpoint[128], url[768] = "";
+  free(arg);
+  snprintf(endpoint, sizeof endpoint, "https://api.deezer.com/album/%s", pd.album);
+  char *json = rede_baixar(endpoint, 10);
+  const char *tracks = json ? strstr(json, "\"tracks\"") : NULL;
+  for (const char *p = tracks ? js_array(tracks, NULL, "data") : NULL; p; p = js_prox(js_fim(p))) {
+    const char *fim = js_fim(p);
+    char titulo[96];
+    if (!fim) break;
+    js_texto(p, fim, "title", titulo, sizeof titulo);
+    if (!strcmp(titulo, pd.titulo)) {
+      js_texto(p, fim, "preview", url, sizeof url); break;
+    }
+  }
+  free(json);
+  pthread_mutex_lock(&mtx);
+  if (pd.token == previaToken) {
+    snprintf(previaUrl, sizeof previaUrl, "%s", url);
+    previaEstado = !strncmp(url, "https://", 8) ? 1 : -1;
+  }
+  pthread_mutex_unlock(&mtx);
+  return NULL;
+}
+
+unsigned mus_previa_pedir(const MusAlbum *a, int faixa) {
+  PreviaPedido *pd = calloc(1, sizeof *pd);
+  if (!pd) return 0;
+  const char *id = NULL;
+  if (!strncmp(a->deezer, "https://www.deezer.com/album/", 29)) id = a->deezer + 29;
+  else if (!strncmp(a->deezer, "https://www.deezer.com/", 23)) {
+    const char *p = strstr(a->deezer + 23, "/album/");
+    if (p) id = p + 7;
+  }
+  // Older cached metadata has album identity but no per-track provider ID.
+  if (!id || !*id || strspn(id, "0123456789") != strlen(id) || strlen(id) >= sizeof pd->album) {
+    free(pd); return 0;
+  }
+  snprintf(pd->album, sizeof pd->album, "%s", id);
+  snprintf(pd->titulo, sizeof pd->titulo, "%s", a->faixa[faixa].titulo);
+  pthread_mutex_lock(&mtx);
+  pd->token = ++previaToken; previaEstado = 0;
+  unsigned token = pd->token;
+  pthread_mutex_unlock(&mtx);
+  pthread_t thread;
+  if (pthread_create(&thread, NULL, buscarPrevia, pd)) { free(pd); return 0; }
+  pthread_detach(thread);
+  return token;
+}
+
+int mus_previa_resultado(unsigned token, char *url, unsigned tam) {
+  pthread_mutex_lock(&mtx);
+  int estado = token == previaToken ? previaEstado : -1;
+  if (estado == 1) snprintf(url, tam, "%s", previaUrl);
+  pthread_mutex_unlock(&mtx);
+  return estado;
 }
 
 void mus_previa_parar(MusPrevia *p) {
@@ -168,7 +242,7 @@ void mus_url_celular(char *dst, unsigned tam, const char *imdb,
   }
 }
 
-typedef struct { char imdb[16], titulo[128]; int ano, temp; } Pedido;
+typedef struct { char imdb[24], titulo[128]; int ano, temp; unsigned geracao; } Pedido;
 
 static void *buscar(void *arg) {
   Pedido pd = *(Pedido *)arg;
@@ -193,10 +267,12 @@ static void *buscar(void *arg) {
   fflush(stdout);
   chaveDe(chave, sizeof chave, pd.imdb, pd.temp);
   pthread_mutex_lock(&mtx);
-  e = reservar(chave);
-  e->quando = (long)time(NULL);
-  if (achou) { e->alb = alb; e->estado = MUS_PRONTO; }
-  else e->estado = corpo ? (js_tem(corpo, NULL, "vazio") ? MUS_VAZIO : MUS_ERRO) : MUS_ERRO;
+  e = achar(chave);
+  if (e && e->geracao == pd.geracao) {
+    e->quando = (long)time(NULL);
+    if (achou) { e->alb = alb; e->estado = MUS_PRONTO; }
+    else e->estado = corpo && js_tem(corpo, NULL, "vazio") ? MUS_VAZIO : MUS_ERRO;
+  }
   pthread_mutex_unlock(&mtx);
   free(corpo);
   return NULL;
@@ -217,15 +293,22 @@ void mus_pedir(const char *imdb, const char *titulo, int ano, int temp) {
     pthread_mutex_unlock(&mtx);
     return;
   }
-  e->estado = MUS_CARREGANDO;
-  pthread_mutex_unlock(&mtx);
   pd = calloc(1, sizeof *pd);
-  if (!pd) return;
+  if (!pd) { pthread_mutex_unlock(&mtx); return; }
+  e->estado = MUS_CARREGANDO;
+  pd->geracao = e->geracao = ++geracaoAlbum;
+  pthread_mutex_unlock(&mtx);
   snprintf(pd->imdb, sizeof pd->imdb, "%s", imdb);
   snprintf(pd->titulo, sizeof pd->titulo, "%s", titulo);
   pd->ano = ano; pd->temp = temp;
   if (pthread_create(&f, NULL, buscar, pd) == 0) pthread_detach(f);
-  else { free(pd); pthread_mutex_lock(&mtx); e->estado = MUS_ERRO; pthread_mutex_unlock(&mtx); }
+  else {
+    pthread_mutex_lock(&mtx);
+    e = achar(chave);
+    if (e && e->geracao == pd->geracao) { e->estado = MUS_ERRO; e->quando = (long)time(NULL); }
+    pthread_mutex_unlock(&mtx);
+    free(pd);
+  }
 }
 
 MusEstado mus_estado(const char *imdb, int temp, MusAlbum *out) {
@@ -243,6 +326,31 @@ MusEstado mus_estado(const char *imdb, int temp, MusAlbum *out) {
   pthread_mutex_unlock(&mtx);
   return r;
 }
+
+int mus_faixas(const char *imdb, int temp) {
+  char chave[24];
+  if (!imdb || !imdb[0]) return 0;
+  chaveDe(chave, sizeof chave, imdb, temp);
+  pthread_mutex_lock(&mtx);
+  Entrada *e = achar(chave);
+  int n = e && e->estado == MUS_PRONTO ? e->alb.n : 0;
+  pthread_mutex_unlock(&mtx);
+  return n;
+}
+
+#ifdef NV_SHOT_HOOKS
+int mus_shot_publicar(const char *imdb, int temp, const char *json) {
+  MusAlbum album;
+  if (!mus_interpretar(json,&album)) return 0;
+  char chave[24];
+  chaveDe(chave,sizeof chave,imdb,temp);
+  pthread_mutex_lock(&mtx);
+  Entrada *e=reservar(chave);
+  e->geracao=++geracaoAlbum; e->alb=album; e->estado=MUS_PRONTO;
+  pthread_mutex_unlock(&mtx);
+  return 1;
+}
+#endif
 
 // --- Guardadas: uma linha por trilha, "imdb:temp<TAB>album<TAB>artista".
 static const char *arquivo(void) {

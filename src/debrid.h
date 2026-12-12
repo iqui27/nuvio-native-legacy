@@ -21,6 +21,7 @@
 #define NV_DEBRID_H
 
 #include <stdint.h>
+#include <time.h>
 
 // IDs estaveis para a ordem e o orcamento locais de cada servico. Acrescentar
 // novos servicos no fim: estes numeros podem ficar nos ajustes do aparelho.
@@ -49,6 +50,8 @@ typedef struct {
   int temporada, episodio;
   uint64_t sessao;
   unsigned busca;
+  unsigned geracaoConta[DEBRID_N];
+  int conta;   // 1 = account call (tbabrir.c): a new search does not void it, a new session does
 } DebridContexto;
 void debrid_contexto_capturar(DebridContexto *contexto);
 void debrid_contexto_entrar(const DebridContexto *contexto);
@@ -58,6 +61,7 @@ void debrid_contexto_sair(void);
 // realdebrid/real-debrid, torbox e premiumize (com ou sem hifen). Uma chave
 // por servico; chamar de novo para outro servico NAO apaga a anterior.
 void debrid_definir_chave(const char *servico, const char *chave);
+void debrid_habilitar(int ligado); // Device-local switch; credentials remain intact.
 int  debrid_ativo(void);          // ha chave de um servico que sabemos resolver
 // "https://host" da API de cada servico com chave que pode resolver (aquecer.c).
 int  debrid_origens(const char **origens, int max);
@@ -68,6 +72,9 @@ void debrid_esquecer(void);       // logout (a chave local, digitada na TV, fica
 // de debrid_definir_chave, mais "alldebrid"/"all-debrid" — servico que o app
 // web oficial nao tem, entao so chega por aqui.
 void debrid_definir_chave_local(const char *servico, const char *chave);
+// Instala a credencial obtida por vinculo somente na geracao que o iniciou.
+// Em sucesso, atualiza *geracao para acompanhar a chave instalada.
+int debrid_definir_chave_local_se_atual(int servico, const char *chave, unsigned *geracao);
 // De onde vem a chave em uso: 0 nenhuma, 1 conta, 2 digitada nesta TV.
 int  debrid_origem(const char *servico);
 // "····abcd" (so os 4 ultimos) ou "" sem chave. Devolve `dst`.
@@ -78,13 +85,40 @@ const char *debrid_chave_mascarada(const char *servico, char *dst, unsigned n);
 // `msg` e sempre uma chave de i18n; premium com vencimento traz a data
 // dd/mm/aaaa em `data` (quem mostra usa "premium até %s").
 int  debrid_testar_alldebrid(char *msg, unsigned n, char *data, unsigned nd);
-// Mesmo contrato para RD/TB/PM; cache por chave de 5 min, inclusive falhas.
+// Mesmo contrato para RD/TB/PM/AD; cache de 5 min, inclusive falhas.
 // BLOQUEIA: usar num fio. Tambem alimenta os avisos de conta antes de resolver.
 int  debrid_testar_conta(int servico, char *msg, unsigned n, char *data, unsigned nd);
+
+typedef enum {
+  DEBRID_CONTA_DESCONHECIDA = 0, DEBRID_CONTA_PREMIUM, DEBRID_CONTA_SEM_PLANO, DEBRID_CONTA_RECUSADA
+} DebridEstadoConta;
+typedef struct {
+  DebridEstadoConta estado;
+  time_t tempoExpiracao, consultadoEm;
+  int diasRestantes;       // dias arredondados para cima, saturados em INT_MAX
+  int expirandoEmBreve;    // ate 7 dias positivos
+  int expirado;
+  char data[16], msg[64];  // dd/mm/aaaa quando conhecida, e chave i18n
+} DebridStatusConta;
+// Le a ultima consulta desta chave/sessao, sem rede nem espera por trava.
+// O relogio atual determina o vencimento, inclusive entre consultas.
+int debrid_status_cache(int servico, DebridStatusConta *out);
+int debrid_aviso_expiracao(int servico, DebridStatusConta *out);
 
 // Episodio alvo da proxima resolucao (0,0 = filme). Serve para escolher o
 // arquivo certo dentro de um torrent de temporada inteira.
 void debrid_definir_episodio(int temporada, int episodio);
+
+// O QUE O ADDON DISSE DE CADA TORRENT, para resolver como o NuvioTV
+// (DirectDebridResolver.kt / DebridMagnetBuilder.kt / DebridFileSelection.kt):
+//   arquivo  behaviorHints.filename / clientResolve.filename ("" = nao disse):
+//            escolhe o arquivo do pacote por nome antes do SxxEyy e do indice,
+//            e vai no magnet como &dn=
+//   fontes   "sources" (uma por linha, "tracker:..."/"dht:..."), incluindo os
+//            &tr= de um magnet: vao no magnet como &tr= (dht: fica de fora)
+// Chave: hash + fileIdx (um pacote de temporada tem o mesmo hash para cada
+// episodio). Guardado ao montar a lista de fontes; o resolvedor so le.
+void debrid_dica_fonte(const char *infoHash, int fileIdx, const char *arquivo, const char *fontes);
 // O mesmo par, de volta: o P2P (p2p.c) escolhe o arquivo do episodio com ele.
 void debrid_episodio(int *temporada, int *episodio);
 
@@ -177,6 +211,9 @@ const char *debrid_sem_plano_nome(int mascara);
 // Changes only with account session or effective TorBox key, never a search.
 unsigned debrid_tb_geracao(void);
 int   debrid_tb_disponivel(void);
+// The TorBox plan read from user/me when the key arrives (no network here):
+// 0 Free, 1 Essential, 2 Pro, 3 Standard, -1 not checked yet, -2 check failed.
+int   debrid_tb_plano(void);
 // Uma pagina de DEBRID_TB_PAGINA itens (o teto do TorBox): conta com mais
 // itens que isso precisa de mais paginas (`pagina` 0, 1, ...).
 #define DEBRID_TB_PAGINA 1000
@@ -184,5 +221,64 @@ char *debrid_tb_mylist(int usenet, int id, int pagina, int fresco, int *st);
 int   debrid_tb_link(int usenet, int id, int arquivo, char *url, unsigned n);
 int   debrid_tb_adicionar(const char *hash);
 int   debrid_tb_airlock(int usenet, int item, int ligar, char *detalhe, unsigned n);
+// BLOCKS. Deletes torrent `item` from the account (controltorrent delete): only
+// before re-adding the same hash (tbabrir.c, a stuck item). 1 = done.
+int   debrid_tb_apagar(int item);
+// BLOCKS. 1 = the hash is cached on TorBox (checkcached), 0 = not, -1 = no
+// answer or no key (tbabrir.c, before deleting a stuck item).
+int   debrid_tb_em_cache(const char *hash);
+// BLOCKS, search-bound. Cache check of a source list on one service
+// (DEBRID_TB or DEBRID_PM; the others have no such call and return -1):
+// res[i] = 1 cached, 0 the service says not cached, -1 no answer (alias reply,
+// failure, time cap `tetoMs` between chunks). Returns hashes answered.
+int   debrid_cache_lote(int servico, const char (*hashes)[48], int n, signed char *res, unsigned tetoMs);
+
+
+// ACCOUNT ITEMS ON ALLDEBRID AND REAL-DEBRID (tbabrir.c, owner 25/11/2026):
+// the early lookup and the recovery of a file that never shows a picture.
+// Like the TorBox calls above they do not depend on the running search: the
+// effective key is copied at the call; a logout or a new session voids it.
+// `servico` is DEBRID_AD or DEBRID_RD. Nothing here goes to the log with a URL.
+//   debrid_conta_disponivel: 1 = a key that can use the API, 0 = none,
+//                            -1 = the account has no plan for the API.
+//   debrid_conta_geracao:    changes with the effective key or account session.
+//   debrid_conta_achar:      BLOCKS. The hash's item in the account (AD
+//                            magnet/status, RD torrents list). 1 = `id`
+//                            filled, *pronto = ready/downloaded; 0 = not in
+//                            the account; -1 = no answer.
+//   debrid_conta_link:       BLOCKS. A fresh playable link of the playing file
+//                            in item `id` (by file name, then size, then the
+//                            add-on's index / episode). AD: magnet/files +
+//                            link/unlock; RD: torrents/info + unrestrict/link.
+//   debrid_ad_enviar:        BLOCKS. AD magnet/upload of the bare hash. 1 = AD
+//                            says ready (cached; `id` = its magnet), 0 = not
+//                            ready (`id` filled: the magnet AD made or kept),
+//                            -1 = refused / no answer.
+//   debrid_ad_apagar:        BLOCKS. AD magnet/delete. 1 = done.
+int      debrid_conta_disponivel(int servico);
+unsigned debrid_conta_geracao(int servico);
+int      debrid_conta_achar(int servico, const char *hash, char *id, unsigned n, int *pronto);
+int      debrid_conta_link(int servico, const char *id, const char *arquivo, uint64_t bytes, int fileIdx,
+                           char *url, unsigned n);
+int      debrid_ad_enviar(const char *hash, char *id, unsigned n);
+int      debrid_ad_apagar(const char *id);
+
+#define DEBRID_SAUDE_JANELA 8
+typedef struct {
+  int      servico;
+  int      configurado;
+  int      amostras;
+  int      respostas;
+  int      falhasSeguidas;
+  int      contaRecusada;
+  int      semPlano;
+  unsigned medianaMs;
+  unsigned janelaMs[DEBRID_SAUDE_JANELA];
+  uint8_t  janelaOk[DEBRID_SAUDE_JANELA];
+} DebridSaude;
+
+int  debrid_saude_copiar(int servico, DebridSaude *out);
+int  debrid_saude_lento(const DebridSaude *s, unsigned limiteMs);
+void debrid_saude_registrar_teste(int servico, unsigned ms, int ok, int contaRecusada, int semPlano);
 
 #endif

@@ -34,7 +34,11 @@ typedef enum {
   // 16/10: o painel deitado do foco a esquerda (arte, logo e ficha) e a fila
   // de cartazes a direita; o painel segue o foco da fileira.
   FILEIRA_HEROI_DIVIDIDO,
-  FILEIRA_POSTER       // Explicit portrait row style, independent of global landscape.
+  FILEIRA_POSTER,      // Explicit portrait row style, independent of global landscape.
+  // FLUXO 01 · M6 (29/11/2026): o cartao Rico dos layouts de hero fixo — arte
+  // no topo, meta e sinopse na base (x4az4V / FQ7C7). Fora do M6 desenha como
+  // o pôster.
+  FILEIRA_RICO
 } TipoFileira;
 
 // O item sob o foco, com o retangulo que ele ocupa na tela NESTE quadro. A
@@ -52,9 +56,20 @@ typedef struct {
   const char *meta;
 } HomeItem;
 
+typedef struct {
+  int  indice;
+  char imdb[64];
+  char tipo[8];
+  int  temporada;
+  int  episodio;
+} HomeFarolAlvo;
+
 int  home_iniciar(const char *dirArte);
 int  home_cartao_foco_por_cima(int indice); // repinta o cartao focado (menu do cartaz)
 int  home_item_focado(HomeItem *out);      // 0 se o foco ainda nao foi desenhado
+// Alvo validado do cartao P2 do Farol no ultimo OK de Tocar (0 = cartao comum,
+// 1 = alvo Farol valido, -1 = pedido Farol invalidado entre OK e despacho).
+int  home_farol_alvo(const HomeItem *it, HomeFarolAlvo *out);
 // Retangulo (tela real) do cartao focado de qualquer fileira, pilha e pasta
 // inclusas. 0 sem cartao focado neste quadro (destaque, fileira vazia).
 int  home_ancora_foco(GfxRect *out);
@@ -62,6 +77,11 @@ int  home_n_artes(void);                   // acervo de backdrops, usado pelo de
 // Ha fileira montada? Serve para o app saber que o catalogo CHEGOU depois do
 // arranque, e nao so que existia na hora de abrir.
 int  home_tem_fileiras(void);
+const char *home_fileira_focada(void);   // chave sob o foco, "" no destaque
+int home_coluna_focada(void);            // coluna sob o foco (n = See all), -1 no destaque
+int  home_fileiras_n(void);                // fileiras na tela, na ordem
+const char *home_fileira_chave(int i);     // chave da i-esima, "" fora da faixa
+int  home_fileira_n(const char *chave);    // cartoes da fileira na tela; -1 se nao existe
 const char *home_arte(int i);
 const char *home_backdrop(int i);   // arte do titulo i do catalogo
 void home_evento(const SDL_Event *e);
@@ -91,6 +111,10 @@ void home_trailer_topo_motivo(const char *motivo);
 void home_desenhar(Uint32 agora);
 // Fileiras ainda visiveis atras da copia parada do painel (salvospainel.c).
 void home_fileiras_vistas(Uint32 agora);
+// As fileiras seguem a vista neste instante? Desenhadas no quadro recente
+// ou servidas pela copia parada — o menu lateral e sobreposicoes por cima
+// contam como "na tela". O Farol le do fio da descoberta (issue 45).
+int  home_fileiras_na_tela(void);
 
 // Onde a ARTE do hero foi desenhada no ultimo quadro. A tela de detalhe usa
 // isto para nascer com o backdrop no mesmo lugar — o fundo do detalhe E a arte
@@ -110,6 +134,7 @@ int home_streaming_barra(const int **pastas);
 // destaque nao gira nem pre-busca enquanto estiver escondida.
 void home_oculta(int oculta);
 void home_painel_aberto(int aberto);   // painel de Salvos/Social na frente: o carrossel nao gira
+void home_sob_menu(int sim);           // sidebar aberta por cima da Home: esmaece texto do hero
 void home_encerrar(void);
 // Registra o titulo interrompido para a faixa contextual "Retomar agora".
 // A faixa so existe enquanto o progresso fizer sentido (nem inicio nem fim).
@@ -124,7 +149,18 @@ const char *home_retomar_imdb(void);
 void home_retomar_dispensar(void);
 void home_retomar_esquecer(void);
 int  home_quer_sair(void);
+int  home_hero_focado(void);
+int  home_aviso_saida_ativo(void);
+float home_din_hero_alfa(void);
+float home_scroll_y_dbg(void);   // somente depuracao do harness de provas
+#ifdef NV_SHOT_HOOKS
+void home_teste_carrossel_parado(int parado);  // harness de provas: para a rotacao automatica do destaque
+#endif
+int  home_brilhos_ativos(int fileira, float outAlfa[4]);
 int  home_pediu_abrir(void);   // OK pressionado: consome o pedido
+// Botao do destaque em pe (+, fontes, trailer): a acao do detalhe
+// (DETAIL_BARRA_*) a fazer depois que a pagina abrir; -1 sem pedido.
+int  home_pediu_acao_detalhe(void);
 void home_pedir_abrir(void);   // pede a pagina do titulo focado (menu do cartao)
 int  home_foco_retomada(void); // card focado e de retomada (OK nele toca)
 int  home_pediu_tocar(void);   // OK num card de retomada com "OK no card" = Retomar
@@ -157,3 +193,10 @@ const char *home_rastro_foco(void);
 int  home_fileira_titulos(int *out, int max, int *pos);
 // Poe o foco da fileira atual no titulo `indice` (a volta do carrossel).
 void home_focar_titulo(int indice);
+int  home_cobre_ilha(void);
+const char *home_texto_aviso_saida(void);
+void home_sair_modal_abrir(void);
+void home_sair_modal_fechar(void);
+int  home_sair_modal_aberto(void);
+int  home_sair_modal_foco(void);
+void home_sair_modal_desenhar(Uint32 agora);

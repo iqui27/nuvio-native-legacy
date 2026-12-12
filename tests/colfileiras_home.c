@@ -4,6 +4,7 @@
 #include "cwordem_home.c"
 #undef main
 #include "../src/colfileiras.h"
+#include "../src/homekitapp.h"
 
 static Uint32 ticks = 1000;
 Uint32 SDL_GetTicks(void) { return ticks; }
@@ -15,15 +16,47 @@ const char *addons_id_manifesto(int i) { (void)i; return ""; }
 int addons_travar_lista(unsigned v, int p) { (void)v; (void)p; return 0; }
 void addons_destravar_lista(void) {}
 const char *sessao_usuario(void) { return "account-home"; }
+int sensesofa_ativo(void) { return 0; }
 // Stub do mesmo porteiro de tests/home_layout.c: a regra mora em descoberta.c,
 // que nao entra nesta montagem sem rede.
 
 #define GRUPO(id,pasta) "{\"id\":\"" id "\",\"title\":\"Same title\",\"folders\":[{\"id\":\"" pasta "\",\"title\":\"Folder\",\"sources\":[{\"addonBaseUrl\":\"https://collection.invalid\",\"type\":\"movie\",\"catalogId\":\"" pasta "\"}]}]}"
 static const char *duas = "{\"collections\":[" GRUPO("c1","f1") "," GRUPO("c2","f2") "]}";
 
+static void removerKitPublicado(void) {
+  static const char kit[] = "[{\"title\":\"Kit\",\"folders\":[{\"title\":\"Lista\","
+      "\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]";
+  static CatItem item;
+  static CatFileira filas[2];
+  assert(homekit_aplicar_json(kit) == HK_OK);
+  assert(cf_alternar(col_folder(0)));
+  const ColFolder outra = { .id = "outra", .title = "Outra" };
+  assert(cf_alternar(&outra));
+  snprintf(item.imdb, sizeof item.imdb, "tt123");
+  snprintf(item.tipo, sizeof item.tipo, "movie");
+  snprintf(filas[0].chave, sizeof filas[0].chave, "colpin_kit_0_0");
+  snprintf(filas[1].chave, sizeof filas[1].chave, "colpin_outra");
+  for (int i = 0; i < 2; i++) {
+    snprintf(filas[i].titulo, sizeof filas[i].titulo, "Lista %d", i + 1);
+    filas[i].n = 1;
+  }
+  cat_definir_tudo(&item, 1, filas, 2);
+  sincronizarFileiras();
+  assert(naHome("colpin_kit_0_0") && naHome("colpin_outra"));
+  assert(homekit_remover());
+  sincronizarFileiras();
+  assert(!naHome("colpin_kit_0_0") && naHome("colpin_outra"));
+  assert(cf_alternar(&outra) == 0);
+  cat_definir_tudo(NULL, 0, NULL, 0);
+  fil_esquecer();
+  puts("colfileiras_home: remocao do kit retira a fileira publicada");
+}
+
 int main(void) {
+  dados_iniciar(NULL);
+  removerKitPublicado();
   fil_definir_limite(3);
-  ajustes_aplicar_blob("{\"continueWatchingEnabled\":true}");
+  assert(ajustes_shot_valor("continueWatchingEnabled", 0));
   assert(colfileiras_receber(duas) == 2);
   colfileiras_sincronizar();
   catordem_ler("{\"items\":[{\"is_collection\":true,\"collection_id\":\"c2\",\"order\":0},{\"is_collection\":true,\"collection_id\":\"c1\",\"order\":1}]}");
@@ -79,7 +112,8 @@ int main(void) {
   col_esquecer_perfil();
   fil_esquecer(); catordem_esquecer();
   fil_definir_limite(40);
-  ajustes_aplicar_blob("{\"continueWatchingEnabled\":true,\"homeLayout\":\"classic\"}");
+  assert(ajustes_shot_valor("continueWatchingEnabled", 0));
+  assert(ajustes_shot_valor("homeLayoutLocal", HOME_LAYOUT_PADRAO));
   static CatItem incItems[19]; static CatFileira incRows[19];
   static char incKeys[17][64];
   for (int i = 0; i < 17; i++)
@@ -168,7 +202,7 @@ int main(void) {
   fil_remover(0);
   cat_definir_tudo(incItems, 2, incRows, 2); sincronizarFileiras();
   assert(!naHome(incKeys[0]) && posicao("continue_watching") == 11);
-  ajustes_aplicar_blob("{\"continueWatchingEnabled\":false}"); sincronizarFileiras();
+  assert(ajustes_shot_valor("continueWatchingEnabled", 1)); sincronizarFileiras();
   assert(!naHome("continue_watching") && !naHome(incKeys[1]));
   puts("ok #392: CW stays in its saved slot from its first frame through 17 arrivals");
   puts("ok #233: real Home/editor order, hidden collection, empty snapshot, equal titles and catalogue-only quota");

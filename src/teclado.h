@@ -83,9 +83,16 @@ void teclado_permitir_vazio(int permitir);
 // do sistema abre sozinho (Android) ele ja abre aqui.
 enum { TECLADO_TIPO_TEXTO = 0, TECLADO_TIPO_EMAIL, TECLADO_TIPO_SENHA };
 void teclado_tipo(int tipo);
+void teclado_abrir_fluxo00(int tipo, const char *titulo, const char *dica, int max,
+                          const char *alfabeto, const char *inicial);
+void teclado_perfis_abrir(const char *nome, int max, int criando);
+int teclado_credencial_ime(void);
+int teclado_fluxo00_ativo(void);
 // Senha: pontos (1) ou texto (0). Quem abre pode comecar mostrando; quem
 // fecha le o que a pessoa escolheu.
 void teclado_mascarar(int liga);
+// Modo segredo estrito (BYOK): sem revelacao de caracteres, sem ditado e sem IME/historico.
+void teclado_segredo(int liga);
 // Depois de teclado_abrir_com: o texto que chega do CELULAR ou do teclado do
 // sistema mantem os caracteres fora do ASCII (n, acentos, emoji) inteiros, em vez
 // de descarta-los. Para a regex: "Espa(ñ|n)ol|🇪🇸" sem eles virava
@@ -96,7 +103,15 @@ void teclado_aceitar_utf8(int liga);
 // alta acima do titulo. Consumida pela abertura seguinte.
 void teclado_contexto(const char *kicker);
 int  teclado_mascarado(void);
+void teclado_ocultar_contador(int ocultar);
+int  teclado_contador_visivel(void);
 int  teclado_aberto(void);
+// Encerra imediatamente a modal sem fade de saida e limpa estado/resultado/IME/QR.
+void teclado_fechar_imediato(void);
+// Modo de apresentacao da PROXIMA abertura: 0 = modal central; 1 = folha
+// fixa na direita, com o campo e a grade na MESMA ilha (o teclado embutido do
+// mock de servidores). O modo volta a 0 depois de abrir.
+void teclado_apresentacao(int modo);
 // Para testes: foco na coluna da esquerda (0 na grade; 1 campo, 2 Falar,
 // 3 Digitar pelo celular, 4 o segmento Teclado da TV).
 int  teclado_foco_campo(void);
@@ -104,6 +119,10 @@ int  teclado_foco_campo(void);
 // 1 so a proxima letra, 2 travada).
 int  teclado_camada(void);
 int  teclado_caixa(void);
+#ifdef AJUSTES_TESTE
+int  teclado_teste_colunas(void);
+char teclado_teste_glifo(void);
+#endif
 // Para testes: finge o que existe neste aparelho (teclado da TV, voz,
 // celular); -1 devolve cada um ao que o aparelho diz.
 void teclado_teste_modos(int ime, int voz, int cel);

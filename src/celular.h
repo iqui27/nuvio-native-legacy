@@ -39,6 +39,13 @@
 #ifndef CEL_VALIDADE_S
 #define CEL_VALIDADE_S 300
 #endif
+// Diagnostico: o endereco fica de pe enquanto o cartao esta aberto, ate isto.
+#ifndef CEL_VALIDADE_RELATORIO_S
+#define CEL_VALIDADE_RELATORIO_S 1800
+#endif
+// Porta fixa do diagnostico (endereco de favorito no computador).
+#define CEL_RELATORIO_PORTA 47801
+#define CEL_DIGITAR_PORTA    47802
 #define CEL_CORPO_MAX  4096
 #define CEL_ERROS_MAX  30
 
@@ -49,13 +56,49 @@ int  celular_disponivel(void);
 // i18n aqui) vai para o cabecalho da pagina. 1 = no ar; 0 = sem rede/sem IP.
 // Thread do app (usa i18n).
 int  celular_abrir(const char *titulo);
+int  celular_abrir_digitar(const char *titulo);
+/* Read-only sanitized snapshot. GET/HEAD only; same expiring LAN token. */
+int celular_abrir_relatorio(const char *snapshot);
+/* Diagnostics only: reuse this token (8 symbols of the token alphabet) and try
+ * this port first, so the address stays the same between openings. Invalid
+ * token = a random one per opening; port 0 = system port. */
+void celular_relatorio_fixo(const char *token, int porta);
+/* A fresh random token (for the caller to save). 1 = ok. */
+int  celular_gerar_token(char *dst, size_t n);
+// Share one HTTP(S) destination through the same expiring LAN token.
+int  celular_abrir_link(const char *titulo, const char *destino);
+/* Optional HTML for the next pairing only; same token/Host/Origin/expiry and
+ * single-use POST. Form action must remain empty (the current token URL). */
+int celular_abrir_pagina(const char *titulo, const char *html, const char *enviado);
+/* Guided setup session: same token/Host/Origin/expiry pairing, but the server
+ * stays up after each POST so the page can poll GET /<token>/s (a short app-set
+ * status, never credentials) and send the next step. Ends on celular_fechar()
+ * or the same expiry. */
+int  celular_abrir_sessao(const char *titulo, const char *html);
+/* For the NEXT celular_abrir_sessao only: lifetime in seconds (0 = the usual
+ * CEL_VALIDADE_S) and whether its page may load https images (CSP img-src
+ * https:; Referrer-Policy stays same-origin, so the image host never sees the
+ * token). Every other opening keeps default-src 'none'. */
+void celular_sessao_opcoes(int validade_s, int imagens);
+void celular_status(const char *s);
 void celular_fechar(void);
 int  celular_estado(void);
+// A valid session page or status request reached this TV; reset on close.
+int  celular_conectado(void);
 // http://<ip>:<porta>/<token>, ou "" fora do ar.
 const char *celular_url(void);
+/* Why the last opening failed ("" after a success): short, technical, English. */
+const char *celular_motivo(void);
 // 1 UMA VEZ, quando o texto chegou (ja sem espacos nas pontas). `dst` recebe
 // ate n-1 bytes.
 int  celular_pegar(char *dst, size_t n);
+// Entrega unica de chave BYOK: indisponivel sem identidade TLS confiavel.
+int  celular_segredo_disponivel(void);
+int  celular_abrir_segredo(const char *titulo);
+void celular_teste_validade_s(int segundos);
+// 1 quando o endereco vencido/bloqueado/sem rede pode ser trocado por outro
+// (e ja o marca); 0 quando algo foi recebido ou ainda esta no ar.
+int  celular_reivindicar_regen(void);
 
 // --- testes ---
 int  celular_porta(void);

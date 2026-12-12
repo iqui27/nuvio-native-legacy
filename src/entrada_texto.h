@@ -67,8 +67,22 @@ void texto_sistema_mic_modo(int modo);
 // ainda nao ouve (a pessoa aperta o microfone do controle), e o teclado modal
 // (teclado.c) nao mostra "Falar".
 int  texto_sistema_voz_pelo_teclado(void);
+// .tpk de release: o host (Voz.cs) tambem abre o teclado da Samsung para DIGITAR
+// (registrou o abridor de texto e nao falhou nesta sessao). Quem decide usar e o
+// ajuste Teclado em "Do sistema" (sistexto.c). 0 em toda outra plataforma.
+int  texto_sistema_teclado_pelo_host(void);
+// Tipo do PROXIMO texto_sistema_abrir (consumido nele), os ST_IME_* de
+// sistexto.h: 0 texto, 1 e-mail, 2 senha. So o .tpk o leva ao host.
+void texto_sistema_tipo(int tipo);
+// O host .tpk consegue abrir o teclado da Samsung em modo senha (sem previsao).
+// Fora da ponte .tpk retorna 0. Android usa a ponte propria em sistexto.c.
+int  texto_sistema_senha_segura(void);
+// Cursor do campo do host, em CARACTERES (nao bytes); -1 = no fim ou desconhecido.
+// So o .tpk informa; em toda outra plataforma e sempre -1.
+int  texto_sistema_cursor(void);
 // Tipo SDL dos avisos (SDL_RegisterEvents, uma vez). user.code = TS_EV_*;
 // em TS_EV_FIM, user.data1 != NULL quando a pessoa confirmou (OK/Concluido).
+// user.data2 != NULL quando o host apenas sinalizou que o teclado fechou.
 Uint32 texto_sistema_evento(void);
 // Valor inteiro do campo, UTF-8, ate 255 bytes. Vale no fio do app.
 const char *texto_sistema_valor(void);
@@ -83,4 +97,7 @@ void texto_sistema_quadro(void);
 void texto_sistema_ponte_valor(const char *valor);
 // 1 confirms, 0 cancels, -1 reports a keyboard startup failure.
 void texto_sistema_ponte_fim(int confirmou);
+// Cursor do campo do host em caracteres (a pessoa moveu com Esquerda/Direita ou
+// digitou). Lido em texto_sistema_quadro; vale so enquanto o campo esta aberto.
+void texto_sistema_ponte_cursor(int pos);
 #endif

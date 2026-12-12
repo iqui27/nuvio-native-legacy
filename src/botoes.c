@@ -2,6 +2,9 @@
 #include "ajustes.h"
 #include "anim.h"
 #include "text.h"
+#include "plrui.h"
+#include "layout.h"
+#include "ponteiro.h"
 
 // Superficie de repouso do primario: o cinza do painel flutuante (0.055/0.058/
 // 0.068) um degrau acima, tingido para o azul do mesmo jeito. Nunca #000 nem
@@ -62,88 +65,137 @@ float botao_largura(const char *rotulo, const char *icone, int primario) {
   return w;
 }
 
-int botao_superficie(GfxRect r, float foco, float a) {
+static int desenharSuperficie(GfxRect r, float foco, float a, float *tiOut) {
   float fr, fg, fb, ti = botao_cor_foco(&fr, &fg, &fb);
+  if (tiOut) *tiOut = ti;
+  if (layout_desktop_ativo()) {
+    gfx_cor(r,.5f,1,1,1,(.12f+.08f*foco)*a);
+    if (!ponteiro_mouse() && foco>.01f) gfx_anel(r,.5f,2/gfx_escala(),fr,fg,fb,foco*a);
+    return 1;
+  }
   if (ajustes_vidro()) {
     // Acao principal: em repouso o vidro leva a lavagem e o aro do realce (e
     // assim o tema continua visivel); em foco, a mesma pilula de vidro do
     // Play do detalhe (realce coloridos = vidro com lavagem; branco = cheia).
     gfx_vidro_painel_acento(r, 0.5f, 0.55f, a);
     gfx_vidro_pilula_cheia(r, 0.5f, foco, a);
-    return gfx_vidro_tinta(foco);
+    return 2;
   }
   botao_luz(r, foco, a);
   gfx_cor(r, 0.5f, anim_mistura(BT_REP_R, fr, foco),
           anim_mistura(BT_REP_G, fg, foco), anim_mistura(BT_REP_B, fb, foco), a);
+  return 0;
+}
+
+int botao_superficie(GfxRect r, float foco, float a) {
+  float ti;
+  int modo = desenharSuperficie(r, foco, a, &ti);
+  if (modo == 1) return 243;
+  if (modo == 2) return gfx_vidro_tinta(foco);
   return foco >= 0.5f ? (int)(ti * 255.0f + 0.5f) : BT_TEXTO_REP;
 }
 
-void botao_pilula(GfxRect r, const char *rotulo, const char *icone,
-                  float foco, int primario, int alinhar, float a) {
-  float fr, fg, fb, ti = botao_cor_foco(&fr, &fg, &fb);
+unsigned botao_superficie_rgb(GfxRect r, float foco, float a) {
+  int modo = desenharSuperficie(r, foco, a, NULL);
+  if (modo == 1) return GFX_CINZA_RGB(243);
+  if (modo == 2) return gfx_vidro_tinta_rgb(foco);
+  return foco >= 0.5f ? ajustes_tinta_preenchimento(18, 255) : GFX_CINZA_RGB(BT_TEXTO_REP);
+}
+
+enum PilulaEstilo { PILULA_PADRAO, PILULA_SEM_ARO, PILULA_PLANA };
+static void desenharPilula(GfxRect r, const char *rotulo, const char *icone,
+                          float foco, int primario, int alinhar, float a,
+                          enum PilulaEstilo estilo) {
+  float fr, fg, fb;
+  ajustes_acento(&fr, &fg, &fb);
   int emFoco = foco >= 0.5f;
-  int c = emFoco ? (int)(ti * 255.0f + 0.5f) : BT_TEXTO_REP;
+  unsigned tinta = emFoco ? ajustes_tinta_preenchimento(18, 255) : GFX_CINZA_RGB(BT_TEXTO_REP);
   int vidro = ajustes_vidro();
   float raio = 0.5f;
   TxtLinha l;
   float temIcone = (icone && icone[0]) ? 1.0f : 0.0f;
   float grupo, x0, padx = primario ? BOTAO_PAD_X : BOTAO_PAD_X2;
 
-  if (vidro) {
+  if (estilo != PILULA_PADRAO) {
+    if (vidro) gfx_vidro_painel_sem_aro(r, raio, 0.55f, a);
+    else gfx_cor(r, raio, BT_REP_R, BT_REP_G, BT_REP_B, a);
+    if (estilo == PILULA_PLANA) {
+      if (foco * a > 0.002f) gfx_cor(r, raio, fr, fg, fb, foco * a);
+    } else plrui_pilula_foco(r, foco * a);
+  } else if (vidro) {
     // O mesmo vidro nos dois tamanhos: a hierarquia continua sendo a altura
     // (72 x 56) e a lavagem do realce so vai no primario. O foco e a pilula
     // cheia no realce (branca no tema padrao) com a tinta que contrasta.
-    if (primario) c = botao_superficie(r, foco, a);
+    if (primario) {
+      int cinza = botao_superficie(r, foco, a);
+      tinta = layout_desktop_ativo() ? GFX_CINZA_RGB(cinza) : gfx_vidro_tinta_rgb(foco);
+    }
     else {
       gfx_vidro_painel(r, 0.5f, 0.55f, a);
       vidroFoco(r, foco, a);
-      c = gfx_vidro_tinta(foco);
+      tinta = gfx_vidro_tinta_rgb(foco);
     }
   } else if (primario) {
     botao_superficie(r, foco, a);
+    if (emFoco && layout_desktop_ativo()) tinta = GFX_CINZA_RGB(ajustes_tinta_foco());
   } else {
     botao_luz(r, foco, a);
-    // O miolo so existe na medida do foco; em repouso e o contorno. A
-    // espessura do anel esta em fracao da ALTURA (o SDF normaliza por ela):
-    // 1,5 px em 56 px.
-    // (23/09) Em repouso tambem ha miolo: a superficie escura dos circulares
-    // vizinhos (BT_REP), um pouco translucida. So contorno sumia sobre arte
-    // clara e colorida — "Play from beginning" ilegivel sobre o One Piece.
-    gfx_cor(r, raio, anim_mistura(BT_REP_R, fr, foco),
-            anim_mistura(BT_REP_G, fg, foco), anim_mistura(BT_REP_B, fb, foco),
-            (0.82f + 0.18f * foco) * a);
-    if (foco < 0.99f)
-      gfx_anel(r, raio, 1.5f, 1, 1, 1, 0.22f * (1.0f - foco) * a);
+    if (layout_tv_ativo()) {
+      gfx_cor(r, raio, anim_mistura(0.110f, fr, foco),
+              anim_mistura(0.114f, fg, foco), anim_mistura(0.133f, fb, foco), a);
+      if (ajustes_vidro_contorno() && !gfx_vidro_sem_aro && foco < 0.99f)
+        gfx_anel(r, raio, 1.0f, 1, 1, 1, 0.18f * (1.0f - foco) * a);
+    } else {
+      gfx_cor(r, raio, anim_mistura(BT_REP_R, fr, foco),
+              anim_mistura(BT_REP_G, fg, foco), anim_mistura(BT_REP_B, fb, foco),
+              (0.82f + 0.18f * foco) * a);
+      if (!gfx_vidro_sem_aro && foco < 0.99f)
+        gfx_anel(r, raio, 1.5f, 1, 1, 1, 0.22f * (1.0f - foco) * a);
+    }
   }
 
-  l = txt_linha(TXT_DET_BOTAO, rotulo, c, c, c, 255);
+  l = txt_linha(TXT_DET_BOTAO, rotulo, GFX_RGB_BYTES(tinta), 255);
   grupo = (float)l.w + temIcone * (BOTAO_ICONE + BOTAO_ICONE_GAP);
   x0 = alinhar ? r.x + padx : r.x + (r.w - grupo) * 0.5f;
   if (temIcone > 0.0f) {
-    float ic = (float)c / 255.0f;
     GfxRect ig = { x0, r.y + (r.h - BOTAO_ICONE) * 0.5f, BOTAO_ICONE, BOTAO_ICONE };
-    gfx_icone(ig, icone, ic, ic, ic, a);
+    gfx_icone(ig, icone, GFX_RGB_NORMALIZADO(tinta), a);
     x0 += BOTAO_ICONE + BOTAO_ICONE_GAP;
   }
   txt_desenhar_alpha(l, x0, r.y + (r.h - (float)l.h) * 0.5f, a);
 }
 
+void botao_pilula(GfxRect r, const char *rotulo, const char *icone,
+                  float foco, int primario, int alinhar, float a) {
+  desenharPilula(r, rotulo, icone, foco, primario, alinhar, a, PILULA_PADRAO);
+}
+void botao_pilula_sem_aro(GfxRect r, const char *rotulo, const char *icone,
+                         float foco, int primario, int alinhar, float a) {
+  desenharPilula(r, rotulo, icone, foco, primario, alinhar, a, PILULA_SEM_ARO);
+}
+void botao_pilula_plana(GfxRect r, const char *rotulo, const char *icone,
+                       float foco, int primario, int alinhar, float a) {
+  desenharPilula(r, rotulo, icone, foco, primario, alinhar, a, PILULA_PLANA);
+}
+
 void botao_disco(GfxRect r, const char *icone, float foco, float a) {
-  float fr, fg, fb, ti = botao_cor_foco(&fr, &fg, &fb);
-  float ic = foco >= 0.5f ? ti : 1.0f;
+  float fr, fg, fb;
+  ajustes_acento(&fr, &fg, &fb);
+  unsigned tinta = GFX_CINZA_RGB(255);
   int vidro = ajustes_vidro();
   // O glifo mede um terco do disco — proporcao medida no aparelho (detail.h,
   // NV_DETW2_CIRC_GLIFO).
   float g = r.w * 0.333f;
   GfxRect ig = { r.x + (r.w - g) * 0.5f, r.y + (r.h - g) * 0.5f, g, g };
   if (vidro) {
-    ic = foco >= 0.5f ? (float)gfx_vidro_tinta(foco) / 255.0f : 1.0f;
+    if (foco >= 0.5f) tinta = gfx_vidro_tinta_rgb(foco);
     gfx_vidro_painel(r, 0.5f, 0.55f, a);
     vidroFoco(r, foco, a);
   } else {
+    if (foco >= 0.5f) tinta = ajustes_tinta_preenchimento(18, 255);
     botao_luz(r, foco, a);
     gfx_cor(r, 0.5f, anim_mistura(BT_REP_R, fr, foco),
             anim_mistura(BT_REP_G, fg, foco), anim_mistura(BT_REP_B, fb, foco), a);
   }
-  gfx_icone(ig, icone, ic, ic, ic, a);
+  gfx_icone(ig, icone, GFX_RGB_NORMALIZADO(tinta), a);
 }

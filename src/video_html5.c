@@ -68,6 +68,8 @@
 #include "idioma.h"
 #include "marco.h"
 #include "mkv.h"
+#include "nv_ticks.h"
+#include "capmkv.h"
 #include <SDL2/SDL.h>
 #include <emscripten.h>
 #if defined(__EMSCRIPTEN_PTHREADS__)
@@ -605,6 +607,9 @@ static int    temVideo;      // document.createElement('video') funciona
 static int    ativo;         // ha sessao aberta — e o que abre o furo
 static int    tocando, pronto, fim;
 static double posSeg, durSeg, bufFimSeg;
+// A posicao que o <video> reportou no ultimo poll — a amostra nativa. O alvo
+// que video_buscar escreve em posSeg para a barra responder na hora nao entra.
+static double posAmostra;
 static unsigned bufMs;
 static int    vidW, vidH;
 static int    houveErro;
@@ -642,6 +647,7 @@ static int       fioMkvVivo, mkvPendente;
 // Definida bem abaixo (junto de aplicarIdiomasDoMkv); video_sondar_mkv_agora
 // a usa antes dela existir no arquivo.
 static void *lerMkv(void *arg);
+static unsigned mkvGer;   // capmkv playback the chapter read belongs to
 #endif
 
 static VideoLegendaEstilo estilo = { 120, 0, 0, 3, 1, 0, 0, 0 };
@@ -690,6 +696,17 @@ int video_iniciar(void) {
 }
 
 int video_iniciar_auto(void) { return video_iniciar(); }
+
+// Recarregar a MESMA fonte preservando posicao e pausa exige esperar o
+// loadedmetadata do novo <video> e reaplicar o seek; este alvo nao modela esse
+// estado (o elemento antigo e descartado em "abrir"). Nega, e quem chamou
+// (recarregarFonteVOD em app.c) mostra "Indisponivel agora" em vez de deixar a
+// tela presa. Mesmo contrato do stub de src/video_tpk.c.
+//
+// Faltava: src/video.c inteiro esta sob #ifndef __EMSCRIPTEN__, entao no wasm
+// a unica definicao possivel era esta, e o alvo VIDAA nao linkava
+// ("undefined symbol: video_recarregar" em app.o).
+int video_recarregar(void) { return 0; }
 // Sem hub LS2 neste alvo: nada aqui pode negar registro por permissao.
 int video_registro_negado(void) { return 0; }
 
@@ -701,9 +718,10 @@ int video_tocar(const char *url) {
   if (!temVideo) return 0;
 
   creditosNomeado = creditosUltimo = 0.0;
+  capmkv_zerar();   // the bar, the chapter row and intro read chapters from capmkv
   snprintf(urlAtual, sizeof urlAtual, "%s", url);
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; faixasLidas = 0;
-  posSeg = durSeg = bufFimSeg = 0; bufMs = 0; vidW = vidH = 0; houveErro = 0; fim = 0;
+  posSeg = posAmostra = durSeg = bufFimSeg = 0; bufMs = 0; vidW = vidH = 0; houveErro = 0; fim = 0;
   seekEm = 0;
   cropAtivo = 0;
 #if defined(__EMSCRIPTEN_PTHREADS__)
@@ -745,7 +763,7 @@ void video_bombear(void) {
 
   memset(est, 0, sizeof est);
   if (avChamar("estado", NULL, 0, 0, 0, 0, (char *)est, (int)sizeof est) < 1) return;
-  posSeg    = est[EST_POS];
+  posSeg    = posAmostra = est[EST_POS];
   durSeg    = est[EST_DUR];
   tocando   = est[EST_TOCANDO] != 0;
   pronto    = est[EST_PRONTO]  != 0;
@@ -779,12 +797,13 @@ void video_bombear(void) {
 
 void video_parar(void) {
   seekEm = 0;
+  capmkv_zerar();
 #if defined(__EMSCRIPTEN_PTHREADS__)
   mkvPendente = 0;
 #endif
   if (temVideo) AV0("parar");
   ativo = tocando = pronto = fim = 0;
-  posSeg = durSeg = bufFimSeg = 0; bufMs = 0;
+  posSeg = posAmostra = durSeg = bufFimSeg = 0; bufMs = 0;
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; faixasLidas = 0;
   cropAtivo = 0;
   urlAtual[0] = 0;
@@ -822,13 +841,22 @@ static int aplicarRect(int x, int y, int w, int h) {
   return 1;
 }
 
-void video_janela(int x, int y, int w, int h) {
+static void janelaDestino(int x, int y, int w, int h) {
   if (w < 1 || h < 1) return;
   if (x < 0) { w += x; x = 0; }
   if (y < 0) { h += y; y = 0; }
   if (x + w > 1920) w = 1920 - x;
   if (y + h > 1080) h = 1080 - y;
   aplicarRect(x, y, w, h);
+}
+
+void video_janela(int x, int y, int w, int h) {
+  if (w < 1 || h < 1) return;
+  if (cropAtivo) {
+    cropAtivo = 0;
+    avChamar("recorte", NULL, 0, 0, 0, 0, NULL, 0);
+  }
+  janelaDestino(x, y, w, h);
 }
 
 // Recorte de FONTE de verdade, feito em CSS (ver a nota grande no topo do
@@ -841,13 +869,13 @@ void video_janela_fonte(int sx, int sy, int sw, int sh,
   if (sw <= 0 || sh <= 0) {
     cropAtivo = 0;
     avChamar("recorte", NULL, 0, 0, 0, 0, NULL, 0);
-    video_janela(dx, dy, dw, dh);
+    janelaDestino(dx, dy, dw, dh);
     return;
   }
   cropAtivo = 1;
   cropSX = sx; cropSY = sy; cropSW = sw; cropSH = sh;
   avChamar("recorte", NULL, sx, sy, sw, sh, NULL, 0);
-  video_janela(dx, dy, dw, dh);
+  janelaDestino(dx, dy, dw, dh);
 }
 
 // Sempre 1: o recorte aqui e um <div overflow:hidden> comum, nao uma
@@ -864,6 +892,10 @@ void video_recorte_reaplicar(void) {
 
 const char *video_url_atual(void) { return urlAtual; }
 double video_pos(void)        { return posSeg; }
+double video_pos_amostra(Uint64 *t) {
+  if (t) *t = nv_ticks64();
+  return posAmostra;
+}
 double video_duracao(void)    { return durSeg; }
 double video_buffer_fim(void) { return bufFimSeg; }
 unsigned video_bufferando_ms(void) { return bufMs; }
@@ -883,7 +915,18 @@ double video_creditos(void) {
   double dur;
   if (creditosNomeado > 1.0) return creditosNomeado;
   dur = video_duracao();
-  if (creditosUltimo > 1.0 && dur > 1.0 && creditosUltimo > dur * 0.75)
+  if (creditosUltimo > 1.0 && dur > 1.0 && creditosUltimo > dur * 0.75 &&
+      dur - creditosUltimo >= CAPMKV_ULTIMO_FOLGA_S)   // toco no fim nao e creditos
+    return creditosUltimo;
+  return 0.0;
+}
+
+double video_creditos_nomeado(void) {
+  return creditosNomeado > 1.0 ? creditosNomeado : 0.0;
+}
+double video_creditos_ultimo(double dur) {
+  if (creditosUltimo > 1.0 && dur > 1.0 && creditosUltimo > dur * 0.75 &&
+      dur - creditosUltimo >= CAPMKV_ULTIMO_FOLGA_S)   // toco no fim nao e creditos
     return creditosUltimo;
   return 0.0;
 }
@@ -909,6 +952,7 @@ void video_sondar_mkv_agora(void) {
   if (!mkvPendente || fioMkvVivo || !urlAtual[0]) return;
   mkvPendente = 0;
   fioMkvVivo = 1;
+  mkvGer = capmkv_geracao();
   if (pthread_create(&fioMkv, NULL, lerMkv, NULL) != 0) fioMkvVivo = 0;
   else pthread_detach(fioMkv);
 #endif
@@ -925,7 +969,7 @@ void video_escolher_audio(int i);
 // faixa que case, nao mexe — a escolha do navegador (ou do arquivo) e melhor
 // que uma trocada por chute.
 static void escolherAudioPreferido(void) {
-  const char *pref = ling_audio();
+  const char *pref = ling_audio_preferido();
   int i;
   if (!pref[0] || nAudio < 2) return;
   if (audioAtual >= 0 && audioAtual < nAudio &&
@@ -998,15 +1042,19 @@ static void *lerMkv(void *arg) {
   (void)arg;
   snprintf(url, sizeof url, "%s", urlAtual);
   n = mkv_faixas_e_caps(url, fx, MKV_MAX_FAIXAS, caps, MKV_MAX_CAPS, &nCaps);
-  if (nCaps > 0) {
+  // A fonte pode ter trocado enquanto o fio lia: os capitulos e os idiomas do
+  // arquivo anterior nao valem para o que esta tocando agora (mesma checagem
+  // por strcmp do video_tizen.c e da LG).
+  if (nCaps > 0 && !strcmp(url, urlAtual)) {
     creditosNomeado = mkv_creditos_nomeados(caps, nCaps);
     creditosUltimo  = nCaps > 1 ? caps[nCaps - 1].inicio : 0.0;
     printf("[mkv] %d capitulos; creditos nomeados em %.0fs, ultimo em %.0fs\n",
            nCaps, creditosNomeado, creditosUltimo);
     fflush(stdout);
+    capmkv_aplicar_ger(caps, nCaps, mkvGer);   // -> bar, chapter row and intro (as video.c)
   }
   if (n < 1) marco("mkv: nenhuma faixa lida (nao e MKV, ou Range falhou)");
-  else aplicarIdiomasDoMkv(fx, n);
+  else if (!strcmp(url, urlAtual)) aplicarIdiomasDoMkv(fx, n);
   fioMkvVivo = 0;
   return NULL;
 }
@@ -1075,6 +1123,7 @@ static void lerFaixas(void) {
 // hdrType/Atmos de forma confiavel entre motores. Selo ausente e honesto;
 // selo inventado mente para o dono no momento em que ele mais confia nele —
 // mesma decisao do Tizen, pela mesma razao.
+void video_informacoes(VideoInfo *s) { memset(s, 0, sizeof *s); }
 int  video_tem_atmos(void)        { return 0; }
 int  video_tem_dolby_vision(void) { return 0; }
 const char *video_hdr(void)       { return "desconhecido"; }

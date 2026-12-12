@@ -46,6 +46,9 @@ void mkvass_parar(void) {}
 void mkvass_iniciar_ordinal(const char *u, int o) { (void)u; (void)o; }
 #ifndef LEG_PRE_REAL
 void legenda_desligar(void) {}
+unsigned legenda_carregar_idioma(const char *u, const char *i, LegendaBaixada p, void *ctx) {
+  (void)u; (void)i; (void)p; (void)ctx; return 1;
+}
 #endif
 const char *i18n(const char *s) { return s; }
 
@@ -68,6 +71,7 @@ int player_com_video(void) { return videoPronto; }
 const char *player_id_canal(void) { return ""; }
 static int forcadaAuto;
 int ajustes_legenda_forcada_auto(void) { return forcadaAuto; }
+int ajustes_legenda_evitar_sdh(void) { return 0; }   // #743: desligado neste teste
 
 // --- addons falsos ----------------------------------------------------------------
 static Legenda adds[2];

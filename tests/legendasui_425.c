@@ -14,6 +14,7 @@ static VideoFaixa emb[8];
 static int nEmb;
 static Legenda add[LEG_MAX];
 static int nAdd;
+static uint64_t addVersao;
 static char extId[24];
 static int ativaEmb = -1;
 static int escolhidaEmb = -99, escolhidasExt;
@@ -24,11 +25,13 @@ static VideoLegendaEstilo estilo = { 120, 0, 0, 3, 1, 0, 0, 0, 0 };
 static int caps = REDE_CAP_CORPO;
 static int todas;
 int ajustes_legendas_todas(void) { return todas; }
+int ajustes_legenda_evitar_sdh(void) { return 0; }   // #743: desligado neste teste
 int faixas_estilo_topo(void) { return 0; }
 
 int video_n_legenda(void) { return nEmb; }
 const VideoFaixa *video_legenda(int i) { return i >= 0 && i < nEmb ? &emb[i] : NULL; }
 const char *player_id_canal(void) { return ""; }
+uint64_t addons_legendas_versao(void) { return addVersao; }
 int addons_legendas_copiar(Legenda *d, int max, unsigned *g, int *p) {
   int i, n = nAdd < max ? nAdd : max;
   for (i = 0; i < n; i++) d[i] = add[i];
@@ -38,6 +41,9 @@ int addons_legendas_copiar(Legenda *d, int max, unsigned *g, int *p) {
 }
 const char *faixas_legenda_externa_id(void) { return extId; }
 int faixas_legenda_ativa(void) { return ativaEmb; }
+static int tempAtiva, manteveTemp;
+int faixas_legenda_temporaria_ativa(void) { return tempAtiva; }
+void faixas_legenda_temporaria_manter(void) { manteveTemp++; tempAtiva = 0; }
 void faixas_escolher_embutida(int i) {
   escolhidaEmb = i; extId[0] = 0; ativaEmb = i;
 }
@@ -75,6 +81,7 @@ static void faixa(int i, int numero, const char *idioma, const char *rot, const 
   snprintf(emb[i].codec, sizeof emb[i].codec, "%s", codec);
 }
 static void addon(int i, const char *idioma, const char *prov, const char *arquivo, const char *url) {
+  addVersao++;
   memset(&add[i], 0, sizeof add[i]);
   snprintf(add[i].idioma, sizeof add[i].idioma, "%s", idioma);
   snprintf(add[i].provedor, sizeof add[i].provedor, "%s", prov);
@@ -149,6 +156,8 @@ int main(int argc, char **argv) {
     assert(escolhidasExt == 1 && !strcmp(escolhidaExtUrl, add[2].url));
   } else if (!strcmp(caso, "direita")) {
     // Right goes to the Style tab, never to the actions menu.
+    // Left on row 0 stays in the list (no jump to Style tab).
+    focar(0); assert(tecla(SDLK_LEFT) == LEGUI_TRATADO);
     focar(1); assert(tecla(SDLK_RIGHT) == LEGUI_ESTILO && !menu);
     focar(0); assert(tecla(SDLK_RIGHT) == LEGUI_ESTILO && !menu);
     // Hold OK opens the dropdown instead.
@@ -209,9 +218,28 @@ int main(int argc, char **argv) {
     focarChave("rec|s"); SDL_Event ev = {0};
     ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RETURN; legendasui_evento(&ev);
     snprintf(add[2].url, sizeof add[2].url, "https://h.invalid/new");
+    addVersao++;
     agoraMs += NV_HOLD_MS - 1; // short release, past the duplicate guard
     ev.type = SDL_KEYUP; legendasui_evento(&ev);
     assert(!strcmp(escolhidaExtUrl, "https://h.invalid/3"));
+
+    // Temporary subtitle row ("Manter ligada"), PGS badge in Recommended view, and addon SDH badge.
+    sec[0] = 0;
+    tempAtiva = 1; manteveTemp = 0; montarLinhas();
+    assert(linhaDe("temp|manter") == 1);
+    focarChave("temp|manter"); tecla(SDLK_RETURN);
+    assert(manteveTemp == 1 && !tempAtiva && linhaDe("temp|manter") < 0);
+
+    faixa(0, 3, "pt", "Português", "S_HDMV/PGS", 0);
+    addon(0, "en", "OpenSubtitles", "Show.S01E01.SDH.srt", "https://h.invalid/sdh");
+    montarLinhas();
+    { char sub[256];
+      int pi = linhaDe("rec|p");
+      assert(pi >= 0);
+      subDe("rec|p", sub, sizeof sub);
+      assert(strstr(sub, "Imagem (PGS)") != NULL);
+      assert(cand[nEmb + 0].tipo == LING_LEG_SDH);
+      assert(!strcmp(legendasui_tipo_rotulo(&cand[nEmb + 0]), "SDH")); }
   }
   printf("legendasui_425: %s OK\n", caso);
   return 0;

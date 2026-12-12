@@ -13,6 +13,37 @@
 // Icones derivados dos SVGs originais do sidebar, com alpha e recortes reais.
 #include "horafmt.h"
 #include "menu.h"
+#include "layout.h"
+#include "desktop_native.h"
+#include "busca.h"
+#ifdef NV_DESKTOP_UI
+#include "dados.h"
+#include "desktop_input_log.h"
+static int desktopCollapsed, desktopOverlay;
+static float desktopReveal=1, desktopRevealV;
+void menu_desktop_revelar(void) { desktopOverlay=1; }
+void menu_desktop_hover(float x) {
+  if (x < 8.0f) desktopOverlay=1;
+  else {
+    SDL_Window *window=SDL_GL_GetCurrentWindow();int w=1280,h=800;
+    if(window) SDL_GetWindowSize(window,&w,&h);
+    if(layout_window_x(x,w,h)>NV_DESKTOP_SIDEBAR_W+24) desktopOverlay=0;
+  }
+}
+static void desktopRecolher(int collapsed) {
+  desktopCollapsed = collapsed; desktopOverlay=0;
+  desktop_input_note("event=sidebar collapsed=%d", collapsed);
+  dados_gravar("desktop-sidebar.txt", desktopCollapsed ? "1\n" : "0\n");
+}
+void menu_desktop_alternar(void) { desktopRecolher(!desktopCollapsed); }
+void menu_desktop_expandir(void) { desktopRecolher(0); }
+static void desktopRestaurar(void) {
+  char *saved = dados_ler("desktop-sidebar.txt");
+  desktopCollapsed = saved && saved[0] == '1'; free(saved);
+  nv_desktop_sidebar = desktopCollapsed ? 0.0f : NV_DESKTOP_SIDEBAR_W;
+  desktopReveal=desktopCollapsed?0:1; desktopRevealV=0;
+}
+#endif
 #include "ilha.h"
 #include "iconeapp.h"
 #include "perfis.h"
@@ -47,6 +78,7 @@ static float tvAumento(void) {
   return ajustes_home_layout() == HOME_LAYOUT_DINAMICA && gfx_escala_ui_base() <= 0.9f + 0.001f ? 1.2f : 1.0f;
 }
 static float menuEscala(void) {
+  if (layout_desktop_ativo()) return 1.0f;
   return NV_MENU_ESCALA_BASE * (ajustes_home_layout() == HOME_LAYOUT_MODERNA ? NV_MENU_MODERNA_AUMENTO : 1.0f) * tvAumento() * fminf(gfx_escala_ui_base(), 1.0f) * gfx_escala_txt();
 }
 #define NV_MENU_ESCALA (menuEscala())
@@ -132,16 +164,25 @@ static float menuEscala(void) {
 // "Inicio" sem acento era erro de portugues NA TELA. E "Busca", nao "Buscar":
 // os outros tres sao substantivos (Biblioteca, Ajustes) e o verbo destoava.
 // Rotulos e ordem conferidos na referencia.
-static const char *ROTULOS[MENU_N] = { "Início", "Explorar", "Guia TV", "Busca", "Biblioteca", "Agenda", "Perfil e Stats", "Ajustes" };
+static const char *ROTULOS[MENU_N] = { "Início", "Explorar", "Guia TV", "Esportes", "Busca", "Biblioteca", "Agenda", "Perfil e Stats", "Ajustes", "Servidores pessoais"
+#ifdef NV_DESKTOP_UI
+  , "Listas", "Conquistas", "Fontes e addons", "Assistir Juntos", "Streaming"
+#endif
+};
 
 // ITEM ESCONDIDO (#162): Explorar, Guia, Agenda e Perfil somem da barra quando
 // desligados nos Ajustes. Inicio, Busca, Biblioteca e Ajustes ficam sempre —
 // sem os Ajustes nao haveria como trazer os outros de volta. Esconder so tira
 // a linha: desenho, alvos do ponteiro e setas pulam o item, e o painel encolhe.
+static int servidorConectado;
+void menu_servidores(int conectado) { servidorConectado = conectado; }
 static int mostra(int i) {
   switch (i) {
+    case MENU_SERVIDORES: return servidorConectado;
     case MENU_EXPLORAR: return ajustes_menu_explorar();
     case MENU_GUIA:     return ajustes_menu_guia();
+    /* Sports remains a Guide destination; mobile keeps its existing entry. */
+    case MENU_ESPORTES: return layout_modo_mobile() && ajustes_menu_esportes();
     case MENU_AGENDA:   return ajustes_menu_agenda();
     case MENU_PERFIL:   return ajustes_menu_perfil();
     default:            return 1;
@@ -167,9 +208,20 @@ static int visiveis(void) {
 #define MENU_ST0            NV_MENU_FOCOS
 #define NV_MENU_FOCOS_TV   (NV_MENU_FOCOS + NV_MENU_ST_MAX)
 
+static Uint32 menuEntradaEm;
+// Background catalog work waits for input to settle; animations keep ticking.
+int menu_ocupado(Uint32 agora) {
+  return menuEntradaEm && agora - menuEntradaEm < 150u;
+}
+
 static int   pediuTrocar = 0;
+static int   pediuRelogio = 0;
 static int   aberto  = 0;
 static int   destino = MENU_INICIO;
+#ifdef NV_DESKTOP_UI
+static int destinoAnterior = MENU_INICIO;
+int menu_destino_anterior(void) { return destinoAnterior; }
+#endif
 static int   linha   = MENU_INICIO;   // destaque; so vira destino ao escolher
 static int   mudou   = 0;
 // POR CIMA DE UMA CAMADA (a pagina do titulo, dono 03/10): a barra abre sobre
@@ -206,6 +258,8 @@ static void iconeTraco(int d, float cx, float cy, float s, float r, float g, flo
 static void topoAtualizar(float dt);
 static void topoDesenhar(void);
 static void topoMover(int dir);
+static void desktopDesenhar(void);
+static void desktopAtualizar(void);
 
 static int padrao(void) { return ajustes_home_layout() == HOME_LAYOUT_PADRAO; }
 static int topo(void) { return ajustes_menu_topo(); }   // #461: barra no topo
@@ -278,9 +332,10 @@ static void focoLinha(GfxRect r, float f, float alpha) {
   { GfxRect s = { r.x - MK(30.0f), r.y + MK(10.0f - 30.0f), r.w + MK(60.0f), r.h + MK(60.0f) };
     gfx_rect(s, 0, GFX_SOMBRA, 1.0f, MK(42.0f) * gfx_escala(), 0, (r.h * 0.5f + MK(30.0f)) / s.h,
              0, 0, 0, .40f * f * alpha); }
-  gfx_cor(r, 0.5f, .169f + .06f * (1.0f - .169f), .176f + .06f * (1.0f - .176f),
-          .204f + .06f * (1.0f - .204f), f * alpha);
-  gfx_cor((GfxRect){ r.x, r.y + MK(1.0f), r.w, r.h - MK(1.0f) }, 0.5f, .169f, .176f, .204f, f * alpha);
+  gfx_cor(r, 0.5f, NV_COR_FOCO_R + .06f * (1.0f - NV_COR_FOCO_R),
+          NV_COR_FOCO_G + .06f * (1.0f - NV_COR_FOCO_G),
+          NV_COR_FOCO_B + .06f * (1.0f - NV_COR_FOCO_B), f * alpha);
+  gfx_cor((GfxRect){ r.x, r.y + MK(1.0f), r.w, r.h - MK(1.0f) }, 0.5f, NV_COR_FOCO_RGB, f * alpha);
 }
 
 // PONTEIRO (#99). Passar por cima da rail ABRE o painel ja com o destaque na
@@ -294,6 +349,7 @@ static void ponteiroLinha(int i, int b) {
   tvToqueLimpar();
 #endif
   if (!aberto) menu_abrir();
+  if (linha != i) menuEntradaEm = SDL_GetTicks();
   linha = i;
 }
 static void ponteiroFora(int a, int b) { (void)a; (void)b; menu_fechar(); }
@@ -403,13 +459,9 @@ static void desenhaBarra(float e, float a, int focos, float entrada) {
             tb = anim_mistura(NV_MENU_FG_B, 1.0f, bw);
       iconeTraco(i, icx, cy, NV_MENU_ICONE, tr, tg, tb, op * a);
       if (aRot > 0.01f) {
-        // Texto ja rasterizado nao muda de cor: troca no meio da mola, e a
-        // opacidade anda com ela.
-        int emFoco = f > 0.5f;
-        TxtLinha l = emFoco
-          ? txt_linha_corta(TXT_BODY, ROTULOS[i], 255, 255, 255, 255, NV_MENU_ROTULO_MAX)
-          : txt_linha_corta(TXT_BODY, ROTULOS[i], 243, 242, 239, 255, NV_MENU_ROTULO_MAX);
-        txt_desenhar_alpha(l, g.x + NV_MENU_ROTULO_X, cy - l.h * 0.5f, aRot * op);
+        // Reuse one white texture; ink and opacity follow the focus spring.
+        TxtLinha l = txt_linha_corta(TXT_BODY, ROTULOS[i], 255, 255, 255, 255, NV_MENU_ROTULO_MAX);
+        txt_desenhar_tom(l, g.x + NV_MENU_ROTULO_X, cy - l.h * 0.5f, tr, tg, tb, aRot * op);
       } }
   }
   // O fio do rodape: na rail um traco de 40 centrado no icone (a 10 %);
@@ -422,10 +474,17 @@ static void desenhaBarra(float e, float a, int focos, float entrada) {
 }
 
 int menu_iniciar(void) {
+#ifdef NV_DESKTOP_UI
+  desktopRestaurar();
+#endif
 #ifdef NV_TOUCH_UI
   tvToqueLimpar();
 #endif
+  menuEntradaEm = 0;
   aberto = 0; destino = MENU_INICIO; linha = MENU_INICIO; mudou = 0;
+#ifdef NV_DESKTOP_UI
+  destinoAnterior = MENU_INICIO;
+#endif
   desliza = 0.0f; expande = 0.0f; expandeV = 0.0f;
   for (int i = 0; i < MENU_N; i++) animFoco[i] = 0.0f;
   return 1;
@@ -433,6 +492,7 @@ int menu_iniciar(void) {
 
 void menu_abrir(void) {
   if (aberto) return;
+  menuEntradaEm = SDL_GetTicks();
 #ifdef NV_TOUCH_UI
   tvToqueLimpar();
 #endif
@@ -441,10 +501,11 @@ void menu_abrir(void) {
   // item faria o usuario ler que ja mudou de tela.
   linha = mostra(destino) ? destino : MENU_INICIO;
   aberto = 1;
+  pediuRelogio = 0;
   buscaOk = buscaLongo = 0;
   sobre = semRail = 0;   // abertura comum; menu_abrir_sobre liga depois
 }
-void menu_fechar(void) { aberto = 0; linha = destino; }
+void menu_fechar(void) { menuEntradaEm = SDL_GetTicks(); aberto = 0; linha = destino; }
 void menu_abrir_sobre(int semRailFixa) {
   if (aberto) return;
   menu_abrir();
@@ -476,7 +537,11 @@ const char *menu_rotulo(int d) {
 // esta olhando, e desfazer a escolha no caminho de volta seria surpresa.
 static int tvPastaDoFoco(int foco);
 static int tvPastasTotal(const int **v);
+static int desktopStreaming;
 static void escolher(void) {
+#ifdef NV_DESKTOP_UI
+  if (linha == MENU_STREAMING) { desktopStreaming = !desktopStreaming; return; }
+#endif
   escolheu = 1;
   if (linha >= MENU_ST0) {
     // Pasta de Streaming (layout Dinamica): abre a colecao, sem trocar de aba.
@@ -492,11 +557,29 @@ static void escolher(void) {
     linha = destino;
     return;
   }
-  if (linha != destino) { destino = linha; mudou = 1; }
+  if (linha != destino
+#ifdef NV_DESKTOP_UI
+      || linha == MENU_CONQUISTAS || linha == MENU_JUNTOS || linha == MENU_LISTAS
+#endif
+     ) {
+#ifdef NV_DESKTOP_UI
+    destinoAnterior = destino;
+#endif
+    destino = linha; mudou = 1;
+  }
   aberto = 0;
 }
 
+// A destination chosen outside the sidebar (the iOS tab bar): the same path as
+// confirming that row in the open sidebar.
+void menu_ir(int d) {
+  if (d < 0 || d >= MENU_N) return;
+  linha = d;
+  escolher();
+}
+
 int menu_pediu_trocar(void) { int p = pediuTrocar; pediuTrocar = 0; return p; }
+int menu_pediu_relogio(void) { int p = pediuRelogio; pediuRelogio = 0; return p; }
 int menu_pediu_colecao(void) { int c = pediuColecao; pediuColecao = -1; return c; }
 int menu_pediu_spotlight(void) { int p = pediuSpot; pediuSpot = 0; return p; }
 
@@ -516,6 +599,7 @@ void menu_evento(const SDL_Event *e) {
   tvToqueLimpar();
 #endif
   SDL_Keycode k = e->key.keysym.sym;
+  menuEntradaEm = SDL_GetTicks();
   // OK em Buscar so arma; a repeticao do firmware (OK segurado manda KEYDOWNs
   // separados) nao rearma.
   if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && linha == MENU_BUSCAR) {
@@ -542,7 +626,7 @@ void menu_evento(const SDL_Event *e) {
   // 03/10): escolher ali fecharia a pagina so por sair da barra.
   if (k == SDLK_RIGHT && sobre) { menu_fechar(); return; }
   if (k == SDLK_RIGHT || k == SDLK_RETURN || k == SDLK_KP_ENTER) { escolher(); return; }
-  if (tvAtivo()) {
+  if (tvAtivo() || layout_desktop_ativo()) {
     // Ordem da barra da Apple TV: cabecalho (perfil), Buscar, Inicio, ...
     int lista[NV_MENU_FOCOS_TV], n = tvOrdem(lista), p = 0, i;
     for (i = 0; i < n; i++) if (lista[i] == linha) p = i;
@@ -573,6 +657,14 @@ void menu_atualizar(float dt, Uint32 agora) {
     linha = destino;
   }
   if (!aberto) buscaOk = buscaLongo = 0;
+  if (layout_desktop_ativo()) {
+#ifdef NV_DESKTOP_UI
+    nv_desktop_sidebar = anim_mola(nv_desktop_sidebar, desktopCollapsed ? 0.0f : NV_DESKTOP_SIDEBAR_W, dt, 14.0f);
+    desktopReveal=anim_mola2(&desktopRevealV,desktopReveal,(!desktopCollapsed||desktopOverlay)?1:0,dt,
+                            14.0f);
+#endif
+    desktopAtualizar(); return;
+  }
   if (tvAtivo()) { tvAtualizar(dt); return; }
   if (topo()) topoAtualizar(dt);
   // Recolhido e assentado nao custa nada: nem mola, nem laco pelos destinos.
@@ -620,7 +712,11 @@ void menu_atualizar(float dt, Uint32 agora) {
 static void icone(int d, float cx, float cy, float s, float r, float g, float b, float a) {
   // `portal` ja e um SVG embarcado e le como entrada para uma descoberta;
   // manter o icone real evita inventar um glifo SDF e duplicar o de Busca.
-  static const char *nomes[MENU_N] = {"menu_home", "portal", "menu_guide", "menu_search", "menu_library", "menu_agenda", "menu_profile", "menu_settings"};
+  static const char *nomes[MENU_N] = {"menu_home", "portal", "menu_guide", "menu_sports", "menu_search", "menu_library", "menu_agenda", "menu_profile", "menu_settings", "aj_server"
+#ifdef NV_DESKTOP_UI
+    , "mt_agenda", "mt_perfil", "aj_server", "mt_perfil", "mt_biblioteca"
+#endif
+  };
   if (d < 0 || d >= MENU_N) return;
   gfx_icone((GfxRect){cx-s*.5f, cy-s*.5f, s, s}, nomes[d], r, g, b, a);
 }
@@ -629,7 +725,11 @@ static void icone(int d, float cx, float cy, float s, float r, float g, float b,
 // Os icones da barra CLASSICA: os de traco do mockup (tools/icones-menu.sh).
 // A Dinamica continua chamando icone(), com os menu_*.png de sempre.
 static void iconeTraco(int d, float cx, float cy, float s, float r, float g, float b, float a) {
-  static const char *nomes[MENU_N] = {"mt_inicio", "mt_explorar", "mt_guia", "mt_busca", "mt_biblioteca", "mt_agenda", "mt_perfil", "mt_ajustes"};
+  static const char *nomes[MENU_N] = {"mt_inicio", "mt_explorar", "mt_guia", "menu_sports", "mt_busca", "mt_biblioteca", "mt_agenda", "mt_perfil", "mt_ajustes", "aj_server"
+#ifdef NV_DESKTOP_UI
+    , "mt_agenda", "mt_perfil", "aj_server", "mt_perfil", "mt_biblioteca"
+#endif
+  };
   if (d < 0 || d >= MENU_N) return;
   gfx_icone((GfxRect){cx-s*.5f, cy-s*.5f, s, s}, nomes[d], r, g, b, a);
 }
@@ -693,10 +793,16 @@ static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, fl
       gfx_tex_aspect_atual = tex_aspecto(p->avatarUrl);
       gfx_rect(av, tex, GFX_AVATAR, 0, 0, 0, 0.5f, 0, 0, 0, alpha);
       gfx_tex_aspect_atual = 0.0f;
+    } else if (!p || !p->nome[0]) {
+      // Sem perfil carregado nao ha inicial: o glifo de pessoa, em vez do "?"
+      // azul do padrao do web.
+      gfx_cor(av, 0.5f, 1, 1, 1, alpha * 0.10f);
+      gfx_icone((GfxRect){av.x + av.w * 0.25f, av.y + av.h * 0.25f, av.w * 0.5f, av.h * 0.5f},
+                "mt_perfil", 0.85f, 0.85f, 0.87f, alpha);
     } else {
-      corAvatar(p ? p->corHex : NULL, &cr, &cg, &cb);
+      corAvatar(p->corHex, &cr, &cg, &cb);
       gfx_cor(av, 0.5f, cr, cg, cb, alpha);
-      inicialDe(p ? p->nome : NULL, ini, sizeof ini);
+      inicialDe(p->nome, ini, sizeof ini);
       { TxtLinha l = txt_linha(TXT_V2_KBD18, ini, 255, 255, 255, 255);
         txt_desenhar_alpha(l, av.x + (av.w - l.w) * 0.5f,
                            av.y + (av.h - l.h) * 0.5f, alpha); } } }
@@ -708,8 +814,8 @@ static void desenhaRodape(const MenuGeo *g, float e, float alpha, float foco, fl
     // dele que o piso de leitura do app a 3 m ainda aceita para uma frase.
     int emFoco = foco > 0.5f;
     int c = emFoco ? 255 : 243;
-    TxtLinha nome = txt_linha_corta(TXT_BODY, p ? p->nome : "Sua conta", c, c - (emFoco ? 0 : 1),
-                                    c - (emFoco ? 0 : 4), 255, txMax);
+    TxtLinha nome = txt_linha_corta_bruta(TXT_BODY, p ? p->nome : i18n("Sua conta"), c, c - (emFoco ? 0 : 1),
+                                          c - (emFoco ? 0 : 4), 255, txMax);
     TxtLinha acao = txt_linha_corta(TXT_CAPTION2, "Trocar de perfil", 243, 242, 239, 255, txMax);
     float alto = nome.h + MK(2.0f) + acao.h, y0 = cy - alto * 0.5f;
     txt_desenhar_alpha(nome, tx, y0, aTexto);
@@ -741,6 +847,8 @@ static void menu_desenharCorpo_(Uint32 agora);
 // Camada ampliada no fator fixo do menu (NV_MENU_ESCALA): o corpo desenha na
 // tela virtual dele.
 void menu_desenhar(Uint32 agora) {
+  /* Settings owns the Pencil rail; the expanded menu keeps its normal shell. */
+  if(!layout_desktop_ativo() && destino==MENU_AJUSTES && !aberto && desliza<.002f && expande<=.004f)return;
   float ant = gfx_escala();
   gfx_escala_sair(NV_MENU_ESCALA);   // fator FIXO, nao o do Tamanho da interface
   menu_desenharCorpo_(agora);
@@ -751,6 +859,7 @@ static void menu_desenharCorpo_(Uint32 agora) {
   if (layout_modo_mobile() && !aberto && !ponteiro_borda_registrada()) return;
 #endif
   (void)agora;
+  if (layout_desktop_ativo()) { desktopDesenhar(); return; }
   if (tvAtivo()) { tvDesenhar(); return; }
   if (topo()) { topoDesenhar(); return; }
   // Rail fixa sempre presente, como no shell legacy: a pilula estreita, so
@@ -916,8 +1025,11 @@ static int tvAtivo(void) { return ajustes_home_layout() == HOME_LAYOUT_DINAMICA;
 
 // Ordem do original: Inicio, Busca, Explorar... (o resto segue a ordem do app).
 static const int TV_ORDEM[MENU_N] = {
-  MENU_INICIO, MENU_BUSCAR, MENU_EXPLORAR, MENU_GUIA, MENU_AGENDA,
-  MENU_BIBLIOTECA, MENU_PERFIL, MENU_AJUSTES
+  MENU_INICIO, MENU_BUSCAR, MENU_EXPLORAR, MENU_GUIA, MENU_ESPORTES, MENU_BIBLIOTECA,
+  MENU_AGENDA, MENU_SERVIDORES, MENU_PERFIL, MENU_AJUSTES
+#ifdef NV_DESKTOP_UI
+  , MENU_LISTAS, MENU_CONQUISTAS, MENU_FONTES, MENU_JUNTOS, MENU_STREAMING
+#endif
 };
 static const char *tvRotulo(int d) { return menu_rotulo(d); }
 // Focos na ordem de navegacao: cabecalho (trocar de usuario) e os visiveis.
@@ -932,6 +1044,7 @@ static int tvPastasTotal(const int **v) {
 // Streaming stays collapsed until focus or a mobile swipe passes Settings.
 static int tvPastas(const int **v) {
   int n = tvPastasTotal(v);
+  if (layout_desktop_ativo()) return desktopStreaming ? n : 0;
   return linha >= MENU_ST0 ? n : 0;
 }
 static int tvPastaDoFoco(int foco) {
@@ -942,9 +1055,23 @@ static int tvPastaDoFoco(int foco) {
 static int tvOrdem(int *lista) {
   const int *v;
   int n = 0, i, np = tvPastas(&v);
-  lista[n++] = MENU_RODAPE;
-  for (i = 0; i < MENU_N; i++) if (mostra(TV_ORDEM[i])) lista[n++] = TV_ORDEM[i];
+#ifdef NV_DESKTOP_UI
+  if (layout_desktop_ativo()) {
+    static const int order[] = {MENU_BUSCAR, MENU_INICIO, MENU_BIBLIOTECA, MENU_GUIA,
+      MENU_LISTAS, MENU_CONQUISTAS, MENU_JUNTOS, MENU_STREAMING, MENU_FONTES};
+    for (unsigned k = 0; k < sizeof order / sizeof *order; k++) {
+      lista[n++] = order[k];
+      if (order[k] == MENU_STREAMING) for (i = 0; i < np; i++) lista[n++] = MENU_ST0 + i;
+    }
+    lista[n++] = MENU_AJUSTES; lista[n++] = MENU_RODAPE;
+    return n;
+  }
+#endif
+  if (!layout_desktop_ativo()) lista[n++] = MENU_RODAPE;
+  for (i = 0; i < MENU_N; i++)
+    if (mostra(TV_ORDEM[i]) && (!layout_desktop_ativo() || TV_ORDEM[i] != MENU_AJUSTES)) lista[n++] = TV_ORDEM[i];
   for (i = 0; i < np; i++) lista[n++] = MENU_ST0 + i;
+  if (layout_desktop_ativo()) { lista[n++] = MENU_AJUSTES; lista[n++] = MENU_RODAPE; }
   return n;
 }
 // O conteudo do painel em coordenadas PROPRIAS (0 = topo do painel, antes da
@@ -991,7 +1118,7 @@ static GfxRect tvPilula(void) {
 
 int menu_pilula_rect(float *x, float *y, float *w, float *h) {
   GfxRect r;
-  if (!tvAtivo()) { if (x) *x = 0; if (y) *y = 0; if (w) *w = 0; if (h) *h = 0; return 0; }
+  if (!tvAtivo() || layout_desktop_ativo()) { if (x) *x = 0; if (y) *y = 0; if (w) *w = 0; if (h) *h = 0; return 0; }
   r = tvPilula();
   // O retangulo devolvido INCLUI a seta, que fica a esquerda da pilula. Em
   // pixels da tela REAL: a pilula e camada ampliada (escala.h), e quem pergunta
@@ -1003,7 +1130,7 @@ int menu_pilula_rect(float *x, float *y, float *w, float *h) {
     if (h) *h = r.h * e; }
   return 1;
 }
-int menu_pilula_titulo(void) { return tvAtivo(); }
+int menu_pilula_titulo(void) { return tvAtivo() && !layout_desktop_ativo(); }
 float menu_pilula_alfa(void) {
   if (!tvAtivo()) return 0.0f;
   { float a = tvPilAlfa * (1.0f - tvAbre); return a < 0.0f ? 0.0f : a; }
@@ -1166,24 +1293,152 @@ static void tvAvatar(GfxRect av, float alfa) {
   }
 }
 
+void menu_avatar(float x, float y, float size, float alpha) {
+  tvAvatar((GfxRect){x, y, size, size}, alpha);
+}
+
+// Desktop keeps the same destinations and confirmation path as the TV menu.
+// Its visibility is independent of keyboard ownership (aberto).
+static void desktopFocar(int d, int b) { ponteiroLinha(d, b); }
+static void desktopEscolher(int d, int b) {
+#ifdef NV_DESKTOP_UI
+  if (d == MENU_STREAMING) { desktopStreaming = !desktopStreaming; if (desktopStreaming) menu_desktop_expandir(); return; }
+#endif
+  desktopFocar(d, b);
+  escolher();
+}
+#ifdef NV_DESKTOP_UI
+int menu_desktop_streaming(void) { return desktopStreaming; }
+int menu_desktop_foco(void) { return aberto ? linha : -1; }
+void menu_desktop_servico(int index) { desktopEscolher(MENU_ST0+index,0); }
+void menu_desktop_perfil(void) { desktopEscolher(MENU_RODAPE,0); }
+#endif
+void menu_desktop_busca_desenhar(void) {
+  if (!layout_desktop_ativo()) return;
+  float ant = gfx_escala();
+  gfx_escala_sair(1.0f);
+  // A soft title-bar fade protects traffic lights without a solid strip.
+  gfx_brilho_topo((GfxRect){0,0,NV_TELA_W,150},0,1,0,0,0,.65f);
+  // Desktop navigation lives in the sidebar.
+  gfx_escala_sair(ant);
+}
+static float desktopLayout(float *ys) {
+  int lista[NV_MENU_FOCOS_TV], n = tvOrdem(lista);
+  float y = 72.0f;
+  for (int i = 0; i < NV_MENU_FOCOS_TV; i++) ys[i] = -1;
+  for (int i = 0; i < n; i++) {
+    int d = lista[i];
+    if (d == MENU_AJUSTES || d == MENU_RODAPE) continue;
+#ifdef NV_DESKTOP_UI
+    if (d == MENU_INICIO || d == MENU_LISTAS || d == MENU_STREAMING) y += 40;
+#endif
+    ys[d] = y; y += 52.5f;
+  }
+  ys[MENU_AJUSTES] = NV_TELA_H - 132;
+  ys[MENU_RODAPE] = NV_TELA_H - 76;
+  return y;
+}
+static void desktopAtualizar(void) {
+  float ys[NV_MENU_FOCOS_TV], total = desktopLayout(ys);
+  float base = NV_TELA_H - 142;
+  if (aberto && linha != MENU_AJUSTES && linha != MENU_RODAPE &&
+      linha >= 0 && linha < NV_MENU_FOCOS_TV && ys[linha] >= 0) {
+    if (ys[linha] - tvRolar < 96) tvRolar = ys[linha] - 96;
+    if (ys[linha] + 56 - tvRolar > base) tvRolar = ys[linha] + 56 - base;
+  }
+  tvRolar = anim_clamp(tvRolar, 0, fmaxf(0, total - base));
+}
+static void desktopDesenhar(void) {
+  int lista[NV_MENU_FOCOS_TV], n = tvOrdem(lista);
+  float ys[NV_MENU_FOCOS_TV];
+  desktopLayout(ys);
+  const int *pastas;
+  tvPastasTotal(&pastas);
+  const float w = NV_DESKTOP_SIDEBAR_W;
+#ifdef NV_DESKTOP_UI
+  float reveal=anim_clamp(desktopReveal,0,1);
+  if (reveal < .001f) { desktop_native_sidebar(0,0); return; }
+#else
+  float reveal=1;
+#endif
+  int collapsed = 0;
+  int dark = desktop_native_dark();
+#if defined(NV_DESKTOP_UI) && defined(__APPLE__)
+  if (!getenv("NV_CAPTURA_GL")) {
+    gfx_sem_recorte();
+    desktop_native_sidebar(w / NV_TELA_W,reveal);
+    SDL_Window *window=SDL_GL_GetCurrentWindow();int ww=1280,wh=800;
+    if(window) SDL_GetWindowSize(window,&ww,&wh);
+    float point=layout_window_units(ww,wh)/gfx_escala();
+    float inset=desktop_native_fullscreen()?8:36;
+    gfx_furo_raio((GfxRect){8*point-(1-reveal)*w,inset*point,w-16*point,NV_TELA_H-(inset+8)*point},16*point/fmaxf(1,NV_TELA_H-(inset+8)*point));
+    return; // AppKit owns the material and controls in the real window.
+  }
+#endif
+  gfx_transformar(0,0,1,-(1-reveal)*w,0);
+  gfx_vidro_folha((GfxRect){12,54,w-24,NV_TELA_H-66},.025f,reveal);
+  ponteiro_alvo(0, 0, w, NV_TELA_H, NULL, NULL, 0, 0);
+  for (int i = 0; i < n; i++) {
+    int d = lista[i];
+    int footer = d == MENU_AJUSTES || d == MENU_RODAPE;
+    float y = ys[d] - (footer ? 0 : tvRolar);
+    if (footer) gfx_sem_recorte();
+    else gfx_recorte(0, 64, w, fmaxf(0, NV_TELA_H - 206));
+
+    if (!footer && (y + 52.5f < 64 || y >= NV_TELA_H - 142)) continue;
+    GfxRect r = {24, y, w - 48, 51};
+#ifdef NV_DESKTOP_UI
+    if (d==MENU_INICIO || d==MENU_LISTAS || d==MENU_STREAMING) {
+      const char *group=i18n(d==MENU_INICIO?"Navegar":d==MENU_LISTAS?"Você":"Serviços");
+      TxtLinha label=txt_linha(TXT_MINI,group,145,147,152,255);
+      txt_desenhar_alpha(label,r.x+6,r.y-28,reveal);
+    }
+#endif
+    int foco = (aberto && linha == d) || (ponteiro_ativo() && ponteiro_x() >= r.x && ponteiro_x() < r.x+r.w && ponteiro_y() >= r.y && ponteiro_y() < r.y+r.h);
+    if (d == destino || foco) gfx_cor(r, .25f, 1, 1, 1, foco ? .14f : .10f);
+    int c = dark ? (foco || d == destino ? 243 : 185) : (foco || d == destino ? 28 : 70);
+    const char *rot;
+    if (d == MENU_RODAPE) {
+      const ContaPerfil *p = perfis_item_ativo();
+      tvAvatar((GfxRect){34, y + (r.h - 30) * .5f, 30, 30}, 1);
+      rot = p ? p->nome : i18n("Sua conta");
+    } else {
+      if (d >= MENU_ST0) {
+        const ColFolder *p = col_folder(pastas[d - MENU_ST0]);
+        rot = p ? p->title : "";
+        tvCirculoPasta(p, 48, y + r.h * .5f, 1);
+      } else {
+        rot = i18n(tvRotulo(d));
+        float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
+        iconeTraco(d, 48, y + r.h * .5f, 27, ar, ag, ab, 1);
+      }
+    }
+    if (!collapsed) {
+      TxtLinha l = txt_linha_corta_bruta(TXT_HERO_META, rot, c, c, c, 255, w - 104);
+      txt_desenhar_alpha(l, 90, y + (r.h - l.h) * .5f,reveal);
+      if (d==MENU_RODAPE) {
+        TxtLinha chevron=txt_linha(TXT_DET_META2,"›",c,c,c,255);
+        txt_desenhar_alpha(chevron,w-44,y+(r.h-chevron.h)*.5f,reveal);
+      }
+    }
+    float top = footer ? r.y : fmaxf(r.y, 64);
+    float bottom = footer ? r.y + r.h : fminf(r.y + r.h, NV_TELA_H - 142);
+    if (bottom > top) ponteiro_alvo(r.x, top, r.w, bottom - top, desktopFocar, desktopEscolher, d, 0);
+  }
+  gfx_sem_recorte();
+  gfx_sem_transformar();
+}
+
 // Escurece SO o lado esquerdo: faixas verticais de cor chapada com o alfa
 // caindo em degraus pequenos ate sumir em x ~ 900. Cada pixel e pintado UMA
 // vez e pelo shader mais barato (GFX_COR). MEDIDO na C9 (01/10): com uma
 // sombra radial (GFX_LUZ, 1000x1080) + aro no painel a barra aberta ficava em
 // 47-49 fps contra 60 fechada.
 static void tvSombra(float a) {
-  int i;
-  float x = 0.0f;
   if (a <= 0.01f) return;
-  // Veu SUAVE atras do painel (o original nao escurece a tela): 0,22 ate o
-  // fim do painel e caindo a zero em ~300 px.
-  // Degraus de 20 px e ~0,014 de alfa: com 50 px os degraus apareciam como
-  // faixas verticais sobre ceu claro (captura no Mac).
   float edge = TV_PAINEL_X + TV_PAINEL_W + 12.0f;
   gfx_cor((GfxRect){ 0, 0, edge, NV_TELA_H }, 0.0f, 0, 0, 0, 0.22f * a);
-  x = edge;
-  for (i = 1; i <= 15; i++, x += 20.0f)
-    gfx_cor((GfxRect){ x, 0, 20, NV_TELA_H }, 0.0f, 0, 0, 0, 0.22f * a * (1.0f - i / 16.0f));
+  gfx_rect((GfxRect){ edge, 0, 300.0f, NV_TELA_H }, 0, GFX_VEU_CSS, 1.0f, 2.0f, 1.0f, 0.0f, 0, 0, 0, 0.22f * a);
 }
 
 static void tvPonteiroPilula(int a, int b) {
@@ -1261,18 +1516,12 @@ static void tvDesenhar(void) {
 #endif
   }
 
-  // Keep the polished Apple TV shape and focus. THE MATERIAL IS ALWAYS
-  // GLASS (fotos1014/appletv-sidebar.jpg): this layout mimics the tvOS
-  // sidebar, and the reference panel is translucent tinted glass regardless
-  // of the global "Interface de vidro" switch; gfx_vidro_folha still honors
-  // the Opacity/Frost/effect settings internally.
-  // The shared material at TV_MIOLO_MIN (88 % at the default "Opacity"): at
-  // 78 % the Home row titles read through the panel (TCL print). It follows
-  // the slider like every other glass surface.
+  // Read the current Glass/Frost settings on every draw, including the
+  // collapsed pill. Keep the shape and opening spring identical in all modes.
   gfx_vidro_camada = 1;   // frost over page glass too (detail pills, tabs, cards)
-  gfx_vidro_material(R, raioPx / R.h, TV_MIOLO_MIN, A);
+  gfx_vidro_ou_solido(R, raioPx / R.h, TV_MIOLO_MIN, A, .071f, .075f, .086f, .98f);
   gfx_vidro_camada = 0;
-  gfx_vidro_matiz(R, raioPx / R.h, A);
+  if (ajustes_vidro()) gfx_vidro_matiz(R, raioPx / R.h, A);
 
   // Conteudo da pilula fechada: some no comeco da abertura.
   { float ap = A * (1.0f - s * 3.0f);
@@ -1286,9 +1535,14 @@ static void tvDesenhar(void) {
       float sy = cy - seta.h * 0.5f - 2.0f;
       txt_desenhar_alpha(sombra, sx + 1.0f, sy + 2.0f, ap * 0.35f);
       txt_desenhar_alpha(seta, sx, sy, ap * 0.90f);
-      { GfxRect c = { P.x + 7.0f, cy - TV_PIL_CIRC * 0.5f, TV_PIL_CIRC, TV_PIL_CIRC };
-        gfx_cor(c, 0.5f, 1.0f, 1.0f, 1.0f, 0.22f * ap);
-        icone(destino, c.x + TV_PIL_CIRC * 0.5f, cy, 24.0f, 0.97f, 0.97f, 0.98f, ap); }
+      { float icx = P.x + 7.0f + TV_PIL_CIRC * 0.5f;
+        if (destino == MENU_BIBLIOTECA)
+          iconeTraco(destino, icx, cy, 24.0f, 0.97f, 0.97f, 0.98f, ap);
+        else {
+          GfxRect c = { P.x + 7.0f, cy - TV_PIL_CIRC * 0.5f, TV_PIL_CIRC, TV_PIL_CIRC };
+          gfx_cor(c, 0.5f, 1.0f, 1.0f, 1.0f, 0.22f * ap);
+          icone(destino, icx, cy, 24.0f, 0.97f, 0.97f, 0.98f, ap);
+        } }
       { TxtLinha l = txt_linha(TXT_BODY, tvRotulo(destino), 245, 245, 248, 255);
         txt_desenhar_alpha(l, P.x + 7.0f + TV_PIL_CIRC + 14.0f, cy - l.h * 0.5f, ap); }
     } }
@@ -1329,8 +1583,8 @@ static void tvDesenhar(void) {
       tvAvatar(av, ac);
       tvRelogio(hora, sizeof hora);
       rel = txt_linha(TXT_DET_META2, hora, cRel, cRel, cRel, 255);
-      nome = txt_linha_corta(TXT_PG_RELOGIO, p ? p->nome : "Sua conta", c, c, c, 255,
-                             Q.x + Q.w - 24.0f - rel.w - 16.0f - (Q.x + TV_PAD_X + TV_ROT_X));
+      nome = txt_linha_corta_bruta(TXT_PG_RELOGIO, p ? p->nome : i18n("Sua conta"), c, c, c, 255,
+                                   Q.x + Q.w - 24.0f - rel.w - 16.0f - (Q.x + TV_PAD_X + TV_ROT_X));
       txt_desenhar_alpha(nome, Q.x + TV_PAD_X + TV_ROT_X, cyCab - nome.h * 0.5f, ac);
       txt_desenhar_alpha(rel, Q.x + Q.w - 24.0f - rel.w, cyCab - rel.h * 0.5f, ac);
       if (aberto && ponteiro_ativo() && cyCab - TV_PILULA_H * 0.5f >= Q.y - 1.0f)
@@ -1372,22 +1626,21 @@ static void tvDesenhar(void) {
       // foto), nada de pilula pesada.
       if (atual && f < 0.99f) gfx_cor(pill, 0.5f, 1.0f, 1.0f, 1.0f, 0.12f * (1.0f - f) * ac);
       if (f > 0.01f) gfx_cor(tvPillFoco(pill, f), 0.5f, FR, FG, FB, f * ac);
-      { int emFoco = f > 0.5f;
-        int c = emFoco ? TINTA_FOCO : 235;
-        const char *rot;
+      { const char *rot;
         float ccx = pill.x + TV_COL_CX;
         if (d < MENU_ST0) {
           tvChip(ccx, cy, f, ac);
           tvIcone(d, ccx, cy, f, ac);
-          rot = tvRotulo(d);
+          rot = i18n(tvRotulo(d));
         } else {
           const ColFolder *pf = col_folder(pastas[d - MENU_ST0]);
           tvCirculoPasta(pf, ccx, cy, ac);
           rot = pf ? pf->title : "";
         }
-        { TxtLinha l = txt_linha_corta(TXT_TV_ROTULO, rot, c, c, c, 255,
-                                       pill.w - TV_ROT_X - 16.0f);
-          txt_desenhar_alpha(l, pill.x + TV_ROT_X, cy - l.h * 0.5f, ac); } }
+        { TxtLinha l = txt_linha_corta_bruta(TXT_TV_ROTULO, rot, 255, 255, 255, 255,
+                                             pill.w - TV_ROT_X - 16.0f);
+          float ink = anim_mistura(235.0f, TINTA_FOCO, limita01(f)) / 255.0f;
+          txt_desenhar_tom(l, pill.x + TV_ROT_X, cy - l.h * 0.5f, ink, ink, ink, ac); } }
       ac = ac0;
       if (aberto && ponteiro_ativo() && y >= Q.y - 1.0f && y + TV_LINHA_H <= Q.y + Q.h + 1.0f)
         ponteiro_alvo(Q.x, y, Q.w, TV_LINHA_H, ponteiroLinha, NULL, d, 0);
@@ -1467,6 +1720,7 @@ static void topoMover(int dir) {
   for (k = 0; k < n; k++) if (ordem[k] == linha) p = k;
   p += dir;
   if (p >= 0 && p < n) linha = ordem[p];
+  else if (p >= n && ajustes_relogio_ligado()) { pediuRelogio = 1; aberto = 0; }
 }
 
 static const char *topoRotulo(int i) {
@@ -1481,9 +1735,22 @@ static const char *topoRotulo(int i) {
 typedef struct { int n, ordem[NV_MENU_FOCOS], cortado; float ws[NV_MENU_FOCOS], vao, pad, rotMax, larg; } TopoTira;
 
 static void topoMedir(TopoTira *t) {
+  static TopoTira cache;
+  static float scale, width, clock;
+  static int language = -1, family = -1;
   int k, nl = 0, ni = 0;
   float txt = 0.0f, disp, fixo;
+  float nextScale = NV_MENU_ESCALA, nextWidth = NV_TELA_W, nextClock = TOPO_RELOGIO;
   t->n = topoLista(t->ordem);
+  // Focus and capsule animation never change label metrics. Rebuild only
+  // after visibility, viewport, scale, language or interface font changes.
+  if (cache.n == t->n && scale == nextScale && width == nextWidth && clock == nextClock &&
+      language == ajustes_idioma() && family == (int)txt_fonte_interface() &&
+      !memcmp(cache.ordem, t->ordem, t->n * sizeof *t->ordem)) {
+    *t = cache; return;
+  }
+  scale = nextScale; width = nextWidth; clock = nextClock;
+  language = ajustes_idioma(); family = txt_fonte_interface();
   for (k = 0; k < t->n; k++) {
     if (t->ordem[k] == MENU_BUSCAR) ni++;
     else { txt += (float)txt_largura(TOPO_TXT, topoRotulo(t->ordem[k])); nl++; }
@@ -1505,6 +1772,9 @@ static void topoMedir(TopoTira *t) {
              : 2.0f * t->pad + txt_linha_corta(TOPO_TXT, topoRotulo(t->ordem[k]), 255, 255, 255, 255, t->rotMax).w;
     t->larg += t->ws[k];
   }
+  // A text-budget miss is temporary, never cache incomplete geometry.
+  if (!txt_pendentes) cache = *t;
+  else cache.n = 0;
 }
 
 // x da pilula k na tira (0 = inicio dela): tab_pill_x deles.
@@ -1546,7 +1816,10 @@ static void topoAtualizar(float dt) {
   TopoTira t;
   int pousa = anim_politica_reduzida || ajustes_animacoes_reduzidas();
   tvPilAlfa = anim_mola(tvPilAlfa, tvPilAlvo, dt, TV_MOLA_PILULA);
+  float previousScale = gfx_escala();
+  gfx_escala_sair(NV_MENU_ESCALA);
   topoMedir(&t);
+  gfx_escala_sair(previousScale);
   topoCapsulaPasso(&topoSel, &t, topoIndice(t.ordem, t.n, destino), pousa, dt);
   topoCapsulaPasso(&topoFoc, &t, aberto ? topoIndice(t.ordem, t.n, linha) : -1, pousa, dt);
 }
@@ -1555,7 +1828,10 @@ void menu_topo_geo(MenuTopoGeo *o) {
   TopoTira t;
   float e = NV_MENU_ESCALA, x0;
   int k;
+  float previousScale = gfx_escala();
+  gfx_escala_sair(NV_MENU_ESCALA);
   topoMedir(&t);
+  gfx_escala_sair(previousScale);
   memset(o, 0, sizeof *o);
   x0 = floorf((NV_TELA_W - t.larg) * 0.5f);
   o->n = t.n; o->cortado = t.cortado;

@@ -95,8 +95,8 @@ class NuvioActivity : SDLActivity() {
     private var touchInsetLeft = 0
     private var touchInsetTop = 0
     private var touchInsetRight = 0
+    private var touchInsetBottom = 0
     @Volatile private var interfaceMobile = false
-    @Volatile private var playerTelaCheiaTouch = false
     private var superficieTvW = 0
     private var superficieTvH = 0
     private var cutoutModoTv = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
@@ -124,18 +124,18 @@ class NuvioActivity : SDLActivity() {
     }
 
     private fun aplicarOrientacaoTouch() {
-        val orientacao = when (InterfaceMode.orientation(interfaceMobile, playerTelaCheiaTouch)) {
+        val orientacao = when (InterfaceMode.orientation(interfaceMobile)) {
             InterfaceMode.Orientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             InterfaceMode.Orientation.SENSOR_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            InterfaceMode.Orientation.FULL_USER -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         }
         if (requestedOrientation != orientacao) requestedOrientation = orientacao
     }
 
-    // Called by the SDL thread only for the full-screen player. Trailer,
-    // retained-video and guide/PiP surfaces keep the browsing orientation.
+    // Called by the SDL thread only for the full-screen player.
     fun orientarPlayer(telaCheia: Boolean) {
-        playerTelaCheiaTouch = telaCheia
+        // Player saiu da frente (inclusive com video retido): devolve o modo
+        // do painel; o retomar re-aplica pelo pausar(0).
+        if (!telaCheia) NvPlayer.afrSair()
         runOnUiThread { aplicarOrientacaoTouch() }
     }
 
@@ -236,16 +236,18 @@ class NuvioActivity : SDLActivity() {
         mSurface.setZOrderMediaOverlay(true)
         mSurface.holder.setFormat(PixelFormat.TRANSLUCENT)
         NvPlayer.iniciar(this, camada)
+        NvExtra.iniciar(this, camada)
         NvPlayer.interfaceModo(interfaceMobile)
     }
 
-    // SDL and video fill the window, including the camera cutout edges. Keeping
-    // mLayout intact also keeps SDL's touch coordinates relative to the video.
+    // Keep SDL, video and text entry inside the same safe bounds, so touch
+    // coordinates stay aligned and controls remain clear of camera cutouts.
     private fun prepararViewportTouch() {
         val raiz = object : FrameLayout(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val r = InterfaceMode.viewport(interfaceMobile, View.MeasureSpec.getSize(widthMeasureSpec),
-                    View.MeasureSpec.getSize(heightMeasureSpec))
+                    View.MeasureSpec.getSize(heightMeasureSpec),
+                    touchInsetLeft, touchInsetTop, touchInsetRight, touchInsetBottom)
                 val atual = mLayout.layoutParams as FrameLayout.LayoutParams
                 if (r != null) {
                     if (atual.width != r.width || atual.height != r.height ||
@@ -270,10 +272,16 @@ class NuvioActivity : SDLActivity() {
             if (interfaceMobile) {
                 val barras = ins.getInsets(WindowInsetsCompat.Type.systemBars())
                 val recorte = ins.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout())
-                touchInsetLeft = maxOf(barras.left, recorte.left)
-                touchInsetTop = maxOf(barras.top, recorte.top)
-                touchInsetRight = maxOf(barras.right, recorte.right)
-                posicionarCampoTouch()
+                val left = maxOf(barras.left, recorte.left)
+                val top = maxOf(barras.top, recorte.top)
+                val right = maxOf(barras.right, recorte.right)
+                val bottom = maxOf(barras.bottom, recorte.bottom)
+                if (touchInsetLeft != left || touchInsetTop != top ||
+                    touchInsetRight != right || touchInsetBottom != bottom) {
+                    touchInsetLeft = left; touchInsetTop = top
+                    touchInsetRight = right; touchInsetBottom = bottom
+                    raiz.requestLayout()
+                }
             }
             ins
         }
@@ -290,12 +298,29 @@ class NuvioActivity : SDLActivity() {
             window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = cutoutModoTv }
         }
         telaCheiaTouch()
+        ViewCompat.requestApplyInsets(window.decorView)
+    }
+
+    // System Back gestures reach this callback; physical Back already reaches
+    // SDL as key events. SDL's trapped default callback would discard gestures.
+    @Deprecated("Legacy Back callback used by SDLActivity")
+    override fun onBackPressed() {
+        if (campoAberto) {
+            fecharCampo("X")
+            return
+        }
+        if (mBrokenLibraries) return
+        SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_BACK)
+        SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_BACK)
     }
 
     private external fun nativeToqueCancelou()
 
     // LINK EXTERNO (docs/deeplink.md): o C valida; aqui so se limita o tamanho.
     private external fun nativeDeepLink(url: String)
+
+    fun tvHomeSupported(): Boolean = TvHome.supported(this)
+    fun tvHomePublish(json: String) = TvHome.publish(this, json)
 
     private fun entregarDeepLink(i: Intent?) {
         if (mBrokenLibraries || i?.action != Intent.ACTION_VIEW) return
@@ -571,13 +596,54 @@ class NuvioActivity : SDLActivity() {
     // para falhar. Chamado de fios de rede do C (nunca do fio de UI). Volta
     // [status 4 bytes big-endian][Retry-After seconds 4 bytes][body].
     fun httpPedir(metodo: String, url: String, cabs: String, corpo: ByteArray?, prazoMs: Int): ByteArray {
+        return httpPedirInterno(metodo, url, cabs, corpo, prazoMs, false, 0)
+    }
+
+    // Variante COM TETO (src/android.c android_http_teto): mesmo contrato do
+    // httpPedir, mas le no maximo teto + 1 bytes de corpo e solta a conexao.
+    // Sem isto um servidor desconhecido (kit de Home, catalogo) enchia a
+    // memoria antes do C poder recusar pelo tamanho. O byte a mais so avisa o
+    // C que havia mais; o corte exato no teto e no rede.c (viaAndroid).
+    fun httpPedirTeto(metodo: String, url: String, cabs: String, corpo: ByteArray?, prazoMs: Int, teto: Int): ByteArray {
+        return httpPedirInterno(metodo, url, cabs, corpo, prazoMs, false, teto)
+    }
+
+    // Variante VERIFICADA (F94, src/android.c android_http_seguro): reserva do
+    // download de artefato de release quando a libcurl nao sobe. Mesmo
+    // contrato, com duas diferencas: o redirect fica DESLIGADO e, numa resposta
+    // 3xx, o "corpo" devolvido e o Location ja resolvido contra a URL pedida
+    // (vazio quando nao ha Location ou ele e ilegivel). Quem decide o proximo
+    // salto — e aplica a lista oficial de anexos — e o C (viaAndroidSeguro,
+    // src/rede.c), um salto por chamada.
+    fun httpPedirSeguro(metodo: String, url: String, cabs: String, corpo: ByteArray?, prazoMs: Int): ByteArray {
+        return httpPedirInterno(metodo, url, cabs, corpo, prazoMs, true, 0)
+    }
+
+    // Le o corpo inteiro (teto <= 0) ou no maximo teto + 1 bytes.
+    private fun lerCorpo(ent: java.io.InputStream, teto: Int): ByteArray {
+        if (teto <= 0) return ent.readBytes()
+        val max = if (teto >= Int.MAX_VALUE - 1) Int.MAX_VALUE - 1 else teto + 1
+        val saida = java.io.ByteArrayOutputStream(minOf(max, 64 * 1024))
+        val buf = ByteArray(16 * 1024)
+        while (saida.size() < max) {
+            val k = ent.read(buf, 0, minOf(buf.size, max - saida.size()))
+            if (k < 0) break
+            saida.write(buf, 0, k)
+        }
+        return saida.toByteArray()
+    }
+
+    private fun httpPedirInterno(metodo: String, url: String, cabs: String, corpo: ByteArray?, prazoMs: Int, seguro: Boolean, teto: Int): ByteArray {
         var con: java.net.HttpURLConnection? = null
         return try {
+            if (seguro && !url.startsWith("https://")) {
+                throw java.io.IOException("url nao-https no modo seguro")
+            }
             con = java.net.URL(url).openConnection() as java.net.HttpURLConnection
             val prazo = if (prazoMs > 0) prazoMs else 20000
             con.connectTimeout = minOf(prazo, 10000)
             con.readTimeout = prazo
-            con.instanceFollowRedirects = true
+            con.instanceFollowRedirects = !seguro
             con.useCaches = false
             con.requestMethod = metodo
             con.setRequestProperty("User-Agent", "Nuvio/1.0 (webOS)")
@@ -591,8 +657,22 @@ class NuvioActivity : SDLActivity() {
                 con.outputStream.use { it.write(corpo) }
             }
             val st = con.responseCode
-            val ent = if (st >= 400) con.errorStream else con.inputStream
-            val dados = ent?.use { it.readBytes() } ?: ByteArray(0)
+            val dados = if (seguro && st in 300..399) {
+                // O corpo do 3xx NAO sai: no lugar vai o Location ABSOLUTO,
+                // resolvido contra a URL deste salto (o java trata /caminho,
+                // //host/caminho e ../x). Sem Location ou ilegivel: vazio, e o
+                // C recusa o salto.
+                try {
+                    val loc = con.getHeaderField("Location")
+                    if (loc == null) ByteArray(0)
+                    else java.net.URL(java.net.URL(url), loc).toExternalForm().toByteArray()
+                } catch (e: Exception) {
+                    ByteArray(0)
+                }
+            } else {
+                val ent = if (st >= 400) con.errorStream else con.inputStream
+                ent?.use { lerCorpo(it, teto) } ?: ByteArray(0)
+            }
             val raw = con.getHeaderField("Retry-After")?.trim().orEmpty()
             val retry = if (raw.isNotEmpty() && raw.all { it in '0'..'9' }) {
                 (raw.toLongOrNull() ?: Long.MAX_VALUE).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
@@ -750,6 +830,7 @@ class NuvioActivity : SDLActivity() {
         val ini = SystemClock.elapsedRealtime()
         vigia?.frente(false)
         NvPlayer.pausarPeloSistema()
+        NvExtra.pararTodos()
         val msPlayer = SystemClock.elapsedRealtime() - ini
         super.onPause()
         Log.i("nuvio", "[android] pausa: ${SystemClock.elapsedRealtime() - ini} ms no fio da interface (player $msPlayer ms)")
@@ -760,6 +841,7 @@ class NuvioActivity : SDLActivity() {
         fontImport.fechar()
         vigia?.parar()
         fecharRede()
+        NvExtra.pararTodos()
         NvPlayer.encerrar()
         val saindo = isFinishing
         super.onDestroy()
@@ -798,6 +880,30 @@ class NuvioActivity : SDLActivity() {
         fun env(k: String, v: String) = Os.setenv(k, v, true)
         env("NUVIO_INTERFACE_AUTO", if (automaticMobile) "1" else "0")
         env("NUVIO_DADOS", dados.path)
+        AudioFeedDiagnostics.enabled = getExternalFilesDir(null)?.let { File(it,"audio-feed-trace.enabled").isFile } == true
+        if(AudioFeedDiagnostics.enabled) getExternalFilesDir(null)?.let {
+            env("NUVIO_AUDIO_TRACE_COLD_MARKER",File(it,"audio-trace-cold.enabled").path)
+            env("NUVIO_AUDIO_TRACE_CONTROL_MARKER",File(it,"audio-trace-no-thumbnails.enabled").path)
+            Log.i("AudioFeedTrace","enabled coldCacheBypass=${File(it,"audio-trace-cold.enabled").isFile} thumbnailsSuppressed=${File(it,"audio-trace-no-thumbnails.enabled").isFile}")
+        }
+        getExternalFilesDir(null)?.let {
+            env("NUVIO_THUMBNAIL_SIZE_PROBE_MARKER", File(it, "thumbnail-size-probe.enabled").path)
+            // Source-scoped local A/B switches, sampled before native playback starts.
+            // Both fixes are enabled normally; local markers independently retain either baseline.
+            val sharedHeadroom = !File(it, "thumbnail-shared-headroom.disabled").isFile
+            val savedSourceContext = !File(it, "saved-source-context.disabled").isFile
+            env("NUVIO_THUMBNAIL_SHARED_HEADROOM", if (sharedHeadroom) "1" else "0")
+            env("NUVIO_SAVED_SOURCE_CONTEXT", if (savedSourceContext) "1" else "0")
+            Log.i("ThumbnailPolicy", "sharedHeadroom=$sharedHeadroom savedSourceContext=$savedSourceContext")
+            val currentRanges = File(it, "thumbnail-current-ranges.enabled").isFile
+            val denseHeaders = File(it, "thumbnail-dense-headers.enabled").isFile
+            env("NUVIO_THUMB_CURRENT_RANGES", if (currentRanges) "1" else "0")
+            env("NUVIO_THUMB_DENSE_HEADER_HINTS", if (denseHeaders) "1" else "0")
+            Log.i("ThumbnailPolicy", "currentRanges=$currentRanges denseHeaders=$denseHeaders")
+            val coverageAudit = File(it, "thumbnail-coverage-audit.enabled").isFile
+            env("NUVIO_THUMBNAIL_COVERAGE_AUDIT", if (coverageAudit) "1" else "0")
+            Log.i("ThumbnailPolicy", "coverageAudit=$coverageAudit")
+        }
         val regenerable = File(cacheDir, "regenerable").apply { mkdirs() }
         ApkCache.prune(File(regenerable, "atualizacao"), installedVersion(), null, ::apkVersion)
         val p2pCache = File(cacheDir, "engine").apply { mkdirs() }
@@ -1051,9 +1157,9 @@ class NuvioActivity : SDLActivity() {
         val c = campo ?: return
         val p = c.layoutParams as? RelativeLayout.LayoutParams ?: return
         fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
-        val left = dp(16) + touchInsetLeft
-        val right = dp(16) + touchInsetRight
-        val top = dp(12) + touchInsetTop
+        val left = dp(16)
+        val right = dp(16)
+        val top = dp(12)
         if (p.leftMargin == left && p.rightMargin == right && p.topMargin == top) return
         p.leftMargin = left; p.rightMargin = right; p.topMargin = top
         c.layoutParams = p
@@ -1338,9 +1444,9 @@ class NuvioActivity : SDLActivity() {
             // Guide/Menu open the full TV guide, including during live playback.
             KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_MENU -> KeyEvent.KEYCODE_F10
             KeyEvent.KEYCODE_PROG_BLUE, KeyEvent.KEYCODE_BOOKMARK -> KeyEvent.KEYCODE_S
-            // Info (i) = registro (enviar o log), como a vermelha/verde.
-            KeyEvent.KEYCODE_PROG_RED, KeyEvent.KEYCODE_PROG_GREEN,
-            KeyEvent.KEYCODE_INFO -> KeyEvent.KEYCODE_F9
+            // Info reaches the playback panel; red/green retain diagnostics.
+            KeyEvent.KEYCODE_INFO -> KeyEvent.KEYCODE_I
+            KeyEvent.KEYCODE_PROG_RED, KeyEvent.KEYCODE_PROG_GREEN -> KeyEvent.KEYCODE_F9
             // CH+/CH- vao como F7/F8 e o C decide (main.c): troca de canal com
             // canal na tela; fora disso, CH+ = AZUL e CH- = Spotlight, porque a
             // TCL e a maioria dos controles Android TV nao tem teclas coloridas

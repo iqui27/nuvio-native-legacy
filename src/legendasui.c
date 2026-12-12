@@ -113,6 +113,7 @@ int legendasui_montar(const VideoFaixa *const *emb, int nEmb,
     c->leg = add[i];
     legendasui_id_addon(&add[i], c->id);
     c->indice = i;
+    if (ling_nome_sdh(add[i].arquivo) || ling_nome_sdh(add[i].rotulo)) c->tipo = LING_LEG_SDH;
     snprintf(c->idioma, sizeof c->idioma, "%s", add[i].idioma);
     snprintf(c->rotulo, sizeof c->rotulo, "%s", add[i].rotulo);
     snprintf(c->origem, sizeof c->origem, "%s", add[i].provedor);
@@ -135,7 +136,11 @@ int legendasui_montar(const VideoFaixa *const *emb, int nEmb,
 }
 
 const char *legendasui_tipo_rotulo(const LegUiCand *c) {
-  if (!c || !c->embutida) return NULL;
+  if (!c) return NULL;
+  if (!c->embutida) {
+    const char *r = c->tipo == LING_LEG_SDH ? ling_tipo_legenda_rotulo(c->tipo) : NULL;
+    return r ? i18n(r) : NULL;
+  }
   if (c->tipo == LING_LEG_COMUM) return c->completaPar ? i18n("Legenda completa") : NULL;
   { const char *r = ling_tipo_legenda_rotulo(c->tipo); return r ? i18n(r) : NULL; }
 }
@@ -147,17 +152,33 @@ int legendasui_cand_secundaria_ok(const LegUiCand *c) {
 // --- the live snapshot -------------------------------------------------------------
 static LegUiCand cand[LEGUI_MAX_CAND];
 static int nCand;
+static int capOk, capCanal;
+static uint64_t capVersao, capEmb, candVersao;
 
 static int nEmbVivo(void) { int n = video_n_legenda(); return n > NV_FAIXA_MAX ? NV_FAIXA_MAX : n < 0 ? 0 : n; }
 static void capturar(void) {
   const VideoFaixa *emb[NV_FAIXA_MAX];
   Legenda *add = NULL;
-  int nE = nEmbVivo(), nA = 0, i;
-  for (i = 0; i < nE; i++) emb[i] = video_legenda(i);
+  int nE = nEmbVivo(), nA = 0, i, canal = player_id_canal()[0] != 0;
+  uint64_t versao = canal ? 0 : addons_legendas_versao();
+  uint64_t h = 14695981039346656037ULL ^ (uint64_t)nE;
+  // Embedded tracks may change in place after the MKV probe, even at the same count.
+  for (i = 0; i < nE; i++) {
+    const VideoFaixa *f = emb[i] = video_legenda(i);
+    h = (h ^ (f != NULL)) * 1099511628211ULL;
+    if (!f) continue;
+    h = (h ^ (unsigned)f->numero) * 1099511628211ULL;
+    h = (h ^ (unsigned)f->tipoLeg) * 1099511628211ULL;
+    h = (h ^ (unsigned)f->letreiro) * 1099511628211ULL;
+    h = fnv(fnv(fnv(fnv(h, f->idioma), f->rotulo), f->nome), f->codec);
+  }
+  if (capOk && canal == capCanal && versao == capVersao && h == capEmb) return;
   // Live channels have no addon subtitles (faixas.c, tests/faixas_canal).
-  if (!player_id_canal()[0] && (add = malloc(sizeof *add * LEG_MAX)))
+  if (!canal && (add = malloc(sizeof *add * LEG_MAX)))
     nA = addons_legendas_copiar(add, LEG_MAX, NULL, NULL);
   nCand = legendasui_montar(emb, nE, add, nA, cand, LEGUI_MAX_CAND);
+  capOk = canal || add != NULL; capCanal = canal; capVersao = versao; capEmb = h;
+  candVersao++;
   free(add);
 }
 
@@ -184,7 +205,7 @@ void legendasui_definir_sync(const LegendasSyncProvider *p) {
 }
 
 // --- rows --------------------------------------------------------------------------
-typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_PAR } LuiTipo;
+typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_PAR, LR_MANTER_TEMP } LuiTipo;
 typedef struct {
   LuiTipo tipo;
   int slot, cand;
@@ -261,13 +282,15 @@ static int recomendada(const char *pref, int secundaria) {
     for (i = 0; i < nCand; i++) if (cand[i].embutida) {
       emb[ne] = cand[i].idioma; tipos[ne] = cand[i].tipo; mapa[ne++] = i;
     }
-    r = ling_legenda_auto_tipo(pref, "", 0, emb, tipos, ne, 1, NULL, 0, 1);
+    r = ling_legenda_auto_tipo2(pref, "", 0, ajustes_legenda_evitar_sdh(), emb, tipos, ne, 1, NULL, 0, 1);
     if (r >= 0) return mapa[r];
   }
   add = malloc(sizeof *add * LEG_MAX);
   if (!add) return -1;
   for (i = 0; i < nCand && na < LEG_MAX; i++)
-    if (!cand[i].embutida && (!secundaria || legendasui_cand_secundaria_ok(&cand[i]))) {
+    if (!cand[i].embutida && (!secundaria || legendasui_cand_secundaria_ok(&cand[i])) &&
+        (!ajustes_legenda_evitar_sdh() || (cand[i].tipo != LING_LEG_SDH &&
+         !ling_nome_sdh(cand[i].leg.arquivo) && !ling_nome_sdh(cand[i].leg.rotulo)))) {
       add[na] = cand[i].leg; mapa[na++] = i;
     }
   r = legauto_escolher(add, na, pref, legauto_midia(video_url_atual()), NULL, 0, 0);
@@ -282,19 +305,10 @@ static int recomendada(const char *pref, int secundaria) {
 static uint64_t recHashStr(uint64_t h, const char *s) { while (*s) h = h * 33u + (unsigned char)*s++; return h; }
 static uint64_t recAssinatura(void) {
   uint64_t h = 5381u;
-  int i;
   h = recHashStr(h, prefLinha(0)); h = recHashStr(h, prefLinha(1));
   h = recHashStr(h, legauto_midia(video_url_atual()));
-  h = h * 33u + (uint64_t)nCand;
-  for (i = 0; i < nCand; i++) {
-    h = h * 33u + (uint64_t)(cand[i].embutida ? 1 : 0) * 3u + (uint64_t)(cand[i].tipo + 1);
-    h = recHashStr(h, cand[i].idioma); h = recHashStr(h, cand[i].id);
-    if (!cand[i].embutida) {
-      h = recHashStr(h, cand[i].leg.url); h = recHashStr(h, cand[i].leg.arquivo);
-      h = recHashStr(h, cand[i].formato);
-    }
-  }
-  return h;
+  h = h * 33u + (uint64_t)(ajustes_legenda_evitar_sdh() ? 1 : 0);
+  return h * 33u + candVersao;
 }
 static int recP = -2, recQ = -2;   // cache de montarLinhas; -2 = nunca calculado
 static uint64_t recAssin;
@@ -324,6 +338,7 @@ static void montarLinhas(void) {
     }
     p = recP; q = recQ;
     linhaFixa(LR_NENHUMA, 0, "p|-");
+    if (faixas_legenda_temporaria_ativa()) linhaFixa(LR_MANTER_TEMP, 0, "temp|manter");
     if (p >= 0) linhaCandidata(p, 0, "rec|p");
     if (q >= 0 && q != p) linhaCandidata(q, 0, "rec|s");
     // A principal ATIVA que nao e nenhuma das recomendadas (escolha manual,
@@ -345,6 +360,7 @@ static void montarLinhas(void) {
     linhaFixa(LR_ALVO, alvo, "m|alvo");
     linhaFixa(LR_ATRASO, alvo, "m|atraso");
     linhaFixa(LR_NENHUMA, alvo, "m|-");
+    if (!ver && faixas_legenda_temporaria_ativa()) linhaFixa(LR_MANTER_TEMP, 0, "temp|manter");
     // Sem idioma preferido (ou com "mostrar todas") o painel abre direto aqui
     // e a linha do AutoSync, que so existia em Recomendadas, sumia.
     if (!ver && estadoSync(alvo)) linhaFixa(LR_SYNC, alvo, alvo ? "m|sync|s" : "m|sync|p");
@@ -373,8 +389,15 @@ static void montarLinhas(void) {
   }
   // FOCUS BY IDENTITY: find the row with the remembered key; if it vanished
   // (a list was replaced), stay at the same position and adopt that row.
-  for (i = 0; i < nLinhasV; i++) if (!strcmp(linhas[i].chave, focoChave)) break;
-  if (i < nLinhasV) foco = i;
+  // #681: the key is a hash of provider+URL, and two addons CAN return the
+  // same file (same URL, dup rows). Picking the FIRST match pulled the focus
+  // back one row on every key press, so the last row was unreachable. Keep
+  // the match nearest the previous position instead.
+  { int best = -1;
+    for (i = 0; i < nLinhasV; i++)
+      if (!strcmp(linhas[i].chave, focoChave) && (best < 0 || abs(i - foco) < abs(best - foco))) best = i;
+    i = best; }
+  if (i >= 0) foco = i;
   else {
     if (foco >= nLinhasV) foco = nLinhasV - 1;
     if (foco < 0) foco = 0;
@@ -614,7 +637,7 @@ int legendasui_evento(const SDL_Event *e) {
       int n = nAcoes(l->slot, rot, 4);
       if (n > 0 && syncAcao + d >= 0 && syncAcao + d < n) { syncAcao += d; return LEGUI_TRATADO; }
     }
-    if (d > 0 || (d < 0 && foco == 0)) return LEGUI_ESTILO;
+    if (d > 0) return LEGUI_ESTILO;
     return LEGUI_TRATADO;
   }
   if (ok) {
@@ -625,6 +648,10 @@ int legendasui_evento(const SDL_Event *e) {
         montarLinhas(); focar(nLinhasV > 3 ? 3 : 0);
         break;
       case LR_NENHUMA: escolher(l->slot, NULL); break;
+      case LR_MANTER_TEMP:
+        faixas_legenda_temporaria_manter();
+        montarLinhas();
+        break;
       case LR_PAR: // already playing: keep the current pair without reloading
         break;
       case LR_CAND: escolher(l->slot, l->cand >= 0 ? &cand[l->cand] : NULL); break;
@@ -721,8 +748,9 @@ static void rosto(GfxRect r, const char *idioma, const char *icone, int sel, flo
 }
 
 // Slot marker pill at the right edge; returns its width.
-static float pilulaSlot(int slot, float xDir, float yc, int sel, float a) {
-  TxtLinha t = txt_linha(TXT_ILHA_APOIO, slot ? "Secundária" : "Principal", 243, 242, 239, sel ? 230 : 150);
+static float pilulaSlot(int slot, int temp, float xDir, float yc, int sel, float a) {
+  const char *rot = slot ? "Secundária" : (temp ? "Temporária" : "Principal");
+  TxtLinha t = txt_linha(TXT_ILHA_APOIO, i18n(rot), 243, 242, 239, sel ? 230 : 150);
   float w = (float)t.w + 24.0f, h = (float)t.h + 10.0f;
   GfxRect r = { xDir - w, yc - h * 0.5f, w, h };
   gfx_cor(r, 0.5f, 1, 1, 1, (slot ? 0.06f : 0.10f) * a);
@@ -818,6 +846,11 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
       *icone = "pl_eye-off";
       *ativo = l->slot ? !legenda2_identidade()[0] : !legendasui_slot_identidade(0)[0];
       break;
+    case LR_MANTER_TEMP:
+      snprintf(nome, tn, "%s", i18n("Manter ligada"));
+      snprintf(sub, ts, "%s", i18n("Legenda temporária"));
+      *icone = "pl_check";
+      break;
     case LR_MAIS:
       snprintf(nome, tn, "%s", i18n("Todas as legendas"));
       snprintf(sub, ts, "%s", i18n("Todas as legendas, com detalhes"));
@@ -851,11 +884,12 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
         if (!c->embutida && strcmp(c->rotulo, c->arquivo) && !nomeInutil(c, c->rotulo)) juntar(sub, ts, c->rotulo);
         if (!mais && !ver) {
           juntar(sub, ts, c->embutida ? i18n("Embutida") : c->origem);
+          if (!strcmp(c->formato, "PGS")) juntar(sub, ts, i18n("Imagem (PGS)"));
           juntar(sub, ts, legendasui_tipo_rotulo(c));
         } else {
         const char *marca = c->embutida ? faixas_legenda_marca(c->indice) : NULL;
         juntar(sub, ts, c->embutida ? i18n("Embutida") : c->origem);
-        juntar(sub, ts, c->formato);
+        juntar(sub, ts, !strcmp(c->formato, "PGS") ? i18n("Imagem (PGS)") : c->formato);
         { const char *t = legendasui_tipo_rotulo(c);
           if (t && !strstr(nome, t)) juntar(sub, ts, t); }
         juntar(sub, ts, c->arquivo);
@@ -910,7 +944,7 @@ static void desenharLinha(const LuiLinha *l, int idx, int sel, float x, float y,
     // needs the width next to the < action > discs.)
     // In "Mais opções" the slot is the "Usar como" row at the top: no pill per
     // row, so the details (release name) get the width.
-    if (ativo) dir -= pilulaSlot(l->slot, dir, y + LU_LN_H * 0.5f, sel, aL) + 12.0f;
+    if (ativo) dir -= pilulaSlot(l->slot, l->slot == 0 && faixas_legenda_temporaria_ativa(), dir, y + LU_LN_H * 0.5f, sel, aL) + 12.0f;
   }
   // O chevron diz "tem mais atras deste OK" (o das Ajustes): a linha com acoes
   // (segure OK) e "Todas as legendas". Mesmo icone do resto do app.
@@ -918,16 +952,6 @@ static void desenharLinha(const LuiLinha *l, int idx, int sel, float x, float y,
     gfx_icone((GfxRect){ dir - 24.0f, y + (LU_LN_H - 24.0f) * 0.5f, 24.0f, 24.0f }, "pl_chevron-right", 1, 1, 1, (sel ? 0.9f : 0.5f) * aL);
     if (pont && l->tipo != LR_MAIS) ponteiro_alvo(dir - 40.0f, y, 40.0f, LU_LN_H, ponteiroLinha, ponteiroMenuAbrir, idx, 0);
     dir -= 24.0f + 10.0f;
-    // Dono, 11/10: a linha em foco diz que segurar abre mais ("hold to more"),
-    // na mesma pilula de tecla do rodape.
-    if (sel && !menu && l->tipo != LR_MAIS) {
-      const char *k[1] = { "Segure OK" }, *r[1] = { "Mais opções" };
-      dir -= plrui_dicas(k, r, 1, dir, y + LU_LN_H * 0.5f, 1, 0.8f * aL) + 12.0f;
-    }
-  } else if ((mais || ver) && sel && !menu && l->tipo == LR_CAND) {
-    // Na lista inteira o segurar tambem abre o menu da linha: a mesma dica.
-    const char *k[1] = { "Segure OK" }, *r[1] = { "Mais opções" };
-    dir -= plrui_dicas(k, r, 1, dir, y + LU_LN_H * 0.5f, 1, 0.8f * aL) + 12.0f;
   }
   if (l->tipo == LR_SYNC && sel) {
     // The chosen action between < > discs; a disc dims with nothing beyond it.
@@ -1096,31 +1120,6 @@ void legendasui_corpo(GfxRect c, float a) {
     if (aviso[0] && (Sint32)(avisoAte - SDL_GetTicks()) > 0) {
       TxtLinha l = txt_linha_corta(TXT_ILHA_APOIO, aviso, 255, 214, 120, 255, w - 20.0f);
       txt_desenhar_alpha(l, x0 + 10.0f, yc - (float)l.h * 0.5f, a);
-    } else {
-      char q[32];
-      // "Segure OK" saiu daqui: a linha em foco ja diz (Mais opcoes).
-      const char *k[3] = { "OK", "\xe2\x86\x92", "Voltar" };
-      const char *rt[3] = { "Usar", "Estilo", mais || ver ? "Voltar" : "Fechar" };
-      const char *km[2] = { "OK", "Voltar" }, *rm[2] = { "Usar", "Fechar" };
-      int naSync = nLinhasV && linhas[foco].tipo == LR_SYNC, nf = 0, pf = 0;
-      // The AutoSync row is not a choice: it is left out of "N de M", which
-      // disappears on it, and the hints say what OK does there.
-      for (i = 0; i < nLinhasV; i++) if (linhas[i].tipo != LR_SYNC) { nf++; if (i <= foco) pf = nf; }
-      if (!naSync) {
-        snprintf(q, sizeof q, i18n("%d de %d"), nf ? pf : 0, nf);
-        { TxtLinha l = txt_linha(TXT_ILHA_APOIO, q, 243, 242, 239, 115);
-          txt_desenhar_alpha(l, x0 + 10.0f, yc - (float)l.h * 0.5f, a); }
-        if (menu) plrui_dicas(km, rm, 2, x0 + w - 10.0f, yc, 1, a);
-        else plrui_dicas(k, rt, 3, x0 + w - 10.0f, yc, 1, a);
-      } else {
-        const char *rot[4], *ks[3] = { "OK", "\xe2\x86\x90 \xe2\x86\x92", "Voltar" };
-        int n = nAcoes(linhas[foco].slot, rot, 4);
-        const char *rs[3] = { n ? rot[syncAcao < n ? syncAcao : 0] : "", "Op\xc3\xa7\xc3\xa3o", "Fechar" };
-        if (n == 1) { const char *k2[2] = { "OK", "Voltar" }, *r2[2] = { rot[0], "Fechar" };
-          plrui_dicas(k2, r2, 2, x0 + w - 10.0f, yc, 1, a); }
-        else if (n) plrui_dicas(ks, rs, 3, x0 + w - 10.0f, yc, 1, a);
-        else plrui_dicas(ks + 2, rs + 2, 1, x0 + w - 10.0f, yc, 1, a);
-      }
     } }
   if (menu) {
     // The island clips its body; the side menu extends outside that rectangle.
@@ -1219,11 +1218,13 @@ static VideoLegendaEstilo estiloSecundario(const VideoLegendaEstilo *e, TxtEstil
 void legendasui_desenhar_secundaria(const LegendasGeo *g) {
   LegendaCue cues[LEGENDA_SIMULTANEAS];
   Leg2Linha ln[LEG2_LINHAS];
-  const VideoLegendaEstilo *principal = player_leg_estilo();
+  const VideoLegendaEstilo *principal = player_leg_estilo_efetivo();
   VideoLegendaEstilo secundario;
   const VideoLegendaEstilo *e = &secundario;
   int n, i, nl = 0, r, gg, b, fundo, borda, posicao = ajustes_leg2_posicao();
-  float topo, x0 = 60.0f, x1 = 60.0f + larguraSecundaria(), alpha, y, altura = 0.0f;
+  float topo, x0 = 60.0f, x1 = 60.0f + larguraSecundaria(), alpha, bgAlpha, y, altura = 0.0f;
+  float xs[LEG2_LINHAS];
+  int vao;
   TxtEstilo est;
   GfxRect il;
   bandaFim = 0.0f;
@@ -1234,7 +1235,9 @@ void legendasui_desenhar_secundaria(const LegendasGeo *g) {
   n = legenda2_cues(g->pos, cues, LEGENDA_SIMULTANEAS);
   if (n <= 0) return;
   secundario = estiloSecundario(principal, &est, &r, &gg, &b, &fundo, &borda);
-  alpha = (e->opacidade == 3 ? .25f : e->opacidade == 2 ? .5f : e->opacidade == 1 ? .75f : 1.f) * g->alpha;
+  alpha = leg_opacidade_alpha(e->opacidade) * g->alpha;
+  bgAlpha = (float)video_leg_fundo_opacidade(e) / 100.0f * g->alpha;
+  vao = video_leg_espaco(e);
   topo = 48.0f + 72.0f * (g->osd < 0 ? 0 : g->osd > 1 ? 1 : g->osd);
   if (g->videoY > topo) topo = g->videoY + 24.0f;   // letterbox: start on the picture
   if (posicao < 0 && !g->junto && plrilha_rect(&il)) {
@@ -1249,10 +1252,10 @@ void legendasui_desenhar_secundaria(const LegendasGeo *g) {
   }
   for (i = 0; i < n && nl < LEG2_LINHAS; i++)
     nl += quebrar(&cues[i], e, est, r, gg, b, borda, ajustes_leg_borda_rgb(e->corBorda), x1 - x0, ln + nl, LEG2_LINHAS - nl);
+  for (i = 0; i < nl; i++) altura += (float)ln[i].cor.h + (i ? (float)vao : 0.0f);
   if (g->junto || posicao >= 0) {
     // Stacked: the whole block ends just above the primary (2-line cues grow
     // upward, never over it) and stays inside the picture.
-    for (i = 0; i < nl; i++) altura += (float)ln[i].cor.h + (i ? 5.0f : 0.0f);
     if (posicao >= 0)
       topo = g->baseY - deslocamentoPosicao(principal->posicao) + deslocamentoPosicao(posicao) - altura;
     else topo = g->baseY - 10.0f - altura;
@@ -1260,12 +1263,25 @@ void legendasui_desenhar_secundaria(const LegendasGeo *g) {
   }
   y = topo;
   for (i = 0; i < nl; i++) {
+    const TxtLinha *l = &ln[i].cor;
+    xs[i] = (x0 + x1) * 0.5f - (float)l->w * 0.5f;
+  }
+  // UMA caixa para o bloco inteiro: a segunda legenda tinha o mesmo defeito da
+  // principal (uma caixa por linha, sobrepostas no encontro).
+  if (fundo && bgAlpha > 0.0f && nl > 0) {
+    float bx0 = xs[0], bx1 = xs[0] + ln[0].cor.w;
+    for (i = 1; i < nl; i++) {
+      if (xs[i] < bx0) bx0 = xs[i];
+      if (xs[i] + ln[i].cor.w > bx1) bx1 = xs[i] + ln[i].cor.w;
+    }
+    gfx_cor((GfxRect){ bx0 - 18.0f, y - 6.0f, bx1 - bx0 + 36.0f, altura + 12.0f },
+            .16f, 0, 0, 0, bgAlpha);
+  }
+  for (i = 0; i < nl; i++) {
     TxtLinha l = ln[i].cor;
-    float x = (x0 + x1) * 0.5f - (float)l.w * 0.5f;
-    if (fundo) gfx_cor((GfxRect){ x - 18, y - 6, (float)l.w + 36, (float)l.h + 12 }, .16f, 0, 0, 0, fundo * .16f * alpha);
-    txt_desenhar_borda(ln[i].borda, x, y, borda, alpha);
-    txt_desenhar_alpha(l, x, y, alpha);
-    y += (float)l.h + 5.0f;
+    txt_desenhar_borda(ln[i].borda, xs[i], y, borda, alpha);
+    txt_desenhar_alpha(l, xs[i], y, alpha);
+    y += (float)l.h + (float)vao;
   }
   if (posicao < 0 && !g->junto) bandaFim = y;
 }
@@ -1275,7 +1291,7 @@ void legendasui_desenhar_secundaria(const LegendasGeo *g) {
 float legendasui_altura_secundaria(const LegendasGeo *g) {
   LegendaCue cues[LEGENDA_SIMULTANEAS];
   Leg2Linha ln[LEG2_LINHAS];
-  const VideoLegendaEstilo *principal = player_leg_estilo();
+  const VideoLegendaEstilo *principal = player_leg_estilo_efetivo();
   VideoLegendaEstilo secundario;
   const VideoLegendaEstilo *e = &secundario;
   int n, i, nl = 0, r, gg, b, fundo, borda;
@@ -1288,7 +1304,7 @@ float legendasui_altura_secundaria(const LegendasGeo *g) {
   secundario = estiloSecundario(principal, &est, &r, &gg, &b, &fundo, &borda);
   for (i = 0; i < n && nl < LEG2_LINHAS; i++)
     nl += quebrar(&cues[i], e, est, r, gg, b, borda, ajustes_leg_borda_rgb(e->corBorda), larguraSecundaria(), ln + nl, LEG2_LINHAS - nl);
-  for (i = 0; i < nl; i++) altura += (float)ln[i].cor.h + (i ? 5.0f : 0.0f);
+  for (i = 0; i < nl; i++) altura += (float)ln[i].cor.h + (i ? (float)video_leg_espaco(e) : 0.0f);
   return altura;
 }
 

@@ -9,7 +9,9 @@
 // Os valores sao gravados em <dir>/ajustes.txt, uma chave por linha.
 #ifndef NV_AJUSTES_H
 #define NV_AJUSTES_H
+int ajustes_tv_home(void);
 #include <SDL2/SDL.h>
+#include <stdint.h>
 #include "idiomacod.h"
 #include "gfx.h"
 #include "video.h"
@@ -21,6 +23,8 @@
 #endif
 
 int  ajustes_iniciar(void);
+void ajustes_suspender(void);
+void ajustes_retomar(void);
 // Per device: 0 = TV (default), 1 = Mobile. Applied before the initial viewport.
 int  ajustes_interface_mobile(void);
 
@@ -34,6 +38,7 @@ int  ajustes_quer_sair(void);
 // 1 quando a linha "Addons" foi acionada. Lido e zerado na chamada.
 int  ajustes_pediu_addons(void);
 int  ajustes_pediu_dicascontrole(void); // Settings > About and help
+int  ajustes_pediu_sessao_sala(void);   // Settings > Account and services > Session (salaui.h)
 int  ajustes_pediu_novidades20(void);   // OK em Sobre e ajuda › Novidades 2.0: o app.c abre o guia
 int  ajustes_pediu_plugins(void);   // OK em Plugins (F09): o app.c abre a tela   // 1 quando o Back deve fechar a tela
 int  ajustes_pediu_diagnostico(void);
@@ -44,6 +49,7 @@ int  ajustes_menu_explorar(void);
 int  ajustes_menu_guia(void);
 int  ajustes_menu_agenda(void);
 int  ajustes_menu_perfil(void);
+int  ajustes_menu_esportes(void);
 // "Trailer do cartaz em foco" (#124; tres modos desde 08/10/2026). Na conta
 // continua o booleano do web (focusedPosterBackdropTrailerEnabled): true =
 // qualquer modo ligado. O modo seguro devolve DESLIGADO.
@@ -64,13 +70,17 @@ int  ajustes_gpu_efeitos(void);
 void ajustes_abrir_na_cor(void);
 // Atalho do cartão de novidades para a tipografia da interface.
 void ajustes_abrir_na_fonte(void);
+void ajustes_abrir_fileiras(void);
 // Atalhos do cartao da 1.6.0: Ajustes › Layout na linha "Layout da home", e
 // Ajustes › Aparência na linha "Interface de vidro". Mesma regra da cor.
 void ajustes_abrir_no_layout(void);
 void ajustes_abrir_no_vidro(void);
+// Capture previews: the next Settings opening starts in category `s`.
+void ajustes_abrir_na_secao(int s);
 // O "Reconectar" do modal do Trakt na ilha (02/10): pousa na linha do Trakt,
 // onde o OK comeca o pareamento.
 void ajustes_abrir_no_trakt(void);
+void ajustes_abrir_no_gosto(void);
 // Fontes e addons > Escolha da fonte, na linha "Espera pelos add-ons": o destino
 // do OK na explicacao da espera na ilha do player (#202).
 void ajustes_abrir_na_espera_fonte(void);
@@ -80,12 +90,14 @@ void ajustes_abrir_na_espera_fonte(void);
 // (ajustes_pediu_novidades, lido e zerado pelo app.c).
 void ajustes_abrir_no_guia(int daNovidades);
 int  ajustes_pediu_novidades(void);
+void ajustes_abrir_byok_editor(void);
 // O guia esta na tela (por cima das ilhas de Ajustes).
 int  ajustes_guia_aberto(void);
 // Os atalhos "Abrir o Guia de TV / a Biblioteca / a Agenda / o Explorar /
 // Perfil e Stats" do guia: 1..5 na ordem, lido e zerado pelo app.c.
 enum { AJ_TELA_GUIA_TV = 1, AJ_TELA_BIBLIOTECA, AJ_TELA_AGENDA, AJ_TELA_EXPLORAR, AJ_TELA_PERFIL };
 int  ajustes_pediu_tela(void);
+int  ajustes_pediu_trocar_perfil(void);
 // O guia para o Spotlight no modo guia (spot_abrir_guia): as entradas que
 // casam com `consulta` (titulo antes de texto), os textos de cada uma e a
 // imagem dela; ajustes_guia_ir abre o guia na entrada.
@@ -121,6 +133,10 @@ int ajustes_animacoes_reduzidas_usuario(void);
 int ajustes_esmaecer(void);
 int ajustes_brilho_player(void);
 int ajustes_tunneling(void); // Android-only tunneled playback; default off.
+int ajustes_android_estereo(void); // Android-only optional PCM stereo downmix; default off.
+int ajustes_abrir_tocando(void); // "Abrir tocando" (minhanoite.h); default off.
+int ajustes_barras_pretas(void); // Android-only black letterbox bars; default off.
+int ajustes_afr(void);       // #641 Android-only display refresh-rate match; default off.
 int ajustes_hdr_interface(void); // Experimental Android HDR output; default off.
 int ajustes_hdr_ui(void);   // #205: 1 = Automatico (padrao), 0 = Desligado
 // #202: -1 = ultimo modo usado (padrao); 0..7 = PlrAspecto aplicado ao abrir o video.
@@ -128,6 +144,16 @@ int ajustes_proporcao_padrao(void);
 int ajustes_descanso_estilo(void);   // ESM_ESTILO_* (esmaecer.h)
 int ajustes_descanso_fonte(void);    // DESC_FONTE_* (descanso.h)
 int ajustes_dolby_vision(void);
+// FAROL (#34): overrides so desta reproducao (memoria, nunca gravam) e o
+// ajuste gravado de Dolby Vision. ajustes_dolby_vision()/ajustes_dv_mkv()/
+// ajustes_buffer_preset() ja devolvem o efeito do override.
+void ajustes_farol_buffer_maior(int on);
+int  ajustes_farol_buffer_maior_ativo(void);
+void ajustes_farol_hdr_off(int on);
+int  ajustes_farol_hdr_off_ativo(void);
+int  ajustes_dolby_vision_gravado(void);
+// 0 = ok ou sem mudanca; -1 = a gravacao falhou (a memoria mudou, o disco nao).
+int  ajustes_dolby_vision_definir(int ligado);
 int ajustes_dolby_atmos(void);
 // pauseOverlayEnabled: o painel de ficha que sobe alguns segundos depois de
 // pausar o video. Ver pausao.h.
@@ -139,9 +165,14 @@ int ajustes_pausa_comentarios(void);
 int ajustes_pausa_notas(void);
 // Elenco (fotos, nomes, papeis) no painel de pausa. Desligado de fabrica.
 int ajustes_pausa_elenco(void);
+// Tela ambiente (ambiente.h): a arte do titulo em tela cheia por baixo do
+// painel de pausa, numa pausa longa. Ligado de fabrica.
+int ajustes_pausa_ambiente(void);
 int ajustes_classif_player(void);   // 1 = mostra a classificacao/guia parental no player (padrao)
 // "O que achou?" nos creditos (reacao.h). Ligado de fabrica.
 int ajustes_reacao_creditos(void);
+// "Pegou no sono" (dormiu.h): detecta sessao que morreu tocando. Ligado de fabrica.
+int ajustes_dormiu(void);
 // Formato do player (4K, HDR, Atmos, idioma do audio). Estilo: PLR_FMT_*; padrao
 // Pilula; a posicao e outro ajuste (PLR_POS_*).
 enum { PLR_FMT_TEXTO = 0, PLR_FMT_PILULA, PLR_FMT_MARCAS, PLR_FMT_SELOS, PLR_FMT_OFF, PLR_FMT_N };
@@ -160,6 +191,8 @@ int ajustes_proximo_auto(void);
 int ajustes_proximo_contagem(void);
 // Pula os creditos sozinho, so com inicio e fim reais do marcador (desligado de fabrica).
 int ajustes_pular_creditos(void);
+// feat/mkv-chapter-segments: marcas de capitulo, nome e fileira do CIMA no player.
+int ajustes_capitulos(void);
 // Medidor de desempenho na ilha do relogio (desempenho.h): Desempenho desta TV,
 // local. 0 = desligado, 1 = Minimo, 2 = Menor, 3 = Grande (DS_* de desempenho.h).
 int ajustes_medidor_desempenho(void);
@@ -185,6 +218,8 @@ int ajustes_fonte_primeira(void);
 // #400: ordem visual do addon, local; nao altera autoplay.
 int ajustes_fonte_ordem_addon(void);
 // 1 = a folha de Fontes mostra o nome e a descricao do addon como vieram.
+// 0 = DV without fallback, 1 = audio, 2 = video decoder limits; device-local.
+int ajustes_fonte_ocultar(int regra);
 int ajustes_fonte_texto_addon(void);
 int ajustes_fonte_texto_logo(void);
 // "Outra fonte se falhar": quantas OUTRAS fontes o automatico tenta quando a
@@ -210,6 +245,7 @@ int ajustes_fonte_grupo_sessoes(void);
 // Reusar o ultimo link (fontevolta.h): 1 = ligado; e a validade em segundos.
 int ajustes_link_reusar(void);
 int ajustes_log_rede(void);   // pagina de registro na rede local (logrede.h)
+int ajustes_diagnostics_qr(void); // cartao de download do registro (celbotao.h)
 unsigned ajustes_link_prazo_s(void);
 int ajustes_fonte_escopo(void);
 int ajustes_fonte_regex_modo(void);
@@ -223,9 +259,16 @@ int ajustes_fonte_hdr(void);
 // 1 = a escolha automatica prefere fontes que anunciam o Idioma do audio
 // (ling_audio) ou audio duplo, na mesma resolucao; nunca filtra (fontenota.h).
 int ajustes_fonte_idioma_audio(void);
+int ajustes_p2p_prazo_metadados_s(void);
+int ajustes_folha_classica(void);
+int ajustes_fonte_carga_brilho_alto(void);
+int ajustes_det_fonte_antecipada(void);
+int ajustes_direct_cache_usb(void);
 
 // Idioma da interface: um IDIOMA_* de idiomacod.h (pt, en, ro, uk, ru, fr, de, es). Valor
 // gravado fora do intervalo (arquivo editado a mao) cai em portugues.
+// "Peça como fala" (pecatv.h): 1 = ligado (local, padrao Ligado).
+int ajustes_peca(void);
 int ajustes_idioma(void);
 // 1 so quando e ingles. Os textos montados com "%d.%d" e o formato de data
 // americano usam isto; romeno, ucraniano, russo, frances, alemao e espanhol usam virgula decimal e data
@@ -250,6 +293,11 @@ void ajustes_log_vazar(void);   // imprime as rajadas de mudanca paradas (a cada
 // ajustes.c para o motivo de nao ser a paleta inteira. Branco e o padrao, que
 // e exatamente o anel que sempre existiu.
 void ajustes_acento(float *r, float *g, float *b);
+// Entrada sem perfil (Fluxo 00): usa NV_C_ACCENT no tema nao escolhido e
+// preserva os temas fixos. Comecar e Perfis exigem tinta com contraste de 4,5:1.
+// Passe 0 para sair. Devolve o estado anterior.
+enum { AJ_ACENTO_ENTRADA_PADRAO = 1, AJ_ACENTO_ENTRADA_CONTRASTE };
+int ajustes_acento_entrada(int modo);
 // 0 = tema fixo; CORVIVA_SIMPLES ("Da arte"), _GRADIENTE, _IMERSIVA,
 // _TEXTURA ou _TEXTURA_SUTIL: o destaque segue a arte do titulo em cena
 // (corviva.h). Sao LOCAIS: nao sobem para a conta e a conta nao os desfaz (ver
@@ -273,14 +321,21 @@ int  ajustes_addons_do_principal(void);
 void ajustes_definir_vidro(int ligado);
 // P2P EXPERIMENTAL (p2p.h). Desligado de fabrica. O endereco (o servidor de
 // streaming do Stremio na rede local) e por aparelho, em p2p.txt.
+void ajustes_definir_servidores(int ligado);
 int  ajustes_jellyfin_ligado(void);   // F11: personal servers on AND strict HTTP here
 int  ajustes_p2p_ligado(void);
+// Nuvio Casa (casa.h): procurar um ajudante na rede / ser o ajudante.
+int  ajustes_casa_usar(void);
+int  ajustes_casa_ajudar(void);
 void ajustes_definir_p2p_ligado(int ligado);
+int ajustes_debrid_celular(const char *servico, const char *chave);
 // Endereco ja normalizado ("http://192.168.1.5:11470"); "" quando nao ha.
 const char *ajustes_p2p_url(void);
 // Normaliza e grava; texto vazio esquece. 0 se o texto nao e um endereco (nada
 // muda), 1 se gravou.
 int  ajustes_definir_p2p_url(const char *texto);
+unsigned ajustes_tinta_sobre_acento(void);
+unsigned ajustes_tinta_preenchimento(int escuraLegada, int claraLegada);
 // A MESMA cor mais a TINTA que contrasta com ela (acentos-mockup.html, 03/10):
 // 0.071 (#121316) sobre os CLAROS e 1.0 (branco) sobre os PROFUNDOS — a que
 // le a 4,5:1 ou mais (tests/acentos.sh). Com Textura e um titulo em cena, a
@@ -331,8 +386,65 @@ int   ajustes_pediu_livetv_diag(void);
 int   ajustes_livetv_modo(void);
 int   ajustes_livetv_proxy(void);
 int   ajustes_livetv_sugerir(void);   // Jev sugere categoria so para canal sem categoria (livecat.h)
+int   ajustes_timeshift_local(void);  // timeshift local da TV ao vivo no pendrive (timeshift_regras.h); padrao desligado
+// Guia TV v5: previa grande no heroi (800x450, como hoje) ou o cartao pequeno
+// do mock (560x315). Por perfil; padrao desligado.
+int   ajustes_guia_previa_grande(void);
+void  ajustes_definir_guia_previa_grande(int ligado);
+int ajustes_guia_previa_destacar(void);
+void ajustes_definir_guia_previa_destacar(int ligado);
+int ajustes_guia_previa_sem_som(void);
+void ajustes_definir_guia_previa_sem_som(int ligado);
+int ajustes_livetv_agrupar(void);
+int ajustes_guia_dias(void);
+void ajustes_definir_guia_dias(int dias);
 void  ajustes_livetv_aplicar_proxy(int ligado);   // proxy de TS da Live TV (proxyts.c)
 void  ajustes_livetv_aplicar_modo(int modo);
+
+// Onda 2 / TV Pro (bloco-07): constantes e contratos congelados.
+enum { AJ_TELA_HOME = 0, AJ_TELA_GUIA_AO_VIVO = 1 };
+enum { AJ_BITSTREAM_C_TRUEHD = 0, AJ_BITSTREAM_C_DTSHD = 1, AJ_BITSTREAM_C_EAC3 = 2 };
+enum { AJ_COR_CTX_PLAYER = 0, AJ_COR_CTX_GUIA = 1 };
+enum { AJ_COR_VERMELHA = 0, AJ_COR_VERDE = 1, AJ_COR_AMARELA = 2, AJ_COR_AZUL = 3 };
+enum {
+  AJ_COR_PLR_NADA = 0,
+  AJ_COR_PLR_ESTAT = 1,
+  AJ_COR_PLR_ASPECTO = 2,
+  AJ_COR_PLR_MINI_GUIA = 3,
+  AJ_COR_PLR_FAIXAS = 4,
+  AJ_COR_PLR_CENTRAL = 5,
+  AJ_COR_PLR_N
+};
+enum {
+  AJ_COR_GUIA_NADA = 0,
+  AJ_COR_GUIA_FAVORITO = 1,
+  AJ_COR_GUIA_ESPORTES = 2,
+  AJ_COR_GUIA_MULTIVIEW = 3,
+  AJ_COR_GUIA_RECARREGAR = 4,
+  AJ_COR_GUIA_DIAG = 5,
+  AJ_COR_GUIA_N
+};
+
+int   ajustes_guia_nomes_limpos(void);
+void  ajustes_definir_guia_nomes_limpos(int v);
+int   ajustes_guia_transparente(void);
+void  ajustes_definir_guia_transparente(int v);
+int   ajustes_tela_inicial(void);
+void  ajustes_definir_tela_inicial(int v);
+int   ajustes_perfil_livetv(int perfil);
+void  ajustes_definir_perfil_livetv(int perfil, int ativo);
+int   ajustes_esportes_sem_spoiler(void);
+void  ajustes_definir_esportes_sem_spoiler(int v);
+int   ajustes_esportes_autosintonia(void);
+void  ajustes_definir_esportes_autosintonia(int v);
+int   ajustes_audio_passthrough(void);
+void  ajustes_definir_audio_passthrough(int v);
+int   ajustes_bitstream_codec(int codec);
+void  ajustes_definir_bitstream_codec(int codec, int v);
+int   ajustes_tecla_cor(int contexto, int cor);
+void  ajustes_definir_tecla_cor(int contexto, int cor, int acao);
+int   ajustes_dvr_smb_ativo(void);
+void  ajustes_definir_dvr_smb_ativo(int v);
 
 // --- LAYOUT: estrutura da home ----------------------------------------------
 int   ajustes_rail_recolhida(void);     // collapseSidebar
@@ -350,6 +462,7 @@ int   ajustes_hero_notas(void);        // heroNotasLocal: nota do IMDb no destaq
 int   ajustes_hero_ano(void);          // heroAnoLocal: ano no destaque
 int   ajustes_hero_duracao(void);      // heroDuracaoLocal: duracao no destaque
 int   ajustes_hero_pasta_detalhes(void); // folder group, metadata and explore hint
+int   ajustes_login_codigo(void);       // loginHelpCodeLocal: codigo de 6 digitos na tela de login
 int   ajustes_hero_sinopse_grande(void); // Normal (22/30) ou Grande (24/32)
 int   ajustes_hero_tamanho(void);       // heroSizeLocal: 0 Normal, 1 Grande, 2 Muito grande (logo + informacoes)
 float ajustes_hero_escala_logo(void);   // hero logo scale for ajustes_hero_tamanho: 1, 1.25, 1.5
@@ -402,6 +515,10 @@ float ajustes_ui_botao(const char *rot, const char *icone, float x, float y, int
 float ajustes_ui_dicas(const char *const *teclas, const char *const *rotulos, int n, float x, float y, int desenha);
 void  ajustes_ui_neutro(GfxRect r, float raioPx, float vidA);
 void  ajustes_ui_foco_linha(GfxRect r, float raioPx);
+// Shared Settings switch; `on` is animated progress, 0..1.
+float ajustes_ui_interruptor(float xDir, float yc, float on, float a);
+// Cursor de texto dos campos: `x` = borda entre os caracteres, `cy` = meio da linha.
+void  ajustes_ui_cursor(float x, float cy, float h, Uint32 agora, float a);
 float ajustes_ui_antes_depois(const char *rot, int a, int b, const char *unid, int max,
                               float x, float y, float w, int compacto, float cr, float cg, float cb);
 void  ajustes_ui_grafico_memoria(float x, float y, float w, float h);
@@ -478,6 +595,11 @@ enum { AJ_CWF_AMBAS = 0, AJ_CWF_CONTA = 1, AJ_CWF_TRAKT = 2, AJ_CWF_SIMKL = 3 };
 // Envio automatico do registro (Sobre). 1 = ligado.
 int   ajustes_envio_auto(void);
 // Forca da vinheta do fundo do titulo, 0..1 (1 = a medida do web).
+// 0 ready version (default), 1 personal, 2 both; saved per profile.
+int ajustes_detalhe_topo(void);
+int ajustes_detalhe_elenco_visto(void);
+void ajustes_detalhe_alternar_spoilers(void);
+int ajustes_detalhe_progresso_trilha(void);
 float ajustes_detalhe_veu(void);
 int   ajustes_trailer_auto(void);      // trailer mudo no fundo da pagina de titulo
 int   ajustes_trailer_hero(void);      // trailer no destaque da home
@@ -487,6 +609,7 @@ int   ajustes_trailer_hero_vetado(void);
 // destaque e o do cartaz em foco nesta sessao, sem gravar. Uma linha no log.
 void  ajustes_trailer_hero_vetar(const char *gpu);
 int   ajustes_hero_deslizar(void);     // troca do destaque desliza de lado (senao esmaece)
+int   ajustes_hero_lista(void);        // #797: quantos titulos o carrossel percorre (5, 10 ou 20)
 // ARTE DO ADDON (locais, desligadas de fabrica). 1 = a imagem que o addon
 // mandou no meta vence a substituicao do app; sem ela, a fonte de sempre.
 //   poster:  vence o provedor de posteres (posterprov_card_addon)
@@ -499,6 +622,7 @@ int   ajustes_logo_addon(void);
 int   ajustes_col_arte_conta(void);
 // Selos da folha de fontes em peca colorida por tipo (#198). Padrao ligado.
 int   ajustes_selos_coloridos(void);
+int   ajustes_selos_embaixo(void);   // cartao "Do add-on": selos embaixo da descricao (padrao: em cima)
 int   ajustes_trailer_som(void);         // UM ajuste de som para todo trailer que toca sozinho (Samsung .wgt sempre mudo)
 Uint32 ajustes_trailer_hero_espera_ms(void); // repouso no titulo antes do trailer do destaque
 int   ajustes_trailer_qualidade(void); // teto em linhas (1080/720/480); 0 = a maior
@@ -506,9 +630,16 @@ const char *ajustes_trailer_audio(void);  // "" auto (idioma da UI), "~" origina
 int   ajustes_trailer_fonte(void);     // TRF_* de trailerfonte.h; 0 = automatico
 float ajustes_trailer_zoom(void);      // ampliacao do trailer (1.0 = quadro inteiro)
 void  ajustes_definir_envio_auto(int ligado);
+// Vai tocar nesta TV (4.2): registro anonimo de compatibilidade; padrao desligado.
+int  ajustes_vaitocar(void);
+void ajustes_definir_vaitocar(int ligado);
 // N3: "Receber enquetes" (padrao ligado). O espelho local do opt-out da conta:
 // enquete.c grava aqui o que o servidor disse, sem refazer o pedido.
 int   ajustes_enquetes(void);
+// 2.1 Conquistas (Ajustes › Conta e serviços): chave geral, aviso depois dos creditos e dicas das secretas.
+int   ajustes_conquistas(void);
+int   ajustes_conquistas_aviso(void);   // chave geral E aviso
+int   ajustes_conquistas_dicas(void);
 void  ajustes_espelhar_enquetes(int ligado);
 // Fonte do destaque (ARTEHERO_*) e "Destaque com outra arte", gravados na hora.
 void  ajustes_definir_destaque(int fonte, int diferente);
@@ -570,8 +701,12 @@ int   ajustes_abertura_addon(void);
 int   ajustes_abertura_fundo(void);
 // Modern/Dynamic Stage background. Stored 0 was Black: it now means Cortina, so old
 // defaults move to the new default with no migration.
-enum { PALCO_CORTINA, PALCO_ATUAL, PALCO_ARTE, PALCO_PRETO, PALCO_AURA, PALCO_TRIPTICO, PALCO_MONUMENTO };
+enum { PALCO_CORTINA, PALCO_ATUAL, PALCO_ARTE, PALCO_PRETO, PALCO_AURA, PALCO_TRIPTICO, PALCO_MONUMENTO, PALCO_N };
+// #659: per-row Stage background (fileiras.c). -1 = inherit the global setting.
+#define PALCO_PADRAO (-1)
 int   ajustes_palco_fundo(void);
+// pt label of a PALCO_* mode (the V_PALCO_FUNDO table); i18n at draw time.
+const char *ajustes_palco_fundo_rotulo(int modo);
 int   ajustes_titulo_fil(void);        // 0 Classico, 1 Ilha, 2 Editorial, 3 Acento
 int   ajustes_abertura_estilo(void);   // 0 Centro (A3), 1 Canto (B3)
 int   ajustes_fundo_din(void);         // #205: fundo da Dinamica, 0 Cinza (padrao), 1 Cor, 2 Imersivo, 3 Cinza escuro
@@ -598,7 +733,19 @@ int ajustes_leg2_posicao(void); // -1 keeps the existing Top/Stacked placement
 int ajustes_leg2_atraso(void);
 int ajustes_leg2_definir_atraso(int ms);
 int   ajustes_legenda_forcada_auto(void);    // #287: 1 = audio in the subtitle language -> only the forced track (local, default on)
+int   ajustes_legenda_temporaria(void);      // legtemp.h: 1 = subtitles turn on by themselves on mute / short rewind (local, default on)
+// "O que eu perdi?": 1 = ligado E com chave do Gemini (local, padrao Ligado).
+int   ajustes_perdi(void);
+// A chave pessoal do Gemini ("" sem chave). Credencial: nunca registrar.
+const char *ajustes_perdi_chave(void);
+void ajustes_gemini_recarregar(void);   // gemini.txt mudou por outra tela (pecatv)
+int   ajustes_legenda_ass_peso(void);        // ASSPESO_* (asspeso.h): 0 Automatico, 1 Sempre completo, 2 Texto simples (local, fora do .tpk)
+int   ajustes_legenda_evitar_sdh(void);      // #743: 1 = auto-pick skips SDH/CC tracks (local, default off)
+int   ajustes_ass_motor(void);               // .tpk: 1 = motor novo de ASS (padrao), 0 = motor antigo
 int   ajustes_legenda_sync_auto(void);       // local, ligada por padrão
+int   ajustes_audio_original(void);
+int   ajustes_audio_normalizar(void);
+int   ajustes_legenda_estilo_ligado(void);
 int   ajustes_audio_offset_ms(void);        // Converted audio presentation, -500..500 ms; default 0.
 int   ajustes_legenda_sync_audio(void);      // 1 = offer "Por audio" in subtitle AutoSync (F06; local, default off)
 int   ajustes_trailer_zoom_tpk(void);        // #241: 1 = experimental trailer zoom on the native .tpk (local, default off)
@@ -609,10 +756,29 @@ unsigned ajustes_p2p_limite_mb(void);           // #334: P2P space limit in MB (
 int   ajustes_p2p_usb(void);                    // #205: 1 = cache P2P em pendrive USB
 int   ajustes_player_externo(int anime);     // #501/#205: 0 Interno, 1 Externo, 2 Perguntar, 3 app (pacote em ajustes_player_pacote); anime: -1 = Igual ao Player
 const char *ajustes_player_pacote(int anime); // #205: pacote do app escolhido ("" = nenhum)
+/* HTTP connections 1..4 for the next video (TV-local): native cache
+ * (default 1, sequential) and DTS/DV conversion (default 1, Standard:
+ * one continuous request). Saved choices 1..4 are kept. */
+int ajustes_buffer_native_connections(void);
+int ajustes_buffer_conversion_connections(void);
+/* Buffer telemetry on the player OSD + remote toggles (Matis94 C3), TV-local,
+ * OFF by default; ajustes_ram_overlay_alternar persists the GREEN press and
+ * reports the new state (0 = save failed). bufferRamReduzLocal keeps the
+ * automatic low-RAM budget reduction enabled by default. */
+int ajustes_buffer_dados(void);
+int ajustes_ram_overlay(void);
+int ajustes_ram_verde(void);
+int ajustes_buffer_ram_reduz(void);
+int ajustes_ram_overlay_alternar(void);
 int   ajustes_buffer_preset(void);           // #338: 0 Automatico, 1 = 64, 2 = 128, 3 = 256 MiB
+int   ajustes_modo_noite(void);              // 2.1: modonoite.h level (0 off, 1 Leve, 2 Forte) for the next video
+void  ajustes_modo_noite_definir(int nivel); // Persist and arm night mode immediately
 int   ajustes_cache_seek_mb(void);           // F07: seek cache limit in MB for the next video (0 = off / not on this TV)
 #ifdef AJUSTES_TESTE
 void  ajustes_teste_escala(int percentual); // fixture only; does not persist
+// Last frame: two distinct Pencil titles drawn with intermediate alpha and slide.
+int   ajustes_teste_transicao(void);   // 1 enquanto a lista da secao nova entra (2.1, tres ilhas)
+float ajustes_teste_movimento(void);   // andamento do movimento das ilhas (nav21)
 #endif
 // Fundo atras dos paineis (Aparencia › Fundo): 0 Arte, 1 Arte borrada, 2 Frost.
 int   ajustes_fundo(void);
@@ -621,7 +787,7 @@ int   ajustes_vidro_fosco(void);
 // Raw Automatic preferences: quality/frost/animations/glass, bits 0..3.
 int   ajustes_efeitos_automaticos(void);
 float ajustes_suavizar_degrades(void); // Noise amplitude: Automatic 1, Strong 2, Off 0.
-int   ajustes_vidro_qualidade(void);   // 0 Automatica (frost + governor), 1 Desempenho (smoked glass, no blur), 2 Alta (frost)
+int   ajustes_vidro_qualidade(void);   // 0 Automatica (frost + governor), 1 Desempenho (smoked glass, no blur), 2 Alta (frost), 3 Automatica on ladder rung 1 (frost, one blur pass)
 void  ajustes_teste_vidro_env(void);   // so capturas        // 1 = arte borrada atras do vidro
 int   ajustes_icone_app(void);
 // 2.0 (N1): 0 = Novo (default), 1 = Classico. Local to this TV.
@@ -665,13 +831,23 @@ int   ajustes_cw_mostrar_nao_exibidos(void);  // showUnairedNextUp
 // continueWatchingSortMode: 0 default, 1 streaming_style, 2 split_upcoming
 int   ajustes_cw_ordem(void);
 int   ajustes_dts_ac3(void);             // 1 = DTS convertido em AC3 5.1 (LG, e padrao no .tpk); 0 = AAC estereo (.tpk: ou desligado)
+int   ajustes_dts_original(void);        // LG: 1 = DTS goes to the TV untouched (passthrough), never converted
 int   ajustes_dts_tpk_modo(void);        // .tpk: DTSTPK_HLS, ou DTSTPK_DESLIGADO com a conversao desligada
+int   ajustes_dts_valor(void);           // Farol #16: valor CRU de AJ_DTS_AC3 (.tpk 0..2; LG 0..3)
+void  ajustes_dts_definir(int valor);    // Farol #16: grava o valor cru (fora do intervalo da build: nada)
 int   ajustes_ps_continuar(void);        // #303: 0 = sem o cartao "continuar" na escolha de perfil
+int   ajustes_ps_tamanho(void);         // 2.1: 0 pequeno, 1 medio (padrao), 2 grande — os avatares da escolha de perfil
 int   ajustes_hist_conta(void);          // 1 = this profile's history goes to the Nuvio account (per profile, default on)
 int   ajustes_amigos_estilo(void); // 0 Feed, 1 Live, 2 Stories, 3 Presence, 4 Poster, 5 Classic
 int   ajustes_social(void);              // 1 = friends/social features on (per profile, default on)
+int   ajustes_social_perfil(int perfil); // mesmo ajuste lido de OUTRO perfil (#643)
 int   ajustes_dv_mkv(void);              // 1 = Dolby Vision MKV through our demux (webOS, local, default off)
 int   ajustes_dv7(void);
+int   ajustes_dv7_mapping(void);
+int   ajustes_mp4_bd_test(void);
+int   ajustes_dv_audio(void);        // DV path audio: 0 Original, 1 AAC stereo, 2 Dolby Digital 5.1
+int   ajustes_dts_desligado(void);   // LG: DTS row Off (no DTS/TrueHD conversion)
+int   ajustes_hdr10p_strip(void);
 int   ajustes_cw_retido_tambem(void);   // 1 = o titulo da ilha/Retomar tambem fica em Continuar assistindo
 // Percentual (70-98, padrao 90) a partir do qual o episodio conta como
 // assistido: sai do Continuar assistindo e o card passa ao proximo. Local.
@@ -846,16 +1022,22 @@ const char *ajustes_rapido_rotulo(int op);
 const char *ajustes_rapido_valor(int op);
 int         ajustes_rapido_ligado(int op);
 int         ajustes_rapido_passo(int op, int dir);
+// Interface language as a list value ("Automático", "English"...) and its next/previous step.
+const char *ajustes_idioma_nome(void);
+int         ajustes_idioma_passo(int dir);
 // A COR DE DESTAQUE (seletor da central): os 18 acentos fixos na ordem da
 // regua de Ajustes (0-8 claros, 9-17 profundos). `cor` devolve a tinta que
 // contrasta com o preenchimento (como ajustes_acento_tinta); `atual` = -1 com
 // um acento dinamico; `definir` grava como a tela de Ajustes (0 = falhou).
 int         ajustes_rapido_cor_n(void);
 const char *ajustes_rapido_cor_nome(int i);
-float       ajustes_rapido_cor(int i, float *r, float *g, float *b);
+unsigned    ajustes_rapido_cor(int i, float *r, float *g, float *b);
 int         ajustes_rapido_cor_atual(void);
 const char *ajustes_rapido_cor_atual_nome(void);
 int         ajustes_rapido_cor_definir(int i);
+// Retrato e restauração usam o índice persistido, inclusive temas dinâmicos.
+int         ajustes_rapido_cor_retrato(void);
+int         ajustes_rapido_cor_restaurar(int tema);
 
 // Contas nativas compartilhadas (legado) ou uma copia separada por conta+perfil.
 int  ajustes_provedores_compartilhados(void);
@@ -868,4 +1050,72 @@ void ajustes_perfil_padrao(void);
 int ajustes_shot_valor(const char *chave, int v);   // capturas: opcao pela chave
 #endif
 
+int ajustes_miniatura_largura(void);
+// Matis94 (Nuvio_webOS_2.0.8.6): automatic update card/notices; on by default.
+int ajustes_update_notifications(void);
+// Matis94: remember last unlocked profile on this TV; default OFF.
+int ajustes_lembrar_perfil(void);
+// Matis94: manual skip-button visibility, independent of automatic skipping; default ON.
+int ajustes_show_skip_intro(void);
+int ajustes_show_skip_recap(void);
+int ajustes_show_skip_credits(void);
+int ajustes_show_skip_cena(void);
+int ajustes_marcar_cena(void);   // tecla de marcar cena no player; padrao ligado
+
+// FAROL (#26): diferenca de ajustes por lista branca (farolajustes.h). Para
+// cada ajuste da lista cujo valor difere do padrao de fabrica desta TV, cb
+// recebe o NOME estavel do pacote e o valor: enum como `token` ASCII (`numero`
+// e o indice gravado), numero/booleano em `numero` (token NULL). Devolve
+// quantos pares entregou; 0 com tudo no padrao ou cb NULL. Nunca texto livre
+// nem chave que ajlog_chave_sensivel marcaria — a lista e fechada e o teste
+// prova na compilacao. Pensado para a secao "ajustes" do registro tecnico.
+int ajustes_farol_diff(void (*cb)(const char *chave, int numero, const char *token, void *ctx), void *ctx);
+
+// FAROL (#27): "Avisos do Farol" em Ajustes › Sobre e ajuda.
+// 1 (padrao) = Ligado; 0 = So quando eu abrir.
+int  ajustes_farol_avisos(void);
+void ajustes_farol_avisos_definir(int ligado);
+// FAROL (#51): Ajustes › Sobre e ajuda › Gosto.
+int  ajustes_farol_recomendar(void);
+void ajustes_farol_recomendar_definir(int ligado);
+int  ajustes_farol_llm_ativo(void);
+// Onda 2: 0 = Nuvio Sense (falar), 1 = Central de controle ao segurar CH+.
+int  ajustes_segurar_ilha(void);
+
+// Onda 3 Lote E: aplicacao e desfazer em pacote atomico de ajustes locais da TV.
+#define AJ_SENSE_PACOTE_MAX 4
+typedef enum {
+  AJ_SENSE_OP_NENHUM = 0,
+  AJ_SENSE_OP_FONTE_HDR = 1,
+  AJ_SENSE_OP_FONTE_PRIORIDADE = 2
+} AjSenseOp;
+
+typedef struct {
+  AjSenseOp op;
+  int       antes;
+  int       depois;
+} AjSenseMudanca;
+
+typedef struct {
+  uint64_t       geracao;
+  int            n;
+  AjSenseMudanca itens[AJ_SENSE_PACOTE_MAX];
+} AjSensePacote;
+
+int         ajustes_sense_aplicar(const AjSensePacote *p);
+int         ajustes_sense_desfazer(const AjSensePacote *p);
+uint64_t    ajustes_sense_geracao(void);
+const char *ajustes_sense_op_rotulo(AjSenseOp op);
+const char *ajustes_sense_op_valor_nome(AjSenseOp op, int idx);
 #endif
+
+// External audio uses the webOS converter; disabled by default.
+int ajustes_audio_externo(void);
+int ajustes_audio_externo_ocultar_fora_cache(void);
+int ajustes_audio_externo_passo(void);
+int ajustes_audio_externo_avisar_grande(void);
+int ajustes_audio_externo_so_audio(void);
+int ajustes_audio_externo_serie(void);
+int ajustes_audio_externo_seguir(void);
+int ajustes_audio_externo_aviso(void);
+int ajustes_audio_externo_auto(void);

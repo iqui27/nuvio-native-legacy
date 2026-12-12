@@ -6,19 +6,21 @@
 #include <string.h>
 
 // Desenho compartilhado com o login: margem de quatro modulos e NEAREST.
-static inline int qr_textura(GLuint *tex, const char *texto) {
-  Qr q;
+// qr_textura_q sobe um simbolo ja codificado (o login resolve o QR uma vez,
+// fora do desenho, e decide alvos e foco pela mesma resolucao).
+static inline int qr_textura_q_marca(GLuint *tex, const Qr *qp, int marca) {
+  const Qr q = *qp;
   int lado, x, y;
   unsigned char *px;
-  if (!qr_gerar(&q, texto)) return 0;
-
+  if (q.lado <= 0) return 0;
   lado = q.lado + 2 * 4;
+  int centro = q.lado / 2, raioMarca = qr_marca_raio(q.lado);
   px = (unsigned char *)malloc((size_t)lado * lado * 3);
   if (!px) return 0;
   memset(px, 255, (size_t)lado * lado * 3);   // fundo claro, inclusive a margem
   for (y = 0; y < q.lado; y++)
     for (x = 0; x < q.lado; x++)
-      if (qr_modulo(&q, x, y)) {
+      if (qr_modulo(&q, x, y) && !(marca && abs(x - centro) <= raioMarca && abs(y - centro) <= raioMarca)) {
         size_t i = ((size_t)(y + 4) * lado + (x + 4)) * 3;
         px[i] = px[i + 1] = px[i + 2] = 0;
       }
@@ -36,5 +38,11 @@ static inline int qr_textura(GLuint *tex, const char *texto) {
   free(px);
   gfx_tex_esquecer(0);
   return 1;
+}
+static inline int qr_textura_q(GLuint *tex, const Qr *q) { return qr_textura_q_marca(tex, q, 0); }
+static inline int qr_textura(GLuint *tex, const char *texto) {
+  Qr q;
+  if (!qr_gerar(&q, texto)) return 0;
+  return qr_textura_q(tex, &q);
 }
 #endif

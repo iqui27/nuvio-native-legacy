@@ -75,6 +75,7 @@ static float ajc_passo_t(float periodo) {
   return f * f * (3.0f - 2.0f * f);
 }
 
+static GfxRecorteAnt ajcRecorteAnt;
 static float ajc_comecar(float x, float y, float w, float a) {
   GfxRect q;
   C.x = x; C.y = y; C.w = w; C.s = w / AJC_W; C.h = w * AJC_H / AJC_W; C.a = a;
@@ -91,10 +92,10 @@ static float ajc_comecar(float x, float y, float w, float a) {
   gfx_cor(q, 22.0f * C.s / C.h, 0.075f, 0.082f, 0.102f, a);
   gfx_luz_canto(q, 22.0f * C.s / C.h, w * 0.86f, -C.h * 0.25f, C.h * 1.05f, C.ar, C.ag, C.ab, 0.20f * a);
   gfx_luz_canto(q, 22.0f * C.s / C.h, w * 0.08f, C.h * 1.15f, C.h * 0.9f, 0.45f, 0.55f, 0.75f, 0.07f * a);
-  gfx_recorte(x, y, w, C.h);
+  ajcRecorteAnt = gfx_recorte_dentro(x, y, w, C.h);   // dentro do recorte de quem chama (o corte do estagio)
   return C.h;
 }
-static void ajc_fim(void) { gfx_sem_recorte(); }
+static void ajc_fim(void) { gfx_recorte_voltar(ajcRecorteAnt); }
 static float subX, subY, subS;
 static void ajc_sub(float x, float y, float escala) {
   subX = C.x; subY = C.y; subS = C.s;
@@ -161,7 +162,9 @@ static void ajc_cartaz(float x, float y, float w, float h, int matiz, float a) {
 }
 static void ajc_foco(float x, float y, float w, float h, float raio, float a) {
   GfxRect q = ajc_r(x, y, w, h);
-  gfx_anel_fora(q, raio * C.s / q.h, 2.5f * C.s, 3.0f * C.s, C.ar, C.ag, C.ab, a * C.a);
+  gfx_rect((GfxRect){ q.x - 8.0f * C.s, q.y - 2.0f * C.s, q.w + 16.0f * C.s, q.h + 14.0f * C.s },
+           0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.55f * a * C.a);
+  gfx_cor(q, raio * C.s / q.h, 1, 1, 1, 0.14f * a * C.a);
 }
 // "Video" tocando: o fundo no acento escuro, duas manchas de cor que derivam e
 // a faixa de luz atravessando. 4 quads.
@@ -181,8 +184,7 @@ static void ajc_icone_tinta(const char *nome, float cx, float cy, float d, float
   gfx_icone(ajc_r(cx - d * 0.5f, cy - d * 0.5f, d, d), nome, C.tinta, C.tinta, C.tinta, a * C.a);
 }
 static void ajc_play(float cx, float cy, float d, float a) {
-  ajc_ret(cx - d * 0.5f, cy - d * 0.5f, d, d, d * 0.5f, 1, 1, 1, 0.92f * a);
-  gfx_icone(ajc_r(cx - d * 0.22f, cy - d * 0.24f, d * 0.48f, d * 0.48f), "aj_play", 0.08f, 0.09f, 0.11f, a * C.a);
+  ajc_icone("aj_play", cx, cy, d * 0.48f, a);
 }
 static void ajc_ladrilho(const char *nome, float cx, float cy, float d, int acento, float a) {
   if (acento) ajc_acento_ret(cx - d * 0.5f, cy - d * 0.5f, d, d, d * 0.28f, a);
@@ -190,17 +192,11 @@ static void ajc_ladrilho(const char *nome, float cx, float cy, float d, int acen
   if (acento) ajc_icone_tinta(nome, cx, cy, d * 0.5f, a);
   else ajc_icone(nome, cx, cy, d * 0.5f, a);
 }
-// 2.0.3: a mesma PILULA COM ESTADO das linhas (nunca a bolinha sozinha):
-// ligada, clara e cheia com ponto escuro e o "texto" escuro; desligada, so o
-// contorno, ponto vazado e o "texto" cinza.
-static void ajc_chave(float x, float y, float liga, float a) {
+// Estado de uma peca na cena (addon ligado, fileira visivel): so a marca de
+// "ligado", nunca um interruptor. Controle mora na linha da opcao (dono, 22/10).
+static void ajc_marca(float x, float y, float liga, float a) {
   float k = liga < 0 ? 0 : liga > 1 ? 1 : liga;
-  ajc_ret(x - 6, y, 52, 22, 11, 0.55f, 0.56f, 0.60f, (1 - k) * a);
-  ajc_ret(x - 5, y + 1, 50, 20, 10, 0.10f, 0.105f, 0.12f, (1 - k) * a);
-  ajc_ret(x - 6, y, 52, 22, 11, 0.953f, 0.949f, 0.937f, k * a);
-  ajc_ret(x + 1, y + 7, 8, 8, 4, 0.75f * (1 - k) + 0.09f * k, 0.75f * (1 - k) + 0.09f * k, 0.78f * (1 - k) + 0.10f * k, a);
-  ajc_ret(x + 3, y + 9, 4, 4, 2, 0.10f, 0.105f, 0.12f, (1 - k) * a);
-  ajc_ret(x + 14, y + 9, 24, 4, 2, 0.75f * (1 - k) + 0.09f * k, 0.75f * (1 - k) + 0.09f * k, 0.78f * (1 - k) + 0.10f * k, a);
+  ajc_icone("aj_check", x + 20, y + 11, 18, k * a);
 }
 static void ajc_bolinha(float cx, float cy, float d, float r, float g, float b, float a) {
   ajc_ret(cx - d * 0.5f, cy - d * 0.5f, d, d, d * 0.5f, r, g, b, a);

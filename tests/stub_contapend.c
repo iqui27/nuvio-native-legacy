@@ -7,7 +7,7 @@ void visto_iniciar(void) {}
 int  contapend_reenviar(void) { return 0; }
 void contapend_esquecer(void) {}
 int  contapend_pendentes(void) { return 0; }
-void contapend_podar(long long desdeMs) { (void)desdeMs; }
+__attribute__((weak)) void contapend_podar(long long desdeMs) { (void)desdeMs; }
 int  contapend_lista(const char *i, const char *t, const char *n, const char *p, int s) {
   (void)i; (void)t; (void)n; (void)p; (void)s; return 0;
 }
@@ -22,6 +22,10 @@ int  salvos_migracao_conta(int *p) { (void)p; return 0; }
 void salvos_migracao_conta_feita(void) {}
 int  salvos_perfil_atual(void) { return 1; }
 #endif
+
+// Home preferences have a real logout regression in homefil.sh.
+__attribute__((weak)) void cf_esquecer(void) {}
+__attribute__((weak)) void ov_esquecer(void) {}
 
 // #360: synchronization harnesses stub the addon list; counts are verified
 // against real addons.c in addons_diferenca.sh.
@@ -43,7 +47,15 @@ __attribute__((weak)) void addons_diferenca(const AddonRemoto *a, int na,
 #include <stdio.h>
 #include "sessao.h"
 #include "debrid.h"
+#include "mdblist_sync.h"
 #define WEAK __attribute__((weak))
+WEAK unsigned long long mdblist_sync_contexto(const char *conta, int perfil, uint64_t sessao) {
+  (void)conta; (void)perfil; (void)sessao; return 0;
+}
+WEAK MdbResultado mdblist_sync_apikey(unsigned long long ger, const char *chave) {
+  (void)ger; (void)chave; return (MdbResultado){.estado = MDB_SEM_CREDENCIAL};
+}
+WEAK void mdblist_sync_logout(void) {}
 WEAK void recomenda_esquecer_conta(void) {}
 int perfis_puxar(void);
 WEAK int perfis_puxar_sessao(uint64_t s, const char *u, const char *j) { (void)s; (void)u; (void)j; return perfis_puxar(); }
@@ -79,6 +91,9 @@ WEAK int perfis_sessao_atual(uint64_t g) { return g == 0; }
 WEAK int perfis_sessao_travar(uint64_t g) { return g == 0; }
 WEAK void perfis_sessao_destravar(void) {}
 WEAK void fontevolta_esquecer_tudo(void) {}
+WEAK void farolsinal_esquecer(void) {}
+WEAK void senseregras_esquecer(void) {}
+WEAK void sensebyok_esquecer_tudo(void) {}
 WEAK void guia_fonte_esquecer(const char *id) { (void)id; }
 #include "contalib.h"
 WEAK int ajustes_fonte_biblioteca(void) { return 0; }
@@ -89,6 +104,22 @@ WEAK void m3u_fontes_invalidar(void) {}
 WEAK void stalker_fontes_invalidar(void) {}
 WEAK void xtream_fontes_invalidar(void) {}
 WEAK int traktauth_desconectado(void) { return 0; }
+// Session/logout hooks sync.c calls; inert unless the real module is linked.
+WEAK void ajustes_edicao_encerrar(void) {}
+WEAK int ajustes_edicao_perfil(void) { return 0; }
+WEAK int ajustes_migrar_escopo(void) { return 0; }
+WEAK void diario_dono(const char *s) { (void)s; }
+WEAK void diario_esquecer(void) {}
+WEAK void g5ui_forget(void) {}
+WEAK void perfil_infantil_esquecer(void) {}
+WEAK char *rewatch_blob_costurar(const char *b) { (void)b; return NULL; }
+WEAK int rewatch_blob_ler(const char *b) { (void)b; return 0; }
+WEAK void rewatch_esquecer(void) {}
+WEAK void rewatch_sujar(void) {}
+WEAK int rewatch_sujo(void) { return 0; }
+WEAK void segfontes_animeskip_id_conta(const char *s) { (void)s; }
+WEAK void trava_definir_conta(const char *s) { (void)s; }
+WEAK void trava_esquecer(void) {}
 WEAK char *nuvem_addon_alternar(const char *query, int enabled, const char *bearer,
                                 unsigned deadline, int *status) {
   (void)query; (void)enabled; (void)bearer; (void)deadline;

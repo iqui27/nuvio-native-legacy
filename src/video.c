@@ -1,5 +1,8 @@
+#ifndef NV_DESKTOP_MPV
 #include "app_id.h"
+#include "nv_ticks.h"
 #include "video.h"
+#include "nv_ticks.h"
 #include "mediaurl.h"
 #include "webosver.h"
 #include "audioinfo.h"
@@ -9,12 +12,18 @@
 #include "video_seekretry.h"
 #include "video_dvretry.h"
 #include "video_dvaudio.h"
+#include "video_faixa_rotulo.h"
+#include "video_audio_mkv.h"
+#include "selotoca.h"
 #include "idioma.h"
 #include "linguas.h"
 #include "audioescolha.h"
+#include "audioext.h"
+#include "modonoite.h"
 #include <SDL2/SDL.h>
 #include "marco.h"
 #include "mkv.h"
+#include "mkv_dts.h"
 #include "capmkv.h"
 #include "mkvass.h"
 #include "faixasmkv.h"
@@ -26,15 +35,18 @@
 #include "moviebuffer.h"
 #include "memlog.h"
 #include "dts/dts_playback.h"
+#include "dts/dts_audio_codec.h"
 #include "dts_tv.h"
 #include "dts/dts_engine.h"
 #include "dts/dv7.h"
+#include "video_mp4_test.h"
 #include "ajustes.h"
 #include "dts/dts_overlay.h"
 #include "legenda.h"
 #include "dados.h"
 #include "ilha.h"
 #include "vazao.h"
+#include "trailer.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -76,6 +88,18 @@ void video_dv_guard_reiniciar(void) {
 
 static DtsPlayback *dtsSessao;
 static char dtsSaida[64];
+// Test: audio from another version of the title (audioext.h). extAtivo = the
+// converter session on screen plays the marked source's audio; extGen* = the
+// offset generation applied to it, and when a newer one was first seen.
+static int extAtivo;
+static unsigned extGenAplicada, extGenVista;
+static Uint32 extGenEm;
+// extSoAudio = the converter runs only because of the external audio (going
+// back to this file's own audio returns to the TV player). extReabrirPend =
+// the audio menu asked for another audio (audioext_pedido_geracao) and the
+// session is reopened at the current position on the next possible pump.
+static int extSoAudio, extReabrirPend;
+static unsigned extPedidoVisto;
 // DOLBY VISION IN MKV (Settings > Playback, experimental). The TV's own URI
 // player turns a Dolby Vision MKV into HDR10 (measured on an LG C9). The same
 // Starfish BUFFERSTREAM path used for DTS conversion, fed by our demux with the
@@ -91,11 +115,16 @@ static char dvAudioCodec[16][16];   // Matroska CodecID of each audio track, fil
 static char dvAudioIdioma[16][8];   // idioma/nome de cada faixa DO MKV (a lista da TV pode trazer so uma)
 static char dvAudioNome[16][48];
 static int  dvAudioCanais[16];       // Audio > Channels de cada faixa DO MKV (0 = nao informado)
+static int  audioMkvPronto;          // dvAudio* published by lerMkv (release/acquire)
 static volatile int dvAudios;
 // Faixa do MKV (ordinal entre as de audio) escolhida pelo dvPronto no lugar de uma
 // que o caminho nao alimenta; -1 = nenhuma. O iniciarDts a entrega ao motor.
 static int dvAudioMkvOrd = -1;
+// TrueHD on the DV path is converted (no compatible substitute, or fixed DV
+// audio). Session snapshot of the converter route, for later track changes.
+static int dvTruehd, dtsRotaTruehd, dtsRotaOff;
 static int dvHabilitado, dtsModoDv, dvRecuoAviso;
+
 // O player ainda nao pediu o ponto salvo ao player da TV (video_dv_segurar):
 // a troca para o caminho espera, para nascer na posicao certa.
 static int dvSegurar;
@@ -114,7 +143,7 @@ static char dvAudioDe[16];
 // The audio track a Dolby Vision session of this URL last played (file
 // ordinal + language). Leaving the film and resuming the same source reopens
 // it natively with the TV's default track; the path starts on this one.
-static char dvMemUrl[1024], dvMemIdioma[8];
+static char dvMemUrl[NV_MEDIA_URL_MAX], dvMemIdioma[8];
 static int dvMemOrd = -1;
 // Island notice for app.c: 1 = the source could not keep up, 2 = the path did
 // not start. Consumed once.
@@ -135,6 +164,16 @@ int video_fonte_tocou(void) { return fonteTocou; }
 static int dvLiberadoNestaTv(void);
 static int dvPronto(void);
 const char *video_dts_saida(void) { return dtsSaida; }
+#ifdef NV_DV_TRUEHD_TEST
+int video_truehd_convertido(void) {
+  const VideoFaixa *f=video_audio(video_audio_atual());
+  if(!dtsSessao || !dtsModoDv || !f || !nv_dts_truehd_codec(f->codec) ||
+     strncmp(dtsSaida,"TrueHD → ",strlen("TrueHD → ")) ||
+     video_falhou() || video_terminou())return 0;
+  DtsPlaybackStatus s;dts_playback_status(dtsSessao,&s);
+  return s.prepared && !s.failed && s.info.audio_stream==f->stream_index;
+}
+#endif
 
 int video_faixa_dts(const VideoFaixa *f) {
   char s[96];
@@ -154,8 +193,25 @@ static int dtsEstado;
 #ifdef NV_TPK
 int video_tpk_dts_estado(void);   // video_tpk.c: enquanto o .tpk converte o DTS
 #endif
+/* Converter-session audio row: readable codec/Atmos below, track title on top
+ * when useful (commentaries/dubs), falling back to the language name. */
+static void dtsRotuloAudio(VideoFaixa *f, const DtsTrack *t) {
+  const char *lang = t->language[0] ? i18n(ling_nome(t->language)) : i18n("Faixa");
+  char sub[40];
+  int atmos = audioinfo_codec_atmos(t->codec) ||
+              (t->title[0] && (strstr(t->title, "Atmos") || strstr(t->title, "ATMOS") || strstr(t->title, "atmos")));
+  const char *pNome = t->title[0] ? ling_do_nome(t->title) : NULL;
+  const char *titulo = (t->title[0] && !(pNome && !strchr(t->title, ' '))) ? t->title : lang;
+  if (!audioinfo_texto(t->codec, t->channels, atmos, sub, sizeof sub)) snprintf(sub, sizeof sub, "%.12s", t->codec);
+  snprintf(f->nome, sizeof f->nome, "%s", t->title);
+  nv_rotulo_faixa(f->rotulo, sizeof f->rotulo, titulo, lang, sub);
+}
 int video_dts_estado(void) {
   if (dtsEstado) return dtsEstado;
+  /* Owner 09/11: switching to a DTS track on the converter (Dolby Vision)
+   * showed "DTS audio native" for a moment before "converted": in a converter
+   * session the TV never plays DTS itself, so nothing until the state comes. */
+  if (dtsSessao) return VIDEO_DTS_NENHUM;
 #ifdef NV_TPK
   { int e = video_tpk_dts_estado(); if (e) return e; }
 #endif
@@ -276,6 +332,37 @@ static char  legUrlAtual[1024];
 static _Atomic int pausaPedida;   // 1 enquanto a pausa foi pedida por nos
 static int    pausaConfirmada;
 static int    recarregarPausa = -1;
+// SAIDA E VOLTA DO APP NA LG (owner 18/11, a mesma regra do .tpk): Home tira o
+// app da tela e a regra e supor que o video morreu. Filme/episodio (com
+// reconexao, nao trailer nem canal): o ponto e as faixas ficam guardados, o
+// pipeline e solto JA (decodificador livre), e na volta a mesma fonte reabre
+// no ponto, PAUSADA, muda ate pousar. Um erro: mais uma tentativa; sem imagem
+// em FUNDO_PRAZO_MS: o player fecha com o aviso (player.c). Estado do fio
+// principal, menos fundoMudo*, que o aoCarregar (fio do luna) le.
+#ifndef FUNDO_PRAZO_MS
+#define FUNDO_PRAZO_MS 20000u
+#endif
+#ifndef FUNDO_PAUSA_MS
+#define FUNDO_PAUSA_MS 8000u
+#endif
+#ifndef FUNDO_PRAZO_DV_MS
+#define FUNDO_PRAZO_DV_MS 45000u   // o caminho do DV abre o arquivo de novo (22,8 s numa fonte lenta da C9)
+#endif
+#ifndef FUNDO_BUSCA_MS
+#define FUNDO_BUSCA_MS 12000u
+#endif
+static int    fundoSusp;        // fora da tela, pipeline solto
+static int    fundoRet;         // reabrindo depois da volta
+static int    fundoDesistiu;    // reabertura desistiu: o player.c fecha
+static int    fundoEvento;      // para o player.c: 1 = reabrindo, 2 = desistiu
+static int    fundoVoltouPend, fundoTent, fundoQuerTocar, fundoEraDts, fundoEraDv;
+static int    fundoAudio = -1, fundoLeg = -1;
+static int    fundoMudoPend, fundoMudo;   // __atomic: o aoCarregar roda no fio do luna
+static int    fundoDtsPend;     // DTS/DV: reabrir pelo caminho proprio quando o bind antigo soltar
+static double fundoAlvo, fundoDur;
+static char   fundoLegUrl[1024];
+static const char *fundoDe = "", *fundoVoltouDe = "";
+static Uint32 fundoEm, fundoRetEm, fundoPousouEm;
 // Sonda de MKV pedida, esperando o buffer. Ver a nota no sourceInfo.
 static int    mkvPendente;
 // 1 quando a fonte foi anunciada como MP4. Ver video_definir_mp4.
@@ -286,11 +373,24 @@ static Uint32 seekEm;
 // come back, and the seekable/trickable flags the uMS reported. Log only.
 static Uint32 seekEnvEm;
 static NvSeekRetry seekRetry;
+// PLAY HELD UNTIL seekDone (webOS): a play sent while a seek waits its turn
+// (SEEK_REPOUSO_MS) plays the OLD place for a third of a second, sound included.
+// 0 = none, else the tick it was asked. Set on the main thread; the LS2 thread
+// clears it (loadCompleted -> video_pausar(1)) and workers read it through
+// video_tocando(), hence atomic.
+static _Atomic Uint32 playPendEm;
+static _Atomic unsigned playPendSessao;
+#define PLAY_PEND_MAX_MS 3000u   // no seekDone: plays anyway
 // Sonda do MKV que falhou: nova tentativa agendada (relogio) para a MESMA
 // fonte. mkvRetrySessao/mkvRetryUrl amarram o agendamento a quem o pediu.
 static NvDvSonda mkvRetry;
 static Uint32 mkvRetryEm;
 static unsigned mkvFioSessao;   // sessao em que o fio lerMkv atual nasceu
+// Capitulos (capmkv): geracao do titulo quando o fio lerMkv nasceu, e se este
+// titulo pode ter capitulos (canal ao vivo nao, como no .tpk). Escritos no fio
+// principal antes do pthread_create, lidos so pelo fio que nasce dele.
+static unsigned mkvFioCapGer;
+static int      mkvFioCapVale;
 static unsigned mkvRetrySessao;
 static char   mkvRetryUrl[NV_MEDIA_URL_MAX];   // do tamanho de urlAtual: o strcmp nao pode falhar por corte
 static Uint32 seekRetryEm;   // != 0: reenviar seekAlvo quando o relogio passar disto
@@ -308,13 +408,15 @@ static int       fioMkvVivo;
 // abertura e fazer o load correto ser ignorado.
 static unsigned  sessao;
 
-#if defined(__APPLE__) || defined(NV_LINUX_DESKTOP)
+#if (defined(__APPLE__) || defined(_WIN32) || defined(NV_LINUX_DESKTOP)) && !defined(NV_DTS_EDID_PENDING_TEST)
 // No Mac nao existe barramento nem plano de video. Os cotos deixam o resto do
 // app compilar e rodar igual, so sem imagem em movimento. As capturas podem
 // simular um video (video_simular, video.h); zerado e o coto mudo.
 static VideoSimulacao SIM;
+static Uint64 simPosEm;
 void video_simular(const VideoSimulacao *s) {
   if (s) SIM = *s; else memset(&SIM, 0, sizeof SIM);
+  simPosEm = nv_ticks64();
   dtsEstado = SIM.dts;
 }
 int  video_iniciar(void) { return 0; }
@@ -323,13 +425,25 @@ int  video_registro_negado(void) { return 0; }
 int video_luna(const char *uri, const char *carga, void (*cb)(const char *, void *), void *ctx) {
   (void)uri; (void)carga; (void)cb; (void)ctx; return 0;
 }
-int  video_tocar(const char *u) { snprintf(urlAtual, sizeof urlAtual, "%s", u ? u : ""); return SIM.aceita; }
+int video_luna_app(const char *uri, const char *carga, void (*cb)(const char *, void *), void *ctx) {
+  (void)uri; (void)carga; (void)cb; (void)ctx; return 0;
+}
+int video_tocar(const char *u) {
+  snprintf(urlAtual,sizeof urlAtual,"%s",u ? u : "");
+  if (SIM.ativaAoTocar) SIM.tocando=SIM.aceita;
+  return SIM.aceita;
+}
 void video_bombear(void) {}
-void video_parar(void) {}
+void video_parar(void) { if (SIM.ativaAoTocar) SIM.tocando=0; }
 void video_pausar(int p) { (void)p; }
 int  video_pausa_confirmada(void) { return 0; }
 void video_volume(int pct) { (void)pct; }
-void video_buscar(double s) { (void)s; }
+// Com buscaMove, o video simulado vai aonde a busca mandou (preso em 0 e na
+// duracao): as capturas provam a busca de 10 s pela posicao. Sem ele, mudo.
+void video_buscar(double s) {
+  if (!SIM.buscaMove || SIM.duracao <= 0.0) return;
+  SIM.pos = s < 0.0 ? 0.0 : s > SIM.duracao ? SIM.duracao : s;
+}
 void video_janela(int x,int y,int w,int h) { (void)x;(void)y;(void)w;(void)h; }
 // Coto que FALTAVA: a funcao existia so no ramo do aparelho, entao o build do
 // Mac quebrava no link com "_video_janela_fonte, referenced from
@@ -343,17 +457,28 @@ void video_janela_fonte(int sx,int sy,int sw,int sh,int dx,int dy,int dw,int dh)
 void video_recorte_reaplicar(void) {}
 void video_escala_definir(int sw, int sh) { (void)sw; (void)sh; }
 double video_pos(void) { return SIM.pos; }
+double video_pos_amostra(Uint64 *t) {
+  if (t) *t = simPosEm;
+  return SIM.pos;
+}
 double video_duracao(void) { return SIM.duracao; }
 // Sem pipeline nao ha arquivo para ler capitulos: no Mac o pos-reproducao cai
 // no plano B dos ultimos minutos, que e o mesmo caminho de um MKV sem
 // capitulos. Melhor um stub honesto que um numero inventado.
 double video_creditos(void) { return 0.0; }
+double video_creditos_nomeado(void) { return 0.0; }
+double video_creditos_ultimo(double dur) { (void)dur; return 0.0; }
 double video_buffer_fim(void) { return SIM.bufferFim; }
+void video_buffer_test_text(char *out, size_t n) {
+  if (out && n) snprintf(out, n, "%s", i18n("Buffer: sistema"));
+}
 static VideoStats simStats;
 static int simStatsDef;
 void video_simular_estatisticas(const VideoStats *s) {
   if (s) { simStats = *s; simStatsDef = 1; } else simStatsDef = 0;
 }
+
+void video_informacoes(VideoInfo *s) { *s = SIM.info; }
 void video_estatisticas(VideoStats *s) {
   if (simStatsDef) { *s = simStats; return; }
   video_stats_vazio(s);
@@ -373,9 +498,11 @@ void video_dv_recusar(void) { simDvRecusas++; SIM.dvFase.recusa = VIDEO_DV_NAO_P
 void video_dv_segurar(int segurar) { (void)segurar; }
 int  video_simulado_dv_tela(void) { return simDvTela; }
 int  video_simulado_dv_recusas(void) { return simDvRecusas; }
-int  video_ativo(void) { return SIM.aceita; }
+int  video_ativo(void) { return SIM.ativaAoTocar ? SIM.tocando : SIM.aceita; }
 int  video_falhou(void) { return 0; }
 const char *video_erro_texto(void) { return ""; }
+// Sem configd fora da webOS: o modelo vem de outra fonte por plataforma.
+const char *video_tv_modelo(void) { return "?"; }
 int  video_decoder_anunciou(void) { return 1; }
 int  video_audio_nao_suportado(void) { return 0; }
 int  video_seek_desistiu(void) { return 0; }
@@ -434,10 +561,18 @@ int  video_velocidade_bloqueada(void) { return cacheboost_ganho_estado() == CB_G
 // .tpk da Samsung: o player e o do host .NET, em video_tpk.c.
 #elif !defined(NV_TPK) && !defined(NV_ANDROID)   // ramo luna (webOS): Android usa video_android.c
 #include <dlfcn.h>
+#include "farolanel.h"
+#include "farolerro.h"
+#include "farolcod.h"
 
 typedef struct LSHandle LSHandle;
 typedef struct LSMessage LSMessage;
 typedef int (*Filtro)(LSHandle *, LSMessage *, void *);
+
+static int  dvAudioDtsKind[16];      // mkv_dts.h NV_DTS_KIND_* de cada faixa DO MKV (0 = comum/desconhecido)
+static int  dvAudioDtsKindExato[16];  // subtipo so por CodecID/quadros; nunca pelo nome da faixa
+// P8.1 kept off our path only because the probe saw no frame with RPU.
+static int dvRpuIncerto;
 
 // LSError, na forma do luna-service2 (include/public/luna-service2/
 // lunaservice.h). Nao ha header C no SDK, entao a struct e repetida aqui — e a
@@ -605,6 +740,7 @@ static int       vidW = 1920, vidH = 1080, vidTaxa = 30;
 static int       expSrcW, expSrcH;
 static void      expJanelaAplicar(void);
 static long      vidBits;
+static VideoInfo vidInfo;
 static char      vidVarredura[24] = "progressive";
 // hdrType real informado pelo uMS para a camada que chegou ao decoder. Isto
 // vence o rotulo do addon: um arquivo marcado HDR-DV pode entregar apenas a
@@ -638,7 +774,32 @@ static int dvPedido;
 
 static char      midia[64];
 static double    posSeg, durSeg, posNativa;
+static pthread_mutex_t travaAmostra = PTHREAD_MUTEX_INITIALIZER;
+static double posAmostra;
+static Uint64 posAmostraEm;
 static _Atomic int tocando, falhou, terminou;
+static pthread_mutex_t travaHdrObservado = PTHREAD_MUTEX_INITIALIZER;
+static unsigned hdrSessao;
+static const char *hdrObservado;
+
+static void publicarHdrObservado(unsigned origem, const char *formato) {
+  pthread_mutex_lock(&travaHdrObservado);
+  if (origem == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) {
+    hdrSessao = origem;
+    hdrObservado = formato;
+  }
+  pthread_mutex_unlock(&travaHdrObservado);
+}
+
+const char *video_webos_hdr_observado(void) {
+  const char *formato = NULL;
+  pthread_mutex_lock(&travaHdrObservado);
+  if (hdrSessao == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE) && !falhou && !terminou)
+    formato = hdrObservado;
+  pthread_mutex_unlock(&travaHdrObservado);
+  return formato;
+}
+
 static int       pronto, ligado;
 static _Atomic int ackMidia; // presenca de midia, sem ler a string entre fios
 static void ack_publicar(void);
@@ -654,7 +815,12 @@ static char      erroTexto[96];
 // errorCode 200 "Audio Codec Not Supported": o VIDEO segue tocando e so o
 // audio morre. Ver o tratamento em lerEvento.
 static int       audioNaoSup;
-static int dtsHabilitado, dtsTentou, dtsRevisao, dtsFalhaLogada;
+static int dtsHabilitado, dtsTentou, dtsRevisao, dtsCargaRevisao, dtsFalhaLogada;
+#ifdef NV_MP4_BD_TEST
+static int mp4TestEnabled, mp4TestPending;
+#endif
+static int modoLoad;   // video_modo_live_consumir do load em curso
+enum { VIDEO_TRAILERIO_HLS = 3, VIDEO_TRAILERIO_MP4 = 4 };
 static int dtsLegAntes = -1, dtsLegCount;
 static VideoFaixa dtsLegFaixa;
 static int dtsNativePending;
@@ -664,6 +830,97 @@ static char cabsHttp[512];
 static int iniciarDts(int stream);
 static void bombearDts(void);
 static int dtsLiberadoNestaTv(void);
+// EDID: -1 = aguardando, 0 = sem DTS, 1 = declara DTS. 0 antes da resposta
+// nao vale como "TV sem DTS".
+typedef struct { Filtro cb; void *ud, *x; int multiplo, pub; unsigned long tok; } NvHContext;
+#ifdef NV_DTS_EDID_PENDING_TEST
+int nv_dts_edid_test_webos_major = -1;
+#define NV_EDID_ONESHOT 1
+#endif
+static int edidDts;
+static unsigned edidPedidoMs;
+static unsigned edidEsperaMs = 2000;
+static int edidResposta(LSHandle *h, LSMessage *m, void *u);
+/* Process-lifetime context. Never rewritten: the helper may keep this
+ * pointer. The callback ignores its opaque argument (HContext* or
+ * userdata). That ABI is not proven on a TV. */
+static NvHContext edidCtx = { edidResposta, 0, 0, 0, 1, 0 };
+static int (*edidChamar)(const char *, const char *, NvHContext *);
+static int edidEnviado;
+// Modelo da TV (ex.: "OLED55C9PSA"), do MESMO getConfigs do EDID — a chave
+// extra nao custa uma chamada. "" ate a resposta chegar; video_tv_modelo()
+// responde "?" nesse caso (convencao da linha [tv]).
+// Publicacao sob trava curta: o callback do LS2 grava segurando tvModeloTrava
+// e o getter copia para um buffer do PROPRIO fio (_Thread_local, o padrao dos
+// getters de discord.c) — cada leitor recebe uma copia estavel, nunca um
+// ponteiro para o vetor que a proxima resposta reescreve.
+static char tvModelo[33];
+static pthread_mutex_t tvModeloTrava = PTHREAD_MUTEX_INITIALIZER;
+// Le `"tv.model.modelname":"<v>"` de um JSON do configd e saneia para
+// [A-Za-z0-9._ -] com teto de 32 — a mesma faixa do filtro do farolperfil
+// (issue 8): o que nao e modelo de TV nunca chega ao pacote. Funcao pura,
+// separada para o teste alimentar respostas reais sem o barramento.
+static void farolTvModeloLer(const char *json, char *out, size_t nOut) {
+  const char *k = json ? strstr(json, "\"tv.model.modelname\"") : NULL;
+  char v[64] = "";
+  size_t i, n = 0;
+  if (!out || !nOut) return;
+  out[0] = 0;
+  if (k) sscanf(k + 20, " : \"%63[^\"]", v);
+  if (nOut > 33) nOut = 33;
+  for (i = 0; v[i] && n + 1 < nOut; i++) {
+    unsigned char c = (unsigned char)v[i];
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+        (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_' || c == ' ')
+      out[n++] = (char)c;
+  }
+  out[n] = 0;
+  while (n && out[n - 1] == ' ') out[--n] = 0;
+}
+const char *video_tv_modelo(void) {
+  static _Thread_local char copia[33];
+  pthread_mutex_lock(&tvModeloTrava);
+  memcpy(copia, tvModelo, sizeof copia);
+  pthread_mutex_unlock(&tvModeloTrava);
+  return copia[0] ? copia : "?";
+}
+static int edidResposta(LSHandle *h, LSMessage *m, void *u) {
+  const char *r;
+  (void)h;
+  (void)u;
+  r = lsPayload(m);
+  __atomic_store_n(&edidDts, nv_dts_edid(r) ? 1 : 0, __ATOMIC_RELEASE);
+  pthread_mutex_lock(&tvModeloTrava);
+  farolTvModeloLer(r, tvModelo, sizeof tvModelo);
+  pthread_mutex_unlock(&tvModeloTrava);
+  printf("[dts] %.160s\n", r ? r : "");
+  fflush(stdout);
+  return 1;
+}
+static void pedirEdid(void) {
+  void *h;
+  /* One getConfigs for the process. EDID is the TV, not the title.
+   * Another open while this is outstanding does not call again and
+   * does not move edidPedidoMs. No reply: the same 2000 ms deadline
+   * is the fallback for later opens. A reply sticks until relaunch.
+   * ponytail: no EDID refresh if the TV config changes mid-process. */
+  if (edidEnviado) return;
+  if (!edidChamar && (h = dlopen("libhelpers.so.2", RTLD_NOW)))
+    *(void **)(&edidChamar) = dlsym(h, "HLunaServiceCall");
+  if (!edidChamar || !lsPayload) {
+    __atomic_store_n(&edidDts, 0, __ATOMIC_RELEASE);
+    return;
+  }
+  edidEnviado = 1;
+  edidPedidoMs = SDL_GetTicks();
+  __atomic_store_n(&edidDts, -1, __ATOMIC_RELEASE);
+  /* Return value is not a documented success bit. */
+  /* tv.model.modelname: chave do configd vista na familia webOS (homebrew);
+   * confirmacao na C9 pendente — sem ela na resposta, modelo fica "?". */
+  edidChamar("luna://com.webos.service.config/getConfigs",
+             "{\"configNames\":[\"tv.model.edidType\",\"tv.model.modelname\"]}",
+             &edidCtx);
+}
 // RECONEXAO (video_reconexao.h). O erro chega no fio do LS2 e so ANOTA
 // (reconErroPend); a decisao e o recarregar sao do video_bombear, no fio
 // principal, como o `recuperando`.
@@ -765,6 +1022,50 @@ static double bufferSeg;
 // bufferSeg ja tem aqui — a leitura errada custa um quadro de decisao, nunca
 // um estado invalido.
 static Uint32 bufferandoDesde;
+// O relogio do buffering de fora do evento: o currentTime avanca (media
+// avancando) ou um seek fica pendente, e a barra de "Carregando" precisa
+// dizer a verdade (Matis94 d6ceeaecb).
+static double bufferandoPos;
+static unsigned bufferandoAvancos;
+static unsigned dtsRefillMs;
+static Uint32 bufferClockLogEm;
+static Uint32 dtsRefillEm;
+// Seek pendente neste instante (o seekView do fork virou seekEm/seekRetry aqui).
+static void bufferandoFim(void);
+static int bufferandoSeekPendente(void) {
+  return seekEm || seekEnvEm || seekRetryEm;
+}
+/* Do not depend on bufferingEnd arriving, or arriving after bufferingStart.
+ * Require consecutive natural clock steps with data ahead; a seek jump, a
+ * pause or a dry buffer keeps the stall honest. */
+static void bufferandoClock(double actual) {
+  if (!bufferandoDesde) return;
+  double step = actual - bufferandoPos;
+  bufferandoPos = actual;
+  if (!pronto || !tocando || pausaPedida || falhou || terminou ||
+      bufferandoSeekPendente() || !isfinite(step) || step < 0.01 ||
+      step > 1.5 || bufferSeg < actual + 0.5) {
+    bufferandoAvancos = 0;
+#if defined(NV_WEBOS) || defined(NV_HTTP_BUFFER_DIAG)
+    { Uint32 now = SDL_GetTicks();
+      if (now - bufferClockLogEm >= 5000u) {
+        bufferClockLogEm = now;
+        printf("[video] buffering clock reset step=%.3f buf=%.3f actual=%.3f (%s)\n",
+               step, bufferSeg, actual,
+               step > 1.5 ? "large-step" : "no-ahead");
+      }
+    }
+#endif
+    return;
+  }
+  if (++bufferandoAvancos >= 2) {
+    bufferandoFim();
+    marco("buffering FIM (clock progressing with data ahead)");
+  }
+}
+static void bufferandoFim(void) {
+  bufferandoDesde = 0; bufferandoAvancos = 0; bufferandoPos = -1;
+}
 
 static void esperar(int ms) { struct timespec t; t.tv_sec = ms / 1000;
   t.tv_nsec = (long)(ms % 1000) * 1000000L; nanosleep(&t, NULL); }
@@ -791,6 +1092,9 @@ static void esperar(int ms) { struct timespec t; t.tv_sec = ms / 1000;
 // ausente, senao 4), guardado no primeiro uso.
 static int webosMaior(void) {
   static int v, lido;
+#ifdef NV_DTS_EDID_PENDING_TEST
+  if (nv_dts_edid_test_webos_major > 0) return nv_dts_edid_test_webos_major;
+#endif
   if (v) return v;
   v = nv_webos_major();
   if (!lido) {
@@ -861,6 +1165,22 @@ static int acbBindValido(const AcbBind *bind) {
     bind->acb == acb && !strcmp(bind->midia, midia);
 }
 
+// hdrType a publicar no bind do ACB. FAROL34C: com o SDR forcado pelo Farol
+// (override da reproducao, semDVForcado/farol_hdr_off) o bind NUNCA anuncia
+// HDR10 nem DolbyVision — nem vindo do hdrTipo de teste nem do videoInfo —
+// senao a TV liga o modo HDR num video que estamos mandando em SDR.
+static void selHtipo(char *htipo, size_t n, int sdrForcado, int *prim, int *trans, int *matriz) {
+  if (sdrForcado) { snprintf(htipo, n, "none"); *prim = *trans = *matriz = 2; return; }
+  if (strcmp(hdrTipo, "none")) { snprintf(htipo, n, "%s", hdrTipo);
+                                *prim = vuiPrim; *trans = vuiTrans; *matriz = vuiMatriz; }
+  else if (!strcasecmp(vidHdr, "DolbyVision") || vidDV) {
+                                snprintf(htipo, n, "DolbyVision"); }
+  else if (!strcasecmp(vidHdr, "HDR10")) {
+                                snprintf(htipo, n, "HDR10");
+                                *prim = vuiPrim; *trans = vuiTrans; *matriz = vuiMatriz; }
+  else                          snprintf(htipo, n, "none");
+}
+
 static void *prenderPlano(void *u) {
   AcbBind *bind = u;
   const char *minha = bind->midia;
@@ -890,14 +1210,8 @@ static void *prenderPlano(void *u) {
     // sintoma do teste 4K.
     char htipo[24];
     int prim = 2, trans = 2, matriz = 2;
-    if (strcmp(hdrTipo, "none")) { snprintf(htipo, sizeof htipo, "%s", hdrTipo);
-                                  prim = vuiPrim; trans = vuiTrans; matriz = vuiMatriz; }
-    else if (!strcasecmp(vidHdr, "DolbyVision") || vidDV) {
-                                  snprintf(htipo, sizeof htipo, "DolbyVision"); }
-    else if (!strcasecmp(vidHdr, "HDR10")) {
-                                  snprintf(htipo, sizeof htipo, "HDR10");
-                                  prim = vuiPrim; trans = vuiTrans; matriz = vuiMatriz; }
-    else                           snprintf(htipo, sizeof htipo, "none");
+    selHtipo(htipo, sizeof htipo, semDVForcado || ajustes_farol_hdr_off_ativo(),
+             &prim, &trans, &matriz);
     char vd[2048];
     montarVideoData(vd, sizeof vd, minha, htipo, prim, trans, matriz);
     { char ad[160];
@@ -995,8 +1309,40 @@ static void recorteNoPrimeiroQuadro(void) {
 
 // Definida junto da tela do DV (video_dv_tela), chamada no load e no playing.
 static void dvSilenciarTv(void);
+// FAROL (issue 7; PLANO 2.2, produtores player/LG): cada erro REAL do uMS
+// vira UM evento no anel, com o cod NORMALIZADO do farolerro — o texto nativo
+// nunca vai ao anel (so tokens de lista fechada). O despacho espelha os pontos
+// da tabela: errorCode 200 -> FE_AUDIO_RECUSADO, "is not running" ->
+// FE_PIPELINE_MORREU, o resto -> FE_ERRO_NATIVO. `erroTxt` recebe o mesmo
+// "<codigo> <texto>" que video_erro_texto expoe. Separada de eventoPayload
+// para o teste alimentar os JSONs medidos na TV sem linkar o video.c inteiro.
+static void farolUmsErro(const char *p, double posicaoS, char *erroTxt, size_t nErro) {
+  double cod = numeroDe(p, "\"errorCode\":");
+  const char *t = strstr(p, "errorText\":\"");
+  char txt[72] = "";
+  FarolErro fe;
+  if (t) {
+    const char *f = strchr(t + 12, '"');
+    if (f && f - (t + 12) < (int)sizeof txt) {
+      memcpy(txt, t + 12, (size_t)(f - (t + 12)));
+      txt[f - (t + 12)] = 0;
+    }
+  }
+  snprintf(erroTxt, nErro, "%.0f %s", cod >= 0 ? cod : 0.0, txt);
+  farolerro_ler(FP_WEBOS, erroTxt, (int)(cod >= 0 ? cod : 0.0), &fe);
+  // Ao anel so vai cod da lista fechada (farolcod_anel): um token montado de
+  // texto livre nao passa daqui.
+  { char cs[24];
+    const char *tok = farolcod_anel(&fe, FP_WEBOS, cs, sizeof cs);
+    if (fe.classe == FC_AUDIO)
+      farol_ev(FM_AUDIO, FE_AUDIO_RECUSADO, 2, fe.nativo, 0, tok);
+    else if (!strcmp(fe.cod, "ums_pipeline"))
+      farol_ev(FM_VIDEO, FE_PIPELINE_MORREU, 2, (int32_t)posicaoS, 0, tok);
+    else
+      farol_ev(FM_VIDEO, FE_ERRO_NATIVO, 2, fe.nativo, 0, tok); }
+}
 static int eventoPayload(const char *p, unsigned minhaSessao) {
-  if (minhaSessao != sessao) return 1;
+  if (minhaSessao != __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) return 1;
   if (!p) return 1;
   // O payload do uMS pode vir com '\n' no fim (medido na C9 em 23/09: 4370
   // das 4391 linhas "[video] ev" seguidas de uma linha vazia). Corta so no log.
@@ -1029,6 +1375,8 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     nv_seek_ok(&seekRetry);
   }
   if (strstr(p, "sourceInfo")) {
+    const char *vt = js_array(p, NULL, "videoTrackInfo");
+    if (vt && *vt == '{') js_texto(vt, js_fim(vt), "codec", vidInfo.codec, sizeof vidInfo.codec);
     { const char *q = strstr(p, "\"seekable\":");
       srcSeekable = q ? (strncmp(q + 11, "true", 4) == 0) : -1;
       q = strstr(p, "\"trickable\":");
@@ -1115,7 +1463,13 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         if (!fo) break;
         VideoFaixa *f = &faixaLeg[nLeg];
         memset(f, 0, sizeof *f);
-        f->numero = (int)numeroDe(o, "\"trackNum\":");
+        // trackNum dentro do objeto da faixa [o,fo): numeroDe varria o payload
+        // ate o fim e uma entrada sem a chave herdava o numero do irmao.
+        // #773: o webOS 4.4.3 omite trackNum; so um ordinal inteiro >=0 vale,
+        // o resto fica -1 e recebe a posicao no passo abaixo.
+        { double tn = js_num(o, fo, "trackNum", -1);
+          f->numero = (tn >= 0 && tn <= 2147483647.0 && tn == (int)tn)
+                      ? (int)tn : -1; }
         // Resolvido so quando o cabecalho do MKV chega (lerMkv). O memset
         // acima deixaria 0, que e um ordinal VALIDO — a primeira legenda.
         f->ordinalMkv = -1;
@@ -1135,6 +1489,19 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         nLeg++;
         o = js_prox(fo);
       }
+      // NENHUMA entrada com ordinal valido: a posicao na lista e o ordinal
+      // que o selectTrack espera. Com algum valor explicito valido as
+      // entradas sem ele ficam -1 (desabilitadas) — adivinhar um numero
+      // aqui colidiria com um trackNum de verdade.
+      { int i, nenhum = nLeg > 0;
+        for (i = 0; i < nLeg; i++) if (faixaLeg[i].numero >= 0) nenhum = 0;
+        if (nenhum)
+          for (i = 0; i < nLeg; i++) {
+            faixaLeg[i].numero = i;
+            if (!faixaLeg[i].idioma[0])
+              snprintf(faixaLeg[i].rotulo, sizeof faixaLeg[i].rotulo,
+                       i18n("Legenda %d"), i + 1);
+          } }
     }
     printf("[video] faixas: audio=%d legenda=%d atmos=%d\n", nAudio, nLeg, vidAtmos);
     fflush(stdout);
@@ -1171,7 +1538,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         c[i].idioma = faixaAudio[i].idioma; c[i].codec = faixaAudio[i].codec;
         c[i].rotulo = faixaAudio[i].rotulo; c[i].canais = faixaAudio[i].canais;
         c[i].dts = audioesc_dts_truehd(faixaAudio[i].codec, faixaAudio[i].rotulo); c[i].pode = 1;
-        c[i].numero = faixaAudio[i].numero;
+        c[i].numero = video_audio_numero_memoria(&faixaAudio[i]);
       }
       k = audioesc_escolher(c, nAudio, &o);
       if (k >= 0 && k != audioAtual) {
@@ -1221,7 +1588,23 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
   }
 
   if (strstr(p, "videoInfo")) {
+    const char *info = js_valor_raiz_em(p, NULL, "videoInfo");
+    const char *fim = (info && *info == '{') ? js_fim(info) : NULL;
+    char hdrTipo[24];
+    if (fim && js_texto_raiz_em(info, fim, "hdrType", hdrTipo, sizeof hdrTipo)) {
+      int dv = !strcasecmp(hdrTipo, "DolbyVision") || !strcasecmp(hdrTipo, "dolby_vision");
+      const char *formato = NULL;
+      switch (selotoca_hdr(hdrTipo, dv, -1)) {
+        case FMT_DV: formato = "Dolby Vision"; break;
+        case FMT_HDR10: formato = "HDR10"; break;
+        case FMT_HDR10P: formato = "HDR10+"; break;
+        case FMT_HLG: formato = "HLG"; break;
+      }
+      publicarHdrObservado(minhaSessao, formato);
+    }
     viuVideo = 1;   // fecha o prazo do recuo de DV
+    vidInfo.fps = js_num(p, NULL, "frameRate", 0);
+    vidInfo.kbps = (int)(js_num(p, NULL, "bitRate", 0) / 1000);
     double v;
     v = numeroDe(p, "\"width\":");      if (v > 0) vidW = (int)v;
     v = numeroDe(p, "\"height\":");     if (v > 0) vidH = (int)v;
@@ -1341,18 +1724,30 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
   // Carimba quanto do buffer havia no instante: e o numero que separa "a fonte
   // nao entrega" de "o decoder engasgou".
   if (strstr(p, "bufferingStart")) {
-    char m[64];
+    char m[96];
     // So o PRIMEIRO de uma sequencia carimba. O uMS repete o bufferingStart
     // enquanto nao enche; reiniciar o relogio a cada repeticao daria um "faz
     // 0 ms que travou" eterno, que e exatamente o caso que se quer detectar.
-    if (!bufferandoDesde) bufferandoDesde = SDL_GetTicks();
+    if (!bufferandoDesde) {
+      char urlHost[64] = "local";
+      bufferandoDesde = SDL_GetTicks(); bufferandoPos = posNativa; bufferandoAvancos = 0;
+      if (urlAtual[0]) {
+        if (!strncmp(urlAtual, "http://", 7) || !strncmp(urlAtual, "https://", 8))
+          snprintf(urlHost, sizeof urlHost, "net");
+        else if (strncmp(urlAtual, "file:", 5))
+          snprintf(urlHost, sizeof urlHost, "app");
+      }
+      printf("[webos-buffer] start pos=%.1fs ahead=%.1fs dts=%d dv=%d urlHost=%s\n",
+             posSeg, bufferSeg - posSeg, dtsModoDv, dvHabilitado, urlHost);
+      fflush(stdout);
+    }
     snprintf(m, sizeof m, "buffering INICIO (buffer %+.1fs a frente)",
              bufferSeg - posSeg);
     marco(m);
   }
   if (strstr(p, "bufferingEnd")) {
     char m[64];
-    bufferandoDesde = 0;
+    bufferandoFim();
     snprintf(m, sizeof m, "buffering FIM (buffer %+.1fs a frente)",
              bufferSeg - posSeg);
     marco(m);
@@ -1360,6 +1755,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
   if (strstr(p, "playing")) {
     pausaConfirmada = 0;
     tocando = 1;
+    if (!pausaPedida && !bufferandoSeekPendente()) bufferandoFim();
     dvSilenciarTv();
     if (acb && midia[0]) {
       long tarefa = 0;
@@ -1407,17 +1803,10 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     marco(m);
     // Guardado para a tela (video_erro_texto): codigo e texto, sem o resto do
     // JSON. "40403 server error:40403" e o que o registro 4958 (#158) trouxe
-    // no canal que o provedor dava como "Media Not Found".
-    { double cod = numeroDe(p, "\"errorCode\":");
-      const char *t = strstr(p, "errorText\":\"");
-      char txt[72] = "";
-      if (t) {
-        const char *f;
-        t += 12;
-        f = strchr(t, '"');
-        if (f && f - t < (int)sizeof txt) { memcpy(txt, t, (size_t)(f - t)); txt[f - t] = 0; }
-      }
-      snprintf(erroTexto, sizeof erroTexto, "%.0f %s", cod >= 0 ? cod : 0.0, txt); }
+    // no canal que o provedor dava como "Media Not Found". farolUmsErro monta
+    // esse mesmo "<codigo> <texto>" e grava o evento do Farol com o cod
+    // normalizado (nunca o texto).
+    farolUmsErro(p, posSeg, erroTexto, sizeof erroTexto);
     // PIPELINE DESTRUIDO. Medido duas vezes na TV do dono: ~71 s depois de um
     // avanco, o uMS responde "com.webos.pipeline.<id> is not running" e o video
     // simplesmente para — o app nao fazia NADA, e era isso que ele descrevia
@@ -1461,7 +1850,16 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
         seekRetryEm = 0; seekEnvEm = 0;
         marco("seek recusado: desistiu, segue tocando de onde esta");
       }
-    } else if (!recuperando) {
+    }
+#ifdef NV_MP4_BD_TEST
+    else if(nv_mp4_bd_retry(mp4TestEnabled,js_num(p,NULL,"errorCode",-1),
+              fonteMp4 || nv_url_e_mp4(urlAtual),fonteTocou,modoLoad,
+              dtsSessao!=NULL,dtsTentou,recuperando)) {
+      if(!mp4TestPending)marco("MP4 test: native demux error 204; checking DV compatibility");
+      mp4TestPending=1;reconErroPend=0;tocando=pronto=falhou=0;
+    }
+#endif
+    else if (!recuperando) {
       // Qualquer outro erro: pode ser a rede caindo com o episodio andando.
       // Quem decide entre reconectar e `falhou` e o video_bombear.
       tocando = 0;
@@ -1471,7 +1869,12 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
   }
   { double v = numeroDe(p, "\"currentTime\":");
     if (v >= 0) {
+      bufferandoClock(v / 1000.0);
       posSeg = posNativa = v / 1000.0;
+      pthread_mutex_lock(&travaAmostra);
+      posAmostra = posSeg;
+      posAmostraEm = nv_ticks64();
+      pthread_mutex_unlock(&travaAmostra);
       // Primeiro quadro com avanco: o numero de inicio de verdade.
       if (cronPediu && !cronQuadro && posSeg > 0.0) {
         cronQuadro = 1;
@@ -1508,7 +1911,7 @@ static int soLog(LSHandle *h, LSMessage *m, void *u) {
 // global com o LSRegister nem com outra chamada em outro fio. A falha agora diz
 // o motivo, e a mensagem e liberada (antes ficava alocada a cada recusa).
 static int lsChamar(const char *uri, const char *carga, Filtro cb, void *ctx,
-                    const char *rotulo) {
+                    const char *rotulo, int *codigoErro) {
   union { NvLsErro e; char folga[256]; } er;
   unsigned long tok = 0;
   int ok;
@@ -1521,6 +1924,7 @@ static int lsChamar(const char *uri, const char *carga, Filtro cb, void *ctx,
     printf("[video] %s falhou: code=%d (%s) msg=%.200s\n", rotulo, er.e.code,
            nome ? nome : "?", er.e.message ? er.e.message : "(vazio)");
   }
+  if (codigoErro) *codigoErro = ok ? 0 : er.e.code;
   if (er.e.message && lsErroLiberar) lsErroLiberar(&er);
   return ok;
 }
@@ -1561,10 +1965,48 @@ int video_luna(const char *uri, const char *carga, void (*cb)(const char *, void
   return ok;
 }
 
+enum { CORE_IDLE, CORE_WAIT, CORE_NO, CORE_YES, CORE_TIMED_OUT };
+static int coreOutput;
+
+static void coreOutputReply(const char *json, void *ctx) {
+  (void)ctx;
+  const char *ok = json ? js_valor_raiz_em(json, NULL, "returnValue") : NULL;
+  char output[64];
+  int accepted = ok && !strncmp(ok, "true", 4) && ok[4] && strchr(" ,}\r\n\t", ok[4]) &&
+    js_texto_raiz(json, "soundOutput", output, sizeof output) &&
+    (!strcmp(output, "external_arc") || !strcmp(output, "external_arc_sound_alive") ||
+     !strcmp(output, "external_optical"));
+  int expected = CORE_WAIT;
+  if (!__atomic_compare_exchange_n(&coreOutput, &expected, accepted ? CORE_YES : CORE_NO,
+                                    0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+    __atomic_store_n(&coreOutput, CORE_IDLE, __ATOMIC_RELEASE);
+}
+
+static int coreReceiverActive(void) {
+  int expected = CORE_IDLE;
+  if (!bus || !__atomic_compare_exchange_n(&coreOutput, &expected, CORE_WAIT,
+                                            0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 0;
+  if (!video_luna("luna://com.webos.service.audio/getSoundOutput", "{}", coreOutputReply, NULL)) {
+    __atomic_store_n(&coreOutput, CORE_IDLE, __ATOMIC_RELEASE);
+    return 0;
+  }
+  unsigned start = SDL_GetTicks();
+  while (__atomic_load_n(&coreOutput, __ATOMIC_ACQUIRE) == CORE_WAIT)
+    if (SDL_GetTicks() - start < 500) SDL_Delay(5);
+    else {
+      /* A late reply must not authorize a different Load. */
+      expected = CORE_WAIT;
+      if (__atomic_compare_exchange_n(&coreOutput, &expected, CORE_TIMED_OUT,
+                                       0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 0;
+      break;
+    }
+  return __atomic_exchange_n(&coreOutput, CORE_IDLE, __ATOMIC_ACQ_REL) == CORE_YES;
+}
+
 static void chamar(const char *metodo, const char *carga, Filtro cb) {
   char uri[128];
   snprintf(uri, sizeof uri, "luna://com.webos.media/%s", metodo);
-  lsChamar(uri, carga, cb, NULL, metodo);
+  lsChamar(uri, carga, cb, NULL, metodo, NULL);
 }
 
 // Variante para callbacks que precisam saber a qual sessao pertencem. O
@@ -1574,7 +2016,7 @@ static int chamarCtx(const char *metodo, const char *carga, Filtro cb,
                       void *ctx) {
   char uri[128];
   snprintf(uri, sizeof uri, "luna://com.webos.media/%s", metodo);
-  return lsChamar(uri, carga, cb, ctx, metodo);
+  return lsChamar(uri, carga, cb, ctx, metodo, NULL);
 }
 
 // Chamada a OUTRO servico. O recorte de fonte NAO mora no com.webos.media: ele
@@ -1592,11 +2034,10 @@ static void chamarEm(const char *servico, const char *metodo,
   char uri[160], rot[160];
   snprintf(uri, sizeof uri, "luna://%s/%s", servico, metodo);
   snprintf(rot, sizeof rot, "%s/%s", servico, metodo);
-  lsChamar(uri, carga, cb, NULL, rot);
+  lsChamar(uri, carga, cb, NULL, rot, NULL);
 }
 
 static void protegerScreensaver(void);
-static int modoLoad;   // video_modo_live_consumir do load em curso
 static char cargaBufferPadrao[NV_MEDIA_URL_MAX + 4096];
 static int bufferCustom;
 static int aoCarregar(LSHandle *h, LSMessage *m, void *u);
@@ -1644,6 +2085,14 @@ static int aoCarregar(LSHandle *h, LSMessage *m, void *u) {
 
   ackMidia = midia[0] != 0;
   ack_publicar();
+  // Volta do fundo: o pipeline novo toca do comeco ate o seek do
+  // loadCompleted; mudo ANTES do play, o som volta quando pousa (fundoVigiar).
+  if (__atomic_exchange_n(&fundoMudoPend, 0, __ATOMIC_ACQ_REL)) {
+    snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"volume\":0}", midia);
+    chamar("setVolume", b, soLog);
+    __atomic_store_n(&fundoMudo, 1, __ATOMIC_RELEASE);
+    printf("[fundo] reopened pipeline muted until it lands\n"); fflush(stdout);
+  }
   protegerScreensaver();
   snprintf(b, sizeof b, "{\"connectionId\":\"%s\"}", midia);
   chamar("notifyForeground", b, soLog);
@@ -1653,7 +2102,7 @@ static int aoCarregar(LSHandle *h, LSMessage *m, void *u) {
   // before sourceInfo can stall TS startup on webOS 24 (#625); a successful
   // load only allocates the pipeline, so request play without selecting tracks.
   snprintf(b, sizeof b, "{\"mediaId\":\"%s\"}", midia);
-  chamar("play", b, soLog);
+  chamar(pausaPedida ? "pause" : "play", b, soLog);
   return 1;
 }
 
@@ -1666,7 +2115,10 @@ static void *rodarLaco(void *u) { (void)u; loopRodar(laco); return NULL; }
 // screensaver vai ativar chega state "Active" + timestamp, e responder ack:false
 // com o MESMO timestamp o cancela. Sem filme tocando respondemos ack:true para
 // nao segurar o screensaver normal da TV.
-static int protetorLigado;
+static int protetorLigado, protetorPendente;
+static int protetorAppRecusado;
+static unsigned protetorGeracao;
+static LsRegEstado protetorReg;
 // O ACK e publicado pelos setters e eventos, mesmo sem desenho (#205/#428).
 // O callback le so o retrato atomico; o bombeamento fica como retaguarda.
 // Serializa os publicadores para um retrato calculado antes nao sobrescrever
@@ -1688,48 +2140,214 @@ static void ack_publicar(void) {
   if (pausaPedida) e |= ACK_PAUSA;
   if (terminou) e |= ACK_FIM;
   if (falhou) e |= ACK_ERRO;
-  if ((e & (ACK_MIDIA | ACK_TOCANDO | ACK_PAUSA | ACK_FIM | ACK_ERRO)) ==
-      (ACK_MIDIA | ACK_TOCANDO)) e |= ACK_SEGURAR;
+  if (video_segura_screensaver(ackMidia, tocando, pausaPedida, falhou, terminou, trailer_preview_home()))
+    e |= ACK_SEGURAR;
   else if (esmaecer_segura_protetor_tv()) e |= ACK_DESCANSO;
   __atomic_store_n(&ackEstado, e, __ATOMIC_RELEASE);
   pthread_mutex_unlock(&mutex);
 }
-static int aoPedidoScreensaver(LSHandle *h, LSMessage *m, void *u) {
-  const char *p = lsPayload(m);
+
+// HANDLE DO APP (libhelpers). O `bus` deste arquivo e com.webos.media.client.*
+// e o hub so o deixa falar com o uMS. Medido na 43UQ70 (webOS 22, 25/11/2026):
+// tvpower, applicationManager e surfacemanager respondem "Not permitted to
+// send to ..." por ele, e o screensaver da TV subia no meio do filme (~3-5 min
+// sem tecla) tomando o foco e quebrando a legenda desenhada pelo app. O
+// libhelpers da LG (o mesmo que a SDL usa no arranque, "[HLunaServiceBridge]")
+// tem handles registrados com o ID do app; pelo publico (pub=1) o
+// registerScreenSaverRequest respondeu subscribed:true, o pedido "Active"
+// chegou e o ack:false segurou o screensaver. Layout do contexto: o do
+// SDL-webOS/Kodi (24 bytes no ARM).
+typedef struct NvHCtx {
+  int (*cb)(void *sh, void *msg, struct NvHCtx *ctx);
+  void *u;
+  void *reservado;
+  int multiple;
+  int pub;
+  unsigned long token;
+} NvHCtx;
+typedef struct { void (*cb)(const char *, void *); void *ctx; } NvAppPedido;
+static int (*hCall)(const char *, const char *, NvHCtx *);
+static const char *(*hMsg)(void *);
+static void helperIniciar(void) {
+  void *lib = dlopen("libhelpers.so.2", RTLD_NOW);
+  if (lib) {
+    *(void **)(&hCall) = dlsym(lib, "HLunaServiceCall");
+    *(void **)(&hMsg) = dlsym(lib, "HLunaServiceMessage");
+  }
+  if (!hCall || !hMsg) {
+    hCall = NULL;
+    printf("[video] libhelpers indisponivel: luna pelo handle do app desligada\n");
+    fflush(stdout);
+  }
+}
+static int helperPronto(void) {
+  static pthread_once_t once = PTHREAD_ONCE_INIT;
+  pthread_once(&once, helperIniciar);
+  return hCall != NULL;
+}
+static int appResposta(void *sh, void *msg, NvHCtx *c) {
+  NvAppPedido *p;
+  if (!c) return 1;
+  p = c->u;
+  (void)sh;
+  if (p && p->cb) p->cb(hMsg(msg), p->ctx);
+  return 1;
+}
+static int lunaApp(const char *uri, const char *carga,
+                   void (*cb)(const char *, void *), void *ctx, int multiple) {
+  NvHCtx *c;
+  NvAppPedido *p;
+  int r;
+  if (!helperPronto()) return 0;
+  c = calloc(1, sizeof *c);
+  p = calloc(1, sizeof *p);
+  if (!c || !p) { free(c); free(p); return 0; }
+  p->cb = cb; p->ctx = ctx;
+  c->cb = appResposta; c->u = p; c->pub = 1; c->multiple = multiple;
+  r = hCall(uri, carga, c);
+  if (r != 0) {
+    printf("[video] luna (app) %s falhou: %d\n", uri, r);
+    fflush(stdout);
+    free(c); free(p);
+    return 0;
+  }
+  // Contexto vivo de proposito: o libhelpers guarda o ponteiro ate a resposta
+  // (e para sempre na assinatura). Chamadas raras; o vazamento e de bytes.
+  return 1;
+}
+int video_luna_app(const char *uri, const char *carga, void (*cb)(const char *, void *), void *ctx) {
+  return lunaApp(uri, carga, cb, ctx, 0);
+}
+
+static int respostaProtetorOk(const char *p) {
+  char retorno[16] = "";
+  return p && js_bruto(p, NULL, "returnValue", retorno, sizeof retorno) &&
+         !strcmp(retorno, "true") && js_num(p, NULL, "errorCode", 0) == 0;
+}
+
+static void protetorMarcarFalha(unsigned g, int codigo) {
+  if (g != __atomic_load_n(&protetorGeracao, __ATOMIC_ACQUIRE) || !ligado ||
+      __atomic_load_n(&encerrando, __ATOMIC_ACQUIRE)) return;
+  __atomic_store_n(&protetorLigado, 0, __ATOMIC_RELEASE);
+  lsreg_falhou(&protetorReg, codigo ? codigo : LSR_UNKNOWN_ERROR, SDL_GetTicks());
+  __atomic_store_n(&protetorPendente, 0, __ATOMIC_RELEASE);
+}
+
+static void registroScreensaver(const char *p, unsigned g, int peloApp) {
+  if (g != __atomic_load_n(&protetorGeracao, __ATOMIC_ACQUIRE) ||
+      !__atomic_load_n(&protetorPendente, __ATOMIC_ACQUIRE)) return;
+  if (!ligado || (!peloApp && !bus) || __atomic_load_n(&encerrando, __ATOMIC_ACQUIRE)) {
+    __atomic_store_n(&protetorPendente, 0, __ATOMIC_RELEASE);
+    return;
+  }
+  if (respostaProtetorOk(p)) {
+    lsreg_deu_certo(&protetorReg);
+    __atomic_store_n(&protetorLigado, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&protetorPendente, 0, __ATOMIC_RELEASE);
+    printf("[video] screensaver assinatura confirmada\n");
+    fflush(stdout);
+  } else {
+    printf("[video] screensaver assinatura recusada: %.120s\n", p ? p : "(nulo)");
+    fflush(stdout);
+    if (peloApp) {
+      __atomic_store_n(&protetorAppRecusado, 1, __ATOMIC_RELEASE);
+      lsreg_deu_certo(&protetorReg);
+    }
+    protetorMarcarFalha(g, js_num(p, NULL, "errorCode", LSR_UNKNOWN_ERROR));
+  }
+}
+
+static void pedidoScreensaver(const char *p, int peloApp) {
   char estado[24], ts[64], b[192];
-  int e, segurar;
-  (void)h; (void)u;
-  if (__atomic_load_n(&encerrando, __ATOMIC_ACQUIRE) || !ligado || !bus || !p ||
-      !js_texto_raiz(p, "state", estado, sizeof estado) || strcmp(estado, "Active")) return 1;
+  int e, segurar, midiaSegura;
+  if (__atomic_load_n(&encerrando, __ATOMIC_ACQUIRE) || !ligado || (!peloApp && !bus) || !p ||
+      !js_texto_raiz(p, "state", estado, sizeof estado) || strcmp(estado, "Active")) return;
   // Preserva o token recebido, inclusive quando string, sem arredondar numeros
   // grandes ou responder com timestamp truncado.
-  if (!js_bruto(p, NULL, "timestamp", ts, sizeof ts)) return 1;
+  if (!js_bruto(p, NULL, "timestamp", ts, sizeof ts)) return;
   if (ts[0] != '"') {
     char *fim;
-    if (!isdigit((unsigned char)ts[0]) && ts[0] != '-') return 1;
+    if (!isdigit((unsigned char)ts[0]) && ts[0] != '-') return;
     strtod(ts, &fim);
-    if (*fim) return 1;
+    if (*fim) return;
   }
   e = __atomic_load_n(&ackEstado, __ATOMIC_ACQUIRE);
-  segurar = (e & ACK_SEGURAR) ? 1 : (e & ACK_DESCANSO) ? 2 : 0;
+  midiaSegura = video_segura_screensaver(!!(e & ACK_MIDIA), !!(e & ACK_TOCANDO),
+      !!(e & ACK_PAUSA), !!(e & ACK_ERRO), !!(e & ACK_FIM), trailer_preview_home());
+  segurar = __atomic_load_n(&protetorLigado, __ATOMIC_ACQUIRE) &&
+            ((e & ACK_DESCANSO) || midiaSegura);
   snprintf(b, sizeof b, "{\"clientName\":\"" NV_APP_ID "\",\"ack\":%s,\"timestamp\":%s}",
            segurar ? "false" : "true", ts);
   printf("[video] screensaver pedido: %s timestamp=%s midia=%d tocando=%d pausa=%d fim=%d erro=%d\n",
-         segurar == 2 ? "seguro (tela de descanso do Nuvio)"
+         (e & ACK_DESCANSO) && segurar ? "seguro (tela de descanso do Nuvio)"
                       : segurar ? "seguro (filme tocando)" : "liberado",
          ts, !!(e & ACK_MIDIA), !!(e & ACK_TOCANDO), !!(e & ACK_PAUSA),
          !!(e & ACK_FIM), !!(e & ACK_ERRO));
   fflush(stdout);
-  lsChamar("luna://com.webos.service.tvpower/power/responseScreenSaverRequest",
-           b, NULL, NULL, "responseScreenSaverRequest");
+  if (peloApp)
+    lunaApp("luna://com.webos.service.tvpower/power/responseScreenSaverRequest",
+            b, NULL, NULL, 0);
+  else
+    lsChamar("luna://com.webos.service.tvpower/power/responseScreenSaverRequest",
+             b, NULL, NULL, "responseScreenSaverRequest", NULL);
+}
+
+static int aoPedidoScreensaver(LSHandle *h, LSMessage *m, void *u) {
+  (void)h; (void)u;
+  pedidoScreensaver(lsPayload(m), 0);
   return 1;
 }
+
+static int aoHubScreensaver(LSHandle *h, LSMessage *m, void *u) {
+  const char *p = lsPayload(m);
+  unsigned g = (unsigned)(uintptr_t)u;
+  char estado[24], timestamp[64];
+  if (g != __atomic_load_n(&protetorGeracao, __ATOMIC_ACQUIRE)) return 1;
+  if (p && js_texto_raiz(p, "state", estado, sizeof estado) &&
+      js_bruto(p, NULL, "timestamp", timestamp, sizeof timestamp))
+    return aoPedidoScreensaver(h, m, u);
+  registroScreensaver(p, g, 0);
+  return 1;
+}
+
+static void aoHubScreensaverApp(const char *p, void *u) {
+  unsigned g = (unsigned)(uintptr_t)u;
+  char estado[24], timestamp[64];
+  if (g != __atomic_load_n(&protetorGeracao, __ATOMIC_ACQUIRE)) return;
+  if (p && js_texto_raiz(p, "state", estado, sizeof estado) &&
+      js_bruto(p, NULL, "timestamp", timestamp, sizeof timestamp)) {
+    pedidoScreensaver(p, 1);
+    return;
+  }
+  if (p && strstr(p, "\"subscribed\"")) {
+    printf("[video] screensaver: registro pelo handle do app -> %.160s\n", p);
+    fflush(stdout);
+  }
+  registroScreensaver(p, g, 1);
+}
+
+// LSCall so enfileira; a assinatura vale quando o hub confirma. Falhas imediatas
+// e respostas assincronas negativas entram no recuo de lsregistro e voltam pelo
+// video_bombear(), sem empilhar chamadas enquanto protetorPendente.
 static void protegerScreensaver(void) {
-  if (protetorLigado || !ligado || !bus) return;
+  unsigned g;
+  int codigo = 0;
+  if (__atomic_load_n(&protetorLigado, __ATOMIC_ACQUIRE) ||
+      __atomic_load_n(&protetorPendente, __ATOMIC_ACQUIRE)) return;
+  if (!ligado || __atomic_load_n(&encerrando, __ATOMIC_ACQUIRE)) return;
+  if (!lsreg_pode_tentar(&protetorReg, SDL_GetTicks(), 1)) return;
   esmaecer_protetor_publicador(ack_publicar);
-  protetorLigado = lsChamar("luna://com.webos.service.tvpower/power/registerScreenSaverRequest",
-           "{\"subscribe\":true,\"clientName\":\"" NV_APP_ID "\"}",
-           aoPedidoScreensaver, NULL, "registerScreenSaverRequest");
+  g = __atomic_add_fetch(&protetorGeracao, 1, __ATOMIC_ACQ_REL);
+  __atomic_store_n(&protetorPendente, 1, __ATOMIC_RELEASE);
+  if (!__atomic_load_n(&protetorAppRecusado, __ATOMIC_ACQUIRE) &&
+      lunaApp("luna://com.webos.service.tvpower/power/registerScreenSaverRequest",
+              "{\"subscribe\":true,\"clientName\":\"" NV_APP_ID "\"}",
+              aoHubScreensaverApp, (void *)(uintptr_t)g, 1)) return;
+  if (bus && lsChamar("luna://com.webos.service.tvpower/power/registerScreenSaverRequest",
+                      "{\"subscribe\":true,\"clientName\":\"" NV_APP_ID "\"}",
+                      aoHubScreensaver, (void *)(uintptr_t)g,
+                      "registerScreenSaverRequest", &codigo)) return;
+  protetorMarcarFalha(g, codigo);
 }
 
 // O ACB EXIGE um callback de verdade. Passar NULL nao e ignorado: no primeiro
@@ -1776,8 +2394,22 @@ static int acbConfigurarTipo(int bufferstream) {
   } while (0)
 
 static int iniciar(int automatico);
-int video_iniciar(void)      { mkvass_aceitar_imagem(1); return iniciar(0); }
-int video_iniciar_auto(void) { mkvass_aceitar_imagem(1); return iniciar(1); }
+// The hold-OK menu's track list: the converter reads the version's header.
+static int extSondaFaixas(const char *url, const char *cab, AudioExtFaixa *out, int max, const int *cancel) {
+  DtsTrack t[AUDIOEXT_FAIXAS_MAX];
+  dts_engine_set_external_dts_off(ajustes_dts_desligado());
+  int n = dts_engine_probe_audio_cancelled(url, cab, t, max < AUDIOEXT_FAIXAS_MAX ? max : AUDIOEXT_FAIXAS_MAX, cancel);
+  for (int i = 0; i < n; i++) {
+    memset(&out[i], 0, sizeof out[i]);
+    out[i].stream = t[i].stream_index; out[i].canais = t[i].channels;
+    snprintf(out[i].codec, sizeof out[i].codec, "%s", t[i].codec);
+    snprintf(out[i].idioma, sizeof out[i].idioma, "%s", t[i].language);
+    snprintf(out[i].titulo, sizeof out[i].titulo, "%s", t[i].title);
+  }
+  return n;
+}
+int video_iniciar(void)      { mkvass_aceitar_imagem(1); if (dts_playback_enabled()) audioext_definir_sonda_segura(extSondaFaixas); return iniciar(0); }
+int video_iniciar_auto(void) { mkvass_aceitar_imagem(1); if (dts_playback_enabled()) audioext_definir_sonda_segura(extSondaFaixas); return iniciar(1); }
 int video_registro_negado(void) { return regNegado; }
 
 static int iniciar(int automatico) {
@@ -1915,6 +2547,7 @@ static int iniciar(int automatico) {
   // Laco proprio: o LS2 exige um GMainLoop girando, e girar isso no laco de
   // desenho custaria quadros. As respostas chegam neste fio e so mexem em
   // variaveis simples, lidas pelo desenho sem trava.
+  __atomic_store_n(&protetorAppRecusado, 0, __ATOMIC_RELEASE);
   __atomic_store_n(&encerrando, 0, __ATOMIC_RELEASE);   // reinicio pos-encerrar
   if (pthread_create(&fio, NULL, rodarLaco, NULL) != 0) {
     // Sem o fio do laco nenhuma resposta chega. Desfaz o registro para nao
@@ -1980,7 +2613,18 @@ double video_creditos(void) {
   dur = video_duracao();
   // O ultimo capitulo so vale como creditos se comecar no ultimo quarto: em
   // disco com um capitulo a cada cinco minutos, o ultimo e uma cena qualquer.
-  if (creditosUltimo > 1.0 && dur > 1.0 && creditosUltimo > dur * 0.75)
+  if (creditosUltimo > 1.0 && dur > 1.0 && creditosUltimo > dur * 0.75 &&
+      dur - creditosUltimo >= CAPMKV_ULTIMO_FOLGA_S)   // toco no fim nao e creditos
+    return creditosUltimo;
+  return 0.0;
+}
+
+double video_creditos_nomeado(void) {
+  return creditosNomeado > 1.0 ? creditosNomeado : 0.0;
+}
+double video_creditos_ultimo(double dur) {
+  if (creditosUltimo > 1.0 && dur > 1.0 && creditosUltimo > dur * 0.75 &&
+      dur - creditosUltimo >= CAPMKV_ULTIMO_FOLGA_S)   // toco no fim nao e creditos
     return creditosUltimo;
   return 0.0;
 }
@@ -2041,13 +2685,19 @@ static void *lerMkv(void *arg) {
   if (n < 1) n = mkv_faixas_e_caps(url, fx, MKV_MAX_FAIXAS, caps, MKV_MAX_CAPS, &nCaps);
   // O proprio trecho de 320 KB pode ter lido o SeekHead sem chegar no Tracks.
   if (n < 1) n = mkv_tracks_alem(url, fx, MKV_MAX_FAIXAS, NULL);
-  if (nCaps > 0) {
-    creditosNomeado = mkv_creditos_nomeados(caps, nCaps);
-    creditosUltimo  = mkv_creditos_ultimo(caps, nCaps);
-    printf("[mkv] %d capitulos; creditos nomeados em %.0fs, ultimo \"%s\" em %.0fs\n",
-           nCaps, creditosNomeado, caps[nCaps - 1].nome, creditosUltimo);
+  // Canal ao vivo: nada de capitulos (o .tpk nem le). Titulo trocado enquanto
+  // o fio lia: capmkv_aplicar_ger recusa, e os creditos locais tambem ficam de
+  // fora — sem isto uma sonda atrasada de A marcava os capitulos em B.
+  if (nCaps > 0 && mkvFioCapVale) {
+    if (capmkv_aplicar_ger(caps, nCaps, mkvFioCapGer)) {   // -> barra, fileira e modulo de intro
+      creditosNomeado = mkv_creditos_nomeados(caps, nCaps);
+      creditosUltimo  = mkv_creditos_ultimo(caps, nCaps);
+      printf("[mkv] %d capitulos; creditos nomeados em %.0fs, ultimo \"%s\" em %.0fs\n",
+             nCaps, creditosNomeado, caps[nCaps - 1].nome, creditosUltimo);
+    } else {
+      printf("[mkv] capitulos de um video anterior descartados\n");
+    }
     fflush(stdout);
-    capmkv_aplicar(caps, nCaps);   // abertura/creditos/previa do arquivo -> modulo de intro
   }
   if (n < 1) {
     // Sem isto o unico sinal era uma linha de stdout, que na TV nao chega a
@@ -2099,6 +2749,9 @@ static void *lerMkv(void *arg) {
   }
 
   completarAudioMkv(fx, n);
+  // DTS tracks the prefetched head could not tell apart (no frames in it):
+  // one longer read before dvAudioDtsKind below reads mkv_dts_kind().
+  mkv_dts_alem(url, fx, n);
   { int na = 0, achouVideo = 0;
     for (j = 0; j < n; j++) {
       if (fx[j].tipo == 1 && !achouVideo) {
@@ -2112,10 +2765,12 @@ static void *lerMkv(void *arg) {
         snprintf(dvAudioIdioma[na], sizeof dvAudioIdioma[0], "%s", fx[j].idioma);
         snprintf(dvAudioNome[na], sizeof dvAudioNome[0], "%s", fx[j].nome);
         dvAudioCanais[na] = fx[j].canais;
+        dvAudioDtsKind[na] = nv_audio_mkv_dts(fx[j].codec) ? mkv_dts_kind(fx[j].numero) : 0;
+        dvAudioDtsKindExato[na] = nv_audio_mkv_dts(fx[j].codec) ? mkv_dts_kind_estrito(fx[j].numero) : 0;
         snprintf(dvAudioCodec[na++], sizeof dvAudioCodec[0], "%s", fx[j].codec);
       }
     }
-    dvAudios = na; }
+    dvAudios = na; __atomic_store_n(&audioMkvPronto, 1, __ATOMIC_RELEASE); }
 
   // DIAGNOSTICO DO DV (203-dvrpu). "Sem [dv] file:" tinha tres causas possiveis
   // e o log nao separava: o arquivo nao tem dvcC; o Tracks nao coube; ou o DV
@@ -2146,7 +2801,7 @@ static void *lerMkv(void *arg) {
     // admitting unprobed files (see docs/reviews/c9-dv-crash-2.md).
     if (fx[j].dvPerfil == 8 && fx[j].dvCompat == 1 &&
         (d->rpu != 1 || d->quadros < 1)) {
-      dvMkvRpu = 0;
+      dvMkvRpu = 0; dvRpuIncerto = 1;
       printf("[dv] HDR10: profile 8.1 in-band RPU unconfirmed (rpu=%d frames=%d)\n",
              d->rpu, d->quadros);
     }
@@ -2310,6 +2965,241 @@ static int recarregarMesmaFonte(double alvo, int aud, int leg, const char *legUr
   return 1;
 }
 
+// ---------------------------------------------------------------- SAIDA E VOLTA
+static void fundoZerar(void) {
+  fundoSusp = fundoRet = fundoDesistiu = fundoEvento = 0;
+  fundoVoltouPend = fundoTent = fundoQuerTocar = fundoEraDts = fundoEraDv = 0;
+  fundoAudio = fundoLeg = -1; fundoLegUrl[0] = 0; fundoDe = fundoVoltouDe = "";
+  fundoPousouEm = 0; fundoDtsPend = 0;
+  fundoDur = 0.0;   // titulo novo: a duracao do anterior nao vale na barra
+  __atomic_store_n(&fundoMudoPend, 0, __ATOMIC_RELEASE);
+}
+
+// player.c, com o app saindo da tela (janela escondida, app para o fundo).
+// alvoPlayer >= 0: o que so a tela sabe (seek em voo, comeco de um scrub).
+// 1 = a sessao ficou suspensa (o player.c para de tocar e solta o scrub).
+int video_webos_fundo(double alvoPlayer, const char *porque) {
+  double alvo;
+  if (fundoSusp) {
+    if (alvoPlayer >= 0.0) { fundoAlvo = alvoPlayer; posSeg = alvoPlayer; fundoDe = "player target (seek in flight or scrub start)"; }
+    return 1;
+  }
+  if (!ligado || !urlAtual[0] || !reconPermitida || modoLoad || terminou || falhou || fundoDesistiu) {
+    printf("[fundo] app left the screen (%s): nothing to resume (url=%d vod=%d live=%d ended=%d failed=%d)\n",
+           porque, urlAtual[0] != 0, reconPermitida, modoLoad != 0, (int)terminou, (int)falhou);
+    fflush(stdout);
+    return 0;
+  }
+  // Onde a sessao estava: o alvo da tela, a reabertura em curso, um seek ou
+  // recarga deste lado em voo, a reconexao, e so entao o relogio.
+  if (alvoPlayer >= 0.0) { alvo = alvoPlayer; fundoDe = "player target (seek in flight or scrub start)"; }
+  else if (fundoRet) { alvo = fundoAlvo; fundoDe = "resume target (left again while reopening)"; }
+  else if (seekEm || seekEnvEm || seekRetryEm) { alvo = seekAlvo; fundoDe = "seek in flight"; }
+  else if (recarregarPausa >= 0) { alvo = posAoCarregar; fundoDe = "reload target"; }
+  else if (nv_recon_ativa(&recon) && (recon.pendente || !pronto)) { alvo = recon.alvo; fundoDe = "reconnect target"; }
+  else if (dtsModoDv && dvSilencio) { alvo = dvEntradaSeg; fundoDe = "Dolby Vision start point"; }
+  else { alvo = posSeg; fundoDe = "clock"; }
+  if (!isfinite(alvo) || alvo < 0.0) alvo = 0.0;
+  if (!fundoRet) {
+    // Indice da faixa: no caminho do DTS/DV a lista e a do arquivo, na ordem
+    // do arquivo, como a do uMS (o loadCompleted escolhe pelo mesmo indice).
+    fundoAudio = nAudio > 0 ? audioAtual : -1;
+    fundoLeg = legUrlAtual[0] ? -1 : legAtual;
+    snprintf(fundoLegUrl, sizeof fundoLegUrl, "%s", legUrlAtual);
+    fundoEraDts = dtsSessao != NULL && !dtsModoDv;
+    fundoEraDv = dtsModoDv;
+  }
+  if (durSeg > 1.0) fundoDur = durSeg;
+  fundoAlvo = alvo;
+  printf("[fundo] app left the screen (%s): suspended at %.3f s (%s) state: ready=%d playing=%d pause=%d buffering=%d "
+         "dts=%d dv=%d audio=%d sub=%d%s%s\n",
+         porque, alvo, fundoDe, pronto, (int)tocando, (int)pausaPedida, bufferandoDesde != 0,
+         fundoEraDts, fundoEraDv, fundoAudio, fundoLeg, fundoLegUrl[0] ? " (external sub)" : "",
+         fundoRet ? " (was reopening)" : "");
+  fflush(stdout);
+  // Supor que a Home matou o video: solta o pipeline agora (decodificador e
+  // conversao livres), sem reconexao nem comando ate a volta.
+  nv_recon_zerar(&recon);
+  reconErroPend = 0;
+  __atomic_store_n(&fundoMudoPend, 0, __ATOMIC_RELEASE);
+  pararSessao();
+  posSeg = alvo;
+  fundoSusp = 1; fundoRet = 0; fundoDesistiu = 0; fundoVoltouPend = 0; fundoQuerTocar = 0;
+  fundoEm = SDL_GetTicks();
+  return 1;
+}
+
+// main.c / player.c: o app voltou a tela (janela visivel, foco, uma tecla).
+// So anota; o video_bombear reabre no fio principal.
+void video_webos_voltou(const char *porque) {
+  if (!fundoSusp || fundoVoltouPend) return;
+  fundoVoltouPend = 1;
+  fundoVoltouDe = porque ? porque : "?";
+}
+
+// player.c: 1 = a reabertura comecou (controles pausados no ponto), 2 = desistiu.
+int video_webos_retomada_evento(void) { int e = fundoEvento; fundoEvento = 0; return e; }
+
+static void fundoAbrir(void) {
+  nv_recon_zerar(&recon);
+  reconErroPend = reconErroRede = 0; reconIniciou = 0;
+  falhou = 0; terminou = 0; audioNaoSup = 0;
+  fundoPousouEm = 0;
+  if (fundoEraDts || fundoEraDv) {
+    // DTS/DV: de volta DIRETO pelo caminho proprio (iniciarDts, no ponto,
+    // pausado), com a lista de faixas dele. Abrir antes pelo player da TV e
+    // escolher pelo indice trocava faixa: a lista da TV nao tem de estar na
+    // mesma ordem (video_escolher_audio). Sem load nativo, sem mudo.
+    posSeg = fundoAlvo; pausaPedida = !fundoQuerTocar; recarregarPausa = -1;
+    seekEm = seekEnvEm = seekRetryEm = 0;
+    dtsModoDv = fundoEraDv; dtsTentou = 1;
+    fundoDtsPend = 1;   // fundoVigiar: assim que o bind antigo soltar
+    return;
+  }
+  if (dtsTentou) {
+    // O titulo ja decidiu o DTS/DV antes de sair (a conversao ou o DV caiu
+    // para o player da TV, ou a faixa deixou de ser DTS): fica como estava.
+    // Tentar de novo podia falhar outra vez, voltar tocando pelo
+    // dtsVoltarNativo e contar mais uma conversao aberta.
+    printf("[fundo] DTS/Dolby Vision already decided for this title (state %d): staying on the TV player\n", (int)dtsEstado);
+    fflush(stdout);
+  } else {
+    // Ainda sem decisao: decisoes novas como numa abertura (video_tocar), mas
+    // a mesma fonte, o mesmo modo e a mesma regra de reconexao.
+    dvRecuado = 0;
+    dtsTentou = 0; dtsRevisao = 0; dtsSaida[0] = 0; dtsNativePending = 0; dtsEstado = 0;
+    dvSondado = dvMkvPerfil = dvAudios = 0; dtsModoDv = 0; dvAudioMkvOrd = -1; dvSegurar = 0;
+    dvSessaoN++; dvFonteAberta = 0; dvAudioDe[0] = 0;
+    nv_dvsonda_zerar(&mkvRetry); mkvRetryEm = 0; dvEntradaSeg = fundoAlvo;
+  }
+  __atomic_store_n(&fundoMudoPend, 1, __ATOMIC_RELEASE);   // antes do load: a resposta pode vir ja
+  if (!recarregarMesmaFonte(fundoAlvo, fundoAudio, fundoLeg, fundoLegUrl)) {
+    __atomic_store_n(&fundoMudoPend, 0, __ATOMIC_RELEASE);
+    printf("[fundo] reopen: the load did not go out\n"); fflush(stdout);
+    reconErroPend = 1;   // fundoVigiar: mais uma tentativa ou desiste
+    return;
+  }
+  // loadCompleted: faixas, seek exato ao ponto (zero tambem vale), pausa.
+  posAoCarregar = fundoAlvo;
+  recarregarPausa = !fundoQuerTocar;
+  pausaPedida = !fundoQuerTocar;
+  posSeg = fundoAlvo;
+}
+
+static void fundoComecar(void) {
+  Uint32 agora = SDL_GetTicks();
+  printf("[fundo] back on screen after %u s (%s): reopening at %.3f s (%s), paused, muted until there\n",
+         (unsigned)((agora - fundoEm) / 1000u), fundoVoltouDe, fundoAlvo, fundoDe);
+  fflush(stdout);
+  // fundoQuerTocar NAO zera aqui: a tecla que trouxe o app de volta (OK/Play)
+  // chega ao player antes deste video_bombear e ja disse o que quer.
+  fundoSusp = 0; fundoRet = 1; fundoRetEm = agora; fundoTent = 0;
+  fundoEvento = 1;
+  fundoAbrir();
+}
+
+static void fundoDevolverSom(void) {
+  char b[128];
+  if (!__atomic_exchange_n(&fundoMudo, 0, __ATOMIC_ACQ_REL)) return;
+  if (dtsSessao || !ligado || !midia[0] || dvSilenciado) return;
+  snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"volume\":100}", midia);
+  chamar("setVolume", b, soLog);
+}
+
+static void fundoDesistir(const char *porque) {
+  printf("[fundo] resume gave up after %u ms: %s (target %.3f s, attempt %d): closing the player\n",
+         (unsigned)(SDL_GetTicks() - fundoRetEm), porque, fundoAlvo, fundoTent + 1);
+  fflush(stdout);
+  fundoRet = 0; fundoDesistiu = 1; fundoDtsPend = 0;
+  nv_recon_zerar(&recon);
+  // Solta o que a reabertura carregou (mudo, parado): sem pipeline, o
+  // "Manter o video pronto ao sair" nao tem o que reter e nada fica mudo. A
+  // posicao fica no ponto, para o progresso gravado na saida do player.
+  __atomic_store_n(&fundoMudoPend, 0, __ATOMIC_RELEASE);
+  pararSessao();
+  posSeg = fundoAlvo;
+  falhou = 0; reconErroPend = 0;   // o player fecha; nao e o cartao de erro de fonte
+  fundoEvento = 2;
+}
+
+static void fundoPronto(Uint32 agora) {
+  printf("[fundo] resumed in %u ms: clock %.3f s, target %.3f s (off by %+.0f ms), %s, audio %d sub %d%s\n",
+         (unsigned)(agora - fundoRetEm), posSeg, fundoAlvo, (posSeg - fundoAlvo) * 1000.0,
+         fundoQuerTocar ? "playing (Play pressed)" : "paused", audioAtual, legAtual,
+         dtsSessao ? (dtsModoDv ? " (Dolby Vision path)" : " (DTS conversion)") : "");
+  fflush(stdout);
+  fundoDevolverSom();
+  fundoRet = 0;
+  if (fundoQuerTocar && !tocando) video_pausar(0);
+}
+
+// A maquina da reabertura, a cada quadro, ANTES da reconexao de sempre.
+// 1 = este quadro e dela.
+static int fundoVigiar(Uint32 agora) {
+  if (!fundoRet) return 0;
+  if (terminou) {
+    printf("[fundo] the title ended while reopening\n"); fflush(stdout);
+    fundoDevolverSom(); fundoRet = 0;
+    return 0;
+  }
+  if (reconErroPend || falhou) {
+    reconErroPend = 0;
+    if (fundoTent >= 1) { fundoDesistir(falhou ? "the source failed" : "player error again"); return 1; }
+    fundoTent++;
+    printf("[fundo] error while reopening (%.80s): one more try\n", erroTexto[0] ? erroTexto : "no load");
+    fflush(stdout);
+    fundoAbrir();
+    return 1;
+  }
+  if (fundoDtsPend) {
+    Uint32 prazo = fundoEraDv ? FUNDO_PRAZO_DV_MS : FUNDO_PRAZO_MS;
+    if (agora - fundoRetEm >= prazo) { fundoDesistir("the old video plane bind never ended"); return 1; }
+    if (bindAtivo()) return 1;
+    fundoDtsPend = 0;
+    // Se o caminho nao abrir, o iniciarDts volta ao player da TV no ponto
+    // (dtsVoltarNativo): esse load tambem nasce mudo e pausado.
+    __atomic_store_n(&fundoMudoPend, 1, __ATOMIC_RELEASE);
+    if (iniciarDts(-1)) {
+      __atomic_store_n(&fundoMudoPend, 0, __ATOMIC_RELEASE);
+      printf("[fundo] reopening through the %s path at %.3f s, paused\n", fundoEraDv ? "Dolby Vision" : "DTS conversion", fundoAlvo);
+    } else {
+      printf("[fundo] the %s path did not open: the TV player reopens at %.3f s (default tracks)\n",
+             fundoEraDv ? "Dolby Vision" : "DTS conversion", fundoAlvo);
+      posAoCarregar = fundoAlvo;
+      recarregarPausa = !fundoQuerTocar;
+      pausaPedida = !fundoQuerTocar;
+      posSeg = fundoAlvo;
+    }
+    fflush(stdout);
+    return 1;
+  }
+  // Sem pipeline pronto no prazo: desiste. O caminho do DTS/DV conta como
+  // pronto quando o worker preparou (sincronizarPlanoDts).
+  if (!pronto) {
+    Uint32 prazo = fundoEraDv || dtsModoDv ? FUNDO_PRAZO_DV_MS : FUNDO_PRAZO_MS;
+    if (agora - fundoRetEm >= prazo) fundoDesistir(prazo == FUNDO_PRAZO_MS ? "no picture in 20 s" : "no picture in 45 s (Dolby Vision path)");
+    return 1;
+  }
+  // Seek do loadCompleted ainda nao confirmado (seekDone): espera um teto.
+  if (recarregarPausa >= 0 || seekEm || (seekEnvEm && agora - seekEnvEm < FUNDO_BUSCA_MS)) return 1;
+  if (!fundoPousouEm) {
+    fundoPousouEm = agora;
+    if (seekEnvEm) { printf("[fundo] seek not confirmed in %u ms: going on from where it is\n", FUNDO_BUSCA_MS); fflush(stdout); }
+  }
+  if (!fundoQuerTocar && tocando) {
+    // A pausa do loadCompleted ainda nao chegou: repete uma vez, e depois
+    // segue assim mesmo (fechar o player seria pior que um filme tocando).
+    if (agora - fundoPousouEm < FUNDO_PAUSA_MS) return 1;
+    printf("[fundo] the TV did not confirm the pause in %u ms: pausing again and going on\n", FUNDO_PAUSA_MS);
+    fflush(stdout);
+    video_pausar(1);
+  }
+  fundoPronto(agora);
+  return 1;
+}
+
+int video_webos_retomando(void) { return fundoSusp || fundoRet; }
+
 void video_definir_reconexao(int sim) { reconProxima = sim ? 1 : 0; }
 int video_recarregar(void) {
   double alvo = posNativa;
@@ -2333,12 +3223,20 @@ int  video_reconectando(void) {
   return nv_recon_ativa(&recon) && (recon.pendente || !pronto) ? recon.tentativa : 0;
 }
 
-int video_tocar(const char *url) {
+static int tocarFonte(const char *url, int modoTrailer) {
+  fundoZerar();
   dvRecuado = 0;
-  dtsTentou = 0; dtsRevisao = 0; dtsSaida[0] = 0; dtsNativePending = 0; dtsEstado = 0;
+  dtsTentou = 0; dtsRevisao = dtsCargaRevisao = 0; dtsSaida[0] = 0; dtsNativePending = 0; dtsEstado = 0;
+  extSoAudio = 0; extReabrirPend = 0;
+  audioext_inicio_reproducao(url);
+  extPedidoVisto = audioext_pedido_geracao();
   dtsHabilitado = dts_playback_enabled() && dtsLiberadoNestaTv();
+#ifdef NV_MP4_BD_TEST
+  mp4TestEnabled=ajustes_mp4_bd_test() && dtsHabilitado;
+  mp4TestPending=0;
+#endif
   printf("[dts] fallback %s\n", dtsHabilitado ? "available" : "unavailable");
-  dvSondado = dvMkvPerfil = dvAudios = 0; dtsModoDv = 0; dvAudioMkvOrd = -1; dvSegurar = 0;
+  dvSondado = dvMkvPerfil = dvAudios = 0; dvRpuIncerto = 0; __atomic_store_n(&audioMkvPronto, 0, __ATOMIC_RELEASE); dtsModoDv = 0; dvAudioMkvOrd = -1; dvTruehd = 0; dvSegurar = 0;
   mkvNaoMkv = 0;
   dvNao = 0; dvSessaoN++; dvFonteAberta = 0; dvAudioDe[0] = 0;
   nv_dvsonda_zerar(&mkvRetry); mkvRetryEm = 0; dvEntradaSeg = 0.0;
@@ -2346,21 +3244,44 @@ int video_tocar(const char *url) {
   fflush(stdout);
   // O modo vale para esta fonte e para os recarregar dela (tocarInterno).
   modoLoad = video_modo_live_consumir();
+  if (modoTrailer) modoLoad = modoTrailer;
   nv_recon_zerar(&recon);
   reconPermitida = reconProxima; reconProxima = 0;
   reconIniciou = 0; reconErroPend = 0; fonteTocou = 0;
   reconAudio = reconLeg = -1; reconLegUrl[0] = 0;
   falhou = 0; terminou = 0; audioNaoSup = 0;
   ack_publicar();
-  // FONTE NOVA, decisao nova: o "sem HDR" era sobre o arquivo anterior.
-  semDVForcado = 0;
+  // FONTE NOVA, decisao nova: o "sem HDR" era sobre o arquivo anterior — a
+  // menos que seja o override do Farol (#34), que e sobre ESTA REPRODUCAO: o
+  // recarregar desta sessao e a reabertura seguinte voltam sem DV igual.
+  semDVForcado = ajustes_farol_hdr_off_ativo() ? 1 : 0;
   // Titulo novo: o marcador do anterior nao vale. Sem isto um filme sem
   // capitulos herdaria os creditos do filme de antes — e o painel subiria numa
   // hora sem relacao nenhuma com o que esta tocando.
   creditosNomeado = creditosUltimo = 0.0;
+  // O mesmo para a lista de capitulos (barra/fileira/intro): um arquivo sem
+  // capitulos depois de um com nao herda as marcas do anterior.
+  capmkv_zerar();
   snprintf(urlAtual, sizeof urlAtual, "%s", url ? url : "");
-  return tocarInterno(url, 1);
+  // FAROL34C: com o SDR forcado pelo Farol (semDVForcado, linha acima do
+  // ajustes_farol_hdr_off_ativo) a carga nao pede DolbyVision nem DV no ACB —
+  // passar 1 aqui religava o DV que o override acabou de desligar.
+  int r = tocarInterno(url, !semDVForcado);   // liga o LS2 (lsPayload) antes do pedido
+  pedirEdid();
+  return r;
 }
+
+int video_tocar(const char *url) { return tocarFonte(url, 0); }
+
+#ifdef NV_WEBOS
+int video_tocar_trailerio(const char *url, int hls) {
+  video_definir_cabecalhos(NULL);
+  video_definir_dv(0);
+  video_definir_mp4(!hls);
+  // Explicit seekable VOD transport without the movie read-ahead buffer.
+  return tocarFonte(url, hls ? VIDEO_TRAILERIO_HLS : VIDEO_TRAILERIO_MP4);
+}
+#endif
 
 // Chamado uma vez por quadro. So existe para o prazo acima: sem ele o recuo
 // dependeria de o usuario perceber que nao ha imagem e sair da tela.
@@ -2379,22 +3300,240 @@ static void mkvRetryBombear(void) {
   mkvPendente = 1;
   video_sondar_mkv_agora();
 }
+// Preferred languages for the other file's track: the one chosen by hand for
+// this title, then the account's first and second audio languages.
+static void extIdiomas(char *langs, size_t n) {
+  const AudioLembrada *lem = audioesc_tem_lembrada() ? audioesc_lembrada() : NULL;
+  snprintf(langs, n, "%s,%s,%s,%s", audioext_idioma(),
+           lem && lem->idioma[0] ? lem->idioma : "", ling_audio(), ling_audio2());
+}
+// The audio menu chose another version's audio, or this file's own again
+// (audioext_escolher / audioext_original): reopen where the picture is.
+static void extReabrir(void) {
+  int quer;
+  if (!urlAtual[0] || modoLoad || falhou || terminou) { extReabrirPend = 0; return; }
+  if (bindAtivo()) return;   // next pump
+  quer = audioext_pedido(urlAtual);
+  if (dtsSessao) {
+    if (!quer && !extAtivo) { extReabrirPend = 0; return; }
+    extReabrirPend = 0;
+    if (!quer && extSoAudio) {
+      // Only the external audio needed the converter: the TV player again.
+      // One ordinary conversion of this file may follow, at this point and
+      // pause. A failure of that attempt is not retried.
+      char lu[sizeof legUrlAtual];
+      double alvo = posSeg;
+      int pausado = pausaPedida;
+      printf("[ext-audio] back to the TV player at %.1fs\n", alvo); fflush(stdout);
+      snprintf(lu, sizeof lu, "%s", legUrlAtual);
+      extSoAudio = 0;
+      if (!recarregarMesmaFonte(alvo, -1, -1, lu)) falhou = 1;
+      else { posSeg = alvo; pausaPedida = pausado; dtsTentou = 0; }
+      ack_publicar();
+      return;
+    }
+    if (quer && extAtivo) {
+      // Another version, or another track of it, while one already plays:
+      // only the other file is swapped; this source stays open (owner, 07/11).
+      char langs[64];
+      extIdiomas(langs, sizeof langs);
+      dts_playback_external_speed(dtsSessao, audioext_velocidade());
+      if (dts_playback_external_swap(dtsSessao, audioext_url(), audioext_cabecalhos(), langs,
+                                     audioext_offset_ms(), audioext_faixa(), audioext_so_audio(), posSeg)) {
+        extGenAplicada = extGenVista = audioext_offset_geracao(); extGenEm = 0;
+        audioext_tocando_definir(0);   // the new audio says so when it plays
+        audioext_carregando_definir(1);
+        printf("[ext-audio] swapping the other version at %.1fs dv=%d\n", posSeg, dtsModoDv); fflush(stdout);
+        return;
+      }
+    }
+    if (!quer) {
+      // Dolby Vision or DTS keep the converter: its own first usable track.
+      audioAtual = -1;
+    }
+    printf("[ext-audio] reopening the converter at %.1fs external=%d dv=%d\n", posSeg, quer, dtsModoDv);
+    fflush(stdout);
+    iniciarDts(-1);
+    return;
+  }
+  if (!quer) { extReabrirPend = 0; return; }
+  if (!pronto) return;   // the TV player is still loading this source
+  extReabrirPend = 0;
+  if (!dts_playback_enabled() || !dtsLiberadoNestaTv()) { audioext_falhou("converter unavailable on this TV"); return; }
+  dtsModoDv = 0; extSoAudio = 1;
+  printf("[ext-audio] converter for the chosen audio at %.1fs\n", posSeg); fflush(stdout);
+  iniciarDts(-1);
+}
+/* Matis94 20f341328/f92a2371d: DTS tracks the TV player left out of its list
+ * come back from the MKV header as selectable rows; picking one starts the
+ * converter on that file ordinal. Only with conversion available and DTS on. */
+static int nativasAudio(void) {
+  int n = 0;
+  for (int i = 0; i < nAudio; i++) if (!nv_audio_mkv_recuperado(&faixaAudio[i])) n++;
+  return n;
+}
+static void aplicarOrdemAudioMkv(void) {
+  AudioCand c[NV_FAIXA_MAX];
+  int i, o, k;
+  if (nAudio < 1 || dtsSessao) return;
+  for (i = 0; i < nAudio; i++) {
+    c[i].idioma = faixaAudio[i].idioma; c[i].codec = faixaAudio[i].codec;
+    c[i].rotulo = faixaAudio[i].rotulo; c[i].canais = faixaAudio[i].canais;
+    c[i].dts = audioesc_dts_truehd(faixaAudio[i].codec, faixaAudio[i].rotulo);
+    c[i].pode = !nv_audio_mkv_recuperado(&faixaAudio[i]) || dtsHabilitado;
+    c[i].numero = video_audio_numero_memoria(&faixaAudio[i]);
+  }
+  k = audioesc_escolher(c, nAudio, &o);
+  if (k >= 0 && k != audioAtual && !modoLoad) {
+    printf("[video] audio apos MKV (%s): %s (faixa %d de %d)\n", audioesc_origem_nome(o),
+           faixaAudio[k].rotulo, k + 1, nAudio);
+    fflush(stdout);
+    if (audioAoCarregar < 0) video_escolher_audio(k);
+  }
+}
+
+static int audioMkvRotulosMudaram(const char (*antes)[sizeof faixaAudio[0].rotulo], int n) {
+  for (int i = 0; i < n && i < NV_FAIXA_MAX; i++)
+    if (strcmp(antes[i], faixaAudio[i].rotulo)) return 1;
+  return 0;
+}
+static void audioMkvOmitidas(void) {
+  static int antes = -1;
+  static unsigned sessaoVista;
+  static int rotulou;
+  if (!__atomic_load_n(&audioMkvPronto, __ATOMIC_ACQUIRE)) return;
+  if (dvSessaoN != sessaoVista) { sessaoVista = dvSessaoN; antes = -1; rotulou = 0; }
+  NvAudioMkvTrack fx[16];
+  for (int i = 0; i < dvAudios; i++) {
+    snprintf(fx[i].codec, sizeof fx[i].codec, "%s", dvAudioCodec[i]);
+    snprintf(fx[i].idioma, sizeof fx[i].idioma, "%s", dvAudioIdioma[i]);
+    snprintf(fx[i].nome, sizeof fx[i].nome, "%s", dvAudioNome[i]);
+    fx[i].numero = -1; fx[i].canais = dvAudioCanais[i]; fx[i].dts_kind = dvAudioDtsKind[i];
+  }
+  /* DTS "Off" or converter disabled: apply readable DTS-HD/MKV track names
+   * on the TV's rows, and keep only the TV's selectable rows. */
+  /* rotular reescreve o codec e aplicar_nomes devolve o nome a cada passada:
+   * "mudou" so conta quando o rotulo final difere do que ja estava na tela,
+   * senao o Modo noite reordenava o audio a cada quadro. */
+  static char rotAntes[NV_FAIXA_MAX][sizeof faixaAudio[0].rotulo];
+  for (int i = 0; i < NV_FAIXA_MAX; i++) snprintf(rotAntes[i], sizeof rotAntes[i], "%s", faixaAudio[i].rotulo);
+  if (!dtsHabilitado || ajustes_dts_desligado()) {
+    int k = nv_audio_mkv_rotular(faixaAudio, nAudio, fx, dvAudios);
+    int kn = nv_audio_mkv_aplicar_nomes(faixaAudio, nAudio, fx, dvAudios) &&
+             audioMkvRotulosMudaram(rotAntes, nAudio);
+    if (k != rotulou) {
+      rotulou = k;
+      if (k) { printf("[audio-mkv] DTS off: %d DTS-HD label(s) on the TV's rows\n", k); fflush(stdout); }
+    }
+    if (kn && modonoite_nivel() > 0) aplicarOrdemAudioMkv();
+    return;
+  }
+  int n = nv_audio_mkv_omitidas(faixaAudio, nAudio, NV_FAIXA_MAX, dvAudios,
+                                (const char (*)[16])dvAudioCodec, (const char (*)[8])dvAudioIdioma,
+                                dvAudioCanais, (const char (*)[48])dvAudioNome, ling_casa, audioinfo_codec);
+  /* A DTS track the TV plays itself: its line too says DTS-HD / Master Audio. */
+  nv_audio_mkv_rotular(faixaAudio, n, fx, dvAudios);
+  int kn = nv_audio_mkv_aplicar_nomes(faixaAudio, n, fx, dvAudios) &&
+           audioMkvRotulosMudaram(rotAntes, n);
+  for (int i = 0; i < n; i++) {
+    VideoFaixa *f = &faixaAudio[i];
+    if (!nv_audio_mkv_recuperado(f)) continue;
+    const char *lang = f->idioma[0] ? i18n(ling_nome(f->idioma)) : i18n("Faixa");
+    char sub[40];
+    if (!audioinfo_texto(nv_audio_mkv_rotulo_codec(&fx[f->ordinalMkv]), f->canais, 0, sub, sizeof sub)) snprintf(sub, sizeof sub, "DTS");
+    nv_rotulo_faixa(f->rotulo, sizeof f->rotulo, f->nome[0] ? f->nome : lang, lang, sub);
+  }
+  { int mudou = n != antes;
+    if (mudou) {
+      printf("[dts] MKV omitted DTS tracks recovered: %d of %d rows\n", n - nativasAudio(), n);
+      fflush(stdout);
+      antes = n;
+    }
+    nAudio = n;
+    if (mudou || (kn && modonoite_nivel() > 0)) aplicarOrdemAudioMkv();
+  }
+}
 void video_bombear(void) {
   ack_publicar();
+  // Saida e volta do app: a volta anotada reabre aqui; nada mais roda com a
+  // sessao suspensa ou desistida.
+  if (fundoVoltouPend) { fundoVoltouPend = 0; if (fundoSusp) fundoComecar(); }
+  if (fundoSusp || fundoDesistiu) return;
   velBombear();
   mkvRetryBombear();
   acbBindRecolher();
   if (ligado) acbConfigurarTipo(dtsSessao != NULL);
+  { unsigned g = audioext_pedido_geracao();
+    if (g != extPedidoVisto) { extPedidoVisto = g; extReabrirPend = 1; } }
+  if (extReabrirPend) extReabrir();
+  // A new external audio offset (CH+/CH- on the player) applies 700 ms after
+  // the last press, live: the other file moves, the picture keeps playing.
+  // "Match automatically": the request goes to the converter; its result sets
+  // the offset (applied live below).
+  if (audioext_dopasuj_pedido_consumir()) {
+    if (dtsSessao && extAtivo) dts_playback_external_match(dtsSessao);
+    else audioext_dopasuj_resultado(0, NULL);
+  }
+  // Polled all along: a second look (another speed) reports on its own.
+  // A jump the player is about to make (intro skip): its bytes ahead.
+  { double salto = audioext_salto_previsto_consumir();
+    if (salto > 0 && dtsSessao) {
+      printf("[prefetch] intro skip to %.1fs coming at %.1fs\n", salto, posSeg); fflush(stdout);
+      dts_playback_prefetch(dtsSessao, salto);
+    } }
+  if (dtsSessao && extAtivo) {
+    DtsMatchInfo mi;
+    int mr = dts_playback_external_match_result(dtsSessao, &mi);
+    if (mr) {
+      AudioExtDopasuj r = { mi.offset_ms, mi.ratio_ppm, mi.how, mi.hint_ms, mi.too_heavy, mi.ncand, { 0 }, { 0 }, mi.automatic };
+      for (int c = 0; c < mi.ncand && c < 3; c++) { r.kand_ms[c] = mi.cand_ms[c]; r.kand_pct[c] = mi.cand_score[c]; }
+      printf("[ext-audio] match result %d: offset %d ms speed %d ppm how %d hint %d ms heavy %d\n",
+             mr, mi.offset_ms, mi.ratio_ppm, mi.how, mi.hint_ms, mi.too_heavy);
+      fflush(stdout);
+      audioext_dopasuj_resultado(mr > 0, &r);
+    }
+  } else if (audioext_dopasuj_ativo()) audioext_dopasuj_resultado(0, NULL);
+  if (dtsSessao && extAtivo) {
+    unsigned g = audioext_offset_geracao();
+    if (g != extGenVista) { extGenVista = g; extGenEm = SDL_GetTicks(); }
+    if (g != extGenAplicada && extGenEm && SDL_GetTicks() - extGenEm >= 700) {
+      extGenAplicada = g; extGenEm = 0;
+      // Applied live (owner, 07/11: every change used to reload the picture):
+      // only the other file moves; the worker seeks only if that fails.
+      printf("[ext-audio] offset %d ms: live at %.3f\n", audioext_offset_ms(), posSeg); fflush(stdout);
+      dts_playback_external_offset_live(dtsSessao, audioext_offset_ms());
+    }
+  }
+  if (!dtsSessao) audioMkvOmitidas();
   if (dtsSessao) bombearDts();
+#ifdef NV_MP4_BD_TEST
+  else if(mp4TestPending && ligado && !modoLoad && urlAtual[0] && !dtsTentou) {
+    dtsModoDv=1;
+    if(iniciarDts(-1) || dtsTentou)mp4TestPending=0;
+  }
+#endif
   else if (dvHabilitado && !dtsNativePending && !dtsTentou && !modoLoad && urlAtual[0] && !dvSegurar && dvPronto()) {
-    dtsModoDv = 1;
+    dtsModoDv = 1; extSoAudio = 0;
     iniciarDts(-1);
   }
-  else if (dtsHabilitado && !dtsNativePending && !dtsTentou && !modoLoad && urlAtual[0]) {
+  // Audio from another source (test): once the TV player has loaded this one
+  // and the Dolby Vision probe has ruled it out (a DV source goes through the
+  // branch above and takes the external audio there), the converter plays its
+  // picture with the marked source's audio.
+  else if (audioext_pedido(urlAtual) && !dvHabilitado && pronto && !dtsNativePending && !dtsTentou &&
+           !modoLoad && urlAtual[0] && dts_playback_enabled() && dtsLiberadoNestaTv()) {
+    dtsModoDv = 0; extSoAudio = 1;
+    marco("External audio: converter path requested");
+    iniciarDts(-1);
+  }
+  else if (dtsHabilitado && !ajustes_dts_desligado() && !dtsNativePending && !dtsTentou && !modoLoad && urlAtual[0]) {
     // SO COM FAIXA DTS CONHECIDA (teste na C9, 06/10): o erro 200 tambem vem
     // de TrueHD e de faixa ainda sem codec; o fallback derrubava a reproducao
     // nativa, que na 2.0.0 seguia. Sem a lista de faixas, espera ela chegar.
     int knownDts = video_faixa_dts(video_audio(audioAtual)) > 0;
+    int edid = __atomic_load_n(&edidDts, __ATOMIC_ACQUIRE);
+    int nativo = nv_dts_native_agora(edid, ajustes_dts_original(), SDL_GetTicks(),
+                                     edidPedidoMs, edidEsperaMs);
     int forcar = 0;
 #ifdef NV_DTS_DEBUG
     // A C9 decodifica DTS sozinha: sem isto o caminho de conversao nunca roda
@@ -2405,18 +3544,24 @@ void video_bombear(void) {
     // de tocar, inclusive os modelos 2023/24 que tem DTS: nao da para detectar
     // o suporte com seguranca (o webOS 26 toca MUDO sem errorCode 200, #285).
     // So a C9 e anteriores (webOS < 5) usam o caminho nativo + errorCode 200.
+    // Excecao: a TV declara DTS no edidType (edidDts), ou o usuario escolheu "Original".
     if ((audioNaoSup && knownDts) || forcar ||
-        nv_dts_converter_ja(webosMaior(), knownDts, 1, dtsTentou)) {
-      dtsEstado = VIDEO_DTS_PREPARANDO;
+        (nativo == 0 && nv_dts_converter_ja(webosMaior(), knownDts, 1, dtsTentou))) {
+      dtsEstado = VIDEO_DTS_PREPARANDO; extSoAudio = 0;
       iniciarDts(-1);
     }
   }
   // Sem conversao nesta TV (adapter ausente, app morreu com ela aberta, webOS
   // 3/4): se a TV nao tem DTS, o silencio e certo — avisa na ilha em vez de
   // deixar parecer que toca.
-  else if (!dtsHabilitado && pronto && (!dtsEstado || dtsEstado == VIDEO_DTS_SEM_SOM))
-    dtsEstado = nv_dts_sem_som(webosMaior(), video_faixa_dts(video_audio(audioAtual)) > 0, 0)
+  else if (!dtsHabilitado && pronto && (!dtsEstado || dtsEstado == VIDEO_DTS_SEM_SOM)) {
+    int edid = __atomic_load_n(&edidDts, __ATOMIC_ACQUIRE);
+    int nativo = nv_dts_native_agora(edid, ajustes_dts_original(), SDL_GetTicks(),
+                                     edidPedidoMs, edidEsperaMs);
+    dtsEstado = nativo == 0 &&
+                nv_dts_sem_som(webosMaior(), video_faixa_dts(video_audio(audioAtual)) > 0, 0)
                 ? VIDEO_DTS_SEM_SOM : 0;
+  }
   // O ACB demora cerca de 1,5 s para ligar uma sessao. Se o usuario sair e
   // reabrir nesse intervalo, o loadCompleted novo encontra bindVivo=1. Antes
   // ele simplesmente desistia para sempre; agora o pedido fica pendente.
@@ -2450,6 +3595,24 @@ void video_bombear(void) {
     seekRetryEm = 0;
     if (!seekEm && pronto) seekAgora(seekAlvo);   // novo seek do dono tem prioridade
   }
+#ifdef NV_WEBOS
+  if (playPendEm) {
+    Sint32 falta = (Sint32)(SDL_GetTicks() - playPendEm);   // signed: the |1 stamp may be 1 ms ahead
+    unsigned ms = falta > 0 ? (unsigned)falta : 0u;
+    if (playPendSessao != sessao || dtsSessao || fundoSusp || fundoRet || falhou || terminou || pausaPedida || !midia[0])
+      playPendEm = 0;   // another pipeline, or the play no longer holds
+    else if ((!seekEm && !seekEnvEm && !seekRetryEm) || ms >= PLAY_PEND_MAX_MS) {
+      char b[128];
+      playPendEm = 0;
+      snprintf(b, sizeof b, "{\"mediaId\":\"%s\"}", midia);
+      chamar("play", b, soLog);
+      tocando = 1;
+      snprintf(b, sizeof b, "play sent %u ms after it was asked (%s)", ms,
+               ms >= PLAY_PEND_MAX_MS ? "no seekDone" : "seek done");
+      marco(b);
+    }
+  }
+#endif
   if (seekEnvEm && !seekEnvAviso && SDL_GetTicks() - seekEnvEm >= 3000) {
     seekEnvAviso = 1;
     printf("[video] seek to %ds: no seekDone after 3000 ms; pipeline at %dms, seekable=%d trickable=%d\n",
@@ -2471,6 +3634,9 @@ void video_bombear(void) {
     reconErroRede = 1; reconErroPend = 1;
     snprintf(erroTexto, sizeof erroTexto, "network recovery timeout");
   }
+  // Reabrindo depois da volta: a maquina dela decide erro, prazo e pausa; a
+  // reconexao de sempre fica de fora ate ela terminar.
+  if (fundoVigiar(SDL_GetTicks()) && (fundoRet || fundoDesistiu)) return;
   if (reconErroPend) {
     int antes = recon.tentativa;
     reconErroPend = 0;
@@ -2487,6 +3653,8 @@ void video_bombear(void) {
                  erroTexto, recon.tentativa, NV_RECON_MAX,
                  nv_recon_espera_ms(recon.tentativa) / 1000u);
         marco(m);
+        farol_ev(FM_VIDEO, FE_RECONEXAO, 1, recon.tentativa,
+                 (int32_t)nv_recon_espera_ms(recon.tentativa), NULL);
       }
       bufferandoDesde = 0;
     } else {
@@ -2522,6 +3690,7 @@ void video_bombear(void) {
   // melhor (contador de quadros, ou o proprio perfil lido do MKV).
   (void)dvNaCarga; (void)dvRecuado; (void)viuVideo;
   (void)msDoLoad; (void)urlAtual; (void)agoraMs; (void)tocarInterno;
+  protegerScreensaver();
 }
 
 // CABECALHOS EXIGIDOS PELO ADDON, ver video.h.
@@ -2624,15 +3793,16 @@ static void montarCarga(char *dst, size_t tam, const char *url, int modo,
              "\"bufferMinLevel\":%u,\"bufferMaxLevel\":%u},",
              bytes / 8, bytes / 4, bytes);
   }
-  if (modo == 2) {
+  if (modo == 2 || modo == VIDEO_TRAILERIO_HLS || modo == VIDEO_TRAILERIO_MP4) {
     snprintf(dst, tam,
         "{\"payload\":{\"option\":{"
         "\"appId\":\"" NV_APP_ID "\","
-        "%s%s"
+        "%s%s%s"
         "\"mediaTransportType\":\"%s\","
         "\"windowId\":\"%s\"}},"
         "\"uri\":\"%s\",\"type\":\"media\"}",
-        dolby, hh, strstr(url, ".m3u8") ? "HLS" : "URI", janela, url);
+        dolby, hh, modo != 2 ? "\"useSeekableRanges\":true," : "",
+        modo != VIDEO_TRAILERIO_MP4 && strstr(url, ".m3u8") ? "HLS" : "URI", janela, url);
   } else {
     snprintf(dst, tam,
         "{\"payload\":{\"option\":{\"useSeekableRanges\":true,"
@@ -2658,18 +3828,23 @@ static int tocarInterno(const char *url, int comDV) {
   // entender no titulo seguinte, e insistir so arrisca a imagem de novo.)
   fonX = -1; dstX = dstY = dstW = dstH = -1;
   posSeg = posNativa = durSeg = bufferSeg = 0; tocando = pronto = 0; midia[0] = 0;
+  pthread_mutex_lock(&travaAmostra);
+  posAmostra = 0; posAmostraEm = nv_ticks64();
+  pthread_mutex_unlock(&travaAmostra);
   ackMidia = 0; ack_publicar();
   velEnviada = 100;   // pipeline novo nasce em 1x; video_bombear reaplica
   bufferandoDesde = 0;
   nAudio = nLeg = 0; audioAtual = 0; legAtual = -1; vidAtmos = 0;
   legUrlAtual[0] = 0; mkvPendente = 0;
   snprintf(vidHdr, sizeof vidHdr, "none");
+  memset(&vidInfo, 0, sizeof vidInfo);
   seiX0 = seiX1 = seiX2 = seiY0 = seiY1 = seiY2 = 0;
   seiBrancoX = seiBrancoY = seiMinLum = seiMaxLum = seiMaxCLL = seiMaxFALL = 0;
   vuiPrim = vuiTrans = vuiMatriz = 2;
   // A afirmacao de DV da fonte escolhida sobrevive ao reset: e ela que o bind
-  // descreve ao tv.display. Sem ela, toda sessao nasceria "none".
-  vidDV = dvPedido;
+  // descreve ao tv.display. Sem ela, toda sessao nasceria "none". E respeita
+  // o comDV: recarregar "sem HDR" nao pode voltar a afirmar DV no bind.
+  vidDV = dvPedido && comDV ? 1 : 0;
   cronPediu = 1; cronLoad = 0; cronQuadro = 0;
   clock_gettime(CLOCK_MONOTONIC, &t0Pedido);
   // windowId "window_id_dummy" NAO e enfeite: com string vazia o load responde
@@ -2744,8 +3919,13 @@ static int tocarInterno(const char *url, int comDV) {
   const char *loadUrl=url;
   // Recheck available RAM immediately before creating the read-ahead ring.
   // Keep the official floor active; the proxy replaces custom native buffering.
+  // Settings > native connections (Matis94 a2e37e8f5): parallel lanes need
+  // the app-managed buffer, so Automatic means 64 MB there (RAM floor kept).
+  dts_engine_set_source_workers(ajustes_buffer_native_connections());
+  int nativePreset = ajustes_buffer_preset();
+  if (!nativePreset && ajustes_buffer_native_connections() > 1) nativePreset = 1;
   int ownBuffer = !modoLoad && moviebuffer_url(url,cabsHttp,
-      cacheboost_buffer_mb(ajustes_buffer_preset(),memlog_livre_mb()),
+      cacheboost_buffer_mb(nativePreset,memlog_livre_mb()),
       bufferedUrl,sizeof bufferedUrl);
   if(ownBuffer)loadUrl=bufferedUrl;
   { char hh[768];
@@ -2815,8 +3995,13 @@ static int tocarInterno(const char *url, int comDV) {
 // Sair do video (ou trocar de fonte) cancela a queda em curso: sem isto o
 // video_bombear recarregaria a fonte velha depois de a tela ja ter fechado.
 void video_parar(void) {
+#ifdef NV_MP4_BD_TEST
+  mp4TestPending=0;
+#endif
+  fundoZerar();
   nv_recon_zerar(&recon);
   reconErroPend = 0;
+  capmkv_zerar();   // fio de capitulos em voo nao alimenta o proximo titulo (como no .tpk)
   pararSessao();
 }
 
@@ -2825,12 +4010,17 @@ static void pararSessao(void) {
   /* Invalidate native callbacks before closing the DTS worker. A closing
    * pipeline must not queue an error for the replacement source. */
   __atomic_add_fetch(&sessao, 1, __ATOMIC_ACQ_REL);
+  bufferandoFim();
+  dtsRefillMs = 0;
+  dtsRefillEm = 0;
   moviebuffer_stop();
   int tinhaDts = dtsSessao != NULL;
   DtsPlayback *antigoDts = dtsSessao;
   dtsSessao = NULL;
   if (antigoDts) dts_playback_close(antigoDts);
   dtsSaida[0] = 0;
+  extAtivo = 0; audioext_tocando_definir(0); audioext_carregando_definir(0);
+  audioext_sonda_cancelar();   // stop/next: no track read outlives the session
 
   // Invalida tambem a sessao que ainda esta esperando o retorno de load. Esse
   // era o caso abrir -> sair -> abrir que travava: nao havia mediaId para
@@ -2843,9 +4033,11 @@ static void pararSessao(void) {
   recarregarPausa = -1;
   nv_seek_zerar(&seekRetry); seekRetryEm = 0;
   seekEnvEm = 0;   // seek sem seekDone morre com a sessao (iniciarDts le os tres)
+  playPendEm = 0;
   dvSilenciado = 0;   // o mudo e por mediaId: o pipeline novo nasce com som
   mkvRetryEm = 0;   // sonda reagendada morre com a sessao (o contador zera em video_tocar)
   pausaConfirmada = 0;
+  __atomic_store_n(&fundoMudo, 0, __ATOMIC_RELEASE);   // o volume e por mediaId: o novo nasce com som
   if (ligado && midia[0] && !tinhaDts) {
     snprintf(b, sizeof b, "{\"mediaId\":\"%s\"}", midia);
     chamar("unload", b, soLog);
@@ -2938,9 +4130,25 @@ static void dvVoltarEntrada(void) {
   marco(m);
   video_buscar(dvEntradaSeg);
 }
+// DTS nativo x Dolby Vision no arquivo: -1 = EDID ainda pendente (tenta de
+// novo no proximo bombear); 1 = o DTS nativo vence e o DV nao deve converter
+// nem escolher DTS; 0 = o DTS pode alimentar o DV. A excecao de "Original" com
+// EDID positivo fica em nv_dts_dv_nativo_estado: ali o passthrough integral
+// preserva DV e a faixa exata, entao nao ha vitoria do HDR10.
+static int dvDtsNativoVence(void) {
+  int temDts = 0;
+  if (audioext_pedido(urlAtual)) return 0;   // trilha externa: o DTS interno nao toca
+  for (int i = 0; i < dvAudios; i++)
+    if (nv_dvaudio_dts_codec(dvAudioCodec[i])) { temDts = 1; break; }
+  if (!temDts) return 0;
+  return nv_dts_dv_nativo_estado(__atomic_load_n(&edidDts, __ATOMIC_ACQUIRE),
+                                 ajustes_dts_original(), SDL_GetTicks(),
+                                 edidPedidoMs, edidEsperaMs);
+}
 // The file decides: single-layer profile 5/8, or P7 with the experimental
 // converter built in; and audio the path can feed (E-AC-3 and
-// AC-3 pass through, DTS is converted). Anything else stays with the TV player.
+// AC-3 pass through, DTS is converted unless native DTS wins). Anything else
+// stays with the TV player.
 static int dvPronto(void) {
   if (fonteMp4) { dvHabilitado = 0; dvNao = VIDEO_DV_NAO_SEM_DV; return 0; }
   if (!dvSondado) {
@@ -2957,7 +4165,8 @@ static int dvPronto(void) {
     }
     // Sem perfil: o arquivo nao tem dvcC, ou a sonda desistiu de ler o
     // cabecalho (tres falhas) — sao notas diferentes para a pessoa.
-    dvNao = dvMkvPerfil ? VIDEO_DV_NAO_PERFIL : mkvNaoMkv ? VIDEO_DV_NAO_CONTENTOR
+    dvNao = dvMkvPerfil ? (dvRpuIncerto ? VIDEO_DV_NAO_RPU : VIDEO_DV_NAO_PERFIL)
+          : mkvNaoMkv ? VIDEO_DV_NAO_CONTENTOR
           : mkvRetry.desistiu ? VIDEO_DV_NAO_SONDA : VIDEO_DV_NAO_SEM_DV;
     dvHabilitado = 0; dvVoltarEntrada(); return 0;
   }
@@ -2967,12 +4176,16 @@ static int dvPronto(void) {
     video_escolher_audio(dvMemOrd);
   }
   if (dvAudioMkvOrd >= 0) return 1;   // ja decidido; iniciarDts pode ter adiado (bind ativo)
+  int dtsNativoVence = dvDtsNativoVence();
+  if (dtsNativoVence < 0) return 0;   // EDID pendente: mantem dvHabilitado e tenta no proximo quadro
+  int dtsAlimenta = !ajustes_dts_desligado() && !dtsNativoVence;
   // audioAtual e o indice da lista da TV; dvAudio* sao as faixas do MKV. A TV
   // pode filtrar a lista: localiza a faixa dela no MKV antes de olhar o codec.
   const VideoFaixa *tv = audioAtual >= 0 && audioAtual < nAudio ? &faixaAudio[audioAtual] : NULL;
   int m = nv_dvaudio_localizar(nAudio, dvAudios, audioAtual, tv ? tv->idioma : "", tv ? tv->codec : "",
                                tv ? tv->canais : 0, (const char (*)[16])dvAudioCodec,
-                               (const char (*)[8])dvAudioIdioma, dvAudioCanais, ling_casa, audioinfo_codec);
+                               (const char (*)[8])dvAudioIdioma, dvAudioCanais, dvAudioDtsKindExato,
+                               ling_casa, audioinfo_codec);
   if (m < 0 && audioAtual >= 0 && dvAudios > 0) {
     // Sem par seguro: nao troca. O motor confere idioma e codec por conta
     // propria (dts_playback.c) e, sem faixa que alimente, volta ao HDR10.
@@ -2980,9 +4193,25 @@ static int dvPronto(void) {
            tv ? tv->idioma : "-", tv ? tv->codec : "-", dvAudios);
     fflush(stdout);
   }
+  if (m < 0 && !dtsAlimenta && !audioext_pedido(urlAtual) && tv && nv_dvaudio_dts_codec(tv->codec)) {
+    printf("[dv] audio %s cannot be fed (no safe match): stays on the TV player\n", tv->codec);
+    fflush(stdout);
+    dvNao = VIDEO_DV_NAO_AUDIO;
+    dvHabilitado = 0; dvVoltarEntrada(); return 0;
+  }
   if (m >= 0) {
     const char *c = dvAudioCodec[m];
-    if (!nv_dvaudio_alimentavel(c)) {
+    int extDoador = audioext_pedido(urlAtual);
+    if (!extDoador && ajustes_dts_desligado() && (nv_dts_truehd_codec(c) || nv_dvaudio_dts_codec(c))) {
+      dvNao = VIDEO_DV_NAO_AUDIO; dvHabilitado = 0; dvVoltarEntrada(); return 0;
+    }
+    // Keep the selected TrueHD track; the opt-in DV path converts its audio.
+    if (nv_dts_truehd_codec(c) && !ajustes_dts_desligado()) {
+      printf("[webos-audio] TrueHD track %d (%s) routed through DV converter (#749)\n",
+             m + 1, c); fflush(stdout);
+      dvAudioMkvOrd = m; dvTruehd = 1; return 1;
+    }
+    if (!nv_dvaudio_alimentavel(c, dtsAlimenta)) {
       // TrueHD (e afins) nao entra no caminho, mas o remux costuma trazer um
       // E-AC-3 do mesmo idioma. A escolha sai da lista do PROPRIO MKV (a da TV
       // tem uma faixa so) e vai direto ao motor: iniciarDts a passa como ordinal
@@ -2992,7 +4221,7 @@ static int dvPronto(void) {
       // sessao DV ativa) continua entregando o resto ao player da TV.
       int k = nv_dvaudio_decidir(nAudio, dvAudios, m, (const char (*)[16])dvAudioCodec,
                                  (const char (*)[8])dvAudioIdioma, (const char (*)[48])dvAudioNome,
-                                 ling_casa);
+                                 ling_casa, dtsAlimenta);
       if (k >= 0) {
         printf("[dv] audio %s -> faixa %d (%s %s) para manter Dolby Vision\n", c, k + 1,
                dvAudioCodec[k], dvAudioNome[k]);
@@ -3001,10 +4230,19 @@ static int dvPronto(void) {
         snprintf(dvAudioDe, sizeof dvAudioDe, "%s", c);
         return 1;
       }
+      if (extDoador) return 1;   // doador externo toca; nao ha fallback interno seguro
       printf("[dv] audio %s cannot be fed: stays on the TV player\n", c); fflush(stdout);
       dvNao = VIDEO_DV_NAO_AUDIO;
       dvHabilitado = 0; dvVoltarEntrada(); return 0;
     }
+    /* Mesmo com ordinal/contagem iguais, uma variante DTS precisa levar sua
+     * evidencia estrita ao worker; o rotulo da TV pode ser so o umbrella
+     * "dts-hd". Isso nao valida lista reordenada: m ja veio do casamento
+     * seguro acima. */
+    if (nAudio != dvAudios || m != audioAtual ||
+        (nv_dvaudio_dts_codec(c) &&
+         strcmp(nv_dvaudio_subtipo(c, dvAudioDtsKindExato[m], audioinfo_codec), "DTS")))
+      dvAudioMkvOrd = m;
   }
   return 1;
 }
@@ -3014,11 +4252,16 @@ static int dvPronto(void) {
 // Antes o player fechava (log da C9: "playback failed" e logo "saida").
 static void dtsVoltarNativo(const char *motivo) {
   char lu[sizeof legUrlAtual];
+  int pausado = pausaPedida;
   dtsEstado = VIDEO_DTS_FALHOU;
   printf("[dts] conversao falhou (%s): volta ao player nativo em %.1fs\n", motivo, posSeg);
   fflush(stdout);
   snprintf(lu, sizeof lu, "%s", legUrlAtual);
   if (!recarregarMesmaFonte(posSeg, -1, -1, lu)) falhou = 1;
+  else {
+    pausaPedida = pausado;
+    if (pausado) recarregarPausa = 1;
+  }
   ack_publicar();
 }
 // O caminho do DV nem chegou a abrir (plano MSE, conversor ausente): a mesma
@@ -3028,7 +4271,32 @@ static void dvCaminhoNaoAbriu(void) {
   dvRecuoAviso = 2; dvNao = VIDEO_DV_NAO_FALHOU;
   dtsModoDv = 0; dvHabilitado = 0;
 }
+static const char *dvAudioCodecExato(int ord) {
+  if (ord >= 0 && ord < 16) {
+    if (dvAudioDtsKindExato[ord] == NV_DTS_KIND_MA) return "dts-hd ma";
+    if (dvAudioDtsKindExato[ord] == NV_DTS_KIND_HD) return "dts-hd";
+  }
+  return ord >= 0 && ord < 16 ? dvAudioCodec[ord] : "";
+}
+
 static int iniciarDts(int stream) {
+  const VideoFaixa *chosen = video_audio(audioAtual);
+  /* DTS Off refuses this file's own DTS/TrueHD. An explicitly marked donor
+   * never feeds that track (the engine discards it; donor DTS is refused by
+   * dts_engine_set_external_dts_off), so it is not refused here. */
+  if (ajustes_dts_desligado() && chosen && !audioext_pedido(urlAtual) &&
+      (video_faixa_dts(chosen) || nv_dts_truehd_codec(chosen->codec))) {
+    dtsTentou = 1;
+    dvCaminhoNaoAbriu();
+#ifdef NV_MP4_BD_TEST
+    /* The intercepted native 204 still needs its normal failure handling.
+     * A policy refusal is terminal; a busy bind below is only a delay. */
+    if (mp4TestPending) {
+      mp4TestPending = 0; reconErroRede = 0; reconErroPend = 1;
+    }
+#endif
+    return 0;
+  }
   /* Retry from the next pump before unloading or spawning a native worker.
    * The old bind must finish before its ACB handle can become MSE. */
   if (bindAtivo()) return 0;
@@ -3041,23 +4309,36 @@ static int iniciarDts(int stream) {
   // zera o seekEm, e o caminho nascia no inicio do arquivo em vez do ponto salvo.
   // Com a tela do DV de pe, o HDR10 andou sem ninguem ver (novas tentativas da
   // sonda): o caminho parte do ponto de partida, nao de onde a TV chegou.
+  // A volta do fundo (fundoAbrir) recarrega com o ponto em posAoCarregar: o
+  // DTS/DV que decide antes do loadCompleted parte dele, nao do 0 do pipeline novo.
   double alvo = dtsModoDv && dvSilencio ? dvEntradaSeg
-              : (seekEm || seekEnvEm || seekRetryEm) ? seekAlvo : posSeg;
-  int paused = pausaPedida, ordinal = audioAtual, count = nAudio, trocada = 0;
+              : (seekEm || seekEnvEm || seekRetryEm) ? seekAlvo
+              : (posAoCarregar > 1.0 || (fundoRet && recarregarPausa >= 0)) ? posAoCarregar : posSeg;
+  int paused = pausaPedida, ordinal = audioAtual, count = nativasAudio(), trocada = 0, subtipoExato = 0;
   memset(&selected, 0, sizeof selected);
   if (a) {
     snprintf(selected.language, sizeof selected.language, "%s", a->idioma);
     snprintf(selected.codec, sizeof selected.codec, "%s", a->codec);
     selected.channels = a->canais;
+    /* Recovered row, or one rebuilt by the converter itself in file order:
+     * its ordinal among the file's audio tracks is confirmed provenance. */
+    if (nv_audio_mkv_recuperado(a)) { ordinal = a->ordinalMkv; count = dvAudios; trocada = 1; }
+    else if (a->ordinalMkvConfirmado && a->ordinalMkv >= 0) {
+      ordinal = a->ordinalMkv; count = nAudio; trocada = 1;
+    }
   }
   // DV com a faixa trocada pelo dvPronto: ordinal, contagem e idioma sao os do
   // MKV (dts_playback.c prepare(): o k-esimo audio do arquivo, conferido por
   // idioma e por codec que o caminho alimenta). Canais ficam 0 = nao conferir.
   if (dtsModoDv && dvAudioMkvOrd >= 0 && dvAudioMkvOrd < dvAudios) {
     memset(&selected, 0, sizeof selected);
-    snprintf(selected.language, sizeof selected.language, "%s", dvAudioIdioma[dvAudioMkvOrd]);
-    snprintf(selected.codec, sizeof selected.codec, "%s",
-             !strcmp(dvAudioCodec[dvAudioMkvOrd], "A_EAC3") ? "eac3" : "ac3");
+    if (strcmp(dvAudioIdioma[dvAudioMkvOrd], "und"))
+      snprintf(selected.language, sizeof selected.language, "%s", dvAudioIdioma[dvAudioMkvOrd]);
+    /* Preserve exact subtype evidence here: the engine normally collapses
+     * every DTS variant to "dts". */
+    snprintf(selected.codec, sizeof selected.codec, "%s", dvAudioCodecExato(dvAudioMkvOrd));
+    subtipoExato = dvAudioDtsKindExato[dvAudioMkvOrd] == NV_DTS_KIND_HD ||
+                   dvAudioDtsKindExato[dvAudioMkvOrd] == NV_DTS_KIND_MA;
     ordinal = dvAudioMkvOrd; count = dvAudios; trocada = 1;
   }
   dtsLegAntes = legAtual; dtsLegCount = nLeg;
@@ -3067,9 +4348,11 @@ static int iniciarDts(int stream) {
   dtsTentou = 1;
   dvFonteAberta = 0;
   pararSessao();
+  // The retired native player cannot end its buffering after unload.
+  if (!dtsModoDv) bufferandoDesde = 0;
   posSeg = alvo; pausaPedida = paused;
   ack_publicar();
-  dtsRevisao = 0; dtsFalhaLogada = 0;
+  dtsRevisao = dtsCargaRevisao = 0; dtsFalhaLogada = 0;
   if (acbCriar && !acbConfigurarTipo(1)) {
     marco("DTS startup failed: MSE video plane initialization");
     dvCaminhoNaoAbriu();
@@ -3078,12 +4361,58 @@ static int iniciarDts(int stream) {
   }
   dtsMarcarAbertas(dtsAbertasSemFechar() + 1);
   dts_engine_set_ac3(ajustes_dts_ac3());
+  dts_engine_set_external_dts_off(ajustes_dts_desligado());
+  dts_engine_set_normalize(ajustes_audio_normalizar());
   dts_engine_set_ahead_mib(cacheboost_backend_buffer_mb());   // #338: Settings > Buffer size
+  dts_engine_set_http_workers(ajustes_buffer_conversion_connections()); // 1 = one continuous request
+  dts_engine_set_hdr10p_strip(ajustes_hdr10p_strip());        // #605
   dts_playback_next_dv(dtsModoDv);
+#ifdef NV_MP4_BD_TEST
+  dts_playback_next_p7(ajustes_dv7() || mp4TestPending);
+  dts_playback_next_mp4_test(mp4TestPending);
+#else
   dts_playback_next_p7(ajustes_dv7());
+#endif
+  dts_playback_next_p7_mapping(ajustes_dv7_mapping());
+  dtsRotaTruehd = dtsModoDv && (dvTruehd || ajustes_dv_audio()) && !ajustes_dts_desligado();
+  /* Matis94 05725b747: "Original" on a TV that declares DTS (edidType) lets the
+   * DV path pass DTS-HD MA/DTS:X untouched. EDID pending/absent: convert. */
+  dtsRotaOff = ajustes_dts_desligado() ? 1
+             : dtsModoDv && ajustes_dts_original() && __atomic_load_n(&edidDts, __ATOMIC_ACQUIRE) > 0
+             ? NV_DTS_ROUTE_NATIVE : 0;
+  int dtsRotaOffArg = dtsRotaOff;
+  if (dtsModoDv && !dtsRotaOff && dvDtsNativoVence() > 0)
+    dtsRotaOffArg |= NV_DTS_ROUTE_NO_STARTUP;
+  dts_playback_next_audio_route(dtsRotaTruehd, dtsModoDv ? ajustes_dv_audio() : 0, dtsRotaOffArg);
+  const char *core = getenv("NUVIO_DTS_CORE_PASSTHROUGH");
+  dts_playback_next_receiver_core(core && !strcmp(core, "1") && webosMaior() == 6 &&
+    access("/usr/lib/liblxa.so.2", R_OK) == 0 ? coreReceiverActive : NULL);
+  dts_playback_next_seamless(1);
+  extAtivo = audioext_pedido(urlAtual);
+  if (extAtivo) {
+    // Preferred languages for the other file's track: the one chosen by hand
+    // for this title, then the account's first and second audio languages.
+    char langs[64];
+    extIdiomas(langs, sizeof langs);
+    dts_engine_set_lang_match(ling_casa);
+    dts_playback_next_external_audio(audioext_url(), audioext_cabecalhos(), langs, audioext_offset_ms());
+    dts_playback_next_external_audio_only(audioext_so_audio());
+    dts_playback_next_external_track(audioext_faixa());
+    { AudioExtFaixa h;   // series memory: the track chosen in the last episode
+      if (audioext_faixa_dica(&h)) dts_playback_next_external_hint(h.stream, h.idioma, h.codec, h.canais, h.titulo); }
+    dts_playback_next_external_speed(audioext_velocidade());
+    dts_playback_next_external_follow(ajustes_audio_externo_seguir());
+    dts_playback_next_external_automatch(ajustes_audio_externo_auto());
+    extGenAplicada = extGenVista = audioext_offset_geracao(); extGenEm = 0;
+    audioext_carregando_definir(1);
+    printf("[ext-audio] start: picture from this source, audio from \"%.60s\" offsetMs=%d dv=%d langs=%s\n",
+           audioext_nome(), audioext_offset_ms(), dtsModoDv, langs);
+    fflush(stdout);
+  } else dts_playback_next_external_audio(NULL, NULL, NULL, 0);
   dtsSessao = dts_playback_start(urlAtual, cabsHttp, stream, alvo,
-                               paused, expWin, 0, (a || trocada) ? &selected : NULL, ordinal, count);
+                               paused, expWin, 0, (a || trocada) ? &selected : NULL, ordinal, count, trocada, subtipoExato);
   if (!dtsSessao) {
+    if (extAtivo) { extAtivo = 0; audioext_falhou("converter unavailable"); audioext_carregando_definir(0); }
     dtsMarcarAbertas(0);
     marco("DTS startup failed: software playback unavailable");
     dvCaminhoNaoAbriu();
@@ -3132,12 +4461,42 @@ static void sincronizarPlanoDts(const DtsPlaybackStatus *st) {
     printf("[dts] native video plane bind pending\n"); fflush(stdout);
   }
 }
+static void sincronizarRotaDts(const DtsMediaInfo *info) {
+  /* A small native probe can miss RPU. The opened worker's output record is
+   * authoritative. Do this before draining callbacks so overlay, seek and
+   * audio policy agree with the Dolby Vision configuration actually loaded. */
+  if (info && !dtsModoDv && (info->dovi_profile==5 || info->dovi_profile==8) &&
+      !strcmp(info->video_codec,"hevc") && info->dovi_bl_present &&
+      info->dovi_rpu_present && !info->dovi_el_present) {
+    dtsModoDv=1;dvHabilitado=1;dvNao=0;
+    printf("[audio-route] event=prepared-dv profile=%d compat=%d controllerDv=1\n",
+      info->dovi_profile,info->dovi_bl_compatibility_id);fflush(stdout);
+  }
+}
 static void bombearDts(void) {
   DtsPlaybackStatus st;
   char event[2048];
   int i;
   memset(&st, 0, sizeof st);
   dts_playback_status(dtsSessao, &st);
+  /* A seek/track reconfiguration can clear refill before metadata is ready.
+   * Update even during preroll, before draining any fresh native starvation
+   * events, so ending an old refill cannot erase a new bufferingStart. */
+  if (dtsRefillMs && !st.buffering_ms) bufferandoFim();
+  if (st.buffering_ms && (st.buffering_ms != dtsRefillMs || pausaPedida)) dtsRefillEm = SDL_GetTicks();
+  dtsRefillMs = st.buffering_ms;
+  // Following another cut: its events (own audio / resumed / lost).
+  { static int events;
+    if (extAtivo && st.follow_events != events && st.follow_kind) {
+      printf("[ext-audio] follow event %d offset %d ms\n", st.follow_kind, st.follow_offset_ms); fflush(stdout);
+      audioext_seguir_evento(st.follow_kind, st.follow_offset_ms);
+      if (st.follow_kind == 2 || st.follow_kind == 4) extGenAplicada = extGenVista = audioext_offset_geracao();
+    }
+    events = st.follow_events; }
+  // A slow source reconnected (another version's audio kept): said once.
+  { static int retries;
+    if (extAtivo && st.net_retries > retries) audioext_reconexao_marcar();
+    retries = st.net_retries; }
   if (st.failed) {
     /* A fast startup failure can happen before the main thread sees its stages. */
     while (dts_playback_event(dtsSessao, event, sizeof event)) logDtsStage(event);
@@ -3146,6 +4505,22 @@ static void bombearDts(void) {
       dtsFalhaLogada = 1;
     }
     dtsSaida[0] = 0;
+    if (extAtivo) {
+      // The other source's audio could not play: back to this source alone,
+      // without a DTS or Dolby Vision failure note (those paths were not tried).
+      // One ordinary conversion may follow; its failure is not retried.
+      double alvo = posSeg;
+      int pausado = pausaPedida;
+      printf("[ext-audio] failed: %.159s\n", st.error); fflush(stdout);
+      audioext_falhou(!strcmp(st.error, DTS_PLAYBACK_STARVED)
+                      ? "the source stayed too slow, even after reconnecting" : st.error);
+      extAtivo = 0; audioext_tocando_definir(0); audioext_carregando_definir(0);
+      dtsModoDv = 0; dvHabilitado = 0;
+      dtsVoltarNativo("external audio");
+      dtsEstado = 0;
+      if (!falhou) { posSeg = alvo; pausaPedida = pausado; dtsTentou = 0; }
+      return;
+    }
     if (dtsModoDv) {
       dvRecuoAviso = !strcmp(st.error, DTS_PLAYBACK_STARVED) ? 1 : 2;
       dvNao = dvRecuoAviso == 1 ? VIDEO_DV_NAO_LENTO : VIDEO_DV_NAO_FALHOU;
@@ -3160,14 +4535,22 @@ static void bombearDts(void) {
   /* Load may synchronously queue videoInfo/playing before the worker publishes
    * its source metadata. Process metadata first so it cannot erase those
    * native observations on the following pump. Startup failures drain above. */
-  if (!st.prepared) return;
-  if (st.prepared && st.revision != dtsRevisao) {
+  if (!st.prepared) {
+    publicarHdrObservado(__atomic_load_n(&sessao, __ATOMIC_ACQUIRE), NULL);
+    return;
+  }
+  sincronizarRotaDts(&st.info);
+  if (st.prepared && (st.revision != dtsRevisao || st.load_revision != dtsCargaRevisao)) {
     int initial = !dtsRevisao;
+    int loaded = st.load_revision != dtsCargaRevisao;
     int selectedSub = initial ? -1 : (video_legenda(legAtual) ? video_legenda(legAtual)->stream_index : -1);
-    dtsRevisao = st.revision;
-    pronto = 0; tocando = 0; bindPendente = 0;
-    if (!st.media_id[0]) { midia[0] = 0; ackMidia = 0; }
-    ack_publicar();
+    dtsRevisao = st.revision; dtsCargaRevisao = st.load_revision;
+    if (loaded) {
+      publicarHdrObservado(__atomic_load_n(&sessao, __ATOMIC_ACQUIRE), NULL);
+      pronto = 0; tocando = 0; bindPendente = 0;
+      if (!st.media_id[0]) { midia[0] = 0; ackMidia = 0; }
+      ack_publicar();
+    }
     printf("[dts] prepared revision=%d video=%s %dx%d audio=%s channels=%d stream=%d\n",
            st.revision, st.info.video_codec, st.info.width, st.info.height,
            st.info.audio_codec, st.info.channels, st.info.audio_stream);
@@ -3182,15 +4565,26 @@ static void bombearDts(void) {
      * already reported: paused after a seek, videoInfo only comes back on
      * play, and the Dolby Vision badge used to vanish until then. */
     if (initial) { snprintf(vidHdr, sizeof vidHdr, "%s", "none"); vidAtmos = 0; }
-    viuVideo = 0;
+    if (loaded) viuVideo = 0;
     nAudio = nLeg = 0;
+    const DtsTrack *sourceAudio = NULL;
     for (i = 0; i < st.info.n_tracks; i++) {
       const DtsTrack *t = &st.info.tracks[i];
       VideoFaixa *f;
+      /* Audio of another version: the menu lists that file's audio tracks
+       * (DTS_ENGINE_EXTERNAL_STREAM and above), not this file's own. */
+      if (t->kind == DTS_AUDIO && extAtivo && t->stream_index < DTS_ENGINE_EXTERNAL_STREAM) continue;
       if (t->kind == DTS_AUDIO && nAudio < NV_FAIXA_MAX) {
         f = &faixaAudio[nAudio];
-        if (t->stream_index == st.info.audio_stream) audioAtual = nAudio;
-        memset(f, 0, sizeof *f); f->numero = nAudio++;
+        if (t->stream_index == st.info.audio_stream) { audioAtual = nAudio; sourceAudio = t; }
+        memset(f, 0, sizeof *f); f->numero = nAudio;
+        /* The converter enumerates the container tracks in file order. This
+         * index is therefore MKV provenance, unlike a position copied from the
+         * TV player's possibly filtered or reordered list. */
+        if (t->stream_index < DTS_ENGINE_EXTERNAL_STREAM) {
+          f->ordinalMkv = nAudio; f->ordinalMkvConfirmado = 1;
+        }
+        nAudio++;
       } else if (t->kind == DTS_SUBTITLE && nLeg < NV_FAIXA_MAX) {
         f = &faixaLeg[nLeg];
         memset(f, 0, sizeof *f); f->numero = nLeg; f->ordinalMkv = nLeg++;
@@ -3203,8 +4597,21 @@ static void bombearDts(void) {
       if (!strcmp(t->codec, "ass") || !strcmp(t->codec, "ssa"))
         snprintf(f->codec, sizeof f->codec, "S_TEXT/ASS");
       snprintf(f->idioma, sizeof f->idioma, "%.7s", t->language);
-      snprintf(f->rotulo, sizeof f->rotulo, "%.26s · %.12s", t->language[0] ?
-               i18n(ling_nome(t->language)) : i18n("Faixa"), t->codec);
+      if (t->kind == DTS_AUDIO && t->stream_index >= DTS_ENGINE_EXTERNAL_STREAM && t->title[0]) {
+        /* The other version's tracks keep their names ("Dubbing", "Lektor"):
+         * two tracks of one language are told apart only by them. */
+        char sub[40];
+        int atmos = audioinfo_codec_atmos(t->codec) ||
+                    (strstr(t->title, "Atmos") || strstr(t->title, "ATMOS") || strstr(t->title, "atmos"));
+        if (!audioinfo_texto(t->codec, t->channels, atmos, sub, sizeof sub))
+          snprintf(sub, sizeof sub, "%.12s", t->codec);
+        snprintf(f->nome, sizeof f->nome, "%s", t->title);
+        snprintf(f->rotulo, sizeof f->rotulo, "%.26s · %.24s · %s", t->language[0] ?
+                 i18n(ling_nome(t->language)) : i18n("Faixa"), t->title, sub);
+      } else if (t->kind == DTS_AUDIO) dtsRotuloAudio(f, t);
+      else
+        snprintf(f->rotulo, sizeof f->rotulo, "%.26s · %.12s", t->language[0] ?
+                 i18n(ling_nome(t->language)) : i18n("Faixa"), t->codec);
     }
     legAtual = -1;
     if (initial) {
@@ -3232,16 +4639,35 @@ static void bombearDts(void) {
     } else {
       for (i = 0; i < nLeg; i++) if (faixaLeg[i].stream_index == selectedSub) legAtual = i;
     }
-    if (dtsModoDv && audioAtual >= 0 && audioAtual < nAudio) {
+    if (dtsModoDv && !extAtivo && audioAtual >= 0 && audioAtual < nAudio) {
       snprintf(dvMemUrl, sizeof dvMemUrl, "%s", urlAtual);
       snprintf(dvMemIdioma, sizeof dvMemIdioma, "%s", faixaAudio[audioAtual].idioma);
       dvMemOrd = audioAtual;
     }
-    /* Converted only when the source track is DTS; on the Dolby Vision path
-     * AC-3/E-AC-3 pass through untouched and there is nothing to label. */
-    if (!dtsModoDv || (audioAtual >= 0 && audioAtual < nAudio && !strcmp(faixaAudio[audioAtual].codec, "dts"))) {
-      snprintf(dtsSaida, sizeof dtsSaida, "%s", !strcmp(st.info.audio_codec, "ac3") ? "DTS → AC3 5.1" : "DTS → AAC Stereo");
-      dtsEstado = VIDEO_DTS_CONVERTIDO;
+    /* Each worker revision names both the selected source and actual output.
+     * Session-start metadata is stale after an audio switch or safe remap. */
+    const char *codec = sourceAudio ? sourceAudio->codec : "";
+    int ehDts = !strcmp(codec, "dca") || !strncmp(codec, "dts", 3) || !strncmp(codec, "A_DTS", 5);
+    const char *src = nv_dts_truehd_codec(codec) ? "TrueHD" : !strcmp(codec, "eac3") ? "E-AC-3"
+                    : !strcmp(codec, "ac3") ? "AC3" : ehDts ? "DTS" : audioinfo_codec(codec);
+    int convertido = sourceAudio && (!dtsModoDv || strcmp(st.info.audio_codec, codec));
+    /* Audio from another version: the donor's own label wins. */
+    if (extAtivo) {
+      char sub[40];
+      if (!audioinfo_texto(st.info.audio_codec, st.info.channels, 0, sub, sizeof sub))
+        snprintf(sub, sizeof sub, "%.12s", st.info.audio_codec);
+      snprintf(dtsSaida, sizeof dtsSaida, "Audio from another source · %s", sub);
+      dtsEstado = 0;
+      if (!audioext_tocando()) audioext_diferenca(st.ext_cut_s, st.ext_speed);
+      audioext_tocando_definir(1);
+    } else if (dtsModoDv && ehDts && !strcmp(st.info.audio_codec, "dts")) {
+      snprintf(dtsSaida, sizeof dtsSaida, "DTS · Dolby Vision");
+      dtsEstado = VIDEO_DTS_NATIVO;
+    } else if (convertido) {
+      const char *lab = (src && src[0]) ? src : codec;
+      snprintf(dtsSaida, sizeof dtsSaida, "%s → %s", lab, !strcmp(st.info.audio_codec, "ac3") ? "AC3 5.1" : "AAC Stereo");
+      /* The island notice speaks of DTS only; TrueHD/fixed keep the label. */
+      dtsEstado = ehDts ? VIDEO_DTS_CONVERTIDO : 0;
     } else { dtsSaida[0] = 0; dtsEstado = 0; }
     if (expWin[0]) expJanelaAplicar();
     protegerScreensaver();
@@ -3254,25 +4680,55 @@ static void bombearDts(void) {
 
 void video_pausar(int pausado) {
   char b[128];
+  if (fundoSusp) { fundoQuerTocar = !pausado; return; }   // sem pipeline: vale na volta
+  if (fundoRet) {
+    // Play/Pause durante a reabertura: vale para o fim dela (o loadCompleted
+    // le recarregarPausa; antes do mediaId nao ha a quem mandar).
+    fundoQuerTocar = !pausado;
+    if (recarregarPausa >= 0) recarregarPausa = !!pausado;
+    pausaPedida = !!pausado;
+  }
   if (dtsSessao) {
     pausaConfirmada = 0; pausaPedida = !!pausado;
     ack_publicar();
     dts_playback_pause(dtsSessao, pausado); return;
   }
 
+  pausaConfirmada = 0;
+#ifdef NV_WEBOS
+  if (pausado) {
+    // The pipeline never left the pause: no new "paused" event will say so.
+    if (playPendEm && playPendSessao == sessao) pausaConfirmada = 1;
+    playPendEm = 0;
+  } else if ((pausaPedida || playPendEm) && ligado && midia[0] && pronto && !fundoRet &&
+             (seekEm || seekEnvEm || seekRetryEm)) {
+    if (!playPendEm || playPendSessao != sessao) playPendEm = SDL_GetTicks() | 1u;
+    playPendSessao = sessao;
+    pausaPedida = 0;
+    if (recarregarPausa >= 0) recarregarPausa = 0;
+    // `tocando` stays as the TV has it (paused) until the play goes out:
+    // velBombear would send a speed to the paused pipeline, which may resume
+    // it at the old place. video_tocando() already counts the held play.
+    ack_publicar();
+    marco("play held until the seek is done");
+    return;
+  } else playPendEm = 0;
+#endif
+  pausaPedida = pausado;
   if (!ligado || !midia[0]) return;
   snprintf(b, sizeof b, "{\"mediaId\":\"%s\"}", midia);
-  pausaConfirmada = 0;
-  pausaPedida = pausado;
   if (recarregarPausa >= 0) recarregarPausa = !!pausado;
   chamar(pausado ? "pause" : "play", b, soLog);
   tocando = !pausado;
   ack_publicar();
 }
 
+// Fora da tela, reabrindo (mudo, seek pendente) ou depois de desistir nao ha
+// sessao para o "Manter o video pronto ao sair" segurar (como no .tpk).
 int video_pausa_confirmada(void) {
   return pausaPedida && pausaConfirmada && pronto && midia[0] &&
-         !falhou && !terminou && !video_reconectando();
+         !falhou && !terminou && !video_reconectando() &&
+         !fundoSusp && !fundoRet && !fundoDesistiu;
 }
 
 void video_volume(int pct) {
@@ -3297,6 +4753,16 @@ void video_volume(int pct) {
 #define SEEK_REPOUSO_MS 350
 
 void video_buscar(double segundos) {
+  if (fundoSusp || (fundoRet && !dtsSessao && !midia[0])) {
+    // Sem pipeline (fora da tela, ou o load da volta ainda sem mediaId): o
+    // seek vira o ponto da volta.
+    if (!isfinite(segundos) || segundos < 0) segundos = 0;
+    fundoAlvo = posSeg = segundos;
+    if (fundoRet) posAoCarregar = segundos;
+    else fundoDe = "seek while away";
+    return;
+  }
+  if (fundoRet && isfinite(segundos)) fundoAlvo = segundos < 0 ? 0 : segundos;
   if (dtsSessao) {
     if (segundos < 0) segundos = 0;
     if (dvSilencio) dvEntradaSeg = segundos;
@@ -3518,8 +4984,17 @@ void video_janela_fonte(int sx, int sy, int sw, int sh,
   (void)b; (void)aoJanela;
 }
 
-double video_pos(void)      { return posSeg; }
-double video_duracao(void)  { return durSeg; }
+// Reabrindo depois da volta, o pipeline novo nasce em 0: a barra fica no ponto.
+double video_pos(void)      { return fundoRet || fundoSusp ? fundoAlvo : posSeg; }
+double video_pos_amostra(Uint64 *t) {
+  double p;
+  pthread_mutex_lock(&travaAmostra);
+  p = fundoRet || fundoSusp ? fundoAlvo : posAmostra;
+  if (t) *t = posAmostraEm;
+  pthread_mutex_unlock(&travaAmostra);
+  return p;
+}
+double video_duracao(void)  { return durSeg <= 1.0 && (fundoRet || fundoSusp) ? fundoDur : durSeg; }
 double video_buffer_fim(void) {
   DtsBufferInfo b={0};double end=bufferSeg;
   if(dtsSessao) {
@@ -3542,6 +5017,51 @@ double video_buffer_fim(void) {
   }
   return end;
 }
+// Buffer data row (Matis94 C3). Only measured numbers: the RAM ring or the
+// conversion queue (fill/capacity), the contiguous byte range ready from the
+// read position, the time already buffered ahead (uMS bufferRange, or the
+// timestamps fed to the native pipeline on the DTS/DV path) and the pinned
+// session HTTP limit. What the path does not measure says "indisponível".
+void video_buffer_test_text(char *out, size_t n) {
+  if (!out || !n) return;
+  DtsBufferInfo b = {0};
+  double fim = bufferSeg;
+  if (dtsSessao) {
+    DtsPlaybackStatus st = {0}; dts_playback_status(dtsSessao, &st);
+    if (st.prepared && !st.failed) { b = st.buffer; fim = st.buffered_until; }
+    else fim = 0;
+  } else if (moviebuffer_info(&b) <= 0) b = (DtsBufferInfo){0};
+  // Use the measured converter queue or native RAM ring. A selected setting
+  // alone is not evidence of the buffer used by the current playback path.
+  int opcao = ajustes_buffer_preset();
+  int pedido = opcao >= 1 && opcao <= 3 ? 32 << opcao : 0;
+  const double MiB = 1048576.0;
+  size_t k = 0;
+#define NV_BT_ADD(...) do { if (k < n) { int w_ = snprintf(out + k, n - k, __VA_ARGS__); \
+    if (w_ > 0) k += (size_t)w_ < n - k ? (size_t)w_ : n - k - 1; } } while (0)
+  if (b.capacity_bytes > 0) {
+    if (b.ready_bytes < 0) b.ready_bytes = 0;
+    if (b.ready_bytes > b.capacity_bytes) b.ready_bytes = b.capacity_bytes;
+    double total = b.capacity_bytes / MiB;
+    if (pedido && fabs(total - pedido) >= 0.5)
+      NV_BT_ADD(i18n("Buffer: %.1f / %.0f MiB no total (%d MiB escolhidos)"), b.ready_bytes / MiB, total, pedido);
+    else NV_BT_ADD(i18n("Buffer: %.1f / %.0f MiB no total"), b.ready_bytes / MiB, total);
+  } else NV_BT_ADD("%s", i18n("Buffer: sistema"));
+  if (b.capacity_bytes > 0 && b.position >= 0 && b.contiguous_bytes > 0 &&
+      (b.total <= 0 || b.position < b.total)) {
+    int64_t ate = b.contiguous_bytes > INT64_MAX - b.position ? INT64_MAX : b.position + b.contiguous_bytes;
+    if (b.total > 0 && ate > b.total) ate = b.total;
+    if (b.total > 0) NV_BT_ADD(i18n(" · Trecho: %.0f–%.0f de %.0f MiB"), b.position / MiB, ate / MiB, b.total / MiB);
+    else NV_BT_ADD(i18n(" · Trecho: %.0f–%.0f MiB"), b.position / MiB, ate / MiB);
+  } else NV_BT_ADD("%s", i18n(" · Trecho: indisponível"));
+  if (fim > 0 && posSeg >= 0) NV_BT_ADD(i18n(" · À frente: %.0f s"), fim > posSeg ? fim - posSeg : 0.0);
+  else NV_BT_ADD("%s", i18n(" · À frente: indisponível"));
+  if (b.capacity_bytes > 0 && b.http_workers >= 1 && b.http_workers <= 4) {
+    if (dtsSessao) NV_BT_ADD(" · HTTP: %d (DTS/DV)", b.http_workers);
+    else NV_BT_ADD(i18n(" · HTTP: %d (Nativo)"), b.http_workers);
+  }
+#undef NV_BT_ADD
+}
 // webOS: so o buffer em SEGUNDOS e real (bufferRange do uMS); bytes, conexoes
 // e quadros o uMS nao conta. O host e o do link pedido (o uMS nao diz o final).
 void video_estatisticas(VideoStats *s) {
@@ -3549,7 +5069,7 @@ void video_estatisticas(VideoStats *s) {
   if (bufferSeg > 0 && bufferSeg >= posSeg) s->bufferSeg = bufferSeg - posSeg;
   vazao_host_publico(urlAtual, s->host, sizeof s->host);
 }
-int    video_tocando(void)  { return tocando; }
+int    video_tocando(void)  { return tocando || playPendEm; }   // a play held for a seek is not a pause
 int    video_pronto(void)   { return pronto; }
 // O "COMECA PAUSADO" DO DOLBY VISION EM MKV (#203, C9 do dono, 08/10). No
 // caminho proprio o `pronto` sobe no loadCompleted (sincronizarPlanoDts:
@@ -3639,7 +5159,9 @@ int    video_ativo(void)    { return midia[0] != 0; }
 // proximo video_tocar. O watchdog de canal usa isto para trocar de fonte —
 // sem a flag, um pipeline que carrega e morre em seguida nunca dispara a
 // proxima da lista.
-int    video_falhou(void)   { return falhou; }
+// Reabrindo depois da volta, o erro e da maquina da volta (fundoVigiar: mais
+// uma tentativa ou fecha): o app nao troca de fonte por ele.
+int    video_falhou(void)   { return falhou && !fundoRet && !fundoSusp; }
 const char *video_erro_texto(void) { return erroTexto; }
 int    video_decoder_anunciou(void) { return viuVideo; }
 int    video_audio_nao_suportado(void) { return audioNaoSup; }
@@ -3647,6 +5169,9 @@ int    video_seek_desistiu(void) { return seekRetry.desistiu; }
 int    video_terminou(void) { return terminou; }
 int    video_conflito_recurso(void) { return 0; }
 unsigned video_bufferando_ms(void) {
+  // O relogio do refill fica no pump: buffering_ms some do snapshot antes de
+  // o evento de fim chegar, e video_bufferando_ms so era chamado depois.
+  if (dtsSessao && dtsRefillMs) return pausaPedida ? 0 : dtsRefillMs + (unsigned)(SDL_GetTicks() - dtsRefillEm);
   Uint32 d = bufferandoDesde;
   // Esperando para reconectar nao e "fonte que morreu sem dizer": o watchdog
   // (app.c) nao pode trocar de fonte enquanto a maquina de reconexao decide.
@@ -3687,6 +5212,8 @@ void video_sondar_mkv_agora(void) {
   printf("[mkv] sonda do cabecalho disparada (buffer %.0f s a frente)\n", bufferSeg - posSeg);
   fflush(stdout);
   mkvFioSessao = __atomic_load_n(&sessao, __ATOMIC_ACQUIRE);
+  mkvFioCapGer = capmkv_geracao();   // depois do capmkv_zerar de video_tocar
+  mkvFioCapVale = reconPermitida;    // player.c: !ehCanal()
   if (pthread_create(&fioMkv, NULL, lerMkv, NULL) != 0) fioMkvVivo = 0;
   else pthread_detach(fioMkv);
 }
@@ -3711,6 +5238,7 @@ int  video_tem_dolby_vision(void) {
 }
 // hdrType cru do pipeline, para a tela poder dizer "HDR10" quando for HDR10 em
 // vez de calar. "none" quando o fluxo e SDR ou ainda nao se sabe.
+void video_informacoes(VideoInfo *s) { *s = vidInfo; }
 const char *video_hdr(void)       { return vidHdr; }
 int  video_largura(void)          { return vidW; }
 int  video_altura(void)           { return vidH; }
@@ -3736,17 +5264,36 @@ void video_forcar_sdr(void) {
   fflush(stdout);
 }
 
-void video_definir_dv(int dv) { dvPedido = dv ? 1 : 0; }
+void video_definir_dv(int dv) {
+  // Override do Farol "Desligar o HDR nesta reproducao" (#34): enquanto estiver
+  // ativo, nenhuma afirmacao de DV da fonte volta a ligar — a reabertura pedida
+  // pelo farolacao_rede reafirmaria o DV pelo dolbyVision gravado no Stream.
+  dvPedido = (dv && !ajustes_farol_hdr_off_ativo()) ? 1 : 0;
+}
 
 void video_escolher_audio(int i) {
   char b[192];
   const VideoFaixa *f = video_audio(i);
+  // The audio of another version: the rows are that file's tracks. Another one
+  // reopens with it (audioext_escolher_faixa); the playing one does nothing.
+  if (dtsSessao && extAtivo) {
+    if (f && f->stream_index > DTS_ENGINE_EXTERNAL_STREAM) {
+      AudioExtFaixa m;
+      memset(&m, 0, sizeof m);
+      m.stream = f->stream_index - DTS_ENGINE_EXTERNAL_STREAM - 1; m.canais = f->canais;
+      snprintf(m.codec, sizeof m.codec, "%s", f->codec);
+      snprintf(m.idioma, sizeof m.idioma, "%s", f->idioma);
+      snprintf(m.titulo, sizeof m.titulo, "%s", f->nome);
+      audioext_escolher_faixa(m.stream);
+      audioext_lembrar_faixa_serie(&m);   // the next episodes look for this track
+    }
+    return;
+  }
   if (dtsSessao && f) {
     if (f->stream_index < 0) return;
-    if (!strcmp(f->codec, "dts") ||
-        (dtsModoDv && (!strcmp(f->codec, "eac3") || !strcmp(f->codec, "ac3")))) {
-      dts_playback_seek(dtsSessao, posSeg);
-      dts_playback_audio(dtsSessao, f->stream_index);
+    if (nv_dts_audio_feeds(f->codec, dtsModoDv, dtsRotaTruehd, dtsRotaOff)) {
+      if (i == audioAtual) return;
+      dts_playback_audio_at(dtsSessao, f->stream_index, posSeg);
       audioAtual = i;
     } else {
       VideoFaixa target = *f;
@@ -3765,6 +5312,13 @@ void video_escolher_audio(int i) {
   }
 
   if (!ligado || !midia[0] || !f) return;
+  if (nv_audio_mkv_recuperado(f)) {
+    /* Not in the TV player's list: only the converter can play it. */
+    if (!dtsHabilitado || ajustes_dts_desligado()) return;
+    audioAtual = i; dtsTentou = 0; dtsEstado = VIDEO_DTS_PREPARANDO;
+    if (!iniciarDts(-1)) dtsTentou = 0;
+    return;
+  }
   /* Unsupported audio belongs to the previous selection. Give the new native
    * track a chance before allowing its own codec error to trigger conversion. */
   if (i != audioAtual) audioNaoSup = 0;
@@ -3781,7 +5335,7 @@ void video_escolher_legenda(int i) {
     if (i >= 0 && (!f || f->stream_index < 0)) return;
     legAtual = i < 0 ? -1 : i; legUrlAtual[0] = 0;
     dts_playback_subtitle(dtsSessao, f ? f->stream_index : -1);
-    if (f) dts_playback_seek(dtsSessao, posSeg);
+    if (f) dts_playback_seek_internal(dtsSessao, posSeg);
     return;
   }
   if (!ligado || !midia[0]) return;
@@ -3828,16 +5382,16 @@ static void aplicarEstilo(void) {
              midia, VIDEO_LEG_CORES[c]);
     chamar("setSubtitleCharacterColor", b, soLog); }
   // Opacidade DA LETRA, separada da do fundo. O handler existe no firmware da
-  // C9 (`setSubtitleCharacterOpacity`) e recebe 0..255. Tres niveis evitam uma
-  // folha interminavel no controle remoto e mantem o texto legivel sobre video.
-  { int op = estilo.opacidade == 3 ? 64 : estilo.opacidade == 2 ? 128
-           : estilo.opacidade == 1 ? 191 : 255;
+  // C9 (`setSubtitleCharacterOpacity`) e recebe 0..255. Match the app overlay's
+  // 5% steps, preserving the old 100/75/50/25% byte values exactly.
+  { int op = leg_opacidade_byte(estilo.opacidade);
     snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"charOpacity\":%d}", midia, op);
     chamar("setSubtitleCharacterOpacity", b, soLog); }
   // O fundo e a dupla cor+opacidade: sem declarar a cor, mudar so a opacidade
-  // nao tem o que revelar.
+  // nao tem o que revelar. A opacidade vem do campo proprio, independente da
+  // opacidade da letra (video_leg_fundo_opacidade, video.h).
   { int f = estilo.fundo; if (f < 0) f = 0; if (f > 4) f = 4;
-    int op = f == 4 ? 255 : f * 64;
+    int op = f ? (video_leg_fundo_opacidade(&estilo) * 255 + 50) / 100 : 0;
     snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"bgColor\":\"black\"}", midia);
     chamar("setSubtitleBackgroundColor", b, soLog);
     snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"bgOpacity\":%d}", midia, op);
@@ -3918,7 +5472,7 @@ static int aoVelocidade(LSHandle *h, LSMessage *m, void *u) {
 // espera o play.
 static void velBombear(void) {
   char b[160];
-  int v = velPedida;
+  int v = video_taxa_efetiva();
   if (velRecusada || !ligado || !midia[0] || !pronto || !tocando || v == velEnviada) return;
   velEnviada = v;
   snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"playRate\":%d.%02d,\"audioOutput\":true}",
@@ -3953,6 +5507,9 @@ static int encerrarLaco(void *l) {
 
 void video_encerrar(void) {
   if (!ligado) return;
+  __atomic_add_fetch(&protetorGeracao, 1, __ATOMIC_ACQ_REL);
+  __atomic_store_n(&protetorPendente, 0, __ATOMIC_RELEASE);
+  __atomic_store_n(&protetorLigado, 0, __ATOMIC_RELEASE);
   video_parar();
   // Ate aqui o unload ainda vale (bus vivo). Daqui em diante nenhum
   // callback do laco age, e o fio e parado/ESPERADO antes do handle sumir.
@@ -3973,7 +5530,10 @@ void video_encerrar(void) {
     erroLimpar();
     bus = NULL;
   }
-  protetorLigado = 0;
+  __atomic_store_n(&protetorLigado, 0, __ATOMIC_RELEASE);
+  __atomic_store_n(&protetorPendente, 0, __ATOMIC_RELEASE);
+  __atomic_store_n(&protetorAppRecusado, 0, __ATOMIC_RELEASE);
+  lsreg_deu_certo(&protetorReg);
   ligado = 0;
   ack_publicar();
 }
@@ -3988,3 +5548,4 @@ int video_legenda_nativa(char *d, int t) {
 #endif
 
 #endif  /* !__EMSCRIPTEN__ */
+#endif  /* !NV_DESKTOP_MPV */

@@ -36,13 +36,18 @@ static int nFontes, nNovas, capNovas;
 // Destino das pastas que sobraram de um conjunto maior. So zeros.
 static ColSource vazias[COL_SOURCE_MAX];
 
-static int vagaPasta(int i) {
+static int reservarPasta(int i) {
   int b = i / COL_BLOCO;
   if (i < 0 || i >= COL_MAX) return 0;
   if (!blocos[b] && !(blocos[b] = calloc(COL_BLOCO, sizeof(ColFolder)))) {
     printf("[colecoes] sem memoria para mais %d pastas (bloco %d)\n", COL_BLOCO, b);
     return 0;
   }
+  return 1;
+}
+
+static int vagaPasta(int i) {
+  if (!reservarPasta(i)) return 0;
   if (i >= altaMarca) altaMarca = i + 1;
   return 1;
 }
@@ -112,7 +117,10 @@ static unsigned long long assinatura(void) {
 // continuar vazio — mostrar o pacote ali seria mostrar as colecoes de outro.
 static char dirPacote[600];
 static int semConta;
+static int contaFresca;
 static int contaAplicada;
+static int contaPerfil = -1;
+extern int perfis_ativo(void) __attribute__((weak));
 static void localiza(char *value,size_t cap,const char *dir) {
   if(!value[0]||strstr(value,"://")||value[0]=='/')return;
   char rel[600];snprintf(rel,sizeof rel,"%s",value);snprintf(value,cap,"%s/%s",dir,rel);
@@ -130,6 +138,12 @@ int col_n(void) { int n; pthread_mutex_lock(&colTrava); n = count; pthread_mutex
 static unsigned revisao;
 unsigned col_revisao(void) { unsigned n; pthread_mutex_lock(&colTrava); n = revisao; pthread_mutex_unlock(&colTrava); return n; }
 int col_tem_conta(void) { int n; pthread_mutex_lock(&colTrava); n = contaAplicada; pthread_mutex_unlock(&colTrava); return n; }
+int col_conta_fresca(void) {
+  pthread_mutex_lock(&colTrava);
+  int fresca = contaFresca;
+  pthread_mutex_unlock(&colTrava);
+  return fresca;
+}
 // Tira as extras que estao em folders[] e poe de volta as de agora. Chamada
 // depois de TODA reconstrucao (pacote ou conta) e a cada troca do conjunto.
 static void aplicarExtras(void) {
@@ -144,37 +158,90 @@ static int fontesValidas(const ColFolder *v) {
   return v->nSources < 0 ? 0 : (v->nSources > COL_SOURCE_MAX ? COL_SOURCE_MAX : v->nSources);
 }
 
-int col_extra_definir(const ColFolder *v, int n) {
-  int i, total = 0;
-  ColSource *bloco, *velho;
-  if (n < 0) n = 0;
-  if (n > COL_EXTRA_MAX) n = COL_EXTRA_MAX;
-  for (i = 0; i < n && v; i++) total += fontesValidas(&v[i]);
+static int grupoExtraIgual(const ColFolder *pasta, const char *grupo, size_t prefixo) {
+  return prefixo ? !strncmp(pasta->groupId, grupo, prefixo) : !strcmp(pasta->groupId, grupo);
+}
+
+static int substituirExtras(const char *grupo, size_t prefixo, const ColFolder *v, int n,
+                            int (*persistir)(void *), void *contexto) {
+  static ColFolder novas[COL_EXTRA_MAX];
+  int total = 0, k = 0, preservadas = 0, base = 0;
+  ColSource *bloco = NULL, *velho;
+  pthread_mutex_lock(&colTrava);
+  int resultado = prefixo ? -1 : nExtras;
+  for (int i = 0; i < nExtras; i++) if (!grupoExtraIgual(&extras[i], grupo, prefixo)) {
+    preservadas++;
+    total += fontesValidas(&extras[i]);
+  }
+  if (prefixo) {
+    if (!n && preservadas == nExtras && !persistir) { resultado = nExtras; goto fim; }
+    for (int i = 0; i < count; i++) if (!PASTA(i).extra) base++;
+    if (n && (preservadas + n > COL_EXTRA_MAX || base + preservadas + n > COL_MAX)) goto fim;
+  }
+  for (int i = 0; i < n && v; i++) total += fontesValidas(&v[i]);
   // As fontes da pasta extra sao COPIADAS: quem chama monta a pasta na pilha.
   bloco = calloc((size_t)(total + COL_SOURCE_MAX), sizeof(ColSource));
-  if (!bloco) { printf("[colecoes] pastas extras: sem memoria, ficam as de antes\n"); return nExtras; }
-  pthread_mutex_lock(&colTrava);
-  velho = extrasFontes;
-  extrasFontes = bloco;
-  nExtras = 0;
-  for (i = 0, total = 0; i < n && v; i++) {
+  if (!bloco) {
+    printf("[colecoes] pastas extras: sem memoria, ficam as de antes\n");
+    goto fim;
+  }
+  total = 0;
+  for (int i = 0; i < nExtras; i++) {
+    if (grupoExtraIgual(&extras[i], grupo, prefixo)) continue;
+    int ns = fontesValidas(&extras[i]);
+    novas[k] = extras[i];
+    novas[k].sources = bloco + total;
+    if (ns && extras[i].sources) memcpy(bloco + total, extras[i].sources, sizeof(ColSource) * (size_t)ns);
+    total += ns;
+    k++;
+  }
+  for (int i = 0; i < n && v && k < COL_EXTRA_MAX; i++) {
     int ns = fontesValidas(&v[i]);
-    extras[nExtras] = v[i];
-    extras[nExtras].sources = bloco + total;
-    extras[nExtras].nSources = ns;
+    novas[k] = v[i];
+    if (!prefixo) snprintf(novas[k].groupId, sizeof novas[k].groupId, "%s", grupo);
+    novas[k].sources = bloco + total;
+    novas[k].nSources = ns;
     if (ns && v[i].sources) memcpy(bloco + total, v[i].sources, sizeof(ColSource) * (size_t)ns);
     total += ns;
-    extras[nExtras].extra = 1;
-    extras[nExtras].local = 0;   // nao e do pacote: nao disputa a arte curada
-    nExtras++;
+    novas[k].extra = 1;
+    novas[k].local = 0;   // nao e do pacote: nao disputa a arte curada
+    k++;
   }
+  // Reserve as vagas e confirme a gravacao antes de publicar qualquer pasta.
+  if (prefixo && n)
+    for (int i = base; i < base + k; i++) if (!reservarPasta(i)) goto fim;
+  if (persistir && !persistir(contexto)) goto fim;
+  velho = extrasFontes;
+  extrasFontes = bloco;
+  bloco = NULL;
+  memcpy(extras, novas, sizeof extras[0] * (size_t)k);
+  nExtras = k;
   aplicarExtras();
   free(velho);
   // A home so remonta quando ESTE numero muda. Sem o bump, fixar uma lista na
   // Home so apareceria no proximo ciclo de rede.
   revisao++;
+  resultado = nExtras;
+fim:
+  free(bloco);
   pthread_mutex_unlock(&colTrava);
-  return nExtras;
+  return resultado;
+}
+
+int col_extra_definir_grupo(const char *groupId, const ColFolder *v, int n) {
+  if (n < 0) n = 0;
+  if (n > COL_EXTRA_MAX) n = COL_EXTRA_MAX;
+  return substituirExtras(groupId ? groupId : "", 0, v, n, NULL, NULL);
+}
+
+int col_extra_substituir_prefixo(const char *prefixo, const ColFolder *v, int n,
+                                int (*persistir)(void *), void *contexto) {
+  if (!prefixo || !*prefixo || n < 0 || (n && !v) || n > COL_EXTRA_MAX) return -1;
+  return substituirExtras(prefixo, strlen(prefixo), v, n, persistir, contexto);
+}
+
+int col_extra_definir(const ColFolder *v, int n) {
+  return col_extra_definir_grupo("listas_fixadas", v, n);
 }
 
 // Fonte da conta vem com addonId e sem URL; a URL so existe depois que a sonda
@@ -215,6 +282,68 @@ const ColFolder *col_folder(int i) {
   resolverBases(&PASTA(i));
   pthread_mutex_unlock(&colTrava);
   return &PASTA(i);
+}
+int col_lote_executar(int (*fn)(void *), void *contexto) {
+  pthread_mutex_lock(&colTrava);
+  int ok = fn(contexto);
+  pthread_mutex_unlock(&colTrava);
+  return ok;
+}
+
+int col_conta_pronta_trancado(int perfil) {
+  return contaFresca && contaPerfil == perfil;
+}
+
+int col_tem_kit_trancado(void) {
+  for (int i = 0; i < nExtras; i++)
+    if (!strncmp(extras[i].id, "kit_", 4)) return 1;
+  return 0;
+}
+
+void col_pastas_fixacao_trancado(int perfil, const char *id, const ColFolder **conta, const ColFolder **kit) {
+  *conta = *kit = NULL;
+  int mesmoPerfil = contaAplicada && contaPerfil == perfil;
+  for (int i = 0; i < count && ((mesmoPerfil && !*conta) || !*kit); i++) {
+    const ColFolder *p = &PASTA(i);
+    if (strcmp(p->id, id)) continue;
+    if (mesmoPerfil && !p->extra && !*conta) *conta = p;
+    if (p->extra && !*kit) *kit = p;
+  }
+}
+
+int col_titulo_conta_existe_trancado(const char *titulo) {
+  if (!titulo || !titulo[0]) return 0;
+  for (int i = 0; i < count; i++) {
+    const ColFolder *p = &PASTA(i);
+    if (!p->extra && !strcmp(p->title, titulo)) return 1;
+  }
+  return 0;
+}
+
+// deKit < 0 mantem a busca por ID de col_copiar_pasta().
+static int copiarPasta(const char *id, int deKit, ColFolder *dst, ColSource *fontes) {
+  int ok = 0;
+  if (!id || !id[0] || !dst || !fontes) return 0;
+  pthread_mutex_lock(&colTrava);
+  for (int i = 0; i < count && !ok; i++) {
+    if (strcmp(PASTA(i).id, id)) continue;
+    if (deKit >= 0 && (PASTA(i).extra && !strncmp(PASTA(i).id, "kit_", 4)) != deKit) continue;
+    resolverBases(&PASTA(i));
+    *dst = PASTA(i);
+    if (dst->nSources < 0 || !dst->sources) dst->nSources = 0;
+    if (dst->nSources > COL_SOURCE_MAX) dst->nSources = COL_SOURCE_MAX;
+    if (dst->nSources) memcpy(fontes, dst->sources, sizeof *fontes * (size_t)dst->nSources);
+    dst->sources = fontes;
+    ok = 1;
+  }
+  pthread_mutex_unlock(&colTrava);
+  return ok;
+}
+int col_copiar_pasta(const char *id, ColFolder *dst, ColSource *fontes) {
+  return copiarPasta(id, -1, dst, fontes);
+}
+int col_copiar_pasta_origem(const char *id, int deKit, ColFolder *dst, ColSource *fontes) {
+  return copiarPasta(id, !!deKit, dst, fontes);
 }
 // FNV-1a de 32 bits, igual ao de homeestado.c: o valor tem de bater com o do
 // hashColecoes que morava la, ou todo snapshot da Home ja gravado seria
@@ -469,6 +598,7 @@ const ColFolder *col_por_catalogo(const char *base,const char *type,const char *
   const ColFolder *resultado = NULL;
   pthread_mutex_lock(&colTrava);
   for(int i=0;i<count;i++) {
+    if(PASTA(i).extra) continue;
     for(int s=0;s<PASTA(i).nSources;s++) {
       const ColSource *v=&PASTA(i).sources[s];
       const char *b = v->base[0] ? v->base : addons_base_por_id(v->addonId);
@@ -970,7 +1100,7 @@ int col_resposta_valida(const char *json) {
   return ok;
 }
 
-static int definirJson(const char *json) {
+static int definirJson(const char *json, int fresco) {
   char *solto = NULL;
   int fundosXp = 0, arteDaConta = 0;
   const char *arr = NULL;
@@ -1142,6 +1272,8 @@ static int definirJson(const char *json) {
   free(antigas);
   semConta = nConta == 0;
   contaAplicada = 1;
+  contaFresca = fresco;
+  contaPerfil = perfis_ativo ? perfis_ativo() : 1;
   { char *copia = strdup(original);
     if (copia) { free(ultimoJson); ultimoJson = copia; } }
   ultimoComConta = nConta > 0;
@@ -1156,12 +1288,15 @@ static int definirJson(const char *json) {
   free(solto);
   return nConta;
 }
-int col_definir_json(const char *json) {
+static int definirSobTrava(const char *json, int fresco) {
   pthread_mutex_lock(&colTrava);
-  int n = definirJson(json);
+  int n = definirJson(json, fresco);
   pthread_mutex_unlock(&colTrava);
   return n;
 }
+
+int col_definir_json(const char *json) { return definirSobTrava(json, 1); }
+int col_definir_json_cache(const char *json) { return definirSobTrava(json, 0); }
 
 int col_podar_fontes_addon(int (*ausente)(const char *id, const char *base)) {
   int removidas = 0, w = 0;
@@ -1200,7 +1335,7 @@ void col_arte_conta(int sim) {
   if (!j) return;
   pthread_mutex_lock(&colTrava);
   carregarPacote(dirPacote);
-  definirJson(j);
+  definirJson(j, contaFresca);
   pthread_mutex_unlock(&colTrava);
   free(j);
 }
@@ -1211,6 +1346,8 @@ void col_esquecer_perfil(void) {
   ultimoJson = NULL;
   ultimoComConta = 0;
   contaAplicada = 0;
+  contaFresca = 0;
+  contaPerfil = -1;
   count = 0;
   semConta = 1;
   aplicarExtras();

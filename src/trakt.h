@@ -27,6 +27,17 @@ int  trakt_carregar(const char *dirArte);   // 1 quando ha credencial
 // Existe porque este mesmo bloco estava copiado em cada funcao do trakt.c, e o
 // extras.c seria a quarta copia. Os buffers `aut` e `chave` sao de quem chama:
 // os cabecalhos apontam para eles e precisam viver ate o fim do pedido.
+// Projeção compacta de Assistidos, independente das fileiras da descoberta.
+typedef struct {
+  char imdb[24], titulo[160], genero[128], ano[12];
+  int serie;
+  long long quandoMs;
+} TraktVisto;
+#define TRAKT_VISTOS_MAX 8192
+unsigned trakt_vistos_revisao(void);
+// Cópia de propriedade do chamador, em ordem de IMDb e tipo.
+TraktVisto *trakt_vistos_snapshot(int *n);
+
 int  trakt_cabecalhos(const char **cab, char *aut, size_t nAut,
                       char *chave, size_t nChave);
 // CABECALHOS SEM CONTA, para os endpoints do Trakt que respondem so com a
@@ -50,6 +61,10 @@ int  trakt_cabecalhos(const char **cab, char *aut, size_t nAut,
 int  trakt_cabecalhos_publicos(const char **cab, char *chave, size_t nChave);
 int  trakt_ativo(void);
 int  trakt_aguardando(void);
+// Assinatura da credencial atual, sem expor o token; 0 quando nao ha credencial.
+// Ela identifica o vinculo mesmo durante uma sessao morta em renovacao; quem
+// envia rede deve checar trakt_sessao_e_morta() antes de usar a credencial.
+int  trakt_conta_assinatura(char out[65]);
 // Outros workers (extras) capturam ambas as geracoes antes da rede. Troca do
 // Trakt no mesmo perfil invalida resposta sem limpar provas da conta/local.
 unsigned long long trakt_credencial_geracao(void);
@@ -58,6 +73,9 @@ int trakt_historico_aplicar(const char *imdb, const char *tipo, int visto,
 // 1 quando a ultima resposta do Trakt foi 401 para ESTE token. traktauth
 // observa isto para disparar a renovacao por refresh token.
 int  trakt_recusada(void);
+// Forward a 401 from a service using Trakt headers on this same worker.
+// The captured profile opening and credential generation must still match.
+void trakt_http_recusada(void);
 // Sessao confirmada morta: para os pedidos autenticados ate trakt_definir/esquecer.
 void trakt_sessao_morta(void);
 int  trakt_sessao_e_morta(void);
@@ -68,6 +86,8 @@ int  trakt_sessao_e_morta(void);
 // local.properties). Enquanto isto nao existia, o vinculo Trakt do app nativo
 // era o do dono do pacote — para todo mundo que instalasse.
 int  trakt_definir(const char *token, const char *clientId);
+// O vínculo, quando presente, já foi verificado no arquivo local por traktauth.
+int  trakt_definir_restauracao(const char *token, const char *clientId, int perfil, const char *vinculo);
 // 1 quando o Trakt ja esta ligado com EXATAMENTE este token e este client id.
 // Quem recebe a credencial da conta a cada ciclo de sync usa isto para nao
 // remontar a home inteira por uma credencial que nao mudou.
@@ -77,6 +97,7 @@ int  trakt_credencial_igual(const char *token, const char *clientId);
 // logout continua ESCREVENDO (trakt_marcar) na conta de quem saiu, com o que a
 // proxima pessoa assistir.
 void trakt_esquecer(void);
+void trakt_descartar_sessao(void);
 // Reset transient tracker state for every profile opening; saved auth stays.
 void trakt_abrir_sessao(void);
 
@@ -112,6 +133,10 @@ int trakt_playback_remover(const char *imdb);
 // SINCRONO: quem chamar do fio de desenho tem de mandar para um fio proprio.
 int trakt_episodios_marcar(const char *imdb, const VistoPar *pares, int qtd,
                            int visto);
+// O mesmo lote com o token de OUTRO perfil (trava de serie, modo Juntos). Nao
+// toca na credencial em uso. SINCRONO.
+int trakt_episodios_marcar_token(const char *tok, const char *imdb,
+                                 const VistoPar *pares, int qtd, int visto);
 int  trakt_continuar(CatItem *saida, int max);
 // 1 quando a ULTIMA trakt_continuar nao teve resposta (rede, HTTP 5xx): o 0
 // que ela devolveu e "nao sei", e nao "nada em andamento" (#151).
@@ -156,7 +181,9 @@ int  trakt_scrobble_alvo(int evento, const TraktScrobbleAlvo *alvo, double posSe
 int  trakt_lista(const char *qual, CatItem *saida, int max);
 // A MESMA LEITURA, mas o vetor cresce por realloc (devolve em *saida, liberar
 // com free). Evita reservar TRAKT_LISTA_MAX * sizeof(CatItem) (16 KB cada) de
-// antemao. Pagina a watchlist; para no teto.
+// antemao. Pagina a watchlist; para no teto. Falhas HTTP ou de transporte
+// retornam um valor negativo.
+enum { TRAKT_LISTA_FALHA_REDE = -1, TRAKT_LISTA_FALHA_HTTP = -2 };
 int  trakt_lista_cresc(const char *qual, CatItem **saida, int max);
 // Teto de itens POR LISTA (watchlist, colecao), filmes + series.
 #define TRAKT_LISTA_MAX 400
@@ -166,6 +193,14 @@ int  trakt_lista_cresc(const char *qual, CatItem **saida, int max);
 // o que faltava era escrever de volta: o botao "+" so mexia num vetor local e a
 // lista nos outros aparelhos nunca sabia.
 void trakt_watchlist(const char *imdb, int adicionar);
+// Variante da escrita que carrega uma autoria local da operacao. Ela nao vai
+// ao servidor: serve so para ligar a resposta `added` a esta intencao.
+int  trakt_watchlist_tipo_autoria(const char *imdb, const char *tipo, int adicionar,
+                                  uint64_t autoria);
+// 1 apenas quando uma adicao confirmada deste titulo/tipo teve contador
+// `added` e a mesma autoria — prova de que aquela operacao criou a entrada.
+// Resposta ambigua, `existing`, ausencia em cache ou presenca posterior valem 0.
+int  trakt_watchlist_criou(const char *imdb, const char *tipo, uint64_t autoria);
 
 // Marca (ou desmarca) o titulo como ASSISTIDO em /sync/history.
 //
@@ -184,6 +219,11 @@ int trakt_ler_filmes_vistos(const char *corpo);
 // Nota de 1 a 10 em /sync/ratings (a reacao dos creditos, reacao.c). Nao
 // bloqueia; 0 quando o Trakt esta desligado ou o id nao e IMDb.
 int trakt_avaliar(const char *imdb, const char *tipo, int nota);
+int trakt_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil, unsigned long long rev,
+                      const char *hexDono, const char *vinculo, int conferirRemota);
+int trakt_nota_vinculo(int perfil, char *out);
+// Consulta bloqueante da identidade da mesma autorizacao mostrada na ficha.
+int trakt_nota_conta(int perfil, const char *vinculo, char *out, size_t tam);
 // Pure payload builder: title or series IMDb:season:episode; zero removes.
 int trakt_nota_corpo(char *dst, size_t tam, const char *imdb, const char *tipo, int nota);
 #endif

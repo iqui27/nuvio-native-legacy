@@ -21,6 +21,8 @@
 #ifndef NV_MAPA_H
 #define NV_MAPA_H
 #include <stddef.h>
+#include <stdint.h>
+#include "farolgosto.h"   // mapa_clima_gosto le o modelo (issue 43)
 
 #define MAPA_SEM_MAX    8
 #define MAPA_PONTE_MAX  6
@@ -46,6 +48,9 @@ typedef struct {
   int  nota;            // 0..100 (vote_average * 10)
   int  votos;
   int  catIndice;       // indice em cat_item no momento da montagem; -1 = fora
+  char catId[64];       // id cru do item no catalogo ("kitsu:7442"): identidade
+                        // de quem nao tem IMDb nem TMDB, para re-resolver o
+                        // catIndice depois de uma troca (CATREVB)
 } MapaObra;
 
 // O que liga duas sementes, do mais especifico ao mais vago.
@@ -176,10 +181,19 @@ typedef struct {
 } MapaVizinhos;
 
 // Pede a vizinhanca de `foco`. `pessoaPref` (id do TMDB, 0 = tanto faz) e
-// `temaPref` (palavra-chave em ingles, NULL = tanto faz) mantem o MESMO fio
-// quando a pessoa desce a toca por ele. Repetir o pedido do titulo que ja esta
-// publicado nao faz nada.
-void mapa_vizinhos_pedir(const MapaObra *foco, long pessoaPref, const char *temaPref);
+// `temaPref` (NULL = tanto faz) mantem o MESMO fio quando a pessoa desce a
+// toca por ele. `temaEhGenero` diz o que o fio carrega: 0 = palavra-chave do
+// TMDB em ingles (selo de tema ou entrada generica), 1 = nome de genero
+// local (selo ou grupo de genero) — nunca vira palavra-chave no retrato
+// remoto, so fixa a preferencia de genero (FAROL46C). Repetir o pedido do
+// titulo que ja esta publicado nao faz nada.
+void mapa_vizinhos_pedir(const MapaObra *foco, long pessoaPref, const char *temaPref,
+                         int temaEhGenero);
+// Variante com id canonico do genero (> 0 quando veio de um selo ou grupo do
+// Mapa): propaga o id TMDB diretamente sem inferir do texto localizado.
+void mapa_vizinhos_pedir_genero(const MapaObra *foco, long pessoaPref,
+                                const char *temaPref, int temaEhGenero,
+                                long generoId);
 int  mapa_vizinhos_copiar(MapaVizinhos *dst, unsigned *revisao);
 // O titulo `indice` do catalogo como MapaObra (entrada pelo Detalhe). 1 = ok.
 int  mapa_obra_do_catalogo(int indice, MapaObra *o);
@@ -197,6 +211,9 @@ typedef struct {
   int id;               // posicao na tabela editorial (mapa_clima_nome)
   int total, vistos;    // titulos no clima / quantos a pessoa ja viu
   int afinidade;        // 0..100: parte do que ela viu que cai neste clima
+  int gosto;            // -50..+50: o que o modelo do Farol acha dos generos
+                        // do clima (soma dos pesos, saturada). So ordena —
+                        // a tela continua mostrando `afinidade` (issue 43).
   int remoto;           // 1 = o /discover ja entrou
   int carregando;
   int n;
@@ -217,6 +234,12 @@ const char *mapa_clima_descricao(int id);
 void mapa_climas_pedir(void);
 void mapa_clima_abrir(int id);
 int  mapa_climas_copiar(MapaClimas *dst, unsigned *revisao);
+// Quanto o modelo `g` gosta dos generos da regra do clima `id`, em Q8.8 —
+// soma dos pesos de genero no dia `dia` (dias desde 1/1/2026, a epoca do
+// farolsinal). Filme e serie somam nas duas colunas do GEN_TMDB; em clima
+// soSerie so a coluna de serie conta. Palavras-chave nao entram: o tema do
+// modelo e o id do TMDB e a regra editorial so tem o nome. Puro (issue 43).
+int  mapa_clima_gosto(const FarolGosto *g, int id, uint16_t dia);
 
 // ---------------------------------------------------------------------------
 // DAQUI PARA BAIXO: partes puras, expostas para tests/mapa.c.
@@ -241,10 +264,47 @@ typedef struct {
   int n;
 } MapaCreditos;
 
+// O detalhe do TMDB no recorte que o modelo de gosto usa (farolficha):
+// id, numeros e as mesmas listas de mapa_ler_detalhe — duracao e idioma
+// original alem dos campos que a tela mostra. `gente` mantem a ordem de la:
+// direcao/criacao primeiro.
+typedef struct MapaDetalhe {
+  long tmdb;                       // id da raiz; 0 = resposta sem id
+  int  ano;
+  int  minutos;                    // runtime do filme; episode_run_time[0] da serie
+  int  nota;                       // vote_average * 10
+  int  votos;
+  char idioma[8];                  // original_language ("pt", "en", "ja")
+  char imdb[24];
+  MapaEtiqueta gen[MAPA_GEN_MAX];    int nGen;
+  MapaEtiqueta kw[MAPA_KW_MAX];      int nKw;
+  MapaPessoa   gente[MAPA_GENTE_MAX]; int nGente;
+} MapaDetalhe;
+
 // Le a resposta de /movie|tv/<id>?append_to_response=keywords,credits,
 // recommendations. `serie` escolhe os nomes de campo de TV. Preserva o que ja
 // havia em `s->obra` quando a resposta nao traz o campo. 1 quando leu.
 int  mapa_ler_detalhe(const char *json, int serie, MapaSemente *s);
+// Transporte da fila lenta do farolsinal (issue 38): baixa o detalhe TMDB
+// do titulo (/movie|tv/<id> com keywords,credits,external_ids), resolvendo
+// imdb->tmdb quando so o imdb chega. Copia em `dst` (sem fechar a string),
+// devolve os bytes ou 0. Chamavel de um fio de trabalho — faz rede.
+int  mapa_detalhe_json(const char *imdb, long tmdb, int serie, char *dst,
+                       size_t cap);
+// O MESMO JSON de mapa_ler_detalhe, sem obra/poster/sinopse/recomendacoes:
+// o que o farolficha precisa para montar a ficha do titulo. Resposta
+// truncada devolve o que deu para ler. 1 = leu algo util (id do TMDB, imdb
+// ou alguma das listas).
+int  mapa_ler_ids(const char *json, int serie, MapaDetalhe *d);
+// Id estavel e negativo de um nome sem id do TMDB — a convencao de
+// MapaFio.id na reserva local (catalogo). Sempre < 0.
+long mapa_hash_nome(const char *nome);
+// "Filme · Acao · Drama" do CatItem: pula o primeiro pedaco (o tipo) e vira
+// etiquetas de id mapa_hash_nome, como a reserva do mapa sempre fez.
+void mapa_generos_locais(const char *genero, MapaEtiqueta *gen, int *nGen, int max);
+// Primeiro ano de 4 digitos de `meta` ("2022 · 3 temporadas" -> 2022).
+// 0 = nao tem.
+int  mapa_ano_meta(const char *meta);
 // /person/<id>/combined_credits: ate MAPA_CRED_MAX obras, as mais votadas,
 // do departamento certo (crew/Director quando `direcao`, senao cast).
 int  mapa_ler_creditos(const char *json, int direcao, MapaCreditos *c);
@@ -270,6 +330,7 @@ void mapa_publicar_teste(const MapaSemente *s, int n, const MapaCreditos *c, int
 typedef struct {
   MapaObra obra;
   unsigned gen[MAPA_GEN_MAX];     int nGen;
+  unsigned genMasc;             // os mesmos generos por identidade (mascara MAPA_G_*)
   unsigned gente[MAPA_GENTE_MAX]; int nGente;
 } MapaVizCand;
 typedef struct { MapaObra obra; char quem[32]; } MapaVizAmigo;
@@ -287,6 +348,10 @@ typedef struct {
   const unsigned *vistos; int nVistos;   // hashes de titulo ja comecados
   unsigned pessoaPref;            // hash do nome preferido na reserva local (0 = nenhum)
   unsigned generoPref;            // hash do genero preferido na reserva local (0 = nenhum)
+  unsigned generoPrefMasc;        // o mesmo genero por identidade (mascara MAPA_G_*)
+  long generoPrefId;              // id TMDB do genero preferido (> 0 quando veio do selo)
+  const char *generoPrefNome;     // o rotulo do selo, no idioma do catalogo
+  unsigned focoGenMasc[MAPA_GEN_MAX]; // mascaras canonicas dos generos do foco (fio principal)
 } MapaVizEntrada;
 // Monta os quatro grupos. Preserva v->revisao.
 void mapa_vizinhos_montar(const MapaVizEntrada *e, MapaVizinhos *v);
@@ -294,13 +359,29 @@ void mapa_vizinhos_montar(const MapaVizEntrada *e, MapaVizinhos *v);
 // {"results":[...],"total_results":N} de /discover e afins. `serie` fixa o
 // tipo (o /discover nao manda media_type). Devolve quantas obras leu.
 int  mapa_ler_lista(const char *json, int serie, MapaObra *o, int max, int *total);
+typedef struct {
+  MapaObra obra;
+  unsigned tituloHash, originalHash;
+} MapaRecomendacao;
+typedef struct {
+  MapaRecomendacao obras[MAPA_REC_MAX];
+  MapaEtiqueta generos[MAPA_GEN_MAX];
+  int n, nGen;
+} MapaRecomendacoes;
+int  mapa_ler_recomendacoes(const char *json, int serie, MapaRecomendacoes *saida);
+int  mapa_recomendacoes_tmdb(const char *imdb, long tmdb, int serie,
+                             const char *chave, const char *idioma, MapaRecomendacoes *saida);
 // /search/keyword: o id da palavra de nome EXATO `nome` (sem caixa). 0 = nao ha.
 long mapa_ler_keyword_id(const char *json, const char *nome);
 
-// Generos canonicos da regra dos climas (bit = 1 << MAPA_G_*).
+// Generos canonicos da regra dos climas e selos (bit = 1 << MAPA_G_*).
 enum { MAPA_G_ACAO = 1, MAPA_G_AVENTURA, MAPA_G_COMEDIA, MAPA_G_CRIME, MAPA_G_DRAMA,
        MAPA_G_FAMILIA, MAPA_G_FANTASIA, MAPA_G_FICCAO, MAPA_G_MISTERIO,
-       MAPA_G_TERROR, MAPA_G_SUSPENSE, MAPA_G_N };
+       MAPA_G_TERROR, MAPA_G_SUSPENSE,
+       MAPA_G_ANIMACAO, MAPA_G_DOCUMENTARIO, MAPA_G_HISTORIA, MAPA_G_MUSICA,
+       MAPA_G_ROMANCE, MAPA_G_GUERRA, MAPA_G_FAROESTE,
+       MAPA_G_INFANTIL, MAPA_G_NOTICIAS, MAPA_G_REALITY, MAPA_G_NOVELA,
+       MAPA_G_TALK, MAPA_G_N };
 // Mascara de um nome de genero ("Sci-Fi & Fantasy" liga dois bits). Aceita os
 // nomes em ingles, portugues e espanhol que o catalogo e o TMDB mandam.
 unsigned mapa_genero_mascara(const char *nome);

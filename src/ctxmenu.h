@@ -22,6 +22,14 @@
 // tecla nem abre no KEYDOWN; assim o toque curto continua abrindo o detalhe e
 // o modal recebe apenas o foco D-pad depois de estar visivel.
 void ctx_abrir(int indice);
+#ifdef NV_DESKTOP_UI
+void ctx_desktop_ancorar(float x, float y);
+#if defined(__APPLE__)
+void ctx_desktop_menu(void);
+void ctx_desktop_preview_confirmar(int indice);
+#endif
+int ctx_desktop_pedido(int *action); // 0 title, 1 play, 2 trailer; returns catalog index
+#endif
 // Fecha a UI e descarta copias/pedidos do perfil anterior. Escritas ja
 // despachadas continuam nos seus proprios workers, com o dono original.
 void ctx_abrir_sessao(void);
@@ -105,6 +113,12 @@ void ctx_dispensar_retomar(int on);
 // fechada do ranking): abre direto no menu de estilo, ao lado da fileira (a
 // propria fileira e a previa). Nao abre nada se a chave nao aceita forma.
 void ctx_abrir_fileira(const char *chave, const char *titulo);
+// MENU DA FILEIRA da Home 2.1 (segurar OK numa colecao ou numa fileira fixada):
+// fixar/tirar a colecao da Home (`pastaId` vazio = nao e colecao), mover,
+// ocultar, "vistos ocultos" (`comVistos`) e o estilo. Tudo pela `chave`.
+void ctx_abrir_filmenu(const char *chave, const char *titulo, const char *pastaId, int comVistos);
+// 1 UMA vez quando o menu mudou fixacao/ordem/visibilidade: a Home se refaz.
+int  ctx_fil_alterou(void);
 // O retangulo (tela virtual) do menu de estilo aberto; 0 com ele fechado.
 int ctx_estilo_rect(GfxRect *out);
 // O MESMO MENU, aberto pela BIBLIOTECA (biblioteca.c) segurando OK num cartaz.
@@ -112,17 +126,29 @@ int ctx_estilo_rect(GfxRect *out);
 // menu nasce ao lado e o poster volta por cima do veu, como na home. Sem arte
 // nem caixa valida, o menu abre no meio, como ctx_abrir quando nao ha cartaz.
 void ctx_abrir_cartaz(int indice, GfxRect r, const char *arte);
+// So o seletor "Adicionar a uma lista" do titulo `indice` (a pagina das
+// listas da pessoa, sem o menu do cartaz atras: Voltar fecha). Mesma condicao
+// da linha do menu: Trakt vinculado, filme ou serie com IMDb.
+int  ctx_listas_disponivel(int indice);
+int  ctx_listas_disponivel_item(const CatItem *titulo);
+// Abre com a COPIA do titulo que quem chama ja fez (nada por indice).
+int  ctx_abrir_listas_item(const CatItem *titulo);
 // O MENU DE UMA LISTA (Biblioteca > Listas, segurando OK num cartao): o resumo
 // do que ha nela (nome, quantos titulos, a mistura de filmes e series, quem
 // fez, as capas dos primeiros itens e a arte da pasta quando a fonte tem) e as
 // acoes que existem de verdade: abrir, fixar na Biblioteca e levar para a Home.
 // `l` e COPIADA. Comeca a baixar os itens (lst_abrir) para ter o que mostrar.
-void ctx_abrir_lista(const LstLista *l);
+// A âncora vem em pixels da tela. Largura zero mantém o menu centralizado.
+void ctx_abrir_lista(const LstLista *l, GfxRect ancora,
+                    void (*desenharOrigem)(const LstLista *, float));
 // 1 UMA vez quando a pessoa escolheu "Abrir lista"; quem abriu faz o resto.
 int  ctx_pediu_lista(void);
 // 1 UMA vez quando o menu fixou/desafixou ou ligou/desligou a Home, para a
 // grade de listas se refazer (a aba Fixadas perde a lista que saiu).
 int  ctx_lista_alterou(void);
+// 1 UMA vez quando o menu da lista pediu Compartilhar ou Opcoes.
+int  ctx_pediu_lista_compartilhar(void);
+int  ctx_pediu_lista_opcoes(void);
 // A ILHA DO MENU PARA QUEM NAO E CARTAZ (o menu de visto do episodio, o painel
 // da temporada). Quem abre guarda o proprio estado — foco, molas, teclas — e
 // entrega o que escrever; o desenho, as medidas e o material sao os deste
@@ -143,7 +169,7 @@ void  ctx_menu_veu(float a);
 // NULL) vira o alvo de ponteiro de cada linha: focar(i, 0).
 void  ctx_menu_desenhar(GfxRect m, const char *nome, const char *meta, float metaA,
                         const CtxLinha *l, int n, const float *focoL, float linhasA,
-                        float a, void (*focar)(int, int));
+                        float a, void (*focar)(int, int), void (*ativar)(int, int));
 // As duas pecas soltas, para a forma que nao e um menu retangular (o painel em
 // que a aba da temporada se abre): a superficie da ilha e uma linha de opcao.
 void  ctx_menu_ilha(GfxRect p, float raioPx, float a);
@@ -154,4 +180,15 @@ void  ctx_menu_linha(GfxRect r, const char *rot, const char *icone, float f, flo
 float ctx_menu_passo(void);   // altura de uma linha + o vao
 // Centro horizontal da barra "Segure OK para opções"; negativo = centro da tela.
 void ctx_centro_dica(float cx);
+// Titulos marcados para "Comparar com..." (ate 3 distintos).
+int  ctx_comparar_contar(void);
+void ctx_comparar_limpar(void);
+// F06/F07: menu da fileira "Continuar assistindo" (folha 640 px P5 + P6).
+void ctx_abrir_continuar(int indice);
+int  ctx_cobre_ilha(void);
+int  ctx_pediu_reproduzir(int *indiceOut);
+void ctx_f06_abrir_teste(const CatItem *item, const char *progresso, int armado);
+int  ctx_f06_ativo(void);
+int  ctx_f06_foco(void);
+int  ctx_f06_p6_armado(void);
 #endif

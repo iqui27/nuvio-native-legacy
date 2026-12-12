@@ -1,5 +1,6 @@
 // PROXY DE TS DA LIVE TV. Ver proxyts.h para o porque.
 #include "mediaurl.h"
+#include "idioma.h"
 #include "proxyts.h"
 #include <string.h>
 
@@ -15,13 +16,18 @@ int proxyts_candidata(const char *url, int mp4) {
   return 1;
 }
 
-#if defined(__EMSCRIPTEN__) || defined(NV_ANDROID)
+#if defined(__EMSCRIPTEN__) || defined(NV_ANDROID) || defined(_WIN32)
 void proxyts_definir_cabecalhos(const char *c) { (void)c; }
 int  proxyts_redirecionou(void) { return 0; }
 int  proxyts_disponivel(void) { return 0; }
 int  proxyts_url(const char *f, char *s, size_t n) { (void)f; (void)s; (void)n; return 0; }
 void proxyts_parar(void) {}
 int  proxyts_e_url(const char *u) { (void)u; return 0; }
+void proxyts_definir_timeshift(const char *d) { (void)d; }
+void proxyts_timeshift_encerrar(void) {}
+void proxyts_timeshift_segurar(int s) { (void)s; }
+int  proxyts_timeshift_janela_s(void) { return 0; }
+int  proxyts_timeshift_url(int a, char *s, size_t n) { (void)a; (void)s; (void)n; return 0; }
 const char *proxyts_resolver(const char *url, char *buf, size_t n) {
   (void)buf; (void)n;
   return url && !strncmp(url, PROXYTS_PREFIXO, 8) ? url + 8 : url;
@@ -202,6 +208,18 @@ static int pxEnviar(int s, const void *b, size_t n) {
   return 1;
 }
 
+#include "timeshift_disco.h"
+// TIMESHIFT LOCAL: a pasta onde a proxima ingestao HLS tambem grava ("" = nao
+// grava). Protegida pela trava global.
+static char tsDir[700];
+// Ate quando a ingestao segue SEM leitor (pausa do player), em time().
+static _Atomic long tsSegurarAte;
+static int64_t pxAgoraMs(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
 typedef struct PxFluxo PxFluxo;
 typedef struct PxConexao {
   int s; unsigned sessao; char fonte[NV_MEDIA_URL_MAX]; volatile int cancelar;
@@ -209,6 +227,7 @@ typedef struct PxConexao {
   struct PxConexao *proxima;
   uint64_t pos;
   int proteger;                    // cursor entregue, protegido por fluxo->trava
+  int atrasS;                      // > 0: leitor do timeshift, serve do disco (&atras=N); -1: &atras=0, a ponta
 } PxConexao;
 
 // O uMS faz mais de um GET durante o mesmo load (sonda e leitura). Uma
@@ -230,14 +249,28 @@ struct PxFluxo {
   time_t semLeitorDesde;
   char lista[4096];
   char cabs[512];                   // os do addon, para playlist e segmentos
+  TsDisco *disco;                   // timeshift local; NULL = so o buffer em memoria
   PxConexao produtor;
 };
 static PxFluxo *fluxoAtual;
 static uint64_t pxCursorInicio(const PxFluxo *f);
 
+// "Voltar ao vivo" (&atras=0): o segmento mais novo do buffer, nao o mais
+// antigo (que pode estar 16 MiB atras).
+static uint64_t pxCursorRecente(const PxFluxo *f) {
+  uint64_t ini = f->inicio;
+  unsigned n = f->nSegmentos < 64 ? f->nSegmentos : 64, achou = 0;
+  for (unsigned i = 0; i < n; i++)
+    if (f->segmentos[i] >= f->inicio && f->segmentos[i] < f->fim && (!achou || f->segmentos[i] > ini)) {
+      ini = f->segmentos[i]; achou = 1;
+    }
+  return achou ? ini : pxCursorInicio(f);
+}
+
 static void pxFluxoDestruir(PxFluxo *f) {
   pthread_cond_destroy(&f->chegou);
   pthread_mutex_destroy(&f->trava);
+  tsd_fechar(f->disco);
   free(f->buffer); free(f);
 }
 
@@ -266,7 +299,10 @@ static int pxViva(const PxConexao *c) {
   if (c->s < 0 && c->fluxo) {
     int ocioso;
     pthread_mutex_lock(&c->fluxo->trava);
-    ocioso = c->fluxo->semLeitorDesde && time(NULL) - c->fluxo->semLeitorDesde >= 3;
+    // Com timeshift a ingestao sobrevive a pausa (o player para de ler e a
+    // conexao dele cai) enquanto o player pedir (proxyts_timeshift_segurar).
+    ocioso = c->fluxo->semLeitorDesde && time(NULL) - c->fluxo->semLeitorDesde >=
+             3 && !(c->fluxo->disco && !c->fluxo->disco->erro && (long)time(NULL) < atomic_load(&tsSegurarAte));
     pthread_mutex_unlock(&c->fluxo->trava);
     if (ocioso) return 0;
   }
@@ -371,7 +407,7 @@ static void pxHls(PxConexao *c, const char *urlLista, const char *cabs) {
   PxTabelas tab;
   char base[NV_MEDIA_URL_MAX];
   long ultimo = -1, segs = 0, bytes = 0;
-  int falhas = 0;
+  int falhas = 0, avisouDisco = 0;
   time_t desdeNovo = time(NULL), t0 = time(NULL);
   memset(&tab, 0, sizeof tab);
   if (!lp) return;
@@ -433,6 +469,22 @@ static void pxHls(PxConexao *c, const char *urlLista, const char *cabs) {
       c->fluxo->tabelas = tab;
       pthread_mutex_unlock(&c->fluxo->trava);
       pxInicioSegmento(c->fluxo);
+      // TIMESHIFT: o mesmo que vai para o buffer vai para o disco, com PAT/PMT
+      // na frente de cada segmento (um leitor pode comecar em qualquer um).
+      if (c->fluxo->disco) {
+        int64_t ag = pxAgoraMs();
+        int tabs = tab.temPat && tab.temPmt;
+        if (tabs) {
+          tsd_gravar(c->fluxo->disco, tab.pat, 188, 1, ag);
+          tsd_gravar(c->fluxo->disco, tab.pmt, 188, 0, ag);
+        }
+        if (!tsd_gravar(c->fluxo->disco, b + ini, (size_t)((n - ini) / 188 * 188), !tabs, ag) &&
+            c->fluxo->disco->erro && !avisouDisco) {
+          avisouDisco = 1;
+          printf("[proxy-ts] timeshift: gravacao desligada (%s)\n", strerror(c->fluxo->disco->erro));
+          fflush(stdout);
+        }
+      }
       if (pxPid(b + ini) != 0 && tab.temPat && tab.temPmt) {
         if (!pxEntregar(c, tab.pat, 188) || !pxEntregar(c, tab.pmt, 188)) { free(b); goto fim; }
       }
@@ -499,6 +551,13 @@ static PxFluxo *pxFluxoPegar(PxConexao *c, const char *lista, const char *cabs) 
     f->produtor.s = -1; f->produtor.sessao = c->sessao; f->produtor.fluxo = f;
     snprintf(f->lista, sizeof f->lista, "%s", lista);
     snprintf(f->cabs, sizeof f->cabs, "%s", cabs ? cabs : "");
+    if (tsDir[0]) {
+      f->disco = tsd_abrir(tsDir, 0);
+      if (f->disco) printf("[proxy-ts] timeshift: gravando ate %llu MB no disco\n",
+                           (unsigned long long)(f->disco->ix.teto >> 20));
+      else printf("[proxy-ts] timeshift: pasta sem escrita ou sem espaco; so ao vivo\n");
+      fflush(stdout);
+    }
     fluxoAtual = f;
     if (pthread_create(&t, NULL, pxProduzir, f) != 0) {
       fluxoAtual = NULL; pxFluxoDestruir(f); pthread_mutex_unlock(&trava); return NULL;
@@ -509,7 +568,8 @@ static PxFluxo *pxFluxoPegar(PxConexao *c, const char *lista, const char *cabs) 
     f->refs++;
     pthread_mutex_lock(&f->trava);
     f->leitores++; f->semLeitorDesde = 0;
-    c->pos = pxCursorInicio(f); c->proteger = 1;
+    c->pos = c->atrasS < 0 ? pxCursorRecente(f) : pxCursorInicio(f);
+    c->proteger = c->atrasS <= 0;   // leitor do disco nao segura o produtor
     c->proxima = f->clientes; f->clientes = c;
     pthread_mutex_unlock(&f->trava);
   }
@@ -578,9 +638,44 @@ static void pxServirFluxo(PxConexao *c) {
   free(b);
 }
 
+// LEITOR ATRASADO (?atras=N): tudo vem do disco, do comeco do segmento que
+// cobre "N segundos atras" ate alcancar a ponta, e ai segue a gravacao. O
+// player consome em tempo real, entao o atraso se mantem sozinho.
+static void pxServirDisco(PxConexao *c) {
+  const char cab[] = "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\n"
+    "Cache-Control: no-cache\r\nConnection: close\r\n\r\n";
+  PxFluxo *f = c->fluxo;
+  TsDisco *d = f->disco;
+  TsLeitor l = { -1, 0 };
+  unsigned char *b = malloc(PX_BLOCO);
+  uint64_t pos = tsd_pos_atras(d, (int64_t)c->atrasS * 1000, pxAgoraMs());
+  if (!b || !pxEnviar(c->s, cab, sizeof cab - 1)) { free(b); return; }
+  while (pxViva(c)) {
+    int pulou = 0, fim;
+    long n = tsd_ler(d, &l, &pos, b, PX_BLOCO, &pulou);
+    if (n < 0) break;
+    if (n > 0) { if (!pxEnviar(c->s, b, (size_t)n)) break; continue; }
+    // Na ponta: espera o produtor, e nota o player que fechou.
+    pthread_mutex_lock(&f->trava);
+    fim = f->encerrado;
+    if (!fim) {
+      struct timespec ts;
+      clock_gettime(CLOCK_REALTIME, &ts); ts.tv_sec++;
+      pthread_cond_timedwait(&f->chegou, &f->trava, &ts);
+    }
+    pthread_mutex_unlock(&f->trava);
+    if (fim || d->erro) break;
+    { unsigned char byte;
+      ssize_t r = recv(c->s, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
+      if (r == 0 || (r < 0 && errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK)) break; }
+  }
+  tsd_leitor_fechar(&l);
+  free(b);
+}
+
 static void *pxAtender(void *u) {
   PxConexao *c = u;
-  char req[4096], cab[512], cabs[512];
+  char req[4096], cabs[512];
   ssize_t r, tot = 0;
   unsigned s = 0;
   const char *q;
@@ -594,6 +689,11 @@ static void *pxAtender(void *u) {
   req[tot > 0 ? tot : 0] = 0;
   q = strstr(req, "?s=");
   if (q) s = (unsigned)strtoul(q + 3, NULL, 10);
+  { const char *fimLinha = strpbrk(req, "\r\n"), *a = strstr(req, "&atras=");
+    if (a && (!fimLinha || a < fimLinha)) {
+      long v = strtol(a + 7, NULL, 10);
+      c->atrasS = v > 0 ? (v > 86400 ? 86400 : (int)v) : -1;   // 0 explicito = a ponta
+    } }
   pthread_mutex_lock(&trava);
   if (s && s == atomic_load(&sessaoAtual)) snprintf(c->fonte, sizeof c->fonte, "%s", fonteAtual);
   else c->fonte[0] = 0;
@@ -622,6 +722,10 @@ static void *pxAtender(void *u) {
   // Uma conexao da mesma sessao usa a ingestao que ja esta em andamento.
   c->fluxo = pxFluxoPegar(c, NULL, NULL);
   if (c->fluxo) {
+    if (c->atrasS > 0 && c->fluxo->disco && tsd_janela_ms(c->fluxo->disco, pxAgoraMs()) > 0) {
+      printf("[proxy-ts] sessao %u: GET do timeshift, %d s atras\n", c->sessao, c->atrasS);
+      fflush(stdout); pxServirDisco(c); goto sair;
+    }
     printf("[proxy-ts] sessao %u: GET compartilha a ingestao HLS\n", c->sessao);
     fflush(stdout); pxServirFluxo(c); goto sair;
   }
@@ -666,8 +770,10 @@ static void *pxAtender(void *u) {
              c->sessao, ts ? "ja e TS continuo" : "nao e playlist", st, n);
       atomic_store(&sessaoRedirecionada, c->sessao);
       fflush(stdout);
-      snprintf(cab, sizeof cab, "HTTP/1.1 302 Found\r\nLocation: %s\r\nContent-Length: 0\r\n"
-               "Connection: close\r\n\r\n", c->fonte);
+      static const char redirFmt[] = "HTTP/1.1 302 Found\r\nLocation: %s\r\nContent-Length: 0\r\n"
+                                     "Connection: close\r\n\r\n";
+      char cab[sizeof c->fonte + sizeof redirFmt];
+      snprintf(cab, sizeof cab, redirFmt, c->fonte);
       pxEnviar(c->s, cab, strlen(cab));
     }
   }
@@ -773,6 +879,48 @@ void proxyts_parar(void) {
   pthread_mutex_unlock(&trava);
 }
 
+void proxyts_definir_timeshift(const char *dir) {
+  pthread_mutex_lock(&trava);
+  snprintf(tsDir, sizeof tsDir, "%s", dir ? dir : "");
+  pthread_mutex_unlock(&trava);
+}
+
+// Sair do canal: a sessao que gravava termina ja, para o pendrive ficar limpo
+// (sem isto o fluxo, e os arquivos, esperam a proxima fonte).
+void proxyts_timeshift_encerrar(void) {
+  int gravava;
+  atomic_store(&tsSegurarAte, 0);
+  pthread_mutex_lock(&trava);
+  gravava = fluxoAtual && fluxoAtual->disco;
+  pthread_mutex_unlock(&trava);
+  if (gravava) proxyts_parar();
+}
+
+void proxyts_timeshift_segurar(int segundos) {
+  atomic_store(&tsSegurarAte, segundos > 0 ? (long)time(NULL) + segundos : 0);
+}
+
+int proxyts_timeshift_janela_s(void) {
+  int64_t j = 0;
+  pthread_mutex_lock(&trava);
+  if (fluxoAtual && !fluxoAtual->encerrado && fluxoAtual->disco) j = tsd_janela_ms(fluxoAtual->disco, pxAgoraMs());
+  pthread_mutex_unlock(&trava);
+  return (int)(j / 1000);
+}
+
+int proxyts_timeshift_url(int atrasS, char *saida, size_t n) {
+  unsigned s = atomic_load(&sessaoAtual);
+  int temFluxo;
+  if (!saida || n < 56) return 0;
+  pthread_mutex_lock(&trava);
+  // Ao vivo (0) nao depende do disco: e a saida quando a gravacao falha.
+  temFluxo = fluxoAtual && !fluxoAtual->encerrado && fonteAtual[0] && (atrasS <= 0 || (fluxoAtual->disco && !fluxoAtual->disco->erro));
+  pthread_mutex_unlock(&trava);
+  if (!temFluxo) return 0;
+  snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u&atras=%d", porta, s, atrasS > 0 ? atrasS : 0);
+  return 1;
+}
+
 int proxyts_e_url(const char *url) {
   return url && !strncmp(url, "http://127.0.0.1:", 17) && strstr(url, "/live.ts?s=");
 }
@@ -786,4 +934,484 @@ const char *proxyts_resolver(const char *url, char *buf, size_t n) {
   return url;
 }
 
+#endif
+
+// ============================================================================
+// DVR agendado: captura em segundo plano para disco/USB (Android TV e Desktop)
+// ============================================================================
+#if defined(__EMSCRIPTEN__) || defined(NV_WEBOS) || defined(NV_TPK)
+int  proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch) {
+  (void)url; (void)cabs; (void)arquivoSaida; (void)fimEpoch; return -1;
+}
+int  proxyts_dvr_ativo(int slot) { (void)slot; return 0; }
+int  proxyts_dvr_estado(int slot, ProxytsDvrEstado *out) {
+  (void)slot; if (out) memset(out, 0, sizeof *out); return 0;
+}
+void proxyts_dvr_parar(int slot) { (void)slot; }
+#elif defined(_WIN32)
+int  proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch) {
+  (void)url; (void)cabs; (void)arquivoSaida; (void)fimEpoch; return -1;
+}
+int  proxyts_dvr_ativo(int slot) { (void)slot; return 0; }
+int  proxyts_dvr_estado(int slot, ProxytsDvrEstado *out) {
+  (void)slot; if (out) memset(out, 0, sizeof *out); return 0;
+}
+void proxyts_dvr_parar(int slot) { (void)slot; }
+#else
+#include "rede.h"
+#include <ctype.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <strings.h>
+#include <time.h>
+#include <unistd.h>
+
+#define DVR_CAP_SLOTS 4
+#define DVR_SEG_VISTO_CAP 128
+
+typedef struct {
+  int ocupado;
+  int ativo;
+  int concluiu;
+  int erro;
+  volatile int parar;
+  unsigned long long bytes;
+  long long inicioEm;
+  long long fimEpoch;
+  char url[1024];
+  char cabs[512];
+  char arquivo[512];
+  char erroMsg[160];
+  pthread_t fio;
+  int fioValido;
+} DvrCapSlot;
+
+static pthread_mutex_t dvrCapTrava = PTHREAD_MUTEX_INITIALIZER;
+static DvrCapSlot dvrSlots[DVR_CAP_SLOTS];
+
+typedef struct {
+  DvrCapSlot *s;
+  FILE *fp;
+  int checandoHls;
+  int detectouHls;
+  char probeBuf[512];
+  size_t probeN;
+  uint64_t bytesLocal;
+} DvrSinkCtx;
+
+static const char *const *dvrCabVetor(char *copia, size_t ncopia, const char **v, const char *cabs) {
+  int k = 0;
+  char *p, *nl;
+  if (!cabs || !cabs[0]) return NULL;
+  snprintf(copia, ncopia, "%s", cabs);
+  for (p = copia; *p && k < 16; ) {
+    while (*p == '\r' || *p == '\n') p++;
+    if (!*p) break;
+    nl = strpbrk(p, "\r\n");
+    if (nl) *nl++ = 0;
+    v[k++] = p;
+    p = nl ? nl : p + strlen(p);
+  }
+  v[k] = NULL;
+  return k ? v : NULL;
+}
+
+static void dvrUrlJuntar(const char *base, const char *rel, char *dst, size_t n) {
+  const char *p, *q;
+  if (!rel || !rel[0]) { snprintf(dst, n, "%s", base ? base : ""); return; }
+  if (!strncmp(rel, "http://", 7) || !strncmp(rel, "https://", 8)) {
+    snprintf(dst, n, "%s", rel); return;
+  }
+  if (!strncmp(rel, "//", 2) && base) {
+    const char *sch = strstr(base, "://");
+    if (sch) { snprintf(dst, n, "%.*s:%s", (int)(sch - base), base, rel); return; }
+  }
+  if (!base || !base[0]) { snprintf(dst, n, "%s", rel); return; }
+  if (rel[0] == '/') {
+    const char *s = strstr(base, "://");
+    const char *host = s ? strchr(s + 3, '/') : strchr(base, '/');
+    size_t rootLen = host ? (size_t)(host - base) : strlen(base);
+    snprintf(dst, n, "%.*s%s", (int)rootLen, base, rel);
+    return;
+  }
+  q = strchr(base, '?');
+  p = base;
+  {
+    const char *lim = q ? q : base + strlen(base);
+    const char *sl = lim;
+    while (sl > p && sl[-1] != '/') sl--;
+    if (sl == p) sl = lim;
+    snprintf(dst, n, "%.*s%s", (int)(sl - base), base, rel);
+  }
+}
+
+static uint64_t dvrFnv64(const char *s) {
+  uint64_t h = UINT64_C(14695981039346656037);
+  for (; *s; s++) { h ^= (unsigned char)*s; h *= UINT64_C(1099511628211); }
+  return h;
+}
+
+static int dvrDormirPasso(DvrCapSlot *s, int ms) {
+  int left = ms;
+  while (left > 0) {
+    int step = left > 200 ? 200 : left;
+    usleep((useconds_t)step * 1000u);
+    if (s->parar || (s->fimEpoch > 0 && (long long)time(NULL) >= s->fimEpoch))
+      return 0;
+    left -= step;
+  }
+  return 1;
+}
+
+static int dvrCapPararCb(void *u) {
+  return ((DvrCapSlot *)u)->parar;
+}
+
+static int dvrSinkCb(const char *dados, size_t n, void *u) {
+  DvrSinkCtx *ctx = (DvrSinkCtx *)u;
+  DvrCapSlot *s = ctx->s;
+  if (s->parar || (s->fimEpoch > 0 && (long long)time(NULL) >= s->fimEpoch))
+    return 0;
+  if (ctx->checandoHls) {
+    size_t copyN = sizeof ctx->probeBuf - 1 - ctx->probeN;
+    const char *p;
+    if (n < copyN) copyN = n;
+    memcpy(ctx->probeBuf + ctx->probeN, dados, copyN);
+    ctx->probeN += copyN;
+    ctx->probeBuf[ctx->probeN] = 0;
+    p = ctx->probeBuf;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    if (strlen(p) >= 7) {
+      ctx->checandoHls = 0;
+      if (!strncmp(p, "#EXTM3U", 7)) {
+        ctx->detectouHls = 1;
+        return 0;
+      }
+      if (ctx->probeN > 0) {
+        if (fwrite(ctx->probeBuf, 1, ctx->probeN, ctx->fp) != ctx->probeN) return 0;
+        ctx->bytesLocal += ctx->probeN;
+        pthread_mutex_lock(&dvrCapTrava);
+        s->bytes += ctx->probeN;
+        pthread_mutex_unlock(&dvrCapTrava);
+      }
+      if (n > copyN) {
+        size_t rem = n - copyN;
+        if (fwrite(dados + copyN, 1, rem, ctx->fp) != rem) return 0;
+        ctx->bytesLocal += rem;
+        pthread_mutex_lock(&dvrCapTrava);
+        s->bytes += rem;
+        pthread_mutex_unlock(&dvrCapTrava);
+      }
+      return 1;
+    }
+    return 1;
+  }
+  if (n > 0) {
+    if (fwrite(dados, 1, n, ctx->fp) != n) {
+      pthread_mutex_lock(&dvrCapTrava);
+      s->erro = 1;
+      snprintf(s->erroMsg, sizeof s->erroMsg, i18n("Erro ao gravar no arquivo local (%s)"), strerror(errno));
+      pthread_mutex_unlock(&dvrCapTrava);
+      return 0;
+    }
+    ctx->bytesLocal += n;
+    pthread_mutex_lock(&dvrCapTrava);
+    s->bytes += n;
+    pthread_mutex_unlock(&dvrCapTrava);
+  }
+  return !(s->parar || (s->fimEpoch > 0 && (long long)time(NULL) >= s->fimEpoch));
+}
+
+typedef struct {
+  int mestre;
+  int encerrada;
+  int targetSeg;
+  char melhorUri[1024];
+  char segs[64][1024];
+  int nSegs;
+} DvrHlsLista;
+
+static void dvrParseM3u8(const char *txt, const char *base, DvrHlsLista *out) {
+  const char *p = txt;
+  long nextBw = -1, bestBw = -1;
+  int expectUri = 0;
+  memset(out, 0, sizeof *out);
+  out->targetSeg = 2;
+  if (!txt) return;
+  while (*p) {
+    const char *eol = strpbrk(p, "\r\n");
+    size_t len = eol ? (size_t)(eol - p) : strlen(p);
+    char linha[1024];
+    if (len >= sizeof linha) len = sizeof linha - 1;
+    memcpy(linha, p, len); linha[len] = 0;
+    while (len > 0 && (linha[len - 1] == ' ' || linha[len - 1] == '\t')) linha[--len] = 0;
+    if (!strncmp(linha, "#EXT-X-TARGETDURATION:", 22)) {
+      int td = atoi(linha + 22);
+      if (td >= 1 && td <= 30) out->targetSeg = td;
+    } else if (!strncmp(linha, "#EXT-X-ENDLIST", 14)) {
+      out->encerrada = 1;
+    } else if (!strncmp(linha, "#EXT-X-STREAM-INF:", 18)) {
+      const char *bw = strstr(linha, "BANDWIDTH=");
+      out->mestre = 1;
+      nextBw = bw ? atol(bw + 10) : 0;
+    } else if (!strncmp(linha, "#EXTINF:", 8)) {
+      expectUri = 1;
+    } else if (linha[0] && linha[0] != '#') {
+      if (out->mestre && nextBw >= 0) {
+        if (nextBw >= bestBw || !out->melhorUri[0]) {
+          bestBw = nextBw;
+          dvrUrlJuntar(base, linha, out->melhorUri, sizeof out->melhorUri);
+        }
+        nextBw = -1;
+      } else if (expectUri || !out->mestre) {
+        if (out->nSegs < 64) {
+          dvrUrlJuntar(base, linha, out->segs[out->nSegs], sizeof out->segs[0]);
+          out->nSegs++;
+        }
+        expectUri = 0;
+      }
+    }
+    p = eol ? (*eol == '\r' && eol[1] == '\n' ? eol + 2 : eol + 1) : p + strlen(p);
+  }
+}
+
+static void *dvrCapFio(void *u) {
+  DvrCapSlot *s = (DvrCapSlot *)u;
+  // Retomar a mesma captura apos reinicio preserva o trecho ja gravado.
+  FILE *fp = fopen(s->arquivo, "ab");
+  char cabBuf[512];
+  const char *cabVec[17];
+  const char *const *cabs;
+  char mediaUrl[1024];
+  uint64_t vistos[DVR_SEG_VISTO_CAP];
+  int nVistos = 0, vistoCur = 0;
+  int modoHls = 0, falhas = 0;
+  if (!fp) {
+    pthread_mutex_lock(&dvrCapTrava);
+    s->erro = 1;
+    s->ativo = 0;
+    snprintf(s->erroMsg, sizeof s->erroMsg, i18n("Não foi possível abrir destino DVR: %s"), strerror(errno));
+    pthread_mutex_unlock(&dvrCapTrava);
+    return NULL;
+  }
+  cabs = dvrCabVetor(cabBuf, sizeof cabBuf, cabVec, s->cabs);
+  snprintf(mediaUrl, sizeof mediaUrl, "%s", s->url);
+  if (strstr(mediaUrl, ".m3u8")) modoHls = 1;
+  memset(vistos, 0, sizeof vistos);
+  rede_parar_quando(dvrCapPararCb, s);
+
+  while (!s->parar && (s->fimEpoch <= 0 || (long long)time(NULL) < s->fimEpoch)) {
+    if (!modoHls) {
+      DvrSinkCtx ctx = { s, fp, s->bytes == 0, 0, {0}, 0, 0 };
+      int status = 0;
+      long long chunk = 0;
+      int segTimeout = 24 * 3600;
+      if (s->fimEpoch > 0) {
+        long long falt = s->fimEpoch - (long long)time(NULL);
+        if (falt <= 0) break;
+        segTimeout = falt + 2 > 24 * 3600 ? 24 * 3600 : (int)falt + 2;
+      }
+      int ok = rede_baixar_fluxo(mediaUrl, segTimeout, cabs, dvrSinkCb, &ctx, 0, &status, &chunk);
+      fflush(fp);
+      if (ctx.detectouHls) {
+        modoHls = 1;
+        continue;
+      }
+      if (ctx.checandoHls && ctx.probeN > 0 && !s->erro) {
+        if (fwrite(ctx.probeBuf, 1, ctx.probeN, fp) == ctx.probeN) {
+          fflush(fp);
+          pthread_mutex_lock(&dvrCapTrava);
+          s->bytes += ctx.probeN;
+          pthread_mutex_unlock(&dvrCapTrava);
+          ctx.bytesLocal += ctx.probeN;
+        }
+      }
+      if (s->parar || (s->fimEpoch > 0 && (long long)time(NULL) >= s->fimEpoch)) break;
+      if (!ok && status == 0 && ctx.bytesLocal == 0) {
+        if (++falhas >= 3) {
+          pthread_mutex_lock(&dvrCapTrava);
+          s->erro = 1;
+          snprintf(s->erroMsg, sizeof s->erroMsg, "%s", i18n("Falha de conexão no fluxo ao vivo DVR"));
+          pthread_mutex_unlock(&dvrCapTrava);
+          break;
+        }
+        if (!dvrDormirPasso(s, 1000)) break;
+      } else {
+        falhas = 0;
+        if (ok && status >= 200 && status < 300) {
+          if (s->fimEpoch <= 0) break;
+          if (!dvrDormirPasso(s, 500)) break;
+        } else if (!ok) {
+          if (++falhas >= 3) {
+            pthread_mutex_lock(&dvrCapTrava);
+            s->erro = 1;
+            snprintf(s->erroMsg, sizeof s->erroMsg, i18n("Erro HTTP %d ao gravar fluxo"), status);
+            pthread_mutex_unlock(&dvrCapTrava);
+            break;
+          }
+          if (!dvrDormirPasso(s, 1000)) break;
+        }
+      }
+    } else {
+      long mlen = 0;
+      RedeMedida md = {0};
+      RedeControle ctl = { 2 * 1024 * 1024, &s->parar };
+      char *body = rede_baixar_bin_medido_controle(mediaUrl, 8, cabs, &ctl, &mlen, &md);
+      if (!body || mlen <= 0) {
+        free(body);
+        if (++falhas >= 4) {
+          pthread_mutex_lock(&dvrCapTrava);
+          s->erro = 1;
+          snprintf(s->erroMsg, sizeof s->erroMsg, i18n("Playlist HLS indisponível para gravação (HTTP %d)"), md.status);
+          pthread_mutex_unlock(&dvrCapTrava);
+          break;
+        }
+        if (!dvrDormirPasso(s, 1000)) break;
+        continue;
+      }
+      {
+        char *txt = (char *)malloc((size_t)mlen + 1);
+        DvrHlsLista lst;
+        if (!txt) { free(body); break; }
+        memcpy(txt, body, (size_t)mlen);
+        txt[mlen] = 0;
+        free(body);
+        dvrParseM3u8(txt, mediaUrl, &lst);
+        free(txt);
+        if (lst.mestre && lst.melhorUri[0]) {
+          snprintf(mediaUrl, sizeof mediaUrl, "%s", lst.melhorUri);
+          continue;
+        }
+        falhas = 0;
+        for (int i = 0; i < lst.nSegs; i++) {
+          uint64_t hv;
+          int ja = 0;
+          if (s->parar || (s->fimEpoch > 0 && (long long)time(NULL) >= s->fimEpoch)) break;
+          hv = dvrFnv64(lst.segs[i]);
+          for (int j = 0; j < nVistos; j++) if (vistos[j] == hv) { ja = 1; break; }
+          if (ja) continue;
+          {
+            DvrSinkCtx sctx = { s, fp, 0, 0, {0}, 0, 0 };
+            int segStatus = 0;
+            long long segBytes = 0;
+            if (rede_baixar_fluxo(lst.segs[i], 12, cabs, dvrSinkCb, &sctx, 0, &segStatus, &segBytes) || segBytes > 0) {
+              fflush(fp);
+              vistos[vistoCur] = hv;
+              vistoCur = (vistoCur + 1) % DVR_SEG_VISTO_CAP;
+              if (nVistos < DVR_SEG_VISTO_CAP) nVistos++;
+            }
+          }
+        }
+        if (lst.encerrada) break;
+        if (!dvrDormirPasso(s, (lst.targetSeg * 1000) / 2)) break;
+      }
+    }
+  }
+  fflush(fp);
+  fclose(fp);
+  pthread_mutex_lock(&dvrCapTrava);
+  s->ativo = 0;
+  s->concluiu = !s->erro;
+  pthread_mutex_unlock(&dvrCapTrava);
+  return NULL;
+}
+
+int proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch) {
+  int idx = -1;
+  if (!url || !url[0] || !arquivoSaida || !arquivoSaida[0]) return -1;
+  pthread_mutex_lock(&dvrCapTrava);
+  for (int i = 0; i < DVR_CAP_SLOTS; i++) {
+    if (!dvrSlots[i].ocupado) { idx = i; break; }
+  }
+  if (idx < 0) {
+    for (int i = 0; i < DVR_CAP_SLOTS; i++) {
+      if (!dvrSlots[i].ativo) {
+        if (dvrSlots[i].fioValido) {
+          pthread_t old = dvrSlots[i].fio;
+          dvrSlots[i].fioValido = 0;
+          pthread_mutex_unlock(&dvrCapTrava);
+          pthread_join(old, NULL);
+          pthread_mutex_lock(&dvrCapTrava);
+        }
+        idx = i;
+        break;
+      }
+    }
+  }
+  if (idx < 0) { pthread_mutex_unlock(&dvrCapTrava); return -1; }
+  {
+    DvrCapSlot *s = &dvrSlots[idx];
+    if (s->fioValido) {
+      pthread_t old = s->fio;
+      s->fioValido = 0;
+      pthread_mutex_unlock(&dvrCapTrava);
+      pthread_join(old, NULL);
+      pthread_mutex_lock(&dvrCapTrava);
+    }
+    memset(s, 0, sizeof *s);
+    s->ocupado = 1;
+    s->ativo = 1;
+    s->inicioEm = (long long)time(NULL);
+    s->fimEpoch = fimEpoch;
+    snprintf(s->url, sizeof s->url, "%s", url);
+    snprintf(s->cabs, sizeof s->cabs, "%s", cabs ? cabs : "");
+    snprintf(s->arquivo, sizeof s->arquivo, "%s", arquivoSaida);
+    if (pthread_create(&s->fio, NULL, dvrCapFio, s) != 0) {
+      s->ocupado = 0;
+      s->ativo = 0;
+      pthread_mutex_unlock(&dvrCapTrava);
+      return -1;
+    }
+    s->fioValido = 1;
+  }
+  pthread_mutex_unlock(&dvrCapTrava);
+  return idx + 1;
+}
+
+int proxyts_dvr_ativo(int slot) {
+  int i = slot - 1, a = 0;
+  if (i < 0 || i >= DVR_CAP_SLOTS) return 0;
+  pthread_mutex_lock(&dvrCapTrava);
+  a = dvrSlots[i].ocupado && dvrSlots[i].ativo;
+  pthread_mutex_unlock(&dvrCapTrava);
+  return a;
+}
+
+int proxyts_dvr_estado(int slot, ProxytsDvrEstado *out) {
+  int i = slot - 1;
+  if (!out || i < 0 || i >= DVR_CAP_SLOTS) return 0;
+  pthread_mutex_lock(&dvrCapTrava);
+  memset(out, 0, sizeof *out);
+  if (!dvrSlots[i].ocupado) { pthread_mutex_unlock(&dvrCapTrava); return 0; }
+  out->ativo = dvrSlots[i].ativo;
+  out->concluiu = dvrSlots[i].concluiu;
+  out->erro = dvrSlots[i].erro;
+  out->bytes = dvrSlots[i].bytes;
+  out->inicioEm = dvrSlots[i].inicioEm;
+  snprintf(out->url, sizeof out->url, "%s", dvrSlots[i].url);
+  snprintf(out->arquivo, sizeof out->arquivo, "%s", dvrSlots[i].arquivo);
+  snprintf(out->erroMsg, sizeof out->erroMsg, "%s", dvrSlots[i].erroMsg);
+  pthread_mutex_unlock(&dvrCapTrava);
+  return 1;
+}
+
+void proxyts_dvr_parar(int slot) {
+  int i = slot - 1, juntar = 0;
+  pthread_t fio;
+  if (i < 0 || i >= DVR_CAP_SLOTS) return;
+  pthread_mutex_lock(&dvrCapTrava);
+  if (dvrSlots[i].ocupado) {
+    dvrSlots[i].parar = 1;
+    if (dvrSlots[i].fioValido) {
+      fio = dvrSlots[i].fio;
+      dvrSlots[i].fioValido = 0;
+      juntar = 1;
+    }
+  }
+  pthread_mutex_unlock(&dvrCapTrava);
+  if (juntar) pthread_join(fio, NULL);
+}
 #endif

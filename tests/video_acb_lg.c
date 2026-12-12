@@ -8,11 +8,83 @@
 static int fake_sleep(const struct timespec *, struct timespec *);
 #define nanosleep fake_sleep
 #include "../src/video.c"
+/* DTS-HD detection reads the MKV probe (mkv.c, not linked here): unknown. */
+int mkv_dts_kind(int numero) { (void)numero; return 0; }
 #undef nanosleep
 
 /* The official native HTTP payload reads device buffering preferences. */
-int ajustes_buffer_preset(void) { return 0; }
+static int test_buffer_preset;
+int ajustes_buffer_preset(void) { return test_buffer_preset; }
+int ajustes_buffer_native_connections(void) { return 1; }
+int ajustes_buffer_conversion_connections(void) { return 1; }
 long memlog_livre_mb(void) { return 4096; }
+void dts_engine_set_source_workers(int n) { (void)n; }
+void dts_engine_set_http_workers(int n) { (void)n; }
+void dts_engine_set_ahead_mib(int mib) { (void)mib; }
+/* B's recovered-row track choice links converter startup (iniciarDts);
+ * these fixtures never start a converter session. */
+int ajustes_audio_normalizar(void) { return 0; }
+int ajustes_dts_ac3(void) { return 0; }
+int ajustes_dts_desligado(void) { return 0; }
+int ajustes_dts_original(void) { return 0; }
+int ajustes_dv7(void) { return 0; }
+int ajustes_dv7_mapping(void) { return 0; }
+int ajustes_dv_audio(void) { return 0; }
+int ajustes_hdr10p_strip(void) { return 0; }
+int ajustes_farol_hdr_off_ativo(void) { return 0; }
+void dts_engine_set_ac3(int on) { (void)on; }
+void dts_engine_set_normalize(int on) { (void)on; }
+void dts_engine_set_hdr10p_strip(int on) { (void)on; }
+void dts_playback_next_dv(int on) { (void)on; }
+void dts_playback_next_p7(int on) { (void)on; }
+void dts_playback_next_p7_mapping(int on) { (void)on; }
+void dts_playback_next_seamless(int on) { (void)on; }
+void dts_playback_next_audio_route(int t,int f,int o) { (void)t;(void)f;(void)o; }
+/* D's external-audio controller is linked by converter startup and failure
+ * paths; these fixtures never request another version (extAtivo stays 0). */
+int dts_playback_enabled(void) { return 0; }
+int ajustes_audio_externo_auto(void) { return 0; }
+int ajustes_audio_externo_seguir(void) { return 0; }
+int audioext_pedido(const char *u) { (void)u; return 0; }
+const char *audioext_url(void) { return ""; }
+const char *audioext_cabecalhos(void) { return ""; }
+const char *audioext_nome(void) { return ""; }
+const char *audioext_idioma(void) { return ""; }
+int audioext_offset_ms(void) { return 0; }
+unsigned audioext_offset_geracao(void) { return 0; }
+int audioext_so_audio(void) { return 0; }
+int audioext_faixa(void) { return -1; }
+int audioext_faixa_dica(AudioExtFaixa *o) { (void)o; return 0; }
+int audioext_velocidade(void) { return 0; }
+int audioext_tocando(void) { return 0; }
+void audioext_tocando_definir(int s) { (void)s; }
+void audioext_carregando_definir(int s) { (void)s; }
+void audioext_definir_sonda_segura(int (*fn)(const char *,const char *,AudioExtFaixa *,int,const int *)) { (void)fn; }
+void audioext_diferenca(int c,int v) { (void)c;(void)v; }
+void audioext_escolher_faixa(int s) { (void)s; }
+void audioext_falhou(const char *m) { (void)m; }
+void audioext_lembrar_faixa_serie(const AudioExtFaixa *f) { (void)f; }
+void audioext_reconexao_marcar(void) { }
+void audioext_seguir_evento(int t,int ms) { (void)t;(void)ms; }
+void audioext_sonda_cancelar(void) { }
+int dts_engine_probe_audio_cancelled(const char *u,const char *h,DtsTrack *o,int m,const int *c) {
+  (void)u;(void)h;(void)o;(void)m;(void)c; assert(0); return -1;
+}
+void dts_engine_set_external_dts_off(int on) { (void)on; }
+void dts_engine_set_lang_match(int (*m)(const char *,const char *)) { (void)m; }
+void dts_playback_next_external_audio(const char *u,const char *h,const char *l,int o) { (void)u;(void)h;(void)l;(void)o; }
+void dts_playback_next_external_audio_only(int on) { (void)on; }
+void dts_playback_next_external_automatch(int on) { (void)on; }
+void dts_playback_next_external_follow(int on) { (void)on; }
+void dts_playback_next_external_hint(int s,const char *l,const char *c,int ch,const char *t) { (void)s;(void)l;(void)c;(void)ch;(void)t; }
+void dts_playback_next_external_speed(int r) { (void)r; }
+void dts_playback_next_external_track(int s) { (void)s; }
+DtsPlayback *dts_playback_start(const char *url,const char *headers,int audio_stream,double position,
+                               int paused,const char *window,int major,const DtsTrack *selected,
+                               int ordinal,int count, int ordinal_confirmed,int subtype_exact) {
+  (void)url;(void)headers;(void)audio_stream;(void)position;(void)paused;(void)window;
+  (void)major;(void)selected;(void)ordinal;(void)count;(void)ordinal_confirmed;(void)subtype_exact;assert(0);return NULL;
+}
 /* No HTTP or decoder is started by native dispatcher fixtures. */
 static DtsBufferInfo movie_snapshot;
 static int movie_active, movie_stops;
@@ -31,9 +103,15 @@ int dts_playback_event(DtsPlayback *p,char *out,size_t n) { (void)p;if (pump_rea
 void dts_playback_close(DtsPlayback *p) { (void)p;assert(0); }
 void dts_playback_pause(DtsPlayback *p,int paused) { (void)p;(void)paused;assert(0); }
 void mkvass_aceitar_imagem(int sim) { (void)sim; }
-void dts_playback_seek(DtsPlayback *p,double t) { (void)p;(void)t;assert(0); }
+void capmkv_zerar(void) { }
+static int dts_seek_calls;
+void dts_playback_seek(DtsPlayback *p,double t) { (void)p;(void)t;dts_seek_calls++; }
+void dts_playback_seek_internal(DtsPlayback *p,double t) { (void)p;(void)t;assert(0); }
 void dts_playback_audio(DtsPlayback *p,int stream) { (void)p;(void)stream;assert(0); }
+void dts_playback_audio_at(DtsPlayback *p,int stream,double seconds) { (void)p;(void)stream;(void)seconds;assert(0); }
 void dts_playback_subtitle(DtsPlayback *p,int stream) { (void)p;(void)stream;assert(0); }
+/* video.c calls into trailer.c, which is not linked in this fixture. */
+int trailer_preview_home(void) { return 0; }
 int dts_overlay_draw(DtsPlayback *p,double t,float x,float y,float w,float h,int vw,int vh,float a) {
   (void)p;(void)t;(void)x;(void)y;(void)w;(void)h;(void)vw;(void)vh;(void)a;assert(0);return 0;
 }
@@ -100,7 +178,60 @@ static int fake_startup_call(LSHandle *h,const char *uri,const char *payload,
   }
   return 1;
 }
+static char leg_payloads[8][192];
+static int leg_calls;
+static int fake_leg_call(LSHandle *h,const char *uri,const char *payload,
+                         Filtro cb,void *ctx,unsigned long *token,void *error) {
+  (void)h;(void)cb;(void)ctx;(void)token;(void)error;
+  if (leg_calls < 8) {
+    const char *s=strchr(uri,'/');
+    snprintf(leg_payloads[leg_calls],sizeof leg_payloads[0],"%s|%s",
+             s ? strrchr(s,'/')+1 : uri, payload);
+  }
+  leg_calls++;return 1;
+}
 int main(void) {
+  /* #773: old webOS omits trackNum. Every entry must still be selectable:
+   * numero -1 maps to setSubtitleEnable(false) in video_escolher_legenda,
+   * which is the "Subtitles 0, all disabled" report. And the key search must
+   * stay inside the entry object, never borrowing a sibling's trackNum. */
+  lsCall=fake_leg_call;
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"subtitleTrackInfo\":[{\"language\":\"(null)\"},{\"language\":\"(null)\"}]}]}}",sessao);
+  assert(nLeg==2 && faixaLeg[0].numero==0 && faixaLeg[1].numero==1);
+  assert(!strcmp(faixaLeg[0].rotulo,"Legenda 1") && !strcmp(faixaLeg[1].rotulo,"Legenda 2"));
+  /* Explicit ordinals are preserved exactly (and need no renumbering). */
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"subtitleTrackInfo\":[{\"trackNum\":3},{\"trackNum\":5}]}]}}",sessao);
+  assert(nLeg==2 && faixaLeg[0].numero==3 && faixaLeg[1].numero==5);
+  /* Mixed: an entry without the key must NOT inherit the sibling's 5. */
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"subtitleTrackInfo\":[{\"language\":\"x\"},{\"trackNum\":5}]}]}}",sessao);
+  assert(nLeg==2 && faixaLeg[0].numero==-1 && faixaLeg[1].numero==5);
+  /* Every invalid shape is refused; with none valid, positions apply. */
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"subtitleTrackInfo\":[{\"trackNum\":null},{\"trackNum\":\"x\"},{\"trackNum\":1.5},{\"trackNum\":-2},{\"trackNum\":99999999999}]}]}}",sessao);
+  assert(nLeg==5 && faixaLeg[0].numero==0 && faixaLeg[1].numero==1 &&
+         faixaLeg[2].numero==2 && faixaLeg[3].numero==3 && faixaLeg[4].numero==4);
+  /* Mixed valid+invalid keeps the invalid at -1 (no guessed collision). */
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"subtitleTrackInfo\":[{\"trackNum\":2},{\"trackNum\":1.5},{\"trackNum\":7}]}]}}",sessao);
+  assert(nLeg==3 && faixaLeg[0].numero==2 && faixaLeg[1].numero==-1 && faixaLeg[2].numero==7);
+  /* Single entry and valid audio alongside subtitle numbering unchanged. */
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"audioTrackInfo\":[{\"codec\":\"aac\",\"channels\":2}],\"subtitleTrackInfo\":[{\"trackNum\":4}]}]}}",sessao);
+  assert(nAudio==1 && !strcmp(faixaAudio[0].codec,"aac") && faixaAudio[0].numero==0);
+  assert(nLeg==1 && faixaLeg[0].numero==4);
+  /* Fallback ordinals are selectable: selectTrack index 1, no enable:false. */
+  nLeg=0;
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"subtitleTrackInfo\":[{\"language\":\"(null)\"},{\"language\":\"(null)\"}]}]}}",sessao);
+  bus=(LSHandle *)(uintptr_t)1;
+  ligado=1;snprintf(midia,sizeof midia,"leg773-media");leg_calls=0;
+  video_escolher_legenda(1);
+  assert(legAtual==1 && leg_calls==2);
+  assert(strstr(leg_payloads[0],"setSubtitleEnable|") && strstr(leg_payloads[0],"\"enable\":true"));
+  assert(strstr(leg_payloads[1],"selectTrack|") && strstr(leg_payloads[1],"\"index\":1"));
+  /* A still-invalid entry selects nothing; it disables instead. */
+  eventoPayload("{\"sourceInfo\":{\"programInfo\":[{\"subtitleTrackInfo\":[{\"trackNum\":2},{\"language\":\"x\"}]}]}}",sessao);
+  leg_calls=0;video_escolher_legenda(1);
+  assert(legAtual==-1 && leg_calls==1);
+  assert(strstr(leg_payloads[0],"setSubtitleEnable|") && strstr(leg_payloads[0],"\"enable\":false"));
+  ligado=0;midia[0]=0;nLeg=0;lsCall=NULL;
+
   /* #625: successful load must start playback before track discovery.
    * TS and HLS both use this callback; native default tracks need no selection. */
   lsPayload=fake_load_payload;lsCall=fake_startup_call;
@@ -249,6 +380,7 @@ int main(void) {
   bombearDts();
   assert(pump_read==3 && video_pronto() && video_tocando() && video_decoder_anunciou());
   assert(!strcmp(vidHdr,"HDR10") && exported_windows>0 && !bindPendente);
+  assert(video_webos_hdr_observado() && !strcmp(video_webos_hdr_observado(),"HDR10"));
   bombearDts();
   assert(video_pronto() && video_tocando() && video_decoder_anunciou());
   assert(!strcmp(vidHdr,"HDR10"));
@@ -265,6 +397,44 @@ int main(void) {
   assert(video_pronto() && video_tocando() && video_decoder_anunciou());
   assert(!strcmp(vidHdr,"HDR10") && exported_windows>old_windows);
   old_windows=exported_windows;bombearDts();assert(exported_windows==old_windows);
+  /* DV audio memory keeps the whole source URL, tail included (upstream
+   * c83c81d4 regression, adapted to this fixture's pump). */
+  pump_count=pump_read=0;dtsModoDv=1;
+  memset(urlAtual,'a',NV_MEDIA_URL_MAX-1);memcpy(urlAtual,"https://fixture.invalid/",24);
+  urlAtual[NV_MEDIA_URL_MAX-2]='z';urlAtual[NV_MEDIA_URL_MAX-1]=0;
+  snprintf(vidHdr,sizeof vidHdr,"DolbyVision");
+  pump_status.revision=3;pump_status.load_revision=3;
+  pump_status.info.n_tracks=1;pump_status.info.audio_stream=9;
+  pump_status.info.tracks[0]=(DtsTrack){.kind=DTS_AUDIO,.stream_index=9,.channels=6};
+  strcpy(pump_status.info.tracks[0].codec,"ac3");
+  bombearDts();
+  assert(nAudio==1 && audioAtual==0 && faixaAudio[0].stream_index==9);
+  assert(strlen(dvMemUrl)==NV_MEDIA_URL_MAX-1 && !strcmp(dvMemUrl,urlAtual));
+  assert(dvMemOrd==0);
+  urlAtual[NV_MEDIA_URL_MAX-2]='y';assert(strcmp(dvMemUrl,urlAtual));
+  urlAtual[NV_MEDIA_URL_MAX-2]='z';dtsModoDv=0;
+
+  assert(!video_webos_hdr_observado());
+  eventoPayload("{\"sourceInfo\":{\"hdrType\":\"DolbyVision\"}}",sessao);
+  assert(!video_webos_hdr_observado());
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"DolbyVision\"}}",sessao-1);
+  assert(!video_webos_hdr_observado());
+  eventoPayload("{\"videoInfo\":{\"other\":{\"hdrType\":\"DolbyVision\"}}}",sessao);
+  assert(!video_webos_hdr_observado());
+  eventoPayload("{\"videoInfo\": { \"hdrType\": \"DolbyVision\" }}",sessao);
+  assert(video_webos_hdr_observado() && !strcmp(video_webos_hdr_observado(),"Dolby Vision"));
+  dvPedido=1;
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"HDR10\"}}",sessao);
+  assert(video_webos_hdr_observado() && !strcmp(video_webos_hdr_observado(),"HDR10"));
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"none\"}}",sessao);
+  assert(!video_webos_hdr_observado());
+  eventoPayload("{\"videoInfo\":{\"hdrType\":\"HDR10\"}}",sessao);
+  eventoPayload("{\"endOfStream\":{}}",sessao);
+  assert(!video_webos_hdr_observado());
+  terminou=0;
+  dtsSessao=NULL;
+  pararSessao();
+  assert(!video_webos_hdr_observado());
   puts("webOS ACB dispatch snapshot, stale generations, deferred VIDEO/MSE transitions, overrides and failed-init retry, early webOS 6 exported-window events and replacement pipeline tests passed");
   return 0;
 }

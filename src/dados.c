@@ -6,14 +6,26 @@
 #include "dados.h"
 #include "androidcache.h"
 #include <stdio.h>
+#include <inttypes.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
+#include <errno.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <pthread.h>
-#ifndef __EMSCRIPTEN__
+#ifndef O_CLOEXEC
+#define O_CLOEXEC 0
+#endif
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
+#define NV_LOTE_FCNTL
+#include <dirent.h>
 #include <ifaddrs.h>
 #include <sys/socket.h>
 #ifdef __APPLE__
@@ -312,6 +324,13 @@ static void nvTravaTeste(void) {
 #else
 #define NV_FS_TRAVAR()   ((void)0)
 #define NV_FS_LIBERAR()  ((void)0)
+static pthread_mutex_t avulsoTrava = PTHREAD_MUTEX_INITIALIZER;
+#define NV_AVULSO_TRAVAR()  pthread_mutex_lock(&avulsoTrava)
+#define NV_AVULSO_LIBERAR() pthread_mutex_unlock(&avulsoTrava)
+#endif
+#ifndef NV_AVULSO_TRAVAR
+#define NV_AVULSO_TRAVAR()  NV_FS_TRAVAR()
+#define NV_AVULSO_LIBERAR() NV_FS_LIBERAR()
 #endif
 
 // Fora do #ifdef: main.c imprime estes numeros em todo alvo, e no webOS e no
@@ -354,6 +373,241 @@ void dados_sincronizar_logo(void) {
 static char dir[512];
 static char clienteId[64];
 
+#define LOTE_PEND ".dados-lote.pend"
+#define LOTE_DONE ".dados-lote.done"
+#define LOTE_TMP  ".dados-lote.tmp"
+#define LOTE_LOCK ".dados-lote.lock"
+#define LOTE_ESPERA_MS 200
+#define LOTE_INTERVALO_MS 10
+
+typedef enum { LOTE_BLOQUEADO, LOTE_PRONTO, LOTE_LIMPEZA_PENDENTE } LoteRecuperacao;
+
+static LoteRecuperacao recuperarLote(void);
+
+// O mutex precisa cobrir da abertura ao fechamento: no POSIX, fechar
+// qualquer descritor desse inode libera a trava do processo inteiro.
+// Mantenha o arquivo da trava no mesmo inode entre operacoes.
+#ifdef _WIN32
+typedef HANDLE LoteTrava;
+#else
+typedef int LoteTrava;
+#endif
+
+static int loteTravarProcesso(LoteTrava *trava, int esperarMs) {
+#if defined(_WIN32) || defined(NV_LOTE_FCNTL)
+  char caminho[600];
+#ifdef _WIN32
+  *trava = INVALID_HANDLE_VALUE;
+  if (!dados_caminho(caminho, sizeof caminho, LOTE_LOCK)) return 1;
+  HANDLE h = CreateFileA(caminho, GENERIC_READ | GENERIC_WRITE,
+                         FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_ALWAYS,
+                         FILE_ATTRIBUTE_NORMAL, NULL);
+  if (h == INVALID_HANDLE_VALUE) return 0;
+  OVERLAPPED regiao = {0};
+  for (;;) {
+    if (LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &regiao)) {
+      *trava = h;
+      return 1;
+    }
+    if (GetLastError() != ERROR_LOCK_VIOLATION || esperarMs <= 0) break;
+    Sleep(LOTE_INTERVALO_MS);
+    esperarMs -= LOTE_INTERVALO_MS;
+  }
+  CloseHandle(h);
+  return 0;
+#else
+  *trava = -1;
+  if (!dados_caminho(caminho, sizeof caminho, LOTE_LOCK)) return 1;
+  int fd = open(caminho, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+  if (fd < 0) return errno == ENOSYS || errno == EOPNOTSUPP;
+  struct flock regiao = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+  int erro;
+  for (;;) {
+    if (fcntl(fd, F_SETLK, &regiao) == 0) {
+      *trava = fd;
+      return 1;
+    }
+    erro = errno;
+    if ((erro != EACCES && erro != EAGAIN && erro != EINTR) || esperarMs <= 0) break;
+    usleep(LOTE_INTERVALO_MS * 1000);
+    esperarMs -= LOTE_INTERVALO_MS;
+  }
+  close(fd);
+  return erro == ENOSYS || erro == EOPNOTSUPP;
+#endif
+#else
+  *trava = -1;
+  (void)esperarMs;
+  return 1;
+#endif
+}
+
+static void loteDestravarProcesso(LoteTrava trava) {
+#ifdef _WIN32
+  if (trava != INVALID_HANDLE_VALUE) {
+    OVERLAPPED regiao = {0};
+    UnlockFileEx(trava, 0, 1, 0, &regiao);
+    CloseHandle(trava);
+  }
+#else
+  if (trava >= 0) close(trava);
+#endif
+}
+
+static pthread_mutex_t loteMutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t loteEstadoTrava = PTHREAD_MUTEX_INITIALIZER;
+static int loteAtivo, loteProfundidade;
+static pthread_t loteDono;
+static LoteTrava loteProcesso;
+
+static int loteEntrar(void) {
+  pthread_t eu = pthread_self();
+  pthread_mutex_lock(&loteEstadoTrava);
+  int mesmoFio = loteAtivo && pthread_equal(loteDono, eu);
+  if (mesmoFio) loteProfundidade++;
+  pthread_mutex_unlock(&loteEstadoTrava);
+  if (mesmoFio) return 1;
+
+  pthread_mutex_lock(&loteMutex);
+  if (!loteTravarProcesso(&loteProcesso, LOTE_ESPERA_MS)) {
+    pthread_mutex_unlock(&loteMutex);
+    return 0;
+  }
+  pthread_mutex_lock(&loteEstadoTrava);
+  loteAtivo = loteProfundidade = 1;
+  loteDono = eu;
+  pthread_mutex_unlock(&loteEstadoTrava);
+  return 1;
+}
+
+static void loteSair(void) {
+  pthread_mutex_lock(&loteEstadoTrava);
+  int fim = --loteProfundidade == 0;
+  if (fim) loteAtivo = 0;
+  pthread_mutex_unlock(&loteEstadoTrava);
+  if (fim) {
+    loteDestravarProcesso(loteProcesso);
+    pthread_mutex_unlock(&loteMutex);
+  }
+}
+
+static int arquivoDeLote(const char *nome) {
+  return nome && (!strncmp(nome, "kit-home-", sizeof "kit-home-" - 1) ||
+                  !strncmp(nome, "fileirasui", sizeof "fileirasui" - 1) ||
+                  !strncmp(nome, "colfixada", sizeof "colfixada" - 1) ||
+                  !strncmp(nome, "ocultavistos", sizeof "ocultavistos" - 1));
+}
+
+int dados_lote_executar(int (*fn)(void *), void *contexto) {
+  if (!fn || !loteEntrar()) return 0;
+  int ok = fn(contexto);
+  loteSair();
+  return ok;
+}
+
+static int travarArquivo(int lote) {
+  if (lote) {
+    if (!loteEntrar()) return 0;
+    NV_FS_TRAVAR();
+  } else NV_AVULSO_TRAVAR();
+  return 1;
+}
+
+static void destravarArquivo(int lote) {
+  if (lote) {
+    NV_FS_LIBERAR();
+    loteSair();
+  } else NV_AVULSO_LIBERAR();
+}
+
+static int loteNomeTrava(const char *nome) {
+  if (!nome) return 0;
+  const char *barra = strrchr(nome, '/');
+  if (barra) nome = barra + 1;
+#ifdef _WIN32
+  barra = strrchr(nome, '\\');
+  if (barra) nome = barra + 1;
+  size_t n = sizeof LOTE_LOCK - 1;
+  return !strncasecmp(nome, LOTE_LOCK, n) && nome[n + strspn(nome + n, ". ")] == '\0';
+#else
+  return !strcasecmp(nome, LOTE_LOCK);
+#endif
+}
+
+#ifdef NV_LOTE_FCNTL
+static int travarTemporario(int fd) {
+  struct flock regiao = { .l_type = F_WRLCK, .l_whence = SEEK_SET };
+  int rc;
+  do rc = fcntl(fd, F_SETLK, &regiao); while (rc < 0 && errno == EINTR);
+  return rc == 0;
+}
+
+static int mesmoTemporario(int fd, const char *caminho) {
+  struct stat aberto, atual;
+  return fstat(fd, &aberto) == 0 && S_ISREG(aberto.st_mode) && aberto.st_nlink > 0 &&
+         lstat(caminho, &atual) == 0 && aberto.st_dev == atual.st_dev && aberto.st_ino == atual.st_ino;
+}
+
+static int temporarioAvulso(const char *entrada, const char *nome) {
+  const char *sufixo = NULL;
+  for (const char *p = entrada; (p = strstr(p, ".tmp.")); p++) sufixo = p;
+  if (!sufixo || sufixo == entrada) return 0;
+  size_t prefixo = (size_t)(sufixo - entrada);
+  if (nome && (strlen(nome) != prefixo || strncmp(entrada, nome, prefixo))) return 0;
+  sufixo += sizeof ".tmp." - 1;
+  if (strspn(sufixo, "0123456789abcdefABCDEF") == 16 && !sufixo[16]) return 1;
+
+  // O formato legado tem dois campos decimais. O Farol usa apenas um.
+  const char *ponto = sufixo + strspn(sufixo, "0123456789");
+  if (ponto == sufixo || *ponto != '.') return 0;
+  const char *contador = ponto + 1;
+  size_t digitos = strspn(contador, "0123456789");
+  return digitos && !contador[digitos];
+}
+
+// avulsoTrava impede que a varredura solte uma trava deste processo por close().
+// Para outros processos, a trava do inode cobre da escrita ate o rename.
+static void limparTemporarios(const char *pasta, const char *nome) {
+  DIR *d = opendir(pasta);
+  if (!d) return;
+  char caminho[1024];
+  struct dirent *item;
+  while ((item = readdir(d))) {
+    const char *entrada = item->d_name;
+    if (!temporarioAvulso(entrada, nome)) continue;
+    int tam = snprintf(caminho, sizeof caminho, "%s/%s", pasta, entrada);
+    if (tam < 0 || tam >= (int)sizeof caminho) continue;
+    int fd = open(caminho, O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) continue;
+    if (travarTemporario(fd) && mesmoTemporario(fd, caminho)) unlink(caminho);
+    close(fd);
+  }
+  closedir(d);
+}
+#endif
+
+static void abrirDiretorio(const char *caminho) {
+  char tmp[600];
+  LoteTrava trava;
+  pthread_mutex_lock(&loteMutex);
+  NV_AVULSO_TRAVAR();
+  snprintf(dir, sizeof dir, "%s", caminho);
+#ifdef NV_LOTE_FCNTL
+  limparTemporarios(dir, NULL);
+#endif
+  NV_AVULSO_LIBERAR();
+  if (loteTravarProcesso(&trava, 0)) {
+    NV_FS_TRAVAR();
+    if (dados_caminho(tmp, sizeof tmp, LOTE_TMP)) unlink(tmp);
+    recuperarLote();
+    NV_FS_LIBERAR();
+    loteDestravarProcesso(trava);
+  }
+  pthread_mutex_unlock(&loteMutex);
+  printf("[dados] gravando em %s\n", dir);
+  fflush(stdout);
+}
+
 // Tenta criar a pasta e escrever nela. Criar nao basta: em varios pontos do
 // sistema de arquivos do aparelho o mkdir passa e o open falha depois, e um
 // teste que so olha o mkdir escolheria uma pasta onde nada e gravado.
@@ -378,6 +632,30 @@ void dados_iniciar(const char *dirArte) {
   const char *home = getenv("HOME");
   const char *candidatos[5];
   int n = 0, i;
+
+#ifdef NV_DESKTOP_UI
+  // Capture/proof runs must never probe a default or developer profile if their
+  // explicit isolated directory fails (reconciles mac-fontes, mac-perfis,
+  // mac-busca and mac-ajustes): absolute path, real directory (no symlink),
+  // writable, else exit 78 before any fallback.
+  if (getenv("NV_CAPTURA")) {
+#ifdef _WIN32
+    int absoluto = env && (env[0] == '/' || env[0] == '\\' ||
+                           (((env[0] | 32) >= 'a' && (env[0] | 32) <= 'z') && env[1] == ':'));
+    int diretorio = 1;
+#else
+    struct stat st;
+    int absoluto = env && env[0] == '/';
+    int diretorio = absoluto && !lstat(env, &st) && S_ISDIR(st.st_mode);
+#endif
+    if (!env || !absoluto || strlen(env) >= sizeof dir || !diretorio || !serve(env)) {
+      fputs("[dados] capture requires writable isolated NUVIO_DADOS; refusing default data\n", stderr);
+      exit(78);
+    }
+    abrirDiretorio(env);
+    return;
+  }
+#endif
 
 #ifdef __EMSCRIPTEN__
   // Primeiro candidato, e nao mais um da fila: no navegador todos os outros
@@ -429,9 +707,7 @@ void dados_iniciar(const char *dirArte) {
 
   for (i = 0; i < n; i++) {
     if (serve(candidatos[i])) {
-      snprintf(dir, sizeof dir, "%s", candidatos[i]);
-      printf("[dados] gravando em %s\n", dir);
-      fflush(stdout);
+      abrirDiretorio(candidatos[i]);
       return;
     }
     printf("[dados] recusou %s\n", candidatos[i]);
@@ -520,6 +796,213 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome) {
   return dst;
 }
 
+static FILE *abrirTemporario(const char *tmp, const char *conteudo) {
+  FILE *f = fopen(tmp, "w");
+  if (!f) return NULL;
+  size_t n = conteudo ? strlen(conteudo) : 0;
+  if (n && fwrite(conteudo, 1, n, f) != n) { fclose(f); remove(tmp); return NULL; }
+  return f;
+}
+
+static int fecharTemporario(FILE *f, int duravel) {
+  int ok = 1;
+#ifdef _WIN32
+  if (duravel) ok = fflush(f) == 0 && _commit(_fileno(f)) == 0;
+#elif defined(NV_LOTE_FCNTL)
+  if (duravel) ok = fflush(f) == 0 && fsync(fileno(f)) == 0;
+#else
+  (void)duravel;
+#endif
+  return fclose(f) == 0 && ok;
+}
+
+static int sincronizarDiretorio(void) {
+  // Windows usa MOVEFILE_WRITE_THROUGH. No navegador, dados_marcar_sujo descarrega o FS.
+#ifdef NV_LOTE_FCNTL
+  int fd = open(dir, O_RDONLY | O_DIRECTORY);
+  if (fd < 0) return 0;
+  int ok = fsync(fd) == 0;
+  close(fd);
+  return ok;
+#else
+  return 1;
+#endif
+}
+
+typedef struct {
+  char caminho[600], tmp[604], reserva[608];
+  int tinhaOriginal;
+} LoteArquivo;
+
+static int loteCaminhos(LoteArquivo *arq, const char *nome) {
+  // O diario contem so nomes de arquivos do perfil. Sufixos reservados nao
+  // podem ser destinos de outro arquivo do lote.
+  if (!nome || !*nome || strpbrk(nome, "/\\:\r\n") || !strcmp(nome, ".") || !strcmp(nome, "..") ||
+      !strncasecmp(nome, ".dados-lote.", sizeof ".dados-lote." - 1)) return 0;
+  const char *ext = strrchr(nome, '.');
+  if (ext && (!strcmp(ext, ".tmp") || !strcmp(ext, ".kit-bak"))) return 0;
+  if (!dir[0]) return 0;
+  int n = snprintf(arq->caminho, sizeof arq->caminho, "%s/%s", dir, nome);
+  if (n < 0 || n >= (int)sizeof arq->caminho) return 0;
+  snprintf(arq->tmp, sizeof arq->tmp, "%s.tmp", arq->caminho);
+  snprintf(arq->reserva, sizeof arq->reserva, "%s.kit-bak", arq->caminho);
+  return 1;
+}
+
+static int loteEstado(const char *caminho) {
+  struct stat st;
+  if (lstat(caminho, &st) == 0) return S_ISREG(st.st_mode) ? 1 : -1;
+  return errno == ENOENT ? 0 : -1;
+}
+
+static int loteApagar(const char *caminho) {
+  return unlink(caminho) == 0 || errno == ENOENT;
+}
+
+static int recuperarArquivo(const LoteArquivo *arq, int concluido) {
+  if (concluido) {
+    if (!loteApagar(arq->reserva)) return 0;
+  } else if (arq->tinhaOriginal) {
+    int reserva = loteEstado(arq->reserva);
+    // Sem reserva, o original ainda esta no destino ou ja foi restaurado.
+    if (reserva < 0 || (reserva && rename(arq->reserva, arq->caminho) != 0)) return 0;
+  } else if (!loteApagar(arq->caminho)) {
+    return 0;
+  }
+  return loteApagar(arq->tmp);
+}
+
+// Sob a trava dos arquivos. Reexecutar a limpeza ou a reversao apos outra
+// interrupcao e seguro. O diario so sai depois de concluir todos os registros.
+static LoteRecuperacao recuperarLote(void) {
+  char diario[600], linha[604];
+  if (!dados_caminho(diario, sizeof diario, LOTE_PEND)) return LOTE_PRONTO;
+  int concluido = 0;
+  FILE *f = fopen(diario, "rb");
+  if (!f && errno == ENOENT) {
+    concluido = 1;
+    dados_caminho(diario, sizeof diario, LOTE_DONE);
+    f = fopen(diario, "rb");
+  }
+  if (!f) return errno == ENOENT ? LOTE_PRONTO : LOTE_BLOQUEADO;
+
+  // Confirma o marcador antes de descartar as reservas de um lote concluido.
+  int ok = !concluido || sincronizarDiretorio();
+  while (ok && fgets(linha, sizeof linha, f)) {
+    LoteArquivo arq;
+    char *fim = strchr(linha, '\n');
+    if (!fim || (linha[0] != '0' && linha[0] != '1') || linha[1] != ' ') {
+      ok = 0;
+      break;
+    }
+    *fim = 0;
+    arq.tinhaOriginal = linha[0] == '1';
+    ok = loteCaminhos(&arq, linha + 2) && recuperarArquivo(&arq, concluido);
+  }
+  if (ferror(f)) ok = 0;
+  if (fclose(f) != 0) ok = 0;
+  if (ok) ok = sincronizarDiretorio() && loteApagar(diario);
+  if (ok) {
+    dados_marcar_sujo(0);
+    return LOTE_PRONTO;
+  }
+  fprintf(stderr, "[dados] falha ao recuperar gravacao em lote: %s\n", diario);
+  return concluido ? LOTE_LIMPEZA_PENDENTE : LOTE_BLOQUEADO;
+}
+
+static void uuidBits(unsigned char *bytes, size_t n);
+
+static int gravarArquivoDeLote(const char *caminho, const char *conteudo) {
+  char tmp[604];
+  snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
+  FILE *f = abrirTemporario(tmp, conteudo);
+  if (!f) return 0;
+  if (fecharTemporario(f, 0) && rename(tmp, caminho) == 0) return 1;
+  remove(tmp);
+  return 0;
+}
+
+static int gravarAvulso(char *caminho, const char *conteudo, int duravel) {
+  char tmp[621];
+  for (int tentativa = 0; tentativa < 32; tentativa++) {
+    uint64_t bits;
+    uuidBits((unsigned char *)&bits, sizeof bits);
+    snprintf(tmp, sizeof tmp, "%s.tmp.%016" PRIx64, caminho, bits);
+#ifdef _WIN32
+    HANDLE h = CreateFileA(tmp, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+                           CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) {
+      DWORD erro = GetLastError();
+      if (erro == ERROR_FILE_EXISTS || erro == ERROR_ALREADY_EXISTS) continue;
+      return 0;
+    }
+    int fd = _open_osfhandle((intptr_t)h, O_RDWR | O_BINARY);
+    if (fd < 0) { CloseHandle(h); remove(tmp); return 0; }
+#else
+    int fd = open(tmp, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0600);
+    if (fd < 0) {
+      if (errno == EEXIST) continue;
+      return 0;
+    }
+#ifdef NV_LOTE_FCNTL
+    if (!travarTemporario(fd)) {
+      int erro = errno;
+      if (erro == EACCES || erro == EAGAIN) {
+        close(fd);
+        continue;
+      }
+      int semSuporte = erro == EOPNOTSUPP || erro == ENOSYS || erro == EINVAL;
+#if defined(ENOTSUP) && ENOTSUP != EOPNOTSUPP
+      semSuporte = semSuporte || erro == ENOTSUP;
+#endif
+      // Sem suporte a trava, a criacao exclusiva reserva o temporario.
+      if (!semSuporte) {
+        if (mesmoTemporario(fd, tmp)) unlink(tmp);
+        close(fd);
+        return 0;
+      }
+    }
+    if (!mesmoTemporario(fd, tmp)) { close(fd); continue; }
+#endif
+#endif
+    FILE *f = fdopen(fd, "wb");
+    if (!f) {
+#ifndef _WIN32
+      remove(tmp);
+#endif
+      close(fd);
+#ifdef _WIN32
+      remove(tmp);
+#endif
+      return 0;
+    }
+    size_t n = conteudo ? strlen(conteudo) : 0;
+    int ok = !n || fwrite(conteudo, 1, n, f) == n;
+#ifdef _WIN32
+    ok = fecharTemporario(f, ok && duravel) && ok && rename(tmp, caminho) == 0;
+    if (!ok) remove(tmp);
+#else
+    if (ok) ok = fflush(f) == 0;
+#ifdef NV_LOTE_FCNTL
+    if (ok && duravel) ok = fsync(fd) == 0;
+#endif
+    // O descritor mantem a trava do inode ate a publicacao.
+    if (ok) ok = rename(tmp, caminho) == 0;
+    if (!ok) remove(tmp);
+    ok = fclose(f) == 0 && ok;
+#endif
+    if (!ok || (duravel && !sincronizarDiretorio())) return 0;
+#ifdef NV_LOTE_FCNTL
+    char *barra = strrchr(caminho, '/');
+    *barra = 0;
+    limparTemporarios(caminho, barra + 1);
+    *barra = '/';
+#endif
+    return 1;
+  }
+  return 0;
+}
+
 // GRAVACAO QUE NAO MERECE UMA DESCARGA SO PARA ELA.
 //
 // `leve` escolhe entre os dois relogios do topo deste arquivo: 700 ms para dado
@@ -533,44 +1016,117 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome) {
 // Posicao de cursor e re-obtivel — perde-la ao fechar o app custa uma rolagem,
 // contra 30-52 ms de quadro travado a cada passo.
 static int gravarInterno(const char *nome, const char *conteudo, int leve) {
-  char caminho[600], tmp[600];
-  FILE *f;
-  size_t n;
-  if (!dados_caminho(caminho, sizeof caminho, nome)) return 0;
-  snprintf(tmp, sizeof tmp, "%s.tmp", caminho);
-  NV_FS_TRAVAR();
-  f = fopen(tmp, "w");
-  if (!f) { NV_FS_LIBERAR(); return 0; }
-  n = conteudo ? strlen(conteudo) : 0;
-  if (n && fwrite(conteudo, 1, n, f) != n) { fclose(f); remove(tmp); NV_FS_LIBERAR(); return 0; }
-  // Progress must survive power loss, including the directory entry rename.
-#ifndef __EMSCRIPTEN__
-  int durable = !strcmp(nome, "progresso.txt");
-  if (durable && (fflush(f) != 0 || fsync(fileno(f)) != 0)) {
-    fclose(f); remove(tmp); NV_FS_LIBERAR(); return 0;
+  char caminho[600];
+  int lote = arquivoDeLote(nome);
+  if (loteNomeTrava(nome) || !travarArquivo(lote)) return 0;
+  int ok = 0;
+  if (dados_caminho(caminho, sizeof caminho, nome)) {
+    // Progress must survive power loss, including the directory entry rename.
+    if (lote) ok = recuperarLote() != LOTE_BLOQUEADO && gravarArquivoDeLote(caminho, conteudo);
+    else {
+      int duravel = !strcmp(nome, "progresso.txt") ||
+                    !strncmp(nome, "diario-u", sizeof "diario-u" - 1) ||
+                    !strncmp(nome, "diario-pend-u", sizeof "diario-pend-u" - 1) ||
+                    !strncmp(nome, "diario-del-", sizeof "diario-del-" - 1) ||
+                    !strncmp(nome, "diario-delloc-", sizeof "diario-delloc-" - 1) ||
+                    !strncmp(nome, "diario-rev-u", sizeof "diario-rev-u" - 1) ||
+                    !strncmp(nome, "diario-revog-u", sizeof "diario-revog-u" - 1) ||
+                    !strncmp(nome, "trakt-p", sizeof "trakt-p" - 1) ||
+                    !strncmp(nome, "simkl-p", sizeof "simkl-p" - 1) ||
+                    !strncmp(nome, "trakt-mig-p", sizeof "trakt-mig-p" - 1) ||
+                    !strncmp(nome, "salvar-fila-remota", sizeof "salvar-fila-remota" - 1);
+      ok = gravarAvulso(caminho, conteudo, duravel);
+    }
+    if (ok) dados_marcar_sujo(leve);
   }
-#endif
-  if (fclose(f) != 0) { remove(tmp); NV_FS_LIBERAR(); return 0; }
-  if (rename(tmp, caminho) != 0) { remove(tmp); NV_FS_LIBERAR(); return 0; }
-#ifndef __EMSCRIPTEN__
-  if (durable) {
-    int fd = open(dir, O_RDONLY | O_DIRECTORY);
-    int ok = fd >= 0 && fsync(fd) == 0;
-    if (fd >= 0) close(fd);
-    if (!ok) { NV_FS_LIBERAR(); return 0; }
-  }
-#endif
-  NV_FS_LIBERAR();
-#ifdef __EMSCRIPTEN__
-  if (leve) sujoLeve = 1; else sujo = 1;
-#else
-  (void)leve;
-#endif
-  return 1;
+  destravarArquivo(lote);
+  return ok;
 }
 
 int dados_gravar(const char *nome, const char *conteudo) {
   return gravarInterno(nome, conteudo, 0);
+}
+
+static int gravarDiario(const char *pend, const DadosGravacao *gravacoes,
+                        const LoteArquivo *arq, int n) {
+  char tmp[600];
+  if (!dados_caminho(tmp, sizeof tmp, LOTE_TMP) || !loteApagar(tmp)) return 0;
+  FILE *f = fopen(tmp, "wb");
+  if (!f) return 0;
+  int ok = 1;
+  for (int i = 0; i < n && ok; i++)
+    ok = fprintf(f, "%d %s\n", arq[i].tinhaOriginal, gravacoes[i].nome) > 0;
+  if (!fecharTemporario(f, ok)) ok = 0;
+  if (ok && rename(tmp, pend) == 0) return sincronizarDiretorio();
+  loteApagar(tmp);
+  return 0;
+}
+
+typedef struct {
+  const DadosGravacao *gravacoes;
+  int n;
+} LoteGravacao;
+
+static int gravarLoteArquivos(const LoteGravacao *lote) {
+  const DadosGravacao *gravacoes = lote->gravacoes;
+  int n = lote->n;
+  if (recuperarLote() != LOTE_PRONTO) return 0;
+  if (!n) return 1;
+  int ok = 0, temDiario = 0;
+  LoteArquivo *arq = calloc((size_t)n, sizeof *arq);
+  if (!arq) return 0;
+  char pend[600], done[600];
+  if (!dados_caminho(pend, sizeof pend, LOTE_PEND) ||
+      !dados_caminho(done, sizeof done, LOTE_DONE)) goto fim;
+  for (int i = 0; i < n; i++) {
+    if (!loteCaminhos(&arq[i], gravacoes[i].nome)) goto fim;
+    for (int j = 0; j < i; j++)
+      if (!strcmp(arq[j].caminho, arq[i].caminho)) goto fim;
+    arq[i].tinhaOriginal = loteEstado(arq[i].caminho);
+    if (arq[i].tinhaOriginal < 0 || loteEstado(arq[i].reserva) != 0 ||
+        loteEstado(arq[i].tmp) < 0) goto fim;
+  }
+  if (!gravarDiario(pend, gravacoes, arq, n)) goto fim;
+  temDiario = 1;
+  for (int i = 0; i < n; i++) {
+    if (!gravacoes[i].conteudo) continue;
+    FILE *f = abrirTemporario(arq[i].tmp, gravacoes[i].conteudo);
+    if (!f || !fecharTemporario(f, 1)) goto fim;
+  }
+  for (int i = 0; i < n; i++)
+    if (arq[i].tinhaOriginal && rename(arq[i].caminho, arq[i].reserva) != 0) goto fim;
+  // Nenhum destino novo pode ficar duravel antes das reservas dos originais.
+  if (!sincronizarDiretorio()) goto fim;
+  for (int i = 0; i < n; i++)
+    if (gravacoes[i].conteudo && rename(arq[i].tmp, arq[i].caminho) != 0) goto fim;
+  // O rename do diario e o ponto de commit. No Windows vale o rename com
+  // substituicao do platform.h, inclusive ao restaurar uma reserva.
+  if (!sincronizarDiretorio() || rename(pend, done) != 0) goto fim;
+  ok = 1;
+  if (!sincronizarDiretorio()) {
+    temDiario = 0;  // Guarda o marcador e as reservas para a proxima recuperacao.
+    dados_marcar_sujo(0);
+  }
+
+fim:
+  if (temDiario && recuperarLote() != LOTE_PRONTO && ok) dados_marcar_sujo(0);
+  free(arq);
+  return ok;
+}
+
+static int gravarLoteTrancado(void *contexto) {
+  NV_FS_TRAVAR();
+  int ok = gravarLoteArquivos(contexto);
+  NV_FS_LIBERAR();
+  return ok;
+}
+
+int dados_gravar_lote(const DadosGravacao *gravacoes, int n) {
+  if (n < 0 || (n && !gravacoes)) return 0;
+  for (int i = 0; i < n; i++)
+    if (!arquivoDeLote(gravacoes[i].nome)) return 0;
+  LoteGravacao lote = { gravacoes, n };
+  return dados_lote_executar(gravarLoteTrancado, &lote);
 }
 
 int dados_gravar_leve(const char *nome, const char *conteudo) {
@@ -581,57 +1137,259 @@ int dados_gravar_leve(const char *nome, const char *conteudo) {
   return ok;
 }
 
-char *dados_ler(const char *nome) {
+char *dados_ler_bytes_ate(const char *nome, size_t max, size_t *tam, DadosLerEstado *estado) {
   char caminho[600];
-  FILE *f;
-  long n;
-  char *buf;
-  if (!dados_caminho(caminho, sizeof caminho, nome)) return NULL;
-  NV_FS_TRAVAR();
-  f = fopen(caminho, "rb");
-  if (!f) { NV_FS_LIBERAR(); return NULL; }
+  char *buf = NULL;
+  if (tam) *tam = 0;
+  if (estado) *estado = DADOS_LER_ERRO;
+  int lote = arquivoDeLote(nome);
+  if (loteNomeTrava(nome) || !travarArquivo(lote)) return NULL;
+  if (!dados_caminho(caminho, sizeof caminho, nome)) goto fim;
+  if (lote && recuperarLote() == LOTE_BLOQUEADO) goto fim;
+  FILE *f = fopen(caminho, "rb");
+  if (!f) {
+    if (errno == ENOENT && estado) *estado = DADOS_LER_AUSENTE;
+    goto fim;
+  }
 #ifdef NV_ANDROID
   if (nv_android_cache_name(nome)) nv_android_cache_touch(caminho);
 #endif
-  fseek(f, 0, SEEK_END);
-  n = ftell(f);
-  fseek(f, 0, SEEK_SET);
-  if (n < 0) { fclose(f); NV_FS_LIBERAR(); return NULL; }
-  buf = (char *)malloc((size_t)n + 1);
-  if (!buf) { fclose(f); NV_FS_LIBERAR(); return NULL; }
-  n = (long)fread(buf, 1, (size_t)n, f);
+  struct stat st;
+  if (fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode) && fseek(f, 0, SEEK_END) == 0) {
+    long n = ftell(f);
+    if (n >= 0 && (uintmax_t)n <= max && (uintmax_t)n < SIZE_MAX && fseek(f, 0, SEEK_SET) == 0) {
+      buf = malloc((size_t)n + 1);
+      if (buf) {
+        if (fread(buf, 1, (size_t)n, f) != (size_t)n || ferror(f)) {
+          free(buf);
+          buf = NULL;
+        } else {
+          buf[n] = 0;
+          if (tam) *tam = (size_t)n;
+          if (estado) *estado = DADOS_LER_OK;
+        }
+      }
+    }
+  }
   fclose(f);
-  NV_FS_LIBERAR();
-  buf[n] = 0;
+fim:
+  destravarArquivo(lote);
   return buf;
+}
+
+char *dados_ler_bytes(const char *nome, size_t *tam, DadosLerEstado *estado) {
+  return dados_ler_bytes_ate(nome, SIZE_MAX, tam, estado);
+}
+
+char *dados_ler_estado(const char *nome, DadosLerEstado *estado) {
+  return dados_ler_bytes(nome, NULL, estado);
+}
+
+char *dados_ler(const char *nome) {
+  return dados_ler_estado(nome, NULL);
 }
 
 int dados_apagar(const char *nome) {
   char caminho[600];
-  if (!dados_caminho(caminho, sizeof caminho, nome)) return 0;
-  NV_FS_TRAVAR();
-  if (remove(caminho) != 0) { NV_FS_LIBERAR(); return 0; }
-  NV_FS_LIBERAR();
-#ifdef __EMSCRIPTEN__
-  sujo = 1;
+  int lote = arquivoDeLote(nome);
+  if (loteNomeTrava(nome) || !travarArquivo(lote)) return 0;
+  int ok = dados_caminho(caminho, sizeof caminho, nome) &&
+           (!lote || recuperarLote() != LOTE_BLOQUEADO) && remove(caminho) == 0;
+  if (ok) dados_marcar_sujo(0);
+  destravarArquivo(lote);
+  return ok;
+}
+
+// Semeadura UMA vez por pthread_once — nativo ate sob NV_UM_FIO, igual a
+// clienteIdUmaVez — e bytes aleatorios por chamada vindos de ENTROPIA DO
+// SISTEMA, nao de PRNG semeado. Sem nenhum estatico mutavel fora da once e do
+// contador atomico, o primeiro UUID do worker de add-ons (clienteIdIniciar)
+// pode correr com a chamada direta da tela de Diagnostico: o estatico semeado
+// e o srand/rand globais corriam sem sincronizacao entre esses dois chamadores
+// (regressao apontada na revisao r3 do Farol 10). O rand_r da correcao r4
+// tinha defeito pior na glibc: rand_r(&s) so deriva 20 bits da semente de 32,
+// entao o espaco total de UUIDs despencava para 2^20 e processos distintos
+// repetiam IDs — os 122 bits agora vem de crypto.getRandomValues via EM_JS
+// no WASM e de getrandom//dev/urandom no nativo, com splitmix64 de 64 bits
+// so se toda fonte falhar.
+
+// Um passo do finalizador do splitmix64 (plano B sem nenhuma fonte de
+// entropia): 64 bits embaralhados por iteracao.
+static unsigned long long uuidMistura(unsigned long long x) {
+  x += 0x9e3779b97f4a7c15ULL;
+  x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+  return x ^ (x >> 31);
+}
+
+static pthread_once_t uuidUmaVez = PTHREAD_ONCE_INIT;
+// Semente do plano B, fixa por processo (relogio, PID e endereco colhidos
+// UMA vez), e contador atomico. A entrada do splitmix64 e semente XOR
+// contador — nunca uma soma de valores que variam: o x+contador da r5
+// repetia a entrada quando o relogio recuava exatamente o passo do contador
+// entre chamadas (regressao apontada na revisao r5 do Farol 10).
+static unsigned long long uuidSemente;
+static unsigned uuidChamadas;
+static void uuidSemear(void) {
+  struct timespec ts = {0, 0};
+  unsigned long long s = 0x9e3779b97f4a7c15ULL;
+  if (clock_gettime(CLOCK_REALTIME, &ts) == 0)
+    s ^= (unsigned long long)ts.tv_sec * 1000000000ULL +
+         (unsigned long long)ts.tv_nsec;
+  s ^= (unsigned long long)time(NULL) * 0xbf58476d1ce4e5b9ULL;
+  s ^= (unsigned long long)(size_t)getpid() << 17;
+  s ^= (unsigned long long)(size_t)&uuidSemente;
+  uuidSemente = uuidMistura(s);
+}
+
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
+// fork() herda a semente, o estado da once e o contador: com as fontes
+// nativas fora, pai e filho repetiam a mesma sequencia do plano B
+// (regressao apontada na revisao r6 do Farol 10). O handler do filho roda
+// quando so o fio do fork existe, entao a re-semeadura nao corre com
+// ninguem e nao reabre a corrida que a pthread_once fecha (TSan). O
+// contador segue: a semente nova mistura o PID do filho, entao nenhuma
+// entrada do splitmix64 se repete entre os dois processos.
+static void uuidSemearFilho(void) { uuidSemear(); }
 #endif
-  return 1;
+
+static void uuidIniciar(void) {
+  uuidSemear();
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
+  pthread_atfork(NULL, NULL, uuidSemearFilho);
+#endif
+}
+
+#if defined(__EMSCRIPTEN__)
+// crypto.getRandomValues com try/catch do lado do JS: se a API falta ou
+// lanca, devolve 0 e a reserva de dados_uuid assume — a excecao nao
+// atravessa a fronteira do WASM como atravessava pelo random_get sincrono
+// do getentropy do SDK (regressao apontada na revisao r5 do Farol 10).
+// A vista tem de ser um Uint8Array local: sob -pthread o HEAPU8 e um
+// SharedArrayBuffer e o Chromium rejeita getRandomValues sobre ele com
+// TypeError, o que derrubava tudo para a reserva no fio principal e no
+// worker (regressao apontada na revisao r6 do Farol 10). Copia para o
+// heap DEPOIS do preenchimento.
+EM_JS(int, nv_uuid_crypto, (unsigned char *b, int n), {
+  try {
+    var c = globalThis.crypto;
+    if (!c || !c.getRandomValues) return 0;
+    var t = new Uint8Array(n);
+    c.getRandomValues(t);
+    HEAPU8.set(t, b);
+    return 1;
+  } catch (e) {
+    return 0;
+  }
+});
+#endif
+
+// Enche b com n bytes de entropia do sistema; 0 se nenhuma fonte serviu.
+static int uuidEntropia(unsigned char *b, size_t n) {
+#if defined(__EMSCRIPTEN__)
+  return nv_uuid_crypto(b, (int)n);
+#elif defined(_WIN32)
+  return BCryptGenRandom(NULL, b, (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG) == 0;
+#else
+  size_t lidos = 0;
+#if defined(SYS_getrandom)
+  // getrandom(2) cru, para nao depender da idade da libc nos alvos Tizen;
+  // flag 1 (GRND_NONBLOCK): ENOSYS/EAGAIN em kernel velho ou arranque cedo
+  // caem no /dev/urandom abaixo em vez de bloquear.
+  while (lidos < n) {
+    long r = syscall(SYS_getrandom, b + lidos, n - lidos, 1);
+    if (r > 0) { lidos += (size_t)r; continue; }
+    if (r < 0 && errno == EINTR) continue;
+    break;
+  }
+  if (lidos == n) return 1;
+  lidos = 0;
+#endif
+  {
+    // O mesmo padrao de addons.c, admin.c, celular.c, jellyfin.c e plex.c,
+    // mas com o fd mantido aberto entre chamadas: /dev/urandom e sem estado
+    // e leituras concorrentes sao seguras, entao o open/close sincrono nao
+    // volta a custar no fio de UI a cada UUID (ressalva da revisao r5 — so
+    // a primeira chamada paga o open).
+    // O_CLOEXEC: sem ele o fd sobrevivia a fork+exec e, se o numero fosse
+    // fechado e reaproveitado (outro dispositivo, arquivo regular), cada
+    // leitura devolia bytes que nao sao entropia e os UUIDs saiam repetidos
+    // (regressao apontada na revisao r6 do Farol 10). Antes de ler, o fstat
+    // confere que o fd continua sendo o char device que abrimos (st_rdev de
+    // /dev/urandom); se nao bater, reabre uma vez e depois cai na reserva.
+    // Nunca se fecha o fd cacheado: um numero invalido ja pode ser de outro.
+    static int fdUrandom = -1;
+    static dev_t fdUrandomRdev;
+    int tentativa;
+    for (tentativa = 0; tentativa < 2 && lidos < n; ++tentativa) {
+      int f = __atomic_load_n(&fdUrandom, __ATOMIC_ACQUIRE);
+      if (f < 0) {
+        struct stat st;
+        int esperado = -1;
+        int novo = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
+        if (novo < 0) return 0;
+        if (fstat(novo, &st) != 0 || !S_ISCHR(st.st_mode)) {
+          close(novo);
+          return 0;
+        }
+        fdUrandomRdev = st.st_rdev;
+        if (__atomic_compare_exchange_n(&fdUrandom, &esperado, novo, 0,
+                                        __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+          f = novo;
+        } else {
+          close(novo);
+          f = esperado;
+        }
+      }
+      {
+        struct stat st;
+        if (fstat(f, &st) != 0 || !S_ISCHR(st.st_mode) ||
+            st.st_rdev != fdUrandomRdev) {
+          int esperado = f;
+          __atomic_compare_exchange_n(&fdUrandom, &esperado, -1, 0,
+                                      __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+          continue;
+        }
+      }
+      while (lidos < n) {
+        ssize_t r = read(f, b + lidos, n - lidos);
+        if (r > 0) { lidos += (size_t)r; continue; }
+        if (r < 0 && errno == EINTR) continue;
+        break;
+      }
+    }
+  }
+  return lidos == n;
+#endif
+}
+
+static void uuidBits(unsigned char *b, size_t n) {
+  pthread_once(&uuidUmaVez, uuidIniciar);
+  if (uuidEntropia(b, n)) return;
+  // O contador garante uma entrada distinta do splitmix64 para cada bloco.
+  while (n) {
+    unsigned long long v = uuidMistura(
+        uuidSemente ^ (unsigned long long)__atomic_add_fetch(&uuidChamadas, 1, __ATOMIC_RELAXED));
+    size_t bloco = n < sizeof v ? n : sizeof v;
+    memcpy(b, &v, bloco);
+    b += bloco;
+    n -= bloco;
+  }
 }
 
 void dados_uuid(char *dst, unsigned tam) {
   static const char *hex = "0123456789abcdef";
-  static int semeado;
+  unsigned char b[16];
+  unsigned n = 0;
   int i;
   if (tam < 37) { if (tam) dst[0] = 0; return; }
-  if (!semeado) {
-    srand((unsigned)time(NULL) ^ (unsigned)getpid() ^ (unsigned)(size_t)dst);
-    semeado = 1;
-  }
+  uuidBits(b, sizeof b);
+  b[6] = (unsigned char)((b[6] & 0x0f) | 0x40);   // versao 4
+  b[8] = (unsigned char)((b[8] & 0x3f) | 0x80);   // variante 10xx
   for (i = 0; i < 36; i++) {
     if (i == 8 || i == 13 || i == 18 || i == 23) { dst[i] = '-'; continue; }
-    if (i == 14) { dst[i] = '4'; continue; }              // versao
-    if (i == 19) { dst[i] = hex[8 + (rand() & 3)]; continue; }  // variante
-    dst[i] = hex[rand() & 15];
+    dst[i] = hex[(n & 1) ? b[n >> 1] & 15 : b[n >> 1] >> 4];
+    n++;
   }
   dst[36] = 0;
 }
@@ -641,7 +1399,7 @@ const char *dados_aparelho_id(void) {
   if (id[0]) return id;
   const char *raw = getenv("NUVIO_DEVICE_ID");
   char hardware[128] = "";
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(_WIN32)
   if (!raw || !*raw) {
     // Native TV network interfaces survive uninstall. Prefer wired over Wi-Fi;
     // enumerate interfaces, not currently connected routes.
@@ -684,27 +1442,36 @@ const char *dados_aparelho_id(void) {
   return id;
 }
 
-const char *dados_cliente_id(void) {
-  char *lido;
-  if (clienteId[0]) return clienteId;
+// Inicializacao preguicosa e unica: o primeiro chamador le ou gera o ID e
+// grava cliente.txt; os demais esperam na once e leem o buffer ja publicado.
+// pthread_once nunca e impersonado pelo fio1 (ferramenta mantem nativo), entao
+// funciona igual no VIDAA de um fio e nos alvos com pthread de verdade.
+static pthread_once_t clienteIdUmaVez = PTHREAD_ONCE_INIT;
 
-  lido = dados_ler("cliente.txt");
+static void clienteIdIniciar(void) {
+  DadosLerEstado estado;
+  char *lido = dados_ler_estado("cliente.txt", &estado);
   if (lido) {
     char *fim = lido + strlen(lido);
     while (fim > lido && (fim[-1] == '\n' || fim[-1] == '\r' || fim[-1] == ' ')) *--fim = 0;
     if (lido[0]) snprintf(clienteId, sizeof clienteId, "%s", lido);
     free(lido);
-    if (clienteId[0]) return clienteId;
+    if (clienteId[0]) return;
   }
 
   // Formato de UUID v4 porque e o que o servidor recebe do Android e do web; a
   // aleatoriedade nao precisa ser criptografica — este numero identifica um
   // aparelho para nao ecoar a propria escrita, nao protege nada.
   dados_uuid(clienteId, sizeof clienteId);
+  if (estado == DADOS_LER_ERRO) return;
 
   { char linha[64];
     snprintf(linha, sizeof linha, "%s\n", clienteId);
     dados_gravar("cliente.txt", linha); }
+}
+
+const char *dados_cliente_id(void) {
+  pthread_once(&clienteIdUmaVez, clienteIdIniciar);
   return clienteId;
 }
 

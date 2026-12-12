@@ -293,8 +293,50 @@ typedef enum {
   GFX_COPIA_LANCZOS = 51,  // Lanczos3
   GFX_RCAS = 52,           // FSR 1 RCAS (sharpening after upscale)
   GFX_HDR_OUTPUT = 53,     // Final SDR UI to HDR conversion; preserves all color accuracy
-  GFX_NMODOS = 54
+  // Filmography mock's HSL stops, elliptical light and two reading veils.
+  // uPar.x = palette hue (0..1), uCor.a = screen entry/exit alpha.
+  GFX_FILMO_FUNDO = 54,
+  // VINHETA RADIAL (gradiente radial do Pencil): elipse inscrita no rect,
+  // distancia normalizada r (1 = meio da borda). Alfa linear de 0 em uPar.x
+  // ate uCor.a em uPar.y; cor uCor.rgb. Sem textura e sem ler a tela.
+  GFX_VINHETA = 55,
+  // ARTE DE TELA NUM RECORTE (o backdrop do cartao de vidro do login): a
+  // textura em "cover" sobre a TELA inteira, lida na coordenada de tela do
+  // fragmento, e so o pedaco dentro do rect (cantos por SDF, raio em fracao da
+  // altura) e pintado. uPar.x = largura/altura da tela; gfx_tex_aspect_atual =
+  // a da textura. Para a copia de gfx_desfocado da arte de fundo.
+  GFX_TELA_ARTE = 56,
+  // FLUXO 01 (M6, efeitos-fundo.md). Os tres seguem a convencao do Pencil:
+  // GFX_GRAD4 — degrade linear de ate 4 paradas RGBA nao pre-multiplicadas
+  // (rotation 180 = cima->baixo, 270 = esquerda->direita), com cantos.
+  GFX_GRAD4 = 57,
+  // GFX_SOMBRA_CX — box-shadow do CSS: retangulo desfocado por gaussiano de
+  // sigma = blur/2, em forma fechada (produto de erf), sem FBO.
+  GFX_SOMBRA_CX = 58,
+  // GFX_BRILHO — elipse com a arte do cartao em foco ja desfocada
+  // (gfx_brilho_gerar) e a borda da propria elipse desfocada pelo mesmo
+  // sigma, como o effect.blur de camada do Pencil.
+  GFX_BRILHO = 59,
+  // GFX_ARTE_M6 — arte em cover puro (o "cover" do Pencil), sem escurecer em
+  // repouso, sem especular e sem virar contain; uPar.y > 0.5 arredonda so os
+  // cantos de cima (a arte do topo de um cartao que segue em baixo).
+  GFX_ARTE_M6 = 60,
+  // Área sob um segmento. uPar são as alturas normalizadas da borda superior.
+  GFX_AREA_GRAFICO = 61,
+  // GFX_HERO_M6 — A3: arte do hero M6 em cover + veus lateral e base numa
+  // passada opaca (sem blend e sem discard, libera Forward Pixel Kill).
+  GFX_HERO_M6 = 62,
+  GFX_NMODOS = 63
 } GfxModo;
+
+// Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.
+#define GFX_TOK_R(c) ((float)(((c) >> 24) & 255u) / 255.0f)
+#define GFX_TOK_G(c) ((float)(((c) >> 16) & 255u) / 255.0f)
+#define GFX_TOK_B(c) ((float)(((c) >> 8) & 255u) / 255.0f)
+#define GFX_TOK_A(c) ((float)((c) & 255u) / 255.0f)
+#define GFX_TOK_RGB(c) GFX_TOK_R(c), GFX_TOK_G(c), GFX_TOK_B(c)
+#define GFX_TOK_RGBA(c) GFX_TOK_R(c), GFX_TOK_G(c), GFX_TOK_B(c), GFX_TOK_A(c)
+#define GFX_TOK_BYTES(c) (int)(((c) >> 24) & 255u), (int)(((c) >> 16) & 255u), (int)(((c) >> 8) & 255u)
 
 typedef struct {
   float x, y, w, h;
@@ -417,8 +459,15 @@ void gfx_recorte(float x, float y, float w, float h);
 // pode atualizar somente a .so e conservar arte antiga sem esse arquivo.
 // Carga preguiçosa, uma textura de 128x128; gfx_encerrar devolve a textura.
 void gfx_icones_dir(const char *dirArte);
+// Resolve packaged artwork against the runtime art directory.
+void gfx_arte_caminho(const char *rel, char *out, unsigned n);
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca);
 void gfx_sem_recorte(void);
+// Recorte aninhado: cruza o pedido com a tesoura ativa (o corpo de uma ilha
+// que ainda cresce) em vez de troca-la, e gfx_recorte_voltar devolve a de fora.
+typedef struct { int ativo, box[4]; } GfxRecorteAnt;
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h);
+void gfx_recorte_voltar(GfxRecorteAnt ant);
 
 int  gfx_snap_iniciar(int w, int h);
 
@@ -448,6 +497,7 @@ void gfx_borrao_encerrar(void);
 // render indisponivel). Nesse caso NAO desenhe a arte nitida no lugar — o
 // ajuste existe para esconder o spoiler; pinte o fundo do card.
 GLuint gfx_desfocado(GLuint src, const char *chave);
+GLuint gfx_desfocado_tela(GLuint src, const char *chave, float raioPx);
 // Um pixel da copia desfocada (u da esquerda, v de cima). So diagnostico.
 int gfx_desfocado_px(GLuint tex, float u, float v, unsigned char rgb[3]);
 int  gfx_snap_ok(void);        // 1 quando o FBO do snapshot existe
@@ -539,9 +589,11 @@ void gfx_tex_esquecer(GLuint tex);
 // Os relogios finos (gfx_ms_rect, tex_ms_busca) ficam atras de NV_PERF_FINO
 // porque custam DUAS leituras de relogio por desenho — cerca de 250 chamadas
 // por quadro so para medir. Ligue com -DNV_PERF_FINO quando a pergunta voltar.
+extern int    gfx_n_text;   // text texture draws in this frame
 extern int    gfx_n_rect;   // chamadas de gfx_rect
 extern int    gfx_n_prog;   // trocas de programa GL (glUseProgram)
 extern int    gfx_n_bind;   // trocas de textura (glBindTexture)
+extern unsigned gfx_furo_assin;  // holes drawn this frame (player_skip_present)
 extern double gfx_ms_rect;  // ms de CPU dentro de gfx_rect
 extern int    gfx_n_outros;  // chamadas de recorte/FBO/desfoque
 extern double gfx_ms_outros; // ms de CPU nesses pontos de GL
@@ -643,11 +695,22 @@ void gfx_ambiente_preparar(void);
 // scrim (R = G = B); `dens` = alfa dele no painel (a barra usa o perfil
 // proprio, escalado pela "Opacidade do vidro"). Chapado (so o scrim) com "Vidro
 // fosco" desligado, efeitos minimos, video por baixo, ou sobre outro vidro.
-enum { GFX_VIDRO_PAINEL = 0, GFX_VIDRO_BARRA = 1 };
+enum { GFX_VIDRO_PAINEL = 0, GFX_VIDRO_BARRA = 1, GFX_VIDRO_ILHA = 2 };
+enum {
+  GFX_MAT_ILHA = 0,
+  GFX_MAT_MODAL = 1,
+  GFX_MAT_CHROME = 2,
+  GFX_MAT_CONTROLE = 3,
+  GFX_MAT_CONTROLE_ANINHADO = 4,
+  GFX_MAT_FOCO = 5
+};
 void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a);
+void gfx_material_tv(GfxRect r, float raio, int papel, float a);
+void gfx_material_tv_regional(GfxRect r, float raio, int papel, float a, int semCaptura);
+void gfx_cartaz_tv(GfxRect r, float raio, float foco, float a);
 // A27 TOP CHROME (avatar chip, top bar, clock island): one material, one tint.
 // gfx_chrome_tinta = scrim alpha from "Opacidade do vidro", >= the floor;
-// gfx_chrome = the glass (BARRA), or opaque #1A1C21 + 1 px rim .22 without vidro.
+// gfx_chrome = the glass (BARRA), or opaque NV_C_SOLID_INFO ($solid-info), rimless, without vidro.
 // gfx_chrome_dens = the density solve for that glass (luma ceiling, top cap,
 // bottom cap). Higher opacity lowers the ceiling and raises the caps, so the
 // scrim over bright art thickens. 78% stays 0.125 / 0.72 / 0.82.
@@ -661,6 +724,7 @@ void gfx_chrome_dens(float out[3]);
 #define GFX_VIDRO_DENS       0.80f
 #define GFX_VIDRO_DENS_MODAL 0.86f
 void gfx_vidro_material(GfxRect r, float raio, float dens, float a);
+extern int gfx_vidro_sem_aro;   // set around one glass draw: no light rim
 // 1 while drawing a glass LAYER above the screen (sidebar): earlier glasses it
 // covers no longer force it flat (set/cleared by the caller around the draw).
 extern int gfx_vidro_camada;
@@ -675,6 +739,10 @@ void gfx_vidro_sujar(void);
 void gfx_vidro_fundo_passo(int passo);
 // Capturas e passadas de desfoque do quadro corrente (zeradas em gfx_novo_quadro).
 extern int gfx_vidro_capturas, gfx_vidro_passadas;
+// Cache de blur 480x270 (<= 2 passadas) para abertura/morph de Pergunta/Folha (P5).
+GLuint gfx_modal_blur_obter(void);
+void   gfx_modal_blur_invalidar(void);
+extern int gfx_modal_blur_capturas, gfx_modal_blur_passadas, gfx_modal_blur_w, gfx_modal_blur_h;
 // Blur writes and framebuffer copy area, in drawable screens per frame.
 extern double gfx_vidro_fill, gfx_vidro_copia;
 // O quadro tem video vivo (furo) por baixo: o vidro sai chapado ate o proximo
@@ -687,10 +755,8 @@ void gfx_vidro_cobrir(void);
 extern int gfx_vidro_com_fonte;
 // Smoked (flat tinted) glasses drawn this frame: no capture, no blur (zeroed in gfx_novo_quadro).
 extern int gfx_vidro_chapados;
-extern int gfx_vidro_area;                                // glass area (px^2) drawn this frame (governor workload signature)
-int  gfx_vidro_degradado(void);                           // governor dropped the glass to smoked glass (sticky)
-void gfx_vidro_governar_zerar(void);                      // tests: forget the governor state
-void gfx_vidro_governar(double ms, double alvo_ms);       // once per frame, after the swap
+extern int gfx_vidro_area;                                // glass area (px^2) drawn this frame
+int  gfx_link_ocorreu(void);                              // 1 if a shader linked since the last check (clears flag)
 // CANAIS DE FUNDO DA LUZ ASSADA (fundo.c, "Arte borrada" e "Frost" de tela
 // cheia): o quadro pequeno (320x180, GL_RGB) do `canal` (0..1), pintado por
 // `pintar(ctx)` em coordenadas de layout de tela cheia pelo MESMO assado da luz
@@ -792,6 +858,7 @@ void gfx_cartao_foco_vidro(GfxRect r, float raio, float foco, float alfa,
 // Returns the previous source; restore it after drawing the owning screen.
 GLuint gfx_vidro_fonte_fixa(GLuint tex);
 void gfx_vidro_folha(GfxRect r, float raio, float a);
+void gfx_vidro_folha_com_sombra(GfxRect r, float raioPx, float a);
 // Borda de vidro (Liquid Glass): fio claro de 1 px e a luz que escorre do alto,
 // por cima do miolo. Nada em efeitos minimos (TVs fracas: so translucido liso).
 void gfx_vidro_borda(GfxRect r, float raio, float a);
@@ -800,8 +867,11 @@ void gfx_vidro_superficie(GfxRect r, float raio, float a);
 // o anel de FOCO (gfx_vidro_foco) nunca passa por aqui.
 void gfx_vidro_aro(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca);
 void gfx_vidro_painel(GfxRect r, float raio, float fundo, float a);
+// Same glass material, without perimeter highlights, for approved flat controls.
+void gfx_vidro_painel_sem_aro(GfxRect r, float raio, float fundo, float a);
 // FOCO de uma pilula/linha JA desenhada com gfx_vidro_painel: o miolo clareia
 // (branco a 9 %) e o contorno de 2 px em branco acende com a mola `foco`.
+void gfx_vidro_elevacao(GfxRect r, float foco, float a);   // sombra caida do foco, antes da superficie
 void gfx_vidro_foco(GfxRect r, float raio, float foco, float a);
 // FOCO de um cartaz/cartao de arte: contorno na cor do realce (branco no padrao) de 3 px POR FORA, com 2 px
 // de vao — limpo, sem brilho colorido nem sombra.
@@ -821,6 +891,12 @@ void gfx_vidro_pilula_cheia(GfxRect r, float raio, float foco, float a);
 // Tinta do texto sobre a superficie de vidro: escura sobre a pilula branca do
 // foco, clara (235) no resto.
 int  gfx_vidro_tinta(float foco);
+// 1 = o vidro do quadro desfoca o fundo; 0 = chapado (o fundo passa nitido).
+int  gfx_vidro_fosco_efetivo(void);
+unsigned gfx_vidro_tinta_rgb(float foco);
+#define GFX_CINZA_RGB(tom) ((unsigned)(tom) * 65793u)
+#define GFX_RGB_BYTES(rgb) (int)(((rgb) >> 16) & 255u), (int)(((rgb) >> 8) & 255u), (int)((rgb) & 255u)
+#define GFX_RGB_NORMALIZADO(rgb) (((rgb) >> 16) & 255u) / 255.0f, (((rgb) >> 8) & 255u) / 255.0f, ((rgb) & 255u) / 255.0f
 // Como gfx_vidro_painel, mas com lavagem e aro na COR DO REALCE: a acao
 // principal em repouso (Play) e as marcas de estado mantem o tema visivel.
 void gfx_vidro_painel_acento(GfxRect r, float raio, float fundo, float a);
@@ -838,6 +914,11 @@ void gfx_furo(GfxRect r);
 // gfx_cor): o que fica fora do SDF mantem a alpha da superficie e o plano de
 // video so aparece pela area arredondada.
 void gfx_furo_raio(GfxRect r, float raio);
+#ifdef NV_WEBOS
+// Desenha o furo e os veus da previa em tela cheia. Retorna 0 sem desenhar
+// quando o alvo ou o estado corrente exige as passadas de sempre.
+int gfx_furo_veu_guia(float baixo);
+#endif
 // Furo parcial: cor e alfa do retangulo vezes 1 - a (a >= 0,995 e o gfx_furo).
 void gfx_furo_alfa(GfxRect r, float a);
 // Furo com cantos + veu so-veu do GFX_JANELA (cor 0) numa passada: ver gfx.c.
@@ -848,5 +929,39 @@ void gfx_textura(GfxRect r, GLuint tex);
 void gfx_dissolver_tela(float a);
 // Card carregando: a superficie do esqueleto com a luz passando (GFX_ESQUELETO).
 void gfx_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float ca);
+
+// --- FLUXO 01 · M6: degrade, sombra e brilho do foco (efeitos-fundo.md) -----
+// Cores em 0xRRGGBBAA, o formato dos tokens NV_C_* (nv_tokens.h).
+// Degrade linear de `n` (2..4) paradas em `pos` (0..1, crescentes). `horizontal`
+// 0 = de cima para baixo (rotation 180 do Pencil), 1 = da esquerda para a
+// direita (rotation 270). `raioPx` em pixels de layout (0 = canto vivo). Antes
+// da primeira parada vale a cor dela; depois da ultima, a da ultima.
+void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
+                 const float *pos, const unsigned *cor);
+// box-shadow: `card` e o retangulo da peca, `dx`/`dy` o offset e `blur` o
+// raio do Pencil/CSS (sigma = blur / 2). `raioPx` e o canto da peca.
+void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur,
+                      unsigned cor);
+// Brilho do cartao em foco (componente IVR3l): `gerar` prepara a elipse
+// inscrita na caixa de `boxW` x `boxH` px com a arte `tex` (aspecto `texAsp`)
+// em cover, recortada nela e desfocada inteira pelo `blur` do Pencil (sigma =
+// blur / 2); so refaz quando a arte, a caixa ou o desfoque mudam. Devolve a
+// vaga (1..2: o brilho que sai e o que entra) ou 0 sem alvo de render (o
+// chamador segue sem brilho). `desenhar` pinta a vaga em `box`, alfa `a`.
+int  gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blur);
+void gfx_brilho_desenhar(int vaga, GfxRect box, float blur, float a);
+void gfx_brilho_encerrar(void);
+extern int gfx_brilho_geracoes, gfx_brilho_fbo_trocas;
+// Arte em cover puro com cantos de `raioPx` (so os de cima com `soTopo`).
+void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a);
+// Logo com a cor e o alfa da propria imagem (r ja no aspecto dela).
+void gfx_logo(GfxRect r, GLuint tex, float a);
+// Chave runtime da otimizacao A3 (padrao 1; 0 se NUVIO_OPT_OFF ou
+// /tmp/nuvio-opt-off contiver o token `a3` ou `all`).
+int gfx_opt_a3_ativo(void);
+// A3: arte do hero M6 + veus lateral e base numa passada opaca (sem blend, sem
+// discard). Devolve 1 quando desenhou; 0 deixa o chamador seguir no caminho
+// padrao (arte + m6_hero_veus).
+int gfx_hero_m6(GfxRect r, GLuint tex, float texAsp, unsigned bgCor);
 
 #endif

@@ -18,6 +18,7 @@
 #include "spotlight.h"
 #include "fileiras.h"
 #include "catalogo.h"
+#include "celbotao.h"
 #include "dados.h"
 #include "gfx.h"
 #include "gpunivel.h"
@@ -103,6 +104,7 @@ static void captura(const char *nome, SDL_Window *win) {
     tex_novo_quadro();
     tex_bombear(6);
     ajustes_atualizar(1.0f / 60.0f, SDL_GetTicks());
+    celb_atualizar(1.0f / 60.0f);
     if (getenv("NUVIO_SHOT_UPSCALE")) gpun_quadro_inicio();   // 720p target, as on the C9
     glClearColor(0.025f, 0.025f, 0.03f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -128,7 +130,7 @@ static void captura(const char *nome, SDL_Window *win) {
     }
     if (getenv("NUVIO_AJ_QUADROS")) {   // a ilha do relogio, como o app poe
       ilha_relogio_visivel(ajustes_relogio_cabe());
-      ilha_posicionar(1);
+      ilha_posicionar(3);
       ilha_desenhar(SDL_GetTicks());
     }
     // NUVIO_SHOT_TXT=1: text lines rasterized per frame once the screen has
@@ -188,11 +190,17 @@ int main(int argc, char **argv) {
 
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
   IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
+#ifdef __linux__
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+  SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
+#endif
   w = SDL_CreateWindow("Nuvio: revisao dos Ajustes", SDL_WINDOWPOS_CENTERED,
                        SDL_WINDOWPOS_CENTERED, 1920, 1080,
-                       SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN);
+                       SDL_WINDOW_OPENGL | (getenv("NUVIO_SHOT_OCULTA") ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN));
   assert(w);
   gl = SDL_GL_CreateContext(w);
   assert(gl);
@@ -340,6 +348,8 @@ int main(int argc, char **argv) {
     ix = fopen(nome, "w");
     assert(ix);
     for (n = 0; ajustes_teste_cena_item(n, &op, &sec, &chave, &rot); n++) {
+      // Capture one requested preview without generating the entire catalogue.
+      if (getenv("NUVIO_SHOT_CENA") && strcmp(getenv("NUVIO_SHOT_CENA"), chave ? chave : "")) continue;
       unsigned char *pix = malloc(960 * 540 * 4);
       SDL_Surface *s;
       int q, y;
@@ -444,6 +454,26 @@ int main(int argc, char **argv) {
       if (quadrosCaptura != 60) snprintf(nome, sizeof nome, "%s-%s-q%d.png", saida, id, quadrosCaptura);
       else snprintf(nome, sizeof nome, "%s-%s.png", saida, id);
       captura(nome, w);
+      if (getenv("NUVIO_SHOT_MOTION")) {
+        const char *keys=getenv("NUVIO_SHOT_MOTION");
+        for(const char *k=keys;*k;k++)
+          tecla(*k=='d'?SDLK_DOWN:*k=='u'?SDLK_UP:*k=='l'?SDLK_LEFT:*k=='r'?SDLK_RIGHT:*k=='o'?SDLK_RETURN:SDLK_ESCAPE);
+        // NUVIO_SHOT_MOTION_FINO=1: 10 frames, 2 apart (the Palco strips need >= 8).
+        static const int grosso[]={1,3,3,5,48}, fino[]={2,2,2,2,2,2,2,2,4,40};
+        const int *frames = getenv("NUVIO_SHOT_MOTION_FINO") ? fino : grosso;
+        int nf = getenv("NUVIO_SHOT_MOTION_FINO") ? 10 : 5;
+        int elapsed=0;
+        for(int f=0;f<nf;f++) {
+          elapsed+=frames[f];quadrosCaptura=frames[f];
+          snprintf(nome,sizeof nome,"%s-%s-motion-%02d.png",saida,id,elapsed);
+          captura(nome,w);
+          if(getenv("NUVIO_SHOT_MOTION_CHECK")) {
+            int both=ajustes_teste_transicao();
+            assert(both==(elapsed<13) && "a section change must animate the list for about 220 ms");
+            printf("Settings motion frame %d: transition=%d\n",elapsed,both);
+          }
+        }
+      }
       quadrosCaptura = 60;
       if (spot_aberto()) spot_fechar();
     }
@@ -527,6 +557,18 @@ int main(int argc, char **argv) {
     goto fim_capturas;
   }
 
+  // NUVIO_SHOT_DEBRID=1: prova visual da folha Debrid — QR/endereco e toast
+  // em espanhol. Use com NUVIO_SHOT_DADOS=<pasta vazia> para a chave de mentira gravar.
+  if (getenv("NUVIO_SHOT_DEBRID")) {
+    static const char *const nomes[] = { "qr", "toast-es" };
+    for (i = 0; i < 2; i++) {
+      ajustes_teste_ux_captura(40 + i);
+      snprintf(nome, sizeof nome, "%s-debrid-%s.png", saida, nomes[i]);
+      captura(nome, w);
+    }
+    goto fim_capturas;
+  }
+
   // NUVIO_SHOT_PERFIL=1 (2.1): so as capturas de ajustes por perfil. Use com
   // NUVIO_SHOT_DADOS=<pasta vazia> para as marcas de perfil infantil gravarem.
   if (getenv("NUVIO_SHOT_PERFIL")) {
@@ -554,6 +596,12 @@ int main(int argc, char **argv) {
     static const char *const n[] = { "trailers", "trailer-seletor", "ampliacao", "ampliacao-seletor" };
     ajustes_teste_ux_captura(i);
     snprintf(nome, sizeof nome, "%s-%s.png", saida, n[i - 21]);
+    captura(nome, w);
+  }
+  for (i = 25; i <= 27; i++) {
+    static const char *const n[] = { "tour", "tour-onde", "tour-fileira2" };
+    ajustes_teste_ux_captura(i);
+    snprintf(nome, sizeof nome, "%s-%s.png", saida, n[i - 25]);
     captura(nome, w);
   }
   if (!getenv("NUVIO_AJUSTES_UX")) {

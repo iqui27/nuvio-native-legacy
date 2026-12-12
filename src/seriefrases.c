@@ -59,7 +59,8 @@ static char    imdbAtual[24];
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static char imdbPedido[24], imdbEmCurso[24];
-static int  fioVivo, abandonar;
+static int fioVivo;
+static unsigned geracaoPedido, geracaoCurso;
 static pthread_t fio;
 
 // --- UTIL --------------------------------------------------------------------
@@ -340,7 +341,7 @@ static int secaoDeFala(const char *t) {
 // Devolve quantos achou.
 static int extrairFalas(const char *wikitexto, SfFrase *saida, int max) {
   const char *p = wikitexto;
-  char secao[SF_QUEM] = "";
+  char secao[SF_QUEM] = "", episodio[24] = "";
   // secaoValida acompanha o cabecalho de NIVEL 2, e uma subsecao NAO o
   // reescreve. MEDIDO na pagina do Breaking Bad: ela e um indice, e a unica
   // coisa parecida com dialogo esta em `=== Dialogue ===` DENTRO de
@@ -366,6 +367,13 @@ static int extrairFalas(const char *wikitexto, SfFrase *saida, int max) {
       while (*q == ' ') q++;
       j = strlen(q);
       while (j > 0 && (q[j - 1] == '=' || q[j - 1] == ' ')) q[--j] = 0;
+      // Episode headings on Wikiquote commonly end in [season.episode].
+      // Keep that known credit in the existing cache field with the speaker.
+      if (nivel<=2) episodio[0]=0;
+      const char *mark=strchr(q,'[');
+      int season=0,episode=0;
+      if (mark && sscanf(mark,"[%d.%d]",&season,&episode)==2 && season>0 && episode>0)
+        snprintf(episodio,sizeof episodio,"S%d:E%d",season,episode);
       limparWiki(q, SF_QUEM);
       if (nivel <= 2) {
         snprintf(secao, sizeof secao, "%s", q);
@@ -410,7 +418,9 @@ static int extrairFalas(const char *wikitexto, SfFrase *saida, int max) {
       if (strlen(q) < 25 || strlen(q) > SF_TEXTO - 1) continue;
       if (strchr(q, '|') || !strncmp(q, "File:", 5)) continue;
       snprintf(saida[n].texto, SF_TEXTO, "%s", q);
-      snprintf(saida[n].quem, SF_QUEM, "%s", quem);
+      snprintf(saida[n].quem, SF_QUEM, "%.*s%s%s",
+               (int)(SF_QUEM-1-strlen(episodio)-(episodio[0] && quem[0] ? 4 : 0)),quem,
+               episodio[0] && quem[0] ? " · " : "",episodio);
       n++;
     }
   }
@@ -561,12 +571,12 @@ static const char *const CAB_WQ[] = {
 // Mesmo motivo do finalizar() de serieaud.c: sem esta continuacao, trocar de
 // titulo enquanto a busca esta no ar deixa a pagina seguinte vazia para sempre.
 static void *buscar(void *arg);
-static void finalizar(const char *imdb) {
+static void finalizar(unsigned geracao) {
   int continuar = 0;
   pthread_mutex_lock(&trava);
-  if (strcmp(imdbPedido, imdb)) {
+  if (imdbPedido[0] && geracao != geracaoPedido) {
     snprintf(imdbEmCurso, sizeof imdbEmCurso, "%s", imdbPedido);
-    abandonar = 0;
+    geracaoCurso = geracaoPedido;
     continuar = 1;
   } else {
     fioVivo = 0;
@@ -579,10 +589,10 @@ static void finalizar(const char *imdb) {
   }
 }
 
-static int deveParar(void) {
+static int deveParar(unsigned geracao) {
   int p;
   pthread_mutex_lock(&trava);
-  p = abandonar;
+  p = geracao != geracaoPedido;
   pthread_mutex_unlock(&trava);
   return p;
 }
@@ -617,6 +627,7 @@ static void *buscar(void *arg) {
   (void)arg;
 
   pthread_mutex_lock(&trava);
+  unsigned geracao = geracaoCurso;
   snprintf(imdb, sizeof imdb, "%s", imdbEmCurso);
   pthread_mutex_unlock(&trava);
 
@@ -626,14 +637,14 @@ static void *buscar(void *arg) {
     nomeArquivo(nomeC, sizeof nomeC, imdb);
     bruto = dados_ler(nomeC);            /* I/O FORA da trava do modulo */
     pthread_mutex_lock(&trava);
-    achou = aplicarCache(bruto, imdb);
+    achou = geracao == geracaoPedido && aplicarCache(bruto, imdb);
     pthread_mutex_unlock(&trava);
     free(bruto);
     if (achou) {
       printf("[frases] %s: cache (%d frases, %d fatos), 0 pedidos\n",
              imdb, nFrases, nFatos);
       fflush(stdout);
-      finalizar(imdb);
+      finalizar(geracao);
       return NULL;
     } }
 
@@ -641,12 +652,12 @@ static void *buscar(void *arg) {
   snprintf(consulta, sizeof consulta, CONSULTA, imdb);
   urlenc(cod, sizeof cod, consulta);
   snprintf(url, sizeof url, "https://query.wikidata.org/sparql?query=%s", cod);
-  corpo = deveParar() ? NULL : rede_baixar_com(url, 20, CAB);
+  corpo = deveParar(geracao) ? NULL : rede_baixar_com(url, 20, CAB);
   respondeu = corpo != NULL;
   if (corpo) {
     char v[300], u[120];
     pthread_mutex_lock(&trava);
-    if (!strcmp(imdb, imdbPedido)) {
+    if (geracao == geracaoPedido) {
       // Os ROTULOS entram em portugues (a chave) e nao traduzidos: o fato vai
       // para o cache de 30 dias, e um rotulo ja em russo ficaria em russo depois
       // de a pessoa trocar o idioma. Quem traduz e o desenho, a cada quadro.
@@ -691,7 +702,7 @@ static void *buscar(void *arg) {
   }
 
   // 3. WIKIQUOTE, so se houver pagina.
-  if (!deveParar() && (wqP[0] || wqE[0])) {
+  if (!deveParar(geracao) && (wqP[0] || wqE[0])) {
     char pagina[220], cod2[700];
     int pt = wqP[0] != 0;
     tituloDaUrl(pt ? wqP : wqE, pagina, sizeof pagina);
@@ -711,7 +722,7 @@ static void *buscar(void *arg) {
         int n = extrairFalas(w, cand, 64);
         int k;
         pthread_mutex_lock(&trava);
-        if (!strcmp(imdb, imdbPedido)) {
+        if (geracao == geracaoPedido) {
           nFrases = 0;
           // ESPALHADAS pelo documento, e nao as primeiras: a pagina de um filme
           // e organizada por personagem, entao as seis primeiras seriam todas
@@ -742,11 +753,11 @@ static void *buscar(void *arg) {
   // respondeu com falha 28 (tempo esgotado) para tt0468569, e a versao anterior
   // gravou o vazio. O Wikidata e um servico publico com limite de uso; isto vai
   // acontecer de novo.
-  if (!strcmp(imdb, imdbPedido) && respondeu) gravarCache();
+  if (geracao == geracaoPedido && respondeu) gravarCache();
   printf("[frases] %s: %d frases, %d fatos\n", imdb, nFrases, nFatos);
   fflush(stdout);
   pthread_mutex_unlock(&trava);
-  finalizar(imdb);
+  finalizar(geracao);
   return NULL;
 }
 
@@ -764,9 +775,10 @@ void seriefrases_abrir(const char *imdb) {
   emPortugues = 0;
   snprintf(imdbAtual, sizeof imdbAtual, "%s", id);
   snprintf(imdbPedido, sizeof imdbPedido, "%s", id);
-  abandonar = 0;
+  geracaoPedido++;
   if (!fioVivo) {
     snprintf(imdbEmCurso, sizeof imdbEmCurso, "%s", id);
+    geracaoCurso = geracaoPedido;
     fioVivo = 1;
     precisa = 1;
   }
@@ -780,14 +792,19 @@ void seriefrases_abrir(const char *imdb) {
 
 void seriefrases_fechar(void) {
   pthread_mutex_lock(&trava);
-  abandonar = 1;
+  if (imdbPedido[0]) {
+    imdbAtual[0] = imdbPedido[0] = 0;
+    geracaoPedido++;
+    nFrases = nFatos = selecionado = 0;
+    paginaWq[0] = 0; emPortugues = 0;
+  }
   pthread_mutex_unlock(&trava);
 }
 
 int seriefrases_carregando(void) {
   int v;
   pthread_mutex_lock(&trava);
-  v = fioVivo;
+  v = fioVivo && imdbPedido[0];
   pthread_mutex_unlock(&trava);
   return v;
 }

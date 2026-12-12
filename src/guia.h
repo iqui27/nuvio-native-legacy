@@ -21,6 +21,7 @@
 #define NV_GUIA_H
 #include <SDL2/SDL.h>
 #include "catalogo.h"
+#include "guiav5.h"
 #include "epg.h"
 #include <stdint.h>
 #include "gfx.h"   /* GfxRect de guia_logo_desenhar */
@@ -36,6 +37,7 @@ int  guia_visivel(void);         // qualquer um dos dois
 // no canal que esta tocando).
 void guia_focar_id(const char *id);
 void guia_reordenar(void); // presentation only; retain cached channels and focus
+int guia_canal_esporte(const char *nome, const char *grupo);
 
 // Snapshot of all loaded categories, including hidden ones. Identity excludes
 // account names/order; stale profile sessions cannot change visibility.
@@ -51,6 +53,7 @@ void guia_carregar(void);
 // Invalidate a published/in-flight guide after the suggestions setting changes.
 void guia_sugestoes_mudaram(void);
 void guia_recarregar(int limparLista);
+unsigned guia_catalog_refresh_revision(void);
 // Nova abertura de perfil: fecha a tela e invalida a carga anterior sem
 // esperar rede. O cache persistido do perfil novo continua disponivel.
 void guia_abrir_sessao(void);
@@ -61,6 +64,10 @@ void guia_abrir_sessao(void);
 int  guia_zap(const char *idAtual, int dir, CatItem *saida);
 // Igual, mas so ESPIA o alvo (banner do zapping): nao mexe na origem do pedido.
 int  guia_zap_ver(const char *idAtual, int dir, CatItem *saida);
+// Minha noite (minhanoite.h): o canal pessoal entra entre as pontas da ordem.
+int  guia_zap_da_volta(const char *idAtual, int dir);  // 1 = este CH+/- passa da ponta
+int  guia_zap_ponta(int dir, CatItem *saida);          // primeiro (dir>0) ou ultimo canal
+int  guia_pediu_minha_noite(void);                     // OK no chip "Minha noite" (consome)
 // Digitar numero na Live TV (M7): o canal que o numero leva; `aplicar` 0 so espia.
 // `fonte` recebe o nome da fonte quando o numero existe em mais de uma.
 // Canal de lista M3U por URL (M9): o app toca a URL guardada com o User-Agent e o
@@ -77,6 +84,20 @@ void guia_alternar_favorito(const char *id);
 int  guia_programa_faixa(const char *id, time_t de, time_t ate, EpgProg *out, int cap);
 int  guia_programa_proximo(const char *id, time_t t, int k, EpgProg *p);
 int  guia_programa_agora(const char *id, time_t t, EpgProg *p);
+// Faixa de programas de um canal (agora + futuros), para as telas v5.
+int  guia_programas(const char *id, time_t t, EpgProg *out, int max);
+/* Hooks of the v5 main-guide screens (guiav5ui.c): ask the app to play,
+ * preview or leave, reusing the pedido pipeline the app already polls. */
+int  guia_pedir_canal_id(const char *id);
+int  guia_pedir_preview_id(const char *id);
+void guia_fechar(void);
+// TRUE while the live preview session is running with a frame.
+int  guia_preview_no_ar(void);
+int  guia_preview_ligado(void);
+void guia_definir_preview(int ligado);
+void guia_definir_res_preferida(int opcao);
+// The id of the channel playing in the guide preview, or "".
+const char *guia_preview_id(void);
 
 void guia_evento(const SDL_Event *e);
 // 1 enquanto a recarga pedida pelo painel de addons de canais ainda corre com
@@ -130,8 +151,13 @@ void guia_preview_rect(float *x, float *y, float *w, float *h);
 // O CatItem do canal de um lembrete (e a origem para a busca de fonte): o do
 // guia quando a lista esta carregada, senao so id + nome guardados. 0 sem id.
 typedef struct { char id[80]; char nome[140]; int altura; } GuiaVariante;
-// O canal e as outras resolucoes dele na lista Xtream (ver guia.c); 0 = nao e Xtream.
+// Group variants preserve provider IDs and labels; preferred successful source first.
 int  guia_variantes(const char *id, GuiaVariante *out, int max);
+const char *guia_canal_grupo_id(const char *id);
+void guia_variante_tocou(const char *id);
+int guia_tem_variantes(const char *id);
+int guia_lembrete_achar(const char *id,time_t ini,const char *titulo);
+int guia_lembrete_alternar(const char *id,const char *nome,const char *titulo,const char *base,time_t ini,time_t fim);
 // Canais da fileira em foco para o diagnostico da Live TV; `bases` (opcional)
 // recebe o addon de cada um, `grupo` o nome da fileira.
 int  guia_canais_para_teste(GuiaVariante *out, char bases[][600], int max, char *grupo, size_t ng);
@@ -170,7 +196,47 @@ int  guia_buscar_canais(const char *alvoNorm, int *indices, int max);
 // Le a lista do cache do guia (a ultima publicada) se a sessao ainda nao tem
 // lista. Nao vai a rede. O Spotlight chama ao abrir.
 void guia_preparar_busca(void);
+int  guia_canal_numero(int i);   /* provider number of channel i, 0 outside */
+/* Source i for the guide's health sheets: name, LTV_SAUDE_* state, channels,
+ * channels with EPG, cached list and list time. 0 past the last source. */
+typedef struct { const char *nome; int saude, canais, comGuia, deCache; long long atualizada; const char *chave; } GuiaFonteSaude;
+const char *guia_canal_fonte(int i);
+int  guia_fonte_saude(int i, GuiaFonteSaude *o);
+int guia_fonte_ligada(int i);
+int guia_fonte_playback_permitida(const char *base);
+int guia_fonte_alternar(int i);
+int guia_fonte_remover(int i);
+int guia_vod_item(int i,G5Item *out);
+const char *guia_vod_origem(const char *source);
 int  guia_canal_campos(int i, const char **id, const char **nome, const char **logo,
                        const char **cat, const char **base);
+/* Unfiltered metadata for the authenticated parental rule editor only. */
+int guia_canal_logo_url(const char *id, char *dst, size_t n);
+/* Unfiltered metadata for the parental rule editor only. */
+int guia_canal_regra_campos(int i,const char **id,const char **nome,const char **logo,const char **cat,const char **base);
+
+// Bounded programme search for the Sports catalog, on the UI thread.
+unsigned guia_busca_revisao(void);
+int guia_busca_elegivel(int indice);
+int guia_busca_carregando(void);
+const char *guia_busca_conta(int indice);
+int guia_busca_programas(int indice, time_t de, time_t ate, int pular, EpgProg *out, int cap);
+
+/* Guide Wave A (Onda 2): clean display names, play telemetry / smart pin / recent channels,
+ * 3-tier Hybrid EPG + manual override, progressive state & translucent full-guide overlay. */
+const char *guia_nome_limpo(const char *raw, char *out, size_t cap);
+const char *guia_nome_tela(const char *raw, char *out, size_t cap);
+void guia_registrar_reproducao(const char *id);
+int  guia_canal_reproducoes(const char *id);
+int  guia_sugerir_fixar(const char *id);
+void guia_sugestao_fixar_dispensar(const char *id);
+int  guia_canais_recentes(int *indices, int max);
+int  guia_fixar_id(const char *id, int fixar);
+int  guia_canal_epg_estado(const char *id);
+int  guia_epg_carregando(void);
+int  guia_canal_epg_tier(const char *id, char *fonte_nome, size_t n);
+void guia_epg_manual_definir(const char *id, const char *gf, const char *gid);
+void guia_overlay_completo_abrir(int transparente);
+int  guia_overlay_transparente(void);
 
 #endif

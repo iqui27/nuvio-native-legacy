@@ -230,12 +230,14 @@ static void aj2MenuValor(int sec, char *b, size_t n) {
       snprintf(b, n, "%s", i18n(home && pag ? "Trailer na home e na página" : pag ? "Trailer: só na página"
                                 : home ? "Trailer: só na home" : "Trailer automático desligado"));
       return; }
-    case AJS_APARENCIA:   // "Frost · Vidro ligado"
-      snprintf(b, n, "%s · %s", i18n(textoValor(AJ_FUNDO)), i18n(lig(AJ_VIDRO) ? "Vidro ligado" : "Sem vidro"));
+    case AJS_APARENCIA:
+      snprintf(b, n, "%s · %s", i18n(textoValor(AJ_FUNDO)),
+               i18n(layout_tv_ativo() ? (valor[AJ_VIDRO] == 1 ? "Sólido" : "Automática")
+                                      : (lig(AJ_VIDRO) ? "Vidro ligado" : "Sem vidro")));
       return;
     case AJS_REPRODUCAO:   // "4K · Fonte: o Nuvio escolhe"
       snprintf(b, n, "%s · %s", i18n(textoValor(AJ_QUALIDADE)),
-               i18n(lig(AJ_FONTE_MANUAL) ? "Fonte: você escolhe" : "Fonte: o Nuvio escolhe"));
+               i18n(lig(AJ_FONTE_MANUAL) ? "Fonte: você escolhe" : "Fonte automática"));
       return;
     case AJS_FONTES: snprintf(b, n, "%s", ajEstadoAcao(AJ_ADDONS)); return;
     case AJS_IDIOMAS: {   // "Portugues · Audio: Original do titulo"
@@ -304,7 +306,7 @@ static void aj2MenuAtualizar(float dt) {
     if (alvo > fim - janela + AJ2_MENU_FADE) alvo = fim - janela + AJ2_MENU_FADE;
     if (alvo < 0) alvo = 0;
 #ifdef NV_TOUCH_UI
-    if (ajTelaCheia() && ajToqueLivre[AJT_MENU]) aj2MRolV = 0.0f;
+    if (ajRolagemLivre() && ajToqueLivre[AJT_MENU]) aj2MRolV = 0.0f;
     else
 #endif
     if (!aj2MIni || red) { aj2MRol = alvo; aj2MRolV = 0; }
@@ -352,7 +354,7 @@ static void aj2DesenharMenu(const Aj2Pose *p) {
   if (p->mA <= 0.003f) return;
   aj2MenuMedir();
 #ifdef NV_TOUCH_UI
-  if (ajTelaCheia() && !ajModalAberto() && !uxEditor && p->mA > 0.1f && p->mS > 0.0f) {
+  if (ajRolagemLivre() && !ajModalAberto() && !uxEditor && p->mA > 0.1f && p->mS > 0.0f) {
     GfxRect r = aj2MenuToqueRect((GfxRect){m.x, topo, m.w, base - topo}, m, p);
     ajToqueRegistrar(AJT_MENU, r, &aj2MRol, aj2MenuY(n - 1) + aj2MH[n - 1] - (base - topo) + AJ2_MENU_FADE, aj2MRol, 0);
     if (ajToqueN) ajToqueRegioes[ajToqueN - 1].escala *= p->mS;
@@ -370,7 +372,7 @@ static void aj2DesenharMenu(const Aj2Pose *p) {
       if (ajVid()) gfx_cor(r, 38.0f / r.h, 1, 1, 1, 0.14f);
       else {
         gfx_rect((GfxRect){ r.x - 10, r.y + 2, r.w + 20, r.h + 26 }, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.30f);
-        gfx_cor(r, 38.0f / r.h, 0.169f, 0.176f, 0.204f, 1);
+        gfx_cor(r, 38.0f / r.h, NV_COR_FOCO_RGB, 1);
       }
       gfx_cor(r, 38.0f / r.h, ar, ag, ab, 0.14f);
     }   // um toque leve do acento
@@ -537,6 +539,7 @@ static void aj2DicasAlvo(const char *k, float x, float yc, float kw, float kh) {
 // foram desenhados pelo rodape de verdade).
 static float aj2DicasLinha(const AjDica *d, int n, float x, float yc, TxtEstilo ek, float kh, float kmin,
                            float kpad, TxtEstilo el, float g1, float g2, int desenha, float a) {
+  if (layout_desktop_ativo() || ajTelaCheia()) return 0;
   int i;
   float x0 = x;
   for (i = 0; i < n; i++) {
@@ -563,11 +566,12 @@ static float aj2PreviaCategoria(int sec, float x, float y, float w, float h);
 static float aj2PreviaCategoria(int sec, float x, float y, float w, float h) {
   float cheia = w * 9.0f / 16.0f;
   if (h >= cheia - 0.5f) return ajVisualCena(sec, -1, x, y, w);
-  // Sem altura para o 16:9 (Ajustes grandes): o quadro encolhe por cima e por
-  // baixo, a cena fica no meio.
-  gfx_recorte(x, y, w, h);
-  ajVisualCena(sec, -1, x, y - (cheia - h) * 0.5f, w);
-  gfx_sem_recorte();
+  // Sem altura para o 16:9 (Ajustes grandes): encaixa pela altura mantendo 16:9.
+  { float sw = h * 16.0f / 9.0f, r = 22.0f * (h / 360.0f) / h;
+    gfx_cor((GfxRect){ x, y, w, h }, r, 0.075f, 0.082f, 0.102f, 1.0f);
+    gfx_recorte(x, y, w, h);
+    ajVisualCena(sec, -1, x + (w - sw) * 0.5f, y, sw);
+    gfx_sem_recorte(); }
   return h;
 }
 // Os cartoes da linha Fundo: a tela de cada modo, gerada (2.0.2, sem foto).
@@ -705,7 +709,7 @@ static void aj2TopoTexto(int t, char *b, size_t n, char *det, size_t nd) {
 }
 static const char *aj2TopoIcone(int t) {
   return t == AJ2_T_BUSCA ? "aj_search" : t == AJ2_T_AV ? (lig(AJ_AVANCADAS) ? "aj_eye" : "aj_eye-off")
-       : t == AJ2_T_PERFIL ? "aj_user-round" : t == AJ2_T_DIF ? "aj_rotate-ccw-clock" : t == AJ2_T_TOUR ? "aj_sparkles" : "aj_life-buoy";
+       : t == AJ2_T_PERFIL ? "aj_user-round" : t == AJ2_T_DIF ? "aj_rotate-ccw-clock" : t == AJ2_T_TOUR ? "aj_sparkles" : "aj_farol";
 }
 static float aj2LayoutSegW(TxtEstilo e, float ico);
 static float aj2TopoLargura(int t) {
@@ -728,6 +732,13 @@ static GfxRect aj2TopoRetratoR(int t) {
   }
   return (GfxRect){x, aj2GradeDescY() + (t == AJ2_T_TOUR ? 0.0f : AJ2_G_DESC + 20.0f), fim - x, AJ2_G_DESC};
 }
+static const char *aj2DescobertaTit(int t) { return t == AJ2_T_TOUR ? "O que o Nuvio faz?" : FT_NOME; }
+static const char *aj2DescobertaSub(int t) { return t == AJ2_T_TOUR ? "Tour pelas funções, com atalho para ligar cada uma" : "TV lenta, sem som, legenda errada"; }
+// tile 65 plus the paddings of aj2GradeDescoberta, and the longer text line
+static float aj2DescobertaLargura(int t) {
+  float a = (float)txt_largura(TXT_V3_DESC, aj2DescobertaTit(t)), b = (float)txt_largura(TXT_V3_SUB, aj2DescobertaSub(t));
+  return 25 + 65 + 25 + (a > b ? a : b) + 34;
+}
 static GfxRect aj2TopoR(int t) {
   if (!aj2TopoVisivel(t)) return (GfxRect){0};
   if (ajRetrato()) return aj2TopoRetratoR(t);
@@ -739,15 +750,20 @@ static GfxRect aj2TopoR(int t) {
   // Drop the optional Advanced state before shortening Search or the profile name.
   if (wb + gap + wa + wp + wd + wl > fim - x)
     wa = 30 + 34 + 16 + (float)txt_largura(TXT_V3_CHIP, i18n("Avançadas")) + 32;
-  if (wb + gap + wa + wp + wd + wl > fim - x) { wb = fim - x - gap - wa - wp - wd - wl; if (wb < 240) wb = 240; }
+  if (wb + gap + wa + wp + wd + wl > fim - x) { wb = fim - x - gap - wa - wp - wd - wl; if (wb < aj2TopoLargura(AJ2_T_BUSCA)) wb = aj2TopoLargura(AJ2_T_BUSCA); }
   if (wb + gap + wa + wp + wd + wl > fim - x) { float k = (fim - x - gap - wb) / (wa + wp + wd + wl); wa *= k; wp *= k; wd *= k; wl *= k; }
   if (t == AJ2_T_BUSCA) return (GfxRect){ x, y, wb, AJ2_G_CHIP };
   if (t == AJ2_T_AV) return (GfxRect){ x + wb + 20, y, wa, AJ2_G_CHIP };
   if (t == AJ2_T_PERFIL) return (GfxRect){ x + wb + 20 + wa + 20, y, wp, AJ2_G_CHIP };
   if (t == AJ2_T_DIF) return (GfxRect){ x + wb + 20 + wa + 20 + wp + 20, y, wd, AJ2_G_CHIP };
   if (t == AJ2_T_LAYOUT) return (GfxRect){ fim - wl, y, wl, AJ2_G_CHIP };
-  if (t == AJ2_T_TOUR) return (GfxRect){ x, aj2GradeDescY(), 2 * cw + AJ2_G_VAO, AJ2_G_DESC };
-  return (GfxRect){ x + 2 * (cw + AJ2_G_VAO), aj2GradeDescY(), cw, AJ2_G_DESC };
+  // "Resolver um problema" did not fit one column ("Resolver um..."): it takes
+  // what it needs from the guide card, which has room to spare.
+  { float wr = aj2DescobertaLargura(AJ2_T_RESOLVER), wt = fim - x - AJ2_G_VAO;
+    if (wr < cw) wr = cw;
+    if (wr > wt - cw) wr = wt - cw;
+    if (t == AJ2_T_TOUR) return (GfxRect){ x, aj2GradeDescY(), wt - wr, AJ2_G_DESC };
+    return (GfxRect){ fim - wr, aj2GradeDescY(), wr, AJ2_G_DESC }; }
 }
 static void aj2GradeAtualizar(float dt) {
   uxLayoutDisponibilidade();
@@ -778,24 +794,27 @@ static GfxRect aj2GradeSuperficie(GfxRect r, float raio, float k, float cresce, 
   return r;
 }
 // Texto que troca para a tinta do acento conforme o foco.
-static void aj2GradeTexto(TxtEstilo e, const char *s, float x, float yc, float maxW, float alNormal, float k) {
-  int ti = ajTinta();
-  TxtLinha a = ajTxtC(e, s, maxW), b = txt_linha_corta(e, s, ti, ti, ti, 255, maxW);
+static void aj2GradeTexto(TxtEstilo e, const char *s, float x, float yc, float maxW, float alNormal, float alFoco, float k) {
+  unsigned tinta = ajustes_tinta_preenchimento(18, 255);
+  TxtLinha a = ajTxtC(e, s, maxW), b = txt_linha_corta(e, s, GFX_RGB_BYTES(tinta), 255, maxW);
   if (k < 0.99f) txt_desenhar_alpha(a, x, yc - a.h * 0.5f, alNormal * (1.0f - k));
-  if (k > 0.01f) txt_desenhar_alpha(b, x, yc - b.h * 0.5f, (alNormal > 0.9f ? 1.0f : 0.80f) * k);
+  if (k > 0.01f) txt_desenhar_alpha(b, x, yc - b.h * 0.5f, alFoco * k);
 }
 static void aj2GradeIcone(const char *ic, float x, float y, float lado, float k) {
-  float tinta = ajTinta() / 255.0f;
   if (k < 0.99f) ajIcone(ic, x, y, lado, 0.9f * (1.0f - k));
-  if (k > 0.01f) gfx_icone((GfxRect){ x, y, lado, lado }, ic, tinta, tinta, tinta, k);
+  if (k > 0.01f) {
+    unsigned tinta = ajustes_tinta_preenchimento(18, 255);
+    gfx_icone((GfxRect){ x, y, lado, lado }, ic, GFX_RGB_NORMALIZADO(tinta), k);
+  }
 }
 // #339: o segmentado "Painel | Lista" (pilula do indice e cabecalho da
 // categoria). Fundo neutro e, em foco, o acento com o halo (a linguagem das
 // pilulas); o lado escolhido ganha uma pilula clara por dentro. Sem
 // animacao: a troca e instantanea, o arranjo inteiro muda junto.
-static const char *aj2LayoutRot(int i) { return i ? "Lista" : "Painel"; }
+// Icon only: the two words pushed the four pills of the index into "Pai..."
+// and "Perfil:..." (ajustes UX M1); the chosen side is the lit one.
 static const char *aj2LayoutIco(int i) { return i ? "aj_layout-list" : "aj_layout-dashboard"; }
-static float aj2LayoutSegLado(TxtEstilo e, float ico, int i) { return 22.0f + ico + 10.0f + (float)txt_largura(e, aj2LayoutRot(i)) + 24.0f; }
+static float aj2LayoutSegLado(TxtEstilo e, float ico, int i) { (void)e; (void)i; return 22.0f + ico + 22.0f; }
 static float aj2LayoutSegW(TxtEstilo e, float ico) { return 12.0f + aj2LayoutSegLado(e, ico, 0) + aj2LayoutSegLado(e, ico, 1); }
 static void aj2LayoutSeg(GfxRect r0, TxtEstilo e, float ico, float k) {
   GfxRect r = aj2GradeSuperficie(r0, r0.h * 0.5f, k, 3.0f, 0.35f, 1);
@@ -812,7 +831,6 @@ static void aj2LayoutSeg(GfxRect r0, TxtEstilo e, float ico, float k) {
       if (k > 0.01f) gfx_cor(q, 0.5f, ti, ti, ti, 0.22f * k);
     }
     aj2GradeIcone(aj2LayoutIco(i), xi, yc - ico * 0.5f, ico, k);
-    aj2GradeTexto(e, aj2LayoutRot(i), xi + ico + 10.0f, yc, x + lw - (xi + ico + 10.0f) - 12.0f, i == lista ? 1.0f : 0.55f, k);
     x += lw;
   }
 }
@@ -831,16 +849,15 @@ static void aj2GradePilula(int t) {
   { TxtEstilo e = t == AJ2_T_BUSCA ? TXT_V3_CHIP_R : TXT_V3_CHIP;
     float wb = (float)txt_largura(e, b);
     if (wb > livre) wb = livre;
-    aj2GradeTexto(e, b, x, yc, livre, t == AJ2_T_BUSCA ? 0.62f : 1.0f, k);
-    if (d[0] && livre - wb > 40) aj2GradeTexto(TXT_V3_CHIP_R, d, x + wb + 8, yc, livre - wb - 8, 0.55f, k); }
+    aj2GradeTexto(e, b, x, yc, livre, t == AJ2_T_BUSCA ? 0.62f : 1.0f, 1.0f, k);
+    if (d[0] && livre - wb > 40) aj2GradeTexto(TXT_V3_CHIP_R, d, x + wb + 8, yc, livre - wb - 8, 0.55f, 0.80f, k); }
 }
 // "O que o Nuvio faz?" e "Resolver um problema": ladrilho, titulo (com o selo
 // vermelho de novidades no do guia) e a frase.
 static void aj2GradeDescoberta(int t) {
   float k = aj2Suave(aj2TF[t]);
   GfxRect r = aj2GradeSuperficie(aj2TopoR(t), 22.0f, k, 6.0f, 0.42f, 0);
-  const char *tit = t == AJ2_T_TOUR ? "O que o Nuvio faz?" : "Resolver um problema";
-  const char *sub = t == AJ2_T_TOUR ? "Tour pelas funções, com atalho para ligar cada uma" : "TV lenta, sem som, legenda errada";
+  const char *tit = i18n(aj2DescobertaTit(t)), *sub = i18n(aj2DescobertaSub(t));
   float tile = 65.0f, x = r.x + 25, tw;
   GfxRect tr = { x, r.y + (r.h - tile) * 0.5f, tile, tile };
   gfx_cor(tr, 17.0f / tile, 1, 1, 1, 0.08f + 0.10f * k);
@@ -849,7 +866,7 @@ static void aj2GradeDescoberta(int t) {
   tw = r.x + r.w - 28 - x;
   { TxtLinha l = ajTxtC(TXT_V3_DESC, tit, tw);
     float yc = r.y + r.h * 0.5f - 19.0f;
-    aj2GradeTexto(TXT_V3_DESC, tit, x, yc, tw, 1.0f, k);
+    aj2GradeTexto(TXT_V3_DESC, tit, x, yc, tw, 1.0f, 1.0f, k);
     if (t == AJ2_T_TOUR && guiaNovos() > 0) {
       char nb[48], up[64];
       float bw;
@@ -862,7 +879,7 @@ static void aj2GradeDescoberta(int t) {
         txt_tracking(TXT_V2_KICK, up, 255, 255, 255, br.x + 11, br.y + (32 - 23) * 0.5f, 1, 2.0f);
       }
     } }
-  aj2GradeTexto(TXT_V3_SUB, sub, x, r.y + r.h * 0.5f + 21.0f, tw, 0.62f, k);
+  aj2GradeTexto(TXT_V3_SUB, sub, x, r.y + r.h * 0.5f + 21.0f, tw, 0.62f, 0.80f, k);
 }
 // O valor vivo de cada categoria (aj2MenuValor) com a tinta do foco.
 static void aj2GradeCartaoDesenhar(int s, float f) {
@@ -872,26 +889,41 @@ static void aj2GradeCartaoDesenhar(int s, float f) {
   const char *nome = aj2MenuTitulo(j);
   TxtEstilo en = TXT_V3_NOME;
   GfxRect r = aj2GradeSuperficie(aj2GradeCartao(s), 20.0f, k, 7.0f, 0.45f, 0);
+  if (k > 0.01f) gfx_cor(r, 20.0f / r.h, 0.949f, 0.949f, 0.933f, k);
   // O ladrilho do icone (60 x 60 no mockup, raio 14).
   tile = r.h - 50.0f > 75.0f ? 75.0f : r.h - 50.0f;
   { GfxRect tr = { r.x + 25.0f, r.y + (r.h - tile) * 0.5f, tile, tile };
     float ico = tile * 0.50f;
     gfx_cor(tr, 17.0f / tile, 1, 1, 1, 0.07f + 0.12f * k);
-    aj2GradeIcone(aj2MenuIcone(j), tr.x + (tile - ico) * 0.5f, tr.y + (tile - ico) * 0.5f, ico, k); }
+    gfx_icone((GfxRect){ tr.x + (tile - ico) * 0.5f, tr.y + (tile - ico) * 0.5f, ico, ico },
+              aj2MenuIcone(j), 0.953f - 0.86f * k, 0.949f - 0.85f * k, 0.937f - 0.83f * k, 0.9f); }
   tx = r.x + 25.0f + tile + 25.0f;
   tw = r.x + r.w - 25.0f - tx;
   aj2MenuValor(s, vb, sizeof vb);
+  // A value that does not fit loses its last " · part" instead of ending in "Fonte..."
+  { char *c;
+    while ((float)txt_largura(TXT_V3_VALOR, vb) > tw && (c = strstr(vb, " · ")) != NULL) {
+      char *u = c;
+      while ((c = strstr(c + 1, " · ")) != NULL) u = c;
+      *u = 0;
+    } }
   // O nome inteiro, sempre: numa linha; em duas (alemao, russo) no mesmo corpo.
-  { int linhas = (float)txt_largura(en, nome) > tw ? 2 : 1, ti = ajTinta();
+  { int linhas = (float)txt_largura(en, nome) > tw ? 2 : 1, ti = 24;
     float lineH = fmaxf(44.0f, (float)ajTxt(en, nome).h + 2.0f);
     float nomeH = linhas == 1 ? 50.0f : lineH * 2.0f, valH = vb[0] && linhas == 1 ? 40.0f : 0.0f;
     y = r.y + (r.h - nomeH - (valH > 0 ? 4.0f + valH : 0)) * 0.5f;
-    if (linhas == 1) aj2GradeTexto(en, nome, tx, y + 25.0f, tw, 1.0f, k);
+    if (linhas == 1) {
+      TxtLinha l = txt_linha_corta(en, nome, (int)(243 - 219 * k), (int)(242 - 218 * k), (int)(239 - 215 * k), 255, tw);
+      txt_desenhar(l, tx, y + 25.0f - l.h * 0.5f);
+    }
     else {
       if (k < 0.99f) txt_bloco(en, nome, 243, 242, 239, tx, y, tw, lineH, 1.0f - k, 2);
       if (k > 0.01f) txt_bloco(en, nome, ti, ti, ti, tx, y, tw, lineH, k, 2);
     }
-    if (valH > 0) aj2GradeTexto(TXT_V3_VALOR, vb, tx, y + nomeH + 4.0f + valH * 0.5f, tw, 0.62f, k); }
+    if (valH > 0) {
+      TxtLinha l = txt_linha_corta(TXT_V3_VALOR, vb, (int)(243 - 219 * k), (int)(242 - 218 * k), (int)(239 - 215 * k), 255, tw);
+      txt_desenhar_alpha(l, tx, y + nomeH + 4.0f + (valH - l.h) * 0.5f, 0.62f);
+    } }
 }
 // --- O INDICE EM LISTA (#339, Ajustes › Aparencia › Layout dos Ajustes) -------------
 // "La pantalla de ajustes anterior, la de las filas uno abajo de la otra, era muy
@@ -963,7 +995,7 @@ static void aj2LAtualizar(float dt) {
   } else if (total > jan && focoIndice && uxTopo >= 0) alvo = 0;
   else if (total > jan) alvo = aj2LRol;
 #ifdef NV_TOUCH_UI
-  if (ajTelaCheia() && ajToqueLivre[AJT_INDICE]) aj2LRol = anim_clamp(aj2LRol, 0.0f, fmaxf(0.0f, total - jan));
+  if (ajRolagemLivre() && ajToqueLivre[AJT_INDICE]) aj2LRol = layout_scroll_assentar(aj2LRol,0,fmaxf(0,total-jan),dt);
   else
 #endif
   if (ajustes_animacoes_reduzidas()) aj2LRol = alvo;
@@ -978,7 +1010,7 @@ static float aj2LMascara(float yc) {
 }
 static void aj2LLinha(int sec, float f, float a) {
   GfxRect r = aj2LLinhaR(sec);
-  float k = aj2Suave(f), yc = r.y + aj2LRh * 0.5f, x = aj2LTextoX(r), xDir = r.x + r.w - 26.0f, tinta = ajTinta() / 255.0f;
+  float k = aj2Suave(f), yc = r.y + aj2LRh * 0.5f, x = aj2LTextoX(r), xDir = r.x + r.w - 26.0f;
   float grupo = gfx_opacidade_grupo;
   int j = sec + 2;
   char vb[200];
@@ -999,22 +1031,25 @@ static void aj2LLinha(int sec, float f, float a) {
   { float xv = xDir - 22.0f;
     float wNome = (float)txt_largura(TXT_V3_DESC, aj2MenuTitulo(j));
     if (k < 0.99f) ajIcone("aj_chevron-right", xv, yc - 11.0f, 22.0f, 0.32f * (1.0f - k));
-    if (k > 0.01f) gfx_icone((GfxRect){ xv, yc - 11.0f, 22.0f, 22.0f }, "aj_chevron-right", tinta, tinta, tinta, 0.85f * k);
+    if (k > 0.01f) {
+      unsigned tinta = ajustes_tinta_preenchimento(18, 255);
+      gfx_icone((GfxRect){ xv, yc - 11.0f, 22.0f, 22.0f }, "aj_chevron-right", GFX_RGB_NORMALIZADO(tinta), 0.85f * k);
+    }
     xv -= 18.0f;
     aj2MenuValor(sec, vb, sizeof vb);
     if (vb[0]) {
       float livre = xv - (x + wNome + 48.0f);
       if (livre > 120.0f) {
         TxtLinha l = ajTxtC(TXT_V3_VALOR, vb, livre);
-        aj2GradeTexto(TXT_V3_VALOR, vb, xv - l.w, yc, livre, 0.62f, k);
+        aj2GradeTexto(TXT_V3_VALOR, vb, xv - l.w, yc, livre, 0.62f, 0.80f, k);
       }
     }
-    aj2GradeTexto(TXT_V3_DESC, aj2MenuTitulo(j), x, yc, xv - x - 20.0f, 1.0f, k); }
+    aj2GradeTexto(TXT_V3_DESC, aj2MenuTitulo(j), x, yc, xv - x - 20.0f, 1.0f, 1.0f, k); }
   // a frase da categoria, aberta embaixo do nome
   if (k > 0.01f) {
-    int ti = ajTinta();
+    unsigned tinta = ajustes_tinta_preenchimento(18, 255);
     float w = r.w - (x - r.x) - 60.0f;
-    txt_bloco(TXT_V3_SUB, aj2LDesc(sec), ti, ti, ti, x, yc + aj2LRh * 0.5f - 12.0f, w, AJ2_L_DLH, 0.80f * k * k, 2);
+    txt_bloco(TXT_V3_SUB, aj2LDesc(sec), GFX_RGB_BYTES(tinta), x, yc + aj2LRh * 0.5f - 12.0f, w, AJ2_L_DLH, 0.80f * k * k, 2);
   }
   gfx_opacidade_grupo = grupo;
 }
@@ -1092,7 +1127,7 @@ static void aj2DesenharGrade(float a) {
   ajPaginaIlha(g, 40.0f, 1);
   if (a >= 0.999f && !ajModalAberto() && !uxEditor) {
 #ifdef NV_TOUCH_UI
-    if (ajTelaCheia() && (aj2Lista() || ajRetrato())) {
+    if (ajRolagemLivre() && (aj2Lista() || ajRetrato())) {
       float total; aj2LYRel(0, &total);
       ajToqueRegistrar(AJT_INDICE, (GfxRect){g.x, aj2LTopo(), g.w, aj2LBase() - aj2LTopo()},
                        &aj2LRol, total - (aj2LBase() - aj2LTopo()), aj2LRol, 0);
@@ -1150,7 +1185,7 @@ static void aj2DesenharGrade(float a) {
         desc = sec < (int)(sizeof SECAO_AJUDA / sizeof *SECAO_AJUDA) ? SECAO_AJUDA[sec] : TELA[secIni[sec]].sub;
       }
       float lineH = fmaxf(39.0f, (float)ajTxt(TXT_V3_SUB, desc ? desc : "").h + 2.0f);
-      int maxLines = (int)floorf((fim - 64.0f - topo) / lineH);
+      int maxLines = (int)floorf((fim - 46.0f - topo) / lineH);   // stop above the keys row
       if (desc && maxLines > 0) ajBloco(TXT_V3_SUB, desc, c.x, topo, c.w, lineH, 0.70f, maxLines);
       // as duas teclas; so o OK quando a coluna nao comporta as duas (alemao a 100%)
       { int nd = aj2DicasLinha(d, 2, 0, 0, TXT_V2_KBD20, 40, 44, 9, TXT_V2_26, 10, 28, 0, 1) > c.w ? 1 : 2;
@@ -1311,4 +1346,3 @@ static Aj2Pose aj2PoseAgora(void) {
   if (red) { p.mS = p.lS = p.eS = 1.0f; p.mDx = p.lDx = p.eDx = p.iDx = 0.0f; }
   return p;
 }
-

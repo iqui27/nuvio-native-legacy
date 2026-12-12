@@ -258,6 +258,12 @@ int  recomenda_remover_contato(const char *id);
 
 // Frase do modelo `i` em portugues (a chave de i18n). NULL fora da faixa.
 const char *recomenda_modelo(int i);
+// A frase de (modelo, texto). Texto livre que e uma cena marcada (marcacena.h)
+// sai como "Cena marcada em 1:02:03" no idioma da TV.
+const char *rec_frase_texto(int modelo, const char *texto);
+// 1 uma vez quando o cartao que acabou de pedir a abertura era uma cena marcada.
+int recomenda_pediu_cena(char *imdb, size_t tam, int *t, int *e, int *seg, int *dur);
+int recomenda_cena_de(const char *imdb, int *t, int *e, int *seg, int *dur);
 
 // Frase JA PRONTA de uma recomendacao: o modelo traduzido, ou o texto livre
 // como veio. Nunca NULL. Compartilhada com quem desenha a aba Social, para as
@@ -526,6 +532,9 @@ void rec_nome_exibicao(char *dst, size_t tam, const char *nome, const char *id);
 
 // O meu nome como os amigos o veem (resposta do servidor; "" antes do 1o ciclo).
 const char *recomenda_meu_nome(void);
+// O id social deste perfil ("nuvio:<sub>" ou "nuvio:<sub>:<n>"), "" antes do
+// primeiro /v1/eu. O Watch Together reconhece a propria cadeira na sala por ele.
+const char *recomenda_meu_id(void);
 // O que eu digitei como nome de exibicao ("" = uso o nome do perfil).
 const char *recomenda_minha_exibicao(void);
 // Enfileira POST /v1/eu/nome. "" volta ao nome do perfil. 1 = enfileirou.
@@ -564,6 +573,10 @@ void recomenda_ao_mudar_alcance(void (*fn)(int nivel));
 int  recomenda_cabecalhos(const char **cab, char *aut, size_t na, char *via, size_t nv,
                           char *perfil, size_t np);
 
+// Immutable local snapshot for queued requests; never refreshes over HTTP.
+int recomenda_cabecalhos_local(const char **cab, char *aut, size_t na, char *via, size_t nv,
+                               char *perfil, size_t np);
+
 // --- ATIVIDADE DO PLAYER (contrato com o agente do player) --------------------
 //
 // O player preenche e chama recomenda_atividade(); o modulo decide se sai (so
@@ -590,7 +603,8 @@ enum { REC_ACAO_INICIO = 1,     // comecou (nosso) / "assistindo agora" (Trakt)
        REC_ACAO_ABANDONO,
        REC_ACAO_REACAO,         // `reacao` 1/0/-1
        REC_ACAO_SALVO,
-       REC_ACAO_NOTA };         // nota de tracker (`nota` 0-100)
+       REC_ACAO_NOTA,           // nota de tracker (`nota` 0-100)
+       REC_ACAO_JUNTO };        // assistiram juntos (Watch Together); `com` = os outros
 typedef struct {
   int  fonte, acao;
   int  agora;           // explicit watching response; a check-in alone is not live
@@ -608,6 +622,7 @@ typedef struct {
   int  reacao;          // so REC_ACAO_REACAO
   int  nota;            // so REC_ACAO_NOTA
   long long id;         // id do evento no nosso servidor (0 nas outras fontes)
+  char com[96];         // so REC_ACAO_JUNTO: "Rafa, Fabi" (quem tambem aparece)
   int  eps;             // REC_ACAO_FIM de serie agrupado no servidor: episodios distintos
   int  temReacFim, reacFim;   // REC_ACAO_FIM: a reacao que veio junto (1/0/-1), se veio
 } RecEvento;
@@ -641,6 +656,12 @@ enum { REC_REC_ENTREGUE = 0, REC_REC_ABERTA, REC_REC_COMECOU, REC_REC_TERMINOU,
 #define REC_AMIGO_GOSTOU 10
 #define REC_AMIGO_RECS   20
 typedef struct {
+  char pessoaId[96], pessoaNome[64], pessoaAvatar[256], imdb[24], midia[8], texto[512];
+  int  nota10, tags, spoiler;
+  long long atualizado;
+} RecResenha;
+
+typedef struct {
   char id[96];          // o que foi pedido (contato) ou "pub:<handle>"
   char nome[64];
   char avatar[256];     // vazio para amigo de amigo
@@ -667,6 +688,13 @@ typedef struct {
   // (antigo) — a tela mostra "desconhecido", nunca zero.
   int  temCmp, filmesTotal, filmesIguais, seriesTotal, seriesIguais;
   int  comumFilmes, comumSeries, cobEu, cobEle;
+  // Onda 4: conquistas, resenhas e generos em comum (quando compartilha).
+  int  nConquistas;
+  struct { char chave[88], nome[96]; int nivel, vistos, total; long long quando; } conquistas[6];
+  int  nResenhas;
+  RecResenha resenhas[6];
+  char generos[2][48];
+  int  nGeneros;
 } RecAmigo;
 
 // Enfileira a leitura. Se o cache em disco for desta pessoa, ele ja fica
@@ -677,6 +705,12 @@ void recomenda_fundir_respostas(const char *corpo);
 int  recomenda_amigo_pedir(const char *id);
 int  recomenda_amigo(RecAmigo *saida);    // 1 = ha dados (cache ou novos)
 int  recomenda_amigo_estado(void);        // REC_SOC_* (NADA/INDO/OK/FALHA/NAO_ACHOU/NEGADO)
+
+// Resenhas por titulo (GET /v1/resenhas?imdb=tt... e POST /v1/resenha).
+void recomenda_resenhas_pedir(const char *imdb);
+int  recomenda_resenhas(const char *imdb, RecResenha *saida, int max);
+int  recomenda_resenha_enviar(const char *imdb, const char *midia, int nota10, int tags,
+                              const char *texto, int spoiler, int visivel);
 
 // --- IDENTIDADE UNIFICADA (F08) -----------------------------------------------
 // Contrato: docs/releases/1.8.0/F08-SOCIAL-IDENTIDADE.md. A pessoa canonica e o

@@ -54,6 +54,9 @@ int prog_ler(ProgRegistro *saida, int max) { (void)saida; (void)max; return 0; }
 int prog_gravar_local(const char *imdb, int t, int e, double p, double d, int tocou) {
   (void)imdb; (void)t; (void)e; (void)p; (void)d; (void)tocou; return 0;
 }
+int prog_gravar_local_video(const char *imdb, int t, int e, double p, double d, int tocou, const char *videoId) {
+  (void)videoId; return prog_gravar_local(imdb, t, e, p, d, tocou);
+}
 
 // --- APOIO -------------------------------------------------------------------
 static int existe(const char *dir, const char *nome) {
@@ -143,6 +146,67 @@ int main(void) {
     cat_definir_tudo(estadoItens, 4, &vazio, 1);   // restaura o que os proximos casos usam
   }
 
+  // Ao carregar o cache, as fileiras dinâmicas e seus itens exclusivos somem.
+  {
+    CatItem privado = *cat_item(0), copia;
+    snprintf(privado.imdb, sizeof privado.imdb, "tt999001");
+    CatFileira sense = { .chave = CAT_PREFIXO_SENSE_USR "cache" };
+    CatFileira farol = { .chave = CAT_PREFIXO_FAROL "cache" };
+    confere("publicou fileiras dinâmicas", cat_publicar_fileira_extra(&sense, &privado, 1) &&
+            cat_publicar_fileira_extra(&farol, &privado, 1));
+    confere("gravou cache com fileiras dinâmicas", cat_gravar_cache(dirPacote));
+    confere("reabre sem itens exclusivos das fileiras removidas", cat_ler_cache(dirPacote) &&
+            cat_n() == 4 && !cat_copiar_item(4, &copia));
+    semearCatalogo("alice");
+  }
+
+  // Cache v11 da r2: quatro itens públicos e o item exclusivo de uma fileira
+  // Sense ocultada antes da gravação. O payload não guarda a janela dessa
+  // fileira, nem informa de onde veio o quinto item.
+  {
+    CatItem lote[5], copia;
+    CatFileira visivel = *cat_fileira(0);
+    char caminho[700];
+    unsigned versaoR2 = 11;
+    for (int i = 0; i < 4; i++) lote[i] = *cat_item(i);
+    lote[4] = (CatItem){ .imdb = "tt9000001", .titulo = "Privado", .tipo = "movie" };
+    cat_definir_tudo(lote, 5, &visivel, 1);
+    confere("gravou payload compatível com cache da r2", cat_gravar_cache(dirPacote));
+    snprintf(caminho, sizeof caminho, "%s/catalogo-rede.bin", dirDados);
+    FILE *cache = fopen(caminho, "r+b");
+    assert(cache && fseek(cache, sizeof versaoR2, SEEK_SET) == 0);
+    assert(fwrite(&versaoR2, sizeof versaoR2, 1, cache) == 1 && fclose(cache) == 0);
+    cat_definir_tudo(NULL, 0, NULL, 0);
+    (void)cat_ler_cache(dirPacote);
+    confere("cache da r2 não expõe item Sense sem origem", !cat_copiar_item(4, &copia));
+    snprintf(usuarioAtual, sizeof usuarioAtual, "uuid-do-bob");
+    cat_descartar_fileiras_sense();
+    confere("troca de conta não recupera item Sense da r2", !cat_copiar_item(4, &copia));
+    snprintf(usuarioAtual, sizeof usuarioAtual, "uuid-da-alice");
+
+    // O cache atual pode guardar itens públicos de fileiras ocultas.
+    visivel.n = 3;
+    CatFileira fileiras[] = {visivel, {.chave = "addon_oculto", .ini = 3, .n = 1},
+                             {.chave = CAT_PREFIXO_SENSE_USR "oculta", .ini = 4, .n = 1}};
+    cat_definir_tudo(lote, 5, fileiras, 3);
+    cat_republicar_fileiras(fileiras, 1);
+    confere("gravou o cache com as duas fileiras ocultas", cat_gravar_cache(dirPacote));
+    cat_definir_tudo(NULL, 0, NULL, 0);
+    confere("cache atual mantém item público oculto e descarta item Sense oculto",
+            cat_ler_cache(dirPacote) && cat_copiar_item(3, &copia) &&
+            !strcmp(copia.imdb, lote[3].imdb) && !cat_copiar_item(4, &copia));
+    // Uma janela também pode ter referência simultânea de outra fileira.
+    CatFileira compartilhadas[] = {fileiras[0], fileiras[1],
+        {.chave = CAT_PREFIXO_SENSE_USR "mista", .ini = 3, .n = 2}};
+    cat_definir_tudo(lote, 5, compartilhadas, 3);
+    cat_republicar_fileiras(compartilhadas, 1);
+    cat_descartar_fileiras_sense();
+    confere("descarte ao vivo também mantém a janela pública oculta",
+            cat_copiar_item(3, &copia) && !strcmp(copia.imdb, lote[3].imdb) &&
+            !cat_copiar_item(4, &copia));
+    semearCatalogo("alice");
+  }
+
   // #634: metadata language changes independently of the interface language.
   {
     CatItem item = *cat_item(0);
@@ -183,6 +247,39 @@ int main(void) {
   // grava logo antes de ler, e a presenca do arquivo e conferida nas duas
   // pastas (cacheEmDisco). Assim estas assercoes falham por causa da regra que
   // testam, e nao de tabela por causa do defeito do bloco anterior.
+
+  // (a3) CACHE DO LAYOUT ANTERIOR E RECUSADO. `fontes` ocupou padding: o
+  // sizeof(CatItem) nao mudou, mas `imdb` deslocou 4 bytes. So a versao protege.
+  printf("\n==> cache de versao antiga (layout sem `fontes`) e recusado\n");
+  snprintf(usuarioAtual, sizeof usuarioAtual, "uuid-da-alice");
+  perfilAtual = 1;
+  {
+    static const unsigned antigas[] = { 7, 5 };   // 5 era aceito so no perfil 1
+    for (int v = 0; v < 2; v++) {
+      char c[700]; FILE *f; unsigned ver = antigas[v];
+      semearCatalogo("alice");
+      confere("gravou", cat_gravar_cache(dirPacote));
+      snprintf(c, sizeof c, "%s/catalogo-rede.bin", dirDados);
+      f = fopen(c, "r+b");
+      confere("abriu o arquivo para forjar a versao antiga", f != NULL);
+      if (f) { fseek(f, 4, SEEK_SET); fwrite(&ver, 4, 1, f); fclose(f); }
+      printf("  versao forjada: %u\n", ver);
+      confere("leitor recusa a versao antiga", cat_ler_cache(dirPacote) == 0);
+      confere("e apaga o arquivo", !cacheEmDisco(dirDados, dirPacote));
+    }
+  }
+
+  // (a4) SALVAR NO SERVICO ACENDE O BIT DE ORIGEM NA HORA, EM TODAS AS COPIAS.
+  printf("\n==> marcar fonte por imdb acende o bit do servico\n");
+  semearCatalogo("fonte");
+  confere("item nasce sem fonte", cat_item(0)->fontes == 0 && !cat_item(0)->naLista);
+  confere("marcou 1 copia", cat_marcar_fonte_imdb("tt1000fonte", CAT_FONTE_TRAKT) == 1);
+  confere("bit Trakt + naLista", cat_item(0)->naLista && cat_item(0)->fontes == CAT_FONTE_TRAKT);
+  confere("repetir nao muda nada", cat_marcar_fonte_imdb("tt1000fonte", CAT_FONTE_TRAKT) == 0);
+  confere("Simkl soma ao Trakt", cat_marcar_fonte_imdb("tt1000fonte", CAT_FONTE_SIMKL) == 1 &&
+          cat_item(0)->fontes == (CAT_FONTE_TRAKT | CAT_FONTE_SIMKL));
+  confere("outro titulo intacto", cat_item(1)->fontes == 0 && !cat_item(1)->naLista);
+  confere("imdb desconhecido", cat_marcar_fonte_imdb("ttzzz", CAT_FONTE_TRAKT) == 0);
 
   // (b) CACHE DE OUTRO USUARIO E RECUSADO E APAGADO.
   printf("\n==> cache de outro usuario e recusado e apagado\n");
@@ -252,6 +349,59 @@ int main(void) {
     confere("CatItem antigo e recusado", cat_ler_cache(dirPacote) == 0);
     confere("cache antigo foi apagado", !cacheEmDisco(dirDados, dirPacote));
     confere("novo formato gravado de novo", cat_gravar_cache(dirPacote)); }
+
+  // A cauda manual aberta com o catálogo no teto é transitória: o cache grava
+  // o retrato de rede em CAT_MAX e continua legível, em vez de rejeitar tudo.
+  printf("\n==> cauda manual no teto nao invalida o cache da rede\n");
+  {
+    CatItem *lote = calloc((size_t)CAT_MAX, sizeof *lote);
+    CatItem manual = {0};
+    assert(lote);
+    for (int i = 0; i < CAT_MAX; i++) {
+      snprintf(lote[i].imdb, sizeof lote[i].imdb, "tt8%05d", i);
+      snprintf(lote[i].titulo, sizeof lote[i].titulo, "Rede %d", i);
+      snprintf(lote[i].tipo, sizeof lote[i].tipo, "movie");
+    }
+    cat_definir_tudo(lote, CAT_MAX, NULL, 0);
+    free(lote);
+    snprintf(manual.imdb, sizeof manual.imdb, "ttmanual");
+    snprintf(manual.titulo, sizeof manual.titulo, "Manual");
+    snprintf(manual.tipo, sizeof manual.tipo, "movie");
+    confere("abertura manual entra sem expulsar", cat_acrescentar(&manual) == CAT_MAX && cat_n() == CAT_MAX + 1);
+    confere("cache no teto gravou", cat_gravar_cache(dirPacote));
+    cat_definir_tudo(NULL, 0, NULL, 0);
+    confere("cache continua legivel", cat_ler_cache(dirPacote) == 1);
+    confere("releitura tem so o catalogo de rede", cat_n() == CAT_MAX &&
+            cat_item(CAT_MAX - 1) && !strcmp(cat_item(CAT_MAX - 1)->imdb, "tt801999") &&
+            cat_indice_por_imdb("ttmanual") < 0);
+    // A folga inteira é finita e explícita: depois dela a abertura é recusada,
+    // sem expulsar nem reetiquetar qualquer título já referenciado.
+    for (int i = 0; i < CAT_FOLGA_MANUAL; i++) {
+      CatItem x = {0};
+      snprintf(x.imdb, sizeof x.imdb, "ttm%05d", i);
+      snprintf(x.titulo, sizeof x.titulo, "Manual %d", i);
+      snprintf(x.tipo, sizeof x.tipo, "movie");
+      int idx = cat_acrescentar(&x);
+      assert(idx == CAT_MAX + i);
+    }
+    { CatItem x = {0};
+      snprintf(x.imdb, sizeof x.imdb, "ttmfora");
+      snprintf(x.titulo, sizeof x.titulo, "Manual fora");
+      snprintf(x.tipo, sizeof x.tipo, "movie");
+      confere("cauda cheia recusa sem expulsar", cat_acrescentar(&x) < 0 && cat_n() == CAT_CAP_MAX); }
+    int intactos = 1;
+    for (int i = 0; i < CAT_MAX; i++) {
+      char esperado[32];
+      const CatItem *ci;
+      snprintf(esperado, sizeof esperado, "tt8%05d", i);
+      ci = cat_item(i);
+      if (!ci || strcmp(ci->imdb, esperado)) intactos = 0;
+    }
+    confere("originais continuam acessiveis com a cauda cheia", intactos);
+    confere("manuais da cauda preservam identidade", cat_indice_por_imdb("ttm00000") == CAT_MAX &&
+            cat_indice_por_imdb("ttm00063") == CAT_CAP_MAX - 1 &&
+            cat_indice_por_imdb("ttmfora") < 0);
+  }
 
 #ifndef NV_CACHE_SEM_APAGAR
   // cat_apagar_cache: a metade do logout que mora aqui. Compile com

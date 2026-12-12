@@ -3,6 +3,7 @@
 #include "ajustes.h"   /* ajustes_acento: a cor do check da confirmacao */
 #include "idioma.h"
 #include "catalogo.h"
+#include "idbase.h"
 #include "descoberta.h"
 #include "extras.h"
 #include "gfx.h"
@@ -12,6 +13,8 @@
 #include "layout.h"
 #include "anim.h"
 #include "vistoep.h"
+#include "rewatch.h"
+#include "sync.h"
 #include "vistonao.h"
 #include "visto.h"
 #include "simkl.h"   // SMK_LOTE_MAX: menor limite de envio dos destinos
@@ -21,6 +24,13 @@
 #include "ponteiro.h"
 #include "rolagemtoque.h"
 #include "telefoneui.h"
+#include "perfisessao.h"
+
+extern void diariofontes_marcar_manual(const char *id, const char *tipo,
+                                       int temporada, int episodio,
+                                       const char *titulo, int ano,
+                                       const char *poster) NV_PERFIL_OPCIONAL;
+extern int  diariofontes_ano(const char *meta) NV_PERFIL_OPCIONAL;
 #include "plrui.h"
 #include "progresso.h"
 #include "plrilha.h"
@@ -28,6 +38,7 @@
 #include "epcoment.h"
 #include "reacao.h"
 #include "movimento.h"
+#include "travaui.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 
@@ -149,7 +160,14 @@ static char vmNome[120], vmSinopse[420];
 // ser de outra serie, e a folha listava os episodios dela ("Attack on Titan
 // trocado por Knights of Guinevere no menu de episodios"). Guardado na
 // abertura e conferido por revalidar() antes de cada uso.
-static char idTitulo[64], vmId[64];
+// O TIPO do titulo do menu, guardado com o id: o filme de MESMO id
+// republicado no slot da serie nao e o titulo do menu (a escrita o recusa,
+// cat_titulo_episodios_copiar confere id E tipo sob a trava).
+static char idTitulo[64], vmId[64], vmTipo[16];
+// A COPIA INTEIRA da abertura (o mesmo instantaneo de vmId/vmTipo). Efeito
+// persistente que precisa do titulo (a nota do episodio) usa ESTA copia com
+// vmT/vmE, nunca cat_item(vmIdx): o slot pode ser de outra serie agora.
+static CatItem vmCopia;
 static void guardarId(char *dst, size_t tam, int idx) {
   const CatItem *ci = cat_item(idx);
   snprintf(dst, tam, "%s", ci ? ci->imdb : "");
@@ -157,7 +175,15 @@ static void guardarId(char *dst, size_t tam, int idx) {
 static void revalidar(void) {
   int i;
   if (idTitulo[0] && (i = cat_indice_vivo(titulo, idTitulo)) >= 0) titulo = i;
-  if (vmId[0] && (i = cat_indice_vivo(vmIdx, vmId)) >= 0) vmIdx = i;
+  if (vmId[0]) {
+    const CatItem *c = cat_item(vmIdx);
+    // So uma DICA de indice: a copia da escrita confere id + tipo sob a trava.
+    if (!c || strcmp(c->imdb, vmId) || strcmp(c->tipo, vmTipo)) {
+      i = vmTipo[0] ? cat_indice_por_imdb_tipo(vmId, vmTipo) : -1;
+      if (i < 0) i = cat_indice_vivo(vmIdx, vmId);
+      if (i >= 0) vmIdx = i;
+    }
+  }
 }
 // A MINIATURA DO EPISODIO, resolvida UMA vez na abertura. O cartao mostra a
 // arte do episodio de que ele fala — sem ela o menu e quatro linhas de texto
@@ -198,6 +224,7 @@ static float    vmAnim, vmAnimV, vmFocoAnim[VM_N];
 // Quem abriu avisa a cada quadro (episodios_menu_ancora); sem ancora, o meio.
 static GfxRect  vmAncora;
 static int      vmTemAncora;
+static GfxRect  vmResumo;
 static GfxRect  vmCaixa;       // a caixa aberta do ultimo quadro (teste)
 static int      vmTemCaixa;
 
@@ -220,7 +247,7 @@ static void montarRotulos(void) {
                                                          : i18n("Desmarcar temporada (%d)"), quantos);
       ic = i == VT_MARCAR ? "aj_eye" : "aj_eye-off";
     } else if (modo == VM_ESTE) {
-      snprintf(vmRot[i], sizeof vmRot[i], "%s", vmVisto ? i18n("Marcar este episódio") : i18n("Desmarcar este episódio"));
+      snprintf(vmRot[i], sizeof vmRot[i], "%s", vmVisto ? i18n(rewatch_ativa(vmId) ? "Marcar como revisto" : "Marcar este episódio") : i18n("Desmarcar este episódio"));
       ic = vmVisto ? "aj_eye" : "aj_eye-off";
     } else if (modo == VM_ATE) {
       snprintf(vmRot[i], sizeof vmRot[i], quantos == 1 ? i18n("Até aqui (%d episódio)") : i18n("Até aqui (%d episódios)"), quantos);
@@ -252,20 +279,55 @@ static void montarRotulos(void) {
   vmTituloLarg=0;
 }
 
+#ifdef NV_SHOT_HOOKS
+// Capturas: roda logo depois da copia da abertura (onde uma publicacao de
+// outro fio cairia antes de qualquer releitura do slot).
+static void (*shotAoAbrirMenu)(void);
+void episodios_shot_ao_abrir_menu(void (*f)(void)) { shotAoAbrirMenu = f; }
+void episodios_shot_menu_id(char *id, size_t n, char *tipo, size_t nt) {
+  if (id && n) snprintf(id, n, "%s", vmAberto ? vmId : "");
+  if (tipo && nt) snprintf(tipo, nt, "%s", vmAberto ? vmTipo : "");
+}
+#endif
+static int montarLoteDe(int idx, const char *id, const char *tipo, int modo, int t, int e,
+                        VistoPar *saida, int max, CatItem *copia);
+// O mesmo tipo pedido: o mesmo texto, ou serie dos dois lados ("show").
+static int menuMesmoTipo(const char *a, const char *b) {
+  if (!strcmp(a, b)) return 1;
+  return (!strcmp(a, "series") || !strcmp(a, "show")) && (!strcmp(b, "series") || !strcmp(b, "show"));
+}
 // Abre o menu para um episodio qualquer. `t` e o NUMERO da temporada, nao o
 // indice da aba: quem chama de fora nao tem abas.
-static void menuAbrir(int idx, int t, int e, const char *nome, int so) {
-  const CatItem *ci = cat_item(idx);
-  if (!ci || !ci->imdb[0]) return;
+// A IDENTIDADE DO MENU SAI DE UMA COPIA SO: id e tipo do MESMO instantaneo
+// (cat_copiar_item, sob a trava) que o resto da abertura le. Reler o slot
+// para o id e usar o tipo da primeira leitura juntava duas series diferentes
+// quando uma publicacao caia no meio. `idEsp`/`tipoEsp` = o titulo do gesto
+// (a folha: idTitulo; a troca de episodio do proprio menu: vmId/vmTipo);
+// outro titulo no slot = o menu nao abre.
+static void menuAbrir(int idx, const char *idEsp, const char *tipoEsp, int t, int e, const char *nome, int so) {
+  CatItem cp;
+  if (!cat_copiar_item(idx, &cp) || !cp.imdb[0]) return;
+#ifdef NV_SHOT_HOOKS
+  if (shotAoAbrirMenu) shotAoAbrirMenu();
+#endif
+  if ((idEsp && idEsp[0] && !idbase_mesmo(cp.imdb, idEsp)) ||
+      (tipoEsp && tipoEsp[0] && !menuMesmoTipo(cp.tipo, tipoEsp))) {
+    printf("[episodios] menu: o slot %d e %s/%s, nao %s/%s; nao abre\n", idx, cp.imdb, cp.tipo,
+           idEsp ? idEsp : "", tipoEsp ? tipoEsp : "");
+    fflush(stdout);
+    return;
+  }
   vmIdx = idx; vmT = t; vmE = e; vmSo = so; vmModoTemp = 0;
   vmComentEstado = -2; vmTransicao=1; vmTroca=vmMudar=0;
-  if (so && e > 0) epcoment_abrir(ci->imdb, t, e);
-  guardarId(vmId, sizeof vmId, idx);
+  if (so && e > 0) epcoment_abrir(cp.imdb, t, e);
+  snprintf(vmId, sizeof vmId, "%s", cp.imdb);
+  snprintf(vmTipo, sizeof vmTipo, "%s", cp.tipo);
+  vmCopia = cp;
   snprintf(vmNome, sizeof vmNome, "%s", nome ? nome : "");
   vmTemAncora = 0;
   // O SENTIDO SAI DO ESTADO: quem esta olhando um episodio visto quer
   // desmarcar. Desconhecido (-1) conta como nao visto.
-  vmVisto = vistoep_estado(ci->imdb, t, e) == 1 ? 0 : 1;
+  vmVisto = rewatch_ativa(cp.imdb) ? 1 : vistoep_estado(cp.imdb, t, e) == 1 ? 0 : 1;
   // vmConsumir FICA EM ZERO. O menu abre no KEYUP da pressao longa — o OK que
   // o abriu ja foi SOLTO quando se chega aqui — e com 1 o proximo KEYDOWN, que
   // e a escolha de verdade, era engolido como se fosse esse soltar. Era o
@@ -275,18 +337,18 @@ static void menuAbrir(int idx, int t, int e, const char *nome, int so) {
   vmAberto = 1; vmFoco = 0; vmConsumir = 0; vmFontesPed = 0;
   vmFeito = 0;
   vmQuantos[VM_ESTE] = 1;
-  vmQuantos[VM_ATE]  = montarLote(idx, VM_ATE, t, e, NULL, 0);
-  vmQuantos[VM_TEMP] = montarLote(idx, VM_TEMP, t, e, NULL, 0);
+  vmQuantos[VM_ATE]  = montarLoteDe(idx, vmId, vmTipo, VM_ATE, t, e, NULL, 0, NULL);
+  vmQuantos[VM_TEMP] = montarLoteDe(idx, vmId, vmTipo, VM_TEMP, t, e, NULL, 0, NULL);
   vmQuantos[VM_FONTES] = 0;
   vmN = 0;
   vmAcoes[vmN++] = VM_ESTE;
   vmAcoes[vmN++] = VM_ATE;
   // Pode haver posteriores vistos mesmo quando o episodio em foco nao esta.
   { VistoPar lote[VM_LOTE];
-    int n = montarLote(idx, VM_DAQUI, t, e, lote, VM_LOTE), i;
+    int n = montarLoteDe(idx, vmId, vmTipo, VM_DAQUI, t, e, lote, VM_LOTE, NULL), i;
     vmQuantos[VM_DAQUI] = n;
     for (i = 0; i < n; i++)
-      if (vistoep_estado(ci->imdb, lote[i].temporada, lote[i].episodio) == 1) {
+      if (vistoep_estado(cp.imdb, lote[i].temporada, lote[i].episodio) == 1) {
         vmAcoes[vmN++] = VM_DAQUI;
         break;
       }
@@ -364,26 +426,36 @@ static int nLinhas(void) {
 //
 // `saida` NULA = so contar, como em vistoep.h; o rotulo precisa do numero.
 // A regra mora em vistoep_lote (pura, com teste); aqui so se junta o catalogo.
-static int montarLote(int idx, int modo, int t, int e, VistoPar *saida, int max) {
+// O LOTE DE UM INSTANTANEO COERENTE: o titulo e os T/E da faixa dele copiados
+// juntos (cat_titulo_episodios_copiar, sob as travas do catalogo), conferidos
+// pelo `id` que o menu guardou. Nenhum slot e lido depois: quem grava recebe
+// `copia` (o mesmo titulo dos T/E). 0 = o slot ja nao e esse titulo.
+static int montarLoteDe(int idx, const char *id, const char *tipo, int modo, int t, int e,
+                        VistoPar *saida, int max, CatItem *copia) {
   static VistoPar cat[VM_LOTE];
-  const CatItem *ci = cat_item(idx);
+  static short te[VM_LOTE][2];
+  CatItem local;
   int i, nc = 0;
-  if (!ci || !ci->imdb[0]) return 0;
+  if (!copia) copia = &local;
+  if (!cat_titulo_episodios_copiar(idx, id, tipo, copia, te, VM_LOTE, &nc) || !copia->imdb[0]) return 0;
   if (modo == VM_ESTE) {
     if (saida && max > 0) { saida[0].temporada = (short)t; saida[0].episodio = (short)e; }
     return 1;
   }
-  for (i = 0; i < cat_n_episodios(idx) && nc < VM_LOTE; i++) {
-    const CatEp *ce = cat_episodio(idx, i);
-    if (!ce) continue;
-    cat[nc].temporada = (short)ce->temporada;
-    cat[nc].episodio = (short)ce->episodio;
-    nc++;
-  }
-  return vistoep_lote(ci->imdb, modo == VM_DAQUI ? VE_LOTE_DAQUI :
+  for (i = 0; i < nc; i++) { cat[i].temporada = te[i][0]; cat[i].episodio = te[i][1]; }
+  return vistoep_lote(copia->imdb, modo == VM_DAQUI ? VE_LOTE_DAQUI :
                       modo == VM_ATE ? VE_LOTE_ATE : VE_LOTE_TEMPORADA, t, e, cat, nc,
                       extras_agenda_temporada(), extras_agenda_episodio(),
                       saida, max);
+}
+// Contagens dos rotulos (sem gravar): o titulo do slot agora.
+static int montarLote(int idx, int modo, int t, int e, VistoPar *saida, int max) {
+  const CatItem *ci = cat_item(idx);
+  char id[64], tp[16];
+  if (!ci || !ci->imdb[0]) return 0;
+  snprintf(id, sizeof id, "%s", ci->imdb);
+  snprintf(tp, sizeof tp, "%s", ci->tipo);
+  return montarLoteDe(idx, id, tp, modo, t, e, saida, max, NULL);
 }
 
 // Aplica o gesto: monta o lote, muda o local na hora, e manda o resto para um
@@ -403,52 +475,112 @@ static const char *nomeModo(int modo) {
   return modo == VM_ESTE ? "este" : modo == VM_ATE ? "ate aqui" :
          modo == VM_DAQUI ? "daqui em diante" : "temporada";
 }
-static int aplicarVisto(int modo, int visto) {
-  const CatItem *ci = cat_item(vmIdx);
-  VistoPar lote[VM_LOTE], envio[VM_LOTE];
-  int n, mudou, ja = 0;
-  if (!ci || !ci->imdb[0]) return 0;
-  // A TEMPORADA DO EPISODIO (vmT), e nao a da aba selecionada. Sao a mesma
-  // coisa dentro da folha, e fora dela nao ha aba nenhuma.
-  n = montarLote(vmIdx, modo, vmT, vmE, lote, VM_LOTE);
+// A ESCRITA DE UM LOTE, so pela IDENTIDADE (id + tipo copiados por quem pede):
+// vistoep, o fechamento da retomada (prog), a reassistida e o envio aos
+// destinos. Nenhum slot do catalogo e lido aqui: o catalogo pode ser
+// republicado pelo fio da descoberta a qualquer momento. `dica` (indice, -1 =
+// nenhum) so serve ao envio do Trakt, que confere o par (indice, id) SOB a
+// trava do catalogo (cat_episodio_tvdb): ocupante trocado = sem tvdb, nunca
+// outro titulo. O video_id do episodio vem por id (cat_id_stream_por_id).
+static int gravarLote(const char *imdb, const char *tipo, int dica, VistoPar *lote, int n, int visto,
+                      const char *modo, int t, int e) {
+  VistoPar envio[VM_LOTE];
+  int mudou, ja = 0;
+  if (!imdb || !imdb[0] || n < 1) return 0;
   // Faixa grande: so o que falta mudar, para o proximo gesto poder avancar.
   if (n > VISTONAO_MAX) {
     int k = 0;
     for (int i = 0; i < n && k < VISTONAO_MAX; i++)
-      if (vistoep_estado(ci->imdb, lote[i].temporada, lote[i].episodio) != visto)
+      if (vistoep_estado(imdb, lote[i].temporada, lote[i].episodio) != visto)
         lote[k++] = lote[i];
     n = k;
   }
   if (n < 1) return 0;
-  mudou = vistoep_aplicar(ci->imdb, lote, n, visto, envio, &ja);
+  mudou = vistoep_aplicar(imdb, lote, n, visto, envio, &ja);
+  // #698: marked watched ends the resume, even if the map already said watched.
+  // Complete the row like the player does: deleting it lets an old cloud row return.
+  if (visto) {
+    int fechou = 0;
+    for (int i = 0; i < n; i++) {
+      ProgRegistro pr;
+      char chave[192];
+      char videoId[64] = "";
+      prog_chave(chave, sizeof chave, imdb, lote[i].temporada, lote[i].episodio);
+      if (prog_por_chave(chave, &pr) && pr.posSeg < pr.durSeg) {
+        cat_id_stream_por_id(imdb, lote[i].temporada, lote[i].episodio, videoId, sizeof videoId);
+        if (prog_gravar_local_video(imdb,
+                                    lote[i].temporada, lote[i].episodio,
+                                    pr.durSeg, pr.durSeg, pr.tocou,
+                                    videoId[0] ? videoId : NULL)) fechou = 1;
+      }
+    }
+    if (fechou) { sync_sujar_progresso(); desc_refazer_continuar(); }
+  }
+  if (visto && rewatch_ativa(imdb)) {
+    memcpy(envio,lote,sizeof lote[0]*(size_t)n);
+    mudou=n;
+    for (int i=0;i<n;i++) rewatch_registrar(imdb,lote[i].temporada,lote[i].episodio);
+    sync_sujar_progresso();
+    desc_refazer_continuar();
+  }
   printf("[visto] menu: %s %s %s S%dE%d: %d enviados, %d ja estavam\n",
-         nomeModo(modo), visto ? "marcar" : "desmarcar", ci->imdb, vmT, vmE, mudou, ja);
+         modo, visto ? "marcar" : "desmarcar", imdb, t, e, mudou, ja);
   fflush(stdout);
   if (!mudou) return 0;
-  if (visto) { printf("[visto] marcado por episodios-manual pos=0 dur=0 assistido=0s id=%s n=%d\n", ci->imdb, mudou); fflush(stdout); }
+  if (visto) {
+    printf("[visto] marcado por episodios-manual pos=0 dur=0 assistido=0s id=%s n=%d\n", imdb, mudou); fflush(stdout);
+    if (diariofontes_marcar_manual) {
+      const char *tipoEp = (tipo && tipo[0]) ? tipo : "series";
+      CatItem copiaEp;
+      int temCopiaEp = cat_copiar_por_id(imdb, tipoEp, &copiaEp);
+      int anoEp = (temCopiaEp && diariofontes_ano) ? diariofontes_ano(copiaEp.meta) : 0;
+      for (int i = 0; i < mudou; i++) {
+        diariofontes_marcar_manual(imdb, tipoEp,
+                                   envio[i].temporada, envio[i].episodio,
+                                   temCopiaEp ? copiaEp.titulo : "", anoEp,
+                                   temCopiaEp ? copiaEp.poster : "");
+      }
+    }
+  }
   for (int i = 0; i < mudou; i += SMK_LOTE_MAX) {
     int qtd = mudou - i;
     if (qtd > SMK_LOTE_MAX) qtd = SMK_LOTE_MAX;
-    visto_episodios_item(vmIdx, ci->imdb, ci->tipo[0] ? ci->tipo : "series",
+    visto_episodios_item(dica, imdb, tipo && tipo[0] ? tipo : "series",
                          envio + i, qtd, visto, visto_destinos());
   }
   return mudou;
+}
+static int aplicarVisto(int modo, int visto) {
+  CatItem copia;
+  VistoPar lote[VM_LOTE];
+  int n;
+  // O titulo do menu e a faixa COPIADOS juntos e conferidos pelo id guardado na
+  // abertura; dali em diante a escrita so usa a copia.
+  revalidar();
+  // A TEMPORADA DO EPISODIO (vmT), e nao a da aba selecionada. Sao a mesma
+  // coisa dentro da folha, e fora dela nao ha aba nenhuma. Titulo e faixa do
+  // MESMO instantaneo, conferido pelo id E tipo da abertura (vmId, vmTipo):
+  // o mesmo id com outro tipo no slot (filme homonimo) = nada gravado.
+  n = montarLoteDe(vmIdx, vmId, vmTipo, modo, vmT, vmE, lote, VM_LOTE, &copia);
+  if (n < 1) return 0;
+  return gravarLote(copia.imdb, copia.tipo, vmIdx, lote, n, visto, nomeModo(modo), vmT, vmE);
 }
 
 // Abre o menu da TEMPORADA `t` (numero, nao indice de aba). O foco nasce em
 // "Desmarcar" so quando a temporada inteira ja esta vista: e o unico caso em
 // que marcar nao mudaria nada.
-static void menuAbrirTemporada(int idx, int t, int so) {
-  const CatItem *ci = cat_item(idx);
+static void menuAbrirTemporada(int idx, const char *idEsp, int t, int so) {
+  CatItem cp;
   VistoPar lote[VM_LOTE];
   int n, i, vistos = 0;
-  if (!ci || !ci->imdb[0] || t < 0) return;
-  menuAbrir(idx, t, 0, ci->titulo, so);
+  if (!cat_copiar_item(idx, &cp) || !cp.imdb[0] || t < 0) return;
+  vmAberto = 0;
+  menuAbrir(idx, idEsp, NULL, t, 0, cp.titulo, so);
   if (!vmAberto) return;
   vmModoTemp = 1;
-  n = montarLote(idx, VM_TEMP, t, 0, lote, VM_LOTE);
+  n = montarLoteDe(idx, vmId, vmTipo, VM_TEMP, t, 0, lote, VM_LOTE, NULL);
   for (i = 0; i < n; i++)
-    if (vistoep_estado(ci->imdb, lote[i].temporada, lote[i].episodio) == 1) vistos++;
+    if (vistoep_estado(vmId, lote[i].temporada, lote[i].episodio) == 1) vistos++;
   vmFoco = (n > 0 && vistos == n) ? VT_DESMARCAR : VT_MARCAR;
   montarRotulos();
 }
@@ -516,7 +648,13 @@ static void menuAtualizar(float dt) {
     CatEp next=vmPendente; GfxRect anchor=vmAncora; int has=vmTemAncora;
     float phase=vmTransicao, width=vmLarg, opening=vmAnim;
     extras_comentarios_ep_cancelar();
-    menuAbrir(vmIdx,next.temporada,next.episodio,next.nome,1);
+    // O episodio vizinho e do MESMO titulo do menu (id + tipo guardados);
+    // o slot com outro titulo fecha o menu em vez de trocar de serie.
+    { char id[sizeof vmId], tp[sizeof vmTipo];
+      snprintf(id, sizeof id, "%s", vmId); snprintf(tp, sizeof tp, "%s", vmTipo);
+      revalidar();
+      vmAberto = 0; vmMudar = 0;
+      menuAbrir(vmIdx, id, tp, next.temporada, next.episodio, next.nome, 1); }
     vmLarg=width; vmAnim=opening; vmFoco=-1; vmTemAncora=has; vmAncora=anchor;
     vmTroca=1; vmTransicao=phase;
   }
@@ -621,6 +759,7 @@ static void menuDesenhar(GfxRect area, float a0) {
   const char *meta;
   GfxRect m;
   vmTemCaixa = 0;
+  vmResumo = (GfxRect){0};
   if (!menuVisivel()) return;
   if (vmFeito && SDL_GetTicks() >= vmFeitoAte) { vmAberto = 0; vmFeito = 0; }
   if (vmPainel()) { painelDesenhar(a0); return; }
@@ -653,6 +792,26 @@ static void menuDesenhar(GfxRect area, float a0) {
     if (panelY<VM_BORDA) panelY=VM_BORDA;
     comentarios = (GfxRect){m.x + MW + 24, panelY, pw, ph};
   }
+  if (vmSo && !vmModoTemp) {
+    // One complete still/summary, actions, reviews: stable at either row edge.
+    float gap=24, summaryW=420, total=summaryW+gap+MW+gap+676;
+    float left=(area.w-total)*.5f;
+    float top=fmaxf(VM_BORDA,(area.h-fmaxf(mh,740))*.5f);
+    vmResumo=(GfxRect){left,top,summaryW,740};
+    m.x=left+summaryW+gap; m.y=top;
+    comentarios=(GfxRect){m.x+MW+gap,top,676,624};
+    if (vmTemAncora && ajustes_home_layout() == HOME_LAYOUT_DINAMICA) {
+      float t = anim_clamp(vmAnim, 0.0f, 1.0f);
+      vmResumo.x = vmAncora.x + (vmResumo.x - vmAncora.x) * t;
+      vmResumo.y = vmAncora.y + (vmResumo.y - vmAncora.y) * t;
+      vmResumo.w = vmAncora.w + (vmResumo.w - vmAncora.w) * t;
+      vmResumo.h = vmAncora.h + (vmResumo.h - vmAncora.h) * t;
+      m.x = vmAncora.x + vmAncora.w + (m.x - vmAncora.x - vmAncora.w) * t;
+      m.y = vmAncora.y + (m.y - vmAncora.y) * t;
+      comentarios.x = m.x + MW + gap;
+      comentarios.y = m.y;
+    }
+  }
   if (vmAberto && ponteiro_ativo() && a > .5f) {
     ponteiro_camada();
     if (!vmFeito) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroVmFora, 0, 0);
@@ -664,7 +823,7 @@ static void menuDesenhar(GfxRect area, float a0) {
   if (vmSo) { ESCALA_INI(); ctx_menu_veu(a); ESCALA_FIM(); }
   else gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.55f * a);
   if (vmFeito) meta = vmMsg;
-  else if (vmModoTemp) { const CatItem *ci = cat_item(vmIdx); meta = ci ? ci->titulo : ""; }
+  else if (vmModoTemp) meta = vmCopia.titulo;
   else if (vmFoco<0) meta = "← / →";
   else if (vmAcoes[vmFoco] == VM_COMENT) meta = extras_comentarios_ep_tmdb() ? "TMDB · reviews da série" : "Comentários do Trakt";
   else if (vmAcoes[vmFoco] == VM_SINOPSE) meta = "Ler sinopse";
@@ -694,7 +853,7 @@ static void menuDesenhar(GfxRect area, float a0) {
       ctx_menu_linha(line,vmLin[i].rot,vmLin[i].icone,vmFocoAnim[i],content*(vmFeito?.35f:1),1);
     }
   } else ctx_menu_desenhar(m, vmCab, i18n(meta), vmFeito ? 0.8f : 0.5f, vmLin, vmOpcoes(), vmFocoAnim,
-                    vmFeito ? 0.35f : 1.0f, a, vmAberto && !vmFeito ? ponteiroVmOpcao : NULL);
+                    vmFeito ? 0.35f : 1.0f, a, vmAberto && !vmFeito ? ponteiroVmOpcao : NULL, NULL);
   if (comentarios.w > 0) {
     if (vmN && vmAcoes[vmN - 1] == VM_COMENT) {
       TxtLinha v = txt_linha(TXT_G18R, vmComentContagem, 180, 181, 187, 255);
@@ -746,7 +905,16 @@ static void menuEvento(const SDL_Event *ev) {
     int modo = vmAcoes[vmFoco], v = modo == VM_DAQUI ? 0 : vmVisto;
     if (modo == VM_COMENT) { epcoment_entrar(); return; }
     if (modo == VM_NOTA) {
-      reacao_episodio_abrir(cat_item(vmIdx), vmT, vmE); vmAberto = 0; return;
+      // A obra e o episodio da ABERTURA (copia vinculada a vmId/vmTipo/vmT/vmE);
+      // copia que nao e mais a do menu = nada (cancela), nunca o slot relido.
+      if (!strcmp(vmCopia.imdb, vmId) && !strcmp(vmCopia.tipo, vmTipo) && vmT >= 0 && vmE > 0)
+        reacao_episodio_abrir(&vmCopia, vmT, vmE);
+      else {
+        printf("[episodios] nota: copia %s/%s nao e a do menu %s/%s T%dE%d; cancelada\n",
+               vmCopia.imdb, vmCopia.tipo, vmId, vmTipo, vmT, vmE);
+        fflush(stdout);
+      }
+      vmAberto = 0; return;
     }
     if (modo == VM_FONTES) { vmFontesPed = 1; vmAberto = 0; return; }
     if (modo == VM_SINOPSE) { sinopse_abrir(vmNome, vmSinopse); vmAberto = 0; return; }
@@ -784,7 +952,7 @@ void episodios_evento(const SDL_Event *ev) {
         Uint32 dur = ponteiro_ok_longo() ? NV_HOLD_MS : (foiAqui ? SDL_GetTicks() - vmDesde : 0);
         vmSegurando = 0;
         if (!foiAqui) return;
-        if (dur >= NV_HOLD_MS) { menuAbrirTemporada(titulo, numTemporada(temporada), 0); return; }
+        if (dur >= NV_HOLD_MS) { menuAbrirTemporada(titulo, idTitulo, numTemporada(temporada), 0); return; }
         grupo = 1;
         if (!nLinhas()) desc_episodios(titulo, numTemporada(temporada));
         return;
@@ -811,7 +979,7 @@ void episodios_evento(const SDL_Event *ev) {
         if (!foiAqui) return;
         if (dur >= NV_HOLD_MS) {
           const CatEp *e2 = epLinha(foco);
-          if (e2) menuAbrir(titulo, e2->temporada, e2->episodio, e2->nome, 0);
+          if (e2) menuAbrir(titulo, idTitulo, NULL, e2->temporada, e2->episodio, e2->nome, 0);
           return;
         }
         // TOQUE CURTO ABRE O EPISODIO, e a acao acontece AQUI e nao no ramo
@@ -999,15 +1167,23 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
   GfxRect tr = { lx + 12.0f, y + 10.0f, 240.0f, 135.0f };
   int atual = ep->temporada == atualT && ep->episodio == atualE;
   int visto = ci ? vistoep_estado(ci->imdb, ep->temporada, ep->episodio) : -1;
+  int travQuem[8], travN = 0;
+  int travado = ci && ci->imdb[0] &&
+    travaui_segura(ci->imdb, titulo, ep->temporada, ep->episodio, travQuem, &travN);
   if (vid) gfx_cor(tr, 16.0f / 135.0f, 1, 1, 1, 0.06f * ra);
   else gfx_cor(tr, 16.0f / 135.0f, 0.125f, 0.129f, 0.153f, ra);
-  // DESFOCAR NAO ASSISTIDOS (#133): so o que o mapa afirma como visto fica
-  // nitido — e o que esta tocando agora, que a pessoa ja esta vendo.
-  if (tex && ajustes_desfocar_nao_assistidos() && !atual && visto != 1) tex = gfx_desfocado(tex, arte);
+  // TRAVA DE SERIE: nunca mostra still nitida, titulo nem sinopse quando travado.
+  if (tex && travado) {
+    GLuint tb = gfx_desfocado(tex, arte);
+    tex = tb ? tb : 0;
+  } else if (tex && ajustes_desfocar_nao_assistidos() && !atual && visto != 1) {
+    tex = gfx_desfocado(tex, arte);
+  }
   if (tex) { gfx_tex_aspect_atual = tex_aspecto(arte); gfx_rect(tr, tex, GFX_CARD, 0, 0, 0, 16.0f / 135.0f, 0, 0, 0, ra); gfx_tex_aspect_atual = 0; }
   // O PROGRESSO NA STILL: o ponto salvo deste episodio, branco; no que esta
   // tocando, no acento.
-  { char chave[96]; ProgRegistro pr;
+  if (!travado) {
+    char chave[96]; ProgRegistro pr;
     if (ci && visto != 1) {
       prog_chave(chave, sizeof chave, ci->imdb, ep->temporada, ep->episodio);
       if (prog_por_chave(chave, &pr) && pr.durSeg > 1.0 && pr.posSeg > 1.0) {
@@ -1016,8 +1192,15 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
         if (atual) ajustes_acento(&ar, &ag, &ab); else ar = ag = ab = 1.0f;
         plrui_trilho((GfxRect){ tr.x + 10.0f, tr.y + tr.h - 14.0f, tr.w - 20.0f, 4.0f }, f, ar, ag, ab, ra);
       } } }
-  // O ASSISTIDO e um disco com o check sobre a still.
-  if (visto == 1) {
+  if (travado) {
+    gfx_cor(tr, 16.0f / 135.0f, 0.04f, 0.045f, 0.06f, 0.52f * ra);
+    float dc = 44.0f;
+    GfxRect d = { tr.x + (tr.w - dc) * 0.5f, tr.y + (tr.h - dc) * 0.5f, dc, dc };
+    if (vid) gfx_vidro_chip(d, 0.5f, 0.78f, ra);
+    else gfx_cor(d, 0.5f, 0.082f, 0.086f, 0.102f, 0.92f * ra);
+    gfx_icone((GfxRect){ d.x + 12.0f, d.y + 12.0f, 20.0f, 20.0f }, "aj_lock", 1, 1, 1, 0.92f * ra);
+  } else if (visto == 1) {
+    // O ASSISTIDO e um disco com o check sobre a still.
     GfxRect d = { tr.x + tr.w - 44.0f, tr.y + 10.0f, 34.0f, 34.0f };
     if (vid) gfx_vidro_chip(d, 0.5f, 0.78f, ra);
     else gfx_cor(d, 0.5f, 0.082f, 0.086f, 0.102f, ra);
@@ -1028,22 +1211,28 @@ static void linhaEp(int i, const CatItem *ci, float lx, float lw, float y, float
     snprintf(num, sizeof num, i18n("Episódio %d"), ep->episodio);
     plrui_kicker(num, tx, ty, 243, 242, 239, ra * 0.42f);
     ty += 22.0f;
-    { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, ep->nome[0] ? ep->nome : num, 243, 242, 239, sel ? 255 : 224, w);
-      txt_desenhar_alpha(l, tx, ty, ra); ty += (float)l.h + 6.0f; }
-    desc_duracao_txt(ep->duracao, dur, sizeof dur);   // "45 min" -> forma do idioma da UI
-    if (atual) {
-      float ar, ag, ab;
-      ajustes_acento(&ar, &ag, &ab);
-      equalizador(tx, ty + 15.0f, ra);
-      plrui_kicker("Reproduzindo agora", tx + 22.0f, ty + 1.0f, (int)(ar * 255), (int)(ag * 255), (int)(ab * 255), ra);
+    if (travado) {
+      travaui_esperando(travQuem, travN, estado, sizeof estado);
+      { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, estado[0] ? estado : num, 243, 242, 239, sel ? 255 : 224, w);
+        txt_desenhar_alpha(l, tx, ty, ra); }
     } else {
-      if (visto == 1) snprintf(estado, sizeof estado, "%s%s%s", i18n("Assistido"), dur[0] ? " \xc2\xb7 " : "", dur);
-      else snprintf(estado, sizeof estado, "%s%s%s", ep->data, ep->data[0] && dur[0] ? " \xc2\xb7 " : "", dur);
-      txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_APOIO, estado, 243, 242, 239, 128, w), tx, ty, ra);
+      { TxtLinha l = txt_linha_corta(TXT_ILHA_NOME, ep->nome[0] ? ep->nome : num, 243, 242, 239, sel ? 255 : 224, w);
+        txt_desenhar_alpha(l, tx, ty, ra); ty += (float)l.h + 6.0f; }
+      desc_duracao_txt(ep->duracao, dur, sizeof dur);   // "45 min" -> forma do idioma da UI
+      if (atual) {
+        float ar, ag, ab;
+        ajustes_acento(&ar, &ag, &ab);
+        equalizador(tx, ty + 15.0f, ra);
+        plrui_kicker("Reproduzindo agora", tx + 22.0f, ty + 1.0f, (int)(ar * 255), (int)(ag * 255), (int)(ab * 255), ra);
+      } else {
+        if (visto == 1) snprintf(estado, sizeof estado, "%s%s%s", i18n("Assistido"), dur[0] ? " \xc2\xb7 " : "", dur);
+        else snprintf(estado, sizeof estado, "%s%s%s", ep->data, ep->data[0] && dur[0] ? " \xc2\xb7 " : "", dur);
+        txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_APOIO, estado, 243, 242, 239, 128, w), tx, ty, ra);
+      }
+      ty += 20.0f + 8.0f;
+      if (selF > 0.02f && ep->sinopse[0])
+        sinopse_bloco_corta(TXT_ILHA_APOIO, ep->sinopse, 243, 242, 239, tx, ty, w, 23.0f, ra * 0.5f * selF, 2);
     }
-    ty += 20.0f + 8.0f;
-    if (selF > 0.02f && ep->sinopse[0])
-      sinopse_bloco_corta(TXT_ILHA_APOIO, ep->sinopse, 243, 242, 239, tx, ty, w, 23.0f, ra * 0.5f * selF, 2);
   }
 }
 
@@ -1221,12 +1410,38 @@ static void episodios_desenharCorpo_(void) {
 // A pagina de detalhe usa isto. Ver o comentario de VM_FONTES: la o toque curto
 // no card abre as fontes e a pressao longa passou a abrir este menu, entao ele
 // carrega a porta que tomou.
+// O CIRCULAR "MARK S2:E2 AS WATCHED" DO HERO [spec] (Fluxo 02): o mesmo
+// aplicarVisto(VM_ESTE) da linha "Marcar este episodio", com o alvo fixado
+// pelo chamador e sem abrir o menu. O alvo do menu (vmIdx/vmT/vmE) volta como
+// estava: o menu aberto por outro caminho nao perde o dele.
+int episodios_marcar_episodio(int idxCat, int temporada, int episodio, int visto) {
+  CatItem copia;
+  VistoPar par;
+  if (!cat_copiar_item(idxCat, &copia) || !copia.imdb[0] || temporada < 0 || episodio <= 0) return 0;   // T0 = especiais
+  par.temporada = (short)temporada; par.episodio = (short)episodio;
+  return gravarLote(copia.imdb, copia.tipo, idxCat, &par, 1, visto ? 1 : 0, "este", temporada, episodio);
+}
+
+// O mesmo, pela IDENTIDADE (id + tipo) que quem pediu mostrava: o indice e
+// resolvido aqui, na hora da escrita, e conferido; titulo fora do catalogo, nada.
+// Nenhum slot: o id, o tipo e o T/E sao os do gesto ate a escrita (gravarLote).
+// O indice resolvido aqui e so a dica do Trakt, conferida sob a trava.
+int episodios_marcar_episodio_id(const char *imdb, const char *tipo, int temporada, int episodio, int visto) {
+  VistoPar par;
+  char id[64], tp[8];
+  if (!imdb || !imdb[0] || temporada < 0 || episodio <= 0) return 0;   // T0 = especiais
+  snprintf(id, sizeof id, "%s", imdb);
+  snprintf(tp, sizeof tp, "%s", tipo ? tipo : "");
+  par.temporada = (short)temporada; par.episodio = (short)episodio;
+  return gravarLote(id, tp, cat_indice_por_imdb_tipo(id, tp), &par, 1, visto ? 1 : 0, "este", temporada, episodio);
+}
+
 void episodios_menu_visto(int idxCat, int temporada, int episodio,
                           const char *nome) {
-  menuAbrir(idxCat, temporada, episodio, nome, 1);
+  menuAbrir(idxCat, NULL, NULL, temporada, episodio, nome, 1);
 }
 void episodios_menu_temporada(int idxCat, int temporada) {
-  menuAbrirTemporada(idxCat, temporada, 1);
+  menuAbrirTemporada(idxCat, NULL, temporada, 1);
 }
 int  episodios_lote(int idxCat, int temporada, VistoPar *saida, int max) {
   return montarLote(idxCat, VM_TEMP, temporada, 0, saida, max);
@@ -1237,6 +1452,11 @@ int  episodios_menu_visivel(void) { return vmSo && menuVisivel(); }
 int  episodios_menu_painel(void) { return vmSo && menuVisivel() && vmPainel(); }
 void episodios_menu_atualizar(float dt) { if (vmSo) menuAtualizar(dt); }
 int  episodios_menu_caixa(GfxRect *r) { if (vmTemCaixa && r) *r = vmCaixa; return vmTemCaixa; }
+int episodios_menu_resumo(GfxRect *r) {
+  if (vmResumo.w <= 0 || !menuVisivel()) return 0;
+  if (r) *r=vmResumo;
+  return 1;
+}
 float episodios_menu_anim(void) { return vmAnim; }
 int  episodios_menu_foco(void) { return vmFoco; }
 int episodios_menu_trocou(int *t,int *e) {
@@ -1264,22 +1484,21 @@ static void episodios_menu_desenharCorpo_(void) {
   if (vmSo) {
     float scale = gfx_escala(), fitted = scale;
     GfxRect anchor = vmAncora;
-    if (!vmModoTemp && scale > 1.0f) {
-      // Fit complete controls beside the card; shrinking only the panel box
-      // leaves its fixed-width rating chart and review contents overflowing.
-      float right = vmTemAncora ? (anchor.x + anchor.w) * scale + 24.0f : 48.0f;
-      // An anchor near the right edge cannot reserve a right-hand column.
-      if (right > NV_LAYOUT_REAL_W * .5f) right = 48.0f;
-      fitted = fminf(fitted, (NV_LAYOUT_REAL_W - 48.0f - right) / (vmLarg + 24.0f + 676.0f));
-      fitted = fminf(fitted, (NV_LAYOUT_REAL_H - 96.0f) / fmaxf(menuAltura(), 624.0f));
+    if (!vmModoTemp) {
+      fitted=fminf(scale,(NV_LAYOUT_REAL_W-96.0f)/(420+24+vmLarg+24+676));
+      fitted=fminf(fitted,(NV_LAYOUT_REAL_H-96.0f)/fmaxf(menuAltura(),740));
       gfx_escala_sair(fitted);
-      vmAncora = (GfxRect){anchor.x * scale / fitted, anchor.y * scale / fitted,
-                           anchor.w * scale / fitted, anchor.h * scale / fitted};
+      if (vmTemAncora && fitted != scale && ajustes_home_layout() == HOME_LAYOUT_DINAMICA)
+        vmAncora = (GfxRect){anchor.x*scale/fitted, anchor.y*scale/fitted,
+                             anchor.w*scale/fitted, anchor.h*scale/fitted};
     }
     menuDesenhar((GfxRect){0, 0, NV_LAYOUT_REAL_W / fitted, NV_LAYOUT_REAL_H / fitted}, 1.0f);
     if (vmTemCaixa && fitted != scale)
       vmCaixa = (GfxRect){vmCaixa.x * fitted / scale, vmCaixa.y * fitted / scale,
                           vmCaixa.w * fitted / scale, vmCaixa.h * fitted / scale};
+    if (vmResumo.w > 0 && fitted != scale)
+      vmResumo=(GfxRect){vmResumo.x*fitted/scale,vmResumo.y*fitted/scale,
+                         vmResumo.w*fitted/scale,vmResumo.h*fitted/scale};
     vmAncora = anchor;
     gfx_escala_sair(scale);
   }
@@ -1299,7 +1518,7 @@ int  episodios_menu_fontes(int *temporada, int *episodio) {
 // Capturas: o menu de visto do episodio em foco, como a pressao longa abre.
 void episodios_shot_menu(void) {
   const CatEp *e = epLinha(foco);
-  if (e) menuAbrir(titulo, e->temporada, e->episodio, e->nome, 0);
+  if (e) menuAbrir(titulo, idTitulo, NULL, e->temporada, e->episodio, e->nome, 0);
 }
 // Capturas: o foco numa linha da lista.
 void episodios_shot_foco(int linha) { grupo = 1; foco = linha; }

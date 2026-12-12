@@ -1,0 +1,189 @@
+// Palco blade stack contract (2.1, mockup claude-c): depth is read from state,
+// every block opens as its own blade, Back restores the opener row, values
+// change only on OK, and the stage sits where the mock puts it at each depth,
+// measured in physical pixels across factory default, 100%x100%, 3x6 scale
+// matrix, and fixed external rail. Isolated storage, no window, no network.
+#include "../src/ajustes.c"
+#include "nvtmp.h"
+#include <assert.h>
+#include <unistd.h>
+
+static void key(SDL_Keycode k) {
+  SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = k;
+  ajustes_evento(&e);
+}
+static void settle(void) { for (int i = 0; i < 240; i++) ajustes_atualizar(1.0f / 60.0f, 0); }
+static int near(float a, float b) { return fabsf(a - b) < 1.5f; }
+static int block(int sec, const char *title) {
+  for (int i = secIni[sec] + 1; i < secFim(sec); i++)
+    if (TELA[i].tipo == IT_ROT && !strcmp(TELA[i].titulo, title)) return i;
+  return -1;
+}
+// Stage physical pixels (1920x1080): top max(119*G, 119*G + H/2 - (h + 270*G)/2 - 10*G).
+static void stageG(float x, float w, float h, float G) {
+  float s = ajustes_tamanho_ajustes();
+  GfxRect p = triPalcoR();
+  float px = p.x * s, py = p.y * s, pw = p.w * s, ph = p.h * s;
+  float hp = 1080.0f - 148.0f * G;
+  assert(near(px, x) && near(pw, w) && near(ph, h));
+  assert(near(px + pw, NV_LAYOUT_REAL_W - 48.0f));
+  assert(near(py, fmaxf(119.0f * G, 119.0f * G + hp * 0.5f - (h + 270.0f * G) * 0.5f - 10.0f * G)));
+}
+static void stage(float x, float w, float h) { stageG(x, w, h, ajEscalaBase()); }
+
+// Check full physical-pixel Palco geometry across depths 0..3 for the active settings/text scale.
+static void verifyDepthsPhysical(float expectX0) {
+  float s = ajustes_tamanho_ajustes(), G = ajEscalaBase();
+  float x0 = triX0() * s, xf = triXFim() * s;
+  assert(triBladeLayout());
+  assert(near(x0, expectX0) && near(xf, NV_LAYOUT_REAL_W - 48.0f));
+
+  // Depth 0: index 380G
+  triIrSecoes(); settle();
+  assert(triProfundidade() == 0 && near(triSecR().w * s, 380.0f * G));
+  assert(near(triSecR().y * s, 119.0f * G) && near(triSecR().h * s, 1080.0f - 148.0f * G));
+  stageG(x0 + 431.0f * G, xf - x0 - 431.0f * G, fminf((xf - x0 - 431.0f * G) * 9.0f / 16.0f, 640.0f * G), G);
+
+  // Depth 1: menu 380G, blade 0 500G
+  triEntrar(AJS_APARENCIA); settle();
+  assert(triProfundidade() == 1 && near(triSecR().w * s, 380.0f * G));
+  assert(near(triIlha2R().x * s, x0 + 404.0f * G) && near(triIlha2R().w * s, 500.0f * G));
+  assert(near(triIlha2R().y * s, 119.0f * G) && near(triIlha2R().h * s, 1080.0f - 148.0f * G));
+  assert(near(triX0() * s + triU(128.0f) * s, x0 + 128.0f * G));   // breadcrumb align at depth >= 2
+  assert(near(triU(53.0f) * s, 53.0f * G) && near(triU(56.0f) * s, 56.0f * G));
+  stageG(x0 + 943.0f * G, xf - x0 - 943.0f * G, fminf((xf - x0 - 943.0f * G) * 9.0f / 16.0f, 640.0f * G), G);
+
+  // Depth 2: menu 104G, blade 0 500G, blade 1 500G
+  int cores = block(AJS_APARENCIA, "Cores e vidro");
+  assert(cores >= 0);
+  focar(cores); key(SDLK_RIGHT); settle();
+  assert(triProfundidade() == 2 && near(triSecR().w * s, 104.0f * G));
+  { TriPalcoGeom g; triPalcoGeomCalc(&g);
+    assert(near(g.clip[0].x * s, x0 + 128.0f * G) && near(g.clip[0].w * s, 500.0f * G));
+    assert(near(g.clip[1].x * s, x0 + 650.0f * G) && near(g.clip[1].w * s, 500.0f * G));
+    assert(near(g.clip[0].y * s, 119.0f * G) && near(g.clip[0].h * s, 1080.0f - 148.0f * G)); }
+  stageG(x0 + 1195.0f * G, xf - x0 - 1195.0f * G, fminf((xf - x0 - 1195.0f * G) * 9.0f / 16.0f, 640.0f * G), G);
+
+  // Depth 3: menu 104G, blade 1 at x0+128G (500G), blade 2 at x0+650G (500G)
+  focarOpcao(AJ_TEMA); key(SDLK_RETURN); settle();
+  assert(triProfundidade() == 3 && uxEditor == 1 && triEditorBlade());
+  { TriPalcoGeom g; triPalcoGeomCalc(&g);
+    assert(near(g.clip[1].x * s, x0 + 128.0f * G) && near(g.clip[1].w * s, 500.0f * G));
+    assert(near(g.clip[2].x * s, x0 + 650.0f * G) && near(g.clip[2].w * s, 500.0f * G)); }
+  stageG(x0 + 1195.0f * G, xf - x0 - 1195.0f * G, fminf((xf - x0 - 1195.0f * G) * 9.0f / 16.0f, 640.0f * G), G);
+  uxCancelar();
+  triIrSecoes(); settle();
+}
+
+int main(void) {
+  char dir[1024];
+  snprintf(dir, sizeof dir, "%s/nuvio-ajustes-blades-XXXXXX", nvt_dir());
+  assert(mkdtemp(dir)); assert(SDL_Init(SDL_INIT_TIMER) == 0);
+  assert(setenv("NUVIO_DADOS", dir, 1) == 0);
+  dados_iniciar(dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); player_dir(dir); fontefalha_dir(dir);
+  ajustes_iniciar(); assert(gravar());
+  gfx_escala_txt_definir(ajustes_escala_texto());
+  assert(triBladeLayout());
+  float s = ajustes_tamanho_ajustes();
+  float x0 = triX0() * s, xf = triXFim() * s;
+  assert(near(x0, 45.0f) && near(xf, NV_LAYOUT_REAL_W - 48.0f));
+
+  // Factory default: AJ_TAMANHO_AJUSTES=2 (100%) x AJ_ESCALA_TEXTO=0 (85%) -> s = 0.85, G = 1.0
+  assert(valor[AJ_TAMANHO_AJUSTES] == 2 && valor[AJ_ESCALA_TEXTO] == 0);
+  assert(fabsf(s - 0.85f) < 1e-4f && fabsf(ajEscalaBase() - 1.0f) < 1e-4f);
+  verifyDepthsPhysical(45.0f);
+
+  // Full 3x6 scale matrix (AJ_TAMANHO_AJUSTES 0..2 x AJ_ESCALA_TEXTO 0..5), incl. 100%x100%.
+  {
+    int antesT = valor[AJ_TAMANHO_AJUSTES], antesE = valor[AJ_ESCALA_TEXTO];
+    for (int t = 0; t < 3; t++) {
+      for (int e = 0; e < 6; e++) {
+        valor[AJ_TAMANHO_AJUSTES] = t; valor[AJ_ESCALA_TEXTO] = e;
+        gfx_escala_txt_definir(ajustes_escala_texto());
+        verifyDepthsPhysical(45.0f);
+      }
+    }
+    // Fixed external rail geometry across Padrão & Moderna homes (100%x100%).
+    int antesHome = valor[AJ_HOME_LAYOUT], antesRail = valor[AJ_RAIL], antesMod = valor[AJ_RAIL_MODERNA], antesTopo = valor[AJ_MENU_TOPO];
+    valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = 2;
+    gfx_escala_txt_definir(ajustes_escala_texto());
+    valor[AJ_HOME_LAYOUT] = HOME_LAYOUT_PADRAO; valor[AJ_MENU_TOPO] = 0; valor[AJ_RAIL] = 1; valor[AJ_RAIL_MODERNA] = 1;
+    assert(ajustes_rail_largura_fixa() > 0.0f);
+    verifyDepthsPhysical(fmaxf(45.0f, ajustes_conteudo_x()));
+    valor[AJ_HOME_LAYOUT] = HOME_LAYOUT_MODERNA; valor[AJ_MENU_TOPO] = 0; valor[AJ_RAIL_MODERNA] = 0;
+    assert(ajustes_rail_largura_fixa() > 0.0f);
+    verifyDepthsPhysical(fmaxf(45.0f, ajustes_conteudo_x()));
+    valor[AJ_HOME_LAYOUT] = antesHome; valor[AJ_RAIL] = antesRail; valor[AJ_RAIL_MODERNA] = antesMod; valor[AJ_MENU_TOPO] = antesTopo;
+    valor[AJ_TAMANHO_AJUSTES] = antesT; valor[AJ_ESCALA_TEXTO] = antesE;
+    gfx_escala_txt_definir(ajustes_escala_texto());
+  }
+
+  // Index: no blade at all, the wide stage (476 x 1396 x 640) under the chips.
+  triIrSecoes(); settle();
+  assert(triProfundidade() == 0 && near(triSecR().w * s, 380.0f));
+  stage(x0 + 431.0f, xf - x0 - 431.0f, 640.0f);
+
+  // Section (depth 1): every block is a drill row, even the two-option ones.
+  triEntrar(AJS_APARENCIA); settle();
+  assert(triProfundidade() == 1 && triIlha == TRI_LISTA);
+  int cores = block(AJS_APARENCIA, "Cores e vidro"), fileiras = block(AJS_HOME, "Fileiras");
+  assert(cores >= 0 && fileiras >= 0 && triTopico(cores) && triTopico(fileiras));
+  stage(x0 + 943.0f, xf - x0 - 943.0f, (xf - x0 - 943.0f) * 9.0f / 16.0f);
+
+  // Open: Right on the block opens its blade (depth 2); the menu condenses to 104.
+  focar(cores); key(SDLK_RIGHT); settle();
+  assert(triSubmenu == cores && triProfundidade() == 2 && near(triSecR().w * s, 104.0f));
+  stage(x0 + 1195.0f, xf - x0 - 1195.0f, (xf - x0 - 1195.0f) * 9.0f / 16.0f);
+
+  // Depth 3: OK on the accent opens the palette blade. Moving inside it only
+  // previews; Back cancels and lands on the opener row.
+  focarOpcao(AJ_TEMA);
+  int tema = valor[AJ_TEMA];
+  key(SDLK_RETURN); settle();
+  assert(uxEditor == 1 && uxOp == AJ_TEMA && triProfundidade() == 3);
+  key(SDLK_RIGHT); settle();
+  assert(valor[AJ_TEMA] == tema && uxPendente != tema);
+  key(SDLK_ESCAPE); settle();
+  assert(!uxEditor && triProfundidade() == 2 && focoOp == AJ_TEMA && valor[AJ_TEMA] == tema);
+
+  // Back closes the topic: depth 1, focus on the block row that opened it.
+  key(SDLK_ESCAPE); settle();
+  assert(triSubmenu < 0 && focoItem == cores && triProfundidade() == 1);
+  // Back again: the index, on the same section.
+  key(SDLK_ESCAPE); settle();
+  assert(triProfundidade() == 0 && triIlha == TRI_SECOES && triSecFoco == AJS_APARENCIA);
+
+  // Measuring this two-value choice while editor state is active must not
+  // recurse through list geometry, whether this host fits it inline or not.
+  focarOpcao(AJ_TELA_ABERTURA);
+  assert(nValores(AJ_TELA_ABERTURA) == 2);
+  {
+    int depth = triProfundidade() + !ajEmLinha(AJ_TELA_ABERTURA);
+    uxAbrirEditor(AJ_TELA_ABERTURA);
+    assert(uxEditor == 1 && uxOp == AJ_TELA_ABERTURA);
+    assert(triProfundidade() == depth);
+  }
+  uxCancelar();
+  triIrSecoes(); settle();
+
+  // Values change only on OK: Right on a switch does nothing, OK flips it.
+  triEntrar(AJS_REPRODUCAO);
+  int durante = block(AJS_REPRODUCAO, "Painel e informações");
+  assert(durante >= 0);
+  focar(durante); key(SDLK_RIGHT); assert(triSubmenu == durante);
+  int sw = -1;
+  for (int i = durante + 1; i < secFim(secAtual) && TELA[i].tipo == IT_OPC; i++)
+    if (focavel(i) && ajTipo(TELA[i].op) == AJL_TOG && !inativa(TELA[i].op) && !soLeitura(TELA[i].op)) { sw = i; break; }
+  assert(sw >= 0);
+  focar(sw);
+  int op = focoOp, v = valor[op];
+  key(SDLK_RIGHT); assert(valor[op] == v && !uxEditor);
+  key(SDLK_RETURN); assert(valor[op] != v);
+  key(SDLK_RETURN); assert(valor[op] == v);
+
+  // A utility route (Presets) is one blade deep.
+  triUtilAbrir(TRI_U_PRESETS); settle();
+  assert(triProfundidade() == 1);
+  printf("PASS: Palco blades: depth, drill rows, Back restores focus, OK-only values, physical scale matrix + rail geometry\n");
+  return 0;
+}

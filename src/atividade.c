@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "nvbackend.h"
 #ifndef NV_REC_URL
 #define NV_REC_URL ""
 #endif
@@ -178,7 +179,8 @@ static int fioEnviar(void *u) {
   const char *cab[4];
   static char corpo[sizeof fila[0]];   // so este fio usa; um fio vivo por vez
   (void)u;
-  snprintf(fioUrl, sizeof fioUrl, "%s/v1/atividade", NV_REC_URL);
+  nv_rec_url_copiar(fioUrl, sizeof fioUrl);
+  { size_t n_ = strlen(fioUrl); snprintf(fioUrl + n_, sizeof fioUrl - n_, "%s", "/v1/atividade"); }
   for (;;) {
     int st = 0, manter;
     unsigned geracao;
@@ -420,6 +422,24 @@ void atividade_salvo(const CatItem *ci, int salvar) {
   if (strncmp(e.imdb, "tt", 2)) return;
   snprintf(e.ev, sizeof e.ev, "salvo");
   e.rec = atividade_origem(e.imdb, NULL, 0);
+  enfileirar(&e);
+}
+
+// "Assistiram juntos" (Watch Together, decisao 8): cada TV manda o PROPRIO
+// evento quando a sessao acaba; o servidor junta no feed quem assistiu o mesmo
+// titulo na mesma hora, e so quem tem o alcance ligado aparece.
+void atividade_junto(const char *imdb, const char *midia, const char *titulo, const char *poster,
+                     int temporada, int episodio, int seg) {
+  AtivEvento e;
+  memset(&e, 0, sizeof e);
+  atividade_id_puro(e.imdb, sizeof e.imdb, imdb);
+  if (strncmp(e.imdb, "tt", 2)) return;
+  snprintf(e.ev, sizeof e.ev, "junto");
+  snprintf(e.midia, sizeof e.midia, "%s", midia && !strcmp(midia, "series") ? "series" : "movie");
+  snprintf(e.titulo, sizeof e.titulo, "%s", titulo ? titulo : "");
+  snprintf(e.poster, sizeof e.poster, "%s", poster ? poster : "");
+  e.temporada = temporada; e.episodio = episodio;
+  e.seg = seg;
   enfileirar(&e);
 }
 

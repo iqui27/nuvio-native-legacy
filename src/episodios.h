@@ -28,6 +28,12 @@ float episodios_rolagem(void);
 //
 // `temporada` e o NUMERO da temporada, nao o indice de uma aba.
 void episodios_menu_visto(int idxCat, int temporada, int episodio, const char *nome);
+// Marca (visto=1) ou desmarca UM episodio, com o alvo fixado, pelo mesmo
+// caminho da linha "Marcar este episodio" (progresso local, vistoep, Trakt/
+// Simkl/conta). Nao toca o historico do titulo. Devolve quantos mudaram.
+int  episodios_marcar_episodio(int idxCat, int temporada, int episodio, int visto);
+// O mesmo, pela identidade do titulo (id + tipo), sem indice de quem chama.
+int  episodios_marcar_episodio_id(const char *imdb, const char *tipo, int temporada, int episodio, int visto);
 int  episodios_menu_aberto(void);
 void episodios_menu_evento(const SDL_Event *e);
 void episodios_menu_desenhar(void);
@@ -51,17 +57,16 @@ void episodios_menu_atualizar(float dt);
 // episodios_menu_aberto cai no instante do Voltar e devolve as teclas a pagina;
 // este segura o desenho ate o fim do caminho de volta.
 int  episodios_menu_visivel(void);
-// DE ONDE O MENU SAIU, na tela virtual (escala.h), a cada quadro e antes de
-// episodios_menu_desenhar. No menu do EPISODIO e o card: a ilha fica ao lado
-// dele, como a do cartaz na home, e quem chamou redesenha o card por cima do
-// veu. No da TEMPORADA e a aba: ela se abre para baixo num painel com as
-// acoes (episodios_menu_painel() = 1), e quem chamou redesenha a aba por cima,
-// de cabecalho. Sem ancora o menu vai para o meio da tela.
+// Anchor in virtual coordinates, updated before drawing. Season menus expand
+// below their tab; episode menus cover the row. Modern Detail can draw its
+// episode in the reserved summary rectangle without covering any controls.
 void episodios_menu_ancora(GfxRect r);
 int  episodios_menu_painel(void);
 // Para teste: a caixa (tela virtual) do menu ou do painel ABERTO no ultimo
 // quadro desenhado, a mola de abertura 0..1 e a linha em foco.
 int   episodios_menu_caixa(GfxRect *r);
+// Reserved episode summary beside Modern Detail actions and reviews.
+int   episodios_menu_resumo(GfxRect *r);
 float episodios_menu_anim(void);
 int   episodios_menu_foco(void);
 int episodios_menu_trocou(int *temporada,int *episodio);
@@ -81,6 +86,9 @@ int  episodios_menu_aberto_qualquer(void);
 #ifdef NV_SHOT_HOOKS
 void episodios_shot_menu(void);
 void episodios_shot_foco(int linha);
+// O gancho logo depois da copia da abertura do menu; o id e o tipo guardados.
+void episodios_shot_ao_abrir_menu(void (*f)(void));
+void episodios_shot_menu_id(char *id, size_t n, char *tipo, size_t nt);
 #endif
 
 #endif

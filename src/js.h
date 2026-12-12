@@ -30,6 +30,7 @@ int js_texto_linhas(const char *ini, const char *fim, const char *chave,
 // O mesmo decodificador para uma string JSON ja na mao: `p` aponta para a aspa
 // de abertura (elemento de array, sem chave para js_texto achar).
 int js_cadeia(const char *p, char *dst, size_t tam);
+int js_cadeia_linhas(const char *p, char *dst, size_t tam);
 
 // Numero de "chave". Exige que o caractere apos a chave seja digito/sinal, o
 // que evita casar com um OBJETO de mesmo nome — o caso real e
@@ -39,6 +40,8 @@ double js_num(const char *ini, const char *fim, const char *chave, double padrao
 // Primeiro elemento do array de nome `chave`; NULL se nao houver. Avance com
 // js_prox.
 const char *js_array(const char *ini, const char *fim, const char *chave);
+// Recognize an actual, closed array, including an empty one.
+int js_array_presente(const char *ini, const char *fim, const char *chave);
 
 // Proximo elemento do array a partir do fim do anterior; NULL no fim.
 const char *js_prox(const char *fimAnterior);
@@ -101,5 +104,7 @@ int js_texto_raiz(const char *corpo, const char *chave, char *dst, size_t tam);
 // significa "ate o fim da string".
 int js_texto_raiz_em(const char *ini, const char *fim, const char *chave,
                      char *dst, size_t tam);
+// Pointer to the start of a member value at the object's root.
+const char *js_valor_raiz_em(const char *ini, const char *fim, const char *chave);
 
 #endif

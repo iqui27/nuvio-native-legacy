@@ -17,6 +17,9 @@
 // `raioPx` em pixels; `modal` = 1 deixa o miolo um degrau mais denso (.86),
 // como a ilha que vira modal.
 void plrui_material(GfxRect r, float raioPx, int modal, float a);
+// Rest surface inside a page (chips, strips, small pills): glass draws the
+// same flat veil as the Detail source chips, never the glass rim.
+void plrui_material_plano(GfxRect r, float raioPx, float a);
 // Same material; semSombra = 1 drops the drop shadow (Sources sheet).
 void plrui_material_s(GfxRect r, float raioPx, int modal, float a, int semSombra);
 // The title-page card material (shared glass, GFX_VIDRO_DENS): what the
@@ -66,11 +69,22 @@ float plrui_dicas_video(const char *const *teclas, const char *const *rotulos, i
 // desliza entre os chips (sel) e esmaece ao entrar/sair do segmentado (ed).
 float plrui_seg(const char *const *rotulos, const int *contagem, int n, float sel, float ed,
                 float x, float y, float a);
+// plrui_seg with the chosen item apart from the focus pill (`escolhido`, -1 =
+// same as `sel`) and `leve` = rimless track for the 2.1 mock surfaces.
+float plrui_seg_ex(const char *const *rotulos, const int *contagem, int n, int escolhido,
+                   float sel, float ed, float x, float y, float a, int leve);
+// Same, with text counts ("3/4"); NULL or "" = no count.
+float plrui_seg_txt(const char *const *rotulos, const char *const *contagem, int n, float sel,
+                    float ed, float x, float y, float a);
 
 // A BARRA DE PROGRESSO, a mesma em todo lugar (OSD, pausa, ao vivo, trailer):
 // trilho branco 20% com cantos redondos, o buffer a 30%, o andado no acento.
 // `foco` engorda 6 -> 10 e poe a cabeca branca. `caps` sao os cortes da
 // abertura/creditos (fracoes), `nCaps` quantos.
+// Riscos finos de capitulo sobre o trilho (feat/mkv-chapter-segments): mais
+// discretos que as marcas de abertura/creditos de plrui_barra.
+void plrui_barra_capitulos(float x, float y, float w, int foco, const float *ticks, int n, float a);
+void plrui_barra_marcas(float x, float y, float w, int foco, const float *marcas, int n, float a);
 void plrui_barra(float x, float y, float w, float frac, float buf, int foco,
                  const float *caps, int nCaps, float a);
 

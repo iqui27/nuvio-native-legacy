@@ -8,9 +8,17 @@
 #include <SDL2/SDL.h>
 void *SDL_AndroidGetJNIEnv(void);
 void *SDL_AndroidGetActivity(void);
+// Sample stamps come from nv_ticks64 since a877c0f7c; drive it from the fake clock.
+#define NV_TICKS_H
+#include <stdint.h>
+static uint64_t nv_ticks64(void);
 #include "../src/video_android.c"
 // capmkv.c (capitulos do MKV) nao faz parte deste teste.
+int juntos_precarregando(void) { return 0; }
+int player_eh_canal(void) { return 0; }
 int stream_kbps_atual(void) { return 0; }
+const Stream *stream_fonte_reproducao(const char *u, const char *c) { (void)u; (void)c; return NULL; }
+int stream_kbps(const Stream *s) { (void)s; return 0; }
 int xtream_url_limitada(const char *u) { (void)u; return 0; }
 int xtream_conexoes_limitadas(void) { return 0; }
 int xtream_conta_ler(XtreamConta *c) { memset(c, 0, sizeof *c); return 0; }
@@ -24,6 +32,7 @@ double capmkv_creditos(double d) { (void)d; return 0.0; }
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 static struct JNINativeInterface_ jni;
 static const struct JNINativeInterface_ *env = &jni;
@@ -32,9 +41,13 @@ static int semEnv;
 void *SDL_AndroidGetJNIEnv(void) { return semEnv ? NULL : &env; }
 void *SDL_AndroidGetActivity(void) { return NULL; }
 Uint32 SDL_GetTicks(void) { return relogio; }
+Uint64 SDL_GetTicks64(void) { return relogio; }
+static uint64_t nv_ticks64(void) { return relogio; }
 SDL_mutex *SDL_CreateMutex(void) { return (SDL_mutex *)(uintptr_t)1; }
 void marco(const char *s) { (void)s; }
 const char *ling_audio(void) { return ""; }
+const char *ling_audio_preferido(void) { return ""; }
+int ajustes_audio_normalizar(void) { return 0; }
 static int pressao = -1;   // last tex_pressao_reproducao() value
 void tex_pressao_reproducao(int l) { pressao = l; }
 
@@ -215,6 +228,21 @@ int main(void) {
   assert(!strcmp(registro, "V150"));
   assert(video_velocidade_atual() == 150);
   registro[0] = 0;
+  video_taxa_sync(950); video_bombear();
+  assert(!strcmp(registro, "V143") && video_velocidade_atual() == 150);
+  registro[0] = 0;
+  video_taxa_sync(1000); video_bombear();
+  assert(!strcmp(registro, "V150"));
+  /* Sample stamps use nv_ticks64() since a877c0f7c (old webOS SDL lacks
+     SDL_GetTicks64): bracket each with the fake clock, advanced between samples. */
+  Uint64 stamp, first, t0 = nv_ticks64();
+  Java_space_nuvio_nativelegacy_NvPlayer_nativePos(&env, NULL, 12500, 15000, 0, 0, sessao);
+  Uint64 t1 = nv_ticks64(); relogio += 20;
+  assert(video_pos_amostra(&first) == 12.5 && first >= t0 && first <= t1);
+  t0 = nv_ticks64();
+  Java_space_nuvio_nativelegacy_NvPlayer_nativePos(&env, NULL, 12500, 15000, 0, 0, sessao);
+  assert(video_pos_amostra(&stamp) == 12.5 && stamp >= t0 && stamp <= nv_ticks64() && stamp > first);
+  registro[0] = 0;
   assert(abrirSessao(0, 0));                     // reconnection / same playback
   Java_space_nuvio_nativelegacy_NvPlayer_nativeEvento(&env, NULL, 1, 60000, 0);
   video_bombear();
@@ -229,9 +257,9 @@ int main(void) {
   video_bombear();
   assert(!strcmp(registro, "A"));            // the trailer is never sped up
 
-  // Passthrough (TCL 06/10): the row is blocked with a reason; PCM frees it.
+  // Personal speed remains available: Kotlin switches passthrough to PCM.
   Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioEstado(&env, NULL, 2);
-  assert(video_velocidade_bloqueada());
+  assert(!video_velocidade_bloqueada());
   Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioEstado(&env, NULL, 1);
   assert(!video_velocidade_bloqueada());
   // The player MEASURED 1x after "ok": refused -> back to 1x in the pipeline,
@@ -257,9 +285,10 @@ int main(void) {
   assert(abrirSessao(0, 0));
   assert(strstr(registro, "B0"));
   { VideoStats st;
-    Java_space_nuvio_nativelegacy_NvPlayer_nativeStats(&env, NULL, 1000, 25000, 150000, 2, 12, 3, 100, NULL, 50000, 80, 1);
+    Java_space_nuvio_nativelegacy_NvPlayer_nativeStats(&env, NULL, 1000, 25000, 150000, 2, 4, 12, 3, 100, NULL, 50000, 80, 1);
     video_estatisticas(&st);
     assert(st.bytes == 1000 && st.bufferSeg == 25 && st.bufferAlvoSeg == 150 && st.quadrosPerdidos == 3);
+    assert(st.conexoes == 2 && st.poolConexoes == 4);
     assert(abrirSessao(0, 0));
     video_estatisticas(&st);
     assert(st.bytes == -1 && st.bufferSeg < 0);

@@ -60,6 +60,9 @@ int fontefalha_addon_definir_ao_vivo(const char *chave, int ligado);
 typedef struct FonteFalhaSessao FonteFalhaSessao;
 typedef struct {
   int indice, nativa, ordemAddon;
+  // Pontuacao ja calculada sob verTrava em falhaCandidatas: o verificador a
+  // usa no evento de escolha sem reler a lista viva fora da trava.
+  long pontos;
   char addon[FONTEFALHA_CHAVE];
   // Hash + arquivo para native; URL + cabecalhos para URL direta. O chamador
   // mantem a string durante a chamada; tentar() guarda uma copia propria.
@@ -76,6 +79,9 @@ FonteFalhaSessao *fontefalha_sessao_nova(const FonteFalhaConfig *cfg,
 FonteFalhaSessao *fontefalha_sessao_clonar(const FonteFalhaSessao *sessao);
 void fontefalha_sessao_liberar(FonteFalhaSessao *sessao);
 void fontefalha_sessao_filtro(const FonteFalhaSessao *sessao, FonteFiltroConfig *saida);
+// Filtro temporario DESTA sessao: soma-se ao filtro persistente, vale so ate a
+// sessao ser liberada e nunca e gravado. NULL remove. 0 se invalido.
+int fontefalha_sessao_filtro_temporario(FonteFalhaSessao *sessao, const FonteFiltroConfig *temp);
 int fontefalha_proxima(FonteFalhaSessao *sessao, const FonteFalhaCandidata *c,
                       int n, int listaCompleta, FonteFalhaRota *rota);
 // Reserva um candidato distinto antes de resolver. Falha real consome a

@@ -12,11 +12,13 @@ typedef enum { DL_NENHUM = 0, DL_TITULO, DL_TOCAR, DL_BUSCA } DlTipo;
 
 typedef struct {
   DlTipo tipo;
+  int tvProfile;       // Android TV cards never cross profile boundaries.
   char imdb[24];        // "tt0111161"; vazio se o link trouxe id do TMDB
   long tmdb;            // > 0 se o link trouxe id do TMDB
   int serie;            // 1 = series, 0 = movie
   int temporada, episodio;  // so em DL_TOCAR; 0 = nao pedido
   char consulta[96];    // so em DL_BUSCA (UTF-8, sem controles)
+  int temInicio, inicioSeg;  // ?t=<segundos> em play: abrir naquele instante
 } DeepLink;
 
 // 1 = URL valida e `out` preenchido; 0 = lixo (out zerado). Nunca escreve

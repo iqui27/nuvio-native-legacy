@@ -13,7 +13,10 @@
 //
 // O QUE ELE NAO GUARDA: token. A identidade e montada a cada ciclo a partir de
 // trakt.c ou de sessao.c e vai so no cabecalho do pedido.
+#include "marcacena.h"
 #include "recomenda.h"
+#include "nvbackend.h"
+#include "travarede.h"
 #include "atividade.h"
 #include "dados.h"
 #include "rede.h"
@@ -33,6 +36,7 @@
 #include "logotitulo.h"
 #include "artemetahub.h"
 #include "perfis.h"
+#include "amigosperfis.h"
 #include "recresp.h"
 #define NV_ESCALA_TELA_ATIVA   // mede pela tela do fator ativo (escala.h)
 #include "escala.h"
@@ -48,13 +52,14 @@
 #define NV_REC_URL ""
 #endif
 
+static void limparPerfisConta(void);
 static int recPerfil = 1;
 static uint64_t recSessaoDona;
 typedef struct {
   uint64_t sessao, viaSessao;
   int perfil;
   unsigned vezNome;
-  char nomes[8][96], perfilCab[40], viaVista[80];
+  char nomes[8][96], perfilCab[40], viaVista[80], cena[96];
 } RecFioContexto;
 static pthread_key_t recFioChave;
 static pthread_once_t recFioUmaVez = PTHREAD_ONCE_INIT;
@@ -270,6 +275,9 @@ static float cartaoEntrada;
 static RecItem cartaoItem;
 static char  pedido[24];
 static int   temPedido;
+static int   cenaPedida;          // o cartao aberto era uma cena marcada
+static MarcaCena cenaM;
+static char  cenaImdb[24];
 
 // =============================================================================
 // ENTRE AMIGOS ALEM DO TRAKT — estado (perfil publico, busca, pedidos, feed).
@@ -361,7 +369,7 @@ static void avisarAlcance(void);
 
 // "Recursos sociais" desligado (por perfil, ajustes.h) tira o servico inteiro:
 // nenhuma chamada de rede, nenhuma tela. Cada funcao daqui ja começa por esta.
-int recomenda_ativo(void) { return NV_REC_URL[0] != 0 && ajustes_social(); }
+int recomenda_ativo(void) { return nv_rec_url_ativo() && ajustes_social(); }
 int recomenda_aberta(void) { return cartaoAberto; }
 
 const char *recomenda_modelo(int i) {
@@ -1378,6 +1386,7 @@ unsigned recomenda_geracao(void) {
 }
 
 static void limparEstado(int apagar) {
+  limparPerfisConta();
   if (apagar) {
     char nome[48];
     snprintf(nome, sizeof nome, "amigos-vistos-p%d.txt", recPerfil);
@@ -1531,7 +1540,10 @@ static int perfilCab(char *dst, size_t tam, int viaNuvio) {
 static int bearerSessao(char *dst, size_t n) {
   char t[3000];
   int ok = sessao_token_copiar(t, sizeof t);
-  if (ok) ok = snprintf(dst, n, "Authorization: Bearer %s", t) < (int)n;
+  if (ok) {
+    ok = snprintf(dst, n, "Authorization: Bearer %s", t) < (int)n;
+    if (!ok) printf("[recomenda] auth unavailable: nuvio header buffer too small (%zu)\n", n);
+  } else printf("[recomenda] auth unavailable: nuvio session/refresh missing\n");
   memset(t, 0, sizeof t);
   return ok;
 }
@@ -1590,7 +1602,8 @@ static int identidade(const char **cab) {
 }
 
 static void url(const char *caminho) {
-  snprintf(fioUrl, sizeof fioUrl, "%s%s", NV_REC_URL, caminho);
+  size_t n_ = nv_rec_url_copiar(fioUrl, sizeof fioUrl);
+  snprintf(fioUrl + n_, sizeof fioUrl - n_, "%s", caminho);
 }
 
 // Escapa para dentro de uma string JSON. So o necessario: aspas, barra e os
@@ -2097,6 +2110,9 @@ static int lerRecs(const char **cab) {
     free(r); r = NULL;
     return st != 0;
   }
+  // TRAVA DE SERIE: a revisao das travas pega carona nesta sondagem
+  // (migracao 012). Servidor antigo nao manda; nada acontece.
+  if (js_tem(r, NULL, "travaRev")) travarede_rev((long long)js_num(r, NULL, "travaRev", 0.0));
   p = js_array(r, NULL, "itens");
   while (p && *p == '{') {
     const char *f = js_fim(p);
@@ -2287,6 +2303,8 @@ static void confirmarVistas(const char **cab) {
   url("/v1/rec/visto");
   free(recPostar(fioUrl, REC_TEMPO_REDE, cab, corpo, NULL));
 }
+
+#include "recomenda_perfis.inc"
 
 // POST /v1/rec/resposta (recresp.h): "Ja assisti", gostei/nao gostei e a
 // mensagem curta. Uma por ciclo de 200 ms basta — sao gestos de uma pessoa.
@@ -2578,8 +2596,9 @@ static int pedidoAcaoLaco(void *arg) {
     const char *cab[4] = { a->aut, a->via, a->perfil[0] ? a->perfil : NULL, NULL };
     char caminho[600], corpo[64];
     int st = 0;
-    snprintf(caminho, sizeof caminho, "%s/v1/pedidos/%s", NV_REC_URL,
-             a->aceitar ? "aceitar" : "recusar");
+    { size_t n_ = nv_rec_url_copiar(caminho, sizeof caminho);
+      snprintf(caminho + n_, sizeof caminho - n_, "/v1/pedidos/%s",
+               a->aceitar ? "aceitar" : "recusar"); }
     snprintf(corpo, sizeof corpo, "{\"pub\":\"%s\"}", a->pub);
     // Intencionalmente nao usa recPostar: esta acao pertence a identidade
     // copiada, mesmo que sua abertura ja tenha terminado.
@@ -3039,7 +3058,8 @@ static int lerFeedAmigos(CatItem *saida, int max) {
   int ident = identidadeEm(cab, aut, sizeof aut, via, sizeof via);
   perfis_sessao_destravar();
   if (!ident) return 0;
-  snprintf(url_, sizeof url_, "%s%s", NV_REC_URL, "/v1/amigos/atividade");
+  { size_t n_ = nv_rec_url_copiar(url_, sizeof url_);
+    snprintf(url_ + n_, sizeof url_ - n_, "%s", "/v1/amigos/atividade"); }
   r = recBaixar(url_, REC_TEMPO_REDE, cab, &st);
   if (!r || st < 200 || st >= 300) { free(r); return 0; }
   if (!perfis_sessao_travar(recSessaoFio())) { free(r); return 0; }
@@ -3152,6 +3172,16 @@ static int  pedirFeed;
 static RecAmigo amigo;
 static int  temAmigo, amigoEstado, amigoBuscar;
 static char amigoPedido[96];
+#define REC_RESENHA_MAX 20
+static RecResenha resenhasTitulo[REC_RESENHA_MAX];
+static int  nResenhasTitulo, resenhasBuscar;
+static char resenhasImdb[24], resenhasPedido[24];
+static struct {
+  int      pendente;
+  unsigned ver;
+  char     imdb[24], midia[8], texto[512];
+  int      nota10, tags, spoiler, visivel;
+} resenhaEnv;
 
 void rec_nome_exibicao(char *dst, size_t tam, const char *nome, const char *id) {
   unsigned h = 2166136261u;
@@ -3172,6 +3202,7 @@ static int acaoDeEv(const char *ev) {
   if (!strcmp(ev, "abandono")) return REC_ACAO_ABANDONO;
   if (!strcmp(ev, "reacao"))   return REC_ACAO_REACAO;
   if (!strcmp(ev, "salvo"))    return REC_ACAO_SALVO;
+  if (!strcmp(ev, "junto"))    return REC_ACAO_JUNTO;
   return 0;
 }
 
@@ -3196,6 +3227,16 @@ static int lerEvento(const char *p, const char *f, RecEvento *e) {
   e->pct = (int)js_num(p, f, "pct", 0.0);
   e->reacao = (int)js_num(p, f, "reacao", 0.0);
   e->quando = (long long)js_num(p, f, "criado", 0.0);
+  // "com" do Watch Together: [{"de","nome"}...], ja filtrado pelo alcance.
+  { const char *c = js_array(p, f, "com");
+    size_t k = 0;
+    while (c && *c == '{' && k + 2 < sizeof e->com) {
+      const char *cf = js_fim(c);
+      char n[64] = "";
+      js_texto(c, cf, "nome", n, sizeof n);
+      if (n[0]) k += (size_t)snprintf(e->com + k, sizeof e->com - k, "%s%s", k ? ", " : "", n);
+      c = js_prox(cf);
+    } }
   // O servidor agrupado (06/10/2026): episodios contados e a reacao junto do
   // "terminou". Servidor antigo nao manda: 0 e "nenhuma".
   e->eps = (int)js_num(p, f, "eps", 0.0);
@@ -3203,7 +3244,7 @@ static int lerEvento(const char *p, const char *f, RecEvento *e) {
   e->reacFim = (int)js_num(p, f, "reac", -2.0);
   e->temReacFim = e->reacFim >= -1 && e->reacFim <= 1;
   if (!e->temReacFim) e->reacFim = 0;
-  semTab(nome); semTab(e->titulo); semTab(e->via);
+  semTab(nome); semTab(e->titulo); semTab(e->via); semTab(e->com);
   e->acao = acaoDeEv(ev);
   if (!e->acao || strncmp(e->imdb, "tt", 2) || !e->pessoa[0]) return 0;
   if (strcmp(e->midia, "series")) snprintf(e->midia, sizeof e->midia, "movie");
@@ -3260,6 +3301,54 @@ static int estadoRecDe(const char *s) {
   if (!strcmp(s, "comecou"))  return REC_REC_COMECOU;
   if (!strcmp(s, "aberta"))   return REC_REC_ABERTA;
   return REC_REC_ENTREGUE;
+}
+
+// Le uma entrada de resenha em [p,f), preenchendo defaults quando omitidos.
+static int lerResenhaObj(const char *p, const char *f, RecResenha *rv,
+                         const char *defPessoaId, const char *defPessoaNome,
+                         const char *defPessoaAvatar, const char *defImdb) {
+  char nome[96] = "";
+  memset(rv, 0, sizeof *rv);
+  js_texto(p, f, "pessoaId", rv->pessoaId, sizeof rv->pessoaId);
+  js_texto(p, f, "pessoaNome", nome, sizeof nome);
+  js_texto(p, f, "pessoaAvatar", rv->pessoaAvatar, sizeof rv->pessoaAvatar);
+  js_texto(p, f, "imdb", rv->imdb, sizeof rv->imdb);
+  js_texto(p, f, "midia", rv->midia, sizeof rv->midia);
+  js_texto(p, f, "texto", rv->texto, sizeof rv->texto);
+  rv->nota10 = (int)js_num(p, f, "nota10", 0.0);
+  rv->tags = (int)js_num(p, f, "tags", 0.0);
+  rv->spoiler = (int)js_num(p, f, "spoiler", 0.0) ? 1 : 0;
+  rv->atualizado = (long long)js_num(p, f, "atualizado", 0.0);
+  if (!rv->pessoaId[0] && defPessoaId && defPessoaId[0])
+    snprintf(rv->pessoaId, sizeof rv->pessoaId, "%s", defPessoaId);
+  if (!nome[0] && defPessoaNome && defPessoaNome[0])
+    snprintf(nome, sizeof nome, "%s", defPessoaNome);
+  if (!rv->pessoaAvatar[0] && defPessoaAvatar && defPessoaAvatar[0])
+    snprintf(rv->pessoaAvatar, sizeof rv->pessoaAvatar, "%s", defPessoaAvatar);
+  if (!rv->imdb[0] && defImdb && defImdb[0])
+    snprintf(rv->imdb, sizeof rv->imdb, "%s", defImdb);
+  semTab(nome);
+  semTab(rv->texto);
+  rec_nome_exibicao(rv->pessoaNome, sizeof rv->pessoaNome, nome, rv->pessoaId);
+  if (rv->nota10 < 0) rv->nota10 = 0;
+  if (rv->nota10 > 10) rv->nota10 = 10;
+  return !strncmp(rv->imdb, "tt", 2);
+}
+
+// Parse de GET /v1/resenhas?imdb=tt... separado da rede para testes.
+static int resenhasParse(const char *r, const char *defImdb, RecResenha *saida, int max) {
+  const char *p;
+  int n = 0;
+  if (!r || !saida || max < 1) return 0;
+  p = js_array(r, NULL, "itens");
+  while (p && *p == '{' && n < max) {
+    const char *f = js_fim(p);
+    if (lerResenhaObj(p, f, &saida[n], NULL, NULL, NULL, defImdb) &&
+        (saida[n].pessoaId[0] || saida[n].texto[0] || saida[n].nota10 > 0))
+      n++;
+    p = js_prox(f);
+  }
+  return n;
 }
 
 // O parse de GET /v1/amigo. Separado da rede para o teste.
@@ -3370,9 +3459,46 @@ static int amigoParse(const char *r, RecAmigo *a) {
         a->cobEu = (int)js_num(so, sf, "eu", 0.0);
         a->cobEle = (int)js_num(so, sf, "ele", 0.0);
       } }
+    p = js_array(o, of, "generos");
+    while (p && (!of || p < of) && *p == '"' && a->nGeneros < 2) {
+      char g[48] = "";
+      if (js_cadeia(p, g, sizeof g)) {
+        semTab(g);
+        if (g[0]) snprintf(a->generos[a->nGeneros++], sizeof a->generos[0], "%s", g);
+      }
+      p = js_prox(fimCadeia(p));
+    }
+  }
+  p = js_array(r, NULL, "conquistas");
+  while (p && *p == '{' && a->nConquistas < 6) {
+    const char *f = js_fim(p);
+    js_texto(p, f, "chave", a->conquistas[a->nConquistas].chave,
+             sizeof a->conquistas[0].chave);
+    js_texto(p, f, "nome", a->conquistas[a->nConquistas].nome,
+             sizeof a->conquistas[0].nome);
+    semTab(a->conquistas[a->nConquistas].nome);
+    a->conquistas[a->nConquistas].nivel = (int)js_num(p, f, "nivel", 0.0);
+    a->conquistas[a->nConquistas].vistos = (int)js_num(p, f, "vistos", 0.0);
+    a->conquistas[a->nConquistas].total = (int)js_num(p, f, "total", 0.0);
+    a->conquistas[a->nConquistas].quando = (long long)js_num(p, f, "quando", 0.0);
+    if (a->conquistas[a->nConquistas].chave[0]) a->nConquistas++;
+    p = js_prox(f);
+  }
+  p = js_array(r, NULL, "resenhas");
+  while (p && *p == '{' && a->nResenhas < 6) {
+    const char *f = js_fim(p);
+    if (lerResenhaObj(p, f, &a->resenhas[a->nResenhas], a->id, a->nome, a->avatar, NULL))
+      a->nResenhas++;
+    p = js_prox(f);
   }
   // A cached or malformed response must never resurrect withdrawn sharing.
-  if (!a->compartilha) { a->temMes = a->temAgora = a->temGosto = a->nGostou = a->temCmp = 0; }
+  if (!a->compartilha) {
+    a->temMes = a->temAgora = a->temGosto = a->nGostou = a->temCmp = 0;
+    a->nConquistas = a->nResenhas = a->nGeneros = 0;
+    memset(a->conquistas, 0, sizeof a->conquistas);
+    memset(a->resenhas, 0, sizeof a->resenhas);
+    memset(a->generos, 0, sizeof a->generos);
+  }
   return 1;
 }
 
@@ -3412,6 +3538,8 @@ static void socNovoLimpar(int apagar) {
   nAtivN = 0;
   nFeedN = 0; etagFeed[0] = 0; pedirFeed = 0;
   temAmigo = 0; amigoEstado = REC_SOC_NADA; amigoBuscar = 0; amigoPedido[0] = 0;
+  nResenhasTitulo = 0; resenhasBuscar = 0; resenhasImdb[0] = 0; resenhasPedido[0] = 0;
+  memset(&resenhaEnv, 0, sizeof resenhaEnv);
   if (apagar) {
     recApagar(REC_ARQ_ALCANCE); recApagar(REC_ARQ_FEED); recApagar(REC_ARQ_AMIGO);
   }
@@ -3460,18 +3588,53 @@ int recomenda_cabecalhos(const char **cab, char *aut, size_t na, char *via, size
                          char *perfil, size_t np) {
   const char *tcab[4];
   char chave[160];
-  if (!recomenda_ativo() || perfis_precisa_escolher() || !cab || !aut || !via || !perfil) return 0;
+  if (!cab || !aut || !via || !perfil) return 0;
+  if (!recomenda_ativo()) {
+    printf("[recomenda] auth unavailable: service/social disabled\n"); return 0;
+  }
+  if (perfis_precisa_escolher()) {
+    printf("[recomenda] auth unavailable: profile selection pending\n"); return 0;
+  }
   if (trakt_ativo() && trakt_cabecalhos(tcab, aut, na, chave, sizeof chave)) {
     snprintf(via, nv, "X-Nuvio-Auth: trakt");
-  } else if (bearerSessao(aut, na)) {
+  } else {
+    printf("[recomenda] auth: trakt %s; trying nuvio session refresh\n",
+           trakt_ativo() ? "headers unavailable (profile session/credentials)" : "inactive (missing/expired/refresh pending)");
+    if (!bearerSessao(aut, na)) return 0;
     snprintf(via, nv, "X-Nuvio-Auth: nuvio");
-  } else return 0;
+  }
   cab[0] = aut; cab[1] = via; cab[2] = NULL; cab[3] = NULL;
   if (perfilCab(perfil, np, !strcmp(via, "X-Nuvio-Auth: nuvio"))) cab[2] = perfil;
   return 1;
 }
 
+// Capture locally under the same gate as account/profile changes. No refresh
+// or HTTP while holding the gate; queued callers retain these exact headers.
+int recomenda_cabecalhos_local(const char **cab, char *aut, size_t na, char *via, size_t nv,
+                               char *perfil, size_t np) {
+  uint64_t sessao = perfis_sessao_geracao();
+  const char *tcab[4];
+  char chave[160];
+  int ok = 0;
+  if (!recomenda_ativo() || !perfis_sessao_travar(sessao)) return 0;
+  perfil[0] = 0;
+  if (!perfis_precisa_escolher()) {
+    if (trakt_ativo() && trakt_cabecalhos(tcab, aut, na, chave, sizeof chave)) {
+      snprintf(via, nv, "X-Nuvio-Auth: trakt"); ok = 1;
+    } else if (bearerSessaoLocal(aut, na)) {
+      snprintf(via, nv, "X-Nuvio-Auth: nuvio"); ok = 1;
+    }
+    if (ok) {
+      cab[0] = aut; cab[1] = via; cab[2] = NULL; cab[3] = NULL;
+      if (perfilCab(perfil, np, !strcmp(via, "X-Nuvio-Auth: nuvio"))) cab[2] = perfil;
+    }
+  }
+  perfis_sessao_destravar();
+  return ok;
+}
+
 const char *recomenda_meu_nome(void) { return meuNome; }
+const char *recomenda_meu_id(void) { return meuId; }
 const char *recomenda_minha_exibicao(void) { return minhaExib; }
 
 static void acordar(void) {
@@ -3745,6 +3908,62 @@ int recomenda_amigo_estado(void) {
   return e;
 }
 
+static int imdbSeguro(const char *s) {
+  int i;
+  if (!s || strncmp(s, "tt", 2) != 0 || !s[2]) return 0;
+  for (i = 2; s[i]; i++) if (s[i] < '0' || s[i] > '9' || i >= 20) return 0;
+  return 1;
+}
+
+void recomenda_resenhas_pedir(const char *imdb) {
+  if (!recomenda_ativo() || !imdbSeguro(imdb)) return;
+  if (!mtx) mtx = SDL_CreateMutex();
+  if (!mtx) return;
+  SDL_LockMutex(mtx);
+  if (strcmp(resenhasPedido, imdb)) {
+    snprintf(resenhasPedido, sizeof resenhasPedido, "%s", imdb);
+    nResenhasTitulo = 0;
+    resenhasImdb[0] = 0;
+  }
+  resenhasBuscar = 1;
+  SDL_UnlockMutex(mtx);
+  acordar();
+}
+
+int recomenda_resenhas(const char *imdb, RecResenha *saida, int max) {
+  int i, n = 0;
+  if (!recomenda_ativo() || !mtx || !imdbSeguro(imdb) || !saida || max < 1) return 0;
+  SDL_LockMutex(mtx);
+  if (!strcmp(resenhasImdb, imdb)) {
+    n = nResenhasTitulo < max ? nResenhasTitulo : max;
+    for (i = 0; i < n; i++) saida[i] = resenhasTitulo[i];
+  }
+  SDL_UnlockMutex(mtx);
+  return n;
+}
+
+int recomenda_resenha_enviar(const char *imdb, const char *midia, int nota10, int tags,
+                             const char *texto, int spoiler, int visivel) {
+  const char *m = (midia && !strcmp(midia, "series")) ? "series" : "movie";
+  if (!recomenda_ativo() || !imdbSeguro(imdb)) return 0;
+  if (!mtx) mtx = SDL_CreateMutex();
+  if (!mtx) return 0;
+  SDL_LockMutex(mtx);
+  resenhaEnv.pendente = 1;
+  resenhaEnv.ver++;
+  snprintf(resenhaEnv.imdb, sizeof resenhaEnv.imdb, "%s", imdb);
+  snprintf(resenhaEnv.midia, sizeof resenhaEnv.midia, "%s", m);
+  snprintf(resenhaEnv.texto, sizeof resenhaEnv.texto, "%s", texto ? texto : "");
+  semTab(resenhaEnv.texto);
+  resenhaEnv.nota10 = nota10 < 0 ? 0 : nota10 > 10 ? 10 : nota10;
+  resenhaEnv.tags = tags & 0x7fff;
+  resenhaEnv.spoiler = spoiler ? 1 : 0;
+  resenhaEnv.visivel = visivel ? 1 : 0;
+  SDL_UnlockMutex(mtx);
+  acordar();
+  return 1;
+}
+
 // --- REDE (no fio) ---------------------------------------------------------------
 
 static void enviarNomeNovo(const char **cab) {
@@ -3889,6 +4108,79 @@ static void lerAmigo(const char **cab) {
   free(r); r = NULL;
 }
 
+static void lerResenhas(const char **cab) {
+  static RecResenha tmp[REC_RESENHA_MAX];
+  char imdb[24], *r = NULL;
+  unsigned ger;
+  int st = 0, n = 0, ok;
+  if (!recTravarFio()) return;
+  if (!resenhasBuscar || !imdbSeguro(resenhasPedido)) {
+    resenhasBuscar = 0;
+    recDestravarFio();
+    return;
+  }
+  resenhasBuscar = 0;
+  snprintf(imdb, sizeof imdb, "%s", resenhasPedido);
+  ger = geracao;
+  recDestravarFio();
+  url("/v1/resenhas?imdb=");
+  { size_t k = strlen(fioUrl); snprintf(fioUrl + k, sizeof fioUrl - k, "%s", imdb); }
+  r = recBaixar(fioUrl, REC_TEMPO_REDE, cab, &st);
+  ok = r && st >= 200 && st < 300;
+  if (ok) n = resenhasParse(r, imdb, tmp, REC_RESENHA_MAX);
+  if (!recTravarFio()) { free(r); return; }
+  if (ger == geracao && !strcmp(imdb, resenhasPedido)) {
+    if (ok) {
+      int i;
+      nResenhasTitulo = n;
+      for (i = 0; i < n; i++) resenhasTitulo[i] = tmp[i];
+      snprintf(resenhasImdb, sizeof resenhasImdb, "%s", imdb);
+    } else if (st == 403 || st == 404) {
+      nResenhasTitulo = 0;
+      snprintf(resenhasImdb, sizeof resenhasImdb, "%s", imdb);
+    }
+  }
+  recDestravarFio();
+  free(r);
+}
+
+static void enviarResenha(const char **cab) {
+  char imdb[24], midia[8], texto[512], escImdb[48], escMidia[24], escTexto[1024];
+  char corpo[1280], *r = NULL;
+  int nota10, tags, spoiler, visivel, st = 0;
+  unsigned ver, ger;
+  if (!recTravarFio()) return;
+  if (!resenhaEnv.pendente) { recDestravarFio(); return; }
+  ver = resenhaEnv.ver;
+  ger = geracao;
+  snprintf(imdb, sizeof imdb, "%s", resenhaEnv.imdb);
+  snprintf(midia, sizeof midia, "%s", resenhaEnv.midia);
+  snprintf(texto, sizeof texto, "%s", resenhaEnv.texto);
+  nota10 = resenhaEnv.nota10;
+  tags = resenhaEnv.tags;
+  spoiler = resenhaEnv.spoiler;
+  visivel = resenhaEnv.visivel;
+  recDestravarFio();
+  jsonEsc(escImdb, sizeof escImdb, imdb);
+  jsonEsc(escMidia, sizeof escMidia, midia);
+  jsonEsc(escTexto, sizeof escTexto, texto);
+  snprintf(corpo, sizeof corpo,
+           "{\"imdb\":\"%s\",\"midia\":\"%s\",\"nota10\":%d,\"tags\":%d,"
+           "\"texto\":\"%s\",\"spoiler\":%d,\"visivel\":%d}",
+           escImdb, escMidia, nota10, tags, escTexto, spoiler, visivel);
+  url("/v1/resenha");
+  r = recPostar(fioUrl, REC_TEMPO_REDE, cab, corpo, &st);
+  if (!recTravarFio()) { free(r); return; }
+  if (ger == geracao && resenhaEnv.ver == ver) {
+    if ((st >= 200 && st < 300) || (st >= 400 && st < 500 && st != 408 && st != 429))
+      resenhaEnv.pendente = 0;
+    if (st >= 200 && st < 300 && !strcmp(imdb, resenhasPedido))
+      resenhasBuscar = 1;
+  }
+  recDestravarFio();
+  free(r);
+}
+
 // Um ciclo completo. 1 quando falou com o servidor (ou tentou); 0 quando nem
 // havia identidade para tentar, que e o caso do primeiro segundo do arranque.
 static int ciclo(void) {
@@ -3971,12 +4263,15 @@ static int ciclo(void) {
   enviarNomeNovo(cab);
   enviarAtivNova(cab);
   lerAmigo(cab);
+  enviarResenha(cab);
+  lerResenhas(cab);
   enviarPerfil(cab);
   enviarAtividade(cab);
   tratarSocial(cab);
   tratarIdentidade(cab);
   enviarFila(cab);
   tratarContatos(cab);
+  tratarPerfisConta(cab);
   confirmarVistas(cab);
   enviarRespostas(cab);
   if (!recTravarFio()) return 0;
@@ -4135,6 +4430,8 @@ void recomenda_evento(const SDL_Event *e) {
     cartaoAberto = 0;
     snprintf(pedido, sizeof pedido, "%s", cartaoItem.imdb);
     temPedido = 1;
+    cenaPedida = cartaoItem.modelo == -1 && marcacena_ler_texto(cartaoItem.texto, &cenaM);
+    if (cenaPedida) snprintf(cenaImdb, sizeof cenaImdb, "%s", cartaoItem.imdb);
     recomenda_marcar_vistas();
     return;
   }
@@ -4192,10 +4489,59 @@ void rec_sugestao_origem(char *dst, size_t tam, const RecSugestao *s) {
 }
 
 // Frase da recomendacao: o modelo traduzido, ou o texto livre como veio.
+const char *rec_frase_texto(int modelo, const char *texto) {
+#ifdef NV_TPK40
+  // O carregador ELF manual do Tizen 4/5 nao inicializa TLS do compilador.
+  // O contexto por fio ja existe neste arquivo e tem o mesmo tempo de vida;
+  // ele so e pedido no ramo que usa o rascunho.
+  char *cena = NULL;
+#else
+  static __thread char cena[96];
+#endif
+  MarcaCena m;
+  if (modelo >= 0 && modelo < REC_MODELOS) return i18n(MODELOS[modelo]);
+  if (!texto) return "";
+  // MARCAR CENA: o texto livre "cena 1h02m03s" vira a frase traduzida.
+  if (marcacena_ler_texto(texto, &m)) {
+    char tempo[16], detalhe[48];
+#ifdef NV_TPK40
+    RecFioContexto *ctx = recFioContexto();
+    if (!ctx) return texto;
+    cena = ctx->cena;
+#endif
+    marcacena_tempo(m.seg, tempo, sizeof tempo);
+    if (m.temporada >= 0 && m.episodio > 0)
+      snprintf(detalhe, sizeof detalhe, i18n("T%dE%d \xc2\xb7 %s"), m.temporada, m.episodio, tempo);
+    else
+      snprintf(detalhe, sizeof detalhe, "%s", tempo);
+    snprintf(cena, 96, i18n("Cena marcada em %s"), detalhe);
+    return cena;
+  }
+  return texto;
+}
 const char *rec_frase(const RecItem *r) {
-  if (!r) return "";
-  if (r->modelo >= 0 && r->modelo < REC_MODELOS) return i18n(MODELOS[r->modelo]);
-  return r->texto;
+  return r ? rec_frase_texto(r->modelo, r->texto) : "";
+}
+// Rotas que abrem o titulo sem passar pelo cartao (painel de Salvos, aviso na
+// ilha): a cena recebida MAIS NOVA daquele titulo.
+int recomenda_cena_de(const char *imdb, int *t, int *e, int *seg, int *dur) {
+  RecItem r;
+  MarcaCena m;
+  int i;
+  if (!imdb || !imdb[0]) return 0;
+  for (i = 0; recomenda_item(i, &r); i++)
+    if (r.modelo == -1 && !strcmp(r.imdb, imdb) && marcacena_ler_texto(r.texto, &m)) {
+      *t = m.temporada; *e = m.episodio; *seg = m.seg; *dur = m.durSeg;
+      return 1;
+    }
+  return 0;
+}
+int recomenda_pediu_cena(char *imdb, size_t tam, int *t, int *e, int *seg, int *dur) {
+  if (!cenaPedida) return 0;
+  cenaPedida = 0;
+  snprintf(imdb, tam, "%s", cenaImdb);
+  *t = cenaM.temporada; *e = cenaM.episodio; *seg = cenaM.seg; *dur = cenaM.durSeg;
+  return 1;
 }
 
 // --- AS TRES MARCAS DA LINHA -------------------------------------------------

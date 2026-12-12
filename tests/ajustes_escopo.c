@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <unistd.h>
 #include "../src/admin.h"
+#include "../src/homekitapp.h"
 #include "../src/perfilinfantil.h"
 
 static int tem(const char *t, int op) {
@@ -40,8 +41,8 @@ static void escopos(void) {
   assert(ajustes_escopo(AJ_LIVETV_RES) == 1 && ajustes_escopo(AJ_FONTE_UI) == 1 && ajustes_escopo(AJ_GPU_EFEITOS) == 1);
   assert(ajustes_escopo(AJ_TEMA) == 2 && ajustes_escopo(AJ_HERO) == 2);
   assert(ajustes_escopo(AJ_AUDIO_OFFSET) == 1 && ajustes_escopo(AJ_DV7) == 1 && ajustes_escopo(AJ_P2P_DESTINO) == 1);
-  assert(!strcmp(ajSelo(AJ_VIDRO), "Este perfil"));
-  assert(!strcmp(ajSelo(AJ_IDIOMA), "Esta TV"));
+  // 2.1: o alcance saiu da linha (o inspetor diz "Vale para"); so os selos de plataforma ficam.
+  assert(!ajSelo(AJ_VIDRO) && !ajSelo(AJ_IDIOMA));
 }
 
 static void blobIgnoraLocal(void) {
@@ -438,7 +439,7 @@ static void gate(void) {
   perfil_infantil_esquecer();
   admin_pin_esquecer();
   pfEntrada();
-  focoIndice = 1; uxTopo = AJ2_T_PERFIL;
+  focarOpcao(AJ_PERFIL_ATIVO);
   assert(uxEvento(SDLK_RETURN) && pfTela == PF_MENU && ajModalAberto());
   pfExigirAdmin(PA_EDITAR, 2);
   assert(pfFase == 3 && !edPerfil);
@@ -487,6 +488,19 @@ static void gate(void) {
   perfis_teste_definir(nomes, NULL, 3, 1);
 }
 
+static void kitRemoverEscopo(void) {
+  static const char json[] =
+      "[{\"id\":\"grupo\",\"title\":\"Grupo\",\"folders\":[{\"id\":\"pasta\",\"title\":\"Pasta\","
+      "\"sources\":[{\"provider\":\"trakt\",\"traktListId\":1}]}]}]";
+  int perfilEmEdicao = edPerfil;
+  assert(homekit_aplicar_json(json) == HK_OK && homekit_tem());
+  edPerfil = 2;
+  assert(!ajOpcaoDisponivel(AJ_KIT_HOME_REMOVER));
+  edPerfil = 0;
+  assert(ajOpcaoDisponivel(AJ_KIT_HOME_REMOVER));
+  edPerfil = perfilEmEdicao;
+}
+
 static void infantil(void) {
   perfil_infantil_esquecer();
   assert(!perfil_ajustes_travados(2));
@@ -504,12 +518,100 @@ static void infantil(void) {
     free(t); }
 }
 
+// Sources filters: the sheet springs in, focus and category lists animate, and
+// Back keeps the last body drawn until the shape settles closed.
+static void filtrosCiclo(void) {
+  const float dt = 1.0f / 60.0f;
+  frAberta = 0; ffAbrir();
+  assert(!teclado_aberto());
+  assert(frAberta == 6 && ffForma == 0.0f);
+  ffAtualizar(dt); assert(ffForma > 0.0f && ffForma < 1.0f);
+  for (int i = 0; i < 120; i++) ffAtualizar(dt);
+  assert(ffForma == 1.0f && ffFocoA[0] == 1.0f);
+  ffEvento(SDLK_DOWN); ffAtualizar(dt);
+  assert(ffFocoA[1] > 0.0f && ffFocoA[1] < 1.0f && ffFocoA[0] < 1.0f);
+  ffEvento(SDLK_RETURN); assert(ffCategoria == FONTEFILTRO_QUALIDADE);
+  ffAtualizar(dt); assert(ffCatA > 0.0f && ffCatA < 1.0f && ffFocoA[0] == 1.0f);
+  ffEvento(SDLK_ESCAPE); assert(ffCategoria == -1 && frAberta == 6);
+  ffEvento(SDLK_ESCAPE); assert(!frAberta && ffFechando);
+  ffAtualizar(dt); assert(ffFechando && ffForma > 0.0f && ffForma < 1.0f);
+  for (int i = 0; i < 120; i++) ffAtualizar(dt);
+  assert(!ffFechando && ffForma == 0.0f);
+}
+
+static void downmixLegadoERecarga(void) {
+  static const char *const nomes[] = { "Principal", "Segundo" };
+  const char *dir = dados_dir();
+  char linha[96];
+  char *texto;
+  assert(dir && *dir);
+  perfis_teste_definir(nomes, NULL, 2, 1);
+  assert(ajustes_escopo(AJ_DTS_AC3) == ESC_TV);
+  assert(ajustes_escopo(AJ_ANDROID_ESTEREO) == ESC_TV);
+
+  for (int antigo = 0; antigo <= 1; antigo++) {
+    snprintf(linha, sizeof linha, "%s %d\n", CHAVE[AJ_DTS_AC3], antigo);
+    assert(dados_gravar("ajustes.txt", linha));
+    assert(dados_gravar("ajustes-p2.txt", linha));
+    for (int i = 0; i < AJ_N; i++) valor[i] = valorPadrao[i];
+    ajustes_dir(dir);
+    assert(valor[AJ_DTS_AC3] == antigo);
+    assert(valor[AJ_ANDROID_ESTEREO] == 1);
+
+    // Old profile files may contain DTS keys, but neither setting is profile-scoped.
+    valor[AJ_DTS_AC3] = 1 - antigo;
+    assert(ajustes_perfil_restaurar(2));
+    assert(valor[AJ_DTS_AC3] == 1 - antigo);
+    assert(valor[AJ_ANDROID_ESTEREO] == 1);
+    ajustes_perfil_guardar(2);
+    texto = dados_ler("ajustes-p2.txt");
+    assert(texto && !strstr(texto, CHAVE[AJ_DTS_AC3]) && !strstr(texto, CHAVE[AJ_ANDROID_ESTEREO]));
+    free(texto);
+  }
+
+  // Older per-device snapshots know the DTS key but not the new Android choice.
+  const char *aparelho = dados_aparelho_id();
+  assert(aparelho && *aparelho);
+  for (int antigo = 0; antigo <= 1; antigo++) {
+    char blob[512];
+    for (int i = 0; i < AJ_N; i++) valor[i] = valorPadrao[i];
+    snprintf(blob, sizeof blob,
+             "{\"c_devices_v1\":{\"%s\":{\"values\":{\"c_%s\":%d}}}}",
+             aparelho, CHAVE[AJ_DTS_AC3], antigo);
+    ajustesDeviceAplicar(blob);
+    assert(valor[AJ_DTS_AC3] == antigo);
+    assert(valor[AJ_ANDROID_ESTEREO] == 1);
+  }
+
+  // An explicit Android choice is independently stored and survives a reload/profile switch.
+  for (int i = 0; i < AJ_N; i++) valor[i] = valorPadrao[i];
+  ajustes_dir(dir);
+  valor[AJ_DTS_AC3] = 0;
+  valor[AJ_ANDROID_ESTEREO] = 0;
+  assert(gravar());
+  texto = dados_ler("ajustes.txt");
+  assert(linhaVale(texto, AJ_DTS_AC3, 0) && linhaVale(texto, AJ_ANDROID_ESTEREO, 0));
+  free(texto);
+  for (int i = 0; i < AJ_N; i++) valor[i] = valorPadrao[i];
+  ajustes_dir(dir);
+  assert(valor[AJ_DTS_AC3] == 0 && valor[AJ_ANDROID_ESTEREO] == 0);
+  assert(dados_gravar("ajustes-p2.txt", "dtsLgLocal 1\n"));
+  assert(ajustes_perfil_restaurar(2));
+  assert(valor[AJ_DTS_AC3] == 0 && valor[AJ_ANDROID_ESTEREO] == 0);
+}
+
 int main(void) {
   char dir[] = "/tmp/nuvio-aj-escopo-XXXXXX";
   assert(mkdtemp(dir));
   setenv("NUVIO_DADOS", dir, 1);
   dados_iniciar(dir);
   ajustes_dir(dir);
+  if (getenv("AJUSTES_SO_DOWNMIX")) {
+    downmixLegadoERecarga();
+    puts("downmixLegadoERecarga: tudo ok");
+    return 0;
+  }
+  kitRemoverEscopo();
   escopos();
   blobIgnoraLocal();
   migracao();
@@ -520,10 +622,12 @@ int main(void) {
   pollOptoutIsolation();
   failureBackendIsolation();
   failureDialogIsolation();
+  filtrosCiclo();
   providerSharingIsolation();
   admin();
   infantil();
   gate();
+  downmixLegadoERecarga();
   puts("ajustes_escopo: tudo ok");
   return 0;
 }

@@ -28,14 +28,143 @@ int main(void) {
   assert(mkdtemp(dir)); assert(SDL_Init(SDL_INIT_TIMER) == 0);
   assert(setenv("NUVIO_DADOS", dir, 1) == 0);
   dados_iniciar(dir); assert(!strcmp(dados_dir(), dir)); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir);
+  player_dir(dir); // Keep subtitle preferences in this fixture's data folder too.
   ajustes_iniciar(); assert(gravar());
 
-  // Seekr: sem chave avisa sem gravar; chave propria permite ligar e recarregar.
+  // Update notifications: local preference preserves the default and
+  // survives real disk reloads. Off suppresses automatic notices only.
+  assert(ajustes_update_notifications());
+  assert(ajustes_escopo(AJ_UPDATE_NOTIFICATIONS)==ESC_TV);
+  assert(!ajustePortavel(AJ_UPDATE_NOTIFICATIONS) && !ajusteAparelho(AJ_UPDATE_NOTIFICATIONS));
+  for(int enabled=0;enabled<2;enabled++) {
+    assert(definirValorDireto(AJ_UPDATE_NOTIFICATIONS,enabled?0:1));
+    ajustes_dir(dir);ajustes_iniciar();
+    assert(ajustes_update_notifications()==enabled);
+  }
+
+  // Legacy secondary opacity keeps 100/75/50/25%; fine values and inheritance
+  // survive reload, and the new key wins in either file order.
+  {
+    char path[700];snprintf(path,sizeof path,"%s/ajustes.txt",dir);
+    const int legacyPct[]={0,100,75,50,25};
+    VideoLegendaEstilo primary={120,0,0,3,1,0,0,0,0,-1},secondary;
+    for(int old=0;old<=4;old++) {
+      FILE *f=fopen(path,"w");assert(f);fprintf(f,"legenda2OpacidadeLocal %d\n",old);fclose(f);
+      ajustes_dir(dir);ajustes_iniciar();ajustes_leg2_estilo(&primary,&secondary);
+      assert(leg_opacidade_pct(secondary.opacidade)==(old?legacyPct[old]:100));
+    }
+    for(int order=0;order<2;order++) {
+      FILE *f=fopen(path,"w");assert(f);
+      const char *fine="legenda2OpacidadeFinaLocal 8\n",*old="legenda2OpacidadeLocal 4\n";
+      fprintf(f,"%s%s",order?fine:old,order?old:fine);fclose(f);
+      ajustes_dir(dir);ajustes_iniciar();ajustes_leg2_estilo(&primary,&secondary);
+      assert(leg_opacidade_pct(secondary.opacidade)==65);
+      assert(gravar());ajustes_dir(dir);ajustes_iniciar();ajustes_leg2_estilo(&primary,&secondary);
+      assert(leg_opacidade_pct(secondary.opacidade)==65);
+    }
+    valor[AJ_LEG2_OPACIDADE]=0;primary.opacidade=leg_opacidade_modo(35);
+    ajustes_leg2_estilo(&primary,&secondary);assert(leg_opacidade_pct(secondary.opacidade)==35);
+    assert(remove(path)==0);ajustes_iniciar();assert(gravar());
+
+    // F1-profile: ajustes-p<N>.txt from older builds carries the legacy key.
+    // Switch, edit and the 2.1 migration must keep the profile's own value
+    // (0 = follows primary), never the active profile's, and the new key wins.
+    int keep[AJ_N];memcpy(keep,valor,sizeof keep);
+    for(int old=0;old<=4;old++) {
+      char line[64],*p2;snprintf(line,sizeof line,"legenda2OpacidadeLocal %d\n",old);
+      int want=leg_opacidade_secundaria_migrar(old);
+      snprintf(bad,sizeof bad,"legenda2OpacidadeFinaLocal %d\n",want);
+      assert(dados_gravar("ajustes-p2.txt",line));
+      valor[AJ_LEG2_OPACIDADE]=8;ajustes_perfil_restaurar(2);
+      assert(valor[AJ_LEG2_OPACIDADE]==want);
+      assert(dados_gravar("ajustes-p2.txt",line));
+      valor[AJ_LEG2_OPACIDADE]=8;assert(ajustes_edicao_iniciar(2));
+      assert(valor[AJ_LEG2_OPACIDADE]==want);
+      ajustes_edicao_encerrar();assert(valor[AJ_LEG2_OPACIDADE]==8);
+      p2=dados_ler("ajustes-p2.txt");assert(p2 && strstr(p2,bad));free(p2);
+      assert(dados_gravar("ajustes-p2.txt",line));
+      dados_apagar("ajustes-escopo.txt");
+      { const int ps[]={2};assert(ajustes_migrar_escopo_para(ps,1,1)); }
+      p2=dados_ler("ajustes-p2.txt");assert(p2 && strstr(p2,bad));free(p2);
+    }
+    for(int order=0;order<2;order++) {
+      const char *fine="legenda2OpacidadeFinaLocal 8\n",*old="legenda2OpacidadeLocal 4\n";
+      snprintf(bad,sizeof bad,"%s%s",order?fine:old,order?old:fine);
+      assert(dados_gravar("ajustes-p2.txt",bad));
+      valor[AJ_LEG2_OPACIDADE]=0;ajustes_perfil_restaurar(2);
+      assert(valor[AJ_LEG2_OPACIDADE]==8);
+    }
+    dados_apagar("ajustes-p2.txt");dados_apagar("ajustes-escopo.txt");dados_apagar("ajustes.txt.pre21");
+    memcpy(valor,keep,sizeof keep);valor[AJ_LEG2_OPACIDADE]=0;assert(gravar());
+
+    // Device-backup restore uses stable player IDs (old leg_opacidade 2 =
+    // 50%), and migrates the secondary key even without a local legacy file.
+    const char *device=dados_aparelho_id();assert(*device);
+    for(int old=0;old<=4;old++) {
+      Jsw w;jsw_iniciar(&w);jsw_obj_ini(&w);
+      jsw_chave(&w,"c_devices_v1");jsw_obj_ini(&w);
+      jsw_chave(&w,device);jsw_obj_ini(&w);
+      jsw_chave(&w,"values");jsw_obj_ini(&w);
+      jsw_ci(&w,"c_legenda2OpacidadeLocal",old);jsw_obj_fim(&w);
+      jsw_chave(&w,"files");jsw_obj_ini(&w);
+      ajusteHex(&w,"file0","leg_opacidade 2\n");jsw_obj_fim(&w);
+      jsw_obj_fim(&w);jsw_obj_fim(&w);jsw_obj_fim(&w);
+      ajustesDeviceAplicar(jsw_texto_final(&w));jsw_livre(&w);
+      assert(leg_opacidade_pct(player_leg_estilo()->opacidade)==50);
+      ajustes_leg2_estilo(player_leg_estilo(),&secondary);
+      assert(leg_opacidade_pct(secondary.opacidade)==(old?legacyPct[old]:50));
+    }
+    for(int order=0;order<2;order++) {
+      char blob[700];snprintf(blob,sizeof blob,
+        "{\"c_devices_v1\":{\"%s\":{\"values\":{%s}}}}",device,
+        order?"\"c_legenda2OpacidadeFinaLocal\":8,\"c_legenda2OpacidadeLocal\":4":
+              "\"c_legenda2OpacidadeLocal\":4,\"c_legenda2OpacidadeFinaLocal\":8");
+      ajustesDeviceAplicar(blob);ajustes_leg2_estilo(player_leg_estilo(),&secondary);
+      assert(leg_opacidade_pct(secondary.opacidade)==65);
+    }
+    // Every primary level survives disk reload. Review/undo receives the UI
+    // position, not the stored ID; 75% (position 5) must not become ID 5 (90%).
+    for(int pct=5;pct<=100;pct+=5) {
+      int op=AJ_LEG1_OPACIDADE,index=(100-pct)/5;
+      assert(rvEstiloLegenda(&op,&index,1));
+      player_leg_estilo_carregar();
+      assert(leg_opacidade_pct(player_leg_estilo()->opacidade)==pct);
+    }
+    // Old presets and fresh presets retain the same opacity after reloading.
+    char presetFile[80];snprintf(presetFile,sizeof presetFile,"settings-presets-%d.txt",perfis_ativo());
+    assert(dados_gravar(presetFile,"name=Legacy\n-legenda1Opacidade=1\nlegenda2OpacidadeLocal=3\n"));
+    ajPenSavedForget();ajPenSavedProfile=-1;ajPenSavedLoad();
+    assert(ajPenSavedValues[0][AJ_LEG1_OPACIDADE]==5);
+    assert(ajPenSavedValues[0][AJ_LEG2_OPACIDADE]==11);
+    ajPenSavedValues[0][AJ_LEG1_OPACIDADE]=13; // 35%
+    assert(ajPenSavedWrite());ajPenSavedForget();ajPenSavedProfile=-1;ajPenSavedLoad();
+    assert(ajPenSavedValues[0][AJ_LEG1_OPACIDADE]==13);
+    assert(ajPenSavedValues[0][AJ_LEG2_OPACIDADE]==11);
+    dados_apagar(presetFile);ajPenSavedForget();
+    // Primary style is device-only: the account blob never carries the
+    // percent-ordered Settings position (F2), only the stable player file.
+    { char *up=ajustesExtras();assert(up && !strstr(up,"legenda1Opacidade"));free(up); }
+    valor[AJ_LEG2_OPACIDADE]=0;assert(gravar());
+  }
+
+  // Remember last profile: device-local, OFF by default, survives reload.
+  assert(!ajustes_lembrar_perfil());
+  assert(ajustes_escopo(AJ_REMEMBER_PROFILE)==ESC_TV);
+  assert(!ajustePortavel(AJ_REMEMBER_PROFILE) && !ajusteAparelho(AJ_REMEMBER_PROFILE));
+  for(int enabled=0;enabled<2;enabled++) {
+    assert(definirValorDireto(AJ_REMEMBER_PROFILE,enabled?0:1));
+    ajustes_dir(dir);ajustes_iniciar();
+    assert(ajustes_lembrar_perfil()==enabled);
+  }
+
+  // Seekr: sem chave abre fluxo de credencial ao ligar; chave propria permite ligar e recarregar.
   {
     assert(!ajustes_seekr_habilitado());
     antes = arquivo();
     assert(uxAlternarDireto(AJ_SEEKR_LIGADO));
-    assert(strstr(uxAviso, "seekr.tv") && !ajustes_seekr_ligado());
+    assert(teclado_aberto() && stCampo == AJ_SEEKR_CHAVE && !ajustes_seekr_ligado());
+    { SDL_Event esc = { 0 }; esc.type = SDL_KEYDOWN; esc.key.keysym.sym = SDLK_ESCAPE; teclado_evento(&esc); }
+    teclado_esquecer(); teclado_resultado(); stCampo = -1;
     igual(antes); free(antes);
     seekrDefinir("seekr-chave-ficticia");
     assert(uxAlternarDireto(AJ_SEEKR_LIGADO) && ajustes_seekr_ligado());
@@ -45,6 +174,24 @@ int main(void) {
     assert(!ajustes_seekr_ligado() && !seekr_tem_chave());
     assert(uxValorAtual(AJ_SEEKR_LIGADO) == 1);
     assert(definirValorDireto(AJ_SEEKR_LIGADO, 1));
+  }
+
+  // Palco regression: OK on a three-value row normally cycles in place. For
+  // the library source the next value can be a disabled service, so cycling
+  // left Trakt stuck forever; OK must open the filtered editor instead.
+  {
+    int ant = valor[AJ_SALVOS_DEST];
+    trakt_definir("token-de-teste", "cliente-de-teste");
+    simklauth_esquecer();
+    assert(definirValorDireto(AJ_SALVOS_DEST, AJ_SALVOS_TRAKT));
+    focarOpcao(AJ_SALVOS_DEST);
+    assert(triBladeLayout() && ajSegmentada(AJ_SALVOS_DEST) && nValores(AJ_SALVOS_DEST) == 3);
+    key(SDLK_RETURN);
+    assert(uxEditor && uxPendente == AJ_SALVOS_TRAKT);
+    key(SDLK_UP); key(SDLK_RETURN);
+    assert(!uxEditor && valor[AJ_SALVOS_DEST] == AJ_SALVOS_LOCAL);
+    trakt_definir("", "");
+    valor[AJ_SALVOS_DEST] = ant;
   }
 
   // Fonte da biblioteca: o editor so navega entre servicos ligados; Nuvio
@@ -127,28 +274,43 @@ int main(void) {
     valor[AJ_IDIOMA] = lingua;
   }
 
-  // Glass and outline are reachable without advanced settings, even when off.
+  // Glass is reachable without advanced settings; Wave 2 progressive disclosure
+  // hides Glass outline while Glass is OFF, and Search can authorize enabling it.
   assert(!uxAvancada(AJ_VIDRO) && !uxAvancada(AJ_VIDRO_CONTORNO));
   original = valor[AJ_VIDRO]; valor[AJ_VIDRO] = 1;
   for (i = 0; i < AJ_N_TELA; i++) {
-    if (TELA[i].tipo != IT_OPC ||
-        (TELA[i].op != AJ_VIDRO && TELA[i].op != AJ_VIDRO_CONTORNO)) continue;
-    valor[AJ_AVANCADAS] = 1;   // global advanced toggle Desligado
-    assert(visivel(i) && focavel(i));
+    if (TELA[i].tipo != IT_OPC) continue;
+    if (TELA[i].op == AJ_VIDRO) {
+      valor[AJ_AVANCADAS] = 1;   // global advanced toggle Desligado
+      focarOpcao(AJ_VIDRO);
+      assert(visivel(i) && focavel(i));
+    } else if (TELA[i].op == AJ_VIDRO_CONTORNO) {
+      assert(!visivel(i) && uxDepOculta(AJ_VIDRO_CONTORNO));
+    }
   }
   assert(inativa(AJ_VIDRO_CONTORNO));
   assert(uxRequisito(AJ_VIDRO_CONTORNO) == AJ_VIDRO);
   assert(strstr(ajudaOpcao(AJ_VIDRO_CONTORNO), "Ative a interface de vidro"));
-  // 2.0.3 (M3): the line says what it needs and OK turns it on ("OK liga").
-  // The dry run touches nothing; the modal stays for shortcuts.
-  antes = arquivo(); focarOpcao(AJ_VIDRO_CONTORNO);
-  assert(uxLigarRequisitos(AJ_VIDRO_CONTORNO, 0) == 1); igual(antes);
-  assert(ajLinhaAviso(focoItem));
-  key(SDLK_RETURN); assert(!uxEditor && lig(AJ_VIDRO) && !inativa(AJ_VIDRO_CONTORNO) && focoOp == AJ_VIDRO_CONTORNO);
-  { char *d = arquivo(); assert(strcmp(antes, d)); free(d); } free(antes);
-  valor[AJ_VIDRO] = 1; antes = arquivo(); uxAbrirEditor(AJ_VIDRO_CONTORNO); assert(uxEditor == 2); igual(antes);
-  key(SDLK_ESCAPE); igual(antes); free(antes);
-  // "liga as duas": Desfocar o proximo episodio needs Miniatura do episodio.
+  // Search deep-link to a dependency-hidden row prompts to authorize its parent.
+  antes = arquivo();
+  ajustes_abrir_opcao(AJ_VIDRO_CONTORNO); ajustes_iniciar();
+  assert(triBuscaAuthOp == AJ_VIDRO_CONTORNO && valor[AJ_VIDRO] == 1);
+  igual(antes); free(antes);
+  triBuscaAutorizarExecutar();
+  assert(lig(AJ_VIDRO) && focoOp == AJ_VIDRO_CONTORNO && visivel(focoItem));
+  // Visible prerequisite switch: Exit player needs On-screen clock, OK turns it on.
+  { int r0 = valor[AJ_RELOGIO], s0 = valor[AJ_SAIDA_PLAYER];
+    valor[AJ_RELOGIO] = 1; valor[AJ_SAIDA_PLAYER] = 0;
+    assert(gravar());
+    assert(inativa(AJ_SAIDA_PLAYER) && visivel(focoItem));
+    focarOpcao(AJ_SAIDA_PLAYER);
+    antes = arquivo();
+    assert(uxLigarRequisitos(AJ_SAIDA_PLAYER, 0) == 1); igual(antes);
+    assert(ajLinhaAviso(focoItem));
+    key(SDLK_RETURN); assert(!uxEditor && lig(AJ_RELOGIO) && !inativa(AJ_SAIDA_PLAYER) && focoOp == AJ_SAIDA_PLAYER);
+    { char *d = arquivo(); assert(strcmp(antes, d)); free(d); } free(antes);
+    valor[AJ_RELOGIO] = r0; valor[AJ_SAIDA_PLAYER] = s0; assert(gravar()); }
+  // 2.0.3 (M3): "OK liga" also chains when the parent row requires a sibling.
   valor[AJ_CW_LIGADO] = 0; valor[AJ_CW_THUMB] = 1; valor[AJ_CW_BLUR_PROX] = 1;
   assert(inativa(AJ_CW_BLUR_PROX) && uxLigarRequisitos(AJ_CW_BLUR_PROX, 0) == 2);
   focarOpcao(AJ_CW_BLUR_PROX); key(SDLK_RETURN);
@@ -161,22 +323,21 @@ int main(void) {
     assert(ti > 0 && tb > 0 && ajLinhaFilha(ti) && !ajLinhaFilha(tb)); }
   valor[AJ_VIDRO] = original;
 
-  // Interruptor (Ligado/Desligado): OK troca e grava na hora, sem editor nem
-  // confirmacao; sem ajuste de risco, nunca abre o aviso.
+  // 2.1: OK flips a switch at once and persists it (no draft editor), like 2.0.3.
   valor[AJ_RELOGIO] = 0; assert(gravar()); assert(ehInterruptor(AJ_RELOGIO));
   focarOpcao(AJ_RELOGIO); antes = arquivo();
   key(SDLK_RETURN);
   assert(!uxEditor && !uxAvisoRisco && !uxRestaurar && valor[AJ_RELOGIO] == 1);
   { char *depois = arquivo(); assert(strcmp(antes, depois)); free(depois); } free(antes);
   assert(strstr(uxAviso, "salvo"));
-  key(SDLK_RETURN); assert(!uxEditor && valor[AJ_RELOGIO] == 0);
-  // Falha de disco: o valor anterior fica e o aviso diz que nao salvou.
+  key(SDLK_RETURN);
+  assert(!uxEditor && valor[AJ_RELOGIO] == 0);   // OK flips it back, still without an editor
   { char falho[1400]; snprintf(falho, sizeof falho, "%s/ausente", dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", falho);
-    key(SDLK_RETURN); assert(valor[AJ_RELOGIO] == 0 && !uxEditor); assert(strstr(uxAviso, "salvar"));
+    key(SDLK_RETURN);   // the file cannot be written: the value stays and the row says so
+    assert(valor[AJ_RELOGIO] == 0 && !uxEditor); assert(strstr(uxAviso, "salvar"));
     snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); }
-  // Interruptor inativo (depende de outro): 2.0.3, o OK liga o requisito.
-  valor[AJ_VIDRO] = 1; focarOpcao(AJ_VIDRO_CONTORNO); key(SDLK_RETURN); assert(!uxEditor && lig(AJ_VIDRO));
-  valor[AJ_VIDRO] = 0;
+  // Inactive visible dependency: Exit player turns on On-screen clock on OK.
+  { int r0 = valor[AJ_RELOGIO]; valor[AJ_RELOGIO] = 1; focarOpcao(AJ_SAIDA_PLAYER); key(SDLK_RETURN); assert(!uxEditor && lig(AJ_RELOGIO)); valor[AJ_RELOGIO] = r0; assert(gravar()); }
   focarOpcao(AJ_RELOGIO);
 
   // #238: opcao inativa explica a dependencia DELA, nunca a da profundidade.
@@ -197,17 +358,24 @@ int main(void) {
         assert(!ajustes_profundidade());
   }
 
-  // Foco e rascunho (escolha, nao interruptor) não alteram nem o valor nem o arquivo; Back cancela.
+  // Palco (239b6fe6c) edits a short choice inline: OK cycles it and no key
+  // opens the draft editor. The draft/cancel/persist contract below belongs to
+  // the list layout, where OK opens the editor; pin it instead of depending on
+  // the screen-width default.
+  valor[AJ_LAYOUT_AJUSTES] = 1; assert(!triBladeLayout());
+  // Inline segmented control (AJ_HOME_LAYOUT in List): Up/Down stay trapped, Right/Left step draft, Back cancels.
   valor[AJ_HOME_LAYOUT] = 0; assert(gravar());
   original = valor[AJ_HOME_LAYOUT]; antes = arquivo(); abrir(AJ_HOME_LAYOUT);
-  key(SDLK_DOWN); assert(uxPendente != original); assert(valor[AJ_HOME_LAYOUT] == original); igual(antes);
+  key(SDLK_DOWN); assert(uxPendente == original);
+  key(SDLK_RIGHT); assert(uxPendente != original); assert(valor[AJ_HOME_LAYOUT] == original); igual(antes);
   SDL_Event repetida = {0}; repetida.type = SDL_KEYDOWN;
   repetida.key.keysym.sym = SDLK_RETURN; repetida.key.repeat = 1;
   ajustes_evento(&repetida); assert(uxEditor && valor[AJ_HOME_LAYOUT] == original); igual(antes);
   key(SDLK_ESCAPE); assert(!uxEditor); assert(valor[AJ_HOME_LAYOUT] == original); igual(antes); free(antes);
-  abrir(AJ_HOME_LAYOUT); key(SDLK_DOWN); key(SDLK_RETURN);
+  abrir(AJ_HOME_LAYOUT); key(SDLK_RIGHT); key(SDLK_RETURN);
   assert(!uxEditor && valor[AJ_HOME_LAYOUT] != original);
-  antes = arquivo(); key(SDLK_LEFT); assert(focoIndice); igual(antes); free(antes);
+  antes = arquivo(); key(SDLK_LEFT); assert(triSubmenu < 0 && triIlha == TRI_LISTA);
+  key(SDLK_LEFT); assert(focoIndice && triIlha == TRI_SECOES); igual(antes); free(antes);
 
   // Número só aplica o candidato final, sem gravar cada passo.
   original = valor[AJ_LARGURA_DP]; antes = arquivo(); abrir(AJ_LARGURA_DP);
@@ -215,10 +383,10 @@ int main(void) {
   assert(valor[AJ_LARGURA_DP] == original); igual(antes); free(antes);
   key(SDLK_RETURN); assert(valor[AJ_LARGURA_DP] == original + 3 * OPCOES[AJ_LARGURA_DP].passo);
 
-  // Eixo horizontal, limites, cancelamento e estado visual continuo.
+  // Eixo horizontal, limites, cancelamento e estado visual continuo (Up/Down stay trapped inline).
   abrir(AJ_LARGURA_DP); original = valor[AJ_LARGURA_DP];
   key(SDLK_LEFT); assert(uxPendente == original-OPCOES[AJ_LARGURA_DP].passo);
-  key(SDLK_DOWN); assert(uxRodape); assert(uxPendente == original-OPCOES[AJ_LARGURA_DP].passo);
+  key(SDLK_DOWN); assert(!uxRodape && uxPendente == original-OPCOES[AJ_LARGURA_DP].passo);
   key(SDLK_UP); assert(!uxRodape);
   for (i=0;i<1000;i++) key(SDLK_LEFT);
   assert(uxPendente == OPCOES[AJ_LARGURA_DP].min);
@@ -241,7 +409,7 @@ int main(void) {
   for (i = 0; i < uxNDifs && uxDifs[i] != AJ_LARGURA_DP; i++) { }
   assert(i < uxNDifs);
   uxIndice = 1; focoIndice = 0; uxDifFoco = i; foco = i;
-  key(SDLK_RETURN); key(SDLK_DOWN); key(SDLK_RETURN);
+  uxAbrirEditor(AJ_LARGURA_DP); key(SDLK_DOWN); key(SDLK_RETURN);
   assert(uxRestaurar && !uxConfirmar); antes = arquivo();
   key(SDLK_RETURN); assert(uxEditor && !uxRestaurar); igual(antes); free(antes);
   key(SDLK_RETURN); assert(uxRestaurar); key(SDLK_LEFT); key(SDLK_RETURN);
@@ -249,27 +417,31 @@ int main(void) {
   assert(uxIndice == 1 && uxDifFoco == foco && uxNDifs == n);
 
   // Falha de disco deixa o editor aberto e preserva o valor anterior.
-  valor[AJ_HOME_LAYOUT] = 0; abrir(AJ_HOME_LAYOUT); original = valor[AJ_HOME_LAYOUT]; key(SDLK_DOWN);
+  valor[AJ_HOME_LAYOUT] = 0; abrir(AJ_HOME_LAYOUT); original = valor[AJ_HOME_LAYOUT]; key(SDLK_RIGHT);
   snprintf(bad, sizeof bad, "%s/ausente", dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", bad);
   key(SDLK_RETURN); assert(uxEditor && valor[AJ_HOME_LAYOUT] == original); assert(strstr(uxAviso, "salvar"));
   snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); key(SDLK_ESCAPE);
 
   // Mudança externa durante edição exige rever o candidato antes de aplicar.
-  valor[AJ_HOME_LAYOUT] = 0; abrir(AJ_HOME_LAYOUT); key(SDLK_DOWN); valor[AJ_HOME_LAYOUT] = 2; assert(gravar());
+  valor[AJ_HOME_LAYOUT] = 0; abrir(AJ_HOME_LAYOUT); key(SDLK_RIGHT); valor[AJ_HOME_LAYOUT] = 2; assert(gravar());
   key(SDLK_RETURN); assert(uxEditor && uxPendente == 2); assert(strstr(uxAviso, "outra tela")); key(SDLK_ESCAPE);
 
-  // Avançado encontrado pela busca é revelado e alcançável, sem ciclos extras.
+  // Wave 2: Avançado encontrado pela busca abre autorização global; confirmar revela e foca.
+  valor[AJ_AVANCADAS] = 1; assert(gravar());
   ajustes_abrir_opcao(AJ_TEX_MB); ajustes_iniciar();
-  assert(focoOp == AJ_TEX_MB && !focoIndice && visivel(focoItem));
-  assert(!lig(AJ_AVANCADAS) && maisAberto[secAtual]);   // 2.0.3: the deep link opens that category's "Mais opcoes", not the global toggle
+  assert(triBuscaAuthOp == AJ_TEX_MB && !lig(AJ_AVANCADAS));
+  key(SDLK_ESCAPE); assert(triBuscaAuthOp < 0 && ajustes_pediu_busca() == 2 && !lig(AJ_AVANCADAS));
+  ajustes_abrir_opcao(AJ_TEX_MB); ajustes_iniciar();
+  assert(triBuscaAuthOp == AJ_TEX_MB);
+  key(SDLK_RETURN);
+  assert(triBuscaAuthOp < 0 && lig(AJ_AVANCADAS) && focoOp == AJ_TEX_MB && !focoIndice && visivel(focoItem));
   key(SDLK_ESCAPE); assert(ajustes_pediu_busca() == 2); assert(!ajustes_pediu_busca());
   assert(!uxVeioBusca);
   ajustes_abrir_opcao(AJ_TEX_MB); ajustes_iniciar(); assert(uxVeioBusca);
   ajustes_encerrar(); ajustes_iniciar(); assert(!uxVeioBusca);
   focarOpcao(AJ_TEX_MB);
-  key(SDLK_LEFT); while (uxTopo < 0) key(SDLK_UP);          // grade: sobe ate os cartoes do alto
-  key(SDLK_UP); while (uxTopo != AJ2_T_BUSCA) key(SDLK_LEFT);   // e anda ate o Buscar
-  key(SDLK_RETURN); assert(ajustes_pediu_busca()); assert(!ajustes_pediu_busca());
+  triIlha=TRI_CHIPS; triChip=TRI_C_BUSCA; key(SDLK_RETURN); assert(ajustes_pediu_busca()==1);   // the Spotlight search, in Settings mode
+  triIlha=TRI_LISTA; focoIndice=0;
 
   // Dependência (2.0.3): requisito interruptor, OK liga e o foco fica; requisito
   // que nao e interruptor (o layout), OK leva ate ele e Voltar devolve.
@@ -279,127 +451,37 @@ int main(void) {
   key(SDLK_RETURN); assert(focoOp == AJ_HOME_LAYOUT && !uxEditor && uxRetornarOp == AJ_HERO_CHEIO);
   key(SDLK_ESCAPE); assert(focoOp == AJ_HERO_CHEIO && !focoIndice);
 
-  focarOpcao(AJ_HERO_CHEIO); key(SDLK_RETURN); key(SDLK_DOWN);
-  assert(uxRetornarOp == -1); key(SDLK_ESCAPE); assert(focoIndice);
+  // 2.1: moving in the list forgets the pending return (as in 2.0.3); Back then
+  // goes up one level to the topic row, then to the sections island.
+  focarOpcao(AJ_HERO_CHEIO); key(SDLK_RETURN);
+  assert(focoOp == AJ_HOME_LAYOUT && uxRetornarOp == AJ_HERO_CHEIO);
+  key(SDLK_DOWN); assert(uxRetornarOp == -1);
+  key(SDLK_ESCAPE); assert(triSubmenu < 0 && triIlha == TRI_LISTA && !sair);
+  key(SDLK_ESCAPE); assert(focoIndice && triIlha == TRI_SECOES && !sair);
   valor[AJ_HOME_LAYOUT] = 0;
 
-  // Categoria lembra a última opção; esconder avançados nunca deixa foco oculto.
-  focarOpcao(AJ_TEX_MB); int sec = secAtual;
-  focarSecao(0); focarSecao(sec); assert(focoOp == AJ_TEX_MB);
-  { int ti = focoItem; (void)sec;
-    // "Mais opcoes" (2.0.3): OK on the row opens the category's advanced options
-    // in place and OK again closes them; the global pill shows them everywhere.
-    memset(maisAberto, 0, sizeof maisAberto); valor[AJ_AVANCADAS] = 1;
-    assert(!visivel(ti) && maisItem[sec] >= 0 && focavel(maisItem[sec]));
-    focar(maisItem[sec]); focoIndice = 0; key(SDLK_RETURN); assert(maisAberto[sec] && visivel(ti) && focoItem == maisItem[sec]);
-    key(SDLK_DOWN); assert(focoItem > maisItem[sec] && uxAvancada(focoOp));
-    focar(maisItem[sec]); key(SDLK_RETURN); assert(!maisAberto[sec] && !visivel(ti));
-    // Global pill (top of the index): RIGHT from Buscar, OK flips it.
-    focoIndice = 1; uxTopo = AJ2_T_BUSCA; key(SDLK_RIGHT); assert(uxTopo == AJ2_T_AV && focoIndice);
-    key(SDLK_RETURN); assert(lig(AJ_AVANCADAS) && visivel(ti) && !visivel(maisItem[sec]));
-    key(SDLK_RETURN); assert(!lig(AJ_AVANCADAS) && !visivel(ti) && !focavel(ti));
-    { char *f = arquivo(); assert(strstr(f, "avancadasLocal 1")); free(f); }
-    key(SDLK_RETURN); assert(lig(AJ_AVANCADAS) && visivel(ti));
-    key(SDLK_LEFT); assert(uxTopo == AJ2_T_BUSCA);
-    // Advanced stays hidden in EVERY category while off, visible in every one while on.
-    valor[AJ_AVANCADAS] = 1; assert(!visivel(ti));
-    for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && uxAvancada(TELA[i].op)) assert(!visivel(i));
-    valor[AJ_AVANCADAS] = 0;
-    for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && uxAvancada(TELA[i].op)) assert(visivel(i) || TELA[i].op == AJ_ICONE_APP);
-    focoIndice = 1; }   // focus on the index: the row rests (no hover)
-  // 2.0.2: the index is a GRID. Top row: Buscar, Diferentes, Avancadas (one row,
-  // each over a column); below, one column per group. Up/Down inside a column,
-  // Left/Right across columns at the same height, Up from the first card goes
-  // to the pill over its column, OK opens.
-  // 2.0.3 (mockup v3): pills Buscar, Avancadas, Perfil; below them the two
-  // discovery cards (O que o Nuvio faz? over Assistir+Telas, Resolver um
-  // problema over Conta e sistema); then one column per group (Assistir, Telas,
-  // Conta e sistema).
-  { focoIndice = 1; uxTopo = AJ2_T_BUSCA;
-    key(SDLK_RIGHT); assert(uxTopo == AJ2_T_AV);
-    key(SDLK_RIGHT); assert(uxTopo == AJ2_T_PERFIL);
-    key(SDLK_RIGHT); assert(uxTopo == AJ2_T_DIF);                               // Diferentes do padrao is reachable from Perfil
-    key(SDLK_RIGHT); assert(uxTopo == AJ2_T_LAYOUT);                            // #339 Painel | Lista
-    key(SDLK_RIGHT); assert(uxTopo == AJ2_T_LAYOUT);                            // last of the row
-    key(SDLK_DOWN); assert(uxTopo == AJ2_T_RESOLVER);
-    key(SDLK_LEFT); assert(uxTopo == AJ2_T_TOUR);
-    uxTopo = AJ2_T_LAYOUT; key(SDLK_LEFT); assert(uxTopo == AJ2_T_DIF);
-    key(SDLK_LEFT); assert(uxTopo == AJ2_T_PERFIL);
-    key(SDLK_LEFT); assert(uxTopo == AJ2_T_AV);
-    key(SDLK_LEFT); assert(uxTopo == AJ2_T_BUSCA);
-    key(SDLK_DOWN); assert(uxTopo == AJ2_T_TOUR);
-    key(SDLK_DOWN); assert(uxTopo < 0 && uxIndice == 2 + AJS_REPRODUCAO);       // tour -> first card of Assistir
-    key(SDLK_DOWN); assert(uxIndice == 2 + AJS_IDIOMAS);
-    key(SDLK_RIGHT); assert(uxIndice == 2 + AJS_HOME + 1);                      // same height in Telas
-    key(SDLK_RIGHT); assert(uxIndice == 2 + AJS_CONTAS + 1);
-    key(SDLK_RIGHT); assert(uxIndice == 2 + AJS_CONTAS + 1);                    // last column
-    key(SDLK_UP); key(SDLK_UP); assert(uxTopo == AJ2_T_RESOLVER && focoIndice); // card over Conta e sistema
-    key(SDLK_UP); assert(uxTopo == AJ2_T_PERFIL);
-    key(SDLK_DOWN); key(SDLK_DOWN); assert(uxTopo < 0 && uxIndice == 2 + AJS_CONTAS);
-    key(SDLK_LEFT); assert(uxIndice == 2 + AJS_HOME);
-    key(SDLK_UP); assert(uxTopo == AJ2_T_TOUR);                                 // the tour spans Assistir and Telas
-    key(SDLK_DOWN); key(SDLK_DOWN); key(SDLK_DOWN); key(SDLK_DOWN); key(SDLK_DOWN); key(SDLK_DOWN);
-    assert(uxIndice == 2 + AJS_TVAOVIVO);                                       // stops at the end of the column
-    key(SDLK_RETURN); assert(!focoIndice && secAtual == AJS_TVAOVIVO);          // OK opens
-    key(SDLK_LEFT); assert(focoIndice && uxIndice == 2 + AJS_TVAOVIVO);         // Left goes back to the card
-    // The discovery cards open the usage guide; Back returns to the card.
-    uxTopo = AJ2_T_RESOLVER; key(SDLK_RETURN); assert(guiaAberto && gv.col == GC_LISTA && gv.ent >= 0);
-    guiaSair(); assert(!guiaAberto && focoIndice && uxTopo == AJ2_T_RESOLVER);
-    uxTopo = AJ2_T_PERFIL; key(SDLK_RETURN); assert(!focoIndice && focoOp == AJ_PERFIL_ATIVO);
-    // Diferentes do padrao: Down goes to the discovery card, OK opens the list
-    // (uxIndice 1), Back returns to the pill.
-    focoIndice = 1; uxTopo = AJ2_T_DIF; key(SDLK_DOWN); assert(uxTopo == AJ2_T_RESOLVER);
-    key(SDLK_UP); assert(uxTopo == AJ2_T_PERFIL);
-    uxTopo = AJ2_T_DIF; valor[AJ_LARGURA_DP] = valorPadrao[AJ_LARGURA_DP] + 1;
-    key(SDLK_RETURN); assert(!focoIndice && uxIndice == 1 && uxNDifs >= 1 && uxDifFoco == 0);
-    key(SDLK_ESCAPE); assert(focoIndice && uxTopo == AJ2_T_DIF);
-    { char b[160], d[96]; aj2TopoTexto(AJ2_T_DIF, b, sizeof b, d, sizeof d);
-      char n[16]; snprintf(n, sizeof n, " · %d", uxNDifs); assert(b[0] && !strcmp(d, n)); }
-    valor[AJ_LARGURA_DP] = valorPadrao[AJ_LARGURA_DP];
-    sair = 0; focoIndice = 1; uxTopo = AJ2_T_TOUR; key(SDLK_LEFT); assert(sair); sair = 0;
-    uxIndice = 1; focoIndice = 1; uxTopo = -1; }
-  // #339 "Lista": one column. Down walks every category across the groups, Up on
-  // the first climbs to the tour, Down from either discovery card lands on the
-  // first category, Left leaves, Right stays.
-  { valor[AJ_LAYOUT_AJUSTES] = 1; assert(ajustes_layout_lista());
-    focoIndice = 1; uxTopo = AJ2_T_TOUR;
-    key(SDLK_DOWN); assert(uxTopo < 0 && uxIndice == 2);
-    { int k; for (k = 1; k < nSecoes; k++) { key(SDLK_DOWN); assert(uxIndice == 2 + k && focoIndice); } }
-    key(SDLK_DOWN); assert(uxIndice == 2 + nSecoes - 1);                         // last stays
-    key(SDLK_RIGHT); assert(uxIndice == 2 + nSecoes - 1 && focoIndice && uxTopo < 0);
-    { int k; for (k = nSecoes - 1; k > 0; k--) key(SDLK_UP); } assert(uxIndice == 2);
-    key(SDLK_UP); assert(uxTopo == AJ2_T_TOUR);
-    uxTopo = AJ2_T_RESOLVER; key(SDLK_DOWN); assert(uxTopo < 0 && uxIndice == 2);   // one column: the first
-    key(SDLK_RETURN); assert(!focoIndice && secAtual == 0);
-    key(SDLK_LEFT); assert(focoIndice && uxIndice == 2);
-    sair = 0; key(SDLK_LEFT); assert(sair); sair = 0;
-    valor[AJ_LAYOUT_AJUSTES] = 0;
-    uxIndice = 1; focoIndice = 1; uxTopo = -1; }
-  // #339: the "Painel | Lista" toggle on both screens, same key as Aparencia.
-  // Index: the pill at the end of the top row; OK flips and focus stays on it.
-  { valor[AJ_LAYOUT_AJUSTES] = 0;
-    focoIndice = 1; uxTopo = AJ2_T_DIF;
-    key(SDLK_RIGHT); assert(uxTopo == AJ2_T_LAYOUT);
-    key(SDLK_RETURN); assert(ajustes_layout_lista() && focoIndice && uxTopo == AJ2_T_LAYOUT);
-    key(SDLK_RETURN); assert(!ajustes_layout_lista() && focoIndice && uxTopo == AJ2_T_LAYOUT);
-    // Category page: Up on the first row reaches the header toggle; the row
-    // rests (not focused) but stays the same, Down returns to it.
-    { int primeiro;
-      uxTopo = -1; focarSecao(AJS_APARENCIA); uxIndice = 2 + AJS_APARENCIA; focoIndice = 1;
-      key(SDLK_RETURN); assert(!focoIndice && secAtual == AJS_APARENCIA);
-      while (!uxCabLayout) key(SDLK_UP);
-      primeiro = focoItem; assert(!aj2FocoNaLista(primeiro));
-      key(SDLK_RIGHT); assert(ajustes_layout_lista() && uxCabLayout && !focoIndice);   // Right picks Lista
-      key(SDLK_RIGHT); assert(ajustes_layout_lista() && uxCabLayout);                  // already Lista
-      key(SDLK_RETURN); assert(!ajustes_layout_lista() && uxCabLayout);                // OK flips back
-      key(SDLK_RETURN); assert(ajustes_layout_lista());
-      key(SDLK_LEFT); assert(!ajustes_layout_lista() && uxCabLayout && !focoIndice);   // Left picks Painel
-      key(SDLK_DOWN); assert(!uxCabLayout && focoItem == primeiro && aj2FocoNaLista(primeiro));
-      key(SDLK_UP); assert(uxCabLayout);
-      key(SDLK_LEFT); assert(focoIndice && !uxCabLayout && uxIndice == 2 + AJS_APARENCIA);   // on Painel, Left leaves
-      key(SDLK_RETURN); assert(!focoIndice && !uxCabLayout && focoItem == primeiro); }
-    valor[AJ_LAYOUT_AJUSTES] = 0;
-    uxIndice = 1; focoIndice = 1; uxTopo = -1; }
+  // Category focus memory and global advanced visibility survive presentation changes.
+  focarOpcao(AJ_TEX_MB);
+  { int sec=secAtual, ti=focoItem;
+    focarSecao(0); focarSecao(sec); assert(focoOp==AJ_TEX_MB);
+    assert(maisItem[sec] < 0); valor[AJ_AVANCADAS]=1;
+    assert(!visivel(ti));
+    for(i=0;i<AJ_N_TELA;i++)if(TELA[i].tipo==IT_OPC && uxAvancada(TELA[i].op))assert(!visivel(i));
+    valor[AJ_AVANCADAS]=0;
+    for(i=0;i<AJ_N_TELA;i++)if(TELA[i].tipo==IT_OPC && uxAvancada(TELA[i].op))assert(visivel(i) || uxDepOculta(TELA[i].op) || !ajOpcaoDisponivel(TELA[i].op) || TELA[i].op==AJ_ICONE_APP);
+  }
+  // Three islands (2.1): sections move with Up/Down, Right enters, Left/Back restore the section.
+  triIniciar();valor[AJ_AVANCADAS]=0; triFocarSecao(0);
+  key(SDLK_DOWN); assert(triSecFoco==1 && secAtual==1);
+  key(SDLK_UP); assert(triSecFoco==0);
+  key(SDLK_RETURN); assert(!focoIndice && triIlha==TRI_LISTA);
+  key(SDLK_ESCAPE); assert(focoIndice && triSecFoco==0);
+  focarOpcao(AJ_PERFIL_ATIVO); key(SDLK_RETURN); assert(pfTela==PF_MENU);
+  key(SDLK_ESCAPE); assert(!pfTela && focoOp==AJ_PERFIL_ATIVO);
+  if(triSubmenu>=0){key(SDLK_ESCAPE);assert(triSubmenu<0 && !focoIndice);}
+  key(SDLK_ESCAPE); assert(focoIndice);
+  triIlha=TRI_CHIPS; triChip=TRI_C_DIF; key(SDLK_RETURN); assert(triUtil==TRI_U_DIF && !focoIndice);
+  key(SDLK_ESCAPE); assert(focoIndice && !triUtil);
   // 2.0.3: as listas de addons/plugins voltam para a linha de onde sairam
   // (Fontes e addons), e nao para o indice; Voltar/ESC/Esquerda saem delas.
   { SDL_Event ev = { 0 };
@@ -416,10 +498,10 @@ int main(void) {
   assert(animItem[focoItem] == 0);
 
   // Memória: uma confirmação para o valor final; cancelar não salva.
-  valor[AJ_ITENS_FILEIRA] = 0; abrir(AJ_ITENS_FILEIRA); key(SDLK_DOWN); key(SDLK_DOWN);
+  valor[AJ_ITENS_FILEIRA] = 0; abrir(AJ_ITENS_FILEIRA); key(SDLK_RIGHT); key(SDLK_RIGHT);
   antes = arquivo(); key(SDLK_RETURN); assert(uxAvisoRisco && !uxConfirmar); igual(antes);
   key(SDLK_ESCAPE); key(SDLK_ESCAPE); assert(valor[AJ_ITENS_FILEIRA] == 0); igual(antes); free(antes);
-  abrir(AJ_ITENS_FILEIRA); key(SDLK_DOWN); key(SDLK_RETURN);
+  abrir(AJ_ITENS_FILEIRA); key(SDLK_RIGHT); key(SDLK_RETURN);
   key(SDLK_LEFT); key(SDLK_RETURN); assert(!uxEditor && valor[AJ_ITENS_FILEIRA] == 1);
 
   // Guide source selection uses the existing explicit Confirm/Cancel editor.
@@ -433,12 +515,13 @@ int main(void) {
   // Keep coverage for every explicit icon, including the new Live TV rows.
   // Unchanged upstream cc87bec3 already uses the generic icon for these two
   // unrelated settings; a Live TV fixture must not require changing their UI.
+  int missingIcons=0; // List every gap before failing.
   for (i=0;i<AJ_N_TELA;i++) if (TELA[i].tipo == IT_OPC) {
     int op=TELA[i].op;
     if(op==AJ_MENU_CARTAZ || op==AJ_TRAILER_AUDIO)continue;
-    if(!strcmp(ajVisualIcone(op),"aj_settings-2"))fprintf(stderr,"Missing icon: %s\n",OPCOES[op].rotulo);
-    assert(strcmp(ajVisualIcone(op), "aj_settings-2"));
+    if(!strcmp(ajVisualIcone(op),"aj_settings-2")){fprintf(stderr,"Missing icon: %s\n",OPCOES[op].rotulo);missingIcons++;}
   }
+  assert(!missingIcons);
 
   // Apoiar o projeto: OK abre o painel dos QRs, o foco fica na linha, Voltar e OK fecham.
   assert(apoio_n() > 0);
@@ -448,12 +531,60 @@ int main(void) {
   key(SDLK_ESCAPE); assert(!apoioAberto && focoOp == AJ_APOIAR);
   key(SDLK_RETURN); assert(apoioAberto); key(SDLK_RETURN); assert(!apoioAberto && focoOp == AJ_APOIAR);
 
+  // Wave 3: Ordered controls arm inline on OK; Up/Down stay trapped, draft never
+  // mutates player_leg_estilo() or disk until OK; nominal 32-language list keeps active UI language until OK.
+  {
+    int layoutAntes = valor[AJ_LAYOUT_AJUSTES];
+    valor[AJ_LAYOUT_AJUSTES] = 0; assert(triBladeLayout());
+    {
+      int tamOrig = player_leg_estilo()->tamanho;
+      int atrOrig = player_leg_estilo()->atrasoMs;
+      focarOpcao(AJ_LEG1_TAMANHO);
+      assert(ajOrdenada(AJ_LEG1_TAMANHO) && ajEmLinha(AJ_LEG1_TAMANHO));
+      antes = arquivo();
+      key(SDLK_RIGHT); assert(!uxEditor && player_leg_estilo()->tamanho == tamOrig);
+      key(SDLK_RETURN); assert(uxEditor == 1 && uxOp == AJ_LEG1_TAMANHO && !triEditorBlade());
+      key(SDLK_UP); key(SDLK_DOWN);
+      assert(uxEditor == 1 && uxOp == AJ_LEG1_TAMANHO && focoOp == AJ_LEG1_TAMANHO && player_leg_estilo()->tamanho == tamOrig);
+      key(SDLK_RIGHT);
+      assert(uxPendente == tamOrig + OPCOES[AJ_LEG1_TAMANHO].passo && player_leg_estilo()->tamanho == tamOrig);
+      igual(antes);
+      key(SDLK_ESCAPE);
+      assert(!uxEditor && player_leg_estilo()->tamanho == tamOrig);
+      igual(antes);
+      key(SDLK_RETURN); key(SDLK_RIGHT); key(SDLK_RETURN);
+      assert(!uxEditor && player_leg_estilo()->tamanho == tamOrig + OPCOES[AJ_LEG1_TAMANHO].passo);
+      // Signed offset (AJ_LEG1_ATRASO): negative + positive steps work inline, cancel restores.
+      focarOpcao(AJ_LEG1_ATRASO);
+      assert(ajAssinado(AJ_LEG1_ATRASO) && ajOrdenada(AJ_LEG1_ATRASO) && ajEmLinha(AJ_LEG1_ATRASO));
+      key(SDLK_RETURN); assert(uxEditor == 1 && uxOp == AJ_LEG1_ATRASO);
+      key(SDLK_LEFT); assert(uxPendente == atrOrig - OPCOES[AJ_LEG1_ATRASO].passo && uxPendente < 0);
+      assert(player_leg_estilo()->atrasoMs == atrOrig);
+      key(SDLK_ESCAPE); assert(!uxEditor && player_leg_estilo()->atrasoMs == atrOrig);
+      key(SDLK_RETURN); key(SDLK_RIGHT); key(SDLK_RETURN);
+      assert(!uxEditor && player_leg_estilo()->atrasoMs == atrOrig + OPCOES[AJ_LEG1_ATRASO].passo);
+      // Restore original subtitle style cleanly.
+      { VideoLegendaEstilo st = *player_leg_estilo(); st.tamanho = tamOrig; st.atrasoMs = atrOrig; assert(player_leg_estilo_definir(&st, -1)); }
+      free(antes);
+    }
+    {
+      // Nominal 32-language list (AJ_IDIOMA) opens as a blade and keeps UI language until OK.
+      int langAntes = valor[AJ_IDIOMA], activeBefore = ajustes_idioma();
+      focarOpcao(AJ_IDIOMA);
+      assert(!ajOrdenada(AJ_IDIOMA) && !ajEmLinha(AJ_IDIOMA));
+      key(SDLK_RETURN); assert(uxEditor == 1 && uxOp == AJ_IDIOMA && triEditorBlade());
+      key(SDLK_DOWN); assert(uxPendente != langAntes && valor[AJ_IDIOMA] == langAntes && ajustes_idioma() == activeBefore);
+      key(SDLK_ESCAPE); assert(!uxEditor && valor[AJ_IDIOMA] == langAntes && ajustes_idioma() == activeBefore);
+    }
+    valor[AJ_LAYOUT_AJUSTES] = layoutAntes; assert(gravar());
+  }
+
   // Reabrir a tela preserva valores confirmados e não confirma rascunhos.
   int confirmado = valor[AJ_RELOGIO]; ajustes_encerrar(); ajustes_iniciar();
   assert(valor[AJ_RELOGIO] == confirmado);
 
   // Sair da tela descarta rascunho (Spotlight / troca de tela / fechamento).
-  abrir(AJ_HOME_LAYOUT); original = valor[AJ_HOME_LAYOUT]; key(SDLK_DOWN);
+  abrir(AJ_HOME_LAYOUT); original = valor[AJ_HOME_LAYOUT]; key(SDLK_RIGHT);
   ajustes_encerrar(); assert(!uxEditor && valor[AJ_HOME_LAYOUT] == original);
   char path[700]; snprintf(path, sizeof path, "%s/ajustes.txt", dir); unlink(path);
   snprintf(path, sizeof path, "%s/ajustes-locais.txt", dir); unlink(path);

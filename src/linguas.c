@@ -13,6 +13,8 @@ static const struct { const char *cod, *nome; } NOMES[] = {
   { "pt-br", "Português (BR)" }, { "ptb", "Português (BR)" }, { "br", "Português (BR)" },
   { "en", "Inglês" },     { "eng", "Inglês" },
   { "es", "Espanhol" },   { "spa", "Espanhol" }, { "esp", "Espanhol" },
+  { "es-419", "Espanhol (Latinoam\xc3\xa9rica)" }, { "es-es", "Espanhol (Espanha)" },
+  { "pt-pt", "Portugu\xc3\xas (Portugal)" },
   { "fr", "Francês" },    { "fre", "Francês" },  { "fra", "Francês" },
   { "de", "Alemão" },     { "ger", "Alemão" },   { "deu", "Alemão" },
   { "it", "Italiano" },   { "ita", "Italiano" },
@@ -206,6 +208,13 @@ const char *ling_selo(const char *cod) {
   if (!strcasecmp(cod, "pob") || !strcasecmp(cod, "pt-br") || !strcasecmp(cod, "pt_br") ||
       !strcasecmp(cod, "ptb") || !strcasecmp(cod, "br") || !strcasecmp(cod, "pb") ||
       !strcasecmp(cod, "ptbr")) return "PT-BR";
+  if (!strcasecmp(cod, "pt-pt") || !strcasecmp(cod, "pt_pt") || !strcasecmp(cod, "ptp"))
+    return "PT-PT";
+  if (!strcasecmp(cod, "es-419") || !strcasecmp(cod, "es_419") || !strcasecmp(cod, "es-mx") ||
+      !strcasecmp(cod, "es_mx"))
+    return "LA";
+  if (!strcasecmp(cod, "es-es") || !strcasecmp(cod, "es_es") || !strcasecmp(cod, "es-cast"))
+    return "ES";
   f = familia(cod, fam);
   for (k = 0; f[k] && k < 2; k++) d[k] = (char)(f[k] >= 'a' && f[k] <= 'z' ? f[k] - 32 : f[k]);
   d[k] = 0;
@@ -217,16 +226,57 @@ const char *ling_selo(const char *cod) {
 int ling_afinidade(const char *cod, const char *pref) {
   if (!pref || !*pref) return 1;
   if (!cod || !*cod || !ling_casa(cod, pref)) return 0;
-  { char fam[8];
-    if (!strcmp(familia(pref, fam), "pt")) return !strcmp(ling_selo(cod), "PT-BR") ? 3 : 2; }
+  { char fpb[8], fcb[8];
+    const char *fp = familia(pref, fpb), *fc = familia(cod, fcb);
+    if (!strcmp(fp, "pt")) {
+      if (!strcasecmp(pref, "pt-br") || !strcasecmp(pref, "pt_br")) {
+        const char *s = ling_selo(cod);
+        if (!strcmp(s, "PT-BR")) return 3;
+        if (!strcmp(s, "PT-PT")) return 1;
+        return 2;
+      }
+      if (!strcasecmp(pref, "pt-pt") || !strcasecmp(pref, "pt_pt")) {
+        const char *s = ling_selo(cod);
+        if (!strcmp(s, "PT-PT")) return 3;
+        if (!strcmp(s, "PT-BR")) return 1;
+        return 2;
+      }
+      /* Legenda com pref genérica pt: PT-BR (pob) ganha de pt genérico (#777). */
+      if (!strcmp(fc, "pt"))
+        return !strcmp(ling_selo(cod), "PT-BR") ? 3 : 2;
+    }
+    if (!strcmp(fp, "es") && !strcmp(fc, "es")) {
+      if (!strcasecmp(pref, "es-419") || !strcasecmp(pref, "es_419")) {
+        if (!strcasecmp(cod, "es-419") || !strcasecmp(cod, "es_419") || !strcasecmp(cod, "es-mx") ||
+            !strcasecmp(cod, "es_mx") || !strcasecmp(cod, "es_MX"))
+          return 3;
+        if (!strcasecmp(cod, "es-es") || !strcasecmp(cod, "es_es")) return 1;
+        return 2;
+      }
+      if (!strcasecmp(pref, "es-es") || !strcasecmp(pref, "es_es")) {
+        if (!strcasecmp(cod, "es-es") || !strcasecmp(cod, "es_es")) return 3;
+        if (!strcasecmp(cod, "es-419") || !strcasecmp(cod, "es_419") || !strcasecmp(cod, "es-mx"))
+          return 1;
+        return 2;
+      }
+    }
+  }
   return !strcasecmp(cod, pref) ? 3 : 2;
+}
+
+int ling_prefere_regional(const char *pref) {
+  if (!pref || !*pref) return 0;
+  return !strcasecmp(pref, "es-419") || !strcasecmp(pref, "es_419") ||
+         !strcasecmp(pref, "es-es") || !strcasecmp(pref, "es_es") ||
+         !strcasecmp(pref, "pt-br") || !strcasecmp(pref, "pt_br") ||
+         !strcasecmp(pref, "pt-pt") || !strcasecmp(pref, "pt_pt");
 }
 
 // ------------------------------------------------------------ preferencias
 
 static char contaLeg[16], contaLeg2[16], contaAud[16], contaAud2[16];
 static char localLeg[16], localAud[16], localLeg2[16], localAud2[16];
-static int contaAudLivre;
+static int contaAudLivre, contaAudOriginal;
 
 // As sentinelas do web viram vazio (= sem filtro) ou "none" (= nenhuma).
 // "DEVICE"/"DEFAULT"/"ORIGINAL" dizem "deixe o arquivo decidir", que deste lado
@@ -248,6 +298,7 @@ void ling_conta_legenda2(const char *v) { guardar(contaLeg2, sizeof contaLeg2, v
 void ling_conta_audio(const char *v) {
   // Preserve the account's explicit unfiltered/original choice for the
   // optional source chip, without changing playback's existing preferences.
+  contaAudOriginal = v && (!strcmp(v, "~") || !strcasecmp(v, "original"));
   contaAudLivre = v && (!strcmp(v, "*") || !strcasecmp(v, "original") || !strcasecmp(v, "off"));
   guardar(contaAud, sizeof contaAud, v);
 }
@@ -307,6 +358,13 @@ const char *ling_legenda2(void) {
   return localLeg[0] ? "" : contaLeg2;
 }
 const char *ling_audio(void)    { return emVigor(localAud, contaAud); }
+static int preferirOriginal;
+void ling_preferir_original(int ligado) { preferirOriginal=ligado!=0; }
+int ling_prefere_original(void) { return preferirOriginal; }
+const char *ling_audio_preferido(void) { return preferirOriginal && origAtual[0]?origAtual:ling_audio(); }
+const char *ling_audio_preferencia(void) {
+  return localAud[0] ? localAud : contaAudOriginal ? "~" : contaAud;
+}
 // O SEGUNDO IDIOMA DE AUDIO (secondary_preferred_audio_language do app
 // oficial): a mesma regra da segunda legenda acima.
 const char *ling_audio2(void) {
@@ -363,7 +421,9 @@ static const char *OPCOES_COD[] = {
   // #429 (2.0.6): croata, servio e bosnio, adicionados NO FIM pela regra
   // acima. Ficam fora da ordem alfabetica de proposito — a ordem e
   // compatibilidade, nao estetica.
-  "hr", "sr", "bs"
+  "hr", "sr", "bs",
+  // #777: variantes regionais NO FIM (regra do ajustes.txt).
+  "es-419", "pt-pt", "es-es"
 };
 // LING_OPC_ORIGINAL e o indice do "~": fixo por compatibilidade com todo
 // ajustes.txt ja gravado (ver o comentario acima). Os idiomas novos entram
@@ -425,20 +485,29 @@ static int temPalavra(const char *nome, const char *w) {
   return 0;
 }
 
+// #743: nome de faixa ou de arquivo de legenda INDICA SDH/CC? Os radicais sao
+// os do classificador de tipo (abaixo) — "cc" so como palavra inteira, senao
+// "access" e "account" casavam.
+int ling_nome_sdh(const char *nome) {
+  static const char *const SURDO[] = { "sdh", "hearing", "surdo", "deaf", "sourd", "closed caption", "closed-caption" };
+  size_t i;
+  if (!nome) return 0;
+  for (i = 0; i < sizeof SURDO / sizeof *SURDO; i++) if (temRadical(nome, SURDO[i])) return 1;
+  return temPalavra(nome, "cc") || temPalavra(nome, "hoh");
+}
+
 int ling_tipo_legenda(const char *nome, int forcado, int sdh) {
   // "forçad" em bytes, e nao como literal: a varredura de i18n (tools/)
   // acusaria um radical de busca como texto de tela sem traducao.
   static const char FORCAD[] = { 'f', 'o', 'r', (char)0xc3, (char)0xa7, 'a', 'd', 0 };
   static const char *const SIGNS[] = { "sign", "song", "letreiro" };
   static const char *const FORC[] = { "forced", FORCAD, "forzad" };
-  static const char *const SURDO[] = { "sdh", "hearing", "surdo", "deaf" };
   int temSigns = 0, temForc = 0, temSurdo = sdh != 0;
   size_t i;
   if (!nome) nome = "";
   for (i = 0; i < sizeof SIGNS / sizeof *SIGNS; i++) if (temRadical(nome, SIGNS[i])) temSigns = 1;
   for (i = 0; i < sizeof FORC / sizeof *FORC; i++) if (temRadical(nome, FORC[i])) temForc = 1;
-  for (i = 0; i < sizeof SURDO / sizeof *SURDO; i++) if (temRadical(nome, SURDO[i])) temSurdo = 1;
-  if (temPalavra(nome, "cc")) temSurdo = 1;
+  if (ling_nome_sdh(nome)) temSurdo = 1;
   // A FLAG manda: o arquivo diz que a faixa e forcada, seja qual for o nome.
   if (forcado) return temSigns ? LING_LEG_LETREIROS : LING_LEG_FORCADA;
   // "Full + Songs", "Dialogue & Signs": a faixa inteira que TAMBEM traz as
@@ -473,7 +542,7 @@ const char *ling_tipo_legenda_rotulo(int tipo) {
 static const struct { const char *radical, *cod; } NOME_IDIOMA[] = {
   { "brazil", "pob" }, { "brasil", "pob" }, { "portugu", "por" },
   { "english", "eng" }, { "ingl", "eng" },
-  { "spanish", "spa" }, { "espa\xc3\xb1ol", "spa" }, { "espanol", "spa" }, { "espanhol", "spa" },
+  { "spanish", "spa" }, { "espa\xc3\xb1ol", "spa" }, { "espa\xc3\x91ol", "spa" }, { "espanol", "spa" }, { "espanhol", "spa" },
   { "castellano", "spa" }, { "castilian", "spa" },
   { "french", "fre" }, { "fran", "fre" },      // Français, Francês
   { "german", "ger" }, { "deutsch", "ger" }, { "alem", "ger" },   // Alemão
@@ -518,10 +587,41 @@ const char *ling_do_nome(const char *nome) {
 
 // ------------------------------------------------------------ legenda automatica
 
+// A afinidade so reordena quando a preferencia TEM variante regional
+// (es-419, pt-pt...): sem ela, o empate mantem a ordem da lista, como na base
+// (F48-r2 — "en" com [eng,en] fica na primeira, nao pula para a "en").
+static int melhorLegenda(const char *const *ids, int n, const char *pref, int forca) {
+  int i, melhor = -1, nota = -1, a, regional = ling_prefere_regional(pref);
+  for (i = 0; i < n; i++) {
+    if (!ids[i] || !ids[i][0] || ling_casa_forca(ids[i], pref) != forca) continue;
+    a = regional ? ling_afinidade(ids[i], pref) : 1;
+    if (a > nota) { nota = a; melhor = i; }
+  }
+  return melhor;
+}
+
+static int melhorLegendaEmbTipo(const char *const *emb, const int *tipoEmb, int nEmb,
+                                const char *pref, int forca, int tipo, int sdh, int evitaSdh) {
+  int i, melhor = -1, nota = -1, a, regional = ling_prefere_regional(pref);
+  for (i = 0; i < nEmb; i++) {
+    int t = tipoEmb ? tipoEmb[i] : LING_LEG_COMUM;
+    if (tipo >= 0) {
+      if (t != tipo) continue;
+    } else {
+      if (t == LING_LEG_FORCADA || t == LING_LEG_LETREIROS) continue;
+      if ((t == LING_LEG_SDH) != sdh) continue;
+      if (evitaSdh && t == LING_LEG_SDH) continue;
+    }
+    if (!emb[i] || !emb[i][0] || ling_casa_forca(emb[i], pref) != forca) continue;
+    a = regional ? ling_afinidade(emb[i], pref) : 1;
+    if (a > nota) { nota = a; melhor = i; }
+  }
+  return melhor;
+}
+
 int ling_legenda_auto(const char *pref,
                       const char *const *emb, int nEmb, int embFechado,
                       const char *const *add, int nAdd, int addFechado) {
-  int i;
   // Sem preferencia nao ha o que ligar: "sem filtro" nao e "ligue qualquer
   // uma". E "none" e a pessoa pedindo NENHUMA — ligar seria desobedecer.
   if (!pref || !*pref || !strcasecmp(pref, "none")) return LING_AUTO_NADA;
@@ -531,52 +631,61 @@ int ling_legenda_auto(const char *pref,
   // PREFERENCIA e vazia, e aqui ela nao e.
   // Dois passes (#205): quem pediu "hr" prefere a faixa "hr" a uma "hbs" que
   // apenas serve — o casamento EXATO de familia vem antes do conjunto.
-  { int forca;
-    for (forca = 1; forca >= 0; forca--)
-      for (i = 0; i < nEmb; i++)
-        if (emb[i] && emb[i][0] && ling_casa_forca(emb[i], pref) == forca) return i; }
+  { int forca, r;
+    for (forca = 1; forca >= 0; forca--) {
+      r = melhorLegenda(emb, nEmb, pref, forca);
+      if (r >= 0) return r;
+    } }
   // Os idiomas embutidos ainda podem chegar (a sonda do MKV nao voltou): pular
   // para o addon agora trocaria a legenda certa do arquivo por uma de fora.
   if (!embFechado) return LING_AUTO_ESPERA;
-  { int forca;
-    for (forca = 1; forca >= 0; forca--)
-      for (i = 0; i < nAdd; i++)
-        if (add[i] && add[i][0] && ling_casa_forca(add[i], pref) == forca) return nEmb + i; }
+  { int forca, r;
+    for (forca = 1; forca >= 0; forca--) {
+      r = melhorLegenda(add, nAdd, pref, forca);
+      if (r >= 0) return nEmb + r;
+    } }
   return addFechado ? LING_AUTO_NADA : LING_AUTO_ESPERA;
 }
 
 int ling_legenda_auto_tipo(const char *pref, const char *audio, int forcadaAuto,
                            const char *const *emb, const int *tipoEmb, int nEmb, int embFechado,
                            const char *const *add, int nAdd, int addFechado) {
-  int i, passo, forca;
+  return ling_legenda_auto_tipo2(pref, audio, forcadaAuto, 0,
+                                 emb, tipoEmb, nEmb, embFechado, add, nAdd, addFechado);
+}
+
+// `evitaSdh` (#743): SDH/CC nunca e escolha automatica — nem como ultimo
+// recurso da lista embutida. E o que a pessoa pede quando o arquivo so traz a
+// faixa para surdos e ela prefere a do addon (ou nenhuma) a ler "[trovao]".
+int ling_legenda_auto_tipo2(const char *pref, const char *audio, int forcadaAuto, int evitaSdh,
+                            const char *const *emb, const int *tipoEmb, int nEmb, int embFechado,
+                            const char *const *add, int nAdd, int addFechado) {
+  int passo, forca;
   if (!pref || !*pref || !strcasecmp(pref, "none")) return LING_AUTO_NADA;
   // AUDIO NO IDIOMA DA LEGENDA: a forcada daquele idioma, ou nada. So a
   // embutida tem tipo; legenda de addon e sempre a inteira. Dentro de cada
   // tipo o casamento exato de familia vem antes do conjunto (#205).
   if (forcadaAuto && audio && *audio && ling_casa(audio, pref)) {
     for (passo = 0; passo < 2; passo++)
-      for (forca = 1; forca >= 0; forca--)
-        for (i = 0; i < nEmb; i++) {
-          int t = tipoEmb ? tipoEmb[i] : LING_LEG_COMUM;
-          if (t != (passo ? LING_LEG_LETREIROS : LING_LEG_FORCADA)) continue;
-          if (emb[i] && emb[i][0] && ling_casa_forca(emb[i], pref) == forca) return i;
-        }
+      for (forca = 1; forca >= 0; forca--) {
+        int r = melhorLegendaEmbTipo(emb, tipoEmb, nEmb, pref, forca,
+                                     passo ? LING_LEG_LETREIROS : LING_LEG_FORCADA, 0, 0);
+        if (r >= 0) return r;
+      }
     // A forcada pode estar numa faixa cujo tipo ainda nao chegou (sonda do MKV).
     return embFechado ? LING_AUTO_NADA : LING_AUTO_ESPERA;
   }
   // A inteira: comum/completa primeiro, SDH so se nao houver outra — e, dentro
   // de cada tipo, familia exata antes do conjunto "hbs".
   for (passo = 0; passo < 2; passo++)
-    for (forca = 1; forca >= 0; forca--)
-      for (i = 0; i < nEmb; i++) {
-        int t = tipoEmb ? tipoEmb[i] : LING_LEG_COMUM;
-        if (t == LING_LEG_FORCADA || t == LING_LEG_LETREIROS) continue;
-        if ((t == LING_LEG_SDH) != passo) continue;
-        if (emb[i] && emb[i][0] && ling_casa_forca(emb[i], pref) == forca) return i;
-      }
+    for (forca = 1; forca >= 0; forca--) {
+      int r = melhorLegendaEmbTipo(emb, tipoEmb, nEmb, pref, forca, -1, passo, evitaSdh);
+      if (r >= 0) return r;
+    }
   if (!embFechado) return LING_AUTO_ESPERA;
-  for (forca = 1; forca >= 0; forca--)
-    for (i = 0; i < nAdd; i++)
-      if (add[i] && add[i][0] && ling_casa_forca(add[i], pref) == forca) return nEmb + i;
+  for (forca = 1; forca >= 0; forca--) {
+    int r = melhorLegenda(add, nAdd, pref, forca);
+    if (r >= 0) return nEmb + r;
+  }
   return addFechado ? LING_AUTO_NADA : LING_AUTO_ESPERA;
 }
