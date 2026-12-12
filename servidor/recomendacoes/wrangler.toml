@@ -10,6 +10,16 @@ class_name = "AioPair"
 tag = "v1-aiopair"
 new_sqlite_classes = ["AioPair"]
 
+# MusicKit proof: short-lived pairing state serializer. The Music User Token is
+# used only in memory to save the album and discarded immediately (no handoff).
+[[durable_objects.bindings]]
+name = "MUSICA_PAIR"
+class_name = "MusicaPair"
+
+[[migrations]]
+tag = "v1-musica-pair"
+new_sqlite_classes = ["MusicaPair"]
+
 [build]
 command = "bash ../../tools/recomendacoes-guard.sh"
 

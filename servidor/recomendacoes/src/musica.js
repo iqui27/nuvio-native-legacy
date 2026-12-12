@@ -13,6 +13,288 @@ const resp = (o, status = 200, extra = {}) => new Response(JSON.stringify(o), {
   status, headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", ...extra },
 });
 
+// MusicKit proof flow ("discard after save"). The phone uses MusicKit JS to
+// authorize and send a Music User Token to POST /musica/v1/auth/<id>, which
+// holds it only in memory for the single POST /v1/me/library call and discards
+// it immediately. The token is NEVER stored in Durable Object or KV, and
+// credential handoff to the TV is unconditionally disabled (handoff: false,
+// ?consume=1 -> 409). MUSICA_PAIR serializes session state transitions.
+export const MUSIC_AUTH_TTL = 10 * 60;
+export const MUSIC_AUTH_CONSUME_LIMIT = 20;
+export const MUSIC_AUTH_CONSUME_WINDOW = 10 * 60;
+const musicAuthKey = (id) => `mus-auth:${id}`;
+const randomId = () => base64url(crypto.getRandomValues(new Uint8Array(18))).slice(0, 24);
+const tokenOk = (s) => typeof s === "string" && /^[A-Za-z0-9._~-]{20,512}$/.test(s);
+const authResp = (o, status = 200) => resp(o, status, { "cache-control": "no-store" });
+const authIdOk = (id) => /^[A-Za-z0-9_-]{24}$/.test(id);
+const albumIdOk = (id) => typeof id === "string" && /^[0-9]{1,32}$/.test(id);
+const albumIdClean = (id) => String(id || "").replace(/[^0-9]/g, "").slice(0, 32);
+const secretOk = (secret) => typeof secret === "string" && /^[A-Za-z0-9._~-]{32,128}$/.test(secret);
+const hashOk = (hash) => typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash);
+
+async function hashSecret(secret) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function sameHash(stored, supplied) {
+  const encoder = new TextEncoder();
+  const valid = hashOk(stored) && hashOk(supplied);
+  const expected = valid ? encoder.encode(stored) : new Uint8Array(64);
+  const actual = valid ? encoder.encode(supplied) : new Uint8Array(64);
+  let difference = valid ? 0 : 1;
+  for (let index = 0; index < 64; index++) difference |= expected[index] ^ actual[index];
+  return difference === 0;
+}
+
+export class MusicaPair {
+  constructor(ctx) { this.ctx = ctx; }
+  async alarm() {
+    const storage = this.ctx?.storage;
+    if (typeof storage?.delete !== "function") throw new Error("durable storage cleanup unavailable");
+    try {
+      return await storage.delete("session");
+    } catch {
+      throw new Error("durable storage cleanup failed");
+    }
+  }
+  async tx(fn) {
+    const storage = this.ctx?.storage;
+    if (!storage?.transaction) throw new Error("durable storage unavailable");
+    return storage.transaction(fn);
+  }
+  async vivoTxn(txn) {
+    const s = await txn.get("session");
+    if (!s) return null;
+    if (Date.now() >= s.expires) {
+      await txn.delete("session");
+      return null;
+    }
+    return s;
+  }
+  async txResp(fn) {
+    try {
+      const [obj, status = 200] = await this.tx(fn);
+      return authResp(obj, status);
+    } catch {
+      return authResp({ erro: "armazenamento duravel indisponivel" }, 503);
+    }
+  }
+  async fetch(req) {
+    if (req.method !== "POST") return authResp({ erro: "metodo nao permitido" }, 405);
+    let body = {}; try { body = await req.json(); } catch { return authResp({ erro: "json invalido" }, 400); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return authResp({ erro: "json invalido" }, 400);
+    if (body.op === "create") {
+      if (!hashOk(body.secretHash)) return authResp({ erro: "pareamento invalido" }, 400);
+      const storage = this.ctx?.storage;
+      if (typeof storage?.setAlarm !== "function" || typeof storage?.delete !== "function") {
+        return authResp({ erro: "armazenamento duravel indisponivel" }, 503);
+      }
+      const albumId = albumIdClean(body.albumId);
+      let expires = 0;
+      const out = await this.txResp(async (txn) => {
+        if (await this.vivoTxn(txn)) return [{ erro: "pareamento ja existe" }, 409];
+        const session = { state: "pending", albumId, secretHash: body.secretHash,
+          expires: Date.now() + MUSIC_AUTH_TTL * 1000, handoff: false };
+        await txn.put("session", session);
+        expires = session.expires;
+        return [{ estado: "pending", handoff: false }];
+      });
+      if (!expires) return out;
+      try {
+        await storage.setAlarm(expires);
+        return out;
+      } catch {
+        try {
+          await this.tx(async (txn) => {
+            const cur = await txn.get("session");
+            if (cur && cur.expires === expires && sameHash(cur.secretHash, body.secretHash)) {
+              await txn.delete("session");
+            }
+          });
+        } catch {}
+        return authResp({ erro: "armazenamento duravel indisponivel" }, 503);
+      }
+    }
+    if (body.op === "status") {
+      return this.txResp(async (txn) => {
+        const s = await this.vivoTxn(txn);
+        if (!s) return [{ erro: "pareamento expirado" }, 404];
+        return [{ estado: s.state, albumId: s.albumId, handoff: false }];
+      });
+    }
+    if (body.op === "beginSubmit") {
+      return this.txResp(async (txn) => {
+        const s = await this.vivoTxn(txn);
+        if (!s) return [{ erro: "pareamento expirado" }, 404];
+        if (s.state !== "pending") return [{ erro: "pareamento ja usado", estado: s.state }, 409];
+        if (!albumIdOk(s.albumId)) return [{ erro: "album Apple ausente" }, 400];
+        if (body.albumId !== undefined && body.albumId !== null && body.albumId !== "") {
+          if (typeof body.albumId !== "string" || body.albumId !== s.albumId) {
+            return [{ erro: "album diverge da sessao" }, 400];
+          }
+        }
+        await txn.put("session", {
+          state: "saving", albumId: s.albumId, expires: s.expires, secretHash: s.secretHash, handoff: false,
+        });
+        return [{ estado: "saving", albumId: s.albumId, handoff: false }];
+      });
+    }
+    if (body.op === "finishSubmit") {
+      return this.txResp(async (txn) => {
+        const s = await this.vivoTxn(txn);
+        if (!s) return [{ erro: "pareamento expirado" }, 404];
+        if (s.state !== "saving") return [{ erro: "pareamento ja usado", estado: s.state }, 409];
+        // Discard-after-save: ignore any musicUserToken field and never persist credentials.
+        const state = body.ok === true ? "authorized" : "pending";
+        await txn.put("session", {
+          state, albumId: s.albumId, expires: s.expires, secretHash: s.secretHash, handoff: false,
+        });
+        return [{ estado: state, handoff: false }];
+      });
+    }
+    if (body.op === "verify") {
+      return this.txResp(async (txn) => {
+        const s = await this.vivoTxn(txn);
+        if (!s) return [{ erro: "pareamento expirado" }, 404];
+        if (!sameHash(s.secretHash, body.secretHash)) return [{ erro: "nao autorizado" }, 403];
+        return [{ estado: s.state, handoff: false }];
+      });
+    }
+    if (body.op === "consume") {
+      return authResp({ erro: "entrega de credencial desabilitada", handoff: false }, 409);
+    }
+    return authResp({ erro: "operacao invalida" }, 400);
+  }
+}
+
+async function pairCall(env, id, op, extra = {}) {
+  const stub = env.MUSICA_PAIR.get(env.MUSICA_PAIR.idFromName(id));
+  const r = await stub.fetch(new Request("https://musica.pair/" + op, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ op, ...extra }),
+  }));
+  let body = {}; try { body = await r.json(); } catch {}
+  return { r, body };
+}
+
+async function musicAuthState(env, id) {
+  if (!authIdOk(id)) return { erro: "pareamento invalido", status: 400 };
+  let doExpirou = false;
+  if (env?.MUSICA_PAIR) {
+    try {
+      const st = await pairCall(env, id, "status");
+      if (st.r.ok) return { modo: "do", session: st.body };
+      doExpirou = st.r.status === 404;
+    } catch {}
+  }
+  if (!env?.MUS) return doExpirou ? { erro: "pareamento expirado", status: 404 }
+                                   : { erro: "pareamento indisponivel", status: 503 };
+  const raw = await env.MUS.get(musicAuthKey(id));
+  if (!raw) return { erro: "pareamento expirado", status: 404 };
+  try { return { modo: "kv", session: JSON.parse(raw) }; }
+  catch { return { erro: "pareamento invalido", status: 400 }; }
+}
+
+export async function musicAuthCreate(env, albumId = "", secret) {
+  if (!secretOk(secret)) return authResp({ erro: "segredo de pareamento invalido" }, 400);
+  const secretHash = await hashSecret(secret);
+  const limpo = albumIdClean(albumId);
+  let id = randomId();
+  if (env?.MUSICA_PAIR) {
+    const doId = id;
+    try {
+      const created = await pairCall(env, doId, "create", { albumId: limpo, secretHash });
+      if (created.r.ok) return authResp({ id: doId, expiraEm: MUSIC_AUTH_TTL, estado: "pending", handoff: false });
+    } catch {}
+    // Failed DO create (e.g. setAlarm + rollback failure) may leave an orphan under doId;
+    // mint a fresh id for KV fallback so it can never be shadowed by the DO lookup.
+    do { id = randomId(); } while (id === doId);
+  }
+  if (!env?.MUS) return authResp({ erro: "pareamento indisponivel" }, 503);
+  await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "pending", albumId: limpo, secretHash, handoff: false }),
+    { expirationTtl: MUSIC_AUTH_TTL });
+  return authResp({ id, expiraEm: MUSIC_AUTH_TTL, estado: "pending", handoff: false });
+}
+
+export async function musicAuthConfig(env, id) {
+  const found = await musicAuthState(env, id);
+  if (found.erro) return authResp({ erro: found.erro }, found.status);
+  if (!appleConfigured(env)) return authResp({ erro: "Apple Music nao configurado" }, 503);
+  try { return authResp({ developerToken: await tokenApple(env, Math.floor(Date.now() / 1000)) }); }
+  catch { return authResp({ erro: "Apple Music indisponivel" }, 503); }
+}
+
+export async function musicAuthSubmit(env, id, body, buscar = fetch) {
+  const found = await musicAuthState(env, id);
+  if (found.erro) return authResp({ erro: found.erro }, found.status);
+  const session = found.session;
+  if (session.state !== "pending" && session.estado !== "pending") return authResp({ erro: "pareamento ja usado" }, 409);
+  const token = body?.musicUserToken;
+  if (!tokenOk(token)) return authResp({ erro: "Music User Token invalido" }, 400);
+  const sessionAlbumId = albumIdClean(session.albumId);
+  if (!albumIdOk(sessionAlbumId)) return authResp({ erro: "album Apple ausente" }, 400);
+  const hasBodyAlbum = body?.albumId !== undefined && body?.albumId !== null && body?.albumId !== "";
+  if (hasBodyAlbum && (typeof body.albumId !== "string" || !albumIdOk(body.albumId) || body.albumId !== sessionAlbumId)) {
+    return authResp({ erro: "album diverge da sessao" }, 400);
+  }
+  const albumId = sessionAlbumId;
+  const useDo = found.modo === "do";
+  if (useDo) {
+    const begin = await pairCall(env, id, "beginSubmit", { albumId });
+    if (!begin.r.ok) return authResp({ erro: begin.body?.erro || "pareamento ja usado" }, begin.r.status);
+  }
+  try {
+    const developer = await tokenApple(env, Math.floor(Date.now() / 1000));
+    const r = await buscar(`https://api.music.apple.com/v1/me/library?ids[albums]=${encodeURIComponent(albumId)}`, {
+      method: "POST", headers: { accept: "application/json", authorization: `Bearer ${developer}`, "music-user-token": token },
+    });
+    if (!r.ok) {
+      if (useDo) await pairCall(env, id, "finishSubmit", { ok: false });
+      return authResp({ erro: r.status === 401 || r.status === 403 ? "Apple Music recusou autorizacao" : "Apple Music indisponivel" }, 502);
+    }
+    if (useDo) {
+      const done = await pairCall(env, id, "finishSubmit", { ok: true });
+      if (!done.r.ok) return authResp({ erro: "pareamento indisponivel" }, 503);
+      return authResp({ estado: "authorized", salvo: true, handoff: false });
+    }
+    await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "authorized", albumId, secretHash: session.secretHash, handoff: false }),
+      { expirationTtl: MUSIC_AUTH_TTL });
+    return authResp({ estado: "authorized", salvo: true, handoff: false });
+  } catch {
+    if (useDo) try { await pairCall(env, id, "finishSubmit", { ok: false }); } catch {}
+    return authResp({ erro: "Apple Music indisponivel" }, 502);
+  }
+}
+
+export async function musicAuthPoll(env, id, consume = false, secret, limite = null, ip = "0.0.0.0", agora = Date.now()) {
+  if (consume && limite) {
+    let allowed = false;
+    try {
+      allowed = Boolean(await limite(env, `musica-auth-consume:${ip || "0.0.0.0"}`,
+        MUSIC_AUTH_CONSUME_LIMIT, MUSIC_AUTH_CONSUME_WINDOW, Math.floor(agora / 1000)));
+    } catch {
+      return authResp({ erro: "pareamento indisponivel" }, 503);
+    }
+    if (!allowed) return authResp({ erro: "muitos pedidos" }, 429);
+  }
+  if (consume && !secretOk(secret)) return authResp({ erro: "nao autorizado" }, 403);
+  const found = await musicAuthState(env, id);
+  if (found.erro) return authResp({ erro: found.erro }, found.status);
+  const session = found.session;
+  const estado = session.estado || session.state;
+  if (!consume) return authResp(estado === "authorized" ? { estado, salvo: true, handoff: false } : { estado, handoff: false });
+  const secretHash = await hashSecret(secret);
+  if (found.modo === "do") {
+    let verified;
+    try { verified = await pairCall(env, id, "verify", { secretHash }); }
+    catch { return authResp({ erro: "pareamento indisponivel" }, 503); }
+    if (!verified.r.ok) return authResp({ erro: verified.body?.erro || "pareamento indisponivel" }, verified.r.status);
+    return authResp({ erro: "entrega de credencial desabilitada", handoff: false }, 409);
+  }
+  if (!sameHash(session.secretHash, secretHash)) return authResp({ erro: "nao autorizado" }, 403);
+  return authResp({ erro: "entrega de credencial desabilitada", handoff: false }, 409);
+}
+
 export const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
   .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -179,7 +461,7 @@ async function catalogoApple(buscar, env, titulo, ano, temp, country, agora) {
     return { album: { titulo: a.name, artista: a.artistName, ano: parseInt(a.releaseDate, 10),
       genero: (a.genreNames || []).join(", "), nota: a.editorialNotes?.short || "",
       capa: https(a.artwork?.url).replace(/\{w\}|\{h\}/g, "600"), cores,
-      apple: https(a.url), appleUrl: https(a.url) }, faixas };
+      appleId: String(match.id), apple: https(a.url), appleUrl: https(a.url) }, faixas };
   } catch { return null; } // Optional provider: never log signing material or tokens.
 }
 
@@ -249,22 +531,77 @@ export async function rotaMusica(url, env, buscar = fetch, limite = null, ip = "
   } finally { state.pending.delete(chave); }
 }
 
+async function authJson(req, max = 2048) {
+  const cl = Number(req.headers.get("content-length"));
+  if (Number.isFinite(cl) && cl > max) return { erro: "corpo grande", status: 413 };
+  if (!req.body) return { body: {} };
+  const leitor = req.body.getReader();
+  const partes = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await leitor.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      try { await leitor.cancel(); } catch {}
+      return { erro: "corpo grande", status: 413 };
+    }
+    partes.push(value);
+  }
+  const buf = new Uint8Array(total);
+  let o = 0;
+  for (const p of partes) { buf.set(p, o); o += p.length; }
+  try { return { body: JSON.parse(new TextDecoder().decode(buf) || "{}") }; }
+  catch { return { erro: "json invalido", status: 400 }; }
+}
+
+export async function rotaMusicaAuth(url, req, env, buscar = fetch, limite = null, ip = "0.0.0.0", agora = Date.now()) {
+  const m = /^\/musica\/v1\/auth(?:\/([A-Za-z0-9_-]+))?$/.exec(url.pathname);
+  if (!m) return null;
+  if (req.method === "POST" && !m[1]) {
+    const lido = await authJson(req);
+    if (lido.erro) return authResp({ erro: lido.erro }, lido.status);
+    return musicAuthCreate(env, lido.body?.albumId, lido.body?.secret);
+  }
+  if (!m[1]) return authResp({ erro: "pareamento invalido" }, 400);
+  if (req.method === "GET") {
+    if (url.searchParams.get("consume") === "1") {
+      return musicAuthPoll(env, m[1], true, req.headers.get("x-nuvio-pair-secret"), limite, ip, agora);
+    }
+    if (url.searchParams.get("config") === "1") return musicAuthConfig(env, m[1]);
+    return musicAuthPoll(env, m[1]);
+  }
+  if (req.method === "POST") {
+    const lido = await authJson(req);
+    if (lido.erro) return authResp({ erro: lido.erro }, lido.status);
+    return musicAuthSubmit(env, m[1], lido.body, buscar);
+  }
+  return authResp({ erro: "metodo nao permitido" }, 405);
+}
+
 // Pagina do celular. O QR leva /m/#id=tt..&t=..&y=..&s=..; a pagina pergunta
 // ao proprio worker e so monta links (open.spotify.com/search nao usa API).
 export const PAGINA = `<!doctype html><html lang="pt"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nuvio</title>
 <style>body{margin:0;font:16px system-ui;background:#10131a;color:#eef}main{max-width:560px;margin:auto;padding:16px}h1{font-size:20px}li{list-style:none;padding:10px 0;border-bottom:1px solid #fff2}b{display:block}small{opacity:.7}a{color:#8cf;margin-right:14px;text-decoration:none;font-size:15px}img{width:120px;border-radius:12px}</style></head>
-<body><main><h1 id="h">...</h1><div id="c"></div><ul id="l" style="padding:0"></ul></main>
+<body><main><h1 id="h">...</h1><div id="c"></div><p id="a"></p><p id="auth"></p><ul id="l" style="padding:0"></ul></main>
 <script>
 var p=new URLSearchParams(location.hash.slice(1)),q=encodeURIComponent;
+function link(label,url){var a=document.createElement("a");a.href=url;a.textContent=label;return a}
+function carregarMusickit(d){var sid=p.get("auth");if(!sid||!d.album.appleId)return;
+var b=document.createElement("button");b.textContent="Autorizar Apple Music e salvar álbum";document.getElementById("auth").appendChild(b);
+ b.onclick=function(){b.disabled=true;fetch("/musica/v1/auth/"+q(sid)+"?config=1").then(function(r){return r.json()}).then(function(c){
+  var s=document.createElement("script");s.src="https://js-cdn.music.apple.com/musickit/v3/musickit.js";s.onload=function(){return MusicKit.configure({developerToken:c.developerToken,app:{name:"Nuvio",build:"prova-musickit"}})};document.head.appendChild(s);return new Promise(function(ok){s.onload=function(){MusicKit.configure({developerToken:c.developerToken,app:{name:"Nuvio",build:"prova-musickit"}});ok(MusicKit.getInstance())}})}).then(function(m){return m.authorize()}).then(function(t){return fetch("/musica/v1/auth/"+q(sid),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({musicUserToken:t,albumId:d.album.appleId})})}).then(function(r){return r.json()}).then(function(x){b.textContent=x.salvo?"Álbum salvo na biblioteca":"Não foi possível salvar"}).catch(function(){b.textContent="Apple Music indisponível"})};}
 fetch("/musica/v1/"+q(p.get("id")||"x")+"?t="+q(p.get("t")||"")+"&y="+q(p.get("y")||"")+"&s="+q(p.get("s")||"")).then(function(r){return r.json()}).then(function(d){
 var h=document.getElementById("h"),l=document.getElementById("l");
 if(!d.faixas){h.textContent=p.get("t")||"";return}
 h.textContent=d.album.titulo;
 if(d.album.capa){var i=new Image();i.src=d.album.capa;document.getElementById("c").appendChild(i)}
+if(d.album.apple){document.getElementById("a").appendChild(link("Abrir no Apple Music",d.album.apple));}
+carregarMusickit(d);
 d.faixas.forEach(function(k){var s=q(k.titulo+" "+k.artista),li=document.createElement("li"),b=document.createElement("b");
 b.textContent=k.titulo;var sm=document.createElement("small");sm.textContent=k.artista;
 li.appendChild(b);li.appendChild(sm);
-[["Spotify","https://open.spotify.com/search/"+s],["Apple Music","https://music.apple.com/search?term="+s],["YouTube Music","https://music.youtube.com/search?q="+s]].forEach(function(x){var a=document.createElement("a");a.href=x[1];a.textContent=x[0];li.appendChild(a)});
+[["Spotify","https://open.spotify.com/search/"+s],["Apple Music","https://music.apple.com/search?term="+s],["YouTube Music","https://music.youtube.com/search?q="+s]].forEach(function(x){li.appendChild(link(x[0],x[1]))});
 l.appendChild(li)})}).catch(function(){document.getElementById("h").textContent="?"});
 </script></body></html>`;
 
