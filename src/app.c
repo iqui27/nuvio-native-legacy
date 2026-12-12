@@ -766,6 +766,13 @@ static Uint32 canalFonteDesde;            // quando a fonte atual foi pedida
 static int    fonteVODAutomatica;
 static int    fonteVODTentativas;
 static int    fonteVODRetentou;
+// O add-on de debrid pode entregar o link antes de o arquivo estar pronto.
+// Uma espera por candidata, sem gastar outra vaga na politica de failover.
+#define VOD_PREPARO_MS 6000u
+static enum { PREPARO_LIVRE, PREPARO_ESPERANDO, PREPARO_REABERTO } vodPreparo;
+static Uint32 vodPreparoDesde;
+static int vodPreparoIndice;
+static unsigned vodPreparoLista;
 // Retomar pela fonte guardada em curso (tocarFonteGuardada); 0 = caminho normal.
 static int    voltaAtiva;
 static Stream voltaFonte;  // fonte aberta fora da lista; vive alem da conferencia
@@ -831,6 +838,7 @@ static void bingeDaFonteAtual(void);
 static void definirFonteVOD(const char *url) {
   if (stream_url_eh_nzb(url)) { player_erro_fonte(); return; }
   fonteVODRetentou = 0;
+  vodPreparo = PREPARO_LIVRE;
   vodRenovou = 0;
   bingeDaFonteAtual();
   provaZerar(); player_definir_fonte(url);
@@ -1121,6 +1129,7 @@ static void limparFonteVOD(void) {
   buscaNextAlvo[0] = 0;
   fonteVODTentativas = 0;
   fonteVODRetentou = 0;
+  vodPreparo = PREPARO_LIVRE;
   provaZerar();
   fonteVODDesde = 0;
   fonteManualDesde = 0;
@@ -4843,6 +4852,39 @@ static void abrirFonteManualDireta(const Stream *s) {
   fonteManualDesde = SDL_GetTicks();
   if (!fonteManualDesde) fonteManualDesde = 1;
 }
+static int iniciarPreparoVOD(int atual, const char *erro) {
+  int http;
+  if (atual < 0 || atual == fonteFalhaManual || vodPreparo != PREPARO_LIVRE ||
+      fonteVODRetentou || video_fonte_tocou()) return 0;
+#ifdef NV_ANDROID
+  if (video_quadro_visto()) return 0;
+#endif
+  // No webOS, por exemplo, 40403 significa HTTP 403.
+  if (fontesonda_causa(erro, &http) != FS_CAUSA_HTTP || http != 404) return 0;
+  const Stream *s = stream_item(atual);
+  if (!s || !s->url[0] || !(s->debridServico > 0 || s->emCache || s->cacheNativo) ||
+      tbabrir_servico(s) >= 0) return 0;
+  vodPreparo = PREPARO_ESPERANDO;
+  vodPreparoDesde = SDL_GetTicks();
+  vodPreparoIndice = atual;
+  vodPreparoLista = stream_lista_geracao();
+  player_voltar_a_esperar();
+  player_toast(i18n("O debrid ainda está preparando o arquivo: tentando de novo em alguns segundos"), 5000);
+  return 1;
+}
+static int aguardarPreparoVOD(void) {
+  if (vodPreparo != PREPARO_ESPERANDO) return 0;
+  Uint32 agora = SDL_GetTicks();
+  if (agora - vodPreparoDesde < VOD_PREPARO_MS) return 1;
+  vodPreparo = PREPARO_REABERTO;
+  if (vodPreparoIndice != stream_atual() || vodPreparoLista != stream_lista_geracao()) return 0;
+  const Stream *s = stream_item(vodPreparoIndice);
+  if (!s || !s->url[0]) return 0;
+  // A mesma candidata: definirFonteVOD zeraria o limite de uma tentativa.
+  player_definir_fonte(s->url);
+  fonteVODDesde = agora ? agora : 1;
+  return 1;
+}
 static void tentarProximaFonteVOD(void) {
   Uint32 desde;
   int atual, motivo = 0;
@@ -4871,6 +4913,7 @@ static void tentarProximaFonteVOD(void) {
   // (video_reconexao.h). So vira troca de fonte quando ela desistir (falhou).
   if (video_reconectando()) return;
   desde = SDL_GetTicks() - fonteVODDesde;
+  if (aguardarPreparoVOD()) return;
   const char *err = video_erro_texto();
   if (xtream_url_limitada(video_url_atual()) && err &&
       (strstr(err, "403") || strstr(err, "458") || strstr(err, "509"))) {
@@ -4933,6 +4976,7 @@ static void tentarProximaFonteVOD(void) {
   if ((motivo == 1 || motivo == 2) &&
       tbRecuperarComecar(0, motivo == 2 ? "opening deadline" : video_erro_texto()[0] ? video_erro_texto() : "player error"))
     return;
+  if (motivo == 1 && iniciarPreparoVOD(atual, err)) return;
   if (fonteFalha) {
 #ifdef NV_ANDROID
     if (atual >= 0 && motivo == 1)
