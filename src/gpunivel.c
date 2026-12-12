@@ -52,10 +52,67 @@ static int intW, intH, intFalhou, intLigado;
 // Descarte (glInvalidateFramebuffer ou glDiscardFramebufferEXT).
 typedef void (*PfnDescarte)(GLenum, GLsizei, const GLenum *);
 static PfnDescarte descarte;
-#ifdef NV_TPK
+#if !defined(NV_ANDROID) && !defined(NV_GPUN_TESTE)
 static const char *descarteNome = "nenhum";
 #endif
 static int profStencil;   // a janela tem profundidade/stencil para descartar
+static int optB2 = 1, optB2Lido = 0;
+int gpun_n_descartes = 0;
+
+static int optIgualCi(const char *p, size_t n, const char *alvo) {
+  size_t i = 0;
+  for (; i < n && alvo[i]; i++) {
+    unsigned char a = (unsigned char)p[i], b = (unsigned char)alvo[i];
+    if (a >= 'A' && a <= 'Z') a = (unsigned char)(a - 'A' + 'a');
+    if (b >= 'A' && b <= 'Z') b = (unsigned char)(b - 'A' + 'a');
+    if (a != b) return 0;
+  }
+  return i == n && alvo[i] == '\0';
+}
+
+static int optDesligadaEm(const char *s) {
+  const char *p = s;
+  while (p && *p) {
+    const char *ini;
+    size_t n;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' ||
+           *p == ',' || *p == ';' || *p == ':')
+      p++;
+    if (!*p) break;
+    ini = p;
+    while (*p && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n' &&
+           *p != ',' && *p != ';' && *p != ':')
+      p++;
+    n = (size_t)(p - ini);
+    if (optIgualCi(ini, n, "b2") || optIgualCi(ini, n, "all")) return 1;
+  }
+  return 0;
+}
+
+void gpun_opt_b2_atualizar(void) {
+  int desligado = optDesligadaEm(getenv("NUVIO_OPT_OFF"));
+  if (!desligado) {
+    FILE *fp = fopen("/tmp/nuvio-opt-off", "r");
+    if (fp) {
+      char buf[256];
+      size_t lido = fread(buf, 1, sizeof buf - 1, fp);
+      fclose(fp);
+      buf[lido] = '\0';
+      desligado = optDesligadaEm(buf);
+    }
+  }
+  optB2 = !desligado;
+  optB2Lido = 1;
+}
+
+int gpun_opt_b2(void) {
+  if (!optB2Lido) gpun_opt_b2_atualizar();
+  return optB2;
+}
+
+int gpun_descarte_ativo(void) {
+  return descarte != NULL && gpun_opt_b2();
+}
 // Three-second live FPS reports; see gpunivel.h for the ladder contract.
 static int bloqueado;
 static double fpsNivel[3]; // Retained in the version-1 disk format.
@@ -108,6 +165,26 @@ static const char *glTxt(GLenum e) {
   return s ? s : "?";
 }
 
+#if !defined(NV_ANDROID) && !defined(NV_GPUN_TESTE)
+// "OpenGL ES 3.2 ..." -> 3. So um contexto que SE DIZ 3.x ganha as funcoes de 3.x.
+static int versaoEs(const char *v) {
+  int ma = 0, mi = 0;
+  if (v && sscanf(v, "OpenGL ES %d.%d", &ma, &mi) >= 1) return ma;
+  return 0;
+}
+
+// Extensao inteira na lista (sem casar prefixo de outra).
+static int temExt(const char *lista, const char *nome) {
+  size_t n = strlen(nome);
+  const char *p = lista;
+  while (p && (p = strstr(p, nome)) != NULL) {
+    if ((p == lista || p[-1] == ' ') && (p[n] == ' ' || p[n] == 0)) return 1;
+    p += n;
+  }
+  return 0;
+}
+#endif
+
 #ifdef NV_TPK
 // Modelo e versao da Tizen pela API nativa (a mesma que o host .NET le em
 // Tizen.System.Information), por dlopen: o link da .so nao ganha dependencia
@@ -126,24 +203,6 @@ static void infoPlataforma(void) {
   { char *v = NULL;
     if (get("http://tizen.org/system/model_name", &v) == 0 && v) {
       snprintf(modelo, sizeof modelo, "%s", v); free(v); } }
-}
-
-// "OpenGL ES 3.2 ..." -> 3. So um contexto que SE DIZ 3.x ganha as funcoes de 3.x.
-static int versaoEs(const char *v) {
-  int ma = 0, mi = 0;
-  if (v && sscanf(v, "OpenGL ES %d.%d", &ma, &mi) >= 1) return ma;
-  return 0;
-}
-
-// Extensao inteira na lista (sem casar prefixo de outra).
-static int temExt(const char *lista, const char *nome) {
-  size_t n = strlen(nome);
-  const char *p = lista;
-  while (p && (p = strstr(p, nome)) != NULL) {
-    if ((p == lista || p[-1] == ' ') && (p[n] == ' ' || p[n] == 0)) return 1;
-    p += n;
-  }
-  return 0;
 }
 
 // A lista em linhas de ~480 caracteres, sem o prefixo "GL_" (compacta).
@@ -371,7 +430,24 @@ void gpun_iniciar_alvo(int w, int h, int forcar720, int alvo1080Inicial) {
   profStencil = 0;
   printf("[gl] descarte de alvo: nenhum (Android, #318)\n");
 #else
+#if !defined(NV_GPUN_TESTE)
+  if (SDL_GL_GetCurrentContext()) {
+    if (versaoEs(versaoGl) >= 3) {
+      *(void **)&descarte = SDL_GL_GetProcAddress("glInvalidateFramebuffer");
+      if (descarte) descarteNome = "glInvalidateFramebuffer (ES3)";
+    }
+    if (!descarte && temExt(ext, "GL_EXT_discard_framebuffer")) {
+      *(void **)&descarte = SDL_GL_GetProcAddress("glDiscardFramebufferEXT");
+      if (descarte) descarteNome = "glDiscardFramebufferEXT";
+    }
+    profStencil = db > 0 || sb > 0;
+    if (descarte)
+      printf("[gl] descarte de alvo: %s%s\n", descarteNome,
+             profStencil ? " (+ profundidade/stencil da janela no fim do quadro)" : "");
+  }
+#else
   (void)ext; (void)db; (void)sb;
+#endif
 #ifdef __APPLE__
   snprintf(modelo, sizeof modelo, "mac");
 #elif defined(NV_LINUX_DESKTOP)
@@ -530,8 +606,20 @@ void gpun_log_perfil(long memMB, int texMb, int fios, int heroi) {
 }
 
 void gpun_descartar_cor(int padrao) {
-  GLenum a = padrao ? NV_GL_COLOR : GL_COLOR_ATTACHMENT0;
-  if (descarte) descarte(GL_FRAMEBUFFER, 1, &a);
+  GLenum a;
+  if (!descarte) return;
+#ifndef NV_TPK
+  if (!gpun_opt_b2()) return;
+#endif
+  if (padrao) {
+    GLint fb = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
+    a = fb == 0 ? NV_GL_COLOR : GL_COLOR_ATTACHMENT0;
+  } else {
+    a = GL_COLOR_ATTACHMENT0;
+  }
+  descarte(GL_FRAMEBUFFER, 1, &a);
+  gpun_n_descartes++;
 }
 
 void gpun_redimensionar(int w, int h) {
@@ -625,29 +713,44 @@ void gpun_quadro_inicio(void) {
 }
 
 void gpun_quadro_fim(void) {
+  int opt = gpun_opt_b2();
+  int usaDesc = descarte != NULL
+#ifndef NV_TPK
+                && opt
+#endif
+                ;
   if (intLigado) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     float asp = gfx_tex_aspect_atual, op = gfx_opacidade_grupo;
-    intLigado = 0;
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, telaW, telaH);
-    gfx_tamanho_alvo(telaW, telaH);
-    glDisable(GL_SCISSOR_TEST);
-    // A janela inteira vai ser coberta pela ampliacao, opaca: nada dela
-    // precisa ser lido. Sem descarte, um clear diz o mesmo a GPU.
-    if (descarte) gpun_descartar_cor(1);
-    else { glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); }
-    glDisable(GL_BLEND);   // copia RGB E alpha exatos (o furo do video)
-    gfx_tex_aspect_atual = 0.0f;
-    gfx_opacidade_grupo = 1.0f;
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    // RCAS reads the upscaled frame back from a drawable-sized target.
     int rcas = !gfx_hdr_output && upRcas();
+    intLigado = 0;
     if (rcas && !rcasFbo && alvoCriar(&rcasFbo, &rcasTex, telaW, telaH) != GL_FRAMEBUFFER_COMPLETE) {
       printf("[gpu-nivel] alvo RCAS %dx%d incompleto: sem nitidez\n", telaW, telaH);
       rcasFalhou = 1; rcas = 0;
     }
-    if (rcas) glBindFramebuffer(GL_FRAMEBUFFER, rcasFbo);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);   // copia RGB E alpha exatos (o furo do video)
+    gfx_tex_aspect_atual = 0.0f;
+    gfx_opacidade_grupo = 1.0f;
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    if (opt && rcas) {
+      // B2: conclui o passe de ampliacao no alvo RCAS antes de ligar FBO 0,
+      // evitando ligar/descartar a janela duas vezes no mesmo quadro.
+      glBindFramebuffer(GL_FRAMEBUFFER, rcasFbo);
+      glViewport(0, 0, telaW, telaH);
+      gfx_tamanho_alvo(telaW, telaH);
+      if (usaDesc) gpun_descartar_cor(0);
+      else { glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); }
+    } else {
+      glBindFramebuffer(GL_FRAMEBUFFER, 0);
+      glViewport(0, 0, telaW, telaH);
+      gfx_tamanho_alvo(telaW, telaH);
+      // A janela inteira vai ser coberta pela ampliacao, opaca: nada dela
+      // precisa ser lido. Sem descarte, um clear diz o mesmo a GPU.
+      if (usaDesc) gpun_descartar_cor(1);
+      else { glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); }
+      if (rcas) glBindFramebuffer(GL_FRAMEBUFFER, rcasFbo);
+    }
     if (gfx_hdr_output)
       gfx_rect(tela, intTex, GFX_HDR_OUTPUT, (float)gfx_hdr_output, 0, 0, 0, 1, 1, 1, 1);
     else switch (upEtapa()) {
@@ -669,6 +772,10 @@ void gpun_quadro_fim(void) {
     }
     if (rcas) {
       glBindFramebuffer(GL_FRAMEBUFFER, 0);
+      if (opt) {
+        if (usaDesc) gpun_descartar_cor(1);
+        else { glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT); }
+      }
       gfx_rect(tela, rcasTex, GFX_RCAS, upNitidez / 4.0f,
                1.0f / telaW, 1.0f / telaH, 0.0f, 1, 1, 1, 1);
     }
@@ -682,9 +789,14 @@ void gpun_quadro_fim(void) {
     glEnable(GL_BLEND);
   }
   // Profundidade/stencil da janela nao sao lidos por ninguem depois do swap.
-  if (descarte && profStencil) {
-    static const GLenum ps[2] = { NV_GL_DEPTH, NV_GL_STENCIL };
-    descarte(GL_FRAMEBUFFER, 2, ps);
+  if (usaDesc && profStencil) {
+    GLint fb = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
+    if (fb == 0) {
+      static const GLenum ps[2] = { NV_GL_DEPTH, NV_GL_STENCIL };
+      descarte(GL_FRAMEBUFFER, 2, ps);
+      gpun_n_descartes++;
+    }
   }
 }
 

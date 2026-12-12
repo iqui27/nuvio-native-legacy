@@ -2525,6 +2525,8 @@ static unsigned vidroHash, vidroHashModal;
 #define VID_NSLOTS 8
 static unsigned vidroSlotHash[VID_NSLOTS];
 static int vidroSlotValido[VID_NSLOTS], vidroSlot, vidroRecapturou;
+static int vidroSlotRecap[VID_NSLOTS];
+static float vidroRecapBox[4];
 // Conservative texture dependencies: collisions only cause extra captures.
 // Retiring a foreground label must not invalidate an unrelated backdrop.
 #define VID_DEP_WORDS 32
@@ -2539,6 +2541,8 @@ static float vidroLeAnt[4], vidroLeCur[4];   // union of what the glasses read, 
 static float vidroRegAnt[VID_NREG][4], vidroRegCur[VID_NREG][4];
 static int vidroNRegAnt, vidroNRegCur;
 static float vidroModalRegAnt[VID_NREG][4], vidroModalRegCur[VID_NREG][4];
+static float vidroModalBoxAnt[VID_NREG][4];
+static unsigned vidroModalRegHash[VID_NREG];
 static int vidroNModalRegAnt, vidroNModalRegCur;
 static float vidroDesde[4];   // caixa do que foi pintado na tela desde a ultima captura
 static float vidroVidros[VID_N][4], vidroFuros[VID_NFUROS][4];
@@ -2588,8 +2592,14 @@ static int vidroFundoModo(GfxRect r, GfxModo m) {
     1ull << GFX_BRILHO_TOPO | 1ull << GFX_LUZ | 1ull << GFX_CEU | 1ull << GFX_AMBIENTE | 1ull << GFX_VITRINE |
     1ull << GFX_FUNDO_DIN | 1ull << GFX_HERO_CAM | 1ull << GFX_HERO_CHEIO_CAM | 1ull << GFX_VEU_CSS |
     1ull << GFX_VITRINE_DIN | 1ull << GFX_PALCO_ARTE | 1ull << GFX_HERO_M6;
-  return ((FUNDO >> (unsigned)m) & 1ull) ||
-         (m != GFX_VIDRO && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H);
+  if (((FUNDO >> (unsigned)m) & 1ull) ||
+      (m != GFX_VIDRO && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H))
+    return 1;
+  if (gpun_opt_b2()) {
+    if (m == GFX_ARTE_M6 && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W) return 1;
+    if (m == GFX_GRAD4 && r.x <= 0.0f && r.x + r.w >= NV_TELA_W) return 1;
+  }
+  return 0;
 }
 static void vidroSomaPar(const void *p, const void *modal, size_t n) {
   const unsigned char *b = p, *m = modal;
@@ -2602,6 +2612,47 @@ static void vidroSoma(const void *p, size_t n) { vidroSomaPar(p, p, n); }
 static void vidroBackdropSoma(const void *p, size_t n) {
   const unsigned char *b = p;
   while (n--) vidBackdropScreenHash = (vidBackdropScreenHash ^ *b++) * 16777619u;
+}
+static void vidroQuant(float *dst, const float *src, int n) {
+  int i;
+  for (i = 0; i < n; i++) {
+    float q = floorf(src[i] * 256.0f + 0.5f);
+    dst[i] = q == 0.0f ? 0.0f : q;
+  }
+}
+static void vidroSomaQ(const float *src, int n) {
+  float q[16];
+  while (n > 0) {
+    int k = n > 16 ? 16 : n;
+    vidroQuant(q, src, k);
+    vidroSoma(q, (size_t)k * sizeof q[0]);
+    src += k;
+    n -= k;
+  }
+}
+static void vidroBackdropSomaQ(const float *src, int n) {
+  float q[16];
+  while (n > 0) {
+    int k = n > 16 ? 16 : n;
+    vidroQuant(q, src, k);
+    vidroBackdropSoma(q, (size_t)k * sizeof q[0]);
+    src += k;
+    n -= k;
+  }
+}
+static void vidroSomaBuf(unsigned *h, const void *p, size_t n) {
+  const unsigned char *b = p;
+  while (n--) *h = (*h ^ *b++) * 16777619u;
+}
+static void vidroSomaBufQ(unsigned *h, const float *src, int n) {
+  float q[16];
+  while (n > 0) {
+    int k = n > 16 ? 16 : n;
+    vidroQuant(q, src, k);
+    vidroSomaBuf(h, q, (size_t)k * sizeof q[0]);
+    src += k;
+    n -= k;
+  }
 }
 static void vidroUne(float a[4], float x0, float y0, float x1, float y1) {
   if (a[2] <= a[0]) { a[0] = x0; a[1] = y0; a[2] = x1; a[3] = y1; return; }
@@ -2632,6 +2683,20 @@ static int vidroRegContem(const float r[][4], int n, const float b[4]) {
   int i;
   for (i = 0; i < n; i++) if (vidroContem(r[i], b)) return 1;
   return 0;
+}
+static int vidroRegCruza(const float r[][4], int n, const float b[4]) {
+  int i;
+  for (i = 0; i < n; i++) if (vidroCruza(r[i], b)) return 1;
+  return 0;
+}
+#define VID_ALCANCE 68.0f   // BLUR_REACH: ate onde a lente e o desfoque leem fora do vidro
+#define VID_FOLGA 64.0f     // slack around last frame's glass regions (scroll per frame)
+// Quantize modal coverage to whole layout pixels and ignore reads beyond the screen.
+static void vidroRegModal(float reg[4], const float lido[4], float folga) {
+  reg[0] = fmaxf(0.0f, floorf(lido[0]) - folga);
+  reg[1] = fmaxf(0.0f, floorf(lido[1]) - folga);
+  reg[2] = fminf(NV_TELA_W, ceilf(lido[2]) + folga);
+  reg[3] = fminf(NV_TELA_H, ceilf(lido[3]) + folga);
 }
 #ifdef NV_SHOT_HOOKS
 // tests/dina_pisca_shot.c: a copia do backdrop tem de acontecer com o fundo
@@ -2667,6 +2732,7 @@ static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float 
                          float raio, float cr, float cg, float cb, float ca, int comAmbLigado) {
   if (assandoAmb || assandoCanal) return;
   const Programa *P = &progs[modo];
+  const int optB2 = gpun_opt_b2();
   float v[24] = { r.x, r.y, r.w, r.h, foco, parx, pary, raio, cr, cg, cb, ca, gfx_opacidade_grupo,
                   subAtual[0], subAtual[1], subAtual[2], subAtual[3], gfx_tex_aspect_atual,
                   gfx_desliza_atual, gfx_varre_atual, gfx_borda_foco_atual, nv_ambiente_forca,
@@ -2674,6 +2740,8 @@ static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float 
   int e[9] = { (int)modo, (int)tex, recorteAtivo, blendLigado, giroOn, miniAtiva, snapAtivo,
                efeitosLeves, telaW };
   int conta = 1;
+  int texEhAmb = ambTex && P->tex >= 0 && tex == ambTex;
+  int usaAmb = texEhAmb || (comAmbLigado && ambTex && ambFonte == ambTex);
   // Only what can reach the pixels the glasses read decides reuse. Unsettled
   // easing drifts below 1/256 forever (detail veil, logo, island shadow), a
   // draw wholly off the screen paints nothing, a draw outside what last
@@ -2681,10 +2749,20 @@ static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float 
   // under a clock island in the letterbox band of 2.39:1 video), and the
   // Explore sky's clock rides in `foco`: hashed raw, each made every frame
   // "changed" and recaptured the backdrop at 60 fps.
+  unsigned modalMask = 0u;
   if (!snapAtivo && !miniAtiva && !giroOn && telaW == telaRealW && telaH == telaRealH) {
     float b[4] = { r.x, r.y, r.x + r.w, r.y + r.h };
+    int cruzaModal = 0;
+    if (optB2 && vidroNModalRegAnt > 0) {
+      for (int mi = 0; mi < vidroNModalRegAnt; mi++)
+        if (vidroCruza(vidroModalBoxAnt[mi], b)) modalMask |= (1u << mi);
+      cruzaModal = modalMask != 0u;
+    }
     if (r.x >= NV_TELA_W || r.y >= NV_TELA_H || r.x + r.w <= 0.0f || r.y + r.h <= 0.0f) return;
-    conta = vidroCruza(vidroLeAnt, b);
+    if (optB2 && (vidroNRegAnt > 0 || vidroNModalRegAnt > 0))
+      conta = cruzaModal || vidroRegCruza(vidroRegAnt, vidroNRegAnt, b);
+    else
+      conta = vidroCruza(vidroLeAnt, b);
     // The first content draw closes the backdrop layer: vidroHash is its hash.
     // Every backdrop draw enters it, wherever it lands: the copy is then
     // valid for a glass anywhere on the screen (the focus glass moving).
@@ -2697,15 +2775,29 @@ static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float 
         if (modo != GFX_SNAP || tex != ultimoFundoCanalTex) ultimoFundoCanalTex = 0;
       }
     }
+    if (optB2 && conta && (!gfx_vidro_so_fundo || fundoFim) && !gfx_vidro_camada && !cruzaModal &&
+        (modo == GFX_VIDRO || vidroDentro(r) || (modo == GFX_SOMBRA && (fundoFim || vidroNVidros > 0))))
+      conta = 0;
   }
   {
     int i;
+    if (optB2) {
+      if (P->sub < 0) v[13] = v[14] = v[15] = v[16] = 0.0f;
+      if (P->texAsp < 0) v[17] = 0.0f;
+      if (P->desl < 0) v[18] = 0.0f;
+      if (P->varre < 0) v[19] = 0.0f;
+      if (P->borda < 0) v[20] = 0.0f;
+      if (P->vaza < 0 && !usaAmb) v[21] = 0.0f;
+      if (P->forcarCover < 0) v[22] = 0.0f;
+      if (P->veuTela < 0) v[23] = 0.0f;
+    }
     if (modo == GFX_CEU) v[4] = v[5] = floorf(v[4] * 2.0f);   // sky: twice a second
-    for (i = 0; i < 24; i++) v[i] = floorf(v[i] * 256.0f + 0.5f);
+    for (i = 0; i < 24; i++) {
+      float q = floorf(v[i] * 256.0f + 0.5f);
+      v[i] = (optB2 && q == 0.0f) ? 0.0f : q;
+    }
   }
   {
-    int texEhAmb = ambTex && P->tex >= 0 && tex == ambTex;
-    int usaAmb = texEhAmb || (comAmbLigado && ambTex && ambFonte == ambTex);
     // O assado alterna texturas. A chave do vidro segue a luz que elas carregam.
     if (texEhAmb) e[1] = -1;
     if (modo != GFX_VIDRO && modo != GFX_SOMBRA && !snapAtivo && !miniAtiva && !giroOn &&
@@ -2719,53 +2811,142 @@ static void vidroDesenho(GfxRect r, GLuint tex, GfxModo modo, float foco, float 
       vidroBackdropSoma(v, sizeof v);
       vidroBackdropSoma(e, sizeof e);
       if (recorteAtivo) vidroBackdropSoma(recorteBox, sizeof recorteBox);
-      if (P->jan >= 0) vidroBackdropSoma(modo == GFX_TEXTURA ? txUv : gfx_janela_atual, sizeof txUv);
-      if (P->veu >= 0) vidroBackdropSoma(gfx_veu_card_atual, sizeof gfx_veu_card_atual);
-      if (P->heroiVeu >= 0) vidroBackdropSoma(gfx_card_heroi_veu_atual, sizeof gfx_card_heroi_veu_atual);
-      if (P->tempo >= 0 || usaAmb) {
-        float tqModal = floorf(nv_tempo_viva);
-        vidroBackdropSoma(&tqModal, sizeof tqModal);
-      }
-      if (usaAmb) {
-        float luz[] = { nv_ambiente_forca, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B };
-        vidroBackdropSoma(luz, sizeof luz);
-      }
-      if (P->reg0 >= 0 || usaAmb) vidroBackdropSoma(nv_ambiente_viva, sizeof nv_ambiente_viva);
-      if (P->grad0 >= 0) vidroBackdropSoma(nv_grad_viva, sizeof nv_grad_viva);
-      if (P->din >= 0) vidroBackdropSoma(dinPend, sizeof dinPend);
-      if (P->texB >= 0) {
-        vidroBackdropSoma(&camTexB, sizeof camTexB);
-        vidroBackdropSoma(&camAlfaB, sizeof camAlfaB);
+      if (optB2) {
+        if (P->jan >= 0) vidroBackdropSomaQ(modo == GFX_TEXTURA ? txUv : gfx_janela_atual, 4);
+        if (P->veu >= 0) vidroBackdropSomaQ(gfx_veu_card_atual, 4);
+        if (P->heroiVeu >= 0) vidroBackdropSomaQ(gfx_card_heroi_veu_atual, 4);
+        if (P->g4p >= 0) {
+          vidroBackdropSomaQ(gfxG4p, 4);
+          for (int gi = 0; gi < 4; gi++) if (P->g4c[gi] >= 0) vidroBackdropSomaQ(gfxG4c[gi], 4);
+        }
+        if (P->tempo >= 0 || usaAmb) {
+          float tqModal = floorf(nv_tempo_viva);
+          if (tqModal == 0.0f) tqModal = 0.0f;
+          vidroBackdropSoma(&tqModal, sizeof tqModal);
+        }
+        if (usaAmb) {
+          float luz[4] = { nv_ambiente_forca, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B };
+          vidroBackdropSomaQ(luz, 4);
+        }
+        if (P->reg0 >= 0 || usaAmb) vidroBackdropSomaQ(&nv_ambiente_viva[0][0], 12);
+        if (P->grad0 >= 0) vidroBackdropSomaQ(&nv_grad_viva[0][0], 9);
+        if (P->din >= 0) vidroBackdropSomaQ(dinPend, 4);
+        if (P->texB >= 0) {
+          vidroBackdropSoma(&camTexB, sizeof camTexB);
+          vidroBackdropSomaQ(&camAlfaB, 1);
+          if (P->texAspB >= 0) vidroBackdropSomaQ(&camAspB, 1);
+        }
+      } else {
+        if (P->jan >= 0) vidroBackdropSoma(modo == GFX_TEXTURA ? txUv : gfx_janela_atual, sizeof txUv);
+        if (P->veu >= 0) vidroBackdropSoma(gfx_veu_card_atual, sizeof gfx_veu_card_atual);
+        if (P->heroiVeu >= 0) vidroBackdropSoma(gfx_card_heroi_veu_atual, sizeof gfx_card_heroi_veu_atual);
+        if (P->tempo >= 0 || usaAmb) {
+          float tqModal = floorf(nv_tempo_viva);
+          vidroBackdropSoma(&tqModal, sizeof tqModal);
+        }
+        if (usaAmb) {
+          float luz[] = { nv_ambiente_forca, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B };
+          vidroBackdropSoma(luz, sizeof luz);
+        }
+        if (P->reg0 >= 0 || usaAmb) vidroBackdropSoma(nv_ambiente_viva, sizeof nv_ambiente_viva);
+        if (P->grad0 >= 0) vidroBackdropSoma(nv_grad_viva, sizeof nv_grad_viva);
+        if (P->din >= 0) vidroBackdropSoma(dinPend, sizeof dinPend);
+        if (P->texB >= 0) {
+          vidroBackdropSoma(&camTexB, sizeof camTexB);
+          vidroBackdropSoma(&camAlfaB, sizeof camAlfaB);
+        }
       }
     }
     if (conta) {
       if (!texEhAmb && P->tex >= 0) vidroDepAnotar(tex);
-    if (P->texB >= 0) vidroDepAnotar(camTexB);
-    if (comAmbLigado && ambFonte && ambFonte != ambTex) {
-      vidroDepAnotar(ambFonte);
-      vidroSoma(&ambFonte, sizeof ambFonte);
-    }
-    vidroSoma(v, sizeof v);
-    vidroSoma(e, sizeof e);
-    if (recorteAtivo) vidroSoma(recorteBox, sizeof recorteBox);
-    if (giroOn) vidroSoma(giroLayout, sizeof giroLayout);
-    if (P->jan >= 0) vidroSoma(modo == GFX_TEXTURA ? txUv : gfx_janela_atual, sizeof txUv);
-    if (P->veu >= 0) vidroSoma(gfx_veu_card_atual, sizeof gfx_veu_card_atual);
-    if (P->heroiVeu >= 0) vidroSoma(gfx_card_heroi_veu_atual, sizeof gfx_card_heroi_veu_atual);
-    if (P->tempo >= 0 || usaAmb) {
-      // Frost follows the shader at 12 Hz. Behind a modal veil its blur
-      // samples this uniform once a second; all other draw inputs keep their keys.
-      float tq = floorf(nv_tempo_viva * 12.0f), tqModal = floorf(nv_tempo_viva);
-      vidroSomaPar(&tq, &tqModal, sizeof tq);
-    }
-    if (usaAmb) {
-      float luz[] = { nv_ambiente_forca, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B };
-      vidroSoma(luz, sizeof luz);
-    }
-    if (P->reg0 >= 0 || usaAmb) vidroSoma(nv_ambiente_viva, sizeof nv_ambiente_viva);
-    if (P->grad0 >= 0) vidroSoma(nv_grad_viva, sizeof nv_grad_viva);
-    if (P->din >= 0) vidroSoma(dinPend, sizeof dinPend);
-    if (P->texB >= 0) { vidroSoma(&camTexB, sizeof camTexB); vidroSoma(&camAlfaB, sizeof camAlfaB); }
+      if (P->texB >= 0) vidroDepAnotar(camTexB);
+      if (optB2) {
+        unsigned dm = 2166136261u;
+        if (comAmbLigado && ambFonte && ambFonte != ambTex) {
+          vidroDepAnotar(ambFonte);
+          vidroSoma(&ambFonte, sizeof ambFonte);
+          if (modalMask) vidroSomaBuf(&dm, &ambFonte, sizeof ambFonte);
+        }
+        vidroSoma(v, sizeof v);
+        vidroSoma(e, sizeof e);
+        if (recorteAtivo) vidroSoma(recorteBox, sizeof recorteBox);
+        if (modalMask) {
+          vidroSomaBuf(&dm, v, sizeof v);
+          vidroSomaBuf(&dm, e, sizeof e);
+          if (recorteAtivo) vidroSomaBuf(&dm, recorteBox, sizeof recorteBox);
+        }
+        if (giroOn) { vidroSomaQ(giroLayout, 3); if (modalMask) vidroSomaBufQ(&dm, giroLayout, 3); }
+        if (P->jan >= 0) {
+          const float *jp = modo == GFX_TEXTURA ? txUv : gfx_janela_atual;
+          vidroSomaQ(jp, 4);
+          if (modalMask) vidroSomaBufQ(&dm, jp, 4);
+        }
+        if (P->veu >= 0) { vidroSomaQ(gfx_veu_card_atual, 4); if (modalMask) vidroSomaBufQ(&dm, gfx_veu_card_atual, 4); }
+        if (P->heroiVeu >= 0) { vidroSomaQ(gfx_card_heroi_veu_atual, 4); if (modalMask) vidroSomaBufQ(&dm, gfx_card_heroi_veu_atual, 4); }
+        if (P->g4p >= 0) {
+          vidroSomaQ(gfxG4p, 4);
+          if (modalMask) vidroSomaBufQ(&dm, gfxG4p, 4);
+          for (int gi = 0; gi < 4; gi++) if (P->g4c[gi] >= 0) {
+            vidroSomaQ(gfxG4c[gi], 4);
+            if (modalMask) vidroSomaBufQ(&dm, gfxG4c[gi], 4);
+          }
+        }
+        if (P->tempo >= 0 || usaAmb) {
+          float tq = floorf(nv_tempo_viva * 12.0f), tqModal = floorf(nv_tempo_viva);
+          if (tq == 0.0f) tq = 0.0f;
+          if (tqModal == 0.0f) tqModal = 0.0f;
+          vidroSomaPar(&tq, &tqModal, sizeof tq);
+          if (modalMask) vidroSomaBuf(&dm, &tqModal, sizeof tqModal);
+        }
+        if (usaAmb) {
+          float luz[4] = { nv_ambiente_forca, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B };
+          vidroSomaQ(luz, 4);
+          if (modalMask) vidroSomaBufQ(&dm, luz, 4);
+        }
+        if (P->reg0 >= 0 || usaAmb) { vidroSomaQ(&nv_ambiente_viva[0][0], 12); if (modalMask) vidroSomaBufQ(&dm, &nv_ambiente_viva[0][0], 12); }
+        if (P->grad0 >= 0) { vidroSomaQ(&nv_grad_viva[0][0], 9); if (modalMask) vidroSomaBufQ(&dm, &nv_grad_viva[0][0], 9); }
+        if (P->din >= 0) { vidroSomaQ(dinPend, 4); if (modalMask) vidroSomaBufQ(&dm, dinPend, 4); }
+        if (P->texB >= 0) {
+          vidroSoma(&camTexB, sizeof camTexB);
+          vidroSomaQ(&camAlfaB, 1);
+          if (P->texAspB >= 0) vidroSomaQ(&camAspB, 1);
+          if (modalMask) {
+            vidroSomaBuf(&dm, &camTexB, sizeof camTexB);
+            vidroSomaBufQ(&dm, &camAlfaB, 1);
+            if (P->texAspB >= 0) vidroSomaBufQ(&dm, &camAspB, 1);
+          }
+        }
+        if (modalMask) {
+          for (int mi = 0; mi < vidroNModalRegAnt; mi++)
+            if ((modalMask >> mi) & 1u) vidroSomaBuf(&vidroModalRegHash[mi], &dm, sizeof dm);
+        }
+      } else {
+        if (comAmbLigado && ambFonte && ambFonte != ambTex) {
+          vidroDepAnotar(ambFonte);
+          vidroSoma(&ambFonte, sizeof ambFonte);
+        }
+        vidroSoma(v, sizeof v);
+        vidroSoma(e, sizeof e);
+        if (recorteAtivo) vidroSoma(recorteBox, sizeof recorteBox);
+        if (giroOn) vidroSoma(giroLayout, sizeof giroLayout);
+        if (P->jan >= 0) vidroSoma(modo == GFX_TEXTURA ? txUv : gfx_janela_atual, sizeof txUv);
+        if (P->veu >= 0) vidroSoma(gfx_veu_card_atual, sizeof gfx_veu_card_atual);
+        if (P->heroiVeu >= 0) vidroSoma(gfx_card_heroi_veu_atual, sizeof gfx_card_heroi_veu_atual);
+        if (P->tempo >= 0 || usaAmb) {
+          // Frost follows the shader at 12 Hz. Behind a modal veil its blur
+          // samples this uniform once a second; all other draw inputs keep their keys.
+          float tq = floorf(nv_tempo_viva * 12.0f), tqModal = floorf(nv_tempo_viva);
+          vidroSomaPar(&tq, &tqModal, sizeof tq);
+        }
+        if (usaAmb) {
+          float luz[] = { nv_ambiente_forca, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B };
+          vidroSoma(luz, sizeof luz);
+        }
+        if (P->reg0 >= 0 || usaAmb) vidroSoma(nv_ambiente_viva, sizeof nv_ambiente_viva);
+        if (P->grad0 >= 0) vidroSoma(nv_grad_viva, sizeof nv_grad_viva);
+        if (P->din >= 0) vidroSoma(dinPend, sizeof dinPend);
+        if (P->texB >= 0) { vidroSoma(&camTexB, sizeof camTexB); vidroSoma(&camAlfaB, sizeof camAlfaB); }
+      }
     }
   }
   // So o que cai na TELA (nao num assado, snapshot ou miniatura) e nao o
@@ -2792,6 +2973,7 @@ static int ultimoVeto = -1, vetoEmTransicao, vetoParaB;
 static Uint32 trocaVetoMs;
 static float vetoCf;
 void gfx_novo_quadro(void) {
+  gpun_opt_b2_atualizar();
   gfx_quadro_n++;
   b3Ativo = gfxOptB3Ler();
   {
@@ -2827,7 +3009,12 @@ void gfx_novo_quadro(void) {
   memcpy(vidroRegAnt, vidroRegCur, sizeof vidroRegAnt); vidroNRegAnt = vidroNRegCur; vidroNRegCur = 0;
   memcpy(vidroModalRegAnt, vidroModalRegCur, sizeof vidroModalRegAnt);
   vidroNModalRegAnt = vidroNModalRegCur; vidroNModalRegCur = 0;
+  for (int mi = 0; mi < vidroNModalRegAnt; mi++)
+    vidroRegModal(vidroModalBoxAnt[mi], vidroModalRegAnt[mi], VID_FOLGA);
   vidroSlot = -1; vidroRecapturou = 0;
+  memset(vidroSlotRecap, 0, sizeof vidroSlotRecap);
+  memset(vidroRecapBox, 0, sizeof vidroRecapBox);
+  for (int mi = 0; mi < VID_NREG; mi++) vidroModalRegHash[mi] = 2166136261u;
   fundoFim = fundoDepois = 0; fundoPasso = -1; retidoQuadro = 0;
   ultimoFundoCanalTex = 0; canalFonteQuadro = 0;
   gfx_vidro_capturas = 0; gfx_vidro_passadas = 0; gfx_vidro_com_fonte = 0; gfx_vidro_chapados = 0; gfx_vidro_area = 0;
@@ -4296,8 +4483,6 @@ static float vidroTom(float cinza);
 //
 // COM VIDEO VIVO POR BAIXO a tela nao e o fundo (o plano de video fica atras
 // dela, pelo alfa 0 do furo): o player avisa por quadro e o vidro sai chapado.
-#define VID_ALCANCE 68.0f   // BLUR_REACH: ate onde a lente e o desfoque leem fora do vidro
-#define VID_FOLGA 64.0f     // slack around last frame's glass regions (scroll per frame)
 #define VID_RUIDO_N 256
 static GLuint vidGrab, vidH2, vidH2Fbo, vidQa, vidQaFbo, vidQb, vidQbFbo, vidRuido, vidProg;
 static GLuint vidSlot[VID_NSLOTS], vidSlotFbo[VID_NSLOTS], vidFundo, vidFundoFbo, vidBackdrop;
@@ -4523,7 +4708,7 @@ static int vidCapturar(const float reg[][4], int n, GLuint dst, GLuint dstFbo, G
   tesoura = glIsEnabled(GL_SCISSOR_TEST);
   if (tesoura) glDisable(GL_SCISSOR_TEST);
   glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, vidGrab);
+  if (!source || !gpun_opt_b2()) glBindTexture(GL_TEXTURE_2D, vidGrab);
   // A retained clean backdrop (source) needs no copy of the live screen.
   for (i = 0; !source && i < k; i++) {
     x0 = (int)floorf(uv[i][0] * telaW); x1 = (int)ceilf(uv[i][2] * telaW);
@@ -4661,14 +4846,6 @@ static void vidroFundoFechar(void) {
   fundoFim = 1;
 }
 
-// Quantize modal coverage to whole layout pixels and ignore reads beyond the screen.
-static void vidroRegModal(float reg[4], const float lido[4], float folga) {
-  reg[0] = fmaxf(0.0f, floorf(lido[0]) - folga);
-  reg[1] = fmaxf(0.0f, floorf(lido[1]) - folga);
-  reg[2] = fminf(NV_TELA_W, ceilf(lido[2]) + folga);
-  reg[3] = fminf(NV_TELA_H, ceilf(lido[3]) + folga);
-}
-
 // O backdrop desfocado para o vidro `r` (layout de tela), ou 0 = chapado.
 static GLuint vidroFonte(GfxRect r, int somenteRegiao) {
   // The home chrome can draw between glass regions: its bounding box defeats
@@ -4701,12 +4878,37 @@ static GLuint vidroFonte(GfxRect r, int somenteRegiao) {
     if (fundoFim == 1 && !fundoDepois && vidroRegContem(fundoReg, fundoNReg, lido)) return vidFundo;
   }
   if (fundoDepois || somenteRegiao) vidroRegModal(lido, lido, 0.0f);
+  const int optB2 = gpun_opt_b2();
+  int modalHashOk = 1;
   if (!vidH2 || vidW != telaW || vidH != telaH) { if (!vidPreparar()) return 0; }
   else if (vidroSlot >= 0 && vidroSlotValido[vidroSlot] &&
            vidroRegContem(vidroSlotReg[vidroSlot], vidroSlotNReg[vidroSlot], lido) &&
-           !vidroCruza(vidroDesde, lido))
+           !vidroCruza(vidroDesde, lido)) {
+    if (optB2 && vidroSlotRecap[vidroSlot])
+      vidroUne(vidroRecapBox, r.x, r.y, r.x + r.w, r.y + r.h);
     return vidSlot[vidroSlot];
-  hash = fundoDepois ? vidroHashModal : vidroHash;
+  }
+  if (fundoDepois && optB2) {
+    int miFound = -1;
+    for (int mi = 0; mi < vidroNModalRegAnt; mi++)
+      if (vidroContem(vidroModalRegAnt[mi], lido)) { miFound = mi; break; }
+    if (miFound < 0) {
+      for (int mi = 0; mi < vidroNModalRegAnt; mi++)
+        if (vidroContem(vidroModalBoxAnt[mi], lido)) { miFound = mi; break; }
+    }
+    if (miFound < 0) {
+      hash = vidroHashModal;
+      modalHashOk = 0;
+    } else if (vidroSlot < 0) {
+      hash = 2166136261u;
+      for (int mi = 0; mi < vidroNModalRegAnt; mi++)
+        vidroSomaBuf(&hash, &vidroModalRegHash[mi], sizeof vidroModalRegHash[mi]);
+    } else {
+      hash = vidroModalRegHash[miFound];
+    }
+  } else {
+    hash = fundoDepois ? vidroHashModal : vidroHash;
+  }
   sl = vidroSlot + 1 < VID_NSLOTS ? vidroSlot + 1 : VID_NSLOTS - 1;
   tex = &vidSlot[sl]; fbo = &vidSlotFbo[sl];
   if (!*tex) {
@@ -4718,7 +4920,8 @@ static GLuint vidroFonte(GfxRect r, int somenteRegiao) {
     if (!ok) return 0;
   }
   memset(vidroDesde, 0, sizeof vidroDesde);
-  if (!(!vidroRecapturou && vidroSlotValido[sl] && vidroSlotHash[sl] == hash &&
+  if (!((optB2 ? (modalHashOk && !vidroCruza(vidroRecapBox, lido)) : !vidroRecapturou) &&
+        vidroSlotValido[sl] && vidroSlotHash[sl] == hash &&
         vidroRegContem(vidroSlotReg[sl], vidroSlotNReg[sl], lido))) {
     float reg[VID_NREG][4] = {{ 0, 0, NV_TELA_W, NV_TELA_H }};
     int n = 1;
@@ -4743,6 +4946,8 @@ static GLuint vidroFonte(GfxRect r, int somenteRegiao) {
     memcpy(vidroSlotReg[sl], reg, n * sizeof reg[0]); vidroSlotNReg[sl] = n;
     memcpy(vidroSlotDep[sl], vidroDep, sizeof vidroDep);
     vidroSlotHash[sl] = hash; vidroSlotValido[sl] = 1; vidroRecapturou = 1;
+    vidroSlotRecap[sl] = 1;
+    vidroUne(vidroRecapBox, r.x, r.y, r.x + r.w, r.y + r.h);
   }
   vidroSlot = sl;
   return *tex;
@@ -5834,6 +6039,7 @@ void gfx_snap_comecar(void) {
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &snapFboAnt);
   glGetIntegerv(GL_VIEWPORT, snapVpAnt);
   glBindFramebuffer(GL_FRAMEBUFFER, snapFbo);
+  if (gpun_opt_b2()) gpun_descartar_cor(0);
   // uTela continua em coordenadas de tela cheia: o viewport menor faz a
   // reducao sozinho, e nenhum codigo de layout precisa saber que existe FBO.
   glViewport(0, 0, snapW, snapH);
@@ -6872,6 +7078,7 @@ void gfx_tex_aquecer(GLuint tex) {
   gfx_opacidade_grupo = 1.0f; gfx_tex_aspect_atual = 0.0f;
   gfx_rect((GfxRect){0, 0, NV_TELA_W, NV_TELA_W}, tex, GFX_SNAP,
            0, 0, 1, 0, 1, 1, 1, 1);
+  if (gpun_opt_b2()) gpun_descartar_cor(0);
   gfx_mini_terminar();
   gfx_opacidade_grupo = grupo; gfx_tex_aspect_atual = aspecto;
   glClearColor(clear[0], clear[1], clear[2], clear[3]);
