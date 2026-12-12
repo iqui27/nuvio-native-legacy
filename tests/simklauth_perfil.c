@@ -5,6 +5,7 @@
 // troca nao deixa token, autorizar no 2 grava so o do 2, sair apaga todos.
 // Disco e rede sao dubles em memoria; tokens de mentira.
 #include "simklauth.h"
+#include "prov_auth_stub.h"
 #include "sync.h"
 #include <assert.h>
 #include <pthread.h>

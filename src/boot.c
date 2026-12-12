@@ -195,6 +195,18 @@ void boot_soltar(void) {
   cena.imagem = 0;
 }
 
+void boot_fundo_info(BootFundoInfo *out) {
+  if (!out) return;
+  out->ativo = cena.habilitado && layout_tv_ativo();
+  out->opaco = out->ativo && cena.alfa >= 0.999f;
+  out->estatico = out->opaco && !boot_ativo() &&
+                  (cena.reduzido || cena.qualidade == VEU_PARADO);
+  out->compacto = cena.qualidade != VEU_CHEIO;
+  out->qualidade = cena.qualidade;
+  out->fase = cena.fase;
+  out->frente = boot_ativo() ? cena.frente : 1.16f;
+}
+
 #ifdef AJUSTES_TESTE
 void boot_teste_modo(int cheio) { cena.qualidade = cheio ? VEU_CHEIO : VEU_COMPACTO; }
 void boot_teste_estado(float *tempo, float *frente, float *fase, int *qualidade) {

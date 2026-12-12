@@ -86,6 +86,8 @@ int  trakt_sessao_e_morta(void);
 // local.properties). Enquanto isto nao existia, o vinculo Trakt do app nativo
 // era o do dono do pacote — para todo mundo que instalasse.
 int  trakt_definir(const char *token, const char *clientId);
+// O vínculo, quando presente, já foi verificado no arquivo local por traktauth.
+int  trakt_definir_restauracao(const char *token, const char *clientId, int perfil, const char *vinculo);
 // 1 quando o Trakt ja esta ligado com EXATAMENTE este token e este client id.
 // Quem recebe a credencial da conta a cada ciclo de sync usa isto para nao
 // remontar a home inteira por uma credencial que nao mudou.
@@ -95,6 +97,7 @@ int  trakt_credencial_igual(const char *token, const char *clientId);
 // logout continua ESCREVENDO (trakt_marcar) na conta de quem saiu, com o que a
 // proxima pessoa assistir.
 void trakt_esquecer(void);
+void trakt_descartar_sessao(void);
 // Reset transient tracker state for every profile opening; saved auth stays.
 void trakt_abrir_sessao(void);
 
@@ -216,6 +219,11 @@ int trakt_ler_filmes_vistos(const char *corpo);
 // Nota de 1 a 10 em /sync/ratings (a reacao dos creditos, reacao.c). Nao
 // bloqueia; 0 quando o Trakt esta desligado ou o id nao e IMDb.
 int trakt_avaliar(const char *imdb, const char *tipo, int nota);
+int trakt_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil, unsigned long long rev,
+                      const char *hexDono, const char *vinculo, int conferirRemota);
+int trakt_nota_vinculo(int perfil, char *out);
+// Consulta bloqueante da identidade da mesma autorizacao mostrada na ficha.
+int trakt_nota_conta(int perfil, const char *vinculo, char *out, size_t tam);
 // Pure payload builder: title or series IMDb:season:episode; zero removes.
 int trakt_nota_corpo(char *dst, size_t tam, const char *imdb, const char *tipo, int nota);
 #endif

@@ -2,6 +2,8 @@
 // rotas (todas conferidas na documentacao oficial), o que ficou de fora e o
 // modelo de fios.
 #include "simkl.h"
+#include "diario.h"
+#include "provvinculo.h"
 #include "perfisessao.h"
 #include "ajustes.h"
 #include "simklauth.h"
@@ -1040,55 +1042,68 @@ static void notaAdicionar(FarolNotaSync *dst, SimklDataNota *datas, int *n, int 
 }
 
 static void lerNotasLista(const char *ini, const char *fim, const char *chave,
-                          int filme, FarolNotaSync *dst, int *n, int max,
+                          int tipoItem, int ehAnime, FarolNotaSync *dst, int *n, int max,
                           SimklDataNota *datas, char *maisNova, size_t cap, int *mal) {
   const char *v, *vf, *p;
   if (!valorRaiz(ini, fim, chave, &v, &vf)) return;
+  while (vf > v && (unsigned char)vf[-1] <= ' ') vf--;
   if (vf - v == 4 && !strncmp(v, "null", 4)) return;
-  if (*v != '[' || vf[-1] != ']') { *mal = 1; return; }
-  for (p = v + 1; p < vf; ) {
+  if (*v != '[' || vf <= v + 1 || vf[-1] != ']') { *mal = 1; return; }
+  p = v + 1;
+  while (p < vf - 1 && (unsigned char)*p <= ' ') p++;
+  if (p >= vf - 1) return;
+  for (;;) {
     const char *f, *obra, *ofim, *ids, *idsf;
     char imdb[24] = "", quando[48] = "";
-    while (p < vf && ((unsigned char)*p <= ' ' || *p == ',')) p++;
-    if (p >= vf || *p == ']') break;
     if (*p != '{') { *mal = 1; return; }
     f = js_fim(p);
-    if (!f || f > vf) { *mal = 1; return; }
+    if (!f || f <= p || f >= vf || f[-1] != '}') { *mal = 1; return; }
     double nota = js_num(p, f, "user_rating", -1.0);
     if (nota < 0.0) nota = js_num(p, f, "rating", -1.0);
-    if (!(nota >= 0.0 && nota <= 10.0 && trunc(nota) == nota) || (!datas && *n == max)) {
-      p = f;
-      continue;
-    }
-    int achouObra = filme ? objetoRaiz(p, f, "movie", &obra, &ofim)
-      : objetoRaiz(p, f, "show", &obra, &ofim) || objetoRaiz(p, f, "anime", &obra, &ofim);
-    if (!achouObra) { obra = p; ofim = f; }
-    if (objetoRaiz(obra, ofim, "ids", &ids, &idsf)) {
-      FarolNotaSync it = {0};
-      double tmdb = js_num(ids, idsf, "tmdb", 0.0);
-      if (isfinite(tmdb) && trunc(tmdb) == tmdb) (void)idNumOk(tmdb, &it.tmdb);
-      js_texto(ids, idsf, "imdb", imdb, sizeof imdb);
-      if (imdbValido(imdb)) snprintf(it.id, sizeof it.id, "%s", imdb);
-      else if (it.tmdb > 0) snprintf(it.id, sizeof it.id, "tmdb:%ld", it.tmdb);
-      if (it.id[0]) {
-        it.tipo = filme ? DIARIO_FILME : DIARIO_SERIE;
-        it.nota = (int8_t)nota;
-        it.origem = FSIN_ORIG_SIMKL;
-        if (!js_texto_raiz_em(p, f, "user_rated_at", quando, sizeof quando))
-          js_texto_raiz_em(p, f, "rated_at", quando, sizeof quando);
-        it.quando = quando[0] ? vistoEpoch(quando) : 0;
-        if (it.quando <= 0) quando[0] = 0;
-        if (maisNova && cap && quando[0] && strcmp(quando, maisNova) > 0)
-          snprintf(maisNova, cap, "%s", quando);
-        notaAdicionar(dst, datas, n, max, &it, quando);
+    if (nota >= 0.0 && nota <= 10.0 && trunc(nota) == nota && (datas || *n < max)) {
+      int achouObra = ehAnime
+        ? (objetoRaiz(p, f, "anime", &obra, &ofim) ||
+           objetoRaiz(p, f, "show", &obra, &ofim) ||
+           objetoRaiz(p, f, "movie", &obra, &ofim))
+        : (tipoItem == DIARIO_FILME
+            ? objetoRaiz(p, f, "movie", &obra, &ofim)
+            : (objetoRaiz(p, f, "show", &obra, &ofim) ||
+               objetoRaiz(p, f, "anime", &obra, &ofim)));
+      if (!achouObra) { obra = p; ofim = f; }
+      if (objetoRaiz(obra, ofim, "ids", &ids, &idsf)) {
+        FarolNotaSync it = {0};
+        double tmdb = js_num(ids, idsf, "tmdb", 0.0);
+        if (isfinite(tmdb) && trunc(tmdb) == tmdb) (void)idNumOk(tmdb, &it.tmdb);
+        js_texto(ids, idsf, "imdb", imdb, sizeof imdb);
+        if (imdbValido(imdb)) snprintf(it.id, sizeof it.id, "%s", imdb);
+        else if (it.tmdb > 0) snprintf(it.id, sizeof it.id, "tmdb:%ld", it.tmdb);
+        if (it.id[0]) {
+          it.tipo = tipoItem;
+          it.nota = (int8_t)nota;
+          it.origem = FSIN_ORIG_SIMKL;
+          if (!js_texto_raiz_em(p, f, "user_rated_at", quando, sizeof quando))
+            js_texto_raiz_em(p, f, "rated_at", quando, sizeof quando);
+          it.quando = quando[0] ? vistoEpoch(quando) : 0;
+          if (it.quando <= 0) quando[0] = 0;
+          if (maisNova && cap && quando[0] && strcmp(quando, maisNova) > 0)
+            snprintf(maisNova, cap, "%s", quando);
+          notaAdicionar(dst, datas, n, max, &it, quando);
+        }
       }
     }
     p = f;
+    while (p < vf - 1 && (unsigned char)*p <= ' ') p++;
+    if (p == vf - 1) break;
+    if (*p != ',') { *mal = 1; return; }
+    p++;
+    while (p < vf - 1 && (unsigned char)*p <= ' ') p++;
+    if (p >= vf - 1) { *mal = 1; return; }
   }
 }
 
-static int lerNotas(const char *json, FarolNotaSync *dst, int max,
-                    SimklDataNota *datas, char *maisNovaOut, size_t maisNovaCap) {
+static int lerNotasCom(const char *json, FarolNotaSync *dst, int max,
+                       SimklDataNota *datas, char *maisNovaOut, size_t maisNovaCap,
+                       int animeTipo) {
   const char *ini = json, *fim, *tail;
   int n = 0, mal = 0;
   if (maisNovaOut && maisNovaCap) maisNovaOut[0] = 0;
@@ -1096,14 +1111,19 @@ static int lerNotas(const char *json, FarolNotaSync *dst, int max,
   while (*ini && (unsigned char)*ini <= ' ') ini++;
   if (*ini != '{') return -1;
   fim = js_fim(ini);
-  if (!fim || fim[-1] != '}') return -1;
+  if (!fim || fim <= ini || fim[-1] != '}') return -1;
   tail = fim;
   while (*tail && (unsigned char)*tail <= ' ') tail++;
   if (*tail) return -1;
-  lerNotasLista(ini, fim, "movies", 1, dst, &n, max, datas, maisNovaOut, maisNovaCap, &mal);
-  lerNotasLista(ini, fim, "shows", 0, dst, &n, max, datas, maisNovaOut, maisNovaCap, &mal);
-  lerNotasLista(ini, fim, "anime", 0, dst, &n, max, datas, maisNovaOut, maisNovaCap, &mal);
+  lerNotasLista(ini, fim, "movies", DIARIO_FILME, 0, dst, &n, max, datas, maisNovaOut, maisNovaCap, &mal);
+  lerNotasLista(ini, fim, "shows", DIARIO_SERIE, 0, dst, &n, max, datas, maisNovaOut, maisNovaCap, &mal);
+  lerNotasLista(ini, fim, "anime", animeTipo, 1, dst, &n, max, datas, maisNovaOut, maisNovaCap, &mal);
   return mal ? -1 : n;
+}
+
+static int lerNotas(const char *json, FarolNotaSync *dst, int max,
+                    SimklDataNota *datas, char *maisNovaOut, size_t maisNovaCap) {
+  return lerNotasCom(json, dst, max, datas, maisNovaOut, maisNovaCap, DIARIO_SERIE);
 }
 
 int simkl_ler_notas(const char *json, FarolNotaSync *dst, int max,
@@ -2669,28 +2689,280 @@ int simkl_lista_tipo(const char *imdb, const char *tipo, int adicionar) {
   pedidoDestravar(); return ok;
 }
 // NOTA (/sync/ratings): mesmo corpo do Trakt, um fio solto por resposta.
-typedef struct { char id[24], tipo[8]; int nota; SmkPedido pedido; } SmkNota;
+typedef struct { char id[24], tipo[8]; int nota; SmkPedido pedido;
+  int perfil, conferirRemota; unsigned long long rev, cred;
+  char hexDono[65], vinculo[65]; } SmkNota;
+
+int simkl_nota_vinculo(int perfil, char *out) {
+  return simklauth_nota_copiar(perfil, nuvem_simkl_cliente(), out, NULL, 0) != 0;
+}
+
+static int pedidoNota(SmkNota *a, const char *vinculo) {
+  char atual[PROV_VINCULO_TAM], token[300], cliente[200];
+  if (snprintf(cliente, sizeof cliente, "%s", nuvem_simkl_cliente()) >= (int)sizeof cliente)
+    return 0;
+  a->pedido.sessao = nv_perfil_sessao_ler();
+  pthread_mutex_lock(&trava);
+  a->pedido.geracao = cacheGeracao;
+  pthread_mutex_unlock(&trava);
+  a->cred = simklauth_nota_copiar(a->perfil, cliente, atual, token, sizeof token);
+  if (!a->cred || strcmp(atual, vinculo)) return 0;
+  snprintf(a->pedido.aut, sizeof a->pedido.aut, "Authorization: Bearer %s", token);
+  nuvem_url_escapar(cliente, a->pedido.cid, sizeof a->pedido.cid);
+  nuvem_url_escapar(nuvem_simkl_app()[0] ? nuvem_simkl_app() : "nuvio",
+                     a->pedido.nome, sizeof a->pedido.nome);
+  return 1;
+}
+
+static int notaPedidoAtual(const SmkNota *a) {
+  if (!nv_perfil_sessao_atual(a->pedido.sessao) ||
+      !simklauth_credencial_travar(a->cred, a->perfil, a->pedido.aut)) return 0;
+  simklauth_credencial_destravar();
+  return 1;
+}
+
+int simkl_nota_conta(int perfil, const char *vinculo, char *out, size_t tam) {
+  SmkNota a = { .perfil = perfil };
+  const char *u, *uf, *conta, *fim, *id, *idFim;
+  char nome[96];
+  int st, n = 0;
+  if (!pedidoNota(&a, vinculo)) return 0;
+  char *r = pegar(a.pedido, "/users/settings", NULL, &st);
+  if (r && st >= 200 && st < 300 && notaPedidoAtual(&a) &&
+      objetoRaiz(r, NULL, "user", &u, &uf) &&
+      js_texto_raiz_em(u, uf, "name", nome, sizeof nome) && strlen(nome) + 1 < sizeof nome &&
+      objetoRaiz(r, NULL, "account", &conta, &fim) &&
+      valorRaiz(conta, fim, "id", &id, &idFim)) {
+    size_t digitos = strspn(id, "0123456789");
+    if (*id >= '1' && *id <= '9' && digitos <= 20 &&
+        id + digitos + strspn(id + digitos, " \r\n\t") == idFim) {
+      // O nome de exibicao pode se repetir. Mostrar tambem o identificador da conta.
+      n = snprintf(out, tam, "%s · #%.*s", nome, (int)digitos, id);
+    }
+  }
+  free(r);
+  return n > 0 && (size_t)n < tam;
+}
+
+static const char *simklPularEsp(const char *p) {
+  while (*p && (unsigned char)*p <= ' ') p++;
+  return p;
+}
+
+static const char *simklFimCadeia(const char *p) {
+  if (*p != '"') return NULL;
+  for (p++; *p && *p != '"'; p++) {
+    if ((unsigned char)*p < 0x20) return NULL;
+    if (*p == '\\') {
+      p++;
+      if (!*p) return NULL;
+    }
+  }
+  return *p == '"' ? p + 1 : NULL;
+}
+
+static const char *simklFimNumero(const char *p) {
+  if (*p == '-') p++;
+  if (*p == '0') p++;
+  else if (*p >= '1' && *p <= '9') {
+    while (*p >= '0' && *p <= '9') p++;
+  } else return NULL;
+  if (*p == '.') {
+    p++;
+    if (*p < '0' || *p > '9') return NULL;
+    while (*p >= '0' && *p <= '9') p++;
+  }
+  if (*p == 'e' || *p == 'E') {
+    p++;
+    if (*p == '+' || *p == '-') p++;
+    if (*p < '0' || *p > '9') return NULL;
+    while (*p >= '0' && *p <= '9') p++;
+  }
+  return p;
+}
+
+static const char *simklFimValor(const char *p) {
+  if (*p == '"') return simklFimCadeia(p);
+  if (*p == '{' || *p == '[') {
+    const char *f = js_fim(p);
+    if (!f || f <= p || f[-1] != (*p == '{' ? '}' : ']')) return NULL;
+    return f;
+  }
+  if (!strncmp(p, "true", 4)) return p + 4;
+  if (!strncmp(p, "false", 5)) return p + 5;
+  if (!strncmp(p, "null", 4)) return p + 4;
+  return simklFimNumero(p);
+}
+
+static int simklChaveIgual(const char *ini, const char *fim, const char *lit) {
+  size_t len = strlen(lit);
+  return (size_t)(fim - ini) == len && !strncmp(ini, lit, len);
+}
+
+// 1: objeto valido com ao menos uma categoria reconhecida; -1: qualquer outra
+// forma. `null` ou `{}` na raiz nao tem significado comprovado para
+// GET /sync/ratings sem filtro (a documentacao oficial so atesta resultado
+// vazio para /sync/all-items/{type}/{status} e `{}` para a consulta COM filtro
+// de tipo/nota), entao ambos ficam desconhecidos e nao autorizam POST.
+static int simklRaizNotasValida(const char *r) {
+  if (!r) return -1;
+  const char *p = simklPularEsp(r);
+  if (*p != '{') return -1;
+  p = simklPularEsp(p + 1);
+  if (*p == '}') return -1;
+  int temCategoria = 0;
+  for (;;) {
+    const char *kf = simklFimCadeia(p);
+    if (!kf) return -1;
+    const char *kini = p + 1, *kfim = kf - 1;
+    if (simklChaveIgual(kini, kfim, "error")) return -1;
+    int ehCategoria = simklChaveIgual(kini, kfim, "movies") ||
+                      simklChaveIgual(kini, kfim, "shows") ||
+                      simklChaveIgual(kini, kfim, "anime");
+    p = simklPularEsp(kf);
+    if (*p != ':') return -1;
+    p = simklPularEsp(p + 1);
+    const char *vf = simklFimValor(p);
+    if (!vf) return -1;
+    if (ehCategoria) {
+      int ehNulo = (vf - p == 4 && !strncmp(p, "null", 4));
+      if (!ehNulo && *p != '[') return -1;
+      temCategoria = 1;
+    }
+    p = simklPularEsp(vf);
+    if (*p == ',') {
+      p = simklPularEsp(p + 1);
+      if (*p == '}') return -1;
+      continue;
+    }
+    if (*p == '}') {
+      p = simklPularEsp(p + 1);
+      if (*p) return -1;
+      break;
+    }
+    return -1;
+  }
+  return temCategoria ? 1 : -1;
+}
+
+// 1 quando a categoria existe em forma de array na raiz do objeto; 0 em
+// categoria omitida ou null. Ausencia comprovada exige array presente: a
+// documentacao oficial nao atesta o significado de categoria null/omitida em
+// GET /sync/ratings, entao elas deixam o estado desconhecido.
+static int notaCategoriaArray(const char *r, const char *chave) {
+  const char *ini = r, *fim, *v, *vf;
+  while (*ini && (unsigned char)*ini <= ' ') ini++;
+  if (*ini != '{') return 0;
+  fim = js_fim(ini);
+  if (!fim) return 0;
+  if (!valorRaiz(ini, fim, chave, &v, &vf)) return 0;
+  return *v == '[';
+}
+
+static int notaRemota(const SmkNota *a) {
+  int st, igual = -1;
+  int filme = !strcmp(a->tipo, "movie");
+  int tipoAlvo = filme ? DIARIO_FILME : DIARIO_SERIE;
+  char *r = pedir(a->pedido, 'G', "/sync/ratings", NULL, NULL, &st);
+  int raiz = (r && st == 200) ? simklRaizNotasValida(r) : -1;
+  if (raiz == 1) {
+    // Um item filme pode estar em "movies" ou "anime" (serie: "shows"/"anime");
+    // a ausencia so e comprovada quando toda categoria que pode conter o item
+    // veio em forma de array e o item nao esta em nenhuma delas.
+    int prova = notaCategoriaArray(r, filme ? "movies" : "shows") &&
+                notaCategoriaArray(r, "anime");
+    int divergente = 0;
+    for (int cap = SMK_GOSTO_MAX; (size_t)cap <= REDE_CORPO_MAXIMO / sizeof(FarolNotaSync); cap *= 2) {
+      FarolNotaSync *notas = malloc(sizeof *notas * (size_t)cap);
+      int n = notas ? lerNotasCom(r, notas, cap, NULL, NULL, 0, tipoAlvo) : -1;
+      for (int i = 0; i < n; i++)
+        if (notas[i].tipo == tipoAlvo && !strcmp(notas[i].id, a->id)) {
+          if (notas[i].nota == a->nota) {
+            igual = 1;
+            break;
+          }
+          // O item foi observado em array valido com outra nota: o estado
+          // remoto e conhecido e o envio confirmado pelo usuario e informado,
+          // nao cego — nao depende de prova de categoria.
+          divergente = 1;
+        }
+      free(notas);
+      if (igual == 1 || n < 0) break;
+      if (n < cap) {
+        if (igual != 1) igual = (divergente || prova) ? 0 : -1;
+        break;
+      }
+    }
+  }
+  free(r);
+  return igual;
+}
+
 static void *fioNota(void *u) {
   SmkNota *a = u; char corpo[200], *r; int st = 0;
+  if (a->rev && !notaPedidoAtual(a)) goto tentar;
+  if (a->conferirRemota) {
+    int remoto = notaRemota(a);
+    if (remoto < 0 ||
+        !diario_provedor_envio_atual(1, a->perfil, a->rev, a->hexDono, a->vinculo) ||
+        !notaPedidoAtual(a)) goto tentar;
+    if (remoto) goto concluir;
+  }
   snprintf(corpo, sizeof corpo, "{\"%s\":[{\"rating\":%d,\"ids\":{\"imdb\":\"%s\"}}]}",
            !strcmp(a->tipo, "series") ? "shows" : "movies", a->nota, a->id);
   r = pedir(a->pedido, 'P', a->nota ? "/sync/ratings" : "/sync/ratings/remove", NULL, corpo, &st);
   printf("[simkl] nota %d %s (%s) -> HTTP %d\n", a->nota, a->id, a->tipo, st);
-  fflush(stdout); free(r); memset(a, 0, sizeof *a); free(a);
+  fflush(stdout);
+  int ok = st >= 200 && st < 300;
+  const char *nf = r ? strstr(r, "\"not_found\"") : NULL;
+  if (nf && strstr(nf, "\"ids\"")) ok = 0;
+  free(r);
+  if (!ok) goto tentar;
+concluir:
+  if (a->rev) diario_provedor_concluir(1, a->perfil, a->rev, a->hexDono);
+  memset(a, 0, sizeof *a); free(a);
+  return NULL;
+tentar:
+  if (a->rev) diario_provedor_liberar(1, a->perfil, a->rev, a->hexDono);
+  memset(a, 0, sizeof *a); free(a);
   return NULL;
 }
-int simkl_avaliar(const char *imdb, const char *tipo, int nota) {
+static int avaliarInterno(const char *imdb, const char *tipo, int nota, int perfil,
+                          unsigned long long rev, const char *hexDono, const char *vinculo,
+                          int conferirRemota) {
   pthread_t t;
   if (!imdbValido(imdb) || strchr(imdb, ':') || nota < 0 || nota > 10) return 0;
   SmkNota *a = calloc(1, sizeof *a); if (!a) return 0;
-  a->pedido = pedidoCapturar();
+  a->perfil = perfil;
+  if (vinculo) {
+    if (!pedidoNota(a, vinculo)) { free(a); return 0; }
+  } else {
+    a->pedido = pedidoCapturar();
+  }
   if (!a->pedido.aut[0]) { free(a); return 0; }
   { size_t k = strcspn(imdb, ":"); if (k >= sizeof a->id) k = sizeof a->id - 1;
     memcpy(a->id, imdb, k); a->id[k] = 0; }
   snprintf(a->tipo, sizeof a->tipo, "%s", tipo && !strcmp(tipo, "series") ? "series" : "movie");
   a->nota = nota;
-  if (pthread_create(&t, NULL, fioNota, a) != 0) { free(a); return 0; }
+  a->rev = rev;
+  a->conferirRemota = conferirRemota;
+  if (vinculo) snprintf(a->vinculo, sizeof a->vinculo, "%s", vinculo);
+  if (hexDono) snprintf(a->hexDono, sizeof a->hexDono, "%s", hexDono);
+  // a durabilidade da intencao e do journal do Diario (mesma edicao, mesmo
+  // registro); o fio so executa — crash no meio o arranque refaz pelo journal
+  if (pthread_create(&t, NULL, fioNota, a) != 0) {
+    free(a); return 0;
+  }
   pthread_detach(t); return 1;
+}
+int simkl_avaliar(const char *imdb, const char *tipo, int nota) {
+  return avaliarInterno(imdb, tipo, nota, 0, 0, NULL, NULL, 0);
+}
+int simkl_avaliar_rev(const char *imdb, const char *tipo, int nota, int perfil,
+                      unsigned long long rev, const char *hexDono, const char *vinculo,
+                      int conferirRemota) {
+  if (!vinculo || !*vinculo) return 0;
+  return avaliarInterno(imdb, tipo, nota, perfil, rev, hexDono, vinculo, conferirRemota);
 }
 int simkl_lista_estado(void) { return __atomic_load_n(&listaEstado, __ATOMIC_ACQUIRE); }
 

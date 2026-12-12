@@ -231,39 +231,104 @@ static int filaRemotaGravar(void);
 // provedor. Ela nao decide identidade: quem chama ja provou continuidade com o
 // refresh token. Qualquer item sem assinatura ou com hash divergente fica de
 // fora, porque ai o vinculo e incerto.
+static int reassinarHashes(int perfil, int destino, char antiga[65], char nova[65]);
 int ilhasalvar_remoto_reassinar_renovacao(int perfil, int destino,
                                           const char *credencialAntiga,
                                           const char *credencialNova) {
   char antiga[65] = {0}, nova[65] = {0};
-  int migrados = 0, mudou = 0;
+  int r;
   if (perfil <= 0 || (destino != AJ_SALVOS_TRAKT && destino != AJ_SALVOS_SIMKL) ||
       !credencialAntiga || !credencialAntiga[0] || !credencialNova || !credencialNova[0])
     return 0;
   assinaturaSha256(credencialAntiga, antiga);
   assinaturaSha256(credencialNova, nova);
+  r = reassinarHashes(perfil, destino, antiga, nova);
+  memset(antiga, 0, sizeof antiga);
+  memset(nova, 0, sizeof nova);
+  return r;
+}
+
+// Variante por hash: a prova duravel da renovacao guarda so as assinaturas
+// (nao-secretas — sao as mesmas que a fila ja persiste), nunca a credencial.
+int ilhasalvar_remoto_reassinar_hashes(int perfil, int destino,
+                                       const char antigaHex[65], const char novaHex[65]) {
+  char antiga[65] = {0}, nova[65] = {0};
+  int r;
+  if (!antigaHex || !novaHex) return 0;
+  snprintf(antiga, sizeof antiga, "%s", antigaHex);
+  snprintf(nova, sizeof nova, "%s", novaHex);
+  r = reassinarHashes(perfil, destino, antiga, nova);
+  memset(antiga, 0, sizeof antiga);
+  memset(nova, 0, sizeof nova);
+  return r;
+}
+
+// Grava a fila como ela ficaria com a migracao, sem publicar essa migracao na
+// memoria. So depois de uma gravacao bem-sucedida reassinarHashes aplica a
+// mesma troca ao estado vivo; se o disco falhar, a assinatura antiga continua
+// visivel para a proxima tentativa.
+static int filaRemotaGravarReassinada(int perfil, int destino,
+                                      const char antiga[65], const char nova[65]) {
+  size_t cap, us = 0;
+  char *buf;
+  int ok;
+  if (!dados_dir()[0]) return 1;
+  if (nFilaRemota <= 0) return 1;
+  cap = (size_t)nFilaRemota * 136u + 32u;
+  buf = (char *)malloc(cap);
+  if (!buf) return 0;
+  for (int i = 0; i < nFilaRemota; i++) {
+    const char *conta = filaRemota[i].conta;
+    int k;
+    if (filaRemota[i].perfil == perfil && filaRemota[i].destino == destino &&
+        !strcmp(conta, antiga))
+      conta = nova;
+    k = snprintf(buf + us, cap - us, "%d\t%d\t%s\t%s\t%d\t%s\n",
+                 filaRemota[i].perfil, filaRemota[i].destino,
+                 filaRemota[i].id, filaRemota[i].tipo,
+                 filaRemota[i].adicionar, conta);
+    if (k <= 0 || (size_t)k >= cap - us) {
+      free(buf);
+      return 0;
+    }
+    us += (size_t)k;
+  }
+  buf[us] = 0;
+  ok = dados_gravar(ARQ_FILA_REMOTA, buf);
+  free(buf);
+  return ok;
+}
+
+static int reassinarHashes(int perfil, int destino, char antiga[65], char nova[65]) {
+  int migrados = 0;
+  if (perfil <= 0 || (destino != AJ_SALVOS_TRAKT && destino != AJ_SALVOS_SIMKL) ||
+      !antiga[0] || !nova[0])
+    return 0;
   if (!strcmp(antiga, nova)) {
-    memset(antiga, 0, sizeof antiga);
-    memset(nova, 0, sizeof nova);
+    memset(antiga, 0, 65);
+    memset(nova, 0, 65);
     return 0;
   }
   filaRemotaGarantirCarregada();
+  if (!filaRemotaGravarReassinada(perfil, destino, antiga, nova)) {
+    memset(antiga, 0, 65);
+    memset(nova, 0, 65);
+    return -1;
+  }
   if (emVoo.ativo && emVoo.perfil == perfil && emVoo.destino == destino &&
       !strcmp(emVoo.conta, antiga)) {
     snprintf(emVoo.conta, sizeof emVoo.conta, "%s", nova);
     migrados++;
-    mudou = 1;
   }
   for (int i = 0; i < nFilaRemota; i++) {
     if (filaRemota[i].perfil == perfil && filaRemota[i].destino == destino &&
         !strcmp(filaRemota[i].conta, antiga)) {
       snprintf(filaRemota[i].conta, sizeof filaRemota[i].conta, "%s", nova);
       migrados++;
-      mudou = 1;
     }
   }
-  memset(antiga, 0, sizeof antiga);
-  memset(nova, 0, sizeof nova);
-  if (mudou && !filaRemotaGravar()) return -1;
+  memset(antiga, 0, 65);
+  memset(nova, 0, 65);
   return migrados;
 }
 
@@ -451,7 +516,8 @@ static int enfileirarRemotoAssinado(int perfil, const char *id, const char *tipo
   tp = normalizarTipo(tipo, id);
   for (int i = 0; i < nFilaRemota; i++) {
     if (filaRemota[i].perfil == perfil) {
-      if (filaRemota[i].destino == destino && salvos_mesmo_titulo(filaRemota[i].id, idLimpo)) {
+      if (filaRemota[i].destino == destino && salvos_mesmo_titulo(filaRemota[i].id, idLimpo) &&
+          !strcmp(filaRemota[i].conta, conta ? conta : "")) {
         if (filaIdxEmVoo(i)) {
           nPerfil++;
           continue;
@@ -804,9 +870,14 @@ static void drenarFilaRemota(Uint32 agora) {
            (remocaoSimklJaSatisfeita(&filaRemota[i]) &&
             !temRemotoAnteriorMesmoTitulo(i)) ||
            !idAceitoRemoto(filaRemota[i].id, filaRemota[i].destino) ||
-           (provedorAtivo(filaRemota[i].destino) &&
-            contaRemotoPresente(filaRemota[i].destino) &&
-            !contaRemotoConfere(filaRemota[i].destino, filaRemota[i].conta)))) {
+           0)) {
+        // Conta divergente NAO entra aqui: pendencia so morre por entrega
+        // confirmada, satisfacao ou id invalido — nunca porque a conta em
+        // disco diverge. Falha de persistencia, queda ou re-pareamento podem
+        // deixar a conta atual incerta; nesse caso o item fica SUSPENSO no
+        // disco (o laco de envio ja o pula pela mesma conferencia) ate a
+        // identidade ser confirmada de novo — apagar seria entregar a decisao
+        // de perda a uma janela de erro.
         removerFilaRemotaIdx(i);
         mudou = 1;
         continue;
