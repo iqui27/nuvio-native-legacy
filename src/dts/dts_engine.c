@@ -66,6 +66,7 @@ int dts_engine_available(void) { return 0; }
 void dts_engine_dv(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
 void dts_engine_allow_p7(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
 void dts_engine_mp4_test(DtsEngine *e,int enabled) { (void)e;(void)enabled; }
+int dts_engine_hdr10_base(DtsEngine *e) { (void)e;return 0; }
 void dts_engine_p7_mapping(DtsEngine *e, int enabled) { (void)e; (void)enabled; }
 void dts_engine_audio_route(DtsEngine *e,int t,int f,int o) { (void)e;(void)t;(void)f;(void)o; }
 int dts_engine_receiver_core(DtsEngine *e, int (*probe)(void), int core, double target) {
@@ -246,7 +247,7 @@ struct DtsEngine {
   uint8_t *dv7_buffer;
   unsigned dv7_capacity;
 #ifdef NV_MP4_BD_TEST
-  int allow_mp4, mp4_p8_compat_verified;
+  int allow_mp4, mp4_p8_compat_verified, hdr10_base;
   NvMp4Pair *mp4;
 #endif
   int hdr10p_strip;            /* #605: HEVC HDR10+ SEI removal snapshot at open */
@@ -1461,7 +1462,7 @@ static void close_media(DtsEngine *e) {
   av_freep(&e->dv7_buffer); e->dv7_capacity=0; e->dv7=0; e->mapping_reported=0;
   e->neg_audio_logged=0;
 #ifdef NV_MP4_BD_TEST
-  e->mp4_p8_compat_verified=0;
+  e->mp4_p8_compat_verified=e->hdr10_base=0;
   if(e->mp4) {
     for(int i=0;i<MP4_BASE_QUEUE;i++)av_packet_free(&e->mp4->base[i]);
     av_freep(&e->mp4);
@@ -1602,6 +1603,13 @@ void dts_engine_mp4_test(DtsEngine *e,int enabled) {
   if(e)e->allow_mp4=!!enabled;
 #else
   (void)e;(void)enabled;
+#endif
+}
+int dts_engine_hdr10_base(DtsEngine *e) {
+#ifdef NV_MP4_BD_TEST
+  return e && e->hdr10_base && !e->info.dovi_profile;
+#else
+  (void)e;return 0;
 #endif
 }
 void dts_engine_p7_mapping(DtsEngine *e, int enabled) { if (e) e->preserve_p7_mapping = !!enabled; }
@@ -2077,12 +2085,9 @@ static int configure_audio(DtsEngine *e,int core) {
   if(!e->dec) return fail(e,"DTS decoder allocation",0);
   avcodec_parameters_to_context(e->dec,ap);
   e->dec->pkt_timebase=e->fmt->streams[e->info.audio_stream]->time_base;
-  /* Corrupt HD extensions must reach the worker error path; an explicit
-   * core-only reopen decides whether to discard the failed extension. */
   e->dec->err_recognition=AV_EF_EXPLODE;
-  if(core && ap->codec_id==AV_CODEC_ID_DTS && av_opt_set_int(e->dec->priv_data,"core_only",1,0)<0) return fail(e,"DTS core-only unavailable",0);
-  int r=avcodec_open2(e->dec,decoder,NULL);
-  if(r<0) return fail(e,"DTS decoder open",r);
+  (void)core;
+  if(ap->codec_id==AV_CODEC_ID_DTS && av_opt_set_int(e->dec->priv_data,"core_only",1,0)<0) return fail(e,"DTS core-only unavailable",0);
   /* AC3 5.1 only when asked and the build has the encoder; else stereo AAC. */
   const AVCodec *encoder=(fixed?fixed==2:g_surround_ac3)?avcodec_find_encoder(AV_CODEC_ID_AC3):NULL;
   int out_channels=2;
@@ -2091,6 +2096,14 @@ static int configure_audio(DtsEngine *e,int core) {
     out_channels=fixed==2 || in_channels==0 || in_channels>2 ? 6 : 2;
   } else encoder=avcodec_find_encoder(AV_CODEC_ID_AAC);
   if(!encoder) return fail(e,"Audio encoder absent",0);
+  if(ap->codec_id==AV_CODEC_ID_TRUEHD && (ap->ch_layout.nb_channels==0 || ap->ch_layout.nb_channels>6)) {
+    AVChannelLayout mix=out_channels==6 ? (AVChannelLayout)AV_CHANNEL_LAYOUT_5POINT1
+                                        : (AVChannelLayout)AV_CHANNEL_LAYOUT_STEREO;
+    av_opt_set_chlayout(e->dec->priv_data,"downmix",&mix,0);
+    av_channel_layout_uninit(&mix);
+  }
+  int r=avcodec_open2(e->dec,decoder,NULL);
+  if(r<0) return fail(e,"DTS decoder open",r);
   e->enc=avcodec_alloc_context3(encoder);
   if(!e->enc) return fail(e,"Audio encoder absent",0);
   e->enc->codec_id=encoder->id;
@@ -2194,6 +2207,10 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
    * libavformat derives them, B-frames included, or every picture would be
    * dropped as untimed. */
   if(e->fmt->iformat && !strcmp(e->fmt->iformat->name,"avi")) e->fmt->flags|=AVFMT_FLAG_GENPTS;
+#ifdef NV_MP4_BD_TEST
+  if(e->allow_mp4)r=mp4_probe_preserving_colr(e->fmt);
+  else
+#endif
   r=avformat_find_stream_info(e->fmt,NULL);
   e->opening=0;
   if(r<0) return fail(e,"Container metadata",r);
@@ -2238,6 +2255,7 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int audio,i
                           :"Compressed video codec unsupported",0);
   const AVPacketSideData *dv=av_packet_side_data_get(vp->coded_side_data,vp->nb_coded_side_data,AV_PKT_DATA_DOVI_CONF);
 #ifdef NV_MP4_BD_TEST
+  if(e->hdr10_base)dv=NULL;
   if(e->mp4) {
     AVCodecParameters *ep=e->fmt->streams[e->mp4->el_stream]->codecpar;
     dv=av_packet_side_data_get(ep->coded_side_data,ep->nb_coded_side_data,AV_PKT_DATA_DOVI_CONF);

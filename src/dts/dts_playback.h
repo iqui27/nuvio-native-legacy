@@ -9,6 +9,7 @@ typedef struct {
   /* revision bumps on every source/track reconfiguration; load_revision only
    * when a fresh native Load actually replaced the pipeline instance. */
   int load_revision;
+  int mp4_hdr10_base;
   DtsMediaInfo info;
   char media_id[64], error[160];
   DtsBufferInfo buffer;

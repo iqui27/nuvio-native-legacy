@@ -59,7 +59,7 @@ def dac3(raw):
 
 
 def write(kind, variant, reverse=False):
-    single = variant.startswith('p8') or variant == 'p5'
+    single = variant.startswith('p8') or variant in ['p5', 'p7-single']
     zero = variant.startswith('p8-zero') or variant == 'p8-unknown'
     inband = variant.startswith('inband') or variant in ['p81-inband-nocolr', 'p8-zero-inband', 'p8-zero-nosps', 'p8-zero-sdr', 'p8-zero-hlg']
     nosps = variant in ['inband-nosps', 'p8-zero-nosps']
@@ -69,7 +69,7 @@ def write(kind, variant, reverse=False):
         colour = 'hlg' if variant.endswith('hlg') else 'sdr'
         source = json.loads((root / f'split-{colour}.json').read_text())
     samples_by_track = [[p for p in source['packets'] if p['stream_index'] == i] for i in range(4)]
-    rpu = bytearray((root / (kind + ('-output.nal' if single and variant not in ['p81-p7-rpu', 'p8-zero-p7-rpu'] else '-input.nal'))).read_bytes())
+    rpu = bytearray((root / (kind + ('-output.nal' if single and variant not in ['p7-single', 'p81-p7-rpu', 'p8-zero-p7-rpu'] else '-input.nal'))).read_bytes())
     if variant in ['bad-rpu', 'p81-bad-rpu', 'p8-zero-bad-rpu']:
         rpu[-2] ^= 0x5a
     tracks = []
@@ -94,6 +94,8 @@ def write(kind, variant, reverse=False):
                 raw = params + raw
             if (i == 0 if single else i == 1) and not (variant == 'missing-rpu' and number == 5) and variant != 'p8-zero-no-rpu':
                 raw += len(rpu).to_bytes(4, 'big') + rpu
+                if variant == 'p7-single':
+                    raw += ints(3) + b'\x7e\x01\x80' + ints(3) + b'\x02\x09\x80'
             samples.append(raw)
         tracks.append({'stream': stream, 'samples': samples, 'offsets': [0] * len(samples)})
     order = [0, 2, 3] if single and variant not in ['p81-extra-video', 'p8-zero-extra-video'] else ([1, 0, 2, 3] if reverse else [0, 1, 2, 3])
@@ -128,6 +130,8 @@ def write(kind, variant, reverse=False):
                 profile = 5 if variant == 'p5' else (8 if single else 7)
                 compat = 4 if variant == 'p84' else (2 if variant == 'p8-compat2' else (0 if zero else (1 if single else 6)))
                 flags = 6 if not single else (7 if variant in ['p81-with-el', 'p8-zero-with-el'] else (4 if variant in ['p81-no-bl', 'p8-zero-no-bl'] else 5))
+                if variant == 'p7-single':
+                    profile, compat, flags = 7, 6, 7
                 entry += box('dvcC', bytes([1, 0, profile << 1, (6 << 3) | flags, compat << 4]) + bytes(19))
             entry = box(tag, entry)
             media_header = full('vmhd', bytes(8), flags=1)
@@ -175,6 +179,7 @@ for kind in ['mel', 'fel']:
                     'inband-nocolr', 'hvcc-nocolr', 'inband-nosps', 'sdr-colr', 'inband-conflict']:
         write(kind, variant)
     write(kind, 'dual', reverse=True)
+    write(kind, 'p7-single')
 print('Generated MEL/FEL dual-track MP4: B-frames, reversed track order, bad/missing RPU and timestamp mismatch')
 
 for kind in ['mel', 'fel']:
