@@ -6318,6 +6318,10 @@ static GfxRect heroArtworkOverlayRect(GfxRect r, GfxRect hero) {
   return r;
 }
 
+static float m6BaseCopia(float cab, float arteY, int dinamica) {
+  return cab - NV_SP_BLOCKS + (dinamica ? arteY : 0.0f);
+}
+
 static float heroBaseCopia(int lay, GfxRect r, float empurra, float descida) {
   if (lay == HOME_LAYOUT_PADRAO) return r.y + r.h - ANC(NV_PAD_TEXTO_BASE) + descida;
   if (lay == HOME_LAYOUT_DINAMICA) return r.y + alturaTextoHeroDin() - ANC(NV_DIN_TEXTO_BASE) + descida;
@@ -7169,7 +7173,9 @@ static void desenhaHero(Uint32 agora, float saida) {
     }
     if (!m6_dinamica() && !m6_padrao() && temSocial) h.semBotao = 1;
     h.focoBotao = focoHero; h.alfa = aT;
-    h.y = m6_dinamica() ? 36.0f + r.y : 0.0f;
+    // A coluna acompanha a arte na Dinamica. Nas demais a fileira em
+    // foco sempre ocupa o mesmo cabecalho, mesmo durante a rolagem.
+    h.base = m6BaseCopia(topoFileiras(), r.y, m6_dinamica());
     { const char *u = ci ? artehero_logo_sessao_larg(ci, 380.0f) : NULL;
       GLuint tl = u ? tex_obter_logo_larg(u, 380.0f) : 0;
       if (tl && tex_aspecto(u) > 0.0f) { h.logo = tl; h.logoAsp = tex_aspecto(u); h.logoEscuro = tex_marca_escura(u); } }

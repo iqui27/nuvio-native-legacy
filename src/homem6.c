@@ -1072,16 +1072,23 @@ static void seloImdbHero(float x, float y, int nota10, float a) {
 // --- hero fixo ----------------------------------------------------------------
 void m6_hero_coluna(const M6Hero *h) {
   if (!h || h->alfa <= 0.003f) return;
-  float a = h->alfa, x = M6_X, y = 64.0f + h->y;
+  float a = h->alfa, x = M6_X;
+  // Reserva as duas linhas mesmo durante a chegada da sinopse. A troca
+  // de item, logo ou foco nao desloca nenhuma das linhas da coluna.
+  const float gap = 16.0f, logoH = 120.0f, metaH = 27.0f, notaH = 23.0f;
+  const float botaoH = 56.0f, sinH = 56.0f;
+  const float yBotao = h->base - botaoH;
+  const float ySin = (h->semBotao ? h->base : yBotao - gap) - sinH;
+  float y = ySin - notaH - metaH - logoH - 3.0f * gap;
   // Logo 380x120 (contain, a esquerda) ou o titulo em texto.
-  if (h->logo) logoEm(h->logo, h->logoAsp, h->logoEscuro, (GfxRect){ x, y, 380.0f, 120.0f }, 1, a);
-  else if (h->item) tituloFallback(h->item->titulo, x, y + 20.0f, 760.0f, 2, TXT_G52B, 60.0f, a);
-  y += 120.0f + 16.0f;
+  if (h->logo) logoEm(h->logo, h->logoAsp, h->logoEscuro, (GfxRect){ x, y, 380.0f, logoH }, 1, a);
+  else if (h->item) tituloFallback(h->item->titulo, x, y, 760.0f, 2, TXT_G52B, logoH * .5f, a);
+  y += logoH + gap;
   if (h->meta && h->meta[0]) {
     TxtLinha m = txtTokCorta(TXT_M6_META, h->meta, NV_C_GLASS_FG_88, 760.0f);
     txtEm(m, x, y, a);
   }
-  y += 27.0f + 16.0f;
+  y += metaH + gap;
   if (h->linhaSocial && h->linhaSocial[0]) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
@@ -1097,14 +1104,12 @@ void m6_hero_coluna(const M6Hero *h) {
   } else if (h->item && h->item->nota > 0 && !h->semNota) {
     seloImdbHero(x, y, h->item->nota, a);
   }
-  y += 23.0f + 16.0f;
   if (h->sinopse && h->sinopse[0])
     txt_bloco(TXT_M6_CORPO, h->sinopse, canalI(NV_C_GLASS_FG_88, 24), canalI(NV_C_GLASS_FG_88, 16),
-              canalI(NV_C_GLASS_FG_88, 8), x, y, 700.0f, NV_TXT_BODY_SIZE * NV_LEADING_FLOW00_NORMAL, a, 2);
+              canalI(NV_C_GLASS_FG_88, 8), x, ySin, 700.0f, NV_TXT_BODY_SIZE * NV_LEADING_FLOW00_NORMAL, a, 2);
   if (h->semBotao) return;
-  y += 56.0f + 16.0f;
   // View title: pilula 269x56 $glass-chip em repouso; em foco (ORRNq) $accent + $accent-ink + $accent-glow.
-  GfxRect bt = { x, y, 269.0f, 56.0f };
+  GfxRect bt = { x, yBotao, 269.0f, botaoH };
   if (h->focoBotao) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
