@@ -12,6 +12,7 @@
 #include "tex_cache.h"
 #include "text.h"
 #include "anos.h"
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -469,7 +470,9 @@ static void rico(const M6Cartao *k) {
   float artH = lerp(256.0f, 276.0f, f) * s;
   const float logoY = lerp(110.0f, 117.0f, f) * s, logoH = lerp(146.0f, 155.0f, f) * s;
   const float y0 = lerp(224.0f, 212.0f, f) * s, h = lerp(148.0f, 182.0f, f) * s;
-  const int integrado = m6_dinamica() && (f == 0 || f == 1) && gfx_cartao_m6(r, (GfxArteM6){k->arte, k->arteAsp, a},
+  const float tolerancia = 0.5f * FLT_EPSILON;
+  const int extremo = f <= tolerancia || f >= 1.0f - tolerancia;
+  const int integrado = m6_dinamica() && extremo && gfx_cartao_m6(r, (GfxArteM6){k->arte, k->arteAsp, a},
       raio, y0, artH, h, k->logo ? logoY : r.h * 2, logoH);
   // Color Scrim: 0 vignette-open, 0,30 title-scrim, 0,42 glass-tinta, 1 glass-tinta.
   if (!integrado) {

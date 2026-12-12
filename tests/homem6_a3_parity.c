@@ -29,6 +29,7 @@
 #include "gl_compat.h"
 #include "addons.h"
 #include "ajustes.h"
+#include "anim.h"
 #include "artehero.h"
 #include "catalogo.h"
 #include "corviva.h"
@@ -462,6 +463,22 @@ static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned
   }
 }
 
+static void testarFocoRico(void) {
+  M6Cartao cartao = {.estilo = M6_RICO, .r = {111, 563, 296, 394},
+                     .arte = criarTexturaGradiente(), .arteAsp = 16.0f / 9.0f, .alfa = 1.0f};
+  for (int quadro = 0; quadro <= 48; quadro++) {
+    if (quadro) cartao.f = anim_mola(cartao.f, 1.0f, 1.0f / 60.0f, NV_MOLA_FOCO);
+    if (quadro != 0 && quadro != 6 && quadro != 48) continue;
+    gfx_novo_quadro();
+    gfx_sem_recorte();
+    m6_cartao(&cartao);
+    printf("[C9] rico quadro=%d foco=%.10f grad=%.6f\n", quadro, cartao.f, gfx_fill_modo[GFX_GRAD4]);
+    assert(gfx_fill_modo[GFX_ARTE_M6] > 0);
+    assert((gfx_fill_modo[GFX_GRAD4] > 0) == (quadro == 6));
+  }
+  glDeleteTextures(1, &cartao.arte);
+}
+
 static void testarCenaHome(const char *dirDados, const char *saidaDir, const char *nome,
                            int layout, int vidro, int suavizarDither, int esperarTelaCheia,
                            unsigned char *bufOff, unsigned char *bufOn) {
@@ -708,6 +725,7 @@ int main(int argc, char **argv) {
   testarCrossfadeHome(dirDados, saidaDir, 0, "m6_moderna_crossfade_solido", bufOff, bufOn);
   unsetenv("NUVIO_OPT_OFF");
   testarNavegacao(dirDados, saidaDir, bufOn);
+  testarFocoRico();
 
   free(bufOff);
   free(bufOn);
