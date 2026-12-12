@@ -61,7 +61,7 @@ static void vod_load_worker(void){
       }
       free(cached);
       char *body=xtream_consultar(work_draft.server,work_draft.user,work_draft.password,k?"get_series_categories":"get_vod_categories",15,&status);
-      if(status<200||status>=300||!vod_array(body)){free(body);worker_ok=0;continue;}
+      if(status<200||status>=300||!vod_array(body)){free(body);worker_ok=0;worker_categories_missing=1;continue;}
       Jsw w;jsw_iniciar(&w);jsw_arr_ini(&w);
       for(const char *p=js_raiz_array(body);p;){
         const char *end=js_fim(p);if(!end)break;
@@ -113,28 +113,56 @@ static int vod_fallback_required(void){
 static void vod_begin(void){
   if(atomic_load(&busy)){vod_begin_pending=1;return;}
   use_saved=1;
-  if(categories_missing){
-    /* O reparo de categorias usa a carga completa: o caminho incremental so
-     * cobre filmes/series e nao atualiza o inventario ja publicado. */
-    action[0]=0;
-    if(!committed)draft.movies=draft.series=1;
-    start(2);
-    return;
-  }
-  vod_refresh_revision=guia_catalog_refresh_revision();
-  vod_snapshot_served=0;
-  vod_refresh_stamp=catsnap_refresh_stamp(profile);
-  vod_cache_checked=0;vod_failed=0;
-  memset(vod_done_count,0,sizeof vod_done_count);
-  vod_lazy=1;
   if(!committed)draft.movies=draft.series=1;
-  char server[256],user[96],password[96],identity[700];
+  char server[256],user[96],password[96],identity[700],new_key[65];
   xtream_dados_copiar(server,sizeof server,user,sizeof user,password,sizeof password);
   snprintf(identity,sizeof identity,"%d\n%s\n%s\n%s\n%s",profile,account,server,user,password);
-  admin_sha256_hex((const unsigned char*)identity,strlen(identity),vod_cache_key);erase(password,sizeof password);erase(identity,sizeof identity);
+  admin_sha256_hex((const unsigned char*)identity,strlen(identity),new_key);
+  erase(password,sizeof password);erase(identity,sizeof identity);
+  unsigned rev=guia_catalog_refresh_revision();
+  long long stamp=catsnap_refresh_stamp(profile);
+  int changed=vod_cache_key[0]&&strcmp(new_key,vod_cache_key)!=0;
+  int refresh=vod_cache_checked&&(rev!=vod_refresh_revision||stamp!=vod_refresh_stamp);
+  if(changed){
+    clear_catalog();
+    group_count=0;catalog_group[0]=0;episodes_mode=0;
+    vod_info_ref=vod_info_request=-1;vod_info_since=0;
+    merge_mixed_vod();
+    refresh=0;
+  }
+  if(!xtream_configurado()){vod_refresh_revision=rev;vod_refresh_stamp=stamp;return;}
+  /* Once a scoped load fell back to the full list, keep that account on the
+   * full-list path for the session: re-entering the lazy pipeline would serve
+   * category snapshots without ever publishing the inventory. */
+  if(categories_missing||(vod_cache_checked&&!vod_lazy)){
+    int need=!source_loaded||categories_missing||refresh;
+    if(!vod_cache_checked)snprintf(vod_cache_key,sizeof vod_cache_key,"%s",new_key);
+    vod_cache_checked=1;vod_lazy=0;vod_categories_pending=0;
+    vod_refresh_revision=rev;vod_refresh_stamp=stamp;
+    if(need){source_loaded=0;action[0]=0;start(2);}
+    return;
+  }
+  if(vod_cache_checked&&vod_lazy&&!refresh){
+    vod_failed=0;action[0]=0;
+    /* A partial category cache published the valid kinds; only the pending
+     * ones are queried again, once per open, never once per frame. */
+    int retry=vod_categories_pending;vod_categories_pending=0;
+    if(!source_loaded||retry){if(!start(6)&&retry)vod_categories_pending=1;}
+    return;
+  }
+  snprintf(vod_cache_key,sizeof vod_cache_key,"%s",new_key);
+  vod_refresh_revision=rev;
+  vod_refresh_stamp=stamp;
+  vod_snapshot_served=0;
+  vod_failed=0;
+  source_loaded=0;
+  categories_missing=0;
+  memset(vod_done_count,0,sizeof vod_done_count);
+  vod_lazy=1;
+  vod_cache_checked=0;
+  vod_categories_pending=0;
   action[0]=0;
-  if(!vod_cache_checked){vod_cache_checked=1;start(8);}
-  else if(!source_loaded&&!vod_failed)start(6);
+  if(start(8))vod_cache_checked=1;
 }
 static void vod_tick(void){
   if(!vod_lazy||vod_failed||atomic_load(&busy)||strncmp(screen,"vod-",4)||!strcmp(screen,"vod-titulo")||!strcmp(screen,"vod-serie-temporadas"))return;
