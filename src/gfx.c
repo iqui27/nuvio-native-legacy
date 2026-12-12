@@ -62,6 +62,54 @@ typedef struct {
   float telaAtual[2];       // o uTela enviado (muda so dentro de uma miniatura)
 } Programa;
 static Programa progs[GFX_NMODOS];
+static Programa progsB3Off[2];
+static int progsB3OffFalhou[2];
+static int b3Ativo = -1;
+
+static int gfxModoB3Idx(int m) {
+  if (m == GFX_VINHETA) return 0;
+  if (m == GFX_GRAD4)   return 1;
+  return -1;
+}
+
+static int gfxOptContem(const char *texto, const char *chave) {
+  if (!texto || !*texto || !chave || !*chave) return 0;
+  size_t klen = strlen(chave);
+  const char *p = texto;
+  while (*p) {
+    while (*p && !((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+                   (*p >= '0' && *p <= '9') || *p == '_' || *p == '-')) p++;
+    const char *ini = p;
+    while ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+           (*p >= '0' && *p <= '9') || *p == '_' || *p == '-') p++;
+    size_t n = (size_t)(p - ini);
+    if (n == klen || n == 3) {
+      int matchKey = (n == klen), matchAll = (n == 3);
+      for (size_t i = 0; i < n; i++) {
+        char c = ini[i];
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        if (matchKey && c != chave[i]) matchKey = 0;
+        if (matchAll && c != "all"[i]) matchAll = 0;
+      }
+      if (matchKey || matchAll) return 1;
+    }
+  }
+  return 0;
+}
+
+static int gfxOptB3Ler(void) {
+  const char *env = getenv("NUVIO_OPT_OFF");
+  if (env && gfxOptContem(env, "b3")) return 0;
+  FILE *f = fopen("/tmp/nuvio-opt-off", "r");
+  if (f) {
+    char buf[256];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    buf[n] = '\0';
+    fclose(f);
+    if (gfxOptContem(buf, "b3")) return 0;
+  }
+  return 1;
+}
 // Parametros dos modos do Fluxo 01 (GFX_GRAD4, GFX_SOMBRA_CX, GFX_BRILHO): quem
 // chama preenche antes do gfx_rect; so esses programas declaram os uniforms.
 static float gfxG4c[4][4], gfxG4p[4];
@@ -423,12 +471,20 @@ static const char *FS_CABECA =
   "#else\n"
   "#define NV_HP mediump\n"
   "#endif\n"
-  "float nv_bayer2(NV_HP vec2 a){ a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }\n"
   "float nv_ruido_bayer(){\n"
   "  NV_HP vec2 g = gl_FragCoord.xy;\n"
-  "  NV_HP vec2 p = mod(g, 4.0);\n"
-  "  return nv_bayer2(p * 0.5) * 0.25 + nv_bayer2(p) + 0.03125;\n"
+  "  NV_HP vec2 qh = fract(g * 0.25);\n"
+  "  mediump vec2 q = qh;\n"
+  "  mediump vec2 b1 = step(0.5, q);\n"
+  "  mediump vec2 b0 = step(0.5, q * 2.0 - b1);\n"
+  "  mediump vec2 bx = vec2(b0.x, b1.x);\n"
+  "  mediump vec2 by = vec2(b0.y, b1.y);\n"
+  "  mediump vec2 m = 0.5 * bx + (0.75 - bx) * by;\n"
+  "  return m.x + m.y * 0.25 + 0.03125;\n"
   "}\n"
+  "#ifdef NV_DITHER_BAYER\n"
+  "float nv_ruido(){ return nv_ruido_bayer(); }\n"
+  "#else\n"
   "#ifdef NV_TEM_HIGHP\n"
   "float nv_ruido(){\n"
   "  NV_HP vec2 g = gl_FragCoord.xy;\n"
@@ -437,6 +493,7 @@ static const char *FS_CABECA =
   "}\n"
   "#else\n"
   "float nv_ruido(){ return nv_ruido_bayer(); }\n"
+  "#endif\n"
   "#endif\n"
   // 2x2 BAYER (levels 0, .5, .75, .25 — the classic matrix), ~7 ALU ops. The
   // 4x4 above costs ~23 ops (two mod/floor/dot/fract rounds plus the tail), and
@@ -1810,8 +1867,15 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // GFX_VINHETA — see gfx.h.
   [GFX_VINHETA] =
   "void main(){\n"
+  "#ifdef NV_DITHER_BAYER\n"
+  "  mediump vec2 uv = vUv;\n"
+  "  mediump vec2 par = uPar;\n"
+  "  float r = length((uv - 0.5) * 2.0);\n"
+  "  float t = clamp((r - par.x) / max(par.y - par.x, 0.001), 0.0, 1.0);\n"
+  "#else\n"
   "  float r=length((vUv-0.5)*2.0);\n"
   "  float t=clamp((r-uPar.x)/max(uPar.y-uPar.x,0.001),0.0,1.0);\n"
+  "#endif\n"
   "  gl_FragColor=nv_dither(uCor.rgb,t*uCor.a);\n"
   "}\n",
   // GFX_TELA_ARTE — see gfx.h.
@@ -1838,9 +1902,15 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  if (m <= 0.001) discard;\n"
   "  float t = clamp(uPar.x > 0.5 ? vUv.x : vUv.y, 0.0, 1.0);\n"
   "  vec4 c = uG4c0;\n"
+  "#ifdef NV_DITHER_BAYER\n"
+  "  if (t > uG4p.x) c = mix(uG4c0, uG4c1, clamp((t - uG4p.x) / max(uG4p.y - uG4p.x, 0.0001), 0.0, 1.0));\n"
+  "  if (t > uG4p.y) c = mix(uG4c1, uG4c2, clamp((t - uG4p.y) / max(uG4p.z - uG4p.y, 0.0001), 0.0, 1.0));\n"
+  "  if (t > uG4p.z) c = mix(uG4c2, uG4c3, clamp((t - uG4p.z) / max(uG4p.w - uG4p.z, 0.0001), 0.0, 1.0));\n"
+  "#else\n"
   "  if (t > uG4p.x) c = mix(uG4c0, uG4c1, clamp((t - uG4p.x) / max(uG4p.y - uG4p.x, 0.00001), 0.0, 1.0));\n"
   "  if (t > uG4p.y) c = mix(uG4c1, uG4c2, clamp((t - uG4p.y) / max(uG4p.z - uG4p.y, 0.00001), 0.0, 1.0));\n"
   "  if (t > uG4p.z) c = mix(uG4c2, uG4c3, clamp((t - uG4p.z) / max(uG4p.w - uG4p.z, 0.00001), 0.0, 1.0));\n"
+  "#endif\n"
   "  float a = c.a * uCor.a * m;\n"
   "  if (a <= 0.0005) discard;\n"
   "  gl_FragColor = nv_dither(c.rgb, a);\n"
@@ -2017,102 +2087,103 @@ static GLuint vsProg;
 static int gfxVtex;
 static int linkOcorreu;
 int gfx_link_ocorreu(void) { int r = linkOcorreu; linkOcorreu = 0; return r; }
-static int progMontar(int m) {
+static int progMontarEm(Programa *dst, int m, int usarBayer) {
   GLuint vs = vsProg;
-  char fonte[12000];   // cabeca + sdf/cover + corpo; o maior (camadas) passa de 6000
-  snprintf(fonte, sizeof fonte, "%s%s%s%s%s",
-           FS_CABECA, m == GFX_CARD_HERO ? "#define HERO_CARD\n" : "",
+  char fonte[12000];
+  const char *cabSemPref = FS_CABECA + (sizeof(NV_GLSL_PREFIXO) - 1);
+  snprintf(fonte, sizeof fonte, "%s%s%s%s%s%s%s%s",
+           NV_GLSL_PREFIXO,
+           gfxVtex ? "#define NV_VTEX 1\n" : "",
+           usarBayer ? "#define NV_DITHER_BAYER 1\n" : "",
+           cabSemPref, m == GFX_CARD_HERO ? "#define HERO_CARD\n" : "",
            PRECISA[m].sdf ? FS_SDF : "", PRECISA[m].cover ? FS_COVER : "",
            FS_CORPO[m == GFX_CARD_HERO ? GFX_CARD : m]);
   GLuint p = glCreateProgram();
-  GLuint fs;
-  if (gfxVtex) {
-    char comVtex[12000];
-    const char *nl = strchr(fonte, '\n');
-    if (nl) snprintf(comVtex, sizeof comVtex, "%.*s\n#define NV_VTEX 1\n%s", (int)(nl - fonte), fonte, nl + 1);
-    else snprintf(comVtex, sizeof comVtex, "%s", fonte);
-    fs = compila(GL_FRAGMENT_SHADER, comVtex);
-  } else fs = compila(GL_FRAGMENT_SHADER, fonte);
+  GLuint fs = compila(GL_FRAGMENT_SHADER, fonte);
   glAttachShader(p, vs);
   glAttachShader(p, fs);
   glBindAttribLocation(p, 0, "aPos");
   linkOcorreu = 1;
   glLinkProgram(p);
+  glDeleteShader(fs);
   GLint ok = 0; glGetProgramiv(p, GL_LINK_STATUS, &ok);
   if (!ok) { char log[700]; glGetProgramInfoLog(p, 700, NULL, log);
-             printf("gfx link modo %d: %s\n", m, log); return 0; }
-  progs[m].prog = p;
-  progs[m].rect = glGetUniformLocation(p, "uRect");
-  progs[m].tela = glGetUniformLocation(p, "uTela");
-  progs[m].tex  = glGetUniformLocation(p, "uTex");
-  progs[m].foco = glGetUniformLocation(p, "uFoco");
-  progs[m].reflexo = glGetUniformLocation(p, "uReflexo");
-  progs[m].par  = glGetUniformLocation(p, "uPar");
-  progs[m].raio = glGetUniformLocation(p, "uRaio");
-  progs[m].peso = glGetUniformLocation(p, "uPeso");
-  progs[m].cor  = glGetUniformLocation(p, "uCor");
-  progs[m].asp  = glGetUniformLocation(p, "uAspect");
-  progs[m].texAsp = glGetUniformLocation(p, "uTexAsp");
-  progs[m].forcarCover = glGetUniformLocation(p, "uForceCover");
-  progs[m].veuTela = glGetUniformLocation(p, "uVeuTela");
-  progs[m].heroiVeu = glGetUniformLocation(p, "uHeroiVeu");
-  progs[m].borda  = glGetUniformLocation(p, "uBorda");
-  progs[m].varre  = glGetUniformLocation(p, "uVarre");
-  progs[m].veu    = glGetUniformLocation(p, "uVeu");
-  progs[m].desl   = glGetUniformLocation(p, "uDesliza");
-  progs[m].fundo  = glGetUniformLocation(p, "uFundo");
-  progs[m].acento = glGetUniformLocation(p, "uAcento");
-  progs[m].grad0  = glGetUniformLocation(p, "uGrad0");
-  progs[m].grad1  = glGetUniformLocation(p, "uGrad1");
-  progs[m].grad2  = glGetUniformLocation(p, "uGrad2");
-  progs[m].tempo  = glGetUniformLocation(p, "uTempo");
-  progs[m].reg0   = glGetUniformLocation(p, "uReg0");
-  progs[m].reg1   = glGetUniformLocation(p, "uReg1");
-  progs[m].reg2   = glGetUniformLocation(p, "uReg2");
-  progs[m].reg3   = glGetUniformLocation(p, "uReg3");
-  progs[m].vaza   = glGetUniformLocation(p, "uVaza");
-  progs[m].amb    = glGetUniformLocation(p, "uAmb");
-  progs[m].ambOn  = glGetUniformLocation(p, "uAmbOn");
-  progs[m].texB   = glGetUniformLocation(p, "uTexB");
-  progs[m].texAspB = glGetUniformLocation(p, "uTexAspB");
-  progs[m].alfaB  = glGetUniformLocation(p, "uAlfaB");
-  progs[m].alt    = glGetUniformLocation(p, "uAlt");
-  progs[m].margem = glGetUniformLocation(p, "uMargem");
-  progs[m].dither = glGetUniformLocation(p, "uDither");
-  progs[m].leve   = glGetUniformLocation(p, "uLeve");
-  progs[m].jan    = glGetUniformLocation(p, "uJan");
-  progs[m].sub    = glGetUniformLocation(p, "uSub");
-  progs[m].giro   = glGetUniformLocation(p, "uGiro");
-  progs[m].din    = glGetUniformLocation(p, "uDin");
-  progs[m].g4c[0] = glGetUniformLocation(p, "uG4c0");
-  progs[m].g4c[1] = glGetUniformLocation(p, "uG4c1");
-  progs[m].g4c[2] = glGetUniformLocation(p, "uG4c2");
-  progs[m].g4c[3] = glGetUniformLocation(p, "uG4c3");
-  progs[m].g4p    = glGetUniformLocation(p, "uG4p");
-  for (int v = 0; v < VID_NU; v++) progs[m].vid[v] = glGetUniformLocation(p, VID_NOMES[v]);
-  progs[m].vtex = glGetUniformLocation(p, "uTexV");
-  progs[m].vdensv = glGetUniformLocation(p, "uDensV");
-  progs[m].vamostrav = glGetUniformLocation(p, "uAmostraV");
-  progs[m].altAtual = -1.0f;
-  progs[m].telaAtual[0] = NV_TELA_W; progs[m].telaAtual[1] = NV_TELA_H;
-  progs[m].margemAtual = 0.0f;   // o default de um uniform recem-linkado e 0
-  progs[m].leveAtual = 0.0f;
-  progs[m].ditherAtual = -1.0f;
+             printf("gfx link modo %d: %s\n", m, log); glDeleteProgram(p); return 0; }
+  dst->prog = p;
+  dst->rect = glGetUniformLocation(p, "uRect");
+  dst->tela = glGetUniformLocation(p, "uTela");
+  dst->tex  = glGetUniformLocation(p, "uTex");
+  dst->foco = glGetUniformLocation(p, "uFoco");
+  dst->reflexo = glGetUniformLocation(p, "uReflexo");
+  dst->par  = glGetUniformLocation(p, "uPar");
+  dst->raio = glGetUniformLocation(p, "uRaio");
+  dst->peso = glGetUniformLocation(p, "uPeso");
+  dst->cor  = glGetUniformLocation(p, "uCor");
+  dst->asp  = glGetUniformLocation(p, "uAspect");
+  dst->texAsp = glGetUniformLocation(p, "uTexAsp");
+  dst->forcarCover = glGetUniformLocation(p, "uForceCover");
+  dst->veuTela = glGetUniformLocation(p, "uVeuTela");
+  dst->heroiVeu = glGetUniformLocation(p, "uHeroiVeu");
+  dst->borda  = glGetUniformLocation(p, "uBorda");
+  dst->varre  = glGetUniformLocation(p, "uVarre");
+  dst->veu    = glGetUniformLocation(p, "uVeu");
+  dst->desl   = glGetUniformLocation(p, "uDesliza");
+  dst->fundo  = glGetUniformLocation(p, "uFundo");
+  dst->acento = glGetUniformLocation(p, "uAcento");
+  dst->grad0  = glGetUniformLocation(p, "uGrad0");
+  dst->grad1  = glGetUniformLocation(p, "uGrad1");
+  dst->grad2  = glGetUniformLocation(p, "uGrad2");
+  dst->tempo  = glGetUniformLocation(p, "uTempo");
+  dst->reg0   = glGetUniformLocation(p, "uReg0");
+  dst->reg1   = glGetUniformLocation(p, "uReg1");
+  dst->reg2   = glGetUniformLocation(p, "uReg2");
+  dst->reg3   = glGetUniformLocation(p, "uReg3");
+  dst->vaza   = glGetUniformLocation(p, "uVaza");
+  dst->amb    = glGetUniformLocation(p, "uAmb");
+  dst->ambOn  = glGetUniformLocation(p, "uAmbOn");
+  dst->texB   = glGetUniformLocation(p, "uTexB");
+  dst->texAspB = glGetUniformLocation(p, "uTexAspB");
+  dst->alfaB  = glGetUniformLocation(p, "uAlfaB");
+  dst->alt    = glGetUniformLocation(p, "uAlt");
+  dst->margem = glGetUniformLocation(p, "uMargem");
+  dst->dither = glGetUniformLocation(p, "uDither");
+  dst->leve   = glGetUniformLocation(p, "uLeve");
+  dst->jan    = glGetUniformLocation(p, "uJan");
+  dst->sub    = glGetUniformLocation(p, "uSub");
+  dst->giro   = glGetUniformLocation(p, "uGiro");
+  dst->din    = glGetUniformLocation(p, "uDin");
+  dst->g4c[0] = glGetUniformLocation(p, "uG4c0");
+  dst->g4c[1] = glGetUniformLocation(p, "uG4c1");
+  dst->g4c[2] = glGetUniformLocation(p, "uG4c2");
+  dst->g4c[3] = glGetUniformLocation(p, "uG4c3");
+  dst->g4p    = glGetUniformLocation(p, "uG4p");
+  for (int v = 0; v < VID_NU; v++) dst->vid[v] = glGetUniformLocation(p, VID_NOMES[v]);
+  dst->vtex = glGetUniformLocation(p, "uTexV");
+  dst->vdensv = glGetUniformLocation(p, "uDensV");
+  dst->vamostrav = glGetUniformLocation(p, "uAmostraV");
+  dst->altAtual = -1.0f;
+  dst->telaAtual[0] = NV_TELA_W; dst->telaAtual[1] = NV_TELA_H;
+  dst->margemAtual = 0.0f;   // o default de um uniform recem-linkado e 0
+  dst->leveAtual = 0.0f;
+  dst->ditherAtual = -1.0f;
   glUseProgram(p);
-  glUniform2f(progs[m].tela, NV_TELA_W, NV_TELA_H);
+  glUniform2f(dst->tela, NV_TELA_W, NV_TELA_H);
   // O default de um uniform recem-linkado e 0: o pedaco tem de nascer inteiro.
-  if (progs[m].sub >= 0) glUniform4f(progs[m].sub, 0.0f, 0.0f, 1.0f, 1.0f);
-  progs[m].subAtual[0] = progs[m].subAtual[1] = 0.0f;
-  progs[m].subAtual[2] = progs[m].subAtual[3] = 1.0f;
-  if (progs[m].giro >= 0) glUniform4f(progs[m].giro, 1.0f, 0.0f, 0.0f, 0.0f);
-  progs[m].giroAtual[0] = 1.0f;
-  progs[m].giroAtual[1] = progs[m].giroAtual[2] = progs[m].giroAtual[3] = 0.0f;
-  glUniform1i(progs[m].tex, 0);
-  if (progs[m].amb >= 0) glUniform1i(progs[m].amb, 1);
-  if (progs[m].texB >= 0) glUniform1i(progs[m].texB, 2);
-  if (progs[m].vid[VID_RUIDO] >= 0) glUniform1i(progs[m].vid[VID_RUIDO], 3);
-  if (progs[m].vtex >= 0) glUniform1i(progs[m].vtex, 0);
+  if (dst->sub >= 0) glUniform4f(dst->sub, 0.0f, 0.0f, 1.0f, 1.0f);
+  dst->subAtual[0] = dst->subAtual[1] = 0.0f;
+  dst->subAtual[2] = dst->subAtual[3] = 1.0f;
+  if (dst->giro >= 0) glUniform4f(dst->giro, 1.0f, 0.0f, 0.0f, 0.0f);
+  dst->giroAtual[0] = 1.0f;
+  dst->giroAtual[1] = dst->giroAtual[2] = dst->giroAtual[3] = 0.0f;
+  glUniform1i(dst->tex, 0);
+  if (dst->amb >= 0) glUniform1i(dst->amb, 1);
+  if (dst->texB >= 0) glUniform1i(dst->texB, 2);
+  if (dst->vid[VID_RUIDO] >= 0) glUniform1i(dst->vid[VID_RUIDO], 3);
+  if (dst->vtex >= 0) glUniform1i(dst->vtex, 0);
   return 1;
+}
+static int progMontar(int m) {
+  return progMontarEm(&progs[m], m, gfxModoB3Idx(m) >= 0);
 }
 
 int gfx_iniciar(void) {
@@ -2124,6 +2195,7 @@ int gfx_iniciar(void) {
   if (getenv("NUVIO_SEM_VTEX")) vtUnits = 0;   // teste do fallback de GPUs sem textura no VS
   // O define tem de ficar depois do NV_GLSL_PREFIXO: no GLSL de desktop a
   // linha #version precisa continuar sendo a primeira.
+  b3Ativo = gfxOptB3Ler();
   gfxVtex = vtUnits > 0;
   if (gfxVtex) {
     const char *nl = strchr(VS, '\n');
@@ -2199,6 +2271,12 @@ void gfx_encerrar(void) {
   gfx_brilho_encerrar();
   for (int m = 0; m < GFX_NMODOS; m++)
     if (progs[m].prog) { glDeleteProgram(progs[m].prog); progs[m].prog = 0; }
+  for (int i = 0; i < 2; i++) {
+    if (progsB3Off[i].prog) glDeleteProgram(progsB3Off[i].prog);
+    memset(&progsB3Off[i], 0, sizeof progsB3Off[i]);
+    progsB3OffFalhou[i] = 0;
+  }
+  b3Ativo = -1;
   progAtual = -1;
 }
 
@@ -2683,6 +2761,7 @@ static Uint32 trocaVetoMs;
 static float vetoCf;
 void gfx_novo_quadro(void) {
   gfx_quadro_n++;
+  b3Ativo = gfxOptB3Ler();
   {
     int vn = gpun_fosco_vetado() ? 1 : 0;
     if (ultimoVeto >= 0 && vn != ultimoVeto) {
@@ -3120,7 +3199,22 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   }
   if (arte_medida_ligada && tex) arteMedir(r, tex, modo);   // opt-in; one compare when off
   Programa *P = &progs[modo];
-  if (progAtual != (int)modo) { glUseProgram(P->prog); progAtual = (int)modo; gfx_n_prog++; }
+  int progId = (int)modo;
+  int b3Idx = gfxModoB3Idx((int)modo);
+  if (b3Idx >= 0) {
+    if (b3Ativo < 0) b3Ativo = gfxOptB3Ler();
+    if (!b3Ativo) {
+      if (!progsB3Off[b3Idx].prog && !progsB3OffFalhou[b3Idx]) {
+        if (!progMontarEm(&progsB3Off[b3Idx], (int)modo, 0)) progsB3OffFalhou[b3Idx] = 1;
+        progAtual = -1;
+      }
+      if (progsB3Off[b3Idx].prog) {
+        P = &progsB3Off[b3Idx];
+        progId = GFX_NMODOS + b3Idx;
+      }
+    }
+  }
+  if (progAtual != progId) { glUseProgram(P->prog); progAtual = progId; gfx_n_prog++; }
   // Uniform que o shader do modo nao declara volta como -1 do link; passar -1
   // ao glUniform e no-op valido mas ainda paga a travessia da chamada GL. Num
   // quadro tipico da home sao centenas de gfx_rect, a maioria em modos que nao
