@@ -26,17 +26,20 @@ int main(void) {
   aberto = 1; tpkborda_quadro(); assert(chamadas == 3 && ultimo == 1);
   aberto = 0; tpkborda_quadro(); assert(chamadas == 4 && ultimo == 0);  // fechou: off na hora
 
-  // Subtitle contrast: indice 0 = 30 (1,00) .. 30 = 0 (0,70), ganho (c + 70) / 100.
-  for (int v = 0; v <= 30; v++) {
-    assperf_teste_definir(AP_CONTRASTE, v);
-    assert(fabs(assperf_contraste() - ((30 - v) + 70) / 100.0) < 1e-9);
+  // Subtitle contrast: the TV's number 0..50 kept as number - 30 (0 = neutral
+  // also off the .tpk, where assperf_get is 0); gain (c + 70) / 100.
+  for (int c = 0; c <= 50; c++) {
+    assperf_teste_definir(AP_CONTRASTE, c - 30);
+    assert(fabs(assperf_contraste() - (c + 70) / 100.0) < 1e-9);
   }
-  // Subtitle gamma: os mesmos numeros da TV, 1 - 0,0426 x n.
-  { static const int n[11] = { 0, -1, -2, -3, -4, -5, 5, 4, 3, 2, 1 };
-    for (int v = 0; v < 11; v++) {
-      assperf_teste_definir(AP_GAMA, v);
-      assert(fabs(assperf_gama() - (1.0 - 0.0426 * n[v])) < 1e-9);
-    } }
+  assperf_teste_definir(AP_CONTRASTE, 21); assert(assperf_contraste() == 1.0);   // fora: o padrao
+  // Subtitle gamma: signed -20..+20, os mesmos numeros da TV, 1 - 0,0426 x n.
+  for (int n = -20; n <= 20; n++) {
+    assperf_teste_definir(AP_GAMA, n);
+    assert(fabs(assperf_gama() - (1.0 - 0.0426 * n)) < 1e-9);
+    assert(assperf_gama() > 0.0);
+  }
+  assperf_teste_definir(AP_GAMA, 21); assert(assperf_gama() == 1.0);
   assperf_teste_definir(AP_CONTRASTE, 0); assperf_teste_definir(AP_GAMA, 0);
   assert(assperf_contraste() == 1.0 && assperf_gama() == 1.0);           // padrao: legenda intacta
   printf("tpkborda: ok\n");

@@ -13,7 +13,7 @@ if ! command -v pkg-config >/dev/null 2>&1 || ! pkg-config --exists libass; then
   echo "fila_pausa: libass ausente (teste ignorado)"; exit 0
 fi
 cc -DNV_ASS_LIBASS -DNV_ASS_NOVO -include tests/ass_pisca_gl.h -Isrc -Itests \
-  tests/fila_pausa.c src/assperf.c src/assfios.c tests/ass_render_stub.c \
+  tests/fila_pausa.c src/assperf.c src/assfios.c tests/ass_render_stub.c src/memlog.c tests/farol_ev_stub.c tests/ass_grupo_stub.c src/asssinais.c src/dados.c \
   -o ${TMPDIR:-/tmp}/nuvio-fila-pausa-test \
   $(pkg-config --cflags --libs libass) -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -L/opt/homebrew/lib -lSDL2 -lGLESv2 -lfribidi -lpthread -lm \
