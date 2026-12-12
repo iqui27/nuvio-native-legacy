@@ -9,6 +9,9 @@
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#ifdef NV_ANDROID
+#include <sys/system_properties.h>
+#endif
 #include "anim.h"
 #include "corviva.h"
 #include "gpunivel.h"
@@ -5767,6 +5770,105 @@ static void corRgba(unsigned c, float out[4]) {
   out[3] = (float)(c & 255u) / 255.0f;
 }
 
+static int a2TokenOff(const char *texto) {
+  if (!texto) return 0;
+  const unsigned char *cursor = (const unsigned char *)texto;
+  while (*cursor) {
+    while (*cursor && (*cursor <= ' ' || *cursor == ',' || *cursor == ';' || *cursor == ':'))
+      cursor++;
+    if (!*cursor) break;
+    const unsigned char *inicio = cursor;
+    while (*cursor && *cursor > ' ' && *cursor != ',' && *cursor != ';' && *cursor != ':')
+      cursor++;
+    size_t tamanho = (size_t)(cursor - inicio);
+    if (tamanho == 2 && (inicio[0] == 'a' || inicio[0] == 'A') && inicio[1] == '2')
+      return 1;
+    if (tamanho == 3 && (inicio[0] == 'a' || inicio[0] == 'A') &&
+        (inicio[1] == 'l' || inicio[1] == 'L') && (inicio[2] == 'l' || inicio[2] == 'L'))
+      return 1;
+  }
+  return 0;
+}
+
+static int a2_opt_ativo(void) {
+  static int arqLido = 0;
+  static int arqOff = 0;
+  static unsigned arqQuadro = 0;
+  const char *env = getenv("NUVIO_OPT_OFF");
+  if (env && a2TokenOff(env)) return 0;
+  if (!arqLido || gfx_quadro_n == 0 || arqQuadro != gfx_quadro_n) {
+    char buf[512];
+    int desativado = 0;
+    FILE *arquivo = fopen("/tmp/nuvio-opt-off", "r");
+    if (arquivo) {
+      size_t lidos = fread(buf, 1, sizeof buf - 1, arquivo);
+      buf[lidos] = '\0';
+      fclose(arquivo);
+      if (a2TokenOff(buf)) desativado = 1;
+    }
+#ifdef NV_ANDROID
+    if (!desativado) {
+      char prop[PROP_VALUE_MAX] = "";
+      if (__system_property_get("debug.nuvio.optoff", prop) > 0 && a2TokenOff(prop))
+        desativado = 1;
+    }
+#endif
+    arqOff = desativado;
+    arqQuadro = gfx_quadro_n;
+    arqLido = 1;
+  }
+  return !arqOff;
+}
+
+static int degradeIntervaloAtivo(int n, const float *pos, const float cores[4][4],
+                                 float dimPx, float *outT0, float *outT1) {
+  int primeiro = -1, ultimo = -1;
+  for (int idx = 0; idx < n; idx++) {
+    if (!isfinite(pos[idx]) || (idx > 0 && pos[idx] < pos[idx - 1])) {
+      *outT0 = 0.0f;
+      *outT1 = 1.0f;
+      return 1;
+    }
+    if (cores[idx][3] > 0.0f) {
+      if (primeiro < 0) primeiro = idx;
+      ultimo = idx;
+    }
+  }
+  if (primeiro < 0 || gfx_opacidade_grupo <= 0.0f) return 0;
+
+  float t0 = 0.0f;
+  float t1 = 1.0f;
+  float margem = 0.0f;
+  if (dimPx > 0.0f) {
+    float fator = (escAtiva > 0.0f && escAtiva < 1.0f) ? escAtiva : 1.0f;
+    if (miniAtiva && miniEsc > 0.0f && miniEsc < 1.0f) fator *= miniEsc;
+    else if (!miniAtiva && telaH > 0 && telaH < (int)NV_TELA_H)
+      fator *= (float)telaH / NV_TELA_H;
+    if (fator < 0.05f) fator = 0.05f;
+    margem = 2.0f / (dimPx * fator);
+  }
+  if (primeiro > 0) {
+    float limInf = pos[primeiro - 1];
+    if (limInf > 0.0f) {
+      t0 = limInf - margem;
+      if (t0 > 0.0f && dimPx > 0.0f) t0 = floorf(t0 * dimPx) / dimPx;
+      if (t0 < 0.0f) t0 = 0.0f;
+    }
+  }
+  if (ultimo < n - 1) {
+    float limSup = pos[ultimo + 1];
+    if (limSup < 1.0f) {
+      t1 = limSup + margem;
+      if (t1 < 1.0f && dimPx > 0.0f) t1 = ceilf(t1 * dimPx) / dimPx;
+      if (t1 > 1.0f) t1 = 1.0f;
+    }
+  }
+  if (t1 <= t0) return 0;
+  *outT0 = t0;
+  *outT1 = t1;
+  return 1;
+}
+
 void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
                  const float *pos, const unsigned *cor) {
   if (n < 1 || !pos || !cor || r.w <= 0.0f || r.h <= 0.0f || !progM6(GFX_GRAD4)) return;
@@ -5778,6 +5880,22 @@ void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
   }
   float raio = raioPx > 0.0f ? raioPx / r.h : 0.0f;
   if (raio > 0.5f) raio = 0.5f;
+  if (a2_opt_ativo() && progs[GFX_GRAD4].sub >= 0 &&
+      subAtual[0] == 0.0f && subAtual[1] == 0.0f &&
+      subAtual[2] == 1.0f && subAtual[3] == 1.0f) {
+    float t0 = 0.0f, t1 = 1.0f;
+    if (!degradeIntervaloAtivo(n, pos, gfxG4c, horizontal ? r.w : r.h, &t0, &t1)) return;
+    if (t0 > 0.0f || t1 < 1.0f) {
+      float subAnt[4];
+      if (ambPendente) gfx_ambiente_descarregar();
+      memcpy(subAnt, subAtual, sizeof subAnt);
+      if (horizontal) { subAtual[0] = t0; subAtual[2] = t1; }
+      else { subAtual[1] = t0; subAtual[3] = t1; }
+      gfx_rect(r, 0, GFX_GRAD4, 0.0f, horizontal ? 1.0f : 0.0f, 0.0f, raio, 1.0f, 1.0f, 1.0f, 1.0f);
+      memcpy(subAtual, subAnt, sizeof subAtual);
+      return;
+    }
+  }
   gfx_rect(r, 0, GFX_GRAD4, 0.0f, horizontal ? 1.0f : 0.0f, 0.0f, raio, 1.0f, 1.0f, 1.0f, 1.0f);
 }
 
