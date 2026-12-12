@@ -160,22 +160,7 @@ fixture = fixture.replace('LIVE_HTTP', player_source[start:end])
 
 with tempfile.TemporaryDirectory(prefix="nuvio-conexlim-") as work:
     work = Path(work)
-    deps = [sdk, stdlib]
-    for name in ("media3-common", "media3-datasource", "media3-exoplayer", "media3-decoder",
-                 "media3-extractor", "media3-container", "media3-database", "media3-exoplayer-hls"):
-        deps.append(aar_jar("androidx.media3", name, "1.8.0", work))
-    deps += [aar_jar("androidx.core", "core", "1.13.1", work),
-             jar("androidx.annotation", "annotation-jvm", "1.6.0"),
-             aar_jar("androidx.annotation", "annotation-experimental", "1.4.0", work),
-             jar("com.google.guava", "guava", "33.3.1-android"),
-             jar("com.squareup.okhttp3", "okhttp", "4.12.0"),
-             jar("com.squareup.okio", "okio-jvm", "3.6.0"),
-             aar_jar("androidx.tvprovider", "tvprovider", "1.0.0", work)]
-    activity = work / "NuvioActivity.kt"
-    activity.write_text('package space.nuvio.nativelegacy\nclass NuvioActivity : android.app.Activity() { fun devolverFoco() {}; fun nativeQuadros(): Long = -1; fun nativeEtapa() = ""; fun estadoSdl() = ""; fun nativeRecUrl() = "" }')
-    sources = [p for p in kt.glob("*.kt") if p.name not in ("NuvioActivity.kt", "RegistroDownload.kt", "Tombstone.kt")]
-    kotlinc(sources + [activity], work / "compiled", os.pathsep.join(map(str, deps)))
-    print("PASS: real NvPlayer and LimitedDataSource compile against cached Android/Media3")
+    deps = compile_player(work)
 
     replay = work / "Replay.kt"
     replay.write_text(fixture)

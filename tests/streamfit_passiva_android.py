@@ -48,32 +48,45 @@ def jar(group, name, version):
     return next(cache.glob(f"{group}/{name}/{version}/*/{name}-{version}.jar"))
 
 
-with tempfile.TemporaryDirectory(prefix="nuvio-streamfit-passive-", dir=os.environ.get("TMPDIR")) as tmp:
-    tmp = Path(tmp)
+def compile_player(tmp, extra=()):
     deps = [sdk, stdlib]
     for name in ("media3-common", "media3-datasource", "media3-exoplayer", "media3-decoder",
-                 "media3-extractor", "media3-container", "media3-exoplayer-hls"):
+                 "media3-extractor", "media3-container", "media3-database", "media3-exoplayer-hls"):
         deps.append(aar_jar("androidx.media3", name, "1.8.0", tmp))
     deps.append(aar_jar("androidx.core", "core", "1.13.1", tmp))
+    deps.append(aar_jar("androidx.core", "core-ktx", "1.13.1", tmp))
     deps.append(jar("androidx.annotation", "annotation-jvm", "1.6.0"))
     deps.append(aar_jar("androidx.annotation", "annotation-experimental", "1.4.0", tmp))
+    deps.append(aar_jar("org.jellyfin.media3", "media3-ffmpeg-decoder", "1.8.0+1", tmp))
     deps.append(jar("com.google.guava", "guava", "33.3.1-android"))
     deps.append(jar("com.squareup.okhttp3", "okhttp", "4.12.0"))
     deps.append(jar("com.squareup.okio", "okio-jvm", "3.6.0"))
     deps.append(aar_jar("androidx.tvprovider", "tvprovider", "1.0.0", tmp))
-    # NvPlayer (thumbnails, live, HLS) and NuvioActivity transitively need the whole
-    # package, same as cacheboost_android.py.
-    sources = sorted(kt.glob("*.kt"))
+    sources = sorted((root / "android/app/src/main/java").rglob("*.kt"))
     java_roots = []
     if sdl.is_dir():
         java_roots = ["-Xjava-source-roots=" + str(sdl)]
         sources.append(sdl)
     else:
+        activity = tmp / "NuvioActivity.kt"
+        activity.write_text("package space.nuvio.nativelegacy\n"
+                            "class NuvioActivity : android.app.Activity() {\n"
+                            "  fun devolverFoco() {}\n"
+                            "  fun nativeQuadros(): Long = -1L\n"
+                            "  fun nativeEtapa(): String = \"lib-nao-carregou\"\n"
+                            "  fun estadoSdl(): String = \"\"\n"
+                            "  fun nativeRecUrl(): String = \"\"\n"
+                            "}\n")
         sources.remove(kt / "NuvioActivity.kt")
-        print("note: SDL Java sources missing; NuvioActivity.kt only checked by redemarca_android.py")
-    kotlinc(sources, tmp / "app", os.pathsep.join(map(str, deps)), java_roots)
-    print("compile-check: NvPlayer/ParaleloDataSource/PassivoMedidor" +
-          ("/NuvioActivity" if java_roots else "") + " against android-35 + Media3 1.8.0: OK")
+        sources.append(activity)
+    kotlinc(sources, tmp / "app", os.pathsep.join(map(str, deps)), [*java_roots, *extra])
+    print("compile-check: NvPlayer/SaidaAudioSink/audiosync against android-35 + Media3 1.8.0: OK")
+    return deps
+
+
+with tempfile.TemporaryDirectory(prefix="nuvio-streamfit-passive-", dir=os.environ.get("TMPDIR")) as tmp:
+    tmp = Path(tmp)
+    compile_player(tmp)
 
     replay = tmp / "Replay.kt"
     replay.write_text("""

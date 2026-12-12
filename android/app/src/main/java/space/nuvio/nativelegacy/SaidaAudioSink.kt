@@ -13,7 +13,7 @@ import java.nio.ByteBuffer
 // coisa que o AudioProcessor/TeeAudioProcessor do Media3 1.8 nao da.
 // Non-normal speed requires decoded PCM so Sonic can change the audio clock.
 @androidx.annotation.OptIn(UnstableApi::class)
-class AudioSyncSink(sink: AudioSink, private val tap: AudioSyncTap,
+class SaidaAudioSink(sink: AudioSink, private val tap: AudioSyncTap,
                     private val forcePcm: () -> Boolean = { false },
                     private val adopted: () -> Boolean = { true }) : ForwardingAudioSink(sink) {
     private val feedTiming=if(AudioFeedDiagnostics.enabled) AudioFeedTiming() else null
