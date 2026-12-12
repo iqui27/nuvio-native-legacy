@@ -335,8 +335,10 @@ static void fonte(void) {
   // (paginaObra, rodada F), nao do slot relido.
   CONF(strstr(d, "d[DMAIS_FONTES] = cm != NULL;\n") != NULL &&
        strstr(d, "d[DMAIS_LISTA] = paginaObra(&ob) && ctx_listas_disponivel_item(&ob); }\n    d[DMAIS_TRAILER] = 0;\n"
-                 "    d[DMAIS_NOTA] = 0;\n    d[DMAIS_ESTILO] = 0;") != NULL,
-       "More no hero [spec]: Sources e Add to a list entram; Trailer, Rate e Page style saem");
+                 "    d[DMAIS_NOTA] = 0;") != NULL &&
+       strstr(d, "d[DMAIS_ESTILO] = 1;") != NULL &&
+       strstr(d, "d[DMAIS_COMPARAR] = 0;") != NULL,
+       "More no hero [spec]: Sources e Add to a list entram; Trailer e Rate saem; Page style (Lote 5) entra, Compare sai");
   CONF(strstr(d, "d[DMAIS_REWATCH] = rw && !rewatch_ativa(ci->imdb);") != NULL &&
        strstr(d, "d[DMAIS_REWATCH_FIM] = rw && rewatch_ativa(ci->imdb);") != NULL,
        "Rewatch / End rewatch: serie com IMDb, paridade com o C");
@@ -403,7 +405,7 @@ static void markEstrutura(void) {
   { char *a = strstr(s, "static int gravarLote("), *b = a ? strstr(a, "static int aplicarVisto(") : NULL;
     char *c = strstr(s, "int episodios_marcar_episodio_id("), *d = c ? strstr(c, "\n}\n") : NULL;
     int limpo = a && b;
-    if (limpo) { char k = *b; *b = 0; limpo = !strstr(a, "cat_item(") && !strstr(a, "vmIdx") && !strstr(a, "cat_copiar"); *b = k; }
+    if (limpo) { char k = *b; *b = 0; limpo = !strstr(a, "cat_item(") && !strstr(a, "vmIdx") && !strstr(a, "cat_copiar_item("); *b = k; }
     CONF(limpo, "gravarLote nao le slot (sem cat_item/vmIdx): so o id/tipo/T/E recebidos");
     limpo = c && d;
     if (limpo) { char k = *d; *d = 0; limpo = !strstr(c, "cat_item(") && strstr(c, "gravarLote(id, tp,"); *d = k; }
@@ -479,6 +481,12 @@ static void menuTipoTrocado(void) {
       snprintf(v[0].imdb, sizeof v[0].imdb, "%s", id); snprintf(v[0].tipo, sizeof v[0].tipo, "movie");
       snprintf(v[0].titulo, sizeof v[0].titulo, "Filme");
       cat_definir_tudo(v, 1, NULL, 0);
+    }
+    // E-08: na TV o foco inicial do menu e o Play; "Marcar este episodio"
+    // (VM_ESTE) e a terceira linha de acao — desce ate ela antes do OK.
+    for (int d = 0; d < 2; d++) {
+      memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_DOWN;
+      episodios_menu_evento(&ev);
     }
     memset(&ev, 0, sizeof ev); ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RETURN;
     episodios_menu_evento(&ev);   // foco em "Marcar este episodio" (VM_ESTE)

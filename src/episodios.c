@@ -38,6 +38,7 @@ extern int  diariofontes_ano(const char *meta) NV_PERFIL_OPCIONAL;
 #include "epcoment.h"
 #include "reacao.h"
 #include "movimento.h"
+#include "idiomacod.h"   // idioma_maiusc_em: divisores SEASON n / THIS EPISODE
 #include "travaui.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
@@ -126,7 +127,18 @@ static int semMolaScroll;
 // episodios a opcao nao existe — quem abriu a folha veio do player e ja tem
 // fonte tocando; oferece-la ali seria uma linha que nao leva a lugar nenhum.
 enum { VM_ESTE = 0, VM_ATE, VM_TEMP, VM_FONTES, VM_DAQUI, VM_SINOPSE, VM_NOTA, VM_COMENT, VM_N };
-static int vmAcoes[VM_N], vmN; // linhas visiveis -> gesto (daqui em diante e opcional)
+// Fluxo 02 E-08: o menu do episodio na pagina de detalhe de TV ganha uma
+// composicao propria (ZdKVs): Play em primeiro, grupos "SEASON n" e "THIS
+// EPISODE" como cabecalhos nao focaveis e painel unico ao lado do cartao.
+// VM_PLAY so existe na variante de TV; VM_GRUPO_T/VM_GRUPO_E sao divisores,
+// nunca foco nem acao.
+#define VM_PLAY     100
+#define VM_GRUPO_T  101
+#define VM_GRUPO_E  102
+// A variante de TV: tela grande, fora de desktop e de telefone. O painel da
+// temporada (vmModoTemp) e o menu dentro da folha do player nao mudam.
+static int vmTv(void) { return !layout_desktop_ativo() && !layout_modo_mobile(); }
+static int vmAcoes[VM_N + 4], vmN; // linhas visiveis -> gesto (daqui em diante e opcional)
 // O MENU DA TEMPORADA (issue #108, "Pressing 'Season' brings up option to mark
 // all as watched"): o mesmo cartao, aberto pela ABA e nao por um episodio, com
 // so as duas linhas que o dono pediu. vmModoTemp escolhe qual dos dois; as
@@ -192,12 +204,35 @@ static void revalidar(void) {
 // imagem que nao muda enquanto o menu estiver aberto.
 static int  vmSo;        // 1 = aberto sozinho, sobre outra tela
 static int  vmFontesPed; // consumido por episodios_menu_pediu_fontes()
+static int  vmPlayPed;   // consumido por episodios_menu_pediu_play() (E-08)
 // O MENU E DESENHADO POR ctxmenu.c (ctx_menu_desenhar): a mesma ilha do menu do
 // cartaz, com as mesmas medidas. Aqui ficam so o que escrever e as molas.
 // TUDO MONTADO NA ABERTURA — rotulos, cabecalho, largura — e nao a cada quadro:
 // o texto so muda quando o menu abre ou a acao termina.
-static char     vmRot[VM_N][120], vmCab[160], vmMsg[120];
-static CtxLinha vmLin[VM_N];
+static char     vmRot[VM_N + 4][120], vmCab[160], vmMsg[120];
+static CtxLinha vmLin[VM_N + 4];
+// A arte e o meta do episodio alvo, resolvidos na abertura junto da sinopse:
+// o cabecalho da E-08 mostra a miniatura e "Season n · 46m · 2 April 2026".
+static char     vmThumb[512], vmEpMeta[160];
+// "a · b · c" sem as partes vazias (a epMeta de detail.c, que e privada).
+static void vmJuntarMeta(char *dst, size_t n, const char *a, const char *b, const char *c) {
+  if (!dst || !n) return;
+  dst[0] = 0;
+  const char *parts[] = {a, b, c};
+  for (int i = 0; i < 3; i++) if (parts[i] && parts[i][0]) {
+    size_t used = strlen(dst);
+    if (used + strlen(parts[i]) + (used ? 3u : 0u) >= n) break;
+    snprintf(dst + used, n - used, "%s%s", used ? " · " : "", parts[i]);
+  }
+}
+static int vmOpcoes(void);
+// Linha e acao de verdade (nunca um divisor de grupo).
+static int vmEhAcao(int modo) { return modo < VM_N || modo == VM_PLAY; }
+static int vmFocavel(int i) { return i >= 0 && i < vmOpcoes() && vmEhAcao(vmAcoes[i]); }
+static int vmPrimeiroFoco(void) {
+  for (int i = 0; i < vmOpcoes(); i++) if (vmFocavel(i)) return i;
+  return 0;
+}
 static int vmComentEstado;
 static int vmTroca, vmDirecao;
 static float vmTransicao=1;
@@ -218,7 +253,7 @@ static const CatEp *vmVizinho(int dir) {
 static char vmComentContagem[24];
 static float    vmLarg;
 static float vmTituloEscala=1, vmTituloLarg;
-static float    vmAnim, vmAnimV, vmFocoAnim[VM_N];
+static float    vmAnim, vmAnimV, vmFocoAnim[VM_N + 4];
 // DE ONDE O MENU SAIU, na tela virtual: o card do episodio (a ilha nasce ao
 // lado dele, como a do cartaz) ou a ABA da temporada (que se abre em painel).
 // Quem abriu avisa a cada quadro (episodios_menu_ancora); sem ancora, o meio.
@@ -240,12 +275,21 @@ static void montarRotulos(void) {
   int i, n = vmOpcoes();
   for (i = 0; i < n; i++) {
     int modo = vmAcoes[i];
-    int quantos = vmModoTemp ? vmQuantos[VM_TEMP] : vmQuantos[modo];
+    int quantos = vmModoTemp ? vmQuantos[VM_TEMP] : modo < VM_N ? vmQuantos[modo] : 0;
     const char *ic;
     if (vmModoTemp) {
       snprintf(vmRot[i], sizeof vmRot[i], i == VT_MARCAR ? i18n("Marcar temporada como assistida (%d)")
                                                          : i18n("Desmarcar temporada (%d)"), quantos);
       ic = i == VT_MARCAR ? "aj_eye" : "aj_eye-off";
+    } else if (modo == VM_PLAY) {
+      snprintf(vmRot[i], sizeof vmRot[i], "%s", i18n("Reproduzir"));
+      ic = "aj_play";
+    } else if (modo == VM_GRUPO_T) {
+      snprintf(vmRot[i], sizeof vmRot[i], i18n("Temporada %d"), vmT);
+      ic = NULL;
+    } else if (modo == VM_GRUPO_E) {
+      snprintf(vmRot[i], sizeof vmRot[i], "%s", i18n("Este episódio"));
+      ic = NULL;
     } else if (modo == VM_ESTE) {
       snprintf(vmRot[i], sizeof vmRot[i], "%s", vmVisto ? i18n(rewatch_ativa(vmId) ? "Marcar como revisto" : "Marcar este episódio") : i18n("Desmarcar este episódio"));
       ic = vmVisto ? "aj_eye" : "aj_eye-off";
@@ -319,7 +363,8 @@ static void menuAbrir(int idx, const char *idEsp, const char *tipoEsp, int t, in
   }
   vmIdx = idx; vmT = t; vmE = e; vmSo = so; vmModoTemp = 0;
   vmComentEstado = -2; vmTransicao=1; vmTroca=vmMudar=0;
-  if (so && e > 0) epcoment_abrir(cp.imdb, t, e);
+  // A E-08 da TV nao tem painel de comentarios: nada a pedir nem a navegar.
+  if (so && e > 0 && !vmTv()) epcoment_abrir(cp.imdb, t, e);
   snprintf(vmId, sizeof vmId, "%s", cp.imdb);
   snprintf(vmTipo, sizeof vmTipo, "%s", cp.tipo);
   vmCopia = cp;
@@ -334,37 +379,66 @@ static void menuAbrir(int idx, const char *idEsp, const char *tipoEsp, int t, in
   // "precisa apertar duas vezes em toda opcao" do #70, desde o dia em que o
   // menu nasceu; a regra de ctxmenu.c que isto copiava abre no KEYDOWN, e la
   // consumir o soltar faz sentido.
-  vmAberto = 1; vmFoco = 0; vmConsumir = 0; vmFontesPed = 0;
+  vmAberto = 1; vmFoco = 0; vmConsumir = 0; vmFontesPed = 0; vmPlayPed = 0;
   vmFeito = 0;
   vmQuantos[VM_ESTE] = 1;
   vmQuantos[VM_ATE]  = montarLoteDe(idx, vmId, vmTipo, VM_ATE, t, e, NULL, 0, NULL);
   vmQuantos[VM_TEMP] = montarLoteDe(idx, vmId, vmTipo, VM_TEMP, t, e, NULL, 0, NULL);
   vmQuantos[VM_FONTES] = 0;
   vmN = 0;
-  vmAcoes[vmN++] = VM_ESTE;
-  vmAcoes[vmN++] = VM_ATE;
-  // Pode haver posteriores vistos mesmo quando o episodio em foco nao esta.
+  // A ORDEM E-08 na TV: Play · Sources · Mark this episode · Up to here, o
+  // grupo SEASON n (Whole season, Unmark from here on) e o grupo THIS EPISODE
+  // (Your rating, Read synopsis). VM_DAQUI so entra se ha posteriores vistos,
+  // como sempre. Fora da TV a ordem historica nao muda.
+  int tv = so && vmTv();
+  int temDaqui = 0;
   { VistoPar lote[VM_LOTE];
     int n = montarLoteDe(idx, vmId, vmTipo, VM_DAQUI, t, e, lote, VM_LOTE, NULL), i;
     vmQuantos[VM_DAQUI] = n;
     for (i = 0; i < n; i++)
-      if (vistoep_estado(cp.imdb, lote[i].temporada, lote[i].episodio) == 1) {
-        vmAcoes[vmN++] = VM_DAQUI;
-        break;
-      }
+      if (vistoep_estado(cp.imdb, lote[i].temporada, lote[i].episodio) == 1) { temDaqui = 1; break; }
   }
-  vmAcoes[vmN++] = VM_TEMP;
-  if (so && e > 0) vmAcoes[vmN++] = VM_NOTA;
-  if (so) vmAcoes[vmN++] = VM_FONTES;
   vmSinopse[0] = 0;
+  vmThumb[0] = 0;
+  vmEpMeta[0] = 0;
+  int temSinopse = 0;
   if (e > 0) {
     for (int i = 0; i < cat_n_episodios(idx); i++) {
       const CatEp *ep = cat_episodio(idx, i);
       if (ep && ep->temporada == t && ep->episodio == e) {
-        snprintf(vmSinopse, sizeof vmSinopse, "%s", ep->sinopse); break;
+        snprintf(vmSinopse, sizeof vmSinopse, "%s", ep->sinopse);
+        snprintf(vmThumb, sizeof vmThumb, "%s", ep->thumb);
+        if (vmTv()) {
+          char data[64];
+          desc_data_extenso(ep->dataIso, data, sizeof data);
+          vmJuntarMeta(vmEpMeta, sizeof vmEpMeta, ep->duracao, data, NULL);
+        }
+        break;
       }
     }
-    if (vmSinopse[0]) vmAcoes[vmN++] = VM_SINOPSE;
+  }
+  temSinopse = vmSinopse[0] != 0;
+  if (tv) {
+    // Sem arte nem VM_COMENT nesta composicao: o painel e um so, ao lado do
+    // cartao. Os comentarios continuam acessiveis pela orbita de Comments.
+    vmAcoes[vmN++] = VM_PLAY;
+    vmAcoes[vmN++] = VM_FONTES;
+    vmAcoes[vmN++] = VM_ESTE;
+    vmAcoes[vmN++] = VM_ATE;
+    vmAcoes[vmN++] = VM_GRUPO_T;
+    vmAcoes[vmN++] = VM_TEMP;
+    if (temDaqui) vmAcoes[vmN++] = VM_DAQUI;
+    vmAcoes[vmN++] = VM_GRUPO_E;
+    vmAcoes[vmN++] = VM_NOTA;
+    if (temSinopse) vmAcoes[vmN++] = VM_SINOPSE;
+  } else {
+    vmAcoes[vmN++] = VM_ESTE;
+    vmAcoes[vmN++] = VM_ATE;
+    if (temDaqui) vmAcoes[vmN++] = VM_DAQUI;
+    vmAcoes[vmN++] = VM_TEMP;
+    if (so && e > 0) vmAcoes[vmN++] = VM_NOTA;
+    if (so) vmAcoes[vmN++] = VM_FONTES;
+    if (temSinopse) vmAcoes[vmN++] = VM_SINOPSE;
   }
   montarRotulos();
   float fixedWidth=vmLarg;
@@ -373,6 +447,9 @@ static void menuAbrir(int idx, const char *idEsp, const char *tipoEsp, int t, in
   memset(vmFocoAnim, 0, sizeof vmFocoAnim);
   vmMsg[0] = 0;
   montarRotulos(); vmLarg=fixedWidth;
+  // E-08: o foco inicial e o Play (a primeira linha de acao); os divisores de
+  // grupo nunca recebem foco.
+  vmFoco = vmPrimeiroFoco();
 }
 
 // UP from the first action focuses the header. LEFT/RIGHT there navigates
@@ -658,10 +735,13 @@ static void menuAtualizar(float dt) {
     vmLarg=width; vmAnim=opening; vmFoco=-1; vmTemAncora=has; vmAncora=anchor;
     vmTroca=1; vmTransicao=phase;
   }
-  if (vmAberto && vmSo && !vmModoTemp) {
+  if (vmAberto && vmSo && !vmModoTemp && !vmTv()) {
     epcoment_atualizar(dt);
     int n = extras_n_comentarios_ep();
     if (!n && extras_comentarios_ep_carregando()) n=-1;
+    // Na composicao E-08 da TV nao ha painel lateral de comentarios nem a
+    // linha "Comentarios": o painel e um so. A contagem dinamica so remonta
+    // as linhas na composicao antiga (desktop / fora da TV).
     if (n != vmComentEstado) {
       if (vmN && vmAcoes[vmN - 1] == VM_COMENT) vmN--;
       if (n != 0) vmAcoes[vmN++] = VM_COMENT;
@@ -673,17 +753,149 @@ static void menuAtualizar(float dt) {
     }
   }
   float alvo = vmAberto ? 1.0f : 0.0f;
-  if (red) { vmAnim = alvo; vmAnimV = 0.0f; }
+  // E-08 / movimento reduzido (Fluxo 02, Lote 6): na TV o menu NAO salta para
+  // o estado final — entra e sai num fade de 120 ms, como o More.
+  if (vmTv() && vmSo && !vmModoTemp) {
+    if (red || anim_politica_reduzida) {
+      float passo = dt / 0.120f;
+      vmAnim += (vmAberto ? passo : -passo);
+      if (vmAnim < 0.0f) vmAnim = 0.0f;
+      if (vmAnim > 1.0f) vmAnim = 1.0f;
+      vmAnimV = 0.0f;
+    } else vmAnim = anim_mola(vmAnim, alvo, dt, NV_MOLA_TELA);
+  }
+  else if (red) { vmAnim = alvo; vmAnimV = 0.0f; }
   else if (vmPainel()) {
     vmAnim = mov_mola_assenta(&vmAnimV, vmAnim, alvo, dt, MOV_PILULA_W, MOV_PILULA_Z);
     if (vmAnim < 0.0f) { vmAnim = 0.0f; vmAnimV = 0.0f; }
   } else vmAnim = anim_mola(vmAnim, alvo, dt, NV_MOLA_TELA);
-  for (i = 0; i < VM_N; i++) {
+  for (i = 0; i < VM_N + 4; i++) {
     float f = vmAberto && !vmFeito && i == vmFoco ? 1.0f : 0.0f;
     vmFocoAnim[i] = red ? f : anim_mola(vmFocoAnim[i], f, dt, NV_MOLA_FOCO);
   }
 }
 static int menuVisivel(void) { return vmAberto || vmAnim > 0.01f; }
+
+// --- A COMPOSICAO E-08 (TV): PAINEL UNICO AO LADO DO CARTAO -----------------
+//
+// ZdKVs: sem o resumo gigante nem o painel de comentarios — a pagina de
+// detalhe ja mostra o episodio atras do veu. O painel de 560 traz o
+// cabecalho com a arte do episodio, as linhas agrupadas (SEASON n / THIS
+// EPISODE) e o Play em acento. O foco das linhas comuns e o preenchimento
+// $glass-row-focus; o Play focado e a pilula de acento com o brilho dela.
+#define VMTV_LINHA    56.0f
+#define VMTV_GRUPO    40.0f
+#define VMTV_PAD      24.0f
+#define VMTV_CAB      108.0f
+#define VMTV_W        560.0f
+
+static float menuTvAltura(void) {
+  float h = 2.0f * VMTV_PAD + VMTV_CAB;
+  for (int i = 0; i < vmOpcoes(); i++)
+    h += vmEhAcao(vmAcoes[i]) ? VMTV_LINHA + 4.0f : VMTV_GRUPO;
+  return h;
+}
+
+static void menuTvDesenhar(GfxRect area, float a) {
+  int i;
+  float mh = menuTvAltura(), MW = VMTV_W;
+  GfxRect m = { NV_TELA_W - VM_BORDA - MW, 0, MW, mh };
+  (void)area;
+  m.y = (NV_TELA_H - mh) * 0.5f;
+  if (vmTemAncora) {
+    float aoLado = vmAncora.x + vmAncora.w + 24.0f;
+    if (aoLado + MW <= NV_TELA_W - VM_BORDA) m.x = aoLado;
+    else if (vmAncora.x - 24.0f - MW >= VM_BORDA) m.x = vmAncora.x - 24.0f - MW;
+    m.y = vmAncora.y - 40.0f;
+    if (m.y + mh > NV_TELA_H - VM_BORDA) m.y = NV_TELA_H - VM_BORDA - mh;
+    if (m.y < VM_BORDA) m.y = VM_BORDA;
+  }
+  if (vmAberto && ponteiro_ativo() && a > .5f) {
+    ponteiro_camada();
+    if (!vmFeito) ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ponteiroVmFora, 0, 0);
+    ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
+  }
+  vmCaixa = m; vmTemCaixa = 1;
+  vmResumo = (GfxRect){0};
+  // O veu deixa a orbita respirar atras (E-08): mais claro que o do cartaz.
+  // O CARTAO FOCADO FICA POR CIMA DELE (ZdKVs): a pessoa nunca perde de
+  // vista qual episodio o menu comanda — o veu e desenhado em quatro faixas
+  // em volta da ancora, nunca sobre ela.
+  if (vmTemAncora && vmAncora.w > 8.0f) {
+    GfxRect c = vmAncora;
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, c.y }, 0, 0, 0, 0, 0.78f * a);
+    gfx_cor((GfxRect){ 0, c.y + c.h, NV_TELA_W, NV_TELA_H - c.y - c.h }, 0, 0, 0, 0, 0.78f * a);
+    gfx_cor((GfxRect){ 0, c.y, c.x, c.h }, 0, 0, 0, 0, 0.78f * a);
+    gfx_cor((GfxRect){ c.x + c.w, c.y, NV_TELA_W - c.x - c.w, c.h }, 0, 0, 0, 0, 0.78f * a);
+  } else gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0, 0, 0, 0.78f * a);
+  ctx_menu_ilha(m, 32.0f, a);
+  float x = m.x + VMTV_PAD, y = m.y + VMTV_PAD, w = m.w - 2.0f * VMTV_PAD;
+  // CABECALHO: arte do episodio em retrato do still, titulo forte e meta.
+  { GfxRect art = { x, y, 100, 72 };
+    GLuint t = vmThumb[0] ? tex_obter_larg(vmThumb, art.w) : 0;
+    if (t) {
+      gfx_tex_aspect_atual = tex_aspecto(vmThumb);
+      gfx_rect(art, t, GFX_CARD, 0, 0, 0, 12.0f / art.h, 0, 0, 0, a);
+      gfx_tex_aspect_atual = 0.0f;
+    } else gfx_cor(art, 12.0f / art.h, 0.051f, 0.059f, 0.075f, a);   // $glass-tinta
+    char tituloEp[200];
+    snprintf(tituloEp, sizeof tituloEp, "E%d · %s", vmE, vmNome);
+    txt_desenhar_alpha(txt_linha_corta_bruta(txt_papel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT),
+        tituloEp, 243, 242, 239, 255, w - 124.0f), x + 124.0f, y + 8.0f, a);
+    char meta[220], temporada[64];
+    snprintf(temporada, sizeof temporada, i18n("Temporada %d"), vmT);
+    vmJuntarMeta(meta, sizeof meta, temporada, vmEpMeta[0] ? vmEpMeta : NULL, NULL);
+    txt_desenhar_alpha(txt_linha_corta_bruta(txt_papel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
+        meta, 163, 161, 156, 255, w - 124.0f), x + 124.0f, y + 8.0f + 34.0f, 0.66f * a);
+  }
+  y += VMTV_CAB;
+  if (vmFeito) {
+    float tinr, ting, tinb, ti = ajustes_acento_tinta(&tinr, &ting, &tinb);
+    int tin = (int)(ti * 255.0f + 0.5f);
+    gfx_icone((GfxRect){ x, y + 10.0f, 24.0f, 24.0f }, "aj_check", ti, ti, ti, a);
+    txt_desenhar_alpha(txt_linha_corta_bruta(txt_papel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT),
+        vmMsg, tin, tin, tin, 255, w - 42.0f), x + 42.0f, y + 8.0f, a);
+    return;
+  }
+  for (i = 0; i < vmOpcoes(); i++) {
+    int modo = vmAcoes[i];
+    if (!vmEhAcao(modo)) {
+      // DIVISOR DE GRUPO: a legenda em caixa alta, sem foco, com a fileira
+      // fina de cima como no desenho.
+      char caps[160];
+      idioma_maiusc_em(ajustes_idioma(), caps, sizeof caps, vmRot[i]);
+      if (y > m.y + VMTV_PAD + VMTV_CAB)
+        gfx_cor((GfxRect){ x, y - 4.0f, w, 1.0f }, 0, 1, 1, 1, 0.08f * a);
+      TxtLinha g = txt_linha_corta_bruta(txt_papel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT),
+                                         caps, 163, 161, 156, 255, w);
+      txt_desenhar_alpha(g, x, y + (VMTV_GRUPO - g.h) * 0.5f, 0.62f * a);
+      y += VMTV_GRUPO;
+      continue;
+    }
+    GfxRect r = { x, y, w, VMTV_LINHA };
+    if (vmAberto && a > .5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroVmOpcao, NULL, i, 0);
+    if (modo == VM_PLAY) {
+      // Play em acento com brilho quando focada; em repouso, a mesma pilula
+      // apagada em vidro.
+      float f = vmFocoAnim[i], cr, cg, cb;
+      ajustes_acento(&cr, &cg, &cb);
+      if (f > 0.01f) gfx_sombra_caixa(r, r.h / 2.0f, 0, 12, NV_BLUR_SURFACE, NV_C_ACCENT_GLOW);
+      if (f > 0.5f) {
+        gfx_cor(r, 0.5f, cr, cg, cb, f * a);
+        gfx_icone((GfxRect){ r.x + 18.0f, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f },
+                  vmLin[i].icone, GFX_TOK_RGB(NV_C_GLASS_FG), f * a);
+        TxtLinha t = txt_linha_corta(txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT),
+                                     vmLin[i].rot, 243, 242, 239, 255, r.w - 70.0f);
+        txt_desenhar_alpha(t, r.x + 18.0f + 22.0f + 14.0f, r.y + (r.h - t.h) * 0.5f, f * a);
+      } else {
+        ctx_menu_linha(r, vmLin[i].rot, vmLin[i].icone, f, a, -1.0f);
+      }
+    } else {
+      ctx_menu_linha(r, vmLin[i].rot, vmLin[i].icone, vmFocoAnim[i], a, -1.0f);
+    }
+    y += VMTV_LINHA + 4.0f;
+  }
+}
 
 // A ABA DA TEMPORADA SE ABRE EM PAINEL (dono, 08/10): segurar OK numa aba nao
 // chama um modal no meio da tela — o PREENCHIMENTO DA PROPRIA ABA (a pilula
@@ -764,6 +976,7 @@ static void menuDesenhar(GfxRect area, float a0) {
   if (vmFeito && SDL_GetTicks() >= vmFeitoAte) { vmAberto = 0; vmFeito = 0; }
   if (vmPainel()) { painelDesenhar(a0); return; }
   if (a < 0.01f) return;
+  if (vmSo && !vmModoTemp && vmTv()) { menuTvDesenhar(area, a); return; }
   mh = menuAltura();
   MW = menuLargura(area.w - 40.0f);
   m = (GfxRect){ area.x + (area.w - MW) * 0.5f, area.y + VM_TOPO_ILHA, MW, mh };
@@ -881,19 +1094,30 @@ static void menuEvento(const SDL_Event *ev) {
   if (ev->type != SDL_KEYDOWN) return;
   if (ehOk && (ev->key.repeat || vmConsumir)) return;
   if (vmSo && !vmModoTemp && !vmFeito) {
-    if (epcoment_evento(ev)) return;
+    if (!vmTv() && epcoment_evento(ev)) return;
     if (vmFoco<0 && (ko==SDLK_RIGHT || ko==SDLK_LEFT)) {
       if (!ev->key.repeat) vmNavegar(ko==SDLK_RIGHT?1:-1);
       return;
     }
     if (ko == SDLK_RIGHT) {
-      if (epcoment_entrar()) for (int i = 0; i < vmN; i++) if (vmAcoes[i] == VM_COMENT) vmFoco = i;
+      if (!vmTv() && epcoment_entrar()) for (int i = 0; i < vmN; i++) if (vmAcoes[i] == VM_COMENT) vmFoco = i;
       return;
     }
     if (ko == SDLK_LEFT) return;
   }
-  if (ko == SDLK_UP)   { if (vmFoco > (vmSo && !vmModoTemp ? -1 : 0)) vmFoco--; return; }
-  if (ko == SDLK_DOWN) { if (vmFoco < vmOpcoes() - 1) vmFoco++; return; }
+  if (ko == SDLK_UP)   {
+    // Sem wrap e pulando os divisores de grupo da E-08. Na TV o cabecalho
+    // nao e um alvo (a E-08 nao tem navegacao por cabecalho): para no Play.
+    int piso = vmTv() ? 0 : (vmSo && !vmModoTemp ? -1 : 0);
+    for (int alvo = vmFoco - 1; alvo >= piso; alvo--)
+      if (alvo < 0 || vmFocavel(alvo)) { vmFoco = alvo; break; }
+    return;
+  }
+  if (ko == SDLK_DOWN) {
+    for (int alvo = vmFoco + 1; alvo < vmOpcoes(); alvo++)
+      if (vmFocavel(alvo)) { vmFoco = alvo; break; }
+    return;
+  }
   if (vmFeito) { vmAberto = 0; vmFeito = 0; return; }   // qualquer tecla encerra a confirmacao
   if (ehOk) {
     if (vmModoTemp) {
@@ -903,6 +1127,14 @@ static void menuEvento(const SDL_Event *ev) {
     }
     if (vmFoco<0) { vmFoco=0; return; }
     int modo = vmAcoes[vmFoco], v = modo == VM_DAQUI ? 0 : vmVisto;
+    if (modo == VM_PLAY) {
+      // E-08: Play fecha o menu e pede a reproducao do episodio do MENU
+      // (vmT/vmE), nao do foco que a pagina tiver — o consumo e em detail.c.
+      vmPlayPed = 1; vmAberto = 0;
+      if (vmSo && !vmModoTemp) extras_comentarios_ep_cancelar();
+      return;
+    }
+    if (!vmEhAcao(modo)) return;   // divisor de grupo: OK nao faz nada
     if (modo == VM_COMENT) { epcoment_entrar(); return; }
     if (modo == VM_NOTA) {
       // A obra e o episodio da ABERTURA (copia vinculada a vmId/vmTipo/vmT/vmE);
@@ -1504,6 +1736,9 @@ static void episodios_menu_desenharCorpo_(void) {
   }
 }
 int  episodios_menu_pediu_fontes(void) { int v = vmFontesPed; vmFontesPed = 0; return v; }
+// E-08: "Play" do menu do episodio na TV. detail.c consome, trava o episodio
+// do menu (episodios_menu_fontes devolve o mesmo alvo) e pede a reproducao.
+int  episodios_menu_pediu_play(void) { int v = vmPlayPed; vmPlayPed = 0; return v; }
 // O EPISODIO QUE O MENU ALMOFAVA quando "Fontes deste episodio" foi pedido.
 // A folha abre por cima da pagina e rouba o foco do teclado: quando a pessoa
 // escolhe, detail_ep_foco ja nao ve o card — sem esta entrega o player

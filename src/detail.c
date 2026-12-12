@@ -191,6 +191,11 @@ static int detalheRetratoFone(void) {
 }
 static int heroServidor(void);
 static int heroSpecAtivo(void);
+static const char *logoDe(int i);
+static int estiloPalco(void);
+static int palcoSecaoEmCena(void);
+static int estiloTabs(void);
+static int estiloVitrine(void);
 static int rolagemTransitando(void);
 static void rolagemAbrirAba(void);
 static int rolagemArmarReacao(int c, int acao);
@@ -431,6 +436,7 @@ static unsigned srvAvailabilityVersion;
 static void ponteiroServidor(int p, int unused) { (void)unused; nivel = 0; focoVersao = 0; focoTrava = 0; focoAmigos = 0; focoServidor = p; }
 static int  pedAmigos = 0;
 static int  pedExplorar = 0;   // circular "Explorar": o roteador abre a toca neste titulo
+static int  pedEstiloPagina = 0; // More › Page style: o roteador abre Ajustes › Page style
 static int  pedExplorarSelo = -1; // selo do Farol que pediu (FP_SELO_*), -1 = generico
 static int32_t pedExplorarSeloId = 0; // id do selo (TMDB > 0 ou hash local < 0)
 static char pedExplorarFio[64];   // fio cru do selo (kw de tema ou genero local)
@@ -470,6 +476,7 @@ static HeroAlvo okAlvo;
 static int okBloqueadoEntrada;
 static void okLimpar(void) { okDesceEm = 0u; okTecla = 0; okAcaoArmada = -1; okAlvo.tem = 0; okBloqueadoEntrada = 0; }
 static float pg = 0.0f;              // 0..1: hero -> pagina rolada
+static float palcoRespirarShot = 0.0f; // NV_SHOT_HOOKS: o deslocamento da respiracao do palco no ultimo quadro
 static float alvoPg = 0.0f;         // destino do pg (detail_transicao)
 static float rolagemEntrada, rolagemDestino;
 static float rolagemTempDesl;
@@ -817,7 +824,8 @@ static void comAbrirLeitor(int ep, int i) {
   int n=ep ? extras_n_comentarios_ep() : extras_n_comentarios();
   if (i<0 || i>=n) return;
   char data[64];
-  desc_data_extenso(extras_comentario_data(ep,i),data,sizeof data);
+  // C-01..C-05: no leitor a data e relativa ("3 days ago"), como nas pranchas.
+  desc_data_relativa(extras_comentario_data(ep,i),data,sizeof data);
   sinopse_comentario(ep ? extras_comentario_ep_usuario(i) : extras_comentario_usuario(i),
     ep ? extras_comentario_ep_texto(i) : extras_comentario_texto(i),
     data,
@@ -826,6 +834,31 @@ static void comAbrirLeitor(int ep, int i) {
     extras_comentario_respostas(ep,i),extras_comentario_spoiler(ep,i),i+1,n);
   comLeitor=sinopse_aberta() ? i : -1;
   comLeitorEp=ep;
+}
+// LEITOR DE FRASE (Fluxo 02, Lote 4 · x22br): a frase em tela cheia com a arte
+// do titulo na lateral. A paginacao Esq/Dir reabre na vizinha (como a do
+// comentario), com o rastreio paralelo fraseLeitor/fraseLeitorN.
+static int fraseLeitor = -1;
+static void fraseAbrirLeitor(int i) {
+  int n = seriefrases_n();
+  const CatItem *ci = cat_item(idx);
+  // Paginando alem da primeira/ultima, fica na borda com o leitor ABERTO —
+  // fechar aqui largava a pessoa na orbita sem aviso (diff C, paginacao).
+  if (!ci || n <= 0) { fraseLeitor = -1; return; }
+  if (i < 0 || i >= n) i = fraseLeitor >= 0 && fraseLeitor < n ? fraseLeitor : (i < 0 ? 0 : n - 1);
+  const char *quem = seriefrases_quem(i);
+  // O credito do retrato: o ator que faz o personagem, quando o elenco diz.
+  char credito[256] = "";
+  for (int a = 0; quem[0] && a < ci->nElenco; a++)
+    if (!strcmp(quem, ci->elenco[a].papel)) {
+      snprintf(credito, sizeof credito, "%s · %s", ci->elenco[a].nome, quem);
+      break;
+    }
+  if (!credito[0] && quem[0]) snprintf(credito, sizeof credito, "%s", quem);
+  sinopse_frase(quem, seriefrases_texto(i), ci->backdrop[0] ? ci->backdrop : ci->backdropCatalogo,
+                credito, i + 1, n);
+  sinopse_frase_logo(logoDe(idx));
+  fraseLeitor = sinopse_frase_aberta() ? i : -1;
 }
 // O EPISODIO DOS COMENTARIOS: o ultimo que o foco pisou na fileira de
 // episodios (temporada/numero), 0 enquanto o foco nao passou por la. O dono
@@ -1216,6 +1249,19 @@ static void irParaTemporada(int c, int moverFoco) {
   epAncora = 0;
   foco.colunaLembrada[SEC_EPISODIOS] = 0;
   if (moverFoco && epVisiveis() > 0) { foco.fileira = SEC_EPISODIOS; foco.coluna = 0; }
+  // ORBITA V2 (Fluxo 02, E-05): trocar de temporada pela pilula nao vai para
+  // o E1 de qualquer jeito — vai para o proximo a ver; se a temporada inteira
+  // ja foi vista, ai sim o foco cai no primeiro episodio.
+  if (moverFoco && heroSpecAtivo() && epVisiveis() > 0) {
+    const CatItem *ci = cat_item(idx);
+    int q = epVisiveis(), alvo = 0, k;
+    for (k = 0; k < q; k++) {
+      const CatEp *e = cat_episodio(idx, epAbsoluto(k));
+      if (e && ci && vistoep_estado(ci->imdb, e->temporada, e->episodio) != 1) { alvo = k; break; }
+    }
+    foco.fileira = SEC_EPISODIOS; foco.coluna = alvo;
+    epAncora = alvo; foco.colunaLembrada[SEC_EPISODIOS] = alvo;
+  }
   // A ABA PEDE A TEMPORADA (#787): ausente ou truncada pelo teto da lista,
   // desc_episodios a completa do /meta guardado; inteira, ele sai na hora.
   if (ehSerie()) desc_episodios(idx, temporadaEm(temporada));
@@ -1924,8 +1970,24 @@ static void desenhaArteDetalhe(GfxRect alvo, GLuint tex, const char *arte,
     gfx_cor(alvo, 0.0f, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, alpha);
     return;
   }
+  // STAGE (Fluxo 02, Lote 5 · iqYfG): a arte do titulo fica emoldurada —
+  // margens de 48/96 e cantos redondos, com a interface sentada dentro. O
+  // palco RESPIRA a cada 12 s (a moldura oscila alguns pixels); no movimento
+  // reduzido a moldura e estatica (Lote 6).
+  if (!poster && estiloPalco()) {
+    float respirar = (ajustes_animacoes_reduzidas() || anim_politica_reduzida) ? 0.0f
+                     : sinf((float)(SDL_GetTicks() % 12000u) * (float)(M_PI * 2.0 / 12000.0)) * 6.0f;
+#ifdef NV_SHOT_HOOKS
+    palcoRespirarShot = respirar;
+#endif
+    alvo.x += 96.0f + respirar * 0.5f;
+    alvo.y += 48.0f;
+    alvo.w -= 192.0f + respirar;
+    alvo.h -= 96.0f;
+  }
   gfx_tex_aspect_atual = tex_aspecto(arte);
   if (!poster) {
+    float raioPalco = estiloPalco() ? 48.0f / fmaxf(alvo.h, 1.0f) : 0.0f;
     // uFoco = forca da vinheta: cai com a rolagem (pg) e pelo ajuste
     // "Escurecimento do fundo" (0 = arte limpa).
     float veu = heroSpecAtivo() ? 0.0f : (1.0f - pg) * ajustes_detalhe_veu();
@@ -1936,12 +1998,12 @@ static void desenhaArteDetalhe(GfxRect alvo, GLuint tex, const char *arte,
     if (trailerFade > 0.005f && trailer_aberto() && !trailer_cheia()) {
       gfx_furo(alvo);
       if (trailerFade < 0.995f)
-        gfx_rect(alvo, tex, GFX_DETALHE, veu, 0, 0, 0.0f, 0, 0, 0, alpha * (1.0f - trailerFade));
+        gfx_rect(alvo, tex, GFX_DETALHE, veu, 0, 0, raioPalco, 0, 0, 0, alpha * (1.0f - trailerFade));
       // No modo cinema o bloco de texto saiu: o veu sai junto (fica 15%,
       // para o logo pequeno do canto nao flutuar sobre uma cena clara).
       gfx_rect(alvo, 0, GFX_DETALHE, veu * (1.0f - 0.85f * trailercinema_t(&trailerCinema)), 1.0f, 0, 0.0f, 0, 0, 0, alpha * trailerFade);
     } else
-      gfx_rect(alvo, tex, GFX_DETALHE, veu, 0, 1, 0.0f, 0, 0, 0, alpha);
+      gfx_rect(alvo, tex, GFX_DETALHE, veu, 0, 1, raioPalco, 0, 0, 0, alpha);
   } else {
     float ap = gfx_tex_aspect_atual > 0.05f ? gfx_tex_aspect_atual : (2.0f / 3.0f);
     float h = alvo.h * 0.90f, w = h * ap, maxW = alvo.w * 0.42f;
@@ -2423,7 +2485,8 @@ unsigned detail_ciclo(void) { return (aberto && !saindo) ? ciclo : 0u; }
 // sobre a pagina inteira: a ilha do relogio fica por baixo (ilha_coberta).
 int detail_cobre_ilha(void) {
   return aberto && heroSpecAtivo() && (dethero_nota_aberta() || rewatchui_confirmar_aberta() ||
-                                       sinopse_ficha_aberta());
+                                       sinopse_ficha_aberta() || sinopse_comentario_aberto() ||
+                                       sinopse_frase_aberta());
 }
 int detail_relogio_oculto(void) { return musicaui_visivel() || (aberto && carro && !carCheia && nivel == 0); }
 // [quadro] do main: a pagina rolando para o heroi (sobe) ou para as fileiras.
@@ -3008,10 +3071,16 @@ static float alturaSecao(int r) {
 // as duas estao desligadas. Todo desenho de nota de episodio (cartao, grafico
 // do progresso, resumo) passa por aqui — caminho que le o campo direto mostra
 // nota que a pessoa desligou.
-static int notaEpVisivel(const CatEp *ep) {
+static int notaEpVisivelFonte(const CatEp *ep, int *fonteOut) {
   if (!ep) return 0;
-  if (ep->notaImdb > 0 && ajustes_nota_episodio(EX_IMDB)) return ep->notaImdb;
-  if (ep->nota > 0 && ajustes_nota_episodio(EX_TMDB)) return ep->nota;
+  if (ep->notaImdb > 0 && ajustes_nota_episodio(EX_IMDB)) {
+    if (fonteOut) *fonteOut = EX_IMDB;
+    return ep->notaImdb;
+  }
+  if (ep->nota > 0 && ajustes_nota_episodio(EX_TMDB)) {
+    if (fonteOut) *fonteOut = EX_TMDB;
+    return ep->nota;
+  }
   // A reserva casa a nota do extras PELO NUMERO do episodio. Passar a coluna
   // para notasCatNota interpretava a posicao do catalogo na enumeracao unida
   // (extras primeiro), e uma ordem ou uma lista diferente punha no cartao a
@@ -3026,10 +3095,29 @@ static int notaEpVisivel(const CatEp *ep) {
   // 4e7c4b809).
   if (!ajustes_nota_episodio(EX_IMDB) && !ajustes_nota_episodio(EX_TMDB) &&
       !ajustes_nota_episodio(EX_TRAKT)) return 0;
+  // A reserva guarda as duas cadeias separadas por episodio (Trakt pura +
+  // TMDB). A preferencia escolhe por fonte efetiva: com as duas ligadas manda
+  // a do Trakt (a fusao historica); com so uma ligada mostra a dela — mesmo
+  // quando as duas fontes tem nota para o mesmo episodio — e nenhuma nota de
+  // fonte desligada aparece (revisao da ponta 8c05c2373).
   int et = notasExtraTemp(ep->temporada);
   if (et >= 0) for (int k = 0; k < extras_n_eps(et); k++)
-    if (extras_ep_numero(et, k) == ep->episodio) return extras_ep_nota(et, k);
+    if (extras_ep_numero(et, k) == ep->episodio) {
+      int nt = extras_ep_nota_trakt(et, k), nm = extras_ep_nota_tmdb(et, k);
+      if (nt > 0 && ajustes_nota_episodio(EX_TRAKT)) {
+        if (fonteOut) *fonteOut = EX_TRAKT;
+        return nt;
+      }
+      if (nm > 0 && ajustes_nota_episodio(EX_TMDB)) {
+        if (fonteOut) *fonteOut = EX_TMDB;
+        return nm;
+      }
+      return 0;
+    }
   return 0;
+}
+static int notaEpVisivel(const CatEp *ep) {
+  return notaEpVisivelFonte(ep, NULL);
 }
 static int rolagemNota(int c) {
   return notaEpVisivel(cat_episodio(idx, epAbsoluto(c)));
@@ -3045,7 +3133,12 @@ static int rolagemTemNotasEp(void) {
   if (!ajustes_nota_episodio(EX_IMDB) && !ajustes_nota_episodio(EX_TMDB) &&
       !ajustes_nota_episodio(EX_TRAKT)) return 0;
   int fonte = notasExtraTemp(t);
-  for (int i=0; fonte>=0 && i<extras_n_eps(fonte); i++) if (extras_ep_nota(fonte,i)>0) return 1;
+  // Mesma trava por entrada do notaEpVisivelFonte: so nota de fonte ligada
+  // abre a fileira de Ratings.
+  for (int i=0; fonte>=0 && i<extras_n_eps(fonte); i++) {
+    int nt = extras_ep_nota_trakt(fonte,i), nm = extras_ep_nota_tmdb(fonte,i);
+    if ((nt > 0 && ajustes_nota_episodio(EX_TRAKT)) || (nm > 0 && ajustes_nota_episodio(EX_TMDB))) return 1;
+  }
   return 0;
 }
 
@@ -3408,7 +3501,12 @@ static void maisDisponiveis(int d[DMAIS_N]) {
       d[DMAIS_LISTA] = paginaObra(&ob) && ctx_listas_disponivel_item(&ob); }
     d[DMAIS_TRAILER] = 0;
     d[DMAIS_NOTA] = 0;
-    d[DMAIS_ESTILO] = 0;
+    // Lote 5 (P-01): a linha "Page style" passa a existir — e o atalho do
+    // menu para a mesma escolha de Settings › Appearance › Title page.
+    d[DMAIS_ESTILO] = 1;
+    // Sense/Farol: o comparativo de gosto sai do menu da prancha (NLM7t) —
+    // "More like this" e o Explorar, nao o Compare do Farol.
+    d[DMAIS_COMPARAR] = 0;
   }
 }
 static int temMais(void) {
@@ -3443,6 +3541,21 @@ static int heroSpecAtivo(void) {
 #endif
   return !detalheRetrato() && !heroServidor() && !layout_desktop_ativo() && (!carro || carCheia);
 }
+// OS ESTILOS DE PAGINA (Fluxo 02, Lote 5 · P-01 Kfdu2): Orbit (0) e a base —
+// tudo nela ja existe. Tabs (1), Stage (2) e Showcase (3) entram so com o que
+// difere do A: a cadeia de Back, o cartaz da arte e o primeiro foco. A opcao
+// vem do perfil (Settings › Page style, "paginaEstiloLocal") e so se aplica
+// a pagina de TV [spec]; fora dela o valor e ignorado.
+static int paginaEstilo(void) {
+  if (!heroSpecAtivo()) return PAGINA_ESTILO_ORBITA;
+  int v = ajustes_pagina_estilo();
+  return v >= PAGINA_ESTILO_TABS && v <= PAGINA_ESTILO_VITRINE ? v : PAGINA_ESTILO_ORBITA;
+}
+// Stage: o palco emoldurado na tela (iqYfG — margens de 48/96, cantos da arte
+// redondos; a interface senta dentro da moldura a partir de x 160).
+static int estiloPalco(void) { return paginaEstilo() == PAGINA_ESTILO_PALCO; }
+static int estiloTabs(void) { return paginaEstilo() == PAGINA_ESTILO_TABS; }
+static int estiloVitrine(void) { return paginaEstilo() == PAGINA_ESTILO_VITRINE; }
 static int rolagemTransitando(void) { return rolagemDoHero && rolagemEntrada < .99f; }
 
 static int acoesAgrupadas(void) {
@@ -3774,10 +3887,10 @@ static unsigned pedAlvoCiclo;
 // ciclo da pagina. O pedido leva ESTA identidade ate a entrega: o slot relido
 // no quadro do KEYUP pode ja ser outra copia de mesmo id (o "show" homonimo no
 // lugar do filme realocado), e o tipo dele nao vale.
-static struct { int tem, t, e; unsigned ciclo; char imdb[64], tipo[16]; } confObra;
+static struct { int tem, t, e, orbita; unsigned ciclo; char imdb[64], tipo[16]; } confObra;
 static int maisMesmaObra(const CatItem *agora, const char *baseId, const char *baseTipo);
 static int paginaObra(CatItem *saida);
-static void confObraFixar(const CatItem *ci, int t, int e) {
+static void confObraFixarEx(const CatItem *ci, int t, int e, int orbita) {
   CatItem ob;
   memset(&confObra, 0, sizeof confObra);
   if (!ci || !ci->imdb[0]) return;
@@ -3785,8 +3898,10 @@ static void confObraFixar(const CatItem *ci, int t, int e) {
   snprintf(confObra.tipo, sizeof confObra.tipo, "%s", ci->tipo);
   if (paginaObra(&ob) && idbase_mesmo(ob.imdb, ci->imdb) && ob.tipo[0])
     snprintf(confObra.tipo, sizeof confObra.tipo, "%s", ob.tipo);
-  confObra.t = t; confObra.e = e; confObra.ciclo = detail_ciclo(); confObra.tem = 1;
+  confObra.t = t; confObra.e = e; confObra.orbita = orbita;
+  confObra.ciclo = detail_ciclo(); confObra.tem = 1;
 }
+static void confObraFixar(const CatItem *ci, int t, int e) { confObraFixarEx(ci, t, e, 0); }
 static void heroSpecConfirmacao(void) {
   char alvo[64];
   int p = rewatchui_confirmar_pedido(), t = 0, e = 0, ct, ce, tem = confObra.tem;
@@ -3803,7 +3918,9 @@ static void heroSpecConfirmacao(void) {
   // primario agora (titulo e episodio). O slot virou OUTRA copia (o homonimo
   // republicado entre o KEYUP e este quadro): o pedido segue com a obra da
   // abertura e o roteador a ancora (detail_ancorar_obra) ou o descarta.
-  if (ci && maisMesmaObra(ci, confObra.imdb, confObra.tipo)) {
+  // Quando a confirmacao nasceu da ORBITA (episodio visto, E-06), o episodio
+  // apresentado nao precisa ser o do primario do hero — so a obra.
+  if (ci && maisMesmaObra(ci, confObra.imdb, confObra.tipo) && !confObra.orbita) {
     if (!heroSpecEpisodio(&ct, &ce)) ct = ce = 0;
     if (ct != t || ce != e) return;
   }
@@ -3886,6 +4003,12 @@ static void maisInstantaneo(int t, int e) {
   }
 }
 #ifdef NV_SHOT_HOOKS
+// Costura de teste, so leitura, INTENCIONAL no release como os demais
+// detail_shot_*: a nota de episodio efetiva na coluna e a fonte dela, para a
+// prova objetiva da preferencia por fonte (revisao da ponta 8c05c2373).
+int detail_shot_nota_ep(int col, int *fonte) {
+  return notaEpVisivelFonte(cat_episodio(idx, epAbsoluto(col)), fonte);
+}
 int detail_shot_mais_snap(char *id, size_t n, char *tipo, size_t nt, int *t, int *e) {
   if (id && n) snprintf(id, n, "%s", maisSnap.tem ? maisSnap.copia.imdb : "");
   if (tipo && nt) snprintf(tipo, nt, "%s", maisSnap.tem ? maisSnap.copia.tipo : "");
@@ -4108,6 +4231,11 @@ static void executarMais(int dm, int doMais) {
     // O roteador (app.c) fecha a pagina e abre a toca neste titulo.
     trailer_fechar();
     pedExplorar = 1;
+  } else if (dm == DMAIS_ESTILO) {
+    // Lote 5 (P-01): o atalho do More para Settings › Page style. O roteador
+    // (app.c) fecha a pagina e abre Ajustes com o foco nessa opcao.
+    trailer_fechar();
+    pedEstiloPagina = 1;
   } else if (dm == DMAIS_ARTE) {
     // A tela de escolha come o teclado ate fechar (topo de detail_evento).
     trailer_fechar();
@@ -4282,6 +4410,11 @@ void detail_ok_cancelar(void) { okLimpar(); }
 #ifdef NV_SHOT_HOOKS
 static void rolagemMedirFoco(char *dst, size_t n);
 float detail_shot_rolagem(void) { return rolagemEntrada; }
+// Lote 6 (movimento): a mola do hero assentada mede o fade de 120 ms no
+// movimento reduzido; o alvo da orbita (coluna * passo) prova a rotacao.
+float detail_shot_pg(void) { return pg; }
+float detail_shot_scroll_episodios(void) { return scrollSec[SEC_EPISODIOS]; }
+float detail_shot_palco_respirar(void) { return palcoRespirarShot; }
 void detail_shot_foco(char *dst, size_t n) {
   static const char *const reacao[] = { "Amei", "Curti", "Não é para mim", "Lembrete" };
   dst[0] = 0;
@@ -4327,6 +4460,14 @@ void detail_acao_barra(int acao) {
   else if (acao == DETAIL_BARRA_LISTA) pedMarcar = 1;
 }
 
+// VITRINE x PONTEIRO (revisao da ponta 8c05c2373): o deslocamento que mantem
+// o cartao focado dentro da margem direita existe para o controle remoto. Com
+// o foco vindo do ponteiro (hover/toque), mover a fileira desloca o alvo de
+// debaixo do cursor parado — o clique caia no cartao vizinho. vitrinePtrFoco
+// marca a origem do foco na vitrine; vitrineDx congela enquanto a origem for
+// o ponteiro. Qualquer seta do remoto devolve o mando ao controle.
+static int vitrinePtrFoco;
+static float vitrineDx;
 static void detail_evento_(const SDL_Event *e) {
   // OUTRA TECLA COM O OK DESCIDO CANCELA O GESTO: a seta muda o foco (ou o
   // nivel: Baixo do hero vai as fileiras) e a soltura do OK nao pode agir no
@@ -4336,17 +4477,26 @@ static void detail_evento_(const SDL_Event *e) {
   if (okgesto_perdeu_foco(e) ||
       (okDesceEm && e->type == SDL_KEYDOWN && !okgesto_tecla_ok(e->key.keysym.sym)))
     okLimpar();
+  if (e->type == SDL_KEYDOWN) {
+    SDL_Keycode kv = e->key.keysym.sym;
+    if (kv == SDLK_LEFT || kv == SDLK_RIGHT || kv == SDLK_UP || kv == SDLK_DOWN)
+      vitrinePtrFoco = 0;
+  }
   if (musicaui_visivel()) { if (musicaui_aberta()) musicaui_evento(e); return; }
   pediuRelogio = 0;
   int leitorAberto=sinopse_aberta();
   if (!leitorAberto || !sinopse_comentario_aberto()) comLeitor=-1;
+  if (!leitorAberto || !sinopse_frase_aberta()) fraseLeitor=-1;
   if (okgesto_filtrar(&comLeitorGesto,e,lowerList==1 || comLeitor>=0 ? 0 : -1,0)) return;
   if (leitorAberto) {
     if (comLeitor>=0 && e->type==SDL_KEYDOWN &&
         (e->key.keysym.sym==SDLK_LEFT || e->key.keysym.sym==SDLK_RIGHT)) {
       comAbrirLeitor(comLeitorEp,comLeitor+(e->key.keysym.sym==SDLK_RIGHT ? 1 : -1));
+    } else if (fraseLeitor>=0 && e->type==SDL_KEYDOWN &&
+        (e->key.keysym.sym==SDLK_LEFT || e->key.keysym.sym==SDLK_RIGHT)) {
+      fraseAbrirLeitor(fraseLeitor+(e->key.keysym.sym==SDLK_RIGHT ? 1 : -1));
     } else sinopse_evento(e);
-    if (!sinopse_aberta()) comLeitor=-1;
+    if (!sinopse_aberta()) { comLeitor=-1; fraseLeitor=-1; }
     return;
   }
   // HERO [spec]: a reacao de hoje (BExHu) e a confirmacao de Start over
@@ -4449,6 +4599,15 @@ static void detail_evento_(const SDL_Event *e) {
     if (episodios_menu_pediu_fontes()) {
       episodios_menu_fontes(&pedFontesT, &pedFontesE);
       pedFontes = 1;
+    }
+    // "Play" (E-08, TV): trava o episodio do menu e pede a reproducao, pelo
+    // mesmo caminho do OK no card.
+    if (episodios_menu_pediu_play()) {
+      int mt = 0, me = 0;
+      if (episodios_menu_fontes(&mt, &me)) {
+        detail_selecionar_episodio(mt, me);
+        pedReproduzir = 1; pedReproduzirExterno = 0;
+      }
     }
     return;
   }
@@ -4826,6 +4985,11 @@ static void detail_evento_(const SDL_Event *e) {
       if (comentEp && dur >= NV_HOLD_MS) comentariosEscolher();
     } else if (foco.fileira == SEC_FRASES ||
                (foco.fileira == SEC_COMENTARIOS && foco.coluna-nPilulasCom()==nCartoesCom())) {
+      // Fluxo 02 (Lote 4, x22br): no hero [spec] a frase abre o leitor cheio,
+      // sem a lista de baixo — Esq/Dir dentro dele trocam de frase.
+      if (heroSpecAtivo() && foco.fileira == SEC_FRASES && foco.coluna < seriefrases_n()) {
+        fraseAbrirLeitor(foco.coluna);
+      } else {
       lowerList=foco.fileira==SEC_FRASES ? 2 : 1;
       lowerCursor=lowerList==2 ? foco.coluna : 0;
       lowerScroll=lowerScrollVel=lowerTarget=0;
@@ -4835,6 +4999,7 @@ static void detail_evento_(const SDL_Event *e) {
       if (lowerList==1 && !(ehSerie() && comentEp)) {
         const CatItem *ci=cat_item(idx);
         if (ci) extras_pedir_comentarios_ep(ci->imdb,0,0);
+      }
       }
     } else if (foco.fileira == SEC_COMENTARIOS) {
       int ep=ehSerie() && comentEp, c=foco.coluna-nPilulasCom();
@@ -4899,6 +5064,23 @@ static void detail_evento_(const SDL_Event *e) {
       } else if (dur >= NV_HOLD_MS && ep)
         episodios_menu_visto(idx, ep->temporada, ep->episodio, ep->nome);
       else
+      {
+        // ORBITA V2 (Fluxo 02, E-06): episodio JA VISTO pede "Play from the
+        // beginning" antes de recomecar. A confimacao e a mesma do More
+        // (vcR3S), com o alvo travado no episodio do card — nao no primario.
+        const CatItem *ciEp = cat_item(idx);
+        if (heroSpecAtivo() && ep && ciEp && dur < NV_HOLD_MS &&
+            vistoep_estado(ciEp->imdb, ep->temporada, ep->episodio) == 1 &&
+            !(ciEp->progresso > 0 && ciEp->temporada == ep->temporada && ciEp->episodio == ep->episodio) &&
+            !rewatch_ativa(ciEp->imdb)) {
+          char kick[200], erot[48];
+          heroSpecEpRotulo(erot, sizeof erot, ep->temporada, ep->episodio);
+          if (ep->nome[0]) snprintf(kick, sizeof kick, "%s · %s", erot, ep->nome);
+          else snprintf(kick, sizeof kick, "%s", erot);
+          confObraFixarEx(ciEp, ep->temporada, ep->episodio, 1);
+          rewatchui_confirmar_abrir(ciEp->imdb, kick, 0, ep->temporada, ep->episodio);
+          return;
+        }
         // ISSUE #57, SEGUNDA VOLTA. O toque curto no card do episodio abria a
         // folha de fontes SEMPRE — e este e o card em que uma pessoa aperta OK
         // para retomar uma serie. "Retomar" acabava em "escolha um link de
@@ -4931,6 +5113,7 @@ static void detail_evento_(const SDL_Event *e) {
           // Sem CatEp (foco alem da lista) nao ha episodio para travar.
           pedFontesT = ep->temporada; pedFontesE = ep->episodio;
         } else { pedReproduzir = 1; pedReproduzirExterno = 0; }
+      }
     }
     return;
   }
@@ -4948,9 +5131,31 @@ static void detail_evento_(const SDL_Event *e) {
     else if (faroldetalhe_focado()) { faroldetalhe_focar(0); botao = 0; }
 
     else if (nivel && heroSpecAtivo()) {
-      foco.colunaLembrada[foco.fileira] = foco.coluna;
-      nivel = botao = rolagemDoHero = 0;
-      rolagemAba = rolagemReacao = -1;
+      // A CADEIA DE BACK DE CADA ESTILO (Fluxo 02, Lote 5): Tabs e Showcase
+      // sobem item -> barra de abas -> hero -> fora; Orbit e Stage vao direto
+      // ao hero (no palco, Cima de qualquer fileira volta a ele).
+      // A aba vazia aberta (B-05) e o degrau "item" das Tabs/Showcase: o 1o
+      // Back fecha so o painel e o foco fica no chip; o 2o volta ao hero.
+      if ((estiloTabs() || estiloVitrine()) && foco.fileira == SEC_ABAS_INFO && rolagemAba >= 0) {
+        rolagemAba = rolagemReacao = -1;
+      } else if ((estiloTabs() || estiloVitrine()) && foco.fileira != SEC_ABAS_INFO) {
+        int origem = foco.fileira;
+        foco.colunaLembrada[foco.fileira] = foco.coluna;
+        foco.fileira = SEC_ABAS_INFO;
+        // A aba que corresponde a fileira de onde a pessoa veio (Back de
+        // Episodes pousa no chip Episodes, nao no lembrado de outra secao).
+        int chip = -1;
+        for (int a = 0; a < N_ABAS_ROLAGEM; a++)
+          if (rolagemSecaoDaAba(a) == origem) { chip = a; break; }
+        foco.coluna = chip >= 0 ? chip : foco.colunaLembrada[SEC_ABAS_INFO];
+        if (foco.coluna >= secaoColunas(SEC_ABAS_INFO)) foco.coluna = secaoColunas(SEC_ABAS_INFO) - 1;
+        if (foco.coluna < 0) foco.coluna = 0;
+        rolagemAba = rolagemReacao = -1;
+      } else {
+        foco.colunaLembrada[foco.fileira] = foco.coluna;
+        nivel = botao = rolagemDoHero = 0;
+        rolagemAba = rolagemReacao = -1;
+      }
     }
     else if (carro && carCheia) carCheia = 0;   // tela cheia no topo -> cartao
     else if (trilhaVolta == nVolta) {
@@ -4966,7 +5171,7 @@ static void detail_evento_(const SDL_Event *e) {
   if (nivel == 0 && heroSpecAtivo()) {
     // HERO [spec]: uma linha so, sem wrap. Cima foca a ilha do relogio;
     // Esquerda no primario pede o menu lateral; Baixo entra nas secoes.
-    focoVersao = 0; focoServidor = -1; focoAmigos = 0;
+    focoVersao = 0; focoTrava = 0; focoServidor = -1; focoAmigos = 0;
     if (faroldetalhe_focado()) faroldetalhe_focar(0);
     if (k == SDLK_UP) { if (!e->key.repeat && detail_relogio_navegavel()) pediuRelogio = 1; return; }
     if (k == SDLK_RIGHT) { botao = det_mover(botao, nBotoes(), 1); return; }
@@ -4985,6 +5190,15 @@ static void detail_evento_(const SDL_Event *e) {
         int alvo = foco.colunaLembrada[r];
         if (alvo >= secaoColunas(r)) alvo = secaoColunas(r) - 1;
         if (alvo < 0) alvo = 0;
+      // SHOWCASE (Lote 5 · L3G4Tb): a entrada em Episodes cai no PROXIMO A
+      // VER, nao no episodio lembrado — a vitrine sempre abre no que falta.
+      if (estiloVitrine() && r == SEC_EPISODIOS) {
+        const CatItem *ci = cat_item(idx);
+        for (int q = 0; q < epVisiveis(); q++) {
+          const CatEp *ep = cat_episodio(idx, epAbsoluto(q));
+          if (ep && ci && vistoep_estado(ci->imdb, ep->temporada, ep->episodio) != 1) { alvo = q; break; }
+        }
+      }
         foco.fileira = r; foco.coluna = alvo; nivel = 1;
         rolagemDestino = topoSec[r];
         rolagemDoHero = rolagemDestino > 0 && scrollY < 1 && !anim_politica_reduzida;
@@ -5185,8 +5399,22 @@ static void detail_evento_(const SDL_Event *e) {
       // Antes de assentar em Episodes, Cima desfaz a entrada do hero.
       // A pílula só é o passo anterior depois que Episodes assentou.
       else if ((rolagemTransitando() && foco.fileira == SEC_EPISODIOS) || !moverFileira(-1)) {
+        // Tabs e Showcase (Lote 5): Cima da primeira secao para na barra de
+        // abas, um degrau antes do hero — o mesmo degrau do Back.
+        if ((estiloTabs() || estiloVitrine()) && foco.fileira != SEC_ABAS_INFO) {
+          int origem = foco.fileira;
+          foco.colunaLembrada[foco.fileira] = foco.coluna;
+          foco.fileira = SEC_ABAS_INFO;
+          int chip = -1;
+          for (int a = 0; a < N_ABAS_ROLAGEM; a++)
+            if (rolagemSecaoDaAba(a) == origem) { chip = a; break; }
+          foco.coluna = chip >= 0 ? chip : foco.colunaLembrada[SEC_ABAS_INFO];
+          if (foco.coluna >= secaoColunas(SEC_ABAS_INFO)) foco.coluna = secaoColunas(SEC_ABAS_INFO) - 1;
+          if (foco.coluna < 0) foco.coluna = 0;
+          return;
+        }
         foco.colunaLembrada[foco.fileira] = foco.coluna;
-        nivel = botao = rolagemDoHero = 0;
+        nivel = botao = rolagemDoHero = focoTrava = 0;
       }
     }
     return;
@@ -5941,6 +6169,11 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // cinco telas por quadro e cai para 40 FPS (medido na TCL, 05/10). A ida
   // continua com o tempo do web.
   { alvoPg = nivel >= 1 && !focoNoTopo() ? 1.0f : 0.0f;
+    // B-02/RYnu5: nas Tabs e na vitrine o foco na barra de abas NAO e a pagina
+    // rolada — o hero fica ao fundo (pg 0) com a barra fixa na base. So as
+    // fileiras de conteudo sobem.
+    if (heroSpecAtivo() && (estiloTabs() || estiloVitrine()) && nivel >= 1 &&
+        foco.fileira == SEC_ABAS_INFO && rolagemAba < 0) alvoPg = 0.0f;
 #ifdef NV_TOUCH_UI
     if (toqueDetalhe.livre) alvoPg = scrollY > 1.0f ? 1.0f : 0.0f;
 #endif
@@ -6005,6 +6238,18 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // gesto estava contando. A barra mora na ilha do relogio (ilha_atividade):
   // a pagina nao tem um retangulo de foco unico, e a ilha e o lugar do 2.0
   // para estado em andamento. Os primeiros 150 ms nao contam: e um toque.
+  // E-08: o menu do episodio engole o KEYUP que zeraria o gesto — sem limpar
+  // aqui a pilula "Solte para abrir opcoes 100%" continuava renovada para
+  // sempre por cima do menu aberto.
+  if (episodios_menu_aberto_qualquer()) {
+    // ...e some NA HORA: ilha.c é território de outra pista, então o
+    // cancelamento vai pela API pública — um texto vazio desliga a pilula
+    // no próximo quadro, sem esperar os 400 ms do vencimento. Vale também
+    // quando o KEYUP zerou o gesto antes deste quadro (é o caso do harness:
+    // o menu abre no SOLTE e a pilula de 100% ficava congelada na captura).
+    if (okDesceEm) okLimpar();
+    ilha_atividade("", -1.0f);
+  }
   if (okDesceEm && !okBloqueadoEntrada && !ctx_aberto()) {
     Uint32 dur = agora - okDesceEm;
     int alvoHold = (nivel >= 1 && (foco.fileira == SEC_EPISODIOS || foco.fileira == SEC_TEMPORADAS)) ||
@@ -6165,6 +6410,18 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     // web — `target.closest(".movie-cast-track, ...")`.
     float maxY = docFim - NV_TELA_H;
     alvoY = conteudoSec[foco.fileira] - NV_TELA_H * alvoSec[foco.fileira];
+    // B-02: a barra de abas das Tabs/vitrine nao rola o documento — o hero
+    // fica ao fundo e a barra e desenhada fixa pela estiloBarraAbas. Com uma
+    // aba aberta (rolagemAba >= 0) a rolagem vale normalmente.
+    if (heroSpecAtivo() && (estiloTabs() || estiloVitrine()) &&
+        foco.fileira == SEC_ABAS_INFO && rolagemAba < 0) alvoY = 0.0f;
+    // PALCO: no seletor de secoes, o chip de uma secao com conteudo (fora
+    // Episodes, que o palco desenha fixo) mira a rolagem nela, como se o foco
+    // estivesse dentro dela — a secao em cena entra na tela com o seletor.
+    { int palco = palcoSecaoEmCena();
+      if (foco.fileira == SEC_ABAS_INFO && rolagemAba < 0 && palco >= 0 &&
+          palco != SEC_EPISODIOS && secaoPresente(palco))
+        alvoY = conteudoSec[palco] - NV_TELA_H * alvoSec[palco]; }
     if (!heroSpecAtivo() && epModerno() && (foco.fileira==SEC_EPISODIOS || foco.fileira==SEC_TEMPORADAS)) alvoY=topoSec[SEC_TEMPORADAS]-130;
     // AS FRASES SAO UMA LISTA ALTA DENTRO DE UMA FILEIRA SO, e a rolagem desta
     // pagina so sabe mirar o TOPO da fileira focada. Com seis citacoes o painel
@@ -7107,12 +7364,36 @@ static void heroSpec(float a, float desloc) {
   partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
   meta[0] = 0;
   { const char *g = generoDe(idx), *p = g ? strstr(g, "\xc2\xb7") : NULL;
-    if (p) { p += 2; while (*p == ' ') p++; snprintf(meta, sizeof meta, "%s", p); } }
+    // O primeiro pedaco so sai quando e o ROTULO DO TIPO ("Movie"/"TV Show" e
+    // os originais "Filme"/"Programa de TV" do pacote). Catalogo de addon que
+    // ja chega sem o tipo ("Crime · Drama") fica inteiro — o ref da prancha
+    // comeca em "Crime".
+    int ehTipo = 0;
+    if (p) {
+      size_t n = (size_t)(p - g);
+      while (n && (g[n-1] == ' ')) n--;
+      char pedaco[48];
+      if (n < sizeof pedaco) {
+        memcpy(pedaco, g, n); pedaco[n] = 0;
+        ehTipo = !strcmp(pedaco, "Filme") || !strcmp(pedaco, "Programa de TV") ||
+                 !strcmp(pedaco, i18n("Filme")) || !strcmp(pedaco, i18n("Programa de TV"));
+      }
+    }
+    const char *ini = g;
+    if (p && ehTipo) { ini = p + 2; while (*ini == ' ') ini++; }
+    if (ini) snprintf(meta, sizeof meta, "%s", ini); }
   if (ano[0]) snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", ano);
   nt = ehSerie() ? extras_n_temporadas() : 0;
   if (nt > 0) {
     char q[48];
     snprintf(q, sizeof q, i18n(nt == 1 ? "%d temporada" : "%d temporadas"), nt);
+    // Na prancha em ingles o fragmento e titular ("2 Seasons"); o i18n guarda
+    // a forma corrida ("2 seasons") para uso no meio de frase. Ajusta so aqui.
+    if (!strcmp(idioma_iso(ajustes_idioma()), "en")) {
+      char *w = q;
+      while (*w && ((*w >= '0' && *w <= '9') || *w == ' ')) w++;
+      if (*w >= 'a' && *w <= 'z') *w = (char)(*w - 'a' + 'A');
+    }
     snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? " · " : "", q);
   }
   d.meta = meta;
@@ -7123,7 +7404,11 @@ static void heroSpec(float a, float desloc) {
   if (heroSpecEpisodio(&t, &e)) {
     int de = 0;
     episodioAlvo(&t, &e, &de);
-    snprintf(prim, sizeof prim, i18n("%s T%d:E%d"), i18n(de == 2 ? "Continuar" : "Assistir"), t, e);
+    // STAGE (iqYfG): o episodio sai do primario e vira a pilula grudada nele
+    // ("S2:E2 · 22m left"), entao o botao le so "Continue". Orbit/Tabs/
+    // Showcase mantem o rotulo com o episodio (Lotes 1/2).
+    if (estiloPalco()) snprintf(prim, sizeof prim, "%s", i18n(de == 2 ? "Continuar" : "Assistir"));
+    else snprintf(prim, sizeof prim, i18n("%s T%d:E%d"), i18n(de == 2 ? "Continuar" : "Assistir"), t, e);
   } else snprintf(prim, sizeof prim, "%s", i18n(heroSpecPontoSalvo() ? "Continuar" : "Assistir"));
   if (ci && ehSerie() && rewatch_ativa(ci->imdb)) {
     int rt = 0, re = 0;
@@ -7151,14 +7436,29 @@ static void heroSpec(float a, float desloc) {
     else if (rm >= 60) snprintf(resta, sizeof resta, i18n("faltam %dh%02d"), rm / 60, rm % 60); }
   prog[0] = 0;
   d.progressoPct = -1.0f;
+  d.chipEp = NULL;
   if (resta[0] && ci) {
     heroSpecKicker(kick, sizeof kick);
     snprintf(falta, sizeof falta, "%s", resta);
     snprintf(prog, sizeof prog, "%s%s%s", kick, kick[0] ? " · " : "", falta);
     d.progressoPct = (float)heroSpecRetomadaPct(NULL, NULL) / 100.0f;
+    // STAGE: a linha+trilho debaixo dos botoes nao existe no palco — a
+    // retomada mora na pilula grudada no primario, sem duplicar a leitura.
+    if (estiloPalco()) {
+      int tt = 0, ee = 0;
+      char rot[48];
+      static char chip[160];
+      rot[0] = 0;
+      if (heroSpecEpisodio(&tt, &ee)) heroSpecEpRotulo(rot, sizeof rot, tt, ee);
+      snprintf(chip, sizeof chip, "%s%s%s", rot, rot[0] ? " · " : "", falta);
+      d.chipEp = chip;
+      prog[0] = 0;
+      d.progressoPct = -1.0f;
+    }
   }
   d.progresso = prog;
   d.sinopse = sinopseDe(idx);
+  d.vitrine = estiloVitrine();
   // Com um overlay do hero aberto (nota, confirmacao, ficha) o foco mora nele:
   // a linha fica em repouso e sem etiqueta (BExHu, vcR3S, NjJ50).
   { int relogio = ilha_relogio_focado() || dethero_nota_aberta() || rewatchui_confirmar_aberta() ||
@@ -7169,9 +7469,18 @@ static void heroSpec(float a, float desloc) {
   d.maisOculto = detmais_visivel() >= .003f;
   { int move = desloc != 0.0f && !gfx_transformado();
     if (move) gfx_transformar(0, 0, 1, 0, desloc);
+    // STAGE: o bloco do hero senta DENTRO da moldura (x 160 contra 120) — o
+    // deslocamento horizontal e constante e entra na mesma transformacao.
+    float dxPalco = estiloPalco() ? 40.0f : 0.0f;
+    int moveX = dxPalco != 0.0f && !gfx_transformado();
+    if (moveX) gfx_transformar(0, 0, 1, dxPalco, 0);
     dethero_desenhar(&d, a, &heroSpecSaida);
+    if (moveX) gfx_sem_transformar();
     if (move) gfx_sem_transformar(); }
-  for (b = 0; b < DET_HERO_N; b++) heroSpecSaida.botao[b].y += desloc;
+  for (b = 0; b < DET_HERO_N; b++) {
+    heroSpecSaida.botao[b].y += desloc;
+    if (estiloPalco()) heroSpecSaida.botao[b].x += 40.0f;
+  }
   maisAncora = heroSpecSaida.botao[DET_HERO_MAIS];
   if (a > 0.3f)
     for (b = 0; b < n; b++) {
@@ -10443,6 +10752,7 @@ static void ponteiroDetalhe(int r, int c) {
   rolagemReacao = -1;
   nivel = 1;
   foco.fileira = r; foco.coluna = c; foco.colunaLembrada[r] = c;
+  vitrinePtrFoco = (r == SEC_ABAS_INFO);
 }
 // Altura da area clicavel de um item da secao; 0 = secao que o ponteiro nao
 // foca por item (desenho unico, lista interna com foco proprio).
@@ -10586,12 +10896,27 @@ static void menuDeVisto(Uint32 agora) {
 }
 
 static float secaoAlpha(int r) { return secA[r]; }
+// PALCO (D-02/D-05): a secao em cena e a do foco — ou a do chip em que a
+// pessoa esta no seletor de secoes, ou a da aba aberta. -1 = fora do palco.
+static int palcoSecaoEmCena(void) {
+  if (!heroSpecAtivo() || !estiloPalco() || nivel < 1) return -1;
+  if (foco.fileira == SEC_ABAS_INFO) return rolagemSecaoDaAba(foco.coluna);
+  if (rolagemAba >= 0) return rolagemAba;
+  return foco.fileira != SEC_TEMPORADAS ? foco.fileira : -1;
+}
 // Shared reveal (revela.h): alpha plus the NV_ENTRA_DY lift, 70 ms per screen
 // row, so the sections on screen at the open arrive as a wave and the ones
 // scrolled into view later still enter instead of popping in.
 static float secaoEntra(int r, Uint32 agora) {
   float y = conteudoSec[r] - scrollY;
   if (heroSpecAtivo()) {
+    // O palco desenha a secao em cena em coordenadas fixas (episodios, painel
+    // vazio, seletor): ela nao depende da rolagem do documento, que fica na
+    // linha Sobre enquanto o foco anda pelos chips do seletor.
+    int palco = palcoSecaoEmCena();
+    if (palco == SEC_EPISODIOS && secaoPresente(SEC_EPISODIOS)) return r == SEC_EPISODIOS;
+    if (palco >= 0 && !secaoPresente(palco)) return r == SEC_ABAS_INFO;
+    if (palco >= 0 && foco.fileira == SEC_ABAS_INFO) return r == palco;
     y = topoSec[r] - scrollY;
     return r != SEC_TEMPORADAS && secaoPresente(r) && y < NV_TELA_H && y + alturaSecao(r) > 0;
   }
@@ -10735,6 +11060,54 @@ static void desenhaLowerList(float a) {
 
 #include "homem6.h"
 #include "detail_rolagem.inc"
+
+// A BARRA DE ABAS DO ESTILO TABS (Fluxo 02, Lote 5 · xVVYl/RYnu5): os mesmos
+// chips da linha "Sobre", ancorados na BASE do hero enquanto o foco esta nele
+// (nivel 0). Depois que a rolagem entra, a linha canonica dentro do documento
+// assume — a barra fixa e so a ponte entre o hero e a primeira secao. Toque
+// e foco usam a propria fileira SEC_ABAS_INFO, que ja existe.
+static void estiloBarraAbas(float a) {
+  if ((!estiloTabs() && !estiloVitrine()) || rolagemTransitando()) return;
+  // Com o foco dentro de uma fileira de conteudo a barra fixa sai: quem manda
+  // e a linha canonica da secao dentro do documento. Na barra (ou no hero)
+  // ela fica — e e la que o foco da aba vive nas Tabs/vitrine.
+  if (nivel && foco.fileira != SEC_ABAS_INFO) return;
+  if (nivel && rolagemAba >= 0) return;
+  // S-01/S-03 (pWA1G/eMZh8): na vitrine a barra são os 7 cartões ricos com
+  // prévia, não os chips de texto — eles substituem o chip como um todo.
+  if (estiloVitrine()) { vitrineCartoes(a); return; }
+  // B-03/B-04 (nGLkT): a ilha "Mais opções" sobe por cima da página — a barra
+  // fixa de abas sai de cena enquanto ela está visível (abertura, aberta e
+  // saída), como nas pranchas; o mesmo portão do botão More do hero.
+  if (detmais_visivel() >= .003f) return;
+  const int n = N_ABAS_ROLAGEM - !ehSerie();
+  float largura[N_ABAS_ROLAGEM], total = 12 + (n - 1) * NV_SP_ICON_LABEL;
+  for (int c = 0; c < n; c++) {
+    largura[c] = txt_largura(ROL_TXT(LABEL), rolagemRotulo(rolagemSecaoDaAba(c))) + 2 * NV_SP_BLOCKS;
+    total += largura[c];
+  }
+  float escala = fminf(1, ROL_W / total);
+  float y = NV_TELA_H - NV_SP_TV_SAFE - 68.0f;
+  rolagemCor((GfxRect){ ROL_X, y, total * escala, 68 }, NV_R_PILL, NV_C_GLASS_SEG, a);
+  float x = ROL_X + 6;
+  for (int c = 0; c < n; c++) {
+    GfxRect chip = { x, y + 6, largura[c] * escala, 56 };
+    const char *s = rolagemRotulo(rolagemSecaoDaAba(c));
+    int f = nivel && focus_indice(&foco, SEC_ABAS_INFO, c);
+    if (f) {
+      float cr, cg, cb;
+      ajustes_acento(&cr, &cg, &cb);
+      gfx_sombra_caixa(chip, chip.h / 2, 0, 12, NV_BLUR_SURFACE, NV_C_ACCENT_GLOW);
+      gfx_cor(chip, .5f, cr, cg, cb, a);
+    }
+    TxtEstilo estilo = f ? txt_papel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_S_WEIGHT) : ROL_TXT(LABEL);
+    TxtLinha l = txt_linha_corta_bruta(estilo, s, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, chip.w - 12);
+    txt_desenhar_alpha(l, chip.x + (chip.w - l.w) / 2, chip.y + (chip.h - l.h) / 2,
+                       a * (f ? 1.0f : GFX_TOK_A(NV_C_GLASS_FG_62)));
+    ponteiro_alvo(chip.x, chip.y, chip.w, chip.h, ponteiroDetalhe, NULL, SEC_ABAS_INFO, c);
+    x += chip.w + NV_SP_ICON_LABEL;
+  }
+}
 
 static void desenhaSecao(int r, float a, Uint32 agora) {
   if (corpoSobArte()) return;
@@ -11395,7 +11768,7 @@ static void detail_desenhar_(Uint32 agora) {
 #endif
   detalheFundo(s);
   if (heroSpecAtivo() && !carDesenhaFundo()) rolagemVeus(s);
-  if (heroSpecAtivo() && !rolagemTransitando() && pg > .85f)
+  if (heroSpecAtivo() && !estiloPalco() && !estiloVitrine() && !rolagemTransitando() && pg > .85f)
     rolagemLogo(a2 * anim_clamp((pg-.85f)/.15f,0,1));
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo() && !heroServidor() && !carDesenhaFundo() && trailerFade<.005f) {
@@ -11459,8 +11832,24 @@ static void detail_desenhar_(Uint32 agora) {
           dyHero = -rolagemSubida();
           aRola = rolagemTransitando() ? anim_clamp(1-rolagemEntrada/.4f,0,1) : 1-pg;
           if (nivel && !rolagemTransitando() && !anim_politica_reduzida) aRola = 0;
+          // B-02/RYnu5: com o foco na barra de abas das Tabs/vitrine o hero
+          // NAO apaga — ele e o fundo vivo da barra (pg fica em 0).
+          if (nivel && (estiloTabs() || estiloVitrine()) && foco.fileira == SEC_ABAS_INFO &&
+              rolagemAba < 0 && pg < .05f) aRola = 1.0f;
         }
-        heroWeb(a2 * k * f * aCar * aRola, dyHero + (saindo ? (1.0f - a2) * NV_TELA_H * 0.05f : 0.0f) + c * NV_CINEMA_DESCE + dyCar);
+        // B-01/S-01 (UWN9a): nas Tabs e na vitrine o hero sobe 100 px em
+        // repouso, abrindo a faixa da barra/cartoes na base sem cobrir a
+        // sinopse. A rolagem continua mandando assim que entra.
+        // O erguimento vale no hero E na barra de abas: com o foco nos chips a
+        // sinopse nao pode invadir a faixa da barra (RYnu5) — o bloco inteiro
+        // sobe os mesmos 100 px. So a rolagem o devolve.
+        // Tabs: o hero sobe 100 px em repouso e com o foco na barra, abrindo
+        // a faixa dos chips sem cobrir a sinopse. Na vitrine NAO: a coluna
+        // pWA1G ancora no topo (y 190) por si mesma, e os cartoes ricos da
+        // base nunca disputam com ela.
+        float dyEstilo = heroSpecAtivo() && estiloTabs() &&
+                         (!nivel || (foco.fileira == SEC_ABAS_INFO && rolagemAba < 0)) ? -100.0f : 0.0f;
+        heroWeb(a2 * k * f * aCar * aRola, dyHero + dyEstilo + (saindo ? (1.0f - a2) * NV_TELA_H * 0.05f : 0.0f) + c * NV_CINEMA_DESCE + dyCar);
         heroDx = 0.0f;
       } else {
         heroWeb(NV_TXTGATE_AQUECER, -scrollY + NV_TELA_H * 0.05f);
@@ -11528,6 +11917,10 @@ static void detail_desenhar_(Uint32 agora) {
   maisDesenhar();
   reacaoPendente(s);
   if (amtui_aberta()) { ponteiro_camada(); amtui_desenhar(agora); }
+  // Tabs e Showcase: a barra de abas/entradas fixa na base do hero. No hero
+  // (nivel 0) ela e a ponte para as secoes; depois da entrada, a linha
+  // canonica dentro do documento assume.
+  if ((estiloTabs() || estiloVitrine()) && heroSpecAtivo()) estiloBarraAbas(a2);
   heroSpecOverlays();
   if (sinopse_aberta()) sinopse_desenhar();
 }
@@ -11658,6 +12051,7 @@ int detail_pediu_fontes_ep(int *t, int *e) {
 int detail_pediu_explorar(void)   { int v = pedExplorar;   pedExplorar = 0;
                                     pedExplorarSelo = -1; pedExplorarSeloId = 0;
                                     pedExplorarFio[0] = 0; return v; }
+int detail_pediu_estilo_pagina(void) { int v = pedEstiloPagina; pedEstiloPagina = 0; return v; }
 // Versao com destino: devolve o tipo do selo (FP_SELO_*), o id e o fio que o
 // Farol resolveu, para o roteador abrir a toca filtrada (FAROL46B/F).
 int detail_pediu_explorar_selo_id(int *tipo, char *fio, size_t capFio, int32_t *seloId) {

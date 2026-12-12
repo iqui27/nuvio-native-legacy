@@ -110,9 +110,18 @@ size_t nv_rec_url_copiar(char *dst, size_t tam) {
   return n < tam ? n : tam - 1;
 }
 
+#ifdef NV_SHOT_HOOKS
+// Flag de captura: "Recommend to a friend" depende do serviço de recados
+// configurado; no harness a prancha quer a linha sem servidor algum.
+static int shotAtivoRec;
+void nvbackend_shot_rec_ativo(int v) { shotAtivoRec = v; }
+#endif
 int nv_rec_url_ativo(void) {
   char tmp[8];
   nv_rec_url_copiar(tmp, sizeof tmp);
+#ifdef NV_SHOT_HOOKS
+  if (shotAtivoRec) return 1;
+#endif
   return tmp[0] != 0;
 }
 

@@ -6415,6 +6415,14 @@ static int okCanceladoFiltrar(const SDL_Event *e) {
   return 0;
 }
 
+static void abrirEstiloPaginaDetalhe(void) {
+  detail_fechar();
+  ajustes_abrir_no_estilo_pagina();
+  if (tela == TELA_AJUSTES) ajustes_iniciar();
+  else abrirTelaFilha(TELA_AJUSTES);
+  menu_definir_destino(MENU_AJUSTES);
+}
+
 void app_evento(const SDL_Event *e) {
   // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela
   // (okgesto.h). PRIMEIRO de tudo: nenhum atalho ou painel abaixo pode comer
@@ -7033,6 +7041,9 @@ void app_evento(const SDL_Event *e) {
       int32_t seloId = 0;
       if (detail_aberto() && detail_pediu_explorar_selo_id(&seloTipo, fio, sizeof fio, &seloId))
         abrirExplorarSelo(seloTipo, fio, seloId); }
+    // More › Page style (Fluxo 02, P-01): a pagina fecha e Ajustes abre com o
+    // foco na opcao, como o atalho de Ajustes da busca (SPOT_AJUSTE).
+    if (detail_aberto() && detail_pediu_estilo_pagina()) abrirEstiloPaginaDetalhe();
     return;
   }
   // O MENU DO CARTAZ ABERTO PELO PAINEL (segurar OK numa linha de Salvos)
@@ -8927,6 +8938,8 @@ static void rotearDetalhe(void) {
       nomeParaFolha(); stream_folha_abrir();
       stream_folha_servidor(detail_fonte_servidor());
     }
+    // Drena tambem em app_atualizar() (ex.: escolha via menu nativo detmais_pediu_nativa()).
+    if (detail_pediu_estilo_pagina()) abrirEstiloPaginaDetalhe();
   }
 }
 #ifdef NV_SHOT_HOOKS

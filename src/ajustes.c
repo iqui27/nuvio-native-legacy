@@ -1028,6 +1028,9 @@ typedef enum {
   // Android PCM surround downmix. Device-local and disabled by default; append-only.
   AJ_ANDROID_ESTEREO,
   AJ_DET_PROG_TRILHA,
+  // Fluxo 02 · P-01 (Kfdu2): o estilo da pagina de detalhe do titulo na TV.
+  // 0 Orbit (padrao) · 1 Tabs · 2 Stage · 3 Showcase. Por aparelho/perfil.
+  AJ_PAGINA_ESTILO,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1740,6 +1743,7 @@ static const char *V_CONEXOES[] = { "Automático", "Ligado", "Desligado" };
 static const char *V_GUIA_FONTE[] = { "Todas as fontes", "Xtream", "M3U", "Stalker", "Addons" };
 static const char *V_AUTO_LIGA[] = { "Ligado", "Desligado", "Automático" };
 static const char *V_DET_PROG[] = { "Barras", "Trilha" };
+static const char *V_PAGINA_ESTILO[] = { "Órbita", "Abas", "Palco", "Vitrine" };
 static const Opcao OPCOES[AJ_N] = {
   ESC("Qualidade máxima",           V_QUALIDADE, 4),
   ESC("Dolby Vision",               V_LIGA, 2),
@@ -2373,6 +2377,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Remover kit de Home"),
   ESC("Downmix estéreo Android", V_LIGA, 2),
   ESC("Progresso da temporada", V_DET_PROG, 2),
+  ESC("Estilo de página", V_PAGINA_ESTILO, 4),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2823,6 +2828,7 @@ static const char *CHAVE[] = {
   "-kitHomeRemover",
   "androidStereoDownmixLocal",
   "detalheProgressoTrilhaLocal",
+  "paginaEstiloLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3425,6 +3431,7 @@ void ajustes_abrir_no_layout(void) { abrirNoLayout = 1; }
 void ajustes_abrir_no_vidro(void) { abrirNoVidro = 1; }
 void ajustes_abrir_no_trakt(void) { abrirNoTrakt = 1; }
 void ajustes_abrir_no_gosto(void) { abrirNoGosto = 1; ajustes_abrir_opcao(AJ_FAROL_RECOMENDAR); }
+void ajustes_abrir_no_estilo_pagina(void) { ajustes_abrir_opcao(AJ_PAGINA_ESTILO); }
 void ajustes_abrir_na_espera_fonte(void) { abrirNaEspera = 1; }
 static int abrirNoGuia, guiaDaNovidades, pediuNovidades;
 static int abrirNoByok;
@@ -4981,6 +4988,8 @@ int ajustes_data_completa(void)       { return lig(AJ_DET_DATA_CHEIA); }
 int ajustes_detalhe_elenco_visto(void) { return lig(AJ_DET_ELENCO_VISTO); }
 int ajustes_detalhe_topo(void) { return valor[AJ_DET_TOPO] >= 0 && valor[AJ_DET_TOPO] < 3 ? valor[AJ_DET_TOPO] : 0; }
 int ajustes_detalhe_progresso_trilha(void) { return valor[AJ_DET_PROG_TRILHA] == 1; }
+// PAGINA_ESTILO_ORBITA/TABS/PALCO/VITRINE de ajustes.h.
+int ajustes_pagina_estilo(void) { return valor[AJ_PAGINA_ESTILO]; }
 float ajustes_detalhe_veu(void)       { int v = valor[AJ_DET_VEU]; return (v < 0 ? 0 : v > 100 ? 100 : v) / 100.0f; }
 int   ajustes_trailer_auto(void)      {
 #ifdef NV_TIZEN3_LITE
@@ -7934,6 +7943,7 @@ int ajustes_aplicar_blob(const char *json) {
 // que uma chave a menos.
 static int somenteDesteAparelho(int op) {
   if (op == AJ_DET_PROG_TRILHA) return 1;
+  if (op == AJ_PAGINA_ESTILO) return 1;
   if (ajLegendaPrincipal(op) || ajLegendaSecundaria(op)) return 1;
   if (op >= AJ_FALHA_PROVEDORES && op < AJ_N) return 1;
   if (op == AJ_ICONE_APP || op == AJ_LOGO_APP || op == AJ_ABERTURA) return 1;
@@ -10488,6 +10498,9 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_DET_META_EXT: return "Usa o addon de metadados como fonte da ficha e dos episódios quando ele responde para o título. Sem addon que responda — ou com \"usar sempre o Cinemeta\" ligado — nada muda.";
     case AJ_DET_DATA_CHEIA: return "Escreve a data de estreia por extenso em vez de só o ano.";
     case AJ_DET_VEU: return "Quanto a vinheta escura cobre a arte na tela do título. Cem por cento é o padrão; zero mostra a arte limpa — o texto pode ficar difícil de ler sobre cenas claras.";
+    // Kfdu2 (Fluxo 02, Lote 5): a descrição medida na prancha, já traduzida
+    // para os 29 idiomas na tabela de i18n.
+    case AJ_PAGINA_ESTILO: return "Como a página de um título abre. Órbita: hero completo, uma rolagem. Abas: hero com abas. Palco: uma seção por vez. Vitrine: cada seção como uma vitrine.";
     case AJ_DET_TRAILER_AUTO:
 #if defined(NV_TPK) && NV_TRAILER_CONTINUA_DETALHE
       // O trailer do cartaz continua na pagina (detail_abrir), com o som do
@@ -14928,6 +14941,10 @@ int ajustes_teste_focar_opcao(int op) {
   }
   return 0;
 }
+
+// O id interno da opcao "Estilo de página" (P-01), para a captura do Fluxo 02
+// nao copiar o enum privado.
+int ajustes_teste_op_pagina_estilo(void) { return AJ_PAGINA_ESTILO; }
 
 // Inventario das previas: a i-esima opcao visivel da TELA (op, categoria,
 // chave do disco e rotulo) e a cena dela desenhada sozinha num instante fixo.

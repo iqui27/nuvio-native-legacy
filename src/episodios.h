@@ -40,6 +40,9 @@ void episodios_menu_desenhar(void);
 // 1 uma vez, quando a pessoa escolheu "Fontes deste episodio" no menu. Quem
 // chamou decide o que abrir — o menu nao conhece a folha de fontes.
 int  episodios_menu_pediu_fontes(void);
+// 1 uma vez, quando a pessoa escolheu "Play" no menu do episodio da TV
+// (E-08). O episodio alvo e o mesmo de episodios_menu_fontes.
+int  episodios_menu_pediu_play(void);
 // T/E do episodio que o menu tinha por alvo quando a folha foi pedida
 // (0/0 no menu de temporada). A escolha na folha vale para ele, nao para o
 // foco que a pagina de detalhe ja perdeu (#513).

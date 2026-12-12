@@ -14,6 +14,7 @@
 #define musicaui_previa_faixa musPreviaFaixaFixture
 #define ajustes_nota_episodio ajustesNotaEpFixture
 #define badge_imdb badgeImdbFixture
+#define txt_linha_corta_bruta txtLinhaFixture
 #ifdef NV_TESTE_SEM_CORRECAO
 // Estado anterior a correcao: a trilha nao tinha deslocamento nenhum — a pilula
 // focada fora da primeira tela ficava sem desenho e sem alvo.
@@ -53,8 +54,25 @@ float badgeImdbFixture(float x, float y, int nota, int escuro, float a) {
   badgeImdbUltimaNota = nota;
   return 0;
 }
+
+// R4: o desenho de texto passa por aqui — a regressao procura o numero grande
+// da nota ("8.3"/"7.1"/"7.0") e o rotulo Trakt na saida real dos caminhos.
+static char txtReg[160][192];
+static int txtN = 0;
+static void txtReset(void) { txtN = 0; }
+static int txtTem(const char *s) {
+  for (int i = 0; i < txtN; i++) if (!strcmp(txtReg[i], s)) return 1;
+  return 0;
+}
 #include <assert.h>
 #include "dados.h"
+
+TxtLinha txtLinhaFixture(TxtEstilo estilo, const char *s, int r, int g, int b, int a, float maxW) {
+  (void)estilo; (void)r; (void)g; (void)b; (void)a; (void)maxW;
+  if (txtN < 160 && s) { snprintf(txtReg[txtN], sizeof txtReg[0], "%s", s); txtN++; }
+  TxtLinha z = {0, 0, 0, 0, 0};
+  return z;
+}
 
 // Trilhas: album pronto com 3 faixas, todas com previa tocavel por padrao.
 static int musPreviaRet = 1, musAberto = 0, musPreviaTocada = 0;
@@ -71,7 +89,8 @@ MusEstado musEstadoFixture(const char *imdb, int temp, MusAlbum *out) {
   }
   return MUS_PRONTO;
 }
-int musFaixasFixture(const char *imdb, int temp) { (void)imdb; (void)temp; return 3; }
+static int musFaixas = 3;
+int musFaixasFixture(const char *imdb, int temp) { (void)imdb; (void)temp; return musFaixas; }
 void musPedirFixture(const char *imdb, const char *titulo, int ano, int temp) {
   (void)imdb; (void)titulo; (void)ano; (void)temp;
 }
@@ -622,6 +641,101 @@ int main(void) {
     printf("%s: R5 reserva Trakt respeita a preferencia por fonte (so-Trakt visivel, tudo-off oculto)\n",
            r5 ? "PASS" : "FAIL");
     falhas += !r5;
+  }
+
+  // ---- R4: preferencia de nota nos seis caminhos novos L3-6 (pilulas de
+  // meta/foco do palco/vitrine/orbita, nota grande da vitrine e reserva so-Trakt) ----
+  {
+    serieCom(1);
+    CatEp epR[3] = {{0}};
+    for (int i = 0; i < 3; i++) {
+      epR[i].temporada = 1; epR[i].episodio = i + 1;
+      epR[i].notaImdb = 83; epR[i].nota = 71;
+      snprintf(epR[i].duracao, sizeof epR[i].duracao, "44min");
+    }
+    cat_definir_episodios(0, epR, 3);
+    temporada = 0; xtAtivo = 0;
+    aberto = 1; saindo = 0; nivel = 1; carro = 0;
+    foco.fileira = SEC_EPISODIOS; foco.coluna = 0;
+    foco.colunaLembrada[SEC_EPISODIOS] = 0;
+    const CatItem *ci = cat_item(idx);
+
+    int cnt[4][4], t83[4] = {0}, t71[4] = {0}, t70[4] = {0};
+    for (int estado = 0; estado < 4; estado++) {
+      // 0 = ambas ligadas, 1 = so TMDB, 2 = nenhuma (com extras ativo), 3 = so Trakt (extras E1=70)
+      notaEpImdb = (estado == 0);
+      notaEpTmdb = (estado == 0 || estado == 1);
+      notaEpTrakt = (estado == 3);
+      xtAtivo = (estado >= 2);
+      txtReset();
+      badgeImdbChamadas = 0; rolagemOrbit(SEC_EPISODIOS, ci, 300.0f, 1.0f); cnt[estado][0] = badgeImdbChamadas;
+      badgeImdbChamadas = 0; palcoEpisodios(ci, 1.0f); cnt[estado][1] = badgeImdbChamadas;
+      badgeImdbChamadas = 0; vitrineEpisodios(ci, 1.0f); cnt[estado][2] = badgeImdbChamadas;
+      badgeImdbChamadas = 0; vitrineCartoes(1.0f); cnt[estado][3] = badgeImdbChamadas;
+      t83[estado] = txtTem("8.3");
+      t71[estado] = txtTem("7.1");
+      t70[estado] = txtTem("7.0");
+    }
+
+    // Verifica rolagemDesenhaMetaEp diretamente sem meta para capturar "Trakt 7.0" / silencio total
+    notaEpImdb = 0; notaEpTmdb = 0; notaEpTrakt = 1; xtAtivo = 1;
+    txtReset(); badgeImdbChamadas = 0;
+    rolagemDesenhaMetaEp(&epR[0], "", 0.0f, 0.0f, 620.0f, 0, 1.0f);
+    int metaSoTrakt = txtTem("Trakt 7.0") && !txtTem("TMDB 7.1") && badgeImdbChamadas == 0;
+
+    notaEpTrakt = 0;
+    txtReset(); badgeImdbChamadas = 0;
+    rolagemDesenhaMetaEp(&epR[0], "", 0.0f, 0.0f, 620.0f, 0, 1.0f);
+    int metaTudoOff = !txtTem("Trakt 7.0") && !txtTem("TMDB 7.1") && badgeImdbChamadas == 0;
+
+    xtAtivo = 0; notaEpImdb = 1; notaEpTmdb = 1; notaEpTrakt = 0;
+
+    int ambas = cnt[0][0] >= 1 && cnt[0][1] >= 1 && cnt[0][2] >= 1 && t83[0] && !t71[0];
+    int soTmdb = !cnt[1][0] && !cnt[1][1] && !cnt[1][2] && t71[1] && !t83[1];
+    int nenhuma = !cnt[2][0] && !cnt[2][1] && !cnt[2][2] && !t83[2] && !t71[2] && !t70[2] && metaTudoOff;
+    int soTrakt = !cnt[3][0] && !cnt[3][1] && !cnt[3][2] && t70[3] && !t83[3] && !t71[3] && metaSoTrakt;
+
+    printf("SONDA-R4 orbita=%d/%d/%d/%d palco=%d/%d/%d/%d vitrine=%d/%d/%d/%d t83=%d%d%d%d t71=%d%d%d%d t70=%d%d%d%d metaTrakt=%d metaOff=%d\n",
+           cnt[0][0], cnt[1][0], cnt[2][0], cnt[3][0],
+           cnt[0][1], cnt[1][1], cnt[2][1], cnt[3][1],
+           cnt[0][2], cnt[1][2], cnt[2][2], cnt[3][2],
+           t83[0], t83[1], t83[2], t83[3],
+           t71[0], t71[1], t71[2], t71[3],
+           t70[0], t70[1], t70[2], t70[3],
+           metaSoTrakt, metaTudoOff);
+    int r4 = ambas && soTmdb && nenhuma && soTrakt;
+    printf("%s: R4 preferencia de nota (incl. so-Trakt) respeitada nos seis caminhos novos L3-6 (orbita/palco/vitrine/cartoes)\n",
+           r4 ? "PASS" : "FAIL");
+    falhas += !r4;
+  }
+
+  // ---- Vitrine: o cartao Music permanece, a legenda depende do album ----
+  {
+    serieCom(1);
+    temporada = 0;
+    char doze[48], uma[48];
+    snprintf(doze, sizeof doze, i18n("%d faixas"), 12);
+    snprintf(uma, sizeof uma, i18n("%d faixas"), 1);
+
+    musFaixas = 0;
+    txtReset();
+    vitrineCartoes(1.0f);
+    int nSemTotal = txtN;
+    int cartaoSemTotal = txtTem(rolagemRotulo(SEC_MUSICAS));
+
+    musFaixas = 12;
+    txtReset();
+    vitrineCartoes(1.0f);
+    int dozeExibidas = txtTem(doze);
+    int semLegenda = cartaoSemTotal && txtN == nSemTotal + 1;
+
+    musFaixas = 1;
+    txtReset();
+    vitrineCartoes(1.0f);
+    int umaExibida = txtTem(uma);
+    printf("%s: cartao Music exibe a contagem real (12 e 1) e omite a legenda sem total (12=%d 1=%d semLegenda=%d)\n",
+           dozeExibidas && umaExibida && semLegenda ? "PASS" : "FAIL", dozeExibidas, umaExibida, semLegenda);
+    falhas += !(dozeExibidas && umaExibida && semLegenda);
   }
 
   printf(falhas ? "RESULT: FAIL (%d)\n" : "RESULT: PASS\n", falhas);

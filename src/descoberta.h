@@ -165,6 +165,7 @@ int desc_imdb_para(const char *id, int serie, char *tt, size_t n);   // para art
 // segundo consumidor, e duplicar a lista de meses era pedir para as duas
 // divergirem. Entrada fora do padrao ISO sai como veio.
 void desc_data_extenso(const char *iso, char *dst, size_t tam);
+void desc_data_relativa(const char *iso, char *dst, size_t tam);
 
 // Nome de genero em portugues ("Action" -> "Ação"). O Cinemeta e o catalogo do
 // pacote guardam os generos em INGLES, e eles apareciam crus numa interface em

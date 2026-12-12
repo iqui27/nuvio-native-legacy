@@ -526,8 +526,12 @@ static void cheios(void) {
   mover(SDLK_RETURN,1);
   CONF(sinopse_shot_comentario(&protegido)==1 && !protegido,"OK deliberado revela apenas no leitor");
   gravarPng("prova","comments-leitor-revelado");
+  // Lote 4 (C-05, Fi5Mo): revelado, o foco do leitor e a pilula "Mark as
+  // helpful" — o OK marca e o leitor fica; Back fecha e devolve a lista.
   mover(SDLK_RETURN,1);
-  CONF(!sinopse_aberta(),"após revelar, OK fecha o leitor e devolve o foco à lista");
+  CONF(sinopse_aberta() && sinopse_shot_util()==1,"após revelar, OK marca como útil e mantém o leitor");
+  mover(SDLK_ESCAPE,1);
+  CONF(!sinopse_aberta(),"após revelar, Back fecha o leitor e devolve o foco à lista");
   mover(SDLK_RETURN,1);
   CONF(sinopse_shot_comentario(&protegido)==1 && protegido,"reabrir na mesma linha mantém o spoiler protegido");
   CONF(tocarRevelar() && sinopse_shot_comentario(&protegido)==1 && !protegido,
@@ -589,7 +593,10 @@ static int tocarRevelar(void) {
   int n=ponteiro_teste_lista(&alvos);
   for (int i=n-1;i>=0;i--) {
     const PonteiroAlvo *a=&alvos[i];
-    if (a->focar || !a->ativar || a->y<400 || a->y>700 || fabsf(a->x+a->w*.5f-954)>2) continue;
+    // Fluxo 02 (Lote 4, uChfo): a pilula "Reveal comment" do leitor novo fica
+    // na base esquerda do painel — estreita e baixa, longe do alvo de tela
+    // cheia que fecha o leitor.
+    if (a->focar || !a->ativar || a->w>600 || a->h<40 || a->h>80 || a->y<600 || a->y>800) continue;
     tocarCentro(a);
     return 1;
   }

@@ -652,6 +652,12 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { NV_TXT_FLOW00_INITIAL_SIZE, PESO_UI(NV_TXT_HERO_WEIGHT) },   // TXT_PAPEL_FLOW00_INITIAL
   { NV_TXT_ROW_SIZE, PESO_UI(NV_TXT_ROW_WEIGHT) },         // TXT_PAPEL_ROW
   { NV_TXT_ROW_SIZE, PESO_UI(NV_TXT_ROW_FOCUS_WEIGHT) },   // TXT_PAPEL_ROW_FOCUS
+  { 34, PESO_BOLD    },   // TXT_PAPEL_T34B
+  { 34, PESO_REGULAR },   // TXT_PAPEL_T34
+  { 44, PESO_REGULAR },   // TXT_PAPEL_T44
+  { 28, PESO_MEDIUM  },   // TXT_PAPEL_T28M
+  { 22, PESO_BOLD    },   // TXT_PAPEL_T22B
+  { 16, PESO_BOLD    },   // TXT_PAPEL_T16B
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
@@ -673,6 +679,12 @@ static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {
   { NV_TXT_FLOW00_INITIAL_SIZE, NV_TXT_HERO_WEIGHT, TXT_PAPEL_FLOW00_INITIAL },
   { NV_TXT_ROW_SIZE, NV_TXT_ROW_WEIGHT, TXT_PAPEL_ROW },
   { NV_TXT_ROW_SIZE, NV_TXT_ROW_FOCUS_WEIGHT, TXT_PAPEL_ROW_FOCUS },
+  { 34, 700, TXT_PAPEL_T34B },
+  { 34, 400, TXT_PAPEL_T34 },
+  { 44, 400, TXT_PAPEL_T44 },
+  { 28, 500, TXT_PAPEL_T28M },
+  { 22, 700, TXT_PAPEL_T22B },
+  { 16, 700, TXT_PAPEL_T16B },
 };
 
 TxtEstilo txt_papel(int corpo, int peso) {

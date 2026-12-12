@@ -159,6 +159,9 @@ static float ajCenaTroca(int quadro, int sec, int op, float x, float y, float w,
 enum {
   AJC_HOME_ESTILO = 0, AJC_HOME_FILEIRAS, AJC_HOME_BARRA, AJC_HOME_PERFIL,
   AJC_TIT_APARECE, AJC_TIT_NOTAS, AJC_TIT_DADOS, AJC_TIT_BUSCA,
+  AJC_APA_TITULO,   // o bloco "Pagina do titulo" promovido a Aparencia (Kfdu2):
+                    // trilha de progresso e blur de spoilers — a cena e a da
+                    // pagina, mas a classe precisa ser outra (um bloco, uma cena)
   AJC_CAR_FOCO, AJC_CAR_FORMA, AJC_CAR_ORIGEM,
   AJC_TRL_ONDE, AJC_TRL_SOM,
   AJC_APA_VIDRO, AJC_APA_MOVIMENTO, AJC_APA_FILEIRAS,
@@ -188,7 +191,8 @@ static int ajCenaSecao(int op) {
     case AJ_MENU_ESPORTES: case AJ_MENU_PERFIL: case AJ_RAIL_BLUR: case AJ_DESCOBRIR: case AJ_MIC_BUSCA: case AJ_PECA: case AJ_PECA_PAREAR:
       return AJC_HOME_BARRA;
     case AJ_PS_FUNDO: case AJ_PS_CONTINUAR: return AJC_HOME_PERFIL;
-    case AJ_DET_VEU: case AJ_DET_PROG_TRILHA: case AJ_DET_DATA_CHEIA: case AJ_DET_BLUR_NAO_VISTOS: case AJ_EP_TAMANHO: return AJC_TIT_APARECE;
+    case AJ_DET_VEU: case AJ_DET_DATA_CHEIA: case AJ_EP_TAMANHO: return AJC_TIT_APARECE;
+    case AJ_DET_PROG_TRILHA: case AJ_DET_BLUR_NAO_VISTOS: return AJC_APA_TITULO;
     case AJ_NT_IMDB: case AJ_NT_TOMATES: case AJ_NT_AUDIENCIA: case AJ_NT_META: case AJ_NT_METAUSER:
     case AJ_NT_TRAKT: case AJ_NT_TMDB: case AJ_NT_LETTER: case AJ_NT_MAL: case AJ_NT_EBERT: case AJ_NT_SCORE:
     case AJ_MDB_LIGADO: case AJ_MDB_TRAKT: case AJ_MDB_IMDB: case AJ_MDB_TMDB: case AJ_MDB_LETTER:
@@ -1375,7 +1379,7 @@ static float ajSecaoDesenhar(int cena, int op, float x, float y, float w) {
     case AJC_HOME_FILEIRAS: case AJC_APA_FILEIRAS: ajcHomeFileiras(A); break;
     case AJC_HOME_BARRA: ajcHomeBarra(A); break;
     case AJC_HOME_PERFIL: ajcHomePerfil(A); break;
-    case AJC_TIT_APARECE: ajcTitAparece(A); break;
+    case AJC_TIT_APARECE: case AJC_APA_TITULO: ajcTitAparece(A); break;
     case AJC_TIT_NOTAS: ajcTitNotas(A); break;
     case AJC_TIT_DADOS: ajcTitDados(A); break;
     case AJC_TIT_BUSCA: ajcTitBusca(A); break;

@@ -841,7 +841,17 @@ static void triLinhaUtil(GfxRect r, float f, float a, const char *icone, const c
   if (chevron) { aj2Chevron(xd, yc, (f > 0.5f ? 0.7f : 0.32f) * aT); xd -= 22.0f + 12.0f; }
   if (ligado >= 0) { xd -= aj2PilulaEstado(-1, xd, yc, ligado, aT) + 12.0f; }
   if (valor && valor[0]) {
-    t = ajTxtC(TXT_V2_24, valor, r.w * 0.4f);
+    // P-01 (Kfdu2): no menu encolhido do Palco o resumo do tópico ("From the
+    // art, ...") comia a faixa do título e os rótulos curtos saíam cortados
+    // ("Colors and..."). O título tem prioridade: o valor só usa o que sobra
+    // depois do rótulo inteiro, e é ele quem elide.
+    float tx0 = r.x + (icone ? 62.0f : 22.0f);
+    float titW = (float)txt_largura(AJ_TEXTO(TXT_V2_LN), titulo);
+    float capV = xd - tx0 - titW - 26.0f;
+    float capMax = r.w * 0.4f;
+    if (capV > capMax) capV = capMax;
+    if (capV < 48.0f) capV = 48.0f;
+    t = ajTxtC(TXT_V2_24, valor, capV);
     txt_desenhar_alpha(t, xd - t.w, yc - t.h * 0.5f, (f > 0.5f ? 0.95f : 0.72f) * aT);
     xd -= t.w + 16.0f;
   }

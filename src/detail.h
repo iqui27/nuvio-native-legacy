@@ -103,9 +103,13 @@ void detail_acao_barra(int acao);
 // Le o estado de producao; nao muda nada.
 void detail_shot_foco(char *dst, size_t n);
 float detail_shot_rolagem(void);
+float detail_shot_pg(void);
+float detail_shot_scroll_episodios(void);
+float detail_shot_palco_respirar(void);
 float detail_shot_numeros_fim(void);
 int detail_shot_aba_vazia(void);
 // O instantaneo do More (id + tipo da obra e o T/E apresentado); 0 sem ele.
+int detail_shot_nota_ep(int col, int *fonte);
 int  detail_shot_mais_snap(char *id, size_t n, char *tipo, size_t nt, int *t, int *e);
 // A etiqueta que o circular de assistido do hero mostra AGORA (ja traduzida).
 void detail_shot_etiqueta_assistido(char *dst, size_t n);
@@ -129,6 +133,7 @@ int  detail_pediu_fontes(void);       // OK segurado, ou o botao "..."
 // A folha rouba o foco da fileira: ler detail_ep_foco depois apontava o
 // episodio em andamento, nao o escolhido (#513). 0 = folha do titulo.
 int  detail_pediu_explorar(void);     // circular "Explorar": abrir a toca (explorar.h) neste titulo, uma vez
+int  detail_pediu_estilo_pagina(void); // More › Page style: abrir Ajustes › Page style, uma vez
 // idem, devolvendo tipo (FP_SELO_*) e fio do selo do Farol quando houver.
 int  detail_pediu_explorar_selo(int *tipo, char *fio, size_t capFio);
 int  detail_pediu_explorar_selo_id(int *tipo, char *fio, size_t capFio, int32_t *seloId);

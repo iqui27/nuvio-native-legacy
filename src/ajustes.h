@@ -81,6 +81,8 @@ void ajustes_abrir_na_secao(int s);
 // onde o OK comeca o pareamento.
 void ajustes_abrir_no_trakt(void);
 void ajustes_abrir_no_gosto(void);
+// O atalho do More da pagina do titulo: a proxima abertura foca Page style.
+void ajustes_abrir_no_estilo_pagina(void);
 // Fontes e addons > Escolha da fonte, na linha "Espera pelos add-ons": o destino
 // do OK na explicacao da espera na ilha do player (#202).
 void ajustes_abrir_na_espera_fonte(void);
@@ -600,6 +602,12 @@ int ajustes_detalhe_topo(void);
 int ajustes_detalhe_elenco_visto(void);
 void ajustes_detalhe_alternar_spoilers(void);
 int ajustes_detalhe_progresso_trilha(void);
+// Fluxo 02 · P-01: o estilo da pagina de detalhe (Settings › Page style).
+#define PAGINA_ESTILO_ORBITA  0
+#define PAGINA_ESTILO_TABS    1
+#define PAGINA_ESTILO_PALCO   2
+#define PAGINA_ESTILO_VITRINE 3
+int ajustes_pagina_estilo(void);
 float ajustes_detalhe_veu(void);
 int   ajustes_trailer_auto(void);      // trailer mudo no fundo da pagina de titulo
 int   ajustes_trailer_hero(void);      // trailer no destaque da home
@@ -779,6 +787,8 @@ void  ajustes_teste_escala(int percentual); // fixture only; does not persist
 // Last frame: two distinct Pencil titles drawn with intermediate alpha and slide.
 int   ajustes_teste_transicao(void);   // 1 enquanto a lista da secao nova entra (2.1, tres ilhas)
 float ajustes_teste_movimento(void);   // andamento do movimento das ilhas (nav21)
+int   ajustes_teste_focar_opcao(int op);
+int   ajustes_teste_op_pagina_estilo(void);
 #endif
 // Fundo atras dos paineis (Aparencia › Fundo): 0 Arte, 1 Arte borrada, 2 Frost.
 int   ajustes_fundo(void);
