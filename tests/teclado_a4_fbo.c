@@ -63,7 +63,10 @@ static void bombearTexturas(void) {
 static QuadroStats renderizarCena(Fluxo00Shot shot, Uint32 agora, int cena,
                                   unsigned char *dst, const char *pngOut) {
   QuadroStats st = { 0 };
-  for (int passo = 0; passo < 2; passo++) {
+  int textoEstavel = 0;
+  for (int passo = 0; passo < 120 && !textoEstavel; passo++) {
+    int pendentesAntes = txt_pendentes;
+    int rasterizadasAntes = txt_rasterizadas;
     fluxo00_shot_quadro(shot, agora);
     if (cena == 0) {
       login_desenhar(agora);
@@ -75,7 +78,10 @@ static QuadroStats renderizarCena(Fluxo00Shot shot, Uint32 agora, int cena,
       teclado_desenhar(agora);
     }
     if (passo == 0) bombearTexturas();
+    textoEstavel = passo > 0 && txt_pendentes == pendentesAntes &&
+                   txt_rasterizadas == rasterizadasAntes;
   }
+  assert(textoEstavel && "texto da cena A4 nao estabilizou");
   st.fillGpu = gfx_fill_gpu;
   st.fillMist = gfx_fill_gpu_mist;
   st.rects = gfx_n_rect;
