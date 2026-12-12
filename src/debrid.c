@@ -2089,6 +2089,28 @@ int debrid_tb_disponivel(void) {
   return atomic_load(&semPlano[STB]) ? -1 : 1;
 }
 
+char *debrid_tb_api_get(const char *rota, int prazo, int *st) {
+  char url[1400], auth[260], chaveTb[200];
+  const char *cab[] = {auth, NULL};
+  if (st) *st = 0;
+  if (!rota || !*rota || !tbChave(chaveTb, sizeof chaveTb)) return NULL;
+  int tamanho = snprintf(url, sizeof url, TB "/%s", rota);
+  if (tamanho < 0 || (size_t)tamanho >= sizeof url) return NULL;
+  snprintf(auth, sizeof auth, "Authorization: Bearer %s", chaveTb);
+  return rede_baixar_st(url, prazo > 0 ? prazo : 20, cab, st);
+}
+
+void debrid_tb_redigir(char *texto) {
+  char chaveTb[200], *trecho;
+  if (!texto || !tbChave(chaveTb, sizeof chaveTb)) return;
+  size_t tamanho = strlen(chaveTb);
+  if (tamanho < 8) return;
+  while ((trecho = strstr(texto, chaveTb)) != NULL) {
+    memcpy(trecho, "***", 3);
+    memmove(trecho + 3, trecho + tamanho, strlen(trecho + tamanho) + 1);
+  }
+}
+
 char *debrid_tb_mylist(int usenet, int id, int pagina, int fresco, int *st) {
   char url[300], auth[260], k[200], *r;
   const char *cab[2];

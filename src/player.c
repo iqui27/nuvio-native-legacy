@@ -156,6 +156,9 @@ extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #include "mkvass.h"
 #include "relogio.h"
 #include "legimagem.h"
+#include "legmemoria.h"
+#include "tbburn.h"
+#include "tbrelogio.h"
 #include "intro.h"
 #include "capmkv.h"
 #include "idiomacod.h"
@@ -685,6 +688,7 @@ static double posLegenda(void) {
    * pouco atras da nossa camada enquanto TOCA; pausada, nao. So tocando, com
    * leituras carimbadas, e nunca logo depois de um seek ainda sem leitura. */
   if (relLeg.carimbo && relLeg.tocando && !video_pos_incerta()) v -= legimagem_ms() / 1000.0;
+  v += tbr_correcao();
 #endif
   return v;
 }
@@ -1021,6 +1025,18 @@ static int itemTipoCerto(void) {
 
 static void identidadeFonteAberta(void) {
   char base[64];
+#ifdef NV_TPK
+  if (comVideo && !ehCanal()) {
+    const Stream *fonte = stream_atual() >= 0 ? stream_item(stream_atual()) : NULL;
+    const CatItem *titulo = item();
+    char identificador[64] = "";
+    tbburn_hdr_fonte(fonte && (badges_fonte_hdr_marca(fonte->badges) >= 0 || fonte->dolbyVision));
+    tbburn_fonte(video_url_atual(), fonte ? (fonte->hashTorrent[0] ? fonte->hashTorrent : fonte->infoHash) : "",
+                 fonte ? fonte->arquivo : "", fonte ? fonte->tamanhoBytes : 0);
+    if (titulo) legmem_id_titulo(titulo->imdb[0] ? titulo->imdb : titulo->titulo, identificador, sizeof identificador);
+    tbburn_titulo(identificador);
+  }
+#endif
   idbase_copiar(temFixo ? itemFixo.imdb : "", base, sizeof base);
   // Uma fonte ja aberta para o titulo sem episodio nao vira outro video
   // quando o /meta descobre que e serie. So uma nova fonte limpa esta prova.
@@ -4217,6 +4233,15 @@ static void lembrarFonte(void) {
   // A lista pode ter sido trocada por baixo (a busca de fundo do Retomar que
   // abriu pela fonte guardada): quem toca e a entrada que ja existe.
   if (!s || strcmp(s->url, url)) return;
+#ifdef NV_TPK
+  char hash[41];
+  if (!s->hashTorrent[0] && !s->infoHash[0] && tbburn_hash_achado(url, hash)) {
+    Stream copia = *s;
+    snprintf(copia.hashTorrent, sizeof copia.hashTorrent, "%s", hash);
+    fontevolta_guardar(alvo, sessao_usuario(), perfis_ativo(), &copia, stream_idade_ms(), SDL_GetTicks());
+    return;
+  }
+#endif
   fontevolta_guardar(alvo, sessao_usuario(), perfis_ativo(), s, stream_idade_ms(), SDL_GetTicks());
 }
 
@@ -4240,6 +4265,7 @@ static void registrarDiarioJuntos(const CatItem *ci, int t, int e) {
 
 static void fecharSessao(int manter, int trocaFonte) {
 #ifdef NV_TPK
+  if (!trocaFonte) tbburn_sessao_nova();
   // The crash after Back (27-28/10) came with no report: before the teardown,
   // make sure our SIGSEGV handler is the one on top (the main loop also checks
   // every frame; queda.h).
@@ -8861,6 +8887,7 @@ static void desenharLegendaPrincipal(float *topoPilha){
   /* Seek feito e a TV ainda nao disse onde caiu (quadro-chave, ate segundos
    * antes do alvo): desenhar agora mostraria o letreiro de outra cena. */
   if (video_pos_incerta()) return;
+  if (tbr_ativo() && video_tpk_queimada() >= 0 && video_tpk_queimada() == faixas_legenda_ativa()) return;
 #endif
   const VideoLegendaEstilo legEstilo=*player_leg_estilo_efetivo();
   // Gate collector output, preserving native callback rendering below.

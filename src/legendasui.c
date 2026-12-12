@@ -16,6 +16,7 @@
 #include "catalogo.h"
 #include "legauto.h"
 #include "video.h"
+#include "tbburn.h"
 #include "ponteiro.h"
 #include "ctxmenu.h"
 #include "anim.h"
@@ -205,7 +206,11 @@ void legendasui_definir_sync(const LegendasSyncProvider *p) {
 }
 
 // --- rows --------------------------------------------------------------------------
-typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_PAR, LR_MANTER_TEMP } LuiTipo;
+typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_PAR, LR_MANTER_TEMP,
+#ifdef NV_TPK
+               LR_TORBOX,
+#endif
+} LuiTipo;
 typedef struct {
   LuiTipo tipo;
   int slot, cand;
@@ -338,6 +343,9 @@ static void montarLinhas(void) {
     }
     p = recP; q = recQ;
     linhaFixa(LR_NENHUMA, 0, "p|-");
+#ifdef NV_TPK
+    if (tbburn_linha_visivel() || video_tpk_queimada() >= 0) linhaFixa(LR_TORBOX, 0, "p|torbox");
+#endif
     if (faixas_legenda_temporaria_ativa()) linhaFixa(LR_MANTER_TEMP, 0, "temp|manter");
     if (p >= 0) linhaCandidata(p, 0, "rec|p");
     if (q >= 0 && q != p) linhaCandidata(q, 0, "rec|s");
@@ -360,6 +368,9 @@ static void montarLinhas(void) {
     linhaFixa(LR_ALVO, alvo, "m|alvo");
     linhaFixa(LR_ATRASO, alvo, "m|atraso");
     linhaFixa(LR_NENHUMA, alvo, "m|-");
+#ifdef NV_TPK
+    if (!ver && !alvo && (tbburn_linha_visivel() || video_tpk_queimada() >= 0)) linhaFixa(LR_TORBOX, 0, "m|torbox");
+#endif
     if (!ver && faixas_legenda_temporaria_ativa()) linhaFixa(LR_MANTER_TEMP, 0, "temp|manter");
     // Sem idioma preferido (ou com "mostrar todas") o painel abre direto aqui
     // e a linha do AutoSync, que so existia em Recomendadas, sumia.
@@ -474,6 +485,13 @@ static void escolher(int slot, const LegUiCand *c) {
   char prim[24];
   if (c && repeticao(slot, c)) return;
   if (slot == 0) {
+#ifdef NV_TPK
+    if (video_tpk_queimada() >= 0) {
+      int faixa = c && c->embutida ? embutidaViva(c) : -1;
+      if (faixa >= 0 && video_tpk_leg_queimavel(faixa)) { video_tpk_queimar_faixa(faixa); return; }
+      if (!c) video_tpk_queimar_ligar(0);
+    }
+#endif
     if (!c) { faixas_escolher_embutida(-1); return; }
     if (c->embutida) { int i = embutidaViva(c); if (i >= 0) faixas_escolher_embutida(i); }
     else faixas_escolher_externa(&c->leg);
@@ -648,6 +666,11 @@ int legendasui_evento(const SDL_Event *e) {
         montarLinhas(); focar(nLinhasV > 3 ? 3 : 0);
         break;
       case LR_NENHUMA: escolher(l->slot, NULL); break;
+#ifdef NV_TPK
+      case LR_TORBOX:
+        if (!e->key.repeat) video_tpk_queimar_ligar(video_tpk_queimada() < 0);
+        break;
+#endif
       case LR_MANTER_TEMP:
         faixas_legenda_temporaria_manter();
         montarLinhas();
@@ -835,6 +858,14 @@ static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size
   const LegUiCand *c = l->cand >= 0 ? &cand[l->cand] : NULL;
   nome[0] = sub[0] = 0; *idioma = NULL; *icone = NULL; *ativo = 0; *apagada = 0;
   switch (l->tipo) {
+#ifdef NV_TPK
+    case LR_TORBOX:
+      *ativo = video_tpk_queimada() >= 0;
+      snprintf(nome, tn, "%s · ASS", i18n("TorBox"));
+      snprintf(sub, ts, "%s", i18n(*ativo ? "Ligado" : "Desligado"));
+      *icone = "pl_captions";
+      break;
+#endif
     case LR_PAR:
       snprintf(nome, tn, "%s + %s", c ? nomeIdioma(c->idioma) : i18n("Desligada"), nomeSecundario());
       snprintf(sub, ts, "%s", i18n("Combinação atual"));

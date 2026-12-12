@@ -289,6 +289,11 @@ char *rede_postar_st(const char *url, int s, const char *const *cab,
 
 char *rede_baixar_st(const char *url, int s, const char *const *cab, int *st) {
   (void)s; *st = 200;
+  if (!strcmp(url, "https://api.torbox.app/v1/api/stream/createstream?id=42")) {
+    assert(s == 17 && cab && cab[0] && !cab[1]);
+    assert(!strcmp(cab[0], "Authorization: Bearer " K_TB));
+    return dup2s("{\"success\":true}");
+  }
   if (strstr(url, "/rest/1.0/user")) return contaResposta(DEBRID_RD, cab, NULL, st);
   if (strstr(url, "/user/me?settings=false")) return contaResposta(DEBRID_TB, cab, NULL, st);
   if (strstr(url, "api.alldebrid.com/v4/user")) return adResp(url, cab, NULL, st);
@@ -1319,6 +1324,19 @@ static void contas(void) {
   OK("contas RD/TB/PM: fixtures active/expired/badkey, cache, offline, play e troca de chave");
 }
 
+static void torboxStream(void) {
+  char texto[] = "token=" K_TB "&key=" K_TB;
+  int st = 500;
+  debrid_esquecer();
+  assert(!debrid_tb_api_get("stream/createstream?id=42", 17, &st) && !st);
+  debrid_definir_chave("torbox", K_TB);
+  char *resposta = debrid_tb_api_get("stream/createstream?id=42", 17, &st);
+  assert(st == 200 && resposta && !strcmp(resposta, "{\"success\":true}"));
+  free(resposta);
+  debrid_tb_redigir(texto);
+  assert(!strcmp(texto, "token=***&key=***"));
+}
+
 static void airlock(void) {
   char det[160] = "";
   // sem chave nao ha PUT nenhum
@@ -1487,6 +1505,7 @@ int main(void) {
   negativaParcial();
   servicoEspecifico();
   parser();
+  torboxStream();
   airlock();
   contasAdRd();
 
@@ -1551,6 +1570,7 @@ int main(void) {
     assert(debrid_ativo() == 0);
     assert(debrid_tb_disponivel() == 0);
     assert(debrid_tb_mylist(0, 0, 1, 1, &st) == NULL);
+    assert(!debrid_tb_api_get("stream/createstream?id=42", 17, &st) && !st);
     assert(debrid_tb_link(0, 1, 0, msg, sizeof msg) == 0);
     assert(debrid_tb_adicionar("deadbeefdeadbeefdeadbeefdeadbeefdeadbeef") == -1);
     assert(debrid_tb_airlock(0, 1, 1, msg, sizeof msg) == 0);

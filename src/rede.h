@@ -312,6 +312,8 @@ typedef struct { int (*parar)(void *); void *usuario; int instalado; } RedeParar
 /* Replace the worker/fiber hook and return the previous hook for restoration. */
 RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario);
 int rede_deve_parar(void);
+void rede_fio_fechar(void);
+int rede_torbox_em_voo(int *pico);
 
 // Teto de bytes da transferencia corrente (0 = sem teto). E interno ao modulo;
 // esta exposto so porque rede_baixar_trecho o usa. Nao mexer de fora.

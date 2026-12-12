@@ -218,6 +218,8 @@ int   debrid_tb_plano(void);
 // itens que isso precisa de mais paginas (`pagina` 0, 1, ...).
 #define DEBRID_TB_PAGINA 1000
 char *debrid_tb_mylist(int usenet, int id, int pagina, int fresco, int *st);
+char *debrid_tb_api_get(const char *rota, int prazo, int *st);
+void  debrid_tb_redigir(char *texto);
 int   debrid_tb_link(int usenet, int id, int arquivo, char *url, unsigned n);
 int   debrid_tb_adicionar(const char *hash);
 int   debrid_tb_airlock(int usenet, int item, int ligar, char *detalhe, unsigned n);
