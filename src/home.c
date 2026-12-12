@@ -5359,7 +5359,7 @@ static float m6DinHeroAlfa(void) {
   return 1.0f - anim_suave(anim_clamp(-dinHeroY() / M6_DIN_SUBIDA, 0.0f, 1.0f));
 }
 
-static void m6LuzDin(Uint32 agora) {
+static int m6LuzDin(Uint32 agora, GfxArteM6 hero, float topo) {
   static char atual[sizeof ((CatItem *)0)->backdrop], anterior[sizeof atual];
   static uint64_t sessao;
   static Uint32 inicio;
@@ -5372,7 +5372,9 @@ static void m6LuzDin(Uint32 agora) {
     sessao = geracao;
   }
   const float luz = 1.0f - m6DinHeroAlfa();
-  if (luz <= .004f) return;
+  const GfxRect r = {-200.0f, -200.0f, 2320.0f, 1480.0f};
+  if (luz <= .004f)
+    return hero.tex && gfx_luz_m6(r, (GfxArteM6){0}, (GfxArteM6){0}, hero, topo);
   const char *arte = NULL;
   if (!focoHero && foco.fileira >= 0 && foco.fileira < nFileiras) {
     const Fileira *f = &fileiras[foco.fileira];
@@ -5396,19 +5398,25 @@ static void m6LuzDin(Uint32 agora) {
       inicio = agora;
     }
   }
-  if (!atual[0]) return;
+  if (!atual[0]) return hero.tex && gfx_luz_m6(r, (GfxArteM6){0}, (GfxArteM6){0}, hero, topo);
   const float duracao = ajustes_animacoes_reduzidas() ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_EXIT_MS;
   const float t = anim_suave(anim_clamp((float)(agora - inicio) / duracao, 0.0f, 1.0f));
   const float alpha = .60f * luz * (1.0f - (NV_C_FLOW00_HERO_SCRIM_65 & 255u) / 255.0f);
-  const GfxRect r = {-200.0f, -200.0f, 2320.0f, 1480.0f};
   const char *cam[] = {anterior, atual};
   const float a[] = {alpha * (1.0f - t) / (1.0f - alpha * t), alpha * t};
+  GfxArteM6 camada[2] = {0};
   for (int i = 0; i < 2; ++i) {
     if (!cam[i][0] || a[i] <= .004f) continue;
     GLuint src = tex_obter_larg(cam[i], 480.0f);
     GLuint desf = src ? gfx_desfocado_tela(src, cam[i], 140.0f) : 0;
-    if (desf) gfx_arte_cover(r, desf, tex_aspecto(cam[i]), 0.0f, 0, a[i]);
+    if (desf) camada[i] = (GfxArteM6){desf, tex_aspecto(cam[i]), a[i]};
   }
+  if (gfx_luz_m6(r, camada[1], camada[0], hero, topo)) return 1;
+  if (hero.tex || (!camada[0].tex && !camada[1].tex)) return 0;
+  gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 1);
+  for (int i = 0; i < 2; ++i)
+    if (camada[i].tex) gfx_arte_cover(r, camada[i].tex, camada[i].aspecto, 0, 0, a[i]);
+  return 1;
 }
 
 static void desenhaFundoDin(Uint32 agora) {
@@ -6534,6 +6542,7 @@ static void m6HeroTextos(const CatItem *ci, M6Hero *h, char *meta, size_t n) {
 
 static void desenhaFundo(Uint32 agora);
 static int m6FundoPendente;
+static int m6VeuIntegrado;
 static void m6FundoDescarregar(Uint32 agora) {
   if (!m6FundoPendente) return;
   m6FundoPendente = 0;
@@ -7074,7 +7083,7 @@ static void desenhaHero(Uint32 agora, float saida) {
     gfx_sem_recorte();
   } else {
   if (m6_ativo() && modoHero == GFX_ARTE_M6 && gfx_opt_a3_ativo() &&
-      aTrailer <= 0.0f && aArte >= 0.999f && gfx_opacidade_grupo >= 0.999f &&
+      aTrailer <= 0.0f && (aArte >= 0.999f || m6_dinamica()) && gfx_opacidade_grupo >= 0.999f &&
       heroSai <= 0.0f && heroEntra >= 0.999f && tAtu != 0) {
     int ehPoster = 0;
     const char *arte = (arteA && arteA[0]) ? arteA
@@ -7085,9 +7094,15 @@ static void desenhaHero(Uint32 agora, float saida) {
     if (texUso) {
       const int cobreTela = r.x <= 0.0f && r.y <= 0.0f &&
                             r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H;
-      if (!cobreTela) m6FundoDescarregar(agora);
-      heroM6Unico = gfx_hero_m6(r, texUso, tex_aspecto(arte), NV_C_BG_NEUTRAL);
-      if (heroM6Unico && cobreTela) m6FundoPendente = 0;
+      if (m6_dinamica() && m6FundoPendente && !ajustes_vidro() && r.y <= 0.0f) {
+        GfxArteM6 hero = {texUso, tex_aspecto(arte), aArte};
+        m6VeuIntegrado = heroM6Unico = m6LuzDin(agora, hero, r.y);
+      }
+      if (!heroM6Unico && aArte >= 0.999f) {
+        if (!cobreTela) m6FundoDescarregar(agora);
+        heroM6Unico = gfx_hero_m6(r, texUso, tex_aspecto(arte), NV_C_BG_NEUTRAL);
+      }
+      if (heroM6Unico && (cobreTela || m6VeuIntegrado)) m6FundoPendente = 0;
     }
   }
   if (!heroM6Unico) {
@@ -7383,11 +7398,11 @@ static void desenhaFundo(Uint32 agora) {
   // So a Dinamica pinta fundo (o vidro fosco); Moderna e Padrao ficam com o
   // clear, como sempre.
   if (layoutHome() == HOME_LAYOUT_DINAMICA && !m6_dinamica()) { desenhaFundoDin(agora); return; }
+  if (m6_ativo() && m6_dinamica() && m6LuzDin(agora, (GfxArteM6){0}, 0)) return;
   // CvhTB / M6 (efeitos-fundo.md §1, auditoria F01 item 17): base opaca $bg-neutral.
   // Cor chapada de tela cheia vira glClear em gfx_rect (nenhum fragmento a mais).
   gfx_cor(tela, 0.0f, ((NV_C_BG_NEUTRAL >> 24) & 255u) / 255.0f, ((NV_C_BG_NEUTRAL >> 16) & 255u) / 255.0f,
           ((NV_C_BG_NEUTRAL >> 8) & 255u) / 255.0f, 1.0f);
-  if (m6_ativo() && m6_dinamica()) m6LuzDin(agora);
 }
 
 // PONTEIRO (#99). Poe o foco pelas MESMAS variaveis que as setas mexem em
@@ -10077,6 +10092,7 @@ static void home_desenhar_(Uint32 agora) {
   const int vazioQr = homevazio_ativo(nFileiras);   // sem add-ons: o cartao com o QR no lugar da Home
   const int querHero = (ajustes_hero_ligado() || dinPalcoSplit() || palcoFundoModo != PALCO_ATUAL) &&
                        !vazioQr && (layout_desktop_ativo() || palcoFundoAlpha > 0.004f);
+  m6VeuIntegrado = 0;
   m6FundoPendente = (m6_ativo() && !m6_padrao() && querHero && gfx_opt_a3_ativo()) ? 1 : 0;
   if (!m6FundoPendente) desenhaFundo(agora);
 #ifdef NV_TOUCH_UI
@@ -10092,7 +10108,12 @@ static void home_desenhar_(Uint32 agora) {
   if (m6_ativo() && !m6_padrao() && ajustes_hero_ligado() && !vazioQr) {
     if (m6_dinamica()) {
       const float a = m6DinHeroAlfa();
-      if (a > .004f) m6_veu_dinamica(ajustes_animacoes_reduzidas() ? 0.0f : dinHeroY(), a);
+      const float topo = ajustes_animacoes_reduzidas() ? 0.0f : dinHeroY();
+      if (m6VeuIntegrado) {
+        GfxRecorteAnt ant = gfx_recorte_dentro(0, 0, NV_TELA_W, topo + NV_TELA_H * .5f);
+        m6_veu_dinamica(topo, a);
+        gfx_recorte_voltar(ant);
+      } else if (a > .004f) m6_veu_dinamica(topo, a);
     } else m6_veu_fileiras();
   }
   if (ajustes_hero_ligado() && !vazioQr && heroVisivelToque() > 0.25f) {

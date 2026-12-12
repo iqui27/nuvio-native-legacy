@@ -256,7 +256,7 @@ static void testarParidadeDireta(const char *dirDados, GLuint tex, float asp, co
       gfx_definir_efeitos_leves(leve);
 
       // A3 OFF: base GFX_COR + GFX_ARTE_M6 + m6_hero_veus (2x GFX_GRAD4)
-      setenv("NUVIO_OPT_OFF", "a3", 1);
+      setenv("NUVIO_OPT_OFF", "a2,a3", 1);
       gfx_novo_quadro();
       gfx_sem_recorte();
       glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -437,6 +437,30 @@ static void enviarTecla(SDL_Keycode key) {
   home_evento(&e);
 }
 
+static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned char *buf) {
+  Uint32 agora = 20000;
+  prepararHome(dirDados, HOME_LAYOUT_DINAMICA, 0, 0, &agora);
+  const SDL_Keycode teclas[] = {SDLK_DOWN, SDLK_DOWN, SDLK_RIGHT};
+  for (int etapa = 0; etapa < 3; etapa++) {
+    enviarTecla(teclas[etapa]);
+    for (int quadro = 0; quadro < 48; quadro++) {
+      agora += 16;
+      renderizarQuadroHome(1.0f / 60.0f, agora);
+      printf("[C9] home etapa=%d quadro=%d fill=%.3f gpu=%.3f rects=%d",
+             etapa, quadro, gfx_fill, gfx_fill_gpu, gfx_n_rect);
+      for (int modo = 0; modo < GFX_NMODOS; modo++)
+        if (gfx_fill_modo[modo] >= .01) printf(" %d=%.3f", modo, gfx_fill_modo[modo]);
+      puts("");
+      if (saidaDir && *saidaDir && (quadro == 5 || quadro == 47)) {
+        char nome[768];
+        snprintf(nome, sizeof nome, "%s/dinamica-%d-%d.png", saidaDir, etapa, quadro);
+        lerFbo(buf);
+        salvarPng(nome, buf);
+      }
+    }
+  }
+}
+
 static void testarCenaHome(const char *dirDados, const char *saidaDir, const char *nome,
                            int layout, int vidro, int suavizarDither, int esperarTelaCheia,
                            unsigned char *bufOff, unsigned char *bufOn) {
@@ -446,7 +470,7 @@ static void testarCenaHome(const char *dirDados, const char *saidaDir, const cha
   int cheiasOff = 0, cheiasOn = 0;
 
   // A3 OFF
-  setenv("NUVIO_OPT_OFF", "a3", 1);
+  setenv("NUVIO_OPT_OFF", "a2,a3", 1);
   prepararHome(dirDados, layout, vidro, suavizarDither, &agora);
   agora += 16;
   renderizarQuadroHome(1.0f / 60.0f, agora);
@@ -458,7 +482,7 @@ static void testarCenaHome(const char *dirDados, const char *saidaDir, const cha
   cheiasOff   = gfx_n_cheio;
 
   // A3 ON
-  unsetenv("NUVIO_OPT_OFF");
+  setenv("NUVIO_OPT_OFF", "a2", 1);
   agora = 10000;
   prepararHome(dirDados, layout, vidro, suavizarDither, &agora);
   agora += 16;
@@ -517,7 +541,7 @@ static void testarCrossfadeHome(const char *dirDados, const char *saidaDir, int 
   Uint32 agora = 10000;
 
   // A3 OFF: entra, muda para o segundo titulo e captura no meio do crossfade (~96ms / 220ms).
-  setenv("NUVIO_OPT_OFF", "a3", 1);
+  setenv("NUVIO_OPT_OFF", "a2,a3", 1);
   prepararHome(dirDados, HOME_LAYOUT_MODERNA, vidro, 0, &agora);
   enviarTecla(SDLK_RIGHT);
   for (int i = 0; i < 6; i++) {
@@ -527,7 +551,7 @@ static void testarCrossfadeHome(const char *dirDados, const char *saidaDir, int 
   lerFbo(bufOff);
 
   // A3 ON: exatamente a mesma sequencia -> deve cair no caminho legado de crossfade.
-  unsetenv("NUVIO_OPT_OFF");
+  setenv("NUVIO_OPT_OFF", "a2", 1);
   agora = 10000;
   prepararHome(dirDados, HOME_LAYOUT_MODERNA, vidro, 0, &agora);
   enviarTecla(SDLK_RIGHT);
@@ -643,6 +667,27 @@ int main(int argc, char **argv) {
   testarParidadeDireta(dirDados, texGrad, 16.0f / 9.0f, "grad", bufOff, bufOn);
   testarParidadeDireta(dirDados, texFoto, fotoAsp, "foto", bufOff, bufOn);
 
+  const GfxRect luz = {-200, -200, 2320, 1480};
+  for (int passo = 0; passo <= 4; passo++) {
+    const float atual = .21f * passo / 4.0f;
+    const float anterior = (.21f - atual) / (1.0f - atual);
+    gfx_novo_quadro();
+    gfx_sem_recorte();
+    gfx_cor((GfxRect){0, 0, W, H}, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 1);
+    gfx_arte_cover(luz, texFoto, fotoAsp, 0, 0, anterior);
+    gfx_arte_cover(luz, texGrad, 1.2f, 0, 0, atual);
+    lerFbo(bufOff);
+    gfx_novo_quadro();
+    assert(gfx_luz_m6(luz, (GfxArteM6){texGrad, 1.2f, atual},
+                      (GfxArteM6){texFoto, fotoAsp, anterior}, (GfxArteM6){0}, 0));
+    lerFbo(bufOn);
+    DiffStats delta = comparaBuffers(bufOff, bufOn, W, H);
+    printf("[C9] luz passo=%d fill=%.3f gpu=%.3f rects=%d maxDiff=%d\n",
+           passo, gfx_fill, gfx_fill_gpu, gfx_n_rect, delta.maxDiff);
+    assert(delta.maxDiff <= 2 && delta.maxAlphaDiff == 0);
+    assert(gfx_fill <= 1.001 && gfx_n_rect == 1);
+  }
+
   // Modo 62 desligado via gfx_modos_desligados deve recusar passe unico e cair no fallback.
   gfx_modos_desligados = 1ull << (unsigned)GFX_HERO_M6;
   assert(gfx_hero_m6((GfxRect){0, 0, (float)W, (float)H}, texGrad, 16.0f / 9.0f, NV_C_BG_NEUTRAL) == 0);
@@ -658,6 +703,8 @@ int main(int argc, char **argv) {
   testarCenaHome(dirDados, "", "m6_padrao_solido", HOME_LAYOUT_PADRAO, 0, 0, 0, bufOff, bufOn);
   testarCrossfadeHome(dirDados, saidaDir, 1, "m6_moderna_crossfade_vidro", bufOff, bufOn);
   testarCrossfadeHome(dirDados, saidaDir, 0, "m6_moderna_crossfade_solido", bufOff, bufOn);
+  unsetenv("NUVIO_OPT_OFF");
+  testarNavegacao(dirDados, saidaDir, bufOn);
 
   free(bufOff);
   free(bufOn);

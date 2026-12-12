@@ -326,7 +326,8 @@ typedef enum {
   // GFX_HERO_M6 — A3: arte do hero M6 em cover + veus lateral e base numa
   // passada opaca (sem blend e sem discard, libera Forward Pixel Kill).
   GFX_HERO_M6 = 62,
-  GFX_NMODOS = 63
+  GFX_LUZ_M6 = 63,
+  GFX_NMODOS = 64
 } GfxModo;
 
 // Cor de token (NV_C_*, 0xRRGGBBAA de nv_tokens.h) em componentes 0..1 ou 0..255.
@@ -989,5 +990,10 @@ int gfx_opt_a3_ativo(void);
 // discard). Devolve 1 quando desenhou; 0 deixa o chamador seguir no caminho
 // padrao (arte + m6_hero_veus).
 int gfx_hero_m6(GfxRect r, GLuint tex, float texAsp, unsigned bgCor);
+typedef struct {
+  GLuint tex;
+  float aspecto, alfa;
+} GfxArteM6;
+int gfx_luz_m6(GfxRect area, GfxArteM6 atual, GfxArteM6 anterior, GfxArteM6 hero, float topo);
 
 #endif

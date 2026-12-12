@@ -487,7 +487,7 @@ int login_fundo_desenhar(float alfa) {
 // depois do backdrop desfocado do cartao (cartao()), por cima dos dois, como
 // as camadas da prancha ficam por baixo do vidro.
 static int veusFeitos;
-static int cartao(GfxRect c);
+static int cartao(GfxRect c, int recortado);
 
 static int optIgual(const char *a, size_t n, const char *b) {
   for (size_t i = 0; i < n; i++) {
@@ -605,7 +605,7 @@ static int fundoSnapDesenhar(const BootFundoInfo *bi, int temPainel, GfxRect pai
     gfx_opacidade_grupo = 1.0f;
     gfx_snap_comecar();
     desenharArteAlfaOpt(1.0f, 1);
-    if (temPainel) vidro = cartao(painel);
+    if (temPainel) vidro = cartao(painel, 0);
     desenharVeusAlfa(1.0f);
     gfx_snap_terminar();
     gfx_opacidade_grupo = grupoAnt;
@@ -1106,7 +1106,7 @@ static int backdropDesfocado(GfxRect c, float raio, float alfa) {
   gfx_tex_aspect_atual = 0.0f;
   return 1;
 }
-static int cartao(GfxRect c) {
+static int cartao(GfxRect c, int recortado) {
   GfxRect s = { c.x - LG_SOMBRA_BLUR, c.y + LG_SOMBRA_DY - LG_SOMBRA_BLUR,
                 c.w + 2.0f * LG_SOMBRA_BLUR, c.h + 2.0f * LG_SOMBRA_BLUR };
   int vidro;
@@ -1118,6 +1118,7 @@ static int cartao(GfxRect c) {
   gfx_opacidade_grupo = 1;
   desenharVeus();
   gfx_opacidade_grupo = grupo;
+  if (recortado) gfx_furo_limpar();
   if (!vidro && opacoA4)
     gfx_cor_painel(c, (float)NV_R_ISLAND / c.h, GFX_TOK_RGB(NV_C_GLASS_SOLID),
                    GFX_TOK_A(NV_C_GLASS_SOLID));
@@ -1945,12 +1946,22 @@ void login_desenhar(Uint32 agora) {
     if (fundoEstatico && painelAssentado)
       usouSnap = fundoSnapDesenhar(&bi, temPainel, painel, &vidroMotion);
   }
+  const int recortado = !usouSnap && temPainel && !comFuro && a1 && op >= 0.9999f &&
+      !ajustes_vidro() && !gfx_transformado() && gfx_escala() == 1.0f &&
+      !gfx_snap_ativo() && !gfx_mini_ativo() && !gfx_modos_desligados &&
+      gfx_hdr_ui == 1.0f && GFX_TOK_A(NV_C_GLASS_SOLID) == 1.0f;
+  if (recortado) {
+    const float margem = NV_R_ISLAND + 2.0f;
+    GfxRect interior = {painel.x + margem, painel.y + margem,
+                        painel.w - 2 * margem, painel.h - 2 * margem};
+    gfx_furo_definir(&interior);
+  }
   if (!usouSnap) desenharArteAlfaOpt(1.0f, a1);
   if (temPainel) {
     if (!usouSnap) {
       /* Halo e vinheta pertencem ao fundo e permanecem durante o fade do painel. */
       gfx_opacidade_grupo = op;
-      vidroMotion = cartao(painel);
+      vidroMotion = cartao(painel, recortado);
       gfx_opacidade_grupo = grupo;
     }
     for (int i = 0; i < 3; i++)

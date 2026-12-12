@@ -2042,6 +2042,33 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  col = mix(col, uCor.rgb, a);\n"
   "  gl_FragColor = a > 0.0005 ? nv_dither(col, 1.0) : vec4(col, 1.0);\n"
   "}\n",
+  [GFX_LUZ_M6] =
+  "uniform vec4 uG4p;\n"
+  "uniform vec4 uG4c0;\n"
+  "vec3 aplicar(vec3 cor, float a){\n"
+  "  if (a <= 0.0005) return cor;\n"
+  "  vec4 veu = nv_dither(uCor.rgb, a);\n"
+  "  return mix(cor, veu.rgb, veu.a);\n"
+  "}\n"
+  "void main(){\n"
+  "  vec3 col = uCor.rgb;\n"
+  "  if (uAlfaB > 0.0) col = mix(col, texture2D(uTexB, coverAsp(vUv, uTexAspB)).rgb, uAlfaB);\n"
+  "  if (uCor.a > 0.0) col = mix(col, texture2D(uTex, cover(vUv)).rgb, uCor.a);\n"
+  "  vec2 uv = vec2(vAmb.x, 1.0-vAmb.y-uG4p.x);\n"
+  "  if (uG4p.y > 0.0 && uv.y >= 0.0 && uv.y < 1.0) {\n"
+  "    col = mix(col, texture2D(uAmb, coverAsp(uv, uG4p.z)).rgb, uG4p.y);\n"
+  "    float lateral = mix(uG4c0.x, uG4c0.y, min(uv.x/0.38,1.0)) * clamp((0.72-uv.x)/0.34,0.0,1.0);\n"
+  "    float base = mix(0.0, uG4c0.z, clamp((uv.y-0.50)/0.36,0.0,1.0));\n"
+  "    base = mix(base, 1.0, clamp((uv.y-0.86)/0.14,0.0,1.0));\n"
+  "    col = aplicar(aplicar(col, lateral*uG4p.y), base*uG4p.y);\n"
+  "    if (uv.y >= 0.50) {\n"
+  "      float t = (uv.y-1.0/3.0)*1.5;\n"
+  "      float a = uG4c0.y * min(t/0.30,1.0);\n"
+  "      col = aplicar(col, mix(a,uG4c0.x,clamp((t-0.30)/0.32,0.0,1.0))*uG4p.y);\n"
+  "    }\n"
+  "  }\n"
+  "  gl_FragColor = vec4(col, 1.0);\n"
+  "}\n",
 };
 
 // Cada corpo declara o que usa; montar so o necessario mantem o shader enxuto.
@@ -2095,7 +2122,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,0},   /* GFX_BRILHO — elipse propria */
   {1,1},   /* GFX_ARTE_M6 — SDF dos cantos + cover */
   {0,0},   /* GFX_AREA_GRAFICO — recorte linear sem textura */
-  {0,1}    /* GFX_HERO_M6 — cover + veus lateral/base numa passada opaca */
+  {0,1},   /* GFX_HERO_M6 — cover + veus lateral/base numa passada opaca */
+  {0,1}
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -3319,6 +3347,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   // texturas de uma cena que ainda nao entrou): todo modo multiplica o alfa
   // pelo grupo, entao nada chegaria a tela — nao gasta a GPU com isso.
   if (gfx_opacidade_grupo <= 0.0f) return;
+  if (modo == GFX_COR && blendLigado && !misturaEspecial && ca * gfx_opacidade_grupo <= 0.001f) return;
   // BRILHO DA INTERFACE DO PLAYER: multiplica a cor, nao o alfa (esmaecer.h).
   if (gfx_osd_mult < 0.999f &&
       (modo == GFX_COR || modo == GFX_TEXTO || modo == GFX_ANEL || modo == GFX_MARCA)) {
@@ -3544,6 +3573,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     comAmb = nv_ambiente_forca > 0.001f;
   }
   if (modo == GFX_VITRINE_DIN || modo == GFX_HERO_M6) opaco = 1;
+  if (modo == GFX_LUZ_M6) duplo = opaco = 1;
   cheia = !giroOn && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H;
   // COR CHAPADA DE TELA CHEIA, canto vivo e alfa 1 (o fundo opaco que varias
   // telas pintam por cima do clear): e um glClear com essa cor — o mesmo
@@ -3571,6 +3601,33 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
 #ifdef NV_PERF_FINO
   Uint64 t0 = SDL_GetPerformanceCounter();
 #endif
+  float subSalvo[4];
+  const int limitar = !clearCor && !giroOn && !miniAtiva && !snapAtivo &&
+      telaW == telaRealW && telaH == telaRealH && r.w > 0 && r.h > 0 &&
+      (modo == GFX_LUZ_M6 || modo == GFX_SOMBRA || modo == GFX_ARTE_M6 ||
+       modo == GFX_SOMBRA_CX || (modo == GFX_BRILHO && parx == 0.0f) ||
+       (modo == GFX_GRAD4 && recorteAtivo) ||
+       (recorteAtivo && (modo == GFX_MINI || modo == GFX_VINHETA || modo == GFX_COR ||
+                         modo == GFX_SNAP)));
+  if (limitar) {
+    memcpy(subSalvo, subAtual, sizeof subSalvo);
+    float esquerda = 0, topo = 0, direita = NV_TELA_W, base = NV_TELA_H;
+    if (recorteAtivo) {
+      const float ex = (float)NV_TELA_W / telaW, ey = (float)NV_TELA_H / telaH;
+      esquerda = recorteBox[0] * ex;
+      direita = (recorteBox[0] + recorteBox[2]) * ex;
+      topo = (telaH - recorteBox[1] - recorteBox[3]) * ey;
+      base = (telaH - recorteBox[1]) * ey;
+    }
+    subAtual[0] = fmaxf(subAtual[0], (esquerda - r.x) / r.w);
+    subAtual[1] = fmaxf(subAtual[1], (topo - r.y) / r.h);
+    subAtual[2] = fminf(subAtual[2], (direita - r.x) / r.w);
+    subAtual[3] = fminf(subAtual[3], (base - r.y) / r.h);
+    if (subAtual[0] >= subAtual[2] || subAtual[1] >= subAtual[3]) {
+      memcpy(subAtual, subSalvo, sizeof subSalvo);
+      return;
+    }
+  }
   gfx_n_rect++;
   if(modo==GFX_TEXTO)gfx_n_text++;
   vidroDesenho(r, tex, modo, foco, parx, pary, raio, cr, cg, cb, ca, comAmb || veuAmb);
@@ -3749,6 +3806,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   }
   if (P->cor >= 0)    glUniform4f(P->cor, cr, cg, cb, ca * gfx_opacidade_grupo);
   if (modo == GFX_VIDRO) vidroAplicar(P, r);
+  if (limitar) memcpy(subAtual, subSalvo, sizeof subSalvo);
   if (tex && tex != texAtual) {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, tex);
@@ -6933,6 +6991,18 @@ static int briAlvo(Brilho *b, int w, int h, int b1) {
   return 1;
 }
 
+static void quadFiltro(int largura, int altura, GLuint tex, GfxModo modo, float passoX, float passoY) {
+  const float antesW = uTelaW, antesH = uTelaH;
+  const int recorte = recorteAtivo;
+  uTelaW = largura;
+  uTelaH = altura;
+  recorteAtivo = 0;
+  gfx_rect((GfxRect){0, 0, largura, altura}, tex, modo, 0, passoX, passoY, 0, 1, 1, 1, 1);
+  recorteAtivo = recorte;
+  uTelaW = antesW;
+  uTelaH = antesH;
+}
+
 int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blur) {
   if (!tex || boxW <= 1.0f || boxH <= 1.0f || !progM6(GFX_BRILHO)) return 0;
   // Com efeitos minimos (ou o modo desligado) o gfx_rect engole as passadas:
@@ -6961,7 +7031,6 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
   Brilho *b = &bri[k];
   b->ok = 0; b->src = 0; b->outTex = 0;
   if (!briAlvo(b, w, h, optB1)) return 0;
-  GfxRect cheio = { 0, 0, NV_TELA_W, NV_TELA_H };
   float A = boxW / boxH, T = texAsp > 0.0f ? texAsp : A, jan[4];
   // Cover: a janela da arte com o aspecto da caixa, centrada.
   if (T > A) { jan[2] = A / T; jan[3] = 1.0f; jan[0] = (1.0f - jan[2]) * 0.5f; jan[1] = 0.0f; }
@@ -6974,6 +7043,7 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
   float og = gfx_opacidade_grupo;
   gfx_opacidade_grupo = 1.0f;
   glGetIntegerv(GL_VIEWPORT, vpAnt);
+  if (recorteAtivo) glDisable(GL_SCISSOR_TEST);
   gfxBlend(0);
   glViewport(0, 0, w, h);
   glBindFramebuffer(GL_FRAMEBUFFER, b->fbo[0]);
@@ -6982,7 +7052,7 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
   gfxG4p[0] = 3.0f * sig / qW; gfxG4p[1] = 3.0f * sig / qH;
   gfxG4p[2] = boxW / qW;       gfxG4p[3] = boxH / qH;
   memcpy(gfxG4c[0], jan, sizeof jan);
-  gfx_rect(cheio, tex, GFX_BRILHO, 0, 1.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
+  quadFiltro(w, h, tex, GFX_BRILHO, 1, 0);
   float sigT = sig * (float)w / qW;
   if (optB1) {
     // Dual Kawase em piramide (4 passadas: preparo 1x -> down 1/2 -> down 1/4 -> up 1/2).
@@ -6992,18 +7062,18 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
     gpun_descartar_cor(0);
     gfxG4p[0] = passoK / (float)w; gfxG4p[1] = passoK / (float)h;
     gfxG4p[2] = 0.0f; gfxG4p[3] = 0.0f;
-    gfx_rect(cheio, b->tex[0], GFX_BRILHO, 0, 3.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
+    quadFiltro(b->w1, b->h1, b->tex[0], GFX_BRILHO, 3, 0);
     glViewport(0, 0, b->w2, b->h2);
     glBindFramebuffer(GL_FRAMEBUFFER, b->fbo[2]);
     gpun_descartar_cor(0);
     gfxG4p[0] = passoK / (float)b->w1; gfxG4p[1] = passoK / (float)b->h1;
-    gfx_rect(cheio, b->tex[1], GFX_BRILHO, 0, 3.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
+    quadFiltro(b->w2, b->h2, b->tex[1], GFX_BRILHO, 3, 0);
     glViewport(0, 0, b->w1, b->h1);
     glBindFramebuffer(GL_FRAMEBUFFER, b->fbo[1]);
     gpun_descartar_cor(0);
     gfxG4p[0] = passoK / (float)b->w1; gfxG4p[1] = passoK / (float)b->h1;
     gfxG4p[2] = NV_BRILHO_KAWASE_GANHO; gfxG4p[3] = 0.0f;
-    gfx_rect(cheio, b->tex[2], GFX_BRILHO, 0, 4.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
+    quadFiltro(b->w1, b->h1, b->tex[2], GFX_BRILHO, 4, 0);
     b->outTex = b->tex[1];
     b->flipY = 0;
     gfx_brilho_geracoes++;
@@ -7017,11 +7087,11 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
       glBindFramebuffer(GL_FRAMEBUFFER, b->fbo[1]);
       gpun_descartar_cor(0);
       gfxG4p[0] = passo / (float)w; gfxG4p[1] = 0.0f;
-      gfx_rect(cheio, b->tex[0], GFX_BRILHO, 0, 2.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
+      quadFiltro(w, h, b->tex[0], GFX_BRILHO, 2, 0);
       glBindFramebuffer(GL_FRAMEBUFFER, b->fbo[0]);
       gpun_descartar_cor(0);
       gfxG4p[0] = 0.0f; gfxG4p[1] = passo / (float)h;
-      gfx_rect(cheio, b->tex[1], GFX_BRILHO, 0, 2.0f, 0.0f, 0.0f, 1, 1, 1, 1.0f);
+      quadFiltro(w, h, b->tex[1], GFX_BRILHO, 2, 0);
     }
     b->outTex = b->tex[0];
     b->flipY = 1;
@@ -7031,6 +7101,7 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
   gfxBlend(1);
   glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fboAnt);
   glViewport(vpAnt[0], vpAnt[1], vpAnt[2], vpAnt[3]);
+  if (recorteAtivo) glEnable(GL_SCISSOR_TEST);
   gfx_opacidade_grupo = og;
   ARTE_FORA_FIM();
   GFX_OUTRO_FIM();
@@ -7108,6 +7179,44 @@ static int progHeroM6(void) {
   if (heroM6Falhou) return 0;
   if (!progMontar(GFX_HERO_M6)) { heroM6Falhou = 1; return 0; }
   progAtual = -1;
+  return 1;
+}
+
+int gfx_luz_m6(GfxRect area, GfxArteM6 atual, GfxArteM6 anterior, GfxArteM6 hero, float topo) {
+  if ((!atual.tex && !anterior.tex && !hero.tex) || gfx_opacidade_grupo != 1.0f || gfxTr.on || escAtiva != 1.0f ||
+      giroOn || miniAtiva || snapAtivo || recorteAtivo || gfx_modos_desligados ||
+      gfx_hdr_ui != 1.0f || gfx_osd_mult != 1.0f || !gfx_opt_a3_ativo() ||
+      (hero.tex && (ajustes_vidro() || !b3Ativo))) return 0;
+  if (!progs[GFX_LUZ_M6].prog) {
+    static int falhou;
+    if (falhou) return 0;
+    if (!progMontarEm(&progs[GFX_LUZ_M6], GFX_LUZ_M6, 1)) { falhou = 1; return 0; }
+    progAtual = -1;
+  }
+  GLuint fonte = atual.tex ? atual.tex : anterior.tex ? anterior.tex : hero.tex;
+  camTexB = anterior.tex ? anterior.tex : fonte;
+  camAspB = anterior.aspecto;
+  camAlfaB = anterior.tex ? anterior.alfa : 0.0f;
+  gfxG4p[0] = topo / NV_TELA_H;
+  gfxG4p[1] = hero.tex ? hero.alfa : 0.0f;
+  gfxG4p[2] = hero.aspecto * (area.w / area.h) * ((float)NV_TELA_H / NV_TELA_W);
+  gfxG4p[3] = 0;
+  gfxG4c[0][0] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95);
+  gfxG4c[0][1] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_65);
+  gfxG4c[0][2] = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_90);
+  gfxG4c[0][3] = 0;
+  glActiveTexture(GL_TEXTURE1);
+  glBindTexture(GL_TEXTURE_2D, hero.tex ? hero.tex : fonte);
+  glActiveTexture(GL_TEXTURE0);
+  gfx_tex_aspect_atual = atual.aspecto;
+  gfx_rect(area, fonte, GFX_LUZ_M6, 0, 0, 0, 0,
+           GFX_TOK_RGB(NV_C_BG_NEUTRAL), atual.tex ? atual.alfa : 0.0f);
+  gfx_tex_aspect_atual = 0;
+  glActiveTexture(GL_TEXTURE1);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glActiveTexture(GL_TEXTURE2);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glActiveTexture(GL_TEXTURE0);
   return 1;
 }
 
@@ -7232,12 +7341,11 @@ static int desfPreparar(void) {
 
 // Uma passada de desfoque/reducao de src para dst (w x h). ux/uy: passo em uv.
 static void desfPasso(GLuint src, GLuint dst, int w, int h, float ux, float uy) {
-  GfxRect cheio = { 0, 0, NV_TELA_W, NV_TELA_H };
   glBindFramebuffer(GL_FRAMEBUFFER, desfFbo);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, dst, 0);
   glViewport(0, 0, w, h);
   gpun_descartar_cor(0);
-  gfx_rect(cheio, src, GFX_BLUR, 0, ux, uy, 0.0f, 0, 0, 0, 1.0f);
+  quadFiltro(w, h, src, GFX_BLUR, ux, uy);
 }
 
 static GLuint desfComPasso(GLuint src, const char *chave, float passo) {

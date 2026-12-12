@@ -454,6 +454,16 @@ int main(int argc, char **argv) {
     assert(corOn <= corOff - 0.95);
     salvarTrio("08-m4-boot-compacto-assentado", offBuf, onBuf, deltaBuf);
   }
+  definirModo(0, 0);
+  renderLogin("a1", offBuf, NULL, NULL, NULL, NULL, NULL, NULL);
+  renderLogin(NULL, onBuf, NULL, NULL, NULL, NULL, NULL, NULL);
+  DiffStats compacto = compararQuadros(offBuf, onBuf, deltaBuf);
+  printf("[C9] login compacto fill=%.3f gpu=%.3f rects=%d maxDiff=%d\n",
+         gfx_fill, gfx_fill_gpu, gfx_n_rect, compacto.maxDiff);
+  fflush(stdout);
+  assert(compacto.maxDiff <= 1);
+  assert(gfx_fill_modo[GFX_MINI] > 0 && gfx_fill <= 2.5);
+  definirModo(0, 1);
   /* Degrada VEU_COMPACTO -> VEU_PARADO por pressao de dt > 1/30s por >= 1s */
   for (int i = 0; i < 30; i++) passoLogin(0.04f);
   {
