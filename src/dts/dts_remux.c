@@ -39,7 +39,7 @@
 #include <stdatomic.h>
 static atomic_int audioOffsetMs;
 void dts_remux_set_audio_offset_ms(int ms) { atomic_store(&audioOffsetMs, audsync_offset_ms(ms)); }
-/* #605 exists in both builds so the callers need no ifdef. */
+
 static atomic_int gHdr10pStrip;
 void dts_remux_set_hdr10p_strip(int on) { atomic_store(&gHdr10pStrip, !!on); }
 
@@ -77,15 +77,20 @@ void dts_remux_gen_free(DtsRemuxGen *g) { (void)g; }
 void dts_remux_gen_interrupt(DtsRemuxGen *g) { (void)g; }
 double dts_remux_gen_start_s(const DtsRemuxGen *g) { (void)g; return 0; }
 void dts_remux_set_queue_budget_mib(int mib) { (void)mib; }
+void dts_remux_set_tap(DtsRemuxTap fn, void *op, int stream) { (void)fn; (void)op; (void)stream; }
+void dts_remux_set_tap2(DtsRemuxTap fn, void *op, int stream, int stream2) { (void)fn; (void)op; (void)stream; (void)stream2; }
+size_t dts_remux_queued_bytes(void) { return 0; }
+int dts_remux_queue_budget_mib(void) { return 0; }
 #else
 
 #include <math.h>
+#include "hdr10plus.h"
+#include "dts_grade.h"
 #include <time.h>
 #include <stdarg.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <sys/resource.h>
-#include "hdr10plus.h"
 #include <libavformat/avformat.h>
 #include <libavcodec/avcodec.h>
 #include <libavutil/audio_fifo.h>
@@ -98,7 +103,7 @@ void dts_remux_set_queue_budget_mib(int mib) { (void)mib; }
 #define PREROLL 2                /* encoder frames before the first one sent */
 #define WIN_MIN_SRC 2048         /* source samples seen before the anchor locks */
 #define MAX_GAP_S 5              /* longer audio holes skip ahead instead of padding */
-#define TS_OFFSET_S 10           /* fixed output offset (design 2.2-4) */
+#define TS_OFFSET_S DTS_REMUX_TS_OFFSET_S /* fixed output offset (design 2.2-4) */
 #define VQ_MAX_BYTES (192u << 20)
 #define AQ_MAX_BYTES (16u << 20)
 #define AQ_MAX_PKTS 16384
@@ -145,6 +150,8 @@ static atomic_size_t gBudget = (size_t)QUEUE_BUDGET_MIB << 20;
 void dts_remux_set_queue_budget_mib(int mib) {
   if (mib >= 32 && mib <= 512) atomic_store(&gBudget, (size_t)mib << 20);
 }
+size_t dts_remux_queued_bytes(void) { return atomic_load(&gQueued); }
+int dts_remux_queue_budget_mib(void) { return (int)(atomic_load(&gBudget) >> 20); }
 static const char *qFull(const Q *q, size_t add, int video) {
   switch (dtsQcapAdmit(q->bytes, q->n, add, video ? VQ_MAX_BYTES : AQ_MAX_BYTES,
                        video ? VQ_MAX_PKTS : AQ_MAX_PKTS, &gQueued, atomic_load(&gBudget))) {
@@ -189,7 +196,7 @@ struct DtsRemux {
   DtsRemuxInfo info;
   char *url, *headers;
   DtsEngine *probe;                 /* reader of dts_remux_open, handed to the 1st generator */
-  int vs, as, mov, stereo_aac;
+  int vs, as, mov, stereo;
   int audio_offset_ms;             /* stable across this source's segments and seeks */
   AVCodecParameters *vpar, *apar;
   AVRational vtb, atb, vfps;
@@ -204,6 +211,7 @@ struct DtsRemux {
   pthread_mutex_t lock;
   DtsEngine *engines[ENGINES_MAX]; int nEngines;
   volatile int *extCancel;
+  int idxCapped;                    /* the index read hit IDX_BUDGET: no index */
   int cancelled;
 };
 
@@ -219,7 +227,7 @@ struct DtsRemuxGen {
   AVAudioFifo *fifo;
   AVFrame *fr, *ef;
   AVPacket *pk, *op;
-  int frame;                        /* encoder frame size (1536 AC3, 1024 AAC) */
+  int frame;                        /* encoder frame size (1536 for AC3) */
   int64_t grid;                     /* 48 kHz position of the next fifo sample */
   int gridLazy;                     /* grid not known yet: set by the first audio placed */
   int64_t lo, hi, cum, off, win;    /* audio anchor, source-rate samples */
@@ -256,6 +264,37 @@ static void fail(char *err, size_t n, const char *what, int code) {
 /* VIDEO CODECS THE CONVERTER TAKES: HEVC and H.264 only. VC-1 and MPEG-2 do
  * not play from the converted TS/HLS on the TV (tested on the S95C), so those
  * files stay on the original, as on master. */
+// The automatic match's tap (dts_remux.h).
+static pthread_mutex_t tapLock = PTHREAD_MUTEX_INITIALIZER;
+static DtsRemuxTap tapFn;
+static void *tapOp;
+static atomic_int tapStream = -1, tapStream2 = -1;
+void dts_remux_set_tap2(DtsRemuxTap fn, void *op, int stream, int stream2) {
+  pthread_mutex_lock(&tapLock);
+  if (fn || !op || op == tapOp) {   // clearing: only the tap `op` set (another session's stays)
+    tapFn = fn; tapOp = fn ? op : NULL;
+    atomic_store(&tapStream, fn ? stream : -1);
+    atomic_store(&tapStream2, fn ? stream2 : -1);
+  }
+  pthread_mutex_unlock(&tapLock);
+}
+void dts_remux_set_tap(DtsRemuxTap fn, void *op, int stream) { dts_remux_set_tap2(fn, op, stream, -1); }
+// Video-only reader: the tapped stream is read (not discarded) while the tap
+// is on, and discarded again after. Then its packets go to the tap.
+static void tapDiscard(AVFormatContext *ic, int vs, int as) {
+  int t = atomic_load(&tapStream), t2 = atomic_load(&tapStream2);
+  for (unsigned i = 0; i < ic->nb_streams; i++) {
+    enum AVDiscard d = ((int)i == vs || (int)i == as || (as < 0 && ((int)i == t || (int)i == t2))) ? AVDISCARD_DEFAULT : AVDISCARD_ALL;
+    if (ic->streams[i]->discard != d) ic->streams[i]->discard = d;
+  }
+}
+static void tapPacket(AVFormatContext *ic, const AVPacket *p) {
+  pthread_mutex_lock(&tapLock);
+  if (tapFn && (p->stream_index == atomic_load(&tapStream) || p->stream_index == atomic_load(&tapStream2)) &&
+      (unsigned)p->stream_index < ic->nb_streams)
+    tapFn(tapOp, p, ic->streams[p->stream_index]);
+  pthread_mutex_unlock(&tapLock);
+}
 static int videoOk(enum AVCodecID id) { return id == AV_CODEC_ID_HEVC || id == AV_CODEC_ID_H264; }
 
 /* HEVC NAL types of one packet (hvcC length prefix or Annex B), for the GOP
@@ -410,6 +449,20 @@ static int floorIdx(const int64_t *t, int n, int64_t v) {
   return r;
 }
 
+/* Thumbnail keyframes start a segment, with a short piece cut before each one
+ * so a seek fetches ~1 s ahead of the picture, not ~2 s (dts_grade.h; owner
+ * 28/11/2026, log 10: resume ~1.3 s vs 2.0-2.5 s). */
+static unsigned char *gradeCortes(const DtsRemux *r, double tb) {
+  unsigned char *c = r->nkf > 0 ? calloc((size_t)r->nkf, 1) : NULL;
+  if (c) {
+    dts_grade_cortes(r->kf, r->nkf, tb, c);
+    int k = dts_grade_antes(r->kf, r->nkf, tb, 0.5, c);
+    printf("[dts-tpk] short piece before each thumbnail: %d more cuts\n", k);
+    fflush(stdout);
+  }
+  return c;
+}
+
 static void buildSegments(DtsRemux *r, double target) {
   double tb = av_q2d(r->vtb);
   r->nseg = 0;
@@ -419,14 +472,17 @@ static void buildSegments(DtsRemux *r, double target) {
   r->segS = malloc((size_t)r->nkf * sizeof *r->segS);
   if (!r->segTs || !r->segB48 || !r->segS) return;
   int64_t cur = r->kf[0];
+  unsigned char *corte = gradeCortes(r, tb);
   r->segTs[r->nseg++] = cur;
   for (int i = 1; i < r->nkf; i++) {
     double t = r->kf[i] * tb;
-    if ((r->kf[i] - cur) * tb >= target && r->endS - t >= (target < 2.0 ? target : 2.0)) {
+    if ((corte && corte[i] && r->endS - t >= 0.5) ||
+        ((r->kf[i] - cur) * tb >= target && r->endS - t >= (target < 2.0 ? target : 2.0))) {
       cur = r->kf[i];
       r->segTs[r->nseg++] = cur;
     }
   }
+  free(corte);
   r->info.max_segment_s = 0;
   for (int k = 0; k < r->nseg; k++) {
     r->segS[k] = k ? r->segTs[k] * tb : 0.0;
@@ -449,6 +505,17 @@ DtsRemux *dts_remux_new(volatile int *cancel) {
   return r;
 }
 
+/* The probe's index read, counted (see IDX_BUDGET). */
+#define IDX_BUDGET (12 << 20)
+typedef struct { int (*fn)(void *, uint8_t *, int); int64_t (*sk)(void *, int64_t, int); void *op; int64_t n; } IdxCap;
+static int idxCapRead(void *o, uint8_t *b, int n) {
+  IdxCap *c = o;
+  if (c->n > IDX_BUDGET) return AVERROR_EXIT;
+  int k = c->fn(c->op, b, n);
+  if (k > 0) c->n += k;
+  return k;
+}
+static int64_t idxCapSeek(void *o, int64_t off, int whence) { IdxCap *c = o; return c->sk(c->op, off, whence); }
 static int isCancelled(DtsRemux *r) {
   int c;
   pthread_mutex_lock(&r->lock);
@@ -457,15 +524,15 @@ static int isCancelled(DtsRemux *r) {
   return c;
 }
 
-DtsRemux *dts_remux_open(const char *url, const char *headers, int ordinal, int stereoAac,
+DtsRemux *dts_remux_open(const char *url, const char *headers, int ordinal, int stereo,
                          double segTarget, volatile int *cancel, char *err, size_t errn) {
   DtsRemux *r = dts_remux_new(cancel);
   if (!r) { fail(err, errn, "Out of memory", 0); return NULL; }
-  if (dts_remux_probe(r, url, headers, ordinal, stereoAac, segTarget, err, errn) < 0) { dts_remux_close(r); return NULL; }
+  if (dts_remux_probe(r, url, headers, ordinal, stereo, segTarget, err, errn) < 0) { dts_remux_close(r); return NULL; }
   return r;
 }
 
-int dts_remux_probe(DtsRemux *r, const char *url, const char *headers, int ordinal, int stereoAac,
+int dts_remux_probe(DtsRemux *r, const char *url, const char *headers, int ordinal, int stereo,
                     double segTarget, char *err, size_t errn) {
   AVFormatContext *ic;
   int nAudio = 0, ordAs = -1, ordPedido = -1, primeiro = -1, primeiroOrd = -1;
@@ -474,7 +541,7 @@ int dts_remux_probe(DtsRemux *r, const char *url, const char *headers, int ordin
   if (err && errn) err[0] = 0;
   if (!r) { fail(err, errn, "No converter", 0); return -1; }
   if (!url || !*url) { fail(err, errn, "No source", 0); return -1; }
-  r->stereo_aac = stereoAac;
+  r->stereo = stereo;
   r->url = strdup(url); r->headers = strdup(headers ? headers : "");
   r->probe = dts_engine_create();
   if (!r->url || !r->headers || !r->probe) { fail(err, errn, "Out of memory", 0); goto bad; }
@@ -509,13 +576,14 @@ int dts_remux_probe(DtsRemux *r, const char *url, const char *headers, int ordin
            ordPedido >= 0 ? avcodec_get_name(ic->streams[ordPedido]->codecpar->codec_id) : "ausente", nAudio, primeiroOrd);
     fflush(stdout);
   }
-  r->as = ordAs >= 0 ? ordAs : primeiro;
-  if (r->as < 0) { fail(err, errn, "No DTS/TrueHD track", 0); goto bad; }
-  { int k = 0;
+  r->as = ordinal == DTS_REMUX_NO_AUDIO ? -1 : ordAs >= 0 ? ordAs : primeiro;
+  if (r->as < 0 && ordinal != DTS_REMUX_NO_AUDIO) { fail(err, errn, "No DTS/TrueHD track", 0); goto bad; }
+  if (r->as < 0) r->info.audio_ordinal = -1;
+  else { int k = 0;
     for (unsigned i = 0; i < ic->nb_streams && (int)i < r->as; i++) if (ic->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) k++;
     r->info.audio_ordinal = k; }
   {
-    AVStream *V = ic->streams[r->vs], *A = ic->streams[r->as];
+    AVStream *V = ic->streams[r->vs], *A = r->as >= 0 ? ic->streams[r->as] : NULL;
     if (!videoOk(V->codecpar->codec_id)) {
       fail(err, errn, "Video codec not HEVC/H.264", 0); goto bad;
     }
@@ -525,12 +593,12 @@ int dts_remux_probe(DtsRemux *r, const char *url, const char *headers, int ordin
     }
     for (unsigned i = 0; i < ic->nb_streams; i++)
       if ((int)i != r->vs && (int)i != r->as) ic->streams[i]->discard = AVDISCARD_ALL;
-    r->vpar = avcodec_parameters_alloc(); r->apar = avcodec_parameters_alloc();
-    if (!r->vpar || !r->apar || avcodec_parameters_copy(r->vpar, V->codecpar) < 0 ||
-        avcodec_parameters_copy(r->apar, A->codecpar) < 0) { fail(err, errn, "Out of memory", 0); goto bad; }
-    r->vtb = V->time_base; r->atb = A->time_base;
+    r->vpar = avcodec_parameters_alloc(); r->apar = A ? avcodec_parameters_alloc() : NULL;
+    if (!r->vpar || (A && !r->apar) || avcodec_parameters_copy(r->vpar, V->codecpar) < 0 ||
+        (A && avcodec_parameters_copy(r->apar, A->codecpar) < 0)) { fail(err, errn, "Out of memory", 0); goto bad; }
+    r->vtb = V->time_base; r->atb = A ? A->time_base : (AVRational){1, 48000};
     r->vfps = V->avg_frame_rate.num > 0 ? V->avg_frame_rate : V->r_frame_rate;
-    { AVDictionaryEntry *l = av_dict_get(A->metadata, "language", NULL, 0);
+    { AVDictionaryEntry *l = A ? av_dict_get(A->metadata, "language", NULL, 0) : NULL;
       snprintf(r->lang, sizeof r->lang, "%s", l ? l->value : ""); }
     DtsRemuxInfo *in = &r->info;
     in->duration_s = ic->duration / (double)AV_TIME_BASE;
@@ -543,7 +611,7 @@ int dts_remux_probe(DtsRemux *r, const char *url, const char *headers, int ordin
       in->dv_profile = c ? c->dv_profile : -1;
       in->dv_el = c ? c->el_present_flag : 0; in->dv_compat = c ? c->dv_bl_signal_compatibility_id : 0; }
     snprintf(in->video_codec, sizeof in->video_codec, "%s", avcodec_get_name(V->codecpar->codec_id));
-    snprintf(in->audio_codec, sizeof in->audio_codec, "%s", avcodec_get_name(A->codecpar->codec_id));
+    snprintf(in->audio_codec, sizeof in->audio_codec, "%s", A ? avcodec_get_name(A->codecpar->codec_id) : "none");
     /* Container flag only (no probe): many MKVs leave it to the bitstream. */
     snprintf(in->hdr, sizeof in->hdr, "%s", V->codecpar->color_trc == AVCOL_TRC_SMPTE2084 ? "PQ" :
              V->codecpar->color_trc == AVCOL_TRC_ARIB_STD_B67 ? "HLG" :
@@ -552,19 +620,39 @@ int dts_remux_probe(DtsRemux *r, const char *url, const char *headers, int ordin
                                      AV_PKT_DATA_MASTERING_DISPLAY_METADATA) ? "PQ (HDR10 metadata)" :
              "not in the container (bitstream decides)");
     in->stream_index = r->as;
-    in->in_channels = A->codecpar->ch_layout.nb_channels; in->in_rate = A->codecpar->sample_rate;
+    in->in_channels = A ? A->codecpar->ch_layout.nb_channels : 0; in->in_rate = A ? A->codecpar->sample_rate : 0;
     int ic2 = in->in_channels;
-    in->out_channels = stereoAac ? 2 : ic2 == 1 ? 1 : ic2 == 2 ? 2 : 6;
-    snprintf(in->out_codec, sizeof in->out_codec, "%s", stereoAac ? "aac" : "ac3");
-    in->out_bitrate = in->out_channels > 2 ? 640000 : in->out_channels == 2 ? 192000 : 96000;
-    if (A->codecpar->codec_id == AV_CODEC_ID_DTS) snprintf(in->decoder_path, sizeof in->decoder_path, "DTS core only");
+    in->out_channels = !A ? 0 : stereo ? 2 : ic2 == 1 ? 1 : ic2 == 2 ? 2 : 6;
+    snprintf(in->out_codec, sizeof in->out_codec, "%s", !A ? "none" : "ac3");
+    /* 2.0 at 384 kb/s: at 192 FFmpeg's AC3 encoder couples L and R above ~12.5 kHz
+     * (ac3enc.c coupling table); from 320 up it keeps them apart. Same CPU. */
+    in->out_bitrate = !A ? 0 : in->out_channels > 2 ? 640000 : in->out_channels == 2 ? 384000 : 96000;
+    if (!A) snprintf(in->decoder_path, sizeof in->decoder_path, "video only");
+    else if (A->codecpar->codec_id == AV_CODEC_ID_DTS) snprintf(in->decoder_path, sizeof in->decoder_path, "DTS core only");
     else if (ic2 > in->out_channels || ic2 == 0)
       snprintf(in->decoder_path, sizeof in->decoder_path, "TrueHD %s presentation", in->out_channels == 6 ? "5.1" : "2.0");
     else snprintf(in->decoder_path, sizeof in->decoder_path, "TrueHD full decode");
     in->mp4 = r->mov;
     /* Matroska parses Cues only on the first seek (design 2.2-6). */
     int64_t t0 = V->start_time != AV_NOPTS_VALUE ? V->start_time : 0;
-    avformat_seek_file(ic, r->vs, INT64_MIN, t0, t0, AVSEEK_FLAG_BACKWARD);
+    /* Capped at IDX_BUDGET of reads (as stremio-origin/tizen does): Cues at
+     * the end come through the SeekHead in a few MiB, but with no Cues at all
+     * Matroska's seek reads the WHOLE file collecting keyframes (a 40 GB
+     * remux). Past the cap the seek stops; the file then counts as having no
+     * index (continuous TS; its seeks find a Cluster by bytes). */
+    { IdxCap cap = { ic->pb->read_packet, ic->pb->seek, ic->pb->opaque, 0 };
+      int mkv = !r->mov && ic->pb->read_packet && ic->pb->seek;
+      if (mkv) { ic->pb->read_packet = idxCapRead; ic->pb->seek = idxCapSeek; ic->pb->opaque = &cap; }
+      avformat_seek_file(ic, r->vs, INT64_MIN, t0, t0, AVSEEK_FLAG_BACKWARD);
+      if (mkv) {
+        ic->pb->read_packet = cap.fn; ic->pb->seek = cap.sk; ic->pb->opaque = cap.op;
+        if (cap.n > IDX_BUDGET) {
+          ic->pb->error = 0; ic->pb->eof_reached = 0;
+          r->idxCapped = 1;
+          printf("[dts-tpk] no Cues found within %d MiB of reads: the file counts as having no index\n", IDX_BUDGET >> 20);
+          fflush(stdout);
+        }
+      } }
     if (isCancelled(r)) { fail(err, errn, "Cancelled", 0); goto bad; }
     int n = avformat_index_get_entries_count(V);
     r->kf = n > 0 ? malloc((size_t)n * sizeof *r->kf) : NULL;
@@ -582,7 +670,7 @@ int dts_remux_probe(DtsRemux *r, const char *url, const char *headers, int ordin
     /* A GOP is seconds long: an index whose last keyframe is a minute before
      * the end does not cover the file (partial Cues, fragmented MP4 indexed
      * only as far as the probe read). The playlist would end there. */
-    in->index_complete = r->nkf > 0 && r->kf[r->nkf - 1] * av_q2d(r->vtb) >= r->endS - 60.0;
+    in->index_complete = !r->idxCapped && r->nkf > 0 && r->kf[r->nkf - 1] * av_q2d(r->vtb) >= r->endS - 60.0;
     buildSegments(r, segTarget > 0.5 ? segTarget : 6.0);
     in->n_segments = r->nseg;
     in->size_bytes = dts_engine_size(r->probe);
@@ -646,7 +734,7 @@ void dts_remux_close(DtsRemux *r) {
 static int openAudio(DtsRemuxGen *g, char *err, size_t errn) {
   DtsRemux *r = g->src;
   const AVCodec *dc = avcodec_find_decoder(r->apar->codec_id);
-  const AVCodec *ec = avcodec_find_encoder(r->stereo_aac ? AV_CODEC_ID_AAC : AV_CODEC_ID_AC3);
+  const AVCodec *ec = avcodec_find_encoder(AV_CODEC_ID_AC3);
   int rr;
   avcodec_free_context(&g->dec); avcodec_free_context(&g->enc);
   if (!dc || !ec) { fail(err, errn, "Decoder or encoder not in this build", 0); return -1; }
@@ -669,7 +757,6 @@ static int openAudio(DtsRemuxGen *g, char *err, size_t errn) {
   g->enc->sample_rate = 48000; g->enc->time_base = (AVRational){1, 48000};
   g->enc->sample_fmt = AV_SAMPLE_FMT_FLTP;
   g->enc->bit_rate = r->info.out_bitrate;
-  if (r->stereo_aac) { g->enc->profile = AV_PROFILE_AAC_LOW; g->enc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER; }
   if ((rr = avcodec_open2(g->enc, ec, NULL)) < 0) { fail(err, errn, "Audio encoder open", rr); return -1; }
   g->frame = g->enc->frame_size > 0 ? g->enc->frame_size : 1536;
   av_audio_fifo_free(g->fifo);
@@ -697,7 +784,7 @@ DtsRemuxGen *dts_remux_gen_new(DtsRemux *r, char *err, size_t errn) {
       fail(err, errn, dts_engine_error(g->eng), 0); dts_remux_gen_free(g); return NULL;
     }
     AVFormatContext *ic = dts_engine_avformat(g->eng);
-    if ((unsigned)r->vs >= ic->nb_streams || (unsigned)r->as >= ic->nb_streams) {
+    if ((unsigned)r->vs >= ic->nb_streams || (r->as >= 0 && (unsigned)r->as >= ic->nb_streams)) {
       fail(err, errn, "Source changed between opens", 0); dts_remux_gen_free(g); return NULL;
     }
     for (unsigned i = 0; i < ic->nb_streams; i++)
@@ -707,10 +794,11 @@ DtsRemuxGen *dts_remux_gen_new(DtsRemux *r, char *err, size_t errn) {
     fflush(stdout);
   }
   g->ic = dts_engine_avformat(g->eng);
-  g->V = g->ic->streams[r->vs]; g->A = g->ic->streams[r->as];
+  g->V = g->ic->streams[r->vs]; g->A = r->as >= 0 ? g->ic->streams[r->as] : NULL;
   g->pk = av_packet_alloc(); g->op = av_packet_alloc(); g->fr = av_frame_alloc(); g->ef = av_frame_alloc();
   if (!g->pk || !g->op || !g->fr || !g->ef) { fail(err, errn, "Out of memory", 0); dts_remux_gen_free(g); return NULL; }
-  if (openAudio(g, err, errn) < 0) { dts_remux_gen_free(g); return NULL; }
+  if (g->A && openAudio(g, err, errn) < 0) { dts_remux_gen_free(g); return NULL; }
+  if (!g->A) g->frame = 1536;   /* video only: the audio grid below is never used */
   g->vdur = r->vfps.num > 0 ? av_rescale_q(1, av_inv_q(r->vfps), r->vtb) : 0;
   if (g->vdur <= 0) g->vdur = av_rescale_q(40, (AVRational){1, 1000}, r->vtb);
   if (g->vdur <= 0) g->vdur = 1;
@@ -749,7 +837,11 @@ void dts_remux_gen_interrupt(DtsRemuxGen *g) {
 }
 double dts_remux_gen_start_s(const DtsRemuxGen *g) { return g ? g->progStartS : 0.0; }
 
+#if LIBAVFORMAT_VERSION_MAJOR >= 61
 static int sinkWrite(void *o, const uint8_t *b, int n) {
+#else
+static int sinkWrite(void *o, uint8_t *b, int n) {
+#endif
   DtsRemuxGen *g = o;
   if (g->wfail) return AVERROR(EPIPE);
   if (!g->w) return n;
@@ -767,8 +859,8 @@ static int openMux(DtsRemuxGen *g, const char *fmt, char *err, size_t errn) {
   if ((rr = avformat_alloc_output_context2(&g->oc, NULL, fmt, NULL)) < 0 || !g->oc) {
     fail(err, errn, "Muxer not in this build", rr); return -1;
   }
-  g->ov = avformat_new_stream(g->oc, NULL); g->oa = avformat_new_stream(g->oc, NULL);
-  if (!g->ov || !g->oa) { fail(err, errn, "Out of memory", 0); return -1; }
+  g->ov = avformat_new_stream(g->oc, NULL); g->oa = g->A ? avformat_new_stream(g->oc, NULL) : NULL;
+  if (!g->ov || (g->A && !g->oa)) { fail(err, errn, "Out of memory", 0); return -1; }
   avcodec_parameters_copy(g->ov->codecpar, r->vpar);
   g->ov->codecpar->codec_tag = 0;
   /* Only HDR10 static metadata goes along. No Dolby Vision configuration: the
@@ -782,9 +874,11 @@ static int openMux(DtsRemuxGen *g, const char *fmt, char *err, size_t errn) {
                                       sd->type, c, sd->size, 0)) av_free(c);
   }
   g->ov->time_base = r->vtb;
-  avcodec_parameters_from_context(g->oa->codecpar, g->enc);
-  g->oa->time_base = (AVRational){1, 48000};
-  if (r->lang[0]) av_dict_set(&g->oa->metadata, "language", r->lang, 0);
+  if (g->oa) {
+    avcodec_parameters_from_context(g->oa->codecpar, g->enc);
+    g->oa->time_base = (AVRational){1, 48000};
+    if (r->lang[0]) av_dict_set(&g->oa->metadata, "language", r->lang, 0);
+  }
   buf = av_malloc(65536);
   g->oc->pb = buf ? avio_alloc_context(buf, 65536, 1, g, NULL, sinkWrite, NULL) : NULL;
   if (!g->oc->pb) { av_free(buf); fail(err, errn, "Out of memory", 0); return -1; }
@@ -812,7 +906,8 @@ static int tagAudio(DtsRemuxGen *g, int64_t pts48) {
 }
 
 static int resetAudio(DtsRemuxGen *g, char *err, size_t errn) {
-  /* Fresh decoder and encoder: AC3/AAC encoders cannot flush. */
+  /* Fresh decoder and encoder: the AC3 encoder cannot flush. */
+  if (!g->A) { g->encEof = 1; return 0; }   /* video only: the audio side is done before it starts */
   if (openAudio(g, err, errn) < 0) return -1;
   g->lo = INT64_MIN; g->hi = INT64_MAX; g->cum = 0; g->off = UNSET; g->win = 0;
   g->warm = 0; g->encEof = 0;
@@ -1170,6 +1265,81 @@ static int emitAudio(DtsRemuxGen *g, int target, DtsRemuxStats *st, char *err, s
   return 0;
 }
 
+/* MATROSKA WITHOUT CUES: a time past the index, found by bytes (adapted from
+ * stremio-origin/tizen, tools/dts/sbdts.c). FFmpeg's own seek by time reads
+ * the file from the last keyframe it knows up to the target, so a jump an
+ * hour into a remux without Cues read gigabytes. Here: guess the byte from
+ * the time, scan 1 MiB there for a Cluster (its ID 1F 43 B6 75, its size, an
+ * optional CRC-32, then its Timestamp E7), correct the guess from the time
+ * found a few times, and hand the demuxer that Cluster as a one-entry index:
+ * its seek then starts there and reads on only to the next keyframe (Cluster
+ * timestamps are in the track time base, TimestampScale). 1 found (entry
+ * added), 0 not (the seek goes on by time, as before). */
+#define LOC_SCAN (1 << 20)
+static int clusterAt(AVIOContext *pb, uint8_t *b, int64_t from, int64_t *pos, int64_t *ts) {
+  if (from < 0) from = 0;
+  if (avio_seek(pb, from, SEEK_SET) < 0) return 0;
+  int got = 0;
+  while (got < LOC_SCAN) { int k = avio_read(pb, b + got, LOC_SCAN - got); if (k <= 0) break; got += k; }
+  for (int i = 0; i + 16 < got; i++) {
+    if (b[i] != 0x1F || b[i + 1] != 0x43 || b[i + 2] != 0xB6 || b[i + 3] != 0x75) continue;
+    int o = i + 4, l = 1; unsigned m = 0x80;
+    while (l <= 8 && !(b[o] & m)) { l++; m >>= 1; }
+    if (l > 8) continue;
+    o += l;                                                     /* the Cluster's size */
+    if (o + 6 < got && b[o] == 0xBF && b[o + 1] == 0x84) o += 6; /* a CRC-32 first */
+    if (o + 2 >= got || b[o] != 0xE7) continue;
+    int n = b[o + 1] & 0x7F;
+    if (!(b[o + 1] & 0x80) || n < 1 || n > 8 || o + 2 + n > got) continue;
+    uint64_t v = 0;
+    for (int j = 0; j < n; j++) v = v << 8 | b[o + 2 + j];
+    *pos = from + i; *ts = (int64_t)v;
+    return 1;
+  }
+  return 0;
+}
+static int locateCluster(DtsRemuxGen *g, int64_t want) {
+  DtsRemux *r = g->src;
+  AVIOContext *pb = g->ic->pb;
+  AVStream *V = g->ic->streams[r->vs];
+  double tb = av_q2d(r->vtb), at = want * tb, dur = r->endS > 0 ? r->endS : 0;
+  int64_t size = pb ? avio_size(pb) : -1, cp = 0, ct = 0, pos = -1, pts = 0;
+  if (size <= 0) size = dts_engine_size(g->eng);
+  if (size <= 0) size = r->info.size_bytes;
+  if (r->mov || !pb || size <= (8 << 20) || dur <= 1 || at <= 1) {
+    printf("[dts-tpk] no-Cues seek to %.0f s: by time (%s)\n", at, r->mov ? "MP4" : size <= (8 << 20) ? "size unknown" : "no duration");
+    fflush(stdout);
+    return 0;
+  }
+  uint8_t *b = av_malloc(LOC_SCAN);
+  if (!b) return 0;
+  double t0 = now_s(CLOCK_MONOTONIC);
+  int64_t guess = (int64_t)(at / dur * (double)size);
+  int tries = 0;
+  for (; tries < 6; tries++) {
+    if (guess > size - (2 << 20)) guess = size - (2 << 20);
+    if (guess < 0) guess = 0;
+    if (!clusterAt(pb, b, guess, &cp, &ct)) { guess -= LOC_SCAN; if (guess < 0) break; continue; }
+    double t = ct * tb;
+    if (t <= at) { pos = cp; pts = ct; }                       /* at or before: its keyframes follow */
+    if (t <= at && at - t < 6) break;
+    int64_t np = guess + (int64_t)((at - t - 2) / dur * (double)size);
+    if (llabs(np - guess) < (256 << 10)) { if (t > at && guess > LOC_SCAN) np = guess - LOC_SCAN; else break; }
+    guess = np;
+  }
+  av_free(b);
+  if (pos < 0) {
+    printf("[dts-tpk] no-Cues seek to %.0f s: no Cluster found in %d look(s), seeking by time\n", at, tries + 1);
+    fflush(stdout);
+    return 0;
+  }
+  av_add_index_entry(V, pos, pts, 0, 0, AVINDEX_KEYFRAME);
+  printf("[dts-tpk] no-Cues seek to %.0f s: Cluster at %.1f s (byte %lld MiB) in %d look(s), %.0f ms\n",
+         at, pts * tb, (long long)(pos >> 20), tries + 1, (now_s(CLOCK_MONOTONIC) - t0) * 1000.0);
+  fflush(stdout);
+  return 1;
+}
+
 /* Seek to the keyframe `kf` (video time base); audio grid from b48. */
 static int freshStart(DtsRemuxGen *g, int64_t kf, int64_t b48, char *err, size_t errn) {
   int rr;
@@ -1270,6 +1440,7 @@ int dts_remux_gen_run(DtsRemuxGen *g, int seg, double startS, const char *fmt,
     g->progKf = pastIdx ? INT64_MIN : kf; g->progStartS = kf * av_q2d(r->vtb);
     g->progB48 = startS <= 0.05 ? UNSET : pastIdx ? GRID_LAZY : llround(g->progStartS * 48000.0);
     if (g->progStartS < 0) g->progStartS = 0;
+    if (pastIdx && startS > 1) locateCluster(g, want);   /* MKV without Cues: by bytes, not by reading on */
     if (freshStart(g, kf, g->progB48, err, errn) < 0) { rr = -1; goto out; }
     if (openMux(g, fmt && *fmt ? fmt : "mpegts", err, errn) < 0) { rr = g->wfail ? -2 : -1; goto out; }
   }
@@ -1297,7 +1468,9 @@ int dts_remux_gen_run(DtsRemuxGen *g, int seg, double startS, const char *fmt,
     }
     if (g->pk->stream_index == r->vs) rr = videoPacket(g, g->pk, err, errn);
     else if (g->pk->stream_index == r->as) rr = audioPacket(g, g->pk, err, errn);
+    else if (r->as < 0) tapPacket(g->ic, g->pk);
     av_packet_unref(g->pk);
+    if (r->as < 0) tapDiscard(g->ic, r->vs, r->as);
     if (rr < 0) break;
   }
   if (rr >= 0) {

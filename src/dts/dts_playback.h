@@ -19,6 +19,10 @@ typedef struct {
   unsigned buffering_ms;
   /* Other version minus this one, seconds, and a another-speed flag. */
   int ext_cut_s, ext_speed;
+  int ext_ratio_ppm;        /* its speed from the frame rates (0: none) */
+  int ext_starved;          /* audio of another version: 5 s windows in a row waiting for data with under 1 s of video ahead */
+  int ext_failures;         /* audio of another version: times it stopped answering after its reconnections (back to the file's own audio) */
+  int ext_stream_used;      /* audio of another version: its stream in use + 1 (0: not known yet) */
   int net_retries;
   /* Follow-another-cut: state (0 off, 1 donor, 2 own), event count, the last
    * transition kind and the offset used. */
@@ -35,6 +39,9 @@ int dts_playback_enabled(void);
 void dts_playback_next_dv(int enabled);
 /* Main thread: snapshot the P7/recovery opt-in for the next session. */
 void dts_playback_next_p7(int enabled);
+/* Optional initial account resume, resolved against demux duration before
+ * the first native Load. Consumed even when the next start is rejected. */
+void dts_playback_next_resume_pct(double percent);
 void dts_playback_next_mp4_test(int enabled);
 /* Main thread: snapshot the experimental P7 mapping opt-in (next session). */
 void dts_playback_next_p7_mapping(int enabled);
@@ -99,9 +106,18 @@ int dts_playback_external_swap(DtsPlayback *p, const char *url, const char *head
 void dts_playback_external_offset(DtsPlayback *p, int offset_ms);
 /* Like external_offset but also reported for the live-sync editor. */
 void dts_playback_external_offset_live(DtsPlayback *p, int offset_ms);
+/* The same, made at a quiet moment of the other version's audio (a change
+ * from an automatic check while playing; dts_engine_external_shift_quiet). */
+void dts_playback_external_offset_quiet(DtsPlayback *p, int offset_ms);
 /* Run the offset match once (sync editor "match automatically"). -1 cannot. */
 int dts_playback_external_match(DtsPlayback *p);
 /* 0 running, 1 done (out), -1 failed. */
+/* LG (owner 26/11): the audio refine (+-1 s, dts_engine_external_match_fine);
+ * this file's track the match compares (container index, -1 Auto); the edit
+ * map (n stretches from ini_s, this file's time, each with its offset ms). */
+void dts_playback_external_match_fine(DtsPlayback *p);
+void dts_playback_external_match_track(DtsPlayback *p, int stream);
+void dts_playback_external_map(DtsPlayback *p, int n, const double *ini_s, const int *ms);
 int dts_playback_external_match_result(DtsPlayback *p, DtsMatchInfo *out);
 /* Donor speed for the running session, ppm. */
 void dts_playback_external_speed(DtsPlayback *p, int ratio_ppm);

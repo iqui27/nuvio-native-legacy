@@ -14,6 +14,7 @@ int gfx_n_rect, gfx_n_cheio, gfx_rastro_grandes;
 double gfx_fill, gfx_fill_modo[GFX_NMODOS];
 unsigned long long gfx_modos_desligados;
 static unsigned char alpha[1080][1920];
+unsigned gfx_furo_assin;
 static void dinDescarregar(void) {}
 void gfx_ambiente_descarregar(void) {}
 static void probeEnable(GLenum cap) { assert(cap==GL_SCISSOR_TEST); scissorOn=1; }
@@ -36,7 +37,8 @@ static void probeClear(GLbitfield mask) {
 #define GFX_TR_RECT(...) ((void)0)
 #define GFX_OUTRO_INI() ((void)0)
 #define GFX_OUTRO_FIM() ((void)0)
-static void vidroDesenho(GfxRect r, GLuint t, GfxModo m, float f, float px, float py, float raio, float cr, float cg, float cb, float a) {
+static void vidroDesenho(GfxRect r, GLuint t, GfxModo m, float f, float px, float py, float raio, float cr, float cg, float cb, float a, int ambiente) {
+  (void)ambiente;
   (void)r;(void)t;(void)m;(void)f;(void)px;(void)py;(void)raio;(void)cr;(void)cg;(void)cb;(void)a;
 }
 static void vidroFuro(GfxRect r) { (void)r; }

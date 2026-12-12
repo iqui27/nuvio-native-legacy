@@ -40,8 +40,8 @@ int dts_tpk_e_url(const char *u) { (void)u; return 0; }
 int video_faixa_dts(const VideoFaixa *f) { (void)f; return 0; }
 
 // video_tpk.c passes audio offset and HDR10+ settings to the remuxer.
-int ajustes_audio_offset_ms(void) { return 0; }
-void dts_remux_set_audio_offset_ms(int ms) { (void)ms; }
+__attribute__((weak)) int ajustes_audio_offset_ms(void) { return 0; }
+__attribute__((weak)) void dts_remux_set_audio_offset_ms(int ms) { (void)ms; }
 int ajustes_hdr10p_strip(void) { return 0; }
 void dts_remux_set_hdr10p_strip(int on) { (void)on; }
 

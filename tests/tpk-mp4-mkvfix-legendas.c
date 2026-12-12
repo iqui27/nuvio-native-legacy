@@ -5,6 +5,9 @@
 #include <string.h>
 #include <SDL2/SDL.h>
 #include "mkvfix.h"
+void mkvfix_adiantar(double alvo, double dur) { (void)alvo; (void)dur; }
+void mkvfix_adiantar_pressa(void) {}
+void mkvfix_adiantar_soltar(const char *motivo) { (void)motivo; }
 #include "video.h"
 #include "mkvass.h"
 #include "intro.h"

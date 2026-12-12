@@ -37,6 +37,7 @@ int dts_tpk_e_url(const char *u) { (void)u; return 0; }
 #else
 
 #include "dts_engine.h"
+#include "../tpk45.h"
 #include <arpa/inet.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -50,7 +51,9 @@ int dts_tpk_e_url(const char *u) { (void)u; return 0; }
 #include <stdint.h>
 #include <stdlib.h>
 #include <strings.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -66,6 +69,10 @@ int dts_tpk_e_url(const char *u) { (void)u; return 0; }
 #define ESPERA_SONDA_MS  30000
 #define ESPERA_GERADOR_MS 30000
 #define GERADORES        2             /* each one is one more connection to the source */
+/* Video only (the audio from another source, doador_tpk.c): ONE generator,
+ * so the source holds one connection for the picture; the audio side holds
+ * another. A seek stops the running one and reuses its reader. */
+#define GERADORES_SO_VIDEO 1
 
 static const char *const MODO_NOME[DTSTPK_MODOS] = { "HLS", "continuous TS", "off" };
 const char *dts_tpk_modo_nome(int m) { return m >= 0 && m < DTSTPK_MODOS ? MODO_NOME[m] : "?"; }
@@ -336,6 +343,7 @@ typedef struct Sessao {
   char token[12];
   char *url, *cabs;
   int track, stereo, modo;
+  int nGer;                       // generators this session may open (GERADORES or GERADORES_SO_VIDEO)
   volatile int cancelar;
   pthread_mutex_t m;
   pthread_cond_t c;
@@ -491,16 +499,16 @@ static Gerador *pegarGerador(Sessao *s, int seg, int *continua, char *err, size_
   pthread_mutex_lock(&s->m);
   while (!esc && !s->cancelar) {
     int esperar = 0, vaga = -1;
-    for (i = 0; i < GERADORES && seg >= 0; i++)
+    for (i = 0; i < s->nGer && seg >= 0; i++)
       if (s->ger[i].g && !s->ger[i].ocupado && dts_remux_gen_next(s->ger[i].g) == seg) { esc = &s->ger[i]; *continua = 1; break; }
     if (esc) break;
-    for (i = 0; i < GERADORES && seg > 0; i++)
+    for (i = 0; i < s->nGer && seg > 0; i++)
       if (s->ger[i].ocupado && s->ger[i].seg == seg - 1 && !s->ger[i].parar) esperar = 1;
     if (esperar) {
       if (pthread_cond_timedwait(&s->c, &s->m, &ts) == ETIMEDOUT) { snprintf(err, errn, "timed out waiting for segment %d", seg - 1); break; }
       continue;
     }
-    for (i = 0; i < GERADORES; i++)
+    for (i = 0; i < s->nGer; i++)
       if (s->ger[i].g && !s->ger[i].ocupado && (!esc || s->ger[i].uso < esc->uso)) esc = &s->ger[i];
     if (esc) break;
     // Progressivo: o player le UM fluxo por vez. Pedido novo (seek, ou o player
@@ -509,7 +517,7 @@ static Gerador *pegarGerador(Sessao *s, int seg, int *continua, char *err, size_
     // conexao na fonte e reler o cabecalho; foi isso que o TorBox recusou).
     if (seg < 0) {
       Gerador *prog = NULL;
-      for (i = 0; i < GERADORES; i++) if (s->ger[i].g && s->ger[i].ocupado && s->ger[i].seg == -2) prog = &s->ger[i];
+      for (i = 0; i < s->nGer; i++) if (s->ger[i].g && s->ger[i].ocupado && s->ger[i].seg == -2) prog = &s->ger[i];
       if (prog) {
         if (!prog->parar) {
           prog->parar = 1;
@@ -521,7 +529,7 @@ static Gerador *pegarGerador(Sessao *s, int seg, int *continua, char *err, size_
         continue;
       }
     }
-    for (i = 0; i < GERADORES; i++) if (!s->ger[i].g && !s->ger[i].ocupado) { vaga = i; break; }
+    for (i = 0; i < s->nGer; i++) if (!s->ger[i].g && !s->ger[i].ocupado) { vaga = i; break; }
     if (vaga >= 0) {
       Gerador *nv = &s->ger[vaga];
       DtsRemuxGen *g;
@@ -539,12 +547,12 @@ static Gerador *pegarGerador(Sessao *s, int seg, int *continua, char *err, size_
     }
     // Todos ocupados: o mais antigo larga o que faz (o player desistiu dele).
     { Gerador *velho = NULL;
-      for (i = 0; i < GERADORES; i++)
+      for (i = 0; i < s->nGer; i++)
         if (s->ger[i].ocupado && s->ger[i].g && (!velho || s->ger[i].uso < velho->uso)) velho = &s->ger[i];
       if (velho && !velho->parar) {
         velho->parar = 1;
         dts_remux_gen_interrupt(velho->g);   // preso na rede: solta ja, nao no proximo pacote
-        printf("[dts-tpk] sessao %u: %d geradores ocupados, o mais antigo (seg %d) para\n", s->id, GERADORES, velho->seg);
+        printf("[dts-tpk] sessao %u: %d geradores ocupados, o mais antigo (seg %d) para\n", s->id, s->nGer, velho->seg);
         fflush(stdout);
       } }
     if (pthread_cond_timedwait(&s->c, &s->m, &ts) == ETIMEDOUT) { snprintf(err, errn, "no free generator"); break; }
@@ -781,6 +789,13 @@ static int atenderPedido(int sock, const Pedido *pd, int manter) {
 static void *atender(void *u) {
   Conexao *c = u;
   int sock = c->sock;
+  // The conversion runs on this thread: a step behind the drawing thread
+  // (nice 5, as stremio-origin/tizen's proxy threads), so the menus and the
+  // subtitles keep their frame on 2018-2020 TVs. AC3 costs a few % of a core,
+  // so the segments stay well ahead of the player.
+#ifdef SYS_gettid
+  setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 5);
+#endif
   size_t ja = c->n;
   char cab[CAB_MAX], resto[CAB_MAX];
   memcpy(cab, c->cab, ja + 1);
@@ -838,14 +853,21 @@ static int tizenMaior(void) {
 }
 
 // Anel do leitor da fonte, MiB: abaixo do 8 (menos RAM) cai de 32 para 16.
+// Tizen 4/5 (NuvioTpk40): o perfil de tpk45.h, tirado da memoria livre de agora.
 static int anelMib(void) {
   int t = tizenMaior();
+  if (tpk45_ativo()) return tpk45_anel_mib();
   return t >= 6 && t < 8 ? 16 : 32;
 }
+static int filaMib(void) {
+  if (tpk45_ativo()) return tpk45_fila_mib();
+  return anelMib() == 16 ? 128 : 192;
+}
 
-// Tizen 6 em diante: os tres pacotes 6+ (NuvioTpk60/65/NuvioTpk) carregam a
-// mesma .so, e as TVs de 2021/2022 (6.0/6.5) tambem nao tocam DTS (especificacao
-// de video da Samsung de cada ano).
+// As TVs de 2018 em diante nao tocam DTS (especificacao de video da Samsung de
+// cada ano). Tizen 6+: os tres pacotes 6+ (NuvioTpk60/65/NuvioTpk) carregam a
+// mesma .so. Tizen 4/5 (2018-2020): o NuvioTpk40, desde que a .so dele leve o
+// FFmpeg (tools/tpk.sh; dts_remux_available responde por isso).
 int dts_tpk_disponivel(void) {
   static int c = -1;   // os Ajustes perguntam a cada quadro: decide uma vez
   if (c < 0) {
@@ -940,6 +962,19 @@ static void *fioMemoria(void *u) {
       if (agoraMs() - s->memLogMs >= 120000) { s->memLogMs = agoraMs(); linha = 1; }
       pthread_mutex_unlock(&s->m);
       if (linha) memLinha(s, 0);   // a running line every 2 min: an OOM kill leaves no final one
+      // Tizen 4/5: one line when the TV goes under the app's floor with a
+      // conversion running, and one when it is back (tpk45.h: it only warns).
+      { static int apertado;
+        int a = tpk45_aperto(livre, &apertado);
+        if (a) {
+          DtsEngineRings rg;
+          dts_engine_rings(&rg, 0);
+          printf("[dts-tpk] 4/5: %s: MemAvailable %ld MB, app RSS %ld MB, rings %d = %lld MiB, queue %lld of %d MiB (%s)\n",
+                 a > 0 ? "LOW MEMORY while converting" : "memory is back", livre / 1024, rss / 1024, rg.alive,
+                 rg.bytes >> 20, (long long)(dts_remux_queued_bytes() >> 20), dts_remux_queue_budget_mib(), tpk45_marca());
+          fflush(stdout);
+          if (a > 0) memLinha(s, 0);
+        } }
     }
     pthread_mutex_unlock(&G);
   }
@@ -1002,8 +1037,14 @@ int dts_tpk_abrir(const char *url, const char *headers, int track, int stereo, i
     fflush(stdout);
     return 0;
   }
-  dts_remux_set_queue_budget_mib(anelMib() == 16 ? 128 : 192);
-  dts_engine_set_ring_mib(anelMib());   // ring of the readers this session opens
+  { int anel = anelMib(), fila = filaMib();   // one reading: the 4/5 profile follows free memory
+    dts_remux_set_queue_budget_mib(fila);
+    dts_engine_set_ring_mib(anel);   // ring of the readers this session opens
+    if (tpk45_ativo()) {
+      printf("[dts-tpk] 4/5: this conversion opens with ring %d MiB, queue cap %d MiB, MemAvailable %ld MB (%s)\n",
+             anel, fila, lerKb("/proc/meminfo", "MemAvailable") / 1024, tpk45_marca());
+      fflush(stdout);
+    } }
   { static int monitor;
     pthread_t tm;
     if (!monitor && pthread_create(&tm, NULL, fioMemoria, NULL) == 0) { pthread_detach(tm); monitor = 1; } }
@@ -1014,6 +1055,11 @@ int dts_tpk_abrir(const char *url, const char *headers, int track, int stereo, i
   gerarToken(s->token, 8);
   s->url = strdup(url); s->cabs = strdup(headers ? headers : "");
   s->track = track; s->stereo = stereo; s->modo = modo;
+  // Tizen 4/5: one generator, as stremio-origin/tizen runs one conversion at a
+  // time. A request for another segment stops the running one and reuses its
+  // reader (one source connection, one decoder), instead of a second seek
+  // beside it on a slower CPU.
+  s->nGer = track == DTS_REMUX_NO_AUDIO || tpk45_ativo() ? GERADORES_SO_VIDEO : GERADORES;
   s->estado = DTSTPK_SONDANDO; s->inicioStream = -1;
   s->criadaMs = agoraMs();
   memInicio(s);
@@ -1030,8 +1076,12 @@ int dts_tpk_abrir(const char *url, const char *headers, int track, int stereo, i
   urlDe(s, inicio, out, n);
   id = s->id;   // s may go once G is released (a close from another thread)
   pthread_mutex_unlock(&G);
+  if (track == DTS_REMUX_NO_AUDIO)
+    printf("[dts-tpk] sessao %u: %s em 127.0.0.1, VIDEO ONLY (the audio comes from the donor server), %d generator(s); player opens %s\n",
+           id, MODO_NOME[modo], GERADORES_SO_VIDEO, strstr(out, ".m3u8") ? "the HLS playlist" : "the progressive stream");
+  else
   printf("[dts-tpk] sessao %u: %s em 127.0.0.1, audio %d do arquivo, saida %s; player abre %s; segmentos de %.0f s\n",
-         id, MODO_NOME[modo], track, stereo ? "AAC 2.0" : "AC3",
+         id, MODO_NOME[modo], track, stereo ? "AC3 2.0" : "AC3",
          strstr(out, ".m3u8") ? "a playlist HLS" : "o fluxo progressivo", SEG_ALVO_S);
   fflush(stdout);
   return 1;

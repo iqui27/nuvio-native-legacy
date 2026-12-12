@@ -275,7 +275,20 @@ void dts_engine_external_follow(DtsEngine *e,int on) { e->follow=on; }
 int dts_engine_external_follow_poll(DtsEngine *e,int *s,int *ms) { (void)e;(void)s;(void)ms; return 0; }
 int dts_engine_external_match_arm(DtsEngine *e) { (void)e; return 0; }
 int dts_engine_external_match_poll(DtsEngine *e,DtsMatchInfo *o) { (void)e;(void)o; return 0; }
-void dts_engine_external_mismatch(DtsEngine *e,int *c,int *s) { (void)e; if(c)*c=0; if(s)*s=0; }
+int64_t dts_engine_external_bytes(DtsEngine *e,int64_t *t) { (void)e; if(t) *t=-1; return 0; }
+int dts_engine_external_stream(DtsEngine *e) { (void)e; return -1; }
+void dts_engine_subtitle_only(DtsEngine *e,int s) { (void)e; (void)s; }
+static int ext_wakes, ext_failed_fixture;
+int dts_engine_external_wake(DtsEngine *e) { (void)e; pthread_mutex_lock(&fixture); ext_wakes++; pthread_mutex_unlock(&fixture); return 1; }
+int dts_engine_external_woken(DtsEngine *e) { (void)e; return 0; }
+int dts_engine_external_failed(DtsEngine *e) { (void)e; pthread_mutex_lock(&fixture); int f=ext_failed_fixture; pthread_mutex_unlock(&fixture); return f; }
+void dts_engine_external_mismatch(DtsEngine *e,int *c,int *s) { (void)e; *c=26; *s=0; }
+int dts_engine_external_ratio_ppm(DtsEngine *e) { (void)e; return 0; }
+int dts_engine_external_match_fine(DtsEngine *e) { (void)e; return 0; }
+void dts_engine_external_match_track(DtsEngine *e,int s) { (void)e; (void)s; }
+void dts_engine_external_map(DtsEngine *e,int n,const int64_t *i,const int *m) { (void)e; (void)n; (void)i; (void)m; }
+static int ext_quiet_shifts;
+int dts_engine_external_shift_quiet(DtsEngine *e,int o) { (void)e; pthread_mutex_lock(&fixture); ext_quiet_shifts++; ext_offset=o; pthread_mutex_unlock(&fixture); return 0; }
 void dts_engine_external_offset(DtsEngine *e,int o) { (void)e;(void)o; }
 int dts_engine_external_replace(DtsEngine *e,const char *u,const char *h,const char *l,int o,int t,int a,double p) {
  (void)h;assert(e->external && e->follow && e->automatch);
@@ -450,6 +463,19 @@ int main(int argc,char **argv) {
   assert(!strcmp(s.info.audio_codec,"aac"));
   dts_playback_close(p);
   puts("PASS receiver-core probe opt-in is one-shot");return 0;
+ }
+ if(!strcmp(argv[1],"ext-quiet")) {
+  dts_playback_next_external_audio("fixture:donor-a","","en",0);
+  p=start(1,DTS_ENGINE_EXTERNAL_STREAM,NULL,0,0);wait_status(p,0,0);
+  dts_playback_external_offset_quiet(p,500);
+  wait_count(&ext_quiet_shifts,1);
+  pthread_mutex_lock(&fixture);assert(ext_offset==500);ext_failed_fixture=1;pthread_mutex_unlock(&fixture);
+  for(int idx=0;idx<1500;idx++) { dts_playback_status(p,&s);if(s.ext_failures)break;nap(); }
+  assert(s.ext_failures==1 && !s.failed);
+  dts_playback_seek(p,3);
+  assert(count(&ext_wakes)>0);
+  dts_playback_close(p);
+  puts("PASS external quiet shift, failure notification and seek wake");return 0;
  }
  if(!strcmp(argv[1],"ext-swap") || !strcmp(argv[1],"ext-reject")) {
   ext_reject=!strcmp(argv[1],"ext-reject");

@@ -40,6 +40,12 @@
 typedef struct { DtsSubtitle cue; unsigned revision; } DtsQueuedSubtitle;
 #define DTS_DV_STARVED_WINDOWS 4
 enum { DTS_SEEK_INTERNAL = 1, DTS_SEEK_USER };
+#if defined(NV_DTS_FFMPEG) || defined(DTS_PLAYBACK_TEST_HOOKS)
+enum { DTS_ENGINE_ENABLED = 1 };
+#else
+enum { DTS_ENGINE_ENABLED = 0 };
+#endif
+
 struct DtsPlayback {
   int seamless, seamless_disabled, clock_guard;
   double clock_target, clock_anchor;
@@ -76,18 +82,22 @@ struct DtsPlayback {
   /* External audio (test): the session plays the audio of another file.
    * Fixed at start; a new offset waits for the seek that applies it. */
   int external, ext_offset_ms, ext_offset_dirty;
+  int64_t ext_bytes_prev;   /* the other version's bytes at the last rate window (worker only) */
   /* Another version requested (main thread, under lock) and the one the
    * worker is applying now (worker only). */
-  int ext_swap, ext_swap_now, ext_swap_track, ext_swap_only;
+  int ext_swap, ext_swap_now, ext_swap_track, ext_swap_only, ext_failed_said;
   int ext_offset_live;   /* the pending offset applies without a seek */
-  int match_req, match_result;   /* "Match automatically" */
+  int ext_offset_quiet;  /* ...at a quiet moment (an automatic check while playing) */
+  int match_req, match_result;   /* "Match automatically" (2: the audio refine) */
+  int match_track, match_track_dirty;   /* this file's track for the match (Scan again), -1 Auto */
+  int map_n, map_dirty; int64_t map_ini_ns[DTS_ENGINE_MAP_MAX]; int map_ms[DTS_ENGINE_MAP_MAX];   /* the edit map */
   double prefetch_req;           /* a coming jump target (dts_playback_prefetch) */
   DtsMatchInfo match_info;
   int ext_speed_ppm, ext_now_speed;   /* other version's speed (from a match) */
   char ext_swap_url[NV_MEDIA_URL_MAX], ext_swap_headers[2048], ext_swap_langs[64];
   char ext_now_url[NV_MEDIA_URL_MAX], ext_now_headers[2048], ext_now_langs[64];
   int ext_now_track, ext_now_only, ext_now_offset;
-  double target, presented, preroll_target;
+  double target, presented, preroll_target, resume_pct;
   DtsPlaybackStatus status;
 #ifdef NV_DTS_WEBOS_RECOVERY
   int refill_active, refill_interrupted, watchdog_stop;
@@ -360,6 +370,18 @@ static int prepareMode(DtsPlayback *p, int stream, int core, double target,int r
     nativeEvent(p,"{\"dtsStage\":{\"name\":\"prepared-hdr10-base-route\"}}");
   }
 #endif
+  int pct_resume=p->resume_pct>0;
+  if(pct_resume) {
+    double pct=p->resume_pct;p->resume_pct=0;
+    if(!info || info->duration_ns<=0) { fail(p,"Resume duration unavailable");return 0; }
+    target=(info->duration_ns/1e9)*(pct/100.0);
+    if (dts_engine_seek(p->engine,target)<0) { fail(p,dts_engine_error(p->engine)); return 0; }
+    pthread_mutex_lock(&p->lock);
+    p->presented=p->preroll_target=target;
+    if(!p->seek_dirty) p->target=target;
+    pthread_mutex_unlock(&p->lock);
+    nativeEvent(p,"{\"dtsStage\":{\"name\":\"startup-resume\"}}");
+  }
   if (stream < 0 && info && !reused && !p->external) {
     int i, count = 0, desired = -1, matches = 0, first_audio = -1;
     for (i = 0; i < info->n_tracks; i++) {
@@ -433,7 +455,7 @@ static int prepareMode(DtsPlayback *p, int stream, int core, double target,int r
 #ifdef NV_DTS_PICTURE_DIAG
   p->picture_epoch++;p->picture_samples=0;p->picture_last_pts=INT64_MIN;p->picture_last_size=0;
 #endif
-  if (dts_engine_receiver_core(p->engine, p->receiver_probe, core, target) < 0) {
+  if (DTS_ENGINE_ENABLED && dts_engine_receiver_core(p->engine, p->receiver_probe, core, target) < 0) {
     fail(p, dts_engine_error(p->engine)); return 0;
   }
   if (stopped(p)) return 0;
@@ -450,12 +472,15 @@ static int prepareMode(DtsPlayback *p, int stream, int core, double target,int r
              (clockSeconds(CLOCK_MONOTONIC) - opened) * 1000);
     nativeEvent(p, event);
   }
-  int cut_s = 0, speed = 0;
-  if (p->external) dts_engine_external_mismatch(p->engine, &cut_s, &speed);
+  int cut_s = 0, speed = 0, ratio_ppm = 0;
+  if (p->external) {
+    dts_engine_external_mismatch(p->engine, &cut_s, &speed);
+    if (DTS_ENGINE_ENABLED) ratio_ppm = dts_engine_external_ratio_ppm(p->engine);
+  }
   pthread_mutex_lock(&p->lock);
   p->status.info = *info;
   p->status.mp4_hdr10_base = p->feed_dv;
-  p->status.ext_cut_s = cut_s; p->status.ext_speed = speed;
+  p->status.ext_cut_s = cut_s; p->status.ext_speed = speed; p->status.ext_ratio_ppm = ratio_ppm;
   p->status.prepared = 1;
   p->status.start_position = target;
   p->status.revision++;
@@ -591,6 +616,27 @@ static void reportRate(DtsPlayback *p, DtsRate *rate, double presented,
   if (p->dv && complete && clock_seen && !pause && !preroll &&
       video_pts - presented < 1.0 && rate->read_wall > 0.5 * (now - rate->start)) p->starved++;
   else if (!pause) p->starved = 0;
+  /* Audio of another version: the same signs, read nearly the whole window
+   * (owner's log 14/11: a slow first connection to the other file; reopened,
+   * it played smoothly). The app reopens it, then says so (video.c). */
+  if (DTS_ENGINE_ENABLED && p->external) {
+    int faminto = complete && clock_seen && !pause && !preroll &&
+                  video_pts - presented < 1.0 && rate->read_wall > 0.8 * (now - rate->start);
+    int64_t total = -1, lidos = dts_engine_external_bytes(p->engine, &total);
+    int seguidas, usado = dts_engine_external_stream(p->engine);
+    pthread_mutex_lock(&p->lock);
+    if (!p->ext_swap) p->status.ext_stream_used = usado + 1;
+    if (faminto) p->status.ext_starved++;
+    else if (!pause) p->status.ext_starved = 0;
+    seguidas = p->status.ext_starved;
+    pthread_mutex_unlock(&p->lock);
+    /* Which file is slow: the other version's own download rate and size. */
+    printf("[ext-audio] other version: %.0f KiB/s, %.1f of %.1f MiB read, starved windows %d\n",
+           lidos >= p->ext_bytes_prev ? (double)(lidos - p->ext_bytes_prev) / 1024.0 / (now - rate->start) : 0.0,
+           (double)lidos / 1048576.0, total > 0 ? (double)total / 1048576.0 : -1.0, seguidas);
+    fflush(stdout);
+    p->ext_bytes_prev = lidos;
+  }
   memset(rate, 0, sizeof *rate); rate->start = now;
 }
 static void reportBuffer(DtsPlayback *p, double audio_pts, double video_pts) {
@@ -635,8 +681,9 @@ static void *run(void *user) {
   pthread_t watchdog;
   int watchdog_started = 0;
 #endif
-  resetStall(&stall, position);
   if (!prepare(p, stream, core, position)) goto done;
+  position = fed_audio = fed_video = timestamp_anchor = p->status.start_position;
+  resetStall(&stall, position);
   stream = dts_engine_info(p->engine)->audio_stream;
   for (;;) {
     int stop, pause, pause_dirty, seek, audio, new_stream, audio_error, complete, clock_seen;
@@ -649,7 +696,8 @@ static void *run(void *user) {
     seek = seek_request != 0; p->seek_dirty = 0;
     int ext_offset = 0, ext_dirty = seek && p->ext_offset_dirty;
     int ext_live = !seek && p->ext_offset_dirty && p->ext_offset_live;
-    if (ext_dirty || ext_live) { ext_offset = p->ext_offset_ms; p->ext_offset_dirty = 0; p->ext_offset_live = 0; }
+    int ext_quiet = ext_live && p->ext_offset_quiet;
+    if (ext_dirty || ext_live) { ext_offset = p->ext_offset_ms; p->ext_offset_dirty = 0; p->ext_offset_live = 0; p->ext_offset_quiet = 0; }
     audio = p->audio_dirty; p->audio_dirty = 0;
     new_stream = p->audio_stream; target = p->target;
     if (p->ext_swap) {
@@ -678,11 +726,24 @@ static void *run(void *user) {
     /* A user seek starts a new recovery episode. Internal buffer retries
      * continue on the same budget. */
     if (seek_request == DTS_SEEK_USER) stall_retries = 0;
+    int ext_failed = DTS_ENGINE_ENABLED && p->external && dts_engine_external_failed(p->engine);
+    if (ext_failed && !p->ext_swap_now && !p->ext_failed_said) {
+      p->ext_failed_said = 1;
+      pthread_mutex_lock(&p->lock); p->status.ext_failures++; pthread_mutex_unlock(&p->lock);
+      nativeEvent(p, "{\"dtsStage\":{\"name\":\"external-not-responding\"}}");
+    } else if (!ext_failed) p->ext_failed_said = 0;
     { double pf; pthread_mutex_lock(&p->lock); pf = p->prefetch_req; p->prefetch_req = 0; pthread_mutex_unlock(&p->lock);
       if (pf > 0) dts_engine_prefetch(p->engine, pf);
       dts_engine_prefetch_tidy(p->engine); }
+    if (DTS_ENGINE_ENABLED && p->external) { int mt = -2, mn = -1; int64_t mi[DTS_ENGINE_MAP_MAX]; int mm[DTS_ENGINE_MAP_MAX];
+      pthread_mutex_lock(&p->lock);
+      if (p->match_track_dirty) { p->match_track_dirty = 0; mt = p->match_track; }
+      if (p->map_dirty) { p->map_dirty = 0; mn = p->map_n; memcpy(mi, p->map_ini_ns, sizeof mi); memcpy(mm, p->map_ms, sizeof mm); }
+      pthread_mutex_unlock(&p->lock);
+      if (mt != -2) dts_engine_external_match_track(p->engine, mt);
+      if (mn >= 0) dts_engine_external_map(p->engine, mn, mi, mm); }
     { int req; pthread_mutex_lock(&p->lock); req = p->match_req; p->match_req = 0; pthread_mutex_unlock(&p->lock);
-      if (req && dts_engine_external_match_arm(p->engine) < 0) {
+      if (req && (DTS_ENGINE_ENABLED && req == 2 ? dts_engine_external_match_fine(p->engine) : dts_engine_external_match_arm(p->engine)) < 0) {
         pthread_mutex_lock(&p->lock); p->match_result = -1; pthread_mutex_unlock(&p->lock);
       } }
     { int fs = 0, fo = 0, fk = dts_engine_external_follow_poll(p->engine, &fs, &fo);
@@ -692,7 +753,8 @@ static void *run(void *user) {
       pthread_mutex_unlock(&p->lock); }
     { DtsMatchInfo mi; int mr = dts_engine_external_match_poll(p->engine, &mi);
       if (mr) { pthread_mutex_lock(&p->lock); p->match_result = mr; p->match_info = mi; pthread_mutex_unlock(&p->lock); } }
-    if (ext_live && dts_engine_external_shift(p->engine, ext_offset) < 0) {
+    if (ext_live && (DTS_ENGINE_ENABLED && ext_quiet ? dts_engine_external_shift_quiet(p->engine, ext_offset)
+                               : dts_engine_external_shift(p->engine, ext_offset)) < 0) {
       /* The other file could not move by itself: the seek of before. */
       printf("[ext-audio] live offset failed: seek at %.3f\n", presented); fflush(stdout);
       dts_engine_external_offset(p->engine, ext_offset);
@@ -827,7 +889,7 @@ static void *run(void *user) {
     /* A donor swap (D) is its own reuse path in prepareMode, never a
      * track-change reposition. */
     if((seek || audio) && !p->ext_swap_now && p->seamless && !p->seamless_disabled && !native_unhealthy &&
-       complete && (clock_seen || pause || fast_pending) && !eof && !refill) {
+       complete && (clock_seen || pause || fast_pending) && !eof && !refill && !(DTS_ENGINE_ENABLED && p->external && dts_engine_external_woken(p->engine))) {
       int selected=audio?new_stream:stream;
       int moved=reposition(p,selected,audio?0:core,target);
       if(moved==REPOSITION_OK) {
@@ -1262,7 +1324,7 @@ void dts_playback_next_external_audio(const char *url, const char *headers,
 void dts_playback_external_offset(DtsPlayback *p, int offset_ms) {
   if (!p || !p->external) return;
   pthread_mutex_lock(&p->lock);
-  p->ext_offset_ms = offset_ms; p->ext_offset_dirty = 1; p->ext_offset_live = 0;
+  p->ext_offset_ms = offset_ms; p->ext_offset_dirty = 1; p->ext_offset_live = 0; p->ext_offset_quiet = 0;
   pthread_mutex_unlock(&p->lock);
 }
 int dts_playback_external_match(DtsPlayback *p) {
@@ -1271,6 +1333,27 @@ int dts_playback_external_match(DtsPlayback *p) {
   p->match_req = 1; p->match_result = 0;
   pthread_cond_signal(&p->wake); pthread_mutex_unlock(&p->lock);
   return 0;
+}
+void dts_playback_external_match_fine(DtsPlayback *p) {
+  if (!p || !p->external) return;
+  pthread_mutex_lock(&p->lock);
+  p->match_req = 2; p->match_result = 0;
+  pthread_cond_signal(&p->wake); pthread_mutex_unlock(&p->lock);
+}
+void dts_playback_external_match_track(DtsPlayback *p, int stream) {
+  if (!p || !p->external) return;
+  pthread_mutex_lock(&p->lock);
+  p->match_track = stream < 0 ? -1 : stream; p->match_track_dirty = 1;
+  pthread_mutex_unlock(&p->lock);
+}
+void dts_playback_external_map(DtsPlayback *p, int n, const double *ini_s, const int *ms) {
+  if (!p || !p->external) return;
+  if (n > DTS_ENGINE_MAP_MAX) n = DTS_ENGINE_MAP_MAX;
+  pthread_mutex_lock(&p->lock);
+  p->map_n = n < 2 || !ini_s || !ms ? 0 : n;
+  for (int i = 0; i < p->map_n; i++) { p->map_ini_ns[i] = (int64_t)llround(ini_s[i] * 1e9); p->map_ms[i] = ms[i]; }
+  p->map_dirty = 1;
+  pthread_cond_signal(&p->wake); pthread_mutex_unlock(&p->lock);
 }
 int dts_playback_external_match_result(DtsPlayback *p, DtsMatchInfo *out) {
   int r;
@@ -1292,10 +1375,25 @@ void dts_playback_external_speed(DtsPlayback *p, int ratio_ppm) {
   if (!p) return;
   pthread_mutex_lock(&p->lock); p->ext_speed_ppm = ratio_ppm; pthread_mutex_unlock(&p->lock);
 }
+/* A change asked while the worker waits for the other version's data: that
+ * wait stops so the change is made now, not after it (owner's log 14/11). */
+static void wakeExternal(DtsPlayback *p, const char *why) {
+  if (DTS_ENGINE_ENABLED && p->engine && dts_engine_external_wake(p->engine)) {
+    printf("[ext-audio] %s asked while waiting for the other version: wait stopped\n", why);
+    fflush(stdout);
+  }
+}
 void dts_playback_external_offset_live(DtsPlayback *p, int offset_ms) {
   if (!p || !p->external) return;
   pthread_mutex_lock(&p->lock);
-  p->ext_offset_ms = offset_ms; p->ext_offset_dirty = 1; p->ext_offset_live = 1;
+  p->ext_offset_ms = offset_ms; p->ext_offset_dirty = 1; p->ext_offset_live = 1; p->ext_offset_quiet = 0;
+  pthread_cond_signal(&p->wake); pthread_mutex_unlock(&p->lock);
+  wakeExternal(p, "sync change");
+}
+void dts_playback_external_offset_quiet(DtsPlayback *p, int offset_ms) {
+  if (!p || !p->external) return;
+  pthread_mutex_lock(&p->lock);
+  p->ext_offset_ms = offset_ms; p->ext_offset_dirty = 1; p->ext_offset_live = 1; p->ext_offset_quiet = 1;
   pthread_cond_signal(&p->wake); pthread_mutex_unlock(&p->lock);
 }
 int dts_playback_external(DtsPlayback *p) { return p && p->external; }
@@ -1315,6 +1413,7 @@ int dts_playback_external_swap(DtsPlayback *p, const char *url, const char *head
   p->audio_stream = DTS_ENGINE_EXTERNAL_STREAM; p->audio_dirty = 1;
   p->status.buffer = (DtsBufferInfo){0}; p->status.buffered_until = 0;
   pthread_cond_signal(&p->wake); pthread_mutex_unlock(&p->lock);
+  wakeExternal(p, "donor swap");
   printf("[ext-audio] swap requested at %.1fs track=%d audioOnly=%d\n", seconds, track, !!audio_only);
   fflush(stdout);
   return 1;
@@ -1323,6 +1422,10 @@ void dts_playback_next_p7(int enabled) { p7Next = !!enabled; }
 void dts_playback_next_p7_mapping(int enabled) { p7MappingNext = !!enabled; }
 void dts_playback_next_dv(int enabled) { dvNext = !!enabled; }
 void dts_playback_next_seamless(int enabled) { seamlessNext = !!enabled; }
+static double resumePctNext;
+void dts_playback_next_resume_pct(double pct) {
+  resumePctNext=isfinite(pct) && pct>0 && pct<100 ? pct : 0;
+}
 DtsPlayback *dts_playback_start(const char *url, const char *headers,
                                int audio_stream, double position,
                                int paused, const char *window, int major,
@@ -1334,6 +1437,7 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
       (window && strlen(window) >= 64) || !isfinite(position) || position >= 9e9 || !dts_engine_available()) return NULL;
   p = calloc(1, sizeof *p);
   if (!p) return NULL;
+  double resume_pct=resumePctNext;resumePctNext=0;
   char ext_url[NV_MEDIA_URL_MAX], ext_headers[2048], ext_langs[64];
   int ext_offset = extOffsetNext, ext_only = extOnlyNext, ext_track = extTrackNext, ext_speed = extSpeedNext;
   int ext_follow = extFollowNext, ext_auto = extAutoNext;
@@ -1378,6 +1482,7 @@ DtsPlayback *dts_playback_start(const char *url, const char *headers,
   p->volume = 100; p->volume_dirty = 1;
   p->subtitle_stream = -1;
   p->major = major; p->target = position < 0 ? 0 : position;
+  p->resume_pct=p->target>0?0:resume_pct;
   p->presented = p->preroll_target = p->target;
   if (selected) { p->selected = *selected; p->selected_known = 1; }
   p->source_ordinal = ordinal; p->source_count = count;
@@ -1453,6 +1558,7 @@ static void requestSeek(DtsPlayback *p, double seconds, int request) {
 }
 void dts_playback_seek(DtsPlayback *p, double seconds) {
   requestSeek(p, seconds, DTS_SEEK_USER);
+  if (p && p->external && isfinite(seconds) && seconds < 9e9) wakeExternal(p, "seek");
 }
 void dts_playback_seek_internal(DtsPlayback *p, double seconds) {
   requestSeek(p, seconds, DTS_SEEK_INTERNAL);
