@@ -236,7 +236,7 @@ static void *wake_when_waiting(void *arg) {
   return NULL;
 }
 int main(int argc, char **argv) {
-  assert(argc == 44);
+  assert(argc == 50);
   const char *subs200 = argv[37];
   const char *mixed = argv[34];
   const char *aac_ts = argv[35], *aac_ts_raw = argv[36];
@@ -250,6 +250,9 @@ int main(int argc, char **argv) {
   const char *shift_main = argv[29], *shift_dub = argv[30], *gap_main = argv[31], *gap_dub = argv[32], *two_en = argv[33];
   const char *step_main = argv[38], *step_dub = argv[39];
   const char *stereo_main = argv[40], *und_dub = argv[41];
+  const char *follow_long_ext = argv[44], *follow_long_th = argv[45];
+  const char *follow_jump_ext = argv[46], *follow_jump_th = argv[47];
+  const char *fill_jump_ext = argv[48], *fill_jump_th = argv[49];
   dts_engine_set_lang_match(lang_match);
   load_refs(other, "pol");
 
@@ -864,6 +867,100 @@ int main(int argc, char **argv) {
     assert(resume_at > 85e9 && resume_at < 110e9);
     assert(resume_ms > 24900 && resume_ms < 25100);
     assert(last > 118e9 && worst_gap < 200000000LL); }
+  dts_engine_destroy(e);
+  /* Following another cut, a long missing scene (owner's log 28/11, The
+   * Fellowship of the Ring: 448 s between two shared scenes): 260 s at 60 s.
+   * The other version still resumes by itself, 260 s on, instead of giving
+   * up after 3.5 min. */
+  e = dts_engine_create();
+  dts_engine_external_follow(e, 1);
+  dts_engine_external_audio(e, follow_long_th, HEADERS, "en", 0);
+  assert(dts_engine_open(e, follow_long_ext, HEADERS, -1, 0, 0) == 0);
+  { DtsFrame f; int got, fill = 0, resumed = 0, resume_ms = 0, gaveup = 0, state, ms;
+    int64_t last = INT64_MIN, fill_at = 0, resume_at = 0;
+    while ((got = dts_engine_next(e, &f)) == 1) {
+      if (f.kind == DTS_AUDIO) { assert(last == INT64_MIN || f.pts_ns > last); last = f.pts_ns; }
+      int k = dts_engine_external_follow_poll(e, &state, &ms);
+      if (k == 1 && !fill) { fill = 1; fill_at = last; }
+      if (k == 2 && !resumed) { resumed = 1; resume_ms = ms; resume_at = last; }
+      if (k == 3) gaveup = 1;
+    }
+    assert(got == 0);
+    fprintf(stderr, "follow, long scene: own audio at %.1f s, resumed %d at %.1f s with %d ms, gave up %d, last audio %.1f s\n",
+            fill_at / 1e9, resumed, resume_at / 1e9, resume_ms, gaveup, last / 1e9);
+    assert(fill && fill_at > 60e9 && fill_at < 75e9);
+    assert(resumed && !gaveup && resume_at > 320e9 && resume_at < 350e9);
+    assert(resume_ms > 259900 && resume_ms < 260100); }
+  dts_engine_destroy(e);
+  /* A jump past a missing scene (owner's log 28/11, The Fellowship of
+   * the Ring: a seek 50 min on, where the offset had grown): the follow
+   * plays this file's audio, the match armed after the jump still gets the
+   * other version's packets, fails at the old offset, the wider search finds
+   * the new one, and the other version resumes there by itself. */
+  e = dts_engine_create();
+  dts_engine_external_follow(e, 1);
+  dts_engine_external_audio(e, follow_jump_th, HEADERS, "en", 0);
+  assert(dts_engine_open(e, follow_jump_ext, HEADERS, -1, 0, 0) == 0);
+  { DtsFrame f; int got, jumped = 0, found = 0, found_ms = 0, resumed = 0, resume_ms = 0, state, ms;
+    int64_t last = INT64_MIN, resume_at = 0; DtsMatchInfo mi;
+    while ((got = dts_engine_next(e, &f)) == 1) {
+      if (f.kind == DTS_AUDIO) last = f.pts_ns;
+      int r = dts_engine_external_match_poll(e, &mi), k = dts_engine_external_follow_poll(e, &state, &ms);
+      if (r == 1 && jumped) {   /* the app applies a find (audioext), live */
+        found = 1; found_ms = mi.offset_ms;
+        assert(dts_engine_external_shift(e, mi.offset_ms) == 0);
+      }
+      if (k == 2 && jumped && !resumed) { resumed = 1; resume_ms = ms; resume_at = last; }
+      if (!jumped && last > 45e9) { jumped = 1; assert(dts_engine_seek(e, 170.0) == 0); last = INT64_MIN; }
+      if (resumed && last > resume_at + 10e9) break;
+    }
+    fprintf(stderr, "follow, jump past a missing scene: got %d (%s), found %d (%d ms), resumed %d with %d ms at %.1f s\n",
+            got, got < 0 ? dts_engine_error(e) : "", found, found_ms, resumed, resume_ms, resume_at / 1e9);
+    assert(found && found_ms > 99500 && found_ms < 100500);
+    assert(resumed && resume_ms > 99500 && resume_ms < 100500 && resume_at > 170e9 && resume_at < 300e9); }
+  dts_engine_destroy(e);
+  /* A jump into a scene the other version lacks (owner's log 28/11, build3:
+   * captures there matched nothing, and the next one came only with Scan
+   * again). The searches there report nothing, the captures go on by
+   * themselves, and the one after the shared scenes come back finds the
+   * grown offset; the other version resumes with no click. Then a CPU
+   * budget relief during a missing scene pauses searches for 30 s and
+   * playback still resumes by itself. */
+  e = dts_engine_create();
+  dts_engine_external_follow(e, 1);
+  dts_engine_external_audio(e, fill_jump_th, HEADERS, "en", 0);
+  assert(dts_engine_open(e, fill_jump_ext, HEADERS, -1, 0, 0) == 0);
+  { DtsFrame f; int got, jumped = 0, found = 0, found_ms = 0, resumed = 0, resume_ms = 0, state, ms, fails = 0, before = 0;
+    int jumped2 = 0, relieved = 0, resumed2 = 0, resume2_ms = 0;
+    int64_t last = INT64_MIN, resume_at = 0; DtsMatchInfo mi;
+    while ((got = dts_engine_next(e, &f)) == 1) {
+      if (f.kind == DTS_AUDIO) last = f.pts_ns;
+      int r = dts_engine_external_match_poll(e, &mi), k = dts_engine_external_follow_poll(e, &state, &ms);
+      if (jumped2) {
+        if (r == 1) assert(dts_engine_external_shift(e, mi.offset_ms) == 0);
+        if (k == 1 && !relieved) { relieved = 1; assert(dts_engine_external_relieve(e) == 1); }
+        if (k == 2 && !resumed2) { resumed2 = 1; resume2_ms = ms; }
+        if (resumed2 && last > 410e9) break;
+        continue;
+      }
+      if (r < 0 && jumped) fails++;
+      if (r == 1 && jumped) {   /* the app applies a find (audioext), live */
+        found = 1; found_ms = mi.offset_ms;
+        assert(dts_engine_external_shift(e, mi.offset_ms) == 0);
+      }
+      if (k == 2 && !jumped) before = ms;
+      if (k == 2 && jumped && !resumed) { resumed = 1; resume_ms = ms; resume_at = last; }
+      if (!jumped && before && last > 135e9) { jumped = 1; assert(dts_engine_seek(e, 330.0) == 0); last = INT64_MIN; }
+      if (resumed && last > resume_at + 10e9) { jumped2 = 1; assert(dts_engine_seek(e, 260.0) == 0); last = INT64_MIN; }
+    }
+    fprintf(stderr, "follow, jump into a missing scene: got %d (%s), first gap %d ms, found %d (%d ms), failures %d, resumed %d with %d ms at %.1f s\n",
+            got, got < 0 ? dts_engine_error(e) : "", before, found, found_ms, fails, resumed, resume_ms, resume_at / 1e9);
+    fprintf(stderr, "follow, CPU budget relief in missing scene: relieved %d, resumed %d with %d ms\n",
+            relieved, resumed2, resume2_ms);
+    assert(before > 49500 && before < 50500);
+    assert(found && found_ms > 269500 && found_ms < 270500 && !fails);
+    assert(resumed && resume_ms > 269500 && resume_ms < 270500 && resume_at > 390e9 && resume_at < 530e9);
+    assert(jumped2 && relieved && resumed2 && resume2_ms > 269500 && resume2_ms < 270500); }
   dts_engine_destroy(e);
   /* Following, the same cut in other languages: this file's Russian dub
    * (default) and English original against a Polish voice-over on the

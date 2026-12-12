@@ -106,6 +106,7 @@ int dts_engine_external_shift_quiet(DtsEngine *e,int o) { (void)e;(void)o; retur
 int dts_engine_probe_audio(const char *u,const char *h,DtsTrack *t,int m) { (void)u;(void)h;(void)t;(void)m; return -1; }
 int dts_engine_probe_audio_cancelled(const char *u,const char *h,DtsTrack *t,int m,const int *c) { (void)c; return dts_engine_probe_audio(u,h,t,m); }
 int dts_engine_external_match_arm(DtsEngine *e) { (void)e; return -1; }
+int dts_engine_external_relieve(DtsEngine *e) { (void)e; return 0; }
 int dts_engine_external_match_fine(DtsEngine *e) { (void)e; return -1; }
 void dts_engine_external_match_track(DtsEngine *e,int s) { (void)e;(void)s; }
 void dts_engine_external_map(DtsEngine *e,int n,const int64_t *i,const int *m) { (void)e;(void)n;(void)i;(void)m; }
@@ -347,6 +348,13 @@ struct DtsEngine {
   double ext_ratio;      /* other version's speed (0 or 1: the same; dts_engine_external_speed) */
   /* FOLLOW ANOTHER CUT (Settings, off by default): struct Follow below. */
   int fw_on, fw_state, fw_autoarm, mt_auto;
+  /* OFFSET MAP of another cut (owner's log 28/11, The Fellowship of the
+   * Ring): this file's time and the raw offset of every trusted find and
+   * follow move this session. Another cut only ever adds scenes on one side,
+   * so the offset after a jump lies between those of the nearest points
+   * before and after it; the wider search looks there first. */
+#define ANC_MAX 32
+  double anc_t[ANC_MAX], anc_o[ANC_MAX]; int anc_n;
   /* The follow started by itself for versions whose gaps differ (mt_watch):
    * small shifts only, each made at a pause; never this file's own audio,
    * so it needs no conversion path (owner 16/11: checks minutes apart left
@@ -363,6 +371,19 @@ struct DtsEngine {
   int64_t map_ini_ns[DTS_ENGINE_MAP_MAX]; int map_ms[DTS_ENGINE_MAP_MAX];
   int ext_automatch;     /* Settings: "Match automatically" by itself when the other version starts */
   int mt_retry;          /* automatic captures started again after a jump cut them short */
+  /* A JUMP INTO A SCENE THE OTHER VERSION LACKS (owner's log 28/11, The
+   * Fellowship of the Ring, build3: two captures in a row fell in scenes only
+   * the extended cut has, each wider search read 1.5 GB for nothing, and the
+   * next capture came only when the person pressed Scan again). While the
+   * follow plays this file's audio, captures go on by themselves; a search
+   * flat everywhere the offset map allows ends there and the next capture
+   * starts at once. */
+  int mt_quick;          /* the capture in progress is one of those: nothing found is not reported */
+  int fill_flat;         /* such searches in a row that found nothing */
+  int fill_heavy;        /* ...of them, the ones that read a lot (a wide offset map) */
+  uint64_t relief_until; /* CLOCK_MONOTONIC ns: the follow reads the other version no further ahead (relieve) */
+  double fill_rearm_at;  /* this file's time (s) the next one starts; 0 none */
+  struct DonorEnv *dc;   /* the other version's envelope those searches read (struct DonorEnv) */
   struct Follow *fw;
   int fw_event, fw_event_ms;   /* last event for the app: 1 own audio, 2 resumed, 3 gave up, 4 small shift corrected */
   double ext_fps_ratio;  /* other version's frame rate / this one's (0: unknown) */
@@ -1838,7 +1859,9 @@ static void quiet_free(DtsEngine *e);
 static void quiet_reset(struct Quiet *q);
 static void quiet_poll(DtsEngine *e);
 static void match_cancel(DtsEngine *e);
+static int match_rank(AVStream *st);
 static void match_stop(DtsEngine *e);
+static void dc_free(struct DonorEnv *d);
 static void pf_stop(DtsEngine *e);
 #ifdef NV_MP4_BD_TEST
 #include "dts_mp4_dual.inc"
@@ -2617,6 +2640,8 @@ static int configure_external(DtsEngine *e,double start) {
   printf("[ext-audio] ready codec=%s ch=%d rate=%d stream=%d%s\n",e->info.audio_codec,e->info.channels,
     e->info.sample_rate,k,follow?" (following another cut)":"");
   e->fw_autoarm=follow || e->ext_automatch; e->mt_main_pref=0; e->mt_retry=0; e->mt_fine=e->mt_fine_again=0;
+  e->anc_n=0; e->mt_quick=0; e->fill_flat=e->fill_heavy=0; e->fill_rearm_at=0; e->relief_until=0;
+  dc_free(e->dc); e->dc=NULL;
   fflush(stdout);
   return start>0?dts_engine_seek(e,start):0;
 }
@@ -3279,9 +3304,29 @@ typedef struct {
   DtsMatchEnv ev; int64_t t0_ns; int cap;
   float *env[DTS_MATCH_BANDS];
 } MatchSide;
+/* The follow's states (struct Follow below). */
+enum { FW_OFF=0, FW_SYNC=1, FW_FILL=2, FW_GAVEUP=3 };
 /* s[2]: a second track of this file captured with the first when the two
- * files share no language (alt_stream, -1 none); the better one is kept. */
-struct MatchCap { int main_stream, donor_stream, alt_stream, alt_same, early; MatchSide s[3]; };
+ * files share no language (alt_stream, -1 none); the better one is kept.
+ * no_donor: armed while the follow plays this file's audio; the other
+ * version's packets are not waited for (the search reads its own), so the
+ * capture never stalls on them (owner's log 28/11: past the end of the other
+ * version, the capture never filled and was dropped every 90 s). */
+struct MatchCap { int main_stream, donor_stream, alt_stream, alt_same, early, no_donor; MatchSide s[3]; };
+/* THE OTHER VERSION'S ENVELOPE a search in a missing scene read: one
+ * contiguous span of its timeline, kept for the next capture there (owner
+ * 28/11: each capture read the same 300 MB windows again). The next search
+ * reads only what playback moved on since, and drops what fell behind; at
+ * most DC_MAX_S of it (4 bands, 100 values a second: about 1 MB). */
+#ifndef DC_MAX_S
+#define DC_MAX_S 640
+#endif
+typedef struct DonorEnv { float *env[DTS_MATCH_BANDS]; int n; double t0, k; } DonorEnv;
+static void dc_free(DonorEnv *d) {
+  if(!d) return;
+  for(int b=0;b<DTS_MATCH_BANDS;b++) free(d->env[b]);
+  free(d);
+}
 struct MatchJob {
   pthread_t th; pthread_mutex_t lock; int started, done, cancel;
   DtsEngine *holder;                       /* the capture in progress, to cancel its reads */
@@ -3290,6 +3335,11 @@ struct MatchJob {
   double center, base, k0, kf, main_dur, donor_dur; int cut_s; int64_t donor_total;
   int found, how, heavy; double off, ratio, score;    /* result (raw offset, s) */
   int ncand; double cand[DTS_MATCH_CAND], cand_sc[DTS_MATCH_CAND];   /* best places, raw */
+  int anc_n; double anc_t[ANC_MAX], anc_o[ANC_MAX];                 /* the offset map (a copy) */
+  int quick, flat;   /* a capture in a missing scene: ends after the map if all of it is flat (then flat=1) */
+  double spent;      /* MB of the other version read */
+  int wide;          /* a capture in a missing scene, the whole of a wide offset map this time (fill_flat) */
+  DonorEnv *dc;      /* in: the engine's kept envelope (moved here); out: the one to keep */
 };
 /* The best places over several searches, 0.5 s apart, best first. */
 static void match_cand_add(int *n,double *off,double *sc,double o,double v) {
@@ -3388,6 +3438,7 @@ static void match_job_free(struct MatchJob *j) {
   if(!j) return;
   free(j->url); free(j->headers);
   for(int b=0;b<DTS_MATCH_BANDS;b++) free(j->menv[b]);
+  dc_free(j->dc);
   pthread_mutex_destroy(&j->lock); free(j);
 }
 static void match_job_stop(DtsEngine *e) {
@@ -3398,12 +3449,14 @@ static void match_job_stop(DtsEngine *e) {
   if(j->holder) { __atomic_store_n(&j->holder->cancelled,1,__ATOMIC_RELAXED); if(j->holder->ext) dts_engine_cancel(j->holder->ext); }
   pthread_mutex_unlock(&j->lock);
   if(j->started) pthread_join(j->th,NULL);
+  if(j->dc) { dc_free(e->dc); e->dc=j->dc; j->dc=NULL; }   /* what it read stays usable */
   match_job_free(j); e->mj=NULL;
 }
 /* Session closed or another version: nothing of the match survives. */
 static void follow_free(DtsEngine *e);
 static void match_stop(DtsEngine *e) {
   match_disarm(e); match_job_stop(e); e->mt_t1=-1; e->mt_later=0;
+  dc_free(e->dc); e->dc=NULL;
   quiet_free(e);
   follow_free(e); e->fw_autoarm=0; e->fw_small=0;
 }
@@ -3442,6 +3495,96 @@ static int match_capture(struct MatchJob *j,double from,double seconds,MatchSide
   dts_engine_destroy(h);   /* and its reader c */
   return r;
 }
+/* A side's envelope (from `skip` on) into a new DonorEnv, or appended to `d`
+ * at its own time: d's values are kept where both have them (the side's
+ * first second is its filters settling). NULL on a gap or no memory. */
+static DonorEnv *dc_join(DonorEnv *d,const MatchSide *side,double keep_from,double k) {
+  const int hz=DTS_MATCH_HZ;
+  double st0=side->t0_ns/1e9;
+  int drop=0, keep=0, at=0, skip=0;
+  if(d) {
+    drop=(int)floor((keep_from-d->t0)*hz); if(drop<0) drop=0; if(drop>d->n) drop=d->n;
+    keep=d->n-drop;
+    at=(int)lround((st0-(d->t0+(double)drop/hz))*hz);   /* the side's first value in the new one */
+    skip=keep-at;                                        /* the side's values d already has */
+    if(at<0 || skip<hz/2) return NULL;                   /* a gap, or no overlap to hide the settling */
+  }
+  int add=side->ev.n-skip; if(add<0) add=0;
+  int n=keep+add, cut=0;
+  if(n>DC_MAX_S*hz) { cut=n-DC_MAX_S*hz; n=DC_MAX_S*hz; }
+  DonorEnv *nd=calloc(1,sizeof *nd);
+  if(!nd || n<=0) { free(nd); return NULL; }
+  nd->k=k; nd->n=n;
+  nd->t0=d?d->t0+(double)(drop+cut)/hz:st0+(double)cut/hz;
+  for(int b=0;b<DTS_MATCH_BANDS;b++) {
+    if(!side->ev.env[b] || (d && !d->env[b])) continue;
+    if(!(nd->env[b]=malloc(sizeof(float)*(size_t)n))) { dc_free(nd); return NULL; }
+    for(int i=0;i<n;i++) {
+      int src=i+cut;   /* index in [d's kept values | the side's new ones] */
+      nd->env[b][i]=src<keep?d->env[b][drop+src]:side->ev.env[b][skip+src-keep];
+    }
+  }
+  return nd;
+}
+/* The offset map's whole span [a,b] (raw offsets, s) in one contiguous read
+ * of the other version, the part kept from the last search not read again.
+ * 1 searched (j->found set when trusted, *best the score), 0 not possible
+ * here (the windows do it). */
+static int dc_search(struct MatchJob *j,const DtsMatchSig *sm,double tm,double pad,double a,double b,double bps,
+                     double *spent,double *best) {
+  const double k=j->k0;
+  double lo=(tm-pad-b)/k-2.0, hi=(tm+pad-a)/k+2.0;
+  if(lo<0) lo=0;
+  if(j->donor_dur>0 && hi>j->donor_dur) hi=j->donor_dur;
+  if(hi<=lo+5.0 || hi-lo>DC_MAX_S) return 0;
+  DonorEnv *d=j->dc;
+  /* Kept only when it reaches back to `lo` and forward into the span. */
+  if(d && (fabs(d->k-k)>1e-9 || d->t0>lo+0.5 || d->t0+(double)d->n/DTS_MATCH_HZ<lo+10.0)) { dc_free(d); d=j->dc=NULL; }
+  double have=d?d->t0+(double)d->n/DTS_MATCH_HZ:lo, from=d?have-2.0:lo;
+  if(!d || hi>have+3.0) {   /* a few seconds new at least (at the other version's end there is nothing more) */
+    double mb=bps*(hi-from)/1048576.0;
+    if(!d && bps>0 && mb>700.0) return 0;
+    printf("[ext-audio] match: another cut, the offset map's %.0f..%.0f s in one piece, reading %.0f s of the other version "
+           "(about %.0f MB)%s\n",a-j->base,b-j->base,hi-from,mb,d?", the rest kept from the last search":"");
+    fflush(stdout);
+    *spent+=mb;
+    MatchSide side;
+    memset(&side,0,sizeof side);
+    DonorEnv *nd=NULL;
+    if(match_capture(j,from,hi-from,&side)==0) nd=dc_join(d,&side,lo,k);
+    match_side_free(&side);
+    if(!nd && d) {   /* could not be joined: read the whole span once */
+      dc_free(d); j->dc=NULL;
+      return dc_search(j,sm,tm,pad,a,b,bps,spent,best);
+    }
+    if(!nd) return 0;
+    dc_free(d); j->dc=d=nd;
+  } else {
+    printf("[ext-audio] match: another cut, the offset map's %.0f..%.0f s in one piece, all of it kept from the last search\n",
+           a-j->base,b-j->base);
+    fflush(stdout);
+  }
+  DtsMatchSig sd={{d->env[0],d->env[1],d->env[2],d->env[3]},d->n,d->t0};
+  DtsMatchResult r;
+  int got=dts_match_search(sm,&sd,k,(a+b)/2.0,(b-a)/2.0,&r);
+  if(got && !r.confident) match_try_verify(sm,&sd,k,&r);
+  if(got && r.confident) { j->found=1; j->how=4; j->off=r.offset_s; j->ratio=k; j->score=r.score; }
+  if(got) for(int c=0;c<r.ncand;c++) match_cand_add(&j->ncand,j->cand,j->cand_sc,r.cand_off[c],r.cand_score[c]);
+  if(got && r.score>*best) *best=r.score;
+  printf("[ext-audio] match: ratio %.5f over the offset map: offset %.3f s score %.2f margin %.2f%s\n",k,
+         got?r.offset_s-j->base:0.0,got?r.score:0.0,got?r.margin:0.0,got && r.confident?" (trusted)":"");
+  fflush(stdout);
+  return 1;
+}
+#define MATCH_FLAT 0.20
+static int match_job_flat(struct MatchJob *j,int nmap,int map_read,double best) {
+  if(!j->quick || nmap<=0 || map_read<nmap || best>=MATCH_FLAT) return 0;
+  j->flat=1;
+  printf("[ext-audio] match: flat everywhere the offset map allows (best %.2f): a scene the other version lacks, "
+         "the next capture starts now\n",best);
+  fflush(stdout);
+  return 1;
+}
 static void *match_job_run(void *arg) {
   struct MatchJob *j=arg;
   /* Below the interface and the playback threads: the menu keeps its frames
@@ -3454,7 +3597,10 @@ static void *match_job_run(void *arg) {
   const double tm=j->mt0+j->mn/2.0/DTS_MATCH_HZ;   /* centre of this file's window */
   const double bps=j->donor_total>0 && j->donor_dur>0?j->donor_total/j->donor_dur:0;
   double ks[2]={j->k0,j->kf}; int nk=j->kf>0 && fabs(j->kf-j->k0)>0.0005?2:1;
-  struct { double c, r, cap_mb; int how; } st[5]; int n=0;
+  struct { double c, r, cap_mb; int how; } st[28]; int n=0;
+  int nmap=0, map_read=0; double map_best=0;   /* the offset map's windows (the first nmap), read, best score */
+  const double pad=DTS_MATCH_WIN_S/2.0+5.0;   /* the window, and the two halves of the check */
+  double spent=0;
   /* The lengths suggest where the extra minutes are: all at the start
    * (offset -cut), spread evenly (proportional), or at the end (no change,
    * already searched). */
@@ -3462,26 +3608,144 @@ static void *match_job_run(void *arg) {
    * 07/11): the extra scenes are spread through the film, so only the
    * proportional place makes sense, searched wider; +-5 min is skipped. */
   int far=abs(j->cut_s)>600;
+  /* Another cut far apart with an offset already playing (remembered, or
+   * found earlier in the film): the extra scenes only push it further one
+   * way (a longer picture: the offset grows), a scene at a time. Around it,
+   * then onwards in that direction, before anything else (owner's log
+   * 28/11: 632 s remembered at 5068 s, 660 s at 5616 s, found only by the
+   * third search). */
+  int known=far && fabs(j->center-j->base)>1.0;
+  double cov_lo=0, cov_hi=-1;   /* offsets those two windows cover */
+  double rr=150;
+  if(far) {
+    if(bps>0) {
+      double w=(300.0*1048576.0/bps-2.0*pad-4.0)/2.0/(nk>1?1.002:1.0);
+      if(w<rr) rr=w;
+    }
+    if(rr<30) rr=30;
+  }
+  /* The offset map: between the nearest known points before and after this
+   * place (the offset only moves one way through another cut). Searched
+   * first, in windows from the middle outwards, or from the known side when
+   * only one side has a point (owner's log 28/11, build4: one point at 986 s,
+   * the span up to all the extra scenes, 981..3003 s; from the middle the
+   * window next to 986 s came fifth, and the offset there was about 1108 s
+   * in an earlier log). The windows around the offset playing then skip
+   * what it covered. */
+  double map_lo=0, map_hi=-1;
+  if(abs(j->cut_s)>10 && j->anc_n>0) {
+    double dir=j->cut_s<0?1.0:-1.0, a=-1e18, b=1e18;
+    double edge0=j->base, edge1=j->base-j->cut_s;   /* no extra scene yet / all of them */
+    for(int i=0;i<j->anc_n;i++) {
+      if(j->anc_t[i]<=tm) { if(dir>0) a=j->anc_o[i]; else b=j->anc_o[i]; }
+      else if(dir>0 ? b>=1e17 : a<=-1e17) { if(dir>0) b=j->anc_o[i]; else a=j->anc_o[i]; }
+    }
+    int lo_known=a>-1e17, hi_known=b<1e17;
+    /* -1: from the low side up, 1: from the high side down, 0: from the middle */
+    int from=lo_known && !hi_known ? -1 : hi_known && !lo_known ? 1 : 0;
+    if(a<=-1e17) a=dir>0?edge0:edge1;
+    if(b>=1e17) b=dir>0?edge1:edge0;
+    if(a>b) { double t=a; a=b; b=t; }
+    if(b>tm) b=tm;   /* the other version starts at 0 */
+    if(j->donor_dur>0 && a<tm-j->donor_dur) a=tm-j->donor_dur;
+    a-=5.0; b+=5.0;
+    if(b>a) {
+      printf("[ext-audio] match: the offset map puts it between %.0f and %.0f s (%d point(s))%s\n",a-j->base,b-j->base,j->anc_n,
+             from<0?", from the low side":from>0?", from the high side":"");
+      fflush(stdout);
+    }
+    /* A capture in a missing scene, the span too wide for one read, one side
+     * known: the part next to the known point first, in one read kept for
+     * the next capture (owner 28/11: a 2000 s span read 1.5 GB at every
+     * capture). The whole span every fourth try (MatchJob.wide). */
+    double near=(DC_MAX_S-4.0)*j->k0-2.0*pad-1.0;
+    if(b>a && j->quick && nk==1 && from && !j->wide && b-a>near && near>30.0) {
+      double na=from<0?a:b-near, nb=from<0?a+near:b;
+      printf("[ext-audio] match: first the %.0f s next to the known point, %.0f..%.0f s (all of it every fourth try)\n",
+             near,na-j->base,nb-j->base);
+      fflush(stdout);
+      if(dc_search(j,&sm,tm,pad,na,nb,bps,&spent,&map_best)) {
+        if(!j->found) j->flat=map_best<MATCH_FLAT;
+        if(j->flat) { printf("[ext-audio] match: flat there too (best %.2f)\n",map_best); fflush(stdout); }
+        goto done;
+      }
+    }
+    /* A capture in a missing scene, the span small enough: one contiguous
+     * read, kept for the next capture (struct DonorEnv). */
+    if(b>a && j->quick && nk==1 && dc_search(j,&sm,tm,pad,a,b,bps,&spent,&map_best)) {
+      map_lo=a; map_hi=b;
+      if(!j->found && match_job_flat(j,1,1,map_best)) goto done;
+    } else if(b>a && b-a<=2.0*rr) {
+      st[n].c=(a+b)/2.0; st[n].r=(b-a)/2.0; st[n].cap_mb=310; st[n++].how=4;
+      map_lo=a; map_hi=b; nmap=n;
+    } else if(b>a && from) {   /* from the known side, window after window */
+      double c=from<0?a+rr:b-rr;
+      for(;;) {
+        st[n].c=c; st[n].r=rr; st[n].cap_mb=310; st[n++].how=4;
+        if(n>=12 || (from<0 ? c+rr>=b : c-rr<=a)) break;
+        c+=from<0?2.0*rr:-2.0*rr;
+        if(from<0 && c+rr>b) c=b-rr;
+        if(from>0 && c-rr<a) c=a+rr;
+      }
+      map_lo=a; map_hi=b; nmap=n;
+    } else if(b>a) {
+      double mid=(a+b)/2.0, dlo=mid-rr, dhi=mid+rr;
+      int down=1;
+      st[n].c=mid; st[n].r=rr; st[n].cap_mb=310; st[n++].how=4;
+      while(n<12 && (dlo>a || dhi<b)) {
+        double c;
+        if((down && dlo>a) || dhi>=b) { c=dlo-rr; if(c-rr<a) c=a+rr; dlo=c-rr; }
+        else { c=dhi+rr; if(c+rr>b) c=b-rr; dhi=c+rr; }
+        down=!down;
+        st[n].c=c; st[n].r=rr; st[n].cap_mb=310; st[n++].how=4;
+      }
+      map_lo=a; map_hi=b; nmap=n;
+    }
+  }
+  if(known) {
+    double dir=j->cut_s<0?1.0:-1.0;
+    st[n].c=j->center; st[n].r=60; st[n].cap_mb=300; st[n++].how=3;
+    st[n].c=j->center+dir*(60.0+rr); st[n].r=rr; st[n].cap_mb=310; st[n++].how=4;
+    cov_lo=dir>0?j->center-60.0:j->center-60.0-2.0*rr;
+    cov_hi=dir>0?j->center+60.0+2.0*rr:j->center+60.0;
+  }
   if(abs(j->cut_s)>10) {
     double h1=-j->cut_s+j->base, h2=-j->cut_s*(j->main_dur>0?tm/j->main_dur:0)+j->base;
     if(!far) { st[n].c=h1; st[n].r=10; st[n].cap_mb=1e9; st[n++].how=2; }
     if(far || (fabs(h2-h1)>15 && fabs(h2-j->center)>15)) { st[n].c=h2; st[n].r=far?60:10; st[n].cap_mb=300; st[n++].how=2; }
-    /* Another cut far apart: one direction only (a longer picture has the
-     * other version's scene earlier, a shorter one later), around the
-     * proportional place, wider. */
+    /* The whole span the extra scenes allow (owner's log 27/11: extended
+     * 13698 s against theatrical 10700 s, at 4819 s the offset lay between 0
+     * and the proportional 1054 s, and the one +-150 s window around the
+     * proportional place was skipped at 317 MB). The span is cut into
+     * windows of at most 300 MB of the other version, searched outwards
+     * from the proportional place, both sides in turn, within a budget. */
     if(far) {
-      double c=h2, r=150;
-      if(j->cut_s<0 && c-r<j->base) c=j->base+r;
-      if(j->cut_s>0 && c+r>j->base) c=j->base-r;
-      st[n].c=c; st[n].r=r; st[n].cap_mb=300; st[n++].how=4;
+      double a=j->base<j->base-j->cut_s?j->base:j->base-j->cut_s;
+      double b=j->base<j->base-j->cut_s?j->base-j->cut_s:j->base;
+      double dlo=h2-60, dhi=h2+60;
+      int down=1;
+      if(b>tm) b=tm;   /* the other version starts at 0 */
+      if(j->donor_dur>0 && a<tm-j->donor_dur) a=tm-j->donor_dur;
+      while(n<22 && (dlo>a || dhi<b)) {
+        double c;
+        if((down && dlo>a) || dhi>=b) { c=dlo-rr; if(c-rr<a) c=a+rr; dlo=c-rr; }
+        else { c=dhi+rr; if(c+rr>b) c=b-rr; dhi=c+rr; }
+        down=!down;
+        if(c-rr>=cov_lo && c+rr<=cov_hi) continue;   /* searched first, around the offset playing */
+        if(c-rr>=map_lo && c+rr<=map_hi) continue;   /* searched first, the offset map */
+        st[n].c=c; st[n].r=rr; st[n].cap_mb=310; st[n++].how=4;
+      }
     }
   }
-  st[n].c=j->center; st[n].r=60; st[n].cap_mb=300; st[n++].how=3;
+  if(!known) { st[n].c=j->center; st[n].r=60; st[n].cap_mb=300; st[n++].how=3; }
   if(!far) { st[n].c=j->center; st[n].r=300; st[n].cap_mb=300; st[n++].how=4; }
   for(int i=0;i<n && !__atomic_load_n(&j->cancel,__ATOMIC_RELAXED) && !j->found;i++) {
+    /* A capture in a missing scene: all the offset map allows read and flat
+     * (owner's log 28/11: 0.05-0.08 there, 0.54-0.61 where it matched) is a
+     * scene the other version lacks; the next capture tries again. */
+    if(i==nmap && match_job_flat(j,nmap,map_read,map_best)) break;
     if(st[i].how==2 && fabs(st[i].c-j->center)<10) continue;   /* the first search covered it */
     double lo=1e18, hi=-1e18;
-    const double pad=DTS_MATCH_WIN_S/2.0+5.0;   /* the window, and the two halves of the check */
     for(int q=0;q<nk;q++) {
       double a=(tm-pad-(st[i].c+st[i].r))/ks[q], b=(tm+pad-(st[i].c-st[i].r))/ks[q];
       if(a<lo) lo=a;
@@ -3495,8 +3759,18 @@ static void *match_job_run(void *arg) {
       printf("[ext-audio] match: +-%.0f s skipped, about %.0f MB of the other version to read\n",st[i].r,mb);
       fflush(stdout); j->heavy=1; continue;
     }
-    printf("[ext-audio] match: %s, reading %.0f s of the other version (about %.0f MB)\n",
-      st[i].how==2?"trying the offset its length suggests":st[i].r<100?"searching +-60 s":"searching +-5 min",hi-lo,mb);
+    /* Another cut far apart: at most 1.5 GB of the other version in all. */
+    if(far && bps>0 && spent+mb>1500.0) {
+      printf("[ext-audio] match: around %.0f s skipped, the search already read %.0f MB\n",st[i].c-j->base,spent);
+      fflush(stdout); j->heavy=1; continue;
+    }
+    spent+=mb;
+    if(st[i].how==4 && (far || (st[i].c-st[i].r>=map_lo-1.0 && st[i].c+st[i].r<=map_hi+1.0)))
+      printf("[ext-audio] match: another cut, searching %.0f..%.0f s, reading %.0f s of the other version (about %.0f MB)\n",
+        st[i].c-st[i].r-j->base,st[i].c+st[i].r-j->base,hi-lo,mb);
+    else
+      printf("[ext-audio] match: %s, reading %.0f s of the other version (about %.0f MB)\n",
+        st[i].how==2?"trying the offset its length suggests":st[i].r<100?"searching +-60 s":"searching +-5 min",hi-lo,mb);
     fflush(stdout);
     MatchSide side;
     memset(&side,0,sizeof side);   /* freed below even when the capture failed early */
@@ -3510,17 +3784,38 @@ static void *match_job_run(void *arg) {
           j->found=1; j->how=st[i].how; j->off=r.offset_s; j->ratio=ks[q]; j->score=r.score;
         }
         if(got && ks[q]==j->k0) for(int c=0;c<r.ncand;c++) match_cand_add(&j->ncand,j->cand,j->cand_sc,r.cand_off[c],r.cand_score[c]);
+        if(got && i<nmap && r.score>map_best) map_best=r.score;
         printf("[ext-audio] match: ratio %.5f around %.1f s: offset %.3f s score %.2f margin %.2f%s\n",ks[q],st[i].c-j->base,
           r.offset_s-j->base,r.score,r.margin,r.confident?" (trusted)":"");
         fflush(stdout);
       }
+      if(i<nmap) map_read++;
     }
     match_side_free(&side);
   }
+  if(!j->found && !j->flat && n==nmap) match_job_flat(j,nmap,map_read,map_best);
+done:
+  j->spent=spent;
   pthread_mutex_lock(&j->lock); j->done=1; pthread_mutex_unlock(&j->lock);
   return NULL;
 }
 static void match_fail(DtsEngine *e,int heavy);
+/* A point of the offset map: this file's time t (s), raw offset o (s). A
+ * point within 20 s of another replaces it; full, the nearest pair merges. */
+static void anchor_add(DtsEngine *e,double t,double o) {
+  if(!e || !isfinite(t) || !isfinite(o) || abs(e->ext_cut_s)<=10) return;
+  for(int i=0;i<e->anc_n;i++) if(fabs(e->anc_t[i]-t)<20.0) { e->anc_t[i]=t; e->anc_o[i]=o; return; }
+  if(e->anc_n>=ANC_MAX) {   /* drop the one closest to a neighbour */
+    int w=1; double best=1e18;
+    for(int i=1;i<e->anc_n;i++) { double d=e->anc_t[i]-e->anc_t[i-1]; if(d<best) { best=d; w=i; } }
+    memmove(&e->anc_t[w],&e->anc_t[w+1],sizeof(double)*(size_t)(e->anc_n-w-1));
+    memmove(&e->anc_o[w],&e->anc_o[w+1],sizeof(double)*(size_t)(e->anc_n-w-1));
+    e->anc_n--;
+  }
+  int k=e->anc_n;
+  while(k>0 && e->anc_t[k-1]>t) { e->anc_t[k]=e->anc_t[k-1]; e->anc_o[k]=e->anc_o[k-1]; k--; }
+  e->anc_t[k]=t; e->anc_o[k]=o; e->anc_n++;
+}
 static void match_report(DtsEngine *e,double off_raw,double ratio,double score,int how) {
   int64_t user=llrint((off_raw*1e9-e->ext_base_ns)/1e6);
   /* Beyond the sync's reach: never clipped and applied (owner's log 07/11:
@@ -3626,6 +3921,7 @@ static void match_second_look(DtsEngine *e,const DtsMatchSig *sm,const DtsMatchS
   double c=t2-(t2-r.offset_s)*k;
   match_report(e,c,k,r.score,5);
 }
+static void fill_next(DtsEngine *e,int flat,double spent);
 static void match_finish(DtsEngine *e) {
   struct MatchCap *mc=e->mt;
   DtsMatchSig sm, sd;
@@ -3638,6 +3934,17 @@ static void match_finish(DtsEngine *e) {
     int g0=dts_match_search(&sm,&sd,k0,center,10.0,&r0), ga=sa.n>0 && dts_match_search(&sa,&sd,k0,center,10.0,&ra);
     double s0=g0?r0.score+(r0.confident?1.0:0.0):-1.0, sa_=ga?ra.score+(ra.confident?1.0:0.0):-1.0;
     printf("[ext-audio] match: track %d scores %.2f, track %d scores %.2f\n",mc->main_stream,g0?r0.score:0.0,mc->alt_stream,ga?ra.score:0.0);
+    /* A heavier track (TrueHD against AC-3) only when it is trusted and
+     * clearly better (owner's log 28/11: 0.05 against 0.05 moved the
+     * comparison to TrueHD, and with the Dolby Vision conversion and the
+     * other version read at once the TV ran out of CPU, "DTS conversion
+     * exceeds the sustained CPU budget", and playback stopped). */
+    int heavier=match_rank(e->fmt->streams[mc->alt_stream])<match_rank(e->fmt->streams[mc->main_stream]);
+    int main_ok=g0 && r0.confident, alt_ok=ga && ra.confident;
+    if(sa_>s0 && heavier && !(alt_ok && (!main_ok || ra.score>=r0.score+0.15))) {
+      printf("[ext-audio] match: track %d stays (the other is heavier to decode and not clearly better)\n",mc->main_stream);
+      sa_=s0;
+    }
     if(sa_>s0) {
       int fm=-1, fd=-1, old=mc->main_stream;
       follow_streams(e,&fm,&fd);
@@ -3663,7 +3970,7 @@ static void match_finish(DtsEngine *e) {
   double ks[2]={k0,e->ext_fps_ratio}; int nk=e->ext_fps_ratio>0 && fabs(e->ext_fps_ratio-k0)>0.0005?2:1;
   DtsMatchResult best={0}; double bk=k0; int found=0;
   e->mt_ncand=0;
-  for(int q=0;q<nk;q++) {
+  for(int q=0;q<nk && !mc->no_donor;q++) {
     DtsMatchResult r;
     int got=dts_match_search(&sm,&sd,ks[q],center,10.0,&r);
     if(got && !r.confident) match_try_verify(&sm,&sd,ks[q],&r);
@@ -3677,7 +3984,7 @@ static void match_finish(DtsEngine *e) {
   if(found) {
     match_report(e,best.offset_s,bk==1.0?0:bk,best.score,1);
     if(bk==1.0) { e->mt_t1=sm.t0+sm.n/2.0/DTS_MATCH_HZ; e->mt_o1=best.offset_s;
-                  e->mt_o1_user_ns=(int64_t)e->mt_offset_ms*1000000; }
+                  e->mt_o1_user_ns=(int64_t)e->mt_offset_ms*1000000; anchor_add(e,e->mt_t1,best.offset_s); }
     match_disarm(e); return;
   }
   /* Not near: a reader of its own tries further. */
@@ -3698,10 +4005,15 @@ static void match_finish(DtsEngine *e) {
     j->main_dur=e->fmt->duration>0?e->fmt->duration/1e6:0;
     j->donor_dur=e->ext->fmt && e->ext->fmt->duration>0?e->ext->fmt->duration/1e6:0;
     j->donor_total=e->ext->total;
+    j->anc_n=e->anc_n;
+    memcpy(j->anc_t,e->anc_t,sizeof(double)*(size_t)e->anc_n); memcpy(j->anc_o,e->anc_o,sizeof(double)*(size_t)e->anc_n);
+    j->quick=e->mt_quick;
+    j->wide=e->fill_flat%4==3;
+    if(j->quick) { j->dc=e->dc; e->dc=NULL; }   /* back when it ends */
     if(ok && pthread_create(&j->th,NULL,match_job_run,j)==0) { j->started=1; e->mj=j; }
     else match_job_free(j);
   }
-  if(!e->mj) match_fail(e,0);
+  if(!e->mj) { if(e->mt_quick) fill_next(e,0,0); else match_fail(e,0); }
   match_disarm(e);
 }
 /* A first look at 25 s of the 40 (owner 16/11: after a new episode or the
@@ -3727,14 +4039,14 @@ static int match_early(DtsEngine *e) {
   if(!ok) return 0;
   e->mt_ncand=0;
   match_report(e,r.offset_s,k0==1.0?0:k0,r.score,1);
-  if(k0==1.0) { e->mt_t1=sm.t0+sm.n/2.0/DTS_MATCH_HZ; e->mt_o1=r.offset_s;
+  if(k0==1.0) { e->mt_t1=sm.t0+sm.n/2.0/DTS_MATCH_HZ; e->mt_o1=r.offset_s; anchor_add(e,e->mt_t1,r.offset_s);
                 e->mt_o1_user_ns=(int64_t)e->mt_offset_ms*1000000; }
   match_disarm(e);
   return 1;
 }
 static void match_feed(DtsEngine *e,int side,AVPacket *pkt,AVRational tb) {
   struct MatchCap *mc=e->mt;
-  if(!mc || match_side_full(&mc->s[side])) return;
+  if(!mc || match_side_full(&mc->s[side]) || (side==1 && mc->no_donor)) return;
   if(match_side_feed(&mc->s[side],pkt,tb)<0) { mc->s[side].ev.max=mc->s[side].ev.n=1; }
   if(!mc->early && !e->mt_check && !e->mt_fine && (mc->alt_stream<0 || mc->alt_same) && abs(e->ext_cut_s)<=10 &&
      mc->s[0].ev.n>=MATCH_EARLY_S*DTS_MATCH_HZ && mc->s[1].ev.n>=MATCH_EARLY_S*DTS_MATCH_HZ &&
@@ -3742,7 +4054,8 @@ static void match_feed(DtsEngine *e,int side,AVPacket *pkt,AVRational tb) {
     mc->early=1;
     if(match_early(e)) return;
   }
-  if(match_side_full(&mc->s[0]) && match_side_full(&mc->s[1]) && (mc->alt_stream<0 || match_side_full(&mc->s[2])))
+  if(match_side_full(&mc->s[0]) && (mc->no_donor || match_side_full(&mc->s[1])) &&
+     (mc->alt_stream<0 || match_side_full(&mc->s[2])))
     match_finish(e);
 }
 /* An interrupted capture (seek, live offset) is not used; a search already
@@ -3860,10 +4173,15 @@ static void match_pair(DtsEngine *e,int alt,int *mains,int *donor,int *shared) {
 static int lang_is_en(const char *l) {
   return l && l[0] && (!strcasecmp(l,"en") || !strcasecmp(l,"eng") || ext_lang_is(l,"en") || ext_lang_is(l,"eng"));
 }
+static int lang_untagged(const char *l) { return !l || !l[0] || !strcasecmp(l,"und"); }
 /* NO SHARED LANGUAGE (owner's log 08/11: The Godfather compared its Russian
  * dub with a Polish voice-over; a voice-over usually sits on the original,
  * often English, track): a second track of this file in another language
- * is captured too, English first, and the better one is kept. -1 none. */
+ * is captured too, English first, and the better one is kept. A track with
+ * no language (or "und") counts as another one, after English (owner's log
+ * 28/11: a 117 GB MP4 compared only its Russian track with a Polish one,
+ * score 0.13, while the same offset scored 0.61 English against English).
+ * -1 none. */
 static int match_alt(DtsEngine *e,int m) {
   AVFormatContext *mf=e->fmt;
   char lm[16]="";
@@ -3875,8 +4193,8 @@ static int match_alt(DtsEngine *e,int m) {
     int r=match_rank(mf->streams[i]);
     if(!r || (int)i==m) continue;
     copy_metadata(l,sizeof l,mf->streams[i]->metadata,"language");
-    if(!l[0] || (lm[0] && (!strcasecmp(l,lm) || ext_lang_is(l,lm)))) continue;   /* another language only */
-    r+=lang_is_en(l)?10:0;
+    if(lang_untagged(l) ? lang_untagged(lm) : (lm[0] && (!strcasecmp(l,lm) || ext_lang_is(l,lm)))) continue;   /* another language only */
+    r+=lang_is_en(l)?10:lang_untagged(l)?5:0;
     if(r>br) { br=r; best=(int)i; }
   }
   return best;
@@ -3915,10 +4233,11 @@ static int match_arm(DtsEngine *e,int check) {
   struct MatchCap *mc=av_mallocz(sizeof *mc);
   if(!mc) return -1;
   mc->main_stream=best; mc->donor_stream=donor; mc->alt_stream=-1; e->mt=mc;
+  mc->no_donor=!check && !e->mt_fine && e->fw && e->fw_state==FW_FILL;
   if(match_side_open(&mc->s[0],e->fmt->streams[best],DTS_MATCH_MAX)<0 ||
      match_side_open(&mc->s[1],e->ext->fmt->streams[donor],DTS_MATCH_MAX)<0) { match_disarm(e); return -1; }
   e->fmt->streams[best]->discard=AVDISCARD_DEFAULT;
-  if(shared && !check && !e->mt_main_pref && !e->mt_main_force && !e->mt_fine) {
+  if(shared && !check && !mc->no_donor && !e->mt_main_pref && !e->mt_main_force && !e->mt_fine) {
     int a=match_alt_same(e,best);
     if(a>=0 && match_side_open(&mc->s[2],e->fmt->streams[a],DTS_MATCH_MAX)==0) {
       char la[16]="";
@@ -3928,7 +4247,7 @@ static int match_arm(DtsEngine *e,int check) {
              avcodec_get_name(e->fmt->streams[a]->codecpar->codec_id),la[0]?la:"-");
     }
   }
-  if(!shared && !check && !e->mt_main_pref && !e->mt_main_force && !e->mt_fine) {
+  if(!shared && !check && !mc->no_donor && !e->mt_main_pref && !e->mt_main_force && !e->mt_fine) {
     int a=match_alt(e,best), same=0;
     /* No other language in this file (owner's log 21/11: a Polish AVI with
      * no language tag against a 4K file with three English tracks): another
@@ -3939,10 +4258,10 @@ static int match_arm(DtsEngine *e,int check) {
       mc->alt_stream=a; mc->alt_same=same; e->fmt->streams[a]->discard=AVDISCARD_DEFAULT;
       copy_metadata(la,sizeof la,e->fmt->streams[a]->metadata,"language");
       printf("[ext-audio] match: no shared language, also trying this file's track %d (%s %s)%s\n",a,
-             avcodec_get_name(e->fmt->streams[a]->codecpar->codec_id),la,same?", the same language":"");
+             avcodec_get_name(e->fmt->streams[a]->codecpar->codec_id),la[0]?la:"no language",same?", the same language":"");
     }
   }
-  if(donor!=e->ext_stream) e->ext->fmt->streams[donor]->discard=AVDISCARD_DEFAULT;
+  if(donor!=e->ext_stream && !mc->no_donor) e->ext->fmt->streams[donor]->discard=AVDISCARD_DEFAULT;
   e->mt_check=check;
   { char lm[16]="", ld[16]="";
     copy_metadata(lm,sizeof lm,e->fmt->streams[best]->metadata,"language");
@@ -3950,13 +4269,13 @@ static int match_arm(DtsEngine *e,int check) {
     printf("[ext-audio] match: %scapturing %d s of this file's track %d (%s %s) and the other version's track %d (%s %s%s)\n",
       check?"second look, ":"",DTS_MATCH_SECONDS,best,avcodec_get_name(e->fmt->streams[best]->codecpar->codec_id),lm[0]?lm:"-",
       donor,avcodec_get_name(e->ext->fmt->streams[donor]->codecpar->codec_id),ld[0]?ld:"-",
-      donor!=e->ext_stream?", compared only":""); }
+      mc->no_donor?", searched by its own reader":donor!=e->ext_stream?", compared only":""); }
   fflush(stdout);
   return 0;
 }
 int dts_engine_external_match_arm(DtsEngine *e) {
   if(!e) return -1;
-  match_job_stop(e); e->mt_t1=-1; e->mt_auto=0;   /* a click; the automatic callers set it after */
+  match_job_stop(e); e->mt_t1=-1; e->mt_auto=0; e->mt_quick=0;   /* a click; the automatic callers set them after */
   e->mt_heavy=e->mt_hint_ms=e->mt_how=e->mt_ncand=0; e->mt_fine=0;
   if(match_arm(e,0)<0) { match_fail(e,0); return -1; }
   e->mt_state=1; e->mt_started_ms=clock_ns(CLOCK_MONOTONIC)/1000000u;
@@ -4025,14 +4344,16 @@ int dts_engine_external_match_poll(DtsEngine *e,DtsMatchInfo *o) {
     if(done) {
       if(j->found) {
         match_report(e,j->off,j->ratio==1.0?0:j->ratio,j->score,j->how);
-        if(j->ratio==1.0) { e->mt_t1=j->mt0+j->mn/2.0/DTS_MATCH_HZ; e->mt_o1=j->off;
+        if(j->ratio==1.0) { e->mt_t1=j->mt0+j->mn/2.0/DTS_MATCH_HZ; e->mt_o1=j->off; anchor_add(e,e->mt_t1,j->off);
                             e->mt_o1_user_ns=(int64_t)e->mt_offset_ms*1000000; }
-      } else match_fail(e,j->heavy);
+      } else if(j->quick) fill_next(e,j->flat,j->spent);
+      else match_fail(e,j->heavy);
       match_set_cands(e,j->ncand,j->cand,j->cand_sc);
       printf("[ext-audio] match: wider search %s\n",j->found?"found it":"found nothing trusted");
       for(int c=0;c<e->mt_ncand;c++) printf("[ext-audio] match: candidate %d: %d ms (score %d)\n",c+1,e->mt_cand_ms[c],e->mt_cand_sc[c]);
       fflush(stdout);
       pthread_join(j->th,NULL); j->started=0;
+      if(j->dc) { dc_free(e->dc); e->dc=j->dc; j->dc=NULL; }
       match_job_free(j); e->mj=NULL;
     } else return 0;
   }
@@ -4062,11 +4383,17 @@ int dts_engine_external_match_poll(DtsEngine *e,DtsMatchInfo *o) {
  * waits where it stopped; when the latest 10 s of this file show up in the
  * other version again (read ahead up to 2.5 min), it resumes from there with
  * the new offset. Needs the conversion path: the encoder switches source
- * without a reload. */
+ * without a reload.
+ * A scene the other version lacks can run for minutes (owner's log 28/11,
+ * The Fellowship of the Ring extended against the theatrical audio: 448 s
+ * between two shared scenes). The other version waits where it stopped, so
+ * the place it resumes from is already read: the comparison goes on for up
+ * to FW_WAIT_MAX_S (it used to give up after 3.5 min and leave this file's
+ * own audio until a match by hand). */
 #define FW_MAIN_S 60
 #define FW_LOOK_S 40
 #define FW_LOOK_MAX_S 150
-enum { FW_OFF=0, FW_SYNC=1, FW_FILL=2, FW_GAVEUP=3 };
+#define FW_WAIT_MAX_S 1200
 struct Follow {
   int mstream, dstream;
   MatchSide m, d;          /* this file (rolling 60 s); the other version (rolling, or the lookahead in FILL) */
@@ -4081,6 +4408,7 @@ struct Follow {
   double t_good;           /* this file's time of the last check in sync (s) */
   double d_pause;          /* FILL: the other version's time its content stopped matching (raw, s) */
   double fill_since;       /* FILL: this file's time it began (s) */
+  double fill_logged;      /* FILL: the last "still waiting" line (s since it began) */
   int look_s;
   SwrContext *pcm;         /* this file's audio to the encoder's format */
 };
@@ -4093,6 +4421,56 @@ static void follow_event(DtsEngine *e,int kind,int ms) {
          kind==2?"shared scenes again: the other version resumes":
          kind==4?"a small shift (a shorter or longer gap in one version): sync adjusted":"lost it: use Match automatically");
   fflush(stdout);
+}
+/* A capture in a missing scene found nothing: no result for the app (no
+ * toast each time); while the follow still plays this file's audio the next
+ * capture starts at once when the search was flat and read little, else 60 s
+ * later, at most 4 times in a row (a wide offset map: up to 1.5 GB each). */
+static void fill_next(DtsEngine *e,int flat,double spent) {
+  e->mt_state=0; e->mt_auto=0; e->mt_quick=0;
+  if(e->fw_state!=FW_FILL || !e->fw) return;
+  e->fill_flat++;
+  int cheap=flat && spent<=700.0;
+  if(!cheap && ++e->fill_heavy>4) {
+    printf("[ext-audio] match: %d searches in this missing scene found nothing: no more by itself (Scan again still works)\n",
+           e->fill_flat);
+    fflush(stdout); return;
+  }
+  double now=e->ext_clock_ns!=INT64_MIN?e->ext_clock_ns/1e9:e->target_ns/1e9;
+  e->fill_rearm_at=now+(cheap?0.5:60.0);
+  if(e->fill_rearm_at<=0) e->fill_rearm_at=0.001;
+  printf("[ext-audio] match: nothing here yet (search %d in this missing scene), the next capture %s\n",e->fill_flat,
+         cheap?"starts now":"in 60 s");
+  fflush(stdout);
+}
+/* A capture already running when the follow finds itself lost right after
+ * a jump (owner's log 28/11, build4: the jump cut a check short, the
+ * capture taken again at once was an ordinary one, so it waited for the
+ * other version's packets, the follow read them ahead at 8 MB/s with this
+ * file's audio and the Dolby Vision conversion at once, and the TV ran out
+ * of CPU; elsewhere the same capture ran the whole 1.5 GB search and
+ * nothing followed it). It goes on as one in a missing scene: the other
+ * version's packets and a second track of this file are not waited for, a
+ * flat search ends early and the next capture starts by itself. */
+static void match_to_fill(DtsEngine *e) {
+  struct MatchCap *mc=e->mt;
+  if(!mc || e->mt_check || e->mt_fine || !e->mt_auto || mc->no_donor) return;
+  int fm=-1, fd=-1;
+  follow_streams(e,&fm,&fd);
+  mc->no_donor=1; e->mt_quick=1;
+  if(e->ext && e->ext->fmt && mc->donor_stream!=e->ext_stream && mc->donor_stream>=0 && mc->donor_stream!=fd &&
+     (unsigned)mc->donor_stream<e->ext->fmt->nb_streams)
+    e->ext->fmt->streams[mc->donor_stream]->discard=AVDISCARD_ALL;
+  if(mc->alt_stream>=0) {
+    if(e->fmt && (unsigned)mc->alt_stream<e->fmt->nb_streams && mc->alt_stream!=fm && mc->alt_stream!=mc->main_stream)
+      e->fmt->streams[mc->alt_stream]->discard=AVDISCARD_ALL;
+    match_side_free(&mc->s[2]); mc->alt_stream=-1;
+  }
+  printf("[ext-audio] match: the capture in progress goes on as one in a missing scene "
+         "(the other version's packets not waited for)\n");
+  fflush(stdout);
+  /* Already full on this file's side: finish it now. */
+  if(match_side_full(&mc->s[0])) match_finish(e);
 }
 static void follow_side_reset(MatchSide *m) {
   if(m->dec) avcodec_flush_buffers(m->dec);
@@ -4198,7 +4576,7 @@ static void follow_enter_fill(DtsEngine *e,double t_good) {
   e->sample_pts=av_rescale_q(out-e->ext_offset_ns-e->ext_base_ns,NS,e->enc->time_base);
   e->ext_floor_ns=out;
   follow_side_reset(&f->d);
-  f->look_s=FW_LOOK_S; f->fill_since=out/1e9; f->bad=0; f->fill_off_ns=e->ext_offset_ns;
+  f->look_s=FW_LOOK_S; f->fill_since=out/1e9; f->fill_logged=0; f->bad=0; f->fill_off_ns=e->ext_offset_ns;
   e->fw_state=FW_FILL;
   printf("[ext-audio] follow: own audio from %.1fs, the other version waits at %.1fs\n",out/1e9,f->d_pause); fflush(stdout);
   follow_event(e,1,(int)(e->ext_offset_ns/1000000));
@@ -4226,14 +4604,21 @@ static void follow_resume(DtsEngine *e,int64_t offset_ns) {
     }
   }
   e->fw_state=FW_SYNC;
+  e->fill_rearm_at=0; e->fill_flat=e->fill_heavy=0;
+  anchor_add(e,from/1e9,(offset_ns+e->ext_base_ns)/1e9);
   printf("[ext-audio] follow: the other version resumes at %.1fs, offset %lld ms\n",from/1e9,(long long)(offset_ns/1000000)); fflush(stdout);
   follow_event(e,2,(int)(offset_ns/1000000));
 }
 /* Every 3 s of this file: still in sync? (SYNC) / back in shared scenes? (FILL) */
-/* A small shift the follow found: at once, or at a pause in small mode.
- * The same aim asked again while waiting goes on waiting. */
+/* A small shift the follow found: at a pause, in steps (owner's log 28/11,
+ * Chicago Fire against a version 58 s longer: each break's gap was 0.5 s
+ * longer there, the shift came a few seconds after the black screen, in the
+ * middle of a line, and a word was heard twice). Following another cut used
+ * to shift at once; now both modes wait for a pause. A missing scene (FILL)
+ * still switches at once. The same aim asked again while waiting goes on
+ * waiting. */
 static int follow_shift(DtsEngine *e,int ms) {
-  if(e->fw_small && e->qs && abs(e->qs_offset_ms-ms)<40) return 1;   /* already on its way: no new event */
+  if(e->qs && abs(e->qs_offset_ms-ms)<40) return 1;   /* already on its way: no new event */
   /* The checks' first find moves with the follow: a shift it made is no
    * drift (owner's log 16/11: a +420 ms shift between two checks read as
    * 1083 ppm, close to 24/23.976, and the other version was reopened at that
@@ -4241,8 +4626,7 @@ static int follow_shift(DtsEngine *e,int ms) {
    * manual-change test in external_offset_set sees it as ours. */
   int from=e->qs?e->qs_offset_ms:(int)(e->ext_offset_ns/1000000);
   if(e->mt_t1>=0) { e->mt_o1+=(ms-from)/1000.0; e->mt_o1_user_ns+=(int64_t)(ms-from)*1000000; }
-  if(e->fw_small) return dts_engine_external_shift_quiet(e,ms);
-  return dts_engine_external_shift(e,ms);
+  return dts_engine_external_shift_quiet(e,ms);
 }
 static void follow_check(DtsEngine *e) {
   struct Follow *f=e->fw;
@@ -4316,9 +4700,14 @@ static void follow_check(DtsEngine *e) {
     if(e->fw_small) { f->bad=0; return; }
     printf("[ext-audio] follow: no longer in sync (score %.2f, needs %.2f)\n",r.score,f->thr); fflush(stdout);
     if(!f->good_since_seek || f->t_good<0) {
-      /* Lost right after a jump: the place is unknown, search it all. */
+      /* Lost right after a jump: the place is unknown, search it all. A
+       * check while playing in progress gives way (it only looks around the
+       * old offset and starts no wider search). */
       follow_enter_fill(e,tend-8.0);
-      if(!e->mt && !e->mj) { dts_engine_external_match_arm(e); e->mt_auto=1; }
+      if(e->mt && e->mt_check) match_disarm(e);
+      e->fill_flat=e->fill_heavy=0;
+      if(!e->mt && !e->mj) { dts_engine_external_match_arm(e); e->mt_auto=1; e->mt_quick=1; }
+      else match_to_fill(e);
       return;
     }
     follow_enter_fill(e,f->t_good);
@@ -4334,9 +4723,18 @@ static void follow_check(DtsEngine *e) {
     return;
   }
   if(sd.n>=(f->look_s-2)*DTS_MATCH_HZ && f->look_s<FW_LOOK_MAX_S) f->look_s+=20;   /* not there yet: read further */
-  if(tend-f->fill_since>FW_LOOK_MAX_S+60.0) {
+  /* A long scene of this file only: the place the other version resumes
+   * from stays in the window (its start), so the comparison keeps going. */
+  if(tend-f->fill_since-f->fill_logged>=60.0) {
+    f->fill_logged=floor(tend-f->fill_since);
+    printf("[ext-audio] follow: own audio for %.0f s, the other version still waits at %.1fs\n",tend-f->fill_since,f->d_pause);
+    fflush(stdout);
+  }
+  if(tend-f->fill_since>FW_WAIT_MAX_S) {
     e->fw_state=FW_GAVEUP;
     follow_event(e,3,(int)(e->ext_offset_ns/1000000));
+    /* Not back after 20 min: the place is unknown, a wider search finds it. */
+    if(!e->mt && !e->mj) { dts_engine_external_match_arm(e); e->mt_auto=1; }
   }
 }
 /* This file's track the follow compares (from the demux loop). */
@@ -4358,19 +4756,30 @@ static void follow_feed_donor(DtsEngine *e,AVPacket *pkt,AVRational tb) {
   if(e->fw_state==FW_SYNC && d->ev.max && d->ev.n>=FW_MAIN_S*DTS_MATCH_HZ) follow_roll(d,FW_MAIN_S*DTS_MATCH_HZ*2/3);
   match_side_feed(d,pkt,tb);
 }
-/* FILL: the other version is read ahead for the comparison only. */
+/* FILL: the other version is read ahead for the comparison only. A match
+ * armed meanwhile (the one after a jump, or Scan again) gets the other
+ * version's packets too, past the follow's window if it needs them (owner's
+ * log 28/11, The Fellowship of the Ring: a seek 50 min on, the offset had
+ * grown there, the follow went to this file's audio and stopped reading at
+ * the end of its window; the match never got its 40 s, never failed into the
+ * wider search, and the Polish audio never came back). */
 static void follow_read_ahead(DtsEngine *e) {
   struct Follow *f=e->fw;
+  if(e->relief_until && clock_ns(CLOCK_MONOTONIC)<e->relief_until) return;   /* dts_engine_external_relieve */
+  e->relief_until=0;
   for(int i=0;i<16 && !e->ext_demux_eof;i++) {
     double have=f->d.t0_ns!=INT64_MIN?f->d.t0_ns/1e9+(double)f->d.ev.n/DTS_MATCH_HZ:0;
-    if(f->d.t0_ns!=INT64_MIN && have>=f->d_pause+f->look_s) return;
-    if(match_side_full(&f->d)) return;
+    int cap=e->mt && !e->mt->no_donor && !match_side_full(&e->mt->s[1]);
+    if(f->d.t0_ns!=INT64_MIN && have>=f->d_pause+f->look_s && !cap) return;
+    if(match_side_full(&f->d) && !cap) return;
     if(e->ext_woken || e->ext_failed) return;
     int r=av_read_frame(e->ext->fmt,e->ext_in);
     if(r<0 && ext_read_stopped(e)) return;
     if(r==AVERROR_EOF) { e->ext_demux_eof=1; return; }
     if(r<0) return;
-    if(e->ext_in->stream_index==f->dstream)
+    if(e->mt && e->ext_in->stream_index==e->mt->donor_stream)
+      match_feed(e,1,e->ext_in,e->ext->fmt->streams[e->ext_in->stream_index]->time_base);
+    if(e->ext_in->stream_index==f->dstream && !match_side_full(&f->d))
       follow_feed_donor(e,e->ext_in,e->ext->fmt->streams[f->dstream]->time_base);
     av_packet_unref(e->ext_in);
   }
@@ -4398,6 +4807,32 @@ static int follow_fill_conv(DtsEngine *e) {
 }
 void dts_engine_external_follow(DtsEngine *e,int on) { if(e) e->fw_on=!!on; }
 void dts_engine_external_automatch(DtsEngine *e,int on) { if(e) e->ext_automatch=!!on; }
+/* The TV's CPU budget ran out (dts_playback; owner's log 28/11, build4: a
+ * capture right after a jump, the other version read ahead at 8 MB/s, this
+ * file's audio and the Dolby Vision conversion at once, and the conversion
+ * stopped, with it the other version's audio). What can wait stops: the
+ * capture or search in progress ends without a result, the follow reads the
+ * other version no further ahead and no capture starts by itself for 30 s.
+ * 1 when something was stopped. */
+int dts_engine_external_relieve(DtsEngine *e) {
+  if(!e || !e->ext) return 0;
+  int any=e->mt || e->mj || e->fw_state==FW_FILL;
+  if(!any) return 0;
+  int check=e->mt_check;
+  match_job_stop(e); match_disarm(e);
+  e->fw_autoarm=0; e->mt_auto=0; e->mt_retry=0; e->mt_quick=0; e->mt_fine=0; e->mt_fine_again=0;
+  if(!check) e->mt_state=0;
+  e->relief_until=clock_ns(CLOCK_MONOTONIC)+UINT64_C(30000000000);
+  /* In a missing scene the next capture comes after the pause. */
+  if(e->fw_state==FW_FILL) {
+    double now=e->ext_clock_ns!=INT64_MIN?e->ext_clock_ns/1e9:e->target_ns/1e9;
+    e->fill_rearm_at=now+30.0;
+    if(e->fill_rearm_at<=0) e->fill_rearm_at=0.001;
+  } else e->fill_rearm_at=0;
+  printf("[ext-audio] CPU budget: the capture, the search and the reading ahead pause for 30 s\n");
+  fflush(stdout);
+  return 1;
+}
 int dts_engine_external_follow_poll(DtsEngine *e,int *state,int *offset_ms) {
   int k=e?e->fw_event:0;
   *state=e?e->fw_state:0; *offset_ms=e?e->fw_event_ms:0;
@@ -4645,6 +5080,7 @@ static int ext_seek(DtsEngine *e,double seconds) {
   uint64_t t0=clock_ns(CLOCK_MONOTONIC);
   int64_t b0=(int64_t)e->ext->metrics.range_bytes;
   match_cancel(e);
+  e->fill_rearm_at=0;
   ext_unwake(e);
   quiet_reset(e->qs);
   if(e->ext_failed) return ext_reset_chain(e);   /* given up: the app goes back to its own audio */
@@ -4915,6 +5351,12 @@ static int next_frame_passthrough(DtsEngine *e,DtsFrame *f) {
         e->fw_autoarm=0;
         if(e->mt_fine_again) { e->mt_fine_again=0; dts_engine_external_match_fine(e); }
         else { dts_engine_external_match_arm(e); e->mt_auto=1; }
+      }
+      /* In a missing scene: the next capture (fill_next). */
+      if(e->fill_rearm_at>0 && !e->mt && !e->mj && e->fw_state==FW_FILL && e->in->pts!=AV_NOPTS_VALUE &&
+         ns(e->in->pts,tb)/1e9>=e->fill_rearm_at) {
+        e->fill_rearm_at=0;
+        if(dts_engine_external_match_arm(e)==0) { e->mt_auto=1; e->mt_quick=1; }
       }
       if(!e->bsf) {
         if(e->hevc_annexb.sets && (r=hevc_annexb_packet(e))<0) { av_packet_unref(e->in); return fail(e,"Compressed video output",r); }

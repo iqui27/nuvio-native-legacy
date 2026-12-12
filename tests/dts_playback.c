@@ -274,6 +274,7 @@ void dts_engine_external_automatch(DtsEngine *e,int on) { e->automatch=on; }
 void dts_engine_external_follow(DtsEngine *e,int on) { e->follow=on; }
 int dts_engine_external_follow_poll(DtsEngine *e,int *s,int *ms) { (void)e;(void)s;(void)ms; return 0; }
 int dts_engine_external_match_arm(DtsEngine *e) { (void)e; return 0; }
+int dts_engine_external_relieve(DtsEngine *e) { (void)e; return 0; }
 int dts_engine_external_match_poll(DtsEngine *e,DtsMatchInfo *o) { (void)e;(void)o; return 0; }
 int64_t dts_engine_external_bytes(DtsEngine *e,int64_t *t) { (void)e; if(t) *t=-1; return 0; }
 int dts_engine_external_stream(DtsEngine *e) { (void)e; return -1; }

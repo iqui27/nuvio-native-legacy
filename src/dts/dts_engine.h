@@ -177,6 +177,9 @@ typedef struct {
   int cand_ms[3], cand_score[3];
 } DtsMatchInfo;
 int dts_engine_external_match_arm(DtsEngine *);
+/* The TV's CPU budget ran out: the capture, search and reading ahead of
+ * another cut pause for 30 s. 1 when something was stopped. */
+int dts_engine_external_relieve(DtsEngine *);
 /* LG (owner 26/11, the .tpk's way): the audio refine, +-1 s around the
  * offset in force and nothing wider (how 7, automatic); the file's track the
  * match compares, picked by hand (container index; -1 Auto); the edit map
