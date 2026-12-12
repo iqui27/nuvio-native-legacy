@@ -1110,6 +1110,7 @@ static int cartao(GfxRect c) {
   GfxRect s = { c.x - LG_SOMBRA_BLUR, c.y + LG_SOMBRA_DY - LG_SOMBRA_BLUR,
                 c.w + 2.0f * LG_SOMBRA_BLUR, c.h + 2.0f * LG_SOMBRA_BLUR };
   int vidro;
+  int opacoA4 = !ajustes_vidro() && gfx_opt_a4_ativo() && gfx_opacidade_grupo >= 0.9995f;
   gfx_rect(s, 0, GFX_SOMBRA, 1.0f, 2.0f * LG_SOMBRA_BLUR, 0, ((float)NV_R_ISLAND + LG_SOMBRA_BLUR) / s.h,
            GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW));
   vidro = ajustes_vidro() && backdropDesfocado(c, (float)NV_R_ISLAND, 1.0f);
@@ -1117,7 +1118,10 @@ static int cartao(GfxRect c) {
   gfx_opacidade_grupo = 1;
   desenharVeus();
   gfx_opacidade_grupo = grupo;
-  corRet(c, (float)NV_R_ISLAND, vidro ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, 1.0f);
+  if (!vidro && opacoA4)
+    gfx_cor_painel(c, (float)NV_R_ISLAND / c.h, GFX_TOK_RGB(NV_C_GLASS_SOLID),
+                   GFX_TOK_A(NV_C_GLASS_SOLID));
+  else corRet(c, (float)NV_R_ISLAND, vidro ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, 1.0f);
   aro(c, (float)NV_R_ISLAND, NV_C_GLASS_DIVIDER, 1.0f);
   return vidro;
 }
@@ -1898,6 +1902,12 @@ void login_desenhar(Uint32 agora) {
   int visual = telaMotion >= 0 ? telaMotion : (int)vista();
   int acentoAnterior = ajustes_acento_entrada(AJ_ACENTO_ENTRADA_CONTRASTE);
   float grupo = gfx_opacidade_grupo;
+  GfxRect furoTeclado = { 0 };
+  int comFuro = modo == LG_EMAIL && lgNuvem() && saida <= 0.0f &&
+                !ajustes_vidro() &&
+                teclado_painel_furo(&furoTeclado.x, &furoTeclado.y,
+                                    &furoTeclado.w, &furoTeclado.h);
+  if (comFuro) gfx_furo_definir(&furoTeclado);
   int a1 = a1Ligada();
   if (!a1) fundoSnap.valido = 0;
   ponteiro_camada();
@@ -1976,6 +1986,7 @@ void login_desenhar(Uint32 agora) {
   if (saida > 0.0f && !red)
     gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.35f * anim_saida(saida));
   desenharLogo(1.0f, 1);
+  if (comFuro) gfx_furo_limpar();
   if (modo == LG_EMAIL && lgNuvem()) teclado_desenhar(agora);
   ajustes_acento_entrada(acentoAnterior);
 }
