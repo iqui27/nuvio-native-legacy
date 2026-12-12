@@ -109,6 +109,8 @@ static unsigned extPedidoVisto;
 // dvMkv*: what the header says, written by the probe thread and read here;
 // plain ints, the same tolerance faixaLeg already has.
 static volatile int dvSondado, dvMkvPerfil, dvMkvEl, dvMkvBl, dvMkvRpu;
+static int mkvDtsFaixas, mkvAudioAplicado;
+static long dvEsperaDtsDesde;
 // A sonda leu o comeco do arquivo e ele nao e Matroska (mkv_contentor_definitivo).
 static volatile int mkvNaoMkv;
 static char dvAudioCodec[16][16];   // Matroska CodecID of each audio track, file order
@@ -856,8 +858,15 @@ static char      erroTexto[96];
 static int       audioNaoSup;
 static int dtsHabilitado, dtsTentou, dtsRevisao, dtsCargaRevisao, dtsFalhaLogada;
 #ifdef NV_MP4_BD_TEST
-static int mp4TestEnabled, mp4TestPending;
+static int mp4TestEnabled, mp4TestPending, mp4TestStarted, mp4Hdr10Base;
 #endif
+static int dtsAudioDv(void) {
+#ifdef NV_MP4_BD_TEST
+  return dtsModoDv || mp4Hdr10Base;
+#else
+  return dtsModoDv;
+#endif
+}
 static int modoLoad;   // video_modo_live_consumir do load em curso
 enum { VIDEO_TRAILERIO_HLS = 3, VIDEO_TRAILERIO_MP4 = 4 };
 static int dtsLegAntes = -1, dtsLegCount;
@@ -2796,8 +2805,9 @@ static void *lerMkv(void *arg) {
   // DTS tracks the prefetched head could not tell apart (no frames in it):
   // one longer read before dvAudioDtsKind below reads mkv_dts_kind().
   mkv_dts_alem(url, fx, n);
-  { int na = 0, achouVideo = 0;
+  { int na = 0, achouVideo = 0, faixasDts = 0;
     for (j = 0; j < n; j++) {
+      if (fx[j].tipo == 2 && nv_audio_mkv_dts(fx[j].codec)) faixasDts++;
       if (fx[j].tipo == 1 && !achouVideo) {
         achouVideo = 1;
         dvMkvEl = fx[j].dvEl; dvMkvBl = fx[j].dvBl; dvMkvRpu = fx[j].dvRpu;
@@ -2814,6 +2824,7 @@ static void *lerMkv(void *arg) {
         snprintf(dvAudioCodec[na++], sizeof dvAudioCodec[0], "%s", fx[j].codec);
       }
     }
+    mkvDtsFaixas = faixasDts;
     dvAudios = na; __atomic_store_n(&audioMkvPronto, 1, __ATOMIC_RELEASE); }
 
   // DIAGNOSTICO DO DV (203-dvrpu). "Sem [dv] file:" tinha tres causas possiveis
@@ -3113,6 +3124,8 @@ static void fundoAbrir(void) {
     dvRecuado = 0;
     dtsTentou = 0; dtsRevisao = 0; dtsSaida[0] = 0; dtsNativePending = 0; dtsEstado = 0;
     dvSondado = dvMkvPerfil = dvAudios = 0; dtsModoDv = 0; dvAudioMkvOrd = -1; dvSegurar = 0;
+    __atomic_store_n(&audioMkvPronto, 0, __ATOMIC_RELEASE);
+    mkvAudioAplicado = 0; dvEsperaDtsDesde = 0;
     dvSessaoN++; dvFonteAberta = 0; dvAudioDe[0] = 0;
     nv_dvsonda_zerar(&mkvRetry); mkvRetryEm = 0; dvEntradaSeg = fundoAlvo;
   }
@@ -3277,8 +3290,9 @@ static int tocarFonte(const char *url, int modoTrailer) {
   dtsHabilitado = dts_playback_enabled() && dtsLiberadoNestaTv();
 #ifdef NV_MP4_BD_TEST
   mp4TestEnabled=ajustes_mp4_bd_test() && dtsHabilitado;
-  mp4TestPending=0;
+  mp4TestPending=mp4TestStarted=mp4Hdr10Base=0;
 #endif
+  mkvAudioAplicado = 0; dvEsperaDtsDesde = 0;
   printf("[dts] fallback %s\n", dtsHabilitado ? "available" : "unavailable");
   dvSondado = dvMkvPerfil = dvAudios = 0; dvRpuIncerto = 0; __atomic_store_n(&audioMkvPronto, 0, __ATOMIC_RELEASE); dtsModoDv = 0; dvAudioMkvOrd = -1; dvTruehd = 0; dvSegurar = 0;
   mkvNaoMkv = 0;
@@ -3446,6 +3460,7 @@ static void audioMkvOmitidas(void) {
   static unsigned sessaoVista;
   static int rotulou;
   if (!__atomic_load_n(&audioMkvPronto, __ATOMIC_ACQUIRE)) return;
+  mkvAudioAplicado = 1;
   if (dvSessaoN != sessaoVista) { sessaoVista = dvSessaoN; antes = -1; rotulou = 0; }
   NvAudioMkvTrack fx[16];
   for (int i = 0; i < dvAudios; i++) {
@@ -4039,7 +4054,7 @@ static int tocarInterno(const char *url, int comDV) {
 // video_bombear recarregaria a fonte velha depois de a tela ja ter fechado.
 void video_parar(void) {
 #ifdef NV_MP4_BD_TEST
-  mp4TestPending=0;
+  mp4TestPending=mp4TestStarted=mp4Hdr10Base=0;
 #endif
   fundoZerar();
   nv_recon_zerar(&recon);
@@ -4294,6 +4309,9 @@ static int dvPronto(void) {
 // 2.0.0). dtsTentou continua 1, entao nao ha segunda tentativa nesta fonte.
 // Antes o player fechava (log da C9: "playback failed" e logo "saida").
 static void dtsVoltarNativo(const char *motivo) {
+#ifdef NV_MP4_BD_TEST
+  mp4TestStarted=mp4Hdr10Base=0;
+#endif
   char lu[sizeof legUrlAtual];
   int pausado = pausaPedida;
   dtsEstado = VIDEO_DTS_FALHOU;
@@ -4409,24 +4427,23 @@ static int iniciarDts(int stream) {
   dts_engine_set_ahead_mib(cacheboost_backend_buffer_mb());   // #338: Settings > Buffer size
   dts_engine_set_http_workers(ajustes_buffer_conversion_connections()); // 1 = one continuous request
   dts_engine_set_hdr10p_strip(ajustes_hdr10p_strip());        // #605
-  dts_playback_next_dv(dtsModoDv);
-#ifdef NV_MP4_BD_TEST
-  dts_playback_next_p7(ajustes_dv7() || mp4TestPending);
-  dts_playback_next_mp4_test(mp4TestPending);
-#else
+  int audioDv = dtsAudioDv();
+  dts_playback_next_dv(audioDv);
   dts_playback_next_p7(ajustes_dv7());
+#ifdef NV_MP4_BD_TEST
+  dts_playback_next_mp4_test(mp4TestPending || mp4TestStarted);
 #endif
   dts_playback_next_p7_mapping(ajustes_dv7_mapping());
-  dtsRotaTruehd = dtsModoDv && (dvTruehd || ajustes_dv_audio()) && !ajustes_dts_desligado();
+  dtsRotaTruehd = audioDv && (dvTruehd || ajustes_dv_audio()) && !ajustes_dts_desligado();
   /* Matis94 05725b747: "Original" on a TV that declares DTS (edidType) lets the
    * DV path pass DTS-HD MA/DTS:X untouched. EDID pending/absent: convert. */
   dtsRotaOff = ajustes_dts_desligado() ? 1
-             : dtsModoDv && ajustes_dts_original() && __atomic_load_n(&edidDts, __ATOMIC_ACQUIRE) > 0
+             : audioDv && ajustes_dts_original() && __atomic_load_n(&edidDts, __ATOMIC_ACQUIRE) > 0
              ? NV_DTS_ROUTE_NATIVE : 0;
   int dtsRotaOffArg = dtsRotaOff;
-  if (dtsModoDv && !dtsRotaOff && dvDtsNativoVence() > 0)
+  if (audioDv && !dtsRotaOff && dvDtsNativoVence() > 0)
     dtsRotaOffArg |= NV_DTS_ROUTE_NO_STARTUP;
-  dts_playback_next_audio_route(dtsRotaTruehd, dtsModoDv ? ajustes_dv_audio() : 0, dtsRotaOffArg);
+  dts_playback_next_audio_route(dtsRotaTruehd, audioDv ? ajustes_dv_audio() : 0, dtsRotaOffArg);
   const char *core = getenv("NUVIO_DTS_CORE_PASSTHROUGH");
   dts_playback_next_receiver_core(core && !strcmp(core, "1") && webosMaior() == 6 &&
     access("/usr/lib/liblxa.so.2", R_OK) == 0 ? coreReceiverActive : NULL);
@@ -4462,6 +4479,9 @@ static int iniciarDts(int stream) {
     dtsVoltarNativo("converter unavailable");
     return 0;
   }
+#ifdef NV_MP4_BD_TEST
+  if (mp4TestPending) mp4TestStarted = 1;
+#endif
   if (dtsModoDv) {
     marco("Dolby Vision: MKV path requested");
     return 1;
@@ -4583,6 +4603,12 @@ static void bombearDts(void) {
     publicarHdrObservado(__atomic_load_n(&sessao, __ATOMIC_ACQUIRE), NULL);
     return;
   }
+#ifdef NV_MP4_BD_TEST
+  if (mp4TestStarted) {
+    mp4Hdr10Base = st.mp4_hdr10_base;
+    if (mp4Hdr10Base) dtsModoDv = 0;
+  }
+#endif
   sincronizarRotaDts(&st.info);
   if (st.prepared && (st.revision != dtsRevisao || st.load_revision != dtsCargaRevisao)) {
     int initial = !dtsRevisao;
@@ -4693,7 +4719,7 @@ static void bombearDts(void) {
     int ehDts = !strcmp(codec, "dca") || !strncmp(codec, "dts", 3) || !strncmp(codec, "A_DTS", 5);
     const char *src = nv_dts_truehd_codec(codec) ? "TrueHD" : !strcmp(codec, "eac3") ? "E-AC-3"
                     : !strcmp(codec, "ac3") ? "AC3" : ehDts ? "DTS" : audioinfo_codec(codec);
-    int convertido = sourceAudio && (!dtsModoDv || strcmp(st.info.audio_codec, codec));
+    int convertido = sourceAudio && (!dtsAudioDv() || strcmp(st.info.audio_codec, codec));
     /* Audio from another version: the donor's own label wins. */
     if (extAtivo) {
       char sub[40];
@@ -5134,6 +5160,26 @@ int    video_iniciando(void) {
 void   video_dv_segurar(int segurar) { dvSegurar = segurar ? 1 : 0; }
 
 // --- A TELA DO DV (dvtela.h) -------------------------------------------------
+#define DVT_ESPERA_DTS_MS 20000L
+static int dvTelaEsperaDts(void) {
+  int espera = 0;
+  if (dvSondado && ligado && dtsHabilitado && !ajustes_dts_desligado()) {
+    if (dtsSessao) {
+      espera = !dtsModoDv && (dtsEstado == VIDEO_DTS_PREPARANDO ||
+               (dtsEstado == VIDEO_DTS_CONVERTIDO && !tocando && !pausaPedida));
+    } else if (__atomic_load_n(&audioMkvPronto, __ATOMIC_ACQUIRE) && mkvDtsFaixas && !dtsTentou) {
+      int nativo = nv_dts_native_agora(__atomic_load_n(&edidDts, __ATOMIC_ACQUIRE),
+                                      ajustes_dts_original(), SDL_GetTicks(), edidPedidoMs, edidEsperaMs);
+      espera = !mkvAudioAplicado || dtsEstado == VIDEO_DTS_PREPARANDO ||
+               (video_faixa_dts(video_audio(audioAtual)) && (audioNaoSup ||
+                (nativo != 1 && nv_dts_converter_ja(webosMaior(), 1, 1, 0))));
+    }
+  }
+  if (!espera) { dvEsperaDtsDesde = 0; return 0; }
+  long agora = agoraMs();
+  if (!dvEsperaDtsDesde) dvEsperaDtsDesde = agora;
+  return agora - dvEsperaDtsDesde < DVT_ESPERA_DTS_MS;
+}
 void video_dv_fase(VideoDvFase *f) {
   int nosso = dtsSessao && dtsModoDv;
   if (!f) return;
@@ -5150,7 +5196,7 @@ void video_dv_fase(VideoDvFase *f) {
   f->carregado = nosso && pronto;
   f->dvConfirmado = nosso && !strcmp(vidHdr, "DolbyVision");
   f->tocando = nosso && tocando;
-  f->recusa = dvNao;
+  f->recusa = dvNao && dvTelaEsperaDts() ? 0 : dvNao;
   f->falhou = falhou;
 }
 int video_dv_candidato(const char *url) {
@@ -5340,7 +5386,7 @@ void video_escolher_audio(int i) {
   }
   if (dtsSessao && f) {
     if (f->stream_index < 0) return;
-    if (nv_dts_audio_feeds(f->codec, dtsModoDv, dtsRotaTruehd, dtsRotaOff)) {
+    if (nv_dts_audio_feeds(f->codec, dtsAudioDv(), dtsRotaTruehd, dtsRotaOff)) {
       if (i == audioAtual) return;
       dts_playback_audio_at(dtsSessao, f->stream_index, posSeg);
       audioAtual = i;

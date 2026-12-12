@@ -33,6 +33,7 @@ static atomic_int refill_info_barrier, refill_info_entered, refill_timestamp;
 static atomic_int recovery_barrier, recovery_entered, refill_decode, freeze_fast_clock;
 static atomic_int change_format, reposition_barrier, reposition_entered;
 static int last_dv, late_dv_fixture;
+static const char *hdr10_audio;
 static atomic_int receiver_active;
 static int receiver_probe(void) { return atomic_load(&receiver_active); }
 static atomic_int last_audio_route_off;
@@ -80,7 +81,8 @@ static void emit(const char *json) {
 }
 int dts_engine_available(void) { return 1; }
 void dts_engine_p7_mapping(DtsEngine *e,int on) { (void)e; (void)on; }
-void dts_engine_mp4_test(DtsEngine *e,int on) { (void)e;(void)on; }
+void dts_engine_mp4_test(DtsEngine *e,int on) { (void)e;assert(on==!!hdr10_audio); }
+int dts_engine_hdr10_base(DtsEngine *e) { (void)e;return !!hdr10_audio; }
 void dts_engine_audio_route(DtsEngine *e,int t,int f,int o) { (void)e;(void)t;(void)f;atomic_store(&last_audio_route_off,o); }
 int dts_engine_receiver_core(DtsEngine *e, int (*probe)(void), int core, double target) {
   (void)core; (void)target;
@@ -103,13 +105,16 @@ int dts_engine_open(DtsEngine *e,const char *url,const char *headers,int stream,
  }
  memset(&e->info,0,sizeof e->info);strcpy(e->info.video_codec,"hevc");strcpy(e->info.audio_codec,"aac");
  e->info.width=1920;e->info.height=1080;e->info.audio_stream=stream<0?4:stream;e->info.channels=2;e->info.sample_rate=48000;
- if(late_dv_fixture) { e->info.dovi_profile=8;e->info.dovi_bl_present=e->info.dovi_rpu_present=1; }
+ if(hdr10_audio) {
+  e->info.audio_stream=1;strcpy(e->info.audio_codec,hdr10_audio);strcpy(e->info.hdr,"PQ");
+ } else if(late_dv_fixture) { e->info.dovi_profile=8;e->info.dovi_bl_present=e->info.dovi_rpu_present=1; }
  else if(last_dv) { e->info.dovi_profile=8;e->info.dovi_bl_present=e->info.dovi_rpu_present=1;strcpy(e->info.hdr,"DolbyVision"); }
  e->info.n_tracks=4;
  e->info.tracks[0]=(DtsTrack){.stream_index=0,.kind=DTS_VIDEO};
  e->info.tracks[1]=(DtsTrack){.stream_index=1,.kind=DTS_AUDIO,.channels=2};strcpy(e->info.tracks[1].codec,"aac");strcpy(e->info.tracks[1].language,"en");
  e->info.tracks[2]=(DtsTrack){.stream_index=4,.kind=DTS_AUDIO,.channels=6};strcpy(e->info.tracks[2].codec,"dts");strcpy(e->info.tracks[2].language,"pt");
  e->info.tracks[3]=(DtsTrack){.stream_index=9,.kind=DTS_AUDIO,.channels=2};strcpy(e->info.tracks[3].codec,"dts");strcpy(e->info.tracks[3].language,"ja");
+ if(hdr10_audio)strcpy(e->info.tracks[1].codec,hdr10_audio);
  if(scenario==MAPPING_BAD) { e->info.tracks[4]=e->info.tracks[3];e->info.tracks[4].stream_index=10;e->info.n_tracks=5; }
  if(scenario==DV_STARTUP_NO_DTS) {
   e->info.n_tracks=3;
@@ -425,6 +430,15 @@ static DtsPlayback *start(int paused,int stream,const DtsTrack *selected,int ord
 }
 int main(int argc,char **argv) {
  assert(argc==2);assert(!dts_playback_enabled());DtsPlayback *p;DtsPlaybackStatus s;
+ if(!strcmp(argv[1],"mp4-hdr10-ac3") || !strcmp(argv[1],"mp4-hdr10-eac3")) {
+  hdr10_audio=argv[1]+strlen("mp4-hdr10-");
+  dts_playback_next_mp4_test(1);dts_playback_next_dv(1);dts_playback_next_p7(0);
+  p=dts_playback_start(expected_url,"",-1,0,0,"window",0,NULL,0,0,0,0);assert(p);
+  s=wait_status(p,0,0);
+  assert(!s.failed && s.mp4_hdr10_base && s.info.audio_stream==1 && !s.info.dovi_profile);
+  assert(!strcmp(s.info.audio_codec,hdr10_audio) && last_dv && !last_p7 && count(&loads)==1);
+  dts_playback_close(p);return 0;
+ }
  if(!strcmp(argv[1],"receiver-optin")) {
   atomic_store(&receiver_active,1);
   dts_playback_next_receiver_core(receiver_probe);

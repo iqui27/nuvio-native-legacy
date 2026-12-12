@@ -193,14 +193,54 @@ static int mp4_single_p8(DtsEngine *e) {
   printf("[mp4-bd-test] verified single-track P8.1: video=%d; RPU passthrough; reserved=16 MiB\n",base);fflush(stdout);
   return 1;
 }
+static int mp4_probe_preserving_colr(AVFormatContext *fmt) {
+  struct {
+    AVCodecParameters *params;
+    enum AVColorPrimaries primaries;
+    enum AVColorTransferCharacteristic transfer;
+    enum AVColorSpace matrix;
+  } tracks[2];
+  int count=0;
+  for(unsigned index=0;index<fmt->nb_streams && count<2;index++) {
+    AVStream *stream=fmt->streams[index];
+    AVCodecParameters *params=stream->codecpar;
+    if(params->codec_id!=AV_CODEC_ID_HEVC || (stream->disposition&AV_DISPOSITION_ATTACHED_PIC))continue;
+    tracks[count].params=params;
+    tracks[count].primaries=params->color_primaries;
+    tracks[count].transfer=params->color_trc;
+    tracks[count++].matrix=params->color_space;
+  }
+  int result=avformat_find_stream_info(fmt,NULL);
+  for(int index=0;index<count;index++) {
+    AVCodecParameters *params=tracks[index].params;
+    params->color_primaries=tracks[index].primaries;
+    params->color_trc=tracks[index].transfer;
+    params->color_space=tracks[index].matrix;
+  }
+  return result;
+}
+static int mp4_hdr10_base(DtsEngine *e,int base,int el) {
+  AVCodecParameters *params=e->fmt->streams[base]->codecpar;
+  if(!params->extradata || params->extradata_size<23 || params->extradata[0]!=1)
+    return fail(e,"MP4 base HEVC configuration is invalid",0);
+  if(el>=0)e->fmt->streams[el]->discard=AVDISCARD_ALL;
+  if(mp4_restore_hdr(e,base,0)<0)return -1;
+  if(params->color_trc!=AVCOL_TRC_SMPTE2084 || params->color_primaries!=AVCOL_PRI_BT2020)
+    return fail(e,"MP4 base colour metadata is not HDR10",0);
+  e->info.video_stream=base;
+  e->dv_strip=el<0;
+  e->hdr10_base=1;
+  printf("[mp4-bd-test] P7 HDR10 base track=%d enhancement track=%d\n",base,el);fflush(stdout);
+  return 0;
+}
 static int mp4_configure(DtsEngine *e) {
   if(!e->allow_mp4)return 0;
   if(!e->dv ||
      !e->fmt->iformat || !strstr(e->fmt->iformat->name,"mov"))
     return fail(e,"MP4 test requires a Dolby Vision MP4",0);
   int single=mp4_single_p8(e);if(single)return single<0?-1:0;
-  if(!e->allow_p7 || !nv_dv7_available())return fail(e,"MP4 P7 conversion unavailable",0);
-  int base=-1,el=-1,videos=0;
+  int hdr10=!e->allow_p7 || !nv_dv7_available();
+  int base=-1,el=-1,videos=0,inband=-1;
   for(unsigned i=0;i<e->fmt->nb_streams;i++) {
     AVCodecParameters *p=e->fmt->streams[i]->codecpar;
     if(p->codec_type!=AVMEDIA_TYPE_VIDEO || (e->fmt->streams[i]->disposition&AV_DISPOSITION_ATTACHED_PIC))continue;
@@ -211,6 +251,11 @@ static int mp4_configure(DtsEngine *e) {
       const AVDOVIDecoderConfigurationRecord *c=(const AVDOVIDecoderConfigurationRecord *)d->data;
       printf("[mp4-bd-test] track=%u tag=%08x profile=%d bl=%d el=%d rpu=%d compat=%d\n",i,p->codec_tag,
              c->dv_profile,c->bl_present_flag,c->el_present_flag,c->rpu_present_flag,c->dv_bl_signal_compatibility_id);fflush(stdout);
+      if(hdr10 && c->dv_profile==7 && c->bl_present_flag &&
+         (c->dv_bl_signal_compatibility_id==6 || c->dv_bl_signal_compatibility_id==1)) {
+        inband=(int)i;
+        continue;
+      }
       if(c->dv_profile!=7 || c->bl_present_flag || !c->el_present_flag || !c->rpu_present_flag || el>=0)
         return fail(e,"MP4 test refuses unrelated Dolby Vision tracks",0);
       el=(int)i;
@@ -219,7 +264,9 @@ static int mp4_configure(DtsEngine *e) {
       base=(int)i;
     }
   }
+  if(videos==1 && inband>=0)return mp4_hdr10_base(e,inband,-1);
   if(videos!=2 || base<0 || el<0)return fail(e,"MP4 test requires separate BL and P7 EL tracks",0);
+  if(hdr10)return mp4_hdr10_base(e,base,el);
   AVStream *b=e->fmt->streams[base],*v=e->fmt->streams[el];
   AVCodecParameters *bp=b->codecpar,*ep=v->codecpar;
   printf("[mp4-bd-test] BL track=%d size=%dx%d hdr=%d/%d/%d fps=%d/%d timebase=%d/%d hvcc=%d; EL track=%d size=%dx%d fps=%d/%d timebase=%d/%d hvcc=%d\n",

@@ -41,6 +41,10 @@
 #define dts_playback_seek dubleSeek
 #define dts_playback_audio dubleAudio
 #define dts_playback_audio_at dubleAudioAt
+static int nextDv, nextMp4, nextP7;
+#define dts_playback_next_dv(enabled) (nextDv = (enabled))
+#define dts_playback_next_mp4_test(enabled) (nextMp4 = (enabled))
+#define dts_playback_next_p7(enabled) (nextP7 = (enabled))
 static DtsPlaybackStatus preparedStatus;
 static int requestedAudio, seekCalls;
 static double requestedAt = -1;
@@ -57,7 +61,8 @@ static int partidas, partidaOrdinal, partidaContagem, partidaComFaixa;
 static DtsPlayback *dublePartida(const char *url, const char *headers, int audio_stream,
                                  double position, int paused, const char *window,
                                  int webos_major, const DtsTrack *selected, int ordinal,
-                                 int count) {
+                                 int count, int confirmed, int exact) {
+  (void)confirmed; (void)exact;
   (void)url; (void)headers; (void)audio_stream; (void)position; (void)paused; (void)window;
   (void)webos_major;
   partidas++; partidaOrdinal = ordinal; partidaContagem = count;
@@ -68,6 +73,7 @@ static DtsPlayback *dublePartida(const char *url, const char *headers, int audio
 }
 static void dubleFechar(DtsPlayback *p) { (void)p; }
 #undef __APPLE__
+#undef NV_LINUX_DESKTOP
 #include "../src/video.c"
 
 static int fakeCall(LSHandle *h, const char *uri, const char *carga, Filtro cb,
@@ -122,7 +128,7 @@ int main(void) {
   { // DV MKV is opt-in (default Off since its setting landed); the fixture opts in.
     const char *d = getenv("NUVIO_DADOS"); char c[512]; FILE *f;
     assert(d); snprintf(c, sizeof c, "%s/ajustes.txt", d);
-    f = fopen(c, "w"); assert(f); fputs("dvMkvLocal 0\ndtsLgLocal 0\n", f); fclose(f);
+    f = fopen(c, "w"); assert(f); fputs("dvMkvLocal 0\ndtsLgLocal 0\ndv7ConversionLocal 1\n", f); fclose(f);
     ajustes_dir(d); assert(ajustes_dv_mkv() && ajustes_dts_original()); }
   lsCall = fakeCall; lsPayload = fakePayload;
   bus = (LSHandle *)(uintptr_t)1; sessao = 40;
@@ -159,7 +165,7 @@ int main(void) {
     Tv t[] = {{"pt", "truehd", 8}};
     montar(m, 4, t, 1, 0);
     const char *l = abrir();
-    assert(dvAudioMkvOrd == 2 && dvTruehd && !strcmp(partidaFaixa.codec, "truehd"));
+    assert(dvAudioMkvOrd == 2 && dvTruehd && !strcmp(partidaFaixa.codec, "A_TRUEHD"));
     assert(ling_casa(l, "pt") && partidaOrdinal == 2 && partidaContagem == 4);
     puts("dvaudio_lg: selected Portuguese TrueHD retained for conversion"); }
 
@@ -186,7 +192,7 @@ int main(void) {
     montar(m, 2, t, 1, 0);
     const char *l = abrir();
     assert(dvAudioMkvOrd == 0 && dvTruehd && ling_casa(l, "en") && partidaOrdinal == 0 && partidaContagem == 2);
-    assert(!strcmp(partidaFaixa.codec, "truehd"));
+    assert(!strcmp(partidaFaixa.codec, "A_TRUEHD"));
     puts("dvaudio_lg: English TrueHD retained despite compatible substitute"); }
 
   // 6. Listas do mesmo tamanho: a ordem vale (o motor faz o mesmo), mesmo sem
@@ -219,12 +225,12 @@ int main(void) {
   { VideoFaixa f; DtsTrack t = { .kind = DTS_AUDIO, .channels = 6 };
     strcpy(t.codec, "dts"); strcpy(t.language, "fr"); strcpy(t.title, "Original DTS-ES Surround Mix");
     dtsRotuloAudio(&f, &t);
-    assert(strstr(f.rotulo, " \xc2\xb7 DTS 5.1") && !strstr(f.rotulo, "Surround Mix"));
+    assert(!strcmp(f.rotulo, "Original DTS-ES Surround Mix \xc2\xb7 DTS 5.1"));
     assert(!strcmp(f.nome, "Original DTS-ES Surround Mix"));
     strcpy(t.codec, "flac"); t.channels = 2; strcpy(t.title, "Commentary by director David Fincher and actors Brad Pitt");
     dtsRotuloAudio(&f, &t);
     assert(!strncmp(f.rotulo, "Commentary by director David Fincher and actors Brad Pitt \xc2\xb7 FLAC", 65));
-    puts("dvaudio_lg: converter rows are language-first; FLAC keeps the full file title"); }
+    puts("dvaudio_lg: converter rows keep DTS and FLAC track titles"); }
   { const Mkv m[] = {{"A_AC3","eng",""},{"A_DTS","eng","Main"},{"A_DTS","eng","Commentary"}};
     const Tv t[] = {{"en","ac3",6}};
     montar(m,3,t,1,0); dtsHabilitado=1;
@@ -310,7 +316,45 @@ int main(void) {
     dtsSessao = NULL;
     puts("dvaudio_lg: DTS/E-AC-3 switches and native DTS departure report actual output");
   }
+  {
+    Mkv tracks[]={{"A_DTS","eng","DTS-HD MA"}}; Tv audio[]={{"en","dts",6}};
+    VideoDvFase fase;
+    montar(tracks,1,audio,1,0);
+    dvNao=VIDEO_DV_NAO_NATIVE;dtsHabilitado=1;dtsEstado=0;audioNaoSup=0;
+    mkvAudioAplicado=0;mkvDtsFaixas=0;__atomic_store_n(&audioMkvPronto,1,__ATOMIC_RELEASE);
+    video_dv_fase(&fase);assert(fase.recusa==VIDEO_DV_NAO_NATIVE);
+    mkvDtsFaixas=1;video_dv_fase(&fase);assert(!fase.recusa);
+    mkvAudioAplicado=1;video_dv_fase(&fase);assert(fase.recusa==VIDEO_DV_NAO_NATIVE);
+    audioNaoSup=1;video_dv_fase(&fase);assert(!fase.recusa);
+    audioNaoSup=0;dtsSessao=(DtsPlayback *)(uintptr_t)1;dtsEstado=VIDEO_DTS_PREPARANDO;
+    video_dv_fase(&fase);assert(!fase.recusa);
+    dvEsperaDtsDesde=agoraMs()-DVT_ESPERA_DTS_MS;
+    video_dv_fase(&fase);assert(fase.recusa==VIDEO_DV_NAO_NATIVE);
+    dvEsperaDtsDesde=0;dtsEstado=VIDEO_DTS_CONVERTIDO;tocando=pausaPedida=0;
+    video_dv_fase(&fase);assert(!fase.recusa);
+    tocando=1;video_dv_fase(&fase);assert(fase.recusa==VIDEO_DV_NAO_NATIVE);
+    dtsSessao=NULL;dtsEstado=mkvDtsFaixas=0;
+    puts("dvaudio_lg: DV waits for DTS playback up to 20 seconds and releases native DTS");
+  }
 #ifdef NV_MP4_BD_TEST
+  {
+    Tv audio[]={{"en","ac3",6},{"pt","eac3",6}};
+    montar(NULL,0,audio,2,0);
+    dtsModoDv=mp4TestPending=1;
+    assert(iniciarDts(-1) && nextDv && nextMp4 && !nextP7 && mp4TestStarted);
+    mp4TestPending=0;
+    preparedStatus=(DtsPlaybackStatus){.prepared=1,.mp4_hdr10_base=1};
+    bombearDts();assert(mp4Hdr10Base && !dtsModoDv);
+    faixaAudio[1].stream_index=7;requestedAudio=-1;
+    video_escolher_audio(1);assert(requestedAudio==7);
+    audioext_escolher("http://h/donor.mkv","","donor","pt");
+    nextDv=nextMp4=0;
+    assert(iniciarDts(-1) && extAtivo && nextDv && nextMp4 && !nextP7);
+    assert(dtsRotaOff==NV_DTS_ROUTE_NATIVE);
+    audioext_limpar();extAtivo=0;dtsSessao=NULL;
+    mp4TestStarted=mp4Hdr10Base=0;
+    puts("dvaudio_lg: HDR10 MP4 keeps the DV audio route on track changes and external reopen");
+  }
   { // Real LS2 event path: only an opted-in native startup 204 gets one retry.
     dtsSessao=NULL; dtsTentou=recuperando=modoLoad=fonteTocou=0; fonteMp4=1;
     mp4TestEnabled=0; mp4TestPending=0; reconErroPend=0;

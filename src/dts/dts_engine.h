@@ -59,6 +59,7 @@ void dts_engine_dv(DtsEngine *, int enabled);
 void dts_engine_allow_p7(DtsEngine *, int enabled);
 /* Device-local opt-in; only the webOS experimental build implements this. */
 void dts_engine_mp4_test(DtsEngine *, int enabled);
+int dts_engine_hdr10_base(DtsEngine *);
 /* Snapshot before open; P7 RPU only, no extra video or HTTP buffers. */
 void dts_engine_p7_mapping(DtsEngine *, int enabled);
 /* Snapshot before open (dts_audio_codec.h): TrueHD conversion allowed, fixed

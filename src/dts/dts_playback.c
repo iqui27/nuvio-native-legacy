@@ -52,7 +52,7 @@ struct DtsPlayback {
   int truehd, dts_off;       /* audio route snapshot (dts_audio_codec.h) */
   int (*receiver_probe)(void);
   int no_startup_dts;        /* reject DTS when native DTS won on startup */
-  int allow_p7, dv, starved; /* Dolby Vision path: passthrough audio, starvation fallback. */
+  int allow_p7, dv, feed_dv, starved; /* Dolby Vision path: passthrough audio, starvation fallback. */
   pthread_t thread;
   pthread_mutex_t lock;
   pthread_cond_t wake;
@@ -216,7 +216,7 @@ static void rest(DtsPlayback *p) {
 /* Codecs this session can feed: DTS is converted; on the Dolby Vision path
  * AC-3 and E-AC-3 pass through. Anything else belongs to the native player. */
 static int codecFeeds(const DtsPlayback *p, const char *codec) {
-  return nv_dts_audio_feeds(codec, p->dv, p->truehd, p->dts_off);
+  return nv_dts_audio_feeds(codec, p->dv || p->feed_dv, p->truehd, p->dts_off);
 }
 /* The engine usually collapses every DTS variant to "dts". A generic engine
  * label cannot disprove the exact MKV codec carried in selected.codec, but a
@@ -354,6 +354,12 @@ static int prepareMode(DtsPlayback *p, int stream, int core, double target,int r
     }
   }
   info=dts_engine_info(p->engine);
+#ifdef NV_MP4_BD_TEST
+  if (p->dv && info && dts_engine_hdr10_base(p->engine)) {
+    p->dv=0; p->feed_dv=1;
+    nativeEvent(p,"{\"dtsStage\":{\"name\":\"prepared-hdr10-base-route\"}}");
+  }
+#endif
   if (stream < 0 && info && !reused && !p->external) {
     int i, count = 0, desired = -1, matches = 0, first_audio = -1;
     for (i = 0; i < info->n_tracks; i++) {
@@ -448,6 +454,7 @@ static int prepareMode(DtsPlayback *p, int stream, int core, double target,int r
   if (p->external) dts_engine_external_mismatch(p->engine, &cut_s, &speed);
   pthread_mutex_lock(&p->lock);
   p->status.info = *info;
+  p->status.mp4_hdr10_base = p->feed_dv;
   p->status.ext_cut_s = cut_s; p->status.ext_speed = speed;
   p->status.prepared = 1;
   p->status.start_position = target;

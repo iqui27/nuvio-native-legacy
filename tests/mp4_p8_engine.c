@@ -12,7 +12,7 @@ int main(int argc,char **argv) {
   snprintf(rpu,sizeof rpu,"%s/%s-output.nal",argv[1],argv[2]);
   const char *good[]={"p81","p81-inband-nocolr","p8-unknown","p8-zero-inband"};
   const char *bad[]={"p84","p8-compat2","p81-extra-video","p81-with-el","p81-no-bl",
-    "p81-bad-rpu","p81-p7-rpu","p81-sdr","p5","dual","p8-zero-nosps",
+    "p81-bad-rpu","p81-p7-rpu","p81-sdr","p5","p8-zero-nosps",
     "p8-zero-sdr","p8-zero-hlg","p8-zero-colr-sdr","p8-zero-colr-hlg",
     "p8-zero-bad-rpu","p8-zero-p7-rpu","p8-zero-no-rpu","p8-zero-extra-video",
     "p8-zero-with-el","p8-zero-no-bl"};
@@ -47,6 +47,9 @@ int main(int argc,char **argv) {
       if(strstr(bad[i],"colr-sdr") || strstr(bad[i],"colr-hlg"))
         assert(strstr(dts_engine_error(e),"does not confirm HDR10"));
     }
+    snprintf(path,sizeof path,"%s/%s-p7-single.mp4",argv[1],argv[2]);
+    check(e,dts_engine_open(e,path,"",-1,0,0));assert(drain_hdr10(e)==20);
+    check(e,dts_engine_seek(e,.4));assert(drain_hdr10(e)>0);
     snprintf(path,sizeof path,"%s/%s-p81.mp4",argv[1],argv[2]);
     dts_engine_mp4_test(e,0);check(e,dts_engine_open(e,path,"",-1,0,0));
     assert(drain_split(e,rpu,NULL)==20);
