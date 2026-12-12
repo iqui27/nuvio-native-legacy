@@ -332,6 +332,14 @@ void m6_sombra(GfxRect capa, float raio, float f, float alfa) {
   gfx_sombra_caixa(capa, raio, 0.0f, lerp(12.0f, 18.0f, k), lerp(28.0f, 40.0f, k), c - (c & 255u) + a);
 }
 
+static void m6SombraSob(GfxRect capa, float raio, float f, float alfa, float alfaCartao) {
+  float k = clamp01(f);
+  unsigned c = NV_C_FLOW00_SHADOW;
+  unsigned a = (unsigned)((float)(c & 255u) * alfa + 0.5f);
+  gfx_sombra_caixa_sob(capa, raio, 0.0f, lerp(12.0f, 18.0f, k), lerp(28.0f, 40.0f, k),
+                       c - (c & 255u) + a, alfaCartao);
+}
+
 GfxRect m6_capa(M6Estilo e, GfxRect r, float f) {
   const M6Medida *m = m6_medida(e);
   if (m->artH >= m->h - 0.5f) return r;
@@ -603,7 +611,7 @@ static void empilhado(const M6Cartao *k) {
   if (vagas > 3) vagas = 3;
   for (int i = vagas - 1; i >= 0; i--) {
     GfxRect p = { r.x + px[i], py, pw, ph };
-    gfx_sombra_caixa(p, NV_R_CARD, -6.0f, 0.0f, 18.0f, NV_C_FLOW00_SHADOW);
+    gfx_sombra_caixa_sob(p, NV_R_CARD, -6.0f, 0.0f, 18.0f, NV_C_FLOW00_SHADOW, a);
     if (k->pilha[i]) gfx_arte_cover(p, k->pilha[i], k->pilhaAsp[i], NV_R_CARD, 0, a);
     else corTok(p, NV_R_CARD, NV_C_GLASS_SOLID, a);
     anelTok(p, NV_R_CARD, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
@@ -928,7 +936,10 @@ void m6_cartao(const M6Cartao *k) {
     verTudo(k, rv);
     return;
   }
-  m6_sombra(capa, raioCapa, k->f, k->alfa);
+  if (k->trailer <= 0.004f && k->estilo != M6_PASTA && (k->estilo != M6_REDONDO || k->item != NULL))
+    m6SombraSob(capa, raioCapa, k->f, k->alfa, k->alfa);
+  else
+    m6_sombra(capa, raioCapa, k->f, k->alfa);
   // TRAILER NO CARTAO: o furo na capa depois da sombra e antes da arte, que
   // sai com 1 - trailer por cima do video, como no cartao de sempre. Com o
   // quadro encaixado (.tpk), o resto da capa fica preto.

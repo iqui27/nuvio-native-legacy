@@ -145,6 +145,8 @@ void gfx_degrade(GfxRect r, float raio, int hor, int n, const float *pos, const 
   (void)raio; (void)hor; (void)n; (void)pos; (void)cor; testeRegistra(r); }
 void gfx_sombra_caixa(GfxRect r, float raio, float dx, float dy, float blur, unsigned cor) {
   (void)raio; (void)dx; (void)dy; (void)blur; (void)cor; testeRegistra(r); }
+void gfx_sombra_caixa_sob(GfxRect r, float raio, float dx, float dy, float blur, unsigned cor, float alfaCartao) {
+  (void)alfaCartao; gfx_sombra_caixa(r, raio, dx, dy, blur, cor); }
 void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) {
   (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca; testeRegistra(r); }
 void gfx_logo(GfxRect r, GLuint t, float a) { (void)t; (void)a; testeRegistra(r); }
