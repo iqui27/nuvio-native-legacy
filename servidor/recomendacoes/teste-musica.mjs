@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes, webcrypto } from "node:crypto";
 import { format } from "node:util";
 globalThis.crypto ||= webcrypto;
+import worker from "./src/index.js";
 import { rotaMusica, rotaMusicaAuth, rotaPaginaMusica, escolher, CACHE_ACHOU, CACHE_VAZIO, MUSIC_AUTH_CONSUME_LIMIT, MUSIC_AUTH_CONSUME_WINDOW, MusicaPair } from "./src/musica.js";
 
 const J = (body) => new Response(JSON.stringify(body));
@@ -270,12 +271,18 @@ console.log("ok phone page store links; all music checks passed");
 
 const authEnv = { ...appleEnv, MUS: kv(), MUSICA_PAIR: pairNs() };
 const authPost = (path, body) => new Request("https://fixture.test" + path, { method: "POST", body: JSON.stringify(body) });
-const userToken = randomBytes(32).toString("base64url");
+const userToken = "NUVIO_FICTITIOUS_MUT_" + randomBytes(24).toString("base64url");
 const newSecret = () => randomBytes(32).toString("base64url");
 const digest = (secret) => createHash("sha256").update(secret).digest("hex");
 const privateValues = new Set([userToken]);
 const leaks = (text) => /\b(secret|secretHash|musicUserToken)\b/i.test(text) ||
+  /BEGIN PRIVATE|secret=|x-nuvio-pair-secret/i.test(text) ||
   [...privateValues].some((value) => text.includes(value));
+const assertNoStoredToken = (obj, label) => {
+  const serialized = typeof obj === "string" ? obj : JSON.stringify(obj);
+  assert.ok(!serialized.includes(userToken), `${label} must never persist musicUserToken`);
+  assert.ok(!serialized.includes("musicUserToken"), `${label} must not store a musicUserToken field`);
+};
 const publicBody = async (response) => {
   const text = await response.text();
   assert.ok(!leaks(text) && !leaks(JSON.stringify([...response.headers])), "sensitive pairing response");
@@ -310,15 +317,15 @@ const capture = (...args) => { leakedLog ||= leaks(format(...args)); };
 globalThis.console = { ...originalConsole, log: capture, info: capture, debug: capture, warn: capture, error: capture };
 
 const { body: authCreated, id: authId, secret } = await createAuth(authEnv);
-assert.equal(authCreated.handoff, true);
-assert.equal((await publicBody(await readAuth(authEnv, authId))).estado, "pending");
+assert.equal(authCreated.handoff, false, "discard-after-save always reports handoff:false even with MUSICA_PAIR");
+assert.deepEqual(await publicBody(await readAuth(authEnv, authId)), { estado: "pending", handoff: false });
 const config = await publicBody(await readAuth(authEnv, authId, "?config=1"));
 assert.equal(config.developerToken.split(".").length, 3);
 let saveRequest;
 const save = async (target, options) => { saveRequest = { target, options }; return new Response(null, { status: 202 }); };
 const saved = await submitAuth(authEnv, authId, userToken, save);
 assert.equal(saved.headers.get("cache-control"), "no-store");
-assert.deepEqual(await publicBody(saved), { estado: "authorized", salvo: true, handoff: true });
+assert.deepEqual(await publicBody(saved), { estado: "authorized", salvo: true, handoff: false });
 assert.equal(saveRequest.target, "https://api.music.apple.com/v1/me/library?ids[albums]=10");
 assert.ok(saveRequest.options.headers["music-user-token"] === userToken);
 const forbidden = async (response) => {
@@ -334,28 +341,52 @@ const wrong = newSecret();
 privateValues.add(wrong);
 privateValues.add(digest(wrong));
 await forbidden(await consumeAuth(authEnv, authId, wrong));
-assert.equal(authEnv.MUSICA_PAIR.calls.at(-1), "/consume");
+assert.equal(authEnv.MUSICA_PAIR.calls.at(-1), "/verify");
 const storage = authEnv.MUSICA_PAIR.objects.get(authId).ctx.storage;
 const authorized = await storage.get("session");
 assert.ok(authorized.secretHash === digest(secret) && !JSON.stringify(authorized).includes(secret));
-assert.ok(authorized.musicUserToken === userToken && authorized.state === "authorized");
-assert.equal((await publicBody(await readAuth(authEnv, authId))).estado, "authorized");
+assert.equal(authorized.state, "authorized");
+assert.equal(authorized.handoff, false);
+assertNoStoredToken(authorized, "DO session after save");
+assertNoStoredToken([...authEnv.MUS.m.entries()], "KV store after DO save");
+assert.deepEqual(await publicBody(await readAuth(authEnv, authId)), { estado: "authorized", salvo: true, handoff: false });
 const legacy = { ...authorized };
 delete legacy.secretHash;
 await storage.put("session", legacy);
 await forbidden(await consumeAuth(authEnv, authId, secret));
-assert.ok((await storage.get("session")).musicUserToken === userToken);
 await storage.put("session", authorized);
-const deliveredR = await consumeAuth(authEnv, authId, secret);
-assert.equal(deliveredR.status, 200);
-assert.equal(deliveredR.headers.get("cache-control"), "no-store");
-const delivered = await deliveredR.json();
-assert.ok(delivered.musicUserToken === userToken);
-assert.ok(!("secret" in delivered || "secretHash" in delivered));
-assert.equal(delivered.handoff, true);
-const second = await consumeAuth(authEnv, authId, secret);
-assert.equal(second.status, 409);
-assert.equal((await publicBody(second)).erro, "credencial ja entregue");
+// Even with MUSICA_PAIR configured and valid TV secret, ?consume=1 unconditionally returns 409 without returning a token.
+const disabledR = await consumeAuth(authEnv, authId, secret);
+assert.equal(disabledR.status, 409);
+assert.deepEqual(await publicBody(disabledR), { erro: "entrega de credencial desabilitada", handoff: false });
+// Direct MusicaPair.fetch finishSubmit ignores any supplied musicUserToken, and direct consume returns 409 unconditionally.
+{
+  const directStorage = pairStorage();
+  const directPair = new MusicaPair({ storage: directStorage });
+  const cRes = await directPair.fetch(new Request("https://musica.pair/create", {
+    method: "POST", body: JSON.stringify({ op: "create", albumId: "10", secretHash: digest(secret) }),
+  }));
+  assert.equal(cRes.status, 200);
+  assert.equal((await publicBody(cRes)).handoff, false);
+  const bRes = await directPair.fetch(new Request("https://musica.pair/beginSubmit", {
+    method: "POST", body: JSON.stringify({ op: "beginSubmit", albumId: "10" }),
+  }));
+  assert.equal(bRes.status, 200);
+  const fRes = await directPair.fetch(new Request("https://musica.pair/finishSubmit", {
+    method: "POST", body: JSON.stringify({ op: "finishSubmit", ok: true, musicUserToken: userToken }),
+  }));
+  assert.equal(fRes.status, 200);
+  assert.deepEqual(await publicBody(fRes), { estado: "authorized", handoff: false });
+  const storedDirect = await directStorage.get("session");
+  assert.equal(storedDirect.state, "authorized");
+  assert.equal(storedDirect.handoff, false);
+  assertNoStoredToken(storedDirect, "direct DO finishSubmit");
+  const dConsume = await directPair.fetch(new Request("https://musica.pair/consume", {
+    method: "POST", body: JSON.stringify({ op: "consume", secretHash: digest(secret) }),
+  }));
+  assert.equal(dConsume.status, 409);
+  assert.deepEqual(await publicBody(dConsume), { erro: "entrega de credencial desabilitada", handoff: false });
+}
 for (const invalid of [undefined, "short", 123, "a".repeat(31), "a".repeat(129), newSecret() + "!"]) {
   const rejected = await postAuth(authEnv, invalid);
   assert.equal(rejected.status, 400);
@@ -365,10 +396,10 @@ for (const invalid of [undefined, "short", 123, "a".repeat(31), "a".repeat(129),
 const { id: raceId, secret: raceSecret } = await createAuth(authEnv);
 await submitAuth(authEnv, raceId, userToken, save);
 const race = await Promise.all([consumeAuth(authEnv, raceId, raceSecret), consumeAuth(authEnv, raceId, raceSecret)]);
-const raceBodies = [];
-for (const r of race) raceBodies.push(await r.json());
-assert.equal(raceBodies.filter((x) => x.musicUserToken === userToken).length, 1, "exactly one concurrent consume receives the credential");
-assert.equal(raceBodies.filter((x) => x.erro === "credencial ja entregue").length, 1);
+for (const r of race) {
+  assert.equal(r.status, 409);
+  assert.deepEqual(await publicBody(r), { erro: "entrega de credencial desabilitada", handoff: false });
+}
 
 const { id: submitRaceId } = await createAuth(authEnv);
 let upstreamSaves = 0;
@@ -380,8 +411,9 @@ const submitRace = await Promise.all([
 assert.deepEqual(submitRace.map((x) => x.status).sort(), [200, 409]);
 assert.equal(upstreamSaves, 1, "beginSubmit admits only one library save");
 const raceStored = authEnv.MUSICA_PAIR.objects.get(raceId).ctx.storage.m.get("session");
-assert.equal(raceStored.state, "delivered");
-assert.ok(raceStored.musicUserToken === "", "durable session keeps delivery state without keeping the token");
+assert.equal(raceStored.state, "authorized");
+assert.equal(raceStored.handoff, false);
+assertNoStoredToken(raceStored, "DO session after concurrent consume attempts");
 const expiringStorage = pairStorage();
 const expiring = new MusicaPair({ storage: expiringStorage });
 await expiring.fetch(new Request("https://pair.test", { method: "POST", body: JSON.stringify({ op: "create", albumId: "10", secretHash: digest(secret) }) }));
@@ -397,16 +429,18 @@ const { body: fallbackCreated, id: fallbackId, secret: fallbackSecret } = await 
 assert.equal(fallbackCreated.handoff, false);
 const checkFallback = () => {
   const raw = fallbackEnv.MUS.m.get(`mus-auth:${fallbackId}`);
-  assert.ok(JSON.parse(raw).secretHash === digest(fallbackSecret) && !raw.includes(fallbackSecret) && !raw.includes(userToken));
+  assert.ok(JSON.parse(raw).secretHash === digest(fallbackSecret) && !raw.includes(fallbackSecret));
+  assertNoStoredToken(raw, "KV session");
 };
 checkFallback();
 const fallbackSave = await submitAuth(fallbackEnv, fallbackId, userToken, save);
 assert.deepEqual(await publicBody(fallbackSave), { estado: "authorized", salvo: true, handoff: false });
 checkFallback();
+assert.deepEqual(await publicBody(await readAuth(fallbackEnv, fallbackId)), { estado: "authorized", salvo: true, handoff: false });
 await forbidden(await consumeAuth(fallbackEnv, fallbackId, wrong));
 const fallbackConsume = await consumeAuth(fallbackEnv, fallbackId, fallbackSecret);
 assert.equal(fallbackConsume.status, 409);
-assert.equal((await publicBody(fallbackConsume)).erro, "entrega de credencial desabilitada");
+assert.deepEqual(await publicBody(fallbackConsume), { erro: "entrega de credencial desabilitada", handoff: false });
 const tooBig = await rotaMusicaAuth(new URL("https://fixture.test/musica/v1/auth"),
   authPost("/musica/v1/auth", { albumId: "1".repeat(3000) }), authEnv, catalog());
 assert.equal(tooBig.status, 413);
@@ -428,21 +462,23 @@ assert.equal(tooBig.headers.get("cache-control"), "no-store");
   const bindStored = await authEnv.MUSICA_PAIR.objects.get(bindId).ctx.storage.get("session");
   assert.equal(bindStored.state, "pending");
   assert.equal(bindStored.albumId, "10");
-  assert.equal(bindStored.musicUserToken, "");
+  assertNoStoredToken(bindStored, "DO session after divergent albumId");
   // Direct DO beginSubmit guard also rejects divergent albumId without mutating state.
   const directDiv = await authEnv.MUSICA_PAIR.objects.get(bindId).fetch(
     new Request("https://musica.pair/beginSubmit", { method: "POST", body: JSON.stringify({ op: "beginSubmit", albumId: "999" }) }));
   assert.equal(directDiv.status, 400);
   await publicBody(directDiv);
   assert.equal((await authEnv.MUSICA_PAIR.objects.get(bindId).ctx.storage.get("session")).state, "pending");
-  // Matching albumId succeeds and saves the exact session albumId.
+  // Matching albumId succeeds, saves the exact session albumId, and discards token.
   const matchSave = await submitAuth(authEnv, bindId, userToken, spySave, { albumId: "10" });
   assert.equal(matchSave.status, 200);
-  await publicBody(matchSave);
+  assert.deepEqual(await publicBody(matchSave), { estado: "authorized", salvo: true, handoff: false });
   assert.equal(libraryCalls, 1);
   assert.equal(saveRequest.target, "https://api.music.apple.com/v1/me/library?ids[albums]=10");
-  const bindDelivered = await (await consumeAuth(authEnv, bindId, bindSecret)).json();
-  assert.equal(bindDelivered.albumId, "10");
+  assertNoStoredToken(await authEnv.MUSICA_PAIR.objects.get(bindId).ctx.storage.get("session"), "DO session after matching save");
+  const bindConsume = await consumeAuth(authEnv, bindId, bindSecret);
+  assert.equal(bindConsume.status, 409);
+  assert.deepEqual(await publicBody(bindConsume), { erro: "entrega de credencial desabilitada", handoff: false });
 
   // Session created without albumId rejects injected albumId with 400 without saving.
   const { id: emptyAlbumId } = await createAuth(authEnv, "");
@@ -461,7 +497,7 @@ assert.equal(tooBig.headers.get("cache-control"), "no-store");
   assert.equal(fallbackEnv.MUS.m.get(`mus-auth:${kvBindId}`), kvBefore);
 }
 
-// Astra P2 #2: DO setAlarm & alarm() cleanup errors are never silenced and never leak secrets/tokens.
+// Astra P2 #2 + Opus R1 P2-A: DO setAlarm/cleanup errors + fresh KV fallback id preventing orphan shadowing.
 {
   const failAlarmStorage = pairStorage();
   failAlarmStorage.setAlarm = async () => { throw new Error(`alarm boom ${secret} ${userToken} eyJfake`); };
@@ -497,12 +533,51 @@ assert.equal(tooBig.headers.get("cache-control"), "no-store");
   await publicBody(noKvCreate);
   assert.equal(await failAlarmStorage.get("session"), undefined);
 
-  // When MUSICA_PAIR setAlarm fails and KV exists, create degrades to safe handoff:false without leaving DO state.
-  const brokenDoWithKvEnv = { ...brokenDoOnlyEnv, MUS: kv() };
-  const kvDegraded = await postAuth(brokenDoWithKvEnv, newSecret(), "10");
-  assert.equal(kvDegraded.status, 200);
-  assert.equal((await publicBody(kvDegraded)).handoff, false);
-  assert.equal(await failAlarmStorage.get("session"), undefined);
+  // Opus R1 P2-A: when setAlarm AND rollback delete BOTH fail in DO (leaving an orphan under doId),
+  // KV fallback MUST mint a fresh id != doId so the orphaned DO entry can never shadow the KV session.
+  const orphanDoObjects = new Map();
+  const attemptedDoIds = [];
+  const orphanDoNs = {
+    idFromName: (name) => name,
+    get(name) {
+      if (!orphanDoObjects.has(name)) {
+        const s = pairStorage();
+        s.setAlarm = async () => { throw new Error("alarm fail"); };
+        s.delete = async () => { throw new Error("rollback delete fail"); };
+        orphanDoObjects.set(name, new MusicaPair({ storage: s }));
+      }
+      const obj = orphanDoObjects.get(name);
+      return {
+        fetch: (req) => {
+          if (new URL(req.url).pathname === "/create") attemptedDoIds.push(name);
+          return obj.fetch(req);
+        },
+      };
+    },
+  };
+  const orphanEnv = { ...appleEnv, MUS: kv(), MUSICA_PAIR: orphanDoNs };
+  const orphanSecret = newSecret();
+  privateValues.add(orphanSecret);
+  privateValues.add(digest(orphanSecret));
+  const orphanFallbackRes = await postAuth(orphanEnv, orphanSecret, "10");
+  assert.equal(orphanFallbackRes.status, 200);
+  const orphanFallbackBody = await publicBody(orphanFallbackRes);
+  assert.equal(orphanFallbackBody.handoff, false);
+  assert.equal(attemptedDoIds.length, 1);
+  const failedDoId = attemptedDoIds[0];
+  assert.notEqual(orphanFallbackBody.id, failedDoId, "KV fallback must generate a fresh id distinct from failed DO id");
+  // Confirm orphan really remained in DO under failedDoId while KV holds the new id.
+  assert.ok(await orphanDoObjects.get(failedDoId).ctx.storage.get("session"), "DO orphan exists under failedDoId");
+  assert.ok(orphanEnv.MUS.m.has(`mus-auth:${orphanFallbackBody.id}`), "KV session exists under fresh id");
+  assert.ok(!orphanEnv.MUS.m.has(`mus-auth:${failedDoId}`), "KV must not reuse failedDoId");
+  // Subsequent status, submit and consume on the returned id hit KV cleanly without being shadowed by DO.
+  assert.deepEqual(await publicBody(await readAuth(orphanEnv, orphanFallbackBody.id)), { estado: "pending", handoff: false });
+  const orphanSaved = await submitAuth(orphanEnv, orphanFallbackBody.id, userToken, save);
+  assert.deepEqual(await publicBody(orphanSaved), { estado: "authorized", salvo: true, handoff: false });
+  assertNoStoredToken(orphanEnv.MUS.m.get(`mus-auth:${orphanFallbackBody.id}`), "KV fallback session after save");
+  const orphanConsume = await consumeAuth(orphanEnv, orphanFallbackBody.id, orphanSecret);
+  assert.equal(orphanConsume.status, 409);
+  assert.deepEqual(await publicBody(orphanConsume), { erro: "entrega de credencial desabilitada", handoff: false });
 
   // Normal alarm() deletes stored session; failing storage.delete rejects cleanly without leaks.
   const alarmStorage = pairStorage();
@@ -529,7 +604,7 @@ assert.equal(tooBig.headers.get("cache-control"), "no-store");
   );
 }
 
-// Opus P2-2: per-IP rate limiting on GET /musica/v1/auth/<id>?consume=1.
+// Opus P2-2: per-IP rate limiting on GET /musica/v1/auth/<id>?consume=1 (unit + real worker.fetch wiring).
 {
   const buckets = new Map();
   const ipLimiter = async (_env, chave, max, janela, t) => {
@@ -543,54 +618,130 @@ assert.equal(tooBig.headers.get("cache-control"), "no-store");
   await submitAuth(authEnv, limId, userToken, save);
   const attackerIp = "198.51.100.1";
   const otherIp = "203.0.113.9";
-  // Within limit: invalid/wrong secrets still return 403 before consuming and preserve token.
+  // Within limit: invalid/wrong secrets still return 403.
   for (let i = 0; i < MUSIC_AUTH_CONSUME_LIMIT; i++) {
     const r = await consumeAuth(authEnv, limId, wrong, ipLimiter, attackerIp, clock);
     assert.equal(r.status, 403);
     await publicBody(r);
   }
   const callsBefore429 = authEnv.MUSICA_PAIR.calls.length;
-  // Exceeded limit: both wrong and valid secret from attackerIp get 429 without touching DO or consuming token.
+  // Exceeded limit: both wrong and valid secret from attackerIp get 429 without touching DO.
   for (const candidate of [wrong, limSecret]) {
     const throttled = await consumeAuth(authEnv, limId, candidate, ipLimiter, attackerIp, clock);
     assert.equal(throttled.status, 429);
     assert.equal((await publicBody(throttled)).erro, "muitos pedidos");
   }
   assert.equal(authEnv.MUSICA_PAIR.calls.length, callsBefore429, "rate-limited consume must not hit DO");
-  assert.equal((await authEnv.MUSICA_PAIR.objects.get(limId).ctx.storage.get("session")).state, "authorized");
   // Non-consume status polling is not blocked by consume rate limit.
   const pollStatus = await readAuth(authEnv, limId, "", undefined, ipLimiter, attackerIp, clock);
   assert.equal(pollStatus.status, 200);
-  assert.equal((await publicBody(pollStatus)).estado, "authorized");
-  // Different IP can still consume legitimately (and concurrent consume invariant still holds!).
+  assert.deepEqual(await publicBody(pollStatus), { estado: "authorized", salvo: true, handoff: false });
+  // Different IP with valid secret gets 409 (handoff disabled, never returns token) even under concurrent requests.
   const concRes = await Promise.all([
     consumeAuth(authEnv, limId, limSecret, ipLimiter, otherIp, clock),
     consumeAuth(authEnv, limId, limSecret, ipLimiter, otherIp, clock),
   ]);
-  const concBodies = await Promise.all(concRes.map((r) => r.json()));
-  assert.equal(concBodies.filter((x) => x.musicUserToken === userToken).length, 1);
-  assert.equal(concBodies.filter((x) => x.erro === "credencial ja entregue").length, 1);
-  // After window advances, attackerIp recovers for a fresh session.
-  const { id: recoverId, secret: recoverSecret } = await createAuth(authEnv, "10");
-  await submitAuth(authEnv, recoverId, userToken, save);
-  const recoveredConsume = await consumeAuth(authEnv, recoverId, recoverSecret, ipLimiter, attackerIp,
+  for (const r of concRes) {
+    assert.equal(r.status, 409);
+    assert.deepEqual(await publicBody(r), { erro: "entrega de credencial desabilitada", handoff: false });
+  }
+  // After window advances, attackerIp recovers (409 on valid secret, never 429 or token).
+  const recoveredConsume = await consumeAuth(authEnv, limId, limSecret, ipLimiter, attackerIp,
     clock + MUSIC_AUTH_CONSUME_WINDOW * 1000);
-  assert.equal(recoveredConsume.status, 200);
-  assert.equal((await recoveredConsume.json()).musicUserToken, userToken);
+  assert.equal(recoveredConsume.status, 409);
+  assert.deepEqual(await publicBody(recoveredConsume), { erro: "entrega de credencial desabilitada", handoff: false });
   // Limiter failure fails closed with 503 without reaching DO or leaking.
-  const { id: failLimId, secret: failLimSecret } = await createAuth(authEnv, "10");
-  await submitAuth(authEnv, failLimId, userToken, save);
   const callsBeforeLimErr = authEnv.MUSICA_PAIR.calls.length;
-  const limErr = await consumeAuth(authEnv, failLimId, failLimSecret,
-    async () => { throw new Error(`db down ${failLimSecret} ${userToken}`); }, otherIp, clock);
+  const limErr = await consumeAuth(authEnv, limId, limSecret,
+    async () => { throw new Error(`db down ${limSecret} ${userToken}`); }, otherIp, clock);
   assert.equal(limErr.status, 503);
   await publicBody(limErr);
   assert.equal(authEnv.MUSICA_PAIR.calls.length, callsBeforeLimErr);
-  assert.equal((await authEnv.MUSICA_PAIR.objects.get(failLimId).ctx.storage.get("session")).state, "authorized");
+
+  // Opus R1 P2-D: real wiring of limitar through worker.fetch (src/index.js) on GET /musica/v1/auth/<id>?consume=1.
+  const mockLimitDb = () => {
+    const rows = new Map();
+    const calls = [];
+    return {
+      rows,
+      calls,
+      prepare(sql) {
+        assert.match(sql, /INSERT INTO limite/);
+        return {
+          bind(chave, janela, expira) {
+            calls.push({ chave, janela, expira });
+            return {
+              async first() {
+                const cur = rows.get(chave);
+                const n = cur && cur.janela >= janela ? cur.n + 1 : 1;
+                rows.set(chave, {
+                  chave,
+                  janela: Math.max(cur?.janela ?? janela, janela),
+                  n,
+                  expira: Math.max(cur?.expira ?? expira, expira),
+                });
+                return { n };
+              },
+            };
+          },
+        };
+      },
+    };
+  };
+  const db = mockLimitDb();
+  const workerEnv = { ...appleEnv, DB: db, MUS: kv(), MUSICA_PAIR: pairNs() };
+  const workerSecret = newSecret();
+  privateValues.add(workerSecret);
+  privateValues.add(digest(workerSecret));
+  const wCreateRes = await worker.fetch(new Request("https://fixture.test/musica/v1/auth", {
+    method: "POST",
+    headers: { "content-type": "application/json", "cf-connecting-ip": "198.51.100.77" },
+    body: JSON.stringify({ albumId: "10", secret: workerSecret }),
+  }), workerEnv);
+  assert.equal(wCreateRes.status, 200);
+  const wCreated = await publicBody(wCreateRes);
+  assert.equal(wCreated.handoff, false);
+  const workerConsumeReq = (ip, sec) => worker.fetch(
+    new Request(`https://fixture.test/musica/v1/auth/${wCreated.id}?consume=1`, {
+      headers: { "cf-connecting-ip": ip, ...(sec ? { "x-nuvio-pair-secret": sec } : {}) },
+    }), workerEnv);
+  // First 19 wrong-secret attempts -> 403; 20th with valid secret -> 409 (handoff disabled, no token).
+  for (let i = 0; i < MUSIC_AUTH_CONSUME_LIMIT - 1; i++) {
+    const r = await workerConsumeReq("198.51.100.77", wrong);
+    assert.equal(r.status, 403);
+    await publicBody(r);
+  }
+  const wValidConsume = await workerConsumeReq("198.51.100.77", workerSecret);
+  assert.equal(wValidConsume.status, 409);
+  assert.deepEqual(await publicBody(wValidConsume), { erro: "entrega de credencial desabilitada", handoff: false });
+  assert.equal(db.calls.filter((c) => c.chave === "musica-auth-consume:198.51.100.77").length, MUSIC_AUTH_CONSUME_LIMIT);
+  // 21st request from same IP hits real limitar in index.js -> 429 without touching DO.
+  const workerDoCallsBefore429 = workerEnv.MUSICA_PAIR.calls.length;
+  const wThrottled = await workerConsumeReq("198.51.100.77", workerSecret);
+  assert.equal(wThrottled.status, 429);
+  assert.equal((await publicBody(wThrottled)).erro, "muitos pedidos");
+  assert.equal(workerEnv.MUSICA_PAIR.calls.length, workerDoCallsBefore429);
+  // Different cf-connecting-ip still passes real limitar and receives 409 (valid secret).
+  const wOtherIp = await workerConsumeReq("203.0.113.88", workerSecret);
+  assert.equal(wOtherIp.status, 409);
+  assert.deepEqual(await publicBody(wOtherIp), { erro: "entrega de credencial desabilitada", handoff: false });
+  // Broken DB fails closed with 503 via real worker.fetch without touching DO.
+  const brokenDbEnv = {
+    ...workerEnv,
+    DB: { prepare: () => { throw new Error(`d1 down ${workerSecret} ${userToken}`); } },
+  };
+  const workerDoCallsBefore503 = workerEnv.MUSICA_PAIR.calls.length;
+  const wDbDown = await worker.fetch(
+    new Request(`https://fixture.test/musica/v1/auth/${wCreated.id}?consume=1`, {
+      headers: { "cf-connecting-ip": "203.0.113.89", "x-nuvio-pair-secret": workerSecret },
+    }), brokenDbEnv);
+  assert.equal(wDbDown.status, 503);
+  await publicBody(wDbDown);
+  assert.equal(workerEnv.MUSICA_PAIR.calls.length, workerDoCallsBefore503);
 }
 
 globalThis.console = originalConsole;
 assert.ok(!leakedLog, "sensitive pairing log");
-console.log("ok MusicKit public id alone, query-only, invalid/wrong secret and legacy session -> 403; legitimate TV receives token once");
-console.log("ok MusicKit QR session, no-store, transactional one-time handoff, concurrent consume invariant and safe no-DO fallback");
-console.log("ok MusicKit P2 hardening: strict albumId binding, explicit DO setAlarm/cleanup errors, per-IP consume rate limit");
+console.log("ok MusicKit discard-after-save: zero token persistence (DO/KV), handoff:false everywhere, unconditional 409 on consume");
+console.log("ok MusicKit public id alone, query-only, invalid/wrong secret and legacy session -> 403; no-store; strict albumId binding");
+console.log("ok MusicKit P2 hardening: DO setAlarm/cleanup errors, fresh KV fallback id without DO shadowing, real worker.fetch consume rate limit");

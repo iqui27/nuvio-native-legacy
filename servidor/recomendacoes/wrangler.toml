@@ -10,8 +10,8 @@ class_name = "AioPair"
 tag = "v1-aiopair"
 new_sqlite_classes = ["AioPair"]
 
-# MusicKit proof: short-lived pairing inbox. Required only for credential
-# handoff; without it the phone can save the album but the token is discarded.
+# MusicKit proof: short-lived pairing state serializer. The Music User Token is
+# used only in memory to save the album and discarded immediately (no handoff).
 [[durable_objects.bindings]]
 name = "MUSICA_PAIR"
 class_name = "MusicaPair"

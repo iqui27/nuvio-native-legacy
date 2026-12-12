@@ -13,12 +13,12 @@ const resp = (o, status = 200, extra = {}) => new Response(JSON.stringify(o), {
   status, headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", ...extra },
 });
 
-// MusicKit proof flow. Credential handoff requires the MUSICA_PAIR Durable
-// Object: one object per pairing session serializes state transitions in its
-// private transactional storage, so only one consume can win and the state
-// survives runtime eviction/restart. Without that storage the phone can still
-// save the album, but the worker discards the Music User Token and never
-// offers handoff.
+// MusicKit proof flow ("discard after save"). The phone uses MusicKit JS to
+// authorize and send a Music User Token to POST /musica/v1/auth/<id>, which
+// holds it only in memory for the single POST /v1/me/library call and discards
+// it immediately. The token is NEVER stored in Durable Object or KV, and
+// credential handoff to the TV is unconditionally disabled (handoff: false,
+// ?consume=1 -> 409). MUSICA_PAIR serializes session state transitions.
 export const MUSIC_AUTH_TTL = 10 * 60;
 export const MUSIC_AUTH_CONSUME_LIMIT = 20;
 export const MUSIC_AUTH_CONSUME_WINDOW = 10 * 60;
@@ -95,10 +95,10 @@ export class MusicaPair {
       const out = await this.txResp(async (txn) => {
         if (await this.vivoTxn(txn)) return [{ erro: "pareamento ja existe" }, 409];
         const session = { state: "pending", albumId, secretHash: body.secretHash,
-          musicUserToken: "", expires: Date.now() + MUSIC_AUTH_TTL * 1000 };
+          expires: Date.now() + MUSIC_AUTH_TTL * 1000, handoff: false };
         await txn.put("session", session);
         expires = session.expires;
-        return [{ estado: "pending", handoff: true }];
+        return [{ estado: "pending", handoff: false }];
       });
       if (!expires) return out;
       try {
@@ -120,7 +120,7 @@ export class MusicaPair {
       return this.txResp(async (txn) => {
         const s = await this.vivoTxn(txn);
         if (!s) return [{ erro: "pareamento expirado" }, 404];
-        return [{ estado: s.state, albumId: s.albumId, handoff: true }];
+        return [{ estado: s.state, albumId: s.albumId, handoff: false }];
       });
     }
     if (body.op === "beginSubmit") {
@@ -134,9 +134,10 @@ export class MusicaPair {
             return [{ erro: "album diverge da sessao" }, 400];
           }
         }
-        s.state = "saving";
-        await txn.put("session", s);
-        return [{ estado: "saving", albumId: s.albumId }];
+        await txn.put("session", {
+          state: "saving", albumId: s.albumId, expires: s.expires, secretHash: s.secretHash, handoff: false,
+        });
+        return [{ estado: "saving", albumId: s.albumId, handoff: false }];
       });
     }
     if (body.op === "finishSubmit") {
@@ -144,32 +145,24 @@ export class MusicaPair {
         const s = await this.vivoTxn(txn);
         if (!s) return [{ erro: "pareamento expirado" }, 404];
         if (s.state !== "saving") return [{ erro: "pareamento ja usado", estado: s.state }, 409];
-        if (body.ok === true && tokenOk(body.musicUserToken)) {
-          s.state = "authorized";
-          s.musicUserToken = body.musicUserToken;
-          await txn.put("session", s);
-          return [{ estado: "authorized", handoff: true }];
-        }
-        s.state = "pending";
-        s.musicUserToken = "";
-        await txn.put("session", s);
-        return [{ estado: "pending" }];
+        // Discard-after-save: ignore any musicUserToken field and never persist credentials.
+        const state = body.ok === true ? "authorized" : "pending";
+        await txn.put("session", {
+          state, albumId: s.albumId, expires: s.expires, secretHash: s.secretHash, handoff: false,
+        });
+        return [{ estado: state, handoff: false }];
       });
     }
-    if (body.op === "consume") {
+    if (body.op === "verify") {
       return this.txResp(async (txn) => {
         const s = await this.vivoTxn(txn);
         if (!s) return [{ erro: "pareamento expirado" }, 404];
         if (!sameHash(s.secretHash, body.secretHash)) return [{ erro: "nao autorizado" }, 403];
-        if (s.state !== "authorized") return [{ erro: "pareamento indisponivel para consumo", estado: s.state }, 409];
-        // A leitura, a remocao do token e a transicao ficam na mesma transacao
-        // transacional do Durable Object; por isso duas entregas nao podem vencer.
-        const token = s.musicUserToken;
-        s.musicUserToken = "";
-        s.state = "delivered";
-        await txn.put("session", s);
-        return [{ estado: "delivered", musicUserToken: token, albumId: s.albumId }];
+        return [{ estado: s.state, handoff: false }];
       });
+    }
+    if (body.op === "consume") {
+      return authResp({ erro: "entrega de credencial desabilitada", handoff: false }, 409);
     }
     return authResp({ erro: "operacao invalida" }, 400);
   }
@@ -206,12 +199,16 @@ export async function musicAuthCreate(env, albumId = "", secret) {
   if (!secretOk(secret)) return authResp({ erro: "segredo de pareamento invalido" }, 400);
   const secretHash = await hashSecret(secret);
   const limpo = albumIdClean(albumId);
-  const id = randomId();
+  let id = randomId();
   if (env?.MUSICA_PAIR) {
+    const doId = id;
     try {
-      const created = await pairCall(env, id, "create", { albumId: limpo, secretHash });
-      if (created.r.ok) return authResp({ id, expiraEm: MUSIC_AUTH_TTL, estado: "pending", handoff: true });
+      const created = await pairCall(env, doId, "create", { albumId: limpo, secretHash });
+      if (created.r.ok) return authResp({ id: doId, expiraEm: MUSIC_AUTH_TTL, estado: "pending", handoff: false });
     } catch {}
+    // Failed DO create (e.g. setAlarm + rollback failure) may leave an orphan under doId;
+    // mint a fresh id for KV fallback so it can never be shadowed by the DO lookup.
+    do { id = randomId(); } while (id === doId);
   }
   if (!env?.MUS) return authResp({ erro: "pareamento indisponivel" }, 503);
   await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "pending", albumId: limpo, secretHash, handoff: false }),
@@ -241,8 +238,8 @@ export async function musicAuthSubmit(env, id, body, buscar = fetch) {
     return authResp({ erro: "album diverge da sessao" }, 400);
   }
   const albumId = sessionAlbumId;
-  const handoff = found.modo === "do";
-  if (handoff) {
+  const useDo = found.modo === "do";
+  if (useDo) {
     const begin = await pairCall(env, id, "beginSubmit", { albumId });
     if (!begin.r.ok) return authResp({ erro: begin.body?.erro || "pareamento ja usado" }, begin.r.status);
   }
@@ -252,19 +249,19 @@ export async function musicAuthSubmit(env, id, body, buscar = fetch) {
       method: "POST", headers: { accept: "application/json", authorization: `Bearer ${developer}`, "music-user-token": token },
     });
     if (!r.ok) {
-      if (handoff) await pairCall(env, id, "finishSubmit", { ok: false });
+      if (useDo) await pairCall(env, id, "finishSubmit", { ok: false });
       return authResp({ erro: r.status === 401 || r.status === 403 ? "Apple Music recusou autorizacao" : "Apple Music indisponivel" }, 502);
     }
-    if (handoff) {
-      const done = await pairCall(env, id, "finishSubmit", { ok: true, musicUserToken: token });
+    if (useDo) {
+      const done = await pairCall(env, id, "finishSubmit", { ok: true });
       if (!done.r.ok) return authResp({ erro: "pareamento indisponivel" }, 503);
-      return authResp({ estado: "authorized", salvo: true, handoff: true });
+      return authResp({ estado: "authorized", salvo: true, handoff: false });
     }
     await env.MUS.put(musicAuthKey(id), JSON.stringify({ state: "authorized", albumId, secretHash: session.secretHash, handoff: false }),
       { expirationTtl: MUSIC_AUTH_TTL });
     return authResp({ estado: "authorized", salvo: true, handoff: false });
   } catch {
-    if (handoff) try { await pairCall(env, id, "finishSubmit", { ok: false }); } catch {}
+    if (useDo) try { await pairCall(env, id, "finishSubmit", { ok: false }); } catch {}
     return authResp({ erro: "Apple Music indisponivel" }, 502);
   }
 }
@@ -285,21 +282,17 @@ export async function musicAuthPoll(env, id, consume = false, secret, limite = n
   if (found.erro) return authResp({ erro: found.erro }, found.status);
   const session = found.session;
   const estado = session.estado || session.state;
-  const handoff = found.modo === "do";
-  if (!consume) return authResp(estado === "authorized" ? { estado, salvo: true, handoff } : { estado, handoff });
+  if (!consume) return authResp(estado === "authorized" ? { estado, salvo: true, handoff: false } : { estado, handoff: false });
   const secretHash = await hashSecret(secret);
-  if (!handoff) {
-    if (!sameHash(session.secretHash, secretHash)) return authResp({ erro: "nao autorizado" }, 403);
-    if (estado !== "authorized") return authResp({ estado, handoff });
-    return authResp({ erro: "entrega de credencial desabilitada", estado, salvo: true, handoff }, 409);
+  if (found.modo === "do") {
+    let verified;
+    try { verified = await pairCall(env, id, "verify", { secretHash }); }
+    catch { return authResp({ erro: "pareamento indisponivel" }, 503); }
+    if (!verified.r.ok) return authResp({ erro: verified.body?.erro || "pareamento indisponivel" }, verified.r.status);
+    return authResp({ erro: "entrega de credencial desabilitada", handoff: false }, 409);
   }
-  const taken = await pairCall(env, id, "consume", { secretHash });
-  if (!taken.r.ok) {
-    if (taken.r.status === 409 && ["pending", "saving"].includes(taken.body.estado)) return authResp({ estado: taken.body.estado, handoff });
-    if (taken.body?.estado === "delivered") return authResp({ erro: "credencial ja entregue", estado: "delivered", handoff: true }, 409);
-    return authResp({ erro: taken.body?.erro || "pareamento indisponivel" }, taken.r.status);
-  }
-  return authResp({ estado: "authorized", musicUserToken: taken.body.musicUserToken, albumId: taken.body.albumId, handoff: true });
+  if (!sameHash(session.secretHash, secretHash)) return authResp({ erro: "nao autorizado" }, 403);
+  return authResp({ erro: "entrega de credencial desabilitada", handoff: false }, 409);
 }
 
 export const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
