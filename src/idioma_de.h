@@ -2949,6 +2949,7 @@
   T("Concluir notas", "Notizen abschließen"),
   T("Concluir ordem", "Reihenfolge abschließen"),
   T("Concluir · %d de 5", "Fertig · %d von 5"),
+  T("Concluída", "Abgeschlossen"),
   T("Concluído", "Abgeschlossen"),
   T("Concluídos", "Abgeschlossen"),
   T("Condição", ""),

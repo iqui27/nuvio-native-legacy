@@ -2949,6 +2949,7 @@
   T("Concluir notas", "Terminer les notes"),
   T("Concluir ordem", "Terminer l'ordre"),
   T("Concluir · %d de 5", "Terminer · %d sur 5"),
+  T("Concluída", "Terminé"),
   T("Concluído", "Terminé"),
   T("Concluídos", "Terminés"),
   T("Condição", ""),

@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Concluir notas"),
   T("Concluir ordem", "Concluir ordem"),
   T("Concluir · %d de 5", "Concluir · %d de 5"),
+  T("Concluída", "Completa"),
   T("Concluído", "Concluído"),
   T("Concluídos", "Concluídos"),
   T("Condição", ""),

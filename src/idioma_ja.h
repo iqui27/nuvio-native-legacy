@@ -2950,6 +2950,7 @@
   T("Concluir notas", "メモを完了"),
   T("Concluir ordem", "並べ替えを完了"),
   T("Concluir · %d de 5", "完了 · %d / 5"),
+  T("Concluída", "達成"),
   T("Concluído", "完了"),
   T("Concluídos", "完了"),
   T("Condição", ""),

@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Baigti pastabas"),
   T("Concluir ordem", "Baigti tvarką"),
   T("Concluir · %d de 5", "Užbaigti · %d iš 5"),
+  T("Concluída", "Baigta"),
   T("Concluído", "Baigta"),
   T("Concluídos", "Užbaigta"),
   T("Condição", ""),

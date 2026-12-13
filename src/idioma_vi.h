@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Xong ghi chú"),
   T("Concluir ordem", "Xong thứ tự"),
   T("Concluir · %d de 5", "Hoàn tất · %d / 5"),
+  T("Concluída", "Hoàn thành"),
   T("Concluído", "Hoàn tất"),
   T("Concluídos", "Hoàn tất"),
   T("Condição", ""),

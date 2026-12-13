@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Notities afronden"),
   T("Concluir ordem", "Volgorde afronden"),
   T("Concluir · %d de 5", "Voltooien · %d van 5"),
+  T("Concluída", "Voltooid"),
   T("Concluído", "Voltooid"),
   T("Concluídos", "Voltooid"),
   T("Condição", ""),

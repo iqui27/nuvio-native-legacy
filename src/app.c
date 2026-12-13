@@ -6698,8 +6698,12 @@ void app_evento(const SDL_Event *e) {
                         guia_overlay_aberta() || avisos_aberto() || player_cima_dele())) return;
   // O MODAL DA ILHA (ilha.h) e uma camada: aberto, come o teclado todo.
   if (ilha_evento(e)) return;
+  // Na busca de pessoa em primeiro plano, S e texto. AZUL e CH+ continuam atalhos.
   if (layout_tv_ativo() && e->type == SDL_KEYDOWN && !e->key.repeat &&
-      (e->key.keysym.sym == SDLK_s || e->key.keysym.sym == SDLK_PAGEUP ||
+      ((e->key.keysym.sym == SDLK_s &&
+        !(conquistas_editando_pessoa() && !trilhas_aberta() &&
+          (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel())))) ||
+       e->key.keysym.sym == SDLK_PAGEUP ||
        e->key.keysym.scancode == NV_SCANCODE_BLUE || e->key.keysym.scancode == NV_SCANCODE_CH_UP) &&
       ilha_ok_tem_acao()) {
     // Mesmo gesto do OK no relogio: armado aqui, solto no KEYUP por
@@ -6726,8 +6730,7 @@ void app_evento(const SDL_Event *e) {
   if (pecatv_evento(e)) return;
   if (celb_evento(e)) return;
   if (aioui_aberto()) { aioui_evento(e); return; }
-  // O AVISO DAS CONQUISTAS (depois dos creditos) nao toma o foco: so o Voltar e
-  // dele, e so enquanto estiver na tela. Vem antes do Voltar do app.
+  // O AVISO DAS CONQUISTAS depois dos creditos e passivo, inclusive no Voltar.
   if (conquistas_aviso_evento(e)) return;
   // A TRILHA (2.1), aberta pelas Conquistas ou pelo Detalhe: tela inteira,
   // antes das Conquistas, que a chamam. Voltar fecha e devolve a tela de baixo.

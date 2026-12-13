@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Končaj opombe"),
   T("Concluir ordem", "Končaj vrstni red"),
   T("Concluir · %d de 5", "Dokončaj · %d od 5"),
+  T("Concluída", "Končano"),
   T("Concluído", "Dokončano"),
   T("Concluídos", "Dokončano"),
   T("Condição", ""),

@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Selesai catatan"),
   T("Concluir ordem", "Selesai urutan"),
   T("Concluir · %d de 5", "Selesai · %d dari 5"),
+  T("Concluída", "Selesai"),
   T("Concluído", "Selesai"),
   T("Concluídos", "Selesai"),
   T("Condição", ""),

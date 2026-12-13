@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Край на бележките"),
   T("Concluir ordem", "Край на подредбата"),
   T("Concluir · %d de 5", "Готово · %d от 5"),
+  T("Concluída", "Завършена"),
   T("Concluído", "Завършено"),
   T("Concluídos", "Завършено"),
   T("Condição", ""),

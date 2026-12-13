@@ -179,7 +179,7 @@ typedef struct {
 typedef uint32_t Tinta;
 
 static int aberto, view, hubSub = HUB_CONQUISTAS, aba, ordem, famF = -1, topo, foco, detIdx, famAnt;
-static float entrada;
+static float entrada, detP;
 static float focos[MAX_FOCOS];
 
 static float qf(int id) {
@@ -206,6 +206,7 @@ static struct {
   char foto[512];
 } previas[3];
 static unsigned revisaoPrevias;
+static Uint32 ultimaPrevia;
 static unsigned jorRevUlt;
 static int pediuTitulo;
 static char pediuImdb[32];
@@ -279,7 +280,7 @@ static const FamInfo FAM[CQ_FAM_N] = {
       {"Palma em maio", "Trilha de maio, com o Festival de Cannes", 1}}},
 };
 
-static const char *const PASSOS_REGUA[CQ_NIVEIS] = {"1º passo", "Metade", "Quase lá", "Completa", "Em ordem"};
+static const char *const PASSOS_REGUA[CQ_NIVEIS] = {"1º passo", "Metade", "Quase lá", "Concluída", "Em ordem"};
 
 #define PAPEL(p) txt_papel(NV_TXT_##p##_SIZE, NV_TXT_##p##_WEIGHT)
 #define PRI NV_C_GLASS_FG
@@ -303,6 +304,9 @@ static unsigned agoraMonoMs(void) {
 
 int conquistas_aberto(void) {
   return aberto;
+}
+int conquistas_editando_pessoa(void) {
+  return aberto && view == V_BUSCA && !escolhida.tmdb;
 }
 int conquistas_vista(void) {
   return view;
@@ -333,7 +337,7 @@ int conquistas_pediu_titulo(char *imdb, size_t tam, CacaFilme *filmeOut) {
 
 void conquistas_teste_esquecer(void) {
   aberto = 0;
-  entrada = 0.0f;
+  entrada = detP = 0.0f;
   view = V_HUB;
   hubSub = HUB_CONQUISTAS;
   aba = A_TODAS;
@@ -555,6 +559,7 @@ static int tem_proximo(void) {
 
 static void atualizar_previas(void) {
   revisaoPrevias = cat_revisao_itens();
+  ultimaPrevia = SDL_GetTicks();
   int ativas = caca_n();
   memset(previas, 0, sizeof previas);
   for (int i = 0; i < nSug; i++) {
@@ -931,10 +936,13 @@ static void mover_busca(int dx, int dy) {
     }
   } else if (dx && col + dx >= 0 && i + dx < N_TECLAS)
     foco += dx;
-  else if (dy < 0 && i >= 7)
-    foco = B_TECLA0 + (i < ESPACO ? i - 7 : 21 + (i - ESPACO) * 3);
-  else if (dy > 0 && i < ESPACO)
-    foco = B_TECLA0 + (i < 21 ? i + 7 : ESPACO + (col + 1) / 3);
+  else if (dy < 0 && i >= 7) {
+    // As três ações ocupam 3, 2 e 2 colunas. Subir retorna à letra central.
+    foco = B_TECLA0 + (i < ESPACO ? i - 7 : 22 + 2 * (i - ESPACO));
+  } else if (dy > 0 && i < ESPACO) {
+    int acao = col < 3 ? ESPACO : col < 5 ? APAGAR : LIMPAR;
+    foco = B_TECLA0 + (i < 21 ? i + 7 : acao);
+  }
 }
 
 int conquistas_teste_itens(int *ids, GfxRect *rs, int max) {
@@ -1426,6 +1434,7 @@ void conquistas_abrir(void) {
   carregar_emblemas();
   invalidar_alvos();
   aberto = 1;
+  detP = 0;
   view = V_HUB;
   aba = A_TODAS;
   ordem = 0;
@@ -1490,13 +1499,13 @@ static void conquistas_evento_(const SDL_Event *e) {
     if (backPressionado) backPressionado = 0;
     return;
   }
-  if (view == V_BUSCA && !escolhida.tmdb && e->type == SDL_TEXTINPUT) {
+  if (conquistas_editando_pessoa() && e->type == SDL_TEXTINPUT) {
     digitar(e->text.text, -1);
     return;
   }
   if (e->type != SDL_KEYDOWN) return;
-  if (view == V_BUSCA && !escolhida.tmdb && e->key.keysym.sym == SDLK_BACKSPACE &&
-      e->key.keysym.scancode != NV_SCANCODE_BACK && consulta[0]) {
+  if (conquistas_editando_pessoa() && consulta[0] && e->key.keysym.scancode != NV_SCANCODE_BACK &&
+      (e->key.keysym.sym == SDLK_BACKSPACE || e->key.keysym.sym == SDLK_DELETE)) {
     digitar(NULL, APAGAR);
     return;
   }
@@ -1538,7 +1547,9 @@ static void atualizar_dados(void) {
     guardar_foco();
   }
   if (jorRevUlt == caca_revisao()) {
-    if (view == V_HUB && hubSub == HUB_JORNADAS && revisaoPrevias != cat_revisao_itens()) atualizar_previas();
+    if (view == V_HUB && hubSub == HUB_JORNADAS && revisaoPrevias != cat_revisao_itens() &&
+        SDL_GetTicks() - ultimaPrevia >= 500)
+      atualizar_previas();
     return;
   }
   invalidar_alvos();
@@ -1769,7 +1780,11 @@ static void relogio(float direita, float y, int aviso, float a) {
 
 static void regua(float x, float y, int nivel, float a) {
   cor((GfxRect){x + 8, y + 6, 744, 3}, 1, NV_C_GLASS_SEG_ON, a);
-  if (nivel > 0) cor((GfxRect){x + 8, y + 6, fminf(744, 112 + (nivel - 1) * 186), 3}, 1, PRI, a);
+  // No primeiro passo o trilho já indica progresso até a metade da jornada.
+  if (nivel > 0) {
+    float feito = nivel == 1 ? 112 : (nivel - 1) * 186;
+    cor((GfxRect){x + 8, y + 6, feito, 3}, 1, PRI, a);
+  }
   for (int i = 0; i < CQ_NIVEIS; i++) {
     float cx = x + 8 + i * 186;
     cor((GfxRect){cx - 7, y, 14, 14}, 7, i < nivel ? PRI : NV_C_SOLID_SEG_ON, a);
@@ -2184,7 +2199,7 @@ static void detalhe_jornada(float a) {
   texto(PAPEL(DISPLAY), i18n(ci.nome), 256, 96, 1350, PRI, a);
   int completa = ci.total > 0 && ci.vistos == ci.total;
   const char *meta = completa ? "Jornada concluída" : "Quase lá · 80% dos títulos ou só falta um";
-  if (!completa && e.nivel >= 3) meta = "Completa";
+  if (!completa && e.nivel >= 3) meta = PASSOS_REGUA[3];
   texto(PAPEL(CAPTION), i18n(meta), 256, 158, 1300, SEC, a);
   texto(PAPEL(CAPTION), i18n(ci.flags & CACA_F_PRIVADA ? "Privado" : "Visível para seus amigos no perfil"),
         96, 990, 1500, SEC, a);
@@ -2390,10 +2405,16 @@ void conquistas_desenhar(Uint32 agora) {
   if (a < .002f) return;
   ESCALA_REAL_INI();
   GfxRect tela = {0, 0, Q_W, Q_H};
-  cor(tela, 0, NV_C_BG, a);
+  cor(tela, 0, ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, a);
   if (ajustes_vidro())
     gfx_luz_canto(tela, 0, 154, 22, 1536, canal(NV_C_HERO_PURPLE, 24), canal(NV_C_HERO_PURPLE, 16),
                   canal(NV_C_HERO_PURPLE, 8), .33f * a);
+  // A troca entre a grade e as páginas internas preserva o fundo e o relógio.
+  float alfaRelogio = a;
+  if (view == V_FAM || view == V_DET)
+    a *= anim_suave(detP);
+  else if (view == V_HUB && hubSub == HUB_CONQUISTAS)
+    a *= 1 - anim_suave(detP);
   CacaInfo ci = {0};
   caca_info(jorIdx, &ci);
   if (view == V_BUSCA)
@@ -2425,7 +2446,7 @@ void conquistas_desenhar(Uint32 agora) {
     botao(itens[i], &ci, a);
     if (aberto) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, pt_ativar, itens[i].id, versaoAlvos);
   }
-  relogio(1860, 31, 0, a);
+  relogio(1860, 31, 0, alfaRelogio);
   ESCALA_REAL_FIM();
 }
 
@@ -2527,6 +2548,8 @@ void conquistas_atualizar(float dt, Uint32 agora) {
     focos[i] = red ? ativo : anim_mola(focos[i], ativo, dt, NV_MOLA_FOCO);
   }
   jdetScrollX = anim_mola2_reduzida(&jdetScrollV, jdetScrollX, jdetScrollAlvo, dt, NV_MOLA2_SCROLL, red);
+  float detalhe = (float)(view == V_FAM || view == V_DET);
+  detP = red ? detalhe : anim_rampa(detP, detalhe, dt, detalhe ? ABRIR_MS : FECHAR_MS);
   entrada = red ? (float)aberto : anim_rampa(entrada, (float)aberto, dt, aberto ? ABRIR_MS : FECHAR_MS);
 }
 

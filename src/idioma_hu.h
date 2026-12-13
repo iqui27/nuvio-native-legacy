@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Jegyzetek lezárása"),
   T("Concluir ordem", "Sorrend lezárása"),
   T("Concluir · %d de 5", "Befejezés · %d / 5"),
+  T("Concluída", "Teljes"),
   T("Concluído", "Befejezve"),
   T("Concluídos", "Befejezve"),
   T("Condição", ""),

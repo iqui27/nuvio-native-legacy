@@ -2950,6 +2950,7 @@
   T("Concluir notas", "完成備註"),
   T("Concluir ordem", "完成排序"),
   T("Concluir · %d de 5", "完成 · %d / 5"),
+  T("Concluída", "已完成"),
   T("Concluído", "已完成"),
   T("Concluídos", "已看完"),
   T("Condição", ""),

@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Avsluta anteckningar"),
   T("Concluir ordem", "Avsluta ordning"),
   T("Concluir · %d de 5", "Slutför · %d av 5"),
+  T("Concluída", "Klar"),
   T("Concluído", "Slutförd"),
   T("Concluídos", "Avslutade"),
   T("Condição", ""),

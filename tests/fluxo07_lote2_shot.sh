@@ -1,10 +1,11 @@
 #!/bin/bash
 # Fluxo 07, lote 2. Linux/GLES2, perfil sintetico, 18 vistas x 2 materiais.
-# NV_F07_ARTE=/caminho/componentes2.lib-assets-2 bash tests/fluxo07_lote2_shot.sh /tmp/saida
+# NV_F07_ARTE=/caminho/componentes2.lib-assets-2 bash tests/fluxo07_lote2_shot.sh ./saida
 set -euo pipefail
 cd "$(dirname "$0")/.."
-saida=${1:-/tmp/nuvio-fluxo07-lote2}
-work=$(mktemp -d /tmp/nuvio-f07-lote2.XXXXXX)
+export TMPDIR="$(realpath "${TMPDIR:-/tmp}")"
+saida=${1:-$TMPDIR/nuvio-fluxo07-lote2}
+work=$(mktemp -d "$TMPDIR/nuvio-f07-lote2.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/obj" "$work/dados" "$work/glass" "$work/solid"
 export NUVIO_DADOS="$work/dados" NV_CAPTURA=1 TZ=UTC

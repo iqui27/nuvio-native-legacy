@@ -13,6 +13,7 @@ void conquistas_abrir_jornadas(int focoCaca);
 void conquistas_abrir_emblema(const char *chave);
 void conquistas_ocultar(void);
 int  conquistas_aberto(void);
+int  conquistas_editando_pessoa(void);
 void conquistas_evento(const SDL_Event *e);
 // Tambem anda o relogio do aviso, aberta a tela ou nao.
 void conquistas_atualizar(float dt, Uint32 agora);

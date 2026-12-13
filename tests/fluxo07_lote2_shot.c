@@ -7,6 +7,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include "nvtmp.h"
 #include "caca.h"
 #include "catalogo.h"
 #include "spotpessoa.h"
@@ -633,7 +634,8 @@ static void j_capturar(Fluxo00Shot shot, const char *saida, int vidro) {
 int main(int argc, char **argv) {
   const char *dir = getenv("NUVIO_DADOS");
   char esperado[512], arte[4096];
-  if (argc != 2 || !dir || strncmp(argv[1], "/tmp/nuvio-f07-lote2.", strlen("/tmp/nuvio-f07-lote2.")))
+  const char *prefixo = nvt("/nuvio-f07-lote2.");
+  if (argc != 2 || !dir || strncmp(argv[1], prefixo, strlen(prefixo)) || strlen(argv[1]) != strlen(prefixo) + 6)
     return 2;
   snprintf(esperado, sizeof esperado, "%s/dados", argv[1]);
   if (strcmp(dir, esperado) || !realpath(dir, arte) || strcmp(arte, dir) || access(dir, W_OK)) return 2;

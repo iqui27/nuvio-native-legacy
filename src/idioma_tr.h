@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Notları bitir"),
   T("Concluir ordem", "Sıralamayı bitir"),
   T("Concluir · %d de 5", "Tamamla · %d / 5"),
+  T("Concluída", "Tamamlandı"),
   T("Concluído", "Tamamlandı"),
   T("Concluídos", "Tamamlandı"),
   T("Condição", ""),

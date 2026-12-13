@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Avslutt notater"),
   T("Concluir ordem", "Avslutt rekkefølge"),
   T("Concluir · %d de 5", "Fullfør · %d av 5"),
+  T("Concluída", "Fullført"),
   T("Concluído", "Fullført"),
   T("Concluídos", "Fullførte"),
   T("Condição", ""),

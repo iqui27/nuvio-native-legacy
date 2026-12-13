@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Završi bilješke"),
   T("Concluir ordem", "Završi redoslijed"),
   T("Concluir · %d de 5", "Završi · %d od 5"),
+  T("Concluída", "Završeno"),
   T("Concluído", "Završeno"),
   T("Concluídos", "Završeno"),
   T("Condição", ""),

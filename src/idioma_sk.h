@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Dokončiť poznámky"),
   T("Concluir ordem", "Dokončiť poradie"),
   T("Concluir · %d de 5", "Dokončiť · %d z 5"),
+  T("Concluída", "Dokončené"),
   T("Concluído", "Dokončené"),
   T("Concluídos", "Dokončené"),
   T("Condição", ""),

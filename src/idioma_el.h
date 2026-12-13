@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Τέλος σημειώσεων"),
   T("Concluir ordem", "Τέλος σειράς"),
   T("Concluir · %d de 5", "Ολοκλήρωση · %d από 5"),
+  T("Concluída", "Ολοκληρώθηκε"),
   T("Concluído", "Ολοκληρώθηκε"),
   T("Concluídos", "Ολοκληρώθηκε"),
   T("Condição", ""),

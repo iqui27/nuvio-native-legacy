@@ -2949,6 +2949,7 @@
   T("Concluir notas", "Termină notele"),
   T("Concluir ordem", "Termină ordinea"),
   T("Concluir · %d de 5", "Finalizează · %d din 5"),
+  T("Concluída", "Completă"),
   T("Concluído", "Finalizat"),
   T("Concluídos", "Finalizate"),
   T("Condição", ""),

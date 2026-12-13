@@ -2949,6 +2949,7 @@
   { "Concluir notas", "Finish notes" },
   { "Concluir ordem", "Finish order" },
   { "Concluir · %d de 5", "Finish · %d of 5" },
+  { "Concluída", "Complete" },
   { "Concluído", "Completed" },
   { "Concluídos", "Completed" },
   { "Condição", "Condition" },

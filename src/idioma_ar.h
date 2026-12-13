@@ -2950,6 +2950,7 @@
   T("Concluir notas", "Finish notes"),
   T("Concluir ordem", "Finish order"),
   T("Concluir · %d de 5", "إنهاء · %d من 5"),
+  T("Concluída", "مكتملة"),
   T("Concluído", "مكتمل"),
   T("Concluídos", "مكتمل"),
   T("Condição", "الشرط"),

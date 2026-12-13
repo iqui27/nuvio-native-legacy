@@ -552,11 +552,27 @@ static void teste_sugestoes_e_jornadas_hub(void) {
   assert(foco == T_HUB_CONQ);
   tecla(SDLK_RIGHT);
   assert(!strcmp(conquistas_foco_chave(), "acao:cacar"));
+  assert(!conquistas_editando_pessoa());
   tecla(SDLK_RETURN);
   assert(conquistas_aberto() && conquistas_vista() == CONQUISTAS_VISTA_BUSCA);
+  assert(conquistas_editando_pessoa());
   assert(!strcmp(conquistas_foco_chave(), "busca:tecla:a"));
   conferir_geometria("cacar-vazio");
+  tecla(SDLK_RIGHT);
+  tecla(SDLK_RIGHT);
+  for (int linha = 0; linha < 3; linha++) tecla(SDLK_DOWN);
+  assert(!strcmp(conquistas_foco_chave(), "busca:tecla:x"));
+  tecla(SDLK_DOWN);
+  assert(!strcmp(conquistas_foco_chave(), "busca:tecla:espaco"));
+  for (int linha = 0; linha < 4; linha++) tecla(SDLK_UP);
+  tecla(SDLK_LEFT);
+  assert(!strcmp(conquistas_foco_chave(), "busca:tecla:a"));
   SDL_Event digitar = { .type = SDL_TEXTINPUT };
+  snprintf(digitar.text.text, sizeof digitar.text.text, "s");
+  conquistas_evento(&digitar);
+  assert(!strcmp(consulta, "s"));
+  tecla(SDLK_DELETE);
+  assert(view == V_BUSCA && !consulta[0]);
   snprintf(digitar.text.text, sizeof digitar.text.text, "gre");
   conquistas_evento(&digitar);
   for (int i = 0; i < 7; ++i) tecla(SDLK_RIGHT);
@@ -564,6 +580,7 @@ static void teste_sugestoes_e_jornadas_hub(void) {
   conferir_geometria("cacar-pessoa");
   tecla(SDLK_ESCAPE);
   assert(conquistas_aberto() && !strcmp(conquistas_foco_chave(), "acao:cacar"));
+  assert(!conquistas_editando_pessoa());
 
   for (int papel = 0; papel < 2; papel++) {
     tecla(SDLK_RETURN);
@@ -571,6 +588,7 @@ static void teste_sugestoes_e_jornadas_hub(void) {
     for (int i = 0; i < 7; i++) tecla(SDLK_RIGHT);
     tecla(SDLK_RETURN);
     assert(!strcmp(conquistas_foco_chave(), "papel:direcao"));
+    assert(!conquistas_editando_pessoa());
     if (papel) tecla(SDLK_RIGHT);
     tecla(SDLK_RETURN);
     assert(view == V_JDET && caca_n() == 2 + papel);
