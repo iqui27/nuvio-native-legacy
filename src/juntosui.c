@@ -1066,7 +1066,11 @@ static void enviarParaCelular(void) {
   for (int i = 0; i < n; i++) if (ds[i].online) { celId = ds[i].celId; break; }
   int enviado = celId[0] && companion_chamar_celular(celId, "sala");
   forcarQr = !enviado;
-  if (enviado) enviadoCelular();
+  if (enviado && conviteSobrePlayer) {
+    // O player fecha a gaveta antes do QR. compPassoSala encaminha o novo código.
+    juntos_pedir_celular();
+    enviadoCelular();
+  }
 }
 
 static void apertarSala(int b) {

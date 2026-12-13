@@ -1,6 +1,6 @@
 #!/bin/bash
 # Unit & state-machine tests for Fluxo 10 Lote 1 (normal and SANITIZE=1 ASan+UBSan).
-set -eu
+set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-f10-lote1-core.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -14,11 +14,20 @@ fi
 read -r -a sdl_cf <<< "$(pkg-config --cflags sdl2)"
 read -r -a sdl_lf <<< "$(pkg-config --libs sdl2)"
 
+# Exercise the app's forwarding step and the Companion wire format without a live socket.
+{
+  sed -n '/^static void compCopiar(/,/^}/p; /^static int compPediuSala =/,/^}/p' src/app.c
+  sed -n '/^static void copiar_str(/,/^}/p; /^int comp_motor_gerar_sala_bilhete_json(/,/^}/p' src/companion.c
+} > "$work/convite_player.inc"
+
 # 1. UI state/focus/contracts test (juntosui.c + focus.c + qr.c)
-"$ccbin" "${flags[@]}" "${sdl_cf[@]}" \
-  tests/f10_lote1_core.c src/focus.c src/qr.c \
+"$ccbin" "${flags[@]}" "${sdl_cf[@]}" -I"$work" \
+  tests/f10_lote1_core.c src/focus.c src/qr.c src/jsw.c \
   "${sdl_lf[@]}" -lm -o "$work/ui_core"
-ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1:abort_on_error=1}" "$work/ui_core"
+ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1:abort_on_error=1}" "$work/ui_core" | tee "$work/ui.log"
+if command -v node >/dev/null; then
+  sed -n 's/^BILHETE //p' "$work/ui.log" | node tests/f10_lote1_convite.mjs
+fi
 
 # 2. Real engine T28b/T39/QR timestamp test (juntos.c + juntosmotor + juntosproto + juntossync + juntosfonte + js)
 "$ccbin" "${flags[@]}" "${sdl_cf[@]}" -DNV_REC_URL='"http://fixture.invalid"' \

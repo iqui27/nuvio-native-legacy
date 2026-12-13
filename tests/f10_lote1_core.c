@@ -1,6 +1,8 @@
 // F10 Lote 1 UI state machine, focus, N04 QR expiry, Companion, T28a/b, T38a/b, C-01..C-04 & D-01 T39 checks.
 #define _GNU_SOURCE
 #include "../src/juntosui.c"
+#include "jsw.h"
+#include "convite_player.inc"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +31,8 @@ static int tentarReconCalls = 0, codeEnters = 0;
 static char lastCodeEntered[16];
 static char fakeUrlCelular[200];
 static Uint32 fakeUrlCelularEm = 0;
+static int aguardarCodigo, bilhetesEnviados;
+static char bilheteSala[384];
 static int fakeCaiu = 0, fakeReconectando = 0;
 static Uint32 fakeClock = 1000;
 static int fakeChild, playerOkCalls, reactionCalls, phraseCalls, moderationCalls, lastRemove;
@@ -272,8 +276,17 @@ int juntos_definir_espera(int seg) { fakeMotor.sala.espera = seg; return 1; }
 int juntos_pedir_pausa(void) { return 1; }
 void juntos_pedir_celular(void) {
   pedirCelularCalls++;
+  if (aguardarCodigo) {
+    fakeUrlCelular[0] = 0;
+    fakeUrlCelularEm = 0;
+    return;
+  }
   snprintf(fakeUrlCelular, sizeof fakeUrlCelular, "https://nuvio.app/j/%u", pedirCelularCalls);
   fakeUrlCelularEm = fakeClock ? fakeClock : 1u;
+}
+int companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel) {
+  bilhetesEnviados++;
+  return comp_motor_gerar_sala_bilhete_json(salaId, codigoCel, NULL, bilheteSala, sizeof bilheteSala);
 }
 void juntos_recusar(const char *id) { (void)id; }
 void juntos_silenciar(const char *de) { (void)de; }
@@ -366,6 +379,8 @@ static void resetFixture(void) {
   comecarCalls = 0; encerrarCalls = 0; sairCalls = 0; pedirCelularCalls = 0;
   tentarReconCalls = 0; codeEnters = 0; fakeCaiu = 0; fakeReconectando = 0;
   fakeUrlCelular[0] = 0; fakeUrlCelularEm = 0;
+  aguardarCodigo = bilhetesEnviados = 0;
+  bilheteSala[0] = 0;
   fakeHasPerfil = 0; memset(&fakePerfilData, 0, sizeof fakePerfilData);
   fakeNAmigos = 2; fakeClock = 1000; txtBadAlpha = 0;
   memset(&fakeMotor, 0, sizeof fakeMotor);
@@ -492,11 +507,30 @@ static void test_invite_player(void) {
   fakeMotor.sala.rel.estado = JSE_TOCANDO;
   fakeCompN = 1;
   fakeComps[0] = (CompDispositivo){ .celId = "cel-1", .nome = "Ana", .online = 1 };
+  aguardarCodigo = 1;
+  assert(!juntos_url_celular()[0]);
   juntosui_abrir_convidar_player();
   assert(compChamarCalls == 1 && camada == CAMADA_NADA && !mostrarQr && !qrPendente);
-  assert(!pedirCelularCalls && !strcmp(avisoEvento.chave, "celular"));
+  assert(pedirCelularCalls == 1);
+  assert(!strcmp(avisoEvento.chave, "celular"));
   assert(!strcmp(avisoEvento.texto, "Enviado para o celular de Andre"));
   assert(avisoEvento.ate == agoraUlt + 3500u);
+
+  // The room responds after the drawer has closed. Forward the ticket just once.
+  compPassoSala(fakeClock);
+  assert(!bilhetesEnviados);
+  snprintf(fakeUrlCelular, sizeof fakeUrlCelular, "https://nuvio.app/j/room-f10ABCD1234");
+  fakeUrlCelularEm = fakeClock;
+  juntosui_evento(&(JsEvento){ .tipo = JSV_CELULAR, .k = "ABCD1234" });
+  for (int i = 0; i < 2; i++) {
+    stepFrames(1, 16);
+    compPassoSala(fakeClock);
+    assert(!juntosui_aberta() && !mostrarQr && !qrPendente);
+  }
+  assert(bilhetesEnviados == 1 && pedirCelularCalls == 1);
+  assert(strstr(bilheteSala, "\"codigoCel\":\"ABCD1234\""));
+  printf("BILHETE %s\n", bilheteSala);
+  aguardarCodigo = 0;
 
   avisoEvento = (AvisoSala){0};
   compChamarOk = 0;
