@@ -8308,8 +8308,16 @@ static int dePerfil(int i) {
   return e == ESC_PERFIL_CONTA || e == ESC_PERFIL_LOCAL;
 }
 
+// What was effective before ajustes_perfil_padrao(); the next restore compares
+// against it so a profile that lands exactly on the defaults still reaches
+// gravar() and the renderer.
+static int perfilAntesPadrao[AJ_N], perfilAntesPadraoFonte, perfilAntesPadraoOk;
+
 void ajustes_perfil_padrao(void) {
   int i;
+  memcpy(perfilAntesPadrao, valor, sizeof perfilAntesPadrao);
+  perfilAntesPadraoFonte = bibliotecaFonteEscolhida;
+  perfilAntesPadraoOk = 1;
   for (i = 0; i < AJ_N; i++) if (dePerfil(i)) valor[i] = valorPadrao[i];
   if (perfis_ativo() == herdPerfil)
     for (i = 0; i < AJ_N; i++) if (herdado[i]) herdadoBase[i] = valorPadrao[i];
@@ -8484,9 +8492,13 @@ int ajustes_perfil_restaurar(int perfil) {
   texto = dados_ler(nome);
   int fonteEscolhida = texto && strstr(texto, "bibliotecaFonteEscolhidaLocal 1\n");
   free(texto);
+  int antesOk = perfilAntesPadraoOk;
+  perfilAntesPadraoOk = 0;
   if (bibliotecaFonteEscolhida != fonteEscolhida) { bibliotecaFonteEscolhida = fonteEscolhida; mudou++; }
+  else if (antesOk && fonteEscolhida != perfilAntesPadraoFonte) mudou++;
   for (i = 0; i < AJ_N; i++)
     if (tem[i] && v[i] != valor[i]) { valor[i] = v[i]; mudou++; }
+    else if (antesOk && valor[i] != perfilAntesPadrao[i]) mudou++;
   if (mudou) {
     gravar();
     aplicarIdioma(AJ_LEG_LINGUA);

@@ -54,6 +54,14 @@ for pair in '0 1' '43 1.15' '55 1' '65 1' '75 1' '85 1'; do
   read -r inches factor <<< "$pair"
   "$work/test" --auto "$inches" "$factor"
 done
-cmp -s "$UI_SIZING_OUT/baseline-100.png" "$UI_SIZING_OUT/sources-100.png"
-! cmp -s "$UI_SIZING_OUT/sources-100.png" "$UI_SIZING_OUT/sources-85.png"
+base100="$UI_SIZING_OUT/baseline-100.png"
+png100="$UI_SIZING_OUT/sources-100.png"
+png85="$UI_SIZING_OUT/sources-85.png"
+for png in "$base100" "$png100" "$png85"; do
+  [ -s "$png" ] || { echo "ui_sizing.sh: FAIL missing or empty $png"; exit 1; }
+done
+cmp -s "$base100" "$png100" || { echo 'ui_sizing.sh: FAIL 100% differs from explicit 100% baseline'; exit 1; }
+rc=0
+cmp -s "$png100" "$png85" || rc=$?
+[ "$rc" -eq 1 ] || { echo "ui_sizing.sh: FAIL 85% not distinct from 100% (cmp rc=$rc)"; exit 1; }
 echo '100%: pixel-identical to explicit baseline; 85% visually distinct'

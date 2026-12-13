@@ -44,4 +44,7 @@ for pair in "OLED83C4 1" "UN85CU7700GXZD 1" "55C9PLA 1" "TV-4K-2026 1"; do
   read -r model factor <<< "$pair"
   "$work/test" --model "$model" "$factor"
 done
+for caso in 0 1 2 3 4 5 6; do
+  "$work/test" --troca "$caso"
+done
 echo "ajustes_escala_padrao_100.sh: PASS"

@@ -7,11 +7,14 @@
 //    reduction (never 0.85 * 0.85 = 0.7225f).
 // 4. Explicit manual choices (including 85%, 120%, etc.) and NUVIO_TAMANHO_UI
 //    are respected and persisted.
+// 5. Real profile switch (sync_abrir_sessao) updates renderer + disk even when the
+//    destination equals the defaults; saved presets never reapply legacy 85%.
 #include "../src/ajustes.c"
 #include "nvtmp.h"
 #include <assert.h>
 #include <math.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static void write_file(const char *dir, const char *content) {
@@ -41,6 +44,156 @@ static char *read_file(const char *dir) {
 }
 
 static int nearf(float a, float b) { return fabsf(a - b) < 1e-5f; }
+
+static const float ESCALA_F[6] = { 0.85f, 0.9f, 1.0f, 1.1f, 1.2f, 1.3f };
+
+static int escala_no_disco(void) {
+  char *txt = dados_ler("ajustes.txt"), *p;
+  int idx = -1;
+  if (txt && (p = strstr(txt, CHAVE[AJ_ESCALA_TEXTO]))) sscanf(p + strlen(CHAVE[AJ_ESCALA_TEXTO]), "%d", &idx);
+  free(txt);
+  return idx;
+}
+
+static void relatar(const char *onde, int perfil, int want) {
+  printf("[%s] perfil=%d want=%d valor=%d getter=%.2f gfx=%.2f disco=%d\n", onde, perfil, want,
+         valor[AJ_ESCALA_TEXTO], ajustes_escala_texto(), gfx_escala_txt(), escala_no_disco());
+  fflush(stdout);
+}
+
+static void assert_escala_efetiva(int want) {
+  assert(valor[AJ_ESCALA_TEXTO] == want);
+  assert(nearf(ajustes_escala_texto(), ESCALA_F[want]));
+  assert(nearf(gfx_escala_txt(), ESCALA_F[want]));
+  char linha[64], *txt = dados_ler("ajustes.txt");
+  assert(txt);
+  snprintf(linha, sizeof linha, "%s %d\n", CHAVE[AJ_ESCALA_TEXTO], want);
+  assert(strstr(txt, linha));
+  assert(strstr(txt, "escalaTextoVersaoLocal 2\n"));
+  free(txt);
+}
+
+// A brand-new process (perfis_carregar_ativo + ajustes_dir) must reopen `want`.
+static void reabrir_em_outro_processo(const char *argv0, const char *dir, int perfil, int want) {
+  char sp[16], sw[16];
+  snprintf(sp, sizeof sp, "%d", perfil);
+  snprintf(sw, sizeof sw, "%d", want);
+  fflush(NULL);
+  pid_t pid = fork();
+  assert(pid >= 0);
+  if (pid == 0) {
+    execl(argv0, argv0, "--reabrir", dir, sp, sw, (char *)NULL);
+    _exit(127);
+  }
+  int st = 0;
+  assert(waitpid(pid, &st, 0) == pid);
+  assert(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+}
+
+// Profile 2 copy as the factory writer stores it: every profile key, scale `esc`,
+// version line removed (versao < 0) or rewritten to `versao`.
+static void perfil2_fabrica(int esc, int versao) {
+  int vv[AJ_N];
+  memcpy(vv, valorPadrao, sizeof vv);
+  vv[AJ_ESCALA_TEXTO] = esc;
+  assert(perfilGravarVetor(2, vv));
+  char *t = dados_ler("ajustes-p2.txt"), *m;
+  assert(t && (m = strstr(t, "escalaTextoVersaoLocal 2\n")));
+  size_t cab = (size_t)(m - t), n = strlen(t) + 64;
+  char *out = malloc(n);
+  assert(out);
+  memcpy(out, t, cab);
+  out[cab] = 0;
+  if (versao >= 0) snprintf(out + cab, n - cab, "escalaTextoVersaoLocal %d\n", versao);
+  strcat(out, m + strlen("escalaTextoVersaoLocal 2\n"));
+  assert(dados_gravar("ajustes-p2.txt", out));
+  free(out);
+  free(t);
+}
+
+// P1-A through the real switch (perfis_definir_ativo + sync_abrir_sessao): the
+// two profiles differ only in the scale, so the destination lands on the
+// defaults that sync_trocar_perfil installs before restoring.
+static void test_troca_sessao(const char *argv0, const char *dir, int caso) {
+  static const struct { int p1, p2esc, p2versao, want; } C[] = {
+    { 3, 0, -1, 2 },   // 110% -> factory profile 2 from the old default, unversioned
+    { 3, 0,  1, 2 },   // 110% -> factory profile 2, v1
+    { 0, 0, -9, 2 },   // explicit 85% -> partial legacy file with only escalaTextoLocal 0
+    { 0, 2,  2, 2 },   // explicit 85% -> v2 100% (and back)
+    { 3, 0,  2, 0 },   // 110% -> explicit v2 85% is kept
+    { 2, 3, -1, 3 },   // 100% -> legacy manual 110% is kept
+    { 3, -1, 0, 2 },   // 110% -> profile 2 without a copy: factory 100%
+  };
+  assert(caso >= 0 && caso < (int)(sizeof C / sizeof *C));
+  unsetenv("NUVIO_PANEL_INCHES");
+  unsetenv("NUVIO_TV_MODEL");
+  assert(dados_gravar("ajustes-escopo.txt", "2\n"));
+  ajustes_dir(dir);
+  if (C[caso].p2esc < 0) dados_apagar("ajustes-p2.txt");
+  else if (C[caso].p2versao == -9) assert(dados_gravar("ajustes-p2.txt", "escalaTextoLocal 0\n"));
+  else perfil2_fabrica(C[caso].p2esc, C[caso].p2versao);
+
+  perfis_definir_ativo(1);
+  assert(definirValorDireto(AJ_ESCALA_TEXTO, C[caso].p1));
+  assert(gravar());
+  assert(nearf(gfx_escala_txt(), ESCALA_F[C[caso].p1]));
+
+  perfis_definir_ativo(2);
+  sync_abrir_sessao(1);
+  assert(perfis_ativo() == 2);
+  relatar("troca", 2, C[caso].want);
+  reabrir_em_outro_processo(argv0, dir, 2, C[caso].want);
+  assert_escala_efetiva(C[caso].want);
+
+  perfis_definir_ativo(1);
+  sync_abrir_sessao(2);
+  assert(perfis_ativo() == 1);
+  relatar("volta", 1, C[caso].p1);
+  reabrir_em_outro_processo(argv0, dir, 1, C[caso].p1);
+  assert_escala_efetiva(C[caso].p1);
+}
+
+// Saved presets: legacy/v1 85% is the old default (never reapplied); the
+// writer marks v2, so an explicit 85% saved now survives.
+static void test_presets_escala(void) {
+  char file[80], buf[512];
+  const char *k = CHAVE[AJ_ESCALA_TEXTO];
+  assert(ajPenPresetStored(AJ_ESCALA_TEXTO));
+  snprintf(file, sizeof file, "settings-presets-%d.txt", perfis_ativo());
+  snprintf(buf, sizeof buf,
+           "name=Base\n%s=0\nname=V1\nescalaTextoVersaoLocal=1\n%s=0\nname=Manual\n%s=3\n"
+           "name=Novo85\nescalaTextoVersaoLocal=2\n%s=0\nname=Sem\n",
+           k, k, k, k);
+  assert(dados_gravar(file, buf));
+  assert(definirValorDireto(AJ_ESCALA_TEXTO, 2));
+  ajPenSavedForget();
+  ajPenSavedLoad();
+  assert(ajPenSavedCount == 5);
+  assert(ajPenSavedValues[0][AJ_ESCALA_TEXTO] == 2);
+  assert(ajPenSavedValues[1][AJ_ESCALA_TEXTO] == 2);
+  assert(ajPenSavedValues[2][AJ_ESCALA_TEXTO] == 3);
+  assert(ajPenSavedValues[3][AJ_ESCALA_TEXTO] == 0);
+  assert(ajPenSavedValues[4][AJ_ESCALA_TEXTO] == -1);
+  ajPenSavedPrepare(0);
+  for (int i = 0; i < rvN; i++) assert(rvOps[i] != AJ_ESCALA_TEXTO);
+  ajPenSavedPrepare(1);
+  for (int i = 0; i < rvN; i++) assert(rvOps[i] != AJ_ESCALA_TEXTO);
+
+  assert(definirValorDireto(AJ_ESCALA_TEXTO, 0));
+  assert(ajPenSavedSave("Agora85"));
+  char *t = dados_ler(file);
+  assert(t && strstr(t, "name=Agora85\nescalaTextoVersaoLocal=2\n"));
+  free(t);
+  ajPenSavedForget();
+  ajPenSavedLoad();
+  assert(ajPenSavedCount == 6);
+  assert(ajPenSavedValues[0][AJ_ESCALA_TEXTO] == 2);
+  assert(ajPenSavedValues[3][AJ_ESCALA_TEXTO] == 0);
+  assert(ajPenSavedValues[5][AJ_ESCALA_TEXTO] == 0);
+  assert(definirValorDireto(AJ_ESCALA_TEXTO, 2));
+  assert(gravar());
+  ajPenSavedForget();
+}
 
 static void test_perfil_local_escala(const char *dir) {
   // 8. Profile local copy restore (P1-A: ajustes-p<N>.txt):
@@ -113,6 +266,21 @@ static void test_perfil_local_escala(const char *dir) {
 }
 
 int main(int argc, char **argv) {
+  if (argc == 5 && !strcmp(argv[1], "--reabrir")) {
+    int want = atoi(argv[4]);
+    assert(want >= 0 && want < 6);
+    assert(setenv("NUVIO_DADOS", argv[2], 1) == 0);
+    dados_iniciar(argv[2]);
+    perfis_carregar_ativo();
+    assert(perfis_ativo() == atoi(argv[3]));
+    ajustes_dir(argv[2]);
+    relatar("reabrir", perfis_ativo(), want);
+    assert(valor[AJ_ESCALA_TEXTO] == want);
+    assert(nearf(ajustes_escala_texto(), ESCALA_F[want]));
+    assert(nearf(gfx_escala_txt(), ESCALA_F[want]));
+    return 0;
+  }
+
   char dir[1024];
   snprintf(dir, sizeof dir, "%s/nuvio-escala100-XXXXXX", nvt_dir());
   assert(mkdtemp(dir));
@@ -155,6 +323,12 @@ int main(int argc, char **argv) {
 
   if (argc == 2 && !strcmp(argv[1], "--p1a")) {
     test_perfil_local_escala(dir);
+    return 0;
+  }
+
+  if (argc == 3 && !strcmp(argv[1], "--troca")) {
+    test_troca_sessao(argv[0], dir, atoi(argv[2]));
+    printf("ajustes_escala_padrao_100 --troca %s: PASS\n", argv[2]);
     return 0;
   }
 
@@ -345,6 +519,7 @@ int main(int argc, char **argv) {
   }
 
   test_perfil_local_escala(dir);
+  test_presets_escala();
 
   printf("ajustes_escala_padrao_100: PASS\n");
   return 0;

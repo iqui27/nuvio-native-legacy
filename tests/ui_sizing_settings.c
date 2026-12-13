@@ -11,7 +11,13 @@ static void fixture(const char *dir, const char *value) {
   ajustes_dir(dir);
 }
 void ui_settings_test(const char *dir, int baseline) {
-  if (baseline) { fixture(dir, "tamanhoUiLocal 0\n"); return; }
+  // The reference pins text and UI to explicit 100%; the normal run keeps the
+  // factory text scale, so a wrong default changes the 100% render.
+  if (baseline) {
+    fixture(dir, "tamanhoUiLocal 0\nescalaTextoLocal 2\nescalaTextoVersaoLocal 2\n");
+    assert(gfx_escala_txt() == 1.0f);
+    return;
+  }
   const float old[] = {1.0f, 1.2f, 1.3f, 1.5f};
   assert(ajustes_tamanho_ui() == 1.0f); // factory default (no auto shrink on >=75" TVs)
   const float inches[] = {0, NAN, -1, 19, 121, 43, 32, 50, 55, 65, 74, 75, 85, 98};
