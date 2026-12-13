@@ -249,7 +249,6 @@
   T("%d online agora · %d pareados", "%d зараз онлайн · %d підʼєднано"),
   T("%d opção", "%d параметр"),
   T("%d opções", "Параметрів: %d"),
-  T("%d opções com menos de %s que você ainda não viu.", "Ще не переглянуто: %d, тривалість до %s."),
   T("%d opções de até %s que você ainda não viu.", "Ще не переглянуто: %d творів тривалістю до %s."),
   T("%d opções encontradas para \"%s\".", "Знайдено варіантів: %d. Запит: «%s»."),
   T("%d opções · %d técnicas", "%d опцій · %d технічних"),

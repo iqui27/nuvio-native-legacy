@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d online agora · %d pareados"),
   T("%d opção", "%d opção"),
   T("%d opções", "%d opções"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d sugestões com menos de %s que ainda não viu."),
   T("%d opções de até %s que você ainda não viu.", "%d opções de até %s que ainda não viu."),
   T("%d opções encontradas para \"%s\".", "Foram encontradas %d opções para \"%s\"."),
   T("%d opções · %d técnicas", "%d opções · %d técnicas"),

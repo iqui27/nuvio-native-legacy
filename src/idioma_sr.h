@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d sada onlajn · %d upareno"),
   T("%d opção", "Opcija: %d"),
   T("%d opções", "Opcija: %d"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d neodgledanih naslova kraćih od %s."),
   T("%d opções de até %s que você ainda não viu.", "%d naslova koje još niste gledali, u trajanju do %s."),
   T("%d opções encontradas para \"%s\".", "Pronađeno je %d opcija za „%s“."),
   T("%d opções · %d técnicas", "%d opcija · %d tehničkih"),

@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d şimdi çevrimiçi · %d eşleşmiş"),
   T("%d opção", "%d seçenek"),
   T("%d opções", "%d seçenek"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d izlenmemiş seçenek, süreleri %s altında."),
   T("%d opções de até %s que você ainda não viu.", "Henüz izlemediğiniz %d seçenek (en fazla %s)."),
   T("%d opções encontradas para \"%s\".", "%d seçenek bulundu: “%s”."),
   T("%d opções · %d técnicas", "%d seçenek · %d teknik"),

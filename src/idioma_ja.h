@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d オンライン · %d ペアリング済み"),
   T("%d opção", "%d 個のオプション"),
   T("%d opções", "%d 個のオプション"),
-  T("%d opções com menos de %s que você ainda não viu.", "未視聴作品が%d件あります（%s未満）。"),
   T("%d opções de até %s que você ainda não viu.", "未視聴の作品が%d本あります（長さは%s以内）。"),
   T("%d opções encontradas para \"%s\".", "%d件の候補が「%s」で見つかりました。"),
   T("%d opções · %d técnicas", "%d 項目 · 技術的 %d 件"),

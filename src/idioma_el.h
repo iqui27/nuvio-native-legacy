@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d σε σύνδεση τώρα · %d συζευγμένες"),
   T("%d opção", "%d επιλογή"),
   T("%d opções", "%d επιλογές"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d τίτλοι κάτω από %s που δεν έχεις δει."),
   T("%d opções de até %s que você ainda não viu.", "%d τίτλοι που δεν έχετε δει, διάρκειας έως %s."),
   T("%d opções encontradas para \"%s\".", "Βρέθηκαν %d επιλογές για «%s»."),
   T("%d opções · %d técnicas", "%d επιλογές · %d τεχνικές"),

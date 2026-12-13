@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d på nett nå · %d paret"),
   T("%d opção", "%d alternativ"),
   T("%d opções", "%d alternativer"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d usette titler under %s."),
   T("%d opções de até %s que você ainda não viu.", "%d titler du ikke har sett, med spilletid på opptil %s."),
   T("%d opções encontradas para \"%s\".", "Fant %d alternativer for «%s»."),
   T("%d opções · %d técnicas", "%d alternativer · %d tekniske"),

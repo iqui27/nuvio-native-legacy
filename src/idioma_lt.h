@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d dabar prisijungę · %d susieta"),
   T("%d opção", "Parinkčių: %d"),
   T("%d opções", "Parinkčių: %d"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d dar nematyti kūriniai iki %s."),
   T("%d opções de até %s que você ainda não viu.", "%d dar nežiūrėti kūriniai, trunkantys iki %s."),
   T("%d opções encontradas para \"%s\".", "Rasta %d variantų pagal „%s“."),
   T("%d opções · %d técnicas", "%d parinkčių · %d techninių"),

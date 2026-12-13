@@ -249,7 +249,6 @@
   T("%d online agora · %d pareados", "%d online acum · %d asociate"),
   T("%d opção", "%d opțiune"),
   T("%d opções", "%d opțiuni"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d titluri nevăzute sub %s."),
   T("%d opções de até %s que você ainda não viu.", "%d titluri pe care nu le-ați văzut încă, cu durata de cel mult %s."),
   T("%d opções encontradas para \"%s\".", "S-au găsit %d opțiuni pentru „%s”."),
   T("%d opções · %d técnicas", "%d opțiuni · %d tehnice"),

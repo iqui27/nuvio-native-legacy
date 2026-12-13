@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d nyní online · %d spárováno"),
   T("%d opção", "Možnost: %d"),
   T("%d opções", "Možnosti: %d"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d nezhlédnutých titulů kratších než %s."),
   T("%d opções de até %s que você ainda não viu.", "%d dosud nezhlédnutých titulů o délce do %s."),
   T("%d opções encontradas para \"%s\".", "Nalezeno %d možností pro „%s“."),
   T("%d opções · %d técnicas", "%d možností · %d technických"),

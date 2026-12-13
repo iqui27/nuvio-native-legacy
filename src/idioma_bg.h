@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d онлайн сега · %d сдвоени"),
   T("%d opção", "Опции: %d"),
   T("%d opções", "Опции: %d"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d негледани заглавия под %s."),
   T("%d opções de até %s que você ainda não viu.", "%d негледани заглавия с продължителност до %s."),
   T("%d opções encontradas para \"%s\".", "Намерени са %d варианта за „%s“."),
   T("%d opções · %d técnicas", "%d опции · %d технически"),

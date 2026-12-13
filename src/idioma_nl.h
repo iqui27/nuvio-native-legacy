@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d nu online · %d gekoppeld"),
   T("%d opção", "%d optie"),
   T("%d opções", "%d opties"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d nog niet bekeken titels korter dan %s."),
   T("%d opções de até %s que você ainda não viu.", "%d titels die je nog niet hebt gezien en die maximaal %s duren."),
   T("%d opções encontradas para \"%s\".", "%d opties gevonden voor ‘%s’."),
   T("%d opções · %d técnicas", "%d opties · %d technische"),

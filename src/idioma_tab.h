@@ -249,7 +249,6 @@
   { "%d online agora · %d pareados", "%d online now · %d paired" },
   { "%d opção", "%d option" },
   { "%d opções", "%d options" },
-  { "%d opções com menos de %s que você ainda não viu.", "%d unwatched picks under %s." },
   { "%d opções de até %s que você ainda não viu.", "%d unwatched picks up to %s long." },
   { "%d opções encontradas para \"%s\".", "Found %d options for \"%s\"." },
   { "%d opções · %d técnicas", "%d options · %d technical" },

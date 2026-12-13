@@ -249,7 +249,6 @@
   T("%d online agora · %d pareados", "%d сейчас в сети · %d привязано"),
   T("%d opção", "%d параметр"),
   T("%d opções", "Параметров: %d"),
-  T("%d opções com menos de %s que você ainda não viu.", "Ещё не просмотрено: %d, длительность до %s."),
   T("%d opções de até %s que você ainda não viu.", "Ещё не просмотрено: %d произведений длительностью до %s."),
   T("%d opções encontradas para \"%s\".", "Вариантов найдено: %d. Запрос: «%s»."),
   T("%d opções · %d técnicas", "%d опций · %d технических"),

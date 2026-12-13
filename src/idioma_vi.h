@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d đang trực tuyến · %d đã ghép nối"),
   T("%d opção", "%d tùy chọn"),
   T("%d opções", "%d tùy chọn"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d tựa chưa xem dài dưới %s."),
   T("%d opções de até %s que você ainda não viu.", "%d tựa bạn chưa xem có thời lượng tối đa %s."),
   T("%d opções encontradas para \"%s\".", "Tìm thấy %d lựa chọn cho “%s”."),
   T("%d opções · %d técnicas", "%d tùy chọn · %d kỹ thuật"),

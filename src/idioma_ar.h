@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d متصل الآن · %d مقترنة"),
   T("%d opção", "%d خيار"),
   T("%d opções", "%d خيارات"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d عناوين لم تشاهدها ومدتها أقل من %s."),
   T("%d opções de até %s que você ainda não viu.", "%d من الخيارات التي لم تشاهدها بعد ومدتها لا تتجاوز %s."),
   T("%d opções encontradas para \"%s\".", "عدد الخيارات المتاحة %d للطلب «%s»."),
   T("%d opções · %d técnicas", "%d خيارات · %d تقنية"),

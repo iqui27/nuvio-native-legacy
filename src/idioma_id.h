@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d online sekarang · %d terpasang"),
   T("%d opção", "%d opsi"),
   T("%d opções", "%d opsi"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d pilihan di bawah %s yang belum Anda tonton."),
   T("%d opções de até %s que você ainda não viu.", "%d pilihan yang belum Anda tonton dengan durasi hingga %s."),
   T("%d opções encontradas para \"%s\".", "Ditemukan %d pilihan untuk “%s”."),
   T("%d opções · %d técnicas", "%d opsi · %d teknis"),

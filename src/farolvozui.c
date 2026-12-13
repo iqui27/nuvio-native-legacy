@@ -31,13 +31,17 @@
 #include "modal21_topo.h"
 #endif
 
-/* O C4 instala o receptor, as rotas de tela e o renderer juntos. */
+/* O C4 instala o receptor, as rotas de tela e o renderer juntos. Nos
+ * builds Apple a entrada pelo celular já está desativada em modoCel().
+ * O linker Mach-O exige a definição mesmo para os extern fracos. */
+#if !defined(__APPLE__)
 extern int companionui_busca_ativa(void) __attribute__((weak));
 extern int companionui_busca_folha(void) __attribute__((weak));
 extern int companionui_busca_evento(const SDL_Event *e) __attribute__((weak));
 extern int companionui_busca_atualizar(float dt, Uint32 agora, int *abriu, int *voltar) __attribute__((weak));
 extern void companionui_busca_desenhar(Uint32 agora, float alpha) __attribute__((weak));
 extern void companionui_busca_reset(void) __attribute__((weak));
+#endif
 
 // Ganchos fracos para testes isolados que nao linkam celular.c / qr.c.
 #if FV_SEM_GL
@@ -118,9 +122,13 @@ static int modoCel(void) {
 }
 
 static int companionTemReceptor(void) {
+#if defined(__APPLE__)
+  return 0;
+#else
   return companionui_busca_ativa && companionui_busca_folha &&
          companionui_busca_evento && companionui_busca_atualizar &&
          companionui_busca_desenhar && companionui_busca_reset;
+#endif
 }
 
 static FarolVozModo modoCelular(void) {
@@ -613,7 +621,9 @@ void farolvozui_atualizar(float dt, Uint32 agora, int *abriuAchados, int *pediuV
   }
 
   if (V.estado == FV_QR || V.estado == FV_QR_LOCAL) {
+#if !defined(__APPLE__)
     if (V.modo == FV_MODO_COMPANION && companionui_busca_ativa()) return;
+#endif
     if (!V.celAberto && !abrirSalaQr()) return;
     char buf[CEL_CORPO_MAX + 1];
     if (celular_pegar(buf, sizeof buf)) {

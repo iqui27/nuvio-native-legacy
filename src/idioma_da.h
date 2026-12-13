@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d online nu · %d parret"),
   T("%d opção", "%d valgmulighed"),
   T("%d opções", "%d valgmuligheder"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d usete titler under %s."),
   T("%d opções de até %s que você ainda não viu.", "%d usete titler med en varighed på op til %s."),
   T("%d opções encontradas para \"%s\".", "Fandt %d muligheder for \"%s\"."),
   T("%d opções · %d técnicas", "%d valgmuligheder · %d tekniske"),

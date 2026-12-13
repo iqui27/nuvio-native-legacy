@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d most elérhető · %d párosítva"),
   T("%d opção", "%d lehetőség"),
   T("%d opções", "%d lehetőség"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d még nem látott cím %s alatt."),
   T("%d opções de até %s que você ainda não viu.", "%d még nem látott cím, legfeljebb %s játékidővel."),
   T("%d opções encontradas para \"%s\".", "%d találat erre: „%s”."),
   T("%d opções · %d técnicas", "%d lehetőség · %d technikai"),

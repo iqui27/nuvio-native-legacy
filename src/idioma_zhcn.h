@@ -250,7 +250,6 @@
   T("%d online agora · %d pareados", "%d 在线 · %d 已配对"),
   T("%d opção", "%d 个选项"),
   T("%d opções", "%d 个选项"),
-  T("%d opções com menos de %s que você ainda não viu.", "有 %d 部时长不到 %s 的未看作品。"),
   T("%d opções de até %s que você ainda não viu.", "有 %d 部时长不超过 %s 的未看作品。"),
   T("%d opções encontradas para \"%s\".", "找到 %d 个与“%s”相关的选项。"),
   T("%d opções · %d técnicas", "%d 个选项 · %d 个技术项"),

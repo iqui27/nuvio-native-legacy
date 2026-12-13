@@ -249,7 +249,6 @@
   T("%d online agora · %d pareados", "%d jetzt online · %d gekoppelt"),
   T("%d opção", "%d Option"),
   T("%d opções", "%d Optionen"),
-  T("%d opções com menos de %s que você ainda não viu.", "%d ungesehene Titel unter %s."),
   T("%d opções de até %s que você ainda não viu.", "%d ungesehene Titel mit einer Laufzeit bis zu %s."),
   T("%d opções encontradas para \"%s\".", "%d Optionen für „%s“ gefunden."),
   T("%d opções · %d técnicas", "%d Optionen · %d technische"),
