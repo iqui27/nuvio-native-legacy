@@ -152,12 +152,13 @@ enum { P_PASSAR = JSP_MEMBROS, P_REMOVER, P_REACAO, P_FRASES = P_REACAO + 5,
        P_CONTROLE, P_ESPERA, P_TENTAR, P_SAIR };
 static char painelId[JSP_ID], alvoDesenhado[JSP_ID], pausaId[JSP_ID], pausaNome[JSP_NOME];
 static int painelFechado, quedaOrigem, soltarOk;
-static Uint32 recuoEm;
+static Uint32 recuoEm, pausaAte, rostosAte;
+static float rostosSala;
 static float carga, recuoDe;
 static struct {
   Camada tipo;
   Uint32 desde;
-  float g, inicio;
+  float g, inicio, origem;
   int fechando;
 } forma;
 static struct {
@@ -175,7 +176,7 @@ static AvisoSala avisoEvento, avisoAtual, avisoAnterior;
 static Uint32 avisoDesde;
 static float avisoW, avisoOrigem, avisoProgresso;
 static int reconectava, desenhaIlhaSala;
-static void atualizarIlhaSala(void);
+static void atualizarIlhaSala(float dt);
 static void atualizarForma(void);
 static int camadaPlayer(Camada c);
 static int formaInterativa(void);
@@ -603,6 +604,10 @@ void juntosui_evento(const JsEvento *e) {
       else if (!strcmp(e->k, "voltou")) snprintf(t, sizeof t, i18n("%s voltou"), n);
       else if (!strcmp(e->k, "saiu")) {
         snprintf(t, sizeof t, i18n("%s saiu da sala"), n);
+        if (lobbyAberto || !noPlayer()) {
+          aviso("juntos:aviso", t, "aj_users", e->quem, 3500);
+          break;
+        }
         AvisoSala v = novoAviso("saiu", t, NULL, m ? jsm_membro(m, e->quem) : NULL);
         snprintf(v.nome, sizeof v.nome, "%s", n);
         notificar(v, 3500);
@@ -634,6 +639,7 @@ void juntosui_evento(const JsEvento *e) {
       snprintf(t, sizeof t, i18n("%s pediu uma pausa"), quemNome);
       if (juntos_sou_anfitriao() && noPlayer() && !lobbyAberto) {
         if (!pausaId[0]) {
+          pausaAte = agoraUlt + 12000u;
           snprintf(pausaId, sizeof pausaId, "%s", e->quem);
           snprintf(pausaNome, sizeof pausaNome, "%s", quemNome);
         }
@@ -700,7 +706,8 @@ void juntosui_sala_fechou(void) {
   memset(&saidaCinema, 0, sizeof saidaCinema);
   avisoEvento = avisoAtual = avisoAnterior = (AvisoSala){0};
   avisoW = avisoOrigem = 173;
-  avisoProgresso = carga = recuoDe = 0;
+  avisoProgresso = carga = recuoDe = rostosSala = 0;
+  pausaAte = rostosAte = 0;
   desenhaIlhaSala = reconectava = painelFechado = soltarOk = 0;
   pausaId[0] = pausaNome[0] = painelId[0] = alvoDesenhado[0] = 0;
   camada = camadaVisual = CAMADA_NADA;
@@ -1157,7 +1164,8 @@ static void abrirPainel(void) {
   quedaOrigem = t28bAtivo();
   painelFechado = 0;
   alvoDesenhado[0] = 0;
-  focarPainel(0);
+  const JsMembro *eu = jsm_membro(m, m->eu);
+  focarPainel(eu ? (int)(eu - m->sala.m) : 0);
   if (quedaOrigem) foco = P_TENTAR;
 }
 
@@ -1282,8 +1290,9 @@ int juntosui_evento_sdl(const SDL_Event *e) {
   if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return 0;
   SDL_Keycode k = e->key.keysym.sym;
   if (soltarOk && ehOk(k)) {
-    if (e->type == SDL_KEYUP) soltarOk = 0;
-    return 1;
+    if (e->type == SDL_KEYDOWN && e->key.repeat) return 1;
+    soltarOk = 0;
+    if (e->type == SDL_KEYUP) return 1;
   }
   if (stream_folha_aberta() || juntosui_opcoes_visiveis() || central_aberta()) {
     okSegurando = 0;
@@ -1633,7 +1642,11 @@ void juntosui_atualizar(Uint32 agora) {
       player_evento(&saidaCinema.tecla);
       saidaCinema.temTecla = 0;
     }
-    if (t >= (red ? 120u : 1023u)) saidaCinema.ativo = 0;
+    if (t >= (red ? 120u : 1023u)) {
+      saidaCinema.ativo = 0;
+      rostosAte = agora + BOLHA_MS;
+      rostosSala = 1;
+    }
   }
   for (int i = 0; i < BOLHAS; i++)
     bolha[i].y = red ? i * 52 : anim_mola(bolha[i].y, i * 52, dt, 25);
@@ -1645,10 +1658,16 @@ void juntosui_atualizar(Uint32 agora) {
   if (camada == CAMADA_PAINEL && central_aberta()) camada = CAMADA_NADA;
 
   const JsMotor *sala = juntos_motor();
-  if (sala && camada == CAMADA_PAINEL) conferirPainel(sala);
+  if (sala && camada == CAMADA_PAINEL) {
+    if (t28aAtivo() && !reconectava) {
+      const JsMembro *eu = jsm_membro(sala, sala->eu);
+      if (eu) focarPainel((int)(eu - sala->sala.m));
+    }
+    conferirPainel(sala);
+  }
   if (camada == CAMADA_REACOES && infantil() && foco > 4) foco = 0;
   if (pausaId[0]) {
-    if (!sala || !noPlayer() || !juntos_sou_anfitriao() || !jsm_membro(sala, pausaId)) {
+    if (SDL_TICKS_PASSED(agora, pausaAte) || !sala || !noPlayer() || !juntos_sou_anfitriao() || !jsm_membro(sala, pausaId)) {
       pausaId[0] = 0;
       if (camada == CAMADA_PAUSA) camada = CAMADA_NADA;
     } else if (camada == CAMADA_NADA && !forma.tipo && !central_aberta() && !juntosui_opcoes_visiveis() && !stream_folha_aberta()) {
@@ -1793,7 +1812,7 @@ void juntosui_atualizar(Uint32 agora) {
   contagemAnim = red ? 1.0f : anim_mola(contagemAnim, 1, dt, NV_MOLA_FOCO);
   pedirCorpo();
   atualizarForma();
-  atualizarIlhaSala();
+  atualizarIlhaSala(dt);
   if (desenhaIlhaSala) plrilha_suprimir_quadro();
 
   ilhaTexto[0] = 0;
@@ -1887,7 +1906,8 @@ static void pontAtivarPergunta(int a, int b) {
   const JsMotor *m = juntos_motor();
   (void)b;
   if (camada == CAMADA_PAUSA) {
-    if (a == 1 && juntos_sou_anfitriao() && m && jsm_membro(m, pausaId)) juntos_ao_alternar(1);
+    if (a == 1 && !SDL_TICKS_PASSED(tempoInput(), pausaAte) && juntos_sou_anfitriao() && m && jsm_membro(m, pausaId))
+      juntos_ao_alternar(1);
     pausaId[0] = 0;
     camada = CAMADA_NADA;
   } else if (camada == CAMADA_SAIR) {
@@ -2185,12 +2205,19 @@ static int camadaPlayer(Camada c) {
   return c == CAMADA_PAINEL || c == CAMADA_REACOES || c == CAMADA_PAUSA || (c == CAMADA_SAIR && !lobbyAberto);
 }
 
+static float larguraRepouso(float g) {
+  const JsMotor *m = juntos_motor();
+  int n = m ? m->sala.n - (jsm_membro(m, m->eu) != NULL) : 0;
+  return 173 + (n > 0 ? (10 + 34 * n) * g : 0);
+}
+
 static void atualizarForma(void) {
   if (!noPlayer() || lobbyAberto || (camada && !camadaPlayer(camada))) {
     forma.tipo = CAMADA_NADA;
     return;
   }
   if (camada && (forma.tipo != camada || forma.fechando)) {
+    forma.origem = camada == CAMADA_PAINEL && quedaOrigem ? 505 : larguraRepouso(rostosSala);
     forma.tipo = camada;
     forma.desde = agoraUlt;
     forma.inicio = forma.g = 0;
@@ -2206,15 +2233,16 @@ static void atualizarForma(void) {
   if (forma.fechando && forma.g <= 0) forma.tipo = CAMADA_NADA;
 }
 
-// A face da TV é mais estreita que a da prancha. Medir e desenhar no mesmo avanço.
-static float larguraSala(TxtEstilo estilo, const char *s) {
-  return ceilf(largura(estilo, s) * 1.08f);
+// Ao reverter durante a abertura, preserve a largura atual e volte ao repouso do player.
+static float larguraOrigem(void) {
+  if (!forma.fechando || forma.inicio <= 0) return forma.origem;
+  if (forma.tipo == CAMADA_PAINEL && t28bAtivo()) return 505;
+  return 173 + (forma.origem - 173) * forma.g / forma.inicio;
 }
 
 static void textoCentroY(TxtEstilo estilo, const char *txt, float x, float y, float w, uint32_t cor, float a) {
-  TxtLinha l = txt_linha_corta(estilo, txt, GFX_TOK_BYTES(cor), 255, w / 1.08f);
-  GfxRect destino = {x, y - l.h * .5f, roundf(l.w * 1.08f), l.h};
-  txt_desenhar_rect(l, destino, 1, 1, 1, a * GFX_TOK_A(cor));
+  TxtLinha l = txt_linha_corta(estilo, txt, GFX_TOK_BYTES(cor), 255, w);
+  txt_desenhar_alpha(l, x, y - l.h * .5f, a * GFX_TOK_A(cor));
 }
 
 static AvisoSala avisoDaSala(const JsMotor *m) {
@@ -2234,7 +2262,7 @@ static AvisoSala avisoDaSala(const JsMotor *m) {
     snprintf(linha, sizeof linha, i18n("Esperando %s · %d s"), p->nome, segundos);
     v = novoAviso("espera", linha, NULL, p);
     snprintf(linha, sizeof linha, i18n("Esperando %s · %d s"), p->nome, 88);
-    v.largura = fmaxf(454, 240 + larguraSala(TXT_PAPEL_BODY, linha));
+    v.largura = fmaxf(454, 240 + largura(TXT_PAPEL_BODY, linha));
   } else if (m->sala.controleEm > 0 && sucessor(m) == jsm_membro(m, m->eu)) {
     double falta = m->sala.controleEm - jsr_servidor(&m->rel, (double)nv_ticks64());
     for (int i = 0; i < m->sala.n; i++) {
@@ -2244,7 +2272,7 @@ static AvisoSala avisoDaSala(const JsMotor *m) {
       snprintf(linha, sizeof linha, i18n("%s saiu · o controle passa para você em %d s"), p->nome, segundos);
       v = novoAviso("controle", linha, NULL, p);
       snprintf(linha, sizeof linha, i18n("%s saiu · o controle passa para você em %d s"), p->nome, 88);
-      v.largura = fmaxf(704, 240 + larguraSala(TXT_PAPEL_BODY, linha));
+      v.largura = fmaxf(704, 240 + largura(TXT_PAPEL_BODY, linha));
       break;
     }
   } else if (avisoEvento.chave[0] && (Sint32)(avisoEvento.ate - agoraUlt) > 0) v = avisoEvento;
@@ -2255,7 +2283,7 @@ static int mensagemViva(const MensagemSala *b) {
   return b->quem[0] && (Sint32)(b->ate - agoraUlt) > 0 && (!b->txt[0] || !infantil());
 }
 
-static void atualizarIlhaSala(void) {
+static void atualizarIlhaSala(float dt) {
   const JsMotor *m = juntos_motor();
   desenhaIlhaSala = 0;
   if (!m || !noPlayer() || lobbyAberto || central_aberta() || stream_folha_aberta() ||
@@ -2271,18 +2299,27 @@ static void atualizarIlhaSala(void) {
   if (strcmp(avisoAtual.chave, v.chave) || strcmp(avisoAtual.nome, v.nome) ||
       (!contador && strcmp(avisoAtual.texto, v.texto))) {
     avisoDesde = agoraUlt;
-    avisoOrigem = fmaxf(173, avisoW);
+    avisoOrigem = fmaxf(larguraRepouso(rostosSala), avisoW);
     avisoAnterior = avisoAtual;
-    if (v.chave[0]) v.largura = fminf(1300, fmaxf(v.largura, 240 + larguraSala(TXT_PAPEL_BODY, v.texto)));
+    if (v.chave[0]) v.largura = fminf(1300, fmaxf(v.largura, 240 + largura(TXT_PAPEL_BODY, v.texto)));
     avisoAtual = v;
   } else if (contador) snprintf(avisoAtual.texto, sizeof avisoAtual.texto, "%s", v.texto);
   int fecha = !v.chave[0];
   avisoProgresso = progressoForma(agoraUlt - avisoDesde, fecha, 1);
-  float g = ajustes_animacoes_reduzidas_usuario() ? 1 : avisoProgresso;
+  int red = ajustes_animacoes_reduzidas_usuario();
+  float g = red ? !fecha : avisoProgresso;
   avisoW = fecha ? 173 + (avisoOrigem - 173) * g : avisoOrigem + (avisoAtual.largura - avisoOrigem) * g;
-  desenhaIlhaSala = forma.tipo || !fecha || (avisoAnterior.chave[0] && avisoProgresso > 0) ||
-                    saidaCinema.ativo || okSegurando || carga > 0 ||
-                    (!osdVisivel() && !juntosui_player_ocupado() && m->temSala && m->sala.n > 1);
+  // A cápsula do P0 mede 173 px. Os outros rostos entram com o chat ou na saída do cinema.
+  int aviso = !fecha || (avisoAnterior.chave[0] && avisoProgresso > 0);
+  int rostos = rostosAte && !SDL_TICKS_PASSED(agoraUlt, rostosAte);
+  if (!rostos) rostosAte = 0;
+  for (int i = 0; i < BOLHAS; i++) rostos |= mensagemViva(&bolha[i]);
+  if (forma.tipo || aviso) rostosSala = 0;
+  else {
+    rostos = rostos && !okSegurando && !carga && !osdVisivel() && !juntosui_player_ocupado();
+    rostosSala = red ? (float)rostos : anim_rampa(rostosSala, rostos, dt, 120);
+  }
+  desenhaIlhaSala = forma.tipo || aviso || saidaCinema.ativo || okSegurando || carga > 0 || rostosSala > 0;
 }
 
 static void arcoSala(GfxRect r, float esp, float inicio, float volta, uint32_t tok, float a) {
@@ -2292,13 +2329,16 @@ static void arcoSala(GfxRect r, float esp, float inicio, float volta, uint32_t t
 }
 
 static void aroErro(GfxRect r, float a) {
+  // A borda neutra é contínua. O vermelho perde força até a tangente de cada curva.
+  gfx_anel(r, .5f, 1, GFX_TOK_RGB(NV_C_GLASS_FG), .085f * a);
   for (int i = 0; i < 2; i++) {
-    float x = i ? r.x + r.w - r.h * .5f : r.x;
-    GfxRecorteAnt clip = gfx_recorte_dentro(x, r.y, r.h * .5f, r.h);
-    float cr, cg, cb, ca;
-    unpackTok(NV_C_V3_ERRO, &cr, &cg, &cb, &ca);
-    gfx_anel(r, .5f, 1.5f, cr, cg, cb, ca * a);
-    gfx_recorte_voltar(clip);
+    for (int j = 0; j < 4; j++) {
+      float largura = r.h * (4 - j) / 8;
+      float x = i ? r.x + r.w - largura : r.x;
+      GfxRecorteAnt clip = gfx_recorte_dentro(x, r.y, largura, r.h);
+      gfx_anel(r, .5f, 1, GFX_TOK_RGB(NV_C_V3_ERRO), .06f * a);
+      gfx_recorte_voltar(clip);
+    }
   }
 }
 
@@ -2338,7 +2378,7 @@ static void conteudoAviso(const AvisoSala *v, GfxRect r, float a, int anterior) 
   }
   textoCentroY(TXT_PAPEL_BODY, v->texto, x + 38, 63, v->largura - 232, NV_C_GLASS_FG, a);
   gfx_recorte_voltar(clip);
-  if (v->erro) aroErro(r, a * .58f);
+  if (v->erro) aroErro(r, a);
 }
 
 static void desenharAvisoSala(void) {
@@ -3520,9 +3560,9 @@ static void linhaMensagem(const MensagemSala *b, float y, float a, int painel, f
   TxtEstilo nome = painel ? TXT_PAPEL_CAPTION : TXT_PAPEL_BODY_L;
   TxtEstilo msg = painel ? TXT_PAPEL_BODY : TXT_PAPEL_BODY_L;
   float tam = painel ? 28 : 36;
-  float nw = fminf(176, larguraSala(nome, b->nome));
-  float mw = celular ? larguraSala(TXT_PAPEL_CAPTION, marca) + 12 : 0;
-  float tw = b->txt[0] ? fminf(larguraSala(msg, b->txt), (painel ? 620 : 980) - nw - mw) : 20;
+  float nw = fminf(176, largura(nome, b->nome));
+  float mw = celular ? largura(TXT_PAPEL_CAPTION, marca) + 12 : 0;
+  float tw = b->txt[0] ? fminf(largura(msg, b->txt), (painel ? 620 : 980) - nw - mw) : 20;
   float x = (painel ? 1160 : 1872 - tam - 24 - nw - tw - mw) + dx;
   avatarSala((GfxRect){x, y - tam * .5f, tam, tam}, b->nome, b->av, a);
   x += tam + 12;
@@ -3579,11 +3619,9 @@ static void desenharBolhas(float g) {
 
 static void repousoSala(float g, float a) {
   const JsMotor *m = juntos_motor();
-  int n = 0;
-  if (m) for (int i = 0; i < m->sala.n; i++) if (strcmp(m->sala.m[i].id, m->eu)) n++;
-  float w = 173 + (n ? 10 + 34 * n : 0) * g;
+  float w = larguraRepouso(g);
   GfxRect r = {1872 - w, 31, w, 64};
-  capsulaSala(r, 32, GFX_MAT_ILHA, a);
+  capsulaSala(r, 32, GFX_MAT_ILHA, saidaCinema.ativo ? a : 1);
   float x = r.x + 22;
   if (g > .6f && m) for (int i = 0; i < m->sala.n; i++) {
     const JsMembro *p = &m->sala.m[i];
@@ -3596,8 +3634,9 @@ static void repousoSala(float g, float a) {
 
 static void botaoSala(GfxRect r, int id, const char *txt, const char *ic, float a, int desab) {
   int painel = forma.tipo == CAMADA_PAINEL;
-  if (!desab && formaInterativa()) pontAlvo(r, painel ? pontFocarPainel : pontFocarGenerico,
-                                            painel ? pontAtivarPainel : pontAtivarReacao, id, 0);
+  if (!desab && formaInterativa() && !(painel && t28aAtivo() && id != P_SAIR))
+    pontAlvo(r, painel ? pontFocarPainel : pontFocarGenerico,
+             painel ? pontAtivarPainel : pontAtivarReacao, id, 0);
   float f = desab ? 0 : focoDe(id);
   if (desab) a *= .38f;
   if (f > .01f) {
@@ -3607,7 +3646,7 @@ static void botaoSala(GfxRect r, int id, const char *txt, const char *ic, float 
   uint32_t cor = f >= .5f ? NV_C_GLASS_BG : NV_C_GLASS_FG;
   TxtEstilo estilo = f >= .5f ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L;
   float esp = ic ? (txt ? 30 : 20) : 0;
-  float tw = txt ? fminf(r.w - esp - 10, larguraSala(estilo, txt)) : 0;
+  float tw = txt ? fminf(r.w - esp - 10, largura(estilo, txt)) : 0;
   float x = r.x + (r.w - esp - tw) * .5f;
   if (ic) glifoSala(ic, x + 10, r.y + 30, cor, a);
   if (txt) textoCentroY(estilo, txt, x + esp, r.y + 30, tw, cor, a);
@@ -3630,7 +3669,8 @@ static void reguaSala(float x, float y, float a, int painel, int desab) {
 }
 
 static void desenharReacoes(float g, float a, float material) {
-  float w = 173 + ((infantil() ? 642 : 1170) - 173) * g;
+  float origem = larguraOrigem();
+  float w = origem + ((infantil() ? 642 : 1170) - origem) * g;
   GfxRect r = {1872 - w, 31, w, 64 + 16 * g};
   capsulaSala(r, r.h / 2, GFX_MAT_MODAL, material);
   if (formaInterativa()) {
@@ -3681,10 +3721,10 @@ static void desenharPainel(float g, float a, float material) {
   snprintf(alvoDesenhado, sizeof alvoDesenhado, "%s", acoes ? m->sala.m[alvo].id : "");
   float dy = rede ? 37 : 0;
   float extra = dy + (m->sala.n - 3) * 76 - (acoes ? 0 : 84);
-  float origem = quedaOrigem ? 505 : 173;
+  float origem = larguraOrigem();
   float w = origem + (760 - origem) * g;
   GfxRect r = {1872 - w, 31, w, 64 + (778 + extra) * g};
-  capsulaSala(r, 32, GFX_MAT_MODAL, material);
+  capsulaSala(r, 32, ajustes_vidro() ? GFX_MAT_MODAL : GFX_MAT_ILHA, material);
   juntosui_desenhar_relogio(1850, 43, 1);
   if (formaInterativa()) {
     ponteiro_camada();
@@ -3714,14 +3754,14 @@ static void desenharPainel(float g, float a, float material) {
   }
   textoCentroY(TXT_PAPEL_CAPTION, i18n("Mensagens"), 1160, 472 + extra, 640, NV_C_GLASS_FG_66, a);
   for (int i = 0; i < BOLHAS; i++) linhaMensagem(&bolha[i], 509 + 44 * i + extra, a, 1, 0);
-  reguaSala(1152, 637 + extra, a, 1, rede);
+  reguaSala(1152, 637 + extra, a, 1, caiu);
   if (juntos_sou_anfitriao()) {
     botaoSala((GfxRect){1152, 717 + extra, 256, 60}, P_CONTROLE,
-              m->sala.controleAnf ? i18n("Controle: só eu") : i18n("Controle: todos"), "aj_lock", a, rede);
+              m->sala.controleAnf ? i18n("Controle: só eu") : i18n("Controle: todos"), "aj_lock", a, caiu);
     snprintf(texto, sizeof texto, i18n("Espera por quem chega: %d s"), m->sala.espera);
-    botaoSala((GfxRect){1420, 717 + extra, 400, 60}, P_ESPERA, texto, "aj_timer", a, rede);
+    botaoSala((GfxRect){1420, 717 + extra, 400, 60}, P_ESPERA, texto, "aj_timer", a, caiu);
   } else if (!juntos_pode_controlar()) {
-    botaoSala((GfxRect){1152, 717 + extra, 240, 60}, P_CONTROLE, i18n("Pedir pausa"), "aj_pause", a, rede);
+    botaoSala((GfxRect){1152, 717 + extra, 240, 60}, P_CONTROLE, i18n("Pedir pausa"), "aj_pause", a, caiu);
   }
   if (caiu) botaoSala((GfxRect){1152, 781 + extra, 257, 60}, P_TENTAR, i18n("Tentar de novo"), "aj_refresh-cw", a, 0);
   botaoSala((GfxRect){caiu ? 1416 : 1152, 781 + extra, 219, 60}, P_SAIR, i18n("Sair da sala"), "aj_log-out", a, 0);
@@ -3731,7 +3771,9 @@ static void desenharPainel(float g, float a, float material) {
 static void desenharPerguntaPlayer(float g, float a, float material) {
   const JsMotor *m = juntos_motor();
   int pausa = forma.tipo == CAMADA_PAUSA;
-  GfxRect r = {1699 - 1159 * g, 31 + 367 * g, 173 + 667 * g, 64 + 220 * g};
+  float origem = larguraOrigem();
+  float w = origem + (840 - origem) * g;
+  GfxRect r = {1872 - 492 * g - w, 31 + 367 * g, w, 64 + 220 * g};
   capsulaSala(r, 32, GFX_MAT_MODAL, material);
   juntosui_desenhar_relogio(1850 - 518 * g, 43 + 403 * g, 1);
   if (a <= .001f) return;
@@ -3775,7 +3817,7 @@ static void desenharIlhaSala(void) {
       leitura = fmaxf(leitura, anim_suave((agoraUlt - bolha[i].desde) / ms) * anim_suave((bolha[i].ate - agoraUlt) / ms));
     }
     if (leitura > 0 && (forma.tipo || !avisoAtual.chave[0]))
-      gfx_luz_canto((GfxRect){1020, -570, 940, 1440}, 0, 800, 660, 760, 0, 0, 0, .92f * leitura);
+      gfx_luz_canto((GfxRect){780, -650, 1200, 1700}, 0, 980, 760, 950, 0, 0, 0, leitura);
   }
   if (forma.tipo == CAMADA_REACOES) desenharReacoes(g, a, material);
   else if (forma.tipo) {
@@ -3783,12 +3825,12 @@ static void desenharIlhaSala(void) {
     if (forma.tipo == CAMADA_PAINEL) desenharPainel(g, a, material);
     else desenharPerguntaPlayer(g, a, material);
   } else if (okSegurando || carga > 0) {
-    repousoSala(0, 1);
+    repousoSala(rostosSala, rostosSala);
     arcoSala((GfxRect){1809, 40, 46, 46}, 3, 0, carga, NV_C_ACCENT, 1);
     desenharBolhas(0);
   } else if (avisoAtual.chave[0] || (avisoAnterior.chave[0] && avisoProgresso > 0)) desenharAvisoSala();
   else {
-    repousoSala(1, 1);
+    repousoSala(rostosSala, rostosSala);
     desenharBolhas(0);
   }
 }

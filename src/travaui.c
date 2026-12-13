@@ -1691,18 +1691,9 @@ static void desenhaModal(float a, Uint32 agora) {
 }
 
 #ifndef TESTE_TRAVAUI
-// No mestre S-05, os glifos ocupam um pouco mais de largura que na
-// rasterização da TV. Reserve a mesma expansão ao calcular as reticências.
-static TxtLinha linhaEsperaJuntos(TxtEstilo estilo, const char *s, float largura, unsigned cor) {
-  float fator = estilo == TXT_PAPEL_TITLE ? 1.065f : estilo == TXT_PAPEL_BODY ? 1.09f : 1.075f;
-  TxtLinha l = txt_linha_corta(estilo, s, GFX_TOK_BYTES(cor), 255, largura / fator);
-  l.w = (int)(l.w * fator + .5f);
-  return l;
-}
-
 static void textoEsperaJuntos(TxtEstilo estilo, const char *s, float x, float cy,
                               float largura, unsigned cor, float a) {
-  TxtLinha l = linhaEsperaJuntos(estilo, s, largura, cor);
+  TxtLinha l = txt_linha_corta(estilo, s, GFX_TOK_BYTES(cor), 255, largura);
   GfxRect destino = {x, cy - (l.h + 1) / 2, l.w, l.h};
   txt_desenhar_rect(l, destino, 1, 1, 1, GFX_TOK_A(cor) * a);
 }
@@ -1774,7 +1765,7 @@ static void desenhaEsperaJuntos(GfxRect r, const Trava *tv, float a, Uint32 agor
   for (int k = 0; k < n; ++k) {
     int foco = coluna == k;
     unsigned cor = foco ? NV_C_GLASS_BG : NV_C_GLASS_FG;
-    TxtLinha l = linhaEsperaJuntos(foco ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, acoes[k], 680, cor);
+    TxtLinha l = txt_linha_corta(foco ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, acoes[k], GFX_TOK_BYTES(cor), 255, 680);
     GfxRect botao = {x, y + 252 + k * 68, l.w + 64, 60};
     if (foco) {
       gfx_sombra_caixa(botao, 30, 0, 4, 16, (unsigned)(110 * a));

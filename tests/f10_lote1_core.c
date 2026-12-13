@@ -935,7 +935,9 @@ static void test_player_reconnect(void) {
   fakeReconectando = 1;
   stepFrames(1, 16);
   keyPress(SDLK_RIGHT);
-  assert(foco == 1 && moderationCalls == 0);
+  assert(foco == 0 && !strcmp(painelId, "u-eu") && moderationCalls == 0);
+  keyPress(SDLK_DOWN);
+  assert(foco == 1);
   keyPress(SDLK_DOWN);
   assert(foco == P_SAIR);
   keyPress(SDLK_UP);
@@ -965,7 +967,48 @@ static void test_player_reconnect(void) {
   assert(hasTextExact("Reconectado"));
   stepFrames(32, 100);
   assert(!hasTextExact("Reconectado"));
+  playerFixture();
+  fakeHost = 0;
+  snprintf(fakeMotor.eu, sizeof fakeMotor.eu, "u-bia");
+  keyPress(SDLK_PAGEUP);
+  stepFrames(40, 16);
+  assert(foco == 1);
+  keyPress(SDLK_UP);
+  assert(foco == 0);
+  fakeReconectando = 1;
+  stepFrames(1, 16);
+  assert(foco == 1 && !strcmp(painelId, "u-bia"));
   puts("PASS: test_player_reconnect");
+}
+
+static void test_player_motion(void) {
+  for (int red = 0; red < 2; red++) {
+    playerFixture();
+    fakeReduzidas = red;
+    keyPress(SDLK_PAGEUP);
+    stepFrames(1, 16);
+    assert(forma.origem == 173 && !formaInterativa());
+    stepFrames(1, red ? 50 : 100);
+    keyPress(SDLK_DOWN);
+    assert(foco == 0 && !formaInterativa());
+    stepFrames(1, 17);
+    keyPress(SDLK_DOWN);
+    assert(foco == 1 && formaInterativa());
+  }
+  playerFixture();
+  JsEvento reaction = {.tipo = JSV_REACAO, .quem = "u-bia", .k = "festa"};
+  juntosui_evento(&reaction);
+  stepFrames(12, 16);
+  assert(rostosSala == 1 && larguraRepouso(rostosSala) == 217);
+  stepFrames(180, 16);
+  assert(!desenhaIlhaSala && larguraRepouso(rostosSala) == 173);
+  JsEvento pause = {.tipo = JSV_PEDIR_PAUSA, .quem = "u-bia"};
+  juntosui_evento(&pause);
+  stepFrames(1, 16);
+  assert(camada == CAMADA_PAUSA);
+  stepFrames(120, 100);
+  assert(camada == CAMADA_NADA && !pausaId[0]);
+  puts("PASS: test_player_motion");
 }
 
 int main(void) {
@@ -979,6 +1022,7 @@ int main(void) {
   test_player_panel_identity();
   test_player_child_profile();
   test_player_reconnect();
+  test_player_motion();
   puts("ALL PASS: f10_lote1_core (UI)");
   return 0;
 }
