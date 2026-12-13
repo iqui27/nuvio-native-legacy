@@ -47,4 +47,6 @@ done
 for caso in 0 1 2 3 4 5 6; do
   "$work/test" --troca "$caso"
 done
+"$work/test" --presets-rt
+"$work/test" --padrao-duplo
 echo "ajustes_escala_padrao_100.sh: PASS"

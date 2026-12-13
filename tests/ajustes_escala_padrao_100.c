@@ -8,7 +8,8 @@
 // 4. Explicit manual choices (including 85%, 120%, etc.) and NUVIO_TAMANHO_UI
 //    are respected and persisted.
 // 5. Real profile switch (sync_abrir_sessao) updates renderer + disk even when the
-//    destination equals the defaults; saved presets never reapply legacy 85%.
+//    destination equals the defaults (also after two resets); saved presets keep
+//    an explicit 85% across an older client's rewrite of the synced list.
 #include "../src/ajustes.c"
 #include "nvtmp.h"
 #include <assert.h>
@@ -153,8 +154,8 @@ static void test_troca_sessao(const char *argv0, const char *dir, int caso) {
   assert_escala_efetiva(C[caso].p1);
 }
 
-// Saved presets: legacy/v1 85% is the old default (never reapplied); the
-// writer marks v2, so an explicit 85% saved now survives.
+// Saved presets are explicit snapshots: 85% without a marker is kept; only an
+// explicit v1 marker is the old default. The writer marks v2.
 static void test_presets_escala(void) {
   char file[80], buf[512];
   const char *k = CHAVE[AJ_ESCALA_TEXTO];
@@ -169,13 +170,17 @@ static void test_presets_escala(void) {
   ajPenSavedForget();
   ajPenSavedLoad();
   assert(ajPenSavedCount == 5);
-  assert(ajPenSavedValues[0][AJ_ESCALA_TEXTO] == 2);
+  assert(ajPenSavedValues[0][AJ_ESCALA_TEXTO] == 0);
   assert(ajPenSavedValues[1][AJ_ESCALA_TEXTO] == 2);
   assert(ajPenSavedValues[2][AJ_ESCALA_TEXTO] == 3);
   assert(ajPenSavedValues[3][AJ_ESCALA_TEXTO] == 0);
   assert(ajPenSavedValues[4][AJ_ESCALA_TEXTO] == -1);
-  ajPenSavedPrepare(0);
-  for (int i = 0; i < rvN; i++) assert(rvOps[i] != AJ_ESCALA_TEXTO);
+  {
+    int achou = 0;
+    ajPenSavedPrepare(0);
+    for (int i = 0; i < rvN; i++) if (rvOps[i] == AJ_ESCALA_TEXTO) achou = rvDepois[i] == 0;
+    assert(achou);
+  }
   ajPenSavedPrepare(1);
   for (int i = 0; i < rvN; i++) assert(rvOps[i] != AJ_ESCALA_TEXTO);
 
@@ -187,12 +192,117 @@ static void test_presets_escala(void) {
   ajPenSavedForget();
   ajPenSavedLoad();
   assert(ajPenSavedCount == 6);
-  assert(ajPenSavedValues[0][AJ_ESCALA_TEXTO] == 2);
+  assert(ajPenSavedValues[0][AJ_ESCALA_TEXTO] == 0);
+  assert(ajPenSavedValues[1][AJ_ESCALA_TEXTO] == 2);
+  assert(ajPenSavedValues[2][AJ_ESCALA_TEXTO] == 3);
   assert(ajPenSavedValues[3][AJ_ESCALA_TEXTO] == 0);
+  assert(ajPenSavedValues[4][AJ_ESCALA_TEXTO] == -1);
   assert(ajPenSavedValues[5][AJ_ESCALA_TEXTO] == 0);
   assert(definirValorDireto(AJ_ESCALA_TEXTO, 2));
   assert(gravar());
   ajPenSavedForget();
+}
+
+// The preset writer of cb5a6136 (before the marker): only known keys survive.
+static void presets_escritor_legado(const char *file) {
+  char *data = malloc(AJ_PEN_SAVED * AJ_N * 128);
+  size_t pos = 0, cap = AJ_PEN_SAVED * AJ_N * 128;
+  assert(data);
+  data[0] = 0;
+  for (int slot = 0; slot < ajPenSavedCount; slot++) {
+    pos += snprintf(data + pos, cap - pos, "name=%s\n", ajPenSavedNames[slot]);
+    for (int op = 0; op < AJ_N; op++) if (ajPenSavedValues[slot][op] >= 0) {
+      int value = ajPenSavedValues[slot][op];
+      if (op == AJ_LEG1_OPACIDADE) value = leg_opacidade_do_indice(value);
+      pos += snprintf(data + pos, cap - pos, "%s=%d\n", CHAVE[op], value);
+    }
+  }
+  assert(dados_gravar(file, data));
+  free(data);
+}
+
+// discussion_r4905923725: a v2 client saves an explicit 85% preset, an older
+// client deletes another preset of the synced list (dropping every marker), and
+// the v2 client saves a new preset without applying the first one.
+static void test_presets_ida_volta(void) {
+  char file[80], linha[96];
+  snprintf(file, sizeof file, "settings-presets-%d.txt", perfis_ativo());
+  dados_apagar(file);
+  ajPenSavedForget();
+  assert(definirValorDireto(AJ_ESCALA_TEXTO, 0));
+  assert(ajPenSavedSave("Explicit85"));
+  assert(definirValorDireto(AJ_ESCALA_TEXTO, 3));
+  assert(ajPenSavedSave("DeleteMe"));
+  char *t = dados_ler(file);
+  assert(t && strstr(t, "name=Explicit85\nescalaTextoVersaoLocal=2\n"));
+  free(t);
+
+  ajPenSavedForget();
+  ajPenSavedLoad();
+  assert(ajPenSavedCount == 2 && !strcmp(ajPenSavedNames[1], "DeleteMe"));
+  ajPenSavedCount = 1;
+  presets_escritor_legado(file);
+  t = dados_ler(file);
+  assert(t && !strstr(t, "escalaTextoVersaoLocal") && !strstr(t, "DeleteMe"));
+  snprintf(linha, sizeof linha, "%s=0\n", CHAVE[AJ_ESCALA_TEXTO]);
+  assert(strstr(t, linha));
+  free(t);
+
+  assert(definirValorDireto(AJ_ESCALA_TEXTO, 2));
+  ajPenSavedForget();
+  ajPenSavedLoad();
+  printf("[presets] apos escritor legado: Explicit85=%d\n", ajPenSavedValues[0][AJ_ESCALA_TEXTO]);
+  assert(ajPenSavedCount == 1 && ajPenSavedValues[0][AJ_ESCALA_TEXTO] == 0);
+  assert(ajPenSavedSave("Different"));
+  ajPenSavedForget();
+  ajPenSavedLoad();
+  printf("[presets] apos salvar Different: Explicit85=%d Different=%d\n",
+         ajPenSavedValues[0][AJ_ESCALA_TEXTO], ajPenSavedValues[1][AJ_ESCALA_TEXTO]);
+  fflush(stdout);
+  assert(ajPenSavedCount == 2);
+  assert(ajPenSavedValues[0][AJ_ESCALA_TEXTO] == 0);
+  assert(ajPenSavedValues[1][AJ_ESCALA_TEXTO] == 2);
+  t = dados_ler(file);
+  assert(t && strstr(t, "name=Explicit85\nescalaTextoVersaoLocal=2\n"));
+  free(t);
+  {
+    int achou = 0;
+    ajPenSavedPrepare(0);
+    for (int i = 0; i < rvN; i++)
+      if (rvOps[i] == AJ_ESCALA_TEXTO) achou = rvAntes[i] == 2 && rvDepois[i] == 0;
+    assert(achou);
+  }
+  assert(valor[AJ_ESCALA_TEXTO] == 2);
+  dados_apagar(file);
+  ajPenSavedForget();
+}
+
+// Two resets before one restore keep the first capture; an aborted restore and
+// a reload drop it.
+static void test_padrao_duplo(const char *dir) {
+  unsetenv("NUVIO_PANEL_INCHES");
+  unsetenv("NUVIO_TV_MODEL");
+  assert(dados_gravar("ajustes-escopo.txt", "2\n"));
+  ajustes_dir(dir);
+  dados_apagar("ajustes-p2.txt");
+  perfis_definir_ativo(1);
+  assert(definirValorDireto(AJ_ESCALA_TEXTO, 3));
+  assert(gravar());
+  perfis_definir_ativo(2);
+  ajustes_perfil_padrao();
+  ajustes_perfil_padrao();
+  ajustes_perfil_restaurar(2);
+  relatar("duplo", 2, 2);
+  assert_escala_efetiva(2);
+  assert(!perfilAntesPadraoOk);
+  ajustes_perfil_padrao();
+  assert(ajustes_perfil_restaurar(0) == 0 && !perfilAntesPadraoOk);
+  ajustes_perfil_padrao();
+  ajustes_dir(dir);
+  assert(!perfilAntesPadraoOk);
+  ajustes_perfil_padrao();
+  ajustes_perfil_esquecer();
+  assert(!perfilAntesPadraoOk);
 }
 
 static void test_perfil_local_escala(const char *dir) {
@@ -329,6 +439,21 @@ int main(int argc, char **argv) {
   if (argc == 3 && !strcmp(argv[1], "--troca")) {
     test_troca_sessao(argv[0], dir, atoi(argv[2]));
     printf("ajustes_escala_padrao_100 --troca %s: PASS\n", argv[2]);
+    return 0;
+  }
+
+  if (argc == 2 && !strcmp(argv[1], "--presets-rt")) {
+    unsetenv("NUVIO_PANEL_INCHES");
+    unsetenv("NUVIO_TV_MODEL");
+    ajustes_dir(dir);
+    test_presets_ida_volta();
+    printf("ajustes_escala_padrao_100 --presets-rt: PASS\n");
+    return 0;
+  }
+
+  if (argc == 2 && !strcmp(argv[1], "--padrao-duplo")) {
+    test_padrao_duplo(dir);
+    printf("ajustes_escala_padrao_100 --padrao-duplo: PASS\n");
     return 0;
   }
 
@@ -520,6 +645,7 @@ int main(int argc, char **argv) {
 
   test_perfil_local_escala(dir);
   test_presets_escala();
+  test_presets_ida_volta();
 
   printf("ajustes_escala_padrao_100: PASS\n");
   return 0;

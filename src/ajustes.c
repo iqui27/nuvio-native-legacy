@@ -1198,6 +1198,10 @@ static const char *V_TAMANHO_AJUSTES[] = { "80%", "90%", "100%" };
 static const char *V_ESCALA_TEXTO[] = { "85%", "90%", "100%", "110%", "120%", "130%" };   // stored in escalaTextoLocal
 #define ESCALA_TEXTO_PADRAO 2
 #define ESCALA_TEXTO_VERSAO 2
+// What was effective before the first ajustes_perfil_padrao(); the next restore
+// compares against it so a profile that lands exactly on the defaults still
+// reaches gravar() and the renderer.
+static int perfilAntesPadrao[AJ_N], perfilAntesPadraoFonte, perfilAntesPadraoOk;
 static const char *V_DET_ESPACO[] = { "Compacto", "Normal", "Confortável" };   // stored in detEspacoLocal
 static const char *V_INTERFACE_MODO[] = { "TV", "Mobile", "Automático" };
 static const char *V_MENU_POS[] = { "Na lateral", "No topo" };   // #461
@@ -6642,6 +6646,7 @@ void ajustes_dir(const char *dir) {
   char caminho[600], linha[96];
   int viuLingua[3] = { 0, 0, 0 };
   int escalaVersao = 0;
+  perfilAntesPadraoOk = 0;
   performanceAutoVersao = vidroOpacVersao = 0;
   for (unsigned i = 0; i < sizeof performanceAuto / sizeof *performanceAuto; i++)
     valor[performanceAuto[i]] = valorPadrao[performanceAuto[i]];
@@ -8308,16 +8313,13 @@ static int dePerfil(int i) {
   return e == ESC_PERFIL_CONTA || e == ESC_PERFIL_LOCAL;
 }
 
-// What was effective before ajustes_perfil_padrao(); the next restore compares
-// against it so a profile that lands exactly on the defaults still reaches
-// gravar() and the renderer.
-static int perfilAntesPadrao[AJ_N], perfilAntesPadraoFonte, perfilAntesPadraoOk;
-
 void ajustes_perfil_padrao(void) {
   int i;
-  memcpy(perfilAntesPadrao, valor, sizeof perfilAntesPadrao);
-  perfilAntesPadraoFonte = bibliotecaFonteEscolhida;
-  perfilAntesPadraoOk = 1;
+  if (!perfilAntesPadraoOk) {
+    memcpy(perfilAntesPadrao, valor, sizeof perfilAntesPadrao);
+    perfilAntesPadraoFonte = bibliotecaFonteEscolhida;
+    perfilAntesPadraoOk = 1;
+  }
   for (i = 0; i < AJ_N; i++) if (dePerfil(i)) valor[i] = valorPadrao[i];
   if (perfis_ativo() == herdPerfil)
     for (i = 0; i < AJ_N; i++) if (herdado[i]) herdadoBase[i] = valorPadrao[i];
@@ -8471,7 +8473,7 @@ int ajustes_perfil_restaurar(int perfil) {
   int v[AJ_N], i, mudou = 0;
   char tem[AJ_N], hm[AJ_N];
   int hb[AJ_N];
-  if (perfil <= 0) return 0;
+  if (perfil <= 0) { perfilAntesPadraoOk = 0; return 0; }
   // As listas e a regex do auto-play (#202) seguem o perfil do mesmo jeito.
   fonteregra_perfil_restaurar(perfil);
   memcpy(v, valor, sizeof v);
@@ -8552,6 +8554,7 @@ void ajustes_perfil_esquecer(void) {
     snprintf(nome,sizeof nome,"settings-presets-%d.txt",i);dados_apagar(nome);
   }
   ajPenSavedForget();
+  perfilAntesPadraoOk = 0;
   fonteregra_perfil_esquecer();
   provedoresPrivadosEsquecer();
   if (valor[AJ_COLECAO_EXIBICAO] != 0) { valor[AJ_COLECAO_EXIBICAO] = 0; gravar(); }

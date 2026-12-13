@@ -47,9 +47,11 @@ static void ajPenSavedLoad(void) {
       }
     }
   }
-  // Presets saved before v2 carry the old 85% factory scale; never reapply it.
+  // A saved preset is an explicit snapshot, and older clients drop the marker
+  // of every untouched preset when they rewrite the synced list: keep 85%
+  // without a marker; only an explicit v1 marker identifies the old default.
   for(slot=0;slot<ajPenSavedCount;slot++)
-    if(escalaVersao[slot]<ESCALA_TEXTO_VERSAO && ajPenSavedValues[slot][AJ_ESCALA_TEXTO]==0)
+    if(escalaVersao[slot]>=1 && escalaVersao[slot]<ESCALA_TEXTO_VERSAO && ajPenSavedValues[slot][AJ_ESCALA_TEXTO]==0)
       ajPenSavedValues[slot][AJ_ESCALA_TEXTO]=valorPadrao[AJ_ESCALA_TEXTO];
   free(data);
 }
