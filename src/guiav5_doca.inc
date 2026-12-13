@@ -647,7 +647,13 @@ static void gd_grade(GfxRect d){
     GfxRect fr={0};
     if(foc&&pf)fr=gd_cel_rect(d,pf,cur,h);
     if(foc&&foco_grade){
-      if(pf&&fr.w>8){fr.x+=gv_edge_x;fr.y+=gv_edge_y;gv_linha_foco(gv_glide(&gv_gfoco,fr),NV_R_CARD,1);}
+      if(pf&&fr.w>8){
+        /* Ao entrar num programa mais curto, a largura da linha anterior
+         * cortaria o texto vizinho enquanto a mola desce ou sobe. */
+        if(gv_gfoco.w>fr.w){gv_gfoco.w=fr.w;gv_gfoco.vw=0;}
+        fr.x+=gv_edge_x;fr.y+=gv_edge_y;
+        gv_linha_foco(gv_glide(&gv_gfoco,fr),NV_R_CARD,1);
+      }
       else if(!(!c->np&&guia_canal_epg_estado(c->id)==-1)){
         /* Sem programa no ar visivel (canal sem EPG, intervalo ou grade
          * atrasada): o foco cobre a faixa inteira da linha. */

@@ -172,6 +172,57 @@ static void format_epg_time(time_t t, char *out, size_t cap) {
 }
 #define CHECK(ok, name) do { if (!(ok)) { fprintf(stderr, "FAIL: %s\n", name); failures++; } else puts("PASS: " name); } while (0)
 
+static void test_grid_focus(void) {
+  const int minutes[] = {10, 18, 30, 60};
+  const time_t start = gd_t_base();
+  const GfxRect dock = gd_doca();
+  GVCh saved[] = {gv_ch[0], gv_ch[1]};
+  int reduced = anim_politica_reduzida;
+  float dt = gv_dt;
+  gv_zone = gv_top = gv_tdesl = 0;
+  gv_tmin = 0;
+  gv_tfoc = start + 1;
+  gv_ch[0].np = 1;
+  gv_ch[0].p[0] = (EpgProg){.ini=start, .fim=start+118*60, .titulo="Match", .desc=""};
+  gv_ch[1].np = 2;
+  for (int mode = 0; mode <= 1; mode++) {
+    anim_politica_reduzida = mode;
+    for (unsigned i = 0; i < sizeof minutes / sizeof *minutes; i++) {
+      time_t end = start + minutes[i]*60;
+      gv_ch[1].p[0] = (EpgProg){.ini=start-22*60, .fim=end, .titulo="News", .desc=""};
+      gv_ch[1].p[1] = (EpgProg){.ini=end, .fim=end+3600, .titulo="Economy", .desc=""};
+      float boundary = gd_px(dock, end);
+      gv_lin = 0;
+      gv_gfoco.ok = 0;
+      gd_grade(dock);
+      CHECK(gv_gfoco.x + gv_gfoco.w > boundary, "source focus spans a longer programme");
+      gv_event(SDLK_DOWN, 0);
+      CHECK(gv_lin == 1 && gv_prog(gv_focus()) == &gv_ch[1].p[0], "Down keeps the selected time");
+      /* Down on frame 22 at 60 Hz puts frame 33 at 200 ms. */
+      int contained = 1;
+      for (int frame = 22; frame <= 66; frame++) {
+        gv_dt = ((frame*1000+30)/60 - ((frame-1)*1000+30)/60) / 1000.f;
+        gd_grade(dock);
+        int inside = gv_gfoco.ok && gv_gfoco.w > 8 && gv_gfoco.x + gv_gfoco.w <= boundary - 9.99f;
+        contained &= inside;
+        if (frame == 33) CHECK(inside, "short focus stays inside the slot at frame 33");
+      }
+      CHECK(contained, "focus stays within the slot throughout the transition");
+      CHECK(gv_gfoco.ok && fabsf(gv_gfoco.x + gv_gfoco.w - boundary + 10) < .01f,
+            "grid focus settles at the programme edge with the original gap");
+      CHECK(gd_px(dock, end) == boundary && gv_tdesl == 0 && gv_tmin == 0, "Down preserves the timeline");
+      gv_event(SDLK_UP, 0);
+      CHECK(gv_lin == 0 && gv_zone == 0, "Up returns to the previous channel");
+    }
+  }
+  gv_ch[0] = saved[0];
+  gv_ch[1] = saved[1];
+  gv_tfoc = 0;
+  gv_dt = dt;
+  gv_gfoco.ok = 0;
+  anim_politica_reduzida = reduced;
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IONBF, 0);
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
@@ -236,6 +287,7 @@ int main(void) {
   gv_lin=0;gv_snap_force=1;gv_snapshot();
   CHECK(!strcmp(gv_ch[0].logo,"https://logos.invalid/channel-a.png")&&!gv_ch[1].logo[0],
         "playlist logo URL reaches v5 snapshot and missing logo keeps fallback");
+  test_grid_focus();
   /* Fluxo 05 (atlas JVCsq, camada «Focused broadcast», G-03): the hero over the
    * video describes the focused cell, not the stream behind the dock. */
   saw_channel_a=saw_channel_b=0;gd_heroi(1);
