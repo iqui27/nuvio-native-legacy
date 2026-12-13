@@ -26,6 +26,9 @@ static int teste_hero_sinopse(void) { return testeSinopse; }
 #define ajustes_espaco_fileiras teste_espaco_fileiras
 #define ajustes_ocultar_filmes_vistos teste_ocultar_vistos
 #define ajustes_social teste_social
+#define amigosfil_n_colunas teste_colunas_amigos
+static int colunasAmigos = 1;
+static int teste_colunas_amigos(void) { return colunasAmigos; }
 static int testeSocial = 1;
 static int teste_social(void) { return testeSocial; }
 static int ocultarVistos;
@@ -124,6 +127,15 @@ void gfx_veu_base(GfxRect c, float r, float f, float a) { (void)c; (void)r; (voi
 static int nSinopse;
 static int nHolofote, stageTitleDraws, stageTextDraws;
 static GfxRect stageTitleRect, stageGenreRect;
+int logotitulo_desenhar(const CatItem *ci, const char *nome, TxtEstilo e,
+                        float x, float y, float w, float h, float larg, float a) {
+  (void)ci; (void)nome; (void)larg;
+  if (e == TXT_TITULO3 && a > 0) {
+    stageTitleDraws++;
+    stageTitleRect = (GfxRect){x, y, w, h};
+  }
+  return 1;
+}
 static float stageBadgeWidth;
 // Registro dos retangulos do gfx (so com testeGrava): o teste da dica do
 // Farol no M6 prova que nada do cartao M6 cai na coluna 0.
@@ -703,7 +715,8 @@ int main(void) {
       assert(stageTitleDraws == 1);
       float cx, scale;
       palcoGeo(0, 0, w, &cx, &scale);
-      assert(stageGenreRect.y == p.y && p.y == 100 + h * (1 - scale) * .5f);
+      assert(stageGenreRect.y >= stageTitleRect.y + stageTitleRect.h);
+      assert(p.y == 100 + h * (1 - scale) * .5f);
       assert(fabsf(p.x - cx - w * scale * .5f - 36) < .01f);
       assert(stageTitleRect.x >= p.x && stageTitleRect.y >= p.y);
       assert(stageTitleRect.x + stageTitleRect.w <= p.x + p.w);
@@ -1030,6 +1043,7 @@ int main(void) {
   fileiras[9].n=3;fileiras[9].stackN=0;fileiras[9].verTudo=1;
   for(int i=0;i<nFileiras;i++)assert(strcmp(fileiras[i].titulo,"Seus catálogos"));
   snprintf(fils[15].chave,sizeof fils[15].chave,"social_activity");
+  colunasAmigos = 3;
   fils[15].base[0]=fils[15].catId[0]=0;
   cat_definir_tudo(itensTeste,48,fils,16);sincronizarFileiras();
   int sociais=0;
@@ -1037,6 +1051,7 @@ int main(void) {
     sociais++;assert(fileiras[i].ini==45 && fileiras[i].n==3);
   }
   assert(sociais==1); // dados reais substituem vazio, nunca duplicam a fileira
+  colunasAmigos = 1;
   assert(fileiras[9].stackN==0 && fileiras[9].n==3 && fileiras[9].verTudo);
 
   // O destaque continua mostrando uma terceira alternativa quando a primeira
