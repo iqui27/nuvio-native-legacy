@@ -1032,6 +1032,12 @@ typedef enum {
   // 0 Orbit (padrao) · 1 Tabs · 2 Stage · 3 Showcase. Por aparelho/perfil.
   AJ_PAGINA_ESTILO,
   AJ_LEG_QUEIMAR,
+  // "From another source" (2.0.9, #866): copies of one file shown once, and
+  // sort like the addons. LOCAL, append-only.
+  AJ_EXT_AUDIO_COPIAS, AJ_EXT_AUDIO_ORDEM,
+  // Sincronia por audio (Android): ler os trechos do filme a frente tambem em
+  // rede movel (Reshaped: "sampling on mobile data"). LOCAL, append-only, Desligado (2.0.9).
+  AJ_LEG_SYNC_AUDIO_MOVEL,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -2379,7 +2385,10 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Downmix estéreo Android", V_LIGA, 2),
   ESC("Progresso da temporada", V_DET_PROG, 2),
   ESC("Estilo de página", V_PAGINA_ESTILO, 4),
-  ESC("TorBox", V_LIGA, 2),
+  ESC("Queimar ASS pelo TorBox", V_LIGA, 2),             // local: legendaQueimarLocal (2.0.9)
+  ESC("Hide duplicates", V_LIGA, 2),                        // local: externalAudioHideCopiesLocal (2.0.9)
+  ESC("Sort like the addons", V_LIGA, 2),                   // local: externalAudioSortAddonsLocal (2.0.9)
+  ESC("Sincronia por áudio em rede móvel", V_LIGA, 2),   // local: legendaSyncAudioMovelLocal (Android, 2.0.9)
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2832,6 +2841,9 @@ static const char *CHAVE[] = {
   "detalheProgressoTrilhaLocal",
   "paginaEstiloLocal",
   "legendaQueimarLocal",
+  "externalAudioHideCopiesLocal",
+  "externalAudioSortAddonsLocal",   // new key in 2.0.9: the old one held an index of another list
+  "legendaSyncAudioMovelLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3128,10 +3140,16 @@ static int bibliotecaFonteEscolhida;
 static int valor[] = {
 #include "ajustes_ux_padrao.inc"
   0,
+  0, /* Hide duplicates: On */
+  1, /* Sort like the addons: Off */
+  1, /* Sincronia por audio em rede movel: Off */
 };
 static const int valorPadrao[] = {
 #include "ajustes_ux_padrao.inc"
   0,
+  0, /* Hide duplicates: On */
+  1, /* Sort like the addons: Off */
+  1, /* Sincronia por audio em rede movel: Off */
 };
 static int performanceAutoVersao, vidroOpacVersao;
 static const int performanceAuto[] = {
@@ -4371,8 +4389,10 @@ int ajustes_mic_busca(void) { return valor[AJ_MIC_BUSCA]; }   // 0 auto, 1 ligad
 int ajustes_trailer_zoom_tpk(void) { return lig(AJ_TRAILER_ZOOM_TPK); }   // 1 = Ligado
 #ifdef NV_ANDROID
 int ajustes_legenda_sync_audio(void) { return lig(AJ_LEG_SYNC_AUDIO); }
+int ajustes_legenda_sync_audio_movel(void) { return lig(AJ_LEG_SYNC_AUDIO_MOVEL); }
 #else
 int ajustes_legenda_sync_audio(void) { return 0; }   // escondida fora do Android
+int ajustes_legenda_sync_audio_movel(void) { return 0; }
 #endif
 int ajustes_legenda_forcada_auto(void) { return lig(AJ_LEG_FORCADA); }   // #287, padrao Ligado
 int ajustes_abrir_tocando(void) { return lig(AJ_ABRIR_TOCANDO); }   // padrao Desligado
@@ -5346,6 +5366,8 @@ int ajustes_audio_externo_serie(void) { return lig(AJ_EXT_AUDIO_SERIE); }
 int ajustes_audio_externo_seguir(void) { return lig(AJ_EXT_AUDIO_SEGUIR); }
 int ajustes_audio_externo_aviso(void) { return lig(AJ_EXT_AUDIO_AVISO); }
 int ajustes_audio_externo_auto(void) { return lig(AJ_EXT_AUDIO_AUTO); }
+int ajustes_audio_externo_ocultar_copias(void) { return lig(AJ_EXT_AUDIO_COPIAS); }
+int ajustes_audio_externo_ordem_addon(void) { return lig(AJ_EXT_AUDIO_ORDEM); }
 int ajustes_hdr10p_strip(void) { return lig(AJ_HDR10P_STRIP); }
 int ajustes_hist_conta(void)          { return lig(AJ_HIST_CONTA); }
 int ajustes_social(void)              { return lig(AJ_SOCIAL); }
@@ -8108,7 +8130,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_DV_MKV:         /* o demux e o decoder sao desta TV */
     case AJ_DV7:
     case AJ_DV7_MAPPING: case AJ_DV_AUDIO: case AJ_MP4_BD_TEST:
-    case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO:
+    case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM:
     case AJ_HDR10P_STRIP:   /* o caminho de conversao e desta TV */
     case AJ_HIST_CONTA: case AJ_SOCIAL: /* por perfil desta TV (perfilLocal); o web nao tem */
     case AJ_TAM_MAX: case AJ_TAM_MIN: /* o web nao tem a faixa de tamanho */
@@ -8153,7 +8175,8 @@ static int somenteDesteAparelho(int op) {
     case AJ_MIC_BUSCA:     /* o microfone e o controle sao desta TV */
     case AJ_PECA:          /* a porta na rede local e desta TV */
     case AJ_TECLADO_ANDROID: /* o web nao tem; o teclado e deste aparelho */
-    case AJ_LEG_SYNC_AUDIO: /* PCM e passthrough sao desta TV; o web nao tem */
+    case AJ_LEG_SYNC_AUDIO: case AJ_LEG_SYNC_AUDIO_MOVEL: /* PCM e passthrough sao desta TV; o web nao tem */
+    case AJ_LEG_QUEIMAR:    /* TorBox burn-in: o web nao tem */
     case AJ_LEG_FORCADA:    /* #287: o web nao tem esta escolha */
     case AJ_LEG_EVITAR_SDH: /* #743: idem */
     case AJ_LEG_TEMPORARIA: /* idem */
@@ -8221,7 +8244,7 @@ static int soNaTv(int op) {
     case AJ_FIL_LIMITE: case AJ_FIL_ORDEM:
     case AJ_ESMAECER: case AJ_BRILHO_PLAYER: case AJ_PROPORCAO_PADRAO: case AJ_MANTER_VIDEO:
     case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE:
-    case AJ_CACHE_SEEK: case AJ_TRAILER_ZOOM_TPK: case AJ_LEG_SYNC_AUDIO: case AJ_MODO_NOITE:
+    case AJ_CACHE_SEEK: case AJ_TRAILER_ZOOM_TPK: case AJ_LEG_SYNC_AUDIO: case AJ_LEG_SYNC_AUDIO_MOVEL: case AJ_LEG_QUEIMAR: case AJ_MODO_NOITE:
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
     case AJ_LIVETV_DIAG: case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: case AJ_TIMESHIFT_LOCAL:
     case AJ_AUDIO_PASSTHROUGH: case AJ_BITSTREAM_TRUEHD: case AJ_BITSTREAM_DTSHD: case AJ_BITSTREAM_EAC3:
@@ -8231,7 +8254,7 @@ static int soNaTv(int op) {
     case AJ_P2P_LIGADO: case AJ_JF_LIGADO: case AJ_POSTER_PROV: case AJ_EPG_PAIS:
     case AJ_P2P_LIMITE: case AJ_P2P_DESTINO: case AJ_RELOGIO_12H:
     case AJ_AUDIO_OFFSET: case AJ_DTS_AC3: case AJ_ANDROID_ESTEREO: case AJ_DV_MKV: case AJ_DV7: case AJ_DV7_MAPPING: case AJ_DV_AUDIO: case AJ_MP4_BD_TEST: case AJ_HDR10P_STRIP:
-    case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO:
+    case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM:
     case AJ_RETOMADA_MORNA: case AJ_MANTER_PRAZO: case AJ_BUFFER:
     case AJ_BUFFER_NATIVE_CONNECTIONS: case AJ_BUFFER_CONVERSION_CONNECTIONS:
     case AJ_BUFFER_DADOS: case AJ_RAM_OVERLAY: case AJ_RAM_VERDE: case AJ_BUFFER_RAM_REDUZ:
@@ -8900,6 +8923,9 @@ static int foraDestaPlataforma(int op) {
   if (op == AJ_DET_TRAILER_SOM) return 1;
   // 2.1: focus border retired in favor of scale + elevation (#852).
   if (op == AJ_BORDA_FOCO) return 1;
+#ifndef NV_TPK
+  if (op == AJ_LEG_QUEIMAR) return 1;   // TorBox burn-in: only the .tpk has it
+#endif
 // Esconder so onde o YouTube nao chega de jeito nenhum: VIDAA mt (iframe
 // bloqueado pelo COEP), Android e o preview de mesa — sem lancador.
 #if (defined(NV_VIDAA) && defined(NV_UM_FIO)) || defined(NV_ANDROID) || \
@@ -8939,7 +8965,7 @@ static int foraDestaPlataforma(int op) {
   if (op == AJ_MP4_BD_TEST) return 1;
 #endif
 #if defined(NV_TPK) || defined(NV_ANDROID) || defined(__EMSCRIPTEN__)
-  if (op >= AJ_EXT_AUDIO && op <= AJ_EXT_AUDIO_AUTO) return 1;
+  if ((op >= AJ_EXT_AUDIO && op <= AJ_EXT_AUDIO_AUTO) || op == AJ_EXT_AUDIO_COPIAS || op == AJ_EXT_AUDIO_ORDEM) return 1;
 #endif
   // Legacy depth keys remain positional, but only switch/intensity are shown.
   if (op == AJ_PROF_BORDA || (op >= AJ_PROF_COBERTURA && op <= AJ_PROF_TRAILERS)) return 1;
@@ -8950,7 +8976,7 @@ static int foraDestaPlataforma(int op) {
   if (op == AJ_MINIATURA_RES) return 1;
 #endif
 #ifndef NV_ANDROID
-  if (op == AJ_FONTE_PRECARREGAR || op == AJ_LEG_SYNC_AUDIO || op == AJ_LIMPAR_CACHE) return 1;
+  if (op == AJ_FONTE_PRECARREGAR || op == AJ_LEG_SYNC_AUDIO || op == AJ_LEG_SYNC_AUDIO_MOVEL || op == AJ_LIMPAR_CACHE) return 1;
 #ifndef AJUSTES_TESTE
   if (op == AJ_TUNNELING || op == AJ_AFR || op == AJ_BARRAS_PRETAS) return 1;
 #endif
@@ -9778,7 +9804,7 @@ static const char *textoLeitura(int op) {
 // ela continua no lugar, apagada e sem setas: a dependencia fica visivel em vez
 // de a linha sumir.
 static int inativa(int op) {
-  if (op > AJ_EXT_AUDIO && op <= AJ_EXT_AUDIO_AUTO) return !ajustes_audio_externo();
+  if ((op > AJ_EXT_AUDIO && op <= AJ_EXT_AUDIO_AUTO) || op == AJ_EXT_AUDIO_COPIAS || op == AJ_EXT_AUDIO_ORDEM) return !ajustes_audio_externo();
   if (ajustes_fonte_prioridade() == 3 &&
       (op == AJ_FONTE_AUTO || op == AJ_FONTE_GRUPO || op == AJ_FONTE_GRUPO_SESSOES || op == AJ_LINK_REUSAR || op == AJ_LINK_PRAZO)) return 1;
   if (!lig(AJ_LEG_ESTILO_LIGADO) &&
@@ -9803,6 +9829,8 @@ static int inativa(int op) {
     case AJ_DESCOBRIR:    return 1;
     // Comentarios do Trakt no painel de pausa: a linha fica apagada sem o painel.
     case AJ_PAUSA_COMENTARIOS: return !lig(AJ_PAUSA_OVERLAY);
+    // TorBox burn-in: only with plan Pro and a TorBox key on this TV.
+    case AJ_LEG_QUEIMAR: return !ajustes_tb_pro() || debrid_tb_disponivel() == 0;
     case AJ_PAUSA_NOTAS: return !lig(AJ_PAUSA_OVERLAY);
     case AJ_PAUSA_ELENCO: return !lig(AJ_PAUSA_OVERLAY);
     case AJ_PAUSA_AMBIENTE: return !lig(AJ_PAUSA_OVERLAY);
@@ -10197,7 +10225,7 @@ static const char *ajudaOpcaoTv(int op) {
     }
     if (op == AJ_DTS_AC3) return "Não disponível nesta TV. A conversão de DTS dentro do app não é suportada neste aparelho.";
     if (op == AJ_HDR10P_STRIP) return "Disponível só quando a TV usa a conversão de vídeo ou DTS feita pelo app.";
-    if (op > AJ_EXT_AUDIO && op <= AJ_EXT_AUDIO_AUTO) return "Ative Áudio de outra versão para ajustar estas opções.";
+    if ((op > AJ_EXT_AUDIO && op <= AJ_EXT_AUDIO_AUTO) || op == AJ_EXT_AUDIO_COPIAS || op == AJ_EXT_AUDIO_ORDEM) return "Ative Áudio de outra versão para ajustar estas opções.";
     if (op == AJ_SOURCE_BADGE_POSITION) return "Ative Detalhes adicionais nas fontes para escolher onde os selos aparecem.";
     if (op == AJ_TIMESHIFT_LOCAL) return "Ative Proxy da TV ao vivo e conecte um pendrive para pausar e voltar canais.";
     if (op == AJ_PECA_PAREAR) return "Ative Peça como fala para parear o celular.";
@@ -10286,7 +10314,7 @@ static const char *ajudaOpcaoTv(int op) {
       return "Ative Painel ao pausar para ajustar os comentários, notas e elenco.";
     if (op == AJ_PLR_FORMATO_POS || op == AJ_PLR_CODEC)
       return "Ative Formato no player para ajustar a posição e o codec.";
-    if (op >= AJ_EXT_AUDIO_CACHE && op <= AJ_EXT_AUDIO_AUTO)
+    if ((op >= AJ_EXT_AUDIO_CACHE && op <= AJ_EXT_AUDIO_AUTO) || op == AJ_EXT_AUDIO_COPIAS || op == AJ_EXT_AUDIO_ORDEM)
       return "Ative Áudio externo nas faixas para usar esta opção.";
     if (op == AJ_TIMESHIFT_LOCAL)
       return "Ative Proxy do app na TV ao vivo para pausar e voltar a programação.";
@@ -10296,6 +10324,8 @@ static const char *ajudaOpcaoTv(int op) {
       return "Só vale com OpenSeek e uma fonte compartilhada em uso.";
     if (op == AJ_SOURCE_BADGE_POSITION)
       return "Só vale quando o texto da fonte usa Do add-on.";
+    if (op == AJ_LEG_QUEIMAR)
+      return "Precisa do TorBox Pro e da chave do TorBox.";
     return "Indisponível com os ajustes atuais.";
   }
   switch (op) {
@@ -10304,6 +10334,8 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_DV: case AJ_ATMOS: return "Preferência para fontes compatíveis. O formato disponível também depende do arquivo e da TV.";
     case AJ_LEG_SYNC_AUTO: return "Ajusta a legenda automaticamente. Desligue para manter a escolhida. Vale só nesta TV.";
     case AJ_LEG_SYNC_AUDIO: return "Compara as falas do áudio com a legenda externa para acertar o atraso. Só onde o player entrega o áudio decodificado e sem passthrough; vale só nesta TV.";
+    case AJ_LEG_QUEIMAR: return "Legendas ASS do arquivo, em fontes do TorBox, tocam como um vídeo do TorBox com a legenda dentro da imagem. Imagem com menos qualidade; tamanho, opacidade e atraso não valem nela. Vale só nesta TV.";
+    case AJ_LEG_SYNC_AUDIO_MOVEL: return "Para a sincronia por áudio: lê alguns trechos do filme à frente também em rede móvel (até 150 MB). Desligado, só no Wi-Fi ou cabo. Vale só nesta TV.";
     case AJ_LEG_FORCADA: return "Quando o áudio já está no idioma da legenda, liga só a legenda forçada desse idioma (falas em outra língua e placas), ou nenhuma se o arquivo não tiver. Desligado, liga a legenda completa como antes.";
     case AJ_LEG_ASS_PESO: return "Legendas ASS trazem posição, cores, fontes e efeitos do autor, comuns em anime. Automático mantém o estilo e baixa só a nitidez enquanto uma cena pesa demais para a TV. Sempre completo nunca baixa a nitidez. Texto simples mostra só o texto, com o estilo que você escolheu nos Ajustes.";
     case AJ_ABRIR_TOCANDO: return "Ligado, o app abre já tocando a Minha noite: um canal montado nesta TV com o que você está assistindo e a sua lista. Voltar leva à tela inicial. Nada é marcado como assistido até você apertar OK e escolher. Vale só nesta TV.";

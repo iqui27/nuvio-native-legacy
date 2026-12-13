@@ -128,7 +128,8 @@ typedef struct {
   int ano, anoRotulo;
   // Pessoas / pastas: nome
   const char *nome;
-  // Proximos: quando ("Novo · sex")
+  // Proximos: quando ("Novo · sex"); Continuar assistindo: a estreia
+  // ("Estreia 20 dez") no selo, no lugar do tempo que falta.
   const char *quando;
   float alfa;
   // Trailer no cartao (modo No card): o fade dele e o retangulo do video em

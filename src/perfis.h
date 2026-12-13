@@ -102,7 +102,10 @@ void perfis_carregar_ativo(void);
 //                           e numa TV ela custa um clique a cada abertura.
 //   - um perfil COM PIN  -> 1. A trava existe justamente para o aparelho nao
 //                           abrir o perfil sozinho; pular aqui seria desliga-la.
-//   - dois ou mais       -> 1, UMA VEZ POR SESSAO. Numa TV de sala quem liga o
+//   - dois ou mais       -> 1 por padrao, UMA VEZ POR SESSAO. A opcao local
+//                           Remember last profile pode manter um perfil salvo,
+//                           ainda existente e sem PIN, sem confirmar a sessao.
+//                           Numa TV de sala quem liga o
 //                           aparelho hoje nao e necessariamente quem o desligou
 //                           ontem, e herdar a escolha de ontem em silencio e
 //                           exatamente o que faz o app gravar o progresso no

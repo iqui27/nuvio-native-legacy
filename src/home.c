@@ -5778,10 +5778,12 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
     // O FUTURO DIZ QUANDO (issue #127): "ESTREIA 21 OUT", nao o "A SEGUIR" do
     // episodio que ja pode tocar. Mesma decisao e mesma data do card
     // (continuar.c), para os dois nao discordarem.
+    // Futuro tambem na Ordenacao padrao, que nao separa futuros: estreia
+    // conhecida ainda por vir.
     char quando[32];
-    if (cwo_e_futuro(ci->imdb) &&
-        cwo_data_curta(cwo_estreia(ci->imdb), (long long)time(NULL) * 1000LL,
-                       ajustes_idioma(), 1, quando, sizeof quando))
+    long long agoraMs = (long long)time(NULL) * 1000LL, estreia = cwo_estreia(ci->imdb);
+    if ((cwo_e_futuro(ci->imdb) || (estreia != CWO_SEM_DATA && estreia > agoraMs)) &&
+        cwo_data_curta(estreia, agoraMs, ajustes_idioma(), 1, quando, sizeof quando))
       snprintf(destaque, sizeof destaque, i18n("ESTREIA %s"), quando);
     else snprintf(destaque, sizeof destaque, "%s", i18n("A SEGUIR"));
   }
@@ -6529,6 +6531,9 @@ static void m6HeroMeta(const CatItem *ci, char *dst, size_t n) {
 
 static void m6HeroLinhaContinue(const CatItem *ci, char *dst, size_t n) {
   dst[0] = 0;
+  // O "a seguir" que ainda nao foi ao ar: "ESTREIA 20 DEZ" na mesma linha,
+  // a mesma decisao do cartao (continuar_estreia).
+  if (continuar_estreia(ci, 1, dst, n)) return;
   if (!ci || ci->restanteMin <= 0) return;
   char t[48];
   int h = ci->restanteMin / 60, m = ci->restanteMin % 60;
@@ -9801,6 +9806,13 @@ static int m6Montar(int r, int c, float cardY, M6Estilo e, M6Cartao *k, const ch
       } else if (cwo_data_curta(est, agora, ajustes_idioma(), 0, quando[qi], sizeof quando[qi]))
         k->quando = quando[qi];
     }
+  }
+  // Continuar assistindo: o "a seguir" que ainda nao foi ao ar diz quando
+  // estreia no selo do cartao (homem6.c), no lugar do tempo que falta.
+  if (e == M6_PAISAGEM && F->tipo == FILEIRA_CONTINUE && ci) {
+    static char estreia[MAX_CARDS][48];
+    int qi = c < MAX_CARDS ? c : MAX_CARDS - 1;
+    if (continuar_estreia(ci, 0, estreia[qi], sizeof estreia[qi])) k->quando = estreia[qi];
   }
   return 1;
 }

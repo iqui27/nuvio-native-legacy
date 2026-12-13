@@ -977,7 +977,7 @@ static const char *ajSelo(int op) {
 #if !defined(NV_TPK) && !defined(NV_ANDROID)
   if (op == AJ_DV_MKV) return "Só LG";
 #endif
-  if (op == AJ_LEG_SYNC_AUDIO) return "Android";
+  if (op == AJ_LEG_SYNC_AUDIO || op == AJ_LEG_SYNC_AUDIO_MOVEL) return "Android";
   if (lig(AJ_AVANCADAS) && uxAvancada(op)) return "Avançado";
   return NULL;
 }

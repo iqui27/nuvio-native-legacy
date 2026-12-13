@@ -83,6 +83,9 @@ __attribute__((weak)) int trava_n(void) { return 0; }
 __attribute__((weak)) int continuar_trava_peso(const CatItem *ci, int idx) {
   (void)ci; (void)idx; return 0;
 }
+__attribute__((weak)) int continuar_estreia(const CatItem *ci, int maiusc, char *out, size_t n) {
+  (void)ci; (void)maiusc; (void)out; (void)n; return 0;
+}
 
 // O aviso de fim do M6 (m6SobeFim) pergunta pela tela vazia e pelos catalogos
 // que a descoberta deixou de fora; o fixture tem catalogo e pediu todos.

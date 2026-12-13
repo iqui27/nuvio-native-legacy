@@ -72,7 +72,7 @@ static int uxRequisito(int op) {
   switch (op) {
     case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE:
     case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR:
-    case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO:
+    case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM:
       return AJ_EXT_AUDIO;
     case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO: case AJ_PAUSA_AMBIENTE: return AJ_PAUSA_OVERLAY;
     case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC: return AJ_PLR_FORMATO;

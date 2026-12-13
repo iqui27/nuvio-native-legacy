@@ -21,6 +21,7 @@ static const int AJ_DESKTOP_OCULTAS[] = {
   AJ_EXT_AUDIO_CACHE, AJ_EXT_AUDIO_PASSO, AJ_EXT_AUDIO_GRANDE,
   AJ_EXT_AUDIO_MODO, AJ_EXT_AUDIO_SERIE, AJ_EXT_AUDIO_SEGUIR,
   AJ_EXT_AUDIO_AVISO, AJ_EXT_AUDIO_AUTO,
+  AJ_EXT_AUDIO_COPIAS, AJ_EXT_AUDIO_ORDEM,
 };
 // Source (pt) descriptions that name a TV platform or the remote: hidden on the
 // desktop layout, kept below the breakpoint (TV/mobile text untouched).

@@ -3,7 +3,8 @@
 # tests/partes_contagem_seek_tpk.c): o vencimento sozinho espera a busca
 # assentar; o "Assistir agora" da pessoa troca na hora. Backend de producao
 # com host/relogio simulados; o bloco de avanco do app.c (da marca de
-# creditos a parteTrocarPara) e a parteNoFim sao extraidos aqui, como em
+# creditos a parteTrocarPara), a parteNoFim e a parteForcarSegue sao
+# extraidos aqui, como em
 # tests/partes_fim_seek.sh.
 #   SANITIZE=1 ASan+UBSan, SANITIZE=thread TSan.
 set -euo pipefail
@@ -23,7 +24,8 @@ def function(source, signature):
         end += 1
     return source[start:end]
 a = Path('src/app.c').read_text()
-out.joinpath('fim.c').write_text(function(a, 'static int parteNoFim('))
+out.joinpath('fim.c').write_text(function(a, 'static int parteNoFim(') + '\n' +
+                                  function(a, 'static int parteForcarSegue('))
 start = a.index("    { double cred = parteCreditos(d);")
 end = a.index("\n  }\n}", start)
 avanco = ("static void frame(double d, double pos) {\n"
@@ -41,6 +43,6 @@ esac
 "${CC:-cc}" "${flags[@]}" -Isrc -I"$work" -I/opt/homebrew/include $(sdl2-config --cflags) \
   tests/partes_contagem_seek_tpk.c src/partescartao.c tests/mkvfix_mp4_stub.c \
   src/video_tpk.c src/video_modo.c src/vazao.c src/velocidade.c src/faixasmkv.c src/audioinfo.c \
-  src/audioescolha.c src/mkv.c src/capmkv.c tests/dts_tpk_stub.c -lpthread -lm \
+  src/audioescolha.c src/mkv.c src/capmkv.c tests/dts_tpk_stub.c src/farolerro.c src/fontesonda.c tests/farol_ev_stub.c -lpthread -lm \
   -Wl,--gc-sections $(sdl2-config --libs) -o "$work/test"
 "$work/test"

@@ -1125,7 +1125,7 @@ static void ajcCenaLegendaReal(int op) {
   }
 }
 static void ajcCenaLegenda(int op) {
-  if (op == AJ_LEG_LINGUA || op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2 || op == AJ_LEG_SYNC_AUTO || op == AJ_LEG_SYNC_AUDIO) {
+  if (op == AJ_LEG_LINGUA || op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2 || op == AJ_LEG_SYNC_AUTO || op == AJ_LEG_SYNC_AUDIO || op == AJ_LEG_SYNC_AUDIO_MOVEL || op == AJ_LEG_QUEIMAR) {
     static const char *L[3] = { "PT", "EN", "ES" };
     int a = ajc_passo(1.6f, 3);
     ajc_video(0, 0, 640, 360, 0, 1);
