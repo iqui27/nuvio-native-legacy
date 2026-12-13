@@ -621,6 +621,7 @@ static GfxRect gd_cel_rect(GfxRect d,const EpgProg *p,float y,float h){
   return (GfxRect){l,y,r-l,h};
 }
 static void gd_grade(GfxRect d){
+  static int linha_foco=-1;
   float y0=gd_lin_y(d),bottom=gd_lin_fim(d);
   gd_regua(d,y0-38);
   int vis=gd_vis(d);
@@ -648,10 +649,13 @@ static void gd_grade(GfxRect d){
     if(foc&&pf)fr=gd_cel_rect(d,pf,cur,h);
     if(foc&&foco_grade){
       if(pf&&fr.w>8){
-        /* Ao entrar num programa mais curto, a largura da linha anterior
-         * cortaria o texto vizinho enquanto a mola desce ou sobe. */
-        if(gv_gfoco.w>fr.w){gv_gfoco.w=fr.w;gv_gfoco.vw=0;}
         fr.x+=gv_edge_x;fr.y+=gv_edge_y;
+        /* Ao trocar de canal, alinhe as duas bordas ao novo programa.
+         * A mola horizontal continua entre programas da mesma linha. */
+        if(linha_foco!=i){
+          gv_gfoco.x=fr.x;gv_gfoco.vx=0;
+          gv_gfoco.w=fr.w;gv_gfoco.vw=0;
+        }else if(gv_gfoco.w>fr.w){gv_gfoco.w=fr.w;gv_gfoco.vw=0;}
         gv_linha_foco(gv_glide(&gv_gfoco,fr),NV_R_CARD,1);
       }
       else if(!(!c->np&&guia_canal_epg_estado(c->id)==-1)){
@@ -661,6 +665,7 @@ static void gd_grade(GfxRect d){
         GfxRect linha={gx+gv_edge_x,cur+gv_edge_y,ge-gx-10,h};
         gv_linha_foco(gv_glide(&gv_gfoco,linha),NV_R_CARD,1);
       }
+      linha_foco=i;
     }else if(foc)gv_gfoco.ok=0;
     gd_canal(d,cur,h,c,foc);
     gd_celulas(d,cur,h,c,foc,pf,i);

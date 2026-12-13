@@ -175,6 +175,53 @@ static void format_epg_time(time_t t, char *out, size_t cap) {
 }
 #define CHECK(ok, name) do { if (!(ok)) { fprintf(stderr, "FAIL: %s\n", name); failures++; } else puts("PASS: " name); } while (0)
 
+/* The selected minute is shared by both channels, but their programmes start
+ * 40 minutes apart. Use the next full hour so Left can revisit the first slot
+ * regardless of the host clock's current minute. */
+static void test_offset_grid_focus(GfxRect dock, time_t start) {
+  time_t next = start + 45*60;
+  gv_tmin = gv_tdesl = 60;
+  gv_tfoc = start + 42*60;
+  gv_lin = 0;
+  gv_ch[0].p[0] = (EpgProg){.ini=start+40*60, .fim=start+118*60, .titulo="Match", .desc=""};
+  gv_ch[1].p[0] = (EpgProg){.ini=start, .fim=next, .titulo="News", .desc=""};
+  gv_ch[1].p[1] = (EpgProg){.ini=next, .fim=next+3600, .titulo="Economy", .desc=""};
+  gv_gfoco.ok = 0;
+  gd_grade(dock);
+  float left = gd_cel_rect(dock, &gv_ch[1].p[0], 0, GV_ROW_H).x;
+  float right = gd_px(dock, next) - 10;
+  CHECK(gv_gfoco.x > left && gv_gfoco.x + gv_gfoco.w > right, "upper slot starts and ends later");
+  gv_event(SDLK_DOWN, 0);
+  CHECK(gv_lin == 1 && gv_tfoc == start + 42*60 && gv_prog(gv_focus()) == &gv_ch[1].p[0],
+        "Down selects the 00-45 slot at minute 42");
+  int contained = 1;
+  for (int frame = 1; frame <= 45; frame++) {
+    gv_dt = 1.f/60;
+    gd_grade(dock);
+    int inside = gv_gfoco.w > 8 && fabsf(gv_gfoco.x - left) < .01f &&
+                 gv_gfoco.x + gv_gfoco.w <= right + .01f;
+    contained &= inside;
+    if (frame == 9) CHECK(inside, "offset channel focus clears both titles at 150 ms");
+  }
+  CHECK(contained && fabsf(gv_gfoco.x + gv_gfoco.w - right) < .01f,
+        "offset channel focus stays inside the slot until rest");
+  gv_event(SDLK_RIGHT, 0);
+  gd_grade(dock);
+  float target = gd_px(dock, next);
+  CHECK(gv_lin == 1 && gv_tfoc == next && (anim_politica_reduzida ? gv_gfoco.x == target :
+        gv_gfoco.x > left && gv_gfoco.x < target), "Right follows the horizontal motion policy");
+  for (int frame = 1; frame < 45; frame++) gd_grade(dock);
+  float before = gv_gfoco.x;
+  gv_event(SDLK_LEFT, 0);
+  gd_grade(dock);
+  target = gd_cel_rect(dock, &gv_ch[1].p[0], 0, GV_ROW_H).x;
+  CHECK(gv_lin == 1 && gv_tfoc == start && (anim_politica_reduzida ? gv_gfoco.x == target :
+        gv_gfoco.x > target && gv_gfoco.x < before), "Left follows the horizontal motion policy");
+  gv_tmin = gv_tdesl = 0;
+  gv_tmin_v = 0;
+  gv_lin = 0;
+}
+
 static void test_grid_focus(void) {
   const int minutes[] = {10, 18, 30, 60};
   const time_t start = gd_t_base();
@@ -217,6 +264,10 @@ static void test_grid_focus(void) {
       gv_event(SDLK_UP, 0);
       CHECK(gv_lin == 0 && gv_zone == 0, "Up returns to the previous channel");
     }
+  }
+  for (int mode = 0; mode <= 1; mode++) {
+    anim_politica_reduzida = mode;
+    test_offset_grid_focus(dock, start + 3600);
   }
   gv_ch[0] = saved[0];
   gv_ch[1] = saved[1];
