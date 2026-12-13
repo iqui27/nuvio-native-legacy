@@ -409,20 +409,27 @@ static void vm_tab(SDL_Window *w,const char *dir){
   /* O alvo ganha backdrop: sem ele a cena espera o metadado (teto 1200 ms). */
   G5Item *vm3=vod_item(vod_order[3]);char vm3b[sizeof vm3->backdrop];snprintf(vm3b,sizeof vm3b,"%s",vm3->backdrop);
   if(!vm3->backdrop[0])arte(vm3->backdrop,sizeof vm3->backdrop,"generated-9.png");
-  {int n0=v21_ncam;float tpush=-1,teff0=-1;char p0[480];snprintf(p0,sizeof p0,"%s",v21_ncam?v21_cam[v21_ncam-1].path:"");
+  {int n0=v21_ncam;float tpush=-1,teff0=-1,tfoco=-1,ini=0,ini_ant=0,ant_push=-1;Uint32 pd0=v21_parado_desde;char p0[480];snprintf(p0,sizeof p0,"%s",v21_ncam?v21_cam[v21_ncam-1].path:"");
    tecla(SDLK_RIGHT,0);vm_carimbo();
-   for(int f=0;f<80;f++){quadro();float t=vm_passo(),tr=vm_real();
+   for(int f=0;f<80;f++){ini_ant=ini;ini=vm_real();quadro();float t=vm_passo(),tr=vm_real();
+     /* A espera conta do quadro em que o foco mudou (v21_parado_desde, relogio de parede). */
+     if(tfoco<0&&v21_parado_desde!=pd0)tfoco=(float)(Sint32)(v21_parado_desde-vm_t0);
      if(f<14){
        vm_chk("VM1",red?"entra(reduzido)":"entra",t,v21_foco_de(VOD_ITEM+3),red?vmc_um:vmc_mola1,0,1,.05f);
        vm_chk("VM1",red?"sai(reduzido)":"sai",t,1-v21_foco_de(VOD_ITEM+2),red?vmc_um:vmc_mola1,0,1,.05f);}
      /* VM3: o fundo so troca com o foco parado 300 ms e cruza em 200 ms. */
      V21Camada *c=v21_ncam?&v21_cam[v21_ncam-1]:NULL;
-     if(tpush<0&&(v21_ncam!=n0||(c&&(c->a<1||strcmp(c->path,p0))))){tpush=tr;printf("[VM3] empilha t=%.0fms (espera 300 ms)\n",tr);}
+     if(tpush<0&&(v21_ncam!=n0||(c&&(c->a<1||strcmp(c->path,p0))))){tpush=tr;ant_push=f?ini_ant:tfoco;
+       printf("[VM3] empilha t=%.0fms foco=%.0fms quadro_ant_ini=%.0fms quadro=%.0fms (espera 300 ms)\n",tr,tfoco,f?ini_ant:-1.0f,tr-ini);}
      /* A camada so anda com a arte na GPU: o cruzamento conta do 1o quadro com a > 0. */
      if(tpush>=0&&c&&teff0<0&&c->a>0){teff0=t-gv_dt*1000.0f;printf("[VM3] arte na GPU %.0f ms depois de empilhar\n",tr-tpush);}
      if(teff0>=0&&c){vm_chk("VM3",red?"cruza(reduzido)":"cruza",t-teff0,c->a,red?vmc_um:vmc_lin200,0,1,.05f);if(c->a>=1&&v21_ncam==1&&f>=14)break;}
      SDL_GL_SwapWindow(w);SDL_Delay(8);}
-   vm_n++;if(!(tpush>=300-33&&tpush<=300+120)){vm_fora++;printf("[VM3] espera FORA t=%.0f\n",tpush);}else printf("[VM3] espera ok t=%.0fms (300 ms + 1 quadro)\n",tpush);}
+   /* 300 ms + 1 quadro, qualquer que seja a duracao do quadro: empilha no quadro
+    * que ja passou de 300 ms e o quadro anterior comecou antes dos 300 ms. */
+   {float e=tpush-tfoco,ea=ant_push-tfoco;int ok=tfoco>=0&&tpush>=0&&e>=300-1&&(ea<300);
+    vm_n++;if(!ok){vm_fora++;printf("[VM3] espera FORA empilha=%.0fms quadro_ant=%.0fms (desde o foco)\n",e,ea);}
+    else printf("[VM3] espera ok empilha=%.0fms quadro_ant=%.0fms (300 ms + 1 quadro)\n",e,ea);}}
   snprintf(vm3->backdrop,sizeof vm3->backdrop,"%s",vm3b);
   /* Imagem do 1o quadro da VM1, numa repeticao fora da medicao. */
   tecla(SDLK_LEFT,0);vm_assenta(w,40);tecla(SDLK_RIGHT,0);quadro();
