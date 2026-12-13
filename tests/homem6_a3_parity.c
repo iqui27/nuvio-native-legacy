@@ -450,6 +450,7 @@ static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned
   for (int etapa = 0; etapa < etapas; etapa++) {
     enviarTecla(teclas[etapa]);
     for (int quadro = 0; quadro < 48; quadro++) {
+      const int corteAnterior = gfx_cortar_invisiveis;
       agora += 16;
       renderizarQuadroHome(1.0f / 60.0f, agora);
       printf("[C9] %s etapa=%d quadro=%d fill=%.6f gpu=%.6f rects=%d mist=%.6f",
@@ -459,6 +460,9 @@ static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned
       puts("");
       assert(gfx_fill <= 2.5);
       assert(gfx_fill_gpu <= 2.5);
+      assert(gfx_cortar_invisiveis == corteAnterior);
+      if (rica && (etapa == 0 || etapa == 6) && (quadro == 39 || quadro == 47))
+        assert(gfx_n_rect <= 228);
       if (rica && quadro == 47) {
         GfxRect ancora;
         const M6Medida *medida = m6_medida(M6_RICO);

@@ -10287,7 +10287,12 @@ static void home_desenhar_(Uint32 agora) {
                    ajustes_posteres_deitados());
     int rotuloFora = temRotulo(tipo);
     if (m6FileiraAtiva(r)) {
-      if (y < NV_TELA_H && y + HOME_CAB_H + lh > corte) m6Fileira(r, y, cardY, corte, agora);
+      if (y < NV_TELA_H && y + HOME_CAB_H + lh > corte) {
+        const int anterior = gfx_cortar_invisiveis;
+        if (gfx_recorte_home && tipo == FILEIRA_RICO) gfx_cortar_invisiveis = 1;
+        m6Fileira(r, y, cardY, corte, agora);
+        gfx_cortar_invisiveis = anterior;
+      }
       gfx_opacidade_grupo = grupoFil;
       y += HOME_CAB_H + alturaTotalFil(r) + fileiraGap();
       continue;

@@ -1946,8 +1946,15 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  vec2 k = vec2(uAspect, 1.0);\n"
   "  vec2 p = vUv * k, b0 = uG4p.xy * k, b1 = (uG4p.xy + uG4p.zw) * k;\n"
   "  float q = 1.0 / (max(uG4c0.x, 0.0001) * 1.41421356);\n"
-  "  float ax = 0.5 * (nvErf((p.x - b0.x) * q) - nvErf((p.x - b1.x) * q));\n"
-  "  float ay = 0.5 * (nvErf((p.y - b0.y) * q) - nvErf((p.y - b1.y) * q));\n"
+  "  float ax, ay;\n"
+  "  if (uPar.x > 0.5) {\n"
+  "    vec2 perto = min(p-b0,b1-p)*q;\n"
+  "    ax = 0.5 * (nvErf(perto.x) + 1.0);\n"
+  "    ay = 0.5 * (nvErf(perto.y) + 1.0);\n"
+  "  } else {\n"
+  "    ax = 0.5 * (nvErf((p.x - b0.x) * q) - nvErf((p.x - b1.x) * q));\n"
+  "    ay = 0.5 * (nvErf((p.y - b0.y) * q) - nvErf((p.y - b1.y) * q));\n"
+  "  }\n"
   "  float a = ax * ay * uCor.a;\n"
   "  if (a <= 0.002) discard;\n"
   "  gl_FragColor = nv_dither(uCor.rgb, a);\n"
@@ -3451,7 +3458,13 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     esmaecer_cor_hdr(gfx_hdr_ui, &cr, &cg, &cb, &ca);
   GFX_TR_RECT(r.x, r.y, r.w, r.h);
   if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; }
-  if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && fillGpuArea(r, subAtual) == 0.0) return;
+  if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && !snapAtivo) {
+    const float margem = raio > 0 && PRECISA[modo].sdf ? 1.0f : 0.0f;
+    const GfxRect limite = {r.x + r.w * subAtual[0] - margem, r.y + r.h * subAtual[1] - margem,
+                            r.w * (subAtual[2] - subAtual[0]) + 2 * margem,
+                            r.h * (subAtual[3] - subAtual[1]) + 2 * margem};
+    if (fillGpuArea(limite, (float[4]){0, 0, 1, 1}) == 0.0) return;
+  }
   if (furoAtivo && !giroOn && !miniAtiva && (!snapAtivo || gfx_recorte_login) &&
       telaW == telaRealW && telaH == telaRealH) {
     int ehClear = modo == GFX_COR && !misturaEspecial && raio <= 0.0f &&
@@ -6957,7 +6970,8 @@ void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur
   gfxG4p[2] = box.w / q.w;         gfxG4p[3] = box.h / q.h;
   gfxG4c[0][0] = sig / q.h; gfxG4c[0][1] = gfxG4c[0][2] = gfxG4c[0][3] = 0.0f;
   corRgba(cor, c);
-  gfx_rect(q, 0, GFX_SOMBRA_CX, 0.0f, 0.0f, 0.0f, 0.0f, c[0], c[1], c[2], c[3]);
+  const int larga = gfx_cortar_invisiveis && fminf(card.w, card.h) >= 13.0f * sig;
+  gfx_rect(q, 0, GFX_SOMBRA_CX, 0.0f, larga, 0.0f, 0.0f, c[0], c[1], c[2], c[3]);
 }
 
 static float clamp01Gfx(float val) {
@@ -7029,11 +7043,12 @@ void gfx_sombra_caixa_sob(GfxRect card, float raioPx, float dx, float dy, float 
       { ux2,  uy2,  1.0f, uy3  },
       { 0.0f, uy3,  1.0f, 1.0f },
     };
+    const int larga = gfx_cortar_invisiveis && fminf(card.w, card.h) >= 13.0f * sig;
     int idx;
     for (idx = 0; idx < 8; idx++) {
       if (faixas[idx][2] <= faixas[idx][0] || faixas[idx][3] <= faixas[idx][1]) continue;
       memcpy(subAtual, faixas[idx], sizeof subAtual);
-      gfx_rect(quad, 0, GFX_SOMBRA_CX, 0.0f, 0.0f, 0.0f, 0.0f, corF[0], corF[1], corF[2], corF[3]);
+      gfx_rect(quad, 0, GFX_SOMBRA_CX, 0.0f, larga, 0.0f, 0.0f, corF[0], corF[1], corF[2], corF[3]);
     }
     subAtual[0] = subAtual[1] = 0.0f; subAtual[2] = subAtual[3] = 1.0f;
   }

@@ -14,7 +14,7 @@ phase=${NV_EPESCALA_PHASE:-after}
 python3 - "$w/gfx.c" <<'PY'
 import pathlib,sys
 s=pathlib.Path('src/gfx.c').read_text()
-needle='  if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && fillGpuArea(r, subAtual) == 0.0) return;'
+needle='  if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && !snapAtivo) {'
 assert needle in s
 s=s.replace(needle,'''  if (!miniAtiva) {
     float px=(float)telaW/NV_TELA_W, py=(float)telaH/NV_TELA_H;
