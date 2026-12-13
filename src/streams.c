@@ -3752,6 +3752,32 @@ int stream_primeira_boa(int tentativas) {
   return stream_primeira_boa_sessao(tentativas, nv_perfil_sessao_ler());
 }
 
+int stream_verificar_indice_sessao(int indice, uint64_t sessao) {
+  Conferencia c = { .antecipada = -1, .sessao = sessao };
+  FonteRegraCfg cfgEscopo;
+  int elegivel, ok;
+  fontefalha_filtro(&c.filtro);
+  pthread_mutex_lock(&verTrava);
+  cfgEscopo = regraCfg();
+  c.geracao = listaGeracao;
+  elegivel = nv_perfil_sessao_atual(sessao) && !ordemDoAddon() &&
+             indice >= 0 && indice < n &&
+             (!temServidor() || ehServidor(&lista[indice])) &&
+             fonteregra_no_escopo(&cfgEscopo, ehPlugin(&lista[indice])) &&
+             motivoForaDoAuto(indice, &c.filtro) == MOT_FICA &&
+             !incompatOculta(&lista[indice]) && !excedeDecoder(&lista[indice]);
+  pthread_mutex_unlock(&verTrava);
+  if (!elegivel) return -1;
+  ok = verificarOuParar(indice, &c);
+  if (!ok) falhouUma(indice, &c);
+  pthread_mutex_lock(&verTrava);
+  if (c.abortou || !nv_perfil_sessao_atual(c.sessao) || listaGeracao != c.geracao ||
+      indice >= n || incompatOculta(&lista[indice]) || excedeDecoder(&lista[indice]))
+    ok = 0;
+  pthread_mutex_unlock(&verTrava);
+  return ok ? indice : -1;
+}
+
 int stream_auto_pode_decidir(int preferida, int prefPendente, int prazoPassou, int instantaneo) {
   if (preferida >= 0 && preferida < n && !ehServidor(&lista[preferida]) && temServidor()) preferida = -1;
   FonteautoParcial p;

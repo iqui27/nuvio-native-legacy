@@ -4372,6 +4372,8 @@ static void lembrarFonte(void) {
   Uint32 idade = stream_idade_ms();
   double cred;
   char alvo[64];
+  // Toda sessao encerrada limpa o marcador anterior; so concluiuAgora rearma.
+  proximoConcluido[0] = 0;
   if (ehCanal() || !comVideo) return;
   alvoStream(alvo, sizeof alvo);
   if (erroFonte || video_falhou()) {

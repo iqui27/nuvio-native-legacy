@@ -444,6 +444,10 @@ Uint32 stream_idade_ms(void);
 // (stream_automatico_excluir) e nao sao conferidas de novo.
 int  stream_primeira_boa(int tentativas);
 int stream_primeira_boa_sessao(int tentativas, uint64_t sessao);
+// Verifica exclusivamente uma unica candidata `indice` (modo manual seguindo
+// Next / Play apos fim): nunca testa nem devolve outra release, e recusa
+// "Do addon" (prioridade 3). Devolve `indice` se servir, ou -1.
+int stream_verificar_indice_sessao(int indice, uint64_t sessao);
 // TOCAR ENQUANTO CONFERE (fonteantecipa.h): o indice da candidata que o player
 // ja pode abrir enquanto a conferencia dela roda, e o estado (FA_*). -1 = nada.
 int  stream_antecipada(int *estado);

@@ -338,6 +338,10 @@ int main(void) {
   fontepref_configurar(0, 0, 1, 1);
   CONFERE(fontepref_tocando_semear("tt4000014:1:2") == 0, "cw: Reuse last source off reads no hand choice");
   fontepref_configurar(1, 0, 1, 1);
+  fonte(&v[0], "Torrentio", "", "The.Show.S01E01.1080p.WEB-DL.DDP5.1.H.265-NTb.mkv", 1080);
+  fontepref_tocando("tt4000015:1:1", &v[0]);
+  CONFERE(fontepref_tocando_de("tt4000015:1:2", NULL, 0, NULL, 0) == 1,
+          "next: release-only playing source satisfies fontepref_tocando_de");
 
   // the automatic memory: a bingeGroup match ignores the evidence rule (forte)
   fontepref_definir_perfil(7);
