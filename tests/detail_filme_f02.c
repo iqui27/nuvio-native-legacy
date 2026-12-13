@@ -14,6 +14,9 @@
 //      (sem cartao Friends vazio) e o OK de Your rating continua abrindo;
 //   7. o Desfazer do "Nao e para mim" chega a ilha com o layout de IlhaAcao
 //      (o espelho DetIlhaAcao tinha perdido voltarMantem).
+//   8. o rodape "A seguir" da rolagem nao cai sobre o rotulo da secao
+//      seguinte a 130% (a secao mede NV_TELA_H = 1080/escala de texto), e a
+//      base da Orbita (nome, "OK ...", pontos) nao vaza no topo da seguinte.
 //   bash tests/detail_filme_f02.sh        (SANITIZE=1 para ASan+UBSan)
 #define extras_nota ratingFixture
 #define farolsinal_recomendar recomendarFixture
@@ -194,6 +197,19 @@ static void inicioAncorado(void) {
   }
   gfx_escala_txt_definir(1.0f);
   CONF(ok, "1a secao no mesmo px real a 85%, 100% e 130% (nao invade o hero)");
+  int cabe[3], recorta[3];
+  for (int i = 0; i < 3; i++) {
+    gfx_escala_txt_definir(escalas[i]);
+    float ant = gfx_escala_txt_entrar();
+    cabe[i] = rolagemRodapeCabe();
+    recorta[i] = rolagemFaixaRecorta(SEC_ELENCO);
+    gfx_escala_sair(ant);
+  }
+  gfx_escala_txt_definir(1.0f);
+  CONF(cabe[0] && cabe[1] && !cabe[2],
+       "rodape A seguir so dentro da propria secao: 85% e 100% mantem, 130% nao invade o rotulo da seguinte");
+  CONF(!recorta[0] && !recorta[1] && recorta[2] == (!estiloPalco() && !estiloVitrine()),
+       "130%: cada secao da rolagem empilhada fica na sua faixa (a base da Orbita nao vaza na seguinte)");
 }
 
 static int falaDeEpisodio(const char *s) {

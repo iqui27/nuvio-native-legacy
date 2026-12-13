@@ -11149,7 +11149,14 @@ static void estiloBarraAbas(float a) {
 
 static void desenhaSecao(int r, float a, Uint32 agora) {
   if (corpoSobArte()) return;
-  if (heroSpecAtivo() && desenhaRolagem(r, a)) return;
+  if (heroSpecAtivo()) {
+    int faixa = rolagemFaixaRecorta(r);
+    GfxRecorteAnt ant = {0};
+    if (faixa) ant = gfx_recorte_dentro(0, topoSec[r] - scrollY, NV_TELA_W, NV_TELA_H);
+    int feito = desenhaRolagem(r, a);
+    if (faixa) gfx_recorte_voltar(ant);
+    if (feito) return;
+  }
   if (r==SEC_FRASES || r==SEC_DETALHES) {
     if (secaoN(r)>0) desenhaRodape(r,a*secaoAlpha(r));
     return;

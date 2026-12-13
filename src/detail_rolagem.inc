@@ -304,6 +304,19 @@ static const char *rolagemVazioExplica(int r) {
   }
 }
 
+// O RODAPE DA SECAO ("A seguir", "Numeros da temporada") mora em y+992..1015,
+// medido na pagina de 1080. Cada secao da rolagem mede NV_TELA_H, que encolhe
+// com a escala de texto (1080/1.3 = 831 a 130%): ali o rodape cairia DENTRO
+// da secao seguinte, por cima do rotulo dela. So desenha quando cabe na sua.
+static int rolagemRodapeCabe(void) { return NV_TELA_H >= 1015.0f; }
+// Pelo mesmo motivo, a base de uma secao da Orbita (nome, "OK ...", pontos,
+// y+720..990) vazava para o topo da seguinte acima de ~106%. Na rolagem
+// EMPILHADA cada secao fica na sua faixa; o Palco e a Vitrine desenham uma
+// secao por tela e nao empilham.
+static int rolagemFaixaRecorta(int r) {
+  return !rolagemRodapeCabe() && !estiloPalco() && !estiloVitrine() && r != SEC_TEMPORADAS;
+}
+
 static void rolagemVazio(int r, const CatItem *ci, float y, float a) {
   const char *titulo, *texto, *icone;
   switch (r) {
@@ -1783,7 +1796,7 @@ static int desenhaRolagem(int r, float a) {
   const int *ordem=ordemSecoes();
   for (int o=0, passou=0; o<N_ORDEM; o++) {
     if (ordem[o]==r) { passou=1; continue; }
-    if (passou && secaoPresente(ordem[o]) && y+1015<=NV_TELA_H-NV_SP_TV_SAFE) {
+    if (passou && secaoPresente(ordem[o]) && rolagemRodapeCabe() && y+1015<=NV_TELA_H-NV_SP_TV_SAFE) {
       // No palco com o foco no seletor de secoes, a base e dele: a dica de
       // proxima secao sairia por cima dos chips.
       int seletorPalco=estiloPalco() && nivel && foco.fileira==SEC_ABAS_INFO;
@@ -1803,7 +1816,7 @@ static int desenhaRolagem(int r, float a) {
     }
     const char *numeros=i18n("Números da temporada");
     float tw=fminf(600,txt_largura(ROL_TXT(CAPTION_STRONG),numeros)+2);
-    if (y+1015<=NV_TELA_H-NV_SP_TV_SAFE && y+978>=NV_SP_TV_SAFE) {
+    if (rolagemRodapeCabe() && y+1015<=NV_TELA_H-NV_SP_TV_SAFE && y+978>=NV_SP_TV_SAFE) {
       float x=ROL_X+ROL_W-tw;
       rolagemTexto(ROL_TXT(CAPTION_STRONG),numeros,NV_C_GLASS_FG_66,x,y+992,tw,0,a);
       if (!rolagemTransitando())
