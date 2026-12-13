@@ -98,6 +98,11 @@
 
 // Ganchos fracos da camada de voz (#31) para manter os testes isolados do
 // Resolver e da Tela 7 sem puxar farolvozui.c / farolbusca.c / sistexto.c.
+extern void companionui_busca_reset(void) __attribute__((weak));
+extern int companionui_busca_folha(void) __attribute__((weak));
+extern int companionui_busca_evento(const SDL_Event *e) __attribute__((weak));
+extern int companionui_busca_atualizar(float dt, Uint32 agora, int *abriu, int *voltar) __attribute__((weak));
+extern void companionui_busca_desenhar(Uint32 agora, float alpha) __attribute__((weak));
 __attribute__((weak)) int  farolvozui_disponivel(void) { return 0; }
 __attribute__((weak)) const char *farolvozui_rotulo_botao(void) { return FT_ACAO_FALAR; }
 __attribute__((weak)) const char *farolvozui_icone_botao(void) { return "aj_mic"; }
@@ -261,6 +266,7 @@ void resolver_teste_esquecer(void) {
   farolenvioui_esquecer();
   aberto = 0; entrada = 0.0f; fase = 0; foco = 0; envN = 0; envModo = 0; envNoAr = 0; rolo = 0; temFalha = 0;
   acharVoltaFoco = 0; farolachaui_reset(); farolvozui_reset();
+  if (companionui_busca_reset) companionui_busca_reset();
   if (ESCOLHA_LIGADA()) farolescolhaui_reset();
   diagTentativa = 0; pedidoTentativa = 0; diagUsaTentativa = 0;
   luz = luzAlvo = seguraMs = respiraMs = 0.0f; segura = 0; sondaCancelada = 0;
@@ -1050,6 +1056,7 @@ static void abrir(void) {
   diagUsaTentativa = 0;
   acharVoltaFoco = 0;
   farolachaui_reset();
+  if (companionui_busca_reset) companionui_busca_reset();
   farolvozui_reset();
   if (ESCOLHA_LIGADA()) farolescolhaui_reset();
   segura = 0;
@@ -1091,6 +1098,7 @@ void resolver_abrir_escolha(void) {
 static void fechar(void) {
   farolconsentui_fechar();
   farolenvioui_fechar();
+  if (companionui_busca_reset) companionui_busca_reset();
   farolvozui_fechar();
   if (ESCOLHA_LIGADA()) farolescolhaui_fechar();
   if (segura || sonda_no_ar()) {
@@ -1288,6 +1296,7 @@ void resolver_evento(const SDL_Event *e) {
   }
   if (farolvozui_ativo()) {
     int pediuVoltar = 0, abriuAchados = 0;
+    if (companionui_busca_evento && companionui_busca_evento(e)) return;
     farolvozui_evento(e, &pediuVoltar, &abriuAchados);
     if (abriuAchados) fase = RESOLVER_FASE_ACHAR;
     else if (pediuVoltar) voz_voltar_fase();
@@ -1418,7 +1427,9 @@ void resolver_atualizar(float dt, Uint32 agora) {
     }
     if (farolvozui_ativo()) {
       int abriuAchados = 0, pediuVoltar = 0;
-      farolvozui_atualizar(dt, agora, &abriuAchados, &pediuVoltar);
+      if (!companionui_busca_atualizar ||
+          !companionui_busca_atualizar(dt, agora, &abriuAchados, &pediuVoltar))
+        farolvozui_atualizar(dt, agora, &abriuAchados, &pediuVoltar);
       if (abriuAchados) fase = RESOLVER_FASE_ACHAR;
       else if (pediuVoltar) voz_voltar_fase();
     } else if (fase == RESOLVER_FASE_ACHAR) {
@@ -1833,11 +1844,14 @@ void resolver_desenhar(Uint32 agora) {
     gfx_cor((GfxRect){ bx + bw * 2.0f,oy + 64.0f, bw, 2.0f }, 0.0f, 0.61f, 0.36f, 1.00f, 0.75f * a);
     gfx_cor((GfxRect){ bx + bw * 3.0f,oy + 64.0f, bw, 2.0f }, 0.0f, 0.89f, 0.30f, 1.00f, 0.75f * a);
   }
-  if (farolvozui_ativo()) farolvozui_desenhar(ox, oy, a, agora);
+  int folhaVoz = farolvozui_ativo() && companionui_busca_folha &&
+                 companionui_busca_folha() && companionui_busca_desenhar;
+  if (farolvozui_ativo() && !folhaVoz) farolvozui_desenhar(ox, oy, a, agora);
   else if (fase == RESOLVER_FASE_SINTOMA) desenha_sintoma(a);
   else if (fase == RESOLVER_FASE_CADEIA || fase == RESOLVER_FASE_VEREDITO) desenha_testes(a);
   else if (fase == RESOLVER_FASE_ACHAR) farolachaui_desenhar(ox, oy, a, agora);
   else if (fase == RESOLVER_FASE_ESCOLHA) farolescolhaui_desenhar(ox, oy, a, agora);
   else desenha_envio(a);
+  if (folhaVoz) companionui_busca_desenhar(agora, a);
   gfx_escala_sair(escAnt);
 }

@@ -880,6 +880,18 @@ int main(void) {
   n = companion_dispositivos(disps, 4);
   assert(n == 1 && strcmp(disps[0].celId, "cel1") == 0);
 
+  // Companion-first respeita o perfil ativo, inclusive com um celular online.
+  mkPerfilAtivo = 1;
+  mk_ws_injetar("{\"t\":\"presenca\",\"geracao\":1,\"celulares\":["
+                "{\"celId\":\"cel1\",\"nome\":\"Jo\",\"escopo\":\"perfil\",\"perfilDono\":2,\"on\":1,\"visivel\":1}]}");
+  companion_atualizar(4450u);
+  assert(!companion_convidar_perfil(COMP_MOTIVO_GRUPO, buf, sizeof buf) && !buf[0]);
+  mkPerfilAtivo = 2;
+  assert(companion_convidar_perfil(COMP_MOTIVO_GRUPO, buf, sizeof buf) && !strcmp(buf, "Jo"));
+  mkInfantil = 1;
+  assert(!companion_convidar_perfil(COMP_MOTIVO_BUSCA, buf, sizeof buf) && !buf[0]);
+  mkInfantil = mkPerfilAtivo = 0;
+
   /* 6. Chamar via WS -> push_resultado(dispararPush: 1) -> falls back to POST /push/chamar! */
   assert(companion_chamar_celular("cel1", "chamar_busca") == 1);
   assert(mkHttpPushCnt == 0);

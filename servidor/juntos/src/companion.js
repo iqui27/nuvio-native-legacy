@@ -81,6 +81,7 @@ const TEXTOS = {
     homeSub: "Quando você abrir uma busca, um vídeo ou uma sala na TV, os controles aparecem aqui.",
     abrirBusca: "Abrir busca na TV",
     tvChamando: "A TV está chamando você.",
+    votacaoLocal: "No mesmo Wi-Fi, digite o endereço e o código da TV ou leia o QR para votar.",
     fecharAviso: "Entendi",
     ativarAvisos: "Ativar avisos",
     ativandoAvisos: "Ativando…",
@@ -291,6 +292,7 @@ const TEXTOS = {
     homeSub: "When you open search, playback, or a room on the TV, controls appear here.",
     abrirBusca: "Open search on TV",
     tvChamando: "Your TV is calling you.",
+    votacaoLocal: "On the same Wi-Fi, enter the TV address and code or scan the QR code to vote.",
     fecharAviso: "Got it",
     ativarAvisos: "Enable alerts",
     ativandoAvisos: "Enabling…",
@@ -501,6 +503,7 @@ const TEXTOS = {
     homeSub: "Cuando abras una búsqueda, un video o una sala en la TV, los controles aparecerán aquí.",
     abrirBusca: "Abrir búsqueda en la TV",
     tvChamando: "La TV te está llamando.",
+    votacaoLocal: "En la misma red Wi-Fi, escribe la dirección y el código de la TV o escanea el QR para votar.",
     fecharAviso: "Entendido",
     ativarAvisos: "Activar avisos",
     ativandoAvisos: "Activando…",
@@ -757,7 +760,10 @@ self.addEventListener("notificationclick", (event) => {
       for (const c of lista) {
         try {
           const u = new URL(c.url);
-          if ((u.pathname.startsWith("/c") || u.pathname.startsWith("/g")) && "focus" in c) return c.focus();
+          if ((u.pathname.startsWith("/c") || u.pathname.startsWith("/g")) && "focus" in c) {
+            if (alvo === "/c#votacao") c.postMessage({ t: "votacao_local" });
+            return c.focus();
+          }
         } catch {}
       }
       if (self.clients.openWindow) return self.clients.openWindow(alvo);
@@ -1162,7 +1168,7 @@ const st = {
   textoLocal: "",
   posLocal: 0,
   posBaseEm: 0,
-  chamado: null,
+  chamado: location.hash === "#votacao" ? { motivo: "chamar_grupo" } : null,
   salaUrl: "",
   salaSalaId: "",
   pedindoSala: false,
@@ -1524,7 +1530,8 @@ function tratarMensagemWs(m) {
   }
   if (m.t === "chamado") {
     st.chamado = m;
-    if (m.motivo === "chamar_resenha") st.tab = "resenha";
+    if (m.motivo === "chamar_busca") st.tab = "controle";
+    else if (m.motivo === "chamar_resenha") st.tab = "resenha";
     else if (m.motivo === "chamar_diario") st.tab = "letterboxd";
     else if (m.motivo === "convite_grupo") st.tab = "grupo";
     render();
@@ -2602,6 +2609,7 @@ function render() {
   const old = document.activeElement;
   const oldAct = old?.dataset?.act;
   const oldId = old?.id;
+  const enderecoLocal = $("enderecoLocal")?.value;
 
   if (!st.cred && st.tab === "controle") {
     app.innerHTML = '<header><div><b class="place">' + ic("tv") + ' ' + esc(T.tituloApp) + '</b></div></header>' +
@@ -2624,8 +2632,13 @@ function render() {
 
   let banner = "";
   if (st.chamado && st.cred && s.status === "ativo") {
-    banner = '<div class="call-banner" role="status"><b>' + ic("bell") + ' ' + esc(T.tvChamando) + '</b>' +
+    const local = st.chamado.motivo === "chamar_grupo";
+    banner = '<div class="call-banner" role="status"><b>' + ic("bell") + ' ' + esc(local ? T.votacaoLocal : T.tvChamando) + '</b>' +
       '<button type="button" data-act="fechar-chamado">' + esc(T.fecharAviso) + '</button></div>';
+    if (local) {
+      banner += '<form id="votacaoLocal" class="stack"><input id="enderecoLocal" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="' + esc(T.votacaoLocal) + '" placeholder="192.168.1.10:12345/abcdefgh">' +
+        '<button class="primary" type="submit">' + esc(T.entrarSala) + '</button></form>';
+    }
   }
 
   let corpo = "";
@@ -2674,6 +2687,7 @@ function render() {
     renderAbas(restrito) +
     '<div class="phone-body">' + banner + corpo + renderRodapeAcoes() + '</div>';
 
+  if (enderecoLocal && $("enderecoLocal")) $("enderecoLocal").value = enderecoLocal;
   if (oldAct) document.querySelector('[data-act="' + CSS.escape(oldAct) + '"]')?.focus({ preventScroll: true });
   else if (oldId && $(oldId)) $(oldId).focus({ preventScroll: true });
 }
@@ -2748,7 +2762,34 @@ document.addEventListener("input", (ev) => {
   }
 });
 
+navigator.serviceWorker?.addEventListener("message", (event) => {
+  if (event.data?.t !== "votacao_local") return;
+  st.chamado = { motivo: "chamar_grupo" };
+  render();
+});
+
 document.addEventListener("submit", (ev) => {
+  // O endereço é digitado e aberto no aparelho. Não passa pelo relay.
+  if (ev.target.id === "votacaoLocal") {
+    ev.preventDefault();
+    const campo = $("enderecoLocal");
+    const endereco = campo.value.trim().replace(/^http:\\/\\//i, "");
+    const partes = endereco.match(/^([0-9.]+):([0-9]{4,5})\\/([a-z0-9]{8})$/i);
+    if (partes) {
+      const ip = partes[1].split(".").map(Number);
+      const lan = ip[0] === 10 || (ip[0] === 172 && ip[1] >= 16 && ip[1] <= 31) ||
+        (ip[0] === 192 && ip[1] === 168) || (ip[0] === 100 && ip[1] >= 64 && ip[1] <= 127);
+      if (lan && ip.length === 4 && ip.every(n => n <= 255) && ip.join(".") === partes[1] &&
+          +partes[2] > 1024 && +partes[2] <= 65535) {
+        location.assign("http://" + endereco);
+        return;
+      }
+    }
+    campo.setCustomValidity(T.votacaoLocal);
+    campo.oninput = () => campo.setCustomValidity("");
+    campo.reportValidity();
+    return;
+  }
   if (ev.target.id === "pairForm") { ev.preventDefault(); resgatarCodigo(); }
   else if (ev.target.id === "grupoForm") { ev.preventDefault(); entrarGrupo(); }
   else if (ev.target.id === "gSugerirForm") {
@@ -2803,7 +2844,12 @@ document.addEventListener("click", async (ev) => {
 
   if (act === "desconectar") { desconectarLocal(""); return; }
   if (act === "ativar-avisos") { ativarAvisos(); return; }
-  if (act === "fechar-chamado") { st.chamado = null; render(); return; }
+  if (act === "fechar-chamado") {
+    if (location.hash === "#votacao") history.replaceState(null, "", location.pathname + location.search);
+    st.chamado = null;
+    render();
+    return;
+  }
   if (act === "ir-parear") { st.tab = "controle"; render(); return; }
   if (act === "usar-novo-codigo") { desconectarLocal(""); st.codigoForm = fmtCod(CODIGO_URL); render(); return; }
   if (act === "manter-tv") {

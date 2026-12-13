@@ -474,6 +474,16 @@ test("assinar push (validacoes SSRF/chaves), chamar push (allowlist, sem vazar P
   const txtDec = JSON.stringify(dec);
   assert.ok(!txtDec.includes("busca-secreta-123") && !txtDec.includes("9876") && !txtDec.includes("minha-senha-secreta"));
 
+  const chamadaGrupo = await apiTv("tok-a", "POST", "/v1/companion/push/chamar", {
+    tvId: TV_A, celId, motivo: "chamar_grupo",
+  });
+  assert.equal(chamadaGrupo.body.enviados, 1);
+  const conviteGrupo = JSON.parse(new TextDecoder().decode(
+    await descriptografarWebPushParaTeste(ch.uaKP.privateKey, ch.p256dh, ch.auth, ultimoPushBody)
+  ));
+  assert.equal(conviteGrupo.motivo, "chamar_grupo");
+  assert.equal(conviteGrupo.url, "/c#votacao");
+
   // HTTP 410 remove assinatura automaticamente de companion_push.
   pushStatus = 410;
   const ch410 = await apiTv("tok-a", "POST", "/v1/companion/push/chamar", {
@@ -483,8 +493,8 @@ test("assinar push (validacoes SSRF/chaves), chamar push (allowlist, sem vazar P
   const lista2 = await apiTv("tok-a", "GET", `/v1/companion/dispositivos?tvId=${TV_A}`);
   assert.equal(lista2.body.dispositivos[0].pushAtivo, 0);
 
-  // Rate limit 10/min por conta em push/chamar (2 ja foram usados acima, +8 ok, 11o -> 429).
-  for (let i = 0; i < 8; i++) {
+  // Rate limit 10/min por conta em push/chamar (3 ja foram usados acima, +7 ok, 11o -> 429).
+  for (let i = 0; i < 7; i++) {
     assert.equal((await apiTv("tok-a", "POST", "/v1/companion/push/chamar", { tvId: TV_A, motivo: "chamar_central" })).status, 200);
   }
   assert.equal((await apiTv("tok-a", "POST", "/v1/companion/push/chamar", { tvId: TV_A, motivo: "chamar_central" })).status, 429);
