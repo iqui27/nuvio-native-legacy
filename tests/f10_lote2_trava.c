@@ -15,6 +15,7 @@
 #include "juntos.h"
 #include "juntosui.h"
 #include <math.h>
+#include <time.h>
 
 static JsMotor sala;
 static int naSala, vidro, relogios, folha, foco, tituloVisto, progresso, pedido, avisoPin;
@@ -74,6 +75,47 @@ static void abrir(int juntos) {
   travaui_atualizar(.016f, 10);
   travaui_desenhar(10);
 }
+
+static void testarTravasMistas(void) {
+  int idx, t, e;
+  trava_definir_conta("mista");
+  assert(trava_aplicar_servidor(
+    "{\"rev\":1,\"travas\":["
+    "{\"id\":\"casa\",\"serie\":\"tt11280740\",\"pin\":1,\"membros\":["
+    "{\"pessoa\":\"nuvio:mista\",\"estado\":1,\"t\":2,\"e\":3},"
+    "{\"pessoa\":\"nuvio:mista:2\",\"estado\":1,\"t\":2,\"e\":2}]},"
+    "{\"id\":\"amigo\",\"serie\":\"tt11280740\",\"pin\":0,\"membros\":["
+    "{\"pessoa\":\"nuvio:mista\",\"estado\":1,\"t\":2,\"e\":3},"
+    "{\"pessoa\":\"nuvio:amigo\",\"estado\":1,\"t\":2,\"e\":2}]}]}", 1));
+  assert(trava_da_serie("tt11280740", 1, NULL, 0) == 2);
+  abrir(1);
+  fixo = (long long)time(NULL) - 601;
+  trava_relogio(relogioFixo);
+  tecla(SDLK_RETURN);
+  trava_relogio(NULL);
+  assert(trava_por_id("amigo")->nLic == 1);
+  tecla(SDLK_RETURN);
+  assert(!travaui_pediu_reproduzir_fora(&idx, &t, &e));
+  assert(travaui_segura("tt11280740", 0, 2, 4, NULL, NULL) && travaui_pin_ativo());
+  tecla(SDLK_ESCAPE);
+  // A autorização do amigo também vale apenas para a trava dele.
+  assert(trava_licenca_responder("amigo", "nuvio:mista", "T2E4", 1));
+  tecla(SDLK_RETURN);
+  assert(travaui_pin_ativo());
+  tecla('2'); tecla('2'); tecla('2'); tecla('2');
+  travaui_atualizar(.016f, 40);
+  assert(travaui_pediu_reproduzir_fora(&idx, &t, &e) && idx == 0 && t == 2 && e == 4);
+
+  trava_invalidar_autorizacoes();
+  assert(trava_apagar("casa"));
+  assert(trava_licenca_pedir("amigo", 2, 4));
+  assert(trava_licenca_ativa(trava_por_id("amigo"), "nuvio:mista", 2, 4, fixo + 601) == 1);
+  abrir(0);
+  tecla(SDLK_RETURN);
+  assert(!travaui_pin_ativo() && travaui_pediu_reproduzir_fora(&idx, &t, &e));
+  puts("Travas mistas: PIN da casa exigido após 601 s e após licença do amigo. Só amigo mantém prazo.");
+}
+
 int main(void) {
   assert(getenv("NUVIO_DADOS"));
   dados_iniciar(getenv("NUVIO_DADOS"));
@@ -165,6 +207,7 @@ int main(void) {
   tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_RETURN);
   assert(saidas == 1 && !travaui_aberta());
   assert(!travaui_segura("tt11280740", 0, 2, 4, NULL, NULL));
+  testarTravasMistas();
   puts("P-23 T41b e espera convencional, vidro e sólido: ok");
   return 0;
 }

@@ -138,7 +138,6 @@ static char aviso[200];
 static int espT, espE, espQuem[TRAVA_MEMBROS], espN, espComPin, espTemAmigo;
 static int espJuntos;
 static int licPedidaEsp;
-static char espFeedback[180];
 // A IDENTIDADE DA ESPERA aberta pela pagina do titulo: o id do titulo e o ciclo
 // da pagina (detail_ciclo) de quando a trava segurou. "Assistir mesmo assim" so
 // vale para ESSA pagina; a liberacao sai com ela (travaui_pediu_liberacao).
@@ -590,7 +589,6 @@ int travaui_abrir_espera(int idxCat, int t, int e) {
   espT = t; espE = e;
   ultimoLibIdx = -1;
   licPedidaEsp = 0;
-  espFeedback[0] = 0;
   espTemAmigo = 0;
   ni = trava_da_serie(serie, trava_perfil_ativo(), ix, TRAVA_MAX);
   for (i = 0; i < ni; i++) {
@@ -606,7 +604,7 @@ int travaui_abrir_espera(int idxCat, int t, int e) {
   if (!escolhida && ni > 0) escolhida = trava_i(ix[0]);
   snprintf(espImdb, sizeof espImdb, "%s", ci->imdb);
   espCiclo = detail_aberto() && detail_indice() == idxCat ? detail_ciclo() : 0;
-  espComPin = !espTemAmigo && membrosComPin(com, TRAVA_MEMBROS) > 0;
+  espComPin = membrosComPin(com, TRAVA_MEMBROS) > 0;
   comecar(TU_ESPERA);
 #ifndef TESTE_TRAVAUI
   // O app sai da sala logo depois desta chamada. Guarde a origem da
@@ -990,12 +988,15 @@ static void acao(int k) {
       int idxBtn = 0;
       if (k == idxBtn++) {
         if (espJuntos && lic == -1) return;
-        if (lic == 1) assistirMesmoAssim();
-        else {
+        if (lic == 1) {
+          // A licença do amigo (inclusive por prazo) só vale para a trava dele.
+          // Reconfira as travas da casa antes de liberar o episódio inteiro.
+          int com[TRAVA_MEMBROS];
+          if (espTemAmigo && membrosComPin(com, TRAVA_MEMBROS)) abrirPinPara(PIN_ALVO_ASSISTIR);
+          else assistirMesmoAssim();
+        } else {
           travarede_pedir_licenca(idTrava, espT, espE);
           licPedidaEsp = 1;
-          snprintf(espFeedback, sizeof espFeedback, "%s",
-                   i18n("Pedido de licença enviado · aguarde a resposta na ilha (ou 10 min)."));
           ilha_avisar("trava:licenca", ILHA_INFO, "aj_send", i18n("Pedido de licença enviado"), 4000u, 0);
         }
       } else if (temOnline && k == idxBtn++) {
@@ -1536,7 +1537,7 @@ static const char *iconeAcao(int k) {
   { int lic = licencaStatusEsp();
     int temOnline = amigosOnlineEspN(NULL, 0) > 0;
     int idxBtn = 0;
-    if (k == idxBtn++) return lic == 1 ? "aj_play" : "aj_send";
+    if (k == idxBtn++) return lic == 1 ? (espComPin ? "aj_key-round" : "aj_play") : "aj_send";
     if (temOnline && k == idxBtn++) return "aj_users";
     if (!ativoInfantil() && k == idxBtn++) return "aj_settings-2";
     return NULL; }
@@ -1845,11 +1846,11 @@ static void desenhaEspera(float a, Uint32 agora) {
   ry = y + TU_PAD + TU_ESP_ARTE_H + 34.0f;
   if (espTemAmigo) {
     int lic = licencaStatusEsp();
-    const char *fb = lic == 1
-      ? "Licença concedida · você pode assistir agora."
-      : (lic == -1 || licPedidaEsp)
-        ? "Pedido de licença enviado · aguarde a resposta na ilha (ou 10 min)."
-        : (espFeedback[0] ? espFeedback : "Com amigos, peça licença antes de passar na frente.");
+    const char *fb = i18n("Com amigos, peça licença antes de passar na frente.");
+    if (lic == 1)
+      fb = espComPin ? i18n("Digite o PIN de 4 dígitos") : i18n("Licença concedida · você pode assistir agora.");
+    else if (lic == -1 || licPedidaEsp)
+      fb = espComPin ? i18n("Pedido de licença enviado") : i18n("Pedido de licença enviado · aguarde a resposta na ilha (ou 10 min).");
     float ar, ag, ab;
     acentoRGB(&ar, &ag, &ab);
     gfx_cor((GfxRect){ x + TU_PAD, ry + 8.0f, 10.0f, 10.0f }, .5f,
