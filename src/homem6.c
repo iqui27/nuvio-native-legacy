@@ -286,10 +286,10 @@ GfxRect m6_caixa_brilho(GfxRect c) {
 }
 
 void m6_brilho_estavel(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa) {
-  m6_brilho_sob(capa, capaFoco, tex, texAsp, alfa, 0);
+  m6_brilho_sob(capa, capaFoco, tex, texAsp, alfa, 0, 0);
 }
 
-void m6_brilho_sob(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa, int opaco) {
+void m6_brilho_sob(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, float alfa, int opaco, int residual) {
   if (!tex || alfa <= 0.003f) return;
   GfxRect b = m6_caixa_brilho(capa);
   GfxRect bf = m6_caixa_brilho(capaFoco.w > 1.0f && capaFoco.h > 1.0f ? capaFoco : capa);
@@ -298,7 +298,8 @@ void m6_brilho_sob(GfxRect capa, GfxRect capaFoco, GLuint tex, float texAsp, flo
   if (!vaga) return;
   const int recortar = opaco && !gfx_transformado() && !gfx_modos_desligados;
   if (recortar) {
-    const float margem = NV_R_CONTAINER + 2.0f;
+    const float margem = residual && gfx_px_por_unidade() >= 1.0f ?
+        NV_R_CONTAINER * (1.0f - sqrtf(0.5f)) + 3.0f : NV_R_CONTAINER + 2.0f;
     GfxRect interior = {capa.x + margem, capa.y + margem, capa.w - 2 * margem, capa.h - 2 * margem};
     gfx_furo_definir(&interior);
   }

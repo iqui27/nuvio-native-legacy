@@ -5360,16 +5360,22 @@ static float m6DinHeroAlfa(void) {
 }
 
 static int m6InterioresRicos(Uint32 agora, GfxRect *furos) {
-  const int linha = foco.fileira;
+  int linha = foco.fileira;
   if (!gfx_recorte_home || focoHero || linha < 0 || linha >= nFileiras ||
       fileiras[linha].tipo != FILEIRA_RICO || m6EstiloFil(linha) != M6_RICO ||
       heroTrailerNoCartao || detail_progresso() != 0 || trailercinema_t(&heroCinema) != 0 ||
-      !fileirasVistasEm || agora - fileirasVistasEm > 1500u || !filNAntes[linha] ||
-      revela_entra(filEntraEm[linha], 0, agora) != 1.0f) return 0;
+      !fileirasVistasEm || agora - fileirasVistasEm > 1500u) return 0;
   const float topo = topoFileiras(), corte = corteFileiras();
   float y = topo - scrollY + bordaPag.x;
   for (int indice = 0; indice < linha; indice++)
     y += HOME_CAB_H + alturaTotalFil(indice) + fileiraGap();
+  if (y + HOME_CAB_H < corte || alfaFileiraHome(linha, y, topo, corte) != 1.0f) {
+    y += HOME_CAB_H + alturaTotalFil(linha) + fileiraGap();
+    linha++;
+    if (linha >= nFileiras || fileiras[linha].tipo != FILEIRA_RICO ||
+        m6EstiloFil(linha) != M6_RICO) return 0;
+  }
+  if (!filNAntes[linha] || revela_entra(filEntraEm[linha], 0, agora) != 1.0f) return 0;
   const M6Medida medida = m6MedFil(linha);
   if (y >= NV_TELA_H || y + HOME_CAB_H + medida.h <= corte ||
       alfaFileiraHome(linha, y, topo, corte) != 1.0f) return 0;
@@ -9981,7 +9987,7 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
           kb.arte && !kb.verTudo &&
           !heroTrailerNoCartao && gfx_opacidade_grupo == 1.0f && kb.r.y >= corte;
       m6_brilho_sob(m6_capa(kb.estilo, kb.r, kb.f), m6_capa(kb.estilo, rFoco, 1.0f),
-                    bt, ba, bA * gfx_opacidade_grupo, opaco);
+                    bt, ba, bA * gfx_opacidade_grupo, opaco, !focada && kb.estilo == M6_RICO);
     }
     if (focada && bc[0] >= 0) gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte); }
   M6Cartao kf; const char *arteF = NULL; int temF = 0;

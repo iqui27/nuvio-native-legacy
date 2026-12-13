@@ -445,8 +445,9 @@ static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned
     assert(fil_definir_tipo("ficcao", FIL_TIPO_RICO));
   }
   prepararHome(dirDados, HOME_LAYOUT_DINAMICA, 0, 0, &agora);
-  const SDL_Keycode teclas[] = {SDLK_DOWN, SDLK_DOWN, SDLK_RIGHT};
-  for (int etapa = 0; etapa < 3; etapa++) {
+  const SDL_Keycode teclas[] = {SDLK_DOWN, SDLK_DOWN, SDLK_RIGHT, SDLK_LEFT, SDLK_RIGHT, SDLK_LEFT, SDLK_UP};
+  const int etapas = rica ? (int)(sizeof teclas / sizeof teclas[0]) : 3;
+  for (int etapa = 0; etapa < etapas; etapa++) {
     enviarTecla(teclas[etapa]);
     for (int quadro = 0; quadro < 48; quadro++) {
       agora += 16;
@@ -461,10 +462,13 @@ static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned
       if (rica && quadro == 47) {
         GfxRect ancora;
         const M6Medida *medida = m6_medida(M6_RICO);
+        assert(!strcmp(home_fileira_focada(), etapa == 0 || etapa == 6 ? "destaques" : "ficcao"));
+        assert(home_coluna_focada() == (etapa == 2 || etapa == 4));
         assert(home_ancora_foco(&ancora));
         assert(fabsf(ancora.w - medida->fw) < 0.01f && fabsf(ancora.h - medida->fh) < 0.01f);
       }
-      if (saidaDir && *saidaDir && (quadro == 5 || quadro == 47 || (rica && etapa == 1 && quadro == 10))) {
+      if (saidaDir && *saidaDir && (quadro == 5 || quadro == 47 || (rica && etapa == 1 && quadro == 10) ||
+                                    (rica && etapa == 6 && (quadro == 6 || quadro == 7)))) {
         char nome[768];
         snprintf(nome, sizeof nome, "%s/%s-%d-%d.png", saidaDir, rica ? "rica" : "dinamica", etapa, quadro);
         lerFbo(buf);
