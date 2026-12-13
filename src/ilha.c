@@ -204,6 +204,17 @@ static int priorDoTipo(int tipo) {
   return tipo == ILHA_ERRO ? ILHA_P1 : tipo == ILHA_ACENTO ? ILHA_P2 : ILHA_P3;
 }
 
+// O "SEM INTERNET" E UM ESTADO, NAO UM ALERTA: ilhasinais.c o poe como P1 de
+// 60 min na chave "rede". Com a regra "P1 nao cede", a confirmacao de uma
+// acao do usuario (Nao e para mim, Salvar, Assistido — com o Desfazer) ficava
+// ate uma hora atras dele, sem nunca aparecer. A resposta ao usuario passa na
+// frente desse aviso passivo (e so dele: um P1 de verdade — addon, conta,
+// reproducao — continua sem ser furado), e ele volta logo depois.
+static int redePassiva(const Aviso *a) {
+  return !strcmp(a->chave, "rede") && a->prior == ILHA_P1;
+}
+static int acaoDoUsuario(const Aviso *a) { return !strcmp(a->chave, SALVAR_CHAVE); }
+
 const char *ilha_forte(char *dst, size_t tam, const char *s) {
   snprintf(dst, tam, ILHA_FORTE "%s" ILHA_FORTE, s ? s : "");
   return dst;
@@ -282,7 +293,8 @@ void ilha_avisar_ex(const IlhaAvisoEx *e) {
   a.ponto = e->ponto; a.dispensavel = e->dispensavel;
   a.ordem = a.revisao = ++ordemSeq;
   if (!temCur || !strcmp(cur.chave, a.chave) ||
-      (a.prior == ILHA_P1 && cur.prior > ILHA_P1)) ilha_ok_cancelar();
+      (a.prior == ILHA_P1 && cur.prior > ILHA_P1) ||
+      (acaoDoUsuario(&a) && redePassiva(&cur))) ilha_ok_cancelar();
   // Mesma chave na tela: troca no lugar e renova o prazo.
   if (temCur && !strcmp(cur.chave, a.chave)) {
     a.ordem = cur.ordem;
@@ -304,6 +316,20 @@ void ilha_avisar_ex(const IlhaAvisoEx *e) {
     juntarCentral();
     return;
   }
+  // A ACAO DO USUARIO TIRA O "SEM INTERNET" DA TELA: ele volta para a frente
+  // da fila com o prazo que faltava (ja foi lido; nao recomeca a hora).
+  // Voltando a rede antes, ilhasinais troca a mesma chave "rede" na fila
+  // ("Internet de volta" ou ilha_retirar): o aviso velho nao reaparece.
+  if (acaoDoUsuario(&a) && redePassiva(&cur)) {
+    Sint32 resta = curAte ? (Sint32)(curAte - SDL_GetTicks()) : 1;
+    if (resta > 0) {
+      if (curAte) cur.ms = (unsigned)resta;
+      enfileirar(&cur);
+    }
+    cur = a; curAte = 0;
+    juntarCentral();
+    return;
+  }
   enfileirar(&a);
   juntarCentral();
 }
@@ -317,10 +343,17 @@ void ilha_avisar(const char *chave, int tipo, const char *icone,
 }
 
 static void proximo(void) {
+  int i, vez = 0;
   temCur = 0;
   if (nFila > 0) {
-    cur = fila[0];
-    memmove(fila, fila + 1, sizeof fila[0] * (size_t)(nFila - 1));
+    // O "SEM INTERNET" NA FRENTE DA FILA CEDE A VEZ ao primeiro que espera
+    // atras dele e nao pode esperar uma hora: um P1 de verdade ou a acao do
+    // usuario (ver redePassiva). A ordem entre eles e a da fila.
+    if (redePassiva(&fila[0]))
+      for (i = 1; i < nFila; i++)
+        if (fila[i].prior == ILHA_P1 || acaoDoUsuario(&fila[i])) { vez = i; break; }
+    cur = fila[vez];
+    memmove(fila + vez, fila + vez + 1, sizeof fila[0] * (size_t)(nFila - vez - 1));
     nFila--;
     temCur = 1; curAte = 0;
   }
