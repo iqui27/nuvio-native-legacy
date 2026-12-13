@@ -1825,6 +1825,13 @@ static void erroResumoSemUrl(const char *err, char *dst, size_t n) {
 static void erroCausaDoPlayer(void) {
   const char *err = video_erro_texto();
   int http = 0, causa = fontesonda_causa(err, &http);
+#ifdef NV_WEBOS_HLS_TEST
+  if (err && !strncmp(err, "HLS: ", 5)) {
+    snprintf(erroTitulo, sizeof erroTitulo, "%s", "HLS playback failed");
+    snprintf(erroDica, sizeof erroDica, "%s", "Turn off HLS (experimental) and reopen the video to try the previous conversion method.");
+    return;
+  }
+#endif
   if (xtream_url_limitada(video_url_atual()) && err &&
       (strstr(err, "403") || strstr(err, "458") || strstr(err, "509"))) {
     snprintf(erroTitulo, sizeof erroTitulo, "%s", i18n("Esta linha está em uso em outra tela"));

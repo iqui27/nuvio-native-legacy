@@ -92,6 +92,12 @@ void dts_engine_cancel(DtsEngine *e) { (void)e; }
 void dts_engine_destroy(DtsEngine *e) { free(e); }
 const char *dts_engine_error(DtsEngine *e) { (void)e; return "DTS conversion not built"; }
 int dts_engine_open_demux(DtsEngine *e,const char *u,const char *h) { (void)e;(void)u;(void)h; return -1; }
+#ifdef NV_WEBOS_HLS_TEST
+void dts_engine_hls_read_ahead(DtsEngine *e,int mib) { (void)e;(void)mib; }
+int dts_engine_hls_audio(DtsEngine *e,int s,const char *l,const DtsTrack *h,int a,int d) {
+  (void)e;(void)s;(void)l;(void)h;(void)a;(void)d;return -1;
+}
+#endif
 void *dts_engine_avformat(DtsEngine *e) { (void)e; return NULL; }
 int64_t dts_engine_size(DtsEngine *e) { (void)e; return -1; }
 void dts_engine_interrupt(DtsEngine *e,int on) { (void)e; (void)on; }
@@ -318,6 +324,9 @@ struct DtsEngine {
   int64_t ext_base_ns;   /* this source's start minus the other's (MPEG-TS starts at ~1.4 s) */
   struct DtsEngine *ext, *parent;
   int fx_mib;                /* ring of this reader in MiB (0: g_fx_cap_mib) */
+#ifdef NV_WEBOS_HLS_TEST
+  int hls_read_ahead;        /* use the full per-reader ring on webOS HLS */
+#endif
   int ext_stream, ext_have, ext_eof;
   int ext_force;   /* donor stream + 1 chosen in the menu; 0 = by language */
   int ext_dts_off; /* donor-only policy; ordinary/native/DV audio is unchanged */
@@ -845,7 +854,11 @@ static uint64_t fx_now_ms(void) { return clock_ns(CLOCK_MONOTONIC)/1000000u; }
  * read-ahead, and a jump outside it restarts the one request. The Samsung
  * remux and the external donor (open_demux, its own fx_mib ring) keep the
  * short adaptive read-ahead. */
+#ifdef NV_WEBOS_HLS_TEST
+static int fx_long(const DtsEngine *e) { return e->source_stream || e->conv_stream || e->hls_read_ahead; }
+#else
 static int fx_long(const DtsEngine *e) { return e->source_stream || e->conv_stream; }
+#endif
 /* An MP4 converted with audio from another source (owner, 17/11: only there;
  * any other conversion and the TV player's path as before). */
 static int ext_mp4(const DtsEngine *e) {
@@ -929,7 +942,14 @@ static int fx_abortable(const DtsEngine *e) { return fx_long(e) || e->parent; }
  * started, at least 2 MiB. A probe that only needs the header and the Cues
  * then costs a few MiB, not a full ring, at each jump. */
 static int64_t fx_ahead(DtsEngine *e) {
+#ifdef NV_WEBOS_HLS_TEST
+  /* webOS HLS grows like the short readers: the TV player holds its own
+   * segments, and the request before its first seek (segments from the start
+   * of the file) or a jump soon after must not fill the whole ring. */
+  if(fx_long(e) && !e->hls_read_ahead) return FX_CAP-FX_HIST;
+#else
   if(fx_long(e)) return FX_CAP-FX_HIST;
+#endif
   int64_t used=e->pos>e->fx_from?e->pos-e->fx_from:0, a=2*used;
   if(a<2*1024*1024) a=2*1024*1024;
   if(a>FX_CAP-FX_HIST) a=FX_CAP-FX_HIST;
@@ -1940,8 +1960,26 @@ void dts_engine_buffer_info(DtsEngine *e,DtsBufferInfo *b) {
   memset(b,0,sizeof *b);
   if(!e)return;
   pthread_mutex_lock(&e->range_lock);
+#ifdef NV_WEBOS_HLS_TEST
+  if(e->hls_read_ahead && e->sp_n) {
+    b->http_workers=1;
+    b->received_bytes=e->metrics.range_bytes;
+    b->capacity_bytes=SP_BUDGET;
+    for(int i=0;i<SP_SLOTS;i++) {
+      if(!e->sp_slot[i].state)continue;
+      int idx=e->sp_slot[i].idx, size=e->sp_size[idx];
+      int64_t start=e->sp_pos[idx], end=start+size;
+      if(size>b->capacity_bytes)b->capacity_bytes=size;
+      if(e->sp_slot[i].state==2 && end>e->pos)
+        b->ready_bytes+=end-(start>e->pos?start:e->pos);
+    }
+  } else
+#endif
   if(fx_long(e)) {
     b->http_workers=e->http_workers;
+#ifdef NV_WEBOS_HLS_TEST
+    b->received_bytes=e->metrics.range_bytes;
+#endif
     b->position=e->pos;b->total=e->total;b->capacity_bytes=e->fx_buf?e->fx_cap:0;
     if(e->fx_req<0 && e->pos>=e->fx_lo && e->pos<=e->fx_hi)b->ready_bytes=e->fx_hi-e->pos;
     else if(e->pf_buf && e->pos>=e->pf_lo && e->pos<e->pf_hi) {
@@ -2391,14 +2429,22 @@ static int ext_configure_conv(DtsEngine *e,AVStream *as) {
   if(!e->dec) return fail(e,"External audio: decoder allocation",0);
   avcodec_parameters_to_context(e->dec,ap);
   e->dec->pkt_timebase=as->time_base;
-  /* The core is enough for a lossy output and costs far less CPU on a TV. */
-  if(ap->codec_id==AV_CODEC_ID_DTS) av_opt_set_int(e->dec->priv_data,"core_only",1,0);
-  if((r=avcodec_open2(e->dec,decoder,NULL))<0) return fail(e,"External audio: decoder open",r);
   const AVCodec *encoder=g_surround_ac3?avcodec_find_encoder(AV_CODEC_ID_AC3):NULL;
   int out_channels=2;
   if(encoder) { int in=ap->ch_layout.nb_channels; out_channels=(in==0 || in>2)?6:2; }
   else encoder=avcodec_find_encoder(AV_CODEC_ID_AAC);
   if(!encoder) return fail(e,"External audio: encoder absent",0);
+  /* The core is enough for a lossy output and costs far less CPU on a TV. */
+  if(ap->codec_id==AV_CODEC_ID_DTS) av_opt_set_int(e->dec->priv_data,"core_only",1,0);
+  if(nv_dts_truehd_codec(avcodec_get_name(ap->codec_id)) &&
+     (ap->ch_layout.nb_channels==0 || ap->ch_layout.nb_channels>out_channels)) {
+    AVChannelLayout mix={0};
+    if(out_channels==6) mix=(AVChannelLayout)AV_CHANNEL_LAYOUT_5POINT1;
+    else av_channel_layout_default(&mix,out_channels);
+    av_opt_set_chlayout(e->dec->priv_data,"downmix",&mix,0);
+    av_channel_layout_uninit(&mix);
+  }
+  if((r=avcodec_open2(e->dec,decoder,NULL))<0) return fail(e,"External audio: decoder open",r);
   e->enc=avcodec_alloc_context3(encoder);
   if(!e->enc) return fail(e,"External audio: encoder allocation",0);
   e->enc->codec_id=encoder->id;
@@ -2450,6 +2496,27 @@ static void ext_audio_only_start(DtsEngine *x,AVStream *as) {
     x->total>0?x->total/1048576.0:0);
   fflush(stdout);
 }
+#ifdef NV_WEBOS_HLS_TEST
+int dts_engine_hls_audio(DtsEngine *e,int stream,const char *langs,const DtsTrack *hint,
+                         int audio_only,int allow_dts) {
+  if(!e || !e->fmt)return -1;
+  e->dts_off=!allow_dts;
+  e->ext_dts_off=!allow_dts;
+  snprintf(e->ext_langs,sizeof e->ext_langs,"%s",langs?langs:"");
+  int chosen=stream;
+  if(chosen<0 && hint) {
+    dts_engine_external_track_hint(e,hint->stream_index,hint->language,hint->codec,hint->channels,hint->title);
+    chosen=ext_hint_pick(e,e->fmt);
+  }
+  if(chosen<0)chosen=ext_pick(e,e->fmt);
+  if(chosen<0 || (unsigned)chosen>=e->fmt->nb_streams ||
+     !ext_convertible(e,e->fmt->streams[chosen]->codecpar))return -1;
+  for(unsigned i=0;i<e->fmt->nb_streams;i++)
+    if((int)i!=chosen)e->fmt->streams[i]->discard=AVDISCARD_ALL;
+  if(audio_only)ext_audio_only_start(e,e->fmt->streams[chosen]);
+  return chosen;
+}
+#endif
 
 static double ext_fps(const AVStream *s) {
   AVRational r=s->avg_frame_rate.num>0?s->avg_frame_rate:s->r_frame_rate;
@@ -2710,9 +2777,11 @@ static int configure_audio(DtsEngine *e,int core) {
     out_channels=fixed==2 || in_channels==0 || in_channels>2 ? 6 : 2;
   } else encoder=avcodec_find_encoder(AV_CODEC_ID_AAC);
   if(!encoder) return fail(e,"Audio encoder absent",0);
-  if(ap->codec_id==AV_CODEC_ID_TRUEHD && (ap->ch_layout.nb_channels==0 || ap->ch_layout.nb_channels>6)) {
-    AVChannelLayout mix=out_channels==6 ? (AVChannelLayout)AV_CHANNEL_LAYOUT_5POINT1
-                                        : (AVChannelLayout)AV_CHANNEL_LAYOUT_STEREO;
+  if(nv_dts_truehd_codec(avcodec_get_name(ap->codec_id)) &&
+     (ap->ch_layout.nb_channels==0 || ap->ch_layout.nb_channels>out_channels)) {
+    AVChannelLayout mix={0};
+    if(out_channels==6) mix=(AVChannelLayout)AV_CHANNEL_LAYOUT_5POINT1;
+    else av_channel_layout_default(&mix,out_channels);
     av_opt_set_chlayout(e->dec->priv_data,"downmix",&mix,0);
     av_channel_layout_uninit(&mix);
   }
@@ -3054,6 +3123,9 @@ int dts_engine_open_demux(DtsEngine *e,const char *url,const char *headers) {
   memset(&e->metrics,0,sizeof(e->metrics));
   e->pos=0; e->total=-1; e->cache_size=0; e->has_core=0;
   e->remux=1; e->conv_stream=0; e->range_bytes=RANGE_BYTES_DV; e->range_slots=RANGE_SLOTS_DV;
+#ifdef NV_WEBOS_HLS_TEST
+  if(e->hls_read_ahead)e->fx_cap=(int64_t)e->hls_read_ahead<<20;
+#endif
   e->final_url[0]=0; e->final_cross=0; e->passthrough=0;
   e->demux_eof=e->decoder_eof=e->resampler_eof=e->encoder_sent_eof=e->timeline=0;
   if (cancelled(e)) return fail(e,"Cancelled",0);
@@ -3108,6 +3180,11 @@ int dts_engine_open_demux(DtsEngine *e,const char *url,const char *headers) {
   return 0;
 }
 void *dts_engine_avformat(DtsEngine *e) { return e?e->fmt:NULL; }
+#ifdef NV_WEBOS_HLS_TEST
+void dts_engine_hls_read_ahead(DtsEngine *e,int mib) {
+  if(e)e->hls_read_ahead=mib>=4 && mib<=256?mib:0;
+}
+#endif
 void dts_engine_interrupt(DtsEngine *e,int on) {
   if(!e) return;
   __atomic_store_n(&e->interrupt,on?1:0,__ATOMIC_RELAXED);
