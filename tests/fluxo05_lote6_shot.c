@@ -193,7 +193,23 @@ static void progresso_limpar(void){
  * passa a frente; duas comedias viram «Perdido em Marte» e «O Grande Truque»
  * (Ficção científica / Suspense), com as artes cw/ da lib. */
 static int marte,truque;
+/* Inventario antes do cw_fixture: V-13..V-18 seguem a ordem das pranchas
+ * (Suspense primeiro, «Rua sem Saída» na 3a posicao, 24 titulos). */
+static G5Item *inv_antes_cw,*inv_cw;static int inv_antes_n;
+static void inv_trocar(G5Item *de){
+  memcpy(inventory,de,(size_t)count*sizeof *inventory);fallout=-1;
+  for(int i=0;i<count;i++)if(!strcmp(inventory[i].name,"Fallout 4K"))fallout=i;
+  assert(fallout>=0);build_groups();vod_reindex();
+}
+static void ordem_pranchas_v13(int liga){
+  assert(inv_antes_cw&&inv_antes_n==count&&!episodes_mode);
+  if(liga){if(!inv_cw)inv_cw=malloc((size_t)count*sizeof *inv_cw);assert(inv_cw);
+    memcpy(inv_cw,inventory,(size_t)count*sizeof *inv_cw);inv_trocar(inv_antes_cw);}
+  else inv_trocar(inv_cw);
+}
 static void cw_fixture(void){
+  if(!inv_antes_cw){inv_antes_n=count;inv_antes_cw=malloc((size_t)count*sizeof *inv_antes_cw);assert(inv_antes_cw);
+    memcpy(inv_antes_cw,inventory,(size_t)count*sizeof *inv_antes_cw);}
   G5Item *novo=calloc(count,sizeof *novo);assert(novo);int n=0;
   for(int pass=0;pass<2;pass++)for(int i=0;i<count;i++){int drama=!strcmp(inventory[i].group,"FILMES: Drama");if(drama==!pass)novo[n++]=inventory[i];}
   assert(n==count);memcpy(inventory,novo,count*sizeof *novo);free(novo);
@@ -685,7 +701,9 @@ int main(int argc,char **argv){
     captura(w,dir,spec_de(&V10));
     assert(focus==VOD_ITEM&&vod_hero==0&&nav<0);
   }
-  if(tem(&V13)||tem(&V14)||tem(&V15)||tem(&V16)||tem(&V17)||tem(&V18)){leave_episodes_shot();progresso_limpar();}
+  int ordem_v13=0;
+  if(tem(&V13)||tem(&V14)||tem(&V15)||tem(&V16)||tem(&V17)||tem(&V18)){leave_episodes_shot();progresso_limpar();
+    if(inv_antes_cw){ordem_pranchas_v13(1);ordem_v13=1;}}
   if(tem(&V14)){
     /* V-14: a categoria ativa («Suspense») esta a caminho (start(7) em voo);
      * o catalogo fica na tela e o horizonte diz «· carregando». */
@@ -750,6 +768,7 @@ int main(int argc,char **argv){
         SDL_GL_SwapWindow(w);SDL_Delay(8);}
     }
   }
+  if(ordem_v13)ordem_pranchas_v13(0);
   if(tem(&V12)||tem(&V11)){leave_episodes_shot();progresso_limpar();kids_ligar();}
   if(tem(&V12)){
     /* V-12: Kids sem nada liberado (o catalogo e todo sem classificacao ou
