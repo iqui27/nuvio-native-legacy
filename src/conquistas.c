@@ -826,7 +826,7 @@ static void chave_item(int id, char *s, size_t tam) {
     if (caca_info((jorIdx + 1) % caca_n(), &seguinte)) {
       char chave[96];
       caca_chave(seguinte.tipo, seguinte.alvo, seguinte.lista, chave, sizeof chave);
-      snprintf(s, tam, "jornada:%s/a-seguir", chave);
+      snprintf(s, tam, "jornada:%s/lateral", chave);
     }
   } else if (id > 0 && id <= B_PAPEL_ATOR && fixos[id])
     snprintf(s, tam, "%s", fixos[id]);
