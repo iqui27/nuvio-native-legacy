@@ -4383,7 +4383,9 @@ static void lembrarFonte(void) {
   }
   cred = credEfetivo();
   if (concluiuAgora(cred)) {
-    fontevolta_esquecer_alvo(alvo, sessao_usuario(), perfis_ativo(), "titulo concluido"); return;
+    fontevolta_esquecer_alvo(alvo, sessao_usuario(), perfis_ativo(), "titulo concluido");
+    lembrarProximoDoConcluido();
+    return;
   }
 #ifdef NV_TPK
   /* The saved link keeps the hash (owner 24/11/2026, log 24): a source whose
