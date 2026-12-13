@@ -754,6 +754,12 @@ static void apertar_ok_app(void) {
   app_resolver_despachar(&evento);
 }
 
+static void tecla_resolver_app(SDL_Keycode k) {
+  SDL_Event evento = { .type = SDL_KEYDOWN };
+  evento.key.keysym.sym = k;
+  app_resolver_despachar(&evento);
+}
+
 // O OK longo executa no KEYUP: depois de apertar_ok(), soltar conclui o
 // toque (ou a versao duravel, se o segurar ja venceu no atualizar).
 static void soltar_ok(void) {
@@ -1644,6 +1650,40 @@ int main(void) {
   assert(resolver_pedido_acao() == FAROL_A_DESLIGAR_HDR);
   assert(resolver_pedido_persistir() == 1);
   assert(!resolver_aberto());
+
+  // ----------------------------------------------------------- cenario 29
+  // Devin r4905933822 (SN04): no veredito sem fonte, "Buscar outra opção"
+  // (Pencil: Find something else) abre o Achar o que ver no proprio Resolver
+  // pelo despacho real do app; nunca Ajustes > tempo de espera das fontes.
+  // Voltar devolve ao veredito com o foco no mesmo botao.
+  {
+    ResolverFatos semSaida;
+    zerar();
+    memset(&semSaida, 0, sizeof semSaida);
+    semSaida.addonsQtd = 3;
+    snprintf(semSaida.addonsMotivo, sizeof semSaida.addonsMotivo, "%s", "Falha");
+    resolver_teste_fatos(&semSaida);
+    memset(&fx, 0, sizeof fx);
+    farolregra_fatos_iniciar(&fx);
+    fx.addonsQtd = 3;
+    fx.addonsMotivo = 1;
+    fx.addonsMudos = 0;
+    fx.vazaoMbps = 38;
+    resolver_teste_fatos_farol(&fx);
+    resolver_abrir_diagnostico();
+    resolver_teste_testar(RES_S_NAO_COMECA);
+    assert(resolver_fase() == RESOLVER_FASE_VEREDITO);
+    tecla_resolver_app(SDLK_RIGHT);
+    assert(resolver_foco() == RESOLVER_B_SEC);
+    apertar_ok_app();
+    assert(resolver_aberto() && resolver_fase() == RESOLVER_FASE_ACHAR);
+    assert(c_ajustesFontesN == 0 && c_menuFechouN == 0 && tela == TELA_AJUSTES);
+    assert(resolver_pedido() == RESOLVER_PEDIU_NADA);
+    tecla_resolver_app(SDLK_ESCAPE);
+    assert(resolver_aberto() && resolver_fase() == RESOLVER_FASE_VEREDITO);
+    assert(resolver_foco() == RESOLVER_B_SEC && c_ajustesFontesN == 0);
+    resolver_fechar();
+  }
 
   puts("farol_resolver: producao ok");
   return 0;

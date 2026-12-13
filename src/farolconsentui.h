@@ -31,6 +31,8 @@ void farolconsentui_esquecer(void);
 void farolconsentui_evento(const SDL_Event *e);
 void farolconsentui_atualizar(float dt);
 void farolconsentui_desenhar(float ox, float oy, float a);
+// Desenho na tela real: encaixa a grade 1920x1080 no celular em retrato.
+void farolconsentui_desenhar_tela(float a);
 
 // Inspecao / testes
 int  farolconsentui_foco(void);

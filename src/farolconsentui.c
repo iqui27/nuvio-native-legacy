@@ -204,3 +204,18 @@ void farolconsentui_desenhar(float ox, float oy, float a) {
   if ((tela == FCUI_FECHADO ? telaSaindo : tela) == FCUI_FOLHA) folha(ox, oy, alfa);
   else pergunta(ox, oy, alfa);
 }
+
+// Para quem desenha direto na tela real (Explorar): no celular em retrato a
+// grade 1920x1080 encolhe ate caber na largura, centrada como no Resolver, e os
+// alvos do ponteiro seguem a mesma escala. Na TV e o desenho de sempre.
+void farolconsentui_desenhar_tela(float a) {
+  float fit = NV_TELA_W / NV_TELA_BASE_W, ant;
+  if (fit >= 1.0f) {
+    farolconsentui_desenhar(0.0f, 0.0f, a);
+    return;
+  }
+  ant = gfx_escala();
+  gfx_escala_sair(fit);
+  farolconsentui_desenhar(0.0f, (NV_TELA_H / fit - NV_TELA_BASE_H) * 0.5f, a);
+  gfx_escala_sair(ant);
+}

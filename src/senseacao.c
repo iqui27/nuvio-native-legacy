@@ -611,6 +611,18 @@ static int itemSeguroParaPerfil(const CatItem *ci) {
   return 1;
 }
 
+// O titulo confirmado na previa pela identidade estavel (id + tipo), nunca pelo
+// indice: o catalogo pode ter sido trocado depois da previa e o indice antigo
+// hoje aponta para outro titulo. 0 = o titulo nao esta mais no catalogo.
+static int copiarTituloConfirmado(const SenseTitulo *st, CatItem *ci) {
+  int idx;
+  if (!st || !st->imdb[0] || !ci) return 0;
+  if (cat_copiar_por_id) return cat_copiar_por_id(st->imdb, st->tipo, ci);
+  if (!cat_indice_por_imdb || !cat_copiar_item) return 0;
+  idx = cat_indice_por_imdb(st->imdb);
+  return idx >= 0 && cat_copiar_item(idx, ci) && !strcmp(ci->imdb, st->imdb);
+}
+
 // ------------------------------------------------------ catalog matcher ------
 static int tokenRelevante(const char *tok) {
   static const char *const STOP[] = {
@@ -3090,12 +3102,11 @@ int senseacao_executar_acao(SenseResposta *resp) {
     int addCount = 0;
     for (int i = 0; i < nC && undoAtual.nSalvos < SENSE_UNDO_ITEMS; i++) {
       CatItem ci;
-      int idx = (cands[i].catIndice >= 0) ? cands[i].catIndice
-        : (cat_indice_por_imdb && cands[i].imdb[0] ? cat_indice_por_imdb(cands[i].imdb) : -1);
       memset(&ci, 0, sizeof ci);
-      if (idx >= 0 && cat_copiar_item && cat_copiar_item(idx, &ci)) {
+      if (copiarTituloConfirmado(&cands[i], &ci)) {
         // usa item completo do catalogo
       } else if (cands[i].imdb[0] && cands[i].titulo[0]) {
+        memset(&ci, 0, sizeof ci);
         copiarTxt(ci.imdb, sizeof ci.imdb, cands[i].imdb);
         copiarTxt(ci.tipo, sizeof ci.tipo, cands[i].tipo[0] ? cands[i].tipo : "movie");
         copiarTxt(ci.titulo, sizeof ci.titulo, cands[i].titulo);
@@ -5561,13 +5572,10 @@ static void filtrarBlocosPorPolitica(SenseResposta *r) {
     int w = 0;
     for (int i = 0; i < bl->nTitulos; i++) {
       SenseTitulo *st = &bl->titulos[i];
-      int idx = st->catIndice;
-      if (idx < 0 && st->imdb[0]) idx = cat_indice_por_imdb(st->imdb);
-      if (idx >= 0) {
-        CatItem ci;
-        if (cat_copiar_item(idx, &ci) && !itemSeguroParaPerfil(&ci))
-          continue;
-      }
+      CatItem ci;
+      int achou = st->imdb[0] ? copiarTituloConfirmado(st, &ci)
+                              : st->catIndice >= 0 && cat_copiar_item(st->catIndice, &ci);
+      if (achou && !itemSeguroParaPerfil(&ci)) continue;
       if (w != i) bl->titulos[w] = *st;
       w++;
     }

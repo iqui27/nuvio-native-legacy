@@ -63,6 +63,7 @@ extern int  farolconsentui_visivel(void) __attribute__((weak));
 extern void farolconsentui_evento(const SDL_Event *e) __attribute__((weak));
 extern void farolconsentui_atualizar(float dt) __attribute__((weak));
 extern void farolconsentui_desenhar(float ox, float oy, float a) __attribute__((weak));
+extern void farolconsentui_desenhar_tela(float a) __attribute__((weak));
 extern void farolachaui_abrir(int tipo, int maxMin, unsigned semente) __attribute__((weak));
 extern void farolachaui_definir_expandido(int ativo) __attribute__((weak));
 extern int  farolachaui_evento(const SDL_Event *e, int *pediuVoltar, int *pediuAbrir) __attribute__((weak));
@@ -2397,8 +2398,8 @@ void explorar_desenhar(Uint32 agora) {
   else desenharViz();
   int consentimento = farolconsentui_visivel ? farolconsentui_visivel()
                                             : farolconsentui_aberto && farolconsentui_aberto();
-  if (consentimento && farolconsentui_desenhar)
-    farolconsentui_desenhar(0.0f, 0.0f, 1.0f);
+  if (consentimento && farolconsentui_desenhar_tela)
+    farolconsentui_desenhar_tela(1.0f);
 }
 
 int explorar_quer_sair(void) {

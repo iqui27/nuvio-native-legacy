@@ -144,7 +144,7 @@ enum {
 // do addonguia); A_PLAYER_EXT = a fonte falha sai para o player externo.
 // A_FAROL = a acao FAROL_A_* sai como pedido para o app executar com
 // farolacao_rede_executar (issue #34 — as 4 acoes da Onda 2).
-enum { A_NADA = 0, A_REPETIR, A_FONTES, A_ENVIAR, A_DEBRID, A_PLAYER_EXT, A_ISOLAR, A_FAROL };
+enum { A_NADA = 0, A_REPETIR, A_FONTES, A_ENVIAR, A_DEBRID, A_PLAYER_EXT, A_ISOLAR, A_FAROL, A_ACHAR };
 // O que a fase 2 mostra.
 enum { M_NADA = 0, M_ENVIANDO, M_ENVIADO, M_FALHOU, M_LISTA };
 
@@ -1049,7 +1049,7 @@ static void diagnosticar(int s) {
   preparar();
   if (soDiagnostico && sem_fontes()) {
     pPrim = A_REPETIR;
-    pSec = A_FONTES;
+    pSec = A_ACHAR;
   }
   if (soDiagnostico && rede_curta() && pPrimF == FAROL_A_FONTE_MENOR) {
     if (ff.temFonteMenor <= 0) pPrimF = FAROL_A_BUFFER_MAIOR;
@@ -1319,6 +1319,14 @@ static void despachar(int fa, int ped) {
 // outras acoes nao muda nada.
 static void aplicar(int a, int fa, int longo) {
   pedidoTentativa = 0;
+  // SN04 "Buscar outra opção" (Pencil: Find something else): nenhuma fonte tem
+  // o titulo, entao abre o Achar o que ver; Voltar devolve ao veredito.
+  if (a == A_ACHAR) {
+    acharVoltaFoco = B_SEC;
+    farolachaui_abrir(FA_NAO_VI, FAROL_ACHA_CURTO_PADRAO, 0u);
+    fase = RESOLVER_FASE_ACHAR;
+    return;
+  }
   // Farol #17: isola o add-on lento por 24 h (anel, arquivo e ilha com Desfazer
   // ficam com farolacao_addon). Recusado no OK (outro fio, teto): testa de novo.
   if (a == A_ISOLAR) {
@@ -1514,6 +1522,11 @@ void resolver_evento(const SDL_Event *e) {
         return;
       }
       if (pediuVoltar) {
+        if (acharVoltaFoco == B_SEC) {
+          fase = RESOLVER_FASE_VEREDITO;
+          foco = B_SEC;
+          return;
+        }
         ir_fase(RESOLVER_FASE_SINTOMA);
         if ((acharVoltaFoco >= B_ACHAR_0 && acharVoltaFoco <= B_ACHAR_3) ||
             acharVoltaFoco == B_ACHAR_VOZ)

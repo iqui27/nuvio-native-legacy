@@ -1,5 +1,6 @@
 // Testes unitarios do motor de intencoes e acoes reversiveis (Nuvio Sense Onda 2).
 #include "../src/senseacao.h"
+#include "../src/senseoverlay.h"
 #include "../src/catalogo.h"
 #include "../src/farol.h"
 #include "../src/farolconsent.h"
@@ -74,6 +75,16 @@ int cat_copiar_item(int indice, CatItem *saida) {
   if (indice < 0 || indice >= mockCatN || !saida) return 0;
   *saida = mockCat[indice];
   return 1;
+}
+// Identidade estavel (id + tipo), como catalogo.c: nunca o indice.
+int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida) {
+  if (!id || !*id || !saida) return 0;
+  for (int i = 0; i < mockCatN; i++)
+    if (!strcmp(mockCat[i].imdb, id) && (!tipo || !*tipo || !strcmp(mockCat[i].tipo, tipo))) {
+      *saida = mockCat[i];
+      return 1;
+    }
+  return 0;
 }
 
 // Perfis / privacidade / rede
@@ -308,6 +319,75 @@ static void esperarPronto(SenseResposta *out) {
     usleep(5000);
   }
   assert(0 && "timeout esperando senseacao_estado");
+}
+
+// Devin r4905933702: o catalogo e trocado entre a previa da lista (SN06) e o
+// Criar. O indice antigo do 1o titulo passa a apontar para "Os Suspeitos", ja
+// salvo em outra lista. So os titulos confirmados (id + tipo) entram, e cada um
+// e revalidado pela politica do perfil atual; nada ocupa o lugar de ninguem.
+static void testar_lista_previa_catalogo_trocado(void) {
+  SenseResposta r;
+  SenseTitulo previa[SENSE_TITULOS_MAX];
+  int nPrevia = 0, suspense, criada, kS, k0, k1;
+  popularCatalogo();
+  memset(&mockSalvos, 0, sizeof mockSalvos);
+  memset(mockCats, 0, sizeof mockCats);
+  memset(mockCatDeImdb, 0, sizeof mockCatDeImdb);
+  mockConsent = FAROL_CONSENT_SO_TV;
+  mockInfantil = 0;
+  assert(senseacao_pedir("Cria uma lista de ficção científica") > 0);
+  for (int i = 0; i < 100 && senseacao_overlay_estado(&r) != SENSE_EST_PRONTO; i++) usleep(5000);
+  assert(senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
+  for (int b = 0; b < r.nBlocos; b++) {
+    const SenseBloco *bl = &r.blocos[b];
+    if (bl->tipo != SENSE_B_ACAO) continue;
+    assert(bl->acaoTipo == SENSE_AC_CRIAR_LISTA && !bl->acaoExecutada);
+    nPrevia = bl->nTitulos;
+    memcpy(previa, bl->titulos, sizeof previa[0] * (size_t)nPrevia);
+    break;
+  }
+  assert(nPrevia >= 2 && sorg_n_categorias() == 0);
+  for (int i = 0; i < nPrevia; i++) assert(strcmp(previa[i].imdb, "tt1392214"));
+  k0 = previa[0].catIndice;
+  assert(k0 >= 0 && k0 != 2 && !strcmp(mockCat[k0].imdb, previa[0].imdb));
+
+  // Catalogo novo: "Os Suspeitos" no indice antigo do 1o titulo, ja salvo em
+  // "Suspense"; o 2o titulo virou 18 anos e o perfil agora e infantil.
+  CatItem troca = mockCat[k0];
+  mockCat[k0] = mockCat[2];
+  mockCat[2] = troca;
+  snprintf(mockCat[k0].genero, sizeof mockCat[k0].genero, "Suspense");
+  suspense = sorg_criar_categoria("Suspense");
+  kS = cat_indice_por_imdb("tt1392214");
+  assert(kS == k0);
+  mockSalvos.salvo[kS] = 1;
+  mockCatDeImdb[kS] = suspense;
+  k1 = cat_indice_por_imdb(previa[1].imdb);
+  assert(k1 >= 0);
+  snprintf(mockCat[k1].classificacao, sizeof mockCat[k1].classificacao, "18");
+  mockInfantil = 1;
+
+  assert(senseacao_overlay_lista(r.geracao, 1));
+  mockInfantil = 0;
+  assert(sorg_n_categorias() == 2);
+  criada = sorg_categoria_id(1);
+  assert(criada > 0 && criada != suspense);
+  assert(mockSalvos.salvo[kS] == 1 && mockCatDeImdb[kS] == suspense);
+  k0 = cat_indice_por_imdb(previa[0].imdb);
+  assert(k0 == 2 && mockSalvos.salvo[k0] == 1 && mockCatDeImdb[k0] == criada);
+  assert(mockSalvos.salvo[k1] == 0 && mockCatDeImdb[k1] == 0);
+  for (int i = 2; i < nPrevia; i++) {
+    int k = cat_indice_por_imdb(previa[i].imdb);
+    assert(k >= 0 && mockSalvos.salvo[k] == 1 && mockCatDeImdb[k] == criada);
+  }
+
+  assert(senseacao_desfazer() == 1);
+  assert(mockSalvos.salvo[kS] == 1 && mockCatDeImdb[kS] == suspense);
+  popularCatalogo();
+  memset(&mockSalvos, 0, sizeof mockSalvos);
+  memset(mockCats, 0, sizeof mockCats);
+  memset(mockCatDeImdb, 0, sizeof mockCatDeImdb);
+  puts("  lista: previa confirmada por id + tipo com catalogo trocado: ok");
 }
 
 static void testar_quantidade_na_comparacao(void) {
@@ -603,6 +683,7 @@ int main(void) {
   testar_quantidade_com_dois_batman();
   testar_sequencia_offline();
   testar_montagens_utf8();
+  testar_lista_previa_catalogo_trocado();
 
   mockIdioma = IDIOMA_EN;
   senseacao_resolver_local("Como configurar legendas?", &r);
