@@ -64,7 +64,6 @@ typedef struct {
 } Programa;
 static Programa progs[GFX_NMODOS];
 static Programa progCartaoM6;
-static Programa progBrilhoGauss;
 static Programa progVidroLogin;
 static int fundoLoginHighp;
 static int vidroLoginAtivo;
@@ -1997,6 +1996,16 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    gl_FragColor = c * 0.125;\n"
   "    return;\n"
   "  }\n"
+  "  if (uPar.x > 1.5) {\n"
+  "    vec2 d = uG4p.xy;\n"
+  "    vec4 c = texture2D(uTex, vUv) * 0.1633;\n"
+  "    c += (texture2D(uTex, vUv + d)     + texture2D(uTex, vUv - d))     * 0.1531;\n"
+  "    c += (texture2D(uTex, vUv + d*2.0) + texture2D(uTex, vUv - d*2.0)) * 0.1224;\n"
+  "    c += (texture2D(uTex, vUv + d*3.0) + texture2D(uTex, vUv - d*3.0)) * 0.0836;\n"
+  "    c += (texture2D(uTex, vUv + d*4.0) + texture2D(uTex, vUv - d*4.0)) * 0.0477;\n"
+  "    gl_FragColor = c;\n"
+  "    return;\n"
+  "  }\n"
   "  if (uPar.x > 0.5) {\n"
   "    vec2 ab = uG4p.zw * 0.5;\n"
   "    float m = clamp((1.0 - length((vUv - uG4p.xy - ab) / ab)) * 32.0 + 0.5, 0.0, 1.0);\n"
@@ -2189,18 +2198,6 @@ static const char *fsCartaoM6 =
   "  gl_FragColor = vec4(dst.rgb/dst.a,dst.a);\n"
   "}\n";
 
-static const char *fsBrilhoGauss =
-  "uniform vec4 uG4p;\n"
-  "void main(){\n"
-  "  vec2 d = uG4p.xy;\n"
-  "  vec4 c = texture2D(uTex, vUv) * 0.1633;\n"
-  "  c += (texture2D(uTex, vUv + d)     + texture2D(uTex, vUv - d))     * 0.1531;\n"
-  "  c += (texture2D(uTex, vUv + d*2.0) + texture2D(uTex, vUv - d*2.0)) * 0.1224;\n"
-  "  c += (texture2D(uTex, vUv + d*3.0) + texture2D(uTex, vUv - d*3.0)) * 0.0836;\n"
-  "  c += (texture2D(uTex, vUv + d*4.0) + texture2D(uTex, vUv - d*4.0)) * 0.0477;\n"
-  "  gl_FragColor = c;\n"
-  "}\n";
-
 static const char *fsVidroLogin =
   "uniform vec4 uG4p, uG4c0, uG4c1;\n"
   "vec3 camada(vec3 fundo, vec4 tinta){\n"
@@ -2251,7 +2248,6 @@ static int progMontarEm(Programa *dst, int m, int usarBayer) {
            usarBayer ? "#define NV_DITHER_BAYER 1\n" : "",
            cabSemPref, m == GFX_CARD_HERO ? "#define HERO_CARD\n" : "",
            PRECISA[m].sdf ? FS_SDF : "", PRECISA[m].cover ? FS_COVER : "",
-           dst == &progBrilhoGauss ? fsBrilhoGauss :
            dst == &progVidroLogin ? fsVidroLogin :
            dst == &progCartaoM6 ? fsCartaoM6 : FS_CORPO[m == GFX_CARD_HERO ? GFX_CARD : m]);
   GLuint p = glCreateProgram();
@@ -2441,8 +2437,6 @@ void gfx_encerrar(void) {
   b3Ativo = -1;
   if (progCartaoM6.prog) glDeleteProgram(progCartaoM6.prog);
   memset(&progCartaoM6, 0, sizeof progCartaoM6);
-  if (progBrilhoGauss.prog) glDeleteProgram(progBrilhoGauss.prog);
-  memset(&progBrilhoGauss, 0, sizeof progBrilhoGauss);
   if (progVidroLogin.prog) glDeleteProgram(progVidroLogin.prog);
   memset(&progVidroLogin, 0, sizeof progVidroLogin);
   progAtual = -1;
@@ -2491,6 +2485,8 @@ double gfx_fill_gpu_ult = 0.0, gfx_fill_gpu_mist_ult = 0.0;
 unsigned long long gfx_modos_desligados = 0;
 #ifdef NV_SHOT_HOOKS
 unsigned gfx_shot_sombras = 0;  // sheet-sized GFX_SOMBRA draws, for tests
+unsigned gfx_shot_sombras_cx, gfx_shot_sombras_largas;
+int gfx_shot_corte_ativo;
 #endif
 int    gfx_n_cheio = 0;   // desenhos que cobrem >= 50% da tela
 // So na medida (tests/fluidez_perf.c, -DNV_FLUIDEZ_PERF): quantos desses foram
@@ -3175,6 +3171,10 @@ void gfx_novo_quadro(void) {
   }
   gfx_n_text = 0;
   gfx_n_rect = gfx_n_prog = gfx_n_bind = gfx_n_outros = 0;
+#ifdef NV_SHOT_HOOKS
+  gfx_shot_sombras_cx = gfx_shot_sombras_largas = 0;
+  gfx_shot_corte_ativo = 0;
+#endif
   gfx_furo_assin = 0;
   gfx_ms_rect = gfx_ms_outros = 0.0;
   gfx_fill = 0.0; gfx_fill_vis = 0.0; gfx_n_cheio = 0; gfx_n_cheio_mistura = 0;
@@ -3369,6 +3369,7 @@ void gfx_furo_limpar(void) {
 }
 
 int gfx_cortar_invisiveis;
+int gfx_sombra_larga;
 void gfx_rect_furos(GfxRect r, GLuint tex, GfxModo modo, float foco,
                     float parx, float pary, float raio, float cr, float cg,
                     float cb, float ca, const GfxRect *furos, int n) {
@@ -3464,6 +3465,9 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     esmaecer_cor_hdr(gfx_hdr_ui, &cr, &cg, &cb, &ca);
   GFX_TR_RECT(r.x, r.y, r.w, r.h);
   if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; }
+#ifdef NV_SHOT_HOOKS
+  gfx_shot_corte_ativo |= gfx_cortar_invisiveis;
+#endif
   if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && !snapAtivo) {
     const float margem = raio > 0 && PRECISA[modo].sdf ? 1.0f : 0.0f;
     const GfxRect limite = {r.x + r.w * subAtual[0] - margem, r.y + r.h * subAtual[1] - margem,
@@ -3742,6 +3746,12 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     }
   }
   gfx_n_rect++;
+#ifdef NV_SHOT_HOOKS
+  if (modo == GFX_SOMBRA_CX) {
+    gfx_shot_sombras_cx++;
+    if (parx > 0.5f) gfx_shot_sombras_largas++;
+  }
+#endif
   if(modo==GFX_TEXTO)gfx_n_text++;
   vidroDesenho(r, tex, modo, foco, parx, pary, raio, cr, cg, cb, ca, comAmb || veuAmb);
   { float area = (r.w * r.h) / (NV_TELA_W * NV_TELA_H) *
@@ -3784,10 +3794,6 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   if (arte_medida_ligada && tex) arteMedir(r, tex, modo);   // opt-in; one compare when off
   Programa *P = &progs[modo];
   int progId = (int)modo;
-  if (modo == GFX_BRILHO && parx == 2.0f) {
-    P = &progBrilhoGauss;
-    progId = GFX_NMODOS + 4;
-  }
   if ((modo == GFX_TELA_ARTE || modo == GFX_MINI) && vidroLoginAtivo) {
     P = &progVidroLogin;
     progId = GFX_NMODOS + 3;
@@ -4060,6 +4066,9 @@ int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
     bounds.x *= escAtiva; bounds.y *= escAtiva;
     bounds.w *= escAtiva; bounds.h *= escAtiva;
   }
+#ifdef NV_SHOT_HOOKS
+  gfx_shot_corte_ativo |= gfx_cortar_invisiveis;
+#endif
   if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && !snapAtivo && fillGpuArea(bounds, subAtual) == 0.0) return 1;
   if (dinPendente) dinDescarregar();
   if (ambPendente) gfx_ambiente_descarregar();
@@ -6980,7 +6989,7 @@ void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur
   gfxG4p[2] = box.w / q.w;         gfxG4p[3] = box.h / q.h;
   gfxG4c[0][0] = sig / q.h; gfxG4c[0][1] = gfxG4c[0][2] = gfxG4c[0][3] = 0.0f;
   corRgba(cor, c);
-  const int larga = gfx_cortar_invisiveis && fminf(card.w, card.h) >= 13.0f * sig;
+  const int larga = gfx_sombra_larga && fminf(card.w, card.h) >= 13.0f * sig;
   gfx_rect(q, 0, GFX_SOMBRA_CX, 0.0f, larga, 0.0f, 0.0f, c[0], c[1], c[2], c[3]);
 }
 
@@ -7053,7 +7062,7 @@ void gfx_sombra_caixa_sob(GfxRect card, float raioPx, float dx, float dy, float 
       { ux2,  uy2,  1.0f, uy3  },
       { 0.0f, uy3,  1.0f, 1.0f },
     };
-    const int larga = gfx_cortar_invisiveis && fminf(card.w, card.h) >= 13.0f * sig;
+    const int larga = gfx_sombra_larga && fminf(card.w, card.h) >= 13.0f * sig;
     int idx;
     for (idx = 0; idx < 8; idx++) {
       if (faixas[idx][2] <= faixas[idx][0] || faixas[idx][3] <= faixas[idx][1]) continue;
@@ -7198,10 +7207,6 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
   // a vaga ficaria marcada pronta com o conteudo de antes.
   if (efeitosMinimos || ((gfx_modos_desligados >> (unsigned)GFX_BRILHO) & 1ull)) return 0;
   int optB1 = briOptB1Ativo();
-  if (!optB1 && !progBrilhoGauss.prog) {
-    if (!progMontarEm(&progBrilhoGauss, GFX_BRILHO, 0)) return 0;
-    progAtual = -1;
-  }
   int nVagas = optB1 ? NV_BRILHO_N : NV_BRILHO_N_BASE;
   float sig = blur * 0.5f, qW = boxW + 6.0f * sig, qH = boxH + 6.0f * sig;
   int w, h;

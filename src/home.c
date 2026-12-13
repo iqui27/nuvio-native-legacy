@@ -10288,10 +10288,10 @@ static void home_desenhar_(Uint32 agora) {
     int rotuloFora = temRotulo(tipo);
     if (m6FileiraAtiva(r)) {
       if (y < NV_TELA_H && y + HOME_CAB_H + lh > corte) {
-        const int anterior = gfx_cortar_invisiveis;
-        if (gfx_recorte_home && tipo == FILEIRA_RICO) gfx_cortar_invisiveis = 1;
+        const int anterior = gfx_sombra_larga;
+        gfx_sombra_larga = gfx_recorte_home && tipo == FILEIRA_RICO;
         m6Fileira(r, y, cardY, corte, agora);
-        gfx_cortar_invisiveis = anterior;
+        gfx_sombra_larga = anterior;
       }
       gfx_opacidade_grupo = grupoFil;
       y += HOME_CAB_H + alturaTotalFil(r) + fileiraGap();

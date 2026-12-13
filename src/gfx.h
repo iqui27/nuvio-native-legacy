@@ -410,6 +410,11 @@ void gfx_veu_card_limpar(void);
 extern float gfx_opacidade_grupo;
 // Opt-in for axis-aligned card rows; restores legacy submission elsewhere.
 extern int gfx_cortar_invisiveis;
+extern int gfx_sombra_larga;
+#ifdef NV_SHOT_HOOKS
+extern unsigned gfx_shot_sombras_cx, gfx_shot_sombras_largas;
+extern int gfx_shot_corte_ativo;
+#endif
 // Transformacao de grupo (Ajustes v2: a lista que cresce por cima do menu):
 // todo retangulo e recorte desenhado ate gfx_sem_transformar sai escalado por
 // `s` em torno de (ox, oy) e deslocado por (dx, dy), em coordenadas de layout.

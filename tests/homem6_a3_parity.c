@@ -447,10 +447,12 @@ static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned
   prepararHome(dirDados, HOME_LAYOUT_DINAMICA, 0, 0, &agora);
   const SDL_Keycode teclas[] = {SDLK_DOWN, SDLK_DOWN, SDLK_RIGHT, SDLK_LEFT, SDLK_RIGHT, SDLK_LEFT, SDLK_UP};
   const int etapas = rica ? (int)(sizeof teclas / sizeof teclas[0]) : 3;
+  unsigned sombrasLargas = 0;
   for (int etapa = 0; etapa < etapas; etapa++) {
     enviarTecla(teclas[etapa]);
     for (int quadro = 0; quadro < 48; quadro++) {
       const int corteAnterior = gfx_cortar_invisiveis;
+      const int sombraAnterior = gfx_sombra_larga;
       agora += 16;
       renderizarQuadroHome(1.0f / 60.0f, agora);
       printf("[C9] %s etapa=%d quadro=%d fill=%.6f gpu=%.6f rects=%d mist=%.6f",
@@ -461,8 +463,15 @@ static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned
       assert(gfx_fill <= 2.5);
       assert(gfx_fill_gpu <= 2.5);
       assert(gfx_cortar_invisiveis == corteAnterior);
+      assert(gfx_sombra_larga == sombraAnterior);
+      if (rica) {
+        assert(gfx_shot_sombras_cx > 0);
+        assert(gfx_shot_sombras_largas == gfx_shot_sombras_cx);
+        assert(!gfx_shot_corte_ativo);
+        sombrasLargas += gfx_shot_sombras_largas;
+      }
       if (rica && (etapa == 0 || etapa == 6) && (quadro == 39 || quadro == 47))
-        assert(gfx_n_rect <= 228);
+        assert(gfx_n_rect <= 258);
       if (rica && quadro == 47) {
         GfxRect ancora;
         const M6Medida *medida = m6_medida(M6_RICO);
@@ -480,6 +489,7 @@ static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned
       }
     }
   }
+  if (rica) printf("[a3] sombras largas=%u em %d quadros sem descarte\n", sombrasLargas, etapas * 48);
 }
 
 static void testarTextoSnapshot(unsigned char *bufOff, unsigned char *bufOn) {
