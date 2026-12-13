@@ -64,6 +64,7 @@ typedef struct {
 } Programa;
 static Programa progs[GFX_NMODOS];
 static Programa progCartaoM6;
+static Programa progBrilhoGauss;
 static Programa progVidroLogin;
 static int fundoLoginHighp;
 static int vidroLoginAtivo;
@@ -1996,16 +1997,6 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    gl_FragColor = c * 0.125;\n"
   "    return;\n"
   "  }\n"
-  "  if (uPar.x > 1.5) {\n"
-  "    vec2 d = uG4p.xy;\n"
-  "    vec4 c = texture2D(uTex, vUv) * 0.1633;\n"
-  "    c += (texture2D(uTex, vUv + d)     + texture2D(uTex, vUv - d))     * 0.1531;\n"
-  "    c += (texture2D(uTex, vUv + d*2.0) + texture2D(uTex, vUv - d*2.0)) * 0.1224;\n"
-  "    c += (texture2D(uTex, vUv + d*3.0) + texture2D(uTex, vUv - d*3.0)) * 0.0836;\n"
-  "    c += (texture2D(uTex, vUv + d*4.0) + texture2D(uTex, vUv - d*4.0)) * 0.0477;\n"
-  "    gl_FragColor = c;\n"
-  "    return;\n"
-  "  }\n"
   "  if (uPar.x > 0.5) {\n"
   "    vec2 ab = uG4p.zw * 0.5;\n"
   "    float m = clamp((1.0 - length((vUv - uG4p.xy - ab) / ab)) * 32.0 + 0.5, 0.0, 1.0);\n"
@@ -2198,6 +2189,18 @@ static const char *fsCartaoM6 =
   "  gl_FragColor = vec4(dst.rgb/dst.a,dst.a);\n"
   "}\n";
 
+static const char *fsBrilhoGauss =
+  "uniform vec4 uG4p;\n"
+  "void main(){\n"
+  "  vec2 d = uG4p.xy;\n"
+  "  vec4 c = texture2D(uTex, vUv) * 0.1633;\n"
+  "  c += (texture2D(uTex, vUv + d)     + texture2D(uTex, vUv - d))     * 0.1531;\n"
+  "  c += (texture2D(uTex, vUv + d*2.0) + texture2D(uTex, vUv - d*2.0)) * 0.1224;\n"
+  "  c += (texture2D(uTex, vUv + d*3.0) + texture2D(uTex, vUv - d*3.0)) * 0.0836;\n"
+  "  c += (texture2D(uTex, vUv + d*4.0) + texture2D(uTex, vUv - d*4.0)) * 0.0477;\n"
+  "  gl_FragColor = c;\n"
+  "}\n";
+
 static const char *fsVidroLogin =
   "uniform vec4 uG4p, uG4c0, uG4c1;\n"
   "vec3 camada(vec3 fundo, vec4 tinta){\n"
@@ -2248,6 +2251,7 @@ static int progMontarEm(Programa *dst, int m, int usarBayer) {
            usarBayer ? "#define NV_DITHER_BAYER 1\n" : "",
            cabSemPref, m == GFX_CARD_HERO ? "#define HERO_CARD\n" : "",
            PRECISA[m].sdf ? FS_SDF : "", PRECISA[m].cover ? FS_COVER : "",
+           dst == &progBrilhoGauss ? fsBrilhoGauss :
            dst == &progVidroLogin ? fsVidroLogin :
            dst == &progCartaoM6 ? fsCartaoM6 : FS_CORPO[m == GFX_CARD_HERO ? GFX_CARD : m]);
   GLuint p = glCreateProgram();
@@ -2437,6 +2441,8 @@ void gfx_encerrar(void) {
   b3Ativo = -1;
   if (progCartaoM6.prog) glDeleteProgram(progCartaoM6.prog);
   memset(&progCartaoM6, 0, sizeof progCartaoM6);
+  if (progBrilhoGauss.prog) glDeleteProgram(progBrilhoGauss.prog);
+  memset(&progBrilhoGauss, 0, sizeof progBrilhoGauss);
   if (progVidroLogin.prog) glDeleteProgram(progVidroLogin.prog);
   memset(&progVidroLogin, 0, sizeof progVidroLogin);
   progAtual = -1;
@@ -3778,6 +3784,10 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   if (arte_medida_ligada && tex) arteMedir(r, tex, modo);   // opt-in; one compare when off
   Programa *P = &progs[modo];
   int progId = (int)modo;
+  if (modo == GFX_BRILHO && parx == 2.0f) {
+    P = &progBrilhoGauss;
+    progId = GFX_NMODOS + 4;
+  }
   if ((modo == GFX_TELA_ARTE || modo == GFX_MINI) && vidroLoginAtivo) {
     P = &progVidroLogin;
     progId = GFX_NMODOS + 3;
@@ -7188,6 +7198,10 @@ int gfx_brilho_gerar(GLuint tex, float texAsp, float boxW, float boxH, float blu
   // a vaga ficaria marcada pronta com o conteudo de antes.
   if (efeitosMinimos || ((gfx_modos_desligados >> (unsigned)GFX_BRILHO) & 1ull)) return 0;
   int optB1 = briOptB1Ativo();
+  if (!optB1 && !progBrilhoGauss.prog) {
+    if (!progMontarEm(&progBrilhoGauss, GFX_BRILHO, 0)) return 0;
+    progAtual = -1;
+  }
   int nVagas = optB1 ? NV_BRILHO_N : NV_BRILHO_N_BASE;
   float sig = blur * 0.5f, qW = boxW + 6.0f * sig, qH = boxH + 6.0f * sig;
   int w, h;

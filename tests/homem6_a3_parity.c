@@ -482,23 +482,34 @@ static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned
   }
 }
 
-static void testarTextoSnapshot(void) {
+static void testarTextoSnapshot(unsigned char *bufOff, unsigned char *bufOn) {
   const int corteAnterior = gfx_cortar_invisiveis;
   const GfxRect limites = {210, 320, 60, 60};
   const GfxGlifoQuad glifo = {limites.x, limites.y, limites.w, limites.h, 0, 0, 1, 1};
   GLuint atlas = criarTexturaGradiente();
-  assert(gfx_snap_iniciar(960, 540));
-  gfx_snap_comecar();
-  assert(gfx_snap_ativo());
-  glViewport(60, 0, 960, 540);
-  gfx_recorte(300.65f, 300.25f, 200.8f, 200.65f);
-  gfx_cortar_invisiveis = 1;
-  const int textos = gfx_n_text;
-  assert(gfx_texto_lote(atlas, &glifo, 1, limites, 1, 1, 1, 1));
-  assert(gfx_n_text == textos + 1);
+  assert(gfx_snap_iniciar(W, H));
+  for (int corte = 0; corte <= 1; corte++) {
+    gfx_snap_comecar();
+    assert(gfx_snap_ativo());
+    glViewport(120, 0, W, H);
+    gfx_sem_recorte();
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    gfx_recorte(300.65f, 300.25f, 200.8f, 200.65f);
+    gfx_cortar_invisiveis = corte;
+    const int textos = gfx_n_text;
+    assert(gfx_texto_lote(atlas, &glifo, 1, limites, 1, 1, 1, 1));
+    lerFbo(corte ? bufOn : bufOff);
+    assert(gfx_n_text == textos + 1);
+    gfx_sem_recorte();
+    gfx_snap_terminar();
+  }
+  int visiveis = 0;
+  for (int pixel = 0; pixel < W * H; pixel++)
+    if (bufOff[4 * pixel] || bufOff[4 * pixel + 1] || bufOff[4 * pixel + 2]) visiveis++;
+  assert(visiveis > 0);
+  assert(memcmp(bufOff, bufOn, (size_t)W * H * 4) == 0);
   gfx_cortar_invisiveis = corteAnterior;
-  gfx_sem_recorte();
-  gfx_snap_terminar();
   gfx_snap_encerrar();
   glDeleteTextures(1, &atlas);
 }
@@ -767,7 +778,7 @@ int main(int argc, char **argv) {
   testarNavegacao(dirDados, saidaDir, bufOn, 0);
   testarNavegacao(dirDados, saidaDir, bufOn, 1);
   testarFocoRico();
-  testarTextoSnapshot();
+  testarTextoSnapshot(bufOff, bufOn);
 
   free(bufOff);
   free(bufOn);
