@@ -3435,7 +3435,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   GFX_TR_RECT(r.x, r.y, r.w, r.h);
   if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; }
   if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && fillGpuArea(r, subAtual) == 0.0) return;
-  if (furoAtivo && !giroOn && !miniAtiva && !snapAtivo &&
+  if (furoAtivo && !giroOn && !miniAtiva && (!snapAtivo || gfx_recorte_login) &&
       telaW == telaRealW && telaH == telaRealH) {
     int ehClear = modo == GFX_COR && !misturaEspecial && raio <= 0.0f &&
                   ca * gfx_opacidade_grupo >= 0.999f &&
@@ -3685,7 +3685,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
        modo == GFX_SOMBRA_CX || (modo == GFX_BRILHO && parx == 0.0f) ||
        (modo == GFX_GRAD4 && recorteAtivo) || (gfx_recorte_home && modo == GFX_COR) ||
        (gfx_recorte_login && recorteAtivo && (modo == GFX_MINI || modo == GFX_VINHETA || modo == GFX_COR ||
-                         modo == GFX_SNAP || modo == GFX_TELA_ARTE)));
+                         modo == GFX_SNAP || modo == GFX_TELA_ARTE || modo == GFX_ANEL)));
   if (limitar) {
     memcpy(subSalvo, subAtual, sizeof subSalvo);
     float esquerda = 0, topo = 0, direita = NV_TELA_W, base = NV_TELA_H;

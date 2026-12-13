@@ -391,6 +391,9 @@ typedef struct { char cam[600]; GLuint tex; int tentou, w, h; } LgArte;
 static LgArte fundoLegado, fundoVeus;
 typedef struct {
   int valido;
+  int metade;
+  float ruido;
+  GfxRect interior;
   int temPainel;
   int vidro;
   int vidroConfig;
@@ -488,6 +491,7 @@ int login_fundo_desenhar(float alfa) {
 // as camadas da prancha ficam por baixo do vidro.
 static int veusFeitos;
 static int cartao(GfxRect c, int recortado);
+static int interiorPronto(GfxRect painel, GfxRect *area);
 
 static int optIgual(const char *a, size_t n, const char *b) {
   for (size_t i = 0; i < n; i++) {
@@ -581,6 +585,7 @@ static int fundoSnapIgual(const BootFundoInfo *bi, const float acento[3],
   if (fundoSnap.temPainel != temPainel) return 0;
   if (temPainel) {
     if (fundoSnap.vidroConfig != vidroConfig ||
+        (vidroConfig && fundoSnap.ruido != ajustes_suavizar_degrades()) ||
         fundoSnap.painel.x != painel.x || fundoSnap.painel.y != painel.y ||
         fundoSnap.painel.w != painel.w || fundoSnap.painel.h != painel.h)
       return 0;
@@ -595,25 +600,63 @@ static int fundoSnapIgual(const BootFundoInfo *bi, const float acento[3],
   return 1;
 }
 
+static void entornoVidro(GfxRect painel, GfxRect interior, float topo, float altura) {
+  gfx_recorte(0, topo, NV_TELA_W, altura);
+  gfx_furo_definir(&interior);
+  desenharArteAlfaOpt(1.0f, 1);
+  cartao(painel, 1);
+  gfx_sem_recorte();
+}
+
 static int fundoSnapDesenhar(const BootFundoInfo *bi, int temPainel, GfxRect painel, int *vidroOut) {
   float acento[3] = {0.0f, 0.0f, 0.0f};
   int vidroConfig = temPainel ? ajustes_vidro() : 0;
   if (bi->ativo) ajustes_acento(acento, acento + 1, acento + 2);
-  if (!fundoSnapIgual(bi, acento, temPainel, painel, vidroConfig)) {
+  int igual = fundoSnapIgual(bi, acento, temPainel, painel, vidroConfig);
+  if (!igual || fundoSnap.metade) {
     float grupoAnt = gfx_opacidade_grupo;
     int vidro = 0;
     gfx_opacidade_grupo = 1.0f;
-    gfx_snap_comecar();
-    desenharArteAlfaOpt(1.0f, 1);
-    if (temPainel) vidro = cartao(painel, 0);
-    desenharVeusAlfa(1.0f);
-    gfx_snap_terminar();
+    GfxRect interior;
+    int completar = igual && fundoSnap.metade;
+    int parcial = vidroConfig && bi->estatico && bi->compacto && grupoAnt == 1 &&
+        gfx_opt_a4_ativo() && gfx_snap_nativo() && gfx_escala() == 1 && !gfx_modos_desligados &&
+        gfx_osd_mult == 1 && gfx_hdr_ui == 1 && !gfx_efeitos_minimos() &&
+        (completar || interiorPronto(painel, &interior)) &&
+        gfx_desfocado_tela(fundoVeus.tex, fundoVeus.cam, NV_BLUR_SURFACE);
+    fundoSnap.metade = parcial && !completar;
+    if (parcial) {
+      const float meio = floorf(NV_TELA_H * 0.5f);
+      if (completar) interior = fundoSnap.interior;
+      fundoSnap.interior = interior;
+      gfx_recorte_login = 1;
+      gfx_snap_continuar();
+      entornoVidro(painel, interior, completar ? meio : 0, completar ? NV_TELA_H - meio : meio);
+      gfx_snap_terminar();
+      if (!completar) {
+        entornoVidro(painel, interior, meio, NV_TELA_H - meio);
+        gfx_recorte(0, 0, NV_TELA_W, meio);
+        gfx_snap_desenhar();
+        gfx_recorte(interior.x, meio, interior.w, interior.y + interior.h - meio);
+        gfx_snap_desenhar();
+        gfx_sem_recorte();
+      }
+      gfx_recorte_login = 0;
+      vidro = 1;
+    } else {
+      gfx_snap_comecar();
+      desenharArteAlfaOpt(1.0f, 1);
+      if (temPainel) vidro = cartao(painel, 0);
+      desenharVeusAlfa(1.0f);
+      gfx_snap_terminar();
+    }
     gfx_opacidade_grupo = grupoAnt;
 
     fundoSnap.valido = 1;
     fundoSnap.temPainel = temPainel;
     fundoSnap.vidro = vidro;
     fundoSnap.vidroConfig = vidroConfig;
+    fundoSnap.ruido = ajustes_suavizar_degrades();
     fundoSnap.snapGer = gfx_snap_geracao();
     fundoSnap.arteGer = fundoArteGer;
     fundoSnap.texArte = fundoVeus.tex;
@@ -637,7 +680,7 @@ static int fundoSnapDesenhar(const BootFundoInfo *bi, int temPainel, GfxRect pai
   }
   veusFeitos = 1;
   if (vidroOut) *vidroOut = fundoSnap.vidro;
-  gfx_snap_desenhar();
+  if (!fundoSnap.metade) gfx_snap_desenhar();
   return 1;
 }
 
@@ -1112,22 +1155,39 @@ static void comporVidro(GfxRect area, GLuint textura) {
                   LG_HALO_BLUR, LG_HALO_OPAC, LG_VINHETA_ABRE);
 }
 
+static struct {
+  unsigned geracao, arte;
+  GfxRect area;
+  float ruido;
+  int leves, parcial, integrado;
+} cacheInterior;
+
+static int interiorAtual(void) {
+  return cacheInterior.geracao && cacheInterior.geracao == gfx_snap_geracao() &&
+      cacheInterior.arte == fundoArteGer && cacheInterior.ruido == ajustes_suavizar_degrades() &&
+      cacheInterior.leves == gfx_efeitos_leves();
+}
+
+static int interiorPronto(GfxRect painel, GfxRect *area) {
+  if (!interiorAtual() || cacheInterior.parcial || !cacheInterior.integrado) return 0;
+  const float margem = NV_R_ISLAND * (1.0f - sqrtf(0.5f)) + 4.0f;
+  *area = cacheInterior.area;
+  return area->x == ceilf(painel.x + margem) && area->y == ceilf(painel.y + margem) &&
+      area->x + area->w == floorf(painel.x + painel.w - margem) &&
+      area->y + area->h == floorf(painel.y + painel.h - margem) &&
+      area->y < NV_TELA_H / 2 && area->y + area->h > NV_TELA_H / 2;
+}
+
 static int interiorVidro(GfxRect painel, GfxRect interior, GfxRect *copia) {
-  static unsigned geracao, arte;
-  static GfxRect anterior;
-  static int leves;
-  static int parcial, integrado;
-  static float ruido;
   if (!gfx_snap_ok() || !gfx_snap_nativo() || gfx_efeitos_minimos() ||
       !fundoVeus.tex || gfx_osd_mult != 1.0f || interior.w <= 0 || interior.h <= 0) return 0;
   const int compor = gfx_vidro_login_disponivel();
-  const int valido = geracao && geracao == gfx_snap_geracao() && arte == fundoArteGer &&
-      integrado == compor &&
-      ruido == ajustes_suavizar_degrades() &&
-      leves == gfx_efeitos_leves() && anterior.x == interior.x && anterior.y == interior.y &&
+  const GfxRect anterior = cacheInterior.area;
+  const int valido = interiorAtual() && cacheInterior.integrado == compor &&
+      anterior.x == interior.x && anterior.y == interior.y &&
       anterior.w == interior.w && anterior.h == interior.h;
   *copia = interior;
-  if (valido && !parcial) return 1;
+  if (valido && !cacheInterior.parcial) return 1;
   int pronto = 1;
   if (compor) {
     GLuint textura = gfx_desfocado_tela(fundoVeus.tex, fundoVeus.cam, NV_BLUR_SURFACE);
@@ -1156,13 +1216,13 @@ static int interiorVidro(GfxRect painel, GfxRect interior, GfxRect *copia) {
     gfx_sem_recorte();
     gfx_snap_terminar();
   }
-  parcial = compor && !valido;
-  integrado = compor;
-  geracao = pronto ? gfx_snap_geracao() : 0;
-  arte = fundoArteGer;
-  anterior = interior;
-  leves = gfx_efeitos_leves();
-  ruido = ajustes_suavizar_degrades();
+  cacheInterior.parcial = compor && !valido;
+  cacheInterior.integrado = compor;
+  cacheInterior.geracao = pronto ? gfx_snap_geracao() : 0;
+  cacheInterior.arte = fundoArteGer;
+  cacheInterior.area = interior;
+  cacheInterior.leves = gfx_efeitos_leves();
+  cacheInterior.ruido = ajustes_suavizar_degrades();
   return pronto;
 }
 
