@@ -64,6 +64,8 @@ typedef struct {
 } Programa;
 static Programa progs[GFX_NMODOS];
 static Programa progCartaoM6;
+static Programa progVidroLogin;
+static int vidroLoginAtivo;
 static int cartaoM6Ativo;
 static Programa progsB3Off[2];
 static int progsB3OffFalhou[2];
@@ -2188,6 +2190,30 @@ static const char *fsCartaoM6 =
   "  gl_FragColor = vec4(dst.rgb/dst.a,dst.a);\n"
   "}\n";
 
+static const char *fsVidroLogin =
+  "uniform vec4 uG4p, uG4c0, uG4c1;\n"
+  "vec3 camada(vec3 fundo, vec4 tinta){\n"
+  "  vec4 cor = floor(tinta*255.0+0.5)/255.0;\n"
+  "  return (floor(cor.rgb*cor.a*255.0+0.5)+floor(fundo*(1.0-cor.a)*255.0+0.5))/255.0;\n"
+  "}\n"
+  "void main(){\n"
+  "  NV_HP vec2 uv = vec2(vAmb.x,1.0-vAmb.y);\n"
+  "  vec2 arte = uv;\n"
+  "  float ra = uPar.x/max(uTexAsp,0.01);\n"
+  "  if(ra>1.0) arte.y=(arte.y-0.5)/ra+0.5; else arte.x=(arte.x-0.5)*ra+0.5;\n"
+  "  vec3 fundo = floor(nv_dither(texture2D(uTex,arte).rgb,1.0).rgb*255.0+0.5)/255.0;\n"
+  "  NV_HP vec2 centro = (gl_FragCoord.xy-uG4p.xy)/uG4p.z;\n"
+  "  float halo = clamp((1.0-length(centro))*(uG4p.z/uG4p.w),0.0,1.0);\n"
+  "  fundo = camada(fundo,nv_dither(uG4c0.rgb,halo*halo*uG4c0.a));\n"
+  "  mediump vec2 coord = uv;\n"
+  "  float t = clamp((length((coord-0.5)*2.0)-uPar.y)/(1.0-uPar.y),0.0,1.0);\n"
+  "  float ruido = ((uLeve>0.5 ? nv_ruido_leve() : nv_ruido_bayer())-0.5)*(uDither/255.0);\n"
+  "  float alfa = t*uG4c1.a;\n"
+  "  vec3 cor = clamp(uG4c1.rgb+ruido/max(alfa,0.004),0.0,1.0);\n"
+  "  fundo = camada(fundo,vec4(cor,alfa>0.0 ? clamp(alfa+2.0*ruido,0.0,1.0) : 0.0));\n"
+  "  gl_FragColor = vec4(camada(fundo,uCor),1.0);\n"
+  "}\n";
+
 static int progMontarEm(Programa *dst, int m, int usarBayer) {
   GLuint vs = vsProg;
   char fonte[12000];
@@ -2198,6 +2224,7 @@ static int progMontarEm(Programa *dst, int m, int usarBayer) {
            usarBayer ? "#define NV_DITHER_BAYER 1\n" : "",
            cabSemPref, m == GFX_CARD_HERO ? "#define HERO_CARD\n" : "",
            PRECISA[m].sdf ? FS_SDF : "", PRECISA[m].cover ? FS_COVER : "",
+           dst == &progVidroLogin ? fsVidroLogin :
            dst == &progCartaoM6 ? fsCartaoM6 : FS_CORPO[m == GFX_CARD_HERO ? GFX_CARD : m]);
   GLuint p = glCreateProgram();
   GLuint fs = compila(GL_FRAGMENT_SHADER, fonte);
@@ -2386,6 +2413,8 @@ void gfx_encerrar(void) {
   b3Ativo = -1;
   if (progCartaoM6.prog) glDeleteProgram(progCartaoM6.prog);
   memset(&progCartaoM6, 0, sizeof progCartaoM6);
+  if (progVidroLogin.prog) glDeleteProgram(progVidroLogin.prog);
+  memset(&progVidroLogin, 0, sizeof progVidroLogin);
   progAtual = -1;
   heroM6Falhou = 0;
 }
@@ -3619,6 +3648,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   }
   if (modo == GFX_VITRINE_DIN || modo == GFX_HERO_M6) opaco = 1;
   if (modo == GFX_LUZ_M6) duplo = opaco = 1;
+  if (modo == GFX_TELA_ARTE && vidroLoginAtivo) opaco = 1;
   if (gfx_recorte_login && modo == GFX_MINI && raio == 0 && ca * gfx_opacidade_grupo >= 0.99999f)
     opaco = 1;
   cheia = !giroOn && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H;
@@ -3718,6 +3748,10 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   if (arte_medida_ligada && tex) arteMedir(r, tex, modo);   // opt-in; one compare when off
   Programa *P = &progs[modo];
   int progId = (int)modo;
+  if (modo == GFX_TELA_ARTE && vidroLoginAtivo) {
+    P = &progVidroLogin;
+    progId = GFX_NMODOS + 3;
+  }
   if (modo == GFX_ARTE_M6 && cartaoM6Ativo) {
     P = &progCartaoM6;
     progId = GFX_NMODOS + 2;
@@ -6414,7 +6448,7 @@ int gfx_snap_nativo(void) {
 static unsigned snapGeracao;
 int gfx_snap_ativo(void) { return snapAtivo; }
 unsigned gfx_snap_geracao(void) { return snapGeracao; }
-void gfx_snap_comecar(void) {
+static void snapComecar(int preservar) {
   if (!snapFbo || snapAtivo) return;
   snapGeracao++;
   gfx_ambiente_descarregar();   // a luz e da tela, nao do snapshot
@@ -6425,12 +6459,15 @@ void gfx_snap_comecar(void) {
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &snapFboAnt);
   glGetIntegerv(GL_VIEWPORT, snapVpAnt);
   glBindFramebuffer(GL_FRAMEBUFFER, snapFbo);
-  if (gpun_opt_b2()) gpun_descartar_cor(0);
+  if (!preservar && gpun_opt_b2()) gpun_descartar_cor(0);
   // uTela continua em coordenadas de tela cheia: o viewport menor faz a
   // reducao sozinho, e nenhum codigo de layout precisa saber que existe FBO.
   glViewport(0, 0, snapW, snapH);
   GFX_OUTRO_FIM();
 }
+
+void gfx_snap_comecar(void) { snapComecar(0); }
+void gfx_snap_continuar(void) { snapComecar(1); }
 
 // 1 se o snapshot (ainda ligado como alvo) saiu PRETO nas faixas de baixo da
 // metade esquerda — onde ha home por baixo do painel. Tres linhas de 1100 px
@@ -6706,6 +6743,34 @@ static void corRgba(unsigned c, float out[4]) {
   out[1] = (float)((c >> 16) & 255u) / 255.0f;
   out[2] = (float)((c >> 8) & 255u) / 255.0f;
   out[3] = (float)(c & 255u) / 255.0f;
+}
+
+int gfx_vidro_login_disponivel(void) {
+  if (!b3Ativo || !gfx_recorte_login) return 0;
+  if (!progVidroLogin.prog) {
+    static int falhou;
+    if (falhou) return 0;
+    if (!progMontarEm(&progVidroLogin, GFX_TELA_ARTE, 0)) { falhou = 1; return 0; }
+    progAtual = -1;
+  }
+  return 1;
+}
+
+void gfx_vidro_login(GfxRect interior, GLuint tex, float aspecto, GfxRect halo,
+                     float blur, float opacidade, float abertura) {
+  corRgba(NV_C_GLASS_FG_32, gfxG4c[0]);
+  gfxG4c[0][3] *= opacidade;
+  corRgba(NV_C_FLOW00_VIGNETTE_EDGE, gfxG4c[1]);
+  gfxG4p[0] = halo.x + halo.w * 0.5f;
+  gfxG4p[1] = NV_TELA_H - halo.y - halo.h * 0.5f;
+  gfxG4p[2] = halo.w * 0.5f + blur;
+  gfxG4p[3] = 2.0f * blur;
+  gfx_tex_aspect_atual = aspecto;
+  vidroLoginAtivo = 1;
+  gfx_rect(interior, tex, GFX_TELA_ARTE, 0, (float)NV_TELA_W / NV_TELA_H, abertura, 0,
+           GFX_TOK_RGB(NV_C_GLASS_MODAL), GFX_TOK_A(NV_C_GLASS_MODAL));
+  vidroLoginAtivo = 0;
+  gfx_tex_aspect_atual = 0;
 }
 
 static int a2TokenOff(const char *texto) {

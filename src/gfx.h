@@ -508,6 +508,10 @@ GLuint gfx_desfocado_tela(GLuint src, const char *chave, float raioPx);
 int gfx_desfocado_px(GLuint tex, float u, float v, unsigned char rgb[3]);
 int  gfx_snap_ok(void);        // 1 quando o FBO do snapshot existe
 int  gfx_snap_nativo(void);
+void gfx_snap_continuar(void);
+int gfx_vidro_login_disponivel(void);
+void gfx_vidro_login(GfxRect interior, GLuint tex, float aspecto, GfxRect halo,
+                     float blur, float opacidade, float abertura);
 void gfx_snap_comecar(void);   // redireciona o desenho para o snapshot
 void gfx_snap_terminar(void);   // volta para a tela
 int  gfx_snap_vazio(int *maxCanal);   // 1 = o snapshot (alvo ligado) saiu preto

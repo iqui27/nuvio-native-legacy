@@ -464,6 +464,7 @@ int main(int argc, char **argv) {
     salvarTrio("08-m4-boot-compacto-assentado", offBuf, onBuf, deltaBuf);
     printf("[C9] vidro inicial fill=%.4f gpu=%.4f mist=%.4f rects=%d\n",
            gfx_fill, gfx_fill_gpu, gfx_fill_gpu_mist, gfx_n_rect);
+    assert(gfx_fill <= 2.5 && gfx_fill_gpu <= 2.5);
     unsigned gerVidro = gfx_snap_geracao();
     for (int fase = 0; fase < 3; fase++) {
       passoLogin(1.0f / 60.0f);
@@ -474,14 +475,28 @@ int main(int argc, char **argv) {
              fase, gfx_fill, gfx_fill_gpu, gfx_fill_gpu_mist, gfx_n_rect, vidro.maxDiff);
       fflush(stdout);
       assert(vidro.maxDiff <= 1);
-      assert(gfx_snap_geracao() == gerVidro && gfx_fill_modo[GFX_MINI] > 0);
+      assert(gfx_snap_geracao() == gerVidro + 1 && gfx_fill_modo[GFX_MINI] > 0);
       assert(gfx_fill <= 2.5 && gfx_fill_gpu <= 2.5);
       assert(gfx_fill_gpu_mist < 1.5);
     }
     gfx_snap_comecar();
     gfx_snap_terminar();
     renderLogin(NULL, onBuf, NULL, NULL, NULL, NULL, NULL, NULL);
-    assert(gfx_snap_geracao() == gerVidro + 2);
+    assert(gfx_snap_geracao() == gerVidro + 3);
+    assert(gfx_fill <= 2.5 && gfx_fill_gpu <= 2.5);
+    assert(compararQuadros(offBuf, onBuf, deltaBuf).maxDiff <= 1);
+    gerVidro = gfx_snap_geracao();
+    renderLogin("a1,b3", offBuf, NULL, NULL, NULL, NULL, NULL, NULL);
+    renderLogin("b3", onBuf, NULL, NULL, NULL, NULL, NULL, NULL);
+    assert(gfx_snap_geracao() == gerVidro + 1);
+    assert(compararQuadros(offBuf, onBuf, deltaBuf).maxDiff <= 1);
+    renderLogin("b3", onBuf, NULL, NULL, NULL, NULL, NULL, NULL);
+    assert(gfx_snap_geracao() == gerVidro + 1 && gfx_fill <= 2.5);
+    assert(compararQuadros(offBuf, onBuf, deltaBuf).maxDiff <= 1);
+    gfx_snap_comecar();
+    gfx_snap_terminar();
+    renderLogin("b3", onBuf, NULL, NULL, NULL, NULL, NULL, NULL);
+    assert(gfx_snap_geracao() == gerVidro + 3);
     assert(compararQuadros(offBuf, onBuf, deltaBuf).maxDiff <= 1);
   }
   definirModo(0, 0);
