@@ -2439,7 +2439,8 @@ static int ext_configure_conv(DtsEngine *e,AVStream *as) {
   if(nv_dts_truehd_codec(avcodec_get_name(ap->codec_id)) &&
      (ap->ch_layout.nb_channels==0 || ap->ch_layout.nb_channels>out_channels)) {
     AVChannelLayout mix={0};
-    av_channel_layout_default(&mix,out_channels);
+    if(out_channels==6) mix=(AVChannelLayout)AV_CHANNEL_LAYOUT_5POINT1;
+    else av_channel_layout_default(&mix,out_channels);
     av_opt_set_chlayout(e->dec->priv_data,"downmix",&mix,0);
     av_channel_layout_uninit(&mix);
   }
@@ -2779,7 +2780,8 @@ static int configure_audio(DtsEngine *e,int core) {
   if(nv_dts_truehd_codec(avcodec_get_name(ap->codec_id)) &&
      (ap->ch_layout.nb_channels==0 || ap->ch_layout.nb_channels>out_channels)) {
     AVChannelLayout mix={0};
-    av_channel_layout_default(&mix,out_channels);
+    if(out_channels==6) mix=(AVChannelLayout)AV_CHANNEL_LAYOUT_5POINT1;
+    else av_channel_layout_default(&mix,out_channels);
     av_opt_set_chlayout(e->dec->priv_data,"downmix",&mix,0);
     av_channel_layout_uninit(&mix);
   }
