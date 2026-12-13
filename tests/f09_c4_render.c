@@ -7,9 +7,13 @@
 #include "nvtmp.h"
 #include <time.h>
 
+#include "perfis.h"
+static const ContaPerfil anfitriao = {.nome = "Alex"};
+#define perfis_item_ativo() (&anfitriao)
 #define time(p) ((time_t)77580)
 #include "../src/salaui.c"
 #undef time
+#undef perfis_item_ativo
 
 static Fluxo00Shot shot;
 static const char *assets, *outDir;
@@ -131,6 +135,9 @@ static void estados(int vidro) {
   nCartas = sala.nCartas = 0;
   quadro("S04", vidro);
   semRede = 1;
+  const char *convidados[SALA_GENTE_MAX];
+  assert(suConvidados(&sala, convidados) == 2);
+  assert(!strcmp(convidados[0], "Rin") && !strcmp(convidados[1], "Sam"));
   quadro("S05", vidro);
   suAtivar(0, 0);
   assert(salaui_pediu_ajustes() == SALAUI_REDE);

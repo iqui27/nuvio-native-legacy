@@ -145,6 +145,7 @@ static int destino;
 static long long verificarEm;
 static Sala anterior;
 static float transicaoMs;
+static int linhaPreparar;
 static GfxGrupo composicao;
 #define SU_TRANSICAO_MS 160.0f
 
@@ -194,6 +195,7 @@ static void novaRodada(void) {
   suFoco = viaCompanion = 0;
   suConvite[0] = 0;
   transicaoMs = SU_TRANSICAO_MS;
+  linhaPreparar = 0;
   montarBaralho();
   if (!nCartas && nVistos) { nVistos = 0; montarBaralho(); }
   semBaralho = nCartas == 0;
@@ -217,6 +219,7 @@ static void novaRodada(void) {
 }
 
 static int abrirTela(void) {
+  linhaPreparar = 0;
   if (!modal21_p5_abrir(&suTela, MODAL21_FORMA_TELA, modal21_p5_origem_padrao(), 0,
                         (GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, 1, 0, reduzido())) return 0;
   if (suTela.reduzida) modal21_p5_atualizar(&suTela, 1);
@@ -428,17 +431,24 @@ static void suTexto(const char *s, float x, float y, float w, int linhas, float 
                         a * GFX_TOK_A(NV_C_GLASS_FG_66), linhas);
 }
 
-static float suSelo(const char *s, float x, float y, float limite, unsigned estado, float a) {
-  float recuo = estado ? 25 : 12;
+// NULL para selo de texto, "" para ponto de status, ou o icone do selo.
+static float suSeloIcone(const char *s, float x, float y, float limite, unsigned estado,
+                         const char *icone, float a) {
+  float recuo = !icone ? 12 : *icone ? 34 : 25;
   unsigned cor = estado ? estado : NV_C_GLASS_FG_88;
   TxtLinha t = txt_linha_corta_bruta(TXT_PAPEL_MIN, s, GFX_TOK_BYTES(cor), 255, limite - recuo - 12);
   float w = t.w + recuo + 12;
   if (x < 0) x = -x - w;
   unsigned fundo = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
   suBox((GfxRect){x, y, w, 28}, 14, estado ? estado : fundo, estado ? a * 0.12f : a);
-  if (estado) suBox((GfxRect){x+12, y+10, 7, 7}, 3.5f, estado, a);
+  if (icone && *icone) gfx_icone((GfxRect){x+12, y+6, 16, 16}, icone, GFX_TOK_RGB(cor), a);
+  else if (icone) suBox((GfxRect){x+12, y+10, 7, 7}, 3.5f, estado, a);
   txt_desenhar_alpha(t, x + recuo, y + 14 - t.h * 0.5f, a * GFX_TOK_A(cor));
   return w;
+}
+
+static float suSelo(const char *s, float x, float y, float limite, unsigned estado, float a) {
+  return suSeloIcone(s, x, y, limite, estado, estado ? "" : NULL, a);
 }
 
 static void suAvatar(const char *nome, float x, float cy, float d, int indice, float a) {
@@ -476,7 +486,9 @@ static void suPoster(const Carta *c, GfxRect r, float a) {
 }
 
 static float suBotao(float x, float y, const char *rotulo, const char *icone, int i, float a) {
-  float largura = modal21_botao_largura(rotulo, icone) + (icone ? 20 : 0);
+  // A medida independe da disponibilidade de texturas no quadro do crossfade.
+  float largura = txt_largura(TXT_PAPEL_BODY_L_STRONG, rotulo) + 2 * MODAL21_BOTAO_PAD_X;
+  if (icone) largura += MODAL21_BOTAO_ICONE + MODAL21_BOTAO_ICONE_GAP + 20;
   GfxRect r = {x, y, largura, MODAL21_BOTAO_H};
   convite_botao(r, rotulo, icone, suFoco == i, a);
   if (interativa()) ponteiro_alvo(x,y,r.w,r.h,suFocar,suAtivar,i,0);
@@ -511,30 +523,62 @@ static int suVotaram(const Sala *s) {
   return n;
 }
 
+// Em S05 a TV encabeca a lista mesmo se nenhum telefone entrou. O telefone
+// com o mesmo nome do perfil ocupa essa linha uma unica vez, sem alterar votos.
+static const char *suAnfitriao(void) {
+  const ContaPerfil *pf = perfis_item_ativo();
+  return pf && pf->nome[0] ? pf->nome : i18n("Esta TV");
+}
+
+static int suConvidados(const Sala *s, const char **nomes) {
+  int n = 0, encontrou = 0;
+  const char *tv = semRede ? suAnfitriao() : NULL;
+  for (int i = 0; i < s->nGente; i++) {
+    if (tv && !encontrou && !strcmp(tv, s->g[i].nome)) encontrou = 1;
+    else nomes[n++] = s->g[i].nome;
+  }
+  return n;
+}
+
+// Enumerar apenas quando a lista cabe no cartao e a concordancia e plural.
+static int suListaNomes(char *lista, size_t tamanho) {
+  const char *nomes[SALA_GENTE_MAX];
+  int n = suConvidados(&sala, nomes);
+  if (n < 2 || n > 4) return 0;
+  char inicio[4 * (SALA_NOME_MAX + 2)];
+  int pos = 0;
+  for (int i = 0; i < n-1; i++)
+    pos += snprintf(inicio+pos, sizeof inicio-pos, "%s%s", i ? ", " : "", nomes[i]);
+  snprintf(lista, tamanho, i18n("%s e %s"), inicio, nomes[n-1]);
+  return txt_largura(TXT_PAPEL_CAPTION, lista) <= 200;
+}
+
 static float suPessoas(const Sala *s, float y, float a) {
   char texto[96];
   int final = s->fase >= SALA_DECIDIDO;
   int pendente = !final && !semRede && suConvite[0] && s->nGente < SALA_GENTE_MAX;
-  int n = s->nGente + pendente;
+  const char *convidados[SALA_GENTE_MAX];
+  int n = semRede ? 1 + suConvidados(s, convidados) : s->nGente + pendente;
   float passo = n > 4 ? 54 : 74;
   float h = n ? 105 + n * passo : 148;
   suPainel(1446, y, 404, h, a);
   suLinha(TXT_PAPEL_LABEL_S, semRede ? i18n("Últimos na sala") : i18n("Na sala"), 1470, y+37, 200, NV_C_GLASS_FG, a);
   if (final) snprintf(texto, sizeof texto, i18n("%d votaram"), suVotaram(s));
   else snprintf(texto, sizeof texto, i18n("%d pessoas"), n);
-  suSelo(semRede ? i18n("Sem rede") : texto, -1826, y+24, 148,
-         semRede ? NV_C_PRESSURE_CRIT : s->unanime ? NV_C_PRESSURE_OK : 0, a);
+  suSeloIcone(semRede ? i18n("Sem rede") : texto, -1826, y+24, 148,
+              semRede ? NV_C_PRESSURE_CRIT : s->unanime ? NV_C_PRESSURE_OK : 0, NULL, a);
   suInterno(1470, y+69, 356, h-93, a);
   if (!n) suTexto(i18n("Ninguém entrou ainda."), 1484, y+85, 320, 1, a);
   for (int i = 0; i < n; i++) {
     int entrou = i < s->nGente;
     float cy = y+75 + (i+0.5f)*passo;
     const char *nome = entrou ? s->g[i].nome : suConvite;
-    if (entrou && !semRede) suBox((GfxRect){1480, cy-passo/2+4, 336, passo-8}, NV_R_CARD,
+    if (semRede) nome = i == 0 ? suAnfitriao() : convidados[i-1];
+    if (semRede ? i == 0 : entrou) suBox((GfxRect){1480, cy-passo/2+4, 336, passo-8}, NV_R_CARD,
                                    ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
     suAvatar(nome, 1494, cy, n > 4 ? 36 : 44, i, a);
     const char *estado = entrou ? i18n("Entrou") : i18n("Entrando…");
-    if (semRede) estado = i18n("Volta ao reconectar");
+    if (semRede) estado = i == 0 ? i18n("Você · esta TV") : i18n("Volta ao reconectar");
     else if (final && s->g[i].visto) estado = i18n("Votou");
     else if (entrou && s->fase == SALA_VOTANDO) {
       snprintf(texto, sizeof texto, i18n("%d de %d"), sala_votos(s,i), nCartas);
@@ -554,7 +598,9 @@ static void suResumo(float y, const char *icone, unsigned cor, const char *meta,
   suLinha(TXT_PAPEL_MIN, meta, 1528, y+35, 298, NV_C_GLASS_FG_55, a);
   suLinha(TXT_PAPEL_LABEL_S, titulo, 1528, y+55, 298, NV_C_GLASS_FG, a);
   suTexto(texto, 1470, y+84, 356, 3, a);
-  if (selo && *selo) suSelo(selo, 1470, y+165, 356, cor == NV_C_PRESSURE_OK ? cor : 0, a);
+  if (viaCompanion && !semRede && !semBaralho && sala.fase < SALA_DECIDIDO)
+    suSeloIcone(selo, 1470, y+165, 356, 0, "aj_wifi", a);
+  else if (selo && *selo) suSelo(selo, 1470, y+165, 356, cor == NV_C_PRESSURE_OK ? cor : 0, a);
 }
 
 static void suInstrucoes(float y, float a) {
@@ -653,7 +699,7 @@ static void suDecidido(const int *ordem, int n, float a) {
   suPainel(120, 151, 1282, 696, a);
   suPoster(c, (GfxRect){156,187,416,624}, a);
   snprintf(selo, sizeof selo, i18n("Unânime · %d de %d"), total, total);
-  float w = suSelo(selo, 616, 270, 380, NV_C_PRESSURE_OK, a);
+  float w = suSeloIcone(selo, 616, 270, 380, NV_C_PRESSURE_OK, "aj_check", a);
   suLinha(TXT_PAPEL_CAPTION, i18n("Escolha de hoje"), 628+w, 284, 730-w, NV_C_GLASS_FG_66, a);
   suLinha(TXT_PAPEL_HERO, c->titulo, 616, 342, 750, NV_C_GLASS_FG, a);
   suLinha(TXT_PAPEL_BODY_L, c->meta, 616, 399, 750, NV_C_GLASS_FG, a);
@@ -671,8 +717,8 @@ static void suDecidido(const int *ordem, int n, float a) {
     suLinha(TXT_PAPEL_CAPTION, texto, 1292, y, 65, cor, a);
     suBarra(640, y+16, 650, votos, cor, a);
   }
-  snprintf(texto, sizeof texto, i18n("Todas as %d pessoas na sala disseram sim para %s."), total, c->titulo);
-  snprintf(selo, sizeof selo, i18n("%d de %d sims"), total, total);
+  snprintf(texto, sizeof texto, i18n("Todas as %d pessoas na sala disseram sim para %s. Aperte Reproduzir para começar agora nesta TV."), total, c->titulo);
+  snprintf(selo, sizeof selo, i18n("%d de %d sims · Pronto para tocar"), total, total);
   suResumo(suPessoas(&sala,151,a), "aj_check", NV_C_PRESSURE_OK, i18n("Rodada encerrada"),
            i18n("Todos concordaram"), texto, selo, a);
   float x = suBotao(120, 875, i18n("Reproduzir"), "aj_play", 0, a);
@@ -690,7 +736,7 @@ static void suSemAcordo(int melhor, int n, float a) {
   suLinha(TXT_PAPEL_TITLE, i18n("Nenhum título recebeu sim de todos."), 228, 182, 970, NV_C_GLASS_FG, a);
   suLinha(TXT_PAPEL_BODY, i18n("Uma nova rodada sorteia títulos que ninguém aqui viu. Todos continuam na sala."),
           228, 217, 970, NV_C_GLASS_FG_66, a);
-  suSelo(i18n("0 unânimes"), -1376, 184, 175, NV_C_PRESSURE_WARN, a);
+  suSeloIcone(i18n("0 unânimes"), -1376, 184, 175, NV_C_PRESSURE_WARN, NULL, a);
   suPainel(120, 275, 1282, 552, a);
   suLinha(TXT_PAPEL_LABEL_S, i18n("Resultado da rodada"), 144, 311, 600, NV_C_GLASS_FG, a);
   snprintf(texto, sizeof texto, i18n("Mais perto: %s · %d de %d"), cartas[melhor].titulo, votos, sala.nGente);
@@ -706,12 +752,19 @@ static void suSemAcordo(int melhor, int n, float a) {
     suPoster(&cartas[j], (GfxRect){x+12,353,272,360}, a);
     suLinha(TXT_PAPEL_LABEL_S, cartas[j].titulo, x+16, 736, 264, NV_C_GLASS_FG, a);
     suBarra(x+16, 754, 264, sim, cor, a);
-    snprintf(texto, sizeof texto, i18n("%d de %d disseram sim"), sim, sala.nGente);
+    if (sim == 1) snprintf(texto, sizeof texto, i18n("1 de %d disse sim"), sala.nGente);
+    else snprintf(texto, sizeof texto, i18n("%d de %d disseram sim"), sim, sala.nGente);
     suLinha(TXT_PAPEL_CAPTION, texto, x+16, 780, 264, cor, a);
   }
-  snprintf(texto, sizeof texto, i18n("Faltam %d votos para %s"), sala.nGente-votos, cartas[melhor].titulo);
+  char nomes[160], corpo[512];
+  if (suListaNomes(nomes, sizeof nomes))
+    snprintf(corpo, sizeof corpo, i18n("Iniciar uma nova rodada mantém %s conectados — ninguém precisa ler o código de novo."), nomes);
+  else snprintf(corpo, sizeof corpo, "%s", i18n("Iniciar uma nova rodada mantém todos conectados — ninguém precisa ler o código de novo."));
+  if (sala.nGente-votos == 1)
+    snprintf(texto, sizeof texto, i18n("Faltou 1 voto para %s"), cartas[melhor].titulo);
+  else snprintf(texto, sizeof texto, i18n("Faltam %d votos para %s"), sala.nGente-votos, cartas[melhor].titulo);
   suResumo(suPessoas(&sala,143,a), "aj_sparkles", NV_C_PRESSURE_WARN, i18n("Próxima rodada"),
-           i18n("Novos títulos prontos"), i18n("Ninguém precisa ler o código de novo."), texto, a);
+           i18n("Novos títulos prontos"), corpo, texto, a);
   float x = suBotao(120, 849, i18n("Nova rodada"), "aj_shuffle", 0, a);
   suBotao(x, 849, i18n("Fechar"), NULL, 1, a);
 }
@@ -730,9 +783,9 @@ static void suResultado(float a) {
   if (sala.fase == SALA_DECIDIDO) suDecidido(ordem, n, a);
   else if (n) suSemAcordo(ordem[0], n, a);
 }
-static void suOrientacao(float x, const char *icone, const char *titulo, const char *texto, float a) {
+static void suOrientacao(float x, const char *icone, unsigned cor, const char *titulo, const char *texto, float a) {
   suInterno(x, 562, 597, 166, a);
-  suIcone(x+24, 602, 40, icone, NV_C_GLASS_FG, a);
+  suIcone(x+24, 602, 40, icone, cor, a);
   suLinha(TXT_PAPEL_LABEL_S, titulo, x+24, 644, 549, NV_C_GLASS_FG, a);
   suTexto(texto, x+24, 665, 549, 2, a);
 }
@@ -763,20 +816,22 @@ static void suIndisponivel(float a) {
   float y = suPessoas(&sala, 151, a);
   float x;
   if (semRede) {
-    suOrientacao(156, "aj_wifi", i18n("Reconectar Wi-Fi ou cabo"),
+    suOrientacao(156, "aj_wifi", NV_C_PRESSURE_CRIT, i18n("Reconectar Wi-Fi ou cabo"),
                  i18n("Abra os Ajustes de rede para reconectar ao roteador e liberar o Companion e a sala local."), a);
     snprintf(titulo, sizeof titulo, i18n("Sala %s pausada"), suCodigo);
-    suOrientacao(769, "aj_users", suCodigo[0] ? titulo : estado,
-                 i18n("Os celulares voltam automaticamente assim que esta TV retornar à rede."), a);
+    char nomes[160], retorno[512];
+    snprintf(retorno, sizeof retorno, i18n("%s voltam automaticamente assim que esta TV retornar à rede."),
+             suListaNomes(nomes, sizeof nomes) ? nomes : i18n("Os celulares"));
+    suOrientacao(769, "aj_users", NV_C_GLASS_FG, suCodigo[0] ? titulo : estado, retorno, a);
     snprintf(selo, sizeof selo, i18n("Código %s · Retomada automática"), suCodigo);
     suResumo(y, "aj_refresh-cw", cor, i18n("Descoberta local"), i18n("Aguardando Wi-Fi local"),
              i18n("A votação fica só na sua rede local. Ao reconectar, convide pelo Companion."), suCodigo[0] ? selo : NULL, a);
     x = suBotao(120, 786, i18n("Ajustes de rede"), "aj_wifi", 0, a);
     x = suBotao(x, 786, i18n("Tentar de novo"), "aj_refresh-cw", 1, a);
   } else {
-    suOrientacao(156, "aj_layers", i18n("Adicionar fonte de catálogo"),
+    suOrientacao(156, "aj_layers", NV_C_GLASS_FG, i18n("Adicionar fonte de catálogo"),
                  i18n("Conecte um add-on ou biblioteca em Fontes para trazer novos filmes para a votação."), a);
-    suOrientacao(769, "aj_eye", i18n("Incluir filmes assistidos"),
+    suOrientacao(769, "aj_eye", NV_C_GLASS_FG, i18n("Incluir filmes assistidos"),
                  i18n("Desligue «Ocultar assistidos» para incluir favoritos já vistos por este perfil."), a);
     suResumo(y, "aj_sparkles", cor, i18n("Estado do baralho"), i18n("Sala continua aberta"),
              i18n("Os celulares seguem conectados enquanto você adiciona uma fonte ou desliga Ocultar assistidos."),
@@ -785,6 +840,39 @@ static void suIndisponivel(float a) {
     x = suBotao(x, 786, i18n("Mostrar assistidos"), "aj_eye", 1, a);
   }
   suBotao(x, 786, i18n("Fechar"), NULL, 2, a);
+}
+
+// T1/T2 compartilham o limite de rasterizacao com a tela de origem. Enquanto
+// a sala espera votos, prepare no maximo uma linha fixa por quadro ocioso.
+static void suPrepararResultado(void) {
+  static const struct { TxtEstilo estilo; const char *texto; unsigned cor; } linhas[] = {
+    {TXT_PAPEL_T22B, "Reproduzir", 0},
+    {TXT_PAPEL_T22B, "Nova rodada", 0},
+    {TXT_PAPEL_BODY_L, "Nova rodada", NV_C_GLASS_FG},
+    {TXT_PAPEL_MIN, "Votou", NV_C_PRESSURE_OK},
+    {TXT_PAPEL_CAPTION, "Escolha de hoje", NV_C_GLASS_FG_66},
+    {TXT_PAPEL_CAPTION_STRONG, "Placar final", NV_C_GLASS_FG_88},
+    {TXT_PAPEL_MIN, "Rodada encerrada", NV_C_GLASS_FG_55},
+    {TXT_PAPEL_LABEL_S, "Todos concordaram", NV_C_GLASS_FG},
+    {TXT_PAPEL_MIN, "Próxima rodada", NV_C_GLASS_FG_55},
+    {TXT_PAPEL_LABEL_S, "Novos títulos prontos", NV_C_GLASS_FG},
+    {TXT_PAPEL_LABEL_S, "Resultado da rodada", NV_C_GLASS_FG},
+    {TXT_PAPEL_TITLE, "Nenhum título recebeu sim de todos.", NV_C_GLASS_FG},
+    {TXT_PAPEL_BODY, "Uma nova rodada sorteia títulos que ninguém aqui viu. Todos continuam na sala.", NV_C_GLASS_FG_66},
+    {TXT_PAPEL_MIN, "0 unânimes", NV_C_PRESSURE_WARN},
+  };
+  int fixas = (int)(sizeof linhas / sizeof linhas[0]);
+  int i = linhaPreparar;
+  if (i < fixas) {
+    unsigned cor = linhas[i].cor ? linhas[i].cor : (ajustes_tinta_sobre_acento() << 8) | 255u;
+    txt_linha_bruta(linhas[i].estilo, i18n(linhas[i].texto), GFX_TOK_BYTES(cor), 255);
+  } else {
+    int carta = (i - fixas) / 2;
+    if (carta >= nCartas || carta >= 4) return;
+    TxtEstilo estilo = (i - fixas) % 2 ? TXT_PAPEL_BODY : TXT_PAPEL_LABEL_S;
+    txt_linha_bruta(estilo, cartas[carta].titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  }
+  linhaPreparar++;
 }
 
 static void suFundo(void) {
@@ -797,6 +885,7 @@ static void suFundo(void) {
 
 void salaui_desenhar(void) {
   if (suTela.estado == M21_FECHADO) return;
+  int linhasAntes = txt_rasterizadas;
   ponteiro_camada();
   suFundo();
   float a = suTela.alfaConteudo;
@@ -815,7 +904,10 @@ void salaui_desenhar(void) {
       suResultado(grupo ? a : t*a);
       gfx_grupo_terminar(&composicao, t);
     } else if (t >= 1) suResultado(a);
+    else suResultado(0); // Quadro zero: preparar os dados variaveis sem exibi-los.
   }
   suRelogio(1850, 63, a);
   modal21_p5_recorte_encerrar(recorte);
+  if (interativa() && !semRede && !semBaralho && sala.fase < SALA_DECIDIDO &&
+      txt_rasterizadas == linhasAntes) suPrepararResultado();
 }
