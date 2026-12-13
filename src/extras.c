@@ -17,6 +17,7 @@
 #include "servidores.h"
 #include "agenda.h"
 #include "comentordem.h"
+#include "semhtml.h"
 #include "idiomacod.h"
 #include "linguas.h"
 extern void cat_historico_definir_id(const char *imdb, const char *tipo, int visto);
@@ -224,6 +225,7 @@ static int comentarioLer(ComentAchado *a, const char *p, const char *f) {
   if (!a->t) return 0;
   a->t[0] = 0;
   js_texto_linhas(p, f, "comment", a->t, cap);
+  semhtml_tirar_tags(a->t);
   js_texto(p, f, "username", a->u, sizeof a->u);
   js_texto(p, f, "created_at", a->data, sizeof a->data);
   js_bruto(p, f, "spoiler", cru, sizeof cru);

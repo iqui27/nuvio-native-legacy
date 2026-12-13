@@ -285,6 +285,25 @@ static void rolagemAbas(float y, float a) {
   }
 }
 
+// A EXPLICACAO DO VAZIO de Notas, Comments e Quotes: a serie fala do episodio
+// (avaliar o de hoje, a fala de um episodio); o FILME nao tem episodio, e a
+// mesma frase com "episodio" na ficha de filme era texto de serie (F02).
+static const char *rolagemVazioExplica(int r) {
+  int serie = ehSerie();
+  switch (r) {
+    case SEC_NOTAS: return serie
+      ? i18n("As notas aparecem quando IMDb, TMDB ou Trakt as publicam. Você pode avaliar o episódio de hoje pelo topo.")
+      : i18n("As notas aparecem quando IMDb, TMDB ou Trakt as publicam. Você pode avaliar o filme pelo topo.");
+    case SEC_COMENTARIOS: return serie
+      ? i18n("As avaliações do Trakt e de amigos aparecem aqui. Seja o primeiro a avaliar um episódio pelo topo.")
+      : i18n("As avaliações do Trakt e de amigos aparecem aqui. Seja o primeiro a avaliar o filme pelo topo.");
+    case SEC_FRASES: return serie
+      ? i18n("As frases aparecem quando a comunidade salva uma fala de um episódio.")
+      : i18n("As frases aparecem quando a comunidade salva uma fala do filme.");
+    default: return "";
+  }
+}
+
 static void rolagemVazio(int r, const CatItem *ci, float y, float a) {
   const char *titulo, *texto, *icone;
   switch (r) {
@@ -293,7 +312,7 @@ static void rolagemVazio(int r, const CatItem *ci, float y, float a) {
       texto = i18n("Os episódios aparecem quando o TMDB ou um dos seus add-ons os lista."); icone = "aj_tv"; break;
     case SEC_NOTAS:
       titulo = i18n("Ainda não há notas para %s");
-      texto = i18n("As notas aparecem quando IMDb, TMDB ou Trakt as publicam. Você pode avaliar o episódio de hoje pelo topo."); icone = "aj_star"; break;
+      texto = rolagemVazioExplica(SEC_NOTAS); icone = "aj_star"; break;
     case SEC_ELENCO:
       titulo = i18n("Nenhum elenco listado para %s");
       texto = i18n("O elenco aparece quando o TMDB ou um dos seus add-ons o lista."); icone = "aj_users"; break;
@@ -302,15 +321,19 @@ static void rolagemVazio(int r, const CatItem *ci, float y, float a) {
       texto = i18n("Os trailers aparecem quando o TMDB ou o YouTube lista um para este título."); icone = "aj_clapperboard"; break;
     case SEC_COMENTARIOS:
       titulo = i18n("Ainda não há comentários sobre %s");
-      texto = i18n("As avaliações do Trakt e de amigos aparecem aqui. Seja o primeiro a avaliar um episódio pelo topo."); icone = "aj_message-square"; break;
+      texto = rolagemVazioExplica(SEC_COMENTARIOS); icone = "aj_message-square"; break;
     case SEC_FRASES:
       titulo = i18n("Ainda não há frases de %s");
-      texto = i18n("As frases aparecem quando a comunidade salva uma fala de um episódio."); icone = "aj_quote"; break;
-    default:
+      texto = rolagemVazioExplica(SEC_FRASES); icone = "aj_quote"; break;
+    case SEC_MUSICAS:
       // B-05 (EPUjR): a manchete vazia de Músicas usa a mesma chave do palco
       // (D-05/palcoVazio): "No music listed for MobLand yet".
       titulo = i18n("Ainda não há músicas listadas para %s");
       texto = i18n("As faixas aparecem quando o TMDB ou um dos seus addons as lista."); icone = "aj_music"; break;
+    default:
+      // Destino sem vazio de prancha (V-02..V-06): nada a anunciar. Antes caia
+      // no texto de Músicas, que falava de uma seção que o chip não abre.
+      return;
   }
   float cx = NV_TELA_W*.5f;
   GfxRect selo = {cx-42,y+600,84,84};
@@ -1374,7 +1397,7 @@ static void palcoVazio(int r, const CatItem *ci, float a) {
       break;
     case SEC_NOTAS: icone = "aj_star";
       snprintf(vazio, sizeof vazio, i18n("Ainda não há notas para %s"), ci->titulo);
-      snprintf(explica, sizeof explica, "%s", i18n("As notas aparecem quando IMDb, TMDB ou Trakt as publicam. Você pode avaliar o episódio de hoje pelo topo."));
+      snprintf(explica, sizeof explica, "%s", rolagemVazioExplica(SEC_NOTAS));
       break;
     case SEC_ELENCO: icone = "aj_users";
       snprintf(vazio, sizeof vazio, i18n("Nenhum elenco listado para %s"), ci->titulo);
@@ -1386,11 +1409,11 @@ static void palcoVazio(int r, const CatItem *ci, float a) {
       break;
     case SEC_COMENTARIOS: icone = "aj_message-square";
       snprintf(vazio, sizeof vazio, i18n("Ainda não há comentários sobre %s"), ci->titulo);
-      snprintf(explica, sizeof explica, "%s", i18n("As avaliações do Trakt e de amigos aparecem aqui. Seja o primeiro a avaliar um episódio pelo topo."));
+      snprintf(explica, sizeof explica, "%s", rolagemVazioExplica(SEC_COMENTARIOS));
       break;
     case SEC_FRASES: icone = "aj_quote";
       snprintf(vazio, sizeof vazio, i18n("Ainda não há frases de %s"), ci->titulo);
-      snprintf(explica, sizeof explica, "%s", i18n("As frases aparecem quando a comunidade salva uma fala de um episódio."));
+      snprintf(explica, sizeof explica, "%s", rolagemVazioExplica(SEC_FRASES));
       break;
     default: icone = "aj_music";
       snprintf(vazio, sizeof vazio, i18n("Ainda não há músicas listadas para %s"), ci->titulo);
@@ -1809,8 +1832,8 @@ static int desenhaRolagem(int r, float a) {
     }
     else snprintf(s,sizeof s,"%s",rolagemRotulo(r));
   } else if (r==SEC_COMENTARIOS) {
-    char total[92]; snprintf(total,sizeof total,i18n("%d comentários"),nCartoesCom());
-    epMeta(s,sizeof s,rolagemRotulo(r),total,NULL);
+    // R-10 (GuoSM): "COMMENTS · 8", sem repetir a palavra ("COMMENTS · 8 COMMENTS").
+    snprintf(s,sizeof s,"%s · %d",rolagemRotulo(r),nCartoesCom());
   } else if (r==SEC_MUSICAS) {
     char total[92]; snprintf(total,sizeof total,i18n("%d faixas"),n);
     epMeta(s,sizeof s,rolagemRotulo(r),total,NULL);
@@ -1831,8 +1854,10 @@ static int desenhaRolagem(int r, float a) {
     case SEC_PROGTEMP: rolagemProgresso(y,a,ci); return 1;
     case SEC_NOTAS:
       if (!rolagemTemNotasEp() || !secaoN(SEC_EPISODIOS)) {
-        desenhaNotasTiles(NV_DETP_X,y+236,a);
-        for (int i=0;i<n;i++) ponteiro_alvo(NV_DETP_X+notaX(i),y+236+notaY(i),notaLargura(i),notaAlturaCel(i),ponteiroDetalhe,NULL,r,i);
+        // FILME: os cartoes na coluna da pagina (x 120, a do rotulo e do hero).
+        float nx=ehSerie() ? NV_DETP_X : ROL_X;
+        desenhaNotasTiles(nx,y+236,a);
+        for (int i=0;i<n;i++) ponteiro_alvo(nx+notaX(i),y+236+notaY(i),notaLargura(i),notaAlturaCel(i),ponteiroDetalhe,NULL,r,i);
         return 1;
       }
       break;

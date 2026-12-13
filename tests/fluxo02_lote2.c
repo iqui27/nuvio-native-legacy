@@ -663,15 +663,17 @@ static void ordemFilme(void) {
   extras_shot_relacionados_ids(titulos,anos,posters,relacionados,2);
   assentar();
   mover(SDLK_DOWN,1); medir("Rating","filme entra em Ratings, sem Episodes nem Progress");
-  mover(SDLK_DOWN,1); medir("Comentários","filme mantém Trailers após Ratings com o nome do provedor");
-  mover(SDLK_DOWN,1); medir("Cast","filme passa pelo About e pula Elenco vazio");
+  // F02 (R-05 -> R-06 -> R-07 -> R-08): Ratings, About, Cast (vazio, pulado),
+  // Trailers. Music, Comments, Quotes e Collection vazios: More like this.
+  mover(SDLK_DOWN,1); medir("Cast","filme entra no About logo após Ratings, como nas pranchas");
+  mover(SDLK_DOWN,1); medir("Comentários","filme pula Elenco vazio e chega a Trailers com o nome do provedor");
   mover(SDLK_DOWN,1); medir("More like this","relacionados continua acessível na ordem de filme");
   gravarPng("prova","more-like-this");
   ajustesLocale(0,IDIOMA_FR);
   CONF(!strcmp(i18n("Progresso da temporada"),"Progression de la saison") && !strcmp(i18n("Barras"),"Barres"),
        "perfil em francês recebe os rótulos de Ajustes localizados");
   CONF(strcmp(i18n("Comentários"),"Comentários")!=0,"francês traduz o rótulo da interface");
-  mover(SDLK_UP,2); medir("Comentários","a tradução da interface não substitui o nome do trailer do provedor");
+  mover(SDLK_UP,1); medir("Comentários","a tradução da interface não substitui o nome do trailer do provedor");
 }
 
 int main(int argc,char **argv) {

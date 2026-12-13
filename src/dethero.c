@@ -265,7 +265,8 @@ static void logo(const DetHeroDados *d, float a) {
     float w = logoW(), h = w / d->logoAspecto;
     if (h > logoH()) { h = logoH(); w = h * d->logoAspecto; }
     gfx_tex_aspect_atual = 0.0f;
-    gfx_rect((GfxRect){ colX(), logoY(), w, h }, d->logo, d->logoMarca ? GFX_MARCA : GFX_TEXTO,
+    gfx_rect((GfxRect){ colX(), logoY() + (d->logoBase && !vitrineAtiva ? logoH() - h : 0.0f), w, h },
+             d->logo, d->logoMarca ? GFX_MARCA : GFX_TEXTO,
              0, 0, 0, 0.0f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
     return;
   }

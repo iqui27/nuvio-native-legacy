@@ -23,6 +23,8 @@ typedef struct {
   GLuint logo;            // 0 = sem logo: o titulo em $txt-hero no lugar (rMVS2)
   float logoAspecto;      // largura / altura da arte do logo
   int logoMarca;          // 1 = marca escura, tingida de $glass-fg (GFX_MARCA)
+  int logoBase;           // 1 = logo na BASE da caixa (filme): um logo largo
+                          // e baixo assenta sobre a meta, como o titulo do rMVS2
   const char *titulo;     // o fallback do logo
   const char *meta;       // "Crime · Drama · 2025–2026 · 2 seasons", ja traduzida
   const char *imdb;       // "8.3"; NULL ou "" = sem selo

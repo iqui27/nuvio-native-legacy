@@ -983,9 +983,23 @@ static const int ORDEM_SERIE[] = {
   SEC_COLECAO, SEC_TRAILERS, SEC_RELACIONADOS, SEC_AUD_RADAR, SEC_AUD_DIGITAL, SEC_NOTAS_EP,
   SEC_MUSICAS, SEC_COMENTARIOS, SEC_FRASES, SEC_DETALHES, SEC_ESTUDIOS };
 #define N_ORDEM ((int)(sizeof ORDEM_FILME / sizeof ORDEM_FILME[0]))
+// A ROLAGEM UNICA DO FILME na pagina de TV [spec] (Fluxo 02, STbYN: R-05..R-11
+// + gJJde). As pranchas encadeiam "A seguir": Ratings -> About -> Cast ->
+// Trailers -> Music -> Comments -> Quotes -> Details. Os chips do About
+// (ABAS_ROLAGEM_FILME) seguem a MESMA ordem, para o atalho e o D-pad contarem
+// a mesma historia. Colecao e Mais como este (sem prancha propria) ficam entre
+// Frases e Detalhes. ORDEM_FILME continua sendo a do telefone/desktop.
+static const int ORDEM_FILME_ROLAGEM[] = {
+  SEC_NOTAS, SEC_ABAS_INFO, SEC_ELENCO, SEC_TRAILERS, SEC_MUSICAS, SEC_COMENTARIOS, SEC_FRASES,
+  SEC_COLECAO, SEC_RELACIONADOS, SEC_DETALHES, SEC_ESTUDIOS, SEC_TEMPORADAS, SEC_EPISODIOS,
+  SEC_AUD_ARCO, SEC_AUD_RADAR, SEC_AUD_DIGITAL, SEC_NOTAS_EP, SEC_PROGTEMP };
+_Static_assert(sizeof ORDEM_FILME_ROLAGEM == sizeof ORDEM_FILME, "ORDEM_FILME_ROLAGEM incompleta");
+_Static_assert(sizeof ORDEM_SERIE == sizeof ORDEM_FILME, "ORDEM_SERIE incompleta");
 #define SEC_NUMEROS SEC_AUD_ARCO
 static int ehSerie(void);
-static const int *ordemSecoes(void) { return ehSerie() ? ORDEM_SERIE : ORDEM_FILME; }
+static const int *ordemSecoes(void) {
+  return ehSerie() ? ORDEM_SERIE : heroSpecAtivo() ? ORDEM_FILME_ROLAGEM : ORDEM_FILME;
+}
 
 // Definida adiante, junto do resto das consultas ao catalogo; declarada aqui
 // porque recalcularLayout, cabecalhoDe e nAvaliaveis, todas acima dela,
@@ -1385,12 +1399,22 @@ static int parDir(int r) { (void)r; return -1; }
 static const int ABAS_ROLAGEM[] = {
   SEC_EPISODIOS, SEC_NOTAS, SEC_ELENCO, SEC_TRAILERS, SEC_COMENTARIOS, SEC_FRASES, SEC_MUSICAS
 };
+// Os chips do FILME na ordem da rolagem (ORDEM_FILME_ROLAGEM): Music entre
+// Trailers e Comments. A serie segue com ABAS_ROLAGEM.
+static const int ABAS_ROLAGEM_FILME[] = {
+  SEC_NOTAS, SEC_ELENCO, SEC_TRAILERS, SEC_MUSICAS, SEC_COMENTARIOS, SEC_FRASES
+};
 #define N_ABAS_ROLAGEM ((int)(sizeof ABAS_ROLAGEM / sizeof ABAS_ROLAGEM[0]))
-#define DET_ROLAGEM_INICIO (325.0f / (1.0f - .65f))
+#define N_ABAS_ROLAGEM_FILME ((int)(sizeof ABAS_ROLAGEM_FILME / sizeof ABAS_ROLAGEM_FILME[0]))
+_Static_assert(N_ABAS_ROLAGEM_FILME == N_ABAS_ROLAGEM - 1, "chips do filme = os da serie sem Episodes");
+// O topo da 1a secao e uma ANCORA em px reais (ANC): o hero cresce a partir da
+// base da tela, e sem a ancora a 85% (ou 130%) a 1a secao subia sobre ele.
+#define DET_ROLAGEM_INICIO ANC(325.0f / (1.0f - .65f))
 
 static int rolagemSecaoDaAba(int coluna) {
-  int i = coluna + !ehSerie();
-  return ABAS_ROLAGEM[i < 0 ? 0 : i >= N_ABAS_ROLAGEM ? N_ABAS_ROLAGEM-1 : i];
+  if (!ehSerie())
+    return ABAS_ROLAGEM_FILME[coluna < 0 ? 0 : coluna >= N_ABAS_ROLAGEM_FILME ? N_ABAS_ROLAGEM_FILME-1 : coluna];
+  return ABAS_ROLAGEM[coluna < 0 ? 0 : coluna >= N_ABAS_ROLAGEM ? N_ABAS_ROLAGEM-1 : coluna];
 }
 
 static int rolagemTemOrbit(int r) {
@@ -1696,7 +1720,10 @@ static const NotasSecao *notasVisiveis(void) {
   for (int f=0;f<EX_NFONTES;f++) if (!ajustes_nota_titulo(f)) s.cru[f]=0;
   return &s;
 }
-static int notaResumo(void) { return notaMedia()->n>0; }
+// R-05 (SYApC): no FILME o cartao-resumo so existe com DUAS ou mais fontes.
+// Com uma so, ele repetia a mesma nota noutra escala ("85 de 100" ao lado do
+// IMDb 8.5). A serie mantem o resumo como estava.
+static int notaResumo(void) { return notaMedia()->n > (ehSerie() ? 0 : 1); }
 static int notaCelulas(void) { return nNotasTiles()-notaResumo(); }
 static float notaAltura(void) {
   return notasui_cartao_altura(notasVisiveis(),notaResumo(),notaCelulas());
@@ -7359,6 +7386,7 @@ static void heroSpec(float a, float desloc) {
     GLuint tex = tex_obter_logo_larg(arq, 640.0f);
     if (tex) { d.logo = tex; d.logoAspecto = tex_aspecto(arq); d.logoMarca = tex_marca_escura(arq); }
   }
+  d.logoBase = !ehSerie();
   d.titulo = tituloDe(idx);
   // Meta: generos (sem o tipo), ano e temporadas.
   partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
@@ -7438,7 +7466,10 @@ static void heroSpec(float a, float desloc) {
   d.progressoPct = -1.0f;
   d.chipEp = NULL;
   if (resta[0] && ci) {
-    heroSpecKicker(kick, sizeof kick);
+    // H-01 (srj7l): a linha diz o EPISODIO na serie; no filme o logo ja e o
+    // titulo, e a linha fica so com o tempo que falta ("1h22 left").
+    if (ehSerie()) heroSpecKicker(kick, sizeof kick);
+    else kick[0] = 0;
     snprintf(falta, sizeof falta, "%s", resta);
     snprintf(prog, sizeof prog, "%s%s%s", kick, kick[0] ? " · " : "", falta);
     d.progressoPct = (float)heroSpecRetomadaPct(NULL, NULL) / 100.0f;
