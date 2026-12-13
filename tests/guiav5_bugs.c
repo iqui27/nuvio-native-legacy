@@ -32,6 +32,9 @@ static char *category_fixture(const char *,const char *,const char *,const char 
 #include GUIAV5_UNDER_TEST
 #undef xtream_consultar
 #include <assert.h>
+#ifdef __APPLE__
+#include <OpenGL/OpenGL.h>
+#endif
 
 static int failures;
 static int preview_volume = -1;
@@ -172,9 +175,122 @@ static void format_epg_time(time_t t, char *out, size_t cap) {
 }
 #define CHECK(ok, name) do { if (!(ok)) { fprintf(stderr, "FAIL: %s\n", name); failures++; } else puts("PASS: " name); } while (0)
 
+/* The selected minute is shared by both channels, but their programmes start
+ * 40 minutes apart. Use the next full hour so Left can revisit the first slot
+ * regardless of the host clock's current minute. */
+static void test_offset_grid_focus(GfxRect dock, time_t start) {
+  time_t next = start + 45*60;
+  gv_tmin = gv_tdesl = 60;
+  gv_tfoc = start + 42*60;
+  gv_lin = 0;
+  gv_ch[0].p[0] = (EpgProg){.ini=start+40*60, .fim=start+118*60, .titulo="Match", .desc=""};
+  gv_ch[1].p[0] = (EpgProg){.ini=start, .fim=next, .titulo="News", .desc=""};
+  gv_ch[1].p[1] = (EpgProg){.ini=next, .fim=next+3600, .titulo="Economy", .desc=""};
+  gv_gfoco.ok = 0;
+  gd_grade(dock);
+  float left = gd_cel_rect(dock, &gv_ch[1].p[0], 0, GV_ROW_H).x;
+  float right = gd_px(dock, next) - 10;
+  CHECK(gv_gfoco.x > left && gv_gfoco.x + gv_gfoco.w > right, "upper slot starts and ends later");
+  gv_event(SDLK_DOWN, 0);
+  CHECK(gv_lin == 1 && gv_tfoc == start + 42*60 && gv_prog(gv_focus()) == &gv_ch[1].p[0],
+        "Down selects the 00-45 slot at minute 42");
+  int contained = 1;
+  for (int frame = 1; frame <= 45; frame++) {
+    gv_dt = 1.f/60;
+    gd_grade(dock);
+    int inside = gv_gfoco.w > 8 && fabsf(gv_gfoco.x - left) < .01f &&
+                 gv_gfoco.x + gv_gfoco.w <= right + .01f;
+    contained &= inside;
+    if (frame == 9) CHECK(inside, "offset channel focus clears both titles at 150 ms");
+  }
+  CHECK(contained && fabsf(gv_gfoco.x + gv_gfoco.w - right) < .01f,
+        "offset channel focus stays inside the slot until rest");
+  gv_event(SDLK_RIGHT, 0);
+  gd_grade(dock);
+  float target = gd_px(dock, next);
+  CHECK(gv_lin == 1 && gv_tfoc == next && (anim_politica_reduzida ? gv_gfoco.x == target :
+        gv_gfoco.x > left && gv_gfoco.x < target), "Right follows the horizontal motion policy");
+  for (int frame = 1; frame < 45; frame++) gd_grade(dock);
+  float before = gv_gfoco.x;
+  gv_event(SDLK_LEFT, 0);
+  gd_grade(dock);
+  target = gd_cel_rect(dock, &gv_ch[1].p[0], 0, GV_ROW_H).x;
+  CHECK(gv_lin == 1 && gv_tfoc == start && (anim_politica_reduzida ? gv_gfoco.x == target :
+        gv_gfoco.x > target && gv_gfoco.x < before), "Left follows the horizontal motion policy");
+  gv_tmin = gv_tdesl = 0;
+  gv_tmin_v = 0;
+  gv_lin = 0;
+}
+
+static void test_grid_focus(void) {
+  const int minutes[] = {10, 18, 30, 60};
+  const time_t start = gd_t_base();
+  const GfxRect dock = gd_doca();
+  GVCh saved[] = {gv_ch[0], gv_ch[1]};
+  int reduced = anim_politica_reduzida;
+  float dt = gv_dt;
+  gv_zone = gv_top = gv_tdesl = 0;
+  gv_tmin = 0;
+  gv_tfoc = start + 1;
+  gv_ch[0].np = 1;
+  gv_ch[0].p[0] = (EpgProg){.ini=start, .fim=start+118*60, .titulo="Match", .desc=""};
+  gv_ch[1].np = 2;
+  for (int mode = 0; mode <= 1; mode++) {
+    anim_politica_reduzida = mode;
+    for (unsigned i = 0; i < sizeof minutes / sizeof *minutes; i++) {
+      time_t end = start + minutes[i]*60;
+      gv_ch[1].p[0] = (EpgProg){.ini=start-22*60, .fim=end, .titulo="News", .desc=""};
+      gv_ch[1].p[1] = (EpgProg){.ini=end, .fim=end+3600, .titulo="Economy", .desc=""};
+      float boundary = gd_px(dock, end);
+      gv_lin = 0;
+      gv_gfoco.ok = 0;
+      gd_grade(dock);
+      CHECK(gv_gfoco.x + gv_gfoco.w > boundary, "source focus spans a longer programme");
+      gv_event(SDLK_DOWN, 0);
+      CHECK(gv_lin == 1 && gv_prog(gv_focus()) == &gv_ch[1].p[0], "Down keeps the selected time");
+      /* Down on frame 22 at 60 Hz puts frame 33 at 200 ms. */
+      int contained = 1;
+      for (int frame = 22; frame <= 66; frame++) {
+        gv_dt = ((frame*1000+30)/60 - ((frame-1)*1000+30)/60) / 1000.f;
+        gd_grade(dock);
+        int inside = gv_gfoco.ok && gv_gfoco.w > 8 && gv_gfoco.x + gv_gfoco.w <= boundary - 9.99f;
+        contained &= inside;
+        if (frame == 33) CHECK(inside, "short focus stays inside the slot at frame 33");
+      }
+      CHECK(contained, "focus stays within the slot throughout the transition");
+      CHECK(gv_gfoco.ok && fabsf(gv_gfoco.x + gv_gfoco.w - boundary + 10) < .01f,
+            "grid focus settles at the programme edge with the original gap");
+      CHECK(gd_px(dock, end) == boundary && gv_tdesl == 0 && gv_tmin == 0, "Down preserves the timeline");
+      gv_event(SDLK_UP, 0);
+      CHECK(gv_lin == 0 && gv_zone == 0, "Up returns to the previous channel");
+    }
+  }
+  for (int mode = 0; mode <= 1; mode++) {
+    anim_politica_reduzida = mode;
+    test_offset_grid_focus(dock, start + 3600);
+  }
+  gv_ch[0] = saved[0];
+  gv_ch[1] = saved[1];
+  gv_tfoc = 0;
+  gv_dt = dt;
+  gv_gfoco.ok = 0;
+  anim_politica_reduzida = reduced;
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IONBF, 0);
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
+#ifdef __APPLE__
+  /* The real grid scissor and hero material issue GL calls even headless. */
+  CGLPixelFormatAttribute attributes[] = {kCGLPFAAllowOfflineRenderers, 0};
+  CGLPixelFormatObj format;
+  CGLContextObj contextGL;
+  GLint format_count;
+  assert(CGLChoosePixelFormat(attributes, &format, &format_count) == kCGLNoError && format_count > 0);
+  assert(CGLCreateContext(format, NULL, &contextGL) == kCGLNoError);
+  CGLDestroyPixelFormat(format);
+  assert(CGLSetCurrentContext(contextGL) == kCGLNoError);
+#endif
   dados_iniciar(getenv("NUVIO_DADOS"));
   context();
   stagingZerar(); sTeto = 30000;
@@ -236,6 +352,7 @@ int main(void) {
   gv_lin=0;gv_snap_force=1;gv_snapshot();
   CHECK(!strcmp(gv_ch[0].logo,"https://logos.invalid/channel-a.png")&&!gv_ch[1].logo[0],
         "playlist logo URL reaches v5 snapshot and missing logo keeps fallback");
+  test_grid_focus();
   /* Fluxo 05 (atlas JVCsq, camada «Focused broadcast», G-03): the hero over the
    * video describes the focused cell, not the stream behind the dock. */
   saw_channel_a=saw_channel_b=0;gd_heroi(1);
@@ -878,6 +995,10 @@ int main(void) {
   CHECK(vod_reg_visible("List A"),"D2 reactivated source movie stays visible on the second reopen");
 
   atomic_store(&vod_reg_mode,0);xtp->desligada=0;
+#ifdef __APPLE__
+  CGLSetCurrentContext(NULL);
+  CGLDestroyContext(contextGL);
+#endif
   SDL_Quit();
   return failures ? 1 : 0;
 }
