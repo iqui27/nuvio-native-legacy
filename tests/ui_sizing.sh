@@ -22,7 +22,7 @@ if [ "${1:-}" = --red ]; then
   cp "$UI_SIZING_OUT/sources-100.png" "$UI_SIZING_OUT/baseline-100.png"
 fi
 "$work/test"
-for pair in '0 1' '43 1.15' '55 1' '65 1' '75 .85' '85 .85'; do
+for pair in '0 1' '43 1.15' '55 1' '65 1' '75 1' '85 1'; do
   read -r inches factor <<< "$pair"
   "$work/test" --auto "$inches" "$factor"
 done

@@ -785,7 +785,7 @@ typedef enum {
   AJ_VIDRO_QUALIDADE,  // glass quality: 0 Automatica (frost + governor), 1 Desempenho (smoked, no blur), 2 Alta (frost); local, append-only
   AJ_FUNDO_DIN,        // #205: fundo da Dinamica, 0 = Cinza, 1 = Cor, 2 = Imersivo, 3 = Cinza escuro; local, append-only
   AJ_FUNDO_DIN_COR,    // #205: a cor do fundo "Cor" (indice de FUNDO_DIN_TEMA); local, append-only
-  AJ_ESCALA_TEXTO,     // text and component scale (gfx.h): 85/90/100/110/120/130%, default 85%; local, append-only
+  AJ_ESCALA_TEXTO,     // text and component scale (gfx.h): 85/90/100/110/120/130%, default 100%; local, append-only
   // MEMORIA DA FONTE (dono, 15-16/10/2026). Prefer Binge Group (a escolha a
   // mao valendo para o titulo inteiro E a memoria do automatico, fontepref.h)
   // e Reuse Binge Group (o mesmo entre sessoes): Ligado, Ligado, o
@@ -1196,7 +1196,7 @@ _Static_assert(sizeof V_COLECAO_EXIBICAO / sizeof *V_COLECAO_EXIBICAO == VT_LAY_
 static const char *V_TAMANHO_UI[] = { "100%", "120%", "130%", "150%", "80%", "85%", "90%", "115%", "Automático" };
 static const char *V_TAMANHO_AJUSTES[] = { "80%", "90%", "100%" };
 static const char *V_ESCALA_TEXTO[] = { "85%", "90%", "100%", "110%", "120%", "130%" };   // stored in escalaTextoLocal
-#define ESCALA_TEXTO_PADRAO 0
+#define ESCALA_TEXTO_PADRAO 2
 static const char *V_DET_ESPACO[] = { "Compacto", "Normal", "Confortável" };   // stored in detEspacoLocal
 static const char *V_INTERFACE_MODO[] = { "TV", "Mobile", "Automático" };
 static const char *V_MENU_POS[] = { "Na lateral", "No topo" };   // #461
@@ -4226,7 +4226,7 @@ int ajustes_det_espaco(void) { int v = valor[AJ_DET_ESPACO]; return v >= 0 && v 
 float ajustes_escala_texto(void) {
   static const float F[] = { 0.85f, 0.9f, 1.0f, 1.1f, 1.2f, 1.3f };
   int v = valor[AJ_ESCALA_TEXTO];
-  return v >= 0 && v < 6 ? F[v] : 0.85f;
+  return v >= 0 && v < 6 ? F[v] : 1.0f;
 }
 float ajustes_tamanho_ui(void) {
   int v = valor[AJ_TAMANHO_UI];
@@ -6838,10 +6838,11 @@ void ajustes_dir(const char *dir) {
       break;
     }
   }
-  // Prefer the new default for ambiguous legacy 100% records: old saves
-  // cannot distinguish factory defaults from explicit choices. Versioned
-  // choices, including 100%, and other valid legacy scales are preserved.
-  if (escalaVersao < 1 && valor[AJ_ESCALA_TEXTO] == 2)
+  // Restore the 100% factory default once for unversioned or v1 (85%-default)
+  // profiles: never downgrade 100% to 85%, and bring factory/v1 85% saves back
+  // to 100%. Explicit v2+ choices (including 85%) and other non-default scales
+  // (90/110/120/130%) are preserved.
+  if (escalaVersao < 2 && valor[AJ_ESCALA_TEXTO] == 0)
     valor[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
   if (amigosEstiloVersao < 1 && amigosEstiloCru >= 0)
     valor[AJ_AMIGOS_ESTILO] = amigosEstiloMigrar(amigosEstiloCru);
@@ -6913,7 +6914,7 @@ void ajustes_dir(const char *dir) {
   }
   fclose(f);
   efeitos720Migrar(1);
-  if (escalaVersao < 1 || migrarAmigosEstilo) gravar();
+  if (escalaVersao < 2 || migrarAmigosEstilo) gravar();
   // "DINAMICA ESTILIZADA" SAIU (03/10/2026): a base tingida virou o Fundo
   // Frost, que vale para qualquer acento. Quem a tinha abre em Da arte + Frost
   // — a mesma cor viva, o mesmo fundo de um matiz so — e o arquivo e regravado.
@@ -7168,7 +7169,7 @@ static int gravarArquivoVetor(const int *vv) {
   fprintf(f, "notaTituloFontes");
   for (i = 0; i < EX_NFONTES; i++) fprintf(f, " %d", ajustes_nota_fonte(i));
   fprintf(f, "\n");
-  fprintf(f, "escalaTextoVersaoLocal 1\n");
+  fprintf(f, "escalaTextoVersaoLocal 2\n");
   fprintf(f, "friendsRowStyleVersaoLocal 1\n");
   fprintf(f, "vidroOpacVersaoLocal %d\n", vidroOpacVersao);
   fprintf(f, "performanceAutoVersaoLocal %d\n", performanceAutoVersao);

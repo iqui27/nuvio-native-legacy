@@ -9,7 +9,7 @@
 #define UI_SIZE_AUTO 8
 static inline float ui_size_inches(float inches) {
   if (!isfinite(inches) || inches < 20 || inches > 120) return 1.0f;
-  return inches >= 75 ? .85f : inches <= 43 ? 1.15f : 1.0f;
+  return inches <= 43 ? 1.15f : 1.0f;
 }
 static inline float ui_size_choice(int choice, float automatic) {
   static const float factors[] = {1.0f, 1.2f, 1.3f, 1.5f, .8f, .85f, .9f, 1.15f};
