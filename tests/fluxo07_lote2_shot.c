@@ -39,12 +39,6 @@ static CacaFilme denis[] = {
     {.tmdb = 335984, .imdb = "tt1856101", .titulo = "Blade Runner 2049", .data = 20171006},
     {.tmdb = 693134, .imdb = "tt15239678", .titulo = "Dune: Part Two", .data = 20240301}};
 static const CacaTrilha opcoes[] = {
-    {.tipo = CACA_TRILHA, .lista = "oscar-melhor-filme", .nome = "Academy Award for Best Picture"},
-    {.tipo = CACA_SAGA, .alvo = 1241, .nome = "Harry Potter"},
-    {.tipo = CACA_SAGA, .alvo = 10194, .nome = "Toy Story"},
-    {.tipo = CACA_SAGA, .alvo = 2344, .nome = "The Matrix"},
-    {.tipo = CACA_SAGA, .alvo = 264, .nome = "Back to the Future"},
-    {.tipo = CACA_SAGA, .alvo = 230, .nome = "The Godfather"},
     {.tipo = CACA_TRILHA, .lista = "oscar-filme-internacional", .nome = "Best International Feature"},
     {.tipo = CACA_TOP_TMDB, .nome = "TMDB Top 250"},
     {.tipo = CACA_SAGA, .alvo = 10, .nome = "Star Wars"},
@@ -52,6 +46,12 @@ static const CacaTrilha opcoes[] = {
     {.tipo = CACA_TRILHA, .lista = "horror-october", .nome = "Horror October"},
     {.tipo = CACA_TRILHA, .lista = "march-women-directors", .nome = "March of women directors"},
     {.tipo = CACA_TRILHA, .lista = "palma-de-ouro", .nome = "Palme d'Or"},
+    {.tipo = CACA_TRILHA, .lista = "oscar-melhor-filme", .nome = "Academy Award for Best Picture"},
+    {.tipo = CACA_SAGA, .alvo = 1241, .nome = "Harry Potter"},
+    {.tipo = CACA_SAGA, .alvo = 10194, .nome = "Toy Story"},
+    {.tipo = CACA_SAGA, .alvo = 2344, .nome = "The Matrix"},
+    {.tipo = CACA_SAGA, .alvo = 264, .nome = "Back to the Future"},
+    {.tipo = CACA_SAGA, .alvo = 230, .nome = "The Godfather"},
     {.tipo = CACA_SAGA, .alvo = 263, .nome = "The Dark Knight"}};
 
 static void j_catalogo(void) {
@@ -78,6 +78,8 @@ static void j_catalogo(void) {
     snprintf(item->poster, sizeof item->poster, "%s", filme->poster);
     if (i >= 3) snprintf(item->direcao, sizeof item->direcao, "Denis Villeneuve");
     j_arte(item->backdrop, sizeof item->backdrop, slugs[i], "-hero");
+    // As sagas do pacote f01 trazem somente o cartaz. A fixture e offline.
+    if (!item->backdrop[0]) snprintf(item->backdrop, sizeof item->backdrop, "%s", filme->poster);
   }
   snprintf(itens[1].meta, sizeof itens[1].meta, "2002 · 2 h 59 min");
   snprintf(itens[1].sinopse, sizeof itens[1].sinopse,
@@ -373,7 +375,7 @@ static void j_emblemas(void) {
       {"trilha:recommend", "Recommended", CQ_FAM_COMUNIDADE, 0, 0, 0},
       {"trilha:club", "Film club", CQ_FAM_COMUNIDADE, 0, 0, 0},
       {"trilha:vote", "Group vote", CQ_FAM_COMUNIDADE, 0, 0, 0},
-      {"trilha:march-women-directors", "March of women directors", CQ_FAM_TEMPORADA, 0, 0, 0},
+      {"trilha:march-women-directors", "March of women directors", CQ_FAM_TEMPORADA, 0, 0, 10},
       {"trilha:may", "Palme in May", CQ_FAM_TEMPORADA, 0, 0, 0},
       {"trilha:summer", "Summer season", CQ_FAM_TEMPORADA, 0, 0, 0},
       {"trilha:winter", "Winter season", CQ_FAM_TEMPORADA, 0, 0, 0}};
@@ -383,10 +385,20 @@ static void j_emblemas(void) {
                                         {"trilha:spring", "Spring season", CQ_FAM_TEMPORADA, 0, 0, 14},
                                         {"trilha:friends-list", "Friends' picks", CQ_FAM_COMUNIDADE, 0, 0, 0},
                                         {"trilha:watch-party", "Watch party", CQ_FAM_COMUNIDADE, 0, 0, 0}};
+  // O modal parte do progresso especifico de J-04, tambem com 7 ganhos em 30.
+  static const EmblemaJ folha[] = {
+      [2] = {"trilha:mundo", "Around the world", CQ_FAM_EXPLORADOR, 0, 0, 40},
+      [3] = {"trilha:first-step", "First step", CQ_FAM_TRILHA, 0, 0, 3},
+      [8] = {"trilha:oscar-filme-internacional", "Best International Feature", CQ_FAM_PREMIO, 1, 4, 71},
+      [9] = {"top:tmdb", "TMDB Top 250", CQ_FAM_TRILHA, 1, 61, 250},
+      [10] = {"trilha:palma-de-ouro", "Palme d'Or", CQ_FAM_PREMIO, 1, 2, 77},
+      [13] = {"trilha:complete", "Trail complete", CQ_FAM_TRILHA, 0, 0, 8},
+      [14] = {"saga:10", "Star Wars", CQ_FAM_TRILHA, 1, 3, 9}};
   CqEstado dados = {0};
   int substituto = 0;
   for (int i = 0; i < J_COUNT(emblemas); i++) {
     const EmblemaJ *e = &emblemas[i];
+    if (cenaJ == 4 && i < J_COUNT(folha) && folha[i].chave) e = &folha[i];
     if (cenaJ == 8 && e->familia == CQ_FAM_PREMIO) {
       assert(substituto < J_COUNT(semPremios));
       e = &semPremios[substituto++];
@@ -504,8 +516,7 @@ static void j_abrir(void) {
     foco = B_JOR_NOVA;
     ok();
     assert(modalNova && caca_n_trilhas() == 14);
-    modalOff = 6;
-    foco = B_MOD_ITEM0;
+    assert(!modalOff && foco == B_MOD_ITEM0);
   } else if (cenaJ == 6 || cenaJ == 18) {
     j_busca();
   } else {
@@ -583,10 +594,11 @@ static void j_capturar(Fluxo00Shot shot, const char *saida, int vidro) {
     conquistas_atualizar(1.f / 60, 1000 + i * 1000 / 60);
   int prontos = 0;
   for (int i = 0; i < 150 && prontos < 2; i++) {
+    int recusadas = txt_pendentes;
     j_quadro(shot, 2500);
     int pendentes;
     tex_estatisticas(NULL, &pendentes, NULL, NULL, NULL);
-    prontos = pendentes ? 0 : prontos + 1;
+    prontos = pendentes || txt_pendentes != recusadas ? 0 : prontos + 1;
     if (pendentes) SDL_Delay(5);
   }
   assert(prontos == 2);

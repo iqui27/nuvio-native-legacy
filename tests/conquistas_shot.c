@@ -479,7 +479,7 @@ int main(int argc, char **argv) {
     assert(!strcmp(conquistas_foco_chave(), antes));
     tecla(SDLK_RETURN);
     assert(conquistas_vista() == CONQUISTAS_VISTA_DETALHE);
-    assert(!strcmp(conquistas_foco_chave(), "conq:fechar"));
+    assert(!strcmp(conquistas_foco_chave(), "conq:sair"));
     conferir_layout("detalhe");
     captura(prefixo, "detalhe", 30);
     voltar();

@@ -331,6 +331,7 @@ void gfx_sem_transformar(void) {}
 void gfx_tamanho_tela(int *w, int *h) { if (w) *w = 1920; if (h) *h = 1080; }
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return 1.0f; }
+float gfx_escala_txt(void) { return 1.f; }
 float gfx_escala_txt_entrar(void) { return 1.0f; }
 void  gfx_escala_sair(float anterior) { (void)anterior; }
 float gfx_escala_tela_txt(void) { return 1.0f; }
@@ -572,14 +573,15 @@ static void teste_sugestoes_e_jornadas_hub(void) {
     assert(!strcmp(conquistas_foco_chave(), "papel:direcao"));
     if (papel) tecla(SDLK_RIGHT);
     tecla(SDLK_RETURN);
-    assert(view == V_JDET && caca_n() == 2);
+    assert(view == V_JDET && caca_n() == 2 + papel);
     assert(caca_info(jorIdx, &info) && info.alvo == 45400);
     assert(info.tipo == (papel ? CACA_ATUACAO : CACA_DIRECAO));
     tecla(SDLK_ESCAPE);
     assert(!strcmp(conquistas_foco_chave(), "acao:cacar"));
-    caca_parar(1);
-    conquistas_atualizar(1.f / 60, SDL_GetTicks());
   }
+  caca_parar(2);
+  caca_parar(1);
+  conquistas_atualizar(1.f / 60, SDL_GetTicks());
 
   // Reabre e verifica modal "+ Nova trilha / Colecao" e paginacao entre 2 ativas.
   conquistas_abrir_jornadas(-1);
@@ -598,6 +600,16 @@ static void teste_sugestoes_e_jornadas_hub(void) {
   foco = B_JOR_PROX;
   ok();
   assert(jorIdx == antesJ);
+
+  foco = B_JOR_DET;
+  tecla(SDLK_RIGHT);
+  assert(foco == B_JOR_LATERAL);
+  char lateral[192];
+  snprintf(lateral, sizeof lateral, "%s", conquistas_foco_chave());
+  tecla(SDLK_RETURN);
+  assert(view == V_JDET && jorIdx == 0);
+  tecla(SDLK_ESCAPE);
+  assert(view == V_HUB && jorIdx == 1 && !strcmp(lateral, conquistas_foco_chave()));
 
   // A primeira caca desaparece entre quadros. A segunda muda de indice.
   conquistas_abrir_jornadas(1);
@@ -622,6 +634,12 @@ static void teste_transicoes_e_filtro_ganhas(void) {
   cqregra_registrar(&s, "dir:525", CQ_FAM_DIRETOR, "Christopher Nolan", 3, 9, 12, 1700001000L);
   cqregra_registrar(&s, "trilha:pendente", CQ_FAM_TRILHA, "Pendente", 0, 0, 10, 0L);
   cqregra_registrar(&s, "exp:decadas", CQ_FAM_EXPLORADOR, "Entre décadas", 1, 8, 11, 1700002000L);
+  cqregra_registrar(&s, "top:tmdb", CQ_FAM_TRILHA, "Top", 2, 125, 250, 1700002001L);
+  for (int i = 0; i < 6; i++) {
+    char chave[32];
+    snprintf(chave, sizeof chave, "saga:%d", i + 10);
+    cqregra_registrar(&s, chave, CQ_FAM_TRILHA, "Saga", 1, 1, 4, 1700002002L + i);
+  }
   cqregra_marcar_avisados(&s);
   cqd_gravar(&s);
 
@@ -630,6 +648,20 @@ static void teste_transicoes_e_filtro_ganhas(void) {
   assert(conquistas_aberto() && conquistas_vista() == CONQUISTAS_VISTA_HUB);
   assert(hubSub == HUB_CONQUISTAS && conquistas_aba() == A_TODAS);
   conferir_geometria("conquistas-todas");
+  assert(nvis >= 9);
+  for (int i = 1; i < nvis; i++) assert(st.e[vis[i-1]].nivel >= st.e[vis[i]].nivel);
+  const CqEntrada *top = cqregra_buscar(&st, "top:tmdb");
+  assert(top && pertence(top, A_PREMIOS));
+  int premios[3] = {0}, direcao[3] = {0};
+  marcar_regras(top, premios);
+  marcar_regras(cqregra_buscar(&st, "dir:525"), direcao);
+  assert(premios[1] && direcao[0]);
+  tecla(SDLK_DOWN);
+  tecla(SDLK_DOWN);
+  assert(foco == C_CARD0 + 8 && topo == 1);
+  tecla(SDLK_TAB);
+  tecla(SDLK_TAB);
+  assert(foco == C_CARD0 && topo == 0);
 
   // Filtro Ganhas exclui entradas com nivel 0.
   foco = T_ABA0 + A_GANHAS;
@@ -699,6 +731,10 @@ static void teste_detalhe_rail_e_switches(void) {
   assert(conquistas_vista() == CONQUISTAS_VISTA_JORNADA_DETALHE);
   assert(jdetSoFalta == 0);
   assert(jdetNMap == 98);
+  CatItem arte;
+  arte_filme(&prox, &arte);
+  assert(arte.poster[0] && arte.backdrop[0]);
+  assert(strcmp(estado_lista(CACA_PRONTA), estado_lista(CACA_CARREGANDO)));
   assert(jdetProxMapIdx == 5);
   conferir_geometria("jornada-detalhe-ordem");
 
