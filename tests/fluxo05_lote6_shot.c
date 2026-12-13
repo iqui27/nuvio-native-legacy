@@ -172,7 +172,13 @@ static void serie_progresso(void){
   char id[128],k[96];snprintf(id,sizeof id,"g5-%s:%s",f->source,f->id);
   assert(prog_gravar_local(id,1,2,58*60*.97,58*60,1));
   assert(prog_gravar_local(id,1,3,1696,59*60,1));
-  ProgRegistro r;prog_chave(k,sizeof k,id,1,3);assert(prog_por_chave(k,&r));
+  ProgRegistro r;prog_chave(k,sizeof k,id,1,3);
+  if(!prog_por_chave(k,&r)){
+    ProgRegistro t[PROG_MAX];int n=prog_ler(t,PROG_MAX);
+    fprintf(stderr,"[prog] sem %s (id %s) perfil=%d n=%d\n",k,id,perfis_ativo(),n);
+    for(int i=0;i<n;i++)fprintf(stderr,"[prog]  %d %s %s\n",t[i].perfil,t[i].chave,t[i].contentId);
+    assert(0);
+  }
 }
 static void filme_progresso(const G5Item *it,double pos,double dur){
   char id[128];snprintf(id,sizeof id,"g5-%s:%s",it->source,it->id);assert(prog_gravar_local(id,0,0,pos,dur,1));
@@ -820,7 +826,12 @@ int main(int argc,char **argv){
         if(f==5)salvar(dir,"VM13-abrindo");SDL_GL_SwapWindow(w);SDL_Delay(8);}
     }
     {SDL_Event ev={0};ev.type=SDL_KEYDOWN;ev.key.keysym.sym=SDLK_ESCAPE;stream_folha_evento(&ev);}
-    for(int f=0;f<30;f++)quadro();
+    /* O fechamento no VOD anda pelo relogio (180 ms) e so conclui num
+     * atualizar depois do fim: espera o fechamento (teto 3 s), nao quadros. */
+    {Uint32 t0=SDL_GetTicks();
+     while((stream_folha_aberta()||stream_folha_vod_ativa())&&SDL_GetTicks()-t0<3000){quadro();SDL_Delay(4);}}
+    if(stream_folha_aberta()||stream_folha_vod_ativa())
+      fprintf(stderr,"[v19] fecha: aberta=%d vod=%d anim=%.3f screen=%s kids=%d\n",stream_folha_aberta(),stream_folha_vod_ativa(),stream_folha_anim(),screen,perfil_infantil_ativo());
     assert(!stream_folha_aberta()&&!stream_folha_vod_ativa());
     com_folha=0;shot_agora=salvo;
   }
