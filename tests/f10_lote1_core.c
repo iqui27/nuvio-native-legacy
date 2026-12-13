@@ -23,7 +23,7 @@ static int fakePreload = 1, fakeVidro = 1, fakeReduzidas = 0, fakeControles = 0;
 static int fakeCompN = 0;
 static CompDispositivo fakeComps[4];
 static char fakeCompChamado[64];
-static int compChamarCalls = 0;
+static int compChamarCalls = 0, compChamarOk = 1;
 static int comecarCalls = 0, encerrarCalls = 0, sairCalls = 0, pedirCelularCalls = 0;
 static int tentarReconCalls = 0, codeEnters = 0;
 static char lastCodeEntered[16];
@@ -202,10 +202,10 @@ int companion_dispositivos(CompDispositivo *out, int max) {
   return k;
 }
 int companion_chamar_celular(const char *celId, const char *acao) {
-  (void)acao;
+  assert(!strcmp(acao, "sala"));
   compChamarCalls++;
   snprintf(fakeCompChamado, sizeof fakeCompChamado, "%s", celId ? celId : "");
-  return 1;
+  return compChamarOk;
 }
 
 void ilha_avisar(const char *c, int t, const char *ic, const char *txt, unsigned ms, int m) { (void)c; (void)t; (void)ic; (void)txt; (void)ms; (void)m; }
@@ -483,6 +483,34 @@ static void test_ajustes_and_sair_entrar(void) {
   assert(camada == CAMADA_CODIGO && pediuFecharPlayer == 1);
   assert(juntosui_pediu_fechar_player() == 1);
   puts("PASS: test_ajustes_and_sair_entrar");
+}
+
+static void test_invite_player(void) {
+  resetFixture();
+  juntosui_sala_fechou();
+  fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
+  fakeMotor.sala.rel.estado = JSE_TOCANDO;
+  fakeCompN = 1;
+  fakeComps[0] = (CompDispositivo){ .celId = "cel-1", .nome = "Ana", .online = 1 };
+  juntosui_abrir_convidar_player();
+  assert(compChamarCalls == 1 && camada == CAMADA_NADA && !mostrarQr && !qrPendente);
+  assert(!pedirCelularCalls && !strcmp(avisoEvento.chave, "celular"));
+  assert(!strcmp(avisoEvento.texto, "Enviado para o celular de Andre"));
+  assert(avisoEvento.ate == agoraUlt + 3500u);
+
+  avisoEvento = (AvisoSala){0};
+  compChamarOk = 0;
+  juntosui_abrir_convidar_player();
+  assert(compChamarCalls == 2 && camada == CAMADA_SALA && mostrarQr && conviteSobrePlayer);
+  assert(!avisoEvento.chave[0] && convModoAtual() == 0);
+  keyPress(SDLK_ESCAPE);
+  compChamarOk = 1;
+  fakeCompN = 0;
+  juntosui_abrir_convidar_player();
+  assert(compChamarCalls == 2 && camada == CAMADA_SALA && mostrarQr && conviteSobrePlayer);
+  assert(!avisoEvento.chave[0]);
+  keyPress(SDLK_ESCAPE);
+  puts("PASS: test_invite_player");
 }
 
 static void test_invite_delivery(void) {
@@ -1075,6 +1103,7 @@ static void test_player_motion(void) {
 int main(void) {
   test_d90_lobby_and_seats();
   test_ajustes_and_sair_entrar();
+  test_invite_player();
   test_invite_delivery();
   test_convidar_companion_and_n04_expiry();
   test_t28_t38_countdown_cinema_t39();
