@@ -168,6 +168,7 @@ static long long shot_prog_ms=1765000000000ll;
 static long long shot_prog_relogio(void){return shot_prog_ms+=60000;}
 static void serie_progresso(void){
   /* VM11: E2 visto e E3 em andamento (59 min, faltam 31, barra 115/240). */
+  assert(!episodes_mode&&fallout>=0&&fallout<count);
   G5Item *f=&inventory[fallout];
   char id[128],k[96];snprintf(id,sizeof id,"g5-%s:%s",f->source,f->id);
   assert(prog_gravar_local(id,1,2,58*60*.97,58*60,1));
@@ -238,6 +239,7 @@ static void op4_responde(int ok,const FxEp *eps,int n){
 /* Pelo caminho do app: foco no poster em «Séries», OK (vod_select), a pagina
  * pede a temporada do progresso mais recente (start(4)) e o fio responde. */
 static void base(const char *tela,int foco);
+static void leave_episodes_shot(void);
 /* Posicao do titulo nas fileiras de categoria (fora do Continuar assistindo). */
 static int pos_nome(const char *nome){
   int de=vod_rows&&v21_cw(&vod_layout[0])?vod_layout[0].count:0;
@@ -245,6 +247,8 @@ static int pos_nome(const char *nome){
   fprintf(stderr,"[shot] sem «%s»\n",nome);assert(0);return -1;
 }
 static void serie_abrir(void){
+  /* A pagina anterior (V-06) deixa o inventario com os episodios: volta ao catalogo. */
+  leave_episodes_shot();
   serie_progresso();
   base("vod-series",VOD_ITEM);
   int p=pos_nome("Fallout 4K");focus=VOD_ITEM+p;vod_return_focus=focus;vod_hero=p;
