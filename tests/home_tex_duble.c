@@ -42,7 +42,8 @@ __attribute__((weak)) int gfx_cartao_m6(GfxRect area, GfxArteM6 arte, float raio
   return 0;
 }
 __attribute__((weak)) int gfx_luz_m6(GfxRect area, GfxArteM6 atual, GfxArteM6 anterior,
-                                     GfxArteM6 hero, float topo) {
+                                     GfxArteM6 hero, float topo, const GfxRect *furos, int nFuros) {
+  (void)furos; (void)nFuros;
   (void)area; (void)atual; (void)anterior; (void)hero; (void)topo;
   return 0;
 }

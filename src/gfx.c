@@ -7259,7 +7259,8 @@ static int progHeroM6(void) {
   return 1;
 }
 
-int gfx_luz_m6(GfxRect area, GfxArteM6 atual, GfxArteM6 anterior, GfxArteM6 hero, float topo) {
+int gfx_luz_m6(GfxRect area, GfxArteM6 atual, GfxArteM6 anterior, GfxArteM6 hero, float topo,
+               const GfxRect *furos, int nFuros) {
   if ((!atual.tex && !anterior.tex && !hero.tex) || gfx_opacidade_grupo != 1.0f || gfxTr.on || escAtiva != 1.0f ||
       giroOn || miniAtiva || snapAtivo || recorteAtivo || gfx_modos_desligados ||
       gfx_hdr_ui != 1.0f || gfx_osd_mult != 1.0f || !gfx_opt_a3_ativo() ||
@@ -7288,7 +7289,10 @@ int gfx_luz_m6(GfxRect area, GfxArteM6 atual, GfxArteM6 anterior, GfxArteM6 hero
   glActiveTexture(GL_TEXTURE0);
   gfx_tex_aspect_atual = atual.aspecto;
   const float alfaAtual = atual.tex ? atual.alfa : 0.0f;
-  gfx_rect(area, fonte, GFX_LUZ_M6, 0, 0, 0, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), alfaAtual);
+  if (nFuros > 0 && telaW == telaRealW && telaH == telaRealH && telaH >= 540)
+    gfx_rect_furos(area, fonte, GFX_LUZ_M6, 0, 0, 0, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), alfaAtual, furos, nFuros);
+  else
+    gfx_rect(area, fonte, GFX_LUZ_M6, 0, 0, 0, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), alfaAtual);
   gfx_tex_aspect_atual = 0;
   glActiveTexture(GL_TEXTURE1);
   glBindTexture(GL_TEXTURE_2D, 0);

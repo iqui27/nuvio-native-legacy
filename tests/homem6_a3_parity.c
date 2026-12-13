@@ -438,8 +438,12 @@ static void enviarTecla(SDL_Keycode key) {
   home_evento(&e);
 }
 
-static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned char *buf) {
-  Uint32 agora = 20000;
+static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned char *buf, int rica) {
+  Uint32 agora = rica ? 30000 : 20000;
+  if (rica) {
+    assert(fil_definir_tipo("destaques", FIL_TIPO_RICO));
+    assert(fil_definir_tipo("ficcao", FIL_TIPO_RICO));
+  }
   prepararHome(dirDados, HOME_LAYOUT_DINAMICA, 0, 0, &agora);
   const SDL_Keycode teclas[] = {SDLK_DOWN, SDLK_DOWN, SDLK_RIGHT};
   for (int etapa = 0; etapa < 3; etapa++) {
@@ -447,15 +451,22 @@ static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned
     for (int quadro = 0; quadro < 48; quadro++) {
       agora += 16;
       renderizarQuadroHome(1.0f / 60.0f, agora);
-      printf("[C9] home etapa=%d quadro=%d fill=%.3f gpu=%.3f rects=%d",
-             etapa, quadro, gfx_fill, gfx_fill_gpu, gfx_n_rect);
+      printf("[C9] %s etapa=%d quadro=%d fill=%.6f gpu=%.6f rects=%d mist=%.6f",
+             rica ? "rica" : "home", etapa, quadro, gfx_fill, gfx_fill_gpu, gfx_n_rect, gfx_fill_gpu_mist);
       for (int modo = 0; modo < GFX_NMODOS; modo++)
         if (gfx_fill_modo[modo] >= .01) printf(" %d=%.3f", modo, gfx_fill_modo[modo]);
       puts("");
       assert(gfx_fill <= 2.5);
-      if (saidaDir && *saidaDir && (quadro == 5 || quadro == 47)) {
+      assert(gfx_fill_gpu <= 2.5);
+      if (rica && quadro == 47) {
+        GfxRect ancora;
+        const M6Medida *medida = m6_medida(M6_RICO);
+        assert(home_ancora_foco(&ancora));
+        assert(fabsf(ancora.w - medida->fw) < 0.01f && fabsf(ancora.h - medida->fh) < 0.01f);
+      }
+      if (saidaDir && *saidaDir && (quadro == 5 || quadro == 47 || (rica && etapa == 1 && quadro == 10))) {
         char nome[768];
-        snprintf(nome, sizeof nome, "%s/dinamica-%d-%d.png", saidaDir, etapa, quadro);
+        snprintf(nome, sizeof nome, "%s/%s-%d-%d.png", saidaDir, rica ? "rica" : "dinamica", etapa, quadro);
         lerFbo(buf);
         salvarPng(nome, buf);
       }
@@ -699,7 +710,7 @@ int main(int argc, char **argv) {
     lerFbo(bufOff);
     gfx_novo_quadro();
     assert(gfx_luz_m6(luz, (GfxArteM6){texGrad, 1.2f, atual},
-                      (GfxArteM6){texFoto, fotoAsp, anterior}, (GfxArteM6){0}, 0));
+                      (GfxArteM6){texFoto, fotoAsp, anterior}, (GfxArteM6){0}, 0, NULL, 0));
     lerFbo(bufOn);
     DiffStats delta = comparaBuffers(bufOff, bufOn, W, H);
     printf("[C9] luz passo=%d fill=%.3f gpu=%.3f rects=%d maxDiff=%d\n",
@@ -724,7 +735,8 @@ int main(int argc, char **argv) {
   testarCrossfadeHome(dirDados, saidaDir, 1, "m6_moderna_crossfade_vidro", bufOff, bufOn);
   testarCrossfadeHome(dirDados, saidaDir, 0, "m6_moderna_crossfade_solido", bufOff, bufOn);
   unsetenv("NUVIO_OPT_OFF");
-  testarNavegacao(dirDados, saidaDir, bufOn);
+  testarNavegacao(dirDados, saidaDir, bufOn, 0);
+  testarNavegacao(dirDados, saidaDir, bufOn, 1);
   testarFocoRico();
 
   free(bufOff);

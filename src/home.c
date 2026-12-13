@@ -5359,6 +5359,35 @@ static float m6DinHeroAlfa(void) {
   return 1.0f - anim_suave(anim_clamp(-dinHeroY() / M6_DIN_SUBIDA, 0.0f, 1.0f));
 }
 
+static int m6InterioresRicos(Uint32 agora, GfxRect *furos) {
+  const int linha = foco.fileira;
+  if (!gfx_recorte_home || focoHero || linha < 0 || linha >= nFileiras ||
+      fileiras[linha].tipo != FILEIRA_RICO || m6EstiloFil(linha) != M6_RICO ||
+      heroTrailerNoCartao || detail_progresso() != 0 || trailercinema_t(&heroCinema) != 0 ||
+      !fileirasVistasEm || agora - fileirasVistasEm > 1500u || !filNAntes[linha] ||
+      revela_entra(filEntraEm[linha], 0, agora) != 1.0f) return 0;
+  const float topo = topoFileiras(), corte = corteFileiras();
+  float y = topo - scrollY + bordaPag.x;
+  for (int indice = 0; indice < linha; indice++)
+    y += HOME_CAB_H + alturaTotalFil(indice) + fileiraGap();
+  const M6Medida medida = m6MedFil(linha);
+  if (y >= NV_TELA_H || y + HOME_CAB_H + medida.h <= corte ||
+      alfaFileiraHome(linha, y, topo, corte) != 1.0f) return 0;
+  const float margem = NV_R_CONTAINER * (1.0f - sqrtf(0.5f)) + 3.0f;
+  const float inicio = ceilf(y + HOME_CAB_H + margem);
+  const float altura = floorf(y + HOME_CAB_H + medida.h - margem) - inicio;
+  if (medida.w <= 2 * margem + 2 || altura <= 0 || y + HOME_CAB_H < corte) return 0;
+  int total = 0;
+  for (int coluna = 0; coluna < fileiras[linha].n && coluna < MAX_CARDS; coluna++) {
+    const float x = homeFileiraX(linha, coluna);
+    if (x >= NV_TELA_W) break;
+    if (x + medida.w <= 0 || fileiraNoDica(&fileiras[linha], coluna)) continue;
+    const float esquerda = ceilf(x + margem);
+    furos[total++] = (GfxRect){esquerda, inicio, floorf(x + medida.w - margem) - esquerda, altura};
+  }
+  return total;
+}
+
 static int m6LuzDin(Uint32 agora, GfxArteM6 hero, float topo) {
   static char atual[sizeof ((CatItem *)0)->backdrop], anterior[sizeof atual];
   static uint64_t sessao;
@@ -5373,8 +5402,10 @@ static int m6LuzDin(Uint32 agora, GfxArteM6 hero, float topo) {
   }
   const float luz = 1.0f - m6DinHeroAlfa();
   const GfxRect r = {-200.0f, -200.0f, 2320.0f, 1480.0f};
+  GfxRect furos[MAX_CARDS];
+  const int nFuros = m6InterioresRicos(agora, furos);
   if (luz <= .004f)
-    return hero.tex && gfx_luz_m6(r, (GfxArteM6){0}, (GfxArteM6){0}, hero, topo);
+    return hero.tex && gfx_luz_m6(r, (GfxArteM6){0}, (GfxArteM6){0}, hero, topo, furos, nFuros);
   const char *arte = NULL;
   if (!focoHero && foco.fileira >= 0 && foco.fileira < nFileiras) {
     const Fileira *f = &fileiras[foco.fileira];
@@ -5398,7 +5429,7 @@ static int m6LuzDin(Uint32 agora, GfxArteM6 hero, float topo) {
       inicio = agora;
     }
   }
-  if (!atual[0]) return hero.tex && gfx_luz_m6(r, (GfxArteM6){0}, (GfxArteM6){0}, hero, topo);
+  if (!atual[0]) return hero.tex && gfx_luz_m6(r, (GfxArteM6){0}, (GfxArteM6){0}, hero, topo, furos, nFuros);
   const float duracao = ajustes_animacoes_reduzidas() ? NV_MOTION_FADE_REDUCED_MS : NV_MOTION_EXIT_MS;
   const float t = anim_suave(anim_clamp((float)(agora - inicio) / duracao, 0.0f, 1.0f));
   const float alpha = .60f * luz * (1.0f - (NV_C_FLOW00_HERO_SCRIM_65 & 255u) / 255.0f);
@@ -5411,7 +5442,7 @@ static int m6LuzDin(Uint32 agora, GfxArteM6 hero, float topo) {
     GLuint desf = src ? gfx_desfocado_tela(src, cam[i], 140.0f) : 0;
     if (desf) camada[i] = (GfxArteM6){desf, tex_aspecto(cam[i]), a[i]};
   }
-  if (gfx_luz_m6(r, camada[1], camada[0], hero, topo)) return 1;
+  if (gfx_luz_m6(r, camada[1], camada[0], hero, topo, furos, nFuros)) return 1;
   if (hero.tex || (!camada[0].tex && !camada[1].tex)) return 0;
   gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 1);
   for (int i = 0; i < 2; ++i)
@@ -9946,7 +9977,8 @@ static void m6Fileira(int r, float y, float cardY, float corte, Uint32 agora) {
         if (m6Montar(r, F->n - 1, cardY, e, &ku, &au)) { bt = ku.arte; ba = ku.arteAsp; }
       }
       GfxRect rFoco = { kb.r.x, kb.r.y, me.fw, me.fh };
-      const int opaco = gfx_recorte_home && kb.estilo == M6_DESTAQUE && kb.arte && !kb.verTudo &&
+      const int opaco = gfx_recorte_home && (kb.estilo == M6_DESTAQUE || kb.estilo == M6_RICO) &&
+          kb.arte && !kb.verTudo &&
           !heroTrailerNoCartao && gfx_opacidade_grupo == 1.0f && kb.r.y >= corte;
       m6_brilho_sob(m6_capa(kb.estilo, kb.r, kb.f), m6_capa(kb.estilo, rFoco, 1.0f),
                     bt, ba, bA * gfx_opacidade_grupo, opaco);
