@@ -483,7 +483,12 @@ static void j_abrir(void) {
       assert(pos < nvis);
       foco = C_CARD0 + pos;
       garantir_visivel();
-      if (cenaJ == 11) {
+      if (cenaJ == 7) {
+        // A grade por nivel tem uma linha acima do emblema desta prancha.
+        j_tecla(SDLK_DOWN);
+        j_tecla(SDLK_UP);
+        assert(foco == C_CARD0 + pos && pos == topo * colunas);
+      } else {
         ok();
         assert(conquistas_vista() == CONQUISTAS_VISTA_DETALHE);
         foco = B_DET_TRILHA;
