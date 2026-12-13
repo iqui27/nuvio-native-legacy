@@ -522,6 +522,29 @@ int main(int argc, char **argv) {
   }
   verificarPar("m4-boot-veu-parado", "09-m4-boot-veu-parado", offBuf, onBuf, deltaBuf, 1);
 
+  login_boot_iniciar();
+  boot_teste_modo(0);
+  login_iniciar();
+  aquecerLogin();
+  for (int quadro = 0; quadro < 50; quadro++) passoLogin(0.04f);
+  BootFundoInfo info = {0};
+  boot_fundo_info(&info);
+  assert(info.estatico && info.compacto);
+  unsigned recriacoes = 0;
+  for (int quadro = 0; quadro < 20; quadro++) {
+    passoLogin(0.04f);
+    if (quadro == 0) renderLogin("a1", offBuf, NULL, NULL, NULL, NULL, NULL, NULL);
+    unsigned antes = gfx_snap_geracao();
+    renderLogin(NULL, onBuf, NULL, NULL, NULL, NULL, NULL, NULL);
+    double fill = gfx_fill, raster = gfx_fill_gpu, mist = gfx_fill_gpu_mist;
+    recriacoes += gfx_snap_geracao() != antes;
+    printf("[C9] cauda=%d fill=%.6f raster=%.6f mist=%.6f ger=%u->%u\n",
+           quadro, fill, raster, mist, antes, gfx_snap_geracao());
+    if (quadro == 19) renderLogin("a1", offBuf, NULL, NULL, NULL, NULL, NULL, NULL);
+    if (quadro == 0 || quadro == 19) assert(compararQuadros(offBuf, onBuf, deltaBuf).maxDiff <= 1);
+  }
+  assert(recriacoes <= 3);
+
   free(antesTrocaBuf);
   free(deltaBuf);
   free(onBuf);

@@ -1994,6 +1994,8 @@ void login_desenhar(Uint32 agora) {
   int usouSnap = 0;
   BootFundoInfo bi = {0};
   if (a1) boot_fundo_info(&bi);
+  const int caudaVidro = bi.estatico && bi.compacto && temPainel && ajustes_vidro() &&
+      grupo == 1.0f && saida == 0 && dy != 0.0f;
   if (a1 && grupo >= 0.999f && !gfx_transformado() &&
       gfx_snap_ok() && !gfx_snap_ativo() && !gfx_mini_ativo() &&
       !(gfx_modos_desligados & (1ull << GFX_SNAP)) &&
@@ -2004,7 +2006,7 @@ void login_desenhar(Uint32 agora) {
         (p >= 0.999f && op >= 0.999f && fabsf(dy) < 0.05f &&
          fabsf(painelW - painelAlvo.w) < 0.05f && fabsf(painelH - painelAlvo.h) < 0.05f &&
          fabsf(painelVW) < 0.5f && fabsf(painelVH) < 0.5f);
-    if (fundoEstatico && painelAssentado)
+    if (fundoEstatico && painelAssentado && !caudaVidro)
       usouSnap = fundoSnapDesenhar(&bi, temPainel, painel, &vidroMotion);
   }
   int recortado = bi.ativo && bi.compacto && bi.opaco && !usouSnap &&
@@ -2023,9 +2025,9 @@ void login_desenhar(Uint32 agora) {
     interior.h = floorf(painel.y + painel.h - margem) - interior.y;
     gfx_recorte_login = 1;
     if (ajustes_vidro())
-      recortado = grupo == 1.0f && !boot_ativo() && !bi.estatico && saida == 0 &&
+      recortado = grupo == 1.0f && !boot_ativo() && (!bi.estatico || caudaVidro) && saida == 0 &&
           fabsf(painelW - painelAlvo.w) < 0.05f && fabsf(painelH - painelAlvo.h) < 0.05f &&
-          fabsf(painelVW) < 0.5f && fabsf(painelVH) < 0.5f && fabsf(dy) < 0.001f &&
+          fabsf(painelVW) < 0.5f && fabsf(painelVH) < 0.5f && (caudaVidro || fabsf(dy) < 0.001f) &&
           interiorVidro(painel, interior, &copia);
     if (recortado) gfx_furo_definir(&interior);
     else gfx_recorte_login = 0;
