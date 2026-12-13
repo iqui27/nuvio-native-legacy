@@ -1106,6 +1106,35 @@ static int backdropDesfocado(GfxRect c, float raio, float alfa) {
   gfx_tex_aspect_atual = 0.0f;
   return 1;
 }
+static int interiorVidro(GfxRect painel, GfxRect interior) {
+  static unsigned geracao, arte;
+  static GfxRect anterior;
+  static int leves;
+  static float ruido;
+  if (!gfx_snap_ok() || !gfx_snap_nativo() || gfx_efeitos_minimos() ||
+      !fundoVeus.tex || gfx_osd_mult != 1.0f || interior.w <= 0 || interior.h <= 0) return 0;
+  if (geracao && geracao == gfx_snap_geracao() && arte == fundoArteGer &&
+      ruido == ajustes_suavizar_degrades() &&
+      leves == gfx_efeitos_leves() && anterior.x == interior.x && anterior.y == interior.y &&
+      anterior.w == interior.w && anterior.h == interior.h) return 1;
+  gfx_snap_comecar();
+  gfx_recorte(interior.x, interior.y, interior.w, interior.h);
+  int pronto = backdropDesfocado(painel, NV_R_ISLAND, 1.0f);
+  if (pronto) {
+    veusFeitos = 0;
+    desenharVeus();
+    corRet(painel, NV_R_ISLAND, NV_C_GLASS_MODAL, 1.0f);
+  }
+  gfx_sem_recorte();
+  gfx_snap_terminar();
+  geracao = pronto ? gfx_snap_geracao() : 0;
+  arte = fundoArteGer;
+  anterior = interior;
+  leves = gfx_efeitos_leves();
+  ruido = ajustes_suavizar_degrades();
+  return pronto;
+}
+
 static int cartao(GfxRect c, int recortado) {
   GfxRect s = { c.x - LG_SOMBRA_BLUR, c.y + LG_SOMBRA_DY - LG_SOMBRA_BLUR,
                 c.w + 2.0f * LG_SOMBRA_BLUR, c.h + 2.0f * LG_SOMBRA_BLUR };
@@ -1118,11 +1147,12 @@ static int cartao(GfxRect c, int recortado) {
   gfx_opacidade_grupo = 1;
   desenharVeus();
   gfx_opacidade_grupo = grupo;
-  if (recortado) gfx_furo_limpar();
+  if (recortado && !vidro) gfx_furo_limpar();
   if (!vidro && opacoA4)
     gfx_cor_painel(c, (float)NV_R_ISLAND / c.h, GFX_TOK_RGB(NV_C_GLASS_SOLID),
                    GFX_TOK_A(NV_C_GLASS_SOLID));
   else corRet(c, (float)NV_R_ISLAND, vidro ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, 1.0f);
+  if (recortado && vidro) gfx_furo_limpar();
   aro(c, (float)NV_R_ISLAND, NV_C_GLASS_DIVIDER, 1.0f);
   return vidro;
 }
@@ -1946,17 +1976,27 @@ void login_desenhar(Uint32 agora) {
     if (fundoEstatico && painelAssentado)
       usouSnap = fundoSnapDesenhar(&bi, temPainel, painel, &vidroMotion);
   }
-  const int recortado = bi.ativo && bi.compacto && bi.opaco && !usouSnap &&
+  int recortado = bi.ativo && bi.compacto && bi.opaco && !usouSnap &&
       temPainel && !comFuro && !teclado_aberto() && a1 && op >= 0.9999f &&
-      !ajustes_vidro() && !gfx_transformado() && gfx_escala() == 1.0f &&
+      gfx_opt_a4_ativo() && !gfx_transformado() && gfx_escala() == 1.0f &&
       !gfx_snap_ativo() && !gfx_mini_ativo() && !gfx_modos_desligados &&
       gfx_hdr_ui == 1.0f && GFX_TOK_A(NV_C_GLASS_SOLID) == 1.0f;
+  GfxRect interior = {0};
   if (recortado) {
-    const float margem = NV_R_ISLAND + 2.0f;
-    GfxRect interior = {painel.x + margem, painel.y + margem,
-                        painel.w - 2 * margem, painel.h - 2 * margem};
-    gfx_furo_definir(&interior);
+    const float margem = gfx_px_por_unidade() >= 0.5f ?
+        NV_R_ISLAND * (1.0f - sqrtf(0.5f)) + 4.0f : NV_R_ISLAND + 2.0f;
+    interior.x = ceilf(painel.x + margem);
+    interior.y = ceilf(painel.y + margem);
+    interior.w = floorf(painel.x + painel.w - margem) - interior.x;
+    interior.h = floorf(painel.y + painel.h - margem) - interior.y;
     gfx_recorte_login = 1;
+    if (ajustes_vidro())
+      recortado = grupo == 1.0f && !boot_ativo() && !bi.estatico && saida == 0 &&
+          fabsf(painelW - painelAlvo.w) < 0.05f && fabsf(painelH - painelAlvo.h) < 0.05f &&
+          fabsf(painelVW) < 0.5f && fabsf(painelVH) < 0.5f && fabsf(dy) < 0.001f &&
+          interiorVidro(painel, interior);
+    if (recortado) gfx_furo_definir(&interior);
+    else gfx_recorte_login = 0;
   }
   if (!usouSnap) desenharArteAlfaOpt(1.0f, a1);
   if (temPainel) {
@@ -1964,6 +2004,12 @@ void login_desenhar(Uint32 agora) {
       /* Halo e vinheta pertencem ao fundo e permanecem durante o fade do painel. */
       gfx_opacidade_grupo = op;
       vidroMotion = cartao(painel, recortado);
+      if (recortado && vidroMotion) {
+        gfx_opacidade_grupo = 1;
+        gfx_recorte(interior.x, interior.y, interior.w, interior.h);
+        gfx_snap_desenhar();
+        gfx_sem_recorte();
+      }
       gfx_recorte_login = 0;
       gfx_opacidade_grupo = grupo;
     }

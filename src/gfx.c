@@ -3619,6 +3619,8 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   }
   if (modo == GFX_VITRINE_DIN || modo == GFX_HERO_M6) opaco = 1;
   if (modo == GFX_LUZ_M6) duplo = opaco = 1;
+  if (gfx_recorte_login && modo == GFX_MINI && raio == 0 && ca * gfx_opacidade_grupo >= 0.99999f)
+    opaco = 1;
   cheia = !giroOn && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H;
   // COR CHAPADA DE TELA CHEIA, canto vivo e alfa 1 (o fundo opaco que varias
   // telas pintam por cima do clear): e um glClear com essa cor — o mesmo
@@ -3647,13 +3649,13 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   Uint64 t0 = SDL_GetPerformanceCounter();
 #endif
   float subSalvo[4];
-  const int limitar = !clearCor && !giroOn && !miniAtiva && !snapAtivo &&
+  const int limitar = !clearCor && !giroOn && !miniAtiva && (!snapAtivo || gfx_recorte_login) &&
       telaW == telaRealW && telaH == telaRealH && r.w > 0 && r.h > 0 &&
       (modo == GFX_LUZ_M6 || (modo == GFX_SOMBRA && (!recorteAtivo || gfx_recorte_login)) || modo == GFX_ARTE_M6 ||
        modo == GFX_SOMBRA_CX || (modo == GFX_BRILHO && parx == 0.0f) ||
        (modo == GFX_GRAD4 && recorteAtivo) || (gfx_recorte_home && modo == GFX_COR) ||
        (gfx_recorte_login && recorteAtivo && (modo == GFX_MINI || modo == GFX_VINHETA || modo == GFX_COR ||
-                         modo == GFX_SNAP)));
+                         modo == GFX_SNAP || modo == GFX_TELA_ARTE)));
   if (limitar) {
     memcpy(subSalvo, subAtual, sizeof subSalvo);
     float esquerda = 0, topo = 0, direita = NV_TELA_W, base = NV_TELA_H;
@@ -6404,6 +6406,10 @@ int gfx_snap_iniciar(int w, int h) {
 }
 
 int gfx_snap_ok(void) { return snapFbo != 0; }
+int gfx_snap_nativo(void) {
+  return telaW == NV_TELA_W && telaH == NV_TELA_H && snapW == telaW && snapH == telaH &&
+         !recorteAtivo && !giroOn;
+}
 
 static unsigned snapGeracao;
 int gfx_snap_ativo(void) { return snapAtivo; }
