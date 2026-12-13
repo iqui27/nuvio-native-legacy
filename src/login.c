@@ -92,6 +92,7 @@ static int permitirVoltar, pediuVoltar;
 static float pulso;
 static AnimBorda bordaH, bordaV;
 static float entradaTempo, troca, trocaVel, painelW, painelH, painelVW, painelVH;
+static float larguraDesenhada, alturaDesenhada;
 static float sucessoTempo;
 // Arranque com sessao restaurada nao passa por login_iniciar: ja nasce liberado.
 // login_iniciar zera de novo para segurar a troca ate o fim da animacao de saida.
@@ -410,6 +411,9 @@ typedef struct {
   unsigned long long modosOff;
 } LgFundoSnap;
 static LgFundoSnap fundoSnap;
+#ifdef AJUSTES_TESTE
+static int usouFundoSnap;
+#endif
 static unsigned fundoArteGer;
 // MARCA DA ENTRADA (OA8yI): o quadro 64x64 inteiro, com o glifo ja na posicao
 // da prancha (~40x44,6 em 13,3/9,7). So no logo padrao; o icone de apoiador e o
@@ -738,6 +742,7 @@ void login_iniciar(void) {
   int i;
   pulso = entradaTempo = sucessoTempo = saida = 0.0f;
   painelW = painelH = painelVW = painelVH = trocaVel = 0.0f;
+  larguraDesenhada = alturaDesenhada = 0;
   troca = codigoOp = codigoChegada = 1.0f;
   codigoVel = 0.0f;
   codigoAnterior[0] = codigoMostrado[0] = 0;
@@ -2054,8 +2059,14 @@ void login_desenhar(Uint32 agora) {
   int usouSnap = 0;
   BootFundoInfo bi = {0};
   if (a1) boot_fundo_info(&bi);
+  const int mudouTamanho = larguraDesenhada > 0 &&
+      (larguraDesenhada != painel.w || alturaDesenhada != painel.h);
+  larguraDesenhada = painel.w;
+  alturaDesenhada = painel.h;
   const int caudaVidro = bi.estatico && bi.compacto && temPainel && ajustes_vidro() &&
-      grupo == 1.0f && saida == 0 && dy != 0.0f;
+      grupo == 1.0f && saida == 0 && (dy != 0.0f || mudouTamanho);
+  const int geometriaEstavel = fabsf(painelW - painelAlvo.w) < 0.05f &&
+      fabsf(painelH - painelAlvo.h) < 0.05f && fabsf(painelVW) < 0.5f && fabsf(painelVH) < 0.5f;
   if (a1 && grupo >= 0.999f && !gfx_transformado() &&
       gfx_snap_ok() && !gfx_snap_ativo() && !gfx_mini_ativo() &&
       !(gfx_modos_desligados & (1ull << GFX_SNAP)) &&
@@ -2063,12 +2074,14 @@ void login_desenhar(Uint32 agora) {
     if (!fundoVeus.tentou) carregarArte(&fundoVeus);
     int fundoEstatico = bi.ativo ? bi.estatico : (fundoVeus.tex && fundoVeus.w > 0 && fundoVeus.h > 0);
     int painelAssentado = !temPainel ||
-        (p >= 0.999f && op >= 0.999f && fabsf(dy) < 0.05f &&
-         fabsf(painelW - painelAlvo.w) < 0.05f && fabsf(painelH - painelAlvo.h) < 0.05f &&
-         fabsf(painelVW) < 0.5f && fabsf(painelVH) < 0.5f);
+        (p >= 0.999f && op >= 0.999f && fabsf(dy) < 0.05f && geometriaEstavel);
     if (fundoEstatico && painelAssentado && !caudaVidro)
       usouSnap = fundoSnapDesenhar(&bi, temPainel, painel, &vidroMotion);
   }
+  if (!usouSnap && fundoSnap.metade) fundoSnap.valido = fundoSnap.metade = 0;
+#ifdef AJUSTES_TESTE
+  usouFundoSnap = usouSnap;
+#endif
   int recortado = bi.ativo && bi.compacto && bi.opaco && !usouSnap &&
       temPainel && !comFuro && !teclado_aberto() && a1 && op >= 0.9999f &&
       gfx_opt_a4_ativo() && !gfx_transformado() && gfx_escala() == 1.0f &&
@@ -2084,11 +2097,19 @@ void login_desenhar(Uint32 agora) {
     interior.w = floorf(painel.x + painel.w - margem) - interior.x;
     interior.h = floorf(painel.y + painel.h - margem) - interior.y;
     gfx_recorte_login = 1;
-    if (ajustes_vidro())
-      recortado = grupo == 1.0f && !boot_ativo() && (!bi.estatico || caudaVidro) && saida == 0 &&
-          fabsf(painelW - painelAlvo.w) < 0.05f && fabsf(painelH - painelAlvo.h) < 0.05f &&
-          fabsf(painelVW) < 0.5f && fabsf(painelVH) < 0.5f && (caudaVidro || fabsf(dy) < 0.001f) &&
-          interiorVidro(painel, interior, &copia);
+    if (ajustes_vidro()) {
+      recortado = grupo == 1.0f && !boot_ativo() && saida == 0;
+      if (recortado && !geometriaEstavel && bi.estatico) {
+        GLuint textura = gfx_snap_nativo() && !gfx_efeitos_minimos() && fundoVeus.tex &&
+            gfx_osd_mult == 1 && interior.w > 0 && interior.h > 0 && gfx_vidro_login_disponivel() ?
+            gfx_desfocado_tela(fundoVeus.tex, fundoVeus.cam, NV_BLUR_SURFACE) : 0;
+        if (textura) comporVidro(interior, textura);
+        else recortado = 0;
+      } else {
+        recortado = recortado && geometriaEstavel && (!bi.estatico || caudaVidro) &&
+            (caudaVidro || fabsf(dy) < 0.001f) && interiorVidro(painel, interior, &copia);
+      }
+    }
     if (recortado) gfx_furo_definir(&interior);
     else gfx_recorte_login = 0;
   }
@@ -2098,7 +2119,7 @@ void login_desenhar(Uint32 agora) {
       /* Halo e vinheta pertencem ao fundo e permanecem durante o fade do painel. */
       gfx_opacidade_grupo = op;
       vidroMotion = cartao(painel, recortado);
-      if (recortado && vidroMotion) {
+      if (recortado && vidroMotion && copia.w > 0) {
         gfx_opacidade_grupo = 1;
         gfx_recorte(copia.x, copia.y, copia.w, copia.h);
         gfx_snap_desenhar();
@@ -2166,6 +2187,8 @@ void login_teste_campos(const char *e, const char *s) {
 }
 void login_teste_renovando(int r) { renovando = r; renovandoDesde = SDL_GetTicks(); }
 int login_teste_contador(const char *nome) {
+  if (!strcmp(nome, "snap-metade")) return fundoSnap.valido && fundoSnap.metade;
+  if (!strcmp(nome, "snap-fundo")) return usouFundoSnap;
   if (!strcmp(nome, "saidas")) return lgTSaidas;
   if (!strcmp(nome, "novo")) return lgTPedidosNovo;
   if (!strcmp(nome, "qr")) return lgTPedidosQr;
