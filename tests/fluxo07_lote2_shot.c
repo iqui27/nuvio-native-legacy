@@ -375,7 +375,7 @@ static void j_emblemas(void) {
       {"trilha:recommend", "Recommended", CQ_FAM_COMUNIDADE, 0, 0, 0},
       {"trilha:club", "Film club", CQ_FAM_COMUNIDADE, 0, 0, 0},
       {"trilha:vote", "Group vote", CQ_FAM_COMUNIDADE, 0, 0, 0},
-      {"trilha:march-women-directors", "March of women directors", CQ_FAM_TEMPORADA, 0, 0, 10},
+      {"trilha:march-women-directors", "March of women directors", CQ_FAM_TEMPORADA, 0, 0, 0},
       {"trilha:may", "Palme in May", CQ_FAM_TEMPORADA, 0, 0, 0},
       {"trilha:summer", "Summer season", CQ_FAM_TEMPORADA, 0, 0, 0},
       {"trilha:winter", "Winter season", CQ_FAM_TEMPORADA, 0, 0, 0}};
@@ -393,7 +393,8 @@ static void j_emblemas(void) {
       [9] = {"top:tmdb", "TMDB Top 250", CQ_FAM_TRILHA, 1, 61, 250},
       [10] = {"trilha:palma-de-ouro", "Palme d'Or", CQ_FAM_PREMIO, 1, 2, 77},
       [13] = {"trilha:complete", "Trail complete", CQ_FAM_TRILHA, 0, 0, 8},
-      [14] = {"saga:10", "Star Wars", CQ_FAM_TRILHA, 1, 3, 9}};
+      [14] = {"saga:10", "Star Wars", CQ_FAM_TRILHA, 1, 3, 9},
+      [26] = {"trilha:march-women-directors", "March of women directors", CQ_FAM_TEMPORADA, 0, 0, 10}};
   CqEstado dados = {0};
   int substituto = 0;
   for (int i = 0; i < J_COUNT(emblemas); i++) {
