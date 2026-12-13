@@ -713,6 +713,7 @@ static int soDiagnostico, maisOpcoes;
 static SenseRede serie;
 static struct {
   char origem[96], titulo[192];
+  char imdb[sizeof ((CatItem *)0)->imdb], tipo[sizeof ((CatItem *)0)->tipo];
   char arte[sizeof ((CatItem *)0)->backdrop];
   int latencia, alturaAlternativa, quadrosPerdidos;
 } fonteDiag;
@@ -726,6 +727,8 @@ static void ler_fonte(void) {
     int temporada, episodio;
     if (player_ultimo_titulo(&item, &temporada, &episodio)) {
       snprintf(fonteDiag.titulo, sizeof fonteDiag.titulo, "%s", item.titulo);
+      snprintf(fonteDiag.imdb, sizeof fonteDiag.imdb, "%s", item.imdb);
+      snprintf(fonteDiag.tipo, sizeof fonteDiag.tipo, "%s", item.tipo);
       snprintf(fonteDiag.arte, sizeof fonteDiag.arte, "%s", item.backdrop);
     }
   }
@@ -1320,10 +1323,17 @@ static void despachar(int fa, int ped) {
 static void aplicar(int a, int fa, int longo) {
   pedidoTentativa = 0;
   // SN04 "Buscar outra opção" (Pencil: Find something else): nenhuma fonte tem
-  // o titulo, entao abre o Achar o que ver; Voltar devolve ao veredito.
+  // o titulo, entao abre o Achar o que ver sem ele (id + tipo); Voltar devolve
+  // ao veredito.
   if (a == A_ACHAR) {
+    FarolAchaAbrir op;
+    memset(&op, 0, sizeof op);
+    op.tipo = FA_NAO_VI;
+    op.maxMin = FAROL_ACHA_CURTO_PADRAO;
+    op.excluirImdb = fonteDiag.imdb;
+    op.excluirTipo = fonteDiag.tipo;
     acharVoltaFoco = B_SEC;
-    farolachaui_abrir(FA_NAO_VI, FAROL_ACHA_CURTO_PADRAO, 0u);
+    farolachaui_abrir_op(&op);
     fase = RESOLVER_FASE_ACHAR;
     return;
   }

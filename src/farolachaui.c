@@ -163,6 +163,8 @@ static struct {
   char              buscaFraseEstado[200];
   char              l1Override[200];
   char              l2Override[200];
+  char              excluirImdb[64];
+  char              excluirTipo[8];
   unsigned          semente;
   unsigned          rev;
   FarolAchado       achados[FAROL_ACHA_UI_MAX];
@@ -940,6 +942,17 @@ static void recarregar(void) {
 
     if (S.expandido && S.refAtivo >= 2 && S.refAtivo <= 4 && n > 1)
       ordenarPoolRefino(cand, n, r, S.refAtivo);
+    if (S.excluirImdb[0]) {
+      int k, m = 0;
+      for (k = 0; k < n; k++) {
+        const CatItem *ck = farolacha_item(&cand[k], r);
+        if (ck && !strcmp(ck->imdb, S.excluirImdb) &&
+            (!S.excluirTipo[0] || !strcmp(ck->tipo, S.excluirTipo)))
+          continue;
+        cand[m++] = cand[k];
+      }
+      n = m;
+    }
     S.nElegiveis = n;
     S.afinidadeIdx = -1;
     if (n > maxRes) n = maxRes;
@@ -1086,6 +1099,11 @@ void farolachaui_abrir_op(const FarolAchaAbrir *op) {
     snprintf(S.l1Override, sizeof S.l1Override, "%s", op->l1Override);
   if (op && op->l2Override && op->l2Override[0])
     snprintf(S.l2Override, sizeof S.l2Override, "%s", op->l2Override);
+  if (op && op->excluirImdb && op->excluirImdb[0]) {
+    snprintf(S.excluirImdb, sizeof S.excluirImdb, "%s", op->excluirImdb);
+    if (op->excluirTipo && op->excluirTipo[0])
+      snprintf(S.excluirTipo, sizeof S.excluirTipo, "%s", op->excluirTipo);
+  }
 
   if (op && op->semente != 0u) {
     S.semente = op->semente;

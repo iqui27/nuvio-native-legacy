@@ -1049,6 +1049,55 @@ int main(void) {
   tecla_repeat(SDLK_RETURN, 1);
   CONFERE(resolver_fase() == RESOLVER_FASE_INICIO);
 
+  //     g) Devin r4906723142 (SN04): "Buscar outra opção" abre o Achar sem o
+  //        proprio titulo que ficou sem fontes (id + tipo estaveis), tambem
+  //        apos recarga; a outra obra segue alcancavel e abre no detalhe.
+  //        Pela intencao da Tela 1 (sem falha) as duas obras continuam.
+  {
+    ResolverFatos semSaida;
+    FarolFatos fxSem;
+    zera_tudo();
+    add_cat("tt6100001", 611, "movie", "obra_sem_fonte", "Filme · Drama", "2024 · 90 min", 88, 0, 0);
+    add_cat("tt6100002", 612, "movie", "obra_outra", "Filme · Drama", "2023 · 95 min", 84, 0, 0);
+    sim_abrir_tentativa("tt6100001", "movie", "obra_sem_fonte", 0, 0, NULL, 0);
+    memset(&semSaida, 0, sizeof semSaida);
+    semSaida.addonsQtd = 3;
+    snprintf(semSaida.addonsMotivo, sizeof semSaida.addonsMotivo, "%s", "Falha");
+    resolver_teste_fatos(&semSaida);
+    memset(&fxSem, 0, sizeof fxSem);
+    farolregra_fatos_iniciar(&fxSem);
+    fxSem.addonsQtd = 3;
+    fxSem.addonsMotivo = 1;
+    fxSem.addonsMudos = 0;
+    fxSem.vazaoMbps = 38;
+    resolver_teste_fatos_farol(&fxSem);
+    resolver_abrir_diagnostico();
+    resolver_teste_testar(RES_S_NAO_COMECA);
+    CONFERE(resolver_fase() == RESOLVER_FASE_VEREDITO);
+    tecla_app(SDLK_RIGHT);
+    CONFERE(resolver_foco() == RESOLVER_B_SEC);
+    tecla_app(SDLK_RETURN);
+    CONFERE(resolver_aberto() && resolver_fase() == RESOLVER_FASE_ACHAR);
+    CONFERE(farolachaui_tipo() == FA_NAO_VI);
+    CONFERE(farolachaui_n() == 1);
+    A_rev++;
+    farolachaui_recarregar();
+    CONFERE(farolachaui_n() == 1);
+    tecla_app(SDLK_RETURN);
+    CONFERE(A_abriuN == 1 && A_detailAberto == 1);
+    CONFERE(!strcmp(A_abriuImdb, "tt6100002"));
+    resolver_teste_fatos(NULL);
+    resolver_teste_fatos_farol(NULL);
+
+    zera_tudo();
+    add_cat("tt6100001", 611, "movie", "obra_sem_fonte", "Filme · Drama", "2024 · 90 min", 88, 0, 0);
+    add_cat("tt6100002", 612, "movie", "obra_outra", "Filme · Drama", "2023 · 95 min", 84, 0, 0);
+    resolver_abrir();
+    ir_intencao(RESOLVER_B_ACHAR_NAO_VI);
+    tecla(SDLK_RETURN);
+    CONFERE(resolver_fase() == RESOLVER_FASE_ACHAR && farolachaui_n() == 2);
+  }
+
   // Modo vidro e animacoes ligadas (exercicio sem crashes).
   c_reduzidas = 0;
   c_vidro = 1;
