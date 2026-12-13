@@ -49,6 +49,32 @@ static void detail_fechar_seco(void);
 #undef seguro_perfil_ativo
 #undef farolsinal_recomendar
 
+// A Folha E01–E06 desenha de verdade sobre o dublê de render sem FBO.
+float gfx_janela_atual[4];
+
+float txt_bloco_corta_bruto(TxtEstilo e, const char *s, int r, int g, int b,
+                           float x, float y, float w, float ld, float a, int ml) {
+  return txt_bloco(e, s, r, g, b, x, y, w, ld, a, ml);
+}
+
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  (void)x; (void)y; (void)w; (void)h;
+  return (GfxRecorteAnt){0};
+}
+
+void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
+GLuint gfx_modal_blur_obter(void) { return 0; }
+void gfx_vidro_cobrir(void) {}
+void gfx_tex_esquecer(GLuint tex) { (void)tex; }
+void gfx_mini_liberar(GfxMini *m) { (void)m; }
+
+int gfx_grupo_comecar(GfxGrupo *g, GfxRect caixa, float alpha) {
+  (void)g; (void)caixa; (void)alpha;
+  return 0;
+}
+
+void gfx_grupo_terminar(GfxGrupo *g, float alpha) { (void)g; (void)alpha; }
+
 // Overrides fortes das preferencias e da autenticacao para testar R1/R2/R3/R4.
 static int V_infantil;
 static int V_seguro;
@@ -534,7 +560,7 @@ int main(int argc, char **argv) {
   CONFERE(escreveu(FT_ACAO_FALAR));
   varredura_fase(14, RESOLVER_FASE_INICIO, 0);
 
-  // OK com repeat=1 no microfone e ignorado; repeat=0 inicia ditado ("Ouvindo…").
+  // OK com repeat=1 no microfone e ignorado; repeat=0 inicia ditado ("Ouvindo").
   ir_foco(RESOLVER_B_ACHAR_VOZ);
   tecla_rep(SDLK_RETURN, 1);
   CONFERE(!farolvozui_ativo());
@@ -542,7 +568,7 @@ int main(int argc, char **argv) {
   CONFERE(farolvozui_ativo() && farolvozui_estado() == FV_OUVINDO);
   CONFERE(st_estado() == ST_OUVINDO);
   desenhar();
-  CONFERE(escreveu(FT_OUVINDO));
+  CONFERE(escreveu("Ouvindo"));
   varredura_fase(1, RESOLVER_FASE_SINTOMA, 1);
 
   // Texto parcial via st_ler() sem disparar HTTP; Voltar cancela (st_fechar) com 0 POSTs.
@@ -564,9 +590,9 @@ int main(int argc, char **argv) {
   CONFERE(farolvozui_estado() == FV_REVISAO);
   CONFERE(!strcmp(farolvozui_frase(), "comedia leve"));
   desenhar();
-  CONFERE(escreveu(FT_VOCE_DISSE));
+  CONFERE(escreveu("Você disse"));
   CONFERE(escreveu("comedia leve"));
-  varredura_fase(3, RESOLVER_FASE_SINTOMA, 1); // Confirmar, Falar, Voltar
+  varredura_fase(2, RESOLVER_FASE_SINTOMA, 1); // Buscar e Descartar
   tecla(SDLK_AC_BACK);
   CONFERE(!farolvozui_ativo());
 
@@ -577,8 +603,9 @@ int main(int argc, char **argv) {
   desenhar();
   CONFERE(farolvozui_estado() == FV_REVISAO);
   CONFERE(!strcmp(farolvozui_frase(), "um suspense curto"));
-  CONFERE(escreveu(FT_VOCE_DISSE));
-  CONFERE(escreveu(FT_CONFIRMA_DESCARTA));
+  CONFERE(escreveu("Você disse"));
+  CONFERE(escreveu("Buscar"));
+  CONFERE(escreveu("Descartar"));
   tecla(SDLK_ESCAPE);
   CONFERE(!farolvozui_ativo());
   {
@@ -603,7 +630,7 @@ int main(int argc, char **argv) {
   tecla_rep(SDLK_RETURN, 0);
   CONFERE(farolvozui_estado() == FV_BUSCANDO);
   desenhar();
-  CONFERE(escreveu(FT_BUSCA_FRASE_PROCURANDO));
+  CONFERE(escreveu("Buscando"));
   usleep(80000);
   {
     long ini = agoraMs();

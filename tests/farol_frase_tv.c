@@ -63,6 +63,32 @@ static void detail_fechar_seco(void);
 #undef farolsinal_recomendar
 #undef ajustes_idioma
 
+// A Folha E01–E06 desenha de verdade sobre o dublê de render sem FBO.
+float gfx_janela_atual[4];
+
+float txt_bloco_corta_bruto(TxtEstilo e, const char *s, int r, int g, int b,
+                           float x, float y, float w, float ld, float a, int ml) {
+  return txt_bloco(e, s, r, g, b, x, y, w, ld, a, ml);
+}
+
+GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
+  (void)x; (void)y; (void)w; (void)h;
+  return (GfxRecorteAnt){0};
+}
+
+void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
+GLuint gfx_modal_blur_obter(void) { return 0; }
+void gfx_vidro_cobrir(void) {}
+void gfx_tex_esquecer(GLuint tex) { (void)tex; }
+void gfx_mini_liberar(GfxMini *m) { (void)m; }
+
+int gfx_grupo_comecar(GfxGrupo *g, GfxRect caixa, float alpha) {
+  (void)g; (void)caixa; (void)alpha;
+  return 0;
+}
+
+void gfx_grupo_terminar(GfxGrupo *g, float alpha) { (void)g; (void)alpha; }
+
 int perfil_infantil_ativo(void) { return 0; }
 int seguro_perfil_ativo(void)   { return 0; }
 int farolsinal_recomendar(void) { return 0; }
@@ -505,9 +531,10 @@ static int rodar_tpk_release(const char *base, const char *countFile) {
   CONFERE(st_estado() == ST_DIGITANDO && st_dono() == ST_BUSCA);
   CONFERE(!strcmp(st_aviso(), HINT));
   desenhar();
-  CONFERE(escreveu(HINT));
+  CONFERE(escreveu("Aguardando o microfone do controle"));
+  CONFERE(!escreveu(HINT));
   CONFERE(escreveu(FT_ACAO_DIGITAR_CELULAR));
-  varredura_fase(2, RESOLVER_FASE_SINTOMA, 1); // Cancelar + Digitar pelo celular
+  varredura_fase(3, RESOLVER_FASE_SINTOMA, 1); // Digitar na TV, Cancelar e Digitar pelo celular
 
   // Valor intermediario enquanto o teclado Samsung cobre a tela: nao dispara POST nem fecha.
   reqAntes = ler_req_count(countFile);
@@ -518,7 +545,7 @@ static int rodar_tpk_release(const char *base, const char *countFile) {
   CONFERE(!strcmp(st_aviso(), HINT));
   CONFERE(ler_req_count(countFile) == reqAntes);
 
-  // ST_FIM -> FV_REVISAO com 0 POSTs antes do OK, st_aviso() limpo e 4 focos (com QR alternativo).
+  // ST_FIM -> FV_REVISAO com 0 POSTs antes do OK, st_aviso() limpo e 2 focos.
   nv_tpk_texto_valor("  ação\n\t suspense   tpk  ");
   nv_tpk_texto_fim(1);
   bombear_tpk();
@@ -528,11 +555,11 @@ static int rodar_tpk_release(const char *base, const char *countFile) {
   CONFERE(!st_aviso()[0]);
   CONFERE(!strcmp(farolvozui_frase(), "ação suspense tpk"));
   CONFERE(ler_req_count(countFile) == reqAntes); // 0 POSTs!
-  CONFERE(escreveu(FT_VOCE_DISSE));
+  CONFERE(escreveu("Você disse"));
   CONFERE(escreveu("ação suspense tpk"));
-  CONFERE(escreveu(FT_ACAO_TECLADO_TV));
-  CONFERE(escreveu(FT_ACAO_DIGITAR_CELULAR));
-  varredura_fase(4, RESOLVER_FASE_SINTOMA, 1);
+  CONFERE(escreveu("Buscar"));
+  CONFERE(escreveu("Descartar"));
+  varredura_fase(2, RESOLVER_FASE_SINTOMA, 1);
 
   // OK confirma (ignora repeat=1) -> busca -> Tela 7 (consulta A).
   ir_foco(FV_FOCO_CONFIRMAR);
@@ -730,8 +757,8 @@ int main(int argc, char **argv) {
   CONFERE(farolvozui_modo_atual() == FV_MODO_IME);
   CONFERE(st_estado() == ST_DIGITANDO);
   desenhar();
-  CONFERE(escreveu(FT_BUSCA_FRASE_PROMPT));
-  CONFERE(escreveu(FT_BUSCA_FRASE_EXEMPLO));
+  CONFERE(escreveu("Digite ou fale"));
+  CONFERE(escreveu(FT_ACAO_TECLADO_TV));
   varredura_fase(1, RESOLVER_FASE_SINTOMA, 1);
 
   // Backspace, SDL_TEXTINPUT e Space durante FV_DIGITANDO NAO fecham nem viram Voltar!
@@ -773,10 +800,11 @@ int main(int argc, char **argv) {
   CONFERE(st_estado() == ST_PARADO);
   CONFERE(!strcmp(farolvozui_frase(), "ação suspense curto"));
   CONFERE(ler_req_count(countFile) == reqAntes); // 0 POSTs!
-  CONFERE(escreveu(FT_VOCE_DISSE));
+  CONFERE(escreveu("Você disse"));
   CONFERE(escreveu("ação suspense curto"));
-  CONFERE(escreveu(FT_ACAO_TECLADO_TV));
-  varredura_fase(3, RESOLVER_FASE_SINTOMA, 1); // Buscar, Teclado da TV, Voltar
+  CONFERE(escreveu("Buscar"));
+  CONFERE(escreveu("Descartar"));
+  varredura_fase(2, RESOLVER_FASE_SINTOMA, 1);
 
   // Voltar na previa descarta com 0 POSTs!
   tecla_rep(SDLK_ESCAPE, 1); // repeat=1 ignorado!
@@ -932,14 +960,22 @@ int main(int argc, char **argv) {
     int porta = celular_porta();
     snprintf(qrUrl, sizeof qrUrl, "%s", celular_url());
     desenhar();
-    CONFERE(escreveu(FT_DIGITE_CELULAR));
-    CONFERE(escreveu(qrUrl));
-    CONFERE(escreveu(FT_BUSCA_FRASE_EXEMPLO));
+    CONFERE(escreveu("Seu celular digita a frase para esta TV."));
+    CONFERE(escreveu("Aguardando seu celular"));
+    CONFERE(!escreveu(qrUrl)); // E03 oculta o endereço até a ajuda E04.
     varredura_fase(1, RESOLVER_FASE_SINTOMA, 1);
 
     // repeat=1 no Voltar em FV_QR e ignorado!
     tecla_rep(SDLK_ESCAPE, 1);
     CONFERE(farolvozui_estado() == FV_QR && celular_estado() == CEL_ESPERANDO);
+
+    // E04 mostra o endereço da mesma sessão após 20 s sem conexão.
+    c_txtN = 0;
+    resolver_atualizar(0.016f, 20000);
+    resolver_desenhar(20000);
+    CONFERE(farolvozui_estado() == FV_QR && celular_estado() == CEL_ESPERANDO);
+    CONFERE(escreveu("Seu celular ainda não conectou."));
+    CONFERE(escreveu(qrUrl));
 
     // GET real na URL do QR deve retornar 200 com formulario HTML.
     reqAntes = ler_req_count(countFile);
@@ -955,8 +991,9 @@ int main(int argc, char **argv) {
     CONFERE(celular_estado() == CEL_PARADO);
     CONFERE(!strcmp(farolvozui_frase(), "ação suspense rápido"));
     CONFERE(ler_req_count(countFile) == reqAntes); // 0 POSTs de busca!
-    CONFERE(escreveu(FT_ACAO_DIGITAR_CELULAR));
-    varredura_fase(3, RESOLVER_FASE_SINTOMA, 1); // Buscar, Digitar pelo celular, Voltar
+    CONFERE(escreveu("Buscar"));
+    CONFERE(escreveu("Descartar"));
+    varredura_fase(2, RESOLVER_FASE_SINTOMA, 1);
 
     // Voltar na previa descarta com 0 POSTs de busca.
     tecla(SDLK_ESCAPE);
@@ -1122,14 +1159,20 @@ int main(int argc, char **argv) {
   CONFERE(celular_estado() == CEL_PARADO);
   CONFERE(st_estado() == ST_DIGITANDO);
 
-  // Conclui pelo IME -> FV_REVISAO tem 4 focos (Buscar, Teclado da TV, Digitar pelo celular, Voltar).
+  // Conclui pelo IME -> FV_REVISAO tem apenas Buscar e Descartar.
+  reqAntes = ler_req_count(countFile);
   st_teste_evento("Dfrase combinada");
   desenhar();
   CONFERE(farolvozui_estado() == FV_REVISAO);
-  CONFERE(escreveu(FT_ACAO_TECLADO_TV));
-  CONFERE(escreveu(FT_ACAO_DIGITAR_CELULAR));
-  varredura_fase(4, RESOLVER_FASE_SINTOMA, 1);
-  // Alternar na revisao para Digitar pelo celular abre FV_QR limpo.
+  CONFERE(escreveu("Buscar"));
+  CONFERE(escreveu("Descartar"));
+  varredura_fase(2, RESOLVER_FASE_SINTOMA, 1);
+  ir_foco(FV_FOCO_VOLTAR);
+  tecla(SDLK_RETURN);
+  CONFERE(!farolvozui_ativo() && ler_req_count(countFile) == reqAntes);
+  // Reabre o IME e alterna para o QR com a frase descartada.
+  tecla(SDLK_RETURN);
+  CONFERE(farolvozui_estado() == FV_DIGITANDO);
   ir_foco(FV_FOCO_ALT);
   tecla(SDLK_RETURN);
   CONFERE(farolvozui_estado() == FV_QR && celular_estado() == CEL_ESPERANDO);
@@ -1151,7 +1194,7 @@ int main(int argc, char **argv) {
   st_teste_evento("Vteste android 31");
   desenhar();
   CONFERE(farolvozui_estado() == FV_REVISAO);
-  varredura_fase(3, RESOLVER_FASE_SINTOMA, 1); // exatamente 3 focos como #31!
+  varredura_fase(2, RESOLVER_FASE_SINTOMA, 1); // Buscar e Descartar
   tecla(SDLK_ESCAPE);
   CONFERE(!farolvozui_ativo());
 

@@ -6770,6 +6770,11 @@ void app_evento(const SDL_Event *e) {
       if (tela == TELA_AJUSTES) ajustes_iniciar();
       else trocarTela(TELA_AJUSTES);
       menu_definir_destino(MENU_AJUSTES);
+    } else if (rped == RESOLVER_PEDIU_DIAGNOSTICO || rped == RESOLVER_PEDIU_VELOCIDADE) {
+      menu_fechar();
+      diagDaHome = tela != TELA_AJUSTES;
+      if (rped == RESOLVER_PEDIU_VELOCIDADE) diagnostico_abrir_velocidade();
+      trocarTela(TELA_DIAGNOSTICO);
     } else if (rped == RESOLVER_PEDIU_DEBRID) {
       // FAROL: "Abrir a conta de cache"/"Reconectar pelo celular" — a tela/QR
       // de login do debrid que ja existe (AG_CONECTAR). So associa AM_DEBRID
@@ -12223,7 +12228,7 @@ void app_desenhar(Uint32 agora) {
     novidades202_desenhar(agora);
     return;
   }
-  if (resolver_aberto() && !registro_aberto() && !player_aberto()) {
+  if (resolver_aberto() && novidades180_aberto() && !registro_aberto() && !player_aberto()) {
     gfx_sem_recorte();
     gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0,
             NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
@@ -12375,7 +12380,15 @@ void app_desenhar(Uint32 agora) {
   if (!registro_aberto() && comecar_visivel()) comecar_desenhar(agora);   // so o esmaecer de saida
   if (!registro_aberto()) novidades201_desenhar(agora);   // so o esmaecer de saida
   if (!registro_aberto()) novidades202_desenhar(agora);
-  if (!registro_aberto()) resolver_desenhar(agora);        // so o esmaecer de saida
+  // O diagnostico recebe os eventos antes do Guia. Componha na mesma ordem
+  // visual, sobre a origem viva, inclusive enquanto o Guia termina a entrada.
+  if (!registro_aberto()) {
+    if (resolver_aberto()) {
+      gfx_sem_recorte();
+      ponteiro_camada();
+    }
+    resolver_desenhar(agora);
+  }
   if (!registro_aberto() && !player_aberto()) { CAMADA_SE(addonguia_aberto()); addonguia_desenhar(); }
   if (!registro_aberto()) novcartao_desenhar(agora);      // so o esmaecer de saida
   CAMADA_SE(telemetria_aberto());

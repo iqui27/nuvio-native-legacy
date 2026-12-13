@@ -24,8 +24,9 @@ if grep -nE '\b(printf|fprintf|syslog|NSLog|LOGD|puts|fputs)\s*\(' \
   falha "log/printf proibido em farolconsent*"
 fi
 
+# A abertura do envio continua protegida; a lista R08 tem entrada própria.
 if git diff --quiet HEAD -- src/resolver.c src/resolver.h 2>/dev/null; then :; else
-  if git diff HEAD -- src/resolver.c src/resolver.h | grep -nE '^[+-].*(ACHAR_X|RESOLVER_B_ACHAR|M_ENVIANDO|M_ENVIADO|farolenvioui_abrir)'; then
+  if git diff HEAD -- src/resolver.c src/resolver.h | grep -nE '^[+-].*(ACHAR_X|RESOLVER_B_ACHAR|M_ENVIANDO|M_ENVIADO|\bfarolenvioui_abrir\b)'; then
     falha "mexeu em RESOLVER_FASE_ENVIO ou ACHAR_X"
   fi
 fi

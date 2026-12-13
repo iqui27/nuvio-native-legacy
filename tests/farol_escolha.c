@@ -583,11 +583,13 @@ static void provaDpad(void) {
   CHECK(farolescolha_passo(m) == 1 && farolescolha_de(m) == 3);
   nOpc = farolescolha_n_opcoes(m);
   CHECK(nOpc >= 2 && farolescolhaui_foco() == 0);
-  tecla(SDLK_LEFT);  CHECK(farolescolhaui_foco() == 0);        // borda: fica
-  tecla(SDLK_RIGHT); CHECK(farolescolhaui_foco() == 1);
-  for (passo = 0; passo < 6; passo++) tecla(SDLK_RIGHT);
+  tecla(SDLK_UP);    CHECK(farolescolhaui_foco() == 0);        // borda: fica
+  tecla(SDLK_DOWN);  CHECK(farolescolhaui_foco() == 1);
+  for (passo = 1; passo < nOpc - 1; passo++) tecla(SDLK_DOWN);
   CHECK(farolescolhaui_foco() == nOpc - 1);                    // "Tanto faz", ultima
-  tecla(SDLK_DOWN);  CHECK(farolescolhaui_foco() == FESCUI_FOCO_VOLTAR);
+  tecla(SDLK_DOWN);  CHECK(farolescolhaui_foco() == FESCUI_FOCO_PULAR);
+  tecla(SDLK_RIGHT); CHECK(farolescolhaui_foco() == FESCUI_FOCO_VOLTAR);
+  tecla(SDLK_LEFT);  CHECK(farolescolhaui_foco() == FESCUI_FOCO_PULAR);
   tecla(SDLK_UP);    CHECK(farolescolhaui_foco() == nOpc - 1);
   teclaR(SDLK_RETURN, 1);                                      // repeat: ignorado
   CHECK(farolescolha_feitas(m) == 0 && farolescolha_passo(m) == 1);
@@ -595,7 +597,8 @@ static void provaDpad(void) {
   CHECK(farolescolha_feitas(m) == 1 && farolescolha_passo(m) == 2);
   CHECK(farolescolha_vivos(m) == n);
   CHECK(farolescolhaui_foco() == 0);
-  tecla(SDLK_RIGHT);
+  tecla(SDLK_DOWN);
+  CHECK(farolescolhaui_foco() == 1);
   teclaR(SDLK_RETURN, 1);
   CHECK(farolescolha_passo(m) == 2);
   tecla(SDLK_RETURN);                                          // opcao 1 no passo 2
@@ -613,7 +616,10 @@ static void provaDpad(void) {
   // O botao Voltar na tela tambem desfaz.
   tecla(SDLK_RETURN);
   CHECK(resolver_fase() == RESOLVER_FASE_ESCOLHA);
-  tecla(SDLK_DOWN); tecla(SDLK_RETURN);
+  for (passo = 0; passo < nOpc; passo++) tecla(SDLK_DOWN);
+  CHECK(farolescolhaui_foco() == FESCUI_FOCO_PULAR);
+  tecla(SDLK_RIGHT); CHECK(farolescolhaui_foco() == FESCUI_FOCO_VOLTAR);
+  tecla(SDLK_RETURN);
   CHECK(resolver_fase() == RESOLVER_FASE_INICIO);
   resolver_fechar();
   resolver_atualizar(1.0f, 2000);
@@ -974,7 +980,8 @@ static void provaGl(const char *dir) {
   capturar(dir, "escolha-inicio", px, W, H);     // o 5o item na coluna
   tecla(SDLK_RETURN);
   CHECK(resolver_fase() == RESOLVER_FASE_ESCOLHA && farolescolhaui_modo() == FESCUI_PERGUNTA);
-  tecla(SDLK_RIGHT);
+  tecla(SDLK_DOWN);
+  CHECK(farolescolhaui_foco() == 1);
   capturar(dir, "escolha-pergunta", px, W, H);
   resolver_fechar();
   resolver_atualizar(1.0f, 3000);

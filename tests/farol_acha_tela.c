@@ -36,6 +36,20 @@ static void detail_fechar_seco(void);
 
 #include "farol_resolver.c"
 
+// A parte funcional usa os dublês de desenho do resolver. O modo SHOT liga o GFX real.
+void gfx_material_tv(GfxRect r, float raio, int papel, float alfa) {
+  if (r.w <= 0.0f || r.h <= 0.0f || alfa <= 0.001f) return;
+  if (papel == GFX_MAT_FOCO) {
+    float cr, cg, cb;
+    ajustes_acento(&cr, &cg, &cb);
+    gfx_cor(r, raio, cr, cg, cb, alfa);
+  } else if (ajustes_vidro()) {
+    gfx_vidro_painel(r, raio, GFX_TOK_A(NV_C_GLASS_MODAL), alfa);
+  } else {
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_SOLID_INFO), alfa);
+  }
+}
+
 #define CAT_CAP 64
 static CatItem  A_itens[CAT_CAP];
 static int      A_n;
@@ -291,19 +305,22 @@ static void varredura_fase(int esperados, int faseEsperada) {
   int vis[MAXF], nvis = 0, saida[MAXF] = { 0 };
   static unsigned char aresta[MAXF][MAXF];
   int i, j, k;
+  int achados = faseEsperada == RESOLVER_FASE_ACHAR;
   unsigned seed = 9191u;
   memset(aresta, 0, sizeof aresta);
-  vis[nvis++] = resolver_foco();
+  // O Resolver mapeia as ações do rodapé dos Achados para o mesmo ID.
+  vis[nvis++] = achados ? farolachaui_foco() : resolver_foco();
   for (int p = 0; p < PASSOS; p++) {
-    int antes = resolver_foco(), depois, a, b;
+    int antes = achados ? farolachaui_foco() : resolver_foco();
+    int depois, a, b;
     seed = seed * 1103515245u + 12345u;
     tecla(DIR[(seed >> 16) & 3]);
     if (!resolver_aberto() || resolver_fase() != faseEsperada) {
       CONFERE(!"seta mudou de fase ou fechou");
       return;
     }
-    depois = resolver_foco();
-    CONFERE(depois >= 0);
+    CONFERE(resolver_foco() >= 0);
+    depois = achados ? farolachaui_foco() : resolver_foco();
     for (b = 0; b < nvis && vis[b] != depois; b++) {}
     if (b == nvis && nvis < MAXF) vis[nvis++] = depois;
     for (a = 0; a < nvis && vis[a] != antes; a++) {}
@@ -403,7 +420,7 @@ int main(void) {
       CONFERE(farolachaui_n() > 0);
       CONFERE(resolver_foco() == RESOLVER_B_ACHAR_CURTO); // poster 0 em foco
       desenhar();
-      CONFERE(escreveu(farolacha_rotulo(INT_T[i])));
+      CONFERE(escreveu(INT_T[i] == FA_CURTO ? "Curtos para hoje" : farolacha_rotulo(INT_T[i])));
       CONFERE(!escreveu("4K"));
       tecla(SDLK_ESCAPE);
       CONFERE(resolver_aberto() && resolver_fase() == RESOLVER_FASE_INICIO);
@@ -412,7 +429,7 @@ int main(void) {
   }
 
   // 3. Navegacao <= / => / Voltar para casos de 3, 2 e 1 resultados, e botao Voltar.
-  // Caso 3 resultados (FA_CURTO): 3 cartazes + Voltar = 4 focos.
+  // Caso 3 resultados (FA_CURTO): 3 cartazes, Outra seleção, Comparar e Voltar.
   zera_tudo();
   seed_catalogo_completo();
   resolver_abrir();
@@ -425,21 +442,24 @@ int main(void) {
   tecla(SDLK_RIGHT); CONFERE(farolachaui_foco() == 2); // trava no ultimo
   tecla(SDLK_LEFT);  CONFERE(farolachaui_foco() == 1);
   tecla(SDLK_LEFT);  CONFERE(farolachaui_foco() == 0);
-  varredura_fase(4, RESOLVER_FASE_ACHAR);
-  // Desce para Voltar e confirma com OK.
+  varredura_fase(6, RESOLVER_FASE_ACHAR);
+  // Parte dos cartazes e atravessa o rodapé até Voltar.
+  tecla(SDLK_UP);
   tecla(SDLK_DOWN);
-  CONFERE(farolachaui_foco() == -1 && resolver_foco() == RESOLVER_B_ACHAR_VOLTAR);
+  tecla(SDLK_RIGHT); CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_COMPARAR);
+  tecla(SDLK_RIGHT);
+  CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_VOLTAR && resolver_foco() == RESOLVER_B_ACHAR_VOLTAR);
   tecla(SDLK_RETURN);
   CONFERE(resolver_fase() == RESOLVER_FASE_INICIO && resolver_foco() == RESOLVER_B_ACHAR_CURTO);
 
-  // Caso 2 resultados (FA_RETOMAR): 2 cartazes + Voltar = 3 focos.
+  // Caso 2 resultados (FA_RETOMAR): 2 cartazes, Comparar e Voltar.
   ir_intencao(RESOLVER_B_ACHAR_RETOMAR);
   tecla(SDLK_RETURN);
   CONFERE(farolachaui_n() == 2);
   CONFERE(farolachaui_foco() == 0);
   tecla(SDLK_RIGHT); CONFERE(farolachaui_foco() == 1);
   tecla(SDLK_RIGHT); CONFERE(farolachaui_foco() == 1);
-  varredura_fase(3, RESOLVER_FASE_ACHAR);
+  varredura_fase(4, RESOLVER_FASE_ACHAR);
   tecla(SDLK_ESCAPE);
   CONFERE(resolver_fase() == RESOLVER_FASE_INICIO && resolver_foco() == RESOLVER_B_ACHAR_RETOMAR);
 
@@ -453,6 +473,35 @@ int main(void) {
   tecla(SDLK_RIGHT); CONFERE(farolachaui_foco() == 0);
   tecla(SDLK_LEFT);  CONFERE(farolachaui_foco() == 0);
   varredura_fase(2, RESOLVER_FASE_ACHAR);
+
+  // SN08: ao restarem só três elegíveis, o foco sai de Outra seleção para Comparar.
+  {
+    zera_tudo();
+    seed_catalogo_completo();
+    resolver_abrir();
+    ir_intencao(RESOLVER_B_ACHAR_CURTO);
+    tecla(SDLK_RETURN);
+    desenhar();
+    CONFERE(farolachaui_n() == 3 && farolachaui_foco() == 0);
+    CONFERE(escreveu("Outra seleção"));
+    tecla(SDLK_DOWN);
+    int focoOutraSelecao = farolachaui_foco();
+    tecla(SDLK_RIGHT);
+    CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_COMPARAR);
+    tecla(SDLK_LEFT);
+    CONFERE(farolachaui_foco() == focoOutraSelecao);
+
+    A_n = 3; // preserva os três primeiros curtos do catálogo sintético
+    A_rev++;
+    desenhar();
+    CONFERE(farolachaui_revisao() == A_rev && farolachaui_n() == 3);
+    CONFERE(!escreveu("Outra seleção"));
+    CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_COMPARAR);
+    tecla(SDLK_RIGHT);
+    CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_VOLTAR);
+    tecla(SDLK_RETURN);
+    CONFERE(resolver_fase() == RESOLVER_FASE_INICIO && resolver_foco() == RESOLVER_B_ACHAR_CURTO);
+  }
 
   // 4. OK num cartaz copia identidade completa e despacha via app.c antes de fechar o Farol.
   zera_tudo();
@@ -870,10 +919,12 @@ int main(void) {
   tecla_app_repeat(SDLK_RIGHT, 1); CONFERE(farolachaui_foco() == 1);
   tecla_app_repeat(SDLK_RIGHT, 1); CONFERE(farolachaui_foco() == 2);
   tecla_app_repeat(SDLK_LEFT, 1);  CONFERE(farolachaui_foco() == 1);
-  tecla_app_repeat(SDLK_DOWN, 1);  CONFERE(farolachaui_foco() == -1);
+  tecla_app_repeat(SDLK_DOWN, 1);
+  tecla_app_repeat(SDLK_RIGHT, 1); CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_COMPARAR);
+  tecla_app_repeat(SDLK_RIGHT, 1); CONFERE(farolachaui_foco() == FAROL_ACHA_FOCO_VOLTAR);
   // OK com repeat=1 em Voltar tambem e ignorado.
   tecla_app_repeat(SDLK_RETURN, 1);
-  CONFERE(resolver_fase() == RESOLVER_FASE_ACHAR && farolachaui_foco() == -1);
+  CONFERE(resolver_fase() == RESOLVER_FASE_ACHAR && farolachaui_foco() == FAROL_ACHA_FOCO_VOLTAR);
   tecla_app_repeat(SDLK_UP, 1);    CONFERE(farolachaui_foco() == 1);
 
   // Repeat em OK apos troca de cartao NAO confirma o cartao substituto.

@@ -133,7 +133,7 @@ static int c_ilhaAvisosN;
 static char c_ilhaChave[64], c_ilhaTexto[256];
 
 // Espias de app.c
-enum { TELA_HOME = 0, TELA_AJUSTES = 1 };
+enum { TELA_HOME = 0, TELA_AJUSTES = 1, TELA_DIAGNOSTICO = 2 };
 enum { MENU_AJUSTES = 5 };
 static int tela = TELA_AJUSTES;
 static uint64_t guiaTorrentRepetir;
@@ -587,7 +587,10 @@ static void menu_fechar(void) { c_menuFechouN++; }
 static void menu_definir_destino(int d) { (void)d; }
 static void trocarTela(int nova) { tela = nova; }
 static void nomeParaFolha(void) {}
-static int pedirProximaFonteVOD(int atual) { (void)atual; return 0; }
+static int diagDaHome;
+static void diagnostico_abrir_velocidade(void) {}
+static void cenaPainelAssociarFicha(const CatItem *ci) { (void)ci; }
+static int pedirProximaFonteVOD(int atual, int motivo) { (void)atual; (void)motivo; return 0; }
 static void pedirTorrentEscolhido(int idx) { (void)idx; }
 static void buscarParaPlayerModo(int renovar) { c_buscarModoN++; c_buscarModoRenovar = renovar; }
 static void diagnostico_cancelar_vazao(void) {}

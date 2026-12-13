@@ -59,6 +59,7 @@ extern int  farolconsent_deve_perguntar(void) __attribute__((weak));
 extern int  perfil_infantil_ativo(void) __attribute__((weak));
 extern void farolconsentui_abrir(void) __attribute__((weak));
 extern int  farolconsentui_aberto(void) __attribute__((weak));
+extern int  farolconsentui_visivel(void) __attribute__((weak));
 extern void farolconsentui_evento(const SDL_Event *e) __attribute__((weak));
 extern void farolconsentui_atualizar(float dt) __attribute__((weak));
 extern void farolconsentui_desenhar(float ox, float oy, float a) __attribute__((weak));
@@ -85,6 +86,7 @@ extern int  farolescolhaui_foco(void) __attribute__((weak));
 extern int  farolescolhaui_resultado_indice(int i) __attribute__((weak));
 extern int  farolvozui_disponivel(void) __attribute__((weak));
 extern int  farolvozui_abrir(int voltaFase) __attribute__((weak));
+extern int  farolvozui_volta_fase(void) __attribute__((weak));
 extern void farolvozui_fechar(void) __attribute__((weak));
 // Ganchos fracos da visao sense inline (refs/zmqSv, refs/dTDdm): testes sem
 // sensemix.c/farol.c ligados continuam compilando e a visao simplesmente
@@ -874,7 +876,7 @@ void explorar_evento(const SDL_Event *e) {
         farolcompara_abrir_titulos(idxs, nc, NULL, 0);
     }
     if (farolachaui_pediu_voz && farolachaui_pediu_voz()) {
-      if (farolvozui_disponivel && farolvozui_disponivel() && farolvozui_abrir && farolvozui_abrir(0))
+      if (farolvozui_disponivel && farolvozui_disponivel() && farolvozui_abrir && farolvozui_abrir(MODO_SENSE_ACHAR))
         trocarModo(MODO_SENSE_VOZ);
     } else if (pa && (farolachaui_consumir_escolha_ep || farolachaui_consumir_escolha)) {
       int ci = -1, ept = 0, epe = 0; char im[64] = "", tp[16] = "";
@@ -2378,15 +2380,24 @@ void explorar_desenhar(Uint32 agora) {
   (void)agora;
   desenharFundo();
   if (modo == MODO_SENSE_ACHAR || modo == MODO_SENSE_ESCOLHA || modo == MODO_SENSE_VOZ) {
-    gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0.036f, 0.041f, 0.058f, 0.88f);
-    if (modo == MODO_SENSE_ACHAR && farolachaui_desenhar) farolachaui_desenhar(0.0f, 0.0f, 1.0f, agora);
-    else if (modo == MODO_SENSE_ESCOLHA && farolescolhaui_desenhar) farolescolhaui_desenhar(0.0f, 0.0f, 1.0f, agora);
-    else if (modo == MODO_SENSE_VOZ && farolvozui_desenhar) farolvozui_desenhar(0.0f, 0.0f, 1.0f, agora);
+    if (modo == MODO_SENSE_VOZ) {
+      if (farolvozui_volta_fase && farolvozui_volta_fase() == MODO_SENSE_ACHAR && farolachaui_desenhar)
+        farolachaui_desenhar(0.0f, 0.0f, 1.0f, agora);
+      else desenharClimas();
+      if (farolvozui_desenhar) farolvozui_desenhar(0.0f, 0.0f, 1.0f, agora);
+    } else {
+      float veu = ajustes_vidro() ? GFX_TOK_A(NV_C_VEU_PERGUNTA_VIDRO) : 0.60f;
+      gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_VEU_TELA_SOLIDO), veu);
+      if (modo == MODO_SENSE_ACHAR && farolachaui_desenhar) farolachaui_desenhar(0.0f, 0.0f, 1.0f, agora);
+      else if (modo == MODO_SENSE_ESCOLHA && farolescolhaui_desenhar) farolescolhaui_desenhar(0.0f, 0.0f, 1.0f, agora);
+    }
   }
   else if (modo == MODO_CLIMAS) desenharClimas();
   else if (modo == MODO_CLIMA) desenharClima();
   else desenharViz();
-  if (farolconsentui_aberto && farolconsentui_aberto() && farolconsentui_desenhar)
+  int consentimento = farolconsentui_visivel ? farolconsentui_visivel()
+                                            : farolconsentui_aberto && farolconsentui_aberto();
+  if (consentimento && farolconsentui_desenhar)
     farolconsentui_desenhar(0.0f, 0.0f, 1.0f);
 }
 
