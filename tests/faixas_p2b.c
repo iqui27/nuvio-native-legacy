@@ -39,6 +39,8 @@ char *dados_ler(const char *nome) { (void)nome; return NULL; }
 int ajustes_audio_externo(void) { return 1; }
 int ajustes_audio_externo_avisar_grande(void) { return 0; }
 int ajustes_audio_externo_ocultar_fora_cache(void) { return 0; }
+int ajustes_audio_externo_ocultar_copias(void) { return 1; }
+int ajustes_audio_externo_ordem_addon(void) { return 0; }
 int ajustes_dts_desligado(void) { return 0; }
 int ajustes_dts_ac3(void) { return 1; }
 int ajustes_idioma(void) { return 0; }

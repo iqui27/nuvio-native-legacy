@@ -136,9 +136,6 @@ extern __attribute__((weak)) void farol_sessao_reiniciar(void);
 extern __attribute__((weak)) void farol_registrar_acao(int acao);
 extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 __attribute__((weak)) void wsenvio_suprimir_visto(int ativar) { (void)ativar; }
-// S3: the Settings row for subtitle sync on mobile data comes with the Settings
-// slice; until then the default (off) applies.
-__attribute__((weak)) int ajustes_legenda_sync_audio_movel(void) { return 0; }
 extern __attribute__((weak)) const char *farolregra_acao_texto(int acao);
 extern __attribute__((weak)) void farolacao_fonte_encerrar(void);
 #include "farolacao_rede.h"
