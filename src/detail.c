@@ -138,7 +138,7 @@ typedef IlhaAcao DetIlhaAcao;
 #else
 typedef struct {
   const char *icone, *frase, *titulo, *onde, *thumb, *arte;
-  int tipo, voar;
+  int tipo, voar, voltarMantem;
   void (*desfazer)(const void *);
   const void *ctx;
   size_t ctxN;
@@ -1708,10 +1708,11 @@ static const NfResumo *notaMedia(void) {
   nf_resumo_cru(cru,&r);
   return &r;
 }
+static int notaResumo(void) { return notaMedia()->n > (ehSerie() ? 0 : 1); }
 static int nNotasTiles(void) {
   int n=0; AmigosTitulo am;
   while (notaFonte(n)>=0) n++;
-  return (notaMedia()->n>0 ? 1 : 0)+n+1+(amigosDoTitulo(&am) ? 1 : 0);
+  return notaResumo()+n+1+(amigosDoTitulo(&am) ? 1 : 0);
 }
 // Reuse the 2.0.8 summary and source renderers, preserving per-card selection.
 static const NotasSecao *notasVisiveis(void) {
@@ -1723,7 +1724,6 @@ static const NotasSecao *notasVisiveis(void) {
 // R-05 (SYApC): no FILME o cartao-resumo so existe com DUAS ou mais fontes.
 // Com uma so, ele repetia a mesma nota noutra escala ("85 de 100" ao lado do
 // IMDb 8.5). A serie mantem o resumo como estava.
-static int notaResumo(void) { return notaMedia()->n > (ehSerie() ? 0 : 1); }
 static int notaCelulas(void) { return nNotasTiles()-notaResumo(); }
 static float notaAltura(void) {
   return notasui_cartao_altura(notasVisiveis(),notaResumo(),notaCelulas());
@@ -1743,6 +1743,14 @@ static float notaLargura(int c) {
   int off=notaResumo(), nf=0;
   while (notaFonte(nf)>=0) nf++;
   return notasui_cartao_largura((off && c==0) || c-off>nf);
+}
+// OK on Ratings cell `c`: the source cards and the summary only show.
+enum { NOTA_OK_NADA, NOTA_OK_MINHA, NOTA_OK_AMIGOS };
+static int notaCelulaOk(int c) {
+  int nf=0, j=c-notaResumo();
+  while (notaFonte(nf)>=0) nf++;
+  if (j==nf) return NOTA_OK_MINHA;
+  return j>nf && j<notaCelulas() ? NOTA_OK_AMIGOS : NOTA_OK_NADA;
 }
 // UP/DOWN inside the grid: one row of cells; -1 leaves the section.
 static int notaVizinho(int c,int dir) {
@@ -4923,10 +4931,9 @@ static void detail_evento_(const SDL_Event *e) {
       }
     } else if (foco.fileira == SEC_NOTAS) {
       // The summary has no OK action; retain the personal/friends actions.
-      int c=foco.coluna-(notaMedia()->n>0 ? 1 : 0), nf=0;
-      while (notaFonte(nf)>=0) nf++;
-      if (c==nf) notaAbrir();
-      else if (c>nf) pedAmigos=1;
+      int alvo=notaCelulaOk(foco.coluna);
+      if (alvo==NOTA_OK_MINHA) notaAbrir();
+      else if (alvo==NOTA_OK_AMIGOS) pedAmigos=1;
     } else if (foco.fileira == SEC_RELACIONADOS) {
       // Recomendacoes de filme e serie: abre do catalogo quando ja temos
       // meta, senao pede pelo tipo correto e o roteador

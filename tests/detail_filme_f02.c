@@ -10,12 +10,17 @@
 //   4. a 1a secao ancorada em px reais (85%/130% nao sobem sobre o hero).
 //   5. os vazios de Notas, Comments e Quotes do FILME sem "episodio"/"episode"
 //      (a serie continua com as frases do episodio).
+//   6. Ratings do filme com UMA fonte e sem amigos: so IMDb + Your rating
+//      (sem cartao Friends vazio) e o OK de Your rating continua abrindo;
+//   7. o Desfazer do "Nao e para mim" chega a ilha com o layout de IlhaAcao
+//      (o espelho DetIlhaAcao tinha perdido voltarMantem).
 //   bash tests/detail_filme_f02.sh        (SANITIZE=1 para ASan+UBSan)
 #define extras_nota ratingFixture
 #define farolsinal_recomendar recomendarFixture
 #define farolsinal_mais_assim maisAssimFixture
 #define farolsinal_recusar recusarFixture
 #define farol_recusar_titulo recusarTituloFixture
+#define farol_restaurar_titulo restaurarTituloFixture
 #include "../src/detail.c"
 #include <assert.h>
 #include <math.h>
@@ -54,6 +59,13 @@ int recusarTituloFixture(const char *imdb) {
   snprintf(recusadoImdb, sizeof recusadoImdb, "%s", imdb ? imdb : "");
   return 1;
 }
+
+static int restaurarN;
+int restaurarTituloFixture(const char *imdb) {
+  if (imdb && !strcmp(imdb, "tt0482571")) restaurarN++;
+  return 1;
+}
+void ilhaacao_botao(int botao);
 
 static int falhas;
 #define CONF(c, msg) do { if (c) printf("  ok: %s\n", msg); \
@@ -116,8 +128,14 @@ static void notasFilme(void) {
   abrirItem("movie");
   fontes = 1;
   CONF(notaMedia()->n == 1 && !notaResumo(), "filme com UMA fonte: sem o resumo \"85 de 100\" ao lado do IMDb 8.5");
+  CONF(notaCelulas() == 2 && nNotasTiles() == 2,
+       "filme com UMA fonte e sem amigos: so IMDb e Your rating (sem cartao Friends vazio)");
+  CONF(notaCelulaOk(0) == NOTA_OK_NADA && notaCelulaOk(1) == NOTA_OK_MINHA && notaCelulaOk(2) == NOTA_OK_NADA,
+       "OK em Your rating abre a avaliacao; nada aponta para um Friends que nao existe");
   fontes = 2;
   CONF(notaMedia()->n >= 2 && notaResumo(), "filme com duas ou mais fontes mantem o resumo");
+  CONF(notaCelulaOk(notaCelulas()) == NOTA_OK_MINHA && notaCelulaOk(0) == NOTA_OK_NADA,
+       "com o resumo, Your rating segue sendo a ultima celula do OK");
   fontes = 1;
   abrirItem("series");
   CONF(notaResumo(), "serie mantem o resumo como estava");
@@ -153,6 +171,9 @@ static void maisFilme(void) {
   executarMais(DMAIS_NAO_PARA_MIM, 1);
   CONF(recusarN == 1 && recusarTituloN == 1 && !strcmp(recusadoImdb, "tt0482571"),
        "Nao e para mim tira o filme das recomendacoes (farol_recusar_titulo)");
+  restaurarN = 0;
+  ilhaacao_botao(1);
+  CONF(restaurarN == 1, "Desfazer do Nao e para mim devolve o filme (ilha com o layout de IlhaAcao)");
   CONF(DETHERO_NOTA_NAO < DETHERO_NOTA_N && dethero_nota_valor(DETHERO_NOTA_NAO) > 0 &&
        dethero_nota_valor(DETHERO_NOTA_NAO) < dethero_nota_valor(DETHERO_NOTA_CURTI),
        "Rate (BExHu) segue com Not for me, que grava a reacao baixa");
