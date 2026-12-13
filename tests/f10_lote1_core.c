@@ -31,6 +31,8 @@ static char fakeUrlCelular[200];
 static Uint32 fakeUrlCelularEm = 0;
 static int fakeCaiu = 0, fakeReconectando = 0;
 static Uint32 fakeClock = 1000;
+static int fakeChild, playerOkCalls, reactionCalls, phraseCalls, moderationCalls, lastRemove;
+static char lastTarget[JSP_ID], lastReaction[32], lastPhrase[32];
 static JsMotor fakeMotor;
 static CatItem fakeCats[2] = {
   { .imdb = "tt11280740", .titulo = "Severance", .tipo = "series", .poster = "poster1.jpg", .backdrop = "hero1.jpg" },
@@ -150,6 +152,10 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   (void)maxW; return txt_linha(e, s, r, g, b, a);
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_rect(TxtLinha l, GfxRect r, float cr, float cg, float cb, float alpha) {
+  (void)cr; (void)cg; (void)cb;
+  txt_desenhar_alpha(l, r.x, r.y, alpha);
+}
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float lh, float a, int maxL) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)lh; (void)a; (void)maxL;
   recordText(s);
@@ -218,7 +224,9 @@ void spainel_lateral_linha(GfxRect a, float y, float h, float f, float alpha) { 
 int player_aberto(void) { return fakePlayerAberto; }
 int player_controles_visiveis(void) { return fakeControles; }
 void player_toast_ex(const char *s, unsigned ms, const char *ic, int a) { (void)s; (void)ms; (void)ic; (void)a; }
-void player_evento(const SDL_Event *e) { (void)e; }
+void player_evento(const SDL_Event *e) {
+  if (e->type == SDL_KEYDOWN && e->key.keysym.sym == SDLK_RETURN) playerOkCalls++;
+}
 void player_juntos_pausar(int pausado) { (void)pausado; }
 
 int ponteiro_ativo(void) { return 1; }
@@ -280,8 +288,32 @@ double jsr_local(const JsRelogio *r, double tServ) { (void)r; return tServ; }
 double jsr_servidor(const JsRelogio *r, double a) { (void)r; return a; }
 double jsm_pos_alvo(const JsMotor *m, double a) { (void)m; (void)a; return 0.0; }
 int jsm_aceitar(JsMotor *m, const char *id, int sim) { (void)m; (void)id; (void)sim; return 1; }
-int jsm_reacao(JsMotor *m, const char *k) { (void)m; (void)k; return 1; }
-int jsm_frase(JsMotor *m, const char *k) { (void)m; (void)k; return 1; }
+int perfil_infantil_ativo(void) { return fakeChild; }
+int juntosui_opcoes_visiveis(void) { return 0; }
+int juntosui_player_ocupado(void) { return player_controles_visiveis(); }
+void plrilha_suprimir_quadro(void) {}
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) {
+  (void)r; (void)raio; (void)papel; (void)a;
+}
+int jsm_moderar(JsMotor *m, const char *quem, int remover) {
+  (void)m;
+  moderationCalls++;
+  lastRemove = remover;
+  snprintf(lastTarget, sizeof lastTarget, "%s", quem);
+  return 1;
+}
+int jsm_reacao(JsMotor *m, const char *k) {
+  (void)m;
+  reactionCalls++;
+  snprintf(lastReaction, sizeof lastReaction, "%s", k);
+  return 1;
+}
+int jsm_frase(JsMotor *m, const char *k) {
+  (void)m;
+  phraseCalls++;
+  snprintf(lastPhrase, sizeof lastPhrase, "%s", k);
+  return 1;
+}
 
 int stream_folha_aberta(void) { return 0; }
 int stream_lista_do_alvo(const char *a) { (void)a; return 0; }
@@ -321,6 +353,9 @@ static void stepFrames(int n, Uint32 dtMs) {
 
 static void resetFixture(void) {
   juntosui_shot_reset();
+  fakeControles = 0;
+  fakeChild = playerOkCalls = reactionCalls = phraseCalls = moderationCalls = lastRemove = 0;
+  lastTarget[0] = lastReaction[0] = lastPhrase[0] = 0;
   fakeJuntosDisp = 1; fakeJuntosAtivo = 0; fakeJuntosNoPlayer = 0;
   fakePlayerAberto = 1; fakeHost = 1; fakeCanCtrl = 1; fakeAguardaFonte = 0;
   fakeVidro = 1; fakeReduzidas = 0; fakeCompN = 0; compChamarCalls = 0;
@@ -748,6 +783,191 @@ static void test_regressions_p1_p2(void) {
   puts("PASS: test_regressions_p1_p2");
 }
 
+static void playerFixture(void) {
+  juntosui_sala_fechou();
+  resetFixture();
+  juntosui_shot_player(1);
+  fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
+  fakeMotor.sala.rel.estado = JSE_TOCANDO;
+  stepFrames(1, 16);
+}
+
+static void okEvent(Uint32 type, int repeat) {
+  SDL_Event e = {0};
+  e.type = type;
+  e.key.keysym.sym = SDLK_RETURN;
+  e.key.repeat = repeat;
+  assert(juntosui_evento_sdl(&e));
+}
+
+static void test_player_hold(void) {
+  playerFixture();
+  okEvent(SDL_KEYDOWN, 0);
+  stepFrames(1, 499);
+  assert(camada == CAMADA_NADA && playerOkCalls == 0);
+  okEvent(SDL_KEYUP, 0);
+  assert(camada == CAMADA_NADA && playerOkCalls == 1);
+  assert(reactionCalls == 0 && phraseCalls == 0);
+
+  playerFixture();
+  okEvent(SDL_KEYDOWN, 0);
+  stepFrames(1, 350);
+  okEvent(SDL_KEYDOWN, 1);
+  stepFrames(1, 150);
+  assert(camada == CAMADA_REACOES && foco == 0);
+  stepFrames(40, 16);
+  okEvent(SDL_KEYUP, 0);
+  assert(playerOkCalls == 0 && reactionCalls == 0 && phraseCalls == 0);
+  assert(camada == CAMADA_REACOES);
+  keyPress(SDLK_RETURN);
+  assert(reactionCalls == 1 && !strcmp(lastReaction, "coracao"));
+  assert(camada == CAMADA_NADA && playerOkCalls == 0);
+  playerFixture();
+  fakeControles = 1;
+  SDL_Event e = {0};
+  e.type = SDL_KEYDOWN;
+  e.key.keysym.sym = SDLK_RETURN;
+  assert(!juntosui_evento_sdl(&e));
+  stepFrames(1, 501);
+  e.key.keysym.sym = SDLK_ESCAPE;
+  assert(!juntosui_evento_sdl(&e));
+  assert(camada == CAMADA_NADA && !okSegurando && !playerOkCalls);
+  puts("PASS: test_player_hold");
+}
+
+static void test_player_panel_identity(void) {
+  playerFixture();
+  JsMembro *members = fakeMotor.sala.m;
+  members[2] = (JsMembro){.id = "u-leo", .nome = "Leo", .on = 1};
+  fakeMotor.sala.n = 3;
+  keyPress(SDLK_PAGEUP);
+  stepFrames(40, 16);
+  assert(camada == CAMADA_PAINEL && foco == 0);
+  keyPress(SDLK_DOWN);
+  assert(foco == 1);
+  JsMembro bia = members[1];
+  members[1] = members[2];
+  members[2] = bia;
+  stepFrames(1, 16);
+  assert(foco == 2);
+  keyPress(SDLK_RIGHT);
+  assert(foco == P_PASSAR);
+  members[2] = members[1];
+  members[1] = bia;
+  keyPress(SDLK_RETURN); // A new snapshot may arrive between input and the next frame.
+  assert(moderationCalls == 1 && !lastRemove && !strcmp(lastTarget, "u-bia"));
+  keyPress(SDLK_RIGHT);
+  assert(foco == P_REMOVER);
+  members[1] = members[2];
+  fakeMotor.sala.n = 2;
+  keyPress(SDLK_RETURN);
+  assert(moderationCalls == 1 && foco == 0 && camada == CAMADA_PAINEL);
+  keyPress(SDLK_DOWN);
+  keyPress(SDLK_RIGHT);
+  keyPress(SDLK_RIGHT);
+  keyPress(SDLK_RETURN);
+  assert(moderationCalls == 2 && lastRemove && !strcmp(lastTarget, "u-leo"));
+  // Pointer activation must address the row visible at the time of the click.
+  playerFixture();
+  keyPress(SDLK_PAGEUP);
+  stepFrames(40, 16);
+  assert(foco == 0 && !strcmp(alvoDesenhado, "u-bia"));
+  pontAtivarPainel(P_PASSAR, 0);
+  assert(moderationCalls == 1 && !lastRemove && !strcmp(lastTarget, "u-bia"));
+  members[1] = (JsMembro){.id = "u-leo", .nome = "Leo", .on = 1};
+  pontAtivarPainel(P_REMOVER, 0);
+  assert(moderationCalls == 1 && foco == 0);
+  puts("PASS: test_player_panel_identity");
+}
+
+static void test_player_child_profile(void) {
+  JsEvento phrase = {.tipo = JSV_FRASE, .quem = "u-bia", .k = "que_cena"};
+  JsEvento chat = {.tipo = JSV_CHAT, .quem = "u-bia", .txt = "Mensagem de teste"};
+  JsEvento reaction = {.tipo = JSV_REACAO, .quem = "u-bia", .k = "festa"};
+  playerFixture();
+  juntosui_evento(&phrase);
+  juntosui_evento(&chat);
+  assert(!strcmp(bolha[0].txt, chat.txt) && !strcmp(bolha[1].txt, "Que cena!"));
+  juntosui_abrir_reacoes();
+  stepFrames(40, 16);
+  for (int i = 0; i < 5; i++) keyPress(SDLK_RIGHT);
+  assert(foco == 5);
+  keyPress(SDLK_RETURN);
+  assert(phraseCalls == 1 && !strcmp(lastPhrase, "que_cena"));
+
+  playerFixture();
+  fakeMotor.sala.m[0].infantil = 1;
+  juntosui_evento(&phrase);
+  juntosui_evento(&chat);
+  assert(!bolha[0].quem[0]);
+  juntosui_evento(&reaction);
+  assert(!strcmp(bolha[0].icone, "jt_festa") && !strcmp(bolha[0].quem, "u-bia"));
+  juntosui_abrir_reacoes();
+  stepFrames(40, 16);
+  for (int i = 0; i < 7; i++) keyPress(SDLK_RIGHT);
+  assert(foco == 4);
+  keyPress(SDLK_RETURN);
+  assert(phraseCalls == 0 && reactionCalls == 1 && !strcmp(lastReaction, "curtir"));
+
+  playerFixture();
+  fakeChild = 1;
+  juntosui_evento(&phrase);
+  juntosui_evento(&chat);
+  assert(!bolha[0].quem[0]);
+  keyPress(SDLK_PAGEUP);
+  stepFrames(40, 16);
+  keyPress(SDLK_DOWN);
+  keyPress(SDLK_DOWN);
+  for (int i = 0; i < 5; i++) keyPress(SDLK_RIGHT);
+  assert(foco == P_REACAO + 4);
+  keyPress(SDLK_RETURN);
+  assert(camada == CAMADA_PAINEL && reactionCalls == 1 && phraseCalls == 0);
+  puts("PASS: test_player_child_profile");
+}
+
+static void test_player_reconnect(void) {
+  playerFixture();
+  keyPress(SDLK_PAGEUP);
+  stepFrames(40, 16);
+  keyPress(SDLK_DOWN);
+  keyPress(SDLK_RIGHT);
+  assert(foco == P_PASSAR);
+  fakeReconectando = 1;
+  stepFrames(1, 16);
+  keyPress(SDLK_RIGHT);
+  assert(foco == 1 && moderationCalls == 0);
+  keyPress(SDLK_DOWN);
+  assert(foco == P_SAIR);
+  keyPress(SDLK_UP);
+  assert(foco == 1);
+  fakeReconectando = 0;
+  fakeCaiu = 1;
+  stepFrames(40, 16);
+  assert(camada == CAMADA_PAINEL && foco == P_TENTAR);
+  keyPress(SDLK_RIGHT);
+  assert(foco == P_SAIR);
+  keyPress(SDLK_LEFT);
+  keyPress(SDLK_RETURN);
+  assert(tentarReconCalls == 1 && !sairCalls && !moderationCalls);
+  fakeReconectando = 0;
+  stepFrames(40, 16);
+  assert(!t28aAtivo() && !t28bAtivo() && foco != P_TENTAR);
+
+  // Outside the panel, show recovery once, then return to the normal clock.
+  playerFixture();
+  fakeMotor.conectado = 0;
+  fakeReconectando = 1;
+  stepFrames(24, 16);
+  assert(hasText("Reconectando à sala"));
+  fakeMotor.conectado = 1;
+  fakeReconectando = 0;
+  stepFrames(24, 16);
+  assert(hasTextExact("Reconectado"));
+  stepFrames(32, 100);
+  assert(!hasTextExact("Reconectado"));
+  puts("PASS: test_player_reconnect");
+}
+
 int main(void) {
   test_d90_lobby_and_seats();
   test_ajustes_and_sair_entrar();
@@ -755,6 +975,10 @@ int main(void) {
   test_t28_t38_countdown_cinema_t39();
   test_l13_sala_bloco();
   test_regressions_p1_p2();
+  test_player_hold();
+  test_player_panel_identity();
+  test_player_child_profile();
+  test_player_reconnect();
   puts("ALL PASS: f10_lote1_core (UI)");
   return 0;
 }

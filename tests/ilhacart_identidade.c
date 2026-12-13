@@ -9,6 +9,8 @@
 #include <assert.h>
 #include <time.h>
 
+int layout_modo_mobile(void) { return 0; }
+
 static Uint32 agora = 1000;
 static int logada = 1, perfil = 1, vistos;
 static const char *conta = "fixture-a";
@@ -91,6 +93,8 @@ static void abrirModal(int qual) {
 static void pedirRetomar(void) {
   SDL_Event ev = {0}; ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RETURN;
   assert(ilha_evento(&ev));
+  ev.type = SDL_KEYUP;
+  assert(ilha_evento(&ev));
 }
 static void conferirRemovido(const IlhaCartao *antigo) {
   assert(!ilhacart_vivo_vale(antigo) && !temCartao[ILHA_VIVO]);
@@ -134,6 +138,11 @@ int main(void) {
   snprintf(ep.imdb, sizeof ep.imdb, "fixture-estreia"); ilha_cartao(ILHA_ESTREIA, &ep);
   perfil = 2; ilhacart_validar_identidade(); conferirRemovido(&c);
   assert(temCartao[ILHA_ESTREIA] && ilha_tem("fixture-aviso") && !vistos);
+  // Na TV um aviso na tela bloqueia o cartão. Preserve-o na fila nos próximos cenários.
+  assert(temCur && !strcmp(cur.chave, "fixture-aviso") && !ilha_modal_abrir());
+  enfileirar(&cur);
+  temCur = 0;
+  assert(ilha_tem("fixture-aviso"));
   nova = criar(0, 0); assert(!ilhacart_vivo_vale(&c)); assert(strcmp(c.chave, nova.chave));
   puts("ok perfil A-B apaga cartao/modal/pedido/voo; mesmo IMDb nao revive copia antiga");
 

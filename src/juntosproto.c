@@ -80,6 +80,7 @@ static void lerMembro(const char *o, const char *f, JsMembro *m) {
   m->anf = bool_(o, f, "anf");
   m->on = bool_(o, f, "on");
   m->alc = bool_(o, f, "alc");
+  m->infantil = bool_(o, f, "infantil");
   m->cel = bool_(o, f, "cel");
 }
 
@@ -89,6 +90,7 @@ static void lerSala(const char *j, JsSala *s) {
   memset(s, 0, sizeof *s);
   s->seq = (int)js_num(j, NULL, "seq", 0);
   s->s = js_num(j, NULL, "s", 0);
+  s->controleEm = js_num(j, NULL, "controleEm", 0);
   s->max = (int)js_num(j, NULL, "max", 5);
   js_texto(j, NULL, "controle", ctl, sizeof ctl);
   s->controleAnf = !strcmp(ctl, "anfitriao");
@@ -224,6 +226,13 @@ int jsp_cmd(char *b, size_t n, const char *op, double pos, int seqBase, const ch
 int jsp_simples(char *b, size_t n, const char *t, const char *k) {
   char e[48];
   return fim_(snprintf(b, n, "{\"t\":\"%s\",\"k\":\"%s\"}", t, jsp_esc(e, sizeof e, k)), n);
+}
+
+int jsp_moderar(char *b, size_t n, const char *quem, int remover) {
+  char id[JSP_ID * 6];
+  if (!quem || !*quem || strlen(quem) >= JSP_ID) return -1;
+  return fim_(snprintf(b, n, "{\"t\":\"%s\",\"quem\":\"%s\"}",
+                       remover ? "remover" : "anfitriao", jsp_esc(id, sizeof id, quem)), n);
 }
 
 int jsp_aceitar(char *b, size_t n, const char *quem, int ok) {

@@ -5,20 +5,48 @@
 
 // Compile production UI boundaries, counting every draw and sidebar opening.
 #include "gfx.h"
+#include "teclavoltar.h"
 static int camada, camadaVisual, okSegurando, escolhendoFilme, lobbyAberto;
 static int origemX, origemY, navigationCount, draws;
 static Uint32 okDesceEm;
 static SDL_Event okEvento;
 static float entrada = 1;
-enum { CAMADA_NADA, CAMADA_SALA, CAMADA_PAINEL, CAMADA_FONTES, CAMADA_REACOES };
+typedef enum { CAMADA_NADA, CAMADA_SALA, CAMADA_PAINEL, CAMADA_FONTES, CAMADA_REACOES,
+               CAMADA_CODIGO, CAMADA_AJUSTES, CAMADA_SAIR_ENTRAR, CAMADA_SAIR, CAMADA_PAUSA } Camada;
+static float t39Anim, recuoDe;
+static int cinema, conviteSobrePlayer, soltarOk, desenhaIlhaSala;
+static Uint32 agoraUlt, recuoEm;
+static struct { int tipo; } forma;
+static struct { int ativo, temTecla; Uint32 desde; SDL_Event tecla; } saidaCinema;
+static int formaInterativa(void) { return 1; }
+static Uint32 tempoInput(void) { return SDL_GetTicks(); }
+static int osdVisivel(void) { return 0; }
+static int t28bAtivo(void) { return juntos_conexao_caiu(); }
+static void concluirCarga(void) { camada = CAMADA_REACOES; }
+int ajustes_animacoes_reduzidas_usuario(void) { return 0; }
+int central_aberta(void) { return 0; }
+void juntosui_perguntar_sair(void) { camada = CAMADA_SAIR; }
+static GfxRect telaReal(void) { return (GfxRect){0, 0, 1920, 1080}; }
+static void desenharCinema(GfxRect r, float l, float b, float a) {
+  (void)r; (void)l; (void)b; (void)a; draws++;
+}
+static void repousoSala(float g, float a) { (void)g; (void)a; draws++; }
+static void desenharIlhaSala(void) { draws++; }
+static void desenharRostos(void) { draws++; }
+static void desenharIlhaAviso(const char *ic, const char *txt, int erro, float a,
+                              float x, float y, float w, float h, float escala) {
+  (void)ic; (void)txt; (void)erro; (void)a; (void)x; (void)y; (void)w; (void)h; (void)escala;
+  draws++;
+}
 #define SEGURAR_OK_MS 500
-#define T21_SHEET_SCALE .96f
 #define NV_VTELA_W 1920
 #define NV_VTELA_H 1080
 float gfx_opacidade_grupo = 1;
 static int noPlayer(void) { return player_aberto(); }
 int stream_folha_aberta(void) { return 0; }
 int player_controles_visiveis(void) { return 0; }
+int juntosui_opcoes_visiveis(void) { return 0; }
+int juntosui_player_ocupado(void) { return player_controles_visiveis(); }
 void player_evento(const SDL_Event *e) { (void)e; }
 static int ehOk(SDL_Keycode k) { return k == SDLK_RETURN || k == SDLK_SPACE; }
 static int uiCanal(const SDL_Event *e, int mais) { (void)mais; return e->key.keysym.sym == SDLK_PAGEUP; }
@@ -31,12 +59,9 @@ void gfx_escala_sair(float e) { (void)e; }
 void gfx_transformar(float x, float y, float s, float dx, float dy) { (void)x; (void)y; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
 float anim_suave(float t) { return t; }
-static void desenharBolhas(Uint32 t) { (void)t; draws++; }
 static void desenharSala(void) { draws++; }
 static void desenharContagem(int n) { (void)n; draws++; }
 static int contagemRestante(void) { return 3; }
-static void corpoPainel(GfxRect r, float a, void *u) { (void)r; (void)a; (void)u; }
-void spainel_lateral(float a, const char *t, const char *s, void (*c)(GfxRect, float, void *), void *u) { (void)a; (void)t; (void)s; (void)c; (void)u; draws++; }
 #define ehCanal uiCanal
 #include "juntos_ui_boundary.h"
 #undef ehCanal
@@ -149,6 +174,7 @@ static void isolationMatrix(void) {
       }
       case OVERLAY: case COUNTDOWN: case SIDEBAR:
         camadaVisual = cases[i].path == SIDEBAR ? CAMADA_PAINEL : CAMADA_SALA;
+        desenhaIlhaSala = cases[i].path == SIDEBAR;
         lobbyAberto = 0; draws = 0;
         juntosui_desenhar((Uint32)now);
         ok = draws == 0;
@@ -168,6 +194,16 @@ static void isolationMatrix(void) {
 static int erroFonte, pedFontes, saindo, pediuSair;
 static int ehCanal(void) { return 0; }
 void player_voltar_a_esperar(void) { erroFonte = 0; prepared = 0; }
+static int juntosDiarioFeito;
+static void legTempZerar(void) {}
+static void directcache_encerrar(void) {}
+static void perdiResetarSessao(void) {}
+static void opcoesFecharAgora(void) {}
+static int central_consumir_retorno_opcoes(void) { return 0; }
+#ifdef NV_TPK
+static void tbburn_sessao_nova(void) {}
+static void queda_conferir(const char *motivo) { (void)motivo; }
+#endif
 #include "player_close.h"
 static void platformBack(void) {
 #include "player_back.h"

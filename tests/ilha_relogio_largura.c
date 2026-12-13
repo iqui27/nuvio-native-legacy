@@ -11,6 +11,10 @@
 #include <assert.h>
 #include <stdio.h>
 
+int layout_modo_mobile(void) { return 0; }
+int video_ativo(void) { return 0; }
+long memlog_livre_mb(void) { return -1; }
+
 Uint32 SDL_GetTicks(void) { return 1000; }
 const char *i18n(const char *s) { return s; }
 float gfx_tex_aspect_atual;

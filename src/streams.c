@@ -9297,7 +9297,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     float footerY = 31.0f + 1001.0f - 78.0f;
     streamsCorTok((GfxRect){ lx, footerY, 696.0f, 1.0f }, 0.0f, NV_C_GLASS_DIVIDER, anim);
     {
-      float fr, fg, fb, fa; streamsTok(NV_C_GLASS_FG_55, &fr, &fg, &fb, &fa);
+      float fr, fg, fb, fa; streamsTok(NV_C_GLASS_FG_66, &fr, &fg, &fb, &fa);
       TxtLinha ls = txt_linha_corta(TXT_PAPEL_CAPTION, i18n("Segure OK: todos os arquivos"),
                                     (int)(fr * 255), (int)(fg * 255), (int)(fb * 255), 255, 420.0f);
       txt_desenhar_alpha(ls, lx, footerY + 20.0f, fa * anim);

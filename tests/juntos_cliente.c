@@ -17,6 +17,14 @@ void player_toast_ex(const char *text, unsigned ms, const char *icon, int amber)
   (void)text; (void)ms; (void)icon; (void)amber;
   denied++;
 }
+int player_aberto(void) { return 0; }
+int player_juntos_preparado(void) { return 0; }
+int player_pausado(void) { return 1; }
+int video_tocando(void) { return 0; }
+unsigned video_bufferando_ms(void) { return 0; }
+double video_duracao(void) { return 0; }
+void player_juntos_buscar(double pos) { (void)pos; assert(0 && "unexpected seek"); }
+void player_juntos_pausar(int p) { (void)p; assert(0 && "unexpected pause"); }
 int stream_n(void) { return 3; }
 const Stream *stream_item(int i) { return i >= 0 && i < 3 ? &sources[i] : NULL; }
 int stream_automatico_excluida(int i) { return excluded[i]; }

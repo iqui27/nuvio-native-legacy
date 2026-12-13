@@ -60,13 +60,19 @@ void ilhaacao_feita(const IlhaAcao *a) {
 
 extern long long diario_relogio_teste;
 
+static void processarDiario(void) {
+  diario_passo();
+  // O próximo passo usa trylock e pode pular a entrega se o flush ainda estiver ativo.
+  diario_gravar_agora();
+}
+
 static void viu(int perfil, int t, int e, char origem, unsigned flags) {
   DiarioEntrada d;
   memset(&d, 0, sizeof d);
   snprintf(d.id, sizeof d.id, "tt1"); d.tipo = DIARIO_SERIE; d.origem = origem; d.flags = (unsigned short)flags;
   d.temporada = (short)t; d.episodio = (short)e; d.hora = -1; d.quando = diario_relogio_teste + e * 100LL;
   assert(diario_adicionar(perfil, &d) >= 0);
-  diario_passo();
+  processarDiario();
 }
 
 #ifdef TESTE_TRAVAREDE
@@ -263,7 +269,7 @@ int main(void) {
     assert(diario_por_titulo(1, "tt1", NULL, 0) >= 1);
   }
   // sem eco: o evento das entradas novas nao dispara de novo
-  diario_passo();
+  processarDiario();
   assert(nIlha == 1 && nPush == 2);
 
   // o Beto ja tinha visto o E5: so o Caio ganha

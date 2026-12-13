@@ -21,7 +21,7 @@ start = source.index('void player_ciclo_evento(')
 end = source.index('\nvoid player_validar_retido(', start)
 assert 'if (aberto && juntos_no_player()) player_encerrar();' in source[start:end]
 app = Path('src/app.c').read_text()
-for caller in ('static void abrirParte(', 'static void tocarFonteEscolhida('):
+for caller in ('static void abrirParte(', 'static void tocarFonteInterno('):
     start = app.index(caller)
     end = app.index('juntos_retomar_player(0)', start)
     block = app[start:end]
@@ -45,6 +45,7 @@ event = function('int juntosui_evento_sdl(')
 end = event.index('  if (camada == CAMADA_NADA) return 0;')
 event = event[:end] + '  return camada != CAMADA_NADA;\n}'
 Path(sys.argv[1]).with_name('juntos_ui_boundary.h').write_text(
+    function('static int camadaPlayer(Camada c) {') + '\n' +
     event + '\n' + function('void juntosui_desenhar('))
 PY
 for platform in desktop NV_ANDROID NV_WEBOS __EMSCRIPTEN__ NV_TPK NV_TPK40; do
@@ -52,7 +53,7 @@ flags=()
 if [ "$platform" != desktop ]; then flags+=("-D$platform"); fi
 cc "${flags[@]}" -std=gnu11 -O1 -g -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -I"$work" \
   -ffunction-sections -fdata-sections tests/juntos_rejoin.c src/juntosfonte.c \
-  src/juntosmotor.c src/juntosproto.c src/juntossync.c src/js.c \
+  src/juntosmotor.c src/juntosproto.c src/juntossync.c src/js.c tests/nvbackend_stub.c -DNV_REC_URL='"http://fixture.invalid"' \
   -L/opt/homebrew/lib -lSDL2 -Wl,-dead_strip -o "$work/rejoin"
 printf 'teardown platform: %s\n' "$platform"
 "$work/rejoin"

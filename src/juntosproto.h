@@ -36,7 +36,7 @@ typedef struct {
   char nivel;         // 'A', 'B' ou 0
   char plat[12];
   char fonte[12];     // mesma parecida diferente nenhuma
-  int anf, on, alc, cel;
+  int anf, on, alc, cel, infantil;
 } JsMembro;
 
 typedef struct {
@@ -47,6 +47,7 @@ typedef struct {
   double delta;       // op == "seek": quanto pulou (s)
   double autoMs;      // lobby do proximo episodio: comeca sozinho neste instante (servidor)
   char esperando[JSP_MEMBROS][JSP_ID]; int nEsperando;
+  double controleEm;  // servidor ms, ausência temporária do anfitrião
   double prazo;       // servidor ms
   JsMembro m[JSP_MEMBROS]; int n;
   int controleAnf;    // 1 = "so o anfitriao controla"
@@ -88,6 +89,7 @@ int jsp_estado(char *b, size_t n, const char *st, int pct, double pos, double du
 // posicao; `ep` so para proximo; `valor` so para controle/espera (texto).
 int jsp_cmd(char *b, size_t n, const char *op, double pos, int seqBase, const char *ep, const char *valor);
 int jsp_simples(char *b, size_t n, const char *t, const char *k);    // reacao, frase, pedir
+int jsp_moderar(char *b, size_t n, const char *quem, int remover);
 int jsp_aceitar(char *b, size_t n, const char *quem, int ok);
 int jsp_sair(char *b, size_t n);
 // Pede o codigo curto do QR do celular (8 caracteres, uso unico, 10 min).

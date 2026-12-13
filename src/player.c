@@ -6844,7 +6844,7 @@ static int ativarAcaoInterna(int i, int repetiu) {
     case PLR_ASPECTO: player_aspecto_ciclar(); break;
     case PLR_CC: pedFaixas = 2; printf("[player] OK on Subtitles: the subtitle sheet\n"); fflush(stdout); break;
     case PLR_AUDIO: pedFaixas = 1; printf("[player] OK on Audio: the audio sheet\n"); fflush(stdout); break;
-    case PLR_OPTIONS: if (repetiu) return 0; opcoesAbrir(1, 0); break;
+    case PLR_OPTIONS: if (repetiu) return 0; opcoesAbrir(1, -1); break;
     case PLR_JUNTOS: juntosui_abrir_convidar_player(); break;
     case PLR_FONTES: pedFontes = 1; break;
     case PLR_NESTE: if (!ehCanal() && epT >= 0 && epE > 0) { nesteAberto = 1; nesteT = epT; nesteE = epE; } break;
@@ -11390,7 +11390,8 @@ static void ponteiroAbrirCapitulos(int a, int b) {
 // --- FOLHA OPCOES (Fluxo 11 P1b, Modal21P5 + #1032) ------------------------
 enum {
   OP_PROPORCAO = 0, OP_COMECAR, OP_NESTE, OP_PERDI,
-  OP_MARCAR, OP_CENAS, OP_ESTAT, OP_PLAYINFO, OP_MAIS, OP_N
+  OP_MARCAR, OP_CENAS, OP_ESTAT, OP_PLAYINFO, OP_MAIS,
+  OP_CONVIDAR, OP_COMECAR_SEM, OP_REAGIR, OP_N
 };
 
 typedef struct { int id; int sec; const char *icone; const char *rotulo; } OpItemDef;
@@ -11404,6 +11405,9 @@ static const OpItemDef OP_DEFS[OP_N] = {
   { OP_ESTAT,     2, "aj_activity",           "Estatísticas na tela" },
   { OP_PLAYINFO,  2, "pl_info",               "Informações de reprodução" },
   { OP_MAIS,      2, "aj_sliders-horizontal", "Mais controles" },
+  { OP_CONVIDAR,  3, "aj_user-plus",          "Chamar alguém" },
+  { OP_COMECAR_SEM, 3, "aj_play",             NULL },
+  { OP_REAGIR,    3, "aj_smile",              "Reagir" },
 };
 
 static struct {
@@ -11417,10 +11421,19 @@ static struct {
   GfxRect ultimoRect;
   int ultimoN;
   int ultimoItens[OP_N];
+  char salaTitulo[192], comecarSem[192], esperaDesenhada[JSP_ID];
+#ifdef NV_SHOT_HOOKS
+  int capturaSala;
+  Uint32 quadroSala;
+#endif
 } opcoes;
 
 static int opcoesAberta(void) { return opcoes.p5.estado != M21_FECHADO; }
 static float opcoesVeuA(void) { return opcoes.p5.veuA; }
+int juntosui_opcoes_visiveis(void) { return opcoesAberta() && juntos_no_player(); }
+int juntosui_player_ocupado(void) {
+  return player_overlay_ativo() || faixas_aberta() || episodios_aberto() || player_carregando();
+}
 
 static void opcoesFecharAgora(void) {
   memset(&opcoes, 0, sizeof opcoes);
@@ -11430,8 +11443,28 @@ static void opcoesFecharAgora(void) {
 static int opcoesItensVisiveis(int out[OP_N]) {
   int n = 0;
   int serie = transporteSerie();
-  for (int i = 0; i < OP_N; i++) {
+  const JsMotor *m = !ehCanal() && juntos_no_player() ? juntos_motor() : NULL;
+  if (m && m->temSala) {
+    const JsMembro *p = juntosui_esperando(NULL);
+    out[n++] = OP_CONVIDAR;
+    if (p) {
+      snprintf(opcoes.salaTitulo, sizeof opcoes.salaTitulo, i18n("Sua sala · %s caiu"), p->nome);
+      if (m->conectado && juntos_sou_anfitriao()) {
+        snprintf(opcoes.comecarSem, sizeof opcoes.comecarSem, i18n("Começar sem %s"), p->nome);
+        out[n++] = OP_COMECAR_SEM;
+      }
+    } else {
+      snprintf(opcoes.salaTitulo, sizeof opcoes.salaTitulo,
+               m->sala.n == 1 ? i18n("Sua sala · %d TV") : i18n("Sua sala · %d TVs"), m->sala.n);
+    }
+    out[n++] = OP_REAGIR;
+  }
+  for (int i = 0; i < OP_CONVIDAR; i++) {
     int id = OP_DEFS[i].id;
+#ifdef NV_SHOT_HOOKS
+    // A captura da sala usa um episódio com todos os recursos do F11.
+    if (opcoes.capturaSala && m && m->temSala) { out[n++] = id; continue; }
+#endif
     if (id == OP_NESTE && !serie) continue;
     if (id == OP_PERDI && (ehCanal() || !ajustes_perdi())) continue;
     if ((id == OP_MARCAR || id == OP_CENAS) && (ehCanal() || !ajustes_marcar_cena())) continue;
@@ -11441,26 +11474,28 @@ static int opcoesItensVisiveis(int out[OP_N]) {
 }
 
 static const char *opcoesSecTitulo(int sec) {
-  if (sec == 0) return "Este vídeo";
-  if (sec == 1) return "Cenas";
-  return "Técnico";
+  if (sec == 0) return i18n("Este vídeo");
+  if (sec == 1) return i18n("Cenas");
+  if (sec == 3) return opcoes.salaTitulo;
+  return i18n("Técnico");
 }
 
 static void opcoesLayoutMedidas(const int *itens, int n, float *outSecY,
                                 float *outRowY, float *outRowH, float *outTotalH) {
   float y = 0.0f;
   int lastSec = -1;
+  int sala = n > 0 && itens[0] == OP_CONVIDAR;
   for (int i = 0; i < n; i++) {
     int id = itens[i];
-    float rh = (id == OP_MAIS) ? 72.0f : 56.0f;
+    float rh = (id == OP_MAIS) ? 72.0f : (sala ? 60.0f : 56.0f);
     if (OP_DEFS[id].sec != lastSec) {
-      if (lastSec >= 0) y += 14.0f;
+      if (lastSec >= 0) y += sala ? 6.0f : 14.0f;
       if (outSecY) outSecY[i] = y;
-      y += 28.0f;
+      y += sala ? 30.0f : 28.0f;
       lastSec = OP_DEFS[id].sec;
     } else {
       if (outSecY) outSecY[i] = -1.0f;
-      y += 4.0f;
+      y += sala ? 2.0f : 4.0f;
     }
     if (outRowY) outRowY[i] = y;
     if (outRowH) outRowH[i] = rh;
@@ -11472,7 +11507,7 @@ static void opcoesLayoutMedidas(const int *itens, int n, float *outSecY,
 static float opcoesAltura(const int *itens, int n) {
   float tot = 0.0f;
   opcoesLayoutMedidas(itens, n, NULL, NULL, NULL, &tot);
-  return 80.0f + tot + 26.0f;
+  return 80.0f + tot + (n > 0 && itens[0] == OP_CONVIDAR ? 32.0f : 26.0f);
 }
 
 static GfxRect opcoesDestinoRect(const int *itens, int n) {
@@ -11503,7 +11538,15 @@ static void opcoesGarantirFocoVisivel(const int *itens, int n, GfxRect dest) {
 }
 
 static int opcoesComecarHabilitado(void) {
+#ifdef NV_SHOT_HOOKS
+  if (opcoes.capturaSala) return 1;
+#endif
   return aberto && !saindo && player_recarregar_contexto() != 0 && video_duracao() > 0.5;
+}
+
+static int opcoesIndice(const int *itens, int n, int id) {
+  for (int i = 0; i < n; i++) if (itens[i] == id) return i;
+  return -1;
 }
 
 static void opcoesAbrir(int viaOk, int focoItem) {
@@ -11518,12 +11561,12 @@ static void opcoesAbrir(int viaOk, int focoItem) {
   opcoes.scrollAlvo = 0.0f;
   modal21_p5_abrir(&opcoes.p5, MODAL21_FORMA_FOLHA, orig, 32.0f,
                    dest, (float)NV_R_PANEL_LG, 0, viaOk, playerAnimReduzida());
-  opcoes.foco = 0;
-  for (int i = 0; i < n; i++) if (itens[i] == focoItem) { opcoes.foco = i; break; }
+  opcoes.foco = opcoesIndice(itens, n, focoItem);
+  if (opcoes.foco < 0) opcoes.foco = itens[0] == OP_CONVIDAR ? 1 : 0;
   opcoesGarantirFocoVisivel(itens, n, dest);
   opcoes.scroll = opcoes.scrollAlvo;
   opcoes.ultimoN = n;
-  memcpy(opcoes.ultimoItens, itens, sizeof itens);
+  memcpy(opcoes.ultimoItens, itens, n * sizeof *itens);
 }
 
 static void opcoesReabrirDeCentral(void) {
@@ -11546,6 +11589,21 @@ static void opcoesReabrirDeCentral(void) {
 
 static void opcoesExecutarItem(int id) {
   switch (id) {
+    case OP_CONVIDAR:
+      opcoesFecharAgora();
+      juntosui_abrir_convidar_player();
+      break;
+    case OP_COMECAR_SEM: {
+      const JsMembro *alvo = juntosui_esperando(NULL);
+      if (!alvo || strcmp(alvo->id, opcoes.esperaDesenhada)) break;
+      modal21_p5_fechar(&opcoes.p5);
+      juntosui_comecar_sem();
+      break;
+    }
+    case OP_REAGIR:
+      opcoesFecharAgora();
+      juntosui_abrir_reacoes();
+      break;
     case OP_PROPORCAO:
       player_aspecto_ciclar();
       break;
@@ -11594,20 +11652,38 @@ static void opcoesExecutarItem(int id) {
   }
 }
 
-static void opcoesPonteiroFocar(int idx, int b) {
+// A espera pode terminar entre o desenho e o OK. A chave da linha anterior
+// continua selecionada; se sumiu, reposiciona sem ativar a vizinha.
+static int opcoesSincronizarItens(void) {
   int itens[OP_N], n = opcoesItensVisiveis(itens);
-  (void)b;
-  if (!opcoesAberta() || idx < 0 || idx >= n) return;
-  opcoes.foco = idx;
-  opcoesGarantirFocoVisivel(itens, n, opcoes.p5.destino);
+  if (n == opcoes.ultimoN && !memcmp(itens, opcoes.ultimoItens, n * sizeof *itens)) return 1;
+  int id = opcoes.ultimoItens[opcoes.foco];
+  int idx = opcoesIndice(itens, n, id);
+  opcoes.foco = idx >= 0 ? idx : (itens[0] == OP_CONVIDAR ? 1 : 0);
+  opcoes.ultimoN = n;
+  memcpy(opcoes.ultimoItens, itens, n * sizeof *itens);
+  opcoes.p5.destino = opcoesDestinoRect(itens, n);
+  if (opcoes.p5.estado == M21_ABERTO) opcoes.p5.curRect = opcoes.p5.destino;
+  return idx >= 0;
 }
 
-static void opcoesPonteiroAtivar(int idx, int b) {
-  int itens[OP_N], n = opcoesItensVisiveis(itens);
+static void opcoesPonteiroFocar(int id, int b) {
   (void)b;
-  if (!modal21_p5_pode_ativar(&opcoes.p5) || idx < 0 || idx >= n) return;
+  if (!opcoesAberta()) return;
+  int idx = opcoesIndice(opcoes.ultimoItens, opcoes.ultimoN, id);
+  if (idx < 0) return;
   opcoes.foco = idx;
-  opcoesExecutarItem(itens[idx]);
+  opcoesGarantirFocoVisivel(opcoes.ultimoItens, opcoes.ultimoN, opcoes.p5.destino);
+}
+
+static void opcoesPonteiroAtivar(int id, int b) {
+  (void)b;
+  if (!modal21_p5_pode_ativar(&opcoes.p5)) return;
+  opcoesSincronizarItens();
+  int idx = opcoesIndice(opcoes.ultimoItens, opcoes.ultimoN, id);
+  if (idx < 0) return;
+  opcoes.foco = idx;
+  opcoesExecutarItem(id);
 }
 
 static void opcoesPonteiroFechar(int a, int b) {
@@ -11616,13 +11692,12 @@ static void opcoesPonteiroFechar(int a, int b) {
 }
 
 static void opcoesAtualizar(float dt, Uint32 agora) {
-  int itens[OP_N], n;
   (void)agora;
   if (!opcoesAberta()) return;
+  if (opcoes.p5.estado != M21_FECHANDO) opcoesSincronizarItens();
   opcoes.p5.reduzida = playerAnimReduzida();
   modal21_p5_atualizar(&opcoes.p5, dt);
-  n = opcoesItensVisiveis(itens);
-  opcoesGarantirFocoVisivel(itens, n, opcoes.p5.destino);
+  opcoesGarantirFocoVisivel(opcoes.ultimoItens, opcoes.ultimoN, opcoes.p5.destino);
   opcoes.scroll = opcoes.p5.reduzida ? opcoes.scrollAlvo
                 : anim_mola(opcoes.scroll, opcoes.scrollAlvo, dt, NV_MOLA_FOCO);
   if (opcoes.voltarAtivo) {
@@ -11634,21 +11709,17 @@ static void opcoesAtualizar(float dt, Uint32 agora) {
 
 static int opcoesEvento(const SDL_Event *e) {
   int acAtivar = 0, acVoltar = 0;
-  int itens[OP_N], n;
+  const int *itens = opcoes.ultimoItens;
+  int n = opcoes.ultimoN;
   SDL_Keycode k;
   if (!opcoesAberta()) return 0;
   if (modal21_p5_evento(&opcoes.p5, e, &acAtivar, &acVoltar)) {
     if (acVoltar) { modal21_p5_fechar(&opcoes.p5); return 1; }
-    if (acAtivar) {
-      n = opcoesItensVisiveis(itens);
-      if (opcoes.foco >= 0 && opcoes.foco < n) opcoesExecutarItem(itens[opcoes.foco]);
-      return 1;
-    }
+    if (acAtivar && opcoesSincronizarItens()) opcoesExecutarItem(itens[opcoes.foco]);
     return 1;
   }
   if (e->type != SDL_KEYDOWN) return 0;
   k = e->key.keysym.sym;
-  n = opcoesItensVisiveis(itens);
   if (n <= 0) return 1;
   if (opcoes.foco >= n) opcoes.foco = n - 1;
   if (k == SDLK_UP) {
@@ -11663,7 +11734,7 @@ static int opcoesEvento(const SDL_Event *e) {
     }
   } else if (!e->key.repeat && modal21_p5_pode_ativar(&opcoes.p5) &&
              (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) {
-    opcoesExecutarItem(itens[opcoes.foco]);
+    if (opcoesSincronizarItens()) opcoesExecutarItem(itens[opcoes.foco]);
   }
   return 1;
 }
@@ -11671,7 +11742,12 @@ static int opcoesEvento(const SDL_Event *e) {
 static void opcoesDesenhar(Uint32 agora) {
   if (!opcoesAberta() || ehCanal()) return;
   ESCALA_INI();
-  int itens[OP_N], n = opcoesItensVisiveis(itens);
+  const int *itens = opcoes.ultimoItens;
+  int n = opcoes.ultimoN;
+  int sala = itens[0] == OP_CONVIDAR;
+  const JsMembro *esperando = sala ? juntosui_esperando(NULL) : NULL;
+  snprintf(opcoes.esperaDesenhada, sizeof opcoes.esperaDesenhada, "%s", esperando ? esperando->id : "");
+  float margem = sala ? 32.0f : 48.0f;
   int solido = !ajustes_vidro();
   float slideDx = 0.0f, voltarAlfa = 1.0f;
   float a = entrada;
@@ -11706,7 +11782,12 @@ static void opcoesDesenhar(Uint32 agora) {
   float ac = mDraw.alfaConteudo * a * voltarAlfa;
   float headAlpha = mDraw.formaA * a;
 
-  { char hStr[16];
+  if (sala) {
+    if (!solido && R.h > 0)
+      gfx_cor(R, mDraw.curRaio / R.h, GFX_TOK_RGB(NV_C_GLASS_MODAL), .45f * headAlpha);
+    juntosui_desenhar_relogio(R.x + R.w - 22.0f, R.y + 12.0f, a);
+  } else {
+    char hStr[16];
     plrilha_hora_atual(hStr, sizeof hStr);
     TxtLinha lHora = txt_linha(TXT_HERO_META, hStr, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     float yc = R.y + 32.0f;
@@ -11722,16 +11803,16 @@ static void opcoesDesenhar(Uint32 agora) {
   }
 
   if (ac > 0.005f) {
-    TxtLinha tit = txt_linha(TXT_PAPEL_LABEL, i18n("Opções"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    txt_desenhar_alpha(tit, R.x + 48.0f + slideDx, R.y + 32.0f - (float)tit.h * 0.5f, ac);
+    TxtLinha tit = txt_linha(sala ? TXT_PAPEL_TITLE : TXT_PAPEL_LABEL, i18n("Opções"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    txt_desenhar_alpha(tit, R.x + margem + slideDx, R.y + 32.0f - (float)tit.h * 0.5f, ac);
 
     float listTop = R.y + 80.0f;
     float listBot = R.y + R.h - 12.0f;
     GfxRecorteAnt recList = gfx_recorte_dentro(R.x, listTop - 4.0f, R.w, fmaxf(0.0f, (listBot - listTop) + 8.0f));
-    float rx = R.x + 48.0f + slideDx;
-    float rw = R.w - 96.0f;
-    float y = listTop - opcoes.scroll;
-    int lastSec = -1;
+    float rx = R.x + margem + slideDx;
+    float rw = R.w - 2.0f * margem;
+    float secY[OP_N], rowY[OP_N], rowH[OP_N];
+    opcoesLayoutMedidas(itens, n, secY, rowY, rowH, NULL);
     int estatLigado = estatvivo_aberto() || estatvivo_fixado();
     int comecarOk = opcoesComecarHabilitado();
     for (int i = 0; i < n; i++) {
@@ -11739,8 +11820,10 @@ static void opcoesDesenhar(Uint32 agora) {
       int foco = (i == opcoes.foco);
       int desab = (id == OP_COMECAR && !comecarOk);
       float itemA = desab ? (ac * 0.45f) : ac;
-      float rh = (id == OP_MAIS) ? 72.0f : 56.0f;
-      const char *rot = i18n(OP_DEFS[id].rotulo);
+      float rh = rowH[i];
+      const char *rot = id == OP_COMECAR_SEM ? opcoes.comecarSem : i18n(OP_DEFS[id].rotulo);
+      if (sala && id == OP_COMECAR) rot = i18n("Do começo");
+      if (sala && id == OP_PLAYINFO) rot = i18n("Informações da reprodução");
       const char *ic = OP_DEFS[id].icone;
       if (id == OP_MARCAR) {
         const CatItem *ci = item();
@@ -11748,23 +11831,22 @@ static void opcoesDesenhar(Uint32 agora) {
             cenas_tem_perto(ci->imdb, epE > 0 ? epT : 0, epE > 0 ? epE : 0, (int)posSeg))
           ic = "pl_star-f";
       }
-      if (OP_DEFS[id].sec != lastSec) {
-        if (lastSec >= 0) y += 14.0f;
+      if (secY[i] >= 0.0f) {
+        float y = listTop - opcoes.scroll + secY[i];
         if (y + 28.0f > listTop - 40.0f && y < listBot + 40.0f) {
-          TxtLinha ls = txt_linha(TXT_M6_CAP, i18n(opcoesSecTitulo(OP_DEFS[id].sec)),
-                                  GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-          txt_desenhar_alpha(ls, rx + 4.0f, y, ac * 0.55f);
+          TxtLinha ls = txt_linha_corta(TXT_M6_CAP, opcoesSecTitulo(OP_DEFS[id].sec),
+                                        GFX_TOK_BYTES(NV_C_GLASS_FG), 255, rw - 32.0f);
+          if (sala) txt_desenhar_alpha(ls, rx + 16.0f, y + (30.0f - ls.h) * 0.5f, ac * 0.66f);
+          else txt_desenhar_alpha(ls, rx + 4.0f, y, ac * 0.55f);
         }
-        y += 28.0f;
-        lastSec = OP_DEFS[id].sec;
-      } else {
-        y += 4.0f;
       }
 
-      GfxRect rowR = { rx, y, rw, rh };
+      GfxRect rowR = { rx, listTop - opcoes.scroll + rowY[i], rw, rh };
       if (rowR.y + rowR.h > listTop - 16.0f && rowR.y < listBot + 16.0f) {
         if (foco) {
-          if (solido)
+          if (sala)
+            gfx_cor(rowR, (float)NV_R_CARD / rh, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * ac);
+          else if (solido)
             gfx_cor(rowR, (float)NV_R_CARD / rh, GFX_TOK_RGB(NV_C_SOLID_ROW_FOCUS), 0.95f * ac);
           else
             gfx_cor(rowR, (float)NV_R_CARD / rh, GFX_TOK_RGB(NV_C_GLASS_FG_38), 0.24f * ac);
@@ -11774,14 +11856,16 @@ static void opcoesDesenhar(Uint32 agora) {
         if (ponteiroNoPlayer() && mDraw.alfaConteudo > 0.5f &&
             rowR.y + rowR.h > listTop && rowR.y < listBot)
           ponteiro_alvo_faixa(rowR.x, rowR.y, rowR.w, rowR.h, listTop, listBot,
-                              opcoesPonteiroFocar, opcoesPonteiroAtivar, i, 0);
+                              opcoesPonteiroFocar, opcoesPonteiroAtivar, id, 0);
 
-        float icY = (id == OP_MAIS) ? (rowR.y + 18.0f) : (rowR.y + (rh - 22.0f) * 0.5f);
-        gfx_icone((GfxRect){ rowR.x + 18.0f, icY, 22.0f, 22.0f }, ic,
+        float tam = sala ? 24.0f : 22.0f;
+        float icY = (!sala && id == OP_MAIS) ? (rowR.y + 18.0f) : (rowR.y + (rh - tam) * 0.5f);
+        gfx_icone((GfxRect){ rowR.x + (sala ? 16.0f : 18.0f), icY, tam, tam }, ic,
                   GFX_TOK_RGB(NV_C_GLASS_FG), itemA * (foco ? 0.98f : 0.85f));
 
         float rightX = rowR.x + rowR.w - 18.0f;
-        int temSeta = (id == OP_NESTE || id == OP_PERDI || id == OP_CENAS || id == OP_PLAYINFO || id == OP_MAIS);
+        int temSeta = (id == OP_CONVIDAR || (sala && id == OP_PROPORCAO) ||
+                       id == OP_NESTE || id == OP_PERDI || id == OP_CENAS || id == OP_PLAYINFO || id == OP_MAIS);
         if (temSeta) {
           float cyIc = rowR.y + rh * 0.5f;
           gfx_icone((GfxRect){ rightX - 18.0f, cyIc - 9.0f, 18.0f, 18.0f }, "aj_chevron-right",
@@ -11793,13 +11877,16 @@ static void opcoesDesenhar(Uint32 agora) {
         if (id == OP_PROPORCAO) snprintf(valBuf, sizeof valBuf, "%s", i18n(player_aspecto_rotulo(aspecto)));
         else if (id == OP_CENAS) {
           int nc = cenasDoTituloAtual(NULL, 0);
+#ifdef NV_SHOT_HOOKS
+          if (opcoes.capturaSala) nc = 3;
+#endif
           if (nc > 0) snprintf(valBuf, sizeof valBuf, "%d", nc);
         } else if (id == OP_ESTAT) {
           snprintf(valBuf, sizeof valBuf, "%s", i18n(estatLigado ? "Ligado" : "Desligado"));
         }
         float valW = 0.0f;
         if (valBuf[0]) {
-          TxtLinha lv = txt_linha_corta(TXT_G18M, valBuf, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 180.0f);
+          TxtLinha lv = txt_linha_corta(sala ? TXT_PAPEL_BODY : TXT_G18M, valBuf, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 180.0f);
           valW = (float)lv.w + 12.0f;
           txt_desenhar_alpha(lv, rightX - (float)lv.w, rowR.y + (rh - (float)lv.h) * 0.5f,
                              itemA * (foco ? 0.92f : 0.62f));
@@ -11807,21 +11894,23 @@ static void opcoesDesenhar(Uint32 agora) {
 
         float labelMax = (rightX - (rowR.x + 54.0f)) - valW;
         if (labelMax < 60.0f) labelMax = 60.0f;
-        TxtLinha lr = txt_linha_corta(foco ? TXT_G21B : TXT_G20M, rot,
+        int fonte = sala ? (foco ? TXT_PAPEL_T22B : TXT_PAPEL_BODY_L) : (foco ? TXT_G21B : TXT_G20M);
+        TxtLinha lr = txt_linha_corta(fonte, rot,
                                       GFX_TOK_BYTES(NV_C_GLASS_FG), 255, labelMax);
+        float rotA = itemA * (sala ? 1.0f : (foco ? 0.98f : 0.88f));
         if (id == OP_MAIS) {
-          TxtLinha lsub = txt_linha_corta(TXT_M6_CAP, i18n("Dolby Vision, Atmos, temporizador"),
+          const char *sub = sala ? i18n("Qualidade, Dolby Vision, Atmos, fonte, trailer, cor, descanso")
+                                   : i18n("Dolby Vision, Atmos, temporizador");
+          TxtLinha lsub = txt_linha_corta(TXT_M6_CAP, sub,
                                           GFX_TOK_BYTES(NV_C_GLASS_FG), 255, labelMax);
           float totH = (float)lr.h + 4.0f + (float)lsub.h;
           float ty = rowR.y + (rh - totH) * 0.5f;
-          txt_desenhar_alpha(lr, rowR.x + 54.0f, ty, itemA * (foco ? 0.98f : 0.88f));
+          txt_desenhar_alpha(lr, rowR.x + 54.0f, ty, rotA);
           txt_desenhar_alpha(lsub, rowR.x + 54.0f, ty + (float)lr.h + 4.0f, itemA * 0.58f);
         } else {
-          txt_desenhar_alpha(lr, rowR.x + 54.0f, rowR.y + (rh - (float)lr.h) * 0.5f,
-                             itemA * (foco ? 0.98f : 0.88f));
+          txt_desenhar_alpha(lr, rowR.x + 54.0f, rowR.y + (rh - (float)lr.h) * 0.5f, rotA);
         }
       }
-      y += rh;
     }
     gfx_recorte_voltar(recList);
   }
@@ -12366,6 +12455,24 @@ void player_shot_ep(int t, int e, const char *nomeEp, const char *meta) {
     if (t >= 0 && e > 0) snprintf(itemFixo.tipo, sizeof itemFixo.tipo, "series");
   }
 }
+void player_f10_l2_opcoes(int abrir, int reagir, Uint32 agora) {
+  if (abrir < 0) { opcoesFecharAgora(); return; }
+  if (abrir == 1) {
+    opcoesFecharAgora();
+    opcoes.capturaSala = 1;
+    opcoes.quadroSala = agora;
+    opcoesAbrir(0, reagir ? OP_REAGIR : OP_COMECAR_SEM);
+  }
+  if (!opcoes.capturaSala) return;
+  float dt = (agora - opcoes.quadroSala) * 0.001f;
+  opcoes.quadroSala = agora;
+  opcoesAtualizar(dt, agora);
+  float entradaAnterior = entrada;
+  entrada = 1.0f;
+  opcoesDesenhar(agora);
+  entrada = entradaAnterior;
+}
+
 void player_shot_opcoes(Uint32 agora, int abrir, int foco, int deCentral) {
   (void)agora;
   if (!abrir) { opcoesFecharAgora(); return; }

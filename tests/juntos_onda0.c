@@ -3,6 +3,7 @@
 #define NV_REC_URL "http://fixture.invalid"
 #include "../src/juntos.c"
 #include <assert.h>
+#include <errno.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -38,6 +39,11 @@ char *dados_ler(const char *nome) {
   fclose(f);
   return buf;
 }
+int dados_apagar(const char *nome) {
+  char path[512];
+  snprintf(path, sizeof path, "%s/%s", dataDir, nome);
+  return remove(path) == 0 || errno == ENOENT;
+}
 int dados_gravar(const char *nome, const char *conteudo) {
   char path[512];
   FILE *f;
@@ -70,6 +76,7 @@ void dws_fechar(DiscordWs *w) { (void)w; }
 void juntosui_evento(const JsEvento *e) { (void)e; }
 void juntosui_fonte_diferente(int v, int pal) { sourceAlerts++; lastVerdict = v; lastVerdictPal = pal; }
 void juntosui_sala_abriu(void) { roomOpened++; }
+void juntosui_sala_descartada(void) {}
 void juntosui_sala_fechou(void) { roomClosed++; }
 void juntosui_erro(const char *k) { (void)k; roomErrors++; }
 void juntosui_convite(const JuntosConvite *c) { (void)c; }

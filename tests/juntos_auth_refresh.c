@@ -1,8 +1,13 @@
 // Real room worker, shared headers, Trakt rejection guard and refresh machine.
 #define JUNTOS_AUTH_INTEGRATION
+// Keep room identity deterministic while the real recomenda.c supplies the headers.
+#define recomenda_meu_id fixture_meu_id
+#define recomenda_vinculo_nome fixture_vinculo_nome
 #define main fluxo_main
 #include "juntos_fluxo.c"
 #undef main
+#undef recomenda_meu_id
+#undef recomenda_vinculo_nome
 #include "trakt.h"
 #include "traktauth.h"
 #include "prov_auth_stub.h"
@@ -30,6 +35,10 @@ int sessao_logada(void) { return 0; }
 int sync_estado(void) { return 2; }
 int sync_empurrar_credencial(const char *p, const char *j) { (void)p; (void)j; return 0; }
 void desc_repetir(void) {}
+int ilhasalvar_remoto_reassinar_hashes(int perfil, int destino, const char *antiga, const char *nova) {
+  (void)perfil; (void)destino; (void)antiga; (void)nova;
+  return 1;
+}
 const char *idioma_mes_data(int m, const char *s) { (void)m; return s; }
 char *dados_ler(const char *n) {
   if (strcmp(n, "trakt-p1.txt")) return NULL;

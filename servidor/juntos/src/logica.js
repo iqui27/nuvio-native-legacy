@@ -17,8 +17,8 @@
 // "tv:<id>", "cel:<id>" ou "pessoa:<id>" (a TV e o celular da pessoa), e uma
 // lista de fechamentos { para, codigo, motivo }.
 
-export const REACOES = ["risada", "susto", "coracao", "palmas", "hein"];
-export const FRASES = ["pausa_rapidinho", "volta_um_pouco", "legenda", "ja_volto"];
+export const REACOES = ["risada", "susto", "coracao", "palmas", "hein", "fogo", "festa", "curtir"];
+export const FRASES = ["pausa_rapidinho", "volta_um_pouco", "legenda", "ja_volto", "que_cena", "volta_10"];
 const ESTADOS_MEMBRO = new Set(["entrando", "procurando", "carregando", "pronto", "tocando",
   "pausado", "semfonte", "erro"]);
 const FONTE_TIPOS = new Set(["mesma", "parecida", "diferente", "nenhuma"]);
@@ -108,6 +108,7 @@ export class SalaLogica {
   membroPub(m) {
     const o = { id: m.id, nome: m.nome, av: m.av, st: m.on ? m.st : "ausente", anf: m.id === this.s.anf,
       on: m.on };
+    if (m.inf) o.infantil = true;
     if (m.pct) o.pct = m.pct;
     if (m.stats) Object.assign(o, { stats: 1, rtt: m.rtt, offset: m.offset, drift: m.drift });
     if (m.altura) o.altura = m.altura;
@@ -127,6 +128,7 @@ export class SalaLogica {
     return { t: "sala", seq: r.seq, s: this.agora(), rel,
       membros: Object.values(s.membros).sort((a, b) => a.ordem - b.ordem).map((m) => this.membroPub(m)),
       controle: s.controle, max: this.max,
+      ...(s.anfSaiu ? { controleEm: s.anfSaiu + LIMITES.anfitriaoMs } : {}),
       cfg: { ep: s.cfg.ep, titulo: s.cfg.titulo, poster: s.cfg.poster, imp: s.cfg.imp, codigo: s.cfg.codigo,
         espera: s.cfg.espera } };
   }
@@ -155,17 +157,18 @@ export class SalaLogica {
       // Um celular por TV: o novo QR substitui o anterior.
       if (m.cel) out.fechar.push({ para: "cel:" + id, codigo: 4001, motivo: "substituido" });
       m.cel = true;
-      m.chat = b.chat ? 1 : 0;
+      m.chat = b.chat && !m.inf ? 1 : 0;
       m.celK = extras.chaveCelular || "";
       out.envios.push({ para: "cel:" + id, msg: { t: "sessao", k: m.celK, id, chat: m.chat } });
       out.envios.push({ para: "cel:" + id, msg: this.snapshot() });
-      if (s.chat.length) out.envios.push({ para: "cel:" + id, msg: { t: "historico", itens: s.chat.slice() } });
+      if (!m.inf && s.chat.length) out.envios.push({ para: "cel:" + id, msg: { t: "historico", itens: s.chat.slice() } });
       out.envios.push({ para: "*", msg: { t: "membro", ...this.membroPub(m) } });
       return { ok: true, cx: { pessoa: id, papel: "cel" }, ...out };
     }
     let m = s.membros[id];
     if (!m) {
-      if (b.pend && !s.aceitos[id] && id !== s.anf) {
+      // Depois da remoção, até um bilhete renovado sem pend exige novo aceite.
+      if (s.aceitos[id] === 0 || (b.pend && !s.aceitos[id] && id !== s.anf)) {
         s.pend[id] = { id, nome: txt(b.nome, 40), av: txt(b.av, 512), desde: t };
         out.envios.push({ para: "tv:" + id, msg: { t: "aguardando" } });
         out.envios.push({ para: "tv:" + s.anf, msg: { t: "pedido", quem: { id, nome: s.pend[id].nome, av: s.pend[id].av } } });
@@ -185,7 +188,7 @@ export class SalaLogica {
     m.saiuEm = 0;
     m.st = "entrando";
     m.pct = 0;
-    if (b.inf) m.inf = 1;
+    if (b.inf) { m.inf = 1; m.chat = 0; }
     // Quem entra no meio de uma sala tocando segue o relogio sozinho ate
     // estabilizar: a entrada dele nao trava ninguem.
     if (s.rel.estado === "tocando" || s.rel.estado === "esperando") { m.alc = true; m.alcAte = 0; }
@@ -256,24 +259,37 @@ export class SalaLogica {
     return out;
   }
 
-  // Saida voluntaria ("Sair da sessao"): a cadeira fica livre na hora.
-  sair(id, out) {
+  revogarCelular(m) {
+    m.cel = false;
+    m.celK = "";
+    m.chat = 0;
+    for (const [codigo, v] of Object.entries(this.s.celCod)) {
+      if (v.pessoa === m.id) delete this.s.celCod[codigo];
+    }
+  }
+
+  // Saída voluntária ou remoção: a cadeira fica livre na hora.
+  sair(id, out, removido = false) {
     const s = this.s;
     const m = s.membros[id];
     if (!m) return;
     delete s.membros[id];
     this.tirarDaEspera(id, out, "");
     out.envios.push({ para: "*", msg: { t: "aviso", k: "saiu", quem: id, nome: m.nome } });
-    out.fechar.push({ para: "pessoa:" + id, codigo: 1000, motivo: "saiu" });
+    if (removido) {
+      s.aceitos[id] = 0;
+      this.revogarCelular(m);
+    }
+    out.fechar.push({ para: "pessoa:" + id, codigo: removido ? 4403 : 1000, motivo: removido ? "removido" : "saiu" });
     if (id === s.anf) this.passarAnfitriao(out);
     if (!Object.keys(s.membros).length) { this.encerrar("vazia", out); return; }
     if (!Object.values(s.membros).some((x) => x.on)) s.vaziaDesde = this.agora();
     out.envios.push({ para: "*", msg: this.snapshot() });
   }
 
-  passarAnfitriao(out) {
+  passarAnfitriao(out, destino = null) {
     const s = this.s;
-    const prox = Object.values(s.membros).filter((m) => m.on && m.id !== s.anf).sort((a, b) => a.ordem - b.ordem)[0];
+    const prox = destino || Object.values(s.membros).filter((m) => m.on && m.id !== s.anf).sort((a, b) => a.ordem - b.ordem)[0];
     if (!prox) return false;
     s.anf = prox.id;
     s.anfSaiu = 0;
@@ -331,6 +347,7 @@ export class SalaLogica {
       }
       case "reacao":
       case "frase": {
+        if (m.t === "frase" && eu.inf) break;
         const lista = m.t === "reacao" ? REACOES : FRASES;
         if (!lista.includes(m.k)) break;
         if (t - eu.reacT < LIMITES.reacaoMs) break;
@@ -385,9 +402,24 @@ export class SalaLogica {
         }
         break;
       }
+      case "remover":
+      case "anfitriao": {
+        // Comandos de sala exclusivos da TV. O legado "expulsar" revoga apenas o celular.
+        if (!ehAnf || cx.papel !== "tv" || typeof m.quem !== "string" || m.quem === eu.id) break;
+        if (!Object.hasOwn(s.membros, m.quem)) break;
+        const alvo = s.membros[m.quem];
+        if (m.t === "remover") this.sair(alvo.id, out, true);
+        else if (alvo.on && this.passarAnfitriao(out, alvo)) {
+          out.envios.push({ para: "*", msg: this.snapshot() });
+        }
+        break;
+      }
       case "expulsar": {
         // So o celular de alguem (QR repassado): a pessoa continua na sala.
-        if (!ehAnf || typeof m.quem !== "string" || !s.membros[m.quem]) break;
+        if (!ehAnf || typeof m.quem !== "string" || !Object.hasOwn(s.membros, m.quem)) break;
+        const alvo = s.membros[m.quem];
+        this.revogarCelular(alvo);
+        out.envios.push({ para: "*", msg: { t: "membro", ...this.membroPub(alvo) } });
         out.fechar.push({ para: "cel:" + m.quem, codigo: 4403, motivo: "expulso" });
         break;
       }

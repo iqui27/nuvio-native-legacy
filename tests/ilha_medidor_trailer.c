@@ -14,6 +14,42 @@
 #include "../src/ilha.c"
 #include <assert.h>
 
+const ContaPerfil *perfis_item_ativo(void) { return NULL; }
+float modal21_cabecalho(GfxRect box, float padX, float topoY, const char *titulo,
+                        const char *hora, const char *inicial, unsigned corBadge, float a) {
+  (void)box; (void)padX; (void)titulo; (void)hora; (void)inicial; (void)corBadge; (void)a;
+  return topoY + 52.0f;
+}
+float modal21_botao_largura(const char *rotulo, const char *icone) {
+  (void)rotulo; (void)icone; return 120.0f;
+}
+float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
+                    int focado, int estilo, float a) {
+  (void)rotulo; (void)icone; (void)focado; (void)estilo; (void)a;
+  return r.w > 0.0f ? r.w : 120.0f;
+}
+void gfx_anel_fora(GfxRect p, float raio, float folga, float esp,
+                   float cr, float cg, float cb, float ca) {
+  (void)p; (void)raio; (void)folga; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca;
+}
+void gfx_chrome(GfxRect r, float raio, float a)       { (void)r; (void)raio; (void)a; }
+float gfx_escala_txt(void)                            { return 1.0f; }
+void gfx_material_tv(GfxRect r, float raio, int p, float a) { (void)r; (void)raio; (void)p; (void)a; }
+int layout_modo_mobile(void) { return 0; }
+float sinopse_bloco_corta(TxtEstilo o, const char *t, int r, int g, int b,
+                          float x, float y, float w, float leading, float a, int maxL) {
+  (void)o; (void)t; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w;
+  (void)leading; (void)a; (void)maxL; return 0.0f;
+}
+float sinopse_entrelinha(TxtEstilo o, float leading) { (void)o; return leading; }
+void  menu_avatar(float x, float y, float size, float alpha)   { (void)x; (void)y; (void)size; (void)alpha; }
+float plrui_botao(float x, float y, const char *rotulo, const char *icone, float foco, float a) {
+  (void)x; (void)y; (void)rotulo; (void)icone; (void)foco; (void)a; return 0.0f;
+}
+void  plrui_trilho(GfxRect r, float frac, float cr, float cg, float cb, float a) {
+  (void)r; (void)frac; (void)cr; (void)cg; (void)cb; (void)a;
+}
+
 static Uint32 agora = 1000;
 int anim_politica_reduzida;
 int txt_pendentes;

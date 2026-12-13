@@ -27,12 +27,20 @@ static float avatarXs[8], avatarWs[8], avatarYs[8], avatarHs[8];
 static int avatarCount = 0;
 static char lastIlhaKey[64], lastIlhaB0[40], lastIlhaB1[40], lastIlhaText[160];
 static int lastIlhaNB = 0;
+static int pauseTitle, pauseChoice, continueChoice, pauseAction, pauseRequest, panelMembers;
+static int exitTitle;
 static int bgHits = 0;
 
 static void checkRenderedText(const char *s) {
   if (!s) return;
+  if (!strcmp(s, "Sair da sala?")) exitTitle++;
+  if (!strcmp(s, "Ana pediu uma pausa")) pauseTitle++;
+  if (!strcmp(s, "Pausar")) pauseChoice++;
+  if (!strcmp(s, "Continuar")) continueChoice++;
+  if (!strcmp(s, "Pedir pausa")) pauseRequest++;
+  if (!strcmp(s, "Na sala · 2 de 5")) panelMembers++;
   if (strstr(s, "Velvet")) velvetSeen++;
-  if (!strcmp(s, "Sala em andamento")) sessionHeaderSeen++;
+  if (!strcmp(s, "Sua sala privada · 2 de 5 lugares")) sessionHeaderSeen++;
   if (strstr(s, "Sessão") || strstr(s, "sessão")) sessaoSeen++;
   if (strstr(s, "Windows")) windowsPlatSeen++;
 }
@@ -110,6 +118,10 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   return txt_linha(e, s, r, g, b, a);
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_rect(TxtLinha l, GfxRect r, float cr, float cg, float cb, float alpha) {
+  (void)cr; (void)cg; (void)cb;
+  txt_desenhar_alpha(l, r.x, r.y, alpha);
+}
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float lh, float a, int maxL) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)lh; (void)a; (void)maxL;
   checkRenderedText(s);
@@ -220,6 +232,20 @@ const char *juntos_id(void) { return "room1"; }
 const char *juntos_codigo(void) { return "ABC123"; }
 int juntos_precisa_auth(void) { return 0; }
 const char *juntos_url_celular(void) { return ""; }
+int companion_conectado_n(void) { return 0; }
+int companion_dispositivos(CompDispositivo *out, int max) { (void)out; (void)max; return 0; }
+int companion_chamar_celular(const char *id, const char *acao) { (void)id; (void)acao; return 0; }
+int juntos_conexao_caiu(void) { return 0; }
+int juntos_reconectando(void) { return 0; }
+void juntos_tentar_reconectar(void) {}
+void player_juntos_pausar(int p) { (void)p; }
+GLuint tex_obter_larg(const char *u, float w) { (void)u; (void)w; return 0; }
+void gfx_degrade(GfxRect r, float raio, int horiz, int n, const float *pos, const unsigned *cor) {
+  (void)r; (void)raio; (void)horiz; (void)n; (void)pos; (void)cor;
+}
+void gfx_sombra_caixa(GfxRect r, float raio, float dx, float dy, float blur, unsigned cor) {
+  (void)r; (void)raio; (void)dx; (void)dy; (void)blur; (void)cor;
+}
 int juntos_sou_anfitriao(void) { return fakeHost; }
 int juntos_pode_controlar(void) { return fakeCanCtrl; }
 void juntos_preparar(const char *id, int t, int e, const char *tit, const char *pos, const char *const *c, int n, int so) {
@@ -240,17 +266,31 @@ void juntos_pedir_celular(void) {}
 void juntos_recusar(const char *id) { (void)id; }
 void juntos_silenciar(const char *de) { (void)de; }
 int juntos_aguarda_fonte(void) { return fakeAguardaFonte; }
-int juntos_ao_alternar(int t) { (void)t; return 1; }
+int juntos_ao_alternar(int t) { if (t == 1) pauseAction++; return 1; }
 void juntos_escolher_titulo(const char *id, int t, int e, const char *tit, const char *pos) {
   (void)id; (void)t; (void)e; (void)tit; (void)pos;
 }
 int juntos_banner(void) { return 1; }
 
 const JsMembro *jsm_membro(const JsMotor *m, const char *id) {
-  (void)id; return m->sala.n ? &m->sala.m[0] : NULL;
+  if (!m || !id) return NULL;
+  for (int i = 0; i < m->sala.n; i++) {
+    if (!strcmp(m->sala.m[i].id, id)) return &m->sala.m[i];
+  }
+  return NULL;
 }
 double jsr_local(const JsRelogio *r, double tServ) { (void)r; return tServ; }
 int jsm_aceitar(JsMotor *m, const char *id, int sim) { (void)m; (void)id; acceptedOrder = sim; return 1; }
+int perfil_infantil_ativo(void) { return 0; }
+int juntosui_opcoes_visiveis(void) { return 0; }
+int juntosui_player_ocupado(void) { return player_controles_visiveis(); }
+void plrilha_suprimir_quadro(void) {}
+void gfx_material_tv(GfxRect r, float raio, int papel, float a) {
+  (void)r; (void)raio; (void)papel; (void)a;
+}
+int jsm_moderar(JsMotor *m, const char *quem, int remover) {
+  (void)m; (void)quem; (void)remover; return 1;
+}
 int jsm_reacao(JsMotor *m, const char *k) { (void)m; (void)k; reactionCalls++; return 1; }
 int jsm_frase(JsMotor *m, const char *k) { (void)m; (void)k; reactionCalls++; return 1; }
 double jsm_pos_alvo(const JsMotor *m, double a) { (void)m; (void)a; return 0.0; }
@@ -296,6 +336,10 @@ static void renderFrame(void) {
   ponteiro_desenhar();
 }
 
+static void settlePlayer(void) {
+  for (int i = 0; i < 12; i++) renderFrame();
+}
+
 static void mouseMove(int x, int y) {
   SDL_Event e = {0};
   e.type = SDL_MOUSEMOTION;
@@ -331,6 +375,9 @@ int main(void) {
   fakePlayerAberto = 1;
   juntosui_convite(&inv);
   assert(ilhaCalls == 2 && toastCalls == 1);
+  assert(!strcmp(lastIlhaKey, "juntos:c:c1") && lastIlhaNB == 3);
+  assert(!strcmp(lastIlhaB0, "Entrar na sala") && !strcmp(lastIlhaB1, "Agora não"));
+  assert(strstr(lastIlhaText, "Ana") && strstr(lastIlhaText, "Film"));
 
   // 2. Direct code entry from MENU_JUNTOS returns cleanly to CAMADA_NADA on Back.
   fakePlayerAberto = 0;
@@ -396,7 +443,7 @@ int main(void) {
   snprintf(fakeMotor.sala.m[1].st, sizeof fakeMotor.sala.m[1].st, "carregando");
   fakeMotor.sala.m[1].on = 1;
 
-  assert(!strcmp(plataformaFonte(&fakeMotor.sala.m[0]), "Windows"));
+  assert(!strcmp(plataformaFonte(0, &fakeMotor.sala.m[0]), "Windows"));
   fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
   fakePlayerAberto = 1;
   juntosui_sala_abriu();
@@ -404,11 +451,21 @@ int main(void) {
   assert(velvetSeen == 0 && sessionHeaderSeen > 0);
   mouseClick(100, 200); // Lobby shield blocks background click.
   assert(bgHits == 0 && camada == CAMADA_SALA);
-  // Click "Entrar com código" top-right button in lobby (at R - codigoW, T + 104).
-  mouseClick(1800, 120);
-  assert(bgHits == 0 && camada == CAMADA_CODIGO);
+  // Lote 1: Entrar com código moved into Ajustes and requires an exit confirmation.
+  keyPress(SDLK_RIGHT);
+  keyPress(SDLK_RIGHT);
+  keyPress(SDLK_RETURN);
+  assert(bgHits == 0 && camada == CAMADA_AJUSTES);
+  renderFrame();
+  mouseClick(1500, 390);
+  assert(bgHits == 0 && camada == CAMADA_SAIR_ENTRAR);
+  renderFrame();
+  mouseClick(1120, 605);
+  assert(bgHits == 0 && camada == CAMADA_CODIGO && juntosui_pediu_fechar_player());
   keyPress(SDLK_ESCAPE);
-  assert(camada == CAMADA_SALA);
+  assert(camada == CAMADA_NADA);
+  fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
+  juntosui_sala_abriu();
 
   // Invite drawer overlay: clicking outside dim veil closes drawer without hitting lobby/bg!
   abrirConvite();
@@ -417,8 +474,10 @@ int main(void) {
   assert(bgHits == 0 && !mostrarQr);
 
   // Exit dialog & Join request modal pointer isolation.
+  exitTitle = 0;
   juntosui_perguntar_sair();
   renderFrame();
+  assert(exitTitle > 0 && !sessaoSeen);
   mouseClick(700, 420); // Inside modal: no leak.
   assert(bgHits == 0 && camada == CAMADA_SAIR);
   mouseClick(100, 100); // Outside CAMADA_SAIR: returns cleanly without bgHit.
@@ -434,27 +493,27 @@ int main(void) {
   mouseClick(700, 625);
   assert(bgHits == 0 && acceptedOrder == 1 && camada == CAMADA_NADA);
 
-  // Reactions bar pointer isolation + click disc 0 (plrilha centers y=(1080-204)/2=438).
+  // Reactions bar grows from the player clock. Wait for its touch targets.
   lobbyAberto = 0;
-  camada = CAMADA_REACOES;
-  renderFrame();
+  juntosui_abrir_reacoes();
+  settlePlayer();
   mouseClick(100, 100); // Outside closes reactions.
   assert(bgHits == 0 && camada == CAMADA_NADA);
-  camada = CAMADA_REACOES;
-  renderFrame();
-  mouseClick(960 - 300, (1080 - 204) / 2 + 60);
+  juntosui_abrir_reacoes();
+  settlePlayer();
+  mouseClick(750, 70);
   assert(bgHits == 0 && reactionCalls == 1 && camada == CAMADA_NADA);
 
   // Sidebar panel (CAMADA_PAINEL): clicking outside closes, clicking row doesn't leak.
   abrirPainel();
-  renderFrame();
-  mouseClick(1200, 700); // Inside sidebar area (doesn't close).
+  settlePlayer();
+  mouseClick(1200, 170); // Inside sidebar area (doesn't close).
   assert(bgHits == 0 && camada == CAMADA_PAINEL);
   mouseClick(100, 200); // Left outside sidebar closes cleanly without bg leak.
   assert(bgHits == 0 && camada == CAMADA_NADA);
 
   // Onda 2: no "Sessao"/"sessao" UI strings, wait selector 10->20->60, Pedir pausa,
-  // host island modal "juntos:pedir-pausa", in-player invite overlay, Trava bridge, OSD avatars.
+  // player pause dialog, in-player invite overlay, Trava bridge, OSD avatars.
   assert(sessaoSeen == 0);
   fakeHost = 1; fakeCanCtrl = 1; fakeMotor.sala.espera = 20;
   apertarSala(BT_ESPERA);
@@ -464,21 +523,42 @@ int main(void) {
   apertarSala(BT_ESPERA);
   assert(esperaValSet == 20);
 
-  // Host receives JSV_PEDIR_PAUSA -> actionable island modal "juntos:pedir-pausa" with 2 buttons.
-  JsEvento pauseEv = { .tipo = JSV_PEDIR_PAUSA };
-  snprintf(pauseEv.quem, sizeof pauseEv.quem, "friend-1");
-  snprintf(pauseEv.txt, sizeof pauseEv.txt, "Ana");
+  // P-06: prompt belongs to a current participant. Continue is the safe default.
+  settlePlayer();
+  JsEvento pauseEv = { .tipo = JSV_PEDIR_PAUSA, .quem = "f1", .txt = "Ana" };
   juntosui_evento(&pauseEv);
-  assert(!strcmp(lastIlhaKey, "juntos:pedir-pausa") && lastIlhaNB == 2);
-  assert(!strcmp(lastIlhaB0, "Pausar") && !strcmp(lastIlhaB1, "Continuar"));
+  settlePlayer();
+  assert(camada == CAMADA_PAUSA && foco == 0 && !strcmp(pausaId, "f1"));
+  assert(pauseTitle > 0 && pauseChoice > 0 && continueChoice > 0);
+  keyPress(SDLK_RETURN);
+  assert(camada == CAMADA_NADA && pauseAction == 0);
+  settlePlayer();
+  juntosui_evento(&pauseEv);
+  settlePlayer();
+  mouseClick(1100, 610);
+  assert(bgHits == 0 && camada == CAMADA_NADA && pauseAction == 1);
+  settlePlayer();
 
-  // Guest (!juntos_pode_controlar()) sees Pedir pausa in CH+ sidebar and invokes juntos_pedir_pausa().
+  // Guest reaches Pedir pausa from CH+ after the two members and reactions.
   fakeHost = 0; fakeCanCtrl = 0; pauseReqCalls = 0;
-  abrirPainel();
-  assert(painelLinhas() == 1 + fakeMotor.sala.n + 1 + 1 + 1 + 1 + 1);
-  apertarPainel(1 + fakeMotor.sala.n + 1 + 2);
+  fakeMotor.sala.m[0].anf = 0;
+  fakeMotor.sala.m[1].anf = 1;
+  panelMembers = pauseRequest = 0;
+  keyPress(SDLK_PAGEUP);
+  settlePlayer();
+  assert(camada == CAMADA_PAINEL && foco == 0 && panelMembers > 0 && pauseRequest > 0);
+  keyPress(SDLK_DOWN);
+  assert(foco == 1);
+  keyPress(SDLK_DOWN);
+  assert(foco == P_REACAO);
+  keyPress(SDLK_DOWN);
+  assert(foco == P_CONTROLE);
+  keyPress(SDLK_RETURN);
   assert(pauseReqCalls == 1 && camada == CAMADA_NADA);
+  settlePlayer();
   fakeHost = 1; fakeCanCtrl = 1;
+  fakeMotor.sala.m[0].anf = 1;
+  fakeMotor.sala.m[1].anf = 0;
 
   // In-player "Chamar alguem" opens invite drawer over playing video without covering screen.
   lobbyAberto = 0;
@@ -487,12 +567,16 @@ int main(void) {
   assert(camada == CAMADA_SALA && mostrarQr == 1 && conviteSobrePlayer == 1 && !juntosui_cobre_tela());
   SDL_Event backEv = {0}; backEv.type = SDL_KEYDOWN; backEv.key.keysym.sym = SDLK_ESCAPE;
   assert(juntosui_evento_sdl(&backEv) && !mostrarQr && camada == CAMADA_NADA);
-  for (int i = 0; i < 60; i++) juntosui_atualizar(SDL_GetTicks() + (Uint32)(i * 20));
+  // Let the pause request notice expire before checking the unobstructed OSD.
+  for (int i = 0; i < 160; i++) {
+    uiClock += 20;
+    juntosui_atualizar(uiClock);
+  }
   assert(!conviteSobrePlayer);
 
   // OSD discrete avatars appear when osdVisivel() == 1 and stay strictly outside top-right Clock rect.
   fakeControles = 1; fakeClockRect = 1; avatarCount = 0; lobbyAberto = 0; camada = camadaVisual = CAMADA_NADA;
-  juntosui_desenhar(SDL_GetTicks());
+  renderFrame();
   assert(avatarCount == fakeMotor.sala.n);
   for (int i = 0; i < avatarCount; i++)
     assert(avatarXs[i] + avatarWs[i] <= 1420.0f || avatarYs[i] >= 92.0f);

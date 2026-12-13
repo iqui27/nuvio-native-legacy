@@ -17,6 +17,8 @@
 #include "../src/ilhasinais.c"
 #include <assert.h>
 
+int layout_modo_mobile(void) { return 0; }
+
 static Uint32 agora = 1000;
 Uint32 SDL_GetTicks(void) { return agora; }
 const char *i18n(const char *s) { return s; }
@@ -65,6 +67,12 @@ static void quadro(Uint32 ms, int cob) {
   agora += ms;
   ultimo = agora;
   coberta = cob;
+  // Simula a parte visível da transição TV antes de contar o prazo do aviso.
+  if (!cob && temCur) {
+    mostra = M_AVISO;
+    mostraA = cur;
+    conteudoA = 1.0f;
+  }
   vezNaTela(agora, antes);
   if (temCur && curAte && !coberta && (Sint32)(agora - curAte) >= 0) { proximo(); vezNaTela(agora, antes); }
   coberta = 0;

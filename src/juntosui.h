@@ -42,6 +42,11 @@ void juntosui_abrir_convidar_player(void);
 // Entrada direta sem titulo (ex.: MENU_JUNTOS): abre apenas a entrada por codigo de 6 digitos.
 void juntosui_abrir_codigo(void);
 int  juntosui_evento_sdl(const SDL_Event *e);   // 1 = consumiu
+const JsMembro *juntosui_esperando(int *segundos);
+void juntosui_abrir_reacoes(void);
+void juntosui_comecar_sem(void);
+int juntosui_opcoes_visiveis(void);
+int juntosui_player_ocupado(void);
 void juntosui_atualizar(Uint32 agora);
 void juntosui_desenhar(Uint32 agora);
 int  juntosui_cobre_tela(void);                  // Settled opaque lobby hides page/player draws.
@@ -63,6 +68,8 @@ int  juntosui_pediu_escolher_grupo(void);         // "Escolher em grupo" from CA
 
 #ifdef NV_SHOT_HOOKS
 void juntosui_shot_osd(int sim);
+void juntosui_shot_enviado(void);
+void juntosui_shot_cinema_saida(void);
 float juntosui_shot_cinema(void);
 const char *juntosui_shot_ilha(void);
 void juntosui_shot_player(int sim);

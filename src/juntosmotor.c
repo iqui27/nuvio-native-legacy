@@ -410,6 +410,13 @@ static int simples(JsMotor *m, const char *t, const char *k) {
 int jsm_reacao(JsMotor *m, const char *k) { return simples(m, "reacao", k); }
 int jsm_frase(JsMotor *m, const char *k) { return simples(m, "frase", k); }
 int jsm_pedir_pausa(JsMotor *m) { return simples(m, "pedir", "pausa"); }
+int jsm_moderar(JsMotor *m, const char *quem, int remover) {
+  char b[JSP_ID * 6 + 48];
+  if (!m || !m->temSala || !quem || !jsm_sou_anfitriao(m)) return 0;
+  const JsMembro *alvo = jsm_membro(m, quem);
+  if (!alvo || alvo->anf || (!remover && !alvo->on)) return 0;
+  return jsp_moderar(b, sizeof b, quem, remover) > 0 ? mandar(m, b) : -1;
+}
 int jsm_aceitar(JsMotor *m, const char *quem, int ok) {
   char b[300];
   return jsp_aceitar(b, sizeof b, quem, ok) > 0 ? mandar(m, b) : -1;

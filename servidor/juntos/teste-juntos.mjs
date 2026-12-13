@@ -65,7 +65,7 @@ class Par {
     this.ws.addEventListener("message", (e) => {
       const quando = Math.max(Date.now() + this.atrasoUm(), this.ultVolta);
       this.ultVolta = quando;
-      setTimeout(() => this.chegou(JSON.parse(e.data)), quando - Date.now());
+      setTimeout(() => this.chegou(JSON.parse(e.data)), Math.max(0, quando - Date.now()));
     });
     this.ws.addEventListener("close", (e) => { this.fechou = e.code; });
     await new Promise((ok, erro) => {
@@ -88,7 +88,7 @@ class Par {
     const quando = Math.max(Date.now() + this.atrasoUm(), this.ultIda);
     this.ultIda = quando;
     const txt = JSON.stringify(m);
-    setTimeout(() => { if (this.ws.readyState === 1) this.ws.send(txt); }, quando - Date.now());
+    setTimeout(() => { if (this.ws.readyState === 1) this.ws.send(txt); }, Math.max(0, quando - Date.now()));
   }
   esperar(f, ms = 8000) {
     const ja = this.caixa.find(f);
@@ -242,4 +242,80 @@ test("tres TVs com rede ruim e relogios errados: depois do play agendado, todas 
   const zumbi = await new Par("z", { atraso: [0, 0], jitter: 0 }).abrir("b=" + await bilhete(sala, "h", "anfitriao", { cfg: { ep: "tt1" } }));
   await zumbi.esperar((m) => m.t === "erro" && m.k === "fim");
   for (const p of [h, r2, c2, d, zumbi]) p.fechar();
+});
+
+test("N13/N14 na TV, snapshot infantil e expulsar legado só no celular", async (t) => {
+  const sala = novaSala();
+  async function abrir(id, qs) {
+    const par = await new Par(id, { atraso: [0, 0], jitter: 0 }).abrir(qs);
+    t.after(() => par.fechar());
+    return par;
+  }
+  async function conectar(id, ingresso) {
+    const par = await abrir(id, "b=" + ingresso);
+    await par.esperar((m) => m.t === "sala");
+    return par;
+  }
+  async function parear(tv) {
+    tv.mandar({ t: "celular", chat: 1 });
+    const { codigo } = await tv.esperar((m) => m.t === "celular");
+    const cel = await abrir("cel-" + tv.nome, `s=${sala}&c=${codigo}`);
+    const sessao = await cel.esperar((m) => m.t === "sessao");
+    return { cel, sessao };
+  }
+  const h = await conectar("h", await bilhete(sala, "h", "anfitriao", { cfg: { ep: "tt1" } }));
+  const r = await conectar("r", await bilhete(sala, "r", "convidado"));
+  const ingresso = await bilhete(sala, "b", "convidado", { inf: 1 });
+  const b = await conectar("b", ingresso);
+  assert.equal(b.sala.membros.find((m) => m.id === "b").infantil, true);
+  const { cel, sessao } = await parear(h);
+  const { cel: celB, sessao: sessaoB } = await parear(b);
+  assert.equal(sessaoB.chat, 0);
+  for (const origem of [r, cel, celB]) {
+    origem.mandar({ t: "remover", quem: "b" });
+    origem.mandar({ t: "anfitriao", quem: "b" });
+    origem.mandar({ t: "ping", c: 22 });
+    await origem.esperar((m) => m.t === "pong" && m.c === 22);
+  }
+  h.mandar({ t: "remover", quem: "h" });
+  h.mandar({ t: "expulsar", quem: "h" });
+  assert.equal(await cel.esperarFechar(), 4403);
+  h.mandar({ t: "anfitriao", quem: "r" });
+  const alterada = await r.esperar((m) => m.t === "sala" && m.membros.some((p) => p.id === "r" && p.anf));
+  assert.equal(alterada.membros.length, 3);
+  assert.deepEqual(alterada.membros.filter((p) => p.anf).map((p) => p.id), ["r"]);
+  assert.equal(alterada.membros.find((p) => p.id === "h").cel, undefined);
+  const expulso = await abrir("cel-expulso", `s=${sala}&k=${sessao.k}`);
+  assert.equal(await expulso.esperarFechar(), 4401);
+  r.limpar();
+  r.mandar({ t: "remover", quem: "b" });
+  assert.equal(await b.esperarFechar(), 4403);
+  assert.equal(await celB.esperarFechar(), 4403);
+  const final = await r.esperar((m) => m.t === "sala" && m.membros.length === 2);
+  assert.deepEqual(final.membros.map((p) => p.id), ["h", "r"]);
+
+  const reuso = await abrir("reuso", "b=" + ingresso);
+  assert.equal(await reuso.esperarFechar(), 4401);
+  const antigo = await abrir("cel-removido", `s=${sala}&k=${sessaoB.k}`);
+  assert.equal(await antigo.esperarFechar(), 4401);
+
+  // A renovação por ID pode emitir bilhete sem pend. Só um novo aceite libera a volta.
+  const volta = await abrir("volta", "b=" + await bilhete(sala, "b", "convidado", { inf: 1 }));
+  const resposta = await volta.esperar((m) => m.t === "aguardando" || m.t === "sala");
+  assert.equal(resposta.t, "aguardando");
+  await r.esperar((m) => m.t === "pedido" && m.quem.id === "b");
+  volta.mandar({ t: "cmd", op: "seek", pos: 42 });
+  volta.mandar({ t: "ping", c: 23 });
+  await volta.esperar((m) => m.t === "pong" && m.c === 23);
+  r.mandar({ t: "aceitar", quem: "b", ok: 1 });
+  assert.equal(await volta.esperarFechar(), 4100);
+  const aceito = await conectar("b", await bilhete(sala, "b", "convidado", { inf: 1 }));
+  assert.equal(aceito.sala.rel.pos0, 0);
+  assert.equal(aceito.sala.membros.length, 3);
+  r.fechar();
+  const ausente = await aceito.esperar((m) => m.t === "sala" && m.membros.some((p) => p.anf && !p.on));
+  assert.ok(ausente.controleEm > ausente.s && ausente.controleEm <= ausente.s + 30000);
+  const voltou = await conectar("r", await bilhete(sala, "r", "convidado"));
+  assert.equal(voltou.sala.controleEm, undefined);
+  assert.ok(voltou.sala.membros.some((p) => p.id === "r" && p.anf && p.on));
 });

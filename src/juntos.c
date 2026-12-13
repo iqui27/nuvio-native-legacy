@@ -777,9 +777,10 @@ static void websocket(Uint32 agora) {
     if ((fase == JF_RECONECTANDO || fase == JF_CONECTANDO) && !pedindoBilhete && (int)(agora - proxConexao) >= 0) {
       if (!caiuEm) caiuEm = agora ? agora : 1u;
       if ((Uint32)(agora - caiuEm) > RECONECTA_TETO) {
-        if (temMotor && (!motor.temSala || motor.sala.rel.estado == JSE_LOBBY)) {
+        if (temMotor && (!motor.temSala || motor.sala.rel.estado == JSE_LOBBY ||
+                         (juntos_no_player() && player_aberto()))) {
           lobbyCaiu = 1;
-          printf("[juntos] lobby sem conexao ha 60 s: congelado em T28b\n");
+          printf("[juntos] sala sem conexao ha 60 s: aguardando nova tentativa\n");
           return;
         }
         printf("[juntos] fora da sala ha mais de 60 s: saindo\n");
@@ -814,7 +815,8 @@ static void websocket(Uint32 agora) {
     fecharWs();
     if (cod == 4100) return;   // aceito: JSV_ACEITO ja pediu bilhete novo
     if (cod == 4403 || cod == 4409 || cod == 4410 || cod == 4404) {
-      juntosui_erro(cod == 4409 ? "cheia" : cod == 4410 ? "fim" : cod == 4404 ? "sem_sala" : "recusado");
+      juntosui_erro(cod == 4409 ? "cheia" : cod == 4410 ? "fim" : cod == 4404 ? "sem_sala" :
+                    motor.temSala ? "removido" : "recusado");
       zerar();
       return;
     }

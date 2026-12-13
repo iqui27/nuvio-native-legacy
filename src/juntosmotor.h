@@ -118,6 +118,7 @@ int jsm_seek_rajada(JsMotor *m, double pos, double agora);
 int jsm_reacao(JsMotor *m, const char *k);
 int jsm_frase(JsMotor *m, const char *k);
 int jsm_pedir_pausa(JsMotor *m);
+int jsm_moderar(JsMotor *m, const char *quem, int remover);
 int jsm_aceitar(JsMotor *m, const char *quem, int ok);
 int jsm_controle(JsMotor *m, int soAnfitriao);
 int jsm_espera(JsMotor *m, int seg);

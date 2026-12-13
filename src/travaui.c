@@ -28,6 +28,10 @@
 #include "recomenda.h"
 #include "ilha.h"
 #include "player.h"
+#ifndef TESTE_TRAVAUI
+#include "juntos.h"
+#include "juntosui.h"
+#endif
 #define NV_ESCALA_TELA_ATIVA
 #include "escala.h"
 #include <stdint.h>
@@ -132,6 +136,7 @@ static int confirmarApagar, pinDesbloqueado;
 static char aviso[200];
 // Folha de espera
 static int espT, espE, espQuem[TRAVA_MEMBROS], espN, espComPin, espTemAmigo;
+static int espJuntos;
 static int licPedidaEsp;
 static char espFeedback[180];
 // A IDENTIDADE DA ESPERA aberta pela pagina do titulo: o id do titulo e o ciclo
@@ -423,6 +428,7 @@ static void lerSerie(const CatItem *ci) {
 
 static void comecar(int qual) {
   if (tela != qual) ponteiro_ocultar();
+  espJuntos = 0;
   tela = qual;
   linha = R_PESSOAS; coluna = 0;
   troca = 0.0f;
@@ -602,6 +608,18 @@ int travaui_abrir_espera(int idxCat, int t, int e) {
   espCiclo = detail_aberto() && detail_indice() == idxCat ? detail_ciclo() : 0;
   espComPin = !espTemAmigo && membrosComPin(com, TRAVA_MEMBROS) > 0;
   comecar(TU_ESPERA);
+#ifndef TESTE_TRAVAUI
+  // O app sai da sala logo depois desta chamada. Guarde a origem da
+  // espera só quando o episódio bloqueado é o que a sala pediu.
+  // Uma licença da folha T41b vale para uma única trava. Se há várias
+  // na série, mantenha a espera que combina os limites de todas elas.
+  if (juntos_no_player() && ni == 1 && escolhida && !ativoInfantil()) {
+    const JsMotor *motor = juntos_motor();
+    char alvo[64];
+    snprintf(alvo, sizeof alvo, "%s:%d:%d", serie, t, e);
+    espJuntos = motor && !strcmp(motor->sala.ep, alvo);
+  }
+#endif
   linha = R_ACOES; coluna = 0;
   pinEstado = PIN_NADA;
   pinAlvo = PIN_ALVO_NADA;
@@ -767,7 +785,8 @@ static int licencaStatusEsp(void) {
   const Trava *tv = trava_por_id(idTrava);
   char pessoa[TRAVA_PESSOA_MAX] = "";
   int eu;
-  if (!tv || !espTemAmigo) return 1;
+  if (!tv) return espJuntos ? 0 : 1;
+  if (!espTemAmigo && !espJuntos) return 1;
   eu = trava_membro_do_perfil(tv, trava_perfil_ativo());
   if (eu >= 0 && tv->m[eu].pessoa[0]) snprintf(pessoa, sizeof pessoa, "%s", tv->m[eu].pessoa);
   else trava_pessoa_do_perfil(trava_perfil_ativo(), pessoa, sizeof pessoa);
@@ -778,6 +797,7 @@ static int nAcoes(void) {
   if (tela == TU_CRIAR) return 2;              // Travar série, Cancelar
   if (tela == TU_GERENCIAR) return 5;          // Salvar, Pausar, Desfazer, Sair, Cancelar
   if (tela == TU_ESPERA) {
+    if (espJuntos) return espTemAmigo ? 2 : 3;
     if (!espTemAmigo) return ativoInfantil() ? 2 : 3;  // Assistir mesmo assim, [Gerenciar], Voltar
     { int temOnline = amigosOnlineEspN(NULL, 0) > 0;
       return 1 + (temOnline ? 1 : 0) + (ativoInfantil() ? 0 : 1) + 1; }
@@ -939,7 +959,19 @@ static void acao(int k) {
       fechar();
     } else fechar();
   } else if (tela == TU_ESPERA) {
-    if (!espTemAmigo) {
+    if (espJuntos && (sincronizarIdentidade() || !trava_por_id(idTrava) ||
+                      trava_da_serie(serie, trava_perfil_ativo(), NULL, 0) != 1)) {
+      fechar();
+      return;
+    }
+    if (espJuntos && k == nAcoes() - 1) {
+      travarede_sair(idTrava);
+      ilha_avisar("trava:saiu", ILHA_INFO, "aj_log-out", i18n("Você saiu da trava"), 4000u, 0);
+      fechar();
+    } else if (espJuntos && k == 1) {
+      if (espComPin) abrirPinPara(PIN_ALVO_ASSISTIR);
+      else assistirMesmoAssim();
+    } else if (!espTemAmigo && !espJuntos) {
       if (k == 0) {
         if (espComPin) abrirPinPara(PIN_ALVO_ASSISTIR);
         else assistirMesmoAssim();
@@ -957,6 +989,7 @@ static void acao(int k) {
       int temOnline = amigosOnlineEspN(NULL, 0) > 0;
       int idxBtn = 0;
       if (k == idxBtn++) {
+        if (espJuntos && lic == -1) return;
         if (lic == 1) assistirMesmoAssim();
         else {
           travarede_pedir_licenca(idTrava, espT, espE);
@@ -1037,8 +1070,8 @@ void travaui_evento(const SDL_Event *e) {
   if (!teclaOk(k)) confirmarApagar = 0;
   aviso[0] = 0;
   if (tela == TU_ESPERA) {
-    if (k == SDLK_LEFT && coluna > 0) coluna--;
-    else if (k == SDLK_RIGHT && coluna + 1 < nAcoes()) coluna++;
+    if (k == (espJuntos ? SDLK_UP : SDLK_LEFT) && coluna > 0) coluna--;
+    else if (k == (espJuntos ? SDLK_DOWN : SDLK_RIGHT) && coluna + 1 < nAcoes()) coluna++;
     else if (teclaOk(k)) acao(coluna);
     return;
   }
@@ -1563,6 +1596,7 @@ static float alturaModal(void) {
 }
 
 static float alturaEspera(void) {
+  if (espJuntos) return 496.0f;
   return TU_PAD * 2.0f + TU_ESP_ARTE_H + (espTemAmigo ? 154.0f : 120.0f);
 }
 
@@ -1656,6 +1690,103 @@ static void desenhaModal(float a, Uint32 agora) {
     plrui_dicas(teclas, rot, 3, lx, y + h - TU_PAD - 4.0f, 0, a); }
 }
 
+#ifndef TESTE_TRAVAUI
+// No mestre S-05, os glifos ocupam um pouco mais de largura que na
+// rasterização da TV. Reserve a mesma expansão ao calcular as reticências.
+static TxtLinha linhaEsperaJuntos(TxtEstilo estilo, const char *s, float largura, unsigned cor) {
+  float fator = estilo == TXT_PAPEL_TITLE ? 1.065f : estilo == TXT_PAPEL_BODY ? 1.09f : 1.075f;
+  TxtLinha l = txt_linha_corta(estilo, s, GFX_TOK_BYTES(cor), 255, largura / fator);
+  l.w = (int)(l.w * fator + .5f);
+  return l;
+}
+
+static void textoEsperaJuntos(TxtEstilo estilo, const char *s, float x, float cy,
+                              float largura, unsigned cor, float a) {
+  TxtLinha l = linhaEsperaJuntos(estilo, s, largura, cor);
+  GfxRect destino = {x, cy - (l.h + 1) / 2, l.w, l.h};
+  txt_desenhar_rect(l, destino, 1, 1, 1, GFX_TOK_A(cor) * a);
+}
+
+static void desenhaEsperaJuntos(GfxRect r, const Trava *tv, float a, Uint32 agora, int ptr) {
+  float x = r.x + 48.0f, y = r.y, raio = NV_R_ISLAND / r.h;
+  int vidro = ajustes_vidro(), lic = licencaStatusEsp(), eu = trava_membro_do_perfil(tv, trava_perfil_ativo());
+  char nomes[160], cabecalho[360], corpo[256], pedir[240], detalhe[512], aviso[320] = "";
+  const char *acoes[3];
+  int n = nAcoes();
+  if (ptr) {
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFechar, 0, 0);
+    ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, NULL, 0, 0);
+  }
+  gfx_sombra_caixa(r, NV_R_ISLAND, 0, 12, 32, (unsigned)(180 * a));
+  if (vidro) {
+    int aro = gfx_vidro_sem_aro;
+    gfx_vidro_sem_aro = 1;
+    gfx_vidro_folha(r, raio, a);
+    gfx_vidro_sem_aro = aro;
+    // gfx_vidro_folha já aplica a tinta do modal ao fundo desfocado.
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_MODAL), .48f * a);
+  } else {
+    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_SOLID_INFO), a);
+  }
+  gfx_luz_canto(r, raio, 0, 0, r.w * .65f, 1, 1, 1, .04f * a);
+  if (espN == 2) snprintf(nomes, sizeof nomes, i18n("%s e %s"), nomeDoPerfil(espQuem[0]), nomeDoPerfil(espQuem[1]));
+  else if (espN > 2) snprintf(nomes, sizeof nomes, i18n("%s e mais %d"), nomeDoPerfil(espQuem[0]), espN - 1);
+  else snprintf(nomes, sizeof nomes, "%s", nomeDoPerfil(espQuem[0]));
+  snprintf(cabecalho, sizeof cabecalho, i18n("%s travada com %s"), titulo, nomes);
+  textoEsperaJuntos(TXT_PAPEL_TITLE, cabecalho, x, y + 68, 591, NV_C_GLASS_FG, a);
+  juntosui_desenhar_relogio(r.x + r.w - 48, y + 48, a);
+
+  // A arte da série não revela o episódio bloqueado.
+  GfxRect foto = {x, y + 112, 192, 108};
+  GLuint tex = arte[0] ? tex_obter_larg(arte, foto.w) : 0;
+  if (tex) {
+    gfx_tex_aspect_atual = tex_aspecto(arte);
+    gfx_rect(foto, tex, GFX_CARD, 0, 0, 0, NV_R_CARD / foto.h, 0, 0, 0, a);
+    gfx_tex_aspect_atual = 0;
+  } else gfx_cor(foto, NV_R_CARD / foto.h, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
+  if (eu >= 0 && tv->m[eu].t == espT && tv->m[eu].e > 0 && tv->m[eu].e < espE)
+    snprintf(corpo, sizeof corpo, i18n("Você alcançou o E%d. O E%d espera por vocês."), tv->m[eu].e, espE);
+  else travaui_esperando(espQuem, espN, corpo, sizeof corpo);
+  snprintf(pedir, sizeof pedir, i18n("Pedir licença a %s"), nomes);
+  if (lic == 1) snprintf(detalhe, sizeof detalhe, "%s", i18n("Licença concedida · você pode assistir agora."));
+  else if (lic == -1) snprintf(detalhe, sizeof detalhe, "%s", i18n("Pedido de licença enviado · aguarde a resposta na ilha (ou 10 min)."));
+  else snprintf(detalhe, sizeof detalhe, "%s · %s", pedir, i18n("a resposta chega na Ilha, ou libera em 10 min"));
+  if (espComPin) {
+    int com[TRAVA_MEMBROS];
+    if (membrosComPin(com, TRAVA_MEMBROS)) {
+      char pinDe[160];
+      snprintf(pinDe, sizeof pinDe, i18n("PIN de %s"), nomeDoPerfil(com[0]));
+      snprintf(aviso, sizeof aviso, "%s · %s", i18n("Assistir mesmo assim"), pinDe);
+    }
+  }
+  textoEsperaJuntos(TXT_PAPEL_BODY, corpo, x + 216, y + 132, 528, NV_C_GLASS_FG_66, a);
+  textoEsperaJuntos(TXT_PAPEL_CAPTION, detalhe, x + 216, y + 170, 528, NV_C_GLASS_FG_66, a);
+  textoEsperaJuntos(TXT_PAPEL_CAPTION, aviso, x + 216, y + 204, 528, NV_C_GLASS_FG_66, a);
+  if (pinEstado != PIN_NADA) {
+    gfx_recorte(x, y + 252, 744, 100);
+    desenhaPinCaixa(x, y + 252, a, ptr, agora);
+    gfx_sem_recorte();
+    return;
+  }
+  acoes[0] = lic == 1 ? i18n("Assistir") : lic == -1 ? i18n("Pedido de licença enviado") : pedir;
+  acoes[1] = i18n("Assistir mesmo assim");
+  acoes[n - 1] = i18n("Sair desta trava");
+  for (int k = 0; k < n; ++k) {
+    int foco = coluna == k;
+    unsigned cor = foco ? NV_C_GLASS_BG : NV_C_GLASS_FG;
+    TxtLinha l = linhaEsperaJuntos(foco ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, acoes[k], 680, cor);
+    GfxRect botao = {x, y + 252 + k * 68, l.w + 64, 60};
+    if (foco) {
+      gfx_sombra_caixa(botao, 30, 0, 4, 16, (unsigned)(110 * a));
+      gfx_cor(botao, .5f, GFX_TOK_RGB(NV_C_AC_GRAFITE), a);
+    }
+    GfxRect destino = {x + 32, botao.y + (60 - l.h) / 2, l.w, l.h};
+    txt_desenhar_rect(l, destino, 1, 1, 1, a);
+    if (ptr) ponteiro_alvo(x, botao.y, botao.w, 60, ptrModalAlvo, NULL, R_ACOES, k);
+  }
+}
+#endif
+
 static void desenhaEspera(float a, Uint32 agora) {
   float h = alturaEspera(), x, y;
   float cx = NV_TELA_W * .5f, cy = NV_TELA_H * .5f + (1.0f - a) * 40.0f;
@@ -1664,6 +1795,13 @@ static void desenhaEspera(float a, Uint32 agora) {
   const char *still = NULL;
   int i, n = idx >= 0 ? cat_n_episodios(idx) : 0, ptr = tela && a > .5f;
   const Trava *tv = trava_por_id(idTrava);
+#ifndef TESTE_TRAVAUI
+  if (espJuntos) {
+    // P-23 mantém o topo em y=296 e 48 px abaixo da última ação.
+    desenhaEsperaJuntos((GfxRect){cx - 420, cy - 244, 840, h}, tv, a, agora, ptr);
+    return;
+  }
+#endif
   for (i = 0; i < n; i++) {
     const CatEp *x2 = cat_episodio(idx, i);
     if (x2 && x2->temporada == espT && x2->episodio == espE) { ep = x2; break; }
@@ -1734,9 +1872,11 @@ static void desenhaEspera(float a, Uint32 agora) {
 void travaui_desenhar(Uint32 agora) {
   float a = anim_suave(anim);
   if (anim < 0.01f) return;
-  { ESCALA_SE_COUBER_INI(tela == TU_ESPERA ? TU_ESP_W : TU_W,
+  { ESCALA_SE_COUBER_INI(tela == TU_ESPERA ? (espJuntos ? 840.0f : TU_ESP_W) : TU_W,
                          tela == TU_ESPERA ? alturaEspera() + 40.0f : alturaModal() + 48.0f);
-    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, (ajustes_vidro() ? .72f : .60f) * anim);
+    float veu = espJuntos ? GFX_TOK_A(ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO)
+                         : (ajustes_vidro() ? .72f : .60f);
+    gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, veu * anim);
     if (tela == TU_ESPERA) desenhaEspera(a * anim_suave(troca), agora);
     else if (tela) desenhaModal(a * anim_suave(troca), agora);
     ESCALA_SE_COUBER_FIM(); }
