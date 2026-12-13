@@ -402,14 +402,31 @@ static void barra(float x, float y, float w, float frac, int trilho, float a) {
   corTok((GfxRect){ x, y, p, 4.0f }, NV_R_FLOW00_MICRO, NV_C_GLASS_FG, a);
 }
 
-static void selo(GfxRect cartao, float dir, const char *txt, float a) {
+static void seloLargura(GfxRect cartao, float dir, float w, const char *txt, float a) {
   // Selo "restam" / "quando": 150x32 a 18 px do canto superior direito,
   // $flow00-media-label-scrim, $r-flow00-cw-badge; rotulo centrado.
   if (!txt || !txt[0]) return;
-  GfxRect s = { cartao.x + cartao.w - dir - 150.0f, cartao.y + 18.0f, 150.0f, 32.0f };
+  GfxRect s = { cartao.x + cartao.w - dir - w, cartao.y + 18.0f, w, 32.0f };
   TxtLinha l = txtTokCorta(TXT_M6_CAP_FORTE, txt, NV_C_GLASS_FG, s.w - 16.0f);
   corTok(s, NV_R_FLOW00_CW_BADGE, NV_C_FLOW00_MEDIA_LABEL_SCRIM, a);
   txtEm(l, s.x + (s.w - (float)l.w) * 0.5f, s.y + (s.h - (float)l.h) * 0.5f, a);
+}
+
+static void selo(GfxRect cartao, float dir, const char *txt, float a) {
+  seloLargura(cartao, dir, 150.0f, txt, a);
+}
+// Selo da ESTREIA do Continuar assistindo: o mesmo 150x32 quando o texto cabe
+// ("Estreia 20 dez"). A data com ano ("Estreia 3 jan 2027") e as traducoes
+// longas cresciam cortadas em reticencias; aqui o selo alarga para a esquerda
+// pela medida real da fonte (a mesma que o corte usa), ate a margem `dir` do
+// outro lado do cartao. So o que nem assim cabe e cortado.
+static void seloEstreia(GfxRect cartao, float dir, const char *txt, float a) {
+  if (!txt || !txt[0]) return;
+  float w = (float)txt_largura(TXT_M6_CAP_FORTE, txt) + 16.0f;
+  float teto = cartao.w - 2.0f * dir;
+  if (w > teto) w = teto;
+  if (w < 150.0f) w = 150.0f;
+  seloLargura(cartao, dir, w, txt, a);
 }
 
 // "1h 26min left" / "18min left" (CvhTB: temporada/episodio desce para o subtitulo).
@@ -556,10 +573,13 @@ static void paisagem(const M6Cartao *k) {
       TxtLinha e = txtTokCorta(TXT_M6_CAP, ep, NV_C_GLASS_FG_88, tw);
       txtEm(e, x, r.y + r.h - 46.0f, a);
     } else {
-      char rest[96];
-      if (k->quando && k->quando[0]) snprintf(rest, sizeof rest, "%s", k->quando);   // CW: "Estreia 20 dez"
-      else textoRestam(ci, rest, sizeof rest);
-      selo(r, 18.0f, rest, a);
+      if (k->quando && k->quando[0]) {
+        seloEstreia(r, 18.0f, k->quando, a);   // CW: "Estreia 20 dez"
+      } else {
+        char rest[96];
+        textoRestam(ci, rest, sizeof rest);
+        selo(r, 18.0f, rest, a);
+      }
       unsigned corTit = k->arte ? NV_C_GLASS_FG : NV_C_GLASS_FG_88;
       TxtLinha t = txtTokCorta(TXT_M6_LABEL, ci->titulo, corTit, tw);
       // Dinamica (OcDC2/j1iCL): o "S1E1 ·" ja mora no selo de tempo, entao a

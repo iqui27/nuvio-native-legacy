@@ -121,8 +121,12 @@ int continuar_estreia(const CatItem *ci, int maiusc, char *out, size_t n) {
   char quando[32];
   if (!ci || !ci->imdb[0] || ci->rewatch || ci->progresso != 0 || !out || !n) return 0;
   long long agoraMs = (long long)time(NULL) * 1000LL, estreia = cwo_estreia(ci->imdb);
-  int aSeguir = trakt_e_a_seguir(ci->imdb) || simkl_e_a_seguir(ci->imdb) || cwo_conta_a_seguir(ci->imdb);
-  if (!cwo_e_futuro(ci->imdb) && !(aSeguir && estreia != CWO_SEM_DATA && estreia > agoraMs)) return 0;
+  // A data manda nos dois caminhos: a lista de futuros publicada pela montagem
+  // pode estar velha (a estreia passou depois dela), e sem data conhecida e
+  // estritamente futura nao ha estreia para anunciar.
+  if (estreia == CWO_SEM_DATA || estreia <= agoraMs) return 0;
+  if (!cwo_e_futuro(ci->imdb) && !trakt_e_a_seguir(ci->imdb) && !simkl_e_a_seguir(ci->imdb) &&
+      !cwo_conta_a_seguir(ci->imdb)) return 0;
   if (!cwo_data_curta(estreia, agoraMs, ajustes_idioma(), maiusc, quando, sizeof quando)) return 0;
   snprintf(out, n, maiusc ? i18n("ESTREIA %s") : i18n("Estreia %s"), quando);
   return 1;

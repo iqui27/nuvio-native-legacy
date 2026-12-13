@@ -1,6 +1,7 @@
 #!/bin/bash
 # #1083 S7: estreia futura do Continuar assistindo na Home M6 real (cartao e
-# destaque) e no card classico. Ver tests/home_m6_cw_estreia.c.
+# destaque) e no card classico, com relogio fixo, nos cenarios normal (pt),
+# virada (pt, data com ano) e longo (lituano). Ver tests/home_m6_cw_estreia.c.
 #   bash tests/home_m6_cw_estreia.sh [saida_png_dir]     (SANITIZE=1 ASan+UBSan)
 # Roda dentro do nuvio-build:2.1 (xvfb, GLES2 por software).
 set -euo pipefail
@@ -35,7 +36,8 @@ if [ "${SANITIZE:-0}" = 1 ]; then
   export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0:abort_on_error=1}"
   export UBSAN_OPTIONS="${UBSAN_OPTIONS:-print_stacktrace=1:halt_on_error=1}"
 fi
-wrap=(-Wl,--wrap=txt_linha_corta -Wl,--wrap=txt_tracking -Wl,--wrap=badge_desenhar -Wl,--wrap=m6_ativo)
+wrap=(-Wl,--wrap=txt_linha_corta -Wl,--wrap=txt_tracking -Wl,--wrap=badge_desenhar -Wl,--wrap=m6_ativo
+      -Wl,--wrap=time -Wl,--wrap=gfx_cor -Wl,--wrap=gfx_arte_cover -Wl,--wrap=txt_desenhar_alpha)
 jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 if ! printf '%s\n' "${sources[@]}" | xargs -P "$jobs" -I{} sh -c \
     'c="$1"; b="$2"; s="$3"; shift 3; "$c" -c "$s" -o "$b/$(echo "$s" | tr / _).o" "$@"' \
@@ -45,4 +47,9 @@ if ! printf '%s\n' "${sources[@]}" | xargs -P "$jobs" -I{} sh -c \
   cat "$build/build.log" >&2
   exit 1
 fi
-NUVIO_DADOS="$dados" "$build/t" "$SAIDA"
+rc=0
+for cenario in normal virada longo; do
+  rm -rf "$dados"; mkdir -p "$dados"
+  NUVIO_DADOS="$dados" "$build/t" "$SAIDA" "$cenario" || rc=1
+done
+exit $rc
