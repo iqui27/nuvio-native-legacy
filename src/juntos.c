@@ -93,6 +93,8 @@ static int fioLaco(void *u) {
            r.status < 0 ? "auth unavailable" : r.status ? "ok" : "failed");
     free(op.corpo);
     SDL_LockMutex(mtx);
+    // Cada POST de convite precisa de uma resposta para liberar os IDs em voo.
+    while (nCaixa == FILA && op.tipo == OP_CONVIDAR) SDL_CondWait(cond, mtx);
     if (nCaixa < FILA) caixa[nCaixa++] = r;
     else free(r.txt);
     SDL_UnlockMutex(mtx);
@@ -132,7 +134,12 @@ static int pedir(OpTipo tipo, const char *rota, const char *corpo, int get) {
   if (!fioVivo) {
     SDL_Thread *t = SDL_CreateThread(fioLaco, "nv-juntos", NULL);
     if (t) { SDL_DetachThread(t); fioVivo = 1; }
-    else printf("[juntos] http: worker creation failed\n");
+    else {
+      free(fila[--nFila].corpo);
+      SDL_UnlockMutex(mtx);
+      printf("[juntos] http: worker creation failed\n");
+      return 0;
+    }
   }
   SDL_CondSignal(cond);
   SDL_UnlockMutex(mtx);
@@ -156,6 +163,8 @@ static struct {
   char conv[JUNTOS_CONVIDADOS_MAX][96];
   int nConfirmados;
   char confirmados[JUNTOS_CONVIDADOS_MAX][96];
+  int nEmVoo;
+  struct { char id[96]; int tamanhoLote; } emVoo[JUNTOS_CONVIDADOS_MAX];
 } prep;
 // abrir o titulo (convidado / proximo episodio)
 static int abrirPedido, escolhendo, foraDoPlayer;
@@ -235,6 +244,7 @@ void juntos_tentar_reconectar(void) {
   if (!juntos_ativo()) return;
   fecharWs();
   gen++;
+  prep.nEmVoo = 0;
   bilhete[0] = 0;
   lobbyCaiu = 0;
   caiuEm = agoraPasso;
@@ -494,6 +504,8 @@ int juntos_convidar(const char *const *conv, int n) {
   char corpo[1600], e[200];
   int i, k;
   if (!juntos_pode_convidar_amigos() || !conv || n <= 0 || n > JUNTOS_CONVIDADOS_MAX) return 0;
+  for (i = 0; i < n; i++)
+    if (!conv[i] || !conv[i][0] || strlen(conv[i]) >= sizeof prep.conv[0]) return 0;
   // No server room yet (preparing, or POST /v1/sala in flight): queue; criarSala
   // or the OP_CRIAR reply sends them.
   if (!salaId[0] && (fase == JF_PREPARADO || fase == JF_CRIANDO)) {
@@ -506,12 +518,27 @@ int juntos_convidar(const char *const *conv, int n) {
     return 1;
   }
   if (!salaId[0]) return 0;
-  printf("[juntos] lobby: inviting %d friend(s)\n", n);
+  // O único fio HTTP devolve os lotes na ordem de envio. Guarde os IDs
+  // até a resposta, mesmo que a pessoa feche e reabra a gaveta.
+  int inicio = prep.nEmVoo, fim = inicio;
   k = snprintf(corpo, sizeof corpo, "{\"id\":\"%s\",\"convidados\":[", salaId);
-  for (i = 0; i < n && i < JUNTOS_CONVIDADOS_MAX && (size_t)k < sizeof corpo - 200; i++)
-    k += snprintf(corpo + k, sizeof corpo - (size_t)k, "%s\"%s\"", i ? "," : "", jsp_esc(e, sizeof e, conv[i]));
+  for (i = 0; i < n; i++) {
+    int j;
+    for (j = 0; j < fim; j++) if (!strcmp(prep.emVoo[j].id, conv[i])) break;
+    if (j < fim) continue;
+    if (fim == JUNTOS_CONVIDADOS_MAX) return 0;
+    int escritos = snprintf(corpo + k, sizeof corpo - k, "%s\"%s\"",
+                            fim > inicio ? "," : "", jsp_esc(e, sizeof e, conv[i]));
+    if (escritos < 0 || (size_t)escritos + 3 > sizeof corpo - k) return 0;
+    k += escritos;
+    snprintf(prep.emVoo[fim++].id, sizeof prep.emVoo[0].id, "%s", conv[i]);
+  }
+  if (fim == inicio) return 1;
   snprintf(corpo + k, sizeof corpo - (size_t)k, "]}");
-  return pedir(OP_CONVIDAR, "/v1/sala/convidar", corpo, 0);
+  if (!pedir(OP_CONVIDAR, "/v1/sala/convidar", corpo, 0)) return 0;
+  prep.emVoo[inicio].tamanhoLote = fim - inicio;
+  prep.nEmVoo = fim;
+  return 1;
 }
 
 void juntos_entrar_id(const char *id) {
@@ -754,6 +781,11 @@ static void resposta(Resp *r) {
       break;
     }
     case OP_CONVIDAR:
+      if (prep.nEmVoo) {
+        int n = prep.emVoo[0].tamanhoLote;
+        prep.nEmVoo -= n;
+        memmove(prep.emVoo, prep.emVoo + n, prep.nEmVoo * sizeof prep.emVoo[0]);
+      }
       if (ok) confirmarConvites(r->txt);
       printf("[juntos] invite: request completed status=%d\n", r->status);
       break;
@@ -881,6 +913,7 @@ void juntos_passo(Uint32 agora) {
     n = nCaixa;
     memcpy(lote, caixa, sizeof lote[0] * (size_t)n);
     nCaixa = 0;
+    if (n == FILA) SDL_CondSignal(cond);
     SDL_UnlockMutex(mtx);
     for (i = 0; i < n; i++) {
       if (lote[i].gen == gen) resposta(&lote[i]);

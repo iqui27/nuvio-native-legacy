@@ -171,12 +171,22 @@ int main(void) {
   resposta(&created);
   assert(nFila == 1 && fila[0].tipo == OP_CONVIDAR && strstr(fila[0].corpo, "\"friend1\""));
   assert(juntos_convite_confirmado("friend0") && !juntos_convite_confirmado(friend1));
+  // Repeated OK while the room's first invite is pending must not spend another POST.
+  juntos_convidar(&friend1, 1);
+  juntos_convidar(&friend1, 1);
+  assert(nFila == 1 && !juntos_convite_confirmado(friend1));
+  const char *friend2 = "friend2";
+  assert(juntos_convidar(&friend2, 1) && nFila == 2);
   Resp delivery = { .tipo = OP_CONVIDAR, .status = 404, .txt = "{\"convidados\":[\"friend1\"]}" };
   resposta(&delivery);
   assert(!juntos_convite_confirmado(friend1));
+  juntos_convidar(&friend2, 1);
+  assert(nFila == 2);
+  assert(juntos_convidar(&friend1, 1) && nFila == 3);
   delivery.status = 0;
   delivery.txt = NULL;
   resposta(&delivery);
+  assert(juntos_convidar(&friend2, 1) && nFila == 4);
   assert(!juntos_convite_confirmado(friend1));
   delivery.status = 200;
   delivery.txt = "{\"convidados\":[]}";
