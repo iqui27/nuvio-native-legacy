@@ -211,7 +211,10 @@ static int priorDoTipo(int tipo) {
 //   - na fila ele fica DEPOIS dos P1 de verdade (addon, conta, reproducao) e
 //     antes dos P2/P3 (classeFila); com a fila cheia, nunca tira um P1 real;
 //   - ele nao fura a acao do usuario, e a acao o fura;
-//   - ele nunca fica na tela com uma acao esperando na fila (cederAcao).
+//   - ele nunca fica na tela com uma acao esperando na fila (cederAcao, ao
+//     fim de toda entrada e em proximo), nem quando muda na propria tela;
+//   - com a fila cheia, a acao aceita nao e despejada (rankDespejo): sem
+//     vaga, sai o aviso passivo; nunca um P1 real.
 // Um P1 de verdade continua sem ser furado pela acao.
 static int redePassiva(const Aviso *a) {
   return !strcmp(a->chave, "rede") && a->prior == ILHA_P1;
@@ -219,6 +222,12 @@ static int redePassiva(const Aviso *a) {
 static int acaoDoUsuario(const Aviso *a) { return !strcmp(a->chave, SALVAR_CHAVE); }
 // A classe na fila: P1 real (2) < "Sem internet" passivo (3) < P2 (4) < P3 (6).
 static int classeFila(const Aviso *a) { return redePassiva(a) ? 3 : a->prior * 2; }
+// Quem sai da fila cheia: o de rank mais alto (o mais novo entre iguais).
+// P1 real (4) < acao do usuario (5) < "Sem internet" passivo (6) < P2 (8) < P3 (12).
+static int rankDespejo(const Aviso *a) {
+  if (acaoDoUsuario(a) && a->prior > ILHA_P1) return 5;
+  return redePassiva(a) ? 6 : a->prior * 4;
+}
 
 const char *ilha_forte(char *dst, size_t tam, const char *s) {
   snprintf(dst, tam, ILHA_FORTE "%s" ILHA_FORTE, s ? s : "");
@@ -233,12 +242,17 @@ static int esperando(void) {
 }
 
 // Entra na fila na ORDEM DE PRIORIDADE (P1 na frente), chegada dentro dela.
-// Cheia: sai o ultimo (a prioridade mais baixa e mais nova); se o que chega e
-// ainda mais baixo que ele, quem fica de fora e o que chega.
+// Cheia: sai o de rankDespejo mais alto (sem acao nem aviso passivo na fila,
+// e o ultimo: a prioridade mais baixa e mais nova); se o que chega e ainda
+// mais baixo que ele, quem fica de fora e o que chega.
 static void enfileirar(const Aviso *a) {
-  int i, c = classeFila(a);
+  int i, v = 0, c = classeFila(a);
   if (nFila == FILA) {
-    if (classeFila(&fila[FILA - 1]) < c) return;
+    for (i = 1; i < nFila; i++)
+      if (rankDespejo(&fila[i]) > rankDespejo(&fila[v]) ||
+          (rankDespejo(&fila[i]) == rankDespejo(&fila[v]) && fila[i].ordem > fila[v].ordem)) v = i;
+    if (rankDespejo(&fila[v]) < rankDespejo(a)) return;
+    memmove(fila + v, fila + v + 1, sizeof fila[0] * (size_t)(nFila - v - 1));
     nFila--;
   }
   for (i = nFila; i > 0 && (classeFila(&fila[i - 1]) > c ||
@@ -265,16 +279,17 @@ static void tirarRede(const Aviso *novo) {
 // A ACAO DO USUARIO NAO ESPERA O "SEM INTERNET": se ele esta na tela e ha
 // uma acao na fila (a rede caiu com ela pendente, ou ela chegou atras de um
 // P1 de verdade que ja saiu), ela entra ja e ele volta para a fila.
-static void cederAcao(void) {
+static int cederAcao(void) {
   int i;
   Aviso a;
-  if (!temCur || !redePassiva(&cur)) return;
+  if (!temCur || !redePassiva(&cur)) return 0;
   for (i = 0; i < nFila && !acaoDoUsuario(&fila[i]); i++) {}
-  if (i == nFila) return;
+  if (i == nFila) return 0;
   a = fila[i];
   memmove(fila + i, fila + i + 1, sizeof fila[0] * (size_t)(nFila - i - 1));
   nFila--;
   tirarRede(&a);
+  return 1;
 }
 
 // OS AVISOS DA CENTRAL QUE ESPERAM VIRAM UM SO. Chamado a cada entrada: com
@@ -299,7 +314,7 @@ static void juntarCentral(void) {
   enfileirar(&m);
 }
 
-void ilha_avisar_ex(const IlhaAvisoEx *e) {
+static void avisarEx(const IlhaAvisoEx *e) {
   static unsigned seq;
   Aviso a;
   int i;
@@ -359,7 +374,6 @@ void ilha_avisar_ex(const IlhaAvisoEx *e) {
   if (a.prior == ILHA_P1 && cur.prior > ILHA_P1 && !(redePassiva(&a) && acaoDoUsuario(&cur))) {
     if (!cur.grupo) enfileirar(&cur);
     cur = a; curAte = 0;
-    cederAcao();
     juntarCentral();
     return;
   }
@@ -373,6 +387,14 @@ void ilha_avisar_ex(const IlhaAvisoEx *e) {
   }
   enfileirar(&a);
   juntarCentral();
+}
+
+// Toda entrada termina com o invariante: o "Sem internet" nao fica na tela
+// com uma acao esperando — nem quando e ele que muda na propria tela (o
+// "Internet de volta" virando "Sem internet" de novo, com o Salvar na fila).
+void ilha_avisar_ex(const IlhaAvisoEx *e) {
+  avisarEx(e);
+  if (cederAcao()) ilha_ok_cancelar();
 }
 
 void ilha_avisar(const char *chave, int tipo, const char *icone,

@@ -24,6 +24,11 @@
 //      nenhum P1 real da fila;
 //   9. (R2) reconexao com a acao na tela: o "Internet de volta" (P3) nao
 //      passa na frente de um P1 real nem de um P2 que esperavam.
+//  10. (R3) segunda queda com o "Internet de volta" NA TELA e a acao na fila:
+//      o "Sem internet" cede a vez (com o saldo da hora); fila cheia (6 P2 ou
+//      6 P1) na queda: a acao aceita nao e despejada;
+//  11. (R3) estresse deterministico: o "Sem internet" nunca fica na tela com
+//      uma acao esperando, e nenhuma acao aceita ou P1 real some sem aparecer.
 #include "ilha.h"
 #include "ilhaacao.h"
 #include "ilhasinais.h"
@@ -398,6 +403,101 @@ static void cenarioDesfazer(const char *nome, void (*acao)(void), int qual, cons
   CHECA(semInternetNaTela(), m);
 }
 
+// ESTRESSE DETERMINISTICO (cenario 11). Operacoes ao acaso (semente fixa):
+// queda/volta da rede, P1 reais, P2, P3, as tres acoes e o tempo passando.
+// A cada operacao e a cada quadro:
+//   I1. offline, o "Sem internet" nunca esta na tela com uma acao na fila;
+//   I2. uma acao aceita (ilha_tem logo depois) aparece antes de sumir;
+//   I3. um P1 real aceito aparece antes de sumir. Para nao medir a lotacao
+//       entre P1 (sai o P1 mais novo; regra antiga), so entra P1 novo com no
+//       maximo 4 P1 esperando.
+// No fim a rede volta e tudo que esperava tem que aparecer.
+#define EST_P1 8
+static unsigned estSemente = 20261213u;
+static unsigned estAcaso(unsigned n) { estSemente = estSemente * 1103515245u + 12345u; return (estSemente >> 16) % n; }
+static int estP1Pend[EST_P1], estAcaoPend, estQuadrosRede, estViolou[3];
+static const char *estOnde;
+
+static void estVerificar(void) {
+  char ch[8];
+  int k;
+  for (k = 0; k < EST_P1; k++) {
+    if (!estP1Pend[k]) continue;
+    snprintf(ch, sizeof ch, "s1-%d", k);
+    if (VEZ(ch)) estP1Pend[k] = 0;
+    else if (!ilha_tem(ch)) {
+      estP1Pend[k] = 0;
+      if (!estViolou[2]++) printf("  estresse I3 (%s): P1 %s sumiu sem aparecer\n", estOnde, ch);
+    }
+  }
+  if (estAcaoPend) {
+    if (VEZ(ILHA_ACAO_CHAVE)) estAcaoPend = 0;
+    else if (!ilha_tem(ILHA_ACAO_CHAVE)) {
+      estAcaoPend = 0;
+      if (!estViolou[1]++) printf("  estresse I2 (%s): acao aceita sumiu sem aparecer\n", estOnde);
+    }
+  }
+  if (stubOffline && estQuadrosRede > 0 && VEZ("rede") && ilha_tem(ILHA_ACAO_CHAVE))
+    if (!estViolou[0]++) printf("  estresse I1 (%s): 'Sem internet' na tela com acao na fila\n", estOnde);
+}
+static void estQuadros(int n) {
+  int i;
+  for (i = 0; i < n; i++) { quadros(1); estQuadrosRede++; estVerificar(); }
+}
+static int estP1Esperando(void) {
+  int k, n = 0;
+  for (k = 0; k < EST_P1; k++) n += estP1Pend[k];
+  return n;
+}
+
+static void estresse(void) {
+  char ch[8];
+  int op, k;
+  sessaoLimpa();
+  memset(estP1Pend, 0, sizeof estP1Pend);
+  estAcaoPend = 0; estQuadrosRede = 1;
+  for (op = 0; op < 4000; op++) {
+    unsigned r = estAcaso(100);
+    estOnde = "operacao";
+    if (r < 10) { redeFora(!stubOffline); estQuadrosRede = 0; }
+    else if (r < 25) {
+      k = (int)estAcaso(EST_P1);
+      snprintf(ch, sizeof ch, "s1-%d", k);
+      if (!ilha_tem(ch) && estP1Esperando() <= 4) {
+        ilha_avisar(ch, ILHA_ERRO, "aj_puzzle", ch, 1000u + estAcaso(6000u), 0);
+        if (ilha_tem(ch) && !VEZ(ch)) estP1Pend[k] = 1;
+      }
+    } else if (r < 40) {
+      snprintf(ch, sizeof ch, "s2-%u", estAcaso(8));
+      ilha_avisar(ch, ILHA_ACENTO, "sino", ch, 1000u + estAcaso(6000u), 0);
+    } else if (r < 50) {
+      snprintf(ch, sizeof ch, "s3-%u", estAcaso(8));
+      ilha_avisar(ch, ILHA_INFO, "sino", ch, 1000u + estAcaso(6000u), 0);
+    } else if (r < 65) {
+      unsigned qual = estAcaso(3);
+      if (qual == 0) naoPraMim(); else if (qual == 1) salvar(); else assistido();
+      estAcaoPend = ilha_tem(ILHA_ACAO_CHAVE) && !VEZ(ILHA_ACAO_CHAVE);
+    } else if (r < 90) {
+      estVerificar();
+      estQuadros(1 + (int)estAcaso(120));
+      continue;
+    } else {
+      estVerificar();
+      estQuadros(1 + (int)estAcaso(8) * 1000 / 16);
+      continue;
+    }
+    estVerificar();
+  }
+  estOnde = "fim";
+  if (stubOffline) { redeFora(0); estQuadrosRede = 0; }
+  estQuadros(150 * 1000 / 16);
+  CHECA(!estViolou[0], "11: estresse I1 ('Sem internet' nunca na tela com acao esperando)");
+  CHECA(!estViolou[1], "11: estresse I2 (acao aceita sempre aparece)");
+  CHECA(!estViolou[2], "11: estresse I3 (P1 real aceito sempre aparece)");
+  CHECA(!estAcaoPend && !estP1Esperando() && !ilha_esperando(), "11: no fim, com a rede de volta, tudo apareceu");
+  printf("  estresse: I1=%d I2=%d I3=%d violacoes\n", estViolou[0], estViolou[1], estViolou[2]);
+}
+
 int main(void) {
   anim_politica_reduzida = 1;
   farolilha_relogio(relSeg, relMs);
@@ -580,6 +680,92 @@ int main(void) {
   CHECA(VEZ("aviso-p2"), "9b: o 'Internet de volta' (P3) desce para depois do P2");
   segundos(7);
   CHECA(VEZ("rede"), "9b: e vem depois dele");
+
+  // --- 10. (R3) segunda queda / fila cheia na queda -------------------------
+  //    10a. dois P1 de 6 s; queda e volta durante o primeiro: "Internet de
+  //         volta" na tela depois deles; Salvar espera; a rede cai de novo.
+  sessaoLimpa();
+  ilha_avisar("k0", ILHA_ERRO, "aj_puzzle", "k0", 6000u, 0);
+  ilha_avisar("k1", ILHA_ERRO, "aj_puzzle", "k1", 6000u, 0);
+  redeFora(1); quadros(40);
+  redeFora(0); quadros(40); segundos(12);
+  CHECA(VEZ("rede") && !stubOffline, "10a: 'Internet de volta' na tela");
+  restaurado[1][0] = 0;
+  salvar(); quadros(10);
+  CHECA(ilha_tem(ILHA_ACAO_CHAVE), "10a: Salvar aceito (esperando o de volta)");
+  {
+    Uint32 queda = msAgora;
+    redeFora(1); quadros(2);
+    CHECA(VEZ(ILHA_ACAO_CHAVE) && ilha_tem("rede"), "10a: a nova queda cede a vez a acao");
+    quadros(40);
+    CHECA(desfazerPelaPilula() && !strcmp(restaurado[1], "tt0000002"), "10a: Desfazer acessivel e restaura");
+    segundos(8);
+    CHECA(semInternetNaTela(), "10a: depois, o 'Sem internet'");
+    msAgora = queda + 59u * 60u * 1000u; quadros(2);
+    CHECA(semInternetNaTela(), "10a: com o saldo da hora (ainda aos 59 min)");
+    msAgora = queda + 61u * 60u * 1000u; quadros(2);
+    CHECA(!ilha_tem("rede"), "10a: e vence na hora (nao recomeca)");
+  }
+  //    10b. seis P2: um na tela, cinco e "Nao e para mim" na fila cheia; a
+  //         queda repoe o P2 interrompido sem despejar a acao.
+  sessaoLimpa();
+  {
+    char ch[8];
+    int k;
+    for (k = 0; k < 6; k++) {
+      snprintf(ch, sizeof ch, "p2-%d", k);
+      ilha_avisar(ch, ILHA_ACENTO, "sino", ch, 6000u, 0);
+    }
+    quadros(40);
+    restaurado[0][0] = 0;
+    naoPraMim();
+    CHECA(ilha_tem(ILHA_ACAO_CHAVE) && ilha_esperando() == 6, "10b: acao aceita na fila cheia (5 P2 + acao)");
+    offlineNaTela();
+    CHECA(VEZ(ILHA_ACAO_CHAVE) && ilha_ok_aviso(), "10b: na queda a acao vai para a tela, interativa");
+    CHECA(desfazerPelaPilula() && !strcmp(restaurado[0], "tt0000001"), "10b: Desfazer restaura");
+  }
+  //    10c. seis P1: um na tela, cinco e Salvar na fila cheia; a queda nao
+  //         despeja a acao (nem um P1): sem vaga, o aviso passivo fica de fora.
+  sessaoLimpa();
+  {
+    char ch[8];
+    int k, todos = 1;
+    for (k = 0; k < 6; k++) {
+      snprintf(ch, sizeof ch, "p1-%d", k);
+      ilha_avisar(ch, ILHA_ERRO, "aj_puzzle", ch, 6000u, 0);
+    }
+    quadros(40);
+    restaurado[1][0] = 0;
+    salvar();
+    CHECA(ilha_tem(ILHA_ACAO_CHAVE) && ilha_esperando() == 6, "10c: acao aceita na fila cheia (5 P1 + acao)");
+    offlineNaTela();
+    for (k = 0; k < 6; k++) { snprintf(ch, sizeof ch, "p1-%d", k); todos = todos && ilha_tem(ch); }
+    CHECA(todos && ilha_tem(ILHA_ACAO_CHAVE), "10c: na queda ficam os seis P1 e a acao");
+    segundos(36);
+    CHECA(VEZ(ILHA_ACAO_CHAVE) && ilha_ok_aviso(), "10c: depois dos P1, a acao interativa");
+    CHECA(desfazerPelaPilula() && !strcmp(restaurado[1], "tt0000002"), "10c: Desfazer restaura");
+  }
+  //    10d. com a vaga, a acao que chega a fila cheia (5 P1 + "Sem internet")
+  //         tira o aviso passivo, nunca um P1.
+  sessaoLimpa();
+  {
+    char ch[8];
+    int k, todos = 1;
+    ilha_avisar("p1-0", ILHA_ERRO, "aj_puzzle", "p1-0", 6000u, 0);
+    quadros(40);
+    redeFora(1); quadros(2);
+    for (k = 1; k < 6; k++) {
+      snprintf(ch, sizeof ch, "p1-%d", k);
+      ilha_avisar(ch, ILHA_ERRO, "aj_puzzle", ch, 6000u, 0);
+    }
+    CHECA(VEZ("p1-0") && ilha_tem("rede") && ilha_esperando() == 6, "10d: P1 na tela, 5 P1 + 'Sem internet' na fila");
+    assistido();
+    for (k = 0; k < 6; k++) { snprintf(ch, sizeof ch, "p1-%d", k); todos = todos && ilha_tem(ch); }
+    CHECA(todos && ilha_tem(ILHA_ACAO_CHAVE), "10d: a acao entra sem tirar P1 (sai o aviso passivo)");
+  }
+
+  // --- 11. (R3) estresse: invariantes a cada operacao e a cada quadro --------
+  estresse();
 
   if (falhas) { printf("ilha_acao_offline: %d falha(s)\n", falhas); return 1; }
   printf("ilha_acao_offline: tudo ok\n");
