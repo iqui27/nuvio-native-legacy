@@ -1,4 +1,5 @@
 #include "gfx.h"
+#include "logotitulo.h"
 // DUBLE do tex_cache para tests/home.sh, que linka home.c sem SDL nem GL.
 //
 // arte_hero_do_item (home.c) pergunta ao cache se o still do episodio falhou
@@ -32,6 +33,14 @@ __attribute__((weak)) void gfx_sombra_caixa_sob(GfxRect card, float raioPx, floa
 __attribute__((weak)) int gfx_opt_a3_ativo(void) { return 0; }
 __attribute__((weak)) int gfx_recorte_home;
 __attribute__((weak)) int gfx_sombra_larga;
+__attribute__((weak)) float gfx_px_por_unidade(void) { return 1.0f; }
+__attribute__((weak)) int logotitulo_desenhar(const CatItem *item, const char *nome, TxtEstilo estilo,
+                                             float x, float y, float maxW, float maxH,
+                                             float largTexto, float alfa) {
+  (void)item; (void)nome; (void)estilo; (void)x; (void)y;
+  (void)maxW; (void)maxH; (void)largTexto; (void)alfa;
+  return 0;
+}
 __attribute__((weak)) unsigned long long gfx_modos_desligados;
 __attribute__((weak)) int gfx_transformado(void) { return 0; }
 __attribute__((weak)) void gfx_furo_definir(const GfxRect *furo) { (void)furo; }
