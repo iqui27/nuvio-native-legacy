@@ -32,6 +32,8 @@ int ajustes_audio_externo(void) { return enabled; }
 void ajustes_modo_noite_definir(int n) { (void)n; }
 int ajustes_audio_externo_avisar_grande(void) { return 1; }
 int ajustes_audio_externo_ocultar_fora_cache(void) { return 1; }
+int ajustes_audio_externo_ocultar_copias(void) { return 1; }
+int ajustes_audio_externo_ordem_addon(void) { return 0; }
 int ajustes_dts_desligado(void) { return off; }
 int ajustes_idioma(void) { return 0; }
 const char *ling_audio(void) { return "en"; }

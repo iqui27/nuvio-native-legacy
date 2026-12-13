@@ -500,6 +500,7 @@ int ajustes_audio_externo_so_audio(void) { return 0; }
 int ajustes_classif_player(void) { return 0; }
 int ajustes_cw_concluido(void) { return 0; }
 int ajustes_legenda_sync_audio(void) { return 0; }
+int ajustes_legenda_sync_audio_movel(void) { return 0; }
 int ajustes_legenda_sync_auto(void) { return 0; }
 int ajustes_legenda_temporaria(void) { return 0; }
 int ajustes_livetv_resolucao(void) { return 0; }

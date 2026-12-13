@@ -210,12 +210,6 @@ static int ehAss(const VideoFaixa *f) {
   return f && (!strncmp(f->codec, "S_TEXT/ASS", 10) || !strncmp(f->codec, "S_TEXT/SSA", 10));
 }
 
-// S3: the Settings rows for these two "From another source" options come with
-// the Settings slice; until then their defaults apply (one row per file, sorted
-// for audio).
-__attribute__((weak)) int ajustes_audio_externo_ocultar_copias(void) { return 1; }
-__attribute__((weak)) int ajustes_audio_externo_ordem_addon(void) { return 0; }
-
 // #421: texto embutido usa o mesmo overlay das externas. Android ja recebe
 // os cues do Media3; la so ASS continua pelo colhedor.
 #ifdef NV_ANDROID
