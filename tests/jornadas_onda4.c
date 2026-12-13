@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "caca.h"
+#include "spotpessoa.h"
 #include "cacavisto.h"
 #include "catalogo.h"
 #include "colecoes.h"
@@ -92,7 +93,25 @@ int dados_gravar(const char *nome, const char *s) {
 }
 
 const char *sessao_usuario(void) { return gConta; }
+const ContaPerfil *perfis_item_ativo(void) { return NULL; }
+int ajustes_relogio_ligado(void) { return 0; }
+void plrilha_hora_atual(char *s, size_t n) { snprintf(s,n,"12:00"); }
 int perfis_ativo(void) { return gPerfil; }
+static char consultaTeste[96];
+void spotpessoa_pedir(const char *q, unsigned agora) {
+  (void)agora;
+  snprintf(consultaTeste, sizeof consultaTeste, "%s", q);
+}
+void spotpessoa_atualizar(unsigned agora) { (void)agora; }
+int spotpessoa_n(const char *q) { return !strcmp(q, "gre") ? 1 : 0; }
+int spotpessoa_item(const char *q, int i, SpotPessoa *p) {
+  if (i || !spotpessoa_n(q)) return 0;
+  *p = (SpotPessoa){ .tmdb = 45400, .nome = "Greta Gerwig" };
+  return 1;
+}
+unsigned spotpessoa_geracao(void) { return 1; }
+float ajustes_acento_tinta(float *r, float *g, float *b) { *r = *g = *b = .5f; return 1; }
+TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return TXT_BODY; }
 int ajustes_conquistas(void) { return gConqLig; }
 int ajustes_conquistas_aviso(void) { return gAvisoLig; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
@@ -193,6 +212,7 @@ int diario_nome(const char *id, char *tit, size_t tt, int *ano, char *poster, si
 }
 unsigned diario_geracao(int perfil) { (void)perfil; return gDiarioGen; }
 
+int cat_n(void) { return gNFilms; }
 int cat_indice_por_imdb(const char *imdb) {
   if (!imdb) return -1;
   for (int i = 0; i < gNFilms; i++) if (!strcmp(gFilms[i].imdb, imdb)) return i;
@@ -314,6 +334,12 @@ float gfx_escala_ui(void) { return 1.0f; }
 float gfx_escala_txt_entrar(void) { return 1.0f; }
 void  gfx_escala_sair(float anterior) { (void)anterior; }
 float gfx_escala_tela_txt(void) { return 1.0f; }
+float gfx_tex_aspect_atual;
+float tex_aspecto(const char *p) { (void)p; return 1; }
+int gfx_efeitos_minimos(void) { return 0; }
+GLuint gfx_desfocado_tela(GLuint src, const char *chave, float raio) {
+  (void)src; (void)chave; (void)raio; return 0;
+}
 int   ajustes_vidro(void) { return 0; }
 void  gfx_sombra_sob(GfxRect s, float f, float p, float ra, float cr, float cg, float cb,
                      float ca, GfxRect pain, float rp, float ap) {
@@ -518,11 +544,42 @@ static void teste_sugestoes_e_jornadas_hub(void) {
   const CqEntrada *e = cqregra_buscar(&s, "trilha:oscar-melhor-filme");
   assert(e && e->familia == CQ_FAM_PREMIO && e->vistos == 3 && e->total == 98);
 
-  // + Cacar pessoa dispara pediuBusca uma vez.
-  foco = B_JOR_CACAR;
-  ok();
-  assert(conquistas_pediu_busca() == 1);
-  assert(conquistas_pediu_busca() == 0);
+  // Caminho real com controle remoto e teclado fisico, sem mudar a tela do app.
+  conquistas_abrir();
+  assert(foco == B_JOR_VER);
+  tecla(SDLK_UP);
+  assert(foco == T_HUB_CONQ);
+  tecla(SDLK_RIGHT);
+  assert(!strcmp(conquistas_foco_chave(), "acao:cacar"));
+  tecla(SDLK_RETURN);
+  assert(conquistas_aberto() && conquistas_vista() == CONQUISTAS_VISTA_BUSCA);
+  assert(!strcmp(conquistas_foco_chave(), "busca:tecla:a"));
+  conferir_geometria("cacar-vazio");
+  SDL_Event digitar = { .type = SDL_TEXTINPUT };
+  snprintf(digitar.text.text, sizeof digitar.text.text, "gre");
+  conquistas_evento(&digitar);
+  for (int i = 0; i < 7; ++i) tecla(SDLK_RIGHT);
+  assert(!strcmp(conquistas_foco_chave(), "pessoa:45400"));
+  conferir_geometria("cacar-pessoa");
+  tecla(SDLK_ESCAPE);
+  assert(conquistas_aberto() && !strcmp(conquistas_foco_chave(), "acao:cacar"));
+
+  for (int papel = 0; papel < 2; papel++) {
+    tecla(SDLK_RETURN);
+    conquistas_evento(&digitar);
+    for (int i = 0; i < 7; i++) tecla(SDLK_RIGHT);
+    tecla(SDLK_RETURN);
+    assert(!strcmp(conquistas_foco_chave(), "papel:direcao"));
+    if (papel) tecla(SDLK_RIGHT);
+    tecla(SDLK_RETURN);
+    assert(view == V_JDET && caca_n() == 2);
+    assert(caca_info(jorIdx, &info) && info.alvo == 45400);
+    assert(info.tipo == (papel ? CACA_ATUACAO : CACA_DIRECAO));
+    tecla(SDLK_ESCAPE);
+    assert(!strcmp(conquistas_foco_chave(), "acao:cacar"));
+    caca_parar(1);
+    conquistas_atualizar(1.f / 60, SDL_GetTicks());
+  }
 
   // Reabre e verifica modal "+ Nova trilha / Colecao" e paginacao entre 2 ativas.
   conquistas_abrir_jornadas(-1);
@@ -534,13 +591,25 @@ static void teste_sugestoes_e_jornadas_hub(void) {
   ok();
   assert(modalNova == 0 && caca_n() == 2);
   conferir_geometria("jornadas-2-ativas");
-  foco = B_JOR_PROX;
+  foco = B_JOR_ANT;
   int antesJ = jorIdx;
   ok();
   assert(jorIdx != antesJ);
-  foco = B_JOR_ANT;
+  foco = B_JOR_PROX;
   ok();
   assert(jorIdx == antesJ);
+
+  // A primeira caca desaparece entre quadros. A segunda muda de indice.
+  conquistas_abrir_jornadas(1);
+  char antes[192];
+  snprintf(antes, sizeof antes, "%s", conquistas_foco_chave());
+  caca_parar(0);
+  assert(!strcmp(antes, conquistas_foco_chave()));
+  conquistas_atualizar(1.f / 60, SDL_GetTicks());
+  assert(jorIdx == 0 && view == V_JDET && !strcmp(antes, conquistas_foco_chave()));
+  caca_parar(0);
+  conquistas_atualizar(1.f / 60, SDL_GetTicks());
+  assert(view == V_HUB && !strcmp(conquistas_foco_chave(), "acao:cacar"));
 
   printf("ok sugestoes do Diario, iniciar e focar jornada\n");
 }
@@ -569,10 +638,10 @@ static void teste_transicoes_e_filtro_ganhas(void) {
   for (int i = 0; i < nvis; i++) assert(st.e[vis[i]].nivel >= 1);
   conferir_geometria("conquistas-ganhas");
 
-  // Interage com botao de decada no Mapa.
-  foco = B_DEC0 + 5; // 1970
-  ok();
-  assert(mapaDecada == 5);
+  // O mapa e seus alvos pertencem a Sobre voce (H-08).
+  int ids[MAX_ITENS]; GfxRect rects[MAX_ITENS];
+  int n = conquistas_teste_itens(ids, rects, MAX_ITENS);
+  for (int i = 0; i < n; i++) assert(ids[i] < 40 || ids[i] > 50);
 
   // Abre detalhe 5 niveis e volta.
   foco = C_CARD0;
@@ -595,6 +664,13 @@ static void teste_transicoes_e_filtro_ganhas(void) {
   ok();
   assert(hubSub == HUB_JORNADAS);
 
+  tecla(SDLK_RIGHT);
+  assert(hubSub == HUB_CONQUISTAS && foco == T_HUB_CONQ);
+  tecla(SDLK_LEFT);
+  assert(hubSub == HUB_JORNADAS && foco == T_HUB_JOR);
+  conquistas_ocultar();
+  conquistas_abrir();
+  assert(hubSub == HUB_JORNADAS);
   printf("ok transicoes Jornadas/Conquistas/Detalhe e filtro Ganhas\n");
 }
 
@@ -630,7 +706,7 @@ static void teste_detalhe_rail_e_switches(void) {
   GfxRect rAntes = r_filme_card(jdetProxMapIdx - 1);
   GfxRect rProx  = r_filme_card(jdetProxMapIdx);
   GfxRect rDepois = r_filme_card(jdetProxMapIdx + 1);
-  assert(rProx.x >= MG && rProx.x + rProx.w <= MG + largura);
+  assert(rProx.x >= 72 && rProx.x + rProx.w <= 72 + RAIL_W);
   assert(rAntes.x < rProx.x && rAntes.x + rAntes.w > 0.0f);
   assert(rDepois.x > rProx.x);
 
@@ -719,7 +795,7 @@ static void teste_aviso_pos_creditos(void) {
   while (caca_n() > 0) caca_parar(0);
   conquistas_teste_esquecer();
 
-  // Caso 1: conquistas_aviso_armar abre aviso com selo 3D e Voltar dispensa.
+  // Caso 1: conquistas_aviso_armar abre aviso com selo 3D e deixa o input passar.
   CqEstado s;
   memset(&s, 0, sizeof s);
   cqregra_registrar(&s, "trilha:oscar-melhor-filme", CQ_FAM_PREMIO,
@@ -728,7 +804,7 @@ static void teste_aviso_pos_creditos(void) {
   conquistas_aviso_armar();
   assert(conquistas_aviso_aberto() == 1);
   assert(strstr(avTitulo, "Nível 2") && strstr(avTitulo, "Metade"));
-  assert(strstr(avSub, "Voltar dispensa"));
+  assert(!strstr(avSub, "Voltar dispensa"));
   conquistas_aviso_desenhar();
 
   // Disparo simultaneo em caca.c nao pode duplicar popup enquanto aviso estiver ativo.
@@ -754,8 +830,23 @@ static void teste_aviso_pos_creditos(void) {
   SDL_Event esc = {0};
   esc.type = SDL_KEYDOWN;
   esc.key.keysym.sym = SDLK_ESCAPE;
-  assert(conquistas_aviso_evento(&esc) == 1);
+  assert(!conquistas_aviso_evento(&esc));
+  esc.type = SDL_KEYUP;
+  assert(!conquistas_aviso_evento(&esc));
+  assert(conquistas_aviso_aberto());
+  conquistas_atualizar(6.0f, SDL_GetTicks());
   assert(conquistas_aviso_aberto() == 0);
+
+  cqd_carregar(&s);
+  cqregra_registrar(&s, "dir:180", CQ_FAM_DIRETOR, "A", 2, 3, 6, 1710000001L);
+  cqregra_registrar(&s, "ator:181", CQ_FAM_DIRETOR, "B", 1, 1, 6, 1710000002L);
+  cqd_gravar(&s);
+  conquistas_aviso_armar();
+  assert(conquistas_aviso_aberto() && nAvEmblemas == 2);
+  assert(strstr(avTitulo, "2 conquistas novas"));
+  assert(!conquistas_aviso_evento(&esc));
+  cqd_carregar(&s);
+  assert(!cqregra_pendentes(&s));
 
   // Caso 2: se caca disparou primeiro recentemente, conquistas_aviso_armar nao duplica.
   conquistas_teste_esquecer();

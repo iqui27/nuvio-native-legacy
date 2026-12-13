@@ -9672,9 +9672,8 @@ void app_atualizar(float dt, Uint32 agora) {
     atomic_store_explicit(&perfilCarga, 0, memory_order_release);
   }
   if (tela == TELA_PERFIL && perfil_pediu_atualizar()) pedirPerfil();
-  if (tela == TELA_PERFIL && perfil_pediu_conquistas()) {
+  if (tela == TELA_PERFIL && (perfil_pediu_conquistas() || perfil_pediu_caca())) {
     ponteiro_ocultar();
-    cqd_sincronizar_servidor();
     conquistas_abrir();
   }
   { char chave[96];
@@ -9702,12 +9701,6 @@ void app_atualizar(float dt, Uint32 agora) {
         desc_pedir_titulo_semente(si, cf.tmdb, "movie", cf.titulo, ano, seed.poster);
       }
     } }
-  if (conquistas_pediu_busca()) {
-    conquistas_ocultar();
-    if (detail_aberto()) detail_fechar_seco();
-    trocarTela(TELA_BUSCA);
-    menu_definir_destino(MENU_BUSCAR);
-  }
   { CqPasso passo;
     if (trilhas_pediu_titulo(&passo)) {
       int indice = cat_indice_por_imdb_tipo(passo.imdb, "movie");
@@ -9901,11 +9894,6 @@ void app_atualizar(float dt, Uint32 agora) {
           menu_definir_destino(MENU_AJUSTES);
         }
       }
-    }
-    if (tela == TELA_PERFIL && perfil_pediu_caca()) {
-      ponteiro_ocultar();
-      cqd_sincronizar_servidor();
-      conquistas_abrir_jornadas(-1);
     }
     if (tela == TELA_PERFIL && perfil_pediu_diario()) {
       int pAno = 0, pMes = 0;
