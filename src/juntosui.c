@@ -332,6 +332,11 @@ void juntosui_shot_reset(void) {
   nAmigos = 0;
 }
 void juntosui_shot_hora(const char *hhmm) { snprintf(shotHora, sizeof shotHora, "%s", hhmm ? hhmm : ""); }
+void juntosui_shot_instante(Uint32 agora) {
+  agoraUlt = agora;
+  // Back reverte a abertura no instante da tecla, antes da atualização da Ilha.
+  if (forma.tipo && !forma.fechando) atualizarForma();
+}
 void juntosui_shot_perfil(const char *inicial) { snprintf(shotInicial, sizeof shotInicial, "%s", inicial ? inicial : ""); }
 void juntosui_shot_meta(const char *logoCaminho, const char *metaLinha) {
   snprintf(shotLogo, sizeof shotLogo, "%s", logoCaminho ? logoCaminho : "");

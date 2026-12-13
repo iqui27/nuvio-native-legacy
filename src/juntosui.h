@@ -84,6 +84,7 @@ void juntosui_shot_arte(const char *caminho);
 void juntosui_shot_contagem(int n);
 void juntosui_shot_reset(void);
 void juntosui_shot_hora(const char *hhmm);
+void juntosui_shot_instante(Uint32 agora);
 void juntosui_shot_perfil(const char *inicial);
 void juntosui_shot_meta(const char *logoCaminho, const char *metaLinha);
 void juntosui_shot_arte_fundo(int ligado);

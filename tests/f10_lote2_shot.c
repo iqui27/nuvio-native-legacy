@@ -563,6 +563,7 @@ static void conferirQuadro(Motion id, int q) {
     // P5c, a saída e o repouso com Rafa usam o relógio da sala.
     assert(!plrilha_rect(NULL));
   }
+  if (id == M8 && q == 15 && anim_politica_reduzida) assert(plrilha_rect(NULL));
   if (id == M8 && q == 68) assert(juntosui_aberta() && juntosui_shot_foco_atual() == 0);
 }
 
@@ -573,7 +574,10 @@ static void carimbar(const char *motion, const char *modo, int q, const char *in
     size_t n = strlen(texto);
     snprintf(texto + n, sizeof texto - n, "   [q%d · %d ms]", quando, tempoQuadro(quando));
   }
+  // A legenda de auditoria tem orçamento próprio depois de desenhar o app.
+  txt_novo_quadro();
   TxtLinha l = txt_linha(TXT_PAPEL_CAPTION, texto, 255, 255, 255, 255);
+  assert(l.tex && l.w > 0 && l.h > 0);
   gfx_cor((GfxRect){16, 1024, l.w + 28, 44}, .1f, 0, 0, 0, .85f);
   txt_desenhar_alpha(l, 30, 1046 - l.h * .5f, 1);
 }
@@ -613,14 +617,14 @@ static void gravar(Motion id, int reduzido) {
   for (int q = -12; q <= roteiros[id].fim; ++q) {
     Uint32 passo = inicio + tempoQuadro(q) - fakeTick;
     fakeTick += passo;
-    // O desfecho chega junto do zero, antes que a UI observe um aviso vazio.
-    int zero = id == M9_M11 && q == 720;
-    if (!zero) atualizarSala();
+    // Como no player, entregue a entrada antes da única atualização do quadro.
+    // Duas atualizações deixam a supressão do relógio do P0 presa ao soltar OK.
+    juntosui_shot_instante(fakeTick);
     const char *novo = evento(id, q);
+    atualizarSala();
     if (novo) {
       input = novo;
       quando = q;
-      atualizarSala();
       printf("event: %s %s %s q%d %d ms %s\n", motion, material, modo, q, tempoQuadro(q), input);
     }
     desenhar(passo);
