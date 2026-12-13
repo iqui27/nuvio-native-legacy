@@ -482,6 +482,27 @@ static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned
   }
 }
 
+static void testarTextoSnapshot(void) {
+  const int corteAnterior = gfx_cortar_invisiveis;
+  const GfxRect limites = {210, 320, 60, 60};
+  const GfxGlifoQuad glifo = {limites.x, limites.y, limites.w, limites.h, 0, 0, 1, 1};
+  GLuint atlas = criarTexturaGradiente();
+  assert(gfx_snap_iniciar(960, 540));
+  gfx_snap_comecar();
+  assert(gfx_snap_ativo());
+  glViewport(60, 0, 960, 540);
+  gfx_recorte(300.65f, 300.25f, 200.8f, 200.65f);
+  gfx_cortar_invisiveis = 1;
+  const int textos = gfx_n_text;
+  assert(gfx_texto_lote(atlas, &glifo, 1, limites, 1, 1, 1, 1));
+  assert(gfx_n_text == textos + 1);
+  gfx_cortar_invisiveis = corteAnterior;
+  gfx_sem_recorte();
+  gfx_snap_terminar();
+  gfx_snap_encerrar();
+  glDeleteTextures(1, &atlas);
+}
+
 static void testarFocoRico(void) {
   M6Cartao cartao = {.estilo = M6_RICO, .r = {111, 563, 296, 394},
                      .arte = criarTexturaGradiente(), .arteAsp = 16.0f / 9.0f, .alfa = 1.0f};
@@ -746,6 +767,7 @@ int main(int argc, char **argv) {
   testarNavegacao(dirDados, saidaDir, bufOn, 0);
   testarNavegacao(dirDados, saidaDir, bufOn, 1);
   testarFocoRico();
+  testarTextoSnapshot();
 
   free(bufOff);
   free(bufOn);

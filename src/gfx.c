@@ -4050,7 +4050,7 @@ int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
     bounds.x *= escAtiva; bounds.y *= escAtiva;
     bounds.w *= escAtiva; bounds.h *= escAtiva;
   }
-  if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && fillGpuArea(bounds, subAtual) == 0.0) return 1;
+  if (gfx_cortar_invisiveis && !giroOn && !miniAtiva && !snapAtivo && fillGpuArea(bounds, subAtual) == 0.0) return 1;
   if (dinPendente) dinDescarregar();
   if (ambPendente) gfx_ambiente_descarregar();
   if (!loteMontar()) return 0;
