@@ -1197,6 +1197,7 @@ static const char *V_TAMANHO_UI[] = { "100%", "120%", "130%", "150%", "80%", "85
 static const char *V_TAMANHO_AJUSTES[] = { "80%", "90%", "100%" };
 static const char *V_ESCALA_TEXTO[] = { "85%", "90%", "100%", "110%", "120%", "130%" };   // stored in escalaTextoLocal
 #define ESCALA_TEXTO_PADRAO 2
+#define ESCALA_TEXTO_VERSAO 2
 static const char *V_DET_ESPACO[] = { "Compacto", "Normal", "Confortável" };   // stored in detEspacoLocal
 static const char *V_INTERFACE_MODO[] = { "TV", "Mobile", "Automático" };
 static const char *V_MENU_POS[] = { "Na lateral", "No topo" };   // #461
@@ -6842,7 +6843,7 @@ void ajustes_dir(const char *dir) {
   // profiles: never downgrade 100% to 85%, and bring factory/v1 85% saves back
   // to 100%. Explicit v2+ choices (including 85%) and other non-default scales
   // (90/110/120/130%) are preserved.
-  if (escalaVersao < 2 && valor[AJ_ESCALA_TEXTO] == 0)
+  if (escalaVersao < ESCALA_TEXTO_VERSAO && valor[AJ_ESCALA_TEXTO] == 0)
     valor[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
   if (amigosEstiloVersao < 1 && amigosEstiloCru >= 0)
     valor[AJ_AMIGOS_ESTILO] = amigosEstiloMigrar(amigosEstiloCru);
@@ -6914,7 +6915,7 @@ void ajustes_dir(const char *dir) {
   }
   fclose(f);
   efeitos720Migrar(1);
-  if (escalaVersao < 2 || migrarAmigosEstilo) gravar();
+  if (escalaVersao < ESCALA_TEXTO_VERSAO || migrarAmigosEstilo) gravar();
   // "DINAMICA ESTILIZADA" SAIU (03/10/2026): a base tingida virou o Fundo
   // Frost, que vale para qualquer acento. Quem a tinha abre em Da arte + Frost
   // — a mesma cor viva, o mesmo fundo de um matiz so — e o arquivo e regravado.
@@ -7169,7 +7170,7 @@ static int gravarArquivoVetor(const int *vv) {
   fprintf(f, "notaTituloFontes");
   for (i = 0; i < EX_NFONTES; i++) fprintf(f, " %d", ajustes_nota_fonte(i));
   fprintf(f, "\n");
-  fprintf(f, "escalaTextoVersaoLocal 2\n");
+  fprintf(f, "escalaTextoVersaoLocal %d\n", ESCALA_TEXTO_VERSAO);
   fprintf(f, "friendsRowStyleVersaoLocal 1\n");
   fprintf(f, "vidroOpacVersaoLocal %d\n", vidroOpacVersao);
   fprintf(f, "performanceAutoVersaoLocal %d\n", performanceAutoVersao);
@@ -8334,7 +8335,7 @@ static int perfilGravarVetor(int perfil, const int *v) {
   int fonteEscolhida = perfil == perfis_ativo() && !edPerfil ? bibliotecaFonteEscolhida :
                        anterior && strstr(anterior, "bibliotecaFonteEscolhidaLocal 1\n");
   free(anterior);
-  p = (size_t)snprintf(buf, sizeof buf, "bibliotecaFonteEscolhidaLocal %d\nfriendsRowStyleVersaoLocal 1\n", fonteEscolhida);
+  p = (size_t)snprintf(buf, sizeof buf, "bibliotecaFonteEscolhidaLocal %d\nfriendsRowStyleVersaoLocal 1\nescalaTextoVersaoLocal %d\n", fonteEscolhida, ESCALA_TEXTO_VERSAO);
   for (i = 0; i < AJ_N; i++) {
     int k, val;
     if (!dePerfil(i)) continue;
@@ -8408,7 +8409,7 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
   t = dados_ler(nome);
   if (!t) return 0;
   int focoAntigo = -1, leg2OpacidadeAntiga = -1;
-  int amigosVersao = 0, amigosCru = -1;
+  int amigosVersao = 0, amigosCru = -1, escalaVersao = 0;
   // Missing V2 means this profile still carries the old mute default.
   v[AJ_GUIA_PREVIA_SOM] = valorPadrao[AJ_GUIA_PREVIA_SOM];
   tem[AJ_GUIA_PREVIA_SOM] = 1;
@@ -8420,6 +8421,8 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
       focoAntigo = x;
     else if (sscanf(l, "%63s %d", chave, &x) == 2 && !strcmp(chave, "friendsRowStyleVersaoLocal"))
       amigosVersao = x;
+    else if (sscanf(l, "%63s %d", chave, &x) == 2 && !strcmp(chave, "escalaTextoVersaoLocal"))
+      escalaVersao = x;
     else if (sscanf(l, "%63s %d", chave, &x) == 2 && !strcmp(chave, "legenda2OpacidadeLocal")) {
       if (x >= 0 && x <= 4) leg2OpacidadeAntiga = x;
     } else if (sscanf(l, "%63s %d", chave, &x) == 2)
@@ -8444,6 +8447,8 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
   }
   if (tem[AJ_AMIGOS_ESTILO] && amigosVersao < 1 && amigosCru >= 0)
     v[AJ_AMIGOS_ESTILO] = amigosEstiloMigrar(amigosCru);
+  if (tem[AJ_ESCALA_TEXTO] && escalaVersao < ESCALA_TEXTO_VERSAO && v[AJ_ESCALA_TEXTO] == 0)
+    v[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
   free(t);
   return 1;
 }

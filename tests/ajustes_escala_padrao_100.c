@@ -42,6 +42,76 @@ static char *read_file(const char *dir) {
 
 static int nearf(float a, float b) { return fabsf(a - b) < 1e-5f; }
 
+static void test_perfil_local_escala(const char *dir) {
+  // 8. Profile local copy restore (P1-A: ajustes-p<N>.txt):
+  //    (a) Local migration to 100% -> restoring old unversioned or v1 ajustes-p2.txt
+  //        with factory 85% (0) must NOT revert to 85%, and reload from disk stays 100%.
+  //    (b) Absent escalaTextoLocal in ajustes-p2.txt stays absent (does not clobber).
+  //    (c) Old unversioned ajustes-p2.txt with pre-v2 manual choice (110% = 3) preserves 110%.
+  //    (d) Round-trip v2 profile switch: profile 2 with explicit 85% (saved via
+  //        ajustes_perfil_guardar with escalaTextoVersaoLocal 2) <-> profile 1 (100%)
+  //        preserves explicit 85% on switch back and on reload from disk.
+  assert(dados_gravar("ajustes-escopo.txt", "2\n"));
+  write_file(dir, "escalaTextoLocal 0\nescalaTextoVersaoLocal 1\n");
+  ajustes_dir(dir);
+  assert(valor[AJ_ESCALA_TEXTO] == 2 && nearf(ajustes_escala_texto(), 1.0f));
+  ajustes_perfil_guardar(1);
+
+  // (a1) Legacy unversioned ajustes-p2.txt carrying factory 85% (0) + another changed key.
+  assert(dados_gravar("ajustes-p2.txt", "escalaTextoLocal 0\nvidroOpacLocal 1\n"));
+  assert(ajustes_perfil_restaurar(2) == 1);
+  assert(valor[AJ_ESCALA_TEXTO] == 2);
+  assert(nearf(ajustes_escala_texto(), 1.0f));
+  assert(nearf(gfx_escala_txt(), 1.0f));
+  ajustes_dir(dir);
+  assert(valor[AJ_ESCALA_TEXTO] == 2 && nearf(ajustes_escala_texto(), 1.0f));
+
+  // (a2) Explicit v1 ajustes-p2.txt carrying factory 85% (0).
+  assert(dados_gravar("ajustes-p2.txt", "escalaTextoVersaoLocal 1\nescalaTextoLocal 0\nvidroOpacLocal 2\n"));
+  assert(ajustes_perfil_restaurar(2) == 1);
+  assert(valor[AJ_ESCALA_TEXTO] == 2 && nearf(ajustes_escala_texto(), 1.0f));
+  ajustes_dir(dir);
+  assert(valor[AJ_ESCALA_TEXTO] == 2 && nearf(ajustes_escala_texto(), 1.0f));
+
+  // (b) Absent key in ajustes-p2.txt stays absent in perfilLerVetor().
+  assert(dados_gravar("ajustes-p2.txt", "vidroOpacLocal 3\n"));
+  {
+    int pv[AJ_N]; char ptem[AJ_N];
+    memcpy(pv, valor, sizeof pv);
+    assert(perfilLerVetor(2, pv, ptem) == 1);
+    assert(ptem[AJ_ESCALA_TEXTO] == 0);
+  }
+
+  // (c) Pre-v2 manual non-default scale (110% = 3) in unversioned ajustes-p2.txt survives.
+  assert(dados_gravar("ajustes-p2.txt", "escalaTextoLocal 3\n"));
+  assert(ajustes_perfil_restaurar(2) == 1);
+  assert(valor[AJ_ESCALA_TEXTO] == 3 && nearf(ajustes_escala_texto(), 1.1f));
+  assert(nearf(gfx_escala_txt(), 1.1f));
+  ajustes_dir(dir);
+  assert(valor[AJ_ESCALA_TEXTO] == 3 && nearf(ajustes_escala_texto(), 1.1f));
+
+  // (d) Round-trip v2 explicit 85% on profile 2 <-> 100% on profile 1.
+  assert(definirValorDireto(AJ_ESCALA_TEXTO, 0));
+  assert(gravar());
+  ajustes_perfil_guardar(2);
+  {
+    char *p2 = dados_ler("ajustes-p2.txt");
+    assert(p2 && strstr(p2, "escalaTextoVersaoLocal 2\n") && strstr(p2, "escalaTextoLocal 0\n"));
+    free(p2);
+  }
+  assert(ajustes_perfil_restaurar(1) == 1);
+  assert(valor[AJ_ESCALA_TEXTO] == 2 && nearf(ajustes_escala_texto(), 1.0f));
+  assert(ajustes_perfil_restaurar(2) == 1);
+  assert(valor[AJ_ESCALA_TEXTO] == 0 && nearf(ajustes_escala_texto(), 0.85f));
+  assert(nearf(gfx_escala_txt(), 0.85f));
+  ajustes_dir(dir);
+  assert(valor[AJ_ESCALA_TEXTO] == 0 && nearf(ajustes_escala_texto(), 0.85f));
+
+  // Restore clean 100% baseline.
+  assert(ajustes_perfil_restaurar(1) == 1);
+  assert(valor[AJ_ESCALA_TEXTO] == 2 && nearf(ajustes_escala_texto(), 1.0f));
+}
+
 int main(int argc, char **argv) {
   char dir[1024];
   snprintf(dir, sizeof dir, "%s/nuvio-escala100-XXXXXX", nvt_dir());
@@ -80,6 +150,11 @@ int main(int argc, char **argv) {
     assert(nearf(ajustes_escala_texto(), 1.0f));
     assert(nearf(gfx_escala_ui(), wantUi));
     assert(nearf(ajustes_tamanho_ajustes(), 1.0f));
+    return 0;
+  }
+
+  if (argc == 2 && !strcmp(argv[1], "--p1a")) {
+    test_perfil_local_escala(dir);
     return 0;
   }
 
@@ -178,6 +253,98 @@ int main(int argc, char **argv) {
     assert(nearf(ajustes_tamanho_ui(), 1.0f));
     assert(nearf(gfx_escala_ui(), 1.0f));
   }
+
+  // 7. Cloud device backup restore (discussion_r4905440899):
+  //    (a) Local migration to 100% -> applying old unversioned or v1 device backup
+  //        with factory 85% (0) must NOT revert to 85%, and reload from disk must stay 100%.
+  //    (b) Versioned v2+ device snapshot with explicit 85% must apply 85% and survive reload.
+  //    (c) Old unversioned device backup with pre-v2 manual choice (e.g., 110% = 3) must apply
+  //        and survive reload.
+  //    (d) Round-trip via ajustesDeviceSnapshot() emits c_escalaTextoVersaoLocal >= 2 so
+  //        explicit 85% saved in v2+ survives backup/restore.
+  {
+    assert(setenv("NUVIO_DEVICE_ID", "tv-escala-100-dev", 1) == 0);
+    const char *devId = dados_aparelho_id();
+    assert(devId && *devId);
+
+    // (a1) Start from v1 85% on disk -> local migration brings it to 100% (v2).
+    write_file(dir, "escalaTextoLocal 0\nescalaTextoVersaoLocal 1\n");
+    ajustes_dir(dir);
+    assert(valor[AJ_ESCALA_TEXTO] == 2 && nearf(ajustes_escala_texto(), 1.0f));
+
+    // Apply legacy unversioned device backup for this same device with c_escalaTextoLocal=0
+    // (plus another changed local option so gravar() is exercised!).
+    char blob[512];
+    snprintf(blob, sizeof blob,
+             "{\"c_devices_v1\":{\"%s\":{\"values\":{\"c_escalaTextoLocal\":0,\"c_vidroOpacLocal\":1}}}}",
+             devId);
+    ajustes_aplicar_blob(blob);
+    assert(valor[AJ_ESCALA_TEXTO] == 2);
+    assert(nearf(ajustes_escala_texto(), 1.0f));
+    assert(nearf(gfx_escala_txt(), 1.0f));
+    assert(nearf(gfx_escala_ui(), 1.0f));
+    // Reload from disk: must STILL be 100% (not poisoned to 85% with v2 marker!).
+    ajustes_dir(dir);
+    assert(valor[AJ_ESCALA_TEXTO] == 2);
+    assert(nearf(ajustes_escala_texto(), 1.0f));
+    assert(nearf(gfx_escala_txt(), 1.0f));
+
+    // (a2) Same check with explicit v1 versioned backup carrying factory 85% (0).
+    snprintf(blob, sizeof blob,
+             "{\"c_devices_v1\":{\"%s\":{\"values\":{\"c_escalaTextoLocal\":0,\"c_escalaTextoVersaoLocal\":1,\"c_vidroOpacLocal\":2}}}}",
+             devId);
+    ajustes_aplicar_blob(blob);
+    assert(valor[AJ_ESCALA_TEXTO] == 2 && nearf(ajustes_escala_texto(), 1.0f));
+    ajustes_dir(dir);
+    assert(valor[AJ_ESCALA_TEXTO] == 2 && nearf(ajustes_escala_texto(), 1.0f));
+
+    // (b) Versioned v2 device backup with explicit manual 85% (0) MUST apply and persist 85%.
+    snprintf(blob, sizeof blob,
+             "{\"c_devices_v1\":{\"%s\":{\"values\":{\"c_escalaTextoLocal\":0,\"c_escalaTextoVersaoLocal\":2}}}}",
+             devId);
+    ajustes_aplicar_blob(blob);
+    assert(valor[AJ_ESCALA_TEXTO] == 0 && nearf(ajustes_escala_texto(), 0.85f));
+    assert(nearf(gfx_escala_txt(), 0.85f));
+    ajustes_dir(dir);
+    assert(valor[AJ_ESCALA_TEXTO] == 0 && nearf(ajustes_escala_texto(), 0.85f));
+
+    // (c) Old unversioned device backup with pre-v2 manual choice (110% = 3) MUST apply and persist 110%.
+    snprintf(blob, sizeof blob,
+             "{\"c_devices_v1\":{\"%s\":{\"values\":{\"c_escalaTextoLocal\":3}}}}",
+             devId);
+    ajustes_aplicar_blob(blob);
+    assert(valor[AJ_ESCALA_TEXTO] == 3 && nearf(ajustes_escala_texto(), 1.1f));
+    assert(nearf(gfx_escala_txt(), 1.1f));
+    ajustes_dir(dir);
+    assert(valor[AJ_ESCALA_TEXTO] == 3 && nearf(ajustes_escala_texto(), 1.1f));
+
+    // (d) Round-trip snapshot: user chooses explicit 85%, exports via ajustesDeviceSnapshot(),
+    //     resets local state to 100%, restores snapshot -> gets explicit 85% back.
+    assert(definirValorDireto(AJ_ESCALA_TEXTO, 0));
+    assert(gravar());
+    char *snap = ajustesDeviceSnapshot();
+    assert(snap && strstr(snap, "\"c_escalaTextoVersaoLocal\":2"));
+    char *wrapped = malloc(strlen(snap) + strlen(devId) + 64);
+    assert(wrapped);
+    snprintf(wrapped, strlen(snap) + strlen(devId) + 64,
+             "{\"c_devices_v1\":{\"%s\":%s}}", devId, snap);
+    assert(definirValorDireto(AJ_ESCALA_TEXTO, 2));
+    assert(gravar());
+    ajustes_dir(dir);
+    assert(valor[AJ_ESCALA_TEXTO] == 2);
+    ajustes_aplicar_blob(wrapped);
+    assert(valor[AJ_ESCALA_TEXTO] == 0 && nearf(ajustes_escala_texto(), 0.85f));
+    ajustes_dir(dir);
+    assert(valor[AJ_ESCALA_TEXTO] == 0 && nearf(ajustes_escala_texto(), 0.85f));
+    free(wrapped);
+    free(snap);
+
+    // Restore clean 100% baseline.
+    assert(definirValorDireto(AJ_ESCALA_TEXTO, 2));
+    assert(gravar());
+  }
+
+  test_perfil_local_escala(dir);
 
   printf("ajustes_escala_padrao_100: PASS\n");
   return 0;
