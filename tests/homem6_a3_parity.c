@@ -468,7 +468,7 @@ static void testarNavegacao(const char *dirDados, const char *saidaDir, unsigned
         assert(fabsf(ancora.w - medida->fw) < 0.01f && fabsf(ancora.h - medida->fh) < 0.01f);
       }
       if (saidaDir && *saidaDir && (quadro == 5 || quadro == 47 || (rica && etapa == 1 && quadro == 10) ||
-                                    (rica && etapa == 6 && (quadro == 6 || quadro == 7)))) {
+                                    (rica && etapa == 6 && quadro >= 6 && quadro <= 8))) {
         char nome[768];
         snprintf(nome, sizeof nome, "%s/%s-%d-%d.png", saidaDir, rica ? "rica" : "dinamica", etapa, quadro);
         lerFbo(buf);
