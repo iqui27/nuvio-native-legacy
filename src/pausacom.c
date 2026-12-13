@@ -343,6 +343,20 @@ int pausacom_obter(int i, PcComentario *out) {
   return ok;
 }
 
+#ifdef NV_SHOT_HOOKS
+void pausacom_shot(const char *imdb, int temporada, int episodio, const PcComentario *c, int n) {
+  pthread_mutex_lock(&trava);
+  memset(&pedido, 0, sizeof pedido);
+  snprintf(pedido.imdb, sizeof pedido.imdb, "%s", imdb);
+  pedido.temp = temporada; pedido.ep = episodio;
+  snprintf(pedido.chave, sizeof pedido.chave, "%s:%d:%d", imdb, temporada, episodio);
+  nItens = n < PC_MAX ? n : PC_MAX;
+  memcpy(itens, c, (size_t)nItens * sizeof *itens);
+  aguarda = 0;
+  pthread_mutex_unlock(&trava);
+}
+#endif
+
 void pausacom_definir_idioma(const char *iso) {
   pthread_mutex_lock(&trava);
   isoPref[0] = 0;

@@ -18,6 +18,10 @@ int g5ui_changed(void);
 int g5ui_pediu_minha_noite(void);   /* "Minha noite" chip (consumes) */
 int g5ui_livetv_diag_requested(char *canal, size_t n);
 int g5ui_play(CatItem *item, char *url, size_t cap);
+/* F05 V-19: abre a Folha Fontes (streams.c, modo VOD/VM13) para um filme ou,
+ * na serie, um episodio; a guia pinta o contexto por baixo. A lista de fontes
+ * do alvo ja deve estar no streams.c (stream_definir_alvo/lista). */
+void g5ui_fontes_vod(const G5Item *titulo, const G5Item *ep);
 int g5ui_channel_allowed(const char *id, const char *name, const char *group, const char *source);
 int g5ui_check_channel(const CatItem *item);
 int g5ui_channel_hidden(const char *id,const char *name,const char *group,const char *source);

@@ -1297,6 +1297,26 @@ void menu_avatar(float x, float y, float size, float alpha) {
   tvAvatar((GfxRect){x, y, size, size}, alpha);
 }
 
+// Avatar da capsula do relogio do Guia (lib Wgw4Y, «disco tingido»): a cor do
+// perfil sob $glass-island a 58%, a luz de 1 px no alto e a inicial em
+// $glass-fg, Caption. Com foto, a foto como no menu.
+void menu_avatar_d21(float x, float y, float size, float alpha) {
+  GfxRect av = {x, y, size, size};
+  const ContaPerfil *p = perfis_item_ativo();
+  if (p && p->avatarUrl[0] && tex_obter_larg(p->avatarUrl, av.w)) { tvAvatar(av, alpha); return; }
+  { float cr, cg, cb;
+    corAvatar(p ? p->corHex : NULL, &cr, &cg, &cb);
+    gfx_cor(av, 0.5f, cr, cg, cb, alpha); }
+  gfx_cor(av, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * alpha);
+  { GfxRecorteAnt ant = gfx_recorte_dentro(av.x, av.y, av.w, 1.5f);   /* sombra interna branca a 18%, y +1 */
+    gfx_anel(av, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), 2.25f * GFX_TOK_A(NV_C_GLASS_DIVIDER) * alpha);
+    gfx_recorte_voltar(ant); }
+  { char ini[16];
+    tvIniciais(p ? p->nome : NULL, ini, sizeof ini);
+    TxtLinha l = txt_linha(txt_papel_vod(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), ini, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    txt_desenhar_alpha(l, av.x + (av.w - l.w) * 0.5f, av.y + (av.h - l.h) * 0.5f, alpha * GFX_TOK_A(NV_C_GLASS_FG)); }
+}
+
 // Desktop keeps the same destinations and confirmation path as the TV menu.
 // Its visibility is independent of keyboard ownership (aberto).
 static void desktopFocar(int d, int b) { ponteiroLinha(d, b); }

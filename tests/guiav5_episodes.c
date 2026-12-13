@@ -9,4 +9,10 @@ int main(void){
   assert(!strcmp(out[0].poster,"https://img.test/episode.jpg")&&!strcmp(out[0].plot,"Episode plot"));
   assert(g5_parse_episodes(json,2,out,2)==1&&!strcmp(out[0].id,"222"));
   assert(g5_parse_episodes(json,3,out,2)==0);
+  {int s[4];assert(g5_parse_seasons(json,s,4)==2&&s[0]==1&&s[1]==2);
+   const char *desordem="{\"seasons\":[],\"episodes\":{\"10\":[],\"2\":[{\"id\":\"9\",\"title\":\"x\",\"info\":{\"duration_secs\":3540}}],\"x\":[],\"2\":[]}}";
+   assert(g5_parse_seasons(desordem,s,4)==2&&s[0]==2&&s[1]==10);
+   assert(g5_parse_episodes(desordem,2,out,2)==1&&out[0].duration==59);
+   assert(g5_parse_seasons(desordem,s,1)==1&&s[0]==2);
+   assert(g5_parse_seasons("{\"episodes\":[]}",s,4)==-1&&g5_parse_seasons("{}",s,4)==-1);}
 }

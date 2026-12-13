@@ -642,6 +642,9 @@ static Uint32 legTempMudoEm;     // proxima consulta do mudo ao aparelho
 static void legTempZerar(void);
 #ifdef NV_SHOT_HOOKS
 static int   shotSemFuro, shotBusca;
+// Capturas da prancha: o "video" entra cru (GFX_ARTE), como o plano de video
+// de verdade, e nao pelo GFX_CARD em repouso (que escurece a arte em 20%).
+static int   shotQuadroCru;
 static int   shotEpgOk, shotNumero, shotAtras, shotFav;   // shotFav: 1 = botao, 2 = nos favoritos
 static AoVivoEpg shotEpg;
 #endif
@@ -769,6 +772,16 @@ static void pularTrecho(double alvo) {
 }
 
 static char linhaEp[220];          // "T1, E1 · <sinopse curta>", montada na abertura
+#define PLR_ENGASGO_MAX 8
+#define PLR_ENGASGO_JANELA_MS 120000u
+static Uint32 engasgoT[PLR_ENGASGO_MAX];   // o mais recente primeiro
+static int engasgoN, engasgoAntes;
+static void barraPausa(float x, float y, float w, float a);
+static int engasgosRecentes(Uint32 agora) {
+  int n = 0;
+  while (n < engasgoN && agora - engasgoT[n] <= PLR_ENGASGO_JANELA_MS) n++;
+  return n;
+}
 
 // CANAL DE TV (tipo "channel"/"tv"): sem progresso a gravar, sem episodio a
 // seguir, sem fim — e com o GUIA como menu de contexto (BAIXO/azul abrem o
@@ -3289,6 +3302,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   proxPassiva = 0;
   farolTentativaIniciar();
   perdiResetarSessao();
+  engasgoN = 0; engasgoAntes = 0;
   dtsAvisoSessao++;
 #ifdef NV_DV_TRUEHD_TEST
   truehdConvertedNotice=(NvDtsNotice){0};truehdDesde=0;truehdVisto=0;truehdTrack=-1;
@@ -8611,6 +8625,15 @@ void player_atualizar(float dt, Uint32 agora) {
                    !bloquearPausaQuadro && !(nesteAberto && !pausao_visivel()) &&
                    !(perdiAberto && !pausao_visivel()) && !(cenasAberto && !pausao_visivel()) &&
                    !reacao_visivel() && !partescartao_visivel();
+    // ENGASGOS para o Nuvio Sense do painel: o video parou esperando buffer
+    // com o filme andando (busca e troca de fonte nao contam).
+    { int b = comVideo && tocando && !scrubbing && !player_carregando() && video_bufferando_ms() > 0;
+      if (b && !engasgoAntes) {
+        memmove(engasgoT + 1, engasgoT, sizeof engasgoT - sizeof *engasgoT);
+        engasgoT[0] = agora;
+        if (engasgoN < PLR_ENGASGO_MAX) engasgoN++;
+      }
+      engasgoAntes = b; }
     pausao_atualizar(dt, agora, podeSubir,
                    idxAtual(), item() ? item()->imdb : "", epT, epE, linhaEp,
                    podeSubir && ajustes_pausa_overlay() ? sinopseEpisodioAtual() : "");
@@ -10596,8 +10619,12 @@ void player_desenhar(Uint32 agora) {
     // o logo; na retomada pos-Home webOS mantem a arte suave com veu.
     if (player_carregando() && !retomandoFundo()) tex = 0;
     if (tex) {
+      GfxModo modoQuadro = GFX_CARD;
+#ifdef NV_SHOT_HOOKS
+      if (shotQuadroCru) modoQuadro = GFX_ARTE;
+#endif
       gfx_tex_aspect_atual = tex_aspecto(arte);
-      gfx_rect(tela, tex, GFX_CARD, 0, 0, 0, 0.0f, 0, 0, 0, entrada);
+      gfx_rect(tela, tex, modoQuadro, 0, 0, 0, 0.0f, 0, 0, 0, entrada);
       gfx_tex_aspect_atual = 0.0f;
       if (retomandoFundo()) gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f, 0.58f * entrada);
     } else if (player_id_canal()[0] || player_carregando()) {
@@ -10915,6 +10942,9 @@ void player_desenhar(Uint32 agora) {
     cena.nCenas = totalCenas;
     cena.marcas = marcas;
     cena.nMarcas = nMarcas;
+    cena.engasgos = ehCanal() ? 0 : engasgosRecentes(agora);
+    cena.engasgosMin = (int)(PLR_ENGASGO_JANELA_MS / 60000u);
+    cena.barra = ehCanal() ? NULL : barraPausa;
     pausao_desenhar(agora, &cena); }
 
   // O PAINEL DE POS-REPRODUCAO DESENHA AQUI, e o lugar importa.
@@ -11897,6 +11927,53 @@ static void barraProgressoF11(float x, float y, float w, float frac, float bufFr
             0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a); }
 }
 
+// As divisoes da barra: capitulos do arquivo e os cortes do TheIntroDB
+// (abertura, resumo, creditos) que o player ja tem, em ordem. Filme inteiro:
+// os cortes desta parte no lugar dela e um em cada fronteira entre as partes.
+static int ticksBarra(float *chapTicks, int filme, double bOff, double bTot) {
+  float caps[16];
+  int nCaps = 0, nChap = 0;
+  if (!ehCanal() && duracaoSeg > 0.0f) {
+    IntroTrecho tr[8];
+    int nt = intro_trechos(tr, 8), i;
+    double ko = filme ? bOff : 0.0, kt = filme ? bTot : duracaoSeg;
+    if (filme) nCaps = partes_barra_limites(duracaoSeg, caps, 7);
+    for (i = 0; i < nt && nCaps < 15; i++) {
+      caps[nCaps++] = (float)((ko + tr[i].inicio) / kt);
+      if (tr[i].fim > 0.0 && nCaps < 16) caps[nCaps++] = (float)((ko + tr[i].fim) / kt);
+    }
+    for (i = 0; i < nCaps; i++) if (caps[i] <= 0.0f || caps[i] >= 1.0f) caps[i--] = caps[--nCaps];
+  }
+  if (!ehCanal() && duracaoSeg > 1.0f) {
+    MkvCap ch[MKV_MAX_CAPS];
+    int nc = capitulosDoArquivo(ch, MKV_MAX_CAPS);
+    for (int ci = 0; ci < nc; ci++)
+      if (ch[ci].inicio > 0.5) chapTicks[nChap++] = (float)(ch[ci].inicio / duracaoSeg);
+  }
+  for (int ci = 0; ci < nCaps && nChap < MKV_MAX_CAPS; ci++)
+    chapTicks[nChap++] = caps[ci];
+  for (int a0 = 0; a0 < nChap; a0++)
+    for (int a1 = a0 + 1; a1 < nChap; a1++)
+      if (chapTicks[a1] < chapTicks[a0]) { float tmp = chapTicks[a0]; chapTicks[a0] = chapTicks[a1]; chapTicks[a1] = tmp; }
+  return nChap;
+}
+
+// A barra do painel de pausa (P3 psXxO): a MESMA do OSD, parada onde o filme
+// parou, com capitulos, cortes e cenas marcadas. pausao.c chama por PausaoCena.
+static void barraPausa(float x, float y, float w, float a) {
+  double bOff = 0, bTot = 0;
+  int filme = barraFilme(&bOff, &bTot);
+  float frac = filme ? anim_clamp((float)((bOff + posVis) / bTot), 0.0f, 1.0f)
+             : (duracaoSeg > 0.0f ? anim_clamp(posVis / duracaoSeg, 0.0f, 1.0f) : 0.0f);
+  float bufFrac = filme ? anim_clamp((float)((bOff + video_buffer_fim()) / bTot), 0.0f, 1.0f)
+                : duracaoSeg > 0.0f ? anim_clamp(video_buffer_fim() / duracaoSeg, 0.0f, 1.0f) : 0.0f;
+  float marcas[16], chapTicks[MKV_MAX_CAPS];
+  int nChap = ticksBarra(chapTicks, filme, bOff, bTot);
+  int nMarcas = (ajustes_marcar_cena() && duracaoSeg > 0.0f)
+              ? cenasMarcasBarra(marcas, 16, 0.0, filme ? bTot : duracaoSeg, NULL, NULL) : 0;
+  barraProgressoF11(x, y, w, frac, bufFrac, frac, 0, 0, chapTicks, nChap, marcas, nMarcas, a);
+}
+
 static void desenharCapitulos(Uint32 agora, float bx, float bw, float yBarra, float a, float ac) {
   static Uint32 capT;
   MkvCap c[MKV_MAX_CAPS];
@@ -11999,38 +12076,12 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
                   : (!ehCanal() && duracaoSeg > 0.0f) ? anim_clamp(video_buffer_fim() / duracaoSeg, 0.0f, 1.0f) : 0.0f;
     // OS CORTES DO TheIntroDB (abertura, resumo, creditos) que o player ja
     // tem: onde cada trecho comeca e acaba, discretos sobre o trilho.
-    float caps[16];
-    int nCaps = 0;
-    if (!ehCanal() && duracaoSeg > 0.0f) {
-      IntroTrecho tr[8];
-      int nt = intro_trechos(tr, 8), i;
-      // Filme inteiro: os cortes desta parte no lugar dela, e um corte em
-      // cada fronteira entre as partes.
-      double ko = filme ? bOff : 0.0, kt = filme ? bTot : duracaoSeg;
-      if (filme) nCaps = partes_barra_limites(duracaoSeg, caps, 7);
-      for (i = 0; i < nt && nCaps < 15; i++) {
-        caps[nCaps++] = (float)((ko + tr[i].inicio) / kt);
-        if (tr[i].fim > 0.0 && nCaps < 16) caps[nCaps++] = (float)((ko + tr[i].fim) / kt);
-      }
-      for (i = 0; i < nCaps; i++) if (caps[i] <= 0.0f || caps[i] >= 1.0f) caps[i--] = caps[--nCaps];
-    }
     { float marcas[16];
       float chapTicks[MKV_MAX_CAPS];
-      int nChap = 0;
+      int nChap = ticksBarra(chapTicks, filme, bOff, bTot);
       int nMarcas = (!ehCanal() && ajustes_marcar_cena() && duracaoSeg > 0.0f)
                   ? cenasMarcasBarra(marcas, 16, 0.0, filme ? bTot : duracaoSeg, NULL, NULL)
                   : 0;
-      if (!ehCanal() && duracaoSeg > 1.0f) {
-        MkvCap ch[MKV_MAX_CAPS];
-        int nc = capitulosDoArquivo(ch, MKV_MAX_CAPS);
-        for (int ci = 0; ci < nc; ci++)
-          if (ch[ci].inicio > 0.5) chapTicks[nChap++] = (float)(ch[ci].inicio / duracaoSeg);
-      }
-      for (int ci = 0; ci < nCaps && nChap < MKV_MAX_CAPS; ci++)
-        chapTicks[nChap++] = caps[ci];
-      for (int a0 = 0; a0 < nChap; a0++)
-        for (int a1 = a0 + 1; a1 < nChap; a1++)
-          if (chapTicks[a1] < chapTicks[a0]) { float tmp = chapTicks[a0]; chapTicks[a0] = chapTicks[a1]; chapTicks[a1] = tmp; }
       barraProgressoF11(bx, yBarra, bw, frac, bufFrac, actualFrac,
                         !ehCanal() && (scrubbing || capAnim > 0.01f),
                         barraFoco && !capFoco, chapTicks, nChap, marcas, nMarcas, a);
@@ -12311,6 +12362,11 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
 // CAPTURAS (tests/player_glass_shot.c): poe o player num estado de tela sem
 // pipeline. `agora` e o relogio do harness (o mesmo passado a desenhar).
 void player_shot_video(int sim) { comVideo = sim; shotSemFuro = sim; }
+void player_shot_quadro_cru(int sim) { shotQuadroCru = sim; }
+void player_shot_engasgos(Uint32 agora, int n) {
+  engasgoN = n < PLR_ENGASGO_MAX ? n : PLR_ENGASGO_MAX;
+  for (int i = 0; i < engasgoN; i++) engasgoT[i] = agora - 20000u * (Uint32)(i + 1);
+}
 // O furo de verdade (alfa 0, como na TV) em vez da arte fazendo de video.
 void player_shot_furo_real(void) { shotSemFuro = 0; }
 void player_shot_canal(const AoVivoEpg *e, int numero, int atrasS, int botaoFoco, int info) {

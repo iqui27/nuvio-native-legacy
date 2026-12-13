@@ -9,6 +9,7 @@ typedef struct {
   char url[2048], epg[64], ext[12], plot[600], trusted_id[32], backdrop[480];
   char year[8], rating[12], genre[96];
   int kind, adult, age, season, episode;
+  int duration; /* minutes from the provider (get_vod_info); 0 = unknown */
 } G5Item;
 /* User-facing category; falls back to name when provider labels are absent. */
 const char *g5_item_category(const G5Item *item, int kind);
@@ -17,6 +18,9 @@ int g5_parse_xtream(const char *json, int kind, G5Item *out, int cap, int *total
 int g5_parse_xtream_item(const char *json, const char *end, int kind, G5Item *out);
 int g5_parse_xtream_page(const char *json,int kind,G5Item *out,int cap,int skip,int *total);
 int g5_parse_episodes(const char *json,int season,G5Item *out,int cap);
+/* Season numbers of get_series_info (the keys of "episodes"), ascending and
+ * unique; -1 when the payload has no episodes object. */
+int g5_parse_seasons(const char *json,int *out,int cap);
 typedef struct {
   G5Item *items, pending;
   int cap, count, total, header, failed;

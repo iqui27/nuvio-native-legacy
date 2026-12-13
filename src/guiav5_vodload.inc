@@ -168,13 +168,14 @@ static void vod_tick(void){
   if(!vod_lazy||vod_failed||atomic_load(&busy)||strncmp(screen,"vod-",4)||!strcmp(screen,"vod-titulo")||!strcmp(screen,"vod-serie-temporadas"))return;
   if(!source_loaded){start(6);return;}
   int active=vod_rows?vod_row_at(vod_position()):0,eligible=0;
+  if(vod_rows&&!strcmp(vod_layout[0].id,V21_CW_ID)&&active>0)active--;   /* a fileira Continuar nao e categoria */
   for(int r=0;r<vod_data.nrows;r++){
     VodRow *row=&vod_data.rows[r];int k=row->kind==G5_SERIES;
-    if((k?!draft.series:!draft.movies)||(!strcmp(screen,"vod-series")&&!k)||!group_allowed(row->name)||(rules.hide_adult&&adult_group(row->name))||(catalog_group[0]&&strcmp(catalog_group,row->name)))continue;
+    if((k?!draft.series:!draft.movies)||(!strcmp(screen,"vod-series")&&!k)||(!strcmp(screen,"vod-kids")&&k!=v21k_series)||!group_allowed(row->name)||(rules.hide_adult&&adult_group(row->name))||(catalog_group[0]&&strcmp(catalog_group,row->name)))continue;
     int done=0;for(int i=0;i<vod_done_count[k];i++)done|=!strcmp(vod_done[k][i],row->id);
     /* Completed empty categories have no navigable row. */
     if(done&&!row->count)continue;
-    int position=eligible++;if(!query[0]&&(position<active||position>active+1))continue;
+    int position=eligible++;if(!query[0]&&strcmp(screen,"vod-kids")&&(position<active||position>active+1))continue;   /* a Biblioteca Kids pede todas */
     if(done)continue;
     if(strspn(row->id,"0123456789")!=strlen(row->id)||!row->id[0])continue;
     vod_request_kind=k;snprintf(vod_request_id,sizeof vod_request_id,"%s",row->id);start(7);return;

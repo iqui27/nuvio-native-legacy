@@ -240,6 +240,57 @@ float notasui_desenhar_linha_vao(const NotasPlano *p, float x, float yc, float v
   }
   return x;
 }
+// A COR DA MARCA de cada fonte (o veu dos ladrilhos e dos cartoes).
+static void corMarca(int fonte, float *r, float *g, float *b) {
+  static const unsigned char C[EX_NFONTES][3] = {
+    [EX_TRAKT] = {237, 28, 36}, [EX_IMDB] = {245, 197, 24}, [EX_TMDB] = {1, 180, 228},
+    [EX_TOMATOES] = {250, 50, 10}, [EX_AUDIENCE] = {250, 50, 10},
+    [EX_METACRITIC] = {255, 204, 52}, [EX_METAUSER] = {255, 204, 52},
+    [EX_LETTERBOXD] = {64, 188, 244}, [EX_MAL] = {46, 81, 162},
+    [EX_EBERT] = {242, 239, 230}, [EX_MDBSCORE] = {31, 181, 168} };
+  if (fonte < 0 || fonte >= EX_NFONTES) fonte = EX_IMDB;
+  *r = C[fonte][0] / 255.0f;
+  *g = C[fonte][1] / 255.0f;
+  *b = C[fonte][2] / 255.0f;
+}
+
+// LADRILHO D39 (F11/Nota · ladrilho, l4irB; painel de pausa P3): ladrilho de
+// 34 ($glass-bg, $r-badge) com o veu da marca a 16% e o logo de 24 (contain);
+// o valor em body-l strong a 10 px dele. `desenha` 0 so mede.
+#define LAD_LADO 34.0f
+#define LAD_LOGO 24.0f
+#define LAD_GAP  10.0f
+float notasui_ladrilhos(const NotasPlano *p, float x, float yc, float vao, int desenha, float a) {
+  float x0 = x;
+  int i;
+  for (i = 0; i < p->n; i++) {
+    int f = p->fonte[i];
+    char v[24];
+    TxtLinha l;
+    Png pg = pngDe(f, p->cru[i], 0);
+    if (i) x += vao;
+    textoLinha(f, p->cru[i], v, sizeof v);
+    l = txt_linha(txt_papel(NV_TXT_BODY_L_STRONG_SIZE, NV_TXT_BODY_L_STRONG_WEIGHT), v,
+                  GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    if (desenha) {
+      GfxRect t = { x, yc - LAD_LADO * 0.5f, LAD_LADO, LAD_LADO };
+      float r, g, b, raio = (float)NV_R_BADGE / LAD_LADO;
+      gfx_cor(t, raio, GFX_TOK_RGB(NV_C_GLASS_BG), GFX_TOK_A(NV_C_GLASS_BG) * a);
+      corMarca(f, &r, &g, &b);
+      gfx_cor(t, raio, r, g, b, 0.16f * a);
+      if (pg.nome) {
+        float ap = tex_aspecto(extras_caminho_marca_nome(pg.nome)), lw = LAD_LOGO, lh = LAD_LOGO;
+        if (ap <= 0.0f) ap = pg.asp;
+        if (ap >= 1.0f) lh = LAD_LOGO / ap; else lw = LAD_LOGO * ap;
+        desenhaPng(pg.nome, (GfxRect){ x + (LAD_LADO - lw) * 0.5f, yc - lh * 0.5f, lw, lh }, a);
+      }
+      txt_desenhar_alpha(l, x + LAD_LADO + LAD_GAP, yc - (float)l.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG));
+    }
+    x += LAD_LADO + LAD_GAP + (float)l.w;
+  }
+  return x - x0;
+}
+
 float notasui_desenhar_linha(const NotasPlano *p, float x, float yc, float a) {
   return notasui_desenhar_linha_vao(p, x, yc, VAO_ITEM, a);
 }
@@ -531,15 +582,7 @@ static void desenhaBloco(const NotasSecao *s, int fonte, int norm, const NfResum
   painel(rz, TILE_RAIO, a);
   // Brand tint uses the dithered corner-light shader in both materials.
   {
-    static const unsigned char C[EX_NFONTES][3] = {
-      [EX_TRAKT] = {237, 28, 36}, [EX_IMDB] = {245, 197, 24}, [EX_TMDB] = {1, 180, 228},
-      [EX_TOMATOES] = {250, 50, 10}, [EX_AUDIENCE] = {250, 50, 10},
-      [EX_METACRITIC] = {255, 204, 52}, [EX_METAUSER] = {255, 204, 52},
-      [EX_LETTERBOXD] = {64, 188, 244}, [EX_MAL] = {46, 81, 162},
-      [EX_EBERT] = {242, 239, 230}, [EX_MDBSCORE] = {31, 181, 168} };
-    cr = C[fonte][0] / 255.0f;
-    cg = C[fonte][1] / 255.0f;
-    cb = C[fonte][2] / 255.0f;
+    corMarca(fonte, &cr, &cg, &cb);
     gfx_luz_canto(rz, raio, 0.0f, 0.0f, rz.w * 0.95f,
                   cr, cg, cb, 0.24f * a);
   }
