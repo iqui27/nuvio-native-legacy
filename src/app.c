@@ -8359,6 +8359,11 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
       break;
     case COMP_CMD_ABRIR_BUSCA:
       if (companionui_busca_comando(cmd->valor)) break;
+      /* Ao sair pelo QR, feche também a sessão local e a camada que a abriu. */
+      if (companionui_busca_folha()) {
+        if (resolver_aberto()) resolver_fechar();
+        else if (tela == TELA_EXPLORAR) explorar_encerrar();
+      }
       if (companionui_aberta()) companionui_fechar();
       if (central_aberta()) central_fechar();
       if (spainel_aberto()) spainel_fechar();

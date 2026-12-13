@@ -746,7 +746,7 @@ self.addEventListener("push", (event) => {
       body: corpo,
       tag,
       renotify: true,
-      data: { url },
+      data: { url, motivo: dados.motivo === "chamar_busca" ? "chamar_busca" : null },
     })
   );
 });
@@ -762,6 +762,8 @@ self.addEventListener("notificationclick", (event) => {
           const u = new URL(c.url);
           if ((u.pathname.startsWith("/c") || u.pathname.startsWith("/g")) && "focus" in c) {
             if (alvo === "/c#votacao") c.postMessage({ t: "votacao_local" });
+            else if (event.notification.data?.motivo === "chamar_busca")
+              c.postMessage({ t: "chamado", motivo: "chamar_busca" });
             return c.focus();
           }
         } catch {}
@@ -2763,6 +2765,10 @@ document.addEventListener("input", (ev) => {
 });
 
 navigator.serviceWorker?.addEventListener("message", (event) => {
+  if (event.data?.t === "chamado" && event.data.motivo === "chamar_busca") {
+    tratarMensagemWs({ t: "chamado", motivo: "chamar_busca" });
+    return;
+  }
   if (event.data?.t !== "votacao_local") return;
   st.chamado = { motivo: "chamar_grupo" };
   render();

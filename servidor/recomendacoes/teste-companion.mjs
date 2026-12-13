@@ -471,6 +471,7 @@ test("assinar push (validacoes SSRF/chaves), chamar push (allowlist, sem vazar P
     await descriptografarWebPushParaTeste(ch.uaKP.privateKey, ch.p256dh, ch.auth, ultimoPushBody)
   ));
   assert.equal(dec.motivo, "chamar_busca");
+  assert.equal(dec.url, "/c");
   const txtDec = JSON.stringify(dec);
   assert.ok(!txtDec.includes("busca-secreta-123") && !txtDec.includes("9876") && !txtDec.includes("minha-senha-secreta"));
 

@@ -442,8 +442,8 @@ static int buscaTemFrase(void) {
 }
 
 int companionui_busca_comando(const char *texto) {
-  if (!companionui_busca_folha()) return 0;
-  if (companionui_busca_ativa() && texto && texto[0])
+  if (!companionui_busca_ativa()) return 0;
+  if (texto && texto[0])
     copiar_ui_str(buscaVoz.texto, sizeof buscaVoz.texto, texto);
   return 1;
 }

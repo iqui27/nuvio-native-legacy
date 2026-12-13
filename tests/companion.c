@@ -1114,6 +1114,38 @@ int main(void) {
   return 0;
 }
 
+#elif defined(TESTE_BUSCA)
+
+#include "../src/companionui.c"
+
+static FarolVozEstado estadoVoz = FV_QR;
+FarolVozEstado farolvozui_estado(void) { return estadoVoz; }
+
+int main(void) {
+  strcpy(buscaVoz.nome, "Alex");
+  assert(companionui_busca_comando("Arrival"));
+  assert(companionui_busca_comando(""));
+  assert(!strcmp(companionui_busca_consulta(), "Arrival"));
+
+  /* O nome ainda existe durante a transição de E03a para o QR. */
+  buscaVoz.qr = 1;
+  assert(!companionui_busca_comando("Duna"));
+  buscaVoz.nome[0] = 0;
+  assert(!companionui_busca_comando(""));
+  assert(!strcmp(buscaVoz.texto, "Arrival"));
+
+  buscaVoz.qr = 0;
+  assert(!companionui_busca_comando("Duna"));
+  strcpy(buscaVoz.nome, "Alex");
+  buscaVoz.saindo = 1;
+  assert(!companionui_busca_comando("Duna"));
+  buscaVoz.saindo = 0;
+  estadoVoz = FV_INATIVO;
+  assert(!companionui_busca_comando("Duna"));
+  puts("companion_busca: ok");
+  return 0;
+}
+
 #elif defined(TESTE_UI)
 
 #include "../src/companionui.h"
