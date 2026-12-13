@@ -18,6 +18,12 @@
 //      velho (so o "Internet de volta", que vence em 3 s);
 //   6. P1 de verdade na tela -> a acao NAO o fura; depois dele a acao vem
 //      antes do "Sem internet" que esperava.
+//   7. (R2) a rede cai com a acao na tela, ou com ela pendente na fila: o
+//      "Sem internet" nao a prende; a acao seguinte troca a pendente;
+//   8. (R2) fila cheia de P1 reais: a acao fura o "Sem internet" sem tirar
+//      nenhum P1 real da fila;
+//   9. (R2) reconexao com a acao na tela: o "Internet de volta" (P3) nao
+//      passa na frente de um P1 real nem de um P2 que esperavam.
 #include "ilha.h"
 #include "ilhaacao.h"
 #include "ilhasinais.h"
@@ -47,6 +53,9 @@
 static int stubOffline;
 static unsigned stubRedeSeq;
 static void redeFora(int fora) { stubOffline = fora; stubRedeSeq++; }
+// Opcional em ilhasinais.c (weak/weak_import): definido aqui para ligar no
+// macOS sem -undefined dynamic_lookup. Farol desligado: so a fila importa.
+int ajustes_farol_avisos(void) { return 0; }
 
 // ---------------------------------------------------------------- relogio --
 static unsigned msAgora;
@@ -486,6 +495,91 @@ int main(void) {
   CHECA(VEZ("addon:Fonte"), "6c: acabada a acao, o P1 critico aparece");
   segundos(7);
   CHECA(semInternetNaTela(), "6c: e depois o 'Sem internet'");
+
+  // --- 7. a rede cai com a acao na tela / pendente --------------------------
+  //    7a. Salvar online, a rede cai com ele na pilula, e o usuario faz
+  //        "Nao e para mim": o Desfazer segue na tela.
+  sessaoLimpa();
+  salvar();
+  quadros(40);
+  CHECA(VEZ(ILHA_ACAO_CHAVE), "7a: Salvar online na ilha");
+  redeFora(1);
+  quadros(40);
+  CHECA(VEZ(ILHA_ACAO_CHAVE) && ilha_tem("rede"), "7a: a queda nao tira a acao da tela ('rede' espera)");
+  restaurado[0][0] = 0;
+  naoPraMim();
+  CHECA(VEZ(ILHA_ACAO_CHAVE), "7a: 'Nao e para mim' offline na ilha na hora");
+  quadros(40);
+  CHECA(desfazerPelaPilula() && !strcmp(restaurado[0], "tt0000001"), "7a: Desfazer acessivel e restaura");
+  segundos(8);
+  CHECA(semInternetNaTela(), "7a: no fim, o 'Sem internet'");
+  //    7b. a acao PENDENTE (atras de um P2) quando a rede cai: o "Sem
+  //        internet" fura o P2, mas a acao nao fica presa atras dele.
+  sessaoLimpa();
+  ilha_avisar("aviso-p2", ILHA_ACENTO, "sino", "Um aviso", 20000u, 0);
+  quadros(40);
+  salvar();
+  CHECA(VEZ("aviso-p2") && ilha_tem(ILHA_ACAO_CHAVE), "7b: Salvar espera o P2");
+  redeFora(1);
+  quadros(2);
+  CHECA(VEZ(ILHA_ACAO_CHAVE) && ilha_tem("rede") && ilha_tem("aviso-p2"),
+        "7b: a queda nao prende a acao pendente (ela vai para a tela)");
+  restaurado[0][0] = 0;
+  naoPraMim();
+  CHECA(VEZ(ILHA_ACAO_CHAVE), "7b: a acao seguinte troca a da tela");
+  quadros(40);
+  CHECA(desfazerPelaPilula() && !strcmp(restaurado[0], "tt0000001"), "7b: Desfazer acessivel e restaura");
+  segundos(8);
+  CHECA(semInternetNaTela(), "7b: depois o 'Sem internet' (antes do P2)");
+
+  // --- 8. fila cheia de P1 reais atras do "Sem internet" --------------------
+  sessaoLimpa();
+  offlineNaTela();
+  {
+    char ch[8];
+    int k, todos = 1;
+    for (k = 0; k < 6; k++) {
+      snprintf(ch, sizeof ch, "p1-%d", k);
+      ilha_avisar(ch, ILHA_ERRO, "aj_puzzle", ch, 6000u, 0);
+    }
+    CHECA(semInternetNaTela() && ilha_esperando() == 6, "8: 'Sem internet' na tela, seis P1 reais na fila cheia");
+    salvar();
+    CHECA(VEZ(ILHA_ACAO_CHAVE), "8: a acao fura o 'Sem internet'");
+    for (k = 0; k < 6; k++) { snprintf(ch, sizeof ch, "p1-%d", k); todos = todos && ilha_tem(ch); }
+    CHECA(todos, "8: nenhum dos seis P1 reais sai da fila para guardar o 'Sem internet'");
+    quadros(40);
+    CHECA(ilha_ok_aviso(), "8: Desfazer acessivel");
+    segundos(7);
+    CHECA(VEZ("p1-0"), "8: depois da acao, os P1 reais na ordem");
+  }
+
+  // --- 9. reconexao nao poe o "Internet de volta" na frente -----------------
+  //    9a. de um P1 real que esperava
+  sessaoLimpa();
+  offlineNaTela();
+  ilha_avisar("addon:Fonte", ILHA_ERRO, "aj_puzzle", "O addon Fonte não respondeu", 6000u, 0);
+  salvar();
+  CHECA(VEZ(ILHA_ACAO_CHAVE), "9a: a acao na tela, P1 real e 'rede' na fila");
+  redeFora(0);
+  quadros(2);
+  segundos(7);
+  CHECA(VEZ("addon:Fonte"), "9a: depois da acao vem o P1 real, nao o 'Internet de volta'");
+  segundos(7);
+  CHECA(VEZ("rede") && !stubOffline, "9a: e depois o 'Internet de volta'");
+  segundos(4);
+  CHECA(!ilha_tem("rede"), "9a: que vence em 3 s");
+  //    9b. de um P2 que esperava (a troca reordena pela nova prioridade)
+  sessaoLimpa();
+  offlineNaTela();
+  ilha_avisar("aviso-p2", ILHA_ACENTO, "sino", "Um aviso", 6000u, 0);
+  salvar();
+  CHECA(VEZ(ILHA_ACAO_CHAVE), "9b: a acao na tela, 'rede' e P2 na fila");
+  redeFora(0);
+  quadros(2);
+  segundos(7);
+  CHECA(VEZ("aviso-p2"), "9b: o 'Internet de volta' (P3) desce para depois do P2");
+  segundos(7);
+  CHECA(VEZ("rede"), "9b: e vem depois dele");
 
   if (falhas) { printf("ilha_acao_offline: %d falha(s)\n", falhas); return 1; }
   printf("ilha_acao_offline: tudo ok\n");

@@ -207,13 +207,18 @@ static int priorDoTipo(int tipo) {
 // O "SEM INTERNET" E UM ESTADO, NAO UM ALERTA: ilhasinais.c o poe como P1 de
 // 60 min na chave "rede". Com a regra "P1 nao cede", a confirmacao de uma
 // acao do usuario (Nao e para mim, Salvar, Assistido — com o Desfazer) ficava
-// ate uma hora atras dele, sem nunca aparecer. A resposta ao usuario passa na
-// frente desse aviso passivo (e so dele: um P1 de verdade — addon, conta,
-// reproducao — continua sem ser furado), e ele volta logo depois.
+// ate uma hora atras dele, sem nunca aparecer. Tres regras:
+//   - na fila ele fica DEPOIS dos P1 de verdade (addon, conta, reproducao) e
+//     antes dos P2/P3 (classeFila); com a fila cheia, nunca tira um P1 real;
+//   - ele nao fura a acao do usuario, e a acao o fura;
+//   - ele nunca fica na tela com uma acao esperando na fila (cederAcao).
+// Um P1 de verdade continua sem ser furado pela acao.
 static int redePassiva(const Aviso *a) {
   return !strcmp(a->chave, "rede") && a->prior == ILHA_P1;
 }
 static int acaoDoUsuario(const Aviso *a) { return !strcmp(a->chave, SALVAR_CHAVE); }
+// A classe na fila: P1 real (2) < "Sem internet" passivo (3) < P2 (4) < P3 (6).
+static int classeFila(const Aviso *a) { return redePassiva(a) ? 3 : a->prior * 2; }
 
 const char *ilha_forte(char *dst, size_t tam, const char *s) {
   snprintf(dst, tam, ILHA_FORTE "%s" ILHA_FORTE, s ? s : "");
@@ -231,16 +236,45 @@ static int esperando(void) {
 // Cheia: sai o ultimo (a prioridade mais baixa e mais nova); se o que chega e
 // ainda mais baixo que ele, quem fica de fora e o que chega.
 static void enfileirar(const Aviso *a) {
-  int i;
+  int i, c = classeFila(a);
   if (nFila == FILA) {
-    if (fila[FILA - 1].prior < a->prior) return;
+    if (classeFila(&fila[FILA - 1]) < c) return;
     nFila--;
   }
-  for (i = nFila; i > 0 && (fila[i - 1].prior > a->prior ||
-                            (fila[i - 1].prior == a->prior && fila[i - 1].ordem > a->ordem)); i--)
+  for (i = nFila; i > 0 && (classeFila(&fila[i - 1]) > c ||
+                            (classeFila(&fila[i - 1]) == c && fila[i - 1].ordem > a->ordem)); i--)
     fila[i] = fila[i - 1];
   fila[i] = *a;
   nFila++;
+}
+
+// O "SEM INTERNET" DA TELA DA LUGAR a `novo`: volta para a fila com o prazo
+// que faltava (ja foi lido; nao recomeca a hora). Vencido, nao volta.
+static void tirarRede(const Aviso *novo) {
+  Aviso r = cur;
+  int lido = curAte != 0;
+  Sint32 resta = lido ? (Sint32)(curAte - SDL_GetTicks()) : 0;
+  cur = *novo; temCur = 1; curAte = 0;
+  if (lido) {
+    if (resta <= 0) return;
+    r.ms = (unsigned)resta;
+  }
+  enfileirar(&r);
+}
+
+// A ACAO DO USUARIO NAO ESPERA O "SEM INTERNET": se ele esta na tela e ha
+// uma acao na fila (a rede caiu com ela pendente, ou ela chegou atras de um
+// P1 de verdade que ja saiu), ela entra ja e ele volta para a fila.
+static void cederAcao(void) {
+  int i;
+  Aviso a;
+  if (!temCur || !redePassiva(&cur)) return;
+  for (i = 0; i < nFila && !acaoDoUsuario(&fila[i]); i++) {}
+  if (i == nFila) return;
+  a = fila[i];
+  memmove(fila + i, fila + i + 1, sizeof fila[0] * (size_t)(nFila - i - 1));
+  nFila--;
+  tirarRede(&a);
 }
 
 // OS AVISOS DA CENTRAL QUE ESPERAM VIRAM UM SO. Chamado a cada entrada: com
@@ -293,7 +327,7 @@ void ilha_avisar_ex(const IlhaAvisoEx *e) {
   a.ponto = e->ponto; a.dispensavel = e->dispensavel;
   a.ordem = a.revisao = ++ordemSeq;
   if (!temCur || !strcmp(cur.chave, a.chave) ||
-      (a.prior == ILHA_P1 && cur.prior > ILHA_P1) ||
+      (a.prior == ILHA_P1 && cur.prior > ILHA_P1 && !(redePassiva(&a) && acaoDoUsuario(&cur))) ||
       (acaoDoUsuario(&a) && redePassiva(&cur))) ilha_ok_cancelar();
   // Mesma chave na tela: troca no lugar e renova o prazo.
   if (temCur && !strcmp(cur.chave, a.chave)) {
@@ -302,31 +336,38 @@ void ilha_avisar_ex(const IlhaAvisoEx *e) {
     if (curAte) curAte = SDL_GetTicks() + a.ms;
     return;
   }
+  // Mesma chave na fila: troca no lugar, se continua na mesma classe e nao e
+  // a acao que vai furar o "Sem internet". Senao sai dali (com a ordem de
+  // chegada) e entra de novo abaixo: o "Internet de volta" (P3) nao fica na
+  // vaga de P1 do "Sem internet", e a acao pendente vai direto para a tela.
   for (i = 0; i < nFila; i++)
-    if (!strcmp(fila[i].chave, a.chave)) { a.ordem = fila[i].ordem; fila[i] = a; return; }
+    if (!strcmp(fila[i].chave, a.chave)) {
+      a.ordem = fila[i].ordem;
+      if (classeFila(&fila[i]) == classeFila(&a) &&
+          !(acaoDoUsuario(&a) && temCur && redePassiva(&cur))) { fila[i] = a; return; }
+      memmove(fila + i, fila + i + 1, sizeof fila[0] * (size_t)(nFila - i - 1));
+      nFila--;
+      break;
+    }
   if (!temCur) { cur = a; temCur = 1; curAte = 0; return; }
   // FURA A FILA: um P1 com algo menos urgente na tela entra ja. O que estava
   // volta para a frente da fila (a ordem dele e a mais antiga) e reaparece
   // com o prazo inteiro — cortado no meio, ele nao foi lido. MENOS o da
   // central: esse ja apareceu, continua na lista de avisos, e o mockup mostra
   // o erro com "+2" (so os que esperavam) e depois "2 avisos novos".
-  if (a.prior == ILHA_P1 && cur.prior > ILHA_P1) {
+  // O "Sem internet" nao fura a acao do usuario: espera ela acabar.
+  if (a.prior == ILHA_P1 && cur.prior > ILHA_P1 && !(redePassiva(&a) && acaoDoUsuario(&cur))) {
     if (!cur.grupo) enfileirar(&cur);
     cur = a; curAte = 0;
+    cederAcao();
     juntarCentral();
     return;
   }
-  // A ACAO DO USUARIO TIRA O "SEM INTERNET" DA TELA: ele volta para a frente
-  // da fila com o prazo que faltava (ja foi lido; nao recomeca a hora).
-  // Voltando a rede antes, ilhasinais troca a mesma chave "rede" na fila
-  // ("Internet de volta" ou ilha_retirar): o aviso velho nao reaparece.
+  // A ACAO DO USUARIO TIRA O "SEM INTERNET" DA TELA (tirarRede). Voltando a
+  // rede antes, ilhasinais troca a mesma chave "rede" na fila ("Internet de
+  // volta" ou ilha_retirar): o aviso velho nao reaparece.
   if (acaoDoUsuario(&a) && redePassiva(&cur)) {
-    Sint32 resta = curAte ? (Sint32)(curAte - SDL_GetTicks()) : 1;
-    if (resta > 0) {
-      if (curAte) cur.ms = (unsigned)resta;
-      enfileirar(&cur);
-    }
-    cur = a; curAte = 0;
+    tirarRede(&a);
     juntarCentral();
     return;
   }
@@ -343,19 +384,13 @@ void ilha_avisar(const char *chave, int tipo, const char *icone,
 }
 
 static void proximo(void) {
-  int i, vez = 0;
   temCur = 0;
   if (nFila > 0) {
-    // O "SEM INTERNET" NA FRENTE DA FILA CEDE A VEZ ao primeiro que espera
-    // atras dele e nao pode esperar uma hora: um P1 de verdade ou a acao do
-    // usuario (ver redePassiva). A ordem entre eles e a da fila.
-    if (redePassiva(&fila[0]))
-      for (i = 1; i < nFila; i++)
-        if (fila[i].prior == ILHA_P1 || acaoDoUsuario(&fila[i])) { vez = i; break; }
-    cur = fila[vez];
-    memmove(fila + vez, fila + vez + 1, sizeof fila[0] * (size_t)(nFila - vez - 1));
+    cur = fila[0];
+    memmove(fila, fila + 1, sizeof fila[0] * (size_t)(nFila - 1));
     nFila--;
     temCur = 1; curAte = 0;
+    cederAcao();   // o P1 real vem antes do "Sem internet" pela classeFila
   }
 }
 
