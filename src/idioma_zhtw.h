@@ -11900,6 +11900,7 @@
   T("a cada 3 s", "每 3 秒"),
   T("a fonte nao abriu no conversor (%s)", "來源在轉檔器中打不開 (%s)"),
   T("a renovacao veio sem token", "續訂時沒有回傳權杖"),
+  T("a resposta chega na Ilha", "回覆會顯示在動態島上"),
   T("a resposta chega na Ilha, ou libera em 10 min", "回覆會顯示在動態島上，若未收到回覆，10 分鐘後自動解鎖"),
   T("a sessão do Trakt expirou — conecte de novo", "Trakt 工作階段已過期 — 請重新連接"),
   T("aberta há %s", "已開啟 %s"),

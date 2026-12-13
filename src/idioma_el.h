@@ -11900,6 +11900,7 @@
   T("a cada 3 s", "ανά 3 δ"),
   T("a fonte nao abriu no conversor (%s)", "η πηγή δεν άνοιξε στον μετατροπέα (%s)"),
   T("a renovacao veio sem token", "η ανανέωση ήρθε χωρίς token"),
+  T("a resposta chega na Ilha", "η απάντηση εμφανίζεται στο Νησί"),
   T("a resposta chega na Ilha, ou libera em 10 min", "η απάντηση εμφανίζεται στο Νησί, αλλιώς το επεισόδιο ξεκλειδώνει σε 10 λεπτά"),
   T("a sessão do Trakt expirou — conecte de novo", "η συνεδρία Trakt έληξε — σύνδεσε ξανά"),
   T("aberta há %s", "ανοιχτή για %s"),

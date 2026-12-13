@@ -852,7 +852,7 @@ void juntosui_abrir_folha_amigos(int idxCat, int t, int e, const char (*amigos)[
   if (juntos_ativo()) {
     const CatItem *ci = cat_item(idxCat);
     if (escolhendoFilme && ci) juntos_escolher_titulo(ci->imdb, t, e, ci->titulo, ci->poster);
-    if (amigos && nAmigosArg > 0) {
+    if (amigos && nAmigosArg > 0 && juntos_pode_convidar_amigos()) {
       const char *lista[FOLHA_AMIGOS];
       int k, n = 0;
       carregarAmigos();
@@ -880,12 +880,10 @@ void juntosui_abrir_folha_amigos(int idxCat, int t, int e, const char (*amigos)[
   foco = 0;
 }
 
-static void abrirConvite(void);
+static void abrirConvite(int sobrePlayer);
 void juntosui_abrir_convidar_player(void) {
   if (!juntos_no_player()) return;
-  abrirConvite();
-  conviteSobrePlayer = !lobbyAberto;
-  camada = CAMADA_SALA;
+  abrirConvite(!lobbyAberto);
 }
 
 int juntosui_pediu_reproduzir(void) { int p = pediuReproduzir && (!juntos_ativo() || juntos_no_player()); pediuReproduzir = 0; return p; }
@@ -1008,18 +1006,23 @@ static float convBodyH(int modo) {
   float hdr = modo == 2
       ? (12 + 40 + 20 + 56 + 20 + 82 + 20)
       : (12 + 40 + 20 + 48 + 20 + 210 + (temLinhaCelularConvite() ? (20 + 60 + 20) : 20));
+  if (!juntos_pode_convidar_amigos()) return hdr + 32;
   return hdr + 28 + (nAmigos > 0 ? nAmigos : 1) * 68 + 32;
 }
 
-static void abrirConvite(void) {
+static void abrirConvite(int sobrePlayer) {
   const JsMotor *m = juntos_motor();
-  int modo;
-  carregarAmigos();
+  conviteSobrePlayer = sobrePlayer;
+  camada = CAMADA_SALA;
   convScroll = 0.0f;
   forcarQr = 0;
-  modo = convModoAtual();
-  if (modo == 2) enviarParaCelular();
-  focoConv = convPrimeiroFoco(modo, m);
+  if (convModoAtual() == 2) {
+    enviarParaCelular();
+    if (camada == CAMADA_NADA) return;
+  }
+  if (juntos_pode_convidar_amigos()) carregarAmigos();
+  else nAmigos = 0;
+  focoConv = convPrimeiroFoco(convModoAtual(), m);
   mostrarQr = 1;
   qrPendente = !juntos_url_celular()[0];
   if (qrPendente) juntos_pedir_celular();
@@ -1031,8 +1034,8 @@ static void convidarAmigo(int i) {
   const char *lista[1] = { amigoId[i] };
   const JsMotor *m = juntos_motor();
   for (int j = 0; m && j < m->sala.n; j++) if (!strcmp(m->sala.m[j].id, amigoId[i])) return;
-  if (marcado[i]) return;
-  if (juntos_convidar(lista, 1)) marcado[i] = 1;
+  if (!juntos_pode_convidar_amigos() || juntos_convite_confirmado(amigoId[i])) return;
+  juntos_convidar(lista, 1);
 }
 
 static void enviadoCelular(void) {
@@ -1043,7 +1046,7 @@ static void enviadoCelular(void) {
   char linha[256];
   snprintf(linha, sizeof linha, i18n("Enviado para o celular de %s"), eu->nome);
   notificar(novoAviso("celular", linha, NULL, eu), 3500);
-  mostrarQr = conviteSobrePlayer = 0;
+  mostrarQr = conviteSobrePlayer = qrPendente = 0;
   camada = CAMADA_NADA;
 }
 #ifdef NV_SHOT_HOOKS
@@ -1061,10 +1064,9 @@ static void enviarParaCelular(void) {
   int n = companion_dispositivos(ds, 4);
   const char *celId = n > 0 ? ds[0].celId : "";
   for (int i = 0; i < n; i++) if (ds[i].online) { celId = ds[i].celId; break; }
-  if (celId[0]) {
-    if (companion_chamar_celular(celId, "sala")) enviadoCelular();
-    forcarQr = 0;
-  }
+  int enviado = celId[0] && companion_chamar_celular(celId, "sala");
+  forcarQr = !enviado;
+  if (enviado) enviadoCelular();
 }
 
 static void apertarSala(int b) {
@@ -1095,7 +1097,7 @@ static void apertarSala(int b) {
       }
       break;
     }
-    case BT_CONVIDAR: focoSala = foco; abrirConvite(); break;
+    case BT_CONVIDAR: focoSala = foco; abrirConvite(0); break;
     case BT_AJUSTES:
       focoSala = foco;
       focoAjustes = 0;
@@ -1559,7 +1561,7 @@ int juntosui_evento_sdl(const SDL_Event *e) {
         else if (ehOk(k)) {
           if (m && si >= m->sala.n) {
             printf("[juntos] lobby: OK on open seat\n");
-            abrirConvite();
+            abrirConvite(0);
           }
         }
       } else if (k == SDLK_LEFT) {
@@ -2026,7 +2028,7 @@ static void pontAtivarSala(int idx, int botao) {
   if (idx < 0) {
     const JsMotor *m = juntos_motor();
     foco = idx;
-    if (m && -idx - 1 >= m->sala.n) abrirConvite();
+    if (m && -idx - 1 >= m->sala.n) abrirConvite(0);
     return;
   }
   n = botoesSala(tmp);
@@ -3143,6 +3145,7 @@ static void desenharConvite(float a) {
     }
   }
 
+  if (!juntos_pode_convidar_amigos()) return;
   textoTok(TXT_PAPEL_CAPTION, i18n("Amigos"), bx + 16.0f, y, NV_C_GLASS_FG_66, alpha, bw - 32.0f);
   y += 26.0f;
   float clipY0 = y - 4.0f, clipY1 = r.y + r.h - 16.0f;
@@ -3179,9 +3182,10 @@ static void desenharConvite(float a) {
     textoTok(foc > 0.5f ? TXT_PAPEL_LABEL : TXT_PAPEL_BODY_L, amigoNome[i],
              lr.x + 74.0f, lr.y + 18.0f, foc > 0.5f ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG, alpha, bw - 240.0f);
 
-    const char *ic = dentro || marcado[i] ? "aj_circle-check" : "aj_user-plus";
-    const char *stRot = dentro ? i18n("Na sala") : marcado[i] ? i18n("Convidado") : foc > 0.5f ? i18n("Convidar") : "";
-    uint32_t stTok = dentro || marcado[i] ? NV_C_PRESSURE_OK : foc > 0.5f ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_66;
+    int confirmado = juntos_convite_confirmado(amigoId[i]);
+    const char *ic = dentro || confirmado ? "aj_circle-check" : "aj_user-plus";
+    const char *stRot = dentro ? i18n("Na sala") : confirmado ? i18n("Convidado") : foc > 0.5f ? i18n("Convidar") : "";
+    uint32_t stTok = dentro || confirmado ? NV_C_PRESSURE_OK : foc > 0.5f ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_66;
     float ir, ig, ib, ia; unpackTok(stTok, &ir, &ig, &ib, &ia);
     float rx = lr.x + lr.w - 16.0f;
     if (stRot[0]) {

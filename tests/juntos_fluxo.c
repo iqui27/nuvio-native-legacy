@@ -164,11 +164,29 @@ int main(void) {
   fase = JF_CRIANDO; salaId[0] = 0; prep.n = 0;
   const char *friend1 = "friend1";
   juntos_convidar(&friend1, 1);
+  juntos_convidar(&friend1, 1);
   assert(prep.n == 1 && nFila == 0);
-  char reply[] = "{\"id\":\"0123456789abcdef0123456789abcdef\",\"codigo\":\"K7M2\"}";
+  char reply[] = "{\"id\":\"0123456789abcdef0123456789abcdef\",\"codigo\":\"K7M2\",\"convidados\":[\"friend0\"]}";
   Resp created = { .tipo = OP_CRIAR, .status = 200, .txt = reply };
   resposta(&created);
   assert(nFila == 1 && fila[0].tipo == OP_CONVIDAR && strstr(fila[0].corpo, "\"friend1\""));
+  assert(juntos_convite_confirmado("friend0") && !juntos_convite_confirmado(friend1));
+  Resp delivery = { .tipo = OP_CONVIDAR, .status = 404, .txt = "{\"convidados\":[\"friend1\"]}" };
+  resposta(&delivery);
+  assert(!juntos_convite_confirmado(friend1));
+  delivery.status = 0;
+  delivery.txt = NULL;
+  resposta(&delivery);
+  assert(!juntos_convite_confirmado(friend1));
+  delivery.status = 200;
+  delivery.txt = "{\"convidados\":[]}";
+  resposta(&delivery);
+  assert(!juntos_convite_confirmado(friend1));
+  delivery.txt = "{\"convidados\":[\"friend2\", \"friend1\"]}";
+  resposta(&delivery);
+  assert(juntos_convite_confirmado(friend1) && juntos_convite_confirmado("friend2"));
+  assert(!juntos_convite_confirmado("friend3"));
+
 #ifdef JUNTOS_TCL
   fase = JF_PREPARADO; abrirPedido = 0; failedVideo = 1;
   juntos_passo(10004);
@@ -251,6 +269,23 @@ int main(void) {
   resposta(&recovered); free(recovered.txt);
   assert(authCalls > 0 && !salaFalhou && !strcmp(juntos_codigo(), "K7M2"));
   puts("PASS: missing auth shown, loading cleared, room retried, social-sized JWT creates room");
+#endif
+#ifndef JUNTOS_TCL
+  zerar();
+  assert(!juntos_convite_confirmado(friend1));
+  fase = JF_ENTRANDO;
+  Resp guest = { .tipo = OP_ENTRAR, .status = 200, .txt = "{\"id\":\"room\"}" };
+  resposta(&guest);
+  snapshot(&motor, 1, 1, "lobby", now);
+  snprintf(motor.sala.codigo, sizeof motor.sala.codigo, "ABC123");
+  assert(!strcmp(juntos_codigo(), "ABC123"));
+  assert(juntos_sou_anfitriao() && !juntos_pode_convidar_amigos());
+  assert(!juntos_convidar(&friend1, 1));
+  zerar();
+  fase = JF_ENTRANDO;
+  guest.txt = reply;
+  resposta(&guest);
+  assert(juntos_pode_convidar_amigos());
 #endif
   puts("PASS: lobby preload gate; host + two guests; live stats; lobby-only start; shared countdown; invite during room creation");
   return 0;

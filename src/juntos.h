@@ -46,7 +46,9 @@ void juntos_perfil_trocado(void);
 void juntos_preparar(const char *imdb, int temporada, int episodio, const char *titulo, const char *poster,
                      const char *const *convidados, int nConvidados, int soAnfitriao);
 // Convidar mais gente para a sala aberta (anfitriao).
-int  juntos_convidar(const char *const *convidados, int n);   // 1 = sent or queued
+int  juntos_pode_convidar_amigos(void);
+int  juntos_convidar(const char *const *convidados, int n);   // 1 = enfileirado
+int  juntos_convite_confirmado(const char *id);
 int  juntos_controle_anfitriao(int soAnfitriao);   // a trava "So eu controlo"
 int  juntos_definir_espera(int seg);               // anfitriao: 10 / 20 / 60 s de espera
 int  juntos_pedir_pausa(void);                     // convidado sem controle pede pausa ao anfitriao

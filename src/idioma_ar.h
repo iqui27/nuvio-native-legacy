@@ -11900,6 +11900,7 @@
   T("a cada 3 s", "كل 3 ث"),
   T("a fonte nao abriu no conversor (%s)", "لم يُفتح المصدر في المحوّل (%s)"),
   T("a renovacao veio sem token", "جاء التجديد بلا رمز مميز"),
+  T("a resposta chega na Ilha", "يظهر الرد على الجزيرة"),
   T("a resposta chega na Ilha, ou libera em 10 min", "يظهر الرد على الجزيرة، أو تُتاح الحلقة بعد 10 دقائق"),
   T("a sessão do Trakt expirou — conecte de novo", "انتهت جلسة Trakt — اتصل مجددًا"),
   T("aberta há %s", "مفتوح منذ %s"),

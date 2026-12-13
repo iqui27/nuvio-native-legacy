@@ -11900,6 +11900,7 @@
   T("a cada 3 s", "vsake 3 s"),
   T("a fonte nao abriu no conversor (%s)", "vir se ni odpret v pretvorniku (%s)"),
   T("a renovacao veio sem token", "obnovitev je prišla brez žetona"),
+  T("a resposta chega na Ilha", "odgovor se prikaže na Otoku"),
   T("a resposta chega na Ilha, ou libera em 10 min", "odgovor se prikaže na Otoku, sicer se epizoda odklene čez 10 min"),
   T("a sessão do Trakt expirou — conecte de novo", "seja Trakta je potekla — povežite se znova"),
   T("aberta há %s", "odprto %s"),

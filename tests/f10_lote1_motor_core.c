@@ -11,6 +11,8 @@ static char lastErro[64];
 static Stream testStreams[2];
 static int playerOpen = 1;
 static int wsCloseCode;
+static char ultimoEnvio[512];
+static int pausaPedida;
 
 int perfis_ativo(void) { return 1; }
 char *dados_ler(const char *nome) { (void)nome; return NULL; }
@@ -25,7 +27,11 @@ void video_estatisticas(VideoStats *s) { memset(s, 0, sizeof *s); }
 int dws_estado(DiscordWs *w) { (void)w; return wsCloseCode ? DWS_CAIU : DWS_CONECTANDO; }
 int dws_codigo_fechamento(DiscordWs *w) { (void)w; return wsCloseCode; }
 char *dws_receber(DiscordWs *w) { (void)w; return NULL; }
-int dws_enviar(DiscordWs *w, const char *j) { (void)w; (void)j; return 0; }
+int dws_enviar(DiscordWs *w, const char *j) {
+  (void)w;
+  snprintf(ultimoEnvio, sizeof ultimoEnvio, "%s", j);
+  return 0;
+}
 DiscordWs *dws_abrir(const char *u) { (void)u; return NULL; }
 void dws_fechar(DiscordWs *w) { (void)w; }
 void juntosui_evento(const JsEvento *e) { (void)e; }
@@ -60,7 +66,7 @@ int video_tocando(void) { return 0; }
 double video_duracao(void) { return 3000.0; }
 unsigned video_bufferando_ms(void) { return 0; }
 double video_pos_amostra(Uint64 *t) { *t = 1000; return 0.0; }
-void player_juntos_pausar(int p) { (void)p; }
+void player_juntos_pausar(int p) { pausaPedida = p; }
 void player_juntos_buscar(double p) { (void)p; }
 void video_taxa_sync(int v) { (void)v; }
 void atividade_junto(const char *a, const char *b, const char *c, const char *d, int t, int e, int s) {
@@ -78,6 +84,38 @@ int avisodisp_tem(const char *c) { (void)c; return 0; }
 void avisodisp_por(const char *c) { (void)c; }
 int diario_definir_flags(int perfil, const char *id, int t, int e, long long quando, unsigned ligar, unsigned desligar) {
   (void)perfil; (void)id; (void)t; (void)e; (void)quando; (void)ligar; (void)desligar; return 1;
+}
+
+// A UI usa juntos_ao_alternar(0) em "Começar sem". O servidor decide quem
+// alcança e por quanto tempo. Aqui verificamos o comando e a reação do motor.
+static void testar_comecar_sem(void) {
+  zerar();
+  iniciarMotor();
+  fase = JF_DENTRO;
+  ws = (DiscordWs *)&wsCloseCode;
+  jsm_conectou(&motor, 1000);
+  jsm_receber(&motor, "{\"t\":\"sala\",\"seq\":7,\"controle\":\"anfitriao\","
+    "\"rel\":{\"estado\":\"esperando\",\"esperando\":[\"r\"],\"prazo\":21000},"
+    "\"membros\":[{\"id\":\"u-eu\",\"anf\":true,\"on\":true},"
+    "{\"id\":\"r\",\"on\":true,\"st\":\"carregando\"}]}", 1000);
+  assert(juntos_sou_anfitriao() && pausaPedida && motor.sala.nEsperando == 1);
+  assert(juntos_ao_alternar(0) == 1);
+  assert(!strcmp(ultimoEnvio, "{\"t\":\"cmd\",\"op\":\"play\",\"seqBase\":7}"));
+  assert(motor.sala.rel.estado == JSE_ESPERANDO && !jsm_membro(&motor, "r")->alc);
+
+  jsm_receber(&motor, "{\"t\":\"sala\",\"seq\":8,"
+    "\"rel\":{\"estado\":\"tocando\",\"op\":\"play\",\"autor\":\"u-eu\",\"t0\":1800},"
+    "\"membros\":[{\"id\":\"u-eu\",\"anf\":true,\"on\":true},"
+    "{\"id\":\"r\",\"on\":true,\"st\":\"carregando\",\"alc\":true}]}", 1200);
+  assert(motor.sala.rel.estado == JSE_TOCANDO && !motor.sala.nEsperando && !motor.sala.prazo);
+  assert(jsm_membro(&motor, "r")->alc && !jsm_membro(&motor, "u-eu")->alc);
+  assert(motor.playArmado && pausaPedida);
+  jsm_passo(&motor, 1800);
+  assert(!motor.playArmado && !pausaPedida);
+  jsm_receber(&motor, "{\"t\":\"membro\",\"id\":\"r\",\"on\":true,\"st\":\"tocando\"}", 34000);
+  assert(!jsm_membro(&motor, "r")->alc && !pausaPedida);
+  zerar();
+  puts("F10 Começar sem: play, retomada agendada e atualização de alc OK");
 }
 
 int main(void) {
@@ -224,6 +262,7 @@ int main(void) {
   juntos_perfil_trocado();
   assert(closedCalls == 1);
 
+  testar_comecar_sem();
   puts("ALL PASS: f10_lote1_motor_core (engine T28b/T39/QR timestamp + F-03/F-08/F-12)");
   return 0;
 }

@@ -1740,6 +1740,9 @@ static void desenhaEsperaJuntos(GfxRect r, const Trava *tv, float a, Uint32 agor
   else travaui_esperando(espQuem, espN, corpo, sizeof corpo);
   snprintf(pedir, sizeof pedir, i18n("Pedir licença a %s"), nomes);
   if (lic == 1) snprintf(detalhe, sizeof detalhe, "%s", i18n("Licença concedida · você pode assistir agora."));
+  else if (tv && tv->pin)
+    snprintf(detalhe, sizeof detalhe, "%s · %s", lic == -1 ? i18n("Pedido de licença enviado") : pedir,
+             i18n("a resposta chega na Ilha"));
   else if (lic == -1) snprintf(detalhe, sizeof detalhe, "%s", i18n("Pedido de licença enviado · aguarde a resposta na ilha (ou 10 min)."));
   else snprintf(detalhe, sizeof detalhe, "%s · %s", pedir, i18n("a resposta chega na Ilha, ou libera em 10 min"));
   if (espComPin) {

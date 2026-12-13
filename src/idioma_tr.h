@@ -11900,6 +11900,7 @@
   T("a cada 3 s", "3 sn’de bir"),
   T("a fonte nao abriu no conversor (%s)", "kaynak dönüştürücüde açılmadı (%s)"),
   T("a renovacao veio sem token", "yenileme belirteçsiz geldi"),
+  T("a resposta chega na Ilha", "yanıt Ada’da görünür"),
   T("a resposta chega na Ilha, ou libera em 10 min", "yanıt Ada’da görünür, yoksa bölümün kilidi 10 dk sonra açılır"),
   T("a sessão do Trakt expirou — conecte de novo", "Trakt oturumu sona erdi — yeniden bağlan"),
   T("aberta há %s", "%s açık"),

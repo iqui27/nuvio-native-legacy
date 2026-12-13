@@ -11900,6 +11900,7 @@
   T("a cada 3 s", "3 mp-enként"),
   T("a fonte nao abriu no conversor (%s)", "a forrás nem nyílt meg a konverterben (%s)"),
   T("a renovacao veio sem token", "a megújítás token nélkül érkezett"),
+  T("a resposta chega na Ilha", "a válasz a Szigeten jelenik meg"),
   T("a resposta chega na Ilha, ou libera em 10 min", "a válasz a Szigeten jelenik meg, vagy 10 perc múlva feloldódik a rész"),
   T("a sessão do Trakt expirou — conecte de novo", "a Trakt-munkamenet lejárt — csatlakozz újra"),
   T("aberta há %s", "nyitva %s"),

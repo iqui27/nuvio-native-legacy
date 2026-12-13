@@ -11900,6 +11900,7 @@
   T("a cada 3 s", "kas 3 s"),
   T("a fonte nao abriu no conversor (%s)", "šaltinis neatvėrė konverteryje (%s)"),
   T("a renovacao veio sem token", "atnaujinimas atėjo be žetono"),
+  T("a resposta chega na Ilha", "atsakymas pasirodys Saloje"),
   T("a resposta chega na Ilha, ou libera em 10 min", "atsakymas pasirodys Saloje, o jei ne, serija atsirakins po 10 min."),
   T("a sessão do Trakt expirou — conecte de novo", "Trakt sesija baigėsi — prisijunkite iš naujo"),
   T("aberta há %s", "atidaryta %s"),

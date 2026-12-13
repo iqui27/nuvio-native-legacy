@@ -11900,6 +11900,7 @@
   T("a cada 3 s", "ogni 3 s"),
   T("a fonte nao abriu no conversor (%s)", "la fonte non si è aperta nel convertitore (%s)"),
   T("a renovacao veio sem token", "il rinnovo è arrivato senza token"),
+  T("a resposta chega na Ilha", "la risposta arriva sull’Isola"),
   T("a resposta chega na Ilha, ou libera em 10 min", "la risposta arriva sull’Isola, altrimenti l’episodio si sblocca tra 10 min"),
   T("a sessão do Trakt expirou — conecte de novo", "la sessione Trakt è scaduta — collegati di nuovo"),
   T("aberta há %s", "aperta da %s"),

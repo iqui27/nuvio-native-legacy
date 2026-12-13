@@ -109,7 +109,7 @@ int trava_licenca_ativa(const Trava *tv, const char *pessoa, int t, int e, long 
     if (strcmp(l->de, pessoa) || strcmp(l->ep, ep)) continue;
     if (l->resposta == 1) return 1;
     if (l->resposta == 0) return 0;
-    if (l->resposta == -1) return (now - l->criado > 600) ? 1 : -1;
+    if (l->resposta == -1) return (!tv->pin && now - l->criado > 600) ? 1 : -1;
   }
   return 0;
 }

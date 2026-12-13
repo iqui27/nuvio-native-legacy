@@ -18,7 +18,7 @@
 
 static JsMotor sala;
 static int naSala, vidro, relogios, folha, foco, tituloVisto, progresso, pedido, avisoPin;
-static int nBotoes, pedidos, saidas;
+static int nBotoes, pedidos, saidas, prazoExibido;
 static float veu;
 int gfx_vidro_sem_aro;
 int juntos_no_player(void) { return naSala; }
@@ -42,6 +42,7 @@ TxtLinha txt_linha_corta(TxtEstilo estilo, const char *s, int r, int g, int b, i
   if (!strcmp(s, "Você alcançou o E3. O E4 espera por vocês.")) progresso++;
   if (!strcmp(s, "Pedir licença a Bruno")) pedido++;
   if (!strcmp(s, "Assistir mesmo assim · PIN de Bruno")) avisoPin++;
+  if (strstr(s, "10 min")) prazoExibido++;
   TxtLinha l = textoBase(estilo, s, r, g, b, a, max);
   if (l.w > txt_largura(estilo, s)) l.w = txt_largura(estilo, s);
   return l;
@@ -118,12 +119,36 @@ int main(void) {
   assert(!pedidos && !travaui_aberta());
   trava_definir_perfis(perfis, 2, 1);
   abrir(1);
-  tecla(SDLK_UP); tecla(SDLK_RETURN); tecla(SDLK_RETURN);
+  trava_relogio(relogioFixo);
+  tecla(SDLK_UP); tecla(SDLK_RETURN);
+  trava_relogio(NULL);
+  tecla(SDLK_ESCAPE);
+  trava_carregar();
+  const Trava *tv = trava_i(ix);
+  assert(tv && tv->pin && tv->nLic == 1 && tv->lic[0].criado == fixo);
+  assert(trava_licenca_ativa(tv, "nuvio:t41b", 2, 4, fixo + 601) == -1);
+  Trava semPin = *tv;
+  semPin.pin = 0;
+  assert(trava_licenca_ativa(&semPin, "nuvio:t41b", 2, 4, fixo + 600) == -1);
+  assert(trava_licenca_ativa(&semPin, "nuvio:t41b", 2, 4, fixo + 601) == 1);
+  abrir(1);
+  assert(!prazoExibido);
+  tecla(SDLK_RETURN);
   assert(pedidos == 1 && travaui_aberta() && !travaui_pin_ativo());
   assert(travaui_segura("tt11280740", 0, 2, 4, NULL, NULL));
+  int idx, t, e;
+  tecla(SDLK_DOWN); tecla(SDLK_RETURN);
+  tecla('1'); tecla('1'); tecla('1'); tecla('1');
+  travaui_atualizar(.016f, 20);
+  assert(travaui_pin_ativo() && !travaui_pediu_reproduzir_fora(&idx, &t, &e));
+  tecla('2'); tecla('2'); tecla('2'); tecla('2');
+  travaui_atualizar(.016f, 30);
+  assert(!travaui_aberta() && travaui_pediu_reproduzir_fora(&idx, &t, &e));
+  assert(idx == 0 && t == 2 && e == 4);
+  trava_invalidar_autorizacoes();
+  abrir(1);
   assert(trava_licenca_responder(trava_i(ix)->id, "nuvio:t41b", "T2E4", 1));
   tecla(SDLK_RETURN);
-  int idx, t, e;
   assert(!travaui_aberta() && travaui_pediu_reproduzir_fora(&idx, &t, &e));
   assert(idx == 0 && t == 2 && e == 4 && pedidos == 1);
   assert(!travaui_pediu_reproduzir_fora(&idx, &t, &e));

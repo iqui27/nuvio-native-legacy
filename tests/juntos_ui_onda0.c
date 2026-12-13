@@ -228,9 +228,18 @@ void spainel_lateral_linha(GfxRect a, float y, float h, float f, float alpha) {
 
 int player_aberto(void) { return fakePlayerAberto; }
 void player_juntos_pausar(int pausado) { (void)pausado; }
-int companion_conectado_n(void) { return 0; }
-int companion_dispositivos(CompDispositivo *out, int max) { (void)out; (void)max; return 0; }
-int companion_chamar_celular(const char *id, const char *acao) { (void)id; (void)acao; return 0; }
+static int celularOnline, envioOk, chamadasCelular;
+int companion_conectado_n(void) { return celularOnline; }
+int companion_dispositivos(CompDispositivo *out, int max) {
+  if (!celularOnline || max < 1) return 0;
+  out[0] = (CompDispositivo){ .celId = "cel-1", .nome = "Ana", .online = 1 };
+  return 1;
+}
+int companion_chamar_celular(const char *id, const char *acao) {
+  assert(!strcmp(id, "cel-1") && !strcmp(acao, "sala"));
+  chamadasCelular++;
+  return envioOk;
+}
 int player_controles_visiveis(void) { return fakeControles; }
 void player_toast_ex(const char *s, unsigned ms, const char *ic, int a) {
   (void)s; (void)ms; (void)ic; (void)a; toastCalls++;
@@ -264,6 +273,8 @@ void juntos_preparar(const char *id, int t, int e, const char *tit, const char *
   (void)id; (void)t; (void)e; (void)tit; (void)pos; (void)c; (void)n; (void)so;
   fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
 }
+int juntos_pode_convidar_amigos(void) { return 1; }
+int juntos_convite_confirmado(const char *id) { (void)id; return 0; }
 int juntos_convidar(const char *const *c, int n) { (void)c; (void)n; return 1; }
 void juntos_entrar_id(const char *id) { (void)id; }
 void juntos_entrar_codigo(const char *cod) { (void)cod; codeEnters++; }
@@ -457,6 +468,25 @@ int main(void) {
   assert(!strcmp(plataformaFonte(0, &fakeMotor.sala.m[0]), "Windows"));
   fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
   fakePlayerAberto = 1;
+  // Production entry point, including the automatic send before the first frame.
+  fakeMotor.sala.rel.estado = JSE_TOCANDO;
+  celularOnline = envioOk = 1;
+  juntosui_abrir_convidar_player();
+  assert(chamadasCelular == 1 && camada == CAMADA_NADA && !mostrarQr && !qrPendente);
+  assert(!strcmp(avisoEvento.chave, "celular") && !strcmp(avisoEvento.texto, "Enviado para o celular de Me"));
+  assert(avisoEvento.ate == agoraUlt + 3500u);
+  avisoEvento = (AvisoSala){0};
+  envioOk = 0;
+  juntosui_abrir_convidar_player();
+  assert(chamadasCelular == 2 && camada == CAMADA_SALA && mostrarQr && conviteSobrePlayer);
+  assert(!avisoEvento.chave[0] && convModoAtual() == 0);
+  keyPress(SDLK_ESCAPE);
+  celularOnline = 0;
+  juntosui_abrir_convidar_player();
+  assert(chamadasCelular == 2 && camada == CAMADA_SALA && mostrarQr && conviteSobrePlayer);
+  assert(!avisoEvento.chave[0]);
+  keyPress(SDLK_ESCAPE);
+  fakeMotor.sala.rel.estado = JSE_LOBBY;
   juntosui_sala_abriu();
   renderFrame();
   assert(velvetSeen == 0 && navigationCount >= 4);
@@ -497,7 +527,7 @@ int main(void) {
   juntosui_sala_abriu();
 
   // Invite drawer overlay: clicking outside dim veil closes drawer without hitting lobby/bg!
-  abrirConvite();
+  abrirConvite(0);
   renderFrame();
   mouseClick(100, 200);
   assert(bgHits == 0 && !mostrarQr);

@@ -11900,6 +11900,7 @@
   T("a cada 3 s", "mỗi 3 giây"),
   T("a fonte nao abriu no conversor (%s)", "nguồn không mở được trong trình chuyển đổi (%s)"),
   T("a renovacao veio sem token", "bản gia hạn đến mà không có token"),
+  T("a resposta chega na Ilha", "phản hồi sẽ hiện trên Đảo"),
   T("a resposta chega na Ilha, ou libera em 10 min", "phản hồi sẽ hiện trên Đảo, nếu không thì tập phim sẽ mở khóa sau 10 phút"),
   T("a sessão do Trakt expirou — conecte de novo", "phiên Trakt đã hết hạn — hãy kết nối lại"),
   T("aberta há %s", "đã mở %s"),

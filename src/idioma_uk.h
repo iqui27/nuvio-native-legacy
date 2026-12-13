@@ -11899,6 +11899,7 @@
   T("a cada 3 s", "щокожні 3 с"),
   T("a fonte nao abriu no conversor (%s)", "джерело не відкрилося в конвертері (%s)"),
   T("a renovacao veio sem token", "оновлення прийшло без токена"),
+  T("a resposta chega na Ilha", "відповідь з’явиться на Острові"),
   T("a resposta chega na Ilha, ou libera em 10 min", "відповідь з’явиться на Острові, інакше серія відкриється за 10 хв"),
   T("a sessão do Trakt expirou — conecte de novo", "сесія Trakt завершилася — підключіться знову"),
   T("aberta há %s", "відкрито %s"),

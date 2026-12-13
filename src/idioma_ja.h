@@ -11900,6 +11900,7 @@
   T("a cada 3 s", "3 秒ごと"),
   T("a fonte nao abriu no conversor (%s)", "ソースがコンバータで開きませんでした (%s)"),
   T("a renovacao veio sem token", "更新にトークンが含まれていませんでした"),
+  T("a resposta chega na Ilha", "返信はアイランドに届きます"),
   T("a resposta chega na Ilha, ou libera em 10 min", "返信はアイランドに届きます。返信がなければ10分後に視聴できます"),
   T("a sessão do Trakt expirou — conecte de novo", "Trakt のセッションが期限切れです — もう一度連携してください"),
   T("aberta há %s", "起動から %s"),

@@ -226,9 +226,11 @@ async function convidar(env, quem, sala, lista, t, limitar) {
     if (await env.DB.prepare("SELECT 1 FROM sala_infantil WHERE pessoa = ?").bind(para).first()
         && !(await conhecido(env, para, quem.id))) continue;
     if (!(await limitar(env, `convite:${quem.id}`, 30, 3600, t))) break;
-    await env.DB.prepare("INSERT OR IGNORE INTO convite (sala, para, de, criado, estado) VALUES (?, ?, ?, ?, 0)")
+    const insercao = await env.DB.prepare("INSERT OR IGNORE INTO convite (sala, para, de, criado, estado) VALUES (?, ?, ?, ?, 0)")
       .bind(sala, para, quem.id, t).run();
-    ok.push(para);
+    // Repetir um pedido pode encontrar um convite ainda pendente ou já encerrado.
+    if (insercao.meta.changes || await env.DB.prepare("SELECT 1 FROM convite WHERE sala = ? AND para = ? AND estado = 0")
+      .bind(sala, para).first()) ok.push(para);
   }
   return ok;
 }

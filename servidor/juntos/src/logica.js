@@ -483,6 +483,16 @@ export class SalaLogica {
     }
   }
 
+  seguirSemEsperar(out) {
+    const s = this.s;
+    for (const id of s.espera.quem) {
+      const m = s.membros[id];
+      if (m) { m.alc = true; m.alcAte = 0; }
+      out.envios.push({ para: "*", msg: { t: "aviso", k: "seguindo", quem: id } });
+    }
+    s.espera = { quem: [], ate: 0 };
+  }
+
   comecar(autor, op, out) {
     const s = this.s;
     s.espera = { quem: [], ate: 0 };
@@ -524,7 +534,7 @@ export class SalaLogica {
       case "play":
         if (r.estado === "lobby") return;
         if (r.estado !== "pausado" && r.estado !== "esperando") return;
-        s.espera = { quem: [], ate: 0 };
+        this.seguirSemEsperar(out);
         this.mudarRel({ estado: "tocando", t0: t + this.lead() }, autor, "play");
         break;
       case "pausa": {
@@ -640,12 +650,7 @@ export class SalaLogica {
       }
     }
     if (s.espera.ate && t >= s.espera.ate) {
-      for (const id of s.espera.quem) {
-        const m = s.membros[id];
-        if (m) { m.alc = true; m.alcAte = 0; }
-        out.envios.push({ para: "*", msg: { t: "aviso", k: "seguindo", quem: id } });
-      }
-      s.espera = { quem: [], ate: 0 };
+      this.seguirSemEsperar(out);
       if (s.rel.estado === "esperando") this.mudarRel({ estado: "tocando", t0: t + this.lead() }, "", "prazo");
       mudou = true;
     }

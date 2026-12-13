@@ -154,6 +154,8 @@ static struct {
   char imdb[24], ep[24], titulo[160], poster[512];
   int t, e, soAnf, espera, n, enviados;   // enviados: already in the POST /v1/sala body
   char conv[JUNTOS_CONVIDADOS_MAX][96];
+  int nConfirmados;
+  char confirmados[JUNTOS_CONVIDADOS_MAX][96];
 } prep;
 // abrir o titulo (convidado / proximo episodio)
 static int abrirPedido, escolhendo, foraDoPlayer;
@@ -211,7 +213,10 @@ void juntos_fonte_escolhida(void) {
     }
   }
 }
-const char *juntos_codigo(void) { return codigo; }
+const char *juntos_codigo(void) {
+  if (temMotor && motor.temSala && motor.sala.codigo[0]) return motor.sala.codigo;
+  return codigo;
+}
 int juntos_precisa_auth(void) { return salaFalhou == 2; }
 const char *juntos_url_celular(void) { return urlCelular; }
 Uint32 juntos_url_celular_em(void) { return urlCelular[0] ? urlCelularEm : 0u; }
@@ -453,25 +458,60 @@ void juntos_preparar(const char *imdb, int t, int e, const char *titulo, const c
   printf("[juntos] lobby open: preparing paused source\n");
 }
 
+int juntos_pode_convidar_amigos(void) {
+  // O REST só devolve o código ao criador, inclusive no reingresso.
+  // A transferência do controle no WebSocket não muda essa permissão.
+  return juntos_ativo() && (prep.imdb[0] || codigo[0]);
+}
+
+int juntos_convite_confirmado(const char *id) {
+  for (int i = 0; i < prep.nConfirmados; i++)
+    if (!strcmp(prep.confirmados[i], id)) return 1;
+  return 0;
+}
+
+static void confirmarConvites(const char *json) {
+  const char *lista = js_valor_raiz_em(json, NULL, "convidados");
+  if (!lista || *lista != '[' || !js_array_presente(json, NULL, "convidados")) return;
+  const char *p = js_raiz_array(lista);
+  while (p && *p == '"') {
+    char id[sizeof prep.confirmados[0] + 1];
+    const char *fim = p + 1;
+    while (*fim && *fim != '"') fim += *fim == '\\' && fim[1] ? 2 : 1;
+    if (!*fim) return;
+    if (js_cadeia(p, id, sizeof id) && strlen(id) < sizeof prep.confirmados[0] && !juntos_convite_confirmado(id)) {
+      if (prep.nConfirmados == JUNTOS_CONVIDADOS_MAX) {
+        prep.nConfirmados--;
+        memmove(prep.confirmados, prep.confirmados + 1, prep.nConfirmados * sizeof prep.confirmados[0]);
+      }
+      memcpy(prep.confirmados[prep.nConfirmados++], id, strlen(id) + 1);
+    }
+    p = js_prox(fim + 1);
+  }
+}
+
 int juntos_convidar(const char *const *conv, int n) {
   char corpo[1600], e[200];
   int i, k;
+  if (!juntos_pode_convidar_amigos() || !conv || n <= 0 || n > JUNTOS_CONVIDADOS_MAX) return 0;
   // No server room yet (preparing, or POST /v1/sala in flight): queue; criarSala
   // or the OP_CRIAR reply sends them.
   if (!salaId[0] && (fase == JF_PREPARADO || fase == JF_CRIANDO)) {
+    if (n == 1) {
+      for (i = 0; i < prep.n; i++) if (!strcmp(prep.conv[i], conv[0])) return 1;
+    }
     if (prep.n + n > JUNTOS_CONVIDADOS_MAX) return 0;
     for (i = 0; i < n; i++) snprintf(prep.conv[prep.n++], sizeof prep.conv[0], "%s", conv[i]);
     printf("[juntos] lobby: %d invite(s) queued until the room opens\n", n);
     return 1;
   }
-  if (!salaId[0] || !n) return 0;
+  if (!salaId[0]) return 0;
   printf("[juntos] lobby: inviting %d friend(s)\n", n);
   k = snprintf(corpo, sizeof corpo, "{\"id\":\"%s\",\"convidados\":[", salaId);
   for (i = 0; i < n && i < JUNTOS_CONVIDADOS_MAX && (size_t)k < sizeof corpo - 200; i++)
     k += snprintf(corpo + k, sizeof corpo - (size_t)k, "%s\"%s\"", i ? "," : "", jsp_esc(e, sizeof e, conv[i]));
   snprintf(corpo + k, sizeof corpo - (size_t)k, "]}");
-  pedir(OP_CONVIDAR, "/v1/sala/convidar", corpo, 0);
-  return 1;
+  return pedir(OP_CONVIDAR, "/v1/sala/convidar", corpo, 0);
 }
 
 void juntos_entrar_id(const char *id) {
@@ -652,6 +692,7 @@ static void resposta(Resp *r) {
       js_texto(r->txt, NULL, "id", salaId, sizeof salaId);
       salaFalhou = 0;
       js_texto(r->txt, NULL, "codigo", codigo, sizeof codigo);
+      confirmarConvites(r->txt);
       js_texto(r->txt, NULL, "bilhete", bilhete, sizeof bilhete);
       lerEnderecos(r->txt);
       if (prep.n > prep.enviados) {   // invited while the room was being created
@@ -690,6 +731,7 @@ static void resposta(Resp *r) {
         const char *res = strstr(r->txt, "\"resumo\":{");
         char ep[64] = "", tit[160] = "", pos[512] = "";
         js_texto(r->txt, NULL, "id", salaId, sizeof salaId);
+        js_texto_raiz(r->txt, "codigo", codigo, sizeof codigo);
         if (res) {
           const char *rf = js_fim(res + 9);
           js_texto_raiz_em(res + 9, rf, "ep", ep, sizeof ep);
@@ -712,6 +754,7 @@ static void resposta(Resp *r) {
       break;
     }
     case OP_CONVIDAR:
+      if (ok) confirmarConvites(r->txt);
       printf("[juntos] invite: request completed status=%d\n", r->status);
       break;
     case OP_CONVITES:

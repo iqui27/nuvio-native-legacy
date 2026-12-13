@@ -11899,6 +11899,7 @@
   T("a cada 3 s", "la fiecare 3 s"),
   T("a fonte nao abriu no conversor (%s)", "sursa nu s-a deschis în convertor (%s)"),
   T("a renovacao veio sem token", "reînnoirea a venit fără token"),
+  T("a resposta chega na Ilha", "răspunsul apare pe Insulă"),
   T("a resposta chega na Ilha, ou libera em 10 min", "răspunsul apare pe Insulă sau episodul se deblochează în 10 min"),
   T("a sessão do Trakt expirou — conecte de novo", "sesiunea Trakt a expirat — conectează-te din nou"),
   T("aberta há %s", "deschisă de %s"),

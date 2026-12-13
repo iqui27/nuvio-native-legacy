@@ -111,7 +111,8 @@ int  trava_membro_do_perfil(const Trava *tv, int perfil);
 int  trava_n_dentro(const Trava *tv);
 // 1 se a trava tem ao menos um membro amigo de outra conta (perfil == 0).
 int  trava_tem_amigo(const Trava *tv);
-// Licenca do membro `pessoa` para (t, e): 1 permitido ou pendente > 600s, -1 pendente, 0 negado/nenhuma.
+// Licenca do membro `pessoa` para (t, e): 1 autorizada, -1 pendente, 0 negada/nenhuma.
+// Apenas travas sem PIN liberam pedidos sem resposta apos 600s.
 int  trava_licenca_ativa(const Trava *tv, const char *pessoa, int t, int e, long long agora);
 // 1 se todos os membros estao prontos para (t, e) nesta serie.
 int  trava_todos_prontos(const char *serie, int perfil, int t, int e, TravaNEps nEps, void *ctx);

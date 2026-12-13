@@ -257,7 +257,10 @@ void juntos_preparar(const char *id, int t, int e, const char *tit, const char *
   (void)id; (void)t; (void)e; (void)tit; (void)pos; (void)c; (void)n; (void)so;
   fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
 }
-int juntos_convidar(const char *const *c, int n) { (void)c; (void)n; return 1; }
+static int fakeCreator = 1, fakeDelivery, inviteCalls;
+int juntos_pode_convidar_amigos(void) { return fakeCreator; }
+int juntos_convite_confirmado(const char *id) { return fakeDelivery && !strcmp(id, "u-leo"); }
+int juntos_convidar(const char *const *c, int n) { (void)c; (void)n; inviteCalls++; return 1; }
 void juntos_entrar_id(const char *id) { (void)id; }
 void juntos_entrar_codigo(const char *cod) { codeEnters++; snprintf(lastCodeEntered, sizeof lastCodeEntered, "%s", cod ? cod : ""); }
 void juntos_sair(void) { sairCalls++; fakeJuntosAtivo = fakeJuntosNoPlayer = 0; }
@@ -274,7 +277,8 @@ void juntos_pedir_celular(void) {
 }
 void juntos_recusar(const char *id) { (void)id; }
 void juntos_silenciar(const char *de) { (void)de; }
-int juntos_ao_alternar(int t) { (void)t; return 1; }
+static int alternarCalls, ultimoTocando;
+int juntos_ao_alternar(int t) { alternarCalls++; ultimoTocando = t; return 1; }
 int juntos_banner(void) { return 1; }
 int juntos_aguarda_fonte(void) { return fakeAguardaFonte; }
 void juntos_escolher_titulo(const char *id, int t, int e, const char *tit, const char *pos) { (void)id; (void)t; (void)e; (void)tit; (void)pos; }
@@ -479,6 +483,31 @@ static void test_ajustes_and_sair_entrar(void) {
   assert(camada == CAMADA_CODIGO && pediuFecharPlayer == 1);
   assert(juntosui_pediu_fechar_player() == 1);
   puts("PASS: test_ajustes_and_sair_entrar");
+}
+
+static void test_invite_delivery(void) {
+  resetFixture();
+  juntosui_abrir_folha(0, 2, 4);
+  juntosui_abrir_convidar_player();
+  assert(nAmigos == 2 && !strcmp(amigoId[1], "u-leo"));
+  convidarAmigo(1);
+  stepFrames(30, 16);
+  assert(!hasText("Convidado"));
+  assert(inviteCalls == 1);
+  fakeDelivery = 1;
+  stepFrames(2, 16);
+  assert(hasText("Convidado"));
+  convidarAmigo(1);
+  assert(inviteCalls == 1);
+  fakeDelivery = 0;
+  fakeCreator = 0; // Promoted to live host, but the REST room belongs to another profile.
+  assert(juntos_sou_anfitriao());
+  juntosui_abrir_convidar_player();
+  stepFrames(2, 16);
+  assert(mostrarQr && nAmigos == 0 && !hasText("Amigos"));
+  convidarAmigo(1);
+  assert(inviteCalls == 1);
+  fakeCreator = 1;
 }
 
 static void test_convidar_companion_and_n04_expiry(void) {
@@ -738,7 +767,7 @@ static void test_regressions_p1_p2(void) {
   fakeComps[0].online = 1;
   juntosui_abrir_folha(0, 2, 4);
   stepFrames(5, 16);
-  abrirConvite();
+  abrirConvite(0);
   assert(focoConv == -1);
   pontAtivarConvite(-1, 0);
   assert(convModoAtual() == 0 && convItemValido(focoConv, 0));
@@ -754,7 +783,7 @@ static void test_regressions_p1_p2(void) {
   juntosui_abrir_folha(0, 2, 4);
   juntos_pedir_celular();
   stepFrames(5, 16);
-  abrirConvite();
+  abrirConvite(0);
   for (int i = 0; i < 8; i++) keyPress(SDLK_UP);
   assert(focoConv == -1);
   keyPress(SDLK_RETURN); // switch Companion -> QR sheet (shows "Enviar para o celular de Henrique")
@@ -981,6 +1010,38 @@ static void test_player_reconnect(void) {
   puts("PASS: test_player_reconnect");
 }
 
+static void test_player_comecar_sem(void) {
+  playerFixture();
+  alternarCalls = 0;
+  JsSala *sala = &fakeMotor.sala;
+  JsMembro *bia = &sala->m[1];
+  sala->rel.estado = JSE_ESPERANDO;
+  sala->nEsperando = 1;
+  snprintf(sala->esperando[0], sizeof sala->esperando[0], "%s", bia->id);
+  sala->prazo = nv_ticks64() + 20000;
+  assert(juntosui_esperando(NULL) == bia);
+  fakeHost = 0;
+  juntosui_comecar_sem();
+  assert(alternarCalls == 0);
+  fakeHost = 1;
+  juntosui_comecar_sem();
+  assert(alternarCalls == 1 && ultimoTocando == 0);
+  sala->prazo = nv_ticks64();
+  juntosui_comecar_sem();
+  assert(alternarCalls == 1);
+
+  // Estado recebido da sala após o play e ao fim da recuperação.
+  sala->rel.estado = JSE_TOCANDO;
+  sala->nEsperando = 0;
+  bia->alc = 1;
+  assert(!juntosui_esperando(NULL) && !strcmp(estadoTexto(bia), "alcançando"));
+  snprintf(bia->st, sizeof bia->st, "tocando");
+  assert(!strcmp(estadoTexto(bia), "alcançando"));
+  bia->alc = 0;
+  assert(!strcmp(estadoTexto(bia), "assistindo"));
+  puts("PASS: test_player_comecar_sem");
+}
+
 static void test_player_motion(void) {
   for (int red = 0; red < 2; red++) {
     playerFixture();
@@ -1014,6 +1075,7 @@ static void test_player_motion(void) {
 int main(void) {
   test_d90_lobby_and_seats();
   test_ajustes_and_sair_entrar();
+  test_invite_delivery();
   test_convidar_companion_and_n04_expiry();
   test_t28_t38_countdown_cinema_t39();
   test_l13_sala_bloco();
@@ -1023,6 +1085,7 @@ int main(void) {
   test_player_child_profile();
   test_player_reconnect();
   test_player_motion();
+  test_player_comecar_sem();
   puts("ALL PASS: f10_lote1_core (UI)");
   return 0;
 }

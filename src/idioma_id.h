@@ -11900,6 +11900,7 @@
   T("a cada 3 s", "tiap 3 dtk"),
   T("a fonte nao abriu no conversor (%s)", "sumber tidak terbuka di konverter (%s)"),
   T("a renovacao veio sem token", "pembaruan datang tanpa token"),
+  T("a resposta chega na Ilha", "balasan muncul di Pulau"),
   T("a resposta chega na Ilha, ou libera em 10 min", "balasan muncul di Pulau, atau episode terbuka dalam 10 menit"),
   T("a sessão do Trakt expirou — conecte de novo", "sesi Trakt kedaluwarsa — hubungkan lagi"),
   T("aberta há %s", "dibuka selama %s"),

@@ -11900,6 +11900,7 @@
   T("a cada 3 s", "hvert 3. s"),
   T("a fonte nao abriu no conversor (%s)", "kilden åbnede ikke i konverteren (%s)"),
   T("a renovacao veio sem token", "fornyelsen kom uden token"),
+  T("a resposta chega na Ilha", "svaret vises på Øen"),
   T("a resposta chega na Ilha, ou libera em 10 min", "svaret vises på Øen, ellers låses afsnittet op om 10 min"),
   T("a sessão do Trakt expirou — conecte de novo", "Trakt-sessionen er udløbet — tilslut igen"),
   T("aberta há %s", "åben i %s"),

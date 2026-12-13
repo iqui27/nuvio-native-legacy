@@ -105,6 +105,27 @@ test("criar: bilhete do anfitriao confere, impressao sem URL, convite so para am
   assert.equal(await conferir(["outro"], r.body.bilhete, agoraS()), null);
 });
 
+test("convidar: só o criador pode enviar e só convites entregues são confirmados", async (t) => {
+  const { api, amigos } = cenario(t);
+  amigos("nuvio:aaa", "nuvio:bbb");
+  amigos("nuvio:aaa", "nuvio:ccc");
+  amigos("nuvio:bbb", "nuvio:ccc");
+  const { id, codigo } = (await api("tok-a", "POST", "/v1/sala", NOVA)).body;
+  const entrada = await api("tok-b", "POST", "/v1/sala/entrar", { codigo });
+  assert.equal(entrada.status, 200);
+  assert.equal(entrada.body.codigo, undefined);
+  assert.equal((await api("tok-a", "POST", "/v1/sala/entrar", { id })).body.codigo, codigo);
+  const pedido = { id, convidados: ["nuvio:ccc", "nuvio:eee"] };
+  assert.equal((await api("tok-b", "POST", "/v1/sala/convidar", pedido)).status, 404);
+  assert.deepEqual((await api("tok-c", "GET", "/v1/sala/convites")).body.convites, []);
+  const envio = await api("tok-a", "POST", "/v1/sala/convidar", pedido);
+  assert.deepEqual(envio.body.convidados, ["nuvio:ccc"]);
+  assert.equal((await api("tok-c", "GET", "/v1/sala/convites")).body.convites.length, 1);
+  await api("tok-c", "POST", "/v1/sala/recusar", { id });
+  const repetido = await api("tok-a", "POST", "/v1/sala/convidar", pedido);
+  assert.deepEqual(repetido.body.convidados, []);
+});
+
 test("convite chega, entrar por id da bilhete de convidado; sem convite 403; recusar some", async (t) => {
   const { api, amigos } = cenario(t);
   amigos("nuvio:aaa", "nuvio:bbb");

@@ -11899,6 +11899,7 @@
   { "a cada 3 s", "every 3 s" },
   { "a fonte nao abriu no conversor (%s)", "the source didn't open in the converter (%s)" },
   { "a renovacao veio sem token", "the renewal came without a token" },
+  { "a resposta chega na Ilha", "the reply appears on the Island" },
   { "a resposta chega na Ilha, ou libera em 10 min", "the reply appears on the Island, or the episode unlocks in 10 min" },
   { "a sessão do Trakt expirou — conecte de novo", "the Trakt session expired — connect again" },
   { "aberta há %s", "open for %s" },

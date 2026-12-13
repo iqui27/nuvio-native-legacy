@@ -244,6 +244,54 @@ test("tres TVs com rede ruim e relogios errados: depois do play agendado, todas 
   for (const p of [h, r2, c2, d, zumbi]) p.fechar();
 });
 
+test("Começar sem: play libera todos em espera até voltarem a tocar com estabilidade", async (t) => {
+  const sala = novaSala();
+  async function conectar(id, papel) {
+    const ingresso = await bilhete(sala, id, papel, { cfg: { ep: "tt1" } });
+    const par = await new Par(id, { atraso: [0, 0], jitter: 0 }).abrir("b=" + ingresso);
+    t.after(() => par.fechar());
+    await par.esperar((m) => m.t === "sala");
+    return par;
+  }
+  const h = await conectar("h", "anfitriao");
+  const convidados = [await conectar("r", "convidado"), await conectar("f", "convidado")];
+  for (const p of [h, ...convidados]) {
+    p.mandar({ t: "estado", st: "pronto" });
+    await h.esperar((m) => m.t === "membro" && m.id === p.nome && m.st === "pronto");
+  }
+  h.mandar({ t: "cmd", op: "comecar", seqBase: h.sala.seq });
+  await h.esperar((m) => m.t === "sala" && m.rel.estado === "tocando");
+  for (const p of convidados) p.mandar({ t: "estado", st: "carregando", pct: 10 });
+  const espera = await h.esperar((m) => m.t === "sala" && m.rel.esperando?.length === 2);
+  assert.equal(espera.rel.estado, "esperando");
+  h.limpar();
+  h.mandar({ t: "cmd", op: "play", seqBase: espera.seq });
+  const retomada = await h.esperar((m) => m.t === "sala" && m.rel.op === "play");
+  assert.equal(retomada.rel.estado, "tocando");
+  assert.equal(retomada.rel.autor, "h");
+  assert.equal(retomada.rel.esperando, undefined);
+  assert.equal(retomada.rel.prazo, undefined);
+  for (const p of convidados) {
+    p.mandar({ t: "estado", st: "carregando", pct: 20 });
+    await h.esperar((m) => m.t === "membro" && m.id === p.nome && m.pct === 20);
+  }
+  await dorme(3500);
+  assert.equal(h.sala.rel.estado, "tocando", "carregando por mais 3 s pausou a sala de novo");
+  assert.equal(h.sala.seq, retomada.seq);
+  assert.deepEqual(retomada.membros.filter((m) => m.alc).map((m) => m.id).sort(), ["f", "r"]);
+  assert.deepEqual(h.caixa.filter((m) => m.t === "aviso" && m.k === "seguindo").map((m) => m.quem).sort(), ["f", "r"]);
+
+  // O alarme de estabilidade libera uma nova espera para quem voltou a tocar.
+  const r = convidados[0];
+  r.mandar({ t: "estado", st: "tocando" });
+  const tocando = await h.esperar((m) => m.t === "membro" && m.id === "r" && m.st === "tocando");
+  assert.equal(tocando.alc, true);
+  await h.esperar((m) => m.t === "membro" && m.id === "r" && m.st === "tocando" && !m.alc, 35000);
+  r.mandar({ t: "estado", st: "carregando", pct: 30 });
+  const novaEspera = await h.esperar((m) => m.t === "sala" && m.rel.estado === "esperando");
+  assert.deepEqual(novaEspera.rel.esperando, ["r"]);
+});
+
 test("N13/N14 na TV, snapshot infantil e expulsar legado só no celular", async (t) => {
   const sala = novaSala();
   async function abrir(id, qs) {
