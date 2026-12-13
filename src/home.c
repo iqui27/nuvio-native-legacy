@@ -2301,7 +2301,7 @@ static float alfaFileiraHome(int r, float y, float topo, float corte) {
   if (m6_ativo() && !m6_dinamica()) {
     float passoV = HOME_CAB_H + alturaTotalFil(r) + fileiraGap();
     float alcance = fmaxf(passoV * 0.82f, 80.0f);
-    fade = anim_clamp((y - (topo - alcance)) / alcance, 0.0f, 1.0f);
+    fade = anim_clamp(1.0f + (y - topo) / alcance, 0.0f, 1.0f);
   }
   if (layoutHome() == HOME_LAYOUT_DINAMICA) {
     float meia = 0.5f * (HOME_CAB_H + alturaTotalFil(r));
