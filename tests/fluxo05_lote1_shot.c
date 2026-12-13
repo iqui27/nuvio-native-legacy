@@ -225,6 +225,7 @@ int main(int argc,char **argv){
     semear(0,0);
     for(int i=0;i<nCanais;i++)canais[i].epg=-1;
     shot_epg_carregando=1;base("grade");captura(w,dir,"p2ekqc");shot_epg_carregando=0;
+    semear(1,0);
   }
   /* Lote 6 · D-04a..d e D-08: editor remoto pelo celular (VM12) sobre a
    * grade, aberto como o OK em «Editar no celular». O perfil do Companion e
