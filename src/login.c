@@ -495,6 +495,7 @@ int login_fundo_desenhar(float alfa) {
 // as camadas da prancha ficam por baixo do vidro.
 static int veusFeitos;
 static int cartao(GfxRect c, int recortado);
+static GfxRecorteAnt fundoForaDaSombra(GfxRect painel);
 static int interiorPronto(GfxRect painel, GfxRect *area);
 
 static int optIgual(const char *a, size_t n, const char *b) {
@@ -606,9 +607,11 @@ static int fundoSnapIgual(const BootFundoInfo *bi, const float acento[3],
 
 static void entornoVidro(GfxRect painel, GfxRect interior, float topo, float altura) {
   gfx_recorte(0, topo, NV_TELA_W, altura);
+  GfxRecorteAnt anterior = fundoForaDaSombra(painel);
   gfx_furo_definir(&interior);
   desenharArteAlfaOpt(1.0f, 1);
   cartao(painel, 1);
+  gfx_recorte_voltar(anterior);
   gfx_sem_recorte();
 }
 
@@ -630,8 +633,8 @@ static int fundoSnapDesenhar(const BootFundoInfo *bi, int temPainel, GfxRect pai
         gfx_desfocado_tela(fundoVeus.tex, fundoVeus.cam, NV_BLUR_SURFACE);
     fundoSnap.metade = parcial && !completar;
     if (parcial) {
-      const float meio = floorf(NV_TELA_H * 0.5f);
       if (completar) interior = fundoSnap.interior;
+      const float meio = floorf(NV_TELA_H * (interior.h < NV_TELA_H * 0.5f ? 0.28f : 0.5f));
       fundoSnap.interior = interior;
       gfx_recorte_login = 1;
       gfx_snap_continuar();
@@ -641,7 +644,8 @@ static int fundoSnapDesenhar(const BootFundoInfo *bi, int temPainel, GfxRect pai
         entornoVidro(painel, interior, meio, NV_TELA_H - meio);
         gfx_recorte(0, 0, NV_TELA_W, meio);
         gfx_snap_desenhar();
-        gfx_recorte(interior.x, meio, interior.w, interior.y + interior.h - meio);
+        float inicio = fmaxf(meio, interior.y);
+        gfx_recorte(interior.x, inicio, interior.w, interior.y + interior.h - inicio);
         gfx_snap_desenhar();
         gfx_sem_recorte();
       }
@@ -1142,6 +1146,23 @@ static void cta(GfxRect r, const char *rot, const char *icone, float k, int foca
 // o miolo e o fallback solido $glass-solid (DESIGN.md, vidro em fallback).
 #define LG_SOMBRA_DY   24.0f
 #define LG_SOMBRA_BLUR 60.0f
+static GfxRect sombraPainel(GfxRect painel) {
+  return (GfxRect){painel.x - LG_SOMBRA_BLUR, painel.y + LG_SOMBRA_DY - LG_SOMBRA_BLUR,
+                   painel.w + 2 * LG_SOMBRA_BLUR, painel.h + 2 * LG_SOMBRA_BLUR};
+}
+
+static GfxRecorteAnt fundoForaDaSombra(GfxRect painel) {
+  GLuint mini = boot_mini_estatica();
+  if (!mini || !gfx_vidro_login_disponivel())
+    return gfx_recorte_dentro(0, 0, NV_TELA_W, NV_TELA_H);
+  GfxRect sombra = sombraPainel(painel);
+  float esquerda = floorf(sombra.x), topo = floorf(sombra.y);
+  GfxRect area = {esquerda, topo, ceilf(sombra.x + sombra.w) - esquerda,
+                  ceilf(sombra.y + sombra.h) - topo};
+  gfx_fundo_login(area, mini, (GfxRect){LG_HALO_X, LG_HALO_Y, LG_HALO, LG_HALO},
+                  LG_HALO_BLUR, LG_HALO_OPAC, LG_VINHETA_ABRE);
+  return gfx_recorte_dentro(area.x, area.y, area.w, area.h);
+}
 // 1 = a camada de backdrop desfocado foi desenhada dentro do cartao.
 static int backdropDesfocado(GfxRect c, float raio, float alfa) {
   GLuint d;
@@ -1232,8 +1253,7 @@ static int interiorVidro(GfxRect painel, GfxRect interior, GfxRect *copia) {
 }
 
 static int cartao(GfxRect c, int recortado) {
-  GfxRect s = { c.x - LG_SOMBRA_BLUR, c.y + LG_SOMBRA_DY - LG_SOMBRA_BLUR,
-                c.w + 2.0f * LG_SOMBRA_BLUR, c.h + 2.0f * LG_SOMBRA_BLUR };
+  GfxRect s = sombraPainel(c);
   int vidro;
   int opacoA4 = !ajustes_vidro() && gfx_opt_a4_ativo() && gfx_opacidade_grupo >= 0.9995f;
   gfx_rect(s, 0, GFX_SOMBRA, 1.0f, 2.0f * LG_SOMBRA_BLUR, 0, ((float)NV_R_ISLAND + LG_SOMBRA_BLUR) / s.h,
@@ -2089,6 +2109,8 @@ void login_desenhar(Uint32 agora) {
       gfx_hdr_ui == 1.0f && GFX_TOK_A(NV_C_GLASS_SOLID) == 1.0f;
   GfxRect interior = {0};
   GfxRect copia = {0};
+  GfxRecorteAnt recorteFundo = {0};
+  int comporFundo = 0;
   if (recortado) {
     const float margem = gfx_px_por_unidade() >= 0.5f ?
         NV_R_ISLAND * (1.0f - sqrtf(0.5f)) + 4.0f : NV_R_ISLAND + 2.0f;
@@ -2110,6 +2132,8 @@ void login_desenhar(Uint32 agora) {
             (caudaVidro || fabsf(dy) < 0.001f) && interiorVidro(painel, interior, &copia);
       }
     }
+    comporFundo = recortado && bi.estatico && ajustes_vidro() && gfx_snap_nativo();
+    if (comporFundo) recorteFundo = fundoForaDaSombra(painel);
     if (recortado) gfx_furo_definir(&interior);
     else gfx_recorte_login = 0;
   }
@@ -2119,6 +2143,7 @@ void login_desenhar(Uint32 agora) {
       /* Halo e vinheta pertencem ao fundo e permanecem durante o fade do painel. */
       gfx_opacidade_grupo = op;
       vidroMotion = cartao(painel, recortado);
+      if (comporFundo) gfx_recorte_voltar(recorteFundo);
       if (recortado && vidroMotion && copia.w > 0) {
         gfx_opacidade_grupo = 1;
         gfx_recorte(copia.x, copia.y, copia.w, copia.h);

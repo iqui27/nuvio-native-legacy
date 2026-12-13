@@ -2198,11 +2198,27 @@ static const char *fsVidroLogin =
   "}\n"
   "void main(){\n"
   "  NV_HP vec2 uv = vec2(vAmb.x,1.0-vAmb.y);\n"
-  "  vec2 arte = uv;\n"
-  "  float ra = uPar.x/max(uTexAsp,0.01);\n"
-  "  if(ra>1.0) arte.y=(arte.y-0.5)/ra+0.5; else arte.x=(arte.x-0.5)*ra+0.5;\n"
-  "  vec3 fundo = floor(nv_dither(texture2D(uTex,arte).rgb,1.0).rgb*255.0+0.5)/255.0;\n"
+  "  NV_HP vec2 arte;\n"
+  "  if(uFoco>0.5) arte=vec2(vUv.x,1.0-vUv.y);\n"
+  "  else {\n"
+  "    vec2 ajustada = uv;\n"
+  "    float ra = uPar.x/max(uTexAsp,0.01);\n"
+  "    if(ra>1.0) ajustada.y=(ajustada.y-0.5)/ra+0.5; else ajustada.x=(ajustada.x-0.5)*ra+0.5;\n"
+  "    arte=ajustada;\n"
+  "  }\n"
+  "  vec3 amostra = nv_dither(texture2D(uTex,arte).rgb,1.0).rgb;\n"
   "  NV_HP vec2 centro = (gl_FragCoord.xy-uG4p.xy)/uG4p.z;\n"
+  "  if(uFoco>0.5){\n"
+  "    float d = length(centro*0.5)-0.5;\n"
+  "    float luz = clamp(-d*(2.0*uG4p.z)/uG4p.w,0.0,1.0);\n"
+  "    NV_HP vec4 tinta = nv_dither(uG4c0.rgb,luz*luz*uG4c0.a);\n"
+  "    tinta = floor(tinta*255.0+0.5)/255.0;\n"
+  "    NV_HP vec3 base = amostra;\n"
+  "    base = floor(base*255.0+0.5);\n"
+  "    gl_FragColor = vec4((floor(tinta.rgb*tinta.a*255.0+0.5)+floor(base*(1.0-tinta.a)+0.5))/255.0,1.0);\n"
+  "    return;\n"
+  "  }\n"
+  "  vec3 fundo = floor(amostra*255.0+0.5)/255.0;\n"
   "  float halo = clamp((1.0-length(centro))*(uG4p.z/uG4p.w),0.0,1.0);\n"
   "  fundo = camada(fundo,nv_dither(uG4c0.rgb,halo*halo*uG4c0.a));\n"
   "  mediump vec2 coord = uv;\n"
@@ -3748,7 +3764,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   if (arte_medida_ligada && tex) arteMedir(r, tex, modo);   // opt-in; one compare when off
   Programa *P = &progs[modo];
   int progId = (int)modo;
-  if (modo == GFX_TELA_ARTE && vidroLoginAtivo) {
+  if ((modo == GFX_TELA_ARTE || modo == GFX_MINI) && vidroLoginAtivo) {
     P = &progVidroLogin;
     progId = GFX_NMODOS + 3;
   }
@@ -6756,8 +6772,7 @@ int gfx_vidro_login_disponivel(void) {
   return 1;
 }
 
-void gfx_vidro_login(GfxRect interior, GLuint tex, float aspecto, GfxRect halo,
-                     float blur, float opacidade, float abertura) {
+static void veusLogin(GfxRect halo, float blur, float opacidade) {
   corRgba(NV_C_GLASS_FG_32, gfxG4c[0]);
   gfxG4c[0][3] *= opacidade;
   corRgba(NV_C_FLOW00_VIGNETTE_EDGE, gfxG4c[1]);
@@ -6765,6 +6780,23 @@ void gfx_vidro_login(GfxRect interior, GLuint tex, float aspecto, GfxRect halo,
   gfxG4p[1] = NV_TELA_H - halo.y - halo.h * 0.5f;
   gfxG4p[2] = halo.w * 0.5f + blur;
   gfxG4p[3] = 2.0f * blur;
+}
+
+void gfx_fundo_login(GfxRect sombra, GLuint mini, GfxRect halo,
+                     float blur, float opacidade, float abertura) {
+  veusLogin(halo, blur, opacidade);
+  vidroLoginAtivo = 1;
+  gfx_rect_furos((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, mini, GFX_MINI, 1,
+                 0, 0, 0, 1, 1, 1, 1, &sombra, 1);
+  vidroLoginAtivo = 0;
+  gfx_rect_furos((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, GFX_VINHETA, 0,
+                 abertura, 1, 0, GFX_TOK_RGB(NV_C_FLOW00_VIGNETTE_EDGE),
+                 GFX_TOK_A(NV_C_FLOW00_VIGNETTE_EDGE), &sombra, 1);
+}
+
+void gfx_vidro_login(GfxRect interior, GLuint tex, float aspecto, GfxRect halo,
+                     float blur, float opacidade, float abertura) {
+  veusLogin(halo, blur, opacidade);
   gfx_tex_aspect_atual = aspecto;
   vidroLoginAtivo = 1;
   gfx_rect(interior, tex, GFX_TELA_ARTE, 0, (float)NV_TELA_W / NV_TELA_H, abertura, 0,

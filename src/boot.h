@@ -20,6 +20,7 @@ int boot_ativo(void);
 int boot_painel_liberado(void);
 GfxRect boot_logo(GfxRect canto, float *alfa);
 int boot_desenhar(float alfa);
+GLuint boot_mini_estatica(void);
 void boot_soltar(void);
 void boot_fundo_info(BootFundoInfo *out);
 

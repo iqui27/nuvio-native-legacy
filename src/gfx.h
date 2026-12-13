@@ -512,6 +512,8 @@ void gfx_snap_continuar(void);
 int gfx_vidro_login_disponivel(void);
 void gfx_vidro_login(GfxRect interior, GLuint tex, float aspecto, GfxRect halo,
                      float blur, float opacidade, float abertura);
+void gfx_fundo_login(GfxRect sombra, GLuint mini, GfxRect halo,
+                     float blur, float opacidade, float abertura);
 void gfx_snap_comecar(void);   // redireciona o desenho para o snapshot
 void gfx_snap_terminar(void);   // volta para a tela
 int  gfx_snap_vazio(int *maxCanal);   // 1 = o snapshot (alvo ligado) saiu preto

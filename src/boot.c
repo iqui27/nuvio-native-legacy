@@ -190,6 +190,16 @@ int boot_desenhar(float alfa) {
   return 1;
 }
 
+GLuint boot_mini_estatica(void) {
+  BootFundoInfo info;
+  boot_fundo_info(&info);
+  if (!info.estatico || !info.compacto || !cena.imagem || cena.alfa < 0.99999f ||
+      info.fase != cena.fasePintada || info.frente != cena.frentePintada) return 0;
+  float rgb[3];
+  ajustes_acento(rgb, rgb + 1, rgb + 2);
+  return memcmp(rgb, cena.rgbPintada, sizeof rgb) ? 0 : cena.mini.tex;
+}
+
 void boot_soltar(void) {
   if (cena.mini.tex) gfx_mini_liberar(&cena.mini);
   cena.imagem = 0;

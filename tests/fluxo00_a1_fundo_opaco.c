@@ -232,6 +232,7 @@ static void testarCauda(int trocaEm, unsigned char *offBuf, unsigned char *onBuf
     boot_fundo_info(&info);
     assert(info.estatico && info.compacto);
     unsigned recriacoes = 0;
+    unsigned aposTroca = 0;
     int mudou = 0;
     for (int quadro = 0; quadro < (trocaEm ? 64 : 32); quadro++) {
       if (trocaEm && quadro == trocaEm) {
@@ -251,14 +252,15 @@ static void testarCauda(int trocaEm, unsigned char *offBuf, unsigned char *onBuf
       if (trocaEm && quadro >= trocaEm && movimento.troca < 0.99f) mudou = 1;
       int rgb = compararQuadros(offBuf, onBuf, NULL).maxDiff;
       recriacoes += gfx_snap_geracao() != antes;
+      if (trocaEm && quadro >= trocaEm) aposTroca += gfx_snap_geracao() != antes;
       int metade = login_teste_contador("snap-metade");
       printf("[C9] troca=%d cauda=%d fill=%.6f raster=%.6f mist=%.6f ger=%u->%u rgb=%d metade=%d snap=%.6f\n",
              trocaEm, quadro, gfx_fill, gfx_fill_gpu, gfx_fill_gpu_mist, antes, gfx_snap_geracao(), rgb,
              metade, gfx_fill_modo[GFX_SNAP]);
       assert(rgb <= 1);
+      assert(gfx_fill <= 2.5 && gfx_fill_gpu <= 2.5);
       for (size_t canal = 3; canal < bytes; canal += 4) assert(offBuf[canal] == onBuf[canal]);
       if (!trocaEm || quadro < trocaEm) {
-        assert(gfx_fill <= 2.5 && gfx_fill_gpu <= 2.5);
         assert(metade == (quadro == 18));
         if (quadro >= 22) assert(gfx_fill <= 1.5 && gfx_snap_geracao() == antes);
       } else if (quadro == trocaEm) {
@@ -269,7 +271,7 @@ static void testarCauda(int trocaEm, unsigned char *offBuf, unsigned char *onBuf
       }
     }
     if (ligado && !trocaEm) assert(recriacoes <= 4);
-    if (ligado && trocaEm) assert(mudou && recriacoes <= 7);
+    if (ligado && trocaEm) assert(mudou && aposTroca <= 4 && recriacoes <= (trocaEm == 7 ? 6u : 7u));
     rewind(referencia);
   }
   fclose(referencia);
