@@ -18,7 +18,7 @@ static void ajPenSavedLoad(void) {
   memset(ajPenSavedValues,-1,sizeof ajPenSavedValues);
   char file[80];snprintf(file,sizeof file,"settings-presets-%d.txt",profile);
   char *data=dados_ler(file);if(!data)return;
-  int slot=-1;char *save=NULL;
+  int slot=-1,escalaVersao[AJ_PEN_SAVED]={0};char *save=NULL;
   for(char *line=strtok_r(data,"\n",&save);line;line=strtok_r(NULL,"\n",&save)) {
     if(!strncmp(line,"name=",5)) {
       if(ajPenSavedCount>=AJ_PEN_SAVED)break;
@@ -26,6 +26,7 @@ static void ajPenSavedLoad(void) {
     } else if(slot>=0) {
       char key[96];int value;
       if(sscanf(line,"%95[^=]=%d",key,&value)==2) {
+        if(!strcmp(key,"escalaTextoVersaoLocal")) { escalaVersao[slot]=value;continue; }
         // Keep the primary opacity's persisted IDs stable, just like player.txt.
         if(!strcmp(key,CHAVE[AJ_LEG1_OPACIDADE]) && value>=0 && value<LEG_OPAC_N)
           value=leg_opacidade_indice(value);
@@ -46,13 +47,19 @@ static void ajPenSavedLoad(void) {
       }
     }
   }
+  // A saved preset is an explicit snapshot, and older clients drop the marker
+  // of every untouched preset when they rewrite the synced list: keep 85%
+  // without a marker; only an explicit v1 marker identifies the old default.
+  for(slot=0;slot<ajPenSavedCount;slot++)
+    if(escalaVersao[slot]>=1 && escalaVersao[slot]<ESCALA_TEXTO_VERSAO && ajPenSavedValues[slot][AJ_ESCALA_TEXTO]==0)
+      ajPenSavedValues[slot][AJ_ESCALA_TEXTO]=valorPadrao[AJ_ESCALA_TEXTO];
   free(data);
 }
 static int ajPenSavedWrite(void) {
   char file[80],*data=malloc(AJ_PEN_SAVED*AJ_N*128);if(!data)return 0;
   size_t pos=0,cap=AJ_PEN_SAVED*AJ_N*128;data[0]=0;
   for(int slot=0;slot<ajPenSavedCount;slot++) {
-    pos+=snprintf(data+pos,cap-pos,"name=%s\n",ajPenSavedNames[slot]);
+    pos+=snprintf(data+pos,cap-pos,"name=%s\nescalaTextoVersaoLocal=%d\n",ajPenSavedNames[slot],ESCALA_TEXTO_VERSAO);
     for(int op=0;op<AJ_N;op++)if(ajPenSavedValues[slot][op]>=0) {
       int value=ajPenSavedValues[slot][op];
       if(op==AJ_LEG1_OPACIDADE)value=leg_opacidade_do_indice(value);

@@ -88,9 +88,9 @@ int main(void) {
   float x0 = triX0() * s, xf = triXFim() * s;
   assert(near(x0, 45.0f) && near(xf, NV_LAYOUT_REAL_W - 48.0f));
 
-  // Factory default: AJ_TAMANHO_AJUSTES=2 (100%) x AJ_ESCALA_TEXTO=0 (85%) -> s = 0.85, G = 1.0
-  assert(valor[AJ_TAMANHO_AJUSTES] == 2 && valor[AJ_ESCALA_TEXTO] == 0);
-  assert(fabsf(s - 0.85f) < 1e-4f && fabsf(ajEscalaBase() - 1.0f) < 1e-4f);
+  // Factory default: AJ_TAMANHO_AJUSTES=2 (100%) x AJ_ESCALA_TEXTO=2 (100%) -> s = 1.0, G = 1.0
+  assert(valor[AJ_TAMANHO_AJUSTES] == 2 && valor[AJ_ESCALA_TEXTO] == 2);
+  assert(fabsf(s - 1.0f) < 1e-4f && fabsf(ajEscalaBase() - 1.0f) < 1e-4f);
   verifyDepthsPhysical(45.0f);
 
   // Full 3x6 scale matrix (AJ_TAMANHO_AJUSTES 0..2 x AJ_ESCALA_TEXTO 0..5), incl. 100%x100%.
