@@ -32,6 +32,9 @@ static char *category_fixture(const char *,const char *,const char *,const char 
 #include GUIAV5_UNDER_TEST
 #undef xtream_consultar
 #include <assert.h>
+#ifdef __APPLE__
+#include <OpenGL/OpenGL.h>
+#endif
 
 static int failures;
 static int preview_volume = -1;
@@ -226,6 +229,17 @@ static void test_grid_focus(void) {
 int main(void) {
   setvbuf(stdout, NULL, _IONBF, 0);
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
+#ifdef __APPLE__
+  /* The real grid scissor and hero material issue GL calls even headless. */
+  CGLPixelFormatAttribute attributes[] = {kCGLPFAAllowOfflineRenderers, 0};
+  CGLPixelFormatObj format;
+  CGLContextObj contextGL;
+  GLint format_count;
+  assert(CGLChoosePixelFormat(attributes, &format, &format_count) == kCGLNoError && format_count > 0);
+  assert(CGLCreateContext(format, NULL, &contextGL) == kCGLNoError);
+  CGLDestroyPixelFormat(format);
+  assert(CGLSetCurrentContext(contextGL) == kCGLNoError);
+#endif
   dados_iniciar(getenv("NUVIO_DADOS"));
   context();
   stagingZerar(); sTeto = 30000;
@@ -930,6 +944,10 @@ int main(void) {
   CHECK(vod_reg_visible("List A"),"D2 reactivated source movie stays visible on the second reopen");
 
   atomic_store(&vod_reg_mode,0);xtp->desligada=0;
+#ifdef __APPLE__
+  CGLSetCurrentContext(NULL);
+  CGLDestroyContext(contextGL);
+#endif
   SDL_Quit();
   return failures ? 1 : 0;
 }
