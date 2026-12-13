@@ -510,6 +510,7 @@ int  gfx_snap_ok(void);        // 1 quando o FBO do snapshot existe
 int  gfx_snap_nativo(void);
 void gfx_snap_continuar(void);
 int gfx_vidro_login_disponivel(void);
+int gfx_fundo_login_disponivel(void);
 void gfx_vidro_login(GfxRect interior, GLuint tex, float aspecto, GfxRect halo,
                      float blur, float opacidade, float abertura);
 void gfx_fundo_login(GfxRect sombra, GLuint mini, GfxRect halo,

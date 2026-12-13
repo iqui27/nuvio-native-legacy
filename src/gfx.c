@@ -65,6 +65,7 @@ typedef struct {
 static Programa progs[GFX_NMODOS];
 static Programa progCartaoM6;
 static Programa progVidroLogin;
+static int fundoLoginHighp;
 static int vidroLoginAtivo;
 static int cartaoM6Ativo;
 static Programa progsB3Off[2];
@@ -6767,9 +6768,20 @@ int gfx_vidro_login_disponivel(void) {
     static int falhou;
     if (falhou) return 0;
     if (!progMontarEm(&progVidroLogin, GFX_TELA_ARTE, 0)) { falhou = 1; return 0; }
+#ifdef GL_ES_VERSION_2_0
+    GLint faixa[2], precisao = 0;
+    glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, faixa, &precisao);
+    fundoLoginHighp = precisao >= 16;
+#else
+    fundoLoginHighp = 1;
+#endif
     progAtual = -1;
   }
   return 1;
+}
+
+int gfx_fundo_login_disponivel(void) {
+  return gfx_vidro_login_disponivel() && fundoLoginHighp;
 }
 
 static void veusLogin(GfxRect halo, float blur, float opacidade) {

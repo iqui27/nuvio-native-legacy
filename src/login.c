@@ -634,9 +634,10 @@ static int fundoSnapDesenhar(const BootFundoInfo *bi, int temPainel, GfxRect pai
     fundoSnap.metade = parcial && !completar;
     if (parcial) {
       if (completar) interior = fundoSnap.interior;
-      const float meio = floorf(NV_TELA_H * (interior.h < NV_TELA_H * 0.5f ? 0.28f : 0.5f));
       fundoSnap.interior = interior;
       gfx_recorte_login = 1;
+      const int baixo = interior.h < NV_TELA_H * 0.5f && gfx_fundo_login_disponivel();
+      const float meio = floorf(NV_TELA_H * (baixo ? 0.28f : 0.5f));
       gfx_snap_continuar();
       entornoVidro(painel, interior, completar ? meio : 0, completar ? NV_TELA_H - meio : meio);
       gfx_snap_terminar();
@@ -1153,7 +1154,7 @@ static GfxRect sombraPainel(GfxRect painel) {
 
 static GfxRecorteAnt fundoForaDaSombra(GfxRect painel) {
   GLuint mini = boot_mini_estatica();
-  if (!mini || !gfx_vidro_login_disponivel())
+  if (!mini || !gfx_fundo_login_disponivel())
     return gfx_recorte_dentro(0, 0, NV_TELA_W, NV_TELA_H);
   GfxRect sombra = sombraPainel(painel);
   float esquerda = floorf(sombra.x), topo = floorf(sombra.y);
