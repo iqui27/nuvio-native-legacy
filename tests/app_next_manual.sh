@@ -5,7 +5,7 @@ task_dir=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-app-next.XXXXXX")
 trap 'rm -rf "$task_dir"' EXIT
 sources=()
 for source in src/*.c src/dts/*.c; do
-  case "$source" in src/main.c|src/app.c) continue;; esac
+  case "$source" in src/main.c|src/app.c|src/streams.c|src/player.c) continue;; esac
   sources+=("$source")
 done
 flags=(-std=gnu11 -O1 -g -Isrc)
@@ -22,7 +22,10 @@ else
   libs=("${sdk_libs[@]}" -lz -lGLESv2 -pthread -lm -ldl)
 fi
 if [[ ${SANITIZE:-0} == 1 ]]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
-cc "${sources[@]}" tests/app_next_manual.c "${flags[@]}" -o "$task_dir/test" \
+cc "${flags[@]}" -Ddebrid_resolver_cache=nextCache -Ddebrid_resolver_servico_cache=nextServico \
+  -c src/streams.c -o "$task_dir/streams.o"
+cc "${flags[@]}" -Dvideo_tocar=nextVideo -c src/player.c -o "$task_dir/player.o"
+cc "${sources[@]}" "$task_dir/streams.o" "$task_dir/player.o" tests/app_next_manual.c "${flags[@]}" -o "$task_dir/test" \
   "${libs[@]}" -Wno-deprecated-declarations -Wno-macro-redefined
 if [[ $(uname -s) == Darwin ]]; then
   env -i PATH=/usr/bin:/bin HOME="$task_dir" NUVIO_DADOS="$task_dir" \

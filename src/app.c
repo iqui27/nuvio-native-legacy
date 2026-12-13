@@ -9127,6 +9127,15 @@ void app_shot_abrir_amigo(const char *pessoaId) {
 }
 #endif
 
+// A correspondencia do Next so vale para a sonda. Na folha, a unica
+// preferencia que pode subir uma linha e a escolha salva pela pessoa.
+static void abrirFolhaManualNext(void) {
+  char base[24];
+  idBaseDoTitulo(base, sizeof base);
+  stream_preferir(base[0] ? fontepref_escolher_manual(base) : -1);
+  folhaParaTocar = 1;
+  nomeParaFolha(); stream_folha_abrir();
+}
 // No modo manual ("Escolher a fonte ao reproduzir"), so pula a folha se houver
 // correspondencia exata do Next/pos-fim E a prioridade nao for "Do addon" (3),
 // onde a preferida seria ignorada. Quando pula, verifica APENAS essa candidata
@@ -9140,15 +9149,13 @@ static int iniciarEscolhaManualNext(unsigned geracao, int nextCorrespondente) {
     fonteNextManualIdx = -1;
   }
   aguardandoFonte = 0;
-  folhaParaTocar = 1;
-  nomeParaFolha(); stream_folha_abrir();
+  abrirFolhaManualNext();
   return 0;
 }
 static int abrirFolhaManualSeNextFalhou(int eraNextManual) {
   if (!eraNextManual || player_id_canal()[0] || stream_n() <= 0) return 0;
   limparFonteVOD();
-  folhaParaTocar = 1;
-  nomeParaFolha(); stream_folha_abrir();
+  abrirFolhaManualNext();
   return 1;
 }
 void app_atualizar(float dt, Uint32 agora) {
@@ -10724,6 +10731,7 @@ void app_atualizar(float dt, Uint32 agora) {
     fontePedidoGeracao = geracao;
     limparFontePendente();
     fonteEscolhida = -2;
+    fonteNextManualIdx = -1;
     if (player_id_canal()[0]) {
       // Canal: a playlist de cada candidata e conferida em paralelo (custa
       // meio segundo por fonte morta) e entra a primeira VIVA, na ordem do
@@ -10775,7 +10783,7 @@ void app_atualizar(float dt, Uint32 agora) {
       // roda exatamente como rodava antes. Quem nunca abriu a folha de fontes
       // nao ve diferenca nenhuma.
       char base[24];
-      int lembrada, nextCorrespondente;
+      int nextCorrespondente;
       idBaseDoTitulo(base, sizeof base);
       // Com "escolher a fonte ao reproduzir" ligado so vale a escolha da PESSOA:
       // a memoria do automatico (bingeGroup) nao pode tocar sozinha aqui nem
@@ -10783,11 +10791,6 @@ void app_atualizar(float dt, Uint32 agora) {
       // NEXT: o bingeGroup exato da fonte que tocava vem antes de tudo (o Nuvio
       // faz o mesmo, tambem com a escolha manual ligada).
       nextCorrespondente = escolhaDoNext(base, NULL, 0) ? fontepref_binge_tocando(base) : -1;
-      lembrada = nextCorrespondente;
-      if (lembrada < 0)
-        lembrada = base[0] ? (ajustes_fonte_manual() ? fontepref_escolher_manual(base)
-                                                     : fontepref_escolher(base)) : -1;
-      stream_preferir(lembrada);
       // QUEM ESCOLHE E A PESSOA, quando ela pediu isso em Ajustes.
       //
       // A folha abre AQUI e nao no botao pelo mesmo motivo que a fonte
@@ -10808,6 +10811,11 @@ void app_atualizar(float dt, Uint32 agora) {
       } else {
         char alvoP[64];
         int idx;
+        int lembrada = nextCorrespondente;
+        if (lembrada < 0)
+          lembrada = base[0] ? (ajustes_fonte_manual() ? fontepref_escolher_manual(base)
+                                                       : fontepref_escolher(base)) : -1;
+        stream_preferir(lembrada);
         alvoPlayer(alvoP, sizeof alvoP);
         if (preparoUsar(alvoP, lembrada, &idx)) {
           fonteEscolhida = idx;
@@ -10905,6 +10913,9 @@ void app_atualizar(float dt, Uint32 agora) {
               fonteVODTentativas = fontefalha_tentativas(fonteFalha);
             } else fonteVODTentativas++;
             fonteVODDesde = SDL_GetTicks();
+            // Zero desarma o prazo. No wrap, use o tick anterior para que
+            // a subtracao sem sinal no mesmo quadro nao simule um timeout.
+            if (eraNextManual) fonteManualDesde = fonteVODDesde ? fonteVODDesde : UINT32_MAX;
             // "Fonte 2 de 3" na ilha do player: a troca deixa de ser muda.
             player_definir_tentativa(fonteVODTentativas,
                   fonteFalha ? fontefalha_teto(fonteFalha) : VOD_FONTE_MAX_TENTATIVAS);
