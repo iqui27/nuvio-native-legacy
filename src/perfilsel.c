@@ -1193,10 +1193,10 @@ static void pinCancelarToque(int a, int b) {
   pinDe = -1;
 }
 
-// «Voltar» em pílula, só com tela de toque: na TV (controle ou Magic Remote)
-// nada é desenhado nem registrado.
+// «Voltar» em pílula, só no layout mobile com tela de toque: na TV (controle,
+// Magic Remote, Android TV) nada é desenhado nem registrado.
 static void desenharVoltarToque(float a, PonteiroFn ativar) {
-  if (!ponteiro_tem_toque() || gfx_transformado()) return;
+  if (!perfis_ui_voltar_toque_ativo() || gfx_transformado()) return;
   const char *rotulo = i18n("Voltar");
   GfxRect r = { NV_SP_TV_SAFE + nv_inset_e, NV_SP_TV_SAFE + nv_inset_t,
                 modal21_botao_largura(rotulo, "aj_arrow-left"), PS_ILHA_H };

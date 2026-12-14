@@ -1152,7 +1152,10 @@ static GfxRect painelDe(PEXEstado e) {
       w = PEX_CONF_W; y = PEX_CONF_Y;
       h = 2 * PEX_PAD + PEX_CAB + 2 * NV_SP_BLOCKS + 2 * PEX_CONF_LH + MODAL21_BOTAO_H;
       break;
-    case PEX_NOVO: w = PEX_NOVO_W; y = PEX_NOVO_Y; h = PEX_NOVO_H; break;
+    case PEX_NOVO:
+      w = PEX_NOVO_W; h = PEX_NOVO_H;
+      y = fmaxf(PEX_NOVO_Y, NV_SP_TV_SAFE + nv_inset_t + MODAL21_BOTAO_H + NV_SP_ITEMS);
+      break;
     case PEX_SALVANDO:
     case PEX_ERRO: h = 346; break;
     case PEX_LISTA: break;
@@ -1183,14 +1186,15 @@ static void desenharRelogio(void) {
 
 // Sem teclado físico (iOS esconde o Voltar nativo no seletor) cada camada do
 // editor precisa de uma saída por toque: a mesma `voltar` do Back do controle.
-// Na TV nada é desenhado nem registrado.
+// Só no layout mobile com toque (perfis_ui_voltar_toque_ativo): na TV, inclusive
+// Android TV, nada é desenhado nem registrado.
 static void voltarToque(int a, int b) {
   (void)a; (void)b;
   if (aberto && !tecladoPara && est != PEX_SALVANDO) voltar();
 }
 
 static void desenharVoltarToque(float a) {
-  if (!ponteiro_tem_toque() || gfx_transformado()) return;
+  if (!perfis_ui_voltar_toque_ativo() || gfx_transformado()) return;
   const char *rotulo = i18n("Voltar");
   GfxRect r = { NV_SP_TV_SAFE + nv_inset_e, NV_SP_TV_SAFE + nv_inset_t,
                 modal21_botao_largura(rotulo, "aj_arrow-left"), MODAL21_BOTAO_H };

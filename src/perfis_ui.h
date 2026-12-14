@@ -3,11 +3,23 @@
 
 #include "ajustes.h"
 #include "gfx.h"
+#include "layout.h"
 #include "nv_tokens.h"
+#include "ponteiro.h"
 #include "text.h"
 #include "idioma.h"
 
 #define PERFIS_TXT(papel) txt_papel(NV_TXT_##papel##_SIZE, NV_TXT_##papel##_WEIGHT)
+
+// «Voltar» em pílula, para quem não tem tecla de voltar (iOS no seletor,
+// Android Mobile): só no layout mobile COM toque. ponteiro_tem_toque() sozinho
+// não basta: Android TV e Android Mobile compartilham -DNV_ANDROID
+// -DNV_TOUCH_UI, onde ele vale 1 sempre, e a TV não pode ganhar um controle
+// que o D-pad não alcança. layout_modo_mobile() é 1 em iOS/Android Mobile/
+// Dobrável e 0 na TV, no Preview TV e no Desktop largo.
+static inline int perfis_ui_voltar_toque_ativo(void) {
+  return layout_modo_mobile() && ponteiro_tem_toque();
+}
 
 static inline void perfis_ui_cor(GfxRect r, float raio, unsigned cor, float a) {
   gfx_cor(r, raio / r.h, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);

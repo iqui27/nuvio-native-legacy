@@ -7,5 +7,5 @@ saida=${1:-$(mktemp -d "${TMPDIR:-/tmp}/fluxo07-r2-toque.XXXXXX")}
 mkdir -p "$saida"
 log=$(mktemp "${TMPDIR:-/tmp}/fluxo07-r2-toque-log.XXXXXX")
 trap 'rm -f "$log"' EXIT
-FAROL_SHOT_FONTE=tests/fluxo07_r2_toque.c FAROL_SHOT_DEFS=-DNV_SHOT_HOOKS bash tests/farol_shot.sh "$saida" | tee "$log"
+FAROL_SHOT_FONTE=tests/fluxo07_r2_toque.c FAROL_SHOT_DEFS="-DNV_SHOT_HOOKS -DNV_TOUCH_UI" bash tests/farol_shot.sh "$saida" | tee "$log"
 grep -q '^fluxo07_r2_toque: ok$' "$log"

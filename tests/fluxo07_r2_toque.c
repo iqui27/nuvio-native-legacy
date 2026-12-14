@@ -4,6 +4,7 @@
 #include "ajustes.h"
 #include "dados.h"
 #include "idioma.h"
+#include "layout.h"
 #include "login.h"
 #include "logoapp.h"
 #include "perfilinfantil.h"
@@ -22,6 +23,15 @@ static void passo(unsigned ms) {
   agora += ms;
   fluxo00_shot_quadro(shot, agora);
   perfilsel_atualizar(ms / 1000.0f, agora);
+}
+
+// Android TV compartilha o binario do Android Mobile (-DNV_ANDROID
+// -DNV_TOUCH_UI): ponteiro_tem_toque() vale 1 nos dois e so o modo de layout
+// separa a TV (0) do celular/iOS (1).
+static void modo(int mobile, int toque) {
+  layout_modo_definir(mobile);
+  layout_tela_definir(1920, 1080);
+  ponteiro_teste_toque(toque);
 }
 
 static void tecla(SDL_Keycode codigo) {
@@ -89,13 +99,34 @@ static void abrirPin(void) {
   assert(slot == 1 && camada == 2 && digitos == 0);
 }
 
+static void cancelarPinPorTecla(void) {
+  int slot, camada, digitos;
+  tecla(SDLK_ESCAPE);
+  tecla(SDLK_ESCAPE);
+  tecla(SDLK_ESCAPE);
+  foco(&slot, &camada, &digitos);
+  assert(camada == 0 && digitos == 0);
+}
+
 static void testarPin(void) {
   int slot, camada, digitos;
   lista();
   abrirPin();
-  ponteiro_teste_toque(0);
+  modo(0, 0);
   assert(!achar());
-  ponteiro_teste_toque(1);
+  modo(1, 0);
+  assert(!achar());
+  modo(0, 1);
+  tecla(SDLK_1);
+  tecla(SDLK_2);
+  assert(!achar());
+  cancelarPinPorTecla();
+  assert(!achar());
+  abrirPin();
+  assert(!achar());
+  cancelarPinPorTecla();
+  modo(1, 1);
+  abrirPin();
   tecla(SDLK_1);
   tecla(SDLK_2);
   foco(&slot, &camada, &digitos);
@@ -107,7 +138,7 @@ static void testarPin(void) {
   passo(16);
   foco(&slot, &camada, &digitos);
   assert(camada == 0 && digitos == 0 && !perfilsel_concluido());
-  assert(!achar() || camada == 0);
+  assert(!achar());
 
   abrirPin();
   for (int i = 0; i < 4; i++) tecla(SDLK_1);
@@ -124,23 +155,129 @@ static void testarPin(void) {
   passo(16);
   foco(&slot, &camada, &digitos);
   assert(camada == 0 && !perfilsel_concluido());
-  ponteiro_teste_toque(0);
+  modo(0, 0);
 }
+
+enum { LISTA, ACOES, COR, CONFIRMA, SALVANDO, ERRO, NOVO };
 
 static void editorAberto(int camada) {
   assert(perfisedit_aberto() && perfisedit_teste_camada() == camada);
 }
 
-static void testarEditor(void) {
-  enum { LISTA, ACOES, NOVO = 6 };
+static void fecharEditor(void) {
+  perfisedit_teste_adiar(0);
+  perfisedit_fechar();
+  assentar();
+  assert(!perfisedit_aberto());
+}
+
+// Abre o editor e leva-o a `camada` sem tocar nada: so teclado e ganchos.
+static void irParaCamada(int camada) {
+  perfisedit_teste_adiar(camada == SALVANDO || camada == ERRO);
+  if (camada == NOVO) { perfisedit_abrir(1); assentar(); editorAberto(NOVO); return; }
+  perfisedit_abrir(0);
+  assentar();
+  editorAberto(LISTA);
+  if (camada == LISTA) return;
+  tecla(SDLK_RETURN);
+  assentar();
+  editorAberto(ACOES);
+  if (camada == ACOES) return;
+  if (camada == COR) {
+    tecla(SDLK_DOWN);
+    tecla(SDLK_RETURN);
+    assentar();
+    editorAberto(COR);
+    return;
+  }
+  tecla(SDLK_DOWN);
+  tecla(SDLK_DOWN);
+  tecla(SDLK_RETURN);
+  assentar();
+  editorAberto(CONFIRMA);
+  if (camada == CONFIRMA) return;
+  tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);
+  assentar();
+  editorAberto(SALVANDO);
+  if (camada == SALVANDO) return;
+  perfisedit_teste_resultado(-1);
+  passo(16);
+  assentar();
+  editorAberto(ERRO);
+}
+
+// Android TV (toque ligado, layout de TV): nenhuma camada desenha ou registra a
+// pilula, nem no PIN. Nada muda na TV 1920x1080.
+static void testarEditorTV(void) {
   lista();
   assentar();
-  ponteiro_teste_toque(0);
+  modo(0, 1);
+  for (int camada = LISTA; camada <= NOVO; camada++) {
+    irParaCamada(camada);
+    assert(!achar());
+    fecharEditor();
+  }
+  modo(1, 0);
+  for (int camada = LISTA; camada <= NOVO; camada++) {
+    irParaCamada(camada);
+    assert(!achar());
+    fecharEditor();
+  }
+  modo(0, 0);
+}
+
+// iPhone retrato sob o inset superior (camera): a pilula nao pode encostar no
+// painel de «Adicionar perfil». No layout de TV e no mobile sem inset o painel
+// nao se mexe um pixel.
+static float topoFocaveis(void) {
+  const PonteiroAlvo *alvos;
+  passo(16);
+  perfilsel_desenhar(agora);
+  ponteiro_desenhar();
+  int n = ponteiro_teste_lista(&alvos);
+  float topo = 1e9f;
+  for (int i = 0; i < n; i++)
+    if (alvos[i].focar && alvos[i].y < topo) topo = alvos[i].y;
+  assert(topo < 1e9f);
+  return topo;
+}
+
+static void testarRetrato(void) {
+  const float painelY = 200.0f, insetTopo = 162.0f;
+  lista();
+  assentar();
+  modo(0, 1);
+  irParaCamada(NOVO);
+  float referencia = topoFocaveis();
+  fecharEditor();
+  modo(1, 1);
+  irParaCamada(NOVO);
+  assert(topoFocaveis() == referencia);
+  fecharEditor();
+  layout_tela_definir(1080, 2341);
+  layout_insets_definir(0, insetTopo / 2341.0f, 0, 0);
+  assert(nv_inset_t > 100.0f);
+  irParaCamada(NOVO);
+  const PonteiroAlvo *voltar = achar();
+  assert(voltar);
+  float topoPainel = topoFocaveis() - (referencia - painelY);
+  assert(voltar->y + voltar->h <= topoPainel);
+  assert(topoPainel >= painelY);
+  fecharEditor();
+  layout_insets_definir(0, 0, 0, 0);
+  modo(0, 0);
+}
+
+static void testarEditor(void) {
+  lista();
+  assentar();
+  modo(0, 0);
   perfisedit_abrir(1);
   assentar();
   editorAberto(NOVO);
   assert(!achar());
-  ponteiro_teste_toque(1);
+  modo(1, 1);
   const PonteiroAlvo *voltar = achar();
   assert(voltar);
   foto("editor-novo-toque.png");
@@ -151,25 +288,24 @@ static void testarEditor(void) {
   foco(&slot, &camada, &digitos);
   assert(camada == 0 || camada == 1);
 
-  perfisedit_abrir(0);
-  assentar();
-  editorAberto(LISTA);
-  voltar = achar();
-  assert(voltar);
-  tecla(SDLK_RETURN);
-  assentar();
-  editorAberto(ACOES);
-  voltar = achar();
-  assert(voltar);
-  voltar->ativar(voltar->a, voltar->b);
-  passo(16);
-  editorAberto(LISTA);
-  voltar = achar();
-  assert(voltar);
-  voltar->ativar(voltar->a, voltar->b);
-  passo(16);
-  assert(!perfisedit_aberto());
-  ponteiro_teste_toque(0);
+  // Cada camada de iOS/Android Mobile tem a saida por toque; SALVANDO nao.
+  static const int destino[] = { [LISTA] = -1, [ACOES] = LISTA, [COR] = ACOES,
+                                 [CONFIRMA] = ACOES, [ERRO] = LISTA, [NOVO] = -1 };
+  for (int fase = LISTA; fase <= NOVO; fase++) {
+    irParaCamada(fase);
+    voltar = achar();
+    if (fase == SALVANDO) {
+      assert(!voltar);
+    } else {
+      assert(voltar);
+      voltar->ativar(voltar->a, voltar->b);
+      passo(16);
+      if (destino[fase] < 0) assert(!perfisedit_aberto());
+      else editorAberto(destino[fase]);
+    }
+    fecharEditor();
+  }
+  modo(0, 0);
 }
 
 int main(int argc, char **argv) {
@@ -191,7 +327,9 @@ int main(int argc, char **argv) {
   logoapp_iniciar(pasta);
   login_recursos(pasta);
   testarPin();
+  testarEditorTV();
   testarEditor();
+  testarRetrato();
   fluxo00_shot_fechar(shot);
   puts("fluxo07_r2_toque: ok");
   return 0;
