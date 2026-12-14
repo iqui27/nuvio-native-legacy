@@ -2385,9 +2385,11 @@ static void abrirMenuAvisos(void) {
   memset(&c, 0, sizeof c);
   if (!avisos_lista_item(foco, menuAvId, sizeof menuAvId, c.titulo, sizeof c.titulo,
                          menuAvImdb, sizeof menuAvImdb)) return;
-  menuSxAcao[n] = SPX_AV_DISPENSAR; ex[n++] = DISP;
+  // D5-08: "Remover lembrete" primeiro (foco), depois "Dispensar".
   if (menuAvImdb[0]) { menuSxAcao[n] = SPX_AV_LEMBRETE; ex[n++] = LEMB; }
-  menuSxAcao[n] = SPX_AV_TODOS; ex[n++] = TODOS;
+  menuSxAcao[n] = SPX_AV_DISPENSAR; ex[n++] = DISP;
+  (void)TODOS;
+  ctx_painel_ancora((GfxRect){ SP_X + 32.0f, listaTopo() + SP_FOCO_AR + SPAG_DY - scrollY + avDockY(foco), 696.0f, avDockH(foco) - 8.0f });
   ctx_abrir_social(&c, ex, n);
 }
 
@@ -2442,6 +2444,8 @@ static void abrirMenuSocial(void) {
     menuSxAcao[n] = SPX_PERFIL; ex[n++] = PERFIL;
     menuSxAcao[n] = SPX_REMOVER; ex[n++] = REMOVER;
   }
+  { float rh = aba == SP_ABA_ATIVIDADE ? SPA_H : (foco >= 0 && foco < nSocial ? socialAlt(foco) : 76.0f);
+    ctx_painel_ancora((GfxRect){ SP_X + 32.0f, listaTopo() + SP_FOCO_AR - scrollY + topoDe(foco), 696.0f, rh }); }
   ctx_abrir_social(&c, ex, n);
 }
 
