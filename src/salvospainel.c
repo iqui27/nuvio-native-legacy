@@ -442,7 +442,11 @@ static int nAtv;
 static int agIdx[SPAG_MAX];
 static int nAg;
 static int agVer = -1;
-static int temPedidoAgenda;
+static int temPedidoAgenda, temPedidoExplorar;
+// D3/D4: filtro por categoria (-1 = Todas; 0 = Sem categoria; >0 = id) e a
+// folha "Gerenciar categorias" (gerLin = linha, n = "Nova categoria";
+// gerCol 0 = Renomear, 1 = Excluir).
+static int catFiltro = -1, gerCats, gerLin, gerCol;
 static int temPedidoGrupo;
 // Cabecalho de DATA antes da primeira linha de cada dia (como a tela Agenda):
 // altura do cabecalho que precede a linha `i`, 0 quando o dia nao muda.
@@ -628,6 +632,7 @@ int spainel_pediu_perfil(char *id, size_t tam) {
   if (id && tam) snprintf(id, tam, "%s", pedidoPerfil);
   return 1;
 }
+int spainel_pediu_explorar(void) { int v = temPedidoExplorar; temPedidoExplorar = 0; return v; }
 int spainel_pediu_agenda(void) {
   if (!temPedidoAgenda) return 0;
   temPedidoAgenda = 0;
@@ -1318,6 +1323,12 @@ static void organizar(void) {
   // "Por categoria" sem nenhuma categoria criada e o mesmo que nenhum grupo:
   // uma secao "Sem categoria" sozinha nao diz nada.
   if (grupoAtual == SORG_GRUPO_CATEGORIA && sorg_n_categorias() < 1) grupoAtual = SORG_GRUPO_NENHUM;
+  // Filtro por categoria (D3): so as linhas da categoria escolhida ficam.
+  if (catFiltro >= 0 && (catFiltro == 0 || sorg_categoria_indice(catFiltro) >= 0)) {
+    int k = 0;
+    for (i = 0; i < nLinhas; i++) if (sorg_categoria_de(linhas[i].id) == catFiltro) linhas[k++] = linhas[i];
+    nLinhas = k;
+  } else catFiltro = -1;
   if (nLinhas > 1 && (ordemAtual != SORG_ORDEM_SALVOU || grupoAtual != SORG_GRUPO_NENHUM)) {
     if (nLinhas > capIdx) {
       int *n = (int *)realloc(idx, sizeof *idx * (size_t)nLinhas);
@@ -1464,6 +1475,7 @@ static int nVisiveis(void) {
   if (aba == SP_ABA_AVISOS) return avisos_lista_linhas();   // + "Dispensar todos"
   if (aba == SP_ABA_ATIVIDADE) return nAtv;
   if (aba == SP_ABA_AGENDA) return nAg > 0 ? nAg + 1 : 2;   // + "Abrir a agenda completa"; vazio: Ir para Salvos + Abrir
+  if (aba == SP_ABA_SALVOS && nLinhas == 0) return 1;     // D4-05: "Abrir o Explorar"
   return nLinhas;
 }
 
@@ -1982,15 +1994,18 @@ static void popAbrir(int tipo) {
       for (i = 0; i < SORG_SOCIAL_N; i++) popLinha(SOCIAL_LONGO[i], NULL, i, i == sorg_social());
       break;
     case POP_CATS:
+      // D3 (MUDANCA): OK numa categoria FILTRA, com "Todas" no topo; Renomear e
+      // Excluir moram em "Gerenciar" (D4-01).
       snprintf(popTitulo, sizeof popTitulo, "%s", "Categorias");
-      snprintf(popSub, sizeof popSub, "%s", "Segure OK num título para mover para uma categoria.");
-      popLinha("Nova categoria", "mais", -1, 0);
+      popLinha("Todas", NULL, -2, catFiltro < 0);
       for (i = 0; i < sorg_n_categorias(); i++) {
         int id = sorg_categoria_id(i), n = contaNaCategoria(id);
         const char *nome = sorg_categoria_nome_id(id);
         snprintf(b, sizeof b, "%s  ·  %d", nome ? nome : "", n);
-        popLinha(b, "aj_folders", id, 0);
+        popLinha(b, NULL, id, catFiltro == id);
       }
+      popLinha("Nova categoria", "aj_plus", -1, 0);
+      popLinha("Gerenciar", "aj_pencil", -3, 0);
       break;
     case POP_CAT_ACOES:
       { const char *nome = sorg_categoria_nome_id(popCat);
@@ -2069,15 +2084,18 @@ static void popOk(void) {
       reconstruirSocial();
       break;
     case POP_CATS:
-      if (v < 0) tecladoNome(TK_CRIAR, NULL);
-      else { popCat = v; popAbrir(POP_CAT_ACOES); }
+      if (v == -1) tecladoNome(TK_CRIAR, NULL);
+      else if (v == -3) { pop = POP_NADA; gerCats = 1; gerLin = 0; gerCol = 0; }
+      else { catFiltro = v == -2 ? -1 : v; pop = POP_NADA; reconstruir(); foco = SP_FOCO_BARRA; }
       break;
     case POP_CAT_ACOES:
       if (v == 1) tecladoNome(TK_RENOMEAR, sorg_categoria_nome_id(popCat));
       else popAbrir(POP_EXCLUIR);
       break;
     case POP_EXCLUIR:
-      if (v == 1) { sorg_excluir_categoria(popCat); pop = POP_NADA; }
+      if (v == 1) { sorg_excluir_categoria(popCat); if (catFiltro == popCat) catFiltro = -1; pop = POP_NADA;
+                    if (gerLin >= sorg_n_categorias()) gerLin = sorg_n_categorias(); }
+      else if (gerCats) pop = POP_NADA;
       else popAbrir(POP_CATS);
       break;
     case POP_MOVER:
@@ -2091,7 +2109,8 @@ static void popOk(void) {
 }
 
 static void popVoltar(void) {
-  if (pop == POP_CAT_ACOES || pop == POP_EXCLUIR) popAbrir(POP_CATS);
+  if (pop == POP_EXCLUIR && gerCats) pop = POP_NADA;   /* D4: Voltar = Cancelar */
+  else if (pop == POP_CAT_ACOES || pop == POP_EXCLUIR) popAbrir(POP_CATS);
   else pop = POP_NADA;
 }
 
@@ -2268,6 +2287,7 @@ void spainel_fechar(void) {
 // suficiente para o card focado ficar meio escondido atras do cabecalho.
 static float topoDe(int i) {
   float y;
+  if (aba == SP_ABA_SALVOS && nLinhas == 0) return 273.0f;   /* D4-05: a pilula */
   // A ABA SOCIAL SOMA LINHA A LINHA, e nao multiplica por um passo fixo: as
   // linhas dela tem quatro alturas diferentes. Era `i * SP_PASSO` enquanto
   // todas eram recomendacoes; com uma sugestao de 112px no meio, a multiplicacao
@@ -2499,6 +2519,7 @@ static void abrirMenu(void) {
 // O toque curto de sempre: entrega o IMDb e fecha, app.c abre o titulo.
 static void okSocial(void);
 static void abrirLinha(void) {
+  if (aba == SP_ABA_SALVOS && nLinhas == 0) { temPedidoExplorar = 1; aberto = 0; return; }
   if (aba == SP_ABA_ATIVIDADE || aba == SP_ABA_SOCIAL) { okSocial(); return; }
   if (aba == SP_ABA_AVISOS) { if (avisos_lista_ok(foco) == 1) spainel_fechar(); return; }
   if (foco >= 0 && foco < nLinhas) {
@@ -2832,6 +2853,24 @@ void spainel_evento(const SDL_Event *e) {
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   if (editando) { editarTecla(k); return; }
+  if (gerCats) {
+    int n = sorg_n_categorias();
+    if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || k == SDLK_DELETE ||
+        e->key.keysym.scancode == NV_SCANCODE_BACK) {
+      gerCats = 0; foco = SP_FOCO_BARRA; barraFoco = nChips() - 1; return;   /* volta ao chip Categorias */
+    }
+    if (k == SDLK_UP) { if (gerLin > 0) gerLin--; return; }
+    if (k == SDLK_DOWN) { if (gerLin < n) gerLin++; return; }
+    if (k == SDLK_LEFT) { gerCol = 0; return; }
+    if (k == SDLK_RIGHT) { if (gerLin < n) gerCol = 1; return; }
+    if (teclaOk(k) && !e->key.repeat) {
+      if (gerLin >= n) { tecladoNome(TK_CRIAR, NULL); return; }
+      popCat = sorg_categoria_id(gerLin);
+      if (gerCol == 0) tecladoNome(TK_RENOMEAR, sorg_categoria_nome_id(popCat));
+      else popAbrir(POP_EXCLUIR);
+    }
+    return;
+  }
   // Qualquer outra tecla no meio desfaz o gesto, como na home (observarHold).
   if (!teclaOk(k)) okDesde = 0;
   // Mesmo conjunto de "voltar" que o menu lateral aceita, mais a ESQUERDA: o
@@ -3050,6 +3089,7 @@ void spainel_evento(const SDL_Event *e) {
       okDesde = SDL_GetTicks();
       if (!okDesde) okDesde = 1;
     }
+    if (aba == SP_ABA_SALVOS && nLinhas == 0 && foco == 0 && !e->key.repeat) abrirLinha();
     return;
   }
 }
@@ -3236,7 +3276,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
                  : aba == SP_ABA_ATIVIDADE ? SPA_H
                  : aba == SP_ABA_AGENDA ? (foco < nAg ? SPAG_H : 56.0f)
                  : aba == SP_ABA_AVISOS ? avDockH(foco)
-                 : linhas[foco].lh);
+                 : nLinhas > 0 ? linhas[foco].lh : 56.0f);
     // A linha aberta (acordeao) cresce para baixo: ela inteira tem de caber.
     if (aba == SP_ABA_SALVOS && expIdx() == foco) {
       if (sorg_estilo() == SORG_ESTILO_LISTA) base += expExtra();
@@ -5375,7 +5415,49 @@ static void desenhaEditar(float dx, float a) {
     spFim = y + 36.0f; }
 }
 
+// GERENCIAR CATEGORIAS (D4-01 v5bTVz): "Categorias" 28/600 em y+112, apoio
+// 19/400 #C1CBD9 em +154, linhas de 696x76 (passo 84) a partir de +185: disco
+// de 48 #2F3C61 com a pasta, nome 21/600 e contagem 16/500; "Renomear" em
+// pilula (lapis) e a lixeira num disco de 48. No fim, "Nova categoria".
+static void desenhaGerCats(float dx, float a) {
+  int n = sorg_n_categorias(), i;
+  float x0 = SP_X + dx + 32.0f, y = SP_Y + 185.0f;
+  txt_desenhar_alpha(txt_linha(TXT_PAPEL_T22B, i18n("Categorias"), 255, 255, 255, 255), x0, SP_Y + 114.0f, a);
+  txt_desenhar_alpha(txt_linha(TXT_ILHA_SUB, i18n("Categorias na ordem em que foram criadas."), 0xC1, 0xCB, 0xD9, 255), x0, SP_Y + 154.0f, a);
+  for (i = 0; i < n; i++) {
+    int id = sorg_categoria_id(i), c = contaNaCategoria(id);
+    const char *nome = sorg_categoria_nome_id(id);
+    char sub[48];
+    GfxRect d = { x0 + 14.0f, y + 14.0f, 48.0f, 48.0f };
+    GfxRect p = { x0 + 459.0f, y + 10.0f, 159.0f, 56.0f };
+    if (c > 0) snprintf(sub, sizeof sub, i18n(c == 1 ? "%d título" : "%d títulos"), c);
+    else snprintf(sub, sizeof sub, "%s", i18n("vazia"));
+    gfx_cor(d, 0.5f, 0x2F / 255.0f, 0x3C / 255.0f, 0x61 / 255.0f, a);
+    gfx_anel(d, 0.5f, 1.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, 0.208f * a);
+    gfx_icone((GfxRect){ d.x + 13.0f, d.y + 13.0f, 22.0f, 22.0f }, "aj_folder", 1, 1, 1, a);
+    pessoaTexto(x0, y, 76.0f, 365.0f, nome ? nome : "", sub, a);
+    agBotao(&p, "aj_pencil", i18n("Renomear"), (i == gerLin && gerCol == 0) ? 1.0f : 0.0f, a);
+    circBotao((GfxRect){ x0 + 634.0f, y + 14.0f, 48.0f, 48.0f }, "aj_trash-2", (i == gerLin && gerCol == 1) ? 1.0f : 0.0f, a);
+    y += 84.0f;
+  }
+  { GfxRect b = { x0, y + 8.0f, 0, 56.0f };
+    agBotao(&b, "aj_plus", i18n("Nova categoria"), gerLin >= n ? 1.0f : 0.0f, a);
+    spPisoLista = 0; spFim = b.y + 56.0f; }
+}
+
 static void desenhaVazio(float dx, float a) {
+  // D4-05 (gSbcZ): marcador de 56 em y+208, "Nada salvo por enquanto." 46/600,
+  // apoio 19/400 #C1CBD9 e a pilula "Abrir o Explorar" (bussola) com o foco.
+  if (!simkl_aviso_sem_vinculo(ajustes_salvos_no_simkl())) {
+    float x0 = SP_X + dx + 32.0f;
+    gfx_icone((GfxRect){ x0, SP_Y + 208.0f, 56.0f, 56.0f }, "aj_bookmark", 0xF3 / 255.0f, 0xF2 / 255.0f, 0xEF / 255.0f, 0.878f * a);
+    txt_desenhar_alpha(txt_linha(TXT_LOG_T34, i18n("Nada salvo por enquanto."), 255, 255, 255, 255), x0, SP_Y + 280.0f, a);
+    txt_desenhar_alpha(txt_linha(TXT_ILHA_SUB, i18n("Os títulos que você salvar aparecem aqui."), 0xC1, 0xCB, 0xD9, 255), x0, SP_Y + 346.0f, a);
+    { GfxRect b = { x0, SP_Y + 385.0f, 0, 56.0f };
+      agBotao(&b, "aj_compass", i18n("Abrir o Explorar"), foco == 0 ? focoVisual(animFoco[0]) : 0.0f, a);
+      if (spPont) ponteiro_alvo(b.x, b.y, b.w, b.h, ponteiroLinhaAba, NULL, 0, 0); }
+    return;
+  }
   float cx = SP_X + dx + SP_W * 0.5f;
   // DESTINO SIMKL SEM VINCULO (issue #110): a lista vazia muda seria lida como
   // "o Plan to Watch esta vazio". O que falta e o vinculo, e e isso que sai.
@@ -6210,6 +6292,11 @@ static void desenharPainel(Uint32 agora) {
   float aPainel = a;
   float base = listaBase();
   x = xp + xl; a *= al;   // dai para baixo e o corpo, que desliza na troca
+  if (gerCats && !editando) {
+    desenhaGerCats(x, a);
+    gfx_sem_recorte();
+    return;
+  }
   if (editando) {
     desenhaEditar(x, a);
     gfx_sem_recorte();
@@ -6414,7 +6501,7 @@ static void desenharPainel(Uint32 agora) {
   } else if (nLinhas == 0) {
     desenhaVazio(x, a);
     spPisoLista = 0;
-    spFim = listaTopo() + 320.0f;
+    spFim = SP_Y + 441.0f;
     gfx_sem_recorte();
   } else {
     // A lista rola dentro da propria janela, com um segundo recorte: o cabecalho

@@ -10053,6 +10053,10 @@ void app_atualizar(float dt, Uint32 agora) {
       }
     } }
   // "ABRIR A AGENDA COMPLETA" da aba Agenda do painel Social.
+  if (spainel_pediu_explorar()) {
+    if (spainel_aberto()) spainel_fechar();
+    trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
+  }
   if (spainel_pediu_agenda()) {
     if (spainel_aberto()) spainel_fechar();
     trocarTela(TELA_AGENDA); menu_definir_destino(MENU_AGENDA);
