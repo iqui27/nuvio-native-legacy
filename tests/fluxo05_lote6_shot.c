@@ -721,8 +721,11 @@ int main(int argc,char **argv){
     base("vod-filmes",VOD_ITEM+2);vod_failed=1;
     captura(w,dir,spec_de(&V16));
     assert(v21_aviso_recarga()&&focus==VOD_ITEM+2);
+    /* dHvSJ: ↑ do poster vai direto a «Tentar novamente»; ↓ volta ao poster. */
+    vod_navigate(SDLK_UP);assert(focus==810);
+    vod_navigate(SDLK_DOWN);assert(focus==VOD_ITEM+2);
     focus=V21_ID_FILMES;vod_navigate(SDLK_UP);assert(focus==810);
-    vod_navigate(SDLK_DOWN);assert(focus==V21_ID_FILMES);
+    vod_navigate(SDLK_DOWN);assert(focus==VOD_ITEM+2);
     vod_failed=0;
   }
   if(tem(&V15)||tem(&V18)){
