@@ -499,6 +499,45 @@ static void teste_mouse(void) {
   puts("ok mouse Nova trilha -> Fechar, foco restaurado e total preservado");
 }
 
+static void teste_fechar_teclado(void) {
+  conquistas_teste_esquecer();
+  conquistas_abrir_jornadas(-1);
+  int antes = caca_n();
+  int nt = caca_n_trilhas();
+  foco = B_JOR_NOVA;
+  tecla(SDLK_RETURN);
+  assert(modalNova && foco == B_MOD_ITEM0 && modalOff == 0 && nt > 2);
+  tecla(SDLK_DOWN);
+  assert(modalNova && foco == B_MOD_ITEM0 + 1 && modalOff == 0);
+  tecla(SDLK_UP);
+  assert(modalNova && foco == B_MOD_ITEM0 && modalOff == 0);
+  tecla(SDLK_UP);
+  assert(modalNova && foco == B_FECHAR && caca_n() == antes);
+  tecla(SDLK_DOWN);
+  assert(modalNova && foco == B_MOD_ITEM0 && modalOff == 0);
+  tecla(SDLK_UP);
+  assert(modalNova && foco == B_FECHAR);
+  tecla(SDLK_LEFT);
+  tecla(SDLK_RIGHT);
+  assert(modalNova && foco == B_FECHAR);
+  tecla(SDLK_RETURN);
+  assert(!modalNova && aberto && foco == B_JOR_NOVA && caca_n() == antes);
+  foco = B_JOR_NOVA;
+  tecla(SDLK_RETURN);
+  for (int i = 0; i < nt - 1; i++) tecla(SDLK_DOWN);
+  assert(modalNova && modalOff + (foco - B_MOD_ITEM0) == nt - 1 && foco != B_FECHAR);
+  int ultimo = foco;
+  tecla(SDLK_DOWN);
+  assert(modalNova && foco == ultimo);
+  for (int i = 0; i < nt - 1; i++) tecla(SDLK_UP);
+  assert(modalNova && foco == B_MOD_ITEM0 && modalOff == 0);
+  tecla(SDLK_UP);
+  assert(foco == B_FECHAR);
+  tecla(SDLK_ESCAPE);
+  assert(!modalNova && foco == B_JOR_NOVA);
+  puts("ok teclado Nova trilha -> Cima alcanca Fechar, Baixo volta a 1a trilha, OK fecha");
+}
+
 static void teste_portas(void) {
   conquistas_teste_esquecer();
   conquistas_abrir();
@@ -1050,6 +1089,28 @@ static void teste_aviso_pos_creditos(void) {
   printf("ok aviso pos-creditos sem duplicacao\n");
 }
 
+static void teste_tv_sem_fechar(void) {
+  int ids[MAX_ITENS];
+  GfxRect rs[MAX_ITENS];
+  conquistas_teste_esquecer();
+  conquistas_abrir_jornadas(-1);
+  foco = B_JOR_NOVA;
+  tecla(SDLK_RETURN);
+  assert(modalNova && foco == B_MOD_ITEM0 && modalOff == 0);
+  int n = conquistas_teste_itens(ids, rs, MAX_ITENS);
+  for (int i = 0; i < n; i++) assert(ids[i] != B_FECHAR);
+  tecla(SDLK_UP);
+  assert(modalNova && foco == B_MOD_ITEM0 && modalOff == 0);
+  tecla(SDLK_LEFT);
+  tecla(SDLK_RIGHT);
+  assert(modalNova && foco == B_MOD_ITEM0);
+  tecla(SDLK_DOWN);
+  assert(modalNova && foco == B_MOD_ITEM0 + 1);
+  tecla(SDLK_UP);
+  assert(modalNova && foco == B_MOD_ITEM0);
+  puts("ok TV Nova trilha -> Cima na 1a trilha inalterado, sem Fechar");
+}
+
 int main(int argc, char **argv) {
   assert(argc >= 2);
   int n = snprintf(gDir, sizeof gDir, "%s/dados.XXXXXX", argv[1]);
@@ -1060,6 +1121,7 @@ int main(int argc, char **argv) {
   assert(argc == 3);
   if (!strcmp(argv[2], "backspace")) teste_backspace();
   else if (!strcmp(argv[2], "mouse")) teste_mouse();
+  else if (!strcmp(argv[2], "fechar")) teste_fechar_teclado();
   else if (!strcmp(argv[2], "portas")) teste_portas();
   else if (!strcmp(argv[2], "transporte")) teste_transporte();
   else return 2;
@@ -1067,6 +1129,7 @@ int main(int argc, char **argv) {
 #endif
   teste_mapa_11_decadas_e_vazio();
   teste_sugestoes_e_jornadas_hub();
+  teste_tv_sem_fechar();
   teste_transicoes_e_filtro_ganhas();
   teste_detalhe_rail_e_switches();
   teste_aviso_pos_creditos();

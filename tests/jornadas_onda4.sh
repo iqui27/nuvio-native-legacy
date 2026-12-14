@@ -98,6 +98,6 @@ fontes=(tests/jornadas_onda4.c "$dir/stubs.o" src/caca.c src/cacadados.c src/cac
 
 "${CC:-cc}" "${flags[@]}" -Isrc "${sdl_inc[@]}" -DNV_TOUCH_UI -DNV_DESKTOP_UI -DNV_LINUX_DESKTOP \
   "${fontes[@]}" "${ld_gc[@]}" -pthread -lm -o "$dir/desktop"
-for caso in backspace mouse portas transporte; do
+for caso in backspace mouse fechar portas transporte; do
   "$dir/desktop" "$dir" "$caso"
 done

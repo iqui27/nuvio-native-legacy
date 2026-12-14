@@ -1017,8 +1017,10 @@ static void mover(int dx, int dy) {
     if (dy != 0 && foco >= B_MOD_ITEM0 && foco < B_MOD_ITEM0 + MODAL_LINHAS) {
       int rel = foco - B_MOD_ITEM0;
       int absIdx = modalOff + rel + dy;
-      if (absIdx < 0) return;
-      if (absIdx >= nt) return;
+      if (absIdx < 0 || absIdx >= nt) {
+        mover_geo(dx, dy);
+        return;
+      }
       if (absIdx < modalOff)
         modalOff = absIdx;
       else if (absIdx >= modalOff + MODAL_LINHAS)
