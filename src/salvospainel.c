@@ -99,22 +99,24 @@
 //   Back and LEFT at the edge close the sheet; no close button.
 //   lista      217 do topo; linhas de 26 a 26 das bordas, raio 22, 18/22 de
 //              recuo; secao 22 bold com um fio de 1 px a 8 % embaixo
-#define SP_PAD          48.0f   // do painel ao texto (26 da linha + 22 dela)
+#define SP_PAD          46.0f   // do painel ao cartaz da linha (vgCDw: x1166)
 #define SP_INTERNO    (SP_W - SP_PAD * 2.0f)
-#define SP_LINHA_X      26.0f   // do painel a superficie da linha
+#define SP_LINHA_X      32.0f   // do painel a superficie da linha (VdQGs: margem 32)
 #define SP_LINHA_W    (SP_W - SP_LINHA_X * 2.0f)
 #define SP_LINHA_PADX   22.0f
-#define SP_LINHA_RAIO   22.0f
+#define SP_LINHA_RAIO   16.0f   /* vgCDw: raio 16 */
 // Keep the summary and title below the top tab row.
 // D1 DA PRANCHA (VdQGs; dono, 14/12/2026): kicker e titulo no topo, as abas
 // em icones NA MESMA LINHA do titulo, alinhadas a direita.
-#define SP_KICK_Y      (SP_Y + 14.0f)
-#define SP_TIT_Y       (SP_Y + 37.0f)   /* MCmkG: titulo em y77 */
+// Com kicker (vgCDw): kicker y72, titulo y101, abas y99. Sem (MCmkG): 77/75.
+static int spComKicker;
+#define SP_KICK_Y      (SP_Y + 32.0f)
+#define SP_TIT_Y       (SP_Y + (spComKicker ? 61.0f : 37.0f))
 // ABAS. Elas so existem quando o servico de recomendacoes foi compilado
 // (recomenda_ativo); sem ele o painel e exatamente o que era, sem uma linha a
 // mais de cromo para uma funcao que nao existe naquele pacote.
 // Keep all destinations and tab editing in the same navigation order.
-#define SP_ABAS_Y      (SP_Y + 35.0f)   /* MCmkG: pilula em y75, 50 de altura */
+#define SP_ABAS_Y      (SP_Y + (spComKicker ? 59.0f : 35.0f))   /* pilula de 50 */
 #define SP_ABAS_H        52.0f
 #define SP_ABAS_X       42.0f
 // AR DO FOCO entre o recorte da lista e a primeira linha. A superficie da linha
@@ -132,13 +134,13 @@
 // embaixo, a mesma altura de ritmo das linhas do feed (capa 52x76 e 114). O
 // cartaz de 92x138 de antes fazia a aba Salvos parecer outra tela ao lado da
 // Atividade.
-#define SP_POSTER_W     76.0f   // 64 antes: a lista com capa +19 % (pedido do dono, 03/10)
-#define SP_POSTER_H    114.0f   // 96 antes; 2:3 mantido
-#define SP_LINHA_PADY   21.0f   // 18 antes
+#define SP_POSTER_W     64.0f   // vgCDw: 64x96
+#define SP_POSTER_H     96.0f
+#define SP_LINHA_PADY   10.0f   // vgCDw: linha de 116
 #define SP_LINHA_SALVO (SP_POSTER_H + SP_LINHA_PADY * 2.0f)
 // As linhas se encostam, como no mockup: so uma tem superficie (a focada), e
 // o recuo de 18 de cada uma ja e o ar entre os textos.
-#define SP_PASSO       SP_LINHA_SALVO
+#define SP_PASSO       (SP_LINHA_SALVO + 24.0f)   /* vgCDw: 24 entre linhas */
 // ROTULO DE SECAO ("Hoje", "Continuar"): 22 bold em branco, 10 px ate um fio
 // de 1 px a 8 % de borda a borda da LINHA, e 6 px ate a primeira linha. Acima,
 // 6 px na primeira secao da lista e 22 nas outras (.sec do mockup, margem 6 e
@@ -149,8 +151,8 @@
 #define SP_SECAO_TXT    27.0f   // a altura da linha de 22 px
 #define SP_SECAO_H     (SP_SECAO_AR + SP_SECAO_TXT + 10.0f + 1.0f + 6.0f)
 #define SP_SECAO_H1    (SP_SECAO_AR1 + SP_SECAO_TXT + 10.0f + 1.0f + 6.0f)
-#define SP_TEXTO_X    (SP_PAD + SP_POSTER_W + 21.0f)
-#define SP_TEXTO_W    (SP_INTERNO - SP_POSTER_W - 21.0f)
+#define SP_TEXTO_X    (SP_PAD + SP_POSTER_W + 16.0f)   /* vgCDw: texto em x1246 */
+#define SP_TEXTO_W    (SP_INTERNO - SP_POSTER_W - 16.0f)
 // Barra de progresso do card de retomada: o trilho fino do mockup, com o que
 // FALTA ao lado ("T3E4 · 43 min restantes"), que e o dado que importa.
 #define SP_BARRA_W     168.0f
@@ -1435,7 +1437,7 @@ static int nVisiveis(void) {
 // A BARRA DE OPCOES (Ordenar, Agrupar, Estilo, categorias) mora entre as abas
 // e a lista, e empurra a lista SP_OPC_EXTRA para baixo so quando existe.
 #define SP_FOCO_BARRA  (-2)
-#define SP_OPC_Y     SP_LISTA_Y
+#define SP_OPC_Y     (SP_LISTA_Y + 10.0f)   /* vgCDw: chips em y178 */
 #define SP_OPC_H      NV_CTRL_H
 #define SP_OPC_EXTRA (SP_OPC_Y + SP_OPC_H + 12.0f - SP_LISTA_Y)
 static int temBarra(void);
@@ -3252,6 +3254,11 @@ static float focoTexto(float f) { (void)f; return 0.0f; }
 static void superficieItem(GfxRect r, float raio, float f, float a) {
   float v = focoVisual(f);
   if (v <= .001f || a <= .001f) return;
+  // LINHA FOCADA DA PRANCHA (VdQGs, 6 de 9 telas): #2D3853 com aro #E5EDFF de
+  // 2 px, fixo — sem cor de realce nem placa do perfil (dono, 14/12/2026).
+  gfx_cor(r, raio, 0.176f, 0.220f, 0.325f, v * a);
+  gfx_anel(r, raio, 2.0f, 0.898f, 0.929f, 1.0f, v * a);
+  return;
   if (gfx_foco_placa(r, raio, v, a)) return;
   if (ajustes_vidro()) {
     gfx_cor(r, raio, 1, 1, 1, .12f * v * a);
@@ -4008,9 +4015,11 @@ static int abasD1N(void) {
   for (int pos = 0; pos < SP_ABA_N; pos++) if (abaNaFaixa(abaOrdem[pos])) n++;
   return n;
 }
+static int contaDaAba(int i, int *novo);
 static float abasLarguraD1(void) {
-  int n = abasD1N();
-  return D1_PAD * 2.0f + (float)n * D1_ITEM_W + (float)(n - 1) * D1_GAP;
+  int n = abasD1N(), nv = 0;
+  float extra = (aba != SP_ABA_SENSE && contaDaAba(aba, &nv) > 0) ? 68.0f - D1_ITEM_W : 0.0f;
+  return D1_PAD * 2.0f + (float)n * D1_ITEM_W + (float)(n - 1) * D1_GAP + extra;
 }
 static void desenhaAbas(float dx, float a, float larguraDisp) {
   (void)larguraDisp;
@@ -4026,7 +4035,9 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
     if (!lapis && !abaNaFaixa(i)) continue;
     int ativa = !lapis && i == aba;
     int focada = foco == SP_FOCO_ABAS && (lapis ? editLapis : (ativa && !editLapis));
-    GfxRect p = { x, y0 + D1_PAD, D1_ITEM_W, D1_ITEM_H };
+    int abaCont = 0, novoC = 0;
+    if (ativa && i != SP_ABA_SENSE) abaCont = contaDaAba(i, &novoC);
+    GfxRect p = { x, y0 + D1_PAD, abaCont > 0 ? 68.0f : D1_ITEM_W, D1_ITEM_H };
     if (spPont) ponteiro_alvo(p.x, y0, p.w, h0, ponteiroAbasFoco,
                               lapis ? ponteiroLapisAbrir : ponteiroAbaAbrir, i, lapis);
     if (ativa) {
@@ -4042,9 +4053,15 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
     }
     float c = ativa || focada ? 0.96f : 0.706f, cg = ativa || focada ? 0.96f : 0.737f, cb = ativa || focada ? 0.98f : 0.792f;
     if (i == SP_ABA_SENSE) senseMarca((GfxRect){ p.x + 10.0f, p.y + 8.0f, 24.0f, 24.0f }, a);
+    else if (ativa) gfx_icone((GfxRect){ p.x + 15.5f, p.y + 9.5f, 21.0f, 21.0f }, iconeAba(i), 0.643f, 0.733f, 1.0f, a);
     else gfx_icone((GfxRect){ p.x + 11.5f, p.y + 9.5f, 21.0f, 21.0f },
                    lapis ? "aj_pencil" : iconeAba(i), c, cg, cb, a);
-    x += D1_ITEM_W + D1_GAP;
+    if (ativa && abaCont > 0) {   /* vgCDw: "5" em 16/600 #D5EDFF ao lado */
+      char b[8]; snprintf(b, sizeof b, "%d", abaCont > 99 ? 99 : abaCont);
+      TxtLinha tn = txt_linha(TXT_ILHA_NUM, b, 0xD5, 0xED, 0xFF, 255);
+      txt_desenhar_alpha(tn, p.x + 42.5f, p.y + (p.h - (float)tn.h) * 0.5f, a);
+    }
+    x += p.w + D1_GAP;
   }
 }
 
@@ -5984,6 +6001,7 @@ static void desenharPainel(Uint32 agora) {
   }
   else snprintf(buf, sizeof buf, "%d %s", nLinhas, i18n(nLinhas == 1 ? "título" : "títulos"));
   if (editando) snprintf(buf, sizeof buf, "%s", i18n("Ligue ou desligue as abas e mude a ordem."));
+  spComKicker = buf[0] != 0;
   xp = x;
   // A TROCA DE ABA (e de/para a folha Editar). `tt` e a mola do corpo, `ft` o
   // fade curto (some na primeira metade do deslize). O resumo e o titulo novos
@@ -5992,7 +6010,7 @@ static void desenharPainel(Uint32 agora) {
   { float tt = trocaT, ft = anim_clamp(tt / 0.55f, 0.0f, 1.0f);
     caixaAltaIlha(buf, SPI_FG_R, SPI_FG_G, SPI_FG_B,
                   SP_X + x + 32.0f + (float)trocaDir * SP_TITULO_DESLIZE * 0.5f * (1.0f - tt),
-                  SP_KICK_Y, a * 0.45f * ft);
+                  SP_KICK_Y, a * 0.85f * ft);   /* #A9B7C9 cheio (vgCDw) */
     // O que vem abaixo (barra de opcoes e lista) entra deslizando.
     xl = (float)trocaDir * SP_TROCA_DESLIZE * (1.0f - tt);
     al = ft; }
