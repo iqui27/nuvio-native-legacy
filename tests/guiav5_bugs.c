@@ -232,9 +232,9 @@ static void controle_frame_teste(GfxRect dock) {
   gd_controles(dock);
 }
 
-static void test_inversao_buscar_opcoes(GfxRect dock) {
+static void test_inversao_buscar_opcoes(GfxRect dock, int reduzido) {
   int z0 = gv_zone, f0 = focus, reg0 = gv_reg;
-  int cc0 = control_count, fv0 = foco_visto, folha_visto0 = gv_gfolha_visto;
+  int cc0 = control_count, fv0 = foco_visto, folha_visto0 = gv_gfolha_visto, red0 = anim_politica_reduzida;
   int total0 = gv_total_n, match0 = gv_match, pins0 = gv_npins, pilha0 = gv_npilha;
   float op_alfa0 = gd_doca_opcoes.alfa, op_tempo0 = gd_doca_opcoes.tempo;
   int op_ocultar0 = gd_doca_opcoes.ocultar, op_reduzido0 = gd_doca_opcoes.reduzido, op_linha0 = gd_doca_opcoes.linha_alta;
@@ -246,6 +246,7 @@ static void test_inversao_buscar_opcoes(GfxRect dock) {
   gd_doca_opcoes.alfa = gd_doca_opcoes.tempo = 1;
   gd_doca_opcoes.ocultar = gd_doca_opcoes.reduzido = gd_doca_opcoes.linha_alta = 0;
   gv_zone = 5; focus = 1104; gv_dt = 1.f/60; gv_edge_x = gv_edge_y = 0;
+  anim_politica_reduzida = reduzido;
   gv_gfolha.ok = 0; num_focus = 0;
   controle_frame_teste(dock);
   int nb = 0, no = 0;
@@ -272,10 +273,12 @@ static void test_inversao_buscar_opcoes(GfxRect dock) {
       break;
     }
   }
-  printf("[guia-foco] inversao Buscar/Opcoes: %d quadros (%.0f ms) x=%.2f/%.2f w=%.2f/%.2f\n",
-         chegada, chegada * 1000.f/60.f, gv_gfolha.x,busca.x,gv_gfolha.w,busca.w);
-  CHECK(chegada <= 3, "quick Search/Options reversal settles inside 60 ms");
+  printf("[guia-foco] inversao Buscar/Opcoes%s: %d quadros (%.0f ms) x=%.2f/%.2f w=%.2f/%.2f\n",
+         reduzido ? " (movimento reduzido)" : "", chegada, chegada * 1000.f/60.f, gv_gfolha.x,busca.x,gv_gfolha.w,busca.w);
+  if (reduzido) CHECK(chegada == 1, "reduced motion closes the Search/Options reversal in one frame");
+  else CHECK(chegada <= 3, "quick Search/Options reversal settles inside 60 ms");
 fim:
+  anim_politica_reduzida = red0;
   gv_zone = z0; focus = f0; gv_reg = reg0; gv_dt = dt0; gv_edge_x = ex0; gv_edge_y = ey0;
   gv_total_n = total0; gv_match = match0; gv_npins = pins0; gv_npilha = pilha0;
   gd_doca_opcoes.alfa = op_alfa0; gd_doca_opcoes.tempo = op_tempo0;
@@ -287,8 +290,10 @@ fim:
 /* Descer de canal enquanto gv_tmin ainda está rolando horizontalmente: o
  * deslocamento da grade já é animado uma vez; o anel não pode correr atrás do
  * mesmo alvo uma segunda vez e cobrir o texto vizinho. */
-static void test_descida_durante_rolagem_horizontal(GfxRect dock, time_t start) {
+static void test_descida_durante_rolagem_horizontal(GfxRect dock, time_t start, int tecla, int reduzido) {
   float dt0 = gv_dt;
+  int red0 = anim_politica_reduzida;
+  anim_politica_reduzida = reduzido;
   int lin0 = gv_lin, td0 = gv_tdesl;
   float tm0 = gv_tmin, tv0 = gv_tmin_v;
   time_t tf0 = gv_tfoc;
@@ -296,10 +301,11 @@ static void test_descida_durante_rolagem_horizontal(GfxRect dock, time_t start) 
   gv_ch[0].p[0] = (EpgProg){.ini=start+60*60, .fim=start+150*60, .titulo="Match", .desc=""};
   gv_ch[1].p[0] = (EpgProg){.ini=start+60*60, .fim=start+150*60, .titulo="News", .desc=""};
   gv_tfoc = start + 72*60;
-  gv_lin = 0; gv_tdesl = 60; gv_tmin = 0; gv_tmin_v = 0; gv_gfoco.ok = 0;
+  gv_lin = tecla == SDLK_UP; gv_tdesl = 60; gv_tmin = 0; gv_tmin_v = 0; gv_gfoco.ok = 0;
   gv_dt = 1.f/60;
   gd_grade(dock);
-  gv_event(SDLK_DOWN, 0);
+  gv_event(tecla, 0);
+  CHECK(gv_lin == (tecla == SDLK_DOWN), "vertical key moves to the neighbouring channel");
   float pior = 0;
   int quadro_pior = 0;
   for (int frame = 1; frame <= 30; frame++) {
@@ -310,9 +316,73 @@ static void test_descida_durante_rolagem_horizontal(GfxRect dock, time_t start) 
     float erro = fabsf(gv_gfoco.x - alvo.x);
     if (erro > pior) { pior = erro; quadro_pior = frame; }
   }
-  printf("[guia-foco] descida com rolagem horizontal: erro_x_max=%.1f px no quadro %d\n", pior, quadro_pior);
-  CHECK(pior < 1.0f, "Down during horizontal grid scroll keeps the focus aligned");
+  printf("[guia-foco] %s com rolagem horizontal%s: erro_x_max=%.1f px no quadro %d\n",
+         tecla == SDLK_UP ? "subida" : "descida", reduzido ? " (movimento reduzido)" : "", pior, quadro_pior);
+  CHECK(pior < 1.0f, "Up/Down during horizontal grid scroll keeps the focus aligned");
+  anim_politica_reduzida = red0;
   gv_dt = dt0; gv_lin = lin0; gv_tdesl = td0; gv_tmin = tm0; gv_tmin_v = tv0; gv_tfoc = tf0;
+}
+
+/* gv_foco_folha: só o deslocamento horizontal na mesma faixa vertical usa a
+ * mola dura. Saltos verticais e trocas de zona/altura permanecem na mola
+ * normal durante todo o percurso; a referência independente vem direto de
+ * anim_mola2 com GV_MOLA_FOCO. */
+typedef struct { int fechou_yh, fechou_xw, ref_yh; float desvio_yh, desvio_xw; } PercursoFolha;
+
+static PercursoFolha percurso_folha(GfxRect de, GfxRect para, float mola_ref) {
+  PercursoFolha pf = {0, 0, 0, 0, 0};
+  float vx = 0, vy = 0, vw = 0, vh = 0, rx = de.x, ry = de.y, rw = de.w, rh = de.h;
+  gv_gfolha.ok = 0;
+  gv_foco_folha(de);
+  for (int quadro = 1; quadro <= 90; quadro++) {
+    GfxRect got = gv_foco_folha(para);
+    rx = anim_mola2(&vx, rx, para.x, gv_dt, mola_ref); ry = anim_mola2(&vy, ry, para.y, gv_dt, mola_ref);
+    rw = anim_mola2(&vw, rw, para.w, gv_dt, mola_ref); rh = anim_mola2(&vh, rh, para.h, gv_dt, mola_ref);
+    int ref_yh = fabsf(ry - para.y) < 1.0f && fabsf(rh - para.h) < 1.0f;
+    float dxw = fmaxf(fabsf(got.x - rx), fabsf(got.w - rw));
+    if (dxw > pf.desvio_xw) pf.desvio_xw = dxw;
+    if (!pf.ref_yh) {
+      float dyh = fmaxf(fabsf(got.y - ry), fabsf(got.h - rh));
+      if (dyh > pf.desvio_yh) pf.desvio_yh = dyh;
+    }
+    if (!pf.ref_yh && ref_yh) pf.ref_yh = quadro;
+    if (!pf.fechou_yh && fabsf(got.y - para.y) < 1.0f && fabsf(got.h - para.h) < 1.0f) pf.fechou_yh = quadro;
+    if (!pf.fechou_xw && fabsf(got.x - para.x) < 1.0f && fabsf(got.w - para.w) < 1.0f) pf.fechou_xw = quadro;
+  }
+  return pf;
+}
+
+static void test_foco_folha_mola(void) {
+  int reg0 = gv_reg, vis0 = gv_gfolha_visto, red0 = anim_politica_reduzida;
+  float dt0 = gv_dt, ex0 = gv_edge_x, ey0 = gv_edge_y;
+  GVGlide folha0 = gv_gfolha;
+  gv_reg = 1; gv_dt = 1.f/60; gv_edge_x = gv_edge_y = 0;
+  anim_politica_reduzida = 0;
+  GfxRect linha = {1100, 300, 700, 56}, linha_abaixo = {1100, 380, 700, 56};
+  GfxRect abas = {120, 39, 480, 51}, buscar = {1559, 550, 129, 56};
+  GfxRect pilula = {1665, 550, 129, 56}, pilula_vizinha = {1559, 550, 129, 56};
+  PercursoFolha salto = percurso_folha(linha, linha_abaixo, GV_MOLA_FOCO);
+  printf("[guia-foco] folha salto vertical +80 px: %d quadros (referencia %d) desvio_max=%.3f px\n",
+         salto.fechou_yh, salto.ref_yh, salto.desvio_yh);
+  CHECK(salto.ref_yh >= 15, "reference vertical jump takes at least 15 frames on the normal spring");
+  CHECK(salto.fechou_yh == salto.ref_yh, "vertical +80 px jump keeps the normal focus spring until it settles");
+  CHECK(salto.desvio_yh < 0.01f, "vertical jump never accelerates on the second frame");
+  PercursoFolha troca = percurso_folha(abas, buscar, GV_MOLA_FOCO);
+  printf("[guia-foco] folha troca de zona Abas->Buscar: %d quadros (referencia %d) desvio_max=%.3f px\n",
+         troca.fechou_yh, troca.ref_yh, troca.desvio_yh);
+  CHECK(troca.ref_yh >= 20, "reference zone switch takes at least 20 frames on the normal spring");
+  CHECK(troca.fechou_yh == troca.ref_yh, "zone/height change keeps the normal focus spring until it settles");
+  CHECK(troca.desvio_yh < 0.01f, "zone/height change never accelerates on the second frame");
+  PercursoFolha lado = percurso_folha(pilula, pilula_vizinha, GV_MOLA_FOCO_LADO);
+  printf("[guia-foco] folha vizinho horizontal: %d quadros desvio_max=%.3f px\n", lado.fechou_xw, lado.desvio_xw);
+  CHECK(lado.fechou_xw >= 1 && lado.fechou_xw <= 3, "horizontal neighbour in the same band settles inside 3 frames");
+  CHECK(lado.desvio_xw < 0.01f && lado.desvio_yh < 0.01f, "horizontal neighbour uses the stiff side spring from frame one");
+  anim_politica_reduzida = 1;
+  PercursoFolha red_v = percurso_folha(linha, linha_abaixo, GV_MOLA_FOCO);
+  PercursoFolha red_h = percurso_folha(pilula, pilula_vizinha, GV_MOLA_FOCO_LADO);
+  CHECK(red_v.fechou_yh == 1 && red_h.fechou_xw == 1, "reduced motion closes both folha flows in one frame");
+  gv_reg = reg0; gv_gfolha_visto = vis0; anim_politica_reduzida = red0;
+  gv_dt = dt0; gv_edge_x = ex0; gv_edge_y = ey0; gv_gfolha = folha0;
 }
 
 static void test_grid_focus(void) {
@@ -363,8 +433,12 @@ static void test_grid_focus(void) {
     test_offset_grid_focus(dock, start + 3600);
   }
   anim_politica_reduzida = 0;
-  test_inversao_buscar_opcoes(dock);
-  test_descida_durante_rolagem_horizontal(dock, start + 3600);
+  test_foco_folha_mola();
+  for (int mode = 0; mode <= 1; mode++) {
+    test_inversao_buscar_opcoes(dock, mode);
+    test_descida_durante_rolagem_horizontal(dock, start + 3600, SDLK_DOWN, mode);
+    test_descida_durante_rolagem_horizontal(dock, start + 3600, SDLK_UP, mode);
+  }
   gv_ch[0] = saved[0];
   gv_ch[1] = saved[1];
   gv_tfoc = 0;

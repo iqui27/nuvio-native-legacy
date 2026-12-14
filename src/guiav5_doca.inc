@@ -666,6 +666,7 @@ static void gd_grade(GfxRect d){
           if(gv_gfoco.ok&&chave_foco==chave){
             gv_gfoco.x+=base_x-alvo_foco_x;
             gv_gfoco.w+=base_w-alvo_foco_w;
+            if(gv_gfoco.w<0.0f)gv_gfoco.w=0.0f;
           }
           if(gv_gfoco.w>fr.w){gv_gfoco.w=fr.w;gv_gfoco.vw=0;}
         }
@@ -680,6 +681,7 @@ static void gd_grade(GfxRect d){
         chave_foco=0;alvo_foco_x=alvo_foco_w=0;
         gv_linha_foco(gv_glide(&gv_gfoco,linha),NV_R_CARD,1);
       }
+      else{chave_foco=0;alvo_foco_x=alvo_foco_w=0;}
       linha_foco=i;
     }else if(foc)gv_gfoco.ok=0;
     gd_canal(d,cur,h,c,foc);

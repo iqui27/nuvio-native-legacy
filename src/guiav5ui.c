@@ -2905,7 +2905,7 @@ static char gv_sai[48];static float gv_sai_t,gv_veu_t;   /* closing sheet, veil 
 static Uint32 gv_ok_desde;static int gv_ok_longo;
 static void gv_registra(int id,float x,float y,float w,float h){if(gv_reg)reg_focus(id,x,y,w,h);}
 /* Focus on sheet and Sports controls glides on one spring, like the pages. */
-static GVGlide gv_gfolha;static GfxRect gv_gfolha_alvo;static int gv_gfolha_visto;
+static GVGlide gv_gfolha;static int gv_gfolha_visto;
 /* Regra unica de foco (lib 09/12): linha, celula e cartao do Guia ganham o
  * anel $text-primary de 2 px sobre a superficie de foco. */
 static void gv_linha_foco(GfxRect r,float raioPx,float a){
@@ -2916,8 +2916,7 @@ static GfxRect gv_foco_folha(GfxRect r){
   if(!gv_reg)return r;
   gv_gfolha_visto=1;r.x+=gv_edge_x;r.y+=gv_edge_y;
   float mola=GV_MOLA_FOCO;
-  if(gv_gfolha.ok&&fabsf(r.y-gv_gfolha_alvo.y)<1.0f&&fabsf(r.h-gv_gfolha_alvo.h)<1.0f)mola=GV_MOLA_FOCO_LADO;
-  gv_gfolha_alvo=r;
+  if(gv_gfolha.ok&&fabsf(r.y-gv_gfolha.y)<1.0f&&fabsf(r.h-gv_gfolha.h)<1.0f)mola=GV_MOLA_FOCO_LADO;
   return gv_glide_mola(&gv_gfolha,r,mola);
 }
 static int gv_btn_foc(int id){
