@@ -1523,7 +1523,7 @@ typedef struct {
 
 static const SenseKbItem SENSE_KB[] = {
   {
-    { "legenda", "legendas", "subtitle", "ass", "sincron" },
+    { "legenda", "legendas", "subtitle", "subtit", "ass", "sincron", "caption" },
     "Configurar legendas no Nuvio",
     "Ajuste idioma, estilo e sincronia em Ajustes › Idiomas e legendas. Durante o filme, aperte CIMA para trocar a faixa ou ajustar o atraso.",
     {
@@ -2443,7 +2443,15 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
                     temSubstr(norm, "vai tocar") || temSubstr(norm, "legenda") ||
                     temSubstr(norm, "debrid") || temSubstr(norm, "trakt") ||
                     temSubstr(norm, "simkl") || temSubstr(norm, "ilha") ||
-                    temSubstr(norm, "central de controle") || temSubstr(norm, "addon");
+                    temSubstr(norm, "central de controle") || temSubstr(norm, "addon") ||
+                    // A UI traduz as sugestoes (o chip em ingles manda "How do I set
+                    // up subtitles?"): o roteador local precisa reconhecer a pergunta
+                    // de ajuda tambem em ingles, ou ela cai na busca do catalogo.
+                    temSubstr(norm, "how do i") || temSubstr(norm, "how to ") ||
+                    temSubstr(norm, "how does") || temSubstr(norm, "set up") ||
+                    temSubstr(norm, "setup") || temSubstr(norm, "subtit") ||
+                    temSubstr(norm, "what is") || temSubstr(norm, "what does") ||
+                    temSubstr(norm, "add-on") || temSubstr(norm, "control center");
 
   ehInfoFilme = temSubstr(norm, "fala sobre") || temSubstr(norm, "fale sobre") ||
                 temSubstr(norm, "conta sobre") || temSubstr(norm, "sinopse") ||

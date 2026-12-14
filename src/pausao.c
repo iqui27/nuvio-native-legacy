@@ -275,30 +275,29 @@ int pausao_evento(const SDL_Event *e) {
     return PAUSAO_CONSUMIU;
   }
 
+  // Ordem visual de baixo para cima: acoes -> comentario -> Nuvio Sense.
   if (k == SDLK_UP) {
-    if (!comFoco && !senseFoco && senseVisivel) { senseFoco = 1; return PAUSAO_INTERNO; }
-    if (senseFoco) {
-      if (ultimoNCom > 1) {
-        senseFoco = 0; comFoco = 1;
-        if (comManual < 0 || comManual >= ultimoNCom) comManual = comAtualVisivel % ultimoNCom;
-      }
-      return PAUSAO_INTERNO;
-    }
-    if (!comFoco && ultimoNCom > 1) {
+    if (senseFoco) return PAUSAO_INTERNO;
+    if (comFoco) { if (senseVisivel) { comFoco = 0; senseFoco = 1; } return PAUSAO_INTERNO; }
+    if (ultimoNCom > 1) {
       comFoco = 1;
       if (comManual < 0 || comManual >= ultimoNCom) comManual = comAtualVisivel % ultimoNCom;
       return PAUSAO_INTERNO;
     }
+    if (senseVisivel) senseFoco = 1;
     return PAUSAO_INTERNO;
   }
 
   if (k == SDLK_DOWN) {
-    if (comFoco) {
-      comFoco = 0;
-      if (senseVisivel) senseFoco = 1;
+    if (senseFoco) {
+      senseFoco = 0;
+      if (ultimoNCom > 1) {
+        comFoco = 1;
+        if (comManual < 0 || comManual >= ultimoNCom) comManual = comAtualVisivel % ultimoNCom;
+      }
       return PAUSAO_INTERNO;
     }
-    if (senseFoco) { senseFoco = 0; return PAUSAO_INTERNO; }
+    if (comFoco) { comFoco = 0; return PAUSAO_INTERNO; }
     visivel = 0;
     desdeQuando = 0;
     painelResetInteracao();
@@ -625,9 +624,18 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
       gfx_cor(sp, 0.5f, 0x0E / 255.0f, 0x14 / 255.0f, 0x2A / 255.0f, 0.62f * a);
       gfx_anel(sp, 0.5f, 1.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, 0.28f * a);
     }
-    { GfxRect orbe = { sp.x + 18.0f, sp.y + (sp.h - 28.0f) * 0.5f, 28.0f, 28.0f };
-      if (!gfx_sense_fluxo(orbe, 14.0f, ajustes_animacoes_reduzidas() ? 0.0f : (float)agora * 0.0006f, 1, a))
-        gfx_cor(orbe, 0.5f, 0.42f, 0.50f, 0.98f, a); }
+    // Viva: a luz do Sense corre no pe da pilula (o mesmo veu de 12 px da
+    // escuta no relogio) e o orbe gira a cor. Reduzido: tudo parado.
+    { int red = ajustes_animacoes_reduzidas();
+      float fase = red ? 0.0f : (float)agora * 0.0011f;
+      GfxRect orbe = { sp.x + 18.0f, sp.y + (sp.h - 28.0f) * 0.5f, 28.0f, 28.0f };
+      gfx_sense_fluxo(sp, sp.h * 0.5f, fase, 3, (fo ? 0.55f : 0.42f) * a);
+      if (!gfx_sense_fluxo(orbe, 14.0f, fase * 2.2f, 1, a))
+        gfx_cor(orbe, 0.5f, 0.42f, 0.50f, 0.98f, a);
+      if (!red) {
+        float br = 0.5f + 0.5f * sinf((float)agora * 0.0035f);
+        gfx_anel(orbe, 0.5f, 1.5f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, (0.15f + 0.35f * br) * a);
+      } }
     { int tinta = fo ? plrui_tinta() : 243;
       TxtLinha lm = txt_linha(TXT_G21B, i18n(FT_SENSE_MARCA), tinta, tinta, tinta, 255);
       float x = sp.x + 18.0f + 28.0f + 12.0f;
