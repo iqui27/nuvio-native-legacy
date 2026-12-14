@@ -503,7 +503,7 @@ static void vm_tab(SDL_Window *w,const char *dir){
      SDL_GL_SwapWindow(w);SDL_Delay(8);}
    vm_n++;if(!respondeu){vm_fora++;printf("[VM8] a temporada nao foi pedida FORA\n");}}
   /* VM9: rolagem da lista de episodios (mola2 w 11,5, passo 167 px). */
-  vm_assenta(w,20);focus=100;vm_assenta(w,10);
+  vm_assenta(w,20);focus=V21_ID_EP;vm_assenta(w,10);
   {float r0=v21_ep_rol,a0=v21_ep_alvo;int g=0;
    for(int i=0;i<4&&v21_ep_alvo==a0;i++){tecla(SDLK_DOWN,0);g++;}
    vm_carimbo();float alvo=v21_ep_alvo;printf("[VM9] %d setas: alvo %.0f -> %.0f px\n",g,a0,alvo);
@@ -588,7 +588,9 @@ static void sev_fixture(void){
   stream_filtro_tipo("series");stream_definir_alvo("tt11280740:1:4");
   stream_fit_duracao("tt11280740:1:4",57*60+10,SF_DUR_MEDIA);
   stream_definir_lista(sev_fontes,11);
-  stream_preferir(2);stream_definir_atual(5);
+  /* A prancha toca a fonte que o app recomenda para esta TV (uma linha com
+   * «Reproduzindo agora · Melhor para esta TV»): a que toca e a automatica. */
+  stream_preferir(2);stream_definir_atual(stream_automatico());
   stream_folha_item(-1);
   juntosui_shot_hora("21:20");juntosui_shot_perfil("A");
 }
@@ -649,7 +651,7 @@ int main(int argc,char **argv){
     /* V-06: foco no proximo a ver (E3 em andamento), lista rolada 1 linha. */
     serie_abrir();captura(w,dir,spec_de(&V06));
     fprintf(stderr,"[v06] em=%d count=%d focus=%d topo=%d ns=%d estado=%d season=%d\n",episodes_mode,count,focus,v21_ep_topo,v21_nseasons,v21_serie_estado,selected_season);
-    assert(episodes_mode&&count==5&&focus==100+2&&v21_ep_topo==1&&v21_nseasons==2);
+    assert(episodes_mode&&count==5&&focus==V21_ID_EP+2&&v21_ep_topo==1&&v21_nseasons==2);
   }
   if(tem(&V07)||tem(&V08)||tem(&V09)){
     /* V-07: OK na pilula «Temporada 2»; a resposta ainda nao veio. */
@@ -833,8 +835,9 @@ int main(int argc,char **argv){
     tecla(SDLK_ESCAPE,0);assert(strcmp(screen,"vod-kids"));
   }
   if(tem(&V19)){
-    /* V-19: OK num episodio que pede escolha manual; a folha abre no que
-     * toca (1080p Remux), contexto da serie atras. Relogio da folha 21:20. */
+    /* V-19: OK num episodio que pede escolha manual; a folha abre na
+     * recomendada (que e a que toca), com o 4K no topo e o contexto da serie
+     * atras. Relogio da folha 21:20. */
     leave_episodes_shot();progresso_limpar();
     time_t salvo=shot_agora;
     {struct tm t;gmtime_r(&shot_agora,&t);t.tm_hour=21;t.tm_min=20;shot_agora=timegm(&t);}
@@ -851,7 +854,7 @@ int main(int argc,char **argv){
       Uint32 t0=SDL_GetTicks();stream_folha_evento(&ev);
       for(int f=0;f<20;f++){quadro();printf("[vm13] fecha t=%u p=%.3f veu=%.3f\n",SDL_GetTicks()-t0,stream_folha_anim(),v21_fv_e);fflush(stdout);SDL_GL_SwapWindow(w);SDL_Delay(8);}
       assert(!stream_folha_aberta());
-      stream_definir_atual(5);g5ui_fontes_vod(&sev,&sev_ep);t0=SDL_GetTicks();
+      stream_definir_atual(stream_automatico());g5ui_fontes_vod(&sev,&sev_ep);t0=SDL_GetTicks();
       for(int f=0;f<24;f++){quadro();printf("[vm13] abre t=%u p=%.3f veu=%.3f\n",SDL_GetTicks()-t0,stream_folha_anim(),v21_fv_e);fflush(stdout);
         if(f==5)salvar(dir,"VM13-abrindo");SDL_GL_SwapWindow(w);SDL_Delay(8);}
     }

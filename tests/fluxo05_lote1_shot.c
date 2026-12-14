@@ -271,7 +271,7 @@ int main(int argc,char **argv){
       assert(gd_ed_mostrado==GV_ED_ENVIADO&&fabsf(gd_ed_h-329)<.5f);
       if(caso==0){assert(gv_activate());assert(gv_ed_modo==GV_ED_QR&&focus==2942);}
       else gv_ed_envio_ms=SDL_GetTicks()-GV_ED_ENVIO_MS;
-      float alvo=caso?555:515;int salvo=0;
+      float alvo=gd_ed_sem_rede()?515:caso?555:515;int salvo=0;
       for(int f=0;f<16;f++){
         /* O relogio do quadro: carimbado antes do desenho, como o agora da folha. */
         Uint32 t_quadro=SDL_GetTicks();quadro();
