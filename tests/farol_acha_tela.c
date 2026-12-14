@@ -368,6 +368,46 @@ static void seed_catalogo_completo(void) {
   add_cat("tt1000007", 107, "movie",  "obra_07", "Filme · Aventura", "2021 · 120 min", 79, 30, 1700000001000LL);
 }
 
+// SN04 sem fontes -> "Buscar outra opção" pelo despacho real do app.
+static void sn04_buscar_outra(void) {
+  ResolverFatos semSaida;
+  FarolFatos fxSem;
+  memset(&semSaida, 0, sizeof semSaida);
+  semSaida.addonsQtd = 3;
+  snprintf(semSaida.addonsMotivo, sizeof semSaida.addonsMotivo, "%s", "Falha");
+  resolver_teste_fatos(&semSaida);
+  memset(&fxSem, 0, sizeof fxSem);
+  farolregra_fatos_iniciar(&fxSem);
+  fxSem.addonsQtd = 3;
+  fxSem.addonsMotivo = 1;
+  fxSem.addonsMudos = 0;
+  fxSem.vazaoMbps = 38;
+  resolver_teste_fatos_farol(&fxSem);
+  resolver_abrir_diagnostico();
+  resolver_teste_testar(RES_S_NAO_COMECA);
+  CONFERE(resolver_fase() == RESOLVER_FASE_VEREDITO);
+  tecla_app(SDLK_RIGHT);
+  CONFERE(resolver_foco() == RESOLVER_B_SEC);
+  tecla_app(SDLK_RETURN);
+  CONFERE(resolver_aberto() && resolver_fase() == RESOLVER_FASE_ACHAR);
+  CONFERE(farolachaui_tipo() == FA_NAO_VI);
+}
+
+// Abre o unico cartaz que sobrou e confere a obra (id + tipo).
+static void abre_unico(const char *rotulo, const char *imdb, const char *tipo) {
+  printf("  R3 %s: %d cartaz(es)\n", rotulo, farolachaui_n());
+  CONFERE(farolachaui_n() == 1);
+  A_rev++;
+  farolachaui_recarregar();
+  CONFERE(farolachaui_n() == 1);
+  tecla_app(SDLK_RETURN);
+  CONFERE(A_abriuN == 1 && A_detailAberto == 1);
+  printf("  R3 %s: abriu %s/%s (esperado %s/%s)\n", rotulo, A_abriuImdb, A_abriuTipo, imdb, tipo);
+  CONFERE(!strcmp(A_abriuImdb, imdb) && !strcmp(A_abriuTipo, tipo));
+  resolver_teste_fatos(NULL);
+  resolver_teste_fatos_farol(NULL);
+}
+
 int main(void) {
   int idx, i;
 
@@ -1097,6 +1137,47 @@ int main(void) {
     tecla(SDLK_RETURN);
     CONFERE(resolver_fase() == RESOLVER_FASE_ACHAR && farolachaui_n() == 2);
   }
+
+  //     h) R3 r4906723142: a exclusao e pela mesma obra da descoberta
+  //        (farolacha_mesma_obra): id base sem ":<t>:<e>" nos dois sentidos e
+  //        "show" == "series"; o filme de mesmo id continua elegivel.
+  {
+    static const char *const CAT_SERIE[3]  = { "tt6100001",       "tt6100001:1:2", "tt6100001" };
+    static const char *const TIPO_SERIE[3] = { "series",          "series",        "show" };
+    static const char *const PLAYER_ID[3]  = { "tt6100001:1:2",   "tt6100001",     "tt6100001" };
+    for (i = 0; i < 3; i++) {
+      zera_tudo();
+      add_cat(CAT_SERIE[i], 611, TIPO_SERIE[i], "obra_serie", "Programa de TV · Drama", "2024 · 50 min", 88, 0, 0);
+      add_cat("tt6100001", 613, "movie", "obra_filme_mesmo_id", "Filme · Drama", "2022 · 99 min", 84, 0, 0);
+      sim_abrir_tentativa(PLAYER_ID[i], "series", "obra_serie", 1, 2, NULL, 0);
+      sn04_buscar_outra();
+      abre_unico(i == 0 ? "h1 catalogo tt6100001 x player tt6100001:1:2"
+                 : i == 1 ? "h2 catalogo tt6100001:1:2 x player tt6100001"
+                 : "h3 catalogo show x player series", "tt6100001", "movie");
+    }
+  }
+
+  //     i) Devin r4906723142 (adendo): o player guarda o Filme A, mas a busca
+  //        de fontes sem resultado foi a do Filme B na pagina de detalhe. Sai
+  //        B (a busca do veredito) e A continua elegivel.
+  zera_tudo();
+  add_cat("tt6100003", 631, "movie", "obra_a_tocada", "Filme · Drama", "2021 · 97 min", 86, 0, 0);
+  add_cat("tt6100004", 632, "movie", "obra_b_sem_fonte", "Filme · Drama", "2020 · 91 min", 83, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  snprintf(c_alvoId, sizeof c_alvoId, "%s", "tt6100004");
+  snprintf(c_alvoTipo, sizeof c_alvoTipo, "%s", "movie");
+  sn04_buscar_outra();
+  abre_unico("i player=A tt6100003, busca sem fontes=B tt6100004", "tt6100003", "movie");
+
+  //     j) Serie da pagina de detalhe: addons pergunta "tt6100006:1:1" como
+  //        series; a serie sai e o filme de mesmo id segue.
+  zera_tudo();
+  add_cat("tt6100006", 661, "series", "obra_serie_detalhe", "Programa de TV · Drama", "2023 · 45 min", 85, 0, 0);
+  add_cat("tt6100006", 662, "movie", "obra_filme_detalhe", "Filme · Drama", "2019 · 101 min", 81, 0, 0);
+  snprintf(c_alvoId, sizeof c_alvoId, "%s", "tt6100006:1:1");
+  snprintf(c_alvoTipo, sizeof c_alvoTipo, "%s", "series");
+  sn04_buscar_outra();
+  abre_unico("j busca serie tt6100006:1:1", "tt6100006", "movie");
 
   // Modo vidro e animacoes ligadas (exercicio sem crashes).
   c_reduzidas = 0;

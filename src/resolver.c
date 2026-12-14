@@ -56,6 +56,7 @@
 #pragma weak farolacao_fonte_escolher
 #pragma weak video_estatisticas
 #pragma weak player_ultimo_titulo
+#pragma weak addons_alvo_atual
 #endif
 #include "video.h"
 #include "webosver.h"
@@ -730,6 +731,15 @@ static void ler_fonte(void) {
       snprintf(fonteDiag.imdb, sizeof fonteDiag.imdb, "%s", item.imdb);
       snprintf(fonteDiag.tipo, sizeof fonteDiag.tipo, "%s", item.tipo);
       snprintf(fonteDiag.arte, sizeof fonteDiag.arte, "%s", item.backdrop);
+    }
+  }
+  // A obra sem fontes e a da busca que deu o veredito (pagina de detalhe ou
+  // player), nao o ultimo titulo reproduzido; este fica so como reserva.
+  if (SENSE_TEM(addons_alvo_atual)) {
+    char id[sizeof fonteDiag.imdb], tipo[16];
+    if (addons_alvo_atual(id, sizeof id, tipo, sizeof tipo)) {
+      snprintf(fonteDiag.imdb, sizeof fonteDiag.imdb, "%s", id);
+      snprintf(fonteDiag.tipo, sizeof fonteDiag.tipo, "%.7s", tipo);
     }
   }
   int atual = stream_atual();

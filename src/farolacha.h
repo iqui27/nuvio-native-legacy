@@ -54,6 +54,9 @@ int farolacha_listar_genero(FarolAchaTipo t, int maxMin, const char *genero,
 // revisao do catalogo, devolve NULL: quem desenha nao reaproveita indice
 // velho entre quadros e rechama farolacha_listar_rev com a mesma semente.
 const CatItem *farolacha_item(const FarolAchado *a, unsigned revisao);
+// 1 quando `a` e `b` sao a mesma obra pela regra da descoberta: id base sem
+// ":<t>:<e>", "show" == "series" e filme != serie de mesmo id.
+int farolacha_mesma_obra(const CatItem *a, const CatItem *b);
 
 // Duracao em minutos extraida de CatItem.meta ("2024 · 95 min", "1h 40min",
 // "1h40", "2h", "45min", "90m", "PT1H35M"). Ano solto ("2024"), temporadas

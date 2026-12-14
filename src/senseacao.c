@@ -53,6 +53,7 @@ extern __attribute__((weak)) const char *app_tela_nome(void);
 
 extern __attribute__((weak)) int salvos_tem(const char *imdb);
 extern __attribute__((weak)) int salvos_definir(const CatItem *ci, int salvo);
+extern __attribute__((weak)) const char *salvos_tipo_de(const char *imdb);
 extern __attribute__((weak)) int agenda_pode_lembrar(const char *imdb);
 extern __attribute__((weak)) int agenda_lembrete(const char *imdb);
 extern __attribute__((weak)) int agenda_alternar_lembrete(const char *imdb);
@@ -611,6 +612,15 @@ static int itemSeguroParaPerfil(const CatItem *ci) {
   return 1;
 }
 
+static int tipoSerie(const char *t) {
+  return t && (!strcmp(t, "series") || !strcmp(t, "show"));
+}
+
+// Filme e serie de mesmo id sao obras diferentes; tipo vazio nao decide.
+static int tiposDivergem(const char *a, const char *b) {
+  return a && b && a[0] && b[0] && tipoSerie(a) != tipoSerie(b);
+}
+
 // O titulo confirmado na previa pela identidade estavel (id + tipo), nunca pelo
 // indice: o catalogo pode ter sido trocado depois da previa e o indice antigo
 // hoje aponta para outro titulo. 0 = o titulo nao esta mais no catalogo.
@@ -620,7 +630,8 @@ static int copiarTituloConfirmado(const SenseTitulo *st, CatItem *ci) {
   if (cat_copiar_por_id) return cat_copiar_por_id(st->imdb, st->tipo, ci);
   if (!cat_indice_por_imdb || !cat_copiar_item) return 0;
   idx = cat_indice_por_imdb(st->imdb);
-  return idx >= 0 && cat_copiar_item(idx, ci) && !strcmp(ci->imdb, st->imdb);
+  return idx >= 0 && cat_copiar_item(idx, ci) && !strcmp(ci->imdb, st->imdb) &&
+         !tiposDivergem(ci->tipo, st->tipo);
 }
 
 // ------------------------------------------------------ catalog matcher ------
@@ -3115,6 +3126,9 @@ int senseacao_executar_acao(SenseResposta *resp) {
         continue;
       }
 
+      // Salvos guarda uma linha por id base: com o filme de mesmo id ja salvo,
+      // confirmar a serie moveria (e contaria) o filme. Fica onde esta.
+      if (salvos_tipo_de && tiposDivergem(salvos_tipo_de(ci.imdb), ci.tipo)) continue;
       int eraS = salvos_tem ? salvos_tem(ci.imdb) : 0;
       int prevCat = sorg_categoria_de ? sorg_categoria_de(ci.imdb) : 0;
       if (salvos_definir) salvos_definir(&ci, 1);

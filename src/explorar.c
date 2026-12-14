@@ -649,6 +649,13 @@ static void subir(void) {
 
 static void exsvAbrir(int modoSense, int arg);
 
+// Voz cancelada volta de onde abriu: dos Achados aos Achados (o mesmo que o
+// desenho mostra por baixo dela), do pedido aos Climas.
+static void voltarDaVoz(void) {
+  trocarModo(farolvozui_volta_fase && farolvozui_volta_fase() == MODO_SENSE_ACHAR
+             ? MODO_SENSE_ACHAR : MODO_CLIMAS);
+}
+
 static void entrarModoSense(int modoSense, int arg) {
   pediuRelogio = 0;
   if (modoSense == EX_SENSE_PEDIR) {
@@ -919,7 +926,7 @@ void explorar_evento(const SDL_Event *e) {
       farolachaui_definir_expandido(1);
       trocarModo(MODO_SENSE_ACHAR);
     } else if (pv) {
-      trocarModo(MODO_CLIMAS);
+      voltarDaVoz();
     }
     return;
   }
@@ -2320,7 +2327,7 @@ void explorar_atualizar(float dt, Uint32 agora) {
       farolachaui_definir_expandido(1);
       trocarModo(MODO_SENSE_ACHAR);
     } else if (voltar) {
-      trocarModo(MODO_CLIMAS);
+      voltarDaVoz();
     }
   }
   // A copia PRIMEIRO: catalogo trocado dispara climaFundir dentro dela, que ja

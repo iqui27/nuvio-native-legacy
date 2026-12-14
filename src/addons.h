@@ -420,6 +420,10 @@ int addons_catalogos_canal(int i, AddCatCanal *saida, int max);
 // addon trouxe fonte). Chamar do fio da UI, depois de addons_estado() sair de
 // ADD_BUSCANDO.
 int addons_motivo_vazio(char *dst, unsigned n);
+// IDENTIDADE DA BUSCA que addons_motivo_vazio descreve (id + tipo do alvo de
+// addons_buscar, pagina de detalhe ou player). Devolve 1 e copia quando ha
+// resultado publicado para esse alvo; 0 sem busca concluida.
+int addons_alvo_atual(char *id, unsigned nId, char *tipo, unsigned nTipo);
 // ADDON FORA DO AR (ilha do relogio, 02/10): sobe 1 cada vez que um addon NAO
 // RESPONDEU a uma busca de fontes de verdade (nem na segunda chance), e so na
 // primeira consulta seguida que falha — responder de novo rearma. Copia o nome

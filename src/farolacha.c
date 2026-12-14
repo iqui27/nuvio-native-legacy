@@ -145,6 +145,10 @@ static int mesmaObra(const CatItem *a, const CatItem *b) {
   return 0;
 }
 
+int farolacha_mesma_obra(const CatItem *a, const CatItem *b) {
+  return mesmaObra(a, b);
+}
+
 // ------------------------------------------------------------------ duracao --
 
 static long lerNumeroCurto(const char **pp, int maxDig) {

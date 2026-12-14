@@ -77,6 +77,7 @@ int cat_copiar_item(int indice, CatItem *saida) {
   return 1;
 }
 // Identidade estavel (id + tipo), como catalogo.c: nunca o indice.
+#ifndef SENSE_ACAO_SEM_COPIAR_POR_ID
 int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida) {
   if (!id || !*id || !saida) return 0;
   for (int i = 0; i < mockCatN; i++)
@@ -86,6 +87,7 @@ int cat_copiar_por_id(const char *id, const char *tipo, CatItem *saida) {
     }
   return 0;
 }
+#endif
 
 // Perfis / privacidade / rede
 int farolconsent_estado(void) { return mockConsent; }
@@ -138,7 +140,10 @@ void rede_resposta_limpar(RedeResposta *resposta) {
   memset(resposta, 0, sizeof *resposta);
 }
 
-// Salvos & categorias
+// Salvos & categorias (SENSE_ACAO_SALVOS_REAIS liga src/salvos.c e src/salvosorg.c)
+#ifdef SENSE_ACAO_SALVOS_REAIS
+#include "../src/salvosorg.h"
+#else
 int salvos_tem(const char *imdb) {
   int idx = cat_indice_por_imdb(imdb);
   return idx >= 0 ? mockSalvos.salvo[idx] : 0;
@@ -188,6 +193,7 @@ void sorg_mover(const char *imdb, int id) {
   int idx = cat_indice_por_imdb(imdb);
   if (idx >= 0) mockCatDeImdb[idx] = id;
 }
+#endif
 
 // Lembretes
 int lembrete_achar(const char *canal, time_t ini, const char *titulo) {
@@ -674,6 +680,7 @@ static void testar_montagens_utf8(void) {
   popularCatalogo();
 }
 
+#ifndef SENSE_ACAO_SEM_MAIN
 int main(void) {
   SenseResposta r;
   popularCatalogo();
@@ -1048,3 +1055,4 @@ int main(void) {
   puts("  privacidade, bloqueio infantil, parse JSON, servidor e fallback: ok");
   return 0;
 }
+#endif

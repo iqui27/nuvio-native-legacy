@@ -943,12 +943,14 @@ static void recarregar(void) {
     if (S.expandido && S.refAtivo >= 2 && S.refAtivo <= 4 && n > 1)
       ordenarPoolRefino(cand, n, r, S.refAtivo);
     if (S.excluirImdb[0]) {
+      static CatItem excluir;
       int k, m = 0;
+      memset(&excluir, 0, sizeof excluir);
+      snprintf(excluir.imdb, sizeof excluir.imdb, "%s", S.excluirImdb);
+      snprintf(excluir.tipo, sizeof excluir.tipo, "%s", S.excluirTipo);
       for (k = 0; k < n; k++) {
         const CatItem *ck = farolacha_item(&cand[k], r);
-        if (ck && !strcmp(ck->imdb, S.excluirImdb) &&
-            (!S.excluirTipo[0] || !strcmp(ck->tipo, S.excluirTipo)))
-          continue;
+        if (ck && farolacha_mesma_obra(ck, &excluir)) continue;
         cand[m++] = cand[k];
       }
       n = m;

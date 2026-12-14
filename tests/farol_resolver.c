@@ -263,6 +263,15 @@ int addons_fornece(int i, int rec) {
   if (rec == ADD_STREAM) return c_addon[i].forneceStream;
   return !c_addon[i].forneceStream;
 }
+// Identidade da busca de fontes que deu o veredito (addons.c): vazia = sem
+// busca publicada, e o Resolver cai em player_ultimo_titulo.
+static char c_alvoId[64], c_alvoTipo[16];
+int addons_alvo_atual(char *id, unsigned nId, char *tipo, unsigned nTipo) {
+  if (!c_alvoId[0] || !id || !nId) return 0;
+  snprintf(id, nId, "%s", c_alvoId);
+  if (tipo && nTipo) snprintf(tipo, nTipo, "%s", c_alvoTipo);
+  return 1;
+}
 int addons_motivo_vazio(char *d, unsigned n) {
   if (!c_motivo[0]) return 0;
   snprintf(d, n, "%s", c_motivo);
@@ -663,6 +672,7 @@ static void zerar(void) {
   c_offline = 0; c_addons = 3; c_ocupado = 0; c_semPlano = 0; c_recusa = 0;
   c_debrid = 1; c_tvNegou = 0; c_kb = 0;
   c_streamAtual = -1; c_mem = -1; c_motivo[0] = 0; c_recusaTxt[0] = 0;
+  c_alvoId[0] = 0; c_alvoTipo[0] = 0;
   c_envioChamadas = 0;
   c_envio.disponivel = 0;
   aberto = saindo = pediuSair = 0;

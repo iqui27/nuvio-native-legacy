@@ -10,6 +10,7 @@
 #include "ponteiro.h"
 #include "text.h"
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -17,6 +18,8 @@ float nv_layout_w = NV_TELA_BASE_W, nv_layout_h = NV_TELA_BASE_H;
 static float escala = 1.0f;
 static double rastro;
 static int consentimento = -1, vaitocar, vaitocarGravado = -1;
+// Veu (primeiro gfx_cor em 0,0) e centro do painel, em px reais da tela.
+static float veuW, veuH, painelCx, painelCy;
 
 static void anotar(float a, float b, float c, float d) {
   rastro = rastro * 1.000003 + a * 3.0 + b * 5.0 + c * 7.0 + d * 11.0 + escala * 13.0;
@@ -25,6 +28,7 @@ static void anotar(float a, float b, float c, float d) {
 float gfx_escala(void) { return escala; }
 void gfx_escala_sair(float anterior) { escala = anterior; }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
+  if (r.x == 0.0f && r.y == 0.0f && veuW == 0.0f) { veuW = r.w * escala; veuH = r.h * escala; }
   anotar(r.x, r.y, r.w, r.h);
   anotar(raio, cr, cg, cb + ca);
 }
@@ -34,6 +38,8 @@ void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float 
   anotar(cr, cg, cb, ca);
 }
 void gfx_vidro_painel(GfxRect r, float raio, float fundo, float a) {
+  painelCx = (r.x + r.w * 0.5f) * escala;
+  painelCy = (r.y + r.h * 0.5f) * escala;
   anotar(r.x, r.y, r.w, r.h);
   anotar(raio, fundo, a, 0);
 }
@@ -79,11 +85,18 @@ void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn focar, Ponteir
   alvos[nAlvos++] = (Alvo){ x * escala, y * escala, w * escala, h * escala, focar, a };
 }
 
+static int falhas;
+static void confere(const char *o_que, int ok) {
+  printf("  %-60s %s\n", o_que, ok ? "ok" : "FALHOU");
+  if (!ok) falhas++;
+}
+
 static void tela(float w, float h) { nv_layout_w = w; nv_layout_h = h; }
 
 static void desenhar(int telaReal) {
   nAlvos = 0;
   rastro = 0;
+  veuW = veuH = painelCx = painelCy = 0.0f;
   if (telaReal) farolconsentui_desenhar_tela(1.0f);
   else farolconsentui_desenhar(0.0f, 0.0f, 1.0f);
   assert(escala == 1.0f);
@@ -99,13 +112,16 @@ static int naTela(int id) {
   return a && a->x >= 0.0f && a->y >= 0.0f && a->x + a->w <= nv_layout_w && a->y + a->h <= nv_layout_h;
 }
 
-static void tecla(SDL_Keycode k) {
+static void teclaRep(SDL_Keycode k, int repeat) {
   SDL_Event e;
   memset(&e, 0, sizeof e);
   e.type = SDL_KEYDOWN;
   e.key.keysym.sym = k;
+  e.key.repeat = (Uint8)repeat;
   farolconsentui_evento(&e);
 }
+
+static void tecla(SDL_Keycode k) { teclaRep(k, 0); }
 
 // O toque como ponteiro.c entrega: foca o alvo sob o dedo e manda o OK.
 static void tocar(int id) {
@@ -128,6 +144,7 @@ static void abrirFolhaPorToque(void) {
 }
 
 int main(void) {
+  setvbuf(stdout, NULL, _IOLBF, 0);
   // 1. Celular em retrato (lado curto 1080, layout.c): o desenho cru em 0,0,
   // como o Explorar fazia, deixa "Ver opções" e a Folha fora da tela.
   tela(1080.0f, 2340.0f);
@@ -167,6 +184,42 @@ int main(void) {
   assert(consentimento == -1 && !farolconsentui_aberto());
   puts("  retrato 1080x2340: Pergunta e Folha na tela; Só nesta TV, Permitir, Compatibilidade e Agora não: ok");
 
+  // 2b. O veu cobre a tela real inteira e a Pergunta centra uma vez so
+  // (Astra R3: veu 607,5x1316,25 e Pergunta 354 u abaixo do centro).
+  farolconsentui_esquecer();
+  farolconsentui_abrir();
+  desenhar(1);
+  printf("  retrato Pergunta: veu %.2fx%.2f, centro %.2f,%.2f\n", veuW, veuH, painelCx, painelCy);
+  confere("retrato: veu da Pergunta cobre 1080x2340", veuW == 1080.0f && veuH == 2340.0f);
+  confere("retrato: Pergunta centrada em 540,1170",
+          fabsf(painelCx - 540.0f) <= 1.0f && fabsf(painelCy - 1170.0f) <= 1.0f);
+  tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);
+  desenhar(1);
+  printf("  retrato Folha: veu %.2fx%.2f\n", veuW, veuH);
+  confere("retrato: veu da Folha cobre 1080x2340",
+          veuW == 1080.0f && veuH == 2340.0f && naTela(FCUI_B_SO_TV));
+
+  // 2c. Back segurado (repeat) nao fecha dois niveis: Folha -> Pergunta e so.
+  teclaRep(SDLK_ESCAPE, 1);
+  desenhar(1);
+  confere("Back repetido na Folha e ignorado", farolconsentui_aberto() && alvo(FCUI_B_SO_TV));
+  farolconsentui_esquecer();
+  farolconsentui_abrir();
+  tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);
+  tecla(SDLK_ESCAPE);
+  desenhar(1);
+  assert(farolconsentui_aberto() && !alvo(FCUI_B_SO_TV) && alvo(FCUI_B_OPCOES));
+  teclaRep(SDLK_ESCAPE, 1);
+  confere("Back repetido apos voltar a Pergunta nao fecha o modal", farolconsentui_aberto());
+  teclaRep(SDLK_AC_BACK, 1);
+  confere("AC_BACK repetido nao fecha o modal", farolconsentui_aberto());
+  tecla(SDLK_ESCAPE);
+  confere("Back novo fecha a Pergunta", !farolconsentui_aberto());
+  assert(falhas == 0);
+  puts("  retrato: veu 1080x2340, Pergunta centrada e Back repetido ignorado: ok");
+
   // 3. TV 1920x1080 e celular deitado: o mesmo desenho de sempre, chamada a
   // chamada (gfx, texto e alvos), Pergunta e Folha.
   static const float telas[][2] = { { 1920.0f, 1080.0f }, { 2340.0f, 1080.0f } };
@@ -186,6 +239,7 @@ int main(void) {
       desenhar(1);
       depois = rastro;
       assert(nAntes == nAlvos && antes == depois);
+      assert(veuW == telas[t][0] && veuH == telas[t][1]);
       for (int i = 0; i < nAlvos; i++)
         assert(copia[i].id == alvos[i].id && copia[i].focar == alvos[i].focar &&
                copia[i].x == alvos[i].x && copia[i].y == alvos[i].y &&

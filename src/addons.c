@@ -4202,6 +4202,15 @@ static void addons_log765_scrapers(int term, int enq, int inst, int lig) {
   fflush(stdout);
 }
 
+// resumo.valido cai a cada pedido novo antes de alvoId mudar, entao resumo
+// valido + alvoId e o par exato da busca publicada.
+int addons_alvo_atual(char *id, unsigned nId, char *tipo, unsigned nTipo) {
+  if (!resumo.valido || !nAddon || !alvoId[0] || !id || !nId) return 0;
+  snprintf(id, nId, "%s", alvoId);
+  if (tipo && nTipo) snprintf(tipo, nTipo, "%s", alvoTipo);
+  return 1;
+}
+
 int addons_motivo_vazio(char *dst, unsigned n) {
   const Resumo *r = &resumo;
   int canal = !strcmp(alvoTipo, "tv") || !strcmp(alvoTipo, "channel") ||
