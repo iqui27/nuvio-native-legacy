@@ -11,6 +11,9 @@
 // -DR3_BASE compila contra a ponta anterior (fab37fee1) para a prova RED.
 //   R4 show x movie de mesmo id, id de addon "<base>:T:E" (tmdb, kitsu, T0),
 //   titulo da sessao do episodio, «Assistir mesmo assim» no Guia com a V-19
+//   R5 desbloqueio do Guia nao sequestra o Play seguinte do detalhe de outro
+//   titulo (Devin r4910818623), episodio absoluto "kitsu:41371:5" com a V-19
+//   e V-19 que sobrevive ao remapeamento do indice vivo do player
 #define addons_buscar r3Buscar
 #define g5ui_fontes_vod_fundo r3Fundo
 #define addons_estado r3Estado
@@ -250,6 +253,73 @@ static void travaGuia(const char *serie, int arte, int cancelar, int com_player)
   }
 }
 
+// R5: «Assistir mesmo assim» no Guia sem player nem detalhe armava dois
+// pendentes na trava (reproduzir-fora e ultimo-liberado) e so o primeiro era
+// consumido: o Play do detalhe de OUTRO titulo reabria a serie desbloqueada.
+static void desbloqueioNaoSequestra(const char *serie, const char *filme) {
+  char m[160];
+  travaGuia(serie, 1, 0, 0);
+  int serieIdx = player_indice();
+  fechar();
+  CatItem f = xtream(filme, "movie", "Filme", 0, 0, NULL);
+  strcpy(f.poster, "local-poster.png");
+  int fi = cat_acrescentar(&f);
+  CHECK(abrirPorIndice(fi) && detail_aberto() && detail_indice() == fi, "R5 detalhe do outro filme aberto");
+  pedidos = 0; pedido[0] = 0; detail_pedir_reproduzir();
+  for (int i = 0; i < 40 && !pedidos; i++) runTick();
+  printf("info: filme=%d serie=%d player=%d pedidos=%d pedido=%s\n", fi, serieIdx, player_indice(), pedidos, pedido);
+  snprintf(m, sizeof m, "R5 %s liberada no Guia e depois Play em %s: toca o filme, nao a serie", serie, filme);
+  CHECK(pedidos >= 1 && player_indice() == fi && fi != serieIdx && !strncmp(pedido, filme, strlen(filme)) && !strstr(pedido, serie), m);
+  fechar();
+}
+// Episodio absoluto de addon sem temporada: o player normaliza a serie para
+// T1:E1, e a V-19 precisa casar com o par que o PLAYER tem, nao com o pedido.
+static void episodioAbsoluto(const char *id) {
+  char m[160];
+  int t = -1, e = -1;
+  fechar(); manual(0);
+  r3g_ok_addon(id, "Teste", G5_EPISODE, 0, 0); guiaVodEntrada(); player_episodio_atual(&t, &e);
+  snprintf(m, sizeof m, "R5 %s: o pedido sai com o id absoluto exato", id);
+  CHECK(pedidos == 1 && !strcmp(pedido, id), m);
+  chegaLista(); runTick();
+  snprintf(m, sizeof m, "R5 %s (player T%dE%d): carimbo exato e V-19 (VOD=1)", id, t, e);
+  CHECK(!strcmp(pedido, id) && stream_lista_do_alvo(id) && stream_folha_vod_ativa(), m);
+}
+// O catalogo remonta entre o pedido e a lista: o mesmo titulo muda de slot em
+// player_indice() e a V-19 segue valendo (identidade do titulo, nao do slot).
+static void remapeia(const char *id, int t, int e, const char *want) {
+  char m[160];
+  fechar(); manual(0);
+  r3g_ok_addon(id, "Teste", G5_EPISODE, 0, 0); guiaVodEntrada();
+  int antes = player_indice();
+  CatItem copia = *cat_item(antes);
+  int depois = cat_acrescentar(&copia);
+  CatEp eps[1] = {{.temporada = t, .episodio = e}};
+  cat_definir_episodios(depois, eps, 1);
+  snprintf(m, sizeof m, "R5 %s: o indice vivo do player remapeou (%d -> %d)", id, antes, player_indice());
+  CHECK(player_indice() != antes, m);
+  chegaLista(); runTick();
+  snprintf(m, sizeof m, "R5 %s: remapeado, pedido e carimbo %s com a V-19 (VOD=1)", id, want);
+  CHECK(!strcmp(pedido, want) && stream_lista_do_alvo(want) && stream_folha_vod_ativa(), m);
+}
+// Cancelar e abrir pela Home o MESMO id com o outro tipo (filme x serie) nao
+// herda o pedido do Guia, mesmo com a lista carimbada com o id dele.
+static void tipoDiferenteNaoVaza(const char *id, int kind, const char *outroTipo) {
+  char m[160];
+  fechar(); manual(0);
+  CatItem outro = xtream(id, outroTipo, "Outro", 0, 0, NULL);
+  int oi = cat_acrescentar(&outro);
+  r3g_ok_addon(id, "Guia", kind, kind == G5_EPISODE ? 1 : 0, kind == G5_EPISODE ? 2 : 0); guiaVodEntrada();
+  int gi = player_indice();
+  snprintf(m, sizeof m, "R5 %s: o Guia abre o titulo dele, nao o %s de mesmo id", id, outroTipo);
+  CHECK(gi >= 0 && gi != oi && guiaVodIdx >= 0, m);
+  player_encerrar(); player_abrir(oi, NULL);
+  stream_definir_alvo(guiaVodAlvo); chegaLista();
+  player_episodio_atual(&guiaVodT, &guiaVodE);
+  snprintf(m, sizeof m, "R5 %s: o %s aberto no lugar do pedido do Guia nao abre a V-19", id, outroTipo);
+  CHECK(!guiaFolhaVod(), m);
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IONBF, 0);
   dir = getenv("NUVIO_DADOS"); assert(dir && strstr(dir, "nuvio-"));
@@ -268,6 +338,13 @@ int main(void) {
   addonId("tt100002:0:2", 0, 0, 0, 2, "tt100002:0:2"); addonId("tmdb:1399:12:34", 0, 0, 12, 34, "tmdb:1399:12:34");
   addonId("tmdb:1470:0:2", 0, 0, 0, 2, "tmdb:1470:0:2"); addonId("kitsu:41370:2:5", 0, 0, 2, 5, "kitsu:41370:2:5");
   travaGuia("tt999996", 0, 0, 0); travaGuia("tt999995", 1, 0, 0); travaGuia("tt999994", 0, 1, 0); travaGuia("tt999993", 0, 0, 1);
+  desbloqueioNaoSequestra("tt999992", "tt555555");
+  episodioAbsoluto("kitsu:41371:5");
+  remapeia("tmdb:1399:12:34", 12, 34, "tmdb:1399:12:34");
+  remapeia("kitsu:41370:2:5", 2, 5, "kitsu:41370:2:5");
+  remapeia("tt999989:1:2", 1, 2, "tt999989:1:2");
+  tipoDiferenteNaoVaza("tt999980", G5_MOVIE, "series");
+  tipoDiferenteNaoVaza("tt999981", G5_EPISODE, "movie");
   reiniciar(); intro_desligar();
   printf("app_guia_vod_r3: %d/%d %s\n", casos - falhas, casos, falhas ? "FAIL" : "PASS");
   return falhas ? 1 : 0;
