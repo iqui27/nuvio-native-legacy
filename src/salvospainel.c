@@ -129,7 +129,16 @@ static int spComKicker;
 // em 217 do topo do painel, onde o mockup poe a lista.
 #define SP_FOCO_AR      14.0f
 #define SP_LISTA_Y     (SP_Y + 142.0f - SP_FOCO_AR)   /* conteudo em y182 */
-#define SP_LISTA_BASE  (SP_Y + SP_H - 24.0f)
+// ALTURA PELO CONTEUDO (D1 ZaUJW, regra geral): cada aba mede onde o conteudo
+// termina (spFim/senseFim, sem a rolagem) e o painel fica com esse fim + 24,
+// piso 360 (624 em lista ou grade que rola), teto 992. spAltAtual anda ate o
+// alvo em ~240 ms (spainel_atualizar); reduzido: na hora. A base da lista e o
+// fundo do painel menos os 24 livres.
+static float spAltura(void);
+static float spAlturaAlvo(void);
+static float senseFim, spFim, spAltAtual = SP_H;
+static int spPisoLista;
+#define SP_LISTA_BASE  (SP_Y + spAltura() - 24.0f)
 // A LINHA DE SALVOS: cartaz 2:3 de 64x96 com 18 px de recuo em cima e
 // embaixo, a mesma altura de ritmo das linhas do feed (capa 52x76 e 114). O
 // cartaz de 92x138 de antes fazia a aba Salvos parecer outra tela ao lado da
@@ -1450,6 +1459,9 @@ static float listaTopo(void) {
   return telefoneui_ativo() ? SP_OPC_Y + barraAltura() + 12 : SP_LISTA_Y + SP_OPC_EXTRA;
 }
 static int temRodape(void) {
+  // D1 (cBWLB/SEik7): "Dicas só sob demanda; não aparecem sozinhas" — a Dock
+  // da prancha nao tem rodape de dicas em nenhuma aba.
+  return 0;
   if (layout_desktop_ativo()) return 0;
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) return 0;
@@ -2712,7 +2724,9 @@ static void abrirEditar(void) {
 static void fecharEditar(void) {
   trocaIniciar(-1);
   editando = 0;
-  foco = SP_FOCO_ABAS; editLapis = 1;
+  // D1-05: o 1o Voltar salva e deixa a faixa expandida com o foco no lapis; o
+  // 2o recolhe e leva o foco ao 1o alvo do conteudo; o 3o fecha a Dock.
+  foco = SP_FOCO_ABAS; editLapis = 1; focoTitulo = 0; focoOrigem = 0;
   // Se a aba aberta foi desligada, a faixa vai para uma que sobrou.
   if (!abaLigada(aba) && algumaLigada()) trocarAba(primeiraAba());
   editLapis = 1;
@@ -2721,7 +2735,8 @@ static void fecharEditar(void) {
 static void editarAtivar(void) {
   int ids[SP_ABA_N], n = editIds(ids);
     int id;
-    if (editLin >= n) { fecharEditar(); return; }
+    if (editLin >= n) editLin = n - 1;
+    if (editLin < 0) return;
     id = ids[editLin];
     if (editCol == 0) {
       if (abaLiga[id] && nLigadas() <= 1) return;   // a ultima fica
@@ -2742,10 +2757,12 @@ static void editarTecla(SDL_Keycode k) {
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || k == SDLK_DELETE) {
     fecharEditar(); return;
   }
-  if (k == SDLK_UP) { if (editLin > 0) editLin--; if (editLin >= n) editCol = 0; return; }
-  if (k == SDLK_DOWN) { if (editLin < n) editLin++; if (editLin >= n) editCol = 0; return; }
+  // Cima/Baixo escolhem a aba (mesma coluna); Esq/Dir andam entre olho,
+  // Subir e Descer. Sem linha "Concluir": o Voltar salva (D1 hTwh0).
+  if (k == SDLK_UP) { if (editLin > 0) editLin--; return; }
+  if (k == SDLK_DOWN) { if (editLin < n - 1) editLin++; return; }
   if (k == SDLK_LEFT) { if (editCol > 0) editCol--; return; }
-  if (k == SDLK_RIGHT) { if (editLin < n && editCol < 2) editCol++; return; }
+  if (k == SDLK_RIGHT) { if (editCol < 2) editCol++; return; }
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) editarAtivar();
 }
 
@@ -2994,6 +3011,12 @@ void spainel_evento(const SDL_Event *e) {
 void spainel_atualizar(float dt, Uint32 agora) {
   int i;
   float alvo, topo, base;
+  // A altura da Dock segue o conteudo (D1): ~240 ms ate assentar; na abertura
+  // (o painel ainda nascendo) e no modo reduzido vai direto ao alvo.
+  { float ha = spAlturaAlvo();
+    if (entrada < 0.35f || ajustes_animacoes_reduzidas()) spAltAtual = ha;
+    else spAltAtual += (ha - spAltAtual) * (1.0f - expf(-dt * 18.0f));
+    if (fabsf(ha - spAltAtual) < 0.5f) spAltAtual = ha; }
   // A barra de "Segure OK" do menu do cartaz, centrada no painel enquanto ele e
   // dono do D-pad; fora dele, no centro da tela como sempre.
   ctx_centro_dica(aberto && (aba == SP_ABA_SALVOS || aba == SP_ABA_ATIVIDADE || aba == SP_ABA_SOCIAL ||
@@ -4039,14 +4062,22 @@ static void ponteiroLinhaAba(int i, int b) {
 #define D1_GAP     2.0f
 #define D1_PAD     5.0f
 static int abasD1N(void) {
-  int n = 1;   /* o lapis */
+  int n = editando ? 0 : 1;   /* o lapis (some na edicao, D1-03) */
   for (int pos = 0; pos < SP_ABA_N; pos++) if (abaNaFaixa(abaOrdem[pos])) n++;
   return n;
 }
 static int contaDaAba(int i, int *novo);
+// Aba ativa com contagem: icone em +15,5 e numero 16/600 em +42,5 (vgCDw), e a
+// pilula cresce com o numero (12 de folga a direita); piso 68.
+static float abaAtivaW(int cont) {
+  char b[8]; snprintf(b, sizeof b, "%d", cont > 99 ? 99 : cont);
+  TxtLinha tn = txt_linha(TXT_ILHA_NUM, b, 0xD5, 0xED, 0xFF, 255);
+  float w = 42.5f + (float)tn.w + 12.0f;
+  return w < 68.0f ? 68.0f : w;
+}
 static float abasLarguraD1(void) {
   int n = abasD1N(), nv = 0;
-  float extra = (aba != SP_ABA_SENSE && contaDaAba(aba, &nv) > 0) ? 68.0f - D1_ITEM_W : 0.0f;
+  float extra = (aba != SP_ABA_SENSE && contaDaAba(aba, &nv) > 0) ? abaAtivaW(contaDaAba(aba, &nv)) - D1_ITEM_W : 0.0f;
   return D1_PAD * 2.0f + (float)n * D1_ITEM_W + (float)(n - 1) * D1_GAP + extra;
 }
 static void desenhaAbas(float dx, float a, float larguraDisp) {
@@ -4061,11 +4092,12 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
     int lapis = (pos == SP_ABA_N);
     int i = lapis ? -1 : abaOrdem[pos];
     if (!lapis && !abaNaFaixa(i)) continue;
+    if (lapis && editando) continue;
     int ativa = !lapis && i == aba;
-    int focada = foco == SP_FOCO_ABAS && !focoTitulo && (lapis ? editLapis : (ativa && !editLapis));
+    int focada = foco == SP_FOCO_ABAS && !focoTitulo && !editando && (lapis ? editLapis : (ativa && !editLapis));
     int abaCont = 0, novoC = 0;
     if (ativa && i != SP_ABA_SENSE) abaCont = contaDaAba(i, &novoC);
-    GfxRect p = { x, y0 + D1_PAD, abaCont > 0 ? 68.0f : D1_ITEM_W, D1_ITEM_H };
+    GfxRect p = { x, y0 + D1_PAD, abaCont > 0 ? abaAtivaW(abaCont) : D1_ITEM_W, D1_ITEM_H };
     if (spPont) ponteiro_alvo(p.x, y0, p.w, h0, ponteiroAbasFoco,
                               lapis ? ponteiroLapisAbrir : ponteiroAbaAbrir, i, lapis);
     if (ativa) {
@@ -4081,7 +4113,8 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
     }
     float c = ativa || focada ? 0.96f : 0.706f, cg = ativa || focada ? 0.96f : 0.737f, cb = ativa || focada ? 0.98f : 0.792f;
     if (i == SP_ABA_SENSE) senseMarca((GfxRect){ p.x + 10.0f, p.y + 8.0f, 24.0f, 24.0f }, a);
-    else if (ativa) gfx_icone((GfxRect){ p.x + 15.5f, p.y + 9.5f, 21.0f, 21.0f }, iconeAba(i), 0.643f, 0.733f, 1.0f, a);
+    else if (ativa) gfx_icone((GfxRect){ p.x + (abaCont > 0 ? 15.5f : 11.5f), p.y + 9.5f, 21.0f, 21.0f },
+                              iconeAba(i), 0.643f, 0.733f, 1.0f, a);
     else gfx_icone((GfxRect){ p.x + 11.5f, p.y + 9.5f, 21.0f, 21.0f },
                    lapis ? "aj_pencil" : iconeAba(i), c, cg, cb, a);
     if (ativa && abaCont > 0) {   /* vgCDw: "5" em 16/600 #D5EDFF ao lado */
@@ -5183,65 +5216,80 @@ static void desenhaAgendaVazia(float dx, float y, float a) {
   txt_desenhar_alpha(t2, cx - t2.w * 0.5f, y + 74.0f, a * 0.42f);
 }
 
-// A FOLHA DE EDITAR ABAS: uma linha por aba que existe, com o olho (liga e
-// desliga) e as setas de subir e descer. O foco e o de botao (pilula cheia no
-// acento); aba desligada fica a 40 %. Sem mola: a folha tem cinco linhas.
-#define SPE_LIN_H 82.0f
-#define SPE_BTN   56.0f
+// A FOLHA DE EDITAR ABAS (D1-03..06, x8Mpg/G6BKUj/p3qUQ5): subtitulo 18/400
+// #B9BBC5 em y+112, linhas de 696x68 (raio 16, passo 76) a partir de y+142,
+// icone de 22 em x+20, nome 21/600 em x+62 e tres botoes redondos de 46 (olho,
+// Subir, Descer) em x+522/580/638. Botao: branco 4,7 % com aro branco 5,9 %;
+// indisponivel (ponta da ordem) 1,6 % com icone #62636A; foco #425586 com aro
+// branco de 2 e icone #F6F6FA. Linha com o foco: branco 4,7 % e aro 7,8 %.
+// Aba desligada: olho cortado #999EAC e icone da aba a 55 %. A ultima ligada
+// mostra o cadeado no lugar do olho. No fim, "Voltar salva" (corner-down-left
+// 18 + 17/500 #B9BBC5) 8 px abaixo da ultima linha. Sem botao Concluir: o
+// Voltar salva (hTwh0).
+#define SPE_LIN_H   68.0f
+#define SPE_PASSO   76.0f
+#define SPE_BTN     46.0f
+#define SPE_TOPO   (SP_Y + 156.0f)   /* topo unico: titulo em y+61 */
 #ifdef NV_TOUCH_UI
 static void toqueEditarFocar(int i, int b) { editLin = i; editCol = b; }
 static void toqueEditarOk(int i, int b) { toqueEditarFocar(i, b); editarAtivar(); }
 #endif
+static void editBotao(GfxRect r, const char *ic, int foc, int sem, float icr, float icg, float icb, float a) {
+  if (foc) {
+    gfx_cor(r, 0.5f, 0x42 / 255.0f, 0x55 / 255.0f, 0x86 / 255.0f, a);
+    gfx_anel(r, 0.5f, 2.0f, 1, 1, 1, a);
+    icr = icg = 0xF6 / 255.0f; icb = 0xFA / 255.0f;
+  } else {
+    gfx_cor(r, 0.5f, 1, 1, 1, (sem ? 0.016f : 0.047f) * a);
+    gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.059f * a);
+    if (sem) { icr = icg = 0x62 / 255.0f; icb = 0x6A / 255.0f; }
+  }
+  gfx_icone((GfxRect){ r.x + 12.0f, r.y + 12.0f, 22.0f, 22.0f }, ic, icr, icg, icb, a);
+}
 static void desenhaEditar(float dx, float a) {
   int ids[SP_ABA_N], n = editIds(ids), i, c;
-  float y = SP_LISTA_Y + SP_FOCO_AR + 6.0f;
+  float x0 = SP_X + dx + 32.0f, y = SPE_TOPO;
 #ifdef NV_TOUCH_UI
-  float topo = SP_LISTA_Y + SP_FOCO_AR + 6.0f, base = listaBase();
-  float maximo = fmaxf(0, n * SPE_LIN_H + 18 + NV_CTRL_H - (base - topo));
-  if (!toquerol_livre(&toqueEditar)) {
-    float fim = editLin >= n ? n * SPE_LIN_H + 18 + NV_CTRL_H : (editLin + 1) * SPE_LIN_H;
-    toqueEditarOffset = toquerol_clamp(fim - (base - topo), 0, maximo);
-  }
-  toquerol_vincular(&toqueEditar, (GfxRect){SP_X + dx, topo, SP_W, base - topo}, gfx_escala(),
-                   0, maximo, 1, &toqueEditarOffset);
-  if (aberto && entrada > .999f && trocaT > .999f) ponteiro_rolagem(toqueEditarRolar);
-  gfx_recorte(SP_X + dx, topo, SP_W, base - topo);
-  y -= toqueEditarOffset;
+  (void)toqueEditarRolar;   /* a folha cabe inteira: nao rola */
 #endif
-  int tf = ajustes_tinta_foco();
+  { TxtLinha st = txt_linha(TXT_G18R, i18n("Mostre, oculte ou reordene as abas."), 0xB9, 0xBB, 0xC5, 255);
+    txt_desenhar_alpha(st, x0, SP_Y + 120.0f, a); }
   for (i = 0; i < n; i++) {
-    int id = ids[i], lig = abaLiga[id];
-    float x0 = SP_X + dx + SP_PAD, xb = SP_X + dx + SP_W - SP_PAD - SPE_BTN * 3.0f - 16.0f;
-    float al = lig ? 1.0f : 0.4f;
-    TxtLinha t = txt_linha_corta(TXT_ILHA_NOME, i18n(rotuloAba(id)), SPI_FG_R, SPI_FG_G, SPI_FG_B, 255,
-                                 xb - x0 - 60.0f);
-    gfx_icone((GfxRect){ x0, y + (SPE_LIN_H - 28.0f) * 0.5f, 28.0f, 28.0f }, iconeAba(id), .9f, .9f, .9f, a * al);
-    txt_desenhar_alpha(t, x0 + 48.0f, y + (SPE_LIN_H - t.h) * 0.5f, a * al);
-    for (c = 0; c < 3; c++) {
-      GfxRect r = { xb + (float)c * (SPE_BTN + 8.0f), y + (SPE_LIN_H - SPE_BTN) * 0.5f, SPE_BTN, SPE_BTN };
-#ifdef NV_TOUCH_UI
-      if (aberto && entrada > .999f && trocaT > .999f) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, base, toqueEditarFocar, toqueEditarOk, i, c);
-#endif
-      int foc = (i == editLin && c == editCol);
-      float ic = foc ? (float)tf / 255.0f : 0.90f;
-      int sem = (c == 1 && i == 0) || (c == 2 && i == n - 1) || (c == 0 && lig && nLigadas() <= 1);
-      botaoSup(r, 0.5f, foc ? 1.0f : 0.0f, a);
-      gfx_icone((GfxRect){ r.x + 14.0f, r.y + 14.0f, 28.0f, 28.0f },
-                c == 0 ? (lig ? "aj_eye" : "aj_eye-off") : c == 1 ? "aj_arrow-up" : "aj_arrow-down",
-                ic, ic, ic, a * (sem ? 0.3f : 1.0f));
+    int id = ids[i], lig = abaLiga[id], trava = lig && nLigadas() <= 1;
+    GfxRect lr = { x0, y, 696.0f, SPE_LIN_H };
+    if (i == editLin) {
+      gfx_cor(lr, 16.0f / SPE_LIN_H, 1, 1, 1, 0.047f * a);
+      gfx_anel(lr, 16.0f / SPE_LIN_H, 1.0f, 1, 1, 1, 0.078f * a);
     }
-    y += SPE_LIN_H;
-  }
-  { TxtLinha t = txt_linha(TXT_ILHA_SEG, i18n("Concluir"), SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
-    TxtLinha tb = txt_linha(TXT_ILHA_SEG, i18n("Concluir"), tf, tf, tf, 255);
-    int foc = editLin >= n;
-    float w = (float)t.w + 44.0f;
-    GfxRect r = { SP_X + dx + SP_PAD, y + 18.0f, w, NV_CTRL_H };
+    if (id == SP_ABA_SENSE) senseMarca((GfxRect){ x0 + 20.0f, y + 23.0f, 22.0f, 22.0f }, a * (lig ? 1.0f : 0.55f));
+    else gfx_icone((GfxRect){ x0 + 20.0f, y + 23.0f, 22.0f, 22.0f }, iconeAba(id), 1, 1, 1, a * (lig ? 1.0f : 0.55f));
+    { TxtLinha t = txt_linha_corta(TXT_G21B, i18n(rotuloAba(id)), 255, 255, 255, 255, 440.0f);
+      txt_desenhar_alpha(t, x0 + 62.0f, y + (SPE_LIN_H - (float)t.h) * 0.5f, a); }
+    for (c = 0; c < 3; c++) {
+      GfxRect r = { x0 + 522.0f + (float)c * 58.0f, y + 11.0f, SPE_BTN, SPE_BTN };
+      int foc = (i == editLin && c == editCol);
+      int sem = (c == 1 && i == 0) || (c == 2 && i == n - 1);
 #ifdef NV_TOUCH_UI
-    if (aberto && entrada > .999f && trocaT > .999f) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, topo, base, toqueEditarFocar, toqueEditarOk, n, 0);
+      if (aberto && entrada > .999f && trocaT > .999f) ponteiro_alvo(r.x, r.y, r.w, r.h, toqueEditarFocar, toqueEditarOk, i, c);
 #endif
-    botaoSup(r, 0.5f, foc ? 1.0f : 0.0f, a);
-    txt_desenhar_alpha(foc ? tb : t, r.x + 22.0f, r.y + (r.h - (float)t.h) * 0.5f, a * (foc ? 1.0f : 0.85f)); }
+      if (c == 0) {
+        if (trava) editBotao(r, "aj_lock-keyhole", foc, 0, 0xF6 / 255.0f, 0xF6 / 255.0f, 0xFA / 255.0f, a);
+        else if (lig) editBotao(r, "aj_eye", foc, 0, 0xE0 / 255.0f, 0xE2 / 255.0f, 0xEA / 255.0f, a);
+        else editBotao(r, "aj_eye-off", foc, 0, 0x99 / 255.0f, 0x9E / 255.0f, 0xAC / 255.0f, a);
+      } else {
+        editBotao(r, c == 1 ? "aj_arrow-up" : "aj_arrow-down", foc, sem,
+                  0xE0 / 255.0f, 0xE2 / 255.0f, 0xEA / 255.0f, a);
+      }
+    }
+    y += SPE_PASSO;
+  }
+  // "Voltar salva": 8 px abaixo da ultima linha (o passo ja traz os 8).
+  { TxtLinha t = txt_linha(TXT_G18M, i18n("Voltar salva"), 0xB9, 0xBB, 0xC5, 255);
+    gfx_icone((GfxRect){ x0 + 12.0f, y + 9.0f, 18.0f, 18.0f }, "aj_corner-down-left",
+              0xB9 / 255.0f, 0xBB / 255.0f, 0xC5 / 255.0f, a);
+    txt_desenhar_alpha(t, x0 + 38.0f, y + (36.0f - (float)t.h) * 0.5f, a);
+    spPisoLista = 0;
+    spFim = y + 36.0f; }
 }
 
 static void desenhaVazio(float dx, float a) {
@@ -5476,16 +5524,15 @@ static void desenhaSenseAurora(GfxRect p, float raioForma, float a, Uint32 agora
 }
 
 // ALTURA PELO CONTEUDO (D1/D8-11: "altura = conteudo + 24; piso 360"). O
-// fim do conteudo da aba Sense e medido no quadro anterior, sem a rolagem.
-static float senseFim;
-static float spAltura(void) {
-  if (aba == SP_ABA_SENSE && !editando && senseFim > SP_Y) {
-    float h = senseFim - SP_Y + 28.0f;
-    if (h < 360.0f) h = 360.0f;
-    return h < SP_H ? h : SP_H;
-  }
-  return SP_H;
+// fim do conteudo e medido no quadro anterior, sem a rolagem.
+static float spAlturaAlvo(void) {
+  float fim = (aba == SP_ABA_SENSE && !editando) ? senseFim : spFim;
+  float piso = (spPisoLista && !editando) ? 624.0f : 360.0f, h;
+  if (fim <= SP_Y) return SP_H;
+  h = fim - SP_Y + 24.0f;
+  return h < piso ? piso : (h > SP_H ? SP_H : h);
 }
+static float spAltura(void) { return spAltAtual; }
 // FOCO FIXO DA ABA SENSE (dono, 14/12/2026: "tirar esse accent, deixar o
 // fixo"): o estado da prancha (Ask Sense focado) — indigo #2C3956 com aro
 // #EAF0FF de 2 px — no lugar da cor de realce do perfil. `base` e o fundo em
@@ -6028,8 +6075,11 @@ static void desenharPainel(Uint32 agora) {
              nCont, i18n("para retomar"));
   }
   else snprintf(buf, sizeof buf, "%d %s", nLinhas, i18n(nLinhas == 1 ? "título" : "títulos"));
-  if (editando) snprintf(buf, sizeof buf, "%s", i18n("Ligue ou desligue as abas e mude a ordem."));
-  spComKicker = buf[0] != 0;
+  if (editando) buf[0] = 0;   /* D1-03: a folha tem o proprio subtitulo */
+  // Topo UNICO em todas as abas (dono, 14/12/2026: a faixa nao pode mudar de
+  // altura entre Sense e Salvos): a linha do resumo sempre existe — no Sense
+  // ela leva o chip "Only on this TV", na edicao fica vazia.
+  spComKicker = 1;
   xp = x;
   // A TROCA DE ABA (e de/para a folha Editar). `tt` e a mola do corpo, `ft` o
   // fade curto (some na primeira metade do deslize). O resumo e o titulo novos
@@ -6060,12 +6110,17 @@ static void desenharPainel(Uint32 agora) {
         gfx_cor(pt, 0.5f, 0.173f, 0.224f, 0.337f, a);
         gfx_anel(pt, 0.5f, 2.0f, 0.918f, 0.941f, 1.0f, a);
       }
-      txt_desenhar_alpha(t, SP_X + x + 32.0f + (float)trocaDir * SP_TITULO_DESLIZE * (1.0f - tt),
-                         SP_TIT_Y, a * anim_clamp((tt - 0.2f) / 0.5f, 0.0f, 1.0f)); }
-    if (temAbas() && !editando) desenhaAbas(x, a, SP_W - 2.0f * SP_ABAS_X);
+      // D1-03: na edicao o lapis de 26 (#FFFFFF) fica no lugar do glifo, em x+32
+      // y+47, e o titulo "Editar abas" (38/700) comeca em x+68.
+      { float tx = editando ? 36.0f : 0.0f, ta = a * anim_clamp((tt - 0.2f) / 0.5f, 0.0f, 1.0f);
+        if (editando) gfx_icone((GfxRect){ SP_X + x + 32.0f, SP_TIT_Y + ((float)t.h - 26.0f) * 0.5f, 26.0f, 26.0f },
+                                "aj_pencil", 1, 1, 1, ta);
+        txt_desenhar_alpha(t, SP_X + x + 32.0f + tx + (float)trocaDir * SP_TITULO_DESLIZE * (1.0f - tt),
+                           SP_TIT_Y, ta); } }
+    if (temAbas()) desenhaAbas(x, a, SP_W - 2.0f * SP_ABAS_X);
     if (senseOnde && !editando) {
       TxtLinha lo = txt_linha(TXT_ILHA_HORA, senseOnde, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
-      float cy = SP_Y + 104.0f, cx = SP_X + x + 48.0f;   /* MCmkG: glifo em x1168 y144 */
+      float cy = SP_KICK_Y - 2.0f, cx = SP_X + x + 32.0f;   /* na linha do resumo (topo unico) */
       senseMarca((GfxRect){ cx, cy, 20.0f, 20.0f }, a);
       txt_desenhar_alpha(lo, cx + 28.0f, cy + (20.0f - (float)lo.h) * 0.5f, a);
     } }
@@ -6109,6 +6164,8 @@ static void desenharPainel(Uint32 agora) {
       }
       y += SPA_H + SPS_GAP;
     }
+    spPisoLista = nAtv > 0;
+    spFim = (nAtv > 0 ? y - SPS_GAP : y + 300.0f) + scrollY;
     gfx_sem_recorte();
   } else if (aba == SP_ABA_AGENDA) {
     gfx_recorte(SP_X + xp, listaTopo(), SP_W, base - listaTopo());
@@ -6142,11 +6199,15 @@ static void desenharPainel(Uint32 agora) {
                                       ponteiroLinhaAba, NULL, nAg, 0);
       desenhaBotaoLinha(nAg, x, y, SPS_H_ACAO, a, i18n("Abrir a agenda completa"), NULL, "aj_calendar", 1);
     }
+    spPisoLista = nAg > 0;
+    spFim = y + SPS_H_ACAO + scrollY;
     gfx_sem_recorte();
   } else if (aba == SP_ABA_AVISOS) {
     gfx_recorte(SP_X + xp, listaTopo(), SP_W, base - listaTopo());
     avisos_lista_desenhar_ptr(SP_X + x + SP_LINHA_X, listaTopo() + SP_FOCO_AR - scrollY, SP_LINHA_W, a, foco,
                               spPont ? ponteiroLinhaAba : NULL, listaTopo(), base);
+    spPisoLista = 0;
+    spFim = listaTopo() + SP_FOCO_AR + (avisos_lista_n() > 0 ? avisos_lista_altura() : 300.0f);
     gfx_sem_recorte();
   } else if (aba == SP_ABA_SOCIAL) {
     gfx_recorte(SP_X + xp, listaTopo(), SP_W, base - listaTopo());
@@ -6263,9 +6324,13 @@ static void desenharPainel(Uint32 agora) {
       }
       y += alt + SPS_GAP;
     }
+    spPisoLista = 0;
+    spFim = y - SPS_GAP + scrollY;
     gfx_sem_recorte();
   } else if (nLinhas == 0) {
     desenhaVazio(x, a);
+    spPisoLista = 0;
+    spFim = listaTopo() + 320.0f;
     gfx_sem_recorte();
   } else {
     // A lista rola dentro da propria janela, com um segundo recorte: o cabecalho
@@ -6329,6 +6394,8 @@ static void desenharPainel(Uint32 agora) {
         float passo = estilo == SORG_ESTILO_GRADE ? SPG_PASSO : SPP_PASSO;
         desenhaBlocoAberto(ex, x, y + linhas[ex].ly + passo - 12.0f, a);
       }
+      spPisoLista = 1;
+      spFim = listaTopo() + SP_FOCO_AR + alturaConteudo + extra;
     }
     gfx_sem_recorte();
   }
