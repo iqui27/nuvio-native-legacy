@@ -297,6 +297,11 @@ enum { SP_ABA_SALVOS = 0, SP_ABA_ATIVIDADE = 1, SP_ABA_SOCIAL = 2, SP_ABA_AVISOS
 // CONTRATO D1 (y7du9): o ↑ que sai do conteudo para no TITULO (pilula de foco,
 // D1-08) antes das abas; ↓/Voltar na faixa devolvem o foco a ORIGEM.
 static int focoTitulo, focoOrigem = 0;
+static int avisosCol;   /* Avisos: 1 = foco no X (D5-06) */
+static int foco;
+// As medidas da lista de Avisos no estilo da Dock (o mesmo modo do desenho).
+static float avDockY(int i) { float v; avisos_lista_estilo_dock(1, avisosCol); v = avisos_lista_y(i, foco); avisos_lista_estilo_dock(0, 0); return v; }
+static float avDockH(int i) { float v; avisos_lista_estilo_dock(1, avisosCol); v = avisos_lista_altura_linha(i, foco); avisos_lista_estilo_dock(0, 0); return v; }
 static int aba;
 static RecItem recs[REC_MAX];
 static int nRecs;
@@ -2265,7 +2270,7 @@ static float topoDe(int i) {
     for (k = 0; k < i && k < nl; k++) y += senseAntes(k) + senseAltLinha(k);
     return y + senseAntes(i);
   }
-  if (aba == SP_ABA_AVISOS) return avisos_lista_y(i, foco);
+  if (aba == SP_ABA_AVISOS) return avDockY(i) + SPAG_DY;
   if (aba == SP_ABA_ATIVIDADE) {
     int k;
     y = 0.0f;
@@ -2831,6 +2836,11 @@ void spainel_evento(const SDL_Event *e) {
   // ESQUERDA NA LINHA DE ABAS NAO FECHA SE HA PARA ONDE IR. Fora dela, e fora
   // da primeira aba, ela continua sendo "sair pela borda" — o gesto que
   // perfil.c ja tinha nesta posicao.
+  // AVISOS (D5-06): Dir no aviso vai ao X (Dispensar), Esq volta.
+  if ((k == SDLK_LEFT || k == SDLK_RIGHT) && aba == SP_ABA_AVISOS && foco >= 0 && foco < avisos_lista_n()) {
+    if (k == SDLK_RIGHT) { avisosCol = 1; return; }
+    if (avisosCol) { avisosCol = 0; return; }
+  }
   // Na linha do pedido, ← e → escolhem entre Aceitar e Recusar.
   if ((k == SDLK_LEFT || k == SDLK_RIGHT) && aba == SP_ABA_SOCIAL && foco >= 0 &&
       foco < nSocial && social[foco].tipo == SPS_PEDIDO) {
@@ -2912,7 +2922,7 @@ void spainel_evento(const SDL_Event *e) {
     else if (foco >= 0 && temAbas() && !ctx_aberto() && proximaAba(aba, 1) != aba) trocarAbaDaLista(1);
     return;
   }
-  if (k == SDLK_DOWN || k == SDLK_UP) { pedCol = 0; alcCol = -1; }
+  if (k == SDLK_DOWN || k == SDLK_UP) { pedCol = 0; alcCol = -1; avisosCol = 0; }
   // Dentro da fileira de contas, cima e baixo SAEM dela (a ordem do D-pad e a
   // do desenho: os tres ladrilhos sao uma linha).
   if ((k == SDLK_DOWN || k == SDLK_UP) && aba == SP_ABA_SOCIAL && foco > 0 && foco < nSocial &&
@@ -2968,6 +2978,14 @@ void spainel_evento(const SDL_Event *e) {
       if (editLapis) { abrirEditar(); return; }
       if (focoTitulo) return;   /* OK no titulo nao troca de aba (D1) */
       { int p = proximaAba(aba, 1); trocarAba(p == aba ? primeiraAba() : p); }
+      return;
+    }
+    if (aba == SP_ABA_AVISOS && avisosCol && foco >= 0 && foco < avisos_lista_n()) {
+      // D5-06: Dispensar tira a linha; o foco fica na seguinte (o mesmo indice)
+      // ou na anterior se era a ultima. O lembrete e preservado.
+      if (!e->key.repeat) { avisos_lista_dispensar(foco); avisosCol = 0;
+        if (foco >= avisos_lista_n()) foco = avisos_lista_n() - 1;
+        if (avisos_lista_n() <= 0) foco = temAbas() ? SP_FOCO_ABAS : 0; }
       return;
     }
     if (aba == SP_ABA_AVISOS) {
@@ -3199,7 +3217,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
                  : aba == SP_ABA_SOCIAL ? (spsConta(social[foco].tipo) ? SPS_H_CONTAS : socialAlt(foco))
                  : aba == SP_ABA_ATIVIDADE ? SPA_H
                  : aba == SP_ABA_AGENDA ? (foco < nAg ? SPAG_H : 56.0f)
-                 : aba == SP_ABA_AVISOS ? avisos_lista_altura_linha(foco, foco)
+                 : aba == SP_ABA_AVISOS ? avDockH(foco)
                  : linhas[foco].lh);
     // A linha aberta (acordeao) cresce para baixo: ela inteira tem de caber.
     if (aba == SP_ABA_SALVOS && expIdx() == foco) {
@@ -4009,7 +4027,7 @@ static float toquePainelMax(void) {
     else if (aba == SP_ABA_SENSE) fim += senseAltLinha(i);
     else if (aba == SP_ABA_ATIVIDADE) fim += SPA_H;
     else if (aba == SP_ABA_AGENDA) fim += 56.0f;
-    else if (aba == SP_ABA_AVISOS) fim += avisos_lista_altura_linha(i, foco);
+    else if (aba == SP_ABA_AVISOS) fim += avDockH(i);
   }
   return fmaxf(0, fim + 2 * SP_FOCO_AR - (listaBase() - listaTopo()));
 }
@@ -4978,7 +4996,7 @@ static void desenhaConta(int i, float dx, float y, float alt, float a, Uint32 ag
     float raio = (SP_LINHA_RAIO + (28.0f - SP_LINHA_RAIO) * (1.0f - encher)) / h;
     gfx_cor(c, raio > 0.5f ? 0.5f : raio, cr, cg, cb, (reduz ? encher : 1.0f) * 0.62f * a);
     // O foco sobre a cor: um fio claro por dentro da borda.
-    if (v > 0.01f && encher >= 1.0f) gfx_anel_fora(r, SP_LINHA_RAIO / r.h, 0.0f, 3.0f, 1, 1, 1, 0.9f * v * a);
+    if (v > 0.01f && encher >= 1.0f && ajustes_vidro_contorno()) gfx_anel_fora(r, SP_LINHA_RAIO / r.h, 0.0f, 3.0f, 1, 1, 1, 0.9f * v * a);
   }
   contaMarca(sv, d, a);
   // O ESTADO NO LADRILHO: uma linha sob o nome ("Ligar", "Unida"...). A frase
@@ -5656,7 +5674,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
         // disco: microfone (Ask Sense) e bussola (3 questions).
         if (foc) {
           gfx_cor(r, SP_LINHA_RAIO / r.h, 0.18f, 0.23f, 0.37f, a);
-          gfx_anel(r, SP_LINHA_RAIO / r.h, 2.5f, 1, 1, 1, 0.95f * a);
+          spAroFoco(r, SP_LINHA_RAIO / r.h, 2.5f, 1, 1, 1, 0.95f * a);
         } else gfx_cor(r, SP_LINHA_RAIO / r.h, 1, 1, 1, 0.06f * a);
         (void)f;
         const char *ic = col == 0 ? "aj_mic" : "aj_compass";
@@ -6277,11 +6295,15 @@ static void desenharPainel(Uint32 agora) {
     spPisoLista = nAg > 0;
     gfx_sem_recorte();
   } else if (aba == SP_ABA_AVISOS) {
-    gfx_recorte(SP_X + xp, listaTopo(), SP_W, base - listaTopo());
-    avisos_lista_desenhar_ptr(SP_X + x + SP_LINHA_X, listaTopo() + SP_FOCO_AR - scrollY, SP_LINHA_W, a, foco,
-                              spPont ? ponteiroLinhaAba : NULL, listaTopo(), base);
+    gfx_recorte(SP_X + xp, listaTopo() + SPAG_DY, SP_W, base - listaTopo() - SPAG_DY);
+    avisos_lista_estilo_dock(1, avisosCol);
+    avisos_lista_desenhar_ptr(SP_X + x + 32.0f, listaTopo() + SP_FOCO_AR + SPAG_DY - scrollY, 696.0f, a, foco,
+                              spPont ? ponteiroLinhaAba : NULL, listaTopo() + SPAG_DY, base);
+    avisos_lista_estilo_dock(0, 0);
     spPisoLista = 0;
-    spFim = listaTopo() + SP_FOCO_AR + (avisos_lista_n() > 0 ? avisos_lista_altura() : 300.0f);
+    avisos_lista_estilo_dock(1, avisosCol);
+    spFim = listaTopo() + SP_FOCO_AR + SPAG_DY + (avisos_lista_n() > 0 ? avisos_lista_y(avisos_lista_linhas(), foco) : 60.0f);
+    avisos_lista_estilo_dock(0, 0);
     gfx_sem_recorte();
   } else if (aba == SP_ABA_SOCIAL) {
     gfx_recorte(SP_X + xp, listaTopo(), SP_W, base - listaTopo());
