@@ -344,6 +344,107 @@ static void submitPhoneText(int kind, const char *text) {
   assert(!entrada && !subInputKind && !phoneEmbedded && !phoneText);
 }
 
+static void testHubMarketplaceAndResources(void) {
+  aioui_abrir(-1);
+  mudar(FONTES);
+  editState.r0Json = strdup("{\"presets\":[{\"type\":\"comet\",\"options\":{\"resources\":[\"stream\",\"meta\"]}}]}");
+  assert(editState.r0Json);
+  editState.r0Len = strlen(editState.r0Json);
+  editState.statusCat = calloc(1, sizeof *editState.statusCat);
+  assert(editState.statusCat);
+  assert(aio_status_catalog("{\"data\":{\"settings\":{\"presets\":["
+    "{\"type\":\"comet\",\"name\":\"Comet\",\"category\":\"Fontes\",\"builtin\":true,"
+    "\"supportedResources\":[\"stream\",\"meta\",\"catalog\",\"subtitles\"],\"supportedServices\":[\"TorBox\"],"
+    "\"options\":[{\"id\":\"mediaTypes\",\"options\":[\"movie\",\"series\"]}]},"
+    "{\"type\":\"peerflix\",\"name\":\"Peerflix\",\"description\":\"Torrents\",\"category\":\"fontes\",\"disabled\":true},"
+    "{\"type\":\"news\",\"name\":\"Newznab\",\"category\":\"Usenet\"}]}}}", editState.statusCat));
+  openSub(SUB_FONTES_MARKETPLACE, 0, 4);
+  assert(market.groups == 2 && market.counts[0] == 3 && market.counts[1] == 2 && market.counts[2] == 1);
+  capturedText[0] = 0;
+  workspace();
+  assert(strstr(capturedText, "Nativo") && strstr(capturedText, "No rascunho"));
+  assert(strstr(capturedText, "TorBox") && strstr(capturedText, "Filme · Série"));
+  assert(strstr(capturedText, "Desativado pela instância"));
+  assert(subEvento(SDLK_UP) && foco == MARKET_CHIPS);
+  assert(subEvento(SDLK_LEFT) && foco == MARKET_SEARCH);
+  acao();
+  assert(entrada == MARKET_INPUT);
+  keyboardText = "to";
+  marketUpdate(100);
+  keyboardText = "ToRr";
+  marketUpdate(240);
+  marketUpdate(389);
+  assert(market.visible.count == 3);
+  marketUpdate(390);
+  assert(market.visible.count == 1 && market.visible.rows[0] == 1);
+  receber(keyboardText);
+  assert(!market.pending && foco == 0);
+  acao();
+  assert(subModo == SUB_FONTES_MARKETPLACE && !editPendingCount() && editArrCount("presets") == 1);
+  assert(subVoltar() && !market.input[0]);
+  marketInput("xyz", 1000);
+  marketUpdate(1150);
+  assert(!market.visible.count && foco == MARKET_SEARCH);
+  capturedText[0] = 0; workspace();
+  assert(strstr(capturedText, "Nada com «xyz»"));
+  assert(subEvento(SDLK_DOWN)); acao();
+  assert(!market.query[0] && market.visible.count == 3);
+  marketSelect(2, 1400);
+  assert(market.visible.count == 1 && market.visible.rows[0] == 2 && market.previous.count == 3);
+  assert(market.start == 1400 && market.transition);
+  for (int red = 0; red < 2; red++) {
+    anim_politica_reduzida = red;
+    for (int step = 0; step < 3; step++) {
+      capturedText[0] = 0;
+      marketDraw(1400 + step * (red ? 60 : 120));
+      if (step == 0) assert(strstr(capturedText, "Peerflix"));
+      if (step == 2) assert(!strstr(capturedText, "Peerflix") && strstr(capturedText, "Newznab"));
+    }
+  }
+  anim_politica_reduzida = 0;
+  assert(subEvento(SDLK_DOWN)); acao();
+  assert(subModo == SUB_FONTES_PRESET_DET && subIdx == 1);
+  assertDraftString("presets.1.type", "news");
+  subEditReset();
+  openSub(SUB_FONTES_PRESET_DET, 0, 0);
+  foco = 6; acao();
+  assert(subModo == SUB_PRESET_RESOURCES && resourceView.supported == 15 && resourceView.active == 3);
+  capturedText[0] = 0; workspace();
+  assert(strstr(capturedText, "Stream") && strstr(capturedText, "Meta") && strstr(capturedText, "Catalog"));
+  assert(strstr(capturedText, "Subtitles") && strstr(capturedText, "Addon Catalog") && strstr(capturedText, "Não suportado"));
+  foco = 5; acao();
+  assert(resourceView.active == 3 && !resourceView.moving);
+  foco = 2; togglePresetResources(1500);
+  assert(resourceView.active == 1 && resourceView.moving == 2);
+  foco = 1; togglePresetResources(1600);
+  assert(resourceView.locked && resourceView.active == 1);
+  assertDraftString("presets.0.options.resources.0", "stream");
+  capturedText[0] = 0; workspace();
+  assert(strstr(capturedText, "Pelo menos um recurso fica ligado."));
+  assert(resourceShake(20, 0) > 3.99f && resourceShake(240, 0) == 0 && resourceShake(20, 1) == 0);
+  foco = 3; togglePresetResources(1700);
+  assert(resourceView.active == 5 && !resourceView.locked);
+  assert(resourceProgress(0, 0) == 0 && resourceProgress(90, 0) > .5f && resourceProgress(180, 0) == 1);
+  assert(resourceProgress(0, 1) == 0 && resourceProgress(60, 1) == .5f && resourceProgress(120, 1) == 1);
+  freeStatusCat();
+  snap.http[1] = 503;
+  capturedText[0] = 0; workspace();
+  assert(!resourceView.known && resourceView.supported == 31 && strstr(capturedText, "suporte não confirmado"));
+  foco = 5; acao();
+  assertDraftString("presets.0.options.resources.2", "addon_catalog");
+  assert(subVoltar() && subModo == SUB_FONTES_PRESET_DET && foco == 6);
+  subEditReset(); openSub(SUB_FONTES_MARKETPLACE, 0, 0);
+  capturedText[0] = 0; workspace();
+  assert(strstr(capturedText, "Marketplace indisponível") && strstr(capturedText, "HTTP 503"));
+  acao();
+  assert(pendente && marketLoading());
+  capturedText[0] = 0; workspace();
+  assert(strstr(capturedText, "CARREGANDO"));
+  pendente = 0;
+  encerrar();
+  puts("HUB-2 Marketplace HM-01..07, Recursos HR-01..04, MV-03/04 normal + reduced PASS");
+}
+
 static void testHubStatusAndPhoneEditors(void) {
   {
     AioStatusCatalog *legacyLimits = calloc(1, sizeof *legacyLimits);
@@ -521,8 +622,11 @@ static void testHubStatusAndPhoneEditors(void) {
   assert(editSetRawPath("presets.3.options.resources",
     "[\"meta\",\"future,resource-with-a-name-over-thirty-two-characters\",{\"future\":true}]"));
   foco = 6; acao();
-  assertDraftString("presets.3.options.resources.0", "catalog");
-  assertDraftString("presets.3.options.resources.1", "meta");
+  assert(subModo == SUB_PRESET_RESOURCES);
+  foco = 3; acao();
+  assert(subVoltar() && foco == 6 && subIdx == 3);
+  assertDraftString("presets.3.options.resources.0", "meta");
+  assertDraftString("presets.3.options.resources.1", "catalog");
   assertDraftString("presets.3.options.resources.2", "future,resource-with-a-name-over-thirty-two-characters");
   assert(editReadBool("presets.3.options.resources.3.future", 0));
   foco = 8; acao();
@@ -540,6 +644,11 @@ static void testHubStatusAndPhoneEditors(void) {
   foco = 12; acao();
   assertDraftString("presets.3.options.mode", "c31");
   foco = 13; acao();
+  assert(subModo == SUB_PRESET_RESOURCES);
+  foco = 4; acao();
+  foco = 3; acao();
+  foco = 2; acao();
+  assert(subVoltar() && foco == 13 && subIdx == 3);
   assertDraftString("presets.3.options.resources.0", "subtitles");
   assertDraftString("presets.3.options.resources.1", "future,resource-with-a-name-over-thirty-two-characters");
   assert(editReadBool("presets.3.options.resources.2.future", 0));
@@ -1327,6 +1436,7 @@ int main(void) {
   activeProfile=2; aioui_atualizar(0,SDL_GetTicks()+100); assert(aioui_aberto());
   aioui_atualizar(.2f,SDL_GetTicks()+300); assert(!aioui_aberto() && !base[0]);
   testHubStatusAndPhoneEditors();
+  testHubMarketplaceAndResources();
   testUsenetHealthCheck();
   // R2 regressions (N1..N5)
   {

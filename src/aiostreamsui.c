@@ -4490,6 +4490,7 @@ static void workspace(void) {
     return;
   }
   secoes();
+  if (presetPanel()) { sidebar(); return; }
   float lx = secL + 36.0f, lw = secLW - 72.0f;
   hubTxt(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), i18n(titulos[pagina]), lx, 152.0f, lw, NV_C_TEXT_PRIMARY, 1.0f, 0);
   const char *subTxt = NULL;
@@ -4761,7 +4762,9 @@ static void hubTopChrome(Uint32 agora, int busy, float entry) {
   float x = 212.0f, y = 54.0f;
   TxtEstilo est = hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
   TxtEstilo leafEst = hubPapel(NV_TXT_BODY_L_STRONG_SIZE, NV_TXT_BODY_L_STRONG_WEIGHT);
-  if (pagina == PAINEL) {
+  if (presetPanel()) {
+    presetBreadcrumb(x, y, entry);
+  } else if (pagina == PAINEL) {
     x += hubTxtBruta(est, i18n("Gerenciar add-ons"), x, y, 300.0f, NV_C_GLASS_FG_3, entry, 0) + 12.0f;
     gfx_icone((GfxRect){x, y + 6.0f, 14.0f, 14.0f}, "aj_chevron-right", 1, 1, 1, 0.45f * entry);
     x += 24.0f;

@@ -1,5 +1,7 @@
 // Deep native editors for the 5 Hub cards (Wave 4): lossless span patches over editState.draftJson.
 
+enum { SUB_PRESET_RESOURCES = SUB_AV_WATCHSTATE + 1 };
+static void marketOpen(void);
 static int subRetListFoco;
 static int subStack[8], subStackFoco[8], subStackTop;
 
@@ -296,6 +298,7 @@ static void openSub(int modo, int idx, int retFoco) {
   lateral = 0;
   navigationCount = 0;
   mensagem[0] = 0;
+  if (modo == SUB_FONTES_MARKETPLACE) marketOpen();
 }
 
 static void openRegraEditor(int regraIdx, int retFoco) {
@@ -676,55 +679,97 @@ static int presetResourceBit(const AioJsonNode *node, const char *const *resourc
   return 0;
 }
 
-static void togglePresetResources(const char *path, const AioMarketplacePreset *mp) {
-  static const char *const legacy[] = {"stream", "catalog", "subtitles"};
-  const char *resources[AIO_PRESET_RESOURCES_MAX];
-  int fromStatus = mp && mp->nResources > 0;
-  int n = 0;
-  if (fromStatus) {
-    for (int i = 0; i < mp->nResources; i++) {
-      int j = 0;
-      while (j < n && strcmp(resources[j], mp->supportedResources[i])) j++;
-      if (j == n) resources[n++] = mp->supportedResources[i];
-    }
-  } else {
-    for (size_t i = 0; i < sizeof legacy / sizeof *legacy; i++) resources[n++] = legacy[i];
-  }
+enum { RESOURCE_COUNT = 5, MEDIA_COUNT = 3, RESOURCE_FIRST = 1, MEDIA_FIRST = 6 };
+static const char *const resourceIds[] = {"stream", "meta", "catalog", "subtitles", "addon_catalog"};
+static const char *const mediaIds[] = {"movie", "series", "anime"};
+static const char *const mediaNames[] = {"Filme", "Série", "Anime"};
+static struct {
+  int active, media, supported, known, total, valid;
+  EditPresetInfo preset;
+  const char *source;
+  const AioStatusCatalog *status;
+  int moving, oldMask, locked;
+  Uint32 start;
+} resourceView;
 
-  size_t len = 0;
+static const AioStatusCatalog *hubCatalog(void) {
+  const AioStatusCatalog *sc = editState.statusCat;
+  return sc && sc->loaded && (!snap.http[1] || snap.http[1] / 100 == 2) ? sc : NULL;
+}
+
+static int presetMask(const AioJsonNode *arr, const char *const *ids, int count, int fallback) {
+  if (!arr || arr->type != AIOJSON_ARRAY) return fallback;
+  int mask = 0;
+  for (const AioJsonElem *el = arr->u.arr.first; el; el = el->next)
+    mask |= presetResourceBit(el->val, ids, count);
+  return mask;
+}
+
+static int resourceLoad(void) {
+  size_t len;
+  const char *src = editViewSrc(&len);
+  const AioStatusCatalog *sc = hubCatalog();
+  if (resourceView.valid && resourceView.source == src && resourceView.status == sc) return 1;
+  resourceView.valid = 0;
+  EditPresetInfo presets[AIO_MARKETPLACE_MAX];
+  int total = readPresetList(presets, AIO_MARKETPLACE_MAX);
+  if (subIdx < 0 || subIdx >= total) return 0;
+  resourceView.preset = presets[subIdx];
+  resourceView.total = total;
+  int idx = sc ? findStatusPreset(resourceView.preset.type) : -1;
+  const AioMarketplacePreset *mp = idx >= 0 ? &sc->presets[idx] : NULL;
+  int supported = 0;
+  if (mp) {
+    for (int i = 0; i < mp->nResources; i++)
+      for (int j = 0; j < RESOURCE_COUNT; j++)
+        if (!strcmp(mp->supportedResources[i], resourceIds[j])) supported |= 1 << j;
+  } else supported = (1 << RESOURCE_COUNT) - 1;
+  resourceView.known = mp != NULL;
+  resourceView.supported = supported;
+  char path[96];
+  snprintf(path, sizeof path, "presets.%d.options", subIdx);
+  AioJsonArena arena;
+  AioJsonDoc doc;
+  if (!aiojson_arena_init(&arena, AIOJSON_DEFAULT_ARENA_CAP)) return 0;
+  if (aiojson_parse(&arena, src, len, &doc) == AIOJSON_OK) {
+    const AioJsonNode *opts = aiojson_path(doc.root, path);
+    int initial = !strcasecmp(resourceView.preset.type, "custom") ? supported : 1;
+    resourceView.active = presetMask(aiojson_obj_get(opts, "resources"), resourceIds, RESOURCE_COUNT, initial) & supported;
+    resourceView.media = presetMask(aiojson_obj_get(opts, "mediaTypes"), mediaIds, MEDIA_COUNT, 7);
+    resourceView.source = src;
+    resourceView.status = sc;
+    resourceView.valid = 1;
+  }
+  aiojson_arena_free(&arena);
+  return resourceView.valid;
+}
+
+static void resourceOpen(void) {
+  memset(&resourceView, 0, sizeof resourceView);
+  openSub(SUB_PRESET_RESOURCES, subIdx, foco);
+  foco = RESOURCE_FIRST;
+  resourceLoad();
+}
+
+// Preserve extensions and unsupported values verbatim when editing a known flag.
+static int presetWriteMask(const char *path, const char *const *ids, int count, int supported, int next) {
+  size_t len;
   const char *src = editViewSrc(&len);
   AioJsonArena arena;
   AioJsonDoc doc;
-  if (!src || !aiojson_arena_init(&arena, 256 * 1024)) return;
+  if (!src || !aiojson_arena_init(&arena, AIOJSON_DEFAULT_ARENA_CAP)) return 0;
   if (aiojson_parse(&arena, src, len, &doc) != AIOJSON_OK) {
     aiojson_arena_free(&arena);
-    return;
+    return 0;
   }
   const AioJsonNode *arr = aiojson_path(doc.root, path);
-  const AioJsonElem *first = arr && arr->type == AIOJSON_ARRAY ? arr->u.arr.first : NULL;
-  int current = 0;
-  for (const AioJsonElem *el = first; el; el = el->next) {
-    current |= presetResourceBit(el->val, resources, n);
-  }
-
-  // Cycle through nonempty subsets of the declared resources. Old servers
-  // retain the three resource selections that were available without status.
-  int next;
-  if (fromStatus) next = current == (1 << n) - 1 ? 1 : current + 1;
-  else {
-    const int stream = 1 << 0, catalog = 1 << 1, subtitles = 1 << 2;
-    if (!(current & catalog)) next = stream | catalog;
-    else if (!(current & subtitles)) next = stream | catalog | subtitles;
-    else next = stream;
-  }
   Jsw w;
   jsw_iniciar(&w);
   jsw_arr_ini(&w);
-  for (int i = 0; i < n; i++) {
-    if (next & (1 << i)) jsw_str(&w, resources[i]);
-  }
+  for (int i = 0; i < count; i++) if (next & (1 << i)) jsw_str(&w, ids[i]);
+  const AioJsonElem *first = arr && arr->type == AIOJSON_ARRAY ? arr->u.arr.first : NULL;
   for (const AioJsonElem *el = first; el; el = el->next) {
-    if (presetResourceBit(el->val, resources, n)) continue;
+    if (presetResourceBit(el->val, ids, count) & supported) continue;
     const char *raw;
     size_t rawLen;
     if (!aiojson_node_raw(&doc, el->val, &raw, &rawLen)) { w.erro = 1; break; }
@@ -734,9 +779,35 @@ static void togglePresetResources(const char *path, const AioMarketplacePreset *
   }
   jsw_arr_fim(&w);
   const char *raw = jsw_texto_final(&w);
-  if (raw) editSetRawPath(path, raw);
+  int ok = raw && editSetRawPath(path, raw);
   jsw_livre(&w);
   aiojson_arena_free(&arena);
+  return ok;
+}
+
+static void togglePresetResources(Uint32 now) {
+  if (!resourceLoad() || foco < 0 || foco >= MEDIA_FIRST + MEDIA_COUNT) return;
+  char path[96];
+  if (foco == 0) {
+    snprintf(path, sizeof path, "presets.%d.enabled", subIdx);
+    editToggleBoolDef(path, 1);
+  } else if (foco >= MEDIA_FIRST) {
+    int next = resourceView.media ^ (1 << (foco - MEDIA_FIRST));
+    snprintf(path, sizeof path, "presets.%d.options.mediaTypes", subIdx);
+    if (next) presetWriteMask(path, mediaIds, MEDIA_COUNT, 7, next);
+  } else {
+    int bit = 1 << (foco - RESOURCE_FIRST);
+    if (!(resourceView.supported & bit)) return;
+    int next = resourceView.active ^ bit;
+    snprintf(path, sizeof path, "presets.%d.options.resources", subIdx);
+    if (next && !presetWriteMask(path, resourceIds, RESOURCE_COUNT, resourceView.supported, next)) return;
+    resourceView.oldMask = resourceView.active;
+    resourceView.moving = bit;
+    resourceView.locked = !next;
+    resourceView.start = now;
+  }
+  resourceView.valid = 0;
+  resourceLoad();
 }
 
 static void cyclePresetMediaTypes(int idx, const char *cur) {
@@ -1227,6 +1298,217 @@ static int editContainsNoCase(const char *haystack, const char *needle) {
   return 0;
 }
 
+enum { MARKET_SEARCH = -2, MARKET_CHIPS = -1, MARKET_INPUT = 34, MARKET_DELAY = 150 };
+typedef struct {
+  int rows[AIO_MARKETPLACE_MAX], count;
+} MarketResults;
+static struct {
+  const AioStatusCatalog *catalog;
+  const char *source;
+  char category[AIO_MARKETPLACE_MAX + 1][32];
+  int counts[AIO_MARKETPLACE_MAX + 1], group[AIO_MARKETPLACE_MAX], draft[AIO_MARKETPLACE_MAX];
+  int phone, groups, selected, first, editing, pending, transition, oldSelected, attempts;
+  char input[96], query[96], saved[96];
+  Uint32 changed, start;
+  MarketResults visible, previous;
+} market;
+
+static void marketFilter(void) {
+  market.visible.count = 0;
+  market.first = 0;
+  if (!market.catalog) return;
+  for (int i = 0; i < market.catalog->nPresets; i++) {
+    const AioMarketplacePreset *mp = &market.catalog->presets[i];
+    if (market.selected && market.group[i] != market.selected) continue;
+    if (!editContainsNoCase(mp->name, market.query) && !editContainsNoCase(mp->type, market.query) &&
+        !editContainsNoCase(mp->description, market.query) && !editContainsNoCase(mp->category, market.query)) continue;
+    market.visible.rows[market.visible.count++] = i;
+  }
+}
+
+// Keep the dock order from the TV design. Unknown categories follow in server order.
+static void marketCategories(const AioStatusCatalog *sc) {
+  const char *priority[] = {"Fontes", "Debrid", "Usenet", "Legendas"};
+  for (size_t j = 0; j < sizeof priority / sizeof *priority; j++) {
+    for (int i = 0; i < sc->nPresets; i++) {
+      if (strcasecmp(priority[j], sc->presets[i].category)) continue;
+      market.groups++;
+      snprintf(market.category[market.groups], sizeof market.category[0], "%s", sc->presets[i].category);
+      break;
+    }
+  }
+}
+
+static void marketRefresh(void) {
+  const AioStatusCatalog *sc = hubCatalog();
+  const char *src = editViewSrc(NULL);
+  if (sc == market.catalog && src == market.source) return;
+  char previous[32] = "";
+  if (market.selected) snprintf(previous, sizeof previous, "%s", market.category[market.selected]);
+  market.source = src;
+  market.catalog = sc;
+  market.groups = market.selected = market.transition = 0;
+  memset(market.counts, 0, sizeof market.counts);
+  memset(market.draft, 0, sizeof market.draft);
+  if (sc) {
+    EditPresetInfo presets[AIO_MARKETPLACE_MAX];
+    int n = readPresetList(presets, AIO_MARKETPLACE_MAX);
+    market.counts[0] = sc->nPresets;
+    marketCategories(sc);
+    for (int i = 0; i < sc->nPresets; i++) {
+      const AioMarketplacePreset *mp = &sc->presets[i];
+      for (int j = 0; j < n; j++)
+        if (!strcasecmp(presets[j].type, mp->type)) { market.draft[i] = 1; break; }
+      market.group[i] = 0;
+      if (!mp->category[0]) continue;
+      int group = 1;
+      while (group <= market.groups && strcasecmp(market.category[group], mp->category)) group++;
+      if (group > market.groups) {
+        market.groups++;
+        snprintf(market.category[group], sizeof market.category[group], "%s", mp->category);
+      }
+      market.group[i] = group;
+      market.counts[group]++;
+      if (!strcasecmp(previous, mp->category)) market.selected = group;
+    }
+  }
+  marketFilter();
+  if (foco >= market.visible.count || !sc) foco = 0;
+  if (sc && !market.visible.count) foco = MARKET_SEARCH;
+}
+
+static void marketInput(const char *value, Uint32 now) {
+  if (!value || !strcmp(value, market.input)) return;
+  snprintf(market.input, sizeof market.input, "%s", value);
+  market.pending = 1;
+  market.changed = now;
+}
+
+static void marketUpdate(Uint32 now) {
+  marketRefresh();
+  if (market.editing) {
+    if (entrada == MARKET_INPUT) marketInput(teclado_texto(), now);
+    else { // The keyboard was dismissed without committing the preview.
+      market.editing = 0;
+      marketInput(market.saved, now - MARKET_DELAY);
+    }
+  }
+  if (market.pending && SDL_TICKS_PASSED(now, market.changed + MARKET_DELAY)) {
+    market.pending = market.transition = 0;
+    snprintf(market.query, sizeof market.query, "%s", market.input);
+    marketFilter();
+    foco = market.visible.count && !market.editing ? 0 : MARKET_SEARCH;
+  }
+}
+
+static void marketSelect(int group, Uint32 now) {
+  if (group < 0 || group > market.groups || group == market.selected) return;
+  market.previous = market.visible;
+  market.oldSelected = market.selected;
+  market.selected = group;
+  market.transition = 1;
+  market.start = now;
+  marketFilter();
+}
+
+static void marketClear(void) {
+  market.pending = market.editing = market.transition = 0;
+  market.input[0] = market.query[0] = 0;
+  marketFilter();
+  foco = MARKET_SEARCH;
+}
+
+static int marketLoading(void) {
+  pthread_mutex_lock(&trava);
+  int busy = ocupado;
+  pthread_mutex_unlock(&trava);
+  return !market.catalog && (pendente || busy);
+}
+
+static void marketNavigate(SDL_Keycode k) {
+  marketUpdate(SDL_GetTicks());
+  if (marketLoading() || market.pending) return;
+  if (k == SDLK_PAGEDOWN && foco >= 0 && foco < market.visible.count && !market.input[0]) {
+    market.phone = !market.phone;
+    return;
+  }
+  market.phone = 0;
+  int n = market.visible.count;
+  if (!market.catalog) {
+    foco = k == SDLK_RIGHT || k == SDLK_DOWN;
+    return;
+  }
+  if (k == SDLK_RIGHT && foco == MARKET_SEARCH && !market.input[0]) {
+    foco = MARKET_CHIPS;
+    return;
+  }
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+    if (market.input[0]) { foco = MARKET_SEARCH; return; }
+    int group = market.selected + (k == SDLK_RIGHT ? 1 : -1);
+    foco = group < 0 ? MARKET_SEARCH : MARKET_CHIPS;
+    marketSelect(group, SDL_GetTicks());
+  } else if (k == SDLK_UP) {
+    if (foco > 0) foco--;
+    else if (foco == 0 && !market.input[0]) foco = MARKET_CHIPS;
+    else foco = MARKET_SEARCH;
+  } else if (k == SDLK_DOWN) {
+    if (foco == MARKET_SEARCH && market.input[0] && !n) foco = 0;
+    else if (foco < 0 && n) foco = 0;
+    else if (foco + 1 < n) foco++;
+  } else if (n) foco = (int)anim_clamp(foco + (k == SDLK_PAGEUP ? -6 : 6), 0, n - 1);
+}
+
+static void marketAction(void) {
+  marketUpdate(SDL_GetTicks());
+  if (marketLoading() || market.pending) return;
+  market.phone = 0;
+  int n = market.visible.count;
+  if (!market.catalog) {
+    if (foco == 0) { market.attempts++; geracao++; atualizarRede(0); }
+    else if (foco == 1) startCustomAddonInput();
+    else subVoltar();
+    return;
+  }
+  if (foco == MARKET_SEARCH) {
+    snprintf(market.saved, sizeof market.saved, "%s", market.input);
+    market.editing = 1;
+    startSubTextKbd(MARKET_INPUT, "", i18n("Buscar"), i18n("Marketplace"), sizeof market.input - 1, 0, market.input);
+    return;
+  }
+  if (foco == MARKET_CHIPS) { foco = n ? 0 : MARKET_SEARCH; return; }
+  if (!n) { marketClear(); return; }
+  if (foco == n) { startCustomAddonInput(); return; }
+  if (foco < 0 || foco >= n) { subVoltar(); return; }
+  const AioMarketplacePreset *mp = &market.catalog->presets[market.visible.rows[foco]];
+  if (mp->disabled) {
+    snprintf(mensagem, sizeof mensagem, "%s", i18n("Desativado pela instância"));
+    return;
+  }
+  if (!strcasecmp(mp->type, "custom")) { startCustomAddonInput(); return; }
+  char elem[8192];
+  if (buildPresetAddJson(mp, mp->type, mp->name, NULL, elem, sizeof elem)) {
+    int pos = editArrCount("presets");
+    if (editArrInsertRaw("presets", pos, elem)) {
+      if (subStackTop && subStack[subStackTop - 1] == SUB_FONTES_PRESETS) subStackTop--;
+      subModo = SUB_FONTES_PRESETS;
+      openSub(SUB_FONTES_PRESET_DET, pos, pos);
+    }
+  }
+}
+
+static void marketOpen(void) {
+  memset(&market, 0, sizeof market);
+  marketRefresh();
+}
+static void marketPhone(int i, int b) {
+  (void)i; (void)b;
+  market.phone = !market.phone;
+}
+static void marketClearClick(int i, int b) {
+  (void)i; (void)b;
+  marketClear();
+}
+
 static int countMatchingPresets(const char *needle) {
   if (!needle || !*needle) return 0;
   int found = 0;
@@ -1296,6 +1578,7 @@ static int editSafeImportCommunityItem(const AioCommunityItem *it) {
 }
 
 static int subNConteudo(void) {
+  if (subModo == SUB_PRESET_RESOURCES) return MEDIA_FIRST + MEDIA_COUNT;
   if (subModo == SUB_CONTA_STATUS) {
     int rows = (editState.statusCat && editState.statusCat->loaded) ? 7 : 1;
     return rows + 2;
@@ -1315,8 +1598,8 @@ static int subNConteudo(void) {
     return 8 + (mpi >= 0 ? editState.statusCat->presets[mpi].nOptions : 0) + 1;
   }
   if (subModo == SUB_FONTES_MARKETPLACE) {
-    int n = (editState.statusCat && editState.statusCat->loaded) ? editState.statusCat->nPresets : 0;
-    return (n > 0 ? n : 1) + 2;
+    marketUpdate(SDL_GetTicks());
+    return market.catalog ? market.visible.count + 2 : 3;
   }
   if (subModo == SUB_FILTROS_LISTAS) return NUM_FILTER_CATS + 1;
   if (subModo == SUB_FILTROS_BUCKET) {
@@ -1361,6 +1644,10 @@ static int subNConteudo(void) {
 }
 
 static int subVoltar(void) {
+  if (subModo == SUB_FONTES_MARKETPLACE && entrada != 30) {
+    if (market.phone) { market.phone = 0; return 1; }
+    if (market.input[0] || market.query[0]) { marketClear(); foco = 0; return 1; }
+  }
   if (entrada == 30) { celb_fechar_dono(CELB_TECLADO); entrada = 0; }
   if (subStackTop > 0) {
     subStackTop--;
@@ -1378,6 +1665,16 @@ static int subVoltar(void) {
 }
 
 static int subEvento(SDL_Keycode k) {
+  if (subModo == SUB_FONTES_MARKETPLACE) { marketNavigate(k); return 1; }
+  if (subModo == SUB_PRESET_RESOURCES) {
+    if (k == SDLK_UP && foco > 0) foco--;
+    if (k == SDLK_DOWN && foco < MEDIA_FIRST + MEDIA_COUNT - 1) foco++;
+    if (k == SDLK_RIGHT && resourceLoad()) {
+      if (!resourceView.known) { geracao++; atualizarRede(0); }
+      else if (editPendingCount()) mudar(REVISAR);
+    }
+    return 1;
+  }
   if (k == SDLK_LEFT) return 1; // Keep D-pad inside the sub-editor sheet; Esc/Back steps up cleanly.
   if (k == SDLK_PAGEUP || k == SDLK_PAGEDOWN) {
     int delta = k == SDLK_PAGEUP ? -1 : 1;
@@ -1483,8 +1780,7 @@ static void subAcaoFontes(void) {
       snprintf(p, sizeof p, "presets.%d.options.timeout", subIdx);
       startSubTextKbd(24, p, "Timeout (ms)", "1000..60000", 12, 0, num);
     } else if (foco == 6) {
-      snprintf(p, sizeof p, "presets.%d.options.resources", subIdx);
-      togglePresetResources(p, mp);
+      resourceOpen();
     } else if (foco == 7) {
       cyclePresetMediaTypes(subIdx, pr->mediaTypes);
     } else if (mp && foco - 8 < opts) {
@@ -1496,7 +1792,7 @@ static void subAcaoFontes(void) {
         snprintf(subInputStrVal, sizeof subInputStrVal, "string");
         startSubPhoneInput(26, p, o->name[0] ? o->name : o->id, i18n("Credenciais ocultas"), 256, 1, NULL);
       } else if (!strcasecmp(o->type, "multi-select") || !strcasecmp(o->type, "multiselect")) {
-        if (!strcmp(o->id, "resources")) togglePresetResources(p, mp);
+        if (!strcmp(o->id, "resources")) resourceOpen();
         else if (!strcmp(o->id, "mediaTypes")) cyclePresetMediaTypes(subIdx, pr->mediaTypes);
         else snprintf(mensagem, sizeof mensagem, "%s", i18n("Edite pelo celular"));
       } else if (o->nChoices > 0) {
@@ -1516,25 +1812,7 @@ static void subAcaoFontes(void) {
         startSubTextKbd(26, p, o->name[0] ? o->name : o->id, o->description, 256, 0, cur);
       }
     } else subVoltar();
-  } else if (subModo == SUB_FONTES_MARKETPLACE) {
-    int n = (editState.statusCat && editState.statusCat->loaded) ? editState.statusCat->nPresets : 0;
-    if (n <= 0) {
-      if (foco == 0) { geracao++; atualizarRede(0); }
-      else if (foco == 1) startCustomAddonInput();
-      else subVoltar();
-    }
-    else if (foco < n) {
-      const AioMarketplacePreset *mp = &editState.statusCat->presets[foco];
-      if (mp->disabled) { snprintf(mensagem, sizeof mensagem, "%s", i18n("Desativado pela instância")); return; }
-      if (!strcasecmp(mp->type, "custom")) { startCustomAddonInput(); return; }
-      char elem[1024];
-      if (buildPresetAddJson(mp, mp->type, mp->name, NULL, elem, sizeof elem)) {
-        int pos = editArrCount("presets");
-        if (editArrInsertRaw("presets", pos, elem)) { subModo = SUB_FONTES_PRESETS; openSub(SUB_FONTES_PRESET_DET, pos, pos); }
-      }
-    } else if (foco == n) startCustomAddonInput();
-    else subVoltar();
-  }
+  } else if (subModo == SUB_FONTES_MARKETPLACE) marketAction();
 }
 
 static void subAcaoFiltros(void) {
@@ -1923,6 +2201,7 @@ static void subAcaoAvancado(void) {
 }
 
 static void subAcao(void) {
+  if (subModo == SUB_PRESET_RESOURCES) { togglePresetResources(SDL_GetTicks()); return; }
   if (subModo == SUB_CONTA_STATUS) {
     int rows = (editState.statusCat && editState.statusCat->loaded) ? 7 : 1;
     if (foco == rows) { geracao++; atualizarRede(0); }
@@ -1940,6 +2219,12 @@ static void subAcao(void) {
 static void subReceber(const char *texto) {
   int kind = entrada;
   if (kind == 30) kind = subInputKind;
+  if (kind == MARKET_INPUT) {
+    market.editing = 0;
+    marketInput(texto ? texto : "", SDL_GetTicks());
+    if (!market.pending) foco = market.visible.count ? 0 : MARKET_SEARCH;
+    return;
+  }
   if (!texto || !*texto) { wipeBuf(subInputStrVal, sizeof subInputStrVal); return; }
   if (kind == 20 && isNntpServersPath(subInputPath)) {
     snprintf(mensagem, sizeof mensagem, "%s", i18n("Configure servidores NNTP no editor web do AIOStreams."));
@@ -2086,6 +2371,455 @@ static void subSecoesConta(void) {
   secFato(i18n("Origem"), identidade.origin[0] ? identidade.origin : host, NULL);
 }
 
+static int presetPanel(void) {
+  return pagina == FONTES && (subModo == SUB_FONTES_MARKETPLACE || subModo == SUB_PRESET_RESOURCES);
+}
+
+static void presetBreadcrumb(float x, float y, float alpha) {
+  int resources = subModo == SUB_PRESET_RESOURCES;
+  const char *items[] = {i18n("Gerenciar add-ons"), i18n("Hub AIOStreams"), i18n("Add-ons e serviços"),
+                         resources ? i18n("Configurar add-ons") : i18n("Marketplace"), resourceView.preset.name};
+  for (int i = resources; i < 4 + resources; i++) {
+    int leaf = i == 3 + resources;
+    x += hubTxtBruta(hubPapel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT), items[i], x, y - 5, 304,
+                     leaf ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_3, alpha, 0) + 14;
+    if (!leaf) gfx_icone((GfxRect){x, y + 1, 16, 16}, "aj_chevron-right", GFX_TOK_RGB(NV_C_GLASS_FG), .7f * alpha);
+    x += 30;
+  }
+}
+
+static TxtEstilo presetCaption(void) { return hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT); }
+static TxtEstilo presetBody(int bold) {
+  return hubPapel(NV_TXT_BODY_L_SIZE, bold ? NV_TXT_BODY_L_STRONG_WEIGHT : NV_TXT_BODY_L_WEIGHT);
+}
+static void presetHeading(const char *name, const char *sub) {
+  hubTxtBruta(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), name, 212, 149, 688, NV_C_TEXT_PRIMARY, 1, 0);
+  bloco(sub, 212, 201, 620, 2);
+}
+static void presetFact(const char *label, const char *value) {
+  hubTxtBruta(presetCaption(), label, 996, secFY + 4, 192, NV_C_GLASS_FG_3, 1, 0);
+  hubTxtBruta(presetBody(0), value, 1200, secFY, 635, NV_C_TEXT_PRIMARY, 1, 0);
+  secFY += 41;
+}
+static void presetKicker(const char *label, float x, float y) {
+  plrui_kicker(label, x, y, GFX_TOK_BYTES(NV_C_GLASS_FG), .6f);
+}
+static void appendPresetValue(char *dst, size_t cap, const char *value) {
+  size_t n = strlen(dst);
+  if (n + strlen(value) + 5 < cap) snprintf(dst + n, cap - n, "%s%s", n ? " · " : "", value);
+}
+static int resourceNames(int mask, char *dst, size_t cap) {
+  int count = 0;
+  dst[0] = 0;
+  for (int i = 0; i < RESOURCE_COUNT; i++) if (mask & (1 << i)) {
+    count++;
+    appendPresetValue(dst, cap, resourceIds[i]);
+  }
+  return count;
+}
+static float resourceProgress(Uint32 elapsed, int reduced) {
+  return reduced ? anim_clamp(elapsed / 120.f, 0, 1) : hubCubicFocus(elapsed / 180.f);
+}
+static float resourceShake(Uint32 elapsed, int reduced) {
+  if (reduced || elapsed >= 240) return 0;
+  return 4 * sinf(elapsed * 6.2831853f / 80);
+}
+static void presetSwitch(float y, int on, int disabled, int moving, Uint32 elapsed) {
+  int red = hubReduzido();
+  float progress = moving && !resourceView.locked ? resourceProgress(elapsed, red) : 1;
+  float mix = on ? progress : 1 - progress;
+  float x = 836 + (moving && resourceView.locked ? resourceShake(elapsed, red) : 0);
+  float alpha = disabled ? .4f : 1;
+  GfxRect track = {x, y - 18, 64, 36};
+  hubCor(track, NV_R_PILL, NV_C_GLASS_FG, (.055f + .08f * mix) * alpha);
+  hubAnel(track, NV_R_PILL, 2, NV_C_GLASS_FG, .5f * alpha);
+  if (red) {
+    hubCor((GfxRect){x + 4, y - 14, 28, 28}, NV_R_PILL, NV_C_GLASS_FG, .55f * (1 - mix) * alpha);
+    hubCor((GfxRect){x + 30, y - 14, 28, 28}, NV_R_PILL, NV_C_GLASS_FG, mix * alpha);
+  } else hubCor((GfxRect){x + 4 + 26 * mix, y - 14, 28, 28}, NV_R_PILL, NV_C_GLASS_FG, (.55f + .45f * mix) * alpha);
+}
+
+static void resourceReview(int i, int b) {
+  (void)i; (void)b;
+  if (editPendingCount()) mudar(REVISAR);
+}
+static void presetRetry(int i, int b) {
+  (void)i; (void)b;
+  geracao++;
+  atualizarRede(0);
+}
+static void resourceDraw(Uint32 now) {
+  static const char *const names[] = {"Stream", "Meta", "Catalog", "Subtitles", "Addon Catalog"};
+  static const char *const hints[] = {"Fontes de vídeo para tocar", "Ficha do título: pôster, sinopse, elenco",
+    "Fileiras de títulos na Home", "Legendas para os vídeos", "Lista de outros add-ons"};
+  static const char *const iconsRow[] = {"aj_power", "aj_play", "aj_info", "aj_library", "aj_captions", "aj_puzzle", "aj_film", "aj_tv", "aj_sparkles"};
+  if (!resourceLoad()) { presetHeading(i18n("Recursos"), i18n("Não informado")); return; }
+  const EditPresetInfo *pr = &resourceView.preset;
+  char buf[512], active[128], declared[128];
+  int mask = resourceView.active, supported = resourceView.supported;
+  int count = resourceNames(mask, active, sizeof active);
+  int total = resourceNames(supported, declared, sizeof declared);
+  snprintf(buf, sizeof buf, i18n("Add-on do rascunho · posição %d de %d"), subIdx + 1, resourceView.total);
+  presetHeading(pr->name, buf);
+  presetKicker(i18n("RECURSOS"), 212, 330);
+  presetKicker(i18n("TIPOS DE MÍDIA"), 212, 764);
+  Uint32 elapsed = now - resourceView.start;
+  float mix = resourceView.moving && !resourceView.locked ? anim_clamp(elapsed / 120.f, 0, 1) : 1;
+  if (mix < 1) {
+    char old[128];
+    int before = resourceNames(resourceView.oldMask, old, sizeof old);
+    snprintf(buf, sizeof buf, i18n("%d de %d ligados"), before, total);
+    hubTxtBruta(presetCaption(), buf, 900, 329, 260, NV_C_GLASS_MUT, 1 - mix, 1);
+  }
+  snprintf(buf, sizeof buf, i18n("%d de %d ligados"), count, total);
+  hubTxtBruta(presetCaption(), buf, 900, 329, 260, NV_C_GLASS_MUT, mix, 1);
+  for (int i = 0; i < MEDIA_FIRST + MEDIA_COUNT; i++) {
+    int media = i >= MEDIA_FIRST;
+    int bit = i && !media ? 1 << (i - 1) : 0;
+    int dim = bit && !(supported & bit);
+    int on = media ? resourceView.media & (1 << (i - MEDIA_FIRST)) : bit ? mask & bit : pr->enabled;
+    float y = media ? 821 + 66 * (i - MEDIA_FIRST) : i ? 394 + 78 * (i - 1) : 277;
+    float h = media ? 64 : 76;
+    const char *name = media ? i18n(mediaNames[i - MEDIA_FIRST]) : i ? names[i - 1] : i18n("Ativado");
+    const char *sub = i && !media ? i18n(hints[i - 1]) : i18n("Usado nas buscas desta configuração");
+    if (dim) { snprintf(buf, sizeof buf, i18n("O %s não declara este recurso"), pr->name); sub = buf; }
+    else if (bit && !resourceView.known) { snprintf(buf, sizeof buf, i18n("%s · suporte não confirmado"), sub); sub = buf; }
+    GfxRect row = {192, y - h / 2, 728, h};
+    if (i == foco && !lateral) hubFocusSurface(row, 16, 1, 1, 1);
+    ponteiro_alvo(row.x, row.y, row.w, row.h, pointer, click, i, 0);
+    float saved = gfx_opacidade_grupo;
+    if (dim) gfx_opacidade_grupo *= .45f;
+    disco(iconsRow[i], 212, y - 24, 48);
+    hubTxtBruta(presetBody(foco == i), name, 276, y - (media ? 14 : 26), 480, NV_C_GLASS_FG, 1, 0);
+    if (!media) hubTxtBruta(presetCaption(), sub, 276, y + 3, dim ? 460 : 550, NV_C_GLASS_FG_3, 1, 0);
+    if (dim) hubTxt(presetCaption(), i18n("Não suportado"), 900, y - 10, 158, NV_C_GLASS_FG, 1, 1);
+    else presetSwitch(y, on, bit && mask == bit, bit && bit == resourceView.moving, elapsed);
+    gfx_opacidade_grupo = saved;
+  }
+  int bit = foco >= RESOURCE_FIRST && foco < MEDIA_FIRST ? 1 << (foco - 1) : 0;
+  int dim = bit && !(supported & bit), last = bit && mask == bit;
+  const char *title = i18n("Recursos");
+  if (last || dim) title = names[foco - 1];
+  if (last) snprintf(buf, sizeof buf, "%s", i18n("É o único recurso ligado. Ligue outro antes de desligar este; um add-on sem recursos não faz nada."));
+  else if (dim) snprintf(buf, sizeof buf, i18n("O %s não declara este recurso no manifesto. Ele aparece para você saber que existe, mas não pode ser ligado aqui."), pr->name);
+  else if (!resourceView.known) snprintf(buf, sizeof buf, i18n("A instância não respondeu /api/v1/status, então os cinco recursos aparecem. Ligar um que o %s não entrega não quebra nada: ele só fica sem resposta."), pr->name);
+  else snprintf(buf, sizeof buf, i18n("Escolha o que o %s entrega ao Nuvio. A lista mostra só o que ele declara; o que não declara fica apagado."), pr->name);
+  secTopo(title, NULL, NULL, 0, buf);
+  secFY = fmaxf(278, secFY - 8);
+  if (last) {
+    hubCor((GfxRect){996, secFY, 840, 60}, 16, hubChipTok(), 1);
+    gfx_icone((GfxRect){1014, secFY + 18, 24, 24}, "aj_triangle-alert", GFX_TOK_RGB(NV_C_STATUS_YELLOW), 1);
+    hubTxt(presetBody(0), i18n("Pelo menos um recurso fica ligado."), 1050, secFY + 16, 770, NV_C_GLASS_FG, 1, 0);
+    secFY += 84;
+  }
+  if (resourceView.known) presetFact(i18n("Declara"), declared);
+  else {
+    hubSelo(996, secFY + 12, i18n("Suporte aos recursos não confirmado."), NV_C_STATUS_RED, 1, NV_C_GLASS_FG, hubKeyTok(), 1, 0, 0);
+    float width = hubPillButton(-1, i18n("Tentar novamente"), "aj_rotate-cw", 1380, secFY, 56, 0, 0, 1, 0);
+    ponteiro_alvo(1380, secFY, width, 56, NULL, presetRetry, 0, 0);
+    secFY += 84;
+    snprintf(buf, sizeof buf, "HTTP %d", snap.http[1]);
+    presetFact(i18n("Último status"), snap.http[1] ? buf : i18n("Não informado"));
+  }
+  if (dim) presetFact(i18n("Manifesto"), hubCatalog()->version);
+  else presetFact(i18n("Ligados"), active[0] ? active : i18n("Nenhum"));
+  int pending = editPendingCount();
+  if (!last && !dim && resourceView.known) {
+    snprintf(buf, sizeof buf, pending == 1 ? i18n("%d alteração não aplicada") : i18n("%d alterações não aplicadas"), pending);
+    presetFact(i18n("Rascunho"), buf);
+    if (pending) {
+      snprintf(buf, sizeof buf, "%s  %d", i18n("Revisar e aplicar"), pending);
+      float w = hubGhostButton(-1, buf, "aj_list", 996, secFY + 14, 56, 0, 1, 0);
+      ponteiro_alvo(996, secFY + 14, w, 56, NULL, resourceReview, 0, 0);
+    }
+  }
+  const char *keys[] = {"OK", resourceView.known ? "▲ ▼" : "▶", "Voltar"};
+  const char *labels[] = {"Ligar ou desligar", resourceView.known ? "Recursos" : "Tentar novamente", "Configurar add-ons"};
+  if (last || dim) {
+    keys[1] = foco == RESOURCE_COUNT ? "▲" : "▼";
+    labels[1] = names[foco == RESOURCE_COUNT ? foco - 2 : foco];
+  }
+  int skip = last || dim;
+  plrui_dicas(keys + skip, labels + skip, 3 - skip, 996, 959, 0, 1);
+}
+static const char *marketGroup(int group) {
+  return group ? market.category[group] : i18n("Todos");
+}
+static void marketChipClick(int group, int b) {
+  (void)b;
+  if (group == MARKET_SEARCH) { foco = MARKET_SEARCH; marketAction(); return; }
+  foco = MARKET_CHIPS;
+  marketSelect(group, SDL_GetTicks());
+}
+static void marketChips(Uint32 elapsed) {
+  int first = foco != MARKET_SEARCH && market.selected >= 3 ? market.selected - 1 : -1;
+  int old = market.oldSelected >= 3 ? market.oldSelected - 1 : -1;
+  float shift = hubReduzido() ? 1 : hubExpoOut(elapsed / 240.f);
+  float x = first < 0 ? 212 : 245;
+  if (first >= 0) gfx_icone((GfxRect){212, 287, 22, 22}, "pl_chevron-left", GFX_TOK_RGB(NV_C_GLASS_FG), .6f);
+  // Keep the selected chip in the viewport even when several categories were skipped.
+  if (first != old) x += (first > old ? 162 : -162) * (1 - shift);
+  GfxRecorteAnt clip = gfx_recorte_dentro(210, 265, 690, 68);
+  int i;
+  for (i = first; i <= market.groups && i < first + (first < 0 ? 4 : 3); i++) {
+    char buf[128];
+    if (i < 0) snprintf(buf, sizeof buf, "%s", i18n("Buscar"));
+    else snprintf(buf, sizeof buf, "%s · %d", marketGroup(i), market.counts[i]);
+    const char *icon = i < 0 ? "aj_search" : i == 0 ? "aj_layers" : "aj_package";
+    if (i > 0) {
+      if (!strcasecmp(marketGroup(i), "Fontes")) icon = "aj_play";
+      if (!strcasecmp(marketGroup(i), "Debrid")) icon = "aj_zap";
+      if (!strcasecmp(marketGroup(i), "Usenet")) icon = "aj_newspaper";
+      if (!strcasecmp(marketGroup(i), "Legendas")) icon = "aj_captions";
+    }
+    int selected = i == market.selected;
+    int focused = i < 0 ? foco == MARKET_SEARCH : selected && foco == MARKET_CHIPS;
+    TxtEstilo style = presetBody(focused);
+    float maxW = first < 0 ? (i < 0 ? 134 : 172) : 205;
+    float w = fminf(maxW, largura(style, buf) + 60);
+    GfxRect chip = {x, 270, w, 56};
+    if (focused) {
+      float r, g, b;
+      ajustes_acento(&r, &g, &b);
+      gfx_cor(chip, .5f, r, g, b, 1);
+    } else hubCor(chip, NV_R_PILL, selected ? hubSegOnTok() : hubChipTok(), 1);
+    gfx_icone((GfxRect){x + 15, 287, 22, 22}, icon, GFX_TOK_RGB(NV_C_GLASS_FG), 1);
+    hubTxtBruta(style, buf, x + 43, 284, w - 49, NV_C_GLASS_FG, 1, 0);
+    if (x >= 210 && x + w <= 900) ponteiro_alvo(x, 270, w, 56, NULL, marketChipClick, i < 0 ? MARKET_SEARCH : i, 0);
+    x += w + 12;
+  }
+  gfx_recorte_voltar(clip);
+  if (i <= market.groups) gfx_icone((GfxRect){902, 287, 22, 22}, "aj_chevron-right", GFX_TOK_RGB(NV_C_GLASS_FG), .6f);
+}
+
+static void marketNames(const AioMarketplacePreset *mp, char *dst, size_t cap) {
+  dst[0] = 0;
+  for (int j = 0; j < mp->nResources; j++) appendPresetValue(dst, cap, mp->supportedResources[j]);
+}
+static void marketRows(const MarketResults *results, int first, float alpha, int current) {
+  if (alpha <= 0 || !results->count) return;
+  float saved = gfx_opacidade_grupo;
+  gfx_opacidade_grupo *= alpha;
+  float y = market.input[0] ? 354 : 378;
+  int previous = -1;
+  for (int j = first; j < results->count && j < first + 6; j++) {
+    int idx = results->rows[j];
+    const AioMarketplacePreset *mp = &market.catalog->presets[idx];
+    int group = market.input[0] ? 0 : market.group[idx];
+    if (previous != group) {
+      if (previous >= 0) y += 44;
+      if (y > 908) break;
+      const char *label = market.input[0] ? i18n("RESULTADOS") : group ? marketGroup(group) : i18n("Marketplace");
+      presetKicker(label, 212, y - 24);
+      previous = group;
+    }
+    if (y > 908) break;
+    int focus = current && j == foco && !lateral;
+    if (focus) hubFocusSurface((GfxRect){192, y, 728, 76}, 16, 1, 1, 1);
+    if (current) ponteiro_alvo(192, y, 728, 76, pointer, click, j, 0);
+    float end = 862;
+    if (mp->disabled || mp->builtin) {
+      const char *badge = mp->disabled ? i18n("Desativado pela instância") : i18n("Nativo");
+      end -= hubSelo(end, y + 23, badge, 0, 0, NV_C_GLASS_FG, hubChipTok(), 1, 1, 0) + 12;
+    }
+    if (market.draft[idx] && !mp->disabled) {
+      end -= hubTxt(presetCaption(), i18n("No rascunho"), end, y + 27, 150, NV_C_GLASS_FG_3, 1, 1) + 28;
+      gfx_icone((GfxRect){end, y + 27, 20, 20}, "aj_check", GFX_TOK_RGB(NV_C_STATUS_GREEN), 1);
+      end -= 10;
+    }
+    if (mp->disabled) gfx_opacidade_grupo *= .45f;
+    const char *name = mp->name[0] ? mp->name : mp->type;
+    monograma(name, 212, y + 14, 48);
+    hubTxtBruta(presetBody(focus), name, 276, y + 10, end - 276, NV_C_GLASS_FG, 1, 0);
+    char info[480] = "";
+    if (mp->category[0]) appendPresetValue(info, sizeof info, mp->category);
+    for (int k = 0; k < mp->nResources; k++) appendPresetValue(info, sizeof info, mp->supportedResources[k]);
+    if (mp->description[0] && strlen(mp->description) < 48) appendPresetValue(info, sizeof info, mp->description);
+    else if (editContainsNoCase(mp->description, "torrent"))
+      appendPresetValue(info, sizeof info, editContainsNoCase(mp->description, "serviços debrid") ? i18n("debrid e torrent") : "torrent");
+    hubTxtBruta(presetCaption(), mp->disabled ? i18n("Indisponível nesta instância") : info, 276, y + 41, end - 276, NV_C_GLASS_FG_3, 1, 0);
+    gfx_icone((GfxRect){878, y + 27, 22, 22}, "aj_chevron-right", GFX_TOK_RGB(NV_C_GLASS_FG), .7f);
+    gfx_opacidade_grupo = saved * alpha;
+    y += 78;
+  }
+  gfx_opacidade_grupo = saved;
+}
+
+static void marketInspector(const AioMarketplacePreset *mp) {
+  char buf[512];
+  secTopo(mp->name[0] ? mp->name : mp->type, NULL, NULL, 0, mp->disabled ?
+          i18n("O dono desta instância desligou este add-on. Ele aparece aqui, mas não pode entrar no rascunho.") : mp->description);
+  secFY = fmaxf(278, secFY - 8);
+  if (mp->disabled) presetFact(i18n("Estado"), i18n("Desativado pela instância"));
+  marketNames(mp, buf, sizeof buf);
+  presetFact(i18n("Recursos"), buf[0] ? buf : i18n("Não informado"));
+  buf[0] = 0;
+  for (int i = 0; i < mp->nOptions; i++) {
+    const AioPresetOption *op = &mp->options[i];
+    if (strcmp(op->id, "mediaTypes")) continue;
+    for (int j = 0; j < op->nChoices; j++) {
+      const char *value = op->choices[j];
+      for (int k = 0; k < MEDIA_COUNT; k++) if (!strcmp(value, mediaIds[k])) value = i18n(mediaNames[k]);
+      appendPresetValue(buf, sizeof buf, value);
+    }
+  }
+  presetFact(i18n("Tipos"), buf[0] ? buf : i18n("Não informado"));
+  if (!mp->disabled) {
+    const char *version = market.catalog->version;
+    snprintf(buf, sizeof buf, "%s%s%s", i18n("Marketplace da instância"), *version ? " · " : "", version);
+    presetFact(i18n("Origem"), mp->builtin ? i18n("Nativo da instância") : buf);
+  }
+  if (mp->nServices) {
+    presetKicker(i18n("SERVIÇOS COMPATÍVEIS"), 996, secFY + 13);
+    float x = 996;
+    int j = 0;
+    for (; j < mp->nServices && j < 4; j++) {
+      const char *name = mp->supportedServices[j];
+      if (x + largura(presetCaption(), name) + 100 > 1836) break;
+      x += hubSelo(x, secFY + 45, name, 0, 0, NV_C_GLASS_FG, hubChipTok(), 1, 0, 1) + 8;
+    }
+    if (j < mp->nServices) {
+      snprintf(buf, sizeof buf, "+%d", mp->nServices - j);
+      hubSelo(x, secFY + 45, buf, 0, 0, NV_C_GLASS_FG, hubChipTok(), 1, 0, 1);
+    }
+    secFY += 105;
+  }
+  hubGhostButton(foco, i18n("Adicionar ao rascunho"), "aj_plus", 996, secFY, 56, 0, mp->disabled ? .35f : 1, !mp->disabled);
+  if (market.input[0]) {
+    float w = hubGhostButton(-1, i18n("Editar busca"), "aj_search", 996, secFY + 64, 56, 0, 1, 0);
+    ponteiro_alvo(996, secFY + 64, w, 56, NULL, marketChipClick, MARKET_SEARCH, 0);
+  } else {
+    float w = hubGhostButton(-1, i18n("Abrir no celular"), "aj_smartphone", 996, secFY + 64, 56, 0, 1, 0);
+    hubSelo(996 + w, secFY + 77, "CH−", 0, 0, NV_C_GLASS_FG_3, hubKeyTok(), 1, 0, 1);
+    ponteiro_alvo(996, secFY + 64, w, 56, NULL, marketPhone, 0, 0);
+    if (market.phone) hubQrCard(configure, 1010, fminf(738, secFY + 130), 198);
+  }
+}
+
+static void marketDraw(Uint32 now) {
+  marketUpdate(now);
+  char buf[256];
+  int n = market.visible.count;
+  const char *keys[] = {"OK", "◀ ▶", "Voltar"}, *labels[] = {"Adicionar", "Categorias", "Add-ons e serviços"};
+  if (!market.catalog && !marketLoading()) {
+    presetHeading(i18n("Marketplace"), "");
+    gfx_icone((GfxRect){536, 334, 40, 40}, "aj_wifi-off", GFX_TOK_RGB(NV_C_STATUS_RED), 1);
+    hubTxtCenter(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n("Marketplace indisponível"), 556, 390, 680, NV_C_GLASS_FG, 1);
+    snprintf(buf, sizeof buf, i18n("A instância devolveu HTTP %d em /api/v1/status."), snap.http[1]);
+    hubTxtCenter(presetBody(0), snap.http[1] ? buf : i18n("A instância não respondeu."), 556, 435, 686, NV_C_GLASS_FG_3, 1);
+    hubPillButton(0, i18n("Atualizar"), "aj_rotate-cw", 478, 487, 56, foco == 0, 0, 1, 1);
+    secTopo(i18n("Marketplace"), NULL, NULL, 0, i18n("Sem a lista da instância, só dá para adicionar um add-on pelo link do manifesto."));
+    snprintf(buf, sizeof buf, "HTTP %d", snap.http[1]);
+    presetFact(i18n("Último erro"), snap.http[1] ? buf : i18n("Não informado"));
+    snprintf(buf, sizeof buf, "%d", market.attempts + 1);
+    presetFact(i18n("Tentativas"), buf);
+    hubGhostButton(1, i18n("Add-on personalizado (URL)"), "aj_link", 996, secFY + 16, 56, foco == 1, 1, 1);
+    labels[0] = foco ? "Add-on personalizado (URL)" : "Atualizar";
+    keys[1] = "Voltar"; labels[1] = labels[2];
+    plrui_dicas(keys, labels, 2, 996, 959, 0, 1);
+    return;
+  }
+  Uint32 elapsed = market.transition ? now - market.start : 1000;
+  if (!market.catalog) snprintf(buf, sizeof buf, "%s", i18n("Carregando a lista da sua instância…"));
+  else if (market.input[0]) snprintf(buf, sizeof buf, i18n("Buscando em %d add-ons."), market.counts[market.selected]);
+  else if (market.selected) snprintf(buf, sizeof buf, i18n("%d add-ons em %s."), n, marketGroup(market.selected));
+  else snprintf(buf, sizeof buf, i18n("%d add-ons da sua instância. O que você adicionar entra no rascunho."), n);
+  presetHeading(i18n("Marketplace"), buf);
+  if (!market.catalog) {
+    // The server has not returned counts yet.
+    for (int i = 0; i < 4; i++) hubCor((GfxRect){212 + 174 * i, 248, 160, 56}, NV_R_PILL, hubChipTok(), .65f);
+    presetKicker(i18n("CARREGANDO"), 212, 330);
+    for (int i = 0; i < 6; i++) {
+      float y = 365 + i * 78;
+      hubCor((GfxRect){212,y,48,48}, 12, hubChipTok(), 1);
+      hubCor((GfxRect){276,y,220,20}, 6, hubChipTok(), 1);
+      hubCor((GfxRect){276,y + 30,340,14}, 6, hubChipTok(), 1);
+    }
+    secTopo(i18n("Marketplace"), NULL, NULL, 0, NULL);
+    char shortHost[64];
+    hubHostCurto(host, shortHost, sizeof shortHost);
+    snprintf(buf, sizeof buf, "%s · %s", shortHost, i18n("Lendo /api/v1/status…"));
+    hubSelo(996, 210, buf, NV_C_TEXT_MUTED, 1, NV_C_GLASS_FG, hubKeyTok(), 1, 0, 1);
+    plrui_dicas(keys + 2, labels + 2, 1, 996, 959, 0, 1);
+    return;
+  }
+  if (market.input[0]) {
+    GfxRect field = {212, 244, 688, 64};
+    hubCor(field, NV_R_PILL, hubChipTok(), 1);
+    if (foco == MARKET_SEARCH) {
+      hubFocusSurface(field, NV_R_PILL, 1, 1, 1);
+      float caret = 278 + fminf(370, largura(presetBody(0), market.input));
+      float r, g, b;
+      ajustes_acento(&r, &g, &b);
+      gfx_cor((GfxRect){caret, 260, 2, 32}, 0, r, g, b, 1);
+    }
+    gfx_icone((GfxRect){234, 264, 24, 24}, "aj_search", GFX_TOK_RGB(NV_C_GLASS_FG), 1);
+    hubTxtBruta(presetBody(0), market.input, 272, 262, 370, NV_C_GLASS_FG, 1, 0);
+    snprintf(buf, sizeof buf, n == 1 ? i18n("%d resultado") : i18n("%d resultados"), n);
+    hubTxtBruta(presetCaption(), buf, 836, 265, 180, NV_C_GLASS_FG_3, 1, 1);
+    gfx_icone((GfxRect){856, 264, 24, 24}, "aj_x", GFX_TOK_RGB(NV_C_GLASS_FG), .7f);
+    ponteiro_alvo(212, 244, 630, 64, NULL, marketChipClick, MARKET_SEARCH, 0);
+    ponteiro_alvo(844, 244, 56, 64, NULL, marketClearClick, 0, 0);
+    labels[2] = "Limpar busca"; keys[1] = "▲"; labels[1] = "Campo de busca";
+  } else marketChips(elapsed);
+  if (!n) {
+    gfx_icone((GfxRect){536, 398, 40, 40}, "aj_search", GFX_TOK_RGB(NV_C_GLASS_FG), .7f);
+    snprintf(buf, sizeof buf, i18n("Nada com «%s»"), market.input);
+    hubTxtCenter(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), market.input[0] ? buf : i18n("Nenhum resultado"), 556, 450, 678, NV_C_GLASS_FG, 1);
+    hubTxtCenter(presetBody(0), i18n("Confira a grafia ou procure por categoria."), 556, 493, 680, NV_C_GLASS_FG_3, 1);
+    if (market.input[0]) hubPillButton(0, i18n("Limpar busca"), "aj_x", 458, 542, 56, foco == 0, 0, 1, 1);
+  } else {
+    if (foco < market.first) market.first = foco < 0 ? 0 : foco;
+    if (foco >= market.first + 6) market.first = foco - 5;
+    int height = 0;
+    for (int j = market.first; j <= foco && j < n; j++) {
+      height += 78;
+      if (j > market.first && !market.input[0] &&
+          market.group[market.visible.rows[j]] != market.group[market.visible.rows[j - 1]]) height += 44;
+    }
+    if (height > 606) market.first = foco - 4;
+    if (market.selected && !market.input[0] && n > 6) {
+      snprintf(buf, sizeof buf, i18n("%d de %d"), market.first + 6, n);
+      hubTxtBruta(presetCaption(), buf, 900, 350, 210, NV_C_GLASS_MUT, 1, 1);
+    }
+    if (elapsed < 310) {
+      int red = hubReduzido();
+      float out = anim_clamp(elapsed / (red ? 120.f : 90.f), 0, 1);
+      float in = red ? out : hubExpoOut(((float)elapsed - 90) / 220);
+      marketRows(&market.previous, 0, 1 - out, 0);
+      marketRows(&market.visible, market.first, in, 1);
+    } else marketRows(&market.visible, market.first, 1, 1);
+  }
+  if (foco == MARKET_CHIPS && n) {
+    int drafts = 0;
+    for (int j = 0; j < n; j++) drafts += market.draft[market.visible.rows[j]];
+    const char *category = marketGroup(market.selected);
+    const char *help = !strcasecmp(category, "Usenet") ? i18n("Add-ons que buscam em indexadores Usenet. Pedem servidor NNTP ou conta de provedor.") : i18n("Adiciona ao rascunho.");
+    secTopo(category, NULL, NULL, 0, help);
+    snprintf(buf, sizeof buf, i18n("%s · %d de %d"), category, n, market.counts[0]);
+    presetFact(i18n("Filtro"), buf);
+    snprintf(buf, sizeof buf, "%d", drafts);
+    presetFact(i18n("No rascunho"), buf);
+    keys[0] = "◀ ▶"; labels[0] = "Categorias"; keys[1] = "▼"; labels[1] = "Lista";
+  } else if (foco == MARKET_SEARCH || !n) {
+    secTopo(i18n("Busca no Marketplace"), NULL, NULL, 0, i18n("A busca olha nome, descrição e categoria. Os filtros continuam valendo."));
+    presetFact(i18n("Categoria"), marketGroup(market.selected));
+    snprintf(buf, sizeof buf, "%d", market.counts[0]);
+    presetFact(i18n("Disponíveis"), buf);
+    labels[0] = foco == 0 ? "Limpar busca" : "Digitar"; keys[1] = "▼"; labels[1] = n ? "Lista" : "Limpar busca";
+    labels[2] = market.input[0] ? "Sair da busca" : "Add-ons e serviços";
+  } else if (foco >= 0 && foco < n) {
+    const AioMarketplacePreset *mp = &market.catalog->presets[market.visible.rows[foco]];
+    marketInspector(mp);
+    if (mp->disabled) {
+      keys[1] = "▼"; labels[1] = "Próximo add-on";
+      plrui_dicas(keys + 1, labels + 1, 2, 996, 959, 0, 1);
+      return;
+    }
+  }
+  plrui_dicas(keys, labels, 3, 996, 959, 0, 1);
+}
+
 static void subSecoesFontes(void) {
   char tmp[224];
   if (subModo == SUB_FONTES_SERVICOS) {
@@ -2193,24 +2927,7 @@ static void subSecoesFontes(void) {
       secLista(secBotoes(ids, nomes, 1));
       secTopo(pr->name, pr->type, pr->enabled ? aioOk : NULL, 0, i18n("Rascunho"));
     } else secLista(1008);
-  } else if (subModo == SUB_FONTES_MARKETPLACE) {
-    int n = (editState.statusCat && editState.statusCat->loaded) ? editState.statusCat->nPresets : 0;
-    if (n <= 0) {
-      secAdd(-1, "Marketplace", "aj_info", NULL, i18n("Não informado"), i18n("Atualize para carregar /api/v1/status."));
-      int ids[] = {0, 1, 2};
-      const char *nomes[] = {i18n("Atualizar"), i18n("Add-on personalizado (URL)"), i18n("Voltar")};
-      secLista(secBotoes(ids, nomes, 3));
-    } else {
-      for (int i = 0; i < n; i++) {
-        const AioMarketplacePreset *mp = &editState.statusCat->presets[i];
-        secAdd(i, mp->category[0] ? mp->category : "Marketplace", "aj_plus", NULL, mp->name[0] ? mp->name : mp->type, mp->description)->tipo = SV_SETA;
-      }
-      int ids[] = {n, n + 1};
-      const char *nomes[] = {i18n("Add-on personalizado (URL)"), i18n("Voltar")};
-      secLista(secBotoes(ids, nomes, 2));
-    }
-    secTopo("Marketplace", NULL, NULL, 0, i18n("Adiciona ao rascunho."));
-  }
+  } else if (subModo == SUB_FONTES_MARKETPLACE) marketDraw(SDL_GetTicks());
 }
 
 static void readFilterCounts(int counts[NUM_FILTER_CATS][4]) {
@@ -2738,6 +3455,7 @@ static void subSecoesAvancado(void) {
 }
 
 static void subSecoes(void) {
+  if (subModo == SUB_PRESET_RESOURCES) { resourceDraw(SDL_GetTicks()); return; }
   if (subModo == SUB_CONTA_STATUS || subModo == SUB_CONTA_EXPORT) subSecoesConta();
   else if (subModo >= SUB_FONTES_SERVICOS && subModo <= SUB_FONTES_MARKETPLACE) subSecoesFontes();
   else if (subModo >= SUB_FILTROS_LISTAS && subModo <= SUB_FILTROS_PROXY) subSecoesFiltros();

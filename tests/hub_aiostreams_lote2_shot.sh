@@ -1,0 +1,59 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${1:?output directory required}
+work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-hub2-shot.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+objdir="${HUB2_SHOT_OBJ_CACHE:-$work/objs}"
+mkdir -p "$objdir"
+
+sources=()
+for source in src/*.c src/dts/*.c; do
+  [ "$source" != src/main.c ] && [ "$source" != src/aiostreamsui.c ] && sources+=("$source")
+done
+sources+=(tests/hub_aiostreams_lote2_shot.c)
+
+if [ "$(uname -s)" = "Darwin" ]; then
+  flags=(-DNV_SHOT_HOOKS -O1 -g -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+  libs=(-L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL -Wno-deprecated-declarations -Wno-macro-redefined)
+else
+  DEPS=(sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)
+  read -r -a DEP_CFLAGS <<< "$(pkg-config --cflags "${DEPS[@]}")"
+  read -r -a DEP_LIBS <<< "$(pkg-config --libs "${DEPS[@]}")"
+  flags=(-DNV_LINUX_DESKTOP -DNV_SHOT_HOOKS -O1 -g -Isrc -std=gnu11 -Wno-deprecated-declarations "${DEP_CFLAGS[@]}")
+  libs=("${DEP_LIBS[@]}" -ldl -pthread -lm)
+fi
+
+todo=()
+objs=()
+for src in "${sources[@]}"; do
+  obj="$objdir/${src//\//__}.o"
+  objs+=("$obj")
+  if [ "$src" = "src/idioma.c" ] || [ "$src" = "tests/hub_aiostreams_lote2_shot.c" ] || [ ! -f "$obj" ] || [ "$src" -nt "$obj" ] || [ src/aiostreamsui.h -nt "$obj" ]; then
+    todo+=("$src")
+  fi
+done
+
+if [ "${#todo[@]}" -gt 0 ]; then
+  jobs=${JOBS:-4}
+  printf '%s\0' "${todo[@]}" | xargs -0 -P "$jobs" -I{} sh -c '
+    src="$1"
+    shift
+    obj="'"$objdir"'/$(printf "%s" "$src" | sed "s|/|__|g").o"
+    exec "$@" -c "$src" -o "$obj"
+  ' _ {} "${CC:-cc}" "${flags[@]}"
+fi
+
+"${CC:-cc}" "${objs[@]}" -o "$work/shot" "${libs[@]}"
+mkdir -p "$out/vidro" "$out/solido"
+printf 'idioma 0\nvidroLocal 0\nfonteInterface 0\ntamanhoUiLocal 0\nescalaTextoLocal 2\n' > "$work/ajustes.txt"
+
+if [ "$(uname -s)" != "Darwin" ] && [ -z "${DISPLAY:-}" ]; then
+  LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}" \
+  SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy \
+  NUVIO_DADOS="$work" NUVIO_TESTE_DIR="$work" \
+    xvfb-run -a -s "-screen 0 1920x1080x24" "$work/shot" "$out" "${2:-all}"
+else
+  NUVIO_DADOS="$work" NUVIO_TESTE_DIR="$work" "$work/shot" "$out" "${2:-all}"
+fi
