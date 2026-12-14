@@ -8,11 +8,13 @@
 #include "layout.h"
 #include "login.h"
 #include "logoapp.h"
+#include "perfilinfantil.h"
 #include "perfilsel.h"
 #include "perfilcont.h"
 #include "perfis.h"
 #include "perfisedit.h"
 #include "progresso.h"
+#include "sessao.h"
 #include "sync.h"
 #include "teclado.h"
 #include "tpkteclas.h"
@@ -399,11 +401,12 @@ static void gerenciar(void) {
   tecla(SDLK_RETURN);
   tecla(SDLK_DOWN);
   editorFoco(NOVO, 18); // Adicionar
+  // Sem sessão na fixture, a falha ocorre antes do envio. Back recupera o rascunho.
+  assert(!sessao_logada() && !perfil_infantil(3));
+  perfisedit_teste_adiar(0);
   tecla(SDLK_RETURN);
-  editorFoco(SALVANDO, 18);
-  perfisedit_teste_resultado(-1);
-  quadro(16);
   editorFoco(ERRO, 18);
+  assert(!perfil_infantil(3));
   tecla(SDLK_ESCAPE);
   editorFoco(NOVO, 18);
   mover(SDLK_UP, 4);
@@ -412,8 +415,19 @@ static void gerenciar(void) {
   tecladoNome("Ana Ma-2");
   tecla(SDLK_ESCAPE);
   editorFoco(NOVO, 0);
+
+  // Depois do envio sem resposta, Back fecha e mantém a proteção até a sincronização.
+  perfisedit_teste_adiar(1);
+  mover(SDLK_DOWN, 4);
+  editorFoco(NOVO, 18);
+  tecla(SDLK_RETURN);
+  editorFoco(SALVANDO, 18);
+  perfisedit_teste_resultado(-1);
+  quadro(16);
+  editorFoco(ERRO, 18);
   tecla(SDLK_ESCAPE);
   assert(!perfisedit_aberto() && !perfilsel_quer_sair());
+  assert(perfil_infantil(3));
   seletorFoco(2, FILEIRA, 0, -1, 0);
 
   tecla(SDLK_DOWN);
