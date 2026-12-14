@@ -390,6 +390,11 @@ static void testarCarga(void) {
   passo(1);
   foco(TENTAR, ACOES_DA_CARGA, 0, 0);
   perfilsel_evento(&voltar);
+  assert(!perfilsel_quer_sair());
+  foco(LOGIN, ACOES_DA_CARGA, 0, 0);
+  perfilsel_evento(&voltar);
+  assert(!perfilsel_quer_sair());
+  tecla(SDLK_RETURN);
   assert(perfilsel_quer_sair() < 0);
   perfilsel_iniciar();
   passo(16);

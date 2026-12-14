@@ -1354,8 +1354,8 @@ void perfilsel_evento(const SDL_Event *e) {
   if (!m) {
     if (!cargaComSaida()) return;
     if (nv_tecla_voltar(e)) {
-      // Em falha de rede, preserve a conta até confirmar Voltar ao login.
-      if (!semConta() && estadoSync() == SYNC_FALHOU) cargaFocar(1, 0);
+      // Com sessão ativa, atraso ou falha de rede exigem OK em Voltar ao login.
+      if (!semConta()) cargaFocar(1, 0);
       else voltarLogin(0, 0);
     }
     else if (k == SDLK_LEFT || k == SDLK_RIGHT) cargaFocar(k == SDLK_RIGHT, 0);

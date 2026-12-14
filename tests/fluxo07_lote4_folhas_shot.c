@@ -62,6 +62,9 @@ static void menu(int id) {
 
 static void capturar(const char *nome, const char *chave) {
   char caminho[1024];
+  // Cada ação pode ter agendado um aviso pelo relógio real da SDL.
+  Uint32 aposAvisos = SDL_GetTicks() + 5000;
+  if (!SDL_TICKS_PASSED(agora, aposAvisos)) agora = aposAvisos;
   for (int i = 0; i < 28; i++) passo();
   // A rasterização tem orçamento por quadro e os ícones carregam em segundo plano.
   enum { QUADROS_COMPLETOS = 4 };
@@ -281,7 +284,7 @@ int main(int argc, char **argv) {
   perfisDaConta(0);
   assert(ajustes_iniciar());
   ajustes_teste_perfil_hora("20:14");
-  agora = SDL_GetTicks() + 5000; // Os avisos transitórios expiram antes das capturas.
+  agora = SDL_GetTicks();
   passo();
   testarPerfil();
   testarEdicao();
