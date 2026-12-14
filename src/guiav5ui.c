@@ -46,6 +46,7 @@
 #include "companion.h"
 #include "menu.h"
 #include "idiomacod.h"
+#include "idbase.h"
 /* Folha que fecha (gv_fantasma): desenha, mas nao registra alvo de ponteiro.
  * Definido antes de qualquer funcao deste arquivo e dos .inc que ele inclui
  * (Esportes, evento, doca), para valer em gv_button, gv_opt e nas folhas
@@ -2537,7 +2538,18 @@ int g5ui_play(CatItem *item,char *url,size_t cap){
   if(addon){const char *base=guia_vod_origem(it->source);if(!base||!base[0])return 0;url[0]=0;}
   else if(it->url[0])snprintf(url,cap,"%s",it->url);else if(!xtream_vod_url(it->id,it->ext[0]?it->ext:"mp4",it->kind==G5_EPISODE,url,(unsigned)cap))return 0;
   memset(item,0,sizeof *item);
-  if(addon){snprintf(item->imdb,sizeof item->imdb,"%s",it->id);snprintf(item->origem,sizeof item->origem,"%s",it->source);v21_toca_tit=*it;v21_toca_tem_ep=0;v21_toca_ok=1;}
+  if(addon){
+    /* Episodio de addon ("tt999999:1:2" ou T/E no item): o par vai ao player
+     * antes da trava e a V-19 mostra titulo e episodio. Sem par completo
+     * (anime com episodio absoluto), o id segue inteiro, como sempre. */
+    int t=it->season,e=it->episode;
+    if(e<=0&&idbase_tem_episodio(it->id))idbase_episodio(it->id,&t,&e);
+    int ep=(it->kind==G5_EPISODE||idbase_tem_episodio(it->id))&&t>=0&&e>0;
+    if(ep)idbase_copiar(it->id,item->imdb,sizeof item->imdb);else snprintf(item->imdb,sizeof item->imdb,"%s",it->id);
+    snprintf(item->origem,sizeof item->origem,"%s",it->source);v21_toca_tit=*it;v21_toca_tem_ep=ep;v21_toca_ok=1;
+    if(ep){v21_toca_tit.kind=G5_SERIES;v21_toca_ep=*it;v21_toca_ep.season=t;v21_toca_ep.episode=e;v21_toca_ep.name[0]=0;
+      item->temporada=t;item->episodio=e;}
+  }
   else{
     /* Progress key per title (Fluxo 05 V-06/V-10): "g5-<source>:<id>" keeps
      * the whole id under idbase_len — "g5:xtream:<id>" collapsed every Xtream
@@ -2550,7 +2562,7 @@ int g5ui_play(CatItem *item,char *url,size_t cap){
     if(it->kind==G5_EPISODE){item->temporada=it->season;item->episodio=it->episode>0?it->episode:selected+1;
       snprintf(item->nomeEpisodio,sizeof item->nomeEpisodio,"%s",it->name);}
   }
-  snprintf(item->titulo,sizeof item->titulo,"%s",it->name);snprintf(item->tipo,sizeof item->tipo,"%s",it->kind==G5_SERIES||it->kind==G5_EPISODE?"series":"movie");snprintf(item->poster,sizeof item->poster,"%s",it->poster);return 1;
+  snprintf(item->titulo,sizeof item->titulo,"%s",it->name);snprintf(item->tipo,sizeof item->tipo,"%s",it->kind==G5_SERIES||it->kind==G5_EPISODE||item->episodio>0?"series":"movie");snprintf(item->poster,sizeof item->poster,"%s",it->poster);return 1;
 }
 int g5ui_channel_allowed(const char *id,const char *name,const char *group,const char *source){
   if(source&&source[0]){char key[LTV_CHAVE];ltv_chave_fonte(LTV_ADDON,source,key,sizeof key);if(!ltv_fonte_ligada(key))return 0;}

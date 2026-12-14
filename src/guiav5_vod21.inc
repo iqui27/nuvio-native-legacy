@@ -516,6 +516,18 @@ static int v21_ref_cid(int ref,char *cid,size_t cap){
   }
   prog_content_id(cid,(unsigned)cap,k,NULL,NULL);return cid[0]!=0;
 }
+/* Filme e serie com o mesmo id Xtream ("g5-xtream:77") tem o mesmo contentId:
+ * o tipo do registro decide (sem tipo = registro antigo, casa com os dois). */
+static int v21_ref_serie(int ref){
+  const VodRef *r=&vod_data.refs[ref];
+  if(r->item>=0&&r->item<count)return inventory[r->item].kind==G5_SERIES||inventory[r->item].kind==G5_EPISODE;
+  return vod_data.rows[r->row].kind==G5_SERIES;
+}
+static int v21_tipo_casa(const char *tipo,int serie){
+  if(!strcmp(tipo,"movie"))return !serie;
+  if(!strcmp(tipo,"series"))return serie;
+  return 1;
+}
 static int v21_cw_valido(const ProgRegistro *r){
   return r->durSeg>=60&&prog_inicio_continuar(r,ajustes_cw_minimo())&&r->posSeg*100.0<r->durSeg*ajustes_cw_concluido()&&
          !prog_removido_vence(r->contentId,r->lastWatchedMs)&&!prog_oculto_vence(r->contentId,r->lastWatchedMs);
@@ -524,18 +536,19 @@ static int v21_cw_montar(int *out,int cap){
   /* Candidatos (registros validos, um por titulo) e UMA passada pelo
    * catalogo: o Xtream preguicoso pode ter dezenas de milhares de refs. */
   enum{NCAND=V21_CW_MAX*2,NVISTOS=64};
-  int n=prog_ler(v21_regs,PROG_MAX),cand[NCAND],achado[NCAND],nc=0,nv=0,k=0;char vistos[NVISTOS][48];
+  int n=prog_ler(v21_regs,PROG_MAX),cand[NCAND],achado[NCAND],nc=0,nv=0,k=0;char vistos[NVISTOS][48],vistos_tipo[NVISTOS][8];
   for(int i=0;i<n&&nc<NCAND&&nv<NVISTOS;i++){
     const ProgRegistro *r=&v21_regs[i];int visto=0;
-    for(int j=0;j<nv;j++)visto|=!strcmp(vistos[j],r->contentId);
+    for(int j=0;j<nv;j++)visto|=!strcmp(vistos[j],r->contentId)&&!strcmp(vistos_tipo[j],r->tipo);
     if(visto)continue;
-    snprintf(vistos[nv++],sizeof vistos[0],"%s",r->contentId);
+    snprintf(vistos[nv],sizeof vistos[0],"%s",r->contentId);snprintf(vistos_tipo[nv++],sizeof vistos_tipo[0],"%s",r->tipo);
     if(v21_cw_valido(r)){cand[nc]=i;achado[nc++]=-1;}
   }
   for(int ref=0;nc&&ref<vod_data.count;ref++){
     char cid[64];if(!v21_ref_cid(ref,cid,sizeof cid))continue;
+    int serie=v21_ref_serie(ref);
     for(int c=0;c<nc;c++){
-      if(achado[c]!=-1||strcmp(cid,v21_regs[cand[c]].contentId))continue;
+      if(achado[c]!=-1||strcmp(cid,v21_regs[cand[c]].contentId)||!v21_tipo_casa(v21_regs[cand[c]].tipo,serie))continue;
       const VodRef *vr=&vod_data.refs[ref];G5Item *it;
       const char *grupo=vod_data.rows[vr->row].name;
       if((vr->json?!ltv_fonte_ligada("xt"):!item_source_on(&inventory[vr->item]))||!group_allowed(grupo)||(rules.hide_adult&&adult_group(grupo))||
@@ -948,10 +961,11 @@ static int v21_concluido(const ProgRegistro *r){return r->posSeg*100.0>=r->durSe
 static const ProgRegistro *v21_ultimo(const G5Item *s,int temporada){
   char id[128],cid[64];v21_chave_conteudo(s,id,sizeof id);prog_content_id(cid,sizeof cid,id,NULL,NULL);
   int n=prog_ler(v21_regs,PROG_MAX);
-  for(int i=0;i<n;i++)if(!strcmp(v21_regs[i].contentId,cid)&&(temporada<0||v21_regs[i].temporada==temporada))return &v21_regs[i];
+  for(int i=0;i<n;i++)if(!strcmp(v21_regs[i].contentId,cid)&&v21_tipo_casa(v21_regs[i].tipo,1)&&(temporada<0||v21_regs[i].temporada==temporada))return &v21_regs[i];
   return NULL;
 }
-static int v21_temporada_recente(const G5Item *s){const ProgRegistro *r=v21_ultimo(s,-1);return r&&r->temporada>0?r->temporada:1;}
+/* T0 (especiais) vale quando ha episodio: guiav5.c le a temporada 0. */
+static int v21_temporada_recente(const G5Item *s){const ProgRegistro *r=v21_ultimo(s,-1);return r&&(r->temporada>0||(r->temporada==0&&r->episodio>0))?r->temporada:1;}
 /* Proximo episodio a ver da temporada (Orbita v2, F02): o em andamento; o
  * seguinte ao terminado; temporada toda vista ou sem progresso, E1. */
 static int v21_proximo(void){
@@ -1009,7 +1023,7 @@ static int v21_cw_ok(int position){
   if(inventory[i].kind==G5_SERIES){
     select_item(i);
     if(!strcmp(screen,"vod-serie-temporadas")&&reg.episodio>0){
-      v21_serie_primeira=0;selected_season=reg.temporada>0?reg.temporada:1;v21_cw_t=selected_season;v21_cw_e=reg.episodio;}
+      v21_serie_primeira=0;selected_season=reg.temporada>=0?reg.temporada:1;v21_cw_t=selected_season;v21_cw_e=reg.episodio;}
     return 1;
   }
   selected=i;locked_item=inventory[i];playing=1;
@@ -1585,6 +1599,7 @@ static void v21_fontes_fundo(void){
    }}
   gfx_opacidade_grupo=og;
 }
+void g5ui_fontes_vod_fundo(void){v21_fontes_fundo();}
 
 /* --- V-21/V-21S (rUESx/oHP3Y): Biblioteca Kids dedicada (jHPjx, item 40) --
  * O perfil Kids entra no VOD por esta tela (g5ui_open). Barra superior com
@@ -1886,11 +1901,35 @@ static void v21k_grade(float a){
   gfx_recorte_voltar(clip);
   gfx_opacidade_grupo=og;
 }
+/* Titulos liberados do outro tipo, pelos mesmos filtros da grade (g5ui_vod). */
+static int v21k_liberados(int serie){
+  for(int i=0;i<vod_data.count;i++){
+    const VodRef *ref=&vod_data.refs[i];const VodRow *row=&vod_data.rows[ref->row];
+    if((row->kind==G5_SERIES)!=serie||row->kind==G5_EPISODE||!group_allowed(row->name)||(rules.hide_adult&&adult_group(row->name)))continue;
+    if(ref->json?!ltv_fonte_ligada("xt"):!item_source_on(&inventory[ref->item]))continue;
+    G5Item *it=vod_item(i);if(it&&!restricted(it))return 1;
+  }
+  return 0;
+}
+/* Categoria do outro tipo que o vod_tick ainda vai pedir. */
+static int v21k_pendente(int serie){
+  if(!vod_lazy||vod_failed||(serie?!draft.series:!draft.movies))return 0;
+  for(int r=0;r<vod_data.nrows;r++){
+    const VodRow *row=&vod_data.rows[r];
+    if((row->kind==G5_SERIES)!=serie||!group_allowed(row->name)||(rules.hide_adult&&adult_group(row->name)))continue;
+    if(strspn(row->id,"0123456789")!=strlen(row->id)||!row->id[0])continue;
+    int done=0;for(int i=0;i<vod_done_count[serie];i++)done|=!strcmp(vod_done[serie][i],row->id);
+    if(!done)return 1;
+  }
+  return 0;
+}
 /* Corpo da pagina (page_draw). */
 static void v21k_tela(void){
   int vidro=ajustes_vidro();(void)vidro;
   v21k_montar();
-  if(!v21k_n&&!v21_carregando()&&!atomic_load(&busy)){go("vod-filmes");return;}   /* nada liberado: V-12 */
+  /* Aba vazia com a outra liberada (ou ainda carregando): fica na Biblioteca
+   * com o seletor e o estado vazio da aba. Nada liberado no todo: V-12. */
+  if(!v21k_n&&!v21_carregando()&&!atomic_load(&busy)&&!v21k_liberados(!v21k_series)&&!v21k_pendente(!v21k_series)){go("vod-filmes");return;}
   int fi=v21k_idx(focus);
   int fixo=focus==V21K_VOLTAR||focus==V21K_FILMES||focus==V21K_SERIES||focus==V21K_BUSCAR||focus==V21K_CATEG||(focus==V21K_ASSISTIR&&v21k_n);
   if(nav<0&&fi<0&&!fixo)focus=v21k_n?VOD_ITEM+v21k_lista[v21k_heroi]:V21K_BUSCAR;
@@ -1913,7 +1952,7 @@ static void v21k_tela(void){
    hx+=v21_tx(NV_TXT_TITLE_SIZE,NV_TXT_TITLE_WEIGHT,i18n("Kids"),NV_C_TEXT_PRIMARY,hx,cy-v21_caixa(NV_TXT_TITLE_SIZE)*.5f,400)+12;
    char conta[64];
    if(v21k_n)snprintf(conta,sizeof conta,i18n(v21k_n==1?"%d título":"%d títulos"),v21k_n);
-   else snprintf(conta,sizeof conta,"%s",i18n("Carregando catálogo…"));
+   else snprintf(conta,sizeof conta,"%s",i18n(v21_carregando()||atomic_load(&busy)?"Carregando catálogo…":"Nenhum resultado"));
    hx+=v21_tx(NV_TXT_BODY_SIZE,NV_TXT_BODY_WEIGHT,conta,NV_C_GLASS_FG_55,hx,cy-v21_caixa(NV_TXT_BODY_SIZE)*.5f,500)+12;
    if(v21k_n){
      int idade=0;for(int i=0;i<v21k_n;i++){G5Item *it=v21k_item(i);if(it&&it->age>idade)idade=it->age;}

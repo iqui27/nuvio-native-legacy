@@ -817,6 +817,7 @@ static int    antAberta = -1;
 static int    antPreAuto, antPreTent;
 static Uint32 antPreDesde;
 static void limparFonteVOD(void);
+static int guiaVodIdx;   // o titulo que o Guia mandou tocar (V-19), mais abaixo
 static int tocarParteGuardada(void);   // partes.h, mais abaixo
 static int senseTentarAutoHeal(int motivo);
 static int senseTentarAutoHealEsgotamento(int estado, int motivo);
@@ -1163,6 +1164,8 @@ static void limparFonteVOD(void) {
   fonteVODDesde = 0;
   fonteManualDesde = 0;
   player_definir_tentativa(0, 0);
+  // Fonte limpa, fluxo novo: o pedido do Guia nao vale para a proxima lista.
+  guiaVodIdx = -1;
 }
 static int iniciarFonteJob(int tipo, unsigned geracao, const char *id, int renovando) {
   FonteJob *job = &fonteJob;
@@ -9129,31 +9132,85 @@ void app_shot_abrir_amigo(const char *pessoaId) {
 
 // Guia (Fluxo 05 V-06/V-10): um episodio entra no player com a sua T/E antes
 // da fonte — sem isso o progresso de S1E2 gravava por cima do de S1E1.
+// O pedido e amarrado ao perfil, ao tipo e ao id carimbado da busca: a lista
+// de outro fluxo (Home, outro titulo, outro perfil) nunca abre a folha VOD.
 static int guiaVodIdx = -1, guiaVodT, guiaVodE;
-static void guiaTocarVod(const CatItem *item, const char *url) {
-  int ep = !strcmp(item->tipo, "series") && item->temporada >= 0 && item->episodio > 0;
-  int t = ep ? item->temporada : 0, e = ep ? item->episodio : 0;
-  int index = cat_indice_por_imdb_tipo(item->imdb, item->tipo);
-  if (index < 0) index = cat_indice_por_imdb(item->imdb);
-  if (index < 0) index = cat_acrescentar(item);
+static uint64_t guiaVodPerfil;
+static char guiaVodAlvo[64], guiaVodTipo[16];
+// Filme e serie com o mesmo id Xtream ("g5-xtream:77") sao titulos distintos;
+// um tipo incerto (anime, legado) casa com qualquer um.
+static int guiaTipoCasa(const char *a, const char *b) {
+  int ca = !strcmp(a, "movie") || !strcmp(a, "series");
+  int cb = !strcmp(b, "movie") || !strcmp(b, "series");
+  return !ca || !cb || !strcmp(a, b);
+}
+static void guiaTocarVod(const CatItem *origem, const char *url) {
+  CatItem item = *origem;
+  ProgRegistro reg;
+  char cid[64], chave[96], alvo[64];
+  int ep = !strcmp(item.tipo, "series") && item.temporada >= 0 && item.episodio > 0;
+  int t = ep ? item.temporada : 0, e = ep ? item.episodio : 0;
+  int index = cat_indice_por_imdb_tipo(item.imdb, item.tipo);
+  if (index < 0) {
+    const CatItem *c = cat_item(index = cat_indice_por_imdb(item.imdb));
+    if (c && !guiaTipoCasa(c->tipo, item.tipo)) index = -1;
+  }
+  // O ponto salvo vem do disco (prog_por_chave): com o catalogo em memoria
+  // vazio, o item novo chegava sem percentual e Retomar comecava do zero.
+  prog_content_id(cid, sizeof cid, item.imdb, NULL, NULL);
+  prog_chave(chave, sizeof chave, cid, t, e);
+  item.progresso = prog_por_chave(chave, &reg) && reg.durSeg > 0.0
+                     ? (int)(reg.posSeg * 100.0 / reg.durSeg) : 0;
+  // Os itens "g5-" sao do Guia: a copia segue o episodio pedido (T/E, nome e
+  // ponto), senao a sessao de E2 levava o nome e o percentual de E1.
+  if (index >= 0 && !strncmp(item.imdb, "g5-", 3)) {
+    const CatItem *c = cat_item(index);
+    if (c) {
+      CatItem copia = *c;
+      copia.temporada = item.temporada; copia.episodio = item.episodio;
+      snprintf(copia.nomeEpisodio, sizeof copia.nomeEpisodio, "%s", item.nomeEpisodio);
+      copia.progresso = item.progresso;
+      cat_atualizar_item_sem_abas(index, &copia);
+    }
+  }
+  if (index < 0) index = cat_acrescentar(&item);
   if (index < 0 || travaui_abrir_espera(index, t, e)) return;
   if (player_aberto() || player_retido()) player_encerrar();
   novaGeracaoFonte(); limparFontePendente(); limparFonteVOD();
   player_abrir(index, NULL);
   if (ep) player_definir_episodio(t, e);
-  guiaVodIdx = url[0] ? -1 : index; guiaVodT = t; guiaVodE = e;
-  if (url[0]) player_definir_fonte(url);
-  else { addons_definir_origem(guia_vod_origem(item->origem)); addons_buscar(item->imdb, item->tipo); addons_definir_origem(NULL); aguardandoFonte = 1; }
+  if (url[0]) { player_definir_fonte(url); return; }
+  // O id do EPISODIO vai aos addons e carimba a lista (como buscarParaPlayerModo).
+  alvo[0] = 0;
+  if (ep) cat_id_stream(index, t, e, alvo, sizeof alvo);
+  if (!alvo[0]) snprintf(alvo, sizeof alvo, "%s", item.imdb);
+  guiaVodIdx = index; guiaVodT = t; guiaVodE = e;
+  guiaVodPerfil = nv_perfil_sessao_ler();
+  snprintf(guiaVodAlvo, sizeof guiaVodAlvo, "%s", alvo);
+  snprintf(guiaVodTipo, sizeof guiaVodTipo, "%s", item.tipo);
+  stream_definir_alvo(alvo);
+  addons_definir_origem(guia_vod_origem(item.origem)); addons_buscar(alvo, item.tipo); addons_definir_origem(NULL);
+  aguardandoFonte = 1;
 }
 // V-19: a lista do titulo que o Guia pediu chegou com a escolha manual
 // ligada — a folha abre no modo VOD (VM13) em vez da folha do player.
 static int guiaFolhaVod(void) {
   int t = 0, e = 0, alvo = guiaVodIdx;
+  const CatItem *c;
   guiaVodIdx = -1;
-  if (alvo < 0 || player_indice() != alvo) return 0;
+  if (alvo < 0 || player_indice() != alvo || !nv_perfil_sessao_atual(guiaVodPerfil) ||
+      !stream_lista_do_alvo(guiaVodAlvo)) return 0;
+  c = cat_item(alvo);
+  if (!c || !guiaTipoCasa(c->tipo, guiaVodTipo)) return 0;
   player_episodio_atual(&t, &e);
   if (t != guiaVodT || e != guiaVodE) return 0;
   return g5ui_fontes_vod_atual();
+}
+// A entrada do Guia (por quadro em app_atualizar): o titulo que a pessoa deu
+// OK no Guia vai ao player com a sua T/E.
+static void guiaVodEntrada(void) {
+  CatItem item; char url[4096];
+  if (aguardandoFonte != 2 && g5ui_play(&item, url, sizeof url)) guiaTocarVod(&item, url);
 }
 
 // A correspondencia do Next so vale para a sonda. Na folha, a unica
@@ -11487,9 +11544,7 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
 
-  { CatItem item;char url[4096];
-    if(aguardandoFonte!=2&&g5ui_play(&item,url,sizeof url))guiaTocarVod(&item,url);
-  }
+  guiaVodEntrada();
   {CatItem it;if(aguardandoFonte!=2&&g5ui_multiview_channel(&it)){
     float x,y,w,h;
     if(player_mini_no_guia_ativo())player_fechar_mini();
@@ -11937,6 +11992,18 @@ void app_atualizar(float dt, Uint32 agora) {
   if(tela==TELA_PLUGINS) pluginsui_atualizar(dt, agora);
 }
 
+// V-19 pela rota real (VM13): com o player na frente o Guia nao e desenhado,
+// e a Folha Fontes do VOD precisa do contexto do titulo por tras dela — o
+// mesmo fundo que o Guia compoe quando esta na tela. Sem o brilho do OSD.
+static void desenharFundoFolhaVod(void) {
+  float osd = gfx_osd_mult, hdr = gfx_hdr_ui;
+  if (!stream_folha_vod_ativa() || !player_visivel() || guia_overlay_aberta() ||
+      player_janela_animando(NULL, NULL, NULL, NULL)) return;
+  gfx_osd_mult = gfx_hdr_ui = 1.0f;
+  g5ui_fontes_vod_fundo();
+  gfx_osd_mult = osd; gfx_hdr_ui = hdr;
+}
+
 // O corpo do desenho de TELA. Saiu de app_desenhar para uma funcao propria por
 // um motivo unico: os `return` daqui (login, escolha de perfil, estado vazio da
 // home) impediam qualquer coisa de ser desenhada DEPOIS deles, e o painel de
@@ -12165,6 +12232,7 @@ static void desenharTelas(Uint32 agora) {
     gfx_osd_mult = osd; gfx_hdr_ui = hdr;
   }
   CAMADA_SE(stream_folha_aberta());
+  desenharFundoFolhaVod();
   stream_folha_desenhar(agora);
   CAMADA_SE(faixas_aberta());
   faixas_desenhar(agora);
