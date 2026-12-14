@@ -9138,17 +9138,32 @@ static int guiaVodIdx = -1, guiaVodT, guiaVodE;
 static uint64_t guiaVodPerfil;
 static char guiaVodAlvo[64], guiaVodTipo[16];
 // Filme e serie com o mesmo id Xtream ("g5-xtream:77") sao titulos distintos;
-// um tipo incerto (anime, legado) casa com qualquer um.
+// um tipo incerto (anime, legado) casa com qualquer um. "show" (Trakt) e
+// "series" sao o mesmo tipo: o filme de mesmo id nunca reaproveita o slot dele.
+static const char *guiaTipoBase(const char *tipo) {
+  return !strcmp(tipo, "show") ? "series" : tipo;
+}
 static int guiaTipoCasa(const char *a, const char *b) {
+  a = guiaTipoBase(a); b = guiaTipoBase(b);
   int ca = !strcmp(a, "movie") || !strcmp(a, "series");
   int cb = !strcmp(b, "movie") || !strcmp(b, "series");
   return !ca || !cb || !strcmp(a, b);
 }
+// «Assistir mesmo assim» (travaui) devolve so (indice, T, E): o contexto do
+// Guia que a trava reteve fica aqui e volta pela mesma entrada, com a V-19.
+static struct {
+  int ativa, index, t, e;
+  uint64_t perfil;
+  CatItem item;
+  char url[4096];
+} guiaTrava;
 static void guiaTocarVod(const CatItem *origem, const char *url) {
   CatItem item = *origem;
   ProgRegistro reg;
   char cid[64], chave[96], alvo[64];
-  int ep = !strcmp(item.tipo, "series") && item.temporada >= 0 && item.episodio > 0;
+  int ep;
+  if (!strcmp(item.tipo, "show")) snprintf(item.tipo, sizeof item.tipo, "series");
+  ep = !strcmp(item.tipo, "series") && item.temporada >= 0 && item.episodio > 0;
   int t = ep ? item.temporada : 0, e = ep ? item.episodio : 0;
   int index = cat_indice_por_imdb_tipo(item.imdb, item.tipo);
   if (index < 0) {
@@ -9169,12 +9184,22 @@ static void guiaTocarVod(const CatItem *origem, const char *url) {
       CatItem copia = *c;
       copia.temporada = item.temporada; copia.episodio = item.episodio;
       snprintf(copia.nomeEpisodio, sizeof copia.nomeEpisodio, "%s", item.nomeEpisodio);
+      if (item.titulo[0]) snprintf(copia.titulo, sizeof copia.titulo, "%s", item.titulo);
       copia.progresso = item.progresso;
       cat_atualizar_item_sem_abas(index, &copia);
     }
   }
   if (index < 0) index = cat_acrescentar(&item);
-  if (index < 0 || travaui_abrir_espera(index, t, e)) return;
+  if (index < 0) return;
+  if (travaui_abrir_espera(index, t, e)) {
+    if (origem != &guiaTrava.item) guiaTrava.item = *origem;
+    if (url != guiaTrava.url) snprintf(guiaTrava.url, sizeof guiaTrava.url, "%s", url);
+    guiaTrava.index = index; guiaTrava.t = t; guiaTrava.e = e;
+    guiaTrava.perfil = nv_perfil_sessao_ler();
+    guiaTrava.ativa = 1;
+    return;
+  }
+  guiaTrava.ativa = 0;
   if (player_aberto() || player_retido()) player_encerrar();
   novaGeracaoFonte(); limparFontePendente(); limparFonteVOD();
   player_abrir(index, NULL);
@@ -9183,6 +9208,18 @@ static void guiaTocarVod(const CatItem *origem, const char *url) {
   // O id do EPISODIO vai aos addons e carimba a lista (como buscarParaPlayerModo).
   alvo[0] = 0;
   if (ep) cat_id_stream(index, t, e, alvo, sizeof alvo);
+  // Addon com id de video proprio "<base>:<T>:<E>" ("tmdb:1399:12:34",
+  // "kitsu:41370:2:5", T0 incluido): o id exato do addon vale no pedido e no
+  // carimbo da lista; so sem ele cat_id_stream sintetiza o alvo.
+  if (ep && !idbase_e_imdb(item.imdb)) {
+    const char *explicito = g5ui_play_alvo();
+    size_t base = idbase_len(item.imdb);
+    int xt = -1, xe = -1;
+    idbase_episodio(explicito, &xt, &xe);
+    if (explicito[0] && idbase_len(explicito) == base && !strncmp(explicito, item.imdb, base) &&
+        xt == t && xe == e)
+      snprintf(alvo, sizeof alvo, "%s", explicito);
+  }
   if (!alvo[0]) snprintf(alvo, sizeof alvo, "%s", item.imdb);
   guiaVodIdx = index; guiaVodT = t; guiaVodE = e;
   guiaVodPerfil = nv_perfil_sessao_ler();
@@ -10766,13 +10803,18 @@ void app_atualizar(float dt, Uint32 agora) {
 
   { int fIdx = -1, fT = 0, fE = 0;
     if (aguardandoFonte != 2 && travaui_pediu_reproduzir_fora(&fIdx, &fT, &fE)) {
-      if (fIdx >= 0 && abrirPorIndice(fIdx)) {
+      if (guiaTrava.ativa && fIdx == guiaTrava.index && fT == guiaTrava.t && fE == guiaTrava.e &&
+          nv_perfil_sessao_atual(guiaTrava.perfil)) {
+        guiaTrava.ativa = 0;
+        guiaTocarVod(&guiaTrava.item, guiaTrava.url);
+      } else if (fIdx >= 0 && abrirPorIndice(fIdx)) {
         if (fT > 0 && fE > 0) { cwTocarT = fT; cwTocarE = fE; cwEspera = 0; cwRewatch = -1; }
         detail_pedir_reproduzir();
       } else {
         (void)travaui_ultimo_liberado(NULL, NULL, NULL);
       }
-    } }
+    }
+  }
   // Botoes do detalhe: o roteador (rotearDetalhe, acima).
   rotearDetalhe();
   if (!detail_aberto() && !cwEspera && farolPendExec) {
@@ -11671,6 +11713,12 @@ void app_atualizar(float dt, Uint32 agora) {
     int retomar = travaui_pediu_reproduzir(&autorizado, &t, &e);
     if (aguardandoFonte != 2 && (retomar || episodios_escolheu(&t,&e)) && player_aberto()) {
       int titulo = retomar ? autorizado : player_indice(), reassistindo=player_reassistindo();
+      if (retomar && guiaTrava.ativa && autorizado == guiaTrava.index && t == guiaTrava.t &&
+          e == guiaTrava.e && nv_perfil_sessao_atual(guiaTrava.perfil)) {
+        guiaTrava.ativa = 0;
+        guiaTocarVod(&guiaTrava.item, guiaTrava.url);
+        goto semEscolhaEpisodio;
+      }
       if (travaui_abrir_espera(titulo, t, e)) goto semEscolhaEpisodio;
       if (episodioNaSala(titulo, t, e)) goto semEscolhaEpisodio;
       reabrirGuardar(titulo);
@@ -11686,6 +11734,9 @@ void app_atualizar(float dt, Uint32 agora) {
       if (!tocarParteGuardada() && !(ajustes_link_reusar() && tocarFonteGuardada(0))) aguardandoFonte=1;
     }
     semEscolhaEpisodio:;
+    // Trava fechada sem liberar (Voltar/cancelar): o contexto do Guia nao fica
+    // pendente para vazar numa abertura posterior (Home).
+    if (guiaTrava.ativa && aguardandoFonte != 2 && !travaui_aberta()) guiaTrava.ativa = 0;
   }
   { int t,e;
     if (aguardandoFonte != 2 && player_pediu_proximo(&t,&e) && player_aberto()) {

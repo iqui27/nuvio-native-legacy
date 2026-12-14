@@ -525,9 +525,11 @@ static int v21_ref_serie(int ref){
 }
 static int v21_tipo_casa(const char *tipo,int serie){
   if(!strcmp(tipo,"movie"))return !serie;
-  if(!strcmp(tipo,"series"))return serie;
+  if(!strcmp(tipo,"series")||!strcmp(tipo,"show"))return serie;
   return 1;
 }
+/* "show" (Trakt) e "series" sao o mesmo tipo: o dedupe do Continuar usa a base. */
+static const char *v21_tipo_base(const char *tipo){return !strcmp(tipo,"show")?"series":tipo;}
 static int v21_cw_valido(const ProgRegistro *r){
   return r->durSeg>=60&&prog_inicio_continuar(r,ajustes_cw_minimo())&&r->posSeg*100.0<r->durSeg*ajustes_cw_concluido()&&
          !prog_removido_vence(r->contentId,r->lastWatchedMs)&&!prog_oculto_vence(r->contentId,r->lastWatchedMs);
@@ -539,9 +541,9 @@ static int v21_cw_montar(int *out,int cap){
   int n=prog_ler(v21_regs,PROG_MAX),cand[NCAND],achado[NCAND],nc=0,nv=0,k=0;char vistos[NVISTOS][48],vistos_tipo[NVISTOS][8];
   for(int i=0;i<n&&nc<NCAND&&nv<NVISTOS;i++){
     const ProgRegistro *r=&v21_regs[i];int visto=0;
-    for(int j=0;j<nv;j++)visto|=!strcmp(vistos[j],r->contentId)&&!strcmp(vistos_tipo[j],r->tipo);
+    for(int j=0;j<nv;j++)visto|=!strcmp(vistos[j],r->contentId)&&!strcmp(vistos_tipo[j],v21_tipo_base(r->tipo));
     if(visto)continue;
-    snprintf(vistos[nv],sizeof vistos[0],"%s",r->contentId);snprintf(vistos_tipo[nv++],sizeof vistos_tipo[0],"%s",r->tipo);
+    snprintf(vistos[nv],sizeof vistos[0],"%s",r->contentId);snprintf(vistos_tipo[nv++],sizeof vistos_tipo[0],"%s",v21_tipo_base(r->tipo));
     if(v21_cw_valido(r)){cand[nc]=i;achado[nc++]=-1;}
   }
   for(int ref=0;nc&&ref<vod_data.count;ref++){

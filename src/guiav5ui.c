@@ -1241,7 +1241,10 @@ static void vod_navigate(SDL_Keycode k){
   if(acao>0&&focus==acao){if(k==SDLK_UP)focus=cap0;return;}
   /* Aviso de recarga (V-16): acima da capsula. */
   /* V-16: ↑ do poster vai direto a «Tentar novamente»; ↓ (ou Voltar) volta ao poster. */
-  if(focus==810){if(k==SDLK_DOWN)focus=vod_item_focus(vod_return_focus);else if(k==SDLK_UP)nav=3;return;}
+  /* ←/→ do aviso entram na capsula (Filmes/Series ... Fontes): com o aviso o
+   * cartao e a barra superior nao passam por ela, e sem esta rota o teclado e
+   * o controle remoto ficavam sem «Fontes» do catalogo. */
+  if(focus==810){if(k==SDLK_DOWN)focus=vod_item_focus(vod_return_focus);else if(k==SDLK_UP)nav=3;else if((k==SDLK_LEFT||k==SDLK_RIGHT)&&v21_aviso_recarga())focus=cap0;return;}
   /* Capsula de controles do horizonte (Fluxo 05 V-01): Filmes, Series, Buscar,
    * Categorias, Fontes. Acima dela, a navegacao do Guia; abaixo, o cartao. */
   /* Kids (nota 3): a capsula nao tem «Fontes» (803). */
@@ -2522,6 +2525,10 @@ int g5ui_changed(void){int r=dirty;dirty=0;return r;}
  * (V-19) mostra este contexto mesmo depois que a guia sai da frente. */
 static G5Item v21_toca_tit,v21_toca_ep;
 static int v21_toca_ok,v21_toca_tem_ep;
+/* O id do episodio como o addon o publicou ("tmdb:1399:12:34"), so quando traz
+ * o par T:E inteiro; o app o usa como alvo da busca (T0 e 2+ digitos incluidos). */
+static char v21_toca_alvo[64];
+const char *g5ui_play_alvo(void){return v21_toca_alvo;}
 int g5ui_play(CatItem *item,char *url,size_t cap){
   if(dvr_play_pending){
     dvr_play_pending=0;
@@ -2533,7 +2540,7 @@ int g5ui_play(CatItem *item,char *url,size_t cap){
     snprintf(url,cap,"%s",dvr_play_path);
     return 1;
   }
-  if(!playing||selected<0||selected>=count)return 0;playing=0;v21_toca_ok=0;G5Item *it=&inventory[selected];if(!item_source_on(it)||restricted(it))return 0;
+  if(!playing||selected<0||selected>=count)return 0;playing=0;v21_toca_ok=0;v21_toca_alvo[0]=0;G5Item *it=&inventory[selected];if(!item_source_on(it)||restricted(it))return 0;
   int addon=it->source[0]=='a'&&!it->url[0];
   if(addon){const char *base=guia_vod_origem(it->source);if(!base||!base[0])return 0;url[0]=0;}
   else if(it->url[0])snprintf(url,cap,"%s",it->url);else if(!xtream_vod_url(it->id,it->ext[0]?it->ext:"mp4",it->kind==G5_EPISODE,url,(unsigned)cap))return 0;
@@ -2549,6 +2556,10 @@ int g5ui_play(CatItem *item,char *url,size_t cap){
     snprintf(item->origem,sizeof item->origem,"%s",it->source);v21_toca_tit=*it;v21_toca_tem_ep=ep;v21_toca_ok=1;
     if(ep){v21_toca_tit.kind=G5_SERIES;v21_toca_ep=*it;v21_toca_ep.season=t;v21_toca_ep.episode=e;v21_toca_ep.name[0]=0;
       item->temporada=t;item->episodio=e;}
+    if(ep&&!idbase_e_imdb(it->id)&&idbase_tem_episodio(it->id)){
+      int a=-1,b=-1;idbase_episodio(it->id,&a,&b);
+      if(a==t&&b==e)snprintf(v21_toca_alvo,sizeof v21_toca_alvo,"%.*s:%d:%d",(int)idbase_len(it->id),it->id,t,e);
+    }
   }
   else{
     /* Progress key per title (Fluxo 05 V-06/V-10): "g5-<source>:<id>" keeps

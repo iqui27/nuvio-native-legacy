@@ -26,6 +26,9 @@ int g5ui_fontes_vod_atual(void);
 /* O contexto do titulo por tras da Folha Fontes do VOD (V-19), para a rota
  * do app em que o player esta na frente e o Guia nao e desenhado. */
 void g5ui_fontes_vod_fundo(void);
+/* O id do episodio de addon como publicado ("tmdb:1399:12:34") quando traz o
+ * par T:E inteiro; "" nos demais. Vale ate o proximo g5ui_play. */
+const char *g5ui_play_alvo(void);
 int g5ui_channel_allowed(const char *id, const char *name, const char *group, const char *source);
 int g5ui_check_channel(const CatItem *item);
 int g5ui_channel_hidden(const char *id,const char *name,const char *group,const char *source);
