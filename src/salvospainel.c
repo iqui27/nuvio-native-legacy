@@ -5459,6 +5459,17 @@ static void desenhaSenseAurora(GfxRect p, float raioForma, float a, Uint32 agora
   gfx_luz_canto(p, raioForma, p.w * 0.52f, 8.0f, p.w * 0.44f, 0.886f, 0.302f, 1.0f, 0.07f * a);
 }
 
+// ALTURA PELO CONTEUDO (D1/D8-11: "altura = conteudo + 24; piso 360"). O
+// fim do conteudo da aba Sense e medido no quadro anterior, sem a rolagem.
+static float senseFim;
+static float spAltura(void) {
+  if (aba == SP_ABA_SENSE && !editando && senseFim > SP_Y) {
+    float h = senseFim - SP_Y + 28.0f;
+    if (h < 360.0f) h = 360.0f;
+    return h < SP_H ? h : SP_H;
+  }
+  return SP_H;
+}
 static void desenhaSense(float dx, float a, Uint32 agora) {
   static const char *const CH_ROT[SPSENSE_CH_N] = {
     FT_SENSE_PARA_AGORA, FT_INTENCAO_CURTO, FT_INTENCAO_NAO_VI, FT_SENSE_SAUDE_TV
@@ -5736,10 +5747,21 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
             if (ano > 0) snprintf(ab, sizeof ab, "%d", ano);
             juntar(sub, sizeof sub, ab); }
           juntar(sub, sizeof sub, dur);
-          { char g[64] = ""; const char *gs = ci->genero, *sep = strstr(gs, " \xc2\xb7 ");
-            if (sep && (!strncmp(gs, "Filme", 5) || !strncmp(gs, "Série", 6) || !strncmp(gs, "Programa", 8))) gs = sep + 4;
-            snprintf(g, sizeof g, "%s", gs);
-            { char *z = strstr(g, " \xc2\xb7 "); if (z) *z = 0; }
+          { // O 1o genero de verdade: pula o TIPO ("Filme", "Movie", "Série"...)
+            // em qualquer idioma — e o i18n do tipo do proprio item.
+            char g[64] = "";
+            const char *tipoRot = i18n(!strcmp(ci->tipo, "series") ? "Série" : "Filme");
+            const char *gs = ci->genero, *sep;
+            while (gs && *gs) {
+              sep = strstr(gs, " \xc2\xb7 ");
+              size_t n = sep ? (size_t)(sep - gs) : strlen(gs);
+              int ehTipo = (n == strlen(tipoRot) && !strncmp(gs, tipoRot, n)) ||
+                           !strncmp(gs, "Filme", n) || !strncmp(gs, "Série", n) ||
+                           !strncmp(gs, "Movie", n) || !strncmp(gs, "Series", n) ||
+                           !strncmp(gs, "TV Show", n) || !strncmp(gs, "Programa de TV", n);
+              if (!ehTipo) { snprintf(g, sizeof g, "%.*s", (int)(n < 63 ? n : 63), gs); break; }
+              gs = sep ? sep + 4 : NULL;
+            }
             juntar(sub, sizeof sub, g); }
           gfx_icone((GfxRect){ lr.x + lr.w - 40.0f, ry + (SPSENSE_PICK_H - 18.0f) * 0.5f, 18.0f, 18.0f },
                     "aj_chevron-right", 0.85f, 0.85f, 0.86f, a * 0.6f);
@@ -5809,8 +5831,10 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
   }
 
   // Final Row: Seu gosto privacy footer
+  senseFim = y + scrollY;
   if (row < nl) {
     float ryg = y + senseAntes(row);
+    senseFim = ryg + SPSENSE_GOSTO_H + scrollY;
     GfxRect gr = { lx, ryg, wFull, SPSENSE_GOSTO_H };
     if (gr.y + gr.h >= listaTopo() && gr.y <= SP_LISTA_BASE) {
       if (spPont) ponteiro_alvo_faixa(gr.x, gr.y, gr.w, gr.h, listaTopo(), SP_LISTA_BASE,
@@ -5855,7 +5879,7 @@ static void desenharPainel(Uint32 agora) {
   float a = entrada, x, y, xp, xl, al;
   int i;
   char buf[160];
-  GfxRect forma = { SP_X, SP_Y, SP_W, SP_H };
+  GfxRect forma = { SP_X, SP_Y, SP_W, spAltura() };
   float raioForma = SP_RAIO / SP_W;
   morfOn = 0;
   spPont = 0;
@@ -5871,9 +5895,9 @@ static void desenharPainel(Uint32 agora) {
   if (deIlha) {
     GfxRect o = (aberto || !destinoOk) ? origem : destino;
     float e = entradaP < 0.0f ? 0.0f : entradaP;   // a mola ja tem o repique (movimento.h)
-    float rFim = raioForma * SP_H, rIni = o.h * 0.5f, ec = e > 1.0f ? 1.0f : e;
+    float rFim = raioForma * spAltura(), rIni = o.h * 0.5f, ec = e > 1.0f ? 1.0f : e;
     forma.x = o.x + (SP_X - o.x) * e;  forma.y = o.y + (SP_Y - o.y) * e;
-    forma.w = o.w + (SP_W - o.w) * e;  forma.h = o.h + (SP_H - o.h) * e;
+    forma.w = o.w + (SP_W - o.w) * e;  forma.h = o.h + (spAltura() - o.h) * e;
     raioForma = (rIni + (rFim - rIni) * ec) / (forma.h > 1.0f ? forma.h : 1.0f);
     x = 0.0f;
     a = (entrada - 0.45f) / 0.55f;
@@ -5894,7 +5918,7 @@ static void desenharPainel(Uint32 agora) {
   gfx_vidro_cobrir();   // the veil covers the home glass drawn before: the island frosts
   // Painel flutuante escuro e neutro; o veu separa a camada do conteudo sem
   // uma luz decorativa colorida competindo com posters e selos.
-  { GfxRect p = { SP_X + x, SP_Y, SP_W, SP_H };
+  { GfxRect p = { SP_X + x, SP_Y, SP_W, spAltura() };
     float as = a;
     const int vid = ajustes_vidro();
     if (deIlha) { p = forma; as = entrada > 0.08f ? 1.0f : entrada / 0.08f; }
@@ -5912,7 +5936,7 @@ static void desenharPainel(Uint32 agora) {
 
   // Tudo daqui para baixo fica preso ao painel: sem o recorte, a lista rolada
   // desenha por cima do cabecalho e por baixo da borda inferior.
-  gfx_recorte(SP_X + x, SP_Y, SP_W, SP_H);
+  gfx_recorte(SP_X + x, SP_Y, SP_W, spAltura());
 
   // The localized summary and selected tab title sit below the tab row.
   // Translate the summary parts, not their joined text (see metaTexto).
