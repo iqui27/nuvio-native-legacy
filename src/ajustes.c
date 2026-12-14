@@ -4228,15 +4228,13 @@ int ajustes_nota_fonte(int pos) {
   return notaFontes[0] < 0 ? nf_na_posicao_ord(pos, valor[AJ_NT_ORDEM] == 1) : notaFontes[pos];
 }
 int ajustes_det_espaco(void) { int v = valor[AJ_DET_ESPACO]; return v >= 0 && v <= 2 ? v : 1; }
-float ajustes_escala_texto(void) {
-  static const float F[] = { 0.85f, 0.9f, 1.0f, 1.1f, 1.2f, 1.3f };
-  int v = valor[AJ_ESCALA_TEXTO];
-  return v >= 0 && v < 6 ? F[v] : 1.0f;
-}
-float ajustes_tamanho_ui(void) {
-  int v = valor[AJ_TAMANHO_UI];
-  return ui_size_choice(v, v == UI_SIZE_AUTO ? tamanhoUiAutomatico() : 1.0f);
-}
+// SEM ESCALA (dono, 14/12/2026): "temos que tirar a escala de todo app". A
+// interface e o texto sao desenhados sempre a 100%; o Tamanho da interface
+// (inclusive o Automatico pelo tamanho do painel) e a Escala do texto saem
+// dos Ajustes. Fatores fracionarios redimensionavam a tela inteira e deixavam
+// bordas e imagens serrilhadas. Os valores gravados ficam, sem efeito.
+float ajustes_escala_texto(void) { return 1.0f; }
+float ajustes_tamanho_ui(void) { (void)tamanhoUiAutomatico; return 1.0f; }
 #ifdef AJUSTES_TESTE
 static int ajEscalaTestePct;
 void ajustes_teste_escala(int percentual) {
@@ -10113,6 +10111,7 @@ static int visivelSemMaisDep(int i, int depAlternavel) {
     int op = TELA[i].op;
     if (!ajOpcaoDisponivel(op) || !ajIptvLinhaVisivel(op)) return 0;
     if (op == AJ_MENU_ESPORTES && !layout_modo_mobile()) return 0;
+    if (op == AJ_TAMANHO_UI || op == AJ_ESCALA_TEXTO) return 0;   /* sem escala (14/12/2026) */
     // #205: o fundo so existe no layout Dinamica; a cor, so com o fundo "Cor".
     if ((op == AJ_FUNDO_DIN || op == AJ_FUNDO_DIN_COR) && ajustes_home_layout() != HOME_LAYOUT_DINAMICA) return 0;
     if (op == AJ_FUNDO_DIN_COR && ajustes_fundo_din() != 1) return 0;
