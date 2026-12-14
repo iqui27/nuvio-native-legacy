@@ -1144,18 +1144,24 @@ static float alturaConteudo;
 //   GRADE     4 cartazes por fila, 159x238, titulo embaixo. 4 e nao 5: a 3 m,
 //             um cartaz de 130 px ja nao deixa ler o titulo de baixo.
 //   PAISAGEM  2 cartoes 16:9 por fila, 338x190, titulo e linha de apoio.
-#define SPG_COLS        4
-#define SPG_VAO        20.0f
-#define SPG_W         ((SP_INTERNO - SPG_VAO * (SPG_COLS - 1)) / SPG_COLS)
-#define SPG_POSTER_H  (SPG_W * 1.5f)
-#define SPG_H         (SPG_POSTER_H + 48.0f)
-#define SPG_PASSO     (SPG_H + 24.0f)
+// D2-02 (E5vOSP): grade de 3 colunas de 212 a 30 uma da outra, cartaz
+// 212x318 (raio 14) e titulo 21/600 10 abaixo; fileira a cada 377. D2-03
+// (A28yM4): paisagem de 2 colunas de 336 a 24, arte 336x189 (raio 14), titulo
+// 21/600 em +199 e apoio 16/500 #C1CBD9 em +234; fileira a cada 277. As duas
+// usam a coluna de 696 da prancha (x+32), e nao o recuo de 46 da lista.
+#define SPG_COLS        3
+#define SPG_VAO        30.0f
+#define SPG_W         212.0f
+#define SPG_POSTER_H  318.0f
+#define SPG_H         353.0f
+#define SPG_PASSO     377.0f
 #define SPP_COLS        2
-#define SPP_VAO        20.0f
-#define SPP_W         ((SP_INTERNO - SPP_VAO * (SPP_COLS - 1)) / SPP_COLS)
-#define SPP_IMG_H     (SPP_W * 9.0f / 16.0f)
-#define SPP_H         (SPP_IMG_H + 82.0f)
-#define SPP_PASSO     (SPP_H + 24.0f)
+#define SPP_VAO        24.0f
+#define SPP_W         336.0f
+#define SPP_IMG_H     189.0f
+#define SPP_H         253.0f
+#define SPP_PASSO     277.0f
+#define SPC_DX        (32.0f - SP_PAD)   /* grade/paisagem: coluna de x+32 */
 // Altura da dica de uma categoria vazia, abaixo do rotulo.
 #define SP_VAZIA_H     64.0f
 
@@ -1286,7 +1292,7 @@ static void montarLayout(void) {
     }
     if (nSecoes > 0) secoes[nSecoes - 1].n++;
     if (col == 0) fila++;
-    l->lx = (float)col * (w + vao);
+    l->lx = (float)col * (w + vao) + (cols > 1 ? SPC_DX : 0.0f);
     l->ly = y;
     l->lw = w;
     l->lh = h;
@@ -3657,23 +3663,18 @@ static void desenhaLinhaAberta(int i, float dx, float y, float a) {
 // foco — em repouso a grade e so arte, que e o ponto do estilo.
 static void desenhaCelulaGrade(int i, float dx, float y, float a) {
   const SPLinha *l = &linhas[i];
-  float f = animFoco[i], v = focoTexto(f);
+  float f = animFoco[i];
   float x = SP_X + dx + SP_PAD + l->lx;
-  int tf = ajustes_tinta_foco(), tf2 = ajustes_tinta_foco2();
-  GfxRect poster = { x, y, l->lw, SPG_POSTER_H };
+  GfxRect poster = { x, y, SPG_W, SPG_POSTER_H };
   if (f > 0.01f) {
-    GfxRect r = { x - 10.0f, y - 10.0f, l->lw + 20.0f, l->lh + 14.0f };
-    superficieItem(r, SP_LINHA_RAIO / r.h, f, a);
+    GfxRect r = { x - 10.0f, y - 10.0f, SPG_W + 20.0f, SPG_H + 20.0f };
+    superficieItem(r, 20.0f / r.h, f, a);
   }
-  arteCelula(poster, l->poster, 0.06f, a);
+  arteCelula(poster, l->poster, 14.0f / poster.h, a);
+  gfx_anel(poster, 14.0f / poster.h, 1.0f, 1, 1, 1, 0.11f * a);
   barraSobreArte(poster, l->progresso, a);
-  // O titulo na tinta da ilha: 19 a 88 %, branco cheio no foco.
-  { TxtLinha r = txtIlha(TXT_ILHA_SUB, l->titulo, l->lw);
-    TxtLinha fo = txt_linha_corta(TXT_ILHA_SUB, l->titulo, 255, 255, 255, 255, l->lw);
-    float fv = focoVisual(f);
-    txt_desenhar_alpha(r, x, y + SPG_POSTER_H + 12.0f, a * 0.88f * (1.0f - fv));
-    txt_desenhar_alpha(fo, x, y + SPG_POSTER_H + 12.0f, a * fv); }
-  (void)tf2; (void)tf; (void)v;
+  { TxtLinha t = txt_linha_corta(TXT_G21B, l->titulo, 255, 255, 255, 255, SPG_W);
+    txt_desenhar_alpha(t, x, y + SPG_POSTER_H + 10.0f, a); }
 }
 
 // CARTOES PAISAGEM: a arte 16:9 do catalogo (o cartaz recortado quando ela
@@ -3681,25 +3682,22 @@ static void desenhaCelulaGrade(int i, float dx, float y, float a) {
 // senao tipo e ano.
 static void desenhaCelulaPaisagem(int i, float dx, float y, float a) {
   const SPLinha *l = &linhas[i];
-  float f = animFoco[i], v = focoTexto(f);
+  float f = animFoco[i];
   float x = SP_X + dx + SP_PAD + l->lx;
-  int tf = ajustes_tinta_foco(), tf2 = ajustes_tinta_foco2();
   char apoio[192];
-  GfxRect img = { x, y, l->lw, SPP_IMG_H };
+  GfxRect img = { x, y, SPP_W, SPP_IMG_H };
   if (f > 0.01f) {
-    GfxRect r = { x - 10.0f, y - 10.0f, l->lw + 20.0f, l->lh + 14.0f };
-    superficieItem(r, SP_LINHA_RAIO / r.h, f, a);
+    GfxRect r = { x - 10.0f, y - 10.0f, SPP_W + 20.0f, SPP_H + 20.0f };
+    superficieItem(r, 20.0f / r.h, f, a);
   }
-  arteCelula(img, l->fundo[0] ? l->fundo : l->poster, 0.07f, a);
+  arteCelula(img, l->fundo[0] ? l->fundo : l->poster, 14.0f / img.h, a);
+  gfx_anel(img, 14.0f / img.h, 1.0f, 1, 1, 1, 0.11f * a);
   barraSobreArte(img, l->progresso, a);
   if (l->progresso > 0 && l->txtRestante[0]) snprintf(apoio, sizeof apoio, "%s", l->txtRestante);
   else if (l->ano > 0) snprintf(apoio, sizeof apoio, "%s · %d", i18n(tipoRotulo(l)), l->ano);
   else snprintf(apoio, sizeof apoio, "%s", i18n(tipoRotulo(l)));
-  // Os dois andares de cima da linha da ilha: o titulo (24 semibold) e o
-  // apoio (19 a 62 %).
-  nomeVerbo(l->titulo, NULL, x, y + SPP_IMG_H + 12.0f, l->lw / 0.6f, focoVisual(f), a);
-  txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB, apoio, l->lw), x, y + SPP_IMG_H + 45.0f, a * 0.62f);
-  (void)tf; (void)tf2; (void)v;
+  txt_desenhar_alpha(txt_linha_corta(TXT_G21B, l->titulo, 255, 255, 255, 255, SPP_W), x, y + 199.0f, a);
+  txt_desenhar_alpha(txt_linha_corta(TXT_M6_CAP_FORTE, apoio, 0xC1, 0xCB, 0xD9, 255, SPP_W), x, y + 234.0f, a);
 }
 
 // A LINHA DE SALVOS, na gramatica da ilha: o cartaz e a coisa (fica a
