@@ -2770,6 +2770,16 @@ float ilha_corpo_t(void) { return corpoT; }
 GfxRect ilha_corpo_rect(void) { return corpoR; }
 void ilha_corpo_sem_sombra(void) { corpoSemSombra = 1; }
 
+// O RELOGIO EM REPOUSO medido sem mexer no estado da ilha (Fluxo 04, Ask
+// Sense -> pilula): a ancora atual, PAD_E + conteudo + PAD_D, NV_ILHA_H. E o
+// destino do recolhimento da Dock e a caixa da escuta compacta.
+GfxRect ilha_relogio_repouso(void) {
+  TxtLinha t1, t2;
+  float w = PAD_E + PAD_D + larguraConteudo(M_RELOGIO, &t1, &t2);
+  if (!ancDef) return (GfxRect){ NV_TELA_W - NV_ILHA_MARGEM_D - w, NV_ILHA_Y, w, NV_ILHA_H };
+  return (GfxRect){ ancDir ? ancX - w : ancX, ancY, w, NV_ILHA_H };
+}
+
 // A hora da pilula em repouso, no lugar exato dela: com o corpo aberto e a
 // pilula mostrando outra coisa (aviso, cartao), e ela que fica no cabecalho.
 static void horaNoLugar(float x, int dir, float y, float a) {

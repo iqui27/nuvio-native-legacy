@@ -1,6 +1,7 @@
 // NUVIO SENSE OVERLAY — Glass UI + Generative UI (Onda 2).
 // Sem armazenamento por thread; zero logs de frase, título, perfil, URL ou token.
 #include "senseui.h"
+#include "ilha.h"
 #include "senseacao.h"
 #include "sensemix.h"
 #include "ajustes.h"
@@ -150,8 +151,10 @@ static SenseUi S;
 static int daDock, voltarDock;
 static float revelarDock = 1;
 static int acaoEHero(const SenseBloco *bl);
+// ESCUTA COMPACTA (Ask Sense pela Dock): enquanto ouve sem texto, nao ha
+// painel nem frase nem botoes; so a faixa de luz dentro da pilula do relogio.
+static int escutaCompacta(void) { return daDock && S.ouvindo && S.est == SENSE_EST_LIVRE && !S.frase[0] && !S.parcial[0]; }
 static float larguraSense(void) {
-  if (S.est == SENSE_EST_LIVRE && S.ouvindo) return 752;
   if (S.est == SENSE_EST_PENSANDO) return 1208;
   if (S.est == SENSE_EST_PRONTO && S.resp.nBlocos == 1) {
     const SenseBloco *b = S.resp.blocos;
@@ -1123,7 +1126,7 @@ static void construirTargets(float dt) {
       }
       {
         float h = (S.conteudoFim - SUI_Y) + SUI_PAD_BOT;
-        S.stageH = S.ouvindo ? 82 : (h > SUI_H_MAX ? SUI_H_MAX : h);
+        S.stageH = h > SUI_H_MAX ? SUI_H_MAX : h;
       }
     }
   }
@@ -2918,6 +2921,23 @@ void senseui_desenhar(Uint32 agora) {
 
   ponteiro_camada();
 
+  // Escuta compacta: a luz que reage a voz nos 12 px de baixo da pilula do
+  // relogio (16 % em silencio ate 38 % com voz, nivel suavizado em 120 ms);
+  // a ilha desenha a hora por cima/por fora, sem segunda capsula nem veu.
+  if (escutaCompacta()) {
+    static float nivelSuave;
+    static Uint32 antes;
+    int red = ajustes_animacoes_reduzidas();
+    float dt = antes ? (float)(agora - antes) / 1000.0f : 0.016f;
+    float alvoN = (!red && st_nivel) ? anim_clamp(st_nivel(), 0, 1) : 0.0f;
+    GfxRect c = ilha_relogio_repouso();
+    antes = agora;
+    nivelSuave += (alvoN - nivelSuave) * (1.0f - expf(-dt / 0.12f));
+    if (!gfx_sense_fluxo(c, c.h * 0.5f, red ? 0.0f : (float)agora * 0.001f, 3, (0.16f + 0.22f * nivelSuave) * a))
+      gfx_cor((GfxRect){ c.x + c.h * 0.5f, c.y + c.h - 9.0f, c.w - c.h, 4.0f }, 0.5f, 0.55f, 0.45f, 1.0f, 0.3f * a);
+    return;
+  }
+
   // Veu de fundo usando token (solido ou vidro)
   {
     unsigned veuTok = ajustes_vidro() ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO;
@@ -2927,7 +2947,7 @@ void senseui_desenhar(Uint32 agora) {
 
   float stageH = S.stageH > 8.0f ? S.stageH : 220.0f;
   GfxRect stage = { SUI_X, SUI_Y, SUI_W, stageH };
-  float sr = normR(stage.w == 752 ? 41 : 36, stage.h);
+  float sr = normR(36, stage.h);
   gfx_vidro_ou_solido(stage, sr, GFX_VIDRO_DENS_MODAL, a, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.96f);
   if (stage.w < 1480) {
     int red = ajustes_animacoes_reduzidas();

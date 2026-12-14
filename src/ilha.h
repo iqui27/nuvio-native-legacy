@@ -244,6 +244,9 @@ void ilha_ancorar(float x, float y, int daDireita);
 // Aplica a escolha de Ajustes (Posicao do relogio) ao quadro: chamar antes de
 // ilha_desenhar. `guia` = 1 na tela do Guia (titulo a esquerda: vai a direita).
 void ilha_posicionar(int guia);
+// O retangulo do relogio em repouso (sem mudar o estado da ilha): destino do
+// recolhimento da Dock no Ask Sense e caixa da escuta compacta.
+GfxRect ilha_relogio_repouso(void);
 
 void ilha_desenhar(Uint32 agora);
 // Material sólido da Ilha de TV. Raio em fração da altura e expansão de 0 a 1.

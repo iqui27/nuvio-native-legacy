@@ -1,5 +1,6 @@
 #include "sense_movimento.h"
 #include "amigoslista.h"
+#include "ilha.h"
 #include "arteurl.h"
 // Painel "Salvos" — a camada da direita que a tecla AZUL abre. Ver salvospainel.h
 // para o que ele substituiu e por que.
@@ -2385,9 +2386,12 @@ static GfxRect origem, destino;
 // do cartao que estiver alternando no relogio durante o fechamento.
 static int morfSense;
 static float tempoSense;
+// O destino e o relogio de repouso de verdade (ilha_relogio_repouso), e nao
+// uma caixa fixa: a escuta acontece dentro da propria pilula.
 static GfxRect ilhaSense(void) {
-  float esc = gfx_escala_ui();
-  return (GfxRect){ 1120.0f/esc, 31.0f/esc, 752.0f/esc, 82.0f/esc };
+  GfxRect r = ilha_relogio_repouso();
+  if (r.w < 8.0f) r = (GfxRect){ 1856.0f - 190.0f, 32.0f, 190.0f, 60.0f };
+  return r;
 }
 void spainel_recolher_sense(void) {
   if (telefoneui_ativo() || ajustes_animacoes_reduzidas()) {
