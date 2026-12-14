@@ -3711,6 +3711,7 @@ void ajustes_abrir_opcao_acao(int op, int subacao) {
   uxAbrirOp = op; uxAbrirSubacao = subacao; uxVeioBusca = 1;
 }
 void ajustes_abrir_opcao(int op) { ajustes_abrir_opcao_acao(op, 0); }
+void ajustes_abrir_no_simkl(void) { ajustes_abrir_opcao(AJ_SIMKL); }
 
 
 // Rotulo da fonte do destaque (fil_hero_fonte). Definida junto da folha de

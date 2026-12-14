@@ -27,6 +27,7 @@
 #include "salvosorg.h"
 #include "teclado.h"
 #include "simkl.h"
+#include "simklauth.h"
 #include "recomenda.h"
 #include "atividade.h"
 #include "avisos.h"
@@ -637,6 +638,19 @@ int spainel_pediu_perfil(char *id, size_t tam) {
   return 1;
 }
 int spainel_pediu_explorar(void) { int v = temPedidoExplorar; temPedidoExplorar = 0; return v; }
+// D4-06/D4-07 (Bqjig/Nnf4H): sem Simkl ligado nesta TV, o fim dos Salvos
+// convida a ligar ("Sua lista do Simkl mora aqui" + Conectar Simkl). E uma
+// linha a mais (indice nLinhas, ou 1 no vazio), so a pilula recebe foco.
+static int temPedidoSimkl;
+int spainel_pediu_simkl(void) { int v = temPedidoSimkl; temPedidoSimkl = 0; return v; }
+#define SP_SIMKL_H 174.0f
+static int simklCartao(void) {
+  if (aba != SP_ABA_SALVOS || seguro_perfil_ativo()) return 0;
+  if (simklauth_token()[0]) return 0;
+  return !simkl_aviso_sem_vinculo(ajustes_salvos_no_simkl());
+}
+static int simklIdx(void) { return nLinhas == 0 ? 1 : nLinhas; }
+static void desenhaSimklCartao(float x0, float y, float a);
 int spainel_pediu_agenda(void) {
   if (!temPedidoAgenda) return 0;
   temPedidoAgenda = 0;
@@ -1671,7 +1685,8 @@ static int nVisiveis(void) {
   if (aba == SP_ABA_AVISOS) return avisos_lista_linhas();   // + "Dispensar todos"
   if (aba == SP_ABA_ATIVIDADE) return nAtv;
   if (aba == SP_ABA_AGENDA) return nAg > 0 ? nAg + 1 : (agenda_atualizando() ? 0 : 2);   // + "Abrir a agenda completa"; vazio: Ir para Salvos + Abrir; carregando: nada (D7-04)
-  if (aba == SP_ABA_SALVOS && nLinhas == 0) return 1;     // D4-05: "Abrir o Explorar"
+  if (aba == SP_ABA_SALVOS && nLinhas == 0) return 1 + simklCartao();     // D4-05: "Abrir o Explorar" (+ Simkl, D4-07)
+  if (aba == SP_ABA_SALVOS) return nLinhas + simklCartao();                // D4-06
   return nLinhas;
 }
 
@@ -2520,7 +2535,7 @@ void spainel_fechar(void) {
 // suficiente para o card focado ficar meio escondido atras do cabecalho.
 static float topoDe(int i) {
   float y;
-  if (aba == SP_ABA_SALVOS && nLinhas == 0) return 273.0f;   /* D4-05: a pilula */
+  if (aba == SP_ABA_SALVOS && nLinhas == 0) return i == 1 ? 273.0f + 56.0f + 28.0f : 273.0f;   /* D4-05: a pilula; D4-07: o cartao do Simkl */
   // A ABA SOCIAL SOMA LINHA A LINHA, e nao multiplica por um passo fixo: as
   // linhas dela tem quatro alturas diferentes. Era `i * SP_PASSO` enquanto
   // todas eram recomendacoes; com uma sugestao de 112px no meio, a multiplicacao
@@ -2558,6 +2573,7 @@ static float topoDe(int i) {
   // depois dele. Com nCont == 0 nao existe segunda secao — a unica que aparece
   // e "Sua lista", e o segundo termo tem de ser zero para todo mundo.
   // Salvos: o lugar que montarLayout ja calculou (secoes, filas da grade).
+  if (aba == SP_ABA_SALVOS && i == nLinhas && simklCartao()) return alturaConteudo + 24.0f;
   return (i >= 0 && i < nLinhas) ? linhas[i].ly : 0.0f;
 }
 
@@ -2756,6 +2772,7 @@ static void abrirMenu(void) {
 // O toque curto de sempre: entrega o IMDb e fecha, app.c abre o titulo.
 static void okSocial(void);
 static void abrirLinha(void) {
+  if (aba == SP_ABA_SALVOS && simklCartao() && foco == simklIdx()) { temPedidoSimkl = 1; aberto = 0; return; }
   if (aba == SP_ABA_SALVOS && nLinhas == 0) { temPedidoExplorar = 1; aberto = 0; return; }
   if (aba == SP_ABA_ATIVIDADE || aba == SP_ABA_SOCIAL) { okSocial(); return; }
   if (aba == SP_ABA_AVISOS) { if (avisos_lista_ok(foco) == 1) spainel_fechar(); return; }
@@ -3263,6 +3280,7 @@ void spainel_evento(const SDL_Event *e) {
     if (aba == SP_ABA_SALVOS) {
       int v = celulaVizinha(foco, 1);
       if (v >= 0) foco = v;
+      else if (simklCartao() && foco < simklIdx()) foco = simklIdx();   /* D4-06/07 */
       return;
     }
     if (foco + 1 < nVisiveis()) foco++;
@@ -3546,7 +3564,8 @@ void spainel_atualizar(float dt, Uint32 agora) {
                  : aba == SP_ABA_ATIVIDADE ? SPA_H
                  : aba == SP_ABA_AGENDA ? (foco < nAg ? SPAG_H : 56.0f)
                  : aba == SP_ABA_AVISOS ? avDockH(foco)
-                 : nLinhas > 0 ? linhas[foco].lh : 56.0f);
+                 : (aba == SP_ABA_SALVOS && foco == simklIdx() && simklCartao()) ? SP_SIMKL_H
+                 : (nLinhas > 0 && foco < nLinhas) ? linhas[foco].lh : 56.0f);
     // A linha aberta (acordeao) cresce para baixo: ela inteira tem de caber.
     if (aba == SP_ABA_SALVOS && expIdx() == foco) {
       if (sorg_estilo() == SORG_ESTILO_LISTA) base += expExtra();
@@ -5715,6 +5734,18 @@ static void desenhaGerCats(float dx, float a) {
     spPisoLista = 0; spFim = b.y + 56.0f; }
 }
 
+static void desenhaSimklCartao(float x0, float y, float a) {
+  GfxRect c = { x0, y, SP_W - 64.0f, SP_SIMKL_H };
+  int fo = foco == simklIdx();
+  gfx_cor(c, 20.0f / c.h, 1, 1, 1, 0.06f * a);
+  gfx_icone((GfxRect){ c.x + 24.0f, c.y + 24.0f, 20.0f, 20.0f }, "aj_link", 0xF3 / 255.0f, 0xF2 / 255.0f, 0xEF / 255.0f, a);
+  txt_desenhar_alpha(txt_linha(TXT_G21B, i18n("Sua lista do Simkl mora aqui"), 255, 255, 255, 255), c.x + 56.0f, c.y + 20.0f, a);
+  txt_desenhar_alpha(txt_linha_corta(TXT_G18R, i18n("Conecte o Simkl para trazer o que você salvou em outros aparelhos."),
+                                     0xC1, 0xCB, 0xD9, 255, c.w - 48.0f), c.x + 24.0f, c.y + 58.0f, a);
+  { GfxRect b = { c.x + 24.0f, c.y + 98.0f, 0, 52.0f };
+    agBotao(&b, "aj_qr-code", i18n("Conectar Simkl"), fo ? focoVisual(animFoco[simklIdx() < SP_MAX ? simklIdx() : 0]) : 0.0f, a);
+    if (spPont) ponteiro_alvo(b.x, b.y, b.w, b.h, ponteiroLinhaAba, NULL, simklIdx(), 0); }
+}
 static void desenhaVazio(float dx, float a) {
   // D4-05 (gSbcZ): marcador de 56 em y+208, "Nada salvo por enquanto." 46/600,
   // apoio 19/400 #C1CBD9 e a pilula "Abrir o Explorar" (bussola) com o foco.
@@ -6874,6 +6905,10 @@ static void desenharPainel(Uint32 agora) {
     desenhaVazio(x, a);
     spPisoLista = 0;
     spFim = SP_Y + 441.0f;
+    if (simklCartao()) {
+      desenhaSimklCartao(SP_X + x + 32.0f, SP_Y + 385.0f + 56.0f + 28.0f, a);
+      spFim = SP_Y + 385.0f + 56.0f + 28.0f + SP_SIMKL_H;
+    }
     gfx_sem_recorte();
   } else {
     // A lista rola dentro da propria janela, com um segundo recorte: o cabecalho
@@ -6941,6 +6976,11 @@ static void desenharPainel(Uint32 agora) {
       }
       spPisoLista = 1;
       spFim = listaTopo() + SP_FOCO_AR + alturaConteudo + extra;
+      if (simklCartao()) {
+        float cy = y + alturaConteudo + extra + 24.0f;
+        if (cy < base && cy + SP_SIMKL_H > listaTopo()) desenhaSimklCartao(SP_X + x + 32.0f, cy, a);
+        spFim += 24.0f + SP_SIMKL_H;
+      }
     }
     gfx_sem_recorte();
   }

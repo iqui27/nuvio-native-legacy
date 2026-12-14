@@ -22,6 +22,7 @@ void spainel_abrir(void);
 void spainel_desktop_preview_categoria(void);
 #endif
 void spainel_fechar(void);
+int spainel_pediu_simkl(void);
 void spainel_recolher_sense(void);
 float spainel_revelar_sense(void);
 void spainel_retomar_sense(void);

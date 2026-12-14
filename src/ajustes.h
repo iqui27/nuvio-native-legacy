@@ -80,6 +80,7 @@ void ajustes_abrir_na_secao(int s);
 // O "Reconectar" do modal do Trakt na ilha (02/10): pousa na linha do Trakt,
 // onde o OK comeca o pareamento.
 void ajustes_abrir_no_trakt(void);
+void ajustes_abrir_no_simkl(void);   // D4-06: o Conectar Simkl dos Salvos
 void ajustes_abrir_no_gosto(void);
 // O atalho do More da pagina do titulo: a proxima abertura foca Page style.
 void ajustes_abrir_no_estilo_pagina(void);

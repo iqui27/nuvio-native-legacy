@@ -10070,6 +10070,12 @@ void app_atualizar(float dt, Uint32 agora) {
     if (spainel_aberto()) spainel_fechar();
     trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
   }
+  if (spainel_pediu_simkl()) {
+    if (spainel_aberto()) spainel_fechar();
+    ajustes_abrir_no_simkl();
+    menu_ir(MENU_AJUSTES);
+    if (tela != TELA_AJUSTES) trocarTela(TELA_AJUSTES);
+  }
   if (spainel_pediu_agenda()) {
     if (spainel_aberto()) spainel_fechar();
     trocarTela(TELA_AGENDA); menu_definir_destino(MENU_AGENDA);
