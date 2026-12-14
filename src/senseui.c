@@ -626,7 +626,7 @@ void senseui_abrir_pedido(SensePedidoLocal pedido) {
 void senseui_fechar(void) {
   verificarTrocaPerfilSessao(1);
   pararVozSeAtiva();
-  if (senseacao_escolha5_ativo()) senseacao_escolha5_descartar();
+  if (senseacao_escolha5_ativo()) { senseacao_escolha5_guardar(); senseacao_escolha5_descartar(); }
   if (senseacao_sofa_ativo()) senseacao_sofa_descartar();
   if (senseacao_mix_ativo()) senseacao_mix_descartar();
   S.aberta = daDock = 0;
@@ -1533,9 +1533,28 @@ static void acionarTarget(int tIdx) {
   if (t->tipo == TARG_ACAO_SEC) {
     // Acoes secundarias de leitura (ex.: "Voltar à resposta", "Avisar quando
     // tiver fonte") mantem a cena; a de undo reexecuta o fluxo do Desfazer.
-    if (!strcmp(t->id, "desfazer-voltar") && senseacao_desfazer()) {
+    // O1-05: "Voltar a resposta" reabre a resposta Pronta que originou o
+    // salvamento, com o foco no titulo desfeito (ou no 1o poster); sem ela
+    // (um pedido novo a substituiu), o overlay fecha e o foco volta a origem.
+    if (!strcmp(t->id, "desfazer-voltar")) {
+      char ancora[64] = "";
+      for (int b = 0; b < S.resp.nBlocos && !ancora[0]; b++)
+        if (S.resp.blocos[b].nTitulos > 0) copiarTxtUi(ancora, sizeof ancora, S.resp.blocos[b].titulos[0].imdb);
+      if (!senseacao_voltar_resposta()) { senseui_fechar(); return; }
       S.est = senseacao_estado(&S.resp);
       construirTargets(0.0f);
+      S.foco = -1;
+      for (int i = 0; i < S.nTargs && ancora[0]; i++)
+        if (S.targs[i].tipo == TARG_TITULO) {
+          int bb = S.targs[i].idx >> 4, ti = S.targs[i].idx & 0xF;
+          if (bb < S.resp.nBlocos && ti < S.resp.blocos[bb].nTitulos &&
+              !strcmp(S.resp.blocos[bb].titulos[ti].imdb, ancora)) { S.foco = i; break; }
+        }
+      if (S.foco < 0)
+        for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_TITULO) { S.foco = i; break; }
+      if (S.foco < 0) S.foco = 0;
+      garantirFocoValido();
+      return;
     }
     // V0kx8c/padeP: "See other sources" e acao de verdade — submete o pedido
     // de continuacao pela MESMA via dos chips de sugestao (o motor resolve a

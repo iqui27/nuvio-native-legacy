@@ -162,6 +162,11 @@ int         senseacao_escolha5_selecionado(const char *tipo, const char *imdb);
 int         senseacao_escolha5_alternar(const char *tipo, const char *imdb);
 int         senseacao_escolha5_concluir(void);
 void        senseacao_escolha5_descartar(void);
+// Guarda as marcas atuais como rascunho do perfil (antes de fechar).
+void        senseacao_escolha5_guardar(void);
+// O1-05: volta a resposta Pronta que antecedeu o pedido atual (mesmo perfil e
+// sessao). 0 = nao ha resposta para voltar (o overlay fecha).
+int         senseacao_voltar_resposta(void);
 
 // Fluxo interativo "Quem esta no sofa?" e "Noite em familia" (Onda 3 C).
 int         senseacao_sofa_ativo(void);

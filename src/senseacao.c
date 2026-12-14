@@ -294,6 +294,12 @@ static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t        geracaoAtual = 0;
 static SenseEstado     estadoAtual = SENSE_EST_LIVRE;
 static SenseResposta   respAtual;
+// A RESPOSTA PRONTA ANTERIOR (O1-05 "Voltar a resposta"): guardada quando um
+// pedido novo chega por frase; vale so no mesmo perfil e sessao e so ate o
+// proximo pedido.
+static SenseResposta   respAnterior;
+static int             temRespAnterior, respAntPerfil;
+static uint64_t        respAntSessao;
 static SenseJob       *jobAtual = NULL;
 static pthread_t       fioAtual;
 static int             fioVivo = 0;
@@ -325,6 +331,12 @@ static struct {
   char imdb[64];
 } e5Sel[SENSE_E5_ALVO];
 static int             e5SelN = 0;
+// RASCUNHO DA ESCOLHA 5 (SENSE.md 8): as marcas guardadas ao fechar para
+// "Continuar", por perfil e sessao; restauradas ao reabrir so se ainda
+// estiverem no conjunto; limpas ao concluir.
+static struct { char tipo[8]; char imdb[64]; } e5Rasc[SENSE_E5_ALVO];
+static int      e5RascN = 0, e5RascPerfil = -1;
+static uint64_t e5RascSessao;
 
 static int             sofaUiAtivo = 0;
 static struct {
@@ -4144,6 +4156,19 @@ uint64_t senseacao_pedir_local(SensePedidoLocal pedido) {
     e5Ativo = 1;
     paginaAtual = 0;
     paginaTotal = (nPool + SENSE_E5_POR_PAGINA - 1) / SENSE_E5_POR_PAGINA;
+    if (e5RascN > 0 && e5RascPerfil == (perfis_ativo ? perfis_ativo() : 0) && e5RascSessao == nv_perfil_sessao_ler()) {
+      int r, i;
+      e5SelN = 0;
+      for (r = 0; r < e5RascN && e5SelN < SENSE_E5_ALVO; r++)
+        for (i = 0; i < e5PoolN; i++)
+          if (e5ChaveIgual(e5Pool[i].tipo, e5Pool[i].imdb, e5Rasc[r].tipo, e5Rasc[r].imdb)) {
+            copiarTxt(e5Sel[e5SelN].tipo, sizeof e5Sel[0].tipo, e5Pool[i].tipo);
+            copiarTxt(e5Sel[e5SelN].imdb, sizeof e5Sel[0].imdb, e5Pool[i].imdb);
+            e5SelN++;
+            break;
+          }
+      e5PreencherPagina(e5Pool, e5PoolN, 0, e5SelN, &resp);
+    }
   } else if (ehTv) {
     saudeCacheN = 0;
     saudeCacheRev = 0;
@@ -4234,6 +4259,14 @@ uint64_t senseacao_pedir(const char *frase) {
 
   dobrarAscii(limpa, norm, sizeof norm);
   { int j = janelaDeFrase(norm); if (j > 0) senseacao_janela_definir(j); }
+  pthread_mutex_lock(&trava);
+  temRespAnterior = estadoAtual == SENSE_EST_PRONTO && respAtual.nBlocos > 0;
+  if (temRespAnterior) {
+    respAnterior = respAtual;
+    respAntPerfil = perfis_ativo ? perfis_ativo() : 0;
+    respAntSessao = nv_perfil_sessao_ler();
+  }
+  pthread_mutex_unlock(&trava);
   if (classificarPedidoLocal(limpa, norm, &pedLoc))
     return senseacao_pedir_local(pedLoc);
 
@@ -4616,7 +4649,37 @@ void senseacao_escolha5_descartar(void) {
   pthread_mutex_unlock(&trava);
 }
 
+int senseacao_voltar_resposta(void) {
+  int ok = 0;
+  pthread_mutex_lock(&trava);
+  if (temRespAnterior && respAntPerfil == (perfis_ativo ? perfis_ativo() : 0) &&
+      respAntSessao == nv_perfil_sessao_ler()) {
+    geracaoAtual++;
+    respAtual = respAnterior;
+    respAtual.geracao = geracaoAtual;
+    estadoAtual = SENSE_EST_PRONTO;
+    temRespAnterior = 0;
+    ok = 1;
+  }
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+void senseacao_escolha5_guardar(void) {
+  pthread_mutex_lock(&trava);
+  if (e5Ativo && e5SelN > 0) {
+    int i;
+    for (i = 0; i < e5SelN; i++) {
+      copiarTxt(e5Rasc[i].tipo, sizeof e5Rasc[0].tipo, e5Sel[i].tipo);
+      copiarTxt(e5Rasc[i].imdb, sizeof e5Rasc[0].imdb, e5Sel[i].imdb);
+    }
+    e5RascN = e5SelN;
+    e5RascPerfil = perfis_ativo ? perfis_ativo() : 0;
+    e5RascSessao = nv_perfil_sessao_ler();
+  }
+  pthread_mutex_unlock(&trava);
+}
 int senseacao_escolha5_concluir(void) {
+  e5RascN = 0;   /* concluir encerra o rascunho */
   int pNow = perfis_ativo ? perfis_ativo() : 0;
   int pEfetivo = (pNow >= 1 && pNow <= 8) ? pNow : 1;
   uint64_t gNow = nv_perfil_sessao_ler();
