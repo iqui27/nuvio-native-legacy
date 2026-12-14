@@ -317,6 +317,26 @@ static int rolagemFaixaRecorta(int r) {
   return !rolagemRodapeCabe() && !estiloPalco() && !estiloVitrine() && r != SEC_TEMPORADAS;
 }
 
+// A Orbita do Elenco tambem foi medida na pagina de 1080: cartao 330x440 em
+// y+266, credito y+734, nome y+770 (papel +53), bio de 2 linhas de 25 em y+860
+// e "OK · Filmografia completa" em y+923. A 130% a secao mede 831 e a bio e a
+// dica caiam inteiras fora da faixa. O cartao encolhe o que falta e o bloco
+// de texto sobe junto; a 85% e 100% `encolhe` e 0 e nada muda.
+typedef struct { float encolhe, cartaoFim, credito, nome, bio, bioFim, dica, dicaFim; } RolElenco;
+static RolElenco rolagemElencoMede(void) {
+  const float h = 330.0f * 4 / 3;
+  RolElenco m;
+  m.encolhe = anim_clamp(923.0f + dethero_dica_altura() - (NV_TELA_H - NV_SP_TV_SAFE), 0, h * .5f);
+  m.cartaoFim = 266 + h - m.encolhe;
+  m.credito = 734 - m.encolhe;
+  m.nome = 770 - m.encolhe;
+  m.bio = 860 - m.encolhe;
+  m.bioFim = m.bio + 2 * 25;
+  m.dica = 923 - m.encolhe;
+  m.dicaFim = m.dica + dethero_dica_altura();
+  return m;
+}
+
 static void rolagemVazio(int r, const CatItem *ci, float y, float a) {
   const char *titulo, *texto, *icone;
   switch (r) {
@@ -428,9 +448,11 @@ static GfxRect rolagemRect(int r, float docY, float distancia, float f) {
       passo=572; w=419+221*fmaxf(0,1-d); h=w*9/16;
       if (d<1) h-=18*(1-d);
       y=330+(d<1 ? 50*d : 50+70*(d-1)); break;
-    case SEC_ELENCO:
-      passo=336; w=330-90*fminf(d,1)-60*fminf(fmaxf(0,d-1),1); h=w*4/3;
-      y=266+64*d; break;
+    case SEC_ELENCO: {
+      float k=1-rolagemElencoMede().encolhe/(330.0f*4/3);
+      passo=336*k; w=(330-90*fminf(d,1)-60*fminf(fmaxf(0,d-1),1))*k; h=w*4/3;
+      y=266+64*d*k; break;
+    }
     case SEC_MUSICAS:
       passo=340; w=360-100*fminf(d,1)-60*fminf(fmaxf(0,d-1),1); h=w;
       y=250+60*d; break;
@@ -827,16 +849,17 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
     rolagemTexto(ROL_TXT(LABEL_S),id,NV_C_ACCENT,cx,ficha,960,1,a);
     ficha += 34;
   } else if (r == SEC_ELENCO && c < ci->nElenco) {
-    ficha=y+770;
+    RolElenco m=rolagemElencoMede();
+    ficha=y+m.nome;
     nome = ci->elenco[c].nome;
     if (ci->elenco[c].papel[0]) snprintf(meta,sizeof meta,i18n("No papel de %s"),ci->elenco[c].papel);
     sub=meta;
-    rolagemTexto(ROL_TXT(CAPTION_STRONG),i18n("CRÉDITO DE ELENCO"),NV_C_ACCENT,cx,y+734,960,1,a);
+    rolagemTexto(ROL_TXT(CAPTION_STRONG),i18n("CRÉDITO DE ELENCO"),NV_C_ACCENT,cx,y+m.credito,960,1,a);
     pessoa_bio_resumo(ci->elenco[c].tmdb,&bioElenco);
     if (bioElenco.texto[0]) txt_bloco_centro_bruto(ROL_TXT(BODY),bioElenco.texto,GFX_TOK_BYTES(NV_C_GLASS_FG_66),
-                                            cx+110,y+860,740,25,a*GFX_TOK_A(NV_C_GLASS_FG_66),2);
+                                            cx+110,y+m.bio,740,25,a*GFX_TOK_A(NV_C_GLASS_FG_66),2);
     float dica=dethero_dica(0,0,"OK",DETHERO_TECLA_TEXTO,i18n("Filmografia completa"),0);
-    dethero_dica((NV_TELA_W-dica)*.5f,y+923,"OK",DETHERO_TECLA_TEXTO,i18n("Filmografia completa"),a);
+    dethero_dica((NV_TELA_W-dica)*.5f,y+m.dica,"OK",DETHERO_TECLA_TEXTO,i18n("Filmografia completa"),a);
   } else if (r == SEC_TRAILERS) {
     int oficial, temporadaVideo;
     int tipo=extras_trailer_metadados(c,&oficial,&temporadaVideo);

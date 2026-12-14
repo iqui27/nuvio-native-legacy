@@ -1,5 +1,6 @@
 // semhtml_tirar_tags: tags HTML cruas saem do texto do comentario (R-10,
-// GuoSM); comparacoes e emoticons com "<" ficam.
+// GuoSM); comparacoes e emoticons com "<" ficam, e o ">" dentro de um valor
+// entre aspas nao fecha a tag.
 #include "semhtml.h"
 #include <stdio.h>
 #include <string.h>
@@ -21,8 +22,16 @@ int main(void) {
   conf("<a href=\"https://x\">link</a> here", "link here");
   conf("a < b and c > d", "a < b and c > d");
   conf("I <3 it", "I <3 it");
-  conf("<<not a tag>>", "<>");
+  conf("<<not a tag>>", "<<not a tag>>");
   conf("broken <b open\ntag", "broken <b open\ntag");
+  conf("Movies <books on most days, but this one > the book.",
+       "Movies <books on most days, but this one > the book.");
+  conf("I liked <b on most days, but this one > the book", "I liked <b on most days, but this one > the book");
+  conf("<a title=\"A > B\">Review</a>", "Review");
+  conf("<a title='A > B' href=https://x.y/z>Review</a> ok", "Review ok");
+  conf("<span class=\"x\" data-v=\"1\">ok</span><br />fim", "ok\nfim");
+  conf("<a title=\"sem fim>Review", "<a title=\"sem fim>Review");
+  conf("x <i>y</i > z", "x y z");
   conf("", "");
   semhtml_tirar_tags(NULL);
   printf("semhtml: %s\n", falhas ? "FALHOU" : "ok");

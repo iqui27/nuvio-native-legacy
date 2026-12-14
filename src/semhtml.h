@@ -1,8 +1,11 @@
 // TAGS HTML CRUAS EM TEXTO DE COMENTARIO. Resenhas que chegam do Trakt/TMDB
 // trazem "<b>...</b>", "<i>", "<br/>" no proprio texto; a pagina do titulo
 // desenhava as tags como letra (R-10, GuoSM). semhtml_tirar_tags limpa no
-// lugar: so some o que e TAG bem formada ("<" + "/"? + letra + nome + ">" na
-// mesma linha); "a < b", "<3" e "<<" ficam. <br> e <p> viram quebra de linha.
+// lugar: so some TAG de formatacao conhecida e bem formada na mesma linha
+// ("<" + "/"? + nome da lista + atributos validos + "/"? + ">"), com o ">"
+// procurado FORA de valores entre aspas. Prosa fica: "a < b", "<3", "<<",
+// "Movies <books on most days, but this one > the book.". <br> e <p> viram
+// quebra de linha.
 #ifndef NV_SEMHTML_H
 #define NV_SEMHTML_H
 #include <stddef.h>
@@ -17,18 +20,53 @@ static inline int semhtml_nome_igual(const char *p, size_t n, const char *nome) 
   }
   return nome[n] == 0;
 }
+static inline int semhtml_tag_conhecida(const char *p, size_t n) {
+  static const char *const tags[] = {
+    "a", "abbr", "b", "big", "blockquote", "br", "center", "cite", "code", "del", "div", "em",
+    "font", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i", "ins", "li", "mark", "ol", "p",
+    "pre", "q", "s", "small", "span", "strike", "strong", "sub", "sup", "tt", "u", "ul",
+  };
+  for (size_t i = 0; i < sizeof tags / sizeof tags[0]; i++)
+    if (semhtml_nome_igual(p, n, tags[i])) return 1;
+  return 0;
+}
+static inline int semhtml_espaco(char c) { return c == ' ' || c == '\t'; }
+static inline int semhtml_nome_attr(char c) {
+  return semhtml_letra(c) || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == ':';
+}
 // Devolve o fim da tag (o ">") se `p` abre uma; NULL se nao e tag.
 static inline const char *semhtml_fim_tag(const char *p, const char **nome, size_t *nNome) {
-  const char *q = p + 1, *fim;
-  if (*q == '/') q++;
+  const char *q = p + 1;
+  int fecha = *q == '/';
+  if (fecha) q++;
   if (!semhtml_letra(*q)) return NULL;
   *nome = q;
   while (semhtml_letra(*q) || (*q >= '0' && *q <= '9')) q++;
   *nNome = (size_t)(q - *nome);
-  if (*q != '>' && *q != ' ' && *q != '/' && *q != '\t') return NULL;
-  for (fim = q; *fim && *fim != '>'; fim++)
-    if (*fim == '<' || *fim == '\n' || fim - p > 256) return NULL;
-  return *fim == '>' ? fim : NULL;
+  if (!semhtml_tag_conhecida(*nome, *nNome)) return NULL;
+  for (;;) {
+    int espaco = 0;
+    while (semhtml_espaco(*q)) { q++; espaco = 1; }
+    if (q - p > 256) return NULL;
+    if (*q == '>') return q;
+    if (*q == '/' && q[1] == '>' && !fecha) return q + 1;
+    if (fecha || !espaco || !semhtml_letra(*q)) return NULL;
+    while (semhtml_nome_attr(*q)) q++;
+    if (*q != '=') continue;
+    q++;
+    if (*q == '"' || *q == '\'') {
+      const char aspa = *q++;
+      while (*q && *q != aspa && *q != '\n' && q - p <= 256) q++;
+      if (*q != aspa) return NULL;
+      q++;
+    } else {
+      const char *v = q;
+      while (*q && !semhtml_espaco(*q) && *q != '\n' && *q != '>' && *q != '<' &&
+             *q != '"' && *q != '\'' && *q != '=' && *q != '`') q++;
+      if (q == v) return NULL;
+    }
+    if (*q != '>' && *q != '/' && !semhtml_espaco(*q)) return NULL;
+  }
 }
 static inline void semhtml_tirar_tags(char *s) {
   char *w = s;

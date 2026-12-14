@@ -17,6 +17,9 @@
 //   8. o rodape "A seguir" da rolagem nao cai sobre o rotulo da secao
 //      seguinte a 130% (a secao mede NV_TELA_H = 1080/escala de texto), e a
 //      base da Orbita (nome, "OK ...", pontos) nao vaza no topo da seguinte.
+//   9. a Orbita do Elenco a 130%: bio e "OK · Filmografia completa" DENTRO
+//      da faixa recortada (antes ficavam em y+860/923, fora dos 831); a 85%
+//      e 100% a geometria e a mesma da base.
 //   bash tests/detail_filme_f02.sh        (SANITIZE=1 para ASan+UBSan)
 #define extras_nota ratingFixture
 #define farolsinal_recomendar recomendarFixture
@@ -216,6 +219,35 @@ static int falaDeEpisodio(const char *s) {
   return strstr(s, "episódio") || strstr(s, "Episódio") || strstr(s, "episode") || strstr(s, "Episode");
 }
 
+static void orbitaElenco(void) {
+  const float escalas[] = { 0.85f, 1.0f, 1.3f };
+  RolElenco m[3];
+  float faixa[3], limite[3], cartao[3];
+  for (int i = 0; i < 3; i++) {
+    gfx_escala_txt_definir(escalas[i]);
+    float ant = gfx_escala_txt_entrar();
+    m[i] = rolagemElencoMede();
+    faixa[i] = NV_TELA_H;
+    limite[i] = NV_TELA_H - NV_SP_TV_SAFE;
+    GfxRect c = rolagemRect(SEC_ELENCO, 0, 0, 0);
+    cartao[i] = c.y + c.h;
+    gfx_escala_sair(ant);
+  }
+  gfx_escala_txt_definir(1.0f);
+  int igual = 1;
+  for (int i = 0; i < 2; i++)
+    igual &= m[i].encolhe == 0 && fabsf(cartao[i] - 706) < .01f && m[i].credito == 734 &&
+             m[i].nome == 770 && m[i].bio == 860 && m[i].dica == 923;
+  CONF(igual, "Orbita do Elenco a 85% e 100%: cartao, credito, nome, bio e dica nos mesmos y da base");
+  CONF(m[2].bio >= 0 && m[2].bioFim <= faixa[2] && m[2].bioFim <= limite[2],
+       "130%: a bio do Elenco fica dentro da faixa recortada (e da area segura)");
+  CONF(m[2].dica >= 0 && m[2].dicaFim <= faixa[2] && m[2].dicaFim <= limite[2],
+       "130%: \"OK · Filmografia completa\" fica dentro da faixa recortada (e da area segura)");
+  CONF(cartao[2] < m[2].credito && m[2].credito < m[2].nome && m[2].nome + 53 < m[2].bio &&
+       m[2].bioFim <= m[2].dica && fabsf(cartao[2] - m[2].cartaoFim) < .01f,
+       "130%: cartao, credito, nome, papel, bio e dica sem sobreposicao (o cartao encolhe junto)");
+}
+
 static void vaziosFilme(void) {
   static const int secoes[] = { SEC_NOTAS, SEC_COMENTARIOS, SEC_FRASES };
   int filmeOk = 1, serieOk = 1, traduzOk = 1;
@@ -246,6 +278,7 @@ int main(void) {
   notasFilme();
   maisFilme();
   inicioAncorado();
+  orbitaElenco();
   vaziosFilme();
   printf("detail_filme_f02: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;
