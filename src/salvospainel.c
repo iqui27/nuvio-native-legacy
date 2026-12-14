@@ -105,13 +105,15 @@
 #define SP_LINHA_PADX   22.0f
 #define SP_LINHA_RAIO   22.0f
 // Keep the summary and title below the top tab row.
-#define SP_KICK_Y      (SP_Y + 112.0f)
-#define SP_TIT_Y       (SP_Y + 138.0f)
+// D1 DA PRANCHA (VdQGs; dono, 14/12/2026): kicker e titulo no topo, as abas
+// em icones NA MESMA LINHA do titulo, alinhadas a direita.
+#define SP_KICK_Y      (SP_Y + 30.0f)
+#define SP_TIT_Y       (SP_Y + 54.0f)
 // ABAS. Elas so existem quando o servico de recomendacoes foi compilado
 // (recomenda_ativo); sem ele o painel e exatamente o que era, sem uma linha a
 // mais de cromo para uma funcao que nao existe naquele pacote.
 // Keep all destinations and tab editing in the same navigation order.
-#define SP_ABAS_Y      (SP_Y + 40.0f)
+#define SP_ABAS_Y      (SP_Y + 52.0f)
 #define SP_ABAS_H        52.0f
 #define SP_ABAS_X       42.0f
 // AR DO FOCO entre o recorte da lista e a primeira linha. A superficie da linha
@@ -123,7 +125,7 @@
 // da linha focada. O recorte fica 12 px abaixo das abas, e o conteudo nasce
 // em 217 do topo do painel, onde o mockup poe a lista.
 #define SP_FOCO_AR      14.0f
-#define SP_LISTA_Y     (SP_Y + 225.0f - SP_FOCO_AR)
+#define SP_LISTA_Y     (SP_Y + 146.0f - SP_FOCO_AR)
 #define SP_LISTA_BASE  (SP_Y + SP_H - 24.0f)
 // A LINHA DE SALVOS: cartaz 2:3 de 64x96 com 18 px de recuo em cima e
 // embaixo, a mesma altura de ritmo das linhas do feed (capa 52x76 e 114). O
@@ -3980,10 +3982,10 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
   float ar, ag, ab, w0;
   int pos, todosTextos = 1, todas = 1;
   float x;
-  if (abasLarguraModo(0, 1) > larguraDisp) todosTextos = 0;
-  if (!todosTextos || abasLarguraModo(1, 1) > larguraDisp) todas = 0;
+  // Sempre icones; so a aba ativa leva a contagem (prancha D1).
+  (void)larguraDisp; todosTextos = 0; todas = 0;
   w0 = abasLarguraModo(todas, todosTextos);
-  x = SP_X + dx + SP_ABAS_X;
+  x = SP_X + dx + SP_W - 24.0f - w0;   // alinhada a direita, na linha do titulo
   ajustes_acento(&ar, &ag, &ab);
   { GfxRect caixa = { x, SP_ABAS_Y, w0, SP_ABAS_H };
     if (ajustes_vidro()) gfx_cor(caixa, 0.5f, 1, 1, 1, .06f * a);
@@ -4017,7 +4019,7 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
     int ativa = !lapis && i == aba;
     int focada = foco == SP_FOCO_ABAS && (lapis ? editLapis : (ativa && !editLapis));
     int cor = focada ? ajustes_tinta_foco() : 255;
-    int mostraTxt = !lapis && (todosTextos || ativa);
+    int mostraTxt = 0;   /* D1: so icones */
     float alfaTxt = focada || ativa ? 1.0f : 0.55f;
     TxtLinha num;
     float w, ic, baseW = 0.0f;
@@ -5960,7 +5962,7 @@ static void desenharPainel(Uint32 agora) {
     xl = (float)trocaDir * SP_TROCA_DESLIZE * (1.0f - tt);
     al = ft; }
   // Reuse the same localized title for the incoming and outgoing animation.
-  { float maxT = SP_INTERNO;
+  { float maxT = temAbas() && !editando ? SP_W - SP_PAD - 24.0f - abasLarguraModo(0, 0) - 20.0f : SP_INTERNO;
     TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO,
                                  tituloAgora(),
                                  SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, editando ? SP_INTERNO : maxT);
