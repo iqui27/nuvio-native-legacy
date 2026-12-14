@@ -1917,8 +1917,10 @@ static int nChips(void) { return aba == SP_ABA_SALVOS ? SPB_N : 1; }
 enum { POP_NADA = 0, POP_ORDEM, POP_GRUPO, POP_ESTILO, POP_SOCIAL, POP_CATS,
        POP_CAT_ACOES, POP_EXCLUIR, POP_MOVER };
 #define POP_MAX (SORG_CAT_MAX + 4)
-#define POP_LINHA_H   64.0f
-#define POP_LINHA_VAO  8.0f
+#define POP_LINHA_H   52.0f   /* D3 Nbd3m: opcao 328x52, passo 58 */
+#define POP_LINHA_VAO  6.0f
+static GfxRect popChipR;      /* o chip dono do pop (D3: o pop nasce dele) */
+static int popDoChip, popChipPedido;
 #define POP_VISIVEIS   8
 typedef struct {
   char rot[SORG_NOME_MAX + 40];
@@ -1955,6 +1957,7 @@ static int contaNaCategoria(int id) {
 }
 
 static void popAbrir(int tipo) {
+  popDoChip = popChipPedido; popChipPedido = 0;
   int i, k;
   char b[SORG_NOME_MAX + 40];
   pop = tipo;
@@ -2110,6 +2113,7 @@ static void popEvento(const SDL_Event *e) {
 
 // OK numa pilula da barra.
 static void chipOk(void) {
+  popChipPedido = 1;
   if (aba == SP_ABA_SOCIAL) { popAbrir(POP_SOCIAL); return; }
   switch (barraFoco) {
     case SPB_ORDEM:  popAbrir(POP_ORDEM);  break;
@@ -2122,6 +2126,7 @@ static void chipOk(void) {
       else popAbrir(POP_CATS);
       break;
   }
+  popChipPedido = 0;
 }
 
 // O que o teclado devolveu. Chamado por quadro enquanto ha pedido pendente.
@@ -4280,6 +4285,7 @@ static void desenhaBarra(float dx, float a) {
       ix = x + padX;
     }
     if (spPont) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroChip, NULL, k, 0);
+    if (k == barraFoco) popChipR = r;
     botaoSup(r, 0.5f, f, a);
     if (icone) {
       float ic = anim_mistura(.85f * 243.0f / 255.0f, tinta, v);
@@ -4346,33 +4352,35 @@ static void desenhaPop(float a) {
   e = anim_suave(popEntrada) * a;
   vis = popN < POP_VISIVEIS ? popN : POP_VISIVEIS;
   janela = (float)vis * (POP_LINHA_H + POP_LINHA_VAO) - POP_LINHA_VAO;
-  topoL = popSub[0] ? 118.0f : 84.0f;
-  w = SP_W - 80.0f;
-  h = topoL + janela + 28.0f;
-  x = SP_X + 40.0f;
-  y = SP_Y + (SP_H - h) * 0.42f + (1.0f - e) * 18.0f;
-  gfx_cor((GfxRect){ SP_X, SP_Y, SP_W, SP_H }, SP_RAIO / SP_W, 0.0f, 0.0f, 0.0f, 0.50f * e);
-  // A ESCOLHA E UMA ILHA por cima da ilha do painel: o mesmo material, um
-  // degrau mais clara no solido para se separar dele sem aro.
+  // D3 (Nbd3m): POP de 360 (raio 20, #1B2029, aro branco 14 %, sombra 0,20
+  // blur 60 a 40 %) logo abaixo do chip dono (8 de ar), cabecalho 16/500
+  // #C1CBD9 em +16, opcoes 328x52 em pilula a partir de +41, passo 58, texto
+  // 21/600, check de 20 na marcada. Nasce do chip: 0,96 -> 1 e fade (200 ms);
+  // reduzido, so o fade. Sem chip dono (Mover, Excluir...), centrado.
+  topoL = 41.0f + (popSub[0] ? 26.0f : 0.0f);
+  w = 360.0f;
+  h = topoL + janela + 16.0f;
+  if (popDoChip && popChipR.w > 0.0f) { x = popChipR.x; y = popChipR.y + popChipR.h + 8.0f; }
+  else { x = SP_X + (SP_W - w) * 0.5f; y = SP_Y + (spAltura() - h) * 0.42f; }
+  if (y + h > SP_Y + spAltura() - 24.0f) y = SP_Y + spAltura() - 24.0f - h;
+  // A lista de tras esmaece (45 %).
+  gfx_cor((GfxRect){ SP_X, SP_Y + 200.0f, SP_W, spAltura() - 200.0f }, 0.0f, 0x14 / 255.0f, 0x17 / 255.0f, 0x1D / 255.0f, 0.55f * e);
+  { float k = ajustes_animacoes_reduzidas() ? 1.0f : 0.96f + 0.04f * anim_suave(popEntrada);
+    float cx = popDoChip ? x : x + w * 0.5f;
+    x = cx + (x - cx) * k; y = y + (1.0f - k) * -10.0f; w *= k; h *= k; }
   { GfxRect r = { x, y, w, h };
-    const int vid = ajustes_vidro();
-    gfx_rect((GfxRect){ x - 18.0f, y - 8.0f, w + 36.0f, h + 40.0f }, 0, GFX_SOMBRA,
-             1.0f, 0, 0, 0.5f, 0, 0, 0, .42f * e);
-    if (vid) gfx_vidro_folha(r, 28.0f / h, e);
-    else gfx_cor(r, 28.0f / h, .098f, .102f, .118f, .99f * e);
-    if (!vid) gfx_luz_canto(r, 28.0f / h, w * .25f, -h * .25f, w * .9f, 1, 1, 1, .04f * e); }
-  // O TEXTO NA ESCALA DA ILHA: titulo 24 semibold, apoio 19 a 62 %, opcoes
-  // 24 regular a 88 % (branco cheio na focada).
-  { TxtLinha t = txtIlha(TXT_ILHA_NOME, popTitulo, w - 64.0f);
-    txt_desenhar_alpha(t, x + 32.0f, y + 26.0f, e); }
+    gfx_rect((GfxRect){ x - 30.0f, y - 10.0f, w + 60.0f, h + 80.0f }, 0, GFX_SOMBRA,
+             1.0f, 0, 0, 0.5f, 0, 0, 0, .40f * e);
+    gfx_cor(r, 20.0f / h, 0x1B / 255.0f, 0x20 / 255.0f, 0x29 / 255.0f, e);
+    gfx_anel(r, 20.0f / h, 1.0f, 1, 1, 1, 0.141f * e); }
+  { TxtLinha t = txt_linha_corta(TXT_M6_CAP_FORTE, popTitulo, 0xC1, 0xCB, 0xD9, 255, w - 32.0f);
+    txt_desenhar_alpha(t, x + 16.0f, y + 16.0f, e); }
   if (popSub[0]) {
-    TxtLinha t = txtIlha(TXT_ILHA_SUB, popSub, w - 64.0f);
-    txt_desenhar_alpha(t, x + 32.0f, y + 66.0f, e * 0.62f);
+    TxtLinha t = txt_linha_corta(TXT_M6_CAP_FORTE, popSub, 0xC1, 0xCB, 0xD9, 255, w - 32.0f);
+    txt_desenhar_alpha(t, x + 16.0f, y + 42.0f, e * 0.7f);
   }
-  // Com icone em alguma opcao, todas reservam a coluna dele: texto alinhado
-  // numa coluna so, como num menu, e nao em degraus.
   { int k; algumIcone = 0; for (k = 0; k < popN; k++) if (popL[k].icone) algumIcone = 1; }
-  gfx_recorte(x, y + topoL - 8.0f, w, janela + 16.0f);
+  gfx_recorte(x, y + topoL - 4.0f, w, janela + 8.0f);
 #ifdef NV_TOUCH_UI
   toquerol_vincular(&toquePop, (GfxRect){x, y + topoL, w, janela}, gfx_escala(),
                    0, popN * (POP_LINHA_H + POP_LINHA_VAO) - POP_LINHA_VAO - janela, 1, &popRol);
@@ -4380,34 +4388,23 @@ static void desenhaPop(float a) {
 #endif
   for (i = 0; i < popN; i++) {
     float ry = y + topoL + (float)i * (POP_LINHA_H + POP_LINHA_VAO) - popRol;
-    float f = popAnim[i], v = focoTexto(f), tx = x + 44.0f;
-    int tf = ajustes_tinta_foco();
-    float tinta = ajustes_acento_tinta(NULL, NULL, NULL);
-    GfxRect r = { x + 20.0f, ry, w - 40.0f, POP_LINHA_H };
-    if (ry + POP_LINHA_H < y + topoL - 8.0f || ry > y + topoL + janela + 8.0f) continue;
+    float f = popAnim[i], tx = x + 32.0f;
+    GfxRect r = { x + 16.0f, ry, w - 32.0f, POP_LINHA_H };
+    if (ry + POP_LINHA_H < y + topoL - 4.0f || ry > y + topoL + janela + 4.0f) continue;
 #ifdef NV_TOUCH_UI
     if (e > .99f) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, y + topoL, y + topoL + janela, toquePopFocar, toquePopOk, i, 0);
 #endif
-    if (f > 0.01f) superficieItem(r, SP_LINHA_RAIO / POP_LINHA_H, f, e);
-    if (popL[i].icone) {
-      float ic = anim_mistura(200.0f / 255.0f, tinta, v);
-      gfx_icone((GfxRect){ tx, ry + (POP_LINHA_H - 24.0f) * 0.5f, 24.0f, 24.0f },
-                popL[i].icone, ic, ic, ic, e);
+    if (f > 0.01f) {
+      gfx_cor(r, 0.5f, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, f * e);
+      spAroFoco(r, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, f * e);
     }
-    if (algumIcone) tx += 38.0f;
-    { TxtLinha rp = txtIlha(TXT_ILHA_CORPO, popL[i].rot, w - 160.0f);
-      TxtLinha fo = txt_linha_corta(TXT_ILHA_CORPO, popL[i].rot, 255, 255, 255, 255, w - 160.0f);
-      float fv = focoVisual(f);
-      (void)tf;
-      txt_desenhar_alpha(rp, tx, ry + (POP_LINHA_H - (float)rp.h) * 0.5f, e * 0.88f * (1.0f - fv));
-      txt_desenhar_alpha(fo, tx, ry + (POP_LINHA_H - (float)fo.h) * 0.5f, e * fv); }
-    if (popL[i].marcado) {
-      float ar, ag, ab;
-      ajustes_acento(&ar, &ag, &ab);
-      if (v > 0.5f) ar = ag = ab = tinta;
-      gfx_icone((GfxRect){ r.x + r.w - 52.0f, ry + (POP_LINHA_H - 26.0f) * 0.5f, 26.0f, 26.0f },
-                "check", ar, ag, ab, e);
-    }
+    if (popL[i].icone) gfx_icone((GfxRect){ tx, ry + (POP_LINHA_H - 20.0f) * 0.5f, 20.0f, 20.0f },
+                                 popL[i].icone, 1, 1, 1, e);
+    if (algumIcone) tx += 30.0f;
+    { TxtLinha t = txt_linha_corta(TXT_G21B, i18n(popL[i].rot), 255, 255, 255, 255, r.x + r.w - 44.0f - tx);
+      txt_desenhar_alpha(t, tx, ry + (POP_LINHA_H - (float)t.h) * 0.5f, e); }
+    if (popL[i].marcado)
+      gfx_icone((GfxRect){ r.x + r.w - 36.0f, ry + (POP_LINHA_H - 20.0f) * 0.5f, 20.0f, 20.0f }, "aj_check", 1, 1, 1, e);
   }
   gfx_sem_recorte();
 }
