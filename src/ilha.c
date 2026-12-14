@@ -1420,12 +1420,48 @@ static void desenharAviso(const Aviso *v, GfxRect r, float a) {
 // desenharConteudo — medida e desenho sempre no mesmo quadro.
 static TxtLinha atvDetLinha;
 static float atvDetalhesW;
+// O PEDIDO DO SENSE NA PILULA (Fluxo 04 I1/I2): marca do Sense + o pedido
+// (pensando) ou o resumo com o chip OK (pronto), ou a nuvem cortada (erro),
+// antes da hora, com o divisor. A hora e o avatar ficam onde estavam.
+extern __attribute__((weak)) int senseui_ilha_estado(char *txt, size_t tam);
+static int senseEst;
+static char senseTxt[120];
+static TxtLinha senseLin;
+static float sensePrefixoW(void) {
+  senseEst = senseui_ilha_estado ? senseui_ilha_estado(senseTxt, sizeof senseTxt) : 0;
+  if (!senseEst) return 0.0f;
+  if (senseEst == 3) return 36.0f + 16.0f + 1.0f + 16.0f;
+  senseLin = txt_linha_corta(TXT_BODY, senseTxt, 0xF3, 0xF2, 0xEF, 255, 300.0f);
+  return 32.0f + 12.0f + (float)senseLin.w + (senseEst == 2 ? 12.0f + 42.0f : 0.0f) + 16.0f + 1.0f + 16.0f;
+}
+static void sensePrefixo(float x, float yc, float a) {
+  if (!senseEst) return;
+  if (senseEst == 3) {
+    gfx_cor((GfxRect){ x, yc - 18.0f, 36.0f, 36.0f }, 0.5f, 1, 1, 1, 0.08f * a);
+    gfx_icone((GfxRect){ x + 8.0f, yc - 10.0f, 20.0f, 20.0f }, "aj_cloud-off", 0.85f, 0.87f, 0.9f, a);
+    gfx_cor((GfxRect){ x + 52.0f, yc - 14.0f, 1.0f, 28.0f }, 0.0f, 1, 1, 1, 0.14f * a);
+    return;
+  }
+  gfx_cor((GfxRect){ x, yc - 16.0f, 32.0f, 32.0f }, 0.5f, 0.36f, 0.50f, 0.95f, a);
+  gfx_icone((GfxRect){ x + 6.0f, yc - 10.0f, 20.0f, 20.0f }, "aj_sparkle", 1, 1, 1, a);
+  x += 44.0f;
+  txt_desenhar_alpha(senseLin, x, yc - (float)senseLin.h * 0.5f, a);
+  x += (float)senseLin.w;
+  if (senseEst == 2) {
+    TxtLinha ok = txt_linha(TXT_CAPTION2, "OK", 0xF3, 0xF2, 0xEF, 255);
+    GfxRect c = { x + 12.0f, yc - 15.0f, 42.0f, 30.0f };
+    gfx_cor(c, 0.5f, 1, 1, 1, 0.12f * a);
+    txt_desenhar_alpha(ok, c.x + (c.w - (float)ok.w) * 0.5f, yc - (float)ok.h * 0.5f, a);
+    x += 54.0f;
+  }
+  gfx_cor((GfxRect){ x + 16.0f, yc - 14.0f, 1.0f, 28.0f }, 0.0f, 1, 1, 1, 0.14f * a);
+}
 static float larguraConteudo(int m, TxtLinha *t1, TxtLinha *t2) {
   float w;
   t1->w = t1->h = 0; t2->w = t2->h = 0;
   if (m == M_RELOGIO) {
     *t1 = txt_linha(clockSettings?TXT_ILHA_NOME:TXT_PG_RELOGIO, hora, 244, 245, 248, 255);
-    return (float)t1->w + (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f) + (clockProfile ? 54.0f : 0);
+    return sensePrefixoW() + (float)t1->w + (pontoEnquete ? 12.0f + PONTO_ENQ : 0.0f) + (clockProfile ? 54.0f : 0);
   }
   if (atvV2 && clockSettings && layout_tv_ativo() && !atvIcone[0]) {
     *t1 = txt_linha_corta(TXT_BODY, atvTexto, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, NV_ILHA_TEXTO_MAX);
@@ -1485,6 +1521,13 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
     desempenho_corpo_tam(dsMostra, &bw, &bh);
     if (bh > 0.0f) yc = r.y + NV_ILHA_H * 0.5f;
     x = dsMostra == DS_GRANDE ? r.x + 28.0f : r.x + (r.w - cw - dw) * 0.5f;
+    { float pw = senseEst ? (senseEst == 3 ? 69.0f : 32.0f + 12.0f + (float)senseLin.w + (senseEst == 2 ? 54.0f : 0.0f) + 33.0f) : 0.0f;
+      if (senseEst == 1) {   /* Pensando: a faixa de luz de 12 px no pe da pilula */
+        int red = ajustes_animacoes_reduzidas();
+        gfx_sense_fluxo(r, r.h * 0.5f, red ? 0.0f : (float)agora * 0.00085f, 3, 0.30f * a);
+      }
+      sensePrefixo(x, yc, a);
+      x += pw; cw -= pw; }
     txt_desenhar_alpha(t1, x, yc - (float)t1.h * 0.5f, a);
     if (pontoEnquete) {
       float cr, cg, cb;

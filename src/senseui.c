@@ -149,6 +149,10 @@ typedef struct {
 
 static SenseUi S;
 static int daDock, voltarDock;
+// RECOLHIDO (I1): Voltar em Pensando/Pronto fecha o overlay e o pedido segue;
+// a pilula do relogio mostra o estado ate o usuario reabrir ou o pedido
+// acabar em Livre.
+static int recolhida;
 static float revelarDock = 1;
 static int acaoEHero(const SenseBloco *bl);
 static int acaoTemProgresso(const SenseBloco *bl);
@@ -480,6 +484,7 @@ static void verificarTrocaPerfilSessao(int fecharSeAberto) {
   S.idlePag = 0;
   S.nTargs = 0;
   S.foco = 0;
+  recolhida = 0;   /* I1-05: troca de perfil descarta o pedido recolhido */
   if (fecharSeAberto) {
     daDock = voltarDock = 0;
     S.aberta = 0;
@@ -560,6 +565,25 @@ static int alvoInicialCena(void) {
   return 0;
 }
 
+// O ESTADO NA PILULA DO RELOGIO (I1/I2): 0 nada, 1 pensando, 2 pronto
+// (aguarda OK), 3 erro. `txt` recebe o pedido (pensando) ou o resumo (pronto).
+int senseui_ilha_estado(char *txt, size_t tam) {
+  SenseResposta r;
+  SenseEstado e;
+  if (txt && tam) txt[0] = 0;
+  if (S.aberta || !recolhida) return 0;
+  e = senseacao_estado(&r);
+  if (e == SENSE_EST_LIVRE) { recolhida = 0; return 0; }
+  if (e == SENSE_EST_PENSANDO) { if (txt) copiarTxtUi(txt, tam, S.frase); return 1; }
+  if (e == SENSE_EST_ERRO) return 3;
+  if (txt) {
+    int nt = 0;
+    for (int b = 0; b < r.nBlocos; b++) nt += r.blocos[b].nTitulos;
+    if (nt > 0) snprintf(txt, tam, i18n(nt == 1 ? "%d título" : "%d títulos"), nt);
+    else copiarTxtUi(txt, tam, r.fala[0] ? r.fala : i18n("Resposta pronta"));
+  }
+  return 2;
+}
 void senseui_abrir_dock(void) {
   senseui_abrir(1);
   daDock = 1;
@@ -573,6 +597,7 @@ int senseui_voltou_dock(void) {
 }
 void senseui_abrir(int iniciarOuvindo) {
   daDock = voltarDock = 0;
+  recolhida = 0;
   revelarDock = 1;
   verificarTrocaPerfilSessao(0);
   S.aberta = 1;
@@ -1708,6 +1733,7 @@ void senseui_evento(const SDL_Event *e) {
 
   if (nv_tecla_voltar(e)) {
     voltarDock = daDock && S.est == SENSE_EST_LIVRE && S.aberta;
+    recolhida = S.est == SENSE_EST_PENSANDO || S.est == SENSE_EST_PRONTO || S.est == SENSE_EST_ERRO;
     senseui_fechar();
     if (voltarDock) S.alpha = 0;
     return;

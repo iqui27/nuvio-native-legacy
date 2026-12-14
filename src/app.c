@@ -5782,7 +5782,8 @@ static void fonteEmFoco(const Stream *s) {
 }
 
 static void onSegurarIlha(void) {
-  if (ajustes_segurar_ilha() == 0) senseui_abrir(1);
+  // O atalho reabre o alvo da ilha (pedido recolhido) e nunca cancela.
+  if (ajustes_segurar_ilha() == 0) senseui_abrir(senseui_ilha_estado(NULL, 0) ? 0 : 1);
   else central_abrir();
 }
 
@@ -6715,6 +6716,14 @@ void app_evento(const SDL_Event *e) {
   // o teclado todo, por cima do player, das folhas e das ilhas.
   // A CENTRAL DE CONTROLE e o NUVIO SENSE OVERLAY (central.h / senseui.h):
   // abertos, comem o teclado todo por cima do player, das folhas e das ilhas.
+  // I1-02: com uma resposta pronta recolhida na pilula, um OK NOVO na Home
+  // reabre a resposta (e nao dispara a ficha sob o foco).
+  if (!senseui_aberto() && e->type == SDL_KEYDOWN && !e->key.repeat &&
+      (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER) &&
+      app_home_recebe_teclas() && senseui_ilha_estado(NULL, 0) == 2) {
+    senseui_abrir(0);
+    return;
+  }
   if (senseui_aberto()) {
     senseui_evento(e);
     if (senseui_voltou_dock()) spainel_retomar_sense();

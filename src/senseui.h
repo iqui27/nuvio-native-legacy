@@ -16,6 +16,9 @@ void senseui_abrir(int iniciarOuvindo);
 void senseui_abrir_dock(void);
 void senseui_revelar_dock(float alfa);
 int senseui_voltou_dock(void);
+// I1/I2: o estado do pedido recolhido para a pilula do relogio (0 nada,
+// 1 pensando, 2 pronto aguardando OK, 3 erro) e o texto a mostrar.
+int senseui_ilha_estado(char *txt, size_t tam);
 void senseui_abrir_frase(const char *frase);
 void senseui_abrir_pedido(SensePedidoLocal pedido);
 void senseui_fechar(void);
