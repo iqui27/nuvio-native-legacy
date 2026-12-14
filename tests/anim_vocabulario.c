@@ -24,6 +24,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "anim.h"
+#include "animdt.h"
 
 static int falhas, passou;
 #define CHECK(c, ...) do { if (c) passou++; else { printf("FALHA: " __VA_ARGS__); printf("\n"); falhas++; } } while (0)
@@ -105,6 +106,7 @@ static void testeInvariancia(void) {
     { "ctxmenu.c opsScroll .28 -> 19.7", 0.28, 19.7 },
     { "ctxmenu.c infoH .22 -> 14.9", 0.22, 14.9 },
     { "avisos.c rol .25 -> 17.3", 0.25, 17.3 },
+    { "ilha.c atvBarraA .14 -> 9.05", 0.14, 9.05 },
   };
   for (size_t i = 0; i < sizeof conv / sizeof conv[0]; i++) {
     CHECK(invariante(conv[i].onde, adMola, conv[i].k), "%s depende de fps", conv[i].onde);
@@ -149,10 +151,11 @@ typedef struct { char *s; size_t n; } Texto;
 static int lerArquivo(const char *caminho, Texto *t) {
   FILE *f = fopen(caminho, "rb");
   if (!f) return 0;
-  fseek(f, 0, SEEK_END);
+  if (fseek(f, 0, SEEK_END)) { fclose(f); return 0; }
   long n = ftell(f);
-  fseek(f, 0, SEEK_SET);
+  if (n < 0 || fseek(f, 0, SEEK_SET)) { fclose(f); return 0; }
   t->s = (char *)malloc((size_t)n + 1);
+  if (!t->s) { fclose(f); return 0; }
   t->n = fread(t->s, 1, (size_t)n, f);
   t->s[t->n] = 0;
   fclose(f);
@@ -220,19 +223,6 @@ static int literalFracao(const char *s, size_t i, double *valor) {
   *valor = v;
   return 1;
 }
-// Existe `-` no nivel de dentro dos parenteses de [abre, fecha]?
-static int temMenos(const char *s, size_t abre, size_t fecha) {
-  for (size_t i = abre + 1; i < fecha; i++) if (s[i] == '-' && s[i + 1] != '>') return 1;
-  return 0;
-}
-// Inicio e fim da instrucao que contem `pos` (da ultima ; { } ate a proxima ;).
-static void instrucao(const char *s, size_t pos, size_t *ini, size_t *fim) {
-  size_t a = pos;
-  while (a > 0 && s[a - 1] != ';' && s[a - 1] != '{' && s[a - 1] != '}') a--;
-  size_t b = pos;
-  while (s[b] && s[b] != ';') b++;
-  *ini = a; *fim = b;
-}
 static int contem(const char *s, size_t a, size_t b, const char *agulha) {
   size_t m = strlen(agulha);
   for (size_t i = a; i + m <= b; i++) if (!strncmp(s + i, agulha, m)) return 1;
@@ -255,45 +245,114 @@ static int permitidaFracao(const char *caminho) {
 }
 
 static int achados;
+static int silencio;
 
 static void relata(const char *caminho, const Texto *t, size_t pos, const char *msg) {
-  printf("  LINT %s:%d: %s\n", caminho, linhaDe(t->s, pos), msg);
+  if (!silencio) printf("  LINT %s:%d: %s\n", caminho, linhaDe(t->s, pos), msg);
   achados++;
 }
 
-// `x += (alvo - x) * 0.NNf` e `x = x + (alvo - x) * 0.NNf` sem dt: passo fixo.
+// Identificador INTEIRO `palavra` em s[a..b): `width` nao contem o token `dt`.
+static int temToken(const char *s, size_t a, size_t b, const char *palavra) {
+  size_t m = strlen(palavra);
+  for (size_t i = a; i + m <= b; i++) {
+    if (strncmp(s + i, palavra, m)) continue;
+    if (i > a && identCh(s[i - 1]) && identCh(palavra[0])) continue;
+    if (i + m < b && identCh(s[i + m]) && identCh(palavra[m - 1])) continue;
+    return 1;
+  }
+  return 0;
+}
+// Constante de ponto flutuante logo ANTES de um `*` que antecede s[abre] (forma `0.14f * (a - x)`).
+static int literalAntes(const char *s, size_t abre, size_t piso, double *valor) {
+  size_t i = abre;
+  while (i > piso && isspace((unsigned char)s[i - 1])) i--;
+  if (i == piso || s[i - 1] != '*') return 0;
+  i--;
+  while (i > piso && isspace((unsigned char)s[i - 1])) i--;
+  size_t fim = i;
+  while (i > piso && (isdigit((unsigned char)s[i - 1]) || s[i - 1] == '.' || s[i - 1] == 'f' || s[i - 1] == 'F')) i--;
+  if (i == fim || (i > piso && identCh(s[i - 1]))) return 0;
+  char tmp[48];
+  size_t n = fim - i;
+  if (n >= sizeof tmp) return 0;
+  memcpy(tmp, s + i, n);
+  tmp[n] = 0;
+  if (!strchr(tmp, '.')) return 0;
+  *valor = strtod(tmp, NULL);
+  return 1;
+}
+// `-` binario (subtracao) dentro de s[abre+1..fecha)?
+static int temSubtracao(const char *s, size_t abre, size_t fecha) {
+  for (size_t i = abre + 1; i < fecha; i++) {
+    if (s[i] != '-' || s[i + 1] == '>' || s[i + 1] == '=' || s[i - 1] == '-') continue;
+    size_t q = i;
+    while (q > abre + 1 && isspace((unsigned char)s[q - 1])) q--;
+    if (q > abre + 1 && (identCh(s[q - 1]) || s[q - 1] == ')' || s[q - 1] == ']' || s[q - 1] == '.')) return 1;
+  }
+  return 0;
+}
+
+// Uma instrucao [a, b): `L = ... (alvo - L) * 0.NNf ...`, `L += (alvo - L) * 0.NNf`,
+// ternario (`L = cond ? alvo : L + (alvo - L) * 0.NNf`) ou `0.NNf * (alvo - L)`,
+// sem `dt`, `expf` nem anim_mola*. O `L` (lado esquerdo) tem de reaparecer dentro
+// do parentese da diferenca: e isso que separa animacao de layout.
+static void lintInstrucao(const char *caminho, const Texto *t, size_t a, size_t b) {
+  const char *s = t->s;
+  int profundidade = 0;
+  size_t igual = b;
+  for (size_t k = a; k < b; k++) {
+    char c = s[k];
+    if (c == '(' || c == '[') profundidade++;
+    else if (c == ')' || c == ']') profundidade--;
+    else if (c == '=' && profundidade == 0 && s[k + 1] != '=' && k > a && !strchr("=!<>", s[k - 1])) { igual = k; break; }
+  }
+  if (igual == b) return;
+  size_t fimL = igual;
+  if (strchr("+-*/%&|^", s[igual - 1])) fimL--;
+  while (fimL > a && isspace((unsigned char)s[fimL - 1])) fimL--;
+  size_t iniL = fimL;
+  while (iniL > a) {
+    char c = s[iniL - 1];
+    if (c == ']') {
+      int n = 0;
+      while (iniL > a) { iniL--; if (s[iniL] == ']') n++; else if (s[iniL] == '[' && --n == 0) break; }
+    } else if (identCh(c) || c == '.' || c == '*' || (c == '>' && iniL > a + 1 && s[iniL - 2] == '-')) {
+      iniL -= (c == '>') ? 2 : 1;
+    } else break;
+  }
+  if (iniL == fimL) return;
+  char lhs[160];
+  size_t nl = fimL - iniL;
+  if (nl >= sizeof lhs) return;
+  memcpy(lhs, s + iniL, nl);
+  lhs[nl] = 0;
+  if (temToken(s, a, b, "dt") || temToken(s, a, b, "expf") || contem(s, a, b, "anim_mola")) return;
+  for (size_t p = igual + 1; p < b; p++) {
+    if (s[p] != '(') continue;
+    size_t fecha = fechaParen(s, p);
+    if (fecha == p || fecha >= b || !temSubtracao(s, p, fecha) || !temToken(s, p, fecha, lhs)) continue;
+    double c;
+    size_t j = pulaEsp(s, fecha + 1);
+    int achou = (s[j] == '*' && literalFracao(s, j + 1, &c)) || literalAntes(s, p, igual + 1, &c);
+    if (!achou || c <= 0.0 || c >= 1.0 || c == 0.5) continue;   // .5: centralizar, layout
+    char msg[160];
+    snprintf(msg, sizeof msg, "fracao fixa %.3g por quadro sem dt (use anim_mola(x, alvo, dt, K))", c);
+    if (!silencio) printf("  LINT %s:%d: %s\n", caminho, linhaDe(s, p), msg);
+    achados++;
+    return;
+  }
+}
+
 static void lintFracao(const char *caminho, const Texto *t) {
   const char *s = t->s;
   if (permitidaFracao(caminho)) return;
-  for (size_t i = 0; s[i]; i++) {
-    size_t abre = 0;
-    if (s[i] == '+' && s[i + 1] == '=') abre = pulaEsp(s, i + 2);
-    else if (s[i] == '=' && s[i + 1] != '=' && i > 0 && !strchr("=!<>+-*/%&|^", s[i - 1])) {
-      // x = x + ( ... ): o lado esquerdo reaparece depois do `=`.
-      size_t fimL = i;
-      while (fimL > 0 && isspace((unsigned char)s[fimL - 1])) fimL--;
-      size_t iniL = fimL;
-      while (iniL > 0 && (identCh(s[iniL - 1]) || strchr(".>[]*-", s[iniL - 1]))) iniL--;
-      size_t m = fimL - iniL;
-      size_t j = pulaEsp(s, i + 1);
-      if (m == 0 || strncmp(s + j, s + iniL, m)) continue;
-      j = pulaEsp(s, j + m);
-      if (s[j] != '+') continue;
-      abre = pulaEsp(s, j + 1);
-    } else continue;
-    if (s[abre] != '(') continue;
-    size_t fecha = fechaParen(s, abre);
-    if (fecha == abre || !temMenos(s, abre, fecha)) continue;
-    size_t j = pulaEsp(s, fecha + 1);
-    double c;
-    if (s[j] != '*' || !literalFracao(s, j + 1, &c)) continue;
-    if (c == 0.5 || c >= 1.0) continue;   // centralizar / meio a meio: layout, nao animacao
-    size_t a, b;
-    instrucao(s, i, &a, &b);
-    if (contem(s, a, b, "expf") || contem(s, a, b, "anim_mola") || contem(s, a, b, "dt")) continue;
-    char msg[160];
-    snprintf(msg, sizeof msg, "fracao fixa %.3g por quadro sem dt (use anim_mola(x, alvo, dt, K))", c);
-    relata(caminho, t, i, msg);
+  size_t a = 0;
+  for (size_t i = 0;; i++) {
+    if (s[i] && s[i] != ';' && s[i] != '{' && s[i] != '}') continue;
+    if (i > a) lintInstrucao(caminho, t, a, i);
+    if (!s[i]) break;
+    a = i + 1;
   }
 }
 
@@ -320,8 +379,8 @@ static int terminaCom(const char *s, const char *fim) {
 
 static void lintTokens(const char *caminho, const Texto *t) {
   const char *s = t->s;
-  static const struct { const char *prim; int ehMola2; } prim[] = { { "anim_mola2", 1 }, { "anim_mola", 0 } };
-  for (int p = 0; p < 2; p++) {
+  static const struct { const char *prim; int ehMola2; } prim[] = { { "anim_mola2_reduzida", 1 }, { "anim_mola2", 1 }, { "anim_mola", 0 } };
+  for (int p = 0; p < 3; p++) {
     size_t m = strlen(prim[p].prim);
     for (size_t i = 0; s[i]; i++) {
       if (strncmp(s + i, prim[p].prim, m) || (i > 0 && identCh(s[i - 1]))) continue;
@@ -339,7 +398,7 @@ static void lintTokens(const char *caminho, const Texto *t) {
               if (++pendencias[q] <= pendente[q].n) tolerado = 1;
             }
           if (tolerado) {
-            printf("  PENDENTE (outra PR) %s:%d: %s com %s\n", caminho, linhaDe(s, i), prim[p].prim, proibidos[k]);
+            if (!silencio) printf("  PENDENTE (outra PR) %s:%d: %s com %s\n", caminho, linhaDe(s, i), prim[p].prim, proibidos[k]);
           } else {
             char msg[160];
             snprintf(msg, sizeof msg, "%s com token de %s (%s)", prim[p].prim,
@@ -385,6 +444,7 @@ static void lintRelogio(const char *raiz) {
     int perf = contem(t.s, ini, fim, "SDL_GetPerformanceCounter") && contem(t.s, ini, fim, "SDL_GetPerformanceFrequency");
     CHECK(!ticks, "%s: o dt de %s usa SDL_GetTicks (ms inteiros)", caminho, alvo[i].assinatura);
     CHECK(perf, "%s: o dt de %s nao usa SDL_GetPerformanceCounter/Frequency", caminho, alvo[i].assinatura);
+    CHECK(contem(t.s, ini, fim, "anim_dt_contador"), "%s: o dt de %s nao usa anim_dt_contador (freq == 0 / agora < ult)", caminho, alvo[i].assinatura);
     free(t.s);
   }
 }
@@ -430,10 +490,99 @@ static void testeLint(const char *raiz) {
   printf("  %d arquivos varridos\n", arquivosVarridos);
 }
 
+
+// --------------------------------------------- o proprio lint e testado -----
+static int lintAmostra(void (*lint)(const char *, const Texto *), const char *codigo) {
+  Texto t;
+  t.n = strlen(codigo);
+  t.s = (char *)malloc(t.n + 1);
+  memcpy(t.s, codigo, t.n + 1);
+  limpar(t.s, t.n);
+  int antes = achados;
+  silencio = 1;
+  lint("amostra.c", &t);
+  silencio = 0;
+  free(t.s);
+  int novos = achados - antes;
+  achados = antes;
+  return novos;
+}
+static void testeLintSeAutoTesta(void) {
+  printf("[c0] o lint pega o que deve (e so isso)\n");
+  static const struct { const char *codigo; int esperado; const char *nome; } fracao[] = {
+    { "void f(void){ x += (alvo - x) * 0.35f; }", 1, "x += (alvo - x) * .35" },
+    { "void f(void){ x = x + (alvo - x) * .14f; }", 1, "x = x + (alvo - x) * .14" },
+    { "void f(void){ x = quieto ? alvo : x + (alvo - x) * 0.14f; }", 1, "ternario" },
+    { "void f(void){ x = quieto ? alvo : 0.14f * (alvo - x) + x; }", 1, "forma comutada" },
+    { "void f(void){ x += 0.2f * (alvo - x); }", 1, "x += 0.2f * (alvo - x)" },
+    { "void f(void){ r->x += (alvo - r->x) * 0.3f; }", 1, "lado esquerdo r->x" },
+    { "void f(void){ v[i] += (alvo - v[i]) * 0.3f; }", 1, "lado esquerdo v[i]" },
+    { "void f(void){ int width; x += (alvo - x) * 0.3f + width; }", 1, "`width` nao burla o token dt" },
+    { "void f(void){ int edit, updtime; x += (alvo - x) * 0.3f * edit; }", 1, "`edit` nao burla o token dt" },
+    { "void f(float dt){ x += (alvo - x) * 0.3f * dt; }", 0, "token dt inteiro isenta" },
+    { "void f(void){ x += (alvo - x) * (1.0f - expf(-9.0f * t)); }", 0, "expf isenta" },
+    { "void f(void){ x = anim_mola(x, alvo, dt, 9.0f); }", 0, "anim_mola isenta" },
+    { "void f(void){ y += (alvo - h) * .5f; }", 0, "centralizar (.5) e layout" },
+    { "void f(void){ y += (a - b) * 0.3f; }", 0, "o lado esquerdo nao esta na diferenca" },
+    { "void f(void){ /* x += (alvo - x) * 0.35f; */ }", 0, "comentario" },
+    { "void f(void){ s = \"x += (alvo - x) * 0.35f;\"; }", 0, "literal de string" },
+  };
+  for (size_t i = 0; i < sizeof fracao / sizeof fracao[0]; i++) {
+    int n = lintAmostra(lintFracao, fracao[i].codigo);
+    CHECK(n == fracao[i].esperado, "lintFracao '%s': %d achado(s), esperava %d", fracao[i].nome, n, fracao[i].esperado);
+  }
+  static const struct { const char *codigo; int esperado; const char *nome; } tokens[] = {
+    { "void f(void){ a = anim_mola2(&v, a, b, dt, T21_FOCO); }", 1, "anim_mola2 com T21_FOCO" },
+    { "void f(void){ a = anim_mola(a, b, dt, T21_SCROLL); }", 1, "anim_mola com T21_SCROLL" },
+    { "void f(void){ a = anim_mola2_reduzida(&v, a, b, dt, NV_MOLA_FOCO, 0); }", 1, "anim_mola2_reduzida com NV_MOLA_FOCO" },
+    { "void f(void){ a = anim_mola2_reduzida(&v, a, b, dt, NV_MOLA2_SCROLL, 0); }", 0, "anim_mola2_reduzida com token de rolagem" },
+    { "void f(void){ a = anim_mola2(&v, a, b, dt, T21_SCROLL); }", 0, "anim_mola2 com token de rolagem" },
+    { "void f(void){ a = anim_mola(a, b, dt, NV_MOLA_FOCO); }", 0, "anim_mola com token de foco" },
+  };
+  for (size_t i = 0; i < sizeof tokens / sizeof tokens[0]; i++) {
+    int n = lintAmostra(lintTokens, tokens[i].codigo);
+    CHECK(n == tokens[i].esperado, "lintTokens '%s': %d achado(s), esperava %d", tokens[i].nome, n, tokens[i].esperado);
+  }
+}
+
+// ---------------------- dt de contador de alta resolucao (detmais/aovivoui) --
+static void testeDtContador(void) {
+  printf("[d] anim_dt_contador: freq == 0 e agora < ult nao viram NaN nem salto\n");
+  const uint64_t freq = 1000000000ull;
+  float dt = anim_dt_contador(2000000, 1000000, freq, 0.1f);
+  CHECK(fabsf(dt - 0.001f) < 1e-7f, "1 ms a 1 GHz deu %.9f", dt);
+  dt = anim_dt_contador(1000000 + 200000, 1000000, freq, 0.1f);
+  CHECK(fabsf(dt - 0.0002f) < 1e-8f, "0,2 ms (5000 fps) deu %.9f", dt);
+  CHECK(anim_dt_contador(5ull * freq, 1000000, freq, 0.1f) == 0.1f, "suspensao nao bateu no teto de 100 ms");
+  CHECK(anim_dt_contador(5ull * freq, 1000000, freq, 0.05f) == 0.05f, "suspensao nao bateu no teto de 50 ms");
+  dt = anim_dt_contador(1000, 1000, 0, 0.1f);
+  CHECK(!isnan(dt) && dt == 0.0f, "freq == 0 com agora == ult deu %f (esperava 0, nunca NaN)", dt);
+  dt = anim_dt_contador(2000000, 1000000, 0, 0.1f);
+  CHECK(!isnan(dt) && dt == 0.0f, "freq == 0 deu %f (esperava 0, nunca NaN)", dt);
+  dt = anim_dt_contador(1000000, 2000000, freq, 0.1f);
+  CHECK(dt == 0.0f, "agora < ult deu %f (esperava 0, nao o teto)", dt);
+  CHECK(anim_dt_contador(1000000, 1000000, freq, 0.1f) == 0.0f, "agora == ult nao deu 0");
+  CHECK(anim_dt_contador(1000000, 0, freq, 0.1f) == 0.0f, "sem quadro anterior (ult == 0) nao deu 0");
+  // Controle negativo: a conta de antes (sem guarda) QUEBRA nos mesmos casos.
+  volatile uint64_t agora = 1000, ult = 1000, zero = 0;
+  double velho = (double)(agora - ult) / (double)zero;
+  CHECK(isnan(velho), "controle: a formula antiga com freq == 0 deveria dar NaN");
+  volatile uint64_t menor = 1000000, maior = 2000000;
+  double salto = (double)(menor - maior) / (double)freq;
+  CHECK(salto > 1e9, "controle: a formula antiga com agora < ult deveria dar um salto enorme (%g)", salto);
+  // E o efeito na mola: NaN envenena o estado para sempre, 0 nao.
+  float x = anim_mola(0.0f, 1.0f, (float)velho, 25.0f);
+  CHECK(isnan(x), "controle: dt NaN deveria envenenar anim_mola");
+  x = anim_mola(0.0f, 1.0f, anim_dt_contador(1000, 1000, 0, 0.1f), 25.0f);
+  CHECK(x == 0.0f, "dt 0 deveria deixar a mola parada (%f)", x);
+}
+
 int main(int argc, char **argv) {
   const char *raiz = argc > 1 ? argv[1] : "src";
   testeInvariancia();
   testeReduzida();
+  testeDtContador();
+  testeLintSeAutoTesta();
   testeLint(raiz);
   printf("anim_vocabulario: %d ok, %d falha(s)\n", passou, falhas);
   return falhas ? 1 : 0;

@@ -1171,7 +1171,7 @@ static void colherLocais(void) {
 
 void avisos_atualizar(float dt, Uint32 agora) {
   static Uint32 ultColheita;
-  avisosDt = dt;
+  avisosDt = dt > 0.0f ? dt : 0.0f;
   entrada = anim_mola(entrada, aberto ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   cartaoA = anim_mola(cartaoA, cartao ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (agora - ultColheita > 2000) { ultColheita = agora; colherLocais(); }

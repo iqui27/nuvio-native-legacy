@@ -100,6 +100,10 @@ static char  mostraChave[80];
 static int dsMostra, dsVez, dsCartao;
 #define DS_CARTAO_MAX 1180.0f
 static Uint32 ultQuadro;
+// Antiga fracao fixa 0,14 por quadro da barra do painel, como taxa/s a 60 fps
+// (-ln(0,86)*60). ilhaDt e o dt do ultimo quadro de ilha_desenharCorpo_.
+#define ILHA_MOLA_BARRA 9.05f
+static float ilhaDt = 1.0f / 60.0f;
 // O ULTIMO QUADRO EM QUE A PILULA APARECEU DE FATO. ultQuadro anda a cada
 // ilha_desenhar, ate coberta; ultDesenho so anda depois de passar pelo
 // `if (coberta) ... return` e zera enquanto ela esta coberta ou apagada.
@@ -2412,7 +2416,7 @@ static void desenharModal(GfxRect m, float a) {
     int quieto = anim_politica_reduzida || ajustes_animacoes_reduzidas();
     if (!k->ativo) alvoB = 1.0f;
     if (alvoB > 1.0f) alvoB = 1.0f;
-    atvBarraA = quieto ? alvoB : atvBarraA + (alvoB - atvBarraA) * 0.14f;
+    atvBarraA = quieto ? alvoB : anim_mola(atvBarraA, alvoB, ilhaDt, ILHA_MOLA_BARRA);
     if (ajustes_vidro()) gfx_vidro_chip(tr, 0.5f, 0.55f, a);
     else gfx_cor(tr, 0.5f, 1.0f, 1.0f, 1.0f, 0.14f * a);
     { float fw = tr.w * atvBarraA;
@@ -2795,6 +2799,7 @@ static void ilha_desenharCorpo_(Uint32 agora) {
   Uint32 antes = ultQuadro;
   ultQuadro = agora;
   if (dt > 0.1f) dt = 0.1f;
+  ilhaDt = dt;
 
   // Aviso vencido sai; o prazo so comeca a contar quando ele aparece.
   vezNaTela(agora, antes);

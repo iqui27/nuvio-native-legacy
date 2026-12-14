@@ -8,6 +8,7 @@
 #include "travaui.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "animdt.h"
 #include "idioma.h"
 #include "layout.h"
 #include "ponteiro.h"
@@ -61,7 +62,7 @@ void detmais_abrir(const int disp[DMAIS_N]) {
   n = 0;
   for (i = 0; i < DMAIS_N; i++) if (disp && disp[i]) linhas[n++] = i;
   if (!n) return;
-  aberto = 1; foco = 0; rol = 0; okArmado = 0; nativaPend = -1;
+  aberto = 1; foco = 0; rol = 0; okArmado = 0; nativaPend = -1; tickAnt = 0;
   for (i = 0; i < DMAIS_N; i++) focoAnim[i] = 0.0f;
 }
 void detmais_fechar(void) { aberto = 0; okArmado = 0; }
@@ -236,8 +237,7 @@ void detmais_desenhar(GfxRect anc, float a) {
   // Relogio de alta resolucao: SDL_GetTicks em ms inteiros entrega dt=0 ou 1 ms
   // a ~1000 fps e as molas andam em degraus. Teto de 100 ms, o mesmo do main.
   Uint64 agora = SDL_GetPerformanceCounter();
-  float dt = tickAnt ? (float)((double)(agora - tickAnt) / (double)SDL_GetPerformanceFrequency()) : 1.0f / 60.0f;
-  if (dt > 0.1f) dt = 0.1f;
+  float dt = tickAnt ? anim_dt_contador(agora, tickAnt, SDL_GetPerformanceFrequency(), 0.1f) : 1.0f / 60.0f;
   tickAnt = agora;
   if (aberto && !temOrigem) { origem = anc; temOrigem = 1; }
   if (temOrigem) anc = origem;

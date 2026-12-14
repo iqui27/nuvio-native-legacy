@@ -27,6 +27,7 @@
 #include "aovivo.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "animdt.h"
 #include "badges.h"
 #include "botoes.h"
 #include "guia.h"
@@ -182,7 +183,7 @@ static int toqueRolar(const PonteiroRolagem *e) {
 // duro"). O disco vira a pilula com o nome crescendo, em ~120 ms na mola
 // padrao de foco (NV_MOLA_FOCO), em vez de saltar num quadro. O desenho
 // fotografa o estado (tests/aovivo_shot) e NAO recebe dt do player: o relogio
-// e o SDL_GetTicks da ultima passada DAQUELA superficie (um por superficie,
+// e o SDL_GetPerformanceCounter da ultima passada DAQUELA superficie (um por superficie,
 // para o erro desenhado todo quadro nao manter o OSD "fresco" e entregar o
 // quadro no meio do voo), e `osdPasso` e puro para o teste
 // (tests/animacoes205.c) dirigir os quadros que quiser.
@@ -218,10 +219,11 @@ static void erroPasso(float dt) {
 // salto, e o cartao de erro desenhado todo quadro nao mexe no OSD.
 static float tic(Uint64 *ult, unsigned *quadro, int *reapareceu) {
   Uint64 agora = SDL_GetPerformanceCounter();
-  float dt = *ult ? (float)((double)(agora - *ult) / (double)SDL_GetPerformanceFrequency()) : 0.0f;
+  float dt = anim_dt_contador(agora, *ult, SDL_GetPerformanceFrequency(), 0.05f);
   *reapareceu = gfx_quadro_n - *quadro > 1u;
+  if (*reapareceu) dt = 0.0f;
   *ult = agora; *quadro = gfx_quadro_n;
-  return dt > 0.05f ? 0.05f : dt;
+  return dt;
 }
 static void osdTic(void) {
   int reapareceu;

@@ -1997,7 +1997,7 @@ void ctx_evento(const SDL_Event *e) {
 void ctx_atualizar(float dt, Uint32 agora) {
   int i;
   int atual;
-  ctxDt = dt;
+  ctxDt = dt > 0.0f ? dt : 0.0f;
   if (f06P5.estado != M21_FECHADO) {
     modal21_p5_atualizar(&f06P5, dt);
     modal21_p6_atualizar(&f06P6, agora);

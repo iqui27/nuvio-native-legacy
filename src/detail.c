@@ -12114,7 +12114,7 @@ int detail_sob_menu_ativo(void) { return sobMenu; }
 // de texto; o corpo mede NV_TELA_W/H na tela virtual dela.
 #define DET_INI() TXT_INI()
 void detail_evento(const SDL_Event *e) { DET_INI(); detail_evento_(e); TXT_FIM(); }
-void detail_atualizar(float dt, Uint32 agora) { rolagemDt = dt; DET_INI(); detail_atualizar_(dt, agora); TXT_FIM(); }
+void detail_atualizar(float dt, Uint32 agora) { rolagemDt = dt > 0.0f ? dt : 0.0f; DET_INI(); detail_atualizar_(dt, agora); TXT_FIM(); }
 void detail_desenhar(Uint32 agora) {
   navigationCount=0; DET_INI(); detail_desenhar_(agora);
   if (musicaui_visivel()) musicaui_desenhar(agora);

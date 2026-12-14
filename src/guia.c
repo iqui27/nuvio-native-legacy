@@ -5306,7 +5306,7 @@ static void drenarCarga(void) {
 }
 
 void guia_atualizar(float dt, Uint32 agora) {
-  guiaDt = dt;
+  guiaDt = dt > 0.0f ? dt : 0.0f;
 #ifdef NV_TOUCH_UI
   if (!telefoneui_ativo()) toqueLimpar();
 #endif
