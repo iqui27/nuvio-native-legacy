@@ -9,11 +9,22 @@
 //   P2-6 a folha VOD compoe o fundo do Guia na rota do player
 //   P2-7 cancelar no Guia e abrir pela Home: sem VOD=1, sem herdar o alvo
 // -DR3_BASE compila contra a ponta anterior (fab37fee1) para a prova RED.
+//   R4 show x movie de mesmo id, id de addon "<base>:T:E" (tmdb, kitsu, T0),
+//   titulo da sessao do episodio, «Assistir mesmo assim» no Guia com a V-19
 #define addons_buscar r3Buscar
 #define g5ui_fontes_vod_fundo r3Fundo
+#define addons_estado r3Estado
+#define sessao_logada r3Login
+#define desc_sessao_aberta r3Desc
+#define addons_buscar_legendas r3Leg
+#define travaui_abrir_espera r3Trava
+#define travarede_passo r3TravaRede
+#include "trava.h"
 #include "../src/app.c"
 #undef addons_buscar
 #undef g5ui_fontes_vod_fundo
+#undef travaui_abrir_espera
+extern int travaui_abrir_espera(int, int, int);
 #ifdef R3_BASE
 static void guiaVodEntrada(void) {
   CatItem item; char url[4096];
@@ -26,9 +37,18 @@ static void desenharFundoFolhaVod(void) {}
 
 void r3g_ok_addon(const char *id, const char *nome, int kind, int t, int e);
 const char *r3g_fv_linha(void);
+void r3g_ok_xtream_ep(const char *id, int t, int e);
+void r3g_limpar_serie(void);
 
 static char pedido[96];
-static int pedidos, fundos, falhas, casos;
+static int pedidos, fundos, falhas, casos, tridx, trt, tre;
+void r3TravaRede(Uint32 agora) { (void)agora; }
+static int r3Ocupado;
+AddEstado r3Estado(void) { return r3Ocupado ? ADD_BUSCANDO : ADD_PRONTO; }
+int r3Login(void) { return 1; }
+int r3Desc(void) { return 1; }
+void r3Leg(const char *i, const char *t) { (void)i; (void)t; }
+int r3Trava(int i, int t, int e) { tridx = i; trt = t; tre = e; return travaui_abrir_espera(i, t, e); }
 void r3Buscar(const char *id, const char *tipo) { (void)tipo; snprintf(pedido, sizeof pedido, "%s", id); pedidos++; }
 void r3Fundo(void) { fundos++; }
 static int r3Intro(const char *url, char **body, int *status) { (void)url; *body = NULL; *status = 204; return 204; }
@@ -142,10 +162,98 @@ static void casoHome(void) {
         "P2-7 cancelar no Guia e abrir pela Home: a folha do player abre, sem VOD=1");
 }
 
+// R4: o app por inteiro (app_atualizar) sobre a mesma entrada do Guia.
+// -DR4_BASE compila contra a ponta anterior (72d43bff7), sem o contexto da trava.
+#ifdef R4_BASE
+#define GUIA_TRAVA_ATIVA 0
+#else
+#define GUIA_TRAVA_ATIVA (guiaTrava.ativa)
+#endif
+static void fechar(void) {
+  if (stream_folha_aberta()) { SDL_Event key = {.type = SDL_KEYDOWN}; key.key.keysym.sym = SDLK_ESCAPE; stream_folha_evento(&key); }
+  reiniciar(); manual(0); tela = TELA_HOME; homePronta = 1; perfilSessaoAplicada = perfis_sessao_geracao();
+}
+static void runTick(void) { app_atualizar(.016f, SDL_GetTicks()); }
+// Filme e "show" (Trakt) ou "series" de mesmo id: tipos distintos nos dois sentidos.
+static void colisao(int inv, const char *tipo, const char *id) {
+  char m[160];
+  fechar();
+  CatItem f = xtream(id, "movie", "Filme", 0, 0, NULL), s = xtream(id, tipo, "Série", 1, 2, "Segundo");
+  int first = cat_acrescentar(inv ? &s : &f);
+  cat_salvar_progresso_id(id, inv ? tipo : "movie", 900, 3000, inv, inv * 2, 1); prog_invalidar();
+  guiaTocarVod(inv ? &f : &s, "");
+  int t, e; CatItem c; player_ultimo_titulo(&c, &t, &e); int ix = player_indice();
+  cat_salvar_progresso_id(c.imdb, c.tipo, 400, 3000, t, e, 1); prog_invalidar();
+  snprintf(m, sizeof m, "R4 %s x movie (%s primeiro): outro indice, tipo certo e copia original intacta", tipo, inv ? tipo : "movie");
+  CHECK(ix != first && !strcmp(c.tipo, inv ? "movie" : "series") && cat_item(first)->progresso == 30, m);
+  snprintf(m, sizeof m, "R4 %s x movie (%s primeiro): os dois checkpoints no disco", tipo, inv ? tipo : "movie");
+  CHECK(posicao(id, 0, 0) == (inv ? 400 : 900) && posicao(id, 1, 2) == (inv ? 900 : 400), m);
+}
+// O id do episodio do addon vai inteiro ao pedido e ao carimbo da lista.
+static void addonId(const char *id, int a, int b, int t, int e, const char *want) {
+  char m[160];
+  int x = -1, y = -1;
+  fechar(); manual(0);
+  r3g_ok_addon(id, "Teste", G5_EPISODE, a, b); guiaVodEntrada(); player_episodio_atual(&x, &y);
+  snprintf(m, sizeof m, "R4 %s: T/E %d,%d na trava e no player", id, t, e);
+  CHECK(trt == t && tre == e && x == t && y == e && pedidos == 1, m);
+  chegaLista(); runTick();
+  snprintf(m, sizeof m, "R4 %s: pedido e carimbo %s com a V-19 (VOD=1)", id, want);
+  CHECK(!strcmp(pedido, want) && stream_lista_do_alvo(want) && stream_folha_vod_ativa(), m);
+}
+static void nomes(int t) {
+  char m[160], id[32], url[512];
+  CatItem x, c; int a, b;
+  fechar(); snprintf(id, sizeof id, "%d", t ? 881 : 880);
+  for (int ep = 1; ep <= 2; ep++) {
+    r3g_ok_xtream_ep(id, t, ep);
+    g5ui_play(&x, url, sizeof url); guiaTocarVod(&x, "");
+  }
+  player_ultimo_titulo(&c, &a, &b);
+  r3g_limpar_serie();
+  snprintf(m, sizeof m, "R4 T%d: E1 «Piloto» e depois E2 «Segundo»: o titulo da sessao acompanha o episodio", t);
+  CHECK(a == t && b == 2 && !strcmp(c.titulo, x.titulo) && !strcmp(c.nomeEpisodio, "Segundo"), m);
+}
+// «Assistir mesmo assim»: a trava reteve o par do Guia; liberar volta pela V-19.
+static void travaGuia(const char *serie, int arte, int cancelar, int com_player) {
+  char m[160], ep[48];
+  int t = -1, e = -1;
+  fechar(); manual(0);
+  TravaPerfil tp[2] = {{.indice = 1, .nome = "A"}, {.indice = 2, .nome = "B"}}; int members[2] = {1, 2};
+  trava_esquecer(); trava_definir_conta("r4"); trava_definir_perfis(tp, 2, 1);
+  assert(trava_criar(serie, "Serie", "", TRAVA_SEPARADOS, 0, members, 2) >= 0); trava_passo(serie, 1, 1, 1, 0);
+  CatItem c = xtream(serie, "series", "Serie", 1, 1, "Pilot");
+  if (arte) strcpy(c.poster, "local-poster.png");
+  c.nTemporadas = 1; c.temporadas[0] = 1; int id = cat_acrescentar(&c);
+  CatEp eps[2] = {{.temporada = 1, .episodio = 1}, {.temporada = 1, .episodio = 2}}; cat_definir_episodios(id, eps, 2);
+  if (com_player) { CatItem outro = xtream("tt999990", "movie", "Outro", 0, 0, NULL); player_abrir(cat_acrescentar(&outro), NULL); }
+  snprintf(ep, sizeof ep, "%s:1:2", serie);
+  r3g_ok_addon(ep, "Serie", G5_EPISODE, 0, 0); guiaVodEntrada();
+  snprintf(m, sizeof m, "R4 trava %s: reteve o par T1E2 do Guia sem tocar", serie);
+  CHECK(!pedidos && trt == 1 && tre == 2 && travaui_aberta(), m);
+  snprintf(m, sizeof m, "R4 trava %s: o contexto do Guia fica pendente enquanto a trava esta aberta", serie);
+  CHECK(GUIA_TRAVA_ATIVA != 0, m);
+  SDL_Event k = {.type = SDL_KEYDOWN}; k.key.keysym.sym = cancelar ? SDLK_ESCAPE : SDLK_RETURN; r3Ocupado = 1; travaui_evento(&k);
+  for (int i = 0; i < 40; i++) { if (aguardandoFonte == 1) { chegaLista(); r3Ocupado = 0; } runTick(); if (stream_folha_aberta()) break; }
+  r3Ocupado = 0;
+  player_episodio_atual(&t, &e);
+  if (cancelar) {
+    snprintf(m, sizeof m, "R4 trava %s cancelada: nada toca, sem contexto VOD pendente", serie);
+    CHECK(!travaui_aberta() && !player_aberto() && !stream_folha_aberta() && guiaVodIdx < 0 && !GUIA_TRAVA_ATIVA, m);
+    int idx = cat_indice_por_imdb_tipo(serie, "series");
+    player_abrir(idx, NULL); buscarParaPlayerModo(0); aguardandoFonte = 1; chegaLista(); runTick();
+    snprintf(m, sizeof m, "R4 trava %s cancelada e Home depois: a folha do player abre, sem VOD=1", serie);
+    CHECK(stream_folha_aberta() && !stream_folha_vod_ativa(), m);
+  } else {
+    snprintf(m, sizeof m, "R4 trava %s%s%s: «Assistir mesmo assim» abre a V-19 (VOD=1) com T1:E2", serie, arte ? " com arte" : "", com_player ? " com o player aberto" : "");
+    CHECK(t == 1 && e == 2 && stream_folha_aberta() && stream_folha_vod_ativa() && !GUIA_TRAVA_ATIVA, m);
+  }
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IONBF, 0);
   dir = getenv("NUVIO_DADOS"); assert(dir && strstr(dir, "nuvio-"));
-  dados_iniciar(dir); intro_definir_buscador(r3Intro);
+  perfis_manter_ativo(); dados_iniciar(dir); intro_definir_buscador(r3Intro);
   manual(0);
   casoMesmoId();
   casoAddonEp("tt999999:1:2", G5_EPISODE, 0, 0, "par so no id");
@@ -154,6 +262,12 @@ int main(void) {
   casoNomeEp(1);
   casoNomeEp(0);
   casoHome();
+  colisao(1, "show", "g5-xtream:79"); colisao(0, "show", "g5-xtream:80"); colisao(1, "series", "g5-xtream:81");
+  nomes(1); nomes(0);
+  addonId("tt999999:1:2", 0, 0, 1, 2, "tt999999:1:2"); addonId("tt100001:12:34", 0, 0, 12, 34, "tt100001:12:34");
+  addonId("tt100002:0:2", 0, 0, 0, 2, "tt100002:0:2"); addonId("tmdb:1399:12:34", 0, 0, 12, 34, "tmdb:1399:12:34");
+  addonId("tmdb:1470:0:2", 0, 0, 0, 2, "tmdb:1470:0:2"); addonId("kitsu:41370:2:5", 0, 0, 2, 5, "kitsu:41370:2:5");
+  travaGuia("tt999996", 0, 0, 0); travaGuia("tt999995", 1, 0, 0); travaGuia("tt999994", 0, 1, 0); travaGuia("tt999993", 0, 0, 1);
   reiniciar(); intro_desligar();
   printf("app_guia_vod_r3: %d/%d %s\n", casos - falhas, casos, falhas ? "FAIL" : "PASS");
   return falhas ? 1 : 0;

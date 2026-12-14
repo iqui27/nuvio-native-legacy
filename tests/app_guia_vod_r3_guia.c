@@ -25,3 +25,12 @@ void r3g_ok_addon(const char *id, const char *nome, int kind, int t, int e) {
 // O contexto que a Folha Fontes do VOD (V-19) mostra.
 const char *r3g_fv_linha(void) { return v21_fv.linha; }
 const char *r3g_fv_nome(void) { return v21_fv.nome; }
+// O episodio de uma serie Xtream aberta pela pagina de episodios (episodes_mode).
+void r3g_ok_xtream_ep(const char *id, int t, int e) {
+  r3g_ok_addon(id, e == 1 ? "Piloto" : "Segundo", G5_EPISODE, t, e);
+  strcpy(inventory[0].source, "xtream"); strcpy(inventory[0].url, "http://local.invalid/test");
+  free(series_catalog); series_catalog = calloc(1, sizeof *series_catalog); parent_series = 0; episodes_mode = 1;
+  strcpy(series_catalog->id, id); strcpy(series_catalog->source, "xtream"); strcpy(series_catalog->name, "Serie");
+  series_catalog->kind = G5_SERIES;
+}
+void r3g_limpar_serie(void) { free(series_catalog); series_catalog = NULL; episodes_mode = 0; }

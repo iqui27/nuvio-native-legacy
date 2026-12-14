@@ -65,6 +65,27 @@ static void caso_mesmo_id(void){
   progresso_limpar();
 }
 /* P1-3: o especial T0:E2 do «Fallout» (g5-xtream:<id>_s0e2). */
+/* R4: o registro remoto «show» (Trakt) e o filme de mesmo id Xtream: dois
+ * cartoes, cada um com o seu ponto, ja antes de prog_invalidar() e depois,
+ * com o filme registrado antes ou depois da serie. */
+static void r4_show(int filme_antes){
+ char m[160];
+ r3_reinicio();progresso_limpar();strcpy(inventory[76].id,"99876");strcpy(inventory[2].id,"77");strcpy(inventory[fallout].id,"77");vod_reindex();
+ char id[128];cid_de(&inventory[fallout],id,sizeof id);ProgRegistro item={0};strcpy(item.contentId,id);strcpy(item.tipo,"show");item.temporada=1;item.episodio=2;item.posSeg=400;item.durSeg=3000;
+ if(filme_antes)assert(prog_gravar_local(id,0,0,1500,3000,1));
+ item.lastWatchedMs=shot_prog_relogio();assert(prog_aplicar_remoto(&item));
+ if(!filme_antes)assert(prog_gravar_local(id,0,0,1500,3000,1));
+ base("vod-filmes",VOD_ITEM);
+ for(int q=0;q<2;q++){
+  if(q)prog_invalidar();
+  int refs[8],n=v21_cw_montar(refs,8),filme=0,serie=0;
+  for(int i=0;i<n;i++){G5Item *a=vod_item(refs[i]);ProgRegistro p={0};prog_por_chave(v21_cw_chave[i],&p);
+   filme+=a->kind==G5_MOVIE&&!strcmp(a->name,"Rua sem Saída 4K")&&p.posSeg==1500;serie+=a->kind==G5_SERIES&&!strcmp(a->name,"Fallout 4K")&&p.posSeg==400;}
+  snprintf(m,sizeof m,"R4 show e movie 77 (%s primeiro, %s prog_invalidar): um cartao do filme e um da serie, cada um com o seu ponto",filme_antes?"filme":"show",q?"depois do":"antes do");
+  CHECK(n==2&&filme==1&&serie==1,m);
+ }
+ progresso_limpar();
+}
 static void caso_t0(void){
   r3_reinicio();progresso_limpar();
   char id[128];cid_de(&inventory[fallout],id,sizeof id);
@@ -154,7 +175,7 @@ int main(int argc,char **argv){
   fixture();serie_fixture();
   prog_definir_relogio(shot_prog_relogio);
 
-  caso_mesmo_id();
+  caso_mesmo_id();r4_show(0);r4_show(1);
   caso_t0();
   caso_kids();
 

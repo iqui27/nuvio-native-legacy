@@ -124,6 +124,10 @@ int main(int argc,char **argv){
   assert(!strcmp(screen,"vod-filmes")&&vod_size==72&&!vod_sidebar);
   /* V-16 (dHvSJ): ↑ do poster vai a «Tentar novamente»; ↓ ou Voltar volta ao poster. */
   vod_failed=1;frame(window);focus=VOD_ITEM;key(SDLK_UP);assert(focus==810&&nav<0);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);
+  key(SDLK_UP);assert(focus==810);key(SDLK_ESCAPE);assert(focus==VOD_ITEM&&nav<0);  /* R4: com o aviso de recarga o D-pad ainda chega a capsula e a «Fontes» do catalogo, sem ponteiro. */
+  key(SDLK_UP);assert(focus==810);key(SDLK_RIGHT);assert(focus==811&&nav<0);key(SDLK_LEFT);assert(focus==811);
+  key(SDLK_UP);assert(focus==810);key(SDLK_LEFT);assert(focus==811);
+  for(int i=0;i<4;i++)key(SDLK_RIGHT);assert(focus==803);key(SDLK_UP);assert(focus==810);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);
   key(SDLK_UP);assert(focus==810);key(SDLK_ESCAPE);assert(focus==VOD_ITEM&&nav<0);vod_failed=0;
   go("vod-busca");focus=VOD_ITEM;frame(window);key(SDLK_UP);assert(focus==804&&nav<0);
   key(SDLK_DOWN);assert(focus==VOD_ITEM);
