@@ -113,8 +113,22 @@ int ajustes_fonte_ordem_addon(void) { return modo; }
 int ajustes_fonte_texto_addon(void) { return 0; }
 int debrid_ativo(void) { return 1; }
 // list cache check (streams.c cacheLoteConferir): no service answers here
-static int realDebrid;
-int debrid_servico_disponivel(int q) { return realDebrid && q == DEBRID_RD; }
+static int realDebrid, premiumize;
+int debrid_servico_disponivel(int q) {
+  return (realDebrid && q == DEBRID_RD) || (premiumize && q == DEBRID_PM);
+}
+enum { RESOLVE, TRANSITORIO, FORA_CACHE };
+static int respostaRD, tentativasNext;
+int debrid_resolver_servico_cache(int servico, const char *hash, int arquivo,
+                                  char *url, unsigned tam, int *fora) {
+  assert(!strcmp(hash, "hash-next") && arquivo == 7);
+  assert(servico == (tentativasNext == 0 ? DEBRID_PM : DEBRID_RD));
+  tentativasNext++;
+  *fora = servico == DEBRID_PM || respostaRD == FORA_CACHE;
+  if (*fora || respostaRD == TRANSITORIO) return 0;
+  snprintf(url, tam, "https://video.invalid/next.mp4");
+  return 1;
+}
 void debrid_contexto_capturar(DebridContexto *c) { (void)c; }
 void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
 void debrid_contexto_sair(void) {}
@@ -153,6 +167,35 @@ static void conferir(const int *esperada, int qtd) {
     }
   }
   if (modo) for (int g = 0; g < FOLHA_GRUPOS; g++) assert(secN[g] == 0);
+}
+// O addon anuncia cache. O primeiro provedor nega e a resposta do segundo
+// decide se a folha pode retirar o arquivo ao ativar o chip Em cache.
+static void conferirCacheNext(int resposta, int resolveu, int fora) {
+  Stream torrent = { .infoHash = "hash-next", .fileIdx = 7, .emCache = 1, .altura = 1080 };
+  FonteFalhaConfig cfg;
+  fontefalha_config(&cfg);
+  cfg.provedores = 1;
+  cfg.ordem[0] = DEBRID_PM;
+  cfg.ordem[2] = DEBRID_RD;
+  realDebrid = premiumize = soCache = 1;
+  respostaRD = resposta;
+  tentativasNext = 0;
+  stream_definir_lista(&torrent, 1);
+  atualizarProvedores();
+  const int visivel[] = {0};
+  conferir(visivel, 1);
+  Conferencia c = { .geracao = listaGeracao, .sessao = nv_perfil_sessao_ler() };
+  assert(verificarTorrentNext(0, &c, &torrent, &cfg) == resolveu);
+  assert(tentativasNext == 2);
+  const Stream *s = stream_item(0);
+  fprintf(stderr, "Next PM miss + RD %s: foraCache=%d foraDebrid=%d cacheNativo=%d chipsOk=%d\n",
+          resolveu ? "success" : fora ? "miss" : "transient", s->foraCache, s->foraDebrid,
+          s->cacheNativo, chipsOk(0));
+  if (resolveu) assert(s->url[0] && s->debridServico == DEBRID_RD + 1);
+  assert(s->foraCache == fora && s->foraDebrid == fora && s->cacheNativo == resolveu);
+  assert(chipsOk(0) == !fora);
+  conferir(visivel, !fora);
+  realDebrid = premiumize = soCache = 0;
 }
 int main(void) {
   assert(stream_texto_fora_de_cache("Not cached"));
@@ -238,6 +281,9 @@ int main(void) {
   assert(!verificarUma(0, &c));
   httpSonda = 0; erroSonda = 6;
   assert(!verificarUma(0, &c));
+  conferirCacheNext(RESOLVE, 1, 0);
+  conferirCacheNext(TRANSITORIO, 0, 0);
+  conferirCacheNext(FORA_CACHE, 0, 1);
   puts("fonte_ordem_addon: PASS (qualidade, addon, chegada inversa, filtros, melhor fonte, StreamFit, troca, vazio)");
   return 0;
 }

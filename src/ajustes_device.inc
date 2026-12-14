@@ -222,6 +222,7 @@ static char *ajustesDeviceSnapshot(void) {
   jsw_ci(&w, "c_memory_chosen", memoriaEscolhida);
   jsw_ci(&w, "c_library_chosen", bibliotecaFonteEscolhida);
   jsw_ci(&w, "c_language_source", idiomaFonteGravada);
+  jsw_ci(&w, "c_escalaTextoVersaoLocal", ESCALA_TEXTO_VERSAO);
   jsw_obj_fim(&w);
   char order[EX_NFONTES * 8] = ""; size_t n = 0;
   for (int i = 0; i < EX_NFONTES; i++) n += (size_t)snprintf(order + n, sizeof order - n, "%d ", ajustes_nota_fonte(i));
@@ -267,6 +268,11 @@ static int ajustesDeviceAplicar(const char *json) {
   int changed = 0;
   ajustesSnapshotAtual();
   if (ajJsonGet(dev, end, "values", &values, &ve)) {
+    int escalaVersao = 0;
+    if (ajJsonGet(values, ve, "c_escalaTextoVersaoLocal", &v, &f)) {
+      char *tail; long n = strtol(v, &tail, 10);
+      if (tail == f && n >= 0 && n <= INT_MAX) escalaVersao = (int)n;
+    }
     for (int i = 0; i < AJ_N; i++) if (ajusteAparelho(i)) {
       char key[96]; snprintf(key, sizeof key, "c_%s", CHAVE[i]);
       int legacyOpacity = 0;
@@ -280,6 +286,8 @@ static int ajustesDeviceAplicar(const char *json) {
       if (legacyOpacity && (num < 0 || num > 4)) continue;
       int next = legacyOpacity ? leg_opacidade_secundaria_migrar((int)num) : limita(i, (int)num);
       if (i == AJ_VIDRO && next == 0 && layout_tv_ativo()) next = 2;
+      if (i == AJ_ESCALA_TEXTO && escalaVersao < ESCALA_TEXTO_VERSAO && next == 0)
+        next = valorPadrao[AJ_ESCALA_TEXTO];
       if (next != valor[i]) { valor[i] = next; changed++; }
     }
     struct { const char *key; int *value; int min, max; } extra[] = {

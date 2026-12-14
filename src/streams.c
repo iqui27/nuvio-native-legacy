@@ -2270,6 +2270,21 @@ int (*stream_cdn_resolvido)(const char *, char *, unsigned);
 #endif
 void (*stream_foco_demorado)(const Stream *s);
 
+// Negativa confirmada pelo debrid. A linha pode mudar de lugar no proximo
+// montar(): a UI preserva o foco pelo indice da lista (#205).
+static void marcarForaCacheDebrid(int i, const Conferencia *c) {
+  pthread_mutex_lock(&verTrava);
+  if (nv_perfil_sessao_atual(c->sessao) && listaGeracao == c->geracao && i >= 0 && i < n) {
+    lista[i].foraCache = 1;
+    lista[i].foraDebrid = 1;
+    lista[i].cacheNativo = 0;
+    atomic_fetch_add(&folhaRevisao, 1);
+    scanInvalidar();
+    atomic_store(&foraCacheFoco, i);
+  }
+  pthread_mutex_unlock(&verTrava);
+}
+
 static int verificarUma(int i, Conferencia *c) {
   char fim[NV_MEDIA_URL_MAX], url[NV_MEDIA_URL_MAX], cab[512], mime[96];
   int fileIdx, segundos, ok = 0;
@@ -2317,19 +2332,7 @@ static int verificarUma(int i, Conferencia *c) {
       } else c->abortou = 1;
       pthread_mutex_unlock(&verTrava);
     } else {
-      pthread_mutex_lock(&verTrava);
-      if (nv_perfil_sessao_atual(c->sessao) && listaGeracao == c->geracao && i < n && fora) {
-        lista[i].foraCache = 1;
-        lista[i].foraDebrid = 1;
-        atomic_fetch_add(&folhaRevisao, 1);
-        scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
-        lista[i].cacheNativo = 0;
-        // #205: se for a carta em foco na folha, ela muda de lugar no proximo
-        // montar(). Avisar o fio da UI, que prende o foco pelo indice (o
-        // mesmo focoFixo de stream_lista_acrescentar).
-        atomic_store(&foraCacheFoco, i);
-      }
-      pthread_mutex_unlock(&verTrava);
+      if (fora) marcarForaCacheDebrid(i, c);
       printf("[fonte] %d torrent nao resolveu no debrid\n", i);
     }
   } else if (!url[0]) {
@@ -3801,6 +3804,79 @@ static int pendenteAntesCb(int addon, void *u) { return addons_pendente_antes_f(
 
 int stream_primeira_boa(int tentativas) {
   return stream_primeira_boa_sessao(tentativas, nv_perfil_sessao_ler());
+}
+
+// O Next manual pode trocar de provedor, nunca de arquivo. A politica
+// recebe uma unica candidata, mesmo se outra release chegar durante a sonda.
+static int verificarTorrentNext(int indice, const Conferencia *c, const Stream *s,
+                                const FonteFalhaConfig *cfg) {
+  FonteFalhaCandidata unica = { .indice = indice, .nativa = 1, .ordemAddon = s->addonOrdem };
+  FonteFalhaRota rota;
+  char id[sizeof s->infoHash + 32], url[NV_MEDIA_URL_MAX];
+  unsigned disponiveis = 0, misses = 0;
+  int ok = 0;
+  AddonModo modo = addonmodo_get(s->addonIdentidade);
+  if (modo == AM_P2P || modo == AM_DIRETO || s->urlP2P) return 0;
+  stream_falha_identidade(s, id, sizeof id);
+  unica.identidade = id;
+  stream_filtro_dados(s, &unica.filtro);
+  snprintf(unica.addon, sizeof unica.addon, "%s", s->addonChave);
+  for (int servico = 0; servico < DEBRID_N; servico++)
+    if (debrid_servico_disponivel(servico)) disponiveis |= 1u << servico;
+  FonteFalhaSessao *politica = fontefalha_sessao_nova(cfg, disponiveis, indice);
+  if (!politica) return 0;
+  sessaoFiltroTemporario(politica);
+  conferenciaPublicar(indice, c->geracao, FA_CONFERINDO);
+  while (fontefalha_proxima(politica, &unica, 1, 1, &rota) == FONTEFALHA_PROXIMA) {
+    int fora = 0;
+    if (!nv_perfil_sessao_atual(c->sessao) || falhaCancelada(c->geracao, NULL, NULL) ||
+        rota.servico < 0 || !fontefalha_tentar(politica, &unica, rota.servico)) break;
+    if (!debrid_resolver_servico_cache(rota.servico, s->infoHash, s->fileIdx, url, sizeof url, &fora)) {
+      if (!debrid_servico_disponivel(rota.servico)) fontefalha_provedor_recusado(politica, rota.servico);
+      else if (fora) misses |= 1u << rota.servico;
+      continue;
+    }
+    ok = stream_falha_aplicar_sessao(indice, c->geracao, rota.servico, url, c->sessao);
+    break;
+  }
+  fontefalha_sessao_liberar(politica);
+  // Cada bit exige uma tentativa com negativa explicita. Erro, recusa ou
+  // provedor pulado deixam incompleta a mascara dos disponiveis no inicio.
+  if (!ok && disponiveis && misses == disponiveis) marcarForaCacheDebrid(indice, c);
+  if (!ok) conferenciaPublicar(indice, c->geracao, nv_perfil_sessao_atual(c->sessao) ? FA_RUIM : FA_NADA);
+  return ok;
+}
+
+int stream_verificar_indice_sessao(int indice, uint64_t sessao) {
+  Conferencia c = { .antecipada = -1, .sessao = sessao };
+  FonteRegraCfg cfgEscopo;
+  int elegivel, ok;
+  Stream torrent;
+  FonteFalhaConfig cfg;
+  fontefalha_config(&cfg);
+  c.filtro = cfg.filtro;
+  pthread_mutex_lock(&verTrava);
+  cfgEscopo = regraCfg();
+  c.geracao = listaGeracao;
+  elegivel = nv_perfil_sessao_atual(sessao) && !ordemDoAddon() &&
+             indice >= 0 && indice < n &&
+             (!temServidor() || ehServidor(&lista[indice])) &&
+             fonteregra_no_escopo(&cfgEscopo, ehPlugin(&lista[indice])) &&
+             motivoForaDoAuto(indice, &c.filtro) == MOT_FICA &&
+             !incompatOculta(&lista[indice]) && !excedeDecoder(&lista[indice]);
+  int nativa = elegivel && cfg.provedores && lista[indice].infoHash[0] && !lista[indice].url[0];
+  if (nativa) torrent = lista[indice];
+  pthread_mutex_unlock(&verTrava);
+  if (!elegivel) return -1;
+  ok = nativa ? verificarTorrentNext(indice, &c, &torrent, &cfg) : verificarOuParar(indice, &c);
+  if (!ok) falhouUma(indice, &c);
+  pthread_mutex_lock(&verTrava);
+  if (c.abortou || !nv_perfil_sessao_atual(c.sessao) || listaGeracao != c.geracao ||
+      indice >= n || incompatOculta(&lista[indice]) || excedeDecoder(&lista[indice]))
+    ok = 0;
+  if (ok && nativa) lista[indice].appResolvido = 1;
+  pthread_mutex_unlock(&verTrava);
+  return ok ? indice : -1;
 }
 
 int stream_auto_pode_decidir(int preferida, int prefPendente, int prazoPassou, int instantaneo) {

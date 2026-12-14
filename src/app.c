@@ -337,7 +337,7 @@ static int autoParcialPronto(void) {
   // pode responder (dentro do prazo; sempre com "todos os add-ons"), as outras
   // regras esperam; depois, a memoria do titulo como sempre.
   { char provNext[96];
-    if (escolhaDoNext(base, provNext, sizeof provNext)) {
+    if (escolhaDoNext(base, provNext, sizeof provNext) && !(ajustes_fonte_manual() && ajustes_fonte_prioridade() == 3)) {
       static unsigned ultGerNext; static int ultNNext = -1, ultNext = -1;
       if (stream_n() != ultNNext || stream_lista_geracao() != ultGerNext) {
         ultNNext = stream_n(); ultGerNext = stream_lista_geracao();
@@ -654,7 +654,7 @@ static _Atomic int fonteEscolhida = -2;   // release/acquire entre verificacao e
 // nenhum fio de rede le player_id_canal(), que pode mudar durante um zap.
 static _Atomic unsigned stalkerGeracao;
 enum { FJOB_IDLE, FJOB_RUNNING, FJOB_DONE };
-enum { FJOB_NONE, FJOB_ADDON, FJOB_CANAL, FJOB_STALKER, FJOB_PREPARO, FJOB_PROXIMA_VOD, FJOB_FALHA, FJOB_PREPARO_FALHA, FJOB_RENOVAR_VOD, FJOB_VARIANTES };
+enum { FJOB_NONE, FJOB_ADDON, FJOB_NEXT_MANUAL, FJOB_CANAL, FJOB_STALKER, FJOB_PREPARO, FJOB_PROXIMA_VOD, FJOB_FALHA, FJOB_PREPARO_FALHA, FJOB_RENOVAR_VOD, FJOB_VARIANTES };
 #define XT_VARIANTES_MAX 128
 typedef struct {
   FonteFalhaConfig politica;
@@ -789,6 +789,7 @@ static Stream voltaFonte;  // fonte aberta fora da lista; vive alem da conferenc
 // O episodio que o Next abriu buscando (sem preparo): a escolha dele pensa
 // primeiro no bingeGroup da fonte que tocava (escolhaDoNext).
 static char buscaNextAlvo[64];
+static int  fonteNextManualIdx = -1;
 static Uint32 voltaDesde;
 static Uint32 fonteVODDesde;
 static Uint32 fonteManualDesde;   // OK na folha de Fontes: prazo ate o primeiro quadro
@@ -1010,6 +1011,15 @@ static void *escolherFonte(void *u) {
   atomic_store_explicit(&job->estado, FJOB_DONE, memory_order_release);
   return NULL;
 }
+static void *escolherFonteNextManual(void *u) {
+  FonteJob *job = u;
+  debrid_contexto_entrar(&job->debrid);
+  job->resultado = nv_perfil_sessao_atual(job->sessaoPerfil)
+      ? stream_verificar_indice_sessao(job->escolhida, job->sessaoPerfil) : -1;
+  debrid_contexto_sair();
+  atomic_store_explicit(&job->estado, FJOB_DONE, memory_order_release);
+  return NULL;
+}
 // O MESMO PARA CANAL, fora do fio de desenho. stream_canal_primeira_viva
 // cria os fios da sonda e os JOINTA — e era chamada direto do laco de
 // desenho: cada canal aberto no guia custava ate CANAL_PRAZO_S (3 s) de tela
@@ -1145,6 +1155,7 @@ static void limparFonteVOD(void) {
   stream_contexto_guardado(NULL);
 #endif
   buscaNextAlvo[0] = 0;
+  fonteNextManualIdx = -1;
   fonteVODTentativas = 0;
   fonteVODRetentou = 0;
   vodPreparo = PREPARO_LIVRE;
@@ -1176,7 +1187,7 @@ static int iniciarFonteJob(int tipo, unsigned geracao, const char *id, int renov
   debrid_contexto_capturar(&job->debrid);
   job->falha = NULL; job->falhaEstado = FONTEFALHA_FIM;
   job->servico = FONTEFALHA_DIRETA;
-  job->escolhida = fonteFalhaManual;
+  job->escolhida = tipo == FJOB_NEXT_MANUAL ? fonteNextManualIdx : fonteFalhaManual;
   job->renovar = 0;
   job->preparoRodada = 0;
   job->consulta = NULL;
@@ -1237,7 +1248,8 @@ static int iniciarFonteJob(int tipo, unsigned geracao, const char *id, int renov
                      tipo == FJOB_STALKER ? escolherFonteStalker :
                      tipo == FJOB_CANAL ? escolherFonteCanal :
                      (tipo == FJOB_FALHA || tipo == FJOB_PREPARO_FALHA || job->renovar) ? escolherFonteFalha :
-                     tipo == FJOB_PROXIMA_VOD ? escolherProximaVOD : escolherFonte,
+                     tipo == FJOB_PROXIMA_VOD ? escolherProximaVOD :
+                     tipo == FJOB_NEXT_MANUAL ? escolherFonteNextManual : escolherFonte,
                      job) != 0) {
     atomic_store_explicit(&job->estado, FJOB_IDLE, memory_order_release);
     fontefalha_sessao_liberar(job->falha); job->falha = NULL;
@@ -2726,7 +2738,8 @@ static void processarFonteJob(void) {
     }
     free(job->fontesVariantes);job->fontesVariantes=NULL;
   } else if (aplicar) {
-    fonteEscolhida = tipo == FJOB_PROXIMA_VOD && job->listaGeracao != stream_lista_geracao()
+    fonteEscolhida = (tipo == FJOB_PROXIMA_VOD || tipo == FJOB_NEXT_MANUAL) &&
+                     job->listaGeracao != stream_lista_geracao()
                       ? -1 : resultado;
     // O consumidor ja cobra a candidata final; somar as anteriores do job.
     if (tipo == FJOB_PROXIMA_VOD && job->listaGeracao == stream_lista_geracao() &&
@@ -3367,6 +3380,23 @@ static int escolhaDoNext(const char *base, char *prov, unsigned tam) {
   alvoPlayer(alvo, sizeof alvo);
   return !strcmp(alvo, buscaNextAlvo) && fontepref_tocando_de(base, prov, tam, NULL, 0);
 }
+// REPRODUZIR NA PAGINA DO SERIAL LOGO DEPOIS DO FIM (dono, 25/11): o episodio
+// terminou, a pagina ficou (o fim nao leva a home) e o botao aponta o
+// seguinte. O toque curto vale como o Next: uma fonte com o bingeGroup ou a
+// release EXATA da que acabou de tocar sai sozinha; sem ela, a folha de
+// sempre. So a que tocou NESTE processo (nada da escolha guardada) e so o
+// episodio seguinte ao que terminou; segurar OK no botao continua abrindo a
+// folha (detail_pediu_fontes).
+static void detalheSeguirDepoisDoFim(const char *alvo) {
+  char base[24];
+  if (!alvo || !strchr(alvo, ':') || player_id_canal()[0]) return;
+  if (!player_proximo_do_concluido(alvo)) return;
+  idBaseDoTitulo(base, sizeof base);
+  if (!base[0] || fontepref_tocando_semear(base) != 1) return;
+  snprintf(buscaNextAlvo, sizeof buscaNextAlvo, "%s", alvo);
+  printf("[detail] %s: next episode after the one that just finished: follows its source, like Next\n", alvo);
+  fflush(stdout);
+}
 // Closing the player does not hold the catalog (fecharSessao itself starts a
 // Continue Watching rebuild), so the index taken before it can slide or the
 // title can leave (#697). Copy before closing, reopen from the copy.
@@ -3448,6 +3478,7 @@ static void abrirProximoEpisodio(int t, int e, int apontar) {
   tbburn_manter_proximo();
 #endif
   player_encerrar();
+  (void)player_proximo_do_concluido(NULL);
   limparFonteVOD();
   if (!nv_perfil_sessao_atual(sessaoPerfil) || (titulo = reabrirTitulo(titulo)) < 0) {
 #ifdef NV_ANDROID
@@ -9008,7 +9039,10 @@ static void rotearDetalhe(void) {
         if (usouPreparo) limparFonteVOD();
         renovarListaDoPlayer();
         if (tocarParteGuardada() || tocarFonteGuardada(deCw)) { preparoEspera = 0; }
-        else aguardandoFonte = 1;
+        else {
+          aguardandoFonte = 1;
+          if (!doInicio) detalheSeguirDepoisDoFim(alvoDefinitivo);
+        }
       }
     } else if (farolPendExec && !doInicio && (querTocar || !cwEspera)) {
       cwTocarT = cwTocarE = 0;
@@ -9122,6 +9156,37 @@ static int guiaFolhaVod(void) {
   return g5ui_fontes_vod_atual();
 }
 
+// A correspondencia do Next so vale para a sonda. Na folha, a unica
+// preferencia que pode subir uma linha e a escolha salva pela pessoa.
+static void abrirFolhaManualNext(void) {
+  char base[24];
+  idBaseDoTitulo(base, sizeof base);
+  stream_preferir(base[0] ? fontepref_escolher_manual(base) : -1);
+  folhaParaTocar = 1;
+  nomeParaFolha(); if (!guiaFolhaVod()) stream_folha_abrir();
+}
+// No modo manual ("Escolher a fonte ao reproduzir"), so pula a folha se houver
+// correspondencia exata do Next/pos-fim E a prioridade nao for "Do addon" (3),
+// onde a preferida seria ignorada. Quando pula, verifica APENAS essa candidata
+// (FJOB_NEXT_MANUAL); se falhar ou em "Do addon", abre a folha sem tocar outra.
+// Devolve 1 quando iniciou FJOB_NEXT_MANUAL, 0 quando abriu a folha manual.
+static int iniciarEscolhaManualNext(unsigned geracao, int nextCorrespondente) {
+  if (nextCorrespondente >= 0 && ajustes_fonte_prioridade() != 3) {
+    preparoEspera = 0;
+    fonteNextManualIdx = nextCorrespondente;
+    if (pedirFonteJob(FJOB_NEXT_MANUAL, geracao, NULL, 0) >= 0) return 1;
+    fonteNextManualIdx = -1;
+  }
+  aguardandoFonte = 0;
+  abrirFolhaManualNext();
+  return 0;
+}
+static int abrirFolhaManualSeNextFalhou(int eraNextManual) {
+  if (!eraNextManual || player_id_canal()[0] || stream_n() <= 0) return 0;
+  limparFonteVOD();
+  abrirFolhaManualNext();
+  return 1;
+}
 void app_atualizar(float dt, Uint32 agora) {
   static int tbPlayU, tbPlayItem, tbPlayArq;
   static const char *tbPlayTit;
@@ -10695,6 +10760,7 @@ void app_atualizar(float dt, Uint32 agora) {
     fontePedidoGeracao = geracao;
     limparFontePendente();
     fonteEscolhida = -2;
+    fonteNextManualIdx = -1;
     if (player_id_canal()[0]) {
       // Canal: a playlist de cada candidata e conferida em paralelo (custa
       // meio segundo por fonte morta) e entra a primeira VIVA, na ordem do
@@ -10746,18 +10812,14 @@ void app_atualizar(float dt, Uint32 agora) {
       // roda exatamente como rodava antes. Quem nunca abriu a folha de fontes
       // nao ve diferenca nenhuma.
       char base[24];
-      int lembrada;
+      int nextCorrespondente;
       idBaseDoTitulo(base, sizeof base);
       // Com "escolher a fonte ao reproduzir" ligado so vale a escolha da PESSOA:
       // a memoria do automatico (bingeGroup) nao pode tocar sozinha aqui nem
       // aparecer como "Sua escolha anterior" na folha que vai abrir.
       // NEXT: o bingeGroup exato da fonte que tocava vem antes de tudo (o Nuvio
       // faz o mesmo, tambem com a escolha manual ligada).
-      lembrada = escolhaDoNext(base, NULL, 0) ? fontepref_binge_tocando(base) : -1;
-      if (lembrada < 0)
-        lembrada = base[0] ? (ajustes_fonte_manual() ? fontepref_escolher_manual(base)
-                                                     : fontepref_escolher(base)) : -1;
-      stream_preferir(lembrada);
+      nextCorrespondente = escolhaDoNext(base, NULL, 0) ? fontepref_binge_tocando(base) : -1;
       // QUEM ESCOLHE E A PESSOA, quando ela pediu isso em Ajustes.
       //
       // A folha abre AQUI e nao no botao pelo mesmo motivo que a fonte
@@ -10769,15 +10831,21 @@ void app_atualizar(float dt, Uint32 agora) {
       // uma folha entre um zap e outro e o oposto do que se quer de TV ao
       // vivo, e la a escolha ja e feita pela playlist que responde.
       //
-      // #667: a remembered source sets the sheet's focus, never consent to play.
+      // Initial Play remains manual. Explicit Next (and Play on the title page
+      // right after an episode ends) may follow a positive match of the source
+      // already playing ONLY when priority is not "From addon" (3), verifying
+      // solely that matched candidate; otherwise the sheet opens.
       if (ajustes_fonte_manual() && (!juntos_no_player() || juntos_fase() != JF_PREPARADO) && stream_n() > 0) {
-        aguardandoFonte = 0;
-        folhaParaTocar = 1;
-        nomeParaFolha(); if (!guiaFolhaVod()) stream_folha_abrir();
+        (void)iniciarEscolhaManualNext(geracao, nextCorrespondente);
       } else {
         guiaVodIdx = -1;
         char alvoP[64];
         int idx;
+        int lembrada = nextCorrespondente;
+        if (lembrada < 0)
+          lembrada = base[0] ? (ajustes_fonte_manual() ? fontepref_escolher_manual(base)
+                                                       : fontepref_escolher(base)) : -1;
+        stream_preferir(lembrada);
         alvoPlayer(alvoP, sizeof alvoP);
         if (preparoUsar(alvoP, lembrada, &idx)) {
           fonteEscolhida = idx;
@@ -10808,6 +10876,8 @@ void app_atualizar(float dt, Uint32 agora) {
   }
   vigiarAntecipada();
   if (aguardandoFonte == 2 && fonteEscolhida != -2) {
+    int eraNextManual = (fonteNextManualIdx >= 0);
+    fonteNextManualIdx = -1;
     const Stream *s = fonteEscolhida >= 0 ? stream_item(fonteEscolhida) : NULL;
     // O player ja esta tocando a escolhida (aberta antes do veredito)?
     int jaTocando = fa_ja_tocando(antAberta, fonteEscolhida) && s != NULL;
@@ -10836,7 +10906,7 @@ void app_atualizar(float dt, Uint32 agora) {
     // falharam ja sairam da fila (stream_automatico_excluir); a proxima
     // escolha so sai com lista maior. "Primeira da lista" segue o caminho dela
     // abaixo (uma conferida por vez, dentro do orcamento de tentativas).
-    if (!fonteFalha && !s && !player_id_canal()[0] && !ajustes_fonte_primeira() &&
+    if (!eraNextManual && !fonteFalha && !s && !player_id_canal()[0] && !ajustes_fonte_primeira() &&
         addons_busca_parcial() && (player_aberto() || player_mini_ativo()) &&
         !player_quer_sair()) {
       printf("[fonte] nenhuma das %d que chegaram serve; esperando os addons que faltam\n",
@@ -10864,7 +10934,7 @@ void app_atualizar(float dt, Uint32 agora) {
         { int novo = debrid_sem_plano_novo();
           if (novo) player_toast_ex(i18n(debrid_sem_plano_frase(novo)), 7000, "aj_triangle-alert", 1); }
         if (!player_id_canal()[0]) {
-          fonteVODAutomatica = 1;
+          fonteVODAutomatica = eraNextManual ? 0 : 1;
           // Aberta antes do veredito: a contagem e o relogio dos 15 s sem sinal
           // ja correm desde a abertura (abrirAntecipada), e nao recomecam.
           if (!jaTocando) {
@@ -10873,6 +10943,9 @@ void app_atualizar(float dt, Uint32 agora) {
               fonteVODTentativas = fontefalha_tentativas(fonteFalha);
             } else fonteVODTentativas++;
             fonteVODDesde = SDL_GetTicks();
+            // Zero desarma o prazo. No wrap, use o tick anterior para que
+            // a subtracao sem sinal no mesmo quadro nao simule um timeout.
+            if (eraNextManual) fonteManualDesde = fonteVODDesde ? fonteVODDesde : UINT32_MAX;
             // "Fonte 2 de 3" na ilha do player: a troca deixa de ser muda.
             player_definir_tentativa(fonteVODTentativas,
                   fonteFalha ? fontefalha_teto(fonteFalha) : VOD_FONTE_MAX_TENTATIVAS);
@@ -10887,6 +10960,7 @@ void app_atualizar(float dt, Uint32 agora) {
       // que trava: a proxima da lista so e conferida se ainda cabe em "Outra
       // fonte se falhar". No modo "Melhor fonte" a conferencia ja percorreu a
       // fila dela, e aqui e erro como sempre foi.
+      else if (abrirFolhaManualSeNextFalhou(eraNextManual)) {}
       else if (!fonteFalha && !player_id_canal()[0] && ajustes_fonte_primeira() &&
                ++fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS &&
                stream_proxima_vod(stream_atual()) >= 0) {
