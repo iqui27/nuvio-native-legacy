@@ -1184,9 +1184,13 @@ static float divArteH(void) {
   }
   return h;
 }
+#define NV_TOP10_ROTULO_H 48.0f   // faixa do "1 TOP 10" sob o cartaz
 static float xOffTipo(TipoFileira t) {
   if (t == FILEIRA_HEROI_DIVIDIDO) return divPainelW() + NV_DIV_VAO;
-  return t == FILEIRA_TOP10_NUM ? NV_TOP10_NUM_FAIXA : 0.0f;
+  // TOP 10 DA PRANCHA (oT09L; dono, 14/12/2026): o numero foi para BAIXO do
+  // cartaz ("1 TOP 10"), entao a fileira nao reserva mais a faixa do numeral.
+  (void)NV_TOP10_NUM_FAIXA;
+  return 0.0f;
 }
 
 // O CARTAZ EM PE DO PADRAO (decisao do dono, 29/09): 260x390 no padrao de
@@ -1369,7 +1373,7 @@ static float larguraDe(TipoFileira t) {
     case FILEIRA_COLECAO: return 480.0f * gfx_poster_k();
     case FILEIRA_SERVICO: return 360.0f * gfx_poster_k();
     case FILEIRA_SOCIAL: return 540.0f * gfx_poster_k();
-    case FILEIRA_TOP10: return 212.0f * gfx_poster_k();
+    case FILEIRA_TOP10: return 358.0f * gfx_poster_k();   /* grupo 1–3 da prancha hSVrI (14/12/2026) */
     case FILEIRA_RETORNO: return 680.0f * gfx_poster_k();
     case FILEIRA_CATALOGOS: return 360.0f * gfx_poster_k();
     default:               if (cartazPadrao())
@@ -1960,7 +1964,8 @@ static int temRotulo(TipoFileira t) {
   // O rotulo abaixo do poster so existe no poster EM PE. No card deitado o web
   // poe a legenda DENTRO da moldura (.home-poster-landscape-copy) e esconde o
   // bloco de fora (.home-poster-card.is-landscape .home-poster-copy{display:none}).
-  if (t == FILEIRA_HEROI_DIVIDIDO) return 1;   // ano e nota embaixo do poster
+  // Split hero sem legenda sob os cartazes (prancha sa7Fh; dono, 14/12/2026).
+  if (t == FILEIRA_HEROI_DIVIDIDO) return 0;
   if (t == FILEIRA_REDONDA) return 1;   // pessoa sem nome embaixo nao se reconhece
   return ajustes_rotulos_poster() && (t == FILEIRA_POSTER ||
          (t == FILEIRA_NORMAL && !ajustes_posteres_deitados()));
@@ -2149,7 +2154,8 @@ static float escalaDe(TipoFileira t) {
   // O cartão Herói já é a fileira inteira: crescer no foco o tiraria da
   // tela. Quem diz que ele está em foco é o anel, como no redondo.
   if (t == FILEIRA_HEROI || t == FILEIRA_FICHA) return 0.0f;
-  return layout_desktop_ativo() ? .025f : 0.06f;
+  // 7 % da prancha (MM6l2, p4v0gL; dono, 14/12/2026); a 2.0.8 usava 6 %.
+  return layout_desktop_ativo() ? .025f : 0.07f;
 }
 // --- MEDIDA POR FILEIRA, e nao por tipo -------------------------------------
 //
@@ -2232,7 +2238,7 @@ static float escalaFil(int r) {
     e = limita43(fileiras[r].fator, e);
   if (fileiraPosterG(r)) e = limitaPosterG(e);
   if (homeRetratoTelefone() && r >= 0 && r < MAX_FIL) {
-    float w = fileiras[r].stackN ? 680.0f : larguraDe(fileiras[r].tipo);
+    float w = larguraDe(fileiras[r].tipo);   /* grupos do Top 10 tem a largura do tipo (14/12/2026) */
     if (fileiras[r].tipo == FILEIRA_CATALOGOS) { float h; medidaCol(&fileiras[r], &w, &h); }
     float limite = (homeLarguraUtil() - xOffTipo(fileiras[r].tipo)) * 0.9f;
     if (w > 0.0f && e * w > limite) e = limite / w;
@@ -2253,8 +2259,7 @@ static float larguraFil(int r) {
   // 680 e a largura da PILHA do Top 10, que nao sai de larguraDe: ela e uma
   // fileira de um card so, com o ranking dentro. Estava repetida nos dois
   // lugares que mediam a fileira e agora esta num.
-  float w = (r >= 0 && r < MAX_FIL && fileiras[r].stackN)
-          ? 680.0f : larguraDe(fileiras[r].tipo);
+  float w = larguraDe(fileiras[r].tipo);   /* grupos do Top 10 (hSVrI), nao a pilha de 680 */
   if (fileiras[r].tipo == FILEIRA_CATALOGOS) { float h; medidaCol(&fileiras[r], &w, &h); }
   // O Tamanho (Compacto/Grande) nao entra no Herói: o cartão é a fileira
   // inteira, e 1,2 x a largura da tela não é um tamanho, é um corte.
@@ -2274,7 +2279,8 @@ static float alturaFil(int r) {
 // A Linha do tempo leva a faixa dos anos; o Palco, o nome do titulo do centro.
 static float extraTipo(TipoFileira t) {
   return t == FILEIRA_LINHA_TEMPO ? NV_TEMPO_FAIXA_H : t == FILEIRA_PALCO ? 70.0f
-       : t == FILEIRA_HEROI_DIVIDIDO ? NV_DIV_META_H : 0.0f;
+       : t == FILEIRA_HEROI_DIVIDIDO ? NV_DIV_META_H
+       : t == FILEIRA_TOP10_NUM ? NV_TOP10_ROTULO_H : 0.0f;
 }
 static float alturaTotalFil(int r) {
   if (m6FileiraAtiva(r)) {
@@ -2305,10 +2311,10 @@ static float alfaFileiraHome(int r, float y, float topo, float corte) {
     fade = anim_clamp(1.0f + (y - topo) / alcance, 0.0f, 1.0f);
   }
   if (layoutHome() == HOME_LAYOUT_DINAMICA) {
-    float meia = 0.5f * (HOME_CAB_H + alturaTotalFil(r));
-    fade = anim_clamp((y + meia) / meia, 0.0f, 1.0f);
-    float fatia = anim_clamp((y + HOME_CAB_H + alturaTotalFil(r)) / 480.0f, 0.0f, 1.0f);
-    if (fatia > fade) fade = fatia;
+    // FAIXA LIVRE NO TOPO (prancha FnOT8/JwtyQ; dono, 14/12/2026): a fileira
+    // cujo titulo sobe acima de ~110 px some por inteiro em 80 px de rolagem.
+    // Antes ela ficava cortada na borda, com o relogio por cima dos cartoes.
+    fade = anim_clamp((y - 30.0f) / 80.0f, 0.0f, 1.0f);
   }
 #ifdef NV_TOUCH_UI
   if ((layout_rolagem_livre() && toqueLivreY) || homeRetratoTelefone())
@@ -2803,7 +2809,9 @@ static TipoFileira tipoDaEscolha(int t) {
     case FIL_TIPO_POSTER_GRANDE_P:
     case FIL_TIPO_POSTER_GRANDE_G: return FILEIRA_POSTER_GRANDE;
     case FIL_TIPO_HEROI_DIVIDIDO: return FILEIRA_HEROI_DIVIDIDO;
-    case FIL_TIPO_RICO:     return FILEIRA_RICO;
+    // Fora da M6 o Rico e o Poster grande pequeno (arte, meta e sinopse;
+    // pranchas JwtyQ/Tetvd; dono, 14/12/2026): FILEIRA_RICO so a M6 desenha.
+    case FIL_TIPO_RICO:     return m6_ativo() ? FILEIRA_RICO : FILEIRA_POSTER_GRANDE;
     default:                return FILEIRA_TOP10;
   }
 }
@@ -3663,8 +3671,8 @@ static void dinAtribuirTipos(int total) {
       // A pilha do Top 10 so tem sentido como ranking; sem a vaga, e uma
       // fileira de cartazes como outra qualquer (a pilha de um card so da
       // Moderna nao e forma da Dinamica).
-      if (ranking < 1) { f->tipo = FILEIRA_TOP10_NUM; ranking++; }
-      else { f->tipo = FILEIRA_NORMAL; planas = 1; }
+      // Um desenho so de Top 10 (prancha oT09L; dono, 14/12/2026).
+      f->tipo = FILEIRA_TOP10_NUM; ranking++;
     } else if (f->tipo == FILEIRA_NORMAL) {
       if (!strcmp(f->chave, "continue_watching") || !strcmp(f->chave, "upcoming_section") ||
           !strcmp(f->chave, HOME_ASSISTIU_CHAVE))
@@ -3672,9 +3680,8 @@ static void dinAtribuirTipos(int total) {
       if (f->base[0] && f->catId[0] && ranking < 1 && f->n >= 5 && sinalRanking(f)) {
         f->tipo = FILEIRA_TOP10_NUM; ranking++;
       } else if (ranking && f->base[0] && f->catId[0] && sinalRanking(f)) {
-        // Ranking sem vaga: cartaz em pe, como pedido — e a alternancia segue
-        // dele, para a proxima fileira sem sinal virar a faixa deitada.
-        planas = 1;
+        // Ranking a mais: o mesmo Top 10 (dono, 14/12/2026), nao um cartaz cru.
+        f->tipo = FILEIRA_TOP10_NUM; planas = 1;
       } else {
         f->tipo = (planas++ & 1) ? FILEIRA_LARGA : FILEIRA_NORMAL;
       }
@@ -4181,9 +4188,19 @@ static void sincronizarFileiras(void) {
     if (fileiras[i].tipo == FILEIRA_CATALOGOS)
       fileiras[i].estiloCol = t != FIL_TIPO_AUTO ? tipoDaEscolha(t) : FILEIRA_CATALOGOS;
     else if (t != FIL_TIPO_AUTO) fileiras[i].tipo = tipoDaEscolha(t);
+    if (t == FIL_TIPO_RICO && !m6_ativo()) fileiras[i].fator = fil_tipo_fator(FIL_TIPO_POSTER_GRANDE);
     if (m6_ativo() && !m6_dinamica()) fileiras[i].tipo = m6TipoEfetivo(fileiras[i].tipo);
   }
   if (ajustes_home_layout() == HOME_LAYOUT_DINAMICA) dinAtribuirTipos(destino);
+  // PRANCHA (JwtyQ; dono, 14/12/2026): "Porque voce assistiu" usa o cartao
+  // RICO — o Poster grande no tamanho pequeno (~278x370, meta e sinopse) — a
+  // menos que a pessoa tenha escolhido outra forma em Ajustes.
+  for (int i = 0; i < destino; i++)
+    if (!strcmp(fileiras[i].chave, HOME_ASSISTIU_CHAVE) &&
+        fil_tipo(fileiras[i].chave) == FIL_TIPO_AUTO) {
+      fileiras[i].tipo = FILEIRA_POSTER_GRANDE;
+      fileiras[i].fator = fil_tipo_fator(FIL_TIPO_POSTER_GRANDE);
+    }
   for (int i = 0; i < destino; i++) {
     Fileira *s = &fileiras[i];
     // So a forma numerada encerra a fileira no ultimo numero. A decisao fica
@@ -4205,7 +4222,8 @@ static void sincronizarFileiras(void) {
       s->usaItens = 1;
       // M6 (hSVrI): cada cartao e um GRUPO de 3 posteres em leque ("1–3",
       // "4–6", "7–9", "10"); fora do M6, a pilha unica de sempre.
-      s->stackN=s->n;s->n=m6_ativo()?(s->stackN+2)/3:1;s->verTudo=0;
+      // Fora do M6 tambem em GRUPOS de 3 (prancha hSVrI; dono, 14/12/2026).
+      s->stackN=s->n;s->n=(s->stackN+2)/3;s->verTudo=0;
     }
     // A FILEIRA HEROI (#205): um cartao so. A FONTE do titulo, nesta ordem:
     // a curadoria do Nuvio Legacy (se o imdb baixado esta no catalogo), o
@@ -4563,10 +4581,13 @@ static void sincronizarFileiras(void) {
   ultimaRevisao = revisao;
   filsAplicadas = nCat;
   prefsAplicadas = assin;
-  memset(animFoco, 0, sizeof animFoco);
+  // AS MOLAS DO FOCO NAO ZERAM NA REMONTAGEM (dono, 14/12/2026). Na abertura
+  // cada catalogo que chega remonta as fileiras; zerar animFoco/animFocoFil
+  // aqui fazia o cartao em foco encolher e crescer de novo a cada chegada —
+  // "parece alguem clicando repetidamente". As molas seguem de onde estao e
+  // so caminham para o alvo novo; o reset completo continua em home_esquecer.
   memset(m6BriA, 0, sizeof m6BriA);
   m6DinHeroRedA = 1.0f;
-  memset(animFocoFil, 0, sizeof animFocoFil);
   memset(heroEspecialCol, 0, sizeof heroEspecialCol);
   memset(heroEspecialAlpha, 0, sizeof heroEspecialAlpha);
   memset(revArte, 0, sizeof revArte);
@@ -4915,7 +4936,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
       // No ranking empilhado do M6 a coluna e um GRUPO de 3: o hero e o
       // primeiro titulo dele (hSVrI: "4–6" mostra Dune: Part Two, o 4).
       const Fileira *ff = &fileiras[foco.fileira];
-      int i = fileiraItemIndice(ff, ff->stackN && m6_ativo() ? foco.coluna * 3 : foco.coluna);
+      int i = fileiraItemIndice(ff, ff->stackN ? foco.coluna * 3 : foco.coluna);
       if (fileiras[foco.fileira].tipo == FILEIRA_CATALOGOS)
         i = -1;
       else if (foco.coluna >= fileiras[foco.fileira].n) i = -1;
@@ -5196,8 +5217,22 @@ static void home_atualizar_(float dt, Uint32 agora) {
       // tela com as demais quando o foco desce. Exclui-la da soma reservava o
       // espaco dela duas vezes e deixava so uma faixa da fileira focada visivel.
       alvoY += HOME_CAB_H + alturaTotalFil(i) + fileiraGap();
+    const float soma = alvoY;
     if (layoutHome() == HOME_LAYOUT_DINAMICA || m6_dinamica())
       alvoY = dinRolagemCentrada(r, alvoY);
+    // ROW STYLE ABERTO (prancha mHmxn; dono, 14/12/2026): o painel fica no
+    // alto e a fileira em foco desce para logo abaixo dele, onde a previa do
+    // estilo e vista inteira. A mola de sempre faz a ida e a volta.
+    { GfxRect er;
+      if (ctx_estilo_rect(&er)) {
+        // A FILEIRA INTEIRA SEMPRE A VISTA (dono, 14/12/2026): abaixo do
+        // painel quando cabe; senao sobe ate a base da tela segurar a fileira
+        // toda (o painel e que cede por cima).
+        float titulo = er.y + er.h + 20.0f;
+        float teto = NV_TELA_H - 32.0f - (HOME_CAB_H + alturaTotalFil(r));
+        if (titulo > teto) titulo = teto;
+        alvoY = topoFileiras() + soma - titulo;
+      } }
   }
   scrollY = homeScrollYPasso(alvoY, dt, motionReduzido, aviso);
   if (motionReduzido) {
@@ -5245,6 +5280,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
 #define DIN_FUNDO_COR      1
 #define DIN_FUNDO_IMERSIVO 2
 #define DIN_FUNDO_CINZA_ESCURO 3
+#define DIN_FUNDO_BRILHO 4   // mockup F01 "Rico em foco": quase preto + a luz da arte (m6LuzDin)
 #define DIN_QUEDA          0.34f   // Imersivo: o que sobra da cor na base da tela
 #define DIN_TROCA_TAU      0.11f   // s; troca de modo ou de cor fixa: ~0,45 s
 #define DIN_IMERSIVO_TAU   0.30f   // s; ~1,2 s para assentar, sem piscada
@@ -5285,8 +5321,25 @@ static float dinPasso(Uint32 agora, const char *arte) {
   dinUlt = agora ? agora : 1u;
   if (modo == DIN_FUNDO_CINZA) {
     memcpy(dinAlvo, DIN_CINZA, sizeof dinAlvo); dinQuedaAlvo = 1.0f;
-  } else if (modo == DIN_FUNDO_CINZA_ESCURO) {
-    memcpy(dinAlvo, DIN_CINZA_ESCURO, sizeof dinAlvo); dinQuedaAlvo = 0.56f;
+  } else if (modo == DIN_FUNDO_CINZA_ESCURO || modo == DIN_FUNDO_BRILHO) {
+    // FUNDO DA PRANCHA (FnOT8, lpX5t, NBVEE; dono, 14/12/2026): quase preto
+    // #0A0A09 com um toque do matiz da arte em foco. Mesma espera do Imersivo
+    // (so retinge com o foco parado), mas L muito baixo e croma com teto
+    // pequeno: o fundo nunca "pisca de cor" (#205), so esquenta ou esfria.
+    static const float PRETO_PRANCHA[3] = { 10 / 255.0f, 10 / 255.0f, 9 / 255.0f };
+    CorvivaPaleta pp;
+    dinQuedaAlvo = 0.56f; tau = DIN_IMERSIVO_TAU;
+    if (arte && arte[0] && strcmp(arte, dinArteVista)) {
+      snprintf(dinArteVista, sizeof dinArteVista, "%s", arte);
+      dinVistaDesde = dinUlt;
+    }
+    if (arte && arte[0] && strcmp(dinArteVista, dinArteAssentada) &&
+        (!dinArteAssentada[0] || dinUlt - dinVistaDesde >= DIN_ASSENTA_MS))
+      snprintf(dinArteAssentada, sizeof dinArteAssentada, "%s", dinArteVista);
+    if (dinArteAssentada[0] && corviva_paleta(dinArteAssentada, &pp) && pp.ok)
+      dinTinge(pp.acento, 0.15f, 0.19f, 0.40f, 0.030f, dinAlvo);
+    else if (primeiro || !dinArteAssentada[0])
+      memcpy(dinAlvo, PRETO_PRANCHA, sizeof dinAlvo);
   } else if (modo == DIN_FUNDO_COR) {
     float c[3];
     ajustes_fundo_din_cor(c);
@@ -5430,6 +5483,9 @@ static void desenhaFundoDin(Uint32 agora) {
     gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, dinCor[0], dinCor[1], dinCor[2], 1);
   else
     gfx_fundo_din_desenhar(dinCor, dinQueda);
+  // BRILHO (dono, 14/12/2026): a arte em foco, bem desfocada, acende o
+  // fundo atras das fileiras — a mesma luz da M6 Dinamica (mockup F01).
+  if (ajustes_fundo_din() == DIN_FUNDO_BRILHO) m6LuzDin(agora);
   if (!layout_desktop_ativo()) dinArteColecao(dt);
 }
 
@@ -5606,7 +5662,7 @@ static HeroCopyLayout heroCopyTelefone(float base, float *hSin, int hasMeta,
 static float heroPontosPos = -1.0f;
 static Uint32 heroPontosT;
 static void desenhaPontosHero(float xDir, float yc, int n, int atual, float a) {
-  const float d = 8.0f, gap = 10.0f, larga = 26.0f, seta = 22.0f, folga = 14.0f;
+  const float d = 6.0f, gap = 8.0f, larga = 22.0f, seta = 22.0f, folga = 14.0f;   /* prancha MM6l2 (14/12/2026) */
   Uint32 agora = SDL_GetTicks();
   float dt = heroPontosT ? (float)(agora - heroPontosT) / 1000.0f : 0.0f;
   int m, ini, i;
@@ -8296,12 +8352,11 @@ static void palcoTexto(int r, int c, GfxRect p, float a) {
   (void)ar; (void)ag; (void)ab;
   // d5PjkV: a marca do titulo (ou o nome em caixa alta espacada) abre a ficha,
   // no lugar do kicker de genero que vinha primeiro.
-  if (!logotitulo_desenhar(it, it->titulo, TXT_TITULO3, x, y + 4.0f, p.w - 24.0f, 60.0f, p.w - 24.0f, a)) {
-    char up[sizeof it->titulo * 2];
-    idioma_maiusc_em(ajustes_idioma(), up, sizeof up, it->titulo);
-    txt_tracking(TXT_CALLOUT, up, 243, 242, 239, x, y + 8.0f, a, 6.0f);
-    y += 34;
-  } else y += 72.0f;
+  // logotitulo_desenhar ja escreve o NOME quando nao ha logo (devolve 0);
+  // escrever de novo em caixa alta duplicava o titulo (fantasma, 14/12/2026).
+  if (!logotitulo_desenhar(it, it->titulo, TXT_TITULO3, x, y + 4.0f, p.w - 24.0f, 60.0f, p.w - 24.0f, a))
+    y += 46;
+  else y += 72.0f;
   y += 18;
   {
     int nota = imdbnota_obter(it->imdb, it->nota, !strcmp(it->tipo, "series"));
@@ -8491,7 +8546,8 @@ static void desenhaPosterGrande(const CatItem *ci, const char *caminho,
   // "Mostrar genero no destaque" desligado: so arte e logo, sem sinopse nem
   // linha de genero/classificacao (dono: TV Samsung, interface limpa).
   const int semMeta = !ajustes_hero_genero();
-  const int temPoster = ci && ci->poster[0] != 0;
+  // A arte agora e sempre a sem titulo; a logo vem sempre por cima do painel.
+  const int temPoster = 0;
   const int temTexto = !semMeta && ci && (ci->sinopse[0] || ci->genero[0]);
   if (!ci) return;
   veuF = NV_POSTER_G_VEU_F;
@@ -8502,11 +8558,12 @@ static void desenhaPosterGrande(const CatItem *ci, const char *caminho,
     float pede = (pad + 30.0f * (float)linhas + 46.0f + 18.0f + 24.0f + NV_POSTER_G_LOGO_MIN) / h;
     if (pede > veuF) veuF = pede < 0.85f ? pede : 0.85f;
   }
-  if (caminho && caminho[0]) tex_publicar_paleta(caminho);
-  tem = caminho && caminho[0] && corviva_paleta(caminho, &p) && p.ok;
-  if (tem) { cr = p.acento[0]; cg = p.acento[1]; cb = p.acento[2];
-             corviva_tokens(p.acento, &tk); }
-  else     { cr = 0.02f; cg = 0.02f; cb = 0.03f; tk.tintaBranca = 1; }
+  // PAINEL ESCURO DA PRANCHA (dono, 14/12/2026): a base deixa de ser a cor
+  // predominante do cartaz (pedido de 14/10) e vira o painel neutro escuro,
+  // com o texto sempre claro. A paleta nao e mais lida aqui.
+  (void)p; (void)tem;
+  cr = DIN_CINZA_ESCURO[0]; cg = DIN_CINZA_ESCURO[1]; cb = DIN_CINZA_ESCURO[2];
+  tk.tintaBranca = 1;
   if (tk.tintaBranca) { tr = 245; tg = 246; tb = 250; sr = 218; sg = 222; sb = 232; }
   else                { tr = 18;  tg = 19;  tb = 22;  sr = 70;  sg = 74;  sb = 84; }
   veuTopo = py + h * (1.0f - veuF);
@@ -8515,27 +8572,30 @@ static void desenhaPosterGrande(const CatItem *ci, const char *caminho,
     gfx_rect(v, 0, GFX_BRILHO_TOPO, 0, 1.0f, 0.42f,
              raio / veuF, cr, cg, cb, NV_POSTER_G_VEU_A * a);
   }
-  // Sinopse: 1, 2 ou 3 linhas ancoradas na base do card.
-  y = py + h - pad - 30.0f * (float)linhas;
+  // Sinopse: 1, 2 ou 3 linhas ancoradas na base do card. ESCALA DA PRANCHA
+  // (dono, 14/12/2026, "letra mais harmonica"): sinopse no corpo 21/400 e
+  // mais apagada, meta 22/600 logo acima, com vao curto — antes as duas linhas
+  // tinham o mesmo peso visual e um vao de 46 px entre elas.
+  y = py + h - pad - 28.0f * (float)linhas;
   if (!semMeta && ci->sinopse[0])
-    txt_bloco_corta(TXT_HERO_SIN, ci->sinopse, sr, sg, sb,
-                    px + pad, y, w - pad * 2.0f, 30.0f, 0.95f * a, linhas);
+    txt_bloco_corta(TXT_M6_CORPO, ci->sinopse, sr, sg, sb,
+                    px + pad, y, w - pad * 2.0f, 28.0f, 0.72f * a, linhas);
   // Linha de meta: o genero ("Filme · Terror · Suspense") e, ao lado, o selo da
   // classificacao — o mesmo chip do card aberto (desenhaFaixaAberta), na tinta.
-  y -= 46.0f;
+  y -= 36.0f;
   yLogo = semMeta ? py + h - pad : y - 18.0f;   // base do logo
   if (!semMeta && ci->genero[0]) {
     // O selo mora a direita do genero, DENTRO do card: o genero cede a largura
     // dele (e ganha reticencias), em vez de empurrar o selo para fora.
     TxtLinha cl = { 0 };
     float gmMax = w - pad * 2.0f;
-    if (ci->classificacao[0]) {
+    if (ci->classificacao[0] && layoutHome() != HOME_LAYOUT_DINAMICA) {   /* sem chip na Dinamica (prancha saEGY) */
       cl = txt_linha(TXT_MINI, ci->classificacao, tr, tg, tb, 255);
       gmMax -= cl.w + 22.0f + 12.0f;
     }
-    TxtLinha gm = txt_linha_corta(TXT_CW_META, ci->genero, tr, tg, tb, 255, gmMax);
+    TxtLinha gm = txt_linha_corta(TXT_M6_LABEL, ci->genero, tr, tg, tb, 255, gmMax);
     txt_desenhar_alpha(gm, px + pad, y, a);
-    if (ci->classificacao[0]) {
+    if (ci->classificacao[0] && layoutHome() != HOME_LAYOUT_DINAMICA) {
       float bw = cl.w + 22.0f, ch = 34.0f, cx = px + pad + gm.w + 12.0f;
       float cy = y + (gm.h - ch) * 0.5f;
       float fr = tk.tintaBranca ? 1.0f : 0.0f;
@@ -8599,8 +8659,7 @@ static void desenhaLinhaTempo(int r, float topoFil, float top, float passo, floa
       float x = XCOL((float)c), d;
       int ano = it ? nv_ano_meta(it->meta) : 0, esta = c == alvo && focada;
       if (x > xf + 1.0f || x < -60.0f || x > NV_TELA_W + 60.0f) { anoAnt = ano; continue; }
-      if (c && ano && anoAnt > 0 && ano / 10 != anoAnt / 10)
-        gfx_cor((GfxRect){ x - passo * 0.5f - 1.0f, yl - 12.0f, 2.0f, 24.0f }, 0, 1, 1, 1, 0.30f);
+      // Sem o traco de decada (prancha j5dc5; dono, 14/12/2026).
       d = esta ? 18.0f : 10.0f;
       if ((float)c <= tempoCol[r] + 0.01f) gfx_cor((GfxRect){ x - d * 0.5f, yl - d * 0.5f, d, d }, 0.5f, ar, ag, ab, 1.0f);
       else gfx_cor((GfxRect){ x - d * 0.5f, yl - d * 0.5f, d, d }, 0.5f, 0.55f, 0.57f, 0.62f, 1.0f);
@@ -8608,10 +8667,11 @@ static void desenhaLinhaTempo(int r, float topoFil, float top, float passo, floa
       if (ano && (ano != anoAnt || esta)) {
         char s[8]; snprintf(s, sizeof s, "%d", ano);
         if (esta) {
-          int tf = ajustes_tinta_foco();
-          TxtLinha t = txt_linha(TXT_HERO_META, s, tf, tf, tf, 255);
+          // Pilula cinza translucida com o ano em branco (prancha j5dc5;
+          // dono, 14/12/2026), e nao o realce cheio.
+          TxtLinha t = txt_linha(TXT_HERO_META, s, 243, 242, 239, 255);
           GfxRect p = { x - t.w * 0.5f - 14.0f, yl + 16.0f, t.w + 28.0f, t.h + 8.0f };
-          gfx_cor(p, 0.5f, ar, ag, ab, 1.0f);
+          gfx_cor(p, 0.5f, 1, 1, 1, 0.16f);
           txt_desenhar(t, p.x + 14.0f, p.y + 4.0f);
         } else {
           TxtLinha t = txt_linha(TXT_CAPTION, s, 170, 176, 188, 255);
@@ -8637,25 +8697,36 @@ static void desenhaLinhaTempo(int r, float topoFil, float top, float passo, floa
 // A pilha do ranking empilhado: ate seis cartazes num card so. `s` e a escala
 // da previa (1 na fileira).
 static void desenhaPilha(const Fileira *f, int coluna, int stackN, float px, float py, float h, float s) {
-  // Compact phone rows reduce the artwork offsets along with the target.
-  // The preview already supplies its scale; default/large rows retain it.
+  // GRUPO DO TOP 10 (prancha hSVrI; dono, 14/12/2026): cada cartao e um painel
+  // escuro com ate tres cartazes em leque e a pilula "1–3 TOP 10" embaixo.
+  // `coluna` e o GRUPO; os cartazes sao os itens 3*coluna .. 3*coluna+2.
   if (telefoneui_ativo()) s = fminf(s, h / alturaDe(FILEIRA_TOP10));
-  // Sem placa de fundo: os cartazes empilhados ja formam o card.
-  s *= gfx_poster_k();   // a pilha e arte: mantem o tamanho real na escala de texto
-  int count=stackN<6?stackN:6;
-  for(int k=0;k<count;k++) {
-    const CatItem *it=cat_item_exato(fileiraItemIndice(f, coluna + k));if(!it)continue;
-    GfxRect pr={px+(20+k*78)*s,py+18*s,178*s,h-72*s};
-    const char *pa=arte_por_formato(it,0);
-    GLuint tx=pa?tex_obter_larg(pa,178*s):0;
-    if(tx){gfx_tex_aspect_atual=tex_aspecto(pa);gfx_rect(pr,tx,GFX_CARD,0,0,0,.055f,1,1,1,1);gfx_tex_aspect_atual=0;}
-    else desenhaArteAusente(pr,.055f,it,1);
+  s *= gfx_poster_k();
+  const float w = larguraDe(FILEIRA_TOP10) * (s / gfx_poster_k());
+  const GfxRect painel = { px, py, w, h };
+  gfx_cor(painel, 18.0f / h, 0.071f, 0.075f, 0.086f, 0.94f);
+  gfx_anel(painel, 18.0f / h, 1.0f, 1, 1, 1, 0.06f);
+  int ini = coluna * 3, fim = ini + 3;
+  if (fim > stackN) fim = stackN;
+  const float ph = h - 96.0f * s, pw = ph * 2.0f / 3.0f, passoP = 62.0f * s;
+  for (int k = fim - 1; k >= ini; k--) {   // o primeiro por cima
+    const CatItem *it = cat_item_exato(fileiraItemIndice(f, k)); if (!it) continue;
+    GfxRect pr = { px + 14.0f * s + (float)(k - ini) * passoP, py + 14.0f * s, pw, ph };
+    const char *pa = arte_por_formato(it, 0);
+    GLuint tx = pa ? tex_obter_larg(pa, pw) : 0;
+    if (tx) { gfx_tex_aspect_atual = tex_aspecto(pa); gfx_rect(pr, tx, GFX_CARD, 0, 0, 0, 10.0f / ph, 1, 1, 1, 1); gfx_tex_aspect_atual = 0; }
+    else desenhaArteAusente(pr, 10.0f / ph, it, 1);
   }
-  // O numero e o da fileira (issue #201): "primeiros 10" mentia
-  // quando o Itens por fileira era 12, 18 ou 24.
-  { char rot[96];
-    snprintf(rot,sizeof rot,i18n("Ranking   ·   Explorar os %d primeiros"),stackN);
-    txt_desenhar(txt_linha(TXT_CAPTION,rot,242,235,248,255),px+24*s,py+h-42*s); }
+  { char num[16];
+    if (fim - ini > 1) snprintf(num, sizeof num, "%d\xe2\x80\x93%d", ini + 1, fim);
+    else snprintf(num, sizeof num, "%d", ini + 1);
+    TxtLinha ln = txt_linha(TXT_M6_LABEL, num, 0xF3, 0xF2, 0xEF, 255);
+    TxtLinha lr = txt_linha(TXT_M6_CAP_FORTE, "TOP 10", 0xB4, 0xB3, 0xAF, 255);
+    float pilW = 16.0f + ln.w + 8.0f + lr.w + 16.0f, pilH = ln.h + 10.0f;
+    GfxRect pil = { px + 14.0f * s, py + h - 14.0f * s - pilH, pilW, pilH };
+    gfx_cor(pil, 0.5f, 1, 1, 1, 0.08f);
+    txt_desenhar(ln, pil.x + 16.0f, pil.y + 5.0f);
+    txt_desenhar(lr, pil.x + 16.0f + ln.w + 8.0f, pil.y + 5.0f + (ln.h - lr.h) * 0.6f); }
 }
 
 // A arte do cartao (ou o esqueleto / "arte indisponivel" sem ela). `varre` e a
@@ -8788,6 +8859,24 @@ static void desenhaRotuloCard(const CatItem *cItem, TipoFileira tipo, int deitad
       // A faixa da Dinamica e cartao de LER do sofa: nome no corpo de
       // botao (25) e a linha de baixo em legenda (21), e nao os 22/15
       // do cartaz deitado da Moderna, que vem do web.
+      // DEITADO DA PRANCHA (S5TLuy; dono, 14/12/2026): na faixa da Dinamica a
+      // logo do titulo (ou o nome em 25/600), sem a linha de genero.
+      if (larga) {
+        const char *uL = logotitulo_url(cItem, maxW);
+        GLuint tl = uL ? tex_obter_logo_larg_qualquer(uL, maxW) : 0;
+        float asp = tl ? tex_aspecto(uL) : 0.0f;
+        if (tl && asp > 0.01f) {
+          float hL = h * 0.26f, wL = hL * asp;
+          if (wL > maxW) { wL = maxW; hL = wL / asp; }
+          gfx_tex_aspect_atual = 0.0f;
+          gfx_rect((GfxRect){ bx, py + h - base - hL, wL, hL }, tl,
+                   tex_marca_escura(uL) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, 1.0f);
+          return;
+        }
+        TxtLinha tt = txt_linha_corta(TXT_DET_BOTAO, nome, 245, 246, 250, 255, maxW);
+        txt_desenhar_alpha(tt, bx, py + h - base - tt.h, 0.98f);
+        return;
+      }
       TxtLinha tn = txt_linha_corta(larga ? TXT_BODY : TXT_CAPTION, nome,
                                     245, 246, 250, 255, maxW);
       if (sub) {
@@ -8864,6 +8953,13 @@ static void desenhaEditorialCard(const CatItem *cItem, TipoFileira tipo, float p
   const char *genero = semMeta ? NULL
                       : (ci && ci->genero[0]) ? ci->genero
                       : ci ? i18n(!strcmp(ci->tipo, "series") ? "Série" : "Filme") : NULL;
+  // DEITADO GRANDE DA PRANCHA (XbYhu; dono, 14/12/2026): a linha leva
+  // genero + ano/duracao (o `meta` do catalogo) e nao o selo IMDb.
+  char gm[256];
+  if (genero && ci && ci->meta[0] && layoutHome() == HOME_LAYOUT_DINAMICA) {
+    snprintf(gm, sizeof gm, "%s \xc2\xb7 %s", genero, ci->meta);
+    genero = gm;
+  }
   TxtLinha tg = genero
               ? txt_linha_corta(TXT_HERO_META, genero, 226, 228, 233, 255, w - 64)
               : (TxtLinha){ 0, 0, 0 };
@@ -8871,6 +8967,14 @@ static void desenhaEditorialCard(const CatItem *cItem, TipoFileira tipo, float p
   float pad = (tipo == FILEIRA_DESTAQUE || tipo == FILEIRA_DESTAQUE_QUADRADO)
             ? 28.0f : 22.0f;
   float base = py + h - pad;
+  // 4:3 DA DINAMICA: uma linha de sinopse sob a meta (prancha gsxtH; dono,
+  // 14/12/2026). A meta e a logo sobem o que ela ocupa.
+  if (tipo == FILEIRA_DESTAQUE_QUADRADO && layoutHome() == HOME_LAYOUT_DINAMICA &&
+      !semMeta && ci && ci->sinopse[0]) {
+    TxtLinha ts = txt_linha_corta(TXT_M6_CORPO, ci->sinopse, 218, 222, 232, 255, w - pad * 2);
+    txt_desenhar_alpha(ts, px + pad, base - ts.h, 0.72f);
+    base -= ts.h + 8.0f;
+  }
   float yMeta = base - tg.h;
   float hTit;
   // PADRAO E DINAMICA SEGUEM A HOME ORIGINAL DO NUVIO (captura do
@@ -8906,7 +9010,7 @@ static void desenhaEditorialCard(const CatItem *cItem, TipoFileira tipo, float p
   // da linha (a referencia nao a tem); sem nota atribuivel ao IMDb
   // (sem ID, ou `tmdb:` sem vínculo IMDb verificado), a classificacao volta como antes.
   int notaFeita = 0;
-  int imdbRating = orig && ci && !semMeta ? imdbnota_obter(ci->imdb, ci->nota, !strcmp(ci->tipo,"series")) : 0;
+  int imdbRating = 0;   /* prancha XbYhu: sem selo IMDb no deitado grande (dono, 14/12/2026) */
   if (imdbRating > 0) {
     float bx = px + pad + tg.w + (genero ? 14.0f : 0.0f);
     if (bx + badge_imdb_largura(imdbRating) < px + w - pad) {
@@ -8920,7 +9024,9 @@ static void desenhaEditorialCard(const CatItem *cItem, TipoFileira tipo, float p
   // todo card sem classificacao, e o selo vermelho tem cara de aviso
   // oficial — e o mesmo defeito do "14" cravado em descoberta.c, so
   // que na home.
-  if (!notaFeita && !semMeta && ci && ci->classificacao[0] && tg.w + BADGE_H + 24.0f < w - pad*2) {
+  // Dinamica: sem o chip de classificacao (pranchas BdW3F, gsxtH; dono, 14/12/2026).
+  if (!notaFeita && !semMeta && ci && ci->classificacao[0] && layoutHome() != HOME_LAYOUT_DINAMICA &&
+      tg.w + BADGE_H + 24.0f < w - pad*2) {
     char clas[8];
     snprintf(clas, sizeof clas, "%s%s", (ci->classificacao[0] >= '0' && ci->classificacao[0] <= '9') ? "A" : "", ci->classificacao);
     { float bx = px + pad + tg.w + (genero ? 14.0f : 0.0f);
@@ -9178,7 +9284,8 @@ static int divididoCartazVisivel(int r, float cx, float w) {
 static GfxRect divididoPainel(int r, float cardY) {
   return (GfxRect){ homeConteudoX() + bordaX(r), cardY, divPainelW(), divArteH() };
 }
-static float divididoRotuloAlfa(float k) { return 1.0f - anim_clamp(k, 0.0f, 1.0f); }
+// O titulo e o contador ficam com o foco (prancha sa7Fh, 14/12/2026).
+static float divididoRotuloAlfa(float k) { (void)k; return 1.0f; }
 // Focused: no card; the logo block ends on the text line of the side posters.
 static float divididoFimY(float cardY, float yh) {
   return cardY + divArteH() + 18.0f + (fmaxf(34.0f, yh) + yh) * 0.5f;
@@ -9197,23 +9304,30 @@ static GfxRect divididoLogoRect(float x, float bottom, float ap) {
   return (GfxRect){ x, bottom - h, w, h };
 }
 static void desenhaDividido(int r, float cardY) {
+  // SPLIT HERO DA PRANCHA (sa7Fh; dono, 14/12/2026): o cartao largo da
+  // esquerda existe SEMPRE, com a arte, a logo (ou o nome), a meta e a
+  // sinopse — o mesmo painel da M6 (m6_dividido_painel). Antes, com o foco,
+  // o cartao sumia e o texto ficava solto no fundo.
   GfxRect p = divididoPainel(r, cardY);
   int idx = divididoItem(r), d;
   const CatItem *ci = cat_item_exato(idx);
   const char *caminho = arte_por_identidade(idx, 1);
   const int em = foco.fileira == r && !focoHero;
-  GLuint t = caminho && !em ? tex_obter_larg(caminho, p.w) : 0;
-  float x = p.x, y = p.y + p.h + 18.0f;
-  for (d = -1; d <= 1 && !em; d += 2) {
+  GLuint t = caminho ? tex_obter_larg(caminho, p.w) : 0;
+  for (d = -1; d <= 1; d += 2) {
     int c = colunaDaFileira(r) + d;
     if (c >= 0 && c < fileiras[r].n) {
       const char *v = arte_por_identidade(fileiraItemIndice(&fileiras[r], c), 1);
       if (v) (void)tex_lookahead_pedir(v, p.w);
     }
   }
-  if (!em)
-    desenhaHeroiCard(ci, 0, NULL, caminho, t, 1.0f, p.x, p.y, p.w, p.h,
-                     raioDe(p.w, p.h), 0.0f, 0.0f);
+  GLuint lp = 0; float aspL = 0.0f; int escuroL = 0;
+  if (ci && ci->logo[0]) {
+    const char *u = artehero_logo_sessao_larg(ci, NV_DIV_LOGO_W);
+    if (u) { lp = tex_obter_logo_larg(u, NV_DIV_LOGO_W); aspL = tex_aspecto(u); escuroL = tex_marca_escura(u); }
+  }
+  if (!lp) aspL = 0.0f;
+  m6_dividido_painel(p, ci, t, caminho ? tex_aspecto(caminho) : 0.0f, lp, aspL, escuroL, gfx_opacidade_grupo);
   // O foco mora no painel: o poster dele nao e mais desenhado na fila.
   if (em) {
     itemFoco = (HomeItem){ .indice = idx, .rect = p, .arte = caminho,
@@ -9221,34 +9335,6 @@ static void desenhaDividido(int r, float cardY) {
       .meta = ci ? ci->meta : NULL };
     publicarItemFoco();
     ancoraFoco = p; temAncoraFoco = 1;
-  }
-  if (!ci) return;
-  if (!em) {
-    y += heroiMeta(ci, x, y, p.w) + 14.0f;
-    if (ci->sinopse[0])
-      sinopse_bloco_corta(TXT_DET_SIN, ci->sinopse, 243, 242, 239,
-                          x, y, p.w, 36.0f, 0.95f, 2);
-    return;
-  }
-  const float tw = fminf(NV_DIV_LOGO_W, p.w);
-  float ovH = ci->sinopse[0]
-    ? sinopse_bloco_corta(TXT_DET_SIN, ci->sinopse, 243, 242, 239, x, 0, tw, 36.0f, 0, 2) : 0;
-  const float lead = sinopse_entrelinha(TXT_DET_SIN, 36.0f);
-  DivBloco b = divididoBloco(divididoFimY(cardY, txt_linha(TXT_CAPTION2, "2025", 218,222,232,255).h),
-                             ovH, lead, txt_linha(sinopse_estilo(TXT_DET_SIN), "Ag", 255,255,255,255).h,
-                             fmaxf(34.0f, BADGE_H));
-  if (ovH > 0)
-    sinopse_bloco_corta(TXT_DET_SIN, ci->sinopse, 243, 242, 239, x, b.ov, tw, 36.0f, 0.95f, 2);
-  heroiMeta(ci, x, b.meta, tw);
-  const char *urlL = artehero_logo_sessao_larg(ci, NV_DIV_LOGO_W);
-  GLuint tl = urlL ? tex_obter_logo_larg(urlL, NV_DIV_LOGO_W) : 0;
-  if (tl && tex_aspecto(urlL) > 0) {
-    GfxRect lr = divididoLogoRect(x, b.logoB, tex_aspecto(urlL));
-    gfx_tex_aspect_atual = 0;
-    gfx_rect(lr, tl, tex_marca_escura(urlL) ? GFX_MARCA : GFX_TEXTO, 0,0,0,0,1,1,1,1);
-  } else if (ci->titulo[0]) {
-    TxtLinha tn = txt_linha_corta(TXT_TITULO1, ci->titulo, 245,246,249,255, tw);
-    txt_desenhar(tn, x, b.logoB - tn.h);
   }
 }
 
@@ -9612,7 +9698,8 @@ static float desenhaTituloFil(int r, float y, const char *rot, int cr, int cg, i
     tl->h = (int)((float)tl->h / kT + 2.0f * (yT - y) + 0.5f);
   } else {
     // Focus color changes every spring frame; keep it out of the raster cache key.
-    *tl = txt_linha_corta(TXT_ROW_TITULO, rot, 255, 255, 255, 255, maxW);
+    // Corpo da prancha: $txt-title 28/700 (TXT_M6_TITULO), dono 14/12/2026.
+    *tl = txt_linha_corta(TXT_M6_TITULO, rot, 255, 255, 255, 255, maxW);
     if (desenhar) txt_desenhar_tom(*tl, x0, y, cr / 255.0f, cg / 255.0f, cb / 255.0f, 1);
   }
   if (est == 3) {   // ACENTO
@@ -10287,10 +10374,10 @@ static void home_desenhar_(Uint32 agora) {
       // mola animFocoFil quando o foco muda de fileira.
       TxtLinha tl;
       float fimTit;
+      // PRANCHA (dono, 14/12/2026; MM6l2, B9tD42): o titulo fica no MESMO tom
+      // #D1D0CD com ou sem foco — quem diz onde esta o foco e o cartao.
       { float k = animFocoFil[r];
-        int cr = 168 + (int)((245 - 168) * k + 0.5f);
-        int cg = 173 + (int)((246 - 173) * k + 0.5f);
-        int cb = 181 + (int)((249 - 181) * k + 0.5f);
+        int cr = 0xD1, cg = 0xD0, cb = 0xCD;
         const float maxW = homeRetratoTelefone() ? homeLarguraUtil() - 76.0f : NV_TELA_W - homeConteudoX() - 180.0f;
         const int mudo = tipo == FILEIRA_SOCIAL && ajustes_amigos_estilo() == 3 && !amigosfil_convite();
         const float og = gfx_opacidade_grupo;
@@ -10381,7 +10468,9 @@ static void home_desenhar_(Uint32 agora) {
         // do titulo de Continuar e dos Proximos episodios.
         const char *partes[3];
         float chipX = (layout_desktop_ativo() ? fimTit : homeConteudoX() + tl.w) + 22;
-        int np = homefil_origem(fileiras[r].chave, trakt_ativo(), simkl_ativo(), partes);
+        // PRANCHA (FnOT8, B9tD42; dono, 14/12/2026): sem a origem ao lado do
+        // titulo; o cabecalho do Continuar leva so o contador a direita.
+        int np = 0; (void)partes;
         if (np > 0) {
           char org[96] = "";
           for (int k = 0; k < np; k++) {
@@ -10432,8 +10521,17 @@ static void home_desenhar_(Uint32 agora) {
           txt_desenhar(n, x, y + (tl.h - n.h) * .5f);
           txt_desenhar(t, x + n.w, y + (tl.h - t.h) * .5f);
         }
-      } else if (foco.fileira == r && !focoHero && tipo != FILEIRA_SOCIAL &&
-                 tipo != FILEIRA_HEROI && tipo != FILEIRA_HEROI_DIVIDIDO && tipo != FILEIRA_FICHA
+      } else if (!(foco.fileira == r && !focoHero) && tipo != FILEIRA_HEROI &&
+                 tipo != FILEIRA_FICHA &&
+                 tipo != FILEIRA_CATALOGOS && fileiras[r].n > 0) {
+        // PRANCHA (FnOT8, xM67d; dono, 14/12/2026): fileira SEM foco mostra o
+        // total em cinza a direita ("18"); com foco vira "1 / 18" (abaixo).
+        char tot[16];
+        snprintf(tot, sizeof tot, "%d", fileiras[r].n - (fileiras[r].temDica ? 1 : 0));
+        TxtLinha lt = txt_linha(TXT_HERO_META, tot, 137, 140, 147, 255);
+        txt_desenhar(lt, homeConteudoDireita() - lt.w, y + (tl.h - lt.h) * .5f);
+      } else if (foco.fileira == r && !focoHero &&
+                 tipo != FILEIRA_HEROI && tipo != FILEIRA_FICHA
                  ) {
         int temD = fileiras[r].temDica;
         int nTit = fileiras[r].n - (temD ? 1 : 0);
@@ -10448,9 +10546,9 @@ static void home_desenhar_(Uint32 agora) {
         float px = homeConteudoDireita() - lp.w, py = y + (tl.h - lp.h)*.5f;
         // xJ7IO: o "See all" do cabecalho e texto solto (sem pilula), como o
         // contador ao lado dele nas demais colunas.
-        if (foco.coluna < fileiras[r].n)
-          gfx_cor((GfxRect){ px - 16.0f, py - 6.0f, lp.w + 32.0f, lp.h + 12.0f }, 0.5f,
-                  0.04f, 0.045f, 0.055f, 0.62f);
+        // A3hG4P/J04Sv3: no See all a pilula tambem aparece (dono, 14/12/2026).
+        gfx_cor((GfxRect){ px - 16.0f, py - 6.0f, lp.w + 32.0f, lp.h + 12.0f }, 0.5f,
+                0.04f, 0.045f, 0.055f, 0.62f);
         txt_desenhar(lp, px, py);
       }
       if (tipo == FILEIRA_SOCIAL) {
@@ -10511,16 +10609,22 @@ static void home_desenhar_(Uint32 agora) {
             TxtLinha label = txt_linha(TXT_CALLOUT, "Ver tudo", 243, 242, 239, 255);
             txt_desenhar(arrow, cx - arrow.w * .5f, y0 + (d - arrow.h) * .5f);
             txt_desenhar(label, cx - label.w * .5f, y0 + d + 20);
-          } else { TxtLinha ls = txt_linha(TXT_TITULO2, "\xe2\x86\x92",
-                                    236, 237, 242, 255);
-            TxtLinha lr = txt_linha(TXT_ROW_TITULO, "Ver tudo",
-                                    f > 0.5f ? 255 : 190, f > 0.5f ? 255 : 194,
-                                    f > 0.5f ? 255 : 203, 255);
-            float bloco = ls.h + 14.0f + lr.h;
+          } else {
+            // SEE ALL DA PRANCHA (A3hG4P, xJ7IO; dono, 14/12/2026): seta 40,
+            // "Ver tudo" 22/600 e a contagem do catalogo em cinza embaixo.
+            TxtLinha lr = txt_linha(TXT_M6_LABEL, i18n("Ver tudo"), 243, 242, 239, 255);
+            char cont[64] = "";
+            int nTot = fileiras[r].n;
+            if (nTot > 0)
+              snprintf(cont, sizeof cont, nTot == 1 ? i18n("%d título no catálogo")
+                                                    : i18n("%d títulos no catálogo"), nTot);
+            TxtLinha lc = txt_linha(TXT_M6_CAP, cont, 243, 242, 239, 255);
+            float bloco = 40.0f + 12.0f + lr.h + (cont[0] ? 10.0f + lc.h : 0.0f);
             float by = py + (h - bloco) * 0.5f;
-            txt_desenhar_alpha(ls, px + (w - ls.w) * 0.5f, by, 0.95f);
-            txt_desenhar_alpha(lr, px + (w - lr.w) * 0.5f,
-                               by + ls.h + 14.0f, 1.0f); }
+            gfx_icone((GfxRect){ px + (w - 40.0f) * 0.5f, by, 40.0f, 40.0f }, "aj_arrow-right",
+                      0.95f, 0.95f, 0.94f, 1.0f);
+            txt_desenhar_alpha(lr, px + (w - lr.w) * 0.5f, by + 52.0f, 1.0f);
+            if (cont[0]) txt_desenhar_alpha(lc, px + (w - lc.w) * 0.5f, by + 52.0f + lr.h + 10.0f, 0.62f); }
         }
       }
 
@@ -10637,8 +10741,18 @@ static void home_desenhar_(Uint32 agora) {
           // na base do cartaz. O "10" encolhe para caber no vao em vez de
           // invadir o cartaz anterior. So aparece quando os dez ja existem
           // como textura (numeraisAlfa): entram juntos, nunca um a um.
-          if (tipo == FILEIRA_TOP10_NUM && numA > 0.003f)
-            desenhaNumeral(fileiraRanking(&fileiras[r], c), px, py, h, passo - lw - NV_TOP10_NUM_FOLGA, numA);
+          if (tipo == FILEIRA_TOP10_NUM) {
+            // "1 TOP 10" sob o cartaz (prancha oT09L): o numero no corpo de
+            // titulo e o rotulo em caixa alta pequena, alinhados pela base.
+            (void)numA; (void)passo; (void)lw;
+            char num[8];
+            snprintf(num, sizeof num, "%d", fileiraRanking(&fileiras[r], c));
+            TxtLinha ln = txt_linha(TXT_M6_TITULO, num, 0xF3, 0xF2, 0xEF, 255);
+            TxtLinha lr = txt_linha(TXT_M6_CAP_FORTE, "TOP 10", 0xB4, 0xB3, 0xAF, 255);
+            float yb = py + h + 12.0f;
+            txt_desenhar(ln, px + 2.0f, yb);
+            txt_desenhar(lr, px + 2.0f + ln.w + 10.0f, yb + (ln.h - lr.h) * 0.62f);
+          }
           if(tipo==FILEIRA_TOP10 && fileiras[r].stackN) {
             desenhaPilha(&fileiras[r], c, fileiras[r].stackN, px, py, h, 1.0f);
             if(foco.fileira==r)temItemFoco=0;
@@ -10728,8 +10842,12 @@ static void home_desenhar_(Uint32 agora) {
           // Aberto, o card mostra a arte DEITADA: e para isso que ele abre.
           // A troca acontece na metade do caminho, quando a moldura ja tem
           // largura de 16:9 e o retrato comecaria a ser recortado feio.
+          // POSTER GRANDE (dono, 14/12/2026): a arte SEM o titulo escrito
+          // (o fundo deitado, recortado em 3:4) e a logo separada por cima
+          // do painel escuro — o poster ja traz o nome e brigava com o texto.
           caminho = arte_por_identidade(idxCat, tipo == FILEIRA_FICHA ? 0 :
                                         (tipo == FILEIRA_CONTINUE || tipo == FILEIRA_RETORNO) ? 3
+                                        : tipo == FILEIRA_POSTER_GRANDE ? 1
                                         : (abre > 0.5f || deitado));
 
           // `!focoHero` E A CONDICAO QUE FALTAVA AQUI, e e o mesmo defeito que
@@ -10795,6 +10913,19 @@ static void home_desenhar_(Uint32 agora) {
             cartaoTrailerPode = naTela && (deitadoJa || expande);
             cartaoTrailerServe = naTela && deitadoJa && (!expande || abre >= 0.999f);
             trailerCard = cartaoTrailerAlpha(idxCat, agora);
+          }
+          // BRILHO DO FOCO DA PRANCHA (MM6l2, p4v0gL; dono, 14/12/2026): a
+          // propria arte, desfocada, acende atras do cartao em foco seguindo a
+          // mola animFoco. A vaga e gerada no tamanho FINAL do foco (capaF)
+          // para nao refazer o desfoque a cada quadro da mola.
+          if (t && f > 0.01f && !focoHero && tipo != FILEIRA_SOCIAL &&
+              tipo != FILEIRA_CATALOGOS && tipo != FILEIRA_HEROI && tipo != FILEIRA_FICHA) {
+            float kF = (1.0f + escalaDe(tipo)) / (esc > 0.01f ? esc : 1.0f);
+            float wF = w * kF, hF = h * kF;
+            GfxRect capa  = { px, py, w, h };
+            GfxRect capaF = { px + (w - wF) * 0.5f, py + (h - hF) * 0.5f, wF, hF };
+            float asp = caminho ? tex_aspecto(caminho) : 0.0f;
+            m6_brilho_estavel(capa, capaF, t, asp > 0.01f ? asp : w / h, f * aArte);
           }
           CartaoFoco ck = { r, c, tipo, cItem, caminho, t, aArte, deitado, rotuloFora, abre, esc, f,
                             px, py, w, h, (!focoHero && focus_indice(&foco, r, c)) ? varreFoco : 0.0f,
@@ -10893,6 +11024,13 @@ static void home_desenhar_(Uint32 agora) {
       // do estilo ja esta no `y`), centrado, o caminho terminando em y 1032.
       char aviso[160];
       m6_aviso_fim(y - m6VaoFil(nFileiras - 1) + M6_AVISO_DY, m6AvisoFimTexto(aviso, sizeof aviso, fora),
+                   M6_AVISO_CAMINHO, 1.0f - cinema);
+    } else if (fora > 0 && nFileiras > 0 && !fileirasOcultas && !vazioQr &&
+               layoutHome() == HOME_LAYOUT_DINAMICA) {
+      // Dinamica fora da M6: o MESMO aviso centrado da prancha (akq49, A5XOip;
+      // dono, 14/12/2026), e nao o texto solto a esquerda.
+      char aviso[160];
+      m6_aviso_fim(y + 8.0f, m6AvisoFimTexto(aviso, sizeof aviso, fora),
                    M6_AVISO_CAMINHO, 1.0f - cinema);
     } else if (fora > 0 && nFileiras > 0 && !fileirasOcultas && !vazioQr) {
       char aviso[160];

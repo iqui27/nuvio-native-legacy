@@ -2499,6 +2499,11 @@ static void textoHomeCtx(TxtEstilo e, const char *rot, float x, float y, float w
 }
 
 static void desenhaGrade(float a) {
+  // ENTRADA DA PRANCHA (mHmxn, shader nuvio-row-style-clear-focus; dono,
+  // 14/12/2026): o painel acende primeiro e SOBE 175 px desacelerando. A mola
+  // estPag (14) da o tempo (~400 ms) e o ease-out; o alfa chega em ~40% dela.
+  const float sobe = 175.0f * (1.0f - a);
+  a = fminf(1.0f, a * 2.5f);
   if (socialEstiloTv()) {
     static const char *const opcoes[3] = {
       "Em alta entre amigos",
@@ -2515,7 +2520,7 @@ static void desenhaGrade(float a) {
       y = anim_clamp(estAncora.y - 12.0f, CTX_BORDA, NV_TELA_H - CTX_BORDA - h);
     }
     estIlhaRect = (GfxRect){x, y, w, h};
-    if (!ajustes_animacoes_reduzidas()) y += (1.0f - a) * NV_MOTION_ENTER_DY;
+    if (!ajustes_animacoes_reduzidas()) y += sobe;
     corHomeCtx((GfxRect){x, y, w, h}, NV_R_CONTAINER, NV_C_GLASS_SOLID, a);
     textoHomeCtx(TXT_M6_LABEL, "Estilo da fileira", x + pad, y + 22.0f, w - 2.0f * pad, a);
     textoHomeCtx(TXT_M6_CAP, filTitulo, x + pad, y + 54.0f, w - 2.0f * pad, .85f * a);
@@ -2533,17 +2538,17 @@ static void desenhaGrade(float a) {
     }
     return;
   }
-  const float w = 660.0f, h = 508.0f, pad = 24.0f;
-  float x = (NV_TELA_W - w) * .5f, y = (NV_TELA_H - h) * .5f;
-  if (temAncora) {
-    const float direita = estAncora.x + estAncora.w + 72.0f;
-    const float esquerda = estAncora.x - w - 72.0f;
-    if (direita + w <= NV_TELA_W - CTX_BORDA) x = direita;
-    else if (esquerda >= CTX_BORDA) x = esquerda;
-    y = anim_clamp(estAncora.y - 18.0f, CTX_BORDA, NV_TELA_H - 48.0f - h);
-  }
+  // FORMATO DA PRANCHA (mHmxn; dono, 14/12/2026): largo e baixo, ~1020x430,
+  // para a fileira em foco caber inteira embaixo dele.
+  const float w = 1020.0f, h = 430.0f, pad = 24.0f;
+  const float celW = (w - 2.0f * pad - 2.0f * 16.0f) / 3.0f, celH = 120.0f, miniH = 66.0f;
+  // NO ALTO E CENTRADO (prancha mHmxn; dono, 14/12/2026): a Home desce a
+  // fileira em foco para baixo do painel (ctx_estilo_rect), e a previa do
+  // estilo fica a vista — antes o painel ficava ao lado do cartao, por cima
+  // da propria fileira.
+  float x = (NV_TELA_W - w) * .5f, y = 16.0f;   /* colado no topo: sobra tela para a fileira inteira */
   estIlhaRect = (GfxRect){x, y, w, h};
-  if (!ajustes_animacoes_reduzidas()) y += (1.0f - a) * NV_MOTION_ENTER_DY;
+  if (!ajustes_animacoes_reduzidas()) y += sobe;
   corHomeCtx((GfxRect){x, y, w, h}, NV_R_CONTAINER, NV_C_GLASS_SOLID, a);
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
@@ -2619,7 +2624,7 @@ static void desenhaGrade(float a) {
   if (gradeMais) {
     int total;
     gradeListaTipo(gradeLista, NULL, &total);
-    const int visible = 6;
+    const int visible = 4;   /* painel baixo da prancha: 4 linhas acima do rodape */
     const int ini = gradeLista >= visible ? gradeLista - visible + 1 : 0;
     for (int i = ini; i < total && i < ini + visible; ++i) {
       const char *rot = NULL;
@@ -2630,10 +2635,10 @@ static void desenhaGrade(float a) {
     goto rodape;
   }
   for (int i = 0; i < EST_CELULAS; ++i) {
-    GfxRect r = { x + pad + (i % 3) * 209.0f, y + 97 + (i / 3) * 166.0f, 193, 150 };
+    GfxRect r = { x + pad + (i % 3) * (celW + 16.0f), y + 92 + (i / 3) * (celH + 12.0f), celW, celH };
     int ativa = gradeAceita(gradeTipos[i]);
     corHomeCtx(r, NV_R_CARD, NV_C_GLASS_CHIP, a);
-    GfxRect mini = {r.x + 10, r.y + 10, r.w - 20, 96};
+    GfxRect mini = {r.x + 10, r.y + 10, r.w - 20, miniH};
     corHomeCtx(mini, NV_R_CARD, NV_C_BG_NEUTRAL, a);
     // A miniatura imita a forma (Yahxt): o Rico sao faixas com a primeira no
     // acento quando a celula e a previa; o Top 10 sao os numerais grandes; a
@@ -2643,11 +2648,11 @@ static void desenhaGrade(float a) {
       // Top 10: barras baixas com os numerais 1 2 3 por cima.
       float espaco = (mini.w - 20 - 2 * 10) / 3.0f, inicio = mini.x + 10;
       for (int j = 0; j < 3; j++) {
-        corHomeCtx((GfxRect){inicio, mini.y + 86 - 60.0f, espaco, 60.0f}, NV_R_BADGE, NV_C_GLASS_FG_66, .30f * a);
+        corHomeCtx((GfxRect){inicio, mini.y + miniH - 8 - 46.0f, espaco, 46.0f}, NV_R_BADGE, NV_C_GLASS_FG_66, .30f * a);
         char num[4];
         snprintf(num, sizeof num, "%d", j + 1);
         TxtLinha tn = txt_linha(TXT_TITULO2, num, 243, 242, 239, 255);
-        txt_desenhar_alpha(tn, inicio + (espaco - (float)tn.w) * 0.5f, mini.y + 86 - 60.0f + (60.0f - (float)tn.h) * 0.5f - 8.0f, aMini * a);
+        txt_desenhar_alpha(tn, inicio + (espaco - (float)tn.w) * 0.5f, mini.y + miniH - 8 - 46.0f + (46.0f - (float)tn.h) * 0.5f - 6.0f, aMini * a);
         inicio += espaco + 10;
       }
     } else {
@@ -2655,17 +2660,17 @@ static void desenhaGrade(float a) {
       float inicio = mini.x + 10, espaco = (mini.w - 20 - (n - 1) * 6) / n;
       for (int j = 0; j < n; ++j) {
         // Yahxt: os quadrados da previa sao todos iguais, como a prancha.
-        float alt = i == 1 ? 56.0f : i == 2 ? 40.0f : i == 5 ? espaco : espaco;
-        float larg = i == 4 ? (j == 0 ? 120.0f : 24.0f) : espaco;
+        float alt = i == 1 ? 50.0f : i == 2 ? 32.0f : fminf(espaco, miniH - 16.0f);
+        float larg = i == 4 ? (j == 0 ? mini.w * 0.62f : 24.0f) : (i == 5 ? alt : espaco);
         int acento = j == 0 && gradeIndice(gradeTipo) == i && ativa;
         if (acento) {
           float rf = i == 5 ? 0.5f : (alt > 0.0f ? (float)NV_R_BADGE / alt : 0.0f);
           if (rf > 0.5f) rf = 0.5f;
-          gfx_cor((GfxRect){inicio, mini.y + 86 - alt, larg, alt}, rf, ar, ag, ab, .92f * a);
-        } else corHomeCtx((GfxRect){inicio, mini.y + 86 - alt, larg, alt},
+          gfx_cor((GfxRect){inicio, mini.y + miniH - 8 - alt, larg, alt}, rf, ar, ag, ab, .92f * a);
+        } else corHomeCtx((GfxRect){inicio, mini.y + miniH - 8 - alt, larg, alt},
                           i == 5 ? alt * .5f : NV_R_BADGE, NV_C_GLASS_FG_66, aMini * a);
         if (i == 2)
-          corHomeCtx((GfxRect){inicio + 2, mini.y + 86 - 6.0f, larg - 4, 3.0f}, 0.5f, NV_C_GLASS_FG_66, aMini * .8f * a);
+          corHomeCtx((GfxRect){inicio + 2, mini.y + miniH - 8 - 6.0f, larg - 4, 3.0f}, 0.5f, NV_C_GLASS_FG_66, aMini * .8f * a);
         inicio += larg + 6;
       }
     }
@@ -2673,32 +2678,42 @@ static void desenhaGrade(float a) {
       // Travada fora da Dinamica: cadeado antes do rotulo em 2 linhas legiveis.
       char rot1[120];
       snprintf(rot1, sizeof rot1, "%s \xc2\xb7", i18n(gradeRot[i]));
-      gfx_icone((GfxRect){r.x + 12, r.y + 111, 13, 13}, "aj_lock", 1, 1, 1, .50f * a);
+      gfx_icone((GfxRect){r.x + 12, r.y + celH - 28, 13, 13}, "aj_lock", 1, 1, 1, .50f * a);
       TxtLinha t1 = txt_linha_corta(TXT_M6_CAP_FORTE, rot1, 243, 242, 239, 255, r.w - 42.0f);
-      txt_desenhar_alpha(t1, r.x + 30, r.y + 108, .55f * a);
+      txt_desenhar_alpha(t1, r.x + 30, r.y + celH - 32, .55f * a);
       TxtLinha t2 = txt_linha_corta(TXT_MINI, i18n("só na Dinâmica"), 243, 242, 239, 255, r.w - 42.0f);
-      txt_desenhar_alpha(t2, r.x + 30, r.y + 129, .48f * a);
+      txt_desenhar_alpha(t2, r.x + r.w - 14 - (float)t2.w, r.y + celH - 30, .48f * a);
     } else {
-      textoHomeCtx(TXT_M6_CAP_FORTE, gradeRot[i], r.x + 14, r.y + 116, r.w - 42, a);
+      textoHomeCtx(TXT_M6_CAP_FORTE, gradeRot[i], r.x + 14, r.y + celH - 32, r.w - 42, a);
     }
     // O check marca a forma SALVA (estOrigTipo), nunca a previa em passeio.
     if (gradeIndice(salvoTipo) == i)
-      gfx_icone((GfxRect){r.x + r.w - 32, r.y + 119, 16, 16}, "check", ar, ag, ab, a);
+      gfx_icone((GfxRect){r.x + r.w - 32, r.y + celH - 30, 16, 16}, "check", ar, ag, ab, a);
     if (gradeFoco == i) gfx_anel(r, NV_R_CARD / r.h, NV_FOCUS_RING_W, ar, ag, ab, a);
     else if (ativa && gradeIndice(gradeTipo) == i)
       gfx_anel(r, NV_R_CARD / r.h, 1.5f, 1.0f, 1.0f, 1.0f, 0.72f * a);
   }
 rodape:
-  corHomeCtx((GfxRect){x + pad, y + 432, w - 2 * pad, 1}, 0, NV_C_GLASS_DIVIDER, a);
-  textoHomeCtx(TXT_M6_CAP, "Tamanho do cartão", x + pad, y + 456, 100, a);
+  const float yRod = y + h - 66.0f;   /* rodape: divisoria + S/M/L + More styles */
+  corHomeCtx((GfxRect){x + pad, yRod - 10, w - 2 * pad, 1}, 0, NV_C_GLASS_DIVIDER, a);
+  textoHomeCtx(TXT_M6_CAP, "Tamanho do cartão", x + pad, yRod + 14, 100, a);
   const char *const tamanhos[] = {"S", "M", "L"};
-  corHomeCtx((GfxRect){x + 112 - 8, y + 442, 46.0f * FIL_TAM_N + 16, 44}, NV_R_PILL, NV_C_GLASS_CHIP, a);
+  corHomeCtx((GfxRect){x + 112 - 8, yRod, 46.0f * FIL_TAM_N + 16, 44}, NV_R_PILL, NV_C_GLASS_CHIP, a);
   for (int i = 0; i < FIL_TAM_N; ++i) {
-    GfxRect r = {x + 112 + 46.0f * i, y + 444, 44, 40};
+    GfxRect r = {x + 112 + 46.0f * i, yRod + 2, 44, 40};
     if (gradeTam == i) corHomeCtx(r, NV_R_PILL, NV_C_GLASS_SEG_ON, a);
     if (gradeFoco == EST_TAMANHO + i) gfx_anel(r, .5f, NV_FOCUS_RING_W, ar, ag, ab, a);
     textoHomeCtx(TXT_M6_CAP_FORTE, tamanhos[i], r.x + 16, r.y + 11, 22, a);
   }
+  // DICA CENTRAL DA PRANCHA (mHmxn; dono, 14/12/2026): "[OK] Aplicar estilo".
+  { TxtLinha tk = txt_linha(TXT_M6_CAP_FORTE, "OK", 243, 242, 239, 255);
+    TxtLinha ta = txt_linha(TXT_M6_CAP, i18n("Aplicar estilo"), 243, 242, 239, 255);
+    float kw = (float)tk.w + 14.0f, tot = kw + 10.0f + (float)ta.w;
+    float cx = x + (w - tot) * 0.5f, cy = yRod + 22.0f;
+    GfxRect chip = { cx, cy - 13.0f, kw, 26.0f };
+    gfx_anel(chip, 0.3f, 1.0f, 1, 1, 1, 0.45f * a);
+    txt_desenhar_alpha(tk, chip.x + 7.0f, cy - (float)tk.h * 0.5f, .85f * a);
+    txt_desenhar_alpha(ta, cx + kw + 10.0f, cy - (float)ta.h * 0.5f, .85f * a); }
   // aaxdQ: quando a forma salva so existe na lista, o botao a carrega no
   // rotulo — "··· More styles · Timeline" com o check no acento.
   if (!gradeMais) {
@@ -2708,7 +2723,7 @@ rodape:
     else snprintf(maisRot, sizeof maisRot, "\xc2\xb7\xc2\xb7\xc2\xb7 %s", i18n("Mais estilos"));
     float largMais = 24.0f + (float)txt_largura(TXT_M6_CAP, maisRot) + (salvoNaLista ? 26.0f : 0.0f) + 12.0f;
     if (largMais < 160.0f) largMais = 160.0f;
-    GfxRect mais = {x + w - pad - largMais, y + 444, largMais, 40};
+    GfxRect mais = {x + w - pad - largMais, yRod + 2, largMais, 40};
     if (gradeFoco == EST_MAIS) gfx_anel(mais, .5f, NV_FOCUS_RING_W, ar, ag, ab, a);
     { TxtLinha tm = txt_linha_corta(TXT_M6_CAP, maisRot, 243, 242, 239, 255, largMais - 20);
       txt_desenhar_alpha(tm, mais.x + 12, mais.y + 11, a); }
@@ -2945,6 +2960,17 @@ static void desenhaFil(float a) {
   alt = pad * 2.0f + 12.0f + 22.0f + n.h + 18.0f + (float)nOps * (CTX_LINHA + CTX_GAP);
   x = (NV_TELA_W - larg) * 0.5f;
   y = (NV_TELA_H - alt) * 0.5f;
+  // AO LADO DO CARTAO (prancha C1zta/IF3KN; dono, 14/12/2026): o menu da
+  // fileira/colecao nasce a direita do cartao em foco (24 px de vao), com o
+  // topo ~90 px acima dele; sem espaco a direita, vai para a esquerda.
+  { GfxRect fr;
+    if (home_ancora_foco(&fr) && fr.w > 8.0f && fr.h > 8.0f) {
+      fr = ctxDaHome(fr);
+      float xd = fr.x + fr.w + 24.0f, xe = fr.x - larg - 24.0f;
+      if (xd + larg <= NV_TELA_W - CTX_BORDA) x = xd;
+      else if (xe >= CTX_BORDA) x = xe;
+      y = fr.y - 90.0f;
+    } }
   if (y + alt > NV_TELA_H - CTX_BORDA) y = NV_TELA_H - CTX_BORDA - alt;
   if (y < CTX_BORDA) y = CTX_BORDA;
   { GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
@@ -2969,7 +2995,8 @@ static void desenhaFil(float a) {
                       : ac == OP_F_OCULTAR ? "aj_eye-off" : ac == OP_F_VISTOS ? "aj_eye" : "aj_rows-3";
     if (aberto && a > 0.5f)
       ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
-    linhaCtx(r, ops[i].rot, icone, focoAnim[i], a);
+    // Linha em foco na pilula de acento, como o menu do titulo (IF3KN).
+    linhaCtxAcento(r, ops[i].rot, icone, focoAnim[i], a, 1.0f);
   }
 }
 
@@ -3542,7 +3569,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   // The Home stays drawn underneath: one dim veil, and the glass panels frost
   // what the rows show through it. No full-screen art or extra blur here.
   if (menuHome) corHomeCtx((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, NV_C_BG_NEUTRAL, .70f * a);
-  else gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, 0.5f * a);
+  else gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, 0.66f * a);   /* prancha: fundo a ~35% (14/12/2026) */
 
   est.salvo = tituloSalvo(ci);
   est.visto = historicoDe(ci);
