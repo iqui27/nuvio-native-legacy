@@ -66,13 +66,15 @@ void video_shot_pode_forcar_sdr(int sim);
 
 static const char *assets;
 static int vidro;
-static int com_folha;   /* V-19: a Folha Fontes de streams.c por cima, como o app.c */
+static int com_folha;   /* V-19: a Folha Fontes de streams.c por cima, como o app.c;
+                         * 2 = rota do player (desenharFundoFolhaVod: so o fundo do Guia) */
 
 static void quadro(void){
   SDL_PumpEvents();txt_novo_quadro();tex_novo_quadro();tex_bombear(8);gfx_novo_quadro();
   glClearColor(.031f,.035f,.043f,1);glClear(GL_COLOR_BUFFER_BIT);
   if(com_folha)stream_folha_atualizar(1.0f/60.0f,SDL_GetTicks());
-  g5ui_draw();
+  if(com_folha==2){float o=gfx_osd_mult,h=gfx_hdr_ui;gfx_osd_mult=gfx_hdr_ui=1.0f;g5ui_fontes_vod_fundo();gfx_osd_mult=o;gfx_hdr_ui=h;}
+  else g5ui_draw();
   if(com_folha)stream_folha_desenhar(SDL_GetTicks());
 }
 static void salvar(const char *dir,const char *nome){
@@ -845,7 +847,7 @@ int main(int argc,char **argv){
     time_t salvo=shot_agora;
     {struct tm t;gmtime_r(&shot_agora,&t);t.tm_hour=21;t.tm_min=20;shot_agora=timegm(&t);}
     sev_fixture();
-    base("vod-series",VOD_ITEM);com_folha=1;
+    base("vod-series",VOD_ITEM);com_folha=getenv("NUVIO_SHOT_V19ROTA")?2:1;
     g5ui_fontes_vod(&sev,&sev_ep);
     assert(stream_folha_aberta()&&stream_folha_vod_ativa());
     printf("[v19] preferida=%d automatico=%d\n",stream_preferida(),stream_automatico());
