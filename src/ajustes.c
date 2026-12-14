@@ -3149,6 +3149,15 @@ static int valor[] = {
   1, /* Sort like the addons: Off */
   1, /* Sincronia por audio em rede movel: Off */
 };
+// S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
+// mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
+// o valor for o aplicado. Mudado a mao depois, a ajuda diz que o Desfazer
+// tudo nao o reverte (a transacao ja recusa por conflito). Vale na sessao.
+static struct { int ativo, depois; time_t quando; } ajSenseMarca[AJ_N];
+static int ajSenseMarcaValor(int op) {
+  return op >= 0 && op < AJ_N && ajSenseMarca[op].ativo ? (valor[op] == ajSenseMarca[op].depois ? 1 : 2) : 0;
+}
+
 static const int valorPadrao[] = {
 #include "ajustes_ux_padrao.inc"
   0,
@@ -10965,6 +10974,21 @@ static const char *ajudaOpcaoTv(int op) {
 static const char *ajudaOpcao(int op) {
   const char *base = ajudaOpcaoBase(op);
   static char b[2048];
+  { int m = ajSenseMarcaValor(op);
+    if (m == 1) {
+      char hm[16] = "";
+      struct tm tmv;
+      time_t q = ajSenseMarca[op].quando;
+      if (localtime_r(&q, &tmv)) strftime(hm, sizeof hm, "%H:%M", &tmv);
+      snprintf(b, sizeof b, "%s\n", i18n(base));
+      snprintf(b + strlen(b), sizeof b - strlen(b), i18n("O Sense mudou este valor em «Avaliar TV», hoje às %s."), hm);
+      return b;
+    }
+    if (m == 2) {
+      snprintf(b, sizeof b, "%s\n%s", i18n(base),
+               i18n("Você mudou este valor depois do Sense. «Desfazer tudo» não volta este ajuste."));
+      return b;
+    } }
   // O endereco da pagina vai junto da ajuda, ao vivo (muda com o IP da TV).
   if (op == AJ_LOG_REDE && logrede_url()[0]) {
     snprintf(b, sizeof b, "%s\n%s", i18n(base), logrede_url());
@@ -14282,6 +14306,12 @@ static void desenhaLinha(int item, float y, float f, float dx, float aPag) {
         txt_desenhar_alpha(chv, xDir - chv.w,
                            vy + (val.h - chv.h) * 0.5f - 2.0f, aTexto);
       desenhaValorLinha(val, fv, valorDir - val.w, y, vy, cv, aTexto);
+      // S-19: a marca do Sense antes do valor que o pacote aplicou.
+      if (ajSenseMarcaValor(op) == 1) {
+        GfxRect mk = { valorDir - val.w - 26.0f, y + (AJ_LINHA_H - 16.0f) * 0.5f, 16.0f, 16.0f };
+        if (!gfx_sense_fluxo(mk, 8.0f, 2.0f, 1, aTexto))
+          gfx_cor(mk, 0.5f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, aTexto);
+      }
     }
   }
 
@@ -15690,6 +15720,12 @@ static int ajSenseTransacao(const AjSensePacote *p, int desfazer) {
   if (!gravarArquivoVetor(cand)) return 0;
 
   memcpy(valor, cand, sizeof valor);
+  for (i = 0; i < p->n; i++) {
+    int ajIdx = ajSenseOpParaAj(p->itens[i].op, NULL);
+    ajSenseMarca[ajIdx].ativo = !desfazer;
+    ajSenseMarca[ajIdx].depois = p->itens[i].depois;
+    ajSenseMarca[ajIdx].quando = time(NULL);
+  }
   ajSenseGen++;
   dados_marcar_sujo(0);
   ajOrigem = AJLOG_AJUSTES;
