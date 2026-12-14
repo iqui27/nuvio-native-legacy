@@ -36,6 +36,7 @@ static struct {
   int                gerRow;
   int                gerCol;
   float              gerScroll;
+  float              gerScrollV;
   float              gerScrollAlvo;
 
   /* Parear celular state */
@@ -221,6 +222,7 @@ void companionui_abrir_gerenciar(void) {
   U.gerRow = 0;
   U.gerCol = 0;
   U.gerScroll = 0.0f;
+  U.gerScrollV = 0.0f;
   U.gerScrollAlvo = 0.0f;
   U.parBtnAnim[0] = 1.0f;
   U.parBtnAnim[1] = 0.0f;
@@ -403,7 +405,8 @@ void companionui_atualizar(float dt, Uint32 agora) {
 
   if (U.modo == COMP_UI_GERENCIAR) {
     sincronizar_dispositivos_local();
-    U.gerScroll = red ? U.gerScrollAlvo : anim_mola(U.gerScroll, U.gerScrollAlvo, dt, T21_SCROLL);
+    if (red) { U.gerScroll = U.gerScrollAlvo; U.gerScrollV = 0.0f; }
+    else U.gerScroll = anim_mola2(&U.gerScrollV, U.gerScroll, U.gerScrollAlvo, dt, T21_SCROLL);
     {
       float t0 = (U.nDisps == 0 && U.gerCol == 0) || (U.nDisps > 0 && U.gerRow == U.nDisps && U.gerCol == 0) ? 1.0f : 0.0f;
       float t1 = (U.nDisps == 0 && U.gerCol == 1) || (U.nDisps > 0 && U.gerRow == U.nDisps && U.gerCol == 1) ? 1.0f : 0.0f;

@@ -188,7 +188,7 @@ static int toqueRolar(const PonteiroRolagem *e) {
 // (tests/animacoes205.c) dirigir os quadros que quiser.
 static float    osdFoco[AV_B_N], erroFocoA[3];
 static unsigned char osdFocoPronto[AV_B_N], erroFocoPronto[3];
-static Uint32 osdUlt, erroUlt;
+static Uint64 osdUlt, erroUlt;
 static unsigned osdQuadro, erroQuadro;
 static int osdFocoAlvo = -1, erroFocoAlvo = -1;
 static void osdPasso(float dt) {
@@ -212,13 +212,13 @@ static void erroPasso(float dt) {
   }
   if (erroFocoAlvo < 0) memset(erroFocoPronto, 0, sizeof erroFocoPronto);
 }
-// dt da superficie (SDL_GetTicks DELA, com teto de 50 ms) e se ela REAPARECEU:
+// dt da superficie (SDL_GetPerformanceCounter DELA, com teto de 50 ms) e se ela REAPARECEU:
 // reaparecer e nao ter desenhado no quadro anterior (gfx_quadro_n), nao um
 // buraco de relogio — um engasgo de 250 ms com o OSD na tela nao pode virar um
 // salto, e o cartao de erro desenhado todo quadro nao mexe no OSD.
-static float tic(Uint32 *ult, unsigned *quadro, int *reapareceu) {
-  Uint32 agora = SDL_GetTicks();
-  float dt = *ult ? (float)(agora - *ult) / 1000.0f : 0.0f;
+static float tic(Uint64 *ult, unsigned *quadro, int *reapareceu) {
+  Uint64 agora = SDL_GetPerformanceCounter();
+  float dt = *ult ? (float)((double)(agora - *ult) / (double)SDL_GetPerformanceFrequency()) : 0.0f;
   *reapareceu = gfx_quadro_n - *quadro > 1u;
   *ult = agora; *quadro = gfx_quadro_n;
   return dt > 0.05f ? 0.05f : dt;

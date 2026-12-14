@@ -49,7 +49,7 @@ static int linhas[DMAIS_N];
 static float vis, visV, content, contentV, focoAnim[DMAIS_N];
 static GfxRect origem;
 static int temOrigem;
-static Uint32 tickAnt;
+static Uint64 tickAnt;
 #ifdef NV_SHOT_HOOKS
 // Capturas: a mola da superficie parada num ponto (F77sU, 50%); < 0 solta.
 static float shotMola = -1.0f;
@@ -233,8 +233,11 @@ void detmais_desenhar(GfxRect anc, float a) {
     return;
   }
 #endif
-  Uint32 agora = SDL_GetTicks();
-  float dt = tickAnt ? (float)(Uint32)(agora - tickAnt) * 0.001f : 1.0f / 60.0f;
+  // Relogio de alta resolucao: SDL_GetTicks em ms inteiros entrega dt=0 ou 1 ms
+  // a ~1000 fps e as molas andam em degraus. Teto de 100 ms, o mesmo do main.
+  Uint64 agora = SDL_GetPerformanceCounter();
+  float dt = tickAnt ? (float)((double)(agora - tickAnt) / (double)SDL_GetPerformanceFrequency()) : 1.0f / 60.0f;
+  if (dt > 0.1f) dt = 0.1f;
   tickAnt = agora;
   if (aberto && !temOrigem) { origem = anc; temOrigem = 1; }
   if (temOrigem) anc = origem;

@@ -374,6 +374,12 @@ static int filEhRecomendacao(void) {
 static int dispensarPend, dispensarOp;
 static int  pagina, soFileira;
 static float opsScroll;
+// Antigas fracoes fixas por quadro (0,22 e 0,28) convertidas para taxa/s da
+// mesma curva a 60 fps: K = -ln(1-c)/(1/60). `ctxDt` e o dt do quadro,
+// entregue por ctx_atualizar (1/60 enquanto nenhum quadro rodou).
+#define CTX_MOLA_ALTURA  14.9f
+#define CTX_MOLA_ROLAGEM 19.7f
+static float ctxDt = 1.0f / 60.0f;
 // PAGINA 3: "ADICIONAR A UMA LISTA" (Trakt). As linhas sao as listas da pessoa
 // (lst_minha), no mesmo ops[]; o rotulo e o titulo, que mora aqui porque ops[].rot
 // so guarda o ponteiro. Sete linhas visiveis; cima/baixo rolam a janela.
@@ -1991,6 +1997,7 @@ void ctx_evento(const SDL_Event *e) {
 void ctx_atualizar(float dt, Uint32 agora) {
   int i;
   int atual;
+  ctxDt = dt;
   if (f06P5.estado != M21_FECHADO) {
     modal21_p5_atualizar(&f06P5, dt);
     modal21_p6_atualizar(&f06P6, agora);
@@ -3594,7 +3601,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
     if (grande && hAlvo < cartazRect.h * 1.22f) hAlvo = cartazRect.h * 1.22f;
     if (hAlvo < cartazRect.h) hAlvo = cartazRect.h;   // do tamanho do conteudo
     if (infoH < 1.0f || ajustes_animacoes_reduzidas()) infoH = hAlvo;
-    else infoH += (hAlvo - infoH) * 0.22f;
+    else infoH = anim_mola(infoH, hAlvo, ctxDt, CTX_MOLA_ALTURA);
     ctxinfo_cartao_geo_w(&cartazRect, wCart, infoH, CTX_W, &cg);
     x = cg.menuX; y = cg.cartao.y;
     grupoH = cg.cartao.h > alt ? cg.cartao.h : alt;
@@ -3608,7 +3615,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
       if (hAlvo < alt) hAlvo = alt;          // nunca mais baixa que o menu
       // A altura anda com o que chega (notas, sinopse), sem pular.
       if (infoH < 1.0f || ajustes_animacoes_reduzidas()) infoH = hAlvo;
-      else infoH += (hAlvo - infoH) * 0.22f;
+      else infoH = anim_mola(infoH, hAlvo, ctxDt, CTX_MOLA_ALTURA);
       if (infoH > grupoH) grupoH = infoH;
       if (!(temCartaz && !doPainel)) y = (NV_TELA_H - grupoH) * 0.5f;
     }
@@ -3755,7 +3762,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
       if (alvo < 0.0f) alvo = 0.0f;
       if (alvo > maxScroll) alvo = maxScroll;
       if (ajustes_animacoes_reduzidas()) opsScroll = alvo;
-      else opsScroll += (alvo - opsScroll) * 0.28f;
+      else opsScroll = anim_mola(opsScroll, alvo, ctxDt, CTX_MOLA_ROLAGEM);
     } else {
       opsScroll = 0.0f;
     }

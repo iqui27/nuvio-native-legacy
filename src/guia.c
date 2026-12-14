@@ -4485,6 +4485,7 @@ static void fopMudar(int dir) {
 static int gpFonte, gpFoco, gpN, gpAviso;
 static unsigned char *gpMarca;
 static float gpRol;
+static float guiaDt = 1.0f / 60.0f;
 static Uint32 gpAbriuEm, gpAvisoEm;
 static int gpCota(void) {
   int j, usado = 0;
@@ -5305,6 +5306,7 @@ static void drenarCarga(void) {
 }
 
 void guia_atualizar(float dt, Uint32 agora) {
+  guiaDt = dt;
 #ifdef NV_TOUCH_UI
   if (!telefoneui_ativo()) toqueLimpar();
 #endif
@@ -6514,7 +6516,7 @@ static void desenharGrupos(float a) {
     if ((float)gpFoco < alvo) alvo = (float)gpFoco;
     if ((float)(gpFoco + 1) > alvo + (float)vis) alvo = (float)(gpFoco + 1 - vis);
     if (alvo < 0.0f) alvo = 0.0f;
-    gpRol += (alvo - gpRol) * 0.35f;
+    gpRol = anim_mola(gpRol, alvo, guiaDt, NV_MOLA_FOCO);
     if (alvo - gpRol < 0.01f && gpRol - alvo < 0.01f) gpRol = alvo; }
   gfx_recorte(c.x, listaY - 4.0f, c.w, listaH + 8.0f);
   for (i = 0; i < n; i++) {

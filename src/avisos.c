@@ -109,6 +109,9 @@ static int   aberto, foco;
 static Uint32 okDesde;              // OK afundado numa linha da central (soltarOk)
 static void soltarOk(int longo);
 static float entrada, rol;
+// Antiga fracao fixa 0,25 por quadro, como taxa/s a 60 fps (-ln(0,75)*60).
+#define AV_MOLA_ROLAGEM 17.3f
+static float avisosDt = 1.0f / 60.0f;
 #ifdef NV_TOUCH_UI
 static ToqueRolagem toqueAvisos;
 static int toqueAvisosRolar(const PonteiroRolagem *e);
@@ -1168,6 +1171,7 @@ static void colherLocais(void) {
 
 void avisos_atualizar(float dt, Uint32 agora) {
   static Uint32 ultColheita;
+  avisosDt = dt;
   entrada = anim_mola(entrada, aberto ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   cartaoA = anim_mola(cartaoA, cartao ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (agora - ultColheita > 2000) { ultColheita = agora; colherLocais(); }
@@ -1879,7 +1883,7 @@ static void avisos_desenharCorpo_(Uint32 agora) {
     if (aberto && !cartao && a > .99f) ponteiro_rolagem(toqueAvisosRolar);
     if (!toquerol_livre(&toqueAvisos))
 #endif
-    rol += (alvo - rol) * 0.25f; }
+    rol = anim_mola(rol, alvo, avisosDt, AV_MOLA_ROLAGEM); }
   // A linha da ilha tem 22 de recuo proprio: a caixa dela sai 22 para fora,
   // e o texto continua na prumada do titulo do painel.
   // PONTEIRO (#99): as linhas so com o painel assentado, recortadas a janela
