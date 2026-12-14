@@ -93,6 +93,7 @@ float plrui_dicas(const char *const *k, const char *const *rt, int n, float x, f
   for (int i = 0; i < lastHintN; i++) snprintf(lastHintRt[i], sizeof lastHintRt[i], "%s", rt[i] ? rt[i] : "");
   return 0.0f;
 }
+float gfx_escala_ui(void) { return 1.0f; }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
   (void)raio; (void)cr; (void)cg; (void)cb;
   if (gfxCorN < 64) { gfxCorRects[gfxCorN] = r; gfxCorAlphas[gfxCorN] = a; gfxCorN++; }
