@@ -89,7 +89,7 @@
 // colada no topo ao lado da outra solta leria como dois materiais.
 #define SP_Y          40.0f
 #define SP_H          (NV_TELA_H - 80.0f)
-#define SP_RAIO        36.0f
+#define SP_RAIO        32.0f   /* MCmkG: raio 32 */
 // A GRAMATICA DO MOCKUP APROVADO ("Glass UI — ilha", tela 3; o CSS esta em
 // design/glass-ilha/glass-ilha.html), em px de 1080p e RELATIVA AO TOPO E A
 // ESQUERDA DO PAINEL — o mockup poe a ilha a 40 da borda e a folha de Fontes
@@ -5872,7 +5872,7 @@ static void desenharPainel(Uint32 agora) {
   int i;
   char buf[160];
   GfxRect forma = { SP_X, SP_Y, SP_W, spAltura() };
-  float raioForma = SP_RAIO / SP_W;
+  float raioForma = SP_RAIO / spAltura();   /* fracao da ALTURA: 32 px exatos */
   morfOn = 0;
   spPont = 0;
   if (entrada < 0.002f) return;
@@ -5920,11 +5920,14 @@ static void desenharPainel(Uint32 agora) {
     // relogio a forma e a mesma, so o retangulo muda.
     gfx_sombra_sob((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 1.0f, 0, 0.5f,
                    0, 0, 0, .38f * as, p, raioForma * p.h, vid ? 0.0f : .98f * as);
-    if (vid) {
-      gfx_vidro_folha(p, raioForma, as);
-      // Dock da prancha: azul-marinho quase opaco por cima do vidro (VdQGs).
-      gfx_cor(p, raioForma, 0.078f, 0.090f, 0.125f, 0.90f * as);
-    } else gfx_cor(p, raioForma, 0.078f, 0.090f, 0.125f, .98f * as);
+    if (vid) gfx_vidro_folha(p, raioForma, as);
+    // Dock da prancha (MCmkG z3RDO): degrade 180 graus #1C2129 -> #14171D (38%)
+    // -> #101217, quase opaco, e aro branco de 1 px a 14%.
+    { const float pos[3] = { 0.0f, 0.38f, 1.0f };
+      unsigned al = (unsigned)(250.0f * as);
+      const unsigned cor[3] = { 0x1C212900u | al, 0x14171D00u | al, 0x10121700u | al };
+      gfx_degrade(p, raioForma * p.h, 0, 3, pos, cor); }
+    gfx_anel(p, raioForma, 1.0f, 1, 1, 1, 0.14f * as);
     if (!vid) gfx_luz_canto(p, raioForma, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f * as);
     (void)desenhaSenseAurora;   /* D8-11: painel azul-marinho liso, sem aurora */
   }
