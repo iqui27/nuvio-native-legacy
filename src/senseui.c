@@ -3100,7 +3100,9 @@ void senseui_desenhar(Uint32 agora) {
   GfxRect stage = { SUI_X, SUI_Y, SUI_W, stageH };
   float sr = normR(36, stage.h);
   gfx_vidro_ou_solido(stage, sr, GFX_VIDRO_DENS_MODAL, a, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.96f);
-  if (stage.w < 1480) {
+  // A luz do Sense e da escuta e do Pensando (SENSE.md 18); resposta pronta
+  // e vidro liso como nas pranchas O1-03/O3 (RTtYK, tNHPB).
+  if (stage.w < 1480 && (S.ouvindo || S.est == SENSE_EST_PENSANDO)) {
     int red = ajustes_animacoes_reduzidas();
     float ritmo = S.ouvindo ? 1.65f : S.est == SENSE_EST_PENSANDO ? .85f : .45f;
     float nivel = !red && S.ouvindo && st_nivel ? anim_clamp(st_nivel(),0,1) : 0;
@@ -3111,6 +3113,10 @@ void senseui_desenhar(Uint32 agora) {
     S.dotDrawCalls = ok && (S.ouvindo || S.est == SENSE_EST_PENSANDO);
     if (!ok)
       gfx_cor(faixa,sr*stage.h/faixa.h,.10f,.15f,.28f,.75f*a);
+  } else if (stage.w < 1480) {
+    S.dotDrawCalls = 0;
+    if (ajustes_vidro()) gfx_vidro_borda(stage,sr,a);
+    else anelTok(stage,sr,1.0f,NV_C_ISLAND_SOLID_STROKE,a);
   } else {
     (void)desenharAuroraTopo;   /* O1..O7 (VdQGs): vidro liso, sem aurora no topo */
     if (ajustes_vidro()) gfx_vidro_borda(stage,sr,a);
