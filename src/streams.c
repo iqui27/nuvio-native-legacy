@@ -6473,6 +6473,9 @@ void stream_folha_abrir(void) {
   aut = automaticaDaFolha();
   melhorFolha = automaticoDaFolhaModo();
   alvo = atual >= 0 ? atual : aut;
+  // V-19 (Guia): a folha do VOD abre na recomendada para esta TV, com o
+  // cabecalho do grupo a vista; «Reproduzindo agora» segue na linha que toca.
+  if (modoVodGuia() && melhorFolha >= 0) alvo = melhorFolha;
   abreFoco = 1; abreAnt = 0; linhaAnt = -1; foco = 0;
   addonRol=0; addonRolFim=0;
   montar(aut);

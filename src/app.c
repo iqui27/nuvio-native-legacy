@@ -9093,6 +9093,35 @@ void app_shot_abrir_amigo(const char *pessoaId) {
 }
 #endif
 
+// Guia (Fluxo 05 V-06/V-10): um episodio entra no player com a sua T/E antes
+// da fonte — sem isso o progresso de S1E2 gravava por cima do de S1E1.
+static int guiaVodIdx = -1, guiaVodT, guiaVodE;
+static void guiaTocarVod(const CatItem *item, const char *url) {
+  int ep = !strcmp(item->tipo, "series") && item->temporada >= 0 && item->episodio > 0;
+  int t = ep ? item->temporada : 0, e = ep ? item->episodio : 0;
+  int index = cat_indice_por_imdb_tipo(item->imdb, item->tipo);
+  if (index < 0) index = cat_indice_por_imdb(item->imdb);
+  if (index < 0) index = cat_acrescentar(item);
+  if (index < 0 || travaui_abrir_espera(index, t, e)) return;
+  if (player_aberto() || player_retido()) player_encerrar();
+  novaGeracaoFonte(); limparFontePendente(); limparFonteVOD();
+  player_abrir(index, NULL);
+  if (ep) player_definir_episodio(t, e);
+  guiaVodIdx = url[0] ? -1 : index; guiaVodT = t; guiaVodE = e;
+  if (url[0]) player_definir_fonte(url);
+  else { addons_definir_origem(guia_vod_origem(item->origem)); addons_buscar(item->imdb, item->tipo); addons_definir_origem(NULL); aguardandoFonte = 1; }
+}
+// V-19: a lista do titulo que o Guia pediu chegou com a escolha manual
+// ligada — a folha abre no modo VOD (VM13) em vez da folha do player.
+static int guiaFolhaVod(void) {
+  int t = 0, e = 0, alvo = guiaVodIdx;
+  guiaVodIdx = -1;
+  if (alvo < 0 || player_indice() != alvo) return 0;
+  player_episodio_atual(&t, &e);
+  if (t != guiaVodT || e != guiaVodE) return 0;
+  return g5ui_fontes_vod_atual();
+}
+
 void app_atualizar(float dt, Uint32 agora) {
   static int tbPlayU, tbPlayItem, tbPlayArq;
   static const char *tbPlayTit;
@@ -10744,8 +10773,9 @@ void app_atualizar(float dt, Uint32 agora) {
       if (ajustes_fonte_manual() && (!juntos_no_player() || juntos_fase() != JF_PREPARADO) && stream_n() > 0) {
         aguardandoFonte = 0;
         folhaParaTocar = 1;
-        nomeParaFolha(); stream_folha_abrir();
+        nomeParaFolha(); if (!guiaFolhaVod()) stream_folha_abrir();
       } else {
+        guiaVodIdx = -1;
         char alvoP[64];
         int idx;
         alvoPlayer(alvoP, sizeof alvoP);
@@ -11384,16 +11414,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
 
   { CatItem item;char url[4096];
-    if(aguardandoFonte!=2&&g5ui_play(&item,url,sizeof url)){
-      int index=cat_indice_por_imdb(item.imdb);if(index<0)index=cat_acrescentar(&item);
-      if(index>=0&&!travaui_abrir_espera(index,0,0)){
-        if(player_aberto()||player_retido())player_encerrar();
-        novaGeracaoFonte();limparFontePendente();limparFonteVOD();
-        player_abrir(index,NULL);
-        if(url[0])player_definir_fonte(url);
-        else{addons_definir_origem(guia_vod_origem(item.origem));addons_buscar(item.imdb,item.tipo);addons_definir_origem(NULL);aguardandoFonte=1;}
-      }
-    }
+    if(aguardandoFonte!=2&&g5ui_play(&item,url,sizeof url))guiaTocarVod(&item,url);
   }
   {CatItem it;if(aguardandoFonte!=2&&g5ui_multiview_channel(&it)){
     float x,y,w,h;

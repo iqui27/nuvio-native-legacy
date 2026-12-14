@@ -537,7 +537,9 @@ static int v21_cw_montar(int *out,int cap){
     for(int c=0;c<nc;c++){
       if(achado[c]!=-1||strcmp(cid,v21_regs[cand[c]].contentId))continue;
       const VodRef *vr=&vod_data.refs[ref];G5Item *it;
-      if((vr->json?!ltv_fonte_ligada("xt"):!item_source_on(&inventory[vr->item]))||!(it=vod_item(ref))||restricted(it))achado[c]=-2;   /* bloqueado nao vaza no Continuar */
+      const char *grupo=vod_data.rows[vr->row].name;
+      if((vr->json?!ltv_fonte_ligada("xt"):!item_source_on(&inventory[vr->item]))||!group_allowed(grupo)||(rules.hide_adult&&adult_group(grupo))||
+         !(it=vod_item(ref))||restricted(it))achado[c]=-2;   /* bloqueado ou de grupo desligado nao vaza no Continuar */
       else achado[c]=ref;
       break;
     }
@@ -554,6 +556,10 @@ static unsigned long long v21_cw_assinatura(void){
   return a;
 }
 static int v21_cw(const VodRow *row){return row&&!strcmp(row->id,V21_CW_ID);}
+/* OK num cartao do Continuar assistindo (V-10) retoma, nao abre a ficha:
+ * filme toca do ponto salvo; serie entra na temporada salva e toca o
+ * episodio do registro quando a lista chega (v21_cw_serie_tocar). */
+static int v21_cw_t,v21_cw_e;
 static const char *v21_fileira_nome(const VodRow *row){return v21_cw(row)?i18n("Continuar assistindo"):vod_category(row->name);}
 /* «faltam 1h 26 min» / «faltam 18 min» (V-10: sempre faltam). */
 static void v21_faltam(const ProgRegistro *r,char *s,size_t n){
@@ -872,6 +878,7 @@ typedef struct{
 }V21Vista;
 static V21Vista v21_vista;          /* a ultima vista desenhada ao vivo */
 static int v21_serie_primeira;      /* a proxima carga escolhe a temporada pelo progresso */
+static int v21_pil_topo;            /* 1a pilula de temporada na tela (coluna rolada) */
 static int v21_temporada_lista;      /* a temporada da ultima lista que chegou (o horizonte fica nela enquanto outra carrega ou falha) */
 static Uint32 v21_serie_pedido_ms;
 static float v21_ep_rol,v21_ep_rol_v,v21_ep_alvo;
@@ -954,7 +961,7 @@ static int v21_proximo(void){
   return 0;
 }
 static void v21_ep_rolar(void){
-  int i=focus-100;if(i<0||i>=count)return;
+  int i=focus-V21_ID_EP;if(i<0||i>=count)return;
   if(i<v21_ep_topo)v21_ep_topo=i;
   if(i>v21_ep_topo+V21_EP_VIS-1)v21_ep_topo=i-(V21_EP_VIS-1);
   if(v21_ep_topo<0)v21_ep_topo=0;
@@ -968,7 +975,7 @@ static void v21_serie_foco_inicial(void){
   v21_ep_topo=0;v21_ep_rol=v21_ep_alvo=v21_ep_rol_v=0;v21_ep_ult=v21_proximo();
   int na_coluna=focus>=V21_ID_TEMPORADA&&focus<V21_ID_TEMPORADA+V21_TEMPORADAS;
   if(nav<0&&(na_coluna||focus<100||focus==V21_ID_DE_NOVO)&&count){
-    focus=100+v21_ep_ult;v21_ep_rolar();v21_ep_rol=v21_ep_alvo;v21_ep_rol_v=0;
+    focus=V21_ID_EP+v21_ep_ult;v21_ep_rolar();v21_ep_rol=v21_ep_alvo;v21_ep_rol_v=0;
   }else if(nav<0&&!count&&!na_coluna)focus=V21_ID_TEMPORADA+v21_pil_de(selected_season);
 }
 static void v21_serie_carregar(int season){
@@ -983,20 +990,46 @@ static void v21_serie_carregar(int season){
 }
 /* go(): entrar na pagina de serie vindo do catalogo (VM7 abre) e sair dela. */
 static void v21_serie_entrar(const char *de){
-  v21_serie_primeira=1;v21_serie_estado=0;v21_nseasons=0;v21_vista.ok=0;v21_temporada_lista=0;
+  v21_serie_primeira=1;v21_serie_estado=0;v21_nseasons=0;v21_vista.ok=0;v21_temporada_lista=0;v21_pil_topo=0;
   v21_ep_topo=0;v21_ep_rol=v21_ep_alvo=v21_ep_rol_v=0;v21_ep_ult=0;
   if(v21_e_catalogo(de)){snprintf(v21_serie_origem,sizeof v21_serie_origem,"%s",de);v21_vm7_iniciar(1);}
   else{v21_serie_origem[0]=0;v21_vm7_modo=1;v21_vm7_dir=1;v21_vm7_ms=v21_vm7_dur();}
 }
 static void v21_serie_sair(const char *para){
+  v21_cw_t=v21_cw_e=0;
   if(v21_e_catalogo(para))v21_vm7_iniciar(0);else{v21_vm7_dir=1;v21_vm7_ms=v21_vm7_dur();}
+}
+static int v21_cw_ok(int position){
+  if(position<0||position>=vod_size||!vod_rows)return 0;
+  int r=vod_row_at(position);if(!v21_cw(&vod_layout[r]))return 0;
+  int k=position-vod_layout[r].start;ProgRegistro reg;
+  if(k<0||k>=V21_CW_MAX||!v21_cw_chave[k][0]||!prog_por_chave(v21_cw_chave[k],&reg))return 0;
+  int i=vod_slot(position);if(i<0)return 1;
+  if(restricted(&inventory[i])){select_item(i);return 1;}
+  if(inventory[i].kind==G5_SERIES){
+    select_item(i);
+    if(!strcmp(screen,"vod-serie-temporadas")&&reg.episodio>0){
+      v21_serie_primeira=0;selected_season=reg.temporada>0?reg.temporada:1;v21_cw_t=selected_season;v21_cw_e=reg.episodio;}
+    return 1;
+  }
+  selected=i;locked_item=inventory[i];playing=1;
+  return 1;
+}
+static void v21_cw_serie_tocar(void){
+  int t=v21_cw_t,e=v21_cw_e;v21_cw_t=v21_cw_e=0;
+  if(e<=0||!episodes_mode||selected_season!=t)return;
+  for(int i=0;i<count;i++)if(v21_ep_num(i)==e){
+    selected=i;focus=V21_ID_EP+i;v21_ep_rolar();v21_ep_ult=i;
+    if(!restricted(&inventory[i]))playing=1;
+    return;
+  }
 }
 /* Setas na pagina de serie: a lista anda linha a linha (as de fora da tela
  * nao se registram), esquerda volta a pilula da temporada, direita entra no
  * ultimo episodio com foco. 0 = segue a navegacao espacial. */
 static int v21_serie_tecla(SDL_Keycode k){
   int npil=v21_nseasons?v21_nseasons:1;
-  int ep=episodes_mode&&focus>=100&&focus<100+count?focus-100:-1;
+  int ep=episodes_mode&&focus>=V21_ID_EP&&focus<V21_ID_EP+count?focus-V21_ID_EP:-1;
   int pil=focus>=V21_ID_TEMPORADA&&focus<V21_ID_TEMPORADA+npil?focus-V21_ID_TEMPORADA:-1;
   if(ep>=0){
     if(k==SDLK_DOWN){if(ep+1<count){focus++;v21_ep_rolar();}return 1;}
@@ -1005,7 +1038,7 @@ static int v21_serie_tecla(SDL_Keycode k){
     return 1;
   }
   if(pil>=0){
-    if(k==SDLK_RIGHT){if(episodes_mode&&count&&v21_serie_estado==0){focus=100+(v21_ep_ult<count?v21_ep_ult:0);v21_ep_rolar();}
+    if(k==SDLK_RIGHT){if(episodes_mode&&count&&v21_serie_estado==0){focus=V21_ID_EP+(v21_ep_ult<count?v21_ep_ult:0);v21_ep_rolar();}
       else if(v21_serie_estado==2)focus=V21_ID_DE_NOVO;return 1;}
     if(k==SDLK_DOWN){if(pil+1<npil)focus++;return 1;}
     if(k==SDLK_UP&&pil>0){focus--;return 1;}
@@ -1017,7 +1050,7 @@ static int v21_serie_tecla(SDL_Keycode k){
 /* Voltar no meio da troca de temporada (VM8) ou da rolagem (VM9): o foco
  * sobe para a coluna e a lista termina do ponto onde esta. */
 static int v21_serie_voltar_meio(void){
-  int na_lista=episodes_mode&&focus>=100&&focus<100+count;
+  int na_lista=episodes_mode&&focus>=V21_ID_EP&&focus<V21_ID_EP+count;
   int rolando=fabsf(v21_ep_alvo-v21_ep_rol)>1.0f;
   if(na_lista&&(v21_vista.cruza<1||rolando)){focus=V21_ID_TEMPORADA+v21_pil_de(selected_season);return 1;}
   return 0;
@@ -1040,7 +1073,7 @@ static void v21_ep_montar(const G5Item *s,int i,V21Ep *v){
     snprintf(v->dur,sizeof v->dur,d[0]?"%s · %s":"%s%s",d,f);
   }
   if(!v->dur[0])snprintf(v->dur,sizeof v->dur,"%s",d);
-  v->foco=focus==100+i&&nav<0&&!sem_foco;
+  v->foco=focus==V21_ID_EP+i&&nav<0&&!sem_foco;
 }
 static void v21_lista_montar(V21Lista *L){
   memset(L,0,sizeof *L);L->temporada=selected_season;L->rolagem=v21_ep_rol;
@@ -1089,10 +1122,19 @@ static void v21_pilula(int id,const char *icone,const char *t,int sel,float x,fl
   v21_tx(22,f?600:500,t,ink,x+16+19+8,y+(V21_PIL_H-v21_caixa(22))*.5f,600);
   if(!v21_sem_alvo)v21_alvo(id,r);
 }
+/* Coluna de temporadas maior que o corpo (8a temporada em diante): a coluna
+ * anda com o foco, que nunca cai numa pilula sem alvo na tela. */
 static void v21_temporadas(const V21Vista *v,float dy){
   float x=v21_x0,y=V21_CORPO_Y+dy;
   v21_grupo(i18n("Temporadas"),x,y);y+=v21_caixa(16)+12;
-  for(int k=0;k<v->npil&&y<V21_CORPO_FIM;k++,y+=V21_PIL_PASSO){
+  int vis=0;for(float yy=y;yy<V21_CORPO_FIM;yy+=V21_PIL_PASSO)vis++;
+  if(vis<1)vis=1;
+  int fp=focus>=V21_ID_TEMPORADA&&focus<V21_ID_TEMPORADA+v->npil?focus-V21_ID_TEMPORADA:-1;
+  if(fp>=0&&fp<v21_pil_topo)v21_pil_topo=fp;
+  if(fp>=vis+v21_pil_topo)v21_pil_topo=fp-vis+1;
+  if(v21_pil_topo>v->npil-vis)v21_pil_topo=v->npil-vis;
+  if(v21_pil_topo<0)v21_pil_topo=0;
+  for(int k=v21_pil_topo;k<v->npil&&y<V21_CORPO_FIM;k++,y+=V21_PIL_PASSO){
     char t[48];snprintf(t,sizeof t,i18n("Temporada %d"),v->pil[k]);
     v21_pilula(V21_ID_TEMPORADA+k,k==v->sel?"aj_check":"aj_tv-minimal-play",t,k==v->sel,x,y);
   }
@@ -1127,8 +1169,8 @@ static void v21_ep_linha(const V21Ep *v,float x,float y){
   v21_tx(16,500,v->dur,NV_C_GLASS_FG_66,tx,ty+v21_caixa(22)+6,fim-tx);
   if(v->visto)gd_icone("aj_check",x+V21_LISTA_W-24-24,y+(V21_EP_H-24)*.5f,24,NV_C_GLASS_FG_66);
   if(!v21_sem_alvo){
-    ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,100+v->idx,0);
-    if(y+V21_EP_H>V21_CORPO_Y&&y<V21_CORPO_FIM)reg_focus(100+v->idx,r.x,r.y,r.w,r.h);
+    ponteiro_alvo(r.x,r.y,r.w,r.h,point_focus,point_activate,V21_ID_EP+v->idx,0);
+    if(y+V21_EP_H>V21_CORPO_Y&&y<V21_CORPO_FIM)reg_focus(V21_ID_EP+v->idx,r.x,r.y,r.w,r.h);
   }
 }
 /* Estado (qV5KP): 640 de largura, padding 24, vao 12; a acao vem num slot
@@ -1219,7 +1261,7 @@ static void v21_serie_pagina(void){
   }
   if(!v21_reduzido())v21_ep_rol=anim_mola2(&v21_ep_rol_v,v21_ep_rol,v21_ep_alvo,gv_dt,T21_SCROLL);
   else{v21_ep_rol=v21_ep_alvo;v21_ep_rol_v=0;}
-  if(episodes_mode&&focus>=100&&focus<100+count)v21_ep_ult=focus-100;
+  if(episodes_mode&&focus>=V21_ID_EP&&focus<V21_ID_EP+count)v21_ep_ult=focus-V21_ID_EP;
   G5Item h=*s;
   v21_heroi(&h,0);
   float sa,sdy,ca,cdy;v21_vm7_alfas(&sa,&sdy,&ca,&cdy);
@@ -1491,6 +1533,13 @@ void g5ui_fontes_vod(const G5Item *titulo,const G5Item *ep){
   stream_folha_contexto(ctx);
   stream_folha_vod(1,compl);
   stream_folha_abrir();
+}
+/* Escolha manual de fonte (Ajustes) num titulo que o Guia mandou tocar: a
+ * folha do player abre no modo VOD com o contexto do titulo. 0 = nao era. */
+int g5ui_fontes_vod_atual(void){
+  if(!v21_toca_ok||restricted(&v21_toca_tit)||(v21_toca_tem_ep&&restricted(&v21_toca_ep)))return 0;
+  g5ui_fontes_vod(&v21_toca_tit,v21_toca_tem_ep?&v21_toca_ep:NULL);
+  return 1;
 }
 static float v21_fv_passo(void){
   int alvo=stream_folha_vod_ativa()&&stream_folha_aberta();

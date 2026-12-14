@@ -320,7 +320,7 @@ static void gd_cabecalho(void){
     int f=!gd_cab_fundo&&(g?gv_btn_foc(1100+ativa):nav==ativa);
     int assentada=fabsf(s.x-abas[ativa].x)<.5f&&fabsf(s.w-abas[ativa].w)<.5f;
     if(!(f&&assentada)){
-      if(ajustes_vidro())gd_cor(s,25.5f,NV_C_GLASS_ROW_FOCUS,1);else if(gd_cab_m>0)gd_cor(s,25.5f,NV_C_SOLID_ROW_FOCUS,1);else gfx_cor(s,.5f,.204f,.212f,.243f,1);
+      if(ajustes_vidro())gd_cor(s,25.5f,NV_C_GLASS_ROW_FOCUS,1);else if(gd_cab_m>0)gd_cor(s,25.5f,NV_C_SOLID_ROW_FOCUS,1);else gfx_cor(s,.5f,GFX_TOK_RGBA(NV_C_SOLID_SEG_ON));
     }
   }else gd_aba.ok=0;
   for(int i=0;i<4;i++){
@@ -1408,8 +1408,10 @@ static int gd_ed_vencido(void){
   int st=celular_estado();
   return st==CEL_EXPIROU||st==CEL_FALHOU||!edremoto_ativo();
 }
+static int gd_ed_sem_rede(void){const char *u=celular_url();return !u||!u[0];}
 static int gd_ed_tipo(void){
   if(edremoto_pendentes()>0)return GV_ED_REVISAR;
+  if(gv_ed_modo!=GV_ED_ENVIADO&&gd_ed_sem_rede())return GV_ED_SEM_REDE;
   if(gv_ed_modo==GV_ED_QR&&gd_ed_vencido())return GV_ED_QR_AVISO;
   return gv_ed_modo;
 }
@@ -1491,6 +1493,21 @@ static void gd_ed_qr(int tipo,float x,float w,float y){
   y+=GD_ED_QR+20;
   gd_pilula(2942,"aj_refresh-cw",i18n("Novo código"),x,y,56,0);
 }
+/* Sem endereco LAN (nenhuma interface de rede): no lugar do papel do QR, o
+ * mesmo quadro com o icone de rede, o aviso e «Tentar de novo» (2942). */
+static void gd_ed_sem_rede_bloco(float x,float w,float y){
+  int sol=!ajustes_vidro();
+  GfxRect q={x,y,GD_ED_QR,GD_ED_QR};
+  gd_cor(q,NV_R_BADGE,sol?NV_C_SOLID_SEG_ON:NV_C_GLASS_SEG_ON,1);
+  gd_icone("aj_wifi-off",x+(GD_ED_QR-88)*.5f,y+(GD_ED_QR-88)*.5f,88,NV_C_GLASS_FG_66);
+  float tx=x+GD_ED_QR+24,tw=w-GD_ED_QR-24;
+  const char *av=i18n("Servidor LAN aguardando interface de rede.");
+  float th=txt_bloco(GD_BODYL,av,GFX_TOK_BYTES(NV_C_GLASS_FG),tx,0,tw,28,0,3);
+  if(th<=0)th=28;
+  txt_bloco(GD_BODYL,av,GFX_TOK_BYTES(NV_C_GLASS_FG),tx,y+(GD_ED_QR-th)*.5f,tw,28,1,3);
+  y+=GD_ED_QR+20;
+  gd_pilula(2942,"aj_rotate-ccw",i18n("Tentar de novo"),x,y,56,0);
+}
 static void gd_ed_revisar(float x,float w,float y){
   int ren=0,ocu=0,ord=0;
   char nome1[128]="",resumo[220]="",pend[96];
@@ -1523,6 +1540,7 @@ static void gd_ed_revisar(float x,float w,float y){
 }
 static void gd_ed_bloco(int tipo,float x,float w,float y){
   if(tipo==GV_ED_ENVIADO)gd_ed_enviado(x,w,y);
+  else if(tipo==GV_ED_SEM_REDE)gd_ed_sem_rede_bloco(x,w,y);
   else gd_ed_qr(tipo,x,w,y);
 }
 static void gd_edremoto_folha(void){

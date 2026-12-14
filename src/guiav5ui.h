@@ -22,6 +22,7 @@ int g5ui_play(CatItem *item, char *url, size_t cap);
  * na serie, um episodio; a guia pinta o contexto por baixo. A lista de fontes
  * do alvo ja deve estar no streams.c (stream_definir_alvo/lista). */
 void g5ui_fontes_vod(const G5Item *titulo, const G5Item *ep);
+int g5ui_fontes_vod_atual(void);
 int g5ui_channel_allowed(const char *id, const char *name, const char *group, const char *source);
 int g5ui_check_channel(const CatItem *item);
 int g5ui_channel_hidden(const char *id,const char *name,const char *group,const char *source);
