@@ -263,13 +263,16 @@ int addons_fornece(int i, int rec) {
   if (rec == ADD_STREAM) return c_addon[i].forneceStream;
   return !c_addon[i].forneceStream;
 }
-// Identidade da busca de fontes que deu o veredito (addons.c): vazia = sem
-// busca publicada, e o Resolver cai em player_ultimo_titulo.
+// A busca de fontes publicada (addons.c): id, tipo e motivo do MESMO resultado.
+// Vazia = sem busca publicada (ou com outra no ar): o Resolver cai em
+// player_ultimo_titulo. c_motivo sozinho ja conta como publicada (testes antigos).
 static char c_alvoId[64], c_alvoTipo[16];
-int addons_alvo_atual(char *id, unsigned nId, char *tipo, unsigned nTipo) {
-  if (!c_alvoId[0] || !id || !nId) return 0;
+int addons_alvo_atual(char *id, unsigned nId, char *tipo, unsigned nTipo,
+                      char *motivo, unsigned nMotivo) {
+  if (c_ocupado || (!c_alvoId[0] && !c_motivo[0]) || !id || !nId) return 0;
   snprintf(id, nId, "%s", c_alvoId);
   if (tipo && nTipo) snprintf(tipo, nTipo, "%s", c_alvoTipo);
+  if (motivo && nMotivo) snprintf(motivo, nMotivo, "%s", c_motivo);
   return 1;
 }
 int addons_motivo_vazio(char *d, unsigned n) {
@@ -491,7 +494,18 @@ int recomenda_pessoa_canonica(const char *id, char *dst, size_t tam) {
 }
 int cat_indice_por_imdb(const char *imdb) { (void)imdb; return -1; }
 int cat_copiar_item(int idx, CatItem *dst) { (void)idx; (void)dst; return 0; }
-int cat_copiar_por_id(const char *id, const char *tipo, CatItem *dst) { (void)id; (void)tipo; (void)dst; return 0; }
+// Pela identidade (id base + tipo) sobre o cat_item() do teste que inclui este arquivo.
+int cat_copiar_por_id(const char *id, const char *tipo, CatItem *dst) {
+  CatItem sonda;
+  memset(&sonda, 0, sizeof sonda);
+  snprintf(sonda.imdb, sizeof sonda.imdb, "%s", id ? id : "");
+  snprintf(sonda.tipo, sizeof sonda.tipo, "%s", tipo ? tipo : "");
+  for (int i = 0; dst && i < cat_n(); i++) {
+    const CatItem *ci = cat_item(i);
+    if (ci && farolacha_mesma_obra(ci, &sonda)) { *dst = *ci; return 1; }
+  }
+  return 0;
+}
 int cat_fileira_imdb(const char *chave, char (*out)[64], int max, int stride) {
   (void)chave; (void)out; (void)max; (void)stride; return 0;
 }

@@ -20,6 +20,7 @@
 #include "posterprov.h"
 #include "tex_cache.h"
 #include "text.h"
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -195,6 +196,20 @@ static int ehSerieTipo(const char *t) {
   return t && (!strcmp(t, "series") || !strcmp(t, "show"));
 }
 
+// "kitsu:41370", "kitsu:41370:5" e "tmdb:4321:1:2": com provedor, o id da obra
+// e o segundo segmento numerico; o que vem depois e temporada/episodio.
+static int baseComProvedor(const char *src, size_t *n) {
+  const char *c = strchr(src, ':'), *p, *q;
+  if (!c || c == src) return 0;
+  for (q = src; q < c; q++)
+    if (!isalpha((unsigned char)*q)) return 0;
+  p = c + 1;
+  while (*p >= '0' && *p <= '9') p++;
+  if (p == c + 1 || (*p && *p != ':')) return 0;
+  *n = (size_t)(p - src);
+  return 1;
+}
+
 static void idBaseDe(const char *src, char *dst, size_t tam) {
   size_t n;
   if (!tam) return;
@@ -202,7 +217,7 @@ static void idBaseDe(const char *src, char *dst, size_t tam) {
   if (!strncmp(src, "tt", 2)) {
     const char *dp = strchr(src, ':');
     n = dp ? (size_t)(dp - src) : strlen(src);
-  } else {
+  } else if (!baseComProvedor(src, &n)) {
     const char *dp = strrchr(src, ':');
     n = strlen(src);
     if (dp && dp > src) {

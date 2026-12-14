@@ -237,8 +237,10 @@ typedef struct {
   struct {
     char imdb[64];
     char titulo[120];
+    char tipo[8];
     int  eraSalvo;
     int  prevCatId;
+    int  catAplicada;
   } salvos[SENSE_UNDO_ITEMS];
   // lembrete
   char        lemCanal[80];
@@ -616,22 +618,54 @@ static int tipoSerie(const char *t) {
   return t && (!strcmp(t, "series") || !strcmp(t, "show"));
 }
 
-// Filme e serie de mesmo id sao obras diferentes; tipo vazio nao decide.
-static int tiposDivergem(const char *a, const char *b) {
-  return a && b && a[0] && b[0] && tipoSerie(a) != tipoSerie(b);
+// Mesma obra pelo tipo: texto identico, ou os dois certos da mesma base
+// ("show" = "series"). Um tipo incerto ("anime") so casa com ele mesmo e vazio
+// vale "movie" (o arquivo legado de Salvos le coluna vazia como "movie").
+static int tipoCerto(const char *t) {
+  return t && (!strcmp(t, "movie") || !strcmp(t, "series") || !strcmp(t, "show"));
+}
+static int tiposMesmaObra(const char *a, const char *b) {
+  if (!a || !a[0]) a = "movie";
+  if (!b || !b[0]) b = "movie";
+  if (!strcmp(a, b)) return 1;
+  return tipoCerto(a) && tipoCerto(b) && tipoSerie(a) == tipoSerie(b);
 }
 
 // O titulo confirmado na previa pela identidade estavel (id + tipo), nunca pelo
 // indice: o catalogo pode ter sido trocado depois da previa e o indice antigo
-// hoje aponta para outro titulo. 0 = o titulo nao esta mais no catalogo.
+// hoje aponta para outro titulo. A copia tem de ser da mesma obra da previa,
+// inclusive sem tipo (cai na reconstrucao pela previa). 0 = nao ha copia valida.
 static int copiarTituloConfirmado(const SenseTitulo *st, CatItem *ci) {
-  int idx;
+  int idx, ok;
   if (!st || !st->imdb[0] || !ci) return 0;
-  if (cat_copiar_por_id) return cat_copiar_por_id(st->imdb, st->tipo, ci);
-  if (!cat_indice_por_imdb || !cat_copiar_item) return 0;
-  idx = cat_indice_por_imdb(st->imdb);
-  return idx >= 0 && cat_copiar_item(idx, ci) && !strcmp(ci->imdb, st->imdb) &&
-         !tiposDivergem(ci->tipo, st->tipo);
+  if (cat_copiar_por_id) {
+    ok = cat_copiar_por_id(st->imdb, st->tipo, ci);
+  } else {
+    if (!cat_indice_por_imdb || !cat_copiar_item) return 0;
+    idx = cat_indice_por_imdb(st->imdb);
+    ok = idx >= 0 && cat_copiar_item(idx, ci) && !strcmp(ci->imdb, st->imdb);
+  }
+  if (ok && st->tipo[0] && (!ci->tipo[0] || !tiposMesmaObra(ci->tipo, st->tipo))) ok = 0;
+  return ok;
+}
+
+// A linha ja salva (Salvos: uma por id base) e a mesma obra do tipo dado?
+// Sem a linha, ou sem salvos_tipo_de, nao ha o que confundir.
+static int linhaSalvaOutraObra(const char *imdb, const char *tipo) {
+  const char *salvo = salvos_tipo_de ? salvos_tipo_de(imdb) : NULL;
+  return salvo && !tiposMesmaObra(salvo, tipo);
+}
+
+// A linha atual ainda e a alteracao que o Sense fez: mesmo id, mesma obra e a
+// categoria que ele aplicou. Trocada ou editada depois, o Desfazer nao toca.
+static int linhaAindaDoSense(const char *imdb, const char *tipo, int catAplicada) {
+  if (salvos_tipo_de) {
+    const char *salvo = salvos_tipo_de(imdb);
+    if (!salvo || !tiposMesmaObra(salvo, tipo)) return 0;
+  } else if (salvos_tem && !salvos_tem(imdb)) {
+    return 0;
+  }
+  return !sorg_categoria_de || sorg_categoria_de(imdb) == catAplicada;
 }
 
 // ------------------------------------------------------ catalog matcher ------
@@ -3126,9 +3160,10 @@ int senseacao_executar_acao(SenseResposta *resp) {
         continue;
       }
 
-      // Salvos guarda uma linha por id base: com o filme de mesmo id ja salvo,
-      // confirmar a serie moveria (e contaria) o filme. Fica onde esta.
-      if (salvos_tipo_de && tiposDivergem(salvos_tipo_de(ci.imdb), ci.tipo)) continue;
+      // Salvos guarda uma linha por id base: com outra obra de mesmo id ja salva
+      // (filme x serie, anime x filme), confirmar moveria e contaria a dela. Fica
+      // onde esta: sem gesto, sem mover, sem contar e sem Desfazer.
+      if (linhaSalvaOutraObra(ci.imdb, ci.tipo)) continue;
       int eraS = salvos_tem ? salvos_tem(ci.imdb) : 0;
       int prevCat = sorg_categoria_de ? sorg_categoria_de(ci.imdb) : 0;
       if (salvos_definir) salvos_definir(&ci, 1);
@@ -3137,8 +3172,11 @@ int senseacao_executar_acao(SenseResposta *resp) {
                 sizeof undoAtual.salvos[0].imdb, ci.imdb);
       copiarTxt(undoAtual.salvos[undoAtual.nSalvos].titulo,
                 sizeof undoAtual.salvos[0].titulo, ci.titulo);
+      copiarTxt(undoAtual.salvos[undoAtual.nSalvos].tipo,
+                sizeof undoAtual.salvos[0].tipo, ci.tipo[0] ? ci.tipo : "movie");
       undoAtual.salvos[undoAtual.nSalvos].eraSalvo = eraS;
       undoAtual.salvos[undoAtual.nSalvos].prevCatId = prevCat;
+      undoAtual.salvos[undoAtual.nSalvos].catAplicada = cid;
       undoAtual.nSalvos++;
       addCount++;
     }
@@ -3352,11 +3390,14 @@ int senseacao_desfazer(void) {
 
   if (u.tipo == SENSE_AC_CRIAR_LISTA) {
     for (int i = 0; i < u.nSalvos; i++) {
+      if (!linhaAindaDoSense(u.salvos[i].imdb, u.salvos[i].tipo, u.salvos[i].catAplicada))
+        continue;
       if (sorg_mover) sorg_mover(u.salvos[i].imdb, u.salvos[i].prevCatId);
       if (!u.salvos[i].eraSalvo && salvos_definir) {
         CatItem ci;
         memset(&ci, 0, sizeof ci);
         copiarTxt(ci.imdb, sizeof ci.imdb, u.salvos[i].imdb);
+        copiarTxt(ci.tipo, sizeof ci.tipo, u.salvos[i].tipo);
         copiarTxt(ci.titulo, sizeof ci.titulo, u.salvos[i].titulo);
         salvos_definir(&ci, 0);
       }

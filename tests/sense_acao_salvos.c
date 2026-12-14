@@ -147,6 +147,211 @@ static void cenario(const char *id) {
          id, disco ? " (relido do disco)" : "");
 }
 
+// ------------------------------------------------------------------ R4 ------
+// Gestos que Salvos mandaria a conta (salvos_ao_definir).
+static int gestosN, gestosRemocoes;
+static char gestoUltimoTipo[16], gestoUltimoId[64];
+static void aoGesto(const CatItem *ci, int salvo) {
+  gestosN++;
+  if (!salvo) {
+    gestosRemocoes++;
+    snprintf(gestoUltimoTipo, sizeof gestoUltimoTipo, "%s", ci->tipo);
+    snprintf(gestoUltimoId, sizeof gestoUltimoId, "%s", ci->imdb);
+  }
+}
+
+static void zerar(void) {
+  salvos_esquecer();
+  sorg_esquecer();
+  salvos_perfil(1);
+  sorg_recarregar();
+  assert(salvos_n() == 0 && sorg_n_categorias() == 0);
+  memset(mockCat, 0, sizeof mockCat);
+  mockCatN = 0;
+  gestosN = gestosRemocoes = 0;
+  gestoUltimoTipo[0] = gestoUltimoId[0] = 0;
+}
+
+static void salvarTipo(const char *id, const char *tipo, int cat) {
+  CatItem ci;
+  memset(&ci, 0, sizeof ci);
+  snprintf(ci.imdb, sizeof ci.imdb, "%s", id);
+  snprintf(ci.tipo, sizeof ci.tipo, "%s", tipo);
+  snprintf(ci.titulo, sizeof ci.titulo, "Salvo %s", tipo);
+  assert(salvos_definir(&ci, 1) == 1);
+  if (cat > 0) sorg_mover(id, cat);
+}
+
+static void esperarOverlay(SenseResposta *r) {
+  for (int i = 0; i < 200 && senseacao_overlay_estado(r) != SENSE_EST_PRONTO; i++) usleep(5000);
+  assert(senseacao_overlay_estado(r) == SENSE_EST_PRONTO);
+}
+
+static int categoriaNova(int anterior) {
+  for (int i = 0; i < sorg_n_categorias(); i++)
+    if (sorg_categoria_id(i) != anterior) return sorg_categoria_id(i);
+  return 0;
+}
+
+// Previa com a obra `confirmado`; a copia do indice pode ser trocada por outra
+// de mesmo id e `copiaTipo` (NULL = nao troca) antes de confirmar.
+static void previaEConfirma(const char *id, const char *confirmado, const char *copiaTipo,
+                            SenseResposta *r) {
+  const SenseBloco *bl;
+  idObra = id;
+  memset(mockCat, 0, sizeof mockCat);
+  item(0, confirmado, "Obra Confirmada");
+  mockCatN = 1;
+  assert(senseacao_pedir("Cria uma lista de ficção científica") > 0);
+  esperarOverlay(r);
+  bl = blocoLista(r);
+  assert(bl && bl->nTitulos == 1 && !strcmp(bl->titulos[0].tipo, confirmado));
+  if (copiaTipo) item(0, copiaTipo, "Obra Confirmada");
+  assert(senseacao_overlay_lista(r->geracao, 1));
+  esperarOverlay(r);
+}
+
+// P1-1: o item confirmado so entra com a linha ja salva se for a MESMA obra.
+static void confirmaTipos(const char *id, const char *salvo, const char *confirmado,
+                          const char *copiaTipo, int move) {
+  SenseResposta r;
+  int anterior, criada, disco = !strncmp(id, "tt", 2);
+  zerar();
+  salvos_ao_definir(aoGesto);
+  idObra = id;
+  anterior = sorg_criar_categoria("Anterior");
+  salvarTipo(id, salvo, anterior);
+  gestosN = 0;
+  previaEConfirma(id, confirmado, copiaTipo, &r);
+  criada = categoriaNova(anterior);
+  assert(criada > 0);
+  assert(salvos_n() == 1 && !strcmp(salvos_item(0)->tipo, salvo));
+  if (move) {
+    assert(sorg_categoria_de(id) == criada);
+    assert(strstr(blocoLista(&r)->acaoResumo, "1 títulos"));
+  } else {
+    assert(sorg_categoria_de(id) == anterior);
+    assert(!strstr(blocoLista(&r)->acaoResumo, "1 títulos"));
+    assert(gestosN == 0);
+  }
+  if (disco) {
+    salvos_perfil(2);
+    salvos_perfil(1);
+    sorg_recarregar();
+    assert(salvos_n() == 1 && !strcmp(salvos_item(0)->tipo, salvo));
+    assert(sorg_categoria_de(id) == (move ? criada : anterior));
+  }
+  assert(senseacao_desfazer() == 1);
+  assert(salvos_n() == 1 && !strcmp(salvos_item(0)->tipo, salvo));
+  assert(sorg_categoria_de(id) == anterior);
+  assert(gestosRemocoes == 0);
+  printf("  %s: salvo %s x confirmado %s%s%s: %s\n", id, salvo, confirmado,
+         copiaTipo ? " copia " : "", copiaTipo ? (copiaTipo[0] ? copiaTipo : "(vazio)") : "",
+         move ? "move e desfaz" : "preserva");
+}
+
+static void confirmaTodas(const char *id) {
+  confirmaTipos(id, "movie", "series", "", 0);
+  confirmaTipos(id, "series", "movie", "", 0);
+  confirmaTipos(id, "movie", "series", NULL, 0);
+  confirmaTipos(id, "movie", "anime", NULL, 0);
+  confirmaTipos(id, "anime", "movie", NULL, 0);
+  confirmaTipos(id, "anime", "series", NULL, 0);
+  confirmaTipos(id, "movie", "anime", "", 0);
+  confirmaTipos(id, "anime", "movie", "", 0);
+  confirmaTipos(id, "anime", "anime", NULL, 1);
+  confirmaTipos(id, "movie", "movie", NULL, 1);
+  confirmaTipos(id, "show", "series", NULL, 1);
+  confirmaTipos(id, "series", "show", NULL, 1);
+}
+
+// P1-2: o Desfazer so mexe na linha que ainda e a alteracao do Sense.
+static void desfazSubstituido(const char *id, const char *primeiro, const char *depois,
+                              int relerDisco) {
+  SenseResposta r;
+  int outra, criada;
+  zerar();
+  salvos_ao_definir(aoGesto);
+  idObra = id;
+  previaEConfirma(id, primeiro, NULL, &r);
+  criada = categoriaNova(0);
+  assert(criada > 0 && r.undoDisponivel);
+  assert(salvos_n() == 1 && !strcmp(salvos_item(0)->tipo, primeiro));
+  assert(sorg_categoria_de(id) == criada);
+  salvos_remover_remoto(id);
+  assert(salvos_n() == 0);
+  salvarTipo(id, depois, 0);
+  outra = sorg_criar_categoria("Outra");
+  assert(outra > 0 && outra != criada);
+  sorg_mover(id, outra);
+  if (relerDisco) {
+    salvos_perfil(2);
+    salvos_perfil(1);
+    sorg_recarregar();
+  }
+  gestosN = gestosRemocoes = 0;
+  assert(senseacao_desfazer() == 1);
+  assert(salvos_n() == 1 && !strcmp(salvos_item(0)->tipo, depois));
+  assert(sorg_categoria_de(id) == outra);
+  assert(gestosRemocoes == 0);
+  printf("  %s: %s -> %s em Outra%s: Desfazer preserva a substituta\n", id, primeiro, depois,
+         relerDisco ? " (relido)" : "");
+}
+
+static void desfazLegitimo(const char *id, const char *tipo, int jaSalvo) {
+  SenseResposta r;
+  int anterior = 0, criada;
+  zerar();
+  salvos_ao_definir(aoGesto);
+  idObra = id;
+  if (jaSalvo) {
+    anterior = sorg_criar_categoria("Anterior");
+    salvarTipo(id, tipo, anterior);
+  }
+  previaEConfirma(id, tipo, NULL, &r);
+  criada = categoriaNova(anterior);
+  assert(r.undoDisponivel && sorg_categoria_de(id) == criada && salvos_n() == 1);
+  gestosN = gestosRemocoes = 0;
+  assert(senseacao_desfazer() == 1);
+  if (jaSalvo) {
+    assert(salvos_n() == 1 && sorg_categoria_de(id) == anterior && gestosRemocoes == 0);
+  } else {
+    assert(salvos_n() == 0 && sorg_categoria_de(id) == 0);
+    assert(gestosRemocoes == 1 && !strcmp(gestoUltimoTipo, tipo) && !strcmp(gestoUltimoId, id));
+  }
+  printf("  %s: Desfazer legitimo de %s (%s)\n", id, tipo, jaSalvo ? "ja salvo" : "novo");
+}
+
+static void desfazEditado(const char *id) {
+  SenseResposta r;
+  int outra;
+  zerar();
+  idObra = id;
+  previaEConfirma(id, "movie", NULL, &r);
+  outra = sorg_criar_categoria("Outra");
+  sorg_mover(id, outra);
+  assert(senseacao_desfazer() == 1);
+  assert(salvos_n() == 1 && sorg_categoria_de(id) == outra);
+  printf("  %s: edicao posterior para Outra e preservada\n", id);
+}
+
+static void r4(const char *id) {
+  const char *fase = getenv("SENSE_R4_FASE");
+  if (!fase || !strcmp(fase, "conf")) confirmaTodas(id);
+  if (fase && !strcmp(fase, "conf")) return;
+  desfazSubstituido(id, "movie", "series", 0);
+  desfazSubstituido(id, "series", "movie", 0);
+  desfazSubstituido(id, "movie", "anime", 0);
+  if (!strncmp(id, "tt", 2)) {
+    desfazSubstituido(id, "movie", "series", 1);
+    desfazSubstituido(id, "series", "movie", 1);
+  }
+  desfazLegitimo(id, "movie", 0);
+  desfazLegitimo(id, "series", 0);
+  desfazLegitimo(id, "movie", 1);
+  desfazEditado(id);
+}
+
 int main(void) {
   const char *base = getenv("SENSE_SALVOS_DIR");
   assert(base && base[0]);
@@ -157,6 +362,8 @@ int main(void) {
   mockOffline = 1;
   cenario("tmdb:4321");
   cenario("tt0004321");
+  r4("tmdb:4321");
+  r4("tt0004321");
   senseacao_encerrar();
 #ifdef SENSE_ACAO_SEM_COPIAR_POR_ID
   puts("sense_acao_salvos: fallback sem cat_copiar_por_id ok");

@@ -87,6 +87,20 @@ static int itemElegivelBase(const CatItem *c) {
   return 1;
 }
 
+// "kitsu:41370", "kitsu:41370:5" e "tmdb:4321:1:2": com provedor, o id da obra
+// e o segundo segmento numerico; o que vem depois e temporada/episodio.
+static int baseComProvedor(const char *src, size_t *n) {
+  const char *c = strchr(src, ':'), *p, *q;
+  if (!c || c == src) return 0;
+  for (q = src; q < c; q++)
+    if (!isalpha((unsigned char)*q)) return 0;
+  p = c + 1;
+  while (*p >= '0' && *p <= '9') p++;
+  if (p == c + 1 || (*p && *p != ':')) return 0;
+  *n = (size_t)(p - src);
+  return 1;
+}
+
 // Extrai o id da obra sem sufixo de episodio:
 //   "tt1234567:2:4" -> "tt1234567"
 //   "kitsu:41370:1:5" -> "kitsu:41370"
@@ -98,7 +112,7 @@ static void idBaseDe(const char *src, char *dst, size_t tam) {
   if (!strncmp(src, "tt", 2)) {
     const char *dp = strchr(src, ':');
     n = dp ? (size_t)(dp - src) : strlen(src);
-  } else {
+  } else if (!baseComProvedor(src, &n)) {
     const char *c2 = strrchr(src, ':');
     n = strlen(src);
     if (c2 && c2 > src && isdigit((unsigned char)c2[1])) {

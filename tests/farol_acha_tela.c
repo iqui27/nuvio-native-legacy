@@ -408,6 +408,138 @@ static void abre_unico(const char *rotulo, const char *imdb, const char *tipo) {
   resolver_teste_fatos_farol(NULL);
 }
 
+// R4 (Astra, SN04 temporal): a busca de fontes publicada muda entre abrir o
+// diagnostico, escolher o sintoma e o botao. Estado controlado: o dublê de
+// addons_alvo_atual devolve id, tipo e motivo do MESMO resultado, e nada
+// quando outra busca esta no ar (c_ocupado).
+typedef struct { const char *id, *tipo; int ocupado; } R4Busca;
+static const char *r4_falhaMidia = "obra_a_tocada";
+
+static void r4_estado(const R4Busca *b) {
+  c_ocupado = b->ocupado;
+  c_alvoId[0] = c_alvoTipo[0] = c_motivo[0] = 0;
+  if (!b->id) return;
+  snprintf(c_alvoId, sizeof c_alvoId, "%s", b->id);
+  snprintf(c_alvoTipo, sizeof c_alvoTipo, "%s", b->tipo);
+  snprintf(c_motivo, sizeof c_motivo, "%s", "3 add-ons responderam: nenhum tem este título");
+}
+
+// `tituloTexto` = o titulo que a frase "consultados para ..." tem de citar; NULL
+// = sem titulo confiavel, texto neutro (nunca o do player). `proibido` = o
+// titulo que nao pode aparecer em lugar nenhum do quadro.
+static void r4_sn04(const char *rotulo, const R4Busca *antes, const R4Busca *depois,
+                    const char *esperadoId, const char *esperadoTipo,
+                    const char *tituloTexto, const char *proibido) {
+  int i;
+  ResolverFalha falhaAnterior;
+  ResolverFatos semSaida;
+  FarolFatos fxSem;
+  memset(&semSaida, 0, sizeof semSaida);
+  semSaida.addonsQtd = 3;
+  snprintf(semSaida.addonsMotivo, sizeof semSaida.addonsMotivo, "%s", "Falha");
+  resolver_teste_fatos(&semSaida);
+  memset(&fxSem, 0, sizeof fxSem);
+  farolregra_fatos_iniciar(&fxSem);
+  fxSem.addonsQtd = 3;
+  fxSem.addonsMotivo = 1;
+  fxSem.vazaoMbps = 38;
+  resolver_teste_fatos_farol(&fxSem);
+  r4_estado(antes);
+  resolverregra_falha_registrar(RES_T_FONTE, "A fonte falhou", "Escolha outra fonte",
+                                r4_falhaMidia, (long)time(NULL));
+  CONFERE(resolverregra_falha_recente(&falhaAnterior, (long)time(NULL)));
+  resolver_abrir_diagnostico();
+  if (depois) r4_estado(depois);
+  resolver_teste_testar(RES_S_NAO_COMECA);
+  CONFERE(resolver_fase() == RESOLVER_FASE_VEREDITO);
+  for (i = 0; i < 40; i++) desenhar();
+  CONFERE(escreveu("Nenhuma fonte respondeu para este título"));
+  if (tituloTexto) {
+    char frase[200];
+    snprintf(frase, sizeof frase, "consultados para %s e nenhum", tituloTexto);
+    CONFERE(escreveu(frase));
+  } else {
+    CONFERE(!escreveu("consultados para"));
+  }
+  if (proibido) CONFERE(!escreveu(proibido));
+  printf("  R4 %s: texto %s\n", rotulo, tituloTexto ? tituloTexto : "(neutro)");
+  tecla_app(SDLK_RIGHT);
+  CONFERE(resolver_foco() == RESOLVER_B_SEC);
+  tecla_app(SDLK_RETURN);
+  CONFERE(resolver_aberto() && resolver_fase() == RESOLVER_FASE_ACHAR);
+  abre_unico(rotulo, esperadoId, esperadoTipo);
+  r4_estado(&(R4Busca){ NULL, NULL, 0 });
+}
+
+static void r4_sn04_todas(void) {
+  const R4Busca b = { "tt6100004", "movie", 0 }, bNoAr = { "tt6100004", "movie", 1 };
+  const R4Busca a = { "tt6100003", "movie", 0 }, nenhuma = { NULL, NULL, 0 };
+  const R4Busca bSerie = { "tmdb:4321:1:2", "show", 0 }, semB = { "tt6100099", "movie", 0 };
+
+  // 1) B publicado antes de abrir: sai B, A continua. Texto e escolha de B.
+  zera_tudo();
+  add_cat("tt6100003", 631, "movie", "obra_a_tocada", "Filme · Drama", "2021 · 97 min", 86, 0, 0);
+  add_cat("tt6100004", 632, "movie", "obra_b_sem_fonte", "Filme · Drama", "2020 · 91 min", 83, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  r4_sn04("R4-1 B publicado antes de abrir", &b, NULL, "tt6100003", "movie",
+          "obra_b_sem_fonte", "obra_a_tocada");
+
+  // 2) Abre com B no ar (nada publicado); B publica antes do sintoma: sai B.
+  zera_tudo();
+  add_cat("tt6100003", 631, "movie", "obra_a_tocada", "Filme · Drama", "2021 · 97 min", 86, 0, 0);
+  add_cat("tt6100004", 632, "movie", "obra_b_sem_fonte", "Filme · Drama", "2020 · 91 min", 83, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  r4_sn04("R4-2 abre durante B, B publica antes do sintoma", &bNoAr, &b, "tt6100003", "movie",
+          "obra_b_sem_fonte", "obra_a_tocada");
+
+  // 3) B substituida por A, que conclui antes de abrir: sai A, B continua.
+  zera_tudo();
+  add_cat("tt6100003", 631, "movie", "obra_a_tocada", "Filme · Drama", "2021 · 97 min", 86, 0, 0);
+  add_cat("tt6100004", 632, "movie", "obra_b_sem_fonte", "Filme · Drama", "2020 · 91 min", 83, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  r4_sn04("R4-3 B substituida por A antes de abrir", &a, NULL, "tt6100004", "movie",
+          "obra_a_tocada", "obra_b_sem_fonte");
+
+  // 4) B publicado ao abrir; A publica antes do sintoma: sai A, B continua.
+  zera_tudo();
+  add_cat("tt6100003", 631, "movie", "obra_a_tocada", "Filme · Drama", "2021 · 97 min", 86, 0, 0);
+  add_cat("tt6100004", 632, "movie", "obra_b_sem_fonte", "Filme · Drama", "2020 · 91 min", 83, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  r4_sn04("R4-4 B ao abrir, A antes do sintoma", &b, &a, "tt6100004", "movie",
+          "obra_a_tocada", "obra_b_sem_fonte");
+
+  // 5) Serie B tmdb:4321:1:2/show publicada depois de abrir: sai a serie, o
+  //    filme de mesmo id continua. O texto cita a serie, nao o player.
+  zera_tudo();
+  add_cat("tmdb:4321", 4321, "series", "obra_b_serie", "Programa de TV · Drama", "2023 · 45 min", 85, 0, 0);
+  add_cat("tmdb:4321", 4321, "movie", "obra_b_filme", "Filme · Drama", "2019 · 101 min", 81, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  r4_sn04("R4-5 serie B publicada depois de abrir", &nenhuma, &bSerie, "tmdb:4321", "movie",
+          "obra_b_serie", "obra_a_tocada");
+
+  // 6) B publicado sem estar no catalogo: sem titulo confiavel o texto e neutro
+  //    e nunca cita A (o player nem a falha anterior).
+  zera_tudo();
+  add_cat("tt6100003", 631, "movie", "obra_a_tocada", "Filme · Drama", "2021 · 97 min", 86, 0, 0);
+  sim_abrir_tentativa("tt6100003", "movie", "obra_a_tocada", 0, 0, NULL, 0);
+  r4_sn04("R4-6 B fora do catalogo", &semB, NULL, "tt6100003", "movie", NULL, "obra_a_tocada");
+
+  // 7) Devin r4908567515: o player tocou "kitsu:41370" e a busca publicada e do
+  //    episodio unico "kitsu:41370:5": e a mesma obra (titulo do player) e o
+  //    anime que falhou nao volta como recomendacao.
+  {
+    const R4Busca ep = { "kitsu:41370:5", "series", 0 };
+    zera_tudo();
+    add_cat("kitsu:41370", 701, "series", "anime_do_player", "Anime · Acao", "2022 · 24 min", 88, 0, 0);
+    add_cat("kitsu:999", 702, "series", "anime_outro", "Anime · Acao", "2021 · 24 min", 84, 0, 0);
+    sim_abrir_tentativa("kitsu:41370", "series", "anime_do_player", 1, 5, NULL, 0);
+    r4_falhaMidia = "anime_do_player";
+    r4_sn04("R4-7 episodio unico kitsu:41370:5", &ep, NULL, "kitsu:999", "series",
+            "anime_do_player", "anime_outro");
+    r4_falhaMidia = "obra_a_tocada";
+  }
+}
+
 int main(void) {
   int idx, i;
 
@@ -1178,6 +1310,48 @@ int main(void) {
   snprintf(c_alvoTipo, sizeof c_alvoTipo, "%s", "series");
   sn04_buscar_outra();
   abre_unico("j busca serie tt6100006:1:1", "tt6100006", "movie");
+
+  //     k) Devin r4908567515: a busca de fontes de um episodio unico com
+  //        provedor ("kitsu:41370:5", de cat_id_stream_locked) tem o mesmo id
+  //        base do catalogo ("kitsu:41370"); o anime que falhou nao volta, e
+  //        "tmdb:4321:1:2" continua separando serie e filme.
+  {
+    CatItem a, b;
+    memset(&a, 0, sizeof a);
+    memset(&b, 0, sizeof b);
+    snprintf(a.tipo, sizeof a.tipo, "series");
+    snprintf(b.tipo, sizeof b.tipo, "series");
+    snprintf(a.imdb, sizeof a.imdb, "kitsu:41370");
+    snprintf(b.imdb, sizeof b.imdb, "kitsu:41370:5");
+    CONFERE(farolacha_mesma_obra(&a, &b) && farolacha_mesma_obra(&b, &a));
+    snprintf(b.imdb, sizeof b.imdb, "kitsu:41370:1:5");
+    CONFERE(farolacha_mesma_obra(&a, &b) && farolacha_mesma_obra(&b, &a));
+    snprintf(b.imdb, sizeof b.imdb, "kitsu:413");
+    CONFERE(!farolacha_mesma_obra(&a, &b));
+    snprintf(b.imdb, sizeof b.imdb, "kitsu:999:5");
+    CONFERE(!farolacha_mesma_obra(&a, &b));
+    snprintf(a.imdb, sizeof a.imdb, "tmdb:4321");
+    snprintf(b.imdb, sizeof b.imdb, "tmdb:4321:1:2");
+    CONFERE(farolacha_mesma_obra(&a, &b));
+    snprintf(a.tipo, sizeof a.tipo, "movie");
+    CONFERE(!farolacha_mesma_obra(&a, &b));
+  }
+  zera_tudo();
+  add_cat("kitsu:41370", 701, "series", "anime_que_falhou", "Anime · Acao", "2022 · 24 min", 88, 0, 0);
+  add_cat("kitsu:999", 702, "series", "anime_outro", "Anime · Acao", "2021 · 24 min", 84, 0, 0);
+  snprintf(c_alvoId, sizeof c_alvoId, "%s", "kitsu:41370:5");
+  snprintf(c_alvoTipo, sizeof c_alvoTipo, "%s", "series");
+  sn04_buscar_outra();
+  abre_unico("k1 busca kitsu:41370:5 x catalogo kitsu:41370", "kitsu:999", "series");
+  zera_tudo();
+  add_cat("tmdb:4321", 711, "series", "serie_tmdb", "Programa de TV · Drama", "2023 · 45 min", 85, 0, 0);
+  add_cat("tmdb:4321", 712, "movie", "filme_tmdb", "Filme · Drama", "2019 · 101 min", 81, 0, 0);
+  snprintf(c_alvoId, sizeof c_alvoId, "%s", "tmdb:4321:1:2");
+  snprintf(c_alvoTipo, sizeof c_alvoTipo, "%s", "series");
+  sn04_buscar_outra();
+  abre_unico("k2 busca tmdb:4321:1:2 series x filme tmdb:4321", "tmdb:4321", "movie");
+
+  r4_sn04_todas();
 
   // Modo vidro e animacoes ligadas (exercicio sem crashes).
   c_reduzidas = 0;

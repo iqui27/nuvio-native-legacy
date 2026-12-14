@@ -23,6 +23,7 @@
 #include "farolconsentui.h"
 #include "farolenvioui.h"
 #include "farolachaui.h"
+#include "catalogo.h"
 #include "farolvozui.h"
 #include "farolescolhaui.h"
 #include "farolsonda.h"
@@ -62,6 +63,7 @@
 #include "webosver.h"
 #define NV_ESCALA_TELA_ATIVA
 #include "escala.h"
+#include <ctype.h>
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
@@ -346,10 +348,20 @@ static void enviados_gravar(void) {
 }
 
 // ------------------------------------------------------------------- fatos
+// A busca de fontes publicada, lida junto do motivo (addons_alvo_atual) na
+// ultima leitura dos fatos.
+static struct { int publicada; char id[64], tipo[16]; } alvoLido;
+
 static void fatos_ler(void) {
   char buf[96];
   int m;
   const char *fr;
+  char motivoLido[sizeof fatos.addonsMotivo];
+  memset(&alvoLido, 0, sizeof alvoLido);
+  motivoLido[0] = 0;
+  alvoLido.publicada = SENSE_TEM(addons_alvo_atual) &&
+                       addons_alvo_atual(alvoLido.id, sizeof alvoLido.id, alvoLido.tipo,
+                                         sizeof alvoLido.tipo, motivoLido, sizeof motivoLido);
 #ifdef RESOLVER_TESTE
   if (usaFixos) {
     fatos = fatosFixos;
@@ -361,9 +373,7 @@ static void fatos_ler(void) {
   memset(&fatos, 0, sizeof fatos);
   fatos.offline = rede_saude_offline();
   fatos.addonsQtd = addons_n();
-  if (fatos.addonsQtd > 0 && !addons_ocupado() &&
-      !addons_motivo_vazio(fatos.addonsMotivo, sizeof fatos.addonsMotivo))
-    fatos.addonsMotivo[0] = 0;
+  if (alvoLido.publicada) memcpy(fatos.addonsMotivo, motivoLido, sizeof fatos.addonsMotivo);
   m = debrid_sem_plano();
   fr = m ? debrid_sem_plano_frase(m) : NULL;
   if (fr) snprintf(fatos.debridMotivo, sizeof fatos.debridMotivo, "%s", i18n(fr));
@@ -717,29 +727,116 @@ static struct {
   char imdb[sizeof ((CatItem *)0)->imdb], tipo[sizeof ((CatItem *)0)->tipo];
   char arte[sizeof ((CatItem *)0)->backdrop];
   int latencia, alturaAlternativa, quadrosPerdidos;
+  int alvoOutra;   // a obra da busca publicada nao e a do ultimo titulo do player
 } fonteDiag;
+// O que o player tocou por ultimo: reserva da obra sem fontes e dono do titulo e
+// da arte quando a busca publicada e dessa mesma obra.
+static struct {
+  char titulo[192], imdb[sizeof ((CatItem *)0)->imdb], tipo[sizeof ((CatItem *)0)->tipo];
+  char arte[sizeof ((CatItem *)0)->backdrop];
+} fontePlayer;
+
+// Mesma obra por id base (sem :t:e) e tipo; filme e serie nunca se confundem.
+// "kitsu:41370", "kitsu:41370:5" e "tmdb:4321:1:2": com provedor, o id da obra
+// e o segundo segmento numerico; o que vem depois e temporada/episodio.
+static int baseComProvedor(const char *src, size_t *n) {
+  const char *c = strchr(src, ':'), *p, *q;
+  if (!c || c == src) return 0;
+  for (q = src; q < c; q++)
+    if (!isalpha((unsigned char)*q)) return 0;
+  p = c + 1;
+  while (*p >= '0' && *p <= '9') p++;
+  if (p == c + 1 || (*p && *p != ':')) return 0;
+  *n = (size_t)(p - src);
+  return 1;
+}
+
+static void idBaseFonte(const char *src, char *dst, size_t tam) {
+  size_t n = strlen(src);
+  const char *c2 = strrchr(src, ':');
+  if (!strncmp(src, "tt", 2)) {
+    const char *dp = strchr(src, ':');
+    if (dp) n = (size_t)(dp - src);
+  } else if (baseComProvedor(src, &n)) {
+  } else if (c2 && c2 > src && isdigit((unsigned char)c2[1])) {
+    const char *p = c2 + 1;
+    while (isdigit((unsigned char)*p)) p++;
+    if (!*p) {
+      const char *c1 = c2 - 1;
+      while (c1 > src && isdigit((unsigned char)*c1)) c1--;
+      if (*c1 == ':' && c1 > src && c1 + 1 < c2) n = (size_t)(c1 - src);
+    }
+  }
+  if (n >= tam) n = tam - 1;
+  memcpy(dst, src, n);
+  dst[n] = '\0';
+}
+
+static int tipoEhSerie(const char *tipo) {
+  return !strcmp(tipo, "series") || !strcmp(tipo, "show");
+}
+
+static int fonteMesmaObra(const char *idA, const char *tipoA, const char *idB, const char *tipoB) {
+  char ia[64], ib[64];
+  if (tipoA[0] && tipoB[0] && tipoEhSerie(tipoA) != tipoEhSerie(tipoB)) return 0;
+  idBaseFonte(idA, ia, sizeof ia);
+  idBaseFonte(idB, ib, sizeof ib);
+  return ia[0] && ib[0] && !strcmp(ia, ib);
+}
+
+// A obra sem fontes e a da busca publicada que deu o veredito (pagina de detalhe
+// ou player), nao o ultimo titulo reproduzido; este fica so como reserva. Chamada
+// a cada julgamento com o mesmo trio (id, tipo, motivo) lido por fatos_ler: o
+// motivo novo nunca fica com a identidade antiga, e a acao do veredito usa o que
+// foi lido no ultimo julgamento. Titulo e arte vem da identidade publicada
+// (ultimo titulo do player se for a mesma obra, senao o catalogo); sem titulo
+// confiavel ficam vazios e o texto e o neutro.
+static void fonte_alvo_aplicar(int publicada, const char *id, const char *tipo) {
+  CatItem achado;
+  memcpy(fonteDiag.titulo, fontePlayer.titulo, sizeof fonteDiag.titulo);
+  memcpy(fonteDiag.imdb, fontePlayer.imdb, sizeof fonteDiag.imdb);
+  memcpy(fonteDiag.tipo, fontePlayer.tipo, sizeof fonteDiag.tipo);
+  memcpy(fonteDiag.arte, fontePlayer.arte, sizeof fonteDiag.arte);
+  fonteDiag.alvoOutra = 0;
+  if (!publicada || !id || !id[0]) return;
+  snprintf(fonteDiag.imdb, sizeof fonteDiag.imdb, "%s", id);
+  snprintf(fonteDiag.tipo, sizeof fonteDiag.tipo, "%.7s", tipo ? tipo : "");
+  if (fontePlayer.imdb[0] &&
+      fonteMesmaObra(fontePlayer.imdb, fontePlayer.tipo, fonteDiag.imdb, fonteDiag.tipo))
+    return;
+  fonteDiag.alvoOutra = 1;
+  fonteDiag.titulo[0] = 0;
+  fonteDiag.arte[0] = 0;
+  memset(&achado, 0, sizeof achado);
+  if (cat_copiar_por_id(fonteDiag.imdb, fonteDiag.tipo, &achado) && achado.titulo[0] &&
+      fonteMesmaObra(achado.imdb, achado.tipo, fonteDiag.imdb, fonteDiag.tipo)) {
+    snprintf(fonteDiag.titulo, sizeof fonteDiag.titulo, "%s", achado.titulo);
+    snprintf(fonteDiag.arte, sizeof fonteDiag.arte, "%s", achado.backdrop);
+  }
+}
+
+static void fonte_alvo_sincronizar(void) {
+  if (soDiagnostico && !ehCanal())
+    fonte_alvo_aplicar(alvoLido.publicada, alvoLido.id, alvoLido.tipo);
+}
 
 static void ler_fonte(void) {
   memset(&fonteDiag, 0, sizeof fonteDiag);
+  memset(&fontePlayer, 0, sizeof fontePlayer);
   fonteDiag.quadrosPerdidos = -1;
   if (ehCanal()) return;
   if (SENSE_TEM(player_ultimo_titulo)) {
     CatItem item;
     int temporada, episodio;
     if (player_ultimo_titulo(&item, &temporada, &episodio)) {
-      snprintf(fonteDiag.titulo, sizeof fonteDiag.titulo, "%s", item.titulo);
-      snprintf(fonteDiag.imdb, sizeof fonteDiag.imdb, "%s", item.imdb);
-      snprintf(fonteDiag.tipo, sizeof fonteDiag.tipo, "%s", item.tipo);
-      snprintf(fonteDiag.arte, sizeof fonteDiag.arte, "%s", item.backdrop);
-    }
-  }
-  // A obra sem fontes e a da busca que deu o veredito (pagina de detalhe ou
-  // player), nao o ultimo titulo reproduzido; este fica so como reserva.
-  if (SENSE_TEM(addons_alvo_atual)) {
-    char id[sizeof fonteDiag.imdb], tipo[16];
-    if (addons_alvo_atual(id, sizeof id, tipo, sizeof tipo)) {
-      snprintf(fonteDiag.imdb, sizeof fonteDiag.imdb, "%s", id);
-      snprintf(fonteDiag.tipo, sizeof fonteDiag.tipo, "%.7s", tipo);
+      snprintf(fontePlayer.titulo, sizeof fontePlayer.titulo, "%s", item.titulo);
+      snprintf(fontePlayer.imdb, sizeof fontePlayer.imdb, "%s", item.imdb);
+      snprintf(fontePlayer.tipo, sizeof fontePlayer.tipo, "%s", item.tipo);
+      snprintf(fontePlayer.arte, sizeof fontePlayer.arte, "%s", item.backdrop);
+      memcpy(fonteDiag.titulo, fontePlayer.titulo, sizeof fonteDiag.titulo);
+      memcpy(fonteDiag.imdb, fontePlayer.imdb, sizeof fonteDiag.imdb);
+      memcpy(fonteDiag.tipo, fontePlayer.tipo, sizeof fonteDiag.tipo);
+      memcpy(fonteDiag.arte, fontePlayer.arte, sizeof fonteDiag.arte);
     }
   }
   int atual = stream_atual();
@@ -1034,6 +1131,7 @@ static void diagnosticar(int s) {
   unsigned mascara = resolverregra_mascara(s);
   sint = s;
   fatos_ler();
+  fonte_alvo_sincronizar();
   cod = farol_julgar(s);
   v = farol_veredito();
   if (v) vered = *v;
@@ -1266,6 +1364,7 @@ static void abrir(void) {
   rolo = 0;
   enviados_ler();
   fatos_ler();
+  fonte_alvo_sincronizar();
   ir_fase(RESOLVER_FASE_SINTOMA);
 }
 
@@ -1752,7 +1851,7 @@ static void chip(Item *it, int id, const char *rot, const char *ic, float a) {
 
 static const char *midia_diagnostico(void) {
   if (tituloPalco) return tituloPalco;
-  if (temFalha && falha.midia[0]) return falha.midia;
+  if (temFalha && falha.midia[0] && !fonteDiag.alvoOutra) return falha.midia;
   return fonteDiag.titulo[0] ? fonteDiag.titulo : NULL;
 }
 

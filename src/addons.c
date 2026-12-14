@@ -4203,11 +4203,21 @@ static void addons_log765_scrapers(int term, int enq, int inst, int lig) {
 }
 
 // resumo.valido cai a cada pedido novo antes de alvoId mudar, entao resumo
-// valido + alvoId e o par exato da busca publicada.
-int addons_alvo_atual(char *id, unsigned nId, char *tipo, unsigned nTipo) {
-  if (!resumo.valido || !nAddon || !alvoId[0] || !id || !nId) return 0;
+// valido + alvoId e o par exato da busca publicada. O fio da busca escreve
+// `resumo` ANTES do atomic_store de `estado` e so deixa de ser lido por ele
+// depois do join: addons_estado() faz o join (acquire) e addons_ocupado() diz
+// se ainda ha busca no ar. So com a UI sozinha em `resumo`/`alvoId` o trio
+// (id, tipo, motivo) sai do mesmo resultado.
+int addons_alvo_atual(char *id, unsigned nId, char *tipo, unsigned nTipo,
+                      char *motivo, unsigned nMotivo) {
+  (void)addons_estado();
+  if (addons_ocupado() || !resumo.valido || !nAddon || !alvoId[0] || !id || !nId) return 0;
   snprintf(id, nId, "%s", alvoId);
   if (tipo && nTipo) snprintf(tipo, nTipo, "%s", alvoTipo);
+  if (motivo && nMotivo) {
+    motivo[0] = 0;
+    if (!addons_motivo_vazio(motivo, nMotivo)) motivo[0] = 0;
+  }
   return 1;
 }
 
