@@ -1313,6 +1313,7 @@ static struct {
   char category[AIO_MARKETPLACE_MAX + 1][32];
   int counts[AIO_MARKETPLACE_MAX + 1], group[AIO_MARKETPLACE_MAX], draft[AIO_MARKETPLACE_MAX];
   int phone, groups, selected, first, editing, pending, transition, oldSelected, attempts;
+  float wheelCarry;
   char input[96], query[96], saved[96];
   Uint32 changed, start;
   MarketResults visible, previous;
@@ -1321,6 +1322,7 @@ static struct {
 static void marketFilter(void) {
   market.visible.count = 0;
   market.first = 0;
+  market.wheelCarry = 0;
   if (!market.catalog) return;
   for (int i = 0; i < market.catalog->nPresets; i++) {
     const AioMarketplacePreset *mp = &market.catalog->presets[i];
@@ -1475,18 +1477,18 @@ static void marketNavigate(SDL_Keycode k) {
 }
 
 // The pointer wheel steps the list like the D-pad, from the first row through the manual URL action.
+// The remainder survives each notch so short desktop notches and 12 px wheel events add up; only a reversal drops it.
 static int marketWheel(const PonteiroRolagem *e) {
-  enum { STEP = 48 };
-  static float carry;
-  if (e->fase == PONT_ROL_INICIO) {
-    carry = 0;
+  enum { STEP = 24 };
+  float *carry = &market.wheelCarry;
+  if (e->fase == PONT_ROL_INICIO)
     return e->eixoY && market.catalog && market.visible.count && !marketLoading() && !market.pending;
-  }
   if (e->fase != PONT_ROL_MOVER && e->fase != PONT_ROL_INERCIA) return 1;
-  carry += e->delta;
-  while (carry >= STEP || carry <= -STEP) {
-    int up = carry > 0;
-    carry += up ? -STEP : STEP;
+  if (e->delta * *carry < 0) *carry = 0;
+  *carry += e->delta;
+  while (*carry >= STEP || *carry <= -STEP) {
+    int up = *carry > 0;
+    *carry += up ? -STEP : STEP;
     if (up && foco <= 0) continue;
     marketNavigate(up ? SDLK_UP : SDLK_DOWN);
   }
@@ -2843,7 +2845,8 @@ static void marketDraw(Uint32 now) {
     }
     if (height > 606) market.first = row - 4;
     if (market.selected && !market.input[0] && n > 6) {
-      snprintf(buf, sizeof buf, i18n("%d de %d"), market.first + 6, n);
+      int last = market.first + 6 < n ? market.first + 6 : n;
+      snprintf(buf, sizeof buf, i18n("%d de %d"), last, n);
       hubTxtBruta(presetCaption(), buf, 900, 350, 210, NV_C_GLASS_MUT, 1, 1);
     }
     if (elapsed < 310) {

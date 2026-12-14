@@ -694,6 +694,123 @@ static int r2Selected(int index) {
   return !only || atoi(only) == index;
 }
 
+// Gemini 4 Neon P1-1: replays src/ponteiro.c wheel delivery (INICIO per notch, then 16 ms inertia frames).
+typedef struct { float velocity; int active; } R4Inertia;
+static void r4Notch(R4Inertia *inertia, float units, int direction) {
+  PonteiroRolagem start = {PONT_ROL_INICIO, 1, 0, 0, 500, 500};
+  assert(pointerScroll);
+  inertia->active = 0;
+  if (!pointerScroll(&start)) return;
+  inertia->velocity = direction * 36 * units / 100;
+  inertia->active = 1;
+}
+static void r4Inertia(R4Inertia *inertia, int ms) {
+  for (int elapsed = 0; elapsed < ms && inertia->active; elapsed += 16) {
+    float delta = inertia->velocity * 16;
+    inertia->velocity *= expf(-16 / 100.0f);
+    PonteiroRolagem frame = {PONT_ROL_INERCIA, 1, delta, inertia->velocity, 500, 500};
+    if (!pointerScroll(&frame) || fabsf(inertia->velocity) < 0.06f) inertia->active = 0;
+  }
+}
+static void r4PixelWheel(float units, int direction) {
+  PonteiroRolagem start = {PONT_ROL_INICIO, 1, 0, 0, 500, 500};
+  PonteiroRolagem move = {PONT_ROL_MOVER, 1, direction * 12 * units, 0, 500, 500};
+  PonteiroRolagem release = {PONT_ROL_SOLTAR, 1, 0, 0, 500, 500};
+  PonteiroRolagem end = {PONT_ROL_FIM, 1, 0, 0, 500, 500};
+  assert(pointerScroll);
+  if (!pointerScroll(&start)) return;
+  pointerScroll(&move);
+  pointerScroll(&release);
+  pointerScroll(&end);
+}
+static void r4OpenMarket(void) {
+  r2Open("{\"presets\":[]}", R2_STATUS(R3_PRESETS));
+  openSub(SUB_FONTES_MARKETPLACE, 0, 4);
+  assert(market.visible.count == 8);
+  r2Draw();
+}
+static void r4WheelRound(float units, int notches, int gapMs) {
+  R4Inertia inertia = {0, 0};
+  r4OpenMarket();
+  for (int i = 0; i < notches && foco != MARKET_CUSTOM; i++) {
+    r4Notch(&inertia, units, -1);
+    r4Inertia(&inertia, gapMs);
+    r2Draw();
+    if (i == 1) assert(foco >= 1);
+  }
+  assert(foco == MARKET_CUSTOM);
+  assert(strstr(capturedText, "Add-on personalizado (URL)") && strstr(capturedText, "Preset8"));
+  for (int i = 0; i < notches && foco != 0; i++) {
+    r4Notch(&inertia, units, 1);
+    r4Inertia(&inertia, gapMs);
+    r2Draw();
+  }
+  assert(foco == 0 && market.first == 0);
+  r4Notch(&inertia, units, 1);
+  r4Inertia(&inertia, 400);
+  r2Draw();
+  assert(foco == 0 && market.first == 0 && !strstr(capturedText, "Add-on personalizado (URL)"));
+  r2Close();
+}
+// Gemini 4 Neon P1-1: one real mouse notch at 1920x1080, 2560x1440 and 1280x800 (slow and fast) must move the list.
+static void testR4MarketplaceRealWheel(void) {
+  r4WheelRound(1.0f, 20, 400);
+  r4WheelRound(0.75f, 20, 400);
+  r4WheelRound(1.5f, 20, 400);
+  r4WheelRound(1.5f, 20, 80);
+  r4WheelRound(1.0f, 20, 80);
+}
+// Gemini 4 Neon P1-1: unphased pixel wheel events of -12 px accumulate across INICIO.
+static void testR4MarketplacePixelWheel(void) {
+  R4Inertia inertia = {0, 0};
+  r4OpenMarket();
+  r4PixelWheel(1.0f, -1); r4PixelWheel(1.0f, -1);
+  r2Draw();
+  assert(foco == 1);
+  for (int i = 0; i < 50 && foco != MARKET_CUSTOM; i++) { r4PixelWheel(1.0f, -1); r2Draw(); }
+  assert(foco == MARKET_CUSTOM);
+  r4PixelWheel(1.0f, 1); r4PixelWheel(1.0f, 1);
+  r2Draw();
+  assert(foco == 7);
+  for (int i = 0; i < 100 && foco != 0; i++) { r4PixelWheel(1.0f, 1); r2Draw(); }
+  assert(foco == 0 && market.first == 0);
+  r4PixelWheel(1.0f, 1); r4PixelWheel(1.0f, 1);
+  r2Draw();
+  assert(foco == 0 && market.first == 0);
+  r4Notch(&inertia, 1.0f, -1);
+  r4Inertia(&inertia, 400);
+  r4Notch(&inertia, 1.0f, 1);
+  r4Inertia(&inertia, 400);
+  r2Draw();
+  assert(foco == 0);
+  r2Close();
+}
+// Gemini 4 Neon P2-1: the category counter never exceeds the row total while the manual URL is focused.
+static void testR4MarketplaceCounter(void) {
+  r4OpenMarket();
+  assert(r2Tap(marketChipClick, 1) && market.selected == 1 && market.visible.count == 8);
+  r2Draw();
+  assert(strstr(capturedText, "6 de 8"));
+  foco = 6; r2Draw();
+  assert(strstr(capturedText, "7 de 8"));
+  foco = MARKET_CUSTOM; r2Draw();
+  assert(strstr(capturedText, "8 de 8") && !strstr(capturedText, "9 de 8"));
+  r2Close();
+  r2Open("{\"presets\":[]}", R2_STATUS(R2_COMET ",{\"type\":\"p2\",\"name\":\"Preset2\",\"category\":\"Fontes\"},"
+    "{\"type\":\"p3\",\"name\":\"Preset3\",\"category\":\"Fontes\"},{\"type\":\"p4\",\"name\":\"Preset4\",\"category\":\"Fontes\"},"
+    "{\"type\":\"p5\",\"name\":\"Preset5\",\"category\":\"Fontes\"},{\"type\":\"p6\",\"name\":\"Preset6\",\"category\":\"Fontes\"},"
+    "{\"type\":\"p7\",\"name\":\"Preset7\",\"category\":\"Fontes\"}"));
+  openSub(SUB_FONTES_MARKETPLACE, 0, 4);
+  assert(market.visible.count == 7);
+  r2Draw();
+  assert(r2Tap(marketChipClick, 1) && market.selected == 1);
+  r2Draw();
+  assert(strstr(capturedText, "6 de 7"));
+  foco = MARKET_CUSTOM; r2Draw();
+  assert(strstr(capturedText, "7 de 7") && !strstr(capturedText, "8 de 7"));
+  r2Close();
+}
+
 static void testHubR2Review(void) {
   if (r2Selected(1)) testR2ResourcesWithoutMetadata();
   if (r2Selected(2)) testR2MarketplaceCustomUrl();
@@ -701,6 +818,9 @@ static void testHubR2Review(void) {
   if (r2Selected(4)) testR2MarketplaceChipPointer();
   if (r2Selected(5)) testR3MarketplaceWheelCustomUrl();
   if (r2Selected(6)) testR3ResourcesDraftReview();
+  if (r2Selected(7)) testR4MarketplaceRealWheel();
+  if (r2Selected(8)) testR4MarketplacePixelWheel();
+  if (r2Selected(9)) testR4MarketplaceCounter();
   puts("HUB-2 R2/R3 review fixes (recursos sem metadado, URL manual, midia All, setas de categoria, roda do mouse, revisao de rascunho) PASS");
 }
 
