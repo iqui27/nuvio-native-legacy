@@ -767,13 +767,17 @@ static int nav_spatial(SDL_Keycode k){
 }
 /* Focus glides between controls on the guide's spring. */
 #define GV_MOLA_FOCO 22.0f
+/* Vizinhos na mesma linha precisam inverter sem parecer arrastados: a mola
+ * mais dura fecha o deslocamento típico das pilulas em cerca de 60 ms. */
+#define GV_MOLA_FOCO_LADO 160.0f
 static float gv_dt;
-static GfxRect gv_glide(GVGlide *g,GfxRect r){
+static GfxRect gv_glide_mola(GVGlide *g,GfxRect r,float mola){
   if(!g->ok||gv_dt<=0){*g=(GVGlide){r.x,r.y,r.w,r.h,0,0,0,0,1};return r;}
-  g->x=anim_mola2(&g->vx,g->x,r.x,gv_dt,GV_MOLA_FOCO);g->y=anim_mola2(&g->vy,g->y,r.y,gv_dt,GV_MOLA_FOCO);
-  g->w=anim_mola2(&g->vw,g->w,r.w,gv_dt,GV_MOLA_FOCO);g->h=anim_mola2(&g->vh,g->h,r.h,gv_dt,GV_MOLA_FOCO);
+  g->x=anim_mola2(&g->vx,g->x,r.x,gv_dt,mola);g->y=anim_mola2(&g->vy,g->y,r.y,gv_dt,mola);
+  g->w=anim_mola2(&g->vw,g->w,r.w,gv_dt,mola);g->h=anim_mola2(&g->vh,g->h,r.h,gv_dt,mola);
   return (GfxRect){g->x,g->y,g->w,g->h};
 }
+static GfxRect gv_glide(GVGlide *g,GfxRect r){return gv_glide_mola(g,r,GV_MOLA_FOCO);}
 static GVGlide foco_glide;
 
 static int foco_visto;   /* a focused control was drawn this frame */
@@ -2901,14 +2905,21 @@ static char gv_sai[48];static float gv_sai_t,gv_veu_t;   /* closing sheet, veil 
 static Uint32 gv_ok_desde;static int gv_ok_longo;
 static void gv_registra(int id,float x,float y,float w,float h){if(gv_reg)reg_focus(id,x,y,w,h);}
 /* Focus on sheet and Sports controls glides on one spring, like the pages. */
-static GVGlide gv_gfolha;static int gv_gfolha_visto;
+static GVGlide gv_gfolha;static GfxRect gv_gfolha_alvo;static int gv_gfolha_visto;
 /* Regra unica de foco (lib 09/12): linha, celula e cartao do Guia ganham o
  * anel $text-primary de 2 px sobre a superficie de foco. */
 static void gv_linha_foco(GfxRect r,float raioPx,float a){
   plrui_linha_foco(r,raioPx,a);
   if(a>.002f&&r.h>0)gfx_anel(r,raioPx/r.h,2.0f,GFX_TOK_RGB(NV_C_TEXT_PRIMARY),GFX_TOK_A(NV_C_TEXT_PRIMARY)*a);
 }
-static GfxRect gv_foco_folha(GfxRect r){if(!gv_reg)return r;gv_gfolha_visto=1;r.x+=gv_edge_x;r.y+=gv_edge_y;return gv_glide(&gv_gfolha,r);}
+static GfxRect gv_foco_folha(GfxRect r){
+  if(!gv_reg)return r;
+  gv_gfolha_visto=1;r.x+=gv_edge_x;r.y+=gv_edge_y;
+  float mola=GV_MOLA_FOCO;
+  if(gv_gfolha.ok&&fabsf(r.y-gv_gfolha_alvo.y)<1.0f&&fabsf(r.h-gv_gfolha_alvo.h)<1.0f)mola=GV_MOLA_FOCO_LADO;
+  gv_gfolha_alvo=r;
+  return gv_glide_mola(&gv_gfolha,r,mola);
+}
 static int gv_btn_foc(int id){
   if(!gv_is(screen))return nav>=0&&nav==id-1100;
   if(focus!=id)return 0;

@@ -622,6 +622,8 @@ static GfxRect gd_cel_rect(GfxRect d,const EpgProg *p,float y,float h){
 }
 static void gd_grade(GfxRect d){
   static int linha_foco=-1;
+  static time_t chave_foco;
+  static float alvo_foco_x,alvo_foco_w;
   float y0=gd_lin_y(d),bottom=gd_lin_fim(d);
   gd_regua(d,y0-38);
   int vis=gd_vis(d);
@@ -649,13 +651,25 @@ static void gd_grade(GfxRect d){
     if(foc&&pf)fr=gd_cel_rect(d,pf,cur,h);
     if(foc&&foco_grade){
       if(pf&&fr.w>8){
+        float base_x=fr.x,base_w=fr.w;
+        time_t chave=gv_tfoc?gv_tfoc:pf->ini;
         fr.x+=gv_edge_x;fr.y+=gv_edge_y;
         /* Ao trocar de canal, alinhe as duas bordas ao novo programa.
          * A mola horizontal continua entre programas da mesma linha. */
         if(linha_foco!=i){
           gv_gfoco.x=fr.x;gv_gfoco.vx=0;
           gv_gfoco.w=fr.w;gv_gfoco.vw=0;
-        }else if(gv_gfoco.w>fr.w){gv_gfoco.w=fr.w;gv_gfoco.vw=0;}
+        }else{
+          /* A rolagem horizontal já anima a célula. Enquanto o instante
+           * focado não muda, translade o anel com ela e deixe a mola tratar
+           * só da troca de programa; sem isto ele corre atrás da grade. */
+          if(gv_gfoco.ok&&chave_foco==chave){
+            gv_gfoco.x+=base_x-alvo_foco_x;
+            gv_gfoco.w+=base_w-alvo_foco_w;
+          }
+          if(gv_gfoco.w>fr.w){gv_gfoco.w=fr.w;gv_gfoco.vw=0;}
+        }
+        chave_foco=chave;alvo_foco_x=base_x;alvo_foco_w=base_w;
         gv_linha_foco(gv_glide(&gv_gfoco,fr),NV_R_CARD,1);
       }
       else if(!(!c->np&&guia_canal_epg_estado(c->id)==-1)){
@@ -663,6 +677,7 @@ static void gd_grade(GfxRect d){
          * atrasada): o foco cobre a faixa inteira da linha. */
         float gx=gd_grade_x(d),ge=gd_grade_fim(d);
         GfxRect linha={gx+gv_edge_x,cur+gv_edge_y,ge-gx-10,h};
+        chave_foco=0;alvo_foco_x=alvo_foco_w=0;
         gv_linha_foco(gv_glide(&gv_gfoco,linha),NV_R_CARD,1);
       }
       linha_foco=i;

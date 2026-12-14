@@ -20,7 +20,8 @@ TxtLinha test_source_text(TxtEstilo, const char *, int, int, int, int, float);
 #define t21_ilha_folha(...) ((void)0)
 #define gfx_icone(...) ((void)0)
 #define plrui_botao_repouso(...) ((void)0)
-#define plrui_pilula_foco(...) ((void)0)
+static void test_pilula_foco(GfxRect r, float a) { (void)r; (void)a; }
+#define plrui_pilula_foco test_pilula_foco
 #define plrui_linha_foco(...) ((void)0)
 #define plrui_kicker(...) ((void)0)
 #define ajustes_ui_interruptor(...) ((void)0)
@@ -222,6 +223,98 @@ static void test_offset_grid_focus(GfxRect dock, time_t start) {
   gv_lin = 0;
 }
 
+/* Buscar -> Opções -> Buscar com retorno dado no meio do voo. No guia vazio
+ * a dock entra no registro espacial; a medida é a chegada do anel à pilula
+ * original dentro da janela de 60 ms (3 quadros a 60 Hz). */
+static void controle_frame_teste(GfxRect dock) {
+  control_count = 0; num_focus = 0; foco_visto = 0;
+  gv_reg = 1;   /* estado que gd_pagina produz no guia vazio */
+  gd_controles(dock);
+}
+
+static void test_inversao_buscar_opcoes(GfxRect dock) {
+  int z0 = gv_zone, f0 = focus, reg0 = gv_reg;
+  int cc0 = control_count, fv0 = foco_visto, folha_visto0 = gv_gfolha_visto;
+  int total0 = gv_total_n, match0 = gv_match, pins0 = gv_npins, pilha0 = gv_npilha;
+  float op_alfa0 = gd_doca_opcoes.alfa, op_tempo0 = gd_doca_opcoes.tempo;
+  int op_ocultar0 = gd_doca_opcoes.ocultar, op_reduzido0 = gd_doca_opcoes.reduzido, op_linha0 = gd_doca_opcoes.linha_alta;
+  float dt0 = gv_dt, ex0 = gv_edge_x, ey0 = gv_edge_y;
+  char screen0[sizeof screen]; snprintf(screen0, sizeof screen0, "%s", screen);
+  GfxRect busca = {0}, opcoes = {0};
+  snprintf(screen, sizeof screen, "grade");
+  gv_total_n = gv_match = gv_npins = gv_npilha = 0;
+  gd_doca_opcoes.alfa = gd_doca_opcoes.tempo = 1;
+  gd_doca_opcoes.ocultar = gd_doca_opcoes.reduzido = gd_doca_opcoes.linha_alta = 0;
+  gv_zone = 5; focus = 1104; gv_dt = 1.f/60; gv_edge_x = gv_edge_y = 0;
+  gv_gfolha.ok = 0; num_focus = 0;
+  controle_frame_teste(dock);
+  int nb = 0, no = 0;
+  for (int i = 0; i < num_focus; i++) {
+    if (next_focus[i] == 1104) { busca = focus_rect[i]; nb = 1; }
+    if (next_focus[i] == 1105) { opcoes = focus_rect[i]; no = 1; }
+  }
+  if (!nb || !no) {
+    CHECK(0, "Search and Options register their dock pills");
+    goto fim;
+  }
+  CHECK(fabsf(busca.x - opcoes.x) > 20 && fabsf(busca.y - opcoes.y) < 1,
+        "Search and Options are neighbouring horizontal pills");
+  for (int frame = 0; frame < 30; frame++) controle_frame_teste(dock);
+  focus = 1105;
+  controle_frame_teste(dock);
+  controle_frame_teste(dock);
+  focus = 1104;
+  int chegada = 99;
+  for (int frame = 1; frame <= 30; frame++) {
+    controle_frame_teste(dock);
+    if (fabsf(gv_gfolha.x - busca.x) < 1.0f && fabsf(gv_gfolha.w - busca.w) < 1.0f) {
+      chegada = frame;
+      break;
+    }
+  }
+  printf("[guia-foco] inversao Buscar/Opcoes: %d quadros (%.0f ms) x=%.2f/%.2f w=%.2f/%.2f\n",
+         chegada, chegada * 1000.f/60.f, gv_gfolha.x,busca.x,gv_gfolha.w,busca.w);
+  CHECK(chegada <= 3, "quick Search/Options reversal settles inside 60 ms");
+fim:
+  gv_zone = z0; focus = f0; gv_reg = reg0; gv_dt = dt0; gv_edge_x = ex0; gv_edge_y = ey0;
+  gv_total_n = total0; gv_match = match0; gv_npins = pins0; gv_npilha = pilha0;
+  gd_doca_opcoes.alfa = op_alfa0; gd_doca_opcoes.tempo = op_tempo0;
+  gd_doca_opcoes.ocultar = op_ocultar0; gd_doca_opcoes.reduzido = op_reduzido0; gd_doca_opcoes.linha_alta = op_linha0;
+  snprintf(screen, sizeof screen, "%s", screen0);
+  gv_gfolha.ok = 0; num_focus = 0; control_count = cc0; foco_visto = fv0; gv_gfolha_visto = folha_visto0;
+}
+
+/* Descer de canal enquanto gv_tmin ainda está rolando horizontalmente: o
+ * deslocamento da grade já é animado uma vez; o anel não pode correr atrás do
+ * mesmo alvo uma segunda vez e cobrir o texto vizinho. */
+static void test_descida_durante_rolagem_horizontal(GfxRect dock, time_t start) {
+  float dt0 = gv_dt;
+  int lin0 = gv_lin, td0 = gv_tdesl;
+  float tm0 = gv_tmin, tv0 = gv_tmin_v;
+  time_t tf0 = gv_tfoc;
+  gv_ch[0].np = gv_ch[1].np = 1;
+  gv_ch[0].p[0] = (EpgProg){.ini=start+60*60, .fim=start+150*60, .titulo="Match", .desc=""};
+  gv_ch[1].p[0] = (EpgProg){.ini=start+60*60, .fim=start+150*60, .titulo="News", .desc=""};
+  gv_tfoc = start + 72*60;
+  gv_lin = 0; gv_tdesl = 60; gv_tmin = 0; gv_tmin_v = 0; gv_gfoco.ok = 0;
+  gv_dt = 1.f/60;
+  gd_grade(dock);
+  gv_event(SDLK_DOWN, 0);
+  float pior = 0;
+  int quadro_pior = 0;
+  for (int frame = 1; frame <= 30; frame++) {
+    gd_grade(dock);
+    EpgProg *pf = gv_prog(gv_focus());
+    if (!pf) continue;
+    GfxRect alvo = gd_cel_rect(dock, pf, 0, GV_ROW_H);
+    float erro = fabsf(gv_gfoco.x - alvo.x);
+    if (erro > pior) { pior = erro; quadro_pior = frame; }
+  }
+  printf("[guia-foco] descida com rolagem horizontal: erro_x_max=%.1f px no quadro %d\n", pior, quadro_pior);
+  CHECK(pior < 1.0f, "Down during horizontal grid scroll keeps the focus aligned");
+  gv_dt = dt0; gv_lin = lin0; gv_tdesl = td0; gv_tmin = tm0; gv_tmin_v = tv0; gv_tfoc = tf0;
+}
+
 static void test_grid_focus(void) {
   const int minutes[] = {10, 18, 30, 60};
   const time_t start = gd_t_base();
@@ -269,6 +362,9 @@ static void test_grid_focus(void) {
     anim_politica_reduzida = mode;
     test_offset_grid_focus(dock, start + 3600);
   }
+  anim_politica_reduzida = 0;
+  test_inversao_buscar_opcoes(dock);
+  test_descida_durante_rolagem_horizontal(dock, start + 3600);
   gv_ch[0] = saved[0];
   gv_ch[1] = saved[1];
   gv_tfoc = 0;
