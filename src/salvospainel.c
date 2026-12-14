@@ -653,11 +653,11 @@ enum { SPSENSE_CH_AGORA = 0, SPSENSE_CH_CURTO, SPSENSE_CH_NAO_VI, SPSENSE_CH_SAU
 #define SPSENSE_CHIP_H      42.0f
 #define SPSENSE_PICK_H      96.0f
 #define SPSENSE_FOOT_H      54.0f
-#define SPSENSE_SAUDE_H    144.0f
-#define SPSENSE_SERV_H      64.0f
+#define SPSENSE_SAUDE_H    131.0f   /* D8-04/05: cartao de aviso sem botao */
+#define SPSENSE_SERV_H      60.0f   /* G82tr: linha 56 + 4 */
 #define SPSENSE_GOSTO_H     68.0f
 #define SPSENSE_SOFA_H      54.0f
-#define SPSENSE_CALIBRAR_H  82.0f
+#define SPSENSE_CALIBRAR_H 194.0f   /* D8-03 vzlyD */
 #define SPSENSE_SAUDE_MAX  (ADDONS_MAX + 4)
 
 enum { SPSR_HERO = 0, SPSR_CHIPS, SPSR_RESUMO, SPSR_SERVICO, SPSR_ACOES, SPSR_GOSTO };
@@ -5837,11 +5837,15 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     if (r.y + r.h >= listaTopo() && r.y <= SP_LISTA_BASE) {
       if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, listaTopo(), SP_LISTA_BASE,
                                       ponteiroSenseFoco, NULL, row, 0);
-      superficieCaixa(r, SP_LINHA_RAIO / r.h, senseAnimFoco(row), a);
-      float br = problema ? 0.98f : 0.25f, bg = problema ? 0.65f : 0.92f, bb = problema ? 0.28f : 0.62f;
-      gfx_cor((GfxRect){ r.x + 22.0f, r.y + 28.0f, 44.0f, 44.0f }, 0.35f, br, bg, bb, 0.16f * a);
-      gfx_icone((GfxRect){ r.x + 33.0f, r.y + 39.0f, 22.0f, 22.0f },
-                problema ? "aj_triangle-alert" : "aj_check", br, bg, bb, a);
+      // D8-04/05 (d6AEN/G82tr): cartao 696 (raio 20, branco 3,1 %, aro 7,8 %),
+      // icone de 22 (ambar no problema, verde no tudo certo), titulo 21/500 em
+      // +58,+24 e o apoio 19/400 #C1CBD9 em +61 (ate duas linhas).
+      gfx_cor(r, 20.0f / r.h, 1, 1, 1, 0.031f * a);
+      gfx_anel(r, 20.0f / r.h, 1.0f, 1, 1, 1, 0.078f * a);
+      superficieItem(r, 20.0f / r.h, senseAnimFoco(row), a);
+      gfx_icone((GfxRect){ r.x + 24.0f, r.y + 25.5f, 22.0f, 22.0f }, problema ? "aj_triangle-alert" : "aj_check",
+                problema ? 0xE8 / 255.0f : 0x3D / 255.0f, problema ? 0xA8 / 255.0f : 0xDC / 255.0f,
+                problema ? 0x4B / 255.0f : 0x84 / 255.0f, a);
       const char *t1 = i18n(offline ? FT_REDE_FORA_L1
                           : nAdd <= 0 ? FT_ADDON_NENHUM_L1
                           : nIso > 0 ? FT_ADDON_ISOLADO
@@ -5853,9 +5857,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       if (!problema) snprintf(t2, sizeof t2, "%s", i18n(FT_SENSE_ADDONS_OK));
       else if (nIso > 0) snprintf(t2, sizeof t2, "%s", i18n(FT_ADDON_DE_LADO));
       else snprintf(t2, sizeof t2, "%s", i18n(FT_SENSE_DIAGNOSTICAR));
-      txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, t1, 243, 242, 239, 255, r.w - 108.0f),
-                         r.x + 82.0f, r.y + 30.0f, a);
-      txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB, t2, r.w - 108.0f), r.x + 82.0f, r.y + 68.0f, a * 0.68f);
+      txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META, t1, 255, 255, 255, 255, r.w - 82.0f), r.x + 58.0f, r.y + 24.0f, a);
+      txt_bloco(TXT_ILHA_SUB, t2, 0xC1, 0xCB, 0xD9, r.x + 24.0f, r.y + 61.0f, r.w - 48.0f, 23.0f, a, 2);
     }
     y = ry + SPSENSE_SAUDE_H;
     row++;
@@ -5868,59 +5871,39 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       if (sr.y + sr.h >= listaTopo() && sr.y <= SP_LISTA_BASE) {
         if (spPont) ponteiro_alvo_faixa(sr.x, sr.y, sr.w, sr.h, listaTopo(), SP_LISTA_BASE,
                                         ponteiroSenseFoco, NULL, row, 0);
-        float f = senseAnimFoco(row), v = focoVisual(f);
-        superficieItem(sr, SP_LINHA_RAIO / sr.h, f, a);
-
-        float dr = 0.56f, dg = 0.62f, db = 0.72f;
-        if (ln->estado == SENSE_SAUDE_OK) { dr = 0.24f; dg = 0.90f; db = 0.58f; }
-        else if (ln->estado == SENSE_SAUDE_LENTO) { dr = 0.98f; dg = 0.72f; db = 0.22f; }
-        else if (ln->estado == SENSE_SAUDE_FORA) { dr = 0.96f; dg = 0.30f; db = 0.36f; }
-        gfx_cor((GfxRect){ sr.x + 18.0f, sr.y + (sr.h - 10.0f) * 0.5f, 10.0f, 10.0f },
-                0.5f, dr, dg, db, 0.92f * a);
-
+        // G82tr: linha 648x56 (raio 16) recuada 24 no cartao; em quarentena,
+        // fundo #0E0F12 a 80 %; nome 21/600, estado 16/500 #C1CBD9 12 depois do
+        // nome e "Retomar" numa pilula de 56 a direita.
+        float f = senseAnimFoco(row);
+        GfxRect lr = { sr.x + 24.0f, sr.y, sr.w - 48.0f, 56.0f };
         int podeRetomar = (ln->origem == SENSE_SAUDE_ADDON && ln->quarentena);
-        const char *pillKey = podeRetomar ? FT_SENSE_SAUDE_RETOMAR : senseSaudeEstadoChave(ln->estado);
-        const char *pillLbl = i18n(pillKey);
-        TxtLinha tp = txt_linha(TXT_ILHA_HORA, pillLbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
-        float pw = (float)tp.w + 26.0f;
-        if (pw < 84.0f) pw = 84.0f;
-        if (pw > 220.0f) pw = 220.0f;
-        GfxRect pr = { sr.x + sr.w - 14.0f - pw, sr.y + (sr.h - 30.0f) * 0.5f, pw, 30.0f };
-
-        if (podeRetomar) {
-          gfx_cor(pr, 0.5f, 0.071f, 0.949f, 1.0f, (f > 0.3f ? 0.32f : 0.18f) * a);
-          gfx_anel(pr, 0.5f, 1.2f, 0.071f, 0.949f, 1.0f, 0.65f * a);
-        } else {
-          gfx_cor(pr, 0.5f, dr, dg, db, 0.16f * a);
-          gfx_anel(pr, 0.5f, 1.0f, dr, dg, db, 0.42f * a);
-        }
-        {
-          TxtLinha pt = txt_linha_corta(TXT_ILHA_HORA, pillLbl, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, pw - 16.0f);
-          txt_desenhar_alpha(pt, pr.x + (pr.w - (float)pt.w) * 0.5f,
-                             pr.y + (pr.h - (float)pt.h) * 0.5f, a * 0.95f);
-        }
-
-        float tx = sr.x + 38.0f;
-        float tw = pr.x - tx - 14.0f;
-        if (tw < 120.0f) tw = 120.0f;
-        TxtLinha tnRep = txt_linha_corta(TXT_ILHA_ITEM, ln->nome, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, tw);
-        TxtLinha tnFoc = txt_linha_corta(TXT_ILHA_ITEM, ln->nome, tf, tf, tf, 255, tw);
-        txt_desenhar_alpha(tnRep, tx, sr.y + 11.0f, a * (1.0f - v));
-        txt_desenhar_alpha(tnFoc, tx, sr.y + 11.0f, a * v);
-
+        if (podeRetomar) gfx_cor(lr, 16.0f / lr.h, 0x0E / 255.0f, 0x0F / 255.0f, 0x12 / 255.0f, 0.8f * a);
         char msBuf[40] = "", qBuf[48] = "", sub[160] = "";
-        if (ln->respostas > 0)
-          snprintf(msBuf, sizeof msBuf, i18n(FT_SENSE_SAUDE_MEDIANA_MS), ln->medianaMs);
+        snprintf(sub, sizeof sub, "%s", i18n(senseSaudeEstadoChave(ln->estado)));
+        if (ln->respostas > 0) { snprintf(msBuf, sizeof msBuf, i18n(FT_SENSE_SAUDE_MEDIANA_MS), ln->medianaMs); juntar(sub, sizeof sub, msBuf); }
         if (podeRetomar) {
           int hrs = (int)((ln->restamS + 3599u) / 3600u);
           if (hrs < 1) hrs = 1;
           snprintf(qBuf, sizeof qBuf, i18n(FT_SENSE_SAUDE_QUARENTENA_RESTA), hrs);
+          juntar(sub, sizeof sub, qBuf);
         }
-        juntar(sub, sizeof sub, msBuf);
-        juntar(sub, sizeof sub, qBuf);
-        if (!sub[0])
-          snprintf(sub, sizeof sub, "%s", i18n(senseSaudeEstadoChave(ln->estado)));
-        txt_desenhar_alpha(txtIlha(TXT_ILHA_HORA, sub, tw), tx, sr.y + 37.0f, a * 0.68f);
+        float fimTxt = lr.x + lr.w - 16.0f;
+        if (podeRetomar) {
+          GfxRect pr = { lr.x + lr.w - 128.0f, lr.y, 0, 56.0f };
+          { TxtLinha tl = txt_linha(TXT_HERO_META, i18n(FT_SENSE_SAUDE_RETOMAR), 255, 255, 255, 255); pr.w = 24.0f + (float)tl.w + 24.0f; pr.x = lr.x + lr.w - pr.w; }
+          gfx_cor(pr, 0.5f, 1, 1, 1, 0.051f * a * (1.0f - f));
+          if (f > 0.01f) { gfx_cor(pr, 0.5f, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, f * a);
+                           spAroFoco(pr, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, f * a); }
+          { TxtLinha tl = txt_linha(TXT_HERO_META, i18n(FT_SENSE_SAUDE_RETOMAR), 255, 255, 255, 255);
+            txt_desenhar_alpha(tl, pr.x + 24.0f, pr.y + (pr.h - (float)tl.h) * 0.5f, a); }
+          fimTxt = pr.x - 16.0f;
+        } else if (f > 0.01f) superficieItem(lr, 16.0f / lr.h, f, a);
+        { TxtLinha tn = txt_linha_corta(podeRetomar ? TXT_G21B : TXT_HERO_META, ln->nome, 255, 255, 255, 255, 260.0f);
+          float tx = lr.x + 16.0f;
+          txt_desenhar_alpha(tn, tx, lr.y + (lr.h - (float)tn.h) * 0.5f, a);
+          tx += (float)tn.w + 12.0f;
+          { TxtLinha ts = txt_linha_corta(TXT_M6_CAP_FORTE, sub, 0xC1, 0xCB, 0xD9, 255, fimTxt - tx);
+            txt_desenhar_alpha(ts, tx, lr.y + (lr.h - (float)ts.h) * 0.5f + 1.0f, a); } }
       }
       y = ryS + SPSENSE_SERV_H;
     }
@@ -5979,15 +5962,18 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       if (cr.y + cr.h >= listaTopo() && cr.y <= SP_LISTA_BASE) {
         if (spPont) ponteiro_alvo_faixa(cr.x, cr.y, cr.w, cr.h, listaTopo(), SP_LISTA_BASE,
                                         ponteiroSenseFoco, NULL, row, 0);
-        superficieCaixa(cr, SP_LINHA_RAIO / cr.h, senseAnimFoco(row), a);
-        gfx_icone((GfxRect){ cr.x + 22.0f, cr.y + (cr.h - 24.0f) * 0.5f, 24.0f, 24.0f },
-                  "aj_sparkles", 0.28f, 0.86f, 0.98f, a * 0.95f);
-        {
-          float tx = cr.x + 60.0f, tw = cr.w - 84.0f;
-          nomeVerbo(i18n(FT_SENSE_ESCOLHA5_TITULO), NULL, tx, cr.y + 16.0f, tw / 0.6f, vC, a);
-          txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB, i18n(FT_SENSE_ESCOLHA5_SUB), tw),
-                             tx, cr.y + 48.0f, a * 0.72f);
-        }
+        // D8-03 (vzlyD): cartao 696x194 (raio 20, branco 3,1 %, aro 7,8 %),
+        // icone 22 + titulo 21/500, apoio 19/400 #C1CBD9 e a pilula
+        // "Continuar" (com o foco quando a linha esta focada). Sem contagem
+        // guardada ainda, a barra 2 de 5 fica de fora.
+        gfx_cor(cr, 20.0f / cr.h, 1, 1, 1, 0.031f * a);
+        gfx_anel(cr, 20.0f / cr.h, 1.0f, 1, 1, 1, 0.078f * a);
+        gfx_icone((GfxRect){ cr.x + 24.0f, cr.y + 25.5f, 22.0f, 22.0f }, "aj_sparkles", 1, 1, 1, a);
+        txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META, i18n(FT_SENSE_ESCOLHA5_TITULO), 255, 255, 255, 255, cr.w - 82.0f),
+                           cr.x + 58.0f, cr.y + 24.0f, a);
+        txt_bloco(TXT_ILHA_SUB, i18n(FT_SENSE_ESCOLHA5_SUB), 0xC1, 0xCB, 0xD9, cr.x + 24.0f, cr.y + 61.0f, cr.w - 48.0f, 23.0f, a, 2);
+        { GfxRect b = { cr.x + 24.0f, cr.y + 114.0f, 0, 56.0f };
+          agBotao(&b, "aj_chevron-right", i18n("Continuar"), vC, a); }
       }
       y = ryC + SPSENSE_CALIBRAR_H;
       row++;
