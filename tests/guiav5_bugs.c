@@ -266,8 +266,15 @@ static void test_inversao_buscar_opcoes(GfxRect dock, int reduzido) {
   controle_frame_teste(dock);
   focus = 1104;
   int chegada = 99;
+  float dist_antes = fabsf(gv_gfolha.x - busca.x), dist_ant = dist_antes, dist_q1 = -1;
+  int monotono = 1, sem_overshoot = 1;
   for (int frame = 1; frame <= 30; frame++) {
     controle_frame_teste(dock);
+    float dist = fabsf(gv_gfolha.x - busca.x);
+    if (frame == 1) dist_q1 = dist;
+    if (dist > dist_ant + 0.001f) monotono = 0;
+    if (gv_gfolha.x < busca.x - 0.01f) sem_overshoot = 0;
+    dist_ant = dist;
     if (fabsf(gv_gfolha.x - busca.x) < 1.0f && fabsf(gv_gfolha.w - busca.w) < 1.0f) {
       chegada = frame;
       break;
@@ -276,7 +283,12 @@ static void test_inversao_buscar_opcoes(GfxRect dock, int reduzido) {
   printf("[guia-foco] inversao Buscar/Opcoes%s: %d quadros (%.0f ms) x=%.2f/%.2f w=%.2f/%.2f\n",
          reduzido ? " (movimento reduzido)" : "", chegada, chegada * 1000.f/60.f, gv_gfolha.x,busca.x,gv_gfolha.w,busca.w);
   if (reduzido) CHECK(chegada == 1, "reduced motion closes the Search/Options reversal in one frame");
-  else CHECK(chegada <= 3, "quick Search/Options reversal settles inside 60 ms");
+  else {
+    CHECK(dist_antes > 20.0f && dist_q1 <= dist_antes * 0.70f,
+          "Search/Options reversal answers on the first frame (>=30% of the distance, K=25)");
+    CHECK(monotono && sem_overshoot, "Search/Options reversal approaches Search monotonically without overshoot");
+    CHECK(chegada <= 13, "Search/Options reversal settles inside 13 frames (217 ms) on the unified focus spring");
+  }
 fim:
   anim_politica_reduzida = red0;
   gv_zone = z0; focus = f0; gv_reg = reg0; gv_dt = dt0; gv_edge_x = ex0; gv_edge_y = ey0;
@@ -323,29 +335,30 @@ static void test_descida_durante_rolagem_horizontal(GfxRect dock, time_t start, 
   gv_dt = dt0; gv_lin = lin0; gv_tdesl = td0; gv_tmin = tm0; gv_tmin_v = tv0; gv_tfoc = tf0;
 }
 
-/* gv_foco_folha: só o deslocamento horizontal na mesma faixa vertical usa a
- * mola dura. Saltos verticais e trocas de zona/altura permanecem na mola
- * normal durante todo o percurso; a referência independente vem direto de
- * anim_mola2 com GV_MOLA_FOCO. */
-typedef struct { int fechou_yh, fechou_xw, ref_yh; float desvio_yh, desvio_xw; } PercursoFolha;
+/* gv_foco_folha e gv_glide: UMA família de foco viajante para todas as
+ * direções, a mesma da Biblioteca 2.0.8 (mola de 1ª ordem, K = NV_MOTION_FOCUS_K).
+ * A referência independente vem direto de anim_mola com o token; nada de
+ * segunda taxa para vizinhos laterais. */
+#define FOCO_K_REF ((float)NV_MOTION_FOCUS_K)
+typedef struct { int fechou_yh, fechou_xw, ref_yh, ref_xw; float desvio, q1_frac_x, q1_frac_y; } PercursoFolha;
 
-static PercursoFolha percurso_folha(GfxRect de, GfxRect para, float mola_ref) {
-  PercursoFolha pf = {0, 0, 0, 0, 0};
-  float vx = 0, vy = 0, vw = 0, vh = 0, rx = de.x, ry = de.y, rw = de.w, rh = de.h;
+static PercursoFolha percurso_folha(GfxRect de, GfxRect para) {
+  PercursoFolha pf = {0, 0, 0, 0, 0, 0, 0};
+  float rx = de.x, ry = de.y, rw = de.w, rh = de.h;
   gv_gfolha.ok = 0;
   gv_foco_folha(de);
   for (int quadro = 1; quadro <= 90; quadro++) {
     GfxRect got = gv_foco_folha(para);
-    rx = anim_mola2(&vx, rx, para.x, gv_dt, mola_ref); ry = anim_mola2(&vy, ry, para.y, gv_dt, mola_ref);
-    rw = anim_mola2(&vw, rw, para.w, gv_dt, mola_ref); rh = anim_mola2(&vh, rh, para.h, gv_dt, mola_ref);
-    int ref_yh = fabsf(ry - para.y) < 1.0f && fabsf(rh - para.h) < 1.0f;
-    float dxw = fmaxf(fabsf(got.x - rx), fabsf(got.w - rw));
-    if (dxw > pf.desvio_xw) pf.desvio_xw = dxw;
-    if (!pf.ref_yh) {
-      float dyh = fmaxf(fabsf(got.y - ry), fabsf(got.h - rh));
-      if (dyh > pf.desvio_yh) pf.desvio_yh = dyh;
+    rx = anim_mola(rx, para.x, gv_dt, FOCO_K_REF); ry = anim_mola(ry, para.y, gv_dt, FOCO_K_REF);
+    rw = anim_mola(rw, para.w, gv_dt, FOCO_K_REF); rh = anim_mola(rh, para.h, gv_dt, FOCO_K_REF);
+    float dev = fmaxf(fmaxf(fabsf(got.x - rx), fabsf(got.w - rw)), fmaxf(fabsf(got.y - ry), fabsf(got.h - rh)));
+    if (dev > pf.desvio) pf.desvio = dev;
+    if (quadro == 1) {
+      if (fabsf(para.x - de.x) > 1) pf.q1_frac_x = (got.x - de.x) / (para.x - de.x);
+      if (fabsf(para.y - de.y) > 1) pf.q1_frac_y = (got.y - de.y) / (para.y - de.y);
     }
-    if (!pf.ref_yh && ref_yh) pf.ref_yh = quadro;
+    if (!pf.ref_yh && fabsf(ry - para.y) < 1.0f && fabsf(rh - para.h) < 1.0f) pf.ref_yh = quadro;
+    if (!pf.ref_xw && fabsf(rx - para.x) < 1.0f && fabsf(rw - para.w) < 1.0f) pf.ref_xw = quadro;
     if (!pf.fechou_yh && fabsf(got.y - para.y) < 1.0f && fabsf(got.h - para.h) < 1.0f) pf.fechou_yh = quadro;
     if (!pf.fechou_xw && fabsf(got.x - para.x) < 1.0f && fabsf(got.w - para.w) < 1.0f) pf.fechou_xw = quadro;
   }
@@ -361,28 +374,104 @@ static void test_foco_folha_mola(void) {
   GfxRect linha = {1100, 300, 700, 56}, linha_abaixo = {1100, 380, 700, 56};
   GfxRect abas = {120, 39, 480, 51}, buscar = {1559, 550, 129, 56};
   GfxRect pilula = {1665, 550, 129, 56}, pilula_vizinha = {1559, 550, 129, 56};
-  PercursoFolha salto = percurso_folha(linha, linha_abaixo, GV_MOLA_FOCO);
-  printf("[guia-foco] folha salto vertical +80 px: %d quadros (referencia %d) desvio_max=%.3f px\n",
-         salto.fechou_yh, salto.ref_yh, salto.desvio_yh);
-  CHECK(salto.ref_yh >= 15, "reference vertical jump takes at least 15 frames on the normal spring");
-  CHECK(salto.fechou_yh == salto.ref_yh, "vertical +80 px jump keeps the normal focus spring until it settles");
-  CHECK(salto.desvio_yh < 0.01f, "vertical jump never accelerates on the second frame");
-  PercursoFolha troca = percurso_folha(abas, buscar, GV_MOLA_FOCO);
+  PercursoFolha salto = percurso_folha(linha, linha_abaixo);
+  printf("[guia-foco] folha salto vertical +80 px: %d quadros (referencia %d) q1=%.3f desvio_max=%.3f px\n",
+         salto.fechou_yh, salto.ref_yh, salto.q1_frac_y, salto.desvio);
+  CHECK(salto.ref_yh >= 8 && salto.ref_yh <= 13, "reference vertical jump settles in 8..13 frames on K=25");
+  CHECK(salto.fechou_yh == salto.ref_yh, "vertical +80 px jump follows the unified first-order focus spring");
+  CHECK(salto.desvio < 0.01f, "vertical jump never deviates from the first-order reference");
+  CHECK(fabsf(salto.q1_frac_y - (1.0f - expf(-FOCO_K_REF/60.0f))) < 0.002f, "vertical jump covers ~34% on the first frame");
+  PercursoFolha troca = percurso_folha(abas, buscar);
   printf("[guia-foco] folha troca de zona Abas->Buscar: %d quadros (referencia %d) desvio_max=%.3f px\n",
-         troca.fechou_yh, troca.ref_yh, troca.desvio_yh);
-  CHECK(troca.ref_yh >= 20, "reference zone switch takes at least 20 frames on the normal spring");
-  CHECK(troca.fechou_yh == troca.ref_yh, "zone/height change keeps the normal focus spring until it settles");
-  CHECK(troca.desvio_yh < 0.01f, "zone/height change never accelerates on the second frame");
-  PercursoFolha lado = percurso_folha(pilula, pilula_vizinha, GV_MOLA_FOCO_LADO);
-  printf("[guia-foco] folha vizinho horizontal: %d quadros desvio_max=%.3f px\n", lado.fechou_xw, lado.desvio_xw);
-  CHECK(lado.fechou_xw >= 1 && lado.fechou_xw <= 3, "horizontal neighbour in the same band settles inside 3 frames");
-  CHECK(lado.desvio_xw < 0.01f && lado.desvio_yh < 0.01f, "horizontal neighbour uses the stiff side spring from frame one");
+         troca.fechou_yh, troca.ref_yh, troca.desvio);
+  CHECK(troca.fechou_yh == troca.ref_yh && troca.ref_yh >= 8, "zone/height change follows the unified first-order focus spring");
+  CHECK(troca.desvio < 0.01f, "zone/height change never deviates from the first-order reference");
+  PercursoFolha lado = percurso_folha(pilula, pilula_vizinha);
+  printf("[guia-foco] folha vizinho horizontal: %d quadros (referencia %d) q1=%.3f desvio_max=%.3f px\n",
+         lado.fechou_xw, lado.ref_xw, lado.q1_frac_x, lado.desvio);
+  CHECK(lado.fechou_xw == lado.ref_xw && lado.fechou_xw >= 8, "horizontal neighbour uses the same spring as vertical moves (no stiff side spring)");
+  CHECK(lado.desvio < 0.01f, "horizontal neighbour never deviates from the first-order reference");
+  CHECK(fabsf(lado.q1_frac_x - salto.q1_frac_y) < 0.0005f, "horizontal and vertical first-frame progress are identical");
+  CHECK(fabsf((float)lado.fechou_xw - (float)salto.fechou_yh) <= 1.0f, "horizontal and vertical settle within one frame of each other");
   anim_politica_reduzida = 1;
-  PercursoFolha red_v = percurso_folha(linha, linha_abaixo, GV_MOLA_FOCO);
-  PercursoFolha red_h = percurso_folha(pilula, pilula_vizinha, GV_MOLA_FOCO_LADO);
+  PercursoFolha red_v = percurso_folha(linha, linha_abaixo);
+  PercursoFolha red_h = percurso_folha(pilula, pilula_vizinha);
   CHECK(red_v.fechou_yh == 1 && red_h.fechou_xw == 1, "reduced motion closes both folha flows in one frame");
   gv_reg = reg0; gv_gfolha_visto = vis0; anim_politica_reduzida = red0;
   gv_dt = dt0; gv_edge_x = ex0; gv_edge_y = ey0; gv_gfolha = folha0;
+}
+
+/* gv_glide direto: partida imediata, invariância de fps, nenhuma dependência de
+ * dt==0 para teletransportar, política de movimento reduzido. */
+static float glide_t95_ms(float dt) {
+  GVGlide g = {0};
+  GfxRect de = {0, 0, 100, 50}, para = {200, 100, 300, 150};
+  float dt0 = gv_dt;
+  gv_dt = dt;
+  gv_glide(&g, de);
+  int n = 0;
+  for (; n < 20000; n++) {
+    GfxRect r = gv_glide(&g, para);
+    if ((r.x - de.x) / (para.x - de.x) >= 0.95f && (r.y - de.y) / (para.y - de.y) >= 0.95f &&
+        (r.w - de.w) / (para.w - de.w) >= 0.95f && (r.h - de.h) / (para.h - de.h) >= 0.95f) { n++; break; }
+  }
+  gv_dt = dt0;
+  return n * dt * 1000.0f;
+}
+
+static void test_glide_primeira_ordem(void) {
+  int red0 = anim_politica_reduzida;
+  float dt0 = gv_dt;
+  anim_politica_reduzida = 0;
+  GfxRect de = {0, 0, 100, 50}, para = {100, 200, 300, 150};
+  GVGlide g = {0};
+  gv_dt = 1.f/60;
+  gv_glide(&g, de);
+  GfxRect q1 = gv_glide(&g, para);
+  float esperado = 1.0f - expf(-(float)NV_MOTION_FOCUS_K/60.0f);
+  printf("[guia-glide] 1o quadro a 60 fps: x=%.4f y=%.4f w=%.4f h=%.4f (esperado %.4f)\n",
+         q1.x/100.0f, q1.y/200.0f, (q1.w-100)/200.0f, (q1.h-50)/100.0f, esperado);
+  CHECK(fabsf(q1.x/100.0f - esperado) < 0.002f && fabsf(q1.y/200.0f - esperado) < 0.002f &&
+        fabsf((q1.w-100)/200.0f - esperado) < 0.002f && fabsf((q1.h-50)/100.0f - esperado) < 0.002f,
+        "gv_glide covers ~34% of x/y/w/h on the first 60 fps frame");
+  float t60 = glide_t95_ms(1.f/60), t120 = glide_t95_ms(1.f/120), t1000 = glide_t95_ms(1.f/1000);
+  printf("[guia-glide] t95: 60fps=%.1f ms 120fps=%.1f ms 1000fps=%.1f ms\n", t60, t120, t1000);
+  CHECK(t60 >= 115 && t60 <= 135, "gv_glide t95 at 60 fps is 115..135 ms");
+  CHECK(t120 >= 115 && t120 <= 135, "gv_glide t95 at 120 fps is 115..135 ms");
+  CHECK(t1000 >= 115 && t1000 <= 135, "gv_glide t95 at 1000 fps is 115..135 ms");
+  /* Tecla segurada: o alvo anda 1000 px/s; atraso de regime = v/K = 40 px (40 ms). */
+  GVGlide seg = {0};
+  gv_dt = 1.f/60;
+  gv_glide(&seg, (GfxRect){0, 0, 10, 10});
+  float alvo = 0;
+  GfxRect r = {0};
+  for (int frame = 0; frame < 240; frame++) { alvo += 1000.0f/60.0f; r = gv_glide(&seg, (GfxRect){alvo, 0, 10, 10}); }
+  printf("[guia-glide] atraso em regime (1000 px/s): %.2f px = %.1f ms\n", alvo - r.x, (alvo - r.x));
+  CHECK(alvo - r.x > 25 && alvo - r.x < 44, "held key keeps the ring under 44 ms (K=25) behind the target, not ~90 ms");
+  /* dt == 0 com estado vivo: devolve o estado atual, nunca salta para o alvo. */
+  GVGlide vivo = {0};
+  gv_dt = 1.f/60;
+  gv_glide(&vivo, de);
+  gv_glide(&vivo, para);
+  GVGlide antes = vivo;
+  gv_dt = 0.0f;
+  GfxRect z = gv_glide(&vivo, (GfxRect){900, 900, 900, 900});
+  CHECK(z.x == antes.x && z.y == antes.y && z.w == antes.w && z.h == antes.h &&
+        vivo.x == antes.x && vivo.y == antes.y && vivo.w == antes.w && vivo.h == antes.h && vivo.ok,
+        "gv_glide with dt == 0 and a live state returns the current rect (no snap)");
+  GVGlide novo = {0};
+  GfxRect inicial = gv_glide(&novo, (GfxRect){7, 8, 9, 10});
+  CHECK(inicial.x == 7 && inicial.y == 8 && inicial.w == 9 && inicial.h == 10 && novo.ok,
+        "gv_glide initialises on the target when there is no state yet");
+  /* Movimento reduzido: salto imediato. */
+  anim_politica_reduzida = 1;
+  gv_dt = 1.f/60;
+  GVGlide red = {0};
+  gv_glide(&red, de);
+  GfxRect rr = gv_glide(&red, para);
+  CHECK(rr.x == para.x && rr.y == para.y && rr.w == para.w && rr.h == para.h, "reduced motion snaps gv_glide to the target");
+  anim_politica_reduzida = red0;
+  gv_dt = dt0;
 }
 
 static void test_grid_focus(void) {
@@ -434,6 +523,7 @@ static void test_grid_focus(void) {
   }
   anim_politica_reduzida = 0;
   test_foco_folha_mola();
+  test_glide_primeira_ordem();
   for (int mode = 0; mode <= 1; mode++) {
     test_inversao_buscar_opcoes(dock, mode);
     test_descida_durante_rolagem_horizontal(dock, start + 3600, SDLK_DOWN, mode);

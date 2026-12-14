@@ -765,19 +765,25 @@ static int nav_spatial(SDL_Keycode k){
   if(pick<0)return 0;
   focus=next_focus[pick];return 1;
 }
-/* Focus glides between controls on the guide's spring. */
-#define GV_MOLA_FOCO 22.0f
-/* Vizinhos na mesma linha precisam inverter sem parecer arrastados: a mola
- * mais dura fecha o deslocamento típico das pilulas em cerca de 60 ms. */
-#define GV_MOLA_FOCO_LADO 160.0f
+/* Focus glides between controls on one first-order spring, T21_FOCO
+ * (NV_MOTION_FOCUS_K), the same as the Library: 34% on the first 60 fps frame,
+ * 95% in ~120 ms, same curve for vertical and horizontal moves. */
 static float gv_dt;
-static GfxRect gv_glide_mola(GVGlide *g,GfxRect r,float mola){
-  if(!g->ok||gv_dt<=0){*g=(GVGlide){r.x,r.y,r.w,r.h,0,0,0,0,1};return r;}
-  g->x=anim_mola2(&g->vx,g->x,r.x,gv_dt,mola);g->y=anim_mola2(&g->vy,g->y,r.y,gv_dt,mola);
-  g->w=anim_mola2(&g->vw,g->w,r.w,gv_dt,mola);g->h=anim_mola2(&g->vh,g->h,r.h,gv_dt,mola);
+/* High-resolution frame clock, capped like the app loop; never quantised to
+ * 1 ms, so a fast display cannot produce dt == 0 frames. */
+static float gv_relogio(Uint64 *ult){
+  Uint64 agora=SDL_GetPerformanceCounter();
+  double dt=*ult&&agora>*ult?(double)(agora-*ult)/(double)SDL_GetPerformanceFrequency():0.0;
+  *ult=agora;
+  return dt>0.1?0.1f:(float)dt;
+}
+static GfxRect gv_glide(GVGlide *g,GfxRect r){
+  if(!g->ok||anim_politica_reduzida){*g=(GVGlide){r.x,r.y,r.w,r.h,0,0,0,0,1};return r;}
+  if(gv_dt<=0)return (GfxRect){g->x,g->y,g->w,g->h};
+  g->x=anim_mola(g->x,r.x,gv_dt,T21_FOCO);g->y=anim_mola(g->y,r.y,gv_dt,T21_FOCO);
+  g->w=anim_mola(g->w,r.w,gv_dt,T21_FOCO);g->h=anim_mola(g->h,r.h,gv_dt,T21_FOCO);
   return (GfxRect){g->x,g->y,g->w,g->h};
 }
-static GfxRect gv_glide(GVGlide *g,GfxRect r){return gv_glide_mola(g,r,GV_MOLA_FOCO);}
 static GVGlide foco_glide;
 
 static int foco_visto;   /* a focused control was drawn this frame */
@@ -1863,16 +1869,16 @@ int g5ui_draw(void){
   control_count=0;num_focus=0;foco_visto=0;
   /* New screen rises in; a modal grows over its page and, closed, shrinks and
    * fades out over the page it returns to. Same T21 ramps as the guide. */
-  static char ult[48];static Uint32 ult_ms;Uint32 ms=SDL_GetTicks();
-  float dt=ult_ms&&ms>ult_ms?fminf((float)(ms-ult_ms)/1000.0f,.05f):0;ult_ms=ms;
+  static char ult[48];static Uint64 ult_clock;
+  float dt=gv_relogio(&ult_clock);
   if(strcmp(ult,screen)){
     if(modal_tela(screen))modal_t=0;else if(!modal_tela(ult))page_t=0;
     if(modal_tela(ult)&&!modal_tela(screen)){snprintf(modal_sai,sizeof modal_sai,"%s",ult);modal_sai_t=1;}
     if(!modal_tela(ult)&&!modal_tela(screen))foco_glide.ok=0;
     snprintf(ult,sizeof ult,"%s",screen);
   }
-  gv_edge_x=anim_mistura(gv_edge_x,0,1-expf(-T21_SCROLL*dt));
-  gv_edge_y=anim_mistura(gv_edge_y,0,1-expf(-T21_SCROLL*dt));
+  gv_edge_x=anim_mola(gv_edge_x,0,dt,T21_FOCO);
+  gv_edge_y=anim_mola(gv_edge_y,0,dt,T21_FOCO);
   modal_t=t21_entrada(modal_t,dt,1);page_t=t21_entrada(page_t,dt,1);modal_sai_t=t21_entrada(modal_sai_t,dt,0);
   if(gv_is(screen))gv_screen();
   else{
@@ -2915,9 +2921,7 @@ static void gv_linha_foco(GfxRect r,float raioPx,float a){
 static GfxRect gv_foco_folha(GfxRect r){
   if(!gv_reg)return r;
   gv_gfolha_visto=1;r.x+=gv_edge_x;r.y+=gv_edge_y;
-  float mola=GV_MOLA_FOCO;
-  if(gv_gfolha.ok&&fabsf(r.y-gv_gfolha.y)<1.0f&&fabsf(r.h-gv_gfolha.h)<1.0f)mola=GV_MOLA_FOCO_LADO;
-  return gv_glide_mola(&gv_gfolha,r,mola);
+  return gv_glide(&gv_gfolha,r);
 }
 static int gv_btn_foc(int id){
   if(!gv_is(screen))return nav>=0&&nav==id-1100;
@@ -3161,10 +3165,10 @@ static void gv_aj_row(int id,const char *icon,const char *title,const char *capt
   else txt_desenhar(t,x+60,y+(caption?9:(64-t.h)/2));
   if(caption)gv_label(TXT_ILHA_APOIO,caption,x+60,y+38,tw,1);
   if(toggle>=0){
-    static float on[9],velocity[9];static int ready;
+    static float on[9];static int ready;
     int i=id==1940?0:id==1945?1:id>=1985&&id<1991?3+id-1985:2;
     if(!ready){on[0]=guia_preview_ligado();on[1]=ajustes_guia_previa_sem_som();on[2]=ajustes_vidro();ready=1;}
-    if(gv_reg)on[i]=anim_mola2(&velocity[i],on[i],toggle,gv_dt,T21_FOCO);
+    if(gv_reg)on[i]=anim_mola(on[i],toggle,gv_dt,T21_FOCO);
     ajustes_ui_interruptor(x+w-20,y+32,on[i],1);
   }else{
     if(value){TxtLinha v=txt_linha_corta_bruta(TXT_ILHA_SUB,value,154,156,158,255,tail-34);txt_desenhar(v,x+w-48-v.w,y+(64-v.h)/2);}
@@ -3586,8 +3590,8 @@ static void gv_folha_em(float t){
 }
 static void gv_fantasma(void){gv_reg=0;gd_sem_ponteiro=1;gv_folha_em(gv_ilha_nome(screen)?gv_sai_t:anim_suave(gv_sai_t));gd_sem_ponteiro=0;}
 static void gv_screen(void){
-  static Uint32 ult;Uint32 agora=SDL_GetTicks();
-  gv_dt=ult&&agora>ult?fminf((float)(agora-ult)/1000.0f,.05f):0;ult=agora;
+  static Uint64 ult;
+  gv_dt=gv_relogio(&ult);
   gv_snapshot();gv_janela();
   GuiaFonteSaude falha;
   int err=!strcmp(screen,"fontes-erro")&&gv_fonte_falha(&falha),ov=gv_overlay();

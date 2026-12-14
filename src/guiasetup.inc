@@ -1,5 +1,5 @@
 /* One TV setup page: source actions, guide options and category visibility. */
-static float sources_on[4],sources_velocity[4];
+static float sources_on[4];
 static GuiaCategoria sources_categories[30000];
 static int sources_category_count;
 static unsigned sources_category_revision=~0u;
@@ -34,7 +34,7 @@ static void sources_screen(void){
     if(nav<0&&focus==id)plrui_linha_foco(foco_rect((GfxRect){80,y,450,64}),20,1);
     label(TXT_ILHA_NOME,source.nome,104,y+17,330,!on);
     ponteiro_alvo(80,y,450,64,point_focus,point_activate,id,0);reg_focus(id,80,y,450,64);
-    sources_on[n]=anim_mola2(&sources_velocity[n],sources_on[n],on,gv_dt,T21_FOCO);
+    sources_on[n]=anim_mola(sources_on[n],on,gv_dt,T21_FOCO);
     ajustes_ui_interruptor(512,y+32,sources_on[n],1);
     label(TXT_ILHA_SUB,status,104,y+76,1000,1);
     button(id+1,i18n("Atualizar"),"aj_rotate-cw",550,y+4,190,56,0);
