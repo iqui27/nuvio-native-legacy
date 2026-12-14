@@ -662,6 +662,10 @@ static void entrarModoSense(int modoSense, int arg) {
       trocarModo(MODO_SENSE_ESCOLHA);
     }
   } else if (modoSense == EX_SENSE_PERGUNTAS) {
+    // SENSE.md 15/12: "3 perguntas" abre a selecao guiada do Sense, que comeca
+    // pelo mostrador de tempo (O7-01).
+    extern void app_abrir_sense(const char *frase, int iniciarOuvindo) __attribute__((weak));
+    if (app_abrir_sense) { app_abrir_sense("Me ajuda a escolher?", 0); return; }
     if (farolescolhaui_abrir) {
       farolescolhaui_abrir();
       if (farolescolhaui_pediu_fechar && farolescolhaui_pediu_fechar()) {

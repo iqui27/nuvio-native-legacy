@@ -2364,6 +2364,24 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   limparTextoSimples(frase, limpa, sizeof limpa);
   dobrarAsciiMapa(limpa, norm, sizeof norm, origOff);
 
+  // O7-01: a pergunta guiada comeca pelo TEMPO (mostrador). Local, sem servidor.
+  if (temSubstr(norm, "ajuda a escolher") || temSubstr(norm, "me ajuda escolher") ||
+      temSubstr(norm, "help me pick") || temSubstr(norm, "help me choose") ||
+      temSubstr(norm, "3 perguntas") || temSubstr(norm, "tres perguntas") ||
+      temSubstr(norm, "quanto tempo eu tenho") || temSubstr(norm, "quanto tempo voce tem")) {
+    SenseBloco *bp = &out->blocos[out->nBlocos++];
+    copiarTxt(out->intencao, sizeof out->intencao, "pergunta_tempo");
+    copiarTxt(out->fala, sizeof out->fala, txtLoc("Quanto tempo você tem?"));
+    bp->tipo = SENSE_B_PERGUNTA;
+    copiarTxt(bp->cabecalho, sizeof bp->cabecalho, txtLoc("Quanto tempo você tem?"));
+    copiarTxt(bp->acaoValor, sizeof bp->acaoValor, "1,3");
+    adicionarFato(bp, txtLoc("Até 1 h"), txtLoc("Episódio ou curto"));
+    adicionarFato(bp, txtLoc("Até 2 h"), txtLoc("Um filme"));
+    adicionarFato(bp, txtLoc("A noite toda"), txtLoc("Maratona ou épico"));
+    adicionarFato(bp, txtLoc("Tanto faz"), txtLoc("Você decide"));
+    return;
+  }
+
   if (classificarPedidoLocal(limpa, norm, &pedLoc)) {
     if (pedLoc.tipo == SENSE_PED_SAUDE || pedLoc.tipo == SENSE_PED_SAUDE_DEBRID) {
       SenseSaudeLinha tmp[SENSE_SAUDE_CACHE_MAX];
