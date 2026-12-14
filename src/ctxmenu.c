@@ -841,21 +841,16 @@ static void montar(void) {
   // `foco` passa a apontar para fora — e ai o desenho nao pinta linha nenhuma
   // ali (o laco vai ate nOps) e aplicar() sai cedo em `foco >= nOps`. Na TV
   // isso e exatamente "ele pula e nao faz nada".
-  // D2-05 (i7Rsy2): na Dock as acoes em linha comecam por "Abrir" e seguem a
-  // ordem da prancha: Abrir, Tirar de Continuar, Mover para categoria, Marcar
-  // como visto, Tirar dos salvos; o resto depois, na ordem de antes.
+  // D2-05 (KiqvC/i7Rsy2, contrato JoAQP): na Dock o OK longo vira um menu
+  // vertical de ordem fixa: Abrir, Mover para categoria, Marcar como visto,
+  // Tirar de Continuar assistindo (quando houver) e Tirar dos salvos. Nada mais.
   if (modoInline() && ci && ci->imdb[0] && nOps < CTX_MAX) {
-    static const int ORD[] = { OP_P_ABRIR, OP_TIRAR_CONTINUAR, OP_CATEGORIA, OP_ASSISTIDO, OP_LISTA };
+    static const int ORD[] = { OP_P_ABRIR, OP_CATEGORIA, OP_ASSISTIDO, OP_TIRAR_CONTINUAR, OP_LISTA };
     CtxOp tmp[CTX_MAX];
     int n = 0, k, j;
     tmp[n].rot = "Abrir"; tmp[n].acao = OP_P_ABRIR; tmp[n].tipo = 0; n++;
     for (k = 1; k < (int)(sizeof ORD / sizeof ORD[0]); k++)
       for (j = 0; j < nOps; j++) if (ops[j].acao == ORD[k] && n < CTX_MAX) tmp[n++] = ops[j];
-    for (j = 0; j < nOps; j++) {
-      int fora = 1;
-      for (k = 0; k < (int)(sizeof ORD / sizeof ORD[0]); k++) if (ops[j].acao == ORD[k]) fora = 0;
-      if (fora && n < CTX_MAX) tmp[n++] = ops[j];
-    }
     memcpy(ops, tmp, sizeof tmp[0] * (size_t)n);
     nOps = n;
   }
@@ -1992,8 +1987,8 @@ void ctx_evento(const SDL_Event *e) {
   // efeito de aperta-los era sumir. Somado a guarda de aplicar() logo acima,
   // era a metade visivel do "nao faz nada" no botao de desmarcar.
   if (operacao != CTX_OP_NENHUMA && estadoOperacao == CTX_PENDENTE) return;
-  if (modoInline() && pagina == 0 && k == SDLK_LEFT)  { if (foco > 0) foco--; return; }
-  if (modoInline() && pagina == 0 && k == SDLK_RIGHT) { if (foco + 1 < nOps) foco++; return; }
+  // D2-05: no menu vertical da Dock, ← e → mantem o foco; ↑/↓ andam sem volta.
+  if (modoInline() && pagina == 0 && (k == SDLK_LEFT || k == SDLK_RIGHT)) return;
   if (k == SDLK_UP) {
     int p = foco - 1;
     while (p >= 0 && ops[p].tipo) p--;
@@ -3270,26 +3265,29 @@ static const char *pilulaRot(int i, const CatItem *ci) {
     default:                 return ops[i].rot;
   }
 }
-// COMPACTO (faixaH <= 0, a Dock do Fluxo 04 D2-05): so as pilulas, num painel
-// de 12 de recuo; pilula de 52 (icone de 20 em +14, texto 21/500 em +42, 14 no
-// fim), 8 entre elas e 6 entre fileiras.
-#define ILC_PAD 12.0f
-#define ILC_H   52.0f
-static float pilulaW(int i, const CatItem *ci) {
-  return 42.0f + (float)txt_linha(TXT_G21B, i18n(pilulaRot(i, ci)), 255, 255, 255, 255).w + 14.0f;
+// COMPACTO (faixaH <= 0, a Dock do Fluxo 04 D2-05 KiqvC): o bloco de acoes
+// embaixo da faixa de arte do cartao. Linhas de 668x58 (raio 16) em x+14, a
+// 14 do topo, passo 62; antes do grupo de remover (Tirar de Continuar / Tirar
+// dos salvos) um divisor branco a 10 % 4 abaixo da linha e mais 8 de ar; 14
+// livres no fim.
+#define ILC_H   58.0f
+static int grupoRemover(int acao) { return acao == OP_TIRAR_CONTINUAR || acao == OP_LISTA; }
+static float inlineLayoutCompactoV(float w, GfxRect *out, float *divY) {
+  float y = 14.0f;
+  int i, viuRemover = 0;
+  if (divY) *divY = -1.0f;
+  for (i = 0; i < nOps; i++) {
+    if (grupoRemover(ops[i].acao) && !viuRemover) {
+      viuRemover = 1;
+      if (i > 0) { y += 4.0f - 4.0f; if (divY) *divY = y; y += 8.0f; }
+    }
+    if (out) out[i] = (GfxRect){ 14.0f, y, w - 28.0f, ILC_H };
+    y += ILC_H + 4.0f;
+  }
+  return y - 4.0f + 14.0f;
 }
 static int inlineLayoutCompacto(const CatItem *ci, float w, GfxRect *out) {
-  float cw = w - 2.0f * ILC_PAD, x = ILC_PAD, y = ILC_PAD;
-  int rows = 1, col = 0;
-  for (int i = 0; i < nOps; i++) {
-    float pw = pilulaW(i, ci);
-    if (pw > cw) pw = cw;
-    if (col > 0 && x + pw > ILC_PAD + cw + 0.5f) { x = ILC_PAD; y += ILC_H + 6.0f; rows++; col = 0; }
-    if (out) out[i] = (GfxRect){ x, y, pw, ILC_H };
-    x += pw + 8.0f;
-    col++;
-  }
-  return rows;
+  (void)ci; inlineLayoutCompactoV(w, out, NULL); return nOps;
 }
 static int inlineLayoutPills(const CatItem *ci, float w, float faixaH, float hi, GfxRect *out) {
   const float gap = 10.0f;
@@ -3332,10 +3330,7 @@ float ctx_inline_altura(float w, float faixaH) {
   float hi;
   int rows;
   if (!ci || !modoInline()) return 0.0f;
-  if (faixaH <= 0.0f) {
-    rows = inlineLayoutCompacto(ci, w, NULL);
-    return ILC_PAD * 2.0f + (float)rows * ILC_H + (float)(rows - 1) * 6.0f;
-  }
+  if (faixaH <= 0.0f) { (void)rows; return inlineLayoutCompactoV(w, NULL, NULL); }
   e = estInline(ci);
   hi = ctxinfo_compacto(ci, &e, 0, 0, w - 2.0f * (IL_PAD + 6.0f), 0, 0);
   rows = inlineLayoutPills(ci, w, faixaH, hi, NULL);
@@ -3357,28 +3352,38 @@ void ctx_inline_desenhar(float x, float y, float w, float faixaH, float a) {
   float ar, ag, ab;
   if (!ci || !modoInline() || a < 0.01f) return;
   if (faixaH <= 0.0f) {
-    inlineLayoutCompacto(ci, w, acoes);
+    float divY;
+    inlineLayoutCompactoV(w, acoes, &divY);
+    if (divY >= 0.0f) gfx_cor((GfxRect){ x, y + divY, w, 1.0f }, 0.0f, 1, 1, 1, 0.102f * a);
     for (i = 0; i < nOps; i++) {
       GfxRect r = { x + acoes[i].x, y + acoes[i].y, acoes[i].w, acoes[i].h };
-      float f = focoAnim[i];
+      float f = focoAnim[i], v = f > 0.5f ? 1.0f : 0.0f;
+      int perigo = ops[i].acao == OP_LISTA && tituloSalvo(ci), seta = ops[i].acao == OP_P_ABRIR || ops[i].acao == OP_CATEGORIA;
       const char *icone = "aj_info";
+      float ir = 0xB9 / 255.0f, ig = 0xC9 / 255.0f, ib = 0xEA / 255.0f;
+      int tr = 0xF1, tg = 0xF4, tb = 0xFA;
       switch (ops[i].acao) {
         case OP_P_ABRIR:         icone = "aj_play"; break;
         case OP_LISTA:           icone = tituloSalvo(ci) ? "aj_bookmark-x" : "aj_bookmark"; break;
-        case OP_ADD_LISTA:       icone = "aj_rows-3"; break;
         case OP_ASSISTIDO:       icone = "aj_check-check"; break;
         case OP_CATEGORIA:       icone = "aj_folder-input"; break;
         case OP_TIRAR_CONTINUAR: icone = "aj_circle-minus"; break;
         default: break;
       }
+      if (perigo) { ir = 1.0f; ig = 0xB9 / 255.0f; ib = 0xB4 / 255.0f; tr = 0xFF; tg = 0xC6; tb = 0xC1; }
       if (f > 0.01f) {
-        gfx_cor(r, 0.5f, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, f * a);
-        if (ajustes_vidro_contorno()) gfx_anel(r, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, f * a);
+        // Foco do menu (qcrQ7): pilula clara #B5CBFF, aro #EEF4FF, tinta #101934.
+        gfx_cor(r, 16.0f / r.h, 0xB5 / 255.0f, 0xCB / 255.0f, 1.0f, f * a);
+        if (ajustes_vidro_contorno()) gfx_anel(r, 16.0f / r.h, 2.0f, 0xEE / 255.0f, 0xF4 / 255.0f, 1.0f, f * a);
       }
+      if (v > 0.5f) { ir = 0x10 / 255.0f; ig = 0x19 / 255.0f; ib = 0x34 / 255.0f; tr = 0x10; tg = 0x19; tb = 0x34; }
       if (aberto && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
-      gfx_icone((GfxRect){ r.x + 14.0f, r.y + 16.0f, 20.0f, 20.0f }, icone, 1, 1, 1, a);
-      { TxtLinha t = txt_linha_corta(TXT_G21B, i18n(pilulaRot(i, ci)), 255, 255, 255, 255, r.w - 56.0f);
-        txt_desenhar_alpha(t, r.x + 42.0f, r.y + (r.h - (float)t.h) * 0.5f, a); }
+      gfx_icone((GfxRect){ r.x + 20.0f, r.y + 17.5f, 23.0f, 23.0f }, icone, ir, ig, ib, a);
+      { TxtLinha t = txt_linha_corta(v > 0.5f ? TXT_G21B : TXT_HERO_META, i18n(pilulaRot(i, ci)), tr, tg, tb, 255, r.w - 61.0f - 50.0f);
+        txt_desenhar_alpha(t, r.x + 61.0f, r.y + (r.h - (float)t.h) * 0.5f, a); }
+      if (seta) gfx_icone((GfxRect){ r.x + r.w - 42.0f, r.y + 18.0f, 22.0f, 22.0f }, "aj_chevron-right",
+                          v > 0.5f ? 0x10 / 255.0f : 0xA1 / 255.0f, v > 0.5f ? 0x19 / 255.0f : 0xAE / 255.0f,
+                          v > 0.5f ? 0x34 / 255.0f : 0xC7 / 255.0f, a);
     }
     return;
   }

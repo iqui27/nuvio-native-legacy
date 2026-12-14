@@ -3612,41 +3612,48 @@ static int expIdx(void) {
   for (i = 0; i < nLinhas; i++) if (!strcmp(linhas[i].id, menuId)) return i;
   return -1;
 }
-// D2-05 (i7Rsy2): o OK longo nao abre mais a linha; o cartao fica (aceso como
-// dono do menu) e um painel de 696 (raio 32, #0E0F12 a 80 %, aro branco 7,8 %,
-// sombra) com as pilulas nasce 8 abaixo dele. As linhas de baixo descem.
-#define SPX_W 696.0f
-static float spxAltura(void) { return ctx_inline_altura(SPX_W, 0.0f); }
-static float expExtra(void) { return (spxAltura() + 8.0f) * ctx_inline_t(); }
+// D2-05 (KiqvC): o OK longo EXPANDE o cartao num menu vertical. Cartao de
+// 696 (raio 26, #1C222E, aro branco 15,7 %): faixa de 162 com a arte e o
+// degrade #121926 da esquerda (100 % -> 93 % em 32 % -> 0 em 70 %), titulo
+// 34/600, meta 18/500 #EBF0FB e o progresso 226x5; embaixo, o bloco de acoes do
+// ctxmenu. As linhas de baixo descem; a lista rola para mostrar o menu inteiro.
+#define SPX_W    696.0f
+#define SPX_TOPO 162.0f
+static float spxAltura(void) { return SPX_TOPO + ctx_inline_altura(SPX_W, 0.0f); }
+static float expExtra(void) { float h = spxAltura() - SP_LINHA_SALVO; return (h > 0 ? h : 0) * ctx_inline_t(); }
 static float expExtraBloco(void) { return (spxAltura() + 8.0f) * ctx_inline_t(); }
-static void desenhaAcoesLinha(float x, float y, float a) {
-  float e = ctx_inline_t(), h = spxAltura();
-  float ca = e < 0.4f ? 0.0f : (e - 0.4f) / 0.6f;
-  GfxRect p = { x, y, SPX_W, h * (0.92f + 0.08f * e) };
-  if (e < 0.01f) return;
-  gfx_rect((GfxRect){ p.x - 24.0f, p.y - 6.0f, p.w + 48.0f, p.h + 54.0f }, 0, GFX_SOMBRA,
-           1.0f, 0, 0, 0.5f, 0, 0, 0, .36f * a * e);
-  gfx_cor(p, 32.0f / p.h, 0x0E / 255.0f, 0x0F / 255.0f, 0x12 / 255.0f, 0.8f * a * e);
-  gfx_anel(p, 32.0f / p.h, 1.0f, 1, 1, 1, 0.078f * a * e);
-  ctx_inline_desenhar(p.x, p.y, SPX_W, 0.0f, a * ca);
+static void desenhaCartaoMenu(const SPLinha *l, float x, float y, float a) {
+  float e = ctx_inline_t(), H = SP_LINHA_SALVO + (spxAltura() - SP_LINHA_SALVO) * e;
+  float ca = e < 0.45f ? 0.0f : (e - 0.45f) / 0.55f;
+  GfxRect c = { x, y, SPX_W, H };
+  gfx_cor(c, 26.0f / c.h, 0x1C / 255.0f, 0x22 / 255.0f, 0x2E / 255.0f, a);
+  gfx_anel(c, 26.0f / c.h, 1.0f, 1, 1, 1, 0.157f * a);
+  { GfxRecorteAnt ant = gfx_recorte_dentro(x, y, SPX_W, SPX_TOPO < H ? SPX_TOPO : H);
+    GfxRect arte = { x, y, SPX_W, SPX_TOPO + 30.0f };
+    const float pos[3] = { 0.0f, 0.32f, 0.7f };
+    const unsigned cor[3] = { 0x121926FFu, 0x121926EEu, 0x12192600u };
+    capaArte(arte, l->fundo[0] ? l->fundo : l->poster, 26.0f, a);
+    gfx_degrade((GfxRect){ x, y, SPX_W, SPX_TOPO }, 0.0f, 1, 3, pos, cor);
+    gfx_recorte_voltar(ant); }
+  { char meta[192];
+    TxtLinha t = txt_linha_corta(TXT_V2_36B, l->titulo, 255, 255, 255, 255, 400.0f);
+    if (l->progresso > 0 && l->txtRestante[0]) snprintf(meta, sizeof meta, "%s", l->txtRestante);
+    else if (l->ano > 0) snprintf(meta, sizeof meta, "%s · %d", i18n(tipoRotulo(l)), l->ano);
+    else snprintf(meta, sizeof meta, "%s", i18n(tipoRotulo(l)));
+    txt_desenhar_alpha(t, x + 30.0f, y + 37.0f, a);
+    txt_desenhar_alpha(txt_linha_corta(TXT_G18M, meta, 0xEB, 0xF0, 0xFB, 255, 400.0f), x + 30.0f, y + 88.0f, a);
+    if (l->progresso > 0) {
+      GfxRect tr = { x + 30.0f, y + 120.0f, 226.0f, 5.0f };
+      gfx_cor(tr, 0.5f, 1, 1, 1, 0.141f * a);
+      gfx_cor((GfxRect){ tr.x, tr.y, tr.w * (float)l->progresso / 100.0f, tr.h }, 0.5f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
+    } }
+  if (ca > 0.0f) ctx_inline_desenhar(x, y + SPX_TOPO, SPX_W, 0.0f, a * ca);
 }
-// Grade e paisagem: o bloco se abre logo abaixo da fila do cartao em foco (que
-// continua la, aceso), com a faixa de arte, as informacoes e as pilulas.
 static void desenhaBlocoAberto(int i, float dx, float y, float a) {
-  (void)i;
-  desenhaAcoesLinha(SP_X + dx + 32.0f, y + 8.0f, a);
+  desenhaCartaoMenu(&linhas[i], SP_X + dx + 32.0f, y + 8.0f, a);
 }
-
-static int linhaDono;
-static void desenhaLinha(int i, float dx, float y, float a);
-static void desenhaLinhaConteudo(int i, float dx, float y, float a) { linhaDono = 1; desenhaLinha(i, dx, y, a); linhaDono = 0; }
-// O cartao dono do menu (#2F3C61 com aro #A4BBFF a 21 %) e o painel embaixo.
 static void desenhaLinhaAberta(int i, float dx, float y, float a) {
-  GfxRect row = { SP_X + dx + 32.0f, y, 696.0f, SP_LINHA_SALVO };
-  gfx_cor(row, SP_LINHA_RAIO / row.h, 0x2F / 255.0f, 0x3C / 255.0f, 0x61 / 255.0f, a);
-  gfx_anel(row, SP_LINHA_RAIO / row.h, 1.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, 0.21f * a);
-  desenhaLinhaConteudo(i, dx, y, a);
-  desenhaAcoesLinha(SP_X + dx + 32.0f, y + SP_LINHA_SALVO + 8.0f, a);
+  desenhaCartaoMenu(&linhas[i], SP_X + dx + 32.0f, y, a);
 }
 
 // GRADE DE POSTERES: o cartaz e o titulo embaixo. A superficie so existe no
@@ -3696,6 +3703,7 @@ static void desenhaCelulaPaisagem(int i, float dx, float y, float a) {
 // quando foi salvo, ou o trilho fino com o que falta. Os SELOS em pilula
 // (tipo, ano, IMDb amarelo) sairam: o mockup escreve qualidade como texto, e
 // tres pilulas por linha eram o "menos polido" que o dono apontou.
+static int linhaDono;
 static void desenhaLinhaAberta(int i, float dx, float y, float a);
 static void desenhaBlocoAberto(int i, float dx, float y, float a);
 static void desenhaLinha(int i, float dx, float y, float a) {
@@ -6462,9 +6470,11 @@ static void desenharPainel(Uint32 agora) {
           if (!telefoneui_ativo() || !ctx_inline_painel_ativo())
 #endif
           ponteiro_alvo_faixa(ra.x, ra.y, ra.w, ra.h, listaTopo(), base, ponteiroTitulo, NULL, i, 0); }
-        if (estilo == SORG_ESTILO_GRADE) desenhaCelulaGrade(i, x, cy, a);
-        else if (estilo == SORG_ESTILO_PAISAGEM) desenhaCelulaPaisagem(i, x, cy, a);
-        else desenhaLinha(i, x, cy, a);
+        // Com o menu aberto (D2-05) os outros cartoes ficam a 66 %.
+        { float ai = (ex >= 0 && i != ex) ? a * (1.0f - 0.34f * ctx_inline_t()) : a;
+        if (estilo == SORG_ESTILO_GRADE) desenhaCelulaGrade(i, x, cy, ai);
+        else if (estilo == SORG_ESTILO_PAISAGEM) desenhaCelulaPaisagem(i, x, cy, ai);
+        else desenhaLinha(i, x, cy, ai); }
       }
       if (ex >= 0 && !lista) {
         float passo = estilo == SORG_ESTILO_GRADE ? SPG_PASSO : SPP_PASSO;
