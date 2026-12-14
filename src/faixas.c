@@ -107,6 +107,10 @@ static void exAbrir(void);
 static int exPagAtiva(void);
 static void exEvento(const SDL_Event *e);
 static void exPasso(Uint32 agora);
+// OK still held from the long press that opened a version's tracks: its
+// KEYDOWNs (repeats) are not a pick until that OK goes up.
+static int exOkPreso;
+static int exTeclaOk(SDL_Keycode k) { return k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE; }
 #if defined(NV_TPK) || defined(NV_WEBOS)
 #else
 static void exEpPreparar(void);
@@ -683,7 +687,7 @@ void faixas_abrir_em(int col) {
 #else
   volFoco = 0; velFoco = 0; noiteFoco = 0; sincEd = 0;
 #endif
-  exFechar();
+  exFechar(); exOkPreso = 0;
   foco[0] = video_audio_atual();
 #if defined(NV_TPK) || defined(NV_WEBOS)
 #else
@@ -2620,6 +2624,10 @@ void faixas_evento(const SDL_Event *e) {
     int r = legendasui_evento(e);
     if (r == LEGUI_FECHAR) aberta = 0;
     else if (r == LEGUI_ESTILO) coluna = FX_COL_ESTILO;
+    return;
+  }
+  if (!modo && exOkPreso && (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP) && exTeclaOk(e->key.keysym.sym)) {
+    if (e->type == SDL_KEYUP) exOkPreso = 0;
     return;
   }
   // "From another source": its pages take every key (and the hold of OK).

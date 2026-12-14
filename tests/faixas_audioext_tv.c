@@ -12,7 +12,11 @@
  *   2. UP/DOWN walk its rows, OK picks a version (audioext gets that URL);
  *   3. the sync editor: drawn, LEFT/RIGHT move the offset, Back cancels, OK keeps;
  *   4. back to the file's own audio;
- *   5. Back on the page returns to the audio rows; Back again closes the sheet.
+ *   5. Back on the page returns to the audio rows; Back again closes the sheet;
+ *   6. holding OK on a version opens its tracks (EXP_FAIXAS); with the tracks
+ *      read before OK goes up, OK's KEYDOWN repeats pick nothing; after the
+ *      KEYUP a fresh OK picks the focused track; Back and closing/reopening
+ *      the sheet with OK still held never leave the hold latched.
  * No rendering claim: text/rect calls are recorded, no GL. */
 #define NV_GL_COMPAT_H
 typedef unsigned int GLuint;
@@ -21,6 +25,7 @@ typedef unsigned int GLuint;
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "audioext.h"
 #include "audioextlista.h"
 #include "streams.h"
@@ -142,11 +147,10 @@ TxtLinha txt_linha_corta(TxtEstilo fonte, const char *t, int r, int g, int b, in
 void plrilha_pedir(const PlrIlhaPedido *p) { pedido = *p; pedidos++; }
 
 /* ctxlista.c's OK-hold, the key path only (no pointer, no long-press feedback). */
-#define EV_KEYUP 0x301
 void ctxhold_cancelar(CtxHold *h) { if (h) { h->armado = 0; h->longo = 0; } }
 int ctxhold_evento(CtxHold *h, const SDL_Event *e, int celulaAceita) {
   SDL_Keycode k;
-  if (!h || !e || (e->type != SDL_KEYDOWN && e->type != EV_KEYUP)) return CTXH_NADA;
+  if (!h || !e || (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP)) return CTXH_NADA;
   k = e->key.keysym.sym;
   if (k != SDLK_RETURN && k != SDLK_KP_ENTER) { if (e->type == SDL_KEYDOWN) ctxhold_cancelar(h); return CTXH_NADA; }
   if (e->type == SDL_KEYDOWN) {
@@ -159,7 +163,13 @@ int ctxhold_evento(CtxHold *h, const SDL_Event *e, int celulaAceita) {
   ctxhold_cancelar(h);
   return CTXH_TOQUE;
 }
-int ctxhold_passo(CtxHold *h, Uint32 agora, int feedback) { (void)h; (void)agora; (void)feedback; return 0; }
+/* The hold crossing its threshold (ctxlista.c: NV_HOLD_MS of the OK still down). */
+int ctxhold_passo(CtxHold *h, Uint32 agora, int feedback) {
+  (void)feedback;
+  if (!h || !h->armado || h->longo) return 0;
+  if (agora - h->desde >= NV_HOLD_MS) { h->longo = 1; return 1; }
+  return 0;
+}
 
 /* --- The rest of the app faixas.c links to: inert (declarations from the src headers) --- */
 #pragma GCC diagnostic push
@@ -304,11 +314,17 @@ static void quadro(void) {
   if (!pedido.corpo) return;
   pedido.corpo((GfxRect){ 100, 100, pedido.w, pedido.h }, 1.0f, pedido.u);
 }
+static void evento(Uint32 tipo, SDL_Keycode k, int repeat) {
+  SDL_Event ev;
+  memset(&ev, 0, sizeof ev);
+  ev.type = tipo; ev.key.keysym.sym = k; ev.key.repeat = (Uint8)repeat;
+  faixas_evento(&ev);
+}
 static void tecla(SDL_Keycode k) {
   SDL_Event ev;
   memset(&ev, 0, sizeof ev);
   ev.type = SDL_KEYDOWN; ev.key.keysym.sym = k; faixas_evento(&ev);
-  ev.type = EV_KEYUP; faixas_evento(&ev);
+  ev.type = SDL_KEYUP; faixas_evento(&ev);
 }
 
 static void mk_src(int i, const char *url, const char *rotulo, const char *lingua, int codec) {
@@ -342,6 +358,45 @@ static int focarLinha(int tipo, const char *cod) {
     tecla(SDLK_DOWN);
   }
   return 0;
+}
+
+/* The tracks of a version, as the converter's header read returns them. */
+static int sondaFalsa(const char *url, const char *cab, AudioExtFaixa *out, int max) {
+  (void)url; (void)cab;
+  if (max < 2) return 0;
+  memset(out, 0, 2 * sizeof *out);
+  out[0].stream = 1; out[0].canais = 6; snprintf(out[0].codec, sizeof out[0].codec, "eac3");
+  snprintf(out[0].idioma, sizeof out[0].idioma, "pol");
+  out[1].stream = 2; out[1].canais = 2; snprintf(out[1].codec, sizeof out[1].codec, "aac");
+  snprintf(out[1].idioma, sizeof out[1].idioma, "eng");
+  return 2;
+}
+/* The sheet on the other source's page, on its first version (the Polish page on the TV). */
+static int abrirPagina(void) {
+  faixas_abrir_em(0);
+  quadro();
+#if defined(NV_WEBOS)
+  if (!focarLinha(FXA_IDIOMA, "pl")) return 0;
+#else
+  if (!focarLinha(FXA_ENTRADA, NULL)) return 0;
+#endif
+  tecla(SDLK_RETURN);
+  while (exPagAtiva() && exFoco > 0) tecla(SDLK_UP);
+  return exPagAtiva() && exPag == EXP_LISTA && exCandDaLinha(exFoco) != NULL;
+}
+/* OK down and held past the threshold, frame by frame (no KEYUP). */
+static int segurarOk(void) {
+  evento(SDL_KEYDOWN, SDLK_RETURN, 0);
+  for (int i = 0; i < 200 && exPag == EXP_LISTA; i++) quadro();
+  return exPag == EXP_FAIXAS;
+}
+/* The header read lands (its thread) while OK is still held. */
+static int esperarFaixas(void) {
+  for (int i = 0; i < 2000 && exFxN == -2; i++) { usleep(1000); quadro(); }
+  return exFxN == 2;
+}
+static void repetirOk(int n) {
+  for (int i = 0; i < n; i++) { evento(SDL_KEYDOWN, SDLK_RETURN, 1); quadro(); }
 }
 
 int main(void) {
@@ -469,6 +524,59 @@ int main(void) {
     tecla(SDLK_ESCAPE);
     CHECA(!aberta, "Back again closes the sheet"); }
   OK("5. Back leaves the page for the audio rows, Back again closes");
+
+  /* 6. Hold OK on a version: its tracks; the held OK's repeats pick nothing. */
+  audioext_limpar();
+  audioext_definir_sonda(sondaFalsa);
+  { unsigned pedido0;
+    char quer[sizeof sources[0].url];
+    CHECA(abrirPagina(), "the other source's page, on a version");
+    { const Stream *st = extFonteIdx(exCandDaLinha(exFoco)->indice);
+      snprintf(quer, sizeof quer, "%s", st ? st->url : "(none)"); }
+    CHECA(segurarOk(), "holding OK past the threshold opens the version's tracks (EXP_FAIXAS)");
+    CHECA(esperarFaixas(), "the tracks are read while OK is still held (%d)", exFxN);
+    CHECA(exFxFoco == 0, "the tracks page opens on the first track");
+    pedido0 = audioext_pedido_geracao();
+    repetirOk(6);
+    CHECA(aberta && exPag == EXP_FAIXAS && !audioext_url()[0] && audioext_pedido_geracao() == pedido0,
+          "the held OK's repeats pick nothing (open %d, page %d, url '%s')", aberta, exPag, audioext_url());
+    OK("6a. hold OK -> tracks read -> KEYDOWN repeats: still on the tracks, nothing picked");
+    evento(SDL_KEYUP, SDLK_RETURN, 0);
+    CHECA(aberta && exPag == EXP_FAIXAS && !audioext_url()[0], "letting OK go picks nothing either");
+    tecla(SDLK_DOWN);
+    CHECA(exFxFoco == 1, "DOWN moves to the second track");
+    tecla(SDLK_RETURN);
+    CHECA(!aberta && !exPagAtiva() && !strcmp(audioext_url(), quer),
+          "after the KEYUP a fresh OK picks the focused track (url '%s', wanted '%s')", audioext_url(), quer);
+    OK("6b. KEYUP, then a fresh OK picks the focused track and closes"); }
+
+  /* 6c. Back while OK is held: the repeats pick nothing on the list either; after the KEYUP OK works. */
+  audioext_limpar();
+  { char quer[sizeof sources[0].url];
+    CHECA(abrirPagina(), "the page again");
+    { const Stream *st = extFonteIdx(exCandDaLinha(exFoco)->indice);
+      snprintf(quer, sizeof quer, "%s", st ? st->url : "(none)"); }
+    CHECA(segurarOk() && esperarFaixas(), "held: the tracks again");
+    tecla(SDLK_ESCAPE);
+    CHECA(aberta && exPag == EXP_LISTA, "Back (OK still held): the versions list");
+    repetirOk(4);
+    CHECA(aberta && exPag == EXP_LISTA && !audioext_url()[0], "the held OK's repeats pick no version on the list");
+    evento(SDL_KEYUP, SDLK_RETURN, 0);
+    tecla(SDLK_RETURN);
+    CHECA(!aberta && !strcmp(audioext_url(), quer), "after the KEYUP a fresh OK on the list picks the version ('%s')", audioext_url());
+    OK("6c. Back with OK held: repeats ignored, KEYUP releases, fresh OK picks"); }
+
+  /* 6d. The sheet closed and reopened before the KEYUP: nothing stays latched. */
+  audioext_limpar();
+  CHECA(abrirPagina(), "the page again");
+  CHECA(segurarOk() && esperarFaixas(), "held: the tracks again");
+  tecla(SDLK_ESCAPE); tecla(SDLK_ESCAPE); tecla(SDLK_ESCAPE);
+  CHECA(!aberta, "Back, Back, Back (OK still held): the sheet closes");
+  CHECA(abrirPagina(), "reopened without the KEYUP: OK opens the page (not swallowed)");
+  tecla(SDLK_RETURN);
+  CHECA(!aberta && audioext_url()[0], "and a fresh OK picks the version ('%s')", audioext_url());
+  OK("6d. closed and reopened before the KEYUP: OK works at once");
+  audioext_definir_sonda(NULL);
 
   audioext_limpar();
   printf("faixas_audioext_tv [" VARIANTE "]: all checks passed\n");

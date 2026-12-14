@@ -413,6 +413,8 @@ static void exEvento(const SDL_Event *e) {
     }
   }
   if (e->type != SDL_KEYDOWN) return;
+  // A held OK's repeat never picks a track (the tracks page opens under it).
+  if (exPag == EXP_FAIXAS && e->key.repeat && exTeclaOk(e->key.keysym.sym)) return;
   exTecla(e->key.keysym.sym);
 }
 // Per frame: the hold crossing its threshold, and the header read coming back.
@@ -422,7 +424,7 @@ static void exPasso(Uint32 agora) {
 #else
   if (exEpDe && agora - exEpDe >= EX_EP_ESPERA_MS) { exEpDe = 0; exEpPedir(); extMontar(1); }
 #endif
-  if (exPag == EXP_LISTA && ctxhold_passo(&exHold, agora, 1)) exAbrirFaixas();
+  if (exPag == EXP_LISTA && ctxhold_passo(&exHold, agora, 1)) { exOkPreso = 1; exAbrirFaixas(); }
   if (exPag == EXP_FAIXAS && exFxN == -2 && exFxDe && agora - exFxDe >= AUDIOEXT_ESPERA_MS) {
     const Stream *st = extFonteIdx(exFxCand.indice);
     exFxDe = 0;
