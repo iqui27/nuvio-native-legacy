@@ -9136,7 +9136,7 @@ void app_shot_abrir_amigo(const char *pessoaId) {
 // de outro fluxo (Home, outro titulo, outro perfil) nunca abre a folha VOD.
 static int guiaVodIdx = -1, guiaVodT, guiaVodE;
 static uint64_t guiaVodPerfil;
-static char guiaVodAlvo[64], guiaVodTipo[16];
+static char guiaVodAlvo[64], guiaVodBase[64], guiaVodTipo[16];
 // Filme e serie com o mesmo id Xtream ("g5-xtream:77") sao titulos distintos;
 // um tipo incerto (anime, legado) casa com qualquer um. "show" (Trakt) e
 // "series" sao o mesmo tipo: o filme de mesmo id nunca reaproveita o slot dele.
@@ -9221,9 +9221,12 @@ static void guiaTocarVod(const CatItem *origem, const char *url) {
       snprintf(alvo, sizeof alvo, "%s", explicito);
   }
   if (!alvo[0]) snprintf(alvo, sizeof alvo, "%s", item.imdb);
-  guiaVodIdx = index; guiaVodT = t; guiaVodE = e;
+  // O par T/E e o que o PLAYER guarda (a serie sem temporada entra como T1:E1),
+  // nao o pedido: a V-19 compara com player_episodio_atual.
+  guiaVodIdx = index; player_episodio_atual(&guiaVodT, &guiaVodE);
   guiaVodPerfil = nv_perfil_sessao_ler();
   snprintf(guiaVodAlvo, sizeof guiaVodAlvo, "%s", alvo);
+  snprintf(guiaVodBase, sizeof guiaVodBase, "%s", item.imdb);
   snprintf(guiaVodTipo, sizeof guiaVodTipo, "%s", item.tipo);
   stream_definir_alvo(alvo);
   addons_definir_origem(guia_vod_origem(item.origem)); addons_buscar(alvo, item.tipo); addons_definir_origem(NULL);
@@ -9232,13 +9235,15 @@ static void guiaTocarVod(const CatItem *origem, const char *url) {
 // V-19: a lista do titulo que o Guia pediu chegou com a escolha manual
 // ligada — a folha abre no modo VOD (VM13) em vez da folha do player.
 static int guiaFolhaVod(void) {
-  int t = 0, e = 0, alvo = guiaVodIdx;
+  int t = 0, e = 0, pedido = guiaVodIdx;
   const CatItem *c;
   guiaVodIdx = -1;
-  if (alvo < 0 || player_indice() != alvo || !nv_perfil_sessao_atual(guiaVodPerfil) ||
+  // O slot do titulo vivo muda quando o catalogo remonta (player_indice): vale
+  // a identidade (id base + tipo), nao o indice guardado no pedido.
+  if (pedido < 0 || !nv_perfil_sessao_atual(guiaVodPerfil) ||
       !stream_lista_do_alvo(guiaVodAlvo)) return 0;
-  c = cat_item(alvo);
-  if (!c || !guiaTipoCasa(c->tipo, guiaVodTipo)) return 0;
+  c = cat_item(player_indice());
+  if (!c || !idbase_mesmo(c->imdb, guiaVodBase) || !guiaTipoCasa(c->tipo, guiaVodTipo)) return 0;
   player_episodio_atual(&t, &e);
   if (t != guiaVodT || e != guiaVodE) return 0;
   return g5ui_fontes_vod_atual();
@@ -10805,6 +10810,9 @@ void app_atualizar(float dt, Uint32 agora) {
     if (aguardandoFonte != 2 && travaui_pediu_reproduzir_fora(&fIdx, &fT, &fE)) {
       if (guiaTrava.ativa && fIdx == guiaTrava.index && fT == guiaTrava.t && fE == guiaTrava.e &&
           nv_perfil_sessao_atual(guiaTrava.perfil)) {
+        // O desbloqueio vale so para este pedido do Guia: sem consumir o
+        // «ultimo liberado», o Play da ficha de OUTRO titulo o herdaria.
+        (void)travaui_ultimo_liberado(NULL, NULL, NULL);
         guiaTrava.ativa = 0;
         guiaTocarVod(&guiaTrava.item, guiaTrava.url);
       } else if (fIdx >= 0 && abrirPorIndice(fIdx)) {
