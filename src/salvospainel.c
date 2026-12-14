@@ -159,13 +159,13 @@ static int spComKicker;
 #define SP_BARRA_LABEL_GAP 14.0f
 #define SP_BARRA_H       5.0f
 // A LINHA DA ILHA (ver linhaIlhaRet e andaresIlha, mais abaixo).
-#define SPI_H         114.0f   // 18 + 29 + 4 + 23 + 4 + 18 + 18
+#define SPI_H         105.0f   // phv02: 12,5 + 27 + 5 + 24 + 5 + 19 + 12,5
 #define SPI_H2         92.0f   // dois andares: 18 + 29 + 4 + 23 + 18
-#define SPI_AV         52.0f
-#define SPI_AV_GAP     18.0f
-#define SPI_CAP_W      52.0f
-#define SPI_CAP_H      76.0f
-#define SPI_CAP_RAIO    9.0f
+#define SPI_AV         48.0f   /* phv02: avatar 48 */
+#define SPI_AV_GAP     16.0f   /* texto em x1230 */
+#define SPI_CAP_W      62.0f   /* phv02: poster 62x93, raio 10 */
+#define SPI_CAP_H      93.0f
+#define SPI_CAP_RAIO   10.0f
 // A RECOMENDACAO E UM CARTAO DEITADO (dono, F08): arte 16:9 na altura da capa.
 #define SPI_CAPD_W    135.0f
 #define SPI_FG_R 243
@@ -3377,15 +3377,17 @@ static float nomeVerbo(const char *nome, const char *verbo, float x, float y, fl
 // faltam andares (o mockup centra o bloco ao lado do rosto, align-items).
 static void andaresIlha(float tx, float y, float h, float larg, float v, float a,
                         const char *nome, const char *verbo, const char *l2, const char *l3) {
-  float bloco = 29.0f + (l2 && l2[0] ? 27.0f : 0.0f) + (l3 && l3[0] ? 22.0f : 0.0f);
+  // phv02: nome 22/700 + verbo, titulo 20/500 branco, hora 16/400 #999EAC;
+  // andares de 27/24/19 com 5 entre eles, bloco centrado na linha.
+  float bloco = 27.0f + (l2 && l2[0] ? 29.0f : 0.0f) + (l3 && l3[0] ? 24.0f : 0.0f);
   float ty = y + (h - bloco) * 0.5f;
   nomeVerbo(nome, verbo, tx, ty, larg, v, a);
-  ty += 29.0f + 4.0f;
+  ty += 27.0f + 5.0f;
   if (l2 && l2[0]) {
-    txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB, l2, larg), tx, ty, a * 0.62f);
-    ty += 23.0f + 4.0f;
+    txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB, l2, larg), tx, ty, a);
+    ty += 24.0f + 5.0f;
   }
-  if (l3 && l3[0]) txt_desenhar_alpha(txtIlha(TXT_ILHA_HORA, l3, larg), tx, ty, a * 0.38f);
+  if (l3 && l3[0]) txt_desenhar_alpha(txtIlha(TXT_ILHA_HORA, l3, larg), tx, ty, a * 0.62f);
 }
 // O ROSTO: a foto, ou o disco na cor da pessoa com a inicial em 20 bold
 // (".av" do mockup). rec_avatar desenha a inicial no CALLOUT de 28, grande
