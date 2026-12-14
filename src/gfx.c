@@ -3978,6 +3978,118 @@ int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
   return 1;
 }
 
+// --- FLUXO 04 · D8-11..14: o fluxo de luz do Sense (sense-personal-stream-v1)
+// Porte do shader da prancha (NEYGp/shaders/sense-personal-stream-v1.glsl):
+// o UV vem do proprio retangulo (v = 0 no topo, o "y = 1 - uv.y" do canvas),
+// nao do gl_FragCoord, e um canto arredondado em pixels recorta a forma.
+// field 0 = cabecalho (cor com alfa); 1 = preenchimento opaco do campo.
+static GLuint fluxoProg, fluxoVbo;
+static GLint fluxoTela, fluxoTam, fluxoRaio, fluxoT, fluxoField, fluxoAlfa;
+static int fluxoFalhou;
+static const char *FLUXO_VS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\nprecision highp float;\n#endif\n"
+  "attribute vec2 aPos;\nattribute vec2 aUv;\nvarying vec2 vUv;\n"
+  "uniform vec2 uTela;\n"
+  "void main(){ vUv = aUv; gl_Position = vec4(aPos.x/uTela.x*2.0-1.0, 1.0-aPos.y/uTela.y*2.0, 0.0, 1.0); }\n";
+static const char *FLUXO_FS =
+  NV_GLSL_PREFIXO
+  "#ifdef GL_ES\nprecision highp float;\n#endif\n"
+  "varying vec2 vUv;\n"
+  "uniform vec2 uTam;\nuniform float uRaio;\nuniform float uT;\nuniform float uField;\nuniform float uAlfa;\n"
+  "void main(){\n"
+  "float x=vUv.x,y=vUv.y,t=uT;\n"
+  "vec2 p=vUv*uTam; vec2 q=abs(p-uTam*0.5)-(uTam*0.5-vec2(uRaio));\n"
+  "float sd=length(max(q,0.0))+min(max(q.x,q.y),0.0)-uRaio; float m=clamp(0.5-sd,0.0,1.0);\n"
+  "float z=5.4*x+1.4*sin(4.*y+.72*t)+.95*sin(3.*x-t)+t*.58;\n"
+  "vec3 blue=vec3(.18,.47,1.),mint=vec3(.09,.89,1.),pink=vec3(1.,.29,.65),iris=vec3(.61,.36,1.);\n"
+  "vec3 col=mix(blue,iris,.5+.5*cos(z));\n"
+  "col=mix(col,mint,.85*smoothstep(.02,1.,sin(z+.36*cos(t))));\n"
+  "col=mix(col,pink,.91*smoothstep(.18,1.,sin(z-2.99)));\n"
+  "if(uField>.5){\n"
+  "float r=x*4.6+1.15*sin(3.3*y+1.45*t)+.62*cos(4.3*x-t)-1.5*t;\n"
+  "col=mix(blue,iris,.5+.5*sin(r));\n"
+  "col=mix(col,mint,.8*smoothstep(-.3,1.,cos(r+.7)));\n"
+  "col=mix(col,pink,.83*smoothstep(-.1,1.,cos(r-2.45)));\n"
+  "float k=.36+.23*smoothstep(.24,.52,abs(y-.5))+.16*x*x;\n"
+  "gl_FragColor=vec4(vec3(.038,.052,.136)+col*k,m*uAlfa);\n"
+  "}else{\n"
+  "float a=.48+.10*sin(7.*x+t)+.075*cos(x*9.-.85*t);\n"
+  "float b=.46+.15*sin(x*6.-t*.72)+.045*sin(x*13.+t);\n"
+  "float f=0.;\n"
+  "for(int i=0;i<12;i++){ float kk=float(i)/11.; float line=mix(a,b,kk)+.035*sin(kk*3.14)*sin(x*10.+t);\n"
+  "  float d=abs(y-line); f+=.078*exp(-d*164.)+.025*exp(-d*21.); }\n"
+  "float g=exp(-abs(y-a)*6.5)*.19;\n"
+  "float al=(g+f)*smoothstep(.42,.86,x)+.10*(1.-y);\n"
+  "al=clamp(al,0.,.94)*(1.-smoothstep(.75,1.,y));\n"
+  "gl_FragColor=vec4(col,al*m*uAlfa);\n"
+  "}\n}\n";
+static int fluxoMontar(void) {
+  if (fluxoProg) return 1;
+  if (fluxoFalhou) return 0;
+  GLuint vs = compila(GL_VERTEX_SHADER, FLUXO_VS);
+  GLuint fs = compila(GL_FRAGMENT_SHADER, FLUXO_FS);
+  GLuint p = glCreateProgram();
+  GLint ok = 0;
+  glAttachShader(p, vs); glAttachShader(p, fs);
+  glBindAttribLocation(p, 0, "aPos"); glBindAttribLocation(p, 1, "aUv");
+  linkOcorreu = 1;
+  glLinkProgram(p);
+  glGetProgramiv(p, GL_LINK_STATUS, &ok);
+  glDeleteShader(vs); glDeleteShader(fs);
+  if (!ok) {
+    char log[700];
+    glGetProgramInfoLog(p, 700, NULL, log);
+    printf("gfx link fluxo sense: %s\n", log);
+    glDeleteProgram(p);
+    fluxoFalhou = 1;
+    return 0;
+  }
+  fluxoProg = p;
+  fluxoTela = glGetUniformLocation(p, "uTela");
+  fluxoTam = glGetUniformLocation(p, "uTam");
+  fluxoRaio = glGetUniformLocation(p, "uRaio");
+  fluxoT = glGetUniformLocation(p, "uT");
+  fluxoField = glGetUniformLocation(p, "uField");
+  fluxoAlfa = glGetUniformLocation(p, "uAlfa");
+  progAtual = -1;
+  if (!fluxoVbo) glGenBuffers(1, &fluxoVbo);
+  return 1;
+}
+int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a) {
+  float raio = raioPx;
+  if (a <= 0.001f || gfx_opacidade_grupo <= 0.0f || r.w < 1.0f || r.h < 1.0f) return 1;
+  GFX_TR_RECT(r.x, r.y, r.w, r.h);
+  if (escAtiva != 1.0f) { r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; raio *= escAtiva; }
+  if (dinPendente) dinDescarregar();
+  if (ambPendente) gfx_ambiente_descarregar();
+  if (!fluxoMontar()) return 0;
+  gfx_n_rect++;
+  glUseProgram(fluxoProg);
+  progAtual = -1;
+  gfx_n_prog++;
+  glUniform2f(fluxoTela, uTelaW, uTelaH);
+  glUniform2f(fluxoTam, r.w, r.h);
+  glUniform1f(fluxoRaio, raio);
+  glUniform1f(fluxoT, fase);
+  glUniform1f(fluxoField, field ? 1.0f : 0.0f);
+  glUniform1f(fluxoAlfa, a * gfx_opacidade_grupo);
+  glBindBuffer(GL_ARRAY_BUFFER, fluxoVbo);
+  glEnableVertexAttribArray(1);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)0);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * (GLsizei)sizeof(GLfloat), (const void *)(2 * sizeof(GLfloat)));
+  { float x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
+    GLfloat v[24] = { x0, y0, 0, 0,  x1, y0, 1, 0,  x0, y1, 0, 1,
+                      x1, y0, 1, 0,  x1, y1, 1, 1,  x0, y1, 0, 1 };
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof v, v, GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, 6); }
+  glDisableVertexAttribArray(1);
+  glBindBuffer(GL_ARRAY_BUFFER, quadVbo);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
+  ambIntacta = 0;
+  return 1;
+}
+
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
   gfx_rect(r, 0, GFX_COR, 0, 0, 0, raio, cr, cg, cb, ca);
 }

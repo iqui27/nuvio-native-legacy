@@ -960,6 +960,10 @@ void gfx_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float ca
 // 0 = de cima para baixo (rotation 180 do Pencil), 1 = da esquerda para a
 // direita (rotation 270). `raioPx` em pixels de layout (0 = canto vivo). Antes
 // da primeira parada vale a cor dela; depois da ultima, a da ultima.
+// Fluxo 04 D8-11..14: o fluxo de luz do Sense (sense-personal-stream-v1).
+// `fase` = seed + segundos*(1-still)*0.58; field 0 = cabecalho, 1 = campo
+// opaco. Canto em pixels. 0 = o shader nao montou (use o fundo estatico).
+int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a);
 void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n,
                  const float *pos, const unsigned *cor);
 // box-shadow: `card` e o retangulo da peca, `dx`/`dy` o offset e `blur` o
