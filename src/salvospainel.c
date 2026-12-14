@@ -108,13 +108,13 @@
 // Keep the summary and title below the top tab row.
 // D1 DA PRANCHA (VdQGs; dono, 14/12/2026): kicker e titulo no topo, as abas
 // em icones NA MESMA LINHA do titulo, alinhadas a direita.
-#define SP_KICK_Y      (SP_Y + 30.0f)
-#define SP_TIT_Y       (SP_Y + 54.0f)
+#define SP_KICK_Y      (SP_Y + 14.0f)
+#define SP_TIT_Y       (SP_Y + 37.0f)   /* MCmkG: titulo em y77 */
 // ABAS. Elas so existem quando o servico de recomendacoes foi compilado
 // (recomenda_ativo); sem ele o painel e exatamente o que era, sem uma linha a
 // mais de cromo para uma funcao que nao existe naquele pacote.
 // Keep all destinations and tab editing in the same navigation order.
-#define SP_ABAS_Y      (SP_Y + 52.0f)
+#define SP_ABAS_Y      (SP_Y + 35.0f)   /* MCmkG: pilula em y75, 50 de altura */
 #define SP_ABAS_H        52.0f
 #define SP_ABAS_X       42.0f
 // AR DO FOCO entre o recorte da lista e a primeira linha. A superficie da linha
@@ -126,7 +126,7 @@
 // da linha focada. O recorte fica 12 px abaixo das abas, e o conteudo nasce
 // em 217 do topo do painel, onde o mockup poe a lista.
 #define SP_FOCO_AR      14.0f
-#define SP_LISTA_Y     (SP_Y + 146.0f - SP_FOCO_AR)
+#define SP_LISTA_Y     (SP_Y + 142.0f - SP_FOCO_AR)   /* conteudo em y182 */
 #define SP_LISTA_BASE  (SP_Y + SP_H - 24.0f)
 // A LINHA DE SALVOS: cartaz 2:3 de 64x96 com 18 px de recuo em cima e
 // embaixo, a mesma altura de ritmo das linhas do feed (capa 52x76 e 114). O
@@ -3995,102 +3995,56 @@ static void ponteiroLinhaAba(int i, int b) {
 // de botao). O NOME da aba aberta e o titulo grande; as outras se leem pelo
 // icone e pela posicao. No fim, o lapis (Editar). Sem animacao de cor de
 // proposito: a cor faz parte da chave do cache de linhas de text.c.
+// BARRA DE ABAS DA PRANCHA (D1/D8-11, MCmkG): pilula de 50 de altura com 5 de
+// margem, itens de 44x40 a 2 px um do outro, icones de 21 (a marca do Sense em
+// 24), aba ativa num disco #2F3C61 com aro #A4BBFF discreto. Sem cor de
+// realce; com o foco na barra o item ativo ganha o aro claro de 2 px.
+#define D1_ITEM_W 44.0f
+#define D1_ITEM_H 40.0f
+#define D1_GAP     2.0f
+#define D1_PAD     5.0f
+static int abasD1N(void) {
+  int n = 1;   /* o lapis */
+  for (int pos = 0; pos < SP_ABA_N; pos++) if (abaNaFaixa(abaOrdem[pos])) n++;
+  return n;
+}
+static float abasLarguraD1(void) {
+  int n = abasD1N();
+  return D1_PAD * 2.0f + (float)n * D1_ITEM_W + (float)(n - 1) * D1_GAP;
+}
 static void desenhaAbas(float dx, float a, float larguraDisp) {
-  float ar, ag, ab, w0;
-  int pos, todosTextos = 1, todas = 1;
-  float x;
-  // Sempre icones; so a aba ativa leva a contagem (prancha D1).
-  (void)larguraDisp; todosTextos = 0; todas = 0;
-  w0 = abasLarguraModo(todas, todosTextos);
-  x = SP_X + dx + SP_W - 32.0f - w0;   // alinhada a direita (32 da borda, MCmkG)
-  ajustes_acento(&ar, &ag, &ab);
-  { GfxRect caixa = { x, SP_ABAS_Y, w0, SP_ABAS_H };
-    if (ajustes_vidro()) gfx_cor(caixa, 0.5f, 1, 1, 1, .06f * a);
-    else gfx_cor(caixa, 0.5f, .113f, .118f, .137f, a); }
-  x += SP_SEG_PAD;
-  { float xs = x;
-    for (pos = 0; pos < SP_ABA_N; pos++) {
-      int i = abaOrdem[pos];
-      TxtLinha num;
-      float w;
-      if (!abaNaFaixa(i)) continue;
-      w = segLarguraModo(i, &num, 255, todas || i == aba, 0);   /* D1: so icone */
-      if (i == aba) {
-        GfxRect p;
-        pilAlvoX = xs; pilAlvoW = w;
-        if (!pilIni) { pilX = pilAlvoX; pilW = pilAlvoW; pilXv = pilWv = 0.0f; pilIni = 1; }
-        p = (GfxRect){ pilX, SP_ABAS_Y + SP_SEG_PAD, pilW, SP_ABAS_H - SP_SEG_PAD * 2.0f };
-        if (foco == SP_FOCO_ABAS && !editLapis) {
-          if (ajustes_vidro()) gfx_vidro_pilula_cheia(p, 0.5f, 1.0f, a);
-          else { botao_luz(p, .55f, a); gfx_cor(p, 0.5f, ar, ag, ab, a); }
-        } else {
-          // Aba ativa sem foco: pilula cheia em indigo (prancha D1/D8-11).
-          gfx_cor(p, 0.5f, 0.24f, 0.33f, 0.62f, a);
-        }
-      }
-      xs += w + SP_SEG_VAO;
-    } }
-  for (pos = 0; pos <= SP_ABA_N; pos++) {
+  (void)larguraDisp;
+  const float w0 = abasLarguraD1(), h0 = 50.0f;
+  const float x0 = SP_X + dx + SP_W - 32.0f - w0, y0 = SP_ABAS_Y;
+  GfxRect caixa = { x0, y0, w0, h0 };
+  gfx_cor(caixa, 0.5f, 0.031f, 0.043f, 0.063f, 0.37f * a);
+  gfx_anel(caixa, 0.5f, 1.0f, 1, 1, 1, 0.078f * a);
+  float x = x0 + D1_PAD;
+  for (int pos = 0; pos <= SP_ABA_N; pos++) {
     int lapis = (pos == SP_ABA_N);
     int i = lapis ? -1 : abaOrdem[pos];
+    if (!lapis && !abaNaFaixa(i)) continue;
     int ativa = !lapis && i == aba;
     int focada = foco == SP_FOCO_ABAS && (lapis ? editLapis : (ativa && !editLapis));
-    int cor = focada ? ajustes_tinta_foco() : 255;
-    int mostraTxt = 0;   /* D1: so icones */
-    float alfaTxt = focada || ativa ? 1.0f : 0.55f;
-    TxtLinha num;
-    float w, ic, baseW = 0.0f;
-    GfxRect p;
-    if (!lapis && !abaNaFaixa(i)) continue;
-    w = lapis ? SP_SEG_LAPIS : segLarguraModo(i, &num, cor, todas || ativa, mostraTxt);
-    if (lapis) num.w = 0;
-    p = (GfxRect){ x, SP_ABAS_Y + SP_SEG_PAD, w, SP_ABAS_H - SP_SEG_PAD * 2.0f };
-    if (spPont) ponteiro_alvo(p.x, SP_ABAS_Y, p.w, SP_ABAS_H, ponteiroAbasFoco,
+    GfxRect p = { x, y0 + D1_PAD, D1_ITEM_W, D1_ITEM_H };
+    if (spPont) ponteiro_alvo(p.x, y0, p.w, h0, ponteiroAbasFoco,
                               lapis ? ponteiroLapisAbrir : ponteiroAbaAbrir, i, lapis);
-    if (focada && lapis) {
-      if (ajustes_vidro()) gfx_vidro_pilula_cheia(p, 0.5f, 1.0f, a);
-      else { botao_luz(p, .55f, a); gfx_cor(p, 0.5f, ar, ag, ab, a); }
+    if (ativa) {
+      pilAlvoX = p.x; pilAlvoW = p.w;
+      if (!pilIni) { pilX = pilAlvoX; pilW = pilAlvoW; pilXv = pilWv = 0.0f; pilIni = 1; }
+      GfxRect d = { pilX, p.y, pilW, p.h };
+      gfx_cor(d, 0.5f, 0.184f, 0.235f, 0.380f, a);
+      gfx_anel(d, 0.5f, 1.0f, 0.643f, 0.733f, 1.0f, 0.21f * a);
+      if (focada) gfx_anel(d, 0.5f, 2.0f, 0.918f, 0.941f, 1.0f, a);
+    } else if (focada) {
+      gfx_cor(p, 0.5f, 0.173f, 0.224f, 0.337f, a);
+      gfx_anel(p, 0.5f, 2.0f, 0.918f, 0.941f, 1.0f, a);
     }
-    ic = (float)cor / 255.0f;
-    if (lapis) gfx_icone((GfxRect){ x + SP_SEG_PX, p.y + (p.h - SP_SEG_ICO) * 0.5f, SP_SEG_ICO, SP_SEG_ICO },
-                         "aj_pencil", ic, ic, ic, a * alfaTxt);
-    else if (mostraTxt) {
-      TxtLinha label = txt_linha(TXT_ILHA_SEG, i18n(rotuloAba(i)), cor, cor, cor, 255);
-      baseW = (float)label.w;
-      txt_desenhar_alpha(label, x + SP_SEG_PX, p.y + (p.h - label.h) * .5f, a * alfaTxt);
-    } else {
-      baseW = 20.0f;
-      if (i == SP_ABA_SENSE) senseMarca((GfxRect){ x + SP_SEG_PX - 2.0f, p.y + (p.h - 24.0f) * 0.5f, 24.0f, 24.0f }, a);
-      else gfx_icone((GfxRect){ x + SP_SEG_PX, p.y + (p.h - 20.0f) * 0.5f, 20.0f, 20.0f },
-                     iconeAba(i), ic, ic, ic, a * alfaTxt);
-    }
-    if (num.w > 0) {
-      int novo = 0, n = contaDaAba(i, &novo);
-      char b[16];
-      snprintf(b, sizeof b, "%d", n > 99 ? 99 : n);
-      if (novo) {
-        float pw = fmaxf(22.0f, (float)num.w + 12.0f), ph = 22.0f;
-        float px = x + SP_SEG_PX + baseW + SP_SEG_NUM;
-        float py = p.y + (p.h - ph) * 0.5f;
-        if (focada || (ativa && ajustes_foco_acento())) {
-          gfx_cor((GfxRect){ px, py, pw, ph }, 0.5f, ic, ic, ic, 0.20f * a);
-          num = txt_linha(TXT_ILHA_NUM, b, cor, cor, cor, 255);
-        } else {
-          int tf = ajustes_tinta_foco();
-          gfx_cor((GfxRect){ px, py, pw, ph }, 0.5f, ar, ag, ab, 0.95f * a);
-          num = txt_linha(TXT_ILHA_NUM, b, tf, tf, tf, 255);
-        }
-        txt_desenhar_alpha(num, px + (pw - (float)num.w) * 0.5f,
-                           py + (ph - (float)num.h) * 0.5f, a);
-      } else {
-        if (focada || (ativa && ajustes_foco_acento()))
-          num = txt_linha(TXT_ILHA_NUM, b, cor, cor, cor, 255);
-        txt_desenhar_alpha(num, x + SP_SEG_PX + baseW + SP_SEG_NUM,
-                           p.y + (p.h - num.h) * 0.5f,
-                           a * (focada || (ativa && ajustes_foco_acento()) ? 0.7f : 0.45f));
-      }
-    }
-    x += w + SP_SEG_VAO;
+    float c = ativa || focada ? 0.96f : 0.706f, cg = ativa || focada ? 0.96f : 0.737f, cb = ativa || focada ? 0.98f : 0.792f;
+    if (i == SP_ABA_SENSE) senseMarca((GfxRect){ p.x + 10.0f, p.y + 8.0f, 24.0f, 24.0f }, a);
+    else gfx_icone((GfxRect){ p.x + 11.5f, p.y + 9.5f, 21.0f, 21.0f },
+                   lapis ? "aj_pencil" : iconeAba(i), c, cg, cb, a);
+    x += D1_ITEM_W + D1_GAP;
   }
 }
 
@@ -5487,6 +5441,21 @@ static float spAltura(void) {
   }
   return SP_H;
 }
+// FOCO FIXO DA ABA SENSE (dono, 14/12/2026: "tirar esse accent, deixar o
+// fixo"): o estado da prancha (Ask Sense focado) — indigo #2C3956 com aro
+// #EAF0FF de 2 px — no lugar da cor de realce do perfil. `base` e o fundo em
+// repouso (0 = nenhum).
+static void senseFoco(GfxRect r, float raio, float f, float a, float base) {
+  float k = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+  if (base > 0.0f && k < 1.0f) gfx_cor(r, raio, 1, 1, 1, base * (1.0f - k) * a);
+  if (k > 0.004f) {
+    gfx_cor(r, raio, 0.173f, 0.224f, 0.337f, k * a);
+    gfx_anel(r, raio, 2.0f, 0.918f, 0.941f, 1.0f, k * a);
+  }
+}
+#define botaoSup(r, raio, f, a)        senseFoco(r, raio, f, a, 0.063f)
+#define superficieItem(r, raio, f, a)  senseFoco(r, raio, f, a, 0.0f)
+#define superficieCaixa(r, raio, f, a) senseFoco(r, raio, f, a, 0.051f)
 static void desenhaSense(float dx, float a, Uint32 agora) {
   static const char *const CH_ROT[SPSENSE_CH_N] = {
     FT_SENSE_PARA_AGORA, FT_INTENCAO_CURTO, FT_INTENCAO_NAO_VI, FT_SENSE_SAUDE_TV
@@ -5494,8 +5463,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
   float y = listaTopo() + SP_FOCO_AR - scrollY;
   // Coluna da prancha: 32 das bordas, 696 de largura (MCmkG).
   float lx = SP_X + dx + 32.0f, wFull = SP_W - 64.0f;
-  int tf = ajustes_tinta_foco();
-  float tinta = ajustes_acento_tinta(NULL, NULL, NULL);
+  int tf = 245;              /* texto em foco: branco fixo, sem realce */
+  float tinta = 0.96f;
   int nl = senseNLinhas(), row = 0;
 
   gfx_recorte(SP_X + dx, listaTopo(), SP_W, SP_LISTA_BASE - listaTopo());
@@ -5554,9 +5523,9 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       if (r.y + r.h >= listaTopo() && r.y <= SP_LISTA_BASE) {
         if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, listaTopo(), SP_LISTA_BASE,
                                         ponteiroSenseFoco, NULL, 1, c);
-        if (ativo && !emFoco) gfx_cor(r, 0.5f, 0.24f, 0.33f, 0.62f, a);   /* D8-11: chip ativo indigo */
-        else if (!emFoco) gfx_cor(r, 0.5f, 1, 1, 1, 0.07f * a);
-        botaoSup(r, 0.5f, f, a);
+        if (ativo && !emFoco) gfx_cor(r, 0.5f, 0.188f, 0.247f, 0.40f, a);   /* D8-11: chip ativo #303F66 */
+        else if (!emFoco) gfx_cor(r, 0.5f, 1, 1, 1, 0.055f * a);
+        senseFoco(r, 0.5f, f, a, 0.0f);
         txt_desenhar_alpha(rep[c], r.x + (r.w - (float)rep[c].w) * 0.5f,
                            r.y + (r.h - (float)rep[c].h) * 0.5f,
                            a * (ativo ? 0.96f : 0.78f) * (1.0f - v));
@@ -5873,6 +5842,9 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
   }
   gfx_sem_recorte();
 }
+#undef botaoSup
+#undef superficieItem
+#undef superficieCaixa
 
 static void desenhaRodape(float xp, float a) {
   const char *teclas[3], *rotulos[3];
@@ -6022,7 +5994,7 @@ static void desenharPainel(Uint32 agora) {
     xl = (float)trocaDir * SP_TROCA_DESLIZE * (1.0f - tt);
     al = ft; }
   // Reuse the same localized title for the incoming and outgoing animation.
-  { float maxT = temAbas() && !editando ? SP_W - SP_PAD - 24.0f - abasLarguraModo(0, 0) - 20.0f : SP_INTERNO;
+  { float maxT = temAbas() && !editando ? SP_W - 64.0f - abasLarguraD1() - 20.0f : SP_INTERNO;
     TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO,
                                  tituloAgora(),
                                  SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, editando ? SP_INTERNO : maxT);
@@ -6038,9 +6010,9 @@ static void desenharPainel(Uint32 agora) {
     if (temAbas() && !editando) desenhaAbas(x, a, SP_W - 2.0f * SP_ABAS_X);
     if (senseOnde && !editando) {
       TxtLinha lo = txt_linha(TXT_ILHA_HORA, senseOnde, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
-      float cy = SP_TIT_Y + (float)t.h + 6.0f, cx = SP_X + x + 32.0f;
-      senseMarca((GfxRect){ cx, cy + ((float)lo.h - 18.0f) * 0.5f, 18.0f, 18.0f }, a);
-      txt_desenhar_alpha(lo, cx + 24.0f, cy, a * 0.78f);
+      float cy = SP_Y + 104.0f, cx = SP_X + x + 48.0f;   /* MCmkG: glifo em x1168 y144 */
+      senseMarca((GfxRect){ cx, cy, 20.0f, 20.0f }, a);
+      txt_desenhar_alpha(lo, cx + 28.0f, cy + (20.0f - (float)lo.h) * 0.5f, a);
     } }
   float aPainel = a;
   float base = listaBase();
