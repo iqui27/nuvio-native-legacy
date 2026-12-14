@@ -3,7 +3,9 @@
 // desenhava as tags como letra (R-10, GuoSM). semhtml_tirar_tags limpa no
 // lugar: so some TAG de formatacao conhecida e bem formada na mesma linha
 // ("<" + "/"? + nome da lista + atributos validos + "/"? + ">"), com o ">"
-// procurado FORA de valores entre aspas. Prosa fica: "a < b", "<3", "<<",
+// procurado FORA de valores entre aspas. Atributo sem "=" so vale se for
+// booleano HTML que a tag aceita ("<ol reversed>", "<a href=x download>",
+// "<hr noshade/>"). Prosa fica: "a < b", "<3", "<<", "<b on most days>",
 // "Movies <books on most days, but this one > the book.". <br> e <p> viram
 // quebra de linha.
 #ifndef NV_SEMHTML_H
@@ -34,6 +36,19 @@ static inline int semhtml_espaco(char c) { return c == ' ' || c == '\t'; }
 static inline int semhtml_nome_attr(char c) {
   return semhtml_letra(c) || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == ':';
 }
+static inline int semhtml_attr_booleano(const char *tag, size_t nTag, const char *a, size_t n) {
+  static const char *const globais[] = {"hidden", "itemscope"};
+  for (size_t i = 0; i < sizeof globais / sizeof globais[0]; i++)
+    if (semhtml_nome_igual(a, n, globais[i])) return 1;
+  if (semhtml_nome_igual(tag, nTag, "ol")) return semhtml_nome_igual(a, n, "reversed");
+  if (semhtml_nome_igual(tag, nTag, "a")) return semhtml_nome_igual(a, n, "download");
+  if (semhtml_nome_igual(tag, nTag, "hr")) return semhtml_nome_igual(a, n, "noshade");
+  if (semhtml_nome_igual(tag, nTag, "div") || semhtml_nome_igual(tag, nTag, "p") ||
+      semhtml_nome_igual(tag, nTag, "li") || semhtml_nome_igual(tag, nTag, "center") ||
+      semhtml_nome_igual(tag, nTag, "blockquote"))
+    return semhtml_nome_igual(a, n, "nowrap");
+  return 0;
+}
 // Devolve o fim da tag (o ">") se `p` abre uma; NULL se nao e tag.
 static inline const char *semhtml_fim_tag(const char *p, const char **nome, size_t *nNome) {
   const char *q = p + 1;
@@ -51,9 +66,15 @@ static inline const char *semhtml_fim_tag(const char *p, const char **nome, size
     if (*q == '>') return q;
     if (*q == '/' && q[1] == '>' && !fecha) return q + 1;
     if (fecha || !espaco || !semhtml_letra(*q)) return NULL;
+    const char *attr = q;
     while (semhtml_nome_attr(*q)) q++;
+    const char *fimAttr = q;
     while (semhtml_espaco(*q)) q++;
-    if (*q != '=') return NULL;
+    if (*q != '=') {
+      if (!semhtml_attr_booleano(*nome, *nNome, attr, (size_t)(fimAttr - attr))) return NULL;
+      q = fimAttr;
+      continue;
+    }
     q++;
     while (semhtml_espaco(*q)) q++;
     if (*q == '"' || *q == '\'') {
