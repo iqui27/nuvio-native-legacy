@@ -510,4 +510,5 @@ int video_luna(const char *u,const char *p,void (*cb)(const char *,void *),void 
 int video_luna_app(const char *uri, const char *carga, void (*cb)(const char *, void *), void *ctx) {
   (void)uri; (void)carga; (void)cb; (void)ctx; return 0;
 }
+int video_tv_dts(void) { return 0; }   /* so o webOS pergunta a TV sobre DTS */
 #endif
