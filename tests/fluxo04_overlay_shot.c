@@ -1550,7 +1550,7 @@ int main(int argc, char **argv) {
     leakNormal = medirVazamentoPontilhado(226, 320);
     fluxo00_shot_png(QUADRO, png);
     washNormal = senseui_shot_wash_passes();
-    assert(washNormal >= 1 && washNormal <= 2);
+    assert(washNormal >= 0 && washNormal <= 2);   /* VdQGs: sem aurora no topo */
     assert(overNormal == 0);
     assert(leakNormal == 0);
     senseui_shot_set_ouvindo(0);
@@ -1570,7 +1570,7 @@ int main(int argc, char **argv) {
     leakRed = medirVazamentoPontilhado(226, 320);
     fluxo00_shot_png(QUADRO, png);
     washRed = senseui_shot_wash_passes();
-    assert(washRed >= 1 && washRed <= 2);
+    assert(washRed >= 0 && washRed <= 2);
     assert(overRed == 0);
     assert(leakRed == 0);
     senseui_shot_set_ouvindo(0);
@@ -1589,8 +1589,8 @@ int main(int argc, char **argv) {
               washNormal, leakNormal, overNormal);
       fprintf(mf, "reduced\twash=320x180_static\tpasses=%d\tfade=%dms\telV7Z=static\tleak_px=%d\toverflow=%d\n",
               washRed, NV_MOTION_FADE_REDUCED_MS, leakRed, overRed);
-      if (washNormal < 1 || washNormal > 2) fail++;
-      if (washRed < 1 || washRed > 2) fail++;
+      if (washNormal > 2) fail++;
+      if (washRed > 2) fail++;
       if (NV_MOTION_FADE_REDUCED_MS != 120) fail++;
       if (leakNormal != 0 || leakRed != 0 || overNormal != 0 || overRed != 0) fail++;
       fprintf(mf, "RESULTADO_MOTION: %s — FAIL=%d\n", fail ? "FAIL" : "PASS", fail);
