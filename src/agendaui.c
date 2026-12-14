@@ -3290,6 +3290,26 @@ void agendaui_painel_linha(float lsX, float lsW, const AgItem *it, float y, floa
   pontoC1(lsX + 18.0f, y + AG_ROW_H * 0.5f, f);
   escForcada = 0.0f;
 }
+// A AGENDA DA DOCK (Fluxo 04 D1-13/D7, YLor7) desenha a linha na propria Dock;
+// daqui saem so os dados e a arte, para a data e a rede serem as desta tela.
+// `data` = "Sex, 18 dez · Apple TV+"; `ep` = "T2 E5".
+void agendaui_dock_textos(const AgItem *it, char *data, size_t td, char *ep, size_t te) {
+  char dl[48];
+  size_t u = 0;
+  data[0] = 0; ep[0] = 0;
+  if (!it) return;
+  if (it->temporada > 0 && it->episodio > 0) snprintf(ep, te, i18n("T%d E%d"), it->temporada, it->episodio);
+  if (temData(it)) {
+    dataLinha(it, dl, sizeof dl);
+    u = (size_t)snprintf(data, td, "%s", dl);
+  } else {
+    const char *sit = situacaoTxt(it);
+    u = (size_t)snprintf(data, td, "%s", sit ? sit : i18n("Sem data"));
+  }
+  if (it->rede[0] && u < td) snprintf(data + u, td - u, "   \xc2\xb7   %s", it->rede);
+}
+void agendaui_dock_arte(GfxRect r, const AgItem *it, float raioPx, float a) { arteItem(r, it, raioPx, a); }
+int  agendaui_dock_sino(const AgItem *it) { return !it ? 0 : it->lembrete ? 2 : temChip(it) ? 1 : 0; }
 void agendaui_painel_fio(float lsX, float clipY, float clipH, float y0, float y1) {
   AgC1 L = lPainel(lsX, 0, clipY, clipH);
   escForcada = 1.0f;

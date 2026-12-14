@@ -139,6 +139,10 @@ static float spAlturaAlvo(void);
 static float senseFim, spFim, spAltAtual = SP_H;
 static int spPisoLista;
 #define SP_LISTA_BASE  (SP_Y + spAltura() - 24.0f)
+// O ARO DE FOCO (2 px claro) so aparece com "Contorno do vidro" ligado (dono,
+// 14/12/2026): desligado, o foco e so o preenchimento.
+#define spAroFoco(r, raio, w, cr, cg, cb, ca) \
+  do { if (ajustes_vidro_contorno()) gfx_anel((r), (raio), (w), (cr), (cg), (cb), (ca)); } while (0)
 // A LINHA DE SALVOS: cartaz 2:3 de 64x96 com 18 px de recuo em cima e
 // embaixo, a mesma altura de ritmo das linhas do feed (capa 52x76 e 114). O
 // cartaz de 92x138 de antes fazia a aba Salvos parecer outra tela ao lado da
@@ -422,7 +426,12 @@ static int nAtv;
 // "Abrir a agenda completa". So entram series com data de estreia de hoje em
 // diante; o resto (sem data, encerradas) e assunto da tela Agenda.
 #define SPAG_MAX 24
-#define SPAG_H   120.0f   // 116 da linha + 4: a mesma da tela Agenda (agendaui)
+#define SPAG_H    96.0f   /* D1-13 YLor7: linha de 96 (cartao 654x89) */
+#define SPAG_GRUPO 48.0f  /* cabecalho "ESTA SEMANA" */
+#define SPAG_DY  (-30.0f) /* a lista nasce em y+112 (YLor7), 30 acima das outras */
+#if 0
+#define SPAG_H_VELHO 120.0f   // 116 da linha + 4: a mesma da tela Agenda (agendaui)
+#endif
 #define SPAG_VAZIO_H 150.0f   // o texto de "nada a caminho", antes do botao
 static int agIdx[SPAG_MAX];
 static int nAg;
@@ -1442,7 +1451,7 @@ static int nVisiveis(void) {
   if (aba == SP_ABA_SOCIAL) return nSocial;
   if (aba == SP_ABA_AVISOS) return avisos_lista_linhas();   // + "Dispensar todos"
   if (aba == SP_ABA_ATIVIDADE) return nAtv;
-  if (aba == SP_ABA_AGENDA) return nAg + 1;   // + "Abrir a agenda completa"
+  if (aba == SP_ABA_AGENDA) return nAg > 0 ? nAg + 1 : 2;   // + "Abrir a agenda completa"; vazio: Ir para Salvos + Abrir
   return nLinhas;
 }
 
@@ -1772,7 +1781,7 @@ static float agAntes(int i) {
   if (i < 0 || i >= nAg) return 0.0f;
   if (i == 0 || agendaui_painel_grupo_de(agenda_lista(agIdx[i])) !=
                 agendaui_painel_grupo_de(agenda_lista(agIdx[i - 1])))
-    return 55.0f;   // 51 do cabecalho de grupo + 4, como na tela Agenda
+    return SPAG_GRUPO;
   return 0.0f;
 }
 
@@ -2267,8 +2276,9 @@ static float topoDe(int i) {
     int k;
     y = 0.0f;
     for (k = 0; k < i && k < nAg; k++) y += agAntes(k) + SPAG_H;
-    if (i < nAg) return y + agAntes(i);
-    return nAg > 0 ? y + 10.0f : SPAG_VAZIO_H;
+    if (i < nAg) return y + agAntes(i) + SPAG_DY;
+    if (nAg == 0) return i == 0 ? 207.0f + SPAG_DY : 279.0f + SPAG_DY;   /* WTHCY */
+    return y + 10.0f + SPAG_DY;
   }
   // Rotulo da primeira secao, sempre; mais o de "Não começados" para quem vem
   // depois dele. Com nCont == 0 nao existe segunda secao — a unica que aparece
@@ -2980,7 +2990,9 @@ void spainel_evento(const SDL_Event *e) {
           temPedido = 1;
           aberto = 0;
         }
-      } else if (foco == nAg) { temPedidoAgenda = 1; aberto = 0; }
+      } else if (nAg == 0 && foco == 0) {
+        trocarAba(SP_ABA_SALVOS);          /* D7-03: Ir para Salvos */
+      } else if (foco == (nAg > 0 ? nAg : 1)) { temPedidoAgenda = 1; aberto = 0; }
       return;
     }
     if (aba == SP_ABA_SENSE) {
@@ -3186,7 +3198,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
     base = topo + (aba == SP_ABA_SENSE ? senseAltLinha(foco)
                  : aba == SP_ABA_SOCIAL ? (spsConta(social[foco].tipo) ? SPS_H_CONTAS : socialAlt(foco))
                  : aba == SP_ABA_ATIVIDADE ? SPA_H
-                 : aba == SP_ABA_AGENDA ? (foco < nAg ? SPAG_H : SPS_H_ACAO)
+                 : aba == SP_ABA_AGENDA ? (foco < nAg ? SPAG_H : 56.0f)
                  : aba == SP_ABA_AVISOS ? avisos_lista_altura_linha(foco, foco)
                  : linhas[foco].lh);
     // A linha aberta (acordeao) cresce para baixo: ela inteira tem de caber.
@@ -3306,7 +3318,7 @@ static void superficieItem(GfxRect r, float raio, float f, float a) {
   // LINHA FOCADA DA PRANCHA (VdQGs, 6 de 9 telas): #2D3853 com aro #E5EDFF de
   // 2 px, fixo — sem cor de realce nem placa do perfil (dono, 14/12/2026).
   gfx_cor(r, raio, 0.176f, 0.220f, 0.325f, v * a);
-  gfx_anel(r, raio, 2.0f, 0.898f, 0.929f, 1.0f, v * a);
+  spAroFoco(r, raio, 2.0f, 0.898f, 0.929f, 1.0f, v * a);
   return;
   if (gfx_foco_placa(r, raio, v, a)) return;
   if (ajustes_vidro()) {
@@ -3996,7 +4008,7 @@ static float toquePainelMax(void) {
     if (aba == SP_ABA_SOCIAL) fim += socialAlt(i);
     else if (aba == SP_ABA_SENSE) fim += senseAltLinha(i);
     else if (aba == SP_ABA_ATIVIDADE) fim += SPA_H;
-    else if (aba == SP_ABA_AGENDA) fim += SPS_H_ACAO;
+    else if (aba == SP_ABA_AGENDA) fim += 56.0f;
     else if (aba == SP_ABA_AVISOS) fim += avisos_lista_altura_linha(i, foco);
   }
   return fmaxf(0, fim + 2 * SP_FOCO_AR - (listaBase() - listaTopo()));
@@ -4106,10 +4118,10 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
       GfxRect d = { pilX, p.y, pilW, p.h };
       gfx_cor(d, 0.5f, 0.184f, 0.235f, 0.380f, a);
       gfx_anel(d, 0.5f, 1.0f, 0.643f, 0.733f, 1.0f, 0.21f * a);
-      if (focada) gfx_anel(d, 0.5f, 2.0f, 0.918f, 0.941f, 1.0f, a);
+      if (focada) spAroFoco(d, 0.5f, 2.0f, 0.918f, 0.941f, 1.0f, a);
     } else if (focada) {
       gfx_cor(p, 0.5f, 0.173f, 0.224f, 0.337f, a);
-      gfx_anel(p, 0.5f, 2.0f, 0.918f, 0.941f, 1.0f, a);
+      spAroFoco(p, 0.5f, 2.0f, 0.918f, 0.941f, 1.0f, a);
     }
     float c = ativa || focada ? 0.96f : 0.706f, cg = ativa || focada ? 0.96f : 0.737f, cb = ativa || focada ? 0.98f : 0.792f;
     if (i == SP_ABA_SENSE) senseMarca((GfxRect){ p.x + 10.0f, p.y + 8.0f, 24.0f, 24.0f }, a);
@@ -5207,13 +5219,81 @@ static void desenhaAtvLinha(int i, float dx, float y, float a, Uint32 agora) {
     if (linha[0]) txt_desenhar_alpha(txtIlha(TXT_ILHA_HORA_L, linha, larg), tx, ty, a * 0.38f); }
 }
 
+// Pilula de acao da Agenda (BVFzv/WTHCY): 56 de altura, icone de 20 em +24,
+// texto 21/500 em +54, 24 de folga; repouso branco 5,1 %, foco #2D3853 com aro.
+// Se r->w == 0 a largura sai do texto; r->x < 0 centraliza em -r->x.
+static void agBotao(GfxRect *r, const char *ic, const char *rot, float f, float a) {
+  TxtLinha t = txt_linha(TXT_G21B, rot, 255, 255, 255, 255);
+  if (r->w <= 0.0f) r->w = 54.0f + (float)t.w + 24.0f;
+  if (r->x < 0.0f) r->x = -r->x - r->w * 0.5f;
+  gfx_cor(*r, 0.5f, 1, 1, 1, 0.051f * a * (1.0f - f));
+  if (f > 0.01f) {
+    gfx_cor(*r, 0.5f, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, f * a);
+    spAroFoco(*r, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, f * a);
+  }
+  gfx_icone((GfxRect){ r->x + 24.0f, r->y + 18.0f, 20.0f, 20.0f }, ic, 1, 1, 1, a);
+  txt_desenhar_alpha(t, r->x + 54.0f, r->y + (r->h - (float)t.h) * 0.5f, a);
+}
+static void agGrupo(float dx, float y, int g, int primeiro, float a) {
+  float x0 = SP_X + dx + 32.0f, w;
+  const char *nome = g == 0 ? "Hoje" : g == 1 ? "Esta semana" : g == 2 ? "Mais tarde" : "Sem data prevista";
+  gfx_cor((GfxRect){ x0 + 15.0f, y, 2.0f, SPAG_GRUPO }, 0.0f,
+          primeiro ? 0x13 / 255.0f : 0x41 / 255.0f, primeiro ? 0x14 / 255.0f : 0x43 / 255.0f,
+          primeiro ? 0x17 / 255.0f : 0x4D / 255.0f, a);
+  w = caixaAltaIlha(nome, 0xAE, 0xB3, 0xC0, x0 + 42.0f, y + 15.0f, a);
+  gfx_cor((GfxRect){ x0 + 42.0f + w + 10.0f, y + 23.5f, 696.0f - 52.0f - w, 1.0f }, 0.0f,
+          0x30 / 255.0f, 0x32 / 255.0f, 0x3A / 255.0f, a);
+}
+static void agLinha(float dx, float y, const AgItem *it, int i, float f, float a) {
+  float x0 = SP_X + dx + 32.0f;
+  int prox = i == 0, ultimo = i == nAg - 1;
+  char data[200], ep[32];
+  float tr = prox ? 0x53 / 255.0f : 0x41 / 255.0f, tg = prox ? 0x9A / 255.0f : 0x43 / 255.0f,
+        tb = prox ? 0xC1 / 255.0f : 0x4D / 255.0f;
+  gfx_cor((GfxRect){ x0 + 15.0f, y, 2.0f, 41.0f }, 0.0f, tr, tg, tb, a);
+  if (!ultimo) gfx_cor((GfxRect){ x0 + 15.0f, y + 55.0f, 2.0f, 41.0f }, 0.0f, 0x41 / 255.0f, 0x43 / 255.0f, 0x4D / 255.0f, a);
+  { GfxRect d = { x0 + 9.0f, y + 41.0f, 14.0f, 14.0f };
+    if (prox) { gfx_cor(d, 0.5f, 0xF6 / 255.0f, 0xF6 / 255.0f, 0xFA / 255.0f, a);
+                gfx_anel(d, 0.5f, 3.0f, 0x53 / 255.0f, 0x9A / 255.0f, 0xC1 / 255.0f, a); }
+    else { gfx_cor(d, 0.5f, 0x18 / 255.0f, 0x1A / 255.0f, 0x20 / 255.0f, a);
+           gfx_anel(d, 0.5f, 3.0f, 0x62 / 255.0f, 0x65 / 255.0f, 0x6D / 255.0f, a); } }
+  { GfxRect c = { x0 + 42.0f, y + 3.5f, 654.0f, 89.0f };
+    superficieItem(c, 16.0f / c.h, f, a); }
+  { GfxRect ar = { x0 + 52.0f, y + 12.5f, 126.0f, 71.0f };
+    agendaui_dock_arte(ar, it, 10.0f, a);
+    gfx_anel(ar, 10.0f / ar.h, 1.0f, 1, 1, 1, 0.11f * a); }
+  agendaui_dock_textos(it, data, sizeof data, ep, sizeof ep);
+  { float tx = x0 + 194.0f, tw = 448.0f;
+    TxtLinha te = txt_linha(TXT_G18M, ep, 0xB9, 0xBB, 0xC5, 255);
+    TxtLinha tt = txt_linha_corta(TXT_PAPEL_T22B, it && it->titulo[0] ? it->titulo : i18n("Série"),
+                                  0xF6, 0xF6, 0xFA, 255, ep[0] ? tw - (float)te.w - 10.0f : tw);
+    TxtLinha tm = txt_linha_corta(TXT_G18R, data, 0xB9, 0xBB, 0xC5, 255, tw);
+    txt_desenhar_alpha(tt, tx, y + 21.0f, a);
+    if (ep[0]) txt_desenhar_alpha(te, tx + (float)tt.w + 10.0f, y + 21.0f + ((float)tt.h - (float)te.h) * 0.5f + 1.0f, a);
+    txt_desenhar_alpha(tm, tx, y + 53.0f, a); }
+  { int sino = agendaui_dock_sino(it);
+    if (sino == 2) gfx_icone((GfxRect){ x0 + 658.0f, y + 37.0f, 22.0f, 22.0f }, "aj_bell-ring", 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
+    else if (sino == 1) gfx_icone((GfxRect){ x0 + 658.0f, y + 37.0f, 22.0f, 22.0f }, "aj_bell",
+                                  0xB9 / 255.0f, 0xBB / 255.0f, 0xC5 / 255.0f, a); }
+}
+// AGENDA VAZIA (D7-03 WTHCY): cartao 696x383 (raio 32, branco 5,1 %) com o
+// calendario de 40, "Nada previsto" 21/500, a frase 19/400 #C1CBD9 e duas
+// pilulas centradas: Ir para Salvos (foco inicial) e Abrir agenda completa.
 static void desenhaAgendaVazia(float dx, float y, float a) {
-  float cx = SP_X + dx + SP_W * 0.5f;
-  TxtLinha t1 = txt_linha(TXT_ILHA_NOME, i18n("Nada a caminho"), 243, 242, 239, 255);
-  TxtLinha t2 = txt_linha_corta(TXT_ILHA_SUB, i18n("Siga uma série e os próximos episódios aparecem aqui."),
-                                243, 242, 239, 255, SP_INTERNO);
-  txt_desenhar_alpha(t1, cx - t1.w * 0.5f, y + 28.0f, a);
-  txt_desenhar_alpha(t2, cx - t2.w * 0.5f, y + 74.0f, a * 0.42f);
+  float x0 = SP_X + dx + 32.0f, cx = x0 + 348.0f;
+  GfxRect c = { x0, y, 696.0f, 383.0f };
+  gfx_cor(c, 32.0f / c.h, 1, 1, 1, 0.051f * a);
+  gfx_icone((GfxRect){ cx - 20.0f, y + 48.0f, 40.0f, 40.0f }, "aj_calendar-days", 0xF3 / 255.0f, 0xF2 / 255.0f, 0xEF / 255.0f, 0.878f * a);
+  { TxtLinha t1 = txt_linha(TXT_G21B, i18n("Nada previsto"), 255, 255, 255, 255);
+    TxtLinha t2 = txt_linha_corta(TXT_ILHA_SUB, i18n("Siga uma série ou salve um filme que ainda não estreou. Os próximos episódios aparecem aqui."),
+                                  0xC1, 0xCB, 0xD9, 255, 600.0f);
+    txt_desenhar_alpha(t1, cx - t1.w * 0.5f, y + 104.0f, a);
+    txt_desenhar_alpha(t2, cx - t2.w * 0.5f, y + 140.0f, a); }
+  { GfxRect b1 = { -cx, y + 207.0f, 0, 56.0f }, b2 = { -cx, y + 279.0f, 0, 56.0f };
+    agBotao(&b1, "aj_bookmark", i18n("Ir para Salvos"), foco == 0 ? focoVisual(animFoco[0]) : 0.0f, a);
+    agBotao(&b2, "aj_calendar-days", i18n("Abrir agenda completa"), foco == 1 ? focoVisual(animFoco[1]) : 0.0f, a);
+    if (spPont) { ponteiro_alvo(b1.x, b1.y, b1.w, b1.h, ponteiroLinhaAba, NULL, 0, 0);
+                  ponteiro_alvo(b2.x, b2.y, b2.w, b2.h, ponteiroLinhaAba, NULL, 1, 0); } }
 }
 
 // A FOLHA DE EDITAR ABAS (D1-03..06, x8Mpg/G6BKUj/p3qUQ5): subtitulo 18/400
@@ -5237,7 +5317,7 @@ static void toqueEditarOk(int i, int b) { toqueEditarFocar(i, b); editarAtivar()
 static void editBotao(GfxRect r, const char *ic, int foc, int sem, float icr, float icg, float icb, float a) {
   if (foc) {
     gfx_cor(r, 0.5f, 0x42 / 255.0f, 0x55 / 255.0f, 0x86 / 255.0f, a);
-    gfx_anel(r, 0.5f, 2.0f, 1, 1, 1, a);
+    spAroFoco(r, 0.5f, 2.0f, 1, 1, 1, a);
     icr = icg = 0xF6 / 255.0f; icb = 0xFA / 255.0f;
   } else {
     gfx_cor(r, 0.5f, 1, 1, 1, (sem ? 0.016f : 0.047f) * a);
@@ -5542,7 +5622,7 @@ static void senseFoco(GfxRect r, float raio, float f, float a, float base) {
   if (base > 0.0f && k < 1.0f) gfx_cor(r, raio, 1, 1, 1, base * (1.0f - k) * a);
   if (k > 0.004f) {
     gfx_cor(r, raio, 0.173f, 0.224f, 0.337f, k * a);
-    gfx_anel(r, raio, 2.0f, 0.918f, 0.941f, 1.0f, k * a);
+    spAroFoco(r, raio, 2.0f, 0.918f, 0.941f, 1.0f, k * a);
   }
 }
 #define botaoSup(r, raio, f, a)        senseFoco(r, raio, f, a, 0.063f)
@@ -6108,7 +6188,7 @@ static void desenharPainel(Uint32 agora) {
       if (foco == SP_FOCO_ABAS && focoTitulo && !editando) {
         GfxRect pt = { SP_X + x + 32.0f - 16.0f, SP_TIT_Y - 4.0f, (float)t.w + 32.0f, (float)t.h + 8.0f };
         gfx_cor(pt, 0.5f, 0.173f, 0.224f, 0.337f, a);
-        gfx_anel(pt, 0.5f, 2.0f, 0.918f, 0.941f, 1.0f, a);
+        spAroFoco(pt, 0.5f, 2.0f, 0.918f, 0.941f, 1.0f, a);
       }
       // D1-03: na edicao o lapis de 26 (#FFFFFF) fica no lugar do glifo, em x+32
       // y+47, e o titulo "Editar abas" (38/700) comeca em x+68.
@@ -6168,39 +6248,33 @@ static void desenharPainel(Uint32 agora) {
     spFim = (nAtv > 0 ? y - SPS_GAP : y + 300.0f) + scrollY;
     gfx_sem_recorte();
   } else if (aba == SP_ABA_AGENDA) {
-    gfx_recorte(SP_X + xp, listaTopo(), SP_W, base - listaTopo());
-    y = listaTopo() + SP_FOCO_AR - scrollY;
+    // AGENDA DA DOCK (D1-13 YLor7 + D7): fio do tempo de 32 (traco de 2 em
+    // x+15, ponto de 14 no meio da linha), cabecalho de grupo 15/600 #AEB3C0 com
+    // fio #30323A ate a borda, linha de 96 com cartao 654x89 em x+42. O 1o item
+    // e o proximo: trecho e aro do ponto em #539AC1, miolo #F6F6FA.
+    float topoA = listaTopo() + SPAG_DY;
+    gfx_recorte(SP_X + xp, topoA, SP_W, base - topoA);
+    y = topoA + SP_FOCO_AR - scrollY;
     if (nAg == 0) desenhaAgendaVazia(x, y, a);
-    // AS PECAS DA TELA AGENDA (agendaui.c): fio do tempo com um ponto por
-    // episodio, cabecalho de grupo (Hoje / Esta semana / Mais tarde), linha com
-    // arte, nome, "Qui 17 · T2 E4 · rede" e o sino. Mesmo codigo, uma lista so.
-    if (nAg > 0) {
-      float lsX = SP_X + x + SP_LINHA_X;
-      agendaui_painel_fio(lsX, listaTopo(), base - listaTopo(), y + 10.0f,
-                          y + topoDe(nAg) - 10.0f - 10.0f);
-      for (i = 0; i < nAg; i++) {
-        float cab = agAntes(i);
-        if (cab > 0.0f) {
-          if (y + cab >= listaTopo() && y <= base)
-            agendaui_painel_grupo(lsX, SP_LINHA_W, agendaui_painel_grupo_de(agenda_lista(agIdx[i])), y);
-          y += cab;
-        }
-        if (spPont && y + SPAG_H >= listaTopo() && y <= base)
-          ponteiro_alvo_faixa(lsX, y, SP_LINHA_W, SPAG_H, listaTopo(), base, ponteiroLinhaAba, NULL, i, 0);
-        if (y + SPAG_H >= listaTopo() && y <= base)
-          agendaui_painel_linha(lsX, SP_LINHA_W, agenda_lista(agIdx[i]), y,
-                                (i < SP_MAX) ? focoVisual(animFoco[i]) : 0.0f);
-        y += SPAG_H;
+    for (i = 0; i < nAg; i++) {
+      float cab = agAntes(i);
+      if (cab > 0.0f) {
+        if (y + cab >= topoA && y <= base) agGrupo(x, y, agendaui_painel_grupo_de(agenda_lista(agIdx[i])), i == 0, a);
+        y += cab;
       }
+      if (spPont && y + SPAG_H >= topoA && y <= base)
+        ponteiro_alvo_faixa(SP_X + x + 32.0f, y, 696.0f, SPAG_H, topoA, base, ponteiroLinhaAba, NULL, i, 0);
+      if (y + SPAG_H >= topoA && y <= base)
+        agLinha(x, y, agenda_lista(agIdx[i]), i, (i < SP_MAX) ? focoVisual(animFoco[i]) : 0.0f, a);
+      y += SPAG_H;
     }
-    y = listaTopo() + SP_FOCO_AR - scrollY + topoDe(nAg);
-    if (y + SPS_H_ACAO >= listaTopo() && y <= base) {
-      if (spPont) ponteiro_alvo_faixa(SP_X + x + SP_LINHA_X, y, SP_LINHA_W, SPS_H_ACAO, listaTopo(), base,
-                                      ponteiroLinhaAba, NULL, nAg, 0);
-      desenhaBotaoLinha(nAg, x, y, SPS_H_ACAO, a, i18n("Abrir a agenda completa"), NULL, "aj_calendar", 1);
-    }
+    if (nAg > 0) {
+      GfxRect br = { SP_X + x + 32.0f, y + 10.0f, 0, 56.0f };
+      agBotao(&br, "aj_calendar-days", i18n("Abrir agenda completa"), animFoco[nAg < SP_MAX ? nAg : 0] * (foco == nAg), a);
+      if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, topoA, base, ponteiroLinhaAba, NULL, nAg, 0);
+      spFim = y + 10.0f + 56.0f + scrollY;
+    } else spFim = topoA + SP_FOCO_AR + 383.0f;
     spPisoLista = nAg > 0;
-    spFim = y + SPS_H_ACAO + scrollY;
     gfx_sem_recorte();
   } else if (aba == SP_ABA_AVISOS) {
     gfx_recorte(SP_X + xp, listaTopo(), SP_W, base - listaTopo());
