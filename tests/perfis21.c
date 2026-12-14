@@ -23,10 +23,13 @@
 #define AJUSTES_TESTE 1
 #include "perfis.h"
 #include "../src/perfisedit.c"
+#include <sched.h>
+#include <time.h>
 #include <unistd.h>
 
 int ajustes_animacoes_reduzidas(void) { return 1; }
 int teclado_aberto(void) { return 0; }
+int teclado_foco_campo(void) { return 0; }
 int teclado_fluxo00_ativo(void) { return 0; }
 void teclado_fechar_imediato(void) {}
 void teclado_atualizar(float dt, Uint32 agora) { (void)dt; (void)agora; }
@@ -64,8 +67,13 @@ char *dados_ler(const char *nome) {
   if (fread(b, 1, (size_t)z, f) != (size_t)z) { free(b); fclose(f); return NULL; }
   b[z] = 0; fclose(f); return b;
 }
+static int falharGravacaoInfantil;
 int dados_gravar(const char *nome, const char *conteudo) {
   char c[512]; FILE *f;
+  if (falharGravacaoInfantil && !strcmp(nome, "perfil-infantil.txt")) {
+    falharGravacaoInfantil = 0;
+    return 0;
+  }
   caminho(c, sizeof c, nome);
   f = fopen(c, "wb");
   if (!f) return 0;
@@ -152,6 +160,8 @@ static char removerCorpo[256];
 static char pushResposta[2048];
 static char locksResposta[2048];
 static int redeCaida;
+static int pullTentativas, falharProximoPull, reterProximoPull, pullRetido;
+static pthread_cond_t sinalPull = PTHREAD_COND_INITIALIZER;
 
 static void montarLocksResposta(void) {
   const char *p = pushResposta;
@@ -183,8 +193,24 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
   if (!strcmp(funcao, "get_sync_owner"))
     r = "\"441bf572-0000-4000-8000-000000000000\"";
   else if (!strcmp(funcao, "sync_pull_profiles")) {
-    // A lista que o "servidor" tem AGORA: o push anterior valeu.
-    return strdup(pushResposta);
+    pthread_mutex_lock(&stubTrava);
+    pullTentativas++;
+    if (falharProximoPull) {
+      falharProximoPull = 0;
+      pthread_mutex_unlock(&stubTrava);
+      if (status) *status = 503;
+      return strdup("{\"message\":\"indisponivel\"}");
+    }
+    // Capture a resposta antes de liberar o servidor para a leitura de controle.
+    char *resposta = strdup(pushResposta);
+    if (reterProximoPull) {
+      reterProximoPull = 0;
+      pullRetido = 1;
+      pthread_cond_signal(&sinalPull);
+      while (pullRetido) pthread_cond_wait(&sinalPull, &stubTrava);
+    }
+    pthread_mutex_unlock(&stubTrava);
+    return resposta;
   } else if (!strcmp(funcao, "sync_push_profiles")) {
     snprintf(pushCorpo, sizeof pushCorpo, "%s", corpoJson ? corpoJson : "");
     pthread_mutex_lock(&stubTrava);
@@ -202,6 +228,127 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
     r = locksResposta;
   }
   return r ? strdup(r) : NULL;
+}
+
+static void aguardarEditor(void) {
+  struct timespec inicio, agora;
+  clock_gettime(CLOCK_MONOTONIC, &inicio);
+  while (atomic_load(&pexFiosEmVoo)) {
+    clock_gettime(CLOCK_MONOTONIC, &agora);
+    assert(agora.tv_sec - inicio.tv_sec < 5);
+    sched_yield();
+  }
+  perfisedit_atualizar(0.016f, 0);
+}
+
+static void prepararCriacaoInfantil(void) {
+  assert(perfil_infantil_definir(2, 0));
+  snprintf(pushResposta, sizeof pushResposta, "[{\"profile_index\":1,\"name\":\"Casa\"}]");
+  assert(perfis_puxar() == 1 && perfis_indice_livre() == 2);
+  perfisedit_abrir(1);
+  assert(aberto && est == PEX_NOVO);
+  aplicarNome(TECLADO_PRONTO, "Lia");
+  ativarNovo(PEX_NV_KIDS, 0);
+  assert(novoInfantil && !perfil_infantil(2));
+  pushTentativas = pullTentativas = 0;
+  pushCorpo[0] = 0;
+  snprintf(pushAtualizado, sizeof pushAtualizado,
+    "[{\"profile_index\":1,\"name\":\"Casa\"},"
+    "{\"profile_index\":2,\"name\":\"Lia\",\"avatar_color_hex\":\"#%06X\"}]", CORES[corNova] >> 8);
+}
+
+static void criarComFalhaDeLeitura(void) {
+  prepararCriacaoInfantil();
+  falharProximoPull = 1;
+  ativarNovo(PEX_NV_ADD, 0);
+  assert(est == PEX_SALVANDO);
+  aguardarEditor();
+  assert(aberto && est == PEX_ERRO);
+  assert(pushTentativas == 1 && pullTentativas == 1 && !pushAtualizado[0]);
+  assert(strstr(pushCorpo, "\"profile_index\":2") && strstr(pushCorpo, "\"name\":\"Lia\""));
+  assert(perfis_n() == 1 && perfil_infantil(2));
+}
+
+static void conferirCriacaoInfantil(void) {
+  assert(!aberto && pushTentativas == 1 && pullTentativas == 2);
+  assert(perfis_n() == 2 && perfis_item(1)->indice == 2);
+  assert(!strcmp(perfis_item(1)->nome, "Lia") && perfil_infantil(2));
+  char *marca = dados_ler("perfil-infantil.txt");
+  assert(marca && !strcmp(marca, "2\n"));
+  free(marca);
+}
+
+static void conferirControle(void) {
+  assert(perfis_n() == 1 && perfis_item(0)->indice == 1);
+  assert(!strcmp(perfis_item(0)->nome, "Controle"));
+  assert(perfis_pin_snapshot_confirmado() && perfis_trava_confirmada(1));
+  assert(perfis_item(0)->temPin && perfis_acao(0) == PERFIL_ACAO_PIN);
+}
+
+static void testarCriacaoInfantil(void) {
+  SDL_Event ok = { .type = SDL_KEYDOWN };
+  SDL_Event back = { .type = SDL_KEYDOWN };
+  ok.key.keysym.sym = SDLK_RETURN;
+  back.key.keysym.sym = SDLK_ESCAPE;
+
+  // Uma falha local precisa interromper a criação antes de enviar a lista.
+  prepararCriacaoInfantil();
+  falharGravacaoInfantil = 1;
+  ativarNovo(PEX_NV_ADD, 0);
+  aguardarEditor();
+  assert(aberto && est == PEX_ERRO && !falharGravacaoInfantil);
+  assert(!perfil_infantil(2) && !pushTentativas && !pullTentativas && !pushCorpo[0]);
+  perfisedit_fechar();
+
+  // Push aceito, pull 503. OK repete só o pull e conclui a criação direta.
+  criarComFalhaDeLeitura();
+  perfisedit_evento(&ok);
+  assert(est == PEX_SALVANDO);
+  aguardarEditor();
+  conferirCriacaoInfantil();
+
+  // O editor fecha com a releitura em voo. Uma publicação na mesma sessão vence.
+  criarComFalhaDeLeitura();
+  uint64_t sessao = perfis_sessao_geracao();
+  reterProximoPull = 1;
+  perfisedit_evento(&ok);
+  assert(est == PEX_SALVANDO);
+  struct timespec limite;
+  clock_gettime(CLOCK_REALTIME, &limite);
+  limite.tv_sec += 5;
+  pthread_mutex_lock(&stubTrava);
+  while (!pullRetido) {
+    int erro = pthread_cond_timedwait(&sinalPull, &stubTrava, &limite);
+    assert(erro == 0);
+  }
+  assert(pullTentativas == 2 && pushTentativas == 1);
+  pthread_mutex_unlock(&stubTrava);
+  perfisedit_fechar();
+  assert(!aberto);
+  snprintf(pushResposta, sizeof pushResposta, "[{\"profile_index\":1,\"name\":\"Controle\"}]");
+  assert(perfis_puxar() == 1);
+  conferirControle();
+  char *cache = dados_ler("perfis.txt");
+  assert(cache && strstr(cache, "Controle"));
+  pthread_mutex_lock(&stubTrava);
+  pullRetido = 0;
+  pthread_cond_signal(&sinalPull);
+  pthread_mutex_unlock(&stubTrava);
+  aguardarEditor();
+  assert(perfis_sessao_atual(sessao) && !aberto);
+  assert(pushTentativas == 1 && pullTentativas == 3);
+  conferirControle();
+  char *depois = dados_ler("perfis.txt");
+  assert(depois && !strcmp(cache, depois));
+  free(depois);
+  free(cache);
+
+  // Voltar dispensa o erro. O próximo sync encontra o perfil já protegido.
+  criarComFalhaDeLeitura();
+  perfisedit_evento(&back);
+  assert(!aberto && perfil_infantil(2) && pullTentativas == 1);
+  assert(perfis_puxar() == 2);
+  conferirCriacaoInfantil();
 }
 
 int main(int argc, char **argv) {
@@ -421,6 +568,7 @@ int main(int argc, char **argv) {
     pexAdiarTeste = 0;
   }
 
+  testarCriacaoInfantil();
   printf("perfis21: tudo ok\n");
   return 0;
 }

@@ -278,7 +278,17 @@ int main(int argc, char **argv) {
     perfilsel_iniciar();
     perfisedit_abrir(1);
     avancarPerfisedit(60, &agora);
+    /* G-13 abre no Nome. Só o OK entra no teclado G-10. */
+    enum { NOVO = 6, NOME = 0 };
+    assert(perfisedit_aberto() && perfisedit_teste_camada() == NOVO && perfisedit_foco() == NOME);
+    assert(!teclado_aberto() && !teclado_fluxo00_ativo() && !teclado_painel_furo(&fx, &fy, &fw, &fh));
+    SDL_Event ok = { .type = SDL_KEYDOWN };
+    ok.key.keysym.sym = SDLK_RETURN;
+    ok.key.keysym.scancode = SDL_SCANCODE_RETURN;
+    perfisedit_evento(&ok);
+    avancarPerfisedit(60, &agora);
     assert(perfisedit_aberto() && teclado_aberto() && teclado_fluxo00_ativo());
+    assert(!teclado_texto()[0]);
     assert(teclado_painel_furo(&fx, &fy, &fw, &fh) == 1);
 
     setenv("NUVIO_OPT_OFF", "a4", 1);

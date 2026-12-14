@@ -252,28 +252,48 @@ static void testarI04I07G09(void) {
   printf("I04 + I07 + G09 core OK\n");
 }
 
+static void conferirPin(int foco, int digitos) {
+  int slot, camada, tecla, previa, dig;
+  perfilsel_lote4_teste_foco(&slot, &camada, &tecla, &previa, &dig);
+  assert(camada == 2 && tecla == foco && dig == digitos);
+}
+
 static void testarF01F02Pin(void) {
-  int slot = -1, camada = -1, tecla = -1, previa = -1, dig = -1;
-  perfilsel_teste_f01_f02("Ana", 1, 0, 0, 12);
-  perfilsel_lote4_teste_foco(&slot, &camada, &tecla, &previa, &dig);
-  assert(camada == 2);
-  assert(tecla == 12); /* PS_PIN_CANCELAR alcançavel */
-  assert(dig == 1);
-
+  SDL_Event left = mkKey(SDL_KEYDOWN, SDLK_LEFT);
   SDL_Event right = mkKey(SDL_KEYDOWN, SDLK_RIGHT);
-  SDL_Event okD = mkKey(SDL_KEYDOWN, SDLK_RETURN);
-  perfilsel_evento(&right); /* Cancelar (12) -> Mostrar (13) */
-  perfilsel_lote4_teste_foco(&slot, &camada, &tecla, &previa, &dig);
-  assert(tecla == 13);
-  perfilsel_evento(&right); /* Pronto desabilitado com <4 digitos: continua em 13 */
-  perfilsel_lote4_teste_foco(&slot, &camada, &tecla, &previa, &dig);
-  assert(tecla == 13);
-  perfilsel_evento(&okD);   /* Alterna Mostrar */
+  SDL_Event down = mkKey(SDL_KEYDOWN, SDLK_DOWN);
+  SDL_Event ok = mkKey(SDL_KEYDOWN, SDLK_RETURN);
+  SDL_Event back = mkKey(SDL_KEYDOWN, SDLK_ESCAPE);
 
-  perfilsel_teste_f01_f02("Ana", 4, 1, 2, 13);
-  perfilsel_evento(&right); /* Com 4 digitos, Pronto (14) fica alcançavel */
+  /* A antiga ação Mostrar é inválida. O foco volta ao 5 da grade 3×4. */
+  perfilsel_teste_f01_f02("Ana", 1, 0, 0, 13);
+  conferirPin(4, 1);
+  perfilsel_evento(&left);
+  perfilsel_evento(&down);
+  conferirPin(6, 1);
+  perfilsel_evento(&down); /* 7 → 0, pulando a célula vazia. */
+  perfilsel_evento(&left);
+  conferirPin(10, 1);
+  perfilsel_evento(&ok);
+  conferirPin(10, 2);
+  perfilsel_evento(&right);
+  perfilsel_evento(&right);
+  perfilsel_evento(&down);
+  conferirPin(11, 2);
+  perfilsel_evento(&ok); /* Apagar */
+  conferirPin(11, 1);
+  perfilsel_evento(&back);
+  conferirPin(11, 0);
+  perfilsel_evento(&back);
+  int slot, camada, tecla, previa, dig;
   perfilsel_lote4_teste_foco(&slot, &camada, &tecla, &previa, &dig);
-  assert(camada == 2 && tecla == 14 && dig == 4);
+  assert(camada == 0 && dig == 0 && !perfilsel_concluido() && !perfilsel_quer_sair());
+
+  /* O erro limpa os quatro pontos e a célula vazia também é inválida. */
+  perfilsel_teste_f01_f02("Ana", 4, 1, 2, 9);
+  conferirPin(4, 0);
+  perfilsel_evento(&ok);
+  conferirPin(4, 1);
   perfilsel_iniciar();
   printf("F01 + F02 PIN core OK\n");
 }

@@ -52,6 +52,8 @@ static int gCqdCarregarChamadas = 0;
 static int gCqdAtualizarChamadas = 0;
 static int gPerfilAtivoIdx = 1;
 static int gPerfilInfantil = 0;
+static int gMenuAberto = 0;
+static int gFocoPintado = 0;
 static int gI18nCanario = 0;
 static int gI18nDuploErro = 0;
 static char gTexts[512][160];
@@ -271,6 +273,13 @@ int txt_largura_familia(TxtEstilo estilo, const char *s, TxtFamilia familia) {
   (void)estilo; (void)familia; return s ? (int)strlen(s) * 10 : 0;
 }
 int txt_largura(TxtEstilo estilo, const char *s) { return txt_largura_familia(estilo, i18n(s), TXT_FAMILIA_INTER); }
+float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b,
+                      float x, float y, float larg, float leading, float alpha, int maxLinhas) {
+  (void)estilo; (void)r; (void)g; (void)b; (void)x; (void)y; (void)larg; (void)alpha;
+  assert(maxLinhas == 2);
+  gravarTexto(i18n(s));
+  return leading * maxLinhas;
+}
 TxtLinha txt_linha(TxtEstilo estilo, const char *s, int r, int g, int b, int a) {
   (void)estilo; (void)r; (void)g; (void)b; (void)a; gravarTexto(i18n(s));
   TxtLinha l = {0}; (void)estilo; return l;
@@ -289,8 +298,9 @@ void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (v
 
 void plrui_limpar_sep(char *s) { (void)s; }
 void plrui_material_plano(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }
-void plrui_linha_foco(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }
-void plrui_pilula_foco(GfxRect r, float a) { (void)r; (void)a; }
+void plrui_linha_foco(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; gFocoPintado++; }
+void plrui_pilula_foco(GfxRect r, float a) { (void)r; (void)a; gFocoPintado++; }
+int menu_aberto(void) { return gMenuAberto; }
 float plrui_seg_ex(const char *const *rotulos, const int *contagem, int n, int escolhido,
                    float sel, float ed, float x, float y, float a, int leve) {
   (void)contagem; (void)escolhido; (void)sel; (void)ed; (void)x; (void)y; (void)a; (void)leve;
@@ -700,11 +710,65 @@ static void testeRevisaoPR1038(void) {
   fsZerar();
 }
 
+// Lote 4 (G-18): sidebar aberta nao pinta foco no hub; ao fechar, o foco volta sozinho.
+static void testeLote4FocoSobSidebar(void) {
+  iniciarBase();
+  long long epAgora = dataLocal(2026, 11, 28, 20, 14);
+  PerfilDados d;
+  gPerfilAtivoIdx = 1;
+  gPerfilInfantil = 0;
+  gSessaoLogada = 1;
+  gMenuAberto = 0;
+  assert(perfil_iniciar());
+  perfil_teste_definir_agora_ms(1000u, epAgora);
+  perfil_abrir();
+  diario_perfil_dados_mes(0, 2026, 11, &d, epAgora);
+  perfil_definir_dados(&d);
+  perfil_focar_chave("porta:jornadas");
+  for (int i = 0; i < 20; i++) perfil_atualizar(0.016f, (Uint32)(1000 + i * 16));
+  gFocoPintado = 0;
+  perfil_desenhar(1400u);
+  assert(gFocoPintado > 0);
+
+  gMenuAberto = 1;
+  for (int i = 0; i < 4; i++) {
+    perfil_atualizar(0.016f, (Uint32)(1416 + i * 16));
+    gFocoPintado = 0;
+    perfil_desenhar((Uint32)(1416 + i * 16));
+    assert(gFocoPintado == 0);
+    assert(!strcmp(perfil_foco_chave(), "porta:jornadas"));
+  }
+
+  gMenuAberto = 0;
+  perfil_atualizar(0.016f, 1500u);
+  gFocoPintado = 0;
+  perfil_desenhar(1500u);
+  assert(gFocoPintado > 0);
+  assert(!strcmp(perfil_foco_chave(), "porta:jornadas"));
+  // G-17. A conta infantil sem reproduções usa o estado vazio mensal.
+  gPerfilInfantil = 1;
+  d.plays = d.nDestaques = 0;
+  perfil_definir_dados(&d);
+  perfil_focar_chave("porta:diario");
+  limparQuadro();
+  perfil_desenhar(1550u);
+  assert(contemTexto("Nada visto em") && contemTexto("Filmes e episódios"));
+  assert(contemTexto("Só em perfis adultos") && contemTexto("Disponível apenas em perfis adultos"));
+  assert(!contemTexto("Adicionar amigo") && !contemTexto("Nenhum amigo ainda"));
+  assert(!strcmp(perfil_foco_chave(), "porta:diario"));
+  gPerfilInfantil = 0;
+  perfil_fechar();
+  perfil_encerrar();
+  diario_esquecer();
+  fsZerar();
+}
+
 int main(void) {
   testeItem65DadosPrevias();
   testeItem61T9CacheEMapa();
   testeD12KickerVazio();
   testeRevisaoPR1038();
+  testeLote4FocoSobSidebar();
   printf("tests/fluxo07_lote1: OK\n");
   return 0;
 }

@@ -229,6 +229,9 @@ int  perfis_remover(int indice);
 int perfis_editar_sessao(uint64_t identidade, const char *usuario, const char *jwt,
                          const PerfisPush *l, int n, int apagar, const atomic_uint *geracao,
                          unsigned esperada, pthread_mutex_t *trava);
+// Repete apenas a leitura de uma edição aceita, com a mesma guarda de publicação.
+int perfis_reler_edicao(uint64_t sessao, const char *usuario, const char *jwt,
+                        const atomic_uint *geracao, unsigned esperada, pthread_mutex_t *trava);
 #endif
 
 // Esquece os perfis, o dono e a escolha gravada. Chamado ao SAIR: manter a

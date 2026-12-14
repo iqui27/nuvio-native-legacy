@@ -8,6 +8,8 @@ static int selecionado = 1, total = 2, pinSnapshotConhecido = 1;
 const ContaPerfil *perfis_item(int i) { return i >= 0 && i < total ? &ps[i] : NULL; }
 int perfis_n(void) { return total; }
 int perfis_pin_snapshot_confirmado(void) { return pinSnapshotConhecido; }
+uint64_t perfis_identidade_geracao(void) { return 1; }
+int perfis_identidade_atual(uint64_t g) { return g == 1; }
 uint64_t perfis_sessao_geracao(void) { return 1; }
 int perfis_sessao_atual(uint64_t g) { return g == 1; }
 int perfis_indice_livre(void) { return total < CONTA_PERFIL_MAX ? total + 1 : 0; }
