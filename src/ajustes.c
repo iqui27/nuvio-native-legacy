@@ -4251,9 +4251,9 @@ static float ajEscalaBase(void) {
 #ifdef AJUSTES_TESTE
   if (ajEscalaTestePct) return ajEscalaTestePct / 100.0f;
 #endif
-  float s = v >= 0 && v < 3 ? F[v] : 1.0f;
-  if (gfx_escala_ui_base() < 1) s *= gfx_escala_ui_base();
-  return s;
+  // Sem escala de usuario (dono, 14/12/2026): o painel de Ajustes fica a 100%.
+  (void)F; (void)v;
+  return 1.0f;
 }
 float ajustes_tamanho_ajustes(void) {
   float s = ajEscalaBase() * gfx_escala_txt();
@@ -10111,7 +10111,7 @@ static int visivelSemMaisDep(int i, int depAlternavel) {
     int op = TELA[i].op;
     if (!ajOpcaoDisponivel(op) || !ajIptvLinhaVisivel(op)) return 0;
     if (op == AJ_MENU_ESPORTES && !layout_modo_mobile()) return 0;
-    if (op == AJ_TAMANHO_UI || op == AJ_ESCALA_TEXTO) return 0;   /* sem escala (14/12/2026) */
+    if (op == AJ_TAMANHO_UI || op == AJ_ESCALA_TEXTO || op == AJ_TAMANHO_AJUSTES) return 0;   /* sem escala (14/12/2026) */
     // #205: o fundo so existe no layout Dinamica; a cor, so com o fundo "Cor".
     if ((op == AJ_FUNDO_DIN || op == AJ_FUNDO_DIN_COR) && ajustes_home_layout() != HOME_LAYOUT_DINAMICA) return 0;
     if (op == AJ_FUNDO_DIN_COR && ajustes_fundo_din() != 1) return 0;
