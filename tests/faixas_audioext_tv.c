@@ -17,6 +17,8 @@
  *      read before OK goes up, OK's KEYDOWN repeats pick nothing; after the
  *      KEYUP a fresh OK picks the focused track; Back and closing/reopening
  *      the sheet with OK still held never leave the hold latched.
+ *   7. the opening OK can repeat until release without choosing a version;
+ *   8. pointer hits on versions and tracks, including a hold and empty space.
  * No rendering claim: text/rect calls are recorded, no GL. */
 #define NV_GL_COMPAT_H
 typedef unsigned int GLuint;
@@ -131,6 +133,12 @@ static char textos[256][160];
 static int textosN;
 static PlrIlhaPedido pedido;
 static int pedidos;
+static float escala = 1.0f;
+static GfxRect focoDesenhado;
+static PonteiroAlvo alvos[32];
+static int nAlvos;
+/* plrilha.c draws the body below the top margin (31) and clock (64). */
+#define CORPO_Y 95.0f
 static void limparDesenho(void) { textosN = 0; }
 static int viu(const char *sub) {
   for (int i = 0; i < textosN; i++) if (strstr(textos[i], sub)) return 1;
@@ -220,7 +228,7 @@ void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, fl
 void gfx_anel_fora(GfxRect peca, float raio, float folga, float esp, float cr, float cg, float cb, float ca) { }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) { }
 float gfx_escala(void) { return 1.0f; }
-float gfx_escala_ui(void) { return 1.0f; }
+float gfx_escala_ui(void) { return escala; }
 void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) { }
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco, float parx, float pary, float raio, float cr, float cg, float cb, float ca) { }
 float gfx_tex_aspect_atual;
@@ -264,13 +272,15 @@ int plrilha_direita(void) { static int z; return z; }
 void plrui_decimal(char *s) { }
 float plrui_dicas(const char *const *k, const char *const *rt, int n, float x, float y, int dir, float a) { return 0.0f; }
 void plrui_limpar_sep(char *s) { }
-void plrui_linha_foco(GfxRect r, float raioPx, float a) { }
+void plrui_linha_foco(GfxRect r, float raioPx, float a) { focoDesenhado = r; }
 void plrui_material(GfxRect r, float raioPx, int modal, float a) { }
 float plrui_seg(const char *const *rotulos, const int *contagem, int n, float sel, float ed, float x, float y, float a) { static float z; return z; }
 float plrui_seg_largura(const char *const *rotulos, const int *contagem, int n, float sel, float ed, float x, float y, float a, float largura) { static float z; return z; }
-void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn focar, PonteiroFn ativar, int a, int b) { }
+void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn focar, PonteiroFn ativar, int a, int b) {
+  if (nAlvos < 32) alvos[nAlvos++] = (PonteiroAlvo){ x, y, w, h, focar, ativar, a, b, 0, NULL };
+}
 void ponteiro_alvo_arrastavel(void) { }
-int ponteiro_ativo(void) { static int z; return z; }
+int ponteiro_ativo(void) { return 1; }
 float ponteiro_x(void) { static float z; return z; }
 int stream_lista_tem_addon(const char *chave) { static int z; return z; }
 int stream_marcar_fora_cache_url(const char *url) { static int z; return z; }
@@ -312,7 +322,9 @@ static void quadro(void) {
   CHECA(pedidos == 1 && pedido.corpo, "the open sheet asks the island once per frame");
   limparDesenho();
   if (!pedido.corpo) return;
-  pedido.corpo((GfxRect){ 100, 100, pedido.w, pedido.h }, 1.0f, pedido.u);
+  nAlvos = 0;
+  focoDesenhado = (GfxRect){ 0 };
+  pedido.corpo((GfxRect){ 100, CORPO_Y, pedido.w, pedido.h }, 1.0f, pedido.u);
 }
 static void evento(Uint32 tipo, SDL_Keycode k, int repeat) {
   SDL_Event ev;
@@ -372,7 +384,7 @@ static int sondaFalsa(const char *url, const char *cab, AudioExtFaixa *out, int 
   return 2;
 }
 /* The sheet on the other source's page, on its first version (the Polish page on the TV). */
-static int abrirPagina(void) {
+static int focarEntrada(void) {
   faixas_abrir_em(0);
   quadro();
 #if defined(NV_WEBOS)
@@ -380,6 +392,10 @@ static int abrirPagina(void) {
 #else
   if (!focarLinha(FXA_ENTRADA, NULL)) return 0;
 #endif
+  return 1;
+}
+static int abrirPagina(void) {
+  if (!focarEntrada()) return 0;
   tecla(SDLK_RETURN);
   while (exPagAtiva() && exFoco > 0) tecla(SDLK_UP);
   return exPagAtiva() && exPag == EXP_LISTA && exCandDaLinha(exFoco) != NULL;
@@ -396,7 +412,54 @@ static int esperarFaixas(void) {
   return exFxN == 2;
 }
 static void repetirOk(int n) {
-  for (int i = 0; i < n; i++) { evento(SDL_KEYDOWN, SDLK_RETURN, 1); quadro(); }
+  for (int i = 0; i < n; i++) evento(SDL_KEYDOWN, SDLK_RETURN, 1);
+}
+
+/* Mouse down follows ponteiro.c: last hit wins, focus before synthetic OK.
+ * An empty layer falls through to OK, a miss in a populated layer does not. */
+static void pressionar(float y) {
+  float x = 100 + pedido.w * 0.5f;
+  for (int i = nAlvos - 1; i >= 0; i--) {
+    const PonteiroAlvo *al = &alvos[i];
+    if (x < al->x || x >= al->x + al->w || y < al->y || y >= al->y + al->h) continue;
+    if (al->ativar) { al->ativar(al->a, al->b); return; }
+    if (!al->focar) return;
+    al->focar(al->a, al->b);
+    evento(SDL_KEYDOWN, SDLK_RETURN, 0);
+    return;
+  }
+  if (!nAlvos) evento(SDL_KEYDOWN, SDLK_RETURN, 0);
+}
+static void testarEscala(float fator) {
+  escala = fator;
+  tecla(SDLK_RETURN);
+  quadro();
+  CHECA(sincEd && viu("Offset") && viu("Step"), "editor opens at the top");
+  CHECA(CORPO_Y + pedido.h <= NV_TELA_H, "sync body bottom %.1f exceeds viewport %.1f", CORPO_Y + pedido.h, NV_TELA_H);
+  if (escala == 1.0f) CHECA(viu("Reset") && pedido.h == 625.0f, "all six rows fit at standard scale (%.1f)", pedido.h);
+  for (int i = 1; i <= 5; i++) {
+    tecla(SDLK_DOWN);
+    quadro();
+    float bottom = focoDesenhado.y + focoDesenhado.h;
+    CHECA(sincFoco == i && focoDesenhado.h == SED_LN_H && focoDesenhado.y >= CORPO_Y + 78 &&
+          bottom <= NV_TELA_H && bottom <= CORPO_Y + pedido.h - IL_PAD_Y - IL_PE_H,
+          "sync row %d bottom %.1f must fit viewport %.1f above footer", i, bottom, NV_TELA_H);
+#if defined(NV_WEBOS)
+    if (i == 4) {
+      CHECA(viu("Scan again"), "Scan again visible when focused");
+      tecla(SDLK_RETURN); quadro();
+      CHECA(scanPag && viu("Match against"), "Scan again opens the picker on the visible row");
+      tecla(SDLK_ESCAPE);
+    }
+#endif
+  }
+  CHECA(viu("Reset"), "Reset visible when focused");
+  OK("3b. scale %.2f, viewport %.1f, body %.1f, Reset bottom %.1f", escala, NV_TELA_H, pedido.h, focoDesenhado.y + focoDesenhado.h);
+  for (int i = 0; i < 5; i++) tecla(SDLK_UP);
+  quadro();
+  CHECA(viu("Offset") && sincFoco == 0, "UP returns to Offset");
+  tecla(SDLK_ESCAPE);
+  escala = 1.0f;
 }
 
 int main(void) {
@@ -475,6 +538,11 @@ int main(void) {
     CHECA(fabsf(pedido.h - alturaLista(0)) < 0.5f, "the island goes back to the audio rows");
     OK("3. sync editor drawn and sized; LEFT/RIGHT live, Back cancels, OK keeps %d ms", audioext_offset_ms()); }
 
+  { AudioExtDopasuj result = { .automatico = 1, .nkand = 2, .kand_ms = { 300, 700 }, .kand_pct = { 85, 74 } };
+    audioext_dopasuj_resultado(1, &result);
+    testarEscala(1.0f);
+    testarEscala(1.5f * 1.3f); }
+
   /* 4. Back to this file's own audio. */
   { unsigned pedido0 = audioext_pedido_geracao();
 #if defined(NV_WEBOS)
@@ -546,7 +614,7 @@ int main(void) {
     tecla(SDLK_DOWN);
     CHECA(exFxFoco == 1, "DOWN moves to the second track");
     tecla(SDLK_RETURN);
-    CHECA(!aberta && !exPagAtiva() && !strcmp(audioext_url(), quer),
+    CHECA(!aberta && !exPagAtiva() && !strcmp(audioext_url(), quer) && audioext_faixa() == 2,
           "after the KEYUP a fresh OK picks the focused track (url '%s', wanted '%s')", audioext_url(), quer);
     OK("6b. KEYUP, then a fresh OK picks the focused track and closes"); }
 
@@ -576,9 +644,47 @@ int main(void) {
   tecla(SDLK_RETURN);
   CHECA(!aberta && audioext_url()[0], "and a fresh OK picks the version ('%s')", audioext_url());
   OK("6d. closed and reopened before the KEYUP: OK works at once");
+  audioext_limpar();
+  CHECA(focarEntrada(), "focus the entry row");
+  evento(SDL_KEYDOWN, SDLK_RETURN, 0);
+  repetirOk(3);
+  CHECA(aberta && exPag == EXP_LISTA && !audioext_url()[0], "opening OK repeats must not pick the first version");
+  evento(SDL_KEYDOWN, SDLK_DOWN, 1);
+  evento(SDL_KEYUP, SDLK_RETURN, 0);
+  CHECA(aberta && exFoco == 1 && !audioext_url()[0], "directional repeat moves focus and OK release picks nothing");
+  tecla(SDLK_RETURN);
+  CHECA(!aberta && !strcmp(audioext_url(), sources[2].url), "fresh OK picks version 2");
+  OK("7. opening OK repeats ignored, repeated DOWN, release and new OK");
+
+  audioext_limpar();
+  CHECA(abrirPagina(), "open versions for mouse");
+  quadro();
+  float segunda = focoDesenhado.y + IL_LN_H + IL_LN_VAO + IL_LN_H * 0.5f;
+  pressionar(CORPO_Y + 10);
+  evento(SDL_KEYUP, SDLK_RETURN, 0);
+  CHECA(aberta && exPag == EXP_LISTA && !audioext_url()[0], "clicking blank space must not pick a version");
+  audioext_limpar();
+  CHECA(abrirPagina(), "open versions on row 1");
+  quadro();
+  pressionar(segunda);
+  evento(SDL_KEYUP, SDLK_RETURN, 0);
+  CHECA(!aberta && !strcmp(audioext_url(), sources[2].url), "clicking version 2 picks it (got '%s')", audioext_url());
+  audioext_limpar();
+  CHECA(abrirPagina(), "open versions for mouse hold");
+  quadro();
+  pressionar(segunda);
+  for (int i = 0; i < 200 && exPag == EXP_LISTA; i++) quadro();
+  evento(SDL_KEYUP, SDLK_RETURN, 0);
+  CHECA(exPag == EXP_FAIXAS && esperarFaixas() && exFxCand.indice == 2, "hold on version 2 probes its tracks");
+  quadro();
+  pressionar(focoDesenhado.y + IL_LN_H + IL_LN_VAO + IL_LN_H * 0.5f);
+  evento(SDL_KEYUP, SDLK_RETURN, 0);
+  CHECA(!aberta && !strcmp(audioext_url(), sources[2].url) && audioext_faixa() == 2,
+        "clicking track 2 picks stream 2 of version 2 (got '%s', stream %d)", audioext_url(), audioext_faixa());
+  OK("8. blank click, click version 2, hold version 2, click track 2");
   audioext_definir_sonda(NULL);
 
   audioext_limpar();
-  printf("faixas_audioext_tv [" VARIANTE "]: all checks passed\n");
+  if (!falhas) printf("faixas_audioext_tv [" VARIANTE "]: all checks passed\n");
   return falhas != 0;
 }

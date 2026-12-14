@@ -413,8 +413,6 @@ static void exEvento(const SDL_Event *e) {
     }
   }
   if (e->type != SDL_KEYDOWN) return;
-  // A held OK's repeat never picks a track (the tracks page opens under it).
-  if (exPag == EXP_FAIXAS && e->key.repeat && exTeclaOk(e->key.keysym.sym)) return;
   exTecla(e->key.keysym.sym);
 }
 // Per frame: the hold crossing its threshold, and the header read coming back.
@@ -424,7 +422,7 @@ static void exPasso(Uint32 agora) {
 #else
   if (exEpDe && agora - exEpDe >= EX_EP_ESPERA_MS) { exEpDe = 0; exEpPedir(); extMontar(1); }
 #endif
-  if (exPag == EXP_LISTA && ctxhold_passo(&exHold, agora, 1)) { exOkPreso = 1; exAbrirFaixas(); }
+  if (exPag == EXP_LISTA && ctxhold_passo(&exHold, agora, 1)) exAbrirFaixas();
   if (exPag == EXP_FAIXAS && exFxN == -2 && exFxDe && agora - exFxDe >= AUDIOEXT_ESPERA_MS) {
     const Stream *st = extFonteIdx(exFxCand.indice);
     exFxDe = 0;
@@ -633,9 +631,22 @@ static void exBarraLinguas(float x, float y, float w, float a) {
   plrui_seg_largura(rot, cont, fim - ini, (float)(exLingua - ini), 0, x, y, a, (ini > 0 || fim < exBalN) ? w : 0.0f);
 #endif
 }
+// Focus only: ponteiro sends the OK down/up pair, including a hold on a version.
+static void exPonteiroFocar(int i, int pag) {
+  if (!aberta || modo || exPag != pag || i < 0) return;
+  if (pag == EXP_FAIXAS) {
+    if (i < exFxN) exFxFoco = i;
+  } else if (exFocavel(i) && i != exFoco) {
+    ctxhold_cancelar(&exHold);
+    exFoco = i;
+  }
+}
 static void corpoExt(GfxRect c, float a) {
   float x0 = c.x + IL_PAD_X, w = c.w - IL_PAD_X * 2.0f, y = c.y + IL_PAD_Y;
   char q[96];
+  int pont = aberta && a > 0.99f;
+  // Absorb empty clicks even during a probe, when there are no track targets.
+  if (aberta) ponteiro_alvo(c.x, c.y, c.w, c.h, NULL, NULL, 0, 0);
 #if defined(NV_TPK) || defined(NV_WEBOS)
   const char *titulo = exPag == EXP_FAIXAS ? "Choose audio track…" : extNomeIdioma(exLingCod);
 #else
@@ -682,6 +693,7 @@ static void corpoExt(GfxRect c, float a) {
                            : exFxN == AUDIOEXT_SONDA_PLACEHOLDER ? "This version is not ready on the debrid service yet. Try again in a moment."
                            : exFxN == 0 ? "No audio track this TV can play"
                            : exFxN < 0 ? "Could not read the audio tracks" : exFxRot[i];
+        if (pont && exFxN > 0) ponteiro_alvo(x0, y, w, IL_LN_H, exPonteiroFocar, NULL, i, exPag);
         if (sel) plrui_linha_foco((GfxRect){ x0, y, w, IL_LN_H }, 22.0f, a);
 #if defined(NV_TPK) || defined(NV_WEBOS)
         rostoIdioma((GfxRect){ x0 + 22.0f, y + (IL_LN_H - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL,
@@ -732,6 +744,7 @@ static void corpoExt(GfxRect c, float a) {
         }
 #else
 #endif
+        if (pont) ponteiro_alvo(x0, y, w, IL_LN_H, exPonteiroFocar, NULL, i, exPag);
         if (cd) exLinhaCand(cd, x0, y, w, i == exFoco, a);
 #if defined(NV_TPK) || defined(NV_WEBOS)
         else if (exFaixaDaLinha(i) >= 0) exLinhaFaixa(exFaixaDaLinha(i), x0, y, w, i == exFoco, a);
