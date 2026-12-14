@@ -122,7 +122,9 @@ int main(int argc,char **argv){
   key(SDLK_ESCAPE);assert(!strcmp(screen,"vod-series")&&focus==VOD_ITEM);
   frame(window);key(SDLK_LEFT);assert(vod_sidebar&&focus==800);key(SDLK_RETURN);frame(window);
   assert(!strcmp(screen,"vod-filmes")&&vod_size==72&&!vod_sidebar);
-  vod_failed=1;frame(window);focus=810;key(SDLK_DOWN);assert(focus==811&&nav<0);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);vod_failed=0;
+  /* V-16 (dHvSJ): ↑ do poster vai a «Tentar novamente»; ↓ ou Voltar volta ao poster. */
+  vod_failed=1;frame(window);focus=VOD_ITEM;key(SDLK_UP);assert(focus==810&&nav<0);key(SDLK_DOWN);assert(focus==VOD_ITEM&&nav<0);
+  key(SDLK_UP);assert(focus==810);key(SDLK_ESCAPE);assert(focus==VOD_ITEM&&nav<0);vod_failed=0;
   go("vod-busca");focus=VOD_ITEM;frame(window);key(SDLK_UP);assert(focus==804&&nav<0);
   key(SDLK_DOWN);assert(focus==VOD_ITEM);
   go("vod-filmes");focus=VOD_ITEM;frame(window);key(SDLK_RETURN);
