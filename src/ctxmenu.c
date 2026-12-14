@@ -334,7 +334,7 @@ enum { OP_LISTA = 1, OP_ASSISTIDO, OP_TIRAR_CONTINUAR, OP_RECOMENDAR, OP_DISPENS
        OP_L_COMPARTILHAR, OP_L_OPCOES,
        OP_F_MENU, OP_F_FIXAR, OP_F_SUBIR, OP_F_DESCER, OP_F_OCULTAR, OP_F_VISTOS, OP_F_ORDEM,
        OP_ADD_LISTA, OP_REWATCH, OP_TRAVA, OP_DESKTOP_PLAY, OP_DESKTOP_TRAILER, OP_DESKTOP_COPY,
-       OP_COMPARAR_LIMPAR = 40, OP_PICK_LISTA = 50,   // OP_PICK_LISTA + k = a k-esima lista da pessoa
+       OP_COMPARAR_LIMPAR = 40, OP_P_ABRIR = 41, OP_PICK_LISTA = 50,   // OP_PICK_LISTA + k = a k-esima lista da pessoa
        OP_EXTRA = 100 };   // OP_EXTRA + k = extras[k] (modo social)
 #define CTX_CMP_MAX 3
 static struct { int catIdx; char imdb[64]; } cmpSel[CTX_CMP_MAX];
@@ -520,6 +520,8 @@ static int itemASeguir(const CatItem *ci) {
 }
 
 // O UNICO CAMINHO PARA DENTRO DE ops[]. Ver a nota em CTX_MAX.
+static int modoInline(void);
+static const char *pilulaRot(int i, const CatItem *ci);
 static void juntar(const char *rot, int acao) {
   if (nOps >= CTX_MAX) return;
   ops[nOps].rot = rot; ops[nOps].acao = acao; ops[nOps].tipo = 0; nOps++;
@@ -839,6 +841,24 @@ static void montar(void) {
   // `foco` passa a apontar para fora — e ai o desenho nao pinta linha nenhuma
   // ali (o laco vai ate nOps) e aplicar() sai cedo em `foco >= nOps`. Na TV
   // isso e exatamente "ele pula e nao faz nada".
+  // D2-05 (i7Rsy2): na Dock as acoes em linha comecam por "Abrir" e seguem a
+  // ordem da prancha: Abrir, Tirar de Continuar, Mover para categoria, Marcar
+  // como visto, Tirar dos salvos; o resto depois, na ordem de antes.
+  if (modoInline() && ci && ci->imdb[0] && nOps < CTX_MAX) {
+    static const int ORD[] = { OP_P_ABRIR, OP_TIRAR_CONTINUAR, OP_CATEGORIA, OP_ASSISTIDO, OP_LISTA };
+    CtxOp tmp[CTX_MAX];
+    int n = 0, k, j;
+    tmp[n].rot = "Abrir"; tmp[n].acao = OP_P_ABRIR; tmp[n].tipo = 0; n++;
+    for (k = 1; k < (int)(sizeof ORD / sizeof ORD[0]); k++)
+      for (j = 0; j < nOps; j++) if (ops[j].acao == ORD[k] && n < CTX_MAX) tmp[n++] = ops[j];
+    for (j = 0; j < nOps; j++) {
+      int fora = 1;
+      for (k = 0; k < (int)(sizeof ORD / sizeof ORD[0]); k++) if (ops[j].acao == ORD[k]) fora = 0;
+      if (fora && n < CTX_MAX) tmp[n++] = ops[j];
+    }
+    memcpy(ops, tmp, sizeof tmp[0] * (size_t)n);
+    nOps = n;
+  }
   if (foco >= nOps) foco = nOps > 0 ? nOps - 1 : 0;
   if (foco < 0) foco = 0;
 }
@@ -1485,12 +1505,15 @@ static void iniciarAssistido(int atual, const CatItem *ci, int soMarcar) {
       }
 }
 
+static int pediuAbrirPainel;
+int ctx_pediu_abrir_painel(void) { int v = pediuAbrirPainel; pediuAbrirPainel = 0; return v; }
 static void aplicar(void) {
   int atual = indiceAtual();
   const CatItem *ci = itemAtual();
   int acao;
   if (foco < 0 || foco >= nOps) return;
   acao = ops[foco].acao;
+  if (acao == OP_P_ABRIR) { pediuAbrirPainel = 1; aberto = 0; pagina = 0; return; }
   if (doLista && doFil) {
     if (acao == OP_ESTILO) {
       // "Estilo da fileira": segue para a pagina de formas, no mesmo modal.
@@ -3238,18 +3261,41 @@ static CtxInfoEstado estInline(const CatItem *ci) {
 // extras habilitadas no painel.
 static const char *pilulaRot(int i, const CatItem *ci) {
   switch (ops[i].acao) {
-    case OP_LISTA:           return tituloSalvo(ci) ? "Remover" : "Salvar";
+    case OP_LISTA:           return tituloSalvo(ci) ? "Tirar dos salvos" : "Salvar";
     case OP_ADD_LISTA:       return "Adicionar a uma lista";
-    case OP_ASSISTIDO:       return historicoDe(ci) == 1 ? "Não assistido" : "Assistido";
-    case OP_CATEGORIA:       return "Categoria";
-    case OP_TIRAR_CONTINUAR: return "Tirar de Continuar";
+    case OP_ASSISTIDO:       return historicoDe(ci) == 1 ? "Desmarcar como visto" : "Marcar como visto";
+    case OP_CATEGORIA:       return "Mover para categoria";
+    case OP_TIRAR_CONTINUAR: return "Tirar de Continuar assistindo";
+    case OP_P_ABRIR:         return "Abrir";
     default:                 return ops[i].rot;
   }
+}
+// COMPACTO (faixaH <= 0, a Dock do Fluxo 04 D2-05): so as pilulas, num painel
+// de 12 de recuo; pilula de 52 (icone de 20 em +14, texto 21/500 em +42, 14 no
+// fim), 8 entre elas e 6 entre fileiras.
+#define ILC_PAD 12.0f
+#define ILC_H   52.0f
+static float pilulaW(int i, const CatItem *ci) {
+  return 42.0f + (float)txt_linha(TXT_G21B, i18n(pilulaRot(i, ci)), 255, 255, 255, 255).w + 14.0f;
+}
+static int inlineLayoutCompacto(const CatItem *ci, float w, GfxRect *out) {
+  float cw = w - 2.0f * ILC_PAD, x = ILC_PAD, y = ILC_PAD;
+  int rows = 1, col = 0;
+  for (int i = 0; i < nOps; i++) {
+    float pw = pilulaW(i, ci);
+    if (pw > cw) pw = cw;
+    if (col > 0 && x + pw > ILC_PAD + cw + 0.5f) { x = ILC_PAD; y += ILC_H + 6.0f; rows++; col = 0; }
+    if (out) out[i] = (GfxRect){ x, y, pw, ILC_H };
+    x += pw + 8.0f;
+    col++;
+  }
+  return rows;
 }
 static int inlineLayoutPills(const CatItem *ci, float w, float faixaH, float hi, GfxRect *out) {
   const float gap = 10.0f;
   float cx = IL_PAD + 6.0f, cw = w - 2.0f * (IL_PAD + 6.0f);
   float py = IL_PAD + faixaH + 14.0f + hi + 14.0f;
+  if (faixaH <= 0.0f) return inlineLayoutCompacto(ci, w, out);
   float x = cx, y = py;
   int rows = 1, col = 0;
   for (int i = 0; i < nOps; i++) {
@@ -3286,6 +3332,10 @@ float ctx_inline_altura(float w, float faixaH) {
   float hi;
   int rows;
   if (!ci || !modoInline()) return 0.0f;
+  if (faixaH <= 0.0f) {
+    rows = inlineLayoutCompacto(ci, w, NULL);
+    return ILC_PAD * 2.0f + (float)rows * ILC_H + (float)(rows - 1) * 6.0f;
+  }
   e = estInline(ci);
   hi = ctxinfo_compacto(ci, &e, 0, 0, w - 2.0f * (IL_PAD + 6.0f), 0, 0);
   rows = inlineLayoutPills(ci, w, faixaH, hi, NULL);
@@ -3306,6 +3356,32 @@ void ctx_inline_desenhar(float x, float y, float w, float faixaH, float a) {
   int i;
   float ar, ag, ab;
   if (!ci || !modoInline() || a < 0.01f) return;
+  if (faixaH <= 0.0f) {
+    inlineLayoutCompacto(ci, w, acoes);
+    for (i = 0; i < nOps; i++) {
+      GfxRect r = { x + acoes[i].x, y + acoes[i].y, acoes[i].w, acoes[i].h };
+      float f = focoAnim[i];
+      const char *icone = "aj_info";
+      switch (ops[i].acao) {
+        case OP_P_ABRIR:         icone = "aj_play"; break;
+        case OP_LISTA:           icone = tituloSalvo(ci) ? "aj_bookmark-x" : "aj_bookmark"; break;
+        case OP_ADD_LISTA:       icone = "aj_rows-3"; break;
+        case OP_ASSISTIDO:       icone = "aj_check-check"; break;
+        case OP_CATEGORIA:       icone = "aj_folder-input"; break;
+        case OP_TIRAR_CONTINUAR: icone = "aj_circle-minus"; break;
+        default: break;
+      }
+      if (f > 0.01f) {
+        gfx_cor(r, 0.5f, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, f * a);
+        if (ajustes_vidro_contorno()) gfx_anel(r, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, f * a);
+      }
+      if (aberto && a > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCtxOpcao, NULL, i, 0);
+      gfx_icone((GfxRect){ r.x + 14.0f, r.y + 16.0f, 20.0f, 20.0f }, icone, 1, 1, 1, a);
+      { TxtLinha t = txt_linha_corta(TXT_G21B, i18n(pilulaRot(i, ci)), 255, 255, 255, 255, r.w - 56.0f);
+        txt_desenhar_alpha(t, r.x + 42.0f, r.y + (r.h - (float)t.h) * 0.5f, a); }
+    }
+    return;
+  }
   e = estInline(ci);
   logotitulo_desenhar(ci, ci->titulo, TXT_ILHA_NOME, cx + 6.0f, y + IL_PAD + faixaH - 16.0f - 52.0f,
                       300.0f, 52.0f, cw - 12.0f, a);

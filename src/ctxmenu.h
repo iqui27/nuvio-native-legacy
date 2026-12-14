@@ -84,6 +84,8 @@ int  ctx_pediu_extra(void);
 // a meta, notas, sinopse e as pilulas de acao, tudo com o alfa `a`.
 // ctx_inline_pedir(1) ANTES de ctx_abrir_salvo liga o modo (so a lista em linhas).
 void  ctx_inline_pedir(int on);
+// 1 (uma vez) quando o "Abrir" das acoes em linha da Dock foi escolhido.
+int   ctx_pediu_abrir_painel(void);
 float ctx_inline_t(void);
 float ctx_estilo_t(void);   // 0..1: abertura da pagina de estilos
 float ctx_inline_altura(float w, float faixaH);

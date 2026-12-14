@@ -3057,6 +3057,8 @@ void spainel_evento(const SDL_Event *e) {
 void spainel_atualizar(float dt, Uint32 agora) {
   int i;
   float alvo, topo, base;
+  // "Abrir" das acoes em linha (D2-05): o mesmo que o OK curto no cartao.
+  if (aberto && ctx_pediu_abrir_painel()) abrirLinha();
   // A altura da Dock segue o conteudo (D1): ~240 ms ate assentar; na abertura
   // (o painel ainda nascendo) e no modo reduzido vai direto ao alvo.
   { float ha = spAlturaAlvo();
@@ -3610,58 +3612,41 @@ static int expIdx(void) {
   for (i = 0; i < nLinhas; i++) if (!strcmp(linhas[i].id, menuId)) return i;
   return -1;
 }
-static float expExtra(void) {
-  float h = ctx_inline_altura(SP_LINHA_W, SP_FAIXA_H);
-  return (h > SP_LINHA_SALVO ? h - SP_LINHA_SALVO : 0.0f) * ctx_inline_t();
-}
-static float expExtraBloco(void) {
-  return (ctx_inline_altura(SP_LINHA_W, SP_FAIXA_H) + 8.0f) * ctx_inline_t();
+// D2-05 (i7Rsy2): o OK longo nao abre mais a linha; o cartao fica (aceso como
+// dono do menu) e um painel de 696 (raio 32, #0E0F12 a 80 %, aro branco 7,8 %,
+// sombra) com as pilulas nasce 8 abaixo dele. As linhas de baixo descem.
+#define SPX_W 696.0f
+static float spxAltura(void) { return ctx_inline_altura(SPX_W, 0.0f); }
+static float expExtra(void) { return (spxAltura() + 8.0f) * ctx_inline_t(); }
+static float expExtraBloco(void) { return (spxAltura() + 8.0f) * ctx_inline_t(); }
+static void desenhaAcoesLinha(float x, float y, float a) {
+  float e = ctx_inline_t(), h = spxAltura();
+  float ca = e < 0.4f ? 0.0f : (e - 0.4f) / 0.6f;
+  GfxRect p = { x, y, SPX_W, h * (0.92f + 0.08f * e) };
+  if (e < 0.01f) return;
+  gfx_rect((GfxRect){ p.x - 24.0f, p.y - 6.0f, p.w + 48.0f, p.h + 54.0f }, 0, GFX_SOMBRA,
+           1.0f, 0, 0, 0.5f, 0, 0, 0, .36f * a * e);
+  gfx_cor(p, 32.0f / p.h, 0x0E / 255.0f, 0x0F / 255.0f, 0x12 / 255.0f, 0.8f * a * e);
+  gfx_anel(p, 32.0f / p.h, 1.0f, 1, 1, 1, 0.078f * a * e);
+  ctx_inline_desenhar(p.x, p.y, SPX_W, 0.0f, a * ca);
 }
 // Grade e paisagem: o bloco se abre logo abaixo da fila do cartao em foco (que
 // continua la, aceso), com a faixa de arte, as informacoes e as pilulas.
 static void desenhaBlocoAberto(int i, float dx, float y, float a) {
-  const SPLinha *l = &linhas[i];
-  float e = ctx_inline_t(), hc = ctx_inline_altura(SP_LINHA_W, SP_FAIXA_H);
-  float lx = SP_X + dx + SP_LINHA_X, ca = e < 0.6f ? 0.0f : (e - 0.6f) / 0.4f;
-  GfxRect row = { lx, y, SP_LINHA_W, hc * e }, faixa = { lx + 18.0f, y + 18.0f, SP_LINHA_W - 36.0f, SP_FAIXA_H };
-  superficieItem(row, SP_LINHA_RAIO / row.h, 1.0f, a * (e < 0.3f ? e / 0.3f : 1.0f));
-  if (ca > 0.0f) {
-    capaArte(faixa, l->fundo[0] ? l->fundo : l->poster, 22.0f, a * ca);
-    gfx_veu_base(faixa, 22.0f / faixa.h, 0.62f, 0.7f * a * ca);
-#ifdef NV_TOUCH_UI
-    if (telefoneui_ativo()) ctx_inline_recorte((GfxRect){SP_X + dx, listaTopo(), SP_W, listaBase() - listaTopo()});
-#endif
-    ctx_inline_desenhar(lx, y, SP_LINHA_W, SP_FAIXA_H, a * ca);
-  }
+  (void)i;
+  desenhaAcoesLinha(SP_X + dx + 32.0f, y + 8.0f, a);
 }
 
-// A linha em foco aberta DENTRO do painel: a capa cresce numa faixa de arte (com
-// o logo) no topo e, embaixo, meta, notas, sinopse e as pilulas de acao.
+static int linhaDono;
+static void desenhaLinha(int i, float dx, float y, float a);
+static void desenhaLinhaConteudo(int i, float dx, float y, float a) { linhaDono = 1; desenhaLinha(i, dx, y, a); linhaDono = 0; }
+// O cartao dono do menu (#2F3C61 com aro #A4BBFF a 21 %) e o painel embaixo.
 static void desenhaLinhaAberta(int i, float dx, float y, float a) {
-  const SPLinha *l = &linhas[i];
-  float e = ctx_inline_t(), h = SP_LINHA_SALVO + expExtra();
-  float px = SP_X + dx + SP_PAD, lx = SP_X + dx + SP_LINHA_X;
-  GfxRect poster = { px, y + SP_LINHA_PADY, SP_POSTER_W, SP_POSTER_H };
-  GfxRect faixa = { lx + 18.0f, y + 18.0f, SP_LINHA_W - 36.0f, SP_FAIXA_H }, r, row;
-  float ca = e < 0.6f ? 0.0f : (e - 0.6f) / 0.4f;
-  r.x = poster.x + (faixa.x - poster.x) * e; r.y = poster.y + (faixa.y - poster.y) * e;
-  r.w = poster.w + (faixa.w - poster.w) * e; r.h = poster.h + (faixa.h - poster.h) * e;
-  row = linhaIlhaRet(dx, y, h);
-  superficieItem(row, SP_LINHA_RAIO / row.h, 1.0f, a);
-  // O titulo e o apoio da linha comum somem logo; a capa vira a faixa.
-  if (e < 0.5f) {
-    char meta[256];
-    TxtLinha t = txtIlha(TXT_ILHA_SUB, l->titulo, SP_INTERNO - SP_POSTER_W - 40.0f);
-    meta[0] = 0;
-    txt_desenhar_alpha(t, SP_X + dx + SP_TEXTO_X, y + SP_LINHA_PADY + 8.0f, a * (1.0f - e * 2.0f));
-    (void)meta;
-  }
-  capaArte(r, l->fundo[0] && e > 0.4f ? l->fundo : l->poster, 10.0f + 12.0f * e, a);
-  if (e > 0.3f) gfx_veu_base(r, (10.0f + 12.0f * e) / r.h, 0.62f, 0.7f * a * e);
-#ifdef NV_TOUCH_UI
-  if (telefoneui_ativo()) ctx_inline_recorte((GfxRect){SP_X + dx, listaTopo(), SP_W, listaBase() - listaTopo()});
-#endif
-  ctx_inline_desenhar(lx, y, SP_LINHA_W, SP_FAIXA_H, a * ca);
+  GfxRect row = { SP_X + dx + 32.0f, y, 696.0f, SP_LINHA_SALVO };
+  gfx_cor(row, SP_LINHA_RAIO / row.h, 0x2F / 255.0f, 0x3C / 255.0f, 0x61 / 255.0f, a);
+  gfx_anel(row, SP_LINHA_RAIO / row.h, 1.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, 0.21f * a);
+  desenhaLinhaConteudo(i, dx, y, a);
+  desenhaAcoesLinha(SP_X + dx + 32.0f, y + SP_LINHA_SALVO + 8.0f, a);
 }
 
 // GRADE DE POSTERES: o cartaz e o titulo embaixo. A superficie so existe no
@@ -3719,11 +3704,11 @@ static void desenhaLinha(int i, float dx, float y, float a) {
   float px = SP_X + dx + SP_PAD, tx = SP_X + dx + SP_TEXTO_X;
   char buf[192], meta[256];
   GfxRect poster = { px, y + SP_LINHA_PADY, SP_POSTER_W, SP_POSTER_H };
-  if (i == expIdx()) {
+  if (i == expIdx() && !linhaDono) {
     desenhaLinhaAberta(i, dx, y, a);
     return;
   }
-  { GfxRect r = linhaIlhaRet(dx, y, SP_LINHA_SALVO);
+  if (!linhaDono) { GfxRect r = linhaIlhaRet(dx, y, SP_LINHA_SALVO);
     superficieItem(r, SP_LINHA_RAIO / r.h, f, a); }
 
   // PELA LARGURA DE DESENHO, e nao tex_obter: este decodificava cada cartaz a
