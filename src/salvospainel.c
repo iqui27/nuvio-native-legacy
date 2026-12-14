@@ -88,7 +88,7 @@
 // Fontes (streams.c): as duas camadas da direita sao o mesmo objeto, e uma
 // colada no topo ao lado da outra solta leria como dois materiais.
 #define SP_Y          40.0f
-#define SP_H          (NV_TELA_H - 80.0f)
+#define SP_H          992.0f   /* D1: teto em y1032 (992) */
 #define SP_RAIO        32.0f   /* MCmkG: raio 32 */
 // A GRAMATICA DO MOCKUP APROVADO ("Glass UI — ilha", tela 3; o CSS esta em
 // design/glass-ilha/glass-ilha.html), em px de 1080p e RELATIVA AO TOPO E A
@@ -281,6 +281,9 @@ static int nCont;            // quantas das primeiras linhas sao "Continuar"
 enum { SP_ABA_SALVOS = 0, SP_ABA_ATIVIDADE = 1, SP_ABA_SOCIAL = 2, SP_ABA_AVISOS = 3,
        SP_ABA_AGENDA = 4, SP_ABA_SENSE = 5, SP_ABA_N = 6 };
 #define SP_FOCO_ABAS (-1)
+// CONTRATO D1 (y7du9): o ↑ que sai do conteudo para no TITULO (pilula de foco,
+// D1-08) antes das abas; ↓/Voltar na faixa devolvem o foco a ORIGEM.
+static int focoTitulo, focoOrigem = 0;
 static int aba;
 static RecItem recs[REC_MAX];
 static int nRecs;
@@ -2788,6 +2791,14 @@ void spainel_evento(const SDL_Event *e) {
   // esquerda. E o gesto que perfil.c ja tinha nesta mesma posicao.
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) {
+    // D1: Voltar com a faixa expandida RECOLHE e devolve o foco a origem;
+    // so com a faixa recolhida ele fecha a Dock.
+    if (temAbas() && foco == SP_FOCO_ABAS && nVisiveis() > 0) {
+      editLapis = 0; focoTitulo = 0;
+      foco = (focoOrigem == SP_FOCO_BARRA && temBarra()) ? SP_FOCO_BARRA
+           : (focoOrigem >= 0 && focoOrigem < nVisiveis()) ? focoOrigem : 0;
+      return;
+    }
     spainel_fechar(); return;
   }
   // ESQUERDA NA LINHA DE ABAS NAO FECHA SE HA PARA ONDE IR. Fora dela, e fora
@@ -2842,9 +2853,11 @@ void spainel_evento(const SDL_Event *e) {
   }
   if (k == SDLK_LEFT) {
     if (temAbas() && foco == SP_FOCO_ABAS && editLapis) { editLapis = 0; return; }
+    if (temAbas() && foco == SP_FOCO_ABAS && focoTitulo) return;   // o titulo e a ponta
     if (temAbas() && foco == SP_FOCO_ABAS && proximaAba(aba, -1) != aba) {
       trocarAba(proximaAba(aba, -1)); return;
     }
+    if (temAbas() && foco == SP_FOCO_ABAS) { focoTitulo = 1; return; }   // 1a aba -> titulo
     // Na barra e na grade a esquerda anda; so na primeira coluna ela sai.
     if (foco == SP_FOCO_BARRA && barraFoco > 0) { barraFoco--; return; }
     if (aba == SP_ABA_SALVOS && foco > 0 && foco < nLinhas &&
@@ -2855,7 +2868,12 @@ void spainel_evento(const SDL_Event *e) {
   }
   if (k == SDLK_RIGHT) {
     if (temAbas() && foco == SP_FOCO_ABAS && editLapis) return;
-    if (temAbas() && foco == SP_FOCO_ABAS) {
+    if (temAbas() && foco == SP_FOCO_ABAS && focoTitulo) {
+      focoTitulo = 0;               // D1-09: do titulo a → entra nas abas e troca
+      int p = proximaAba(aba, 1);
+      if (p != aba) trocarAba(p); else editLapis = 1;
+    }
+    else if (temAbas() && foco == SP_FOCO_ABAS) {
       int p = proximaAba(aba, 1);
       if (p != aba) trocarAba(p);
       else editLapis = 1;           // da ultima aba o D-pad vai para o lapis (Editar)
@@ -2877,8 +2895,11 @@ void spainel_evento(const SDL_Event *e) {
   }
   if (k == SDLK_DOWN) {
     if (foco == SP_FOCO_ABAS) {
-      editLapis = 0;
-      if (temBarra()) { foco = SP_FOCO_BARRA; if (barraFoco >= nChips()) barraFoco = 0; }
+      // D1: ↓ recolhe a faixa e devolve o foco ao alvo de onde ele veio.
+      editLapis = 0; focoTitulo = 0;
+      if (focoOrigem == SP_FOCO_BARRA && temBarra()) { foco = SP_FOCO_BARRA; if (barraFoco >= nChips()) barraFoco = 0; }
+      else if (focoOrigem >= 0 && focoOrigem < nVisiveis()) foco = focoOrigem;
+      else if (temBarra()) { foco = SP_FOCO_BARRA; if (barraFoco >= nChips()) barraFoco = 0; }
       else if (nVisiveis() > 0) foco = 0;
       return;
     }
@@ -2896,16 +2917,20 @@ void spainel_evento(const SDL_Event *e) {
     // para lugar nenhum. Sem isto a unica forma de trocar de aba seria fechar
     // e reabrir o painel.
     // Sem abas a barra e o topo: CIMA para nela.
-    if (foco == SP_FOCO_BARRA) { if (temAbas()) foco = SP_FOCO_ABAS; return; }
+    if (foco == SP_FOCO_BARRA) { if (temAbas()) { focoOrigem = SP_FOCO_BARRA; focoTitulo = 1; foco = SP_FOCO_ABAS; } return; }
     if (foco == SP_FOCO_ABAS) return;
     if (aba == SP_ABA_SALVOS && foco < nLinhas) {
       int v = celulaVizinha(foco, -1);
       if (v >= 0) { foco = v; return; }
       if (temBarra()) foco = SP_FOCO_BARRA;
-      else if (temAbas()) foco = SP_FOCO_ABAS;
+      else if (temAbas()) { focoOrigem = foco; focoTitulo = 1; foco = SP_FOCO_ABAS; }
       return;
     }
-    if (foco == 0 && temAbas()) { foco = temBarra() ? SP_FOCO_BARRA : SP_FOCO_ABAS; return; }
+    if (foco == 0 && temAbas()) {
+      if (temBarra()) foco = SP_FOCO_BARRA;
+      else { focoOrigem = 0; focoTitulo = 1; foco = SP_FOCO_ABAS; }
+      return;
+    }
     if (foco > 0) foco--;
     return;
   }
@@ -2914,6 +2939,7 @@ void spainel_evento(const SDL_Event *e) {
     if (foco == SP_FOCO_ABAS) {
       // OK na linha de abas alterna, para quem nao descobriu a seta.
       if (editLapis) { abrirEditar(); return; }
+      if (focoTitulo) return;   /* OK no titulo nao troca de aba (D1) */
       { int p = proximaAba(aba, 1); trocarAba(p == aba ? primeiraAba() : p); }
       return;
     }
@@ -4036,7 +4062,7 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
     int i = lapis ? -1 : abaOrdem[pos];
     if (!lapis && !abaNaFaixa(i)) continue;
     int ativa = !lapis && i == aba;
-    int focada = foco == SP_FOCO_ABAS && (lapis ? editLapis : (ativa && !editLapis));
+    int focada = foco == SP_FOCO_ABAS && !focoTitulo && (lapis ? editLapis : (ativa && !editLapis));
     int abaCont = 0, novoC = 0;
     if (ativa && i != SP_ABA_SENSE) abaCont = contaDaAba(i, &novoC);
     GfxRect p = { x, y0 + D1_PAD, abaCont > 0 ? 68.0f : D1_ITEM_W, D1_ITEM_H };
@@ -6027,6 +6053,12 @@ static void desenharPainel(Uint32 agora) {
         float fo = 1.0f - anim_clamp(tt / 0.35f, 0.0f, 1.0f);
         if (fo > 0.0f) txt_desenhar_alpha(o, SP_X + x + 32.0f - (float)trocaDir * SP_TITULO_DESLIZE * tt,
                                           SP_TIT_Y, a * fo);
+      }
+      // D1-08: titulo focado vira pilula (#2C3956, contorno claro de 2 px).
+      if (foco == SP_FOCO_ABAS && focoTitulo && !editando) {
+        GfxRect pt = { SP_X + x + 32.0f - 16.0f, SP_TIT_Y - 4.0f, (float)t.w + 32.0f, (float)t.h + 8.0f };
+        gfx_cor(pt, 0.5f, 0.173f, 0.224f, 0.337f, a);
+        gfx_anel(pt, 0.5f, 2.0f, 0.918f, 0.941f, 1.0f, a);
       }
       txt_desenhar_alpha(t, SP_X + x + 32.0f + (float)trocaDir * SP_TITULO_DESLIZE * (1.0f - tt),
                          SP_TIT_Y, a * anim_clamp((tt - 0.2f) / 0.5f, 0.0f, 1.0f)); }
