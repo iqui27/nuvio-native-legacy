@@ -11,7 +11,7 @@ fluxo04.pen,D8-09,yBL1F,Saúde no painel,Diagnosticar,Avançar após seis servi�
 fluxo04.pen,D8-10,xXvSU,Segunda página,Anterior,Voltar à página anterior,Focar primeira ação de serviço ou paginador disponível.,src/sensesaude.c,,,Pendente,
 fluxo04.pen,D8-11,MCmkG,Destaque,campo,Alternar Assistir e Por que este?,Assistir usa a reprodução normal. Explicação cita sinal permitido e preserva a obra.,src/salvospainel.c,,,Pendente,
 fluxo04.pen,D8-12,WS2py,Dois salvos,campo,Ir ao segundo e abrir,Ficha do segundo ID. Voltar recupera o mesmo cartão. Comparar conserva a ordem.,src/salvospainel.c,,,Pendente,
-fluxo04.pen,D8-13,gMBJy,Tempo para retomar,campo,Escolher a segunda linha,"Retomar o episódio exato na posição salva. Sem janela informada, omitir o formato.",src/salvospainel.c,296076175,Mac (build),Implementado (janela explícita + 2 episódios); pendente em TV,compilação
+fluxo04.pen,D8-13,gMBJy,Tempo para retomar,campo,Escolher a segunda linha,"Retomar o episódio exato na posição salva. Sem janela informada, omitir o formato.",src/salvospainel.c,d940f0e0a,Mac (compilação),"Implementado, aguarda TV","janela comparada em segundos (2100 aceita, 2101 recusa)"
 fluxo04.pen,D8-14,f7PxmB,Três climas,campo,Percorrer os três e confirmar durante o movimento,Abrir o ID lógico atual. As três artes continuam na mesma ordem.,src/salvospainel.c,,,Pendente,
 fluxo04.pen,O1-01,unHGa,Ouvindo,"Escuta do Sense, sem foco em botão interno",Confirmar Ask Sense e receber uma parcial,Manter a geometria do relógio durante a voz. Voltar interrompe e restaura o campo.,src/senseui.c,296076175,Mac (build),"Escuta na pílula do relógio, mantém com parcial; pendente em TV",compilação + tests/sense_movimento.c
 fluxo04.pen,O1-02,nX81D,Pensando,Cancelar pedido,Soltar OK de entrada e pressionar novamente,Soltura não cancela. O novo OK cancela. Voltar sozinho preserva o pedido.,src/senseui.c,02e492338,Mac (tests/fluxo04_overlay_shot.c),Visual conferido na captura; percurso pendente em TV,captura 1920x1080 do harness
@@ -65,14 +65,14 @@ fluxo04.pen,I1-07,ZaJR6,Ação reversível,pôster da fileira,Navegar sem confir
 fluxo04.pen,I2-01,x5FexH,Erro na Home,pôster de origem,Reabrir pelo atalho,Focar Tentar de novo e preservar a consulta original.,src/ilha.c,,,Pendente,
 fluxo04.pen,I2-02,aFASq,Pensando reduzido,pôster de origem,Ativar redução de movimento,"Luz estática e relógio legível, sem deriva ou pulsação.",src/ilha.c,c7b867555,Mac (compilação),"Implementado, aguarda TV",compilação; glifo sem pulso e luz estática
 fluxo04.pen,I2-03,ZrH5R,Pronto reduzido,pôster de origem,Confirmar a resposta,Exibir indicação de OK e abrir sem deslocar a ilha.,src/ilha.c,c7b867555,Mac (compilação),"Implementado, aguarda TV","compilação; chip OK, sem pulso reduzido"
-fluxo04.pen,I2-04,BPG9N,Cancelado no player,player,Cancelar sem sair da reprodução,"Manter transporte, tempo, faixa e foco do player.",src/plrilha.c,,,Pendente,
+fluxo04.pen,I2-04,BPG9N,Cancelado no player,player,Cancelar sem sair da reprodução,"Manter transporte, tempo, faixa e foco do player.",src/plrilha.c,d940f0e0a,Mac (compilação),"Implementado, aguarda TV","pedido na pílula do player (plrilha), sem segunda ilha"
 fluxo04.pen,F-01,UA17h,Fileira renovada,1º título novo,Confirmar o primeiro cartão,"Abrir o título novo, sem desfazer a fileira.",src/senseacao.c,c7b867555,Mac (compilação),"Implementado, aguarda TV",compilação; foco no 1º título novo + F-M1
 fluxo04.pen,F-02,RpWOH,Desfazer na ilha,cápsula Desfazer,Pressionar Cima e confirmar em até dez segundos,Retomar a fileira anterior ou remover a recém-criada.,src/senseacao.c,c7b867555,Mac (compilação),"Implementado, aguarda TV",compilação; Feito 10 s na ilha com Desfazer
 fluxo04.pen,F-03,DPaeg,Fileira restaurada,foco de antes,Conferir âncora e rolagem,"Restaurar por ID, depois âncora anterior ou vizinho visível.",src/senseacao.c,c7b867555,Mac (compilação),"Implementado, aguarda TV","compilação; vizinha de baixo, depois de cima"
 fluxo04.pen,F-04,zmqSv,Entrada de Explorar,Ainda não vi,Entrar via Ainda não vi e descer,Aplicar o filtro correto. Voltar da grade recupera seu item.,src/explorar.c,,,Pendente,
 fluxo04.pen,F-05,dTDdm,Mix em Explorar,Mix,Selecionar Mix e usar ações superiores,"Oferecer Sortear, Fixar e Desfazer de acordo com o estado real.",src/explorar.c,,,Pendente,
 fluxo08.pen,S-02,E2Dt7h,Preferências do Sense,preferência do Sense,Abrir Sobre e ajuda → Sense,Exibir recursos da plataforma e valores do perfil ativo.,src/ajustes.c,,,Pendente,
-fluxo08.pen,S-03,it53P,Samsung WGT,primeira opção suportada,Entrar sem servidor de celular,Ocultar caminhos indisponíveis e oferecer somente métodos suportados.,src/ajustes.c,,,Pendente,
+fluxo08.pen,S-03,it53P,Samsung WGT,primeira opção suportada,Entrar sem servidor de celular,Ocultar caminhos indisponíveis e oferecer somente métodos suportados.,src/ajustes.c,ec72fc2c6,Mac (compilação),"Existente, aguarda TV",sensebyok_disponivel 0 no WGT; QR só com qrOk
 fluxo08.pen,S-04,MhaOW,Companion,aguardando o celular,Solicitar entrada pelo celular,"Aguardar retorno, atualizar a máscara após sucesso e cancelar sem perder a configuração anterior.",src/ajustes.c,,,Pendente,
 fluxo08.pen,S-05,n2Y1Ao,QR,fechar QR,Abrir e fechar o QR,Encerrar a sessão temporária e retornar à linha de configuração.,src/ajustes.c,,,Pendente,
 fluxo08.pen,S-13,P1zym,Diagnóstico,primeira ação disponível,Abrir sem conta de TV ao vivo,Omitir testes incompatíveis e manter as demais ações.,src/diagnostico.c,,,Pendente,
@@ -81,13 +81,13 @@ fluxo08.pen,S-15,Sn5jb,Magic Remote,ação apontada,Apontar e clicar na ação,D
 fluxo08.pen,S-16,JeojL,Teste de velocidade,estado do teste,Iniciar medição,Mostrar andamento e impedir disparo duplo.,src/diagnostico.c,,,Pendente,
 fluxo08.pen,S-17,TCipR,Resultado de rede,resultado ou repetir,Concluir medição,Mostrar só valores medidos com unidade. Falha não produz velocidade zero.,src/diagnostico.c,,,Pendente,
 fluxo08.pen,S-18,ExU0k,Relatório,confirmação do envio,Confirmar envio,Exibir conclusão após confirmação do serviço e oferecer nova tentativa em erro.,src/diagnostico.c,,,Pendente,
-fluxo08.pen,S-19,D0oiIl,Imagem e som,ajuste alterado,Aplicar pacote compatível,Identificar o ajuste alterado pelo Sense e mostrar o valor efetivo.,src/ajustes.c,,,Pendente,
+fluxo08.pen,S-19,D0oiIl,Imagem e som,ajuste alterado,Aplicar pacote compatível,Identificar o ajuste alterado pelo Sense e mostrar o valor efetivo.,src/ajustes.c,ec72fc2c6,Mac (compilação),"Implementado, aguarda TV",orbe no valor + origem na ajuda
 fluxo08.pen,S-20,cfhWG,Imagem e som em Android TV,ajuste alterado,Reabrir ajuste,Preservar origem e expor apenas linhas suportadas.,src/ajustes.c,,,Pendente,
-fluxo08.pen,S-21,d4lGIw,Fonte editada,prioridade da fonte,Editar manualmente após a aplicação,Indicar a mudança externa e impedir reversão destrutiva.,src/ajustes.c,,,Pendente,
+fluxo08.pen,S-21,d4lGIw,Fonte editada,prioridade da fonte,Editar manualmente após a aplicação,Indicar a mudança externa e impedir reversão destrutiva.,src/ajustes.c,ec72fc2c6,Mac (compilação),"Implementado, aguarda TV",ajuda avisa mudança manual; Desfazer tudo recusa
 fluxo08.pen,S-22,TyUoo,Fonte em Android TV,prioridade da fonte,Editar prioridade e voltar,Respeitar valor atual inclusive após reabrir a proposta.,src/ajustes.c,,,Pendente,
 fluxo08.pen,S-23,W6JoRh,Quarentena,serviço em quarentena,Abrir o add-on afetado,Exibir estado e oferecer retomada apenas enquanto aplicável.,src/ajustes.c,,,Pendente,
 fluxo08.pen,S-24,HIzfW,Intervenção,Desfazer,Acionar Desfazer em Diagnóstico,Revalidar serviço e desfazer apenas a intervenção atual.,src/ajustes.c,,,Pendente,
 fluxo08.pen,S-25,TrkDr,Intervenção desfeita,ação válida após reversão,Retornar à Saúde,Remover a ação vencida e atualizar o estado do mesmo serviço.,src/ajustes.c,,,Pendente,
-fluxo08.pen,S-26,TOWCD,Pausa,Nuvio Sense,Selecionar Nuvio Sense,Abrir sobre a reprodução preservando pausa e posição.,src/pausao.c,,,Pendente,
-fluxo08.pen,S-27,D5g54z,Sense pelo player,primeira ação do painel,Voltar sem executar ação,"Restaurar o alvo do painel de pausa, episódio e posição.",src/pausao.c,,,Pendente,
+fluxo08.pen,S-26,TOWCD,Pausa,Nuvio Sense,Selecionar Nuvio Sense,Abrir sobre a reprodução preservando pausa e posição.,src/pausao.c,d940f0e0a,Mac (compilação),"Implementado, aguarda TV",linha Nuvio Sense no painel de pausa (V-20)
+fluxo08.pen,S-27,D5g54z,Sense pelo player,primeira ação do painel,Voltar sem executar ação,"Restaurar o alvo do painel de pausa, episódio e posição.",src/pausao.c,d940f0e0a,Mac (compilação),"Implementado, aguarda TV",Voltar devolve o foco à linha do Sense
 fluxo08.pen,S-28,kUzPP,Objetivo,Objetivo,Alternar Qualidade e Desempenho,Atualizar a prévia. Só iniciar o teste ao confirmar a ação própria.,src/diagnostico.c,,,Pendente,
