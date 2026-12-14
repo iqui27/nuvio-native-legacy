@@ -1475,7 +1475,7 @@ static int nVisiveis(void) {
   if (aba == SP_ABA_SOCIAL) return nSocial;
   if (aba == SP_ABA_AVISOS) return avisos_lista_linhas();   // + "Dispensar todos"
   if (aba == SP_ABA_ATIVIDADE) return nAtv;
-  if (aba == SP_ABA_AGENDA) return nAg > 0 ? nAg + 1 : 2;   // + "Abrir a agenda completa"; vazio: Ir para Salvos + Abrir
+  if (aba == SP_ABA_AGENDA) return nAg > 0 ? nAg + 1 : (agenda_atualizando() ? 0 : 2);   // + "Abrir a agenda completa"; vazio: Ir para Salvos + Abrir; carregando: nada (D7-04)
   if (aba == SP_ABA_SALVOS && nLinhas == 0) return 1;     // D4-05: "Abrir o Explorar"
   return nLinhas;
 }
@@ -6368,7 +6368,27 @@ static void desenharPainel(Uint32 agora) {
     float topoA = listaTopo() + SPAG_DY;
     gfx_recorte(SP_X + xp, topoA, SP_W, base - topoA);
     y = topoA + SP_FOCO_AR - scrollY;
-    if (nAg == 0) desenhaAgendaVazia(x, y, a);
+    if (nAg == 0 && agenda_atualizando()) {
+      // D7-04 (pUOy5): esqueleto com a altura esperada das linhas (#2F3C61 com
+      // aro #A4BBFF a 21 %) e "Carregando a agenda…" 16/500 #C1CBD9; o foco
+      // fica na faixa de abas (nVisiveis = 0).
+      int k;
+      float yk = y;
+      for (k = 0; k < 4; k++) {
+        GfxRect c = { SP_X + x + 74.0f, yk + 3.5f, 654.0f, 89.0f };
+        GfxRect ar = { c.x + 10.0f, c.y + 9.0f, 126.0f, 71.0f };
+        gfx_cor((GfxRect){ SP_X + x + 47.0f, yk, 2.0f, SPAG_H }, 0.0f, 0x41 / 255.0f, 0x43 / 255.0f, 0x4D / 255.0f, a * 0.6f);
+        gfx_cor(c, 16.0f / c.h, 1, 1, 1, 0.051f * a);
+        gfx_cor(ar, 10.0f / ar.h, 0x2F / 255.0f, 0x3C / 255.0f, 0x61 / 255.0f, a);
+        gfx_cor((GfxRect){ c.x + 152.0f, c.y + 24.0f, 260.0f, 16.0f }, 0.5f, 0x2F / 255.0f, 0x3C / 255.0f, 0x61 / 255.0f, a);
+        gfx_cor((GfxRect){ c.x + 152.0f, c.y + 52.0f, 160.0f, 12.0f }, 0.5f, 0x2F / 255.0f, 0x3C / 255.0f, 0x61 / 255.0f, a);
+        yk += SPAG_H + 10.0f;
+      }
+      txt_desenhar_alpha(txt_linha(TXT_M6_CAP_FORTE, i18n("Carregando a agenda…"), 0xC1, 0xCB, 0xD9, 255),
+                         SP_X + x + 32.0f, yk + 10.0f, a);
+      spFim = yk + 29.0f + scrollY;
+    }
+    else if (nAg == 0) desenhaAgendaVazia(x, y, a);
     for (i = 0; i < nAg; i++) {
       float cab = agAntes(i);
       if (cab > 0.0f) {
@@ -6386,7 +6406,7 @@ static void desenharPainel(Uint32 agora) {
       agBotao(&br, "aj_calendar-days", i18n("Abrir agenda completa"), animFoco[nAg < SP_MAX ? nAg : 0] * (foco == nAg), a);
       if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, topoA, base, ponteiroLinhaAba, NULL, nAg, 0);
       spFim = y + 10.0f + 56.0f + scrollY;
-    } else spFim = topoA + SP_FOCO_AR + 383.0f;
+    } else if (!agenda_atualizando()) spFim = topoA + SP_FOCO_AR + 383.0f;
     spPisoLista = nAg > 0;
     gfx_sem_recorte();
   } else if (aba == SP_ABA_AVISOS) {
