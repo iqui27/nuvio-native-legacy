@@ -139,6 +139,7 @@ static float spAlturaAlvo(void);
 static float senseFim, spFim, spAltAtual = SP_H;
 static int spPisoLista;
 #define SP_LISTA_BASE  (SP_Y + spAltura() - 24.0f)
+static void agBotao(GfxRect *r, const char *ic, const char *rot, float f, float a);
 // O ARO DE FOCO (2 px claro) so aparece com "Contorno do vidro" ligado (dono,
 // 14/12/2026): desligado, o foco e so o preenchimento.
 #define spAroFoco(r, raio, w, cr, cg, cb, ca) \
@@ -1507,18 +1508,18 @@ static float socialAlt(int i) {
     case SPS_JUNTOS_X: return NV_CTRL_H;
     case SPS_JUNTOS_CODIGO: return SPS_H_ACAO;
     case SPS_GRUPO_ESCOLHER: return SPS_H_ACAO;
-    case SPS_REC:       return SPI_H;
-    case SPS_SUG:       return SPS_H_SUG;
-    case SPS_PEDIDO:    return SPS_H_SUG;
-    case SPS_AMIGO:     return SPS_H_AMIGO +
+    case SPS_REC:       return 97.0f;   /* OK9s4: linha 81 + 16 */
+    case SPS_SUG:       return 76.0f;   /* xlbGl: 68 + 8 */
+    case SPS_PEDIDO:    return 84.0f;   /* bFgq2: 76 + 8 */
+    case SPS_AMIGO:     return 76.0f +
                           ((social[i].idx >= 0 && social[i].idx < REC_CONTATOS_MAX &&
                             cttCadeia[social[i].idx]) ? SPS_CADEIA_H : 0.0f);
-    case SPS_ADICIONAR: return SPS_H_PORTA;
-    case SPS_MAIS:      return SPS_H_PORTA;
-    case SPS_ENCONTRAR: return SPS_H_PORTA;
+    case SPS_ADICIONAR: return 91.0f;   /* cartao 75 + 16 */
+    case SPS_MAIS:      return 76.0f;
+    case SPS_ENCONTRAR: return 91.0f;
     case SPS_APARECER:  return SPS_H_APARECER;
-    case SPS_ALCANCE:   return SPS_H_ALCANCE;
-    case SPS_NOME:      return SPS_H_PREVIA;
+    case SPS_ALCANCE:   return 160.0f;  /* OK9s4: cartao de 260 + 16, com a previa */
+    case SPS_NOME:      return 116.0f;
     case SPS_IDENT:
     case SPS_SIMKL:
     case SPS_LETTERBOXD:
@@ -1541,7 +1542,9 @@ static float socialPerguntaTelefone(float dx, float y0, float a, int alcance);
 #endif
 static float socialAntes(int i) {
   // A PRIMEIRA SECAO DA LISTA tem 6 px de ar, e nao 22 (ver SP_SECAO_AR1).
-  float sh = (i == 0 && socialTopo() <= 0.0f) ? SP_SECAO_H1 : SP_SECAO_H;
+  // Cabecalho de secao da aba (OK9s4): 15/600 #AEB3C0 em caixa alta, 16 de
+  // ar em cima e 16 ate a 1a linha (o 1o da lista sem o ar de cima).
+  float sh = (i == 0 && socialTopo() <= 0.0f) ? 34.0f : 50.0f;
   if (i < 0 || i >= nSocial) return 0.0f;
   if (bannerVisto && i == 2) {
     if (social[i].tipo == SPS_CONSENT_NAO) return SPS_CONSENT_TOPO;
@@ -1557,13 +1560,15 @@ static float socialAntes(int i) {
     if (i == 0 || social[i - 1].tipo != SPS_REC) return sh;
     return strcmp(recs[social[i].idx].de, recs[social[i - 1].idx].de) ? sh : 0.0f;
   }
+  // "RECOMENDADOS POR AMIGOS" antes da 1a recomendacao (OK9s4).
+  if (social[i].tipo == SPS_REC) return (i == 0 || social[i - 1].tipo != SPS_REC) ? sh : 0.0f;
   if (social[i].tipo == SPS_APARECER) return SPS_SEP_APARECER;
   // As secoes de ajuste ganham rotulo: "Voce para os outros" antes da previa
   // e "Contas ligadas" antes do primeiro servico.
   if (social[i].tipo == SPS_NOME) return 0.0f;   // o cartao abre a aba, sem rotulo
   if (spsConta(social[i].tipo)) return (i == 0 || !spsConta(social[i - 1].tipo)) ? sh : 0.0f;
   // As portas abrem a aba quando nao ha pedido; depois dos pedidos, um vao.
-  if (social[i].tipo == SPS_ENCONTRAR) return i == 0 ? 0.0f : SPS_SEP_APARECER * 1.6f;
+  if (social[i].tipo == SPS_ENCONTRAR) return 0.0f;
   if (social[i].tipo != SPS_SUG && social[i].tipo != SPS_AMIGO && social[i].tipo != SPS_PEDIDO) return 0.0f;
   return (i == 0 || social[i - 1].tipo != social[i].tipo) ? sh : 0.0f;
 }
@@ -3794,7 +3799,8 @@ static void desenhaRecLinha(int linha, int idx, float dx, float y, float a, Uint
   float larg = SP_X + dx + SP_LINHA_X + SP_LINHA_W - SP_LINHA_PADX - SPI_CAPD_W - 18.0f - tx;
   char l2[256], l3[320], q[64], nota[24];
   int pct, te, ee, est;
-  { GfxRect c = linhaIlhaRet(dx, y, SPI_H);
+  const float RH = 81.0f;   /* OK9s4: linha de 81, passo 97 */
+  { GfxRect c = { SP_X + dx + 32.0f, y, 696.0f, RH };
     superficieItem(c, SP_LINHA_RAIO / c.h, f, a); }
   // "NAO LIDA" E UM PONTO DE ACENTO no recuo esquerdo da linha, e nao mais a
   // barra de 6x138 de fora: com a linha na gramatica do mockup (rosto a
@@ -3803,15 +3809,15 @@ static void desenhaRecLinha(int linha, int idx, float dx, float y, float a, Uint
   if (!r->visto) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
-    gfx_cor((GfxRect){ SP_X + dx + SP_LINHA_X + 7.0f, y + SPI_H * 0.5f - 4.0f, 8.0f, 8.0f },
+    gfx_cor((GfxRect){ SP_X + dx + SP_LINHA_X + 7.0f, y + RH * 0.5f - 4.0f, 8.0f, 8.0f },
             0.5f, ar, ag, ab, a);
   }
   // O MESMO ROSTO DA ATIVIDADE: quem mandou e o que distingue uma linha da
   // outra antes de qualquer leitura (o pedido original do dono), e a linha
   // diz a frase do feed — "Gustavo te mandou" — como a primeira do mockup.
-  rostoIlha((GfxRect){ px, y + (SPI_H - SPI_AV) * 0.5f, SPI_AV, SPI_AV },
+  rostoIlha((GfxRect){ SP_X + dx + 44.0f, y + 16.5f, 48.0f, 48.0f },
             r->deAvatar, r->deNome, r->de, 0, a, agora);
-  capaDeitadaIlha(dx, y, SPI_H, r->imdb, r->poster, a);
+  capaDeitadaIlha(dx, y, RH, r->imdb, r->poster, a);
   // TITULO · FILME OU SERIE · NOTA: o tipo e a nota continuam (a linha nao
   // dizia se era um filme de duas horas ou oito temporadas), agora em texto.
   // A nota vem do proprio RecItem: o titulo recomendado costuma NAO estar no
@@ -3853,7 +3859,8 @@ static void desenhaRecLinha(int linha, int idx, float dx, float y, float a, Uint
       snprintf(fr, sizeof fr, "\xe2\x80\x9c%s\xe2\x80\x9d", frase);
       juntar(l3, sizeof l3, fr);
     } }
-  andaresIlha(tx, y, SPI_H, larg, v, a, r->deNome, i18n("te mandou"), l2, l3);
+  (void)px;
+  andaresIlha(SP_X + dx + 106.0f, y, RH, larg, v, a, r->deNome, i18n("te mandou"), l2, l3);
 }
 
 // A LINHA DE ABAS. Sem animacao de cor de proposito: a cor faz parte da chave
@@ -4726,6 +4733,30 @@ static void desenhaAparecer(int i, float dx, float y, float alt, float a) {
 
 // O rotulo de secao no ACENTO: so o dos pedidos de amizade, que esperam uma
 // resposta de quem esta olhando.
+// CABECALHO DE SECAO DE AMIGOS (OK9s4 nrAXf): 15/600 #AEB3C0 caixa alta.
+static void socialSecao(float x, float y, const char *rotulo, float a, int primeira) {
+  caixaAltaIlha(rotulo, 0xAE, 0xB3, 0xC0, x + 32.0f, y + (primeira ? 0.0f : 16.0f), a);
+}
+// Botao redondo de 48 (x, user-plus, play): branco 5,1 %; foco #2D3853 + aro.
+static void circBotao(GfxRect r, const char *ic, float f, float a) {
+  gfx_cor(r, 0.5f, 1, 1, 1, 0.051f * a * (1.0f - f));
+  if (f > 0.01f) {
+    gfx_cor(r, 0.5f, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, f * a);
+    spAroFoco(r, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, f * a);
+  }
+  gfx_icone((GfxRect){ r.x + 14.0f, r.y + 14.0f, 20.0f, 20.0f }, ic, 1, 1, 1, a);
+}
+// Linha de pessoa do D6 (bFgq2/xlbGl): disco de 48 em x+14, nome 21/600 em
+// x+78 e apoio 16/500 #C1CBD9 29 abaixo, bloco centrado na altura `h`.
+static void pessoaTexto(float x0, float y, float h, float larg, const char *nome, const char *sub, float a) {
+  TxtLinha t = txt_linha_corta(TXT_G21B, nome, 255, 255, 255, 255, larg);
+  float ty = y + (h - (sub && sub[0] ? 48.0f : 25.0f)) * 0.5f;
+  txt_desenhar_alpha(t, x0 + 78.0f, ty, a);
+  if (sub && sub[0]) {
+    TxtLinha s2 = txt_linha_corta(TXT_M6_CAP_FORTE, sub, 0xC1, 0xCB, 0xD9, 255, larg);
+    txt_desenhar_alpha(s2, x0 + 78.0f, ty + 29.0f, a);
+  }
+}
 static void desenhaSecaoAcento(float x, float y, const char *rotulo, float a, int primeira) {
   float ar, ag, ab;
   TxtLinha t;
@@ -4741,36 +4772,37 @@ static void desenhaSecaoAcento(float x, float y, const char *rotulo, float a, in
 // numero de pedidos esperando vai na porta de Encontrar pessoas, que tambem
 // os mostra no topo.
 static void desenhaPorta(int i, float dx, float y, float alt, float a) {
-  float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f, v = focoVisual(f);
-  float ar, ag, ab, tinta = ajustes_acento_tinta(NULL, NULL, NULL);
+  // "Adicionar pessoas" (OK9s4 QLbv2): cartao 696x75 raio 18, branco 3,1 % com
+  // aro 7,8 %; disco de 46 #223545 com user-plus #A4BBFF; titulo 21/600, apoio
+  // 17/400 #B9BBC5 e a seta a direita. Contagem de pedidos numa pilula.
+  float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f;
   int np = recomenda_n_pedidos();
-  GfxRect r = { SP_X + dx + SP_LINHA_X, y + 6.0f, SP_LINHA_W, alt - 12.0f };
-  GfxRect d = { r.x + SP_LINHA_PADX, r.y + (r.h - 52.0f) * 0.5f, 52.0f, 52.0f };
-  float tx = d.x + d.w + 18.0f, fim = r.x + r.w - SP_LINHA_PADX - 28.0f;
-  ajustes_acento(&ar, &ag, &ab);
-  superficieCaixa(r, SP_LINHA_RAIO / r.h, f, a);
-  gfx_cor(d, 0.5f, ar, ag, ab, (0.28f + 0.72f * v) * a);
-  { float ic = anim_mistura(1.0f, tinta, v);
-    gfx_icone((GfxRect){ d.x + 12.0f, d.y + 12.0f, 28.0f, 28.0f }, "aj_user-plus", ic, ic, ic, a); }
+  GfxRect r = { SP_X + dx + 32.0f, y, 696.0f, 75.0f };
+  GfxRect d = { r.x + 16.0f, r.y + 14.5f, 46.0f, 46.0f };
+  float fim = r.x + r.w - 37.0f;
+  (void)alt;
+  gfx_cor(r, 18.0f / r.h, 1, 1, 1, 0.031f * a);
+  gfx_anel(r, 18.0f / r.h, 1.0f, 1, 1, 1, 0.078f * a);
+  superficieItem(r, 18.0f / r.h, f, a);
+  gfx_cor(d, 0.5f, 0x22 / 255.0f, 0x35 / 255.0f, 0x45 / 255.0f, a);
+  gfx_icone((GfxRect){ d.x + 11.5f, d.y + 11.5f, 23.0f, 23.0f }, "aj_user-plus", 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
   if (np > 0) {
     char b[16];
     TxtLinha n;
     GfxRect p;
     snprintf(b, sizeof b, "%d", np > 99 ? 99 : np);
-    n = txt_linha(TXT_ILHA_NUM, b, (int)(tinta * 255), (int)(tinta * 255), (int)(tinta * 255), 255);
+    n = txt_linha(TXT_ILHA_NUM, b, 0x10, 0x19, 0x34, 255);
     p = (GfxRect){ fim - (float)n.w - 24.0f, r.y + (r.h - 32.0f) * 0.5f, (float)n.w + 24.0f, 32.0f };
-    gfx_cor(p, 0.5f, ar, ag, ab, a);
+    gfx_cor(p, 0.5f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
     txt_desenhar_alpha(n, p.x + 12.0f, p.y + (p.h - n.h) * 0.5f, a);
     fim = p.x - 12.0f;
   }
-  { float lw = fim - tx;
-    TxtLinha t = txtIlha(TXT_ILHA_NOME, "Adicionar pessoas", lw);
-    TxtLinha sb = txtIlha(TXT_ILHA_SUB, "Busque por nome ou @apelido, ou use o código", lw);
-    float ty = r.y + (r.h - 56.0f) * 0.5f;
-    txt_desenhar_alpha(t, tx, ty, a * (0.9f + 0.1f * v));
-    txt_desenhar_alpha(sb, tx, ty + 33.0f, a * 0.62f); }
-  gfx_icone((GfxRect){ r.x + r.w - SP_LINHA_PADX - 22.0f, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f },
-            "aj_chevron-right", 1, 1, 1, a * (0.35f + 0.5f * v));
+  { float lw = fim - (r.x + 74.0f);
+    TxtLinha t = txt_linha_corta(TXT_G21B, i18n("Adicionar pessoas"), 0xF6, 0xF6, 0xFA, 255, lw);
+    TxtLinha sb = txt_linha_corta(TXT_G18R, i18n("Busque por nome ou @apelido, ou use um código."), 0xB9, 0xBB, 0xC5, 255, lw);
+    txt_desenhar_alpha(t, r.x + 74.0f, r.y + 12.0f, a);
+    txt_desenhar_alpha(sb, r.x + 74.0f, r.y + 42.0f, a); }
+  gfx_icone((GfxRect){ r.x + 659.0f, r.y + 27.0f, 21.0f, 21.0f }, "aj_chevron-right", 0xB9 / 255.0f, 0xBB / 255.0f, 0xC5 / 255.0f, a);
 }
 
 // O nome do nivel em tres segmentos, e a frase do que cada um faz.
@@ -4784,21 +4816,20 @@ static const char *ALC_FRASE[3] = {
 // @apelido) dentro de uma caixa propria, com o nivel de agora num selo. OK
 // edita o nome, como antes.
 static void desenhaPrevia(int i, float dx, float y, float alt, float a, Uint32 agora) {
+  // "Perfil e privacidade" (OK9s4 GOem9): UM cartao 696x260 (raio 20, branco
+  // 3,1 %, aro 7,8 %) com a previa e o controle de nivel (a linha seguinte).
   float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f, v = focoVisual(f);
-  float ar, ag, ab;
-  // UM CARTAO SO com o controle de nivel logo abaixo (a linha seguinte, que nao
-  // desenha caixa propria): o fundo e pintado aqui, com a altura das duas.
-  GfxRect r = { SP_X + dx + SP_LINHA_X, y + 6.0f, SP_LINHA_W, alt + SPS_H_ALCANCE - 12.0f };
+  GfxRect r = { SP_X + dx + 32.0f, y, 696.0f, 260.0f };
   const ContaPerfil *pf = perfis_item_ativo();
   RecPerfil eu;
   char nome[96], l2[160];
-  ajustes_acento(&ar, &ag, &ab);
-  superficieCaixa(r, SP_LINHA_RAIO / r.h, 0.0f, a);
-  caixaAltaIlha("Como você aparece", (int)(ar * 255), (int)(ag * 255), (int)(ab * 255),
-                r.x + SP_LINHA_PADX, r.y + 18.0f, a);
+  (void)alt;
+  gfx_cor(r, 20.0f / r.h, 1, 1, 1, 0.031f * a);
+  gfx_anel(r, 20.0f / r.h, 1.0f, 1, 1, 1, 0.078f * a);
+  caixaAltaIlha("Como você aparece", 0xAE, 0xB3, 0xC0, r.x + 16.0f, r.y + 16.5f, a);
   if (v > 0.5f) {
-    TxtLinha h = txtIlha(TXT_ILHA_HORA, "OK para mudar o nome", 300.0f);
-    txt_desenhar_alpha(h, r.x + r.w - SP_LINHA_PADX - (float)h.w, r.y + 16.0f, a * 0.5f);
+    TxtLinha h = txt_linha(TXT_M6_CAP_FORTE, i18n("OK para mudar o nome"), 0xB9, 0xBB, 0xC5, 255);
+    txt_desenhar_alpha(h, r.x + r.w - 16.0f - (float)h.w, r.y + 16.0f, a);
   }
   snprintf(nome, sizeof nome, "%s", recomenda_meu_nome()[0] ? recomenda_meu_nome()
                                    : (pf && pf->nome[0] ? pf->nome : i18n("Nome do perfil")));
@@ -4806,61 +4837,55 @@ static void desenhaPrevia(int i, float dx, float y, float alt, float a, Uint32 a
   recomenda_perfil(&eu);
   if (eu.apelido[0]) snprintf(l2, sizeof l2, "@%s", eu.apelido);
   else snprintf(l2, sizeof l2, "%s", i18n("Ainda sem @apelido"));
-  { GfxRect m = { r.x + 8.0f, r.y + 46.0f, r.w - 16.0f, 64.0f };
-    GfxRect av = { m.x + 14.0f, m.y + 4.0f, 56.0f, 56.0f };
-    float tx = av.x + av.w + 18.0f;
-    // So o foco desenha caixa: em repouso a linha e texto sobre o cartao.
-    if (f > 0.01f) superficieItem(m, 18.0f / m.h, f, a);
+  { GfxRect m = { r.x + 16.0f, r.y + 47.0f, 664.0f, 69.0f };
+    GfxRect av = { m.x + 14.0f, m.y + 10.5f, 48.0f, 48.0f };
+    superficieItem(m, 14.0f / m.h, f, a);
     rostoIlha(av, pf ? pf->avatarUrl : "", nome, "eu", 0, a, agora);
-    { float lw = m.x + m.w - 14.0f - tx;
-      txt_desenhar_alpha(txtIlha(TXT_ILHA_NOME, nome, lw), tx, m.y + 2.0f, a);
-      txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB, l2, lw), tx, m.y + 33.0f, a * 0.62f); } }
+    txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_T22B, nome, 0xF6, 0xF6, 0xFA, 255, 520.0f), m.x + 74.0f, m.y + 10.0f, a);
+    txt_desenhar_alpha(txt_linha_corta(TXT_G18R, l2, 0xB9, 0xBB, 0xC5, 255, 520.0f), m.x + 74.0f, m.y + 38.0f, a);
+    gfx_icone((GfxRect){ m.x + 630.0f, m.y + 24.5f, 20.0f, 20.0f }, "aj_pencil", 0xB9 / 255.0f, 0xBB / 255.0f, 0xC5 / 255.0f, a); }
 }
 
 // QUEM VE O QUE VOCE ASSISTE: tres segmentos. ← → andam, OK escolhe. O
 // segmento de agora fica aceso; com o foco, o cursor vai no acento. Embaixo,
 // a frase do segmento sob o cursor — a pessoa le o que vai mudar ANTES do OK.
 static void desenhaAlcanceSeg(int i, float dx, float y, float alt, float a) {
+  // OK9s4: pergunta 21/600 em +12; trilho 664x46 raio 24 #24252B em +49; tres
+  // segmentos de 217 (raio 21); o escolhido #393D47 com check #A4BBFF e texto
+  // #F6F6FA; os outros 17/600 #B9BBC5. Com o foco, o cursor e #2D3853 + aro.
+  // Frase 17/400 #B9BBC5 em +107.
   float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f, v = focoVisual(f);
-  int tf = ajustes_tinta_foco(), cur = recomenda_alcance(), sel, k;
-  // Sem caixa propria: o cartao de cima (desenhaPrevia) ja cobre esta linha.
-  // So se a linha de cima saiu da janela, o fundo e pintado aqui.
-  GfxRect r = { SP_X + dx + SP_LINHA_X, y + 6.0f, SP_LINHA_W, alt - 12.0f };
-  GfxRect t = { r.x + SP_LINHA_PADX, y + 40.0f, r.w - 2.0f * SP_LINHA_PADX, 54.0f };
+  int cur = recomenda_alcance(), sel, k;
+  float x0 = SP_X + dx + 32.0f;
+  GfxRect t = { x0 + 16.0f, y + 49.0f, 664.0f, 46.0f };
   float sw = (t.w - 8.0f) / 3.0f;
+  (void)alt;
   if (cur < 0 || cur > 2) cur = 0;
   sel = (v > 0.5f && alcCol >= 0 && alcCol <= 2) ? alcCol : cur;
   if (y < listaTopo()) {
-    GfxRect c = { r.x, y - SPS_H_PREVIA + 6.0f, r.w, SPS_H_PREVIA + alt - 12.0f };
-    superficieCaixa(c, SP_LINHA_RAIO / c.h, 0.0f, a);
+    GfxRect c = { x0, y - 116.0f, 696.0f, 260.0f };
+    gfx_cor(c, 20.0f / c.h, 1, 1, 1, 0.031f * a);
   }
-  txt_desenhar_alpha(txtIlha(TXT_ILHA_NOME, "Quem vê o que você assiste?", r.w * 0.62f),
-                     r.x + SP_LINHA_PADX, y - 2.0f, a);
-  if (v > 0.5f) {
-    TxtLinha h = txtIlha(TXT_ILHA_HORA, "← → escolhe · OK confirma", 260.0f);
-    txt_desenhar_alpha(h, r.x + r.w - SP_LINHA_PADX - (float)h.w, y + 4.0f, a * 0.5f);
-  }
-  if (ajustes_vidro()) gfx_cor(t, 0.5f, 1, 1, 1, 0.06f * a);
-  else gfx_cor(t, 0.5f, .135f, .142f, .165f, a);
+  txt_desenhar_alpha(txt_linha_corta(TXT_G21B, i18n("Quem vê o que você assiste?"), 0xF6, 0xF6, 0xFA, 255, 600.0f),
+                     x0 + 16.0f, y + 12.0f, a);
+  gfx_cor(t, 0.5f, 0x24 / 255.0f, 0x25 / 255.0f, 0x2B / 255.0f, a);
   for (k = 0; k < 3; k++) {
-    GfxRect s = { t.x + 4.0f + sw * (float)k, t.y + 4.0f, sw, t.h - 8.0f };
-    int cursor = v > 0.5f && k == sel;
-    int aceso = k == cur;
-    TxtLinha l;
-    if (cursor) { botaoSup(s, 0.5f, 1.0f, a); l = txt_linha_corta(TXT_ILHA_SEG, ALC_SEG[k], tf, tf, tf, 255, s.w - 20.0f); }
-    else {
-      if (aceso) gfx_cor(s, 0.5f, 1, 1, 1, 0.16f * a);
-      l = txtIlha(TXT_ILHA_SEG, ALC_SEG[k], s.w - 20.0f);
-    }
-    txt_desenhar_alpha(l, s.x + (s.w - (float)l.w) * 0.5f, s.y + (s.h - (float)l.h) * 0.5f,
-                       a * (cursor || aceso ? 1.0f : 0.55f));
+    GfxRect sg = { t.x + 4.0f + sw * (float)k, t.y + 4.0f, sw, 38.0f };
+    int cursor = v > 0.5f && k == sel, aceso = k == cur;
+    TxtLinha l = txt_linha_corta(TXT_LOG_18B, i18n(ALC_SEG[k]), aceso || cursor ? 0xF6 : 0xB9, aceso || cursor ? 0xF6 : 0xBB,
+                                 aceso || cursor ? 0xFA : 0xC5, 255, sw - 40.0f);
+    float lw = (float)l.w + (aceso ? 23.0f : 0.0f), lx = sg.x + (sg.w - lw) * 0.5f;
+    if (cursor) { gfx_cor(sg, 0.5f, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, a);
+                  spAroFoco(sg, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, a); }
+    else if (aceso) gfx_cor(sg, 0.5f, 0x39 / 255.0f, 0x3D / 255.0f, 0x47 / 255.0f, a);
+    if (aceso) { gfx_icone((GfxRect){ lx, sg.y + 10.5f, 17.0f, 17.0f }, "aj_check", 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a); lx += 23.0f; }
+    txt_desenhar_alpha(l, lx, sg.y + (sg.h - (float)l.h) * 0.5f, a);
 #ifdef NV_TOUCH_UI
-    toqueSocialAlvo(i, k, s);
+    toqueSocialAlvo(i, k, sg);
 #endif
   }
-  txt_bloco(TXT_ILHA_SUB, ALC_FRASE[sel], SPI_FG_R, SPI_FG_G, SPI_FG_B,
-            r.x + SP_LINHA_PADX, t.y + t.h + 10.0f, r.w - 2.0f * SP_LINHA_PADX,
-            26.0f, a * 0.62f, 2);
+  txt_desenhar_alpha(txt_linha_corta(TXT_G18R, i18n(ALC_FRASE[sel]), 0xB9, 0xBB, 0xC5, 255, 664.0f),
+                     x0 + 16.0f, y + 107.0f, a);
 }
 
 // --- CONTAS LIGADAS ----------------------------------------------------------
@@ -5057,74 +5082,48 @@ static void desenhaConta(int i, float dx, float y, float alt, float a, Uint32 ag
 // "Amigo de Gustavo", a resposta honesta a "quem e essa pessoa?" seria "nao
 // sei", e a de quem esta olhando seria recusar.
 static void desenhaSugLinha(int i, int idx, float dx, float y, float a, Uint32 agora) {
-  const RecSugestao *s = &sugs[idx];
+  // xlbGl: linha 68; em foco a acao vira a pilula "Adicionar" (foco nela), fora
+  // do foco um disco de 48 com user-plus.
+  const RecSugestao *sg = &sugs[idx];
   float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f, v = focoVisual(f);
-  float px = SP_X + dx + SP_PAD, tx = px + SPI_AV + SPI_AV_GAP;
-  float fimLinha = SP_X + dx + SP_LINHA_X + SP_LINHA_W - SP_LINHA_PADX;
+  float x0 = SP_X + dx + 32.0f;
   char origem[128];
-  int tf = ajustes_tinta_foco();
-  { GfxRect r = linhaIlhaRet(dx, y, SPS_H_SUG);
-    superficieItem(r, SP_LINHA_RAIO / r.h, f, a); }
-  rostoIlha((GfxRect){ px, y + (SPS_H_SUG - SPI_AV) * 0.5f, SPI_AV, SPI_AV },
-            s->avatar, s->nome, s->id, 0, a, agora);
-  rec_sugestao_origem(origem, sizeof origem, s);
-  // A PILULA DA ACAO E MEDIDA ANTES DO NOME, e o nome e cortado para caber ao
-  // lado dela: sem isso, "Carolina Menezes" passava por baixo de "Adicionar"
-  // e as duas ficavam ilegiveis na captura. E um chip da ilha em tamanho de
-  // linha (44 de altura): repouso a 8 %, e com a linha em foco ele vira a
-  // pilula cheia no acento — o OK desta linha E "Adicionar".
-  { TxtLinha acR = txtIlha(TXT_ILHA_SEG, "Adicionar", 300.0f);
-    TxtLinha acF = txt_linha(TXT_ILHA_SEG, "Adicionar", tf, tf, tf, 255);
-    float pw = (float)acR.w + 40.0f;
-    GfxRect p = { fimLinha - pw, y + (SPS_H_SUG - 44.0f) * 0.5f, pw, 44.0f };
-    andaresIlha(tx, y, SPS_H_SUG, p.x - 18.0f - tx, v, a, s->nome, NULL, origem, NULL);
-    botaoSup(p, 0.5f, f, a);
-    txt_desenhar_alpha(acR, p.x + 20.0f, p.y + (p.h - acR.h) * 0.5f, a * 0.85f * (1.0f - v));
-    txt_desenhar_alpha(acF, p.x + 20.0f, p.y + (p.h - acF.h) * 0.5f, a * v); }
+  rec_sugestao_origem(origem, sizeof origem, sg);
+  rostoIlha((GfxRect){ x0 + 14.0f, y + 10.0f, 48.0f, 48.0f }, sg->avatar, sg->nome, sg->id, 0, a, agora);
+  if (v > 0.5f) {
+    GfxRect p = { x0, y + 6.0f, 0, 56.0f };
+    { TxtLinha tl = txt_linha(TXT_G21B, i18n("Adicionar"), 255, 255, 255, 255); p.w = 54.0f + (float)tl.w + 24.0f; }
+    p.x = x0 + 682.0f - p.w;
+    agBotao(&p, "aj_user-plus", i18n("Adicionar"), f, a);
+    pessoaTexto(x0, y, 68.0f, p.x - 16.0f - (x0 + 78.0f), sg->nome, origem, a);
+  } else {
+    circBotao((GfxRect){ x0 + 634.0f, y + 10.0f, 48.0f, 48.0f }, "aj_user-plus", 0.0f, a);
+    pessoaTexto(x0, y, 68.0f, 540.0f, sg->nome, origem, a);
+  }
 }
 
 // Linha de um PEDIDO DE AMIZADE: o rosto, o apelido, a bio (ou o aviso de
 // que recusar nao avisa) e as duas pilulas. A pilula em foco e a de `pedCol`;
 // fora do foco as duas ficam em repouso.
 static void desenhaPedidoLinha(int i, int idx, float dx, float y, float a, Uint32 agora) {
-  const RecPessoa *p = &peds[idx];
-  float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f, v = focoVisual(f);
-  float px = SP_X + dx + SP_PAD, tx = px + SPI_AV + SPI_AV_GAP;
-  float fimLinha = SP_X + dx + SP_LINHA_X + SP_LINHA_W - SP_LINHA_PADX;
-  const char *nome = p->apelido[0] ? p->apelido : (p->nome[0] ? p->nome : "?");
-  const char *rot[2] = { i18n("Aceitar"), i18n("Recusar") };
-  int tf = ajustes_tinta_foco(), k;
-  float xp = fimLinha;
-  GfxRect pr[2];
-  TxtLinha rr[2], rf[2];
-  // O PEDIDO E INCONFUNDIVEL (06/10): a linha tem o acento por baixo mesmo
-  // em repouso, e uma barra no acento na borda — e a unica coisa da aba que
-  // espera uma resposta.
-  { GfxRect r = linhaIlhaRet(dx, y, SPS_H_SUG);
-    float ar, ag, ab;
-    ajustes_acento(&ar, &ag, &ab);
-    gfx_cor(r, SP_LINHA_RAIO / r.h, ar, ag, ab, 0.13f * a);
-    superficieItem(r, SP_LINHA_RAIO / r.h, f, a);
-    gfx_cor((GfxRect){ r.x + 7.0f, r.y + 22.0f, 4.0f, r.h - 44.0f }, 0.5f, ar, ag, ab, a); }
-  rostoIlha((GfxRect){ px, y + (SPS_H_SUG - SPI_AV) * 0.5f, SPI_AV, SPI_AV },
-            p->avatar, nome, p->pub, 0, a, agora);
-  for (k = 1; k >= 0; k--) {
-    rr[k] = txtIlha(TXT_ILHA_SEG, rot[k], 300.0f);
-    rf[k] = txt_linha(TXT_ILHA_SEG, rot[k], tf, tf, tf, 255);
-    pr[k] = (GfxRect){ xp - ((float)rr[k].w + 40.0f), y + (SPS_H_SUG - 44.0f) * 0.5f, (float)rr[k].w + 40.0f, 44.0f };
-    xp = pr[k].x - 10.0f;
-  }
-  andaresIlha(tx, y, SPS_H_SUG, pr[0].x - 18.0f - tx, v, a, nome, NULL,
-              p->bio[0] ? p->bio : i18n("Quer ser seu amigo"), NULL);
-  for (k = 0; k < 2; k++) {
-    float fk = (k == pedCol) ? f : 0.0f, vk = focoVisual(fk);
-    botaoSup(pr[k], 0.5f, fk, a);
-    txt_desenhar_alpha(rr[k], pr[k].x + 20.0f, pr[k].y + (pr[k].h - rr[k].h) * 0.5f, a * 0.85f * (1.0f - vk));
-    txt_desenhar_alpha(rf[k], pr[k].x + 20.0f, pr[k].y + (pr[k].h - rf[k].h) * 0.5f, a * vk);
+  // bFgq2: linha 76; pilula "Aceitar" (check) e o X redondo (Recusar). O foco
+  // anda entre os dois por `pedCol`.
+  const RecPessoa *pp = &peds[idx];
+  float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f;
+  float x0 = SP_X + dx + 32.0f;
+  const char *nome = pp->apelido[0] ? pp->apelido : (pp->nome[0] ? pp->nome : "?");
+  GfxRect xb = { x0 + 634.0f, y + 14.0f, 48.0f, 48.0f };
+  GfxRect p = { x0, y + 10.0f, 0, 56.0f };
+  { TxtLinha tl = txt_linha(TXT_G21B, i18n("Aceitar"), 255, 255, 255, 255); p.w = 54.0f + (float)tl.w + 24.0f; }
+  p.x = xb.x - 16.0f - p.w;
+  rostoIlha((GfxRect){ x0 + 14.0f, y + 14.0f, 48.0f, 48.0f }, pp->avatar, nome, pp->pub, 0, a, agora);
+  pessoaTexto(x0, y, 76.0f, p.x - 16.0f - (x0 + 78.0f), nome, pp->bio[0] ? pp->bio : i18n("Quer ser seu amigo"), a);
+  agBotao(&p, "aj_check", i18n("Aceitar"), pedCol == 0 ? f : 0.0f, a);
+  circBotao(xb, "aj_x", pedCol == 1 ? f : 0.0f, a);
 #ifdef NV_TOUCH_UI
-    toqueSocialAlvo(i, k, pr[k]);
+  toqueSocialAlvo(i, 0, p);
+  toqueSocialAlvo(i, 1, xb);
 #endif
-  }
 }
 
 // Linha de um AMIGO JA ADICIONADO, na gramatica do feed: o rosto (anel
@@ -5133,19 +5132,17 @@ static void desenhaPedidoLinha(int i, int idx, float dx, float y, float a, Uint3
 static void desenhaAmigoLinha(int i, int idx, float dx, float y, float a, Uint32 agora) {
   const RecContato *c = &ctts[idx];
   float f = (i >= 0 && i < SP_MAX) ? animFoco[i] : 0.0f, v = focoVisual(f);
-  float px = SP_X + dx + SP_PAD, tx = px + SPI_AV + SPI_AV_GAP, alt = socialAlt(i);
-  float larg = SP_X + dx + SP_LINHA_X + SP_LINHA_W - SP_LINHA_PADX - tx;
+  // xlbGl: linha 68 (raio 16) com o disco de 48, nome 21/600 e o que ele faz
+  // em 16/500; vendo agora, o play redondo a direita.
+  float x0 = SP_X + dx + 32.0f, alt = 68.0f, larg = 604.0f;
   const SvAmigo *am = (cttSv[idx] >= 0) ? socialvis_amigo(cttSv[idx]) : NULL;
   int vivo = am && am->agora && am->nTit > 0;
   char linha2[260], linha3[300];
-  { GfxRect r = linhaIlhaRet(dx, y, alt);
-    superficieItem(r, SP_LINHA_RAIO / r.h, f, a); }
-  rostoIlha((GfxRect){ px, y + (alt - SPI_AV) * 0.5f, SPI_AV, SPI_AV },
+  { GfxRect r = { x0, y, 696.0f, alt };
+    superficieItem(r, 16.0f / alt, f, a); }
+  rostoIlha((GfxRect){ x0 + 14.0f, y + 10.0f, 48.0f, 48.0f },
             am ? am->avatar : c->avatar, c->nome, c->id, vivo, a, agora);
-  if (am && am->nTit > 0) {
-    larg -= SPI_CAP_W + 18.0f;
-    capaIlha(dx, y, alt, am->tit[0].poster[0] ? am->tit[0].poster : am->tit[0].arte, a);
-  }
+  if (vivo) { larg = 540.0f; circBotao((GfxRect){ x0 + 634.0f, y + 10.0f, 48.0f, 48.0f }, "aj_play", 0.0f, a); }
   // O QUE ELE ESTA FAZENDO (tela A, 02/10/2026), do modelo do social: "Agora ·
   // The Bear · T3E4 · faltam 12 min", ou "Project Hail Mary · Terminou e
   // gostou · ontem". Sem atividade, "Ainda sem atividade" — a FONTE (Trakt)
@@ -5174,14 +5171,14 @@ static void desenhaAmigoLinha(int i, int idx, float dx, float y, float a, Uint32
       }
     }
   }
-  andaresIlha(tx, y, alt, larg, v, a, c->nome, NULL, linha2, linha3);
-  // O SELO DE CRIADOR depois do nome, na mesma conta de andaresIlha (o nome
-  // ocupa ate 60 % da largura; o bloco e centrado na altura da linha).
+  (void)v; (void)linha3;
+  pessoaTexto(x0, y, alt, larg, c->nome, linha2, a);
+  // O SELO DE CRIADOR logo depois do nome, quando cabe.
   if (rec_selo_pessoa_largura(c->selo) > 0.0f) {
-    float bloco = 29.0f + (linha2[0] ? 27.0f : 0.0f) + (linha3[0] ? 22.0f : 0.0f);
-    float nw = (float)txtIlha(TXT_ILHA_NOME, c->nome, larg * 0.6f).w;
-    if (tx + nw + 12.0f + rec_selo_pessoa_largura(c->selo) <= tx + larg)
-      rec_selo_pessoa(tx + nw + 12.0f, y + (alt - bloco) * 0.5f + (29.0f - BADGE_H) * 0.5f + 1.0f, c->selo, a);
+    float nw = (float)txt_linha_corta(TXT_G21B, c->nome, 255, 255, 255, 255, larg).w;
+    float ty = y + (alt - (linha2[0] ? 48.0f : 25.0f)) * 0.5f;
+    if (nw + 12.0f + rec_selo_pessoa_largura(c->selo) <= larg)
+      rec_selo_pessoa(x0 + 78.0f + nw + 12.0f, ty + (25.0f - BADGE_H) * 0.5f, c->selo, a);
   }
 }
 
@@ -6324,22 +6321,25 @@ static void desenharPainel(Uint32 agora) {
         if (social[i].tipo == SPS_PEDIDO && y + cab >= listaTopo() && y <= base) {
           char rotPed[96];
           snprintf(rotPed, sizeof rotPed, i18n("Pedidos de amizade (%d)"), nPeds);
-          desenhaSecaoAcento(SP_X + x, y, rotPed, a, cab < SP_SECAO_H - 0.5f);
+          socialSecao(SP_X + x, y, rotPed, a, cab < 40.0f);
         }
         if ((social[i].tipo == SPS_SUG || social[i].tipo == SPS_AMIGO || social[i].tipo == SPS_NOME ||
              spsConta(social[i].tipo)) &&
             y + cab >= listaTopo() && y <= base)
-          desenhaSecaoN(SP_X + x, y,
-                       social[i].tipo == SPS_SUG ? nSugs : social[i].tipo == SPS_AMIGO ? nCtts : 0,
-                       social[i].tipo == SPS_NOME ? "Você para os outros"
+          { char rs[120];
+            int nn = social[i].tipo == SPS_SUG ? nSugs : social[i].tipo == SPS_AMIGO ? nCtts : 0;
+            const char *rr = social[i].tipo == SPS_NOME ? "Você para os outros"
                        : spsConta(social[i].tipo) ? "Contas ligadas"
-                       : social[i].tipo == SPS_SUG ? "Pessoas que você talvez conheça"
-                                                 : "Seus amigos", a, cab < SP_SECAO_H - 0.5f);
+                       : social[i].tipo == SPS_SUG ? "Pessoas que você talvez conheça" : "Seus amigos";
+            if (nn > 0) snprintf(rs, sizeof rs, "%s \xc2\xb7 %d", i18n(rr), nn);
+            else snprintf(rs, sizeof rs, "%s", i18n(rr));
+            socialSecao(SP_X + x, y, rs, a, cab < 40.0f); }
         // Por pessoa: o nome de quem mandou abre o grupo dele.
         if (social[i].tipo == SPS_REC && y + cab >= listaTopo() && y <= base)
-          desenhaSecao(SP_X + x, y, recVista[social[i].idx] ? "Assistidas"
-                                                             : recs[social[i].idx].deNome,
-                       a, cab < SP_SECAO_H - 0.5f);
+          socialSecao(SP_X + x, y, recVista[social[i].idx] ? i18n("Assistidas")
+                                   : sorg_social() == SORG_SOCIAL_PESSOA ? recs[social[i].idx].deNome
+                                   : i18n("Recomendados por amigos"),
+                       a, cab < 40.0f);
         y += cab;
       }
       // Fora da janela nao custa texto nem textura — mesma razao da lista de
