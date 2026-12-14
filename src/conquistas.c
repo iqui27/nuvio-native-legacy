@@ -226,7 +226,7 @@ static int origemJornada;
 static char chaveOrigem[96];
 static char consulta[96];
 static SpotPessoa resultados[SPP_MAX], escolhida;
-static int nPessoas, respondeu, ultimaTecla, cheia;
+static int nPessoas, estadoBusca, ultimaTecla, cheia;
 static unsigned gerBusca;
 static int versaoAlvos;
 
@@ -790,6 +790,8 @@ static int montar(Item *it) {
   }
   if (modalNova) {
     int nt = caca_n_trilhas();
+    if (layout_desktop_ativo())
+      poe(it, &n, B_FECHAR, (GfxRect){1200, 152, 152, PILULA_H});
     for (int i = 0; i < MODAL_LINHAS && modalOff + i < nt; i++)
       poe(it, &n, B_MOD_ITEM0 + i, r_modal(i));
     return n;
@@ -891,10 +893,9 @@ static int recuperar(int inicio, int quantidade, int padrao) {
 static void atualizar_pessoas(void) {
   invalidar_alvos();
   gerBusca = spotpessoa_geracao();
-  int n = spotpessoa_n(consulta);
-  respondeu = n >= 0;
+  estadoBusca = spotpessoa_n(consulta);
   nPessoas = 0;
-  for (int i = 0; i < n && nPessoas < SPP_MAX; i++) {
+  for (int i = 0; i < estadoBusca && nPessoas < SPP_MAX; i++) {
     SpotPessoa p;
     if (spotpessoa_item(consulta, i, &p) && p.tmdb > 0) resultados[nPessoas++] = p;
   }
@@ -1304,10 +1305,10 @@ static void ok(void) {
   }
 
   if (view == V_HUB && hubSub == HUB_JORNADAS && modalNova) {
-    if (foco >= B_MOD_ITEM0 && foco < B_MOD_ITEM0 + MODAL_LINHAS) {
+    if (foco == B_FECHAR)
+      voltar();
+    else if (foco >= B_MOD_ITEM0 && foco < B_MOD_ITEM0 + MODAL_LINHAS)
       iniciar_trilha_modal(modalOff + (foco - B_MOD_ITEM0));
-      return;
-    }
     return;
   }
 
@@ -1469,9 +1470,13 @@ void conquistas_ocultar(void) {
   modalNova = 0;
 }
 
-void conquistas_abrir_emblema(const char *chave) {
+void conquistas_abrir_grade(void) {
   hubSub = HUB_CONQUISTAS;
   conquistas_abrir();
+}
+
+void conquistas_abrir_emblema(const char *chave) {
+  conquistas_abrir_grade();
   const CqEntrada *e = cqregra_buscar(&st, chave);
   if (!e) {
     const CqTrilha *tr = cqd_trilha_buscar(chave);
@@ -1504,8 +1509,10 @@ static void conquistas_evento_(const SDL_Event *e) {
     return;
   }
   if (e->type != SDL_KEYDOWN) return;
+  // No Linux, main.c converte Backspace em AC_BACK mas conserva a tecla fisica.
   if (conquistas_editando_pessoa() && consulta[0] && e->key.keysym.scancode != NV_SCANCODE_BACK &&
-      (e->key.keysym.sym == SDLK_BACKSPACE || e->key.keysym.sym == SDLK_DELETE)) {
+      (e->key.keysym.sym == SDLK_BACKSPACE || e->key.keysym.sym == SDLK_DELETE ||
+       (e->key.keysym.sym == SDLK_AC_BACK && e->key.keysym.scancode == SDL_SCANCODE_BACKSPACE))) {
     digitar(NULL, APAGAR);
     return;
   }
@@ -1593,7 +1600,7 @@ static void atualizar_dados(void) {
     }
     if (!nt)
       voltar();
-    else {
+    else if (foco != B_FECHAR) {
       if (pos < modalOff) modalOff = pos;
       if (pos >= modalOff + MODAL_LINHAS) modalOff = pos - MODAL_LINHAS + 1;
       foco = B_MOD_ITEM0 + pos - modalOff;
@@ -2268,9 +2275,15 @@ static void busca_pessoas(float a) {
   if (!nPessoas && consulta[0]) {
     char termo[sizeof consulta];
     busca_normalizar(consulta, termo, sizeof termo);
-    const char *estado =
-        respondeu || !desc_chave_tmdb()[0] ? i18n("Nenhuma pessoa encontrada") : i18n("Procurando…");
-    if (busca_codepoints(termo) < SPP_MIN_CP) estado = i18n("Digite pelo menos 3 letras.");
+    const char *estado;
+    if (busca_codepoints(termo) < SPP_MIN_CP)
+      estado = i18n("Digite pelo menos 3 letras.");
+    else if (estadoBusca == SPP_FALHOU)
+      estado = i18n("Sem conexão. Tente novamente.");
+    else if (estadoBusca >= 0 || !desc_chave_tmdb()[0])
+      estado = i18n("Nenhuma pessoa encontrada");
+    else
+      estado = i18n("Procurando…");
     corpo(estado, 840, 220, 920, a);
   }
   for (int i = 0; i < nPessoas; i++) {

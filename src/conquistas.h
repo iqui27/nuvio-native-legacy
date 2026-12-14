@@ -8,7 +8,8 @@
 #include "gfx.h"
 
 // ---- A tela.
-void conquistas_abrir(void);
+void conquistas_abrir(void);       // Perfil: retoma a ultima aba.
+void conquistas_abrir_grade(void); // Destino explicito Conquistas.
 void conquistas_abrir_jornadas(int focoCaca);
 void conquistas_abrir_emblema(const char *chave);
 void conquistas_ocultar(void);

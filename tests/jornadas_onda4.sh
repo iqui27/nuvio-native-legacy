@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-dir=$(mktemp -d /tmp/nuvio-onda4.XXXXXX)
+dir=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-onda4.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 
 flags=(-O1 -g -Wall -Wextra -ffunction-sections -fdata-sections)
@@ -57,6 +57,8 @@ enum {
   SDL_KEYDOWN = 0x300,
   SDL_KEYUP = 0x301,
   SDL_TEXTINPUT = 0x303,
+  SDL_SCANCODE_BACKSPACE = 42,
+  SDL_SCANCODE_ESCAPE = 41,
   SDLK_ESCAPE = 27,
   SDLK_RETURN = 13,
   SDLK_KP_ENTER = 271,
@@ -88,11 +90,14 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 
 "${CC:-cc}" "${flags[@]}" -DONDA4_STUBS -Isrc "${sdl_inc[@]}" -c tests/jornadas_onda4.c -o "$dir/stubs.o"
-"${CC:-cc}" "${flags[@]}" -Isrc "${sdl_inc[@]}" \
-  tests/jornadas_onda4.c "$dir/stubs.o" \
-  src/caca.c src/cacadados.c src/cacavisto.c \
-  src/conquista.c src/conquistasdados.c src/conquistasregra.c src/conquistasarte.c \
-  src/js.c src/buscanorm.c \
-  "${ld_gc[@]}" -pthread -lm -o "$dir/test"
+fontes=(tests/jornadas_onda4.c "$dir/stubs.o" src/caca.c src/cacadados.c src/cacavisto.c
+        src/conquista.c src/conquistasdados.c src/conquistasregra.c src/conquistasarte.c
+        src/js.c src/buscanorm.c src/spotpessoa.c src/layout.c)
+"${CC:-cc}" "${flags[@]}" -Isrc "${sdl_inc[@]}" "${fontes[@]}" "${ld_gc[@]}" -pthread -lm -o "$dir/test"
+"$dir/test" "$dir"
 
-"$dir/test"
+"${CC:-cc}" "${flags[@]}" -Isrc "${sdl_inc[@]}" -DNV_TOUCH_UI -DNV_DESKTOP_UI -DNV_LINUX_DESKTOP \
+  "${fontes[@]}" "${ld_gc[@]}" -pthread -lm -o "$dir/desktop"
+for caso in backspace mouse portas transporte; do
+  "$dir/desktop" "$dir" "$caso"
+done

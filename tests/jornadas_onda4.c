@@ -34,8 +34,16 @@
 #include "trilhas.h"
 
 // ------------------------------------------------------------ ambiente de teste
+typedef struct {
+  int alvo, revisao;
+  PonteiroFn focar, ativar;
+} Clique;
+
 #ifndef ONDA4_STUBS
 extern char gDir[256];
+extern Clique clique;
+extern char mensagem[256];
+extern const char *chaveTeste;
 extern char gConta[64];
 extern int  gPerfil;
 extern int  gConqLig, gAvisoLig;
@@ -48,6 +56,9 @@ void mock_add_film(int perfil, const char *imdb, const char *titulo, int ano,
 
 #ifdef ONDA4_STUBS
 char gDir[256];
+Clique clique;
+char mensagem[256];
+const char *chaveTeste = "";
 char gConta[64] = "onda4user";
 int  gPerfil = 0;
 int  gConqLig = 1, gAvisoLig = 1;
@@ -97,19 +108,6 @@ const ContaPerfil *perfis_item_ativo(void) { return NULL; }
 int ajustes_relogio_ligado(void) { return 0; }
 void plrilha_hora_atual(char *s, size_t n) { snprintf(s,n,"12:00"); }
 int perfis_ativo(void) { return gPerfil; }
-static char consultaTeste[96];
-void spotpessoa_pedir(const char *q, unsigned agora) {
-  (void)agora;
-  snprintf(consultaTeste, sizeof consultaTeste, "%s", q);
-}
-void spotpessoa_atualizar(unsigned agora) { (void)agora; }
-int spotpessoa_n(const char *q) { return !strcmp(q, "gre") ? 1 : 0; }
-int spotpessoa_item(const char *q, int i, SpotPessoa *p) {
-  if (i || !spotpessoa_n(q)) return 0;
-  *p = (SpotPessoa){ .tmdb = 45400, .nome = "Greta Gerwig" };
-  return 1;
-}
-unsigned spotpessoa_geracao(void) { return 1; }
 float ajustes_acento_tinta(float *r, float *g, float *b) { *r = *g = *b = .5f; return 1; }
 TxtEstilo txt_papel(int corpo, int peso) { (void)corpo; (void)peso; return TXT_BODY; }
 int ajustes_conquistas(void) { return gConqLig; }
@@ -272,7 +270,7 @@ int recomenda_cabecalhos_local(const char **cab, char *aut, size_t na, char *via
 }
 int recomenda_alcance(void) { return 0; }
 const char *nuvem_trakt_cliente(void) { return ""; }
-const char *desc_chave_tmdb(void) { return ""; }
+const char *desc_chave_tmdb(void) { return chaveTeste; }
 const char *desc_tmdb_idioma(void) { return "pt-BR"; }
 int col_extra_definir_grupo(const char *grupo, const ColFolder *v, int n) {
   (void)grupo; (void)v; (void)n;
@@ -294,7 +292,8 @@ char *rede_postar_st(const char *url, int s, const char *const *h, const char *b
 }
 
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int id, int t) {
-  (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)id; (void)t;
+  (void)x; (void)y; (void)w; (void)h;
+  if (id == clique.alvo) clique = (Clique){id, t, f, a};
 }
 float plrui_kicker(const char *s, float x, float y, int r, int g, int b, float a) {
   (void)x; (void)y; (void)r; (void)g; (void)b; (void)a;
@@ -383,7 +382,8 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y,
                       float w, float l, float a, int m) {
-  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)l; (void)a; (void)m;
+  (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)l; (void)a; (void)m;
+  snprintf(mensagem, sizeof mensagem, "%s", s);
   return 0.0f;
 }
 float t21_margem(void) { return 148.0f; }
@@ -430,6 +430,113 @@ static void conferir_geometria(const char *onde) {
     }
   }
 }
+
+static char *buscar_pessoa(const char *url) {
+  if (!strstr(url, "&query=gre")) return NULL;
+  return strdup("{\"results\":[{\"id\":45400,\"name\":\"Greta Gerwig\","
+                "\"known_for\":[{\"id\":346698,\"media_type\":\"movie\"}]}]}");
+}
+
+static void esperar_pessoa(void) {
+  for (int i = 0; i < 1000 && !nPessoas; i++) {
+    conquistas_atualizar(1.f / 60, SDL_GetTicks());
+    usleep(1000);
+  }
+  assert(nPessoas == 1 && resultados[0].tmdb == 45400);
+}
+
+#ifdef NV_DESKTOP_UI
+static void buscar_texto(const char *s) {
+  SDL_Event e = {.type = SDL_TEXTINPUT};
+  snprintf(e.text.text, sizeof e.text.text, "%s", s);
+  conquistas_evento(&e);
+}
+
+static void abrir_busca(void) {
+  conquistas_abrir_jornadas(-1);
+  foco = B_JOR_CACAR;
+  tecla(SDLK_RETURN);
+  assert(conquistas_editando_pessoa());
+}
+
+static void tecla_linux(SDL_Scancode scancode) {
+  // main.c normaliza Backspace e Escape como AC_BACK e preserva o scancode.
+  SDL_Event e = {.type = SDL_KEYDOWN};
+  e.key.keysym.sym = SDLK_AC_BACK;
+  e.key.keysym.scancode = scancode;
+  conquistas_evento(&e);
+}
+
+static void teste_backspace(void) {
+  abrir_busca();
+  buscar_texto("Gretx");
+  tecla_linux(SDL_SCANCODE_BACKSPACE);
+  assert(conquistas_editando_pessoa() && !strcmp(consulta, "Gret"));
+  tecla_linux(SDL_SCANCODE_ESCAPE);
+  assert(view == V_HUB && foco == B_JOR_CACAR);
+  abrir_busca();
+  buscar_texto("Gret");
+  tecla_linux(NV_SCANCODE_BACK);
+  assert(view == V_HUB && foco == B_JOR_CACAR);
+  puts("ok Linux Backspace Gretx -> Gret, Escape e Back remoto voltam ao hub");
+}
+
+static void clicar(int id) {
+  clique = (Clique){.alvo = id};
+  conferir_geometria("clique");
+  assert(clique.focar && clique.ativar);
+  clique.focar(id, clique.revisao);
+  clique.ativar(id, clique.revisao);
+}
+
+static void teste_mouse(void) {
+  conquistas_abrir_jornadas(-1);
+  int antes = caca_n();
+  clicar(B_JOR_NOVA);
+  assert(modalNova);
+  clicar(B_FECHAR);
+  assert(!modalNova && aberto && foco == B_JOR_NOVA && caca_n() == antes);
+  puts("ok mouse Nova trilha -> Fechar, foco restaurado e total preservado");
+}
+
+static void teste_portas(void) {
+  conquistas_teste_esquecer();
+  conquistas_abrir();
+  assert(hubSub == HUB_CONQUISTAS);
+  tecla(SDLK_TAB);
+  assert(hubSub == HUB_JORNADAS);
+  tecla(SDLK_ESCAPE);
+  assert(!aberto);
+  conquistas_abrir();
+  assert(aberto && hubSub == HUB_JORNADAS);
+  tecla(SDLK_ESCAPE);
+  assert(!aberto);
+  conquistas_abrir_grade();
+  assert(aberto && hubSub == HUB_CONQUISTAS && foco == inicial_conquistas());
+  puts("ok Perfil retoma Jornadas, menu abre Conquistas");
+}
+
+static void teste_transporte(void) {
+  chaveTeste = "TESTE";
+  abrir_busca();
+  buscar_texto("xyz");
+  conquistas_desenhar(SDL_GetTicks());
+  assert(!strcmp(mensagem, "Procurando…"));
+  for (int i = 0; i < 120; ++i) {
+    conquistas_atualizar(1.f / 60, SDL_GetTicks());
+    usleep(1000);
+  }
+  conquistas_desenhar(SDL_GetTicks());
+  printf("consulta xyz, 120 quadros, disparos=%d, mensagem=%s\n", spotpessoa_disparos(), mensagem);
+  fflush(stdout);
+  assert(spotpessoa_disparos() == 1 && !strcmp(mensagem, "Sem conexão. Tente novamente."));
+  for (int i = 0; i < 3; i++) tecla(SDLK_DELETE);
+  buscar_texto("gre");
+  esperar_pessoa();
+  assert(spotpessoa_disparos() == 2);
+  puts("ok falha de transporte, troca de termo -> Greta Gerwig no segundo disparo");
+}
+#endif
 
 static void srv_cache_nome(int perfil, char *out, size_t tam) {
   char hex[128];
@@ -575,6 +682,7 @@ static void teste_sugestoes_e_jornadas_hub(void) {
   assert(view == V_BUSCA && !consulta[0]);
   snprintf(digitar.text.text, sizeof digitar.text.text, "gre");
   conquistas_evento(&digitar);
+  esperar_pessoa();
   for (int i = 0; i < 7; ++i) tecla(SDLK_RIGHT);
   assert(!strcmp(conquistas_foco_chave(), "pessoa:45400"));
   conferir_geometria("cacar-pessoa");
@@ -942,9 +1050,21 @@ static void teste_aviso_pos_creditos(void) {
   printf("ok aviso pos-creditos sem duplicacao\n");
 }
 
-int main(void) {
-  strcpy(gDir, "/tmp/nuvio-jornadas-onda4.XXXXXX");
+int main(int argc, char **argv) {
+  assert(argc >= 2);
+  int n = snprintf(gDir, sizeof gDir, "%s/dados.XXXXXX", argv[1]);
+  assert(n > 0 && (size_t)n < sizeof gDir);
   if (!mkdtemp(gDir)) { perror("mkdtemp"); return 1; }
+  spotpessoa_teste(buscar_pessoa);
+#ifdef NV_DESKTOP_UI
+  assert(argc == 3);
+  if (!strcmp(argv[2], "backspace")) teste_backspace();
+  else if (!strcmp(argv[2], "mouse")) teste_mouse();
+  else if (!strcmp(argv[2], "portas")) teste_portas();
+  else if (!strcmp(argv[2], "transporte")) teste_transporte();
+  else return 2;
+  return 0;
+#endif
   teste_mapa_11_decadas_e_vazio();
   teste_sugestoes_e_jornadas_hub();
   teste_transicoes_e_filtro_ganhas();
