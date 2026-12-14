@@ -4,6 +4,7 @@
 #include "perfisedit.h"
 #include "perfis.h"
 #include "perfilinfantil.h"
+#include "perfilregras.h"
 #include "juntosui.h"
 #include "teclado.h"
 #include "teclavoltar.h"
@@ -339,10 +340,15 @@ static void salvar(const char *nome, const char *cor, int remover) {
   if (!remover && alvo < 0) {
     // Reserve a proteção na vaga livre antes do envio. Mesmo se a leitura
     // falhar ou o editor fechar, o próximo sync já encontrará a marca local.
+    // A vaga livre pode ter sido de um perfil removido: as regras e o tempo
+    // do dia ficam por índice, e o perfil novo não herda nenhum dos dois. A
+    // limpeza é feita só aqui, na atribuição da vaga; reconciliar a criação
+    // depois (OK no erro) apenas relê a lista e nunca mexe nas regras.
     slot = t->n;
     if (slot < CONTA_PERFIL_MAX) pexNovoIndice = vagaDaLista(t->lista, t->n);
     pexReservaInfantil = pexNovoIndice && novoInfantil && !perfil_infantil(pexNovoIndice);
-    if (!pexNovoIndice || (pexReservaInfantil && !perfil_infantil_definir(pexNovoIndice, 1))) {
+    if (!pexNovoIndice || !perfil_regras_reiniciar(pexNovoIndice) ||
+        (pexReservaInfantil && !perfil_infantil_definir(pexNovoIndice, 1))) {
       perfis_sessao_destravar();
       free(t);
       est = PEX_ERRO;
@@ -1175,6 +1181,24 @@ static void desenharRelogio(void) {
     juntosui_desenhar_relogio(1850.0f, 43.0f, anim);
 }
 
+// Sem teclado físico (iOS esconde o Voltar nativo no seletor) cada camada do
+// editor precisa de uma saída por toque: a mesma `voltar` do Back do controle.
+// Na TV nada é desenhado nem registrado.
+static void voltarToque(int a, int b) {
+  (void)a; (void)b;
+  if (aberto && !tecladoPara && est != PEX_SALVANDO) voltar();
+}
+
+static void desenharVoltarToque(float a) {
+  if (!ponteiro_tem_toque() || gfx_transformado()) return;
+  const char *rotulo = i18n("Voltar");
+  GfxRect r = { NV_SP_TV_SAFE + nv_inset_e, NV_SP_TV_SAFE + nv_inset_t,
+                modal21_botao_largura(rotulo, "aj_arrow-left"), MODAL21_BOTAO_H };
+  perfis_ui_cor(r, r.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+  modal21_botao(r, rotulo, "aj_arrow-left", 0, MODAL21_BTN_NORMAL, a);
+  ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, voltarToque, 0, 0);
+}
+
 void perfisedit_desenhar(Uint32 agora) {
   if (!aberto || anim < 0.004f) return;
   int tecAberto = teclado_aberto();
@@ -1214,6 +1238,7 @@ void perfisedit_desenhar(Uint32 agora) {
   if (fabsf(dx) > 0.05f) gfx_transformar(0, 0, 1, dx, 0);
   desenharNivel(agora, anim * op);
   if (fabsf(dx) > 0.05f) gfx_sem_transformar();
+  if (!tecAberto && est != PEX_SALVANDO) desenharVoltarToque(anim);
   desenharRelogio();
   if (tecAberto) teclado_desenhar(agora);
 }

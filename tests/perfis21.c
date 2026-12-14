@@ -23,6 +23,7 @@
 #define AJUSTES_TESTE 1
 #include "perfis.h"
 #include "../src/perfisedit.c"
+#include "perfilregras.h"
 #include <sched.h>
 #include <time.h>
 #include <unistd.h>
@@ -45,7 +46,6 @@ void teclado_evento(const SDL_Event *e) { (void)e; }
 void servidores_perfil_trocou(void) {}
 void plugins_perfil_mudou(void) {}
 void trava_invalidar_autorizacoes(void) {}
-int perfil_regra_tempo(float seconds) { (void)seconds; return 0; }
 void audiomem_definir_perfil(int p) { (void)p; }
 
 // --- pasta de dados de mentira (o mesmo molde do tests/perfilsel.c) ----------
@@ -67,9 +67,13 @@ char *dados_ler(const char *nome) {
   if (fread(b, 1, (size_t)z, f) != (size_t)z) { free(b); fclose(f); return NULL; }
   b[z] = 0; fclose(f); return b;
 }
-static int falharGravacaoInfantil;
+static int falharGravacaoInfantil, falharGravacaoRegras;
 int dados_gravar(const char *nome, const char *conteudo) {
   char c[512]; FILE *f;
+  if (falharGravacaoRegras && !strcmp(nome, "parental-rules.txt")) {
+    falharGravacaoRegras = 0;
+    return 0;
+  }
   if (falharGravacaoInfantil && !strcmp(nome, "perfil-infantil.txt")) {
     falharGravacaoInfantil = 0;
     return 0;
@@ -368,6 +372,104 @@ static void testarCriacaoInfantil(void) {
   conferirCriacaoInfantil();
 }
 
+static void prepararVagaDeCrianca(void) {
+  snprintf(pushResposta, sizeof pushResposta,
+    "[{\"profile_index\":1,\"name\":\"Casa\"},{\"profile_index\":2,\"name\":\"Lia\"}]");
+  assert(perfis_puxar() == 2);
+  assert(perfil_infantil_definir(2, 1));
+  assert(perfil_regra_definir(1, PR_TEMPO, 90) && perfil_regra_definir(1, PR_IDADE, 16));
+  assert(perfil_regra_definir(2, PR_TEMPO, 30) && perfil_regra_definir(2, PR_IDADE, 6));
+  assert(perfil_regra_definir(2, PR_BUSCA_LIVRE, 1) && perfil_regra_definir(2, PR_COMPRAS, 0));
+  assert(perfil_regra_definir(2, PR_FILMES, 7));
+  perfis_definir_ativo(2);
+  int limite = 0;
+  for (int i = 0; i < 400 && !limite; i++) limite = perfil_regra_tempo(9.0f);
+  assert(limite);
+  // A criança é removida no servidor e a vaga 2 volta a ser a menor livre.
+  snprintf(pushResposta, sizeof pushResposta, "[{\"profile_index\":1,\"name\":\"Casa\"}]");
+  assert(perfis_puxar() == 1);
+  perfis_definir_ativo(1);
+  assert(perfis_indice_livre() == 2);
+}
+
+static void abrirCriancaNaVaga(const char *nome) {
+  perfisedit_abrir(1);
+  assert(aberto && est == PEX_NOVO);
+  aplicarNome(TECLADO_PRONTO, nome);
+  ativarNovo(PEX_NV_KIDS, 0);
+  assert(novoInfantil);
+  pushTentativas = pullTentativas = 0;
+  snprintf(pushAtualizado, sizeof pushAtualizado,
+    "[{\"profile_index\":1,\"name\":\"Casa\"},"
+    "{\"profile_index\":2,\"name\":\"%s\",\"avatar_color_hex\":\"#%06X\"}]", nome, CORES[corNova] >> 8);
+}
+
+static void conferirRegrasDeFabrica(int profile) {
+  assert(perfil_regra(profile, PR_TEMPO) == 0 && perfil_regra(profile, PR_IDADE) == 10);
+  assert(perfil_regra(profile, PR_BUSCA_LIVRE) == 0 && perfil_regra(profile, PR_COMPRAS) == 1);
+  assert(perfil_regra(profile, PR_FILMES) == 18);
+}
+
+static void testarVagaReutilizada(void) {
+  SDL_Event ok = { .type = SDL_KEYDOWN };
+  ok.key.keysym.sym = SDLK_RETURN;
+
+  // Criança que gastou 30/30 min sai; a nova criança na mesma vaga começa limpa.
+  prepararVagaDeCrianca();
+  abrirCriancaNaVaga("Teo");
+  ativarNovo(PEX_NV_ADD, 0);
+  aguardarEditor();
+  assert(!aberto && pushTentativas == 1 && perfis_n() == 2 && perfis_item(1)->indice == 2);
+  assert(!strcmp(perfis_item(1)->nome, "Teo") && perfil_infantil(2));
+  conferirRegrasDeFabrica(2);
+  assert(perfil_regra(1, PR_TEMPO) == 90 && perfil_regra(1, PR_IDADE) == 16);
+  char *arquivo = dados_ler("parental-rules.txt");
+  assert(arquivo && strstr(arquivo, "\n2 0 10 0 1 0 0 18\n") && strstr(arquivo, "1 90 16 "));
+  free(arquivo);
+  perfis_definir_ativo(2);
+  assert(perfil_regra_definir(2, PR_TEMPO, 30));
+  assert(!perfil_regra_tempo(0.0f));
+  perfis_definir_ativo(1);
+
+  // Falha ao gravar as regras: a criação não é enviada e as regras antigas ficam.
+  prepararVagaDeCrianca();
+  abrirCriancaNaVaga("Teo");
+  falharGravacaoRegras = 1;
+  ativarNovo(PEX_NV_ADD, 0);
+  aguardarEditor();
+  assert(aberto && est == PEX_ERRO && !falharGravacaoRegras && !pushTentativas && !pullTentativas);
+  assert(perfil_regra(2, PR_TEMPO) == 30 && perfil_regra(2, PR_IDADE) == 6);
+  perfisedit_fechar();
+
+  // A resposta do push se perdeu: OK só reconcilia e nunca zera regras já existentes.
+  prepararVagaDeCrianca();
+  abrirCriancaNaVaga("Teo");
+  perderRespostaPush = 1;
+  ativarNovo(PEX_NV_ADD, 0);
+  aguardarEditor();
+  assert(aberto && est == PEX_ERRO && pexCriacaoPendente && pushTentativas == 1 && !pullTentativas);
+  conferirRegrasDeFabrica(2);
+  assert(perfil_regra_definir(2, PR_TEMPO, 45) && perfil_regra_definir(1, PR_TEMPO, 91));
+  perfisedit_evento(&ok);
+  aguardarEditor();
+  assert(!aberto && pushTentativas == 1 && pullTentativas == 1 && perfis_n() == 2);
+  assert(perfil_regra(2, PR_TEMPO) == 45 && perfil_regra(1, PR_TEMPO) == 91 && perfil_regra(1, PR_IDADE) == 16);
+
+  // Falha de leitura seguida de OK: mesma regra, a releitura não reinicia nada.
+  perfil_regra_definir(1, PR_TEMPO, 90);
+  prepararVagaDeCrianca();
+  abrirCriancaNaVaga("Teo");
+  falharProximoPull = 1;
+  ativarNovo(PEX_NV_ADD, 0);
+  aguardarEditor();
+  assert(aberto && est == PEX_ERRO && pexCriacaoPendente);
+  conferirRegrasDeFabrica(2);
+  assert(perfil_regra_definir(2, PR_TEMPO, 50));
+  perfisedit_evento(&ok);
+  aguardarEditor();
+  assert(!aberto && perfis_n() == 2 && perfil_regra(2, PR_TEMPO) == 50 && perfil_regra(1, PR_TEMPO) == 90);
+}
+
 int main(int argc, char **argv) {
   int pinOnly = argc > 1 && !strcmp(argv[1], "pin");
   PerfisPush l[CONTA_PERFIL_MAX];
@@ -586,6 +688,7 @@ int main(int argc, char **argv) {
   }
 
   testarCriacaoInfantil();
+  testarVagaReutilizada();
   printf("perfis21: tudo ok\n");
   return 0;
 }

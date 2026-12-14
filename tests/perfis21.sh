@@ -13,7 +13,7 @@ else
   flags=(-Wl,--gc-sections -lm)
 fi
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
-"${CC:-cc}" src/perfis.c src/perfilinfantil.c src/admin.c src/js.c src/jsw.c tests/perfis21.c \
+"${CC:-cc}" src/perfis.c src/perfilinfantil.c src/perfilregras.c src/admin.c src/js.c src/jsw.c tests/perfis21.c \
   -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -ffunction-sections -fdata-sections "${flags[@]}" -pthread \
   -o ${TMPDIR:-/tmp}/nuvio-perfis21-tests -O1 -g \

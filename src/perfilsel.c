@@ -1182,6 +1182,29 @@ static int digitoDaTecla(SDL_Keycode k) {
   return k == SDLK_KP_0 ? 0 : -1;
 }
 
+// Sair do PIN por toque (iOS esconde o Voltar nativo no seletor): num gesto só
+// invalida a verificação em voo, apaga o que foi digitado e volta ao seletor,
+// sem escolher nem autenticar ninguém.
+static void pinCancelarToque(int a, int b) {
+  (void)a; (void)b;
+  if (pinDe < 0 || preparando) return;
+  pinInvalidar();
+  pinErrado = pinRede = 0;
+  pinDe = -1;
+}
+
+// «Voltar» em pílula, só com tela de toque: na TV (controle ou Magic Remote)
+// nada é desenhado nem registrado.
+static void desenharVoltarToque(float a, PonteiroFn ativar) {
+  if (!ponteiro_tem_toque() || gfx_transformado()) return;
+  const char *rotulo = i18n("Voltar");
+  GfxRect r = { NV_SP_TV_SAFE + nv_inset_e, NV_SP_TV_SAFE + nv_inset_t,
+                modal21_botao_largura(rotulo, "aj_arrow-left"), PS_ILHA_H };
+  perfis_ui_cor(r, r.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+  modal21_botao(r, rotulo, "aj_arrow-left", 0, MODAL21_BTN_NORMAL, a);
+  ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ativar, 0, 0);
+}
+
 static void eventoPin(SDL_Keycode k) {
   if (verificando) {
     if (k == SDLK_AC_BACK || k == SDLK_ESCAPE) {
@@ -1774,6 +1797,7 @@ static void desenhaPin(Uint32 agora) {
   if (pinDe >= 0) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
+    if (!preparando) desenharVoltarToque(a, pinCancelarToque);
   }
   char titulo[256];
   snprintf(titulo, sizeof titulo, i18n("PIN de %s"), p->nome);

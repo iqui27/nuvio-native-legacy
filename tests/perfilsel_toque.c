@@ -75,6 +75,27 @@ int main(void) {
   eventoPin(SDLK_RIGHT); assert(pinFoco == PS_PIN_APAGAR);
   eventoPin(SDLK_7); eventoPin(SDLK_RETURN); assert(pin[0] == 0);  // delete
   eventoPin(SDLK_ESCAPE); assert(pinDe == -1);
+  // PR #1102 R2: Voltar por toque no PIN, sem teclado fisico.
+  pinDe = -1; preparando = verificando = concluido = 0;
+  selecionado = 1;
+  perfilAtivar(1, 2); assert(pinDe == 1);
+  eventoPin(SDLK_1); eventoPin(SDLK_2); assert(!strcmp(pin, "12"));
+  pinCancelarToque(0, 0);
+  assert(pinDe == -1 && !pin[0] && !verificando && !concluido && selecionado == 1);
+  perfilAtivar(1, 2); assert(pinDe == 1 && !pin[0]);
+  int verificacoesAntes = atomic_load(&verificacoes);
+  eventoPin(SDLK_1); eventoPin(SDLK_2); eventoPin(SDLK_3); eventoPin(SDLK_4);
+  assert(verificando && atomic_load(&verificacoes) <= verificacoesAntes + 1);
+  unsigned geracaoToque = atomic_load(&pinGeracao);
+  pinCancelarToque(0, 0);
+  assert(pinDe == -1 && !pin[0] && !verificando && !concluido && selecionado == 1);
+  assert(atomic_load(&pinGeracao) != geracaoToque);
+  usleep(20000);
+  assert(!atomic_load(&resultadoPin) && !concluido);
+  pinCancelarToque(0, 0); assert(pinDe == -1);
+  preparando = 1; pinDe = 1; pinCancelarToque(0, 0); assert(pinDe == 1);
+  preparando = 0; pinDe = -1;
+  puts("perfilsel R2: Voltar por toque sai do PIN, limpa digitos e invalida a verificacao");
   puts("perfilsel #289: 4th digit verifies, number keys, no OK key, blank cell skipped");
   preparando = 1; perfilAtivar(0, 1); assert(!concluido);
   preparando = 0; perfilAtivar(0, 2); assert(!concluido); // alvo antigo/identidade trocada
