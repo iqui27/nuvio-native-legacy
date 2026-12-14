@@ -188,12 +188,12 @@ static void caso_fontes(void){
    ev.type=SDL_KEYUP;stream_folha_evento(&ev);}
   int esc=-1,escolheu=stream_folha_escolheu(&esc);
   CHECK(escolheu&&esc>=0&&esc<11,"P1-4: OK na folha escolhe a fonte em foco");
-  {Uint32 t0=SDL_GetTicks();while((stream_folha_aberta()||stream_folha_vod_ativa())&&SDL_GetTicks()-t0<3000){quadro();SDL_Delay(4);}}
+  for(int q=0;q<240&&(stream_folha_aberta()||stream_folha_vod_ativa());q++)quadro();
   playing=1;tocou=g5ui_play(&ci,url,sizeof url);
   abriu=tocou&&g5ui_fontes_vod_atual();quadros(30);
   {SDL_Event ev={0};ev.type=SDL_KEYDOWN;ev.key.keysym.sym=SDLK_ESCAPE;stream_folha_evento(&ev);
    ev.type=SDL_KEYUP;stream_folha_evento(&ev);}
-  {Uint32 t0=SDL_GetTicks();while((stream_folha_aberta()||stream_folha_vod_ativa())&&SDL_GetTicks()-t0<3000){quadro();SDL_Delay(4);}}
+  for(int q=0;q<240&&(stream_folha_aberta()||stream_folha_vod_ativa());q++)quadro();
   esc=-1;escolheu=stream_folha_escolheu(&esc);
   CHECK(abriu&&!escolheu&&!stream_folha_aberta()&&!stream_folha_vod_ativa(),"P1-4: Voltar fecha a folha sem escolher");
   com_folha=0;
