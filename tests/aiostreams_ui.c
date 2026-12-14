@@ -100,6 +100,8 @@ static int pointerTargetCount;
 void ponteiro_alvo(float x,float y,float w,float h,PonteiroFn f,PonteiroFn a,int i,int b) {
   if (pointerTargetCount < 512) pointerTargets[pointerTargetCount++] = (TargetRec){x, y, w, h, f, a, i, b};
 }
+static PonteiroRolagemFn pointerScroll;
+void ponteiro_rolagem(PonteiroRolagemFn fn) { pointerScroll = fn; }
 static int pointerTapAt(float px, float py) {
   for (int i = pointerTargetCount - 1; i >= 0; i--) {
     const TargetRec *t = &pointerTargets[i];
@@ -443,7 +445,7 @@ static void testHubMarketplaceAndResources(void) {
   freeStatusCat();
   snap.http[1] = 503;
   capturedText[0] = 0; workspace();
-  assert(!resourceView.known && resourceView.supported == 31 && strstr(capturedText, "suporte não confirmado"));
+  assert(!resourceView.known && !resourceView.declared && resourceView.supported == 31 && strstr(capturedText, "suporte não confirmado"));
   foco = 5; acao();
   assertDraftString("presets.0.options.resources.2", "addon_catalog");
   assert(subVoltar() && subModo == SUB_FONTES_PRESET_DET && foco == 6);
@@ -486,6 +488,7 @@ static int r2Tap(PonteiroFn fn, int arg) {
 static void r2Draw(void) {
   market.transition = 0;
   pointerTargetCount = 0;
+  pointerScroll = NULL;
   capturedText[0] = 0;
   workspace();
 }
@@ -499,7 +502,7 @@ static void testR2ResourcesWithoutMetadata(void) {
          R2_STATUS(R2_COMET ",{\"type\":\"torz\",\"name\":\"Torz\",\"category\":\"Fontes\",\"supportedResources\":[\"stream\",\"meta\"]}"));
   openSub(SUB_FONTES_PRESET_DET, 0, 0);
   foco = 6; acao();
-  assert(subModo == SUB_PRESET_RESOURCES && resourceView.supported == 31 && !resourceView.known);
+  assert(subModo == SUB_PRESET_RESOURCES && resourceView.supported == 31 && resourceView.known && !resourceView.declared);
   assert(resourceView.active == 1);
   foco = 2; togglePresetResources(1000);
   assert(resourceView.active == 3 && resourceView.moving == 2);
@@ -510,7 +513,7 @@ static void testR2ResourcesWithoutMetadata(void) {
   subEditReset();
   openSub(SUB_FONTES_PRESET_DET, 1, 1);
   foco = 6; acao();
-  assert(subModo == SUB_PRESET_RESOURCES && resourceView.known && resourceView.supported == 3);
+  assert(subModo == SUB_PRESET_RESOURCES && resourceView.known && resourceView.declared && resourceView.supported == 3);
   foco = 3; togglePresetResources(1200);
   assert(resourceView.active == 1 && !resourceView.moving);
   foco = 2; togglePresetResources(1300);
@@ -622,6 +625,70 @@ static void testR2MarketplaceChipPointer(void) {
   r2Close();
 }
 
+
+static void r3Wheel(float delta) {
+  assert(pointerScroll);
+  PonteiroRolagem start = {PONT_ROL_INICIO, 1, 0, 0, 500, 500};
+  PonteiroRolagem move = {PONT_ROL_MOVER, 1, delta, 0, 500, 500};
+  PonteiroRolagem release = {PONT_ROL_SOLTAR, 1, 0, 0, 500, 500};
+  PonteiroRolagem end = {PONT_ROL_FIM, 1, 0, 0, 500, 500};
+  if (!pointerScroll(&start)) return;
+  pointerScroll(&move);
+  pointerScroll(&release);
+  pointerScroll(&end);
+}
+#define R3_PRESETS R2_COMET ",{\"type\":\"p2\",\"name\":\"Preset2\",\"category\":\"Fontes\"}," \
+  "{\"type\":\"p3\",\"name\":\"Preset3\",\"category\":\"Fontes\"},{\"type\":\"p4\",\"name\":\"Preset4\",\"category\":\"Fontes\"}," \
+  "{\"type\":\"p5\",\"name\":\"Preset5\",\"category\":\"Fontes\"},{\"type\":\"p6\",\"name\":\"Preset6\",\"category\":\"Fontes\"}," \
+  "{\"type\":\"p7\",\"name\":\"Preset7\",\"category\":\"Fontes\"},{\"type\":\"p8\",\"name\":\"Preset8\",\"category\":\"Fontes\"}"
+
+// Devin r4910832611: pointer wheel must reach the manual URL action below a full first window.
+static void testR3MarketplaceWheelCustomUrl(void) {
+  r2Open("{\"presets\":[]}", R2_STATUS(R3_PRESETS));
+  openSub(SUB_FONTES_MARKETPLACE, 0, 4);
+  assert(market.visible.count == 8);
+  r2Draw();
+  assert(strstr(capturedText, "Comet") && !strstr(capturedText, "Add-on personalizado (URL)"));
+  assert(pointerScroll);
+  for (int i = 0; i < 40 && foco != MARKET_CUSTOM; i++) { r3Wheel(-60); r2Draw(); }
+  assert(foco == MARKET_CUSTOM);
+  assert(strstr(capturedText, "Add-on personalizado (URL)") && strstr(capturedText, "Preset8"));
+  assert(r2Tap(click, MARKET_CUSTOM));
+  assert(entrada == 25 && subModo == SUB_FONTES_MARKETPLACE);
+  entrada = 0;
+  r3Wheel(-60); r2Draw();
+  assert(foco == MARKET_CUSTOM);
+  for (int i = 0; i < 40 && foco != 0; i++) { r3Wheel(60); r2Draw(); }
+  assert(foco == 0 && market.first == 0);
+  r3Wheel(60); r2Draw();
+  assert(foco == 0 && market.first == 0 && strstr(capturedText, "Comet") && !strstr(capturedText, "Add-on personalizado (URL)"));
+  r2Close();
+}
+
+// Devin r4910832886: a listed preset without supportedResources keeps the draft review reachable.
+static void r3OpenListedWithoutMetadata(void) {
+  r2Open("{\"presets\":[{\"type\":\"comet\",\"options\":{\"resources\":[\"stream\"]}}]}", R2_STATUS(R2_COMET));
+  openSub(SUB_FONTES_PRESET_DET, 0, 0);
+  foco = 6; acao();
+  assert(subModo == SUB_PRESET_RESOURCES && resourceView.supported == 31);
+  foco = 2; togglePresetResources(1000);
+  assert(resourceView.active == 3 && editPendingCount() == 1);
+  capturedText[0] = 0; pointerTargetCount = 0; workspace();
+}
+static void testR3ResourcesDraftReview(void) {
+  r3OpenListedWithoutMetadata();
+  unsigned before = geracao;
+  assert(strstr(capturedText, "suporte não confirmado") && strstr(capturedText, "Revisar e aplicar"));
+  assert(!strstr(capturedText, "Tentar novamente") && !strstr(capturedText, "Suporte aos recursos não confirmado"));
+  assert(r2Tap(resourceReview, 0) && pagina == REVISAR && geracao == before);
+  r2Close();
+  r3OpenListedWithoutMetadata();
+  before = geracao;
+  assert(subEvento(SDLK_RIGHT));
+  assert(pagina == REVISAR && geracao == before);
+  r2Close();
+}
+
 static int r2Selected(int index) {
   const char *only = getenv("HUB2_R2_CASE");
   return !only || atoi(only) == index;
@@ -632,7 +699,9 @@ static void testHubR2Review(void) {
   if (r2Selected(2)) testR2MarketplaceCustomUrl();
   if (r2Selected(3)) testR2MediaResetToAll();
   if (r2Selected(4)) testR2MarketplaceChipPointer();
-  puts("HUB-2 R2 review fixes (recursos sem metadado, URL manual, midia All, setas de categoria) PASS");
+  if (r2Selected(5)) testR3MarketplaceWheelCustomUrl();
+  if (r2Selected(6)) testR3ResourcesDraftReview();
+  puts("HUB-2 R2/R3 review fixes (recursos sem metadado, URL manual, midia All, setas de categoria, roda do mouse, revisao de rascunho) PASS");
 }
 
 static void testHubStatusAndPhoneEditors(void) {

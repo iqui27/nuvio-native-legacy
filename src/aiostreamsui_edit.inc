@@ -684,7 +684,7 @@ static const char *const resourceIds[] = {"stream", "meta", "catalog", "subtitle
 static const char *const mediaIds[] = {"movie", "series", "anime"};
 static const char *const mediaNames[] = {"Filme", "Série", "Anime"};
 static struct {
-  int active, media, supported, known, total, valid;
+  int active, media, supported, known, declared, total, valid;
   EditPresetInfo preset;
   const char *source;
   const AioStatusCatalog *status;
@@ -719,13 +719,14 @@ static int resourceLoad(void) {
   int idx = sc ? findStatusPreset(resourceView.preset.type) : -1;
   const AioMarketplacePreset *mp = idx >= 0 ? &sc->presets[idx] : NULL;
   int supported = 0;
-  int known = mp && mp->nResources > 0;
-  if (known) {
+  int declared = mp && mp->nResources > 0;
+  if (declared) {
     for (int i = 0; i < mp->nResources; i++)
       for (int j = 0; j < RESOURCE_COUNT; j++)
         if (!strcmp(mp->supportedResources[i], resourceIds[j])) supported |= 1 << j;
   } else supported = (1 << RESOURCE_COUNT) - 1;
-  resourceView.known = known;
+  resourceView.known = mp != NULL;
+  resourceView.declared = declared;
   resourceView.supported = supported;
   char path[96];
   snprintf(path, sizeof path, "presets.%d.options", subIdx);
@@ -1471,6 +1472,25 @@ static void marketNavigate(SDL_Keycode k) {
     int from = foco == MARKET_CUSTOM ? n : foco;
     foco = (int)anim_clamp(from + (k == SDLK_PAGEUP ? -6 : 6), 0, n - 1);
   }
+}
+
+// The pointer wheel steps the list like the D-pad, from the first row through the manual URL action.
+static int marketWheel(const PonteiroRolagem *e) {
+  enum { STEP = 48 };
+  static float carry;
+  if (e->fase == PONT_ROL_INICIO) {
+    carry = 0;
+    return e->eixoY && market.catalog && market.visible.count && !marketLoading() && !market.pending;
+  }
+  if (e->fase != PONT_ROL_MOVER && e->fase != PONT_ROL_INERCIA) return 1;
+  carry += e->delta;
+  while (carry >= STEP || carry <= -STEP) {
+    int up = carry > 0;
+    carry += up ? -STEP : STEP;
+    if (up && foco <= 0) continue;
+    marketNavigate(up ? SDLK_UP : SDLK_DOWN);
+  }
+  return 1;
 }
 
 static void marketAction(void) {
@@ -2498,7 +2518,7 @@ static void resourceDraw(Uint32 now) {
     const char *name = media ? i18n(mediaNames[i - MEDIA_FIRST]) : i ? names[i - 1] : i18n("Ativado");
     const char *sub = i && !media ? i18n(hints[i - 1]) : i18n("Usado nas buscas desta configuração");
     if (dim) { snprintf(buf, sizeof buf, i18n("O %s não declara este recurso"), pr->name); sub = buf; }
-    else if (bit && !resourceView.known) { snprintf(buf, sizeof buf, i18n("%s · suporte não confirmado"), sub); sub = buf; }
+    else if (bit && !resourceView.declared) { snprintf(buf, sizeof buf, i18n("%s · suporte não confirmado"), sub); sub = buf; }
     GfxRect row = {192, y - h / 2, 728, h};
     if (i == foco && !lateral) hubFocusSurface(row, 16, 1, 1, 1);
     ponteiro_alvo(row.x, row.y, row.w, row.h, pointer, click, i, 0);
@@ -2527,7 +2547,8 @@ static void resourceDraw(Uint32 now) {
     hubTxt(presetBody(0), i18n("Pelo menos um recurso fica ligado."), 1050, secFY + 16, 770, NV_C_GLASS_FG, 1, 0);
     secFY += 84;
   }
-  if (resourceView.known) presetFact(i18n("Declara"), declared);
+  if (resourceView.declared) presetFact(i18n("Declara"), declared);
+  else if (resourceView.known) presetFact(i18n("Declara"), i18n("Não informado"));
   else {
     hubSelo(996, secFY + 12, i18n("Suporte aos recursos não confirmado."), NV_C_STATUS_RED, 1, NV_C_GLASS_FG, hubKeyTok(), 1, 0, 0);
     float width = hubPillButton(-1, i18n("Tentar novamente"), "aj_rotate-cw", 1380, secFY, 56, 0, 0, 1, 0);
@@ -2810,6 +2831,7 @@ static void marketDraw(Uint32 now) {
       marketCustomButton(556 - width / 2, market.input[0] ? 622 : 542);
     }
   } else {
+    ponteiro_rolagem(marketWheel);
     int row = foco == MARKET_CUSTOM ? n : foco;
     if (row < market.first) market.first = row < 0 ? 0 : row;
     if (row >= market.first + 6) market.first = row - 5;

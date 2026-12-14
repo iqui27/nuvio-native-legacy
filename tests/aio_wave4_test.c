@@ -93,6 +93,7 @@ void botao_pilula(GfxRect r, const char *s, const char *icon, float f, int prima
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int i, int b) {
   (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)i; (void)b;
 }
+void ponteiro_rolagem(PonteiroRolagemFn fn) { (void)fn; }
 float plrui_kicker(const char *s, float x, float y, int r, int g, int b, float a) {
   (void)x; (void)y; (void)r; (void)g; (void)b; (void)a;
   captureText(s);

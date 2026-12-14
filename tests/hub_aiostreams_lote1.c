@@ -139,6 +139,7 @@ void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox
 void gfx_sem_transformar(void) {}
 #undef ponteiro_alvo
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int i, int b) { (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)i; (void)b; }
+void ponteiro_rolagem(PonteiroRolagemFn fn) { (void)fn; }
 int stream_n(void) { return 0; }
 int stream_lista_do_alvo(const char *id) { (void)id; return 0; }
 const Stream *stream_item(int i) { (void)i; return &traceStream; }
