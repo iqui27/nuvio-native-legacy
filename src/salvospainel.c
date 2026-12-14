@@ -16,6 +16,7 @@
 // atalho mais rapido do controle abriria vazio por ~20 s toda vez que a TV
 // liga, que e justamente quando alguem aperta.
 #include "salvospainel.h"
+#include "anos.h"
 #include "desktop_native.h"
 #include "home.h"
 #include "cwretido.h"
@@ -1769,7 +1770,7 @@ static const char *rotuloAba(int i);
 // O titulo que o cabecalho mostra agora (a aba aberta, ou a folha Editar).
 static const char *tituloAgora(void) {
   if (editando) return i18n("Editar abas");
-  if (aba == SP_ABA_SENSE) return i18n(FT_SENSE_MARCA);
+  if (aba == SP_ABA_SENSE) return "Sense";   /* D8-11: o titulo e so "Sense" */
   return i18n(rotuloAba(aba));
 }
 static int posNaFaixa(int id) {
@@ -5727,12 +5728,22 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           capaArte(post, ci->poster[0] ? ci->poster : ci->backdrop, 8.0f, a);
           char sub[160], dur[48] = "", nb[24] = "";
           if (sensePicks[k].minutos > 0) snprintf(dur, sizeof dur, "%d min", sensePicks[k].minutos);
-          notaTexto(nb, sizeof nb, ci->nota);
+          // D8-11 (vdHFo): "2016 · 116 min · Sci-fi" e a seta; sem nota nem
+          // o nome do chip repetido em cada linha.
+          (void)nb; (void)notaTexto;
           sub[0] = 0;
-          juntar(sub, sizeof sub, dur[0] ? dur : ci->meta);
-          juntar(sub, sizeof sub, nb);
-          juntar(sub, sizeof sub, i18n(CH_ROT[senseChip]));
-          float tx = post.x + post.w + 18.0f, tw = lr.w - (post.x - lr.x) - post.w - 36.0f;
+          { int ano = nv_ano_meta(ci->meta); char ab[8] = "";
+            if (ano > 0) snprintf(ab, sizeof ab, "%d", ano);
+            juntar(sub, sizeof sub, ab); }
+          juntar(sub, sizeof sub, dur);
+          { char g[64] = ""; const char *gs = ci->genero, *sep = strstr(gs, " \xc2\xb7 ");
+            if (sep && (!strncmp(gs, "Filme", 5) || !strncmp(gs, "Série", 6) || !strncmp(gs, "Programa", 8))) gs = sep + 4;
+            snprintf(g, sizeof g, "%s", gs);
+            { char *z = strstr(g, " \xc2\xb7 "); if (z) *z = 0; }
+            juntar(sub, sizeof sub, g); }
+          gfx_icone((GfxRect){ lr.x + lr.w - 40.0f, ry + (SPSENSE_PICK_H - 18.0f) * 0.5f, 18.0f, 18.0f },
+                    "aj_chevron-right", 0.85f, 0.85f, 0.86f, a * 0.6f);
+          float tx = post.x + post.w + 18.0f, tw = lr.w - (post.x - lr.x) - post.w - 64.0f;
           nomeVerbo(ci->titulo[0] ? ci->titulo : ci->imdb, NULL, tx, ry + 22.0f, tw / 0.6f, v, a);
           txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB, sub, tw), tx, ry + 56.0f, a * 0.64f);
         }
@@ -5908,10 +5919,12 @@ static void desenharPainel(Uint32 agora) {
   // recomenda_n() E NAO nRecs: com a pergunta de consentimento na tela a lista
   // local esta vazia de proposito, e escrever "0 recomendações" ao lado de uma
   // aba com o selo em 2 seria o painel se contradizendo em dois centimetros.
+  const char *senseOnde = NULL;
   if (aba == SP_ABA_SENSE) {
-    snprintf(buf, sizeof buf, "%s",
-             i18n(perfil_infantil_ativo() ? FT_GOSTO_LLM_SO_ESTA_TV
-                : (farolconsent_llm_ativo() ? FT_SENSE_SERVIDOR_ATIVO : FT_GOSTO_LLM_SO_ESTA_TV)));
+    // D8-11 (vdHFo): sem kicker; o "Only on this TV" vira um chip sob o titulo.
+    senseOnde = i18n(perfil_infantil_ativo() ? FT_GOSTO_LLM_SO_ESTA_TV
+                : (farolconsent_llm_ativo() ? FT_SENSE_SERVIDOR_ATIVO : FT_GOSTO_LLM_SO_ESTA_TV));
+    buf[0] = 0;
   }
   else if (aba == SP_ABA_SOCIAL) {
     int n = recomenda_n(), np = recomenda_n_pedidos();
@@ -5975,7 +5988,13 @@ static void desenharPainel(Uint32 agora) {
       }
       txt_desenhar_alpha(t, SP_X + x + SP_PAD + (float)trocaDir * SP_TITULO_DESLIZE * (1.0f - tt),
                          SP_TIT_Y, a * anim_clamp((tt - 0.2f) / 0.5f, 0.0f, 1.0f)); }
-    if (temAbas() && !editando) desenhaAbas(x, a, SP_W - 2.0f * SP_ABAS_X); }
+    if (temAbas() && !editando) desenhaAbas(x, a, SP_W - 2.0f * SP_ABAS_X);
+    if (senseOnde && !editando) {
+      TxtLinha lo = txt_linha(TXT_ILHA_HORA, senseOnde, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
+      float cy = SP_TIT_Y + (float)t.h + 6.0f, cx = SP_X + x + SP_PAD;
+      gfx_icone((GfxRect){ cx, cy + ((float)lo.h - 16.0f) * 0.5f, 16.0f, 16.0f }, "aj_sparkles", 0.62f, 0.74f, 1.0f, a);
+      txt_desenhar_alpha(lo, cx + 24.0f, cy, a * 0.78f);
+    } }
   float aPainel = a;
   float base = listaBase();
   x = xp + xl; a *= al;   // dai para baixo e o corpo, que desliza na troca
