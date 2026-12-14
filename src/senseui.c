@@ -2205,7 +2205,12 @@ static void desenharPaginaAoLadoTitulo(float a) {
 static void anelFocoRedondo(GfxRect r, float f, float a) {
   float ar = 0.0f, ag = 0.0f, ab = 0.0f;
   ajustes_acento(&ar, &ag, &ab);
-  if (f > 0.05f) gfx_anel_fora(r, 0.5f, 3.0f, (float)NV_FOCUS_RING_W, ar, ag, ab, f * a);
+  // Foco do Sense (SENSE.md 9): aro claro de 2 px com o Contorno; sem ele, o
+  // halo #30456F por fora. Nunca a cor do perfil.
+  (void)ar; (void)ag; (void)ab;
+  if (f <= 0.05f) return;
+  if (ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 0xEA / 255.0f, 0xF0 / 255.0f, 1.0f, f * a);
+  else gfx_anel_fora(r, 0.5f, 2.0f, 6.0f, 0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, f * a);
 }
 
 static int acaoTemPartSessao(const SenseBloco *bl) {
@@ -2420,8 +2425,11 @@ static void desenharCenaSofa(float curY, float a) {
     unsigned corAv = SOFA_CORES[(idxSlot > 0 ? (idxSlot - 1) : 0) % 6];
     float f = S.animTarg[i];
     GfxRect av = { t->r.x, t->r.y, t->r.w, t->r.w };
-    gfx_cor(av, 0.5f, GFX_TOK_RGB(corAv), (bloqueado ? 0.34f : 0.85f) * a);
-    if (selSlot) gfx_anel(av, 0.5f, 3.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.95f * a);
+    // o9z2A: disco tingido (cor do perfil sob #0E0F12 a 42 %); marcado, aro
+    // branco de 2.
+    gfx_cor(av, 0.5f, GFX_TOK_RGB(corAv), (bloqueado ? 0.34f : 1.0f) * a);
+    gfx_cor(av, 0.5f, 0x0E / 255.0f, 0x0F / 255.0f, 0x12 / 255.0f, 0.42f * a);
+    if (selSlot) gfx_anel(av, 0.5f, 2.0f, 1, 1, 1, 0.95f * a);
     anelFocoRedondo(av, f, a);
     {
       float aNome = (bloqueado ? 0.52f : 1.0f) * a;
@@ -3209,14 +3217,14 @@ void senseui_desenhar(Uint32 agora) {
       } else if (t->tipo == TARG_SOFA_COMBINAR) {
         int nSel = senseacao_sofa_contagem();
         if (nSel >= 2) {
-          desenharPilhaVidroIco(t->r, FT_SENSE_SOFA_COMBINAR, 1, f, a, 1, 0, "aj_check");
+          desenharPilhaVidroIco(t->r, FT_SENSE_SOFA_COMBINAR, 1, f, a, 1, 0, "aj_users");
         } else {
           char combBuf[80];
           int faltam = 2 - nSel;
           snprintf(combBuf, sizeof combBuf,
                    i18n(faltam == 1 ? "Combinar · marque mais %d" : "Combinar · marque %d"),
                    faltam);
-          desenharPilhaVidroIco(t->r, combBuf, 0, f, a * 0.75f, 0, 0, NULL);
+          desenharPilhaVidroIco(t->r, combBuf, 0, f, a * 0.75f, 0, 0, "aj_users");
         }
         registrarAlvoRecorte(i, t->r);
       } else if (t->tipo == TARG_SOFA_ENCERRAR) {
