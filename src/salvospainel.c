@@ -612,14 +612,16 @@ int spainel_pediu_grupo(void) {
 
 // --- ABA SENSE (Generative UI + Saúde da TV) --------------------------------
 enum { SPSENSE_CH_AGORA = 0, SPSENSE_CH_CURTO, SPSENSE_CH_NAO_VI, SPSENSE_CH_SAUDE, SPSENSE_CH_N };
-#define SPSENSE_HERO_H     102.0f
-#define SPSENSE_CHIP_H      46.0f
-#define SPSENSE_PICK_H     104.0f
-#define SPSENSE_FOOT_H      56.0f
+// ESTRUTURA DA PRANCHA D8-11 (MCmkG-props, dono 14/12/2026): blocos de 96/42/
+// 96/54/68, grupos separados por 18 e itens de um grupo por 12.
+#define SPSENSE_HERO_H      96.0f
+#define SPSENSE_CHIP_H      42.0f
+#define SPSENSE_PICK_H      96.0f
+#define SPSENSE_FOOT_H      54.0f
 #define SPSENSE_SAUDE_H    144.0f
 #define SPSENSE_SERV_H      64.0f
 #define SPSENSE_GOSTO_H     68.0f
-#define SPSENSE_SOFA_H      58.0f
+#define SPSENSE_SOFA_H      54.0f
 #define SPSENSE_CALIBRAR_H  82.0f
 #define SPSENSE_SAUDE_MAX  (ADDONS_MAX + 4)
 
@@ -719,11 +721,18 @@ static int senseNLinhas(void) {
   return 2 + cal + sensePickN + (sensePickN > 0 ? 1 : 0) + 1 + 1;
 }
 
+static int sensePrecisaCalibrar(void);
 static float senseAntes(int i) {
-  if (i == 0) return 4.0f;
-  if (i == 1) return 12.0f;
-  if (i == 2) return 14.0f;
-  return 8.0f;
+  // Ritmo da prancha: 18 entre grupos (cartoes, chips, resultados, atalhos,
+  // preferencias) e 12 entre itens do mesmo grupo.
+  if (i == 0) return 0.0f;
+  if (i == 1 || i == 2) return 18.0f;
+  if (senseChip == SPSENSE_CH_SAUDE) return 12.0f;
+  { int cal = sensePrecisaCalibrar(), ini = 2 + cal, fimPicks = ini + sensePickN;
+    if (i > 2 && i < fimPicks) return 12.0f;              // proximo resultado
+    if (sensePickN > 0 && i == fimPicks) return 18.0f;    // atalhos
+    if (i == fimPicks + (sensePickN > 0 ? 1 : 0)) return 12.0f;   // 2a linha de atalhos
+    return 18.0f; }                                       // preferencias
 }
 
 static float senseAltLinha(int i) {
@@ -3993,7 +4002,7 @@ static void desenhaAbas(float dx, float a, float larguraDisp) {
   // Sempre icones; so a aba ativa leva a contagem (prancha D1).
   (void)larguraDisp; todosTextos = 0; todas = 0;
   w0 = abasLarguraModo(todas, todosTextos);
-  x = SP_X + dx + SP_W - 24.0f - w0;   // alinhada a direita, na linha do titulo
+  x = SP_X + dx + SP_W - 32.0f - w0;   // alinhada a direita (32 da borda, MCmkG)
   ajustes_acento(&ar, &ag, &ab);
   { GfxRect caixa = { x, SP_ABAS_Y, w0, SP_ABAS_H };
     if (ajustes_vidro()) gfx_cor(caixa, 0.5f, 1, 1, 1, .06f * a);
@@ -5483,7 +5492,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     FT_SENSE_PARA_AGORA, FT_INTENCAO_CURTO, FT_INTENCAO_NAO_VI, FT_SENSE_SAUDE_TV
   };
   float y = listaTopo() + SP_FOCO_AR - scrollY;
-  float lx = SP_X + dx + SP_LINHA_X, wFull = SP_LINHA_W;
+  // Coluna da prancha: 32 das bordas, 696 de largura (MCmkG).
+  float lx = SP_X + dx + 32.0f, wFull = SP_W - 64.0f;
   int tf = ajustes_tinta_foco();
   float tinta = ajustes_acento_tinta(NULL, NULL, NULL);
   int nl = senseNLinhas(), row = 0;
@@ -5493,9 +5503,9 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
 
   // Row 0: Paired Gemini/Glass Sense hero action cards
   { float ry = y + senseAntes(0);
-    float cw = (wFull - 12.0f) * 0.5f;
+    float cw = (wFull - 14.0f) * 0.5f;
     for (int col = 0; col < 2; col++) {
-      GfxRect r = { lx + (float)col * (cw + 12.0f), ry, cw, SPSENSE_HERO_H };
+      GfxRect r = { lx + (float)col * (cw + 14.0f), ry, cw, SPSENSE_HERO_H };
       int foc = (foco == 0 && senseHeroCol == col);
       float f = foc ? animFoco[0] : 0.0f;
       if (r.y + r.h >= listaTopo() && r.y <= SP_LISTA_BASE) {
@@ -5513,10 +5523,10 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
         gfx_icone((GfxRect){ r.x + 28.0f, r.y + (r.h - 22.0f) * 0.5f, 22.0f, 22.0f }, ic, 0.78f, 0.84f, 1.0f, a);
         const char *tit = i18n(col == 0 ? FT_SENSE_PEDIR : FT_SENSE_TRES_PERGUNTAS);
         const char *sub = i18n(col == 0 ? FT_SENSE_PEDIR_SUB : FT_ACHAR_O_QUE_VER);
-        txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, tit, 243, 242, 239, 255, r.w - 86.0f),
-                           r.x + 70.0f, r.y + 22.0f, a);
-        txt_desenhar_alpha(txtIlha(TXT_ILHA_HORA, sub, r.w - 86.0f),
-                           r.x + 70.0f, r.y + 56.0f, a * 0.62f);
+        txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_NOME, tit, 245, 247, 255, 255, r.w - 92.0f),
+                           r.x + 74.0f, r.y + 20.0f, a);
+        txt_desenhar_alpha(txtIlha(TXT_ILHA_HORA, sub, r.w - 92.0f),
+                           r.x + 74.0f, r.y + 55.0f, a * 0.80f);
       }
     }
     y = ry + SPSENSE_HERO_H;
@@ -5743,8 +5753,8 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
                                         ponteiroSenseFoco, NULL, row, 0);
         superficieItem(lr, SP_LINHA_RAIO / lr.h, animFoco[row], a);
         if (ci) {
-          GfxRect post = { lx + 18.0f, ry + (SPSENSE_PICK_H - 78.0f) * 0.5f, 52.0f, 78.0f };
-          capaArte(post, ci->poster[0] ? ci->poster : ci->backdrop, 8.0f, a);
+          GfxRect post = { lx + 12.0f, ry, 64.0f, 96.0f };   /* MCmkG: 64x96, raio 10 */
+          capaArte(post, ci->poster[0] ? ci->poster : ci->backdrop, 10.0f, a);
           char sub[160], dur[48] = "", nb[24] = "";
           if (sensePicks[k].minutos > 0) snprintf(dur, sizeof dur, "%d min", sensePicks[k].minutos);
           // D8-11 (vdHFo): "2016 · 116 min · Sci-fi" e a seta; sem nota nem
@@ -5771,11 +5781,11 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
               gs = sep ? sep + 4 : NULL;
             }
             juntar(sub, sizeof sub, g); }
-          gfx_icone((GfxRect){ lr.x + lr.w - 40.0f, ry + (SPSENSE_PICK_H - 18.0f) * 0.5f, 18.0f, 18.0f },
-                    "aj_chevron-right", 0.85f, 0.85f, 0.86f, a * 0.6f);
-          float tx = post.x + post.w + 18.0f, tw = lr.w - (post.x - lr.x) - post.w - 64.0f;
-          nomeVerbo(ci->titulo[0] ? ci->titulo : ci->imdb, NULL, tx, ry + 22.0f, tw / 0.6f, v, a);
-          txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB, sub, tw), tx, ry + 56.0f, a * 0.64f);
+          gfx_icone((GfxRect){ lr.x + lr.w - 32.0f, ry + (SPSENSE_PICK_H - 20.0f) * 0.5f, 20.0f, 20.0f },
+                    "aj_chevron-right", 0.58f, 0.62f, 0.69f, a);
+          float tx = lr.x + 96.0f, tw = lr.w - 96.0f - 52.0f;
+          nomeVerbo(ci->titulo[0] ? ci->titulo : ci->imdb, NULL, tx, ry + 20.0f, tw / 0.6f, v, a);
+          txt_desenhar_alpha(txtIlha(TXT_ILHA_SUB, sub, tw), tx, ry + 54.0f, a * 0.80f);
         }
       }
       y = ry + SPSENSE_PICK_H;
@@ -6006,7 +6016,7 @@ static void desenharPainel(Uint32 agora) {
   // posicao, as linhas de texto ficam no cache de text.c.
   { float tt = trocaT, ft = anim_clamp(tt / 0.55f, 0.0f, 1.0f);
     caixaAltaIlha(buf, SPI_FG_R, SPI_FG_G, SPI_FG_B,
-                  SP_X + x + SP_PAD + (float)trocaDir * SP_TITULO_DESLIZE * 0.5f * (1.0f - tt),
+                  SP_X + x + 32.0f + (float)trocaDir * SP_TITULO_DESLIZE * 0.5f * (1.0f - tt),
                   SP_KICK_Y, a * 0.45f * ft);
     // O que vem abaixo (barra de opcoes e lista) entra deslizando.
     xl = (float)trocaDir * SP_TROCA_DESLIZE * (1.0f - tt);
@@ -6020,15 +6030,15 @@ static void desenharPainel(Uint32 agora) {
       if (tt < 0.999f && tituloAnt[0]) {
         TxtLinha o = txt_linha_corta(TXT_ILHA_TITULO, tituloAnt, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255, maxT);
         float fo = 1.0f - anim_clamp(tt / 0.35f, 0.0f, 1.0f);
-        if (fo > 0.0f) txt_desenhar_alpha(o, SP_X + x + SP_PAD - (float)trocaDir * SP_TITULO_DESLIZE * tt,
+        if (fo > 0.0f) txt_desenhar_alpha(o, SP_X + x + 32.0f - (float)trocaDir * SP_TITULO_DESLIZE * tt,
                                           SP_TIT_Y, a * fo);
       }
-      txt_desenhar_alpha(t, SP_X + x + SP_PAD + (float)trocaDir * SP_TITULO_DESLIZE * (1.0f - tt),
+      txt_desenhar_alpha(t, SP_X + x + 32.0f + (float)trocaDir * SP_TITULO_DESLIZE * (1.0f - tt),
                          SP_TIT_Y, a * anim_clamp((tt - 0.2f) / 0.5f, 0.0f, 1.0f)); }
     if (temAbas() && !editando) desenhaAbas(x, a, SP_W - 2.0f * SP_ABAS_X);
     if (senseOnde && !editando) {
       TxtLinha lo = txt_linha(TXT_ILHA_HORA, senseOnde, SPI_FG_R, SPI_FG_G, SPI_FG_B, 255);
-      float cy = SP_TIT_Y + (float)t.h + 6.0f, cx = SP_X + x + SP_PAD;
+      float cy = SP_TIT_Y + (float)t.h + 6.0f, cx = SP_X + x + 32.0f;
       senseMarca((GfxRect){ cx, cy + ((float)lo.h - 18.0f) * 0.5f, 18.0f, 18.0f }, a);
       txt_desenhar_alpha(lo, cx + 24.0f, cy, a * 0.78f);
     } }
