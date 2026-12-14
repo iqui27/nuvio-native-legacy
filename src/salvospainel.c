@@ -5938,10 +5938,11 @@ static void desenharPainel(Uint32 agora) {
     // relogio a forma e a mesma, so o retangulo muda.
     gfx_sombra_sob((GfxRect){ p.x - 18.0f, p.y - 8.0f, p.w + 36.0f, p.h + 40.0f }, 1.0f, 0, 0.5f,
                    0, 0, 0, .38f * as, p, raioForma * p.h, vid ? 0.0f : .98f * as);
-    if (vid) gfx_vidro_folha(p, raioForma, as);
-    // Dock da prancha: azul-marinho quase opaco por cima do vidro (VdQGs).
-    gfx_cor(p, raioForma, 0.078f, 0.090f, 0.125f, 0.90f * as);
-    else gfx_cor(p, raioForma, .071f, .075f, .086f, .98f * as);
+    if (vid) {
+      gfx_vidro_folha(p, raioForma, as);
+      // Dock da prancha: azul-marinho quase opaco por cima do vidro (VdQGs).
+      gfx_cor(p, raioForma, 0.078f, 0.090f, 0.125f, 0.90f * as);
+    } else gfx_cor(p, raioForma, 0.078f, 0.090f, 0.125f, .98f * as);
     if (!vid) gfx_luz_canto(p, raioForma, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f * as);
     (void)desenhaSenseAurora;   /* D8-11: painel azul-marinho liso, sem aurora */
   }
