@@ -17,7 +17,8 @@ read -r -a sdl_lf <<< "$(pkg-config --libs sdl2)"
 # Exercise the app's forwarding step and the Companion wire format without a live socket.
 {
   sed -n '/^static void compCopiar(/,/^}/p; /^static int compPediuSala =/,/^}/p' src/app.c
-  sed -n '/^static void copiar_str(/,/^}/p; /^int comp_motor_gerar_sala_bilhete_json(/,/^}/p' src/companion.c
+  sed -n '/^static void copiar_str(/,/^}/p; /^static const char \*motivo_seguro(/,/^}/p;
+          /^static int celularSala(/,/^}/p; /^int comp_motor_gerar_chamar_json(/,/^}/p; /^int comp_motor_gerar_sala_bilhete_json(/,/^}/p' src/companion.c
 } > "$work/convite_player.inc"
 
 # 1. UI state/focus/contracts test (juntosui.c + focus.c + qr.c)
@@ -26,7 +27,7 @@ read -r -a sdl_lf <<< "$(pkg-config --libs sdl2)"
   "${sdl_lf[@]}" -lm -o "$work/ui_core"
 ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1:abort_on_error=1}" "$work/ui_core" | tee "$work/ui.log"
 if command -v node >/dev/null; then
-  sed -n 's/^BILHETE //p' "$work/ui.log" | node tests/f10_lote1_convite.mjs
+  sed -n 's/^BILHETE //p; s/^CONVITE //p' "$work/ui.log" | node tests/f10_lote1_convite.mjs
 fi
 
 # 2. Real engine T28b/T39/QR timestamp test (juntos.c + juntosmotor + juntosproto + juntossync + juntosfonte + js)

@@ -22,8 +22,7 @@ int perftv_uploads = 0;
 static int fakeJuntosDisp = 1, fakeJuntosAtivo = 0, fakeJuntosNoPlayer = 0;
 static int fakePlayerAberto = 0, fakeHost = 1, fakeCanCtrl = 1, fakeAguardaFonte = 0;
 static int fakePreload = 1, fakeVidro = 1, fakeReduzidas = 0, fakeControles = 0;
-static int fakeCompN = 0;
-static CompDispositivo fakeComps[4];
+static CompMotor fakeComp;
 static char fakeCompChamado[64];
 static int compChamarCalls = 0, compChamarOk = 1;
 static int comecarCalls = 0, encerrarCalls = 0, sairCalls = 0, pedirCelularCalls = 0;
@@ -199,11 +198,8 @@ int socialvis_n_amigos(void) { return fakeNAmigos; }
 const SvAmigo *socialvis_amigo(int i) { return (i >= 0 && i < fakeNAmigos) ? &fakeAmigos[i] : NULL; }
 int central_aberta(void) { return 0; }
 
-int companion_conectado_n(void) { return fakeCompN; }
-int companion_dispositivos(CompDispositivo *out, int max) {
-  int k = fakeCompN < max ? fakeCompN : max;
-  for (int i = 0; i < k; i++) out[i] = fakeComps[i];
-  return k;
+int companion_celular_sala(const char *celId, CompDispositivo *out) {
+  return celularSala(&fakeComp, celId, out);
 }
 int companion_chamar_celular(const char *celId, const char *acao) {
   assert(!strcmp(acao, "sala"));
@@ -385,11 +381,12 @@ static void resetFixture(void) {
   lastTarget[0] = lastReaction[0] = lastPhrase[0] = 0;
   fakeJuntosDisp = 1; fakeJuntosAtivo = 0; fakeJuntosNoPlayer = 0;
   fakePlayerAberto = 1; fakeHost = 1; fakeCanCtrl = 1; fakeAguardaFonte = 0;
-  fakeVidro = 1; fakeReduzidas = 0; fakeCompN = 0; compChamarCalls = 0;
+  fakeVidro = 1; fakeReduzidas = 0; compChamarCalls = 0;
   comecarCalls = 0; encerrarCalls = 0; sairCalls = 0; pedirCelularCalls = 0;
   tentarReconCalls = 0; codeEnters = 0; fakeCaiu = 0; fakeReconectando = 0;
   fakeUrlCelular[0] = 0; fakeUrlCelularEm = 0;
-  fakeDestino[0] = 0;
+  fakeDestino[0] = fakeCompChamado[0] = compUltSalaUrl[0] = 0;
+  fakeComp = (CompMotor){ .temEnv = 1, .estado.perfil = 2 };
   aguardarCodigo = bilhetesEnviados = 0;
   bilheteSala[0] = 0;
   fakeHasPerfil = 0; memset(&fakePerfilData, 0, sizeof fakePerfilData);
@@ -516,16 +513,16 @@ static void test_invite_player(void) {
   juntosui_sala_fechou();
   fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
   fakeMotor.sala.rel.estado = JSE_TOCANDO;
-  fakeCompN = 2;
-  fakeComps[0] = (CompDispositivo){ .celId = "cel-1", .nome = "Ana", .online = 1 };
-  fakeComps[1] = (CompDispositivo){ .celId = "cel-2", .nome = "Bruno", .online = 1 };
+  fakeComp.nDisps = 2;
+  fakeComp.disps[0] = (CompDispositivo){ .celId = "cel-1", .nome = "Ana", .online = 1, .escopoCasa = 1 };
+  fakeComp.disps[1] = (CompDispositivo){ .celId = "cel-2", .nome = "Bruno", .online = 1, .escopoCasa = 1 };
   aguardarCodigo = 1;
   assert(!juntos_url_celular()[0]);
   juntosui_abrir_convidar_player();
   assert(compChamarCalls == 1 && camada == CAMADA_NADA && !mostrarQr && !qrPendente);
   assert(pedirCelularCalls == 1 && !strcmp(fakeCompChamado, "cel-1"));
   assert(!strcmp(avisoEvento.chave, "celular"));
-  assert(!strcmp(avisoEvento.texto, "Enviado para o celular de Andre"));
+  assert(!strcmp(avisoEvento.texto, "Enviado para o celular de Ana"));
   assert(avisoEvento.ate == agoraUlt + 3500u);
 
   // The room responds after the drawer has closed. Forward the ticket just once.
@@ -553,12 +550,65 @@ static void test_invite_player(void) {
   assert(!avisoEvento.chave[0] && convModoAtual() == 0);
   keyPress(SDLK_ESCAPE);
   compChamarOk = 1;
-  fakeCompN = 0;
+  fakeComp.nDisps = 0;
   juntosui_abrir_convidar_player();
   assert(compChamarCalls == 2 && camada == CAMADA_SALA && mostrarQr && conviteSobrePlayer);
   assert(!avisoEvento.chave[0]);
   keyPress(SDLK_ESCAPE);
   puts("PASS: test_invite_player");
+}
+
+static int convitePerfil(int segundoOnline, int casa) {
+  resetFixture();
+  juntosui_sala_fechou();
+  fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
+  fakeMotor.sala.rel.estado = JSE_TOCANDO;
+  snprintf(fakeMotor.sala.m[0].nome, sizeof fakeMotor.sala.m[0].nome, "Bruno");
+  fakeComp.nDisps = 2;
+  fakeComp.disps[0] = (CompDispositivo){ .celId = "cel-1", .nome = "Ana", .online = 1, .perfilDono = 1 };
+  fakeComp.disps[1] = (CompDispositivo){ .celId = "cel-2", .nome = "Bruno", .online = segundoOnline,
+                                   .perfilDono = casa ? 1 : 2, .escopoCasa = casa };
+  aguardarCodigo = 1;
+  juntosui_abrir_convidar_player();
+  assert(pedirCelularCalls == 1);
+  snprintf(fakeUrlCelular, sizeof fakeUrlCelular, "https://nuvio.app/j/room-f10ABCD1234");
+  fakeUrlCelularEm = fakeClock;
+  juntosui_evento(&(JsEvento){ .tipo = JSV_CELULAR, .k = "ABCD1234" });
+  stepFrames(2, 16);
+  compPassoSala(fakeClock);
+  char chamada[256];
+  if (compChamarCalls) assert(comp_motor_gerar_chamar_json(fakeCompChamado, "sala", chamada, sizeof chamada));
+  int qr = camada == CAMADA_SALA && mostrarQr && !qrPendente && convModoAtual() == 0;
+  int aviso = !strcmp(avisoEvento.chave, "celular");
+  printf("CONVITE {\"chamada\":%s,\"bilhete\":%s,\"qr\":%d,\"aviso\":%d}\n",
+         compChamarCalls ? chamada : "null", bilhetesEnviados ? bilheteSala : "null", qr, aviso);
+  fflush(stdout);
+  if (!segundoOnline)
+    return !compChamarCalls && !bilhetesEnviados && qr && !aviso && !temLinhaCelularConvite();
+  return compChamarCalls == 1 && !strcmp(fakeCompChamado, "cel-2") && bilhetesEnviados == 1 &&
+         strstr(bilheteSala, "\"celId\":\"cel-2\"") && camada == CAMADA_NADA && !mostrarQr && aviso;
+}
+
+static void test_invite_profile(void) {
+  int casa = convitePerfil(1, 1);
+  int bruno = convitePerfil(1, 0);
+  int somenteAna = convitePerfil(0, 0);
+  assert(casa && bruno && somenteAna);
+
+  // A fifth eligible phone must provide both the label and the actual destination.
+  resetFixture();
+  juntosui_sala_fechou();
+  fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
+  fakeComp.nDisps = 5;
+  for (int i = 0; i < 4; i++) {
+    fakeComp.disps[i] = (CompDispositivo){ .nome = "Ana", .online = 1, .perfilDono = 1 };
+    snprintf(fakeComp.disps[i].celId, COMP_ID_MAX, "ana-%d", i);
+  }
+  fakeComp.disps[4] = (CompDispositivo){ .celId = "cel-5", .nome = "Bruno", .online = 1, .perfilDono = 2 };
+  assert(nomeCelularAtual() && !strcmp(nomeCelularAtual(), "Bruno"));
+  juntosui_abrir_convidar_player();
+  assert(!strcmp(fakeCompChamado, "cel-5") && !strcmp(fakeDestino, "cel-5"));
+  assert(!strcmp(avisoEvento.texto, "Enviado para o celular de Bruno"));
 }
 
 static void test_invite_delivery(void) {
@@ -588,10 +638,8 @@ static void test_invite_delivery(void) {
 
 static void test_convidar_companion_and_n04_expiry(void) {
   resetFixture();
-  fakeCompN = 1;
-  snprintf(fakeComps[0].celId, sizeof fakeComps[0].celId, "cel-1");
-  snprintf(fakeComps[0].nome, sizeof fakeComps[0].nome, "Henrique");
-  fakeComps[0].online = 1;
+  fakeComp.nDisps = 1;
+  fakeComp.disps[0] = (CompDispositivo){ .celId = "cel-1", .nome = "Henrique", .online = 1, .perfilDono = 2 };
 
   juntosui_abrir_folha(0, 2, 4);
   stepFrames(30, 16);
@@ -627,7 +675,7 @@ static void test_convidar_companion_and_n04_expiry(void) {
 
   // F-04: without paired Companion and without NV_SHOT_HOOKS cell override, no "Ana" phone row
   resetFixture();
-  fakeCompN = 0;
+  fakeComp.nDisps = 0;
   juntosui_abrir_folha(0, 2, 4);
   stepFrames(10, 16);
   assert(nomeCelularAtual() == NULL && !temLinhaCelularConvite());
@@ -837,10 +885,8 @@ static void test_regressions_p1_p2(void) {
   // F-14(4): Companion "Usar QR" with nAmigos == 0 keeps valid focus
   resetFixture();
   fakeNAmigos = 0;
-  fakeCompN = 1;
-  snprintf(fakeComps[0].celId, sizeof fakeComps[0].celId, "cel-1");
-  snprintf(fakeComps[0].nome, sizeof fakeComps[0].nome, "Henrique");
-  fakeComps[0].online = 1;
+  fakeComp.nDisps = 1;
+  fakeComp.disps[0] = (CompDispositivo){ .celId = "cel-1", .nome = "Henrique", .online = 1, .perfilDono = 2 };
   juntosui_abrir_folha(0, 2, 4);
   stepFrames(5, 16);
   abrirConvite(0);
@@ -852,10 +898,8 @@ static void test_regressions_p1_p2(void) {
   resetFixture();
   fakeReduzidas = 1;
   fakeNAmigos = 8;
-  fakeCompN = 1;
-  snprintf(fakeComps[0].celId, sizeof fakeComps[0].celId, "cel-1");
-  snprintf(fakeComps[0].nome, sizeof fakeComps[0].nome, "Henrique");
-  fakeComps[0].online = 1;
+  fakeComp.nDisps = 1;
+  fakeComp.disps[0] = (CompDispositivo){ .celId = "cel-1", .nome = "Henrique", .online = 1, .perfilDono = 2 };
   juntosui_abrir_folha(0, 2, 4);
   juntos_pedir_celular();
   stepFrames(5, 16);
@@ -1152,6 +1196,7 @@ int main(void) {
   test_d90_lobby_and_seats();
   test_ajustes_and_sair_entrar();
   test_invite_player();
+  test_invite_profile();
   test_invite_delivery();
   test_convidar_companion_and_n04_expiry();
   test_t28_t38_countdown_cinema_t39();

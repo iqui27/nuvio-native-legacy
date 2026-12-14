@@ -232,6 +232,7 @@ int companion_conectado_n(void) { return 0; }
 int companion_dispositivos(CompDispositivo *out, int max) { (void)out; (void)max; return 0; }
 int companion_chamar_celular(const char *id, const char *acao) { (void)id; (void)acao; return 0; }
 int player_controles_visiveis(void) { return fakeControles; }
+int companion_celular_sala(const char *celId, CompDispositivo *out) { (void)celId; (void)out; return 0; }
 void player_toast_ex(const char *s, unsigned ms, const char *ic, int a) {
   (void)s; (void)ms; (void)ic; (void)a; toastCalls++;
 }

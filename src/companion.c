@@ -2141,6 +2141,28 @@ int companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel, con
   return ok;
 }
 
+/* Mesmo escopo de celElegivel no relay. Um bilhete já endereçado nunca muda de alvo. */
+static int celularSala(const CompMotor *m, const char *celId, CompDispositivo *out) {
+  if (!m->temEnv || m->restrito) return 0;
+  for (int i = 0; i < m->nDisps; i++) {
+    const CompDispositivo *d = &m->disps[i];
+    if (!d->online || d->pendente || !d->celId[0]) continue;
+    if (!d->escopoCasa && d->perfilDono != m->estado.perfil) continue;
+    if (celId && strcmp(d->celId, celId)) continue;
+    if (out) *out = *d;
+    return 1;
+  }
+  return 0;
+}
+
+int companion_celular_sala(const char *celId, CompDispositivo *out) {
+  if (!G.iniciado) return 0;
+  pthread_mutex_lock(&G.mtx);
+  int ok = celularSala(&G.motor, celId, out);
+  pthread_mutex_unlock(&G.mtx);
+  return ok;
+}
+
 int companion_conectado_n(void) {
   int n;
   if (!G.iniciado) return 0;

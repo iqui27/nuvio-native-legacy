@@ -894,6 +894,25 @@ int main(void) {
   assert(companion_enviar_bilhete_sala("SALA99", "883344", NULL) == 1);
   assert(!strstr(mkWsAtual->tx[mkWsAtual->txN - 1], "\"celId\""));
 
+  /* The relay publishes owners as strings. Only the current profile can be invited. */
+  CompEstadoTela telaSala = { .perfil = 2 };
+  companion_publicar_estado(&telaSala);
+  mk_ws_injetar("{\"t\":\"presenca\",\"celulares\":["
+                "{\"celId\":\"cel1\",\"escopo\":\"perfil\",\"perfilDono\":\"1\",\"on\":1},"
+                "{\"celId\":\"cel2\",\"escopo\":\"casa\",\"pendente\":1,\"on\":1},"
+                "{\"celId\":\"cel3\",\"escopo\":\"perfil\",\"perfilDono\":\"2\",\"on\":1}]}");
+  companion_atualizar(4900u);
+  CompDispositivo escolhido;
+  assert(companion_celular_sala(NULL, &escolhido) && !strcmp(escolhido.celId, "cel3"));
+  assert(!companion_celular_sala("cel1", NULL) && !companion_celular_sala("cel2", NULL));
+  telaSala.perfil = 1;
+  companion_publicar_estado(&telaSala);
+  assert(!companion_celular_sala(escolhido.celId, NULL));
+  assert(companion_celular_sala("cel1", NULL));
+  telaSala.pinAtivo = 1;
+  companion_publicar_estado(&telaSala);
+  assert(!companion_celular_sala(NULL, NULL));
+
   /* 8. Restart TV with companion-ativo.txt == "1" -> auto-connects WS! */
   companion_encerrar();
   mk_reset_mocks(0); /* Preserve persisted companion-tv.txt & companion-ativo.txt! */

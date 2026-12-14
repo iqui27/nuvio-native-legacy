@@ -8297,7 +8297,7 @@ static void compPassoSala(Uint32 agora) {
       const char *p = strstr(url, sid);
       if (p) {
         const char *cod = p + strlen(sid);
-        if (cod[0] && (compPediuSala || companion_conectado_n() > 0)) {
+        if (cod[0] && ((compPediuSala && !celId) || companion_celular_sala(celId, NULL))) {
           compCopiar(compUltSalaUrl, sizeof compUltSalaUrl, url);
           if (companion_enviar_bilhete_sala(sid, cod, celId) && !celId && compPediuSala) {
             compPediuSala = 0;

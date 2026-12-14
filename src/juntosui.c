@@ -404,7 +404,7 @@ int juntosui_shot_t28b_ativo(void) {
 }
 int juntosui_shot_conv_modo_atual(void) {
   if (shotQrModo >= 0) return shotQrModo;
-  if (!forcarQr && companion_conectado_n() > 0) return 2;
+  if (!forcarQr && companion_celular_sala(NULL, NULL)) return 2;
   if (qrTempoVencido(juntos_url_celular_em())) return 1;
   return 0;
 }
@@ -430,7 +430,7 @@ static int convModoAtual(void) {
 #ifdef NV_SHOT_HOOKS
   if (shotQrModo >= 0) return shotQrModo;
 #endif
-  if (!forcarQr && companion_conectado_n() > 0) return 2;
+  if (!forcarQr && companion_celular_sala(NULL, NULL)) return 2;
   if (juntos_url_celular()[0] && qrTempoVencido(juntos_url_celular_em())) return 1;
   return 0;
 }
@@ -969,11 +969,8 @@ static const char *nomeCelularAtual(void) {
 #ifdef NV_SHOT_HOOKS
   if (shotCelNome[0]) return shotCelNome;
 #endif
-  static CompDispositivo ds[4];
-  int n = companion_dispositivos(ds, 4);
-  for (int i = 0; i < n; i++) if (ds[i].online && ds[i].nome[0]) return ds[i].nome;
-  for (int i = 0; i < n; i++) if (ds[i].nome[0]) return ds[i].nome;
-  return NULL;
+  static CompDispositivo cel;
+  return companion_celular_sala(NULL, &cel) && cel.nome[0] ? cel.nome : NULL;
 }
 
 static int temLinhaCelularConvite(void) {
@@ -1019,6 +1016,8 @@ static void abrirConvite(int sobrePlayer) {
   if (convModoAtual() == 2) {
     enviarParaCelular();
     if (camada == CAMADA_NADA) return;
+  } else {
+    forcarQr = 1;
   }
   if (juntos_pode_convidar_amigos()) carregarAmigos();
   else nAmigos = 0;
@@ -1038,19 +1037,19 @@ static void convidarAmigo(int i) {
   juntos_convidar(lista, 1);
 }
 
-static void enviadoCelular(void) {
+static void enviadoCelular(const char *nome) {
   const JsMotor *m = juntos_motor();
   if (!m || !conviteSobrePlayer) return;
   const JsMembro *eu = jsm_membro(m, m->eu);
   if (!eu) return;
   char linha[256];
-  snprintf(linha, sizeof linha, i18n("Enviado para o celular de %s"), eu->nome);
+  snprintf(linha, sizeof linha, i18n("Enviado para o celular de %s"), nome && nome[0] ? nome : eu->nome);
   notificar(novoAviso("celular", linha, NULL, eu), 3500);
   mostrarQr = conviteSobrePlayer = qrPendente = 0;
   camada = CAMADA_NADA;
 }
 #ifdef NV_SHOT_HOOKS
-void juntosui_shot_enviado(void) { conviteSobrePlayer = 1; enviadoCelular(); }
+void juntosui_shot_enviado(void) { conviteSobrePlayer = 1; enviadoCelular(NULL); }
 void juntosui_shot_cinema_saida(void) {
   camada = camadaVisual = CAMADA_SALA;
   lobbyAberto = cinema = 1;
@@ -1060,16 +1059,13 @@ void juntosui_shot_cinema_saida(void) {
 #endif
 
 static void enviarParaCelular(void) {
-  CompDispositivo ds[4];
-  int n = companion_dispositivos(ds, 4);
-  const char *celId = n > 0 ? ds[0].celId : "";
-  for (int i = 0; i < n; i++) if (ds[i].online) { celId = ds[i].celId; break; }
-  int enviado = celId[0] && companion_chamar_celular(celId, "sala");
+  CompDispositivo cel;
+  int enviado = companion_celular_sala(NULL, &cel) && companion_chamar_celular(cel.celId, "sala");
   forcarQr = !enviado;
   if (enviado && conviteSobrePlayer) {
     // O player fecha a gaveta antes do QR. compPassoSala encaminha o novo código.
-    juntos_pedir_celular_para(celId);
-    enviadoCelular();
+    juntos_pedir_celular_para(cel.celId);
+    enviadoCelular(cel.nome);
   }
 }
 

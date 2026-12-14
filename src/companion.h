@@ -257,6 +257,8 @@ int  companion_chamar_celular(const char *celId, const char *motivo);
 int  companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel, const char *celId);
 
 /* UI Queries & Events */
+/* NULL em celId seleciona o primeiro elegível online. out é opcional. */
+int  companion_celular_sala(const char *celId, CompDispositivo *out);
 int  companion_conectado_n(void);
 int  companion_digitando_nome(char *dst, size_t n);
 int  companion_pegar_busca(char *dst, size_t n);
