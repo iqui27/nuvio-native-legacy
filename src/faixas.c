@@ -34,6 +34,7 @@
 #include "audioescolha.h"
 #include "plrui.h"
 #include "plrilha.h"
+#include "modal21.h"
 #include "legendasui.h"
 #include "legsync.h"
 #include "legauto.h"
@@ -2622,6 +2623,12 @@ void faixas_evento(const SDL_Event *e) {
     else if (r == LEGUI_ESTILO) coluna = FX_COL_ESTILO;
     return;
   }
+  // Opening a language or its tracks cancels the hold. A repeat from that
+  // same press must never act as a fresh OK, even after Back. Keep KEYUP.
+  if (!modo && e->type == SDL_KEYDOWN && e->key.repeat &&
+      (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SPACE)) return;
+  // "From another source": its pages take every key (and the hold of OK).
+  if (!modo && exPagAtiva()) { exEvento(e); return; }
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   // ESTILO: Voltar fecha antes o controle aberto (slider, paleta, fontes).
@@ -4131,9 +4138,16 @@ static void corpoEstilo(GfxRect c, float a) {
 
 #define SED_LN_H 74.0f
 #define SED_LN_VAO 4.0f
+#define SED_FIXO_H (2.0f * IL_PAD_Y + IL_TIT_H + 14.0f + 14.0f + IL_PE_H)
+static int sincVisiveis(int n) {
+  // Leave the island's top margin at both ends and 64 for its clock header.
+  float corpo = NV_TELA_H - 2.0f * MODAL21_FOLHA_TOPO - 64.0f;
+  int vis = (int)((corpo - SED_FIXO_H + SED_LN_VAO) / (SED_LN_H + SED_LN_VAO));
+  return vis < 1 ? 1 : vis < n ? vis : n;
+}
 static float alturaSinc(void) {
-  int tipo[SED_MAXL], arg[SED_MAXL], n = sincLinhas(tipo, arg);
-  return IL_PAD_Y + IL_TIT_H + 14.0f + n * SED_LN_H + (n - 1) * SED_LN_VAO + 14.0f + IL_PE_H + IL_PAD_Y;
+  int tipo[SED_MAXL], arg[SED_MAXL], vis = sincVisiveis(sincLinhas(tipo, arg));
+  return SED_FIXO_H + vis * SED_LN_H + (vis - 1) * SED_LN_VAO;
 }
 #if defined(NV_TPK) || defined(NV_WEBOS)
 #define SCAN_LN_H 58.0f
@@ -4203,6 +4217,8 @@ static void corpoSinc(GfxRect c, float a) {
   audioext_kandydatos(km, kp, 3);
 #if defined(NV_TPK) || defined(NV_WEBOS)
   sincSeguirAuto();
+  // Candidate updates can move the picker anchor while it is open.
+  if (scanPag) sincFoco = n - 2;
 #else
 #endif
   if (sincFoco >= n) sincFoco = n - 1;
@@ -4212,7 +4228,9 @@ static void corpoSinc(GfxRect c, float a) {
                            243, 242, 239, 115);
     txt_desenhar_alpha(l, x0 + w - 10.0f - l.w, y + (float)t.h - (float)l.h - 8.0f, a); }
   y += IL_TIT_H + 14.0f;
-  for (int i = 0; i < n; i++, y += SED_LN_H + SED_LN_VAO) {
+  int vis = sincVisiveis(n);
+  int inicio = sincFoco >= vis ? sincFoco - vis + 1 : 0;
+  for (int i = inicio; i < inicio + vis; i++, y += SED_LN_H + SED_LN_VAO) {
     GfxRect r = { x0, y, w, SED_LN_H };
 #if defined(NV_TPK) || defined(NV_WEBOS)
     int sel = i == sincFoco, c = sel ? 255 : 219, setas = 0, marca = 0, pagina = 0;
@@ -4314,6 +4332,8 @@ static void corpoIlha(GfxRect c, float a, void *u) {
   (void)u;
   if (faixas_estilo_topo() || (!aberta && animTopo > 0.5f)) corpoEstilo(c, a);
   else if (modo) legendasui_corpo(c, a);
+  else if (sincEd) corpoSinc(c, a);
+  else if (exPagAtiva()) corpoExt(c, a);
   else corpoLista(c, a);
 }
 
@@ -4337,7 +4357,7 @@ static void faixas_desenharCorpo_(Uint32 agora) {
     { PlrIlhaPedido p;
       memset(&p, 0, sizeof p);
       p.w = est ? NV_TELA_W - 192.0f : IL_W;
-      p.h = est ? alturaEstilo() : modo ? legendasui_altura() : alturaLista(0);
+      p.h = est ? alturaEstilo() : modo ? legendasui_altura() : sincEd ? alturaSinc() : exPagAtiva() ? alturaExt() : alturaLista(0);
       p.corpo = corpoIlha;
       plrilha_pedir(&p); } }
 }
