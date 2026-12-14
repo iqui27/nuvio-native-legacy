@@ -2950,6 +2950,21 @@ static void misturaDaLista(const LstLista *l, char *dst, size_t n) {
                                     : i18n(q == 1 ? "série" : "séries")); }
 }
 
+// ALTURA PROPRIA DAS LINHAS DE SECAO (dono, 14/12/2026: "tirar esses
+// espacos do modal"): o divisor e o cabecalho DISCOVER/THIS ROW nao ocupam
+// mais uma linha inteira de opcao (CTX_LINHA); so o que precisam.
+#define CTX_DIV_H 17.0f
+#define CTX_SEC_H 46.0f
+static float opAlt(int i) {
+  return ops[i].tipo == 1 ? CTX_DIV_H : ops[i].tipo ? CTX_SEC_H : CTX_LINHA;
+}
+static float opTopo(int i) {   // topo da linha i a partir do inicio da lista
+  float y = 0.0f;
+  for (int k = 0; k < i; k++) y += opAlt(k) + CTX_GAP;
+  return y;
+}
+static float opsTotal(void) { return nOps > 0 ? opTopo(nOps) - CTX_GAP : 0.0f; }
+
 static void desenhaFil(float a) {
   const float pad = CTX_ILHA_PAD;
   const float larg = 560.0f;
@@ -3577,7 +3592,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
   est.visto = historicoDe(ci);
   comLogo = !menuHome && !infoOn && logotitulo_url(ci, CTX_LOGO_W) != NULL;
   cab = menuHome ? 98.0f : infoOn ? CTX_CAB_CURTO : comLogo ? CTX_CAB_LOGO : CTX_CAB;
-  { float altCheia = CTX_ILHA_PAD * 2.0f + cab + (float)nOps * (CTX_LINHA + CTX_GAP);
+  { float altCheia = CTX_ILHA_PAD * 2.0f + cab + opsTotal() + CTX_GAP;
     // R61Ml: a dica "Back closes the menu" mora dentro da ilha, depois da
     // ultima linha — e ela tambem entra na altura.
     if (menuHome && estadoOperacao == CTX_PENDENTE && operacao == CTX_OP_LISTA)
@@ -3772,12 +3787,12 @@ static void ctx_desenharCorpo_(Uint32 agora) {
 
   { float listaY = y + CTX_ILHA_PAD + cab + CTX_GAP;
     float listaH = alt - CTX_ILHA_PAD * 2.0f - cab - CTX_GAP;
-    float totalH = nOps > 0 ? (float)nOps * (CTX_LINHA + CTX_GAP) - CTX_GAP : 0.0f;
+    float totalH = opsTotal();
     float maxScroll = totalH > listaH ? totalH - listaH : 0.0f;
     GfxRecorteAnt rec = { 0 };
     if (maxScroll > 0.0f && foco >= 0 && foco < nOps) {
-      float itemTop = (float)foco * (CTX_LINHA + CTX_GAP);
-      float itemBot = itemTop + CTX_LINHA;
+      float itemTop = opTopo(foco);
+      float itemBot = itemTop + opAlt(foco);
       float alvo = opsScroll;
       if (itemTop < alvo) alvo = itemTop;
       if (itemBot > alvo + listaH) alvo = itemBot - listaH;
@@ -3793,15 +3808,15 @@ static void ctx_desenharCorpo_(Uint32 agora) {
     if (maxScroll > 0.0f && listaH > 0.0f)
       rec = gfx_recorte_dentro(x, listaY, CTX_W, listaH);
     for (i = 0; i < nOps; i++) {
-      float by = listaY + (float)i * (CTX_LINHA + CTX_GAP) - opsScroll;
-      GfxRect r = { x + CTX_ILHA_PAD, by, CTX_W - CTX_ILHA_PAD * 2.0f, CTX_LINHA };
+      float by = listaY + opTopo(i) - opsScroll;
+      GfxRect r = { x + CTX_ILHA_PAD, by, CTX_W - CTX_ILHA_PAD * 2.0f, opAlt(i) };
       float f = focoAnim[i];
       if (maxScroll > 0.0f && (r.y + r.h <= listaY || r.y >= listaY + listaH)) continue;
       if (ops[i].tipo) {
         // O cromado das secoes (Tj2mp): divisor fino e o rotulo pequeno em
         // caixa alta — DISCOVER, THIS ROW · <TITULO DA FILEIRA>.
         if (ops[i].tipo == 1) {
-          float dy = by + (CTX_LINHA - 1.0f) * 0.5f;
+          float dy = by + (r.h - 1.0f) * 0.5f;
           corHomeCtx((GfxRect){ r.x + 12.0f, dy, r.w - 24.0f, 1.0f }, 0, NV_C_GLASS_DIVIDER, a);
         } else {
           char cabSec[160];
@@ -3813,7 +3828,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
             snprintf(cabSec, sizeof cabSec, "THIS ROW \xc2\xb7 %s", up);
           }
           TxtLinha hs = txt_linha_corta(TXT_MINI, cabSec, 243, 242, 239, 255, r.w - 24.0f);
-          txt_desenhar_alpha(hs, r.x + 20.0f, by + (CTX_LINHA - (float)hs.h) * 0.5f, 0.52f * a);
+          txt_desenhar_alpha(hs, r.x + 20.0f, by + r.h - (float)hs.h - 6.0f, 0.52f * a);
         }
         continue;
       }
@@ -3886,7 +3901,7 @@ static void ctx_desenharCorpo_(Uint32 agora) {
     // R61Ml: o rodape da espera — ponto no acento e "Back closes the menu" —
     // desenhado depois das linhas, dentro da altura reservada na ilha.
     if (menuHome && estadoOperacao == CTX_PENDENTE && operacao == CTX_OP_LISTA) {
-      float fy = listaY + (float)nOps * (CTX_LINHA + CTX_GAP) + 10.0f - opsScroll;
+      float fy = listaY + opsTotal() + CTX_GAP + 10.0f - opsScroll;
       float ar3, ag3, ab3;
       ajustes_acento(&ar3, &ag3, &ab3);
       gfx_cor((GfxRect){ x + CTX_ILHA_PAD + 20.0f, fy + 5.0f, 8.0f, 8.0f }, 0.5f, ar3, ag3, ab3, a);
