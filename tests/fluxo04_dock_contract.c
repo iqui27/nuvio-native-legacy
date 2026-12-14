@@ -214,21 +214,21 @@ void fluxo04_testar_motion_e_explorar(const char *dados) {
   senseui_fechar();
   for (int i = 0; i < 80; ++i) senseui_atualizar(0.03f, (Uint32)(1200 + i * 30));
 
-  // O1-M1 reduzido: fade em 120 ms (NV_MOTION_FADE_REDUCED_MS)
+  // O1-M1 reduzido: dissolver em 200 ms (SENSE.md 18, O1 <-> I1)
   assert(dados_gravar("ajustes.txt", "performanceAutoVersaoLocal 1\nidioma 1\nvidroLocal 0\nanimacoes 1\n"));
   ajustes_dir(dados);
   assert(ajustes_animacoes_reduzidas());
   senseacao_shot_definir_estado(SENSE_EST_PENSANDO, NULL);
   senseui_abrir(0);
-  senseui_atualizar(0.06f, 4000);
+  senseui_atualizar(0.10f, 4000);
   assert(senseui_shot_alpha() > 0.45f && senseui_shot_alpha() < 0.55f);
-  senseui_atualizar(0.07f, 4070);
+  senseui_atualizar(0.11f, 4110);
   assert(senseui_shot_alpha() > 0.99f && senseui_shot_dot_alpha() > 0.99f);
   senseacao_shot_definir_estado(SENSE_EST_PRONTO, &pronto);
   senseui_atualizar(0.13f, 4200);
   assert(senseui_shot_dot_alpha() < 0.01f);
   senseui_fechar();
-  senseui_atualizar(0.13f, 4330);
+  senseui_atualizar(0.21f, 4410);
   assert(!senseui_aberto());
 
   // Restaurar modo normal

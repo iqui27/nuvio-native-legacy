@@ -2,6 +2,7 @@
 // Sem armazenamento por thread; zero logs de frase, título, perfil, URL ou token.
 #include "senseui.h"
 #include "ilha.h"
+#include "ilhaacao.h"
 #include "senseacao.h"
 #include "sensemix.h"
 #include "ajustes.h"
@@ -571,6 +572,9 @@ int senseui_ilha_estado(char *txt, size_t tam) {
   SenseResposta r;
   SenseEstado e;
   if (txt && tam) txt[0] = 0;
+  // 4 = escuta compacta: a ilha nao muda (a faixa e daqui); com o relogio
+  // desligado ela mostra so o glifo, na medida virtual de repouso.
+  if (S.aberta && escutaCompacta() && S.alpha > 0.01f) return 4;
   if (S.aberta || !recolhida) return 0;
   e = senseacao_estado(&r);
   if (e == SENSE_EST_LIVRE) { recolhida = 0; return 0; }
@@ -595,8 +599,13 @@ int senseui_voltou_dock(void) {
   voltarDock = 0;
   return pediu;
 }
+// O1 <-> I1 (SENSE.md 18): quanto dura a transicao corrente do overlay.
+// Reabrir da pilula 480 ms; recolher o pedido na pilula 360 ms; fechar uma
+// resposta 240 ms; reduzido dissolve em 200 ms.
+static float duracaoA = .24f;
 void senseui_abrir(int iniciarOuvindo) {
   daDock = voltarDock = 0;
+  duracaoA = recolhida ? .48f : .24f;
   recolhida = 0;
   revelarDock = 1;
   verificarTrocaPerfilSessao(0);
@@ -648,9 +657,38 @@ void senseui_abrir_pedido(SensePedidoLocal pedido) {
   garantirFocoValido();
 }
 
+// F-01..03: a fileira criada/renovada pelo Sense deixa "Feito" na ilha por
+// 10 s; Cima no relogio alcanca o aviso e o OK abre o Desfazer. Uma vez por
+// resposta; Desfazer usa o mesmo inverso do cartao (senseacao_desfazer, que
+// recusa se outra acao ja trocou o estado).
+static uint64_t feitoIlhaGer;
+static void desfazerDaIlha(const void *ctx) { (void)ctx; senseacao_desfazer(); }
+static void postarFeitoIlha(void) {
+  const SenseBloco *b = NULL;
+  if (!S.resp.temUndo || !S.resp.undoDisponivel || S.resp.undoDesfeito) return;
+  if (S.resp.geracao == feitoIlhaGer) return;
+  for (int i = 0; i < S.resp.nBlocos; i++) {
+    const SenseBloco *x = &S.resp.blocos[i];
+    if (x->tipo == SENSE_B_ACAO && x->acaoExecutada && !x->acaoDesfeita &&
+        (x->acaoTipo == SENSE_AC_CRIAR_FILEIRA || x->acaoTipo == SENSE_AC_MIX)) { b = x; break; }
+  }
+  if (!b) return;
+  feitoIlhaGer = S.resp.geracao;
+  IlhaAcao a;
+  memset(&a, 0, sizeof a);
+  a.icone = "check";
+  a.frase = S.resp.undoResumo[0] ? S.resp.undoResumo : b->acaoResumo;
+  a.tipo = ILHA_ACENTO;
+  a.voltarMantem = 1;
+  a.desfazer = desfazerDaIlha;
+  ilha_acao_prazo(10000u);
+  ilhaacao_feita(&a);
+}
+
 void senseui_fechar(void) {
   verificarTrocaPerfilSessao(1);
   pararVozSeAtiva();
+  if (S.aberta) postarFeitoIlha();
   if (senseacao_escolha5_ativo()) { senseacao_escolha5_guardar(); senseacao_escolha5_descartar(); }
   if (senseacao_sofa_ativo()) senseacao_sofa_descartar();
   if (senseacao_mix_ativo()) senseacao_mix_descartar();
@@ -1734,6 +1772,7 @@ void senseui_evento(const SDL_Event *e) {
   if (nv_tecla_voltar(e)) {
     voltarDock = daDock && S.est == SENSE_EST_LIVRE && S.aberta;
     recolhida = S.est == SENSE_EST_PENSANDO || S.est == SENSE_EST_PRONTO || S.est == SENSE_EST_ERRO;
+    duracaoA = recolhida ? .36f : .24f;
     senseui_fechar();
     if (voltarDock) S.alpha = 0;
     return;
@@ -1788,13 +1827,12 @@ void senseui_atualizar(float dt, Uint32 agora) {
   verificarTrocaPerfilSessao(1);
   int red = ajustes_animacoes_reduzidas();
   float alvoA = S.aberta ? 1.0f : 0.0f;
-  if (red) {
-    float step = dt / ((float)NV_MOTION_FADE_REDUCED_MS * 0.001f);
+  // Progresso linear no tempo (relogio do quadro); a curva entra no desenho.
+  // Interromper parte do valor atual, sem enfileirar.
+  { float step = dt / (red ? .20f : duracaoA);
+    (void)alvoA;
     if (S.aberta) { S.alpha += step; if (S.alpha > 1.0f) S.alpha = 1.0f; }
-    else { S.alpha -= step; if (S.alpha < 0.0f) S.alpha = 0.0f; }
-  } else {
-    S.alpha = anim_mola(S.alpha, alvoA, dt, 16.0f);
-  }
+    else { S.alpha -= step; if (S.alpha < 0.0f) S.alpha = 0.0f; } }
   if (!S.aberta && S.alpha < 0.01f) {
     S.alpha = 0.0f;
     S.dotAlpha = 0.0f;
@@ -2987,7 +3025,8 @@ static void desenharCenaRepouso(float a) {
 }
 
 void senseui_desenhar(Uint32 agora) {
-  float a = S.alpha * (daDock ? revelarDock : 1);
+  float a = S.alpha * S.alpha * (3.0f - 2.0f * S.alpha);   /* desaceleracao suave */
+  a *= daDock ? revelarDock : 1;
   if (daDock && a < .001f) return;
   if (!S.aberta && a < 0.01f) return;
 

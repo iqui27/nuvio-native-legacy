@@ -694,6 +694,7 @@ static int             senseSaudeRowsN;
 static int             senseSaudeAcoesRow = 3;
 
 static SenseMov movimentoCartas = { .alvo = -1 };
+static Uint32 senseTrocaT;
 static GfxRect senseZoom(GfxRect r, float f, int poster) {
   float ampliacao = f*(poster ? .029f : .018f);
   r.x -= r.w*ampliacao*.5f;
@@ -980,6 +981,7 @@ static void senseCompor(int outra) {
   senseFmtHist[1] = senseFmtHist[0]; senseFmtHist[0] = melhor;
   senseWhy = 0; senseContCol = 0;
   movimentoCartas = (SenseMov){ .alvo = -1 };
+  if (outra) senseTrocaT = SDL_GetTicks();
 }
 // A fileira de acoes (D8): Outra sugestao, Comparar (dupla/climas com os
 // itens validos no catalogo) e Ver mais. Devolve n e preenche os tipos.
@@ -6245,6 +6247,12 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     // D8-14 climas). Foco: so o cartao ou o botao focado fica cheio; os
     // outros baixam (o aro claro so com Contorno do vidro).
     if (senseCartasN > 0) {
+      // D8 nova selecao: as cartas novas dissolvem em 200 ms (reduzido: direto).
+      float aAntes = a;
+      if (!ajustes_animacoes_reduzidas() && agora - senseTrocaT < 200u) {
+        float u = (float)(agora - senseTrocaT) / 200.0f;
+        a *= u * u * (3.0f - 2.0f * u);
+      }
       float ry = y + senseAntes(row);
       int emRow = (foco == row);
       int reduzido = ajustes_animacoes_reduzidas();
@@ -6349,6 +6357,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       }
       y = ry + senseAltLinha(row);
       row++;
+      a = aAntes;
     }
 
     // ACOES (eOUW5): Outra sugestao (pilula #A6BEFF a 10 %), Comparar e Ver

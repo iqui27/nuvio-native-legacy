@@ -187,6 +187,9 @@ int  ilha_esperando(void);
 #define ILHA_ACAO_CHAVE "acao-aviso"
 void ilha_acao(const char *icone, const char *texto, int tipo, const char *poster,
                const GfxRect *de, const IlhaModal *modal);
+// Prazo do PROXIMO ilha_acao em ms (0 = os 6 s de sempre); vale uma vez.
+// Sense F-02: a fileira renovada fica 10 s com o Desfazer.
+void ilha_acao_prazo(unsigned ms);
 
 // ATIVIDADE em andamento: chame A CADA QUADRO enquanto durar; sem renovacao
 // por ~0,4 s ela sai sozinha. `progresso` de 0 a 1, ou < 0 quando nao ha numero.

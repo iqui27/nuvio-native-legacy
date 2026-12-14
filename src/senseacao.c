@@ -86,6 +86,7 @@ extern __attribute__((weak)) int sorg_n_categorias(void);
 extern __attribute__((weak)) int sorg_categoria_id(int i);
 extern __attribute__((weak)) const char *sorg_categoria_nome_id(int id);
 
+extern __attribute__((weak)) void home_fm1_iniciar(const char *chave);
 extern __attribute__((weak)) int farol_fileira_usuario_criar(const char *titulo, const FarolUsrItem *itens,
                                                                int n, char *chaveOut, size_t chaveCap);
 extern __attribute__((weak)) int farol_fileira_usuario_criar_estrito(const char *titulo, const char *mixTag,
@@ -3222,6 +3223,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
     if (ni < 1 || !farol_fileira_usuario_criar) return 0;
     char chave[32] = "";
     if (!farol_fileira_usuario_criar(nome, items, ni, chave, sizeof chave)) return 0;
+    if (home_fm1_iniciar) home_fm1_iniciar(chave);   /* F-M1 na Home */
 
     undoAtual.ativa = 1;
     copiarTxt(undoAtual.fileiraChave, sizeof undoAtual.fileiraChave, chave);
@@ -5456,6 +5458,7 @@ int senseacao_mix_fixar_home(void) {
   if (st == FAROL_USR_OK) {
     mixFixado = 1;
     copiarTxt(mixChaveFixada, sizeof mixChaveFixada, chave);
+    if (home_fm1_iniciar) home_fm1_iniciar(chave);   /* F-M1 na Home */
     copiarTxt(mixStatusMsg, sizeof mixStatusMsg, txtLoc(FT_SENSE_MIX_FIXADO));
     geracaoAtual++;
     memset(&undoAtual, 0, sizeof undoAtual);

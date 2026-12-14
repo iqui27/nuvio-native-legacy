@@ -73,6 +73,7 @@ static void heroTempoInicio(int indice) {
 #include "layout.h"
 #include "telefoneui.h"
 #include "ajustes.h"
+#include "farolilha.h"
 #include "cwordem.h"
 #include "vaitocar.h"
 #include "plrui.h"
@@ -2867,6 +2868,10 @@ static HomePos posViva[MAX_FIL];
 static int     nPosViva;
 static char    posVivaFoco[192];
 static int     posVivaCol;
+// F-03 (Sense): se a fileira do foco sumir (Desfazer tirou a recem-criada),
+// o foco vai para a vizinha que estava logo abaixo dela e, sem essa, para a
+// de cima — nao para o topo da Home.
+static char    posVivaVizAbaixo[192], posVivaVizAcima[192];
 
 static const HomePos *posAchar(const HomePos *t, int n, const char *chave) {
   int i;
@@ -2931,6 +2936,13 @@ static void posCapturar(void) {
       && !posIgnora(fileiras[foco.fileira].chave)) {
     snprintf(posVivaFoco, sizeof posVivaFoco, "%s", fileiras[foco.fileira].chave);
     posVivaCol = foco.coluna;
+    posVivaVizAbaixo[0] = posVivaVizAcima[0] = 0;
+    for (r = foco.fileira + 1; r < nFileiras; r++)
+      if (!posIgnora(fileiras[r].chave)) {
+        snprintf(posVivaVizAbaixo, sizeof posVivaVizAbaixo, "%s", fileiras[r].chave); break; }
+    for (r = foco.fileira - 1; r >= 0; r--)
+      if (!posIgnora(fileiras[r].chave)) {
+        snprintf(posVivaVizAcima, sizeof posVivaVizAcima, "%s", fileiras[r].chave); break; }
   }
 }
 
@@ -2942,9 +2954,20 @@ static int primeiraFileiraNavegavel(void) {
 
 // Restaura a chave somente quando tem cards. Se ficou vazia, usa a primeira
 // fileira navegavel; sem nenhuma, conserva o destaque.
+static char fm1FocoPend[192];
+static void fm1Consumir(void);
 static int posAplicarTabela(const HomePos *t, int n,
                             const char *chFoco, int colFoco) {
   int r, achou = -1;
+  fm1Consumir();
+  // F-01: com a fileira nova do Sense publicada, o foco vai ao 1o titulo dela.
+  if (fm1FocoPend[0])
+    for (r = 0; r < nFileiras; r++)
+      if (!strcmp(fileiras[r].chave, fm1FocoPend) && foco.nColunas[r] > 0) {
+        chFoco = fm1FocoPend; colFoco = 0; focoHero = 0;
+        foco.colunaLembrada[r] = 0; scrollX[r] = 0.0f;
+        break;
+      }
   for (r = 0; r < nFileiras; r++) {
     const HomePos *p = posAchar(t, n, fileiras[r].chave);
     int c;
@@ -3006,6 +3029,20 @@ static int posAplicarTabela(const HomePos *t, int n,
     // catalogo chegasse da rede. Nada se perde — `foco` fica onde a tabela o
     // pos, e o primeiro toque para baixo cai la, com a fileira ja rolada.
   }
+  if (achou < 0 && chFoco && chFoco[0] && t == posViva) {
+    const char *viz[2] = { posVivaVizAbaixo, posVivaVizAcima };
+    for (int v = 0; v < 2 && achou < 0; v++)
+      if (viz[v][0])
+        for (r = 0; r < nFileiras; r++)
+          if (!strcmp(fileiras[r].chave, viz[v]) && foco.nColunas[r] > 0) {
+            achou = r;
+            foco.fileira = r;
+            foco.coluna = foco.colunaLembrada[r];
+            if (foco.coluna >= foco.nColunas[r]) foco.coluna = foco.nColunas[r] - 1;
+            if (foco.coluna < 0) foco.coluna = 0;
+            break;
+          }
+  }
   if (foco.fileira < 0 || foco.fileira >= foco.nFileiras ||
       foco.nColunas[foco.fileira] < 1) {
     int primeira = primeiraFileiraNavegavel();
@@ -3013,6 +3050,7 @@ static int posAplicarTabela(const HomePos *t, int n,
     foco.coluna = 0;
     if (primeira < 0) focoHero = 1;
   }
+  if (fm1FocoPend[0] && achou >= 0 && chFoco == fm1FocoPend) fm1FocoPend[0] = 0;
   return achou;
 }
 
@@ -4699,7 +4737,7 @@ void home_ir_topo(void) {
   velY = 0.0f;
   m6DinHeroRedA = 1.0f;
   nPosViva = 0;
-  posVivaFoco[0] = 0;
+  posVivaFoco[0] = posVivaVizAbaixo[0] = posVivaVizAcima[0] = 0;
   posVivaCol = 0;
   sairPerguntadoEm = 0;
   backPressionando = backLongDisparado = backConsumirSoltura = 0;
@@ -9341,7 +9379,72 @@ static void desenhaDividido(int r, float cardY) {
   }
 }
 
+static void pintarCartaoBase(const CartaoFoco *k, float raio);
+// F-M1 (SENSE.md 18): a fileira que o Sense acabou de criar entra recolhendo,
+// rolando, embaralhando e assentando (farolilha_fm1_amostrar). O veu do Sense
+// fica atras das capas. Reduzido: dissolve em 200 ms, sem giro nem veu.
+static char   fm1Chave[192];
+static Uint32 fm1Ini;
+static volatile int fm1Pede;
+static char   fm1PedeChave[192];
+#define FM1_TOTAL_MS (FAROL_FM1_COLLAPSE_MS + FAROL_FM1_ROLL_MS + 760 + 60 * (FAROL_FM1_CARDS - 1) + FAROL_FM1_SETTLE_MS)
+void home_fm1_iniciar(const char *chave) {
+  if (!chave || !chave[0]) return;
+  snprintf(fm1PedeChave, sizeof fm1PedeChave, "%s", chave);
+  fm1Pede = 1;
+}
+static void fm1Consumir(void) {
+  if (!fm1Pede) return;
+  fm1Pede = 0;
+  snprintf(fm1Chave, sizeof fm1Chave, "%s", fm1PedeChave);
+  snprintf(fm1FocoPend, sizeof fm1FocoPend, "%s", fm1PedeChave);
+  fm1Ini = 0;
+}
 static void pintarCartao(const CartaoFoco *k, float raio) {
+  int red, ms, i;
+  fm1Consumir();
+  FarolFm1Pose pose;
+  CartaoFoco k2;
+  if (!fm1Chave[0] || k->r < 0 || k->r >= nFileiras || strcmp(fileiras[k->r].chave, fm1Chave)) {
+    pintarCartaoBase(k, raio);
+    return;
+  }
+  Uint32 agora = SDL_GetTicks();
+  if (!fm1Ini) fm1Ini = agora ? agora : 1;
+  ms = (int)(agora - fm1Ini);
+  red = ajustes_animacoes_reduzidas();
+  if (ms >= (red ? 2 * FAROL_FM1_REDUCED_FADE_MS : FM1_TOTAL_MS)) {
+    fm1Chave[0] = 0; fm1Ini = 0;
+    pintarCartaoBase(k, raio);
+    return;
+  }
+  i = k->c < FAROL_FM1_CARDS ? k->c : FAROL_FM1_CARDS - 1;
+  farolilha_fm1_amostrar(ms, red, i, &pose);
+  k2 = *k;
+  { float sx = k->w / 132.0f;   /* a prancha mede o cartaz em 132 */
+    float w2 = k->w * pose.scale, h2 = k->h * pose.scale;
+    k2.px = k->px + pose.dx * sx + (k->w - w2) * 0.5f;
+    k2.py = k->py + pose.dy * sx + (k->h - h2) * 0.5f;
+    k2.w = w2; k2.h = h2; }
+  if (!red && k->c == 0) {
+    /* o veu atras das capas: so enquanto a fileira esta em movimento */
+    float env = ms < 300 ? (float)ms / 300.0f : ms > FM1_TOTAL_MS - 400 ? (float)(FM1_TOTAL_MS - ms) / 400.0f : 1.0f;
+    GfxRect v = { k->px - 60.0f, k->py + k->h * 0.45f, passoFil(k->r) * 6.0f + 120.0f, k->h * 0.75f };
+    gfx_sense_fluxo(v, v.h * 0.5f, (float)agora * 0.0006f, 2, 0.55f * env);
+  }
+  /* capa velha desconhecida depois da troca: o verso do cartao ate a nova virar */
+  if (pose.novaCapaAlpha < 0.999f)
+    gfx_cor((GfxRect){ k2.px, k2.py, k2.w, k2.h }, raio / (k2.h > 1.0f ? k2.h : 1.0f), 0.13f, 0.15f, 0.21f,
+            (1.0f - pose.novaCapaAlpha) * k->aArte);
+  k2.aArte = k->aArte * pose.novaCapaAlpha;
+  if (pose.rotDeg != 0.0f) gfx_girar(pose.rotDeg * 0.0174533f, k2.px + k2.w * 0.5f, k2.py + k2.h * 0.5f);
+  { float og = gfx_opacidade_grupo;
+    gfx_opacidade_grupo = og * (red ? pose.novaCapaAlpha : 1.0f);
+    pintarCartaoBase(&k2, raio);
+    gfx_opacidade_grupo = og; }
+  if (pose.rotDeg != 0.0f) gfx_sem_girar();
+}
+static void pintarCartaoBase(const CartaoFoco *k, float raio) {
   const int r = k->r, c = k->c; const TipoFileira tipo = k->tipo; const CatItem *cItem = k->cItem;
   const char *caminho = k->caminho; const GLuint t = k->t; const float aArte = k->aArte;
   const int deitado = k->deitado, rotuloFora = k->rotuloFora;
