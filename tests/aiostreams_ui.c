@@ -94,7 +94,21 @@ float txt_bloco_corta(TxtEstilo e,const char *s,int r,int g,int b,float x,float 
 float botao_largura(const char *s,const char *icon,int primary) { return 200; }
 void botao_pilula(GfxRect r,const char *s,const char *icon,float f,int primary,int align,float alpha) { }
 #undef ponteiro_alvo
-void ponteiro_alvo(float x,float y,float w,float h,PonteiroFn f,PonteiroFn a,int i,int b) { }
+typedef struct { float x, y, w, h; PonteiroFn focar, ativar; int a, b; } TargetRec;
+static TargetRec pointerTargets[512];
+static int pointerTargetCount;
+void ponteiro_alvo(float x,float y,float w,float h,PonteiroFn f,PonteiroFn a,int i,int b) {
+  if (pointerTargetCount < 512) pointerTargets[pointerTargetCount++] = (TargetRec){x, y, w, h, f, a, i, b};
+}
+static int pointerTapAt(float px, float py) {
+  for (int i = pointerTargetCount - 1; i >= 0; i--) {
+    const TargetRec *t = &pointerTargets[i];
+    if (px < t->x || px > t->x + t->w || py < t->y || py > t->y + t->h || !t->ativar) continue;
+    t->ativar(t->a, t->b);
+    return 1;
+  }
+  return 0;
+}
 static const char *keyboardText="";
 static char lastKeyboardTitle[128];
 static Stream traceStream;
@@ -443,6 +457,182 @@ static void testHubMarketplaceAndResources(void) {
   pendente = 0;
   encerrar();
   puts("HUB-2 Marketplace HM-01..07, Recursos HR-01..04, MV-03/04 normal + reduced PASS");
+}
+
+static void r2Open(const char *draft, const char *status) {
+  aioui_abrir(-1);
+  mudar(FONTES);
+  editState.r0Json = strdup(draft);
+  assert(editState.r0Json);
+  editState.r0Len = strlen(editState.r0Json);
+  editState.statusCat = calloc(1, sizeof *editState.statusCat);
+  assert(editState.statusCat && aio_status_catalog(status, editState.statusCat));
+  phoneAvailable = 0;
+  anim_politica_reduzida = 0;
+  entrada = 0;
+}
+static void r2Close(void) {
+  pendente = 0;
+  encerrar();
+}
+static int r2Tap(PonteiroFn fn, int arg) {
+  for (int i = pointerTargetCount - 1; i >= 0; i--) {
+    if (pointerTargets[i].ativar != fn || pointerTargets[i].a != arg) continue;
+    pointerTargets[i].ativar(arg, pointerTargets[i].b);
+    return 1;
+  }
+  return 0;
+}
+static void r2Draw(void) {
+  market.transition = 0;
+  pointerTargetCount = 0;
+  capturedText[0] = 0;
+  workspace();
+}
+#define R2_STATUS(list) "{\"data\":{\"settings\":{\"presets\":[" list "]}}}"
+#define R2_COMET "{\"type\":\"comet\",\"name\":\"Comet\",\"category\":\"Fontes\"}"
+
+// Devin r4908562402: a listed preset without supportedResources must not lock the resource switches.
+static void testR2ResourcesWithoutMetadata(void) {
+  r2Open("{\"presets\":[{\"type\":\"comet\",\"options\":{\"resources\":[\"stream\"]}},"
+         "{\"type\":\"torz\",\"options\":{\"resources\":[\"stream\"]}}]}",
+         R2_STATUS(R2_COMET ",{\"type\":\"torz\",\"name\":\"Torz\",\"category\":\"Fontes\",\"supportedResources\":[\"stream\",\"meta\"]}"));
+  openSub(SUB_FONTES_PRESET_DET, 0, 0);
+  foco = 6; acao();
+  assert(subModo == SUB_PRESET_RESOURCES && resourceView.supported == 31 && !resourceView.known);
+  assert(resourceView.active == 1);
+  foco = 2; togglePresetResources(1000);
+  assert(resourceView.active == 3 && resourceView.moving == 2);
+  assertDraftString("presets.0.options.resources.1", "meta");
+  foco = 1; togglePresetResources(1100);
+  assert(resourceView.active == 2 && !resourceView.locked);
+  assertDraftString("presets.0.options.resources.0", "meta");
+  subEditReset();
+  openSub(SUB_FONTES_PRESET_DET, 1, 1);
+  foco = 6; acao();
+  assert(subModo == SUB_PRESET_RESOURCES && resourceView.known && resourceView.supported == 3);
+  foco = 3; togglePresetResources(1200);
+  assert(resourceView.active == 1 && !resourceView.moving);
+  foco = 2; togglePresetResources(1300);
+  assert(resourceView.active == 3);
+  r2Close();
+}
+
+// Devin r4908562579: the manual URL action stays reachable when the loaded catalog has no custom preset.
+static void testR2MarketplaceCustomUrl(void) {
+  r2Open("{\"presets\":[]}", R2_STATUS(R2_COMET));
+  openSub(SUB_FONTES_MARKETPLACE, 0, 4);
+  r2Draw();
+  assert(strstr(capturedText, "Comet") && strstr(capturedText, "Add-on personalizado (URL)"));
+  assert(subEvento(SDLK_DOWN));
+  int custom = foco;
+  assert(custom != 0);
+  r2Draw();
+  assert(strstr(capturedText, "Cole pelo celular"));
+  entrada = 0;
+  assert(subEvento(SDLK_DOWN) && foco == custom);
+  assert(subEvento(SDLK_UP) && foco == 0);
+  assert(subEvento(SDLK_DOWN) && foco == custom);
+  acao();
+  assert(entrada == 25 && subModo == SUB_FONTES_MARKETPLACE);
+  entrada = 0;
+  r2Draw();
+  assert(r2Tap(click, custom));
+  assert(entrada == 25);
+  r2Close();
+
+  r2Open("{\"presets\":[]}", R2_STATUS(R2_COMET));
+  openSub(SUB_FONTES_MARKETPLACE, 0, 4);
+  marketInput("zzz", 1000);
+  marketUpdate(1150);
+  assert(!market.visible.count && foco == MARKET_SEARCH);
+  r2Draw();
+  assert(strstr(capturedText, "Add-on personalizado (URL)"));
+  assert(subEvento(SDLK_DOWN) && foco == 0);
+  assert(subEvento(SDLK_DOWN));
+  acao();
+  assert(entrada == 25 && !strcmp(market.input, "zzz"));
+  r2Close();
+
+  r2Open("{\"presets\":[]}", R2_STATUS(R2_COMET ",{\"type\":\"custom\",\"name\":\"Custom\",\"category\":\"Fontes\",\"disabled\":true}"));
+  openSub(SUB_FONTES_MARKETPLACE, 0, 4);
+  r2Draw();
+  assert(strstr(capturedText, "Comet") && !strstr(capturedText, "Add-on personalizado (URL)"));
+  assert(subEvento(SDLK_DOWN) && foco == 1);
+  assert(subEvento(SDLK_DOWN) && foco == 1);
+  r2Close();
+}
+
+// Devin r4908562687: resetting Media Types to All ([]) must keep all three media types ticked.
+static void testR2MediaResetToAll(void) {
+  r2Open("{\"presets\":[{\"type\":\"comet\",\"options\":{\"mediaTypes\":[\"anime\"],\"resources\":[\"stream\"]}}]}",
+         R2_STATUS("{\"type\":\"comet\",\"name\":\"Comet\",\"category\":\"Fontes\",\"supportedResources\":[\"stream\",\"meta\"]}"));
+  assert(editSetRawPath("presets.0.options.mediaTypes", "[]"));
+  openSub(SUB_FONTES_PRESET_DET, 0, 0);
+  foco = 6; acao();
+  assert(subModo == SUB_PRESET_RESOURCES && resourceView.media == 7);
+  foco = 8; togglePresetResources(1000);
+  assert(editArrCount("presets.0.options.mediaTypes") == 2);
+  assertDraftString("presets.0.options.mediaTypes.0", "movie");
+  assertDraftString("presets.0.options.mediaTypes.1", "series");
+  subEditReset();
+  assert(editSetRawPath("presets.0.options.mediaTypes", "[\"future\"]"));
+  openSub(SUB_FONTES_PRESET_DET, 0, 0);
+  foco = 6; acao();
+  assert(subModo == SUB_PRESET_RESOURCES && resourceView.media == 0);
+  subEditReset();
+  assert(editSetRawPath("presets.0.options.mediaTypes", "[\"movie\"]"));
+  openSub(SUB_FONTES_PRESET_DET, 0, 0);
+  foco = 6; acao();
+  assert(resourceView.media == 1);
+  r2Close();
+}
+
+// Devin r4908562745: the overflow arrows of the category dock are pointer targets.
+static void testR2MarketplaceChipPointer(void) {
+  r2Open("{\"presets\":[]}", R2_STATUS(R2_COMET ",{\"type\":\"torbox\",\"name\":\"TorBox\",\"category\":\"Debrid\"},"
+                                       "{\"type\":\"news\",\"name\":\"Newznab\",\"category\":\"Usenet\"}"));
+  openSub(SUB_FONTES_MARKETPLACE, 0, 4);
+  assert(market.groups == 3 && market.selected == 0);
+  r2Draw();
+  assert(pointerTapAt(913, 298));
+  assert(market.selected == 3);
+  r2Draw();
+  assert(strstr(capturedText, "Newznab"));
+  assert(pointerTapAt(223, 298));
+  assert(market.selected == 1);
+  r2Draw();
+  assert(r2Tap(marketChipClick, 0) && market.selected == 0);
+  r2Draw();
+  assert(pointerTapAt(913, 298) && market.selected == 3);
+  r2Draw();
+  assert(pointerTapAt(223, 298) && market.selected == 1);
+  r2Draw();
+  assert(r2Tap(marketChipClick, 2) && market.selected == 2);
+  r2Draw();
+  assert(r2Tap(marketChipClick, MARKET_SEARCH));
+  assert(entrada == MARKET_INPUT);
+  entrada = 0;
+  market.editing = 0;
+  foco = MARKET_CHIPS;
+  market.selected = 0;
+  assert(subEvento(SDLK_RIGHT) && market.selected == 1 && foco == MARKET_CHIPS);
+  assert(subEvento(SDLK_RIGHT) && subEvento(SDLK_RIGHT) && market.selected == 3);
+  assert(subEvento(SDLK_LEFT) && market.selected == 2);
+  r2Close();
+}
+
+static int r2Selected(int index) {
+  const char *only = getenv("HUB2_R2_CASE");
+  return !only || atoi(only) == index;
+}
+
+static void testHubR2Review(void) {
+  if (r2Selected(1)) testR2ResourcesWithoutMetadata();
+  if (r2Selected(2)) testR2MarketplaceCustomUrl();
+  if (r2Selected(3)) testR2MediaResetToAll();
+  if (r2Selected(4)) testR2MarketplaceChipPointer();
+  puts("HUB-2 R2 review fixes (recursos sem metadado, URL manual, midia All, setas de categoria) PASS");
 }
 
 static void testHubStatusAndPhoneEditors(void) {
@@ -1437,6 +1627,7 @@ int main(void) {
   aioui_atualizar(.2f,SDL_GetTicks()+300); assert(!aioui_aberto() && !base[0]);
   testHubStatusAndPhoneEditors();
   testHubMarketplaceAndResources();
+  testHubR2Review();
   testUsenetHealthCheck();
   // R2 regressions (N1..N5)
   {

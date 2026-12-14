@@ -719,12 +719,13 @@ static int resourceLoad(void) {
   int idx = sc ? findStatusPreset(resourceView.preset.type) : -1;
   const AioMarketplacePreset *mp = idx >= 0 ? &sc->presets[idx] : NULL;
   int supported = 0;
-  if (mp) {
+  int known = mp && mp->nResources > 0;
+  if (known) {
     for (int i = 0; i < mp->nResources; i++)
       for (int j = 0; j < RESOURCE_COUNT; j++)
         if (!strcmp(mp->supportedResources[i], resourceIds[j])) supported |= 1 << j;
   } else supported = (1 << RESOURCE_COUNT) - 1;
-  resourceView.known = mp != NULL;
+  resourceView.known = known;
   resourceView.supported = supported;
   char path[96];
   snprintf(path, sizeof path, "presets.%d.options", subIdx);
@@ -735,7 +736,10 @@ static int resourceLoad(void) {
     const AioJsonNode *opts = aiojson_path(doc.root, path);
     int initial = !strcasecmp(resourceView.preset.type, "custom") ? supported : 1;
     resourceView.active = presetMask(aiojson_obj_get(opts, "resources"), resourceIds, RESOURCE_COUNT, initial) & supported;
-    resourceView.media = presetMask(aiojson_obj_get(opts, "mediaTypes"), mediaIds, MEDIA_COUNT, 7);
+    const AioJsonNode *mediaNode = aiojson_obj_get(opts, "mediaTypes");
+    int allMedia = (1 << MEDIA_COUNT) - 1;
+    resourceView.media = mediaNode && mediaNode->type == AIOJSON_ARRAY && !mediaNode->u.arr.first
+      ? allMedia : presetMask(mediaNode, mediaIds, MEDIA_COUNT, allMedia);
     resourceView.source = src;
     resourceView.status = sc;
     resourceView.valid = 1;
@@ -1298,7 +1302,7 @@ static int editContainsNoCase(const char *haystack, const char *needle) {
   return 0;
 }
 
-enum { MARKET_SEARCH = -2, MARKET_CHIPS = -1, MARKET_INPUT = 34, MARKET_DELAY = 150 };
+enum { MARKET_SEARCH = -2, MARKET_CHIPS = -1, MARKET_INPUT = 34, MARKET_DELAY = 150, MARKET_CUSTOM = 1000 };
 typedef struct {
   int rows[AIO_MARKETPLACE_MAX], count;
 } MarketResults;
@@ -1339,6 +1343,11 @@ static void marketCategories(const AioStatusCatalog *sc) {
   }
 }
 
+// The manual manifest URL stays available in a loaded catalog unless the instance disabled the custom preset.
+static int marketCustomShown(void) {
+  return market.catalog && !customPresetDisabled();
+}
+
 static void marketRefresh(void) {
   const AioStatusCatalog *sc = hubCatalog();
   const char *src = editViewSrc(NULL);
@@ -1373,8 +1382,8 @@ static void marketRefresh(void) {
     }
   }
   marketFilter();
-  if (foco >= market.visible.count || !sc) foco = 0;
-  if (sc && !market.visible.count) foco = MARKET_SEARCH;
+  if (!sc || (foco >= market.visible.count && !(foco == MARKET_CUSTOM && marketCustomShown()))) foco = 0;
+  if (sc && !market.visible.count && foco != MARKET_CUSTOM) foco = MARKET_SEARCH;
 }
 
 static void marketInput(const char *value, Uint32 now) {
@@ -1448,14 +1457,20 @@ static void marketNavigate(SDL_Keycode k) {
     foco = group < 0 ? MARKET_SEARCH : MARKET_CHIPS;
     marketSelect(group, SDL_GetTicks());
   } else if (k == SDLK_UP) {
-    if (foco > 0) foco--;
+    if (foco == MARKET_CUSTOM) foco = n ? n - 1 : market.input[0] ? 0 : MARKET_SEARCH;
+    else if (foco > 0) foco--;
     else if (foco == 0 && !market.input[0]) foco = MARKET_CHIPS;
     else foco = MARKET_SEARCH;
   } else if (k == SDLK_DOWN) {
+    if (foco == MARKET_CUSTOM) return;
     if (foco == MARKET_SEARCH && market.input[0] && !n) foco = 0;
     else if (foco < 0 && n) foco = 0;
-    else if (foco + 1 < n) foco++;
-  } else if (n) foco = (int)anim_clamp(foco + (k == SDLK_PAGEUP ? -6 : 6), 0, n - 1);
+    else if (foco >= 0 && foco + 1 < n) foco++;
+    else if (marketCustomShown()) foco = MARKET_CUSTOM;
+  } else if (n) {
+    int from = foco == MARKET_CUSTOM ? n : foco;
+    foco = (int)anim_clamp(from + (k == SDLK_PAGEUP ? -6 : 6), 0, n - 1);
+  }
 }
 
 static void marketAction(void) {
@@ -1476,8 +1491,8 @@ static void marketAction(void) {
     return;
   }
   if (foco == MARKET_CHIPS) { foco = n ? 0 : MARKET_SEARCH; return; }
+  if (foco == MARKET_CUSTOM || (n && foco == n)) { startCustomAddonInput(); return; }
   if (!n) { marketClear(); return; }
-  if (foco == n) { startCustomAddonInput(); return; }
   if (foco < 0 || foco >= n) { subVoltar(); return; }
   const AioMarketplacePreset *mp = &market.catalog->presets[market.visible.rows[foco]];
   if (mp->disabled) {
@@ -2551,12 +2566,25 @@ static void marketChipClick(int group, int b) {
   foco = MARKET_CHIPS;
   marketSelect(group, SDL_GetTicks());
 }
+static int marketChipFirst(void) {
+  return foco != MARKET_SEARCH && market.selected >= 3 ? market.selected - 1 : -1;
+}
+// Pointer and touch have no D-pad: the overflow arrows pick the nearest hidden category.
+static void marketChipPage(int direction, int b) {
+  (void)b;
+  int first = marketChipFirst();
+  foco = MARKET_CHIPS;
+  marketSelect(direction > 0 ? first + (first < 0 ? 4 : 3) : first - 1, SDL_GetTicks());
+}
 static void marketChips(Uint32 elapsed) {
-  int first = foco != MARKET_SEARCH && market.selected >= 3 ? market.selected - 1 : -1;
+  int first = marketChipFirst();
   int old = market.oldSelected >= 3 ? market.oldSelected - 1 : -1;
   float shift = hubReduzido() ? 1 : hubExpoOut(elapsed / 240.f);
   float x = first < 0 ? 212 : 245;
-  if (first >= 0) gfx_icone((GfxRect){212, 287, 22, 22}, "pl_chevron-left", GFX_TOK_RGB(NV_C_GLASS_FG), .6f);
+  if (first >= 0) {
+    gfx_icone((GfxRect){212, 287, 22, 22}, "pl_chevron-left", GFX_TOK_RGB(NV_C_GLASS_FG), .6f);
+    ponteiro_alvo(206, 270, 36, 56, NULL, marketChipPage, -1, 0);
+  }
   // Keep the selected chip in the viewport even when several categories were skipped.
   if (first != old) x += (first > old ? 162 : -162) * (1 - shift);
   GfxRecorteAnt clip = gfx_recorte_dentro(210, 265, 690, 68);
@@ -2589,7 +2617,14 @@ static void marketChips(Uint32 elapsed) {
     x += w + 12;
   }
   gfx_recorte_voltar(clip);
-  if (i <= market.groups) gfx_icone((GfxRect){902, 287, 22, 22}, "aj_chevron-right", GFX_TOK_RGB(NV_C_GLASS_FG), .6f);
+  if (i <= market.groups) {
+    gfx_icone((GfxRect){902, 287, 22, 22}, "aj_chevron-right", GFX_TOK_RGB(NV_C_GLASS_FG), .6f);
+    ponteiro_alvo(898, 270, 38, 56, NULL, marketChipPage, 1, 0);
+  }
+}
+
+static float marketCustomButton(float x, float y) {
+  return hubGhostButton(MARKET_CUSTOM, i18n("Add-on personalizado (URL)"), "aj_link", x, y, 56, foco == MARKET_CUSTOM, 1, 1);
 }
 
 static void marketNames(const AioMarketplacePreset *mp, char *dst, size_t cap) {
@@ -2601,8 +2636,8 @@ static void marketRows(const MarketResults *results, int first, float alpha, int
   float saved = gfx_opacidade_grupo;
   gfx_opacidade_grupo *= alpha;
   float y = market.input[0] ? 354 : 378;
-  int previous = -1;
-  for (int j = first; j < results->count && j < first + 6; j++) {
+  int previous = -1, j;
+  for (j = first; j < results->count && j < first + 6; j++) {
     int idx = results->rows[j];
     const AioMarketplacePreset *mp = &market.catalog->presets[idx];
     int group = market.input[0] ? 0 : market.group[idx];
@@ -2642,6 +2677,8 @@ static void marketRows(const MarketResults *results, int first, float alpha, int
     gfx_opacidade_grupo = saved * alpha;
     y += 78;
   }
+  if (current && j == results->count && j < first + 6 && y <= 908 && marketCustomShown())
+    marketCustomButton(212, y + 10);
   gfx_opacidade_grupo = saved;
 }
 
@@ -2768,16 +2805,21 @@ static void marketDraw(Uint32 now) {
     hubTxtCenter(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), market.input[0] ? buf : i18n("Nenhum resultado"), 556, 450, 678, NV_C_GLASS_FG, 1);
     hubTxtCenter(presetBody(0), i18n("Confira a grafia ou procure por categoria."), 556, 493, 680, NV_C_GLASS_FG_3, 1);
     if (market.input[0]) hubPillButton(0, i18n("Limpar busca"), "aj_x", 458, 542, 56, foco == 0, 0, 1, 1);
+    if (marketCustomShown()) {
+      float width = largura(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Add-on personalizado (URL)")) + 72;
+      marketCustomButton(556 - width / 2, market.input[0] ? 622 : 542);
+    }
   } else {
-    if (foco < market.first) market.first = foco < 0 ? 0 : foco;
-    if (foco >= market.first + 6) market.first = foco - 5;
+    int row = foco == MARKET_CUSTOM ? n : foco;
+    if (row < market.first) market.first = row < 0 ? 0 : row;
+    if (row >= market.first + 6) market.first = row - 5;
     int height = 0;
-    for (int j = market.first; j <= foco && j < n; j++) {
+    for (int j = market.first; j <= row && j <= n; j++) {
       height += 78;
-      if (j > market.first && !market.input[0] &&
+      if (j > market.first && j < n && !market.input[0] &&
           market.group[market.visible.rows[j]] != market.group[market.visible.rows[j - 1]]) height += 44;
     }
-    if (height > 606) market.first = foco - 4;
+    if (height > 606) market.first = row - 4;
     if (market.selected && !market.input[0] && n > 6) {
       snprintf(buf, sizeof buf, i18n("%d de %d"), market.first + 6, n);
       hubTxtBruta(presetCaption(), buf, 900, 350, 210, NV_C_GLASS_MUT, 1, 1);
@@ -2790,7 +2832,10 @@ static void marketDraw(Uint32 now) {
       marketRows(&market.visible, market.first, in, 1);
     } else marketRows(&market.visible, market.first, 1, 1);
   }
-  if (foco == MARKET_CHIPS && n) {
+  if (foco == MARKET_CUSTOM) {
+    secTopo(i18n("Add-on personalizado (URL)"), NULL, NULL, 0, i18n("Cole pelo celular. O link pessoal permanece oculto."));
+    labels[0] = "Add-on personalizado (URL)"; keys[1] = "▲"; labels[1] = n ? "Lista" : market.input[0] ? "Limpar busca" : "Campo de busca";
+  } else if (foco == MARKET_CHIPS && n) {
     int drafts = 0;
     for (int j = 0; j < n; j++) drafts += market.draft[market.visible.rows[j]];
     const char *category = marketGroup(market.selected);
