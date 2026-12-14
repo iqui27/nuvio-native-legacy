@@ -52,8 +52,10 @@ static inline const char *semhtml_fim_tag(const char *p, const char **nome, size
     if (*q == '/' && q[1] == '>' && !fecha) return q + 1;
     if (fecha || !espaco || !semhtml_letra(*q)) return NULL;
     while (semhtml_nome_attr(*q)) q++;
-    if (*q != '=') continue;
+    while (semhtml_espaco(*q)) q++;
+    if (*q != '=') return NULL;
     q++;
+    while (semhtml_espaco(*q)) q++;
     if (*q == '"' || *q == '\'') {
       const char aspa = *q++;
       while (*q && *q != aspa && *q != '\n' && q - p <= 256) q++;

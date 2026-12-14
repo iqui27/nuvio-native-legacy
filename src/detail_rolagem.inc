@@ -321,12 +321,17 @@ static int rolagemFaixaRecorta(int r) {
 // y+266, credito y+734, nome y+770 (papel +53), bio de 2 linhas de 25 em y+860
 // e "OK · Filmografia completa" em y+923. A 130% a secao mede 831 e a bio e a
 // dica caiam inteiras fora da faixa. O cartao encolhe o que falta e o bloco
-// de texto sobe junto; a 85% e 100% `encolhe` e 0 e nada muda.
+// de texto sobe junto; a 85% e 100% `encolhe` e 0 e nada muda. `y` e o topo da
+// secao na tela: com a secao deslocada para BAIXO (rolando -90, y = +90) a
+// faixa continua cortada pela tela virtual (NV_TELA_H), entao o limite do
+// bloco e o menor entre a area segura e o que resta da tela abaixo de `y`.
 typedef struct { float encolhe, cartaoFim, credito, nome, bio, bioFim, dica, dicaFim; } RolElenco;
-static RolElenco rolagemElencoMede(void) {
+static RolElenco rolagemElencoMede(float y) {
   const float h = 330.0f * 4 / 3;
   RolElenco m;
-  m.encolhe = anim_clamp(923.0f + dethero_dica_altura() - (NV_TELA_H - NV_SP_TV_SAFE), 0, h * .5f);
+  float limite = NV_TELA_H - NV_SP_TV_SAFE;
+  if (!rolagemRodapeCabe() && y > 0) limite = fminf(limite, NV_TELA_H - y);
+  m.encolhe = anim_clamp(923.0f + dethero_dica_altura() - limite, 0, h * .5f);
   m.cartaoFim = 266 + h - m.encolhe;
   m.credito = 734 - m.encolhe;
   m.nome = 770 - m.encolhe;
@@ -335,6 +340,13 @@ static RolElenco rolagemElencoMede(void) {
   m.dica = 923 - m.encolhe;
   m.dicaFim = m.dica + dethero_dica_altura();
   return m;
+}
+
+// A base da secao so desenha quando cabe: a guarda antiga (y+685 contra a area
+// segura) vale para tudo, menos o Elenco encolhido, que mede o proprio bloco.
+static int rolagemBaseFora(int r, float y) {
+  if (r == SEC_ELENCO && !rolagemRodapeCabe()) return y + rolagemElencoMede(y).dicaFim > NV_TELA_H + .01f;
+  return y+685 > NV_TELA_H-NV_SP_TV_SAFE;
 }
 
 static void rolagemVazio(int r, const CatItem *ci, float y, float a) {
@@ -449,7 +461,7 @@ static GfxRect rolagemRect(int r, float docY, float distancia, float f) {
       if (d<1) h-=18*(1-d);
       y=330+(d<1 ? 50*d : 50+70*(d-1)); break;
     case SEC_ELENCO: {
-      float k=1-rolagemElencoMede().encolhe/(330.0f*4/3);
+      float k=1-rolagemElencoMede(docY).encolhe/(330.0f*4/3);
       passo=336*k; w=(330-90*fminf(d,1)-60*fminf(fmaxf(0,d-1),1))*k; h=w*4/3;
       y=266+64*d*k; break;
     }
@@ -803,7 +815,7 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
       }
     }
   }
-  if (rolagemTransitando() || y+685 > NV_TELA_H-NV_SP_TV_SAFE) return;
+  if (rolagemTransitando() || rolagemBaseFora(r,y)) return;
   float cx = NV_TELA_W*.5f-480, ficha = y+730;
   const char *nome = "", *sub = "", *corpo = "";
   meta[0]=0;
@@ -849,7 +861,7 @@ static void rolagemOrbit(int r, const CatItem *ci, float y, float a) {
     rolagemTexto(ROL_TXT(LABEL_S),id,NV_C_ACCENT,cx,ficha,960,1,a);
     ficha += 34;
   } else if (r == SEC_ELENCO && c < ci->nElenco) {
-    RolElenco m=rolagemElencoMede();
+    RolElenco m=rolagemElencoMede(y);
     ficha=y+m.nome;
     nome = ci->elenco[c].nome;
     if (ci->elenco[c].papel[0]) snprintf(meta,sizeof meta,i18n("No papel de %s"),ci->elenco[c].papel);

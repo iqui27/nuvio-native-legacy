@@ -32,6 +32,13 @@ int main(void) {
   conf("<span class=\"x\" data-v=\"1\">ok</span><br />fim", "ok\nfim");
   conf("<a title=\"sem fim>Review", "<a title=\"sem fim>Review");
   conf("x <i>y</i > z", "x y z");
+  conf("<b lang = 'pt'>texto</b>", "texto");
+  conf("<a title = \"A > B\">Review</a>", "Review");
+  conf("<a\thref\t=\thttps://x.y/z>ok</a>", "ok");
+  conf("<b lang= 'pt' id =\"k\">texto</b>", "texto");
+  conf("a<b e c>d", "a<b e c>d");
+  conf("Movies <b on most days > the book.", "Movies <b on most days > the book.");
+  conf("<b lang =>x", "<b lang =>x");
   conf("", "");
   semhtml_tirar_tags(NULL);
   printf("semhtml: %s\n", falhas ? "FALHOU" : "ok");

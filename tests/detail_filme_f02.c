@@ -221,31 +221,46 @@ static int falaDeEpisodio(const char *s) {
 
 static void orbitaElenco(void) {
   const float escalas[] = { 0.85f, 1.0f, 1.3f };
-  RolElenco m[3];
-  float faixa[3], limite[3], cartao[3];
+  const float topos[] = { 90.0f, 0.0f, -90.0f };
+  RolElenco m[3][3];
+  float faixa[3], limite[3], cartao[3][3];
+  int guardaIgual = 1, cabe[3][3];
   for (int i = 0; i < 3; i++) {
     gfx_escala_txt_definir(escalas[i]);
     float ant = gfx_escala_txt_entrar();
-    m[i] = rolagemElencoMede();
     faixa[i] = NV_TELA_H;
     limite[i] = NV_TELA_H - NV_SP_TV_SAFE;
-    GfxRect c = rolagemRect(SEC_ELENCO, 0, 0, 0);
-    cartao[i] = c.y + c.h;
+    for (int j = 0; j < 3; j++) {
+      m[i][j] = rolagemElencoMede(topos[j]);
+      GfxRect c = rolagemRect(SEC_ELENCO, topos[j], 0, 0);
+      cartao[i][j] = c.y + c.h;
+      cabe[i][j] = !rolagemBaseFora(SEC_ELENCO, topos[j]);
+      guardaIgual &= rolagemBaseFora(SEC_ELENCO, topos[j]) == (topos[j] + 685 > limite[i]);
+    }
     gfx_escala_sair(ant);
   }
   gfx_escala_txt_definir(1.0f);
-  int igual = 1;
+  int igual = guardaIgual;
   for (int i = 0; i < 2; i++)
-    igual &= m[i].encolhe == 0 && fabsf(cartao[i] - 706) < .01f && m[i].credito == 734 &&
-             m[i].nome == 770 && m[i].bio == 860 && m[i].dica == 923;
-  CONF(igual, "Orbita do Elenco a 85% e 100%: cartao, credito, nome, bio e dica nos mesmos y da base");
-  CONF(m[2].bio >= 0 && m[2].bioFim <= faixa[2] && m[2].bioFim <= limite[2],
-       "130%: a bio do Elenco fica dentro da faixa recortada (e da area segura)");
-  CONF(m[2].dica >= 0 && m[2].dicaFim <= faixa[2] && m[2].dicaFim <= limite[2],
-       "130%: \"OK · Filmografia completa\" fica dentro da faixa recortada (e da area segura)");
-  CONF(cartao[2] < m[2].credito && m[2].credito < m[2].nome && m[2].nome + 53 < m[2].bio &&
-       m[2].bioFim <= m[2].dica && fabsf(cartao[2] - m[2].cartaoFim) < .01f,
-       "130%: cartao, credito, nome, papel, bio e dica sem sobreposicao (o cartao encolhe junto)");
+    for (int j = 0; j < 3; j++)
+      igual &= m[i][j].encolhe == 0 && fabsf(cartao[i][j] - (topos[j] + 706)) < .01f && m[i][j].credito == 734 &&
+               m[i][j].nome == 770 && m[i][j].bio == 860 && m[i][j].dica == 923 && cabe[i][j];
+  CONF(igual, "Orbita do Elenco a 85% e 100% (rolando -90, 0 e +90): cartao, credito, nome, bio, dica e guarda nos mesmos y da base");
+  // 130%: topos[0] = +90 e a secao rolada para BAIXO (rolando -90), a que a tela corta.
+  int dentro = 1, ordem = 1;
+  for (int j = 0; j < 3; j++) {
+    const RolElenco *r = &m[2][j];
+    float y = topos[j];
+    dentro &= cabe[2][j] && y + r->bio >= 0 && y + r->bioFim <= faixa[2] && y + r->dicaFim <= faixa[2];
+    ordem &= cartao[2][j] - y < r->credito && r->credito < r->nome && r->nome + 53 < r->bio &&
+             r->bioFim <= r->dica && fabsf(cartao[2][j] - y - r->cartaoFim) < .01f;
+  }
+  CONF(dentro, "130% rolando -90, 0 e +90: bio e \"OK · Filmografia completa\" ficam inteiras dentro da tela (<= 830,77)");
+  CONF(m[2][1].dicaFim <= limite[2] && m[2][2].dicaFim <= limite[2] && m[2][1].encolhe == m[2][2].encolhe,
+       "130% em repouso e rolando +90: o bloco segue dentro da area segura, com o mesmo encolhimento");
+  CONF(m[2][0].encolhe > m[2][1].encolhe && m[2][0].encolhe <= 330.0f * 4 / 3 * .5f,
+       "130% rolando -90: o cartao encolhe a mais so quando a secao desce (limite = o que resta da tela)");
+  CONF(ordem, "130%: cartao, credito, nome, papel, bio e dica sem sobreposicao nos tres deslocamentos (o cartao encolhe junto)");
 }
 
 static void vaziosFilme(void) {
