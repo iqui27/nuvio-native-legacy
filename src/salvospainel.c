@@ -1,6 +1,7 @@
 #include "sense_movimento.h"
 #include "amigoslista.h"
 #include "ilha.h"
+#include "senseacao.h"
 #include "arteurl.h"
 // Painel "Salvos" — a camada da direita que a tecla AZUL abre. Ver salvospainel.h
 // para o que ele substituiu e por que.
@@ -675,7 +676,7 @@ static int senseHeroCol, senseChip, senseChipCol, senseFootCol, senseSofaCol, se
 // filtro ou "Outra sugestao" (nunca por quadro nem ao voltar de uma ficha).
 // As cartas guardam IDs e textos (copias), nunca ponteiros de CatItem.
 enum { SFMT_NENHUM = -1, SFMT_DESTAQUE = 0, SFMT_DUPLA, SFMT_RETOMAR, SFMT_CLIMAS };
-typedef struct { char imdb[64], titulo[160], meta[96], sinopse[240], arte[512], poster[512], genero[64], clima[48]; int catIdx, min; } SenseCarta;
+typedef struct { char imdb[64], titulo[160], meta[96], sinopse[240], arte[512], poster[512], genero[64], clima[48]; int catIdx, min, prog, temp, ep, restMin; } SenseCarta;
 static SenseCarta senseCartas[3];
 static int senseFmt = SFMT_NENHUM, senseCartasN, senseFmtHist[2] = { -1, -1 }, senseWhy, senseContCol;
 static FarolAchado sensePicks[3];
@@ -798,7 +799,7 @@ static float senseAltLinha(int i) {
   cal = sensePrecisaCalibrar();
   if (cal && i == 2) return SPSENSE_CALIBRAR_H;
   if (senseCartasN > 0 && i == 2 + cal)
-    return senseFmt == SFMT_DESTAQUE ? 404.0f : senseFmt == SFMT_DUPLA ? 402.0f : 395.0f;
+    return senseFmt == SFMT_DESTAQUE ? 404.0f : senseFmt == SFMT_DUPLA || senseFmt == SFMT_RETOMAR ? 402.0f : 395.0f;
   if (i == senseNLinhas() - 2) return 46.0f;
   return 65.0f;
 }
@@ -931,6 +932,34 @@ static void senseCompor(int outra) {
       }
     }
     (void)a0;
+  }
+  // Retomar (D8-13): so com a janela explicita da sessao; dois episodios de
+  // series diferentes em andamento (0 < progresso < 100) cujo restante cabe
+  // nela (em segundos). Sem um par, o formato nao existe.
+  { int jan = senseacao_janela_segundos();
+    if (jan > 0) {
+      int r, nf = cat_n_fileiras();
+      for (r = 0; r < nf && nC[SFMT_RETOMAR] < 2; r++) {
+        const CatFileira *fl = cat_fileira(r);
+        int i;
+        if (!fl || strcmp(fl->chave, "continue_watching")) continue;
+        for (i = fl->ini; i < fl->ini + fl->n && nC[SFMT_RETOMAR] < 2; i++) {
+          const CatItem *ci = cat_item(i);
+          if (!ci || !ci->imdb[0] || ci->progresso <= 0 || ci->progresso >= 100 || ci->restanteMin <= 0) continue;
+          if (ci->restanteMin * 60 > jan) continue;
+          if (nC[SFMT_RETOMAR] == 1 && !strcmp(cand[SFMT_RETOMAR][0].imdb, ci->imdb)) continue;
+          { SenseCarta *c = &cand[SFMT_RETOMAR][nC[SFMT_RETOMAR]];
+            char m[96];
+            senseCarta(ci, i, 0, c);
+            c->prog = ci->progresso; c->temp = ci->temporada; c->ep = ci->episodio; c->restMin = ci->restanteMin;
+            if (ci->temporada > 0 && ci->episodio > 0) snprintf(m, sizeof m, i18n("T%d E%d   \xc2\xb7   %d min restantes"), ci->temporada, ci->episodio, ci->restanteMin);
+            else snprintf(m, sizeof m, i18n("%d min restantes"), ci->restanteMin);
+            snprintf(c->meta, sizeof c->meta, "%s", m);
+            nC[SFMT_RETOMAR]++; }
+        }
+      }
+      if (nC[SFMT_RETOMAR] < 2) nC[SFMT_RETOMAR] = 0;
+    }
   }
   for (f = 0; f < 4; f++) {
     int mesma = 0;
@@ -3205,6 +3234,11 @@ void spainel_evento(const SDL_Event *e) {
     return;
   }
   if (k == SDLK_DOWN || k == SDLK_UP) { pedCol = 0; alcCol = -1; avisosCol = 0; }
+  // D8-13: as duas retomadas sao uma pilha vertical dentro da linha.
+  if (aba == SP_ABA_SENSE && senseFmt == SFMT_RETOMAR && foco == senseRowCont()) {
+    if (k == SDLK_DOWN && senseContCol == 0 && senseCartasN > 1) { senseContCol = 1; return; }
+    if (k == SDLK_UP && senseContCol == 1) { senseContCol = 0; return; }
+  }
   // Dentro da fileira de contas, cima e baixo SAEM dela (a ordem do D-pad e a
   // do desenho: os tres ladrilhos sao uma linha).
   if ((k == SDLK_DOWN || k == SDLK_UP) && aba == SP_ABA_SOCIAL && foco > 0 && foco < nSocial &&
@@ -5984,6 +6018,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       case SFMT_DESTAQUE: snprintf(pre, sizeof pre, "%s%s", i18n(sauda), nome[0] ? ", " : "."); snprintf(mot, sizeof mot, "%s", i18n("Uma sugestão do Sense para agora.")); break;
       case SFMT_DUPLA:    snprintf(pre, sizeof pre, "%s%s", i18n("Uma escolha difícil"), nome[0] ? ", " : "."); snprintf(mot, sizeof mot, "%s", i18n("Dois filmes que você salvou, do mesmo gênero.")); break;
       case SFMT_CLIMAS:   snprintf(pre, sizeof pre, "%s%s", i18n("Qual é o clima"), nome[0] ? ", " : "?"); snprintf(mot, sizeof mot, "%s", i18n("Três escolhas de gêneros diferentes.")); break;
+      case SFMT_RETOMAR:  snprintf(pre, sizeof pre, i18n("Tem %d minutos%s"), (senseacao_janela_segundos() + 59) / 60, nome[0] ? ", " : "?"); snprintf(mot, sizeof mot, "%s", i18n("Dá tempo de terminar um destes episódios.")); break;
       case -2:            snprintf(pre, sizeof pre, "%s", i18n("Saúde da TV")); nome = ""; break;
       default:            snprintf(pre, sizeof pre, "%s", i18n("O que combina com hoje?")); nome = ""; snprintf(mot, sizeof mot, "%s", i18n("Escolha um destes filtros.")); break;
     }
@@ -5992,7 +6027,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       txt_desenhar_alpha(t1, lx, yc - 89.0f, a);
       if (nome[0]) {
         char nb[96];
-        snprintf(nb, sizeof nb, "%s%s", nome, senseFmt == SFMT_CLIMAS ? "?" : ".");
+        snprintf(nb, sizeof nb, "%s%s", nome, senseFmt == SFMT_CLIMAS || senseFmt == SFMT_RETOMAR ? "?" : ".");
         txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_TITULO, nb, 0xCC, 0xB5, 0xFF, 255, wFull - (float)t1.w), nx, yc - 89.0f, a);
       }
       if (mot[0]) txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, mot, 0xCC, 0xD6, 0xEB, 255, wFull), lx, yc - 35.0f, a); } }
@@ -6268,6 +6303,29 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_T22B, c->titulo, 0xFA, 0xFB, 0xFF, 255, r.w - 36.0f), r.x + 18.0f, r.y + 317.0f, a);
           { char m2[96]; snprintf(m2, sizeof m2, "%s", c->genero);
             txt_desenhar_alpha(txt_linha_corta(TXT_M6_CAP_FORTE, m2, 0xDD, 0xE5, 0xF4, 255, r.w - 36.0f), r.x + 18.0f, r.y + 358.0f, a); }
+        }
+      } else if (senseFmt == SFMT_RETOMAR) {
+        // D8-13 (gMBJy): duas linhas 696x194 (raio 24, branco 4,3 %), vao 14:
+        // cena 237x194, serie 22/700, "T2 E4 · 22 min restantes" #C4CDDF,
+        // progresso 347x6 (#ABC5FF) e o play num disco de 48.
+        for (int k = 0; k < senseCartasN && k < 2; k++) {
+          const SenseCarta *c = &senseCartas[k];
+          GfxRect r = { lx, ry + (float)k * 208.0f, wFull, 194.0f };
+          GfxRect cena = { r.x, r.y, 237.0f, 194.0f };
+          int fc = emRow && senseContCol == k;
+          if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, k);
+          gfx_cor(r, 24.0f / r.h, 1, 1, 1, 0.043f * a);
+          if (fc) { gfx_cor(r, 24.0f / r.h, 0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, a);
+                    spAroFoco(r, 24.0f / r.h, 2.0f, 0xEA / 255.0f, 0xF0 / 255.0f, 1.0f, a); }
+          capaArte(cena, c->arte[0] ? c->arte : c->poster, 16.0f, a);
+          txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_T22B, c->titulo, 0xFA, 0xFB, 0xFF, 255, 360.0f), r.x + 258.0f, r.y + 41.0f, a);
+          txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, c->meta, 0xC4, 0xCD, 0xDF, 255, 360.0f), r.x + 259.0f, r.y + 84.0f, a);
+          { GfxRect tr = { r.x + 259.0f, r.y + 130.0f, 347.0f, 6.0f };
+            gfx_cor(tr, 0.5f, 1, 1, 1, 0.145f * a);
+            gfx_cor((GfxRect){ tr.x, tr.y, tr.w * (float)c->prog / 100.0f, tr.h }, 0.5f, 0xAB / 255.0f, 0xC5 / 255.0f, 1.0f, a); }
+          { GfxRect pb = { r.x + 625.0f, r.y + 72.0f, 48.0f, 48.0f };
+            gfx_cor(pb, 0.5f, 1, 1, 1, 0.082f * a);
+            gfx_icone((GfxRect){ pb.x + 14.0f, pb.y + 14.0f, 20.0f, 20.0f }, "aj_play", 1, 1, 1, a); }
         }
       } else if (senseFmt == SFMT_CLIMAS) {
         for (int k = 0; k < senseCartasN && k < 3; k++) {

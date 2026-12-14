@@ -154,7 +154,9 @@ static int acaoEHero(const SenseBloco *bl);
 static int acaoTemProgresso(const SenseBloco *bl);
 // ESCUTA COMPACTA (Ask Sense pela Dock): enquanto ouve sem texto, nao ha
 // painel nem frase nem botoes; so a faixa de luz dentro da pilula do relogio.
-static int escutaCompacta(void) { return daDock && S.ouvindo && S.est == SENSE_EST_LIVRE && !S.frase[0] && !S.parcial[0]; }
+// SENSE.md 1 (etapa 3): a parcial da voz NAO tira a escuta da pilula; so a
+// edicao (texto digitado em S.frase) abre a superficie expandida.
+static int escutaCompacta(void) { return daDock && S.ouvindo && S.est == SENSE_EST_LIVRE && !S.frase[0]; }
 static float larguraSense(void) {
   // O3-04..06 (QktOE): Escolha 5 em painel de 688 a direita, grade 3x2.
   if (S.est == SENSE_EST_PRONTO && senseacao_escolha5_ativo()) return 688;

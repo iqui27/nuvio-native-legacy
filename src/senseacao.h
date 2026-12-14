@@ -142,6 +142,10 @@ void        senseacao_cancelar(void);
 void        senseacao_limpar(void);
 
 uint64_t    senseacao_pedir(const char *frase);
+// Janela de tempo informada nesta sessao (segundos; 0 = nenhuma ou invalida
+// para o perfil/sessao atuais). So uma frase explicita a define (D8-13).
+int  senseacao_janela_segundos(void);
+void senseacao_janela_definir(int segundos);
 uint64_t    senseacao_pedir_local(SensePedidoLocal pedido);
 void        senseacao_resolver_local(const char *frase, SenseResposta *out);
 SenseEstado senseacao_estado(SenseResposta *out);

@@ -4186,6 +4186,38 @@ uint64_t senseacao_pedir_local(SensePedidoLocal pedido) {
   return gen;
 }
 
+// JANELA DE TEMPO DA SESSAO (SENSE.md 5, D8-13): so de uma frase explicita
+// ("tenho 35 minutos", "got 2 hours", "meia hora"). Fica presa ao perfil e a
+// sessao de origem; trocar de perfil ou de sessao a invalida.
+static int janelaS = 0, janelaPerfil = -1;
+static uint64_t janelaSessao;
+static int janelaDeFrase(const char *norm) {
+  const char *p;
+  if (strstr(norm, "meia hora") || strstr(norm, "half an hour")) return 1800;
+  for (p = norm; *p; p++) {
+    if (*p >= '0' && *p <= '9' && (p == norm || p[-1] < '0' || p[-1] > '9')) {
+      int n = 0;
+      const char *q = p;
+      while (*q >= '0' && *q <= '9' && n < 1000) n = n * 10 + (*q++ - '0');
+      while (*q == ' ') q++;
+      if (n > 0 && n <= 600 && (!strncmp(q, "min", 3))) return n * 60;
+      if (n > 0 && n <= 10 && (!strncmp(q, "h", 1) || !strncmp(q, "hora", 4) || !strncmp(q, "hour", 4))) return n * 3600;
+    }
+  }
+  return 0;
+}
+int senseacao_janela_segundos(void) {
+  int pNow = perfis_ativo ? perfis_ativo() : 0;
+  if (janelaS <= 0) return 0;
+  if (pNow != janelaPerfil || nv_perfil_sessao_ler() != janelaSessao) { janelaS = 0; return 0; }
+  return janelaS;
+}
+void senseacao_janela_definir(int segundos) {
+  janelaS = segundos > 0 ? segundos : 0;
+  janelaPerfil = perfis_ativo ? perfis_ativo() : 0;
+  janelaSessao = nv_perfil_sessao_ler();
+}
+
 uint64_t senseacao_pedir(const char *frase) {
   char limpa[SENSE_FRASE_MAX], norm[SENSE_FRASE_MAX];
   SensePedidoLocal pedLoc;
@@ -4201,6 +4233,7 @@ uint64_t senseacao_pedir(const char *frase) {
   if (!limpa[0]) return 0;
 
   dobrarAscii(limpa, norm, sizeof norm);
+  { int j = janelaDeFrase(norm); if (j > 0) senseacao_janela_definir(j); }
   if (classificarPedidoLocal(limpa, norm, &pedLoc))
     return senseacao_pedir_local(pedLoc);
 
