@@ -4,6 +4,9 @@
 #include "gfx.h"
 #include "text.h"
 #include "sinopse.h"
+#include "farol.h"
+#include "faroltexto.h"
+extern __attribute__((weak)) int senseui_disponivel_pausa(void);
 #include "anim.h"
 #include "layout.h"
 #include "telefoneui.h"
@@ -44,6 +47,8 @@
 #define PAUSAO_BASE      186.0f    // margem inferior da ficha (deixa respiro para a fileira de acoes)
 #define PAUSAO_ACOES_Y   (PAUSAO_BARRA_Y - 72.0f)
 #define PAUSAO_ACOES_H    44.0f
+#define PAUSAO_SENSE_W   728.0f    // V-20 (fNfB1): 96..824
+#define PAUSAO_SENSE_H    52.0f
 #define PAUSAO_LARG      900.0f    // largura da sinopse
 #define PAUSAO_LD_SIN     36.0f    // 23 px x 1,55
 #define PAUSAO_SIN_LINHAS     3
@@ -92,12 +97,18 @@ static int      ambOverride;   // 0 = automatico, 1 = forcar ambiente, -1 = forc
 enum { PAC_RETOMAR = 0, PAC_PERDI, PAC_MARCAR, PAC_CENAS, PAC_AMBIENTE, PAC_N };
 static int acaoLista[PAC_N], nAcoes, acaoIdx;
 static int comFoco, comManual = -1, comAtualVisivel, ultimoNCom;
+// V-20 (fluxo05) / S-26: a linha "Nuvio Sense" abaixo da sinopse. Foco proprio
+// entre o comentario (acima) e a fileira de acoes (abaixo). O texto de contexto
+// vem dos fatos do Farol (engasgos nos ultimos 5 min), lidos 1x por segundo.
+static int senseFoco, senseVisivel, senseParadas;
+static Uint32 senseLidoT;
+int pausao_sense_engasgos(void) { return senseParadas >= 2; }
 static int acaoPendente;
 static int nesteProntoSubida;
 
 static void painelResetInteracao(void) {
   acaoIdx = 0;
-  comFoco = 0;
+  comFoco = 0; senseFoco = 0;
   comManual = -1;
   comAtualVisivel = 0;
   ultimoNCom = 0;
@@ -246,6 +257,7 @@ int pausao_evento(const SDL_Event *e) {
     return PAUSAO_RETOMAR;
   }
 
+  if (senseFoco && (k == SDLK_LEFT || k == SDLK_RIGHT)) return PAUSAO_INTERNO;
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
     int d = (k == SDLK_RIGHT) ? 1 : -1;
     if (comFoco && ultimoNCom > 1) {
@@ -264,6 +276,14 @@ int pausao_evento(const SDL_Event *e) {
   }
 
   if (k == SDLK_UP) {
+    if (!comFoco && !senseFoco && senseVisivel) { senseFoco = 1; return PAUSAO_INTERNO; }
+    if (senseFoco) {
+      if (ultimoNCom > 1) {
+        senseFoco = 0; comFoco = 1;
+        if (comManual < 0 || comManual >= ultimoNCom) comManual = comAtualVisivel % ultimoNCom;
+      }
+      return PAUSAO_INTERNO;
+    }
     if (!comFoco && ultimoNCom > 1) {
       comFoco = 1;
       if (comManual < 0 || comManual >= ultimoNCom) comManual = comAtualVisivel % ultimoNCom;
@@ -275,8 +295,10 @@ int pausao_evento(const SDL_Event *e) {
   if (k == SDLK_DOWN) {
     if (comFoco) {
       comFoco = 0;
+      if (senseVisivel) senseFoco = 1;
       return PAUSAO_INTERNO;
     }
+    if (senseFoco) { senseFoco = 0; return PAUSAO_INTERNO; }
     visivel = 0;
     desdeQuando = 0;
     painelResetInteracao();
@@ -284,6 +306,7 @@ int pausao_evento(const SDL_Event *e) {
   }
 
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+    if (senseFoco) return e->key.repeat ? PAUSAO_INTERNO : PAUSAO_SENSE;
     if (comFoco && ultimoNCom > 1) {
       passoComentario(1);
       return PAUSAO_INTERNO;
@@ -364,7 +387,9 @@ static void ponteiroFicha(int a, int b) { (void)a; (void)b; }
 // foco. Sem `ativar` proprio o clique vira um OK sintetico (ponteiro.c) e o
 // painel disparava a acao focada — "Marcar cena" em vez de voltar a tocar.
 static void ponteiroFichaRetomar(int a, int b) { (void)a; (void)b; if (visivel) acaoPendente = PAUSAO_RETOMAR; }
-static void ponteiroAcaoFocar(int idx, int b) { (void)b; if (visivel && idx >= 0 && idx < nAcoes) { acaoIdx = idx; comFoco = 0; } }
+static void ponteiroAcaoFocar(int idx, int b) { (void)b; if (visivel && idx >= 0 && idx < nAcoes) { acaoIdx = idx; comFoco = 0; senseFoco = 0; } }
+static void ponteiroSenseFocar(int idx, int b) { (void)idx; (void)b; if (visivel) { senseFoco = 1; comFoco = 0; } }
+static void ponteiroSenseAtivar(int idx, int b) { (void)idx; (void)b; if (visivel) { senseFoco = 1; comFoco = 0; acaoPendente = PAUSAO_SENSE; } }
 static void ponteiroAcaoAtivar(int idx, int b) {
   int ac;
   (void)b;
@@ -538,6 +563,9 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
   nCom = comProntos ? pausacom_n() : 0;
   ultimoNCom = nCom;
   if (nCom <= 1) { comFoco = 0; comManual = -1; }
+  senseVisivel = senseui_disponivel_pausa ? senseui_disponivel_pausa() : 1;
+  if (!senseVisivel) senseFoco = 0;
+  if (senseVisivel) alt += 16.0f + PAUSAO_SENSE_H;
   if (nCom > 0) alt += 16.0f + PAUSAO_COM_H;
   if (temCast) alt += 28.0f + 18.0f + 14.0f + PAUSAO_CARTA_H;
   // Escala de interface/texto grande encolhe a tela virtual (escala.h): a ficha
@@ -571,6 +599,50 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     sinopse_bloco_corta(TXT_DET_META2, sin, 243, 242, 239, PAUSAO_X, y, PAUSAO_LARG,
                     PAUSAO_LD_SIN, a * 0.78f, PAUSAO_SIN_LINHAS);
     y += hSin;
+  }
+
+  // NUVIO SENSE (V-20): pilula de 728 x 52 com o orbe, a marca, o contexto
+  // (ponto ambar quando ha engasgo) e o chevron. Foco = preenchimento claro;
+  // o aro so com Contorno do vidro (plrui_pilula_foco ja segue o ajuste).
+  if (senseVisivel) {
+    GfxRect sp;
+    char ctx[160];
+    int fo = visivel && senseFoco;
+    if (!senseLidoT || agora - senseLidoT > 1000u) {
+      FarolFatos ff;
+      memset(&ff, 0, sizeof ff);
+      farol_fatos_ler(&ff);
+      senseParadas = ff.paradas5min;
+      senseLidoT = agora ? agora : 1;
+    }
+    if (senseParadas >= 2)
+      snprintf(ctx, sizeof ctx, i18n("A reprodução engasgou %d vezes em 5 minutos"), senseParadas);
+    else snprintf(ctx, sizeof ctx, "%s", i18n("Pergunte sobre este episódio"));
+    y += 16.0f;
+    sp = (GfxRect){ PAUSAO_X, y, PAUSAO_SENSE_W, PAUSAO_SENSE_H };
+    if (fo) plrui_pilula_foco(sp, a);
+    else {
+      gfx_cor(sp, 0.5f, 0x0E / 255.0f, 0x14 / 255.0f, 0x2A / 255.0f, 0.62f * a);
+      gfx_anel(sp, 0.5f, 1.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, 0.28f * a);
+    }
+    { GfxRect orbe = { sp.x + 18.0f, sp.y + (sp.h - 28.0f) * 0.5f, 28.0f, 28.0f };
+      if (!gfx_sense_fluxo(orbe, 14.0f, ajustes_animacoes_reduzidas() ? 0.0f : (float)agora * 0.0006f, 1, a))
+        gfx_cor(orbe, 0.5f, 0.42f, 0.50f, 0.98f, a); }
+    { int tinta = fo ? plrui_tinta() : 243;
+      TxtLinha lm = txt_linha(TXT_G21B, i18n(FT_SENSE_MARCA), tinta, tinta, tinta, 255);
+      float x = sp.x + 18.0f + 28.0f + 12.0f;
+      txt_desenhar_alpha(lm, x, sp.y + (sp.h - (float)lm.h) * 0.5f, a);
+      x += (float)lm.w + 14.0f;
+      if (senseParadas >= 2) {
+        gfx_cor((GfxRect){ x, sp.y + sp.h * 0.5f - 3.0f, 6.0f, 6.0f }, 0.5f, 0.98f, 0.66f, 0.25f, a);
+        x += 6.0f + 10.0f;
+      }
+      { TxtLinha lc = txt_linha_corta(TXT_G18R, ctx, tinta, tinta, tinta, 255, sp.x + sp.w - 52.0f - x);
+        txt_desenhar_alpha(lc, x, sp.y + (sp.h - (float)lc.h) * 0.5f, a * (fo ? 1.0f : 0.82f)); }
+      gfx_icone((GfxRect){ sp.x + sp.w - 38.0f, sp.y + (sp.h - 18.0f) * 0.5f, 18.0f, 18.0f },
+                "pl_chevron-right", tinta / 255.0f, tinta / 255.0f, tinta / 255.0f, a * 0.9f); }
+    if (visivel) ponteiro_alvo(sp.x, sp.y, sp.w, sp.h, ponteiroSenseFocar, ponteiroSenseAtivar, 0, 0);
+    y += PAUSAO_SENSE_H;
   }
 
   // COMENTARIO DO TRAKT: um por vez, o cartao tem altura fixa (duas linhas) para
@@ -743,7 +815,7 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     }
     soIcones = tot > maxAx - PAUSAO_X;
     for (i = 0; i < nAcoes; i++) {
-      int ac = acaoLista[i], focado = visivel && !comFoco && i == acaoIdx;
+      int ac = acaoLista[i], focado = visivel && !comFoco && !senseFoco && i == acaoIdx;
       int tinta = focado ? plrui_tinta() : 243;
       float pw = soIcones ? (18.0f + 20.0f + 18.0f) : pws[i];
       GfxRect rp = { ax, yA, pw, PAUSAO_ACOES_H };

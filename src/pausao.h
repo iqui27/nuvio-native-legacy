@@ -60,7 +60,8 @@ enum { PAUSAO_LIVRE = 0,       // nao consumiu: trate a tecla normalmente
        PAUSAO_PERDI = 3,       // abre "O que eu perdi?" na ilha mantendo a pausa
        PAUSAO_MARCAR_CENA = 4, // marca cena atual ou envia no segundo toque
        PAUSAO_CENAS = 5,       // abre lista de cenas marcadas na ilha
-       PAUSAO_INTERNO = 6 };   // tratado dentro do painel (mantem o painel de pe)
+       PAUSAO_INTERNO = 6,     // tratado dentro do painel (mantem o painel de pe)
+       PAUSAO_SENSE = 7 };     // V-20/S-26: abre o Nuvio Sense sobre a pausa   // tratado dentro do painel (mantem o painel de pe)
 
 // Uma vez por quadro, ANTES do desenho. `podeSubir` e a traducao de
 // canShowPauseOverlay (:7299) e quem a monta e o player, que e o unico que sabe
@@ -89,6 +90,9 @@ void pausao_dispensar(void);
 
 // So chame com o painel de pe. Ver o enum acima.
 int  pausao_evento(const SDL_Event *e);
+// V-20: 1 = havia engasgos recentes quando o painel montou a linha do Sense
+// (o player abre a pergunta de diagnostico em vez do Sense vazio).
+int  pausao_sense_engasgos(void);
 // Acao disparada por ponteiro/toque nas pilulas do painel (retorna 0 ou PAUSAO_*).
 int  pausao_consumir_acao(void);
 

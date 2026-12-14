@@ -1785,6 +1785,7 @@ void cat_apontar_episodio(int indice, int temporada, int episodio) {
 static void aplicarUm(int indice, double posSeg, double durSeg, int temporada, int episodio) {
   itens[indice].progresso = (int)(100.0 * posSeg / durSeg);
   itens[indice].restanteMin = (int)((durSeg - posSeg) / 60.0 + 0.5);
+  itens[indice].restanteSeg = (int)((durSeg - posSeg) + 0.999);
   apontarEpisodio(indice, temporada, episodio);
 }
 
@@ -1907,6 +1908,7 @@ static void apontarEm(CatItem *v, int i, int temporada, int episodio) {
 static void aplicarUmEm(CatItem *v, int i, double posSeg, double durSeg, int temporada, int episodio) {
   v[i].progresso = (int)(100.0 * posSeg / durSeg);
   v[i].restanteMin = (int)((durSeg - posSeg) / 60.0 + 0.5);
+  v[i].restanteSeg = (int)((durSeg - posSeg) + 0.999);
   apontarEm(v, i, temporada, episodio);
 }
 
@@ -1972,6 +1974,7 @@ static void espalharEm(CatItem *v, int m, const unsigned char *origem) {
     if (melhor < 0) continue;
     v[j].progresso   = v[melhor].progresso;
     v[j].restanteMin = v[melhor].restanteMin;
+    v[j].restanteSeg = v[melhor].restanteSeg;
     v[j].retomadoMs  = v[melhor].retomadoMs;
     apontarEm(v, j, v[melhor].temporada, v[melhor].episodio);
     v[j].tvdbEp = v[melhor].tvdbEp;
@@ -2212,6 +2215,7 @@ static void zerarUm(int indice) {
   // a linha "T1, E8 · 16 min" desenhada sobre um card sem barra.
   itens[indice].progresso   = 0;
   itens[indice].restanteMin = 0;
+  itens[indice].restanteSeg = 0;
   itens[indice].temporada   = 0;
   itens[indice].episodio    = 0;
   mudou();

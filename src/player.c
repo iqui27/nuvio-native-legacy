@@ -5551,6 +5551,16 @@ static void perdiResetarSessao(void) {
   perdiUltPos = -1.0; perdiAssentaAte = 0;
   if (!++perdiSessao) perdiSessao = 1;
 }
+// S-26/S-27: o Nuvio Sense abre POR CIMA da pausa. A reproducao continua
+// pausada; Voltar fecha o Sense e o painel volta com o foco na linha dele.
+// Com engasgos recentes a pergunta de diagnostico ja vai pronta.
+extern void senseui_abrir(int iniciarOuvindo);
+extern void senseui_abrir_frase(const char *frase);
+static void senseDaPausa(void) {
+  if (pausao_sense_engasgos()) senseui_abrir_frase(i18n("Por que a reprodução está engasgando?"));
+  else senseui_abrir(0);
+}
+
 static void perdiAbrir(void) {
   static const LegendaDocumentoInfo info = {0};
   const CatItem *c = item();
@@ -7343,6 +7353,7 @@ void player_evento(const SDL_Event *e) {
     if (r == PAUSAO_PERDI) { perdiAbrir(); return; }
     if (r == PAUSAO_MARCAR_CENA) { if (!e->key.repeat) pedMarcarCena = 1; return; }
     if (r == PAUSAO_CENAS) { cenasAbrirLista(); return; }
+    if (r == PAUSAO_SENSE) { senseDaPausa(); return; }
   }
   if (!ehCanal() && audioext_tocando()) {
     int sc = (int)e->key.keysym.scancode;
@@ -8621,7 +8632,8 @@ void player_atualizar(float dt, Uint32 agora) {
     if (pa == PAUSAO_RETOMAR) { pausao_dispensar(); alternarTocando(); acordar(); }
     else if (pa == PAUSAO_PERDI) perdiAbrir();
     else if (pa == PAUSAO_MARCAR_CENA) pedMarcarCena = 1;
-    else if (pa == PAUSAO_CENAS) cenasAbrirLista(); }
+    else if (pa == PAUSAO_CENAS) cenasAbrirLista();
+    else if (pa == PAUSAO_SENSE) senseDaPausa(); }
   // Com o painel de pe os controles SAEM de cena. Este ponto ja foi das duas
   // formas: com os controles visiveis o dono achou pior e pediu de volta o
   // comportamento original, com o painel ocupando o rodape sozinho, so que

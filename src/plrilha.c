@@ -286,8 +286,11 @@ static float larguraEsquerdaD21(const PlrPilConteudo *c) {
   return w;
 }
 
+extern __attribute__((weak)) int senseui_ilha_estado(char *txt, size_t tam);
+static int senseNaPilula;
 static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd, PlrPilConteudo *out) {
-  char h[16], fim[RELOGIO_FIM_MAX];
+  char h[16], fim[RELOGIO_FIM_MAX], st[120];
+  int est;
   memset(out, 0, sizeof *out);
   horaAgora(h, sizeof h, fim, sizeof fim, 1);
   out->velCent = velCent;
@@ -300,6 +303,15 @@ static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd, PlrP
     out->pontos = p->pontos;
     out->ponto = p->ponto;
     if (!p->semFim && fim[0]) snprintf(out->fim, sizeof out->fim, "%s", fim);
+  } else if (senseui_ilha_estado && (est = senseui_ilha_estado(st, sizeof st)) > 0 && est != 4) {
+    // I1/I2 NO PLAYER: o pedido recolhido do Sense mora nesta pilula (nunca
+    // uma segunda ilha). Pensando respira; Pronto pede OK; Erro, a nuvem.
+    out->ativa = 1;
+    out->corIcone = 3;
+    snprintf(out->icone, sizeof out->icone, "%s", est == 3 ? "aj_cloud-off" : "aj_sparkle");
+    out->respira = est == 1 && !(anim_politica_reduzida || ajustes_animacoes_reduzidas());
+    if (est == 2) snprintf(out->texto, sizeof out->texto, "%s · OK", st);
+    else if (est == 1) snprintf(out->texto, sizeof out->texto, "%s", st);
   } else if (temEsquerdaOsd && fim[0]) {
     out->ativa = 1;
     snprintf(out->fim, sizeof out->fim, "%s", fim);
@@ -328,6 +340,7 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
   if (c->icone[0]) {
     float cr = 0.953f, cg = 0.949f, cb = 0.937f;
     if (c->corIcone == 1) { cr = 0.910f; cg = 0.659f; cb = 0.294f; }
+    else if (c->corIcone == 3) { cr = 0xA4 / 255.0f; cg = 0xBB / 255.0f; cb = 1.0f; }   /* Sense, nunca o acento */
     else if (c->corIcone == 2) ajustes_acento(&cr, &cg, &cb);
     gfx_icone((GfxRect){ x, yc - 11.0f, 22.0f, 22.0f }, c->icone, cr, cg, cb, a);
     x += 22.0f + 12.0f;
@@ -524,7 +537,9 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
   if (prevVolta && !temPed && ajustes_relogio_ligado()) horaAte = agora + HORA_SEGURA_MS;
   prevVolta = temPed && ped.w > 0.0f && ped.voltaRelogio;
   if (temPed || !ajustes_relogio_ligado()) horaAte = 0;
-  quer = !escondida && (temPed || relA > 0.01f || p0RelA > 0.01f ||
+  { int se = senseui_ilha_estado ? senseui_ilha_estado(NULL, 0) : 0;
+    senseNaPilula = se > 0 && se != 4; }
+  quer = !escondida && (temPed || relA > 0.01f || p0RelA > 0.01f || senseNaPilula ||
                         central_segurar_progresso(agora) > 0.0f ||
                         (horaAte && (int)(horaAte - agora) > 0));
 

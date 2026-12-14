@@ -946,15 +946,16 @@ static void senseCompor(int outra) {
         if (!fl || strcmp(fl->chave, "continue_watching")) continue;
         for (i = fl->ini; i < fl->ini + fl->n && nC[SFMT_RETOMAR] < 2; i++) {
           const CatItem *ci = cat_item(i);
-          if (!ci || !ci->imdb[0] || ci->progresso <= 0 || ci->progresso >= 100 || ci->restanteMin <= 0) continue;
-          if (ci->restanteMin * 60 > jan) continue;
+          int rs = ci ? (ci->restanteSeg > 0 ? ci->restanteSeg : ci->restanteMin * 60) : 0;
+          if (!ci || !ci->imdb[0] || ci->progresso <= 0 || ci->progresso >= 100 || rs <= 0) continue;
+          if (rs > jan) continue;   /* 35 min: 2100 s cabe, 2101 s nao */
           if (nC[SFMT_RETOMAR] == 1 && !strcmp(cand[SFMT_RETOMAR][0].imdb, ci->imdb)) continue;
           { SenseCarta *c = &cand[SFMT_RETOMAR][nC[SFMT_RETOMAR]];
             char m[96];
             senseCarta(ci, i, 0, c);
-            c->prog = ci->progresso; c->temp = ci->temporada; c->ep = ci->episodio; c->restMin = ci->restanteMin;
-            if (ci->temporada > 0 && ci->episodio > 0) snprintf(m, sizeof m, i18n("T%d E%d   \xc2\xb7   %d min restantes"), ci->temporada, ci->episodio, ci->restanteMin);
-            else snprintf(m, sizeof m, i18n("%d min restantes"), ci->restanteMin);
+            c->prog = ci->progresso; c->temp = ci->temporada; c->ep = ci->episodio; c->restMin = (rs + 59) / 60;   /* arredonda para cima so na exibicao */
+            if (ci->temporada > 0 && ci->episodio > 0) snprintf(m, sizeof m, i18n("T%d E%d   \xc2\xb7   %d min restantes"), ci->temporada, ci->episodio, c->restMin);
+            else snprintf(m, sizeof m, i18n("%d min restantes"), c->restMin);
             snprintf(c->meta, sizeof c->meta, "%s", m);
             nC[SFMT_RETOMAR]++; }
         }

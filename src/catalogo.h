@@ -117,6 +117,7 @@ typedef struct {
   // in their provider's numbering; this field is only a proven bridge.
   int  tvdbEp;
   int  restanteMin;
+  int  restanteSeg;      // exato (D8-13 compara a janela do Sense em segundos)
   char nomeEpisodio[120]; // titulo do episodio em andamento, nunca nome do arquivo
   // Temporadas que a serie tem, na ordem. Sai do campo `videos` do Cinemeta,
   // buscado quando o titulo abre. 0 = ainda nao se sabe (ou e filme), e as

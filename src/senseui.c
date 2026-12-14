@@ -588,6 +588,8 @@ int senseui_ilha_estado(char *txt, size_t tam) {
   }
   return 2;
 }
+// V-20: a linha do Sense no painel de pausa some no perfil infantil/seguro.
+int senseui_disponivel_pausa(void) { return !(seguro_perfil_ativo && seguro_perfil_ativo()); }
 void senseui_abrir_dock(void) {
   senseui_abrir(1);
   daDock = 1;
