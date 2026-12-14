@@ -277,6 +277,7 @@ int juntos_controle_anfitriao(int so) { fakeMotor.sala.controleAnf = so; return 
 int juntos_definir_espera(int seg) { fakeMotor.sala.espera = seg; esperaValSet = seg; return 1; }
 int juntos_pedir_pausa(void) { pauseReqCalls++; return 1; }
 void juntos_pedir_celular(void) {}
+void juntos_pedir_celular_para(const char *celId) { (void)celId; }
 void juntos_recusar(const char *id) { (void)id; }
 void juntos_silenciar(const char *de) { (void)de; }
 int juntos_aguarda_fonte(void) { return fakeAguardaFonte; }

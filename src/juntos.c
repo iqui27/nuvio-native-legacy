@@ -2,6 +2,7 @@
 #include "juntos.h"
 #include "nv_ticks.h"
 #include "atividade.h"
+#include "companion.h"
 #include "diario.h"
 #include "discordws.h"
 #include "idioma.h"
@@ -181,6 +182,8 @@ static int buscandoConvites;
 static char vistos[16][40]; static int nVistos;
 // celular
 static char urlCelular[200];
+static char destinoCelular[COMP_ID_MAX];
+static Uint32 pedidoCelularEm;
 static Uint32 urlCelularEm;
 static int lobbyCaiu;
 static Uint32 entrouEm;   // primeiro "conectado" desta sala (para o feed)
@@ -227,8 +230,13 @@ const char *juntos_codigo(void) {
   return codigo;
 }
 int juntos_precisa_auth(void) { return salaFalhou == 2; }
-const char *juntos_url_celular(void) { return urlCelular; }
-Uint32 juntos_url_celular_em(void) { return urlCelular[0] ? urlCelularEm : 0u; }
+const char *juntos_bilhete_celular(const char **celId) {
+  *celId = destinoCelular[0] ? destinoCelular : NULL;
+  return urlCelular;
+}
+// O QR da gaveta só pode reutilizar um código de uso geral.
+const char *juntos_url_celular(void) { return destinoCelular[0] ? "" : urlCelular; }
+Uint32 juntos_url_celular_em(void) { return juntos_url_celular()[0] ? urlCelularEm : 0u; }
 int juntos_conexao_caiu(void) { return lobbyCaiu; }
 int juntos_reconectando(void) { return fase == JF_RECONECTANDO && !lobbyCaiu; }
 static void fecharWs(void);
@@ -333,7 +341,8 @@ static void zerar(void) {
   temMotor = salaFalhou = 0;
   repetirSalaEm = 0;
   salaId[0] = codigo[0] = bilhete[0] = tituloSala[0] = urlCelular[0] = 0;
-  urlCelularEm = 0;
+  urlCelularEm = pedidoCelularEm = 0;
+  destinoCelular[0] = 0;
   caiuEm = 0;
   proxConexao = 0;
   atrasoConexao = 0;
@@ -619,12 +628,21 @@ int juntos_definir_espera(int seg) {
 
 int juntos_pedir_pausa(void) { return temMotor ? jsm_pedir_pausa(&motor) : -1; }
 
-void juntos_pedir_celular(void) {
-  urlCelular[0] = 0;
+void juntos_pedir_celular_para(const char *celId) {
+  // A sala responde só com o código. Preserve o destinatário enquanto o
+  // pedido individual estiver pendente, mesmo que a gaveta peça outro QR.
+  Uint32 agora = SDL_GetTicks();
+  if (destinoCelular[0] && !urlCelular[0] && (Uint32)(agora - pedidoCelularEm) < 10000u) return;
+  urlCelular[0] = destinoCelular[0] = 0;
   urlCelularEm = 0;
   // Perfil infantil: chat livre desligado (o responsavel liga em outro lugar).
-  if (temMotor) jsm_pedir_celular(&motor, perfil_infantil_ativo() ? 0 : 1);
+  if (temMotor && jsm_pedir_celular(&motor, perfil_infantil_ativo() ? 0 : 1) > 0 && celId) {
+    snprintf(destinoCelular, sizeof destinoCelular, "%s", celId);
+    pedidoCelularEm = agora;
+  }
 }
+
+void juntos_pedir_celular(void) { juntos_pedir_celular_para(NULL); }
 
 void juntos_perfil_trocado(void) {
   // A pessoa e o perfil: trocar de perfil e sair da sala (plano 9).

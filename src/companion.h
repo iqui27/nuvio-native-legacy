@@ -254,7 +254,7 @@ int  companion_revogar(const char *celId);
 
 /* Actions & Watch Together bridge */
 int  companion_chamar_celular(const char *celId, const char *motivo);
-int  companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel);
+int  companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel, const char *celId);
 
 /* UI Queries & Events */
 int  companion_conectado_n(void);

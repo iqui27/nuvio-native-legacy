@@ -889,7 +889,10 @@ int main(void) {
   assert(strstr(mkUltimoPushBody, "\"motivo\":\"chamar_busca\"") != NULL);
 
   /* 7. Watch Together bridge sends sala_bilhete on WS. */
-  assert(companion_enviar_bilhete_sala("SALA99", "771122") == 1);
+  assert(companion_enviar_bilhete_sala("SALA99", "771122", "cel1") == 1);
+  assert(mkWsAtual->txN > 0 && strstr(mkWsAtual->tx[mkWsAtual->txN - 1], "\"celId\":\"cel1\""));
+  assert(companion_enviar_bilhete_sala("SALA99", "883344", NULL) == 1);
+  assert(!strstr(mkWsAtual->tx[mkWsAtual->txN - 1], "\"celId\""));
 
   /* 8. Restart TV with companion-ativo.txt == "1" -> auto-connects WS! */
   companion_encerrar();
@@ -1167,7 +1170,7 @@ int companion_chamar_celular(const char *celId, const char *motivo) {
   snprintf(uiUltMotivo, sizeof uiUltMotivo, "%s", motivo ? motivo : "");
   return 1;
 }
-int companion_enviar_bilhete_sala(const char *s, const char *c) { (void)s; (void)c; return 1; }
+int companion_enviar_bilhete_sala(const char *s, const char *c, const char *id) { (void)s; (void)c; (void)id; return 1; }
 int companion_conectado_n(void) { return uiNDisps; }
 int companion_digitando_nome(char *dst, size_t n) { (void)dst; (void)n; return 0; }
 int companion_pegar_busca(char *dst, size_t n) { (void)dst; (void)n; return 0; }

@@ -274,7 +274,13 @@ int juntos_encerrar(void) { encerrarCalls++; return 1; }
 int juntos_controle_anfitriao(int so) { fakeMotor.sala.controleAnf = so; return 1; }
 int juntos_definir_espera(int seg) { fakeMotor.sala.espera = seg; return 1; }
 int juntos_pedir_pausa(void) { return 1; }
+static char fakeDestino[COMP_ID_MAX];
+const char *juntos_bilhete_celular(const char **celId) {
+  *celId = fakeDestino[0] ? fakeDestino : NULL;
+  return fakeUrlCelular;
+}
 void juntos_pedir_celular(void) {
+  fakeDestino[0] = 0;
   pedirCelularCalls++;
   if (aguardarCodigo) {
     fakeUrlCelular[0] = 0;
@@ -284,9 +290,13 @@ void juntos_pedir_celular(void) {
   snprintf(fakeUrlCelular, sizeof fakeUrlCelular, "https://nuvio.app/j/%u", pedirCelularCalls);
   fakeUrlCelularEm = fakeClock ? fakeClock : 1u;
 }
-int companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel) {
+void juntos_pedir_celular_para(const char *celId) {
+  juntos_pedir_celular();
+  snprintf(fakeDestino, sizeof fakeDestino, "%s", celId);
+}
+int companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel, const char *celId) {
   bilhetesEnviados++;
-  return comp_motor_gerar_sala_bilhete_json(salaId, codigoCel, NULL, bilheteSala, sizeof bilheteSala);
+  return comp_motor_gerar_sala_bilhete_json(salaId, codigoCel, celId, bilheteSala, sizeof bilheteSala);
 }
 void juntos_recusar(const char *id) { (void)id; }
 void juntos_silenciar(const char *de) { (void)de; }
@@ -379,6 +389,7 @@ static void resetFixture(void) {
   comecarCalls = 0; encerrarCalls = 0; sairCalls = 0; pedirCelularCalls = 0;
   tentarReconCalls = 0; codeEnters = 0; fakeCaiu = 0; fakeReconectando = 0;
   fakeUrlCelular[0] = 0; fakeUrlCelularEm = 0;
+  fakeDestino[0] = 0;
   aguardarCodigo = bilhetesEnviados = 0;
   bilheteSala[0] = 0;
   fakeHasPerfil = 0; memset(&fakePerfilData, 0, sizeof fakePerfilData);
@@ -505,13 +516,14 @@ static void test_invite_player(void) {
   juntosui_sala_fechou();
   fakeJuntosAtivo = fakeJuntosNoPlayer = 1;
   fakeMotor.sala.rel.estado = JSE_TOCANDO;
-  fakeCompN = 1;
+  fakeCompN = 2;
   fakeComps[0] = (CompDispositivo){ .celId = "cel-1", .nome = "Ana", .online = 1 };
+  fakeComps[1] = (CompDispositivo){ .celId = "cel-2", .nome = "Bruno", .online = 1 };
   aguardarCodigo = 1;
   assert(!juntos_url_celular()[0]);
   juntosui_abrir_convidar_player();
   assert(compChamarCalls == 1 && camada == CAMADA_NADA && !mostrarQr && !qrPendente);
-  assert(pedirCelularCalls == 1);
+  assert(pedirCelularCalls == 1 && !strcmp(fakeCompChamado, "cel-1"));
   assert(!strcmp(avisoEvento.chave, "celular"));
   assert(!strcmp(avisoEvento.texto, "Enviado para o celular de Andre"));
   assert(avisoEvento.ate == agoraUlt + 3500u);
@@ -530,6 +542,8 @@ static void test_invite_player(void) {
   assert(bilhetesEnviados == 1 && pedirCelularCalls == 1);
   assert(strstr(bilheteSala, "\"codigoCel\":\"ABCD1234\""));
   printf("BILHETE %s\n", bilheteSala);
+  fflush(stdout);
+  assert(strstr(bilheteSala, "\"celId\":\"cel-1\""));
   aguardarCodigo = 0;
 
   avisoEvento = (AvisoSala){0};

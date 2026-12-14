@@ -2122,14 +2122,14 @@ int companion_chamar_celular(const char *celId, const char *motivo) {
   return 1;
 }
 
-int companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel) {
+int companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel, const char *celId) {
   char wsMsg[384];
   int ok = 0;
   if (!G.iniciado || !salaId || !salaId[0] || !codigoCel || !codigoCel[0]) return 0;
 
   pthread_mutex_lock(&G.mtx);
   if (!G.motor.restrito &&
-      comp_motor_gerar_sala_bilhete_json(salaId, codigoCel, NULL, wsMsg, sizeof wsMsg)) {
+      comp_motor_gerar_sala_bilhete_json(salaId, codigoCel, celId, wsMsg, sizeof wsMsg)) {
     if (G.ws && G.motor.wsAberto) {
       ok = (dws_enviar(G.ws, wsMsg) == 0);
     } else if (quer_canal_locked()) {

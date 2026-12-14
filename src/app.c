@@ -8290,7 +8290,8 @@ static void compPassoSala(Uint32 agora) {
     compPediuSala = 0;
 
   {
-    const char *url = juntos_url_celular();
+    const char *celId;
+    const char *url = juntos_bilhete_celular(&celId);
     const char *sid = juntos_id();
     if (url && url[0] && sid && sid[0] && strcmp(url, compUltSalaUrl) != 0) {
       const char *p = strstr(url, sid);
@@ -8298,7 +8299,7 @@ static void compPassoSala(Uint32 agora) {
         const char *cod = p + strlen(sid);
         if (cod[0] && (compPediuSala || companion_conectado_n() > 0)) {
           compCopiar(compUltSalaUrl, sizeof compUltSalaUrl, url);
-          if (companion_enviar_bilhete_sala(sid, cod) && compPediuSala) {
+          if (companion_enviar_bilhete_sala(sid, cod, celId) && !celId && compPediuSala) {
             compPediuSala = 0;
             ilha_avisar("companion", ILHA_INFO, "aj_smartphone",
                         i18n("Convite enviado ao celular."), 2500u, 0);

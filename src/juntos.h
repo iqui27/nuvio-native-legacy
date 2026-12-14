@@ -67,6 +67,8 @@ int  juntos_precarregando(void); // paused preparation, including scheduled star
 int  juntos_comecar(void);       // "Comecar" no cartao da sala
 int  juntos_encerrar(void);      // anfitriao: "Encerrar sessao"
 void juntos_pedir_celular(void); // pede o codigo do QR; a URL sai em juntos_url_celular
+void juntos_pedir_celular_para(const char *celId); // convite individual do player
+const char *juntos_bilhete_celular(const char **celId); // URL e destinatário do mesmo pedido
 const char *juntos_url_celular(void);   // "" ate a sala responder; vale 10 min
 Uint32 juntos_url_celular_em(void);     // SDL_GetTicks() quando o QR chegou (validade 10 min)
 int  juntos_conexao_caiu(void);         // 1 no lobby congelado sem conexao (T28b)

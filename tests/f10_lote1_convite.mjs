@@ -7,10 +7,16 @@ const bilhete = JSON.parse(readFileSync(0, "utf8"));
 const sala = new TvLogica({ agora: () => 1_000_000 });
 const par = { tvId: "0123456789abcdef0123456789abcdef", conta: "nuvio:acc1" };
 const tv = sala.conectar({ ...par, tipo: "tv", geracao: 1, perfil: 1, inf: 0 });
-const celular = sala.conectar({ ...par, tipo: "cel", celId: "cel-1", escopo: "casa", pendente: 0 });
-assert.ok(tv.ok && celular.ok);
+for (const celId of ["cel-1", "cel-2"]) {
+  const celular = sala.conectar({ ...par, tipo: "cel", celId, escopo: "casa", pendente: 0 });
+  assert.ok(celular.ok);
+}
+assert.ok(tv.ok);
 const { envios } = sala.mensagem(tv.cx, bilhete);
-assert.deepEqual(envios.filter(e => e.para === "cel:cel-1").map(e => e.msg), [
-  { t: "entrar_sala", salaId: "room-f10", url: "/j/room-f10ABCD1234" },
+assert.deepEqual(envios.filter(e => e.msg.t === "entrar_sala"), [
+  { para: "cel:cel-1", msg: { t: "entrar_sala", salaId: "room-f10", url: "/j/room-f10ABCD1234" } },
 ]);
-console.log("PASS: primeiro convite do player → sala_bilhete → entrar_sala");
+// An untargeted ticket still reaches both eligible phones.
+const geral = sala.mensagem(tv.cx, { t: "sala_bilhete", salaId: "room-f10", codigoCel: "EFGH5678" });
+assert.deepEqual(geral.envios.map(e => e.para).sort(), ["cel:cel-1", "cel:cel-2"]);
+console.log("PASS: primeiro convite do player → sala_bilhete → entrar_sala apenas no celular escolhido");

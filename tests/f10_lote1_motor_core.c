@@ -86,6 +86,35 @@ int diario_definir_flags(int perfil, const char *id, int t, int e, long long qua
   (void)perfil; (void)id; (void)t; (void)e; (void)quando; (void)ligar; (void)desligar; return 1;
 }
 
+static void testar_destino_celular(void) {
+  const char *alvo;
+  char escolhido[] = "cel-1";
+  zerar();
+  iniciarMotor();
+  fase = JF_DENTRO;
+  ws = (DiscordWs *)&wsCloseCode;
+  snprintf(webBase, sizeof webBase, "https://nuvio.app/j/");
+  snprintf(salaId, sizeof salaId, "room-f10");
+  jsm_conectou(&motor, 1000);
+  juntos_pedir_celular_para(escolhido);
+  escolhido[4] = '2';
+  juntos_pedir_celular();  // Um QR concorrente não deve transformar o bilhete em envio geral.
+  jsm_receber(&motor, "{\"t\":\"celular\",\"codigo\":\"ABCD1234\"}", 1100);
+  eventos();
+  assert(!strcmp(juntos_bilhete_celular(&alvo), "https://nuvio.app/j/room-f10ABCD1234"));
+  assert(alvo && !strcmp(alvo, "cel-1"));
+  assert(!juntos_url_celular()[0] && !juntos_url_celular_em());
+  juntos_pedir_celular();
+  jsm_receber(&motor, "{\"t\":\"celular\",\"codigo\":\"EFGH5678\"}", 4500);
+  eventos();
+  assert(!strcmp(juntos_bilhete_celular(&alvo), "https://nuvio.app/j/room-f10EFGH5678"));
+  assert(!alvo && juntos_url_celular()[0]);
+  juntos_pedir_celular_para("cel-2");
+  zerar();
+  assert(!juntos_bilhete_celular(&alvo)[0] && !alvo);
+  puts("F10 convite individual, QR geral e saída da sala OK");
+}
+
 // A UI usa juntos_ao_alternar(0) em "Começar sem". O servidor decide quem
 // alcança e por quanto tempo. Aqui verificamos o comando e a reação do motor.
 static void testar_comecar_sem(void) {
@@ -262,6 +291,7 @@ int main(void) {
   juntos_perfil_trocado();
   assert(closedCalls == 1);
 
+  testar_destino_celular();
   testar_comecar_sem();
   puts("ALL PASS: f10_lote1_motor_core (engine T28b/T39/QR timestamp + F-03/F-08/F-12)");
   return 0;

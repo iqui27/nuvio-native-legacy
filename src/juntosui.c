@@ -1068,7 +1068,7 @@ static void enviarParaCelular(void) {
   forcarQr = !enviado;
   if (enviado && conviteSobrePlayer) {
     // O player fecha a gaveta antes do QR. compPassoSala encaminha o novo código.
-    juntos_pedir_celular();
+    juntos_pedir_celular_para(celId);
     enviadoCelular();
   }
 }
