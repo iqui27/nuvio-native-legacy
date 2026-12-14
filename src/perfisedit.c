@@ -139,7 +139,7 @@ typedef struct {
 static _Atomic int pexResultado;
 static _Atomic unsigned pexGeracao;
 static uint64_t pexIdentidade;
-static int pexNovoIndice, pexCriacaoAceita, pexReservaInfantil;
+static int pexNovoIndice, pexCriacaoPendente, pexReservaInfantil;
 static pthread_mutex_t pexTrava = PTHREAD_MUTEX_INITIALIZER;
 #ifdef AJUSTES_TESTE
 static int pexAdiarTeste;
@@ -224,7 +224,7 @@ void perfisedit_abrir(int adicionar) {
   nivelP = 1; nivelV = 0;
   corNova = 0;
   nomeNovo[0] = 0;
-  pexNovoIndice = pexCriacaoAceita = pexReservaInfantil = 0;
+  pexNovoIndice = pexCriacaoPendente = pexReservaInfantil = 0;
   memset(animFocoCor, 0, sizeof animFocoCor);
   memset(animFocoLista, 0, sizeof animFocoLista);
   est = PEX_LISTA;
@@ -277,9 +277,9 @@ static void *fioTarefa(void *u) {
   return NULL;
 }
 
-static void falhaDeEnvio(void) {
+static void falhaAntesDoEnvio(void) {
   est = PEX_ERRO;
-  if (pexCriacaoAceita) return;
+  if (pexCriacaoPendente) return;
   if (pexReservaInfantil && perfis_sessao_travar(perfis_sessao_geracao())) {
     if (perfis_identidade_atual(pexIdentidade) && posDaChave(pexNovoIndice) < 0)
       perfil_infantil_definir(pexNovoIndice, 0);
@@ -312,7 +312,7 @@ static void iniciarTarefa(PexTarefa *t) {
   }
   memset(t->jwt, 0, sizeof t->jwt);
   free(t);
-  falhaDeEnvio();
+  falhaAntesDoEnvio();
 }
 
 static int vagaDaLista(const PerfisPush *lista, int n) {
@@ -326,7 +326,7 @@ static int vagaDaLista(const PerfisPush *lista, int n) {
 
 static void salvar(const char *nome, const char *cor, int remover) {
   PexTarefa *t = calloc(1, sizeof *t);
-  pexNovoIndice = pexCriacaoAceita = pexReservaInfantil = 0;
+  pexNovoIndice = pexCriacaoPendente = pexReservaInfantil = 0;
   if (!t || !perfis_sessao_travar(perfis_sessao_geracao())) {
     free(t);
     est = PEX_ERRO;
@@ -368,7 +368,7 @@ static void concluirEdicao(int repetir) {
   int novo = pexNovoIndice;
   if (novo > 0) {
     // Um push aceito pode deixar a lista anterior em memória se a leitura falhou.
-    pexCriacaoAceita = 1;
+    pexCriacaoPendente = 1;
     pexReservaInfantil = 0;
     uint64_t sessao = perfis_sessao_geracao();
     if (!perfis_sessao_travar(sessao)) { est = PEX_ERRO; return; }
@@ -396,7 +396,7 @@ static void concluirEdicao(int repetir) {
     }
   }
   pexIdentidade = 0;
-  pexNovoIndice = pexCriacaoAceita = 0;
+  pexNovoIndice = pexCriacaoPendente = 0;
   if (!perfis_item_ativo() && perfis_n() > 0) {
     if (perfis_acao(0) == PERFIL_ACAO_ENTRAR) perfis_definir_ativo(perfis_item(0)->indice);
     else perfis_exigir_escolha();
@@ -596,8 +596,8 @@ static void voltar(void) {
     case PEX_COR: est = PEX_ACAO; foco = PEX_MUDAR_COR; break;
     case PEX_CONFIRMA: est = PEX_ACAO; foco = PEX_REMOVER; break;
     case PEX_ERRO:
-      if (pexCriacaoAceita) {
-        pexNovoIndice = pexCriacaoAceita = 0;
+      if (pexCriacaoPendente) {
+        pexNovoIndice = pexCriacaoPendente = 0;
         pexIdentidade = 0;
         if (direto) perfisedit_fechar();
         else voltarLista();
@@ -694,7 +694,7 @@ void perfisedit_evento(const SDL_Event *e) {
       break;
     case PEX_NOVO: eventoNovo(k, ok); break;
     case PEX_ERRO:
-      if (ok && pexCriacaoAceita) concluirEdicao(1);
+      if (ok && pexCriacaoPendente) concluirEdicao(1);
       else if (ok) voltar();
       break;
     case PEX_SALVANDO: break;
@@ -745,7 +745,11 @@ void perfisedit_atualizar(float dt, Uint32 agora) {
   int resultado = atomic_exchange(&pexResultado, 0);
   if (resultado == -2) { perfisedit_fechar(); return; }
   if (resultado < 0) {
-    falhaDeEnvio();
+    // Sem resposta, a criação pode já ter sido aplicada. Mantenha a proteção
+    // da vaga e reconcilie por leitura no OK, sem reenviar a lista.
+    if (pexNovoIndice > 0) pexCriacaoPendente = 1;
+    else pexIdentidade = 0;
+    est = PEX_ERRO;
     return;
   }
   if (resultado) concluirEdicao(0);
@@ -1118,7 +1122,7 @@ static void desenharEspera(GfxRect painel, Uint32 agora, float a) {
   else perfis_ui_spinner(cx, painel.y + 158.5f, agora, ajustes_animacoes_reduzidas(), a);
   unsigned cor = erro ? NV_C_STATUS_RED : NV_C_GLASS_FG_88;
   const char *mensagem = i18n("Salvando...");
-  if (erro) mensagem = pexCriacaoAceita ? i18n("OK para tentar de novo · Voltar para fechar")
+  if (erro) mensagem = pexCriacaoPendente ? i18n("OK para tentar de novo · Voltar para fechar")
                                         : i18n("Não foi possível salvar");
   TxtLinha t = txt_linha_corta_bruta(PERFIS_TXT(BODY_L_STRONG), mensagem,
       GFX_TOK_BYTES(cor), 255, painel.w - 2 * PEX_PAD);

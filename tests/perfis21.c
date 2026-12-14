@@ -159,7 +159,7 @@ static char removerCorpo[256];
 // A lista que o "servidor" tem AGORA: o push anterior valeu.
 static char pushResposta[2048];
 static char locksResposta[2048];
-static int redeCaida;
+static int redeCaida, perderRespostaPush;
 static int pullTentativas, falharProximoPull, reterProximoPull, pullRetido;
 static pthread_cond_t sinalPull = PTHREAD_COND_INITIALIZER;
 
@@ -219,6 +219,11 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
       pushAtualizado[0] = 0;
     }
     pthread_mutex_unlock(&stubTrava);
+    if (perderRespostaPush) {
+      perderRespostaPush = 0;
+      if (status) *status = 0;
+      return NULL;
+    }
     r = "[]";
   } else if (!strcmp(funcao, "sync_delete_profile_data")) {
     snprintf(removerCorpo, sizeof removerCorpo, "%s", corpoJson ? corpoJson : "");
@@ -299,6 +304,18 @@ static void testarCriacaoInfantil(void) {
   assert(aberto && est == PEX_ERRO && !falharGravacaoInfantil);
   assert(!perfil_infantil(2) && !pushTentativas && !pullTentativas && !pushCorpo[0]);
   perfisedit_fechar();
+
+  // O servidor aplicou o push, mas a resposta se perdeu. OK só reconcilia.
+  prepararCriacaoInfantil();
+  perderRespostaPush = 1;
+  ativarNovo(PEX_NV_ADD, 0);
+  aguardarEditor();
+  assert(aberto && est == PEX_ERRO && !perderRespostaPush && !pushAtualizado[0]);
+  assert(pushTentativas == 1 && !pullTentativas && perfis_n() == 1 && perfil_infantil(2));
+  perfisedit_evento(&ok);
+  aguardarEditor();
+  assert(!aberto && pushTentativas == 1 && pullTentativas == 1);
+  assert(perfis_n() == 2 && !strcmp(perfis_item(1)->nome, "Lia") && perfil_infantil(2));
 
   // Push aceito, pull 503. OK repete só o pull e conclui a criação direta.
   criarComFalhaDeLeitura();
