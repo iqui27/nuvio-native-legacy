@@ -25,6 +25,7 @@
 
 #include <ctype.h>
 #include <math.h>
+#include <time.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -90,7 +91,10 @@ typedef enum {
   TARG_IDLE_PAG_ANT,
   TARG_IDLE_PAG_PROX,
   TARG_SUG_IDLE,
-  TARG_SUG_RESP
+  TARG_SUG_RESP,
+  TARG_DIAL,          // O7-01: o mostrador de tempo (no fim: os ids de teste ficam)
+  TARG_DIAL_OK,       // Continuar
+  TARG_DIAL_NOITE     // A noite toda
 } SuiTargTipo;
 
 typedef struct {
@@ -162,11 +166,15 @@ static int acaoTemProgresso(const SenseBloco *bl);
 // painel nem frase nem botoes; so a faixa de luz dentro da pilula do relogio.
 // SENSE.md 1 (etapa 3): a parcial da voz NAO tira a escuta da pilula; so a
 // edicao (texto digitado em S.frase) abre a superficie expandida.
+static int perguntaTempo(const SenseBloco *bl);
+static int cenaTempo(void);
+static void dialLarguras(float w[3]);
 static int escutaCompacta(void) { return daDock && S.ouvindo && S.est == SENSE_EST_LIVRE && !S.frase[0]; }
 static float larguraSense(void) {
   // O3-04..06 (QktOE): Escolha 5 em painel de 688 a direita, grade 3x2.
   if (S.est == SENSE_EST_PRONTO && senseacao_escolha5_ativo()) return 688;
   if (S.est == SENSE_EST_PENSANDO) return 1208;
+  if (S.est == SENSE_EST_PRONTO && cenaTempo()) return 1208;   /* O7-01 */
   if (S.est == SENSE_EST_PRONTO && S.resp.nBlocos == 1) {
     const SenseBloco *b = S.resp.blocos;
     if (b->tipo == SENSE_B_TITULOS) return 1208;
@@ -391,6 +399,7 @@ static float alturaBlocoNovo(const SenseBloco *bl) {
       return h + 21.0f;
     }
     case SENSE_B_PERGUNTA:
+      if (perguntaTempo(bl)) return 44.0f + 368.0f + 16.0f;
       // 4 cartoes + pilula Pular + a nota "You skipped ..." do JJRj8.
       return 9.0f + 2.0f * 120.0f + 16.0f + 20.0f + 56.0f + 40.0f;
     case SENSE_B_DIAG:
@@ -424,11 +433,36 @@ static const char *tituloCena(void) {
 }
 
 // Y onde começa o conteudo depois do titulo da cena (compartilhado).
+// O7-01 (SENSE.md 12, Sense-tempo.html): a pergunta de TEMPO troca a grade
+// pelo mostrador. Reconhecida pelas opcoes (1 h / 2 h / noite).
+static int perguntaTempo(const SenseBloco *bl) {
+  if (!bl || bl->tipo != SENSE_B_PERGUNTA) return 0;
+  for (int k = 0; k < bl->nFatos && k < 4; k++) {
+    const char *r = bl->fatos[k][0];
+    if (strstr(r, "1 h") || strstr(r, "2 h") || strstr(r, "noite") || strstr(r, "night")) return 1;
+  }
+  return 0;
+}
+static int cenaTempo(void) { return S.resp.nBlocos > 0 && perguntaTempo(&S.resp.blocos[0]); }
+// Rascunho x confirmado: o rascunho anda com <- / ->; so Continuar, Pular ou
+// A noite toda gravam. 0 = sem resposta, >0 minutos, -1 sem limite, -2 pulado.
+static int   dialMin = 75, dialResp = 0;
+static float dialMostra = 75.0f, dialDe = 75.0f;
+static Uint32 dialT0;
+static uint64_t dialGer;
+static void dialDefinir(int m) {
+  if (m < 15) m = 15;
+  if (m > 180) m = 180;
+  dialDe = dialMostra;
+  dialMin = m;
+  dialT0 = SDL_GetTicks();
+}
 // O7 (xenpq): a trilha de passos vem ANTES da manchete, que desce 40.
 static int cenaPergunta(void) { return S.resp.nBlocos > 0 && S.resp.blocos[0].tipo == SENSE_B_PERGUNTA; }
 static float conteudoInicioY(void) {
   const char *t = tituloCena();
   float y = SUI_CONT_Y;
+  if (cenaTempo()) return y;   /* O7-01: a manchete mora na coluna do mostrador */
   if (t[0]) y += 44.0f;
   if (cenaPergunta()) y += 40.0f;
   return y;
@@ -969,6 +1003,24 @@ static void construirTargets(float dt) {
           nextRow++;
         }
       } else if (bl->tipo == SENSE_B_PERGUNTA) {
+        if (perguntaTempo(bl)) {
+          /* Sense-tempo.html, base 1920: coluna em x+62, passos 44 abaixo,
+             mostrador 448 a 573 da coluna e 55 acima dos passos, botoes 58. */
+          float cx = SUI_X + 62.0f, base = curY + 44.0f;
+          float dx = cx + 573.0f, dy = base - 55.0f;
+          float by = base + 310.0f;
+          if (S.resp.geracao != dialGer) {
+            dialGer = S.resp.geracao;
+            dialResp = 0; dialMin = 75; dialMostra = dialDe = 75.0f; dialT0 = 0;
+          }
+          addTarget(TARG_DIAL, nextRow, 0, (GfxRect){ dx, dy, 448.0f, 448.0f }, NULL);
+          nextRow++;
+          float w[3]; dialLarguras(w);
+          addTarget(TARG_DIAL_OK, nextRow, 0, (GfxRect){ cx, by, w[0], 58.0f }, NULL);
+          addTarget(TARG_PERGUNTA_PULAR, nextRow, 1, (GfxRect){ cx + w[0] + 14.0f, by, w[1], 58.0f }, NULL);
+          addTarget(TARG_DIAL_NOITE, nextRow, 2, (GfxRect){ cx + w[0] + w[1] + 30.0f, by, w[2], 58.0f }, NULL);
+          nextRow++;
+        } else {
         // Cartoes 2x2 de opcao (xenpq): 408 x 120, vao 16; Pular 56 de altura
         // 20 abaixo. fatos[k][0] rotulo, fatos[k][1] apoio.
         float cw = 408.0f, ch = 120.0f, gap = 16.0f;
@@ -987,6 +1039,7 @@ static void construirTargets(float dt) {
           addTarget(TARG_PERGUNTA_PULAR, nextRow, 0,
                     (GfxRect){ bx, cy0 + 2.0f * ch + gap + 20.0f, wSkip, 56.0f }, NULL);
           nextRow++;
+        }
         }
       } else if (bl->tipo == SENSE_B_DIAG) {
         // V0kx8c: os 3 nos da cadeia sao focaveis (o 1º e o foco esperado
@@ -1644,6 +1697,17 @@ static void acionarTarget(int tIdx) {
     garantirFocoValido();
     return;
   }
+  if (cenaTempo() && (t->tipo == TARG_DIAL || t->tipo == TARG_DIAL_OK || t->tipo == TARG_PERGUNTA_PULAR || t->tipo == TARG_DIAL_NOITE)) {
+    // OK no mostrador = Continuar; Editar tempo devolve ao mostrador.
+    if ((t->tipo == TARG_DIAL_OK || t->tipo == TARG_DIAL) && dialResp > 0 && t->tipo == TARG_DIAL_OK) {
+      dialResp = 0;
+      for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_DIAL) S.foco = i;
+      return;
+    }
+    dialResp = (t->tipo == TARG_DIAL || t->tipo == TARG_DIAL_OK) ? dialMin : t->tipo == TARG_DIAL_NOITE ? -1 : -2;
+    for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_DIAL_OK) S.foco = i;
+    return;
+  }
   if (t->tipo == TARG_PERGUNTA || t->tipo == TARG_PERGUNTA_PULAR) {
     // A motor de pergunta guiada ainda nao existe no backend: o cartao so
     // recebe foco nesta iteracao do layout.
@@ -1785,6 +1849,18 @@ void senseui_evento(const SDL_Event *e) {
     return;
   }
 
+  // O7-01: no mostrador <- / -> mexem no rascunho (sem dar a volta), Baixo
+  // vai a Pular; dos botoes Cima volta ao mostrador.
+  { SuiTargTipo ft = (S.foco >= 0 && S.foco < S.nTargs) ? S.targs[S.foco].tipo : TARG_NENHUM;
+    if (cenaTempo() && ft == TARG_DIAL) {
+      if (k == SDLK_LEFT || k == SDLK_RIGHT) { dialDefinir(dialMin + (k == SDLK_RIGHT ? 15 : -15)); return; }
+      if (k == SDLK_DOWN) { for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_PERGUNTA_PULAR) S.foco = i; return; }
+      if (k == SDLK_UP) return;
+    }
+    if (cenaTempo() && k == SDLK_UP && (ft == TARG_DIAL_OK || ft == TARG_PERGUNTA_PULAR || ft == TARG_DIAL_NOITE)) {
+      for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_DIAL) S.foco = i;
+      return;
+    } }
   if (k == SDLK_UP) { moverFocoVertical(-1); return; }
   if (k == SDLK_DOWN) { moverFocoVertical(1); return; }
   if (k == SDLK_LEFT) { moverFocoHorizontal(-1); return; }
@@ -2251,7 +2327,7 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
 
 // Titulo grande da cena (28/700 branco), sempre no mesmo ponto.
 static void desenharTituloCena(const char *titulo, float a) {
-  if (!titulo || !titulo[0]) return;
+  if (!titulo || !titulo[0] || cenaTempo()) return;
   // Diagnostico usa a manchete Display das pranchas (V0kx8c/wQKcx).
   TxtEstilo papel = (S.resp.nBlocos > 0 && S.resp.blocos[0].tipo == SENSE_B_DIAG)
                     ? TXT_PAPEL_DISPLAY : TXT_PAPEL_TITLE;
@@ -2666,7 +2742,144 @@ static const char *iconePergunta(const char *rot) {
   if (strstr(low, "2 h") || strstr(low, "2h") || strstr(low, "filme") || strstr(low, "movie")) return "aj_circle-help";
   return NULL;
 }
+// O7-01 · mostrador de tempo (Sense-tempo.html). Disco #1C263B de 400, trilho
+// #27334A de 16 no raio 195, 60 marcas, arco ciano -> azul -> lilas do topo no
+// sentido horario (12 intervalos de 15 min = 180 min) e o ponto branco na ponta.
+static void dialHora(int somaMin, char *dst, size_t cap) {
+  time_t t = time(NULL);
+  struct tm tmv;
+  localtime_r(&t, &tmv);
+  int m = (tmv.tm_hour * 60 + tmv.tm_min + somaMin) % 1440;
+  snprintf(dst, cap, "%d:%02d", m / 60, m % 60);
+}
+static void dialCor(float u, float *r, float *g, float *b) {
+  static const float C[3][3] = { { .329f, .961f, 1.0f }, { .439f, .714f, 1.0f }, { .718f, .604f, 1.0f } };
+  int i = u < .55f ? 0 : 1;
+  float k = i == 0 ? u / .55f : (u - .55f) / .45f;
+  if (k < 0) k = 0;
+  if (k > 1) k = 1;
+  *r = C[i][0] + (C[i + 1][0] - C[i][0]) * k;
+  *g = C[i][1] + (C[i + 1][1] - C[i][1]) * k;
+  *b = C[i][2] + (C[i + 1][2] - C[i][2]) * k;
+}
+static void dialPilula(GfxRect r, const char *rot, const char *tecla, int claro, float a) {
+  float rr = .5f;
+  if (claro) gfx_cor(r, rr, 0xF0 / 255.0f, 0xF5 / 255.0f, 1.0f, a);
+  else gfx_cor(r, rr, 1, 1, 1, 0.094f * a);
+  int ti = claro ? 0x10 : 0xF2;
+  TxtLinha tl = txt_linha_bruta(TXT_M6_LABEL, rot, ti, claro ? 0x16 : 0xF6, claro ? 0x24 : 0xFF, 255);
+  float w = (float)tl.w;
+  TxtLinha tk = { 0 };
+  if (tecla) { tk = txt_linha_bruta(TXT_M6_LABEL, tecla, ti, claro ? 0x16 : 0xF6, claro ? 0x24 : 0xFF, 255); w += (float)tk.w + 18.0f; }
+  float x = r.x + (r.w - w) * 0.5f;
+  if (tecla) { txt_desenhar_alpha(tk, x, r.y + (r.h - tk.h) * 0.5f, a); x += (float)tk.w + 18.0f; }
+  txt_desenhar_alpha(tl, x, r.y + (r.h - tl.h) * 0.5f, a);
+}
+static void dialLarguras(float w[3]) {
+  const char *r[3] = { "Continuar", "Pular", "A noite toda" };
+  float minw[3] = { 202.0f, 120.0f, 138.0f };
+  for (int i = 0; i < 3; i++) {
+    float t = (float)txt_largura(TXT_M6_LABEL, i18n(r[i])) + 48.0f + (i == 0 ? (float)txt_largura(TXT_M6_LABEL, "OK") + 18.0f : 0.0f);
+    w[i] = t > minw[i] ? t : minw[i];
+  }
+}
+static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
+  int passo = 1, total = 3;
+  float cx = SUI_X + 62.0f, base = curY + 44.0f;
+  const SuiTarg *td = NULL;
+  int fDial = 0, fOk = 0, fPular = 0, fNoite = 0;
+  for (int i = 0; i < S.nTargs; i++) {
+    const SuiTarg *t = &S.targs[i];
+    int f = i == S.foco;
+    if (t->tipo == TARG_DIAL) { td = t; fDial = f; }
+    else if (t->tipo == TARG_DIAL_OK) fOk = f;
+    else if (t->tipo == TARG_PERGUNTA_PULAR) fPular = f;
+    else if (t->tipo == TARG_DIAL_NOITE) fNoite = f;
+    if (t->tipo == TARG_DIAL || t->tipo == TARG_DIAL_OK || t->tipo == TARG_PERGUNTA_PULAR || t->tipo == TARG_DIAL_NOITE)
+      registrarAlvoRecorte(i, t->r);
+  }
+  if (bl->acaoValor[0]) sscanf(bl->acaoValor, "%d,%d", &passo, &total);
+  if (total < 1) total = 3;
+  { float x = cx;
+    for (int i = 0; i < total; i++) {
+      if (i < passo) gfx_cor((GfxRect){ x, base, 24.0f, 6.0f }, .5f, i + 1 == passo ? 1.0f : .64f, i + 1 == passo ? 1.0f : .73f, 1.0f, .95f * a);
+      else gfx_cor((GfxRect){ x, base, 24.0f, 6.0f }, .5f, 1, 1, 1, .22f * a);
+      x += 28.0f;
+    }
+    char pb[64];
+    snprintf(pb, sizeof pb, i18n("Passo %d de %d"), passo, total);
+    TxtLinha tp = txt_linha_bruta(TXT_PAPEL_BODY, pb, GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
+    txt_desenhar_alpha(tp, x + 10.0f, base + 3.0f - tp.h * 0.5f, a); }
+  txt_bloco_corta_bruto(TXT_NOV_TITULO, bl->cabecalho, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY),
+                        cx, base + 50.0f, 470.0f, 60.0f, a, 2);
+  txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, i18n("Use as setas esquerda e direita para ajustar de 15 em 15 minutos."),
+                        0xC3, 0xCF, 0xE9, cx, base + 228.0f, 470.0f, 30.0f, a * .92f, 2);
+  if (dialResp) {
+    char d[120], h[16];
+    if (dialResp > 0) { dialHora(dialResp, h, sizeof h); snprintf(d, sizeof d, i18n("✓ %d minutos · até %s"), dialResp, h); }
+    else if (dialResp == -1) snprintf(d, sizeof d, "%s", i18n("✓ A noite toda, sem limite"));
+    else snprintf(d, sizeof d, "%s", i18n("✓ Pergunta de tempo pulada"));
+    TxtLinha td2 = txt_linha_bruta(TXT_PAPEL_BODY_L, d, 0x99, 0xE7, 0xFF, 255);
+    txt_desenhar_alpha(td2, cx, base + 262.0f, a);
+  }
+  { float w[3]; dialLarguras(w);
+    dialPilula((GfxRect){ cx, base + 310.0f, w[0], 58.0f }, i18n(dialResp > 0 ? "Editar tempo" : "Continuar"),
+               dialResp > 0 ? NULL : "OK", fOk || fDial, a);
+    dialPilula((GfxRect){ cx + w[0] + 14.0f, base + 310.0f, w[1], 58.0f }, i18n("Pular"), NULL, fPular, a);
+    dialPilula((GfxRect){ cx + w[0] + w[1] + 30.0f, base + 310.0f, w[2], 58.0f }, i18n("A noite toda"), NULL, fNoite, a); }
+  if (!td) return;
+  { /* rascunho animado: 240 ms cubico desde a posicao visivel */
+    float u = (ajustes_animacoes_reduzidas() || !dialT0) ? 1.0f : (float)(SDL_GetTicks() - dialT0) / 240.0f;
+    if (u > 1.0f) u = 1.0f;
+    dialMostra = dialDe + ((float)dialMin - dialDe) * (1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u)); }
+  GfxRect D = td->r;
+  float ox = D.x + 224.0f, oy = D.y + 224.0f;
+  gfx_cor((GfxRect){ ox - 200.0f, oy - 200.0f, 400.0f, 400.0f }, .5f, 0x1C / 255.0f, 0x26 / 255.0f, 0x3B / 255.0f, a);
+  gfx_arco((GfxRect){ ox - 203.0f, oy - 203.0f, 406.0f, 406.0f }, 16.0f, 0.0f, 1.0f, 0x27 / 255.0f, 0x33 / 255.0f, 0x4A / 255.0f, a);
+  for (int i = 0; i < 60; i++) {
+    int maior = i % 5 == 0;
+    float w = maior ? 3.0f : 2.0f, h = maior ? 14.0f : 6.0f;
+    gfx_girar((float)i * 6.2831853f / 60.0f, ox, oy);
+    if (maior) gfx_cor((GfxRect){ ox - w * .5f, oy - 179.0f, w, h }, 0, 0xD0 / 255.0f, 0xDD / 255.0f, 0xF8 / 255.0f, a);
+    else gfx_cor((GfxRect){ ox - w * .5f, oy - 179.0f, w, h }, 0, 0x65 / 255.0f, 0x71 / 255.0f, 0x8C / 255.0f, a);
+    gfx_sem_girar();
+  }
+  { float frac = dialMostra / 180.0f;
+    const int N = 24;
+    GfxRect ar = { ox - 203.0f, oy - 203.0f, 406.0f, 406.0f };
+    gfx_arco((GfxRect){ ar.x - 6, ar.y - 6, ar.w + 12, ar.h + 12 }, 28.0f, 0.0f, frac, .41f, .61f, 1.0f, .12f * a);
+    /* gradiente sem emenda: camadas que nascem todas no topo, da mais longa
+       (cor do fim) para a mais curta (cor do comeco) */
+    for (int k = N; k >= 1; k--) {
+      float cr, cg, cb;
+      dialCor((float)(k - 1) / (N - 1), &cr, &cg, &cb);
+      gfx_arco(ar, 16.0f, 0.0f, frac * (float)k / N, cr, cg, cb, a);
+    }
+    float ang = frac * 6.2831853f;
+    float px = ox + sinf(ang) * 195.0f, py = oy - cosf(ang) * 195.0f;
+    gfx_cor((GfxRect){ px - 14.0f, py - 14.0f, 28.0f, 28.0f }, .5f, 1, 1, 1, a);
+    gfx_cor((GfxRect){ px - 6.0f, py - 6.0f, 12.0f, 12.0f }, .5f, 0x73 / 255.0f, 0x8A / 255.0f, 1.0f, a); }
+  { char hb[16], ab[48], hm[16];
+    snprintf(hb, sizeof hb, "%d:%02d", dialMin / 60, dialMin % 60);
+    dialHora(dialMin, hm, sizeof hm);
+    snprintf(ab, sizeof ab, i18n("Até %s"), hm);
+    TxtLinha th = txt_linha_bruta(TXT_SENSE_DIAL, hb, 255, 255, 255, 255);
+    TxtLinha ta = txt_linha_bruta(TXT_PAPEL_BODY_L, ab, 0xC3, 0xCF, 0xE9, 255);
+    txt_desenhar_alpha(th, ox - th.w * .5f, oy - th.h * .5f - 22.0f, a);
+    txt_desenhar_alpha(ta, ox - ta.w * .5f, oy + th.h * .5f - 14.0f, a); }
+  if (fDial && ajustes_vidro_contorno()) gfx_anel_fora((GfxRect){ ox - 211.0f, oy - 211.0f, 422.0f, 422.0f }, .5f, 4.0f, 2.0f, 1, 1, 1, .92f * a);
+  /* - e + (58) aos lados; apagados no limite */
+  { GfxRect m = { D.x - 78.0f, oy - 29.0f, 58.0f, 58.0f }, p = { D.x + 466.0f, oy - 29.0f, 58.0f, 58.0f };
+    float am = dialMin <= 15 ? .32f : 1.0f, ap = dialMin >= 180 ? .32f : 1.0f;
+    gfx_cor(m, .5f, 1, 1, 1, .094f * a * am);
+    gfx_cor(p, .5f, 1, 1, 1, .094f * a * ap);
+    gfx_cor((GfxRect){ m.x + 21.0f, m.y + 28.0f, 16.0f, 2.0f }, 0, .95f, .96f, 1.0f, a * am);
+    gfx_cor((GfxRect){ p.x + 21.0f, p.y + 28.0f, 16.0f, 2.0f }, 0, .95f, .96f, 1.0f, a * ap);
+    gfx_cor((GfxRect){ p.x + 28.0f, p.y + 21.0f, 2.0f, 16.0f }, 0, .95f, .96f, 1.0f, a * ap); }
+}
+
 static void desenharCenaPergunta(const SenseBloco *bl, float curY, float a) {
+  if (perguntaTempo(bl)) { desenharCenaTempo(bl, curY, a); return; }
   // trilha de passos: acaoValor = "passo,total" (xenpq: 24/40/24 x 6, vao 8;
   // o passo atual mais longo, o futuro no azul apagado do Sense).
   int passo = 1, total = 3;

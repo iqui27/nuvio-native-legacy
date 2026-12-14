@@ -236,6 +236,7 @@ typedef enum {
   TXT_PAPEL_T28M,   // titulo de cartao rico da vitrine                    28/500
   TXT_PAPEL_T22B,   // titulo forte de cartao rico                         22/700
   TXT_PAPEL_T16B,   // selo/meta forte minusculo                           16/700
+  TXT_SENSE_DIAL,   // hora do mostrador de tempo do Sense (O7-01)       80/500
   TXT_NFONTES
 } TxtEstilo;
 
