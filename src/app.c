@@ -6715,7 +6715,11 @@ void app_evento(const SDL_Event *e) {
   // o teclado todo, por cima do player, das folhas e das ilhas.
   // A CENTRAL DE CONTROLE e o NUVIO SENSE OVERLAY (central.h / senseui.h):
   // abertos, comem o teclado todo por cima do player, das folhas e das ilhas.
-  if (senseui_aberto()) { senseui_evento(e); return; }
+  if (senseui_aberto()) {
+    senseui_evento(e);
+    if (senseui_voltou_dock()) spainel_retomar_sense();
+    return;
+  }
   if (central_aberta()) { central_evento(e); return; }
   // WATCH TOGETHER (juntosui.h): a folha, o cartao da sala, a pergunta de
   // sair e a regua de reacoes sao camadas; e o OK segurado no player e dela.
@@ -10107,7 +10111,8 @@ void app_atualizar(float dt, Uint32 agora) {
     if (sAcao) {
       if (spainel_aberto()) spainel_fechar();
       if (sAcao == SP_SENSE_PEDIR) {
-        senseui_abrir(1);
+        spainel_recolher_sense();
+        senseui_abrir_dock();
       } else if (sAcao == SP_SENSE_PERGUNTAS) {
         trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
         explorar_abrir_sense(EX_SENSE_PERGUNTAS, 0);
@@ -12610,6 +12615,7 @@ void app_desenhar(Uint32 agora) {
     float osd = gfx_osd_mult, hdr = gfx_hdr_ui;
     gfx_osd_mult = gfx_hdr_ui = 1.0f;
     CAMADA_SE(senseui_aberto());
+    senseui_revelar_dock(spainel_revelar_sense());
     senseui_desenhar(agora);
     gfx_osd_mult = osd; gfx_hdr_ui = hdr;
   }

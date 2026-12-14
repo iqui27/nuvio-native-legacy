@@ -4001,6 +4001,17 @@ static const char *FLUXO_FS =
   "float x=vUv.x,y=vUv.y,t=uT;\n"
   "vec2 p=vUv*uTam; vec2 q=abs(p-uTam*0.5)-(uTam*0.5-vec2(uRaio));\n"
   "float sd=length(max(q,0.0))+min(max(q.x,q.y),0.0)-uRaio; float m=clamp(0.5-sd,0.0,1.0);\n"
+  "if(uField>1.5){\n"
+  "float k=x*6.283185; float w=.5+.5*sin(t*.63-k*.75);\n"
+  "vec3 hue=mix(vec3(.19,.56,1.),vec3(.53,.32,1.),.5+.5*sin(k-t*.61));\n"
+  "hue=mix(hue,vec3(1.,.32,.71),pow(.5+.5*cos(k*1.36-t*.7),3.)*.92);\n"
+  "hue=mix(hue,vec3(.14,.88,.99),pow(.5+.5*sin(k*.88+t*.6),4.));\n"
+  "float d=abs(y-.78-.07*sin(k*1.25+t)-.06*cos(k*2.-t*.87));\n"
+  "float e=abs(y-.76-.085*cos(k*.96-t*.67)-.03*sin(k*2.4+t));\n"
+  "float silk=.38*exp(-24.*d)+.24*exp(-15.*e)+.33*exp(-7.*d)+.28*exp(-6.*e)+.21*exp(-92.*d)+.1*exp(-68.*e);\n"
+  "float mask=smoothstep(0.,.15,x)*(1.-smoothstep(.78,1.,x))*(1.-smoothstep(.84,1.,y))*smoothstep(.52,.77,y);\n"
+  "vec3 base=vec3(.036,.057,.113)+hue*(.055+.13*w+.065*x);\n"
+  "gl_FragColor=vec4(base+mask*(silk*hue+.065*vec3(.8,.9,1.)),m*uAlfa);return;}\n"
   "float z=5.4*x+1.4*sin(4.*y+.72*t)+.95*sin(3.*x-t)+t*.58;\n"
   "vec3 blue=vec3(.18,.47,1.),mint=vec3(.09,.89,1.),pink=vec3(1.,.29,.65),iris=vec3(.61,.36,1.);\n"
   "vec3 col=mix(blue,iris,.5+.5*cos(z));\n"
@@ -4072,7 +4083,7 @@ int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a) {
   glUniform2f(fluxoTam, r.w, r.h);
   glUniform1f(fluxoRaio, raio);
   glUniform1f(fluxoT, fase);
-  glUniform1f(fluxoField, field ? 1.0f : 0.0f);
+  glUniform1f(fluxoField, (float)field);
   glUniform1f(fluxoAlfa, a * gfx_opacidade_grupo);
   glBindBuffer(GL_ARRAY_BUFFER, fluxoVbo);
   glEnableVertexAttribArray(1);

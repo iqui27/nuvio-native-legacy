@@ -22,6 +22,9 @@ void spainel_abrir(void);
 void spainel_desktop_preview_categoria(void);
 #endif
 void spainel_fechar(void);
+void spainel_recolher_sense(void);
+float spainel_revelar_sense(void);
+void spainel_retomar_sense(void);
 // Restore the same tab, row and scroll after closing a title opened here.
 void spainel_voltar_titulo(void);
 // NASCER DA ILHA (ilha.h, com o relogio na tela): o painel abre crescendo do

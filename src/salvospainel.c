@@ -1,3 +1,4 @@
+#include "sense_movimento.h"
 #include "amigoslista.h"
 #include "arteurl.h"
 // Painel "Salvos" — a camada da direita que a tecla AZUL abre. Ver salvospainel.h
@@ -690,6 +691,15 @@ static SpSenseRow      senseSaudeRows[SPSENSE_SAUDE_MAX + 5];
 static int             senseSaudeRowsN;
 static int             senseSaudeAcoesRow = 3;
 
+static SenseMov movimentoCartas = { .alvo = -1 };
+static GfxRect senseZoom(GfxRect r, float f, int poster) {
+  float ampliacao = f*(poster ? .029f : .018f);
+  r.x -= r.w*ampliacao*.5f;
+  r.y -= r.h*ampliacao*.5f + f*(poster ? 3 : 1);
+  r.w *= 1 + ampliacao;
+  r.h *= 1 + ampliacao;
+  return r;
+}
 static float senseAnimFoco(int row) {
   if (row >= 0 && row < SP_MAX) return animFoco[row];
   return (aberto && aba == SP_ABA_SENSE && row == foco) ? 1.0f : 0.0f;
@@ -939,6 +949,7 @@ static void senseCompor(int outra) {
   for (k = 0; k < senseCartasN; k++) senseCartas[k] = cand[melhor][k];
   senseFmtHist[1] = senseFmtHist[0]; senseFmtHist[0] = melhor;
   senseWhy = 0; senseContCol = 0;
+  movimentoCartas = (SenseMov){ .alvo = -1 };
 }
 // A fileira de acoes (D8): Outra sugestao, Comparar (dupla/climas com os
 // itens validos no catalogo) e Ver mais. Devolve n e preenche os tipos.
@@ -2370,6 +2381,39 @@ static void popAbrirMover(const char *imdb) {
 // largura (o cartao alternou) enquanto o painel estava aberto.
 static int deIlha, destinoOk;
 static GfxRect origem, destino;
+// D8 -> O1 usa o mesmo recorte da abertura da ilha. O alvo nao depende
+// do cartao que estiver alternando no relogio durante o fechamento.
+static int morfSense;
+static float tempoSense;
+static GfxRect ilhaSense(void) {
+  float esc = gfx_escala_ui();
+  return (GfxRect){ 1120.0f/esc, 31.0f/esc, 752.0f/esc, 82.0f/esc };
+}
+void spainel_recolher_sense(void) {
+  if (telefoneui_ativo() || ajustes_animacoes_reduzidas()) {
+    morfSense = 0;
+    entrada = entradaP = entradaV = 0;
+    return;
+  }
+  deIlha = morfSense = 1;
+  tempoSense = 0;
+  origem = ilhaSense();
+}
+float spainel_revelar_sense(void) {
+  return morfSense && !aberto ? anim_clamp(1.0f - entrada / .20f, 0, 1) : 1;
+}
+void spainel_retomar_sense(void) {
+  spainel_voltar_titulo();
+  if (telefoneui_ativo() || ajustes_animacoes_reduzidas()) {
+    morfSense = 0;
+    entradaP = entrada = 1;
+    entradaV = 0;
+    return;
+  }
+  if (!morfSense) tempoSense = 1;
+  origem = ilhaSense();
+  deIlha = morfSense = 1;
+}
 
 void spainel_abrir_de(float x, float y, float w, float h) {
   if (aberto) return;
@@ -2387,7 +2431,7 @@ int spainel_da_ilha(void) { return deIlha && spainel_visivel(); }
 
 void spainel_abrir(void) {
   if (aberto) return;
-  deIlha = 0;
+  deIlha = morfSense = 0;
   aberto = 1;
 #ifdef NV_TOUCH_UI
   toquerol_limpar(&toquePainel); toquerol_limpar(&toquePop);
@@ -3296,7 +3340,7 @@ void spainel_atualizar(float dt, Uint32 agora) {
   if (!aberto && entrada < 0.002f) {
     if (entrada != 0.0f) entrada = 0.0f;
     entradaP = entradaV = 0.0f; pilIni = 0; trocaT = 1.0f; trocaV = 0.0f;
-    deIlha = 0;
+    deIlha = morfSense = 0;
     return;
   }
   // O catalogo pode ter sido republicado com o painel aberto (a descoberta faz
@@ -3387,7 +3431,12 @@ void spainel_atualizar(float dt, Uint32 agora) {
   }
 
   // A abertura e o fechamento na mola do modal da ilha (~0,7 s, repique curto).
-  entradaP = mov_mola_assenta(&entradaV, entradaP, aberto ? 1.0f : 0.0f, dt, MOV_MODAL_W, MOV_MODAL_Z);
+  if (morfSense) {
+    tempoSense = sense_tempo(tempoSense, dt, aberto, ajustes_animacoes_reduzidas());
+    entradaV = 0;
+    entradaP = sense_expansao(tempoSense);
+    if (aberto && tempoSense <= 0) morfSense = 0;
+  } else entradaP = mov_mola_assenta(&entradaV, entradaP, aberto ? 1.0f : 0.0f, dt, MOV_MODAL_W, MOV_MODAL_Z);
   entrada = anim_clamp(entradaP, 0.0f, 1.0f);
   trocaT = mov_mola_assenta(&trocaV, trocaT, 1.0f, dt, MOV_CORPO_W, MOV_CORPO_Z);
   if (pilIni) {
@@ -6159,6 +6208,10 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     if (senseCartasN > 0) {
       float ry = y + senseAntes(row);
       int emRow = (foco == row);
+      int reduzido = ajustes_animacoes_reduzidas();
+      float pesos[3];
+      sense_pesos(&movimentoCartas, emRow ? senseContCol : -1, agora, reduzido, pesos);
+      float total = pesos[0]+pesos[1]+pesos[2];
       if (senseFmt == SFMT_DESTAQUE) {
         const SenseCarta *c = &senseCartas[0];
         GfxRect r = { lx, ry, wFull, 404.0f };
@@ -6180,6 +6233,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           GfxRect br = { bx, r.y + 337.0f, 18.0f + 28.0f + (float)t.w + 18.0f, 48.0f };
           int fb = emRow && senseContCol == b2;
           if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, b2);
+          br = senseZoom(br, reduzido ? 0 : pesos[b2], 0);
           if (fb) { gfx_cor(br, 0.5f, 0xF4 / 255.0f, 0xF7 / 255.0f, 1.0f, a);
                     spAroFoco(br, 0.5f, 2.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a); }
           else gfx_cor(br, 0.5f, 1, 1, 1, 0.125f * a);
@@ -6193,12 +6247,16 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           GfxRect r = { lx + (float)k * 355.0f, ry, 341.0f, 402.0f };
           const float pos[3] = { 0.0f, 0.55f, 1.0f };
           const unsigned cor[3] = { 0x09112100u, 0x060B1440u, 0x070A10FDu };
-          int fc = emRow && senseContCol == k;
+          float realce = pesos[k];
           if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, k);
+          r = senseZoom(r, reduzido ? 0 : realce, 1);
           capaArte(r, c->arte[0] ? c->arte : c->poster, 26.0f, a);
           gfx_degrade(r, 26.0f, 0, 3, pos, cor);
-          if (!fc && emRow) gfx_cor(r, 26.0f / r.h, 0, 0, 0, 0.28f * a);
-          if (fc) spAroFoco(r, 26.0f / r.h, 2.0f, 0xEA / 255.0f, 0xF0 / 255.0f, 1.0f, a);
+          gfx_cor(r, 26.0f/r.h, 0, 0, 0, .27f*a*(total-realce));
+          if (realce > .001f) {
+            gfx_luz_canto(r, 26.0f/r.h, r.w*.6f, 0, r.w, .42f,.62f,1,.21f*a*realce);
+            gfx_cor((GfxRect){r.x+r.w*.38f,r.y+r.h+5,r.w*.24f,3},.5f,.74f,.83f,1,a*realce);
+          }
           { TxtLinha tg = txt_linha(TXT_M6_CAP_FORTE, i18n(c->clima), 0xFA, 0xFB, 0xFF, 255);
             GfxRect tag = { r.x + 14.0f, r.y + 14.0f, (float)tg.w + 30.0f, 32.0f };
             gfx_cor(tag, 0.5f, 0x08 / 255.0f, 0x0D / 255.0f, 0x19 / 255.0f, 0.745f * a);
@@ -6213,12 +6271,16 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
           GfxRect r = { lx + (float)k * 236.0f, ry, 224.0f, 354.0f };
           const float pos[3] = { 0.0f, 0.65f, 1.0f };
           const unsigned cor[3] = { 0x09112100u, 0x060B142Bu, 0x050914F9u };
-          int fc = emRow && senseContCol == k;
+          float realce = pesos[k];
           if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h + 40.0f, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, k);
+          r = senseZoom(r, reduzido ? 0 : realce, 1);
           capaArte(r, c->poster[0] ? c->poster : c->arte, 22.0f, a);
           gfx_degrade(r, 22.0f, 0, 3, pos, cor);
-          if (!fc && emRow) gfx_cor(r, 22.0f / r.h, 0, 0, 0, 0.28f * a);
-          if (fc) spAroFoco(r, 22.0f / r.h, 2.0f, 0xEA / 255.0f, 0xF0 / 255.0f, 1.0f, a);
+          gfx_cor(r, 22.0f/r.h, 0, 0, 0, .27f*a*(total-realce));
+          if (realce > .001f) {
+            gfx_luz_canto(r, 22.0f/r.h, r.w*.6f, 0, r.w, .42f,.62f,1,.21f*a*realce);
+            gfx_cor((GfxRect){r.x+r.w*.38f,r.y+r.h+5,r.w*.24f,3},.5f,.74f,.83f,1,a*realce);
+          }
           txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_T22B, i18n(c->clima), 0xFA, 0xFB, 0xFF, 255, r.w - 28.0f), r.x + 14.0f, r.y + 301.0f, a);
           txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META, c->titulo, 0xFA, 0xFB, 0xFF, 255, r.w - 4.0f), r.x + 2.0f, r.y + 371.0f, a);
         }
@@ -6342,14 +6404,14 @@ static void desenharPainel(Uint32 agora) {
   // raio em pixels de meia altura da pilula ate o do painel, e o conteudo
   // entra na segunda metade. Animacoes reduzidas: entrada ja e 0 ou 1 (anim.h).
   if (deIlha) {
-    GfxRect o = (aberto || !destinoOk) ? origem : destino;
+    GfxRect o = (morfSense || aberto || !destinoOk) ? origem : destino;
     float e = entradaP < 0.0f ? 0.0f : entradaP;   // a mola ja tem o repique (movimento.h)
     float rFim = raioForma * spAltura(), rIni = o.h * 0.5f, ec = e > 1.0f ? 1.0f : e;
     forma.x = o.x + (SP_X - o.x) * e;  forma.y = o.y + (SP_Y - o.y) * e;
     forma.w = o.w + (SP_W - o.w) * e;  forma.h = o.h + (spAltura() - o.h) * e;
     raioForma = (rIni + (rFim - rIni) * ec) / (forma.h > 1.0f ? forma.h : 1.0f);
     x = 0.0f;
-    a = (entrada - 0.45f) / 0.55f;
+    a = morfSense ? (entrada - .14f) / .83f : (entrada - 0.45f) / 0.55f;
     a = a < 0.0f ? 0.0f : a > 1.0f ? 1.0f : a;
     morfOn = entrada < 0.999f;
     morfR = forma;
@@ -6389,10 +6451,12 @@ static void desenharPainel(Uint32 agora) {
     // (760x340, field 0), recortado pelo raio; mesma fase do campo.
     if (aba == SP_ABA_SENSE && !editando)
       gfx_sense_fluxo((GfxRect){ p.x, p.y, p.w, 340.0f < p.h ? 340.0f : p.h }, raioForma * p.h, senseFaseAgora(), 0, as);
+    if (morfSense) gfx_sense_fluxo(p, raioForma*p.h, senseFaseAgora(), 2, as*(1-entrada));
     if (!vid) gfx_luz_canto(p, raioForma, p.w * .25f, -p.h * .25f, p.w * .9f, 1, 1, 1, .04f * as);
     (void)desenhaSenseAurora;   /* D8-11: painel azul-marinho liso, sem aurora */
   }
 
+  if (morfSense && a < .001f) return;
   // Tudo daqui para baixo fica preso ao painel: sem o recorte, a lista rolada
   // desenha por cima do cabecalho e por baixo da borda inferior.
   gfx_recorte(SP_X + x, SP_Y, SP_W, spAltura());

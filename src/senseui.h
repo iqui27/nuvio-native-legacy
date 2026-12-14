@@ -13,6 +13,9 @@
 #include "senseacao.h"
 
 void senseui_abrir(int iniciarOuvindo);
+void senseui_abrir_dock(void);
+void senseui_revelar_dock(float alfa);
+int senseui_voltou_dock(void);
 void senseui_abrir_frase(const char *frase);
 void senseui_abrir_pedido(SensePedidoLocal pedido);
 void senseui_fechar(void);

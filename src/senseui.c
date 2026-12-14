@@ -38,14 +38,14 @@ extern __attribute__((weak)) int seguro_perfil_ativo(void);
 extern __attribute__((weak)) int farolsinal_recomendar(void);
 extern __attribute__((weak)) int sensesofa_ativo(void);
 
-#define SUI_W          1480.0f
+#define SUI_W          larguraSense()
 #define SUI_H_MAX       980.0f
-#define SUI_X           392.0f
-#define SUI_Y            30.0f
-#define SUI_PAD_X        64.0f
+#define SUI_X          (1872.0f - SUI_W)
+#define SUI_Y            31.0f
+#define SUI_PAD_X      (SUI_W < 1480.0f ? 40.0f : 64.0f)
 #define SUI_CONT_W     (SUI_W - SUI_PAD_X * 2.0f)
-#define SUI_BAR_PILL_Y (SUI_Y + 18.0f)
-#define SUI_BAR_H        60.0f
+#define SUI_BAR_PILL_Y (SUI_Y + 12.0f)
+#define SUI_BAR_H        56.0f
 #define SUI_CONT_Y     (SUI_Y + 106.0f)
 #define SUI_PAD_BOT      28.0f
 #define SUI_HERO_Y     (SUI_Y + 102.0f)
@@ -147,24 +147,32 @@ typedef struct {
 } SenseUi;
 
 static SenseUi S;
+static int daDock, voltarDock;
+static float revelarDock = 1;
+static int acaoEHero(const SenseBloco *bl);
+static float larguraSense(void) {
+  if (S.est == SENSE_EST_LIVRE && S.ouvindo) return 752;
+  if (S.est == SENSE_EST_PENSANDO) return 1208;
+  if (S.est == SENSE_EST_PRONTO && S.resp.nBlocos == 1) {
+    const SenseBloco *b = S.resp.blocos;
+    if (b->tipo == SENSE_B_TITULOS) return 1208;
+    if (b->tipo == SENSE_B_ACAO && b->acaoExecutada && !b->nTitulos &&
+        !acaoEHero(b) && b->acaoTipo != SENSE_AC_SOFA && !b->acaoBloqueada && !b->acaoDesfeita) return 832;
+  }
+  return 1480;
+}
 
 static GfxMini lavagem;
 static int lavagemRed = -1;
 static int lavagemPasso = -1;
 static int lavagemModo = -1;
 
-static GfxMini pontilhado;
-static int pontilhadoPronto = 0;
-static int pontilhadoW = 0;
 
 static void liberarMinis(void) {
   gfx_mini_liberar(&lavagem);
-  gfx_mini_liberar(&pontilhado);
   lavagemRed = -1;
   lavagemPasso = -1;
   lavagemModo = -1;
-  pontilhadoPronto = 0;
-  pontilhadoW = 0;
 }
 
 static const char *const IDLE_SUGS[SUI_IDLE_SUG_N] = {
@@ -264,8 +272,7 @@ static void copiarTxtUi(char *dst, size_t cap, const char *src) {
 }
 
 // ====================== FLUXO 04 LOTE 4/5 — layout adaptativo do overlay =====
-// O painel ancora no topo (y=30, x=392, 1480 de largura, como nas pranchas
-// VdQGs/O1-O7) e cresce com o conteudo; a barra superior traz a pilula da
+// O painel ancora na direita (1872,31) e cresce com o conteudo; a barra superior traz a pilula da
 // frase com o glifo vivo e o chrome do lado direito. As medidas abaixo sao
 // compartilhadas entre construirTargets (alvos/foco) e senseui_desenhar.
 
@@ -408,6 +415,7 @@ static float conteudoInicioY(void) {
 // A pilula da frase na barra superior: largura pelo texto em todos os
 // estados; no Ouvindo ela estica ate perto do botao de microfone.
 static float larguraPilhaFrase(void) {
+  if (SUI_W < 1480) return SUI_W - 264;
   const char *txt = S.frase[0] ? S.frase : (S.parcial[0] ? S.parcial : NULL);
   float w;
   if (!S.ouvindo && (S.est != SENSE_EST_LIVRE || S.frase[0]))
@@ -461,6 +469,7 @@ static void verificarTrocaPerfilSessao(int fecharSeAberto) {
   S.nTargs = 0;
   S.foco = 0;
   if (fecharSeAberto) {
+    daDock = voltarDock = 0;
     S.aberta = 0;
     S.alpha = 0.0f;
     S.dotAlpha = 0.0f;
@@ -539,7 +548,20 @@ static int alvoInicialCena(void) {
   return 0;
 }
 
+void senseui_abrir_dock(void) {
+  senseui_abrir(1);
+  daDock = 1;
+  if (ajustes_animacoes_reduzidas()) S.alpha = 1;
+}
+void senseui_revelar_dock(float alfa) { revelarDock = alfa; }
+int senseui_voltou_dock(void) {
+  int pediu = voltarDock;
+  voltarDock = 0;
+  return pediu;
+}
 void senseui_abrir(int iniciarOuvindo) {
+  daDock = voltarDock = 0;
+  revelarDock = 1;
   verificarTrocaPerfilSessao(0);
   S.aberta = 1;
   S.pediuCentral = 0;
@@ -595,7 +617,7 @@ void senseui_fechar(void) {
   if (senseacao_escolha5_ativo()) senseacao_escolha5_descartar();
   if (senseacao_sofa_ativo()) senseacao_sofa_descartar();
   if (senseacao_mix_ativo()) senseacao_mix_descartar();
-  S.aberta = 0;
+  S.aberta = daDock = 0;
 }
 
 void senseui_encerrar(void) {
@@ -1083,8 +1105,7 @@ static void construirTargets(float dt) {
     // -------- estado de repouso (vazio / voz) --------
     if (S.est != SENSE_EST_ERRO) {
       if (S.ouvindo) {
-        // Ouvindo (unHGa): so a pilula esticada e o pontilhado — o painel
-        // colapsa para a altura compacta (~120 px).
+        // Ouvindo (unHGa): apenas a ilha de 82 px.
         S.conteudoFim = SUI_BAR_PILL_Y + SUI_BAR_H + 14.0f;
       } else {
         // Vazio (lSR68): caixa de vidro com a lista de sugestoes em linhas.
@@ -1102,7 +1123,7 @@ static void construirTargets(float dt) {
       }
       {
         float h = (S.conteudoFim - SUI_Y) + SUI_PAD_BOT;
-        S.stageH = h > SUI_H_MAX ? SUI_H_MAX : h;
+        S.stageH = S.ouvindo ? 82 : (h > SUI_H_MAX ? SUI_H_MAX : h);
       }
     }
   }
@@ -1624,6 +1645,8 @@ void senseui_evento(const SDL_Event *e) {
   if (st_evento && st_evento(e)) return;
 
   if (S.est == SENSE_EST_PENSANDO && e->type == SDL_TEXTINPUT) return;
+  if (daDock && e->type == SDL_KEYDOWN && e->key.repeat &&
+      (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER)) return;
 
   if (e->type == SDL_TEXTINPUT) {
     size_t cur = strlen(S.frase);
@@ -1651,7 +1674,9 @@ void senseui_evento(const SDL_Event *e) {
   }
 
   if (nv_tecla_voltar(e)) {
+    voltarDock = daDock && S.est == SENSE_EST_LIVRE && S.aberta;
     senseui_fechar();
+    if (voltarDock) S.alpha = 0;
     return;
   }
 
@@ -1865,103 +1890,6 @@ static void desenharAuroraTopo(GfxRect stage, float a, Uint32 agora) {
   gfx_recorte_voltar(ant);
 }
 
-// Pontilhado elV7Z: pre-assado em GfxMini 320x180 reutilizavel (1 draw call por quadro)
-// e liberado no encerramento/fechamento.
-static void desenharPontilhadoElV7Z(GfxRect stage, float dotA, float a, Uint32 agora) {
-  int red = ajustes_animacoes_reduzidas();
-  float level = red ? 0.40f : ((st_nivel && S.ouvindo) ? (0.35f + st_nivel() * 0.65f)
-               : (0.45f + 0.25f * sinf((float)agora * 0.0045f)));
-  float eff = dotA * a;
-  float hClip = stage.h - 4.0f;
-  float matH = 280.0f;
-  S.dotDrawCalls = 0;
-  if (eff <= 0.01f) { S.dotOverflow = 0; return; }
-  if (hClip < 8.0f) hClip = 8.0f;
-
-  GfxRecorteAnt ant = gfx_recorte_dentro(stage.x + 2.0f, stage.y + 2.0f, stage.w - 4.0f, hClip);
-  if (!gfx_mini_ativo() && gfx_mini_alvo(&pontilhado, 320, 180)) {
-    if (!pontilhadoPronto || !pontilhado.tex || pontilhadoW != (int)stage.w) {
-      float sx = 320.0f / stage.w;
-      float sy = 180.0f / matH;
-      gfx_mini_comecar(&pontilhado, 0.0f, 0.0f, 1.0f);
-      for (int row = 0; row < 12; row++) {
-        for (int col = 0; col < 58; col++) {
-          float x = 20.0f + (float)col * 25.0f + (float)(row & 1) * 12.0f;
-          float y = 16.0f + (float)row * 22.0f;
-          float dx = 0.0f;
-          if (x < 78.0f) dx = 78.0f - x;
-          else if (x > stage.w - 78.0f) dx = x - (stage.w - 78.0f);
-          float dy = y - 132.0f;
-          float dist = sqrtf(dx * dx + dy * dy) - 36.0f;
-          if (dist < 0.0f || dist > 110.0f) continue;
-          float density = expf(-dist / 52.0f);
-          unsigned h = (unsigned)(col * 2654435761u ^ row * 2246822519u);
-          float frac = (float)(h & 1023u) / 1024.0f;
-          if (frac >= density) continue;
-          float diam = 3.2f + 0.6f * density;
-          float dw = diam * sx;
-          float dh = diam * sy;
-          if (dw < 1.8f) dw = 1.8f;
-          if (dh < 2.6f) dh = 2.6f;
-          float rDot = 0.45f * dw / dh;
-          if (rDot > 0.25f) rDot = 0.25f;
-          float dAlpha = 0.50f + 0.50f * density;
-          unsigned tok = (col < 20) ? NV_C_SENSE_VIOLET : ((col < 40) ? NV_C_SENSE_MAGENTA : NV_C_SENSE_CYAN);
-          gfx_cor((GfxRect){ x * sx - dw * 0.5f, y * sy - dh * 0.5f, dw, dh },
-                  rDot, GFX_TOK_RGB(tok), dAlpha);
-        }
-      }
-      gfx_mini_terminar();
-      pontilhadoPronto = 1;
-      pontilhadoW = (int)stage.w;
-    }
-    gfx_mini_desenhar(&pontilhado, (GfxRect){ stage.x, stage.y, stage.w, matH },
-                      (float)NV_R_PANEL_LG, (0.35f + 0.65f * level) * eff);
-    S.dotDrawCalls = 1;
-    S.dotOverflow = 0;
-  } else {
-    float clipFundo = stage.y + 2.0f + hClip;
-    float painelFundo = stage.y + stage.h - 1.0f;
-    int overflow = 0;
-    for (int row = 0; row < 4 && S.dotDrawCalls < 24; row++) {
-      for (int col = 0; col < 12 && S.dotDrawCalls < 24; col++) {
-        float x = 28.0f + (float)col * 124.0f;
-        float y = 20.0f + (float)row * 44.0f;
-        if (y > hClip - 6.0f) continue;
-        float diam = 3.6f;
-        float fundoDot = stage.y + y + diam * 0.5f;
-        if (fundoDot > clipFundo) fundoDot = clipFundo;
-        if (fundoDot > painelFundo) overflow++;
-        unsigned tok = (col < 4) ? NV_C_SENSE_VIOLET : ((col < 8) ? NV_C_SENSE_MAGENTA : NV_C_SENSE_CYAN);
-        gfx_cor((GfxRect){ stage.x + x, stage.y + y, diam, diam }, 0.5f, GFX_TOK_RGB(tok), 0.65f * level * eff);
-        S.dotDrawCalls++;
-      }
-    }
-    S.dotOverflow = overflow;
-  }
-  gfx_recorte_voltar(ant);
-}
-
-static void desenharOndasVoz(float x, float y, float a, Uint32 agora) {
-  static const unsigned TOK_ONDAS[5] = {
-    NV_C_SENSE_CYAN, NV_C_SENSE_CYAN, NV_C_SENSE_BLUE, NV_C_SENSE_VIOLET, NV_C_SENSE_MAGENTA
-  };
-  float amp = (st_nivel && S.ouvindo) ? (0.35f + st_nivel() * 0.65f) : 0.55f;
-  int red = ajustes_animacoes_reduzidas();
-  float t = red ? 0.0f : (float)agora * 0.008f;
-
-  for (int i = 0; i < 5; i++) {
-    float ph = sinf(t + (float)i * 1.15f);
-    float h = S.ouvindo
-      ? (red ? 14.0f : (10.0f + (18.0f * amp) * (0.5f + 0.5f * ph)))
-      : 8.0f;
-    float bx = x + (float)i * 9.0f;
-    float by = y - h * 0.5f;
-    gfx_cor((GfxRect){ bx, by, 5.0f, h }, 0.5f, GFX_TOK_RGB(TOK_ONDAS[i]),
-            (S.ouvindo ? 0.95f : 0.45f) * a);
-  }
-}
-
 static const char *rotuloAcao(const SenseBloco *bl) {
   if (bl->acaoBloqueada) return FT_SENSE_OV_BLOQUEADO;
   if (bl->acaoDesfeita) return FT_SENSE_OV_DESFEITO;
@@ -2143,9 +2071,7 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
   float rp = 0.5f;
 
   corTok(r, rp, tokChipBg(), mulSup(1.4f) * a);
-  if (S.ouvindo)
-    gfx_anel(r, rp, 2.0f, GFX_TOK_RGB(NV_C_SENSE_CYAN), 0.85f * a);
-  else
+  if (SUI_W == 1480)
     anelTok(r, rp, 1.0f, tokBorda(), mulSup(1.7f) * a);
   if (!S.ouvindo && S.est != SENSE_EST_PENSANDO && S.foco >= 0 && S.foco < S.nTargs &&
       S.targs[S.foco].tipo == TARG_INPUT)
@@ -2170,10 +2096,10 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
     gfx_icone((GfxRect){ br.x + 2.0f, br.y + 2.0f, 8.0f, 8.0f },
               bIco, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
   }
-  if (S.ouvindo) desenharOndasVoz(gx + 30.0f, gy, a, agora);
+  (void)agora;
 
   const char *visTexto = S.frase[0] ? S.frase : (S.parcial[0] ? S.parcial : NULL);
-  float textX = gx + (S.ouvindo ? 90.0f : 40.0f);
+  float textX = gx + 40.0f;
   float textMaxW = r.x + r.w - textX - 66.0f;
   if (visTexto) {
     TxtLinha tv = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, visTexto,
@@ -2963,7 +2889,7 @@ static void desenharCenaErro(float a) {
 }
 
 static void desenharCenaRepouso(float a) {
-  if (S.ouvindo) return;   // unHGa: so a pilula + pontilhado
+  if (S.ouvindo) return;   // unHGa: ilha com veu
   // lSR68: caixa de vidro com as sugestoes em linhas de texto.
   float boxY = SUI_CONT_Y + 36.0f;
   float boxH = 4.0f * 46.0f + 40.0f;
@@ -2986,7 +2912,8 @@ static void desenharCenaRepouso(float a) {
 }
 
 void senseui_desenhar(Uint32 agora) {
-  float a = S.alpha;
+  float a = S.alpha * (daDock ? revelarDock : 1);
+  if (daDock && a < .001f) return;
   if (!S.aberta && a < 0.01f) return;
 
   ponteiro_camada();
@@ -3000,14 +2927,24 @@ void senseui_desenhar(Uint32 agora) {
 
   float stageH = S.stageH > 8.0f ? S.stageH : 220.0f;
   GfxRect stage = { SUI_X, SUI_Y, SUI_W, stageH };
-  float sr = normR(28.0f, stage.h);
+  float sr = normR(stage.w == 752 ? 41 : 36, stage.h);
   gfx_vidro_ou_solido(stage, sr, GFX_VIDRO_DENS_MODAL, a, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.96f);
-  desenharAuroraTopo(stage, a, agora);
-  desenharPontilhadoElV7Z(stage, S.dotAlpha, a, agora);
-  if (ajustes_vidro())
-    gfx_vidro_borda(stage, sr, a);
-  else
-    anelTok(stage, sr, 1.0f, NV_C_ISLAND_SOLID_STROKE, a);
+  if (stage.w < 1480) {
+    int red = ajustes_animacoes_reduzidas();
+    float ritmo = S.ouvindo ? 1.65f : S.est == SENSE_EST_PENSANDO ? .85f : .45f;
+    float nivel = !red && S.ouvindo && st_nivel ? anim_clamp(st_nivel(),0,1) : 0;
+    GfxRect faixa = stage;
+    if (faixa.h > 106) faixa.h = 106;
+    float luz = S.ouvindo ? .84f + .16f*nivel : S.est == SENSE_EST_PENSANDO ? .66f : .38f;
+    int ok = gfx_sense_fluxo(faixa,sr*stage.h,red ? 0 : agora*.001f*ritmo,2,luz*a);
+    S.dotDrawCalls = ok && (S.ouvindo || S.est == SENSE_EST_PENSANDO);
+    if (!ok)
+      gfx_cor(faixa,sr*stage.h/faixa.h,.10f,.15f,.28f,.75f*a);
+  } else {
+    desenharAuroraTopo(stage,a,agora);
+    if (ajustes_vidro()) gfx_vidro_borda(stage,sr,a);
+    else anelTok(stage,sr,1.0f,NV_C_ISLAND_SOLID_STROKE,a);
+  }
 
   // Barra superior: pilula da frase + chrome da direita
   desenharPilhaFrase(a, agora);
@@ -3390,7 +3327,7 @@ int senseui_shot_acionar(int tipo, int idx) {
   return 1;
 }
 int senseui_shot_dot_draw_calls(void) { return S.dotDrawCalls; }
-int senseui_shot_mini_alocado(void) { return (lavagem.tex != 0 || pontilhado.tex != 0) ? 1 : 0; }
+int senseui_shot_mini_alocado(void) { return (lavagem.tex != 0) ? 1 : 0; }
 unsigned senseui_shot_diag_no_tok(int n) {
   for (int b = 0; b < S.resp.nBlocos; b++) {
     if (S.resp.blocos[b].tipo == SENSE_B_DIAG)
