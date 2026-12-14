@@ -19,7 +19,7 @@
 
 static JsMotor sala;
 static int naSala, vidro, relogios, folha, foco, tituloVisto, progresso, pedido, avisoPin;
-static int nBotoes, pedidos, saidas, prazoExibido;
+static int nBotoes, pedidos, saidas, prazoExibido, licencaLiberada;
 static float veu;
 int gfx_vidro_sem_aro;
 int juntos_no_player(void) { return naSala; }
@@ -44,6 +44,7 @@ TxtLinha txt_linha_corta(TxtEstilo estilo, const char *s, int r, int g, int b, i
   if (!strcmp(s, "Pedir licença a Bruno")) pedido++;
   if (!strcmp(s, "Assistir mesmo assim · PIN de Bruno")) avisoPin++;
   if (strstr(s, "10 min")) prazoExibido++;
+  if (!strcmp(s, "Licença concedida · você pode assistir agora.")) licencaLiberada++;
   TxtLinha l = textoBase(estilo, s, r, g, b, a, max);
   if (l.w > txt_largura(estilo, s)) l.w = txt_largura(estilo, s);
   return l;
@@ -107,6 +108,23 @@ static void testarTravasMistas(void) {
   assert(travaui_pediu_reproduzir_fora(&idx, &t, &e) && idx == 0 && t == 2 && e == 4);
 
   trava_invalidar_autorizacoes();
+  // A licença do amigo basta se a trava da casa não segura este episódio.
+  assert(trava_definir_pausada("casa", 1));
+  for (int pausada = 1; pausada >= 0; pausada--) {
+    if (!pausada) {
+      assert(trava_definir_pausada("casa", 0));
+      assert(trava_passo("tt11280740", 2, 2, 3, 0));
+    }
+    assert(trava_licenca_pedir("amigo", 2, 4));
+    assert(trava_licenca_responder("amigo", "nuvio:mista", "T2E4", 1));
+    licencaLiberada = 0;
+    abrir(1);
+    tecla(SDLK_RETURN);
+    assert(!travaui_pin_ativo() && travaui_pediu_reproduzir_fora(&idx, &t, &e));
+    assert(licencaLiberada && idx == 0 && t == 2 && e == 4);
+    trava_invalidar_autorizacoes();
+  }
+  puts("Trava da casa pausada ou em dia: licença do amigo libera T2E4.");
   assert(trava_apagar("casa"));
   assert(trava_licenca_pedir("amigo", 2, 4));
   assert(trava_licenca_ativa(trava_por_id("amigo"), "nuvio:mista", 2, 4, fixo + 601) == 1);

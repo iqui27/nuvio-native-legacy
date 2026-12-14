@@ -559,19 +559,24 @@ static int algumComPin(const int *perfis, int n) {
   return 0;
 }
 
-// Os outros membros (de todas as travas da serie) que TEM PIN: qualquer um
-// deles vale para "Assistir mesmo assim" (decisao do dono).
-static int membrosComPin(int *out, int max) {
+// Qualquer outro membro com PIN das travas aplicáveis pode autorizar a ação.
+static int membrosComPin(int *out, int alvo) {
   int ix[TRAVA_MAX], ni = trava_da_serie(serie, trava_perfil_ativo(), ix, TRAVA_MAX), i, k, n = 0;
   for (i = 0; i < ni; i++) {
     const Trava *t = trava_i(ix[i]);
     if (!t->pin || trava_tem_amigo(t)) continue;
+    // A licença do amigo não exige PIN de uma trava que já libera o episódio.
+    // Gerenciar e desfazer dependem da proteção da trava, mesmo pausada.
+    if (alvo == PIN_ALVO_ASSISTIR && espTemAmigo &&
+        trava_liberado(t, trava_membro_do_perfil(t, trava_perfil_ativo()), espT, espE,
+                       vistoep_estado(serie, espT, espE) == 1, nEpsCat,
+                       (void *)(intptr_t)idx, NULL, NULL)) continue;
     for (k = 0; k < t->n; k++) {
       int p = t->m[k].perfil, j, dup = 0;
       const TravaPerfil *tp = trava_perfil_indice(p);
       if (p == trava_perfil_ativo() || !tp || !tp->temPin || t->m[k].estado != TRAVA_DENTRO) continue;
       for (j = 0; j < n; j++) if (out[j] == p) dup = 1;
-      if (!dup && n < max) out[n++] = p;
+      if (!dup && n < TRAVA_MEMBROS) out[n++] = p;
     }
   }
   return n;
@@ -604,7 +609,7 @@ int travaui_abrir_espera(int idxCat, int t, int e) {
   if (!escolhida && ni > 0) escolhida = trava_i(ix[0]);
   snprintf(espImdb, sizeof espImdb, "%s", ci->imdb);
   espCiclo = detail_aberto() && detail_indice() == idxCat ? detail_ciclo() : 0;
-  espComPin = membrosComPin(com, TRAVA_MEMBROS) > 0;
+  espComPin = membrosComPin(com, PIN_ALVO_ASSISTIR) > 0;
   comecar(TU_ESPERA);
 #ifndef TESTE_TRAVAUI
   // O app sai da sala logo depois desta chamada. Guarde a origem da
@@ -862,7 +867,7 @@ static int pinFio(void *u) {
 }
 
 static void conferirPin(void) {
-  int com[TRAVA_MEMBROS], n = membrosComPin(com, TRAVA_MEMBROS), *v;
+  int com[TRAVA_MEMBROS], n = membrosComPin(com, pinAlvo), *v;
   SDL_Thread *th;
   if (!mtx) mtx = SDL_CreateMutex();
   if (!mtx || pinFioVivo || n < 1) return;
@@ -943,7 +948,7 @@ static void acao(int k) {
       ilha_avisar("trava:pausa", ILHA_INFO, t->pausada ? "aj_pause" : "aj_play",
                   t->pausada ? i18n("Trava pausada") : i18n("Trava retomada"), 4000u, 0);
     } else if (k == 2) {
-      if (t && t->pin && !pinDesbloqueado && membrosComPin(com, TRAVA_MEMBROS) > 0) {
+      if (t && t->pin && !pinDesbloqueado && membrosComPin(com, PIN_ALVO_DESFAZER) > 0) {
         abrirPinPara(PIN_ALVO_DESFAZER);
         return;
       }
@@ -992,7 +997,7 @@ static void acao(int k) {
           // A licença do amigo (inclusive por prazo) só vale para a trava dele.
           // Reconfira as travas da casa antes de liberar o episódio inteiro.
           int com[TRAVA_MEMBROS];
-          if (espTemAmigo && membrosComPin(com, TRAVA_MEMBROS)) abrirPinPara(PIN_ALVO_ASSISTIR);
+          if (espTemAmigo && membrosComPin(com, PIN_ALVO_ASSISTIR)) abrirPinPara(PIN_ALVO_ASSISTIR);
           else assistirMesmoAssim();
         } else {
           travarede_pedir_licenca(idTrava, espT, espE);
@@ -1555,7 +1560,7 @@ static float desenhaAcoes(float x, float y, float a, int ptr) {
 }
 
 static void desenhaPinCaixa(float bx, float ry, float a, int ptr, Uint32 agora) {
-  int com[TRAVA_MEMBROS], nc = membrosComPin(com, TRAVA_MEMBROS), j;
+  int com[TRAVA_MEMBROS], nc = membrosComPin(com, pinAlvo), j;
   char quem[160], linhaPin[220];
   if (nc == 1) snprintf(quem, sizeof quem, "%s", nomeDoPerfil(com[0]));
   else if (nc == 2) snprintf(quem, sizeof quem, i18n("%s ou %s"), nomeDoPerfil(com[0]), nomeDoPerfil(com[1]));
@@ -1748,7 +1753,7 @@ static void desenhaEsperaJuntos(GfxRect r, const Trava *tv, float a, Uint32 agor
   else snprintf(detalhe, sizeof detalhe, "%s · %s", pedir, i18n("a resposta chega na Ilha, ou libera em 10 min"));
   if (espComPin) {
     int com[TRAVA_MEMBROS];
-    if (membrosComPin(com, TRAVA_MEMBROS)) {
+    if (membrosComPin(com, PIN_ALVO_ASSISTIR)) {
       char pinDe[160];
       snprintf(pinDe, sizeof pinDe, i18n("PIN de %s"), nomeDoPerfil(com[0]));
       snprintf(aviso, sizeof aviso, "%s · %s", i18n("Assistir mesmo assim"), pinDe);
@@ -1845,6 +1850,8 @@ static void desenhaEspera(float a, Uint32 agora) {
                        rx + d + (float)(espN - 1) * d * .72f + 18.0f, ry + (d - 30.0f) * .5f, a); }
   ry = y + TU_PAD + TU_ESP_ARTE_H + 34.0f;
   if (espTemAmigo) {
+    int com[TRAVA_MEMBROS];
+    espComPin = membrosComPin(com, PIN_ALVO_ASSISTIR) > 0;
     int lic = licencaStatusEsp();
     const char *fb = i18n("Com amigos, peça licença antes de passar na frente.");
     if (lic == 1)
