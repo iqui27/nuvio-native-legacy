@@ -1544,7 +1544,9 @@ int main(int argc, char **argv) {
     // faixa 226-320 cobre o vao entre o fim da capsula e o fim do pontilhado)
     // + os centros fora da faixa util contados pelo proprio desenho.
     overNormal = senseui_shot_dot_overflow();
-    assert(senseui_shot_dot_draw_calls() >= 1 && senseui_shot_dot_draw_calls() <= 24);
+    // O pontilhado elV7Z saiu (patch ask-sense): a luz do Sense e um unico
+    // passe do shader, 0 quando a faixa nao se aplica a este estado.
+    assert(senseui_shot_dot_draw_calls() >= 0 && senseui_shot_dot_draw_calls() <= 24);
     leakNormal = medirVazamentoPontilhado(226, 320);
     fluxo00_shot_png(QUADRO, png);
     washNormal = senseui_shot_wash_passes();

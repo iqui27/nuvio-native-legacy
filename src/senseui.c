@@ -43,7 +43,7 @@ extern __attribute__((weak)) int sensesofa_ativo(void);
 #define SUI_H_MAX       980.0f
 #define SUI_X          (1872.0f - SUI_W)
 #define SUI_Y            31.0f
-#define SUI_PAD_X      (SUI_W < 1480.0f ? 40.0f : 64.0f)
+#define SUI_PAD_X      (SUI_W < 1480.0f ? 32.0f : 64.0f)
 #define SUI_CONT_W     (SUI_W - SUI_PAD_X * 2.0f)
 #define SUI_BAR_PILL_Y (SUI_Y + 12.0f)
 #define SUI_BAR_H        56.0f
@@ -151,14 +151,21 @@ static SenseUi S;
 static int daDock, voltarDock;
 static float revelarDock = 1;
 static int acaoEHero(const SenseBloco *bl);
+static int acaoTemProgresso(const SenseBloco *bl);
 // ESCUTA COMPACTA (Ask Sense pela Dock): enquanto ouve sem texto, nao ha
 // painel nem frase nem botoes; so a faixa de luz dentro da pilula do relogio.
 static int escutaCompacta(void) { return daDock && S.ouvindo && S.est == SENSE_EST_LIVRE && !S.frase[0] && !S.parcial[0]; }
 static float larguraSense(void) {
+  // O3-04..06 (QktOE): Escolha 5 em painel de 688 a direita, grade 3x2.
+  if (S.est == SENSE_EST_PRONTO && senseacao_escolha5_ativo()) return 688;
   if (S.est == SENSE_EST_PENSANDO) return 1208;
   if (S.est == SENSE_EST_PRONTO && S.resp.nBlocos == 1) {
     const SenseBloco *b = S.resp.blocos;
     if (b->tipo == SENSE_B_TITULOS) return 1208;
+    // O3-01..03: o cartao de acao tem a largura do conteudo, no canto direito
+    // (Retomar 704, Abrir 752, indisponivel com data 832).
+    if (b->tipo == SENSE_B_ACAO && acaoEHero(b) && !b->acaoExecutada)
+      return acaoTemProgresso(b) ? 704 : (b->acaoBloqueada ? 832 : 752);
     if (b->tipo == SENSE_B_ACAO && b->acaoExecutada && !b->nTitulos &&
         !acaoEHero(b) && b->acaoTipo != SENSE_AC_SOFA && !b->acaoBloqueada && !b->acaoDesfeita) return 832;
   }
@@ -348,7 +355,7 @@ static float alturaBlocoNovo(const SenseBloco *bl) {
         return base;
       }
     case SENSE_B_ESCOLHA5:
-      return 64.0f + 2.0f * 214.0f + 8.0f + 14.0f;
+      return 24.0f + 294.0f + 20.0f + 294.0f + 20.0f;   /* QktOE: grade 608 + ar */
     case SENSE_B_SOFA: {
       int ns = senseacao_sofa_slot_n();
       int rows = (ns > 8) ? 2 : 1;
@@ -812,16 +819,18 @@ static void construirTargets(float dt) {
           nextRow++;
         }
       } else if (bl->tipo == SENSE_B_ESCOLHA5 && bl->nTitulos > 0) {
+        // QktOE: celulas de 192 (capa 192x236 + titulo em ate 2 linhas),
+        // 24 entre colunas, fileiras a cada 314; a grade nasce 52 abaixo.
         int show = bl->nTitulos > 6 ? 6 : bl->nTitulos;
-        float cellW = 168.0f, gapX = 24.0f;
-        float cellH = 214.0f;
+        float cellW = 192.0f, gapX = 24.0f;
+        float cellH = 294.0f;
         float bx = SUI_X + SUI_PAD_X;
         for (int i = 0; i < show; i++) {
           int col = i % 3;
           int rowOff = i / 3;
           addTargetId(TARG_E5_CARD, nextRow + rowOff, (b << 4) | i,
                       (GfxRect){ bx + (float)col * (cellW + gapX),
-                                 curY + 64.0f + (float)rowOff * (cellH + 8.0f),
+                                 curY + 24.0f + (float)rowOff * (cellH + 20.0f),
                                  cellW, cellH },
                       bl->titulos[i].tipo, bl->titulos[i].imdb);
         }
@@ -1021,7 +1030,7 @@ static void construirTargets(float dt) {
         // Pick 5 ocupa duas linhas: o Concluir desce para a fileira do progresso
         if (senseacao_escolha5_ativo()) {
           px = SUI_X + SUI_PAD_X;
-          py += 64.0f;
+          py += 76.0f;   /* QktOE: a fileira do progresso 76 abaixo */
           rowBar = nextRow++;
         }
       }
@@ -1031,7 +1040,7 @@ static void construirTargets(float dt) {
         if (cnt0 == 5) snprintf(finBuf, sizeof finBuf, "%s", i18n("Concluir escolha"));
         else snprintf(finBuf, sizeof finBuf, i18n("Concluir · %d de 5"), cnt0);
         float w = pillLarguraTxt(finBuf, 0, cnt0 == 5, cnt0 == 5, 130.0f, 340.0f);
-        px += 320.0f;
+        px += 232.0f;   /* QktOE: barra de 208 + 24 */
         addTarget(TARG_E5_CONCLUIR, rowBar, 0, (GfxRect){ px, py, w, SUIP_PILL_H }, NULL);
         px += w + 16.0f;
         temBarra = 1;
@@ -1909,6 +1918,19 @@ static const char *rotuloAcao(const SenseBloco *bl) {
 // O titulo sai em UMA linha com reticencias, como nas pranchas Ltnmh/xL4PF:
 // um titulo de 2 linhas empurraria a linha de meta para dentro das pilulas
 // do rodape — e o orcamento vertical do bloco e fixo.
+// A MARCA DO SENSE (o simbolo das pranchas, sense-o1-mark parado): disco no
+// azul fixo do Sense com a estrela branca. Usada no campo e em Cancelar.
+static void marcaSense(GfxRect r, float a) {
+  gfx_cor(r, 0.5f, 0.36f, 0.50f, 0.95f, a);
+  { float k = r.w * 0.62f;
+    gfx_icone((GfxRect){ r.x + (r.w - k) * 0.5f, r.y + (r.h - k) * 0.5f, k, k }, "aj_sparkle", 1, 1, 1, a); }
+}
+// Foco sem aro (Contorno do vidro desligado): o preenchimento #30456F do Sense.
+static void focoSense(GfxRect r, float raio, float f, float a) {
+  if (f <= 0.05f) return;
+  if (ajustes_vidro_contorno()) gfx_anel(r, raio, 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.92f * f * a);
+  else gfx_cor(r, raio, 0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, f * a);
+}
 static void desenharPosterGrade(const SenseTitulo *st, GfxRect r, float foco, float a) {
   GfxRect imgR = { r.x, r.y, r.w, SUIP_POST_H };
   GLuint tex = st->poster[0] ? tex_obter_larg(st->poster, imgR.w) : 0;
@@ -1922,7 +1944,7 @@ static void desenharPosterGrade(const SenseTitulo *st, GfxRect r, float foco, fl
     gfx_luz_canto(imgR, normR(16.0f, imgR.h), 30.0f, 30.0f, 140.0f,
                   GFX_TOK_RGB(NV_C_SENSE_BLUE), 0.18f * a);
   }
-  if (foco > 0.05f) {
+  if (foco > 0.05f && ajustes_vidro_contorno()) {
     gfx_anel(imgR, normR(16.0f, imgR.h), 3.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.95f * foco * a);
   }
 
@@ -1930,12 +1952,13 @@ static void desenharPosterGrade(const SenseTitulo *st, GfxRect r, float foco, fl
   // ref) — assim a linha de meta nasce na mesma coordenada em todos os cards
   // e nunca e empurrada para dentro da borda superior dos botoes do rodape
   // quando um titulo quebra em 2 linhas.
-  txt_bloco_corta_bruto(TXT_PAPEL_CAPTION_STRONG, st->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY),
-                        r.x + 2.0f, r.y + imgR.h + 12.0f, r.w - 4.0f, 20.0f, a, 2);
+  // RTtYK: titulo 21/500 22 abaixo do cartaz (uma linha) e a meta 33 abaixo.
+  txt_desenhar_alpha(txt_linha_corta_bruta(TXT_PAPEL_BODY, st->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, r.w - 4.0f),
+                     r.x, r.y + imgR.h + 22.0f - 4.0f, a);
   {
     const char *sub = st->motivo[0] ? st->motivo : (st->ano[0] ? st->ano : "");
     if (sub[0]) {
-      float sy = r.y + imgR.h + 12.0f + 2.0f * 20.0f + 6.0f;
+      float sy = r.y + imgR.h + 55.0f - 2.0f;
       txt_bloco_corta_bruto(TXT_PAPEL_CAPTION, sub, GFX_TOK_BYTES(NV_C_GLASS_MUT),
                             r.x + 2.0f, sy, r.w - 4.0f, 18.0f, a * 0.92f, 1);
     }
@@ -1951,27 +1974,22 @@ static void desenharPilhaVidroIco(GfxRect r, const char *rotulo, int ehChaveI18n
   int usarAcento = primaria;
   float rp = 0.5f;
 
+  // O azul do Sense (#A4BBFF) nas acoes primarias, com tinta #101934: o tema
+  // do perfil nao muda essa cor (cBWLB n83bJ).
+  ar = 0xA4 / 255.0f; ag = 0xBB / 255.0f; ab = 1.0f; (void)tintaAcento;
   if (usarAcento) {
     float fillA = (foco > 0.05f) ? (0.94f * a) : (0.88f * a);
     gfx_cor(r, rp, ar, ag, ab, fillA);
-    if (foco > 0.05f) gfx_anel(r, rp, 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.92f * foco * a);
+    if (foco > 0.05f && ajustes_vidro_contorno()) gfx_anel(r, rp, 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.92f * foco * a);
   } else {
     corTok(r, rp, tokChipBg(), mulSup(1.35f) * a);
     anelTok(r, rp, 1.0f, tokBorda(), mulSup(1.60f) * a);
-    if (foco > 0.05f) gfx_anel(r, rp, 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.92f * foco * a);
+    focoSense(r, rp, foco, a);
   }
 
   int tr, tg, tb;
   if (usarAcento) {
-    float luma = 0.2126f * ar + 0.7152f * ag + 0.0722f * ab;
-    if (luma < 0.65f) {
-      tr = (int)((NV_C_ACCENT_INK >> 24) & 255u);
-      tg = (int)((NV_C_ACCENT_INK >> 16) & 255u);
-      tb = (int)((NV_C_ACCENT_INK >> 8) & 255u);
-    } else {
-      int iv = (int)(tintaAcento * 255.0f + 0.5f);
-      tr = tg = tb = iv;
-    }
+    tr = 0x10; tg = 0x19; tb = 0x34;
   } else {
     tr = (int)((NV_C_GLASS_FG >> 24) & 255u);
     tg = (int)((NV_C_GLASS_FG >> 16) & 255u);
@@ -1979,13 +1997,12 @@ static void desenharPilhaVidroIco(GfxRect r, const char *rotulo, int ehChaveI18n
   }
 
   if (brilho) {
-    float gx = r.x + 20.0f;
-    gfx_cor((GfxRect){ gx, r.y + r.h * 0.5f - 7.0f, 14.0f, 14.0f }, 0.5f,
-            GFX_TOK_RGB(NV_C_SENSE_CYAN), 0.95f * a);
-    gfx_luz_canto((GfxRect){ gx - 6.0f, r.y + r.h * 0.5f - 13.0f, 26.0f, 26.0f }, 0.5f,
-                  12.0f, 12.0f, 16.0f, GFX_TOK_RGB(NV_C_SENSE_MAGENTA), 0.55f * a);
+    // RTtYK: o icone ✦ (sparkles) branco de 20 antes do rotulo.
+    float gx = r.x + 24.0f;
+    gfx_icone((GfxRect){ gx, r.y + r.h * 0.5f - 10.0f, 20.0f, 20.0f }, "aj_sparkles",
+              (float)tr / 255.0f, (float)tg / 255.0f, (float)tb / 255.0f, a);
     if (rotulo && rotulo[0]) {
-      float tx = gx + 24.0f;
+      float tx = gx + 30.0f;
       float maxW = r.x + r.w - tx - 20.0f;
       if (maxW < 16.0f) maxW = 16.0f;
       TxtEstilo est = usarAcento ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
@@ -2078,7 +2095,7 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
     anelTok(r, rp, 1.0f, tokBorda(), mulSup(1.7f) * a);
   if (!S.ouvindo && S.est != SENSE_EST_PENSANDO && S.foco >= 0 && S.foco < S.nTargs &&
       S.targs[S.foco].tipo == TARG_INPUT)
-    gfx_anel(r, rp, 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.85f * a);
+    focoSense(r, rp, 1.0f, a);
 
   int washEst = senseWashEstado();
   unsigned corGlifo = farolilha_sense_rgb(
@@ -2086,9 +2103,8 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
     : S.est == SENSE_EST_PRONTO ? FAROLILHA_SENSE_PRONTO
     : FAROLILHA_SENSE_OUVINDO);
   float gx = r.x + 16.0f, gy = r.y + r.h * 0.5f;
-  gfx_cor((GfxRect){ gx, gy - 12.0f, 24.0f, 24.0f }, 0.5f, GFX_RGB_NORMALIZADO(corGlifo), a);
-  gfx_luz_canto((GfxRect){ gx - 8.0f, gy - 20.0f, 40.0f, 40.0f }, 0.5f,
-                16.0f, 16.0f, 22.0f, GFX_TOK_RGB(NV_C_SENSE_MAGENTA), 0.55f * a);
+  (void)corGlifo;
+  marcaSense((GfxRect){ gx, gy - 16.0f, 32.0f, 32.0f }, a);
   if (washEst == 1 || washEst == 2 || washEst == 3) {
     unsigned bTok = (washEst == 1) ? NV_C_GREEN
                   : (washEst == 2) ? NV_C_STATUS_RED : NV_C_AMBER;
@@ -2332,20 +2348,21 @@ static void desenharCenaEscolha5(const SenseBloco *bl, float curY, float a) {
     const SenseTitulo *st = &bl->titulos[ti];
     int sel = senseacao_escolha5_selecionado(st->tipo, st->imdb);
     float f = S.animTarg[i];
-    GfxRect post = { t->r.x, t->r.y, 120.0f, 180.0f };
+    // QktOE: capa 192x236 (raio 16, aro branco 13 %); marcada, aro #A4BBFF
+    // de 2; com o foco, aro branco de 3 (Contorno) ou o preenchimento do foco
+    // por baixo. Titulo 21/500 8 abaixo, ate duas linhas.
+    GfxRect post = { t->r.x, t->r.y, 192.0f, 236.0f };
     GLuint tex = st->poster[0] ? tex_obter_larg(st->poster, post.w) : 0;
-    if (tex) gfx_rect(post, tex, GFX_CARD, f, 0.0f, 0.0f, normR(12.0f, post.h), 1.0f, 1, 1, a);
-    else gfx_cor(post, normR(12.0f, post.h), GFX_TOK_RGB(NV_C_SOLID_INFO), 0.92f * a);
-    if (sel) gfx_anel(post, normR(12.0f, post.h), 2.5f, GFX_TOK_RGB(NV_C_SENSE_CYAN), 0.95f * a);
-    else if (f > 0.05f) gfx_anel(post, normR(12.0f, post.h), 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.9f * f * a);
-    txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, st->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY),
-                          t->r.x, t->r.y + 186.0f, t->r.w, 25.0f, a, 1);
-    if (sel) {
-      TxtLinha ts = txt_linha(TXT_PAPEL_MIN, FT_SENSE_SELECIONADO, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-      GfxRect sb = { t->r.x, t->r.y + 180.0f - 34.0f, ts.w + 20.0f, 24.0f };
-      gfx_cor(sb, 0.5f, GFX_TOK_RGB(NV_C_SENSE_BLUE), 0.85f * a);
-      txt_desenhar_alpha(ts, sb.x + 10.0f, sb.y + (sb.h - ts.h) * 0.5f, a);
-    }
+    if (f > 0.05f && !ajustes_vidro_contorno())
+      gfx_cor((GfxRect){ post.x - 6.0f, post.y - 6.0f, post.w + 12.0f, post.h + 12.0f }, normR(20.0f, post.h + 12.0f),
+              0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, f * a);
+    if (tex) gfx_rect(post, tex, GFX_CARD, f, 0.0f, 0.0f, normR(16.0f, post.h), 1.0f, 1, 1, a);
+    else gfx_cor(post, normR(16.0f, post.h), GFX_TOK_RGB(NV_C_SOLID_INFO), 0.92f * a);
+    if (sel) gfx_anel(post, normR(16.0f, post.h), 2.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
+    else if (f > 0.05f && ajustes_vidro_contorno()) gfx_anel(post, normR(16.0f, post.h), 3.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), f * a);
+    else gfx_anel(post, normR(16.0f, post.h), 1.0f, 1, 1, 1, 0.133f * a);
+    txt_bloco_corta_bruto(TXT_PAPEL_BODY, st->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY),
+                          t->r.x, t->r.y + 244.0f, t->r.w, 25.0f, a, 2);
     registrarAlvoRecorte(i, t->r);
   }
 }
@@ -2505,7 +2522,7 @@ static void desenharCenaMix(const SenseBloco *bl, float curY, float a) {
       if (ativo) {
         corTok(t->r, 0.5f, tokSegOnBg(), mulSup(1.4f) * a);
         anelTok(t->r, 0.5f, 1.5f, tokBorda(), mulSup(2.2f) * a);
-        if (f > 0.05f) gfx_anel(t->r, 0.5f, 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.92f * f * a);
+        focoSense(t->r, 0.5f, f, a);
         TxtLinha tm = txt_linha_corta(TXT_PAPEL_BODY_L_STRONG, MIX_CHIP_ROTS[m],
                                       GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, t->r.w - 28.0f);
         txt_desenhar_alpha(tm, t->r.x + (t->r.w - tm.w) * 0.5f, t->r.y + (t->r.h - tm.h) * 0.5f, a);
@@ -2551,7 +2568,7 @@ static void desenharCenaPergunta(const SenseBloco *bl, float curY, float a) {
     corTok(t->r, rp, tokChipBg(), mulSup(1.6f) * a);
     if (f > 0.05f) {
       corTok(t->r, rp, tokSegOnBg(), mulSup(0.55f) * a);
-      gfx_anel(t->r, rp, 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.92f * f * a);
+      if (ajustes_vidro_contorno()) gfx_anel(t->r, rp, 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.92f * f * a);
     }
     if (k >= 0 && k < bl->nFatos) {
       TxtLinha tt = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, bl->fatos[k][0], GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, t->r.w - 40.0f);
@@ -2847,7 +2864,7 @@ static void desenharCenaDiag(const SenseBloco *bl, float curY, float a) {
       if (t->tipo == TARG_ACAO_SEC && !strcmp(t->id, "no")) {
         if (f > 0.05f) {
           GfxRect boxNo = { t->r.x - 10.0f, t->r.y - 8.0f, t->r.w + 20.0f, t->r.h + 8.0f };
-          gfx_anel(boxNo, normR(20.0f, boxNo.h), 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.95f * f * a);
+          if (ajustes_vidro_contorno()) gfx_anel(boxNo, normR(20.0f, boxNo.h), 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.95f * f * a);
         }
         registrarAlvoRecorte(i, t->r);
       }
@@ -3001,7 +3018,8 @@ void senseui_desenhar(Uint32 agora) {
       const SuiTarg *t = &S.targs[i];
       if (t->tipo != TARG_CANCELAR) continue;
       float f = S.animTarg[i];
-      desenharPilhaVidro(t->r, NULL, 0, f, a, 0, 1);
+      desenharPilhaVidro(t->r, NULL, 0, f, a, 0, 0);
+      marcaSense((GfxRect){ t->r.x + 14.0f, t->r.y + (t->r.h - 30.0f) * 0.5f, 30.0f, 30.0f }, a);
       TxtLinha tc = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, t->frase, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, t->r.w - 78.0f);
       txt_desenhar_alpha(tc, t->r.x + 62.0f, t->r.y + (t->r.h - tc.h) * 0.5f, a);
       registrarAlvoRecorte(i, t->r);
@@ -3062,7 +3080,7 @@ void senseui_desenhar(Uint32 agora) {
           float f = S.animTarg[i];
           float rp = normR(24.0f, t->r.h);
           corTok(t->r, rp, tokChipBg(), mulSup(1.5f) * a);
-          if (f > 0.05f) gfx_anel(t->r, rp, 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.9f * f * a);
+          focoSense(t->r, rp, f, a);
           // poster + titulo + ano/min
           GfxRect pr = { t->r.x + 24.0f, t->r.y + 22.0f, 80.0f, 120.0f };
           GLuint tex = st->poster[0] ? tex_obter_larg(st->poster, pr.w) : 0;
@@ -3147,7 +3165,7 @@ void senseui_desenhar(Uint32 agora) {
           desenharPilhaVidroIco(t->r, finBuf, 0, f, a, pronto5, 0, pronto5 ? "aj_check" : NULL);
         }
         {
-          float bw = 286.0f;
+          float bw = 208.0f;   /* QktOE: trilha de 208 */
           float bx = SUI_X + SUI_PAD_X;
           float by = t->r.y + SUIP_PILL_H * 0.5f - 3.0f;
           GfxRect trilha = { bx, by, bw, 6.0f };
