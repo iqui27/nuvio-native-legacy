@@ -2502,8 +2502,10 @@ static void desenhaGrade(float a) {
   // ENTRADA DA PRANCHA (mHmxn, shader nuvio-row-style-clear-focus; dono,
   // 14/12/2026): o painel acende primeiro e SOBE 175 px desacelerando. A mola
   // estPag (14) da o tempo (~400 ms) e o ease-out; o alfa chega em ~40% dela.
-  const float sobe = 175.0f * (1.0f - a);
-  a = fminf(1.0f, a * 2.5f);
+  // Entrada IGUAL a dos outros modais (dono, 14/12/2026: a subida de 175 px
+  // "nao ta uma animacao boa que nem os outros"): mola estPag com o deslize
+  // curto NV_MOTION_ENTER_DY e o mesmo alfa.
+  const float sobe = (1.0f - a) * NV_MOTION_ENTER_DY;
   if (socialEstiloTv()) {
     static const char *const opcoes[3] = {
       "Em alta entre amigos",

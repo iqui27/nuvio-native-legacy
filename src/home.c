@@ -2314,7 +2314,10 @@ static float alfaFileiraHome(int r, float y, float topo, float corte) {
     // FAIXA LIVRE NO TOPO (prancha FnOT8/JwtyQ; dono, 14/12/2026): a fileira
     // cujo titulo sobe acima de ~110 px some por inteiro em 80 px de rolagem.
     // Antes ela ficava cortada na borda, com o relogio por cima dos cartoes.
-    fade = anim_clamp((y - 30.0f) / 80.0f, 0.0f, 1.0f);
+    // So os CARTOES contam (dono, 14/12/2026: "some a fileira de cima"): a
+    // fileira fica inteira enquanto o topo dos cartoes nao entra na faixa do
+    // topo (~100 px); o titulo pode subir alem dela antes disso.
+    fade = anim_clamp((y + HOME_CAB_H - 100.0f) / 60.0f, 0.0f, 1.0f);
   }
 #ifdef NV_TOUCH_UI
   if ((layout_rolagem_livre() && toqueLivreY) || homeRetratoTelefone())
