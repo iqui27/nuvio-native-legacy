@@ -133,6 +133,7 @@ void avisos_teste_queda(const char *texto);
 int   avisos_lista_n(void);
 // Fluxo 04: a aba Avisos da Dock pede o desenho da prancha; colX = foco no X.
 void  avisos_lista_estilo_dock(int on, int colX);
+void  avisos_lista_confirmar(int estado);   // D5-07: 0 fechada, 1 Cancelar, 2 Dispensar todos
 float avisos_lista_altura(void);
 float avisos_lista_altura_linha(int linha, int focoLinha);
 float avisos_lista_y(int linha, int focoLinha);

@@ -1575,8 +1575,11 @@ static float alturaAviso(int i) { return alturaAvisoF(i, 0); }
 // 19/400 em ate duas linhas e a linha de acao 17/600 #A4BBFF + 17/500). No
 // fim, "Dispensar todos" numa pilula de 56, 24 abaixo. `dockCol` 1 = o foco
 // esta no X (Dir no aviso, D5-06).
-static int dockEstilo, dockCol;
+static int dockEstilo, dockCol, dockConf;
 void avisos_lista_estilo_dock(int on, int colX) { dockEstilo = on; dockCol = colX; }
+// D5-07: confirmacao de "Dispensar todos" no lugar da pilula (0 = fechada,
+// 1 = foco em Cancelar, 2 = foco em Dispensar todos).
+void avisos_lista_confirmar(int estado) { dockConf = estado; }
 static float alturaDockF(int i, int focado) {
   const Aviso *av = &itens[i];
   if (!focado) return 76.0f;
@@ -1591,7 +1594,8 @@ float avisos_lista_altura_linha(int linha, int focoLinha) {
   float h = AVL_ROW;
   pthread_mutex_lock(&trava);
   if (dockEstilo) {
-    h = (linha >= 0 && linha < n) ? alturaDockF(linha, linha == focoLinha) : (linha == n && n > 0) ? 80.0f : 0.0f;
+    h = (linha >= 0 && linha < n) ? alturaDockF(linha, linha == focoLinha && !dockConf)
+      : (linha == n && n > 0) ? (dockConf ? 200.0f : 80.0f) : 0.0f;
     pthread_mutex_unlock(&trava);
     return h;
   }
@@ -1613,7 +1617,7 @@ float avisos_lista_altura(void) {
     int i;
     for (i = 0; i < n; i++) h += dockEstilo ? alturaDockF(i, 0) : alturaAviso(i);
     if (n == 0) h = 60.0f;
-    else h += dockEstilo ? 80.0f - 8.0f : AVL_TODOS_H;
+    else h += dockEstilo ? (dockConf ? 200.0f : 80.0f) - 8.0f : AVL_TODOS_H;
     pthread_mutex_unlock(&trava); return h; }
 }
 int avisos_lista_n(void) { int k; pthread_mutex_lock(&trava); k = n; pthread_mutex_unlock(&trava); return k; }
@@ -1643,9 +1647,11 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
     txt_desenhar_alpha(t, x, y, a);
     return;
   }
+  { float aLista = dockConf ? a * 0.45f : a;
   for (i = 0; i < n; i++) {
     const Aviso *av = &itens[i];
-    int f = (i == focoLinha), crash = av->tipo == AV_CRASH;
+    int f = (i == focoLinha) && !dockConf, crash = av->tipo == AV_CRASH;
+    float a = aLista;
     float h = alturaDockF(i, f) - 8.0f;
     GfxRect row = { x, y, w, h };
     GfxRect xb = { x + w - 62.0f, y + 10.0f, 48.0f, 48.0f };
@@ -1704,6 +1710,35 @@ static void desenharDock(float x, float y, float w, float a, int focoLinha,
     } else gfx_cor(xb, 0.5f, 1, 1, 1, 0.051f * a);
     gfx_icone((GfxRect){ xb.x + 14.0f, xb.y + 14.0f, 20.0f, 20.0f }, "aj_x", 1, 1, 1, a);
     y += h + 8.0f;
+  } }
+  if (dockConf) {
+    // D5-07 (iPrQm): cartao 696x176 (raio 32, #2F3C61, aro #A4BBFF 21 %) 24
+    // abaixo da lista; pergunta 21/500, apoio 19/400 #C1CBD9 e as pilulas
+    // Cancelar (foco inicial) e Dispensar todos.
+    GfxRect c = { x, y + 16.0f, w, 176.0f };
+    char q[96];
+    gfx_cor(c, 32.0f / c.h, 0x2F / 255.0f, 0x3C / 255.0f, 0x61 / 255.0f, a);
+    gfx_anel(c, 32.0f / c.h, 1.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, 0.208f * a);
+    snprintf(q, sizeof q, i18n("Dispensar os %d avisos?"), n);
+    txt_desenhar_alpha(txt_linha(TXT_HERO_META, q, 255, 255, 255, 255), c.x + 24.0f, c.y + 24.0f, a);
+    txt_desenhar_alpha(txt_linha_corta(TXT_ILHA_SUB, i18n("Eles somem desta TV. Avisos novos continuam chegando."), 0xC1, 0xCB, 0xD9, 255, c.w - 48.0f),
+                       c.x + 24.0f, c.y + 61.0f, a);
+    { int k;
+      float bx = c.x + 24.0f;
+      for (k = 0; k < 2; k++) {
+        TxtLinha t = txt_linha(TXT_HERO_META, i18n(k == 0 ? "Cancelar" : "Dispensar todos"), 255, 255, 255, 255);
+        float ix = k == 0 ? 0.0f : 30.0f;
+        GfxRect r = { bx, c.y + 96.0f, 24.0f + ix + (float)t.w + 24.0f, 56.0f };
+        int f = dockConf == k + 1;
+        if (f) { gfx_cor(r, 0.5f, 0x2D / 255.0f, 0x38 / 255.0f, 0x53 / 255.0f, a);
+                 if (ajustes_vidro_contorno()) gfx_anel(r, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, a); }
+        else gfx_cor(r, 0.5f, 1, 1, 1, 0.051f * a);
+        if (k == 1) gfx_icone((GfxRect){ r.x + 24.0f, r.y + 18.0f, 20.0f, 20.0f }, "aj_check-check", 1, 1, 1, a);
+        txt_desenhar_alpha(t, r.x + 24.0f + ix, r.y + (r.h - (float)t.h) * 0.5f, a);
+        if (focar) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, clipY0, clipY1, focar, NULL, n, k + 1);
+        bx += r.w + 12.0f;
+      } }
+    return;
   }
   { int f = focoLinha == n;
     TxtLinha t = txt_linha(TXT_G21B, i18n("Dispensar todos"), 255, 255, 255, 255);

@@ -299,10 +299,11 @@ enum { SP_ABA_SALVOS = 0, SP_ABA_ATIVIDADE = 1, SP_ABA_SOCIAL = 2, SP_ABA_AVISOS
 // D1-08) antes das abas; ↓/Voltar na faixa devolvem o foco a ORIGEM.
 static int focoTitulo, focoOrigem = 0;
 static int avisosCol;   /* Avisos: 1 = foco no X (D5-06) */
+static int avisosConf;  /* D5-07: 0, 1 = Cancelar, 2 = Dispensar todos */
 static int foco;
 // As medidas da lista de Avisos no estilo da Dock (o mesmo modo do desenho).
-static float avDockY(int i) { float v; avisos_lista_estilo_dock(1, avisosCol); v = avisos_lista_y(i, foco); avisos_lista_estilo_dock(0, 0); return v; }
-static float avDockH(int i) { float v; avisos_lista_estilo_dock(1, avisosCol); v = avisos_lista_altura_linha(i, foco); avisos_lista_estilo_dock(0, 0); return v; }
+static float avDockY(int i) { float v; avisos_lista_estilo_dock(1, avisosCol); avisos_lista_confirmar(avisosConf); v = avisos_lista_y(i, foco); avisos_lista_estilo_dock(0, 0); avisos_lista_confirmar(0); return v; }
+static float avDockH(int i) { float v; avisos_lista_estilo_dock(1, avisosCol); avisos_lista_confirmar(avisosConf); v = avisos_lista_altura_linha(i, foco); avisos_lista_estilo_dock(0, 0); avisos_lista_confirmar(0); return v; }
 static int aba;
 static RecItem recs[REC_MAX];
 static int nRecs;
@@ -2876,6 +2877,9 @@ void spainel_evento(const SDL_Event *e) {
   // Mesmo conjunto de "voltar" que o menu lateral aceita, mais a ESQUERDA: o
   // painel encosta na borda direita da tela, entao sair por ele e ir para a
   // esquerda. E o gesto que perfil.c ja tinha nesta mesma posicao.
+  if (aba == SP_ABA_AVISOS && avisosConf &&
+      (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || k == SDLK_DELETE ||
+       e->key.keysym.scancode == NV_SCANCODE_BACK)) { avisosConf = 0; return; }   /* D5-07 */
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) {
     // D1: Voltar com a faixa expandida RECOLHE e devolve o foco a origem;
@@ -2891,6 +2895,21 @@ void spainel_evento(const SDL_Event *e) {
   // ESQUERDA NA LINHA DE ABAS NAO FECHA SE HA PARA ONDE IR. Fora dela, e fora
   // da primeira aba, ela continua sendo "sair pela borda" — o gesto que
   // perfil.c ja tinha nesta posicao.
+  // D5-07: com a confirmacao aberta, Esq/Dir escolhem, OK decide e Voltar
+  // cancela; o resto nao anda.
+  if (aba == SP_ABA_AVISOS && avisosConf) {
+    if (k == SDLK_LEFT) avisosConf = 1;
+    else if (k == SDLK_RIGHT) avisosConf = 2;
+    else if (teclaOk(k) && !e->key.repeat) {
+      if (avisosConf == 2) { avisos_dispensar_todos(); avisosConf = 0; foco = temAbas() ? SP_FOCO_ABAS : 0; }
+      else avisosConf = 0;
+    } else if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || e->key.keysym.scancode == NV_SCANCODE_BACK)
+      avisosConf = 0;
+    return;
+  }
+  if (aba == SP_ABA_AVISOS && foco == avisos_lista_n() && avisos_lista_n() > 0 && teclaOk(k) && !e->key.repeat) {
+    avisosConf = 1; return;   /* D5-07: "Dispensar todos" pede confirmacao */
+  }
   // AVISOS (D5-06): Dir no aviso vai ao X (Dispensar), Esq volta.
   if ((k == SDLK_LEFT || k == SDLK_RIGHT) && aba == SP_ABA_AVISOS && foco >= 0 && foco < avisos_lista_n()) {
     if (k == SDLK_RIGHT) { avisosCol = 1; return; }
@@ -6368,14 +6387,14 @@ static void desenharPainel(Uint32 agora) {
     gfx_sem_recorte();
   } else if (aba == SP_ABA_AVISOS) {
     gfx_recorte(SP_X + xp, listaTopo() + SPAG_DY, SP_W, base - listaTopo() - SPAG_DY);
-    avisos_lista_estilo_dock(1, avisosCol);
+    avisos_lista_estilo_dock(1, avisosCol); avisos_lista_confirmar(avisosConf);
     avisos_lista_desenhar_ptr(SP_X + x + 32.0f, listaTopo() + SP_FOCO_AR + SPAG_DY - scrollY, 696.0f, a, foco,
                               spPont ? ponteiroLinhaAba : NULL, listaTopo() + SPAG_DY, base);
-    avisos_lista_estilo_dock(0, 0);
+    avisos_lista_estilo_dock(0, 0); avisos_lista_confirmar(0);
     spPisoLista = 0;
-    avisos_lista_estilo_dock(1, avisosCol);
+    avisos_lista_estilo_dock(1, avisosCol); avisos_lista_confirmar(avisosConf);
     spFim = listaTopo() + SP_FOCO_AR + SPAG_DY + (avisos_lista_n() > 0 ? avisos_lista_y(avisos_lista_linhas(), foco) : 60.0f);
-    avisos_lista_estilo_dock(0, 0);
+    avisos_lista_estilo_dock(0, 0); avisos_lista_confirmar(0);
     gfx_sem_recorte();
   } else if (aba == SP_ABA_SOCIAL) {
     gfx_recorte(SP_X + xp, listaTopo(), SP_W, base - listaTopo());
