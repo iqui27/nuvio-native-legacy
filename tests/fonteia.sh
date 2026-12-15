@@ -30,3 +30,26 @@ if grep -qE '"(url|link|headers|cabecalhos|token|posicao|historico)"' src/fontei
   echo "fonteia: campo proibido no pedido"; exit 1
 fi
 echo "fonteia: contrato de streams.c ok"
+
+# BANCADA: custo da decisao de play com API simulada instantanea, lenta e
+# fora do ar — a propriedade zero-delay medida, nao assumida.
+if [ -f tests/fonteia_bench.c ]; then
+  cc -O1 -g -Wall -Wextra -Isrc src/fonteia.c tests/fonteia_bench.c -o "${TMPDIR:-/tmp}/fonteia_bench" -lpthread 2>/dev/null
+  "${TMPDIR:-/tmp}/fonteia_bench" || exit 1
+fi
+
+# CONTRATO: as capacidades do pedido vem da mesma fonte das regras de
+# compatibilidade (stream_capacidades/stream_decoder4k) e o codec da
+# candidata do mesmo codecDaFonte — nunca de deteccao paralela divergente.
+corpo=$(awk '/^static void iaPasso\(/,/^}/' src/streams.c)
+if ! printf '%s' "$corpo" | grep -q 'stream_capacidades'; then
+  echo "fonteia: capacidades fora da fonte das regras de compatibilidade"; exit 1
+fi
+if ! printf '%s' "$corpo" | grep -q 'stream_decoder4k'; then
+  echo "fonteia: decoder4k fora da fonte das regras de compatibilidade"; exit 1
+fi
+corpo3=$(awk '/^static void iaExtrair\(/,/^}/' src/streams.c)
+if ! printf '%s' "$corpo3" | grep -q 'codecDaFonte'; then
+  echo "fonteia: codec da candidata fora do codecDaFonte"; exit 1
+fi
+echo "fonteia: contrato de capacidades ok"

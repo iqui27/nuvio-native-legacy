@@ -1406,6 +1406,11 @@ void stream_capacidades(int *hdr,int *dv,int *hevc,int *av1) {
   if(hevc)*hevc=decoder4k[0];if(av1)*av1=decoder4k[3];
   pthread_mutex_unlock(&autoExclTrava);
 }
+void stream_decoder4k(int out[4]) {
+  pthread_mutex_lock(&autoExclTrava);
+  memcpy(out, decoder4k, sizeof decoder4k);
+  pthread_mutex_unlock(&autoExclTrava);
+}
 
 static int acha(const char *t, const char *termo) {
   size_t n = strlen(termo);
@@ -3405,8 +3410,14 @@ static void iaExtrair(FonteiaCand *o, const Stream *s, double durSeg) {
   else
     snprintf(o->nome, sizeof o->nome, "%.239s", s->descricao);
   o->resolucao = s->altura;
-  if (s->av1) snprintf(o->codec, sizeof o->codec, "av1");
-  o->hdr = s->dolbyVision ? 1 : 0;
+  { int cf = codecDaFonte(s);
+    if (cf == 0) snprintf(o->codec, sizeof o->codec, "hevc");
+    else if (cf == 1) snprintf(o->codec, sizeof o->codec, "h264");
+    else if (cf == 2) snprintf(o->codec, sizeof o->codec, "vp9");
+    else if (cf == 3) snprintf(o->codec, sizeof o->codec, "av1"); }
+  { uint64_t b = s->badges | badges_detectar(s->rotulo) |
+                 badges_detectar(s->descricao) | badges_detectar(s->arquivo);
+    o->hdr = (b & (badges_bit("v-hdr") | badges_bit("v-hdr10") | badges_bit("v-hdr10plus"))) || s->dolbyVision ? 1 : 0; }
   o->dolbyVision = s->dolbyVision ? 1 : 0;
   { uint64_t bytes = s->tamanhoBytes ? s->tamanhoBytes
                     : s->tamanhoMB > 0 ? (uint64_t)s->tamanhoMB * UINT64_C(1048576) : 0;
@@ -3449,9 +3460,30 @@ static void iaPasso(int modo, int pref, int *fila, int nf) {
     p.titulo = "";
     iaTipoAlvo(&p.tipo, &p.temporada, &p.episodio);
     p.idiomasPreferidos = ajustes_tmdb_idioma();
-    p.resolucaoMax = 0;      // capacidade do aparelho: fio seguinte do trabalho
-    p.hdrCap = p.dvCap = p.hlgCap = 0;
-    p.codecsHw = NULL;
+    { static char codecsHw[64];
+      int hdr, dv, hevc, av1, dec[4], algum1 = 0, todosZero = 1, i;
+      incompatPlataforma();   // ajustes por plataforma (tpk/webos) antes de ler
+      stream_capacidades(&hdr, &dv, &hevc, &av1);
+      stream_decoder4k(dec);
+      // As mesmas capacidades que as regras de compatibilidade ja usam: 1 e
+      // evidencia positiva, 0 ausencia comprovada, -1 desconhecido — e
+      // desconhecido nao vira afirmacao nenhuma no pedido.
+      p.hdrCap = hdr == 1;
+      p.dvCap = dv == 1;
+      p.hlgCap = 0;   // nenhuma plataforma detecta HLG hoje: ausencia, nao negacao
+      codecsHw[0] = 0;
+      if (dec[0] == 1) strncat(codecsHw, "hevc,", sizeof codecsHw - strlen(codecsHw) - 1);
+      if (dec[1] == 1) strncat(codecsHw, "h264,", sizeof codecsHw - strlen(codecsHw) - 1);
+      if (dec[2] == 1) strncat(codecsHw, "vp9,", sizeof codecsHw - strlen(codecsHw) - 1);
+      if (dec[3] == 1) strncat(codecsHw, "av1,", sizeof codecsHw - strlen(codecsHw) - 1);
+      if (codecsHw[0]) codecsHw[strlen(codecsHw) - 1] = 0;
+      p.codecsHw = codecsHw;
+      for (i = 0; i < 4; i++) { if (dec[i] == 1) algum1 = 1; if (dec[i] != 0) todosZero = 0; }
+      // O teto de resolucao sai da evidencia do decodificador: algum codec 4K
+      // comprovado e 2160; nenhum codec 4K passa em nada e 1080; o resto e
+      // desconhecido e fica de fora — nunca chute.
+      p.resolucaoMax = algum1 ? 2160 : todosZero ? 1080 : 0;
+    }
     p.vazaoMbps = iaVazaoMbps(&p.redeEstavel);
     p.consentiu = farolconsent_llm_ativo();
     for (i = 0; i < nc; i++) iaExtrair(&c[i], &lista[fila[i]], durSeg);
