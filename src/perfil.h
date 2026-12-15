@@ -53,13 +53,18 @@ int  perfil_pediu_relogio(void);
 // NULL/sem atividade produz o estado vazio, nunca numeros inventados.
 void perfil_definir_carregando(int carregando);
 unsigned perfil_geracao_t9(void);
+int  perfil_servico_atual(void);
 void perfil_definir_dados(const PerfilDados *dados);
 void perfil_definir_dados_geracao(const PerfilDados *dados, unsigned geracao);
+void perfil_definir_dados_pedido(const PerfilDados *dados, int perfil, int servico,
+                                 int ano, int mes, unsigned geracao);
 // Preserva o ultimo snapshot ao falhar uma atualizacao. Sem snapshot, OK
 // pede nova tentativa. O chamador faz a rede e consome a flag abaixo.
 void perfil_definir_erro(const char *mensagem);
 void perfil_definir_estado(PerfilEstado estado, const char *mensagem);
 void perfil_definir_estado_geracao(PerfilEstado estado, const char *mensagem, unsigned geracao);
+void perfil_definir_estado_pedido(PerfilEstado estado, const char *mensagem,
+                                  int perfil, int servico, int ano, int mes, unsigned geracao);
 PerfilEstado perfil_estado(void);
 int  perfil_pediu_atualizar(void);
 // Botao Conquistas do cabecalho (resumo): OK nele pede a tela de conquistas;

@@ -897,11 +897,12 @@ static PerfilDados perfilPendente;
 static int perfilSucesso;
 static int perfilSemAtiv;
 static unsigned perfilPendenteT9;
+static int perfilPendentePerfil, perfilPendenteServico, perfilPendenteAno, perfilPendenteMes;
 static unsigned long long perfilSimklCredencial;
 static _Atomic int perfilCarga; // 0=ocioso, 1=rede, 2=snapshot pronto
 static _Atomic unsigned perfilGeracao = 1;
 static pthread_mutex_t perfilTrava = PTHREAD_MUTEX_INITIALIZER;
-typedef struct { unsigned geracao; unsigned geracaoT9; int perfil; int ano; int mes; char conta[96]; int logado; } PerfilPedido;
+typedef struct { unsigned geracao; unsigned geracaoT9; int perfil; int servico; int ano; int mes; char conta[96]; int logado; } PerfilPedido;
 static void *carregarPerfil(void *u) {
   PerfilPedido *pedido=u;
   PerfilDados novo={0};
@@ -956,6 +957,10 @@ static void *carregarPerfil(void *u) {
     perfilSucesso=sucesso;
     perfilSemAtiv=semAtiv;
     perfilPendenteT9=pedido->geracaoT9;
+    perfilPendentePerfil=pedido->perfil;
+    perfilPendenteServico=pedido->servico;
+    perfilPendenteAno=pedido->ano;
+    perfilPendenteMes=pedido->mes;
     perfilSimklCredencial=skCredencial;
     if(sucesso) perfilPendente=novo;
     atomic_store_explicit(&perfilCarga,2,memory_order_release);
@@ -978,21 +983,36 @@ static void invalidarPerfil(void) {
 static void pedirPerfil(void) {
   pthread_t t;
   int ano = 0, mes = 0;
+  int serv = perfil_servico_atual();
+  int perf = perfis_ativo();
+  unsigned t9;
   PerfilPedido *pedido;
   perfil_definir_carregando(1);
   perfil_mes_selecionado(&ano, &mes);
+  t9 = perfil_geracao_t9();
   pedido=calloc(1,sizeof *pedido);
-  if(!pedido){atomic_store(&perfilCarga,0);perfil_definir_erro("Não foi possível iniciar a consulta. Tente novamente.");return;}
+  if(!pedido){
+    atomic_store(&perfilCarga,0);
+    perfil_definir_estado_pedido(PERFIL_ESTADO_ERRO, "Não foi possível iniciar a consulta. Tente novamente.",
+                                 perf, serv, ano, mes, t9);
+    return;
+  }
   pedido->geracao=atomic_fetch_add_explicit(&perfilGeracao,1,memory_order_acq_rel)+1u;
-  pedido->geracaoT9=perfil_geracao_t9();
-  pedido->perfil=perfis_ativo();
+  pedido->geracaoT9=t9;
+  pedido->perfil=perf;
+  pedido->servico=serv;
   pedido->ano=ano;
   pedido->mes=mes;
   pedido->logado=sessao_logada();
   snprintf(pedido->conta,sizeof pedido->conta,"%s",sessao_usuario());
   atomic_store_explicit(&perfilCarga,1,memory_order_release);
   if (pthread_create(&t, NULL, carregarPerfil, pedido) == 0) pthread_detach(t);
-  else { free(pedido); atomic_store(&perfilCarga,0); perfil_definir_erro("Não foi possível iniciar a consulta. Tente novamente."); }
+  else {
+    free(pedido);
+    atomic_store(&perfilCarga,0);
+    perfil_definir_estado_pedido(PERFIL_ESTADO_ERRO, "Não foi possível iniciar a consulta. Tente novamente.",
+                                 perf, serv, ano, mes, t9);
+  }
 }
 
 // A verificacao faz uma requisicao por fonte candidata e bloqueia; num fio
@@ -1660,6 +1680,7 @@ static int ltdDoGuia;
 // Perfil, nao a home. Qualquer outra troca de tela esquece.
 static int socialDoPerfil;
 static int loginRetornoTela = -1;
+static char perfilFocoRetorno[48];
 // A Caca aberta pelo Perfil volta para o Perfil (como o perfil do amigo).
 static int cacaDoPerfil;
 
@@ -1695,6 +1716,7 @@ static void trocarTela(Tela nova) {
     return;
   }
   ponteiro_ocultar();
+  player_duck_conquista(0.0f);
   if(!routeOpening)routeCount=0;
   if (nova != TELA_SOCIAL) socialDoPerfil = 0;
   if (nova != TELA_CACA) cacaDoPerfil = 0;
@@ -6918,6 +6940,10 @@ void app_evento(const SDL_Event *e) {
       login_permitir_voltar(0);
       teclado_esquecer();
       trocarTela(dest);
+      if (dest == TELA_PERFIL && perfilFocoRetorno[0]) {
+        perfil_focar_chave(perfilFocoRetorno);
+        perfilFocoRetorno[0] = 0;
+      }
     }
     return;
   }
@@ -9211,7 +9237,7 @@ static void celebracaoNoPlayer(void) {
     if (idx != indiceSessao) { indiceSessao = idx; disparado = 0; }
     if (pos < dur * 0.10) disparado = 0;
     if (disparado) return;
-    if (pos >= dur * 0.95 || player_regra_concluiu(pos, dur, 0.0)) {
+    if (player_concluiu_assistido()) {
       const CatItem *ci = idx >= 0 ? cat_item(idx) : NULL;
       disparado = 1;
       if (atomic_load(&celTarefa) == 0) {
@@ -9817,24 +9843,26 @@ void app_atualizar(float dt, Uint32 agora) {
   trocaDeTituloSeSolicitada();
   marcarAssistidoSeSolicitado();
   if (atomic_load_explicit(&perfilCarga, memory_order_acquire) == 2) {
-    PerfilDados snapshot; int sucesso, semAtiv; unsigned t9;
+    PerfilDados snapshot; int sucesso, semAtiv, pPerf, pServ, pAno, pMes; unsigned t9;
     pthread_mutex_lock(&perfilTrava);
     snapshot=perfilPendente; sucesso=perfilSucesso; semAtiv=perfilSemAtiv; t9=perfilPendenteT9;
+    pPerf=perfilPendentePerfil; pServ=perfilPendenteServico; pAno=perfilPendenteAno; pMes=perfilPendenteMes;
     if (perfilSimklCredencial && perfilSimklCredencial != simklauth_credencial_copiar(NULL,0)) sucesso=0;
     pthread_mutex_unlock(&perfilTrava);
-    if (sucesso) perfil_definir_dados_geracao(&snapshot, t9);
-    else if (semAtiv) perfil_definir_estado_geracao(PERFIL_ESTADO_SEM_ATIVIDADE, "", t9);
+    if (sucesso) perfil_definir_dados_pedido(&snapshot, pPerf, pServ, pAno, pMes, t9);
+    else if (semAtiv) perfil_definir_estado_pedido(PERFIL_ESTADO_SEM_ATIVIDADE, "", pPerf, pServ, pAno, pMes, t9);
     else if (!sessao_logada() && !trakt_ativo() && !simkl_ativo())
-      perfil_definir_estado_geracao(PERFIL_ESTADO_DESCONECTADO,
-                                    "Seu Diário ainda está vazio.", t9);
-    else perfil_definir_estado_geracao(PERFIL_ESTADO_INDISPONIVEL,
-                                       "Perfil indisponível. O último resumo continua seguro, se houver.", t9);
+      perfil_definir_estado_pedido(PERFIL_ESTADO_DESCONECTADO,
+                                   "Seu Diário ainda está vazio.", pPerf, pServ, pAno, pMes, t9);
+    else perfil_definir_estado_pedido(PERFIL_ESTADO_INDISPONIVEL,
+                                      "Perfil indisponível. O último resumo continua seguro, se houver.",
+                                      pPerf, pServ, pAno, pMes, t9);
     atomic_store_explicit(&perfilCarga, 0, memory_order_release);
   }
   if (tela == TELA_PERFIL && perfil_pediu_atualizar()) pedirPerfil();
   if (tela == TELA_PERFIL && (perfil_pediu_conquistas() || perfil_pediu_caca())) {
     ponteiro_ocultar();
-    conquistas_abrir_jornadas(-1);
+    conquistas_abrir_do_perfil();
   }
   { char chave[96];
     if (trilhas_pediu_conquistas(chave, sizeof chave)) {
@@ -10073,6 +10101,8 @@ void app_atualizar(float dt, Uint32 agora) {
     }
     if ((tela == TELA_PERFIL && perfil_pediu_login()) ||
         (tela == TELA_DIARIO && diarioui_pediu_login())) {
+      if (tela == TELA_PERFIL)
+        snprintf(perfilFocoRetorno, sizeof perfilFocoRetorno, "%s", perfil_foco_chave());
       loginRetornoTela = (int)tela;
       ponteiro_ocultar();
       tela = TELA_LOGIN;
@@ -10083,6 +10113,7 @@ void app_atualizar(float dt, Uint32 agora) {
       trocarTela(TELA_BUSCA); menu_definir_destino(MENU_BUSCAR);
     }
     if (tela == TELA_PERFIL && perfil_pediu_amigo(pid, sizeof pid)) {
+      snprintf(perfilFocoRetorno, sizeof perfilFocoRetorno, "%s", perfil_foco_chave());
       amigoperfil_abrir(pid);
       abrirTelaFilha(TELA_SOCIAL);
       socialDoPerfil = 1;
@@ -10389,6 +10420,10 @@ void app_atualizar(float dt, Uint32 agora) {
         } else {
           trocarTela(TELA_PERFIL);
           menu_definir_destino(MENU_PERFIL);
+        }
+        if (perfilFocoRetorno[0]) {
+          perfil_focar_chave(perfilFocoRetorno);
+          perfilFocoRetorno[0] = 0;
         }
         perfil_voltar_ao_duelo();
       } else {

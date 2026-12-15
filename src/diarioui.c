@@ -539,16 +539,23 @@ static void recarregar(int preservar) {
   S.ultDono = diario_dono_geracao();
   S.ultPerfil = perfis_ativo();
 
+  int prevSel = S.muralSel;
   S.muralSel = 0;
   S.pagina = 0;
   if (tinhaSel) {
-    int i;
+    int i, achou = 0;
     for (i = 0; i < S.nItens; i++) {
       if (mesmoRegistro(&S.itens[i], &selAnt)) {
         S.muralSel = i;
         S.pagina = i / MURAL_PAG;
+        achou = 1;
         break;
       }
+    }
+    if (!achou && S.nItens > 0) {
+      int novoSel = prevSel < 0 ? 0 : (prevSel >= S.nItens ? S.nItens - 1 : prevSel);
+      S.muralSel = novoSel;
+      S.pagina = novoSel / MURAL_PAG;
     }
   }
   if (S.muralSel >= S.nItens) S.muralSel = S.nItens > 0 ? S.nItens - 1 : 0;
@@ -865,6 +872,7 @@ static void limparSonoEntrada(void) {
 }
 
 static void apagarEntradaDiario(void) {
+  int prevSel = S.muralSel;
   if (!diario_apagar(0, S.folhaEnt.id, S.folhaEnt.temporada,
                       S.folhaEnt.episodio, S.folhaEnt.quando)) {
     avisarRecusaFolha(1);
@@ -873,11 +881,24 @@ static void apagarEntradaDiario(void) {
   recarregar(0);
   fecharFolha();
   if (S.nItens <= 0) {
-    S.zona = diario_n(0) <= 0 ? Z_CAB : Z_MURAL;
-    S.focoIdx = diario_n(0) <= 0 ? CAB_MES_ANT : 0;
+    S.muralSel = 0;
+    S.pagina = 0;
+    if (diario_n(0) <= 0) {
+      // D-05: Diario totalmente vazio (sem CTA) -> foco no seletor de mes
+      S.zona = Z_CAB;
+      S.focoIdx = CAB_MES_ANT;
+    } else {
+      // D-06 (filtro vazio neste mes -> "Ver tudo") ou D-07 (mes vazio -> "Mes anterior")
+      S.zona = Z_MURAL;
+      S.focoIdx = 0;
+    }
   } else {
+    // Preserva a vizinha: a direita (mesmo indice) ou a esquerda (prevSel - 1 se era a ultima).
+    int novoSel = prevSel < 0 ? 0 : (prevSel >= S.nItens ? S.nItens - 1 : prevSel);
+    S.muralSel = novoSel;
+    S.pagina = novoSel / MURAL_PAG;
     S.zona = Z_MURAL;
-    S.focoIdx = S.muralSel % MURAL_PAG;
+    S.focoIdx = novoSel % MURAL_PAG;
   }
 }
 

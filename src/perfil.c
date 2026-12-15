@@ -851,12 +851,13 @@ static void desenharCabecalhoPerfil(Uint32 agora, float a) {
     ox += escreverTok(papelCap(), i18n("Diário local"), NV_C_GLASS_FG_45, ox, oy, 300.0f, a);
   }
 
-  // Sufixo T9 na linha de origem (H-19, H-15, H-16)
+  // Sufixo T9 na linha de origem (H-19, H-15, H-16): 1000 ms linear; parado em reduzido
   if (loadingMenos200ms(agora)) {
+    int red = ajustes_animacoes_reduzidas();
     ox += 16.0f;
-    gfx_girar((float)(agora % 1200u) * 0.005236f, ox + 8.0f, oy + 10.0f);
+    if (!red) gfx_girar((float)(agora % 1000u) * 0.0062831853f, ox + 8.0f, oy + 10.0f);
     gfx_icone((GfxRect){ ox, oy + 2.0f, 16.0f, 16.0f }, "aj_loader-circle", fr, fg, fb, fa * a);
-    gfx_sem_girar();
+    if (!red) gfx_sem_girar();
     ox += 22.0f;
     escreverTok(papelCap(), i18n("Carregando…"), NV_C_GLASS_FG_45, ox, oy, 220.0f, a);
   } else if (estado == PERFIL_ESTADO_ATUALIZANDO) {
@@ -1163,32 +1164,57 @@ static void desenharMetricas(Uint32 agora, float a) {
   escreverTokBruta(papelCap(), rotTempo, NV_C_GLASS_FG_45, x, yLbl, 280.0f, a);
 
   {
-    float kx = x + (float)(wM > 220 ? wM + 46 : 270);
-    if (kx < 366.0f) kx = 366.0f;
-    float gap = 120.0f;
+    // Linha de numeros com gap de 72 px e teto rigido x <= 931 (folga limpa antes de Amigos em x=1335).
+    int temRec = recomenda_ativo();
+    int rn = temRec ? recomenda_n() : 0;
+    const char *lblF = i18n("filmes");
+    const char *lblE = i18n("episódios");
+    const char *lblD = i18n("dias ativos");
+    const char *lblR = i18n(rn == 1 ? "recomendação" : "recomendações");
     snprintf(nf, sizeof nf, "%d", dados.filmes);
     snprintf(ne, sizeof ne, "%d", dados.episodios);
     snprintf(nd, sizeof nd, "%d", dados.diasAtivosMes);
+    snprintf(nr, sizeof nr, "%d", rn);
 
-    escreverTokBruta(papelTitle(), nf, NV_C_GLASS_FG, kx, ySmall, 110.0f, a);
-    escreverTok(papelCap(), i18n("filmes"), NV_C_GLASS_FG_45, kx, yLbl, 110.0f, a);
-    kx += gap;
+    float w0 = fmaxf((float)wM, (float)txt_largura_familia(papelCap(), rotTempo, txt_fonte_interface()));
+    if (w0 > 240.0f) w0 = 240.0f;
+    float w1 = fmaxf((float)txt_largura_familia(papelTitle(), nf, txt_fonte_interface()),
+                     (float)txt_largura_familia(papelCap(), lblF, txt_fonte_interface()));
+    float w2 = fmaxf((float)txt_largura_familia(papelTitle(), ne, txt_fonte_interface()),
+                     (float)txt_largura_familia(papelCap(), lblE, txt_fonte_interface()));
+    float w3 = fmaxf((float)txt_largura_familia(papelTitle(), nd, txt_fonte_interface()),
+                     (float)txt_largura_familia(papelCap(), lblD, txt_fonte_interface()));
+    float w4 = temRec ? fmaxf((float)txt_largura_familia(papelTitle(), nr, txt_fonte_interface()),
+                              (float)txt_largura_familia(papelCap(), lblR, txt_fonte_interface())) : 0.0f;
+    int nGaps = temRec ? 4 : 3;
+    float somaW = w0 + w1 + w2 + w3 + w4;
+    float maxLarg = 931.0f - x;
+    float gap = 72.0f;
+    if (somaW + gap * (float)nGaps > maxLarg) {
+      gap = (maxLarg - somaW) / (float)nGaps;
+      if (gap < 24.0f) gap = 24.0f;
+    }
 
-    escreverTokBruta(papelTitle(), ne, NV_C_GLASS_FG, kx, ySmall, 120.0f, a);
-    escreverTok(papelCap(), i18n("episódios"), NV_C_GLASS_FG_45, kx, yLbl, 120.0f, a);
-    kx += gap + 12.0f;
+    float kx = x + w0 + gap;
+    escreverTokBruta(papelTitle(), nf, NV_C_GLASS_FG, kx, ySmall, fmaxf(w1 + 4.0f, 40.0f), a);
+    escreverTokBruta(papelCap(), lblF, NV_C_GLASS_FG_45, kx, yLbl, fmaxf(w1 + 4.0f, 40.0f), a);
+    kx += w1 + gap;
 
-    escreverTokBruta(papelTitle(), nd, NV_C_GLASS_FG, kx, ySmall, 120.0f, a);
-    escreverTok(papelCap(), i18n("dias ativos"), NV_C_GLASS_FG_45, kx, yLbl, 120.0f, a);
-    kx += gap + 20.0f;
+    escreverTokBruta(papelTitle(), ne, NV_C_GLASS_FG, kx, ySmall, fmaxf(w2 + 4.0f, 40.0f), a);
+    escreverTokBruta(papelCap(), lblE, NV_C_GLASS_FG_45, kx, yLbl, fmaxf(w2 + 4.0f, 40.0f), a);
+    kx += w2 + gap;
+
+    escreverTokBruta(papelTitle(), nd, NV_C_GLASS_FG, kx, ySmall, fmaxf(w3 + 4.0f, 40.0f), a);
+    escreverTokBruta(papelCap(), lblD, NV_C_GLASS_FG_45, kx, yLbl, fmaxf(w3 + 4.0f, 40.0f), a);
+    kx += w3 + gap;
 
     // Item 61: 4o Title "recomendações" só quando recomenda_ativo() e verdadeiro
-    if (recomenda_ativo()) {
-      int rn = recomenda_n();
-      snprintf(nr, sizeof nr, "%d", rn);
-      escreverTokBruta(papelTitle(), nr, NV_C_GLASS_FG, kx, ySmall, 120.0f, a);
-      escreverTok(papelCap(), i18n(rn == 1 ? "recomendação" : "recomendações"),
-                  NV_C_GLASS_FG_45, kx, yLbl, 180.0f, a);
+    if (temRec) {
+      float limR = 931.0f - kx;
+      if (limR > 24.0f) {
+        escreverTokBruta(papelTitle(), nr, NV_C_GLASS_FG, kx, ySmall, limR, a);
+        escreverTokBruta(papelCap(), lblR, NV_C_GLASS_FG_45, kx, yLbl, limR, a);
+      }
     }
   }
 }
@@ -2337,6 +2363,34 @@ void perfil_definir_carregando(int c) {
 }
 
 unsigned perfil_geracao_t9(void) { return geracaoT9; }
+
+int perfil_servico_atual(void) {
+  int bits = 0;
+  if (sessao_logada()) bits |= 1;
+  if (trakt_ativo())   bits |= 2;
+  if (simkl_ativo())   bits |= 4;
+  return bits;
+}
+
+static int pedidoConfere5Campos(int perfil, int servico, int ano, int mes, unsigned geracao) {
+  if (geracao == 0u || geracao != geracaoT9) return 0;
+  if (perfil != perfis_ativo()) return 0;
+  if (servico != perfil_servico_atual()) return 0;
+  if (mesSelAno > 0 && mesSelMes >= 1 && (ano != mesSelAno || mes != mesSelMes)) return 0;
+  return 1;
+}
+
+void perfil_definir_dados_pedido(const PerfilDados *d, int perfil, int servico,
+                                 int ano, int mes, unsigned geracao) {
+  if (!pedidoConfere5Campos(perfil, servico, ano, mes, geracao)) return;
+  perfil_definir_dados_geracao(d, geracao);
+}
+
+void perfil_definir_estado_pedido(PerfilEstado est, const char *mensagem,
+                                  int perfil, int servico, int ano, int mes, unsigned geracao) {
+  if (!pedidoConfere5Campos(perfil, servico, ano, mes, geracao)) return;
+  perfil_definir_estado_geracao(est, mensagem, geracao);
+}
 
 void perfil_definir_dados_geracao(const PerfilDados *d, unsigned geracao) {
   int p = perfis_ativo();
