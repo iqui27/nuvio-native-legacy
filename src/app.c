@@ -1547,16 +1547,29 @@ static int armarCenaRecebida(const char *imdb, int *outT, int *outE) {
   }
   return 0;
 }
+static int perfilPermiteReproduzir(int indice);
 static void abrirTituloDoPainel(void) {
   if (player_aberto()) return;
   const char *alvo = spainel_pediu_abrir();
+  int rt = 0, re = 0, ret;
   if (!alvo || !alvo[0]) return;
+  ret = spainel_pediu_retomar(&rt, &re);
   tituloDoPainel = 1;
   armarCenaRecebida(alvo, NULL, NULL);
   int k = cat_indice_por_imdb(alvo);
   if (detail_aberto()) detail_fechar_seco();
   if (k >= 0) {
+    const CatItem *c = cat_item(k);
     abrirPorIndice(k);
+    /* D8-13: retoma o episodio exato pelo ponto salvo, so se o catalogo
+       ainda tem esse episodio em andamento (revalida antes de tocar) */
+    if (ret && c && c->temporada == rt && c->episodio == re && c->progresso > 0 && c->progresso < 100 &&
+        detail_aberto() && perfilPermiteReproduzir(k)) {
+      cwEspera = 0; cwRewatch = -1;
+      cwTocarT = rt; cwTocarE = re;
+      detail_pedir_reproduzir();
+      printf("[sense] retomar T%dE%d de %s\n", rt, re, alvo); fflush(stdout);
+    }
   } else desc_pedir_titulo(alvo);
 }
 

@@ -694,7 +694,8 @@ enum { SFMT_NENHUM = -1, SFMT_DESTAQUE = 0, SFMT_DUPLA, SFMT_RETOMAR, SFMT_CLIMA
 typedef struct { char imdb[64], titulo[160], meta[96], sinopse[240], arte[512], poster[512], genero[64], clima[48]; int catIdx, min, prog, temp, ep, restMin, motivo, serie; } SenseCarta;
 static SenseCarta senseCartas[3];
 static int senseFmt = SFMT_NENHUM, senseCartasN, senseFmtHist[2] = { -1, -1 }, senseWhy, senseContCol;
-static FarolAchado sensePicks[3];
+static int pedidoRetT, pedidoRetE;   /* D8-13: episodio pedido pela retomada */
+static FarolAchado sensePicks[24];   /* gera os elegiveis antes de limitar (SENSE.md, composicao) */
 static Uint32 senseWhyT;   /* D8-15/16: troca em 160 ms */
 static int sensePickN;
 static unsigned sensePickRev;
@@ -812,7 +813,7 @@ static void reconstruirSense(void) {
     reconstruirSenseSaude();
     return;
   }
-  sensePickN = farolacha_listar_rev(t, FAROL_ACHA_CURTO_PADRAO, sensePicks, 3, sensePickSeed, &rev);
+  sensePickN = farolacha_listar_rev(t, FAROL_ACHA_CURTO_PADRAO, sensePicks, (int)(sizeof sensePicks / sizeof sensePicks[0]), sensePickSeed, &rev);
   sensePickRev = rev;
 }
 
@@ -991,19 +992,24 @@ void spainel_abrir_sense(void) {
 
 static void juntar(char *dst, size_t tam, const char *parte);
 // O 1o genero de verdade (pula o TIPO, "Filme"/"Série"/"Movie"...).
-static void senseGenero(const CatItem *ci, char *g, size_t tam) {
-  const char *tipoRot = i18n(!strcmp(ci->tipo, "series") ? "Série" : "Filme");
-  const char *gs = ci->genero, *sep;
+static void senseGeneroN(const CatItem *ci, int k, char *g, size_t tam) {
+  /* "Movie  ·  Horror  ·  Science Fiction": o separador vem com 1 ou 2
+     espacos; corta no ponto e apara, e pula o rotulo de tipo. */
+  const char *gs = ci->genero;
   g[0] = 0;
   while (gs && *gs) {
-    sep = strstr(gs, " \xc2\xb7 ");
-    size_t n = sep ? (size_t)(sep - gs) : strlen(gs);
-    int ehTipo = (n == strlen(tipoRot) && !strncmp(gs, tipoRot, n)) ||
-                 !strncmp(gs, "Filme", n) || !strncmp(gs, "Série", n) ||
-                 !strncmp(gs, "Movie", n) || !strncmp(gs, "Series", n) ||
-                 !strncmp(gs, "TV Show", n) || !strncmp(gs, "Programa de TV", n);
-    if (!ehTipo && n > 0) { snprintf(g, tam, "%.*s", (int)(n < tam - 1 ? n : tam - 1), gs); return; }
-    gs = sep ? sep + 4 : NULL;
+    const char *sep = strstr(gs, "\xc2\xb7"), *a = gs, *b = sep ? sep : gs + strlen(gs);
+    while (a < b && *a == ' ') a++;
+    while (b > a && b[-1] == ' ') b--;
+    size_t n = (size_t)(b - a);
+    static const char *const TIPOS[] = { "Filme", "Movie", "Série", "Series", "TV Show", "Programa de TV" };
+    int ehTipo = n == 0;
+    for (size_t t = 0; t < sizeof TIPOS / sizeof TIPOS[0] && !ehTipo; t++)
+      ehTipo = n == strlen(TIPOS[t]) && !strncmp(a, TIPOS[t], n);
+    if (!ehTipo) { const char *f = i18n("Filme"), *sr = i18n("Série");
+      ehTipo = (n == strlen(f) && !strncmp(a, f, n)) || (n == strlen(sr) && !strncmp(a, sr, n)); }
+    if (!ehTipo && k-- == 0) { snprintf(g, tam, "%.*s", (int)(n < tam - 1 ? n : tam - 1), a); return; }
+    gs = sep ? sep + 2 : NULL;
   }
 }
 // D8-14: a expressao curta de clima, so pelo genero (nao inventa gosto).
@@ -1018,6 +1024,27 @@ static const char *senseClima(const char *g) {
   if (strcasestr(g, "drama")) return "Sentir junto";
   if (strcasestr(g, "document")) return "Descobrir";
   return "Outro clima";
+}
+static void senseGenero(const CatItem *ci, char *g, size_t tam) { senseGeneroN(ci, 0, g, tam); }
+// WS2py: a dupla precisa de propostas que se diferenciam. Cada cartao leva
+// o clima de um genero que o outro nao tem; sem isso o par nao serve.
+static int senseClimaDe(const CatItem *ci, const CatItem *outro, const char *evita) {
+  char g[64];
+  for (int k = 0; k < 6; k++) {
+    senseGeneroN(ci, k, g, sizeof g);
+    if (!g[0]) break;
+    const char *c = senseClima(g);
+    int doOutro = 0;
+    if (!strcmp(c, "Outro clima") || (evita && !strcmp(c, evita))) continue;
+    for (int j = 0; j < 6 && !doOutro; j++) {
+      char h[64];
+      senseGeneroN(outro, j, h, sizeof h);
+      if (!h[0]) break;
+      doOutro = !strcmp(senseClima(h), c);
+    }
+    if (!doOutro) return k;
+  }
+  return -1;
 }
 static void senseCarta(const CatItem *ci, int idx, int minutos, SenseCarta *c) {
   int ano = nv_ano_meta(ci->meta);
@@ -1068,19 +1095,23 @@ static void senseCompor(int outra) {
     const CatItem *ci = farolacha_item(&sensePicks[k], sensePickRev);
     if (ci && ci->imdb[0] && ci->backdrop[0]) { senseCarta(ci, sensePicks[k].indice, sensePicks[k].minutos, &cand[SFMT_DESTAQUE][0]); cand[SFMT_DESTAQUE][0].motivo = sensePicks[k].motivo; nC[SFMT_DESTAQUE] = 1; }
   }
-  // Climas: tres palpites de generos distintos.
-  if (sensePickN >= 3) {
-    int ok = 1;
-    for (k = 0; k < 3 && ok; k++) {
+  // Climas (f7PxmB): tres palpites com propostas de clima diferentes, na
+  // ordem dos palpites; sem genero conhecido o palpite nao entra.
+  { int n3 = 0;
+    for (k = 0; k < sensePickN && n3 < 3; k++) {
       const CatItem *ci = farolacha_item(&sensePicks[k], sensePickRev);
-      if (!ci || !ci->imdb[0]) { ok = 0; break; }
-      senseCarta(ci, sensePicks[k].indice, sensePicks[k].minutos, &cand[SFMT_CLIMAS][k]);
-      cand[SFMT_CLIMAS][k].motivo = sensePicks[k].motivo;
+      SenseCarta c;
+      int rep = 0;
+      if (!ci || !ci->imdb[0] || !ci->poster[0]) continue;
+      senseCarta(ci, sensePicks[k].indice, sensePicks[k].minutos, &c);
+      if (!c.genero[0] || !strcmp(c.clima, "Outro clima")) continue;
+      for (int q = 0; q < n3; q++)
+        if (!strcmp(cand[SFMT_CLIMAS][q].clima, c.clima) || !strcmp(cand[SFMT_CLIMAS][q].imdb, c.imdb)) rep = 1;
+      if (rep) continue;
+      c.motivo = sensePicks[k].motivo;
+      cand[SFMT_CLIMAS][n3++] = c;
     }
-    if (ok && strcmp(cand[SFMT_CLIMAS][0].genero, cand[SFMT_CLIMAS][1].genero) &&
-        strcmp(cand[SFMT_CLIMAS][0].genero, cand[SFMT_CLIMAS][2].genero) &&
-        strcmp(cand[SFMT_CLIMAS][1].genero, cand[SFMT_CLIMAS][2].genero)) nC[SFMT_CLIMAS] = 3;
-  }
+    if (n3 == 3) nC[SFMT_CLIMAS] = 3; }
   // Dupla: dois filmes SALVOS e nao comecados com o mesmo genero (so no
   // filtro "Para agora": os outros filtros tem regra que a lista nao sabe).
   if (senseChip == SPSENSE_CH_AGORA) {
@@ -1097,8 +1128,17 @@ static void senseCompor(int outra) {
         if (!strcmp(cj->imdb, ci->imdb)) continue;
         senseGenero(cj, g1, sizeof g1);
         if (strcmp(g0, g1)) continue;
-        senseCarta(ci, (i + desl) % n, 0, &cand[SFMT_DUPLA][0]);
-        senseCarta(cj, (j + desl) % n, 0, &cand[SFMT_DUPLA][1]);
+        { int ki = senseClimaDe(ci, cj, NULL), kj;
+          char gi[64], gj[64];
+          if (ki < 0) continue;
+          senseGeneroN(ci, ki, gi, sizeof gi);
+          kj = senseClimaDe(cj, ci, senseClima(gi));
+          if (kj < 0) continue;
+          senseGeneroN(cj, kj, gj, sizeof gj);
+          senseCarta(ci, (i + desl) % n, 0, &cand[SFMT_DUPLA][0]);
+          senseCarta(cj, (j + desl) % n, 0, &cand[SFMT_DUPLA][1]);
+          snprintf(cand[SFMT_DUPLA][0].clima, sizeof cand[SFMT_DUPLA][0].clima, "%s", senseClima(gi));
+          snprintf(cand[SFMT_DUPLA][1].clima, sizeof cand[SFMT_DUPLA][1].clima, "%s", senseClima(gj)); }
         nC[SFMT_DUPLA] = 2; a0 = i;
         break;
       }
@@ -1119,6 +1159,8 @@ static void senseCompor(int outra) {
           const CatItem *ci = cat_item(i);
           int rs = ci ? (ci->restanteSeg > 0 ? ci->restanteSeg : ci->restanteMin * 60) : 0;
           if (!ci || !ci->imdb[0] || ci->progresso <= 0 || ci->progresso >= 100 || rs <= 0) continue;
+          /* gMBJy: dois EPISODIOS de series diferentes; filme nao entra */
+          if (strcmp(ci->tipo, "series") || ci->temporada <= 0 || ci->episodio <= 0) continue;
           if (rs > jan) continue;   /* 35 min: 2100 s cabe, 2101 s nao */
           if (nC[SFMT_RETOMAR] == 1 && !strcmp(cand[SFMT_RETOMAR][0].imdb, ci->imdb)) continue;
           { SenseCarta *c = &cand[SFMT_RETOMAR][nC[SFMT_RETOMAR]];
@@ -1268,6 +1310,7 @@ static void okSense(void) {
       if (k >= 0 && k < senseCartasN && senseCartas[k].imdb[0]) {
         snprintf(pedido, sizeof pedido, "%s", senseCartas[k].imdb);
         temPedido = 1;
+        if (senseFmt == SFMT_RETOMAR) { pedidoRetT = senseCartas[k].temp; pedidoRetE = senseCartas[k].ep; }
         aberto = 0;
       }
       return;
@@ -1316,6 +1359,15 @@ const char *spainel_pediu_abrir(void) {
   if (!temPedido) return NULL;
   temPedido = 0;
   return pedido;
+}
+// D8-13: o OK numa retomada pede o episodio exato; o app revalida o ID e o
+// episodio no catalogo antes de tocar.
+int spainel_pediu_retomar(int *t, int *e) {
+  if (pedidoRetT <= 0 || pedidoRetE <= 0) return 0;
+  if (t) *t = pedidoRetT;
+  if (e) *e = pedidoRetE;
+  pedidoRetT = pedidoRetE = 0;
+  return 1;
 }
 
 static int ehSerie(const char *tipo, int nTemporadas) {
