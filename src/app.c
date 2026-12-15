@@ -6271,6 +6271,16 @@ static int azulPodeAbrirSalvos(const SDL_Event *e) {
 /* I1-02: a pilula mostra «OK» fora do player: na Home e na pagina do
  * titulo (o pedido pode nascer nela). Folhas, menus e o player sao donos da
  * tecla. */
+// Roteiro "tocar <arquivo>": arquivo local no player sobre o 1o item do
+// catalogo, so com o roteiro em "semrede" (nada sai para a conta; o progresso
+// fica na copia de dados da prova). Estados do Sense no player (I2-04).
+int roteiro_sem_rede(void) __attribute__((weak));
+int roteiro_pediu_trocar_perfil(void) __attribute__((weak));
+void app_roteiro_tocar(const char *url) {
+  if (!url || !url[0] || !roteiro_sem_rede || !roteiro_sem_rede()) return;
+  player_abrir(0, url);
+  trocarTela(TELA_PLAYER);
+}
 int app_home_recebe_teclas(void);
 static int ilhaPodeReceberOk(void) {
   if (app_home_recebe_teclas()) return 1;
@@ -6445,9 +6455,13 @@ static int relogioFocoPedir(int pedido) {
   ilha_relogio_focar(1);
   return 1;
 }
+int senseui_ilha_desfazer(void);
 static void relogioFocoAcionar(int acaoIlha) {
   SDL_Event atalho;
   SDL_zero(atalho);
+  /* I1-07: com o Feito do Sense na ilha, o OK no relogio desfaz (o Desfazer
+     da capsula) em vez de abrir a Dock. */
+  if (acaoIlha == ILHA_OK_SALVOS && senseui_ilha_estado(NULL, 0) == 5 && senseui_ilha_desfazer()) return;
   atalho.type = SDL_KEYDOWN;
   atalho.key.keysym.sym = SDLK_s;
   atalho.key.keysym.scancode = NV_SCANCODE_BLUE;
@@ -10416,7 +10430,8 @@ void app_atualizar(float dt, Uint32 agora) {
       esportesui_fechar();esportesui_iniciar();
     }
   }
-  if (menu_pediu_trocar() || (tela == TELA_AJUSTES && ajustes_pediu_trocar_perfil())) {
+  if (menu_pediu_trocar() || (tela == TELA_AJUSTES && ajustes_pediu_trocar_perfil()) ||
+      (roteiro_pediu_trocar_perfil && roteiro_pediu_trocar_perfil())) {
     player_descartar_retido();
     fontevolta_esquecer("troca de usuario");
     invalidarPerfil();

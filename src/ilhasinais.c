@@ -438,10 +438,14 @@ void ilhasinais_perfil_trocado(void) {
 }
 
 // --- rede e addons -----------------------------------------------------------------
+extern int roteiro_sem_rede(void) __attribute__((weak));
 static void rede(void) {
 #ifdef NV_SHOT_HOOKS
   if (getenv("NUVIO_UI_PREVIEW")) return;
 #endif
+  /* Roteiro "semrede" (prova numa copia de dados): a queda e de proposito;
+     o aviso cobriria a ilha que se quer fotografar. */
+  if (roteiro_sem_rede && roteiro_sem_rede()) return;
   static unsigned visto;
   unsigned s = rede_saude_seq();
   if (s == visto) return;

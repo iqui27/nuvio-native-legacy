@@ -757,6 +757,10 @@ static int alvoInicialCena(void) {
 
 // O ESTADO NA PILULA DO RELOGIO (I1/I2): 0 nada, 1 pensando, 2 pronto
 // (aguarda OK), 3 erro. `txt` recebe o pedido (pensando) ou o resumo (pronto).
+/* I1-07: o Feito na ilha (estado 5) — ver postarFeitoIlha. */
+static Uint32 feitoAte;
+static char feitoTxt[48];
+static int feitoVivo(void);
 int senseui_ilha_estado(char *txt, size_t tam) {
   SenseResposta r;
   SenseEstado e;
@@ -764,6 +768,13 @@ int senseui_ilha_estado(char *txt, size_t tam) {
   // 4 = escuta compacta: a ilha nao muda (a faixa e daqui); com o relogio
   // desligado ela mostra so o glifo, na medida virtual de repouso.
   if (S.aberta && escutaCompacta() && S.alpha > 0.01f) return 4;
+  /* O Feito vale por cima da resposta reabrivel (a mesma resposta ficou
+     recolhida ao fechar): Pensando/Erro de outro pedido ainda ganham. */
+  if (!S.aberta && feitoVivo() &&
+      (!recolhida || senseacao_estado(NULL) == SENSE_EST_PRONTO)) {
+    if (txt) copiarTxtUi(txt, tam, feitoTxt);
+    return 5;
+  }
   if (S.aberta || !recolhida) return 0;
   e = senseacao_estado(&r);
   if (e == SENSE_EST_LIVRE) { recolhida = 0; return 0; }
@@ -891,7 +902,9 @@ void senseui_abrir_pedido(SensePedidoLocal pedido) {
 // resposta; Desfazer usa o mesmo inverso do cartao (senseacao_desfazer, que
 // recusa se outra acao ja trocou o estado).
 static uint64_t feitoIlhaGer;
-static void desfazerDaIlha(const void *ctx) { (void)ctx; senseacao_desfazer(); }
+/* I1-07 (ZaJR6): o Feito mora NA ILHA DO SENSE (estado 5): check em degrade,
+   resumo curto e a capsula Desfazer, por 10 s. A capsula nao toma o foco: Cima
+   ate a ilha e OK desfaz (nunca o OK do cartao). */
 static void postarFeitoIlha(void) {
   const SenseBloco *b = NULL;
   if (!S.resp.temUndo || !S.resp.undoDisponivel || S.resp.undoDesfeito) return;
@@ -903,15 +916,24 @@ static void postarFeitoIlha(void) {
   }
   if (!b) return;
   feitoIlhaGer = S.resp.geracao;
-  IlhaAcao a;
-  memset(&a, 0, sizeof a);
-  a.icone = "check";
-  a.frase = S.resp.undoResumo[0] ? S.resp.undoResumo : b->acaoResumo;
-  a.tipo = ILHA_ACENTO;
-  a.voltarMantem = 1;
-  a.desfazer = desfazerDaIlha;
-  ilha_acao_prazo(10000u);
-  ilhaacao_feita(&a);
+  copiarTxtUi(feitoTxt, sizeof feitoTxt,
+              i18n(b->acaoTipo == SENSE_AC_MIX ? "Mix embaralhado" : "Fileira criada"));
+  feitoAte = SDL_GetTicks() + 10000u;
+  if (!feitoAte) feitoAte = 1;
+}
+static int feitoVivo(void) {
+  if (!feitoAte) return 0;
+  if ((Sint32)(SDL_GetTicks() - feitoAte) >= 0) { feitoAte = 0; return 0; }
+  return 1;
+}
+int senseui_ilha_desfazer(void) {
+  if (S.aberta || !feitoVivo()) return 0;
+  feitoAte = 0;
+  senseacao_desfazer();
+  /* A resposta recolhida falava da fileira que acabou de sair: o relogio
+     volta neutro em vez de oferecer "fileira publicada · OK". */
+  recolhida = 0;
+  return 1;
 }
 
 void senseui_fechar(void) {

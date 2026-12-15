@@ -13,6 +13,12 @@
 //   texto Crie uma lista  (digita, um caractere por evento de texto)
 //   foto d8-05            (salva <saida>/d8-05.png do quadro desenhado)
 //   serie d8-05m 12 40    (12 fotos, uma a cada 40 ms: movimento)
+//   frio                  (nivel de gosto 0, sem mexer no perfil da conta)
+//   lento 25000           (resposta local do Sense fica N ms em Pensando)
+//   semrede               (dali em diante nenhum pedido sai; usar com NUVIO_DADOS
+//                          numa COPIA dos dados: nada chega a conta)
+//   tocar /tmp/video.mp4  (arquivo local no player; so depois de semrede)
+//   trocaperfil           (o "Trocar de perfil" do menu; tela e PIN de sempre)
 //   sair
 // Sem NUVIO_ROTEIRO nada disto roda.
 #include "roteiro.h"
@@ -31,9 +37,17 @@ static Uint32 proximo, serieProx;
 static char saida[512] = "/tmp", fotoNome[200];
 static SDL_Window *rtJanela;
 /* "frio": so o nivel de gosto do perfil vira 0 (sem criar perfil na conta). */
-static int rtFrio, rtLento;
+static int rtFrio, rtLento, rtSemRede;
 int roteiro_perfil_frio(void) { return rtFrio; }
 int roteiro_sense_lento_ms(void) { return rtLento; }
+/* "semrede": dali em diante nenhum pedido sai (rede.c falha como sem conexao).
+   Para provar estados que escreveriam na conta: so a copia dos dados recebe. */
+int roteiro_sem_rede(void) { return rtSemRede; }
+/* "trocaperfil": o mesmo pedido do rodape do menu ("Trocar de perfil"); a tela
+   de escolha e a de sempre (PIN incluso). Le e zera. */
+static int rtTrocaPerfil;
+int roteiro_pediu_trocar_perfil(void) { int v = rtTrocaPerfil; rtTrocaPerfil = 0; return v; }
+void app_roteiro_tocar(const char *url) __attribute__((weak));
 /* fila propria: SDL_PushEvent com SDL_TEXTINPUT sintetico derrubava o app no
    macOS (SIGSEGV dentro do SDL); main.c le esta fila antes do SDL_PollEvent */
 static SDL_Event fila[256];
@@ -142,6 +156,12 @@ void roteiro_quadro(void) {
     else if (!strcmp(p->cmd, "sair")) { querSair = 1; }
     else if (!strcmp(p->cmd, "frio")) { rtFrio = 1; }   /* perfil sem sinal de gosto (D8-01/03) */
     else if (!strcmp(p->cmd, "lento")) { rtLento = atoi(p->arg); }   /* resposta local segura N ms em Pensando (I1/I2) */
+    else if (!strcmp(p->cmd, "semrede")) { rtSemRede = 1; }
+    else if (!strcmp(p->cmd, "trocaperfil")) { rtTrocaPerfil = 1; }
+    else if (!strcmp(p->cmd, "tocar")) {   /* arquivo local no player; exige semrede antes */
+      if (rtSemRede && app_roteiro_tocar) app_roteiro_tocar(p->arg);
+      else printf("[roteiro] tocar recusado: falta semrede\n");
+    }
     printf("[roteiro] %s %s\n", p->cmd, p->arg); }
 }
 

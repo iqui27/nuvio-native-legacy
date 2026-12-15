@@ -1430,9 +1430,39 @@ extern __attribute__((weak)) int senseui_ilha_estado(char *txt, size_t tam);
 static int senseEst;
 static char senseTxt[120];
 static TxtLinha senseLin;
+/* I1-07 (ZaJR6 · YrPpl): Feito — check 40 px em degrade ciano -> verde com o
+   check escuro, resumo 21/500, capsula Desfazer de vidro (undo-2 18 px +
+   texto 21/500, 40 de altura, recuo 12/16, vao 8), fio e a hora; vaos de 14. */
+static TxtLinha feitoUndo;
+static float senseFeitoW(void) {
+  senseLin = txt_linha_corta(TXT_HERO_META, senseTxt, 0xFF, 0xFF, 0xFF, 255, 260.0f);
+  feitoUndo = txt_linha(TXT_HERO_META, i18n("Desfazer"), 0xFF, 0xFF, 0xFF, 255);
+  return 40.0f + 14.0f + (float)senseLin.w + 14.0f + (12.0f + 18.0f + 8.0f + (float)feitoUndo.w + 16.0f) +
+         (relogioQuer ? 14.0f + 1.0f + 14.0f : 0.0f);
+}
+static void senseFeito(float x, float yc, float a) {
+  float pos[2] = { 0.0f, 1.0f };
+  unsigned al = (unsigned)(255.0f * (a > 1.0f ? 1.0f : a));
+  unsigned cor[2] = { 0x12F2FF00u | al, 0x3DDC8400u | al };
+  GfxRect d = { x, yc - 20.0f, 40.0f, 40.0f };
+  gfx_degrade(d, 20.0f, 1, 2, pos, cor);
+  gfx_icone((GfxRect){ x + 9.0f, yc - 11.0f, 22.0f, 22.0f }, "aj_check", GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
+  x += 54.0f;
+  txt_desenhar_alpha(senseLin, x, yc - (float)senseLin.h * 0.5f, a);
+  x += (float)senseLin.w + 14.0f;
+  { float uw = 12.0f + 18.0f + 8.0f + (float)feitoUndo.w + 16.0f;
+    GfxRect c = { x, yc - 20.0f, uw, 40.0f };
+    /* $glass-seg 5,1 %; com a ilha focada (Cima ate ela) a capsula acende ($glass-seg-on) */
+    gfx_cor(c, 0.5f, 1, 1, 1, (relogioFocado ? 0.141f : 0.051f) * a);
+    gfx_icone((GfxRect){ x + 12.0f, yc - 9.0f, 18.0f, 18.0f }, "aj_undo-2", 0xF3 / 255.0f, 0xF2 / 255.0f, 0xEF / 255.0f, 0.878f * a);
+    txt_desenhar_alpha(feitoUndo, x + 38.0f, yc - (float)feitoUndo.h * 0.5f, a);
+    x += uw; }
+  if (relogioQuer) gfx_cor((GfxRect){ x + 14.0f, yc - 10.0f, 1.0f, 20.0f }, 0.0f, 1, 1, 1, 0.078f * a);
+}
 static float sensePrefixoW(void) {
   senseEst = senseui_ilha_estado ? senseui_ilha_estado(senseTxt, sizeof senseTxt) : 0;
   if (!senseEst || senseEst == 4) return 0.0f;
+  if (senseEst == 5) return senseFeitoW();
   // Relogio desligado: so o pedido, sem divisor nem hora.
   if (senseEst == 3) return relogioQuer ? 36.0f + 16.0f + 1.0f + 16.0f : 36.0f;
   senseLin = txt_linha_corta(TXT_HERO_META, senseTxt, 0xFF, 0xFF, 0xFF, 255, 300.0f);   /* 21/500 branco (ihx9N/wHrI5) */
@@ -1469,6 +1499,7 @@ static void senseGlifo(float x, float yc, float a) {
 }
 static void sensePrefixo(float x, float yc, float a) {
   if (!senseEst) { senseEstAnt = 0; return; }
+  if (senseEst == 5) { senseFeito(x, yc, a); return; }
   if (senseEst == 4) { senseGlifo(x, yc, a); return; }   /* relogio desligado: so o glifo */
   if (senseEst == 3) {
     gfx_cor((GfxRect){ x, yc - 18.0f, 36.0f, 36.0f }, 0.5f, 1, 1, 1, 0.08f * a);
@@ -1560,7 +1591,7 @@ static void desenharConteudo(int m, GfxRect r, float a, Uint32 agora) {
     desempenho_corpo_tam(dsMostra, &bw, &bh);
     if (bh > 0.0f) yc = r.y + NV_ILHA_H * 0.5f;
     x = dsMostra == DS_GRANDE ? r.x + 28.0f : r.x + (r.w - cw - dw) * 0.5f;
-    { float pw = (senseEst && senseEst != 4) ? (senseEst == 3 ? 69.0f : 32.0f + 12.0f + (float)senseLin.w + (senseEst == 2 ? 54.0f : 0.0f) + 33.0f) : 0.0f;
+    { float pw = (senseEst && senseEst != 4) ? (senseEst == 5 ? senseFeitoW() : senseEst == 3 ? 69.0f : 32.0f + 12.0f + (float)senseLin.w + (senseEst == 2 ? 54.0f : 0.0f) + 33.0f) : 0.0f;
       /* I1/I2 (IDRAT/U6h8j/x5FexH): com o Sense na pilula o corpo vira o
          degrade azul -> lilas -> azul do Sense com a luz correndo e o fio claro */
       if (senseEst && senseEst != 4) {
@@ -3217,6 +3248,13 @@ static void ilha_desenharCorpo_(Uint32 agora) {
        degrade azul -> lilas -> azul do Sense com a luz correndo (fase em
        segundos, sem parar) e o fio claro — na capsula R, antes do recorte do
        conteudo, para nao sobrar borda escura nas laterais. */
+    /* I1-07 (YrPpl): o Feito fica na ilha padrao com a luz do glifo — verde
+       $green 16,5 % e azul $sense-blue 12,1 % saindo da ponta esquerda. */
+    if (mostra == M_RELOGIO && modalT <= 0.0f && corpoT <= 0.0f && senseEst == 5) {
+      float aS = camadaA * conteudoA * aPil;
+      gfx_luz_canto(R, raio, 40.0f, R.h * 0.5f, 150.0f, 0x3D / 255.0f, 0xDC / 255.0f, 0x84 / 255.0f, 0.165f * aS);
+      gfx_luz_canto(R, raio, 170.0f, R.h * 0.5f, 130.0f, 0x3D / 255.0f, 0x7B / 255.0f, 1.0f, 0.121f * aS);
+    } else
     if (mostra == M_RELOGIO && modalT <= 0.0f && corpoT <= 0.0f && senseEst && senseEst != 4) {
       int red = ajustes_animacoes_reduzidas();
       float pos[3] = { 0.0f, 0.5f, 1.0f };

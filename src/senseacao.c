@@ -659,7 +659,25 @@ static int tokenRelevante(const char *tok) {
   return 1;
 }
 
+static const char *mapearGeneroAliasSing(const char *tok);
+/* Plural do pt/es: «comedias», «animacoes», «aventuras» valem o singular
+   (I1-07: «crie uma fileira de comédias curtas» caia no topo do catalogo). */
 static const char *mapearGeneroAlias(const char *tok) {
+  const char *g = mapearGeneroAliasSing(tok);
+  size_t n = strlen(tok);
+  char sg[32];
+  if (g || n < 4 || n >= sizeof sg) return g;
+  if (n > 4 && !strcmp(tok + n - 3, "oes")) {   /* animacoes -> animacao */
+    memcpy(sg, tok, n - 3); memcpy(sg + n - 3, "ao", 3);
+    if ((g = mapearGeneroAliasSing(sg))) return g;
+  }
+  if (tok[n - 1] == 's') {
+    memcpy(sg, tok, n - 1); sg[n - 1] = 0;
+    if ((g = mapearGeneroAliasSing(sg))) return g;
+  }
+  return NULL;
+}
+static const char *mapearGeneroAliasSing(const char *tok) {
   if (!strcmp(tok, "ficcao") || !strcmp(tok, "scifi") || !strcmp(tok, "cientifica") ||
       !strcmp(tok, "science") || !strcmp(tok, "fantastika")) return "ficcao";
   if (!strcmp(tok, "suspense") || !strcmp(tok, "thriller") || !strcmp(tok, "triller")) return "thriller";
@@ -886,8 +904,12 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
     }
   }
 
-  // Fallback para top do catalogo caso filtro restritivo retorne vazio em busca generica
-  if (permitirFallback && nBest == 0 && nTok > 0 && totalCat > 0) {
+  // Fallback para top do catalogo caso filtro restritivo retorne vazio em busca generica.
+  // Com um GENERO pedido («comédias») o topo do catalogo nao serve: melhor nada
+  // que uma fileira «Comédias curtas» com drama e terror (I1-07).
+  int pediuGenero = 0;
+  for (int t = 0; t < nTok; t++) if (mapearGeneroAlias(tokens[t])) { pediuGenero = 1; break; }
+  if (permitirFallback && !pediuGenero && nBest == 0 && nTok > 0 && totalCat > 0) {
     int fbCap = usaSofaOrd ? 64 : maxTitulos;
     for (int i = 0; i < totalCat && nBest < fbCap; i++) {
       const CatItem *ci = cat_item(i);
@@ -2670,7 +2692,7 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   soFilme = temSubstr(norm, "film") || temSubstr(norm, "movie");
   soSerie = temSubstr(norm, "serie") || temSubstr(norm, "temporada") || temSubstr(norm, "episodio") ||
             temSubstr(norm, "serial") || temSubstr(norm, "seriya");
-  soCurto = temSubstr(norm, "curto") || temSubstr(norm, "rapido") || temSubstr(norm, "90 min") || temSubstr(norm, "hoje") ||
+  soCurto = temSubstr(norm, "curto") || temSubstr(norm, "curta") || temSubstr(norm, "rapido") || temSubstr(norm, "90 min") || temSubstr(norm, "hoje") ||
             (temSubstr(norm, "cabe") && temSubstr(norm, "noite")) ||
             (temSubstr(norm, "fits") && (temSubstr(norm, "night") || temSubstr(norm, "tonight"))) ||
             temSubstr(norm, "kurz") || temSubstr(norm, "korotk");

@@ -9,4 +9,6 @@ int  roteiro_quer_sair(void);
 int  roteiro_evento(SDL_Event *e);
 int  roteiro_perfil_frio(void);
 int  roteiro_sense_lento_ms(void);
+int  roteiro_sem_rede(void);
+int  roteiro_pediu_trocar_perfil(void);
 #endif

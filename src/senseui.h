@@ -19,8 +19,11 @@ void senseui_frase_dock(const char *frase);
 void senseui_revelar_dock(float alfa);
 int senseui_voltou_dock(void);
 // I1/I2: o estado do pedido recolhido para a pilula do relogio (0 nada,
-// 1 pensando, 2 pronto aguardando OK, 3 erro) e o texto a mostrar.
+// 1 pensando, 2 pronto aguardando OK, 3 erro, 4 escuta, 5 acao feita com
+// Desfazer por 10 s — I1-07) e o texto a mostrar.
 int senseui_ilha_estado(char *txt, size_t tam);
+// I1-07: OK na ilha focada com o Feito (estado 5) desfaz; 1 = desfez.
+int senseui_ilha_desfazer(void);
 int senseui_ilha_resposta_titulos(char *titulo, size_t tam, int *idx, int max);
 void senseui_ilha_consumir(void);
 void senseui_abrir_frase(const char *frase);
