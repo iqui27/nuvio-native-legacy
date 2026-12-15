@@ -10183,7 +10183,8 @@ void app_atualizar(float dt, Uint32 agora) {
         SensePedidoLocal ped = { .tipo = SENSE_PED_FAMILIA, .arg = sArg ? sArg : 1 };
         senseui_abrir_pedido(ped);
       } else if (sAcao == SP_SENSE_GOSTO) {
-        ajustes_abrir_no_gosto();
+        if (sArg == 2) ajustes_abrir_na_permissao_sense();   /* D8-02 */
+        else ajustes_abrir_no_gosto();
         if (tela == TELA_AJUSTES) ajustes_iniciar();
         else { trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
       }

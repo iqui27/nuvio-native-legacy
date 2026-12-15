@@ -873,13 +873,24 @@ static int senseAvisoSaude(void) {
     if (senseAvLin[i].estado == SENSE_SAUDE_FORA || senseAvLin[i].estado == SENSE_SAUDE_LENTO || senseAvLin[i].quarentena) prob = 1;
   return prob || farolacao_rede_hdr_desligado_ativo();
 }
+/* D8-02 (zVlMY): perfil que so permitiu "So nesta TV" ve o aviso do modo
+ * local no mesmo lugar do aviso de Saude. Saude tem prioridade: e o que
+ * pede acao agora. 1 = Saude, 2 = so nesta TV. */
+enum { SENSE_AV_NADA = 0, SENSE_AV_SAUDE = 1, SENSE_AV_LOCAL = 2 };
+static int senseAvisoTipo(void) {
+  if (senseChip == SPSENSE_CH_SAUDE || perfil_infantil_ativo()) return SENSE_AV_NADA;
+  if (senseAvisoSaude()) return SENSE_AV_SAUDE;
+  if (farolconsent_estado() == FAROL_CONSENT_SO_TV) return SENSE_AV_LOCAL;
+  return SENSE_AV_NADA;
+}
 #ifdef NV_SHOT_HOOKS
 static int shotAviso = -1;
 void spainel_shot_aviso_saude(int v) { shotAviso = v; }
-#define SENSE_AVISO() (shotAviso >= 0 ? shotAviso : senseAvisoSaude())
+#define SENSE_AVISO_TIPO() (shotAviso >= 0 ? shotAviso : senseAvisoTipo())
 #else
-#define SENSE_AVISO() senseAvisoSaude()
+#define SENSE_AVISO_TIPO() senseAvisoTipo()
 #endif
+#define SENSE_AVISO() (SENSE_AVISO_TIPO() != SENSE_AV_NADA)
 static int senseNAv(void) { return SENSE_AVISO() + sensePrecisaCalibrar(); }
 static int senseRowAviso(void) { return SENSE_AVISO() ? (senseSimples() ? 1 : 2) : -10; }
 static int senseRowChips(void) { return senseSimples() ? 1 + senseNAv() : 1; }
@@ -1222,8 +1233,12 @@ static void okSense(void) {
       } }
     return;
   }
-  if (foco == senseRowAviso()) {   /* D8-04: Ver saude da TV */
-    senseSelecionarChip(SPSENSE_CH_SAUDE);
+  if (foco == senseRowAviso()) {
+    if (SENSE_AVISO_TIPO() == SENSE_AV_LOCAL) {   /* D8-02: Rever permissao */
+      sensePedido = SP_SENSE_GOSTO; sensePedidoArg = 2; aberto = 0;
+      return;
+    }
+    senseSelecionarChip(SPSENSE_CH_SAUDE);   /* D8-04: Ver saude da TV */
     return;
   }
   {
@@ -6235,8 +6250,24 @@ static float senseDesenharNota(float x, float y, float w, float a) {
   return y + 56.0f;
 }
 
+static void senseDesenharAvisoLocal(GfxRect cr, int row, float a) {
+  /* zVlMY: 696x199, raio 20, branco 3 %; icone de TV, titulo 21/500,
+   * corpo 19/400 #C1CBD9 e "Rever permissao" com o icone de info. */
+  float vC = focoVisual(senseAnimFoco(row));
+  gfx_cor(cr, 20.0f / cr.h, 1, 1, 1, 0.031f * a);
+  gfx_anel(cr, 20.0f / cr.h, 1.0f, 1, 1, 1, 0.078f * a);
+  gfx_icone((GfxRect){ cr.x + 24.0f, cr.y + 25.5f, 22.0f, 22.0f }, "aj_tv", 0xC9 / 255.0f, 0xD6 / 255.0f, 0xFF / 255.0f, a);
+  txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META, i18n("O Sense está rodando só nesta TV"), 255, 255, 255, 255, cr.w - 82.0f),
+                     cr.x + 58.0f, cr.y + 24.0f, a);
+  txt_bloco(TXT_ILHA_SUB, i18n("Você não permitiu o servidor neste perfil. O histórico de conversa e o Escolha 5 ficam só nesta TV."),
+            0xC1, 0xCB, 0xD9, cr.x + 24.0f, cr.y + 61.0f, cr.w - 48.0f, 23.0f, a, 2);
+  { GfxRect b = { cr.x + 24.0f, cr.y + 119.0f, 0, 56.0f };
+    agBotao(&b, "aj_info", i18n("Rever permissão"), vC, a); }
+}
+
 static void senseDesenharAviso(GfxRect cr, int row, float a) {
   char tit[160] = "", corpo[240] = "";
+  if (SENSE_AVISO_TIPO() == SENSE_AV_LOCAL) { senseDesenharAvisoLocal(cr, row, a); return; }
   int nFora = 0, nLento = 0, iF = -1, iL = -1, iQ = -1;
   float vC = focoVisual(senseAnimFoco(row));
   for (int i = 0; i < senseAvN; i++) {
