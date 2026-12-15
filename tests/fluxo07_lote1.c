@@ -182,7 +182,8 @@ const char *i18n(const char *s) {
   return s;
 }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
-int ajustes_animacoes_reduzidas(void) { return 1; }
+static int gMovReduzido = 1;
+int ajustes_animacoes_reduzidas(void) { return gMovReduzido; }
 int ajustes_idioma(void) { return 0; }
 int ajustes_relogio_12h(void) { return 0; }
 int ajustes_tinta_foco(void) { return 20; }
@@ -298,6 +299,14 @@ void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { (void)l; (v
 
 void plrui_limpar_sep(char *s) { (void)s; }
 void plrui_material_plano(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; }
+void plrui_material_s(GfxRect r, float raioPx, int modal, float a, int semSombra) {
+  (void)r; (void)raioPx; (void)modal; (void)a; (void)semSombra;
+}
+void gfx_transformar(float ox, float oy, float s, float dx, float dy) {
+  (void)ox; (void)oy; (void)s; (void)dx; (void)dy;
+}
+void gfx_sem_transformar(void) {}
+int gfx_transformado(void) { return 0; }
 void plrui_linha_foco(GfxRect r, float raioPx, float a) { (void)r; (void)raioPx; (void)a; gFocoPintado++; }
 void plrui_pilula_foco(GfxRect r, float a) { (void)r; (void)a; gFocoPintado++; }
 int menu_aberto(void) { return gMenuAberto; }
@@ -763,12 +772,108 @@ static void testeLote4FocoSobSidebar(void) {
   fsZerar();
 }
 
+// Fluxo 07 Trilha A: T-01 Porta -> Pagina (500 ms B), T2 e S-21.
+static void testeF07T01T2S21(void) {
+  iniciarBase();
+  long long epAgora = dataLocal(2026, 10, 25, 18, 0);
+  addItem("tt10", DIARIO_FILME, dataLocal(2026, 10, 10, 21, 0), 5400, 0, 0, 0xD28A42u, "Arrival", "https://img/arr.jpg");
+  assert(perfil_iniciar());
+  perfil_teste_definir_agora_ms(1000u, epAgora);
+  perfil_abrir();
+  PerfilDados d;
+  diario_perfil_dados_mes(0, 2026, 10, &d, epAgora);
+  perfil_definir_dados(&d);
+
+  // Movimento normal: a rota so sai no marco M (>= 120 ms); o morph corre 500 ms.
+  gMovReduzido = 0;
+  perfil_atualizar(0.016f, 1000u);
+  perfil_focar_chave("porta:diario");
+  tecla(SDLK_RETURN);
+  assert(perfil_t01_ativo() == 1);
+  assert(perfil_pediu_diario() == 0);                       // antes de M nada de rota
+  tecla(SDLK_DOWN);                                          // D-pad guardado: o hub nao anda
+  assert(!strcmp(perfil_foco_chave(), "porta:diario"));
+  float pAnt = 0.0f;
+  int pediu = 0, ms = 0;
+  for (; ms < 600; ms += 8) {
+    perfil_atualizar(0.008f, 1000u + (Uint32)ms);
+    if (perfil_pediu_diario()) { pediu = ms; break; }
+  }
+  assert(pediu >= 112 && pediu <= 136);                      // M = 120 ms
+  (void)pAnt;
+  limparQuadro();
+  perfil_desenhar(1200u);                                    // cena do morph desenha sem quebrar
+  perfil_fechar();                                           // trocarTela(TELA_DIARIO): o hub fecha, o morph segue
+  for (int i = 0; i < 60; i++) perfil_atualizar(0.008f, 1200u + (Uint32)i);
+  assert(perfil_t01_ativo() == 0 && perfil_t01_visivel() == 1);   // p = 1 estavel
+  // volta: o roteador avisa e o hub reabre; o morph recolhe (1 - B), sem corte seco
+  perfil_t01_voltar();
+  perfil_abrir();
+  assert(perfil_t01_ativo() == 1);
+  for (int i = 0; i < 80; i++) perfil_atualizar(0.008f, 2000u + (Uint32)i);
+  assert(perfil_t01_ativo() == 0 && perfil_t01_visivel() == 0);
+  // Back durante a ida reverte sem emitir a rota
+  perfil_focar_chave("porta:diario");
+  tecla(SDLK_RETURN);
+  for (int i = 0; i < 4; i++) perfil_atualizar(0.008f, 3000u + (Uint32)i);
+  tecla(SDLK_ESCAPE);
+  for (int i = 0; i < 100; i++) perfil_atualizar(0.008f, 3100u + (Uint32)i);
+  assert(perfil_pediu_diario() == 0 && perfil_t01_visivel() == 0);
+
+  // Reduzido: foco/rota trocam no mesmo quadro, sem morph geometrico
+  gMovReduzido = 1;
+  perfil_focar_chave("porta:diario");
+  tecla(SDLK_RETURN);
+  assert(perfil_pediu_diario() == 1);
+  for (int i = 0; i < 40; i++) perfil_atualizar(0.008f, 4000u + (Uint32)i);   // 120 ms
+  assert(perfil_t01_ativo() == 0);
+
+  // S-21: porta bloqueada no perfil infantil nunca fecha calada (devolve o aviso)
+  gMovReduzido = 0;
+  perfil_fechar(); perfil_abrir();
+  gPerfilInfantil = 1;
+  perfil_focar_chave("porta:celulares");
+  tecla(SDLK_RETURN);
+  assert(perfil_pediu_bloqueio() == 4);
+  assert(perfil_pediu_bloqueio() == 0);                      // uma vez so
+  assert(!strcmp(perfil_foco_chave(), "porta:celulares"));    // foco fica
+  perfil_focar_chave("porta:travas");
+  tecla(SDLK_RETURN);
+  assert(perfil_pediu_bloqueio() == 3);
+  limparQuadro();
+  perfil_atualizar(0.05f, 5000u);
+  perfil_desenhar(5000u);                                    // porta treme sem quebrar o quadro
+  gPerfilInfantil = 0;
+
+  // T2: trocar de aba anima a vista (crossfade 160 ms, 320 ms) sem cortar o hub
+  perfil_fechar(); perfil_abrir();
+  perfil_focar_chave("perfil:aba:geral");
+  perfil_definir_dados(&d);
+  perfil_atualizar(0.016f, 6000u);
+  perfil_abrir_aba(0);
+  perfil_atualizar(0.016f, 6016u);
+  tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);                                        // Visao geral -> Sobre voce
+  perfil_atualizar(0.016f, 6032u);
+  limparQuadro();
+  perfil_desenhar(6040u);                                    // quadro de transicao (2 vistas)
+  for (int i = 0; i < 40; i++) perfil_atualizar(0.016f, 6100u + (Uint32)i);
+  limparQuadro();
+  perfil_desenhar(6800u);
+  perfil_fechar();
+  perfil_encerrar();
+  diario_esquecer();
+  fsZerar();
+  gMovReduzido = 1;
+}
+
 int main(void) {
   testeItem65DadosPrevias();
   testeItem61T9CacheEMapa();
   testeD12KickerVazio();
   testeRevisaoPR1038();
   testeLote4FocoSobSidebar();
+  testeF07T01T2S21();
   printf("tests/fluxo07_lote1: OK\n");
   return 0;
 }

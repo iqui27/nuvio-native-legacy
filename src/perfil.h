@@ -71,6 +71,24 @@ void perfil_evento(const SDL_Event *e);
 void perfil_atualizar(float dt, Uint32 agora);
 void perfil_desenhar(Uint32 agora);
 
+// T-01 Porta -> Pagina (Fluxo 07): 500 ms cubic-bezier(.2,.8,.2,1). O morph corre
+// em perfil_atualizar mesmo com o hub fechado; enquanto ele corre e a tela
+// destino ja esta na frente (Diario), o roteador desenha a cena por aqui:
+//   perfil_t01_ativo    1 durante a ida ou a volta
+//   perfil_t01_visivel  1 enquanto ha superficie a desenhar (inclui p=1 estavel)
+//   perfil_t01_desenhar hub recuando + superficie + conteudo da pagina em fade;
+//                       `pagina(alfa)` desenha so o CONTEUDO (sem fundo/moldura)
+//   perfil_t01_voltar   o roteador avisa ANTES de reabrir o hub: a volta e 1-B(s/500)
+//   perfil_t01_descarta_ok  OK nos primeiros 300 ms da ida e descartado
+int  perfil_t01_ativo(void);
+int  perfil_t01_visivel(void);
+void perfil_t01_desenhar(Uint32 agora, void (*pagina)(float alfa));
+void perfil_t01_voltar(void);
+int  perfil_t01_descarta_ok(void);
+// S-21: OK numa porta bloqueada (perfil infantil): devolve 3 (Travas) / 4 (Celulares) uma vez,
+// para o roteador mostrar o aviso visivel em vez de fechar calado.
+int  perfil_pediu_bloqueio(void);
+
 // Retorna 1 uma vez apos OK num destaque. `saida`, se nao NULL, recebe copia
 // estavel do item para o app abrir detalhes sem depender do storage interno.
 int perfil_item_selecionado(PerfilDestaque *saida);

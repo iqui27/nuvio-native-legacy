@@ -8,6 +8,7 @@
 #include "tex_cache.h"
 #include "gif.h"
 #include "anim.h"
+#include "f07_motion.h"
 #include "layout.h"
 #include "ajustes.h"
 #include "sessao.h"
@@ -1804,9 +1805,8 @@ static void desenhaPin(Uint32 agora) {
   tilePerfil((GfxRect){cx - 66, 176, 132, 132}, p, -1, 0, 1, a, agora);
   textoCentro(PERFIS_TXT(DISPLAY), titulo, 338, NV_C_GLASS_FG, a);
   float px = cx - ((PS_PIN_LEN - 1) * PS_PONTO_PASSO + PS_PONTO) * 0.5f;
-  if (pinTremor > 0.0f)
-    px += sinf((PS_PIN_TREMOR_S - pinTremor) * PS_PIN_TREMOR_RAD_S) *
-          NV_MOTION_SHAKE_PX * (pinTremor / PS_PIN_TREMOR_S);
+  if (pinTremor > 0.0f)                       // T6: sin(50 t) * 18 * (1 - t/0,4), 400 ms
+    px += f07_shake_x(PS_PIN_TREMOR_S - pinTremor);
   for (int i = 0; i < PS_PIN_LEN; i++) {
     GfxRect ponto = { px + i * PS_PONTO_PASSO, 434, PS_PONTO, PS_PONTO };
     perfis_ui_cor(ponto, PS_PONTO * 0.5f, NV_C_SURFACE_ACTIVE, a);
