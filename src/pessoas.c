@@ -42,19 +42,20 @@
 #include <stdio.h>
 #include <string.h>
 
-#define PE_W         1040.0f
-#define PE_PAD         56.0f
+#define PE_W         1096.0f   // interno 1000 = a coluna de resultados do spec (1000 em x 72)
+#define PE_PAD         48.0f
 #define PE_INTERNO   (PE_W - PE_PAD * 2.0f)
 #define PE_RAIO        36.0f
 #define PE_MARGEM      64.0f   // da ilha a borda de cima/baixo da tela
-#define PE_RODAPE      92.0f   // aviso (32) + dicas (36) + ar
+#define PE_RODAPE      56.0f   // so a linha de aviso da ultima acao (sem barra de dicas)
 #define PE_MAXL        64      // comunidade: REC_COMUNIDADE_MAX + secoes e acoes
 // A linha mora na ilha com 18 px de recuo dos dois lados do texto: a superficie
 // do foco passa 18 px para fora da coluna, como na folha de Fontes.
 #define PE_RECUO       18.0f
 #define PE_H_PESSOA    96.0f
 #define PE_H_NAV       80.0f
-#define PE_H_BUSCA     80.0f
+#define PE_H_BUSCA     64.0f   // campo 720x64, raio 32
+#define PE_BUSCA_W    720.0f
 #define PE_H_SECAO     58.0f
 #define PE_H_VAZIO    236.0f
 #define PE_GAP          6.0f
@@ -116,6 +117,7 @@ static float formaV;
 static char  aviso[220];
 static int   avisoErro;
 static Uint32 avisoAte;
+static Uint32 quadroAgora;   // o relogio do QUADRO (pessoas_desenhar): spinners nao leem SDL_GetTicks no desenho
 static int   opAtual;             // A_* em andamento na rede, ou 0
 static char  acaoPub[16];         // de quem e a acao em andamento/que falhou
 static int   acaoFalhou;          // 1 = a ultima acao em acaoPub falhou
@@ -1086,7 +1088,7 @@ static void desenhaNav(float x, float y, int i, float a) {
     gfx_icone((GfxRect){ d.x + 14.0f, d.y + 14.0f, 24.0f, 24.0f }, l->icone, ir, ig, ib, 0.9f * a);
     tx += 52.0f + 20.0f;
   } else if (l->acao == A_MAIS) {
-    plrui_anel(x + 26.0f, yc, 34.0f, 1, SDL_GetTicks(), a);
+    plrui_anel(x + 26.0f, yc, 34.0f, 1, quadroAgora, a);
     tx += 52.0f + 20.0f;
   }
   if (l->sw >= 0) {
@@ -1114,25 +1116,28 @@ static void desenhaBusca(float x, float y, int i, float a) {
   const Linha *l = &linhas[i];
   float f = focoAnim[i], h = PE_H_BUSCA, yc = y + h * 0.5f, dw = 0.0f;
   GfxRect r = retLinha(x, y, h);
-  if (ajustes_vidro()) gfx_cor(r, 24.0f / h, 1, 1, 1, 0.06f * a);
-  else gfx_cor(r, 24.0f / h, 0.098f, 0.102f, 0.118f, a);
-  if (f > 0.01f) plrui_linha_foco(r, 24.0f, f * a);
+  r.w = PE_BUSCA_W + (r.w - PE_INTERNO);   // campo 720 x 64, raio 32 (a placa de foco sangra igual)
+  gfx_cor(r, 32.0f / h, GFX_TOK_RGB(ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG),
+          GFX_TOK_A(ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG) * a);
+  if (f > 0.01f) plrui_linha_foco(r, 32.0f, f * a);
   if (l->rot[0] && f > 0.5f) {
     TxtLinha t = txtI(TXT_ILHA_SUB, "OK para buscar de novo", 320.0f);
     dw = (float)t.w + 24.0f;
-    txt_desenhar_alpha(t, x + PE_INTERNO - (float)t.w, yc - (float)t.h * 0.5f, a * 0.5f);
+    txt_desenhar_alpha(t, x + PE_BUSCA_W - 24.0f - (float)t.w, yc - (float)t.h * 0.5f, a * 0.5f);
   }
   gfx_icone((GfxRect){ x + 2.0f, yc - 14.0f, 28.0f, 28.0f }, "aj_search", 1, 1, 1, (0.55f + 0.4f * f) * a);
   // O TEXTO DE EXEMPLO e regular e apagado (o digitado e semibold e cheio):
   // e a diferenca que faz o campo ler como campo, e nao como rotulo.
   { const char *s = l->rot[0] ? l->rot : "Buscar por apelido ou código de 6 letras";
-    TxtLinha t = txtI(l->rot[0] ? TXT_ILHA_NOME : TXT_ILHA_CORPO, s, PE_INTERNO - 70.0f - dw);
+    TxtLinha t = txtI(l->rot[0] ? TXT_ILHA_NOME : TXT_ILHA_CORPO, s, PE_BUSCA_W - 70.0f - dw);
     txt_desenhar_alpha(t, x + 58.0f, yc - (float)t.h * 0.5f, a * (l->rot[0] ? 1.0f : 0.48f + 0.14f * f)); }
 }
 
 static void desenhaSecao(float x, float y, const Linha *l, float a) {
-  float by = y + PE_H_SECAO - 30.0f, w = plrui_kicker(l->rot, -1.0f, 0.0f, 0, 0, 0, 0);
-  plrui_kicker(l->rot, x, by, 243, 242, 239, a * 0.55f);
+  float by = y + PE_H_SECAO - 30.0f;
+  TxtLinha rt = txt_linha_corta(TXT_CAPTION, i18n(l->rot), GFX_TOK_BYTES(NV_C_GLASS_FG), 255, PE_INTERNO - 80.0f);
+  float w = (float)rt.w;
+  txt_desenhar_alpha(rt, x, by, a * GFX_TOK_A(NV_C_GLASS_FG_66));
   // O NUMERO DE PEDIDOS numa pilula no acento: e o que chama o olho para o topo.
   if (l->n > 0) {
     char n[12];
@@ -1221,7 +1226,6 @@ static float selosGeneros(float x, float y, float larg, unsigned m, float a) {
 
 // --- cabecalho por pagina ---------------------------------------------------------
 
-static const char *chapeuDe(void) { return pagina == PG_CARTAO ? "Perfil" : "Amigos"; }
 static const char *tituloDe(void) {
   switch (pagina) {
     case PG_MENU:    return "Adicionar pessoas";
@@ -1257,14 +1261,14 @@ static int linhasBio(const char *s) {
 
 static float alturaCab(const RecPessoa *c, int temC) {
   if (pagina == PG_CARTAO) {
-    float h = 20.0f + 14.0f + PE_AV_CARTAO + 26.0f;
+    float h = 14.0f + PE_AV_CARTAO + 26.0f;
     if (temC && c->bio[0]) h += 38.0f + (linhasBio(c->bio) > 1 ? 32.0f : 0.0f);
     if (temC && c->generos) h += BADGE_H + 18.0f;
     if (temC && recomenda_cartao_n_recentes()) h += 34.0f;
     return h + 8.0f;
   }
   { int n = linhasSub(subDe());
-    return 20.0f + 14.0f + 50.0f + (n ? 8.0f + 32.0f * (float)n : 0.0f) + 24.0f; }
+    return 14.0f + 50.0f + (n ? 8.0f + 32.0f * (float)n : 0.0f) + 24.0f; }
 }
 
 // A janela da lista: o que sobra da tela depois de cabecalho e rodape.
@@ -1317,32 +1321,15 @@ static void desenhaCabCartao(float hx, float hy, const RecPessoa *c, float a) {
 // Adicionar · ← Ver perfil" numa pessoa, "OK Selecionar" num item. As teclas
 // mudam com o foco porque respondem a "o que este OK faz agora?".
 static void desenhaRodape(float x, float y, float a) {
-  const char *k[4], *r[4];
-  int n = 0;
   if (aviso[0]) {
     float ar, ag, ab;
     const char *ic = avisoErro ? "aj_triangle-alert" : "aj_circle-check";
     tomAcento(&ar, &ag, &ab);
     if (avisoErro) { ar = 1.0f; ag = 0.50f; ab = 0.44f; }
-    if (opAtual && !avisoErro) { plrui_anel(x + 11.0f, y + 14.0f, 28.0f, 1, SDL_GetTicks(), a); ic = NULL; }
+    if (opAtual && !avisoErro) { plrui_anel(x + 11.0f, y + 14.0f, 28.0f, 1, quadroAgora, a); ic = NULL; }
     if (ic) gfx_icone((GfxRect){ x, y + 3.0f, 22.0f, 22.0f }, ic, ar, ag, ab, a);
     txt_desenhar_alpha(txtI(TXT_ILHA_SUB, aviso, PE_INTERNO - 34.0f), x + 34.0f, y + 2.0f, a * 0.9f);
   }
-  if (foco >= 0 && foco < nL && focavel(foco)) {
-    const Linha *l = &linhas[foco];
-    k[n] = "OK";
-    if (l->tipo == T_PESSOA && coluna == 1 && temColunaAcao(foco)) {
-      r[n++] = acaoDaPessoa(&l->p) == A_ACEITAR ? "Aceitar" : "Adicionar";
-      k[n] = "\xe2\x86\x90"; r[n++] = "Ver perfil";
-    } else if (l->tipo == T_PESSOA) {
-      r[n++] = "Ver perfil";
-      if (temColunaAcao(foco)) { k[n] = "\xe2\x86\x92";
-                                 r[n++] = acaoDaPessoa(&l->p) == A_ACEITAR ? "Aceitar" : "Adicionar"; }
-    } else if (l->tipo == T_BUSCA) r[n++] = "Digitar";
-    else r[n++] = l->sw >= 0 ? "Alternar" : "Selecionar";
-  }
-  k[n] = "Voltar"; r[n++] = pagina == PG_MENU ? "Fechar" : "Voltar";
-  plrui_dicas(k, r, n, x, y + 32.0f + 30.0f, 0, a);
 }
 
 static void pessoas_desenharCorpo_(Uint32 agora);
@@ -1365,6 +1352,7 @@ static void toqueRetomar(void) {
 #endif
 // Cartao de tela quase cheia: ampliado so se ainda couber (escala.h).
 void pessoas_desenhar(Uint32 agora) {
+  quadroAgora = agora;
   ESCALA_SE_COUBER_INI(PE_W, alturaIlha());
   pessoas_desenharCorpo_(agora);
   ESCALA_SE_COUBER_FIM();
@@ -1391,8 +1379,7 @@ static void pessoas_desenharCorpo_(Uint32 agora) {
   plrui_material((GfxRect){ x, y, PE_W, alt }, PE_RAIO, 1, a);
 
   hx = x + PE_PAD; hy = y + PE_PAD;
-  plrui_kicker(chapeuDe(), hx, hy, 243, 242, 239, a * 0.45f);
-  hy += 20.0f + 14.0f;
+  hy += 14.0f;   // sem kicker caixa-alta: o titulo abre o modal
   if (pagina == PG_CARTAO) {
     if (temC) desenhaCabCartao(hx, hy, &c, a);
   } else {

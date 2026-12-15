@@ -28,7 +28,7 @@ typedef struct { char imdb[64], titulo[160], meta[96], poster[200]; } Carta;
 static Sala sala;
 static Carta cartas[SU_CARTAS];
 static int nCartas, aberta, semBaralho;
-static float entrada;
+static float entradaS, entrada;   // fracao de tempo (T1) e valor visual
 static long long tempoMs;
 static char pediu[64];
 static char vistos[SU_VISTOS_MAX][64];
@@ -178,7 +178,9 @@ int salaui_pediu_titulo(char *imdb, size_t n) {
 
 void salaui_atualizar(float dt) {
   char m[160];
-  entrada = ajustes_animacoes_reduzidas() ? (float)aberta : anim_rampa(entrada, (float)aberta, dt, aberta ? 260 : 160);
+  { int red = ajustes_animacoes_reduzidas();
+    entradaS = salaui_entrada_passo(entradaS, aberta, dt * 1000.0f, red);
+    entrada = salaui_entrada_valor(entradaS, red); }
   if (!aberta) return;
   tempoMs += (long long)(dt * 1000.0f);
   if (tempoMs < 1) tempoMs = 1;
@@ -237,9 +239,20 @@ int salaui_evento(const SDL_Event *e) {
 }
 
 // --- desenho -------------------------------------------------------------------
-static float texto(TxtEstilo est, const char *s, int tom, float x, float y, float w, float lead, float a, int linhas) {
-  return txt_bloco_corta(est, s, tom, tom, tom, x, y, w, lead, a, linhas);
+// O tom herdado (cinza em byte) vira o par glass-fg + alfa dos tokens -88/-66/-45.
+static float tomAlfa(int tom) {
+  return tom >= 240 ? 1.0f : tom >= 205 ? GFX_TOK_A(NV_C_GLASS_FG_88) : tom >= 185 ? GFX_TOK_A(NV_C_GLASS_FG_66)
+                                                                                       : GFX_TOK_A(NV_C_GLASS_FG_45);
 }
+static float texto(TxtEstilo est, const char *s, int tom, float x, float y, float w, float lead, float a, int linhas) {
+  return txt_bloco_corta(est, s, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w, lead, a * tomAlfa(tom), linhas);
+}
+static void corTok(GfxRect r, float raio, unsigned tok, float a) {
+  gfx_cor(r, raio, GFX_TOK_RGB(tok), GFX_TOK_A(tok) * a);
+}
+static unsigned tokInfo(void) { return ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO; }
+static unsigned tokChip(void) { return ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP; }
+static unsigned tokSegOn(void) { return ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON; }
 
 static float pessoas(float x, float y, float w, float a) {
   float ar, ag, ab;
@@ -258,12 +271,12 @@ static float pessoas(float x, float y, float w, float a) {
   ajustes_acento(&ar, &ag, &ab);
   for (int p = 0; p < sala.nGente; p++) {
     float lx = x + (p % cols) * (cwCell + gap), ly = y + (p / cols) * 74.0f;
-    gfx_cor((GfxRect){ lx, ly, cwCell, 62 }, 0.3f, 1, 1, 1, 0.07f * a);
+    corTok((GfxRect){ lx, ly, cwCell, 62 }, 28.0f / 62.0f, tokInfo(), a);
     if (cols == 2) {
-      TxtLinha nome = txt_linha_corta_bruta(TXT_BODY, sala.g[p].nome, 243, 242, 239, 255, nomeW);
+      TxtLinha nome = txt_linha_corta_bruta(TXT_BODY, sala.g[p].nome, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, nomeW);
       txt_desenhar_alpha(nome, lx + pad, ly + 13, a);
     } else {
-      txt_bloco_bruto(TXT_BODY, sala.g[p].nome, 243, 242, 239, lx + pad, ly + 13, nomeW, 36, a, 1);
+      txt_bloco_bruto(TXT_BODY, sala.g[p].nome, GFX_TOK_BYTES(NV_C_GLASS_FG), lx + pad, ly + 13, nomeW, 36, a, 1);
     }
     if (mostraVotos) {
       char t[48];
@@ -271,7 +284,7 @@ static float pessoas(float x, float y, float w, float a) {
       float f = (float)votos / (float)sala.nCartas, bx = lx + cwCell - bw - pad;
       snprintf(t, sizeof t, i18n("%d de %d"), votos, sala.nCartas);
       texto(TXT_CAPTION2, t, 190, bx - votosW - 10.0f, ly + 19, votosW, 26, a, 1);
-      gfx_cor((GfxRect){ bx, ly + 26, bw, 10 }, 0.5f, 1, 1, 1, 0.16f * a);
+      corTok((GfxRect){ bx, ly + 26, bw, 10 }, 0.5f, tokSegOn(), a);
       if (f > 0) gfx_cor((GfxRect){ bx, ly + 26, bw * f, 10 }, 0.5f, ar, ag, ab, a);
     }
   }
@@ -279,23 +292,23 @@ static float pessoas(float x, float y, float w, float a) {
 }
 
 void salaui_desenhar(void) {
-  float a = anim_suave(entrada), W = NV_TELA_W, H = NV_TELA_H;
-  float mx = W * 0.075f, y = H * 0.13f;
+  float a = entrada, W = NV_TELA_W, H = NV_TELA_H;
+  float mx = 96.0f, y = 62.0f;   // margem de pagina (96) e titulo Display em (96,62)
   const char *u;
   if (a <= .002f) return;
   gfx_sem_recorte();
-  gfx_cor((GfxRect){ 0, 0, W, H }, 0, 0.035f, 0.043f, 0.06f, 0.985f * a);
+  corTok((GfxRect){ 0, 0, W, H }, 0, NV_C_BG, a);
   if (!aberta) return;
   ponteiro_camada();
   ponteiro_alvo(0, 0, W, H, NULL, okPonteiro, 0, 0);
   // Toque e mouse nao tem tecla Voltar: um alvo de fechar no canto.
   if (ponteiro_ativo()) {
-    float fw = 150, fh = 56, fx = W - mx - fw, fy = H * 0.13f - 6;
-    gfx_cor((GfxRect){ fx, fy, fw, fh }, 0.5f, 1, 1, 1, 0.12f * a);
+    float fw = 150, fh = 56, fx = W - mx - fw, fy = 300.0f;   // fora da Ilha-relogio (y < 110, x >= 1660)
+    corTok((GfxRect){ fx, fy, fw, fh }, 0.5f, tokChip(), a);
     texto(TXT_CAPTION2, i18n("Fechar"), 243, fx + (fw - txt_largura(TXT_CAPTION2, i18n("Fechar"))) * 0.5f, fy + 15, fw, 26, a, 1);
     ponteiro_alvo(fx, fy, fw, fh, NULL, fecharPonteiro, 0, 0);
   }
-  y += texto(TXT_ILHA_TITULO, i18n("Sessão"), 243, mx, y, W * 0.5f, 52, a, 1) + 18;
+  y += texto(TXT_ILHA_TITULO, i18n("Sessão"), 243, mx, y, W * 0.5f, 52, a, 1) + 70;   // conteudo a partir de y 184
   u = celular_url();
 
   if (semBaralho) { texto(TXT_BODY, i18n("Não há títulos para escolher agora."), 200, mx, y, W * 0.6f, 38, a, 3); return; }
@@ -304,7 +317,7 @@ void salaui_desenhar(void) {
     float ph = H * 0.56f, pw = ph * 2.0f / 3.0f, tx = mx;
     if (c->poster[0]) {
       GLuint t = tex_obter_larg(c->poster, pw);
-      gfx_cor((GfxRect){ mx, y + 10, pw, ph }, 0.05f, 1, 1, 1, 0.06f * a);
+      corTok((GfxRect){ mx, y + 10, pw, ph }, 0.05f, tokInfo(), a);
       if (t) {
         gfx_tex_aspect_atual = tex_aspecto(c->poster);
         gfx_rect((GfxRect){ mx, y + 10, pw, ph }, t, GFX_ARTE, 0, 0, 0, 0.05f, 0, 0, 0, a);
@@ -314,8 +327,8 @@ void salaui_desenhar(void) {
     }
     y += 40;
     y += texto(TXT_BODY, i18n(sala.unanime ? "Todos disseram sim" : "A maioria escolheu"), 190, tx, y, W * 0.5f, 38, a, 1) + 14;
-    y += txt_bloco_bruto(TXT_ILHA_TITULO, c->titulo, 243, 242, 239, tx, y, W * 0.5f, 52, a, 3) + 10;
-    if (c->meta[0]) y += txt_bloco_bruto(TXT_BODY, c->meta, 190, 194, 204, tx, y, W * 0.5f, 38, a, 1);
+    y += txt_bloco_bruto(TXT_ILHA_TITULO, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), tx, y, W * 0.5f, 52, a, 3) + 10;
+    if (c->meta[0]) y += txt_bloco_bruto(TXT_BODY, c->meta, GFX_TOK_BYTES(NV_C_GLASS_FG), tx, y, W * 0.5f, 38, a * GFX_TOK_A(NV_C_GLASS_FG_66), 1);
     texto(TXT_BODY, i18n("Aperte OK para abrir."), 243, tx, y + 34, W * 0.5f, 38, a, 2);
     return;
   }

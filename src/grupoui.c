@@ -48,7 +48,8 @@ enum {
 
 static struct {
   int       aberta;
-  float     prog;
+  float     prog;     /* progresso visual 0..1 (saida do relogio unico de T1) */
+  GrupoProg pm;       /* relogio T1: 320 ms expo abrir / 180 ms sair / 120 ms reduzido */
   int       zona;
   int       idx;
   GrupoFase ultimaFase;
@@ -64,14 +65,6 @@ static struct {
   GLuint    qrTex;
   char      qrUrlCache[256];
 } G;
-
-static float mola_aproximar(float v, float alvo, float vel, float dt) {
-  float k;
-  if (ajustes_animacoes_reduzidas_usuario() || dt <= 0.0f) return alvo;
-  k = 1.0f - expf(-vel * dt);
-  if (k > 1.0f) k = 1.0f;
-  return v + (alvo - v) * k;
-}
 
 static void qr_sincronizar(const GrupoMotor *m) {
   char url[256] = {0};
@@ -335,13 +328,9 @@ static void desenhar_cabecalho(const GrupoMotor *m, GrupoFase fase, float mar, f
   char etapas[3][40];
   float relogioW = ajustes_relogio_ligado() ? 196.0f : 0.0f;
   float dirMax = 1920.0f - mar - relogioW;
-  float x = mar, y = 42.0f;
-  float ew = 0.0f;
+  float x = mar, y = 42.0f;   /* y: so ancora a pilula de presenca (62..114) */
   int ativo = fase == GR_MONTANDO ? 0 : (fase == GR_VOTANDO ? 1 : 2);
   int i;
-
-  txt_tracking(TXT_ILHA_SECAO, i18n("NOITE EM GRUPO"),
-               GR_OURO_IR, GR_OURO_IG, GR_OURO_IB, x, y, alpha, 2.5f);
 
   if (fase == GR_MONTANDO) titulo = i18n("Montar rodada");
   else if (fase == GR_VOTANDO) titulo = i18n("Votação ao vivo");
@@ -349,15 +338,13 @@ static void desenhar_cabecalho(const GrupoMotor *m, GrupoFase fase, float mar, f
   else if (m && m->semMatch) titulo = i18n("Sem consenso ainda");
   else titulo = i18n("Deu match!");
 
-  txt_bruto(TXT_ILHA_TITULO, titulo, 246, 246, 250, x, y + 30.0f, alpha);
-  ew = medir_bruto_w(TXT_ILHA_TITULO, titulo);
-
+  txt_bruto(TXT_ILHA_TITULO, titulo, 246, 246, 250, x, 62.0f, alpha);
   snprintf(etapas[0], sizeof etapas[0], "%s", i18n("1 · Montar"));
   snprintf(etapas[1], sizeof etapas[1], "%s", i18n("2 · Votar"));
   snprintf(etapas[2], sizeof etapas[2], "%s", i18n("3 · Resultado"));
   {
-    float px = x + ew + 34.0f;
-    float py = y + 40.0f;
+    float px = x;
+    float py = 124.0f;
     for (i = 0; i < 3; i++) {
       float pw = medir_bruto_w(TXT_ILHA_SEG, etapas[i]) + 28.0f;
       GfxRect pr = {px, py, pw, 32.0f};
@@ -412,15 +399,15 @@ static void desenhar_cabecalho(const GrupoMotor *m, GrupoFase fase, float mar, f
 }
 
 static void desenhar_montando(const GrupoMotor *m, float mar, float alpha) {
-  GfxRect esq = {mar, 148.0f, 1056.0f, 800.0f};
-  GfxRect dir = {mar + 1088.0f, 148.0f, 1920.0f - 2.0f * mar - 1088.0f, 800.0f};
+  GfxRect esq = {mar, 196.0f, 1056.0f, 756.0f};                       /* filtros, pilha e acoes */
+  GfxRect dir = {1920.0f - mar - 648.0f, 196.0f, 648.0f, 756.0f};     /* card "Entrar pelo celular" */
   const char *tipos[3];
   const char *durs[3];
   const char *climas[5];
   static const unsigned climaBits[5] = {
     GR_CLIMA_QUALQUER, GR_CLIMA_PENSAR, GR_CLIMA_EPICO, GR_CLIMA_TENSO, GR_CLIMA_LEVE
   };
-  float fy = esq.y + 28.0f;
+  float fy = esq.y;
   float fx;
   int i;
 
@@ -438,58 +425,50 @@ static void desenhar_montando(const GrupoMotor *m, float mar, float alpha) {
   climas[3] = i18n("Tenso");
   climas[4] = i18n("Leve");
 
-  t21_ilha_folha(esq, T21_R_MODAL, alpha);
-  t21_ilha_folha(dir, T21_R_MODAL, alpha);
+  t21_ilha_folha(dir, 28.0f, alpha);
 
-  /* Filtros */
-  txt_bruto(TXT_ILHA_HORA, i18n("TIPO"), 160, 164, 174, esq.x + 32.0f, fy + 10.0f, alpha);
-  fx = esq.x + 152.0f;
+  /* Filtros em (96,196): chips de 56 (raio 28), gap 8, sem rotulo caixa-alta. */
+  fx = esq.x;
   for (i = 0; i < 3; i++) {
-    float w = medir_bruto_w(TXT_ILHA_SEG, tipos[i]) + 40.0f;
-    desenhar_chip((GfxRect){fx, fy, w, 40.0f}, tipos[i], m->filtro.tipo == i,
+    float w = medir_bruto_w(TXT_ILHA_SEG, tipos[i]) + 48.0f;
+    desenhar_chip((GfxRect){fx, fy, w, 56.0f}, tipos[i], m->filtro.tipo == i,
                   G.zona == Z_MONT_TIPO && G.idx == i, alpha, Z_MONT_TIPO, i);
-    fx += w + 10.0f;
+    fx += w + 8.0f;
   }
 
-  fy += 54.0f;
-  txt_bruto(TXT_ILHA_HORA, i18n("DURAÇÃO"), 160, 164, 174, esq.x + 32.0f, fy + 10.0f, alpha);
-  fx = esq.x + 152.0f;
+  fy += 64.0f;
+  fx = esq.x;
   for (i = 0; i < 3; i++) {
-    float w = medir_bruto_w(TXT_ILHA_SEG, durs[i]) + 40.0f;
-    desenhar_chip((GfxRect){fx, fy, w, 40.0f}, durs[i], m->filtro.dur == i,
+    float w = medir_bruto_w(TXT_ILHA_SEG, durs[i]) + 48.0f;
+    desenhar_chip((GfxRect){fx, fy, w, 56.0f}, durs[i], m->filtro.dur == i,
                   G.zona == Z_MONT_DUR && G.idx == i, alpha, Z_MONT_DUR, i);
-    fx += w + 10.0f;
+    fx += w + 8.0f;
   }
 
-  fy += 54.0f;
-  txt_bruto(TXT_ILHA_HORA, i18n("CLIMA"), 160, 164, 174, esq.x + 32.0f, fy + 10.0f, alpha);
-  fx = esq.x + 152.0f;
+  fy += 64.0f;
+  fx = esq.x;
   for (i = 0; i < 5; i++) {
-    float w = medir_bruto_w(TXT_ILHA_SEG, climas[i]) + 34.0f;
+    float w = medir_bruto_w(TXT_ILHA_SEG, climas[i]) + 40.0f;
     int sel = (i == 0) ? (m->filtro.climas == 0u)
                        : ((m->filtro.climas & climaBits[i]) != 0u);
-    desenhar_chip((GfxRect){fx, fy, w, 40.0f}, climas[i], sel,
+    desenhar_chip((GfxRect){fx, fy, w, 56.0f}, climas[i], sel,
                   G.zona == Z_MONT_CLIMA && G.idx == i, alpha, Z_MONT_CLIMA, i);
     fx += w + 8.0f;
   }
 
-  /* Divisoria sutil + cabecalho da pilha */
-  fy += 58.0f;
-  gfx_cor((GfxRect){esq.x + 32.0f, fy, esq.w - 64.0f, 1.0f}, 0.0f, 1.0f, 1.0f, 1.0f, alpha * 0.10f);
-  fy += 18.0f;
-
+  /* Contagem da pilha em y 412; a pilha comeca em (96,472), gap 16. */
   {
     char cnt[64];
     if (m->nPilha == 1)
       snprintf(cnt, sizeof cnt, i18n("%d título na pilha"), m->nPilha);
     else
       snprintf(cnt, sizeof cnt, i18n("%d títulos na pilha"), m->nPilha);
-    txt_bruto(TXT_ILHA_SECAO, cnt, 240, 242, 246, esq.x + 32.0f, fy, alpha);
+    txt_bruto(TXT_ILHA_SECAO, cnt, 240, 242, 246, esq.x, 412.0f, alpha);
   }
 
-  fy += 42.0f;
+  fy = 472.0f;
   if (m->nPilha == 0) {
-    GfxRect vz = {esq.x + 32.0f, fy + 8.0f, esq.w - 64.0f, 340.0f};
+    GfxRect vz = {esq.x, fy, esq.w, 340.0f};
     gfx_cor(vz, 0.06f, 1.0f, 1.0f, 1.0f, alpha * 0.04f);
     gfx_anel(vz, 0.06f, 1.0f, 1.0f, 1.0f, 1.0f, alpha * 0.12f);
     gfx_icone((GfxRect){vz.x + vz.w * 0.5f - 28.0f, vz.y + 44.0f, 56.0f, 56.0f},
@@ -508,10 +487,10 @@ static void desenhar_montando(const GrupoMotor *m, float mar, float alpha) {
     }
   } else {
     int maxCards = m->nPilha < 6 ? m->nPilha : 6;
-    float cw = 148.0f;
-    float ch = 222.0f; /* proporcao exata 2:3 */
-    float gap = 18.0f;
-    float px = esq.x + 32.0f;
+    float cw = 156.0f;
+    float ch = 234.0f; /* proporcao exata 2:3 */
+    float gap = 16.0f;
+    float px = esq.x;
     for (i = 0; i < maxCards; i++) {
       GfxRect cr = {px, fy, cw, ch};
       char meta[64] = {0};
@@ -536,8 +515,8 @@ static void desenhar_montando(const GrupoMotor *m, float mar, float alpha) {
 
   /* Acoes da montagem */
   {
-    float ay = esq.y + esq.h - 92.0f;
-    float ax = esq.x + 32.0f;
+    float ay = 896.0f;   /* acoes em (96,896): 896 + 56 = 952 <= 1032 */
+    float ax = esq.x;
     const char *b0 = i18n("Abrir votação");
     const char *b1 = i18n("Sugerir título");
     const char *b2 = i18n("Limpar filtros");
@@ -561,7 +540,7 @@ static void desenhar_montando(const GrupoMotor *m, float mar, float alpha) {
   /* Painel direito: QR + Codigo + Participantes ao vivo */
   {
     float px = dir.x + 32.0f;
-    float py = dir.y + 28.0f;
+    float py = dir.y + 32.0f;
     GfxRect qrCard = {px, py, 224.0f, 224.0f};
     GfxRect qrImg  = {px + 12.0f, py + 12.0f, 200.0f, 200.0f};
     float tx = px + 248.0f;
@@ -572,22 +551,20 @@ static void desenhar_montando(const GrupoMotor *m, float mar, float alpha) {
       gfx_rect(qrImg, G.qrTex, GFX_CARD, 0.0f, 0.0f, 0.0f, 0.0f, 1, 1, 1, alpha);
     }
 
-    txt_tracking(TXT_ILHA_HORA, i18n("ENTRAR PELO CELULAR"),
-                 GR_OURO_IR, GR_OURO_IG, GR_OURO_IB, tx, py + 4.0f, alpha, 1.8f);
-    txt_bruto(TXT_V2_TIT, m->codigo, 250, 250, 252, tx, py + 32.0f, alpha);
+    txt_bruto(TXT_V2_TIT, m->codigo, 250, 250, 252, tx, py + 8.0f, alpha);
     txt_bloco_bruto(TXT_ILHA_SUB,
                     i18n("Escaneie o código no celular para votar em segredo junto com a TV."),
-                    188, 192, 200, tx, py + 104.0f, tw, 26.0f, alpha, 3);
+                    188, 192, 200, tx, py + 84.0f, tw, 26.0f, alpha, 4);
 
     {
-      GfxRect dot = {tx, py + 194.0f, 10.0f, 10.0f};
+      GfxRect dot = {tx, py + 198.0f, 10.0f, 10.0f};
       const char *stTxt = m->conectado ? i18n("Sala ao vivo pronta") : i18n("Modo local nesta TV");
       if (m->conectado)
         gfx_cor(dot, 0.5f, 0.34f, 0.86f, 0.56f, alpha);
       else
         gfx_cor(dot, 0.5f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.85f);
       txt_corta_bruto(TXT_ILHA_HORA, stTxt, 210, 212, 220,
-                      tx + 18.0f, py + 188.0f, tw - 18.0f, alpha);
+                      tx + 18.0f, py + 192.0f, tw - 18.0f, alpha);
     }
 
     py += 256.0f;
@@ -685,9 +662,10 @@ static void desenhar_modal_sugerir(const GrupoMotor *m, float alpha) {
 }
 
 static void desenhar_votando(const GrupoMotor *m, float mar, float alpha) {
-  GfxRect esq = {mar, 148.0f, 1116.0f, 796.0f};
-  GfxRect dirTop = {mar + 1148.0f, 148.0f, 1920.0f - 2.0f * mar - 1148.0f, 344.0f};
-  GfxRect dirBot = {mar + 1148.0f, 514.0f, 1920.0f - 2.0f * mar - 1148.0f, 430.0f};
+  /* Carta em (96,196); "Quem ja votou" 448 em (1376,196). */
+  GfxRect esq = {mar, 196.0f, 1248.0f, 796.0f};
+  GfxRect dirTop = {1920.0f - mar - 448.0f, 196.0f, 448.0f, 344.0f};
+  GfxRect dirBot = {1920.0f - mar - 448.0f, 562.0f, 448.0f, 430.0f};
   int i;
 
   t21_ilha_folha(esq, T21_R_MODAL, alpha);
@@ -866,8 +844,9 @@ static void desenhar_votando(const GrupoMotor *m, float mar, float alpha) {
 }
 
 static void desenhar_match(const GrupoMotor *m, float mar, float alpha) {
-  GfxRect esq = {mar, 148.0f, 1056.0f, 796.0f};
-  GfxRect dir = {mar + 1088.0f, 148.0f, 1920.0f - 2.0f * mar - 1088.0f, 796.0f};
+  /* Arte plena ao fundo (desenhar_wash); resultado 900 em (96,260). */
+  GfxRect esq = {mar, 260.0f, 900.0f, 760.0f};
+  GfxRect dir = {mar + 932.0f, 260.0f, 1920.0f - 2.0f * mar - 932.0f, 760.0f};
   int i;
 
   t21_ilha_folha(esq, T21_R_MODAL, alpha);
@@ -898,12 +877,9 @@ static void desenhar_match(const GrupoMotor *m, float mar, float alpha) {
     float tx = poster.x + poster.w + 38.0f;
     float tw = esq.x + esq.w - 36.0f - tx;
     char ptsTxt[48], meta[256] = {0}, votosTxt[256] = {0};
-    const char *kicker = m->unanime ? i18n("UNANIMIDADE DO GRUPO") : i18n("ESCOLHA DA NOITE");
 
     desenhar_poster(poster, w, 1.0f, 16.0f, alpha);
-    txt_tracking(TXT_ILHA_SECAO, kicker, GR_OURO_IR, GR_OURO_IG, GR_OURO_IB,
-                 tx, esq.y + 42.0f, alpha, 2.0f);
-    txt_corta_bruto(TXT_V2_TIT, w->titulo, 248, 248, 252, tx, esq.y + 82.0f, tw, alpha);
+    txt_corta_bruto(TXT_V2_TIT, w->titulo, 248, 248, 252, tx, esq.y + 56.0f, tw, alpha);
 
     snprintf(meta, sizeof meta, "%d · %s · %s%s%s",
              w->ano, w->durLabel, w->generos, w->notaStr[0] ? " · " : "", w->notaStr);
@@ -1339,7 +1315,7 @@ void grupoui_abrir(void) {
   G.sorteando = 0;
   G.sorteoRest = 0.0f;
   resetar_foco_fase(grupo_motor());
-  if (ajustes_animacoes_reduzidas_usuario()) G.prog = 1.0f;
+  if (ajustes_animacoes_reduzidas_usuario()) { G.prog = 1.0f; G.pm.v = 1.0f; G.pm.s = 1.0f; }
 }
 
 void grupoui_fechar(void) {
@@ -1347,7 +1323,7 @@ void grupoui_fechar(void) {
   G.modalSugerir = 0;
   G.sorteando = 0;
   grupo_fechar_sessao();
-  if (ajustes_animacoes_reduzidas_usuario()) G.prog = 0.0f;
+  if (ajustes_animacoes_reduzidas_usuario()) { G.prog = 0.0f; G.pm.v = 0.0f; G.pm.s = 0.0f; }
 }
 
 int grupoui_aberta(void) {
@@ -1396,8 +1372,9 @@ int grupoui_evento_sdl(const SDL_Event *e) {
 void grupoui_atualizar(float dt, Uint32 agora) {
   const GrupoMotor *m;
   if (G.aberta) grupo_atualizar((uint32_t)agora);
-  G.prog = t21_entrada(G.prog, dt, G.aberta);
-  if (G.aberta) G.prog = mola_aproximar(G.prog, 1.0f, 14.0f, dt);
+  /* UMA curva so em G.prog (T1): antes uma rampa linear e uma mola brigavam
+   * pela mesma variavel no mesmo quadro (entrada nao-monotonica). */
+  G.prog = grupoui_prog_passo(&G.pm, G.aberta, dt * 1000.0f, ajustes_animacoes_reduzidas_usuario());
 
   if (G.sorteando) {
     if (ajustes_animacoes_reduzidas_usuario()) {
@@ -1447,17 +1424,6 @@ void grupoui_desenhar(Uint32 agora) {
   else desenhar_match(m, mar, alpha);
 
   if (G.modalSugerir) desenhar_modal_sugerir(m, alpha);
-
-  /* Dicas de controle no rodape */
-  {
-    const char *teclas[3] = { "Setas", "OK", "Voltar" };
-    const char *rotulos[3] = {
-      "Navegar",
-      fase == GR_VOTANDO ? "Votar" : "Selecionar",
-      G.modalSugerir ? "Fechar" : (fase == GR_VOTANDO ? "Carta anterior" : "Fechar")
-    };
-    plrui_dicas(teclas, rotulos, 3, mar, 1026.0f, 0, alpha);
-  }
 
   ESCALA_REAL_FIM();
 }
