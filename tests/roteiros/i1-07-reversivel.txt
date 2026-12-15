@@ -2,8 +2,9 @@ espera 8000
 tecla OK
 espera 13000
 semrede
+espera 2000
 tecla CIMA
-espera 800
+espera 1200
 tecla OK
 espera 1600
 texto crie uma fileira de comédias curtas

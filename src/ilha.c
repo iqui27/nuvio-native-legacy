@@ -3254,6 +3254,12 @@ static void ilha_desenharCorpo_(Uint32 agora) {
       float aS = camadaA * conteudoA * aPil;
       gfx_luz_canto(R, raio, 40.0f, R.h * 0.5f, 150.0f, 0x3D / 255.0f, 0xDC / 255.0f, 0x84 / 255.0f, 0.165f * aS);
       gfx_luz_canto(R, raio, 170.0f, R.h * 0.5f, 130.0f, 0x3D / 255.0f, 0x7B / 255.0f, 1.0f, 0.121f * aS);
+      /* A prancha exportada congela a luz do Sense na ilha: lilas
+         $sense-violet na metade direita e azul de volta na ponta (dono
+         15/12: seguir o tom da prancha). */
+      gfx_luz_canto(R, raio, R.w * 0.26f, R.h * 0.5f, R.w * 0.30f, 0x3D / 255.0f, 0x7B / 255.0f, 1.0f, 0.36f * aS);
+      gfx_luz_canto(R, raio, R.w * 0.62f, R.h * 0.5f, R.w * 0.28f, 0x8A / 255.0f, 0x3B / 255.0f, 1.0f, 0.40f * aS);
+      gfx_luz_canto(R, raio, R.w - 20.0f, R.h * 0.5f, 110.0f, 0x3D / 255.0f, 0x7B / 255.0f, 1.0f, 0.20f * aS);
     } else
     if (mostra == M_RELOGIO && modalT <= 0.0f && corpoT <= 0.0f && senseEst && senseEst != 4) {
       int red = ajustes_animacoes_reduzidas();
