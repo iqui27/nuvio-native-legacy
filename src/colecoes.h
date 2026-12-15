@@ -16,7 +16,7 @@
 #define COL_SOURCE_MAX 32
 #define COL_FONTES_MAX 4096
 typedef struct {
-  char title[128], base[600], type[8], catId[96], genre[96]; char addonId[96];
+  char title[128], base[600], type[16], catId[96], genre[96]; char addonId[96];
   // PROVEDOR NAO-ADDON (issue #44). Vazio = catalogo de addon, identificado por
   // base/type/catId como sempre foi. O editor de colecoes do site tambem grava
   // fontes "tmdb" e "trakt", que nao tem catalogo de addon equivalente: quem

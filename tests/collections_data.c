@@ -88,7 +88,8 @@ char *rede_baixar(const char *url,int timeout) {
       "/addon/catalog/series/new%2Fseries%20%231%3Ffresh%25/skip=1.json?config=fixture",
       "/addon/catalog/tv/new%2Fseries%20%231%3Ffresh%25.json?config=fixture",
       "/other/catalog/movie/new%2Fmovies%20%231%3Ffresh%25.json?config=fixture",
-      "/addon/catalog/series/new%2Fseries%20%231%3Ffresh%25/search=new%20%26%20fresh.json?config=fixture"
+      "/addon/catalog/series/new%2Fseries%20%231%3Ffresh%25/search=new%20%26%20fresh.json?config=fixture",
+      "/addon/catalog/recommendr/for-you/genre=Mix&skip=0.json?config=fixture"
     };
     for (unsigned i = 0; i < sizeof paths / sizeof *paths; i++) {
       if (strcmp(path, paths[i])) continue;
@@ -164,6 +165,28 @@ int main(void) {
       assert(!desc_vertudo_erro() && desc_vertudo_fim() && desc_vertudo_n() == 1);
     }
   }
+  // Catalog types longer than 7 characters (for example "recommendr") must
+  // survive collection storage and both folder readers without truncation.
+  char recommendrJson[] =
+    "{\"collections\":[{\"id\":\"recommendr-modes\",\"title\":\"Recommendr\","
+    "\"folders\":[{\"id\":\"mix\",\"title\":\"Mix\",\"sources\":[{\"provider\":\"addon\","
+    "\"type\":\"recommendr\",\"addonBaseUrl\":\"https://collection.invalid/addon?config=fixture\","
+    "\"addonId\":\"tv.recommendr.fixture\",\"catalogId\":\"for-you\",\"genre\":\"Mix\"}]}]}]}";
+  assert(col_definir_json(recommendrJson) == 1);
+  folder = col_folder(0);
+  assert(folder && folder->nSources == 1);
+  const ColSource *rec = &folder->sources[0];
+  assert(!strcmp(rec->type, "recommendr"));
+  desc_vertudo_filtro(rec->base, rec->type, rec->catId, rec->genre); waitDone();
+  assert(!desc_vertudo_erro() && desc_vertudo_n() == 1);
+  assert(!strcmp(fixtureUrl, "https://collection.invalid/addon/catalog/recommendr/for-you/genre=Mix&skip=0.json?config=fixture"));
+  assert(desc_vertudo_item(0, &i) && !strcmp(i.imdb, "ttfixture"));
+  CatItem recInitial[1]; DescColecaoResultado recResult;
+  assert(desc_colecao_inicial(rec, rec->base, nv_perfil_sessao_ler(), recInitial, 1, &recResult));
+  assert(!recResult.erro && recResult.n == 1 && !strcmp(recInitial[0].imdb, "ttfixture"));
+  assert(!strcmp(fixtureUrl, "https://collection.invalid/addon/catalog/recommendr/for-you/genre=Mix&skip=0.json?config=fixture"));
+  assert(col_carregar("tests/fixtures/collections/new-tabs") == 1);
+  folder = col_folder(0);
   fixtureReject = 1;
   desc_vertudo_abrir(folder->sources[1].base, "series", folder->sources[1].catId); waitDone();
   assert(desc_vertudo_erro() && !desc_vertudo_n() && !desc_vertudo_fim());
