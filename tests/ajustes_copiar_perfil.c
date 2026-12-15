@@ -112,14 +112,19 @@ void testarHeranca(void) {
     assert(valor[AJ_VIDRO_OPAC] == 3 && valor[AJ_HERO_TAMANHO] == 2);
 
     // Editar outro perfil nao pode mexer na mascara de heranca do perfil ativo.
+    // Na TV a opacidade do vidro e material fixo (sem linha editavel), entao a
+    // edicao usa o tamanho do destaque, que a TV oferece e o secundario herda.
     assert(ajustes_edicao_iniciar(1));
-    assert(definirValorDireto(AJ_VIDRO_OPAC, 4));
+    assert(!ajOpcaoDisponivel(AJ_VIDRO_OPAC) && !definirValorDireto(AJ_VIDRO_OPAC, 4));
+    assert(definirValorDireto(AJ_HERO_TAMANHO, 1));
     ajustes_edicao_encerrar();
+    assert(valor[AJ_HERO_TAMANHO] == 2 && herdado[AJ_HERO_TAMANHO]);
     assert(valor[AJ_VIDRO_OPAC] == 3 && herdado[AJ_VIDRO_OPAC]);
     assert(definirValorDireto(AJ_AJUSTES_DO_PRINCIPAL, 1));
+    assert(valor[AJ_HERO_TAMANHO] == valorPadrao[AJ_HERO_TAMANHO]);
     assert(valor[AJ_VIDRO_OPAC] == valorPadrao[AJ_VIDRO_OPAC]);
     assert(definirValorDireto(AJ_AJUSTES_DO_PRINCIPAL, 0));
-    assert(valor[AJ_VIDRO_OPAC] == 4);
+    assert(valor[AJ_HERO_TAMANHO] == 1 && valor[AJ_VIDRO_OPAC] == 3);
 
     // Um reset do ativo tambem zera a base gravada das chaves herdadas.
     herdadoBase[AJ_VIDRO_OPAC] = 4;
