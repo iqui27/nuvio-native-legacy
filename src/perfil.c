@@ -589,6 +589,12 @@ static void assegurarPreviasDiary(void) {
   previasGen = dg;
 }
 
+static int mesInfantilVazio(void) {
+  if (!perfil_infantil_ativo()) return 0;
+  return estado == PERFIL_ESTADO_SEM_ATIVIDADE || estado == PERFIL_ESTADO_DESCONECTADO ||
+         (estado == PERFIL_ESTADO_PRONTO && (!temDados || (!dados.plays && !dados.nDestaques)));
+}
+
 static int nCards(void) {
   if (semDadosEstado(estado) || !temDados) return 0;
   int n = dados.nDestaques;
@@ -681,7 +687,7 @@ static void painelSuperficie(GfxRect r, float raioPx, float alpha) {
 }
 
 static void doorSuperficieFoco(GfxRect r, float f, float alpha) {
-  if (f <= 0.01f) return;
+  if (f <= 0.01f || menu_aberto()) return;
   plrui_linha_foco(r, PF_DOOR_R, f * alpha);
 }
 
@@ -689,6 +695,7 @@ static void pillBotao(GfxRect r, const char *rotulo, const char *icone,
                       int foco, float alpha) {
   float x = r.x;
   float a = alpha;
+  foco = foco && !menu_aberto();
   if (foco) {
     plrui_pilula_foco(r, a);
   } else if (ajustes_vidro()) {
@@ -794,7 +801,11 @@ static void desenharCabecalhoPerfil(Uint32 agora, float a) {
   desenharAvatarDisco(av, perfis_ativo(), avUrl, nm, 1, a);
   escreverTokBruta(papelDisplay(), nm, NV_C_GLASS_FG, PF_NAME_X, PF_NAME_Y, 1280.0f, a);
 
-  if (sessao_logada()) {
+  if (perfil_infantil_ativo()) {
+    gfx_icone((GfxRect){ ox, oy + 1.0f, 18.0f, 18.0f }, "aj_baby", fr, fg, fb, fa * a);
+    ox += 24.0f;
+    ox += escreverTok(papelCap(), i18n("Perfil infantil"), NV_C_GLASS_FG_45, ox, oy, 300.0f, a);
+  } else if (sessao_logada()) {
     gfx_icone((GfxRect){ ox, oy + 1.0f, 18.0f, 18.0f }, "aj_cloud", fr, fg, fb, fa * a);
     ox += 24.0f;
     ox += escreverTok(papelCap(), i18n("Conta Nuvio"), NV_C_GLASS_FG_45, ox, oy, 300.0f, a);
@@ -875,11 +886,11 @@ static void desenharLinhaControles(float a, float segY) {
   int emSeg = (pagAtual == 0 && focoZ1 == Z1_SEG) ||
               (pagAtual == 1 && !mapaAberto && focoZ2 == Z2_SEG) ||
               (pagAtual == 1 && mapaAberto && emMapaSeg);
-  float ed = emSeg ? 1.0f : 0.0f;
+  float ed = (emSeg && !menu_aberto()) ? 1.0f : 0.0f;
   float sw;
 
   if (!mapaAberto) {
-    int emMes = (pagAtual == 0 && focoZ1 == Z1_MES) || (pagAtual == 1 && focoZ2 == Z2_MES);
+    int emMes = !menu_aberto() && ((pagAtual == 0 && focoZ1 == Z1_MES) || (pagAtual == 1 && focoZ2 == Z2_MES));
     int noLim = mesNoLimite(mesSelAno, mesSelMes);
     const char *per = dados.periodo[0] ? dados.periodo : "...";
     float mx = PF_MES_X;
@@ -1101,6 +1112,15 @@ static void desenharEstadoCentro(float a) {
   uint32_t corIco = NV_C_GLASS_FG_66;
   char titBuf[128], subBuf[200];
 
+  if (mesInfantilVazio()) {
+    snprintf(titBuf, sizeof titBuf, i18n("Nada visto em %s"), mesCapNome(mesSelMes));
+    escreverTokBruta(papelHero(), titBuf, NV_C_GLASS_FG, x, 410.0f, 1500.0f, a);
+    txt_bloco_corta(papelBody(),
+                    "Filmes e episódios que você assistir no Nuvio entram aqui sozinhos, com tempo, dias e destaques do mês.",
+                    GFX_TOK_BYTES(NV_C_GLASS_FG), x, 488.0f, 800.0f, 29.0f,
+                    a * GFX_TOK_A(NV_C_GLASS_FG_66), 2);
+    return;
+  }
   if (estado == PERFIL_ESTADO_ERRO) {
     ico = "aj_circle-alert";
     corIco = NV_C_STATUS_RED;
@@ -1194,7 +1214,7 @@ static void desenharDestaques(Uint32 agora, float a) {
     const PerfilDestaque *h = &dados.destaques[i];
     float cx = PF_PAGE_X + (float)i * (PF_CARD_W + PF_CARD_GAP);
     GfxRect ar = { cx, PF_DEST_Y, PF_CARD_W, PF_CARD_ART_H };
-    int em = (focoZ1 == Z1_DEST && item == i);
+    int em = !menu_aberto() && focoZ1 == Z1_DEST && item == i;
     const char *art = h->backdrop[0] ? h->backdrop : "";
     char titBuf[160] = "", postBuf[512] = "";
     CatItem ci;
@@ -1259,6 +1279,7 @@ static void desenharPortas(Uint32 agora, float a) {
   int semDadosMsg = loadingMenos200ms(agora) || skeletonAtivo(agora);
   int bloq = errosBloqueantesEstado(estado);
   int semLogin = !sessao_logada();
+  int infantil = perfil_infantil_ativo();
   float fgR, fgG, fgB, fgA;
   tokRgba(NV_C_GLASS_FG_88, &fgR, &fgG, &fgB, &fgA);
 
@@ -1267,7 +1288,7 @@ static void desenharPortas(Uint32 agora, float a) {
   for (int idx = 0; idx < 4; idx++) {
     float x = PF_PAGE_X + (float)idx * (PF_DOOR_W + PF_DOOR_GAP);
     GfxRect dr = { x, PF_DOOR_Y, PF_DOOR_W, PF_DOOR_H };
-    int em = (focoZ1 == (FocoZ1)(Z1_PORTA_DIARIO + idx));
+    int em = !menu_aberto() && focoZ1 == (FocoZ1)(Z1_PORTA_DIARIO + idx);
     float fm = doorFocoMola[idx];
     const char *ico = "aj_book-open";
     const char *titulo = "";
@@ -1338,7 +1359,8 @@ static void desenharPortas(Uint32 agora, float a) {
       int nt = travasPerfilCount();
       ico = "aj_lock";
       titulo = i18n("Travas");
-      if (semDadosMsg) snprintf(sub, sizeof sub, "...");
+      if (infantil) snprintf(sub, sizeof sub, "%s", i18n("Só em perfis adultos"));
+      else if (semDadosMsg) snprintf(sub, sizeof sub, "...");
       else if (nt > 0) {
         if (nt == 1) snprintf(sub, sizeof sub, "%s", i18n("1 trava de série"));
         else snprintf(sub, sizeof sub, i18n("%d travas de série"), nt);
@@ -1346,7 +1368,7 @@ static void desenharPortas(Uint32 agora, float a) {
         snprintf(sub, sizeof sub, "%s", i18n("Precisa de amigo ou outro perfil"));
       }
       // Top-right: ate 2 pares de selos sobrepostos (Item 65)
-      if (!semDadosMsg && nt > 0) {
+      if (!infantil && !semDadosMsg && nt > 0) {
         int i, desenhados = 0, nTr = trava_n(), ativo = trava_perfil_ativo();
         for (i = 0; i < nTr && desenhados < 2; i++) {
           const Trava *tv = trava_i(i);
@@ -1375,7 +1397,9 @@ static void desenharPortas(Uint32 agora, float a) {
       int nOn = companion_conectado_n();
       ico = "aj_smartphone";
       titulo = i18n("Celulares");
-      if (semDadosMsg) {
+      if (infantil) {
+        snprintf(sub, sizeof sub, "%s", i18n("Disponível apenas em perfis adultos"));
+      } else if (semDadosMsg) {
         snprintf(sub, sizeof sub, "...");
       } else if (semLogin) {
         snprintf(sub, sizeof sub, "%s", i18n("Entre no Nuvio para parear"));
@@ -1391,13 +1415,13 @@ static void desenharPortas(Uint32 agora, float a) {
         snprintf(sub, sizeof sub, "%s", i18n("Nenhum pareado"));
       }
       // Top-right: badge "Entrar" bloqueado (H-02) ou mini celulares (Item 65)
-      if (!semDadosMsg && semLogin && estado != PERFIL_ESTADO_DESCONECTADO) {
+      if (!infantil && !semDadosMsg && semLogin && estado != PERFIL_ESTADO_DESCONECTADO) {
         const char *bRot = i18n("Entrar");
         float bw = (float)txt_largura_familia(papelCapB(), bRot, txt_fonte_interface()) + 34.0f;
         GfxRect br = { dr.x + dr.w - 28.0f - bw, dr.y + 22.0f, bw, 42.0f };
         corTok(br, 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
         escreverTokBruta(papelCapB(), bRot, NV_C_GLASS_FG, br.x + 17.0f, br.y + 11.0f, bw - 20.0f, a);
-      } else if (!semDadosMsg && !bloq && !semLogin && nPar > 0) {
+      } else if (!infantil && !semDadosMsg && !bloq && !semLogin && nPar > 0) {
         float px = dr.x + dr.w - 58.0f;
         float py = dr.y + 22.0f;
         corTok((GfxRect){ px, py, 20.0f, 32.0f }, 4.0f / 32.0f, NV_C_GLASS_INFO, a);
@@ -1412,10 +1436,10 @@ static void desenharPortas(Uint32 agora, float a) {
     {
       float sx = dr.x + 28.0f;
       float sy = dr.y + 174.0f;
-      if (idx == 3 && !semDadosMsg && !semLogin && !bloq && companion_conectado_n() > 0) {
+      if (idx == 3 && !infantil && !semDadosMsg && !semLogin && !bloq && companion_conectado_n() > 0) {
         corTok((GfxRect){ sx, sy + 5.0f, 8.0f, 8.0f }, 0.5f, NV_C_GREEN, a);
         sx += 16.0f;
-      } else if (semDadosMsg && idx == 3) {
+      } else if (idx == 3 && !infantil && semDadosMsg) {
         corTok((GfxRect){ sx, sy + 5.0f, 8.0f, 8.0f }, 0.5f, NV_C_GREEN, a * 0.8f);
         sx += 16.0f;
       }
@@ -1461,16 +1485,16 @@ static void desenharSobreHorarios(float a) {
   acento(&ar, &ag, &ab);
 
   painelSuperficie(r, 28.0f, a);
-  if (focoZ2 == Z2_HORA) {
+  if (focoZ2 == Z2_HORA && !menu_aberto()) {
     gfx_anel_fora(r, 28.0f / r.h, 0.0f, 2.0f, ar, ag, ab, 0.70f * a);
   }
   escreverTok(papelTitle(), i18n("Horários das sessões"), NV_C_GLASS_FG, x, r.y + 24.0f, w * 0.55f, a);
 
   {
     float sw = plrui_seg_ex(modos, NULL, 3, horaModo, (float)horaModo,
-                            focoZ2 == Z2_HORA ? 1.0f : 0.0f, -1, 0, 0, 1);
+                            (focoZ2 == Z2_HORA && !menu_aberto()) ? 1.0f : 0.0f, -1, 0, 0, 1);
     plrui_seg_ex(modos, NULL, 3, horaModo, (float)horaModo,
-                 focoZ2 == Z2_HORA ? 1.0f : 0.0f, r.x + r.w - 28.0f - sw, r.y + 18.0f, a, 1);
+                 (focoZ2 == Z2_HORA && !menu_aberto()) ? 1.0f : 0.0f, r.x + r.w - 28.0f - sw, r.y + 18.0f, a, 1);
   }
 
   for (d = 0; d < 7; d++) {
@@ -1760,7 +1784,7 @@ static FocoZ1 primeiraPortaOuTentar(void) {
 
 static void eventoVisaoGeral(SDL_Keycode k, int ok, int voltar) {
   int nD = nCards();
-  int temComp = (!errosBloqueantesEstado(estado) &&
+  int temComp = (!mesInfantilVazio() && !errosBloqueantesEstado(estado) &&
                  estado != PERFIL_ESTADO_SEM_ATIVIDADE &&
                  estado != PERFIL_ESTADO_DESCONECTADO &&
                  estado != PERFIL_ESTADO_CARREGANDO);
@@ -2426,9 +2450,13 @@ void perfil_desenhar(Uint32 agora) {
     desenharCabecalhoPerfil(ms, a);
     desenharLinhaControles(a, PF_CTRL_Y);
     if (pagAtual == 0) {
-      desenharMetricas(ms, a);
-      desenharAmigos(a);
-      desenharDestaques(ms, a);
+      if (mesInfantilVazio()) {
+        desenharEstadoCentro(a);
+      } else {
+        desenharMetricas(ms, a);
+        desenharAmigos(a);
+        desenharDestaques(ms, a);
+      }
       desenharPortas(ms, a);
     } else {
       assegurarSobre();

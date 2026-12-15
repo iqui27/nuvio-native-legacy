@@ -9407,7 +9407,30 @@ void app_atualizar(float dt, Uint32 agora) {
     home_oculta(0);
     perfilsel_atualizar(dt, agora);
     if (perfilsel_pediu_repetir()) { sync_iniciar(); return; }
-    if (perfilsel_quer_sair()) {
+    int saidaPerfil = perfilsel_quer_sair();
+    if (saidaPerfil) {
+      // Negativo = voltar ao Login por ação explícita no estado sem lista.
+      // A lista pode ter mudado desde o evento de Back do seletor comum.
+      if (saidaPerfil < 0) {
+        perfilEncerrarSessao();
+        perfis_invalidar_sessao();
+        perfilSessaoAplicada = 0;
+        if (sessao_logada()) {
+          farol_remover_fileiras(NULL);
+          sessao_sair();
+          traktauth_esquecer();
+          simklauth_esquecer();
+          simkl_esquecer();
+          fil_esquecer();
+          lst_esquecer_conta();
+          sync_esquecer_usuario();
+          ajustes_encerrar();
+        }
+        loginRetornoTela = -1;
+        tela = TELA_LOGIN;
+        login_iniciar();
+        return;
+      }
       // Voltar = "segue com quem ja estava". So vale quando ha uma escolha
       // gravada e ela nao esta atras de um PIN — senao o Voltar entraria no
       // perfil 1 por acidente, ou seria a chave da fechadura.
