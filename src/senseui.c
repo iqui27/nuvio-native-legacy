@@ -1015,10 +1015,26 @@ static void construirTargets(float dt) {
         nextRow += (show + 2) / 3;
       } else if (bl->tipo == SENSE_B_SOFA) {
         int ns = senseacao_sofa_slot_n();
-        float diam = 120.0f, gapX = 44.0f;   /* swGsx: 120, passo 164 */
+        /* swGsx: passo 168; com 6+ perfis (o9z2A) passo 196 com 7 visiveis */
+        float diam = 120.0f, gapX = ns > 5 ? 76.0f : 48.0f;
         int perRow = 8;
-        float bx = SUI_X + SUI_PAD_X;
-        int sIdx = 0;
+        float bx = SUI_X + SUI_PAD_X, passoS = diam + gapX;
+        int sIdx = 0, colFoco = 0;
+        static float sofaRol;
+        /* SENSE.md 9: com 8 perfis, 7 visiveis; o trilho rola ate revelar o foco */
+        int nCol = 0;
+        for (int i = 0; i < ns && i < 14; i++) {
+          int ix = 0, es = 0, sl = 0; char nm[64];
+          if (!senseacao_sofa_slot(i, &ix, nm, sizeof nm, &es, &sl)) continue;
+          if (oldFocusedTipo == TARG_SOFA_PERFIL && ix == oldFocusedIdx) colFoco = nCol;
+          nCol++;
+        }
+        { int vis = (int)((SUI_CONT_W + gapX) / passoS);
+          if (vis < 1) vis = 1;
+          if ((float)colFoco * passoS - sofaRol > (float)(vis - 1) * passoS) sofaRol = (float)(colFoco - vis + 1) * passoS;
+          if ((float)colFoco * passoS < sofaRol) sofaRol = (float)colFoco * passoS;
+          if (sofaRol > (float)(nCol - vis) * passoS) sofaRol = (float)(nCol - vis) * passoS;
+          if (sofaRol < 0.0f) sofaRol = 0.0f; }
         for (int i = 0; i < ns && i < 14; i++) {
           int idxSlot = 0, estSlot = 0, selSlot = 0;
           char nomeSlot[64];
@@ -1027,7 +1043,7 @@ static void construirTargets(float dt) {
           int col = sIdx % perRow;
           int rowOff = sIdx / perRow;
           addTargetId(TARG_SOFA_PERFIL, nextRow + rowOff, idxSlot,
-                      (GfxRect){ bx + (float)col * (diam + gapX),
+                      (GfxRect){ bx + (float)col * passoS - sofaRol,
                                  curY + 66.0f + (float)rowOff * 208.0f,
                                  diam, 184.0f },
                       nomeSlot, NULL);
@@ -1263,7 +1279,7 @@ static void construirTargets(float dt) {
             snprintf(combBuf, sizeof combBuf,
                      i18n(faltamC == 1 ? "Combinar · marque mais %d" : "Combinar · marque %d"),
                      faltamC);
-            w = pillLarguraTxt(combBuf, 0, 0, 0, 180.0f, 400.0f);
+            w = pillLarguraTxt(combBuf, 0, 0, 1, 180.0f, 420.0f);
           }
         }
         addTarget(TARG_SOFA_COMBINAR, rowBar, 0, (GfxRect){ px, py, w, SUIP_PILL_H }, NULL);
@@ -2697,6 +2713,7 @@ static void desenharCenaSofa(float curY, float a) {
     TxtLinha ts = txt_linha_corta_bruta(TXT_PAPEL_BODY, subHdr, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, SUI_CONT_W);
     txt_desenhar_alpha(ts, SUI_X + SUI_PAD_X, curY + 14.0f, a);
   }
+  gfx_recorte(SUI_X + SUI_PAD_X - 8.0f, curY + 50.0f, SUI_CONT_W + 16.0f, 230.0f);
   for (int i = 0; i < S.nTargs; i++) {
     const SuiTarg *t = &S.targs[i];
     if (t->tipo != TARG_SOFA_PERFIL) continue;
@@ -2714,18 +2731,20 @@ static void desenharCenaSofa(float curY, float a) {
     if (!encontrou) continue;
     primeiraInicialUtf8(nomeSlot, iniStr, "?");
     int bloqueado = (estSlot == 2 || estSlot == 3 || estSlot == 5);
-    unsigned corAv = SOFA_CORES[(idxSlot > 0 ? (idxSlot - 1) : 0) % 6];
+    /* swGsx: a paleta dos rostos da prancha (roxo, azul, verde, marrom, petroleo, rosa) */
+    static const unsigned PAL[6] = { 0x5A3393u, 0x2F4F8Cu, 0x2F7A57u, 0x7A5C3Bu, 0x1F7D84u, 0x8C3E62u };
+    unsigned pv = PAL[(idxSlot > 0 ? (idxSlot - 1) : 0) % 6];
+    unsigned corAv = SOFA_CORES[0]; (void)corAv;
     float f = S.animTarg[i];
     GfxRect av = { t->r.x, t->r.y, t->r.w, t->r.w };
     // o9z2A: disco tingido (cor do perfil sob #0E0F12 a 42 %); marcado, aro
     // branco de 2.
-    gfx_cor(av, 0.5f, GFX_TOK_RGB(corAv), (bloqueado ? 0.34f : 1.0f) * a);
-    gfx_cor(av, 0.5f, 0x0E / 255.0f, 0x0F / 255.0f, 0x12 / 255.0f, 0.42f * a);
+    gfx_cor(av, 0.5f, ((pv >> 16) & 255) / 255.0f, ((pv >> 8) & 255) / 255.0f, (pv & 255) / 255.0f, (bloqueado ? 0.40f : 1.0f) * a);
     if (selSlot) gfx_anel(av, 0.5f, 2.0f, 1, 1, 1, 0.95f * a);
     anelFocoRedondo(av, f, a);
     {
       float aNome = (bloqueado ? 0.52f : 1.0f) * a;
-      TxtLinha ti = txt_linha_bruta(TXT_PAPEL_TITLE, iniStr, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+      TxtLinha ti = txt_linha_bruta(TXT_PAPEL_T34, iniStr, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
       txt_desenhar_alpha(ti, av.x + (av.w - ti.w) * 0.5f, av.y + (av.h - ti.h) * 0.5f, aNome);
       TxtLinha tn = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, nomeSlot, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY),
                                           255, t->r.w + 30.0f);
@@ -2736,12 +2755,23 @@ static void desenharCenaSofa(float curY, float a) {
                          : estSlot == 4 ? i18n(FT_SENSE_SOFA_SEM_GOSTO)
                          : selSlot ? i18n(FT_SENSE_SELECIONADO) : "";
       if (subTxt[0]) {
-        TxtLinha ts = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, subTxt, GFX_TOK_BYTES(NV_C_GLASS_MUT), 255, t->r.w + 30.0f);
-        txt_desenhar_alpha(ts, av.x + av.w * 0.5f - ts.w * 0.5f, av.y + av.h + 42.0f, a * 0.92f);
+        /* swGsx/pKO1L: "✓ Selecionado" #8FC4FF com o icone; impedimento ambar 14/600 */
+        int cr = 0xA9, cg = 0xB2, cb = 0xC4;
+        TxtEstilo es = TXT_PAPEL_CAPTION;
+        if (selSlot && !bloqueado) { cr = 0x8F; cg = 0xC4; cb = 0xFF; }
+        else if (bloqueado) { cr = 0xE8; cg = 0xB8; cb = 0x4A; es = TXT_PAPEL_CAPTION_STRONG; }
+        TxtLinha ts = txt_linha_corta_bruta(es, subTxt, cr, cg, cb, 255, t->r.w + 30.0f);
+        float sx = av.x + av.w * 0.5f - ts.w * 0.5f - (selSlot && !bloqueado ? 10.0f : 0.0f);
+        if (selSlot && !bloqueado) {
+          gfx_icone((GfxRect){ sx, av.y + av.h + 44.0f, 14.0f, 14.0f }, "aj_check", cr / 255.0f, cg / 255.0f, cb / 255.0f, a);
+          sx += 20.0f;
+        }
+        txt_desenhar_alpha(ts, sx, av.y + av.h + 42.0f, a);
       }
     }
     registrarAlvoRecorte(i, t->r);
   }
+  gfx_sem_recorte();
 }
 
 static void desenharCenaTv(float curY, float a) {
