@@ -471,7 +471,7 @@ static float conteudoInicioY(void) {
   const char *t = tituloCena();
   float y = SUI_CONT_Y;
   if (cenaTempo() || cenaGuiada()) return y;   /* O7: a manchete mora no bloco */
-  if (t[0]) y += 44.0f;
+  if (t[0]) y += 12.0f;   /* VdQGs: o conteudo nasce ~57 abaixo da manchete (que subiu 14) */
   if (cenaPergunta()) y += 40.0f;
   return y;
 }
@@ -2134,8 +2134,10 @@ static const char *rotuloAcao(const SenseBloco *bl) {
 // A MARCA DO SENSE (o simbolo das pranchas, sense-o1-mark parado): disco no
 // azul fixo do Sense com a estrela branca. Usada no campo e em Cancelar.
 static void marcaSense(GfxRect r, float a) {
-  gfx_cor(r, 0.5f, 0.36f, 0.50f, 0.95f, a);
-  { float k = r.w * 0.62f;
+  /* X5: estrela branca de 4 pontas num anel lilas */
+  gfx_cor(r, 0.5f, 0x1B / 255.0f, 0x22 / 255.0f, 0x3A / 255.0f, a);
+  gfx_anel(r, 0.5f, r.w * 0.09f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
+  { float k = r.w * 0.52f;
     gfx_icone((GfxRect){ r.x + (r.w - k) * 0.5f, r.y + (r.h - k) * 0.5f, k, k }, "aj_sparkle", 1, 1, 1, a); }
 }
 // Foco sem aro (Contorno do vidro desligado): o preenchimento #30456F do Sense.
@@ -2187,33 +2189,29 @@ static void desenharPilhaVidroIco(GfxRect r, const char *rotulo, int ehChaveI18n
   int usarAcento = primaria;
   float rp = 0.5f;
 
-  // O azul do Sense (#A4BBFF) nas acoes primarias, com tinta #101934: o tema
-  // do perfil nao muda essa cor (cBWLB n83bJ).
-  ar = 0xA4 / 255.0f; ag = 0xBB / 255.0f; ab = 1.0f; (void)tintaAcento;
-  if (usarAcento) {
-    float fillA = (foco > 0.05f) ? (0.94f * a) : (0.88f * a);
-    gfx_cor(r, rp, ar, ag, ab, fillA);
-    if (foco > 0.05f && ajustes_vidro_contorno()) gfx_anel(r, rp, 2.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.92f * foco * a);
-  } else {
-    corTok(r, rp, tokChipBg(), mulSup(1.35f) * a);
-    anelTok(r, rp, 1.0f, tokBorda(), mulSup(1.60f) * a);
-    focoSense(r, rp, foco, a);
-  }
+  // VdQGs (X10-X12): foco = pilula clara #F2F6FF com tinta #101827; primaria
+  // em repouso = azul do Sense #A4BBFF com tinta #101934 (nunca a cor do
+  // perfil); secundaria = #1E2130 sem borda. O aro so com Contorno do vidro.
+  (void)ar; (void)ag; (void)ab; (void)tintaAcento;
+  float fo = foco > 1.0f ? 1.0f : (foco < 0.0f ? 0.0f : foco);
+  float br0, bg0, bb0;
+  if (usarAcento) { br0 = 0xA4 / 255.0f; bg0 = 0xBB / 255.0f; bb0 = 1.0f; }
+  else { br0 = 0x1E / 255.0f; bg0 = 0x21 / 255.0f; bb0 = 0x30 / 255.0f; }
+  gfx_cor(r, rp, br0 + (0xF2 / 255.0f - br0) * fo, bg0 + (0xF6 / 255.0f - bg0) * fo, bb0 + (1.0f - bb0) * fo, a);
+  if (fo > 0.05f && ajustes_vidro_contorno()) gfx_anel_fora(r, rp, 3.0f, 2.0f, 1, 1, 1, 0.92f * fo * a);
 
   int tr, tg, tb;
-  if (usarAcento) {
-    tr = 0x10; tg = 0x19; tb = 0x34;
-  } else {
-    tr = (int)((NV_C_GLASS_FG >> 24) & 255u);
-    tg = (int)((NV_C_GLASS_FG >> 16) & 255u);
-    tb = (int)((NV_C_GLASS_FG >> 8) & 255u);
-  }
+  { int r0 = usarAcento ? 0x10 : 0xF3, g0 = usarAcento ? 0x19 : 0xF2, b0 = usarAcento ? 0x34 : 0xEF;
+    tr = r0 + (int)((0x10 - r0) * fo); tg = g0 + (int)((0x18 - g0) * fo); tb = b0 + (int)((0x27 - b0) * fo); }
 
   if (brilho) {
     // RTtYK: o icone ✦ (sparkles) branco de 20 antes do rotulo.
     float gx = r.x + 24.0f;
-    gfx_icone((GfxRect){ gx, r.y + r.h * 0.5f - 10.0f, 20.0f, 20.0f }, "aj_sparkles",
-              (float)tr / 255.0f, (float)tg / 255.0f, (float)tb / 255.0f, a);
+    /* X13: o anel do Sense (estrela em anel lilas), nao a faisca */
+    { GfxRect ic = { gx, r.y + r.h * 0.5f - 10.0f, 20.0f, 20.0f };
+      gfx_anel(ic, 0.5f, 2.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
+      gfx_icone((GfxRect){ ic.x + 4.0f, ic.y + 4.0f, 12.0f, 12.0f }, "aj_sparkle",
+                (float)tr / 255.0f, (float)tg / 255.0f, (float)tb / 255.0f, a); }
     if (rotulo && rotulo[0]) {
       float tx = gx + 30.0f;
       float maxW = r.x + r.w - tx - 20.0f;
@@ -2263,12 +2261,15 @@ static void desenharChromeDireita(float a) {
     if (cp && cp->nome[0]) nome = cp->nome;
     char ini[8];
     primeiraInicialUtf8(nome, ini, "M");
-    float d = 34.0f;
+    float d = 36.0f;   /* X7: 36, #3C3075 com fio #514987 */
     x -= d;
-    gfx_cor((GfxRect){ x, cy - d * 0.5f, d, d }, 0.5f, GFX_TOK_RGB(NV_C_PROFILE_1), 0.9f * a);
-    TxtLinha ti = txt_linha_bruta(TXT_PAPEL_CAPTION_STRONG, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+    gfx_cor((GfxRect){ x, cy - d * 0.5f, d, d }, 0.5f, 0x3C / 255.0f, 0x30 / 255.0f, 0x75 / 255.0f, a);
+    gfx_anel((GfxRect){ x, cy - d * 0.5f, d, d }, 0.5f, 1.0f, 0x51 / 255.0f, 0x49 / 255.0f, 0x87 / 255.0f, a);
+    TxtLinha ti = txt_linha_bruta(TXT_PAPEL_CAPTION, ini, 0xF3, 0xF2, 0xEF, 255);
     txt_desenhar_alpha(ti, x + (d - ti.w) * 0.5f, cy - ti.h * 0.5f, a);
-    x -= 12.0f;
+    x -= 14.0f;
+    gfx_cor((GfxRect){ x, cy - 10.0f, 1.0f, 20.0f }, 0.0f, 0x28 / 255.0f, 0x33 / 255.0f, 0x45 / 255.0f, a);
+    x -= 14.0f;
   }
   {
     time_t agoraSeg = time(NULL);
@@ -2283,16 +2284,16 @@ static void desenharChromeDireita(float a) {
 #else
     if (localtime_r(&agoraSeg, &tmv)) snprintf(hora, sizeof hora, "%02d:%02d", tmv.tm_hour, tmv.tm_min);
 #endif
-    TxtLinha th = txt_linha_bruta(TXT_PAPEL_BODY_L, hora, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+    TxtLinha th = txt_linha_bruta(TXT_PAPEL_BODY_L, hora, 0xF3, 0xF2, 0xEF, 255);
     x -= th.w;
     txt_desenhar_alpha(th, x, cy - th.h * 0.5f, a);
     x -= 14.0f;
   }
   {
-    float d = 44.0f;
+    float d = 48.0f;   /* X6: 48, #2C3649 */
     x -= d;
-    corTok((GfxRect){ x, cy - d * 0.5f, d, d }, 0.5f, tokChipBg(), mulSup(1.4f) * a);
-    gfx_icone((GfxRect){ x + 13.0f, cy - 9.0f, 18.0f, 18.0f }, "aj_sliders-horizontal",
+    gfx_cor((GfxRect){ x, cy - d * 0.5f, d, d }, 0.5f, 0x2C / 255.0f, 0x36 / 255.0f, 0x49 / 255.0f, a);
+    gfx_icone((GfxRect){ x + 15.0f, cy - 9.0f, 18.0f, 18.0f }, "aj_sliders-horizontal",
               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.9f * a);
   }
 }
@@ -2305,8 +2306,10 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
 
   /* O1..O7 (VdQGs, Sense-tempo): a pilula da frase e azul-marinho #12192A,
      nao o cinza dos chips. */
-  gfx_cor(r, rp, 0x12 / 255.0f, 0x19 / 255.0f, 0x26 / 255.0f, 0.96f * a);
-  gfx_anel(r, rp, 1.0f, 1, 1, 1, 0.07f * a);
+  /* X4: base #111D32 com a luz do Sense (degrade navy -> magenta -> azul e o
+     fio de luz), sem borda. */
+  gfx_cor(r, rp, 0x11 / 255.0f, 0x1D / 255.0f, 0x32 / 255.0f, 0.96f * a);
+  gfx_sense_fluxo(r, r.h * 0.5f, ajustes_animacoes_reduzidas() ? 0.0f : (float)agora * 0.0004f, 2, 0.55f * a);
   if (SUI_W == 1480)
     anelTok(r, rp, 1.0f, tokBorda(), mulSup(1.7f) * a);
   if (!S.ouvindo && S.est != SENSE_EST_PENSANDO && S.foco >= 0 && S.foco < S.nTargs &&
@@ -2377,10 +2380,12 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
 static void desenharTituloCena(const char *titulo, float a) {
   if (!titulo || !titulo[0] || cenaTempo() || cenaGuiada()) return;
   // Diagnostico usa a manchete Display das pranchas (V0kx8c/wQKcx).
+  /* X8: manchete media #E7E9F1 — 34/500 nas respostas, 46/500 no diagnostico;
+     15 px acima de onde ficava. */
   TxtEstilo papel = (S.resp.nBlocos > 0 && S.resp.blocos[0].tipo == SENSE_B_DIAG)
-                    ? TXT_PAPEL_DISPLAY : TXT_PAPEL_TITLE;
-  TxtLinha tt = txt_linha_corta_bruta(papel, titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, SUI_CONT_W - 130.0f);
-  txt_desenhar_alpha(tt, SUI_X + SUI_PAD_X, SUI_CONT_Y + (cenaPergunta() ? 40.0f : 0.0f), a);
+                    ? TXT_SENSE_HEROI : TXT_SENSE_TIT;
+  TxtLinha tt = txt_linha_corta_bruta(papel, titulo, 0xE7, 0xE9, 0xF1, 255, SUI_CONT_W - 130.0f);
+  txt_desenhar_alpha(tt, SUI_X + SUI_PAD_X, SUI_CONT_Y - 14.0f + (cenaPergunta() ? 40.0f : 0.0f), a);
 }
 
 static void desenharPaginaAoLadoTitulo(float a) {
@@ -2399,9 +2404,9 @@ static void desenharPaginaAoLadoTitulo(float a) {
     return;
   }
   const char *tit = tituloCena();
-  float titW = (tit && tit[0]) ? (float)txt_largura(TXT_PAPEL_TITLE, tit) : 0.0f;
+  float titW = (tit && tit[0]) ? (float)txt_largura(TXT_SENSE_TIT, tit) : 0.0f;
   if (titW > SUI_CONT_W - 130.0f) titW = SUI_CONT_W - 130.0f;
-  txt_desenhar_alpha(pt, SUI_X + SUI_PAD_X + titW + 24.0f, SUI_CONT_Y + 12.0f, a);
+  txt_desenhar_alpha(pt, SUI_X + SUI_PAD_X + titW + 20.0f, SUI_CONT_Y - 14.0f + 14.0f, a);
 }
 
 // Foco circular de avatar (anel de acento fora, como nos trilhos).
@@ -2858,7 +2863,7 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
     snprintf(pb, sizeof pb, i18n("Passo %d de %d"), passo, total);
     TxtLinha tp = txt_linha_bruta(TXT_PAPEL_BODY, pb, GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
     txt_desenhar_alpha(tp, x + 10.0f, base + 3.0f - tp.h * 0.5f, a); }
-  txt_bloco_corta_bruto(TXT_NOV_TITULO, bl->cabecalho, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY),
+  txt_bloco_corta_bruto(TXT_SENSE_GUIA, bl->cabecalho, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY),
                         cx, base + 50.0f, 420.0f, 62.0f, a, 2);
   if (!dialResp)
     txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, i18n("Use as setas esquerda e direita para ajustar de 15 em 15 minutos."),
@@ -2942,7 +2947,7 @@ static void desenharCenaGuiada(const SenseBloco *bl, float curY, float a) {
     snprintf(pb, sizeof pb, i18n("Passo %d de %d"), passo, total);
     TxtLinha tp = txt_linha_bruta(TXT_PAPEL_BODY, pb, GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
     txt_desenhar_alpha(tp, x + 10.0f, base + 3.0f - tp.h * 0.5f, a); }
-  { TxtLinha th = txt_linha_corta_bruta(TXT_NOV_TITULO, bl->cabecalho, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, 1080.0f);
+  { TxtLinha th = txt_linha_corta_bruta(TXT_SENSE_GUIA, bl->cabecalho, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, 1080.0f);
     txt_desenhar_alpha(th, cx, base + 50.0f, a); }
   for (int i = 0; i < S.nTargs; i++) {
     const SuiTarg *t = &S.targs[i];
@@ -3405,13 +3410,15 @@ void senseui_desenhar(Uint32 agora) {
 
   float stageH = S.stageH > 8.0f ? S.stageH : 220.0f;
   GfxRect stage = { SUI_X, SUI_Y, SUI_W, stageH };
-  float sr = normR(36, stage.h);
+  float sr = normR(40, stage.h);   /* X2: raio 40 */
   gfx_vidro_ou_solido(stage, sr, GFX_VIDRO_DENS_MODAL, a, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.96f);
-  /* Sense-tempo (O7-01): painel azul-marinho #101927 -> #0E121E */
-  if (cenaTempo() || cenaGuiada()) {
-    gfx_cor(stage, sr, 0x10 / 255.0f, 0x19 / 255.0f, 0x27 / 255.0f, 0.82f * a);
-    gfx_luz_canto(stage, sr, stage.w * .3f, 0.0f, stage.w * .5f, 0.24f, 0.30f, 0.62f, 0.10f * a);
-  }
+  /* X1 (VdQGs, todas as cenas): degrade azul-marinho, #1B2637 no alto a
+     direita -> #181A2C embaixo a esquerda -> #0C111C embaixo a direita. */
+  { float pos[3] = { 0.0f, 0.55f, 1.0f };
+    unsigned al = (unsigned)(0xF0 * (a < 0 ? 0 : a > 1 ? 1 : a));
+    unsigned cor[3] = { 0x1B263700u | al, 0x161A2A00u | al, 0x0E121D00u | al };
+    gfx_degrade(stage, sr * stage.h, 0, 3, pos, cor);
+    gfx_luz_canto(stage, sr, stage.w, 0.0f, stage.w * .55f, 0x1F / 255.0f, 0x2C / 255.0f, 0x44 / 255.0f, 0.35f * a); }
   // A luz do Sense e da escuta e do Pensando (SENSE.md 18); resposta pronta
   // e vidro liso como nas pranchas O1-03/O3 (RTtYK, tNHPB).
   if (stage.w < 1480 && (S.ouvindo || S.est == SENSE_EST_PENSANDO)) {
