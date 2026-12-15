@@ -655,7 +655,9 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
     const chaveCache = await hmacHex(env.FAROL_SAL, [
       CACHE_TRADUCAO_VERSAO, perfil_h, pedido.edicao_id || "", pedido.impressao_arquivo || "",
       pedido.idioma_origem, pedido.idioma_alvo, cfg.modelo, pedido.conjunto,
-      pedido.blocos.map((b) => b.id + ":" + b.texto).join(""),
+      // JSON.stringify e estruturado: texto de fala pode conter o padrao
+      // "id:" de outro bloco, e concatenacao simples colidiria lotes distintos.
+      JSON.stringify(pedido.blocos),
     ].join("|"));
     const ids = new Set(pedido.blocos.map((b) => b.id));
     const cacheado = await cacheTraducaoLer(env, chaveCache);

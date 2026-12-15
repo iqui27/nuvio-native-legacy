@@ -358,3 +358,36 @@ test("traduzir: edicao com mesmo comprimento nao reusa cache", async (t) => {
   assert.equal(d2.cache, 0);
   assert.equal(chamadas, 2);
 });
+test("traduzir: texto contendo padrao id: de outro bloco nao colide no cache", async (t) => {
+  const { DB } = criarBanco(t);
+  const h = helpers({ t: 1796000000 });
+  const env = { ...ENV_LLM, DB };
+  const quem = { id: "nuvio:conta-tr:1" };
+  let chamadas = 0;
+  const fetchContado = async (_url, opts) => {
+    chamadas++;
+    const carga = JSON.parse(opts.body);
+    const cargaUser = JSON.parse(carga.messages[1].content);
+    const falas = {};
+    for (const id of Object.keys(cargaUser.falas)) falas[id] = "traduzido " + id;
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ falas }) } }] }) };
+  };
+  // Lote A: a fala de b1 termina com "b2:" — na concatenacao antiga colidiria
+  // com o lote B, que tem o mesmo texto deslocado entre os blocos.
+  const loteA = { ...pedidoTraduzirBase(), blocos: [
+    { id: "b1", texto: "ab2:" },
+    { id: "b2", texto: "c" },
+  ] };
+  const loteB = { ...pedidoTraduzirBase(), blocos: [
+    { id: "b1", texto: "a" },
+    { id: "b2", texto: "b2:c" },
+  ] };
+  const rA = await rotaIaTraduzir(env, quem, loteA, h, limitar, fetchContado);
+  assert.equal(rA.status, 200);
+  assert.equal((await rA.json()).cache, 0);
+  const rB = await rotaIaTraduzir(env, quem, loteB, h, limitar, fetchContado);
+  assert.equal(rB.status, 200);
+  const dB = await rB.json();
+  assert.equal(dB.cache, 0, "lote com texto deslocado NAO pode bater no cache do outro");
+  assert.equal(chamadas, 2, "as duas inferencias acontecem de verdade");
+});
