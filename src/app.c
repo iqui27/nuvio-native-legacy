@@ -9265,6 +9265,12 @@ void app_atualizar(float dt, Uint32 agora) {
     char sTela[48] = "";
     if (senseui_pediu_tela(sTela, sizeof sTela)) {
       if (!strcmp(sTela, "diagnostico")) resolver_abrir_diagnostico();
+      else if (!strcmp(sTela, "saude-desfazer")) { spainel_sense_desfazer_saude(); senseacao_saude_atualizar(); }   /* D8-09 */
+      else if (!strcmp(sTela, "gosto")) {   /* D8-09: Seu gosto */
+        ajustes_abrir_no_gosto();
+        if (tela == TELA_AJUSTES) ajustes_iniciar();
+        else { trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
+      }
       else if (!strcmp(sTela, "central")) central_abrir();
       else if (!strcmp(sTela, "ajustes")) {
         if (tela == TELA_AJUSTES) ajustes_iniciar();

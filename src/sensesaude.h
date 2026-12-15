@@ -38,5 +38,8 @@ typedef struct {
 unsigned sensesaude_prazo_ref_ms(void);
 int      sensesaude_listar(SenseSaudeLinha *out, int max, unsigned *revisao);
 int      sensesaude_retomar_addon(const char *chave);
+#ifdef NV_SHOT_HOOKS
+void     sensesaude_shot_linhas(const SenseSaudeLinha *l, int n);
+#endif
 
 #endif

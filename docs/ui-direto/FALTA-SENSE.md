@@ -14,7 +14,7 @@ Legenda:
 | Estado | Situação |
 |---|---|
 | D8-01 Aba padrão, D8-11 Destaque, D8-15 Curtos para hoje, D8-16 Motivos | Cena de teste |
-| D8-02 Só nesta TV | Verificado no app real (tests/roteiros/d8-02-so-nesta-tv.txt): cartão aparece no perfil «Só nesta TV»; «Rever permissão» abre Ajustes › Farol com foco em «Só nesta TV». No formato composto o cartão fica abaixo dos filtros (mesma posição do D8-04); a prancha mostra a lista simples. Saúde tem prioridade quando há os dois. |
+| D8-02 Só nesta TV | Verificado no app real (tests/roteiros/d8-02-so-nesta-tv.txt): cartão aparece no perfil «Só nesta TV»; «Rever permissão» abre Ajustes › Farol com foco em «Só nesta TV». Nos dois formatos o cartão fica entre o campo e os filtros (SENSE.md 5). Saúde tem prioridade quando há os dois. |
 | D8-03 Calibração pendente | Verificado no app real (tests/roteiros/d8-03-calibrar.txt; o comando `frio` do roteiro só zera o nível de gosto, porque a conta real sempre tem histórico). Cartão como vzlyD: «Escolha 5 · faltam N títulos», barra N de 5 pelo rascunho do perfil, Continuar | Depois. Continuar abre o O3 e Voltar retorna à Dock com o foco em Continuar; Depois esconde o cartão até o app reabrir (rascunho fica). |
 | Ordem da Dock (SENSE.md 5) | Corrigido: campo → avisos → filtros → conteúdo também no formato com saudação (antes os avisos ficavam abaixo dos filtros). |
 | Campo em repouso | Corrigido: fora do foco é vidro escuro (#0E0F12 80 % + fio); a luz do Sense só acende com o foco (vzlyD/d6AEN). |
@@ -23,7 +23,7 @@ Legenda:
 | D8-06 Fim da lista (O que o Sense mudou + Desfazer) | Código feito; sem quarentena real no Mac para fotografar |
 | D8-04 Aviso de Saúde | Código + cena de teste; sem problema real no Mac (sem problema, nada muda — verificado) |
 | D8-07 Digitação, D8-08 Retorno do pedido | **Verificado no app real** (`tests/roteiros/d8-07-08-frase.txt`): digitar, Enviar acende, OK abre a resposta, Voltar volta à Dock com a frase e a nota, Apagar edita |
-| D8-09 Saúde no painel, D8-10 Segunda página | Não feito |
+| D8-09 Saúde no painel, D8-10 Segunda página | Verificado no app real (tests/roteiros/d8-09-10-saude-painel.txt): «como está minha TV?» agora abre a Saúde (antes caía em sugestões); cena de duas colunas como yBL1F; foco inicial em Diagnosticar, Direita vai a Avaliar TV, Baixo a Seu gosto. Paginação, Retomar e «O que o Sense mudou»/Desfazer só aparecem com serviço lento ou fora; o Mac não tem, então foram conferidos na cena de teste (D8-09-yBL1F, D8-10-xXvSU no farol_shot, 8 serviços falsos). A página 2 guarda a altura da página 1. Lento e fora sobem juntos, na ordem dos add-ons. O texto «Lento · mais de N s» usa o prazo real (`sensesaude_prazo_ref_ms`, 5 s por padrão); a prancha diz 1 s, mas o SENSE.md manda usar a mesma escala. Desfazer usa `rotate-ccw` (não existe `undo-2`). `tests/sense_saude.sh` não compila no Mac (flag de linker do Linux), falha igual sem esta mudança. |
 | D8-12 Dois salvos, D8-13 Tempo para retomar, D8-14 Três climas | Não feito |
 
 ## O1–O7 · Overlay do Sense (44)

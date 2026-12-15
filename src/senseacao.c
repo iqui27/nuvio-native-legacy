@@ -1634,6 +1634,12 @@ static const char *estadoSaudeKey(SenseSaudeEstado e) {
 
 static void adicionarFato(SenseBloco *b, const char *k, const char *v);
 
+static int saudeGravidade(const SenseSaudeLinha *l) {
+  /* yBL1F: lento e fora sobem juntos, na ordem dos add-ons */
+  if (l->estado == SENSE_SAUDE_FORA || l->quarentena || l->estado == SENSE_SAUDE_LENTO) return 0;
+  if (l->estado == SENSE_SAUDE_OK) return 2;
+  return 3;
+}
 static int coletarLinhasSaude(int modo, SenseSaudeLinha *out, int max, unsigned *revOut) {
   SenseSaudeLinha todas[SENSE_SAUDE_CACHE_MAX];
   unsigned rev = 0;
@@ -1642,9 +1648,35 @@ static int coletarLinhasSaude(int modo, SenseSaudeLinha *out, int max, unsigned 
   if (total > SENSE_SAUDE_CACHE_MAX) total = SENSE_SAUDE_CACHE_MAX;
   for (int i = 0; i < total && n < max; i++) {
     if (modo == 2 && todas[i].origem != SENSE_SAUDE_DEBRID) continue;
+    /* D8-09: no painel so entram os servicos em uso (nao configurado fica de fora) */
+    if (modo == 1 && todas[i].estado == SENSE_SAUDE_NAO_CONFIGURADO) continue;
     out[n++] = todas[i];
   }
+  /* yBL1F: os problemas primeiro (fora/isolado, lento), depois os OK e o resto */
+  if (modo == 1) {
+    for (int i = 1; i < n; i++) {
+      SenseSaudeLinha x = out[i];
+      int px = saudeGravidade(&x), j = i - 1;
+      while (j >= 0 && saudeGravidade(&out[j]) > px) { out[j + 1] = out[j]; j--; }
+      out[j + 1] = x;
+    }
+  }
   if (revOut) *revOut = rev;
+  return n;
+}
+
+/* D8-09/10: as linhas da Saude aberta no painel (todas as paginas). */
+int senseacao_saude_linhas(SenseSaudeLinha *out, int max) {
+  int n = 0, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  if (!out || max <= 0) return 0;
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (saudeModo != 0) {
+    n = saudeCacheN < max ? saudeCacheN : max;
+    if (n > 0) memcpy(out, saudeCache, sizeof out[0] * (size_t)n);
+  }
+  pthread_mutex_unlock(&trava);
   return n;
 }
 
@@ -2241,6 +2273,14 @@ static int classificarPedidoLocal(const char *limpa, const char *norm, SensePedi
         temSubstr(norm, "health") || temSubstr(norm, "slow"))) ||
       temSubstr(norm, "qual debrid esta lento")) {
     out->tipo = SENSE_PED_SAUDE_DEBRID;
+    return 1;
+  }
+  /* D8-09 (yBL1F): "how's my TV doing?" / "como esta minha TV?" e a Saude no painel */
+  if (temSubstr(norm, "como esta minha tv") || temSubstr(norm, "como esta a tv") ||
+      temSubstr(norm, "saude da tv") || temSubstr(norm, "saude desta tv") ||
+      temSubstr(norm, "how's my tv") || temSubstr(norm, "hows my tv") ||
+      temSubstr(norm, "how is my tv") || temSubstr(norm, "tv health")) {
+    out->tipo = SENSE_PED_SAUDE;
     return 1;
   }
   if ((temSubstr(norm, "saude") && (temSubstr(norm, "addon") || temSubstr(norm, "add-on"))) ||
@@ -5792,6 +5832,37 @@ int senseacao_retomar_addon(const char *chave) {
     pthread_mutex_unlock(&trava);
   }
   return ok;
+}
+
+/* D8-06/09: depois do Desfazer da Saude a lista do painel se refaz. */
+void senseacao_saude_atualizar(void) {
+  int modo, pNow = perfis_ativo ? perfis_ativo() : 0;
+  uint64_t gNow = nv_perfil_sessao_ler();
+  SenseSaudeLinha tmp[SENSE_SAUDE_CACHE_MAX];
+  unsigned rev = 0;
+  int n;
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  modo = saudeModo;
+  pthread_mutex_unlock(&trava);
+  if (modo == 0) return;
+  n = coletarLinhasSaude(modo, tmp, SENSE_SAUDE_CACHE_MAX, &rev);
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  if (saudeModo == modo && sessaoPerfilAtual == pNow && sessaoGenAtual == gNow) {
+    int totalPags = n > 0 ? (n + SENSE_SAUDE_POR_PAGINA - 1) / SENSE_SAUDE_POR_PAGINA : 1;
+    if (n > 0) memcpy(saudeCache, tmp, sizeof tmp[0] * (size_t)n);
+    saudeCacheN = n;
+    saudeCacheRev = rev;
+    paginaTotal = totalPags;
+    if (paginaAtual >= paginaTotal) paginaAtual = paginaTotal - 1;
+    if (paginaAtual < 0) paginaAtual = 0;
+    geracaoAtual++;
+    preencherPaginaSaude(saudeCache, saudeCacheN, saudeModo, paginaAtual, &respAtual);
+    respAtual.geracao = geracaoAtual;
+    estadoAtual = SENSE_EST_PRONTO;
+  }
+  pthread_mutex_unlock(&trava);
 }
 
 static void filtrarBlocosPorPolitica(SenseResposta *r) {

@@ -22,6 +22,7 @@
 #include "senseacao.h"
 #include "sensesofa.h"
 #include "senseui.h"
+#include "sensesaude.h"
 #include "ilha.h"
 #include "salvospainel.h"
 #include "tex_cache.h"
@@ -1433,6 +1434,39 @@ int main(int argc, char **argv) {
     bombearOverlay(4);
     fotoOverlay("O5-06", "z2rMRb");
     senseacao_tv_descartar();
+  }
+
+  // D8-09/10 Saude no painel (yBL1F pagina 1, xXvSU pagina 2): servicos
+  // ficticios injetados para mostrar lento, fora em quarentena, Retomar,
+  // "O que o Sense mudou" e a paginacao que o Mac real nao tem.
+  {
+    static SenseSaudeLinha L[8];
+    static const char *NOM[8] = { "Comet", "Torrentio", "OpenSubtitles", "Trakt",
+                                  "Cinemeta", "TMDB", "Real-Debrid", "AIOStreams" };
+    memset(L, 0, sizeof L);
+    for (int i = 0; i < 8; i++) {
+      snprintf(L[i].nome, sizeof L[i].nome, "%s", NOM[i]);
+      snprintf(L[i].chave, sizeof L[i].chave, "shot-%d", i);
+      L[i].estado = SENSE_SAUDE_OK; L[i].medianaMs = 180u + (unsigned)i * 37u;
+      L[i].amostras = 12; L[i].respostas = 12;
+    }
+    L[0].estado = SENSE_SAUDE_LENTO; L[0].medianaMs = 6240u;   /* lento = acima do prazo de 5 s */
+    L[1].estado = SENSE_SAUDE_FORA; L[1].quarentena = 1; L[1].restamS = 1800u; L[1].respostas = 0;
+    L[6].origem = SENSE_SAUDE_DEBRID; L[6].servicoDebrid = 1;
+    sensesaude_shot_linhas(L, 8);
+    abrirLimpo();
+    senseui_fechar();
+    senseui_shot_definir_frase("como está minha TV?");
+    senseui_abrir_pedido((SensePedidoLocal){ .tipo = SENSE_PED_SAUDE });
+    bombearOverlay(10);
+    senseui_shot_definir_foco(SHOT_TARG_PAG_PROX, -1);   /* yBL1F: foco no Seguinte */
+    bombearOverlay(4);
+    fotoOverlay("D8-09", "yBL1F");
+    senseui_shot_acionar(SHOT_TARG_PAG_PROX, -1);
+    bombearOverlay(10);
+    fotoOverlay("D8-10", "xXvSU");
+    sensesaude_shot_linhas(NULL, -1);
+    senseui_fechar();
   }
 
   // ============================ O6 · mix e cabe na noite ===================

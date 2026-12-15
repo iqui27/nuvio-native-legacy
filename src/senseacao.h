@@ -152,6 +152,7 @@ SenseEstado senseacao_estado(SenseResposta *out);
 
 int         senseacao_pagina_atual(void);
 int         senseacao_pagina_total(void);
+void        senseacao_saude_atualizar(void);   /* D8-09: refaz a lista apos Desfazer */
 int         senseacao_pagina_mover(int delta);
 int         senseacao_retomar_addon(const char *chave);
 

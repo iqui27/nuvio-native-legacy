@@ -959,6 +959,7 @@ static void senseDesfazerSaude(void) {
       farolacao_addon_desfazer(ch);
   }
 }
+void spainel_sense_desfazer_saude(void) { senseDesfazerSaude(); }   /* D8-09: o Desfazer do painel */
 
 /* D8-07/08 (VkLgt/G175v): o campo aceita digitacao; Enviar so com frase;
  * ao voltar do painel a frase fica e uma nota diz isso. */
