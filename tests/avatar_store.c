@@ -36,6 +36,7 @@ static const char *stubDono = "";
 static const char *stubUsuario = "";
 static int stubSujoCalls = 0;
 static int stubLockBalance = 0;
+static int stubFalharDadosGravar = 0;
 
 const char *dados_dir(void) { return stubDadosDir; }
 void dados_marcar_sujo(int leve) { if (!leve) stubSujoCalls++; }
@@ -45,6 +46,7 @@ void dados_fs_liberar(void) { stubLockBalance--; }
 int dados_gravar(const char *nome, const char *conteudo) {
   char path[1024];
   char tmp[1088];
+  if (stubFalharDadosGravar) return 0;
   if (!stubDadosDir[0] || !nome || !nome[0]) return 0;
   snprintf(path, sizeof path, "%s/%s", stubDadosDir, nome);
   snprintf(tmp, sizeof tmp, "%s.tmp", path);
@@ -110,7 +112,7 @@ static int contarTemporarios(const char *dir) {
   int n = 0;
   struct dirent *ent;
   while ((ent = readdir(d)) != NULL) {
-    if (strstr(ent->d_name, ".tmp")) n++;
+    if (strstr(ent->d_name, ".tmp") || strstr(ent->d_name, ".bak")) n++;
   }
   closedir(d);
   return n;
@@ -286,9 +288,98 @@ int main(int argc, char **argv) {
   EXIGIR(stubLockBalance == 0, "desequilibrio em dados_fs_travar/liberar: %d", stubLockBalance);
   EXIGIR(avatar_store_carregar_receita(2, &lido) == 1 && looksIguais(lido, l6),
          "reload via dados_dir falhou");
+
+  // 6b. Regressao transacional: falha na gravacao da receita (dados_gravar) faz rollback
+  //     exato do PNG anterior (byte-a-byte identico) e preserva a receita antiga.
+  {
+    char pngTx[1024], txtTx[1024];
+    EXIGIR(avatar_store_caminho_png(2, pngTx, sizeof pngTx) == 1, "caminho pngTx");
+    EXIGIR(avatar_store_caminho_receita(2, txtTx, sizeof txtTx) == 1, "caminho txtTx");
+    size_t txAntesPngLen = 0, txAntesTxtLen = 0;
+    unsigned char *txAntesPng = lerArquivo(pngTx, &txAntesPngLen);
+    unsigned char *txAntesTxt = lerArquivo(txtTx, &txAntesTxtLen);
+    EXIGIR(txAntesPng != NULL && txAntesPngLen > 0, "leitura txAntesPng falhou");
+    EXIGIR(txAntesTxt != NULL && txAntesTxtLen > 0, "leitura txAntesTxt falhou");
+
+    NvLook l7 = avatar_kit_exemplo(7);
+    stubFalharDadosGravar = 1;
+    int save_result = avatar_store_salvar(2, l7);
+    stubFalharDadosGravar = 0;
+
+    size_t txDepoisPngLen = 0, txDepoisTxtLen = 0;
+    unsigned char *txDepoisPng = lerArquivo(pngTx, &txDepoisPngLen);
+    unsigned char *txDepoisTxt = lerArquivo(txtTx, &txDepoisTxtLen);
+    int png_unchanged = (txAntesPng != NULL && txDepoisPng != NULL &&
+                         txDepoisPngLen == txAntesPngLen &&
+                         memcmp(txAntesPng, txDepoisPng, txAntesPngLen) == 0);
+    int recipe_unchanged = (txAntesTxt != NULL && txDepoisTxt != NULL &&
+                            txDepoisTxtLen == txAntesTxtLen &&
+                            memcmp(txAntesTxt, txDepoisTxt, txAntesTxtLen) == 0);
+    EXIGIR(save_result == -1, "esperado save_result == -1 quando receita falha");
+    EXIGIR(png_unchanged == 1, "PNG nao foi restaurado byte-a-byte apos falha da receita");
+    EXIGIR(recipe_unchanged == 1, "receita anterior foi alterada apos falha da receita");
+    EXIGIR(stubLockBalance == 0, "desequilibrio de lock apos rollback: %d", stubLockBalance);
+    EXIGIR(contarTemporarios(dirTmp) == 0, "sobrou .tmp/.bak apos rollback de receita");
+    EXIGIR(avatar_store_carregar_receita(2, &lido) == 1 && looksIguais(lido, l6),
+           "receita recarregada apos rollback nao corresponde ao look anterior");
+    free(txAntesPng);
+    free(txAntesTxt);
+    free(txDepoisPng);
+    free(txDepoisTxt);
+
+    // Perfil novo (sem PNG anterior): falha na receita deve remover o PNG recem-publicado.
+    stubFalharDadosGravar = 1;
+    EXIGIR(avatar_store_salvar(5, l7) == -1, "salvar perfil novo com falha de receita deveria falhar");
+    stubFalharDadosGravar = 0;
+    EXIGIR(avatar_store_existe(5) == 0, "PNG orfao de perfil novo permaneceu apos falha da receita");
+    EXIGIR(avatar_store_carregar_receita(5, &lido) == 0, "receita de perfil novo nao deveria existir");
+    EXIGIR(contarTemporarios(dirTmp) == 0, "sobrou .tmp/.bak apos rollback de perfil novo");
+    printf("ok  rollback transacional PNG+receita em dados_gravar (existente e novo)\n");
+  }
+
   avatar_store_apagar_perfil(2);
   EXIGIR(stubLockBalance == 0, "desequilibrio apos apagar: %d", stubLockBalance);
   EXIGIR(avatar_store_existe(2) == 0, "perfil 2 nao apagado via dados_dir");
+
+  // 6c. Regressao transacional no caminho dirTeste: falha no rename final da receita
+  //     (caminhoTxt bloqueado por diretorio nao-vazio) tambem restaura PNG byte-a-byte.
+  {
+    char dirTx[1024];
+    snprintf(dirTx, sizeof dirTx, "%s/tx-test", dirTmp);
+    EXIGIR(mkdir(dirTx, 0700) == 0, "mkdir dirTx falhou");
+    avatar_store_definir_dir_teste(dirTx);
+    avatar_store_definir_conta_teste("conta-tx-dir");
+
+    NvLook la = avatar_kit_exemplo(1);
+    NvLook lb = avatar_kit_exemplo(3);
+    EXIGIR(avatar_store_salvar(6, la) == 0, "salvar inicial em dirTx falhou");
+    char pngTx[1024], txtTx[1024], dummy[1088];
+    EXIGIR(avatar_store_caminho_png(6, pngTx, sizeof pngTx) == 1, "caminho pngTx dirTeste");
+    EXIGIR(avatar_store_caminho_receita(6, txtTx, sizeof txtTx) == 1, "caminho txtTx dirTeste");
+    size_t antesLen = 0;
+    unsigned char *antesBytes = lerArquivo(pngTx, &antesLen);
+    EXIGIR(antesBytes != NULL && antesLen > 0, "leitura antesBytes dirTx falhou");
+
+    EXIGIR(remove(txtTx) == 0, "remove txtTx falhou");
+    EXIGIR(mkdir(txtTx, 0700) == 0, "mkdir txtTx bloqueio falhou");
+    snprintf(dummy, sizeof dummy, "%s/lock", txtTx);
+    FILE *df = fopen(dummy, "wb");
+    EXIGIR(df != NULL, "criar dummy em txtTx falhou");
+    if (df) { fputc('x', df); fclose(df); }
+
+    EXIGIR(avatar_store_salvar(6, lb) == -1, "esperado falha quando rename da receita falha");
+    size_t depoisLen = 0;
+    unsigned char *depoisBytes = lerArquivo(pngTx, &depoisLen);
+    EXIGIR(depoisBytes != NULL && depoisLen == antesLen &&
+           memcmp(antesBytes, depoisBytes, antesLen) == 0,
+           "PNG em dirTeste nao foi restaurado apos falha no rename da receita");
+    EXIGIR(contarTemporarios(dirTx) == 0, "sobrou .tmp/.bak em dirTx apos rollback");
+    free(antesBytes);
+    free(depoisBytes);
+    remove(dummy);
+    rmdir(txtTx);
+    printf("ok  rollback transacional PNG+receita no caminho dirTeste\n");
+  }
 
   // 7. Receitas corrompidas e indices invalidos.
   avatar_store_definir_dir_teste(dirTmp);

@@ -12444,15 +12444,16 @@ static void desenharTelas(Uint32 agora) {
     if (!perfilsel_preparando() && perfilsel_em_transicao_home() &&
         perfis_sessao_geracao() == perfilSessaoAplicada) {
       float h = anim_clamp(perfilsel_transicao_home(), 0.0f, 1.0f);
-      if (h > 0.002f) {
+      float homeVis = anim_clamp((h - 0.30f) / 0.70f, 0.0f, 1.0f);
+      if (homeVis > 0.002f) {
         gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f,
-                        1.0f + 0.045f * (1.0f - h), 0.0f, 22.0f * (1.0f - h));
-        if (gfx_grupo_comecar(&p8HomeGrupo, (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, h)) {
+                        1.0f + 0.045f * (1.0f - homeVis), 0.0f, 22.0f * (1.0f - homeVis));
+        if (gfx_grupo_comecar(&p8HomeGrupo, (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, homeVis)) {
           home_desenhar(agora);
-          gfx_grupo_terminar(&p8HomeGrupo, h);
+          gfx_grupo_terminar(&p8HomeGrupo, homeVis);
         } else {
           float opAnt = gfx_opacidade_grupo;
-          gfx_opacidade_grupo = opAnt * h;
+          gfx_opacidade_grupo = opAnt * homeVis;
           home_desenhar(agora);
           gfx_opacidade_grupo = opAnt;
         }

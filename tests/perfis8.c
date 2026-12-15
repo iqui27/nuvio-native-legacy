@@ -772,6 +772,68 @@ int main(void) {
     mockCtxGen = 2u;
     p8_veu_liberar();
     assert(destroyCount == 1);
+
+    /* 7. Strict >= 50 ms (<= 20 Hz) cadence under rapid focus/color jumps every frame at 60 Hz. */
+    {
+        double uploadMs[16];
+        int nUp = 0;
+        int prevTot;
+        p8_init(&s, 0);
+        in.reduced = false;
+        /* Settle past boot intro (t = 4.0s) so p8_key does not jump s.time. */
+        for (i = 0; i < 240; i++) p8_tick(&s, in, 1.0f / 60.0f);
+
+        mockCtxGen = 3u;
+        prevTot = createCount + subImageCount;
+        for (i = 0; i < 12; i++) {
+            int curTot;
+            p8_key(&s, in, (i & 1) ? P8_LEFT : P8_RIGHT, false);
+            p8_tick(&s, in, 1.0f / 60.0f);
+            /* Force large focus position and color jumps every single frame. */
+            s.x = (i & 1) ? 0.90f : 0.10f;
+            s.rgb[0] = (i & 1) ? 245.0f : 15.0f;
+            s.rgb[1] = (i & 1) ? 40.0f : 220.0f;
+            s.rgb[2] = (i & 1) ? 20.0f : 240.0f;
+            p8_veu_desenhar(&s, 0, 1.0f);
+            curTot = createCount + subImageCount;
+            if (curTot > prevTot) {
+                assert(nUp < 16);
+                uploadMs[nUp++] = (double)i * (1000.0 / 60.0);
+                prevTot = curTot;
+            }
+        }
+        assert(nUp >= 2 && nUp <= 5);
+        for (i = 1; i < nUp; i++) {
+            double gapMs = uploadMs[i] - uploadMs[i - 1];
+            assert(gapMs >= 50.0 - 1e-4);
+        }
+
+        /* Warm texture (already created): 12 more frames with jumps every frame. */
+        nUp = 0;
+        prevTot = createCount + subImageCount;
+        for (i = 0; i < 12; i++) {
+            int curTot;
+            p8_tick(&s, in, 1.0f / 60.0f);
+            s.x = (i & 1) ? 0.12f : 0.88f;
+            s.rgb[0] = (i & 1) ? 25.0f : 235.0f;
+            s.rgb[1] = (i & 1) ? 210.0f : 30.0f;
+            s.rgb[2] = (i & 1) ? 235.0f : 45.0f;
+            p8_veu_desenhar(&s, 0, 1.0f);
+            curTot = createCount + subImageCount;
+            if (curTot > prevTot) {
+                assert(nUp < 16);
+                uploadMs[nUp++] = (double)(12 + i) * (1000.0 / 60.0);
+                prevTot = curTot;
+            }
+        }
+        assert(nUp >= 2 && nUp <= 5);
+        for (i = 1; i < nUp; i++) {
+            double gapMs = uploadMs[i] - uploadMs[i - 1];
+            assert(gapMs >= 50.0 - 1e-4);
+        }
+        p8_veu_liberar();
+    }
+
     puts("p8_veu (GPU cadence/leak/safety): tudo ok");
     return 0;
 }

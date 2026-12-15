@@ -92,6 +92,16 @@ static float animEntrada;
 static float animHairAtivo;
 static float haloR, haloG, haloB;
 static float animFoco[ST_LIN_TOTAL][ST_MAX_COLS];
+static float mobScrollY;
+static float mobScrollMax;
+static float mobFaixaY0;
+static float mobFaixaY1;
+
+static int studioEhMobile(void) {
+  float w = NV_TELA_W;
+  float h = NV_TELA_H;
+  return layout_modo_mobile() || w < h || w < 1280.0f;
+}
 
 static int linhaDesabilitada(int lin) {
   return lin == ST_LIN_HAIR && copia.cut == 3;
@@ -243,6 +253,10 @@ void avatar_studio_abrir(int perfilIndice, const char *nome, Uint32 agora) {
 
   memset(animFoco, 0, sizeof animFoco);
   if (focoCol >= 0 && focoCol < ST_MAX_COLS) animFoco[focoLin][focoCol] = 1.0f;
+  mobScrollY = 0.0f;
+  mobScrollMax = 0.0f;
+  mobFaixaY0 = 0.0f;
+  mobFaixaY1 = 0.0f;
 }
 
 int avatar_studio_aberto(void) {
@@ -425,7 +439,35 @@ static GfxRect escalarRect(GfxRect base, float esc, float dy) {
   };
 }
 
-static void desenharSwatch(int lin, int col, GfxRect base, float alfaLinha) {
+static void voltarToque(int a, int b) {
+  (void)a;
+  (void)b;
+  if (aberto) avatar_studio_fechar();
+}
+
+static int studioToqueRolar(const PonteiroRolagem *e) {
+  if (!aberto || !e || !e->eixoY || mobScrollMax <= 0.5f) return 0;
+  if (e->fase == PONT_ROL_INICIO) {
+    return e->y >= mobFaixaY0 && e->y <= mobFaixaY1;
+  }
+  if (e->fase == PONT_ROL_MOVER) {
+    mobScrollY = anim_clamp(mobScrollY - e->delta, 0.0f, mobScrollMax);
+    return 1;
+  }
+  if (e->fase == PONT_ROL_INERCIA) {
+    float novo = anim_clamp(mobScrollY - e->delta, 0.0f, mobScrollMax);
+    if (fabsf(novo - mobScrollY) < 0.01f) {
+      mobScrollY = novo;
+      return 0;
+    }
+    mobScrollY = novo;
+    return 1;
+  }
+  return 0;
+}
+
+static void desenharSwatch(int lin, int col, GfxRect base, float alfaLinha,
+                           float aTela, int emFaixa, float faixaY0, float faixaY1) {
   float f = animFoco[lin][col];
   int selecionado = (valorDaLinha(lin) == col);
   GfxRect r = escalarRect(base, 1.0f + 0.18f * f, -4.0f * f);
@@ -440,31 +482,52 @@ static void desenharSwatch(int lin, int col, GfxRect base, float alfaLinha) {
 
   gfx_cor(r, 0.5f, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * alfaLinha);
 
+  // Aro fino translucido delimita swatches escuros (ex.: Cor do cabelo #0)
+  // contra o fundo do Studio, mantendo nitidez mesmo em Touca (opFileira 0.20).
+  {
+    float aroA = fmaxf(0.22f * aTela, (72.0f / 255.0f) * alfaLinha);
+    gfx_anel(r, 0.5f, 1.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), aroA);
+  }
+
   if (f > 0.05f) {
     gfx_anel_fora(r, 0.5f, 3.0f, (float)NV_FOCUS_RING_W,
                   GFX_TOK_RGB(NV_C_AV_STUDIO_SAVE_FOCUS), f * alfaLinha);
   }
 
   if (selecionado) {
+    float checkLado = base.w * (ST_SWATCH_CHECK / ST_SWATCH_LADO);
     GfxRect chk = {
-      r.x + (r.w - ST_SWATCH_CHECK) * 0.5f,
-      r.y + (r.h - ST_SWATCH_CHECK) * 0.5f,
-      ST_SWATCH_CHECK,
-      ST_SWATCH_CHECK
+      r.x + (r.w - checkLado) * 0.5f,
+      r.y + (r.h - checkLado) * 0.5f,
+      checkLado,
+      checkLado
     };
-    GfxRect chkSombra = { chk.x, chk.y + 2.0f, chk.w, chk.h };
-    gfx_icone(chkSombra, "aj_check", GFX_TOK_RGB(NV_C_FLOW00_SHADOW),
-              GFX_TOK_A(NV_C_FLOW00_SHADOW) * alfaLinha);
-    gfx_icone(chk, "aj_check", GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alfaLinha);
+    float lum = 0.2126f * GFX_TOK_R(cor) +
+                0.7152f * GFX_TOK_G(cor) +
+                0.0722f * GFX_TOK_B(cor);
+    int claro = lum > 0.35f;
+    unsigned corChk = claro ? NV_C_AV_STUDIO_SAVE_INK : NV_C_TEXT_PRIMARY;
+    if (!claro) {
+      GfxRect chkSombra = { chk.x, chk.y + 2.0f, chk.w, chk.h };
+      gfx_icone(chkSombra, "aj_check", GFX_TOK_RGB(NV_C_FLOW00_SHADOW),
+                GFX_TOK_A(NV_C_FLOW00_SHADOW) * alfaLinha);
+    }
+    gfx_icone(chk, "aj_check", GFX_TOK_RGB(corChk), alfaLinha);
   }
 
   if (!linhaDesabilitada(lin) && !gfx_transformado()) {
-    ponteiro_alvo(base.x - 6.0f, base.y - 6.0f, base.w + 12.0f, base.h + 12.0f,
-                  focarOpcaoPonteiro, ativarOpcaoPonteiro, lin, col);
+    float tx = base.x - 6.0f, ty = base.y - 6.0f, tw = base.w + 12.0f, th = base.h + 12.0f;
+    if (emFaixa) {
+      ponteiro_alvo_faixa(tx, ty, tw, th, faixaY0, faixaY1,
+                          focarOpcaoPonteiro, ativarOpcaoPonteiro, lin, col);
+    } else {
+      ponteiro_alvo(tx, ty, tw, th, focarOpcaoPonteiro, ativarOpcaoPonteiro, lin, col);
+    }
   }
 }
 
-static void desenharPilula(int lin, int col, GfxRect base, const char *texto, float alfaLinha) {
+static void desenharPilula(int lin, int col, GfxRect base, const char *texto,
+                           float alfaLinha, int emFaixa, float faixaY0, float faixaY1) {
   float f = animFoco[lin][col];
   int selecionado = (valorDaLinha(lin) == col);
   int focada = (f > 0.5f);
@@ -497,15 +560,20 @@ static void desenharPilula(int lin, int col, GfxRect base, const char *texto, fl
                      alfaLinha * GFX_TOK_A(tinta));
 
   if (!gfx_transformado()) {
-    ponteiro_alvo(base.x, base.y, base.w, base.h,
-                  focarOpcaoPonteiro, ativarOpcaoPonteiro, lin, col);
+    if (emFaixa) {
+      ponteiro_alvo_faixa(base.x, base.y, base.w, base.h, faixaY0, faixaY1,
+                          focarOpcaoPonteiro, ativarOpcaoPonteiro, lin, col);
+    } else {
+      ponteiro_alvo(base.x, base.y, base.w, base.h,
+                    focarOpcaoPonteiro, ativarOpcaoPonteiro, lin, col);
+    }
   }
 }
 
-static void desenharBotaoRodape(int col, GfxRect base, const char *texto, float a) {
+static void desenharBotaoRodape(int col, GfxRect base, const char *texto, float a, int mobile) {
   float f = animFoco[ST_LIN_RODAPE][col];
   int focada = (f > 0.5f);
-  GfxRect r = escalarRect(base, 1.0f + 0.07f * f, 0.0f);
+  GfxRect r = escalarRect(base, 1.0f + (mobile ? 0.03f : 0.07f) * f, 0.0f);
 
   if (col == 0) {
     if (f > 0.01f && !gfx_efeitos_minimos()) {
@@ -521,7 +589,11 @@ static void desenharBotaoRodape(int col, GfxRect base, const char *texto, float 
     txt_desenhar_alpha(tl, r.x + (r.w - tl.w) * 0.5f, r.y + (r.h - tl.h) * 0.5f,
                        a * GFX_TOK_A(tinta));
   } else {
-    if (f > 0.01f) {
+    if (mobile && f <= 0.01f) {
+      gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_AV_STUDIO_BTN), GFX_TOK_A(NV_C_AV_STUDIO_BTN) * a);
+      gfx_anel(r, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE,
+               GFX_TOK_RGB(NV_C_AV_STUDIO_SEP), GFX_TOK_A(NV_C_AV_STUDIO_SEP) * a);
+    } else if (f > 0.01f) {
       gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_AV_STUDIO_BACK_FOCUS),
               GFX_TOK_A(NV_C_AV_STUDIO_BACK_FOCUS) * f * a);
     }
@@ -538,16 +610,225 @@ static void desenharBotaoRodape(int col, GfxRect base, const char *texto, float 
   }
 }
 
+static void desenharMobile(float a) {
+  float telaW = NV_TELA_W;
+  float telaH = NV_TELA_H;
+  float padX = fminf(48.0f, telaW * 0.05f);
+  float left = padX + nv_inset_e;
+  float right = telaW - padX - nv_inset_d;
+  float areaW = fmaxf(320.0f, right - left);
+  float colW = fminf(areaW, 984.0f);
+  float colX = left + (areaW - colW) * 0.5f;
+  float cx = colX + colW * 0.5f;
+
+  // Cabecalho fixo: Voltar no topo esquerdo + logo + titulo no topo.
+  float topY = fmaxf(44.0f, 24.0f + nv_inset_t);
+  const float voltarH = 58.0f;
+  const float voltarIc = 22.0f;
+  const float voltarGap = 10.0f;
+  const float voltarPad = 24.0f;
+  const char *rotVoltar = i18n("Voltar");
+  float voltarW = fmaxf(120.0f,
+                        (float)txt_largura(TXT_G21B, rotVoltar) + voltarIc + voltarGap + 2.0f * voltarPad);
+  voltarW = fminf(voltarW, areaW * 0.45f);
+  GfxRect btnVoltar = { left, topY, voltarW, voltarH };
+
+  const char *kickerTxt = nomePerfil[0] ? i18n("Personalizar avatar") : i18n("GERENCIAR PERFIS");
+  const char *tituloTxt = nomePerfil[0] ? nomePerfil : i18n("Personalizar avatar");
+  int compactoH = telaH < 1300.0f;
+  float titMaxW = compactoH ? fmaxf(200.0f, areaW - 2.0f * (voltarW + 16.0f)) : colW;
+  TxtLinha kick = txt_linha_corta_bruta(TXT_PAPEL_LABEL_S, kickerTxt,
+                                        GFX_TOK_BYTES(NV_C_AV_STUDIO_KICKER), 255, titMaxW);
+  TxtLinha tit = txt_linha_corta_bruta(compactoH ? TXT_PAPEL_STAT : TXT_AJ_NUM58, tituloTxt,
+                                       GFX_TOK_BYTES(NV_C_AV_STUDIO_FG), 255, titMaxW);
+
+  float kickY = compactoH ? (topY + 2.0f) : (topY + voltarH + 18.0f);
+  float titY = kickY + (float)kick.h + (compactoH ? 2.0f : 6.0f);
+  float headerEndY = fmaxf(topY + voltarH, titY + (float)tit.h);
+  float bodyY0 = headerEndY + 18.0f;
+
+  // Rodape fixo na base com Usar avatar + Cancelar 100% dentro de [pad .. W - pad].
+  float footPadB = fmaxf(40.0f, 24.0f + nv_inset_b);
+  float footH = ST_RODAPE_H;
+  float footY = telaH - footPadB - footH;
+  float footSepY = footY - 24.0f;
+  float bodyY1 = fmaxf(bodyY0 + 120.0f, footSepY - 8.0f);
+  float viewH = bodyY1 - bodyY0;
+
+  // Medidas do corpo rolavel (previa + legendas + 6 fileiras).
+  float prevLado = anim_clamp(fminf(colW * 0.44f, telaH * 0.22f), 220.0f, 440.0f);
+  TxtLinha leg1 = txt_linha_corta_bruta(TXT_PAPEL_BODY, i18n("512 × 512 · PNG transparente"),
+                                        GFX_TOK_BYTES(NV_C_AV_STUDIO_MUTED), 255, colW);
+  TxtLinha leg2 = txt_linha_corta_bruta(TXT_PAPEL_BODY,
+                                        i18n("As alterações ficam salvas neste aparelho."),
+                                        GFX_TOK_BYTES(NV_C_AV_STUDIO_MUTED), 255, colW);
+  const float rowH = 172.0f;
+  const float swLado = fmaxf(52.0f, fminf(68.0f, (colW - 4.0f * 20.0f) / 5.0f));
+  const float swGap = fminf(30.0f, fmaxf(14.0f, (colW - 5.0f * swLado) / 4.0f));
+  const float pilH = 64.0f;
+  const float pilGap = 14.0f;
+
+  float infoH = 12.0f + prevLado + 18.0f + (float)leg1.h + 8.0f + (float)leg2.h +
+                (erroSalvar ? 44.0f : 0.0f) + 28.0f;
+  float contentH = infoH + (float)ST_LIN_RODAPE * rowH + 24.0f;
+
+  mobFaixaY0 = bodyY0;
+  mobFaixaY1 = bodyY1;
+  mobScrollMax = fmaxf(0.0f, contentH - viewH);
+  mobScrollY = anim_clamp(mobScrollY, 0.0f, mobScrollMax);
+
+  if (mobScrollMax > 0.5f && !gfx_transformado()) {
+    ponteiro_rolagem(studioToqueRolar);
+  }
+
+  float folgaTopo = mobScrollMax <= 0.5f ? fminf(36.0f, (viewH - contentH) * 0.25f) : 0.0f;
+  float yCur = bodyY0 + folgaTopo - mobScrollY;
+
+  // Overlay + halo suave centralizado atras da previa.
+  gfx_cor((GfxRect){ 0.0f, 0.0f, telaW, telaH }, 0.0f,
+          GFX_TOK_RGB(NV_C_AV_STUDIO_VEIL), GFX_TOK_A(NV_C_AV_STUDIO_VEIL) * a);
+  if (!gfx_efeitos_minimos()) {
+    float hx = cx;
+    float hy = yCur + 12.0f + prevLado * 0.5f;
+    float hw = colW * 1.15f;
+    float hh = prevLado * 1.75f;
+    GfxRect halo = { hx - hw * 0.5f, hy - hh * 0.5f, hw, hh };
+    gfx_rect(halo, 0, GFX_SOMBRA, 1.0f, hh * 0.45f, 0.0f, 0.5f,
+             haloR, haloG, haloB, ST_HALO_ALFA * a);
+  }
+
+  // --- Corpo rolavel recortado em [bodyY0 .. bodyY1] ---
+  GfxRecorteAnt rec = gfx_recorte_dentro(0.0f, bodyY0, telaW, viewH);
+
+  GfxRect previa = { cx - prevLado * 0.5f, yCur + 12.0f, prevLado, prevLado };
+  if (previaTex) {
+    gfx_tex_aspect_atual = 1.0f;
+    gfx_rect(previa, previaTex, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
+             GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+    gfx_tex_aspect_atual = 0.0f;
+  }
+
+  float ny = previa.y + previa.h + 18.0f;
+  txt_desenhar_alpha(leg1, cx - leg1.w * 0.5f, ny, a * GFX_TOK_A(NV_C_AV_STUDIO_MUTED));
+  ny += (float)leg1.h + 8.0f;
+  txt_desenhar_alpha(leg2, cx - leg2.w * 0.5f, ny, a * GFX_TOK_A(NV_C_AV_STUDIO_MUTED));
+  ny += (float)leg2.h + 12.0f;
+
+  if (erroSalvar) {
+    TxtLinha err = txt_linha_corta_bruta(TXT_PAPEL_BODY_L_STRONG,
+                                         i18n("Não foi possível salvar o avatar."),
+                                         GFX_TOK_BYTES(NV_C_STATUS_RED), 255, colW);
+    txt_desenhar_alpha(err, cx - err.w * 0.5f, ny, a * GFX_TOK_A(NV_C_STATUS_RED));
+    ny += (float)err.h + 12.0f;
+  }
+
+  float yLin0 = yCur + infoH;
+  for (int r = 0; r < ST_LIN_RODAPE; r++) {
+    float ry = yLin0 + (float)r * rowH;
+    float alfaLinha = (r == ST_LIN_HAIR) ? (a * animHairAtivo) : a;
+
+    // Separador inferior da fileira.
+    gfx_cor((GfxRect){ colX, ry + rowH - 1.0f, colW, 1.0f }, 0.0f,
+            GFX_TOK_RGB(NV_C_AV_STUDIO_SEP), GFX_TOK_A(NV_C_AV_STUDIO_SEP) * a);
+
+    // Rotulo da fileira no topo da linha.
+    TxtLinha rot = txt_linha_corta_bruta(TXT_HERO_META_G, rotuloLinha(r),
+                                         GFX_TOK_BYTES(NV_C_AV_STUDIO_FG), 255, colW);
+    txt_desenhar_alpha(rot, colX, ry + 18.0f, alfaLinha * GFX_TOK_A(NV_C_AV_STUDIO_FG));
+
+    int n = colunasDaLinha(r);
+    if (linhaEhSwatch(r)) {
+      float sy = ry + 68.0f;
+      for (int c = 0; c < n; c++) {
+        GfxRect sw = {
+          colX + (float)c * (swLado + swGap),
+          sy,
+          swLado,
+          swLado
+        };
+        desenharSwatch(r, c, sw, alfaLinha, a, 1, bodyY0, bodyY1);
+      }
+    } else {
+      float largs[ST_MAX_COLS];
+      float total = 0.0f;
+      for (int c = 0; c < n; c++) {
+        int wTxt = txt_largura(TXT_G21B, rotuloPilula(r, c));
+        largs[c] = fmaxf(64.0f, (float)wTxt + 2.0f * ST_PILULA_PAD);
+        total += largs[c];
+      }
+      total += (float)(n - 1) * pilGap;
+      if (total > colW && total > 1.0f) {
+        float disp = fmaxf((float)n * 48.0f, colW - (float)(n - 1) * pilGap);
+        float somaL = total - (float)(n - 1) * pilGap;
+        float fator = somaL > 0.0f ? (disp / somaL) : 1.0f;
+        for (int c = 0; c < n; c++) largs[c] = fmaxf(48.0f, largs[c] * fator);
+      }
+      float px = colX;
+      float py = ry + 70.0f;
+      for (int c = 0; c < n; c++) {
+        GfxRect pil = { px, py, largs[c], pilH };
+        desenharPilula(r, c, pil, rotuloPilula(r, c), alfaLinha, 1, bodyY0, bodyY1);
+        px += largs[c] + pilGap;
+      }
+    }
+  }
+
+  gfx_recorte_voltar(rec);
+
+  // --- Cabecalho fixo por cima do corpo ---
+  {
+    gfx_cor(btnVoltar, 0.5f, GFX_TOK_RGB(NV_C_AV_STUDIO_BTN), GFX_TOK_A(NV_C_AV_STUDIO_BTN) * a);
+    gfx_anel(btnVoltar, 0.5f, (float)NV_BORDER_FLOW00_HAIRLINE,
+             GFX_TOK_RGB(NV_C_AV_STUDIO_SEP), GFX_TOK_A(NV_C_AV_STUDIO_SEP) * a);
+    TxtLinha vl = txt_linha_corta_bruta(TXT_G21B, rotVoltar,
+                                        GFX_TOK_BYTES(NV_C_AV_STUDIO_FG), 255,
+                                        btnVoltar.w - voltarIc - voltarGap - 20.0f);
+    float totV = voltarIc + voltarGap + (float)vl.w;
+    float vx = btnVoltar.x + (btnVoltar.w - totV) * 0.5f;
+    gfx_icone((GfxRect){ vx, btnVoltar.y + (btnVoltar.h - voltarIc) * 0.5f, voltarIc, voltarIc },
+              "aj_arrow-left", GFX_TOK_RGB(NV_C_AV_STUDIO_FG),
+              GFX_TOK_A(NV_C_AV_STUDIO_FG) * a);
+    txt_desenhar_alpha(vl, vx + voltarIc + voltarGap,
+                       btnVoltar.y + (btnVoltar.h - (float)vl.h) * 0.5f,
+                       a * GFX_TOK_A(NV_C_AV_STUDIO_FG));
+    if (!gfx_transformado()) {
+      ponteiro_alvo(btnVoltar.x, btnVoltar.y, btnVoltar.w, btnVoltar.h, NULL, voltarToque, 0, 0);
+    }
+  }
+  logoapp_marca((GfxRect){ right - 52.0f, topY + (voltarH - 52.0f) * 0.5f, 52.0f, 52.0f }, a);
+  txt_desenhar_alpha(kick, cx - (float)kick.w * 0.5f, kickY, a * GFX_TOK_A(NV_C_AV_STUDIO_KICKER));
+  txt_desenhar_alpha(tit, cx - (float)tit.w * 0.5f, titY, a * GFX_TOK_A(NV_C_AV_STUDIO_FG));
+
+  // --- Rodape fixo na base por cima do corpo ---
+  gfx_cor((GfxRect){ 0.0f, footSepY, telaW, telaH - footSepY }, 0.0f,
+          GFX_TOK_RGB(NV_C_AV_STUDIO_VEIL), GFX_TOK_A(NV_C_AV_STUDIO_VEIL) * a);
+  gfx_cor((GfxRect){ colX, footSepY, colW, 1.0f }, 0.0f,
+          GFX_TOK_RGB(NV_C_AV_STUDIO_SEP), GFX_TOK_A(NV_C_AV_STUDIO_SEP) * a);
+  {
+    const float btnGap = 18.0f;
+    float btnW = (colW - btnGap) * 0.5f;
+    GfxRect btnSalvar = { colX, footY, btnW, footH };
+    GfxRect btnCancelar = { colX + btnW + btnGap, footY, btnW, footH };
+    desenharBotaoRodape(0, btnSalvar, i18n("Usar avatar"), a, 1);
+    desenharBotaoRodape(1, btnCancelar, i18n("Cancelar"), a, 1);
+  }
+}
+
 void avatar_studio_desenhar(Uint32 agora) {
   (void)agora;
   if (!aberto || animEntrada < 0.004f) return;
 
   float a = animEntrada;
-  float ox = NV_TELA_W > NV_TELA_BASE_W ? (NV_TELA_W - NV_TELA_BASE_W) * 0.5f : 0.0f;
-  float oy = NV_TELA_H > NV_TELA_BASE_H ? (NV_TELA_H - NV_TELA_BASE_H) * 0.5f : 0.0f;
-
   ponteiro_camada();
   ponteiro_alvo(0.0f, 0.0f, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
+
+  if (studioEhMobile()) {
+    desenharMobile(a);
+    return;
+  }
+
+  float ox = NV_TELA_W > NV_TELA_BASE_W ? (NV_TELA_W - NV_TELA_BASE_W) * 0.5f : 0.0f;
+  float oy = NV_TELA_H > NV_TELA_BASE_H ? (NV_TELA_H - NV_TELA_BASE_H) * 0.5f : 0.0f;
 
   // Overlay + halo suave na cor do acento atras da previa (25%, 46%).
   gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f,
@@ -574,16 +855,6 @@ void avatar_studio_desenhar(Uint32 agora) {
     ST_PREVIA_LADO
   };
   if (previaTex) {
-    if (!gfx_efeitos_minimos()) {
-      GfxRect sombra = {
-        previa.x + 60.0f,
-        previa.y + previa.h - 46.0f,
-        previa.w - 120.0f,
-        84.0f
-      };
-      gfx_rect(sombra, 0, GFX_SOMBRA, 1.0f, 28.0f, 0.0f, 0.5f,
-               GFX_TOK_RGB(NV_C_FLOW00_SHADOW), GFX_TOK_A(NV_C_FLOW00_SHADOW) * a);
-    }
     gfx_tex_aspect_atual = 1.0f;
     gfx_rect(previa, previaTex, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
              GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
@@ -658,7 +929,7 @@ void avatar_studio_desenhar(Uint32 agora) {
           ST_SWATCH_LADO,
           ST_SWATCH_LADO
         };
-        desenharSwatch(r, c, sw, alfaLinha);
+        desenharSwatch(r, c, sw, alfaLinha, a, 0, 0.0f, 0.0f);
       }
     } else {
       float largs[ST_MAX_COLS];
@@ -680,7 +951,7 @@ void avatar_studio_desenhar(Uint32 agora) {
       float py = ry + (ST_LIN_H - ST_PILULA_H) * 0.5f;
       for (int c = 0; c < n; c++) {
         GfxRect pil = { px, py, largs[c], ST_PILULA_H };
-        desenharPilula(r, c, pil, rotuloPilula(r, c), alfaLinha);
+        desenharPilula(r, c, pil, rotuloPilula(r, c), alfaLinha, 0, 0.0f, 0.0f);
         px += largs[c] + ST_PILULA_GAP;
       }
     }
@@ -694,6 +965,6 @@ void avatar_studio_desenhar(Uint32 agora) {
   float wCancelar = (float)txt_largura(TXT_G23B, txtCancelar) + 2.0f * ST_RODAPE_PAD;
   GfxRect btnSalvar = { dirX, rodY, wSalvar, ST_RODAPE_H };
   GfxRect btnCancelar = { dirX + wSalvar + ST_RODAPE_GAP, rodY, wCancelar, ST_RODAPE_H };
-  desenharBotaoRodape(0, btnSalvar, txtSalvar, a);
-  desenharBotaoRodape(1, btnCancelar, txtCancelar, a);
+  desenharBotaoRodape(0, btnSalvar, txtSalvar, a, 0);
+  desenharBotaoRodape(1, btnCancelar, txtCancelar, a, 0);
 }

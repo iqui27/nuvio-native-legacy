@@ -1,5 +1,6 @@
-// Teste de integracao headless GLES2 1920x1080: Perfis 8/8 + Avatares v1 + Studio.
-// Valida invariantes em C (asserts) e grava as 9 capturas 1920x1080 para auditoria visual.
+// Teste de integracao headless GLES2 1920x1080 + mobile 1080x2400:
+// Perfis 8/8 + Avatares v1 + Studio.
+// Valida invariantes em C (asserts) e grava as 10 capturas para auditoria visual.
 #include "fluxo00_shot_common.h"
 #include "ajustes.h"
 #include "anim.h"
@@ -57,14 +58,18 @@ static void gerarBackdropCinema(const char *caminho) {
       float dy = fy - 0.56f;
       float sol = expf(-(dx * dx * 9.0f + dy * dy * 22.0f));
       float duna = 0.62f + 0.07f * sinf(fx * 5.2f) + 0.03f * cosf(fx * 11.0f);
-      float chao = fy > duna ? 1.0f : 0.0f;
+      float tChao = anim_clamp((fy - duna + 0.006f) / 0.012f, 0.0f, 1.0f);
+      float chao = tChao * tChao * (3.0f - 2.0f * tChao);
       float rr = 22.0f + 135.0f * (1.0f - fabsf(fy - 0.58f) * 1.4f) + 120.0f * sol;
       float gg = 16.0f + 68.0f * (1.0f - fabsf(fy - 0.60f) * 1.6f) + 82.0f * sol;
       float bb = 34.0f + 58.0f * (1.0f - fy) + 28.0f * sol;
-      if (chao > 0.5f) {
-        rr = rr * 0.58f + 42.0f * (1.0f - fy);
-        gg = gg * 0.42f + 18.0f * (1.0f - fy);
-        bb = bb * 0.36f + 12.0f;
+      if (chao > 0.0f) {
+        float dr = rr * 0.58f + 42.0f * (1.0f - fy);
+        float dg = gg * 0.42f + 18.0f * (1.0f - fy);
+        float db = bb * 0.36f + 12.0f;
+        rr += (dr - rr) * chao;
+        gg += (dg - gg) * chao;
+        bb += (db - bb) * chao;
       }
       row[x * 4 + 0] = (unsigned char)(rr < 0.0f ? 0 : (rr > 255.0f ? 255 : (int)rr));
       row[x * 4 + 1] = (unsigned char)(gg < 0.0f ? 0 : (gg > 255.0f ? 255 : (int)gg));
@@ -98,15 +103,16 @@ static void quadroComHome(unsigned ms) {
   perfilsel_desenhar(agora);
   if (perfilsel_em_transicao_home()) {
     float h = anim_clamp(perfilsel_transicao_home(), 0.0f, 1.0f);
-    if (h > 0.002f) {
+    float homeVis = anim_clamp((h - 0.30f) / 0.70f, 0.0f, 1.0f);
+    if (homeVis > 0.002f) {
       gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f,
-                      1.0f + 0.045f * (1.0f - h), 0.0f, 22.0f * (1.0f - h));
-      if (gfx_grupo_comecar(&homeGrupo, (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, h)) {
+                      1.0f + 0.045f * (1.0f - homeVis), 0.0f, 22.0f * (1.0f - homeVis));
+      if (gfx_grupo_comecar(&homeGrupo, (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, homeVis)) {
         home_desenhar(agora);
-        gfx_grupo_terminar(&homeGrupo, h);
+        gfx_grupo_terminar(&homeGrupo, homeVis);
       } else {
         float opAnt = gfx_opacidade_grupo;
-        gfx_opacidade_grupo = opAnt * h;
+        gfx_opacidade_grupo = opAnt * homeVis;
         home_desenhar(agora);
         gfx_opacidade_grupo = opAnt;
       }
@@ -131,6 +137,61 @@ static void assentar(int quadros, unsigned passoMs) {
     quadro(passoMs);
     if (i < 12) SDL_Delay(4);
   }
+}
+
+static void salvarPngFbo(GLuint fbo, int w, int h, const char *nome) {
+  char caminho[1024];
+  int n = snprintf(caminho, sizeof caminho, "%s/%s", saidaDir, nome);
+  assert(n > 0 && n < (int)sizeof caminho);
+  const size_t passo = (size_t)w * 4u;
+  unsigned char *pixels = (unsigned char *)malloc(passo * (size_t)h);
+  SDL_Surface *superficie = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(pixels && superficie);
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+  assert(glGetError() == GL_NO_ERROR);
+  for (int y = 0; y < h; y++) {
+    unsigned char *linha = pixels + (size_t)(h - 1 - y) * passo;
+    for (int x = 0; x < w; x++) linha[x * 4 + 3] = 255u;
+    memcpy((char *)superficie->pixels + (size_t)y * (size_t)superficie->pitch, linha, passo);
+  }
+  assert(IMG_SavePNG(superficie, caminho) == 0);
+  SDL_FreeSurface(superficie);
+  free(pixels);
+  printf("captura=%s\n", nome);
+  fflush(stdout);
+}
+
+static void entregarEventoPerfilsel(const SDL_Event *e) {
+  perfilsel_evento(e);
+}
+
+static void quadroMobile(GLuint mobFbo, int w, int h, unsigned ms) {
+  agora += ms;
+  txt_novo_quadro();
+  tex_novo_quadro();
+  tex_bombear(12);
+  gfx_novo_quadro();
+  ponteiro_quadro(agora);
+  glBindFramebuffer(GL_FRAMEBUFFER, mobFbo);
+  glViewport(0, 0, w, h);
+  glClear(GL_COLOR_BUFFER_BIT);
+  perfilsel_atualizar((float)ms / 1000.0f, agora);
+  perfilsel_desenhar(agora);
+  ponteiro_desenhar();
+}
+
+static void tocarMobile(float lx, float ly, int w, int h) {
+  SDL_Event e;
+  memset(&e, 0, sizeof e);
+  e.type = SDL_FINGERDOWN;
+  e.tfinger.touchId = 1;
+  e.tfinger.fingerId = 1;
+  e.tfinger.x = lx / (float)w;
+  e.tfinger.y = ly / (float)h;
+  assert(ponteiro_evento(&e, entregarEventoPerfilsel) == 1);
+  e.type = SDL_FINGERUP;
+  assert(ponteiro_evento(&e, entregarEventoPerfilsel) == 1);
 }
 
 static void salvarPng(const char *nome) {
@@ -242,6 +303,20 @@ int main(int argc, char **argv) {
     // NV_C_P8_CINEMA_FILL (0xFFAF82FF) tem R alto (>200) e R > B + 60; trilho e neutro
     assert(pxFill[0] > 190 && (int)pxFill[0] - (int)pxFill[2] > 60);
     assert((int)pxFill[0] > (int)pxTrack[0] + 45);
+  }
+  // Verifica ausencia de emenda horizontal em Y=629 -> Y=630 (Visual P2-1)
+  {
+    static const int xs[3] = { 200, 960, 1600 };
+    for (int k = 0; k < 3; k++) {
+      unsigned char p629[4], p630[4];
+      lerPixel(xs[k], 629, p629);
+      lerPixel(xs[k], 630, p630);
+      for (int c = 0; c < 3; c++) {
+        int d = (int)p629[c] - (int)p630[c];
+        if (d < 0) d = -d;
+        assert(d <= 2);
+      }
+    }
   }
   salvarPng("01-p8-cheio-foco0-cinema.png");
 
@@ -414,10 +489,164 @@ int main(int argc, char **argv) {
   menu_avatar(40.0f, 40.0f, 64.0f, 1.0f);
   assert(glGetError() == GL_NO_ERROR);
 
+  // =========================================================================
+  // 10. 10-studio-mobile-portrait.png (1080x2400) + asserts de toque/layout real
+  // =========================================================================
+  {
+    const int MOB_W = 1080, MOB_H = 2400;
+    GLuint mobTex = 0, mobFbo = 0;
+    glGenTextures(1, &mobTex);
+    glBindTexture(GL_TEXTURE_2D, mobTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, MOB_W, MOB_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glGenFramebuffers(1, &mobFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, mobFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mobTex, 0);
+    assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+
+    // Restaura avatar padrao (cut=0) para todas as 6 fileiras ativas no Studio mobile.
+    perfisedit_fechar();
+    assert(avatar_store_salvar(1, avatar_kit_exemplo(0)) == 0);
+    layout_modo_definir(1);
+    layout_tela_definir(MOB_W, MOB_H);
+    assert(layout_modo_mobile() == 1);
+    assert(fabsf(NV_TELA_W - (float)MOB_W) < 0.01f && fabsf(NV_TELA_H - (float)MOB_H) < 0.01f);
+    gfx_tamanho_alvo(MOB_W, MOB_H);
+    ponteiro_teste_toque(1);
+    ponteiro_teste_janela(MOB_W, MOB_H);
+
+    // Abre o Studio em modo mobile retrato via fluxo real do editor de perfis.
+    perfisedit_abrir(0);
+    quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
+    {
+      SDL_Event ev;
+      memset(&ev, 0, sizeof ev);
+      ev.type = SDL_KEYDOWN;
+      ev.key.keysym.sym = SDLK_RETURN; perfilsel_evento(&ev);
+      quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
+      ev.key.keysym.sym = SDLK_DOWN;   perfilsel_evento(&ev);
+      ev.key.keysym.sym = SDLK_RETURN; perfilsel_evento(&ev);
+    }
+    for (int i = 0; i < 35; i++) quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
+    assert(perfisedit_teste_camada() == 7 && avatar_studio_aberto() == 1);
+
+    // Salva captura 1080x2400 no estado padrao mobile retrato.
+    salvarPngFbo(mobFbo, MOB_W, MOB_H, "10-studio-mobile-portrait.png");
+
+    // Inspeciona TODOS os alvos interativos registrados no ultimo quadro:
+    // 6 fileiras (5+4+5+4+5+3) + Usar avatar + Cancelar + Voltar, 100% em [0,1080]x[0,2400].
+    const PonteiroAlvo *alvos = NULL;
+    int nAlvos = ponteiro_teste_lista(&alvos);
+    assert(alvos != NULL && nAlvos > 0);
+    int contLin[7] = { 0, 0, 0, 0, 0, 0, 0 };
+    int achouVoltar = 0;
+    PonteiroAlvo alvoSkin4 = {0}, alvoTouca = {0}, alvoCachos = {0}, alvoHair2 = {0};
+    PonteiroAlvo alvoSalvar = {0}, alvoCancelar = {0}, alvoVoltar = {0};
+    int temSkin4 = 0, temTouca = 0, temCachos = 0, temHair2 = 0;
+    int temSalvar = 0, temCancelar = 0;
+
+    for (int i = 0; i < nAlvos; i++) {
+      const PonteiroAlvo *al = &alvos[i];
+      if (!al->focar && !al->ativar) continue; // anteparo fullscreen
+      assert(al->x >= 0.0f && al->y >= 0.0f);
+      assert(al->x + al->w <= (float)MOB_W + 0.01f);
+      assert(al->y + al->h <= (float)MOB_H + 0.01f);
+      assert(al->w >= 48.0f && al->h >= 48.0f);
+      if (!al->focar && al->ativar) {
+        assert(al->x < 400.0f && al->y < 200.0f);
+        achouVoltar++;
+        alvoVoltar = *al;
+      } else {
+        assert(al->a >= 0 && al->a < 7);
+        contLin[al->a]++;
+        if (al->a == 0 && al->b == 4) { alvoSkin4 = *al; temSkin4 = 1; }
+        if (al->a == 1 && al->b == 3) { alvoTouca = *al; temTouca = 1; }
+        if (al->a == 1 && al->b == 1) { alvoCachos = *al; temCachos = 1; }
+        if (al->a == 2 && al->b == 2) { alvoHair2 = *al; temHair2 = 1; }
+        if (al->a == 6 && al->b == 0) { alvoSalvar = *al; temSalvar = 1; }
+        if (al->a == 6 && al->b == 1) { alvoCancelar = *al; temCancelar = 1; }
+      }
+    }
+    assert(achouVoltar == 1);
+    assert(contLin[0] == AVATAR_KIT_SKIN_N);
+    assert(contLin[1] == AVATAR_KIT_CUT_N);
+    assert(contLin[2] == AVATAR_KIT_HAIR_N);
+    assert(contLin[3] == AVATAR_KIT_GEAR_N);
+    assert(contLin[4] == AVATAR_KIT_ACCENT_N);
+    assert(contLin[5] == AVATAR_KIT_FACE_N);
+    assert(contLin[6] == 2);
+    assert(temSkin4 && temTouca && temCachos && temHair2 && temSalvar && temCancelar);
+
+    // Toque real em Touca (cut=3): desabilita Cor do cabelo (row 2 sem alvos clicaveis).
+    tocarMobile(alvoTouca.x + alvoTouca.w * 0.5f, alvoTouca.y + alvoTouca.h * 0.5f, MOB_W, MOB_H);
+    quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
+    {
+      int hairAlvos = 0;
+      nAlvos = ponteiro_teste_lista(&alvos);
+      for (int i = 0; i < nAlvos; i++) {
+        if (alvos[i].focar && alvos[i].a == 2) hairAlvos++;
+      }
+      assert(hairAlvos == 0);
+    }
+
+    // Toque real em Cachos (cut=1) reabilita Cor do cabelo; toca skin=4, hair=2 e Usar avatar!
+    tocarMobile(alvoCachos.x + alvoCachos.w * 0.5f, alvoCachos.y + alvoCachos.h * 0.5f, MOB_W, MOB_H);
+    quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
+    tocarMobile(alvoSkin4.x + alvoSkin4.w * 0.5f, alvoSkin4.y + alvoSkin4.h * 0.5f, MOB_W, MOB_H);
+    tocarMobile(alvoHair2.x + alvoHair2.w * 0.5f, alvoHair2.y + alvoHair2.h * 0.5f, MOB_W, MOB_H);
+    quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
+    tocarMobile(alvoSalvar.x + alvoSalvar.w * 0.5f, alvoSalvar.y + alvoSalvar.h * 0.5f, MOB_W, MOB_H);
+    quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
+    assert(!avatar_studio_aberto() && perfisedit_teste_camada() == 1);
+    {
+      NvLook salvoMob;
+      assert(avatar_store_carregar_receita(1, &salvoMob) == 1);
+      assert(salvoMob.skin == 4 && salvoMob.cut == 1 && salvoMob.hair == 2);
+    }
+
+    // Reabre Studio e valida toque em Voltar (fecha sem gravar).
+    {
+      SDL_Event ev;
+      memset(&ev, 0, sizeof ev);
+      ev.type = SDL_KEYDOWN;
+      ev.key.keysym.sym = SDLK_RETURN;
+      perfilsel_evento(&ev);
+    }
+    for (int i = 0; i < 10; i++) quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
+    assert(avatar_studio_aberto() == 1);
+    tocarMobile(alvoVoltar.x + alvoVoltar.w * 0.5f, alvoVoltar.y + alvoVoltar.h * 0.5f, MOB_W, MOB_H);
+    quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
+    assert(!avatar_studio_aberto() && perfisedit_teste_camada() == 1);
+
+    // Reabre Studio e valida toque em Cancelar (fecha sem gravar).
+    {
+      SDL_Event ev;
+      memset(&ev, 0, sizeof ev);
+      ev.type = SDL_KEYDOWN;
+      ev.key.keysym.sym = SDLK_RETURN;
+      perfilsel_evento(&ev);
+    }
+    for (int i = 0; i < 10; i++) quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
+    assert(avatar_studio_aberto() == 1);
+    tocarMobile(alvoCancelar.x + alvoCancelar.w * 0.5f, alvoCancelar.y + alvoCancelar.h * 0.5f, MOB_W, MOB_H);
+    quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
+    assert(!avatar_studio_aberto() && perfisedit_teste_camada() == 1);
+
+    // Restaura contexto TV e libera FBO mobile.
+    layout_modo_definir(0);
+    layout_tela_definir(SHOT_W, SHOT_H);
+    gfx_tamanho_alvo(SHOT_W, SHOT_H);
+    ponteiro_teste_toque(0);
+    ponteiro_teste_janela(0, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, shot.fbo);
+    glDeleteFramebuffers(1, &mobFbo);
+    glDeleteTextures(1, &mobTex);
+    assert(glGetError() == GL_NO_ERROR);
+  }
+
   perfisedit_fechar();
   avatar_store_liberar();
   p8_veu_liberar();
   fluxo00_shot_fechar(shot);
-  puts("perfis8_integracao: 9/9 capturas e invariantes PASS");
+  puts("perfis8_integracao: 10/10 capturas e invariantes PASS");
   return 0;
 }

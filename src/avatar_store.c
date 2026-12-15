@@ -104,11 +104,46 @@ static int renomearAtomico(const char *origem, const char *destino) {
 #endif
 }
 
-static int gravarTextoAtomico(const char *caminho, const char *conteudo) {
-  char tmp[1088];
-  unsigned s = ++seqTmp;
-  int n = snprintf(tmp, sizeof tmp, "%s.tmp.%u", caminho, s);
-  if (n < 0 || (size_t)n >= sizeof tmp) return -1;
+static int copiarArquivoAtomico(const char *origem, const char *destino) {
+  FILE *in = fopen(origem, "rb");
+  if (!in) return -1;
+  FILE *out = fopen(destino, "wb");
+  if (!out) {
+    fclose(in);
+    return -1;
+  }
+  unsigned char buf[4096];
+  int ok = 1;
+  for (;;) {
+    size_t lidos = fread(buf, 1, sizeof buf, in);
+    if (lidos > 0 && fwrite(buf, 1, lidos, out) != lidos) {
+      ok = 0;
+      break;
+    }
+    if (lidos < sizeof buf) {
+      if (ferror(in)) ok = 0;
+      break;
+    }
+  }
+  fclose(in);
+  if (ok) ok = (fflush(out) == 0);
+#ifdef _WIN32
+  if (ok) ok = (_commit(_fileno(out)) == 0);
+#elif !defined(__EMSCRIPTEN__)
+  if (ok) {
+    int fd = fileno(out);
+    ok = (fd >= 0 && fsync(fd) == 0);
+  }
+#endif
+  if (fclose(out) != 0) ok = 0;
+  if (!ok) {
+    remove(destino);
+    return -1;
+  }
+  return 0;
+}
+
+static int prepararTextoAtomico(const char *tmp, const char *conteudo) {
   FILE *f = fopen(tmp, "wb");
   if (!f) return -1;
   size_t len = strlen(conteudo);
@@ -122,7 +157,7 @@ static int gravarTextoAtomico(const char *caminho, const char *conteudo) {
   }
 #endif
   if (fclose(f) != 0) ok = 0;
-  if (!ok || renomearAtomico(tmp, caminho) != 0) {
+  if (!ok) {
     remove(tmp);
     return -1;
   }
@@ -202,13 +237,19 @@ int avatar_store_salvar(int indice, NvLook look) {
   char caminhoTxt[1024];
   char caminhoPng[1024];
   char tmpPng[1088];
+  char bakPng[1088];
+  char tmpTxt[1088];
   if (!montarNomeArquivo(indice, "txt", nomeTxt, sizeof nomeTxt)) return -1;
   if (!montarCaminhoArquivo(indice, "txt", caminhoTxt, sizeof caminhoTxt)) return -1;
   if (!montarCaminhoArquivo(indice, "png", caminhoPng, sizeof caminhoPng)) return -1;
 
   unsigned s = ++seqTmp;
   int tn = snprintf(tmpPng, sizeof tmpPng, "%s.tmp.%u", caminhoPng, s);
-  if (tn < 0 || (size_t)tn >= sizeof tmpPng) return -1;
+  int bn = snprintf(bakPng, sizeof bakPng, "%s.bak.%u", caminhoPng, s);
+  int xn = snprintf(tmpTxt, sizeof tmpTxt, "%s.tmp.%u", caminhoTxt, s);
+  if (tn < 0 || (size_t)tn >= sizeof tmpPng ||
+      bn < 0 || (size_t)bn >= sizeof bakPng ||
+      xn < 0 || (size_t)xn >= sizeof tmpTxt) return -1;
 
   char receita[64];
   snprintf(receita, sizeof receita, "v1 %d %d %d %d %d %d\n",
@@ -218,25 +259,62 @@ int avatar_store_salvar(int indice, NvLook look) {
   if (!surf) return -1;
 
   int usarDirTeste = dirTeste[0] != 0;
+  int tinhaPng = 0;
   if (!usarDirTeste) dados_fs_travar();
+
+  struct stat st;
+  if (stat(caminhoPng, &st) == 0 && S_ISREG(st.st_mode)) tinhaPng = 1;
+
   int rc = avatar_kit_salvar_png(surf, tmpPng);
+  if (rc == 0 && usarDirTeste) {
+    if (prepararTextoAtomico(tmpTxt, receita) != 0) {
+      remove(tmpPng);
+      rc = -1;
+    }
+  }
+  if (rc == 0 && tinhaPng) {
+    if (copiarArquivoAtomico(caminhoPng, bakPng) != 0) {
+      remove(tmpPng);
+      if (usarDirTeste) remove(tmpTxt);
+      rc = -1;
+    }
+  }
   if (rc == 0) {
     if (renomearAtomico(tmpPng, caminhoPng) != 0) {
       remove(tmpPng);
+      if (usarDirTeste) remove(tmpTxt);
+      if (tinhaPng) remove(bakPng);
       rc = -1;
-    } else if (!usarDirTeste) {
-      dados_marcar_sujo(0);
     }
   }
   if (!usarDirTeste) dados_fs_liberar();
   SDL_FreeSurface(surf);
   if (rc != 0) return -1;
 
+  int receitaOk = 0;
   if (usarDirTeste) {
-    if (gravarTextoAtomico(caminhoTxt, receita) != 0) return -1;
+    receitaOk = (renomearAtomico(tmpTxt, caminhoTxt) == 0);
+    if (!receitaOk) remove(tmpTxt);
   } else {
-    if (!dados_gravar(nomeTxt, receita)) return -1;
+    receitaOk = (dados_gravar(nomeTxt, receita) != 0);
   }
+
+  if (!receitaOk) {
+    if (!usarDirTeste) dados_fs_travar();
+    if (tinhaPng) {
+      if (renomearAtomico(bakPng, caminhoPng) != 0) remove(bakPng);
+    } else {
+      remove(caminhoPng);
+    }
+    if (!usarDirTeste) dados_fs_liberar();
+    invalidarSlot(indice);
+    return -1;
+  }
+
+  if (!usarDirTeste) dados_fs_travar();
+  if (tinhaPng) remove(bakPng);
+  if (!usarDirTeste) dados_marcar_sujo(0);
+  if (!usarDirTeste) dados_fs_liberar();
 
   invalidarSlot(indice);
   return 0;

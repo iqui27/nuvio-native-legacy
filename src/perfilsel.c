@@ -2414,16 +2414,8 @@ static void p8DesenharCinema(float a) {
     gfx_tex_aspect_atual = 0.0f;
   }
 
-  // Gradiente topo 45% (curva suave em 3 paradas) + scrims L/R/B (tokens P8).
-  {
-    const float posTopo[3] = { 0.0f, 0.22f, 0.45f };
-    const unsigned corTopo[3] = {
-      p8CorAlfa(NV_C_P8_VEIL_BASE, cinA),
-      p8CorAlfa(NV_C_P8_VEIL_BASE, cinA * 0.42f),
-      NV_C_P8_VEIL_BASE & ~255u
-    };
-    gfx_degrade(painel, 0.0f, 0, 3, posTopo, corTopo);
-  }
+  // Scrims L/R e B primeiro; gradiente topo NV_C_P8_VEIL_BASE POR ULTIMO
+  // para eliminar o degrau RGB entre Y=629 (ponte) e Y=630 (topo do painel).
   {
     const float posH[3] = { 0.0f, 0.46f, 1.0f };
     const unsigned corH[3] = {
@@ -2440,6 +2432,15 @@ static void p8DesenharCinema(float a) {
       p8CorAlfa(NV_C_P8_CINEMA_SCRIM_B, cinA)
     };
     gfx_degrade(painel, 0.0f, 0, 2, posB, corB);
+  }
+  {
+    const float posTopo[3] = { 0.0f, 0.22f, 0.45f };
+    const unsigned corTopo[3] = {
+      p8CorAlfa(NV_C_P8_VEIL_BASE, cinA),
+      p8CorAlfa(NV_C_P8_VEIL_BASE, cinA * 0.42f),
+      NV_C_P8_VEIL_BASE & ~255u
+    };
+    gfx_degrade(painel, 0.0f, 0, 3, posTopo, corTopo);
   }
 
   // Kicker em X=128, Y=805
@@ -2520,7 +2521,7 @@ static void p8DesenharCinema(float a) {
 static void desenharP8(Uint32 agora, float a) {
   (void)agora;
   int m = perfis_n();
-  if (a <= 0.002f && !p8Cena.entering) return;
+  if (a <= 0.002f) return;
 
   // 1. Painel Cinema (atras da fila/logo/cabecalho/gerenciar)
   p8DesenharCinema(a);
@@ -2529,7 +2530,7 @@ static void desenharP8(Uint32 agora, float a) {
   if (P8_TEM(p8_logo)) {
     float logoOp = 0.0f;
     P8Rect lr = p8_logo(&p8Cena, &logoOp);
-    float opLogo = p8Cena.entering ? logoOp : (logoOp * a);
+    float opLogo = logoOp * a;
     if (opLogo > 0.004f) {
       GfxRect gr = { lr.x, lr.y, lr.w, lr.h };
       if (!gfx_efeitos_minimos()) {
@@ -2889,9 +2890,10 @@ void perfilsel_desenhar(Uint32 agora) {
 
   if (p8Ativo) {
     float h = p8Cena.entering ? perfilsel_transicao_home() : 0.0f;
-    float veuA = p8Cena.entering ? anim_clamp(1.0f - h * 0.25f, 0.0f, 1.0f) : 1.0f;
+    float veuA = p8Cena.entering ? anim_clamp(1.0f - h, 0.0f, 1.0f) : 1.0f;
     if (P8_TEM(p8_veu_desenhar)) p8_veu_desenhar(&p8Cena, reduzida || anim_politica_reduzida, veuA);
-    a = p8Cena.entering ? anim_clamp(1.0f - h * 0.65f, 0.0f, 1.0f) : 1.0f;
+    float fgA = p8Cena.entering ? anim_clamp(1.0f - h / 0.34f, 0.0f, 1.0f) : 1.0f;
+    a = fgA;
     subida = 0.0f;
   } else if (modo == PS_FUNDO_FILMES && !layout_desktop_ativo()) {
     muralSeletor(a);

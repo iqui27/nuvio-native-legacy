@@ -334,8 +334,7 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
             float dtEst = (t >= veuUltTime && t < 3599.9f)
                 ? (t - veuUltTime)
                 : fabsf(p - veuUltPhase) / 0.22f;
-            if (t < veuUltTime || dtEst >= 0.0495f ||
-                fabsf(focusX - veuUltX) > 0.05f || maxRgbDiff > 15.0f)
+            if (t < veuUltTime || dtEst >= 0.04995f)
                 precisaPintar = 1;
         }
     }
