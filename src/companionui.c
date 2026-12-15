@@ -42,11 +42,11 @@ enum { T8_NADA = 0, T8_CONECTAR, T8_ESTADO, T8_FOLHA };
 #define CP_PAG_R       28.0f
 #define CP_SAFE_X      96.0f
 #define CP_LISTA_X     72.0f
-#define CP_LISTA_Y    184.0f
+#define CP_LISTA_Y    196.0f
 #define CP_LISTA_W   1300.0f
-#define CP_LINHA_H     58.0f
-#define CP_LINHA_GAP    4.0f
-#define CP_LISTA_VIS    4          /* linhas visiveis antes de rolar */
+#define CP_LINHA_H     68.0f
+#define CP_LINHA_GAP   24.0f
+#define CP_LISTA_VIS    3          /* linhas visiveis antes de rolar */
 #define CP_ACOES_Y    440.0f
 #define CP_QR_X        96.0f
 #define CP_QR_Y       200.0f
@@ -600,9 +600,8 @@ static void folha_material(GfxRect r, float raioPx, float a) {
 }
 
 static void desenhar_pagina_base(float a, const char *titulo, float aTit) {
-  GfxRect pg = { CP_PAG_X, CP_PAG_Y, CP_PAG_W, CP_PAG_H };
-  folha_material(pg, CP_PAG_R, a);
-  ponteiro_alvo(pg.x, pg.y, pg.w, pg.h, NULL, NULL, 0, 0);
+  (void)a;
+  ponteiro_alvo(0.0f, 0.0f, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
   txt_desenhar_alpha(txt_linha_corta_bruta(TXT_ILHA_TITULO, titulo,
                                            T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, 1000.0f),
                      CP_SAFE_X, 62.0f, aTit);
@@ -620,27 +619,24 @@ static void desenhar_pill_aviso(float cx, float y, const char *msg, float a) {
   txt_desenhar_alpha(tl, r.x + padX, r.y + (r.h - tl.h) * 0.5f, 0.92f * a);
 }
 
-/* S-15..S-22 Celulares: lista 1300 em (72,184) gap 4, acao em (96,440). Sem
- * kicker, sem barra de dicas, sem "Voltar" desenhado (Back fecha). */
+/* S-15..S-22 Celulares (Aukin): full-bleed sobre o fundo ambiente, subtitulo
+ * limpo sob Phones, linhas sem placa nem disco atras do icone, foco so no botao
+ * ativo, Revoke sem lixeira e linha discreta de privacidade abaixo de + Conectar. */
 static void desenhar_gerenciar_conteudo(float a, Uint32 agora, int ptr) {
   const char *rotAdd = i18n("Conectar celular");
   float wAdd = plrui_botao_largura(rotAdd, "aj_plus");
   float bx = CP_SAFE_X;
-  int vidro = ajustes_vidro();
+  float yAdd = U.nDisps >= 3 ? 472.0f : CP_ACOES_Y;
 
   if (U.nDisps > 0) {
     int con = companion_conectado_n();
-    if (con > 0) {
-      char buf[48];
-      TxtLinha tc, tt = txt_linha_bruta(TXT_ILHA_TITULO, i18n("Celulares"),
-                                        T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255);
-      float px;
-      snprintf(buf, sizeof buf, i18n("%d online agora"), con);
-      tc = txt_linha_bruta(TXT_G18M, buf, GFX_TOK_BYTES(NV_C_STATUS_GREEN), 255);
-      px = CP_SAFE_X + (float)tt.w + 28.0f;
-      tok_cor((GfxRect){ px, 66.0f, (float)tc.w + 28.0f, 34.0f }, 0.5f, NV_C_STATUS_GREEN, 0.18f * a);
-      txt_desenhar_alpha(tc, px + 14.0f, 66.0f + (34.0f - tc.h) * 0.5f, a);
-    }
+    char sub[80];
+    TxtLinha ts;
+    if (con > 0) snprintf(sub, sizeof sub, i18n("%d online agora · %d pareados"), con, U.nDisps);
+    else if (U.nDisps == 1) snprintf(sub, sizeof sub, "%s", i18n("1 pareado"));
+    else snprintf(sub, sizeof sub, i18n("%d pareados"), U.nDisps);
+    ts = txt_linha_corta_bruta(TXT_G18M, sub, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, 1000.0f);
+    txt_desenhar_alpha(ts, CP_SAFE_X, 114.0f, T21_TEXT_SECONDARY * a);
   }
 
   if (U.nDisps == 0) {
@@ -664,7 +660,7 @@ static void desenhar_gerenciar_conteudo(float a, Uint32 agora, int ptr) {
     const float passo = CP_LINHA_H + CP_LINHA_GAP;
     const float listAlt = (float)CP_LISTA_VIS * CP_LINHA_H + (float)(CP_LISTA_VIS - 1) * CP_LINHA_GAP;
     int i;
-    gfx_recorte(0.0f, CP_LISTA_Y - 8.0f, NV_TELA_W, listAlt + 16.0f);
+    gfx_recorte(0.0f, CP_LISTA_Y - 12.0f, NV_TELA_W, listAlt + 24.0f);
     for (i = 0; i < U.nDisps; i++) {
       const CompDispositivo *d = &U.disps[i];
       float ry = CP_LISTA_Y + (float)i * passo - U.gerScroll;
@@ -676,43 +672,46 @@ static void desenhar_gerenciar_conteudo(float a, Uint32 agora, int ptr) {
       const char *nomeD = d->nome[0] ? d->nome : i18n("Celular");
       TxtLinha tNome, tMeta;
       float wChamar = plrui_botao_largura(i18n("Chamar"), "aj_bell");
-      float wRev = plrui_botao_largura(i18n("Revogar"), "aj_trash-2");
+      float wRev = plrui_botao_largura(i18n("Revogar"), NULL);
       float xRev = rowR.x + rowR.w - 16.0f - wRev;
-      float xChamar = xRev - 12.0f - wChamar;
+      float xChamar = xRev - 14.0f - wChamar;
       float yAct = rowR.y + (rowR.h - T21_CTRL_H) * 0.5f;
-      float tw = xChamar - (rowR.x + 84.0f) - 16.0f;
+      float tx = CP_SAFE_X + 64.0f;
+      float tw = xChamar - tx - 24.0f;
 
-      if (ry + CP_LINHA_H < CP_LISTA_Y - 8.0f || ry > CP_LISTA_Y + listAlt + 8.0f) continue;
+      if (ry + CP_LINHA_H < CP_LISTA_Y - 12.0f || ry > CP_LISTA_Y + listAlt + 12.0f) continue;
 
-      /* Linha em repouso SEM placa; o foco e a superficie mais clara + sombra. */
-      if (selRow) plrui_linha_foco(rowR, CP_PAG_R, a);
-
-      desenhar_icone_disco(rowR.x + 24.0f + 19.0f, rowR.y + rowR.h * 0.5f, 38.0f,
-                           "aj_smartphone", d->online, a);
-      tok_cor((GfxRect){ rowR.x + 24.0f + 28.0f, rowR.y + rowR.h * 0.5f + 8.0f, 9.0f, 9.0f }, 0.5f,
-              d->online ? NV_C_STATUS_GREEN : NV_C_GLASS_FG_38, a);
+      /* Icone outline limpo + ponto de status (sem circulo nem placa de linha). */
+      gfx_icone((GfxRect){ CP_SAFE_X, rowR.y + (rowR.h - 26.0f) * 0.5f, 26.0f, 26.0f },
+                "aj_smartphone", 0.92f, 0.92f, 0.95f, 0.85f * a);
+      if (d->online)
+        tok_cor((GfxRect){ CP_SAFE_X + 38.0f, rowR.y + rowR.h * 0.5f - 4.0f, 8.0f, 8.0f },
+                0.5f, NV_C_STATUS_GREEN, a);
 
       tNome = txt_linha_corta_bruta(TXT_G23B, nomeD, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, (int)tw);
-      txt_desenhar_alpha(tNome, rowR.x + 84.0f, rowR.y + 4.0f, a);
+      txt_desenhar_alpha(tNome, tx, rowR.y + 8.0f, a);
 
       snprintf(meta, sizeof meta, "%s  ·  %s", stTxt, escTxt);
       tMeta = txt_linha_corta_bruta(TXT_G18R, meta, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, (int)tw);
-      txt_desenhar_alpha(tMeta, rowR.x + 84.0f, rowR.y + 31.0f, T21_TEXT_SECONDARY * a);
+      txt_desenhar_alpha(tMeta, tx, rowR.y + 38.0f, T21_TEXT_SECONDARY * a);
 
       plrui_botao(xChamar, yAct, i18n("Chamar"), "aj_bell",
                   (selRow && U.gerCol == 0) ? 1.0f : 0.0f, a);
       if (ptr) ponteiro_alvo(xChamar, yAct, wChamar, T21_CTRL_H, ptr_ger_focar, ptr_ger_ativar, i, 0);
 
-      plrui_botao(xRev, yAct, i18n("Revogar"), "aj_trash-2",
+      plrui_botao(xRev, yAct, i18n("Revogar"), NULL,
                   (selRow && U.gerCol == 1) ? 1.0f : 0.0f, a);
       if (ptr) ponteiro_alvo(xRev, yAct, wRev, T21_CTRL_H, ptr_ger_focar, ptr_ger_ativar, i, 1);
     }
     gfx_sem_recorte();
   }
-  (void)vidro;
 
-  plrui_botao(bx, CP_ACOES_Y, rotAdd, "aj_plus", U.parBtnAnim[0], a);
-  if (ptr) ponteiro_alvo(bx, CP_ACOES_Y, wAdd, T21_CTRL_H, ptr_ger_focar, ptr_ger_ativar, U.nDisps, 0);
+  plrui_botao(bx, yAdd, rotAdd, "aj_plus", U.parBtnAnim[0], a);
+  if (ptr) ponteiro_alvo(bx, yAdd, wAdd, T21_CTRL_H, ptr_ger_focar, ptr_ger_ativar, U.nDisps, 0);
+
+  { TxtLinha tPriv = txt_linha_corta_bruta(TXT_G18R, i18n("PINs e senhas continuam só na TV."),
+                                           T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, 255, 1000.0f);
+    txt_desenhar_alpha(tPriv, CP_SAFE_X, yAdd + T21_CTRL_H + 28.0f, T21_TEXT_SECONDARY * a); }
 
   if (U.toast[0] && (Sint32)(U.toastAteMs - agora) > 0)
     desenhar_pill_aviso(CP_PAG_X + CP_PAG_W * 0.5f, 880.0f, U.toast, a);
