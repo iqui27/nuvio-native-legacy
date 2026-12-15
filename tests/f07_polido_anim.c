@@ -1,5 +1,5 @@
 // Fluxo 07 · testes do motor de movimento (f07_motion.h) e da Celebracao
-// (celebracao.inc, so a metade logica). Sem SDL, sem GL: roda em qualquer host.
+// (celebracao.inc, so a metade logica) e do segmentado, sem janela ou GL ativo.
 #include <assert.h>
 #include <math.h>
 #include <stdint.h>
@@ -10,6 +10,39 @@
 #include "anim.h"
 #include "conquistasregra.h"
 #include "f07_motion.h"
+#include "plrui.c"
+
+unsigned anim_quadro_id;
+int anim_politica_reduzida;
+float anim_dt_quadro;
+
+static float placaX;
+static int placas;
+int ajustes_vidro(void) { return 1; }
+int ajustes_tinta_foco(void) { return 0; }
+int layout_modo_mobile(void) { return 0; }
+float ajustes_vidro_opacidade(void) { return 0.78f; }
+void ajustes_acento(float *r, float *g, float *b) { *r = *g = *b = 0.5f; }
+void gfx_material_tv(GfxRect r, float raio, int mat, float a) {
+  (void)r; (void)raio; (void)mat; (void)a;
+}
+void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float p0, float p1, float p2, float p3,
+              float cr, float cg, float cb, float a) {
+  (void)r; (void)tex; (void)modo; (void)p0; (void)p1; (void)p2; (void)p3;
+  (void)cr; (void)cg; (void)cb; (void)a;
+}
+void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
+  (void)raio; (void)cr; (void)cg; (void)cb;
+  if (fabsf(a - 0.14f) < 1e-6f) { placaX = r.x; placas++; }
+}
+void gfx_vidro_painel_sem_aro(GfxRect r, float raio, float d, float a) {
+  (void)r; (void)raio; (void)d; (void)a;
+}
+TxtLinha txt_linha(TxtEstilo est, const char *s, int r, int g, int b, int a) {
+  (void)est; (void)s; (void)r; (void)g; (void)b; (void)a;
+  return (TxtLinha){ .w = 48, .h = 24 };
+}
+void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
 
 #define CEL_ROTULAR(it) do { if ((it)->n > 1) \
   snprintf((it)->titulo, sizeof (it)->titulo, "%d conquistas novas", (it)->n); } while (0)
@@ -489,7 +522,39 @@ static void t_consolidacao(void) {
   CHECK(a.atual < 1.0f && a.atual > 0.5f);
 }
 
+static void t_placa_segmentado(void) {
+  const char *rotulos[] = { "Um", "Dois" };
+  anim_dt_quadro = 0.016f;
+  anim_quadro_id++;
+  plrui_seg_ex(rotulos, NULL, 2, 0, 0, 0, 100, 220, 1, 1);
+  PERTO(placaX, 105.0f, 1e-6);
+  anim_quadro_id++;
+  plrui_seg_ex(rotulos, NULL, 2, 1, 0, 0, 100, 228, 1, 1);
+  CHECK(placaX > 105.0f && placaX < 201.0f);
+
+  // A placa fica coberta pelo foco por varios quadros. Quando reaparece,
+  // precisa continuar a transicao iniciada no ultimo quadro invisivel.
+  memset(segPlacas, 0, sizeof segPlacas);
+  int antes = placas;
+  for (int i = 0; i < 6; i++) {
+    anim_quadro_id++;
+    int escolha = i == 5;
+    plrui_seg_ex(rotulos, NULL, 2, escolha, (float)escolha, 1, 100, 228, 1, 1);
+  }
+  CHECK(placas == antes);
+  anim_quadro_id++;
+  plrui_seg_ex(rotulos, NULL, 2, 1, 1, 0, 100, 228, 1, 1);
+  CHECK(placas == antes + 1 && placaX > 105.0f && placaX < 201.0f);
+}
+
+static void t_t11_alfa(void) {
+  PERTO(f07_t11_alfa(304.0f, 0, 1), 0.0f, 1e-6);
+  CHECK(f07_t11_alfa(304.0f, 0, 0) > 0.003f);
+  PERTO(f07_t11_alfa(0.0f, 0, 0), 1.0f, 1e-6);
+}
+
 int main(void) {
+  t_placa_segmentado(); t_t11_alfa();
   t_curvas(); t_premul(); t_dt_motion(); t_t01(); t_folha(); t_dip_t9();
   t_celeb_regras(); t_celeb_fila(); t_celeb_retarget_preempt(); t_celeb_input();
   t_celeb_particulas_clarao_duck(); t_celeb_dt(); t_consolidacao();

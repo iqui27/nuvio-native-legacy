@@ -1028,6 +1028,11 @@ static void t01Iniciar(int porta) {
 }
 
 static void t01Fechar(void) {                      // Back / volta ao hub
+  if (t01Porta == 2) emTravas = 0;
+  if (t01Porta == 3 && companionAberto) {
+    companionui_fechar();
+    companionAberto = 0;
+  }
   if (t01Porta < 0 || t01.p <= 0.0f) { t01Reset(); return; }
   if (t01.dir < 0) return;
   t01Pend = 0;
@@ -1642,7 +1647,7 @@ static void desenharSobreHorarios(float a) {
 
   painelSuperficie(r, 28.0f, a);
   if (focoZ2 == Z2_HORA && !menu_aberto()) {
-    gfx_anel_fora(r, 28.0f / r.h, 0.0f, 2.0f, ar, ag, ab, 0.70f * a);
+    plrui_linha_foco(r, 28.0f, a);
   }
   escreverTok(papelTitle(), i18n("Horários das sessões"), NV_C_GLASS_FG, x, r.y + 24.0f, w * 0.55f, a);
 
@@ -2695,11 +2700,10 @@ static void desenharCenaMorph(Uint32 ms, float a, void (*pagina)(float alfa)) {
     desenharHubCorpo(ms, hubA);
     if (dy > 0.01f) gfx_sem_transformar();
   }
-  if (t01Porta == 3) {                                   // Celulares: painel proprio (modal) por cima
-    if (companionAberto && companionui_aberta()) companionui_desenhar(ms);
-    return;
-  }
+  // Celulares usa a superficie ate o painel proprio assumir, e de novo na volta.
+  if (t01Porta == 3 && companionAberto && companionui_aberta()) return;
   desenharSuperficieMorph(a);
+  if (t01Porta == 3) return;
   if (t01Porta == 2) {                                   // Travas: conteudo da Trilha B dentro da pagina
     if (u > 0.002f && emTravas) {
       gfx_recorte(T01_PAG_X, T01_PAG_Y, T01_PAG_W, T01_PAG_H);
@@ -2741,7 +2745,8 @@ void perfil_atualizar(float dt, Uint32 agora) {
   // T-01: corre mesmo com o hub fechado (a pagina destino ja esta na frente).
   if (t01.dir != 0) {
     int fim = f07_morph_passo(&t01, dt);
-    if (t01Pend && t01.dir > 0 && (red || f07_morph_tau(&t01) >= 120.0f)) t01Emitir();
+    if (t01Pend && (t01.dir > 0 || (fim && t01.p >= 1.0f)) &&
+        (red || f07_morph_tau(&t01) >= 120.0f)) t01Emitir();
     if (fim && t01.p <= 0.0f) { t01Porta = -1; t01Pend = 0; }
   }
 
@@ -2809,17 +2814,11 @@ void perfil_desenhar(Uint32 agora) {
     // Jornadas: com a pagina aberta por cima (p=1) so o fundo e a superficie.
     if (t01Porta == 1 && t01.dir == 0 && t01.p >= 1.0f) desenharSuperficieMorph(a);
     else desenharCenaMorph(ms, a, NULL);
-    gfx_sem_recorte();
-    return;
-  }
-
-  if (emTravas) {
+  } else if (emTravas) {
     travaui_perfil_desenhar(PF_PAGE_X, PF_AV_Y, PF_PAGE_R - PF_PAGE_X, PF_LIM_Y - PF_AV_Y, a);
-    gfx_sem_recorte();
-    return;
+  } else {
+    desenharHubCorpo(ms, a);
   }
-
-  desenharHubCorpo(ms, a);
 
   gfx_sem_recorte();
 
@@ -2829,6 +2828,8 @@ void perfil_desenhar(Uint32 agora) {
 }
 
 #ifdef NV_PERFIL_TEST
+void perfil_teste_t01_avancar(float dt) { f07_morph_passo(&t01, dt); }
+
 void perfil_teste_definir_agora_ms(Uint32 agoraMs, long long epochAgora) {
   testAgoraAtivo = 1;
   testAgoraMs = agoraMs;

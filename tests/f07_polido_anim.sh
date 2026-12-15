@@ -24,9 +24,15 @@ grep -q "f07_t11_dx" src/perfilsel.c || { echo "perfilsel.c: T11 sem f07_t11_dx"
 grep -q "segPlacaPos" src/plrui.c || { echo "plrui.c: placa do segmentado sem deslize (T2)"; exit 1; }
 grep -q "travaui_transicao_ativa" src/app.c && grep -q "travaui_pediu_pessoas" src/app.c && grep -q "travaui_cobre_ilha" src/app.c || { echo "app.c: ganchos travaui ausentes"; exit 1; }
 if grep -n "gfx_anel_fora" src/grupoui.c; then echo "grupoui.c: anel de foco legado"; exit 1; fi
-grep -q "pthread_create(&t, NULL, celTarefaFio" src/app.c || { echo "app.c: gatilho de 95% fora da thread"; exit 1; }
+grep -q "pthread_create(&celTarefaTid, NULL, celTarefaFio" src/app.c || { echo "app.c: gatilho de 95% fora da thread"; exit 1; }
 if grep -n -E "\b(malloc|calloc|realloc|free)\(" src/celebracao.inc; then echo "celebracao.inc nao pode alocar"; exit 1; fi
 if grep -n "gfx_anel(sh, raio, 1.0f, 1.0f, 1.0f, 1.0f, 0.16f" src/diarioui.c; then echo "contorno residual no Diario"; exit 1; fi
 
-$CC -O1 -Isrc -std=gnu11 -Wall -Wextra -Werror $SAN tests/f07_polido_anim.c -o "$TMP/f07_polido_anim" -lm
+SDL_FLAGS=$(pkg-config --cflags sdl2 2>/dev/null || sdl2-config --cflags)
+case $(uname -s) in
+  Darwin) GC=-Wl,-dead_strip ;;
+  *) GC=-Wl,--gc-sections ;;
+esac
+$CC -O1 -Isrc $SDL_FLAGS -std=gnu11 -Wall -Wextra -Werror $SAN -ffunction-sections -fdata-sections \
+  tests/f07_polido_anim.c -o "$TMP/f07_polido_anim" "$GC" -lm
 "$TMP/f07_polido_anim"

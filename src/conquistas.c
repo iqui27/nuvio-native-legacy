@@ -182,6 +182,7 @@ static float entrada, detP;
 // Transicoes do Fluxo 07: T3 detalhe (500 ms B + crossfade 120-280), T2 segmentado
 // (Jornadas <-> Conquistas, 320 ms expo) e T7 Cacar pessoa (dip 0-120 / M=120 / 200 expo).
 static float detMs, detG;                 // relogio do detalhe e geometria B (0..1)
+static int detVista, detOrigem, detOrigemSub;
 static F07Seg t2Seg;
 static int t2De, hubPrev = -1, viewPrev = -1;
 static F07Dip t7Dip;
@@ -692,10 +693,15 @@ static float largura(TxtEstilo est, const char *s) {
   return w;
 }
 
+static const Item hubSegmento[] = {
+  { .id = T_HUB_JOR, .r = {100, 136, 163, 48} },
+  { .id = T_HUB_CONQ, .r = {267, 136, 258, 48} }
+};
+
 static int montar_hub(Item *it) {
   int n = 0;
-  poe(it, &n, T_HUB_JOR, (GfxRect){100, 136, 163, 48});
-  poe(it, &n, T_HUB_CONQ, (GfxRect){267, 136, 258, 48});
+  for (size_t i = 0; i < sizeof hubSegmento / sizeof hubSegmento[0]; i++)
+    poe(it, &n, hubSegmento[i].id, hubSegmento[i].r);
   if (hubSub == HUB_JORNADAS) {
     int cn = caca_n();
     poe(it, &n, B_JOR_CACAR, (GfxRect){1252, 132, 220, PILULA_H});
@@ -1687,7 +1693,6 @@ static void linha_foco(GfxRect r, int id, float a) {
   if (qf(id) > 0) cor(r, 24, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, qf(id) * a);
 }
 
-static GfxRect hubCapR[2];   // retangulos das capsulas Jornadas/Conquistas do quadro anterior
 static Tinta capsula(GfxRect r, int id, int sel, float a) {
   float f = qf(id), rr, gg, bb;
   int vidro = ajustes_vidro();
@@ -1696,14 +1701,7 @@ static Tinta capsula(GfxRect r, int id, int sel, float a) {
     return PRI;
   }
   if (!sel && (id == B_FIL_FALTA || id == B_FIL_ORDEM) && f <= 0) return SEC;
-  if (id == T_HUB_JOR || id == T_HUB_CONQ) hubCapR[id == T_HUB_CONQ] = r;   // para a placa deslizante
-  if (sel && (id == T_HUB_JOR || id == T_HUB_CONQ) && t2Seg.ativo && !t2Seg.red && hubCapR[0].w > 0 && hubCapR[1].w > 0) {
-    // T2: UMA placa desliza (320 ms expo) entre as duas capsulas; reduzido = imediato (t2Seg.red).
-    float k = f07_c01(t2Seg.atual);
-    GfxRect p = { hubCapR[0].x + (hubCapR[1].x - hubCapR[0].x) * k, r.y,
-                  hubCapR[0].w + (hubCapR[1].w - hubCapR[0].w) * k, r.h };
-    cor(p, p.h / 2, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
-  } else if (sel)
+  if (sel && id != T_HUB_JOR && id != T_HUB_CONQ)
     cor(r, r.h / 2, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
   else if (id == B_SW_PARAR)
     cor(r, r.h / 2, NV_C_STATUS_RED_TINT, a);
@@ -2425,15 +2423,26 @@ static void botao(Item item, const CacaInfo *ci, float a) {
     centro(PAPEL(BODY_L), nome, r, t, a);
 }
 
-// Corpo da tela (tudo menos fundo e relogio), para a vista `v`/segmento `sub`.
-// Chamado 1x no normal e 2x (origem + destino) durante T2/T7.
+static void desenharCabecalhoHub(float a, int ptr) {
+  int vidro = ajustes_vidro();
+  texto(PAPEL(DISPLAY), i18n(famF >= 0 ? FAM[famF].nome : "Jornadas & Conquistas"), 96, 62, 1500, PRI, a);
+  cor((GfxRect){96, 132, 433, 56}, 28, vidro ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
+  // A placa passa sob os dois rotulos. No reduzido, ela assume a aba selecionada.
+  float k = t2Seg.ativo && !t2Seg.red ? f07_c01(t2Seg.atual) : (float)(hubSub == HUB_CONQUISTAS);
+  GfxRect de = hubSegmento[0].r, para = hubSegmento[1].r;
+  GfxRect placa = { de.x + (para.x - de.x) * k, de.y, de.w + (para.w - de.w) * k, de.h };
+  cor(placa, placa.h / 2, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
+  for (size_t i = 0; i < sizeof hubSegmento / sizeof hubSegmento[0]; i++) {
+    Item item = hubSegmento[i];
+    GfxRect r = item.r;
+    botao(item, NULL, a);
+    if (ptr && aberto && !modalNova) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, pt_ativar, item.id, versaoAlvos);
+  }
+}
+
 static void desenharCorpo(float a, int ptr) {
   CacaInfo ci = {0};
   caca_info(jorIdx, &ci);
-  if (view == V_FAM || view == V_DET)
-    a *= detP;                                       // T3: crossfade 120-280 ms (alfa linear)
-  else if (view == V_HUB && hubSub == HUB_CONQUISTAS)
-    a *= 1 - detP;
   if (view == V_BUSCA)
     busca_pessoas(a);
   else if (view == V_FAM)
@@ -2443,8 +2452,6 @@ static void desenharCorpo(float a, int ptr) {
   else if (view == V_JDET)
     detalhe_jornada(a);
   else {
-    texto(PAPEL(DISPLAY), i18n(famF >= 0 ? FAM[famF].nome : "Jornadas & Conquistas"), 96, 62, 1500, PRI, a);
-    cor((GfxRect){96, 132, 433, 56}, 28, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
     if (hubSub == HUB_JORNADAS)
       jornadas(a);
     else
@@ -2454,26 +2461,26 @@ static void desenharCorpo(float a, int ptr) {
   if (modalNova) {
     int n = montar_hub(itens);
     for (int i = 0; i < n; i++)
-      botao(itens[i], &ci, a);
+      if (itens[i].id != T_HUB_JOR && itens[i].id != T_HUB_CONQ) botao(itens[i], &ci, a);
     nova_trilha(a);
   }
   int n = montar(itens);
   for (int i = 0; i < n; i++) {
+    if (itens[i].id == T_HUB_JOR || itens[i].id == T_HUB_CONQ) continue;
     GfxRect r = itens[i].r;
     botao(itens[i], &ci, a);
     if (ptr && aberto) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, pt_ativar, itens[i].id, versaoAlvos);
   }
 }
 
-// Desenha o corpo como se a tela estivesse na vista/segmento de ORIGEM (a logica
-// ja anda a frente; o desenho troca em dip no marco M).
-static void desenharCorpoComo(int v, int sub, float a, float dx) {
+static void desenharVista(int v, int sub, float a, float dx, int cabecalho, int ptr) {
   int v0 = view, s0 = hubSub;
   view = v;
   hubSub = sub;
-  gfx_transformar(0.0f, 0.0f, 1.0f, dx, 0.0f);
-  desenharCorpo(a, 0);
-  gfx_sem_transformar();
+  if (dx != 0.0f) gfx_transformar(0.0f, 0.0f, 1.0f, dx, 0.0f);
+  if (v == V_HUB && cabecalho) desenharCabecalhoHub(a, ptr);
+  desenharCorpo(a, ptr);
+  if (dx != 0.0f) gfx_sem_transformar();
   view = v0;
   hubSub = s0;
 }
@@ -2496,26 +2503,30 @@ void conquistas_desenhar(Uint32 agora) {
     // destino entra x +24->0 em 200 ms expo e alfa 0->1 em 120 ms (.2,.8,.2,1).
     float dir = view == V_BUSCA ? -1.0f : 1.0f;
     if (f07_dip_origem_ativa(&t7Dip)) {
-      desenharCorpoComo(t7ViewDe, t7SubDe, a * f07_dip_alfa_sai(&t7Dip),
-                        red ? 0.0f : dir * 24.0f * f07_curva_saida(f07_jan(t7Dip.ms, 0.0f, 120.0f)));
+      float dx = red ? 0.0f : dir * 24.0f * f07_curva_saida(f07_jan(t7Dip.ms, 0.0f, 120.0f));
+      desenharVista(t7ViewDe, t7SubDe, a * f07_dip_alfa_sai(&t7Dip), dx, 1, 0);
     } else {
       float ent = red ? f07_dip_alfa_ent(&t7Dip) : f07_curva_B(f07_jan(t7Dip.ms, 120.0f, 240.0f));
       float dx = red ? 0.0f : -dir * 24.0f * (1.0f - f07_curva_expo(f07_jan(t7Dip.ms, 120.0f, 320.0f)));
-      gfx_transformar(0.0f, 0.0f, 1.0f, dx, 0.0f);
-      desenharCorpo(a * ent, 0);
-      gfx_sem_transformar();
+      desenharVista(view, hubSub, a * ent, dx, 1, 0);
     }
+  } else if (view == V_FAM || view == V_DET || detP > 0.0f) {
+    int noDetalhe = view == V_FAM || view == V_DET;
+    if (detP < 1.0f)
+      desenharVista(noDetalhe ? detOrigem : view, noDetalhe ? detOrigemSub : hubSub,
+                    a * (1.0f - detP), 0.0f, 1, !noDetalhe);
+    if (detP > 0.0f)
+      desenharVista(noDetalhe ? view : detVista, hubSub, a * detP, 0.0f, 1, noDetalhe);
   } else if (t2Seg.ativo && view == V_HUB && !modalNova && !gfx_transformado()) {
     // T2 Jornadas <-> Conquistas: antigo sai 24 px / alfa 1->0 e novo entra 24 px / alfa 0->1,
     // crossfade 160 ms na janela 60-220 ms, nunca fade do preto.
     float u = f07_seg_u(&t2Seg);
     float dir = hubSub > t2De ? -1.0f : 1.0f;
-    desenharCorpoComo(V_HUB, t2De, a * (1.0f - u), f07_seg_dx_sai(&t2Seg, dir));
-    gfx_transformar(0.0f, 0.0f, 1.0f, f07_seg_dx_ent(&t2Seg, dir), 0.0f);
-    desenharCorpo(a * u, 1);
-    gfx_sem_transformar();
+    desenharVista(V_HUB, t2De, a * (1.0f - u), f07_seg_dx_sai(&t2Seg, dir), 0, 0);
+    desenharVista(V_HUB, hubSub, a * u, f07_seg_dx_ent(&t2Seg, dir), 0, 1);
+    desenharCabecalhoHub(a, 1);
   } else {
-    desenharCorpo(a, 1);
+    desenharVista(view, hubSub, a, 0.0f, 1, 1);
   }
   relogio(1860, 31, 0, alfaRelogio);
   ESCALA_REAL_FIM();
@@ -2549,6 +2560,11 @@ void conquistas_atualizar(float dt, Uint32 agora) {
     int detalhe = view == V_FAM || view == V_DET;
     float topo_ms = red ? F07_REDUZIDO_MS : F07_T01_MS;
     float passo = f07_dt(dt) * 1000.0f;
+    if (detalhe && view != viewPrev) {
+      detVista = view;
+      detOrigem = viewPrev < 0 ? V_HUB : viewPrev;
+      detOrigemSub = hubPrev < 0 ? hubSub : hubPrev;
+    }
     detMs = detalhe ? fminf(topo_ms, detMs + passo) : fmaxf(0.0f, detMs - passo);
     detP = f07_t3_u(detMs, red);
     detG = f07_t3_p(detMs, red);

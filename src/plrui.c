@@ -244,17 +244,20 @@ float plrui_seg(const char *const *rotulos, const int *contagem, int n, float se
   return plrui_seg_ex(rotulos, contagem, n, -1, sel, ed, x, y, a, 0);
 }
 // T2 (Fluxo 07): a PLACA ativa do segmentado desliza 320 ms expo ate o chip novo
-// (reduzido = imediato). Estado por segmento, achado pelo hash dos rotulos + y: as 4
+// (reduzido = imediato). Estado por segmento, achado pelo hash dos rotulos: as 4
 // telas que usam segTexto ganham o deslize sem estado proprio. Uma passada por quadro
 // (anim_quadro_id); sem relogio (testes) vai direto ao alvo.
 typedef struct { unsigned chave, quadro; float pos, de, ms; int para; } SegPlaca;
 static SegPlaca segPlacas[8];
 
-static float segPlacaPos(const char *const *rotulos, int n, float y, int ch) {
-  unsigned h = 2166136261u ^ (unsigned)n ^ ((unsigned)(int)y << 8);
+static float segPlacaPos(const char *const *rotulos, int n, int ch) {
+  unsigned h = 2166136261u ^ (unsigned)n;
   SegPlaca *s = NULL, *velho = &segPlacas[0];
   for (int i = 0; i < n; i++)
-    for (const char *p = rotulos[i]; *p; p++) { h ^= (unsigned char)*p; h *= 16777619u; }
+    for (const unsigned char *p = (const unsigned char *)rotulos[i]; ; p++) {
+      h ^= *p; h *= 16777619u;
+      if (!*p) break;   // separa os rotulos de prefixos concatenados iguais
+    }
   if (!h) h = 1;
   for (int i = 0; i < 8; i++) {
     if (segPlacas[i].chave == h) { s = &segPlacas[i]; break; }
@@ -354,9 +357,10 @@ static float segTexto(const char *const *rotulos, const char *const *contagem, i
   // ao entrar/sair do segmentado; o realce de SELECAO e a placa abaixo.
   // Placa ativa (glass-seg-on / solid-seg-on): UMA so, deslizando entre os chips.
   if (ch >= 0 && ch < n) {
+    float placaPos = segPlacaPos(rotulos, n, ch);
     float placaA = (ch != selI) ? 1.0f : (fEd < 0.5f ? 1.0f : (fEd < 0.995f ? 1.0f - fEd : 0.0f));
     if (placaA > 0.002f) {
-      GfxRect ir = segPilulaRect(w, n, segPlacaPos(rotulos, n, y, ch), x, y);
+      GfxRect ir = segPilulaRect(w, n, placaPos, x, y);
       ir.y = y + SEG_PAD; ir.h = ih;
       if (vid) gfx_cor(ir, 0.5f, 1, 1, 1, 0.14f * placaA * a);
       else gfx_cor(ir, 0.5f, 0.204f, 0.212f, 0.243f, placaA * a);

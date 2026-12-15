@@ -2091,7 +2091,7 @@ void perfilsel_desenhar(Uint32 agora) {
     if (perfisedit_aberto() || t11Ms > 0.5f) {
       // T11: so a fileira se move (-138 px, expo); Add/Continuar/rodape somem em 60-220 ms.
       float dx = f07_t11_dx(t11Ms, reduzida);
-      float al = reduzida ? 1.0f - f07_jan(t11Ms, 0.0f, F07_REDUZIDO_MS) : 1.0f - f07_jan(t11Ms, 60.0f, 220.0f);
+      float al = f07_t11_alfa(t11Ms, reduzida, perfisedit_aberto());
       if (al > 0.003f && !preparando) {
         if (dx > 0.05f) gfx_transformar(0.0f, 0.0f, 1.0f, -dx, 0.0f);
         desenharSeletor(agora, a * al, subida);

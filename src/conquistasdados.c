@@ -10,6 +10,7 @@
 #include <ctype.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 
 // Opcionais quando conquistasdados.c e ligado em testes puros isolados.
@@ -59,7 +60,6 @@ __attribute__((weak)) int caca_trilha(int i, CacaTrilha *saida) { (void)i; (void
 __attribute__((weak)) int caca_achar(int tipo, long alvo, const char *lista) {
   (void)tipo; (void)alvo; (void)lista; return -1;
 }
-__attribute__((weak)) int caca_por_chave(const char *chave) { (void)chave; return -1; }
 __attribute__((weak)) int recomenda_cabecalhos_local(const char **cab, char *aut, size_t na,
                                                      char *via, size_t nv,
                                                      char *perfil, size_t np) {
@@ -72,7 +72,7 @@ __attribute__((weak)) char *rede_baixar_st(const char *url, int segundos,
   return NULL;
 }
 
-static unsigned cqdCompletedGen = 1;
+static atomic_uint cqdCompletedGen = 1;
 static int cacaNivelDe(const CacaInfo *ci);
 #include "dados.h"
 #include "perfis.h"
@@ -89,8 +89,7 @@ static int cacaNivelDe(const CacaInfo *ci);
 
 // Conta (sub do JWT, ate 79 bytes em sessao.c) e perfil. Hex evita caminhos
 // e colisoes por remover caracteres; arquivos antigos sem conta nao migram.
-static const char *arquivo(const char *sufixo) {
-  static char nome[208];
+static void arquivo(char *dst, size_t cap, const char *sufixo) {
   char conta[160];
   const unsigned char *u = (const unsigned char *)sessao_usuario();
   size_t n = 0;
@@ -98,28 +97,68 @@ static const char *arquivo(const char *sufixo) {
     snprintf(conta + n, 3, "%02x", *u++); n += 2;
   }
   conta[n] = 0;
-  snprintf(nome, sizeof nome, "conquistas-%s-p%d%s.txt", n ? conta : "anon", perfis_ativo(), sufixo);
-  return nome;
+  snprintf(dst, cap, "conquistas-%s-p%d%s.txt", n ? conta : "anon", perfis_ativo(), sufixo);
 }
 
-void cqd_carregar(CqEstado *s) {
-  char *txt = dados_ler(arquivo(""));
+// Serializa o ledger e o estado local. As variantes internas recebem o nome
+// pronto e rodam com a trava tomada pela transacao de atualizacao.
+static pthread_mutex_t atuMtx = PTHREAD_MUTEX_INITIALIZER;
+
+static void carregarArquivo(const char *nome, CqEstado *s) {
+  char *txt = dados_ler(nome);
   cqregra_ler(txt, s);
   free(txt);
 }
 
+static int gravarArquivo(const char *nome, const CqEstado *s) {
+  char buf[CQ_MAX * (CQ_CHAVE_MAX + CQ_NOME_MAX + 64)];
+  return cqregra_serializar(s, buf, sizeof buf) && dados_gravar(nome, buf);
+}
+
+void cqd_carregar(CqEstado *s) {
+  char nome[208];
+  arquivo(nome, sizeof nome, "");
+  pthread_mutex_lock(&atuMtx);
+  carregarArquivo(nome, s);
+  pthread_mutex_unlock(&atuMtx);
+}
+
 int cqd_gravar(const CqEstado *s) {
-  static char buf[CQ_MAX * (CQ_CHAVE_MAX + CQ_NOME_MAX + 64)];
-  if (!cqregra_serializar(s, buf, sizeof buf)) return 0;
-  return dados_gravar(arquivo(""), buf);
+  char nome[208];
+  arquivo(nome, sizeof nome, "");
+  pthread_mutex_lock(&atuMtx);
+  int ok = gravarArquivo(nome, s);
+  pthread_mutex_unlock(&atuMtx);
+  return ok;
+}
+
+typedef struct {
+  long long marcaMs, progMs;
+  int historico;
+} PassoLocal;
+
+static void fotografarPassos(const CqTrilha *t, const ProgRegistro *regs, int n, PassoLocal *passos) {
+  for (int i = 0; i < t->n; i++) {
+    PassoLocal *p = &passos[i];
+    p->marcaMs = p->progMs = 0;
+    p->historico = cat_historico_estado_tempo(t->p[i].imdb, "movie", &p->marcaMs);
+    for (int j = 0; j < n; j++) {
+      const ProgRegistro *r = &regs[j];
+      if (!strcmp(r->contentId, t->p[i].imdb) && !strcmp(r->tipo, "movie") &&
+          r->episodio == 0 && r->tocou && r->durSeg >= 120 && r->posSeg >= r->durSeg) {
+        long long ms = r->lastWatchedMs > 0 ? r->lastWatchedMs : 1;
+        if (ms > p->progMs) p->progMs = ms;
+      }
+    }
+  }
 }
 
 // The completion ledger survives resume removal; a later explicit unwatch wins.
-static int ler_passos(const CqTrilha *t, const char *concluido,
-                      unsigned char *visto, long long *fim) {
-  ProgRegistro regs[PROG_MAX];
-  char *txt = dados_ler(arquivo("-completed")), *linha, *ctx;
-  int n = prog_ler(regs, PROG_MAX), vistos = 0;
+static int lerPassosArquivo(const CqTrilha *t, const PassoLocal *passos, const char *nome,
+                            const char *concluido, long long concluidoMs,
+                            unsigned char *visto, long long *fim) {
+  char *txt = dados_ler(nome), *linha, *ctx;
+  int vistos = 0;
   memset(fim, 0, (size_t)t->n * sizeof *fim);
   for (linha = txt ? strtok_r(txt, "\n", &ctx) : NULL; linha; linha = strtok_r(NULL, "\n", &ctx)) {
     char id[24]; long long ms;
@@ -129,21 +168,25 @@ static int ler_passos(const CqTrilha *t, const char *concluido,
   }
   free(txt);
   for (int i = 0; i < t->n; i++) {
-    long long marcaMs = 0;
-    int h = cat_historico_estado_tempo(t->p[i].imdb, "movie", &marcaMs);
-    if (h == 1 && marcaMs > fim[i]) fim[i] = marcaMs;
-    if (concluido && !strcmp(concluido, t->p[i].imdb)) fim[i] = prog_agora_ms();
-    for (int j = 0; j < n; j++) {
-      const ProgRegistro *r = &regs[j];
-      if (!strcmp(r->contentId, t->p[i].imdb) && !strcmp(r->tipo, "movie") &&
-          r->episodio == 0 && r->tocou && r->durSeg >= 120 && r->posSeg >= r->durSeg) {
-        long long ms = r->lastWatchedMs > 0 ? r->lastWatchedMs : 1;
-        if (ms > fim[i]) fim[i] = ms;
-      }
-    }
-    visto[i] = h == 1 || (fim[i] > 0 && (h < 0 || fim[i] > marcaMs));
+    const PassoLocal *p = &passos[i];
+    if (p->historico == 1 && p->marcaMs > fim[i]) fim[i] = p->marcaMs;
+    if (concluido && !strcmp(concluido, t->p[i].imdb) && concluidoMs > fim[i]) fim[i] = concluidoMs;
+    if (p->progMs > fim[i]) fim[i] = p->progMs;
+    visto[i] = p->historico == 1 || (fim[i] > 0 && (p->historico < 0 || fim[i] > p->marcaMs));
     vistos += visto[i];
   }
+  return vistos;
+}
+
+static int ler_passos(const CqTrilha *t, unsigned char *visto, long long *fim) {
+  PassoLocal passos[CQ_TRILHA_MAX];
+  ProgRegistro regs[PROG_MAX];
+  char nome[208];
+  fotografarPassos(t, regs, prog_ler(regs, PROG_MAX), passos);
+  arquivo(nome, sizeof nome, "-completed");
+  pthread_mutex_lock(&atuMtx);
+  int vistos = lerPassosArquivo(t, passos, nome, NULL, 0, visto, fim);
+  pthread_mutex_unlock(&atuMtx);
   return vistos;
 }
 
@@ -171,45 +214,79 @@ static int cacaNivelDe(const CacaInfo *ci) {
   return dg > nv ? dg : nv;
 }
 
-// atualizar() le/grava varios arquivos e pode rodar na thread da Celebracao (gatilho de 95% no
-// player, app.c): uma de cada vez, nunca duas em paralelo.
-static pthread_mutex_t atuMtx = PTHREAD_MUTEX_INITIALIZER;
-static void atualizarSemTrava(const char *concluido);
-static void atualizar(const char *concluido) {
-  pthread_mutex_lock(&atuMtx);
-  atualizarSemTrava(concluido);
-  pthread_mutex_unlock(&atuMtx);
+struct CqdLocal {
+  char estado[208], ledger[208], imdb[32];
+  long long concluidoMs;
+  PassoLocal passos[sizeof TRILHAS_G / sizeof TRILHAS_G[0]][CQ_TRILHA_MAX];
+  CacaInfo cacas[CACA_MAX];
+  int nCacas;
+};
+
+static void fotografarLocal(CqdLocal *local, const char *id) {
+  ProgRegistro regs[PROG_MAX];
+  int n = prog_ler(regs, PROG_MAX);
+  arquivo(local->estado, sizeof local->estado, "");
+  arquivo(local->ledger, sizeof local->ledger, "-completed");
+  snprintf(local->imdb, sizeof local->imdb, "%s", id ? id : "");
+  local->concluidoMs = local->imdb[0] ? prog_agora_ms() : 0;
+  local->nCacas = 0;
+  int cn = caca_n();
+  for (int i = 0; i < cn && local->nCacas < CACA_MAX; i++)
+    if (caca_info(i, &local->cacas[local->nCacas])) local->nCacas++;
+  for (int ti = 0; ti < TRILHAS_G_N; ti++) {
+    const CqTrilha *t = &TRILHAS_G[ti];
+    if (t->n <= CQ_TRILHA_MAX) fotografarPassos(t, regs, n, local->passos[ti]);
+  }
 }
-static void atualizarSemTrava(const char *concluido) {
+
+CqdLocal *cqd_local_fotografar(const char *id) {
+  if (!ajustes_conquistas()) return NULL;
+  CqdLocal *local = malloc(sizeof *local);
+  if (local) fotografarLocal(local, id);
+  return local;
+}
+
+int cqd_local_ativo(const CqdLocal *local) {
+  char nome[208];
+  arquivo(nome, sizeof nome, "");
+  return !strcmp(nome, local->estado);
+}
+
+static void atualizarSemTrava(const CqdLocal *local, const char *concluido) {
   CqEstado s, antes;
   char buf[16384];
   size_t off = 0;
-  if (!ajustes_conquistas()) return;
-  cqd_carregar(&s); antes = s; buf[0] = 0;
+  carregarArquivo(local->estado, &s);
+  antes = s;
+  buf[0] = 0;
   for (int ti = 0; ti < TRILHAS_G_N; ti++) {
     const CqTrilha *t = &TRILHAS_G[ti];
     long long fim[CQ_TRILHA_MAX];
     unsigned char visto[CQ_TRILHA_MAX];
     char chave[CQ_CHAVE_MAX + 1];
     if (t->n > CQ_TRILHA_MAX) continue;
-    int vistos = ler_passos(t, concluido, visto, fim);
+    int vistos = lerPassosArquivo(t, local->passos[ti], local->ledger,
+                                  concluido, local->concluidoMs, visto, fim);
     for (int i = 0; i < t->n; i++) if (fim[i]) {
       int n = snprintf(buf + off, sizeof buf - off, "%s %lld\n", t->p[i].imdb, fim[i]);
       if (n < 0 || (size_t)n >= sizeof buf - off) return;
       off += (size_t)n;
     }
     snprintf(chave, sizeof chave, "trilha:%s", t->id);
-    int cac = caca_por_chave(chave);
     int nivel = cqregra_nivel(vistos, t->n, 0);
-    if (cac >= 0) {
-      CacaInfo ci;
-      if (caca_info(cac, &ci) && ci.total > 0) {
-        if (ci.vistos > vistos && ci.total == t->n) vistos = ci.vistos;
-        int nvc = cacaNivelDe(&ci);
+    int cac = 0;
+    for (int i = 0; i < local->nCacas; i++) {
+      const CacaInfo *ci = &local->cacas[i];
+      if (ci->tipo != CACA_TRILHA || strcmp(ci->lista, t->id)) continue;
+      cac = 1;
+      if (ci->total > 0) {
+        if (ci->vistos > vistos && ci->total == t->n) vistos = ci->vistos;
+        int nvc = cacaNivelDe(ci);
         if (nvc > nivel) nivel = nvc;
       }
+      break;
     }
-    if (!vistos && cac < 0 && !cqregra_buscar(&s, chave)) continue;
+    if (!vistos && !cac && !cqregra_buscar(&s, chave)) continue;
     const char *nome = ti == 0 ? "Os vencedores do Oscar de Melhor Filme" : t->nome;
     int subiu = cqregra_registrar(&s, chave, CQ_FAM_PREMIO, nome,
                       nivel, vistos, t->n, (long)time(NULL));
@@ -217,41 +294,44 @@ static void atualizarSemTrava(const char *concluido) {
       for (int i = 0; i < s.n; i++)
         if (!strcmp(s.e[i].chave, chave)) s.e[i].avisado = s.e[i].nivel;
   }
-  {
-    int cn = caca_n();
-    for (int ciIdx = 0; ciIdx < cn; ciIdx++) {
-      CacaInfo ci;
-      char chave[96], nome[96];
-      int fam, nivel, subiu;
-      if (!caca_info(ciIdx, &ci) || ci.total <= 0) continue;
-      caca_chave(ci.tipo, ci.alvo, ci.lista, chave, sizeof chave);
-      if (!chave[0] || !strcmp(chave, "?")) continue;
-      if (cqd_trilha_buscar(chave)) continue;
-      fam = cacaFamiliaDe(ci.tipo, chave);
-      nivel = cacaNivelDe(&ci);
-      snprintf(nome, sizeof nome, "%s", ci.nome[0] ? ci.nome : chave);
-      subiu = cqregra_registrar(&s, chave, fam, nome, nivel,
-                                ci.vistos, ci.total, (long)time(NULL));
-      if ((!concluido || !(ci.flags & CACA_F_SEMEADA)) && subiu > 0)
-        for (int i = 0; i < s.n; i++)
-          if (!strcmp(s.e[i].chave, chave)) s.e[i].avisado = s.e[i].nivel;
-    }
+  for (int ciIdx = 0; ciIdx < local->nCacas; ciIdx++) {
+    const CacaInfo *ci = &local->cacas[ciIdx];
+    char chave[96], nome[96];
+    if (ci->total <= 0) continue;
+    caca_chave(ci->tipo, ci->alvo, ci->lista, chave, sizeof chave);
+    if (!chave[0] || !strcmp(chave, "?") || cqd_trilha_buscar(chave)) continue;
+    int fam = cacaFamiliaDe(ci->tipo, chave);
+    int nivel = cacaNivelDe(ci);
+    snprintf(nome, sizeof nome, "%s", ci->nome[0] ? ci->nome : chave);
+    int subiu = cqregra_registrar(&s, chave, fam, nome, nivel,
+                                 ci->vistos, ci->total, (long)time(NULL));
+    if ((!concluido || !(ci->flags & CACA_F_SEMEADA)) && subiu > 0)
+      for (int i = 0; i < s.n; i++)
+        if (!strcmp(s.e[i].chave, chave)) s.e[i].avisado = s.e[i].nivel;
   }
-  char *antigo = dados_ler(arquivo("-completed"));
+  char *antigo = dados_ler(local->ledger);
   if ((antigo && strcmp(antigo, buf)) || (!antigo && off)) {
-    dados_gravar(arquivo("-completed"), buf);
-    cqdCompletedGen++;
+    if (dados_gravar(local->ledger, buf)) atomic_fetch_add(&cqdCompletedGen, 1);
   }
   free(antigo);
-  if (memcmp(&s, &antes, sizeof s)) cqd_gravar(&s);
+  if (memcmp(&s, &antes, sizeof s)) gravarArquivo(local->estado, &s);
 }
 
-void cqd_atualizar_local(void) { atualizar(NULL); }
+void cqd_local_atualizar(const CqdLocal *local) {
+  pthread_mutex_lock(&atuMtx);
+  // Baseline antes de gravar o progresso desta sessao: importar nao avisa.
+  atualizarSemTrava(local, NULL);
+  if (local->imdb[0]) atualizarSemTrava(local, local->imdb);
+  pthread_mutex_unlock(&atuMtx);
+}
+
+void cqd_atualizar_local(void) { cqd_concluir_local(NULL); }
 
 void cqd_concluir_local(const char *id) {
-  // Baseline antes de gravar o progresso desta sessao: importar nao avisa.
-  atualizar(NULL);
-  if (id && *id) atualizar(id);
+  if (!ajustes_conquistas()) return;
+  CqdLocal local;
+  fotografarLocal(&local, id);
+  cqd_local_atualizar(&local);
 }
 
 // ------------------------------- servidor & mapa ----------------------------
@@ -588,7 +668,7 @@ static void srvAdopt(void) {
   char *pend = NULL;
   char pendArq[216] = "";
   int pendMatch = 0;
-  if (u && u[0]) snprintf(dono, sizeof dono, "%s", arquivo(""));
+  if (u && u[0]) arquivo(dono, sizeof dono, "");
   pthread_mutex_lock(&srvMtx);
   if (srvPendJson) {
     if (dono[0] && !strcmp(srvPendDono, dono)) {
@@ -617,7 +697,9 @@ static void srvAdopt(void) {
     snprintf(srvDono, sizeof srvDono, "%s", dono);
     if (mudou) memset(&srvCache, 0, sizeof srvCache);
     if (dono[0]) {
-      char *disk = dados_ler(arquivo("-srv"));
+      char arq[216];
+      arquivo(arq, sizeof arq, "-srv");
+      char *disk = dados_ler(arq);
       if (disk) { srvParseJson(disk); free(disk); srvSeq++; }
     }
     if (mudou) srvSeq++;
@@ -661,8 +743,8 @@ void cqd_sincronizar_servidor(void) {
   const char *u = sessao_usuario();
   if (!u || !u[0]) return;
   char dono[208], arq[216];
-  snprintf(dono, sizeof dono, "%s", arquivo(""));
-  snprintf(arq, sizeof arq, "%s", arquivo("-srv"));
+  arquivo(dono, sizeof dono, "");
+  arquivo(arq, sizeof arq, "-srv");
   time_t agora = time(NULL);
   SrvJob *j;
   const char *cab[4];
@@ -850,16 +932,18 @@ void cqd_mapa(CqMapa *m) {
   memset(m, 0, sizeof *m);
   srvAdopt();
 
-  const char *dono = arquivo("");
+  char dono[208];
+  arquivo(dono, sizeof dono, "");
   int pf = perfis_ativo();
   if (pf < 0) pf = 0;
   unsigned diGen = diario_geracao(pf);
   unsigned catRev = cat_revisao_itens();
+  unsigned compGen = atomic_load(&cqdCompletedGen);
   unsigned long long histGen = cat_historico_geracao();
 
   if (cacheValido && !strcmp(cacheDono, dono) && cachePf == pf &&
       cacheDiGen == diGen && cacheCatRev == catRev && cacheHistGen == histGen &&
-      cacheSrvSeq == srvSeq && cacheCompGen == cqdCompletedGen) {
+      cacheSrvSeq == srvSeq && cacheCompGen == compGen) {
     *m = cache;
     return;
   }
@@ -890,7 +974,7 @@ void cqd_mapa(CqMapa *m) {
     unsigned char visto[CQ_TRILHA_MAX];
     long long fim[CQ_TRILHA_MAX];
     if (t->n > CQ_TRILHA_MAX) continue;
-    ler_passos(t, NULL, visto, fim);
+    ler_passos(t, visto, fim);
     for (int j = 0; j < t->n; j++) {
       if (!visto[j] || !t->p[j].imdb[0]) continue;
       if (seen && mapaRegSeen(seen, &nSeen, t->p[j].imdb)) continue;
@@ -930,7 +1014,7 @@ void cqd_mapa(CqMapa *m) {
   cacheCatRev = catRev;
   cacheHistGen = histGen;
   cacheSrvSeq = srvSeq;
-  cacheCompGen = cqdCompletedGen;
+  cacheCompGen = compGen;
 }
 
 static int contemSemCaso(const char *palheiro, const char *agulha) {
@@ -955,7 +1039,7 @@ int cqd_sugestoes_diario(CqSugestao *dst, int max) {
     int v = 0;
     if (caca_achar(CACA_TRILHA, 0, t->id) >= 0) continue;
     if (t->n <= CQ_TRILHA_MAX) {
-      v = ler_passos(t, NULL, visto, fim);
+      v = ler_passos(t, visto, fim);
       for (int k = 0; k < t->n; k++) {
         DiarioTitulo dt;
         if (!visto[k] && t->p[k].imdb[0] && diario_titulo(pf, t->p[k].imdb, &dt)) v++;
@@ -1043,7 +1127,7 @@ const CqTrilha *cqd_trilha_buscar(const char *chave) {
 int cqd_trilha_vistos(const CqTrilha *t, unsigned char *visto, int max) {
   long long fim[CQ_TRILHA_MAX];
   if (!t || !visto || t->n > CQ_TRILHA_MAX || t->n > max) return 0;
-  ler_passos(t, NULL, visto, fim);
+  ler_passos(t, visto, fim);
   return t->n;
 }
 

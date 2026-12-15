@@ -9181,25 +9181,28 @@ static int abrirFolhaManualSeNextFalhou(int eraNextManual) {
 // continua sendo player_saiu_visto() -> conquistas_aviso_armar(); como o armar
 // consome o pendente, os dois caminhos nunca duplicam. A celebracao desenha acima
 // do video (app_desenhar) e respeita y <= 1000 (barra do player).
-// cqd_concluir_local le varios arquivos (historico, progresso, completed): NUNCA na thread do
-// quadro durante o video. Roda numa thread destacada (uma por vez); o quadro so arma a
-// celebracao depois, com o estado pequeno ja pronto (conquistas_aviso_armar_pronto).
-static atomic_int celTarefa;          // 0 ociosa, 1 rodando, 2 pronta
-static char celTarefaImdb[32];
+// O fio principal fotografa o perfil e o progresso. A tarefa persiste as conquistas
+// fora do quadro durante o video e e recolhida antes de armar o aviso ou de sair.
+static atomic_int celTarefa;          // 0 livre, 1 rodando, 2 pronta para join
+static pthread_t celTarefaTid;
+static CqdLocal *celTarefaDados;
 static void *celTarefaFio(void *u) {
-  (void)u;
-  if (celTarefaImdb[0]) cqd_concluir_local(celTarefaImdb);
-  else cqd_atualizar_local();
+  cqd_local_atualizar(u);
   atomic_store(&celTarefa, 2);
   return NULL;
+}
+static void celTarefaColher(int avisar) {
+  pthread_join(celTarefaTid, NULL);
+  int mesmoPerfil = avisar && cqd_local_ativo(celTarefaDados);
+  free(celTarefaDados);
+  celTarefaDados = NULL;
+  atomic_store(&celTarefa, 0);
+  if (mesmoPerfil) conquistas_aviso_armar_pronto();
 }
 static void celebracaoNoPlayer(void) {
   static int disparado;
   static int indiceSessao = -2;
-  if (atomic_load(&celTarefa) == 2) {                // a thread terminou: arma (leve) no quadro
-    atomic_store(&celTarefa, 0);
-    conquistas_aviso_armar_pronto();
-  }
+  if (atomic_load(&celTarefa) == 2) celTarefaColher(1);
   if (!player_visivel() || player_eh_canal()) { disparado = 0; indiceSessao = -2; return; }
   {
     int idx = player_indice();
@@ -9212,12 +9215,14 @@ static void celebracaoNoPlayer(void) {
       const CatItem *ci = idx >= 0 ? cat_item(idx) : NULL;
       disparado = 1;
       if (atomic_load(&celTarefa) == 0) {
-        pthread_t t;
-        snprintf(celTarefaImdb, sizeof celTarefaImdb, "%s",
-                 (ci && ci->imdb[0] && strcmp(ci->tipo, "series")) ? ci->imdb : "");
+        celTarefaDados = cqd_local_fotografar(ci && strcmp(ci->tipo, "series") ? ci->imdb : NULL);
+        if (!celTarefaDados) return;
         atomic_store(&celTarefa, 1);
-        if (pthread_create(&t, NULL, celTarefaFio, NULL) == 0) pthread_detach(t);
-        else atomic_store(&celTarefa, 0);          // sem thread: o fallback de saida do player arma
+        if (pthread_create(&celTarefaTid, NULL, celTarefaFio, celTarefaDados) != 0) {
+          free(celTarefaDados);
+          celTarefaDados = NULL;
+          atomic_store(&celTarefa, 0);          // o fallback de saida do player arma
+        }
       }
     }
   }
@@ -12739,6 +12744,7 @@ int app_central_pode(void) {
 }
 
 void app_encerrar(void) {
+  if (atomic_load(&celTarefa) != 0) celTarefaColher(0);
   esportes_cancelar();
   avisos_encerrar();   // saida limpa: apaga a marca de sessao viva
   diario_gravar_agora();

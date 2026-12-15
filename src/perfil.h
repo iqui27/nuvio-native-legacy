@@ -115,6 +115,7 @@ void perfil_mes_selecionado(int *ano, int *mes);
 void perfil_definir_sync_epoch(long long epoch);
 
 #ifdef NV_PERFIL_TEST
+void perfil_teste_t01_avancar(float dt);
 void perfil_teste_definir_agora_ms(Uint32 agoraMs, long long epochAgora);
 void perfil_teste_estado_t9(PerfilEstado est, const char *msg, int carregando, Uint32 inicioCargaMs);
 void perfil_teste_abrir_mapa(int abrir);

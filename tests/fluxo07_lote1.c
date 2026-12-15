@@ -209,9 +209,10 @@ int trava_membro_do_perfil(const Trava *tv, int perfil) { (void)tv; (void)perfil
 const Trava *trava_i(int i) { (void)i; return NULL; }
 const TravaPerfil *trava_perfil_indice(int indice) { (void)indice; return NULL; }
 static int gTravaAberta;
+static int gTravaAtualizacoes;
 void travaui_perfil_entrar(void) { gTravaAberta = 1; }
 int travaui_perfil_evento(const SDL_Event *e) { (void)e; return gTravaAberta; }
-void travaui_perfil_atualizar(float dt) { (void)dt; }
+void travaui_perfil_atualizar(float dt) { (void)dt; gTravaAtualizacoes++; }
 void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
   (void)x; (void)y; (void)w; (void)h; (void)a;
 }
@@ -223,10 +224,12 @@ int companion_dispositivos(CompDispositivo *out, int max) {
   return n;
 }
 static int gCompAberta;
+static int gCompDesenhos, gRecorteAtivo;
 int companionui_aberta(void) { return gCompAberta; }
 void companionui_abrir_gerenciar(void) { gCompAberta = 1; }
+void companionui_fechar(void) { gCompAberta = 0; }
 void companionui_atualizar(float dt, Uint32 agora) { (void)dt; (void)agora; }
-void companionui_desenhar(Uint32 agora) { (void)agora; }
+void companionui_desenhar(Uint32 agora) { (void)agora; assert(!gRecorteAtivo); gCompDesenhos++; }
 int companionui_evento(const SDL_Event *e) { (void)e; return 0; }
 
 void cqd_carregar(CqEstado *s) { gCqdCarregarChamadas++; memset(s, 0, sizeof *s); }
@@ -264,8 +267,8 @@ void gfx_anel_fora(GfxRect p, float r, float f, float e, float cr, float cg, flo
 }
 void gfx_girar(float rad, float cx, float cy) { (void)rad; (void)cx; (void)cy; gSpinDraws++; }
 void gfx_sem_girar(void) {}
-void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
-void gfx_sem_recorte(void) {}
+void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; gRecorteAtivo = 1; }
+void gfx_sem_recorte(void) { gRecorteAtivo = 0; }
 
 GLuint tex_obter_larg(const char *caminho, float largLayout) { (void)caminho; (void)largLayout; return 1u; }
 float tex_aspecto(const char *caminho) { (void)caminho; return 0.67f; }
@@ -884,6 +887,16 @@ static void testeF07T01QuatroPortas(void) {
   gSessaoLogada = 1;
   gPerfilInfantil = 0;
 
+  // A ultima passada da ida zera dir. Mesmo nesse quadro, a rota pendente sai uma vez.
+  perfil_focar_chave("porta:diario");
+  tecla(SDLK_RETURN);
+  for (int i = 0; i < 5; i++) perfil_teste_t01_avancar(0.09f);
+  assert(perfil_pediu_diario() == 0 && perfil_t01_ativo());
+  perfil_atualizar(0.06f, 1050u);
+  assert(perfil_pediu_diario() == 1 && perfil_pediu_diario() == 0);
+  for (int i = 0; i < 80; i++) perfil_atualizar(0.008f, 1060u + (Uint32)i);
+  assert(!perfil_t01_visivel());
+
   // Fila de 1: D-pad antes do marco M fica guardado (o ultimo vence) e sai UMA vez, depois de M.
   perfil_atualizar(0.016f, 1000u);
   perfil_focar_chave("porta:diario");
@@ -908,6 +921,16 @@ static void testeF07T01QuatroPortas(void) {
   // Travas: morph + conteudo da Trilha B dentro da pagina; entra no marco M
   perfil_focar_chave("porta:travas");
   tecla(SDLK_RETURN);
+  for (int i = 0; i < 20; i++) perfil_atualizar(0.008f, 3800u + (Uint32)i);
+  assert(perfil_t01_ativo() && gTravaAberta);
+  tecla(SDLK_ESCAPE);                                       // Back depois de M, antes de 500 ms
+  int travaAntes = gTravaAtualizacoes;
+  for (int i = 0; i < 80; i++) perfil_atualizar(0.008f, 3900u + (Uint32)i);
+  assert(!perfil_t01_visivel() && gTravaAtualizacoes == travaAntes);
+  gTravaAberta = 0;
+
+  perfil_focar_chave("porta:travas");
+  tecla(SDLK_RETURN);
   assert(perfil_t01_ativo() == 1 && gTravaAberta == 0);
   tecla(SDLK_RIGHT);                                         // vai para a fila
   for (int i = 0; i < 20; i++) perfil_atualizar(0.008f, 4000u + (Uint32)i);   // 160 ms
@@ -926,11 +949,22 @@ static void testeF07T01QuatroPortas(void) {
   // Celulares logado: morph + painel proprio abre no marco M; sem login = Login direto, sem morph
   perfil_focar_chave("porta:celulares");
   tecla(SDLK_RETURN);
+  for (int i = 0; i < 20; i++) perfil_atualizar(0.008f, 5600u + (Uint32)i);
+  assert(perfil_t01_ativo() && gCompAberta);
+  tecla(SDLK_ESCAPE);
+  assert(!gCompAberta);
+  for (int i = 0; i < 80; i++) perfil_atualizar(0.008f, 5700u + (Uint32)i);
+  assert(!perfil_t01_visivel() && !gCompAberta);
+
+  perfil_focar_chave("porta:celulares");
+  tecla(SDLK_RETURN);
   assert(perfil_t01_ativo() == 1 && gCompAberta == 0);
   for (int i = 0; i < 20; i++) perfil_atualizar(0.008f, 6000u + (Uint32)i);
   assert(gCompAberta == 1);
   limparQuadro();
+  int compAntes = gCompDesenhos;
   perfil_desenhar(6200u);
+  assert(gCompDesenhos == compAntes + 1);
   for (int i = 0; i < 60; i++) perfil_atualizar(0.008f, 6300u + (Uint32)i);
   gCompAberta = 0;                                           // painel fechou
   perfil_atualizar(0.008f, 7000u);

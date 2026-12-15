@@ -278,6 +278,15 @@ static void t04_input_e_fecho(void) {
   CHECK(travaui_aberta());
   anda(2.0f);
   CHECK(!travaui_aberta() && !travaui_transicao_ativa());
+  // Uma acao solta o input na hora, mas o fantasma da Pergunta ainda cobre a Ilha.
+  CHECK(travaui_abrir_espera_ep(0, 1, 3));
+  anda(100.0f); anda(100.0f); anda(100.0f); anda(100.0f);
+  fechar();
+  CHECK(!travaui_aberta() && esp.fantasma && travaui_cobre_ilha() == 1);
+  anda(90.0f);
+  CHECK(travaui_cobre_ilha() == 1);
+  anda(100.0f);
+  CHECK(travaui_cobre_ilha() == 0);
   // 3) Back ANTES de M cancela a abertura e limpa a fila.
   CHECK(travaui_abrir_espera_ep(0, 1, 3));
   anda(10.0f);

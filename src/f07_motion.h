@@ -298,6 +298,10 @@ static inline float f07_shake_x(float t) {
 static inline float f07_t11_dx(float ms, int red) {
   return red ? 0.0f : 138.0f * f07_curva_expo(f07_jan(ms, 0.0f, 320.0f));
 }
+static inline float f07_t11_alfa(float ms, int red, int gerenciando) {
+  if (red) return 1.0f - f07_jan(ms, 0.0f, F07_REDUZIDO_MS);
+  return 1.0f - f07_jan(ms, 60.0f, gerenciando ? 220.0f : 320.0f);
+}
 
 // ---------------------------------------------------- T9 estados de dados
 #define F07_T9_LIMIAR_MS 200u
