@@ -796,6 +796,11 @@ void senseui_abrir_frase(const char *frase) {
   if (frase && frase[0]) submeterFrase(frase);
 }
 
+void senseui_perguntas_dock(void) {
+  senseui_abrir_frase("Me ajuda a escolher?");
+  daDock = 1;
+}
+
 void senseui_abrir_pedido(SensePedidoLocal pedido) {
   senseui_abrir(0);
   pararVozSeAtiva();
@@ -1987,15 +1992,30 @@ void senseui_evento(const SDL_Event *e) {
     return;
   }
 
+  // O7: pergunta local nao e uma resposta para reabrir pela ilha.
+  // Backspace continua editando quando o campo tem foco.
+  if (nv_tecla_voltar(e) && S.est == SENSE_EST_PRONTO && cenaGuiada() &&
+      !(k == SDLK_BACKSPACE && S.frase[0] && S.foco >= 0 &&
+        S.foco < S.nTargs && S.targs[S.foco].tipo == TARG_INPUT)) {
+    if (e->key.repeat) return;
+    if (senseacao_guiada_pode_voltar()) {
+      pedirGuiada("escolha guiada|voltar");
+      return;
+    }
+    voltarDock = daDock;
+    recolhida = 0;
+    duracaoA = .24f;
+    senseui_fechar();
+    senseacao_limpar();
+    if (voltarDock) S.alpha = 0;
+    return;
+  }
+
   if (k == SDLK_BACKSPACE && S.frase[0]) {
     if (S.est != SENSE_EST_PENSANDO) apagarUltimoCharUtf8(S.frase);
     return;
   }
 
-  if (nv_tecla_voltar(e) && cenaGuiada() && S.est == SENSE_EST_PRONTO && senseacao_guiada_pode_voltar()) {
-    pedirGuiada("escolha guiada|voltar");   /* O7: Voltar recupera a pergunta anterior */
-    return;
-  }
   if (nv_tecla_voltar(e)) {
     voltarDock = daDock && S.est == SENSE_EST_LIVRE && S.aberta;
     recolhida = S.est == SENSE_EST_PENSANDO || S.est == SENSE_EST_PRONTO || S.est == SENSE_EST_ERRO;

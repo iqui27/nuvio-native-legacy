@@ -10129,8 +10129,12 @@ void app_atualizar(float dt, Uint32 agora) {
         spainel_recolher_sense();
         senseui_abrir_dock();
       } else if (sAcao == SP_SENSE_PERGUNTAS) {
-        /* O7: a escolha guiada abre no overlay do Sense, sobre a origem */
-        app_abrir_sense("Me ajuda a escolher?", 0);
+        if (app_central_pode()) {
+          if (central_aberta()) central_fechar();
+          senseui_perguntas_dock();
+        } else {
+          spainel_voltar_titulo();
+        }
       } else if (sAcao == SP_SENSE_VER_MAIS) {
         trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
         explorar_abrir_sense(EX_SENSE_ACHAR, sArg);

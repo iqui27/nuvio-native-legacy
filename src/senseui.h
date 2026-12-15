@@ -14,6 +14,7 @@
 
 void senseui_abrir(int iniciarOuvindo);
 void senseui_abrir_dock(void);
+void senseui_perguntas_dock(void);
 void senseui_revelar_dock(float alfa);
 int senseui_voltou_dock(void);
 // I1/I2: o estado do pedido recolhido para a pilula do relogio (0 nada,
