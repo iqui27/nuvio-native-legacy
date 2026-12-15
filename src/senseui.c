@@ -1198,7 +1198,21 @@ static void construirTargets(float dt) {
       int pagTot = senseacao_pagina_total();
       int temBarra = 0;
       if (senseacao_escolha5_ativo() || senseacao_tv_ativo() || senseacao_mix_ativo()) {
-        if (pagTot > 1) {
+        if (pagTot > 1 && senseacao_escolha5_ativo()) {
+          /* SENSE.md 8: na Escolha 5 a direcao indisponivel some */
+          int pag = senseacao_pagina_atual();
+          if (pag > 0) {
+            float w = pillLarguraTxt(FT_SENSE_PAG_ANTERIOR, 1, 0, 1, 120.0f, 240.0f);
+            addTarget(TARG_PAG_ANT, rowBar, 0, (GfxRect){ px, py, w, 48.0f }, NULL);
+            px += w + 12.0f;
+          }
+          if (pag + 1 < pagTot) {
+            float w2 = pillLarguraTxt(FT_SENSE_PAG_SEGUINTE, 1, 0, 1, 110.0f, 240.0f);
+            addTarget(TARG_PAG_PROX, rowBar, 1, (GfxRect){ px, py, w2, 48.0f }, NULL);
+            px += w2 + 12.0f;
+          }
+          temBarra = 1;
+        } else if (pagTot > 1) {
           float w = pillLarguraTxt(FT_SENSE_PAG_ANTERIOR, 1, 0, 1, 120.0f, 240.0f);
           addTarget(TARG_PAG_ANT, rowBar, 0, (GfxRect){ px, py + (senseacao_tv_ativo() ? 4.0f : 0.0f), w, senseacao_mix_ativo() ? SUIP_PILL_H : 48.0f }, NULL);
           px += w + 12.0f;
@@ -1234,8 +1248,9 @@ static void construirTargets(float dt) {
         int cnt0 = senseacao_escolha5_contagem();
         if (cnt0 == 5) snprintf(finBuf, sizeof finBuf, "%s", i18n("Concluir escolha"));
         else snprintf(finBuf, sizeof finBuf, i18n("Concluir · %d de 5"), cnt0);
-        float w = pillLarguraTxt(finBuf, 0, cnt0 == 5, cnt0 == 5, 130.0f, 340.0f);
+        float w = pillLarguraTxt(finBuf, 0, cnt0 == 5, 1, 130.0f, 340.0f);
         px += 232.0f;   /* QktOE: barra de 208 + 24 */
+        if (cnt0 == 5) px = SUI_X + SUI_W - SUI_PAD_BASE - w;   /* lPgMf: completo, a direita */
         addTarget(TARG_E5_CONCLUIR, rowBar, 0, (GfxRect){ px, py, w, SUIP_PILL_H }, NULL);
         px += w + 16.0f;
         temBarra = 1;
@@ -2459,6 +2474,10 @@ static void desenharPaginaAoLadoTitulo(float a) {
   snprintf(pagBuf, sizeof pagBuf, i18n("%d de %d"),
            senseacao_pagina_atual() + 1, pagTot);
   TxtLinha pt = txt_linha_bruta(TXT_PAPEL_CAPTION, pagBuf, GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
+  if (senseacao_escolha5_ativo()) {   /* QktOE: "2 de 3" encostado a direita na linha do titulo */
+    txt_desenhar_alpha(pt, SUI_X + SUI_W - SUI_PAD_BASE - (float)pt.w, SUI_CONT_Y + 0.0f, a);
+    return;
+  }
   if (senseacao_mix_ativo()) {
     for (int i = 0; i < S.nTargs; i++)
       if (S.targs[i].tipo == TARG_PAG_PROX) {
@@ -2660,9 +2679,15 @@ static void desenharCenaEscolha5(const SenseBloco *bl, float curY, float a) {
               0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, f * a);
     if (tex) gfx_rect(post, tex, GFX_CARD, f, 0.0f, 0.0f, normR(16.0f, post.h), 1.0f, 1, 1, a);
     else gfx_cor(post, normR(16.0f, post.h), GFX_TOK_RGB(NV_C_SOLID_INFO), 0.92f * a);
-    if (sel) gfx_anel(post, normR(16.0f, post.h), 2.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
-    else if (f > 0.05f && ajustes_vidro_contorno()) gfx_anel(post, normR(16.0f, post.h), 3.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), f * a);
+    /* O3-04..06 (SENSE.md 8): a marca e o ✓ branco de 24 no canto da capa;
+       o aro claro e so o foco (com Contorno do vidro). */
+    if (f > 0.05f && ajustes_vidro_contorno()) gfx_anel_fora(post, normR(16.0f, post.h), 3.0f, 4.0f, 1, 1, 1, f * a);
     else gfx_anel(post, normR(16.0f, post.h), 1.0f, 1, 1, 1, 0.133f * a);
+    if (sel) {
+      GfxRect ck = { post.x + post.w - 32.0f, post.y + 8.0f, 24.0f, 24.0f };
+      gfx_cor(ck, 0.5f, 1, 1, 1, a);
+      gfx_icone((GfxRect){ ck.x + 5.0f, ck.y + 5.0f, 14.0f, 14.0f }, "aj_check", 0x10 / 255.0f, 0x18 / 255.0f, 0x27 / 255.0f, a);
+    }
     txt_bloco_corta_bruto(TXT_PAPEL_BODY, st->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY),
                           t->r.x, t->r.y + 244.0f, t->r.w, 25.0f, a, 2);
     registrarAlvoRecorte(i, t->r);
@@ -3709,19 +3734,21 @@ void senseui_desenhar(Uint32 agora) {
         if (pronto5) snprintf(finBuf, sizeof finBuf, "%s", i18n("Concluir escolha"));
         else snprintf(finBuf, sizeof finBuf, i18n("Concluir · %d de 5"), cnt5);
         if (!pronto5 && f <= 0.05f) {
-          desenharPilhaVidroIco(t->r, finBuf, 0, 0.0f, a * 0.45f, 0, 0, NULL);
+          desenharPilhaVidroIco(t->r, finBuf, 0, 0.0f, a * 0.45f, 0, 0, "aj_check");
         } else {
-          desenharPilhaVidroIco(t->r, finBuf, 0, f, a, pronto5, 0, pronto5 ? "aj_check" : NULL);
+          desenharPilhaVidroIco(t->r, finBuf, 0, f, a, pronto5, 0, "aj_check");
         }
         {
-          float bw = 208.0f;   /* QktOE: trilha de 208 */
+          /* fE6E9/lPgMf: cinco segmentos (36 x 6, vao 8; completos, 88), um
+             por ID marcado, lilas #A4BBFF; o resto #3A4056. */
+          float bw = pronto5 ? 460.0f : 208.0f;
           float bx = SUI_X + SUI_PAD_X;
           float by = t->r.y + SUIP_PILL_H * 0.5f - 3.0f;
-          GfxRect trilha = { bx, by, bw, 6.0f };
-          corTok(trilha, 0.5f, tokChipBg(), mulSup(2.4f) * a);
-          if (cnt5 > 0) {
-            GfxRect fill = { bx, by, bw * (float)cnt5 / 5.0f, 6.0f };
-            gfx_cor(fill, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.92f * a);
+          float sw = (bw - 4.0f * 8.0f) / 5.0f;
+          for (int sg = 0; sg < 5; sg++) {
+            GfxRect seg = { bx + (float)sg * (sw + 8.0f), by, sw, 6.0f };
+            if (sg < cnt5) gfx_cor(seg, 0.5f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a);
+            else gfx_cor(seg, 0.5f, 0x3A / 255.0f, 0x40 / 255.0f, 0x56 / 255.0f, a);
           }
           char hintBuf[96];
           if (!pronto5)
