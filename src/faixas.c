@@ -38,6 +38,7 @@
 #include "legendasui.h"
 #include "legsync.h"
 #include "legauto.h"
+#include "ialegenda.h"
 #include "legtemp.h"
 #include "legmemoria.h"
 #include "cacheboost.h"
@@ -180,6 +181,13 @@ static int legAuto;
 // estado a temporaria do replay pode agir: se a automatica fechar depois,
 // escolherLegenda limpa legTempDona e a posse passa para ela, sem disputa.
 static int legAutoSemComum;
+// Desempate das candidatas pelo worker (IA via API): pedido UMA vez por
+// reproducao, quando ha mais de uma do idioma. Nunca se espera a resposta —
+// a decisao sai com as regras locais e, se o veredito ja chegou valido, a
+// ordem dele so desempata (o scoring local continua mandando: o primeiro
+// de pontuacao maxima vence, e a reordenacao so escolhe QUEM empata).
+static unsigned legIaGeracao;
+static int legIaPedido;
 static Uint32 legAutoDesde;
 
 // NO-GO PASSAGEIRO x DEFINITIVO. Um Range que falhou (rede, timeout, 5xx,
@@ -558,7 +566,7 @@ static void reiniciarFaixas(int preservarPrebusca) {
   legOverlayTV = legOverlayColhidos = 0;
   if (!preservarPrebusca) mkvass_parar();
   legenda_desligar(); legenda_pre_reiniciar();
-  legAuto = 1; legAutoDesde = 0; legAutoSemComum = 0; pilZerar(); pil.espera = 0;
+  legAuto = 1; legAutoDesde = 0; legAutoSemComum = 0; legIaPedido = 0; legIaGeracao++; pilZerar(); pil.espera = 0;
   legTempDona = 0; legTempDesde = 0;
   legendasui_reiniciar();   // F04: the second subtitle belongs to the session too
   // #202: speed is per playback: a new title starts at 1x.
@@ -2257,6 +2265,46 @@ static void legendaAutomatica(Uint32 agora) {
         else { free(v); v = NULL; r = LING_AUTO_NADA; legAutoSemComum = 1; }
       }
       if (v) {
+      // Desempate IA do worker: so com mais de uma elegivel. O pedido sai na
+      // primeira passada; a resposta, se ja chegou, reordena a copia local —
+      // empate de pontuacao cai para a sugestao, diferenca de pontuacao manda.
+      if (nv > 1 && ialegenda_ativo() && legIaGeracao) {
+        char conj[40];
+        snprintf(conj, sizeof conj, "leg-%u", legIaGeracao);
+        if (!legIaPedido) {
+          IaLegCandidata cand[LEG_MAX > 32 ? 32 : LEG_MAX];
+          int ncand = nv > 32 ? 32 : nv, ci2;
+          for (ci2 = 0; ci2 < ncand; ci2++) {
+            snprintf(cand[ci2].id, sizeof cand[ci2].id, "l%d", ci2);
+            snprintf(cand[ci2].idioma, sizeof cand[ci2].idioma, "%s", v[ci2].idioma);
+            snprintf(cand[ci2].rotulo, sizeof cand[ci2].rotulo, "%.90s", v[ci2].arquivo);
+            cand[ci2].sdh = ling_nome_sdh(v[ci2].arquivo) || ling_nome_sdh(v[ci2].rotulo);
+            cand[ci2].comExtras = v[ci2].arquivo[0] != 0;
+          }
+          ialegenda_desempate_pedir(conj, pref, cand, ncand);
+          legIaPedido = 1;
+        } else {
+          unsigned gen;
+          if (ialegenda_desempate_estado(&gen) == IALEG_PRONTO) {
+            char ordem[32][24];
+            int no = ialegenda_desempate_resultado(gen, ordem, 32);
+            if (no > 0) {
+              // Reordena copia estavel: sugeridas na ordem do worker, o resto
+              // atras na ordem original. Id da candidata e o indice "l<n>".
+              Legenda tmp[LEG_MAX];
+              int usada[LEG_MAX]; memset(usada, 0, sizeof usada);
+              int w = 0, q, z;
+              for (q = 0; q < no && w < nv; q++) {
+                if (ordem[q][0] != 'l') continue;
+                int idx = atoi(ordem[q] + 1);
+                if (idx >= 0 && idx < nv && !usada[idx]) { tmp[w++] = v[idx]; usada[idx] = 1; }
+              }
+              for (z = 0; z < nv && w < nv; z++) if (!usada[z]) { tmp[w++] = v[z]; usada[z] = 1; }
+              if (w == nv) memcpy(v, tmp, sizeof(Legenda) * nv);
+            }
+          }
+        }
+      }
       int b = legauto_escolher(v, nv, pref, legauto_midia(video_url_atual()), NULL, 0, lem);
       if (b < 0 && ajustes_legenda_evitar_sdh()) r = LING_AUTO_NADA;
       if (r != LING_AUTO_NADA && b >= 0 && b < nv) {

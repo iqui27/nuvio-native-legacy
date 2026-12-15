@@ -704,6 +704,9 @@ IGNORAR = {
     '"POSTER"', "conta-pend-%s.txt", "escolha-perfil", "com",
     "acción", "ação", "comédia", "fantasía", "ciencia ficción",
     "%s/v1/diario?desde=%lld&limite=500",
+    # ialegenda.c: endpoints do worker montados sobre a base URL, mesma razao
+    # do diario acima — caminho de API, nunca texto de tela.
+    "%s/v1/ia/legenda", "%s/v1/ia/traduzir",
     "%d addons · %d progressos · %d vistos · %d na lista · %d coleções%s%s",
     "ação", "acción", "comédia", "fantasía", "ciencia ficción", "com", "das",
     '"POSTER"', "conta-pend-%s.txt", "escolha-perfil",
