@@ -764,6 +764,20 @@ int senseui_ilha_estado(char *txt, size_t tam) {
   }
   return 2;
 }
+/* F-04: a resposta recolhida na ilha, quando e uma lista de titulos (um
+ * bloco TITULOS, fora da escolha guiada), vai para o Explorar. Devolve quantos
+ * catIndice copiou; 0 = abrir o overlay como sempre. */
+int senseui_ilha_resposta_titulos(char *titulo, size_t tam, int *idx, int max) {
+  SenseResposta r;
+  int n = 0;
+  if (S.aberta || !recolhida || senseacao_estado(&r) != SENSE_EST_PRONTO) return 0;
+  if (r.nBlocos != 1 || r.blocos[0].tipo != SENSE_B_TITULOS) return 0;
+  for (int i = 0; i < r.blocos[0].nTitulos && n < max; i++)
+    if (r.blocos[0].titulos[i].catIndice >= 0) idx[n++] = r.blocos[0].titulos[i].catIndice;
+  if (n > 0 && titulo && tam) copiarTxtUi(titulo, tam, r.blocos[0].cabecalho[0] ? r.blocos[0].cabecalho : r.fala);
+  return n;
+}
+void senseui_ilha_consumir(void) { recolhida = 0; }
 // V-20: a linha do Sense no painel de pausa some no perfil infantil/seguro.
 int senseui_disponivel_pausa(void) { return !(seguro_perfil_ativo && seguro_perfil_ativo()); }
 void senseui_abrir_dock(void) {

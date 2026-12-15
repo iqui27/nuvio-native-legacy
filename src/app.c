@@ -6721,6 +6721,16 @@ void app_evento(const SDL_Event *e) {
   if (!senseui_aberto() && e->type == SDL_KEYDOWN && !e->key.repeat &&
       (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER) &&
       app_home_recebe_teclas() && senseui_ilha_estado(NULL, 0) == 2) {
+    /* F-04 (dono, 15/12): resposta de titulos abre no Explorar; o resto reabre o overlay */
+    { char tit[160]; int idx[14];
+      int n = senseui_ilha_resposta_titulos(tit, sizeof tit, idx, 14);
+      if (n > 0) {
+        GfxRect o = ilha_relogio_repouso();
+        senseui_ilha_consumir();
+        trocarTela(TELA_EXPLORAR); menu_definir_destino(MENU_EXPLORAR);
+        explorar_abrir_resposta(tit, idx, n, o);
+        return;
+      } }
     senseui_abrir(0);
     return;
   }

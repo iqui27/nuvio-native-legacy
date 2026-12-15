@@ -1803,6 +1803,15 @@ int main(int argc, char **argv) {
         char epng_[1024]; snprintf(epng_, sizeof epng_, "%s/%s.png", APPDIR, nome); \
         fluxo00_shot_quadro(QUADRO, RELOGIO); desenharCenaBase(); explorar_desenhar(RELOGIO); \
         fluxo00_shot_png(QUADRO, epng_); printf("[shot] %s\n", epng_); } while (0)
+      /* F-04M (v3vtqv): a resposta da ilha vira resultado; meio da expansao e fim */
+      { static const int RI[5] = { 4, 11, 12, 13, 18 };
+        char mpng[1024];
+        explorar_abrir_resposta("5 títulos com menos de 2 h que você não viu", RI, 5, (GfxRect){ 1700.0f, 30.0f, 172.0f, 56.0f });
+        for (int q = 0; q < 10; q++) { RELOGIO += 20; explorar_atualizar(0.02f, RELOGIO); }
+        fluxo00_shot_quadro(QUADRO, RELOGIO); desenharCenaBase(); explorar_desenhar(RELOGIO);
+        snprintf(mpng, sizeof mpng, "%s/explorar-f04m-200ms.png", APPDIR);
+        fluxo00_shot_png(QUADRO, mpng);
+        EXFOTO("explorar-f04m-fim"); }
       explorar_abrir_sense(EX_SENSE_ACHAR, 1); explorar_shot_focar_dock(3); EXFOTO("explorar-f04-zmqSv");
       explorar_abrir_sense(EX_SENSE_MIXES, 0); explorar_shot_focar_dock(5); EXFOTO("explorar-f05-dTDdm");
       explorar_abrir_sense(EX_SENSE_ACHAR, 0); explorar_shot_focar_dock(2); EXFOTO("explorar-f14-x7TvvP");

@@ -173,7 +173,7 @@ static float exDockAnim[EX_DOCK_N];
 // tela do Explorar, embaixo da dock: cabecalho curto, chips de acao do mix
 // e a grade de cartazes. O modo continua MODO_CLIMAS (a dock segue navegavel
 // no topo); esta maquina so decide o que vai no lugar da grade de climas.
-enum { EXSV_NADA = 0, EXSV_ACHAR, EXSV_MIX };
+enum { EXSV_NADA = 0, EXSV_ACHAR, EXSV_MIX, EXSV_RESPOSTA };   /* RESPOSTA: a resposta pronta da ilha (F-04) */
 #define EXSV_MAX 14
 static int   exsvAtivo;             // EXSV_*
 static int   exsvTipo;              // FA_* no achar, SenseMixTipo no mix
@@ -186,7 +186,11 @@ static SenseMixResultado exsvMix;
 static int   exsvFoco = -1;         // >= EXSV_FOCO_GRID: poster; acao: ver abaixo
 #define EXSV_FOCO_GRID 10
 #define EXSV_FOCO_ACAO 5            // +0 shuffle, +1 pin
-static Uint32 exsvTrocaT;   /* F-18M: o conjunto novo dissolve em 200 ms */
+static Uint32 exsvTrocaT;
+static char  exsvResTit[160], exsvResImdb[EXSV_MAX][64];
+static int   exsvResIdx[EXSV_MAX], exsvResN;
+static GfxRect exIlhaR;          /* F-04M: de onde a resposta veio (pilula da ilha) */
+static int   exIlhaMorph;   /* F-18M: o conjunto novo dissolve em 200 ms */
 static char  exsvFixada[64];        // chave da fileira fixada na Home ("": nao)
 static int   exsvN(void);
 static int   exsvTemAcoes(void);
@@ -1197,12 +1201,14 @@ static float exClTopo(void) {
 #define EXSV_LABEL_H 66.0f
 
 static int exsvN(void) {
+  if (exsvAtivo == EXSV_RESPOSTA) return exsvResN;
   if (exsvAtivo == EXSV_ACHAR) return exsvNAchados;
   if (exsvAtivo == EXSV_MIX) return exsvMix.n;
   return 0;
 }
 
 static int exsvIndiceCat(int i) {
+  if (exsvAtivo == EXSV_RESPOSTA && i >= 0 && i < exsvResN) return exsvResIdx[i];
   if (exsvAtivo == EXSV_ACHAR && i >= 0 && i < exsvNAchados)
     return exsvAchados[i].indice;
   if (exsvAtivo == EXSV_MIX && i >= 0 && i < exsvMix.n)
@@ -1223,7 +1229,18 @@ static void exsvCarregar(void) {
   exsvCarregado = 1;
   exsvNAchados = 0;
   memset(&exsvMix, 0, sizeof exsvMix);
-  if (exsvAtivo == EXSV_ACHAR) {
+  if (exsvAtivo == EXSV_RESPOSTA) {
+    /* catalogo trocou: re-resolve cada titulo pela identidade, tira o que sumiu */
+    int k = 0;
+    for (int i = 0; i < exsvResN; i++) {
+      int ix = exsvResImdb[i][0] ? cat_indice_por_imdb(exsvResImdb[i]) : -1;
+      if (ix < 0) continue;
+      exsvResIdx[k] = ix;
+      if (k != i) memcpy(exsvResImdb[k], exsvResImdb[i], sizeof exsvResImdb[k]);
+      k++;
+    }
+    exsvResN = k;
+  } else if (exsvAtivo == EXSV_ACHAR) {
     exsvNAchados = farolacha_listar_rev((FarolAchaTipo)exsvTipo, 0,
                                         exsvAchados, EXSV_MAX, exsvSemente, NULL);
   } else if (exsvAtivo == EXSV_MIX && sensemix_sortear && sensepolitica_atual) {
@@ -1309,6 +1326,7 @@ static void exsvCartaz(const CatItem *ci, GfxRect r, float f, float a) {
 
 static float exsvDockY(void) { return exsvAtivo ? 48.0f : EX_DOCK_Y; }
 static void exMarcaSense(GfxRect r, float a);
+static int exsvIndiceBarra(void);
 static void exFundoArte(const char *url, float e);
 static void desenharDockSense(float x0);
 
@@ -1442,7 +1460,10 @@ static void desenharSenseInline(float x0) {
   exsvCarregar();
   n = exsvN();
   /* cabecalho: marca 36 em (48,158), titulo 44/600 em (97,149), complemento 23/400 */
-  if (mix) { snprintf(titulo, sizeof titulo, "%s", i18n("Mix de hoje")); snprintf(sub, sizeof sub, "%s", i18n("Do Sense")); }
+  if (exsvAtivo == EXSV_RESPOSTA) {
+    snprintf(titulo, sizeof titulo, "%s", exsvResTit);
+    snprintf(sub, sizeof sub, i18n(n == 1 ? "%d título" : "%d títulos"), n);
+  } else if (mix) { snprintf(titulo, sizeof titulo, "%s", i18n("Mix de hoje")); snprintf(sub, sizeof sub, "%s", i18n("Do Sense")); }
   else {
     snprintf(titulo, sizeof titulo, "%s", exsvTipo == EX_FA_NAO_VI ? i18n("Falta ver") : i18n(farolacha_rotulo((FarolAchaTipo)exsvTipo)));
     if (exsvTipo == EX_FA_NAO_VI) snprintf(sub, sizeof sub, i18n(n == 1 ? "%d título nos seus serviços" : "%d títulos nos seus serviços"), n);
@@ -1560,8 +1581,7 @@ static void exsvEvento(SDL_Keycode k) {
       if (exsvFoco == EXSV_FOCO_ACAO) exsvFoco = EXSV_FOCO_ACAO + 1;
     } else if (k == SDLK_UP) {
       exsvFoco = -1;
-      exDockFoco = exsvAtivo == EXSV_MIX ? 5
-                 : exsvTipo == EX_FA_NAO_VI ? 3 : exsvTipo == EX_FA_SURPRESA ? 4 : 2;
+      exDockFoco = exsvIndiceBarra() >= 1 ? exsvIndiceBarra() : 1;
       focoT = 0.0f;
       return;
     } else if (k == SDLK_DOWN) {
@@ -1587,7 +1607,7 @@ static void exsvEvento(SDL_Keycode k) {
         exsvFoco = EXSV_FOCO_ACAO + (col >= EXSV_COLS / 2 ? 1 : 0);
       } else {
         exsvFoco = -1;
-        exDockFoco = exsvTipo == EX_FA_NAO_VI ? 3 : exsvTipo == EX_FA_SURPRESA ? 4 : 2;
+        exDockFoco = exsvIndiceBarra() >= 1 ? exsvIndiceBarra() : 1;
       }
     } else if (k == SDLK_DOWN) {
       if (idx + EXSV_COLS < n) exsvFoco += EXSV_COLS;
@@ -1612,7 +1632,7 @@ static float exBarraL0, exBarraD0, exBarraFlex;
 static int exBarraAlvo = -1;
 static Uint32 exBarraT0;
 static int exsvIndiceBarra(void) {
-  if (!exsvAtivo) return -1;
+  if (!exsvAtivo || exsvAtivo == EXSV_RESPOSTA) return -1;
   return exsvAtivo == EXSV_MIX ? 5 : exsvTipo == EX_FA_NAO_VI ? 3 : exsvTipo == EX_FA_SURPRESA ? 4 : 2;
 }
 static void exMarcaSense(GfxRect r, float a) {   /* X5: estrela branca no anel lilas */
@@ -1634,14 +1654,16 @@ static void desenharDockSense(float x0) {
   (void)x0;
   /* F-05M (JH02o): entrada direta em 260 ms, opacidade em 170 ms, 10 px acima
      com desaceleracao cubica */
-  if (!red) {
+  if (exIlhaMorph && entrada > 0.6f) exIlhaMorph = 0;
+  if (!red && !exIlhaMorph) {
     float u = entrada / 0.26f, ec;
     if (u > 1.0f) u = 1.0f;
     ec = 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);
     by -= 10.0f * (1.0f - ec);
     e = entrada / 0.17f > 1.0f ? 1.0f : entrada / 0.17f;
   }
-  if (e <= 0.01f) return;
+  if (exIlhaMorph) e = anim_clamp((entrada - 0.330f) / 0.135f, 0.0f, 1.0f);   /* F-04M: a barra 330-465 ms */
+  if (e <= 0.01f && !exIlhaMorph) return;
   for (i = 0; i < EX_DOCK_N; i++) {
     float w;
     if (i == 0) { exBarraR[0] = (GfxRect){ 48.0f + 12.0f, by + 8.0f, 56.0f, 56.0f }; continue; }
@@ -1650,6 +1672,24 @@ static void desenharDockSense(float x0) {
     px += w + 8.0f;
   }
   dock = (GfxRect){ 48.0f, by, px - 8.0f + 12.0f, EX_DOCK_H };
+  if (exIlhaMorph) {
+    /* F-04M (v3vtqv): a pilula da ilha estica ate a barra; borda esquerda ate
+       362 ms, direita de 60 a 420 ms, altura junto; desaceleracao cubica */
+    float ul = anim_clamp(entrada / 0.362f, 0.0f, 1.0f), ur = anim_clamp((entrada - 0.060f) / 0.360f, 0.0f, 1.0f);
+    float uy = anim_clamp(entrada / 0.420f, 0.0f, 1.0f);
+    float el = 1.0f - (1.0f - ul) * (1.0f - ul) * (1.0f - ul);
+    float er = 1.0f - (1.0f - ur) * (1.0f - ur) * (1.0f - ur);
+    float ey = 1.0f - (1.0f - uy) * (1.0f - uy) * (1.0f - uy);
+    float l = exIlhaR.x + (dock.x - exIlhaR.x) * el;
+    float d = exIlhaR.x + exIlhaR.w + (dock.x + dock.w - exIlhaR.x - exIlhaR.w) * er;
+    float yy = exIlhaR.y + (dock.y - exIlhaR.y) * ey, hh = exIlhaR.h + (dock.h - exIlhaR.h) * ey;
+    if (d < l + hh) d = l + hh;
+    { GfxRect cap = { l, yy, d - l, hh };
+      float ac = 1.0f - e;
+      if (ac > 0.01f && !gfx_sense_fluxo(cap, hh * 0.5f, (float)SDL_GetTicks() * 0.001f * 1.48f, 4, ac))
+        gfx_cor(cap, 0.5f, GFX_TOK_RGB(NV_C_SENSE_BLUE), ac); }
+    if (e <= 0.01f) return;
+  }
   /* halo externo 24 % (a luz ambiente do shader) e a base em degrade */
   gfx_rect((GfxRect){ dock.x - 18.0f, dock.y - 10.0f, dock.w + 36.0f, dock.h + 36.0f }, 0,
            GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.30f * e);
@@ -2369,6 +2409,30 @@ void explorar_abrir_sense(int modoSense, int arg) {
 }
 
 int explorar_resultados_ativos(void) { return exsvAtivo != EXSV_NADA; }
+
+/* F-04: OK na ilha com uma resposta de titulos pronta abre os resultados aqui;
+ * a pilula da ilha (`origem`) vira a barra em 465 ms (F-04M). */
+void explorar_abrir_resposta(const char *titulo, const int *catIdx, int n, GfxRect origem) {
+  int i;
+  exsvResN = 0;
+  for (i = 0; i < n && exsvResN < EXSV_MAX; i++) {
+    const CatItem *ci = catIdx[i] >= 0 && catIdx[i] < cat_n() ? cat_item(catIdx[i]) : NULL;
+    if (!ci) continue;
+    exsvResIdx[exsvResN] = catIdx[i];
+    snprintf(exsvResImdb[exsvResN], sizeof exsvResImdb[0], "%s", ci->imdb);
+    exsvResN++;
+  }
+  snprintf(exsvResTit, sizeof exsvResTit, "%s", titulo && titulo[0] ? titulo : i18n("Resposta do Sense"));
+  exsvAtivo = EXSV_RESPOSTA;
+  exsvFixada[0] = 0;
+  exsvRev = cat_revisao();
+  exsvCarregado = 1;
+  exsvFoco = exsvResN > 0 ? EXSV_FOCO_GRID : -1;
+  exDockFoco = exsvResN > 0 ? -1 : 1;
+  trocarModo(MODO_CLIMAS);
+  exIlhaR = origem;
+  exIlhaMorph = !ajustes_animacoes_reduzidas() && origem.w > 1.0f;
+}
 
 void explorar_encerrar(void) {
   pediuRelogio = 0;
