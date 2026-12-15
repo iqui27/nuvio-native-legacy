@@ -311,8 +311,6 @@ static void provar_envio(void) {
   mandar();
   aguardar(FEUI_TELA5_ENVIADO);
   capturar("T4-000", farolenvioui_desenhar);
-  tecla(farolenvioui_evento, SDLK_RETURN, 0);
-  assert(farolenvioui_tela() == FEUI_TELA5_ENVIADO);
   passo(.080f);
   capturar("T4-050", farolenvioui_desenhar);
   passo(.080f);

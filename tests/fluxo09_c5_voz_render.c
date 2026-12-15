@@ -131,7 +131,7 @@ static void buscar(void) {
 
 static void quadrosPulso(const char *nome) {
   static const char *sufixos[] = {"045", "072", "100", "RM"};
-  static const Uint32 tempo[] = {0, 494, 1000, 1500};
+  static const Uint32 tempo[] = {1000, 506, 0, 1500};
 #ifdef NV_FV_RENDER_C4
   int c4 = companionui_busca_folha(), viaQr = c4 && !companionui_busca_ativa();
 #endif

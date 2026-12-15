@@ -38,7 +38,7 @@ static void provarComposicao(void) {
   abrirCelular();
   assert(farolvozui_modo_atual() == FV_MODO_COMPANION && companionui_busca_folha());
   assert(!qrOpen && convites == chamadas);
-  atualizar(0, 10);
+  atualizar(0.120f, 10);
   atualizar(0, 20010);
   assert(companionui_busca_ativa() && !qrOpen && qrStarts == salas && convites == chamadas + 1);
   assert(companionui_busca_comando("uma frase"));
@@ -58,7 +58,7 @@ static void provarComposicao(void) {
   assert(back && !farolvozui_ativo());
 
   abrirCelular();
-  atualizar(0, 50);
+  atualizar(0.120f, 50);
   gestoC4(SDLK_RIGHT);
   gestoC4(SDLK_RETURN);
   atualizar(0, 50);
@@ -72,7 +72,7 @@ static void provarComposicao(void) {
 
   pareado = 0;
   abrirCelular();
-  atualizar(0, 100);
+  atualizar(0.120f, 100);
   assert(qrOpen && companionui_busca_folha() && !companionui_busca_ativa());
   atualizar(0, 20099);
   assert(farolvozui_estado() == FV_QR && !strcmp(celular_url(), "http://192.0.2.1:47802/abcd4821"));

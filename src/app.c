@@ -125,6 +125,9 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "farolcompara.h"
 #include "faroldica.h"
 #include "farolgostoui.h"
+#include "farolvozui.h"
+#include "farolconsentui.h"
+#include "farolenvioui.h"
 #include "ctxlista.h"
 #include "marco.h"
 #include <string.h>
@@ -12202,7 +12205,8 @@ static void desenharTelas(Uint32 agora) {
 // ilha nao passam por aqui — eles aparecem em qualquer tela fora do player.
 static int spotVeuPronto;   // o veu do Spotlight ja esta na copia congelada
 static int relogioCamadaAberta(void) {
-  if (salaui_aberta() || companionui_busca_folha()) return 1;
+  if (salaui_aberta() || companionui_busca_folha() ||
+      farolvozui_ativo() || farolconsentui_visivel() || farolenvioui_ativo()) return 1;
   return sintro_aberto() || novidades_aberto() || novidades11_aberto() || novidades12_aberto() ||
       novidades13_aberto() || novidades131_aberto() || novidades132_aberto() ||
       novidades133_aberto() || novidades134_aberto() || novidades139_aberto() ||
@@ -12558,7 +12562,9 @@ void app_desenhar(Uint32 agora) {
       spainel_recolher_para(ok, ix, iy, iw, ih); }
     // O CARTAO DA ATUALIZACAO e a pilula crescida (atualizacao.c): enquanto
     // ele esta na tela, ela fica por baixo, medindo, sem se desenhar.
-    ilha_coberta(salaui_aberta() || companionui_busca_folha() || spainel_visivel() || atualizacao_cobre_ilha() ||
+    ilha_coberta(salaui_aberta() || companionui_busca_folha() ||
+                 farolvozui_ativo() || farolconsentui_visivel() || farolenvioui_ativo() ||
+                 spainel_visivel() || atualizacao_cobre_ilha() ||
                  novidades20_visivel() ||
                  (detail_aberto() && detail_cobre_ilha()) ||
                  (tela == TELA_DIARIO && diarioui_cobre_ilha()) ||

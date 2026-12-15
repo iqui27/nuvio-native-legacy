@@ -143,10 +143,8 @@ static int montarPagina(void) {
 
 static int destino;
 static long long verificarEm;
-static Sala anterior;
 static float transicaoMs;
 static int linhaPreparar;
-static GfxGrupo composicao;
 #define SU_TRANSICAO_MS 160.0f
 
 static int reduzido(void) {
@@ -220,10 +218,8 @@ static void novaRodada(void) {
 
 static int abrirTela(void) {
   linhaPreparar = 0;
-  if (!modal21_p5_abrir(&suTela, MODAL21_FORMA_TELA, modal21_p5_origem_padrao(), 0,
-                        (GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, 1, 0, reduzido())) return 0;
-  if (suTela.reduzida) modal21_p5_atualizar(&suTela, 1);
-  return 1;
+  return modal21_p5_abrir(&suTela, MODAL21_FORMA_TELA, modal21_p5_origem_padrao(), 0,
+                          (GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0, 1, 0, reduzido());
 }
 
 void salaui_abrir(void) {
@@ -243,7 +239,6 @@ void salaui_abrir(void) {
 
 static void fecharTela(void) {
   modal21_p5_fechar(&suTela);
-  if (suTela.reduzida) modal21_p5_atualizar(&suTela, 1);
 }
 
 void salaui_fechar(void) {
@@ -288,8 +283,7 @@ static void publicarMudanca(const Sala *antes) {
     sala.vence = -1;
   }
   if (antes->fase < SALA_DECIDIDO && sala.fase >= SALA_DECIDIDO) {
-    anterior = *antes;
-    transicaoMs = reduzido() ? SU_TRANSICAO_MS : 0;
+    transicaoMs = reduzido() ? SU_TRANSICAO_MS : 0.0f;
     suFoco = 0;
   }
   if (sala.nGente > antes->nGente && suConvite[0] && sala.fase < SALA_DECIDIDO &&
@@ -305,21 +299,20 @@ void salaui_atualizar(float dt) {
   char m[160];
   modal21_p5_atualizar(&suTela, dt);
   if (suTela.estado == M21_FECHADO && !aberta) {
-    if (composicao.m.fbo) gfx_mini_liberar(&composicao.m);
     if (suUrl[0] || sala.nGente) {
       celb_qr_soltar();
       memset(&sala, 0, sizeof sala);
-      memset(&anterior, 0, sizeof anterior);
       memset(suUrl, 0, sizeof suUrl);
       memset(suCodigo, 0, sizeof suCodigo);
     }
     return;
   }
   if (transicaoMs < SU_TRANSICAO_MS) {
-    transicaoMs += dt * 1000;
-    if (reduzido() || transicaoMs >= SU_TRANSICAO_MS) {
+    if (reduzido()) {
       transicaoMs = SU_TRANSICAO_MS;
-      gfx_mini_liberar(&composicao.m);
+    } else if (dt > 0.0f) {
+      transicaoMs += dt * 1000.0f;
+      if (transicaoMs >= SU_TRANSICAO_MS) transicaoMs = SU_TRANSICAO_MS;
     }
   }
   if (!aberta) return;
@@ -894,17 +887,9 @@ void salaui_desenhar(void) {
   if (semBaralho || semRede) suIndisponivel(a);
   else if (sala.fase < SALA_DECIDIDO) suEntrada(&sala, a);
   else {
-    // A base continua inteira no meio do crossfade. A opacidade se aplica
-    // ao quadro composto, para as barras e o texto nao vazarem entre si.
-    float t = modal21_crossfade(transicaoMs, SU_TRANSICAO_MS, 0);
-    if (t < 1) suEntrada(&anterior, a);
-    if (t > 0 && t < 1) {
-      int grupo = gfx_grupo_comecar(&composicao, (GfxRect){0,0,NV_TELA_W,NV_TELA_H}, t);
-      if (grupo) suFundo();
-      suResultado(grupo ? a : t*a);
-      gfx_grupo_terminar(&composicao, t);
-    } else if (t >= 1) suResultado(a);
-    else suResultado(0); // Quadro zero: preparar os dados variaveis sem exibi-los.
+    /* T1/T2: superficie unica, entrada linear 55% -> 100% em 160 ms (corte em RM). */
+    float t = modal21_crossfade(transicaoMs, SU_TRANSICAO_MS, reduzido());
+    suResultado(a * t);
   }
   suRelogio(1850, 63, a);
   modal21_p5_recorte_encerrar(recorte);

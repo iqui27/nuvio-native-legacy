@@ -41,7 +41,7 @@ printf '%s\0' "${sources[@]}" | xargs -0 -P "${FV_JOBS:-8}" -I{} bash -ec '
   source_file=$1
   case "$source_file" in src/main.c|src/ajustes.c) exit 0 ;; esac
   target="$obj/${source_file//\//_}.o"
-  if [[ $source_file == src/farolvozui.c && ( $target -ot src/farolvozestilo.h || $target -ot src/farolvozui.h ) ]]; then FV_REBUILD=1; fi
+  if [[ $source_file == src/farolvozui.c && ( $target -ot src/farolvozestilo.h || $target -ot src/farolvozui.h || $target -ot src/farolvozmov.h ) ]]; then FV_REBUILD=1; fi
   if [[ -f $target && $target -nt $source_file && ${FV_REBUILD:-0} != 1 ]]; then exit 0; fi
   mapfile -d "" -t cflags < "$obj/flags"
   "$CC" "${cflags[@]}" -w -c "$source_file" -o "$target"

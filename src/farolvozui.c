@@ -2,6 +2,7 @@
 // (ADENDO-2.1.md #31 e #32). Ver farolvozui.h.
 // Sem armazenamento por thread, sem printf/log de frase/token/perfil.
 #include "farolvozui.h"
+#include "farolvozmov.h"
 #include "farolachaui.h"
 #include "farolbusca.h"
 #include "farolbuscaparse.h"
@@ -56,7 +57,6 @@ __attribute__((weak)) int qr_gerar(Qr *q, const char *texto) { (void)q; (void)te
 __attribute__((weak)) int texto_sistema_voz_pelo_teclado(void) { return 0; }
 #endif
 
-#define NV_FV_TROCA_MS 160.0f
 #define NV_FV_QR_AJUDA_MS 20000u
 
 // Overrides deterministicos de teste (preservados em farolvozui_reset, igual teclado_teste_modos).
@@ -70,19 +70,13 @@ static struct {
   int            voltaFase;
   int            foco;
   uint64_t       buscaGeracao;
-  FarolVozEstado anterior;
-  int            focoAnterior;
-  float          trocaMs;
-  char           textoAnterior[FAROL_BUSCA_FRASE_BYTES];
+  float          entradaMs;
   int            celAberto;
   int            samsungVoz;
   int            qrCronometro;
   int            qrAjuda;
   Uint32         qrInicio;
   GLuint         qrTex;
-#if !FV_SEM_GL
-  GfxGrupo       trocaGrupo;
-#endif
   Qr             qr;
   char           qrUrl[QR_MAX_BYTES + 1];
   char           parcial[FAROL_BUSCA_FRASE_BYTES];
@@ -233,20 +227,11 @@ static void fecharCelular(void) {
 }
 
 static void limparTransicao(void) {
-#if !FV_SEM_GL
-  if (V.trocaGrupo.m.tex) gfx_mini_liberar(&V.trocaGrupo.m);
-#endif
-  V.anterior = FV_INATIVO;
-  V.trocaMs = 0.0f;
-  memset(V.textoAnterior, 0, sizeof V.textoAnterior);
+  V.entradaMs = FV_ENTRADA_MS;
 }
 
-static void iniciarTransicao(const char *texto) {
-  limparTransicao();
-  if (ajustes_animacoes_reduzidas()) return;
-  V.anterior = V.estado;
-  V.focoAnterior = V.foco;
-  copiarUtf8Seguro(V.textoAnterior, sizeof V.textoAnterior, texto);
+static void iniciarTransicao(void) {
+  V.entradaMs = ajustes_animacoes_reduzidas() ? FV_ENTRADA_MS : 0.0f;
 }
 
 static int montarBotoesFoco(int ids[4]) {
@@ -393,7 +378,9 @@ static void entrarRevisao(const char *frase) {
     entrarAviso("Não entendi. Tente de novo.");
     return;
   }
-  if (V.estado == FV_OUVINDO) iniciarTransicao(V.parcial);
+  if (V.estado == FV_OUVINDO || V.estado == FV_DIGITANDO ||
+      V.estado == FV_QR || V.estado == FV_QR_LOCAL)
+    iniciarTransicao();
   copiarUtf8Seguro(V.frase, sizeof V.frase, norm);
   memset(V.parcial, 0, sizeof V.parcial);
   V.estado = FV_REVISAO;
@@ -440,7 +427,7 @@ static void confirmarBusca(int *pediuVoltar, int *abriuAchados) {
       return;
     }
   }
-  iniciarTransicao(V.frase);
+  iniciarTransicao();
   V.estado = FV_BUSCANDO;
   V.foco = FV_FOCO_VOLTAR;
 }
@@ -499,8 +486,8 @@ void farolvozui_reset(void) {
   st_fechar(ST_BUSCA);
   if (V.estado == FV_BUSCANDO) cancelarBuscaDaFolha();
   fecharCelular();
-  limparTransicao();
   memset(&V, 0, sizeof V);
+  V.entradaMs = FV_ENTRADA_MS;
 }
 
 int farolvozui_abrir(int voltaFase) {
@@ -584,10 +571,7 @@ void farolvozui_atualizar(float dt, Uint32 agora, int *abriuAchados, int *pediuV
   if (pediuVoltar) *pediuVoltar = 0;
   if (V.estado == FV_INATIVO) return;
 
-  if (V.anterior != FV_INATIVO) {
-    V.trocaMs += fmaxf(dt, 0.0f) * 1000.0f;
-    if (V.trocaMs >= NV_FV_TROCA_MS || ajustes_animacoes_reduzidas()) limparTransicao();
-  }
+  V.entradaMs = fv_avancar(V.entradaMs, dt, ajustes_animacoes_reduzidas());
   if (V.estado == FV_OUVINDO || V.estado == FV_DIGITANDO) {
     char buf[NV_ARTE_URL_MAX + 1];
     int valorRec = 0;
@@ -780,59 +764,61 @@ static void desenharQr(float x, float y, float a) {
 }
 
 static float corpo(FarolVozEstado estado, const char *texto, float x, float y, float w,
-                   float pulso, float a) {
+                   float pulso, float aEstado, float aFrase) {
   // Coordenadas locais da Folha. As linhas adicionais deslocam somente o corpo.
+  // Durante T5a/T5b, a frase transcrita/revisada permanece em 100% (aFrase),
+  // enquanto titulo de estado, instrucao, indicador e acoes entram em 55->100% (aEstado).
   const unsigned fg = NV_C_GLASS_FG, claro = NV_C_GLASS_FG_88, fraco = NV_C_GLASS_FG_66;
   float altura = 0.0f;
   switch (estado) {
     case FV_OUVINDO:
-      if (a > 0.0f) estadoPonto(i18n("Ouvindo"), TXT_PAPEL_BODY_L, x, y + NV_FV_SUBTITULO_Y - 1, w,
-                                  NV_FV_PONTO_OUVINDO, NV_SP_ITEMS, fg, fg, pulso, a);
-      altura = fraseBloco(texto, x, y + NV_FV_OUVINDO_FRASE_Y, w, claro, a);
+      if (aEstado > 0.0f) estadoPonto(i18n("Ouvindo"), TXT_PAPEL_BODY_L, x, y + NV_FV_SUBTITULO_Y - 1, w,
+                                        NV_FV_PONTO_OUVINDO, NV_SP_ITEMS, fg, fg, pulso, aEstado);
+      altura = fraseBloco(texto, x, y + NV_FV_OUVINDO_FRASE_Y, w, claro, aFrase);
       return y + NV_FV_OUVINDO_ACOES_Y + altura - NV_FV_FRASE_ENTRELINHA;
     case FV_DIGITANDO: {
       int samsung = V.samsungVoz;
       const char *hint = i18n(samsung ? "Aguardando o microfone do controle" : FT_ACAO_TECLADO_TV);
-      if (a > 0.0f) {
+      if (aEstado > 0.0f) {
         gfx_icone((GfxRect){x + NV_FV_DIGITANDO_ICONE_X, y + NV_FV_DIGITANDO_ICONE_Y,
                             NV_TXT_OSK_GLYPH_SIZE, NV_TXT_OSK_GLYPH_SIZE}, samsung ? "aj_mic" : "aj_keyboard",
-                  GFX_TOK_RGB(fg), a);
+                  GFX_TOK_RGB(fg), aEstado);
         linha(TXT_PAPEL_BODY, hint, x + NV_FV_DIGITANDO_ROTULO_X, y + NV_FV_DIGITANDO_ROTULO_Y,
-              w - NV_FV_DIGITANDO_ROTULO_X, fraco, a);
+              w - NV_FV_DIGITANDO_ROTULO_X, fraco, aEstado);
       }
-      if (texto[0]) altura = NV_SP_ITEMS + fraseBloco(texto, x, y + NV_FV_DIGITANDO_FRASE_Y, w, claro, a);
+      if (texto[0]) altura = NV_SP_ITEMS + fraseBloco(texto, x, y + NV_FV_DIGITANDO_FRASE_Y, w, claro, aFrase);
       return y + NV_FV_DIGITANDO_ACOES_Y + altura;
     }
     case FV_QR:
     case FV_QR_LOCAL: {
       float acoes = y + (V.qrAjuda ? NV_FV_QR_AJUDA_ACOES_Y : NV_FV_QR_ACOES_Y);
-      if (a <= 0.0f) return acoes;
+      if (aEstado <= 0.0f) return acoes;
       linha(TXT_PAPEL_BODY, i18n(V.qrAjuda ? "Seu celular ainda não conectou." :
                                "Seu celular digita a frase para esta TV."),
-            x, y + NV_FV_SUBTITULO_Y, w, fraco, a);
-      desenharQr(x, y + NV_FV_QR_Y, a);
+            x, y + NV_FV_SUBTITULO_Y, w, fraco, aEstado);
+      desenharQr(x, y + NV_FV_QR_Y, aEstado);
       if (V.qrAjuda) {
-        linha(TXT_PAPEL_BODY_L, V.qrUrl, x, y + NV_FV_QR_ENDERECO_Y, w, fg, a);
+        linha(TXT_PAPEL_BODY_L, V.qrUrl, x, y + NV_FV_QR_ENDERECO_Y, w, fg, aEstado);
       } else {
         estadoPonto(i18n("Aguardando seu celular"), TXT_PAPEL_BODY,
                     x + NV_FV_QR_PENDENTE_X, y + NV_FV_QR_PENDENTE_Y, w - NV_FV_QR_PENDENTE_X,
-                    NV_FV_PONTO, NV_SP_BUTTONS, fraco, fg, pulso, a);
+                    NV_FV_PONTO, NV_SP_BUTTONS, fraco, fg, pulso, aEstado);
       }
       return acoes;
     }
     case FV_REVISAO:
-      if (a > 0.0f) linha(TXT_PAPEL_CAPTION, i18n("Você disse"), x, y + NV_FV_SUBTITULO_Y, w, fraco, a);
-      altura = fraseBloco(texto, x, y + NV_FV_REVISAO_FRASE_Y, w, fg, a);
+      if (aEstado > 0.0f) linha(TXT_PAPEL_CAPTION, i18n("Você disse"), x, y + NV_FV_SUBTITULO_Y, w, fraco, aEstado);
+      altura = fraseBloco(texto, x, y + NV_FV_REVISAO_FRASE_Y, w, fg, aFrase);
       return y + NV_FV_REVISAO_BUSCA_ACOES_Y + altura - NV_FV_FRASE_ENTRELINHA;
     case FV_BUSCANDO:
-      altura = fraseBloco(texto, x, y + NV_FV_SUBTITULO_Y, w, claro, a) - NV_FV_FRASE_ENTRELINHA;
-      if (a > 0.0f) estadoPonto(i18n("Buscando"), TXT_PAPEL_CAPTION, x, y + NV_FV_BUSCANDO_ESTADO_Y + altura,
-                                  w, NV_FV_PONTO, NV_SP_BUTTONS, fraco, fg, pulso, a);
+      altura = fraseBloco(texto, x, y + NV_FV_SUBTITULO_Y, w, claro, aFrase) - NV_FV_FRASE_ENTRELINHA;
+      if (aEstado > 0.0f) estadoPonto(i18n("Buscando"), TXT_PAPEL_CAPTION, x, y + NV_FV_BUSCANDO_ESTADO_Y + altura,
+                                        w, NV_FV_PONTO, NV_SP_BUTTONS, fraco, fg, pulso, aEstado);
       return y + NV_FV_REVISAO_BUSCA_ACOES_Y + altura;
     case FV_AVISO:
       altura = txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, i18n(V.aviso), GFX_TOK_BYTES(claro),
                                     x, y + NV_FV_SUBTITULO_Y, w, NV_TXT_TITLE_SIZE,
-                                    a * GFX_TOK_A(claro), NV_FV_FRASE_MAX_LINHAS);
+                                    aEstado * GFX_TOK_A(claro), NV_FV_FRASE_MAX_LINHAS);
       return y + NV_FV_AVISO_ACOES_Y + altura;
     case FV_INATIVO:
       return y;
@@ -879,34 +865,18 @@ void farolvozui_desenhar(float ox, float oy, float alpha, Uint32 agora) {
   if (w <= 2 * NV_SP_FLOW00_INSET) return;
   GfxRect r = {ox + NV_TELA_W - w - NV_SP_TV_SAFE, oy + MODAL21_FOLHA_TOPO, w, 0};
   float x = r.x + NV_SP_FLOW00_INSET, cw = r.w - NV_SP_FLOW00_INSET - NV_FV_FOLHA_PAD_DIR;
-  float p = 1.0f;
-  if (V.anterior != FV_INATIVO) p = modal21_crossfade(V.trocaMs, NV_FV_TROCA_MS, 0);
-  float pulso = modal21_pulso(agora, ajustes_animacoes_reduzidas());
+  int red = ajustes_animacoes_reduzidas();
+  float op = fv_opacidade(red ? FV_ENTRADA_MS : V.entradaMs);
+  float pulso = fv_pulso(fmodf((float)agora, FV_PULSO_MS), red);
   const char *texto = (V.estado == FV_REVISAO || V.estado == FV_BUSCANDO) ? V.frase : V.parcial;
-  float by = corpo(V.estado, texto, x, r.y, cw, pulso, 0);
-  float byAnterior = p < 1.0f ? corpo(V.anterior, V.textoAnterior, x, r.y, cw, pulso, 0) : by;
-  float fundoY = p == 0.0f ? byAnterior : p == 1.0f ? by : fmaxf(byAnterior, by);
-  r.h = fundoY - r.y + MODAL21_BOTAO_H + NV_SP_FLOW00_INSET;
+  float by = corpo(V.estado, texto, x, r.y, cw, pulso, 0.0f, 0.0f);
+  r.h = by - r.y + MODAL21_BOTAO_H + NV_SP_FLOW00_INSET;
   int vidro = ajustes_vidro();
-  GLuint blur = fundoFolha(r, vidro, alpha);
+  fundoFolha(r, vidro, alpha);
   GfxRecorteAnt rec = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
-  if (p < 1.0f) {
-    corpo(V.anterior, V.textoAnterior, x, r.y, cw, pulso, alpha);
-    desenharAcoes(V.anterior, V.focoAnterior, x, byAnterior, cw, alpha, 0);
-  }
-  if (p > 0.0f) {
-    float a = alpha * p;
-    GfxRect entrada = {r.x, r.y, r.w, by - r.y + MODAL21_BOTAO_H + NV_SP_FLOW00_INSET};
-    float camada = a;
-    if (p < 1.0f) {
-      if (gfx_grupo_comecar(&V.trocaGrupo, entrada, a)) camada = 1.0f;
-      superficieFolha(entrada, vidro, blur, camada);
-    }
-    corpo(V.estado, texto, x, r.y, cw, pulso, camada);
-    desenharAcoes(V.estado, V.foco, x, by, cw, camada, p >= 1.0f);
-    if (p < 1.0f) gfx_grupo_terminar(&V.trocaGrupo, a);
-  }
-  // O cabeçalho persiste uma vez durante T5a/b.
+  corpo(V.estado, texto, x, r.y, cw, pulso, alpha * op, alpha);
+  desenharAcoes(V.estado, V.foco, x, by, cw, alpha * op, 1);
+  // O cabeçalho persiste em 100% durante T5a/b.
   r.w += NV_SP_FLOW00_INSET - NV_FV_FOLHA_PAD_DIR;
   modal21_cabecalho_relogio(r, NV_SP_FLOW00_INSET, r.y + NV_FV_FOLHA_PAD_TOPO + 2,
                             i18n("Digite ou fale"), alpha);

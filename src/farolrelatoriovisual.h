@@ -25,6 +25,11 @@ extern int layout_modo_mobile(void) __attribute__((weak));
 extern __attribute__((weak)) void gfx_luz_canto(GfxRect, float, float, float, float,
                                                float, float, float, float);
 extern __attribute__((weak)) void gfx_material_tv(GfxRect, float, int, float);
+extern __attribute__((weak)) GLuint gfx_modal_blur_obter(void);
+extern __attribute__((weak)) GLuint gfx_vidro_fonte_fixa(GLuint);
+extern __attribute__((weak)) void gfx_vidro_cobrir(void);
+extern __attribute__((weak)) int gfx_efeitos_leves(void);
+extern __attribute__((weak)) int gfx_efeitos_minimos(void);
 
 static inline void fr_cor(GfxRect r, float raio, unsigned cor, float alfa) {
   gfx_cor(r, raio / r.h, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * alfa);
@@ -38,9 +43,20 @@ static inline void fr_veu(float alfa) {
 static inline void fr_painel(GfxRect r, int folha, float alfa) {
   float raio = (float)NV_R_ISLAND / r.h;
   int vidro = ajustes_vidro();
-  if (vidro && gfx_material_tv && layout_modo_mobile && layout_tv_ativo())
-    gfx_material_tv(r, raio, folha ? GFX_MAT_ILHA : GFX_MAT_MODAL, alfa);
-  else if (vidro) gfx_vidro_painel(r, raio, folha ? .78f : .85f, alfa);
+  if (vidro && gfx_material_tv && layout_modo_mobile && layout_tv_ativo()) {
+    int usarBlur = gfx_modal_blur_obter && gfx_vidro_fonte_fixa &&
+                   (!gfx_efeitos_leves || !gfx_efeitos_leves()) &&
+                   (!gfx_efeitos_minimos || !gfx_efeitos_minimos());
+    if (usarBlur) {
+      GLuint blur = gfx_modal_blur_obter();
+      if (gfx_vidro_cobrir) gfx_vidro_cobrir();
+      GLuint ant = gfx_vidro_fonte_fixa(blur);
+      gfx_material_tv(r, raio, folha ? GFX_MAT_ILHA : GFX_MAT_MODAL, alfa);
+      gfx_vidro_fonte_fixa(ant);
+    } else {
+      gfx_material_tv(r, raio, folha ? GFX_MAT_ILHA : GFX_MAT_MODAL, alfa);
+    }
+  } else if (vidro) gfx_vidro_painel(r, raio, folha ? .78f : .85f, alfa);
   else fr_cor(r, NV_R_ISLAND, folha ? FR_SOLIDO_FOLHA : FR_SOLIDO_PERGUNTA, alfa);
   if (gfx_luz_canto)
     gfx_luz_canto(r, raio, 0, 0, folha ? 416 : 520, 1, 1, 1, (vidro ? .07f : .04f) * alfa);

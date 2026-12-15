@@ -1,6 +1,7 @@
 // FAROL — telas 4, 5, 6 e estados §3.3 do envio do registro (issue 22).
 // Zero armazenamento por thread; zero log com URL/token/titulo/perfil.
 #include "farolenvioui.h"
+#include "farolvozmov.h"
 #include "farolvai.h"
 #include "farol.h"
 #include "farolpacote.h"
@@ -33,9 +34,8 @@
 
 #define FEUI_LISTA_VISIVEIS  5
 #define FEUI_MAX_IT        (FEUI_LISTA_VISIVEIS + 2)
-#define FEUI_RESP_MS      1600.0f
-#define FEUI_T4_MS        160.0f
-#define FEUI_T4_SAIDA_MS   40.0f
+#define FEUI_RESP_MS      FV_PULSO_MS
+#define FEUI_T4_MS        FV_ENTRADA_MS
 #define FEUI_B_ESTADO      -1
 
 /* Ganchos fracos para testes unitarios sem o app inteiro linkado;
@@ -151,8 +151,8 @@ static FarolEnvioUiTela tela_de_info(const FarolEnvioInfo *inf) {
 
 static void ir_tela(FarolEnvioUiTela t) {
   if (t != FEUI_TELA5_ENVIADO) liberar_qr();
-  t4Ms = t == FEUI_TELA5_ENVIADO && telaAtual == FEUI_ENVIANDO &&
-         !ajustes_animacoes_reduzidas() ? 0 : FEUI_T4_MS;
+  t4Ms = (telaAtual != FEUI_FECHADO && telaAtual != t &&
+          !ajustes_animacoes_reduzidas()) ? 0.0f : FEUI_T4_MS;
   telaAtual = t;
   focoAtual = foco_padrao_para(t);
   if (t == FEUI_TELA5_ENVIADO) atualizar_qr_para(envInfo.codigo);
@@ -545,7 +545,6 @@ void farolenvioui_evento(const SDL_Event *e) {
     acionar_voltar();
     return;
   }
-  if (t4Ms < FEUI_T4_MS * .5f && !ajustes_animacoes_reduzidas()) return;
   if (telaAtual == FEUI_ENVIANDO) {
     if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat) acionar_ok();
     return;
@@ -569,8 +568,7 @@ int farolenvioui_passo(float dt, int *outPedido, int *outFechar,
   if (!envIniciado) { farolenvio_iniciar(); envIniciado = 1; }
   lista_apagar();
   farolenvio_passo();
-  if (ajustes_animacoes_reduzidas()) t4Ms = FEUI_T4_MS;
-  else if (dt > 0 && t4Ms < FEUI_T4_MS) t4Ms = fminf(FEUI_T4_MS, t4Ms + dt * 1000);
+  t4Ms = fv_avancar(t4Ms, dt, ajustes_animacoes_reduzidas());
   if (envioPendenteSubmeter && telaAtual == FEUI_ENVIANDO && !farolenvio_em_voo()) {
     disparar_envio();
   }
@@ -919,23 +917,13 @@ static int montar(FarolEnvioUiTela tela, FeuiItem *it, float ox, float oy, float
 
 void farolenvioui_desenhar(float ox, float oy, float a) {
   if (telaAtual == FEUI_FECHADO || a <= .002f) return;
-  FarolEnvioUiTela visivel = telaAtual;
-  float alfa = a;
-  if (t4Ms < FEUI_T4_MS) {
-    /* A Pergunta sai antes da Folha. Só uma instância de relógio é desenhada. */
-    if (t4Ms < FEUI_T4_SAIDA_MS) {
-      visivel = FEUI_TELA4_CONFIRMA;
-      alfa *= 1 - t4Ms / FEUI_T4_SAIDA_MS;
-    } else {
-      float restante = (FEUI_T4_MS - t4Ms) / (FEUI_T4_MS - FEUI_T4_SAIDA_MS);
-      alfa *= 1 - restante * restante;
-    }
-  }
+  int red = ajustes_animacoes_reduzidas();
+  float alfa = a * fv_opacidade(red ? FEUI_T4_MS : t4Ms);
   fr_veu(a);
   FeuiItem it[FEUI_MAX_IT];
-  int n = montar(visivel, it, ox, oy, alfa);
+  int n = montar(telaAtual, it, ox, oy, alfa);
   for (int i = 0; i < n; i++) {
-    int focado = it[i].id == (telaAtual == visivel ? focoAtual : FEUI_B_AGORA_NAO);
+    int focado = it[i].id == focoAtual;
     if (it[i].id == FEUI_B_TOGGLE_LOG) {
       if (alfa > .002f) toggle(it[i].r, focado, alfa);
     } else if (it[i].id >= FEUI_B_ENVIADO_0) {
@@ -944,11 +932,10 @@ void farolenvioui_desenhar(float ox, float oy, float a) {
       unsigned cor = it[i].id == FEUI_B_CANCELAR ? NV_C_PRESSURE_CRIT : FR_TEXTO;
       float opacidade = alfa;
       if (it[i].id == FEUI_B_ESTADO)
-        opacidade *= ajustes_animacoes_reduzidas() ? .66f : .725f + .275f * cosf(respiraMs / FEUI_RESP_MS * 6.2831853f);
+        opacidade *= fv_pulso(respiraMs, red);
       fr_botao(it[i].r, i18n(it[i].rotulo), focado, cor, opacidade);
     }
-    if (telaAtual == visivel && alfa >= .5f &&
-        (visivel != FEUI_ENVIANDO || it[i].id == FEUI_B_VOLTAR))
+    if (alfa >= .5f && (telaAtual != FEUI_ENVIANDO || it[i].id == FEUI_B_VOLTAR))
       ponteiro_alvo(it[i].r.x, it[i].r.y, it[i].r.w, it[i].r.h, pt_foco, NULL, it[i].id, 0);
   }
 }
