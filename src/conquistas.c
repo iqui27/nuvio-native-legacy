@@ -14,6 +14,7 @@
 #include "tex_cache.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "f07_motion.h"
 #include "movimento.h"
 #include "revela.h"
 #include "botoes.h"
@@ -118,8 +119,6 @@ __attribute__((weak)) const CatItem *cat_item(int idx) {
 #define MAX_ITENS 48
 #define MAX_FOCOS 900
 #define BACK_DEBOUNCE_MS 250
-#define AVISO_S 6.0f
-#define AVISO_FADE_MS 220.0f
 #define MODAL_LINHAS 7
 #define RAIL_CARD_W 296.0f
 #define RAIL_CARD_H 494.0f
@@ -180,6 +179,13 @@ typedef uint32_t Tinta;
 
 static int aberto, view, hubSub = HUB_CONQUISTAS, aba, ordem, famF = -1, topo, foco, detIdx, famAnt;
 static float entrada, detP;
+// Transicoes do Fluxo 07: T3 detalhe (500 ms B + crossfade 120-280), T2 segmentado
+// (Jornadas <-> Conquistas, 320 ms expo) e T7 Cacar pessoa (dip 0-120 / M=120 / 200 expo).
+static float detMs, detG;                 // relogio do detalhe e geometria B (0..1)
+static F07Seg t2Seg;
+static int t2De, hubPrev = -1, viewPrev = -1;
+static F07Dip t7Dip;
+static int t7ViewDe, t7SubDe;
 static float focos[MAX_FOCOS];
 
 static float qf(int id) {
@@ -212,12 +218,8 @@ static int pediuTitulo;
 static char pediuImdb[32];
 static CacaFilme pediuFilme;
 
-// Aviso pos-creditos.
-static int avAberto, nAvEmblemas;
-static CqEntrada avEmblemas[3];
-static float avTempo, avAlfa;
-
-static char avChave[96], avTitulo[96], avSub[128];
+// Celebracao pos-creditos (celebracao.inc): so a chave e o instante de armar.
+static char avChave[96];
 static unsigned avArmadoMs;
 
 // IDs de desenho sao enderecos do quadro. A identidade sobrevive a reordenacoes.
@@ -337,7 +339,10 @@ int conquistas_pediu_titulo(char *imdb, size_t tam, CacaFilme *filmeOut) {
 
 void conquistas_teste_esquecer(void) {
   aberto = 0;
-  entrada = detP = 0.0f;
+  entrada = detP = detMs = detG = 0.0f;
+  memset(&t2Seg, 0, sizeof t2Seg);
+  memset(&t7Dip, 0, sizeof t7Dip);
+  hubPrev = viewPrev = -1;
   view = V_HUB;
   hubSub = HUB_CONQUISTAS;
   aba = A_TODAS;
@@ -366,9 +371,6 @@ void conquistas_teste_esquecer(void) {
   memset(&st, 0, sizeof st);
   nvis = 0;
   memset(focos, 0, sizeof focos);
-  avAberto = 0;
-  avTempo = 0.0f;
-  avAlfa = 0.0f;
   avArmadoMs = 0;
   avChave[0] = 0;
   backPressionado = backVisto = 0;
@@ -1437,7 +1439,8 @@ void conquistas_abrir(void) {
   carregar_emblemas();
   invalidar_alvos();
   aberto = 1;
-  detP = 0;
+  detP = detMs = detG = 0;
+  hubPrev = viewPrev = -1;
   view = V_HUB;
   aba = A_TODAS;
   ordem = 0;
@@ -2151,7 +2154,8 @@ static void detalhe_emblema(float a) {
   if (detIdx < 0 || detIdx >= st.n) return;
   CqEntrada e = st.e[detIdx];
   char s[256];
-  emblema(180, 244, 360, &e, a);
+  { float lado = 112.0f + 248.0f * detG;    // T3: o emblema cresce 112 -> 360 no centro da vitrine
+    emblema(360.0f - lado * 0.5f, 424.0f - lado * 0.5f, lado, &e, a); }
   descricao_nivel(&e, s, sizeof s);
   texto(PAPEL(CAPTION), s, 720, 180, 1000, SEC, a);
   texto(PAPEL(DISPLAY), i18n(e.nome), 720, 218, 1040, PRI, a);
@@ -2414,24 +2418,15 @@ static void botao(Item item, const CacaInfo *ci, float a) {
     centro(PAPEL(BODY_L), nome, r, t, a);
 }
 
-void conquistas_desenhar(Uint32 agora) {
-  (void)agora;
-  float a = anim_suave(entrada);
-  if (a < .002f) return;
-  ESCALA_REAL_INI();
-  GfxRect tela = {0, 0, Q_W, Q_H};
-  cor(tela, 0, ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, a);
-  if (ajustes_vidro())
-    gfx_luz_canto(tela, 0, 154, 22, 1536, canal(NV_C_HERO_PURPLE, 24), canal(NV_C_HERO_PURPLE, 16),
-                  canal(NV_C_HERO_PURPLE, 8), .33f * a);
-  // A troca entre a grade e as páginas internas preserva o fundo e o relógio.
-  float alfaRelogio = a;
-  if (view == V_FAM || view == V_DET)
-    a *= anim_suave(detP);
-  else if (view == V_HUB && hubSub == HUB_CONQUISTAS)
-    a *= 1 - anim_suave(detP);
+// Corpo da tela (tudo menos fundo e relogio), para a vista `v`/segmento `sub`.
+// Chamado 1x no normal e 2x (origem + destino) durante T2/T7.
+static void desenharCorpo(float a, int ptr) {
   CacaInfo ci = {0};
   caca_info(jorIdx, &ci);
+  if (view == V_FAM || view == V_DET)
+    a *= detP;                                       // T3: crossfade 120-280 ms (alfa linear)
+  else if (view == V_HUB && hubSub == HUB_CONQUISTAS)
+    a *= 1 - detP;
   if (view == V_BUSCA)
     busca_pessoas(a);
   else if (view == V_FAM)
@@ -2459,97 +2454,76 @@ void conquistas_desenhar(Uint32 agora) {
   for (int i = 0; i < n; i++) {
     GfxRect r = itens[i].r;
     botao(itens[i], &ci, a);
-    if (aberto) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, pt_ativar, itens[i].id, versaoAlvos);
+    if (ptr && aberto) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, pt_ativar, itens[i].id, versaoAlvos);
+  }
+}
+
+// Desenha o corpo como se a tela estivesse na vista/segmento de ORIGEM (a logica
+// ja anda a frente; o desenho troca em dip no marco M).
+static void desenharCorpoComo(int v, int sub, float a, float dx) {
+  int v0 = view, s0 = hubSub;
+  view = v;
+  hubSub = sub;
+  gfx_transformar(0.0f, 0.0f, 1.0f, dx, 0.0f);
+  desenharCorpo(a, 0);
+  gfx_sem_transformar();
+  view = v0;
+  hubSub = s0;
+}
+
+void conquistas_desenhar(Uint32 agora) {
+  (void)agora;
+  float a = anim_suave(entrada);
+  if (a < .002f) return;
+  ESCALA_REAL_INI();
+  GfxRect tela = {0, 0, Q_W, Q_H};
+  cor(tela, 0, ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, a);
+  if (ajustes_vidro())
+    gfx_luz_canto(tela, 0, 154, 22, 1536, canal(NV_C_HERO_PURPLE, 24), canal(NV_C_HERO_PURPLE, 16),
+                  canal(NV_C_HERO_PURPLE, 8), .33f * a);
+  // A troca entre a grade e as páginas internas preserva o fundo e o relógio.
+  float alfaRelogio = a;
+  int red = ajustes_animacoes_reduzidas();
+  if (t7Dip.ativo && !gfx_transformado()) {
+    // T7 Cacar pessoa: origem sai 0-120 ms (alfa 1->0, x 0->-24, ease-in); marco M=120 ms;
+    // destino entra x +24->0 em 200 ms expo e alfa 0->1 em 120 ms (.2,.8,.2,1).
+    float dir = view == V_BUSCA ? -1.0f : 1.0f;
+    if (f07_dip_origem_ativa(&t7Dip)) {
+      desenharCorpoComo(t7ViewDe, t7SubDe, a * f07_dip_alfa_sai(&t7Dip),
+                        red ? 0.0f : dir * 24.0f * f07_curva_saida(f07_jan(t7Dip.ms, 0.0f, 120.0f)));
+    } else {
+      float ent = red ? f07_dip_alfa_ent(&t7Dip) : f07_curva_B(f07_jan(t7Dip.ms, 120.0f, 240.0f));
+      float dx = red ? 0.0f : -dir * 24.0f * (1.0f - f07_curva_expo(f07_jan(t7Dip.ms, 120.0f, 320.0f)));
+      gfx_transformar(0.0f, 0.0f, 1.0f, dx, 0.0f);
+      desenharCorpo(a * ent, 0);
+      gfx_sem_transformar();
+    }
+  } else if (t2Seg.ativo && view == V_HUB && !modalNova && !gfx_transformado()) {
+    // T2 Jornadas <-> Conquistas: antigo sai 24 px / alfa 1->0 e novo entra 24 px / alfa 0->1,
+    // crossfade 160 ms na janela 60-220 ms, nunca fade do preto.
+    float u = f07_seg_u(&t2Seg);
+    float dir = hubSub > t2De ? -1.0f : 1.0f;
+    desenharCorpoComo(V_HUB, t2De, a * (1.0f - u), f07_seg_dx_sai(&t2Seg, dir));
+    gfx_transformar(0.0f, 0.0f, 1.0f, f07_seg_dx_ent(&t2Seg, dir), 0.0f);
+    desenharCorpo(a * u, 1);
+    gfx_sem_transformar();
+  } else {
+    desenharCorpo(a, 1);
   }
   relogio(1860, 31, 0, alfaRelogio);
   ESCALA_REAL_FIM();
 }
 
-// ------------------------------------------------------------ aviso pos-creditos
-int conquistas_aviso_aberto(void) {
-  return avAberto;
-}
-
-int conquistas_aviso_recente(const char *chave, unsigned janelaMs) {
-  unsigned dt;
-  if (!avArmadoMs) return 0;
-  dt = agoraMonoMs() - avArmadoMs;
-  if (dt > janelaMs) return 0;
-  if (chave && chave[0] && strcmp(avChave, chave)) return 0;
-  return 1;
-}
-
-void conquistas_aviso_fechar(void) {
-  avAberto = 0;
-  avAlfa = 0.0f;
-}
-
-void conquistas_aviso_armar(void) {
-  CqEstado s;
-  int i, n;
-  if (!ajustes_conquistas_aviso()) return;
-  cqd_atualizar_local();
-  cqd_carregar(&s);
-  n = cqregra_pendentes(&s);
-  if (n <= 0) return;
-  i = cqregra_proximo_aviso(&s);
-  if (i < 0) return;
-  // Evita dois avisos pos-creditos no mesmo evento caso caca.c ja tenha disparado.
-  if (caca_aviso_recente(s.e[i].chave, 5000u) || caca_aviso_recente(NULL, 1500u)) {
-    cqregra_marcar_avisados(&s);
-    cqd_gravar(&s);
-    return;
-  }
-  snprintf(avChave, sizeof avChave, "%s", s.e[i].chave);
-  avEmblemas[0] = s.e[i];
-  nAvEmblemas = 1;
-  avArmadoMs = agoraMonoMs();
-  if (n == 1) {
-    const CqEntrada *e = &s.e[i];
-    int nv = e->nivel < 1 ? 1 : e->nivel > CQ_NIVEIS ? CQ_NIVEIS : e->nivel;
-    snprintf(avTitulo, sizeof avTitulo, i18n("Nível %d · %s"), nv, i18n(PASSOS_REGUA[nv - 1]));
-    CacaInfo ci;
-    int idx = caca_por_chave(e->chave);
-    if (idx >= 0 && caca_info(idx, &ci) && strcmp(e->nome, ci.nome))
-      snprintf(avSub, sizeof avSub, "%s · %s", i18n(e->nome), ci.nome);
-    else
-      snprintf(avSub, sizeof avSub, "%s", i18n(e->nome));
-  } else {
-    snprintf(avTitulo, sizeof avTitulo, i18n("%d conquistas novas"), n);
-    avSub[0] = 0;
-    while (nAvEmblemas < 3) {
-      s.e[i].avisado = s.e[i].nivel;
-      i = cqregra_proximo_aviso(&s);
-      if (i < 0) break;
-      avEmblemas[nAvEmblemas++] = s.e[i];
-    }
-    for (int j = 0; j < nAvEmblemas; j++) {
-      const CqEntrada *e = &avEmblemas[j];
-      const char *nome = i18n(e->avisado ? PASSOS_REGUA[e->nivel - 1] : e->nome);
-      size_t usado = strlen(avSub);
-      if (usado + strlen(nome) + 5 > sizeof avSub) break;
-      snprintf(avSub + usado, sizeof avSub - usado, "%s%s", j ? " · " : "", nome);
-    }
-  }
-  cqregra_marcar_avisados(&s);
-  cqd_gravar(&s);
-  avAberto = 1;
-  avTempo = 0.0f;
-  avAlfa = ajustes_animacoes_reduzidas() ? 1.0f : 0.0f;
-}
-
-int conquistas_aviso_evento(const SDL_Event *e) {
-  (void)e;
-  return 0;
-}
+// ------------------------------------------------------------ celebracao pos-creditos
+// Lote 6 (Fluxo 07): 3 niveis, faixas de raridade, fila de 6 vagas, A-12. Todo o
+// codigo esta em celebracao.inc e compila junto deste arquivo em todas as plataformas.
+#define CEL_ROTULAR(it) do { if ((it)->n > 1) \
+  snprintf((it)->titulo, sizeof (it)->titulo, i18n("%d conquistas novas"), (it)->n); } while (0)
+#include "celebracao.inc"
 
 void conquistas_atualizar(float dt, Uint32 agora) {
   int red = ajustes_animacoes_reduzidas();
-  if (avAberto) {
-    avTempo += dt;
-    if (avTempo >= AVISO_S) avAberto = 0;
-  }
-  avAlfa = red ? (float)avAberto : anim_rampa(avAlfa, (float)avAberto, dt, AVISO_FADE_MS);
+  celPasso(dt);
   if (!aberto && entrada < .002f) {
     entrada = 0;
     return;
@@ -2563,25 +2537,37 @@ void conquistas_atualizar(float dt, Uint32 agora) {
     focos[i] = red ? ativo : anim_mola(focos[i], ativo, dt, NV_MOLA_FOCO);
   }
   jdetScrollX = anim_mola2_reduzida(&jdetScrollV, jdetScrollX, jdetScrollAlvo, dt, NV_MOLA2_SCROLL, red);
-  float detalhe = (float)(view == V_FAM || view == V_DET);
-  detP = red ? detalhe : anim_rampa(detP, detalhe, dt, detalhe ? ABRIR_MS : FECHAR_MS);
+  // T3 detalhe: 500 ms B (geometria) + crossfade 160 ms na janela 120-280 ms.
+  {
+    int detalhe = view == V_FAM || view == V_DET;
+    float topo_ms = red ? F07_REDUZIDO_MS : F07_T01_MS;
+    float passo = f07_dt(dt) * 1000.0f;
+    detMs = detalhe ? fminf(topo_ms, detMs + passo) : fmaxf(0.0f, detMs - passo);
+    detP = f07_t3_u(detMs, red);
+    detG = f07_t3_p(detMs, red);
+  }
+  // T2 (segmento) e T7 (Cacar pessoa): detecta a troca de vista e roda o relogio.
+  if (entrada < 0.6f || !aberto) {
+    hubPrev = hubSub;
+    viewPrev = view;
+    t2Seg.ativo = 0;
+    t2Seg.atual = (float)hubSub;
+    t7Dip.ativo = 0;
+  } else {
+    if (viewPrev != view && (view == V_BUSCA || viewPrev == V_BUSCA) &&
+        (view == V_HUB || viewPrev == V_HUB)) {
+      t7ViewDe = viewPrev;
+      t7SubDe = hubPrev;
+      f07_dip_iniciar(&t7Dip, 120.0f, 320.0f, red);
+    } else if (view == V_HUB && viewPrev == V_HUB && hubSub != hubPrev && !t7Dip.ativo) {
+      t2De = hubPrev;
+      f07_seg_ir(&t2Seg, (float)hubSub, red);
+    }
+    hubPrev = hubSub;
+    viewPrev = view;
+  }
+  f07_seg_passo(&t2Seg, dt);
+  f07_dip_passo(&t7Dip, dt);
   entrada = red ? (float)aberto : anim_rampa(entrada, (float)aberto, dt, aberto ? ABRIR_MS : FECHAR_MS);
 }
 
-void conquistas_aviso_desenhar(void) {
-  if (avAlfa < .002f || aberto) return;
-  float a = anim_suave(avAlfa);
-  ESCALA_REAL_INI();
-  GfxRect r = {1172, 31, 700, 200};
-  t21_ilha(r, T21_R_MODAL, a);
-  relogio(1860, 41, 1, a);
-  for (int i = 0; i < nAvEmblemas; i++)
-    emblema(1196 + i * 60, 97, 96, &avEmblemas[i], a);
-  float x = 1312 + 60 * (nAvEmblemas - 1);
-  texto(PAPEL(CAPTION), i18n("Conquista nova"), x, 104, 1848 - x, SEC, a);
-  texto(PAPEL(TITLE), avTitulo, x, 128, 1848 - x, PRI, a);
-  texto(PAPEL(CAPTION), avSub, x, 168, 1848 - x, SEC, a);
-  if (!ajustes_animacoes_reduzidas())
-    plrui_trilho((GfxRect){1196, 206, 652, 2}, fmaxf(0, 1 - avTempo / AVISO_S), 1, 1, 1, a);
-  ESCALA_REAL_FIM();
-}
