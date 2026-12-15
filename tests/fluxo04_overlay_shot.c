@@ -1787,6 +1787,13 @@ int main(int argc, char **argv) {
       }
       snprintf(dpng, sizeof dpng, "%s/dock-d8-01-spq0P.png", APPDIR);
       fluxo00_shot_png(QUADRO, dpng);
+      { extern void spainel_shot_aviso_saude(int v);
+        spainel_shot_aviso_saude(1);
+        for (int i = 0; i < 20; i++) { RELOGIO += 20; spainel_atualizar(0.02f, RELOGIO); }
+        fluxo00_shot_quadro(QUADRO, RELOGIO); desenharCenaBase(); spainel_desenhar(RELOGIO);
+        snprintf(dpng, sizeof dpng, "%s/dock-d8-04-d6AEN.png", APPDIR);
+        fluxo00_shot_png(QUADRO, dpng);
+        spainel_shot_aviso_saude(-1); }
       for (int d = 0; d < 2; d++) {
         SDL_Event ev; SDL_zero(ev);
         ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_DOWN;

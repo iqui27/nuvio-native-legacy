@@ -848,15 +848,47 @@ static int senseSimples(void) {
 static int sensePrecisaCalibrar(void);
 // spq0P/vzlyD: na composicao simples o cartao de calibracao fica entre o
 // campo e os filtros (campo, avisos, filtros, conteudo — SENSE.md 5).
-static int senseRowChips(void) { return senseSimples() ? 1 + sensePrecisaCalibrar() : 1; }
-static int senseRowCal(void) { return senseSimples() ? 1 : 2; }
+/* D8-04 (d6AEN): aviso de Saude entre o campo e os filtros quando algum
+ * servico esta fora, lento, em quarentena ou o Sense mexeu no HDR. */
+static SenseSaudeLinha senseAvLin[SPSENSE_SAUDE_MAX];
+static int senseAvN = -1;
+static unsigned senseAvRev;
+static Uint32 senseAvT;
+static int senseAvisoSaude(void) {
+  unsigned rev = 0;
+  int prob = 0;
+  if (senseChip == SPSENSE_CH_SAUDE || perfil_infantil_ativo()) return 0;
+  if (senseAvN < 0 || SDL_GetTicks() - senseAvT > 2000u) {
+    (void)sensesaude_listar(NULL, 0, &rev);
+    if (senseAvN < 0 || rev != senseAvRev) {
+      senseAvN = sensesaude_listar(senseAvLin, SPSENSE_SAUDE_MAX, &senseAvRev);
+      if (senseAvN < 0) senseAvN = 0;
+      if (senseAvN > SPSENSE_SAUDE_MAX) senseAvN = SPSENSE_SAUDE_MAX;
+    }
+    senseAvT = SDL_GetTicks();
+  }
+  for (int i = 0; i < senseAvN; i++)
+    if (senseAvLin[i].estado == SENSE_SAUDE_FORA || senseAvLin[i].estado == SENSE_SAUDE_LENTO || senseAvLin[i].quarentena) prob = 1;
+  return prob || farolacao_rede_hdr_desligado_ativo();
+}
+#ifdef NV_SHOT_HOOKS
+static int shotAviso = -1;
+void spainel_shot_aviso_saude(int v) { shotAviso = v; }
+#define SENSE_AVISO() (shotAviso >= 0 ? shotAviso : senseAvisoSaude())
+#else
+#define SENSE_AVISO() senseAvisoSaude()
+#endif
+static int senseNAv(void) { return SENSE_AVISO() + sensePrecisaCalibrar(); }
+static int senseRowAviso(void) { return SENSE_AVISO() ? (senseSimples() ? 1 : 2) : -10; }
+static int senseRowChips(void) { return senseSimples() ? 1 + senseNAv() : 1; }
+static int senseRowCal(void) { return (senseSimples() ? 1 : 2) + SENSE_AVISO(); }
 static int senseNLinhas(void) {
   int cal;
   if (senseChip == SPSENSE_CH_SAUDE) {
     if (senseSaudeRowsN <= 0) reconstruirSenseSaude();
     return senseSaudeRowsN;
   }
-  cal = sensePrecisaCalibrar();
+  cal = senseNAv();
   if (senseSimples()) return 2 + cal + (senseCartasN > 0 ? 1 : 0);
   return 2 + cal + (senseCartasN > 0 ? 1 : 0) + 1 + 1;   /* conteudo, acoes, rodape (D8 NEYGp) */
 }
@@ -893,8 +925,9 @@ static float senseAltLinha(int i) {
     if (senseSaudeRowsN <= 0) reconstruirSenseSaude();
     return (i >= 0 && i < senseSaudeRowsN) ? senseSaudeRows[i].h : SPSENSE_GOSTO_H;
   }
-  cal = sensePrecisaCalibrar();
-  if (cal && i == senseRowCal()) return SPSENSE_CALIBRAR_H;
+  if (i == senseRowAviso()) return 199.0f;   /* d6AEN */
+  cal = senseNAv();
+  if (sensePrecisaCalibrar() && i == senseRowCal()) return SPSENSE_CALIBRAR_H;
   if (senseCartasN > 0 && i == 2 + cal && senseFmt == SFMT_NEUTRO) return 447.0f;
   if (senseCartasN > 0 && i == 2 + cal)
     return senseFmt == SFMT_DESTAQUE ? 404.0f : senseFmt == SFMT_DUPLA || senseFmt == SFMT_RETOMAR ? 402.0f : 395.0f;
@@ -1109,8 +1142,8 @@ static int senseAcoes(int *t) {
   t[n++] = SACAO_VER;
   return n;
 }
-static int senseRowCont(void) { return senseCartasN > 0 ? 2 + sensePrecisaCalibrar() : -1; }
-static int senseRowAcoes(void) { return senseSimples() ? -10 : 2 + sensePrecisaCalibrar() + (senseCartasN > 0 ? 1 : 0); }
+static int senseRowCont(void) { return senseCartasN > 0 ? 2 + senseNAv() : -1; }
+static int senseRowAcoes(void) { return senseSimples() ? -10 : 2 + senseNAv() + (senseCartasN > 0 ? 1 : 0); }
 // Ao mudar o catalogo: as cartas que sumiram refazem a composicao.
 static void senseValidarCartas(void) {
   int k;
@@ -1176,6 +1209,10 @@ static void okSense(void) {
         aberto = 0;
         return;
       } }
+    return;
+  }
+  if (foco == senseRowAviso()) {   /* D8-04: Ver saude da TV */
+    senseSelecionarChip(SPSENSE_CH_SAUDE);
     return;
   }
   {
@@ -6147,6 +6184,33 @@ static float senseFaseAgora(void) {
   return seed + (float)SDL_GetTicks() / 1000.0f * (1.0f - still) * 0.58f;
 }
 #define senseClipTopo (SP_Y + 110.0f)
+static void senseDesenharAviso(GfxRect cr, int row, float a) {
+  char tit[160] = "", corpo[240] = "";
+  int nFora = 0, nLento = 0, iF = -1, iL = -1, iQ = -1;
+  float vC = focoVisual(senseAnimFoco(row));
+  for (int i = 0; i < senseAvN; i++) {
+    if (senseAvLin[i].estado == SENSE_SAUDE_FORA || senseAvLin[i].quarentena) { nFora++; if (iF < 0) iF = i; }
+    else if (senseAvLin[i].estado == SENSE_SAUDE_LENTO) { nLento++; if (iL < 0) iL = i; }
+    if (senseAvLin[i].quarentena && iQ < 0) iQ = i;
+  }
+  if (nFora == 1 && nLento == 1) snprintf(tit, sizeof tit, i18n("%s está lento e %s está fora"), senseAvLin[iL].nome, senseAvLin[iF].nome);
+  else if (nFora + nLento == 1) snprintf(tit, sizeof tit, i18n(nFora ? "%s está fora do ar" : "%s está lento"), senseAvLin[nFora ? iF : iL].nome);
+  else if (nFora + nLento > 1) snprintf(tit, sizeof tit, i18n("%d serviços precisam de atenção"), nFora + nLento);
+  else snprintf(tit, sizeof tit, "%s", i18n("O Sense ajustou esta TV"));
+  if (iQ >= 0 && farolacao_rede_hdr_desligado_ativo())
+    snprintf(corpo, sizeof corpo, i18n("O Sense desligou o HDR e isolou %s. Você pode desfazer na Saúde."), senseAvLin[iQ].nome);
+  else if (iQ >= 0) snprintf(corpo, sizeof corpo, i18n("O Sense isolou %s. Você pode desfazer na Saúde."), senseAvLin[iQ].nome);
+  else if (farolacao_rede_hdr_desligado_ativo()) snprintf(corpo, sizeof corpo, "%s", i18n("O Sense desligou o HDR. Você pode desfazer na Saúde."));
+  else snprintf(corpo, sizeof corpo, "%s", i18n("Veja os detalhes e diagnostique na Saúde."));
+  gfx_cor(cr, 20.0f / cr.h, 1, 1, 1, 0.031f * a);
+  gfx_anel(cr, 20.0f / cr.h, 1.0f, 1, 1, 1, 0.078f * a);
+  gfx_icone((GfxRect){ cr.x + 24.0f, cr.y + 25.5f, 22.0f, 22.0f }, "aj_activity", 0xE8 / 255.0f, 0xA8 / 255.0f, 0x4B / 255.0f, a);
+  txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META, tit, 255, 255, 255, 255, cr.w - 82.0f), cr.x + 58.0f, cr.y + 24.0f, a);
+  txt_bloco(TXT_ILHA_SUB, corpo, 0xC1, 0xCB, 0xD9, cr.x + 24.0f, cr.y + 61.0f, cr.w - 48.0f, 23.0f, a, 2);
+  { GfxRect b = { cr.x + 24.0f, cr.y + 119.0f, 0, 56.0f };
+    agBotao(&b, "aj_arrow-right", i18n("Ver saúde da TV"), vC, a); }
+}
+
 static void desenhaSense(float dx, float a, Uint32 agora) {
   static const char *const CH_ROT[SPSENSE_CH_N] = {
     FT_SENSE_PARA_AGORA, FT_INTENCAO_CURTO, FT_INTENCAO_NAO_VI, FT_SENSE_SAUDE_TV
@@ -6238,6 +6302,14 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
   // Row 1: filtros em texto (Filtros rapidos VXdSr): 18/500 #B4BDD1; o
   // aplicado 18/600 #C7DAFF com traco de 2 #A8C3FF embaixo; com o foco do
   // controle, a pilula #30456F (independente do traco).
+  if (senseSimples() && SENSE_AVISO() && senseChip != SPSENSE_CH_SAUDE) {
+    int rA = senseRowAviso();
+    float ryA = y + senseAntes(rA);
+    GfxRect cr = { lx, ryA, wFull, 199.0f };
+    if (spPont) ponteiro_alvo_faixa(cr.x, cr.y, cr.w, cr.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, rA, 0);
+    senseDesenharAviso(cr, rA, a);
+    y = ryA + 199.0f;
+  }
   if (senseSimples() && sensePrecisaCalibrar() && senseChip != SPSENSE_CH_SAUDE) {
     /* vzlyD: calibracao entre o campo e os filtros */
     int rC = senseRowCal();
@@ -6314,7 +6386,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     y = ry + 42.0f;
   }
 
-  row = senseSimples() && senseChip != SPSENSE_CH_SAUDE ? 2 + sensePrecisaCalibrar() : 2;
+  row = senseSimples() && senseChip != SPSENSE_CH_SAUDE ? 2 + senseNAv() : 2;
   if (senseChip == SPSENSE_CH_SAUDE) {
     /* D8-05/06 (G82tr/x9v8Q) — Saude da TV na Dock. */
     int nOk = 0, nTot = 0, nFora = 0, nLento = 0;
@@ -6492,6 +6564,16 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     }
     row = senseSaudeRowsN;
   } else {
+    if (SENSE_AVISO() && !senseSimples()) {
+      float ryA = y + senseAntes(row);
+      GfxRect cr = { lx, ryA, wFull, 199.0f };
+      if (cr.y + cr.h >= listaTopo() && cr.y <= SP_LISTA_BASE) {
+        if (spPont) ponteiro_alvo_faixa(cr.x, cr.y, cr.w, cr.h, listaTopo(), SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, 0);
+        senseDesenharAviso(cr, row, a);
+      }
+      y = ryA + 199.0f;
+      row++;
+    }
     if (sensePrecisaCalibrar() && !senseSimples()) {
       float ryC = y + senseAntes(row), vC = focoVisual(senseAnimFoco(row));
       GfxRect cr = { lx, ryC, wFull, SPSENSE_CALIBRAR_H };
