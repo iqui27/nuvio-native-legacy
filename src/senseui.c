@@ -421,7 +421,7 @@ static float alturaBlocoNovo(const SenseBloco *bl) {
       int nLinVis = nLin > 8 ? 8 : (nLin > 0 ? nLin : 0);
       int nProp = senseacao_tv_proposta_n();
       int aplicado = senseacao_tv_aplicado();
-      float ryRel = 16.0f + (float)nLinVis * 64.0f;   /* kMHPu: linhas 65 abaixo da manchete */
+      float ryRel = 34.0f + (float)nLinVis * 70.0f;   /* kMHPu: cartoes de 60, passo 70 */
       if (nProp > 0) {
         float bh = aplicado
           ? (40.0f + (float)nProp * 28.0f + 16.0f)
@@ -1025,7 +1025,7 @@ static void construirTargets(float dt) {
         if (nProp > 0 && !senseacao_tv_aplicado()) {
           int nLin = senseacao_tv_linha_n();
           int nLinVis = nLin > 8 ? 8 : (nLin > 0 ? nLin : 0);
-          float boxY = curY + 16.0f + (float)nLinVis * 64.0f + 8.0f;
+          float boxY = curY + 34.0f + (float)nLinVis * 70.0f + 8.0f;
           float btnY = boxY + 42.0f + (float)nProp * 28.0f + 12.0f;
           float w = pillLarguraTxt(FT_SENSE_TV_APLICAR, 1, 1, 1, 150.0f, 380.0f);
           addTarget(TARG_TV_APLICAR, nextRow++, 0,
@@ -2730,30 +2730,35 @@ static void desenharCenaSofa(float curY, float a) {
 
 static void desenharCenaTv(float curY, float a) {
   int nLin = senseacao_tv_linha_n();
-  float ry = curY + 16.0f;
+  float ry = curY + 34.0f;
+  /* kMHPu: cada leitura num cartao de 60 (degrade #202A3D -> #18202E, raio
+     10, passo 70); recurso 20/600 em +24, valor 20/400 em +238 e a
+     procedencia numa coluna fixa em +824 com o icone e texto de 16. */
   for (int rIdx = 0; rIdx < nLin && rIdx < 8; rIdx++) {
     char nome[64], res[64], val[128], just[160];
     int est = 0;
     if (!senseacao_tv_linha(rIdx, nome, sizeof nome, res, sizeof res, val, sizeof val, just, sizeof just, &est))
       continue;
-    TxtLinha tn = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, nome, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, 280.0f);
-    txt_desenhar_alpha(tn, SUI_X + SUI_PAD_X + 24.0f, ry + 10.0f, a);
-    TxtLinha tv = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, val, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, 430.0f);
-    float vx = SUI_X + SUI_PAD_X + 288.0f;
-    txt_desenhar_alpha(tv, vx, ry + 10.0f, a);
-    // kMHPu: a evidencia vem logo depois do valor, com o circulo marcado
-    // (presente) ou cortado (ausente) e o texto apagado; sem bolinha de cor.
-    { float ex = vx + (float)tv.w + (tv.w > 0 ? 22.0f : 0.0f);
-      float yc = ry + 10.0f + (float)tn.h * 0.5f;
+    GfxRect rc = { SUI_X + SUI_PAD_X, ry, SUI_CONT_W, 60.0f };
+    { float pos[2] = { 0.0f, 1.0f };
+      unsigned al = (unsigned)(255.0f * a);
+      unsigned cor[2] = { 0x202A3D00u | al, 0x18202E00u | al };
+      gfx_degrade(rc, 10.0f, 1, 2, pos, cor); }
+    TxtLinha tn = txt_linha_corta_bruta(TXT_PAPEL_BODY_L_STRONG, nome, 0xF3, 0xF2, 0xEF, 255, 206.0f);
+    txt_desenhar_alpha(tn, rc.x + 24.0f, rc.y + (60.0f - tn.h) * 0.5f, a);
+    TxtLinha tv = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, val, 0xD8, 0xD7, 0xD7, 255, 560.0f);
+    txt_desenhar_alpha(tv, rc.x + 238.0f, rc.y + (60.0f - tv.h) * 0.5f, a);
+    { float ex = rc.x + 824.0f, yc = rc.y + 30.0f;
       const char *ic = est == 1 ? "aj_circle-check" : est == 2 ? "aj_circle-slash" : "aj_circle";
       char stLine[300];
+      if (ex > rc.x + rc.w - 220.0f) ex = rc.x + rc.w - 220.0f;
       gfx_icone((GfxRect){ ex, yc - 9.0f, 18.0f, 18.0f }, ic, 0.78f, 0.80f, 0.84f, a);
       if (just[0]) snprintf(stLine, sizeof stLine, "%s · %s", res, just);
       else copiarTxtUi(stLine, sizeof stLine, res);
       TxtLinha ts = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, stLine, GFX_TOK_BYTES(NV_C_GLASS_MUT), 255,
-                                          SUI_X + SUI_W - SUI_PAD_BASE - (ex + 26.0f));
+                                          rc.x + rc.w - 24.0f - (ex + 26.0f));
       txt_desenhar_alpha(ts, ex + 26.0f, yc - (float)ts.h * 0.5f, a); }
-    ry += 64.0f;
+    ry += 70.0f;
   }
   // pacote de propostas
   {
@@ -2764,7 +2769,9 @@ static void desenharCenaTv(float curY, float a) {
         ? (40.0f + (float)nProp * 28.0f + 16.0f)
         : (42.0f + (float)nProp * 28.0f + 12.0f + SUIP_PILL_H + 18.0f);
       GfxRect box = { SUI_X + SUI_PAD_X, ry + 8.0f, SUI_CONT_W, bh };
-      corTok(box, normR((float)NV_R_CARD, box.h), tokInfoBg(), mulSup(2.2f) * a);
+      /* kMHPu: cartao #1C263B com luz azul no canto, raio 16 */
+      gfx_cor(box, normR(16.0f, box.h), 0x1C / 255.0f, 0x26 / 255.0f, 0x3B / 255.0f, a);
+      gfx_luz_canto(box, normR(16.0f, box.h), box.w, 0.0f, box.w * 0.6f, 0.24f, 0.34f, 0.62f, 0.25f * a);
       {
         // refs da TV: "Proposed package" antes de aplicar, "Package
         // applied" depois, "Applied history" no conflito e "re-checked"
@@ -2805,9 +2812,14 @@ static void desenharCenaTv(float curY, float a) {
       const SenseBloco *btv = NULL;
       for (int b = 0; b < S.resp.nBlocos; b++) if (S.resp.blocos[b].tipo == SENSE_B_TV) btv = &S.resp.blocos[b];
       if (tvTemStatusCorpo(btv)) {
-        TxtLinha ts2 = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, btv->corpo,
-                                             GFX_TOK_BYTES(NV_C_GLASS_MUT), 255, SUI_CONT_W - 40.0f);
-        txt_desenhar_alpha(ts2, box.x, box.y + box.h + 10.0f, a * 0.95f);
+        /* ULSpU/lNeHX/TX63f/z2rMRb: a linha de estado 20/600 na cor do
+           resultado (aplicado verde, conflito ambar, falha vermelha, desfeito azul) */
+        int cr = 0x4C, cg = 0xC3, cb = 0x8A;
+        if (strstr(btv->corpo, i18n(FT_SENSE_TV_CONFLITO))) { cr = 0xE8; cg = 0xB8; cb = 0x4A; }
+        else if (strstr(btv->corpo, i18n(FT_SENSE_FALHA_GRAVAR))) { cr = 0xE5; cg = 0x53; cb = 0x4B; }
+        else if (S.resp.undoDesfeito) { cr = 0x8F; cg = 0xC4; cb = 0xFF; }
+        TxtLinha ts2 = txt_linha_corta_bruta(TXT_PAPEL_BODY_L_STRONG, btv->corpo, cr, cg, cb, 255, SUI_CONT_W - 40.0f);
+        txt_desenhar_alpha(ts2, box.x, box.y + box.h + 14.0f, a);
       }
     } else {
       const SenseBloco *bl = NULL;
