@@ -60,6 +60,7 @@ static TituloTempo detalheTempo;
 #include "trailerimdb.h"
 #include "trailerapple.h"
 #include "trailerfonte.h"
+#include "traileryt.h"
 #ifdef NV_TRAILERIO
 #include "trailerio.h"
 #endif
@@ -601,6 +602,8 @@ static RevelaArte revEp[DET_REV_EP], revRel[EX_REL_MAX];
 // a arte volta e fica); `trailerFade` e a mistura arte -> video.
 static Uint32 trailerDesde = 0;
 static int    trailerTentado = 0;
+static int    trailerYtFalhou = 0;
+static int    trailerAutoQual = 0;
 static int    trailerCartaoPend = -1;   // card whose native search is running; its YouTube opens if that finds nothing
 // ESCADA COM PRAZO do autoplay na Samsung: a fonte aberta (TRF_APPLE,
 // TRF_YOUTUBE de trailerfonte.h), 0 = nada aberto, -1 = acabou a escada. Antes a pagina abria a Apple e esperava para
@@ -736,10 +739,32 @@ static const char *trailerFonte(int k, int *qual, int cheia) {
   if (k >= 0 && k < extras_n_trailers() && extras_trailer_yt(k)[0]) c.youtube = extras_trailer_yt(k);
   else if (extras_n_trailers() > 0 && extras_trailer_yt(0)[0]) { k = 0; c.youtube = extras_trailer_yt(0); }
   c.youtubeIdiomaPreferido = extras_trailer_idioma_preferido(k);
-#else
-  (void)k;
-#endif
   c.youtubeRespondeu = !extras_carregando();
+#else
+  if (trailerfonte_yt_local() && !trailerYtFalhou) {
+    int ytIdx = k;
+    const char *ytId = NULL;
+    if (ytIdx >= 0 && ytIdx < extras_n_trailers() && extras_trailer_yt(ytIdx)[0])
+      ytId = extras_trailer_yt(ytIdx);
+    else if (extras_n_trailers() > 0 && extras_trailer_yt(0)[0]) {
+      ytIdx = 0;
+      ytId = extras_trailer_yt(0);
+    }
+    c.youtubeIdiomaPreferido = extras_trailer_idioma_preferido(ytIdx >= 0 ? ytIdx : 0);
+    if (ytId) {
+      char lang[16] = "";
+      extras_trailer_audio_iso(lang);
+      traileryt_pedir(ytId, lang, ajustes_trailer_qualidade());
+      c.youtube = traileryt_url(ytId, NULL);
+      c.youtubeRespondeu = !extras_carregando() && traileryt_respondeu(ytId);
+    } else {
+      c.youtubeRespondeu = !extras_carregando();
+    }
+  } else {
+    (void)k;
+    c.youtubeRespondeu = 1;
+  }
+#endif
   d = cheia ? trailerfonte_escolher_cheia(aj, tz, trailerfonte_com_som(tz), &c, &u, &q)
             : trailerfonte_escolher(aj, tz, &c, &u, &q);
   if (d == TRF_ABRE) {
@@ -759,7 +784,7 @@ static const char *trailerFonte(int k, int *qual, int cheia) {
     printf("[trailer] detalhe: sem trailer (ajuste %d, apple %s, imdb %s, youtube %s)\n", aj,
            c.apple ? "tem" : c.appleRespondeu ? "sem" : "?",
            tz && !trailerfonte_imdb_tizen() ? "n/a" : c.imdb ? "tem" : c.imdbRespondeu ? "sem" : "?",
-           !tz ? "n/a" : c.youtube ? "tem" : "sem");
+           !tz && !trailerfonte_yt_local() ? "n/a" : c.youtube ? "tem" : c.youtubeRespondeu ? "sem" : "?");
     fflush(stdout);
   }
   return NULL;
@@ -2102,7 +2127,8 @@ static void abrirInterno(const HomeItem *it) {
 #endif
   relFoco = 0; colListaAberta = 0; colListaFoco = 0;
   colListaScroll = colListaVel = 0.0f; pedAbrir = -1; ratTemp = 0; ratSinc = 0;
-  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f; trailerCartaoPend = -1;
+  trailerDesde = 0; trailerTentado = 0; trailerYtFalhou = 0; trailerAutoQual = 0;
+  trailerFade = 0.0f; trailerCartaoPend = -1;
   trailerEtapa = 0; trailerPrazo = 0;
   trailerSemFonteLogado = 0;
   trailercinema_zerar(&trailerCinema);
@@ -2175,6 +2201,7 @@ static void abrirInterno(const HomeItem *it) {
     // recomendacoes (a API exige Referer, que o navegador nao deixa por, e o
     // CORS dela so aceita imdb.com — #136).
     if (trailer_suportado() && ci && ci->imdb[0]) {
+      traileryt_sondar();
       trailerapple_pedir(ci->imdb, ci->titulo, ci->meta, ehSerie());
       if (!trailerfonte_tizen() || trailerfonte_imdb_tizen()) trailerimdb_pedir(ci->imdb);
     }
@@ -2451,7 +2478,8 @@ static void carPasso(int d) {
   // filme. O titulo novo espera o seu tempo de novo (abrirInterno zera a
   // tentativa quando a tira chega).
   if (trailer_aberto() && !trailer_cheia()) trailer_fechar();
-  trailerDesde = 0; trailerTentado = 0; trailerFade = 0.0f; trailerCartaoPend = -1;
+  trailerDesde = 0; trailerTentado = 0; trailerYtFalhou = 0; trailerAutoQual = 0;
+  trailerFade = 0.0f; trailerCartaoPend = -1;
 }
 
 // A janela do cartao em cena NESTE quadro: cartao <-> tela cheia (cartao) e
@@ -3639,6 +3667,20 @@ static void trailerCheioFonte(int fonte, int k) {
   trailer_definir_fonte(fonte, nome, fonte == TRF_YOUTUBE ? k : -1);
 }
 static void tocarTrailerCheio(int k) {
+#ifndef __EMSCRIPTEN__
+  // Specific trailer card k > 0 in SEC_TRAILERS: play that card's YouTube video
+  // directly via the local Vetro resolver when active, rather than title trailer 0.
+  if (k > 0 && trailer_suportado() && trailerfonte_yt_local() &&
+      k < extras_n_trailers() && extras_trailer_yt(k)[0]) {
+    GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+    if (trailer_abrir_yt_local(k, tela, ajustes_trailer_som())) {
+      trailerTentado = 1;
+      trailerCartaoPend = k;
+      (void)trailer_sem_fonte();
+      return;
+    }
+  }
+#endif
 #ifdef NV_TRAILERIO
   const int ajuste = trailerfonte_ajuste();
   if (ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) {
@@ -3681,6 +3723,17 @@ static void tocarTrailerCheio(int k) {
     trailerCheioFonte(TRF_YOUTUBE, k);
   }
 #else
+  else if (trailer_suportado() && trailerfonte_yt_local() &&
+           k >= 0 && k < extras_n_trailers() && extras_trailer_yt(k)[0]) {
+    GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+    if (trailer_abrir_yt_local(k, tela, ajustes_trailer_som())) {
+      trailerTentado = 1;
+      trailerCartaoPend = k;
+      (void)trailer_sem_fonte();
+    } else {
+      extras_trailer_abrir(k);
+    }
+  }
   else extras_trailer_abrir(k);
 #endif
 }
@@ -5887,9 +5940,9 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   // topo com o heroi a mostra: rolar, abrir uma ficha, um menu ou sair fecha
   // o video e a arte volta. Em tela cheia (botao) a regra e outra: so o
   // teclado fecha.
-#if defined(NV_TRAILERIO) && !defined(__EMSCRIPTEN__)
-  // The native search (Apple TV, IMDb, Trailerio) found nothing: the card's
-  // YouTube trailer opens, as it did before that search existed.
+#ifndef __EMSCRIPTEN__
+  // The native search (Apple TV, IMDb, Trailerio, or local YouTube resolver)
+  // found nothing: the card's YouTube trailer opens via platform fallback.
   if (trailerCartaoPend >= 0 && !trailer_aberto()) {
     int k = trailerCartaoPend;
     trailerCartaoPend = -1;
@@ -5931,11 +5984,20 @@ static void detail_atualizar_(float dt, Uint32 agora) {
         trailerDublado = qual == TRF_YOUTUBE;
         trailerEtapaCheia = 0;
         trailerPrazo = agora + NV_TRAILER_PREPARA_MS;
+#else
+        trailerAutoQual = qual;
 #endif
       }
     }
 #ifdef __EMSCRIPTEN__
     if (!saindo) trailerEscada(agora, topo);
+#else
+    if (!saindo && topo && !trailer_aberto() && trailer_falhou() &&
+        trailerAutoQual == TRF_YOUTUBE && !trailerYtFalhou) {
+      trailerYtFalhou = 1;
+      trailerAutoQual = 0;
+      trailerTentado = 0;
+    }
 #endif
     // trailer_mostra_video: no .tpk a arte fica ate o recorte do zoom
     // assentar (#178); na LG e no .wgt e sempre 1.
