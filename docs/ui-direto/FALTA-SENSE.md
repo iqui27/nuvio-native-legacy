@@ -38,9 +38,11 @@ Legenda:
 ## I1/I2 · Ilha (12)
 | Estado | Situação |
 |---|---|
-| I1-01 Pedido recolhido, I1-02 Pronto, I2-01 Erro | Cena de teste |
+| I1-01 Pedido recolhido, I1-02 Pronto | Verificado no app real (tests/roteiros/i1-01-02-recolher.txt; o comando `lento N` do roteiro segura a resposta local N ms em Pensando, porque no perfil «Só nesta TV» ela chega na hora). Voltar em Pensando recolhe na pílula com o pedido («algo curto sem terror»), as setas seguem na Home; pronto mostra «6 títulos curtos · OK»; um OK novo abre a resposta no Explorar sem abrir o título focado. Corrigido: «algo curto sem terror» virava regra permanente («Rule not fully understood»); agora é busca com terror excluído e duração conhecida acima de 100 min fora. A fala resume o pedido («N títulos curtos, sem terror») como IDRAT/U6h8j/a0fJs1. A marca do Sense estava invertida (só a estrela); agora disco com a estrela vazada, 36 px, como o shader sense-o1-mark-v1. Pedido 21/500 branco e dica OK 41 × 32 com OK 14/700. O OK da pílula pronta agora vale também na página do título (antes caía no botão focado). Sem avatar na pílula na Home: segue o ajuste do relógio do perfil. |
+| I1-04 Cancelado | Verificado no app real (tests/roteiros/i1-04-cancelar.txt): AZUL reabre Pensando com o foco em Cancelar pedido; OK cancela, volta ao relógio neutro e devolve o foco a «Ver título». Antes ficava aberto em «Como posso ajudar?». O contrato fluxo04_dock_contract foi ajustado a TlIUr. |
+| I2-01 Erro | Cena de teste |
 | I1-08 Saída da primeira pergunta | Patch do pacote aplicado + teste isolado |
-| I1-03 Abertura pela ilha, I1-04 Cancelado, I1-05 Troca de perfil, I1-06 Origem ausente, I1-07 Ação reversível | Não feito |
+| I1-03 Abertura pela ilha, I1-05 Troca de perfil, I1-06 Origem ausente, I1-07 Ação reversível | Não feito. I1-05 pede trocar de perfil (o outro tem PIN), I1-06 pede remover um item do catálogo e I1-07 cria lista/fileira na conta: precisam de perfil de teste ou OK do dono. I1-03 pede segurar OK (o roteiro ainda não segura tecla). |
 | I2-02 Pensando reduzido, I2-03 Pronto reduzido, I2-04 Cancelado no player | Não feito |
 
 ## F · Fileiras e Explorar (29)

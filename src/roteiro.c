@@ -31,8 +31,9 @@ static Uint32 proximo, serieProx;
 static char saida[512] = "/tmp", fotoNome[200];
 static SDL_Window *rtJanela;
 /* "frio": so o nivel de gosto do perfil vira 0 (sem criar perfil na conta). */
-static int rtFrio;
+static int rtFrio, rtLento;
 int roteiro_perfil_frio(void) { return rtFrio; }
+int roteiro_sense_lento_ms(void) { return rtLento; }
 /* fila propria: SDL_PushEvent com SDL_TEXTINPUT sintetico derrubava o app no
    macOS (SIGSEGV dentro do SDL); main.c le esta fila antes do SDL_PollEvent */
 static SDL_Event fila[256];
@@ -97,6 +98,7 @@ static void apertar(SDL_Keycode k) {
   e.type = SDL_KEYDOWN; e.key.state = SDL_PRESSED; e.key.timestamp = SDL_GetTicks();
   { SDL_Window *w = SDL_GetKeyboardFocus(); if (!w) w = rtJanela; if (w) e.key.windowID = SDL_GetWindowID(w); }
   e.key.keysym.sym = k; e.key.keysym.scancode = SDL_GetScancodeFromKey(k);
+  if (k == SDLK_s) e.key.keysym.scancode = (SDL_Scancode)489;   /* AZUL = tecla azul do controle (NV_SCANCODE_BLUE) */
   enfileirar(&e);
   e.type = SDL_KEYUP; e.key.state = SDL_RELEASED;
   enfileirar(&e);
@@ -139,6 +141,7 @@ void roteiro_quadro(void) {
     else if (!strcmp(p->cmd, "serie")) { serieResta = p->n; serieIntervalo = p->ms; serieIdx = 0; serieProx = agora; }
     else if (!strcmp(p->cmd, "sair")) { querSair = 1; }
     else if (!strcmp(p->cmd, "frio")) { rtFrio = 1; }   /* perfil sem sinal de gosto (D8-01/03) */
+    else if (!strcmp(p->cmd, "lento")) { rtLento = atoi(p->arg); }   /* resposta local segura N ms em Pensando (I1/I2) */
     printf("[roteiro] %s %s\n", p->cmd, p->arg); }
 }
 

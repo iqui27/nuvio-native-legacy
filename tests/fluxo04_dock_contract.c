@@ -77,9 +77,10 @@ void fluxo04_testar_sense_overlay(void) {
   assert(senseui_shot_cancelar_focado());
   teclaSenseOverlay(SDLK_RETURN);
   assert(senseacao_estado(&atual) == SENSE_EST_LIVRE);
-  assert(senseui_aberto());
+  /* I1-04 (TlIUr): reaberto pela pilula e cancelado, volta ao relogio neutro */
+  for (int i = 0; i < 80; ++i) senseui_atualizar(0.03f, (Uint32)(i * 30));
+  assert(!senseui_aberto());
 
-  senseui_fechar();
   for (int i = 0; i < 80; ++i) senseui_atualizar(0.03f, (Uint32)(i * 30));
 
   resposta.geracao = 41;

@@ -1435,10 +1435,10 @@ static float sensePrefixoW(void) {
   if (!senseEst || senseEst == 4) return 0.0f;
   // Relogio desligado: so o pedido, sem divisor nem hora.
   if (senseEst == 3) return relogioQuer ? 36.0f + 16.0f + 1.0f + 16.0f : 36.0f;
-  senseLin = txt_linha_corta(TXT_BODY, senseTxt, 0xF3, 0xF2, 0xEF, 255, 300.0f);
+  senseLin = txt_linha_corta(TXT_HERO_META, senseTxt, 0xFF, 0xFF, 0xFF, 255, 300.0f);   /* 21/500 branco (ihx9N/wHrI5) */
   if (!relogioQuer) return 32.0f + 12.0f + (float)senseLin.w + (senseEst == 2 ? 54.0f : 0.0f);
   if (senseEst == 3) return 36.0f + 16.0f + 1.0f + 16.0f;
-  senseLin = txt_linha_corta(TXT_BODY, senseTxt, 0xF3, 0xF2, 0xEF, 255, 300.0f);
+  senseLin = txt_linha_corta(TXT_HERO_META, senseTxt, 0xFF, 0xFF, 0xFF, 255, 300.0f);   /* 21/500 branco (ihx9N/wHrI5) */
   return 32.0f + 12.0f + (float)senseLin.w + (senseEst == 2 ? 12.0f + 42.0f : 0.0f) + 16.0f + 1.0f + 16.0f;
 }
 // O1 relogio: o glifo entra em 240 ms a cada troca de estado e o Pronto da
@@ -1457,10 +1457,11 @@ static void senseGlifo(float x, float yc, float a) {
     s = 1.0f + 0.14f * sinf(p * 3.14159265f);
   }
   a *= u * u * (3.0f - 2.0f * u);
-  /* I1 (IDRAT/U6h8j): a marca do Sense (sense-o1-mark-v1), estrela de 4
-     pontas em degrade azul -> gelo, 32 px; sem shader, o disco e a faisca */
-  { float d = 32.0f * s, o = (d - 32.0f) * 0.5f;
-    GfxRect m = { x - o, yc - 16.0f - o, d, d };
+  /* I1 (IDRAT/U6h8j): a marca do Sense (sense-o1-mark-v1), disco em
+     degrade azul -> gelo com a estrela de 4 pontas vazada, 36 px (U4FGs);
+     sem shader, o disco e a faisca */
+  { float d = 36.0f * s, o = (d - 32.0f) * 0.5f;
+    GfxRect m = { x - o - 2.0f, yc - 18.0f - (d - 36.0f) * 0.5f, d, d };
     if (!gfx_sense_fluxo(m, 0.0f, 0.0f, 5, a)) {
       gfx_cor(m, 0.5f, 0.36f, 0.50f, 0.95f, a);
       gfx_icone((GfxRect){ x + 16.0f - 10.0f * s, yc - 10.0f * s, 20.0f * s, 20.0f * s }, "aj_sparkle", 1, 1, 1, a);
@@ -1480,9 +1481,11 @@ static void sensePrefixo(float x, float yc, float a) {
   txt_desenhar_alpha(senseLin, x, yc - (float)senseLin.h * 0.5f, a);
   x += (float)senseLin.w;
   if (senseEst == 2) {
-    TxtLinha ok = txt_linha(TXT_CAPTION2, "OK", 0xF3, 0xF2, 0xEF, 255);
-    GfxRect c = { x + 12.0f, yc - 15.0f, 42.0f, 30.0f };
-    gfx_cor(c, 0.5f, 1, 1, 1, 0.12f * a);
+    /* b6NhO: dica OK 41 x 32, vidro 5,1 % com fio 7,8 %, OK 14/700 */
+    TxtLinha ok = txt_linha(TXT_G14B, "OK", 0xFF, 0xFF, 0xFF, 255);
+    GfxRect c = { x + 12.0f, yc - 16.0f, 41.0f, 32.0f };
+    gfx_cor(c, 0.5f, 1, 1, 1, 0.051f * a);
+    gfx_anel(c, 0.5f, 1.0f, 1, 1, 1, 0.078f * a);
     txt_desenhar_alpha(ok, c.x + (c.w - (float)ok.w) * 0.5f, yc - (float)ok.h * 0.5f, a);
     x += 54.0f;
   }

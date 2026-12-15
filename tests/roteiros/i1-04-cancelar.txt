@@ -1,0 +1,27 @@
+lento 30000
+espera 8000
+tecla OK
+espera 13000
+tecla CIMA
+espera 800
+tecla OK
+espera 1600
+texto algo curto sem terror
+espera 400
+tecla OK
+espera 900
+tecla VOLTAR
+espera 3000
+tecla VOLTAR
+espera 4000
+foto i104-origem
+tecla AZUL
+espera 1500
+foto i104-reaberto
+tecla OK
+espera 1500
+foto i104-cancelado
+tecla DIR
+espera 600
+foto i104-dir
+sair

@@ -119,6 +119,7 @@ extern __attribute__((weak)) int farolsinal_recomendar(void);
 extern __attribute__((weak)) int farolsinal_calibrar_cinco(int perfil, uint64_t sessao,
                                                             const CatItem *itens, int n);
 extern __attribute__((weak)) int farolficha_ler_item(const CatItem *ci, FarolFicha *f);
+extern __attribute__((weak)) int farolacha_minutos_meta(const char *meta);
 extern __attribute__((weak)) int farolacha_listar_rev(FarolAchaTipo t, int maxMin,
                                                         FarolAchado *out, int max,
                                                         unsigned semente,
@@ -681,6 +682,47 @@ static const char *mapearGeneroAlias(const char *tok) {
   return NULL;
 }
 
+static int generoExcluido(const CatItem *ci, const char *const *excl, int n) {
+  char ng[180];
+  dobrarAscii(ci->genero, ng, sizeof ng);
+  for (int i = 0; i < n; i++) {
+    if (strstr(ng, excl[i])) return 1;
+    if (!strcmp(excl[i], "terror") && strstr(ng, "horror")) return 1;
+    if (!strcmp(excl[i], "anim") && strstr(ng, "anime")) return 1;
+    if (!strcmp(excl[i], "ficcao") && (strstr(ng, "sci") || strstr(ng, "ficc"))) return 1;
+    if (!strcmp(excl[i], "thriller") && strstr(ng, "suspense")) return 1;
+    if (!strcmp(excl[i], "comedia") && strstr(ng, "comed")) return 1;
+    if (!strcmp(excl[i], "action") && strstr(ng, "acao")) return 1;
+  }
+  return 0;
+}
+/* «sem terror», «no horror»: o nome do genero negado, para a fala. */
+static const char *generoNegadoDaFrase(const char *norm) {
+  static const struct { const char *alias, *nome; } NOMES[] = {
+    { "terror", "terror" }, { "anim", "anime" }, { "comedia", "comédia" },
+    { "action", "ação" }, { "romanc", "romance" }, { "thriller", "suspense" },
+    { "ficcao", "ficção" }, { "document", "documentário" }, { "fantas", "fantasia" },
+    { "avent", "aventura" }
+  };
+  const char *p = norm;
+  int neg = 0;
+  while (*p) {
+    char w[32]; size_t k = 0;
+    while (*p && !isalnum((unsigned char)*p)) p++;
+    while (p[k] && isalnum((unsigned char)p[k]) && k + 1 < sizeof w) { w[k] = p[k]; k++; }
+    w[k] = 0; p += k;
+    if (!w[0]) break;
+    if (!strcmp(w, "sem") || !strcmp(w, "no") || !strcmp(w, "without") || !strcmp(w, "nada") ||
+        !strcmp(w, "menos") || !strcmp(w, "exceto") || !strcmp(w, "except")) { neg = 1; continue; }
+    if (neg) {
+      const char *ga = mapearGeneroAlias(w);
+      if (ga) for (size_t i = 0; i < sizeof NOMES / sizeof NOMES[0]; i++)
+        if (!strcmp(NOMES[i].alias, ga)) return NOMES[i].nome;
+      neg = !strcmp(w, "de");
+    }
+  }
+  return NULL;
+}
 static const char *consultaSemComandoBusca(const char *consulta) {
   static const char *const comandos[] = {
     "buscar ", "busca ", "procurar ", "procura ", "mostrar ", "mostra ",
@@ -722,8 +764,13 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
 
   dobrarAscii(consulta, normQ, sizeof normQ);
   const char *tituloPedido = consultaSemComandoBusca(normQ);
+  /* «sem terror», «no horror», «without anime»: o genero depois da negacao
+     sai desta busca (nao pontua e exclui o titulo). */
+  const char *excl[4];
+  int nExcl = 0;
   {
     const char *p = normQ;
+    int neg = 0;
     while (*p && nTok < 10) {
       while (*p && !isalnum((unsigned char)*p)) p++;
       if (!*p) break;
@@ -732,6 +779,14 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
       while (p[k] && isalnum((unsigned char)p[k]) && k + 1 < sizeof w) { w[k] = p[k]; k++; }
       w[k] = 0;
       p += k;
+      if (!strcmp(w, "sem") || !strcmp(w, "no") || !strcmp(w, "without") || !strcmp(w, "nada") ||
+          !strcmp(w, "menos") || !strcmp(w, "exceto") || !strcmp(w, "except")) { neg = 1; continue; }
+      if (neg) {
+        const char *ga = mapearGeneroAlias(w);
+        neg = 0;
+        if (ga && nExcl < 4) { excl[nExcl++] = ga; continue; }
+        if (!strcmp(w, "de")) { neg = 1; continue; }   /* «nada de terror» */
+      }
       if (tokenRelevante(w)) copiarTxt(tokens[nTok++], sizeof tokens[0], w);
     }
   }
@@ -746,6 +801,7 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
     if (!itemSeguroParaPerfil(ci)) continue;
     if (soTipoFilme && strcmp(ci->tipo, "movie") != 0) continue;
     if (soTipoSerie && strcmp(ci->tipo, "series") != 0) continue;
+    if (nExcl && generoExcluido(ci, excl, nExcl)) continue;
 
     for (int b = 0; b < nBest; b++) {
       const CatItem *prev = cat_item(bestIdx[b]);
@@ -795,16 +851,11 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
       if (mins > 0) score += 6;
     }
     if (soCurto) {
-      int mins = 0;
-      const char *pm = strstr(nm, "min");
-      if (pm && pm > nm) {
-        const char *q = pm - 1;
-        while (q > nm && *q == ' ') q--;
-        while (q > nm && isdigit((unsigned char)q[-1])) q--;
-        mins = atoi(q);
-      }
-      if (mins > 0 && mins <= 105) score += 12;
-      else if (mins > 130) score -= 8;
+      /* «algo curto» (IDRAT): duracao conhecida acima do limite sai;
+         desconhecida fica atras, sem garantia (SENSE.md 11/12). */
+      int mins = farolacha_minutos_meta ? farolacha_minutos_meta(ci->meta) : 0;
+      if (mins > FAROL_ACHA_CURTO_PADRAO) continue;
+      if (mins > 0) score += 40;
     }
 
     if (score <= 0) continue;
@@ -843,6 +894,8 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
       if (!itemSeguroParaPerfil(ci)) continue;
       if (soTipoFilme && strcmp(ci->tipo, "movie") != 0) continue;
       if (soTipoSerie && strcmp(ci->tipo, "series") != 0) continue;
+      if (nExcl && generoExcluido(ci, excl, nExcl)) continue;
+      if (soCurto && farolacha_minutos_meta && farolacha_minutos_meta(ci->meta) > FAROL_ACHA_CURTO_PADRAO) continue;
       int dup = 0;
       for (int b = 0; b < nBest; b++) {
         const CatItem *prev = cat_item(bestIdx[b]);
@@ -2139,8 +2192,22 @@ static int normTemRegraPermanente(const char *norm, int *clearModoOut) {
       return 1;
     }
   }
+  /* «Algo curto, sem terror» (IDRAT/U6h8j) e um pedido de titulos com um
+     filtro so desta busca, nao uma regra permanente: o filtro curto sozinho
+     ("sem terror") continua regra; com pedido de titulo, vira busca. */
+  static const char *const PISTA_BUSCA[] = {
+    "algo", "curto", "curta", "filme", "serie", "titulo", "quero", "me da", "me de",
+    "something", "short", "movie", "show", "title", "watch", "assistir", "ver "
+  };
+  int pistaBusca = 0;
+  for (size_t i = 0; i < sizeof PISTA_BUSCA / sizeof *PISTA_BUSCA && !pistaBusca; i++)
+    pistaBusca = temSubstr(norm, PISTA_BUSCA[i]);
   for (size_t i = 0; i < sizeof FRASES_REGRA / sizeof *FRASES_REGRA; i++) {
-    if (temSubstr(norm, FRASES_REGRA[i])) return 1;
+    if (temSubstr(norm, FRASES_REGRA[i])) {
+      int filtroSimples = !strncmp(FRASES_REGRA[i], "sem ", 4) || !strncmp(FRASES_REGRA[i], "no ", 3);
+      if (filtroSimples && pistaBusca) continue;
+      return 1;
+    }
   }
   if (!strncmp(norm, "regra ", 6) || !strncmp(norm, "regra:", 6) ||
       !strncmp(norm, "rule ", 5) || !strncmp(norm, "rule:", 5) ||
@@ -3041,7 +3108,16 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   if (!bt->nTitulos)
     bt->nTitulos = buscarNoCatalogo(limpa, SENSE_TITULOS_MAX, soFilme, soSerie, soCurto, 1, bt->titulos);
   if (bt->nTitulos > 0) {
-    snprintf(out->fala, sizeof out->fala, txtLoc("%d opções encontradas para \"%s\"."), bt->nTitulos, limpa);
+    /* IDRAT/U6h8j/a0fJs1: a fala resume o pedido («3 títulos curtos, sem
+       terror»); a ilha leva ate a virgula e o overlay usa como manchete. */
+    const char *semG = generoNegadoDaFrase(norm);
+    char base[96];
+    if (soCurto) snprintf(base, sizeof base, txtLoc(bt->nTitulos == 1 ? "%d título curto" : "%d títulos curtos"), bt->nTitulos);
+    else snprintf(base, sizeof base, txtLoc(bt->nTitulos == 1 ? "%d título" : "%d títulos"), bt->nTitulos);
+    if (semG) snprintf(out->fala, sizeof out->fala, txtLoc("%s, sem %s"), base, txtLoc(semG));
+    else if (soCurto) copiarTxt(out->fala, sizeof out->fala, base);
+    else snprintf(out->fala, sizeof out->fala, txtLoc("%d opções encontradas para \"%s\"."), bt->nTitulos, limpa);
+    if (soCurto || semG) copiarTxt(bt->cabecalho, sizeof bt->cabecalho, out->fala);
     adicionarSugestao(out, "Criar lista com esses");
     adicionarSugestao(out, "Criar fileira na Home com esses");
     adicionarSugestao(out, "Comparar opções");
@@ -4215,6 +4291,9 @@ static void escreverRestricoesJson(char *dst, size_t cap, int inf) {
            maxMin, maxTemp, tipoStr, audioStr, exclArr, prefArr);
 }
 
+static uint64_t lentoGen;
+static long long lentoFim;
+extern int roteiro_sense_lento_ms(void) __attribute__((weak));
 uint64_t senseacao_pedir_local(SensePedidoLocal pedido) {
   SenseSaudeLinha tmp[SENSE_SAUDE_CACHE_MAX];
   SenseTitulo poolTmp[SENSE_E5_POOL_MAX];
@@ -4624,6 +4703,10 @@ uint64_t senseacao_pedir(const char *frase) {
     respAtual.geracao = gen;
     estadoAtual = SENSE_EST_PRONTO;
     acaoExecutadaGen = 0;
+    /* roteiro `lento N`: a resposta local fica N ms em Pensando para o
+       roteiro provar a ilha (I1/I2); fora do roteiro e sempre 0 */
+    { int lento = roteiro_sense_lento_ms ? roteiro_sense_lento_ms() : 0;
+      if (lento > 0) { estadoAtual = SENSE_EST_PENSANDO; lentoGen = gen; lentoFim = agoraMs() + lento; } }
     pthread_mutex_unlock(&trava);
     return gen;
   }
@@ -5942,6 +6025,8 @@ SenseEstado senseacao_estado(SenseResposta *out) {
 
   pthread_mutex_lock(&trava);
   sincronizarSessaoSemTrava(pNow, gNow);
+  if (lentoGen && estadoAtual == SENSE_EST_PENSANDO && lentoGen == geracaoAtual && agoraMs() >= lentoFim) {
+    estadoAtual = SENSE_EST_PRONTO; lentoGen = 0; }
   st = estadoAtual;
   if (st == SENSE_EST_PRONTO) {
     if (undoAtual.ativa && undoAtual.tipo == SENSE_AC_REGRAS &&

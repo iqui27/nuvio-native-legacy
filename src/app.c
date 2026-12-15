@@ -6268,6 +6268,16 @@ static int azulPodeAbrirSalvos(const SDL_Event *e) {
  * gesto que abriria o relogio (OK, AZUL/CH+, clique) abre a RESPOSTA: lista
  * de titulos no Explorar, o resto no overlay (pensando = Cancelar pedido,
  * erro = Tentar de novo). Devolve 1 quando atendeu. */
+/* I1-02: a pilula mostra «OK» fora do player: na Home e na pagina do
+ * titulo (o pedido pode nascer nela). Folhas, menus e o player sao donos da
+ * tecla. */
+int app_home_recebe_teclas(void);
+static int ilhaPodeReceberOk(void) {
+  if (app_home_recebe_teclas()) return 1;
+  return detail_aberto() && !player_aberto() && !player_retido() && !ctx_aberto() && !menu_aberto() &&
+         !spainel_aberto() && !ilha_modal_aberto() && !teclado_aberto() && !avisos_aberto() &&
+         !faixas_aberta() && !episodios_aberto() && !stream_folha_aberta() && !central_aberta();
+}
 static int abrirSenseDaIlha(void) {
   int est = senseui_ilha_estado(NULL, 0);
   if (est < 1 || est > 3 || senseui_aberto()) return 0;
@@ -6757,7 +6767,7 @@ void app_evento(const SDL_Event *e) {
   // reabre a resposta (e nao dispara a ficha sob o foco).
   if (!senseui_aberto() && e->type == SDL_KEYDOWN && !e->key.repeat &&
       (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER) &&
-      app_home_recebe_teclas() && senseui_ilha_estado(NULL, 0) == 2) {
+      ilhaPodeReceberOk() && senseui_ilha_estado(NULL, 0) == 2) {
     abrirSenseDaIlha();   /* F-04: titulos no Explorar, o resto no overlay */
     return;
   }

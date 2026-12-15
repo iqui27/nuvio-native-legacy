@@ -4009,7 +4009,7 @@ static const char *FLUXO_FS =
   "vec3 ti=mix(vec3(.41,.53,1.),vec3(.77,.85,1.),.26+.65*pu); float al=fd*(co*(.42+.52*pu)+li*.085);\n"
   "gl_FragColor=vec4(ti,min(1.,al)*uAlfa); return;}\n"
   "if(uField>4.5){\n"
-  "vec2 p=(vec2(x,1.0-y)-.5)*2.; vec2 q=abs(p); float d=1.-length(q-vec2(1.01)); d=max(d,length(p)-.898);\n"
+  "vec2 p=(vec2(x,1.0-y)-.5)*2.; vec2 q=abs(p); float d=length(q-vec2(1.01))-1.; d=max(d,length(p)-.898);\n"
   "float aa=2.6/uTam.y; float a=1.-smoothstep(-aa,aa,d); float h=.16*exp(-3.7*dot(p,p));\n"
   "vec3 col=mix(vec3(.41,.51,1.),vec3(.83,.93,1.),clamp(.56+.42*p.y-.34*p.x,0.,1.));\n"
   "gl_FragColor=vec4(col,(a+h*(1.-a))*uAlfa); return;}\n"

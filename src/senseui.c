@@ -814,8 +814,10 @@ int senseui_voltou_dock(void) {
 // Reabrir da pilula 480 ms; recolher o pedido na pilula 360 ms; fechar uma
 // resposta 240 ms; reduzido dissolve em 200 ms.
 static float duracaoA = .24f;
+static int abertaDaIlha;   /* I1-04: reaberto pela pilula (pedido recolhido) */
 void senseui_abrir(int iniciarOuvindo) {
   daDock = voltarDock = 0;
+  abertaDaIlha = recolhida && !iniciarOuvindo;
   duracaoA = recolhida ? .48f : .24f;
   recolhida = 0;
   revelarDock = 1;
@@ -1725,6 +1727,9 @@ static void acionarTarget(int tIdx) {
 
   if (t->tipo == TARG_CANCELAR) {
     senseacao_cancelar();
+    /* I1-04 (TlIUr): o pedido reaberto pela pilula e cancelado volta ao
+       relogio neutro e devolve o controle a origem */
+    if (abertaDaIlha) { abertaDaIlha = 0; senseui_fechar(); return; }
     S.est = senseacao_estado(&S.resp);
     construirTargets(0.0f);
     garantirFocoValido();
