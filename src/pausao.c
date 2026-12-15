@@ -27,6 +27,7 @@
 #include "escala.h"
 #include "ponteiro.h"
 #include <ctype.h>
+#include <limits.h>
 #include <time.h>
 #include <stdio.h>
 #include <string.h>
@@ -276,13 +277,21 @@ static void normalizarLinhaEp(char *out, size_t cap, const char *linhaEp, int te
   if ((linhaEp[0] == 'S' || linhaEp[0] == 's' || linhaEp[0] == 'T' || linhaEp[0] == 't') &&
       linhaEp[1] >= '0' && linhaEp[1] <= '9') {
     const char *p = linhaEp + 1;
-    int t = 0, e = 0;
-    while (*p >= '0' && *p <= '9') { t = t * 10 + (*p - '0'); p++; }
-    if (*p == ':') p++;
-    if ((*p == 'E' || *p == 'e') && p[1] >= '0' && p[1] <= '9') {
+    int t = 0, e = 0, ok = 1;
+    while (*p >= '0' && *p <= '9') {
+      int d = *p - '0';
+      if (t > 99999 || t > (INT_MAX - d) / 10) { ok = 0; break; }
+      t = t * 10 + d; p++;
+    }
+    if (ok && *p == ':') p++;
+    if (ok && (*p == 'E' || *p == 'e') && p[1] >= '0' && p[1] <= '9') {
       p++;
-      while (*p >= '0' && *p <= '9') { e = e * 10 + (*p - '0'); p++; }
-      if (!*p || *p == ' ' || *p == '-' || (unsigned char)*p == 0xC2) {
+      while (*p >= '0' && *p <= '9') {
+        int d = *p - '0';
+        if (e > 99999 || e > (INT_MAX - d) / 10) { ok = 0; break; }
+        e = e * 10 + d; p++;
+      }
+      if (ok && (!*p || *p == ' ' || *p == '-' || (unsigned char)*p == 0xC2)) {
         snprintf(out, cap, "T%d:E%d%s", t, e, p);
         return;
       }
@@ -843,8 +852,8 @@ static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
     gfx_veu_css_base((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0,
                      vid ? 1.15f : 0.90f, bordaFim, bordaA, baseA); }
 
-  // --- A PILULA DA ILHA diz "Pausado" (suprimida em P3-F10 sem Ilha) ---------
-  if (visivel && !semIlha && !(cena && cena->temAviso)) {
+  // --- A PILULA DA ILHA diz "Pausado" (suprimida em P3-F10 sem Ilha ou sem relogio) ---
+  if (visivel && !semIlha && ajustes_relogio_ligado() && !(cena && cena->temAviso)) {
     PlrIlhaPedido p;
     memset(&p, 0, sizeof p);
     p.icone = "pl_pause-f"; p.texto = i18n("Pausado");

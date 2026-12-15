@@ -19,20 +19,23 @@ else
 fi
 pure=()
 if [ "${SANITIZE:-0}" = 1 ]; then
-  pure+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
+  pure+=(-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
   export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0:abort_on_error=1}"
 fi
 renomes=()
 for nome in tocar parar pausar buscar pausa_confirmada tocando pronto ativo falhou conflito_recurso pos duracao url_atual; do
   renomes+=("-Dvideo_$nome=nv_base_video_$nome")
 done
-cc "${flags[@]}" "${renomes[@]}" -c src/video.c -o "$dir/video.o"
-cc "${flags[@]}" ${pure[@]+"${pure[@]}"} -DNV_ANDROID -c src/player.c -o "$dir/player.o"
-sources=()
-for source in src/*.c src/dts/*.c; do
-  case "$source" in src/main.c|src/player.c|src/video.c) continue;; esac
-  sources+=("$source")
+mkdir -p "$dir/objs"
+cc "${flags[@]}" "${renomes[@]}" -c src/video.c -o "$dir/video.o" &
+printf "%s\n" src/*.c src/dts/*.c | grep -vE "^src/(main|player|video)\.c$" | \
+  xargs -P "${NJOBS:-8}" -I {} bash -c "cc ${flags[*]@Q} ${pure[*]@Q} -c {} -o $dir/objs/\$(echo {} | tr / _).o"
+wait
+
+for plat in ANDROID WEBOS; do
+  rm -rf "$NUVIO_DADOS" && mkdir -p "$NUVIO_DADOS"
+  cc "${flags[@]}" ${pure[@]+"${pure[@]}"} -DNV_$plat -c src/player.c -o "$dir/player-$plat.o"
+  cc "${flags[@]}" ${pure[@]+"${pure[@]}"} -DNV_$plat "$dir/objs"/*.o tests/player_android_p8.c tests/player_android_coto.c \
+    "$dir/player-$plat.o" "$dir/video.o" -o "$dir/test-$plat" "${libs[@]}"
+  "$dir/test-$plat"
 done
-cc "${flags[@]}" ${pure[@]+"${pure[@]}"} "${sources[@]}" tests/player_android_p8.c tests/player_android_coto.c \
-  "$dir/player.o" "$dir/video.o" -o "$dir/test" "${libs[@]}"
-"$dir/test"

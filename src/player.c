@@ -3770,12 +3770,14 @@ static void tocarFonteInterno(const char *url) {
                                     retomadaNaPreparacao && retomarFonteSeg < 0.0 && ponto <= 0.0 ? retomarPct : 0.0);
     if (!comVideo) retomadaNaPreparacao = 0;
 #elif defined(NV_TPK)
+    double ponto = retomarFonteSeg >= 0.0 ? retomarFonteSeg : retomarSeg;
     // P8 (F11-25): o host ja abre NA POSICAO SALVA; a pergunta so pausa o quadro.
-    retomadaNaPreparacao = !ehCanal() && (retomarFonteSeg >= 0.0 || (!semRetomada && retomarPct > 0));
+    retomadaNaPreparacao = !ehCanal() && (retomarFonteSeg >= 0.0 ||
+                            (!semRetomada && (retomarSeg > PLAYER_RETOMAR_MIN_SEG || retomarPct > 0)));
     if (retomadaNaPreparacao) marco("abrir: ponto salvo vai na abertura (.tpk)");
     comVideo = video_tocar_retomada(proxyts_resolver(url, px, sizeof px),
-                                    retomadaNaPreparacao && retomarFonteSeg >= 0.0 ? retomarFonteSeg : 0.0,
-                                    retomadaNaPreparacao && retomarFonteSeg < 0.0 ? retomarPct : 0.0);
+                                    retomadaNaPreparacao ? ponto : 0.0,
+                                    retomadaNaPreparacao && retomarFonteSeg < 0.0 && ponto <= 0.0 ? retomarPct : 0.0);
     if (!comVideo) retomadaNaPreparacao = 0;
 #elif defined(NV_WEBOS)
     double ponto = retomarFonteSeg >= 0.0 ? retomarFonteSeg : retomarSeg;
@@ -8273,18 +8275,12 @@ void player_atualizar(float dt, Uint32 agora) {
           retomarPergSeekFeito = 0;
           // O quadro por tras da pergunta tem de estar NO PONTO SALVO. Preparacao
           // aplicada (ou pendente): ja esta, zero seek. Recusada (estado < 0, ou o
-          // webOS fora do ponto): o seek unico acontece agora, nunca depois do OK.
+          // webOS fora do ponto / so com percentual): o seek unico acontece agora,
+          // nunca depois do OK.
 #if defined(NV_ANDROID) || defined(NV_TPK) || defined(NV_WEBOS)
-          if (comVideo && retomadaNaPreparacao && !retomadaPreparada(alvoP8)) {
-            // Mesmo alvo do recuo de sempre: Android/.tpk pelo percentual sobre a
-            // duracao real; webOS pelos segundos exatos.
-#ifdef NV_WEBOS
-            double alvoSeek = alvoP8;
-#else
-            double alvoSeek = retomarPct > 0 ? d * retomarPct / 100.0 : alvoP8;
-#endif
+          if (comVideo && !retomadaPreparada(alvoP8)) {
             marco("abrir: seek para o ponto salvo (pergunta P8)");
-            video_buscar(alvoSeek);
+            video_buscar(alvoP8);
             retomarPergSeekFeito = 1;
           }
 #endif
@@ -8313,13 +8309,14 @@ void player_atualizar(float dt, Uint32 agora) {
       if (estado != 0) {
         retomadaAplicada = 1;
         if (estado > 0) marco("abrir: ponto salvo na preparacao");
-        if (estado < 0 && (retomarFonteSeg >= 0.0 || retomarPct > 0)) {
+        if (estado < 0 && (retomarFonteSeg >= 0.0 || retomarSeg > 0.0 || retomarPct > 0)) {
           if (retomadaNaPreparacao) {
             printf("[player] retomada: a abertura nao aplicou o ponto salvo; seek depois do pronto\n");
             fflush(stdout);
           }
           marco("abrir: seek para o ponto salvo");
-          video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg : d * retomarPct / 100.0);
+          video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg :
+                       retomarSeg > 0.0 ? retomarSeg : d * retomarPct / 100.0);
         }
       }
 #elif defined(NV_TPK)
@@ -8329,10 +8326,11 @@ void player_atualizar(float dt, Uint32 agora) {
       if (estado != 0) {
         retomadaAplicada = 1;
         if (estado > 0) marco("abrir: ponto salvo aplicado pelo host antes do Start");
-        else if (retomarFonteSeg >= 0.0 || retomarPct > 0) {
+        else if (retomarFonteSeg >= 0.0 || retomarSeg > 0.0 || retomarPct > 0) {
           if (retomadaNaPreparacao) { printf("[player] retomada: a abertura nao aplicou o ponto salvo; seek depois do pronto\n"); fflush(stdout); }
           marco("abrir: seek para o ponto salvo");
-          video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg : d*retomarPct/100.0);
+          video_buscar(retomarFonteSeg >= 0.0 ? retomarFonteSeg :
+                       retomarSeg > 0.0 ? retomarSeg : d * retomarPct / 100.0);
         }
       }
 #elif defined(NV_WEBOS)
@@ -8767,7 +8765,6 @@ void player_atualizar(float dt, Uint32 agora) {
                    !bloquearPausaQuadro && !(nesteAberto && !pausao_visivel()) &&
                    !(perdiAberto && !pausao_visivel()) && !(cenasAberto && !pausao_visivel()) &&
                    !reacao_visivel() && !partescartao_visivel();
-    pausao_definir_sem_ilha(juntos_no_player());
     pausao_atualizar(dt, agora, podeSubir && !retomarDialogo,
                    idxAtual(), item() ? item()->imdb : "", epT, epE, linhaEp,
                    podeSubir && !retomarDialogo && ajustes_pausa_overlay() ? sinopseEpisodioAtual() : "");
@@ -11352,7 +11349,8 @@ void player_desenhar(Uint32 agora) {
       !(rebufAnim > 0.01f && !visivel) &&
       !opcoesAberta() && !central_aberta() && ajustes_relogio_ligado())
     plrilha_relogio_p0(entrada);
-  if (!ehCanal() && (opcoesAberta() || (pausao_visivel() && pausao_sem_ilha() && !juntos_no_player())))
+  if (!ehCanal() && (opcoesAberta() ||
+      (pausao_visivel() && (pausao_sem_ilha() || !ajustes_relogio_ligado()) && !juntos_no_player())))
     plrilha_suprimir_quadro();
   plrilha_velocidade(ehCanal() ? VEL_NORMAL : velMed.efetiva);
   { const CatItem *ct = item(); plrilha_titulo(ct ? ct->titulo : NULL); }

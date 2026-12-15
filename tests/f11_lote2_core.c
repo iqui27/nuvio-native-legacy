@@ -39,6 +39,7 @@ static int stPausaAmbiente = 1;
 static int stPausaElenco = 1;
 static int stPausaCom = 1;
 static int stPausaNotas = 0;
+static int stRelogioLigado = 1;
 
 static CatItem stItem;
 static int stIlhaPedidos = 0;
@@ -90,6 +91,7 @@ int ajustes_animacoes_reduzidas(void) { return stReduzido; }
 int ajustes_nota_episodio(int f) { (void)f; return 0; }
 int ajustes_nota_titulo(int f) { (void)f; return 0; }
 int ajustes_mdblist_fonte(int f) { (void)f; return 0; }
+int ajustes_relogio_ligado(void) { return stRelogioLigado; }
 
 // idioma.h / idiomacod.h
 const char *i18n(const char *s) { return s ? s : ""; }
@@ -414,6 +416,18 @@ static void testarDesenhoESemIlha(void) {
   pausao_desenhar(35032u, &cena);
   assert(stIlhaPedidos == 0);
   pausao_definir_sem_ilha(0);
+
+  // Relogio desligado (!ajustes_relogio_ligado()): tambem suprime plrilha_pedir("Pausado")
+  resetSpy();
+  stRelogioLigado = 0;
+  pausao_desenhar(35048u, &cena);
+  assert(stIlhaPedidos == 0);
+  stRelogioLigado = 1;
+
+  // Codex P2-3 (UBSan): parser S..E.. rejeita overflow sem UB em normalizarLinhaEp
+  pausao_atualizar(1.0f / 60.0f, 35064u, 1, 0, "tt11280740", 1, 4, "S2147483648E1", "");
+  pausao_atualizar(1.0f / 60.0f, 35080u, 1, 0, "tt11280740", 1, 4, "S1E2147483648", "");
+  pausao_atualizar(1.0f / 60.0f, 35096u, 1, 0, "tt11280740", 1, 4, "S01E04 \xc2\xb7 O Voce Que Voce E", "");
 
   // Modo Ambiente (F11-09): acionar acao Ambiente (idx 4) exibe "Ver quadro" e OK volta ao P3
   for (int i = 0; i < 4; i++) { ev = tecla(SDLK_RIGHT); pausao_evento(&ev); }

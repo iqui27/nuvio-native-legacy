@@ -97,6 +97,10 @@ static int rolagem[3];
 #ifdef NV_TOUCH_UI
 static ToqueRolagem toqueAudio;
 static float toqueAudioOffset;
+static int toqueAudioRolar(const PonteiroRolagem *e) {
+  if (!aberta || faixas_estilo_topo()) return 0;
+  return toquerol_evento(&toqueAudio, e);
+}
 #endif
 // Quantas linhas cabem no painel. Calculada no desenho (depende da altura
 // escolhida ali) e lida pelo tratamento de tecla, que roda antes.
@@ -3868,7 +3872,7 @@ static void linhaVolume(float x, float y, float w, float a) {
   if (sel) focoLinhaFolha(lr, 16.0f, a);
   if (pont && disp && !modo) ponteiro_alvo(x, y, w, lh, ponteiroVol, ponteiroVol, 0, 0);
   if (compact) {
-    gfx_icone((GfxRect){ x + 20.0f, yc - 12.0f, 24.0f, 24.0f }, "pl_volume-2",
+    gfx_icone((GfxRect){ x + 20.0f, yc - 12.0f, 24.0f, 24.0f }, "aj_volume-2",
               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), (sel ? 1.0f : 0.72f) * da);
   } else {
     rostoIdioma((GfxRect){ x + 22.0f, y + (lh - 52.0f) * 0.5f, 52.0f, 52.0f }, NULL, "pl_audio-lines", sel, da);
@@ -4265,15 +4269,41 @@ static void corpoLista(GfxRect c, float a) {
     y += IL_SEC_H;
     syncAudioRolagem();
     if (nFaixas > 0) {
-      r = rolagem[0];
-      fim = r + visF;
-      if (fim > nFaixas) fim = nFaixas;
-      for (i = r; i < fim; i++) {
-        if (a > 0.99f) ponteiro_alvo(x0, y, w, fh, ponteiroFaixa, NULL, i, 0);
-        linhaLista(i, x0, y, w, a);
-        y += fh + (i + 1 < fim ? IL_LN_VAO : 0.0f);
+#ifdef NV_TOUCH_UI
+      if (telefoneui_ativo()) {
+        float passo = fh + IL_LN_VAO;
+        float area = (float)visF * passo - IL_LN_VAO;
+        float maxRol = (float)nFaixas * passo - IL_LN_VAO - area;
+        GfxRect ilha;
+        if (maxRol < 0.0f) maxRol = 0.0f;
+        if (!toquerol_livre(&toqueAudio))
+          toqueAudioOffset = (float)rolagem[0] * passo;
+        toquerol_vincular(&toqueAudio, (GfxRect){ x0, y, w, area }, gfx_escala(),
+                          0.0f, maxRol, 1, &toqueAudioOffset);
+        if (aberta && a > 0.99f) ponteiro_rolagem(toqueAudioRolar);
+        gfx_recorte(x0, y, w, area);
+        for (i = 0; i < nFaixas; i++) {
+          float ry = y + (float)i * passo - toqueAudioOffset;
+          if (ry + fh < y || ry > y + area) continue;
+          if (a > 0.99f) ponteiro_alvo_faixa(x0, ry, w, fh, y, y + area, ponteiroFaixa, NULL, i, 0);
+          linhaLista(i, x0, ry, w, a);
+        }
+        if (plrilha_rect(&ilha)) gfx_recorte(ilha.x, ilha.y, ilha.w, ilha.h);
+        else gfx_recorte(c.x, c.y, c.w, c.h);
+        y += area + 10.0f;
+      } else
+#endif
+      {
+        r = rolagem[0];
+        fim = r + visF;
+        if (fim > nFaixas) fim = nFaixas;
+        for (i = r; i < fim; i++) {
+          if (a > 0.99f) ponteiro_alvo(x0, y, w, fh, ponteiroFaixa, NULL, i, 0);
+          linhaLista(i, x0, y, w, a);
+          y += fh + (i + 1 < fim ? IL_LN_VAO : 0.0f);
+        }
+        y += 10.0f;
       }
-      y += 10.0f;
     } else {
       txt_bloco(TXT_ILHA_TEXTO, i18n("Nenhuma faixa disponível nesta fonte."), 160, 160, 158,
                 x0 + 10.0f, y + 8.0f, w - 20.0f, 26.0f, a, 2);

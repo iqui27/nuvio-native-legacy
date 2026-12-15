@@ -1,6 +1,8 @@
-// P8 (F11-25) no Android: a pergunta "Retomar" abre SOBRE o quadro ja no ponto salvo.
+// P8 (F11-25) no Android e webOS: a pergunta "Retomar" abre SOBRE o quadro ja no ponto salvo.
 // OK em "Retomar" so despausa (zero seek tardio); "Do inicio" busca 0. Pipeline falso.
+#ifndef NV_WEBOS
 #define NV_ANDROID 1
+#endif
 #include "player.h"
 #include "catalogo.h"
 #include "perfis.h"
@@ -14,6 +16,13 @@ int video_quadro_visto(void) { return video_pronto(); }
 int extplayer_tentar(const char *url, const char *title, int anime, void (*internal)(const char *), void (*exit_player)(void)) {
   (void)url; (void)title; (void)anime; (void)internal; (void)exit_player; return 0;
 }
+#ifdef NV_WEBOS
+int  video_decoder_dimensoes(int *w, int *h) { if (w) *w = 1920; if (h) *h = 1080; return 1; }
+int  video_webos_fundo(double alvoPlayer, const char *porque) { (void)alvoPlayer; (void)porque; return 0; }
+void video_webos_voltou(const char *porque) { (void)porque; }
+int  video_webos_retomada_evento(void) { return 0; }
+int  video_webos_retomando(void) { return 0; }
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -92,17 +101,56 @@ int main(void) {
   player_encerrar();
   puts("ok Do inicio busca 0 e despausa");
 
-  // 3) Preparacao recusada (ack < 0): o seek unico acontece ao ABRIR a pergunta,
-  // nunca de novo no OK.
+  // 3) Preparacao recusada (ack < 0 / webOS fora do ponto): o seek unico acontece
+  // ao ABRIR a pergunta (usando retomarSeg exato), nunca de novo no OK.
   { int n = buscas;
     abrir("fixture-filme", "movie", 34, 0, 0); fonteAbrir();
+#ifdef NV_WEBOS
+    posicao = 0.0;
+#endif
     pronto = 1; ack = -1; quadro(); quadro();
     assert(player_retomar_pergunta_aberta() && !tocando);
-    assert(buscas == n + 1 && fabs(posicao - 612) < 1.0);
+    assert(buscas == n + 1 && fabs(posicao - 612.345) < .0001);
     player_retomar_pergunta_responder(1);
-    assert(tocando && buscas == n + 1);
+    assert(tocando && buscas == n + 1 && fabs(posicao - 612.345) < .0001);
     player_encerrar(); }
-  puts("ok preparacao recusada: um seek ao abrir a pergunta, nenhum no OK");
+  puts("ok preparacao recusada: um seek exato ao abrir a pergunta, nenhum no OK");
+
+  // 3b) Codex P1: 612.345 s salvos + pct 34% divergente da duracao real (3600 s -> 1224 s)
+  // com recusa na preparacao -> DEVE ir para 612.345 s (nunca 1224 s), e Retomar mantem 612.345 s.
+  { int n = buscas;
+    duracao = 3600.0;
+    abrir("fixture-filme", "movie", 34, 0, 0); fonteAbrir();
+#ifdef NV_WEBOS
+    posicao = 0.0;
+#endif
+    pronto = 1; ack = -1; quadro(); quadro();
+    assert(player_retomar_pergunta_aberta() && !tocando);
+    assert(buscas == n + 1 && fabs(posicao - 612.345) < .0001);
+    player_retomar_pergunta_responder(1);
+    assert(!player_retomar_pergunta_aberta() && tocando);
+    assert(buscas == n + 1 && fabs(posicao - 612.345) < .0001);
+    player_encerrar();
+    duracao = 1800.0; }
+  puts("ok P1: retomarSeg exato (612.345 s) vence pct divergente (1224 s) na recusa");
+
+  // 3c) Codex P2-1: apenas percentual salvo (sem retomarSeg local, ex. conta/Trakt no webOS)
+  // com alvo > 120 s -> seek acontece ANTES de pausar o dialogo P8; Retomar nao faz seek tardio.
+  { int n = buscas;
+    abrir("fixture-so-percentual", "movie", 34, 0, 0); fonteAbrir();
+#ifdef NV_WEBOS
+    assert(fabs(inicio) < .0001 && fabs(inicioPct) < .0001);
+#else
+    assert(fabs(inicio) < .0001 && fabs(inicioPct - 34.0) < .0001);
+#endif
+    pronto = 1; ack = -1; quadro(); quadro();
+    assert(player_retomar_pergunta_aberta() && !tocando);
+    assert(buscas == n + 1 && fabs(posicao - 612.0) < .01);
+    player_retomar_pergunta_responder(1);
+    assert(!player_retomar_pergunta_aberta() && tocando);
+    assert(buscas == n + 1 && fabs(posicao - 612.0) < .01);
+    player_encerrar(); }
+  puts("ok P2-1: somente percentual faz seek antes da pausa P8 e zero seek tardio no Retomar");
 
   // 4) <= 120 s: sem pergunta, comeca do inicio.
   assert(prog_gravar_local("fixture-curto", 0, 0, 90.0, 1800, -1));

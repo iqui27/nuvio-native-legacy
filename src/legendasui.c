@@ -572,11 +572,13 @@ static void queimarFaixa(int i) {
   (void)i;
 #endif
 }
+#ifdef NV_TB_QUEIMA
 static void linhaQueimarFaixa(int i, const char *chave) {
   if (nLinhasV >= LUI_MAX_LINHAS) return;
   linhaFixa(LR_QFAIXA, 0, chave);
   linhas[nLinhasV - 1].n = i;
 }
+#endif
 
 static void montarLinhas(void) {
   char prim[24];

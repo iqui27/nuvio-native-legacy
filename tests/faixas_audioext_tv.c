@@ -38,6 +38,8 @@ void ajustes_modo_noite_definir(int nivel);
 
 #if defined(NV_WEBOS)
 #define VARIANTE "tv-webos"
+#elif defined(NV_TOUCH_UI)
+#define VARIANTE "touch"
 #else
 #define VARIANTE "desktop"
 #endif
@@ -57,9 +59,26 @@ static int totalSources = 3, curSource = 0;
 static const char *curVideoUrl = "https://m/picture.mkv";
 static Uint32 fakeTicks = 1000;
 static char lastToast[256];
-static VideoFaixa arqF_[4];
+static VideoFaixa arqF_[8];
 static int arqN_ = 2, arqAtual_ = 0, escolhidoAudio = -1;
 static int mockAtrasoSup = 0, mockAtrasoMs = 0;
+static int viuIconeVolOk = 0, viuIconeVolRuim = 0;
+#ifdef NV_TOUCH_UI
+float nv_layout_w = 1920.0f, nv_layout_h = 1080.0f;
+static int mockMobile = 0;
+int layout_modo_mobile(void) { return mockMobile; }
+static PonteiroRolagemFn rolagemReg = NULL;
+static int faixaAlvoVisto[8];
+void ponteiro_rolagem(PonteiroRolagemFn fn) { rolagemReg = fn; }
+void ponteiro_alvo_faixa(float x, float y, float w, float h, float y0, float y1,
+                         PonteiroFn focar, PonteiroFn ativar, int a, int b) {
+  (void)y0; (void)y1;
+  if (a >= 0 && a < 8) faixaAlvoVisto[a] = 1;
+  ponteiro_alvo(x, y, w, h, focar, ativar, a, b);
+}
+void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
+int plrilha_rect(GfxRect *r) { (void)r; return 0; }
+#endif
 int  video_audio_atraso_suportado(void) { return mockAtrasoSup; }
 int  video_audio_atraso_obter(void) { return mockAtrasoMs; }
 void video_audio_atraso_definir(int ms) {
@@ -242,7 +261,10 @@ void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
 }
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return escala; }
-void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) { }
+void gfx_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca) {
+  if (nome && !strcmp(nome, "aj_volume-2")) viuIconeVolOk = 1;
+  if (nome && !strcmp(nome, "pl_volume-2")) viuIconeVolRuim = 1;
+}
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco, float parx, float pary, float raio, float cr, float cg, float cb, float ca) { }
 float gfx_tex_aspect_atual;
 void gfx_veu_css(GfxRect r, int borda, float curva, float fim, float a) { }
@@ -301,6 +323,7 @@ float tex_aspecto(const char *caminho) { static float z; return z; }
 int tex_falhou(const char *caminho) { static int z; return z; }
 GLuint tex_obter_larg(const char *caminho, float largLayout) { static GLuint z; return z; }
 float txt_bloco(TxtEstilo estilo, const char *s, int r, int g, int b, float x, float y, float larg, float leading, float alpha, int maxLinhas) { static float z; return z; }
+float txt_bloco_corta(TxtEstilo estilo, const char *s, int r, int g, int b, float x, float y, float larg, float leading, float alpha, int maxLinhas) { static float z; return z; }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) { }
 int txt_largura(TxtEstilo estilo, const char *s) { static int z; return z; }
 TxtLinha txt_linha_corta_familia(TxtEstilo estilo, const char *s, int r, int g, int b, int a, float maxW, TxtFamilia familia) { (void)familia; return txt_linha_corta(estilo, s, r, g, b, a, maxW); }
@@ -807,7 +830,7 @@ int main(void) {
   CHECA(!viu("Atraso do áudio"), "main audio delay row hidden when unsupported");
 #if !defined(NV_WEBOS)
   /* Homonymous audio tracks get "Faixa 1" / "Faixa 2" while unique language stays clean. */
-  { VideoFaixa sal[4]; int salN = arqN_;
+  { VideoFaixa sal[8]; int salN = arqN_;
     memcpy(sal, arqF_, sizeof sal);
     arqN_ = 3;
     memset(arqF_, 0, sizeof arqF_);
@@ -817,11 +840,47 @@ int main(void) {
     snprintf(arqF_[1].rotulo, sizeof arqF_[1].rotulo, "Inglês \xc2\xb7 Estéreo AAC");
     snprintf(arqF_[2].idioma, sizeof arqF_[2].idioma, "pt");
     snprintf(arqF_[2].rotulo, sizeof arqF_[2].rotulo, "Português \xc2\xb7 5.1");
+    viuIconeVolOk = viuIconeVolRuim = 0;
     faixas_abrir_em(0);
     quadro();
+    CHECA(viuIconeVolOk && !viuIconeVolRuim, "P4c volume row uses aj_volume-2 icon (never pl_volume-2)");
     CHECA(viu("Inglês \xc2\xb7 Faixa 1") && viu("Inglês \xc2\xb7 Faixa 2") && viu("Português") && !viu("Português \xc2\xb7 Faixa"),
           "homonymous tracks disambiguated with Faixa 1/Faixa 2 only when duplicated");
     memcpy(arqF_, sal, sizeof sal); arqN_ = salN; }
+#endif
+#ifdef NV_TOUCH_UI
+  /* 9c. Codex P2-2: mobile touch scroll reaches tracks beyond the 4 visible rows. */
+  { VideoFaixa sal[8]; int salN = arqN_;
+    memcpy(sal, arqF_, sizeof sal);
+    arqN_ = 6;
+    memset(arqF_, 0, sizeof arqF_);
+    for (int t = 0; t < 6; t++) {
+      snprintf(arqF_[t].idioma, sizeof arqF_[t].idioma, "t%d", t + 1);
+      snprintf(arqF_[t].rotulo, sizeof arqF_[t].rotulo, "Trilha %d", t + 1);
+    }
+    mockMobile = 1;
+    rolagemReg = NULL;
+    memset(faixaAlvoVisto, 0, sizeof faixaAlvoVisto);
+    faixas_abrir_em(0);
+    quadro();
+    CHECA(rolagemReg == toqueAudioRolar, "touch audio sheet registers toqueAudioRolar via ponteiro_rolagem");
+    CHECA(faixaAlvoVisto[0] && faixaAlvoVisto[3] && !faixaAlvoVisto[5],
+          "initial mobile view shows first 4 tracks via ponteiro_alvo_faixa");
+    { PonteiroRolagem ev = {0};
+      ev.fase = PONT_ROL_INICIO; ev.eixoY = 1;
+      ev.x = toqueAudio.regiao.x + 20.0f; ev.y = toqueAudio.regiao.y + 20.0f;
+      CHECA(rolagemReg(&ev) == 1, "touch scroll gesture starts inside audio track list");
+      ev.fase = PONT_ROL_MOVER; ev.delta = -240.0f;
+      CHECA(rolagemReg(&ev) == 1, "touch scroll gesture moves toqueAudioOffset");
+      ev.fase = PONT_ROL_FIM; ev.delta = 0.0f;
+      rolagemReg(&ev); }
+    memset(faixaAlvoVisto, 0, sizeof faixaAlvoVisto);
+    quadro();
+    CHECA(faixaAlvoVisto[4] && faixaAlvoVisto[5],
+          "touch scroll reaches audio tracks 5 and 6 beyond the 4-row window");
+    mockMobile = 0;
+    memcpy(arqF_, sal, sizeof sal); arqN_ = salN;
+    OK("9c. Codex P2-2 mobile touch scroll reaches > 4 audio tracks"); }
 #endif
   OK("9b. F11-12 main audio delay and homonymous track disambiguation");
   audioext_tocando_definir(0);

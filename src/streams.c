@@ -57,6 +57,7 @@ extern __attribute__((weak)) int rede_url_final_curl(void);
 #include <strings.h>
 #include <stdlib.h>
 #include <math.h>
+#include <limits.h>
 #include "addons.h"
 #include "marco.h"
 #include "debrid.h"
@@ -5528,13 +5529,22 @@ static int extrairEpDeTexto(const char *txt, int *outT, int *outE) {
     }
     if ((*p == 'S' || *p == 's' || *p == 'T' || *p == 't') && p[1] >= '0' && p[1] <= '9') {
       const char *q = p + 1;
-      int t = 0, e = 0;
-      while (*q >= '0' && *q <= '9') { t = t * 10 + (*q - '0'); q++; }
+      int t = 0, e = 0, ok = 1;
+      while (*q >= '0' && *q <= '9') {
+        int d = *q - '0';
+        if (t > 99999 || t > (INT_MAX - d) / 10) { ok = 0; break; }
+        t = t * 10 + d; q++;
+      }
+      if (!ok) continue;
       if (*q == ':') q++;
       if ((*q == 'E' || *q == 'e') && q[1] >= '0' && q[1] <= '9') {
         q++;
-        while (*q >= '0' && *q <= '9') { e = e * 10 + (*q - '0'); q++; }
-        if (t > 0 && e > 0) { *outT = t; *outE = e; return 1; }
+        while (*q >= '0' && *q <= '9') {
+          int d = *q - '0';
+          if (e > 99999 || e > (INT_MAX - d) / 10) { ok = 0; break; }
+          e = e * 10 + d; q++;
+        }
+        if (ok && t > 0 && e > 0) { *outT = t; *outE = e; return 1; }
       }
     }
   }

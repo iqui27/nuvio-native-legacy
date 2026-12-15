@@ -459,6 +459,11 @@ int main(void) {
     assert(strstr(lista[0].arquivo, "S01E04") != NULL);
     detMontarTransparencia(0, &lista[0]);
     assert(detNAcoes >= 1 && !strcmp(detAcoes[0].rot, "Voltar para Fontes"));
+    /* Codex P2-3 (UBSan): S..E.. overflow guard never triggers signed overflow. */
+    { int ot = 0, oe = 0;
+      assert(extrairEpDeTexto("Show.S2147483648E1.1080p.mkv", &ot, &oe) == 0);
+      assert(extrairEpDeTexto("Show.S1E2147483648.1080p.mkv", &ot, &oe) == 0);
+      assert(extrairEpDeTexto("Show.S01E04.1080p.mkv", &ot, &oe) == 1 && ot == 1 && oe == 4); }
     fakePlayerAberto = 0;
   }
   stream_definir_lista(NULL,0);free(ordem);free(linhaY);free(linhaH);free(grupoTmp);free(grupoFitTmp);free(fitResultados);free(fitClasses);
