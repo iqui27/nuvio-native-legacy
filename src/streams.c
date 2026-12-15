@@ -24,6 +24,8 @@ extern __attribute__((weak)) void aioui_inspecionar_em(int addonIdx, const char 
 #include "ondever.h"
 #include "naovideo.h"
 #include "fonteantecipa.h"
+#include "fonteia.h"
+#include "farolconsent.h"
 #include "xtream.h"
 #include "fonteparalela.h"
 #include "tex_cache.h"
@@ -1402,6 +1404,11 @@ void stream_capacidades(int *hdr,int *dv,int *hevc,int *av1) {
   if(hdr)*hdr=telaHdr;if(dv)*dv=telaDv;
   pthread_mutex_lock(&autoExclTrava);
   if(hevc)*hevc=decoder4k[0];if(av1)*av1=decoder4k[3];
+  pthread_mutex_unlock(&autoExclTrava);
+}
+void stream_decoder4k(int out[4]) {
+  pthread_mutex_lock(&autoExclTrava);
+  memcpy(out, decoder4k, sizeof decoder4k);
   pthread_mutex_unlock(&autoExclTrava);
 }
 
@@ -3351,6 +3358,174 @@ int stream_falha_semear_manual(FonteFalhaSessao *sessao, int indice,
   return ok;
 }
 
+// FONTEIA — ordenacao de fontes pelo worker de IA (src/fonteia.h). Disparo
+// uma vez por geracao da lista, na primeira montagem da fila que tiver ao
+// menos duas candidatas: a consulta sai em fio proprio e cada montagem usa a
+// ordem valida JA RECEBIDA — o play nunca espera a API. Modo PRIMEIRA e a
+// ordem que a pessoa curou no addon: nem se consulta. A preferida lembrada
+// entra na frente por fonteauto e a permutacao nunca a derruba.
+static unsigned iaGer;
+static int     iaMapaLista[FONTEIA_MAX], iaMapaN, iaDisparada;
+static char    iaConj[24];
+
+static uint64_t iaFnv(const char *s, uint64_t h) {
+  while (s && *s) { h ^= (unsigned char)*s++; h *= 1099511628211ULL; }
+  return h;
+}
+
+// A vazao medida de verdade, conservadora: a MENOR janela sustentada (p20)
+// entre os hosts de midia com medida suficiente. Sem medida nenhuma, 0 — e
+// a consulta nem sai (o julgamento sem rede real seria chute).
+static double iaVazaoMbps(int *estavel) {
+  StreamfitFoto f;
+  double menor = 0;
+  int i, hosts = 0;
+  streamfit_foto(&f, streamfit_agora_ms());
+  for (i = 0; i < f.n; i++) {
+    if (f.hosts[i].amostras < 3 || f.hosts[i].sustentadoKbps <= 0) continue;
+    hosts++;
+    if (!menor || f.hosts[i].sustentadoKbps < menor) menor = f.hosts[i].sustentadoKbps;
+  }
+  *estavel = hosts >= 2;
+  return menor / 1000.0;
+}
+
+// O alvo da lista e "tt1234567" (filme) ou "tt1234567:1:3" (episodio).
+static void iaTipoAlvo(int *tipo, int *temporada, int *episodio) {
+  int t = 0, e = 0;
+  *tipo = FONTEIA_FILME; *temporada = 0; *episodio = 0;
+  if (sscanf(alvoLista, "%*[^:]:%d:%d", &t, &e) == 2 && t >= 0 && e >= 0) {
+    *tipo = FONTEIA_EPISODIO; *temporada = t; *episodio = e;
+  }
+}
+
+// Os metadados publicos da candidata, chamado com verTrava. Nada de url,
+// cabecalho ou identidade de conta: so o que o julgamento precisa.
+static void iaExtrair(FonteiaCand *o, const Stream *s, double durSeg) {
+  memset(o, 0, sizeof *o);
+  if (s->rotulo[0] && s->descricao[0])
+    snprintf(o->nome, sizeof o->nome, "%.100s %.138s", s->rotulo, s->descricao);
+  else if (s->rotulo[0])
+    snprintf(o->nome, sizeof o->nome, "%.239s", s->rotulo);
+  else
+    snprintf(o->nome, sizeof o->nome, "%.239s", s->descricao);
+  o->resolucao = s->altura;
+  { int cf = codecDaFonte(s);
+    if (cf == 0) snprintf(o->codec, sizeof o->codec, "hevc");
+    else if (cf == 1) snprintf(o->codec, sizeof o->codec, "h264");
+    else if (cf == 2) snprintf(o->codec, sizeof o->codec, "vp9");
+    else if (cf == 3) snprintf(o->codec, sizeof o->codec, "av1"); }
+  { uint64_t b = s->badges | badges_detectar(s->rotulo) |
+                 badges_detectar(s->descricao) | badges_detectar(s->arquivo);
+    o->hdr = (b & (badges_bit("v-hdr") | badges_bit("v-hdr10") | badges_bit("v-hdr10plus"))) || s->dolbyVision ? 1 : 0; }
+  o->dolbyVision = s->dolbyVision ? 1 : 0;
+  { uint64_t bytes = s->tamanhoBytes ? s->tamanhoBytes
+                    : s->tamanhoMB > 0 ? (uint64_t)s->tamanhoMB * UINT64_C(1048576) : 0;
+    if (bytes) {
+      o->tamanhoMb = (double)bytes / 1048576.0;
+      if (durSeg >= 60.0) o->bitrateMbps = (double)bytes * 8.0 / durSeg / 1e6;
+    } }
+  o->tipoFonte = s->debridServico > 0 ? FONTEIA_TF_DEBRID
+               : s->infoHash[0] ? FONTEIA_TF_P2P
+               : s->url[0] ? FONTEIA_TF_DIRETO : FONTEIA_TF_DESCONH;
+  o->seeders = s->temSemeadores ? s->semeadores : -1;
+  snprintf(o->audioIdiomas, sizeof o->audioIdiomas, "%.120s", s->audioIdiomas);
+  o->multipartes = 0;
+  snprintf(o->provedor, sizeof o->provedor, "%.39s", s->provedor);
+}
+
+// O passo da fila: dispara a consulta do conjunto se ainda nao saiu e aplica
+// a ordem pronta. Trava propria porque o caminho real do automatico monta a
+// fila FORA da verTrava; sem rede e sem espera — a copia dos dados sai no
+// fio proprio em fonteia_consultar e a aplicacao so usa o que ja chegou.
+// O DISPARO acontece no topo do fluxo real do play, antes da conferencia de
+// cache em lote: aquela chamada de rede — centenas de ms a segundos — e a
+// janela natural em que a resposta do worker chega SEM custar nada, porque o
+// play ja estava parado nela por causa propria. As candidatas sao as primeiras
+// da ordem de exibicao com algo tocavel: o mapa cobre a mais de proposito
+// (excluidas depois nao atrapalham — a costura traduz por indice da lista) e
+// nunca a menos do que a fila real usa. Sem consentimento nenhum byte sai;
+// sem medida de vazao o julgamento seria chute e a consulta nem sai.
+static void iaDisparo(int modo) {
+  int i, k;
+  pthread_mutex_lock(&verTrava);
+  // A invalidacao vem antes de qualquer saida: geracao nova aposenta o mapa
+  // anterior mesmo em PRIMEIRA — nada de contexto velho esperando para valer.
+  if (listaGeracao != iaGer) {
+    uint64_t h = iaFnv(alvoLista, UINT64_C(1469598103934665603));
+    h ^= (uint64_t)listaGeracao * UINT64_C(1099511628211);
+    iaGer = listaGeracao;
+    iaDisparada = 0;
+    iaMapaN = 0;
+    snprintf(iaConj, sizeof iaConj, "c%014llx", (unsigned long long)(h & ((UINT64_C(1) << 56) - 1)));
+  }
+  if (modo != FONTEAUTO_MELHOR) { pthread_mutex_unlock(&verTrava); return; }
+  if (!iaDisparada) {
+    FonteiaPedido p;
+    FonteiaCand c[FONTEIA_MAX];
+    int nc = 0;
+    double durSeg = !strcmp(alvoLista, fitFotoAlvo) ? fitFotoSeg : 0;
+    memset(&p, 0, sizeof p);
+    snprintf(p.conjunto, sizeof p.conjunto, "%s", iaConj);
+    p.titulo = "";
+    iaTipoAlvo(&p.tipo, &p.temporada, &p.episodio);
+    p.idiomasPreferidos = ajustes_tmdb_idioma();
+    { static char codecsHw[64];
+      int hdr, dv, hevc, av1, dec[4], algum1 = 0, todosZero = 1, i;
+      incompatPlataforma();   // ajustes por plataforma (tpk/webos) antes de ler
+      stream_capacidades(&hdr, &dv, &hevc, &av1);
+      stream_decoder4k(dec);
+      // As mesmas capacidades que as regras de compatibilidade ja usam: 1 e
+      // evidencia positiva, 0 ausencia comprovada, -1 desconhecido — e
+      // desconhecido nao vira afirmacao nenhuma no pedido.
+      p.hdrCap = hdr == 1;
+      p.dvCap = dv == 1;
+      p.hlgCap = 0;   // nenhuma plataforma detecta HLG hoje: ausencia, nao negacao
+      codecsHw[0] = 0;
+      if (dec[0] == 1) strncat(codecsHw, "hevc,", sizeof codecsHw - strlen(codecsHw) - 1);
+      if (dec[1] == 1) strncat(codecsHw, "h264,", sizeof codecsHw - strlen(codecsHw) - 1);
+      if (dec[2] == 1) strncat(codecsHw, "vp9,", sizeof codecsHw - strlen(codecsHw) - 1);
+      if (dec[3] == 1) strncat(codecsHw, "av1,", sizeof codecsHw - strlen(codecsHw) - 1);
+      if (codecsHw[0]) codecsHw[strlen(codecsHw) - 1] = 0;
+      p.codecsHw = codecsHw;
+      for (i = 0; i < 4; i++) { if (dec[i] == 1) algum1 = 1; if (dec[i] != 0) todosZero = 0; }
+      // O teto de resolucao sai da evidencia do decodificador: algum codec 4K
+      // comprovado e 2160; nenhum codec 4K passa em nada e 1080; o resto e
+      // desconhecido e fica de fora — nunca chute.
+      p.resolucaoMax = algum1 ? 2160 : todosZero ? 1080 : 0;
+    }
+    p.vazaoMbps = iaVazaoMbps(&p.redeEstavel);
+    p.consentiu = farolconsent_llm_ativo();
+    for (k = 0; k < n && nc < FONTEIA_MAX; k++) {
+      int li = ORD(k);
+      if (!fonteOferecida(&lista[li]) || ehInformativa(&lista[li])) continue;
+      iaExtrair(&c[nc], &lista[li], durSeg);
+      iaMapaLista[nc] = li;
+      nc++;
+    }
+    fonteia_consultar(&p, c, nc);
+    iaDisparada = 1;
+    iaMapaN = nc;
+  }
+  pthread_mutex_unlock(&verTrava);
+}
+
+// A aplicacao e leitura pura do que ja chegou: na montagem da fila e antes de
+// cada candidata nova do laço serial. Nunca dispara, nunca espera — sem ordem
+// pronta a fila sai intocada e as regras mandam.
+static void iaAplicar(int *fila, int nf, int pin) {
+  if (nf < 2) return;
+  // Duas guardas de contexto, lidas ao vivo a cada aplicacao: em PRIMEIRA a
+  // fila e a ordem curada no addon e o worker nunca toca nela — nem com ordem
+  // pronta da era MELHOR; e o mapa so vale na geracao em que nasceu — lista
+  // substituida com pedido em voo aposenta a ordem que chegar.
+  if (ajustes_fonte_primeira()) return;
+  pthread_mutex_lock(&verTrava);
+  if (iaMapaN > 0 && listaGeracao == iaGer)
+    fonteia_aplicar(iaConj, iaMapaLista, iaMapaN, fila, nf, pin, n);
+  pthread_mutex_unlock(&verTrava);
+}
+
 // Chamar com verTrava: Play e descricao consultam a mesma fila, sem rede.
 static int filaDoPlay(int tentativas, int pref, int *fila, int *livres) {
   int nf, q, total = n;
@@ -3550,6 +3725,85 @@ static void loteDisparar(void) {
   else { free(f); atomic_store(&loteRodando, 0); }
 }
 
+// O laço serial da verificacao com a reaplicacao da ordem do worker na cauda:
+// cada candidata leva segundos para conferir — tempo de sobra para a resposta
+// chegar durante as primeiras. Antes de cada NOVA candidata, o que falta na
+// fila entra na melhor ordem ja recebida; o que esta sendo verificado nunca
+// desiste no meio e uma reproducao iniciada jamais troca. Sem ordem pronta
+// (API lenta, fora do ar, sem consentimento) e exatamente o fonteauto_primeira
+// de sempre — nenhum microsegundo a mais de espera.
+// PRIORIDADE VIVA NA CORRIDA (links diretos e cacheadas): a decisao definitiva
+// da corrida paralela e a varredura, e ela acontece dezenas a centenas de ms
+// DEPOIS da resposta do worker chegar nos casos reais medidos (resposta em
+// poucos ms; o primeiro pedido grande de dados so sai 72-116 ms depois). Ate
+// aqui a ordem pronta so valia ANTES da corrida comecar; agora a varredura
+// pergunta a cada rodada e a recomendacao que chega no meio da verificacao ja
+// vale na decisao — sem acrescentar espera (a regra da corrida sempre foi
+// preferir ordem a velocidade; so muda QUEM informa a ordem), sem ignorar
+// compatibilidade (as candidatas da corrida ja passaram pelas regras ao entrar
+// na fila) e sem tocar em escolha manual (a corrida nem existe fora do MELHOR).
+// Sem verTrava de proposito: a varredura chama com a trava da corrida na mao e
+// verificarOuParar usa verTrava — pegar verTrava aqui inverteria a ordem das
+// travas. Os estaticos de disparo sao escritos uma vez por geracao, no mesmo
+// fio, antes da corrida, e nao mudam durante ela; a ordem em si sai do estado
+// do fonteia, que tem a trava propria por dentro.
+typedef struct { const int *fila; int ord[FONTEPARALELA_MAX]; int pin; int antecipada; } IaPrioCtx;
+static const int *iaPrioridadeCorrida(void *u, int k, int *pinPos) {
+  IaPrioCtx *cx = u;
+  int rank[FONTEIA_MAX], rankPos[FONTEPARALELA_MAX], q, qq, i;
+  if (pinPos) *pinPos = -1;
+  if (!cx || k > FONTEPARALELA_MAX) return NULL;
+  if (iaMapaN < 1 || !fonteia_ordem_pronta(iaConj, iaMapaN, rank, FONTEIA_MAX)) return NULL;
+  for (q = 0; q < k; q++) {
+    int r = -1;
+    for (i = 0; i < iaMapaN; i++) if (iaMapaLista[i] == cx->fila[q]) { r = rank[i]; break; }
+    rankPos[q] = r;
+    cx->ord[q] = q;
+  }
+  // ordenacao estavel por insercao: ranqueadas na ordem do worker primeiro,
+  // nao ranqueadas depois, na ordem original — a mesma lei de fonteia_aplicar.
+  // rank -2 = preferida pregada (sempre primeiro), -1 = nao ranqueada (fim),
+  // >= 0 = ordem do worker.
+  for (q = 0; q < k; q++) if (!(cx->pin && q == 0) && rankPos[q] == -1) rankPos[q] = (1 << 30);
+  // Posicao 0 intocavel por recomendacao em dois casos, mesma semantica:
+  // - preferida pregada: a escolha explicita do usuario fica na frente ate
+  //   sucesso ou falha, como a ordem sem IA faria;
+  // - fonte publicada pela antecipada ("tocar enquanto confere"): o player
+  //   abriu com ela — servindo, ela vence e segue tocando (trocar seria
+  //   interromper reproducao iniciada, proibido); falhando, o desfazimento
+  //   ja e o fluxo desenhado da antecipada, e ai a recomendacao vale de
+  //   verdade: a cauda segue o worker e o fallback escolhe melhor. E a
+  //   distincao reserva/inicio: a reserva nunca e desfeita por preferencia,
+  //   so por falha — o beneficio real e seguro nesse fluxo e o fallback.
+  if (cx->pin || cx->antecipada >= 0) {
+    rankPos[0] = -2;
+    if (pinPos) *pinPos = 0;
+  }
+  for (q = 1; q < k; q++) {
+    int v = cx->ord[q], j;
+    long rv = rankPos[v];
+    for (j = q - 1; j >= 0; j--) {
+      if (rankPos[cx->ord[j]] <= rv) break;
+      cx->ord[j + 1] = cx->ord[j];
+    }
+    cx->ord[j + 1] = v;
+  }
+  for (qq = 0; qq < k; qq++) if (cx->ord[qq] != qq) return cx->ord;
+  return NULL;   // ordem do worker igual a da fila: nada a informar
+}
+
+static int iaSerie(int *fila, int nf, FonteVerificar verificar, FonteFalhou falhou, void *u, int *tocadas) {
+  int q, conta = 0;
+  for (q = 0; q < nf; q++) {
+    if (q > 0) iaAplicar(fila + q, nf - q, 0);
+    conta++;
+    if (verificar(fila[q], u)) { if (tocadas) *tocadas = conta; return fila[q]; }
+    if (falhou) falhou(fila[q], u);
+  }
+  if (tocadas) *tocadas = conta;
+  return -1;
+}
+
 int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   int fila[VER_MAX], nf, q, tocadas = 0, escolhida, total, pref, livres = 0, kk;
   int motivos[MOT_N] = {0};
@@ -3562,6 +3816,11 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   fontefalha_filtro(&c.filtro);
   Uint32 tVerif = 0;
   tentativas = fonteauto_tentativas(modo, tentativas);
+  // A consulta ao worker de IA sai ANTES da conferencia de cache em lote: o
+  // tempo dela e a janela natural em que a resposta chega sem custo — o play
+  // ja esperava essa rede por causa propria. Uma vez por geracao, em fio
+  // proprio, so com consentimento e vazao medida; nada aqui espera a API.
+  iaDisparo(modo);
   // Cached torrents first: ask TorBox/Premiumize about the link-less ones.
   // The first 80 auto-play may play, in list order (two calls): that is what
   // the pick reaches; the open sheet asks about the rest.
@@ -3618,6 +3877,10 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
     nf = fonteauto_fila_o(modo, total, posPref, pts, acima, excl, grp, rk, ordemUso, tentativas, fila);
     for (q = 0; q < nf; q++) fila[q] = ordem[fila[q]];
     free(ordem); }
+  // Se a resposta do worker ja chegou — a conferencia de cache deu a ela a
+  // janela natural — a fila inteira entra na verificacao na ordem indicada:
+  // a primeira fonte verificada ja e a escolha da IA quando ela diverge.
+  iaAplicar(fila, nf, pref >= 0 && fila[0] == pref);
   free(pts); free(acima); free(excl); free(grp); free(rk);
   if (nf < 1) {
     // Nenhuma candidata: dizer por que (so contagens, sem URL) para o log da TV.
@@ -3674,19 +3937,23 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
       d->c.filtro = c.filtro;
       atomic_init(&d->c.abortou, (int)c.abortou);
       atomic_init(&d->refs, 2);
-      escolhida = fonteparalela_soltando(fila, nf, kk, verificarOuParar, falhouUma, &d->c, &t1,
-                                         20000, soltarConf);
+      IaPrioCtx pc;
+      pc.fila = fila;
+      pc.pin = pref >= 0 && fila[0] == pref;
+      pc.antecipada = c.antecipada;
+      escolhida = fonteparalela_soltando_prio(fila, nf, kk, verificarOuParar, falhouUma, &d->c, &t1,
+                                              20000, soltarConf, iaPrioridadeCorrida, &pc);
       tocadas = t1;
       if (escolhida < 0 && !d->c.abortou && nf > kk) {
-        escolhida = fonteauto_primeira(fila + kk, nf - kk, verificarOuParar, falhouUma, &d->c, &t2);
+        escolhida = iaSerie(fila + kk, nf - kk, verificarOuParar, falhouUma, &d->c, &t2);
         tocadas += t2;
       }
       if (d->c.abortou) c.abortou = 1;
       soltarConf(d);
     } else
-      escolhida = fonteauto_primeira(fila, nf, verificarOuParar, falhouUma, &c, &tocadas);
+      escolhida = iaSerie(fila, nf, verificarOuParar, falhouUma, &c, &tocadas);
   } else
-  escolhida = fonteauto_primeira(fila, nf, verificarOuParar, falhouUma, &c, &tocadas);
+  escolhida = iaSerie(fila, nf, verificarOuParar, falhouUma, &c, &tocadas);
   pthread_mutex_lock(&verTrava);
   if (c.abortou || !nv_perfil_sessao_atual(c.sessao) || listaGeracao != c.geracao ||
       (escolhida >= 0 && (escolhida >= n || excedeDecoder(&lista[escolhida])))) escolhida = -1;
