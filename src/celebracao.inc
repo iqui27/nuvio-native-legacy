@@ -33,7 +33,7 @@ enum { CEL_FX_COMUM = 0, CEL_FX_RARA = 1, CEL_FX_LENDARIA = 2 };
 
 typedef struct {
   char chave[CQ_CHAVE_MAX + 1];
-  int nivel, faixa, n, familia;
+  int nivel, faixa, n, familia, semVideo;
   CqEntrada e[3];
   int nE;
   char titulo[96], sub[128];
@@ -49,7 +49,8 @@ typedef struct { float x, y, vx, vy, vida, idade; } CelPart;
 typedef struct {
   int ativa;
   CelItem it;
-  int nivel, faixa, reduzido, minimos;
+  int nivel, faixa, reduzido, minimos, semVideo;
+  int apiceAtingido, somTocado;
   float ms, prazo;                 // relogio da celebracao e prazo total (ms)
   int retarget; float rtMs; CelCam rtDe;
   int skip; float skipMs; CelCam skipDe;      // Platina: 1o Back/OK
@@ -86,6 +87,9 @@ CEL_FN float cel_prazo_ms(int nivel, int faixa) {
 }
 CEL_FN float cel_saida_ms(int nivel, int reduzido) {
   return reduzido ? F07_REDUZIDO_MS : (nivel == CEL_COMUM ? 180.0f : nivel == CEL_ALTO ? 300.0f : 400.0f);
+}
+CEL_FN float cel_apice_ms(int nivel, int reduzido) {
+  return reduzido ? F07_REDUZIDO_MS : (nivel == CEL_COMUM ? 320.0f : nivel == CEL_ALTO ? 600.0f : 1000.0f);
 }
 CEL_FN float cel_dim_max(int nivel) { return nivel == CEL_PLATINA ? 0.70f : nivel == CEL_ALTO ? 0.55f : 0.0f; }
 CEL_FN int cel_part_total(int nivel, int faixa, int minimos) {
@@ -166,6 +170,7 @@ CEL_FN void cel_iniciar(CelAtiva *c, const CelItem *it, int reduzido, int minimo
   c->faixa = it->faixa;
   c->reduzido = reduzido ? 1 : 0;
   c->minimos = minimos ? 1 : 0;
+  c->semVideo = it->semVideo ? 1 : 0;
   c->prazo = cel_prazo_ms(c->nivel, c->faixa);
   c->spawnTotal = c->reduzido ? 0 : cel_part_total(c->nivel, c->faixa, c->minimos);
   c->rng = semente ? semente : 2654435769u;
@@ -245,6 +250,11 @@ CEL_FN int cel_passo(CelAtiva *c, float dt) {
     if (c->skipMs >= 400.0f && !c->saindo) {                    // assentou: saida 400 ms
       c->saindo = 1; c->saiMs = c->skipMs - 400.0f; c->saiDur = cel_saida_ms(c->nivel, c->reduzido);
     }
+  }
+  if (!c->apiceAtingido && !c->saindo) {
+    float ap = cel_apice_ms(c->nivel, c->reduzido);
+    if (c->ms >= ap || (c->skip && c->skipMs >= (c->reduzido ? F07_REDUZIDO_MS : 200.0f)))
+      c->apiceAtingido = 1;
   }
   // camadas
   CelCam base = cel_cam_base(c->nivel, c->ms, c->prazo, c->reduzido, c->retarget);
@@ -380,9 +390,10 @@ CEL_FN int cel_estado_passo(CelEstado *s, float dt, int reduzido, int minimos, u
 // Daqui para baixo so compila dentro de conquistas.c (usa cor/texto/emblema/
 // relogio/ESCALA_REAL_*, estaticos dele).
 static CelEstado cel;
-// Gancho do duck -12 dB: a API de audio do player ainda nao o expoe; o padrao fraco e um
-// noop seguro (o player pode definir o simbolo forte sem tocar neste arquivo).
+static int celApiceGravado;
+// Gancho do duck -12 dB e do som Platina (player.c define o simbolo forte de duck).
 __attribute__((weak)) void player_duck_conquista(float db) { (void)db; }
+__attribute__((weak)) void player_som_platina(void) {}
 static float celDuckEnviado;
 
 static void celAudio(float db) {                 // so quando muda; 0 dB no encerramento
@@ -404,7 +415,28 @@ int conquistas_aviso_recente(const char *chave, unsigned janelaMs) {
 
 void conquistas_aviso_fechar(void) {
   memset(&cel, 0, sizeof cel);
+  celApiceGravado = 0;
   celAudio(0.0f);                                  // saida do player = 0 dB no mesmo quadro
+}
+
+static void celPersistirAvisados(const CelItem *it) {
+  CqEstado s;
+  cqd_carregar(&s);
+  if (it->n > 1) {
+    cqregra_marcar_avisados(&s);
+  } else {
+    int marcou = 0;
+    for (int k = 0; k < it->nE; k++) {
+      for (int i = 0; i < s.n; i++) {
+        if (!strcmp(s.e[i].chave, it->e[k].chave) && s.e[i].avisado < s.e[i].nivel) {
+          s.e[i].avisado = s.e[i].nivel;
+          marcou = 1;
+        }
+      }
+    }
+    if (!marcou) cqregra_marcar_avisados(&s);
+  }
+  cqd_gravar(&s);
 }
 
 // Familia completa: >=3 emblemas na familia e todos no nivel maximo.
@@ -420,7 +452,8 @@ static int celFamiliaCompleta(const CqEstado *s, int familia) {
 
 // `refrescar` = 0 quando a atualizacao pesada (leitura dos arquivos de historico/progresso)
 // JA rodou na thread do gatilho de 95%: aqui so sobra ler/gravar o estado pequeno.
-static void celArmar(int refrescar) {
+// Decisao #6: NAO marca avisado no t=0 (so ao atingir o apice 320/600/1000 ms).
+static void celArmar(int refrescar, int semVideo) {
   CqEstado s;
   int i, n;
   CelItem it;
@@ -443,10 +476,14 @@ static void celArmar(int refrescar) {
   avArmadoMs = agoraMonoMs();
   it.n = n;
   it.familia = s.e[i].familia;
+  it.semVideo = semVideo ? 1 : 0;
   it.nivel = cel_nivel_ui(s.e[i].nivel, celFamiliaCompleta(&s, s.e[i].familia));
   it.faixa = cel_faixa(cqd_raridade(s.e[i].chave), s.e[i].familia);
   it.e[0] = s.e[i];
   it.nE = 1;
+  // Evita reenfileirar o mesmo emblema ja ativo no mesmo nivel antes do apice.
+  if (cel.at.ativa && !strcmp(cel.at.it.chave, it.chave) && cel.at.nivel >= it.nivel)
+    return;
   if (n == 1) {
     const CqEntrada *e = &s.e[i];
     int nv = e->nivel < 1 ? 1 : e->nivel > CQ_NIVEIS ? CQ_NIVEIS : e->nivel;
@@ -478,12 +515,10 @@ static void celArmar(int refrescar) {
       snprintf(it.sub + usado, sizeof it.sub - usado, "%s%s", j ? " · " : "", nome);
     }
   }
-  cqregra_marcar_avisados(&s);
-  cqd_gravar(&s);
   cel_armar(&cel, &it, ajustes_animacoes_reduzidas(), gfx_efeitos_minimos(), avArmadoMs | 1u);
 }
-void conquistas_aviso_armar(void) { celArmar(1); }
-void conquistas_aviso_armar_pronto(void) { celArmar(0); }
+void conquistas_aviso_armar(void) { celArmar(1, 1); }
+void conquistas_aviso_armar_pronto(void) { celArmar(0, 0); }
 
 // Back/OK: Platina captura so o 1o; Comum/Alto saem pelo valor visual e a
 // tecla segue ao player. D-pad e tudo o mais: sempre ao player.
@@ -501,18 +536,37 @@ static void celPasso(float dt) {
   int red = ajustes_animacoes_reduzidas();
   int ativaAntes = cel.at.ativa;
   cel_estado_passo(&cel, dt, red, gfx_efeitos_minimos(), avArmadoMs | 1u);
+  if (!ativaAntes && cel.at.ativa) celApiceGravado = 0;
+  if (cel.at.ativa && cel.at.apiceAtingido && !celApiceGravado) {
+    celPersistirAvisados(&cel.at.it);
+    celApiceGravado = 1;
+  }
+  if (cel.at.ativa && cel.at.nivel == CEL_PLATINA && !cel.at.saindo && !cel.at.skip &&
+      !cel.at.somTocado && cel.at.ms >= 1000.0f) {
+    cel.at.somTocado = 1;
+    player_som_platina();
+  }
+  if (!cel.at.ativa) celApiceGravado = 0;
   if (cel.at.ativa || ativaAntes) celAudio(cel.at.ativa ? cel.at.duck : 0.0f);
 }
 
+static int celCristalMetal(int faixa) {
+  if (faixa == CEL_FX_RARA) return CR_METAL_OURO;
+  if (faixa == CEL_FX_LENDARIA) return CR_METAL_PLATINA;
+  return CR_METAL_COMUM;
+}
+
 static int celMetal(int faixa, float *r, float *g, float *b) {   // ouro (Rara) / platina (Lendaria)
-  if (faixa == CEL_FX_RARA) { *r = 1.00f; *g = 0.82f; *b = 0.38f; return 1; }
-  if (faixa == CEL_FX_LENDARIA) { *r = 0.86f; *g = 0.92f; *b = 1.00f; return 1; }
+  if (faixa == CEL_FX_RARA) { *r = 0.961f; *g = 0.725f; *b = 0.243f; return 1; }
+  if (faixa == CEL_FX_LENDARIA) { *r = 0.953f; *g = 0.961f; *b = 0.969f; return 1; }
   *r = *g = *b = 1.0f;
   return 0;
 }
 
-static void celDesenharEmblemas(const CelItem *it, float cx, float cy, float lado, float a) {
-  emblema(cx - lado * 0.5f, cy - lado * 0.5f, lado, &it->e[0], a);
+static void celDesenharEmblemas(const CelAtiva *c, float cx, float cy, float lado, float a) {
+  int nv = c->it.e[0].nivel > 0 ? c->it.e[0].nivel : (c->nivel == CEL_PLATINA ? 5 : (c->nivel == CEL_ALTO ? 4 : 1));
+  cristal_desenhar(cx - lado * 0.5f, cy - lado * 0.5f, lado,
+                   c->it.e[0].familia, nv, celCristalMetal(c->faixa), a);
 }
 
 // Cartao Ilha (Comum, niveis 1-3): 640 px em (1232,31), borda direita 1872.
@@ -533,10 +587,7 @@ static void celDesenharComum(const CelAtiva *c) {
   GfxRecorteAnt rec = gfx_recorte_dentro(clip.x, clip.y, clip.w, clip.h);
   float lado = 96.0f * c->cam.seloEsc;
   float ex = 1232.0f + 24.0f, ey = 97.0f + (96.0f - lado) * 0.5f;
-  emblema(ex + (96.0f - lado) * 0.5f, ey, lado, &c->it.e[0], sa);
-  float rr, gg, bb;
-  if (celMetal(c->faixa, &rr, &gg, &bb))
-    gfx_anel((GfxRect){ex - 2.0f, 95.0f, 100.0f, 100.0f}, 0.5f, 1.0f, rr, gg, bb, 0.55f * sa);
+  celDesenharEmblemas(c, ex + 48.0f, ey + lado * 0.5f, lado, sa);
   float tx = 1232.0f + 140.0f, tw = 1848.0f - tx;
   texto(PAPEL(CAPTION), i18n("Conquista nova"), tx, 104, tw, SEC, sa);
   texto(PAPEL(TITLE), c->it.titulo, tx, 128, tw, PRI, sa);
@@ -559,43 +610,42 @@ static void celDesenharParticulas(const CelAtiva *c, float tr, float tg, float t
 // Alto (nivel 4) e Platina (nivel 5): selo grande no centro sobre o video.
 static void celDesenharSelo(const CelAtiva *c) {
   float x = c->x, red = c->reduzido;
-  float dim = c->cam.dim * x;
+  float cy = c->nivel == CEL_PLATINA ? 420.0f : CEL_CY;
+  float dim = c->semVideo ? 0.0f : (c->cam.dim * x);
   if (dim > 0.002f) gfx_cor((GfxRect){0, 0, NV_TELA_W, CEL_LIM_Y}, 0.0f, 0, 0, 0, dim);   // nunca cobre a barra
   float tr, tg, tb;
   celMetal(c->faixa, &tr, &tg, &tb);
-  CqTinta ct = cqarte_tinta(c->it.e[0].chave, c->it.e[0].familia, c->it.e[0].nivel);
-  float cr = ct.r / 255.f, cg = ct.g / 255.f, cb = ct.b / 255.f;
+  float cr, cg, cb;
+  cristal_cor_ativa(c->it.e[0].familia, c->it.e[0].nivel > 0 ? c->it.e[0].nivel : 5,
+                    celCristalMetal(c->faixa), &cr, &cg, &cb);
   float ba = c->cam.brilho * x * (c->nivel == CEL_PLATINA ? 0.85f : 0.7f);
-  if (!red && ba > 0.002f) {                          // brilho 580 em (670,130) + vinheta 1200x760
-    gfx_rect((GfxRect){360.0f, 160.0f, 1200.0f, 760.0f}, 0, GFX_SOMBRA, 0.5f, 0.0f, 0.0f, 0.5f, 0, 0, 0, 0.35f * ba);
-    gfx_rect((GfxRect){670.0f, 130.0f, 580.0f, 580.0f}, 0, GFX_SOMBRA, 0.5f, 0.0f, 0.0f, 0.5f, cr, cg, cb, 0.55f * ba);
+  if (!red && ba > 0.002f) {                          // brilho 580 + vinheta 1200x760
+    gfx_rect((GfxRect){360.0f, cy - 280.0f, 1200.0f, 760.0f}, 0, GFX_SOMBRA, 0.5f, 0.0f, 0.0f, 0.5f, 0, 0, 0, 0.35f * ba);
+    gfx_rect((GfxRect){670.0f, cy - 290.0f, 580.0f, 580.0f}, 0, GFX_SOMBRA, 0.5f, 0.0f, 0.0f, 0.5f, cr, cg, cb, 0.55f * ba);
   }
   if (!red && c->nivel == CEL_PLATINA && c->cam.pecas >= 0.0f && c->cam.pecas < 1.0f) {
     float r = c->cam.pecasR0 * (1.0f - c->cam.pecas);
-    for (int k = 0; k < 8; k++) {                      // 8 pecas convergindo
+    for (int k = 0; k < 8; k++) {                      // 8 facetas triangulares de cristal convergindo
       float ang = (float)k * 0.78539816f;
-      float px = CEL_CX + cosf(ang) * r, py = CEL_CY + sinf(ang) * r;
-      gfx_cor((GfxRect){px - 18.0f, py - 18.0f, 36.0f, 36.0f}, 0.5f, cr, cg, cb, 0.9f * x);
+      float px = CEL_CX + cosf(ang) * r, py = cy + sinf(ang) * r;
+      cristal_peca_desenhar(px, py, 120.0f, k, 0.92f * x);
     }
   }
   float lado = (c->nivel == CEL_PLATINA ? 300.0f : 260.0f) * (red ? 1.0f : c->cam.seloEsc);
   float sa = c->cam.seloA * x * (red ? c->cam.pres : 1.0f);
-  if (sa > 0.002f) {
-    celDesenharEmblemas(&c->it, CEL_CX, CEL_CY, lado, sa);
-    if (c->faixa != CEL_FX_COMUM)
-      gfx_anel((GfxRect){CEL_CX - lado * 0.5f - 4.0f, CEL_CY - lado * 0.5f - 4.0f, lado + 8.0f, lado + 8.0f},
-               0.5f, 1.0f, tr, tg, tb, 0.5f * sa);
-  }
+  if (sa > 0.002f)
+    celDesenharEmblemas(c, CEL_CX, cy, lado, sa);
   if (!red && c->cam.clarao > 0.002f)                  // clarao unico no selo formado
-    gfx_rect((GfxRect){CEL_CX - 360.0f, CEL_CY - 360.0f, 720.0f, 720.0f}, 0, GFX_SOMBRA,
+    gfx_rect((GfxRect){CEL_CX - 360.0f, cy - 360.0f, 720.0f, 720.0f}, 0, GFX_SOMBRA,
              0.5f, 0.0f, 0.0f, 0.5f, 1, 1, 1, c->cam.clarao * x * 2.0f);
   if (!red) celDesenharParticulas(c, tr, tg, tb, x);
   float ta = c->cam.textoA * x * (red ? c->cam.pres : 1.0f);
   if (ta > 0.002f) {
     TxtEstilo cap = PAPEL(CAPTION), tit = PAPEL(TITLE);
-    centro(cap, i18n("Conquista nova"), (GfxRect){610, 612, 700, 24}, SEC, ta);
-    centro(tit, c->it.titulo, (GfxRect){610, 644, 700, 40}, PRI, ta);
-    if (c->it.sub[0]) centro(cap, c->it.sub, (GfxRect){610, 692, 700, 24}, SEC, ta);
+    float yTit = c->nivel == CEL_PLATINA ? 668.0f : 644.0f;
+    centro(cap, i18n("Conquista nova"), (GfxRect){610, yTit - 32.0f, 700, 24}, SEC, ta);
+    centro(tit, c->it.titulo, (GfxRect){610, yTit, 700, 40}, PRI, ta);
+    if (c->it.sub[0]) centro(cap, c->it.sub, (GfxRect){610, yTit + 48.0f, 700, 24}, SEC, ta);
   }
   if (!red && c->cam.fio > 0.0f && ta > 0.002f)
     plrui_trilho((GfxRect){760, 800, 400, 2}, c->cam.fio, 1, 1, 1, ta);

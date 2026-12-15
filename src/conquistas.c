@@ -176,7 +176,7 @@ typedef struct {
 } Item;
 typedef uint32_t Tinta;
 
-static int aberto, view, hubSub = HUB_CONQUISTAS, aba, ordem, famF = -1, topo, foco, detIdx, famAnt;
+static int aberto, view, hubSub = HUB_CONQUISTAS, hubPerfilUlt = -1, aba, ordem, famF = -1, topo, foco, detIdx, famAnt;
 static float entrada, detP;
 // Transicoes do Fluxo 07: T3 detalhe (500 ms B + crossfade 120-280), T2 segmentado
 // (Jornadas <-> Conquistas, 320 ms expo) e T7 Cacar pessoa (dip 0-120 / M=120 / 200 expo).
@@ -237,9 +237,6 @@ static void invalidar_alvos(void) {
 }
 static const char letras[] = "abcdefghijklmnopqrstuvwxyz-'";
 enum { ESPACO = 28, APAGAR, LIMPAR, N_TECLAS };
-
-static const char *ICO_FAM[CQ_FAM_N] = {"aj_list-ordered", "aj_clapperboard", "aj_compass",
-                                        "aj_star",         "aj_users",        "aj_moon"};
 
 typedef struct {
   const char *nome, *desc;
@@ -345,6 +342,7 @@ void conquistas_teste_esquecer(void) {
   hubPrev = viewPrev = -1;
   view = V_HUB;
   hubSub = HUB_CONQUISTAS;
+  hubPerfilUlt = -1;
   aba = A_TODAS;
   ordem = 0;
   famF = -1;
@@ -1151,7 +1149,11 @@ static void voltar(void) {
       return;
     }
     spotpessoa_pedir("", SDL_GetTicks());
+    t7ViewDe = V_BUSCA;
+    t7SubDe = hubSub;
+    f07_dip_iniciar(&t7Dip, 120.0f, 320.0f, ajustes_animacoes_reduzidas());
     view = V_HUB;
+    viewPrev = V_HUB;
     foco = B_JOR_CACAR;
     return;
   }
@@ -1339,7 +1341,11 @@ static void ok(void) {
       return;
     }
     if (foco == B_JOR_CACAR) {
+      t7ViewDe = V_HUB;
+      t7SubDe = hubSub;
+      f07_dip_iniciar(&t7Dip, 120.0f, 320.0f, ajustes_animacoes_reduzidas());
       view = V_BUSCA;
+      viewPrev = V_BUSCA;
       escolhida.tmdb = 0;
       foco = ultimaTecla = B_TECLA0;
       digitar(NULL, LIMPAR);
@@ -1454,7 +1460,19 @@ void conquistas_abrir(void) {
   if (ajustes_animacoes_reduzidas()) entrada = 1.0f;
 }
 
+void conquistas_abrir_do_perfil(void) {
+  int p = perfis_ativo();
+  if (hubPerfilUlt != p) {
+    hubPerfilUlt = p;
+    hubSub = HUB_JORNADAS;
+  }
+  conquistas_abrir();
+}
+
+int conquistas_segmento(void) { return hubSub; }
+
 void conquistas_abrir_jornadas(int focoCaca) {
+  hubPerfilUlt = perfis_ativo();
   hubSub = HUB_JORNADAS;
   conquistas_abrir();
   if (focoCaca >= 0 && focoCaca < caca_n()) {
@@ -1722,39 +1740,10 @@ void conquistas_arte_dir(const char *d) {
   snprintf(dirArteCq, sizeof dirArteCq, "%s", d && d[0] ? d : ".");
 }
 
-static int objeto3d(GfxRect q, const CqEntrada *e, float a) {
-  char f[48], p[320];
-  GLuint t;
-  if (!dirArteCq[0]) snprintf(dirArteCq, sizeof dirArteCq, "deploy/app/art");
-  if (!cqarte_arquivo(e->chave, e->familia, e->nivel, f, sizeof f)) return 0;
-  snprintf(p, sizeof p, "%s/conquistas/%s", dirArteCq, f);
-  t = tex_obter_larg(p, q.w);
-  if (!t) return 0;
-  gfx_rect(q, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
-  return 1;
-}
-
-static void cadeado(GfxRect q, float a) {
-  gfx_icone((GfxRect){q.x + q.w * .27f, q.y + q.h * .27f, q.w * .46f, q.h * .46f}, "aj_lock", .72f, .74f,
-            .80f, a);
-}
+#include "cristal.inc"
 
 static void emblema(float x, float y, float lado, const CqEntrada *e, float a) {
-  GfxRect r = {x, y, lado, lado};
-  cor(r, lado / 2, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_CHIP, a);
-  if (e->nivel <= 0) {
-    cadeado(r, a);
-    return;
-  }
-  CqTinta corObjeto = cqarte_tinta(e->chave, e->familia, e->nivel);
-  float cr = corObjeto.r / 255.f, cg = corObjeto.g / 255.f, cb = corObjeto.b / 255.f;
-  gfx_luz_canto(r, .5f, lado * .38f, lado * .24f, lado, cr, cg, cb, .56f * a);
-  if (ajustes_vidro()) gfx_anel(r, .5f, 1.0f, cr, cg, cb, .50f * a);
-  float d = lado * .025f;
-  GfxRect q = {x + d, y + d, lado - 2 * d, lado - 2 * d};
-  if (!objeto3d(q, e, a))
-    gfx_icone((GfxRect){x + lado * .32f, y + lado * .32f, lado * .36f, lado * .36f}, ICO_FAM[e->familia], 1,
-              1, 1, a);
+  cristal_desenhar(x, y, lado, e->familia, e->nivel, CR_METAL_NIVEL, a);
 }
 
 static void relogio(float direita, float y, int aviso, float a) {
@@ -1896,14 +1885,16 @@ static void sugestao(int i, float a) {
   snprintf(e.chave, sizeof e.chave, "%.*s", CQ_CHAVE_MAX, s->chave);
   linha_foco(r, B_SUG0 + i, a);
   float x = r.x + (caca_n() ? 0 : 24), y = r.y + 24;
-  if (caca_n() && previas[i].foto[0])
-    foto((GfxRect){x, y, 96, 96}, previas[i].foto, 48, a);
-  else if (s->tipo == CACA_SAGA) {
-    GfxRect d = {x, y, 96, 96};
-    cor(d, 48, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_CHIP, a);
-    gfx_luz_canto(d, .5f, 96 * .38f, 96 * .24f, 96, 107 / 255.f, 82 / 255.f, 217 / 255.f, .62f * a);
-    if (ajustes_vidro()) gfx_anel(d, .5f, 1.0f, 148 / 255.f, 130 / 255.f, 238 / 255.f, .45f * a);
-    gfx_icone((GfxRect){x + 28, y + 28, 40, 40}, "aj_layers", 1, 1, 1, a);
+  if (caca_n() && previas[i].foto[0]) {
+    GfxRect pr = {x, y, 96, 96};
+    gfx_rect((GfxRect){x - 16.0f, y - 4.0f, 128.0f, 128.0f}, 0, GFX_SOMBRA, 0.5f, 0.0f, 0.0f, 0.5f,
+             0.0f, 0.0f, 0.0f, 0.67f * a);
+    foto(pr, previas[i].foto, 48, a);
+    gfx_luz_canto(pr, 0.5f, 48.0f, 2.0f, 22.0f, 1.0f, 1.0f, 1.0f, 0.25f * a);
+    gfx_anel(pr, 0.5f, 1.5f, 1.0f, 1.0f, 1.0f, (ajustes_vidro() ? 0.18f : 0.14f) * a);
+  } else if (s->tipo == CACA_SAGA) {
+    e.familia = CQ_FAM_TRILHA;
+    emblema(x, y, 96, &e, a);
   } else
     emblema(x, y, 96, &e, a);
   texto(caca_n() ? PAPEL(BODY_L) : PAPEL(TITLE), i18n(s->nome), x + 120, y + 20, r.w - 144, PRI, a);
@@ -2146,8 +2137,54 @@ static void detalhe_emblema(float a) {
   if (detIdx < 0 || detIdx >= st.n) return;
   CqEntrada e = st.e[detIdx];
   char s[256];
-  { float lado = 112.0f + 248.0f * detG;    // T3: o emblema cresce 112 -> 360 no centro da vitrine
-    emblema(360.0f - lado * 0.5f, 424.0f - lado * 0.5f, lado, &e, a); }
+  int vidro = ajustes_vidro();
+  // Vitrine optica (J-11): 556x748 em (96,156), r=36, refratando a cor ativa do cristal.
+  GfxRect vit = {96.0f, 156.0f, 556.0f, 748.0f};
+  if (vidro) {
+    cor(vit, 36.0f, 0xFFFFFF03u, a);
+    gfx_luz_canto(vit, 36.0f / vit.w, vit.w * 0.5f, 0.0f, vit.h, 1.0f, 1.0f, 1.0f, 0.032f * a);
+    gfx_anel(vit, 36.0f / vit.w, 1.0f, 1.0f, 1.0f, 1.0f, (0x14 / 255.0f) * a);
+  } else {
+    cor(vit, 36.0f, NV_C_SOLID_INFO, a);
+    gfx_anel(vit, 36.0f / vit.w, 1.0f, GFX_TOK_RGB(NV_C_SOLID_SEG_ON), a);
+  }
+  {
+    float cr, cg, cb;
+    cristal_cor_ativa(e.familia, e.nivel > 0 ? e.nivel : 1, CR_METAL_NIVEL, &cr, &cg, &cb);
+    gfx_luz_canto(vit, 36.0f / vit.w, 48.0f + 230.0f, 36.0f + 253.0f, 240.0f,
+                  cr, cg, cb, (e.nivel > 0 ? 0.18f : 0.05f) * a);
+  }
+  { // T3: morph 112 -> 324 no centro (374, 406) = (212, 244) quando 324x324.
+    float lado = 112.0f + 212.0f * detG;
+    emblema(374.0f - lado * 0.5f, 406.0f - lado * 0.5f, lado, &e, a);
+  }
+  { // Escala optica N1-N5 em (32,536) relativo = (128,692) tela, 492x180, r=24.
+    GfxRect esc = {128.0f, 692.0f, 492.0f, 180.0f};
+    char escTit[64], rotNv[16];
+    const char *nvWord = i18n("Nível");
+    char nvPref = (nvWord && nvWord[0] >= 'A' && nvWord[0] <= 'Z') ? nvWord[0] : 'N';
+    cor(esc, 24.0f, vidro ? 0x00000033u : NV_C_BG_NEUTRAL, a);
+    gfx_anel(esc, 24.0f / esc.h, 1.0f, 1.0f, 1.0f, 1.0f, (0x12 / 255.0f) * a);
+    snprintf(escTit, sizeof escTit, "%s · %c1–%c5", i18n("Escala"), nvPref, nvPref);
+    texto(PAPEL(CAPTION), escTit, esc.x + 16.0f, esc.y + 14.0f,
+          esc.w - 32.0f, NV_C_GLASS_FG_66, a);
+    for (int k = 0; k < 5; k++) {
+      int nv = k + 1;
+      GfxRect mc = { esc.x + 16.0f + (float)k * 94.0f, esc.y + 48.0f, 84.0f, 114.0f };
+      if (e.nivel == nv)
+        cor(mc, 16.0f, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
+      cristal_desenhar(mc.x + 13.0f, mc.y + 10.0f, 58.0f, e.familia, nv, CR_METAL_NIVEL, a);
+      Tinta tc = k == 3 ? NV_C_GOLD
+               : k == 4 ? NV_C_AC_GRAFITE
+               : e.nivel == nv ? NV_C_GLASS_FG
+               : e.nivel > nv  ? NV_C_GLASS_FG_66
+                               : NV_C_GLASS_FG_45;
+      const char *rot = k == 3 ? i18n("Ouro") : (k == 4 ? "Plat." : rotNv);
+      if (k < 3) snprintf(rotNv, sizeof rotNv, "%c%d", nvPref, nv);
+      centro(PAPEL(MIN), rot,
+             (GfxRect){ mc.x, mc.y + 76.0f, mc.w, 28.0f }, tc, a);
+    }
+  }
   descricao_nivel(&e, s, sizeof s);
   texto(PAPEL(CAPTION), s, 720, 180, 1000, SEC, a);
   texto(PAPEL(DISPLAY), i18n(e.nome), 720, 218, 1040, PRI, a);
@@ -2550,19 +2587,19 @@ void conquistas_atualizar(float dt, Uint32 agora) {
     detG = f07_t3_p(detMs, red);
   }
   // T2 (segmento) e T7 (Cacar pessoa): detecta a troca de vista e roda o relogio.
-  if (entrada < 0.6f || !aberto) {
+  if (!aberto) {
     hubPrev = hubSub;
     viewPrev = view;
     t2Seg.ativo = 0;
     t2Seg.atual = (float)hubSub;
     t7Dip.ativo = 0;
   } else {
-    if (viewPrev != view && (view == V_BUSCA || viewPrev == V_BUSCA) &&
+    if (viewPrev >= 0 && viewPrev != view && (view == V_BUSCA || viewPrev == V_BUSCA) &&
         (view == V_HUB || viewPrev == V_HUB)) {
       t7ViewDe = viewPrev;
       t7SubDe = hubPrev;
       f07_dip_iniciar(&t7Dip, 120.0f, 320.0f, red);
-    } else if (view == V_HUB && viewPrev == V_HUB && hubSub != hubPrev && !t7Dip.ativo) {
+    } else if (entrada >= 0.6f && view == V_HUB && viewPrev == V_HUB && hubSub != hubPrev && !t7Dip.ativo) {
       t2De = hubPrev;
       f07_seg_ir(&t2Seg, (float)hubSub, red);
     }

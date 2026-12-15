@@ -9,9 +9,11 @@
 
 // ---- A tela.
 void conquistas_abrir(void);       // Perfil: retoma a ultima aba.
+void conquistas_abrir_do_perfil(void); // Hub Perfil: 1a vez Jornadas, depois preserva segmento.
 void conquistas_abrir_grade(void); // Destino explicito Conquistas.
 void conquistas_abrir_jornadas(int focoCaca);
 void conquistas_abrir_emblema(const char *chave);
+int  conquistas_segmento(void);    // 0 = Jornadas, 1 = Conquistas (para testes).
 void conquistas_ocultar(void);
 int  conquistas_aberto(void);
 int  conquistas_editando_pessoa(void);
