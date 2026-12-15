@@ -3753,10 +3753,6 @@ static const int *iaPrioridadeCorrida(void *u, int k, int *pinPos) {
   int rank[FONTEIA_MAX], rankPos[FONTEPARALELA_MAX], q, qq, i;
   if (pinPos) *pinPos = -1;
   if (!cx || k > FONTEPARALELA_MAX) return NULL;
-  // Fonte ja publicada pela antecipada ("tocar enquanto confere"): o player
-  // abriu com ela e trocar a escolha por recomendacao seria trocar fonte
-  // iniciada — proibido. A corrida segue a ordem da fila.
-  if (cx->antecipada >= 0) return NULL;
   if (iaMapaN < 1 || !fonteia_ordem_pronta(iaConj, iaMapaN, rank, FONTEIA_MAX)) return NULL;
   for (q = 0; q < k; q++) {
     int r = -1;
@@ -3769,12 +3765,18 @@ static const int *iaPrioridadeCorrida(void *u, int k, int *pinPos) {
   // rank -2 = preferida pregada (sempre primeiro), -1 = nao ranqueada (fim),
   // >= 0 = ordem do worker.
   for (q = 0; q < k; q++) if (!(cx->pin && q == 0) && rankPos[q] == -1) rankPos[q] = (1 << 30);
-  if (cx->pin) {
+  // Posicao 0 intocavel por recomendacao em dois casos, mesma semantica:
+  // - preferida pregada: a escolha explicita do usuario fica na frente ate
+  //   sucesso ou falha, como a ordem sem IA faria;
+  // - fonte publicada pela antecipada ("tocar enquanto confere"): o player
+  //   abriu com ela — servindo, ela vence e segue tocando (trocar seria
+  //   interromper reproducao iniciada, proibido); falhando, o desfazimento
+  //   ja e o fluxo desenhado da antecipada, e ai a recomendacao vale de
+  //   verdade: a cauda segue o worker e o fallback escolhe melhor. E a
+  //   distincao reserva/inicio: a reserva nunca e desfeita por preferencia,
+  //   so por falha — o beneficio real e seguro nesse fluxo e o fallback.
+  if (cx->pin || cx->antecipada >= 0) {
     rankPos[0] = -2;
-    // A preferida pregada e sempre a posicao 0 (a montagem da fila a colocou
-    // la): ela mantem a semantica local — verificando, a decisao espera como
-    // a corrida sem IA esperaria; servindo, vence; falhando, a cauda segue o
-    // worker. Devolvida ao scan pelo pinPos.
     if (pinPos) *pinPos = 0;
   }
   for (q = 1; q < k; q++) {

@@ -242,6 +242,43 @@ int main(void) {
     CONFERE(r == 2 && dt < 100, "sem pin: a recomendada que ja serve abre na hora (r=%d, %ld ms)", r, dt);
     usleep(300000); }
 
+  // 12. PUBLICADA PELA ANTECIPADA, as duas ordens (o fluxo do relato Android):
+  // links diretos com "tocar enquanto confere" — a posicao 0 e a que o player
+  // ja abriu. Servindo, ela VENCE mesmo com o worker contra (trocar seria
+  // interromper reproducao); falhando, a cauda segue o worker — o fallback e
+  // onde a recomendacao vale nesse fluxo.
+  { PrioT pt;
+    static int ordemCBA[3] = { 2, 1, 0 };   /* worker quer C,B,A — sem pin */
+    long dt;
+    // Sucesso da publicada: A (pos 0) serve aos 100 ms, C servindo aos 5 ms.
+    // Sem pregada, C venceria aos 5. Com a publicada pregada (pinPos=0 na
+    // ordem A,C,B montada pelo gancho real), a decisao espera A e A vence.
+    static int ordemACB2[3] = { 0, 2, 1 };
+    cena(&c); c.boa[0] = 1; c.ms[0] = 100; c.boa[1] = 1; c.ms[1] = 60; c.boa[2] = 1; c.ms[2] = 5;
+    pt.ord = ordemACB2; pt.pin = 0; pt.chave = 1;
+    t0 = agora();
+    r = fonteparalela_soltando_prio(fila, 3, 3, verificar, falhou, &c, &tocadas, 0, NULL, prioFixa, &pt);
+    dt = agora() - t0;
+    CONFERE(r == 0 && dt >= 90, "publicada servindo: vence e segue tocando, worker nao a troca (r=%d, %ld ms)", r, dt);
+    usleep(300000);
+    // Falha da publicada: cai fora aos 30 ms e a cauda segue o worker — C
+    // (preferida do worker, serve aos 5 ms) vence sem esperar nada.
+    cena(&c); c.boa[0] = 0; c.ms[0] = 30; c.boa[1] = 1; c.ms[1] = 80; c.boa[2] = 1; c.ms[2] = 5;
+    t0 = agora();
+    r = fonteparalela_soltando_prio(fila, 3, 3, verificar, falhou, &c, &tocadas, 0, NULL, prioFixa, &pt);
+    dt = agora() - t0;
+    CONFERE(r == 2 && dt < 90, "publicada falhou: fallback segue o worker sem espera extra (r=%d, %ld ms)", r, dt);
+    usleep(300000);
+    // Contraste sem pregada nenhuma: a ordem crua do worker C,B,A abre C na
+    // hora — a primeira escolha sem antecipada/pin usa a recomendacao plena.
+    cena(&c); c.boa[0] = 1; c.ms[0] = 100; c.boa[1] = 1; c.ms[1] = 60; c.boa[2] = 1; c.ms[2] = 5;
+    pt.ord = ordemCBA; pt.pin = -1;
+    t0 = agora();
+    r = fonteparalela_soltando_prio(fila, 3, 3, verificar, falhou, &c, &tocadas, 0, NULL, prioFixa, &pt);
+    dt = agora() - t0;
+    CONFERE(r == 2 && dt < 90, "sem pregada: a ordem crua do worker abre a recomendada na hora (r=%d, %ld ms)", r, dt);
+    usleep(300000); }
+
   if (falhas) { printf("fonteparalela: %d falha(s)\n", falhas); return 1; }
   printf("fonteparalela: ok\n");
   return 0;

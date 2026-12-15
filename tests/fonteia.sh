@@ -120,6 +120,12 @@ printf '%s' "$corpoPrio" | grep -q 'return NULL' || { echo "fonteia: prioridade 
 # contra o worker, e a varredura nunca bloqueia numa pendente (a forma do scan
 # com ordem so procura SERVE e nao tem o ramo de espera por prioridade)
 printf '%s' "$corpoPrio" | grep -q 'antecipada' || { echo "fonteia: prioridade sem a guarda da fonte publicada"; exit 1; }
+# a guarda da antecipada nao pode ser NULL seco (matava o fallback junto):
+# tem de ser a semantica de pregada — posicao 0 intocavel, cauda no worker
+if printf '%s' "$corpoPrio" | grep -q 'antecipada >= 0) return NULL'; then
+  echo "fonteia: antecipada nao pode anular a prioridade da cauda (fallback)"; exit 1
+fi
+printf '%s' "$corpoPrio" | grep -q 'cx->antecipada >= 0' || { echo "fonteia: antecipada fora da semantica de pregada"; exit 1; }
 printf '%s' "$corpoPrio" | grep -q 'cx->pin' || { echo "fonteia: prioridade sem a guarda da preferida pregada"; exit 1; }
 # a prova de que a promovida pendente nao segura a decisao e comportamental,
 # em tests/fonteparalela.c (caso 10: contraexemplo da espera) — estatico nao
