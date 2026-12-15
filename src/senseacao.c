@@ -2437,16 +2437,35 @@ static void guiadaPublicar(SenseResposta *out) {
       if (it) preencherSenseTituloDeCat(ci, it, it->meta, &bt->titulos[bt->nTitulos++]);
     }
     if (bt->nTitulos > 0) {
+      /* F-27 (lsUsf): "Para os seus 90 minutos" e, abaixo, as respostas
+         dadas pela pessoa ("Comédia · Filmes"), sem o "Tanto faz" */
       if (r.tempoMin > 0 && r.tempoMin < 999) snprintf(cab, sizeof cab, txtLoc("Para os seus %d minutos"), r.tempoMin);
       else copiarTxt(cab, sizeof cab, txtLoc(bt->nTitulos == 1 ? "Achei este para você" : "Achei estes para você"));
+      { char resumo[200] = "";
+        for (int q = 0; q < FESC_N; q++) {
+          if (q == FESC_TEMPO || gEsc.orig[q] != FESC_ORIG_PESSOA || gEsc.resp[q] < 0) continue;
+          if (gEsc.resp[q] == farolescolha_tanto(q)) continue;
+          { const char *rot = txtLoc(farolescolha_opcao_rotulo(q, gEsc.resp[q]));
+            size_t u = strlen(resumo);
+            snprintf(resumo + u, sizeof resumo - u, "%s%s", u ? " \xc2\xb7 " : "", rot); }
+        }
+        copiarTxt(bt->corpo, sizeof bt->corpo, resumo); }
+      adicionarSugestao(out, "Me ajuda a escolher de novo");
     } else {
       /* O7-03 (SfyXN): nada exato -> titulos gerais do catalogo, ditos como tal */
       bt->nTitulos = buscarNoCatalogo("", 4, 0, 0, 0, 1, bt->titulos);
-      copiarTxt(cab, sizeof cab, txtLoc("Nada exato — aqui vão boas opções gerais do seu catálogo"));
+      if (bt->nTitulos > 0) {
+        copiarTxt(cab, sizeof cab, txtLoc("Nada exato — aqui vão boas opções gerais do seu catálogo"));
+        adicionarSugestao(out, "Refazer as perguntas");
+      } else {   /* F-28 (Fc5Pp): nem as gerais cabem */
+        if (r.tempoMin > 0 && r.tempoMin < 999) snprintf(cab, sizeof cab, txtLoc("Para os seus %d minutos"), r.tempoMin);
+        else copiarTxt(cab, sizeof cab, txtLoc("Nada para agora"));
+        copiarTxt(bt->corpo, sizeof bt->corpo, txtLoc("Nada no seu catálogo cabe. Tente mais tempo ou outro clima."));
+        adicionarSugestao(out, "Me ajuda a escolher de novo");
+      }
     }
     copiarTxt(bt->cabecalho, sizeof bt->cabecalho, cab);
     copiarTxt(out->fala, sizeof out->fala, cab);
-    adicionarSugestao(out, "Refazer as perguntas");
     gAtivo = 0;
   }
 }

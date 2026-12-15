@@ -16,13 +16,13 @@
 #include <stdio.h>
 #include <string.h>
 
-#define FCUI_MARGEM   120.0f
+#define FCUI_MARGEM   185.0f   /* F-23 pGpXo: cartao em (130,130), texto em x=185 */
 #define FCUI_ABRIR_MS 320.0f
 #define FCUI_FECHAR_MS 180.0f
 #define FCUI_MAX_IT   4
-#define FCUI_VT_Y     462.0f
-#define FCUI_VT_W     740.0f
-#define FCUI_VT_H     116.0f
+#define FCUI_VT_Y     596.0f
+#define FCUI_VT_W     590.0f
+#define FCUI_VT_H     72.0f
 
 // VAI TOCAR NESTA TV (4.2), unificado aqui: um consentimento so, na tela do
 // Farol, em vez de um segundo cartao no arranque. Fraco porque o teste do
@@ -70,8 +70,12 @@ static int montar(FcuiItem *it, float ox, float oy) {
   float wSoTv = botao_largura(rotSoTv, NULL, 1);
   float wPerm = botao_largura(rotPerm, "aj_check", 0);
   if (vt_presente()) poe(it, &n, FCUI_B_VAITOCAR, ox, oy, x, FCUI_VT_Y, FCUI_VT_W, FCUI_VT_H);
-  poe(it, &n, FCUI_B_SO_TV, ox, oy, x, 610.0f, wSoTv, BOTAO_H_PRIMARIO);
-  poe(it, &n, FCUI_B_PERMITIR, ox, oy, x + wSoTv + BOTAO_GAP, 618.0f, wPerm, BOTAO_H_SECUNDARIO);
+  /* pGpXo: Só nesta TV e Permitir lado a lado em y=686, 60 de altura */
+  (void)wSoTv; (void)wPerm;
+  wSoTv = (float)txt_largura(TXT_G21B, rotSoTv) + 64.0f;
+  wPerm = (float)txt_largura(TXT_G21B, rotPerm) + 64.0f;
+  poe(it, &n, FCUI_B_SO_TV, ox, oy, x, 686.0f, wSoTv, 60.0f);
+  poe(it, &n, FCUI_B_PERMITIR, ox, oy, x + wSoTv + 16.0f, 686.0f, wPerm, 60.0f);
   return n;
 }
 
@@ -184,39 +188,45 @@ static void painel(GfxRect r, float raioPx, float a) {
   }
 }
 
+/* F-23 (pGpXo): dois cartoes 442 x 535 em (830,348) e (1290,348), raio 24:
+ * "O que e compartilhado" em teal (#203D55 -> #182737, titulo #94E6FF, check)
+ * e "Nunca compartilhado" em lilas (#2B2A45 -> #20233A, titulo #C8B9FF, traco).
+ * Itens 18/400 de 60 em 60 a partir de y=456. */
 static void desenha_espelho(float ox, float oy, float a) {
   size_t nVai = 0, nNunca = 0, i;
   const char *const *vai = farolconsent_vai_junto(&nVai);
   const char *const *nunca = farolconsent_nunca_vai(&nNunca);
-  float px = ox + 900.0f, py = oy + 290.0f, pw = 900.0f, ph = 668.0f, colw = 396.0f;
-  float ar, ag, ab;
-
-  ajustes_acento(&ar, &ag, &ab);
-  painel((GfxRect){ px, py, pw, ph }, 32.0f, a);
-  txt_em(TXT_CAPTION, i18n(FT_VAI_JUNTO), px + 36.0f, py + 28.0f, colw, 150, 156, 168, a);
-  txt_em(TXT_CAPTION, i18n(FT_NUNCA_VAI), px + 36.0f + colw + 36.0f, py + 28.0f, colw, 150, 156, 168, a);
-
-  for (i = 0; i < nVai; i++) {
-    float ry = py + 74.0f + (float)i * 74.0f;
-    gfx_icone((GfxRect){ px + 36.0f, ry + 3.0f, 22.0f, 22.0f }, "aj_check", ar, ag, ab, a);
-    txt_bloco(TXT_CAPTION, i18n(vai[i]), 225, 228, 236, px + 36.0f + 34.0f, ry, colw - 34.0f, 26.0f, a, 2);
+  for (int k = 0; k < 2; k++) {
+    GfxRect c = { ox + (k ? 1290.0f : 830.0f), oy + 348.0f, 442.0f, 535.0f };
+    float pos[2] = { 0.0f, 1.0f };
+    unsigned al = (unsigned)(255.0f * a);
+    unsigned cor[2] = { (k ? 0x2B2A4500u : 0x203D5500u) | al, (k ? 0x20233A00u : 0x18273700u) | al };
+    const char *const *lst = k ? nunca : vai;
+    size_t nl = k ? nNunca : nVai;
+    gfx_degrade(c, 24.0f, 0, 2, pos, cor);
+    { TxtLinha h = txt_linha(TXT_PAPEL_T28M, k ? "Nunca compartilhado" : "O que é compartilhado",
+                             k ? 0xC8 : 0x94, k ? 0xB9 : 0xE6, 0xFF, 255);
+      txt_desenhar_alpha(h, c.x + 24.0f, c.y + 46.0f - (float)h.h * 0.5f, a); }
+    for (i = 0; i < nl && i < 7; i++) {
+      float ry = c.y + 108.0f + (float)i * 60.0f;
+      if (k) gfx_cor((GfxRect){ c.x + 26.0f, ry - 1.0f, 10.0f, 2.0f }, 0.5f, 0xC8 / 255.0f, 0xCF / 255.0f, 0xE0 / 255.0f, 0.8f * a);
+      else gfx_icone((GfxRect){ c.x + 22.0f, ry - 9.0f, 18.0f, 18.0f }, "aj_check", 0xC8 / 255.0f, 0xCF / 255.0f, 0xE0 / 255.0f, a);
+      txt_bloco(TXT_EX_META, i18n(lst[i]), 0xD6, 0xDB, 0xE6, c.x + 54.0f, ry - 12.0f, c.w - 78.0f, 24.0f, a, 2);
+    }
   }
-  for (i = 0; i < nNunca; i++) {
-    float ry = py + 74.0f + (float)i * 74.0f;
-    gfx_icone((GfxRect){ px + 36.0f + colw + 36.0f, ry + 3.0f, 22.0f, 22.0f }, "aj_x", 0.6f, 0.62f, 0.66f, a);
-    txt_bloco(TXT_CAPTION, i18n(nunca[i]), 170, 176, 188, px + 36.0f + colw + 36.0f + 34.0f, ry, colw - 34.0f, 26.0f, a, 2);
-  }
-  txt_em(TXT_CAPTION, i18n(FT_GOSTO_CONSENT_RODAPE), px + 36.0f, py + ph - 44.0f, pw - 72.0f, 150, 156, 168, a);
 }
 
+/* foco = pilula clara #F2F6FF com tinta #101827; repouso #2A2F3D */
 static void desenha_botao(FcuiItem *it, const char *rot, const char *ic, int prim, float a) {
-  int f = focoAtual == it->id;
-  botao_pilula(it->r, rot, ic, f ? 1.0f : 0.0f, prim, 0, a);
-  if (prim && !f && !ajustes_vidro()) {
-    float ar, ag, ab;
-    ajustes_acento(&ar, &ag, &ab);
-    gfx_anel(it->r, 0.5f, 2.0f, ar, ag, ab, a);
-  }
+  float f = focoAtual == it->id ? 1.0f : 0.0f;
+  int tr = f > 0.5f ? 0x10 : 0xF6, tg = f > 0.5f ? 0x18 : 0xF7, tb = f > 0.5f ? 0x27 : 0xFB;
+  TxtLinha l = txt_linha(TXT_G21B, rot, tr, tg, tb, 255);
+  (void)ic; (void)prim;
+  if (f > 0.5f) {
+    gfx_cor(it->r, 0.5f, 0xF2 / 255.0f, 0xF6 / 255.0f, 1.0f, a);
+    if (ajustes_vidro_contorno()) gfx_anel_fora(it->r, 0.5f, 3.0f, 2.0f, 1, 1, 1, a);
+  } else gfx_cor(it->r, 0.5f, 0x2A / 255.0f, 0x2F / 255.0f, 0x3D / 255.0f, 0.95f * a);
+  txt_desenhar_alpha(l, it->r.x + (it->r.w - (float)l.w) * 0.5f, it->r.y + (it->r.h - (float)l.h) * 0.5f, a);
   alvo(it->r, it->id);
 }
 
@@ -224,7 +234,7 @@ static void desenha_botao(FcuiItem *it, const char *rot, const char *ic, int pri
 // caixa de marcar, o nome do ajuste e o que vai, sem titulo nem endereco.
 static void desenha_vaitocar(FcuiItem *it, float a) {
   float f = focoAtual == it->id ? 1.0f : 0.0f, ar, ag, ab;
-  GfxRect cx = { it->r.x + 28.0f, it->r.y + (it->r.h - 36.0f) * 0.5f, 36.0f, 36.0f };
+  GfxRect cx = { it->r.x + 20.0f, it->r.y + (it->r.h - 32.0f) * 0.5f, 32.0f, 32.0f };
   // Em repouso, o painel neutro da tela (nao o primario rosado, que parece
   // foco); em foco, a superficie de botao de todo o app.
   int tx = 235;
@@ -238,60 +248,54 @@ static void desenha_vaitocar(FcuiItem *it, float a) {
   } else {
     gfx_anel(cx, 0.28f, 2.0f, tx / 255.0f, tx / 255.0f, tx / 255.0f, 0.7f * a);
   }
-  txt_em(TXT_V2_26, i18n(FCUI_TEXTO_VT), tx0, it->r.y + 14.0f, tw, tx, tx, tx, a);
-  txt_bloco(TXT_CAPTION, i18n(FCUI_TEXTO_VT_SUB), tx, tx, tx, tx0, it->r.y + 50.0f, tw, 26.0f, 0.72f * a, 2);
+  txt_em(TXT_G21B, i18n(FCUI_TEXTO_VT), tx0, it->r.y + 10.0f, tw, tx, tx, tx, a);
+  txt_em(TXT_EX_META, i18n(FCUI_TEXTO_VT_SUB), tx0, it->r.y + 40.0f, tw, tx, tx, tx, 0.72f * a);
   alvo(it->r, it->id);
 }
 
 void farolconsentui_desenhar(float ox, float oy, float a) {
   FcuiItem it[FCUI_MAX_IT];
-  char kick[160];
-  float x = ox + FCUI_MARGEM;
-  float ar, ag, ab, effA;
-  GfxRect card = { ox + 80.0f, oy + 64.0f, 1760.0f, 952.0f };
+  float x = ox + FCUI_MARGEM, effA;
+  GfxRect card = { ox + 130.0f, oy + 130.0f, 1660.0f, 820.0f };
   int n, i;
 
   if (!aberto && entrada < 0.002f) return;
   effA = a * (entrada > 0.0f ? anim_suave(entrada) : (aberto ? 1.0f : 0.0f));
   if (effA <= 0.001f) return;
-
-  ajustes_acento(&ar, &ag, &ab);
-  // Glass UI 2.1 veil + frosted card + prismatic Sense accent bar.
-  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0.025f, 0.030f, 0.048f, 0.94f * effA);
-  if (ajustes_vidro()) {
-    gfx_vidro_painel(card, 32.0f / card.h, 0.85f, effA);
-    gfx_cor(card, 32.0f / card.h, 0.055f, 0.062f, 0.088f, 0.62f * effA);
-  } else {
-    gfx_cor(card, 32.0f / card.h, 0.075f, 0.082f, 0.110f, 0.97f * effA);
-    gfx_anel(card, 32.0f / card.h, 1.0f, 1.0f, 1.0f, 1.0f, 0.09f * effA);
-  }
-  {
-    float bx = card.x + 36.0f, bw = (card.w - 72.0f) * 0.25f;
-    gfx_cor((GfxRect){ bx,            card.y + 1.0f, bw, 3.0f }, 0.0f, 0.07f, 0.95f, 1.00f, 0.85f * effA);
-    gfx_cor((GfxRect){ bx + bw,       card.y + 1.0f, bw, 3.0f }, 0.0f, 0.24f, 0.55f, 1.00f, 0.85f * effA);
-    gfx_cor((GfxRect){ bx + bw * 2.0f,card.y + 1.0f, bw, 3.0f }, 0.0f, 0.61f, 0.36f, 1.00f, 0.85f * effA);
-    gfx_cor((GfxRect){ bx + bw * 3.0f,card.y + 1.0f, bw, 3.0f }, 0.0f, 0.89f, 0.30f, 1.00f, 0.85f * effA);
-  }
-  snprintf(kick, sizeof kick, "%s › %s", i18n(FT_NOME), i18n(FT_GOSTO_CONSENT_KICKER));
-  gfx_cor((GfxRect){ x, oy + 101.0f, 8.0f, 8.0f }, 0.5f, 0.07f, 0.95f, 1.00f, 0.90f * effA);
-  txt_em(TXT_CAPTION, kick, x + 16.0f, oy + 96.0f, 1484.0f, 150, 156, 168, effA);
-  // Ponto de luz de 10 px prismaticamente acentuado antes do titulo.
-  gfx_cor((GfxRect){ x, oy + 150.0f, 10.0f, 10.0f }, 0.5f, ar, ag, ab, 0.95f * effA);
-  gfx_cor((GfxRect){ x + 2.0f, oy + 152.0f, 6.0f, 6.0f }, 0.5f, 0.07f, 0.95f, 1.00f, 0.70f * effA);
-  txt_em(TXT_NOV_TITULO, i18n(FT_GOSTO_CONSENT_TITULO), x + 24.0f, oy + 128.0f, 1656.0f, 248, 249, 252, effA);
-  txt_bloco(TXT_V2_26, i18n(FT_GOSTO_CONSENT_SUB), 186, 192, 204, x, oy + 206.0f, 1500.0f, 34.0f, 0.9f * effA, 2);
-
-  txt_bloco(TXT_V2_26, i18n(FT_GOSTO_CONSENT_NOTA_SO_TV), 186, 192, 204, x, oy + 320.0f, 740.0f, 34.0f, 0.95f * effA, 4);
+  /* F-23: veu #060915C9 e o cartao central em degrade #131F31 -> #1C2B43
+     (topo) ate #101323 -> #101828 (base), raio 42 */
+  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0x06 / 255.0f, 0x09 / 255.0f, 0x15 / 255.0f, 0.86f * effA);
+  gfx_vidro_cobrir();   /* blur 20 do veu */
+  { float pos[2] = { 0.0f, 1.0f };
+    unsigned al = (unsigned)(0xF6 * effA);
+    unsigned cor[2] = { 0x16243800u | al, 0x10152600u | al };
+    gfx_degrade(card, 42.0f, 0, 2, pos, cor);
+    gfx_luz_canto(card, 42.0f / card.h, 0.0f, 0.0f, 700.0f, 0x1F / 255.0f, 0x4A / 255.0f, 0x60 / 255.0f, 0.35f * effA);
+    gfx_anel(card, 42.0f / card.h, 1.0f, 1, 1, 1, 0.07f * effA); }
+  /* kicker: marca do Sense 28, "Sense > Seu gosto" 22/500 */
+  { GfxRect m = { x + 2.0f, oy + 180.0f, 28.0f, 28.0f };
+    TxtLinha k1 = txt_linha(TXT_HERO_META, "Sense", 0xF6, 0xF7, 0xFB, 255);
+    TxtLinha k2 = txt_linha(TXT_HERO_META, i18n("Seu gosto"), 0xF6, 0xF7, 0xFB, 255);
+    gfx_cor(m, 0.5f, 0x1B / 255.0f, 0x22 / 255.0f, 0x3A / 255.0f, effA);
+    gfx_anel(m, 0.5f, 2.5f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, effA);
+    gfx_icone((GfxRect){ m.x + 7.0f, m.y + 7.0f, 14.0f, 14.0f }, "aj_sparkle", 1, 1, 1, effA);
+    txt_desenhar_alpha(k1, x + 48.0f, oy + 194.0f - (float)k1.h * 0.5f, effA);
+    gfx_icone((GfxRect){ x + 48.0f + (float)k1.w + 14.0f, oy + 187.0f, 14.0f, 14.0f }, "aj_chevron-right", 0xC8 / 255.0f, 0xD0 / 255.0f, 0xE0 / 255.0f, effA);
+    txt_desenhar_alpha(k2, x + 48.0f + (float)k1.w + 42.0f, oy + 194.0f - (float)k2.h * 0.5f, effA); }
+  { TxtLinha t = txt_linha_corta(TXT_SENSE_HEROI, i18n("Usar o servidor para recomendações?"), 0xF6, 0xF7, 0xFB, 255, 1560.0f);
+    txt_desenhar_alpha(t, x, oy + 281.0f - (float)t.h * 0.5f, effA); }
+  txt_bloco(TXT_EX_SUB, i18n("Escolha se o Sense pode usar o servidor para sugerir títulos e montar fileiras para você."),
+            0xD6, 0xDB, 0xE6, x, oy + 356.0f, 590.0f, 32.0f, effA, 3);
+  txt_bloco(TXT_EX_SUB, i18n("Escolha Só nesta TV para manter as recomendações neste aparelho. Não vamos perguntar de novo."),
+            0xD6, 0xDB, 0xE6, x, oy + 508.0f, 590.0f, 32.0f, effA, 3);
   desenha_espelho(ox, oy, effA);
+  { TxtLinha r = txt_linha_corta(TXT_EX_META, i18n("Mude isso quando quiser em Ajustes › Gosto."), 0xC8, 0xD0, 0xE0, 255, 590.0f);
+    txt_desenhar_alpha(r, x, oy + 874.0f - (float)r.h * 0.5f, effA); }
 
   n = montar(it, ox, oy);
   for (i = 0; i < n; i++) {
-    if (it[i].id == FCUI_B_VAITOCAR) {
-      desenha_vaitocar(&it[i], effA);
-    } else if (it[i].id == FCUI_B_SO_TV) {
-      desenha_botao(&it[i], i18n(FT_GOSTO_LLM_SO_ESTA_TV), NULL, 1, effA);
-    } else if (it[i].id == FCUI_B_PERMITIR) {
-      desenha_botao(&it[i], i18n(FT_GOSTO_CONSENT_PERMITIR), "aj_check", 0, effA);
-    }
+    if (it[i].id == FCUI_B_VAITOCAR) desenha_vaitocar(&it[i], effA);
+    else if (it[i].id == FCUI_B_SO_TV) desenha_botao(&it[i], i18n(FT_GOSTO_LLM_SO_ESTA_TV), NULL, 1, effA);
+    else if (it[i].id == FCUI_B_PERMITIR) desenha_botao(&it[i], i18n(FT_GOSTO_CONSENT_PERMITIR), NULL, 0, effA);
   }
 }

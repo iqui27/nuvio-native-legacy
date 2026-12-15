@@ -164,6 +164,8 @@ static const struct { const char *code, *frase; } FRASES_SPEC[] = {
   { "O7-06", "How's playback on this TV?" },
   { "O7-08", "Me ajuda a escolher?" },
   { "O7-07", "" },
+  { "F-27", "Me ajuda a escolher?" },
+  { "F-28", "Me ajuda a escolher?" },
 };
 
 // A FOTO: o arquivo leva o nome do spec, "O1-01-unHGa.png" — 1 para 1 com o
@@ -775,6 +777,23 @@ static void fabricarNovidade(void) {
   fato(bp, "Algo novo", "255 títulos");
   fato(bp, "Já conheço", "119 títulos");
   fato(bp, "Tanto faz", "Pode misturar os dois");
+  publicar(&r, NULL);
+}
+
+// F-27/F-28 (lsUsf/Fc5Pp): resultado guiado com dois titulos ou vazio.
+static void fabricarGuiadaResultado(int n) {
+  static const int IDX[2] = { 13, 12 };
+  SenseResposta r = {0};
+  snprintf(r.intencao, sizeof r.intencao, "escolha_guiada");
+  snprintf(r.fala, sizeof r.fala, n ? "Para os seus 90 minutos" : "Para os seus 30 minutos");
+  r.nBlocos = 1;
+  SenseBloco *bt = &r.blocos[0];
+  bt->tipo = SENSE_B_TITULOS;
+  snprintf(bt->cabecalho, sizeof bt->cabecalho, "%s", r.fala);
+  snprintf(bt->corpo, sizeof bt->corpo, "%s", n ? "Comédia · Filmes" : "Nada no seu catálogo cabe. Tente mais tempo ou outro clima.");
+  bt->nTitulos = n;
+  for (int i = 0; i < n; i++) stitle(&bt->titulos[i], IDX[i], NULL);
+  sugestao(&r, "Me ajuda a escolher de novo");
   publicar(&r, NULL);
 }
 
@@ -1474,6 +1493,17 @@ int main(int argc, char **argv) {
     fotoOverlay("O7-02", "JJRj8");
   }
 
+  // F-27 resultado guiado (lsUsf) · foco no 1o titulo; F-28 vazio (Fc5Pp) · foco na sugestao
+  {
+    fabricarGuiadaResultado(2);
+    senseui_shot_definir_foco(SHOT_TARG_TITULO, -1);
+    bombearOverlay(4);
+    fotoOverlay("F-27", "lsUsf");
+    fabricarGuiadaResultado(0);
+    bombearOverlay(4);
+    fotoOverlay("F-28", "Fc5Pp");
+  }
+
   // O7-07 perguntar ao Sense (rfEqe) · campo vazio em foco
   {
     abrirLimpo();
@@ -1790,6 +1820,15 @@ int main(int argc, char **argv) {
         explorar_shot_tecla(SDLK_RETURN); EXFOTO("explorar-f08-W0MO5");
         explorar_shot_tecla(SDLK_RETURN); EXFOTO("explorar-f10-i1D18S");
         explorar_shot_tecla(SDLK_RIGHT); explorar_shot_tecla(SDLK_RETURN); EXFOTO("explorar-f11-zQVU5"); }
+      { extern void farolconsentui_abrir(void);
+        extern void farolconsentui_fechar(void);
+        extern void farolconsentui_atualizar(float dt);
+        explorar_shot_climas();
+        farolconsentui_abrir();
+        for (int q = 0; q < 30; q++) farolconsentui_atualizar(0.03f);
+        EXFOTO("explorar-f23-pGpXo");
+        farolconsentui_fechar();
+        for (int q = 0; q < 30; q++) farolconsentui_atualizar(0.03f); }
       #undef EXFOTO
     }
     explorar_encerrar();

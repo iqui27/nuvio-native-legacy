@@ -227,17 +227,20 @@ static float padBaseSense(void) {
 }
 static int acaoTemPartSessao(const SenseBloco *bl);
 static int sofaSessaoCena(void);
+static int cenaGuiadaResultado(void);
 static float larguraSense(void) {
   // O3-04..06 (QktOE): Escolha 5 em painel de 688 a direita, grade 3x2.
   if (S.est == SENSE_EST_PRONTO && senseacao_escolha5_ativo()) return 688;
-  if (S.est == SENSE_EST_PENSANDO) return 1208;
-  if (S.est == SENSE_EST_PRONTO && (cenaTempo() || cenaGuiada())) return 1208;   /* O7 */
+  if (S.est == SENSE_EST_PENSANDO) return 1200;
+  if (S.est == SENSE_EST_PRONTO && (cenaTempo() || cenaGuiada())) return 1200;   /* O7 · F-24..F-26: 1200 */
   // X3 (refs do pacote): o painel tem a largura do conteudo, ancorado em 1872.
   if (S.est == SENSE_EST_ERRO) return 1024;                       /* O1-06 xC9fh */
   if (S.est == SENSE_EST_LIVRE && !S.ouvindo) return 1200;          /* O7-07 rfEqe: (672, 31) x 1200 */
   if (S.est == SENSE_EST_PRONTO && S.resp.nBlocos >= 1) {
     const SenseBloco *b = S.resp.blocos;
     if (b->tipo == SENSE_B_TITULOS && cenaJanela()) return 1300;   /* HIAFt */
+    /* F-27 (lsUsf): ate dois resultados guiados em 730; F-28 vazio em 1200 */
+    if (b->tipo == SENSE_B_TITULOS && cenaGuiadaResultado()) return b->nTitulos <= 0 ? 1200 : b->nTitulos <= 2 ? 730 : 1200;
     if (b->tipo == SENSE_B_TITULOS) return (b->nTitulos == 4 || cenaPergunta()) ? 1120 : 1208;
     // O3-01..03 (SENSE.md 8): Retomar 704, Abrir 752, Indisponivel 832; com
     // capa somam a coluna dela + 28 (876 / 914 / 1012).
@@ -401,9 +404,10 @@ static int cenaGuiadaResultado(void) {
   return S.est == SENSE_EST_PRONTO && S.resp.nBlocos > 0 && S.resp.blocos[0].tipo == SENSE_B_TITULOS &&
          !strcmp(S.resp.intencao, "escolha_guiada");
 }
-#define SUIP_PW  (cenaGuiadaResultado() ? 230.0f : SUIP_POST_W)
-#define SUIP_PH  (cenaGuiadaResultado() ? 346.0f : SUIP_POST_H)
-#define SUIP_PG  (cenaGuiadaResultado() ? 22.0f : SUIP_POST_GAP)
+static int guiadaPoucos(void) { return S.resp.nBlocos > 0 && S.resp.blocos[0].nTitulos <= 2; }
+#define SUIP_PW  (cenaGuiadaResultado() ? (guiadaPoucos() ? 212.0f : 230.0f) : SUIP_POST_W)
+#define SUIP_PH  (cenaGuiadaResultado() ? (guiadaPoucos() ? 318.0f : 346.0f) : SUIP_POST_H)
+#define SUIP_PG  (cenaGuiadaResultado() ? (guiadaPoucos() ? 24.0f : 22.0f) : SUIP_POST_GAP)
 #define SUIP_LABEL_H    76.0f
 #define SUIP_PILL_H     56.0f
 
@@ -464,7 +468,7 @@ static float alturaBlocoNovo(const SenseBloco *bl) {
       return 46.0f + sH + fH + 10.0f;
     }
     case SENSE_B_TITULOS:
-      if (bl->nTitulos <= 0) return 46.0f;
+      if (bl->nTitulos <= 0) return 46.0f + (bl->corpo[0] ? 30.0f : 0.0f);   /* Fc5Pp */
       return 52.0f + (bl->corpo[0] ? 34.0f : 0.0f) + SUIP_PH + SUIP_LABEL_H + 18.0f + (cenaGuiadaResultado() ? 22.0f : 0.0f);
     case SENSE_B_COMPARAR:
       return 52.0f + (bl->nTitulos >= 3 ? 468.0f : 436.0f) + 14.0f;
@@ -2588,7 +2592,7 @@ static void desenharTituloCena(const char *titulo, float a) {
   /* X8: manchete media #E7E9F1 — 34/500 nas respostas, 46/500 no diagnostico;
      15 px acima de onde ficava. */
   float dz = S.resp.nBlocos > 0 ? acaoDesloc(&S.resp.blocos[0]) : 0.0f;
-  TxtEstilo papel = (S.resp.nBlocos > 0 && (S.resp.blocos[0].tipo == SENSE_B_DIAG || dz > 0.0f || cenaGuiadaResultado()))
+  TxtEstilo papel = (S.resp.nBlocos > 0 && (S.resp.blocos[0].tipo == SENSE_B_DIAG || dz > 0.0f || (cenaGuiadaResultado() && S.resp.blocos[0].nTitulos > 2)))
                     ? TXT_SENSE_HEROI : TXT_SENSE_TIT;
   float dy = dz > 0.0f ? 8.0f : dz < 0.0f ? -12.0f : 0.0f;
   TxtLinha tt = txt_linha_corta_bruta(papel, titulo, 0xE7, 0xE9, 0xF1, 255, SUI_CONT_W - 130.0f);
@@ -3846,7 +3850,8 @@ void senseui_desenhar(Uint32 agora) {
         // HIAFt: a legenda do bloco ("I counted 1 h 50 free ...") sai entre
         // o titulo da cena e a grade de posters.
         if (bl->corpo[0]) {
-          TxtLinha tsb = txt_linha_corta_bruta(TXT_PAPEL_BODY, bl->corpo,
+          /* F-27/F-28: as respostas e o vazio do guiado em 22/500 */
+          TxtLinha tsb = txt_linha_corta_bruta(cenaGuiadaResultado() && guiadaPoucos() ? TXT_HERO_META : TXT_PAPEL_BODY, bl->corpo,
                                                GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, SUI_CONT_W - 40.0f);
           txt_desenhar_alpha(tsb, SUI_X + SUI_PAD_X, curY + 22.0f + (cenaGuiadaResultado() ? 20.0f : 0.0f), a);
         }
@@ -4049,6 +4054,8 @@ void senseui_desenhar(Uint32 agora) {
       } else if (t->tipo == TARG_SUG_RESP) {
         /* UWCYc: "Abrir no Comparar" leva o icone de colunas, nao o anel */
         if (strstr(t->frase, "ompar")) desenharPilhaVidroIco(t->r, t->frase, 0, f, a, 0, 0, "aj_columns-2");
+        /* lsUsf/Fc5Pp: "Me ajuda a escolher de novo" sem icone */
+        else if (cenaGuiadaResultado() && guiadaPoucos()) desenharPilhaVidroIco(t->r, t->frase, 0, f, a, 0, 0, NULL);
         else desenharPilhaVidro(t->r, t->frase, 0, f, a, 0, 1);
         registrarAlvoRecorte(i, t->r);
       }
