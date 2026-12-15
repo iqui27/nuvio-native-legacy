@@ -2276,7 +2276,10 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
   GfxRect r = { SUI_X + 32.0f, SUI_BAR_PILL_Y, wIn, SUI_BAR_H };
   float rp = 0.5f;
 
-  corTok(r, rp, tokChipBg(), mulSup(1.4f) * a);
+  /* O1..O7 (VdQGs, Sense-tempo): a pilula da frase e azul-marinho #12192A,
+     nao o cinza dos chips. */
+  gfx_cor(r, rp, 0x12 / 255.0f, 0x19 / 255.0f, 0x26 / 255.0f, 0.96f * a);
+  gfx_anel(r, rp, 1.0f, 1, 1, 1, 0.07f * a);
   if (SUI_W == 1480)
     anelTok(r, rp, 1.0f, tokBorda(), mulSup(1.7f) * a);
   if (!S.ouvindo && S.est != SENSE_EST_PENSANDO && S.foco >= 0 && S.foco < S.nTargs &&
@@ -2829,7 +2832,7 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
     TxtLinha tp = txt_linha_bruta(TXT_PAPEL_BODY, pb, GFX_TOK_BYTES(NV_C_GLASS_MUT), 255);
     txt_desenhar_alpha(tp, x + 10.0f, base + 3.0f - tp.h * 0.5f, a); }
   txt_bloco_corta_bruto(TXT_NOV_TITULO, bl->cabecalho, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY),
-                        cx, base + 50.0f, 470.0f, 60.0f, a, 2);
+                        cx, base + 50.0f, 420.0f, 62.0f, a, 2);
   if (!dialResp)
     txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, i18n("Use as setas esquerda e direita para ajustar de 15 em 15 minutos."),
                           0xC3, 0xCF, 0xE9, cx, base + 228.0f, 470.0f, 30.0f, a * .92f, 2);
@@ -3332,6 +3335,11 @@ void senseui_desenhar(Uint32 agora) {
   GfxRect stage = { SUI_X, SUI_Y, SUI_W, stageH };
   float sr = normR(36, stage.h);
   gfx_vidro_ou_solido(stage, sr, GFX_VIDRO_DENS_MODAL, a, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.96f);
+  /* Sense-tempo (O7-01): painel azul-marinho #101927 -> #0E121E */
+  if (cenaTempo()) {
+    gfx_cor(stage, sr, 0x10 / 255.0f, 0x19 / 255.0f, 0x27 / 255.0f, 0.82f * a);
+    gfx_luz_canto(stage, sr, stage.w * .3f, 0.0f, stage.w * .5f, 0.24f, 0.30f, 0.62f, 0.10f * a);
+  }
   // A luz do Sense e da escuta e do Pensando (SENSE.md 18); resposta pronta
   // e vidro liso como nas pranchas O1-03/O3 (RTtYK, tNHPB).
   if (stage.w < 1480 && (S.ouvindo || S.est == SENSE_EST_PENSANDO)) {
