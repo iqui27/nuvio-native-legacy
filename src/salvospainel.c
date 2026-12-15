@@ -804,6 +804,11 @@ static int senseSimples(void) {
   }
   return senseSimplesCache;
 }
+static int sensePrecisaCalibrar(void);
+// spq0P/vzlyD: na composicao simples o cartao de calibracao fica entre o
+// campo e os filtros (campo, avisos, filtros, conteudo — SENSE.md 5).
+static int senseRowChips(void) { return senseSimples() ? 1 + sensePrecisaCalibrar() : 1; }
+static int senseRowCal(void) { return senseSimples() ? 1 : 2; }
 static int senseNLinhas(void) {
   int cal;
   if (senseChip == SPSENSE_CH_SAUDE) {
@@ -821,7 +826,7 @@ static float senseAntes(int i) {
   // preferencias) e 12 entre itens do mesmo grupo.
   // D8 NEYGp: o campo nasce 90 abaixo do topo da lista (a saudacao mora
   // acima dele), 18 entre os grupos e 16 antes do rodape.
-  if (senseSimples()) return i == 0 ? -14.0f : 24.0f;   /* spq0P: campo 69 abaixo das abas, 24 entre grupos */
+  if (senseSimples()) return i == 0 ? -14.0f : 24.0f;   /* o cartao e os filtros: mesmo ritmo */   /* spq0P: campo 69 abaixo das abas, 24 entre grupos */
   if (i == 0) return 90.0f;
   if (i == 1 || i == 2) return 18.0f;
   if (senseChip == SPSENSE_CH_SAUDE) return 12.0f;
@@ -830,7 +835,7 @@ static float senseAntes(int i) {
 
 static float senseAltLinha(int i) {
   int cal;
-  if (senseSimples() && (i == 0 || i == 1)) return 56.0f;
+  if (senseSimples() && (i == 0 || i == senseRowChips())) return 56.0f;
   if (i == 0) return 64.0f;
   if (i == 1) return 42.0f;
   if (senseChip == SPSENSE_CH_SAUDE) {
@@ -838,7 +843,7 @@ static float senseAltLinha(int i) {
     return (i >= 0 && i < senseSaudeRowsN) ? senseSaudeRows[i].h : SPSENSE_GOSTO_H;
   }
   cal = sensePrecisaCalibrar();
-  if (cal && i == 2) return SPSENSE_CALIBRAR_H;
+  if (cal && i == senseRowCal()) return SPSENSE_CALIBRAR_H;
   if (senseCartasN > 0 && i == 2 + cal && senseFmt == SFMT_NEUTRO) return 447.0f;
   if (senseCartasN > 0 && i == 2 + cal)
     return senseFmt == SFMT_DESTAQUE ? 404.0f : senseFmt == SFMT_DUPLA || senseFmt == SFMT_RETOMAR ? 402.0f : 395.0f;
@@ -1079,7 +1084,7 @@ static void okSense(void) {
     aberto = 0;
     return;
   }
-  if (foco == 1) {
+  if (foco == senseRowChips() && (senseSimples() || foco == 1)) {
     if (senseSimples()) {
       /* spq0P: a 1a pilula e "Me ajuda a escolher?" (escolha guiada O7) */
       if (senseChipCol == 0) { sensePedido = SP_SENSE_PERGUNTAS; sensePedidoArg = 0; aberto = 0; return; }
@@ -1133,7 +1138,7 @@ static void okSense(void) {
   }
   {
     int cal = sensePrecisaCalibrar();
-    if (cal && foco == 2) {
+    if (cal && foco == senseRowCal()) {
       sensePedido = SP_SENSE_ESCOLHA5;
       sensePedidoArg = 0;
       aberto = 0;
@@ -3247,7 +3252,7 @@ void spainel_evento(const SDL_Event *e) {
       int nc = senseHeroCol + d;
       if (nc >= 0 && nc <= (senseSimples() ? 0 : 1)) { senseHeroCol = nc; return; }
       if (senseSimples()) return;
-    } else if (foco == 1) {
+    } else if (foco == senseRowChips()) {
       int nc = senseChipCol + d;
       if (nc >= 0 && nc < SPSENSE_CH_N + (senseSimples() ? 1 : 0)) { senseChipCol = nc; return; }
     } else if (senseChip == SPSENSE_CH_SAUDE && foco == senseSaudeAcoesRow) {
@@ -6021,7 +6026,7 @@ static void ponteiroSenseFoco(int linha, int col) {
   foco = linha;
   editLapis = 0;
   if (linha == 0) senseHeroCol = col;
-  else if (linha == 1) senseChipCol = col;
+  else if (linha == senseRowChips()) senseChipCol = col;
   else if (senseChip == SPSENSE_CH_SAUDE && linha == senseSaudeAcoesRow) senseSaudeCol = col;
   else if (senseChip != SPSENSE_CH_SAUDE && linha == senseRowCont()) senseContCol = col;
   else if (senseChip != SPSENSE_CH_SAUDE && linha == senseRowAcoes()) senseFootCol = col;
@@ -6161,10 +6166,26 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
   // Row 1: filtros em texto (Filtros rapidos VXdSr): 18/500 #B4BDD1; o
   // aplicado 18/600 #C7DAFF com traco de 2 #A8C3FF embaixo; com o foco do
   // controle, a pilula #30456F (independente do traco).
+  if (senseSimples() && sensePrecisaCalibrar() && senseChip != SPSENSE_CH_SAUDE) {
+    /* vzlyD: calibracao entre o campo e os filtros */
+    int rC = senseRowCal();
+    float ryC = y + senseAntes(rC), vC = focoVisual(senseAnimFoco(rC));
+    GfxRect cr = { lx, ryC, wFull, SPSENSE_CALIBRAR_H };
+    if (spPont) ponteiro_alvo_faixa(cr.x, cr.y, cr.w, cr.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, rC, 0);
+    gfx_cor(cr, 20.0f / cr.h, 1, 1, 1, 0.031f * a);
+    gfx_anel(cr, 20.0f / cr.h, 1.0f, 1, 1, 1, 0.078f * a);
+    gfx_icone((GfxRect){ cr.x + 24.0f, cr.y + 25.5f, 22.0f, 22.0f }, "aj_sparkles", 1, 1, 1, a);
+    txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META, i18n(FT_SENSE_ESCOLHA5_TITULO), 255, 255, 255, 255, cr.w - 82.0f), cr.x + 58.0f, cr.y + 24.0f, a);
+    txt_bloco(TXT_ILHA_SUB, i18n(FT_SENSE_ESCOLHA5_SUB), 0xC1, 0xCB, 0xD9, cr.x + 24.0f, cr.y + 61.0f, cr.w - 48.0f, 23.0f, a, 2);
+    { GfxRect b = { cr.x + 24.0f, cr.y + 114.0f, 0, 56.0f };
+      agBotao(&b, "aj_chevron-right", i18n("Continuar"), vC, a); }
+    y = ryC + SPSENSE_CALIBRAR_H;
+  }
   if (senseSimples()) {
     /* spq0P: pilulas 40 (17/500, recuo 15, vao 8) num trilho que rola atras
        da seta; o ativo #2F3C61 com fio #A4BBFF a 21 %. */
-    float ry = y + senseAntes(1), py = ry + 8.0f, wTrilho = wFull - 48.0f, xs[SPSENSE_CH_N + 1], ws[SPSENSE_CH_N + 1], tot = 0.0f;
+    int rCh = senseRowChips();
+    float ry = y + senseAntes(rCh), py = ry + 8.0f, wTrilho = wFull - 48.0f, xs[SPSENSE_CH_N + 1], ws[SPSENSE_CH_N + 1], tot = 0.0f;
     int nCh = SPSENSE_CH_N + 1;
     static float rolChips;
     for (int c = 0; c < nCh; c++) {
@@ -6173,7 +6194,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       xs[c] = tot; tot += ws[c] + 8.0f;
     }
     { float alvo = rolChips;
-      if (foco == 1) {
+      if (foco == rCh) {
         if (xs[senseChipCol] - alvo < 0.0f) alvo = xs[senseChipCol];
         if (xs[senseChipCol] + ws[senseChipCol] - alvo > wTrilho) alvo = xs[senseChipCol] + ws[senseChipCol] - wTrilho;
       }
@@ -6181,11 +6202,11 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     gfx_recorte(lx, ry, wTrilho, 56.0f);
     for (int c = 0; c < nCh; c++) {
       GfxRect r = { lx + xs[c] - rolChips, py, ws[c], 40.0f };
-      int ativo = c > 0 && senseChip == c - 1, emFoco = (foco == 1 && senseChipCol == c);
-      float f = emFoco ? animFoco[1] : 0.0f;
+      int ativo = c > 0 && senseChip == c - 1, emFoco = (foco == rCh && senseChipCol == c);
+      float f = emFoco ? animFoco[rCh] : 0.0f;
       const char *rot = c == 0 ? i18n("Me ajuda a escolher?") : i18n(CH_ROT[c - 1]);
       if (r.x < lx - 0.5f || r.x + r.w > lx + wTrilho + 0.5f) continue;   /* spq0P: nenhum rotulo corta */
-      if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, 1, c);
+      if (spPont) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, rCh, c);
       /* a prancha renderizada: texto, o ativo com traco claro embaixo; foco = pilula #30456F */
       if (f > 0.01f) { gfx_cor(r, 0.5f, 0x30 / 255.0f, 0x45 / 255.0f, 0x6F / 255.0f, f * a);
                        spAroFoco(r, 0.5f, 2.0f, 0xE5 / 255.0f, 0xED / 255.0f, 1.0f, f * a); }
@@ -6219,7 +6240,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
     y = ry + 42.0f;
   }
 
-  row = 2;
+  row = senseSimples() && senseChip != SPSENSE_CH_SAUDE ? 2 + sensePrecisaCalibrar() : 2;
   if (senseChip == SPSENSE_CH_SAUDE) {
     if (senseSaudeRowsN <= 0) { reconstruirSenseSaude(); nl = senseNLinhas(); }
     // Row 2: Live TV & Add-ons Health Card
@@ -6358,7 +6379,7 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
       row++;
     }
   } else {
-    if (sensePrecisaCalibrar()) {
+    if (sensePrecisaCalibrar() && !senseSimples()) {
       float ryC = y + senseAntes(row), vC = focoVisual(senseAnimFoco(row));
       GfxRect cr = { lx, ryC, wFull, SPSENSE_CALIBRAR_H };
       if (cr.y + cr.h >= listaTopo() && cr.y <= SP_LISTA_BASE) {
