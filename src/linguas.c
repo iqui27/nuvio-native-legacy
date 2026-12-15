@@ -305,19 +305,37 @@ static int rotuloTem(const char *rot, const char *palavra) {
  * nao dizem nada. Pistas de familias diferentes convivem: "Latino /
  * Portugal" guarda as duas, e quem pergunta olha so a familia que lhe
  * interessa. */
-int ling_regioes_rotulo(const char *rotulo) {
+/* Palavra de regiao que TAMBEM aparece no nome do video que toca nao diz
+ * nada sobre a legenda: e o titulo do filme ("Brazil", o filme de 1985) ou a
+ * marca do release do VIDEO ("Movie.LATINO.1080p" — o latino ali e o audio
+ * daquele arquivo, nao a variante da legenda). O que sobra no rotulo da
+ * legenda alem do nome do video e a pista de verdade. `midia` NULL/vazio:
+ * nada e descontado (faixa embutida de MKV nao carrega nome de release). */
+static int temForaDaMidia(const char *rot, const char *midia, const char *palavra) {
+  return rotuloTem(rot, palavra) && !(midia && rotuloTem(midia, palavra));
+}
+
+static int regioesDe(const char *rotulo, const char *midia) {
   int m = 0;
   if (!rotulo || !*rotulo) return 0;
-  if (rotuloTem(rotulo, "latino") || rotuloTem(rotulo, "latam") ||
-      rotuloTem(rotulo, "latin america")) m |= LING_REG_LATAM;
-  if (rotuloTem(rotulo, "castellano") || rotuloTem(rotulo, "castilian") ||
-      rotuloTem(rotulo, "espana") || rotuloTem(rotulo, "españa") ||
-      rotuloTem(rotulo, "espaÑa")) m |= LING_REG_CAST;
-  if (rotuloTem(rotulo, "brasil") || rotuloTem(rotulo, "brazil")) m |= LING_REG_BR;
-  if (rotuloTem(rotulo, "portugal")) m |= LING_REG_PT;
+  if (temForaDaMidia(rotulo, midia, "latino") || temForaDaMidia(rotulo, midia, "latam") ||
+      temForaDaMidia(rotulo, midia, "latin america")) m |= LING_REG_LATAM;
+  if (temForaDaMidia(rotulo, midia, "castellano") || temForaDaMidia(rotulo, midia, "castilian") ||
+      temForaDaMidia(rotulo, midia, "espana") || temForaDaMidia(rotulo, midia, "españa") ||
+      temForaDaMidia(rotulo, midia, "espaÑa")) m |= LING_REG_CAST;
+  if (temForaDaMidia(rotulo, midia, "brasil") || temForaDaMidia(rotulo, midia, "brazil")) m |= LING_REG_BR;
+  if (temForaDaMidia(rotulo, midia, "portugal")) m |= LING_REG_PT;
   if ((m & LING_REG_LATAM) && (m & LING_REG_CAST)) m &= ~(LING_REG_LATAM | LING_REG_CAST);
   if ((m & LING_REG_BR) && (m & LING_REG_PT)) m &= ~(LING_REG_BR | LING_REG_PT);
   return m;
+}
+
+int ling_regioes_rotulo(const char *rotulo) {
+  return regioesDe(rotulo, NULL);
+}
+
+int ling_regioes_rotulo_exceto(const char *rotulo, const char *midia) {
+  return regioesDe(rotulo, midia);
 }
 
 int ling_regiao_rotulo(const char *rotulo) {
@@ -346,6 +364,39 @@ int ling_prefere_regional(const char *pref) {
          !strcasecmp(pref, "es-es") || !strcasecmp(pref, "es_es") ||
          !strcasecmp(pref, "pt-br") || !strcasecmp(pref, "pt_br") ||
          !strcasecmp(pref, "pt-pt") || !strcasecmp(pref, "pt_pt");
+}
+
+/* Nota de afinidade com o refinamento do NOME da faixa (#777), a mesma regra
+ * do audio (PR 1130) valendo para a legenda: etiqueta generica nao separa a
+ * regiao — "Latino" x "Castellano", "Brasil" x "Portugal" no rotulo desempatam.
+ * Escala x4: a regiao certa no nome fica acima da familia sem pista e abaixo
+ * da etiqueta exata; nome contraditorio fica abaixo de quem nao diz nada; a
+ * etiqueta da regiao errada continua no fundo — a etiqueta e autoridade, o
+ * nome so refina a generica. Preferencia sem variante regional: a afinidade
+ * crua, como sempre foi. */
+static int notaComRegioes(int a, int r, int regiaoPref) {
+  int famMask, prefBit;
+  if (a != 2 || !regiaoPref) return a * 4;
+  /* So a familia pedida responde: pista de outra familia nem ajuda nem
+   * contradiz, e conflito dentro da familia ja saiu neutro de regioesDe. */
+  famMask = (regiaoPref == 'l' || regiaoPref == 'c') ? (LING_REG_LATAM | LING_REG_CAST)
+                                                     : (LING_REG_BR | LING_REG_PT);
+  prefBit = (regiaoPref == 'l') ? LING_REG_LATAM : (regiaoPref == 'c') ? LING_REG_CAST
+            : (regiaoPref == 'b') ? LING_REG_BR : LING_REG_PT;
+  r &= famMask;
+  return a * 4 + ((r & prefBit) ? 2 : r ? 0 : 1);
+}
+
+int ling_nota_regional(const char *cod, const char *rotulo, const char *pref) {
+  int a = ling_afinidade(cod, pref);
+  if (!ling_prefere_regional(pref)) return a;
+  return notaComRegioes(a, ling_regioes_rotulo(rotulo), ling_regiao_pref(pref));
+}
+
+int ling_nota_regional_midia(const char *cod, const char *rotulo, const char *pref, const char *midia) {
+  int a = ling_afinidade(cod, pref);
+  if (!ling_prefere_regional(pref)) return a;
+  return notaComRegioes(a, ling_regioes_rotulo_exceto(rotulo, midia), ling_regiao_pref(pref));
 }
 
 // ------------------------------------------------------------ preferencias
@@ -666,20 +717,28 @@ const char *ling_do_nome(const char *nome) {
 // A afinidade so reordena quando a preferencia TEM variante regional
 // (es-419, pt-pt...): sem ela, o empate mantem a ordem da lista, como na base
 // (F48-r2 — "en" com [eng,en] fica na primeira, nao pula para a "en").
-static int melhorLegenda(const char *const *ids, int n, const char *pref, int forca) {
+static int melhorLegendaMidia(const char *const *ids, const char *const *rot, int n, const char *pref, int forca,
+                              const char *midia) {
   int i, melhor = -1, nota = -1, a, regional = ling_prefere_regional(pref);
   for (i = 0; i < n; i++) {
     if (!ids[i] || !ids[i][0] || ling_casa_forca(ids[i], pref) != forca) continue;
-    a = regional ? ling_afinidade(ids[i], pref) : 1;
+    /* O rotulo de addon carrega o nome do release; com `midia` o que e so
+     * titulo do filme ou marca do audio do video sai da conta (#777). */
+    a = regional ? ling_nota_regional_midia(ids[i], rot ? rot[i] : NULL, pref, midia) : 1;
     if (a > nota) { nota = a; melhor = i; }
   }
   return melhor;
 }
 
+static int melhorLegenda(const char *const *ids, const char *const *rot, int n, const char *pref, int forca) {
+  return melhorLegendaMidia(ids, rot, n, pref, forca, NULL);
+}
+
 static int fmtDe(const int *fmtEmb, int i) { return fmtEmb ? fmtEmb[i] : LING_FMT_TEXTO; }
 
 // `fmt` (2.0.9): so faixas daquele LING_FMT_*; -1 = qualquer formato.
-static int melhorLegendaEmbTipo(const char *const *emb, const int *tipoEmb, const int *fmtEmb, int nEmb,
+static int melhorLegendaEmbTipo(const char *const *emb, const char *const *rotEmb,
+                                const int *tipoEmb, const int *fmtEmb, int nEmb,
                                 const char *pref, int forca, int tipo, int sdh, int evitaSdh, int fmt) {
   int i, melhor = -1, nota = -1, a, regional = ling_prefere_regional(pref);
   for (i = 0; i < nEmb; i++) {
@@ -693,7 +752,7 @@ static int melhorLegendaEmbTipo(const char *const *emb, const int *tipoEmb, cons
     }
     if (fmt >= 0 && fmtDe(fmtEmb, i) != fmt) continue;
     if (!emb[i] || !emb[i][0] || ling_casa_forca(emb[i], pref) != forca) continue;
-    a = regional ? ling_afinidade(emb[i], pref) : 1;
+    a = regional ? ling_nota_regional(emb[i], rotEmb ? rotEmb[i] : NULL, pref) : 1;
     if (a > nota) { nota = a; melhor = i; }
   }
   return melhor;
@@ -713,7 +772,7 @@ int ling_legenda_auto(const char *pref,
   // apenas serve — o casamento EXATO de familia vem antes do conjunto.
   { int forca, r;
     for (forca = 1; forca >= 0; forca--) {
-      r = melhorLegenda(emb, nEmb, pref, forca);
+      r = melhorLegenda(emb, NULL, nEmb, pref, forca);
       if (r >= 0) return r;
     } }
   // Os idiomas embutidos ainda podem chegar (a sonda do MKV nao voltou): pular
@@ -721,7 +780,7 @@ int ling_legenda_auto(const char *pref,
   if (!embFechado) return LING_AUTO_ESPERA;
   { int forca, r;
     for (forca = 1; forca >= 0; forca--) {
-      r = melhorLegenda(add, nAdd, pref, forca);
+      r = melhorLegenda(add, NULL, nAdd, pref, forca);
       if (r >= 0) return nEmb + r;
     } }
   return addFechado ? LING_AUTO_NADA : LING_AUTO_ESPERA;
@@ -764,6 +823,19 @@ int ling_legenda_auto_fmt2(const char *pref, const char *audio, int forcadaAuto,
                            const char *const *emb, const int *tipoEmb, const int *fmtEmb,
                            int nEmb, int embFechado,
                            const char *const *add, int nAdd, int addFechado) {
+  return ling_legenda_auto_fmt3(pref, audio, forcadaAuto, evitaSdh, emb, tipoEmb, fmtEmb, NULL,
+                                nEmb, embFechado, add, NULL, nAdd, addFechado, NULL);
+}
+
+/* fmt3 (#777): `rotEmb`/`rotAdd` trazem o NOME de cada faixa (NULL = sem nomes,
+ * a decisao de antes). Com a preferencia regional e a etiqueta generica, o
+ * nome desempata — a regra de ling_nota_regional. */
+int ling_legenda_auto_fmt3(const char *pref, const char *audio, int forcadaAuto, int evitaSdh,
+                           const char *const *emb, const int *tipoEmb, const int *fmtEmb,
+                           const char *const *rotEmb,
+                           int nEmb, int embFechado,
+                           const char *const *add, const char *const *rotAdd, int nAdd, int addFechado,
+                           const char *midia) {
   int passo, forca, fmt;
   if (!pref || !*pref || !strcasecmp(pref, "none")) return LING_AUTO_NADA;
   // AUDIO NO IDIOMA DA LEGENDA: a forcada/letreiros daquele idioma, ou nada.
@@ -779,7 +851,7 @@ int ling_legenda_auto_fmt2(const char *pref, const char *audio, int forcadaAuto,
         for (fmt = LING_FMT_ASS; fmt <= LING_FMT_IMAGEM; fmt++) {
           int r;
           if (ordem[passo].soAss ? fmt != LING_FMT_ASS : fmt == LING_FMT_ASS) continue;
-          r = melhorLegendaEmbTipo(emb, tipoEmb, fmtEmb, nEmb, pref, forca, ordem[passo].tipo, 0, 0, fmt);
+          r = melhorLegendaEmbTipo(emb, rotEmb, tipoEmb, fmtEmb, nEmb, pref, forca, ordem[passo].tipo, 0, 0, fmt);
           if (r >= 0) return r;
         }
     // A forcada pode estar numa faixa cujo tipo ainda nao chegou (sonda do MKV).
@@ -790,12 +862,12 @@ int ling_legenda_auto_fmt2(const char *pref, const char *audio, int forcadaAuto,
   for (passo = 0; passo < 2; passo++)
     for (forca = 1; forca >= 0; forca--)
       for (fmt = LING_FMT_ASS; fmt <= LING_FMT_IMAGEM; fmt++) {
-        int r = melhorLegendaEmbTipo(emb, tipoEmb, fmtEmb, nEmb, pref, forca, -1, passo, evitaSdh, fmt);
+        int r = melhorLegendaEmbTipo(emb, rotEmb, tipoEmb, fmtEmb, nEmb, pref, forca, -1, passo, evitaSdh, fmt);
         if (r >= 0) return r;
       }
   if (!embFechado) return LING_AUTO_ESPERA;
   for (forca = 1; forca >= 0; forca--) {
-    int r = melhorLegenda(add, nAdd, pref, forca);
+    int r = melhorLegendaMidia(add, rotAdd, nAdd, pref, forca, midia);
     if (r >= 0) return nEmb + r;
   }
   return addFechado ? LING_AUTO_NADA : LING_AUTO_ESPERA;
