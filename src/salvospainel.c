@@ -690,10 +690,11 @@ static int senseHeroCol, senseChip, senseChipCol, senseFootCol, senseSofaCol, se
 // filtro ou "Outra sugestao" (nunca por quadro nem ao voltar de uma ficha).
 // As cartas guardam IDs e textos (copias), nunca ponteiros de CatItem.
 enum { SFMT_NENHUM = -1, SFMT_DESTAQUE = 0, SFMT_DUPLA, SFMT_RETOMAR, SFMT_CLIMAS, SFMT_NEUTRO };
-typedef struct { char imdb[64], titulo[160], meta[96], sinopse[240], arte[512], poster[512], genero[64], clima[48]; int catIdx, min, prog, temp, ep, restMin; } SenseCarta;
+typedef struct { char imdb[64], titulo[160], meta[96], sinopse[240], arte[512], poster[512], genero[64], clima[48]; int catIdx, min, prog, temp, ep, restMin, motivo, serie; } SenseCarta;
 static SenseCarta senseCartas[3];
 static int senseFmt = SFMT_NENHUM, senseCartasN, senseFmtHist[2] = { -1, -1 }, senseWhy, senseContCol;
 static FarolAchado sensePicks[3];
+static Uint32 senseWhyT;   /* D8-15/16: troca em 160 ms */
 static int sensePickN;
 static unsigned sensePickRev;
 static unsigned sensePickSeed = 6178273u;
@@ -788,9 +789,22 @@ static void reconstruirSense(void) {
 // cartazes, sem saudacao, acoes nem atalhos.
 static int senseSimplesCache = -1;
 static void senseCompor(int outra);
+static int shotFmt = -1;   /* so NV_SHOT_HOOKS muda: forca um formato para a foto */
 #ifdef NV_SHOT_HOOKS
 static int shotSimples = -1;
+static void senseSelecionarChip(int ch);
+static int senseRowCont(void);
 void spainel_shot_simples(int v) { shotSimples = v; senseSimplesCache = -1; senseCompor(0); }
+/* D8-15/16: Destaque com "Curtos para hoje"; why = 1 abre os motivos. Foco no 2o botao. */
+int spainel_shot_destaque(int why) {
+  shotFmt = SFMT_DESTAQUE;
+  if (!why) senseSelecionarChip(1);
+  shotFmt = -1;
+  if (senseFmt != SFMT_DESTAQUE) return 0;
+  senseContCol = 1; senseWhy = why; senseWhyT = 0;
+  foco = senseRowCont();
+  return 1;
+}
 #endif
 static int senseSimples(void) {
 #ifdef NV_SHOT_HOOKS
@@ -922,6 +936,7 @@ static void senseCarta(const CatItem *ci, int idx, int minutos, SenseCarta *c) {
   senseGenero(ci, c->genero, sizeof c->genero);
   snprintf(c->clima, sizeof c->clima, "%s", senseClima(c->genero));
   c->catIdx = idx; c->min = minutos;
+  c->serie = !strcmp(ci->tipo, "series");
   if (minutos > 0) {
     if (minutos >= 60) snprintf(dur, sizeof dur, "%d h %d min", minutos / 60, minutos % 60);
     else snprintf(dur, sizeof dur, "%d min", minutos);
@@ -944,7 +959,7 @@ static void senseCompor(int outra) {
     int n = 0;
     for (k = 0; k < sensePickN && n < 3; k++) {
       const CatItem *ci = farolacha_item(&sensePicks[k], sensePickRev);
-      if (ci && ci->imdb[0] && ci->poster[0]) senseCarta(ci, sensePicks[k].indice, sensePicks[k].minutos, &senseCartas[n++]);
+      if (ci && ci->imdb[0] && ci->poster[0]) { senseCarta(ci, sensePicks[k].indice, sensePicks[k].minutos, &senseCartas[n]); senseCartas[n++].motivo = sensePicks[k].motivo; }
     }
     senseFmt = n > 0 ? SFMT_NEUTRO : SFMT_NENHUM;
     senseCartasN = n;
@@ -956,7 +971,7 @@ static void senseCompor(int outra) {
   // Destaque: o 1o palpite com arte panoramica.
   for (k = 0; k < sensePickN && !nC[SFMT_DESTAQUE]; k++) {
     const CatItem *ci = farolacha_item(&sensePicks[k], sensePickRev);
-    if (ci && ci->imdb[0] && ci->backdrop[0]) { senseCarta(ci, sensePicks[k].indice, sensePicks[k].minutos, &cand[SFMT_DESTAQUE][0]); nC[SFMT_DESTAQUE] = 1; }
+    if (ci && ci->imdb[0] && ci->backdrop[0]) { senseCarta(ci, sensePicks[k].indice, sensePicks[k].minutos, &cand[SFMT_DESTAQUE][0]); cand[SFMT_DESTAQUE][0].motivo = sensePicks[k].motivo; nC[SFMT_DESTAQUE] = 1; }
   }
   // Climas: tres palpites de generos distintos.
   if (sensePickN >= 3) {
@@ -965,6 +980,7 @@ static void senseCompor(int outra) {
       const CatItem *ci = farolacha_item(&sensePicks[k], sensePickRev);
       if (!ci || !ci->imdb[0]) { ok = 0; break; }
       senseCarta(ci, sensePicks[k].indice, sensePicks[k].minutos, &cand[SFMT_CLIMAS][k]);
+      cand[SFMT_CLIMAS][k].motivo = sensePicks[k].motivo;
     }
     if (ok && strcmp(cand[SFMT_CLIMAS][0].genero, cand[SFMT_CLIMAS][1].genero) &&
         strcmp(cand[SFMT_CLIMAS][0].genero, cand[SFMT_CLIMAS][2].genero) &&
@@ -1032,6 +1048,7 @@ static void senseCompor(int outra) {
       for (k = 0; k < nC[f]; k++) if (strcmp(cand[f][k].imdb, senseCartas[k].imdb)) mesma = 0;
     }
     if (outra && mesma) continue;
+    if (shotFmt >= 0) { if (f == shotFmt) { melhor = f; break; } continue; }
     c = 8u * (unsigned)(f == senseFmtHist[0]) + 4u * (unsigned)(f == senseFmtHist[1]) + 2u * (unsigned)mesma + (unsigned)f;
     if (c < custo) { custo = c; melhor = f; }
   }
@@ -1149,7 +1166,7 @@ static void okSense(void) {
       // ficha); Por que este? alterna a linha do motivo. Dupla e climas: OK
       // abre a ficha do cartao.
       int k = senseFmt == SFMT_DESTAQUE ? 0 : senseContCol;
-      if (senseFmt == SFMT_DESTAQUE && senseContCol == 1) { senseWhy = !senseWhy; return; }
+      if (senseFmt == SFMT_DESTAQUE && senseContCol == 1) { senseWhy = !senseWhy; senseWhyT = SDL_GetTicks(); return; }
       if (k >= 0 && k < senseCartasN && senseCartas[k].imdb[0]) {
         snprintf(pedido, sizeof pedido, "%s", senseCartas[k].imdb);
         temPedido = 1;
@@ -3186,6 +3203,11 @@ void spainel_evento(const SDL_Event *e) {
   if (aba == SP_ABA_AVISOS && avisosConf &&
       (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE || k == SDLK_DELETE ||
        e->key.keysym.scancode == NV_SCANCODE_BACK)) { avisosConf = 0; return; }   /* D5-07 */
+  if (senseWhy && (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
+                   k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK)) {
+    /* D8-16: Voltar recolhe os motivos antes de fechar a Dock; foco em Por que este? */
+    senseWhy = 0; senseWhyT = SDL_GetTicks(); senseContCol = 1; return;
+  }
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE || e->key.keysym.scancode == NV_SCANCODE_BACK) {
     // D1: Voltar com a faixa expandida RECOLHE e devolve o foco a origem;
@@ -6452,25 +6474,89 @@ static void desenhaSense(float dx, float a, Uint32 agora) {
         // para baixo) as paradas vao invertidas.
         const float pos[3] = { 0.0f, 0.43f, 1.0f };
         const unsigned cor[3] = { 0x09112100u, 0x070B1666u, 0x060A13FCu };
-        capaArte(r, c->arte[0] ? c->arte : c->poster, 26.0f, a);
-        { GfxRect gr = r; gfx_degrade(gr, 26.0f, 0, 3, pos, cor); }
-        txt_desenhar_alpha(txt_linha_corta(TXT_NOV_TITULO, c->titulo, 0xFA, 0xFB, 0xFF, 255, wFull - 52.0f), r.x + 26.0f, r.y + 192.0f, a);
-        txt_desenhar_alpha(txt_linha_corta(TXT_G18M, c->meta, 0xE2, 0xE8, 0xF5, 255, wFull - 56.0f), r.x + 28.0f, r.y + 258.0f, a);
-        { const char *l = senseWhy ? i18n("Sugerido pelo Sense para este filtro, com o que está disponível agora.") : c->sinopse;
-          txt_desenhar_alpha(txt_linha_corta(TXT_HERO_META, l, 0xFA, 0xFB, 0xFF, 255, wFull - 56.0f), r.x + 28.0f, r.y + 289.0f, a); }
+        /* D8-15/16 (s2Onom/HBHMU): Por que este? reduz a arte de 404 para 112,
+           o fundo do cartao fica #101728 e entram motivo, horario e um sinal.
+           160 ms: o texto anterior sai antes do novo entrar. */
+        float uW = 1.0f;
+        if (!reduzido && senseWhyT && agora - senseWhyT < 160u) uW = (float)(agora - senseWhyT) / 160.0f;
+        float aTx = a * (uW < 0.5f ? 1.0f - uW * 2.0f : uW * 2.0f - 1.0f);
+        int mostraWhy = uW < 0.5f ? !senseWhy : senseWhy;
+        float artH = senseWhy ? 112.0f + (404.0f - 112.0f) * (1.0f - uW) : 112.0f + (404.0f - 112.0f) * uW;
+        if (reduzido) artH = senseWhy ? 112.0f : 404.0f;
+        gfx_cor(r, 26.0f / r.h, 0x10 / 255.0f, 0x17 / 255.0f, 0x28 / 255.0f, a);
+        { GfxRect ar = { r.x, r.y, r.w, artH };
+          GfxRecorteAnt ant = gfx_recorte_dentro(ar.x, ar.y, ar.w, ar.h);
+          capaArte(r, c->arte[0] ? c->arte : c->poster, 26.0f, a);
+          if (artH < 403.0f) {   /* a arte curta desbota para o fundo do cartao */
+            const float p2[2] = { 0.0f, 1.0f };
+            const unsigned c2[2] = { 0x10172800u, 0x101728F8u };
+            gfx_degrade((GfxRect){ r.x, r.y, r.w, artH }, 26.0f, 0, 2, p2, c2);
+          } else gfx_degrade(r, 26.0f, 0, 3, pos, cor);
+          gfx_recorte_voltar(ant); }
+        if (!mostraWhy) {
+          txt_desenhar_alpha(txt_linha_corta(TXT_NOV_TITULO, c->titulo, 0xFA, 0xFB, 0xFF, 255, wFull - 52.0f), r.x + 26.0f, r.y + 192.0f, aTx);
+          txt_desenhar_alpha(txt_linha_corta(TXT_G18M, c->meta, 0xE2, 0xE8, 0xF5, 255, wFull - 56.0f), r.x + 28.0f, r.y + 258.0f, aTx);
+          txt_bloco_bruto(TXT_HERO_META, c->sinopse, 0xFA, 0xFB, 0xFF, r.x + 28.0f, r.y + 289.0f, wFull - 200.0f, 24.0f, aTx, 2);
+        } else {
+          char mot[200] = "", fim[48] = "", ini[16] = "", dur[24] = "", sinal[160] = "";
+          const char *filtro = i18n(CH_ROT[senseChip >= 0 && senseChip < SPSENSE_CH_N ? senseChip : 0]);
+          if (c->min > 0) {
+            time_t t0 = time(NULL); struct tm tm0, tm1; time_t t1 = t0 + (time_t)c->min * 60;
+            localtime_r(&t0, &tm0); localtime_r(&t1, &tm1);
+            strftime(ini, sizeof ini, "%H:%M", &tm0);
+            { char hf[16]; strftime(hf, sizeof hf, "%H:%M", &tm1); snprintf(fim, sizeof fim, i18n("Fim às %s"), hf); }
+            snprintf(dur, sizeof dur, i18n("%d min"), c->min);
+            snprintf(mot, sizeof mot, i18n(c->serie ? "Você escolheu “%s”. Este episódio dura %d min." : "Você escolheu “%s”. Este filme dura %d min."), filtro, c->min);
+          } else snprintf(mot, sizeof mot, i18n("Você escolheu “%s”."), filtro);
+          if (c->motivo & FA_MOT_NAO_VI) snprintf(sinal, sizeof sinal, "%s", i18n(c->serie ? "Você ainda não começou esta série neste perfil." : "Você ainda não começou este filme neste perfil."));
+          else if (c->motivo & FA_MOT_SALVO) snprintf(sinal, sizeof sinal, "%s", i18n("Está na sua lista."));
+          else if (c->motivo & FA_MOT_NOTA) snprintf(sinal, sizeof sinal, "%s", i18n("Bem avaliado no catálogo."));
+          else if (c->motivo & FA_MOT_SURPRESA) snprintf(sinal, sizeof sinal, "%s", i18n("Sorteado entre os títulos que cabem neste filtro."));
+          txt_desenhar_alpha(txt_linha_corta(TXT_G21B, c->titulo, 0xFA, 0xFB, 0xFF, 255, wFull - 52.0f), r.x + 26.0f, r.y + 62.0f, aTx);
+          gfx_icone((GfxRect){ r.x + 26.0f, r.y + 126.0f, 26.0f, 26.0f }, "aj_sparkles", 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, aTx);
+          { TxtLinha tq = txt_linha(TXT_SENSE_TIT, i18n("Por que este?"), 0xFA, 0xFB, 0xFF, 255);
+            txt_desenhar_alpha(tq, r.x + 64.0f, r.y + 140.0f - (float)tq.h * 0.5f, aTx); }
+          { TxtLinha tm = txt_linha_corta(TXT_G18M, mot, 0xE2, 0xE8, 0xF5, 255, wFull - 52.0f);
+            txt_desenhar_alpha(tm, r.x + 26.0f, r.y + 172.0f - (float)tm.h * 0.5f, aTx); }
+          float sy = r.y + 236.0f;
+          if (c->min > 0) {   /* caixa 644 x 68 #1A2338: inicio -- duracao -- fim */
+            GfxRect bx = { r.x + 26.0f, r.y + 202.0f, wFull - 52.0f, 68.0f };
+            gfx_cor(bx, 14.0f / bx.h, 0x1A / 255.0f, 0x23 / 255.0f, 0x38 / 255.0f, aTx);
+            float cy = bx.y + bx.h * 0.5f;
+            gfx_icone((GfxRect){ bx.x + 18.0f, cy - 11.0f, 22.0f, 22.0f }, "aj_clock", 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, aTx);
+            TxtLinha ti = txt_linha(TXT_G21B, ini, 0xFA, 0xFB, 0xFF, 255);
+            txt_desenhar_alpha(ti, bx.x + 54.0f, cy - (float)ti.h * 0.5f, aTx);
+            TxtLinha tf = txt_linha(TXT_G18M, fim, 0xFA, 0xFB, 0xFF, 255);
+            float fx = bx.x + bx.w - 14.0f - (float)tf.w;
+            txt_desenhar_alpha(tf, fx, cy - (float)tf.h * 0.5f, aTx);
+            TxtLinha td = txt_linha(TXT_G18M, dur, 0xC9, 0xD6, 0xF5, 255);
+            float l0 = bx.x + 54.0f + (float)ti.w + 18.0f, l1 = fx - 26.0f, mid = (l0 + l1) * 0.5f;
+            txt_desenhar_alpha(td, mid - (float)td.w * 0.5f, cy - (float)td.h * 0.5f, aTx);
+            gfx_cor((GfxRect){ l0, cy - 1.0f, mid - (float)td.w * 0.5f - 26.0f - l0, 2.0f }, 0.5f, 0x8F / 255.0f, 0xB0 / 255.0f, 0xF0 / 255.0f, aTx);
+            gfx_cor((GfxRect){ mid + (float)td.w * 0.5f + 26.0f, cy - 1.0f, l1 - (mid + (float)td.w * 0.5f + 26.0f), 2.0f }, 0.5f, 0x8F / 255.0f, 0xB0 / 255.0f, 0xF0 / 255.0f, aTx);
+            gfx_cor((GfxRect){ l0 - 4.0f, cy - 4.0f, 8.0f, 8.0f }, 0.5f, 0xB8 / 255.0f, 0xCC / 255.0f, 1.0f, aTx);
+            gfx_cor((GfxRect){ l1 - 4.0f, cy - 4.0f, 8.0f, 8.0f }, 0.5f, 0xB8 / 255.0f, 0xCC / 255.0f, 1.0f, aTx);
+            sy = r.y + 300.0f;
+          }
+          if (sinal[0]) {
+            gfx_icone((GfxRect){ r.x + 38.0f, sy - 10.0f, 20.0f, 20.0f }, "aj_circle-play", 0x5F / 255.0f, 0xD3 / 255.0f, 0xB0 / 255.0f, aTx);
+            TxtLinha ts = txt_linha_corta(TXT_G18M, sinal, 0xE2, 0xE8, 0xF5, 255, wFull - 90.0f);
+            txt_desenhar_alpha(ts, r.x + 64.0f, sy - (float)ts.h * 0.5f, aTx);
+          }
+        }
         for (int b2 = 0; b2 < 2; b2++) {
           const char *rot = i18n(b2 == 0 ? "Assistir" : (senseWhy ? "Voltar" : "Por que este?"));
           TxtLinha t = txt_linha(TXT_G21B, rot, 0x10, 0x18, 0x2A, 255);
           TxtLinha tw = txt_linha(TXT_G21B, rot, 0xFA, 0xFB, 0xFF, 255);
           float bx = r.x + 26.0f + (b2 ? 178.0f : 0.0f);
-          GfxRect br = { bx, r.y + 337.0f, 18.0f + 28.0f + (float)t.w + 18.0f, 48.0f };
+          GfxRect br = { bx, r.y + 336.0f, 18.0f + 28.0f + (float)t.w + 18.0f + (b2 && senseWhy ? 24.0f : 0.0f), 48.0f };
           int fb = emRow && senseContCol == b2;
           if (spPont) ponteiro_alvo_faixa(br.x, br.y, br.w, br.h, senseClipTopo, SP_LISTA_BASE, ponteiroSenseFoco, NULL, row, b2);
           br = senseZoom(br, reduzido ? 0 : pesos[b2], 0);
           if (fb) { gfx_cor(br, 0.5f, 0xF4 / 255.0f, 0xF7 / 255.0f, 1.0f, a);
                     spAroFoco(br, 0.5f, 2.0f, 0xA4 / 255.0f, 0xBB / 255.0f, 1.0f, a); }
           else gfx_cor(br, 0.5f, 1, 1, 1, 0.125f * a);
-          gfx_icone((GfxRect){ br.x + 18.0f, br.y + 14.0f, 20.0f, 20.0f }, b2 == 0 ? "aj_play" : "aj_sparkles",
+          gfx_icone((GfxRect){ br.x + 18.0f, br.y + 14.0f, 20.0f, 20.0f }, b2 == 0 ? "aj_play" : (senseWhy ? "aj_chevron-left" : "aj_sparkles"),
                     fb ? 0x10 / 255.0f : 1.0f, fb ? 0x18 / 255.0f : 1.0f, fb ? 0x2A / 255.0f : 1.0f, a);
           txt_desenhar_alpha(fb ? t : tw, br.x + 46.0f, br.y + (br.h - (float)t.h) * 0.5f, a);
         }

@@ -1690,6 +1690,28 @@ int main(int argc, char **argv) {
       spainel_desenhar(RELOGIO);
       snprintf(dpng, sizeof dpng, "%s/dock-d8-11-MCmkG.png", APPDIR);
       fluxo00_shot_png(QUADRO, dpng);
+      /* D8-15/16 (s2Onom/HBHMU): Destaque em Curtos para hoje e os motivos */
+      { extern int spainel_shot_destaque(int why);
+        static const char *const NOMES[2] = { "dock-d8-15-s2Onom", "dock-d8-16-HBHMU" };
+        for (int w = 0; w < 2; w++) {
+          if (!spainel_shot_destaque(w)) { printf("[dock] sem Destaque com arte\n"); break; }
+          for (int i = 0; i < 40; i++) {
+            int pend = 0;
+            RELOGIO += 20;
+            spainel_atualizar(0.02f, RELOGIO);
+            fluxo00_shot_quadro(QUADRO, RELOGIO);
+            desenharCenaBase();
+            spainel_desenhar(RELOGIO);
+            tex_novo_quadro(); tex_bombear(8); SDL_Delay(4);
+            tex_estatisticas(NULL, &pend, NULL, NULL, NULL);
+            if (!pend && i >= 20) break;
+          }
+          fluxo00_shot_quadro(QUADRO, RELOGIO);
+          desenharCenaBase();
+          spainel_desenhar(RELOGIO);
+          snprintf(dpng, sizeof dpng, "%s/%s.png", APPDIR, NOMES[w]);
+          fluxo00_shot_png(QUADRO, dpng);
+        } }
       spainel_shot_simples(-1);
       spainel_fechar();
       for (int i = 0; i < 40; i++) { RELOGIO += 20; spainel_atualizar(0.02f, RELOGIO); } }
