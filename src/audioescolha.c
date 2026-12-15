@@ -140,9 +140,21 @@ static int parecenca(const AudioCand *c, const AudioLembrada *m) {
 static int noIdioma(const AudioCand *c, int n, const char *pref) {
   int i, melhor = -1, nota = 0, dtsMelhor = -1, dtsNota = 0, a;
   int regional = ling_prefere_regional(pref);
+  int regiaoPref = regional ? ling_regiao_pref(pref) : 0;
   for (i = 0; i < n; i++) {
     if (!c[i].pode || !c[i].idioma || !c[i].idioma[0] || !ling_casa(c[i].idioma, pref)) continue;
     a = regional ? ling_afinidade(c[i].idioma, pref) : 1;
+    /* #777: etiqueta generica nao separa a regiao — o NOME da faixa desempata
+     * ("Latino" x "Castellano"). Escala x4: a regiao certa no nome fica acima
+     * da familia sem pista e abaixo da etiqueta exata; nome contraditorio
+     * fica abaixo de quem nao diz nada; a etiqueta da regiao errada continua
+     * no fundo — a etiqueta e autoridade, o nome so refine a generica. */
+    if (regional && a == 2 && regiaoPref) {
+      int r = ling_regiao_rotulo(c[i].rotulo);
+      a = a * 4 + (r == regiaoPref ? 2 : r ? 0 : 1);
+    } else if (regional) {
+      a = a * 4;
+    }
     if (!c[i].dts) {
       if (a > nota) { nota = a; melhor = i; }
     } else if (a > dtsNota) {

@@ -273,6 +273,59 @@ int ling_afinidade(const char *cod, const char *pref) {
   return !strcasecmp(cod, pref) ? 3 : 2;
 }
 
+/* Regiao lida do NOME da faixa (#777): quando a etiqueta e so a familia
+ * ("spa", "por"), o rotulo costuma ser a unica pista — "Latino",
+ * "Latinoamerica", "LatAm" x "Castellano", "Castilian", "Espana"; "Brasil"
+ * x "Portugal". Devolve a letra da regiao ou 0 sem evidencia. Conservador de
+ * proposito: palavra inteira ou prefixo de palavra, nunca substring solta. */
+/* Palavra de regiao no rotulo com inicio em fronteira de palavra; o resto do
+ * proprio radical pode continuar ("latino" cobre "Latinoamerica"). ASCII
+ * compara sem caixa; bytes UTF-8 (>=0x80) comparam exatos — assim "españa"
+ * com o ene til casa a grafia real. Sem fronteira a esquerda nada casa:
+ * "esplanada" nao e "Espana". */
+static int rotuloTem(const char *rot, const char *palavra) {
+  size_t n = strlen(palavra), i, j;
+  if (!rot || !*rot) return 0;
+  for (i = 0; rot[i]; i++) {
+    int antes = (i == 0) || !((rot[i-1] >= 'a' && rot[i-1] <= 'z') || (rot[i-1] >= 'A' && rot[i-1] <= 'Z'));
+    if (!antes) continue;
+    for (j = 0; j < n && rot[i+j]; j++) {
+      unsigned char x = (unsigned char)rot[i+j], y = (unsigned char)palavra[j];
+      if (x < 0x80 && x >= 'A' && x <= 'Z') x += 32;
+      if (y < 0x80 && y >= 'A' && y <= 'Z') y += 32;
+      if (x != y) break;
+    }
+    if (j == n) return 1;
+  }
+  return 0;
+}
+
+int ling_regiao_rotulo(const char *rotulo) {
+  if (!rotulo || !*rotulo) return 0;
+  /* "latino" cobre "Latino", "Latinoamerica" e a grafia acentuada, porque o
+   * radical continua dentro da mesma palavra. "latam" e a abreviatura comum
+   * em releases. */
+  if (rotuloTem(rotulo, "latino") || rotuloTem(rotulo, "latam") ||
+      rotuloTem(rotulo, "latin america")) return 'l';
+  if (rotuloTem(rotulo, "castellano") || rotuloTem(rotulo, "castilian") ||
+      rotuloTem(rotulo, "espana") || rotuloTem(rotulo, "españa") ||
+      rotuloTem(rotulo, "espaÑa")) return 'c';
+  if (rotuloTem(rotulo, "brasil") || rotuloTem(rotulo, "brazil")) return 'b';
+  if (rotuloTem(rotulo, "portugal")) return 'p';
+  return 0;
+}
+
+/* A regiao que a preferencia regional pede, na mesma letra de
+ * ling_regiao_rotulo; 0 quando a preferencia nao e regional. */
+int ling_regiao_pref(const char *pref) {
+  if (!pref) return 0;
+  if (!strcasecmp(pref, "es-419") || !strcasecmp(pref, "es_419")) return 'l';
+  if (!strcasecmp(pref, "es-es") || !strcasecmp(pref, "es_es")) return 'c';
+  if (!strcasecmp(pref, "pt-br") || !strcasecmp(pref, "pt_br")) return 'b';
+  if (!strcasecmp(pref, "pt-pt") || !strcasecmp(pref, "pt_pt")) return 'p';
+  return 0;
+}
+
 int ling_prefere_regional(const char *pref) {
   if (!pref || !*pref) return 0;
   return !strcasecmp(pref, "es-419") || !strcasecmp(pref, "es_419") ||

@@ -1,6 +1,7 @@
 /* #777: preferencia es-419 vs es-ES e pt-BR vs pt-PT na escolha automatica. */
 #include "audioescolha.h"
 #include "linguas.h"
+#include "video_faixa_rotulo.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -104,6 +105,72 @@ int main(void) {
     const char *embLa[] = { "es-ES", "es-419" };
     espera("legenda embutida es-419 [es-ES,es-419]",
            ling_legenda_auto_tipo2("es-419", "ja", 0, 1, embLa, tipos, 2, 1, NULL, 0, 1), 1);
+  }
+  /* #777 — regiao so no NOME da faixa, etiqueta generica "spa": o nome
+   * desempata acima da familia sem pista e abaixo da etiqueta exata. Os
+   * exemplos sao os literais da issue. */
+  { AudioCand nm[2];
+    memset(nm, 0, sizeof nm);
+    nm[0] = (AudioCand){ "spa", "eac3", "Espanhol [Castellano]", 6, 0, 1, 0 };
+    nm[1] = (AudioCand){ "spa", "eac3", "Espanhol [Latinoamerica]", 6, 0, 1, 1 };
+    espera("nome es-419 [Castellano,Latinoamerica]",
+           audioesc_escolher_com(nm, 2, NULL, "es-419", NULL, NULL, NULL), 1);
+    espera("nome es-es [Castellano,Latinoamerica]",
+           audioesc_escolher_com(nm, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+    /* Ordem invertida nao muda o resultado. */
+    AudioCand inv[2];
+    inv[0] = nm[1]; inv[0].numero = 0; inv[1] = nm[0]; inv[1].numero = 1;
+    espera("nome invertido es-419", audioesc_escolher_com(inv, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("nome invertido es-es", audioesc_escolher_com(inv, 2, NULL, "es-es", NULL, NULL, NULL), 1);
+  }
+  { /* Grafia real com til: "Espana". */
+    AudioCand es[2];
+    memset(es, 0, sizeof es);
+    es[0] = (AudioCand){ "spa", "eac3", "Espanña 5.1", 6, 0, 1, 0 };
+    es[1] = (AudioCand){ "spa", "eac3", "Espanñol [Latinoamérica]", 6, 0, 1, 1 };
+    espera("nome Espana+til es-es", audioesc_escolher_com(es, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+    espera("nome Espana+til es-419", audioesc_escolher_com(es, 2, NULL, "es-419", NULL, NULL, NULL), 1);
+  }
+  { /* Pistas ambiguas ou inexistentes ficam NEUTRAS: vale a ordem do arquivo. */
+    AudioCand ne[2];
+    memset(ne, 0, sizeof ne);
+    ne[0] = (AudioCand){ "spa", "eac3", "Espanol 5.1", 6, 0, 1, 0 };
+    ne[1] = (AudioCand){ "spa", "eac3", "Latin Orchestra commentary", 6, 0, 1, 1 };
+    espera("nome neutro es-419 ordem", audioesc_escolher_com(ne, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("nome neutro es-es ordem", audioesc_escolher_com(ne, 2, NULL, "es-es", NULL, NULL, NULL), 0);
+  }
+  { /* Nome contraditorio perde para quem nao diz nada; etiqueta exata vence
+     * qualquer nome; nome vence etiqueta da regiao errada. */
+    AudioCand ct[3];
+    memset(ct, 0, sizeof ct);
+    ct[0] = (AudioCand){ "spa", "eac3", "Espanol Castellano", 6, 0, 1, 0 };
+    ct[1] = (AudioCand){ "spa", "eac3", "Espanol 5.1", 6, 0, 1, 1 };
+    ct[2] = (AudioCand){ "spa", "eac3", "Espanol Latino", 6, 0, 1, 2 };
+    espera("nome contraditorio es-419", audioesc_escolher_com(ct, 3, NULL, "es-419", NULL, NULL, NULL), 2);
+    espera("nome contraditorio es-es", audioesc_escolher_com(ct, 3, NULL, "es-es", NULL, NULL, NULL), 0);
+  }
+  { AudioCand tg[2];
+    memset(tg, 0, sizeof tg);
+    tg[0] = (AudioCand){ "spa", "eac3", "Espanol Latino", 6, 0, 1, 0 };
+    tg[1] = (AudioCand){ "es-ES", "eac3", "Espanol 5.1", 6, 0, 1, 1 };
+    espera("etiqueta exata vence nome es-es", audioesc_escolher_com(tg, 2, NULL, "es-es", NULL, NULL, NULL), 1);
+    espera("nome vence etiqueta errada es-419", audioesc_escolher_com(tg, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    /* Preferencia generica nao e tocada pelo nome. */
+    espera("pref es generica nome ordem", audioesc_escolher_com(tg, 2, NULL, "es", NULL, NULL, NULL), 0);
+  }
+  { /* CAMINHO DE PRODUTO: o rotulo e montado por nv_rotulo_faixa a partir do
+     * nome da faixa do arquivo — o que o MKV entrega — e e esse texto que o
+     * seletor recebe em AudioCand.rotulo (faixas.c/video.c copiam f->rotulo).
+     * Aqui a mesma montagem alimenta a mesma escolha. */
+    char rot0[112], rot1[112];
+    nv_rotulo_faixa(rot0, sizeof rot0, "Espanñol [Latinoamérica]", "Espanhol", "E-AC-3 5.1");
+    nv_rotulo_faixa(rot1, sizeof rot1, "Espanñol [Castellano]", "Espanhol", "E-AC-3 5.1");
+    AudioCand pr[2];
+    memset(pr, 0, sizeof pr);
+    pr[0] = (AudioCand){ "spa", "eac3", rot0, 6, 0, 1, 0 };
+    pr[1] = (AudioCand){ "spa", "eac3", rot1, 6, 0, 1, 1 };
+    espera("produto rotulo es-419", audioesc_escolher_com(pr, 2, NULL, "es-419", NULL, NULL, NULL), 0);
+    espera("produto rotulo es-es", audioesc_escolher_com(pr, 2, NULL, "es-es", NULL, NULL, NULL), 1);
   }
   if (falhas) return 1;
   printf("audio_regional: es-419/es-es/pt e legendas embutidas ok\n");
