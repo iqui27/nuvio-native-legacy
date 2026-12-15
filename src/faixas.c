@@ -175,6 +175,11 @@ static Uint32 legOverlayEsperaReab;   // 0 = not waiting
 // decisao (ligou, nao havia o que ligar, ou a pessoa escolheu na folha).
 // `legAutoDesde` e o instante em que o video ficou pronto, base dos prazos.
 static int legAuto;
+// Busca parcial so com SDH (Evitar SDH ligado): a automatica avaliou e nao
+// tem NADA utilizavel agora — so espera reserva que talvez nem chegue. Nesse
+// estado a temporaria do replay pode agir: se a automatica fechar depois,
+// escolherLegenda limpa legTempDona e a posse passa para ela, sem disputa.
+static int legAutoSemComum;
 static Uint32 legAutoDesde;
 
 // NO-GO PASSAGEIRO x DEFINITIVO. Um Range que falhou (rede, timeout, 5xx,
@@ -553,7 +558,7 @@ static void reiniciarFaixas(int preservarPrebusca) {
   legOverlayTV = legOverlayColhidos = 0;
   if (!preservarPrebusca) mkvass_parar();
   legenda_desligar(); legenda_pre_reiniciar();
-  legAuto = 1; legAutoDesde = 0; pilZerar(); pil.espera = 0;
+  legAuto = 1; legAutoDesde = 0; legAutoSemComum = 0; pilZerar(); pil.espera = 0;
   legTempDona = 0; legTempDesde = 0;
   legendasui_reiniciar();   // F04: the second subtitle belongs to the session too
   // #202: speed is per playback: a new title starts at 1x.
@@ -1822,6 +1827,7 @@ static void lembrarEscolha(const LegMem *e) {
 static void lembrarAddon(const Legenda *l) {
   LegMem e;
   if (!l || player_id_canal()[0]) return;
+  addons_legendas_manual(l);
   memset(&e, 0, sizeof e);
   tituloAtual(e.titulo, sizeof e.titulo);
   e.tipo = 'a';
@@ -1848,6 +1854,7 @@ static void lembrarManual(int i) {
     idiomaLembravel(f->idioma, e.idioma, sizeof e.idioma);
     snprintf(e.nome, sizeof e.nome, "%s", f->rotulo);
   } else { lembrarAddon(addons_legenda(i - emb)); return; }
+  addons_legendas_manual(NULL);
   lembrarEscolha(&e);
 }
 
@@ -2121,14 +2128,13 @@ static void legendaAutomatica(Uint32 agora) {
   // So confia na lista dos addons quando ela e DESTE titulo: sem imdb o app
   // nao pede legenda nenhuma (app.c), e o que estiver em memoria e do anterior.
   if (ci && ci->imdb[0]) {
-    nAdd = addons_n_legendas();
+    nAdd = addons_legendas_para_auto(passou >= FX_AUTO_FIM_MS, &addFechado);
     if (nAdd > LEG_MAX) nAdd = LEG_MAX;
     for (i = 0; i < nAdd; i++) {
       const Legenda *l = addons_legenda(i);
       snprintf(addIdiomas[i], sizeof addIdiomas[i], "%s", l ? l->idioma : "");
       add[i] = addIdiomas[i];
     }
-    addFechado = addons_legendas_prontas();
   }
   if (passou >= FX_AUTO_FIM_MS) embFechado = addFechado = 1;
   // O MESMO TITULO: a faixa exata que a pessoa escolheu, se ainda existe. Ela
@@ -2222,14 +2228,19 @@ static void legendaAutomatica(Uint32 agora) {
   // ser que seja ASS com a TV desenhando: ai o overlay do app assume, que e o
   // motivo do #92 (e o que adota a pre-busca feita antes do video).
   if (r == legendaAtiva() &&
-      !(r < nEmb && legOverlay != r && vaiOverlay(video_legenda(r)) && video_legenda_ordinal_mkv(r) >= 0))
+      !(r < nEmb && legOverlay != r && vaiOverlay(video_legenda(r)) && video_legenda_ordinal_mkv(r) >= 0)) {
+    // A faixa certa JA esta no ar. Se foi a temporaria do replay que ligou,
+    // a posse passa para a automatica — sem isto o fim do replay desligava
+    // a legenda que a propria automatica acabou de confirmar.
+    legTempDona = 0; legTempDesde = 0;
     return;
+  }
   // Varias legendas do idioma: a melhor, nao a primeira que respondeu (idioma
   // exato, nome parecido com o arquivo, a que ja deu certo neste titulo).
   if (r >= nEmb) {
     Legenda *v = malloc(sizeof *v * LEG_MAX);
     if (v) {
-      int nv = addons_legendas_copiar(v, LEG_MAX, NULL, NULL);
+      int nv = addons_legendas_copiar(v, nAdd, NULL, NULL);
       uint64_t lem = ci ? legauto_lembrada(ci->imdb[0] ? ci->imdb : ci->titulo, pref) : 0;
       // #743: "Evitar SDH" tambem vale para a escolha entre as do addon — o
       // addon nao manda a flag, entao vale o nome do arquivo E o rotulo: um
@@ -2243,7 +2254,7 @@ static void legendaAutomatica(Uint32 agora) {
             w++;
           }
         if (w) nv = w;
-        else { free(v); v = NULL; r = LING_AUTO_NADA; }
+        else { free(v); v = NULL; r = LING_AUTO_NADA; legAutoSemComum = 1; }
       }
       if (v) {
       int b = legauto_escolher(v, nv, pref, legauto_midia(video_url_atual()), NULL, 0, lem);
@@ -2263,6 +2274,9 @@ static void legendaAutomatica(Uint32 agora) {
   }
   // "Evitar SDH" sem nenhuma comum: decisao NADA nunca indexa emb/tipos/add.
   if (r == LING_AUTO_NADA) {
+    // Um lote parcial so com SDH ainda pode ganhar uma comum ou a reserva.
+    if (!addFechado) { legAuto = 1; return; }
+    legAutoSemComum = 0;
     pilBusca = 0;
     if (pref[0] && strcasecmp(pref, "none")) {
       pilFalhou(pref, agora);
@@ -4385,7 +4399,7 @@ int faixas_legenda_temporaria(int ligar, const char *idiomaApp) {
   // Video ainda abrindo (ex.: comecou ja mudo) ou a automatica do comeco nao fechou: espera.
   if (!player_com_video()) return 0;
   if (legTempDona || legendaAtiva() >= 0 || video_legenda_atual() >= 0 || legOverlayEsperando >= 0) return -1;
-  if (legAuto) return 0;
+  if (legAuto && !legAutoSemComum) return 0;
   ci = cat_item(player_indice());
   evitaSdh = ajustes_legenda_evitar_sdh();
   tituloAtual(tit, sizeof tit);
@@ -4419,7 +4433,11 @@ int faixas_legenda_temporaria(int ligar, const char *idiomaApp) {
     r = ling_legenda_auto_tipo2(lista[k], "", 0, evitaSdh, emb, tipos, nEmb, 1, add, nAdd, 1);
   if (r < 0) {
     printf("[legenda] temporaria: nada a ligar (%d embutida(s), %d de addon)\n", nEmb, nAdd); fflush(stdout);
-    return -1;
+    // Busca de addons ainda aberta (a automatica espera reserva alem do SDH):
+    // volta 0 — o replay tenta de novo no proximo quadro. -1 so com a busca
+    // fechada, senao o player aposenta o pedido e a faixa que chega durante
+    // o replay nunca entra.
+    return (legAuto && legAutoSemComum) ? 0 : -1;
   }
   printf("[legenda] temporaria: liga %s %d ('%s')\n", r < nEmb ? "embutida" : "addon",
          r < nEmb ? r : r - nEmb, lista[k - 1]);

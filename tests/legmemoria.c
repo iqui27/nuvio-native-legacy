@@ -44,7 +44,9 @@ int mkvass_estado(void) { return 0; }
 int mkvass_varredura(void) { return 0; }
 void mkvass_parar(void) {}
 void mkvass_iniciar_ordinal(const char *u, int o) { (void)u; (void)o; }
+int xtream_url_limitada(const char *url) { (void)url; return 0; }
 #ifndef LEG_PRE_REAL
+const char *legenda_idioma(const char *idioma, const char *arquivo) { (void)arquivo; return idioma; }
 void legenda_desligar(void) {}
 unsigned legenda_carregar_idioma(const char *u, const char *i, LegendaBaixada p, void *ctx) {
   (void)u; (void)i; (void)p; (void)ctx; return 1;
@@ -77,8 +79,10 @@ int ajustes_legenda_evitar_sdh(void) { return 0; }   // #743: desligado neste te
 static Legenda adds[2];
 static int nAdds;
 int addons_n_legendas(void) { return nAdds; }
+void addons_legendas_manual(const Legenda *l) { (void)l; }
 const Legenda *addons_legenda(int i) { return i >= 0 && i < nAdds ? &adds[i] : NULL; }
 int addons_legendas_prontas(void) { return 1; }
+int addons_legendas_para_auto(int prazo, int *prontas) { (void)prazo; *prontas = 1; return nAdds; }
 int addons_legendas_copiar(Legenda *v, int max, unsigned *a, int *b) {
   int i; (void)a; (void)b;
   for (i = 0; i < nAdds && i < max; i++) v[i] = adds[i];

@@ -15,6 +15,7 @@ static VideoFaixa audioEng = { .idioma = "eng" };
 Uint32 SDL_GetTicks(void) { return 1000; }
 const char *i18n(const char *s) { return s; }
 int addons_n_legendas(void) { return 0; }
+void addons_legendas_manual(const Legenda *l) { (void)l; }
 const Legenda *addons_legenda(int i) { (void)i; return NULL; }
 int addons_legendas_copiar(Legenda *v, int max, unsigned *geracao, int *prontas) {
   (void)v; (void)max; (void)geracao; (void)prontas; return 0;
@@ -81,6 +82,23 @@ int main(void) {
   legAuto = 1;
   assert(faixas_legenda_temporaria(1, "pt") == 0 && ativa == -1);
   legAuto = 0;
+
+  // Busca parcial so com SDH (Evitar SDH): a automatica nao tem nada utilizavel
+  // e so espera reserva — a temporaria do replay nao pode ficar bloqueada.
+  evitaSdh = 1;
+  legAuto = 1; legAutoSemComum = 1;
+  assert(faixas_legenda_temporaria(1, "pt") == 1 && ativa == 2);
+  assert(faixas_legenda_temporaria(0, "") == 1 && ativa == -1);
+
+  // Sem NADA utilizavel ainda e a busca de addons aberta: 0 (tenta de novo),
+  // nunca -1 — senao o player aposenta o pedido e a faixa que chega no meio
+  // do replay fica sem uso. Com a busca fechada, -1 final.
+  { int embSalvo = nEmb; nEmb = 0;
+    assert(faixas_legenda_temporaria(1, "pt") == 0 && ativa == -1);
+    legAuto = 0; legAutoSemComum = 0;
+    assert(faixas_legenda_temporaria(1, "pt") == -1 && ativa == -1);
+    nEmb = embSalvo; }
+  evitaSdh = 0;
 
   // Sem preferencia: o idioma do app. A FORCADA em portugues nao serve, a
   // completa sim. Desligar devolve ao que era (sem legenda).

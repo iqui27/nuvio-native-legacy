@@ -38,6 +38,7 @@ const CatItem *cat_item(int i) { (void)i; return NULL; }
 int addons_n_legendas(void) { return 0; }
 const Legenda *addons_legenda(int i) { (void)i; return NULL; }
 int addons_legendas_prontas(void) { return 0; }
+int addons_legendas_para_auto(int prazo, int *prontas) { (void)prazo; *prontas = 0; return 0; }
 int addons_legendas_copiar(Legenda *dst, int max, unsigned *g, int *p) { (void)dst; (void)max; (void)g; (void)p; return 0; }
 int ajustes_legenda_forcada_auto(void) { return 0; }
 void legenda_desligar(void) {}
