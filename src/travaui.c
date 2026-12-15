@@ -2434,7 +2434,7 @@ static void cartaoTrava(GfxRect r, const Trava *t, float f, float a) {
       const TravaMembro *m = &t->m[ativoMembros[np]];
       GfxRect av = { tx + (float)np * passo, ay, avD, avD };
       gfx_cor((GfxRect){ av.x - 2.5f, av.y - 2.5f, avD + 5.0f, avD + 5.0f },
-              0.5f, 0.055f, 0.059f, 0.071f, a);
+              0.5f, GFX_TOK_RGB(NV_C_GLASS_ISLAND), a);
       rostoMembroTrava(av, m, (m->estado == TRAVA_CONVIDADO ? .58f : 1.0f) * a);
     } }
 

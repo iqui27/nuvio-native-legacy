@@ -81,8 +81,8 @@ static int crResolverTier(int nivel, int metal) {
 
 static void cristal_cor_ativa(int fam, int nivel, int metal, float *r, float *g, float *b) {
   int tier = crResolverTier(nivel, metal);
-  if (tier == 4) { crHexRgb(0xF5B93Eu, r, g, b); return; }
-  if (tier == 5) { crHexRgb(0xF3F5F7u, r, g, b); return; }
+  if (tier == 4) { *r = GFX_TOK_R(NV_C_GOLD); *g = GFX_TOK_G(NV_C_GOLD); *b = GFX_TOK_B(NV_C_GOLD); return; }
+  if (tier == 5) { *r = GFX_TOK_R(NV_C_AC_GRAFITE); *g = GFX_TOK_G(NV_C_AC_GRAFITE); *b = GFX_TOK_B(NV_C_AC_GRAFITE); return; }
   cristal_cor_familia(fam, r, g, b);
 }
 
@@ -305,12 +305,12 @@ static void crAvaliarSubpixel(int fam, int tier, int S, float pxPerVb,
     // 2b. Bloco radial na cor ativa T (cresce N1->N2->N3; N4 Ouro; N5 Platina)
     if (tier >= 1) {
       float rr = hypotf(x / 57.5f, (y - 22.0f) / 50.0f);
-      float a0 = tier == 1 ? (S >= 96 ? 0x38 / 255.0f : 0x33 / 255.0f)
-               : tier == 2 ? (0x45 / 255.0f)
-               : tier == 3 ? (0x59 / 255.0f)
-               : tier == 4 ? (0x4F / 255.0f)
-                           : (0x42 / 255.0f);
-      float aMid = 0x14 / 255.0f;
+      float a0 = tier == 1 ? (S >= 96 ? 56.0f / 255.0f : 51.0f / 255.0f)
+               : tier == 2 ? (69.0f / 255.0f)
+               : tier == 3 ? (89.0f / 255.0f)
+               : tier == 4 ? (79.0f / 255.0f)
+                           : (66.0f / 255.0f);
+      float aMid = 20.0f / 255.0f;
       float ra = 0.0f;
       if (rr < 0.52f) {
         float k = rr / 0.52f;
@@ -324,12 +324,12 @@ static void crAvaliarSubpixel(int fam, int tier, int S, float pxPerVb,
       // 2c. Sombras internas (Inner1 specular topo #FFFFFF52; Inner2 bounce base T+4D)
       float dIn1 = crSdFam(fam, x, y - 1.5f / pxPerVb) * pxPerVb;
       float cov1 = crGaussCov(-dIn1, 1.15f);
-      crOver(&dr, &dg, &db, &da, 1.0f, 1.0f, 1.0f, (0x52 / 255.0f) * cov1 * m0);
+      crOver(&dr, &dg, &db, &da, 1.0f, 1.0f, 1.0f, (82.0f / 255.0f) * cov1 * m0);
 
       float dIn2 = crSdFam(fam, x, y + 2.0f / pxPerVb) * pxPerVb;
       float sig2 = fmaxf(1.5f, 0.032f * (float)S);
       float cov2 = crGaussCov(-dIn2, sig2);
-      crOver(&dr, &dg, &db, &da, tr, tg, tb, (0x4D / 255.0f) * cov2 * m0);
+      crOver(&dr, &dg, &db, &da, tr, tg, tb, (77.0f / 255.0f) * cov2 * m0);
     }
 
     // 3. Espessura optica interna (escala 0.8646)
@@ -343,7 +343,7 @@ static void crAvaliarSubpixel(int fam, int tier, int S, float pxPerVb,
         float v1 = y / (100.0f * k1) + 0.5f;
         float t1 = crGradT(u1, v1, 135.0f);
         if (t1 < 0.46f) {
-          float spA = (0x18 / 255.0f) * (1.0f - t1 / 0.46f);
+          float spA = (24.0f / 255.0f) * (1.0f - t1 / 0.46f);
           crOver(&dr, &dg, &db, &da, 1.0f, 1.0f, 1.0f, spA * m1 * m0);
         }
       }
@@ -352,13 +352,13 @@ static void crAvaliarSubpixel(int fam, int tier, int S, float pxPerVb,
       float s1 = crClamp01(0.5f - (fabsf(d1Px + 0.5f * sw1) - 0.5f * sw1)) * m0;
       if (s1 > 0.0001f) {
         if (tier == 0)
-          crOver(&dr, &dg, &db, &da, 1.0f, 1.0f, 1.0f, (0x0F / 255.0f) * s1);
+          crOver(&dr, &dg, &db, &da, 1.0f, 1.0f, 1.0f, (15.0f / 255.0f) * s1);
         else if (tier == 4)
-          crOver(&dr, &dg, &db, &da, tr, tg, tb, (0x45 / 255.0f) * s1);
+          crOver(&dr, &dg, &db, &da, tr, tg, tb, (69.0f / 255.0f) * s1);
         else if (tier == 5)
-          crOver(&dr, &dg, &db, &da, 1.0f, 1.0f, 1.0f, (0x38 / 255.0f) * s1);
+          crOver(&dr, &dg, &db, &da, 1.0f, 1.0f, 1.0f, (56.0f / 255.0f) * s1);
         else
-          crOver(&dr, &dg, &db, &da, 1.0f, 1.0f, 1.0f, (0x1E / 255.0f) * s1);
+          crOver(&dr, &dg, &db, &da, 1.0f, 1.0f, 1.0f, (30.0f / 255.0f) * s1);
       }
     }
 
@@ -370,7 +370,7 @@ static void crAvaliarSubpixel(int fam, int tier, int S, float pxPerVb,
       float sw2 = 1.0f;
       float s2 = crClamp01(0.5f - (fabsf(d2Px + 0.5f * sw2) - 0.5f * sw2)) * m0;
       if (s2 > 0.0001f) {
-        float fa = tier == 3 ? (0x3B / 255.0f) : (0x4D / 255.0f);
+        float fa = tier == 3 ? (59.0f / 255.0f) : (77.0f / 255.0f);
         crOver(&dr, &dg, &db, &da, tr, tg, tb, fa * s2);
       }
     }
@@ -387,7 +387,7 @@ static void crAvaliarSubpixel(int fam, int tier, int S, float pxPerVb,
       float dcPx = crSdRoundBox(x, y - cyC, hw, hh, hh) * pxPerVb;
       float sigC = fmaxf(1.3f, 0.014f * (float)S);
       float halo = crGaussCov(dcPx, sigC);
-      crOver(&dr, &dg, &db, &da, tr, tg, tb, (0x99 / 255.0f) * halo * m0);
+      crOver(&dr, &dg, &db, &da, tr, tg, tb, (153.0f / 255.0f) * halo * m0);
       float core = crClamp01(0.5f - dcPx);
       if (core > 0.0001f) {
         float crR = tr * 0.72f + 0.28f;
@@ -403,10 +403,10 @@ static void crAvaliarSubpixel(int fam, int tier, int S, float pxPerVb,
       float s0 = crClamp01(0.5f - (fabsf(d0Px + 0.5f * sw0) - 0.5f * sw0));
       if (s0 > 0.0001f) {
         float br, bg, bb, ba;
-        if (tier == 0)      { br = bg = bb = 1.0f; ba = 0x1F / 255.0f; }
-        else if (tier == 1) { br = bg = bb = 1.0f; ba = (S >= 96 ? 0x42 : 0x40) / 255.0f; }
-        else if (tier <= 3) { br = bg = bb = 1.0f; ba = 0x4D / 255.0f; }
-        else                { br = tr; bg = tg; bb = tb; ba = 0xB8 / 255.0f; }
+        if (tier == 0)      { br = bg = bb = 1.0f; ba = 31.0f / 255.0f; }
+        else if (tier == 1) { br = bg = bb = 1.0f; ba = (S >= 96 ? 66.0f : 64.0f) / 255.0f; }
+        else if (tier <= 3) { br = bg = bb = 1.0f; ba = 77.0f / 255.0f; }
+        else                { br = tr; bg = tg; bb = tb; ba = 184.0f / 255.0f; }
         crOver(&dr, &dg, &db, &da, br, bg, bb, ba * s0);
       }
     }
@@ -587,7 +587,7 @@ static void cristal_desenhar(float x, float y, float lado, int fam, int nivel, i
       if (i < acesos)
         gfx_cor(pill, 0.5f, fr, fgC, fb, fa * a);
       else
-        gfx_cor(pill, 0.5f, 1.0f, 1.0f, 1.0f, (0x22 / 255.0f) * a);
+        gfx_cor(pill, 0.5f, 1.0f, 1.0f, 1.0f, (34.0f / 255.0f) * a);
     }
   }
 }
@@ -629,7 +629,7 @@ static GLuint crObterPeca(int k8) {
           float lr, lg, lb, la;
           if (t < 0.5f) {
             float k = t * 2.0f;
-            float a0 = 0x48 / 255.0f, a1 = 0x1C / 255.0f;
+            float a0 = 72.0f / 255.0f, a1 = 28.0f / 255.0f;
             float w0 = a0 * (1.0f - k), w1 = a1 * k;
             la = w0 + w1;
             lr = (w0 + 0.953f * w1) / la;
@@ -637,7 +637,7 @@ static GLuint crObterPeca(int k8) {
             lb = (w0 + 0.969f * w1) / la;
           } else {
             float k = (t - 0.5f) * 2.0f;
-            float a0 = 0x1C / 255.0f, a1 = 0x8C / 255.0f;
+            float a0 = 28.0f / 255.0f, a1 = 140.0f / 255.0f;
             float w0 = a0 * (1.0f - k), w1 = a1 * k;
             la = w0 + w1;
             lr = (0.953f * w0 + (11.0f / 255.0f) * w1) / la;

@@ -2141,9 +2141,9 @@ static void detalhe_emblema(float a) {
   // Vitrine optica (J-11): 556x748 em (96,156), r=36, refratando a cor ativa do cristal.
   GfxRect vit = {96.0f, 156.0f, 556.0f, 748.0f};
   if (vidro) {
-    cor(vit, 36.0f, 0xFFFFFF03u, a);
+    cor(vit, 36.0f, NV_C_TEXT_PRIMARY, (3.0f / 255.0f) * a);
     gfx_luz_canto(vit, 36.0f / vit.w, vit.w * 0.5f, 0.0f, vit.h, 1.0f, 1.0f, 1.0f, 0.032f * a);
-    gfx_anel(vit, 36.0f / vit.w, 1.0f, 1.0f, 1.0f, 1.0f, (0x14 / 255.0f) * a);
+    gfx_anel(vit, 36.0f / vit.w, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
   } else {
     cor(vit, 36.0f, NV_C_SOLID_INFO, a);
     gfx_anel(vit, 36.0f / vit.w, 1.0f, GFX_TOK_RGB(NV_C_SOLID_SEG_ON), a);
@@ -2163,8 +2163,11 @@ static void detalhe_emblema(float a) {
     char escTit[64], rotNv[16];
     const char *nvWord = i18n("Nível");
     char nvPref = (nvWord && nvWord[0] >= 'A' && nvWord[0] <= 'Z') ? nvWord[0] : 'N';
-    cor(esc, 24.0f, vidro ? 0x00000033u : NV_C_BG_NEUTRAL, a);
-    gfx_anel(esc, 24.0f / esc.h, 1.0f, 1.0f, 1.0f, 1.0f, (0x12 / 255.0f) * a);
+    if (vidro)
+      gfx_cor(esc, 24.0f / esc.h, 0.0f, 0.0f, 0.0f, (51.0f / 255.0f) * a);
+    else
+      cor(esc, 24.0f, NV_C_BG_NEUTRAL, a);
+    gfx_anel(esc, 24.0f / esc.h, 1.0f, 1.0f, 1.0f, 1.0f, (18.0f / 255.0f) * a);
     snprintf(escTit, sizeof escTit, "%s · %c1–%c5", i18n("Escala"), nvPref, nvPref);
     texto(PAPEL(CAPTION), escTit, esc.x + 16.0f, esc.y + 14.0f,
           esc.w - 32.0f, NV_C_GLASS_FG_66, a);

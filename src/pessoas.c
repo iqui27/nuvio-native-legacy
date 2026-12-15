@@ -1541,7 +1541,7 @@ static void desenhaPrevia(float a) {
   RecPessoa cbuf;
   const RecPessoa *p = pessoaPrevia(&cbuf);
   if (vidro) {
-    gfx_cor(card, PE_RAIO / card.h, 0.082f, 0.082f, 0.098f, 0.86f * a);
+    gfx_cor(card, PE_RAIO / card.h, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.86f * a);
     gfx_anel(card, PE_RAIO / card.h, 1.0f, 1.0f, 1.0f, 1.0f, 0.06f * a);
   } else {
     gfx_cor(card, PE_RAIO / card.h, GFX_TOK_RGB(NV_C_SOLID_INFO), a);

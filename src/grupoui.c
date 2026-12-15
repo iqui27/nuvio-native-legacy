@@ -562,7 +562,7 @@ static void desenhar_montando(const GrupoMotor *m, float mar, float alpha) {
     tx = px + 232.0f;
     tw = dir.x + dir.w - 36.0f - tx;
 
-    gfx_cor(qrCard, 20.0f / qrCard.h, 0.98f, 0.98f, 0.99f, alpha);
+    gr_tok(qrCard, 20.0f / qrCard.h, NV_C_QR_PAPER, alpha);
     if (G.qrTex) {
       gfx_rect(qrImg, G.qrTex, GFX_CARD, 0.0f, 0.0f, 0.0f, 0.0f, 1, 1, 1, alpha);
     }

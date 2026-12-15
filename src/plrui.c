@@ -363,7 +363,7 @@ static float segTexto(const char *const *rotulos, const char *const *contagem, i
       GfxRect ir = segPilulaRect(w, n, placaPos, x, y);
       ir.y = y + SEG_PAD; ir.h = ih;
       if (vid) gfx_cor(ir, 0.5f, 1, 1, 1, 0.14f * placaA * a);
-      else gfx_cor(ir, 0.5f, 0.204f, 0.212f, 0.243f, placaA * a);
+      else gfx_cor(ir, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG_ON), placaA * a);
     }
   }
   // Pilula antes do texto: o acento nao pode cobrir os rotulos durante a mola.
