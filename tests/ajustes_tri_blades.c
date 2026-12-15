@@ -75,6 +75,58 @@ static void verifyDepthsPhysical(float expectX0) {
   triIrSecoes(); settle();
 }
 
+static void movimento(void) {
+  int anim = valor[AJ_ANIM], atmos = valor[AJ_ATMOS];
+  valor[AJ_ANIM] = 0;
+  for (int hz = 30; hz <= 120; hz *= 2) {
+    triIniciar();
+    float dt = 1.0f / hz;
+    for (int i = 0; i < hz/10; ++i) triProfAvancar(1, dt, 0);
+    float antes = triProfF;
+    assert(fabsf(antes - (1 - exp2f(-3.125f))) < .00001f);
+    triProfAvancar(0, 0, 0);
+    assert(triProfF == antes);
+    triProfAvancar(0, dt, 0);
+    assert(triProfF > 0 && triProfF < antes);
+    triProfAvancar(2, .32f, 0);
+    assert(triProfF == 2);
+    triProfAvancar(0, 0, 1);
+    assert(triProfF == 0);
+
+    ajMovReiniciar();
+    valor[AJ_ATMOS] = 1;
+    assert(aj2PilulaOn(AJ_ATMOS, 0) == 0);
+    valor[AJ_ATMOS] = 0;
+    for (int i = 0; i < hz/10; ++i) ajMovAtualizar(dt);
+    antes = aj2PilulaOn(AJ_ATMOS, 1);
+    assert(fabsf(antes - (1 - expf(-2.5f))) < .00001f);
+    valor[AJ_ATMOS] = 1;
+    ajMovAtualizar(dt);
+    assert(aj2PilulaOn(AJ_ATMOS, 0) < antes && aj2PilulaOn(AJ_ATMOS, 0) > 0);
+    valor[AJ_ANIM] = 1;
+    assert(aj2PilulaOn(AJ_ATMOS, 0) == 0);
+    valor[AJ_ANIM] = 0;
+  }
+  triCenaEscolher(AJS_REPRODUCAO, AJ_ATMOS, 0);
+  triCenaEscolher(AJS_REPRODUCAO, AJ_DV, 0);
+  triCenaTempo = triTempo(0, .055f, .22f, 0);
+  float peso = triCenaF = anim_suave(triCenaTempo);
+  triCenaEscolher(AJS_REPRODUCAO, AJ_ATMOS, 0);
+  assert(fabsf(triCenaF + peso - 1) < .00001f && triCenaOp[1] == AJ_DV);
+  triCenaEscolher(AJS_REPRODUCAO, AJ_DV, 1);
+  assert(triCenaF == 1 && triCenaSec[1] == -2);
+  triModalAvancar(1, .16f, 0);
+  assert(triModalTempo == .5f);
+  triModalAvancar(0, .045f, 0);
+  assert(triModalTempo == .25f);
+  triModalAvancar(1, 0, 1);
+  assert(triModalTempo == 1);
+  triModalAvancar(0, .18f, 0);
+  assert(triModalTempo == 0);
+  valor[AJ_ANIM] = anim; valor[AJ_ATMOS] = atmos;
+  triIniciar();
+}
+
 int main(void) {
   char dir[1024];
   snprintf(dir, sizeof dir, "%s/nuvio-ajustes-blades-XXXXXX", nvt_dir());
@@ -82,6 +134,7 @@ int main(void) {
   assert(setenv("NUVIO_DADOS", dir, 1) == 0);
   dados_iniciar(dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); player_dir(dir); fontefalha_dir(dir);
   ajustes_iniciar(); assert(gravar());
+  movimento();
   gfx_escala_txt_definir(ajustes_escala_texto());
   assert(triBladeLayout());
   float s = ajustes_tamanho_ajustes();

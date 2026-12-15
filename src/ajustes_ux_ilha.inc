@@ -798,13 +798,12 @@ static int triBuscaReqDisabled(int op) {
   }
   return req;
 }
-static void ajDesenharModais(void) {
+static void ajConteudoModal(void) {
   if (triBuscaAuthOp >= 0) {
     char perg[220], txt[320];
     int adv = uxAvancada(triBuscaAuthOp) && !lig(AJ_AVANCADAS);
     int req = triBuscaReqDisabled(triBuscaAuthOp);
     ponteiro_camada();
-    ajVeuModal();
     snprintf(perg, sizeof perg, i18n("Ativar para abrir \"%s\"?"), i18n(rotuloOpcao(triBuscaAuthOp)));
     if (adv && req >= 0)
       snprintf(txt, sizeof txt, i18n("Esta opção exige Avançado e \"%s\" ligados. Deseja ativar e abrir agora?"), i18n(rotuloOpcao(req)));
@@ -820,7 +819,6 @@ static void ajDesenharModais(void) {
   }
   if (triSheetModo > 0 && triSheetOp >= 0) {
     ponteiro_camada();
-    ajVeuModal();
     if (triSheetModo == 3) {
       char perg[200];
       snprintf(perg, sizeof perg, i18n("Desconectar %s?"), i18n(rotuloOpcao(triSheetOp)));
@@ -885,7 +883,6 @@ static void ajDesenharModais(void) {
   // ficam so as perguntas — confirmar, restaurar e a dependencia.
   if (!uxRestaurar && !uxAvisoRisco && uxEditor != 2) return;
   ponteiro_camada();   // a pergunta tem o teclado: o editor por baixo nao vale
-  ajVeuModal();
   if (uxRestaurar || uxAvisoRisco) {
     char padrao[160], de[96], para[96], texto[500];
     uxValorTexto(uxOp, uxValorPadrao(uxOp), padrao, sizeof padrao);
@@ -915,6 +912,29 @@ static void ajDesenharModais(void) {
     TxtLinha t = ajTxtC(TXT_AJ_SUB, uxAviso, 1100);
     txt_desenhar_alpha(t, (NV_VTELA_W - t.w) * 0.5f, NV_VTELA_H - 70, 0.8f);
   }
+}
+
+static int triModalVisivel(void) {
+  return triBuscaAuthOp >= 0 || (triSheetModo > 0 && triSheetOp >= 0) ||
+         (uxEditor && !ajEditandoLinha(uxOp) && (uxRestaurar || uxAvisoRisco || uxEditor == 2));
+}
+
+static void ajDesenharModais(void) {
+  int aberto = triModalVisivel();
+  float g = gfx_opacidade_grupo;
+  if (ajustes_animacoes_reduzidas()) triModalTempo = (float)aberto;
+  if (!aberto && triModalTempo <= 0) return;
+  float k = anim_suave(triModalTempo);
+  gfx_opacidade_grupo = g * k;
+  ajVeuModal();
+  if (aberto) {
+    // Nunca substituir a transformacao externa da tela.
+    int zoom = k < 1 && !gfx_transformado();
+    if (zoom) gfx_transformar(NV_VTELA_W * .5f, NV_VTELA_H * .5f, .975f + .025f*k, 0, 0);
+    ajConteudoModal();
+    if (zoom) gfx_sem_transformar();
+  }
+  gfx_opacidade_grupo = g;
 }
 
 // A folha do aviso de memoria das setas (riscoFolha), no mesmo modal.
