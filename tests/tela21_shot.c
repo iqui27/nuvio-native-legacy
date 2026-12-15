@@ -24,7 +24,7 @@
 static float tx, ty, transform = 1;
 static int failures, controls, targets;
 static PonteiroFn achievementActivate;
-static int activateId;
+static int activateId, activateRevision;
 static const char *screen;
 static void bounds(GfxRect r, const char *kind) {
   float k = gfx_escala();
@@ -58,7 +58,7 @@ void t21_checked_target(float x,float y,float w,float h,PonteiroFn focus,Ponteir
   float old=transform, oldx=tx, oldy=ty; transform=1; tx=ty=0;
   bounds((GfxRect){x,y,w,h},"pointer"); targets++;
   transform=old; tx=oldx; ty=oldy;
-  if (activate && a==activateId) achievementActivate=activate;
+  if (activate && a==activateId) { achievementActivate=activate; activateRevision=b; }
   ponteiro_alvo(x,y,w,h,focus,activate,a,b);
 }
 static void key(SDL_Keycode k) {
@@ -112,11 +112,11 @@ int main(int argc,char **argv) {
     key(SDLK_DOWN); key(SDLK_RETURN); assert(filmo_camada()==5); capture(argv[1],"biography",0,save);
     activateId=2; achievementActivate=NULL;
     conquistas_teste_esquecer(); conquistas_abrir(); capture(argv[1],"hub",1,save);
-    assert(achievementActivate); achievementActivate(2,0);
+    assert(achievementActivate); achievementActivate(activateId,activateRevision);
     assert(conquistas_vista()==CONQUISTAS_VISTA_FAMILIAS); capture(argv[1],"families",1,save);
     activateId=100; achievementActivate=NULL;
     conquistas_teste_esquecer(); conquistas_abrir(); capture(argv[1],"hub",1,0);
-    assert(achievementActivate); achievementActivate(100,0);
+    assert(achievementActivate); achievementActivate(activateId,activateRevision);
     assert(conquistas_vista()==CONQUISTAS_VISTA_DETALHE); capture(argv[1],"detail",1,save);
   }
   if(failures) { fprintf(stderr,"FAIL tela21 render: %d rectangles overflow\n",failures); return 1; }

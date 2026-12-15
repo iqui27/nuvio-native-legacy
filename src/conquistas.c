@@ -1,12 +1,11 @@
-// JORNADAS & CONQUISTAS (2.1): tela unificada (Jornadas, Conquistas + Mapa de
-// 11 decadas + Retomar, Detalhe da Jornada com fileira 2:3 centralizada no
-// proximo filme e Aviso pos-creditos com selo 3D).
-// Nao confundir com badges.c (selos tecnicos 4K/HDR).
-//
-// FOCO GEOMETRICO: desenho, teclado/D-pad e ponteiro usam a mesma lista
-// montar(it) com limite MAX_ITENS.
-
+// Fluxo 07, secao J. D-pad e ponteiro compartilham os alvos de montar().
 #include "conquistas.h"
+#include "spotpessoa.h"
+#include "buscanorm.h"
+#include "descoberta.h"
+#include "nv_tokens.h"
+#include "perfis.h"
+#include "plrilha.h"
 #include "conquistasdados.h"
 #include "conquistasarte.h"
 #include "conquista.h"
@@ -25,85 +24,126 @@
 #include "trilhasdados.h"
 #define NV_TXT_TELA
 #include "tela21.h"
-#include <ctype.h>
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
 
 // Opcionais em binarios que linkam conquistas.c sem caca.c ou catalogo.c.
-__attribute__((weak)) int caca_n(void) { return 0; }
-__attribute__((weak)) int caca_info(int i, CacaInfo *saida) { (void)i; (void)saida; return 0; }
-__attribute__((weak)) int caca_n_filmes(int i) { (void)i; return 0; }
+__attribute__((weak)) int caca_n(void) {
+  return 0;
+}
+__attribute__((weak)) int caca_info(int i, CacaInfo *saida) {
+  (void)i;
+  (void)saida;
+  return 0;
+}
+__attribute__((weak)) int caca_n_filmes(int i) {
+  (void)i;
+  return 0;
+}
 __attribute__((weak)) int caca_filme(int i, int j, CacaFilme *saida) {
-  (void)i; (void)j; (void)saida; return 0;
+  (void)i;
+  (void)j;
+  (void)saida;
+  return 0;
 }
 __attribute__((weak)) int caca_proximo_filme(int i, CacaFilme *saida) {
-  (void)i; (void)saida; return -1;
+  (void)i;
+  (void)saida;
+  return -1;
 }
-__attribute__((weak)) int caca_criar(int tipo, long alvo, const char *lista,
-                                     const char *nome, const char *foto) {
-  (void)tipo; (void)alvo; (void)lista; (void)nome; (void)foto; return -1;
+__attribute__((weak)) int caca_criar(int tipo, long alvo, const char *lista, const char *nome,
+                                     const char *foto) {
+  (void)tipo;
+  (void)alvo;
+  (void)lista;
+  (void)nome;
+  (void)foto;
+  return -1;
 }
-__attribute__((weak)) void caca_parar(int i) { (void)i; }
-__attribute__((weak)) void caca_alternar_escopo(int i, int bit) { (void)i; (void)bit; }
-__attribute__((weak)) int caca_alternar(int i, int marca) { (void)i; (void)marca; return 0; }
-__attribute__((weak)) void caca_chave(int tipo, long alvo, const char *lista,
-                                      char *dst, size_t tam) {
-  (void)tipo; (void)alvo; (void)lista;
+__attribute__((weak)) void caca_parar(int i) {
+  (void)i;
+}
+__attribute__((weak)) void caca_alternar_escopo(int i, int bit) {
+  (void)i;
+  (void)bit;
+}
+__attribute__((weak)) int caca_alternar(int i, int marca) {
+  (void)i;
+  (void)marca;
+  return 0;
+}
+__attribute__((weak)) void caca_chave(int tipo, long alvo, const char *lista, char *dst, size_t tam) {
+  (void)tipo;
+  (void)alvo;
+  (void)lista;
   if (dst && tam) dst[0] = 0;
 }
-__attribute__((weak)) int caca_por_chave(const char *chave) { (void)chave; return -1; }
-__attribute__((weak)) int caca_n_trilhas(void) { return 0; }
+__attribute__((weak)) int caca_por_chave(const char *chave) {
+  (void)chave;
+  return -1;
+}
+__attribute__((weak)) int caca_n_trilhas(void) {
+  return 0;
+}
 __attribute__((weak)) int caca_trilha(int i, CacaTrilha *saida) {
-  (void)i; (void)saida; return 0;
+  (void)i;
+  (void)saida;
+  return 0;
 }
-__attribute__((weak)) unsigned caca_revisao(void) { return 0u; }
+__attribute__((weak)) unsigned caca_revisao(void) {
+  return 0u;
+}
 __attribute__((weak)) int caca_aviso_recente(const char *chave, unsigned janelaMs) {
-  (void)chave; (void)janelaMs; return 0;
+  (void)chave;
+  (void)janelaMs;
+  return 0;
 }
-__attribute__((weak)) int cat_indice_por_imdb(const char *imdb) { (void)imdb; return -1; }
-__attribute__((weak)) const CatItem *cat_item(int idx) { (void)idx; return NULL; }
+__attribute__((weak)) int cat_indice_por_imdb(const char *imdb) {
+  (void)imdb;
+  return -1;
+}
+__attribute__((weak)) const CatItem *cat_item(int idx) {
+  (void)idx;
+  return NULL;
+}
 
-#define Q_W              1920.0f
-#define Q_H              1080.0f
-#define MG               0.0f
-#define ABRIR_MS         320.0f
-#define FECHAR_MS        180.0f
-#define PILULA_H          54.0f
-#define PILULA_PAD        20.0f
-#define ICONE             24.0f
-#define MAX_ITENS         48
-#define MAX_FOCOS        900
+#define Q_W 1920.0f
+#define Q_H 1080.0f
+#define ABRIR_MS 320.0f
+#define FECHAR_MS 180.0f
+#define PILULA_H 56.0f
+#define MAX_ITENS 48
+#define MAX_FOCOS 900
 #define BACK_DEBOUNCE_MS 250
-#define AVISO_S           6.0f
-#define AVISO_FADE_MS    220.0f
-#define LINHAS_VISIVEIS  linhasVis
-#define MODAL_LINHAS      7
-#define MODAL_H         712.0f
-#define RAIL_CARD_W      148.0f
-#define RAIL_CARD_H      222.0f
-#define RAIL_CARD_GAP     24.0f
-#define RAIL_STEP        (RAIL_CARD_W + RAIL_CARD_GAP)
+#define AVISO_S 6.0f
+#define AVISO_FADE_MS 220.0f
+#define MODAL_LINHAS 7
+#define RAIL_CARD_W 296.0f
+#define RAIL_CARD_H 494.0f
+#define RAIL_CARD_GAP 8.0f
+#define RAIL_STEP (RAIL_CARD_W + RAIL_CARD_GAP)
 
 enum {
-  V_HUB  = CONQUISTAS_VISTA_HUB,
-  V_FAM  = CONQUISTAS_VISTA_FAMILIAS,
-  V_DET  = CONQUISTAS_VISTA_DETALHE,
-  V_JDET = CONQUISTAS_VISTA_JORNADA_DETALHE
+  V_HUB = CONQUISTAS_VISTA_HUB,
+  V_FAM = CONQUISTAS_VISTA_FAMILIAS,
+  V_DET = CONQUISTAS_VISTA_DETALHE,
+  V_JDET = CONQUISTAS_VISTA_JORNADA_DETALHE,
+  V_BUSCA = CONQUISTAS_VISTA_BUSCA
 };
-enum { A_SECRETAS = A_PREMIOS, A_COMUNIDADE = A_EXPLORACAO, A_N = 5 };
+enum { A_N = A_EXPLORACAO + 1 };
 enum { HUB_JORNADAS = 0, HUB_CONQUISTAS = 1 };
 enum {
-  B_VOLTAR = 1,
-  B_FAMS,
+  B_FAMS = 2,
   B_ORDEM,
   B_RETOMAR,
-  B_FECHAR,
-  B_DET_TRILHA,
+  B_FECHAR = 5,
+  B_DET_TRILHA = 6,
   T_HUB_JOR = 7,
   T_HUB_CONQ = 8,
-  T_ABA0 = 10,          // 10..14 (filtros da aba Conquistas)
+  T_ABA0 = 10, // 10..14 (filtros da aba Conquistas)
   B_JOR_ANT = 16,
   B_JOR_PROX = 17,
   B_JOR_CACAR = 18,
@@ -112,10 +152,8 @@ enum {
   B_JOR_HOME = 21,
   B_JOR_DET = 22,
   B_JOR_LATERAL = 23,
-  B_JOR_COMECAR = 24,
-  B_SUG0 = 25,          // 25..27 (ate 3 sugestoes do Diario)
-  F_CARD0 = 30,         // 30..35 (6 familias)
-  B_DEC0 = 40,          // 40..50 (11 decadas 1920..2020)
+  B_SUG0 = 25,  // 25..27 (ate 3 sugestoes do Diario)
+  F_CARD0 = 30, // 30..35 (6 familias)
   B_DET_VER = 55,
   B_SW_HOME = 56,
   B_SW_COL = 57,
@@ -125,100 +163,136 @@ enum {
   B_SW_PARAR = 61,
   B_FIL_ORDEM = 62,
   B_FIL_FALTA = 63,
-  B_MOD_FECHAR = 65,
-  B_MOD_ITEM0 = 70,     // 70..76 (MODAL_LINHAS linhas)
-  C_CARD0 = 100,        // 100..(100+CQ_MAX-1)
-  B_FILME0 = 400        // 400.. (cartazes no Detalhe da Jornada)
+  B_PAPEL_DIR = 65,
+  B_PAPEL_ATOR,
+  B_MOD_ITEM0 = 70, // 70..76 (MODAL_LINHAS linhas)
+  C_CARD0 = 100,    // 100..(100+CQ_MAX-1)
+  B_TECLA0 = 250,
+  B_PESSOA0 = 300,
+  B_FILME0 = 400 // 400.. (cartazes no Detalhe da Jornada)
 };
 
-typedef struct { int id; GfxRect r; } Item;
-typedef struct { int r, g, b; } Tinta;
+typedef struct {
+  int id;
+  GfxRect r;
+} Item;
+typedef uint32_t Tinta;
 
-static int   aberto, view, hubSub = HUB_CONQUISTAS, aba, ordem, famF = -1, topo, foco, detIdx, famAnt;
-static float detP, detV, entrada, tempo, scrollY, scrollV, tabSel, tabFoco;
+static int aberto, view, hubSub = HUB_CONQUISTAS, aba, ordem, famF = -1, topo, foco, detIdx, famAnt;
+static float entrada, detP;
 static float focos[MAX_FOCOS];
-static int   vistaAnim = -1;
-static float qf(int id) { return (id >= 0 && id < MAX_FOCOS) ? focos[id] : 0.0f; }
-static Uint32 backUltimo;
-static int    backPressionado, backVisto;
-static CqEstado st;
-static int    vis[CQ_MAX], nvis;
-static float  ox, oy, largura, gradeW;
-static int    colunas = 3, linhasVis = 3;
 
-// Estado especifico de Jornadas, Mapa interativo, Modal e Detalhe.
-static int        jorIdx, mapaDecada = -1;
-static int        modalNova, modalOff, modalAntFoco;
-static int        jdetSoFalta;
-static float      jdetScrollX, jdetScrollV, jdetScrollAlvo;
-static int        jdetMap[CACA_FILMES_MAX], jdetNMap, jdetProxMapIdx = -1;
+static float qf(int id) {
+  return (id >= 0 && id < MAX_FOCOS) ? focos[id] : 0.0f;
+}
+static Uint32 backUltimo;
+static int backPressionado, backVisto;
+static CqEstado st;
+static int vis[CQ_MAX], nvis;
+enum { colunas = 4, linhasVis = 2 };
+
+// Estado especifico de Jornadas, Modal e Detalhe.
+static int jorIdx;
+static int modalNova, modalOff, modalAntFoco;
+static int jdetSoFalta;
+static float jdetScrollX, jdetScrollV, jdetScrollAlvo;
+static int jdetMap[CACA_FILMES_MAX], jdetNMap, jdetProxMapIdx = -1;
 static CqSugestao sugs[3];
-static int        nSug;
-static unsigned   jorRevUlt;
-static int        pediuTitulo, pediuBusca;
-static char       pediuImdb[32];
-static CacaFilme  pediuFilme;
+static int nSug;
+// Copias das URLs, pois os ponteiros do catalogo so valem por um quadro.
+static struct {
+  int n;
+  char poster[3][NV_ARTE_URL_MAX];
+  char foto[512];
+} previas[3];
+static unsigned revisaoPrevias;
+static Uint32 ultimaPrevia;
+static unsigned jorRevUlt;
+static int pediuTitulo;
+static char pediuImdb[32];
+static CacaFilme pediuFilme;
 
 // Aviso pos-creditos.
-static int      avAberto, avFam, avNivel, avVistos, avTotal, avBackPress;
-static float    avTempo, avAlfa;
-static Uint32   avBackUltimo;
-static char     avChave[96], avTitulo[96], avSub[128];
+static int avAberto, nAvEmblemas;
+static CqEntrada avEmblemas[3];
+static float avTempo, avAlfa;
+
+static char avChave[96], avTitulo[96], avSub[128];
 static unsigned avArmadoMs;
 
-static const Tinta COR_FAM[CQ_FAM_N] = {
-  {47,158,152}, {197,138,58}, {79,134,214}, {194,165,58}, {138,111,214}, {212,82,74}
-};
-static const char *ICO_FAM[CQ_FAM_N] = {
-  "aj_list-ordered", "aj_clapperboard", "aj_compass",
-  "aj_star", "aj_users", "aj_moon"
-};
+// IDs de desenho sao enderecos do quadro. A identidade sobrevive a reordenacoes.
+static char chaveFoco[192], chaveJornada[96], chaveDetalhe[CQ_CHAVE_MAX + 1];
+static int origemJornada;
+static char chaveOrigem[96];
+static char consulta[96];
+static SpotPessoa resultados[SPP_MAX], escolhida;
+static int nPessoas, estadoBusca, ultimaTecla, cheia;
+static unsigned gerBusca;
+static int versaoAlvos;
 
-typedef struct { const char *nome, *desc; int breve; } FamLinha;
-typedef struct { const char *nome, *lema; FamLinha l[3]; } FamInfo;
+static void invalidar_alvos(void) {
+  versaoAlvos = versaoAlvos == INT_MAX ? 1 : versaoAlvos + 1;
+}
+static const char letras[] = "abcdefghijklmnopqrstuvwxyz-'";
+enum { ESPACO = 28, APAGAR, LIMPAR, N_TECLAS };
+
+static const char *ICO_FAM[CQ_FAM_N] = {"aj_list-ordered", "aj_clapperboard", "aj_compass",
+                                        "aj_star",         "aj_users",        "aj_moon"};
+
+typedef struct {
+  const char *nome, *desc;
+  int breve;
+} FamLinha;
+typedef struct {
+  const char *nome, *lema;
+  FamLinha l[3];
+} FamInfo;
 static const FamInfo FAM[CQ_FAM_N] = {
-  { "Trilhas e listas", "termine uma jornada", {
-      { "Primeiro passo", "Veja o primeiro filme de uma trilha", 0 },
-      { "Trilha completa", "Veja todos os filmes de uma trilha", 0 },
-      { "Lista concluída", "Termine uma lista com 10 filmes ou mais", 0 } } },
-  { "Diretores", "conheça uma obra inteira", {
-      { "De ponta a ponta", "Veja todos os longas de um diretor", 0 },
-      { "Retrospectiva", "Veja 5 filmes de um diretor, em ordem", 0 },
-      { "Mesmo olhar", "Veja 3 filmes seguidos do mesmo diretor", 0 } } },
-  { "Explorador", "saia da sua rota", {
-      { "Décadas", "Veja filmes de 8 décadas diferentes", 0 },
-      { "Volta ao mundo", "Veja filmes de 10 países", 0 },
-      { "Do silêncio", "Veja 3 filmes anteriores a 1930", 0 } } },
-  { "Prêmios · Caça", "os vencedores, em ordem", {
-      { "Melhor Filme, em ordem", "Os vencedores do Oscar de Melhor Filme", 0 },
-      { "Top 250", "Veja 25, 50, 100 ou 250 do top do TMDB", 0 },
-      { "Melhor Filme Internacional", "Os vencedores do Oscar Internacional", 0 } } },
-  { "Comunidade", "acompanhe com amigos", {
-      { "Amigos na trilha", "Veja jornadas que seus amigos acompanham", 0 },
-      { "Perfil público", "Compartilhe suas conquistas no perfil", 0 },
-      { "Lista adotada", "Pessoas acompanham a mesma jornada", 1 } } },
-  { "Temporadas", "opcional, sem pressa", {
-      { "Outubro do terror", "Oito filmes de terror, no seu tempo", 1 },
-      { "Março das diretoras", "Trilha de março, aberta o ano todo", 1 },
-      { "Palma em maio", "Trilha de maio, com o Festival de Cannes", 1 } } },
+    {"Trilhas e listas",
+     "termine uma jornada",
+     {{"Primeiro passo", "Veja o primeiro filme de uma trilha", 0},
+      {"Trilha completa", "Veja todos os filmes de uma trilha", 0},
+      {"Lista concluída", "Termine uma lista com 10 filmes ou mais", 0}}},
+    {"Diretores",
+     "conheça uma obra inteira",
+     {{"De ponta a ponta", "Veja todos os longas de um diretor", 0},
+      {"Retrospectiva", "Veja 5 filmes de um diretor, em ordem", 0},
+      {"Mesmo olhar", "Veja 3 filmes seguidos do mesmo diretor", 0}}},
+    {"Explorador",
+     "saia da sua rota",
+     {{"Décadas", "Veja filmes de 8 décadas diferentes", 0},
+      {"Volta ao mundo", "Veja filmes de 10 países", 0},
+      {"Do silêncio", "Veja 3 filmes anteriores a 1930", 0}}},
+    {"Prêmios · Caça",
+     "os vencedores, em ordem",
+     {{"Melhor Filme, em ordem", "Os vencedores do Oscar de Melhor Filme", 0},
+      {"Top 250", "Veja 25, 50, 100 ou 250 do top do TMDB", 0},
+      {"Melhor Filme Internacional", "Os vencedores do Oscar Internacional", 0}}},
+    {"Comunidade",
+     "acompanhe com amigos",
+     {{"Amigos na trilha", "Veja jornadas que seus amigos acompanham", 0},
+      {"Perfil público", "Compartilhe suas conquistas no perfil", 0},
+      {"Lista adotada", "Pessoas acompanham a mesma jornada", 1}}},
+    {"Temporadas",
+     "opcional, sem pressa",
+     {{"Outubro do terror", "Oito filmes de terror, no seu tempo", 1},
+      {"Março das diretoras", "Trilha de março, aberta o ano todo", 1},
+      {"Palma em maio", "Trilha de maio, com o Festival de Cannes", 1}}},
 };
 
-static const char *const PASSOS_REGUA[CQ_NIVEIS] = {
-  "1º passo", "Metade", "Quase lá", "Completa", "Em ordem"
-};
+static const char *const PASSOS_REGUA[CQ_NIVEIS] = {"1º passo", "Metade", "Quase lá", "Concluída", "Em ordem"};
 
-static const Tinta PRI = { 243, 242, 239 };
-static const Tinta SEC = { 186, 192, 204 };
-static const Tinta MUDO = { 150, 156, 168 };
-static const Tinta VERDE = { 47, 158, 152 };
-static const Tinta OURO = { 214, 174, 72 };
+#define PAPEL(p) txt_papel(NV_TXT_##p##_SIZE, NV_TXT_##p##_WEIGHT)
+#define PRI NV_C_GLASS_FG
+#define SEC NV_C_GLASS_FG_66
+#define RAIL_W 904.0f
 
 static unsigned agoraMonoMs(void) {
 #if !defined(__STRICT_ANSI__) && defined(CLOCK_MONOTONIC)
   struct timespec ts;
   if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
-    unsigned ms = (unsigned)((unsigned long long)ts.tv_sec * 1000ULL +
-                             (unsigned long long)(ts.tv_nsec / 1000000L));
+    unsigned ms =
+        (unsigned)((unsigned long long)ts.tv_sec * 1000ULL + (unsigned long long)(ts.tv_nsec / 1000000L));
     return ms ? ms : 1u;
   }
 #endif
@@ -228,13 +302,30 @@ static unsigned agoraMonoMs(void) {
   }
 }
 
-int conquistas_aberto(void) { return aberto; }
-int conquistas_vista(void) { return view; }
-int conquistas_foco(void) { return foco; }
-int conquistas_aba(void) { return aba; }
-int conquistas_topo(void) { return topo; }
-int conquistas_filtradas(void) { return nvis; }
-int conquistas_abrir_trilha(const char *chave) { return trilhas_abrir(chave); }
+int conquistas_aberto(void) {
+  return aberto;
+}
+int conquistas_editando_pessoa(void) {
+  return aberto && view == V_BUSCA && !escolhida.tmdb;
+}
+int conquistas_vista(void) {
+  return view;
+}
+int conquistas_foco(void) {
+  return foco;
+}
+int conquistas_aba(void) {
+  return aba;
+}
+int conquistas_topo(void) {
+  return topo;
+}
+int conquistas_filtradas(void) {
+  return nvis;
+}
+int conquistas_abrir_trilha(const char *chave) {
+  return trilhas_abrir(chave);
+}
 
 int conquistas_pediu_titulo(char *imdb, size_t tam, CacaFilme *filmeOut) {
   if (!pediuTitulo) return 0;
@@ -244,47 +335,74 @@ int conquistas_pediu_titulo(char *imdb, size_t tam, CacaFilme *filmeOut) {
   return 1;
 }
 
-int conquistas_pediu_busca(void) {
-  if (!pediuBusca) return 0;
-  pediuBusca = 0;
-  return 1;
-}
-
 void conquistas_teste_esquecer(void) {
-  aberto = 0; entrada = 0.0f; view = V_HUB; hubSub = HUB_CONQUISTAS;
-  aba = A_TODAS; ordem = 0; famF = -1; topo = 0;
-  foco = B_VOLTAR; detIdx = 0; detP = detV = 0.0f; scrollY = scrollV = 0.0f;
-  tabSel = tabFoco = 0.0f; vistaAnim = -1; tempo = 0.0f;
-  jorIdx = 0; mapaDecada = -1; modalNova = 0; modalOff = 0;
-  jdetSoFalta = 0; jdetScrollX = jdetScrollV = jdetScrollAlvo = 0.0f;
-  jdetNMap = 0; jdetProxMapIdx = -1;
-  nSug = 0; jorRevUlt = 0;
-  pediuTitulo = 0; pediuBusca = 0; pediuImdb[0] = 0;
+  aberto = 0;
+  entrada = detP = 0.0f;
+  view = V_HUB;
+  hubSub = HUB_CONQUISTAS;
+  aba = A_TODAS;
+  ordem = 0;
+  famF = -1;
+  topo = 0;
+  foco = T_HUB_CONQ;
+  detIdx = 0;
+  chaveFoco[0] = chaveJornada[0] = chaveDetalhe[0] = 0;
+  origemJornada = 0;
+  consulta[0] = 0;
+  nPessoas = 0;
+  escolhida.tmdb = 0;
+  jorIdx = 0;
+  modalNova = 0;
+  modalOff = 0;
+  jdetSoFalta = 0;
+  jdetScrollX = jdetScrollV = jdetScrollAlvo = 0.0f;
+  jdetNMap = 0;
+  jdetProxMapIdx = -1;
+  nSug = 0;
+  jorRevUlt = 0;
+  pediuTitulo = 0;
+  pediuImdb[0] = 0;
   memset(&pediuFilme, 0, sizeof pediuFilme);
   memset(&st, 0, sizeof st);
-  nvis = 0; memset(focos, 0, sizeof focos);
-  avAberto = 0; avTempo = 0.0f; avAlfa = 0.0f; avArmadoMs = 0; avChave[0] = 0;
-  avBackPress = 0; avBackUltimo = 0;
-  backPressionado = backVisto = 0; backUltimo = 0;
+  nvis = 0;
+  memset(focos, 0, sizeof focos);
+  avAberto = 0;
+  avTempo = 0.0f;
+  avAlfa = 0.0f;
+  avArmadoMs = 0;
+  avChave[0] = 0;
+  backPressionado = backVisto = 0;
+  backUltimo = 0;
 }
 
 // --------------------------------------------------------------- dados / filtros
-static int ganha(const CqEntrada *e) { return e->nivel >= 1; }
-static int andando(const CqEntrada *e) { return e->total > 0 && e->vistos < e->total; }
+static void carregar_emblemas(void) {
+  cqd_carregar(&st);
+  // Top 250 e uma trilha nos dados locais e uma regra de Premios no hub.
+  for (int i = 0; i < st.n; i++)
+    if (!strcmp(st.e[i].chave, "top:tmdb")) st.e[i].familia = CQ_FAM_PREMIO;
+}
+
+static int ganha(const CqEntrada *e) {
+  return e->nivel >= 1;
+}
+static int andando(const CqEntrada *e) {
+  return e->total > 0 && e->vistos < e->total;
+}
 
 static int pertence(const CqEntrada *e, int a) {
   switch (a) {
-    case A_GANHAS:     return ganha(e);
-    case A_ANDAMENTO:  return andando(e);
-    case A_PREMIOS:    return e->familia == CQ_FAM_PREMIO;
+    case A_GANHAS: return ganha(e);
+    case A_ANDAMENTO: return andando(e);
+    case A_PREMIOS: return e->familia == CQ_FAM_PREMIO;
     case A_EXPLORACAO: return e->familia == CQ_FAM_EXPLORADOR || e->familia == CQ_FAM_TRILHA;
-    default:           return 1;
+    default: return 1;
   }
 }
 
 static int chave_ordem(const CqEntrada *e) {
   int f = andando(e) ? e->total - e->vistos : 9999;
-  return ordem ? -e->nivel * 10000 - (e->vistos * 100 / (e->total ? e->total : 1)) : f;
+  return !ordem ? -e->nivel * 10000 - (int)(e->vistos * 100LL / (e->total ? e->total : 1)) : f;
 }
 
 static void filtrar(void) {
@@ -298,7 +416,8 @@ static void filtrar(void) {
   }
   for (i = 1; i < nvis; i++) {
     int k = vis[i], ck = chave_ordem(&st.e[k]);
-    for (j = i; j > 0 && chave_ordem(&st.e[vis[j - 1]]) > ck; j--) vis[j] = vis[j - 1];
+    for (j = i; j > 0 && chave_ordem(&st.e[vis[j - 1]]) > ck; j--)
+      vis[j] = vis[j - 1];
     vis[j] = k;
   }
 }
@@ -310,7 +429,6 @@ static int contar(int a) {
     if (famF >= 0 && e->familia != famF) continue;
     if (pertence(e, a)) n++;
   }
-  if (a == A_EXPLORACAO && n == 0 && famF < 0) n = cqd_comunidade();
   return n;
 }
 
@@ -320,7 +438,10 @@ static int cand_retomar(void) {
     const CqEntrada *e = &st.e[i];
     if (!andando(e) || !e->vistos) continue;
     if (!cqd_trilha_buscar(e->chave) && caca_por_chave(e->chave) < 0) continue;
-    if (e->total - e->vistos < mf) { mf = e->total - e->vistos; m = i; }
+    if (e->total - e->vistos < mf) {
+      mf = e->total - e->vistos;
+      m = i;
+    }
   }
   if (m >= 0) return m;
   for (i = 0; i < st.n; i++) {
@@ -335,7 +456,7 @@ static int retomar_ligado(void) {
 }
 
 static int alvo_nivel(const CqEntrada *e, int n) {
-  if (n == 1) return e->total > 0 ? 1 : 1;
+  if (n == 1) return 1;
   if (n == 2) return e->total > 0 ? (e->total + 1) / 2 : 1;
   if (n == 3) return e->total > 0 ? (e->total * 3 + 3) / 4 : 1;
   return e->total > 0 ? e->total : 1;
@@ -343,13 +464,13 @@ static int alvo_nivel(const CqEntrada *e, int n) {
 
 static const char *tipo_jornada_txt(int tipo) {
   switch (tipo) {
-    case CACA_DIRECAO:     return i18n("Direção");
-    case CACA_ATUACAO:     return i18n("Atuação");
-    case CACA_SAGA:        return i18n("Saga");
-    case CACA_TOP_TMDB:    return i18n("Coleção");
+    case CACA_DIRECAO:
+    case CACA_ATUACAO: return i18n("Pessoa");
+    case CACA_SAGA: return i18n("Saga");
+    case CACA_TOP_TMDB: return i18n("Coleção");
     case CACA_LISTA_TRAKT: return i18n("Lista");
-    case CACA_TRILHA:      return i18n("Trilha");
-    default:               return i18n("Jornada");
+    case CACA_TRILHA: return i18n("Trilha");
+    default: return i18n("Jornada");
   }
 }
 
@@ -364,6 +485,7 @@ static int nivel_caca(const CacaInfo *ci) {
 }
 
 static int fam_caca(int tipo, const char *chave) {
+  if (tipo == CACA_TOP_TMDB) return CQ_FAM_PREMIO;
   if (tipo == CACA_DIRECAO || tipo == CACA_ATUACAO) return CQ_FAM_DIRETOR;
   if (tipo == CACA_TRILHA && chave &&
       (strstr(chave, "oscar") || strstr(chave, "premio") || strstr(chave, "award")))
@@ -393,11 +515,11 @@ static void reconstruir_rail_jdet(int snap) {
     return;
   }
   int alvo = jdetProxMapIdx >= 0 ? jdetProxMapIdx : (jdetSoFalta ? 0 : jdetNMap - 1);
-  float railW = largura > 200.0f ? largura : (Q_W - 2.0f * MG);
+  float railW = RAIL_W;
   float maxSc = (float)jdetNMap * RAIL_STEP - RAIL_CARD_GAP - railW;
   if (maxSc < 0.0f) maxSc = 0.0f;
   // Mantem os vistos imediatamente anteriores a esquerda e os proximos a direita.
-  float pos = (float)alvo * RAIL_STEP - (railW * 0.36f - RAIL_CARD_W * 0.5f);
+  float pos = (float)alvo * RAIL_STEP - (railW * 0.5f - RAIL_CARD_W * 0.5f);
   if (pos < 0.0f) pos = 0.0f;
   if (pos > maxSc) pos = maxSc;
   jdetScrollAlvo = pos;
@@ -408,7 +530,7 @@ static void reconstruir_rail_jdet(int snap) {
 }
 
 static void garantir_rail_card_visivel(int m) {
-  float railW = largura > 200.0f ? largura : (Q_W - 2.0f * MG);
+  float railW = RAIL_W;
   float maxSc = (float)jdetNMap * RAIL_STEP - RAIL_CARD_GAP - railW;
   if (maxSc < 0.0f) maxSc = 0.0f;
   float left = (float)m * RAIL_STEP;
@@ -422,355 +544,418 @@ static void garantir_rail_card_visivel(int m) {
   }
 }
 
-// ------------------------------------------------------------------ layout
-#define COL_W    470.0f
-#define TABS_Y   ANC(236.0f)
-#define GRADE_Y  (TABS_Y + PILULA_H + 22.0f)
-#define PASSO_Y  232.0f
-#define CARD_W   ((gradeW - (colunas - 1) * 20.0f) / colunas)
-#define CARD_H   210.0f
-#define COL_X    (MG + gradeW + 40.0f)
-#define RODAPE_Y ANC(1018.0f)
-#define RODAPE_H  56.0f
-
-static void origem(void) {
-  t21_inicio(&ox, &largura);
-  colunas = 3; linhasVis = 3;
-  gradeW = largura - COL_W - 40.0f;
-  oy = 0.0f;
-}
-
-static GfxRect em(float x, float y, float w, float h) {
-  return (GfxRect){ ox + x, oy + y, w, h };
-}
-
+// Coordenadas das pranchas em 1920 x 1080, dentro da escala de tela.
 static void poe(Item *it, int *n, int id, GfxRect r) {
-  if (*n < MAX_ITENS) it[(*n)++] = (Item){ id, r };
+  if (*n < MAX_ITENS) it[(*n)++] = (Item){id, r};
 }
 
-static float larg_pilula(const char *s, const char *ic) {
-  float w = txt_largura(TXT_V2_SEG, s) + PILULA_PAD * 2.0f;
-  return ic ? w + ICONE + 10.0f : w;
+static const char *const tabs[A_N] = {"Todas", "Ganhas", "Em andamento", "Prêmios", "Exploração"};
+static const char *const familias[CQ_FAM_N] = {"trilhas", "diretores",  "explorador",
+                                               "premios", "comunidade", "temporadas"};
+
+static int tem_proximo(void) {
+  return caca_proximo_filme(jorIdx, NULL) >= 0;
 }
 
-static const char *const tabs[A_N] = {
-  "Todas", "Ganhas", "Em andamento", "Prêmios", "Exploração"
-};
-
-static GfxRect r_voltar(void) {
-  return em(MG, ANC(32.0f), larg_pilula(i18n("Voltar"), NULL), PILULA_H);
-}
-
-static GfxRect r_hub_seg(int s) {
-  const char *lblJ = i18n("Jornadas");
-  const char *lblC = i18n("Conquistas");
-  float wJ = larg_pilula(lblJ, NULL);
-  float wC = larg_pilula(lblC, NULL);
-  float tot = wJ + wC + 8.0f;
-  float x0 = MG + largura - tot;
-  if (s == HUB_JORNADAS) return em(x0, ANC(132.0f), wJ, PILULA_H);
-  return em(x0 + wJ + 8.0f, ANC(132.0f), wC, PILULA_H);
-}
-
-static GfxRect r_fams(void) {
-  const char *l = i18n(famF >= 0 ? "Ver famílias" : "Todas as famílias");
-  float w = larg_pilula(l, "aj_folders");
-  return em(MG + largura - w, ANC(32.0f), w, PILULA_H);
-}
-
-static GfxRect r_aba(int a) {
-  float x = MG;
-  for (int i = 0; i < A_N; i++) {
-    char b[16];
-    snprintf(b, sizeof b, "%d", contar(i));
-    float w = txt_largura(TXT_V2_SEG, i18n(tabs[i])) + 32.0f;
-    if (i) w += 8.0f + txt_largura(TXT_ILHA_NUM, b);
-    if (i == a) return em(x, TABS_Y, w, PILULA_H);
-    x += w + 8.0f;
+static void atualizar_previas(void) {
+  revisaoPrevias = cat_revisao_itens();
+  ultimaPrevia = SDL_GetTicks();
+  int ativas = caca_n();
+  memset(previas, 0, sizeof previas);
+  for (int i = 0; i < nSug; i++) {
+    const CqSugestao *s = &sugs[i];
+    const CqTrilha *tr = cqd_trilha_buscar(s->chave);
+    if (tr && !ativas) {
+      // Procura arte no trecho recente. As trilhas grandes reservam o ultimo espaco para +N.
+      int limite = tr->n > 3 ? 2 : tr->n;
+      for (int j = tr->n - 1; j >= 0 && j >= tr->n - 6 && previas[i].n < limite; j--) {
+        int idx = cat_indice_por_imdb(tr->p[j].imdb);
+        const CatItem *c = idx >= 0 ? cat_item(idx) : NULL;
+        if (c && c->poster[0]) snprintf(previas[i].poster[previas[i].n++], NV_ARTE_URL_MAX, "%s", c->poster);
+      }
+      continue;
+    }
+    if (s->tipo != CACA_DIRECAO && s->tipo != CACA_ATUACAO && ativas) continue;
+    int n = cat_n();
+    for (int j = 0; j < n; j++) {
+      const CatItem *c = cat_item(j);
+      if (!c || strcmp(c->tipo, "movie")) continue;
+      int corresponde = (s->tipo == CACA_DIRECAO && !strcmp(c->direcao, s->nome)) ||
+                        (s->tipo == CACA_SAGA && s->nome[0] && strstr(c->titulo, s->nome));
+      for (int k = 0; s->alvo && s->tipo != CACA_SAGA && k < c->nElenco; k++) {
+        if (c->elenco[k].tmdb != s->alvo) continue;
+        if (s->tipo == CACA_ATUACAO) corresponde = 1;
+        if (c->elenco[k].foto[0]) snprintf(previas[i].foto, sizeof previas[i].foto, "%s", c->elenco[k].foto);
+      }
+      if (ativas) {
+        if (previas[i].foto[0]) break;
+      } else if (corresponde && c->poster[0] && c->imdb[0]) {
+        snprintf(previas[i].poster[previas[i].n++], NV_ARTE_URL_MAX, "%s", c->poster);
+        if (previas[i].n == 3) break;
+      }
+    }
   }
-  return em(MG, TABS_Y, 80.0f, PILULA_H);
 }
 
-static GfxRect r_ordem(void) {
-  const char *l = i18n(ordem ? "Mais perto" : "Por nível");
-  float w = larg_pilula(l, "aj_funnel");
-  return em(MG + gradeW - w, TABS_Y, w, PILULA_H);
+static void carregar_sugestoes(void) {
+  nSug = cqd_sugestoes_diario(sugs, 3);
+  atualizar_previas();
 }
 
-static GfxRect r_card(int i) {
-  int lin = i / colunas - topo;
-  return em(MG + (float)(i % colunas) * (CARD_W + 20.0f),
-            GRADE_Y + (float)lin * PASSO_Y, CARD_W, CARD_H);
+static int inicial_jornada(void) {
+  if (caca_n()) return tem_proximo() ? B_JOR_VER : B_JOR_DET;
+  return nSug ? B_SUG0 : B_JOR_CACAR;
 }
 
-static int card_visivel(int i) {
-  int lin = i / colunas - topo;
-  return lin >= 0 && lin < LINHAS_VISIVEIS;
+static int inicial_conquistas(void) {
+  if (!ajustes_conquistas()) return B_FAMS;
+  return nvis ? C_CARD0 : T_ABA0 + aba;
 }
 
-static GfxRect r_famcard(int i) {
-  float w = (largura - 48.0f) / 3.0f, h = 290.0f;
-  return em(MG + (float)(i % 3) * (w + 24.0f), ANC(248.0f) + (float)(i / 3) * (h + 24.0f), w, h);
-}
-
-static GfxRect r_retomar_card(void) {
-  return em(COL_X, GRADE_Y, COL_W, 248.0f);
-}
-
-static GfxRect r_retomar_btn(void) {
-  return em(COL_X + 20.0f, GRADE_Y + 178.0f, COL_W - 40.0f, 50.0f);
-}
-
-static GfxRect r_mapa_card(void) {
-  return em(COL_X, GRADE_Y + 266.0f, COL_W, 412.0f);
-}
-
-static GfxRect r_decada_btn(int d) {
-  int row = d < 6 ? 0 : 1;
-  int col = d < 6 ? d : (d - 6);
-  float bw = 66.0f, gap = 6.0f, bh = 46.0f;
-  return em(COL_X + 22.0f + (float)col * (bw + gap),
-            GRADE_Y + 324.0f + (float)row * (bh + 8.0f), bw, bh);
-}
-
-static GfxRect r_fechar(void) {
-  float w = fminf(920.0f, largura - 120.0f), h = 680.0f;
-  float x0 = MG + (largura - w) * 0.5f, y0 = (NV_TELA_H - h) * 0.5f;
-  float bw = larg_pilula(i18n("Fechar"), NULL);
-  return em(x0 + w - 40.0f - bw, y0 + 36.0f, bw, PILULA_H);
-}
-
-static GfxRect r_trilha(void) {
-  float w = fminf(920.0f, largura - 120.0f), h = 680.0f;
-  float x0 = MG + (largura - w) * 0.5f, y0 = (NV_TELA_H - h) * 0.5f;
-  float rx = x0 + 340.0f, rw = w - 380.0f;
-  return em(rx, y0 + h - 94.0f, fminf(340.0f, rw), PILULA_H);
-}
-
-// Coordenadas da aba Jornadas.
-#define JOR_BAR_Y   ANC(228.0f)
-#define JOR_HERO_Y  ANC(298.0f)
-#define JOR_HERO_H  416.0f
-#define JOR_MAIN_W  1130.0f
-#define JOR_SUG_Y   ANC(784.0f)
-#define JOR_SUG_H   204.0f
-
-static GfxRect r_jor_ant(void) {
-  return em(MG + 230.0f, JOR_BAR_Y, 52.0f, 52.0f);
-}
-
-static GfxRect r_jor_prox(void) {
-  return em(MG + 370.0f, JOR_BAR_Y, 52.0f, 52.0f);
-}
-
-static GfxRect r_jor_nova(void) {
-  float w = larg_pilula(i18n("+ Nova trilha / Coleção"), NULL);
-  return em(MG + largura - w, JOR_BAR_Y, w, 52.0f);
-}
-
-static GfxRect r_jor_cacar(void) {
-  GfxRect nv = r_jor_nova();
-  float w = larg_pilula(i18n("+ Caçar pessoa"), NULL);
-  return em((nv.x - ox) - w - 12.0f, JOR_BAR_Y, w, 52.0f);
-}
-
-static GfxRect r_jor_main(void) {
-  return em(MG, JOR_HERO_Y, caca_n() > 0 ? JOR_MAIN_W : largura, JOR_HERO_H);
-}
-
-static GfxRect r_jor_ver(void) {
-  float w = larg_pilula(i18n("Próximo a ver"), "aj_play");
-  return em(MG + 216.0f, JOR_HERO_Y + JOR_HERO_H - 78.0f, w, 54.0f);
-}
-
-static GfxRect r_jor_home(int active) {
-  GfxRect v = r_jor_ver();
-  float w = larg_pilula(i18n(active ? "Na Home" : "Fixar na Home"), "aj_pin");
-  return em((v.x - ox) + v.w + 14.0f, JOR_HERO_Y + JOR_HERO_H - 78.0f, w, 54.0f);
-}
-
-static GfxRect r_jor_det(int active) {
-  GfxRect h = r_jor_home(active);
-  float w = larg_pilula(i18n("Detalhes"), "aj_list-ordered");
-  return em((h.x - ox) + h.w + 14.0f, JOR_HERO_Y + JOR_HERO_H - 78.0f, w, 54.0f);
-}
-
-static GfxRect r_jor_lateral(void) {
-  return em(MG + JOR_MAIN_W + 24.0f, JOR_HERO_Y, largura - JOR_MAIN_W - 24.0f, JOR_HERO_H);
-}
-
-static GfxRect r_jor_comecar(void) {
-  float w = larg_pilula(i18n(nSug > 0 ? "Começar jornada" : "Caçar pessoa"), "aj_play");
-  return em(MG + 232.0f, JOR_HERO_Y + JOR_HERO_H - 94.0f, w, 54.0f);
-}
-
-static GfxRect r_sug(int i) {
-  float gap = 24.0f, w = (largura - 2.0f * gap) / 3.0f;
-  return em(MG + (float)i * (w + gap), JOR_SUG_Y, w, JOR_SUG_H);
-}
-
-static GfxRect r_mod_fechar(void) {
-  float x0 = (largura - 960.0f) * 0.5f, y0 = (NV_TELA_H - MODAL_H) * 0.5f;
-  float bw = larg_pilula(i18n("Fechar"), NULL);
-  return em(x0 + 960.0f - 32.0f - bw, y0 + 28.0f, bw, 50.0f);
-}
-
-static GfxRect r_mod_item(int slot) {
-  float x0 = (largura - 960.0f) * 0.5f, y0 = (NV_TELA_H - MODAL_H) * 0.5f;
-  return em(x0 + 32.0f, y0 + 104.0f + (float)slot * 84.0f, 896.0f, 72.0f);
-}
-
-// Coordenadas do Detalhe da Jornada.
-#define JDET_HERO_Y   ANC(118.0f)
-#define JDET_HERO_H   350.0f
-#define JDET_SW_Y     ANC(486.0f)
-#define JDET_FIL_Y    ANC(564.0f)
-#define JDET_RAIL_Y   ANC(632.0f)
-
-static GfxRect r_jdet_ver(void) {
-  CacaFilme pf;
-  char lbl[160];
-  if (caca_proximo_filme(jorIdx, &pf) >= 0) {
-    int ano = pf.data > 1000 ? (int)(pf.data / 10000L) : 0;
-    if (ano > 0) snprintf(lbl, sizeof lbl, i18n("Próximo a ver: %s (%d)"), pf.titulo, ano);
-    else snprintf(lbl, sizeof lbl, i18n("Próximo a ver: %s"), pf.titulo);
-  } else {
-    snprintf(lbl, sizeof lbl, "%s", i18n("Jornada concluída"));
-  }
-  float w = fminf(780.0f, larg_pilula(lbl, "aj_play"));
-  return em(MG + 216.0f, JDET_HERO_Y + JDET_HERO_H - 76.0f, w, 54.0f);
-}
-
-static void layout_jdet_switches(int *idsOut, GfxRect *rOut, int *nOut) {
-  CacaInfo ci;
-  int hasInfo = caca_info(jorIdx, &ci);
-  int pessoa = hasInfo && (ci.tipo == CACA_DIRECAO || ci.tipo == CACA_ATUACAO);
-  float x = MG;
-  int n = 0;
-
-  struct { int id; const char *txt, *ic; int show; } defs[] = {
-    { B_SW_HOME,   (hasInfo && (ci.flags & CACA_F_FILEIRA)) ? "Na Home" : "Fixar na Home", "aj_pin", 1 },
-    { B_SW_COL,    (hasInfo && (ci.flags & CACA_F_COLECAO)) ? "Coleção na Home" : "Criar coleção", "aj_folders", 1 },
-    { B_SW_DOC,    "+ Documentários", "aj_film", pessoa },
-    { B_SW_CURTA,  "+ Curtas", "aj_clapperboard", pessoa },
-    { B_SW_AMIGOS, (hasInfo && (ci.flags & CACA_F_PRIVADA)) ? "Privado" : "Amigos veem", "aj_users", 1 },
-    { B_SW_PARAR,  "Parar", "aj_x", 1 },
-  };
-  for (size_t i = 0; i < sizeof defs / sizeof defs[0]; i++) {
-    if (!defs[i].show) continue;
-    float w = larg_pilula(i18n(defs[i].txt), defs[i].ic);
-    idsOut[n] = defs[i].id;
-    rOut[n] = em(x, JDET_SW_Y, w, 50.0f);
-    x += w + 12.0f;
-    n++;
-  }
-  *nOut = n;
-}
-
-static GfxRect r_fil_ordem(void) {
-  float wO = larg_pilula(i18n("Ordem de lançamento"), NULL);
-  float wF = larg_pilula(i18n("Só o que falta"), NULL);
-  return em(MG + largura - wO - wF - 10.0f, JDET_FIL_Y, wO, 48.0f);
-}
-
-static GfxRect r_fil_falta(void) {
-  float wF = larg_pilula(i18n("Só o que falta"), NULL);
-  return em(MG + largura - wF, JDET_FIL_Y, wF, 48.0f);
+static int tem_trilha(void) {
+  if (detIdx < 0 || detIdx >= st.n) return 0;
+  const char *ch = st.e[detIdx].chave;
+  return cqd_trilha_buscar(ch) || caca_por_chave(ch) >= 0;
 }
 
 static GfxRect r_filme_card(int m) {
-  float x = MG + (float)m * RAIL_STEP - jdetScrollX;
-  return em(x, JDET_RAIL_Y, RAIL_CARD_W, 304.0f);
+  return (GfxRect){72 + m * RAIL_STEP - jdetScrollX, 420, RAIL_CARD_W, RAIL_CARD_H};
 }
 
-static int montar(Item *it) {
-  int n = 0, i;
-  if (view == V_DET) {
-    poe(it, &n, B_FECHAR, r_fechar());
-    if (detIdx >= 0 && detIdx < st.n &&
-        (cqd_trilha_buscar(st.e[detIdx].chave) || caca_por_chave(st.e[detIdx].chave) >= 0))
-      poe(it, &n, B_DET_TRILHA, r_trilha());
-    return n;
-  }
-  if (view == V_JDET) {
-    int swIds[8]; GfxRect swRs[8]; int nSw = 0;
-    poe(it, &n, B_VOLTAR, r_voltar());
-    poe(it, &n, B_DET_VER, r_jdet_ver());
-    layout_jdet_switches(swIds, swRs, &nSw);
-    for (i = 0; i < nSw; i++) poe(it, &n, swIds[i], swRs[i]);
-    poe(it, &n, B_FIL_ORDEM, r_fil_ordem());
-    poe(it, &n, B_FIL_FALTA, r_fil_falta());
-    float clipL = ox + MG, clipR = ox + MG + largura;
-    for (i = 0; i < jdetNMap && n < MAX_ITENS; i++) {
-      GfxRect r = r_filme_card(i);
-      float x0 = r.x < clipL ? clipL : r.x;
-      float x1 = (r.x + r.w) > clipR ? clipR : (r.x + r.w);
-      if (x1 <= x0) continue;
-      r.x = x0;
-      r.w = x1 - x0;
-      if (r.w >= 44.0f) poe(it, &n, B_FILME0 + i, r);
-    }
-    return n;
-  }
-  if (view == V_HUB && hubSub == HUB_JORNADAS && modalNova) {
-    int nt = caca_n_trilhas();
-    int visM = nt - modalOff;
-    if (visM > MODAL_LINHAS) visM = MODAL_LINHAS;
-    poe(it, &n, B_MOD_FECHAR, r_mod_fechar());
-    for (i = 0; i < visM; i++) poe(it, &n, B_MOD_ITEM0 + i, r_mod_item(i));
-    return n;
-  }
+static GfxRect r_sug(int i) {
+  if (!caca_n()) return (GfxRect){72 + i * 592, 360, 568, 412};
+  return (GfxRect){96 + i * 584, 756, 560, 144};
+}
 
-  poe(it, &n, B_VOLTAR, r_voltar());
-  if (view == V_HUB) {
-    poe(it, &n, T_HUB_JOR, r_hub_seg(HUB_JORNADAS));
-    poe(it, &n, T_HUB_CONQ, r_hub_seg(HUB_CONQUISTAS));
-    if (hubSub == HUB_JORNADAS) {
-      int cn = caca_n();
-      if (cn > 1) {
-        poe(it, &n, B_JOR_ANT, r_jor_ant());
-        poe(it, &n, B_JOR_PROX, r_jor_prox());
-      }
-      poe(it, &n, B_JOR_CACAR, r_jor_cacar());
-      poe(it, &n, B_JOR_NOVA, r_jor_nova());
-      if (cn > 0) {
-        CacaInfo cur;
-        int fix = caca_info(jorIdx, &cur) && (cur.flags & CACA_F_FILEIRA);
-        poe(it, &n, B_JOR_VER, r_jor_ver());
-        poe(it, &n, B_JOR_HOME, r_jor_home(fix));
-        poe(it, &n, B_JOR_DET, r_jor_det(fix));
-        poe(it, &n, B_JOR_LATERAL, r_jor_lateral());
-      } else {
-        poe(it, &n, B_JOR_COMECAR, r_jor_comecar());
-      }
-      for (i = 0; i < nSug && i < 3; i++) poe(it, &n, B_SUG0 + i, r_sug(i));
-      return n;
-    }
+static GfxRect r_card(int i) {
+  return (GfxRect){72 + i % colunas * 446, 476 + (i / colunas - topo) * 264, 438, 252};
+}
 
+static GfxRect r_tecla(int i) {
+  if (i < ESPACO) return (GfxRect){96 + i % 7 * 90, 232 + i / 7 * 90, 78, 78};
+  if (i == ESPACO) return (GfxRect){96, 592, 250, 78};
+  return (GfxRect){358 + (i - APAGAR) * 172, 592, 160, 78};
+}
+
+static GfxRect r_pessoa(int i) {
+  return (GfxRect){816, 196 + i * 132, 1032, 120};
+}
+static GfxRect r_modal(int i) {
+  return (GfxRect){568, 249 + i * 94, 784, 88};
+}
+static GfxRect r_familia(int i) {
+  return (GfxRect){72 + i % 3 * 592, 184 + i / 3 * 420, 568, 396};
+}
+
+static const char *rotulo(int id, const CacaInfo *ci) {
+  switch (id) {
+    case B_SW_HOME: return i18n("Fixar na Home");
+    case B_JOR_HOME: return i18n(ci->flags & CACA_F_FILEIRA ? "Na Home" : "Fixar na Home");
+    case B_SW_COL: return i18n(ci->flags & CACA_F_COLECAO ? "Coleção na Home" : "Criar coleção");
+    case B_SW_AMIGOS: return i18n(ci->flags & CACA_F_PRIVADA ? "Privado" : "Amigos veem");
+    case B_SW_DOC: return i18n("+ Documentários");
+    case B_SW_CURTA: return i18n("+ Curtas");
+    case B_SW_PARAR: return i18n("Parar");
+    case B_FIL_ORDEM: return i18n("Ordem de lançamento");
+    case B_FIL_FALTA: return i18n("Só o que falta");
+    case B_JOR_DET: return i18n("Detalhes");
+    case B_JOR_CACAR: return i18n("Caçar pessoa");
+    case B_JOR_NOVA: return i18n("Nova trilha ou coleção");
+    case B_FAMS: return i18n("Todas as famílias");
+    case B_ORDEM: return i18n(ordem ? "Mais perto" : "Por nível");
+    case B_FECHAR: return i18n("Fechar");
+    case B_DET_TRILHA: return i18n("Ir para a jornada");
+    case B_PAPEL_DIR: return i18n("Diretor");
+    case B_PAPEL_ATOR: return i18n("Atuação");
+    case B_RETOMAR: {
+      int c = cand_retomar();
+      return i18n(c >= 0 && st.e[c].vistos ? "Continuar" : "Começar");
+    }
+    default: return "";
+  }
+}
+
+static void assistir(char *s, size_t tam) {
+  CacaFilme f;
+  if (caca_proximo_filme(jorIdx, &f) >= 0 && f.titulo[0])
+    snprintf(s, tam, i18n("Assistir %s"), f.titulo);
+  else
+    snprintf(s, tam, "%s", i18n("Assistir"));
+}
+
+static float largura(TxtEstilo est, const char *s) {
+  TXT_INI();
+  float w = txt_largura(est, s) * gfx_escala_txt();
+  TXT_FIM();
+  return w;
+}
+
+static int montar_hub(Item *it) {
+  int n = 0;
+  poe(it, &n, T_HUB_JOR, (GfxRect){100, 136, 163, 48});
+  poe(it, &n, T_HUB_CONQ, (GfxRect){267, 136, 258, 48});
+  if (hubSub == HUB_JORNADAS) {
+    int cn = caca_n();
+    poe(it, &n, B_JOR_CACAR, (GfxRect){1252, 132, 220, PILULA_H});
+    poe(it, &n, B_JOR_NOVA, (GfxRect){1484, 132, 320, PILULA_H});
+    if (cn) {
+      float x = 360;
+      if (tem_proximo()) {
+        char s[256];
+        assistir(s, sizeof s);
+        float w = fminf(largura(PAPEL(BODY_L), s) + 92, 412);
+        poe(it, &n, B_JOR_VER, (GfxRect){x, 536, w, PILULA_H});
+        x += w + 12;
+      }
+      poe(it, &n, B_JOR_HOME, (GfxRect){x, 536, 218, PILULA_H});
+      poe(it, &n, B_JOR_DET, (GfxRect){x + 230, 536, 178, PILULA_H});
+      if (cn > 1) poe(it, &n, B_JOR_LATERAL, (GfxRect){1256, 512, 308, 96});
+      if (jorIdx > 0) poe(it, &n, B_JOR_ANT, (GfxRect){1586, 536, 56, PILULA_H});
+      if (jorIdx + 1 < cn) poe(it, &n, B_JOR_PROX, (GfxRect){1699, 536, 56, PILULA_H});
+    }
+    for (int i = 0; i < nSug; i++)
+      poe(it, &n, B_SUG0 + i, r_sug(i));
+  } else {
+    poe(it, &n, B_FAMS, (GfxRect){1553, 132, 210, PILULA_H});
     if (!ajustes_conquistas()) return n;
-    poe(it, &n, B_FAMS, r_fams());
-    for (i = 0; i < A_N; i++) poe(it, &n, T_ABA0 + i, r_aba(i));
-    poe(it, &n, B_ORDEM, r_ordem());
-    for (i = 0; i < nvis; i++) if (card_visivel(i)) poe(it, &n, C_CARD0 + i, r_card(i));
-    if (cand_retomar() >= 0) poe(it, &n, B_RETOMAR, r_retomar_btn());
-    for (i = 0; i < CQD_DECADAS; i++) poe(it, &n, B_DEC0 + i, r_decada_btn(i));
-  } else if (view == V_FAM) {
-    for (i = 0; i < CQ_FAM_N; i++) poe(it, &n, F_CARD0 + i, r_famcard(i));
+    float x = 96;
+    for (int i = 0; i < A_N; i++) {
+      float w = fminf(260, largura(PAPEL(BODY_L), i18n(tabs[i])) + 84);
+      poe(it, &n, T_ABA0 + i, (GfxRect){x, 228, w, PILULA_H});
+      x += w + 12;
+    }
+    poe(it, &n, B_ORDEM, (GfxRect){1662, 228, 162, PILULA_H});
+    if (nvis && retomar_ligado()) poe(it, &n, B_RETOMAR, (GfxRect){1568, 356, 228, PILULA_H});
+    for (int i = topo * colunas; i < nvis && i < (topo + linhasVis) * colunas; i++)
+      poe(it, &n, C_CARD0 + i, r_card(i));
   }
   return n;
 }
 
+static int montar(Item *it) {
+  int n = 0;
+  CacaInfo ci = {0};
+  caca_info(jorIdx, &ci);
+  if (view == V_BUSCA) {
+    if (escolhida.tmdb) {
+      poe(it, &n, B_PAPEL_DIR, (GfxRect){668, 532, 280, PILULA_H});
+      poe(it, &n, B_PAPEL_ATOR, (GfxRect){972, 532, 280, PILULA_H});
+      return n;
+    }
+    for (int i = 0; i < N_TECLAS; i++)
+      poe(it, &n, B_TECLA0 + i, r_tecla(i));
+    for (int i = 0; i < nPessoas; i++)
+      poe(it, &n, B_PESSOA0 + i, r_pessoa(i));
+    return n;
+  }
+  if (view == V_DET) {
+    poe(it, &n, tem_trilha() ? B_DET_TRILHA : B_FECHAR, (GfxRect){720, 752, 268, PILULA_H});
+    return n;
+  }
+  if (view == V_FAM) {
+    for (int i = 0; i < CQ_FAM_N; i++)
+      poe(it, &n, F_CARD0 + i, r_familia(i));
+    return n;
+  }
+  if (view == V_JDET) {
+    int pessoa = ci.tipo == CACA_DIRECAO || ci.tipo == CACA_ATUACAO;
+    int ids[] = {B_SW_HOME, B_SW_COL, B_SW_AMIGOS, B_SW_DOC, B_SW_CURTA, B_SW_PARAR};
+    float x = 96;
+    for (int i = 0; i < 6; i++) {
+      int id = ids[i];
+      if (!pessoa && (id == B_SW_DOC || id == B_SW_CURTA)) continue;
+      float w = largura(PAPEL(BODY_L), rotulo(id, &ci)) + (id == B_SW_PARAR ? 86 : 144);
+      w = fminf(w, id == B_SW_PARAR ? 160 : pessoa ? 300 : 440);
+      poe(it, &n, id, (GfxRect){x, 236, w, PILULA_H});
+      x += w + 12;
+    }
+    float ordemW = fminf(340, largura(PAPEL(BODY_L), rotulo(B_FIL_ORDEM, &ci)) + 44);
+    float faltaW = fminf(340, largura(PAPEL(BODY_L), rotulo(B_FIL_FALTA, &ci)) + 44);
+    poe(it, &n, B_FIL_ORDEM, (GfxRect){96, 332, ordemW, 48});
+    poe(it, &n, B_FIL_FALTA, (GfxRect){108 + ordemW, 332, faltaW, 48});
+    if (tem_proximo()) {
+      char s[256];
+      assistir(s, sizeof s);
+      float w = fminf(744, largura(PAPEL(BODY_L), s) + 92);
+      poe(it, &n, B_DET_VER, (GfxRect){1040, 600, w, PILULA_H});
+    }
+    for (int i = 0; i < jdetNMap; i++) {
+      GfxRect r = r_filme_card(i);
+      float fim = fminf(r.x + r.w, 72 + RAIL_W);
+      r.x = fmaxf(r.x, 72);
+      r.w = fim - r.x;
+      if (r.w >= 44) poe(it, &n, B_FILME0 + i, r);
+    }
+    return n;
+  }
+  if (modalNova) {
+    int nt = caca_n_trilhas();
+    if (layout_desktop_ativo())
+      poe(it, &n, B_FECHAR, (GfxRect){1200, 152, 152, PILULA_H});
+    for (int i = 0; i < MODAL_LINHAS && modalOff + i < nt; i++)
+      poe(it, &n, B_MOD_ITEM0 + i, r_modal(i));
+    return n;
+  }
+  return montar_hub(it);
+}
+
+static void chave_trilha(int i, char *dst, size_t tam) {
+  CacaTrilha t;
+  char k[96] = "";
+  if (caca_trilha(i, &t)) caca_chave(t.tipo, t.alvo, t.lista, k, sizeof k);
+  snprintf(dst, tam, "%s%s", !strncmp(k, "trilha:", 7) ? "" : "trilha:", k);
+}
+
+static void chave_item(int id, char *s, size_t tam) {
+  static const char *const filtros[] = {"todas", "ganhas", "andamento", "premios", "exploracao"};
+  static const char *const fixos[] = {
+      [T_HUB_JOR] = "hub:jornadas",      [T_HUB_CONQ] = "hub:conquistas", [B_JOR_CACAR] = "acao:cacar",
+      [B_JOR_NOVA] = "acao:nova-trilha", [B_FECHAR] = "conq:sair",        [B_ORDEM] = "conq:ordem",
+      [B_FAMS] = "conq:familias",        [B_RETOMAR] = "conq:retomar",    [B_PAPEL_DIR] = "papel:direcao",
+      [B_PAPEL_ATOR] = "papel:atuacao"};
+  static const char *const controles[] = {[B_JOR_VER] = "proximo",
+                                          [B_JOR_HOME] = "fixar",
+                                          [B_JOR_DET] = "detalhes",
+                                          [B_JOR_ANT] = "pagina-anterior",
+                                          [B_JOR_PROX] = "pagina-proxima",
+                                          [B_DET_VER] = "proximo",
+                                          [B_SW_HOME] = "interruptor:fixar",
+                                          [B_SW_COL] = "interruptor:lista",
+                                          [B_SW_DOC] = "interruptor:documentarios",
+                                          [B_SW_CURTA] = "interruptor:curtas",
+                                          [B_SW_AMIGOS] = "interruptor:visibilidade",
+                                          [B_SW_PARAR] = "parar",
+                                          [B_FIL_ORDEM] = "ordem",
+                                          [B_FIL_FALTA] = "falta"};
+  s[0] = 0;
+  if (id == B_JOR_LATERAL && caca_n() > 1) {
+    CacaInfo seguinte;
+    if (caca_info((jorIdx + 1) % caca_n(), &seguinte)) {
+      char chave[96];
+      caca_chave(seguinte.tipo, seguinte.alvo, seguinte.lista, chave, sizeof chave);
+      snprintf(s, tam, "jornada:%s/lateral", chave);
+    }
+  } else if (id > 0 && id <= B_PAPEL_ATOR && fixos[id])
+    snprintf(s, tam, "%s", fixos[id]);
+  else if (id > 0 && id <= B_FIL_FALTA && controles[id])
+    snprintf(s, tam, "jornada:%s/%s", chaveJornada, controles[id]);
+  else if (id >= T_ABA0 && id < T_ABA0 + A_N)
+    snprintf(s, tam, "conq:filtro:%s", filtros[id - T_ABA0]);
+  else if (id >= F_CARD0 && id < F_CARD0 + CQ_FAM_N)
+    snprintf(s, tam, "conq:familia:%s", familias[id - F_CARD0]);
+  else if (id >= B_SUG0 && id < B_SUG0 + nSug) {
+    const CqSugestao *sg = &sugs[id - B_SUG0];
+    snprintf(s, tam, "sugestao:%s", sg->lista[0] ? sg->lista : sg->chave);
+  } else if (id >= B_MOD_ITEM0 && id < B_MOD_ITEM0 + MODAL_LINHAS)
+    chave_trilha(modalOff + id - B_MOD_ITEM0, s, tam);
+  else if ((id >= C_CARD0 && id < C_CARD0 + nvis) || id == B_DET_TRILHA) {
+    int idx = id == B_DET_TRILHA ? detIdx : vis[id - C_CARD0];
+    if (idx < 0 || idx >= st.n) return;
+    const CqEntrada *e = &st.e[idx];
+    snprintf(s, tam, "conq:emblema:%s/%s%s", familias[e->familia], e->chave, id == B_DET_TRILHA ? "/ir" : "");
+  } else if (id >= B_FILME0 && id < B_FILME0 + jdetNMap) {
+    CacaFilme f;
+    if (!caca_filme(jorIdx, jdetMap[id - B_FILME0], &f)) return;
+    if (f.tmdb > 0)
+      snprintf(s, tam, "jornada:%s/filme:%ld", chaveJornada, f.tmdb);
+    else
+      snprintf(s, tam, "jornada:%s/filme:%s", chaveJornada, f.imdb);
+  } else if (id >= B_TECLA0 && id < B_TECLA0 + N_TECLAS) {
+    int i = id - B_TECLA0;
+    if (i < ESPACO)
+      snprintf(s, tam, "busca:tecla:%c", letras[i]);
+    else
+      snprintf(s, tam, "busca:tecla:%s", i == ESPACO ? "espaco" : i == APAGAR ? "apagar" : "limpar");
+  } else if (id >= B_PESSOA0 && id < B_PESSOA0 + nPessoas)
+    snprintf(s, tam, "pessoa:%ld", resultados[id - B_PESSOA0].tmdb);
+}
+
+static void guardar_foco(void) {
+  CacaInfo ci;
+  chaveJornada[0] = 0;
+  if (caca_info(jorIdx, &ci)) caca_chave(ci.tipo, ci.alvo, ci.lista, chaveJornada, sizeof chaveJornada);
+  chave_item(foco, chaveFoco, sizeof chaveFoco);
+}
+
+const char *conquistas_foco_chave(void) {
+  return aberto ? chaveFoco : "";
+}
+
+static int recuperar(int inicio, int quantidade, int padrao) {
+  char chave[sizeof chaveFoco];
+  for (int i = 0; i < quantidade; i++) {
+    chave_item(inicio + i, chave, sizeof chave);
+    if (chave[0] && !strcmp(chave, chaveFoco)) return inicio + i;
+  }
+  return padrao;
+}
+
+static void atualizar_pessoas(void) {
+  invalidar_alvos();
+  gerBusca = spotpessoa_geracao();
+  estadoBusca = spotpessoa_n(consulta);
+  nPessoas = 0;
+  for (int i = 0; i < estadoBusca && nPessoas < SPP_MAX; i++) {
+    SpotPessoa p;
+    if (spotpessoa_item(consulta, i, &p) && p.tmdb > 0) resultados[nPessoas++] = p;
+  }
+  if (foco >= B_PESSOA0 && !escolhida.tmdb)
+    foco = recuperar(B_PESSOA0, nPessoas, nPessoas ? B_PESSOA0 : ultimaTecla);
+}
+
+static void digitar(const char *texto, int tecla) {
+  size_t n = strlen(consulta);
+  if (tecla == LIMPAR)
+    consulta[0] = 0;
+  else if (tecla == APAGAR)
+    busca_apagar_ultimo(consulta, n);
+  else if (texto && n + strlen(texto) < sizeof consulta)
+    strcpy(consulta + n, texto);
+  cheia = 0;
+  spotpessoa_pedir(consulta, SDL_GetTicks());
+  atualizar_pessoas();
+}
+
+static void mover_busca(int dx, int dy) {
+  if (escolhida.tmdb) {
+    if (dx) foco = dx > 0 ? B_PAPEL_ATOR : B_PAPEL_DIR;
+    return;
+  }
+  if (foco >= B_PESSOA0) {
+    if (dx < 0)
+      foco = ultimaTecla;
+    else if (foco + dy >= B_PESSOA0 && foco + dy < B_PESSOA0 + nPessoas)
+      foco += dy;
+    return;
+  }
+  int i = foco - B_TECLA0;
+  int col = i % 7;
+  if (dx > 0 && (col == 6 || i == LIMPAR)) {
+    if (nPessoas) {
+      ultimaTecla = foco;
+      foco = B_PESSOA0;
+    }
+  } else if (dx && col + dx >= 0 && i + dx < N_TECLAS)
+    foco += dx;
+  else if (dy < 0 && i >= 7) {
+    // As três ações ocupam 3, 2 e 2 colunas. Subir retorna à letra central.
+    foco = B_TECLA0 + (i < ESPACO ? i - 7 : 22 + 2 * (i - ESPACO));
+  } else if (dy > 0 && i < ESPACO) {
+    int acao = col < 3 ? ESPACO : col < 5 ? APAGAR : LIMPAR;
+    foco = B_TECLA0 + (i < 21 ? i + 7 : acao);
+  }
+}
+
 int conquistas_teste_itens(int *ids, GfxRect *rs, int max) {
-  TXT_INI();
-  origem();
+  ESCALA_REAL_INI();
   Item it[MAX_ITENS];
   int n = montar(it), i;
   for (i = 0; i < n && i < max; i++) {
     float k = gfx_escala();
     ids[i] = it[i].id;
-    rs[i] = (GfxRect){ it[i].r.x * k, it[i].r.y * k, it[i].r.w * k, it[i].r.h * k };
+    rs[i] = (GfxRect){it[i].r.x * k, it[i].r.y * k, it[i].r.w * k, it[i].r.h * k};
   }
-  TXT_FIM();
+  ESCALA_REAL_FIM();
   return i;
 }
 
@@ -779,7 +964,7 @@ static void garantir_visivel(void) {
   if (foco >= C_CARD0 && foco < C_CARD0 + CQ_MAX) {
     int lin = (foco - C_CARD0) / colunas;
     if (lin < topo) topo = lin;
-    if (lin > topo + LINHAS_VISIVEIS - 1) topo = lin - (LINHAS_VISIVEIS - 1);
+    if (lin > topo + linhasVis - 1) topo = lin - (linhasVis - 1);
   }
 }
 
@@ -788,8 +973,12 @@ static void mover_geo(int dx, int dy) {
   int n = montar(it), i, cur = -1, melhor = -1;
   float cx, cy, bs = 1e9f;
   if (n <= 0) return;
-  for (i = 0; i < n; i++) if (it[i].id == foco) cur = i;
-  if (cur < 0) { foco = it[0].id; return; }
+  for (i = 0; i < n; i++)
+    if (it[i].id == foco) cur = i;
+  if (cur < 0) {
+    foco = it[0].id;
+    return;
+  }
   cx = it[cur].r.x + it[cur].r.w * 0.5f;
   cy = it[cur].r.y + it[cur].r.h * 0.5f;
   for (i = 0; i < n; i++) {
@@ -799,25 +988,43 @@ static void mover_geo(int dx, int dy) {
     ay = it[i].r.y + it[i].r.h * 0.5f - cy;
     along = ax * (float)dx + ay * (float)dy;
     cross = dx ? fabsf(ay) : fabsf(ax);
-    if (along < 1.0f) continue;
+    if (along < 1.0f || (dx && cross > (it[cur].r.h + it[i].r.h) * .5f)) continue;
     s = along + 3.0f * cross;
-    if (s < bs) { bs = s; melhor = i; }
+    if (s < bs) {
+      bs = s;
+      melhor = i;
+    }
   }
   if (melhor >= 0) foco = it[melhor].id;
 }
 
+static void ok(void);
+
 static void mover(int dx, int dy) {
-  if (view == V_DET) { mover_geo(dx, dy); return; }
+  if (view == V_BUSCA) {
+    mover_busca(dx, dy);
+    return;
+  }
+  if (view == V_DET) return;
+  if (view == V_HUB && !modalNova && ((foco == T_HUB_JOR && dx > 0) || (foco == T_HUB_CONQ && dx < 0))) {
+    foco = dx > 0 ? T_HUB_CONQ : T_HUB_JOR;
+    ok();
+    return;
+  }
 
   if (view == V_HUB && hubSub == HUB_JORNADAS && modalNova) {
     int nt = caca_n_trilhas();
     if (dy != 0 && foco >= B_MOD_ITEM0 && foco < B_MOD_ITEM0 + MODAL_LINHAS) {
       int rel = foco - B_MOD_ITEM0;
       int absIdx = modalOff + rel + dy;
-      if (absIdx < 0) { foco = B_MOD_FECHAR; return; }
-      if (absIdx >= nt) return;
-      if (absIdx < modalOff) modalOff = absIdx;
-      else if (absIdx >= modalOff + MODAL_LINHAS) modalOff = absIdx - MODAL_LINHAS + 1;
+      if (absIdx < 0 || absIdx >= nt) {
+        mover_geo(dx, dy);
+        return;
+      }
+      if (absIdx < modalOff)
+        modalOff = absIdx;
+      else if (absIdx >= modalOff + MODAL_LINHAS)
+        modalOff = absIdx - MODAL_LINHAS + 1;
       foco = B_MOD_ITEM0 + (absIdx - modalOff);
       return;
     }
@@ -825,6 +1032,11 @@ static void mover(int dx, int dy) {
     return;
   }
 
+  if (view == V_JDET && foco == B_DET_VER && dx < 0 && jdetNMap) {
+    foco = B_FILME0 + (jdetProxMapIdx >= 0 ? jdetProxMapIdx : 0);
+    garantir_rail_card_visivel(foco - B_FILME0);
+    return;
+  }
   if (view == V_JDET && foco >= B_FILME0 && dx != 0) {
     int cur = foco - B_FILME0;
     int nxt = cur + dx;
@@ -832,7 +1044,8 @@ static void mover(int dx, int dy) {
       foco = B_FILME0 + nxt;
       garantir_rail_card_visivel(nxt);
       if (ajustes_animacoes_reduzidas()) jdetScrollX = jdetScrollAlvo;
-    }
+    } else if (dx > 0 && tem_proximo())
+      foco = B_DET_VER;
     return;
   }
 
@@ -844,29 +1057,46 @@ static void mover(int dx, int dy) {
       if (ni < nvis) foco = C_CARD0 + ni;
       return;
     }
-    if (dy > 0 && lin >= topo + LINHAS_VISIVEIS - 1) {
+    if (dx) return;
+    if (dy > 0) {
       ni = i + colunas;
-      if (ni >= nvis) { if (lin < (nvis - 1) / colunas) ni = nvis - 1; else return; }
+      if (ni >= nvis) {
+        if (lin < (nvis - 1) / colunas)
+          ni = nvis - 1;
+        else
+          return;
+      }
       foco = C_CARD0 + ni;
       garantir_visivel();
       return;
     }
-    if (dy < 0 && lin > 0) { foco = C_CARD0 + i - colunas; garantir_visivel(); return; }
+    if (dy < 0 && lin > 0) {
+      foco = C_CARD0 + i - colunas;
+      garantir_visivel();
+      return;
+    }
   }
   mover_geo(dx, dy);
   garantir_visivel();
 }
 
-static void abrir_detalhe(int idx) { detIdx = idx; view = V_DET; foco = B_FECHAR; }
+static void abrir_detalhe(int idx) {
+  detIdx = idx;
+  snprintf(chaveDetalhe, sizeof chaveDetalhe, "%s", st.e[idx].chave);
+  view = V_DET;
+  foco = tem_trilha() ? B_DET_TRILHA : B_FECHAR;
+}
 
 static void abrir_detalhe_jornada(int idx) {
   int cn = caca_n();
   if (idx < 0 || idx >= cn) return;
+  origemJornada = view == V_BUSCA ? B_JOR_CACAR : foco;
+  snprintf(chaveOrigem, sizeof chaveOrigem, "%s", chaveJornada);
   jorIdx = idx;
   jdetSoFalta = 0;
   view = V_JDET;
   reconstruir_rail_jdet(1);
-  foco = B_DET_VER;
+  foco = jdetNMap ? B_FILME0 + (jdetProxMapIdx >= 0 ? jdetProxMapIdx : jdetNMap - 1) : B_SW_HOME;
 }
 
 static void iniciar_sugestao(int k) {
@@ -877,8 +1107,8 @@ static void iniciar_sugestao(int k) {
     jorIdx = novo;
     hubSub = HUB_JORNADAS;
     cqd_atualizar_local();
-    cqd_carregar(&st);
-    nSug = cqd_sugestoes_diario(sugs, 3);
+    carregar_emblemas();
+    carregar_sugestoes();
     jorRevUlt = caca_revisao();
     foco = B_JOR_DET;
   }
@@ -893,51 +1123,120 @@ static void iniciar_trilha_modal(int absIdx) {
     jorIdx = novo;
     hubSub = HUB_JORNADAS;
     cqd_atualizar_local();
-    cqd_carregar(&st);
-    nSug = cqd_sugestoes_diario(sugs, 3);
+    carregar_emblemas();
+    carregar_sugestoes();
     jorRevUlt = caca_revisao();
-    foco = B_JOR_VER;
+    foco = inicial_jornada();
   } else {
     foco = modalAntFoco ? modalAntFoco : B_JOR_NOVA;
   }
 }
 
 static void voltar(void) {
+  if (view == V_BUSCA) {
+    if (escolhida.tmdb) {
+      foco = ultimaTecla;
+      for (int i = 0; i < nPessoas; i++)
+        if (resultados[i].tmdb == escolhida.tmdb) foco = B_PESSOA0 + i;
+      escolhida.tmdb = 0;
+      cheia = 0;
+      return;
+    }
+    spotpessoa_pedir("", SDL_GetTicks());
+    view = V_HUB;
+    foco = B_JOR_CACAR;
+    return;
+  }
   if (view == V_DET) {
     int i;
     view = V_HUB;
     hubSub = HUB_CONQUISTAS;
     filtrar();
     foco = T_ABA0 + aba;
-    for (i = 0; i < nvis; i++) if (vis[i] == detIdx) { foco = C_CARD0 + i; garantir_visivel(); }
+    for (i = 0; i < nvis; i++)
+      if (!strcmp(st.e[vis[i]].chave, chaveDetalhe)) {
+        foco = C_CARD0 + i;
+        garantir_visivel();
+      }
   } else if (view == V_JDET) {
+    if (origemJornada == B_DET_TRILHA && detIdx >= 0 && detIdx < st.n) {
+      abrir_detalhe(detIdx);
+      return;
+    }
     view = V_HUB;
+    if (origemJornada == B_RETOMAR) {
+      hubSub = HUB_CONQUISTAS;
+      foco = nvis && retomar_ligado() ? B_RETOMAR : inicial_conquistas();
+      return;
+    }
     hubSub = HUB_JORNADAS;
-    nSug = cqd_sugestoes_diario(sugs, 3);
-    foco = caca_n() > 0 ? B_JOR_DET : (nSug > 0 ? B_JOR_COMECAR : B_JOR_CACAR);
+    carregar_sugestoes();
+    foco = origemJornada == B_JOR_CACAR || !caca_n() ? B_JOR_CACAR : B_JOR_DET;
+    if (origemJornada == B_JOR_LATERAL && caca_n() > 1) {
+      int anterior = caca_por_chave(chaveOrigem);
+      if (anterior >= 0 && (anterior + 1) % caca_n() == jorIdx) {
+        jorIdx = anterior;
+        foco = B_JOR_LATERAL;
+      }
+    }
   } else if (view == V_HUB && hubSub == HUB_JORNADAS && modalNova) {
     modalNova = 0;
     foco = modalAntFoco ? modalAntFoco : B_JOR_NOVA;
   } else if (view == V_FAM) {
-    view = V_HUB; hubSub = HUB_CONQUISTAS; foco = B_FAMS;
+    view = V_HUB;
+    hubSub = HUB_CONQUISTAS;
+    foco = B_FAMS;
   } else if (famF >= 0) {
-    famAnt = famF; famF = -1; aba = A_TODAS; topo = 0;
-    view = V_FAM; foco = F_CARD0 + famAnt;
+    famAnt = famF;
+    famF = -1;
+    aba = A_TODAS;
+    topo = 0;
+    filtrar();
+    view = V_FAM;
+    foco = F_CARD0 + famAnt;
   } else {
     aberto = 0;
   }
 }
 
 static void ok(void) {
+  invalidar_alvos();
+  if (view == V_BUSCA) {
+    if (escolhida.tmdb) {
+      int tipo = foco == B_PAPEL_DIR ? CACA_DIRECAO : CACA_ATUACAO;
+      int novo = caca_criar(tipo, escolhida.tmdb, "", escolhida.nome, escolhida.foto);
+      if (novo < 0) {
+        cheia = 1;
+        return;
+      }
+      escolhida.tmdb = 0;
+      spotpessoa_pedir("", SDL_GetTicks());
+      abrir_detalhe_jornada(novo);
+    } else if (foco >= B_PESSOA0 && foco < B_PESSOA0 + nPessoas) {
+      escolhida = resultados[foco - B_PESSOA0];
+      // caca_criar reencontra uma jornada existente pela chave de papel e pessoa.
+      foco = B_PAPEL_DIR;
+    } else if (foco >= B_TECLA0 && foco < B_TECLA0 + N_TECLAS) {
+      int i = foco - B_TECLA0;
+      char letra[2] = {i < ESPACO ? letras[i] : ' ', 0};
+      digitar(letra, i);
+    }
+    return;
+  }
   if (foco == B_DET_TRILHA && view == V_DET) {
     const char *ch = (detIdx >= 0 && detIdx < st.n) ? st.e[detIdx].chave : "";
     int cidx = caca_por_chave(ch);
-    if (cidx >= 0) { abrir_detalhe_jornada(cidx); return; }
+    if (cidx >= 0) {
+      abrir_detalhe_jornada(cidx);
+      return;
+    }
     conquistas_abrir_trilha(ch);
     return;
   }
-  if (view == V_DET) { voltar(); return; }
-  if (foco == B_VOLTAR) { voltar(); return; }
+  if (view == V_DET) {
+    voltar();
+    return;
+  }
 
   if (view == V_JDET) {
     if (foco == B_DET_VER) {
@@ -949,9 +1248,15 @@ static void ok(void) {
       }
       return;
     }
-    if (foco == B_SW_HOME) { caca_alternar(jorIdx, CACA_F_FILEIRA); return; }
-    if (foco == B_SW_COL)  { caca_alternar(jorIdx, CACA_F_COLECAO); return; }
-    if (foco == B_SW_DOC)  {
+    if (foco == B_SW_HOME) {
+      caca_alternar(jorIdx, CACA_F_FILEIRA);
+      return;
+    }
+    if (foco == B_SW_COL) {
+      caca_alternar(jorIdx, CACA_F_COLECAO);
+      return;
+    }
+    if (foco == B_SW_DOC) {
       caca_alternar_escopo(jorIdx, CACA_ESC_DOC);
       reconstruir_rail_jdet(1);
       return;
@@ -961,19 +1266,31 @@ static void ok(void) {
       reconstruir_rail_jdet(1);
       return;
     }
-    if (foco == B_SW_AMIGOS) { caca_alternar(jorIdx, CACA_F_PRIVADA); return; }
+    if (foco == B_SW_AMIGOS) {
+      caca_alternar(jorIdx, CACA_F_PRIVADA);
+      return;
+    }
     if (foco == B_SW_PARAR) {
       caca_parar(jorIdx);
       cqd_atualizar_local();
-      cqd_carregar(&st);
-      nSug = cqd_sugestoes_diario(sugs, 3);
+      carregar_emblemas();
+      carregar_sugestoes();
       if (jorIdx >= caca_n()) jorIdx = caca_n() > 0 ? caca_n() - 1 : 0;
-      view = V_HUB; hubSub = HUB_JORNADAS;
-      foco = caca_n() > 0 ? B_JOR_VER : (nSug > 0 ? B_JOR_COMECAR : B_JOR_CACAR);
+      view = V_HUB;
+      hubSub = HUB_JORNADAS;
+      foco = inicial_jornada();
       return;
     }
-    if (foco == B_FIL_ORDEM) { jdetSoFalta = 0; reconstruir_rail_jdet(1); return; }
-    if (foco == B_FIL_FALTA) { jdetSoFalta = 1; reconstruir_rail_jdet(1); return; }
+    if (foco == B_FIL_ORDEM) {
+      jdetSoFalta = 0;
+      reconstruir_rail_jdet(1);
+      return;
+    }
+    if (foco == B_FIL_FALTA) {
+      jdetSoFalta = 1;
+      reconstruir_rail_jdet(1);
+      return;
+    }
     if (foco >= B_FILME0) {
       int m = foco - B_FILME0;
       if (m >= 0 && m < jdetNMap) {
@@ -990,35 +1307,50 @@ static void ok(void) {
   }
 
   if (view == V_HUB && hubSub == HUB_JORNADAS && modalNova) {
-    if (foco == B_MOD_FECHAR) { modalNova = 0; foco = modalAntFoco ? modalAntFoco : B_JOR_NOVA; return; }
-    if (foco >= B_MOD_ITEM0 && foco < B_MOD_ITEM0 + MODAL_LINHAS) {
+    if (foco == B_FECHAR)
+      voltar();
+    else if (foco >= B_MOD_ITEM0 && foco < B_MOD_ITEM0 + MODAL_LINHAS)
       iniciar_trilha_modal(modalOff + (foco - B_MOD_ITEM0));
-      return;
-    }
     return;
   }
 
   if (foco == T_HUB_JOR) {
-    hubSub = HUB_JORNADAS; famF = -1;
-    nSug = cqd_sugestoes_diario(sugs, 3);
+    hubSub = HUB_JORNADAS;
+    famF = -1;
     if (jorIdx >= caca_n()) jorIdx = caca_n() > 0 ? caca_n() - 1 : 0;
     return;
   }
   if (foco == T_HUB_CONQ) {
     hubSub = HUB_CONQUISTAS;
-    cqd_atualizar_local(); cqd_carregar(&st); filtrar();
+    filtrar();
     return;
   }
 
   if (view == V_HUB && hubSub == HUB_JORNADAS) {
     int cn = caca_n();
-    if (foco == B_JOR_ANT && cn > 1) { jorIdx = (jorIdx + cn - 1) % cn; return; }
-    if (foco == B_JOR_PROX && cn > 1) { jorIdx = (jorIdx + 1) % cn; return; }
-    if (foco == B_JOR_CACAR) { pediuBusca = 1; conquistas_ocultar(); return; }
+    if (foco == B_JOR_ANT || foco == B_JOR_PROX) {
+      int idx = jorIdx + (foco == B_JOR_ANT ? -1 : 1);
+      if (idx >= 0 && idx < cn) jorIdx = idx;
+      if (jorIdx == 0)
+        foco = B_JOR_PROX;
+      else if (jorIdx == cn - 1)
+        foco = B_JOR_ANT;
+      return;
+    }
+    if (foco == B_JOR_CACAR) {
+      view = V_BUSCA;
+      escolhida.tmdb = 0;
+      foco = ultimaTecla = B_TECLA0;
+      digitar(NULL, LIMPAR);
+      return;
+    }
     if (foco == B_JOR_NOVA) {
       int nt = caca_n_trilhas();
-      modalAntFoco = B_JOR_NOVA; modalNova = 1; modalOff = 0;
-      foco = nt > 0 ? B_MOD_ITEM0 : B_MOD_FECHAR;
+      if (!nt) return;
+      modalAntFoco = B_JOR_NOVA;
+      modalNova = 1;
+      modalOff = 0;
+      foco = B_MOD_ITEM0;
       return;
     }
     if (foco == B_JOR_VER && cn > 0) {
@@ -1032,16 +1364,16 @@ static void ok(void) {
       }
       return;
     }
-    if (foco == B_JOR_HOME && cn > 0) { caca_alternar(jorIdx, CACA_F_FILEIRA); return; }
-    if (foco == B_JOR_DET && cn > 0) { abrir_detalhe_jornada(jorIdx); return; }
-    if (foco == B_JOR_LATERAL) {
-      if (cn > 1) { jorIdx = (jorIdx + 1) % cn; abrir_detalhe_jornada(jorIdx); }
-      else { pediuBusca = 1; conquistas_ocultar(); }
+    if (foco == B_JOR_HOME && cn > 0) {
+      caca_alternar(jorIdx, CACA_F_FILEIRA);
       return;
     }
-    if (foco == B_JOR_COMECAR) {
-      if (nSug > 0) iniciar_sugestao(0);
-      else { pediuBusca = 1; conquistas_ocultar(); }
+    if (foco == B_JOR_LATERAL && cn > 1) {
+      abrir_detalhe_jornada((jorIdx + 1) % cn);
+      return;
+    }
+    if (foco == B_JOR_DET && cn > 0) {
+      abrir_detalhe_jornada(jorIdx);
       return;
     }
     if (foco >= B_SUG0 && foco < B_SUG0 + nSug) {
@@ -1051,21 +1383,44 @@ static void ok(void) {
     return;
   }
 
-  if (foco == B_FAMS) { view = V_FAM; foco = F_CARD0; return; }
-  if (foco == B_ORDEM) { ordem = !ordem; topo = 0; return; }
+  if (foco == B_FAMS) {
+    view = V_FAM;
+    foco = F_CARD0;
+    return;
+  }
+  if (foco == B_ORDEM) {
+    ordem = !ordem;
+    topo = 0;
+    filtrar();
+    return;
+  }
   if (foco == B_RETOMAR) {
     int c = cand_retomar();
     if (c >= 0 && retomar_ligado()) {
       int ci = caca_por_chave(st.e[c].chave);
-      if (ci >= 0) abrir_detalhe_jornada(ci);
-      else conquistas_abrir_trilha(st.e[c].chave);
+      if (ci >= 0)
+        abrir_detalhe_jornada(ci);
+      else
+        conquistas_abrir_trilha(st.e[c].chave);
     }
     return;
   }
-  if (foco >= T_ABA0 && foco < T_ABA0 + A_N) { aba = foco - T_ABA0; topo = 0; filtrar(); return; }
-  if (foco >= B_DEC0 && foco < B_DEC0 + CQD_DECADAS) { mapaDecada = foco - B_DEC0; return; }
+  if (foco >= T_ABA0 && foco < T_ABA0 + A_N) {
+    aba = foco - T_ABA0;
+    topo = 0;
+    filtrar();
+    return;
+  }
   if (foco >= F_CARD0 && foco < F_CARD0 + CQ_FAM_N) {
-    famF = foco - F_CARD0; aba = A_TODAS; topo = 0; view = V_HUB; hubSub = HUB_CONQUISTAS;
+    if (!ajustes_conquistas()) {
+      voltar();
+      return;
+    }
+    famF = foco - F_CARD0;
+    aba = A_TODAS;
+    topo = 0;
+    view = V_HUB;
+    hubSub = HUB_CONQUISTAS;
     filtrar();
     foco = nvis ? C_CARD0 : T_ABA0;
     return;
@@ -1079,43 +1434,51 @@ static void ok(void) {
 void conquistas_abrir(void) {
   cqd_sincronizar_servidor();
   cqd_atualizar_local();
-  cqd_carregar(&st);
-  aberto = 1; view = V_HUB; hubSub = HUB_CONQUISTAS;
-  aba = A_TODAS; ordem = 0; famF = -1; topo = 0; detIdx = 0;
-  modalNova = 0; modalOff = 0; mapaDecada = -1;
+  carregar_emblemas();
+  invalidar_alvos();
+  aberto = 1;
+  detP = 0;
+  view = V_HUB;
+  aba = A_TODAS;
+  ordem = 0;
+  famF = -1;
+  topo = 0;
+  detIdx = 0;
+  modalNova = modalOff = 0;
   backPressionado = backVisto = 0;
-  nSug = cqd_sugestoes_diario(sugs, 3);
+  carregar_sugestoes();
   jorRevUlt = caca_revisao();
+  jorIdx = chaveJornada[0] ? caca_por_chave(chaveJornada) : 0;
+  if (jorIdx < 0 || jorIdx >= caca_n()) jorIdx = 0;
   filtrar();
-  foco = ajustes_conquistas() ? (nvis ? C_CARD0 : T_ABA0) : B_VOLTAR;
+  foco = hubSub == HUB_JORNADAS ? inicial_jornada() : inicial_conquistas();
+  guardar_foco();
   if (ajustes_animacoes_reduzidas()) entrada = 1.0f;
 }
 
 void conquistas_abrir_jornadas(int focoCaca) {
-  cqd_sincronizar_servidor();
-  cqd_atualizar_local();
-  cqd_carregar(&st);
-  aberto = 1; famF = -1; topo = 0; detIdx = 0; modalNova = 0; modalOff = 0;
-  backPressionado = backVisto = 0;
-  nSug = cqd_sugestoes_diario(sugs, 3);
-  jorRevUlt = caca_revisao();
-  filtrar();
+  hubSub = HUB_JORNADAS;
+  conquistas_abrir();
   if (focoCaca >= 0 && focoCaca < caca_n()) {
+    foco = B_JOR_DET;
     abrir_detalhe_jornada(focoCaca);
-  } else {
-    view = V_HUB;
-    hubSub = HUB_JORNADAS;
-    if (jorIdx >= caca_n()) jorIdx = 0;
-    if (caca_n() > 0) foco = B_JOR_VER;
-    else foco = nSug > 0 ? B_JOR_COMECAR : B_JOR_CACAR;
+    guardar_foco();
   }
-  if (ajustes_animacoes_reduzidas()) entrada = 1.0f;
 }
 
-void conquistas_ocultar(void) { aberto = 0; entrada = 0; modalNova = 0; }
+void conquistas_ocultar(void) {
+  aberto = 0;
+  entrada = 0;
+  modalNova = 0;
+}
+
+void conquistas_abrir_grade(void) {
+  hubSub = HUB_CONQUISTAS;
+  conquistas_abrir();
+}
 
 void conquistas_abrir_emblema(const char *chave) {
-  conquistas_abrir();
+  conquistas_abrir_grade();
   const CqEntrada *e = cqregra_buscar(&st, chave);
   if (!e) {
     const CqTrilha *tr = cqd_trilha_buscar(chave);
@@ -1124,6 +1487,7 @@ void conquistas_abrir_emblema(const char *chave) {
     e = cqregra_buscar(&st, chave);
   }
   if (e) abrir_detalhe((int)(e - st.e));
+  guardar_foco();
 }
 
 static int eh_voltar(const SDL_Event *e) {
@@ -1134,93 +1498,233 @@ static int eh_voltar(const SDL_Event *e) {
 
 static void conquistas_evento_(const SDL_Event *e) {
   Uint32 agora = SDL_GetTicks();
-  if (!aberto) { backPressionado = backVisto = 0; return; }
+  if (!aberto) {
+    backPressionado = backVisto = 0;
+    return;
+  }
   if (e->type == SDL_KEYUP && eh_voltar(e)) {
     if (backPressionado) backPressionado = 0;
     return;
   }
+  if (conquistas_editando_pessoa() && e->type == SDL_TEXTINPUT) {
+    digitar(e->text.text, -1);
+    return;
+  }
   if (e->type != SDL_KEYDOWN) return;
+  // No Linux, main.c converte Backspace em AC_BACK mas conserva a tecla fisica.
+  if (conquistas_editando_pessoa() && consulta[0] && e->key.keysym.scancode != NV_SCANCODE_BACK &&
+      (e->key.keysym.sym == SDLK_BACKSPACE || e->key.keysym.sym == SDLK_DELETE ||
+       (e->key.keysym.sym == SDLK_AC_BACK && e->key.keysym.scancode == SDL_SCANCODE_BACKSPACE))) {
+    digitar(NULL, APAGAR);
+    return;
+  }
   if (eh_voltar(e)) {
     if (e->key.repeat) return;
-    if (!backVisto) backVisto = 1;
-    else if (agora - backUltimo < BACK_DEBOUNCE_MS) return;
-    backPressionado = 1; backUltimo = agora; voltar();
+    if (!backVisto)
+      backVisto = 1;
+    else if (agora - backUltimo < BACK_DEBOUNCE_MS)
+      return;
+    backPressionado = 1;
+    backUltimo = agora;
+    voltar();
     return;
   }
   SDL_Keycode k = e->key.keysym.sym;
-  if (k == SDLK_LEFT)       mover(-1, 0);
-  else if (k == SDLK_RIGHT) mover( 1, 0);
-  else if (k == SDLK_UP)    mover( 0,-1);
-  else if (k == SDLK_DOWN)  mover( 0, 1);
+  if (k == SDLK_LEFT)
+    mover(-1, 0);
+  else if (k == SDLK_RIGHT)
+    mover(1, 0);
+  else if (k == SDLK_UP)
+    mover(0, -1);
+  else if (k == SDLK_DOWN)
+    mover(0, 1);
   else if (k == SDLK_TAB) {
     if (view == V_HUB && !modalNova) {
-      hubSub = (hubSub == HUB_JORNADAS) ? HUB_CONQUISTAS : HUB_JORNADAS;
-      if (hubSub == HUB_JORNADAS) {
-        nSug = cqd_sugestoes_diario(sugs, 3);
-        foco = caca_n() > 0 ? B_JOR_VER : (nSug > 0 ? B_JOR_COMECAR : B_JOR_CACAR);
-      } else {
-        filtrar();
-        foco = nvis ? C_CARD0 : T_ABA0;
+      foco = hubSub == HUB_JORNADAS ? T_HUB_CONQ : T_HUB_JOR;
+      ok();
+      foco = hubSub == HUB_JORNADAS ? inicial_jornada() : inicial_conquistas();
+      garantir_visivel();
+    }
+  } else if (!e->key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SELECT))
+    ok();
+}
+
+// Reaplica a identidade salva antes de a fila de rede substituir os dados.
+static void atualizar_dados(void) {
+  if (view == V_BUSCA && gerBusca != spotpessoa_geracao()) {
+    atualizar_pessoas();
+    guardar_foco();
+  }
+  if (jorRevUlt == caca_revisao()) {
+    if (view == V_HUB && hubSub == HUB_JORNADAS && revisaoPrevias != cat_revisao_itens() &&
+        SDL_GetTicks() - ultimaPrevia >= 500)
+      atualizar_previas();
+    return;
+  }
+  invalidar_alvos();
+  jorRevUlt = caca_revisao();
+  int idx = caca_por_chave(chaveJornada);
+  jorIdx = idx >= 0 ? idx : 0;
+  cqd_atualizar_local();
+  carregar_emblemas();
+  carregar_sugestoes();
+  filtrar();
+  if (chaveDetalhe[0]) {
+    const CqEntrada *e = cqregra_buscar(&st, chaveDetalhe);
+    detIdx = e ? (int)(e - st.e) : -1;
+  }
+  if (view == V_DET) {
+    if (detIdx < 0)
+      voltar();
+    else
+      foco = tem_trilha() ? B_DET_TRILHA : B_FECHAR;
+  } else if (view == V_JDET) {
+    if (idx < 0)
+      voltar();
+    else {
+      reconstruir_rail_jdet(0);
+      if (foco >= B_FILME0) {
+        foco = recuperar(B_FILME0, jdetNMap, jdetNMap ? B_FILME0 : B_SW_HOME);
+        if (foco >= B_FILME0) garantir_rail_card_visivel(foco - B_FILME0);
+      } else if (foco == B_DET_VER && !tem_proximo())
+        foco = B_SW_HOME;
+    }
+  } else if (modalNova) {
+    int nt = caca_n_trilhas();
+    int pos = 0;
+    for (int i = 0; i < nt; i++) {
+      char key[128];
+      chave_trilha(i, key, sizeof key);
+      if (!strcmp(key, chaveFoco)) {
+        pos = i;
+        break;
       }
     }
-  } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SELECT) ok();
+    if (!nt)
+      voltar();
+    else if (foco != B_FECHAR) {
+      if (pos < modalOff) modalOff = pos;
+      if (pos >= modalOff + MODAL_LINHAS) modalOff = pos - MODAL_LINHAS + 1;
+      foco = B_MOD_ITEM0 + pos - modalOff;
+    }
+  } else if (view == V_HUB) {
+    if (foco >= C_CARD0)
+      foco = recuperar(C_CARD0, nvis, inicial_conquistas());
+    else if (foco >= B_SUG0 && foco < B_SUG0 + 3)
+      foco = recuperar(B_SUG0, nSug, inicial_jornada());
+    else if (foco == B_RETOMAR && (!nvis || !retomar_ligado()))
+      foco = inicial_conquistas();
+    else if (foco == B_JOR_VER && (idx < 0 || !tem_proximo()))
+      foco = inicial_jornada();
+    else if ((foco == B_JOR_DET || foco == B_JOR_HOME) && idx < 0)
+      foco = inicial_jornada();
+    else if (foco == B_JOR_LATERAL) {
+      char chave[sizeof chaveFoco];
+      chave_item(foco, chave, sizeof chave);
+      if (strcmp(chave, chaveFoco)) foco = inicial_jornada();
+    } else if ((foco == B_JOR_ANT && !jorIdx) || (foco == B_JOR_PROX && jorIdx + 1 >= caca_n()))
+      foco = inicial_jornada();
+    garantir_visivel();
+  }
+  guardar_foco();
 }
 
-// ------------------------------------------------------------------ desenho helpers
-static void cor_hex(Tinta t, float *r, float *g, float *b) {
-  *r = (float)t.r / 255.0f; *g = (float)t.g / 255.0f; *b = (float)t.b / 255.0f;
+void conquistas_evento(const SDL_Event *e) {
+  if (!aberto) return;
+  atualizar_dados();
+  if (e->type == SDL_KEYDOWN) invalidar_alvos();
+  conquistas_evento_(e);
+  guardar_foco();
 }
 
-static void texto(TxtEstilo est, const char *s, float x, float y, float maxW, Tinta t, float a) {
-  TxtLinha l = txt_linha_corta(est, s, t.r, t.g, t.b, 255, maxW);
-  txt_desenhar_alpha(l, x, y, a);
+static void pt_foco(int id, int revisao) {
+  if (!aberto) return;
+  atualizar_dados();
+  if (revisao != versaoAlvos) return;
+  foco = id;
+  guardar_foco();
 }
 
-static void texto_dir(TxtEstilo est, const char *s, float xDir, float y, float maxW, Tinta t, float a) {
-  TxtLinha l = txt_linha_corta(est, s, t.r, t.g, t.b, 255, maxW);
-  txt_desenhar_alpha(l, xDir - (float)l.w, y, a);
+static void pt_ativar(int id, int revisao) {
+  if (!aberto) return;
+  atualizar_dados();
+  if (revisao != versaoAlvos) return;
+  foco = id;
+  ok();
+  guardar_foco();
 }
 
-static float bloco(TxtEstilo est, const char *s, Tinta t, float x, float y, float w, float lead, float a, int maxL) {
-  return txt_bloco_corta(est, s, t.r, t.g, t.b, x, y, w, lead, a, maxL);
+static float canal(Tinta t, int shift) {
+  return ((t >> shift) & 255) / 255.0f;
 }
 
-static void pt_foco(int id, int nada) { (void)nada; foco = id; }
-static void pt_ativar(int id, int nada) { (void)nada; foco = id; ok(); }
-
-static void alvo(GfxRect r, int id) {
-  if (aberto && (view != V_DET || id == B_FECHAR || id == B_DET_TRILHA))
-    ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, pt_ativar, id, 0);
+static void cor(GfxRect r, float raio, Tinta t, float a) {
+  gfx_cor(r, raio / fminf(r.w, r.h), canal(t, 24), canal(t, 16), canal(t, 8), canal(t, 0) * a);
 }
 
-static void superficie(GfxRect r, float raioPx, float f, float a, Tinta *pri, Tinta *sec) {
-  plrui_material_plano(r, raioPx, a);
-  plrui_linha_foco(r, raioPx, f * a);
-  if (pri) *pri = PRI;
-  if (sec) *sec = SEC;
+static void texto(TxtEstilo est, const char *s, float x, float y, float w, Tinta t, float a) {
+  TxtLinha l = t21_texto_linha(est, s, t >> 24, (t >> 16) & 255, (t >> 8) & 255, 255, w);
+  t21_texto_desenhar(l, x, y, a * canal(t, 0));
 }
 
-static void pilula(GfxRect r, const char *s, const char *ic, float foc, int sel, int apagada, float a) {
-  Tinta pri = PRI;
-  if (sel) {
-    gfx_vidro_pilula_cheia(r, T21_R_PILL, foc, apagada ? a * 0.45f : a);
-    plrui_linha_foco(r, T21_R_PILL, foc * a);
+static void centro(TxtEstilo est, const char *s, GfxRect r, Tinta t, float a) {
+  TxtLinha l = t21_texto_linha(est, s, t >> 24, (t >> 16) & 255, (t >> 8) & 255, 255, r.w - 12);
+  t21_texto_desenhar(l, r.x + (r.w - l.w) * .5f, r.y + (r.h - l.h) * .5f, a * canal(t, 0));
+}
+
+static void corpo(const char *s, float x, float y, float w, float a) {
+  float escala = gfx_escala_txt();
+  TXT_INI();
+  txt_bloco_corta(PAPEL(BODY), s, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, x / escala, y / escala, w / escala, 30,
+                  a * .88f, 4);
+  TXT_FIM();
+}
+
+static void linha_foco(GfxRect r, int id, float a) {
+  if (qf(id) > 0) cor(r, 24, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, qf(id) * a);
+}
+
+static Tinta capsula(GfxRect r, int id, int sel, float a) {
+  float f = qf(id), rr, gg, bb;
+  int vidro = ajustes_vidro();
+  if (id >= B_SW_HOME && id <= B_SW_AMIGOS && f > 0) {
+    cor(r, r.h / 2, vidro ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a);
+    return PRI;
+  }
+  if (!sel && (id == B_FIL_FALTA || id == B_FIL_ORDEM) && f <= 0) return SEC;
+  if (sel)
+    cor(r, r.h / 2, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
+  else if (id == B_SW_PARAR)
+    cor(r, r.h / 2, NV_C_STATUS_RED_TINT, a);
+  else if (id >= B_TECLA0 && id < B_TECLA0 + N_TECLAS)
+    cor(r, r.h / 2, vidro ? NV_C_GLASS_KEY : NV_C_SOLID_KEY, a);
+  else if (id != T_HUB_JOR && id != T_HUB_CONQ && id != B_FIL_FALTA && id != B_FIL_ORDEM &&
+           !(id >= T_ABA0 && id < T_ABA0 + A_N)) {
+    cor(r, r.h / 2, vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+    if (vidro) gfx_vidro_aro(r, .5f, 1, 1, 1, 1, .09f * a);
+  }
+  if (f <= 0) return id == B_SW_PARAR ? NV_C_STATUS_RED : PRI;
+  float tinta = ajustes_acento_tinta(&rr, &gg, &bb);
+  gfx_cor(r, T21_R_PILL, rr, gg, bb, f * a);
+  return f > .5f && tinta < .5f ? NV_C_GLASS_TINTA : NV_C_ACCENT_INK;
+}
+
+static void foto(GfxRect r, const char *url, float raio, float a) {
+  GLuint t = url && *url ? tex_obter_larg(url, r.w) : 0;
+  if (t) {
+    gfx_tex_aspect_atual = tex_aspecto(url);
+    GfxModo modo = raio * 2 == r.h && r.h == r.w ? GFX_AVATAR : GFX_ARTE_M6;
+    gfx_rect(r, t, modo, 0, 0, 0, raio / r.h, 1, 1, 1, a);
+    gfx_tex_aspect_atual = 0;
   } else {
-    superficie(r, T21_R_PILL, foc, apagada ? a * 0.45f : a, &pri, NULL);
+    cor(r, raio, NV_C_SOLID_INFO, a);
+    gfx_luz_canto(r, raio / fminf(r.w, r.h), r.w / 2, 0, r.h, 1, 1, 1, .12f * a);
   }
-  Tinta tc = apagada ? MUDO : pri;
-  float x = r.x + PILULA_PAD;
-  if (ic) {
-    gfx_icone((GfxRect){ x, r.y + (r.h - ICONE) * 0.5f, ICONE, ICONE }, ic,
-              1.0f, 1.0f, 1.0f, (apagada ? 0.55f : 0.90f) * a);
-    x += ICONE + 10.0f;
-  }
-  float maxW = r.x + r.w - x - 12.0f;
-  texto(TXT_V2_SEG, s, x, r.y + (r.h - 28.0f) * 0.5f, maxW > 20.0f ? maxW : 20.0f, tc, a);
 }
-
 static char dirArteCq[256];
-void conquistas_arte_dir(const char *d) { snprintf(dirArteCq, sizeof dirArteCq, "%s", d && d[0] ? d : "."); }
+void conquistas_arte_dir(const char *d) {
+  snprintf(dirArteCq, sizeof dirArteCq, "%s", d && d[0] ? d : ".");
+}
 
 static int objeto3d(GfxRect q, const CqEntrada *e, float a) {
   char f[48], p[320];
@@ -1235,819 +1739,736 @@ static int objeto3d(GfxRect q, const CqEntrada *e, float a) {
 }
 
 static void cadeado(GfxRect q, float a) {
-  gfx_icone((GfxRect){ q.x + q.w * .27f, q.y + q.h * .27f, q.w * .46f, q.h * .46f },
-            "aj_lock", .72f, .74f, .80f, a);
+  gfx_icone((GfxRect){q.x + q.w * .27f, q.y + q.h * .27f, q.w * .46f, q.h * .46f}, "aj_lock", .72f, .74f,
+            .80f, a);
 }
 
-static void emblema(float x, float y, float lado, int fam, int estado, float a) {
-  float r, g, b;
-  int f = (fam >= 0 && fam < CQ_FAM_N) ? fam : 0;
-  GfxRect q = { x, y, lado, lado };
-  cor_hex(COR_FAM[f], &r, &g, &b);
-  if (estado == 2) {
-    gfx_cor(q, 0.32f, 0.106f, 0.11f, 0.129f, a);
-    cadeado(q, a);
+static void emblema(float x, float y, float lado, const CqEntrada *e, float a) {
+  GfxRect r = {x, y, lado, lado};
+  cor(r, lado / 2, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_CHIP, a);
+  if (e->nivel <= 0) {
+    cadeado(r, a);
     return;
   }
-  if (estado == 1) { r = 0.30f; g = 0.32f; b = 0.36f; }
-  gfx_cor(q, 0.32f, r, g, b, a);
-  gfx_icone((GfxRect){ x + lado * 0.27f, y + lado * 0.27f, lado * 0.46f, lado * 0.46f }, ICO_FAM[f],
-            1, 1, 1, (estado ? 0.65f : 1.0f) * a);
+  CqTinta corObjeto = cqarte_tinta(e->chave, e->familia, e->nivel);
+  float cr = corObjeto.r / 255.f, cg = corObjeto.g / 255.f, cb = corObjeto.b / 255.f;
+  gfx_luz_canto(r, .5f, lado * .38f, lado * .24f, lado, cr, cg, cb, .56f * a);
+  gfx_vidro_aro(r, .5f, 1, cr, cg, cb, .5f * a);
+  float d = lado * .025f;
+  GfxRect q = {x + d, y + d, lado - 2 * d, lado - 2 * d};
+  if (!objeto3d(q, e, a))
+    gfx_icone((GfxRect){x + lado * .32f, y + lado * .32f, lado * .36f, lado * .36f}, ICO_FAM[e->familia], 1,
+              1, 1, a);
 }
 
-static void emblema_e(float x, float y, float lado, const CqEntrada *e, float a) {
-  if (!objeto3d((GfxRect){ x, y, lado, lado }, e, a))
-    emblema(x, y, lado, e->familia, e->nivel >= 1 ? 0 : 1, a);
-}
-
-static void desenha_regua_5(float x, float y, float w, int nivel, Tinta acento, float a) {
-  float r, g, b, step = w / 4.0f;
-  int i;
-  cor_hex(acento, &r, &g, &b);
-  gfx_cor((GfxRect){ x + 12.0f, y + 11.0f, w - 24.0f, 3.0f }, 0.5f, 1, 1, 1, 0.14f * a);
-  if (nivel >= 2) {
-    float fw = (float)(nivel > CQ_NIVEIS ? CQ_NIVEIS - 1 : nivel - 1) * step;
-    if (fw > w - 24.0f) fw = w - 24.0f;
-    gfx_cor((GfxRect){ x + 12.0f, y + 11.0f, fw, 3.0f }, 0.5f, r, g, b, 0.85f * a);
-  }
-  for (i = 0; i < CQ_NIVEIS; i++) {
-    int feito = i < nivel;
-    float cx = x + 12.0f + (float)i * step;
-    GfxRect dot = { cx - 10.0f, y + 2.0f, 20.0f, 20.0f };
-    if (feito) gfx_cor(dot, 1.0f, r, g, b, a);
-    else       gfx_cor(dot, 1.0f, 0.20f, 0.22f, 0.27f, a);
-    if (i == 0)
-      texto(TXT_V2_18, i18n(PASSOS_REGUA[i]), x, y + 28.0f, step * 0.9f, feito ? PRI : MUDO, a);
-    else if (i == CQ_NIVEIS - 1)
-      texto_dir(TXT_V2_18, i18n(PASSOS_REGUA[i]), x + w, y + 28.0f, step * 0.95f, feito ? PRI : MUDO, a);
-    else {
-      TxtLinha l = txt_linha_corta(TXT_V2_18, i18n(PASSOS_REGUA[i]),
-                                   feito ? PRI.r : MUDO.r, feito ? PRI.g : MUDO.g,
-                                   feito ? PRI.b : MUDO.b, 255, step * 0.9f);
-      txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, y + 28.0f, a);
-    }
-  }
-}
-
-static void desenha_backdrop_vidro(GfxRect r, const CacaFilme *prox, float a) {
-  CatItem tmp;
-  GLuint bt = 0;
-  int cidx;
-  if (!prox || !prox->imdb[0]) return;
-  cidx = cat_indice_por_imdb(prox->imdb);
-  if (cidx >= 0 && cat_item(cidx)) tmp = *cat_item(cidx);
+static void relogio(float direita, float y, int aviso, float a) {
+  if (!ajustes_relogio_ligado()) return;
+  char hora[32];
+  plrilha_hora_atual(hora, sizeof hora);
+  if (!aviso)
+    cor((GfxRect){direita - 165, y, 165, 58}, 29, ajustes_vidro() ? NV_C_GLASS_ISLAND : NV_C_GLASS_SOLID, a);
+  centro(PAPEL(BODY_L), hora, (GfxRect){direita - 160, y, 92, 58}, PRI, a);
+  cor((GfxRect){direita - 69, y + 19, 1, 20}, 0, NV_C_GLASS_DIVIDER, a);
+  const ContaPerfil *p = perfis_item_ativo();
+  GfxRect av = {direita - 54, y + 10, 38, 38};
+  if (p && p->avatarUrl[0])
+    foto(av, p->avatarUrl, 19, a);
   else {
-    memset(&tmp, 0, sizeof tmp);
-    snprintf(tmp.imdb, sizeof tmp.imdb, "%s", prox->imdb);
+    cor(av, 19, NV_C_PROFILE_1, a);
+    if (p && p->nome[0]) {
+      char inicial[5] = {0};
+      int n = 1;
+      while (n < 4 && (p->nome[n] & 0xc0) == 0x80)
+        n++;
+      memcpy(inicial, p->nome, n);
+      centro(PAPEL(MIN), inicial, av, PRI, a);
+    } else
+      gfx_icone((GfxRect){av.x + 8, av.y + 8, 22, 22}, "aj_user", 1, 1, 1, a);
   }
-  arte_metahub_preencher(&tmp);
-  if (tmp.backdrop[0]) bt = tex_obter_larg(tmp.backdrop, r.w);
-  if (!bt && prox->poster[0]) bt = tex_obter_larg(prox->poster, r.w * 0.5f);
-  if (!bt) return;
-  GfxRecorteAnt ant = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
-  gfx_rect(r, bt, GFX_CARD, 0, T21_R_CARD, 0, 0.0f, 1, 1, 1, 0.16f * a);
-  gfx_cor(r, T21_R_CARD, 0.07f, 0.08f, 0.11f, 0.55f * a);
-  gfx_recorte_voltar(ant);
 }
 
-static const char *const CATEGORIA[][3] = {
-  {"director","Diretor",NULL}, {"actor","Atuação",NULL}, {"decade","Década",NULL}, {"genre","Gênero",NULL},
-  {"noir","Gênero","Film noir"}, {"fantasy","Gênero","Fantasia"}, {"horror","Gênero","Terror"},
-  {"saga","Saga",NULL}, {"studio","Estúdio",NULL}, {"top250","Mais votados",NULL}, {"country","País",NULL},
-  {"language","Idioma",NULL}, {"community","Comunidade",NULL}, {"list","Lista",NULL}, {"award","Prêmio",NULL},
-  {"palm","Palma de Ouro",NULL}, {"season","Temporada",NULL}, {"movement","Movimento",NULL},
-};
-
-static void categoria(const CqEntrada *e, char *b, size_t n, float w) {
-  const char *o = cqarte_objeto(e->chave, e->familia), *g = FAM[e->familia].nome, *sub = NULL;
-  for (size_t i = 0; i < sizeof CATEGORIA / sizeof CATEGORIA[0]; i++)
-    if (!strcmp(CATEGORIA[i][0], o)) { g = CATEGORIA[i][1]; sub = CATEGORIA[i][2]; }
-  if (sub) snprintf(b, n, "%s · %s", i18n(g), i18n(sub));
-  else snprintf(b, n, "%s", i18n(g));
-  if (sub && plrui_kicker(b, -1, 0, 0, 0, 0, 0) > w) snprintf(b, n, "%s", i18n(sub));
-}
-
-static void kicker_card(const CqEntrada *e, float x, float y, float w, float a) {
-  char b[96];
-  categoria(e, b, sizeof b, w);
-  plrui_kicker(b, x, y, MUDO.r, MUDO.g, MUDO.b, a);
-}
-
-static const char *nome_nivel_arte(int nivel) {
-  return i18n(nivel <= 0 ? "A conquistar" : nivel == 1 ? "Bronze" : nivel <= 3 ? "Prata" : "Ouro");
-}
-
-static const char *nome_faixa(int f) {
-  static const char *n[4] = { "Comum", "Incomum", "Rara", "Raríssima" };
-  return i18n(n[f < 0 ? 0 : f > 3 ? 3 : f]);
-}
-
-static int raridade_txt(const char *chave, char *dst, size_t n) {
-  int pm = cqd_raridade(chave);
-  if (pm < 0) return 0;
-  if (pm < 10) snprintf(dst, n, i18n("%s · menos de 1%%"), nome_faixa(cqregra_faixa(pm)));
-  else snprintf(dst, n, i18n("%s · %d%%"), nome_faixa(cqregra_faixa(pm)), pm / 10);
-  return 1;
-}
-
-static void cabecalho(float a, const char *kick, const char *titulo) {
-  texto(TXT_V2_KICK, kick, MG + ox, ANC(104.0f) + oy, 900.0f, MUDO, a);
-  texto(TXT_NOV_TITULO, titulo, MG + ox, ANC(132.0f) + oy, 980.0f, PRI, a);
-}
-
-// ------------------------------------------------------------ cartas & hub
-static void cartao(GfxRect r, const CqEntrada *e, int idx, float a) {
-  float f = qf(C_CARD0 + idx), fr, fg, fb;
-  Tinta p, s, mudo;
-  char b[96];
-  superficie(r, T21_R_CARD, f, a, &p, &s);
-  mudo = MUDO;
-  emblema_e(r.x + 20.0f, r.y + 42.0f, 118.0f, e, a);
-  float x = r.x + 154.0f, w = CARD_W - 172.0f;
-  kicker_card(e, x, r.y + 24.0f, w, a);
-  bloco(TXT_ILHA_NOME_L, i18n(e->nome), p, x, r.y + 48.0f, w, 28.0f, a, 2);
-  if (e->nivel >= 1) snprintf(b, sizeof b, i18n("%s · Nível %d"), i18n(PASSOS_REGUA[e->nivel - 1]), e->nivel);
-  else               snprintf(b, sizeof b, "%s", i18n("A conquistar"));
-  bloco(TXT_ILHA_SUB_L, b, s, x, r.y + 108.0f, w, 24.0f, a, 2);
-
-  float barW = CARD_W - 40.0f;
-  float frac = e->total > 0 ? fminf(1.0f, (float)e->vistos / (float)e->total) : (e->nivel >= 1 ? 1.0f : 0.0f);
-  cor_hex(COR_FAM[e->familia], &fr, &fg, &fb);
-  plrui_trilho((GfxRect){ r.x + 20.0f, r.y + CARD_H - 42.0f, barW, 4.0f }, frac, fr, fg, fb, a);
+static void regua(float x, float y, int nivel, float a) {
+  cor((GfxRect){x + 8, y + 6, 744, 3}, 1, NV_C_GLASS_SEG_ON, a);
+  // No primeiro passo o trilho já indica progresso até a metade da jornada.
+  if (nivel > 0) {
+    float feito = nivel == 1 ? 112 : (nivel - 1) * 186;
+    cor((GfxRect){x + 8, y + 6, feito, 3}, 1, PRI, a);
+  }
   for (int i = 0; i < CQ_NIVEIS; i++) {
-    int feito = i < e->nivel;
-    GfxRect dot = { r.x + 20.0f + (float)i * 18.0f, r.y + CARD_H - 28.0f, 12.0f, 12.0f };
-    if (feito) gfx_cor(dot, 1.0f, fr, fg, fb, a);
-    else       gfx_cor(dot, 1.0f, 0.24f, 0.26f, 0.30f, a);
-  }
-  if (e->total > 0) {
-    snprintf(b, sizeof b, i18n("%d de %d"), e->vistos, e->total);
-    texto_dir(TXT_ILHA_SUB, b, r.x + CARD_W - 20.0f, r.y + CARD_H - 32.0f,
-              barW - CQ_NIVEIS * 18.0f - 10.0f, mudo, a);
-  } else {
-    texto_dir(TXT_ILHA_SUB, e->nivel >= 1 ? i18n("Ganho") : "", r.x + CARD_W - 20.0f,
-              r.y + CARD_H - 32.0f, barW - 100.0f, mudo, a);
+    float cx = x + 8 + i * 186;
+    cor((GfxRect){cx - 7, y, 14, 14}, 7, i < nivel ? PRI : NV_C_SOLID_SEG_ON, a);
+    const char *s = i18n(PASSOS_REGUA[i]);
+    float tx = fminf(x + 760 - largura(PAPEL(CAPTION), s), fmaxf(x, cx - 32));
+    texto(PAPEL(CAPTION), s, tx, y + 26, 156, i < nivel ? PRI : SEC, a);
   }
 }
 
-static void retomar_card(float a) {
-  int c = cand_retomar(), ligado = retomar_ligado();
-  GfxRect p = r_retomar_card();
-  superficie(p, T21_R_CARD, 0, a, NULL, NULL);
-  plrui_kicker(i18n("Retomar"), p.x + 20.0f, p.y + 18.0f, MUDO.r, MUDO.g, MUDO.b, a);
-  if (c < 0) {
-    bloco(TXT_V2_18, i18n("Quando você começar uma jornada ou trilha, ela aparece aqui."),
-          SEC, p.x + 20.0f, p.y + 56.0f, COL_W - 40.0f, 28.0f, a, 3);
-    return;
-  }
-  emblema_e(p.x + 20.0f, p.y + 54.0f, 104.0f, &st.e[c], a);
-  bloco(TXT_ILHA_NOME, i18n(st.e[c].nome), PRI, p.x + 140.0f, p.y + 56.0f,
-        COL_W - 160.0f, 28.0f, a, 2);
-  char b[64];
-  if (st.e[c].total > 0) snprintf(b, sizeof b, i18n("%d de %d vistos"), st.e[c].vistos, st.e[c].total);
-  else snprintf(b, sizeof b, i18n("Nível %d"), st.e[c].nivel);
-  texto(TXT_V2_18, b, p.x + 140.0f, p.y + 116.0f, COL_W - 160.0f, SEC, a);
-  float frac = st.e[c].total > 0 ? fminf(1.0f, (float)st.e[c].vistos / (float)st.e[c].total) : 0.0f;
-  float fr, fg, fb;
-  cor_hex(COR_FAM[st.e[c].familia], &fr, &fg, &fb);
-  plrui_trilho((GfxRect){ p.x + 140.0f, p.y + 152.0f, COL_W - 160.0f, 5.0f }, frac, fr, fg, fb, a);
-  GfxRect btn = r_retomar_btn();
-  pilula(btn, i18n(st.e[c].vistos > 0 ? "Continuar" : "Começar"), "aj_play",
-         qf(B_RETOMAR), 1, !ligado, a);
-  if (ligado) alvo(btn, B_RETOMAR);
+static void dados_jornada(CacaInfo *ci, CqEntrada *e) {
+  caca_info(jorIdx, ci);
+  caca_chave(ci->tipo, ci->alvo, ci->lista, e->chave, sizeof e->chave);
+  e->familia = fam_caca(ci->tipo, e->chave);
+  e->nivel = nivel_caca(ci);
 }
 
-static void mapa_card(float a) {
-  CqMapa m;
-  GfxRect p = r_mapa_card();
-  int d;
-  cqd_mapa(&m);
-  if (mapaDecada < 0 || mapaDecada >= CQD_DECADAS) {
-    mapaDecada = 0;
-    for (d = CQD_DECADAS - 1; d >= 0; d--) {
-      if (m.decadaQtd[d] > 0) { mapaDecada = d; break; }
-    }
+// A trilha local traz IMDb e ano antes da carga do catalogo e da filmografia.
+static void arte_filme(const CacaFilme *f, CatItem *arte) {
+  int idx = f->imdb[0] ? cat_indice_por_imdb(f->imdb) : -1;
+  const CatItem *c = idx >= 0 ? cat_item(idx) : NULL;
+  if (c)
+    *arte = *c;
+  else {
+    memset(arte, 0, sizeof *arte);
+    snprintf(arte->imdb, sizeof arte->imdb, "%s", f->imdb);
   }
-
-  superficie(p, T21_R_CARD, 0, a, NULL, NULL);
-  texto(TXT_ILHA_NOME, i18n("Seu Mapa de Descobertas"), p.x + 22.0f, p.y + 18.0f,
-        COL_W - 44.0f, PRI, a);
-
-  for (d = 0; d < CQD_DECADAS; d++) {
-    GfxRect br = r_decada_btn(d);
-    float f = qf(B_DEC0 + d);
-    int sel = (d == mapaDecada);
-    int qtd = m.decadaQtd[d];
-    float cr = 0.16f, cg = 0.18f, cb = 0.22f, ca = 0.65f;
-    if (qtd > 0) {
-      float t = qtd >= 6 ? 1.0f : (float)qtd / 6.0f;
-      cr = 0.14f + 0.06f * t;
-      cg = 0.34f + 0.34f * t;
-      cb = 0.34f + 0.32f * t;
-      ca = 0.85f;
-    }
-    if (sel) gfx_cor(br, 10.0f, cr + 0.08f, cg + 0.10f, cb + 0.10f, a);
-    else     gfx_cor(br, 10.0f, cr, cg, cb, ca * a);
-    if (f > 0.01f || sel)
-      gfx_vidro_aro(br, 10.0f, sel ? 2.0f : 1.5f, 0.95f, 0.95f, 0.95f,
-                    (f > 0.01f ? 0.85f : 0.45f) * a);
-
-    char decLbl[12];
-    snprintf(decLbl, sizeof decLbl, "%d", CQD_DECADA_INI + d * 10);
-    TxtLinha l = txt_linha(TXT_V2_18, decLbl,
-                           (qtd > 0 || sel) ? PRI.r : MUDO.r,
-                           (qtd > 0 || sel) ? PRI.g : MUDO.g,
-                           (qtd > 0 || sel) ? PRI.b : MUDO.b, 255);
-    txt_desenhar_alpha(l, br.x + (br.w - (float)l.w) * 0.5f, br.y + 11.0f, a);
-    alvo(br, B_DEC0 + d);
-  }
-
-  float infoY = p.y + 186.0f;
-  if (!m.ok) {
-    bloco(TXT_V2_18,
-          i18n("Assista filmes do seu Diário para mapear décadas, países e idiomas."),
-          SEC, p.x + 22.0f, infoY, COL_W - 44.0f, 26.0f, a, 3);
-  } else {
-    int anoSel = CQD_DECADA_INI + mapaDecada * 10;
-    int qSel = m.decadaQtd[mapaDecada];
-    char cab[96];
-    if (qSel == 1) snprintf(cab, sizeof cab, i18n("%ds · %d título"), anoSel, qSel);
-    else           snprintf(cab, sizeof cab, i18n("%ds · %d títulos"), anoSel, qSel);
-    texto(TXT_ILHA_SUB, cab, p.x + 22.0f, infoY, COL_W - 44.0f, PRI, a);
-    if (m.decadaEx[mapaDecada][0][0]) {
-      char ex[144];
-      if (m.decadaEx[mapaDecada][1][0])
-        snprintf(ex, sizeof ex, "%s · %s", m.decadaEx[mapaDecada][0], m.decadaEx[mapaDecada][1]);
-      else
-        snprintf(ex, sizeof ex, "%s", m.decadaEx[mapaDecada][0]);
-      bloco(TXT_V2_18, ex, SEC, p.x + 22.0f, infoY + 30.0f, COL_W - 44.0f, 24.0f, a, 2);
-    } else if (qSel == 0) {
-      texto(TXT_V2_18, i18n("Nenhum filme visto nesta década ainda."),
-            p.x + 22.0f, infoY + 30.0f, COL_W - 44.0f, MUDO, a);
-    }
-  }
-
-  static const char *const rot[3] = { "décadas", "países", "idiomas" };
-  int val[3] = { m.decadas, m.paises, m.idiomas };
-  float statY = p.y + p.h - 102.0f;
-  gfx_cor((GfxRect){ p.x + 22.0f, statY - 12.0f, COL_W - 44.0f, 1.0f }, 0, 1, 1, 1, 0.12f * a);
-  for (int i = 0; i < 3; i++) {
-    float sx = p.x + 22.0f + (float)i * ((COL_W - 44.0f) / 3.0f);
-    char b[16];
-    snprintf(b, sizeof b, "%d", val[i]);
-    texto(TXT_ILHA_TITULO, b, sx, statY, 120.0f, m.ok ? PRI : MUDO, a);
-    texto(TXT_V2_18, i18n(rot[i]), sx, statY + 46.0f, 130.0f, SEC, a);
-  }
+  if (f->poster[0]) snprintf(arte->poster, sizeof arte->poster, "%s", f->poster);
+  arte_metahub_preencher(arte);
 }
 
-static void desenha_jornadas_hub(float a) {
-  int cn = caca_n(), i;
-  if (jorRevUlt != caca_revisao()) {
-    jorRevUlt = caca_revisao();
-    nSug = cqd_sugestoes_diario(sugs, 3);
-    cqd_atualizar_local();
-    cqd_carregar(&st);
-  }
-  if (cn > 0 && jorIdx >= cn) jorIdx = cn - 1;
+static const char *estado_lista(int estado) {
+  if (estado == CACA_ERRO) return i18n("Erro");
+  if (estado == CACA_CARREGANDO) return i18n("Carregando filmografia…");
+  return i18n("Nenhum título neste filtro");
+}
 
-  // Faixa de acoes ("Em andamento  < 1 / N >"  |  "+ Cacar pessoa" "+ Nova trilha / Colecao")
-  texto(TXT_ILHA_TITULO, i18n(cn > 0 ? "Em andamento" : "Pelo seu Diário"),
-        MG + ox, JOR_BAR_Y + oy + 8.0f, cn > 1 ? 218.0f : 560.0f, PRI, a);
-  if (cn > 1) {
-    GfxRect antR = r_jor_ant(), proxR = r_jor_prox();
-    char pag[36];
-    pilula(antR, "\xe2\x80\xb9", NULL, qf(B_JOR_ANT), 0, 0, a);
-    alvo(antR, B_JOR_ANT);
-    snprintf(pag, sizeof pag, "%d / %d", jorIdx + 1, cn);
-    texto(TXT_V2_18, pag, ox + MG + 300.0f, JOR_BAR_Y + oy + 14.0f, 64.0f, SEC, a);
-    pilula(proxR, "\xe2\x80\xba", NULL, qf(B_JOR_PROX), 0, 0, a);
-    alvo(proxR, B_JOR_PROX);
-  }
-  {
-    GfxRect rc = r_jor_cacar(), rn = r_jor_nova();
-    pilula(rc, i18n("+ Caçar pessoa"), NULL, qf(B_JOR_CACAR), 0, 0, a);
-    alvo(rc, B_JOR_CACAR);
-    pilula(rn, i18n("+ Nova trilha / Coleção"), NULL, qf(B_JOR_NOVA), 0, 0, a);
-    alvo(rn, B_JOR_NOVA);
-  }
-
-  // Hero principal (1+ ativas) ou Hero editorial (0 ativas)
-  if (cn > 0) {
-    CacaInfo ci;
-    CacaFilme prox;
-    int temProx = caca_proximo_filme(jorIdx, &prox) >= 0;
-    GfxRect mr = r_jor_main();
-    if (!caca_info(jorIdx, &ci)) memset(&ci, 0, sizeof ci);
-    if (temProx) desenha_backdrop_vidro(mr, &prox, a);
-    superficie(mr, T21_R_CARD, 0, a, NULL, NULL);
-
-    char chave[96];
-    caca_chave(ci.tipo, ci.alvo, ci.lista, chave, sizeof chave);
-    int nv = nivel_caca(&ci);
-    int fam = fam_caca(ci.tipo, chave);
-    CqEntrada eq;
-    memset(&eq, 0, sizeof eq);
-    snprintf(eq.chave, sizeof eq.chave, "%.80s", chave);
-    eq.familia = fam;
-    eq.nivel = nv;
-    emblema_e(mr.x + 34.0f, mr.y + 40.0f, 156.0f, &eq, a);
-    plrui_kicker(tipo_jornada_txt(ci.tipo), mr.x + 216.0f, mr.y + 32.0f,
-                 MUDO.r, MUDO.g, MUDO.b, a);
-    texto(TXT_NOV_TITULO, ci.nome[0] ? i18n(ci.nome) : chave,
-          mr.x + 216.0f, mr.y + 62.0f, mr.w - 252.0f, PRI, a);
-
-    char sub[128];
-    if (ci.total > 0)
-      snprintf(sub, sizeof sub, i18n("Nível %d · %d de %d títulos vistos"), nv, ci.vistos, ci.total);
-    else if (ci.estado == CACA_CARREGANDO)
-      snprintf(sub, sizeof sub, "%s", i18n("Carregando filmografia…"));
-    else
-      snprintf(sub, sizeof sub, i18n("Nível %d"), nv);
-    texto(TXT_V2_24, sub, mr.x + 216.0f, mr.y + 122.0f, mr.w - 252.0f, SEC, a);
-
-    desenha_regua_5(mr.x + 216.0f, mr.y + 178.0f, mr.w - 260.0f, nv, COR_FAM[fam], a);
-
-    if (temProx) {
-      int ano = prox.data > 1000 ? (int)(prox.data / 10000L) : 0;
-      char ptxt[180];
-      if (ano > 0) snprintf(ptxt, sizeof ptxt, i18n("Próximo a ver: %s (%d)"), prox.titulo, ano);
-      else         snprintf(ptxt, sizeof ptxt, i18n("Próximo a ver: %s"), prox.titulo);
-      texto(TXT_ILHA_NOME, ptxt, mr.x + 216.0f, mr.y + 258.0f, mr.w - 252.0f, PRI, a);
-    } else if (ci.total > 0 && ci.vistos >= ci.total) {
-      texto(TXT_ILHA_NOME, i18n("Todos os títulos vistos"),
-            mr.x + 216.0f, mr.y + 258.0f, mr.w - 252.0f, VERDE, a);
-    }
-
-    GfxRect bv = r_jor_ver(), bh = r_jor_home(ci.flags & CACA_F_FILEIRA), bd = r_jor_det(ci.flags & CACA_F_FILEIRA);
-    pilula(bv, i18n("Próximo a ver"), "aj_play", qf(B_JOR_VER), 1, !temProx, a);
-    alvo(bv, B_JOR_VER);
-    pilula(bh, i18n((ci.flags & CACA_F_FILEIRA) ? "Na Home" : "Fixar na Home"), "aj_pin",
-           qf(B_JOR_HOME), (ci.flags & CACA_F_FILEIRA) != 0, 0, a);
-    alvo(bh, B_JOR_HOME);
-    pilula(bd, i18n("Detalhes"), "aj_list-ordered", qf(B_JOR_DET), 0, 0, a);
-    alvo(bd, B_JOR_DET);
-
-    // Cartao lateral: proxima jornada ativa OU convite "Do seu Diario / Cacar pessoa"
-    GfxRect lr = r_jor_lateral();
-    superficie(lr, T21_R_CARD, qf(B_JOR_LATERAL), a, NULL, NULL);
-    if (cn > 1) {
-      int proxIdx = (jorIdx + 1) % cn;
-      CacaInfo nx;
-      if (caca_info(proxIdx, &nx)) {
-        char nch[96], nsub[96];
-        caca_chave(nx.tipo, nx.alvo, nx.lista, nch, sizeof nch);
-        CqEntrada ne = {0};
-        snprintf(ne.chave, sizeof ne.chave, "%.80s", nch);
-        ne.familia = fam_caca(nx.tipo, nch);
-        ne.nivel = nivel_caca(&nx);
-        plrui_kicker(i18n("A seguir"), lr.x + 24.0f, lr.y + 26.0f, MUDO.r, MUDO.g, MUDO.b, a);
-        emblema_e(lr.x + 24.0f, lr.y + 62.0f, 96.0f, &ne, a);
-        bloco(TXT_ILHA_TITULO, nx.nome[0] ? i18n(nx.nome) : nch, PRI,
-              lr.x + 136.0f, lr.y + 64.0f, lr.w - 160.0f, 32.0f, a, 2);
-        snprintf(nsub, sizeof nsub, i18n("%d de %d vistos"), nx.vistos, nx.total);
-        texto(TXT_V2_18, nsub, lr.x + 136.0f, lr.y + 134.0f, lr.w - 160.0f, SEC, a);
-        CacaFilme nf;
-        if (caca_proximo_filme(proxIdx, &nf) >= 0) {
-          char np[128];
-          snprintf(np, sizeof np, i18n("Próximo: %s"), nf.titulo);
-          bloco(TXT_V2_18, np, SEC, lr.x + 24.0f, lr.y + 206.0f, lr.w - 48.0f, 26.0f, a, 2);
-        }
-        texto(TXT_ILHA_SUB, i18n("Abrir jornada"), lr.x + 24.0f, lr.y + lr.h - 52.0f,
-              lr.w - 48.0f, PRI, a);
+static void heroi(float a) {
+  CacaInfo ci = {0};
+  CqEntrada e = {0};
+  CacaFilme pf = {0};
+  dados_jornada(&ci, &e);
+  int prox = caca_proximo_filme(jorIdx, &pf) >= 0;
+  GfxRect r = {96, 228, 1728, 420};
+  cor(r, 24, NV_C_GLASS_SOLID, a);
+  CatItem arte;
+  if (prox) arte_filme(&pf, &arte);
+  if (ajustes_vidro()) {
+    cor(r, 24, NV_C_GLASS_BG, a);
+    gfx_luz_canto(r, 24 / r.h, 820, -120, 1500, GFX_TOK_RGB(NV_C_GLASS_FG), .07f * a);
+    if (prox && !gfx_efeitos_minimos()) {
+      const char *url = arte.backdrop;
+      GLuint tex = url[0] ? tex_obter_larg(url, r.w) : 0;
+      if (!tex && arte.poster[0]) {
+        url = arte.poster;
+        tex = tex_obter_larg(url, r.w * .5f);
       }
-    } else {
-      plrui_kicker(i18n("Do seu Diário"), lr.x + 24.0f, lr.y + 28.0f, MUDO.r, MUDO.g, MUDO.b, a);
-      bloco(TXT_ILHA_TITULO, i18n("Quem vem a seguir?"), PRI,
-            lr.x + 24.0f, lr.y + 66.0f, lr.w - 48.0f, 36.0f, a, 2);
-      bloco(TXT_V2_18, i18n("Acompanhe a filmografia de um diretor ou atriz em ordem cronológica."),
-            SEC, lr.x + 24.0f, lr.y + 150.0f, lr.w - 48.0f, 28.0f, a, 3);
-      texto(TXT_ILHA_SUB, i18n("Caçar pessoa"), lr.x + 24.0f, lr.y + lr.h - 54.0f,
-            lr.w - 48.0f, PRI, a);
-    }
-    alvo(lr, B_JOR_LATERAL);
-  } else {
-    GfxRect mr = r_jor_main();
-    superficie(mr, T21_R_CARD, 0, a, NULL, NULL);
-    CqEntrada eq = {0};
-    if (nSug > 0) { snprintf(eq.chave, sizeof eq.chave, "%.80s", sugs[0].chave); eq.familia = sugs[0].familia; eq.nivel = sugs[0].vistos > 0 ? 1 : 0; }
-    else          { snprintf(eq.chave, sizeof eq.chave, "dir:0"); eq.familia = CQ_FAM_DIRETOR; eq.nivel = 0; }
-    emblema_e(mr.x + 40.0f, mr.y + 52.0f, 164.0f, &eq, a);
-    plrui_kicker(i18n("Pelo seu Diário"), mr.x + 232.0f, mr.y + 42.0f, MUDO.r, MUDO.g, MUDO.b, a);
-    texto(TXT_NOV_TITULO, nSug > 0 ? i18n(sugs[0].nome) : i18n("Comece uma nova jornada"),
-          mr.x + 232.0f, mr.y + 76.0f, mr.w - 280.0f, PRI, a);
-    if (nSug > 0) {
-      char sg[144];
-      if (sugs[0].total > 0)
-        snprintf(sg, sizeof sg, i18n("Você já viu %d de %d títulos desta jornada no seu Diário."),
-                 sugs[0].vistos, sugs[0].total);
-      else if (sugs[0].vistos > 0)
-        snprintf(sg, sizeof sg, i18n("%d títulos já vistos no seu Diário."), sugs[0].vistos);
-      else
-        snprintf(sg, sizeof sg, "%s", i18n("Acompanhe um título de cada vez, no seu ritmo."));
-      bloco(TXT_V2_24, sg, SEC, mr.x + 232.0f, mr.y + 150.0f, mr.w - 280.0f, 34.0f, a, 2);
-    } else {
-      bloco(TXT_V2_24, i18n("Escolha uma pessoa ou trilha curada para acompanhar seus filmes em ordem."),
-            SEC, mr.x + 232.0f, mr.y + 150.0f, mr.w - 280.0f, 34.0f, a, 2);
-    }
-    GfxRect bc = r_jor_comecar();
-    pilula(bc, i18n(nSug > 0 ? "Começar jornada" : "Caçar pessoa"), "aj_play",
-           qf(B_JOR_COMECAR), 1, 0, a);
-    alvo(bc, B_JOR_COMECAR);
-  }
-
-  // Fileira Sugestoes do Diario (ate 3 cards)
-  texto(TXT_ILHA_TITULO, i18n("Sugestões do Diário"), MG + ox, ANC(740.0f) + oy, 600.0f, PRI, a);
-  if (nSug == 0) {
-    texto(TXT_V2_18, i18n("Todas as trilhas sugeridas já estão em andamento."),
-          MG + ox, JOR_SUG_Y + oy + 20.0f, largura, MUDO, a);
-  }
-  for (i = 0; i < nSug && i < 3; i++) {
-    const CqSugestao *s = &sugs[i];
-    GfxRect sr = r_sug(i);
-    float f = qf(B_SUG0 + i);
-    Tinta p, sec;
-    superficie(sr, T21_R_CARD, f, a, &p, &sec);
-    CqEntrada eq = {0};
-    snprintf(eq.chave, sizeof eq.chave, "%s", s->chave);
-    eq.familia = s->familia;
-    eq.nivel = s->vistos > 0 ? 1 : 0;
-    emblema_e(sr.x + 20.0f, sr.y + 34.0f, 88.0f, &eq, a);
-    bloco(TXT_ILHA_NOME, i18n(s->nome), p, sr.x + 124.0f, sr.y + 28.0f, sr.w - 144.0f, 30.0f, a, 2);
-    char cnt[96];
-    if (s->total > 0) snprintf(cnt, sizeof cnt, i18n("%d de %d vistos no Diário"), s->vistos, s->total);
-    else if (s->vistos > 0) snprintf(cnt, sizeof cnt, i18n("%d vistos no Diário"), s->vistos);
-    else snprintf(cnt, sizeof cnt, "%s", i18n("Trilha curada"));
-    texto(TXT_V2_18, cnt, sr.x + 124.0f, sr.y + 104.0f, sr.w - 144.0f, sec, a);
-    texto(TXT_ILHA_SUB, i18n("Começar jornada"), sr.x + 124.0f, sr.y + sr.h - 44.0f,
-          sr.w - 144.0f, PRI, a);
-    alvo(sr, B_SUG0 + i);
-  }
-
-  if (modalNova) {
-    gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0, 0.04f, 0.05f, 0.07f, 0.72f * a);
-    GfxRect mr = em((largura - 960.0f) * 0.5f, (NV_TELA_H - MODAL_H) * 0.5f, 960.0f, MODAL_H);
-    plrui_material(mr, T21_R_SHEET, 1, a);
-    texto(TXT_ILHA_TITULO, i18n("Nova trilha ou coleção"), mr.x + 32.0f, mr.y + 34.0f, 640.0f, PRI, a);
-    GfxRect fc = r_mod_fechar();
-    pilula(fc, i18n("Fechar"), NULL, qf(B_MOD_FECHAR), 0, 0, a);
-    alvo(fc, B_MOD_FECHAR);
-    int nt = caca_n_trilhas();
-    int visM = nt - modalOff;
-    if (visM > MODAL_LINHAS) visM = MODAL_LINHAS;
-    for (i = 0; i < visM; i++) {
-      CacaTrilha ct;
-      GfxRect ir = r_mod_item(i);
-      if (!caca_trilha(modalOff + i, &ct)) continue;
-      superficie(ir, T21_R_ROW, qf(B_MOD_ITEM0 + i), a, NULL, NULL);
-      float kw = plrui_kicker(tipo_jornada_txt(ct.tipo), ir.x + 22.0f, ir.y + 24.0f, MUDO.r, MUDO.g, MUDO.b, a);
-      float nx = ir.x + fmaxf(192.0f, 22.0f + kw + 24.0f);
-      float nw = fmaxf(200.0f, (ir.x + ir.w - 140.0f) - nx);
-      texto(TXT_ILHA_NOME, i18n(ct.nome), nx, ir.y + 20.0f, nw, PRI, a);
-      texto_dir(TXT_ILHA_SUB, i18n("Começar"), ir.x + ir.w - 24.0f, ir.y + 22.0f, 160.0f, PRI, a);
-      alvo(ir, B_MOD_ITEM0 + i);
-    }
-  }
-}
-
-static void desenha_conquistas_hub(float a) {
-  int i;
-  if (!ajustes_conquistas()) {
-    GfxRect r = em(MG, GRADE_Y, largura, 220.0f);
-    superficie(r, T21_R_CARD, 0, a, NULL, NULL);
-    texto(TXT_ILHA_TITULO, i18n("Conquistas desligadas"), r.x + 40.0f, r.y + 44.0f, r.w - 80.0f, PRI, a);
-    bloco(TXT_V2_24,
-          i18n("Ligue em Ajustes › Conquistas para ver seus emblemas."),
-          SEC, r.x + 40.0f, r.y + 106.0f, r.w - 80.0f, 34.0f, a, 2);
-    return;
-  }
-
-  for (i = 0; i < A_N; i++) {
-    char b[16];
-    GfxRect ar = r_aba(i);
-    if (i) snprintf(b, sizeof b, "%d", contar(i));
-    pilula(ar, i18n(tabs[i]), NULL, qf(T_ABA0 + i), i == aba, 0, a);
-    if (i) texto_dir(TXT_ILHA_NUM, b, ar.x + ar.w - 14.0f, ar.y + 14.0f, 44.0f, SEC, a);
-    alvo(ar, T_ABA0 + i);
-  }
-  {
-    GfxRect ord = r_ordem();
-    pilula(ord, i18n(ordem ? "Mais perto" : "Por nível"), "aj_funnel", qf(B_ORDEM), 0, 0, a);
-    alvo(ord, B_ORDEM);
-  }
-
-  if (nvis == 0) {
-    GfxRect r = em(MG, GRADE_Y, gradeW, 380.0f);
-    superficie(r, T21_R_CARD, 0, a, NULL, NULL);
-    texto(TXT_ILHA_TITULO, i18n("Nenhum emblema neste filtro ainda"),
-          r.x + 40.0f, r.y + 140.0f, r.w - 80.0f, PRI, a);
-    texto(TXT_V2_18, i18n("Assista filmes ou comece uma jornada para desbloquear emblemas."),
-          r.x + 40.0f, r.y + 196.0f, r.w - 80.0f, SEC, a);
-  } else {
-    GfxRecorteAnt clip = gfx_recorte_dentro(ox + MG - 16.0f, oy + GRADE_Y - 16.0f,
-                                            gradeW + 32.0f, PASSO_Y * LINHAS_VISIVEIS + 24.0f);
-    for (i = 0; i < nvis; i++) {
-      GfxRect r = r_card(i);
-      float dy = (float)topo * PASSO_Y - scrollY;
-      r.y += dy;
-      if (r.y + r.h < oy + GRADE_Y - 24.0f || r.y > oy + GRADE_Y + PASSO_Y * LINHAS_VISIVEIS + 24.0f) continue;
-      if (card_visivel(i)) {
-        float e = ajustes_animacoes_reduzidas() ? 1.0f : revela_entra(1,
-          revela_onda_atraso(i % colunas, i / colunas - topo), 1u + (Uint32)(tempo * 1000.0f));
-        cartao(r, &st.e[vis[i]], i, a * e);
-        alvo(r, C_CARD0 + i);
+      GLuint fundo = tex ? gfx_desfocado_tela(tex, url, 32) : 0;
+      if (fundo) {
+        gfx_tex_aspect_atual = tex_aspecto(url);
+        gfx_rect(r, fundo, GFX_ARTE_M6, 0, 0, 0, 24 / r.h, 1, 1, 1, .09f * a);
+        gfx_tex_aspect_atual = 0;
       }
     }
-    gfx_recorte_voltar(clip);
+    gfx_vidro_aro(r, 24 / r.h, 1, 1, 1, 1, .14f * a);
   }
-
-  retomar_card(a);
-  mapa_card(a);
-}
-
-static void desenha_familias(float a) {
-  for (int i = 0; i < CQ_FAM_N; i++) {
-    GfxRect r = r_famcard(i);
-    Tinta p, s;
-    superficie(r, T21_R_CARD, qf(F_CARD0 + i), a, &p, &s);
-    Tinta mudo = MUDO;
-    emblema(r.x + 24.0f, r.y + 22.0f, 64.0f, i, 0, a);
-    texto(TXT_ILHA_NOME, i18n(FAM[i].nome), r.x + 104.0f, r.y + 22.0f, r.w - 128.0f, p, a);
-    texto(TXT_V2_18, i18n(FAM[i].lema), r.x + 104.0f, r.y + 56.0f, r.w - 128.0f, mudo, a);
-    gfx_cor((GfxRect){ r.x + 24.0f, r.y + 102.0f, r.w - 48.0f, 1.0f }, 0, 1, 1, 1, 0.09f * a);
-    for (int k = 0; k < 3; k++) {
-      const FamLinha *l = &FAM[i].l[k];
-      float y = r.y + 118.0f + (float)k * 52.0f, tw = r.w - 108.0f;
-      emblema(r.x + 24.0f, y, 42.0f, i, l->breve ? 2 : 0, a);
-      texto(TXT_ILHA_SUB, i18n(l->nome), r.x + 80.0f, y, tw, p, a);
-      texto(TXT_V2_18, i18n(l->desc), r.x + 80.0f, y + 24.0f, tw, s, a);
-    }
-    alvo(r, F_CARD0 + i);
-  }
-}
-
-static void desenha_detalhe(float a) {
-  if (detIdx < 0 || detIdx >= st.n) return;
-  const CqEntrada *e = &st.e[detIdx];
-  float p = anim_suave(detP), sc = 0.96f + 0.04f * p, cA = a * p;
-  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0, 0.055f, 0.06f, 0.07f, 0.72f * cA);
-  float w = fminf(920.0f, largura - 120.0f), h = 680.0f;
-  float x0 = ox + MG + (largura - w) * 0.5f, y0 = oy + (NV_TELA_H - h) * 0.5f;
-  gfx_transformar(x0 + w * 0.5f, y0 + h * 0.5f, sc, 0, 0);
-  GfxRect m = { x0, y0, w, h };
-  plrui_material(m, T21_R_SHEET, 1, cA);
-
-  float cx = x0 + 180.0f;
-  emblema_e(cx - 120.0f, y0 + (60.0f / sc), 240.0f, e, cA);
-  char b[160], rtxt[96];
-  categoria(e, b, sizeof b, 280.0f);
-  {
-    TxtLinha l = txt_linha_corta(TXT_V2_KICK, b, MUDO.r, MUDO.g, MUDO.b, 255, 280.0f);
-    txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, y0 + (322.0f / sc), cA);
-  }
-  snprintf(b, sizeof b, i18n("%s · Nível %d"), nome_nivel_arte(e->nivel), e->nivel);
-  {
-    TxtLinha l = txt_linha_corta(TXT_V2_24, b, SEC.r, SEC.g, SEC.b, 255, 280.0f);
-    txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, y0 + (354.0f / sc), cA);
-  }
-  if (raridade_txt(e->chave, rtxt, sizeof rtxt)) {
-    TxtLinha l = txt_linha_corta(TXT_V2_18, rtxt, MUDO.r, MUDO.g, MUDO.b, 255, 280.0f);
-    txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, y0 + (392.0f / sc), cA);
-  }
-
-  float rx = x0 + 340.0f, rw = w - 380.0f;
-  GfxRect fc = r_fechar();
-  pilula(fc, i18n("Fechar"), NULL, qf(B_FECHAR), 0, 0, cA);
-  alvo(fc, B_FECHAR);
-  texto(TXT_NOV_TITULO, i18n(e->nome), rx, y0 + (116.0f / sc), rw - 20.0f, PRI, cA);
-  if (e->total > 0) snprintf(b, sizeof b, i18n("%d de %d vistos"), e->vistos, e->total);
-  else snprintf(b, sizeof b, i18n("Nível %d"), e->nivel);
-  texto(TXT_V2_24, b, rx, y0 + (186.0f / sc), rw, SEC, cA);
-
-  float fr, fg, fb;
-  cor_hex(COR_FAM[e->familia], &fr, &fg, &fb);
-  for (int i = 0; i < CQ_NIVEIS; i++) {
-    int nv = i + 1, feito = e->nivel >= nv, alv = alvo_nivel(e, nv);
-    float yy = y0 + ((246.0f + (float)i * 60.0f) / sc);
-    GfxRect c = { rx, yy + 4.0f, 32.0f, 32.0f };
-    if (feito) gfx_cor(c, 1.0f, fr, fg, fb, cA);
-    else       gfx_cor(c, 1.0f, 0.22f, 0.24f, 0.28f, cA);
-    char nb[16]; snprintf(nb, sizeof nb, "%d", nv);
-    TxtLinha nl = txt_linha(TXT_V2_18, nb, feito ? 18 : SEC.r, feito ? 20 : SEC.g, feito ? 24 : SEC.b, 255);
-    txt_desenhar_alpha(nl, c.x + (32.0f - (float)nl.w) * 0.5f, c.y + (32.0f - (float)nl.h) * 0.5f, cA);
-    texto(TXT_ILHA_NOME, i18n(PASSOS_REGUA[i]), rx + 46.0f, yy + 2.0f, rw * 0.45f, PRI, cA);
-    char est[64];
-    if (feito) snprintf(est, sizeof est, "%s", i18n("Desbloqueado"));
-    else if (e->total > 0) snprintf(est, sizeof est, i18n("Faltam %d"), alv > e->vistos ? alv - e->vistos : 1);
-    else snprintf(est, sizeof est, "%s", i18n("Bloqueado"));
-    texto_dir(TXT_ILHA_SUB_L, est, rx + rw, yy + 6.0f, 180.0f, feito ? PRI : MUDO, cA);
-  }
-
-  if (cqd_trilha_buscar(e->chave) || caca_por_chave(e->chave) >= 0) {
-    GfxRect tr = r_trilha();
-    pilula(tr, i18n("Ir para a jornada"), "aj_play", qf(B_DET_TRILHA), 1, 0, cA);
-    alvo(tr, B_DET_TRILHA);
-  }
-  gfx_sem_transformar();
-}
-
-static void desenha_detalhe_jornada(float a) {
-  CacaInfo ci;
-  CacaFilme pf;
-  if (jorRevUlt != caca_revisao()) {
-    jorRevUlt = caca_revisao();
-    reconstruir_rail_jdet(0);
-  }
-  int temProx = caca_proximo_filme(jorIdx, &pf) >= 0;
-  if (!caca_info(jorIdx, &ci)) memset(&ci, 0, sizeof ci);
-  char chave[96], kick[128];
-  caca_chave(ci.tipo, ci.alvo, ci.lista, chave, sizeof chave);
-  snprintf(kick, sizeof kick, "< %s / %s", i18n("Jornadas"), tipo_jornada_txt(ci.tipo));
-  texto(TXT_V2_KICK, kick, ox + MG + 170.0f, oy + ANC(46.0f), 600.0f, MUDO, a);
-
-  GfxRect hr = em(MG, JDET_HERO_Y, largura, JDET_HERO_H);
-  if (temProx) desenha_backdrop_vidro(hr, &pf, a);
-  superficie(hr, T21_R_CARD, 0, a, NULL, NULL);
-
-  int nv = nivel_caca(&ci), fam = fam_caca(ci.tipo, chave);
-  CqEntrada eq = {0};
-  snprintf(eq.chave, sizeof eq.chave, "%.80s", chave);
-  eq.familia = fam; eq.nivel = nv;
-  emblema_e(hr.x + 32.0f, hr.y + 38.0f, 156.0f, &eq, a);
-  texto(TXT_NOV_TITULO, ci.nome[0] ? i18n(ci.nome) : chave,
-        hr.x + 216.0f, hr.y + 28.0f, hr.w - 252.0f, PRI, a);
-
-  char stxt[128];
-  if (ci.total > 0)
-    snprintf(stxt, sizeof stxt, i18n("Nível %d · %s · %d de %d vistos"),
-             nv, nv >= 1 ? i18n(PASSOS_REGUA[nv - 1]) : i18n("Em início"), ci.vistos, ci.total);
+  emblema(152, 284, 168, &e, a);
+  char s[256], nv[96];
+  snprintf(nv, sizeof nv, i18n("nível %d de %d"), e.nivel, CQ_NIVEIS);
+  if (e.nivel >= 4)
+    snprintf(s, sizeof s, "%s · %s · %s", tipo_jornada_txt(ci.tipo), nv, i18n(PASSOS_REGUA[e.nivel - 1]));
   else
-    snprintf(stxt, sizeof stxt, i18n("Nível %d · carregando lista"), nv);
-  texto(TXT_V2_24, stxt, hr.x + 216.0f, hr.y + 88.0f, hr.w - 252.0f, SEC, a);
-
-  desenha_regua_5(hr.x + 216.0f, hr.y + 138.0f, hr.w - 260.0f, nv, COR_FAM[fam], a);
-  texto(TXT_V2_18, i18n("Quase lá · 80% dos títulos ou só falta um"),
-        hr.x + 216.0f, hr.y + 206.0f, hr.w - 260.0f, MUDO, a);
-
-  GfxRect bv = r_jdet_ver();
-  char vLbl[160];
-  if (temProx) {
-    int ano = pf.data > 1000 ? (int)(pf.data / 10000L) : 0;
-    if (ano > 0) snprintf(vLbl, sizeof vLbl, i18n("Próximo a ver: %s (%d)"), pf.titulo, ano);
-    else snprintf(vLbl, sizeof vLbl, i18n("Próximo a ver: %s"), pf.titulo);
-  } else {
-    snprintf(vLbl, sizeof vLbl, "%s", i18n("Jornada concluída"));
+    snprintf(s, sizeof s, "%s · %s", tipo_jornada_txt(ci.tipo), nv);
+  texto(PAPEL(CAPTION), s, 360, 280, 820, SEC, a);
+  texto(PAPEL(DISPLAY), i18n(ci.nome), 360, 306, 830, PRI, a);
+  snprintf(s, sizeof s, i18n("%d de %d títulos vistos"), ci.vistos, ci.total);
+  texto(PAPEL(BODY), ci.estado == CACA_CARREGANDO ? i18n("Carregando filmografia…") : s, 360, 358, 820,
+        NV_C_GLASS_FG_88, a);
+  regua(360, 424, e.nivel, a);
+  cor((GfxRect){1222, 284, 1, 308}, 0, NV_C_GLASS_DIVIDER, a);
+  if (prox) {
+    texto(PAPEL(CAPTION), i18n("Próximo a ver"), 1276, 284, 492, SEC, a);
+    foto((GfxRect){1276, 317, 96, 144}, arte.poster, 12, a);
+    texto(PAPEL(TITLE), pf.titulo, 1392, 360, 384, PRI, a);
+    if (arte.meta[0])
+      texto(PAPEL(CAPTION), arte.meta, 1392, 398, 380, SEC, a);
+    else if (pf.data > 0) {
+      snprintf(s, sizeof s, "%ld", pf.data / 10000);
+      texto(PAPEL(CAPTION), s, 1392, 398, 380, SEC, a);
+    }
+  } else if (ci.total && ci.vistos == ci.total) {
+    gfx_icone((GfxRect){1276, 348, 32, 32}, "aj_circle-check", GFX_TOK_RGB(NV_C_GREEN), a);
+    texto(PAPEL(TITLE), i18n("Todos os títulos vistos"), 1276, 390, 510, PRI, a);
+    if (e.nivel < CQ_NIVEIS)
+      texto(PAPEL(CAPTION), i18n("Falta ver em ordem para o nível Em ordem"), 1276, 435, 500, SEC, a);
+  } else
+    corpo(estado_lista(ci.estado), 1276, 312, 472, a);
+  if (caca_n() > 1) {
+    snprintf(s, sizeof s, i18n("%d de %d"), jorIdx + 1, caca_n());
+    centro(PAPEL(CAPTION), s, (GfxRect){1637, 536, 68, 56}, SEC, a);
+    if (!jorIdx) {
+      cor((GfxRect){1586, 536, 56, 56}, 28, NV_C_GLASS_INFO, a);
+      centro(PAPEL(TITLE), "‹", (GfxRect){1586, 536, 56, 56}, SEC, .45f * a);
+    }
+    if (jorIdx + 1 == caca_n()) centro(PAPEL(TITLE), "›", (GfxRect){1699, 536, 56, 56}, SEC, .45f * a);
   }
-  pilula(bv, vLbl, "aj_play", qf(B_DET_VER), 1, !temProx, a);
-  alvo(bv, B_DET_VER);
+}
 
-  // Switches
-  int swIds[8]; GfxRect swRs[8]; int nSw = 0;
-  layout_jdet_switches(swIds, swRs, &nSw);
-  for (int s = 0; s < nSw; s++) {
-    int id = swIds[s], sel = 0;
-    const char *txt = "", *ic = NULL;
-    if (id == B_SW_HOME)   { sel = (ci.flags & CACA_F_FILEIRA) != 0; txt = sel ? "Na Home" : "Fixar na Home"; ic = "aj_pin"; }
-    if (id == B_SW_COL)    { sel = (ci.flags & CACA_F_COLECAO) != 0; txt = sel ? "Coleção na Home" : "Criar coleção"; ic = "aj_folders"; }
-    if (id == B_SW_DOC)    { sel = (ci.escopo & CACA_ESC_DOC) != 0; txt = "+ Documentários"; ic = "aj_film"; }
-    if (id == B_SW_CURTA)  { sel = (ci.escopo & CACA_ESC_CURTA) != 0; txt = "+ Curtas"; ic = "aj_clapperboard"; }
-    if (id == B_SW_AMIGOS) { sel = !(ci.flags & CACA_F_PRIVADA); txt = sel ? "Amigos veem" : "Privado"; ic = "aj_users"; }
-    if (id == B_SW_PARAR)  { sel = 0; txt = "Parar"; ic = "aj_x"; }
-    pilula(swRs[s], i18n(txt), ic, qf(id), sel, 0, a);
-    alvo(swRs[s], id);
+static void sugestao(int i, float a) {
+  GfxRect r = r_sug(i);
+  const CqSugestao *s = &sugs[i];
+  CqEntrada e = {.familia = s->familia, .nivel = cqregra_nivel(s->vistos, s->total, 0)};
+  snprintf(e.chave, sizeof e.chave, "%.*s", CQ_CHAVE_MAX, s->chave);
+  linha_foco(r, B_SUG0 + i, a);
+  float x = r.x + (caca_n() ? 0 : 24), y = r.y + 24;
+  if (caca_n() && previas[i].foto[0])
+    foto((GfxRect){x, y, 96, 96}, previas[i].foto, 48, a);
+  else if (s->tipo == CACA_SAGA && !e.nivel) {
+    cor((GfxRect){x, y, 96, 96}, 48, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_CHIP, a);
+    gfx_icone((GfxRect){x + 28, y + 28, 40, 40}, "aj_layers", 1, 1, 1, a);
+  } else
+    emblema(x, y, 96, &e, a);
+  texto(caca_n() ? PAPEL(BODY_L) : PAPEL(TITLE), i18n(s->nome), x + 120, y + 20, r.w - 144, PRI, a);
+  char progresso[96], sub[192];
+  snprintf(progresso, sizeof progresso, i18n("%d de %d vistos"), s->vistos, s->total);
+  const char *tipo = s->familia == CQ_FAM_PREMIO ? i18n("Coleção") : tipo_jornada_txt(s->tipo);
+  if (s->total > 0)
+    snprintf(sub, sizeof sub, "%s · %s", tipo, progresso);
+  else
+    snprintf(sub, sizeof sub, "%s", tipo);
+  texto(PAPEL(CAPTION), sub, x + 120, y + 54, r.w - 158, SEC, a);
+  if (caca_n()) return;
+  for (int j = 0; j < 3; j++) {
+    GfxRect poster = {x + 176 * j, y + 120, 160, 240};
+    if (j >= previas[i].n) {
+      if (s->total > j) {
+        snprintf(sub, sizeof sub, "+%d", s->total - j);
+        cor(poster, 14, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, a);
+        centro(PAPEL(TITLE), sub, poster, SEC, a);
+      }
+      break;
+    }
+    foto(poster, previas[i].poster[j], 14, a);
   }
+}
 
-  // Cabecalho da fileira de cartazes
-  char ft[96];
-  snprintf(ft, sizeof ft, i18n("Filmes da jornada · %d"), jdetNMap);
-  texto(TXT_ILHA_TITULO, ft, MG + ox, JDET_FIL_Y + oy + 4.0f, 500.0f, PRI, a);
-  GfxRect fo = r_fil_ordem(), ff = r_fil_falta();
-  pilula(fo, i18n("Ordem de lançamento"), NULL, qf(B_FIL_ORDEM), !jdetSoFalta, 0, a);
-  alvo(fo, B_FIL_ORDEM);
-  pilula(ff, i18n("Só o que falta"), NULL, qf(B_FIL_FALTA), jdetSoFalta != 0, 0, a);
-  alvo(ff, B_FIL_FALTA);
+static void jornadas(float a) {
+  if (caca_n())
+    heroi(a);
+  else
+    corpo(i18n("Escolha uma pessoa ou trilha curada para acompanhar seus filmes em ordem."), 96, 286, 960, a);
+  texto(PAPEL(TITLE), i18n("Pelo seu Diário"), 96, caca_n() ? 700 : 236, 900, PRI, a);
+  if (!nSug)
+    corpo(i18n("Todas as trilhas sugeridas já estão em andamento."), 96, caca_n() ? 766 : 370, 1280, a);
+  for (int i = 0; i < nSug; i++)
+    sugestao(i, a);
+  int ganhos = contar(A_GANHAS);
+  if (!ganhos || !ajustes_conquistas()) return;
+  texto(PAPEL(CAPTION), i18n("Últimos emblemas"), 96, 958, 150, SEC, a);
+  int ultimos[3] = {-1, -1, -1};
+  for (int i = 0; i < st.n; i++) {
+    if (!ganha(&st.e[i])) continue;
+    for (int j = 0; j < 3; j++) {
+      if (ultimos[j] >= 0 && st.e[ultimos[j]].ganho >= st.e[i].ganho) continue;
+      for (int k = 2; k > j; k--)
+        ultimos[k] = ultimos[k - 1];
+      ultimos[j] = i;
+      break;
+    }
+  }
+  float x = 220;
+  for (int j = 0; j < 3 && ultimos[j] >= 0; j++, x += 72)
+    emblema(x, 940, 56, &st.e[ultimos[j]], a);
+  char s[96];
+  snprintf(s, sizeof s, i18n("%d de %d ganhos"), ganhos, st.n);
+  texto(PAPEL(CAPTION), s, x, 958, 600, SEC, a);
+}
 
-  // Fileira horizontal 2:3 centralizada
-  GfxRecorteAnt clip = gfx_recorte_dentro(ox + MG - 12.0f, oy + JDET_RAIL_Y - 12.0f,
-                                          largura + 24.0f, 332.0f);
-  for (int m = 0; m < jdetNMap; m++) {
+static void nova_trilha(float a) {
+  int nt = caca_n_trilhas();
+  cor((GfxRect){0, 0, Q_W, Q_H}, 0, ajustes_vidro() ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, a);
+  t21_ilha_folha((GfxRect){520, 120, 880, 840}, T21_R_MODAL, a);
+  texto(PAPEL(TITLE), i18n("Nova trilha ou coleção"), 568, 160, 620, PRI, a);
+  char s[128];
+  snprintf(s, sizeof s, i18n("%d de %d"), modalOff + MODAL_LINHAS < nt ? modalOff + MODAL_LINHAS : nt, nt);
+  texto(PAPEL(CAPTION), s, 568, 206, 660, SEC, a);
+  for (int i = 0; i < MODAL_LINHAS && i + modalOff < nt; i++) {
+    CacaTrilha t;
+    if (!caca_trilha(i + modalOff, &t)) continue;
+    GfxRect r = r_modal(i);
+    linha_foco(r, B_MOD_ITEM0 + i, a);
+    CqEntrada e = {.nivel = 1};
+    caca_chave(t.tipo, t.alvo, t.lista, e.chave, sizeof e.chave);
+    const CqEntrada *progresso = cqregra_buscar(&st, e.chave);
+    e.familia = progresso ? progresso->familia : fam_caca(t.tipo, e.chave);
+    emblema(r.x + 20, r.y + 15, 64, &e, a);
+    texto(PAPEL(BODY_L), i18n(t.nome), r.x + 108, r.y + 18, 670, PRI, a);
+    const CqTrilha *tr = cqd_trilha_buscar(e.chave);
+    int total = progresso && progresso->total ? progresso->total
+                : tr                          ? tr->n
+                : t.tipo == CACA_TOP_TMDB     ? 250
+                                              : 0;
+    const char *tipo = e.familia == CQ_FAM_TEMPORADA      ? i18n("Temporada")
+                       : tr || e.familia == CQ_FAM_PREMIO ? i18n("Coleção")
+                                                          : tipo_jornada_txt(t.tipo);
+    if (total) {
+      char qtd[96];
+      if (progresso && progresso->vistos)
+        snprintf(qtd, sizeof qtd, i18n("%d títulos · você viu %d"), total, progresso->vistos);
+      else
+        snprintf(qtd, sizeof qtd, i18n("%d títulos"), total);
+      snprintf(s, sizeof s, "%s · %s", tipo, qtd);
+    } else
+      snprintf(s, sizeof s, "%s", tipo);
+    texto(PAPEL(CAPTION), s, r.x + 108, r.y + 52, 650, SEC, a);
+  }
+  if (nt > MODAL_LINHAS) {
+    cor((GfxRect){568, 922, 784, 4}, 2, NV_C_GLASS_SEG_ON, a);
+    cor((GfxRect){568 + 784.f * modalOff / nt, 922, 784.f * MODAL_LINHAS / nt, 4}, 2, SEC, a);
+  }
+}
+
+static void descricao_nivel(const CqEntrada *e, char *s, size_t tam) {
+  char nivel[128];
+  if (e->nivel)
+    snprintf(nivel, sizeof nivel, i18n("Nível %d · %s"), e->nivel, i18n(PASSOS_REGUA[e->nivel - 1]));
+  else
+    snprintf(nivel, sizeof nivel, "%s", i18n("A conquistar"));
+  const char *familia = FAM[e->familia].nome;
+  if (e->familia == CQ_FAM_PREMIO) familia = "Prêmios";
+  if (e->familia == CQ_FAM_TRILHA) familia = "Trilhas";
+  snprintf(s, tam, "%s · %s", i18n(familia), nivel);
+}
+
+static void conquistas_hub(float a) {
+  if (!ajustes_conquistas()) {
+    gfx_icone((GfxRect){96, 300, 40, 40}, "aj_eye-off", 1, 1, 1, .66f * a);
+    texto(PAPEL(TITLE), i18n("Conquistas desligadas"), 96, 360, 1080, PRI, a);
+    corpo(i18n("Os emblemas ficam guardados. Para vê-los de novo, ligue as conquistas em Ajustes › Conta e "
+               "serviços."),
+          96, 414, 900, a);
+    return;
+  }
+  if (!nvis) {
+    gfx_icone((GfxRect){938, 440, 44, 44}, "aj_star", 1, 1, 1, .66f * a);
+    centro(PAPEL(TITLE), i18n("Nenhum emblema neste filtro ainda"), (GfxRect){96, 500, 1728, 44}, PRI, a);
+    centro(PAPEL(BODY), i18n("Assista filmes ou comece uma jornada para desbloquear emblemas."),
+           (GfxRect){96, 554, 1728, 40}, SEC, a);
+    return;
+  }
+  char s[256];
+  int c = cand_retomar();
+  cor((GfxRect){96, 316, 1728, 136}, 24, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_GLASS_SOLID, a);
+  if (c >= 0) {
+    const CqEntrada *e = &st.e[c];
+    emblema(120, 340, 88, e, a);
+    CacaInfo ci;
+    int idx = caca_por_chave(e->chave);
+    if (idx >= 0 && caca_info(idx, &ci) && strcmp(ci.nome, e->nome))
+      snprintf(s, sizeof s, "%s · %s", i18n(e->nome), i18n(ci.nome));
+    else
+      snprintf(s, sizeof s, "%s", i18n(e->nome));
+    texto(PAPEL(BODY_L), s, 232, 341, 1190, PRI, a);
+    float frac = e->total ? fminf(1, (float)e->vistos / e->total) : 0;
+    plrui_trilho((GfxRect){232, 381, 640, 6}, frac, 1, 1, 1, a);
+    char cont[96], nivel[96];
+    snprintf(cont, sizeof cont, i18n("%d de %d vistos"), e->vistos, e->total);
+    if (e->nivel)
+      snprintf(nivel, sizeof nivel, i18n("Nível %d · %s"), e->nivel, i18n(PASSOS_REGUA[e->nivel - 1]));
+    else
+      snprintf(nivel, sizeof nivel, "%s", i18n("A conquistar"));
+    snprintf(s, sizeof s, "%s · %s", nivel, cont);
+    texto(PAPEL(CAPTION), s, 232, 398, 1090, SEC, a);
+  } else
+    corpo(i18n("Quando você começar uma jornada ou trilha, ela aparece aqui."), 136, 365, 1450, a);
+  for (int i = topo * colunas; i < nvis && i < (topo + linhasVis) * colunas; i++) {
+    const CqEntrada *e = &st.e[vis[i]];
+    GfxRect r = r_card(i);
+    linha_foco(r, C_CARD0 + i, a);
+    emblema(r.x + 24, r.y + 24, 112, e, a);
+    texto(PAPEL(BODY_L), i18n(e->nome), r.x + 24, r.y + 148, r.w - 48, e->nivel ? PRI : SEC, a);
+    descricao_nivel(e, s, sizeof s);
+    texto(PAPEL(CAPTION), s, r.x + 24, r.y + 182, r.w - 48, SEC, a);
+  }
+}
+
+// Identifica regras por tipo e chave persistida, inclusive quando o titulo vem da rede.
+static void marcar_regras(const CqEntrada *e, int obtida[3]) {
+  const char *chave = e->chave;
+  switch (e->familia) {
+    case CQ_FAM_TRILHA:
+      obtida[0] = 1;
+      if (e->nivel >= 4) {
+        if (!strncmp(chave, "trakt:", 6))
+          obtida[2] |= e->total >= 10;
+        else
+          obtida[1] = 1;
+      }
+      break;
+    case CQ_FAM_DIRETOR: obtida[0] |= !strncmp(chave, "dir:", 4); break;
+    case CQ_FAM_EXPLORADOR:
+      obtida[0] |= !strcmp(chave, "trilha:decadas") || !strcmp(chave, "exp:decadas");
+      obtida[1] |= !strcmp(chave, "trilha:mundo");
+      obtida[2] |= !strcmp(chave, "trilha:silent");
+      break;
+    case CQ_FAM_PREMIO:
+      obtida[0] |= !strcmp(chave, "trilha:oscar-melhor-filme");
+      obtida[1] |= !strcmp(chave, "top:tmdb");
+      obtida[2] |= !strcmp(chave, "trilha:oscar-filme-internacional");
+      break;
+    case CQ_FAM_COMUNIDADE:
+      obtida[0] |= !strcmp(chave, "trilha:friends");
+      obtida[1] |= !strcmp(chave, "trilha:public");
+      break;
+  }
+}
+
+static void todas_familias(float a) {
+  texto(PAPEL(DISPLAY), i18n("Todas as famílias"), 96, 62, 1400, PRI, a);
+  texto(PAPEL(CAPTION), i18n("Fora, por princípio: sequência de dias, horas assistidas, maratonas."), 96, 116,
+        1550, SEC, a);
+  for (int i = 0; i < CQ_FAM_N; i++) {
+    GfxRect r = r_familia(i);
+    linha_foco(r, F_CARD0 + i, a);
+    CqEntrada e = {.familia = i};
+    int ganhos = 0, obtida[3] = {0};
+    for (int j = 0; ajustes_conquistas() && j < st.n; j++) {
+      const CqEntrada *item = &st.e[j];
+      if (item->familia != i || !ganha(item)) continue;
+      if (e.nivel < item->nivel) e = *item;
+      marcar_regras(item, obtida);
+    }
+    ganhos = obtida[0] + obtida[1] + obtida[2];
+    if (!e.nivel) e.nivel = 1;
+    emblema(r.x + 28, r.y + 28, 80, &e, a);
+    texto(PAPEL(TITLE), i18n(FAM[i].nome), r.x + 136, r.y + 32, 404, PRI, a);
+    char sub[200], qtd[64];
+    snprintf(qtd, sizeof qtd, i18n("%d de %d"), ganhos, 3);
+    if (ajustes_conquistas())
+      snprintf(sub, sizeof sub, "%s · %s", i18n(FAM[i].lema), qtd);
+    else
+      snprintf(sub, sizeof sub, "%s", i18n(FAM[i].lema));
+    texto(PAPEL(CAPTION), sub, r.x + 136, r.y + 76, 414, SEC, a);
+    for (int j = 0; j < 3; j++) {
+      const FamLinha *regra = &FAM[i].l[j];
+      float y = r.y + 124 + 44 * j;
+      int ganho = !regra->breve && obtida[j];
+      gfx_icone((GfxRect){r.x + 28, y + 4, 22, 22}, ganho ? "aj_circle-check" : "aj_circle", 1, 1, 1,
+                ganho ? a : .45f * a);
+      texto(PAPEL(BODY_L), i18n(regra->nome), r.x + 64, y, 480, PRI, a);
+    }
+  }
+}
+
+static void detalhe_emblema(float a) {
+  if (detIdx < 0 || detIdx >= st.n) return;
+  CqEntrada e = st.e[detIdx];
+  char s[256];
+  emblema(180, 244, 360, &e, a);
+  descricao_nivel(&e, s, sizeof s);
+  texto(PAPEL(CAPTION), s, 720, 180, 1000, SEC, a);
+  texto(PAPEL(DISPLAY), i18n(e.nome), 720, 218, 1040, PRI, a);
+  char cont[96];
+  snprintf(cont, sizeof cont, i18n("%d de %d vistos"), e.vistos, e.total);
+  CacaInfo ci;
+  int idx = caca_por_chave(e.chave);
+  if (idx >= 0 && caca_info(idx, &ci) && ci.tipo == CACA_DIRECAO) {
+    snprintf(cont, sizeof cont, i18n("%d de %d"), e.vistos, e.total);
+    snprintf(s, sizeof s, "%s. %s: %s.", i18n(FAM[CQ_FAM_DIRETOR].l[0].desc), ci.nome, cont);
+  } else if (idx >= 0 && caca_info(idx, &ci))
+    snprintf(s, sizeof s, "%s · %s", i18n(ci.nome), cont);
+  else
+    snprintf(s, sizeof s, "%s", cont);
+  if (e.total) corpo(s, 720, 284, 820, a);
+
+  for (int i = 0; i < CQ_NIVEIS; i++) {
+
+    float y = 392 + i * 64;
+    int ganhou = i < e.nivel;
+    GfxRect numero = {736, y + 12, 40, 40};
+    cor(numero, 20, ganhou ? PRI : NV_C_GLASS_CHIP, a);
+    snprintf(s, sizeof s, "%d", i + 1);
+    centro(PAPEL(CAPTION), s, numero, ganhou ? NV_C_GLASS_TINTA : SEC, a);
+    const char *passo = i18n(PASSOS_REGUA[i]);
+    texto(PAPEL(BODY_L), passo, 796, y + 18, 520, PRI, a);
+    int faltam = alvo_nivel(&e, i + 1) - (i == 4 ? 0 : e.vistos);
+    if (ganhou)
+      snprintf(s, sizeof s, "%s", i18n("Desbloqueado"));
+    else if (e.total && faltam > 0)
+      snprintf(s, sizeof s, i18n("Faltam %d"), faltam);
+    else
+      snprintf(s, sizeof s, "%s", i18n("A conquistar"));
+    texto(PAPEL(CAPTION), s, 816 + fminf(520, largura(PAPEL(BODY_L), passo)), y + 22, 350, SEC, a);
+  }
+}
+
+static void detalhe_jornada(float a) {
+  CacaInfo ci = {0};
+  CqEntrada e = {0};
+  dados_jornada(&ci, &e);
+  emblema(96, 56, 128, &e, a);
+  char s[256], nivel[96], progresso[96];
+  snprintf(nivel, sizeof nivel, i18n("Nível %d · %s"), e.nivel,
+           i18n(PASSOS_REGUA[e.nivel ? e.nivel - 1 : 0]));
+  snprintf(progresso, sizeof progresso, i18n("%d de %d vistos"), ci.vistos, ci.total);
+  snprintf(s, sizeof s, "%s · %s · %s", tipo_jornada_txt(ci.tipo), nivel, progresso);
+  if (ci.estado == CACA_CARREGANDO) {
+    snprintf(nivel, sizeof nivel, i18n("Nível %d · carregando lista"), e.nivel);
+    snprintf(s, sizeof s, "%s · %s", tipo_jornada_txt(ci.tipo), nivel);
+  } else if (!ci.total)
+    snprintf(s, sizeof s, "%s", tipo_jornada_txt(ci.tipo));
+  texto(PAPEL(CAPTION), s, 256, 62, 1350, SEC, a);
+  texto(PAPEL(DISPLAY), i18n(ci.nome), 256, 96, 1350, PRI, a);
+  int completa = ci.total > 0 && ci.vistos == ci.total;
+  const char *meta = completa ? "Jornada concluída" : "Quase lá · 80% dos títulos ou só falta um";
+  if (!completa && e.nivel >= 3) meta = PASSOS_REGUA[3];
+  texto(PAPEL(CAPTION), i18n(meta), 256, 158, 1300, SEC, a);
+  texto(PAPEL(CAPTION), i18n(ci.flags & CACA_F_PRIVADA ? "Privado" : "Visível para seus amigos no perfil"),
+        96, 990, 1500, SEC, a);
+  if (!caca_n_filmes(jorIdx)) {
+    if (ci.estado != CACA_CARREGANDO) {
+      corpo(estado_lista(ci.estado), 96, 420, 1340, a);
+      return;
+    }
+    for (int i = 0; i < 5; i++)
+      cor((GfxRect){96 + 280 * i, 420, 272, 408}, 16, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, a);
+    gfx_icone((GfxRect){96, 846, 22, 22}, "aj_loader", 1, 1, 1, a);
+    texto(PAPEL(BODY_L), i18n("Carregando filmografia…"), 128, 842, 1400, PRI, a);
+    return;
+  }
+  GfxRecorteAnt rec = gfx_recorte_dentro(72, 420, RAIL_W, RAIL_CARD_H);
+  for (int i = 0; i < jdetNMap; i++) {
+    GfxRect r = r_filme_card(i);
     CacaFilme f;
-    GfxRect cr = r_filme_card(m);
-    if (cr.x + cr.w < ox + MG - 24.0f || cr.x > ox + MG + largura + 24.0f) continue;
-    if (!caca_filme(jorIdx, jdetMap[m], &f)) continue;
-    float foc = qf(B_FILME0 + m);
-    int ehProx = (m == jdetProxMapIdx);
-    GfxRect pr = { cr.x, cr.y, RAIL_CARD_W, RAIL_CARD_H };
-
-    CatItem tmp = {0};
-    if (f.imdb[0]) {
-      int ciIdx = cat_indice_por_imdb(f.imdb);
-      if (ciIdx >= 0 && cat_item(ciIdx)) tmp = *cat_item(ciIdx);
-      else snprintf(tmp.imdb, sizeof tmp.imdb, "%s", f.imdb);
-    }
-    if (f.poster[0]) snprintf(tmp.poster, sizeof tmp.poster, "%s", f.poster);
-    arte_metahub_preencher(&tmp);
-
-    GLuint pt = tmp.poster[0] ? tex_obter_larg(tmp.poster, RAIL_CARD_W) : 0;
-    if (pt) {
-      gfx_rect(pr, pt, GFX_CARD, foc, 12.0f, 0, 0.0f, 1, 1, 1, a);
-    } else {
-      gfx_cor(pr, 12.0f, 0.11f, 0.13f, 0.17f, a);
-      gfx_icone((GfxRect){ pr.x + pr.w - 36.0f, pr.y + 12.0f, 22.0f, 22.0f }, "aj_film",
-                1, 1, 1, 0.25f * a);
-      bloco(TXT_ILHA_SUB_L, f.titulo, PRI, pr.x + 12.0f, pr.y + 72.0f, pr.w - 24.0f, 22.0f, a, 3);
-    }
-    if (foc > 0.01f || ehProx)
-      gfx_vidro_aro(pr, 12.0f, foc > 0.01f ? 2.5f : 2.0f,
-                    ehProx ? 0.90f : 1.0f, ehProx ? 0.74f : 1.0f, ehProx ? 0.30f : 1.0f, a);
-
-    if (f.visto || ehProx) {
-      GfxRect chip = { pr.x + 8.0f, pr.y + 8.0f, pr.w - 16.0f, 28.0f };
-      Tinta chC = f.visto ? VERDE : OURO;
-      float rC, gC, bC; cor_hex(chC, &rC, &gC, &bC);
-      gfx_cor(chip, 8.0f, rC, gC, bC, 0.92f * a);
-      texto(TXT_V2_KICK, i18n(f.visto ? "\xe2\x9c\x93 Visto" : "Próximo"),
-            chip.x + 8.0f, chip.y + 6.0f, chip.w - 12.0f, PRI, a);
-    }
-    texto(TXT_ILHA_SUB, f.titulo, cr.x, cr.y + RAIL_CARD_H + 8.0f, RAIL_CARD_W, PRI, a);
-    if (f.data > 1000) {
-      char yb[24];
-      snprintf(yb, sizeof yb, "%ld", f.data / 10000L);
-      texto(TXT_V2_18, yb, cr.x, cr.y + RAIL_CARD_H + 34.0f, RAIL_CARD_W, MUDO, a);
-    }
-    if (cr.x >= ox + MG - 4.0f && cr.x + cr.w <= ox + MG + largura + 4.0f) alvo(cr, B_FILME0 + m);
+    if (r.x + r.w < 72 || r.x > 72 + RAIL_W || !caca_filme(jorIdx, jdetMap[i], &f)) continue;
+    linha_foco(r, B_FILME0 + i, a);
+    CatItem arte;
+    if (!f.poster[0]) arte_filme(&f, &arte);
+    foto((GfxRect){r.x + 12, r.y + 12, 272, 408}, f.poster[0] ? f.poster : arte.poster, 16, a);
+    texto(PAPEL(BODY_L), f.titulo, r.x + 12, r.y + 436, 272, PRI, a);
+    const char *estado = f.visto ? i18n("Visto") : i == jdetProxMapIdx ? i18n("próximo") : "";
+    if (f.data)
+      snprintf(s, sizeof s, "%ld%s%s", f.data / 10000, estado[0] ? " · " : "", estado);
+    else
+      snprintf(s, sizeof s, "%s", estado);
+    if (f.visto) gfx_icone((GfxRect){r.x + 12, r.y + 466, 16, 16}, "aj_check", GFX_TOK_RGB(NV_C_GREEN), a);
+    texto(PAPEL(CAPTION), s, r.x + (f.visto ? 34 : 12), r.y + 464, 250, SEC, a);
   }
-  gfx_recorte_voltar(clip);
+  gfx_recorte_voltar(rec);
+  CacaFilme prox;
+  if (caca_proximo_filme(jorIdx, &prox) >= 0) {
+    texto(PAPEL(CAPTION), i18n("Próximo a ver"), 1040, 440, 760, SEC, a);
+    texto(PAPEL(TITLE), prox.titulo, 1040, 482, 764, PRI, a);
+    int idx = prox.imdb[0] ? cat_indice_por_imdb(prox.imdb) : -1;
+    const CatItem *item = idx >= 0 ? cat_item(idx) : NULL;
+    if (item && item->sinopse[0]) corpo(item->sinopse, 1040, 526, 640, a);
+  } else if (completa) {
+    gfx_icone((GfxRect){1040, 442, 32, 32}, "aj_circle-check", GFX_TOK_RGB(NV_C_GREEN), a);
+    texto(PAPEL(TITLE), i18n("Jornada concluída"), 1084, 440, 720, PRI, a);
+    snprintf(s, sizeof s, i18n("Os %d títulos vistos. O emblema Completa entrou nas suas conquistas."),
+             ci.total);
+    corpo(ajustes_conquistas() ? s : progresso, 1040, 490, 640, a);
+  }
+}
 
-  // Rodape com Amigos nesta jornada e status na Home
-  char amigos[128] = "", rod[192] = "";
-  int nAmg = cqd_amigos_na_trilha_nomes(chave, amigos, sizeof amigos);
-  if (nAmg > 0) snprintf(rod, sizeof rod, i18n("Amigos nesta jornada · %s"), amigos);
-  else if (!(ci.flags & CACA_F_PRIVADA)) snprintf(rod, sizeof rod, "%s", i18n("Visível para seus amigos no perfil"));
-  else snprintf(rod, sizeof rod, "%s", i18n("Jornada privada · só você vê"));
-  texto(TXT_V2_18, rod, MG + ox, RODAPE_Y + oy, 960.0f, SEC, a);
+static void busca_pessoas(float a) {
+  texto(PAPEL(DISPLAY), i18n("Caçar pessoa"), 96, 62, 1300, PRI, a);
+  cor((GfxRect){96, 136, 620, 64}, 32, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+  gfx_icone((GfxRect){120, 156, 24, 24}, "aj_search", 1, 1, 1, a);
+  texto(PAPEL(BODY_L), consulta, 160, 154, 522, PRI, a);
+  float rr, gg, bb;
+  ajustes_acento_tinta(&rr, &gg, &bb);
+  gfx_cor((GfxRect){166 + fminf(520, largura(PAPEL(BODY_L), consulta)), 154, 2, 28}, 0, rr, gg, bb, a);
+  for (int i = 0; i < N_TECLAS; ++i) {
+    GfxRect r = r_tecla(i);
+    char l[2] = {i < ESPACO ? letras[i] : 0, 0};
+    const char *s = i < ESPACO ? l : i18n(i == ESPACO ? "Espaço" : i == APAGAR ? "Apagar" : "Limpar");
+    Tinta tinta = capsula(r, B_TECLA0 + i, 0, a);
+    centro(PAPEL(BODY_L), s, r, tinta, a);
+  }
+  if (consulta[0]) texto(PAPEL(TITLE), i18n("Pessoas"), 840, 144, 920, PRI, a);
+  if (!nPessoas && consulta[0]) {
+    char termo[sizeof consulta];
+    busca_normalizar(consulta, termo, sizeof termo);
+    const char *estado;
+    if (busca_codepoints(termo) < SPP_MIN_CP)
+      estado = i18n("Digite pelo menos 3 letras.");
+    else if (estadoBusca == SPP_FALHOU)
+      estado = i18n("Sem conexão. Tente novamente.");
+    else if (estadoBusca >= 0 || !desc_chave_tmdb()[0])
+      estado = i18n("Nenhuma pessoa encontrada");
+    else
+      estado = i18n("Procurando…");
+    corpo(estado, 840, 220, 920, a);
+  }
+  for (int i = 0; i < nPessoas; i++) {
+    GfxRect r = r_pessoa(i);
+    linha_foco(r, B_PESSOA0 + i, a);
+    const SpotPessoa *p = &resultados[i];
+    foto((GfxRect){r.x + 24, r.y + 16, 88, 88}, p->foto, 44, a);
+    texto(PAPEL(BODY_L), p->nome, r.x + 136, r.y + 30, 848, PRI, a);
+    char andamento[192];
+    const char *sub = p->conhecido;
+    for (int j = 0; j < caca_n(); j++) {
+      CacaInfo ci;
+      if (caca_info(j, &ci) && ci.alvo == p->tmdb && (ci.tipo == CACA_DIRECAO || ci.tipo == CACA_ATUACAO)) {
+        sub = i18n("Jornada em andamento");
+        if (ci.total > 0) {
+          char progresso[96];
+          snprintf(progresso, sizeof progresso, i18n("%d de %d vistos"), ci.vistos, ci.total);
+          snprintf(andamento, sizeof andamento, "%s · %s", sub, progresso);
+          sub = andamento;
+        }
+        break;
+      }
+    }
+    texto(PAPEL(CAPTION), sub, r.x + 136, r.y + 66, 848, SEC, a);
+  }
+  if (escolhida.tmdb) {
+    cor((GfxRect){0, 0, Q_W, Q_H}, 0, ajustes_vidro() ? NV_C_VEU_TELA_VIDRO : NV_C_VEU_TELA_SOLIDO, a);
+    t21_ilha_folha((GfxRect){620, 420, 680, 248}, 32, a);
+    centro(PAPEL(TITLE), escolhida.nome, (GfxRect){650, 450, 620, 58}, PRI, a);
+    if (cheia) centro(PAPEL(BODY), i18n("Limite de jornadas atingido"), (GfxRect){650, 600, 620, 44}, PRI, a);
+  }
+}
 
-  if (ci.flags & CACA_F_FILEIRA)
-    texto_dir(TXT_V2_18, i18n("Na Home · só o que falta"), ox + MG + largura, RODAPE_Y + oy, 500.0f, MUDO, a);
+static void botao(Item item, const CacaInfo *ci, float a) {
+  GfxRect r = item.r;
+  int id = item.id;
+  if ((id >= B_SUG0 && id < B_DET_VER) || id >= B_MOD_ITEM0) return;
+  if (id == B_JOR_LATERAL) {
+    CacaInfo proxima;
+    if (caca_n() < 2 || !caca_info((jorIdx + 1) % caca_n(), &proxima)) return;
+    char progresso[96];
+    snprintf(progresso, sizeof progresso, i18n("%d de %d vistos"), proxima.vistos, proxima.total);
+    linha_foco(r, id, a);
+    texto(PAPEL(CAPTION), i18n("A seguir"), r.x + 20, r.y + 6, r.w - 40, SEC, a);
+    texto(PAPEL(BODY_L), i18n(proxima.nome), r.x + 20, r.y + 30, r.w - 40, PRI, a);
+    texto(PAPEL(CAPTION), proxima.total ? progresso : tipo_jornada_txt(proxima.tipo), r.x + 20, r.y + 62,
+          r.w - 40, SEC, a);
+    return;
+  }
+  char s[256];
+  const char *nome = rotulo(id, ci), *icone = NULL;
+  int sel = 0;
+  if (id == T_HUB_JOR || id == T_HUB_CONQ) {
+    char cont[64];
+    if (id == T_HUB_JOR)
+      snprintf(cont, sizeof cont, "%d", caca_n());
+    else
+      snprintf(cont, sizeof cont, i18n("%d de %d"), contar(A_GANHAS), st.n);
+    nome = i18n(id == T_HUB_JOR ? "Jornadas" : "Conquistas");
+    sel = (id == T_HUB_JOR) == (hubSub == HUB_JORNADAS);
+    Tinta t = capsula(r, id, sel, a);
+    float w = largura(PAPEL(CAPTION), cont);
+    texto(PAPEL(BODY_L), nome, r.x + 22, r.y + 10, r.w - w - 52, sel || foco == id ? t : SEC, a);
+    texto(PAPEL(CAPTION), cont, r.x + r.w - w - 22, r.y + 14, w + 2, foco == id ? t : SEC, a);
+    return;
+  }
+  if (id >= T_ABA0 && id < T_ABA0 + A_N) {
+    int k = id - T_ABA0;
+    snprintf(s, sizeof s, "%d", contar(k));
+    sel = k == aba;
+    Tinta t = capsula(r, id, sel, a);
+    float w = largura(PAPEL(CAPTION), s);
+    texto(PAPEL(BODY_L), i18n(tabs[k]), r.x + 22, r.y + 14, r.w - 54 - w, sel || foco == id ? t : SEC, a);
+    texto(PAPEL(CAPTION), s, r.x + r.w - 22 - w, r.y + 18, w + 2, foco == id ? t : SEC, a);
+    return;
+  }
+  switch (id) {
+    case B_JOR_CACAR: icone = "aj_search"; break;
+    case B_JOR_NOVA: icone = "aj_plus"; break;
+    case B_JOR_VER:
+    case B_DET_VER:
+      assistir(s, sizeof s);
+      nome = s;
+      icone = "aj_play";
+      break;
+    case B_JOR_HOME: icone = "aj_pin"; break;
+    case B_JOR_DET: icone = "aj_list"; break;
+    case B_JOR_ANT: nome = "‹"; break;
+    case B_JOR_PROX: nome = "›"; break;
+    case B_FAMS: icone = "aj_layout-grid"; break;
+    case B_RETOMAR: icone = "aj_play"; break;
+    case B_ORDEM: icone = "aj_arrow-up-down"; break;
+    case B_FIL_ORDEM: sel = !jdetSoFalta; break;
+    case B_FIL_FALTA: sel = jdetSoFalta; break;
+    case B_SW_HOME: icone = "aj_pin"; break;
+    case B_SW_COL: icone = "aj_library"; break;
+    case B_SW_AMIGOS: icone = "aj_users"; break;
+    case B_SW_DOC: icone = "aj_film"; break;
+    case B_SW_CURTA: icone = "aj_clapperboard"; break;
+    case B_SW_PARAR: icone = "aj_square"; break;
+    case B_DET_TRILHA: icone = "aj_play"; break;
+  }
+  Tinta t = capsula(r, id, sel, a);
+  if (id >= B_SW_HOME && id <= B_SW_AMIGOS) {
+    int ligado = (id == B_SW_HOME && (ci->flags & CACA_F_FILEIRA)) ||
+                 (id == B_SW_COL && (ci->flags & CACA_F_COLECAO)) ||
+                 (id == B_SW_AMIGOS && !(ci->flags & CACA_F_PRIVADA)) ||
+                 (id == B_SW_DOC && (ci->escopo & CACA_ESC_DOC)) ||
+                 (id == B_SW_CURTA && (ci->escopo & CACA_ESC_CURTA));
+    float x = r.x + r.w - 70;
+    GfxRect trilho = {x, r.y + 12, 52, 32};
+    if (ligado) {
+      float rr, gg, bb;
+      ajustes_acento_tinta(&rr, &gg, &bb);
+      gfx_cor(trilho, .5f, rr, gg, bb, a);
+    } else
+      cor(trilho, 16, NV_C_GLASS_SEG_ON, a);
+    cor((GfxRect){x + (ligado ? 24 : 4), r.y + 16, 24, 24}, 12, PRI, a);
+    r.w -= 64;
+  }
+  if (icone) {
+    float x = r.x + fmaxf(16, (r.w - largura(PAPEL(BODY_L), nome) - 34) / 2);
+    gfx_icone((GfxRect){x, r.y + 16, 24, 24}, icone, canal(t, 24), canal(t, 16), canal(t, 8), a);
+    texto(PAPEL(BODY_L), nome, x + 34, r.y + 14, r.x + r.w - x - 46, t, a);
+  } else
+    centro(PAPEL(BODY_L), nome, r, t, a);
 }
 
 void conquistas_desenhar(Uint32 agora) {
-  float a = anim_suave(entrada);
-  if (a < 0.002f) return;
-  TXT_INI();
-  origem();
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.051f, 0.051f, 0.051f, entrada);
-
-  GfxRect rv = r_voltar();
-  pilula(rv, i18n("Voltar"), NULL, qf(B_VOLTAR), 0, 0, a);
-  alvo(rv, B_VOLTAR);
-
-  if (view == V_JDET) {
-    desenha_detalhe_jornada(a);
-    TXT_FIM();
-    return;
-  }
-
-  if (view == V_FAM) {
-    cabecalho(a, i18n("Perfil › Jornadas & Conquistas › Famílias"), i18n("Todas as famílias"));
-    desenha_familias(a);
-    texto(TXT_V2_18, i18n("Fora, por princípio: sequência de dias, horas assistidas, maratonas."),
-          ox + MG, oy + ANC(1004.0f), largura, MUDO, a);
-  } else {
-    char kick[128];
-    if (famF >= 0) {
-      snprintf(kick, sizeof kick, "%s › %s", i18n("Perfil"), i18n("Jornadas & Conquistas"));
-      cabecalho(a, kick, i18n(FAM[famF].nome));
-    } else {
-      snprintf(kick, sizeof kick, "%s › %s", i18n("Perfil"), i18n("Jornadas & Conquistas"));
-      cabecalho(a, kick, i18n("Jornadas & Conquistas"));
-    }
-
-    if (hubSub == HUB_CONQUISTAS && ajustes_conquistas()) {
-      GfxRect rfm = r_fams();
-      pilula(rfm, i18n(famF >= 0 ? "Ver famílias" : "Todas as famílias"), "aj_folders",
-             qf(B_FAMS), famF >= 0, 0, a);
-      alvo(rfm, B_FAMS);
-    }
-
-    GfxRect sj = r_hub_seg(HUB_JORNADAS), sc = r_hub_seg(HUB_CONQUISTAS);
-    pilula(sj, i18n("Jornadas"), NULL, qf(T_HUB_JOR), hubSub == HUB_JORNADAS, 0, a);
-    alvo(sj, T_HUB_JOR);
-    pilula(sc, i18n("Conquistas"), NULL, qf(T_HUB_CONQ), hubSub == HUB_CONQUISTAS, 0, a);
-    alvo(sc, T_HUB_CONQ);
-
-    if (hubSub == HUB_JORNADAS) desenha_jornadas_hub(a);
-    else desenha_conquistas_hub(a);
-  }
-
-  if (detP > 0.002f) desenha_detalhe(a);
   (void)agora;
-  TXT_FIM();
+  float a = anim_suave(entrada);
+  if (a < .002f) return;
+  ESCALA_REAL_INI();
+  GfxRect tela = {0, 0, Q_W, Q_H};
+  cor(tela, 0, ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, a);
+  if (ajustes_vidro())
+    gfx_luz_canto(tela, 0, 154, 22, 1536, canal(NV_C_HERO_PURPLE, 24), canal(NV_C_HERO_PURPLE, 16),
+                  canal(NV_C_HERO_PURPLE, 8), .33f * a);
+  // A troca entre a grade e as páginas internas preserva o fundo e o relógio.
+  float alfaRelogio = a;
+  if (view == V_FAM || view == V_DET)
+    a *= anim_suave(detP);
+  else if (view == V_HUB && hubSub == HUB_CONQUISTAS)
+    a *= 1 - anim_suave(detP);
+  CacaInfo ci = {0};
+  caca_info(jorIdx, &ci);
+  if (view == V_BUSCA)
+    busca_pessoas(a);
+  else if (view == V_FAM)
+    todas_familias(a);
+  else if (view == V_DET)
+    detalhe_emblema(a);
+  else if (view == V_JDET)
+    detalhe_jornada(a);
+  else {
+    texto(PAPEL(DISPLAY), i18n(famF >= 0 ? FAM[famF].nome : "Jornadas & Conquistas"), 96, 62, 1500, PRI, a);
+    cor((GfxRect){96, 132, 433, 56}, 28, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, a);
+    if (hubSub == HUB_JORNADAS)
+      jornadas(a);
+    else
+      conquistas_hub(a);
+  }
+  Item itens[MAX_ITENS];
+  if (modalNova) {
+    int n = montar_hub(itens);
+    for (int i = 0; i < n; i++)
+      botao(itens[i], &ci, a);
+    nova_trilha(a);
+  }
+  int n = montar(itens);
+  for (int i = 0; i < n; i++) {
+    GfxRect r = itens[i].r;
+    botao(itens[i], &ci, a);
+    if (aberto) ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, pt_ativar, itens[i].id, versaoAlvos);
+  }
+  relogio(1860, 31, 0, alfaRelogio);
+  ESCALA_REAL_FIM();
 }
 
-void conquistas_evento(const SDL_Event *e) { conquistas_evento_(e); }
-
 // ------------------------------------------------------------ aviso pos-creditos
-int conquistas_aviso_aberto(void) { return avAberto; }
+int conquistas_aviso_aberto(void) {
+  return avAberto;
+}
 
 int conquistas_aviso_recente(const char *chave, unsigned janelaMs) {
   unsigned dt;
@@ -2058,7 +2479,10 @@ int conquistas_aviso_recente(const char *chave, unsigned janelaMs) {
   return 1;
 }
 
-void conquistas_aviso_fechar(void) { avAberto = 0; avAlfa = 0.0f; }
+void conquistas_aviso_fechar(void) {
+  avAberto = 0;
+  avAlfa = 0.0f;
+}
 
 void conquistas_aviso_armar(void) {
   CqEstado s;
@@ -2077,23 +2501,35 @@ void conquistas_aviso_armar(void) {
     return;
   }
   snprintf(avChave, sizeof avChave, "%s", s.e[i].chave);
-  avFam = s.e[i].familia;
-  avNivel = s.e[i].nivel;
-  avVistos = s.e[i].vistos;
-  avTotal = s.e[i].total;
+  avEmblemas[0] = s.e[i];
+  nAvEmblemas = 1;
   avArmadoMs = agoraMonoMs();
   if (n == 1) {
     const CqEntrada *e = &s.e[i];
     int nv = e->nivel < 1 ? 1 : e->nivel > CQ_NIVEIS ? CQ_NIVEIS : e->nivel;
     snprintf(avTitulo, sizeof avTitulo, i18n("Nível %d · %s"), nv, i18n(PASSOS_REGUA[nv - 1]));
-    if (e->total > 0)
-      snprintf(avSub, sizeof avSub, i18n("%s · %d de %d vistos · Voltar dispensa"),
-               i18n(e->nome), e->vistos, e->total);
+    CacaInfo ci;
+    int idx = caca_por_chave(e->chave);
+    if (idx >= 0 && caca_info(idx, &ci) && strcmp(e->nome, ci.nome))
+      snprintf(avSub, sizeof avSub, "%s · %s", i18n(e->nome), ci.nome);
     else
-      snprintf(avSub, sizeof avSub, i18n("%s · Voltar dispensa"), i18n(e->nome));
+      snprintf(avSub, sizeof avSub, "%s", i18n(e->nome));
   } else {
     snprintf(avTitulo, sizeof avTitulo, i18n("%d conquistas novas"), n);
-    snprintf(avSub, sizeof avSub, "%s", i18n("Perfil › Jornadas & Conquistas · Voltar dispensa"));
+    avSub[0] = 0;
+    while (nAvEmblemas < 3) {
+      s.e[i].avisado = s.e[i].nivel;
+      i = cqregra_proximo_aviso(&s);
+      if (i < 0) break;
+      avEmblemas[nAvEmblemas++] = s.e[i];
+    }
+    for (int j = 0; j < nAvEmblemas; j++) {
+      const CqEntrada *e = &avEmblemas[j];
+      const char *nome = i18n(e->avisado ? PASSOS_REGUA[e->nivel - 1] : e->nome);
+      size_t usado = strlen(avSub);
+      if (usado + strlen(nome) + 5 > sizeof avSub) break;
+      snprintf(avSub + usado, sizeof avSub - usado, "%s%s", j ? " · " : "", nome);
+    }
   }
   cqregra_marcar_avisados(&s);
   cqd_gravar(&s);
@@ -2103,86 +2539,49 @@ void conquistas_aviso_armar(void) {
 }
 
 int conquistas_aviso_evento(const SDL_Event *e) {
-  Uint32 agora;
-  if (aberto || avAlfa < 0.002f) {
-    avBackPress = 0; avBackUltimo = 0;
-    return 0;
-  }
-  if (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP) return 0;
-  if (!eh_voltar(e)) return 0;
-  agora = SDL_GetTicks();
-  if (e->type == SDL_KEYUP) {
-    if (avBackPress) { avBackPress = 0; return 1; }
-    return 0;
-  }
-  if (avAberto) { avAberto = 0; avBackPress = 1; avBackUltimo = agora; return 1; }
-  if (avBackUltimo && agora - avBackUltimo < BACK_DEBOUNCE_MS) { avBackUltimo = agora; return 1; }
+  (void)e;
   return 0;
 }
 
 void conquistas_atualizar(float dt, Uint32 agora) {
   int red = ajustes_animacoes_reduzidas();
-  (void)agora;
   if (avAberto) {
     avTempo += dt;
     if (avTempo >= AVISO_S) avAberto = 0;
-    avAlfa = red ? 1.0f : anim_rampa(avAlfa, 1.0f, dt, AVISO_FADE_MS);
-  } else {
-    avAlfa = red ? 0.0f : anim_rampa(avAlfa, 0.0f, dt, AVISO_FADE_MS);
   }
-  if (!aberto && entrada < 0.002f) { entrada = 0.0f; return; }
-  if (vistaAnim != (view == V_DET ? V_HUB : view)) {
-    vistaAnim = (view == V_DET) ? V_HUB : view;
-    tempo = 0.0f;
-    entrada = 0.0f;
+  avAlfa = red ? (float)avAberto : anim_rampa(avAlfa, (float)avAberto, dt, AVISO_FADE_MS);
+  if (!aberto && entrada < .002f) {
+    entrada = 0;
+    return;
   }
-  detP = red ? (float)(view == V_DET)
-             : mov_mola_assenta(&detV, detP, (float)(view == V_DET), dt, MOV_MODAL_W, MOV_MODAL_Z);
-  tempo += dt;
-  for (int i = 0; i < MAX_FOCOS; i++)
-    focos[i] = red ? (float)(aberto && foco == i)
-                   : anim_mola(focos[i], (float)(aberto && foco == i), dt, NV_MOLA_FOCO);
-  scrollY = anim_mola2_reduzida(&scrollV, scrollY, (float)topo * PASSO_Y, dt, NV_MOLA2_SCROLL, red);
+  if (aberto) {
+    if (view == V_BUSCA) spotpessoa_atualizar(agora);
+    atualizar_dados();
+  }
+  for (int i = 0; i < MAX_FOCOS; i++) {
+    float ativo = (float)(aberto && foco == i);
+    focos[i] = red ? ativo : anim_mola(focos[i], ativo, dt, NV_MOLA_FOCO);
+  }
   jdetScrollX = anim_mola2_reduzida(&jdetScrollV, jdetScrollX, jdetScrollAlvo, dt, NV_MOLA2_SCROLL, red);
-  tabSel = anim_mola(tabSel, (foco >= T_ABA0 && foco < T_ABA0 + A_N) ? (float)(foco - T_ABA0) : (float)aba,
-                     dt, NV_MOLA_FOCO);
-  tabFoco = anim_mola(tabFoco, (float)(foco >= T_ABA0 && foco < T_ABA0 + A_N), dt, NV_MOLA_FOCO);
-  if (red) { entrada = aberto ? 1.0f : 0.0f; return; }
-  entrada = anim_rampa(entrada, aberto ? 1.0f : 0.0f, dt, aberto ? ABRIR_MS : FECHAR_MS);
+  float detalhe = (float)(view == V_FAM || view == V_DET);
+  detP = red ? detalhe : anim_rampa(detP, detalhe, dt, detalhe ? ABRIR_MS : FECHAR_MS);
+  entrada = red ? (float)aberto : anim_rampa(entrada, (float)aberto, dt, aberto ? ABRIR_MS : FECHAR_MS);
 }
 
 void conquistas_aviso_desenhar(void) {
-  float a = anim_suave(avAlfa), x, y, fr, fg, fb, f;
-  GfxRect r;
-  if (avAlfa < 0.002f || aberto) return;
-  TXT_INI();
-  ESCALA_SE_COUBER_INI(Q_W, Q_H);
-  origem();
-  x = 16.0f; y = Q_H - 72.0f - 156.0f;
-  r = em(x, y, 820.0f, 156.0f);
-  t21_ilha(r, T21_R_SHEET, a);
-
-  CqEntrada eq = {0};
-  snprintf(eq.chave, sizeof eq.chave, "%.80s", avChave);
-  eq.familia = avFam >= 0 && avFam < CQ_FAM_N ? avFam : 0;
-  eq.nivel = avNivel >= 1 ? avNivel : 1;
-  emblema_e(r.x + 26.0f, r.y + 30.0f, 92.0f, &eq, a);
-
-  cor_hex(COR_FAM[eq.familia], &fr, &fg, &fb);
-  {
-    Tinta kc = { (int)(fr * 255.0f), (int)(fg * 255.0f), (int)(fb * 255.0f) };
-    texto(TXT_V2_KICK, i18n("Conquista nova"), r.x + 140.0f, r.y + 24.0f, 360.0f, kc, a);
-  }
-  texto(TXT_ILHA_NOME, avTitulo, r.x + 140.0f, r.y + 54.0f, 648.0f, PRI, a);
-  texto(TXT_V2_18, avSub, r.x + 140.0f, r.y + 96.0f, 648.0f, SEC, a);
-  if (!ajustes_animacoes_reduzidas()) {
-    f = 1.0f - avTempo / AVISO_S;
-    if (f < 0.0f) f = 0.0f;
-    gfx_cor((GfxRect){ r.x + 26.0f, r.y + r.h - 16.0f, r.w - 52.0f, 4.0f }, 0.5f, 1, 1, 1, 0.10f * a);
-    if (f > 0.0f)
-      gfx_cor((GfxRect){ r.x + 26.0f, r.y + r.h - 16.0f, (r.w - 52.0f) * f, 4.0f },
-              0.5f, fr, fg, fb, 0.85f * a);
-  }
-  ESCALA_SE_COUBER_FIM();
-  TXT_FIM();
+  if (avAlfa < .002f || aberto) return;
+  float a = anim_suave(avAlfa);
+  ESCALA_REAL_INI();
+  GfxRect r = {1172, 31, 700, 200};
+  t21_ilha(r, T21_R_MODAL, a);
+  relogio(1860, 41, 1, a);
+  for (int i = 0; i < nAvEmblemas; i++)
+    emblema(1196 + i * 60, 97, 96, &avEmblemas[i], a);
+  float x = 1312 + 60 * (nAvEmblemas - 1);
+  texto(PAPEL(CAPTION), i18n("Conquista nova"), x, 104, 1848 - x, SEC, a);
+  texto(PAPEL(TITLE), avTitulo, x, 128, 1848 - x, PRI, a);
+  texto(PAPEL(CAPTION), avSub, x, 168, 1848 - x, SEC, a);
+  if (!ajustes_animacoes_reduzidas())
+    plrui_trilho((GfxRect){1196, 206, 652, 2}, fmaxf(0, 1 - avTempo / AVISO_S), 1, 1, 1, a);
+  ESCALA_REAL_FIM();
 }

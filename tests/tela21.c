@@ -44,7 +44,8 @@ int main(void) {
         near("right stays safe", (x + w) * scale, 1816);
         near("Library origin", t21_probe_biblioteca() * scale, home);
         near("Onboarding origin", t21_probe_comecar() * scale, 120);   // mock margin, 97b2fcf8a
-        near("Achievements origin", t21_probe_conquistas() * scale, home);
+        // J-07 uses a full-screen grid. Only the text scales inside its cards.
+        near("Achievements grid origin", t21_probe_conquistas(), 72);
 #ifdef HAVE_T21
         near("Filmography origin", t21_probe_filmo() * scale, home);
         t21_inicio(&x, &w);
