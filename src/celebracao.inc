@@ -418,12 +418,14 @@ static int celFamiliaCompleta(const CqEstado *s, int familia) {
   return n >= 3;
 }
 
-void conquistas_aviso_armar(void) {
+// `refrescar` = 0 quando a atualizacao pesada (leitura dos arquivos de historico/progresso)
+// JA rodou na thread do gatilho de 95%: aqui so sobra ler/gravar o estado pequeno.
+static void celArmar(int refrescar) {
   CqEstado s;
   int i, n;
   CelItem it;
   if (!ajustes_conquistas_aviso()) return;
-  cqd_atualizar_local();
+  if (refrescar) cqd_atualizar_local();
   cqd_carregar(&s);
   n = cqregra_pendentes(&s);
   if (n <= 0) return;
@@ -480,6 +482,8 @@ void conquistas_aviso_armar(void) {
   cqd_gravar(&s);
   cel_armar(&cel, &it, ajustes_animacoes_reduzidas(), gfx_efeitos_minimos(), avArmadoMs | 1u);
 }
+void conquistas_aviso_armar(void) { celArmar(1); }
+void conquistas_aviso_armar_pronto(void) { celArmar(0); }
 
 // Back/OK: Platina captura so o 1o; Comum/Alto saem pelo valor visual e a
 // tecla segue ao player. D-pad e tudo o mais: sempre ao player.

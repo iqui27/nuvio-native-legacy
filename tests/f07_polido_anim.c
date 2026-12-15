@@ -444,10 +444,55 @@ static void t_celeb_dt(void) {
   free(a); free(b);
 }
 
+// ------------------------------------------------ consolidacao: fila 1, T11, T2 placa
+static void t_consolidacao(void) {
+  // Fila de 1 do T-01: so entra antes de M (120 ms), o ultimo vence, sai uma vez a partir de M.
+  F07Fila f = {0};
+  int chave = 0;
+  f07_fila_push(&f, 130.0f, 7);                                  // depois de M: nao enfileira
+  CHECK(!f.ok);
+  f07_fila_push(&f, 10.0f, 1);
+  f07_fila_push(&f, 100.0f, 2);                                  // o ultimo vence
+  CHECK(f.ok && f.chave == 2);
+  CHECK(!f07_fila_tomar(&f, 119.0f, &chave));                    // antes de M nao dispara
+  CHECK(f07_fila_tomar(&f, 120.0f, &chave) && chave == 2);       // ao cruzar o marco
+  CHECK(!f07_fila_tomar(&f, 130.0f, &chave));                    // so uma vez
+  // OK < 300 ms descartado e D-pad guardado 0-120 ms (relogio do morph)
+  F07Morph m = {0}; f07_morph_abrir(&m, 0);
+  for (int i = 0; i < 100; i++) f07_morph_passo(&m, 0.001f);
+  CHECK(f07_morph_guarda_dpad(&m) && f07_morph_descarta_ok(&m));
+  for (int i = 0; i < 40; i++) f07_morph_passo(&m, 0.001f);       // 140 ms
+  CHECK(!f07_morph_guarda_dpad(&m) && f07_morph_descarta_ok(&m));
+  for (int i = 0; i < 200; i++) f07_morph_passo(&m, 0.001f);      // 340 ms
+  CHECK(!f07_morph_descarta_ok(&m));
+  // T11: a fileira desliza 138 px em 320 ms expo; reduzido nao desliza (so fade 120 ms)
+  PERTO(f07_t11_dx(0.0f, 0), 0.0, 1e-6);
+  PERTO(f07_t11_dx(320.0f, 0), 138.0, 1e-3);
+  PERTO(f07_t11_dx(500.0f, 0), 138.0, 1e-3);
+  CHECK(f07_t11_dx(60.0f, 0) > 138.0f * 0.5f);                    // expo sai rapido
+  float ant = -1.0f;
+  for (int ms = 0; ms <= 320; ms += 16) { float dx = f07_t11_dx((float)ms, 0); CHECK(dx >= ant - 1e-4f); ant = dx; }
+  for (int ms = 0; ms <= 120; ms += 20) PERTO(f07_t11_dx((float)ms, 1), 0.0, 0);
+  // T2 placa: 320 ms expo, invariante de dt, reduzido sem curva de deslocamento
+  F07Seg a = {0}, b = {0};
+  f07_seg_ir(&a, 1.0f, 0); f07_seg_ir(&b, 1.0f, 0);
+  for (int i = 0; i < 160; i++) f07_seg_passo(&a, 1.0f / 1000.0f);      // 160 ms a 1000 fps
+  for (int i = 0; i < 10; i++) f07_seg_passo(&b, 1.0f / 62.5f);          // 160 ms a 62,5 fps
+  PERTO(a.atual, b.atual, 0.01);
+  PERTO(a.atual, f07_curva_expo(0.5f), 0.01);
+  CHECK(a.atual > 0.8f);                                          // a expo ja cumpriu o grosso
+  for (int i = 0; i < 200; i++) f07_seg_passo(&a, 1.0f / 1000.0f);
+  PERTO(a.atual, 1.0, 1e-6);
+  f07_seg_ir(&a, 0.0f, 0);                                        // retarget parte do valor atual
+  PERTO(a.de, 1.0, 1e-6);
+  f07_seg_passo(&a, 0.016f);
+  CHECK(a.atual < 1.0f && a.atual > 0.5f);
+}
+
 int main(void) {
   t_curvas(); t_premul(); t_dt_motion(); t_t01(); t_folha(); t_dip_t9();
   t_celeb_regras(); t_celeb_fila(); t_celeb_retarget_preempt(); t_celeb_input();
-  t_celeb_particulas_clarao_duck(); t_celeb_dt();
+  t_celeb_particulas_clarao_duck(); t_celeb_dt(); t_consolidacao();
   if (falhas) { printf("f07_polido_anim: %d FALHAS\n", falhas); return 1; }
   printf("f07_polido_anim: OK\n");
   return 0;

@@ -196,6 +196,18 @@ static inline F07Cor f07_morph_material(const F07Morph *m, int vidro,
 // Entrada D-pad guardada 0-120 ms (fila 1) e OK < 300 ms descartado.
 static inline int f07_morph_guarda_dpad(const F07Morph *m) { return m->dir > 0 && m->s < 120.0f; }
 static inline int f07_morph_descarta_ok(const F07Morph *m) { return m->dir > 0 && m->s < 300.0f; }
+// Fila de 1 do T-01: o D-pad que chega nos primeiros 120 ms (antes do marco M) fica guardado
+// (o ultimo vence) e roda ao cruzar M; depois de M nao ha fila (a tecla vai direto ao destino).
+typedef struct { int ok, chave; } F07Fila;
+static inline void f07_fila_push(F07Fila *f, float ms, int chave) {
+  if (ms < 120.0f) { f->ok = 1; f->chave = chave; }
+}
+static inline int f07_fila_tomar(F07Fila *f, float ms, int *chave) {
+  if (!f->ok || ms < 120.0f) return 0;
+  if (chave) *chave = f->chave;
+  f->ok = 0;
+  return 1;
+}
 static inline void f07_rect_lerp(const float a[4], const float b[4], float t, float o[4]) {
   for (int i = 0; i < 4; i++) o[i] = a[i] + (b[i] - a[i]) * t;
 }

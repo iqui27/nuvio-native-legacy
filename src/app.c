@@ -6767,7 +6767,13 @@ void app_evento(const SDL_Event *e) {
   // antes das Conquistas, que a chamam. Voltar fecha e devolve a tela de baixo.
   if (trilhas_aberta()) { trilhas_evento(e); return; }
   // A TELA DE CONQUISTAS (2.1), aberta pelo Perfil: tela inteira, come o teclado.
-  if (conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel()))) { conquistas_evento(e); return; }
+  if (conquistas_aberto() && (emblemaDaTrilha || (!detail_aberto() && !desc_titulo_buscando() && !player_visivel()))) {
+    // T-01: OK nos primeiros 300 ms da ida da porta Jornadas e descartado.
+    if (e->type == SDL_KEYDOWN && perfil_t01_descarta_ok() &&
+        (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER ||
+         e->key.keysym.sym == SDLK_SPACE)) return;
+    conquistas_evento(e); return;
+  }
   // O GUIA DA 2.0 (novidades20.h) e tela inteira e come o teclado todo,
   // inclusive a AZUL (pula para o resumo). "Abrir o Guia de uso" leva a
   // Ajustes › Sobre e ajuda › Guia de uso.
@@ -7081,7 +7087,9 @@ void app_evento(const SDL_Event *e) {
   if (recenviar_aberto()) { recenviar_evento(e); return; }
   // TRAVA DE SERIE (travaui.c): o modal e a folha de espera abrem da pagina do
   // titulo e do Perfil, na mesma altura da modal de recomendar.
-  if (travaui_aberta()) { travaui_evento(e); return; }
+  // Durante o fecho 180 x g0 da Pergunta S-05 o teclado e DESCARTADO (travaui_evento), nunca
+  // repassado a tela de baixo.
+  if (travaui_aberta() || travaui_transicao_ativa()) { travaui_evento(e); return; }
   // ENCONTRAR PESSOAS (busca, perfil, pedidos): mesma altura da modal de
   // recomendar — abre da aba Social e de Ajustes, e devolve o foco a quem abriu.
   if (pessoas_aberto()) { pessoas_evento(e); return; }
@@ -9173,9 +9181,25 @@ static int abrirFolhaManualSeNextFalhou(int eraNextManual) {
 // continua sendo player_saiu_visto() -> conquistas_aviso_armar(); como o armar
 // consome o pendente, os dois caminhos nunca duplicam. A celebracao desenha acima
 // do video (app_desenhar) e respeita y <= 1000 (barra do player).
+// cqd_concluir_local le varios arquivos (historico, progresso, completed): NUNCA na thread do
+// quadro durante o video. Roda numa thread destacada (uma por vez); o quadro so arma a
+// celebracao depois, com o estado pequeno ja pronto (conquistas_aviso_armar_pronto).
+static atomic_int celTarefa;          // 0 ociosa, 1 rodando, 2 pronta
+static char celTarefaImdb[32];
+static void *celTarefaFio(void *u) {
+  (void)u;
+  if (celTarefaImdb[0]) cqd_concluir_local(celTarefaImdb);
+  else cqd_atualizar_local();
+  atomic_store(&celTarefa, 2);
+  return NULL;
+}
 static void celebracaoNoPlayer(void) {
   static int disparado;
   static int indiceSessao = -2;
+  if (atomic_load(&celTarefa) == 2) {                // a thread terminou: arma (leve) no quadro
+    atomic_store(&celTarefa, 0);
+    conquistas_aviso_armar_pronto();
+  }
   if (!player_visivel() || player_eh_canal()) { disparado = 0; indiceSessao = -2; return; }
   {
     int idx = player_indice();
@@ -9187,8 +9211,14 @@ static void celebracaoNoPlayer(void) {
     if (pos >= dur * 0.95 || player_regra_concluiu(pos, dur, 0.0)) {
       const CatItem *ci = idx >= 0 ? cat_item(idx) : NULL;
       disparado = 1;
-      if (ci && ci->imdb[0] && strcmp(ci->tipo, "series")) cqd_concluir_local(ci->imdb);
-      conquistas_aviso_armar();
+      if (atomic_load(&celTarefa) == 0) {
+        pthread_t t;
+        snprintf(celTarefaImdb, sizeof celTarefaImdb, "%s",
+                 (ci && ci->imdb[0] && strcmp(ci->tipo, "series")) ? ci->imdb : "");
+        atomic_store(&celTarefa, 1);
+        if (pthread_create(&t, NULL, celTarefaFio, NULL) == 0) pthread_detach(t);
+        else atomic_store(&celTarefa, 0);          // sem thread: o fallback de saida do player arma
+      }
     }
   }
 }
@@ -9228,6 +9258,8 @@ void app_atualizar(float dt, Uint32 agora) {
   // Animacoes reduzidas valem para TODA mola e rampa do app (anim.h), nao so
   // para as telas que lembravam de perguntar. Uma leitura por quadro.
   anim_politica_reduzida = ajustes_animacoes_reduzidas();
+  anim_dt_quadro = dt;
+  anim_quadro_id++;
   // Os quatro ajustes da memoria de fonte (Reproducao > Escolha da fonte),
   // tambem uma leitura por quadro: fontepref.h.
   // "Preferir o mesmo grupo de fonte" governa as duas memorias: a escolha a
@@ -10145,6 +10177,10 @@ void app_atualizar(float dt, Uint32 agora) {
         juntosui_abrir_folha_amigos(idxCat, jt, je, (const char (*)[96])jamigos, jn);
       }
     }
+  }
+  if (travaui_pediu_pessoas()) {                      // "Adicionar pessoas" do vazio sem par (S-01)
+    ponteiro_ocultar();
+    if (!pessoas_abrir()) { trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
   }
   if (travaui_pediu_nova_trava()) {
     ponteiro_ocultar();
@@ -11928,6 +11964,8 @@ void app_atualizar(float dt, Uint32 agora) {
   novidades20_atualizar(dt, agora);
   comecar_atualizar(dt, agora);
   celebracaoNoPlayer();
+  { SDL_Event fe;                                   // T-01: fila de 1 do D-pad (primeiros 120 ms)
+    if (perfil_t01_fila_tomar(tela == TELA_DIARIO || conquistas_aberto(), &fe)) app_evento(&fe); }
   conquistas_atualizar(dt, agora);
   // O pedido de tour sai de ok() (tecla ou ponteiro): conferir aqui cobre os
   // dois caminhos sem duplicar — comecar_pedido consome.
@@ -12593,7 +12631,7 @@ void app_desenhar(Uint32 agora) {
                  (detail_aberto() && detail_cobre_ilha()) ||
                  (tela == TELA_DIARIO && diarioui_cobre_ilha()) ||
                  home_cobre_ilha() || ctx_cobre_ilha() || farolgostoui_aberto() ||
-                 juntosui_cobre_ilha() ||
+                 juntosui_cobre_ilha() || travaui_cobre_ilha() ||
                  (layout_tv_ativo() && (ctx_aberto() || teclado_aberto() || avisos_aberto())));
 #ifdef NV_TOUCH_UI
     if (layout_modo_mobile()) CAMADA_SE(central_aberta() || ilha_modal_aberto());

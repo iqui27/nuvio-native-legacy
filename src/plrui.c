@@ -2,6 +2,7 @@
 #include "plrui.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "f07_motion.h"
 #include "idioma.h"
 #include "idiomacod.h"
 #include "layout.h"
@@ -242,6 +243,38 @@ float plrui_seg(const char *const *rotulos, const int *contagem, int n, float se
                 float x, float y, float a) {
   return plrui_seg_ex(rotulos, contagem, n, -1, sel, ed, x, y, a, 0);
 }
+// T2 (Fluxo 07): a PLACA ativa do segmentado desliza 320 ms expo ate o chip novo
+// (reduzido = imediato). Estado por segmento, achado pelo hash dos rotulos + y: as 4
+// telas que usam segTexto ganham o deslize sem estado proprio. Uma passada por quadro
+// (anim_quadro_id); sem relogio (testes) vai direto ao alvo.
+typedef struct { unsigned chave, quadro; float pos, de, ms; int para; } SegPlaca;
+static SegPlaca segPlacas[8];
+
+static float segPlacaPos(const char *const *rotulos, int n, float y, int ch) {
+  unsigned h = 2166136261u ^ (unsigned)n ^ ((unsigned)(int)y << 8);
+  SegPlaca *s = NULL, *velho = &segPlacas[0];
+  for (int i = 0; i < n; i++)
+    for (const char *p = rotulos[i]; *p; p++) { h ^= (unsigned char)*p; h *= 16777619u; }
+  if (!h) h = 1;
+  for (int i = 0; i < 8; i++) {
+    if (segPlacas[i].chave == h) { s = &segPlacas[i]; break; }
+    if (segPlacas[i].quadro < velho->quadro) velho = &segPlacas[i];
+  }
+  if (!s || (anim_quadro_id > 2 && s->quadro + 2 < anim_quadro_id)) {   // novo ou voltou de longe
+    if (!s) s = velho;
+    s->chave = h; s->pos = s->de = (float)ch; s->para = ch; s->ms = F07_REDUZIDO_MS * 4.0f;
+    s->quadro = anim_quadro_id;
+    return s->pos;
+  }
+  if (anim_quadro_id && s->quadro == anim_quadro_id) return s->pos;      // 1 passo por quadro
+  s->quadro = anim_quadro_id;
+  if (ch != s->para) { s->de = s->pos; s->para = ch; s->ms = 0.0f; }
+  if (anim_politica_reduzida || anim_dt_quadro <= 0.0f) { s->pos = (float)ch; s->de = s->pos; s->ms = 320.0f; return s->pos; }
+  s->ms += f07_dt(anim_dt_quadro) * 1000.0f;
+  s->pos = s->de + ((float)s->para - s->de) * f07_curva_expo(f07_jan(s->ms, 0.0f, 320.0f));
+  return s->pos;
+}
+
 static float segTexto(const char *const *rotulos, const char *const *contagem, int n, int escolhido,
                       float sel, float ed, float x, float y, float a, int leve, float alvo);
 float plrui_seg_ex(const char *const *rotulos, const int *contagem, int n, int escolhido,
@@ -317,24 +350,17 @@ static float segTexto(const char *const *rotulos, const char *const *contagem, i
     if (vid && leve) gfx_cor(tr, 0.5f, 1, 1, 1, 0.06f * a);
     else if (vid) gfx_vidro_painel_sem_aro(tr, 0.5f, GFX_VIDRO_DENS, a);
     else gfx_cor(tr, 0.5f, 0.114f, 0.118f, 0.137f, a); }
-  xx = x + SEG_PAD;
-  for (i = 0; i < n; i++) {
-    GfxRect ir = { xx, y + SEG_PAD, w[i], ih };
-    // A pilula de foco desliza entre os chips (posicao fracionaria) e esmaece
-    // ao entrar/sair do segmentado; o realce de SELECAO fica no chip inteiro.
-    if (i == ch && ch != selI) {
-      if (vid) gfx_cor(ir, 0.5f, 1, 1, 1, 0.14f * a);
-      else gfx_cor(ir, 0.5f, 0.204f, 0.212f, 0.243f, a);
-    } else if (i == selI) {
-      if (fEd < 0.5f) {
-        if (vid) gfx_cor(ir, 0.5f, 1, 1, 1, 0.14f * a);
-        else gfx_cor(ir, 0.5f, 0.204f, 0.212f, 0.243f, a);
-      } else if (fEd < 0.995f) {
-        if (vid) gfx_cor(ir, 0.5f, 1, 1, 1, 0.14f * (1.0f - fEd) * a);
-        else gfx_cor(ir, 0.5f, 0.204f, 0.212f, 0.243f, (1.0f - fEd) * a);
-      }
+  // A pilula de foco desliza entre os chips (posicao fracionaria) e esmaece
+  // ao entrar/sair do segmentado; o realce de SELECAO e a placa abaixo.
+  // Placa ativa (glass-seg-on / solid-seg-on): UMA so, deslizando entre os chips.
+  if (ch >= 0 && ch < n) {
+    float placaA = (ch != selI) ? 1.0f : (fEd < 0.5f ? 1.0f : (fEd < 0.995f ? 1.0f - fEd : 0.0f));
+    if (placaA > 0.002f) {
+      GfxRect ir = segPilulaRect(w, n, segPlacaPos(rotulos, n, y, ch), x, y);
+      ir.y = y + SEG_PAD; ir.h = ih;
+      if (vid) gfx_cor(ir, 0.5f, 1, 1, 1, 0.14f * placaA * a);
+      else gfx_cor(ir, 0.5f, 0.204f, 0.212f, 0.243f, placaA * a);
     }
-    xx += w[i] + SEG_VAO;
   }
   // Pilula antes do texto: o acento nao pode cobrir os rotulos durante a mola.
   if (fEd > 0.005f && selI >= 0) {

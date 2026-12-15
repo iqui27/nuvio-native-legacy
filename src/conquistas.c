@@ -1687,6 +1687,7 @@ static void linha_foco(GfxRect r, int id, float a) {
   if (qf(id) > 0) cor(r, 24, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, qf(id) * a);
 }
 
+static GfxRect hubCapR[2];   // retangulos das capsulas Jornadas/Conquistas do quadro anterior
 static Tinta capsula(GfxRect r, int id, int sel, float a) {
   float f = qf(id), rr, gg, bb;
   int vidro = ajustes_vidro();
@@ -1695,7 +1696,14 @@ static Tinta capsula(GfxRect r, int id, int sel, float a) {
     return PRI;
   }
   if (!sel && (id == B_FIL_FALTA || id == B_FIL_ORDEM) && f <= 0) return SEC;
-  if (sel)
+  if (id == T_HUB_JOR || id == T_HUB_CONQ) hubCapR[id == T_HUB_CONQ] = r;   // para a placa deslizante
+  if (sel && (id == T_HUB_JOR || id == T_HUB_CONQ) && t2Seg.ativo && !t2Seg.red && hubCapR[0].w > 0 && hubCapR[1].w > 0) {
+    // T2: UMA placa desliza (320 ms expo) entre as duas capsulas; reduzido = imediato (t2Seg.red).
+    float k = f07_c01(t2Seg.atual);
+    GfxRect p = { hubCapR[0].x + (hubCapR[1].x - hubCapR[0].x) * k, r.y,
+                  hubCapR[0].w + (hubCapR[1].w - hubCapR[0].w) * k, r.h };
+    cor(p, p.h / 2, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
+  } else if (sel)
     cor(r, r.h / 2, vidro ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
   else if (id == B_SW_PARAR)
     cor(r, r.h / 2, NV_C_STATUS_RED_TINT, a);
@@ -1703,8 +1711,7 @@ static Tinta capsula(GfxRect r, int id, int sel, float a) {
     cor(r, r.h / 2, vidro ? NV_C_GLASS_KEY : NV_C_SOLID_KEY, a);
   else if (id != T_HUB_JOR && id != T_HUB_CONQ && id != B_FIL_FALTA && id != B_FIL_ORDEM &&
            !(id >= T_ABA0 && id < T_ABA0 + A_N)) {
-    cor(r, r.h / 2, vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-    if (vidro) gfx_vidro_aro(r, .5f, 1, 1, 1, 1, .09f * a);
+    cor(r, r.h / 2, vidro ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);   // sem contorno (regra de foco unica)
   }
   if (f <= 0) return id == B_SW_PARAR ? NV_C_STATUS_RED : PRI;
   float tinta = ajustes_acento_tinta(&rr, &gg, &bb);

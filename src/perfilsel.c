@@ -1422,6 +1422,11 @@ void perfilsel_evento(const SDL_Event *e) {
   }
 }
 
+// T11 Gerenciar perfis (G-01 <-> G-08): a fileira do seletor desliza 138 px em 320 ms expo
+// (reduzido: 120 ms de fade, sem deslizar) enquanto o Gerenciar abre por cima; na volta o
+// mesmo relogio corre ao contrario e a fileira reentra.
+static float t11Ms;
+
 void perfilsel_atualizar(float dt, Uint32 agora) {
   int i, reduzida = ajustes_animacoes_reduzidas();
   float dtCru = dt;
@@ -1448,6 +1453,8 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   // a mola dele e o fio da rede tem de andar mesmo com a tela "segurando"
   // (SYNC_RODANDO, lista vazia).
   if (perfisedit_aberto()) perfisedit_atualizar(dt, agora);
+  { float passo = f07_dt(dtCru) * 1000.0f, topo = reduzida ? F07_REDUZIDO_MS : 320.0f;
+    t11Ms = perfisedit_aberto() ? fminf(topo, t11Ms + passo) : fmaxf(0.0f, t11Ms - passo); }
 
   // Medir antes do limite para detectar lentidao real. Um intervalo longo e
   // uma pausa/resume, nao pressao sustentada; ele limpa o acumulador.
@@ -2081,7 +2088,17 @@ void perfilsel_desenhar(Uint32 agora) {
   } else
 #endif
   {
-    if (perfisedit_aberto()) perfisedit_desenhar(agora);
+    if (perfisedit_aberto() || t11Ms > 0.5f) {
+      // T11: so a fileira se move (-138 px, expo); Add/Continuar/rodape somem em 60-220 ms.
+      float dx = f07_t11_dx(t11Ms, reduzida);
+      float al = reduzida ? 1.0f - f07_jan(t11Ms, 0.0f, F07_REDUZIDO_MS) : 1.0f - f07_jan(t11Ms, 60.0f, 220.0f);
+      if (al > 0.003f && !preparando) {
+        if (dx > 0.05f) gfx_transformar(0.0f, 0.0f, 1.0f, -dx, 0.0f);
+        desenharSeletor(agora, a * al, subida);
+        if (dx > 0.05f) gfx_sem_transformar();
+      }
+      if (perfisedit_aberto()) perfisedit_desenhar(agora);
+    }
     else if (!preparando && (pinDe >= 0 || (pinVisivel >= 0 && pinCartao > 0.004f))) {
       float transicao = anim_clamp(pinCartao, 0, 1);
       if (transicao < 0.996f) desenharSeletor(agora, a * (1 - transicao), subida);

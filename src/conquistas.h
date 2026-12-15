@@ -34,6 +34,8 @@ void conquistas_arte_dir(const char *d);
 // Chamar quando o player fecha depois de um titulo visto. Le o estado do
 // perfil; sem emblema novo, ou com o aviso desligado em Ajustes, nao faz nada.
 void conquistas_aviso_armar(void);
+// Igual, mas SEM a releitura pesada: o gatilho de 95% (app.c) ja a fez numa thread.
+void conquistas_aviso_armar_pronto(void);
 int  conquistas_aviso_aberto(void);
 int  conquistas_aviso_recente(const char *chave, unsigned janelaMs);
 // Compatibilidade com os despachantes do app e da filmografia. Sempre devolve 0.

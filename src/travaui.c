@@ -920,6 +920,9 @@ static void fecharAnimado(void) {
 }
 
 int travaui_transicao_ativa(void) { return esp.vivo && esp.fechando; }
+// A Pergunta S-05 (aberta, abrindo ou fechando) leva o RELOGIO da Ilha com ela: a Ilha de
+// repouso fica coberta para existir um relogio so, da Ilha ate a linha de topo.
+int travaui_cobre_ilha(void) { return tela == TU_ESPERA && esp.vivo; }
 
 // ================================================================ acoes
 

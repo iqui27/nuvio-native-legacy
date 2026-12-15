@@ -208,6 +208,7 @@ static PerfilSono sonoPedido;
 
 // Molas & animacoes
 static float entrada;
+static float segSelAnim;       // pilula de foco do segmentado Visao geral | Sobre voce (mola k=25)
 static float doorFocoMola[4];
 static float tCena;
 static char chaveFocoBuf[96];
@@ -905,7 +906,7 @@ static void focoMesAlvo(int a, int b) {
 
 static void desenharLinhaControles(float a, float segY) {
   const char *tabs[2] = { "Visão geral", "Sobre você" };
-  float segSel = (float)segIdx;
+  float segSel = segSelAnim;
   int emSeg = (pagAtual == 0 && focoZ1 == Z1_SEG) ||
               (pagAtual == 1 && !mapaAberto && focoZ2 == Z2_SEG) ||
               (pagAtual == 1 && mapaAberto && emMapaSeg);
@@ -995,6 +996,8 @@ static F07Morph t01;
 static int t01Porta = -1;      // 0 Diario, 1 Jornadas, 2 Travas; -1 sem morph
 static int t01Pend;            // rota ainda por emitir (emite no marco M = 120 ms)
 static int t01VoltaPend;       // app avisou: o proximo perfil_abrir e uma volta
+static SDL_Event t01Fila;      // fila de 1: o D-pad dos primeiros 120 ms roda ao cruzar o marco
+static F07Fila t01FilaCtl;     // validade da fila (f07_motion.h)
 static F07Seg vistaT;          // T2: Visao geral / Sobre voce / Mapa
 static int vistaDe, vistaPara;
 
@@ -1002,6 +1005,7 @@ static void t01Reset(void) {
   memset(&t01, 0, sizeof t01);
   t01Porta = -1;
   t01Pend = t01VoltaPend = 0;
+  t01FilaCtl.ok = 0;
 }
 
 static void t01Emitir(void) {                  // marco M: foco e input passam ao alvo
@@ -1009,6 +1013,7 @@ static void t01Emitir(void) {                  // marco M: foco e input passam a
   if (t01Porta == 0) pedirDiario = 1;
   else if (t01Porta == 1) pedirCaca = 1;
   else if (t01Porta == 2) { emTravas = 1; travaui_perfil_entrar(); }
+  else if (t01Porta == 3) { companionAberto = 1; companionui_abrir_gerenciar(); }
 }
 
 static void t01Iniciar(int porta) {
@@ -1017,6 +1022,7 @@ static void t01Iniciar(int porta) {
   if (t01.dir == 0 && t01.p <= 0.0f) memset(&t01, 0, sizeof t01);
   t01Porta = porta;
   t01Pend = 1;
+  t01FilaCtl.ok = 0;
   f07_morph_abrir(&t01, red);                      // OK na volta inverte do p atual
   if (red) t01Emitir();                            // reduzido: foco troca no mesmo quadro
 }
@@ -1025,6 +1031,7 @@ static void t01Fechar(void) {                      // Back / volta ao hub
   if (t01Porta < 0 || t01.p <= 0.0f) { t01Reset(); return; }
   if (t01.dir < 0) return;
   t01Pend = 0;
+  t01FilaCtl.ok = 0;
   f07_morph_fechar(&t01, ajustes_animacoes_reduzidas());
 }
 
@@ -1046,10 +1053,9 @@ static void ativarPorta(int idx) {
   } else if (idx == 3) {
     if (perfil_infantil_ativo()) { bloquearPorta(idx); return; }
     if (!sessao_logada()) {
-      pedirLogin = 1;
+      pedirLogin = 1;                 // sem login: Login direto, SEM morph
     } else {
-      companionAberto = 1;
-      companionui_abrir_gerenciar();
+      t01Iniciar(3);
     }
   }
 }
@@ -2235,6 +2241,7 @@ void perfil_abrir(void) {
   mapaAberto = emMapaSeg = 0;
   pagAtual = 0;
   segIdx = 0;
+  segSelAnim = 0.0f;
   t01AoReabrir();
   item = 0;
   focoZ1 = errosBloqueantesEstado(estado) ? Z1_TENTAR : Z1_PORTA_DIARIO;
@@ -2556,22 +2563,31 @@ void perfil_evento(const SDL_Event *e) {
   int ok, voltar;
   if (!aberto || !e) return;
 
-  // T-01 em curso (ida): o hub nao recebe teclas; Back reverte sem salto.
+  // T-01 em curso (ida): Back reverte sem salto; antes do marco M o D-pad (1 evento, o
+  // ultimo vence) fica na fila e roda ao cruzar M; depois de M o OK < 300 ms e descartado.
   if (t01Porta >= 0 && t01.dir > 0) {
     if (e->type == SDL_KEYDOWN && !e->key.repeat) {
-      k = e->key.keysym.sym;
-      if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
-          e->key.keysym.scancode == NV_SCANCODE_BACK)
-        t01Fechar();
+      SDL_Keycode kk = e->key.keysym.sym;
+      int back = kk == SDLK_ESCAPE || kk == SDLK_AC_BACK || kk == SDLK_BACKSPACE ||
+                 e->key.keysym.scancode == NV_SCANCODE_BACK;
+      int okk = kk == SDLK_RETURN || kk == SDLK_KP_ENTER || kk == SDLK_SPACE;
+      if (back) { t01Fechar(); return; }
+      if (t01Pend) {
+        if (!okk) { f07_fila_push(&t01FilaCtl, t01.s, (int)kk); if (t01FilaCtl.ok) t01Fila = *e; }
+        return;
+      }
+      if (okk && f07_morph_descarta_ok(&t01)) return;
+    } else if (t01Pend) {
+      return;
     }
-    return;
   }
 
   if (companionAberto) {
     if (!companionui_aberta()) {
       companionAberto = 0;
+      t01Fechar();
     } else if (companionui_evento(e)) {
-      if (!companionui_aberta()) companionAberto = 0;
+      if (!companionui_aberta()) { companionAberto = 0; t01Fechar(); }
       return;
     }
   }
@@ -2679,12 +2695,19 @@ static void desenharCenaMorph(Uint32 ms, float a, void (*pagina)(float alfa)) {
     desenharHubCorpo(ms, hubA);
     if (dy > 0.01f) gfx_sem_transformar();
   }
-  if (t01Porta == 2) {                                   // Travas: so fade (pagina e da Trilha B)
-    if (u > 0.002f && emTravas)
-      travaui_perfil_desenhar(PF_PAGE_X, PF_AV_Y, PF_PAGE_R - PF_PAGE_X, PF_LIM_Y - PF_AV_Y, a * u);
+  if (t01Porta == 3) {                                   // Celulares: painel proprio (modal) por cima
+    if (companionAberto && companionui_aberta()) companionui_desenhar(ms);
     return;
   }
   desenharSuperficieMorph(a);
+  if (t01Porta == 2) {                                   // Travas: conteudo da Trilha B dentro da pagina
+    if (u > 0.002f && emTravas) {
+      gfx_recorte(T01_PAG_X, T01_PAG_Y, T01_PAG_W, T01_PAG_H);
+      travaui_perfil_desenhar(PF_PAGE_X, PF_AV_Y, PF_PAGE_R - PF_PAGE_X, PF_LIM_Y - PF_AV_Y, a * u);
+      gfx_recorte(0.0f, 0.0f, NV_TELA_W, PF_LIM_Y);
+    }
+    return;
+  }
   if (pagina && u > 0.002f) {
     gfx_recorte(T01_PAG_X, T01_PAG_Y, T01_PAG_W, T01_PAG_H);
     pagina(a * u);
@@ -2695,6 +2718,12 @@ static void desenharCenaMorph(Uint32 ms, float a, void (*pagina)(float alfa)) {
 int perfil_t01_ativo(void) { return t01Porta >= 0 && t01.dir != 0; }
 int perfil_t01_visivel(void) { return t01Porta >= 0 && (t01.dir != 0 || t01.p > 0.0f); }
 void perfil_t01_voltar(void) { if (t01Porta >= 0) t01VoltaPend = 1; }
+int perfil_t01_fila_tomar(int destinoPronto, SDL_Event *e) {
+  if (!t01FilaCtl.ok || t01Pend || !destinoPronto || (t01Porta != 0 && t01Porta != 1)) return 0;
+  *e = t01Fila;
+  t01FilaCtl.ok = 0;
+  return 1;
+}
 int perfil_t01_descarta_ok(void) { return t01Porta >= 0 && f07_morph_descarta_ok(&t01); }
 
 void perfil_t01_desenhar(Uint32 agora, void (*pagina)(float alfa)) {
@@ -2745,15 +2774,24 @@ void perfil_atualizar(float dt, Uint32 agora) {
       t9SkelPrev = skel;
       t9SkelMs = skel ? t9SkelMs + dt * 1000.0f : 0.0f;
       f07_dip_passo(&t9Dip, dt); }
+    segSelAnim = anim_mola(segSelAnim, (float)segIdx, dt, NV_MOLA_FOCO);
+    // Fila de 1: o D-pad guardado antes do marco roda assim que o destino (Travas/Celulares,
+    // dentro do hub) existe. Jornadas/Diario recebem pelo roteador (perfil_t01_fila_tomar).
+    if (t01FilaCtl.ok && !t01Pend && (t01Porta == 2 || t01Porta == 3)) {
+      SDL_Event ev = t01Fila;
+      t01FilaCtl.ok = 0;
+      perfil_evento(&ev);
+    }
     // Pagina que nao abriu (hub ainda na frente com o morph em p=1): recolhe sozinho.
-    if (t01.dir == 0 && t01.p >= 1.0f && t01Porta != 1 && !(t01Porta == 2 && emTravas)) t01Fechar();
+    if (t01.dir == 0 && t01.p >= 1.0f && t01Porta != 1 && !(t01Porta == 2 && emTravas) &&
+        !(t01Porta == 3 && companionAberto)) t01Fechar();
     // Voltar de Jornadas: a pagina (overlay) fechou, o morph volta junto.
     if (t01Porta == 1 && t01.dir == 0 && t01.p >= 1.0f && !conquistas_aberto())
       t01Fechar();
     if (emTravas) travaui_perfil_atualizar(dt);
     if (companionAberto) {
       companionui_atualizar(dt, agora);
-      if (!companionui_aberta()) companionAberto = 0;
+      if (!companionui_aberta()) { companionAberto = 0; t01Fechar(); }
     }
   } else {
     entrada = 0.0f;

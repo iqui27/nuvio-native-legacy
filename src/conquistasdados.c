@@ -171,7 +171,16 @@ static int cacaNivelDe(const CacaInfo *ci) {
   return dg > nv ? dg : nv;
 }
 
+// atualizar() le/grava varios arquivos e pode rodar na thread da Celebracao (gatilho de 95% no
+// player, app.c): uma de cada vez, nunca duas em paralelo.
+static pthread_mutex_t atuMtx = PTHREAD_MUTEX_INITIALIZER;
+static void atualizarSemTrava(const char *concluido);
 static void atualizar(const char *concluido) {
+  pthread_mutex_lock(&atuMtx);
+  atualizarSemTrava(concluido);
+  pthread_mutex_unlock(&atuMtx);
+}
+static void atualizarSemTrava(const char *concluido) {
   CqEstado s, antes;
   char buf[16384];
   size_t off = 0;

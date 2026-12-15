@@ -150,17 +150,16 @@ static void desenhar_chip(GfxRect r, const char *rotulo, int selecionado,
 
   registrar_foco_mouse(r, zona, idx);
 
+  // Foco (regra IzZnE): chip = acento + tinta de acento, sem contorno nem glow.
   if (focado) {
-    gfx_cor(r, raio, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.96f);
-    gfx_anel_fora(r, raio, 3.0f, 2.0f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.65f);
-    tr = GR_INK_R; tg = GR_INK_G; tb = GR_INK_B;
+    int ink = ajustes_tinta_foco();
+    plrui_pilula_foco(r, alpha);
+    tr = tg = tb = ink;
   } else if (selecionado) {
     gfx_cor(r, raio, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.18f);
-    gfx_anel(r, raio, 1.5f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.75f);
     tr = GR_OURO_IR; tg = GR_OURO_IG; tb = GR_OURO_IB;
   } else {
     gfx_cor(r, raio, 1.0f, 1.0f, 1.0f, alpha * 0.07f);
-    gfx_anel(r, raio, 1.0f, 1.0f, 1.0f, 1.0f, alpha * 0.16f);
     tr = 232; tg = 234; tb = 240;
   }
 
@@ -188,16 +187,14 @@ static void desenhar_botao(GfxRect r, const char *rotulo, const char *icone,
   if (!desabilitado) registrar_foco_mouse(r, zona, idx);
 
   if (focado && !desabilitado) {
-    gfx_cor(r, raio, GR_OURO_R, GR_OURO_G, GR_OURO_B, aBtn);
-    gfx_anel_fora(r, raio, 3.0f, 2.5f, GR_OURO_R, GR_OURO_G, GR_OURO_B, aBtn * 0.72f);
-    tr = GR_INK_R; tg = GR_INK_G; tb = GR_INK_B;
+    int ink = ajustes_tinta_foco();
+    plrui_pilula_foco(r, aBtn);
+    tr = tg = tb = ink;
   } else if (primario && !desabilitado) {
     gfx_cor(r, raio, GR_OURO_R, GR_OURO_G, GR_OURO_B, aBtn * 0.22f);
-    gfx_anel(r, raio, 1.5f, GR_OURO_R, GR_OURO_G, GR_OURO_B, aBtn * 0.85f);
     tr = GR_OURO_IR; tg = GR_OURO_IG; tb = GR_OURO_IB;
   } else {
     gfx_cor(r, raio, 1.0f, 1.0f, 1.0f, aBtn * 0.08f);
-    gfx_anel(r, raio, 1.0f, 1.0f, 1.0f, 1.0f, aBtn * 0.16f);
     tr = 236; tg = 238; tb = 244;
   }
 
@@ -223,6 +220,8 @@ static void desenhar_poster(GfxRect r, const GrupoCarta *c, float foco,
   if (!c) return;
   if (c->poster[0]) tex = tex_obter_larg(c->poster, r.w);
 
+  if (foco > 0.05f)
+    plrui_linha_foco((GfxRect){ r.x - 10.0f, r.y - 10.0f, r.w + 20.0f, r.h + 20.0f }, 22.0f, alpha * foco);
   gfx_cor(r, raio, 0.08f, 0.085f, 0.11f, alpha);
 
   if (tex != 0) {
@@ -255,11 +254,7 @@ static void desenhar_poster(GfxRect r, const GrupoCarta *c, float foco,
                     r.x + 14.0f, r.y + r.h - 32.0f, r.w - 28.0f, alpha * 0.85f);
   }
 
-  if (foco > 0.05f) {
-    gfx_anel_fora(r, raio, 3.0f, 2.5f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * foco);
-  } else {
-    gfx_anel(r, raio, 1.0f, 1.0f, 1.0f, 1.0f, alpha * 0.14f);
-  }
+  // (foco: superficie mais clara + sombra desenhada ANTES do cartao; sem contorno)
 }
 
 static void desenhar_wash(const GrupoMotor *m, GrupoFase fase, float alpha) {
@@ -351,7 +346,6 @@ static void desenhar_cabecalho(const GrupoMotor *m, GrupoFase fase, float mar, f
       if (px + pw > dirMax - 360.0f) break;
       if (i == ativo) {
         gfx_cor(pr, 0.5f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.22f);
-        gfx_anel(pr, 0.5f, 1.0f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.80f);
         txt_bruto(TXT_ILHA_SEG, etapas[i], GR_OURO_IR, GR_OURO_IG, GR_OURO_IB,
                   px + 14.0f, py + 5.0f, alpha);
       } else {
@@ -391,7 +385,6 @@ static void desenhar_cabecalho(const GrupoMotor *m, GrupoFase fase, float mar, f
     if (m->codigo[0]) {
       GfxRect cr = {pill.x + pill.w - 130.0f, pill.y + 9.0f, 120.0f, 34.0f};
       gfx_cor(cr, 0.5f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.16f);
-      gfx_anel(cr, 0.5f, 1.0f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.65f);
       txt_corta_bruto(TXT_ILHA_SEG, m->codigo, GR_OURO_IR, GR_OURO_IG, GR_OURO_IB,
                       cr.x + 12.0f, cr.y + 6.0f, cr.w - 24.0f, alpha);
     }
@@ -470,7 +463,6 @@ static void desenhar_montando(const GrupoMotor *m, float mar, float alpha) {
   if (m->nPilha == 0) {
     GfxRect vz = {esq.x, fy, esq.w, 340.0f};
     gfx_cor(vz, 0.06f, 1.0f, 1.0f, 1.0f, alpha * 0.04f);
-    gfx_anel(vz, 0.06f, 1.0f, 1.0f, 1.0f, 1.0f, alpha * 0.12f);
     gfx_icone((GfxRect){vz.x + vz.w * 0.5f - 28.0f, vz.y + 44.0f, 56.0f, 56.0f},
               "aj_funnel", GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.78f);
     {
@@ -629,8 +621,7 @@ static void desenhar_modal_sugerir(const GrupoMotor *m, float alpha) {
 
       registrar_foco_mouse(row, Z_MODAL_SUG, i);
       if (foc) {
-        gfx_cor(row, 0.16f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.22f);
-        gfx_anel(row, 0.16f, 2.0f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.90f);
+        plrui_linha_foco(row, 0.16f * row.h, alpha);   // superficie + sombra, sem contorno
       } else {
         gfx_cor(row, 0.16f, 1.0f, 1.0f, 1.0f, alpha * 0.05f);
       }
@@ -695,7 +686,6 @@ static void desenhar_votando(const GrupoMotor *m, float mar, float alpha) {
         GfxRect sr = {cr.x + cw + 12.0f, cr.y, sw, 34.0f};
         if (superDisp) {
           gfx_cor(sr, 0.5f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.16f);
-          gfx_anel(sr, 0.5f, 1.0f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.72f);
           txt_bruto(TXT_ILHA_SEG, spTxt, GR_OURO_IR, GR_OURO_IG, GR_OURO_IB,
                     sr.x + 18.0f, sr.y + 6.0f, alpha);
         } else {
@@ -827,7 +817,6 @@ static void desenhar_votando(const GrupoMotor *m, float mar, float alpha) {
       texto_voto(v, vt, sizeof vt);
       if (cur) {
         gfx_cor(row, 0.25f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.16f);
-        gfx_anel(row, 0.25f, 1.0f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.72f);
       } else {
         gfx_cor(row, 0.25f, 1.0f, 1.0f, 1.0f, alpha * 0.04f);
       }
@@ -891,7 +880,6 @@ static void desenhar_match(const GrupoMotor *m, float mar, float alpha) {
       float pw = medir_bruto_w(TXT_ILHA_SEG, ptsTxt) + 32.0f;
       GfxRect pr = {tx, esq.y + 194.0f, pw, 36.0f};
       gfx_cor(pr, 0.5f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.20f);
-      gfx_anel(pr, 0.5f, 1.0f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.80f);
       txt_bruto(TXT_ILHA_SEG, ptsTxt, GR_OURO_IR, GR_OURO_IG, GR_OURO_IB,
                 pr.x + 16.0f, pr.y + 7.0f, alpha);
     }
@@ -948,11 +936,9 @@ static void desenhar_match(const GrupoMotor *m, float mar, float alpha) {
         registrar_foco_mouse(card, Z_MATCH_RUNNERS, i);
 
         if (foc) {
-          gfx_cor(card, 0.12f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.18f);
-          gfx_anel(card, 0.12f, 2.0f, GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha * 0.90f);
+          plrui_linha_foco(card, 0.12f * card.h, alpha);
         } else {
           gfx_cor(card, 0.12f, 1.0f, 1.0f, 1.0f, alpha * 0.06f);
-          gfx_anel(card, 0.12f, 1.0f, 1.0f, 1.0f, 1.0f, alpha * 0.12f);
         }
 
         desenhar_poster(minip, rc, foc ? 1.0f : 0.0f, 10.0f, alpha);
@@ -1027,8 +1013,8 @@ static void desenhar_desempate(const GrupoMotor *m, float mar, float alpha) {
     t21_ilha_folha(card, T21_R_MODAL, alpha);
     registrar_foco_mouse(card, Z_DES_CONT, c);
     if (foc)
-      gfx_anel_fora(card, T21_R_MODAL / card.h, 4.0f, 3.0f,
-                    GR_OURO_R, GR_OURO_G, GR_OURO_B, alpha);
+      plrui_linha_foco((GfxRect){ card.x - 12.0f, card.y - 12.0f, card.w + 24.0f, card.h + 24.0f },
+                       T21_R_MODAL + 12.0f, alpha);
 
     desenhar_poster(poster, ct, foc ? 1.0f : 0.0f, 14.0f, alpha);
     txt_corta_bruto(TXT_ILHA_TITULO, ct->titulo, 248, 248, 252, tx, card.y + 34.0f, tw, alpha);

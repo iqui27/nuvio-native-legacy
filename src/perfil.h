@@ -85,6 +85,9 @@ int  perfil_t01_visivel(void);
 void perfil_t01_desenhar(Uint32 agora, void (*pagina)(float alfa));
 void perfil_t01_voltar(void);
 int  perfil_t01_descarta_ok(void);
+// Fila de 1: D-pad recebido nos primeiros 120 ms (antes do marco M). O roteador chama a cada
+// quadro com destinoPronto = a pagina destino (Diario/Jornadas) ja na frente; devolve 1 uma vez.
+int  perfil_t01_fila_tomar(int destinoPronto, SDL_Event *e);
 // S-21: OK numa porta bloqueada (perfil infantil): devolve 3 (Travas) / 4 (Celulares) uma vez,
 // para o roteador mostrar o aviso visivel em vez de fechar calado.
 int  perfil_pediu_bloqueio(void);
