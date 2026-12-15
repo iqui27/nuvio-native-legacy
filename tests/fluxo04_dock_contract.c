@@ -282,7 +282,8 @@ void fluxo04_testar_revisao_p1(const char *dados) {
   senseui_abrir(0);
   senseui_atualizar(0.016f, 100);
   assert(senseui_shot_n_alvos() > 3);
-  assert(senseui_shot_foco_tipo() == 31 && senseui_shot_foco_idx() == 0);
+  /* O7-07 (rfEqe): sem rascunho o foco nasce no campo; Descer entra na grade */
+  assert(senseui_shot_foco_tipo() == 1);
   senseui_fechar();
   senseui_encerrar();
 

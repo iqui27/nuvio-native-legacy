@@ -188,6 +188,7 @@ static int cenaTempo(void);
 static int cenaGuiada(void);
 static int cenaPergunta(void);
 static int perguntaGuiada(const SenseBloco *bl);
+static int perguntaNovidade(const SenseBloco *bl);
 static void dialLarguras(float w[3]);
 static int cenaJanela(void);
 static void desenharPassosGuia(const SenseBloco *bl, float cx, float base, float a);
@@ -220,6 +221,7 @@ static float padBaseSense(void) {
     const SenseBloco *b = S.resp.blocos;
     if (b->tipo == SENSE_B_ACAO && (acaoEHero(b) || b->acaoBloqueada) && !b->acaoExecutada) return 32.0f;
   }
+  if (S.est == SENSE_EST_LIVRE && !S.ouvindo) return 48.0f;   /* rfEqe */
   if (S.est == SENSE_EST_PENSANDO || S.est == SENSE_EST_LIVRE) return w < 1480.0f ? 32.0f : 64.0f;
   return 56.0f;
 }
@@ -232,6 +234,7 @@ static float larguraSense(void) {
   if (S.est == SENSE_EST_PRONTO && (cenaTempo() || cenaGuiada())) return 1208;   /* O7 */
   // X3 (refs do pacote): o painel tem a largura do conteudo, ancorado em 1872.
   if (S.est == SENSE_EST_ERRO) return 1024;                       /* O1-06 xC9fh */
+  if (S.est == SENSE_EST_LIVRE && !S.ouvindo) return 1200;          /* O7-07 rfEqe: (672, 31) x 1200 */
   if (S.est == SENSE_EST_PRONTO && S.resp.nBlocos >= 1) {
     const SenseBloco *b = S.resp.blocos;
     if (b->tipo == SENSE_B_TITULOS && cenaJanela()) return 1300;   /* HIAFt */
@@ -291,6 +294,13 @@ static const char *const IDLE_SUGS[SUI_IDLE_SUG_N] = {
   FT_SENSE_CALIBRAR_GOSTO,
   FT_SENSE_MIX_TITULO
 };
+
+/* O7-07 (rfEqe): exemplos de acao permitida — titulo, frase copiada e icone */
+static const char *const O77_TIT[4] = { "Criar uma lista", "Lembrar mais tarde", "Personalizar o início", "Configurar legendas" };
+static const char *const O77_FRASE[4] = { "Crie uma lista de ficção científica.", "Me lembre de assistir às 21h.",
+                                          "Adicione uma fileira de suspense.", "Como ajusto as legendas?" };
+static const char *const O77_ICO[4] = { "aj_list-plus", "aj_bell", "aj_layout-panel-top", "aj_captions" };
+static const unsigned O77_COR[4] = { 0x9FB2FF, 0xF0B860, 0xB79AFF, 0x5FD3B0 };
 
 static const char *const MIX_CHIP_ROTS[SENSE_MIX_N] = {
   "Comédia",
@@ -497,6 +507,7 @@ static float alturaBlocoNovo(const SenseBloco *bl) {
     }
     case SENSE_B_PERGUNTA:
       if (perguntaTempo(bl)) return 44.0f + 368.0f + 16.0f;
+      if (perguntaNovidade(bl)) return 34.0f + 273.0f + 54.0f;   /* Ywqy5 */
       if (perguntaGuiada(bl)) return 44.0f + 368.0f + 16.0f;   /* JJRj8: mesma altura do mostrador */
       // 4 cartoes + pilula Pular + a nota "You skipped ..." do JJRj8.
       return 9.0f + 2.0f * 120.0f + 16.0f + 20.0f + 56.0f + 40.0f;
@@ -537,6 +548,15 @@ static int perguntaGuiada(const SenseBloco *bl) {
   return bl && bl->tipo == SENSE_B_PERGUNTA && !strncmp(bl->acaoAlvo, "escolha guiada|", 15);
 }
 static int cenaGuiada(void) { return S.resp.nBlocos > 0 && perguntaGuiada(&S.resp.blocos[0]); }
+/* O7-08 (Ywqy5): duas opcoes 278 x 181 (vao 16) e Tanto faz 572 x 129 abaixo */
+static int guiaPasso(const SenseBloco *bl) {
+  int passo = 1, total = 3;
+  if (bl && bl->acaoValor[0]) sscanf(bl->acaoValor, "%d,%d", &passo, &total);
+  return passo;
+}
+static int perguntaNovidade(const SenseBloco *bl) {
+  return perguntaGuiada(bl) && !strcmp(bl->acaoAlvo, "escolha guiada|novidade");
+}
 static int perguntaTempo(const SenseBloco *bl) {
   if (!bl || bl->tipo != SENSE_B_PERGUNTA) return 0;
   if (bl->acaoAlvo[0]) return !strcmp(bl->acaoAlvo, "escolha guiada|tempo");
@@ -712,8 +732,9 @@ static int alvoInicialCena(void) {
       if (S.targs[i].tipo == TARG_INPUT) return i;
     return 0;
   }
+  /* O7-07: o foco nasce no campo vazio; Descer entra na grade */
   for (int i = 0; i < S.nTargs; i++)
-    if (S.targs[i].tipo == TARG_SUG_IDLE) return i;
+    if (S.targs[i].tipo == TARG_INPUT) return i;
   return 0;
 }
 
@@ -1148,7 +1169,7 @@ static void construirTargets(float dt) {
         if (perguntaTempo(bl)) {
           /* Sense-tempo.html, base 1920: coluna em x+62, passos 44 abaixo,
              mostrador 448 a 573 da coluna e 55 acima dos passos, botoes 58. */
-          float cx = SUI_X + 62.0f, base = curY + 44.0f;
+          float cx = SUI_X + 62.0f, base = curY + 34.0f;
           float dx = cx + 573.0f, dy = base - 55.0f;
           float by = base + 310.0f;
           if (S.resp.geracao != dialGer) {
@@ -1167,15 +1188,24 @@ static void construirTargets(float dt) {
           /* mesma coluna do mostrador: passos, manchete 50 e a grade 2x2 */
           /* JJRj8: coluna de texto a esquerda (x+62) e a grade 2x2 de 278 x 184
              a direita (x+578, passo 294 x 200), Pular na coluna. */
-          float cx = SUI_X + 62.0f, base = curY + 44.0f, gx = SUI_X + 578.0f, gy = base - 24.0f;
+          float cx = SUI_X + 62.0f, base = curY + 34.0f, gx = SUI_X + 578.0f, gy = base - 24.0f;
           int nOpt = bl->nFatos > 4 ? 4 : bl->nFatos;
+          if (perguntaNovidade(bl) && nOpt == 3) {
+            for (int i = 0; i < 2; i++)
+              addTargetId(TARG_PERGUNTA, nextRow, i, (GfxRect){ gx + (float)i * 294.0f, gy, 278.0f, 181.0f },
+                          bl->fatos[i][0], NULL);
+            addTargetId(TARG_PERGUNTA, nextRow + 1, 2, (GfxRect){ gx, gy + 197.0f, 572.0f, 129.0f },
+                        bl->fatos[2][0], NULL);
+            nextRow += 2;
+          } else {
           for (int i = 0; i < nOpt; i++)
             addTargetId(TARG_PERGUNTA, nextRow + i / 2, i,
                         (GfxRect){ gx + (float)(i % 2) * 294.0f, gy + (float)(i / 2) * 200.0f, 278.0f, 184.0f },
                         bl->fatos[i][0], NULL);
           nextRow += (nOpt + 1) / 2;
+          }
           { float w[3]; dialLarguras(w);
-            addTarget(TARG_PERGUNTA_PULAR, nextRow, 0, (GfxRect){ cx, base + 310.0f, w[1] + 34.0f, 54.0f }, NULL); }
+            addTarget(TARG_PERGUNTA_PULAR, nextRow, 0, (GfxRect){ cx, base + (perguntaNovidade(bl) ? 273.0f : 310.0f), w[1] + 34.0f, 54.0f }, NULL); }
           nextRow++;
         } else {
         // Cartoes 2x2 de opcao (xenpq): 408 x 120, vao 16; Pular 56 de altura
@@ -1391,16 +1421,15 @@ static void construirTargets(float dt) {
         // Ouvindo (unHGa): apenas a ilha de 82 px.
         S.conteudoFim = SUI_BAR_PILL_Y + SUI_BAR_H + 14.0f;
       } else {
-        // Vazio (lSR68): caixa de vidro com a lista de sugestoes em linhas.
-        float cy = SUI_CONT_Y + 56.0f;
-        int rowS = 1;
-        int nIdle = 4;
-        for (int i = 0; i < nIdle && i < SUI_IDLE_SUG_N; i++) {
-          addTarget(TARG_SUG_IDLE, rowS + i, i,
-                    (GfxRect){ SUI_X + SUI_PAD_X, cy + (float)i * 46.0f, SUI_CONT_W - 44.0f, 40.0f },
-                    i18n(IDLE_SUGS[i]));
-        }
-        S.conteudoFim = cy + (float)nIdle * 46.0f + 22.0f;
+        // O7-07 (rfEqe): "Como posso ajudar?" e a grade 2 x 2 de exemplos
+        // (545 x 112, vao 16). OK copia a frase para o campo; enviar e outro OK.
+        float cy = SUI_Y + 185.0f;
+        float cw = (SUI_CONT_W - 16.0f) * 0.5f;
+        for (int i = 0; i < 4; i++)
+          addTarget(TARG_SUG_IDLE, 1 + i / 2, i,
+                    (GfxRect){ SUI_X + SUI_PAD_X + (float)(i % 2) * (cw + 16.0f), cy + (float)(i / 2) * 128.0f, cw, 112.0f },
+                    i18n(O77_FRASE[i]));
+        S.conteudoFim = cy + 2.0f * 128.0f - 16.0f + 12.0f;
         S.idlePagTot = 1;
         S.idlePag = 0;
       }
@@ -1890,7 +1919,11 @@ static void acionarTarget(int tIdx) {
         return;
       }
     }
-    if (t->frase[0]) submeterFrase(t->frase);
+    /* O7-07: o exemplo vira a frase editavel; so o envio explicito pede */
+    if (t->frase[0]) {
+      copiarTxtUi(S.frase, sizeof S.frase, t->frase);
+      for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_INPUT) { S.foco = i; break; }
+    }
     return;
   }
   if (t->tipo == TARG_SUG_RESP) {
@@ -2480,9 +2513,13 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
   gfx_sense_fluxo(r, r.h * 0.5f, ajustes_animacoes_reduzidas() ? 0.0f : (float)agora * 0.0004f, 2, 0.55f * a);
   if (SUI_W == 1480)
     anelTok(r, rp, 1.0f, tokBorda(), mulSup(1.7f) * a);
+  /* rfEqe: o campo em foco acende a propria luz do Sense (nao vira chapa
+     azul); o aro claro so com Contorno do vidro. */
   if (!S.ouvindo && S.est != SENSE_EST_PENSANDO && S.foco >= 0 && S.foco < S.nTargs &&
-      S.targs[S.foco].tipo == TARG_INPUT)
-    focoSense(r, rp, 1.0f, a);
+      S.targs[S.foco].tipo == TARG_INPUT) {
+    gfx_sense_fluxo(r, r.h * 0.5f, ajustes_animacoes_reduzidas() ? 0.0f : (float)agora * 0.0004f, 2, 0.35f * a);
+    if (ajustes_vidro_contorno()) gfx_anel_fora(r, rp, 3.0f, 2.0f, 1, 1, 1, 0.92f * a);
+  }
 
   int washEst = senseWashEstado();
   unsigned corGlifo = farolilha_sense_rgb(
@@ -3109,7 +3146,7 @@ static void dialLarguras(float w[3]) {
 }
 static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
   int passo = 1, total = 3;
-  float cx = SUI_X + 62.0f, base = curY + 44.0f;
+  float cx = SUI_X + 62.0f, base = curY + 34.0f;
   const SuiTarg *td = NULL;
   int fDial = 0, fOk = 0, fPular = 0, fNoite = 0;
   for (int i = 0; i < S.nTargs; i++) {
@@ -3211,11 +3248,12 @@ static void desenharPassosGuia(const SenseBloco *bl, float cx, float base, float
   txt_desenhar_alpha(tp, x + 14.0f, base + 2.0f - tp.h * 0.5f, a);
 }
 static void desenharCenaGuiada(const SenseBloco *bl, float curY, float a) {
-  float cx = SUI_X + 62.0f, base = curY + 44.0f;
+  float cx = SUI_X + 62.0f, base = curY + 34.0f;
   desenharPassosGuia(bl, cx, base, a);
-  txt_bloco_corta_bruto(TXT_SENSE_GUIA, bl->cabecalho, 0xF6, 0xF8, 0xFF, cx, base + 50.0f, 450.0f, 62.0f, a, 2);
+  int novC = perguntaNovidade(bl);   /* Ywqy5: manchete quebra em ~400, apoio mais perto */
+  txt_bloco_corta_bruto(TXT_SENSE_GUIA, bl->cabecalho, 0xF6, 0xF8, 0xFF, cx, base + 50.0f, novC ? 330.0f : 450.0f, 62.0f, a, 2);
   if (bl->corpo[0])
-    txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, bl->corpo, 0xC3, 0xCF, 0xE9, cx, base + 214.0f, 450.0f, 30.0f, a * .92f, 2);
+    txt_bloco_corta_bruto(TXT_PAPEL_BODY_L, bl->corpo, 0xC3, 0xCF, 0xE9, cx, base + (novC ? 194.0f : 214.0f), novC ? 400.0f : 450.0f, 30.0f, a * .92f, 2);
   for (int i = 0; i < S.nTargs; i++) {
     const SuiTarg *t = &S.targs[i];
     int k = t->idx;
@@ -3223,21 +3261,45 @@ static void desenharCenaGuiada(const SenseBloco *bl, float curY, float a) {
     if (t->tipo == TARG_PERGUNTA && k >= 0 && k < bl->nFatos) {
       float rp = normR(16.0f, t->r.h);
       int ti = f > 0.5f ? 0x10 : 0xF3;
-      gfx_cor(t->r, rp, 0x1B / 255.0f + (0xF2 / 255.0f - 0x1B / 255.0f) * f, 0x20 / 255.0f + (0xF6 / 255.0f - 0x20 / 255.0f) * f,
-              0x2B / 255.0f + (1.0f - 0x2B / 255.0f) * f, a);
+      { float r0 = 0x1B / 255.0f, g0 = 0x20 / 255.0f, b0 = 0x2B / 255.0f;
+        if (perguntaNovidade(bl)) { r0 = 0x2A / 255.0f; g0 = 0x2E / 255.0f; b0 = 0x3E / 255.0f; }   /* Ywqy5 */
+        gfx_cor(t->r, rp, r0 + (0xF2 / 255.0f - r0) * f, g0 + (0xF6 / 255.0f - g0) * f, b0 + (1.0f - b0) * f, a); }
       if (f > 0.05f && ajustes_vidro_contorno()) gfx_anel_fora(t->r, rp, 3.0f, 2.0f, 1, 1, 1, f * a);
+      int nov = perguntaNovidade(bl);
+      int largo = nov && t->r.w > 400.0f;   /* Tanto faz: icone a esquerda, texto ao lado */
       { const char *ic = iconePergunta(bl->fatos[k][0]);
-        GfxRect cc = { t->r.x + 24.0f, t->r.y + 24.0f, 40.0f, 40.0f };
-        gfx_cor(cc, 0.5f, f > 0.5f ? 0.86f : 1.0f, f > 0.5f ? 0.89f : 1.0f, f > 0.5f ? 0.96f : 1.0f, (f > 0.5f ? 1.0f : 0.08f) * a);
-        gfx_icone((GfxRect){ cc.x + 10.0f, cc.y + 10.0f, 20.0f, 20.0f }, ic ? ic : "aj_sparkle", ti / 255.0f, ti / 255.0f, (ti + (f > 0.5f ? 0x17 : 0)) / 255.0f, a); }
-      txt_desenhar_alpha(txt_linha_corta_bruta(TXT_PAPEL_T28M, bl->fatos[k][0], ti, ti, ti + (f > 0.5f ? 0x17 : 0), 255, t->r.w - 48.0f),
-                         t->r.x + 24.0f, t->r.y + 92.0f, a);
-      txt_desenhar_alpha(txt_linha_corta_bruta(TXT_HERO_META, bl->fatos[k][1], f > 0.5f ? 0x3A : 0xA9, f > 0.5f ? 0x43 : 0xB2, f > 0.5f ? 0x55 : 0xC4, 255, t->r.w - 48.0f),
-                         t->r.x + 24.0f, t->r.y + 134.0f, a);
+        float icr = 1, icg = 1, icb = 1;
+        if (nov) {   /* Ywqy5: bussola azul, relogio ambar, embaralhar lilas */
+          ic = k == 0 ? "aj_compass" : k == 1 ? "aj_rotate-ccw-clock" : "aj_shuffle";
+          if (k == 0) { icr = 0x8F / 255.0f; icg = 0xA8 / 255.0f; icb = 1.0f; }
+          else if (k == 1) { icr = 0xF0 / 255.0f; icg = 0xB8 / 255.0f; icb = 0x60 / 255.0f; }
+          else { icr = 0xB7 / 255.0f; icg = 0x9A / 255.0f; icb = 1.0f; }
+        }
+        float d = nov ? 44.0f : 40.0f;
+        GfxRect cc = largo ? (GfxRect){ t->r.x + 22.0f, t->r.y + (t->r.h - d) * 0.5f, d, d }
+                           : (GfxRect){ t->r.x + (nov ? 22.0f : 24.0f), t->r.y + (nov ? 22.0f : 24.0f), d, d };
+        gfx_cor(cc, 0.5f, f > 0.5f ? 0.86f : 1.0f, f > 0.5f ? 0.89f : 1.0f, f > 0.5f ? 0.96f : 1.0f, (f > 0.5f ? 1.0f : (nov ? 0.12f : 0.08f)) * a);
+        if (nov && f > 0.5f) { icr = 0x2A / 255.0f; icg = 0x3A / 255.0f; icb = 0x70 / 255.0f; }
+        if (!nov) { icr = ti / 255.0f; icg = ti / 255.0f; icb = (ti + (f > 0.5f ? 0x17 : 0)) / 255.0f; }
+        gfx_icone((GfxRect){ cc.x + (d - 22.0f) * 0.5f, cc.y + (d - 22.0f) * 0.5f, 22.0f, 22.0f }, ic ? ic : "aj_sparkle", icr, icg, icb, a); }
+      { float tx = largo ? t->r.x + 100.0f : t->r.x + 24.0f;
+        float ty = largo ? t->r.y + 48.0f - 16.0f : t->r.y + (nov ? 98.0f : 92.0f);
+        float sy = largo ? t->r.y + 75.0f - 10.0f : t->r.y + (nov ? 130.0f : 134.0f);
+        txt_desenhar_alpha(txt_linha_corta_bruta(TXT_PAPEL_T28M, bl->fatos[k][0], ti, ti, ti + (f > 0.5f ? 0x17 : 0), 255, t->r.x + t->r.w - 24.0f - tx),
+                           tx, ty, a);
+        txt_desenhar_alpha(txt_linha_corta_bruta(TXT_HERO_META, bl->fatos[k][1], f > 0.5f ? 0x3A : 0xA9, f > 0.5f ? 0x43 : 0xB2, f > 0.5f ? 0x55 : 0xC4, 255, t->r.x + t->r.w - 24.0f - tx),
+                           tx, sy, a); }
       registrarAlvoRecorte(i, t->r);
     } else if (t->tipo == TARG_PERGUNTA_PULAR) {
       desenharPilhaVidroIco(t->r, "Pular", 1, f, a, 0, 0, NULL);   /* JJRj8: Pular sem icone */
       registrarAlvoRecorte(i, t->r);
+      /* Ywqy5: na primeira pergunta, Voltar sai do fluxo — a dica fica ao lado */
+      if (guiaPasso(bl) == 1) {
+        TxtLinha tv = txt_linha(TXT_HERO_META, i18n("Voltar para sair"), 0xC3, 0xCF, 0xE9, 255);
+        float vx = t->r.x + t->r.w + 22.0f, vy = t->r.y + t->r.h * 0.5f;
+        gfx_icone((GfxRect){ vx, vy - 9.0f, 18.0f, 18.0f }, "aj_corner-up-left", 0xC3 / 255.0f, 0xCF / 255.0f, 0xE9 / 255.0f, a);
+        txt_desenhar_alpha(tv, vx + 26.0f, vy - (float)tv.h * 0.5f, a);
+      }
     }
   }
 }
@@ -3593,23 +3655,33 @@ static void desenharCenaErro(float a) {
 
 static void desenharCenaRepouso(float a) {
   if (S.ouvindo) return;   // unHGa: ilha com veu
-  // lSR68: caixa de vidro com as sugestoes em linhas de texto.
-  float boxY = SUI_CONT_Y + 36.0f;
-  float boxH = 4.0f * 46.0f + 40.0f;
-  GfxRect box = { SUI_X + SUI_PAD_X - 24.0f, boxY - 12.0f, SUI_CONT_W + 48.0f - 24.0f, boxH };
-  corTok(box, normR((float)NV_R_CONTAINER, box.h), tokChipBg(), mulSup(1.5f) * a);
+  // O7-07 (rfEqe): manchete e cartoes de exemplo em degrade #262B3A -> #1E2230
+  // com a luz da cor do icone no canto; foco = cartao claro (aro so com Contorno).
+  { TxtLinha th = txt_linha(TXT_SENSE_TIT, i18n("Como posso ajudar?"), 0xF6, 0xF8, 0xFF, 255);
+    txt_desenhar_alpha(th, SUI_X + SUI_PAD_X, SUI_Y + 133.0f - (float)th.h * 0.5f, a); }
   for (int i = 0; i < S.nTargs; i++) {
     const SuiTarg *t = &S.targs[i];
-    if (t->tipo != TARG_SUG_IDLE) continue;
-    float f = S.animTarg[i];
-    if (f > 0.05f) {
-      corTok((GfxRect){ t->r.x - 12.0f, t->r.y - 4.0f, t->r.w + 24.0f, t->r.h + 8.0f },
-             normR(20.0f, t->r.h + 8.0f), tokRowFocusBg(), mulSup(1.6f) * a);
-      gfx_anel((GfxRect){ t->r.x - 12.0f, t->r.y - 4.0f, t->r.w + 24.0f, t->r.h + 8.0f },
-               normR(20.0f, t->r.h + 8.0f), 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), 0.75f * f * a);
+    if (t->tipo != TARG_SUG_IDLE || t->idx < 0 || t->idx > 3) continue;
+    int k = t->idx;
+    float f = S.animTarg[i] > 1.0f ? 1.0f : S.animTarg[i];
+    float cr = (float)((O77_COR[k] >> 16) & 0xFF) / 255.0f, cg = (float)((O77_COR[k] >> 8) & 0xFF) / 255.0f, cb = (float)(O77_COR[k] & 0xFF) / 255.0f;
+    { float pos[2] = { 0.0f, 1.0f };
+      unsigned al = (unsigned)(255.0f * a);
+      unsigned cor[2] = { 0x262B3A00u | al, 0x1E223000u | al };
+      gfx_degrade(t->r, 18.0f, 1, 2, pos, cor); }
+    gfx_luz_canto(t->r, 18.0f / t->r.h, t->r.w, t->r.h, t->r.w * 0.5f, cr, cg, cb, 0.10f * a);
+    if (f > 0.01f) {
+      gfx_cor(t->r, 18.0f / t->r.h, 0xF2 / 255.0f, 0xF6 / 255.0f, 1.0f, f * a);
+      if (ajustes_vidro_contorno()) gfx_anel_fora(t->r, 18.0f / t->r.h, 3.0f, 2.0f, 1, 1, 1, f * a);
     }
-    TxtLinha tl = txt_linha_corta_bruta(TXT_PAPEL_BODY_L, t->frase, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, t->r.w);
-    txt_desenhar_alpha(tl, t->r.x + 2.0f, t->r.y + (t->r.h - tl.h) * 0.5f, a);
+    GfxRect cc = { t->r.x + 22.0f, t->r.y + (t->r.h - 44.0f) * 0.5f, 44.0f, 44.0f };
+    gfx_cor(cc, 0.5f, 1, 1, 1, 0.12f * a);
+    gfx_icone((GfxRect){ cc.x + 10.0f, cc.y + 10.0f, 24.0f, 24.0f }, O77_ICO[k], cr, cg, cb, a);
+    int ti = f > 0.5f ? 0x10 : 0xF6;
+    TxtLinha tt = txt_linha_corta(TXT_PAPEL_T28M, O77_TIT[k], ti, ti + (f > 0.5f ? 0x08 : 0x02), ti + (f > 0.5f ? 0x17 : 0x09), 255, t->r.w - 124.0f);
+    txt_desenhar_alpha(tt, t->r.x + 100.0f, t->r.y + 39.0f - (float)tt.h * 0.5f, a);
+    TxtLinha ts = txt_linha_corta_bruta(TXT_HERO_META, t->frase, f > 0.5f ? 0x3A : 0xC3, f > 0.5f ? 0x43 : 0xCF, f > 0.5f ? 0x55 : 0xE9, 255, t->r.w - 124.0f);
+    txt_desenhar_alpha(ts, t->r.x + 100.0f, t->r.y + 75.0f - (float)ts.h * 0.5f, a);
     registrarAlvoRecorte(i, t->r);
   }
 }

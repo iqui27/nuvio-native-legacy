@@ -661,7 +661,7 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 80, PESO_MEDIUM  },   // TXT_SENSE_DIAL
   { 34, PESO_UI_600  },   // TXT_SENSE_TIT (refs: 600)
   { 46, PESO_UI_600  },   // TXT_SENSE_HEROI (WKvNe: 46/600)
-  { 50, PESO_MEDIUM  },   // TXT_SENSE_GUIA
+  { 50, PESO_UI_600  },   // TXT_SENSE_GUIA (refs: 600)
 };
 
 static const struct { int corpo, peso; TxtEstilo estilo; } PAPEIS[] = {

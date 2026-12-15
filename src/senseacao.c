@@ -2402,11 +2402,16 @@ static void guiadaPublicar(SenseResposta *out) {
     copiarTxt(bp->cabecalho, sizeof bp->cabecalho, txtLoc(farolescolha_pergunta_rotulo(perg)));
     copiarTxt(out->fala, sizeof out->fala, bp->cabecalho);
     snprintf(bp->acaoValor, sizeof bp->acaoValor, "%d,%d", farolescolha_passo(&gEsc), farolescolha_de(&gEsc));
-    copiarTxt(bp->acaoAlvo, sizeof bp->acaoAlvo, perg == FESC_TEMPO ? "escolha guiada|tempo" : "escolha guiada|");
+    /* O7-08 (Ywqy5): Novidade tem layout proprio (duas colunas + Tanto faz largo) */
+    copiarTxt(bp->acaoAlvo, sizeof bp->acaoAlvo, perg == FESC_TEMPO ? "escolha guiada|tempo"
+              : perg == FESC_NOVIDADE ? "escolha guiada|novidade" : "escolha guiada|");
+    if (perg == FESC_NOVIDADE)
+      copiarTxt(bp->corpo, sizeof bp->corpo, txtLoc("Os títulos que você já começou também entram em “Já conheço”."));
     for (int i = 0; i < no && i < 4; i++) {
       int o = farolescolha_opcao(&gEsc, i), c = farolescolha_conta(&gEsc, perg, o);
       char apoio[48];
-      if (o == farolescolha_tanto(perg)) copiarTxt(apoio, sizeof apoio, txtLoc("Você decide"));
+      if (o == farolescolha_tanto(perg))
+        copiarTxt(apoio, sizeof apoio, txtLoc(perg == FESC_NOVIDADE ? "Pode misturar os dois" : "Você decide"));
       else snprintf(apoio, sizeof apoio, txtLoc(c == 1 ? "%d título" : "%d títulos"), c);
       adicionarFato(bp, txtLoc(farolescolha_opcao_rotulo(perg, o)), apoio);
     }

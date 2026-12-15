@@ -162,6 +162,8 @@ static const struct { const char *code, *frase; } FRASES_SPEC[] = {
   { "O7-04", "Why won't the video open?" },
   { "O7-05", "Why is the video stuttering?" },
   { "O7-06", "How's playback on this TV?" },
+  { "O7-08", "Me ajuda a escolher?" },
+  { "O7-07", "" },
 };
 
 // A FOTO: o arquivo leva o nome do spec, "O1-01-unHGa.png" — 1 para 1 com o
@@ -749,6 +751,24 @@ static void fabricarPergunta(int passo, int aposPular) {
     snprintf(bp->corpo, sizeof bp->corpo, "%s",
              i18n("Você pulou “Quanto tempo você tem?”."));
   }
+  publicar(&r, NULL);
+}
+
+// O7-08 novidade (Ywqy5): passo 1 de 3, duas opcoes e Tanto faz largo.
+static void fabricarNovidade(void) {
+  SenseResposta r = {0};
+  snprintf(r.fala, sizeof r.fala, "Algo novo ou já conhecido?");
+  snprintf(r.intencao, sizeof r.intencao, "escolha_guiada");
+  r.nBlocos = 1;
+  SenseBloco *bp = &r.blocos[0];
+  bp->tipo = SENSE_B_PERGUNTA;
+  snprintf(bp->cabecalho, sizeof bp->cabecalho, "%s", r.fala);
+  snprintf(bp->acaoValor, sizeof bp->acaoValor, "1,3");
+  snprintf(bp->acaoAlvo, sizeof bp->acaoAlvo, "escolha guiada|novidade");
+  snprintf(bp->corpo, sizeof bp->corpo, "Os títulos que você já começou também entram em “Já conheço”.");
+  fato(bp, "Algo novo", "255 títulos");
+  fato(bp, "Já conheço", "119 títulos");
+  fato(bp, "Tanto faz", "Pode misturar os dois");
   publicar(&r, NULL);
 }
 
@@ -1446,6 +1466,24 @@ int main(int argc, char **argv) {
     senseui_shot_definir_foco(SHOT_TARG_PERGUNTA, -1);
     bombearOverlay(4);
     fotoOverlay("O7-02", "JJRj8");
+  }
+
+  // O7-07 perguntar ao Sense (rfEqe) · campo vazio em foco
+  {
+    abrirLimpo();
+    senseacao_shot_definir_estado(SENSE_EST_LIVRE, NULL);
+    senseui_shot_limpar_frase();
+    senseui_shot_set_ouvindo(0);
+    bombearOverlay(8);
+    fotoOverlay("O7-07", "rfEqe");
+  }
+
+  // O7-08 novidade (Ywqy5) · foco em Algo novo
+  {
+    fabricarNovidade();
+    senseui_shot_definir_foco(SHOT_TARG_PERGUNTA, -1);
+    bombearOverlay(4);
+    fotoOverlay("O7-08", "Ywqy5");
   }
 
   // O7-03 fallback (SfyXN) · foco no 1o titulo
