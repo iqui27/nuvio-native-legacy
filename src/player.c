@@ -71,6 +71,7 @@ __attribute__((weak)) void juntosui_abrir_convidar_player(void) {}
 #include "passo.h"
 #include "seekprobe.h"
 #include "faixas.h"
+#include "ialegtrad.h"
 #include "gfx.h"
 extern __attribute__((weak)) void farolsinal_uso_tocada(const CatItem *ci);
 #include "text.h"
@@ -4233,6 +4234,7 @@ int player_pediu_salto_parte(int *k, double *pos) {
 static void buscarUsuario(double alvo);
 // Busca pedida pelo app (salto para um ponto de outra parte, ja aberta).
 void player_buscar_para(double s) {
+  ialegtrad_invalidar();   // salto: janelas em voo valem para o trecho novo
   if (!aberto || !comVideo || ehCanal() || !(s > 0.0)) return;
   if (duracaoSeg > 1.0f && s > duracaoSeg - 1.0f) s = duracaoSeg - 1.0f;
   posSeg = posVis = (float)s; posVisV = 0.0f; posVisSolto = 0;
