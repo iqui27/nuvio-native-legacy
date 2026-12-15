@@ -1,0 +1,196 @@
+{
+  "version": 1,
+  "size": 512,
+  "blend": "source-over",
+  "order": [
+    "back",
+    "band",
+    "skin",
+    "hair",
+    "brows",
+    "face",
+    "nose",
+    "glasses",
+    "phones"
+  ],
+  "fields": {
+    "skin": [
+      "#ffdfbd",
+      "#f6b185",
+      "#c57b50",
+      "#914f35",
+      "#643527"
+    ],
+    "cut": [
+      "wave",
+      "curls",
+      "long",
+      "beanie"
+    ],
+    "hair": [
+      "#292334",
+      "#724434",
+      "#e7bc78",
+      "#e2dcf0",
+      "#6847bb"
+    ],
+    "gear": [
+      "none",
+      "phones",
+      "glasses",
+      "both"
+    ],
+    "accent": [
+      "#5642ed",
+      "#0684db",
+      "#cd3455",
+      "#0c988b",
+      "#e58a1e"
+    ],
+    "face": [
+      "smile",
+      "wink",
+      "laugh"
+    ]
+  },
+  "examples": [
+    [
+      1,
+      0,
+      3,
+      3,
+      0,
+      1
+    ],
+    [
+      3,
+      1,
+      0,
+      1,
+      3,
+      0
+    ],
+    [
+      2,
+      2,
+      1,
+      2,
+      2,
+      2
+    ],
+    [
+      4,
+      3,
+      0,
+      0,
+      1,
+      0
+    ],
+    [
+      0,
+      0,
+      4,
+      1,
+      4,
+      0
+    ],
+    [
+      1,
+      1,
+      2,
+      2,
+      0,
+      1
+    ],
+    [
+      4,
+      2,
+      0,
+      3,
+      2,
+      0
+    ],
+    [
+      2,
+      3,
+      1,
+      2,
+      3,
+      2
+    ]
+  ],
+  "assets": {
+    "back": [
+      "layers/back-0.png",
+      "layers/back-1.png",
+      "layers/back-2.png",
+      "layers/back-3.png",
+      "layers/back-4.png"
+    ],
+    "band": [
+      "layers/band-0.png",
+      "layers/band-1.png",
+      "layers/band-2.png",
+      "layers/band-3.png",
+      "layers/band-4.png"
+    ],
+    "skin": [
+      "layers/skin-0.png",
+      "layers/skin-1.png",
+      "layers/skin-2.png",
+      "layers/skin-3.png",
+      "layers/skin-4.png"
+    ],
+    "hair": [
+      "layers/hair-0.png",
+      "layers/hair-1.png",
+      "layers/hair-2.png",
+      "layers/hair-3.png",
+      "layers/hair-4.png",
+      "layers/hair-5.png",
+      "layers/hair-6.png",
+      "layers/hair-7.png",
+      "layers/hair-8.png",
+      "layers/hair-9.png",
+      "layers/hair-10.png",
+      "layers/hair-11.png",
+      "layers/hair-12.png",
+      "layers/hair-13.png",
+      "layers/hair-14.png",
+      "layers/hair-15.png",
+      "layers/hair-16.png",
+      "layers/hair-17.png",
+      "layers/hair-18.png",
+      "layers/hair-19.png"
+    ],
+    "brows": [
+      "layers/brows-0.png",
+      "layers/brows-1.png",
+      "layers/brows-2.png",
+      "layers/brows-3.png",
+      "layers/brows-4.png"
+    ],
+    "face": [
+      "layers/face-0.png",
+      "layers/face-1.png",
+      "layers/face-2.png"
+    ],
+    "nose": [
+      "layers/nose-0.png",
+      "layers/nose-1.png",
+      "layers/nose-2.png",
+      "layers/nose-3.png",
+      "layers/nose-4.png"
+    ],
+    "glasses": [
+      "layers/glasses-0.png"
+    ],
+    "phones": [
+      "layers/phones-0.png",
+      "layers/phones-1.png",
+      "layers/phones-2.png",
+      "layers/phones-3.png",
+      "layers/phones-4.png"
+    ]
+  }
+}
